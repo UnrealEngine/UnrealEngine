@@ -43,7 +43,7 @@ void UMassEnvQueryGeneratorProcessor_MassEntityHandles::Execute(FMassEntityManag
 	TArray<FMassEnvQueryEntityInfo> Items = {};
 	if (SearchRadius <= 0)
 	{
-		EntityQuery.ForEachEntityChunk(EntityManager, Context, [&GeneratorData, &Items, &SearchRadius, &ContextPositions](FMassExecutionContext& ChunkContext)
+		EntityQuery.ForEachEntityChunk(Context, [&GeneratorData, &Items, &SearchRadius, &ContextPositions](FMassExecutionContext& ChunkContext)
 		{
 			const TConstArrayView<FTransformFragment> TransformFragmentList = ChunkContext.GetFragmentView<FTransformFragment>();
 			const int32 NumEntities = ChunkContext.GetNumEntities();
@@ -57,7 +57,7 @@ void UMassEnvQueryGeneratorProcessor_MassEntityHandles::Execute(FMassEntityManag
 	else
 	{
 		FVector::FReal SearchRadiusSqr = FMath::Square(SearchRadius);
-		EntityQuery.ForEachEntityChunk(EntityManager, Context, [&GeneratorData, &Items, &SearchRadiusSqr, &ContextPositions](FMassExecutionContext& ChunkContext)
+		EntityQuery.ForEachEntityChunk(Context, [&GeneratorData, &Items, &SearchRadiusSqr, &ContextPositions](FMassExecutionContext& ChunkContext)
 		{
 			const TConstArrayView<FTransformFragment> TransformFragmentList = ChunkContext.GetFragmentView<FTransformFragment>();
 			const int32 NumEntities = ChunkContext.GetNumEntities();

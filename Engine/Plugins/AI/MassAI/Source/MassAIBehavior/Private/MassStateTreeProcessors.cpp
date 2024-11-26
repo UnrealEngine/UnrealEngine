@@ -98,7 +98,7 @@ void UMassStateTreeFragmentDestructor::Execute(FMassEntityManager& EntityManager
 		return;
 	}
 
-	EntityQuery.ForEachEntityChunk(EntityManager, Context,
+	EntityQuery.ForEachEntityChunk(Context,
 		[](FMassExecutionContext& Context)
 		{
 			UMassStateTreeSubsystem& MassStateTreeSubsystem = Context.GetMutableSubsystemChecked<UMassStateTreeSubsystem>();
@@ -162,7 +162,7 @@ void UMassStateTreeActivationProcessor::Execute(FMassEntityManager& EntityManage
 	TArray<FMassEntityHandle> EntitiesToSignal;
 	int32 ActivationCounts[EMassLOD::Max] {0,0,0,0};
 	
-	EntityQuery.ForEachEntityChunk(EntityManager, Context,
+	EntityQuery.ForEachEntityChunk(Context,
 		[&EntitiesToSignal, &ActivationCounts, MaxActivationsPerLOD = BehaviorSettings->MaxActivationsPerLOD, TimeInSeconds](FMassExecutionContext& Context)
 		{
 			UMassStateTreeSubsystem& MassStateTreeSubsystem = Context.GetMutableSubsystemChecked<UMassStateTreeSubsystem>();
@@ -337,11 +337,11 @@ void UMassStateTreeProcessor::SignalEntities(FMassEntityManager& EntityManager, 
 
 	if (bProcessEntitiesInParallel)
 	{
-		EntityQuery.ParallelForEachEntityChunk(EntityManager, Context, TickFunc);
+		EntityQuery.ParallelForEachEntityChunk(Context, TickFunc);
 	}
 	else
 	{
-		EntityQuery.ForEachEntityChunk(EntityManager, Context, TickFunc);
+		EntityQuery.ForEachEntityChunk(Context, TickFunc);
 	}
 
 	if (EntitiesToSignal.Num())

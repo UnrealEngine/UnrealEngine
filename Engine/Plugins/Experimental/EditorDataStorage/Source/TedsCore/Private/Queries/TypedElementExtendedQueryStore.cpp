@@ -337,7 +337,7 @@ namespace UE::Editor::DataStorage
 			case ActionType::Select:
 				// Fall through: There's nothing to callback to, so only return the total count.
 			case ActionType::Count:
-				Result.Count = QueryData->NativeQuery.GetNumMatchingEntities(EntityManager);
+				Result.Count = QueryData->NativeQuery.GetNumMatchingEntities();
 				Result.Completed = CompletionType::Fully;
 				break;
 			default:
@@ -391,7 +391,7 @@ namespace UE::Editor::DataStorage
 				break;
 			case FQueryDescription::EActionType::Count:
 				// Only the count is requested so no need to trigger the callback.
-				Result.Count = QueryData->NativeQuery.GetNumMatchingEntities(EntityManager);
+				Result.Count = QueryData->NativeQuery.GetNumMatchingEntities();
 				Result.Completed = FQueryResult::ECompletion::Fully;
 				break;
 			default:

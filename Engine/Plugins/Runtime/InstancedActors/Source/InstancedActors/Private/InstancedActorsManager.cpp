@@ -864,7 +864,7 @@ bool AInstancedActorsManager::ForEachInstance(FInstanceOperationFunc Operation, 
 			UE::Mass::Utils::CreateEntityCollections(*MassEntityManager, InstanceData->Entities, FMassArchetypeEntityCollection::NoDuplicates, EntityCollections);
 
 			FMassExecutionContext ExecutionContext(*MassEntityManager);
-			InstancedActorLocationQuery.ForEachEntityChunkInCollections(EntityCollections, *MassEntityManager, ExecutionContext, [InstanceData, &IterationContext, &InstanceHandle, &Operation, &bContinue](FMassExecutionContext& Context)
+			InstancedActorLocationQuery.ForEachEntityChunkInCollections(EntityCollections, ExecutionContext, [InstanceData, &IterationContext, &InstanceHandle, &Operation, &bContinue](FMassExecutionContext& Context)
 				{
 					if (!bContinue)
 					{

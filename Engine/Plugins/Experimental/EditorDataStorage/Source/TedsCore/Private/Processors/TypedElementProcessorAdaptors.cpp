@@ -899,7 +899,7 @@ protected:
 	{
 		if (Description.Callback.ActivationCount > 0)
 		{
-			NativeQuery.ForEachEntityChunk(Context.GetEntityManagerChecked(), Context,
+			NativeQuery.ForEachEntityChunk(Context,
 				[&Callback, &QueryStore, &Environment, &Description](FMassExecutionContext& ExecutionContext)
 				{
 					if (FTypedElementQueryProcessorData::PrepareCachedDependenciesOnQuery(Description, ExecutionContext))
@@ -1127,11 +1127,11 @@ UE::Editor::DataStorage::FQueryResult FTypedElementQueryProcessorData::Execute(
 					EnumHasAnyFlags(ExecutionFlags, EDirectQueryExecutionFlags::AutoBalanceParallelChunkProcessing)
 					? FMassEntityQuery::EParallelExecutionFlags::AutoBalance
 					: FMassEntityQuery::EParallelExecutionFlags::Default;
-				NativeQuery.ParallelForEachEntityChunk(EntityManager, Context, ExecuteFunction, Mode);
+				NativeQuery.ParallelForEachEntityChunk(Context, ExecuteFunction, Mode);
 			}
 			else
 			{
-				NativeQuery.ForEachEntityChunk(EntityManager, Context, ExecuteFunction);
+				NativeQuery.ForEachEntityChunk(Context, ExecuteFunction);
 			}
 		}
 	}
@@ -1164,7 +1164,7 @@ UE::Editor::DataStorage::FQueryResult FTypedElementQueryProcessorData::Execute(
 		Context.SetDeferredCommandBuffer(ParentContext.GetSharedDeferredCommandBuffer());
 		Context.SetFlushDeferredCommands(false);
 
-		NativeQuery.ForEachEntityChunk(EntityManager, Context,
+		NativeQuery.ForEachEntityChunk(Context,
 			[&Result, &Callback, &Description, &Environment](FMassExecutionContext& Context)
 			{
 				// No need to cache any subsystem dependencies as these are not accessible from a subquery.
@@ -1203,7 +1203,7 @@ UE::Editor::DataStorage::FQueryResult FTypedElementQueryProcessorData::Execute(
 		Context.SetDeferredCommandBuffer(ParentContext.GetSharedDeferredCommandBuffer());
 		Context.SetFlushDeferredCommands(false);
 
-		NativeQuery.ForEachEntityChunk(EntityManager, Context,
+		NativeQuery.ForEachEntityChunk(Context,
 			[&Result, &Callback, &Description, &Environment, &EntityManager, RowHandle](FMassExecutionContext& Context)
 			{
 				// No need to cache any subsystem dependencies as these are not accessible from a subquery.
@@ -1239,11 +1239,11 @@ void FTypedElementQueryProcessorData::Execute(FMassEntityManager& EntityManager,
 		
 		if (StoredQuery->Description.Callback.ExecutionMode != EExecutionMode::ThreadedChunks)
 		{
-			NativeQuery.ForEachEntityChunk(EntityManager, Context, ExceteFunction);
+			NativeQuery.ForEachEntityChunk(Context, ExceteFunction);
 		}
 		else
 		{
-			NativeQuery.ParallelForEachEntityChunk(EntityManager, Context, ExceteFunction);
+			NativeQuery.ParallelForEachEntityChunk(Context, ExceteFunction);
 		}
 	}
 }

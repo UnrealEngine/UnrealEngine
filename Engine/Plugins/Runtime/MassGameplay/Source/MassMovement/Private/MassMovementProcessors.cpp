@@ -41,7 +41,7 @@ void UMassApplyMovementProcessor::Execute(FMassEntityManager& EntityManager,
 
 	QUICK_SCOPE_CYCLE_COUNTER(HighRes);
 
-	EntityQuery.ForEachEntityChunk(EntityManager, Context, [this, DeltaTime](FMassExecutionContext& Context)
+	EntityQuery.ForEachEntityChunk(Context, [this, DeltaTime](FMassExecutionContext& Context)
 	{
 		const int32 NumEntities = Context.GetNumEntities();
 

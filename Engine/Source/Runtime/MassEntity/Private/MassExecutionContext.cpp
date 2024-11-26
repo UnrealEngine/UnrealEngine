@@ -16,6 +16,27 @@ FMassExecutionContext::FMassExecutionContext(FMassEntityManager& InEntityManager
 {
 }
 
+FMassExecutionContext::FMassExecutionContext(const FMassExecutionContext& Other)
+	: EntityManager(Other.EntityManager)
+{
+	// we're using assignment operator here as a setup helper, as per operator=='s comment.
+	*this = Other;
+
+	QueriesStack.Reset();
+}
+
+FMassExecutionContext::FMassExecutionContext(const FMassExecutionContext& Other, FMassEntityQuery& Query, const TSharedPtr<FMassCommandBuffer>& InCommandBuffer)
+	: FMassExecutionContext(Other)
+{
+	QueriesStack.Add({&Query});
+	SetDeferredCommandBuffer(InCommandBuffer);
+}
+
+FMassExecutionContext::~FMassExecutionContext()
+{
+	ensureMsgf(QueriesStack.Num() == 0, TEXT("Destroying a FMassExecutionContext instance while not all queries have been popped is unexpected."));
+}
+
 void FMassExecutionContext::FlushDeferred()
 {
 	if (bFlushDeferredCommands && DeferredCommandBuffer)
@@ -94,4 +115,20 @@ void FMassExecutionContext::SetFragmentRequirements(const FMassFragmentRequireme
 UWorld* FMassExecutionContext::GetWorld() 
 { 
 	return EntityManager->GetWorld(); 
+}
+
+void FMassExecutionContext::PushQuery(FMassEntityQuery& InQuery)
+{
+	FQueryTransientRuntime& RuntimeData = QueriesStack.Add_GetRef({&InQuery});
+	GetSubsystemRequirementBits(RuntimeData.ConstSubsystemsBitSet, RuntimeData.MutableSubsystemsBitSet);
+}
+
+void FMassExecutionContext::PopQuery(const FMassEntityQuery& InQuery)
+{
+	const FQueryTransientRuntime& RuntimeData = QueriesStack.Last();
+	checkf(&InQuery == RuntimeData.Query, TEXT("Queries are stored in a stack and as such it requires elements to be added in LIFO order"));
+
+	SetSubsystemRequirementBits(RuntimeData.ConstSubsystemsBitSet, RuntimeData.MutableSubsystemsBitSet);
+
+	QueriesStack.RemoveAt(QueriesStack.Num() - 1, EAllowShrinking::No);
 }

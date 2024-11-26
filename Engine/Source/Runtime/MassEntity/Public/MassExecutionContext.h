@@ -10,6 +10,7 @@
 #include "MassEntityQuery.h"
 #endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "MassArchetypeTypes.h"
+#include "MassEntityQuery.h"
 #include "MassSubsystemAccess.h"
 
 
@@ -69,6 +70,15 @@ private:
 
 	TSharedRef<FMassEntityManager> EntityManager;
 
+	struct FQueryTransientRuntime
+	{
+		gsl::not_null<FMassEntityQuery*> Query;
+		FMassExternalSubsystemBitSet ConstSubsystemsBitSet;
+		FMassExternalSubsystemBitSet MutableSubsystemsBitSet;
+	};
+	/** We usually expect the queries to go only a single layer deep, so 2 elements here should suffice most of the time */
+	TArray<FQueryTransientRuntime, TInlineAllocator<2>> QueriesStack;
+
 #if WITH_MASSENTITY_DEBUG
 	FString DebugExecutionDescription;
 #endif
@@ -95,32 +105,48 @@ private:
 	EMassExecutionContextType ExecutionType = EMassExecutionContextType::Local;
 
 	friend FMassArchetypeData;
-	friend FMassEntityQuery;
+
+	/**
+	 * Note that this operator is private on purpose, used to simplify the implementation of constructors.
+	 * The context itself does not support assignment.
+	 */
+	FMassExecutionContext& operator=(const FMassExecutionContext& Other) = default;
 
 public:
 	explicit FMassExecutionContext(FMassEntityManager& InEntityManager, const float InDeltaTimeSeconds = 0.f, const bool bInFlushDeferredCommands = true);
+	FMassExecutionContext(FMassExecutionContext&& Other) = default;
+	FMassExecutionContext(const FMassExecutionContext& Other);
+	FMassExecutionContext(const FMassExecutionContext& Other, FMassEntityQuery& Query, const TSharedPtr<FMassCommandBuffer>& InCommandBuffer = {});
+	~FMassExecutionContext();
 
-	FMassEntityManager& GetEntityManagerChecked() { return EntityManager.Get(); }
+	FMassEntityManager& GetEntityManagerChecked();
+	const TSharedRef<FMassEntityManager>& GetSharedEntityManager();
 
 #if WITH_MASSENTITY_DEBUG
 	const FString& DebugGetExecutionDesc() const { return DebugExecutionDescription; }
 	void DebugSetExecutionDesc(const FString& Description) { DebugExecutionDescription = Description; }
 #endif
 
+	void PushQuery(FMassEntityQuery& InQuery);
+	void PopQuery(const FMassEntityQuery& InQuery);
+	const FMassEntityQuery& GetCurrentQuery() const;
+	bool IsCurrentQuery(const FMassEntityQuery& Query) const;
+	void ApplyFragmentRequirements(const FMassEntityQuery& RequestingQuery);
+	void ClearFragmentViews(const FMassEntityQuery& RequestingQuery);
+
 	/** Sets bFlushDeferredCommands. Note that setting to True while the system is being executed doesn't result in
 	 *  immediate commands flushing */
-	void SetFlushDeferredCommands(const bool bNewFlushDeferredCommands) { bFlushDeferredCommands = bNewFlushDeferredCommands; } 
-	void SetDeferredCommandBuffer(const TSharedPtr<FMassCommandBuffer>& InDeferredCommandBuffer) { DeferredCommandBuffer = InDeferredCommandBuffer; }
+	void SetFlushDeferredCommands(const bool bNewFlushDeferredCommands);
+	void SetDeferredCommandBuffer(const TSharedPtr<FMassCommandBuffer>& InDeferredCommandBuffer);
 	void SetEntityCollection(const FMassArchetypeEntityCollection& InEntityCollection);
 	void SetEntityCollection(FMassArchetypeEntityCollection&& InEntityCollection);
-	void ClearEntityCollection() { EntityCollection.Reset(); }
-	void SetAuxData(const FInstancedStruct& InAuxData) { AuxData = InAuxData; }
-	void SetExecutionType(EMassExecutionContextType InExecutionType) { check(InExecutionType != EMassExecutionContextType::MAX); ExecutionType = InExecutionType; }
+	void ClearEntityCollection();
+	void SetAuxData(const FInstancedStruct& InAuxData);
 
-	float GetDeltaTimeSeconds() const
-	{
-		return DeltaTimeSeconds;
-	}
+	void SetExecutionType(EMassExecutionContextType InExecutionType);
+	EMassExecutionContextType GetExecutionType() const;
+
+	float GetDeltaTimeSeconds() const;
 
 	UWorld* GetWorld();
 
@@ -409,6 +435,78 @@ public:
 	UE_DEPRECATED(5.4, "Deprecated in favor of 'SetCurrentArchetypeCompositionDescriptor' as this provides information on the entire archetype.")
 	void SetCurrentArchetypesTagBitSet(const FMassTagBitSet&) {}
 };
+
+//-----------------------------------------------------------------------------
+// Inlines
+//-----------------------------------------------------------------------------
+inline FMassEntityManager& FMassExecutionContext::GetEntityManagerChecked()
+{
+	return EntityManager.Get();
+}
+
+inline const TSharedRef<FMassEntityManager>& FMassExecutionContext::GetSharedEntityManager()
+{
+	return EntityManager;
+}
+
+inline void FMassExecutionContext::SetFlushDeferredCommands(const bool bNewFlushDeferredCommands)
+{
+	bFlushDeferredCommands = bNewFlushDeferredCommands;
+}
+
+inline void FMassExecutionContext::SetDeferredCommandBuffer(const TSharedPtr<FMassCommandBuffer>& InDeferredCommandBuffer)
+{
+	DeferredCommandBuffer = InDeferredCommandBuffer;
+}
+
+inline void FMassExecutionContext::ClearEntityCollection()
+{
+	EntityCollection.Reset();
+}
+
+inline void FMassExecutionContext::SetAuxData(const FInstancedStruct& InAuxData)
+{
+	AuxData = InAuxData;
+}
+
+inline float FMassExecutionContext::GetDeltaTimeSeconds() const
+{
+	return DeltaTimeSeconds;
+}
+
+inline void FMassExecutionContext::SetExecutionType(EMassExecutionContextType InExecutionType)
+{
+	check(InExecutionType != EMassExecutionContextType::MAX);
+	ExecutionType = InExecutionType;
+}
+
+inline EMassExecutionContextType FMassExecutionContext::GetExecutionType() const
+{
+	return ExecutionType;
+}
+
+inline const FMassEntityQuery& FMassExecutionContext::GetCurrentQuery() const
+{
+	check(QueriesStack.Num());
+	return *QueriesStack.Last().Query;
+}
+
+inline bool FMassExecutionContext::IsCurrentQuery(const FMassEntityQuery& Query) const
+{
+	return QueriesStack.Num() && QueriesStack.Last().Query == &Query;
+}
+
+inline void FMassExecutionContext::ApplyFragmentRequirements(const FMassEntityQuery& RequestingQuery)
+{
+	check(IsCurrentQuery(RequestingQuery));
+	SetFragmentRequirements(RequestingQuery);
+}
+
+inline void FMassExecutionContext::ClearFragmentViews(const FMassEntityQuery& RequestingQuery)
+{
+	check(IsCurrentQuery(RequestingQuery));
+	ClearFragmentViews();
+}
 
 #undef CHECK_IF_VALID
 #undef CHECK_IF_READWRITE

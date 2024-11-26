@@ -217,7 +217,7 @@ void UMassReplicationProcessor::Execute(FMassEntityManager& EntityManager, FMass
 			ReplicationSubsystem->GetGrid().Query(Bounds, EntitiesInRange);
 		}
 
-		EntityQuery.CacheArchetypes(EntityManager);
+		EntityQuery.CacheArchetypes();
 		if (EntityQuery.GetArchetypes().Num() > 0)
 		{
 			// EntitySet stores array of entities per specified archetype, may contain duplicates.
@@ -270,7 +270,7 @@ void UMassReplicationProcessor::Execute(FMassEntityManager& EntityManager, FMass
 
 				{
 					QUICK_SCOPE_CYCLE_COUNTER(UMassReplicationProcessor_SyncToMass);
-					SyncClientData.ForEachEntityChunk(EntityManager, Context, [&ClientReplicationInfo](FMassExecutionContext& Context)
+					SyncClientData.ForEachEntityChunk(Context, [&ClientReplicationInfo](FMassExecutionContext& Context)
 					{
 						const TArrayView<FMassReplicationLODFragment> ViewerLODList = Context.GetMutableFragmentView<FMassReplicationLODFragment>();
 						TArrayView<FMassReplicatedAgentFragment> ReplicatedAgentList = Context.GetMutableFragmentView<FMassReplicatedAgentFragment>();
@@ -298,7 +298,7 @@ void UMassReplicationProcessor::Execute(FMassEntityManager& EntityManager, FMass
 
 				{
 					QUICK_SCOPE_CYCLE_COUNTER(UMassReplicationProcessor_LODCollection);
-					CollectViewerInfoQuery.ForEachEntityChunk(EntityManager, Context, [](FMassExecutionContext& Context)
+					CollectViewerInfoQuery.ForEachEntityChunk(Context, [](FMassExecutionContext& Context)
 					{
 						const TConstArrayView<FTransformFragment> LocationList = Context.GetFragmentView<FTransformFragment>();
 						const TArrayView<FMassReplicationViewerInfoFragment> ViewersInfoList = Context.GetMutableFragmentView<FMassReplicationViewerInfoFragment>();
@@ -309,7 +309,7 @@ void UMassReplicationProcessor::Execute(FMassEntityManager& EntityManager, FMass
 
 				{
 					QUICK_SCOPE_CYCLE_COUNTER(UMassReplicationProcessor_LODCaculation);
-					CalculateLODQuery.ForEachEntityChunk(EntityManager, Context, [](FMassExecutionContext& Context)
+					CalculateLODQuery.ForEachEntityChunk(Context, [](FMassExecutionContext& Context)
 					{
 						const TConstArrayView<FMassReplicationViewerInfoFragment> ViewersInfoList = Context.GetFragmentView<FMassReplicationViewerInfoFragment>();
 						const TArrayView<FMassReplicationLODFragment> ViewerLODList = Context.GetMutableFragmentView<FMassReplicationLODFragment>();
@@ -338,7 +338,7 @@ void UMassReplicationProcessor::Execute(FMassEntityManager& EntityManager, FMass
 
 				{
 					QUICK_SCOPE_CYCLE_COUNTER(UMassReplicationProcessor_LODAdjustLODFromCount);
-					AdjustLODDistancesQuery.ForEachEntityChunk(EntityManager, Context, [](FMassExecutionContext& Context)
+					AdjustLODDistancesQuery.ForEachEntityChunk(Context, [](FMassExecutionContext& Context)
 					{
 						const TConstArrayView<FMassReplicationViewerInfoFragment> ViewersInfoList = Context.GetFragmentView<FMassReplicationViewerInfoFragment>();
 						const TArrayView<FMassReplicationLODFragment> ViewerLODList = Context.GetMutableFragmentView<FMassReplicationLODFragment>();
@@ -354,7 +354,7 @@ void UMassReplicationProcessor::Execute(FMassEntityManager& EntityManager, FMass
 					{
 						RepSharedFragment.CurrentClientHandle = ClientHandle;
 
-						RepSharedFragment.EntityQuery.ForEachEntityChunk(EntityManager, Context, [&ReplicationContext, &RepSharedFragment](FMassExecutionContext& Context)
+						RepSharedFragment.EntityQuery.ForEachEntityChunk(Context, [&ReplicationContext, &RepSharedFragment](FMassExecutionContext& Context)
 						{
 							RepSharedFragment.CachedReplicator->ProcessClientReplication(Context, ReplicationContext);
 						});
@@ -363,7 +363,7 @@ void UMassReplicationProcessor::Execute(FMassEntityManager& EntityManager, FMass
 
 				{
 					QUICK_SCOPE_CYCLE_COUNTER(UMassReplicationProcessor_SyncFromMass);
-					SyncClientData.ForEachEntityChunk(EntityManager, Context, [&ClientReplicationInfo](FMassExecutionContext& Context)
+					SyncClientData.ForEachEntityChunk(Context, [&ClientReplicationInfo](FMassExecutionContext& Context)
 					{
 						TArrayView<FMassReplicatedAgentFragment> ReplicatedAgentList = Context.GetMutableFragmentView<FMassReplicatedAgentFragment>();
 
@@ -383,7 +383,7 @@ void UMassReplicationProcessor::Execute(FMassEntityManager& EntityManager, FMass
 				{
 					EntityManager.ForEachSharedFragment<FMassReplicationSharedFragment>([World, &EntityManager, &Context](FMassReplicationSharedFragment& RepSharedFragment)
 					{
-						RepSharedFragment.EntityQuery.ForEachEntityChunk(EntityManager, Context, [World, &RepSharedFragment](FMassExecutionContext& Context)
+						RepSharedFragment.EntityQuery.ForEachEntityChunk(Context, [World, &RepSharedFragment](FMassExecutionContext& Context)
 						{
 							const TConstArrayView<FTransformFragment> TransformList = Context.GetFragmentView<FTransformFragment>();
 							const TConstArrayView<FMassReplicationLODFragment> ViewerLODList = Context.GetFragmentView<FMassReplicationLODFragment>();

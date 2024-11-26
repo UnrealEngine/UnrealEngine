@@ -456,7 +456,7 @@ void UInstancedActorsData::DespawnEntities()
 	FMassExecutionContext ExecutionContext(MassEntityManager);
 	for (FMassArchetypeEntityCollection& Collection : EntityCollectionsToDestroy)
 	{
-		InstancedActorLocationQuery.ForEachEntityChunk(Collection, MassEntityManager, ExecutionContext, [this, &WorldToLocalTranslation, &ManagerTransform](FMassExecutionContext& Context)
+		InstancedActorLocationQuery.ForEachEntityChunk(Collection, ExecutionContext, [this, &WorldToLocalTranslation, &ManagerTransform](FMassExecutionContext& Context)
 			{
 				int32 NumEntities = Context.GetNumEntities();
 				TConstArrayView<FInstancedActorsFragment> InstancedActorFragments = Context.GetFragmentView<FInstancedActorsFragment>();

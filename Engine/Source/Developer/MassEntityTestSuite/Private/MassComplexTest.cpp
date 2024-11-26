@@ -43,7 +43,7 @@ struct FComplex_AddingFragmentInstancesToDiscontinouousEntitiesCollection : FEnt
 
 		FMassExecutionContext ExecContext(*EntityManager.Get());
 		FMassEntityQuery Query(EntityManager.ToSharedRef(), { FTestFragment_Int::StaticStruct() });
-		Query.ForEachEntityChunk(*EntityManager, ExecContext, [](FMassExecutionContext& Context)
+		Query.ForEachEntityChunk(ExecContext, [](FMassExecutionContext& Context)
 			{
 				TArrayView<FTestFragment_Int> Ints = Context.GetMutableFragmentView<FTestFragment_Int>();
 				for (int32 i = 0; i < Context.GetNumEntities(); ++i)

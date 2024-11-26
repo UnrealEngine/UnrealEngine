@@ -123,7 +123,7 @@ namespace UE::InstancedActors::Debug
 					DetailedLODEntityQuery.AddSharedRequirement<FMassRepresentationSubsystemSharedFragment>(EMassFragmentAccess::ReadOnly);
 				
 					FMassExecutionContext Context = EntityManager.CreateExecutionContext(0);
-					DetailedLODEntityQuery.ForEachEntityChunk(EntityManager, Context, [World = InWorld](FMassExecutionContext& Context)
+					DetailedLODEntityQuery.ForEachEntityChunk(Context, [World = InWorld](FMassExecutionContext& Context)
 						{
 							//const FMassEntityHandle SelectedEntity = Debugger->GetSelectedEntity();
 							const int32 NumEntities = Context.GetNumEntities();
@@ -292,11 +292,11 @@ void UInstancedActorsDebugProcessor::Execute(FMassEntityManager& EntityManager, 
 	
 	if (UE::InstancedActors::Debug::bDebugDrawAllEntities)
 	{
-		DebugAllEntityQuery.ForEachEntityChunk(EntityManager, Context, ExecFunction);
+		DebugAllEntityQuery.ForEachEntityChunk(Context, ExecFunction);
 	}
 	else
 	{
-		DetailedLODEntityQuery.ForEachEntityChunk(EntityManager, Context, ExecFunction);
+		DetailedLODEntityQuery.ForEachEntityChunk(Context, ExecFunction);
 	}
 }
 UE_ENABLE_OPTIMIZATION_SHIP

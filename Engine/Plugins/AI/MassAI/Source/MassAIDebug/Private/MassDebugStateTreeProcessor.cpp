@@ -55,7 +55,7 @@ void UMassDebugStateTreeProcessor::Execute(FMassEntityManager& EntityManager, FM
 	}
 	
 	QUICK_SCOPE_CYCLE_COUNTER(UMassDebugStateTreeProcessor_Run);	
-	EntityQuery.ForEachEntityChunk(EntityManager, Context, [this, Debugger, MassStateTreeSubsystem](FMassExecutionContext& Context)
+	EntityQuery.ForEachEntityChunk(Context, [this, Debugger, MassStateTreeSubsystem](FMassExecutionContext& Context)
 	{
 		const FMassEntityHandle SelectedEntity = Debugger->GetSelectedEntity();
 		const int32 NumEntities = Context.GetNumEntities();

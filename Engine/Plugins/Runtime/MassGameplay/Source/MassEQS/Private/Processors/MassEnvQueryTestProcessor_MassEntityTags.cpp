@@ -85,7 +85,7 @@ void UMassEnvQueryTestProcessor_MassEntityTags::Execute(FMassEntityManager& Enti
 	TArray<FMassArchetypeEntityCollection> EntityCollectionsToTest;
 	UE::Mass::Utils::CreateEntityCollections(EntityManager, TestDataUniquePtr->EntityHandles, FMassArchetypeEntityCollection::NoDuplicates, EntityCollectionsToTest);
 
-	EntityQuery.ForEachEntityChunkInCollections(EntityCollectionsToTest, EntityManager, ExecutionContext
+	EntityQuery.ForEachEntityChunkInCollections(EntityCollectionsToTest, ExecutionContext
 		, [&ScoreMap, &ScoringFunction, &Tags](FMassExecutionContext& Context)
 		{
 			bool ChunkSuccess = ScoringFunction(Tags, Context);

@@ -393,7 +393,7 @@ TConstArrayView<FMassEntityQuery*> FMassDebugger::GetUpToDateProcessorQueries(co
 	{
 		if (Query)
 		{
-			Query->CacheArchetypes(EntityManager);
+			Query->CacheArchetypes();
 		}
 	}
 

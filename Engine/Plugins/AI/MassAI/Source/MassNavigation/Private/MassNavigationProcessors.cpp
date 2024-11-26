@@ -41,7 +41,7 @@ void UMassOffLODNavigationProcessor::ConfigureQueries(const TSharedRef<FMassEnti
 void UMassOffLODNavigationProcessor::Execute(FMassEntityManager& EntityManager,
 													FMassExecutionContext& Context)
 {
-	EntityQuery_Conditional.ForEachEntityChunk(EntityManager, Context, [this](FMassExecutionContext& Context)
+	EntityQuery_Conditional.ForEachEntityChunk(Context, [this](FMassExecutionContext& Context)
 	{
 #if WITH_MASSGAMEPLAY_DEBUG
 		if (UE::MassMovement::bFreezeMovement)
@@ -88,7 +88,7 @@ void UMassNavigationSmoothHeightProcessor::ConfigureQueries(const TSharedRef<FMa
 void UMassNavigationSmoothHeightProcessor::Execute(FMassEntityManager& EntityManager,
 													FMassExecutionContext& Context)
 {
-	EntityQuery.ForEachEntityChunk(EntityManager, Context, [this](FMassExecutionContext& Context)
+	EntityQuery.ForEachEntityChunk(Context, [this](FMassExecutionContext& Context)
 	{
 #if WITH_MASSGAMEPLAY_DEBUG
 		if (UE::MassMovement::bFreezeMovement)
@@ -138,7 +138,7 @@ void UMassMoveTargetFragmentInitializer::ConfigureQueries(const TSharedRef<FMass
 
 void UMassMoveTargetFragmentInitializer::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context)
 {
-	InitializerQuery.ForEachEntityChunk(EntityManager, Context, [](FMassExecutionContext& Context)
+	InitializerQuery.ForEachEntityChunk(Context, [](FMassExecutionContext& Context)
 	{
 		const int32 NumEntities = Context.GetNumEntities();
 		const TArrayView<FMassMoveTargetFragment> MoveTargetList = Context.GetMutableFragmentView<FMassMoveTargetFragment>();
@@ -196,7 +196,7 @@ void UMassNavigationObstacleGridProcessor::ConfigureQueries(const TSharedRef<FMa
 void UMassNavigationObstacleGridProcessor::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context)
 {
 	// can't be ParallelFor due to MovementSubsystem->GetGridMutable().Move not being thread-safe
-	AddToGridEntityQuery.ForEachEntityChunk(EntityManager, Context, [this, &EntityManager](FMassExecutionContext& Context)
+	AddToGridEntityQuery.ForEachEntityChunk(Context, [this, &EntityManager](FMassExecutionContext& Context)
 	{
 		FNavigationObstacleHashGrid2D& HashGrid = Context.GetMutableSubsystemChecked<UMassNavigationSubsystem>().GetObstacleGridMutable();
 		const int32 NumEntities = Context.GetNumEntities();
@@ -223,7 +223,7 @@ void UMassNavigationObstacleGridProcessor::Execute(FMassEntityManager& EntityMan
 		}
 	});
 
-	UpdateGridEntityQuery.ForEachEntityChunk(EntityManager, Context, [this, &EntityManager](FMassExecutionContext& Context)
+	UpdateGridEntityQuery.ForEachEntityChunk(Context, [this, &EntityManager](FMassExecutionContext& Context)
 	{
 		FNavigationObstacleHashGrid2D& HashGrid = Context.GetMutableSubsystemChecked<UMassNavigationSubsystem>().GetObstacleGridMutable();
 		const int32 NumEntities = Context.GetNumEntities();
@@ -257,7 +257,7 @@ void UMassNavigationObstacleGridProcessor::Execute(FMassEntityManager& EntityMan
 		}
 	});
 
-	RemoveFromGridEntityQuery.ForEachEntityChunk(EntityManager, Context, [this, &EntityManager](FMassExecutionContext& Context)
+	RemoveFromGridEntityQuery.ForEachEntityChunk(Context, [this, &EntityManager](FMassExecutionContext& Context)
 	{
 		FNavigationObstacleHashGrid2D& HashGrid = Context.GetMutableSubsystemChecked<UMassNavigationSubsystem>().GetObstacleGridMutable();
 		const int32 NumEntities = Context.GetNumEntities();
@@ -294,7 +294,7 @@ void UMassNavigationObstacleRemoverProcessor::ConfigureQueries(const TSharedRef<
 
 void UMassNavigationObstacleRemoverProcessor::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context)
 {
-	EntityQuery.ForEachEntityChunk(EntityManager, Context, [this](FMassExecutionContext& Context)
+	EntityQuery.ForEachEntityChunk(Context, [this](FMassExecutionContext& Context)
 	{
 		FNavigationObstacleHashGrid2D& HashGrid = Context.GetMutableSubsystemChecked<UMassNavigationSubsystem>().GetObstacleGridMutable();
 		const int32 NumEntities = Context.GetNumEntities();

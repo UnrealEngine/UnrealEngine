@@ -289,7 +289,7 @@ void UMassRepresentationProcessor::UpdateRepresentation(FMassExecutionContext& C
 void UMassRepresentationProcessor::Execute(FMassEntityManager& InEntityManager, FMassExecutionContext& Context)
 {
 	// Update entities representation
-	EntityQuery.ForEachEntityChunk(InEntityManager, Context, [this](FMassExecutionContext& Context)
+	EntityQuery.ForEachEntityChunk(Context, [this](FMassExecutionContext& Context)
 	{
 		UpdateRepresentation(Context, UpdateParams);
 	});
@@ -430,7 +430,7 @@ void UMassVisualizationProcessor::Execute(FMassEntityManager& InEntityManager, F
 
 	int32 TotalEntitiesProcessed = 0;
 	// Update entities visualization
-	EntityQuery.ForEachEntityChunk(InEntityManager, Context, [this, &TotalEntitiesProcessed](FMassExecutionContext& Context)
+	EntityQuery.ForEachEntityChunk(Context, [this, &TotalEntitiesProcessed](FMassExecutionContext& Context)
 	{
 		TotalEntitiesProcessed += Context.GetNumEntities();
 		UpdateVisualization(Context);
@@ -462,7 +462,7 @@ void UMassRepresentationFragmentDestructor::ConfigureQueries(const TSharedRef<FM
 
 void UMassRepresentationFragmentDestructor::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context)
 {
-	EntityQuery.ForEachEntityChunk(EntityManager, Context, [this](FMassExecutionContext& Context)
+	EntityQuery.ForEachEntityChunk(Context, [this](FMassExecutionContext& Context)
 	{
 		UMassRepresentationSubsystem* RepresentationSubsystem = Context.GetMutableSharedFragment<FMassRepresentationSubsystemSharedFragment>().RepresentationSubsystem;
 		check(RepresentationSubsystem);

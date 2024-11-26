@@ -33,7 +33,7 @@ void UMassNetworkIDFragmentInitializer::Execute(FMassEntityManager& EntityManage
 	if (NetMode != NM_Client)
 	{
 #if UE_REPLICATION_COMPILE_SERVER_CODE
-		EntityQuery.ForEachEntityChunk(EntityManager, Context, [](FMassExecutionContext& Context)
+		EntityQuery.ForEachEntityChunk(Context, [](FMassExecutionContext& Context)
 			{
 				UMassReplicationSubsystem& ReplicationSubsystem = Context.GetMutableSubsystemChecked<UMassReplicationSubsystem>();
 

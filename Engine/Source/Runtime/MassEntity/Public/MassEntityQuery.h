@@ -88,29 +88,29 @@ public:
 	void RegisterWithProcessor(UMassProcessor& Owner);
 
 	/** Runs ExecuteFunction on all entities matching Requirements */
-	void ForEachEntityChunk(FMassEntityManager& EntityManager, FMassExecutionContext& ExecutionContext, const FMassExecuteFunction& ExecuteFunction);
+	void ForEachEntityChunk(FMassExecutionContext& ExecutionContext, const FMassExecuteFunction& ExecuteFunction);
 	
 	/** Will first verify that the archetype given with Collection matches the query's requirements, and if so will run the other, more generic ForEachEntityChunk implementation */
-	void ForEachEntityChunk(const FMassArchetypeEntityCollection& EntityCollection, FMassEntityManager& EntitySubsystem
+	void ForEachEntityChunk(const FMassArchetypeEntityCollection& EntityCollection
 		, FMassExecutionContext& ExecutionContext, const FMassExecuteFunction& ExecuteFunction);
 
 	/**
 	 * Attempts to process every chunk of every affected archetype in parallel.
 	 */
-	void ParallelForEachEntityChunk(FMassEntityManager& EntityManager, FMassExecutionContext& ExecutionContext
+	void ParallelForEachEntityChunk(FMassExecutionContext& ExecutionContext
 		, const FMassExecuteFunction& ExecuteFunction, const EParallelExecutionFlags Flags = EParallelExecutionFlags::Default);
 
-	void ForEachEntityChunkInCollections(TConstArrayView<FMassArchetypeEntityCollection> EntityCollections, FMassEntityManager& EntityManager
+	void ForEachEntityChunkInCollections(TConstArrayView<FMassArchetypeEntityCollection> EntityCollections
 		, FMassExecutionContext& ExecutionContext, const FMassExecuteFunction& ExecuteFunction);
 
 	void ParallelForEachEntityChunkInCollection(TConstArrayView<FMassArchetypeEntityCollection> EntityCollections
-		, FMassEntityManager& EntityManager, FMassExecutionContext& ExecutionContext, const FMassExecuteFunction& ExecuteFunction
-		, const EParallelExecutionFlags Flags);
+		, FMassExecutionContext& ExecutionContext, const FMassExecuteFunction& ExecuteFunction
+		, const EParallelExecutionFlags Flags = EParallelExecutionFlags::Default);
 
 	/** Will gather all archetypes from InEntityManager matching this->Requirements.
 	 *  Note that no work will be done if the cached data is up to date (as tracked by EntitySubsystemHash and 
 	 *	ArchetypeDataVersion properties). */
-	void CacheArchetypes(const FMassEntityManager& InEntityManager);
+	void CacheArchetypes();
 
 	void Clear()
 	{
@@ -147,7 +147,7 @@ public:
 	 * Note that the function is not const because calling it can result in re-caching of ValidArchetypes 
 	 * @return the number of entities this given query would process if called "now"
 	 */
-	int32 GetNumMatchingEntities(FMassEntityManager& InEntityManager);
+	int32 GetNumMatchingEntities();
 
 	/** 
 	 * Sums the entity range lengths for each collection in EntityCollections, where the collection's 
@@ -161,14 +161,14 @@ public:
 	 * Note that the function is not const because calling it can result in re-caching of ValidArchetypes
 	 * @return "true" if any of the ValidArchetypes has any entities, "false" otherwise
 	 */
-	bool HasMatchingEntities(FMassEntityManager& InEntityManager);
+	bool HasMatchingEntities();
 
 	/** 
 	 * Sets a chunk filter condition that will be applied to each chunk of all valid archetypes. Note 
 	 * that this condition won't be applied when a specific entity collection is used (via FMassArchetypeEntityCollection )
 	 * The value returned by InFunction controls whether to allow execution (true) or block it (false).
 	 */
-	void SetChunkFilter(const FMassChunkConditionFunction& InFunction) { checkf(!HasChunkFilter(), TEXT("Chunk filter needs to be cleared before setting a new one.")); ChunkCondition = InFunction; }
+	void SetChunkFilter(const FMassChunkConditionFunction& InFunction);
 
 	void ClearChunkFilter() { ChunkCondition.Reset(); }
 
@@ -198,16 +198,6 @@ public:
 	void SetParallelCommandBufferEnabled(const bool bInAllowParallelCommands) { bAllowParallelCommands = bInAllowParallelCommands; }
 
 private:
-	struct FScopedSubsystemRequirementsRestore
-	{
-		FScopedSubsystemRequirementsRestore(FMassExecutionContext& ExecutionContext);
-		~FScopedSubsystemRequirementsRestore();
-
-		FMassExecutionContext& CachedExecutionContext;
-		FMassExternalSubsystemBitSet ConstSubsystemsBitSet;
-		FMassExternalSubsystemBitSet MutableSubsystemsBitSet;
-	};
-
 	/**
 	 * Incrementally sorts all ValidArchetypes to fill OrderedArchetypeIndices with the expected order of archetype processing.
 	 * This function will only ever get called when there are actual sorting steps registered (@see GroupBy)
@@ -286,18 +276,41 @@ public:
 		ForceParallelExecution = static_cast<int32>(EParallelExecutionFlags::Force),
 	};
 
-	UE_DEPRECATED(5.6, "The version of ParallelForEachEntityChunk using EParallelForMode has been replaced by the version using EParallelExecutionFlags.")
-	void ParallelForEachEntityChunk(FMassEntityManager& EntityManager, FMassExecutionContext& ExecutionContext
-		, const FMassExecuteFunction& ExecuteFunction, const EParallelForMode ParallelMode);
+	UE_DEPRECATED(5.6, "ForEachEntityChunk is deprecated. New version doesn't require the FMassEntityManager parameter")
+	void ForEachEntityChunk(FMassEntityManager& EntityManager, FMassExecutionContext& ExecutionContext, const FMassExecuteFunction& ExecuteFunction);
 	
-	UE_DEPRECATED(5.6, "The version of ParallelForEachEntityChunk using EParallelForMode has been replaced by the version using EParallelExecutionFlags.")
+	UE_DEPRECATED(5.6, "ForEachEntityChunk is deprecated. New version doesn't require the FMassEntityManager parameter")
+	void ForEachEntityChunk(const FMassArchetypeEntityCollection& EntityCollection, FMassEntityManager& EntityManager
+		, FMassExecutionContext& ExecutionContext, const FMassExecuteFunction& ExecuteFunction);
+
+	UE_DEPRECATED(5.6, "ParallelForEachEntityChunk is deprecated. New version doesn't require the FMassEntityManager parameter. Also ParallelMode parameter changed type, usee EParallelExecutionFlags instead.")
+	void ParallelForEachEntityChunk(FMassEntityManager& EntityManager, FMassExecutionContext& ExecutionContext
+		, const FMassExecuteFunction& ExecuteFunction, const EParallelForMode ParallelMode = Default);
+
+	UE_DEPRECATED(5.6, "ForEachEntityChunkInCollections is deprecated. New version doesn't require the FMassEntityManager parameter")
+	void ForEachEntityChunkInCollections(TConstArrayView<FMassArchetypeEntityCollection> EntityCollections, FMassEntityManager& EntityManager
+		, FMassExecutionContext& ExecutionContext, const FMassExecuteFunction& ExecuteFunction);
+
+	UE_DEPRECATED(5.6, "ParallelForEachEntityChunkInCollection is deprecated. New version doesn't require the FMassEntityManager parameter. Also ParallelMode parameter changed type, usee EParallelExecutionFlags instead.")
 	void ParallelForEachEntityChunkInCollection(TConstArrayView<FMassArchetypeEntityCollection> EntityCollections
 		, FMassEntityManager& EntityManager, FMassExecutionContext& ExecutionContext, const FMassExecuteFunction& ExecuteFunction
 		, const EParallelForMode ParallelMode);
+
+	UE_DEPRECATED(5.6, "This flavor of CacheArchetypes is deprecated. EntityQueries are not tied to a specific EntityManager instance and there's no need to pass it in as a parameter")
+	void CacheArchetypes(const FMassEntityManager& InEntityManager);
+
+	UE_DEPRECATED(5.6, "This flavor of GetNumMatchingEntities is deprecated. EntityQueries are not tied to a specific EntityManager instance and there's no need to pass it in as a parameter")
+	int32 GetNumMatchingEntities(FMassEntityManager& InEntityManager);
+
+	UE_DEPRECATED(5.6, "This flavor of HasMatchingEntities is deprecated. EntityQueries are not tied to a specific EntityManager instance and there's no need to pass it in as a parameter")
+	bool HasMatchingEntities(FMassEntityManager& InEntityManager);
 };
 
 ENUM_CLASS_FLAGS(FMassEntityQuery::EParallelExecutionFlags);
 
+//-----------------------------------------------------------------------------
+// INLINES
+//-----------------------------------------------------------------------------
 #if WITH_ARCHETYPE_MATCH_OVERRIDE
 template <typename T> requires TArchetypeMatchOverrideConcept<T>
 void FMassEntityQuery::SetArchetypeMatchOverride(const T& Context)
@@ -318,6 +331,12 @@ void FMassEntityQuery::SetArchetypeMatchOverride(const T& Context)
 	FMemory::Memcpy(&ArchetypeMatchOverride.Data, &Context, sizeof(T));
 }
 #endif
+
+inline void FMassEntityQuery::SetChunkFilter(const FMassChunkConditionFunction& InFunction)
+{
+	checkf(!HasChunkFilter(), TEXT("Chunk filter needs to be cleared before setting a new one."));
+	ChunkCondition = InFunction;
+}
 
 #undef MASS_ACHETYPE_OVERRIDE_MAX_SIZE
 #undef MASS_ACHETYPE_OVERRIDE_MAX_ALIGNMENT

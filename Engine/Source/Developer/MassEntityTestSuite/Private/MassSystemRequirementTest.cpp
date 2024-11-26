@@ -70,7 +70,7 @@ struct FGenericSubsystemAccessAPI : FSystemRequirementTestBase
 		const UMassTestEngineSubsystem* ConstAccessEngineSubsystem = nullptr;
 
 		FMassExecutionContext ExecutionContext(*EntityManager);
-		EntityQuery.ForEachEntityChunk(*EntityManager, ExecutionContext, [&](FMassExecutionContext& Context)
+		EntityQuery.ForEachEntityChunk(ExecutionContext, [&](FMassExecutionContext& Context)
 			{
 				AccessWorldSubsystem = Context.GetMutableSubsystem<UMassTestWorldSubsystem>();
 				AccessEngineSubsystem = Context.GetMutableSubsystem<UMassTestEngineSubsystem>();
@@ -138,7 +138,7 @@ struct FGameSubsystemAccessAPI : FSystemRequirementTestBase
 		const UMassTestGameInstanceSubsystem* ConstAccessGameInstanceSubsystem = nullptr;
 
 		FMassExecutionContext ExecutionContext(*EntityManager);
-		EntityQuery.ForEachEntityChunk(*EntityManager, ExecutionContext, [&](FMassExecutionContext& Context)
+		EntityQuery.ForEachEntityChunk(ExecutionContext, [&](FMassExecutionContext& Context)
 			{
 				AccessLocalPlayerSubsystem = Context.GetMutableSubsystem<UMassTestLocalPlayerSubsystem>();
 				AccessGameInstanceSubsystem = Context.GetMutableSubsystem<UMassTestGameInstanceSubsystem>();

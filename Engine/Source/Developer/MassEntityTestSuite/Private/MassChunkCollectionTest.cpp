@@ -403,7 +403,7 @@ struct FEntityCollection_ZeroLength_Destroy : FEntityTestBase
 		AITEST_EQUAL("Entity creation generated expected number of entities", EntityCount, FMassArchetypeHelper::ArchetypeDataFromHandleChecked(SourceArchetype).GetNumEntities());
 
 		FMassEntityQuery Query(EntityManager);
-		Query.CacheArchetypes(*EntityManager);
+		Query.CacheArchetypes();
 		FMassArchetypeEntityCollection Collection(SourceArchetype);
 		AITEST_EQUAL("Created collection has expected number of ranges (matching number of chunks created"
 			, Collection.GetRanges().Num(), NumChunks);

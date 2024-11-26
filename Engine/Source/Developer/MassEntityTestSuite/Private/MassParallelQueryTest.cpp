@@ -35,7 +35,7 @@ struct FQueryTest_ParallelForBasic : FEntityTestBase
 		FCriticalSection ParallelDetectionCS;
 
 		FMassExecutionContext Context = EntityManager->CreateExecutionContext(/*DeltaSeconds=*/0.f);
-		Query.ParallelForEachEntityChunk(*EntityManager, Context, [&ParallelDetectionCS, &EntitiesProcessed, &ConcurrentAccess](FMassExecutionContext& Context)
+		Query.ParallelForEachEntityChunk(Context, [&ParallelDetectionCS, &EntitiesProcessed, &ConcurrentAccess](FMassExecutionContext& Context)
 			{
 				EntitiesProcessed += Context.GetNumEntities();
 
@@ -91,7 +91,7 @@ struct FQueryTest_ParallelForCollection : FEntityTestBase
 		FMassExecutionContext Context = EntityManager->CreateExecutionContext(/*DeltaSeconds=*/0.f);
 		Context.SetEntityCollection(EntityCollection);
 
-		Query.ParallelForEachEntityChunk(*EntityManager, Context, [&JobsExecuted, &ParallelDetectionCS, &EntitiesProcessed, &ConcurrentAccess](FMassExecutionContext& Context)
+		Query.ParallelForEachEntityChunk(Context, [&JobsExecuted, &ParallelDetectionCS, &EntitiesProcessed, &ConcurrentAccess](FMassExecutionContext& Context)
 			{
 				++JobsExecuted;
 				EntitiesProcessed += Context.GetNumEntities();
@@ -136,7 +136,7 @@ struct FQueryTest_ParallelCommands : FEntityTestBase
 		AITEST_EQUAL("Target archetype should only contain freshly created entities", OriginalEntityCount, NumEntitiesToCreate);
 
 		FMassExecutionContext Context = EntityManager->CreateExecutionContext(/*DeltaSeconds=*/0.f);
-		Query.ParallelForEachEntityChunk(*EntityManager, Context, [](FMassExecutionContext& Context)
+		Query.ParallelForEachEntityChunk(Context, [](FMassExecutionContext& Context)
 			{
 				Context.Defer().PushCommand<FMassCommandAddTags<FTestFragment_Tag>>(Context.GetEntities());
 			}, FMassEntityQuery::EParallelExecutionFlags::Force);

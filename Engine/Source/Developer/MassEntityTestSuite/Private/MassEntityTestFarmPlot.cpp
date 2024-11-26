@@ -33,7 +33,7 @@ void UFarmWaterProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>&
 void UFarmWaterProcessor::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(UFarmWaterProcessor_Run);
-	EntityQuery.ForEachEntityChunk(EntityManager, Context, [this](FMassExecutionContext& Context) {
+	EntityQuery.ForEachEntityChunk(Context, [this](FMassExecutionContext& Context) {
 
 		const float DeltaTimeSeconds = Context.GetDeltaTimeSeconds();
 		TArrayView<FFarmWaterFragment> WaterList = Context.GetMutableFragmentView<FFarmWaterFragment>();
@@ -59,7 +59,7 @@ void UFarmHarvestTimerSystem_Flowers::Execute(FMassEntityManager& EntityManager,
 {
 	QUICK_SCOPE_CYCLE_COUNTER(UFarmHarvestTimerSystem_Flowers_Run);
 
-	EntityQuery.ForEachEntityChunk(EntityManager, Context, [this](FMassExecutionContext& Context) {
+	EntityQuery.ForEachEntityChunk(Context, [this](FMassExecutionContext& Context) {
 		const int32 NumEntities = Context.GetNumEntities();
 		const float WellWateredThreshold = 0.25f;
 		TArrayView<FHarvestTimerFragment> TimerList = Context.GetMutableFragmentView<FHarvestTimerFragment>();
@@ -95,7 +95,7 @@ void UFarmHarvestTimerSystem_Crops::Execute(FMassEntityManager & EntityManager, 
 {
 	QUICK_SCOPE_CYCLE_COUNTER(UFarmHarvestTimerSystem_Crops_Run);
 
-	EntityQuery.ForEachEntityChunk(EntityManager, Context, [this](FMassExecutionContext& Context) {
+	EntityQuery.ForEachEntityChunk(Context, [this](FMassExecutionContext& Context) {
 
 		const int32 NumEntities = Context.GetNumEntities();
 		const float WellWateredThreshold = 0.25f;
@@ -124,7 +124,7 @@ void UFarmHarvestTimerExpired::Execute(FMassEntityManager& EntityManager, FMassE
 {
 	QUICK_SCOPE_CYCLE_COUNTER(UFarmHarvestTimerExpired_Run);
 
-	EntityQuery.ForEachEntityChunk(EntityManager, Context, [this](FMassExecutionContext& Context) {
+	EntityQuery.ForEachEntityChunk(Context, [this](FMassExecutionContext& Context) {
 		const int32 NumEntities = Context.GetNumEntities();
 		TConstArrayView<FHarvestTimerFragment> TimerList = Context.GetFragmentView<FHarvestTimerFragment>();
 
@@ -157,7 +157,7 @@ void UFarmHarvestTimerSetIcon::Execute(FMassEntityManager& EntityManager, FMassE
 
 	QUICK_SCOPE_CYCLE_COUNTER(SET_ICON_SET_ICON_SET_ICON);
 
-	EntityQuery.ForEachEntityChunk(EntityManager, Context, [this](FMassExecutionContext& Context) {
+	EntityQuery.ForEachEntityChunk(Context, [this](FMassExecutionContext& Context) {
 
 		const int32 NumEntities = Context.GetNumEntities();
 		TConstArrayView<FFarmGridCellData> GridCoordList = Context.GetFragmentView<FFarmGridCellData>();

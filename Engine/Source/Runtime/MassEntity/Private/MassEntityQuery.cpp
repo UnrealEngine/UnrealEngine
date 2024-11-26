@@ -10,7 +10,6 @@
 #include "Async/ParallelFor.h"
 #include "Containers/UnrealString.h"
 #include "MassProcessor.h"
-#include "MassProcessorDependencySolver.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassEntityQuery)
 
@@ -35,18 +34,37 @@ namespace UE::Mass::Tweakables
 }
 
 //-----------------------------------------------------------------------------
-// FScopedSubsystemRequirementsRestore
+// FScopedEntityQueryContext
 //-----------------------------------------------------------------------------
-FMassEntityQuery::FScopedSubsystemRequirementsRestore::FScopedSubsystemRequirementsRestore(FMassExecutionContext& ExecutionContext)
-	: CachedExecutionContext(ExecutionContext)
+struct FScopedEntityQueryContext
 {
-	CachedExecutionContext.GetSubsystemRequirementBits(ConstSubsystemsBitSet, MutableSubsystemsBitSet);
-}
+	FScopedEntityQueryContext(FMassEntityQuery& InQuery, FMassExecutionContext& ExecutionContext)
+		: Query(InQuery), CachedExecutionContext(ExecutionContext)
+	{
+		CachedExecutionContext.PushQuery(InQuery);
 
-FMassEntityQuery::FScopedSubsystemRequirementsRestore::~FScopedSubsystemRequirementsRestore()
-{
-	CachedExecutionContext.SetSubsystemRequirementBits(ConstSubsystemsBitSet, MutableSubsystemsBitSet);
-}
+		bSubsystemRequirementsCached = CachedExecutionContext.CacheSubsystemRequirements(InQuery);
+	}
+
+	~FScopedEntityQueryContext()
+	{
+		if (IsSuccessfullySetUp())
+		{
+			CachedExecutionContext.ClearExecutionData();
+			CachedExecutionContext.FlushDeferred();
+		}
+		CachedExecutionContext.PopQuery(Query);
+	}
+
+	bool IsSuccessfullySetUp() const
+	{
+		return bSubsystemRequirementsCached;
+	}
+
+	FMassEntityQuery& Query;
+	FMassExecutionContext& CachedExecutionContext;
+	bool bSubsystemRequirementsCached;
+};
 
 //-----------------------------------------------------------------------------
 // FMassEntityQuery
@@ -88,12 +106,14 @@ void FMassEntityQuery::RegisterWithProcessor(UMassProcessor& Owner)
 #endif // WITH_MASSENTITY_DEBUG
 }
 
-void FMassEntityQuery::CacheArchetypes(const FMassEntityManager& InEntityManager)
+void FMassEntityQuery::CacheArchetypes()
 {
-	const uint32 InEntityManagerHash = PointerHash(&InEntityManager);
+	check(CachedEntityManager);
+
+	const uint32 InEntityManagerHash = PointerHash(CachedEntityManager.Get());
 
 	// Do an incremental update if the last updated archetype data version is different 
-    bool bUpdateArchetypes = InEntityManager.GetArchetypeDataVersion() != LastUpdatedArchetypeDataVersion;
+    bool bUpdateArchetypes = CachedEntityManager->GetArchetypeDataVersion() != LastUpdatedArchetypeDataVersion;
 
 	// Force a full update if the entity system changed or if the requirements changed
 	if (EntitySubsystemHash != InEntityManagerHash || HasIncrementalChanges())
@@ -116,7 +136,7 @@ void FMassEntityQuery::CacheArchetypes(const FMassEntityManager& InEntityManager
 			else
 			{
 				bUpdateArchetypes = false;
-				UE_VLOG_UELOG(InEntityManager.GetOwner(), LogMass, Error, TEXT("FMassEntityQuery::CacheArchetypes: requirements not valid: %s"), *FMassDebugger::GetRequirementsDescription(*this));
+				UE_VLOG_UELOG(CachedEntityManager->GetOwner(), LogMass, Error, TEXT("FMassEntityQuery::CacheArchetypes: requirements not valid: %s"), *FMassDebugger::GetRequirementsDescription(*this));
 			}
 		}
 	}
@@ -128,7 +148,7 @@ void FMassEntityQuery::CacheArchetypes(const FMassEntityManager& InEntityManager
 #if WITH_EDITOR
 		if (bHasArchetypeMatchOverride)
 		{
-			InEntityManager.ForEachArchetype(static_cast<int32>(LastUpdatedArchetypeDataVersion), TNumericLimits<int32>::Max() /*last*/, [this, &NewValidArchetypes](const FMassEntityManager& EntityManager, const FMassArchetypeHandle& Handle)
+			CachedEntityManager->ForEachArchetype(static_cast<int32>(LastUpdatedArchetypeDataVersion), TNumericLimits<int32>::Max() /*last*/, [this, &NewValidArchetypes](const FMassEntityManager& EntityManager, const FMassArchetypeHandle& Handle)
 			{
 				const FMassArchetypeCompositionDescriptor& Composition = EntityManager.GetArchetypeComposition(Handle);
 				if (ArchetypeMatchOverride.Match(&ArchetypeMatchOverride.Data, Composition))
@@ -140,9 +160,9 @@ void FMassEntityQuery::CacheArchetypes(const FMassEntityManager& InEntityManager
 		else
 #endif
 		{
-			InEntityManager.GetMatchingArchetypes(*this, NewValidArchetypes, LastUpdatedArchetypeDataVersion);
+			CachedEntityManager->GetMatchingArchetypes(*this, NewValidArchetypes, LastUpdatedArchetypeDataVersion);
 		}
-		LastUpdatedArchetypeDataVersion = InEntityManager.GetArchetypeDataVersion();
+		LastUpdatedArchetypeDataVersion = CachedEntityManager->GetArchetypeDataVersion();
 		if (NewValidArchetypes.Num())
 		{
 			const int32 FirstNewArchetype = ValidArchetypes.Num();
@@ -181,34 +201,39 @@ void FMassEntityQuery::CacheArchetypes(const FMassEntityManager& InEntityManager
 	}
 }
 
-void FMassEntityQuery::ForEachEntityChunkInCollections(TConstArrayView<FMassArchetypeEntityCollection> EntityCollections, FMassEntityManager& EntityManager, FMassExecutionContext& ExecutionContext, const FMassExecuteFunction& ExecuteFunction)
+void FMassEntityQuery::ForEachEntityChunkInCollections(TConstArrayView<FMassArchetypeEntityCollection> EntityCollections
+	, FMassExecutionContext& ExecutionContext, const FMassExecuteFunction& ExecuteFunction)
 {
 	for (const FMassArchetypeEntityCollection& EntityCollection : EntityCollections)
 	{
-		ForEachEntityChunk(EntityCollection, EntityManager, ExecutionContext, ExecuteFunction);
+		ForEachEntityChunk(EntityCollection, ExecutionContext, ExecuteFunction);
 	}
 }
 
-void FMassEntityQuery::ForEachEntityChunk(const FMassArchetypeEntityCollection& EntityCollection, FMassEntityManager& EntityManager, FMassExecutionContext& ExecutionContext, const FMassExecuteFunction& ExecuteFunction)
+void FMassEntityQuery::ForEachEntityChunk(const FMassArchetypeEntityCollection& EntityCollection, FMassExecutionContext& ExecutionContext
+	, const FMassExecuteFunction& ExecuteFunction)
 {
 	// mz@todo I don't like that we're copying data here.
 	ExecutionContext.SetEntityCollection(EntityCollection);
-	ForEachEntityChunk(EntityManager, ExecutionContext, ExecuteFunction);
+	ForEachEntityChunk(ExecutionContext, ExecuteFunction);
 	ExecutionContext.ClearEntityCollection();
 }
 
-void FMassEntityQuery::ForEachEntityChunk(FMassEntityManager& EntityManager, FMassExecutionContext& ExecutionContext, const FMassExecuteFunction& ExecuteFunction)
+void FMassEntityQuery::ForEachEntityChunk(FMassExecutionContext& ExecutionContext, const FMassExecuteFunction& ExecuteFunction)
 {
+	checkf(CachedEntityManager == ExecutionContext.GetSharedEntityManager() && CachedEntityManager.IsValid()
+		, TEXT("FMassEntityQuery needs to be initialized with a valid EntityManager and the execution context has to come from the same manager"));
+
 #if WITH_MASSENTITY_DEBUG
-	checkf(ExecutionContext.ExecutionType == ExpectedContextType && (ExpectedContextType == EMassExecutionContextType::Local || bRegistered)
+	checkf(ExecutionContext.GetExecutionType() == ExpectedContextType && (ExpectedContextType == EMassExecutionContextType::Local || bRegistered)
 		, TEXT("ExecutionContextType mismatch, make sure all the queries run as part of processor execution are registered with some processor with a FMassEntityQuery::RegisterWithProcessor call"));
 
-	EntityManager.GetRequirementAccessDetector().RequireAccess(*this);
+	CachedEntityManager->GetRequirementAccessDetector().RequireAccess(*this);
 #endif
 
-	FScopedSubsystemRequirementsRestore SubsystemRestore(ExecutionContext);
+	FScopedEntityQueryContext ScopedQueryContext(*this, ExecutionContext);
 
-	if (ExecutionContext.CacheSubsystemRequirements(*this) == false)
+	if (ScopedQueryContext.IsSuccessfullySetUp() == false)
 	{
 		// required subsystems are not available, bail out.
 		return;
@@ -233,7 +258,7 @@ void FMassEntityQuery::ForEachEntityChunk(FMassEntityManager& EntityManager, FMa
 		// note that the following function will usually only resort to verifying that the data is up to date by
 			// checking the version number. In rare cases when it would result in non trivial cost we actually
 			// do need those calculations.
-		CacheArchetypes(EntityManager);
+		CacheArchetypes();
 
 		// if there's a chunk collection set by the external code - use that
 		if (ExecutionContext.GetEntityCollection().IsSet())
@@ -244,16 +269,16 @@ void FMassEntityQuery::ForEachEntityChunk(FMassEntityManager& EntityManager, FMa
 			// if given ArchetypeHandle cannot be found in ValidArchetypes then it doesn't match the query's requirements
 			if (ArchetypeIndex == INDEX_NONE)
 			{
-				UE_VLOG_UELOG(EntityManager.GetOwner(), LogMass, Log, TEXT("Attempted to execute FMassEntityQuery with an incompatible Archetype: %s")
+				UE_VLOG_UELOG(CachedEntityManager->GetOwner(), LogMass, Log, TEXT("Attempted to execute FMassEntityQuery with an incompatible Archetype: %s")
 					, *FMassDebugger::GetArchetypeRequirementCompatibilityDescription(*this, ArchetypeHandle));
 
 #if WITH_MASSENTITY_DEBUG
-				EntityManager.GetRequirementAccessDetector().ReleaseAccess(*this);
+				CachedEntityManager->GetRequirementAccessDetector().ReleaseAccess(*this);
 #endif // WITH_MASSENTITY_DEBUG
 				return;
 			}
 
-			ExecutionContext.SetFragmentRequirements(*this);
+			ExecutionContext.ApplyFragmentRequirements(*this);
 
 			FMassArchetypeData& ArchetypeData = FMassArchetypeHelper::ArchetypeDataFromHandleChecked(ArchetypeHandle);
 			ArchetypeData.ExecuteFunction(ExecutionContext, ExecuteFunction
@@ -264,7 +289,7 @@ void FMassEntityQuery::ForEachEntityChunk(FMassEntityManager& EntityManager, FMa
 		else
 		{
 			// it's important to set requirements after caching archetypes due to that call potentially sorting the requirements and the order is relevant here.
-			ExecutionContext.SetFragmentRequirements(*this);
+			ExecutionContext.ApplyFragmentRequirements(*this);
 
 			// note that this checkSlow is here on purpose, for debugging purposes, not data verification purposes.
 			checkSlow(OrderedArchetypeIndices.Num() == ValidArchetypes.Num());
@@ -273,71 +298,56 @@ void FMassEntityQuery::ForEachEntityChunk(FMassEntityManager& EntityManager, FMa
 				const FMassArchetypeHandle& ArchetypeHandle = ValidArchetypes[ArchetypeIndex];
 				FMassArchetypeData& ArchetypeData = FMassArchetypeHelper::ArchetypeDataFromHandleChecked(ArchetypeHandle);
 				ArchetypeData.ExecuteFunction(ExecutionContext, ExecuteFunction, ArchetypeFragmentMapping[ArchetypeIndex], ChunkCondition);
-				ExecutionContext.ClearFragmentViews();
+				ExecutionContext.ClearFragmentViews(*this);
 			}
 		}
 	}
 
 #if WITH_MASSENTITY_DEBUG
-	EntityManager.GetRequirementAccessDetector().ReleaseAccess(*this);
+	CachedEntityManager->GetRequirementAccessDetector().ReleaseAccess(*this);
 #endif
-
-	ExecutionContext.ClearExecutionData();
-	ExecutionContext.FlushDeferred();
 }
 
 void FMassEntityQuery::ParallelForEachEntityChunkInCollection(TConstArrayView<FMassArchetypeEntityCollection> EntityCollections
-	, FMassEntityManager& EntityManager, FMassExecutionContext& ExecutionContext, const FMassExecuteFunction& ExecuteFunction
-	, const EParallelForMode ParallelMode)
-{
-	EParallelExecutionFlags Flags = EnumHasAnyFlags(ParallelMode, ForceParallelExecution) ? EParallelExecutionFlags::Force : EParallelExecutionFlags::Default;
-	ParallelForEachEntityChunkInCollection(EntityCollections, EntityManager, ExecutionContext, ExecuteFunction, Flags);
-}
-
-void FMassEntityQuery::ParallelForEachEntityChunkInCollection(TConstArrayView<FMassArchetypeEntityCollection> EntityCollections
-	, FMassEntityManager& EntityManager, FMassExecutionContext& ExecutionContext, const FMassExecuteFunction& ExecuteFunction
+	, FMassExecutionContext& ExecutionContext, const FMassExecuteFunction& ExecuteFunction
 	, const EParallelExecutionFlags Flags)
 {
 	if (UE::Mass::Tweakables::bAllowParallelExecution == false && !EnumHasAnyFlags(Flags, EParallelExecutionFlags::Force))
 	{
-		ForEachEntityChunkInCollections(EntityCollections, EntityManager, ExecutionContext, ExecuteFunction);
+		ForEachEntityChunkInCollections(EntityCollections, ExecutionContext, ExecuteFunction);
 		return;
 	}
 
-	ParallelFor(EntityCollections.Num(), [this, &EntityManager, &ExecutionContext, &ExecuteFunction, &EntityCollections, Flags](const int32 JobIndex)
+	ParallelFor(EntityCollections.Num(), [this, &ExecutionContext, &ExecuteFunction, &EntityCollections, Flags](const int32 JobIndex)
 	{
 		FMassExecutionContext LocalExecutionContext = ExecutionContext; 
 		LocalExecutionContext.SetEntityCollection(EntityCollections[JobIndex]);
-		ParallelForEachEntityChunk(EntityManager, LocalExecutionContext, ExecuteFunction, Flags);
+		ParallelForEachEntityChunk(LocalExecutionContext, ExecuteFunction, Flags);
 	});
 }
 
-void FMassEntityQuery::ParallelForEachEntityChunk(FMassEntityManager& EntityManager, FMassExecutionContext& ExecutionContext
-	, const FMassExecuteFunction& ExecuteFunction, const EParallelForMode ParallelMode)
-{
-	EParallelExecutionFlags Flags = EnumHasAnyFlags(ParallelMode, ForceParallelExecution) ? EParallelExecutionFlags::Force : EParallelExecutionFlags::Default;
-	ParallelForEachEntityChunk(EntityManager, ExecutionContext, ExecuteFunction, Flags);
-}
-
-void FMassEntityQuery::ParallelForEachEntityChunk(FMassEntityManager& EntityManager, FMassExecutionContext& ExecutionContext
+void FMassEntityQuery::ParallelForEachEntityChunk(FMassExecutionContext& ExecutionContext
 	, const FMassExecuteFunction& ExecuteFunction, const EParallelExecutionFlags Flags)
 {
 	if (UE::Mass::Tweakables::bAllowParallelExecution == false && !EnumHasAnyFlags(Flags, EParallelExecutionFlags::Force))
 	{
-		ForEachEntityChunk(EntityManager, ExecutionContext, ExecuteFunction);
+		ForEachEntityChunk(ExecutionContext, ExecuteFunction);
 		return;
 	}
 
+	checkf(CachedEntityManager == ExecutionContext.GetSharedEntityManager() && CachedEntityManager.IsValid()
+		, TEXT("FMassEntityQuery needs to be initialized with a valid EntityManager and the execution context has to come from the same manager"));
+
 #if WITH_MASSENTITY_DEBUG
-	checkf(ExecutionContext.ExecutionType == ExpectedContextType && (ExpectedContextType == EMassExecutionContextType::Local || bRegistered)
+	checkf(ExecutionContext.GetExecutionType() == ExpectedContextType && (ExpectedContextType == EMassExecutionContextType::Local || bRegistered)
 		, TEXT("ExecutionContextType mismatch, make sure all the queries run as part of processor execution are registered with some processor with a FMassEntityQuery::RegisterWithProcessor call"));
 
-	EntityManager.GetRequirementAccessDetector().RequireAccess(*this);
+	CachedEntityManager->GetRequirementAccessDetector().RequireAccess(*this);
 #endif
 
-	FScopedSubsystemRequirementsRestore SubsystemRestore(ExecutionContext);
+	FScopedEntityQueryContext ScopedQueryContext(*this, ExecutionContext);
 
-	if (ExecutionContext.CacheSubsystemRequirements(*this) == false)
+	if (ScopedQueryContext.IsSuccessfullySetUp() == false)
 	{
 		// required subsystems are not available, bail out.
 		return;
@@ -369,7 +379,7 @@ void FMassEntityQuery::ParallelForEachEntityChunk(FMassEntityManager& EntityMana
 		// note that the following function will usualy only resort to verifying that the data is up to date by
 		// checking the version number. In rare cases when it would result in non trivial cost we actually
 		// do need those calculations.
-		CacheArchetypes(EntityManager);
+		CacheArchetypes();
 
 		// if there's a chunk collection set by the external code - use that
 		if (ExecutionContext.GetEntityCollection().IsSet())
@@ -380,16 +390,16 @@ void FMassEntityQuery::ParallelForEachEntityChunk(FMassEntityManager& EntityMana
 			// if given ArchetypeHandle cannot be found in ValidArchetypes then it doesn't match the query's requirements
 			if (ArchetypeIndex == INDEX_NONE)
 			{
-				UE_VLOG_UELOG(EntityManager.GetOwner(), LogMass, Log, TEXT("Attempted to execute FMassEntityQuery with an incompatible Archetype: %s")
+				UE_VLOG_UELOG(CachedEntityManager->GetOwner(), LogMass, Log, TEXT("Attempted to execute FMassEntityQuery with an incompatible Archetype: %s")
 					, *FMassDebugger::GetArchetypeRequirementCompatibilityDescription(*this, ExecutionContext.GetEntityCollection().GetArchetype()));
 
 #if WITH_MASSENTITY_DEBUG
-				EntityManager.GetRequirementAccessDetector().ReleaseAccess(*this);
+				CachedEntityManager->GetRequirementAccessDetector().ReleaseAccess(*this);
 #endif // WITH_MASSENTITY_DEBUG
 				return;
 			}
 
-			ExecutionContext.SetFragmentRequirements(*this);
+			ExecutionContext.ApplyFragmentRequirements(*this);
 
 			FMassArchetypeData& ArchetypeRef = FMassArchetypeHelper::ArchetypeDataFromHandleChecked(ArchetypeHandle);
 			for (const FMassArchetypeEntityCollection::FArchetypeEntityRange& EntityRange : ExecutionContext.GetEntityCollection().GetRanges())
@@ -399,7 +409,7 @@ void FMassEntityQuery::ParallelForEachEntityChunk(FMassEntityManager& EntityMana
 		}
 		else
 		{
-			ExecutionContext.SetFragmentRequirements(*this);
+			ExecutionContext.ApplyFragmentRequirements(*this);
 			for (int ArchetypeIndex = 0; ArchetypeIndex < ValidArchetypes.Num(); ++ArchetypeIndex)
 			{
 				FMassArchetypeHandle& ArchetypeHandle = ValidArchetypes[ArchetypeIndex];
@@ -440,14 +450,12 @@ void FMassEntityQuery::ParallelForEachEntityChunk(FMassEntityManager& EntityMana
 
 			ParallelForWithTaskContext(TaskContext, Jobs.Num(), [this, &ExecutionContext, &ExecuteFunction, &Jobs](FTaskContext& TaskContext, const int32 JobIndex)
 				{
-					FMassExecutionContext LocalExecutionContext = ExecutionContext;
-
-					LocalExecutionContext.SetDeferredCommandBuffer(TaskContext.GetCommandBuffer());
-
+					FMassExecutionContext LocalExecutionContext(ExecutionContext, *this, TaskContext.GetCommandBuffer());
 					Jobs[JobIndex].Archetype.ExecutionFunctionForChunk(LocalExecutionContext, ExecuteFunction
 						, Jobs[JobIndex].ArchetypeIndex != INDEX_NONE ? ArchetypeFragmentMapping[Jobs[JobIndex].ArchetypeIndex] : FMassQueryRequirementIndicesMapping()
 						, Jobs[JobIndex].EntityRange
 						, ChunkCondition);
+					LocalExecutionContext.PopQuery(*this);
 				}, ParallelForFlags);
 
 			// merge all command buffers
@@ -460,26 +468,24 @@ void FMassEntityQuery::ParallelForEachEntityChunk(FMassEntityManager& EntityMana
 		{
 			ParallelFor(Jobs.Num(), [this, &ExecutionContext, &ExecuteFunction, &Jobs](const int32 JobIndex)
 				{
-					FMassExecutionContext LocalExecutionContext = ExecutionContext;
+					FMassExecutionContext LocalExecutionContext(ExecutionContext, *this);
 					Jobs[JobIndex].Archetype.ExecutionFunctionForChunk(LocalExecutionContext, ExecuteFunction
 						, Jobs[JobIndex].ArchetypeIndex != INDEX_NONE ? ArchetypeFragmentMapping[Jobs[JobIndex].ArchetypeIndex] : FMassQueryRequirementIndicesMapping()
 						, Jobs[JobIndex].EntityRange
 						, ChunkCondition);
+					LocalExecutionContext.PopQuery(*this);
 				}, ParallelForFlags);
 		}
 	}
 
 #if WITH_MASSENTITY_DEBUG
-	EntityManager.GetRequirementAccessDetector().ReleaseAccess(*this);
+	CachedEntityManager->GetRequirementAccessDetector().ReleaseAccess(*this);
 #endif
-
-	ExecutionContext.ClearExecutionData();
-	ExecutionContext.FlushDeferred();
 }
 
-int32 FMassEntityQuery::GetNumMatchingEntities(FMassEntityManager& InEntityManager)
+int32 FMassEntityQuery::GetNumMatchingEntities()
 {
-	CacheArchetypes(InEntityManager);
+	CacheArchetypes();
 	int32 TotalEntities = 0;
 	for (FMassArchetypeHandle& ArchetypeHandle : ValidArchetypes)
 	{
@@ -507,9 +513,9 @@ int32 FMassEntityQuery::GetNumMatchingEntities(TConstArrayView<FMassArchetypeEnt
 	return TotalEntities;
 }
 
-bool FMassEntityQuery::HasMatchingEntities(FMassEntityManager& InEntityManager)
+bool FMassEntityQuery::HasMatchingEntities()
 {
-	CacheArchetypes(InEntityManager);
+	CacheArchetypes();
 
 	for (FMassArchetypeHandle& ArchetypeHandle : ValidArchetypes)
 	{
@@ -649,12 +655,73 @@ void FMassEntityQuery::ExportRequirements(FMassExecutionRequirements& OutRequire
 //-----------------------------------------------------------------------------
 // DEPRECATED
 //-----------------------------------------------------------------------------
+// deprecated
 FMassEntityQuery::FMassEntityQuery(std::initializer_list<UScriptStruct*>)
 	: FMassEntityQuery()
 {
 }
 
+// deprecated
 FMassEntityQuery::FMassEntityQuery(TConstArrayView<const UScriptStruct*>)
 	: FMassEntityQuery()
 {
+}
+
+// deprecated
+void FMassEntityQuery::ForEachEntityChunk(FMassEntityManager&, FMassExecutionContext& ExecutionContext, const FMassExecuteFunction& ExecuteFunction)
+{
+	ForEachEntityChunk(ExecutionContext, ExecuteFunction);
+}
+
+// deprecated
+void FMassEntityQuery::ForEachEntityChunk(const FMassArchetypeEntityCollection& EntityCollection, FMassEntityManager&
+		, FMassExecutionContext& ExecutionContext, const FMassExecuteFunction& ExecuteFunction)
+{
+	ForEachEntityChunk(EntityCollection, ExecutionContext, ExecuteFunction);
+}
+
+// deprecated
+void FMassEntityQuery::ParallelForEachEntityChunk(FMassEntityManager&, FMassExecutionContext& ExecutionContext
+		, const FMassExecuteFunction& ExecuteFunction, const EParallelForMode ParallelMode)
+{
+	const EParallelExecutionFlags Flags = EnumHasAnyFlags(ParallelMode, ForceParallelExecution)
+		? EParallelExecutionFlags::Force
+		: EParallelExecutionFlags::Default;
+	ParallelForEachEntityChunk(ExecutionContext, ExecuteFunction, Flags);
+}
+
+// deprecated
+void FMassEntityQuery::ForEachEntityChunkInCollections(TConstArrayView<FMassArchetypeEntityCollection> EntityCollections, FMassEntityManager&
+		, FMassExecutionContext& ExecutionContext, const FMassExecuteFunction& ExecuteFunction)
+{
+	ForEachEntityChunkInCollections(EntityCollections, ExecutionContext, ExecuteFunction);
+}
+
+// deprecated
+void FMassEntityQuery::ParallelForEachEntityChunkInCollection(TConstArrayView<FMassArchetypeEntityCollection> EntityCollections
+		, FMassEntityManager&, FMassExecutionContext& ExecutionContext, const FMassExecuteFunction& ExecuteFunction
+		, const EParallelForMode ParallelMode)
+{
+	const EParallelExecutionFlags Flags = EnumHasAnyFlags(ParallelMode, ForceParallelExecution)
+		? EParallelExecutionFlags::Force
+		: EParallelExecutionFlags::Default;
+	ParallelForEachEntityChunkInCollection(EntityCollections, ExecutionContext, ExecuteFunction, Flags);
+}
+
+// deprecated
+void FMassEntityQuery::CacheArchetypes(const FMassEntityManager&)
+{
+	CacheArchetypes();
+}
+
+// deprecated
+int32 FMassEntityQuery::GetNumMatchingEntities(FMassEntityManager&)
+{
+	return GetNumMatchingEntities();
+}
+
+// deprecated
+bool FMassEntityQuery::HasMatchingEntities(FMassEntityManager&)
+{
+	return HasMatchingEntities();
 }

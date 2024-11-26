@@ -187,7 +187,7 @@ void UMassProcessor::GetArchetypesMatchingOwnedQueries(const FMassEntityManager&
 	for (FMassEntityQuery* QueryPtr : OwnedQueries)
 	{
 		CA_ASSUME(QueryPtr);
-		QueryPtr->CacheArchetypes(EntityManager);
+		QueryPtr->CacheArchetypes();
 
 		for (const FMassArchetypeHandle& ArchetypeHandle : QueryPtr->GetArchetypes())
 		{
@@ -201,7 +201,7 @@ bool UMassProcessor::DoesAnyArchetypeMatchOwnedQueries(const FMassEntityManager&
 	for (FMassEntityQuery* QueryPtr : OwnedQueries)
 	{
 		CA_ASSUME(QueryPtr);
-		QueryPtr->CacheArchetypes(EntityManager);
+		QueryPtr->CacheArchetypes();
 
 		if (QueryPtr->GetArchetypes().Num() > 0)
 		{

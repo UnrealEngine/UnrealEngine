@@ -54,9 +54,9 @@ UMassTestProcessorBase::UMassTestProcessorBase()
 	ExecutionFlags = int32(EProcessorExecutionFlags::All);
 
 	ForEachEntityChunkExecutionFunction = [](FMassExecutionContext& Context) {};
-	ExecutionFunction = [this](FMassEntityManager& InEntitySubsystem, FMassExecutionContext& Context) 
+	ExecutionFunction = [this](FMassEntityManager& InEntityManager, FMassExecutionContext& Context) 
 	{
-		EntityQuery.ForEachEntityChunk(InEntitySubsystem, Context, ForEachEntityChunkExecutionFunction);
+		EntityQuery.ForEachEntityChunk(Context, ForEachEntityChunkExecutionFunction);
 	};
 }
 

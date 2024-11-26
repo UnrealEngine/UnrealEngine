@@ -31,7 +31,7 @@ void UMassStationaryISMSwitcherProcessor::ConfigureQueries(const TSharedRef<FMas
 
 void UMassStationaryISMSwitcherProcessor::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context)
 {
-	EntityQuery.ForEachEntityChunk(EntityManager, Context, &UMassStationaryISMSwitcherProcessor::ProcessContext);
+	EntityQuery.ForEachEntityChunk(Context, &UMassStationaryISMSwitcherProcessor::ProcessContext);
 }
 	
 void UMassStationaryISMSwitcherProcessor::ProcessContext(FMassExecutionContext& Context)

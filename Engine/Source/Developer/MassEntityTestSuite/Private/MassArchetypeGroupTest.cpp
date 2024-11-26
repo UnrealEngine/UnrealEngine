@@ -38,7 +38,7 @@ struct FArchetypeGroup_SingleLevelQuery : FEntityTestBase
 		EntityQuery.AddRequirement<FTestFragment_Int>(EMassFragmentAccess::ReadOnly);
 
 		FMassExecutionContext ExecutionContext = EntityManager->CreateExecutionContext(0);
-		EntityQuery.ForEachEntityChunk(*EntityManager, ExecutionContext, [&VerifyEntities](const FMassExecutionContext& Context)
+		EntityQuery.ForEachEntityChunk(ExecutionContext, [&VerifyEntities](const FMassExecutionContext& Context)
 		{
 			VerifyEntities.Append(Context.GetEntities());
 		});
@@ -55,7 +55,7 @@ struct FArchetypeGroup_SingleLevelQuery : FEntityTestBase
 		EntityQuery.GroupBy(GroupType);
 
 		VerifyEntities.Reset();
-		EntityQuery.ForEachEntityChunk(*EntityManager, ExecutionContext, [&VerifyEntities](const FMassExecutionContext& Context)
+		EntityQuery.ForEachEntityChunk(ExecutionContext, [&VerifyEntities](const FMassExecutionContext& Context)
 		{
 			VerifyEntities.Append(Context.GetEntities());
 		});
@@ -66,7 +66,7 @@ struct FArchetypeGroup_SingleLevelQuery : FEntityTestBase
 		EntityQuery.GroupBy(GroupType, DescendingGroupSorter);
 
 		VerifyEntities.Reset();
-		EntityQuery.ForEachEntityChunk(*EntityManager, ExecutionContext, [&VerifyEntities](const FMassExecutionContext& Context)
+		EntityQuery.ForEachEntityChunk(ExecutionContext, [&VerifyEntities](const FMassExecutionContext& Context)
 		{
 			// note that we're inserting at index 0 to end up with the ascending order of entities in the VerifyEntities array for ease of comparison
 			VerifyEntities.Insert(Context.GetEntities()[0], 0);
@@ -146,7 +146,7 @@ struct FArchetypeGroup_MultiLevelQuery : FEntityTestBase
 		}
 
 		VerifyEntities.Reset();
-		EntityQuery.ForEachEntityChunk(*EntityManager, ExecutionContext, [&VerifyEntities](const FMassExecutionContext& Context)
+		EntityQuery.ForEachEntityChunk(ExecutionContext, [&VerifyEntities](const FMassExecutionContext& Context)
 		{
 			VerifyEntities.Append(Context.GetEntities());
 		});
@@ -164,7 +164,7 @@ struct FArchetypeGroup_MultiLevelQuery : FEntityTestBase
 			const int32 ExpectedEntityIndices[NumEntities] = { 4, 5, 6, 7, 0, 1, 2, 3, 12, 13, 14, 15, 8, 9, 10, 11 };
 
 			VerifyEntities.Reset();
-			EntityQuery.ForEachEntityChunk(*EntityManager, ExecutionContext, [&VerifyEntities](const FMassExecutionContext& Context)
+			EntityQuery.ForEachEntityChunk(ExecutionContext, [&VerifyEntities](const FMassExecutionContext& Context)
 			{
 				VerifyEntities.Append(Context.GetEntities());
 			});
@@ -185,7 +185,7 @@ struct FArchetypeGroup_MultiLevelQuery : FEntityTestBase
 			const int32 ExpectedEntityIndices[NumEntities] = { 2, 3, 0, 1, 6, 7, 4, 5, 10, 11, 8, 9, 14, 15, 12, 13 };
 
 			VerifyEntities.Reset();
-			EntityQuery.ForEachEntityChunk(*EntityManager, ExecutionContext, [&VerifyEntities](const FMassExecutionContext& Context)
+			EntityQuery.ForEachEntityChunk(ExecutionContext, [&VerifyEntities](const FMassExecutionContext& Context)
 			{
 				VerifyEntities.Append(Context.GetEntities());
 			});
@@ -206,7 +206,7 @@ struct FArchetypeGroup_MultiLevelQuery : FEntityTestBase
 			const int32 ExpectedEntityIndices[NumEntities] = { 12, 13, 14, 15, 4, 5, 6, 7, 8, 9, 10, 11, 0, 1, 2, 3 };
 
 			VerifyEntities.Reset();
-			EntityQuery.ForEachEntityChunk(*EntityManager, ExecutionContext, [&VerifyEntities](const FMassExecutionContext& Context)
+			EntityQuery.ForEachEntityChunk(ExecutionContext, [&VerifyEntities](const FMassExecutionContext& Context)
 			{
 				VerifyEntities.Append(Context.GetEntities());
 			});
