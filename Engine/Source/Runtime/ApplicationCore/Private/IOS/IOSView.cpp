@@ -1019,10 +1019,13 @@ self.accessibilityElements = @[Window.accessibilityContainer];
 	
 	bool bUseIntegratedKeyboard = false;
 	GConfig->GetBool(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"), TEXT("bUseIntegratedKeyboard"), bUseIntegratedKeyboard, GEngineIni);
+
+	bool bEnableVirtualKeyboardVisibilityEvent = false;
+	GConfig->GetBool(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"), TEXT("bEnableVirtualKeyboardVisibilityEvent"), bEnableVirtualKeyboardVisibilityEvent, GEngineIni);
 	
 	// get notifications when the keyboard is in view
 	bIsUsingIntegratedKeyboard = FParse::Param(FCommandLine::Get(), TEXT("NewKeyboard")) || bUseIntegratedKeyboard;
-	if (bIsUsingIntegratedKeyboard)
+	if (bEnableVirtualKeyboardVisibilityEvent || bIsUsingIntegratedKeyboard)
 	{
 		[[NSNotificationCenter defaultCenter] addObserver:self
 												 selector:@selector(keyboardWasShown:)
@@ -1031,7 +1034,6 @@ self.accessibilityElements = @[Window.accessibilityContainer];
 		[[NSNotificationCenter defaultCenter] addObserver:self
 												 selector:@selector(keyboardWillBeHidden:)
 													 name:UIKeyboardWillHideNotification object:nil];
-		
 	}
 #endif
 }
