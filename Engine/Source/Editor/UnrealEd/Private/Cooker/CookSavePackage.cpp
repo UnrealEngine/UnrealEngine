@@ -5,6 +5,7 @@
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Commandlets/AssetRegistryGenerator.h"
+#include "Cooker/CookDependency.h"
 #include "Cooker/CookDeterminismManager.h"
 #include "Cooker/CookDiagnostics.h"
 #include "Cooker/CookGenerationHelper.h"
@@ -396,10 +397,12 @@ void FSaveCookedPackageContext::FinishPlatform()
 	{
 		CalculatePlatformAgnosticRuntimeDependencies();
 		CalculatePlatformRuntimeDependencies();
+		// Note CalculateCookDependencies mutates this->SaveResult; it moves CookDependencies out of it
+		CalculateCookDependencies(GeneratedResult.GetPtrOrNull(), OverridePackageDependencies.GetPtrOrNull());
+		RecordPlatformBuildDependencies();
 
 		ICookedPackageWriter::FCommitPackageInfo Info;
-		// Note GetCommitAttachments mutates the SaveResult; it moves CookDependencies out of it
-		Info.Attachments = GetCommitAttachments(GeneratedResult.GetPtrOrNull(), OverridePackageDependencies.GetPtrOrNull());
+		Info.Attachments = GetCommitAttachments();
 		Info.Status = PackageResultToCommitStatus(SavePackageResult.Result);
 		Info.PackageName = Package->GetFName();
 		Info.PackageHash = AssetPackageData ? AssetPackageData->GetPackageSavedHash() : FIoHash();
@@ -470,27 +473,41 @@ void FSaveCookedPackageContext::FinishPackage()
 		if (PlatformsForPackage.Num() == 1)
 		{
 			TConstArrayView<const ITargetPlatform*> ReachablePlatforms(&TargetPlatform, 1);
-			for (const TPair<FPackageData*, EInstigator>& DependencyPair : PlatformDependencies[0])
+			for (const TPair<FPackageData*, EInstigator>& DependencyPair : PlatformDependencies[0].RuntimeDependencies)
 			{
 				COTFS.QueueDiscoveredPackage(*DependencyPair.Key,
-					UE::Cook::FInstigator(DependencyPair.Value, PackageFName), FDiscoveredPlatformSet(ReachablePlatforms));
+					FInstigator(DependencyPair.Value, PackageFName), FDiscoveredPlatformSet(ReachablePlatforms));
+			}
+			for (FPackageData* BuildDependency : PlatformDependencies[0].BuildDependencies)
+			{
+				COTFS.QueueDiscoveredPackage(*BuildDependency,
+					FInstigator(EInstigator::BuildDependency, PackageFName), FDiscoveredPlatformSet(ReachablePlatforms));
 			}
 		}
 		else
 		{
-			// Merge the platform dependencies for each package into a single QueueDiscoveredPackage call, if possible
-			// It will not be possible if the different platforms have different instigators, so track a list of
-			// platforms for each package for each instigator type.
 			TMap<FPackageData*, TMap<EInstigator, TArray<const ITargetPlatform*>>> PackagePlatformsForInstigator;
 			for (int32 LocalIndex = 0; LocalIndex < PlatformsForPackage.Num(); ++LocalIndex)
 			{
-				const TMap<FPackageData*, EInstigator>& CurrentDependencies = PlatformDependencies[LocalIndex];
+				const FPlatformDiscoveryData& DData = PlatformDependencies[LocalIndex];
 				const ITargetPlatform* CurrentPlatform = PlatformsForPackage[LocalIndex];
-				for (const TPair<FPackageData*, EInstigator>& PackagePlatformPair : CurrentDependencies)
+
+				// Merge the runtime dependencies for each package into a single QueueDiscoveredPackage call, if possible
+				// It will not be possible if the different platforms have different instigators, so track a list of
+				// platforms for each package for each instigator type.
+				for (const TPair<FPackageData*, EInstigator>& PackagePlatformPair : DData.RuntimeDependencies)
 				{
 					TMap<EInstigator, TArray<const ITargetPlatform*>>& TargetMap =
 						PackagePlatformsForInstigator.FindOrAdd(PackagePlatformPair.Key);
 					TargetMap.FindOrAdd(PackagePlatformPair.Value).Add(CurrentPlatform);
+				}
+
+				// Merge the build dependencies for each package into a single QueueDiscoveredPackage call.
+				for (FPackageData* BuildDependency : DData.BuildDependencies)
+				{
+					TMap<EInstigator, TArray<const ITargetPlatform*>>& TargetMap =
+						PackagePlatformsForInstigator.FindOrAdd(BuildDependency);
+					TargetMap.FindOrAdd(EInstigator::BuildDependency).Add(CurrentPlatform);
 				}
 			}
 			for (const TPair<FPackageData*, TMap<EInstigator, TArray<const ITargetPlatform*>>>& PackagePair
@@ -510,13 +527,13 @@ void FSaveCookedPackageContext::FinishPackage()
 	{
 		COTFS.ProcessUnsolicitedPackages();
 		TMap<FPackageData*, EInstigator> AllPlatformDependenciesBuffer;
-		TMap<FPackageData*, EInstigator>* AllPlatformDependencies = &PlatformDependencies[0];
+		TMap<FPackageData*, EInstigator>* AllPlatformDependencies = &PlatformDependencies[0].RuntimeDependencies;
 		if (PlatformsForPackage.Num() > 1)
 		{
 			AllPlatformDependencies = &AllPlatformDependenciesBuffer;
 			for (int32 LocalIndex = 0; LocalIndex < PlatformsForPackage.Num(); ++LocalIndex)
 			{
-				AllPlatformDependenciesBuffer.Append(PlatformDependencies[LocalIndex]);
+				AllPlatformDependenciesBuffer.Append(PlatformDependencies[LocalIndex].RuntimeDependencies);
 			}
 		}
 
@@ -605,8 +622,8 @@ void FSaveCookedPackageContext::CalculatePlatformAgnosticRuntimeDependencies()
 
 void FSaveCookedPackageContext::CalculatePlatformRuntimeDependencies()
 {
-	PlatformDependencies.IsValidIndex(PlatformIndex);
-	TMap<FPackageData*, EInstigator>& CurrentDependencies = PlatformDependencies[PlatformIndex];
+	check(PlatformDependencies.IsValidIndex(PlatformIndex));
+	TMap<FPackageData*, EInstigator>& CurrentDependencies = PlatformDependencies[PlatformIndex].RuntimeDependencies;
 	CurrentDependencies.Reset();
 	// Add PlatformAgnostic dependencies to the PlatformDependencies
 	CurrentDependencies.Append(PlatformAgnosticDependencies);
@@ -634,19 +651,17 @@ void FSaveCookedPackageContext::CalculatePlatformRuntimeDependencies()
 TArray<FName> FSaveCookedPackageContext::GetPlatformRuntimeDependencies() const
 {
 	TArray<FName> PlatformDependencyNames;
-	PlatformDependencyNames.Reserve(PlatformDependencies[PlatformIndex].Num());
-	for (const TPair<FPackageData*, EInstigator>& DependencyPair : PlatformDependencies[PlatformIndex])
+	PlatformDependencyNames.Reserve(PlatformDependencies[PlatformIndex].RuntimeDependencies.Num());
+	for (const TPair<FPackageData*, EInstigator>& DependencyPair : PlatformDependencies[PlatformIndex].RuntimeDependencies)
 	{
 		PlatformDependencyNames.Add(DependencyPair.Key->GetPackageName());
 	}
 	return PlatformDependencyNames;
 }
 
-TArray<IPackageWriter::FCommitAttachmentInfo> FSaveCookedPackageContext::GetCommitAttachments(
-	UE::TargetDomain::FGeneratedPackageResultStruct* GeneratedResult,
+void FSaveCookedPackageContext::CalculateCookDependencies(UE::TargetDomain::FGeneratedPackageResultStruct* GeneratedResult,
 	TArray<FAssetDependency>* OverrideDependencies)
 {
-	TArray<IPackageWriter::FCommitAttachmentInfo> Result;
 	if (COTFS.bHybridIterativeEnabled)
 	{
 		UE_SCOPED_HIERARCHICAL_COOKTIMER(TargetDomainDependencies);
@@ -659,8 +674,35 @@ TArray<IPackageWriter::FCommitAttachmentInfo> FSaveCookedPackageContext::GetComm
 				PlatformRuntimeDependencies.Add(Dependency.AssetId.PackageName);
 			}
 		}
-		UE::TargetDomain::CollectAndStoreCookAttachments(Package, TargetPlatform, &SavePackageResult,
-			GeneratedResult, MoveTemp(PlatformRuntimeDependencies), Result);
+		PlatformCookAttachments = UE::TargetDomain::FIncrementalCookAttachments::Collect(Package, TargetPlatform,
+			&SavePackageResult, GeneratedResult, MoveTemp(PlatformRuntimeDependencies));
+	}
+}
+
+void FSaveCookedPackageContext::RecordPlatformBuildDependencies()
+{
+	if (COTFS.bHybridIterativeEnabled)
+	{
+		TSet<FPackageData*>& CurrentDependencies = PlatformDependencies[PlatformIndex].BuildDependencies;
+		for (const FCookDependency& BuildDependency :
+			PlatformCookAttachments.Dependencies.GetTransitiveBuildDependencies())
+		{
+			FPackageData* BuildPackageData = COTFS.PackageDatas->TryAddPackageDataByPackageName(
+				BuildDependency.GetPackageName());
+			if (BuildPackageData)
+			{
+				CurrentDependencies.Add(BuildPackageData);
+			}
+		}
+	}
+}
+
+TArray<IPackageWriter::FCommitAttachmentInfo> FSaveCookedPackageContext::GetCommitAttachments()
+{
+	TArray<IPackageWriter::FCommitAttachmentInfo> Result;
+	if (COTFS.bHybridIterativeEnabled)
+	{
+		PlatformCookAttachments.AppendCommitAttachments(Result);
 	}
 	if (CookContext->DeterminismManager)
 	{

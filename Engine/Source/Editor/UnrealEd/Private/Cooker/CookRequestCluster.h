@@ -121,7 +121,7 @@ private:
 		 * Thread synchronization: this field is write-once from the async thread and is not readable until
 		 * bSchedulerThreadFetchCompleted.
 		 */
-		UE::TargetDomain::FCookAttachments CookAttachments;
+		UE::TargetDomain::FIncrementalCookAttachments CookAttachments;
 		bool bSchedulerThreadFetchCompleted = false;
 		bool bExploreRequested = false;
 		bool bExploreCompleted = false;
@@ -167,7 +167,7 @@ private:
 		void Send();
 
 		void RecordCacheResults(FName PackageName, int32 PlatformIndex,
-			UE::TargetDomain::FCookAttachments&& CookAttachments);
+			UE::TargetDomain::FIncrementalCookAttachments&& CookAttachments);
 
 		struct FPlatformData
 		{
@@ -281,7 +281,7 @@ private:
 			void AddPlatformDependencyRange(TConstArrayView<FName> Range, int32 PlatformIndex, EInstigator InstigatorType);
 			void ProcessPlatformAttachments(int32 PlatformIndex, const ITargetPlatform* TargetPlatform,
 				FFetchPlatformData& FetchPlatformData, FPackagePlatformData& PackagePlatformData,
-				UE::TargetDomain::FCookAttachments& PlatformAttachments, bool bExploreDependencies);
+				UE::TargetDomain::FIncrementalCookAttachments& PlatformAttachments, bool bExploreDependencies);
 
 			void SetIsIterativelyUnmodified(int32 PlatformIndex, bool bIterativelyUnmodified,
 				FPackagePlatformData& PackagePlatformData);

@@ -1775,7 +1775,7 @@ void FRequestCluster::FGraphSearch::FExploreEdgesContext::AddPlatformDependencyR
 
 void FRequestCluster::FGraphSearch::FExploreEdgesContext::ProcessPlatformAttachments(int32 PlatformIndex,
 	const ITargetPlatform* TargetPlatform, FFetchPlatformData& FetchPlatformData,
-	FPackagePlatformData& PackagePlatformData, UE::TargetDomain::FCookAttachments& PlatformAttachments,
+	FPackagePlatformData& PackagePlatformData, UE::TargetDomain::FIncrementalCookAttachments& PlatformAttachments,
 	bool bExploreDependencies)
 {
 	bool bFoundBuildDefinitions = false;
@@ -2087,10 +2087,11 @@ void FRequestCluster::FQueryVertexBatch::Send()
 		}
 		if (bAllHaveAlreadyCompletedFetch)
 		{
-			// We are contractually obligated to kick the vertex. Normally we would call FCookAttachments::Fetch with it
-			// and would then kick the vertex in our callback. Also, it might still be in the AsyncQueueResults for one
-			// of the platforms so it will be kicked by TickExplore pulling it out of the AsyncQueueResults. But if all
-			// requested platforms already previously pulled it out of AsyncQueueResults, then we need to kick it again.
+			// We are contractually obligated to kick the vertex. Normally we would call
+			// FIncrementalCookAttachments::Fetch with it and would then kick the vertex in our callback. Also, it
+			// might still be in the AsyncQueueResults for one of the platforms so it will be kicked by TickExplore
+			// pulling it out of the AsyncQueueResults. But if all requested platforms already previously pulled it
+			// out of AsyncQueueResults, then we need to kick it again.
 			ThreadSafeOnlyVars.KickVertex(Vertex);
 		}
 	}
@@ -2121,12 +2122,12 @@ void FRequestCluster::FQueryVertexBatch::Send()
 															// always use empty
 			)
 		{
-			TUniqueFunction<void(FName PackageName, UE::TargetDomain::FCookAttachments&& Result)> Callback =
-				[this, PlatformIndex](FName PackageName, UE::TargetDomain::FCookAttachments&& Attachments)
+			TUniqueFunction<void(FName PackageName, UE::TargetDomain::FIncrementalCookAttachments&& Result)> Callback =
+				[this, PlatformIndex](FName PackageName, UE::TargetDomain::FIncrementalCookAttachments&& Attachments)
 			{
 				RecordCacheResults(PackageName, PlatformIndex, MoveTemp(Attachments));
 			};
-			UE::TargetDomain::FCookAttachments::Fetch(PlatformData.PackageNames, FetchPlatformData.Platform,
+			UE::TargetDomain::FIncrementalCookAttachments::Fetch(PlatformData.PackageNames, FetchPlatformData.Platform,
 				FetchPlatformData.Writer, MoveTemp(Callback));
 		}
 		else
@@ -2141,7 +2142,7 @@ void FRequestCluster::FQueryVertexBatch::Send()
 			for (int32 PackageNameIndex = 0; PackageNameIndex < NumPackageNames; ++PackageNameIndex)
 			{
 				FName PackageName = PackageNamesData[PackageNameIndex];
-				UE::TargetDomain::FCookAttachments Attachments;
+				UE::TargetDomain::FIncrementalCookAttachments Attachments;
 				RecordCacheResults(PackageName, PlatformIndex, MoveTemp(Attachments));
 			}
 		}
@@ -2149,7 +2150,7 @@ void FRequestCluster::FQueryVertexBatch::Send()
 }
 
 void FRequestCluster::FQueryVertexBatch::RecordCacheResults(FName PackageName, int32 PlatformIndex,
-	UE::TargetDomain::FCookAttachments&& CookAttachments)
+	UE::TargetDomain::FIncrementalCookAttachments&& CookAttachments)
 {
 	FVertexData* Vertex = Vertices.FindChecked(PackageName);
 	FQueryPlatformData& PlatformData = Vertex->PlatformData[PlatformIndex];

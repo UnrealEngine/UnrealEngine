@@ -1071,13 +1071,25 @@ void FCookWorkerServer::QueueDiscoveredPackage(FDiscoveredPackageReplication&& D
 			&BufferPlatforms);
 	}
 
-	if (Instigator.Category != EInstigator::ForceExplorableSaveTimeSoftDependency &&
-		PackageData.HasReachablePlatforms(DiscoveredPlatforms))
+	if (Instigator.Category == EInstigator::BuildDependency)
 	{
-		// The CookWorker thought there were some new reachable platforms, but the Director already knows about
-		// all of them; ignore the report
-		return;
+		if (PackageData.IsBuildDependency(DiscoveredPlatforms))
+		{
+			// The CookWorker thought there were some new builddependency platforms, but the Director already knows
+			// about all of them; ignore the report
+			return;
+		}
 	}
+	else if (Instigator.Category != EInstigator::ForceExplorableSaveTimeSoftDependency)
+	{
+		if (PackageData.HasReachablePlatforms(DiscoveredPlatforms))
+		{
+			// The CookWorker thought there were some new reachable platforms, but the Director already knows about
+			// all of them; ignore the report
+			return;
+		}
+	}
+
 	if (COTFS.bSkipOnlyEditorOnly &&
 		Instigator.Category == EInstigator::Unsolicited &&
 		Platforms.GetSource() == EDiscoveredPlatformSet::CopyFromInstigator &&

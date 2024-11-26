@@ -924,26 +924,51 @@ FCbWriter& operator<<(FCbWriter& Writer, const UE::TargetDomain::FBuildDefinitio
 namespace UE::TargetDomain
 {
 
-void FCookAttachments::Reset()
+void FIncrementalCookAttachments::Reset()
 {
 	Dependencies.Reset();
 	BuildDefinitions.Reset();
 }
 
-void FCookAttachments::Empty()
+void FIncrementalCookAttachments::Empty()
 {
 	Dependencies.Empty();
 	BuildDefinitions.Empty();
 }
 
-bool TryCollectAndStoreCookDependencies(UPackage* Package, const ITargetPlatform* TargetPlatform,
-	FSavePackageResultStruct* SaveResult, const FGeneratedPackageResultStruct* GeneratedResult,
-	TArray<FName>&& RuntimeDependencies, IPackageWriter::FCommitAttachmentInfo& OutResult)
+void FIncrementalCookAttachments::AppendCommitAttachments(TArray<IPackageWriter::FCommitAttachmentInfo>& OutAttachments)
 {
+	if (Dependencies.IsValid())
+	{
+		FCbWriter Writer;
+		Writer << Dependencies;
+		IPackageWriter::FCommitAttachmentInfo& Attachment = OutAttachments.Emplace_GetRef();
+		Attachment.Key = CookDependenciesAttachmentKey;
+		Attachment.Value = Writer.Save().AsObject();
+	}
+
+	if (!BuildDefinitions.Definitions.IsEmpty())
+	{
+		FCbWriter Writer;
+		Writer << BuildDefinitions;
+		IPackageWriter::FCommitAttachmentInfo& Attachment = OutAttachments.Emplace_GetRef();
+		Attachment.Key = BuildDefinitionsAttachmentKey;
+		Attachment.Value = Writer.Save().AsObject();
+	}
+}
+
+FIncrementalCookAttachments FIncrementalCookAttachments::Collect(UPackage* Package,
+	const ITargetPlatform* TargetPlatform, FSavePackageResultStruct* SaveResult,
+	const FGeneratedPackageResultStruct* GeneratedResult, TArray<FName>&& RuntimeDependencies)
+{
+	FIncrementalCookAttachments Result;
+
+	Result.CommitStatus = IPackageWriter::ECommitStatus::NotCommitted;
+
 	TArray<TPair<ELogVerbosity::Type, FString>> Messages;
-	FCookDependencies CookDependencies = FCookDependencies::Collect(Package, TargetPlatform, SaveResult,
+	Result.Dependencies = FCookDependencies::Collect(Package, TargetPlatform, SaveResult,
 		GeneratedResult, MoveTemp(RuntimeDependencies), &Messages);
-	if (!CookDependencies.IsValid())
+	if (!Result.Dependencies.IsValid())
 	{
 		TStringBuilder<256> LogText;
 		LogText << TEXT("Could not collect CookDependencies for package '") << Package->GetFName() << TEXT("'");
@@ -952,37 +977,16 @@ bool TryCollectAndStoreCookDependencies(UPackage* Package, const ITargetPlatform
 		// IterativeTODO: This error occurs due to dependencies on _Verse and on some transient packages.
 		// Raise Verbosity to Error once that is fixed.
 		UE_LOG(LogCook, Verbose, TEXT("%s"), *LogText);
-		OutResult.Value = FCbObject();
-		return false;
 	}
 
-	FCbWriter Writer;
-	Writer << CookDependencies;
-	OutResult.Key = CookDependenciesAttachmentKey;
-	OutResult.Value = Writer.Save().AsObject();
-	return true;
+	Result.BuildDefinitions = FBuildDefinitionList::Collect(Package, TargetPlatform);
+
+	return Result;
 }
 
-bool TryCollectAndStoreBuildDefinitionList(UPackage* Package, const ITargetPlatform* TargetPlatform,
-	IPackageWriter::FCommitAttachmentInfo& OutResult)
-{
-	FBuildDefinitionList Definitions = FBuildDefinitionList::Collect(Package, TargetPlatform);
-	if (Definitions.Definitions.IsEmpty())
-	{
-		OutResult.Value = FCbObject();
-		return false;
-	}
-
-	FCbWriter Writer;
-	Writer << Definitions;
-	OutResult.Key = BuildDefinitionsAttachmentKey;
-	OutResult.Value = Writer.Save().AsObject();
-	return true;
-}
-
-void FCookAttachments::Fetch(TArrayView<FName> PackageNames, const ITargetPlatform* TargetPlatform,
+void FIncrementalCookAttachments::Fetch(TArrayView<FName> PackageNames, const ITargetPlatform* TargetPlatform,
 	ICookedPackageWriter* PackageWriter,
-	TUniqueFunction<void(FName PackageName, FCookAttachments&& Result)>&& Callback)
+	TUniqueFunction<void(FName PackageName, FIncrementalCookAttachments&& Result)>&& Callback)
 {
 	for (FName PackageName : PackageNames)
 	{
@@ -1000,7 +1004,7 @@ void FCookAttachments::Fetch(TArrayView<FName> PackageNames, const ITargetPlatfo
 		{
 			if (!GEditorDomainOplog)
 			{
-				Callback(PackageName, FCookAttachments());
+				Callback(PackageName, FIncrementalCookAttachments());
 				continue;
 			}
 			DependenciesObj = GEditorDomainOplog->GetOplogAttachment(PackageName, CookDependenciesAttachmentKey);
@@ -1009,7 +1013,7 @@ void FCookAttachments::Fetch(TArrayView<FName> PackageNames, const ITargetPlatfo
 				: IPackageWriter::ECommitStatus::NotCommitted;
 		}
 
-		FCookAttachments Result;
+		FIncrementalCookAttachments Result;
 		if (LoadFromCompactBinary(DependenciesObj, Result.Dependencies))
 		{
 			Result.Dependencies.PackageName = PackageName;

@@ -1088,6 +1088,7 @@ void FCookWorkerClient::HandleRetractionMessage(FMPCollectorClientMessageContext
 			COTFS.DemoteToIdle(*PackageData, ESendFlags::QueueAddAndRemove,
 				ESuppressCookReason::RetractedByCookDirector);
 			PackageData->ResetReachable();
+			PackageData->ResetIsBuildDependency();
 		}
 	}
 

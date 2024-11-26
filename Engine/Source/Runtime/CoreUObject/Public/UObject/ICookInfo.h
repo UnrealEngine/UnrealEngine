@@ -66,6 +66,7 @@ namespace UE::Cook
 	CallbackMacro(SaveTimeSoftDependency, false) \
 	CallbackMacro(ForceExplorableSaveTimeSoftDependency, false) \
 	CallbackMacro(GeneratedPackage, false) \
+	CallbackMacro(BuildDependency, false) \
 
 
 /** The different ways a package can be discovered by the cooker. */

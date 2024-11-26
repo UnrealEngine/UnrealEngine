@@ -9,6 +9,7 @@
 #include "CoreTypes.h"
 #include "Misc/Optional.h"
 #include "Serialization/PackageWriter.h"
+#include "TargetDomain/TargetDomainUtils.h"
 #include "UObject/ArchiveCookContext.h"
 #include "UObject/ICookInfo.h"
 #include "UObject/NameTypes.h"
@@ -22,7 +23,6 @@ class UWorld;
 namespace UE::Cook { struct FCookSavePackageContext; }
 namespace UE::Cook { struct FPackageData; }
 namespace UE::Cook { struct FTickStackData; }
-namespace UE::TargetDomain { struct FGeneratedPackageResultStruct; }
 struct FAssetDependency;
 struct FSavePackageResultStruct;
 
@@ -47,9 +47,11 @@ private: // Used only by UCookOnTheFlyServer, which has private access
 	void CalculatePlatformAgnosticRuntimeDependencies();
 	void CalculatePlatformRuntimeDependencies();
 	TArray<FName> GetPlatformRuntimeDependencies() const;
-	TArray<IPackageWriter::FCommitAttachmentInfo> GetCommitAttachments(
-		UE::TargetDomain::FGeneratedPackageResultStruct* GeneratedResult,
+	void CalculateCookDependencies(UE::TargetDomain::FGeneratedPackageResultStruct* GeneratedResult,
 		TArray<FAssetDependency>* OverrideDependencies);
+	void RecordPlatformBuildDependencies();
+
+	TArray<IPackageWriter::FCommitAttachmentInfo> GetCommitAttachments();
 	IPackageWriter::EWriteOptions GetCommitWriteOptions() const;
 	static void AddDependency(TMap<FPackageData*, EInstigator>& InDependencies, FPackageData* PackageData, bool bHard);
 
@@ -58,7 +60,13 @@ private: // Used only by UCookOnTheFlyServer, which has private access
 	FPackageData& PackageData;
 	TArrayView<const ITargetPlatform*> PlatformsForPackage;
 	TMap<FPackageData*, EInstigator> PlatformAgnosticDependencies;
-	TArray<TMap<FPackageData*, EInstigator>, TInlineAllocator<1>> PlatformDependencies;
+	struct FPlatformDiscoveryData
+	{
+		TMap<FPackageData*, EInstigator> RuntimeDependencies;
+		TSet<FPackageData*> BuildDependencies;
+	};
+	TArray<FPlatformDiscoveryData, TInlineAllocator<1>> PlatformDependencies;
+	UE::TargetDomain::FIncrementalCookAttachments PlatformCookAttachments;
 	FTickStackData& StackData;
 	UPackage* Package;
 	const FString PackageName;

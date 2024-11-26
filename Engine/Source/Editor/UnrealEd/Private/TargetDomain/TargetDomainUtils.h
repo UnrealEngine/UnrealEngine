@@ -26,7 +26,7 @@ template <typename FuncType> class TUniqueFunction;
 namespace UE::Cook { class FCookDependency; }
 namespace UE::TargetDomain { class FCookDependencies; }
 namespace UE::TargetDomain { struct FBuildDefinitionList; }
-namespace UE::TargetDomain { struct FCookAttachments; }
+namespace UE::TargetDomain { struct FIncrementalCookAttachments; }
 
 bool LoadFromCompactBinary(FCbObjectView ObjectView, UE::TargetDomain::FCookDependencies& CookAttachments);
 FCbWriter& operator<<(FCbWriter& Writer, const UE::TargetDomain::FCookDependencies& CookAttachments);
@@ -115,7 +115,7 @@ public:
 		TArray<TPair<ELogVerbosity::Type, FString>>* OutMessages);
 
 	// Fetch function to load the dependencies from a PackageStore is not yet implemented independently for
-	// this structure. Use FCookAttachments instead. 
+	// this structure. Use FIncrementalCookAttachments instead.
 
 private:
 	TArray<FName> BuildPackageDependencies;
@@ -132,7 +132,7 @@ private:
 
 	friend bool ::LoadFromCompactBinary(FCbObjectView ObjectView, FCookDependencies& CookAttachments);
 	friend FCbWriter& ::operator<<(FCbWriter& Writer, const FCookDependencies& CookAttachments);
-	friend FCookAttachments;
+	friend FIncrementalCookAttachments;
 };
 
 /**
@@ -178,11 +178,8 @@ private:
 	friend FCbWriter& ::operator<<(FCbWriter& Writer, const FBuildDefinitionList& Definitions);
 };
 
-/**
- * All of the attachments that we want to read during RequestCluster reference traversal. We read them all at once
- * to batch up the fetch of the attachments from the PackageStore.
- */
-struct FCookAttachments
+/** All of the metadata that is written/read to the oplog for the incremental cook of a package. */
+struct FIncrementalCookAttachments
 {
 	FCookDependencies Dependencies;
 	FBuildDefinitionList BuildDefinitions;
@@ -190,35 +187,15 @@ struct FCookAttachments
 
 	void Reset();
 	void Empty();
+	void AppendCommitAttachments(TArray<IPackageWriter::FCommitAttachmentInfo>& OutAttachments);
 
 	static void Fetch(TArrayView<FName> PackageNames, const ITargetPlatform* TargetPlatform,
 		ICookedPackageWriter* PackageWriter,
-		TUniqueFunction<void(FName PackageName, FCookAttachments&& Result)>&& Callback);
+		TUniqueFunction<void(FName PackageName, FIncrementalCookAttachments&& Result)>&& Callback);
+	static FIncrementalCookAttachments Collect(UPackage* Package,
+		const ITargetPlatform* TargetPlatform, FSavePackageResultStruct* SaveResult,
+		const FGeneratedPackageResultStruct* GeneratedResult, TArray<FName>&& RuntimeDependencies);
 };
-
-bool TryCollectAndStoreCookDependencies(UPackage* Package, const ITargetPlatform* TargetPlatform,
-	FSavePackageResultStruct* SaveResult, const FGeneratedPackageResultStruct* GeneratedResult,
-	TArray<FName>&& RuntimeDependencies, IPackageWriter::FCommitAttachmentInfo& OutResult);
-bool TryCollectAndStoreBuildDefinitionList(UPackage* Package, const ITargetPlatform* TargetPlatform,
-	IPackageWriter::FCommitAttachmentInfo& OutResult);
-
-template <typename ArrayType>
-void CollectAndStoreCookAttachments(UPackage* Package,
-	const ITargetPlatform* TargetPlatform, FSavePackageResultStruct* SaveResult,
-	const FGeneratedPackageResultStruct* GeneratedResult, TArray<FName>&& RuntimeDependencies,
-	ArrayType& Output)
-{
-	IPackageWriter::FCommitAttachmentInfo Result;
-	if (TryCollectAndStoreCookDependencies(Package, TargetPlatform, SaveResult, GeneratedResult,
-		MoveTemp(RuntimeDependencies), Result))
-	{
-		Output.Add(MoveTemp(Result));
-	}
-	if (TryCollectAndStoreBuildDefinitionList(Package, TargetPlatform, Result))
-	{
-		Output.Add(MoveTemp(Result));
-	}
-}
 
 /** Return whether iterative cook is enabled for the given packagename, based on used-class allowlist/blocklist. */
 bool IsIterativeEnabled(FName PackageName, bool bAllowAllClasses,

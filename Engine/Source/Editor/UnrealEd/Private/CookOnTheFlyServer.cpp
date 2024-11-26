@@ -3293,11 +3293,21 @@ void UCookOnTheFlyServer::QueueDiscoveredPackage(UE::Cook::FPackageData& Package
 		DiscoveredPlatforms = ReachablePlatforms.GetPlatforms(*this, &Instigator,
 			TConstArrayView<const ITargetPlatform*>(), &BufferPlatforms);
 	}
-	if (Instigator.Category != EInstigator::ForceExplorableSaveTimeSoftDependency &&
-		PackageData.HasReachablePlatforms(DiscoveredPlatforms))
+	if (Instigator.Category == EInstigator::BuildDependency)
 	{
-		// Not a new discovery; ignore
-		return;
+		if (PackageData.IsBuildDependency(DiscoveredPlatforms))
+		{
+			// Not a new discovery; ignore
+			return;
+		}
+	}
+	else if (Instigator.Category != EInstigator::ForceExplorableSaveTimeSoftDependency)
+	{
+		if (PackageData.HasReachablePlatforms(DiscoveredPlatforms))
+		{
+			// Not a new discovery; ignore
+			return;
+		}
 	}
 
 	if (bHiddenDependenciesDebug)
@@ -3329,7 +3339,17 @@ void UCookOnTheFlyServer::QueueDiscoveredPackageOnDirector(UE::Cook::FPackageDat
 	if (!CookByTheBookOptions->bSkipHardReferences ||
 		(Instigator.Category == EInstigator::GeneratedPackage))
 	{
-		PackageData.QueueAsDiscovered(MoveTemp(Instigator), MoveTemp(ReachablePlatforms), Urgency);
+		if (Instigator.Category == EInstigator::BuildDependency)
+		{
+			TArray<const ITargetPlatform*, TInlineAllocator<ExpectedMaxNumPlatforms>> BufferPlatforms;
+			TConstArrayView<const ITargetPlatform*> DiscoveredPlatforms = ReachablePlatforms.GetPlatforms(
+				*this, &Instigator, TConstArrayView<const ITargetPlatform*>(), &BufferPlatforms);
+			PackageData.AddBuildDependencyPlatforms(DiscoveredPlatforms, MoveTemp(Instigator));
+		}
+		else
+		{
+			PackageData.QueueAsDiscovered(MoveTemp(Instigator), MoveTemp(ReachablePlatforms), Urgency);
+		}
 	}
 }
 
@@ -6116,6 +6136,7 @@ TArray<UE::Cook::FInstigator> UCookOnTheFlyServer::GetInstigatorChain(FName Pack
 			case EInstigator::SaveTimeSoftDependency: bGetNext = true; break;
 			case EInstigator::ForceExplorableSaveTimeSoftDependency: bGetNext = true; break;
 			case EInstigator::GeneratedPackage: bGetNext = true; break;
+			case EInstigator::BuildDependency: bGetNext = true; break;
 			default: break;
 		}
 		if (!bGetNext)
@@ -9003,6 +9024,30 @@ void UCookOnTheFlyServer::CookByTheBookFinishedInternal()
 	check(PackageDatas->GetSaveQueue().IsEmpty());
 	check(PackageDatas->GetSaveStalledSet().IsEmpty());
 
+	if (bHybridIterativeEnabled)
+	{
+		// Report the packages that are build dependencies and that were not saved
+		// TODO: cook these packages instead of just reporting them
+		TArray<FPackageData*> UncookedBuildDependencies;
+		PackageDatas->LockAndEnumeratePackageDatas([&UncookedBuildDependencies](FPackageData* PackageData)
+			{
+				for (const TPair<const ITargetPlatform*, FPackagePlatformData>& PlatformPair :
+					PackageData->GetPlatformDatas())
+				{
+					const FPackagePlatformData& Data = PlatformPair.Value;
+					if (Data.IsBuildDependency())
+					{
+						if (!Data.IsCookAttempted())
+						{
+							UncookedBuildDependencies.Add(PackageData);
+							break;
+						}
+					}
+				}
+			});
+		UE_LOG(LogCook, Display, TEXT("UncookedBuildDependencies: %d packages."), UncookedBuildDependencies.Num());
+	}
+
 	TArray<FPackageData*> DanglingGenerationHelpers;
 	PackageDatas->LockAndEnumeratePackageDatas([&DanglingGenerationHelpers](FPackageData* PackageData)
 		{
@@ -9714,6 +9759,7 @@ void UCookOnTheFlyServer::ResetCook(TConstArrayView<TPair<const ITargetPlatform*
 			{
 				bool bResetResults = Pair.Value;
 				PlatformData->ResetReachable();
+				PlatformData->SetIsBuildDependency(false);
 				if (bResetResults)
 				{
 					PackageData->ClearCookResults(TargetPlatform);
@@ -12212,6 +12258,7 @@ void UCookOnTheFlyServer::OnDiscoveredPackageDebug(FName PackageName, const UE::
 	case EInstigator::StartupPackage: [[fallthrough]];
 	case EInstigator::GeneratedPackage: [[fallthrough]];
 	case EInstigator::ForceExplorableSaveTimeSoftDependency:
+	case EInstigator::BuildDependency:
 		// Not a Hidden dependency
 		return;
 	default:

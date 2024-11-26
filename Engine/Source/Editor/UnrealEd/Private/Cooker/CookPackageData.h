@@ -164,6 +164,10 @@ struct FPackagePlatformData
 	bool IsReachable() const { return bReachable != 0; }
 	void SetReachable(bool bValue) { bReachable = (uint32)bValue; }
 
+	/** Marked as a transitive build dependency from a reachable package, so we need to save its dependency data.*/
+	bool IsBuildDependency() const { return bIsBuildDependency != 0; }
+	void SetIsBuildDependency(bool bValue) { bIsBuildDependency = (uint32)bValue; }
+
 	/** The package has passed through a RequestCluster and its transitive dependencies were added. */
 	bool IsVisitedByCluster() const { return bVisitedByCluster != 0; }
 	void SetVisitedByCluster(bool bValue) { bVisitedByCluster = (uint32)bValue; }
@@ -235,6 +239,7 @@ struct FPackagePlatformData
 
 private:
 	uint32 bReachable : 1;
+	uint32 bIsBuildDependency : 1;
 	uint32 bVisitedByCluster : 1;
 	uint32 bSaveTimedOut : 1;
 	uint32 bCookable : 1;
@@ -370,6 +375,19 @@ public:
 	/** Accessor for RequestClusters to add reachable platforms directly without modifying dependent data. */
 	void AddReachablePlatforms(FRequestCluster& RequestCluster, TConstArrayView<const ITargetPlatform*> Platforms,
 		FInstigator&& InInstigator);
+	/**
+	 * Set that the packagedata is reachable as a build dependency for the given platform. This setting is ignored
+	 * if the package is already reachable for the given platform, and is cleared if it ever becomes reachable.
+	 */
+	void AddBuildDependencyPlatforms(TConstArrayView<const ITargetPlatform*> Platforms, FInstigator&& InInstigator);
+	/** Clear the IsBuildDependency flag for all platforms on the packagedata. */
+	void ResetIsBuildDependency();
+
+	/**
+	 * Return true if and only if the package is a BuildDependency for every element of Platforms.
+	 * Returns true if Platforms is empty.
+	 */
+	bool IsBuildDependency(const TArrayView<const ITargetPlatform* const>& Platforms) const;
 
 	/** Add the given reachable platforms to this PackageData and send it back to Request state for exploration. */
 	void QueueAsDiscovered(FInstigator&& InInstigator, FDiscoveredPlatformSet&& ReachablePlatforms, EUrgency InUrgency);
@@ -662,12 +680,19 @@ public:
 	 * Return the instigator for this package. The Instigator is the first code location or
 	 * referencing package that causes the package to enter the requested state.
 	 */
-	const FInstigator& GetInstigator() const { return Instigator; }
-	bool HasInstigator() const { return Instigator.Category != EInstigator::NotYetRequested; }
+	const FInstigator& GetInstigator() const;
+	bool HasInstigator() const;
 	/** Setting the instigator is mostly private - it should only be done during clustering. */
 	void SetInstigator(FRequestCluster& Cluster, FInstigator&& InInstigator);
 	void SetInstigator(FCookWorkerClient& Client, FInstigator&& InInstigator);
 	void SetInstigator(FGenerationHelper& InGenerationHelper, FInstigator&& InInstigator);
+
+	/**
+	 * Return the BuildInstigator for this package. The BuildInstigator is the first other package
+	 * that marked this package as a BuildDependency.
+	 */
+	const FInstigator& GetBuildInstigator() const;
+	bool HasBuildInstigator() const;
 
 	/** Get whether COTFS is keeping this package referenced referenced during GC. */
 	bool IsKeepReferencedDuringGC() const { return static_cast<bool>(bKeepReferencedDuringGC); }
@@ -801,6 +826,7 @@ private:
 	int32 CookedPlatformDataNextIndex = -1;
 	int32 NumRetriesBeginCacheOnObject = 0;
 	FInstigator Instigator;
+	FInstigator BuildInstigator;
 
 	FWorkerId WorkerAssignment = FWorkerId::Invalid();
 	FWorkerId WorkerAssignmentConstraint = FWorkerId::Invalid();
@@ -1594,5 +1620,26 @@ inline void FPackageData::SetDoesGeneratedRequireGenerator(ICookPackageSplitter:
 {
 	DoesGeneratedRequireGeneratorValue = static_cast<uint32>(Value);
 }
+
+inline const FInstigator& FPackageData::GetInstigator() const
+{
+	return Instigator;
+}
+
+inline bool FPackageData::HasInstigator() const
+{
+	return Instigator.Category != EInstigator::NotYetRequested;
+}
+
+inline const FInstigator& FPackageData::GetBuildInstigator() const
+{
+	return BuildInstigator;
+}
+
+inline bool FPackageData::HasBuildInstigator() const
+{
+	return BuildInstigator.Category != EInstigator::NotYetRequested;
+}
+
 
 } // namespace UE::Cook

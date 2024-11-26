@@ -1979,9 +1979,11 @@ bool TrySavePackage(UPackage* Package)
 
 	if (bStorageResultValid)
 	{
-		TArray<IPackageWriter::FCommitAttachmentInfo, TInlineAllocator<2>> Attachments;
-		UE::TargetDomain::CollectAndStoreCookAttachments(Package, nullptr, nullptr, nullptr, TArray<FName>(),
-			Attachments);
+		UE::TargetDomain::FIncrementalCookAttachments CookAttachments =
+			UE::TargetDomain::FIncrementalCookAttachments::Collect(
+			Package, nullptr, nullptr, nullptr, TArray<FName>());
+		TArray<IPackageWriter::FCommitAttachmentInfo> Attachments;
+		CookAttachments.AppendCommitAttachments(Attachments);
 		if (!Attachments.IsEmpty())
 		{
 			UE::TargetDomain::CommitEditorDomainCookAttachments(Package->GetFName(), Attachments);

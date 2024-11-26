@@ -56,9 +56,9 @@ static FAutoConsoleVariableRef CVarPollAsyncPeriod(
 //////////////////////////////////////////////////////////////////////////
 // FPackageData
 FPackagePlatformData::FPackagePlatformData()
-	: bReachable(0), bVisitedByCluster(0), bSaveTimedOut(0), bCookable(1), bExplorable(1), bExplorableOverride(0)
-	, bIterativelyUnmodified(0), bIterativelySkipped(0), bRegisteredForCachedObjectsInOuter(0),
-	CookResults((uint8)ECookResult::NotAttempted)
+	: bReachable(0), bIsBuildDependency(0), bVisitedByCluster(0), bSaveTimedOut(0), bCookable(1), bExplorable(1)
+	, bExplorableOverride(0) , bIterativelyUnmodified(0), bIterativelySkipped(0), bRegisteredForCachedObjectsInOuter(0)
+	, CookResults((uint8)ECookResult::NotAttempted)
 {
 }
 
@@ -92,7 +92,8 @@ bool FPackagePlatformData::NeedsCooking(const ITargetPlatform* PlatformItBelongs
 
 FPackageData::FPackageData(FPackageDatas& PackageDatas, const FName& InPackageName, const FName& InFileName)
 	: ParentGenerationHelper(nullptr), PackageName(InPackageName), FileName(InFileName), PackageDatas(PackageDatas)
-	, Instigator(EInstigator::NotYetRequested), Urgency(static_cast<uint32>(EUrgency::Normal)), bIsCookLast(0)
+	, Instigator(EInstigator::NotYetRequested), BuildInstigator(EInstigator::NotYetRequested)
+	, Urgency(static_cast<uint32>(EUrgency::Normal)), bIsCookLast(0)
 	, bIsVisited(0)
 	, bHasSaveCache(0), bPrepareSaveFailed(0), bPrepareSaveRequiresGC(0)
 	, MonitorCookResult((uint8)ECookResult::NotAttempted)
@@ -238,6 +239,48 @@ void FPackageData::AddReachablePlatformsInternal(FPackageData& PackageData,
 		PackageData.SetInstigatorInternal(MoveTemp(InInstigator));
 	}
 }
+
+void FPackageData::AddBuildDependencyPlatforms(TConstArrayView<const ITargetPlatform*> Platforms,
+	FInstigator&& InInstigator)
+{
+	if (Platforms.IsEmpty())
+	{
+		return;
+	}
+	if (BuildInstigator.Category == EInstigator::NotYetRequested)
+	{
+		BuildInstigator = MoveTemp(InInstigator);
+	}
+
+	for (const ITargetPlatform* Platform : Platforms)
+	{
+		FPackagePlatformData& PlatformData = FindOrAddPlatformData(Platform);
+		PlatformData.SetIsBuildDependency(true);
+	}
+}
+
+bool FPackageData::IsBuildDependency(const TArrayView<const ITargetPlatform* const>& Platforms) const
+{
+	if (Platforms.Num() == 0)
+	{
+		return true;
+	}
+	if (PlatformDatas.Num() == 0)
+	{
+		return false;
+	}
+
+	for (const ITargetPlatform* QueryPlatform : Platforms)
+	{
+		const FPackagePlatformData* PlatformData = PlatformDatas.Find(QueryPlatform);
+		if (!PlatformData || !PlatformData->IsBuildDependency())
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
 
 void FPackageData::QueueAsDiscovered(FInstigator&& InInstigator, FDiscoveredPlatformSet&& ReachablePlatforms,
 	EUrgency InUrgency)
@@ -409,6 +452,14 @@ void FPackageData::ResetReachable()
 	for (TPair<const ITargetPlatform*, FPackagePlatformData>& Pair : PlatformDatas)
 	{
 		Pair.Value.ResetReachable();
+	}
+}
+
+void FPackageData::ResetIsBuildDependency()
+{
+	for (TPair<const ITargetPlatform*, FPackagePlatformData>& Pair : PlatformDatas)
+	{
+		Pair.Value.SetIsBuildDependency(false);
 	}
 }
 
@@ -2556,6 +2607,7 @@ void FPackageDatas::ClearCookedPlatforms()
 	LockAndEnumeratePackageDatas([](FPackageData* PackageData)
 	{
 		PackageData->ResetReachable();
+		PackageData->ResetIsBuildDependency();
 		PackageData->ClearCookResults();
 	});
 }
