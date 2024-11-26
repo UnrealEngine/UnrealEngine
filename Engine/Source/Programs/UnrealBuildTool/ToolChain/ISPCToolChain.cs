@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Text;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
@@ -456,6 +457,11 @@ namespace UnrealBuildTool
 				CompileAction.bCanExecuteRemotely = true;
 				CompileAction.bCanExecuteInUBACrossArchitecture = false;
 
+				if (RuntimeInformation.ProcessArchitecture == Architecture.Arm64)
+				{
+					CompileAction.bCanExecuteInUBA = false;
+				}
+
 				// Disable remote execution to workaround mismatched case on XGE
 				CompileAction.bCanExecuteRemotelyWithXGE = false;
 
@@ -659,6 +665,11 @@ namespace UnrealBuildTool
 
 				CompileAction.bCanExecuteRemotely = true;
 				CompileAction.bCanExecuteInUBACrossArchitecture = false;
+
+				if (RuntimeInformation.ProcessArchitecture == Architecture.Arm64)
+				{
+					CompileAction.bCanExecuteInUBA = false;
+				}
 
 				// Disable remote execution to workaround mismatched case on XGE
 				CompileAction.bCanExecuteRemotelyWithXGE = false;
