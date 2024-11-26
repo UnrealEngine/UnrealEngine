@@ -225,6 +225,18 @@ static FAutoConsoleVariableRef CVarCookDisplayWarnBusyTime(
 	TEXT("Controls the time before the cooker will issue a warning that there is a deadlock in a busy queue.\n"),
 	ECVF_Default);
 
+static int32 GCookTimeCVarControl = 0;
+static FAutoConsoleVariableRef CVarCookTimeCVarControl(
+	TEXT("cook.cvarcontrol"),
+	GCookTimeCVarControl,
+	TEXT("Controls how cvars for other platforms are managed during cooking:\n"
+		"0: Completely disabled\n"
+		"1: Redirects CVars for the cooking platform to the cooking DP\n"
+		"2: Performs mode 1, and will also update the active value of any CVar flagged with ECVF_Preview to match the platform/DP value\n"
+		"2: Same as mode 2, except it will update ALL CVars, not just ECVF_Preview CVars\n"
+		"NOTE: CURRENTLY any non-zero mode will also enable redirecting a ShaderPlatform to the cooking platform"),
+	ECVF_Default);
+
 ////////////////////////////////////////////////////////////////
 /// Cook on the fly server
 ///////////////////////////////////////////////////////////////
@@ -5480,6 +5492,9 @@ void UCookOnTheFlyServer::Initialize( ECookMode::Type DesiredCookMode, ECookInit
 #endif
 }
 
+
+
+
 void UCookOnTheFlyServer::InitializeAtFirstSession()
 {
 	UE::EditorDomain::UtilsCookInitialize();
@@ -5611,6 +5626,70 @@ static EMPCookGeneratorSplit ParseMPCookGeneratorSplitFromString(const FString& 
 	}
 }
 
+}
+
+#include "RHIShaderFormatDefinitions.inl"
+
+namespace UE::Cook::CVarControl
+{
+	void UpdateCVars(FBeginCookContext& BeginContext)
+	{
+		static FName CookTimeCVarTag("CookTimeCVars");
+
+		if (GCookTimeCVarControl == 2 || GCookTimeCVarControl == 3)
+		{
+			checkf(BeginContext.TargetPlatforms.Num() == 1, TEXT("When using cook.CVarControl in mode 2 or 3, only a single TargetPlatform may be cooked at once."));
+		}
+
+
+		// in case we had cooked before on this run, reset everything
+		IConsoleManager::Get().UnsetAllConsoleVariablesWithTag(CookTimeCVarTag);
+
+		ITargetPlatformManagerModule* TPM = GetTargetPlatformManager();
+
+		// hook up some global mappings
+		// @todo clear out existing mappings for each Invalidate?
+		for (const ITargetPlatform* Platform : BeginContext.TargetPlatforms)
+		{
+			FName PlatformName = *Platform->IniPlatformName();
+			FName DPName = *Platform->CookingDeviceProfileName();
+
+			if (GCookTimeCVarControl != 0)
+			{
+				// register that when we cook for this platform, we will want to use the given DP when looking up CVar values
+				// if it matches the platform, we don't set it, because that's the default, so don't actually do anything special
+				if (DPName != PlatformName)
+				{
+					ConsoleVariablePlatformMapping::RegisterPlatformToDeviceProfileMapping(PlatformName, DPName);
+				}
+			}
+			if (GCookTimeCVarControl == 2)
+			{
+				IConsoleManager::Get().StompPlatformCVars(PlatformName, DPName.ToString(), CookTimeCVarTag, ECVF_SetByCode, ECVF_Preview, ECVF_Cheat);
+			}
+			else if (GCookTimeCVarControl == 3)
+			{
+				IConsoleManager::Get().StompPlatformCVars(PlatformName, DPName.ToString(), CookTimeCVarTag, ECVF_SetByCode, ECVF_Default, ECVF_Default);
+			}
+
+			// for now, only do this if we are performing any cvar control modes
+			if (GCookTimeCVarControl != 0)
+			{
+				if (Platform != TPM->GetRunningTargetPlatform())
+				{
+					// register that when we cook for this platform's shaderplatforms, we will want to use the given platform when looking up cvars
+					TArray<FName> ShaderFormats;
+					Platform->GetAllTargetedShaderFormats(ShaderFormats);
+					for (FName SF : ShaderFormats)
+					{
+						EShaderPlatform SP = ShaderFormatNameToShaderPlatform(SF);
+						ConsoleVariablePlatformMapping::RegisterShaderPlatformToPlatformMapping((int)SP, PlatformName);
+					}
+				}
+			}
+		}
+
+	}
 }
 
 void UCookOnTheFlyServer::SetInitializeConfigSettings(UE::Cook::FInitializeConfigSettings&& Settings)
@@ -9760,6 +9839,7 @@ void UCookOnTheFlyServer::SetBeginCookConfigSettings(FBeginCookContext& BeginCon
 	PackageDatas->SetBeginCookConfigSettings(Settings.CookShowInstigator);
 	UE::Cook::FGenerationHelper::SetBeginCookConfigSettings();
 	SetNeverCookPackageConfigSettings(BeginContext, Settings);
+	UE::Cook::CVarControl::UpdateCVars(BeginContext);
 }
 
 namespace UE::Cook

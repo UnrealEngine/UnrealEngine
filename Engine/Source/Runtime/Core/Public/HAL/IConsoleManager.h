@@ -1197,6 +1197,12 @@ struct IConsoleManager
 	virtual void PreviewPlatformCVars(FName PlatformName, const FString& DeviceProfileName, FName PreviewModeTag) = 0;
 
 	/**
+	 * Applies the cvars from the platform/DeviceProfile pair (can be blank to use the platform's named DP) and sets at the given SetBy priority, with the PreviewModeTag
+	 * to be unset later. RequiredFlags must be present ont he CVar to be set, unless DisallowedFlags is present, then it will not set it
+	 */
+	virtual void StompPlatformCVars(FName PlatformName, const FString& DeviceProfileName, FName Tag, EConsoleVariableFlags SetBy, EConsoleVariableFlags RequiredFlags, EConsoleVariableFlags DisallowedFlags) = 0;
+
+	/**
 	 * Empties the cache for the given Platform/DP for all CVars. If using NAME_None for Platofrm, this will wipe every cached platform/DP value. If DeviceProfileName
 	 * is empty, it will use the PlatfomName as the DeviceProfile name
 	 */

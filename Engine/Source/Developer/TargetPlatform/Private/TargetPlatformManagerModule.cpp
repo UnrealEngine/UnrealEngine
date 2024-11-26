@@ -30,7 +30,6 @@
 #include "DesktopPlatformModule.h"
 #include "Interfaces/ITurnkeySupportModule.h"
 #include "DataDrivenShaderPlatformInfo.h"
-#include "RHIShaderFormatDefinitions.inl"
 
 DEFINE_LOG_CATEGORY_STATIC(LogTargetPlatformManager, Log, All);
 
@@ -39,15 +38,6 @@ DEFINE_LOG_CATEGORY_STATIC(LogTargetPlatformManager, Log, All);
 #define AUTOSDKS_ENABLED DDPI_HAS_EXTENDED_PLATFORMINFO_DATA
 #endif
 
-
-static int32 GCookTimeCVarControl = 0;
-static FAutoConsoleVariableRef CVarCookTimeCVarControl(
-	TEXT("cook.cvarcontrol"),
-	GCookTimeCVarControl,
-	TEXT("Controls how cvars for other platforms are managed during cooking:\n"
-		"0: Completely disabled\n"
-		"1: Redirects CVars for the cooking platform to the cooking DP. CURRENTLY ALSO ENABLES redirecting a ShaderPlatform to the cooking platform"
-		"(more to come)"));
 
 
 #if AUTOSDKS_ENABLED
@@ -285,36 +275,6 @@ public:
 			GetAudioFormats();
 			GetShaderFormats();
 		}
-
-		if (GCookTimeCVarControl == 1)
-		{
-			// hook up some global mappings
-			// @todo clear out existing mappings for each Invalidate?
-			for (const ITargetPlatform* Platform : GetActiveTargetPlatforms())
-			{
-				FName PlatformName = *Platform->IniPlatformName();
-				FName DPName = *Platform->CookingDeviceProfileName();
-				// register that when we cook for this platform, we will want to use the given DP when looking up CVar values
-				// if it matches the platform, we don't set it, because that's the default, so don't actually do anything special
-				if (DPName != PlatformName)
-				{
-					ConsoleVariablePlatformMapping::RegisterPlatformToDeviceProfileMapping(PlatformName, DPName);
-				}
-
-				if (Platform != GetRunningTargetPlatform())
-				{
-					// register that when we cook for this platform's shaderplatforms, we will want to use the given platform when looking up cvars
-					TArray<FName> ShaderFormats;
-					Platform->GetAllTargetedShaderFormats(ShaderFormats);
-					for (FName SF : ShaderFormats)
-					{
-						EShaderPlatform SP = ShaderFormatNameToShaderPlatform(SF);
-						ConsoleVariablePlatformMapping::RegisterShaderPlatformToPlatformMapping((int)SP, PlatformName);
-					}
-				}
-			}
-		}
-
 
 		OnTargetPlatformsInvalidated.Broadcast();
 	}

@@ -122,6 +122,7 @@ public:
 	virtual void LoadAllPlatformCVars(FName PlatformName, const FString& DeviceProfileName = FString()) override;
 	virtual void ClearAllPlatformCVars(FName PlatformName = NAME_None, const FString& DeviceProfileName = FString()) override;
 	virtual void PreviewPlatformCVars(FName PlatformName, const FString& DeviceProfileName, FName PreviewModeTag) override;
+	virtual void StompPlatformCVars(FName PlatformName, const FString& DeviceProfileName, FName Tag, EConsoleVariableFlags SetBy, EConsoleVariableFlags RequiredFlags, EConsoleVariableFlags DisallowedFlags) override;
 #endif
 
 	// Internal functionality to this file -----------------------------------
@@ -3305,10 +3306,16 @@ void FConsoleManager::LoadAllPlatformCVars(FName PlatformName, const FString& De
 
 void FConsoleManager::PreviewPlatformCVars(FName PlatformName, const FString& DeviceProfileName, FName PreviewModeTag)
 {
-	UE_LOG(LogConsoleManager, Display, TEXT("Previewing Platform '%s', DeviceProfile '%s', ModeTag '%s'"), *PlatformName.ToString(), *DeviceProfileName, *PreviewModeTag.ToString());
-	
+	// we want Preview but not Cheat
+	StompPlatformCVars(PlatformName, DeviceProfileName, PreviewModeTag, ECVF_SetByPreview, ECVF_Preview, ECVF_Cheat);
+}
+
+void FConsoleManager::StompPlatformCVars(FName PlatformName, const FString& DeviceProfileName, FName Tag, EConsoleVariableFlags SetBy, EConsoleVariableFlags RequiredFlags, EConsoleVariableFlags DisallowedFlags)
+{
+	UE_LOG(LogConsoleManager, Display, TEXT("Previewing/Stomping CVars for Platform '%s', DeviceProfile '%s', ModeTag '%s'"), *PlatformName.ToString(), *DeviceProfileName, *Tag.ToString());
+
 	LoadAllPlatformCVars(PlatformName, DeviceProfileName.Len() ? DeviceProfileName : PlatformName.ToString());
-	
+
 	FName PlatformKey = MakePlatformKey(PlatformName, DeviceProfileName);
 
 	for (auto Pair : ConsoleObjects)
@@ -3319,22 +3326,22 @@ void FConsoleManager::PreviewPlatformCVars(FName PlatformName, const FString& De
 		}
 		if (IConsoleVariable* CVar = Pair.Value->AsVariable())
 		{
-			// we want Preview but not Cheat
-			if ((CVar->GetFlags() & (ECVF_Preview | ECVF_Cheat)) == ECVF_Preview)
+			// require some flags, but disallow others
+			if ((CVar->GetFlags() & (RequiredFlags | DisallowedFlags)) == RequiredFlags)
 			{
-				EConsoleVariableFlags Flags = ECVF_SetByPreview;
+				EConsoleVariableFlags Flags = SetBy;
 				if (CVar->GetFlags() & ECVF_ScalabilityGroup)
 				{
 					// we want to set SG cvars so they can be queried, but not send updates so that we don't use host platform's cvars
 					Flags = (EConsoleVariableFlags)(Flags | ECVF_Set_SetOnly_Unsafe);
 				}
-				
+
 				// if we have a value for the platform, then set it in the real CVar
 				if (CVar->HasPlatformValueVariable(PlatformKey, GSpecialDPNameForPremadePlatformKey))
 				{
 					TSharedPtr<IConsoleVariable> PlatformCVar = CVar->GetPlatformValueVariable(PlatformKey, GSpecialDPNameForPremadePlatformKey);
-					CVar->Set(*PlatformCVar->GetString(), Flags, PreviewModeTag);
-					
+					CVar->Set(*PlatformCVar->GetString(), Flags, Tag);
+
 					UE_LOG(LogConsoleManager, Display, TEXT("  |-> Setting %s = %s"), *Pair.Key, *PlatformCVar->GetString());
 				}
 			}
