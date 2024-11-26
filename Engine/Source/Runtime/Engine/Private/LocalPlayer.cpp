@@ -61,6 +61,12 @@ static FAutoConsoleVariableRef CVarCalcLocalPlayerCachedLODDistanceFactor(
 	TEXT("Should we calculate a LOD Distance Factor based on the current FOV.  Should not be necessary since LOD is already based on screen size.\n")
 	);
 
+static bool GLocalPlayerCleanUpSceneViewStateTransientReferences = true;
+static FAutoConsoleVariableRef CVarLocalPlayerCleanUpSceneViewStateTransientReferences(
+	TEXT("r.CleanUpSceneViewStateTransientReferences"),
+	GLocalPlayerCleanUpSceneViewStateTransientReferences,
+	TEXT("clean up scene view state transient references"));
+
 DECLARE_CYCLE_STAT(TEXT("CalcSceneView"), STAT_CalcSceneView, STATGROUP_Engine);
 
 //////////////////////////////////////////////////////////////////////////
@@ -1846,6 +1852,10 @@ void ULocalPlayer::CleanupViewState(FStringView MidParentRootPath /*= {}*/)
 		if (Ref)
 		{
 			Ref->ClearMIDPool(MidParentRootPath);
+			if (GLocalPlayerCleanUpSceneViewStateTransientReferences)
+			{
+				Ref->CleanUpTransientReferences();
+			}
 		}
 	}
 }

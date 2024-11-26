@@ -1462,6 +1462,16 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 	}
 
+	virtual void CleanUpTransientReferences()
+	{
+		ENQUEUE_RENDER_COMMAND(Cleanup)(
+			[this](FRHICommandList& RHICmdList)
+			{
+				BloomFFTKernel.Physical = nullptr;
+				FilmGrainCache.Texture = nullptr;
+			});
+	}
+
 	// needed for GetReusableMID()
 	virtual void OnStartPostProcessing(FSceneView& CurrentView) override
 	{

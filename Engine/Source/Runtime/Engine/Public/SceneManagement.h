@@ -138,6 +138,7 @@ public:
 	virtual FSceneViewState* GetConcreteViewState () = 0;
 
 	virtual void AddReferencedObjects(FReferenceCollector& Collector) = 0;
+	virtual void CleanUpTransientReferences() = 0;
 
 	virtual SIZE_T GetSizeBytes() const { return 0; }
 
