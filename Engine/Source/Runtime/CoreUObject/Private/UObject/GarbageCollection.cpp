@@ -6540,6 +6540,7 @@ void FStructProperty::EmitReferenceInfo(UE::GC::FSchemaBuilder& Schema, int32 Ba
 	const int32 Offset = BaseOffset + GetOffset_ForGC();
 	if (Struct->StructFlags & STRUCT_AddStructReferencedObjects)
 	{
+		checkf(Struct->GetCppStructOps()->GetAlignment() >= 8, TEXT("'%s' has AddStructReferencedObjects(), which requires at least 8B alignment "), *Struct->GetPathName());
 		StructAROFn StructARO = Struct->GetCppStructOps()->AddStructReferencedObjects();	
 		for (int32 Idx = 0, Num = ArrayDim; Idx < Num; ++Idx)
 		{	
