@@ -71,7 +71,14 @@ FBox UNavRelevantComponent::GetNavigationBounds() const
 	if (!bBoundsInitialized)
 	{
 		CalcAndCacheBounds();
-		bBoundsInitialized = true;
+
+		// Mark bounds as initialized after the actor has registered all its components
+		// since some of them have dependencies.
+		// (e.g., NavModifierComponent relies on registered primitive components)
+		if (GetOwner() && GetOwner()->HasActorRegisteredAllComponents())
+		{
+			bBoundsInitialized = true;
+		}
 	}
 
 	return Bounds;
