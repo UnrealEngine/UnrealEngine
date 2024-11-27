@@ -335,7 +335,7 @@ export class DescriptionParser {
 		}
 	}
 
-	static getAuthor(_: Change) : string|undefined {
+	static async getAuthor(_change: Change, _logger: ContextualLogger) : Promise<string|undefined> {
 		return undefined
 	}
 }
