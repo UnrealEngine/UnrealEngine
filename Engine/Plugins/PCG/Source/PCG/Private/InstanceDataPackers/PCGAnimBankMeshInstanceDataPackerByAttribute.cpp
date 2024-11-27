@@ -7,7 +7,7 @@
 #include "Data/PCGSpatialData.h"
 #include "InstanceDataPackers/PCGAnimBankMeshInstanceDataPackerBase.h"
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
-#include "MeshSelectors/PCGAnimBankMeshSelectorBase.h"
+#include "MeshSelectors/PCGAnimBankMeshSelector.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGAnimBankMeshInstanceDataPackerByAttribute)
 
@@ -44,13 +44,13 @@ void UPCGAnimBankMeshInstanceDataPackerByAttribute::PackInstances_Implementation
 		
 		if (InSpatialData == PointData)
 		{
-			Keys = MakeUnique<const FPCGAttributeAccessorKeysPointsSubset>(PointData->GetPoints(), InstanceList.InstancesIndices);
+			Keys = MakeUnique<const FPCGAttributeAccessorKeysPointsSubset>(PointData->GetPoints(), InstanceList.InstancePointIndices);
 		}
 		else
 		{
 			// Convert indices to entry keys
-			ExtractedKeys.Reserve(InstanceList.InstancesIndices.Num());
-			Algo::Transform(InstanceList.InstancesIndices, ExtractedKeys, [](const int32 Index) -> PCGMetadataEntryKey{ return Index; });
+			ExtractedKeys.Reserve(InstanceList.InstancePointIndices.Num());
+			Algo::Transform(InstanceList.InstancePointIndices, ExtractedKeys, [](const int32 Index) -> PCGMetadataEntryKey{ return Index; });
 			Keys = MakeUnique<const FPCGAttributeAccessorKeysEntries>(ExtractedKeys);
 		}
 

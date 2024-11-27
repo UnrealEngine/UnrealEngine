@@ -8,7 +8,7 @@
 #include "PCGAnimBankMeshSpawner.generated.h"
 
 class UPCGAnimBankMeshInstanceDataPackerBase;
-class UPCGAnimBankMeshSelectorBase;
+class UPCGAnimBankMeshSelector;
 class UPCGSpatialData;
 struct FPCGContext;
 struct FPCGAnimBankMeshInstanceList;
@@ -29,7 +29,6 @@ public:
 	virtual bool IsKernelValid(FPCGContext* InContext = nullptr, bool bQuiet = true) const;
 	virtual FString GetCookedKernelSource(const FPCGKernelAttributeTable& InAttributeStaticTable) const override;
 	virtual void GetKernelAttributeKeys(TArray<FPCGKernelAttributeKey>& OutKeys) const override;
-	virtual void AddStaticCreatedStrings(TArray<FString>& InOutStringTable) const override;
 	virtual int ComputeKernelThreadCount(const UPCGDataBinding* Binding) const override;
 	virtual bool ComputeOutputPinDataDesc(const UPCGPin* OutputPin, const UPCGDataBinding* Binding, FPCGDataCollectionDesc& OutDesc) const override;
 #if WITH_EDITOR
@@ -59,18 +58,11 @@ public:
 #endif
 
 	UFUNCTION(BlueprintCallable, Category = Settings)
-	void SetMeshSelectorType(TSubclassOf<UPCGAnimBankMeshSelectorBase> InMeshSelectorType);
-
-	UFUNCTION(BlueprintCallable, Category = Settings)
 	void SetInstancePackerType(TSubclassOf<UPCGAnimBankMeshInstanceDataPackerBase> InInstancePackerType);
 
 public:
-	/** Defines the method of mesh selection per input data */
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, NoClear, Category = MeshSelector)
-	TSubclassOf<UPCGAnimBankMeshSelectorBase> MeshSelectorType;
-
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Instanced, Category = MeshSelector)
-	TObjectPtr<UPCGAnimBankMeshSelectorBase> MeshSelectorParameters;
+	TObjectPtr<UPCGAnimBankMeshSelector> MeshSelectorParameters;
 
 	/**
 	 * Defines the method of custom data packing for spawned anim bank meshes. Note, Rotators are treated as 3 floats, while Quaternions are
@@ -87,10 +79,6 @@ public:
 	 */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
 	TArray<FPCGObjectPropertyOverrideDescription> AnimBankMeshComponentPropertyOverrides;
-
-	/** Attribute name to store mesh SoftObjectPaths inside if the output pin is connected. Note: Will overwrite existing data if the attribute name already exists. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
-	FName OutAttributeName = NAME_None;
 
 	/** Sets the BoundsMin and BoundsMax attributes of each point to reflect the AnimBank mesh spawned at its location */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
@@ -116,7 +104,6 @@ public:
 	bool bWarnOnIdenticalSpawn = true;
 
 protected:
-	void RefreshMeshSelector();
 	void RefreshInstancePacker();
 
 private:

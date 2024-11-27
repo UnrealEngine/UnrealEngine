@@ -1,13 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MeshSelectors/PCGAnimBankMeshSelectorByAttribute.h"
+#include "MeshSelectors/PCGAnimBankMeshSelector.h"
 
 #include "Data/PCGPointData.h"
 #include "Data/PCGSpatialData.h"
 #include "Elements/PCGAnimBankMeshSpawner.h"
 #include "Elements/PCGAnimBankMeshSpawnerContext.h"
 #include "Elements/Metadata/PCGMetadataElementCommon.h"
-#include "MeshSelectors/PCGAnimBankMeshSelectorBase.h"
+#include "MeshSelectors/PCGAnimBankMeshSelector.h"
 #include "Metadata/PCGObjectPropertyOverride.h"
 #include "Metadata/PCGMetadataPartitionCommon.h"
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
@@ -15,18 +15,17 @@
 #include "Algo/AnyOf.h"
 #include "Animation/AnimBank.h"
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGAnimBankMeshSelectorByAttribute)
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGAnimBankMeshSelector)
 
-#define LOCTEXT_NAMESPACE "PCGAnimBankMeshSelectorByAttribute"
+#define LOCTEXT_NAMESPACE "PCGAnimBankMeshSelector"
 
-namespace PCGAnimBankMeshSelectorAttribute
+namespace PCGAnimBankMeshSelector
 {
 	// Returns variation based on mesh, material overrides and reverse culling
 	FPCGAnimBankMeshInstanceList& GetInstanceList(
 		TArray<FPCGAnimBankMeshInstanceList>& InstanceLists,
 		const FPCGSoftAnimBankMeshComponentDescriptor& TemplateDescriptor,
 		TSoftObjectPtr<USkinnedAsset> Asset,
-		const TArray<FSoftAnimBankItem>& Items,
 		const TArray<TSoftObjectPtr<UMaterialInterface>>& MaterialOverrides,
 		bool bReverseCulling,
 		const UPCGPointData* InPointData,
@@ -35,7 +34,6 @@ namespace PCGAnimBankMeshSelectorAttribute
 		for (FPCGAnimBankMeshInstanceList& InstanceList : InstanceLists)
 		{
 			if (InstanceList.Descriptor.SkinnedAsset == Asset &&
-				InstanceList.Descriptor.BankItems == Items &&
 				// GW-TODO: InstanceList.Descriptor.bReverseCulling == bReverseCulling &&
 				// GW-TODO: InstanceList.Descriptor.OverrideMaterials == MaterialOverrides &&
 				InstanceList.AttributePartitionIndex == AttributePartitionIndex)
@@ -46,7 +44,6 @@ namespace PCGAnimBankMeshSelectorAttribute
 
 		FPCGAnimBankMeshInstanceList& NewInstanceList = InstanceLists.Emplace_GetRef(TemplateDescriptor);
 		NewInstanceList.Descriptor.SkinnedAsset = Asset;
-		NewInstanceList.Descriptor.BankItems = Items;
 		// GW-TODO: NewInstanceList.Descriptor.OverrideMaterials = MaterialOverrides;
 		// GW-TODO: NewInstanceList.Descriptor.bReverseCulling = bReverseCulling;
 		NewInstanceList.AttributePartitionIndex = AttributePartitionIndex;
@@ -56,7 +53,7 @@ namespace PCGAnimBankMeshSelectorAttribute
 	}
 }
 
-void UPCGAnimBankMeshSelectorByAttribute::PostLoad()
+void UPCGAnimBankMeshSelector::PostLoad()
 {
 	Super::PostLoad();
 
@@ -65,14 +62,14 @@ void UPCGAnimBankMeshSelectorByAttribute::PostLoad()
 	TemplateDescriptor.PostLoadFixup(this);
 }
 
-bool UPCGAnimBankMeshSelectorByAttribute::SelectInstances(
+bool UPCGAnimBankMeshSelector::SelectInstances(
 	FPCGAnimBankMeshSpawnerContext& Context,
 	const UPCGAnimBankMeshSpawnerSettings* Settings,
 	const UPCGPointData* InPointData,
 	TArray<FPCGAnimBankMeshInstanceList>& OutMeshInstances,
 	UPCGPointData* OutPointData) const
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGMeshSelectorByAttribute::SelectInstances);
+	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGMeshSelector::SelectInstances);
 
 	if (!InPointData)
 	{
@@ -86,26 +83,58 @@ bool UPCGAnimBankMeshSelectorByAttribute::SelectInstances(
 		return true;
 	}
 
-	if (!InPointData->Metadata->HasAttribute(AttributeName))
+	if (!InPointData->Metadata->HasAttribute(BankAttribute.GetAttributeName()))
 	{
-		PCGE_LOG_C(Error, GraphAndLog, &Context, FText::Format(LOCTEXT("AttributeNotInMetadata", "Attribute '{0}' is not in the metadata"), FText::FromName(AttributeName)));
+		PCGE_LOG_C(Error, GraphAndLog, &Context, FText::Format(LOCTEXT("AttributeNotInMetadata", "Attribute '{0}' is not in the metadata"), BankAttribute.GetDisplayText()));
 		return true;
 	}
 
-	const FPCGMetadataAttributeBase* AttributeBase = InPointData->Metadata->GetConstAttribute(AttributeName);
-	check(AttributeBase);
+	if (!InPointData->Metadata->HasAttribute(SequenceIndexAttribute.GetAttributeName()))
+	{
+		PCGE_LOG_C(Error, GraphAndLog, &Context, FText::Format(LOCTEXT("AttributeNotInMetadata", "Attribute '{0}' is not in the metadata"), SequenceIndexAttribute.GetDisplayText()));
+		return true;
+	}
+
+	if (!InPointData->Metadata->HasAttribute(MeshAttribute.GetAttributeName()))
+	{
+		PCGE_LOG_C(Error, GraphAndLog, &Context, FText::Format(LOCTEXT("AttributeNotInMetadata", "Attribute '{0}' is not in the metadata"), MeshAttribute.GetDisplayText()));
+		return true;
+	}
+
+	const FPCGMetadataAttributeBase* BankAttributeBase = InPointData->Metadata->GetConstAttribute(BankAttribute.GetAttributeName());
+	check(BankAttributeBase);
+
+	const FPCGMetadataAttributeBase* SequenceIndexAttributeBase = InPointData->Metadata->GetConstAttribute(SequenceIndexAttribute.GetAttributeName());
+	check(SequenceIndexAttributeBase);
+
+	const FPCGMetadataAttributeBase* MeshAttributeBase = InPointData->Metadata->GetConstAttribute(MeshAttribute.GetAttributeName());
+	check(MeshAttributeBase);
+
+	// Validate that the "bank" attribute is of the right type
+	if (!PCG::Private::IsOfTypes<FSoftObjectPath, FString>(BankAttributeBase->GetTypeId()))
+	{
+		PCGE_LOG_C(Error, GraphAndLog, &Context, FText::Format(LOCTEXT("AttributeInvalidType", "Attribute '{0}' is not of valid type (must be FString or FSoftObjectPath)"), BankAttribute.GetDisplayText()));
+		return true;
+	}
+
+	// Validate that the "sequence index" attribute is of the right type
+	if (!PCG::Private::IsOfTypes<int32>(SequenceIndexAttributeBase->GetTypeId()))
+	{
+		PCGE_LOG_C(Error, GraphAndLog, &Context, FText::Format(LOCTEXT("AttributeInvalidType", "Attribute '{0}' is not of valid type (must be int32)"), SequenceIndexAttribute.GetDisplayText()));
+		return true;
+	}
 
 	// Validate that the "mesh" attribute is of the right type
-	if (!PCG::Private::IsOfTypes<FSoftObjectPath, FString>(AttributeBase->GetTypeId()))
+	if (!PCG::Private::IsOfTypes<FSoftObjectPath, FString>(MeshAttributeBase->GetTypeId()))
 	{
-		PCGE_LOG_C(Error, GraphAndLog, &Context, FText::Format(LOCTEXT("AttributeInvalidType", "Attribute '{0}' is not of valid type (must be FString or FSoftObjectPath)"), FText::FromName(AttributeName)));
+		PCGE_LOG_C(Error, GraphAndLog, &Context, FText::Format(LOCTEXT("AttributeInvalidType", "Attribute '{0}' is not of valid type (must be FString or FSoftObjectPath)"), MeshAttribute.GetDisplayText()));
 		return true;
 	}
 
 	FPCGMeshMaterialOverrideHelper& MaterialOverrideHelper = Context.MaterialOverrideHelper;
 	if (!MaterialOverrideHelper.IsInitialized())
 	{
-		// GW-TODO: 		MaterialOverrideHelper.Initialize(Context, bUseAttributeMaterialOverrides, TemplateDescriptor.OverrideMaterials, MaterialOverrideAttributes, InPointData->Metadata);
+		MaterialOverrideHelper.Initialize(Context, bUseAttributeMaterialOverrides, {} /*TemplateDescriptor.OverrideMaterials*/, MaterialOverrideAttributes, InPointData->Metadata);
 	}
 
 	if (!MaterialOverrideHelper.IsValid())
@@ -116,17 +145,15 @@ bool UPCGAnimBankMeshSelectorByAttribute::SelectInstances(
 	// ByAttribute takes in SoftObjectPaths per point in the metadata, so we can pass those directly into the outgoing pin if it exists
 	if (Context.CurrentPointIndex == 0 && OutPointData)
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(UPCGMeshSelectorByAttribute::SetupOutPointData);
+		TRACE_CPUPROFILER_EVENT_SCOPE(UPCGMeshSelector::SetupOutPointData);
 		OutPointData->SetPoints(InPointData->GetPoints());
-		OutPointData->Metadata->DeleteAttribute(Settings->OutAttributeName);
-		OutPointData->Metadata->CopyAttribute(InPointData->Metadata, AttributeName, Settings->OutAttributeName);
 	}
 
-	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGAnimBankMeshSelectorByAttribute::SelectEntries);
+	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGAnimBankMeshSelector::SelectEntries);
 
 	if (!Context.bPartitionDone)
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(UPCGAnimBankMeshSelectorByAttribute::SelectEntries::BuildingPartition);
+		TRACE_CPUPROFILER_EVENT_SCOPE(UPCGAnimBankMeshSelector::SelectEntries::BuildingPartition);
 
 		TArray<FPCGObjectPropertyOverrideDescription> PropertyOverrides = Settings->AnimBankMeshComponentPropertyOverrides;
 		const FString SkinnedAssetPropertyString = GET_MEMBER_NAME_CHECKED(FPCGSoftAnimBankMeshComponentDescriptor, SkinnedAsset).ToString();
@@ -134,9 +161,7 @@ bool UPCGAnimBankMeshSelectorByAttribute::SelectInstances(
 		// Add the skinned asset override to the list only if not already provided
 		if (!Algo::AnyOf(PropertyOverrides, [&SkinnedAssetPropertyString](const FPCGObjectPropertyOverrideDescription& PropertyOverride) { return PropertyOverride.PropertyTarget == SkinnedAssetPropertyString; }))
 		{
-			FPCGAttributePropertyInputSelector MeshSelector;
-			MeshSelector.SetAttributeName(AttributeName);
-			PropertyOverrides.Emplace(MeshSelector, SkinnedAssetPropertyString);
+			PropertyOverrides.Emplace(MeshAttribute, SkinnedAssetPropertyString);
 		}
 
 		// Validate all the selectors are actual FPCGSoftAnimBankMeshComponentDescriptor properties
@@ -150,7 +175,7 @@ bool UPCGAnimBankMeshSelectorByAttribute::SelectInstances(
 			}
 			else
 			{
-				PCGE_LOG_C(Error, GraphAndLog, &Context, FText::Format(LOCTEXT("OverriddenPropertyNotFound", "Property '{0}' not a valid property with an ISM Descriptor. It will be ignored."), FText::FromString(PropertyOverride.PropertyTarget)));
+				PCGE_LOG_C(Error, GraphAndLog, &Context, FText::Format(LOCTEXT("OverriddenPropertyNotFound", "Property '{0}' not a valid property with an ABM Descriptor. It will be ignored."), FText::FromString(PropertyOverride.PropertyTarget)));
 			}
 		}
 
@@ -182,6 +207,9 @@ bool UPCGAnimBankMeshSelectorByAttribute::SelectInstances(
 			Overrides.Apply(AnyPointIndexOnThisPartition);
 		}
 
+		Context.PointBankValues.Reset();
+		Context.PointSequenceIndexValues.Reset();
+
 		// Given partitioning is expensive, check if we're out of time for this frame
 		Context.bPartitionDone = true;
 		if (Context.ShouldStop())
@@ -193,12 +221,19 @@ bool UPCGAnimBankMeshSelectorByAttribute::SelectInstances(
 	// Assign points to entries
 	int32 CurrentPartitionIndex = Context.CurrentPointIndex; // misnomer but we're reusing another concept from the context
 	const TArray<FPCGPoint>& Points = InPointData->GetPoints();
+
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(UPCGAnimBankMeshSelectorByAttribute::SelectEntries::PushingPointsToInstanceLists);
+		TRACE_CPUPROFILER_EVENT_SCOPE(UPCGAnimBankMeshSelector::SelectEntries::PushingPointsToInstanceLists);
+
+		if (Context.PointBankValues.IsEmpty() || Context.PointSequenceIndexValues.IsEmpty())
+		{
+			PCGAttributeAccessorHelpers::ExtractAllValues(InPointData, BankAttribute, Context.PointBankValues, &Context);
+			PCGAttributeAccessorHelpers::ExtractAllValues(InPointData, SequenceIndexAttribute, Context.PointSequenceIndexValues, &Context);
+		}
 
 		// TODO: Revisit this when attribute partitioning is returned in a more optimized form
 		// The partition index is used to assign the point to the correct partition's instance
-		while(CurrentPartitionIndex < Context.AttributeOverridePartition.Num())
+		while (CurrentPartitionIndex < Context.AttributeOverridePartition.Num())
 		{
 			const int32 PartitionIndex = CurrentPartitionIndex++;
 			TArray<int32>& Partition = Context.AttributeOverridePartition[PartitionIndex];
@@ -228,7 +263,7 @@ bool UPCGAnimBankMeshSelectorByAttribute::SelectInstances(
 			// Setup data for mesh bounds computation
 			if (OutPointData && Settings->bApplyMeshBoundsToPoints)
 			{
-				TRACE_CPUPROFILER_EVENT_SCOPE(UPCGAnimBankMeshSelectorByAttribute::SelectEntries::PushPointsToApplyMeshBounds);
+				TRACE_CPUPROFILER_EVENT_SCOPE(UPCGAnimBankMeshSelector::SelectEntries::PushPointsToApplyMeshBounds);
 				TArray<int32>& PointIndices = Context.MeshToOutPoints.FindOrAdd(CurrentPartitionDescriptor.SkinnedAsset).FindOrAdd(OutPointData);
 				PointIndices.Append(Partition);
 			}
@@ -236,7 +271,7 @@ bool UPCGAnimBankMeshSelectorByAttribute::SelectInstances(
 			// Separate the inverse determinant instances so we can push them to a different ABM
 			TArray<int32> ReverseInstances;
 			{
-				TRACE_CPUPROFILER_EVENT_SCOPE(UPCGAnimBankMeshSelectorByAttribute::SelectEntries::BuildReverseInstances);
+				TRACE_CPUPROFILER_EVENT_SCOPE(UPCGAnimBankMeshSelector::SelectEntries::BuildReverseInstances);
 				int32 WriteIndex = 0;
 				for (int32 ReadIndex = 0; ReadIndex < Partition.Num(); ++ReadIndex)
 				{
@@ -258,56 +293,77 @@ bool UPCGAnimBankMeshSelectorByAttribute::SelectInstances(
 				Partition.SetNum(WriteIndex);
 			}
 
-			auto AddPointsToInstanceList = [&OutMeshInstances, &CurrentPartitionDescriptor, &MaterialOverrideHelper, &Points, PartitionIndex, InPointData](const TArray<int32>& PointIndices, bool bReverseTransform)
+			auto AddPointsToInstanceList = [&OutMeshInstances, &CurrentPartitionDescriptor, &Context, &MaterialOverrideHelper, &Points, PartitionIndex, InPointData](const TArray<int32>& PointIndices, bool bReverseTransform)
 			{
 				if (MaterialOverrideHelper.OverridesMaterials())
 				{
 					for (int32 PointIndex = 0; PointIndex < PointIndices.Num(); ++PointIndex)
 					{
-						const FPCGPoint& Point = Points[PointIndices[PointIndex]];
-						FPCGAnimBankMeshInstanceList& InstanceList = PCGAnimBankMeshSelectorAttribute::GetInstanceList(
+						const int32 InstanceToPoint = PointIndices[PointIndex];
+
+						const FPCGPoint& Point = Points[InstanceToPoint];
+						FPCGAnimBankMeshInstanceList& InstanceList = PCGAnimBankMeshSelector::GetInstanceList(
 							OutMeshInstances,
 							CurrentPartitionDescriptor,
 							CurrentPartitionDescriptor.SkinnedAsset,
-							CurrentPartitionDescriptor.BankItems,
 							MaterialOverrideHelper.GetMaterialOverrides(Point.MetadataEntry),
 							bReverseTransform,
 							InPointData,
 							PartitionIndex
 						);
-						InstanceList.Instances.Emplace(Point.Transform);
-						InstanceList.InstancesIndices.Emplace(PointIndex);
+
+						FSoftAnimBankItem BankItem;
+						{
+							BankItem.BankAsset = Context.PointBankValues[InstanceToPoint];
+							BankItem.SequenceIndex = Context.PointSequenceIndexValues[InstanceToPoint];
+						}
+
+						FPCGAnimBankMeshInstance Instance;
+						Instance.BankIndex = InstanceList.Descriptor.GetOrAddBankIndex(BankItem);
+						Instance.Transform = Point.Transform;
+
+						InstanceList.Instances.Emplace(Instance);
+						InstanceList.InstancePointIndices.Emplace(PointIndex);
 					}
 				}
 				else
 				{
 					TArray<TSoftObjectPtr<UMaterialInterface>> DummyMaterialList;
-					FPCGAnimBankMeshInstanceList& InstanceList = PCGAnimBankMeshSelectorAttribute::GetInstanceList(
+					FPCGAnimBankMeshInstanceList& InstanceList = PCGAnimBankMeshSelector::GetInstanceList(
 						OutMeshInstances,
 						CurrentPartitionDescriptor,
 						CurrentPartitionDescriptor.SkinnedAsset,
-						CurrentPartitionDescriptor.BankItems,
 						DummyMaterialList,
 						bReverseTransform,
 						InPointData,
 						PartitionIndex
 					);
 
-					check(InstanceList.Instances.Num() == InstanceList.InstancesIndices.Num());
+					check(InstanceList.Instances.Num() == InstanceList.InstancePointIndices.Num());
 					const int32 InstanceOffset = InstanceList.Instances.Num();
 					InstanceList.Instances.SetNum(InstanceOffset + PointIndices.Num());
-					InstanceList.InstancesIndices.Append(PointIndices);
+					InstanceList.InstancePointIndices.Append(PointIndices);
 
-					for(int32 PointIndex = 0; PointIndex < PointIndices.Num(); ++PointIndex)
+					for (int32 PointIndex = 0; PointIndex < PointIndices.Num(); ++PointIndex)
 					{
-						const FPCGPoint& Point = Points[PointIndices[PointIndex]];
-						InstanceList.Instances[InstanceOffset + PointIndex] = Point.Transform;
+						FPCGAnimBankMeshInstance& Instance = InstanceList.Instances[InstanceOffset + PointIndex];
+
+						const int32 InstanceToPoint = PointIndices[PointIndex];
+
+						FSoftAnimBankItem BankItem;
+						{
+							BankItem.BankAsset = Context.PointBankValues[InstanceToPoint];
+							BankItem.SequenceIndex = Context.PointSequenceIndexValues[InstanceToPoint];
+						}
+
+						Instance.BankIndex = InstanceList.Descriptor.GetOrAddBankIndex(BankItem);
+						Instance.Transform = Points[InstanceToPoint].Transform;
 					}
 				}
 			};
 
 			{
-				TRACE_CPUPROFILER_EVENT_SCOPE(UPCGAnimBankMeshSelectorByAttribute::SelectEntries::AddPointsToInstanceList);
+				TRACE_CPUPROFILER_EVENT_SCOPE(UPCGAnimBankMeshSelector::SelectEntries::AddPointsToInstanceList);
 				AddPointsToInstanceList(Partition, false);
 				AddPointsToInstanceList(ReverseInstances, true);
 			}

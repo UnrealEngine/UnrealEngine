@@ -16,9 +16,7 @@
 #include "Helpers/PCGActorHelpers.h"
 #include "Helpers/PCGHelpers.h"
 #include "InstanceDataPackers/PCGAnimBankMeshInstanceDataPackerBase.h"
-#include "MeshSelectors/PCGAnimBankMeshSelectorBase.h"
-#include "MeshSelectors/PCGAnimBankMeshSelectorByAttribute.h"
-#include "MeshSelectors/PCGAnimBankMeshSelectorWeighted.h"
+#include "MeshSelectors/PCGAnimBankMeshSelector.h"
 
 #include "Components/AnimBankMeshComponent.h"
 #include "Engine/SkinnedAsset.h"
@@ -32,13 +30,12 @@
 
 UPCGAnimBankMeshSpawnerSettings::UPCGAnimBankMeshSpawnerSettings(const FObjectInitializer &ObjectInitializer)
 {
-	MeshSelectorType = UPCGAnimBankMeshSelectorWeighted::StaticClass();
 	// Implementation note: this should not have been done here (it should have been null), as it causes issues with copy & paste
 	// when the thing to paste does not have that class for its instance.
 	// However, removing it makes it that any object actually using the instance created by default would be lost.
 	if (!this->HasAnyFlags(RF_ClassDefaultObject))
 	{
-		MeshSelectorParameters = ObjectInitializer.CreateDefaultSubobject<UPCGAnimBankMeshSelectorWeighted>(this, TEXT("DefaultSelectorInstance"));
+		MeshSelectorParameters = ObjectInitializer.CreateDefaultSubobject<UPCGAnimBankMeshSelector>(this, TEXT("DefaultSelectorInstance"));
 	}
 }
 
@@ -53,43 +50,26 @@ bool UPCGAnimBankMeshSpawnerSettings::IsKernelValid(FPCGContext* InContext, bool
 		return false;
 	}
 
-	if (UPCGAnimBankMeshSelectorWeighted* SelectorWeighted = Cast<UPCGAnimBankMeshSelectorWeighted>(MeshSelectorParameters))
+	if (MeshSelectorParameters == nullptr)
 	{
-		if (SelectorWeighted->MeshEntries.IsEmpty())
-		{
-			PCG_KERNEL_VALIDATION_ERR(InContext, this, bQuiet, LOCTEXT("NoMeshEntries", "No meshes specified in selector."));
-			return false;
-		}
-
-		for (const FPCGAnimBankMeshSelectorWeightedEntry& Entry : SelectorWeighted->MeshEntries)
-		{
-			if (Entry.Descriptor.SkinnedAsset.IsNull())
-			{
-				PCG_KERNEL_VALIDATION_ERR(InContext, this, bQuiet, LOCTEXT("UnassignedMesh", "Unassigned mesh."));
-				return false;
-			}
-
-			for (const FSoftAnimBankItem& BankItem : Entry.Descriptor.BankItems)
-			{
-				if (BankItem.BankAsset.IsNull())
-				{
-					PCG_KERNEL_VALIDATION_ERR(InContext, this, bQuiet, LOCTEXT("UnassignedAnimBank", "Unassigned anim bank."));
-					return false;
-				}
-			}
-		}
+		return false;
 	}
-	else if (UPCGAnimBankMeshSelectorByAttribute* SelectorByAttribute = Cast<UPCGAnimBankMeshSelectorByAttribute>(MeshSelectorParameters))
+
+	if (!MeshSelectorParameters->BankAttribute.IsValid())
 	{
-		if (SelectorByAttribute->AttributeName == NAME_None)
-		{
-			PCG_KERNEL_VALIDATION_ERR(InContext, this, bQuiet, LOCTEXT("NoMeshAttribute", "Mesh selector attribute name is 'None'."));
-			return false;
-		}
+		PCG_KERNEL_VALIDATION_ERR(InContext, this, bQuiet, LOCTEXT("NoBankAttribute", "Mesh selector bank attribute is invalid."));
+		return false;
 	}
-	else
+
+	if (!MeshSelectorParameters->SequenceIndexAttribute.IsValid())
 	{
-		PCG_KERNEL_VALIDATION_ERR(InContext, this, bQuiet, LOCTEXT("InvalidMeshSelector", "Currently GPU AnimBank Mesh Spawner nodes must use PCGAnimBankMeshSelectorWeighted or UPCGAnimBankMeshSelectorByAttribute as the mesh selector type."));
+		PCG_KERNEL_VALIDATION_ERR(InContext, this, bQuiet, LOCTEXT("NoSequenceIndexAttribute", "Mesh selector sequence index attribute is invalid."));
+		return false;
+	}
+
+	if (!MeshSelectorParameters->MeshAttribute.IsValid())
+	{
+		PCG_KERNEL_VALIDATION_ERR(InContext, this, bQuiet, LOCTEXT("NoMeshAttribute", "Mesh selector mesh attribute is invalid."));
 		return false;
 	}
 
@@ -122,6 +102,8 @@ bool UPCGAnimBankMeshSpawnerSettings::ComputeOutputPinDataDesc(const UPCGPin* Ou
 		return false;
 	}
 
+	check(MeshSelectorParameters);
+
 	// First inspect data coming from CPU. Will return description if this node is a CPU node or in a different compute graph.
 	if (Binding->ComputeCPUOutputPinDataDesc(OutputPin, OutDesc))
 	{
@@ -133,70 +115,12 @@ bool UPCGAnimBankMeshSpawnerSettings::ComputeOutputPinDataDesc(const UPCGPin* Ou
 	// First forward input data to output.
 	FPCGDataCollectionDesc OutputPinDesc = InputPinDesc;
 
-	// Add output attribute (selected mesh).
-	{
-		// Create unique value keys for the output string.
-		TArray<int32> UniqueStringKeys;
-		if (UPCGAnimBankMeshSelectorWeighted* SelectorWeighted = Cast<UPCGAnimBankMeshSelectorWeighted>(MeshSelectorParameters))
-		{
-			// Weighted selection - add explicit strings from settings.
-			for (const FPCGAnimBankMeshSelectorWeightedEntry& Entry : SelectorWeighted->MeshEntries)
-			{
-				const FString Value = Entry.Descriptor.SkinnedAsset.ToString();
-				const int32 StringIndex = Binding->GetStringTable().IndexOfByKey(Value);
-				if (ensureAlways(StringIndex != INDEX_NONE))
-				{
-					UniqueStringKeys.AddUnique(StringIndex);
-				}
-			}
-		}
-		else if (UPCGAnimBankMeshSelectorByAttribute* SelectorByAttribute = Cast<UPCGAnimBankMeshSelectorByAttribute>(MeshSelectorParameters))
-		{
-			// By-attribute selection - pass on strings from input attribute.
-			if (SelectorByAttribute->AttributeName != NAME_None)
-			{
-				for (const FPCGDataDesc& InputDataDesc : InputPinDesc.DataDescs)
-				{
-					for (const FPCGKernelAttributeDesc& InputAttrDesc : InputDataDesc.AttributeDescs)
-					{
-						if (InputAttrDesc.Name == SelectorByAttribute->AttributeName)
-						{
-							for (int32 InputStringKey : InputAttrDesc.GetUniqueStringKeys())
-							{
-								UniqueStringKeys.AddUnique(InputStringKey);
-							}
-						}
-					}
-				}
-			}
-		}
-		else if (MeshSelectorParameters)
-		{
-			UE_LOG(LogPCG, Warning, TEXT("Mesh selector not supported by GPU AnimBank Mesh Spawner: %s"), *MeshSelectorParameters->GetName());
-		}
-
-		OutputPinDesc.AddAttributeToAllData(FPCGKernelAttributeKey(OutAttributeName, EPCGKernelAttributeType::StringKey), Binding, &UniqueStringKeys);
-	}
-
 	OutDesc = OutputPinDesc;
 	return true;
 }
 
 void UPCGAnimBankMeshSpawnerSettings::GetKernelAttributeKeys(TArray<FPCGKernelAttributeKey>& OutKeys) const
 {
-	// Register the attribute this node creates.
-	OutKeys.AddUnique(FPCGKernelAttributeKey(OutAttributeName, EPCGKernelAttributeType::StringKey));
-}
-
-void UPCGAnimBankMeshSpawnerSettings::AddStaticCreatedStrings(TArray<FString>& InOutStringTable) const
-{
-	if (UPCGAnimBankMeshSelectorWeighted* SelectorWeighted = Cast<UPCGAnimBankMeshSelectorWeighted>(MeshSelectorParameters))
-	{
-		for (const FPCGAnimBankMeshSelectorWeightedEntry& Entry : SelectorWeighted->MeshEntries)
-		{
-			InOutStringTable.AddUnique(Entry.Descriptor.SkinnedAsset.ToString());
-		}
-	}
 }
 
 int UPCGAnimBankMeshSpawnerSettings::ComputeKernelThreadCount(const UPCGDataBinding* Binding) const
@@ -379,14 +303,6 @@ bool FPCGAnimBankMeshSpawnerElement::PrepareDataInternal(FPCGContext* InContext)
 
 				UPCGPointData* OutputPointData = FPCGContext::NewObject_AnyThread<UPCGPointData>(Context);
 				OutputPointData->InitializeFromData(PointData);
-
-				if (OutputPointData->Metadata->HasAttribute(Settings->OutAttributeName))
-				{
-					OutputPointData->Metadata->DeleteAttribute(Settings->OutAttributeName);
-					PCGE_LOG(Verbose, LogOnly, FText::Format(LOCTEXT("AttributeOverwritten", "Metadata attribute '{0}' is being overwritten in the output data"), FText::FromName(Settings->OutAttributeName)));
-				}
-
-				OutputPointData->Metadata->CreateStringAttribute(Settings->OutAttributeName, FName(NAME_None).ToString(), /*bAllowsInterpolation=*/false);
 
 				Output.Data = OutputPointData;
 				check(!Context->CurrentOutputPointData);
@@ -650,8 +566,21 @@ void FPCGAnimBankMeshSpawnerElement::SpawnAnimBankMeshInstances(FPCGAnimBankMesh
 	check((ABMC->GetNumCustomDataFloats() == 0 && PreExistingInstanceCount == 0) || ABMC->GetNumCustomDataFloats() == NumCustomDataFloats);
 	ABMC->SetNumCustomDataFloats(NumCustomDataFloats);
 
+	TArray<FTransform> Transforms;
+	TArray<int32> BankIndices;
+
+	Transforms.Reserve(NewInstanceCount);
+	BankIndices.Reserve(NewInstanceCount);
+
+	// TODO: Remove allocs/copies
+	for (const FPCGAnimBankMeshInstance& Instance : InstanceList.Instances)
+	{
+		Transforms.Emplace(Instance.Transform);
+		BankIndices.Emplace(Instance.BankIndex);
+	}
+
 	// Populate the instances
-	TArray<FPrimitiveInstanceId> NewIds = ABMC->AddInstances(InstanceList.Instances, /*bShouldReturnIndices=*/true, /*bWorldSpace=*/true);
+	TArray<FPrimitiveInstanceId> NewIds = ABMC->AddInstances(Transforms, BankIndices, /*bShouldReturnIndices=*/true, /*bWorldSpace=*/true);
 
 	// Copy new CustomData into the ABMC PerInstanceSMCustomData
 	if (NumCustomDataFloats > 0)
@@ -698,10 +627,10 @@ void UPCGAnimBankMeshSpawnerSettings::PostLoad()
 	Super::PostLoad();
 
 	const EObjectFlags Flags = GetMaskedFlags(RF_PropagateToSubObjects) | RF_Transactional;
-	
+
 	if (!MeshSelectorParameters)
 	{
-		RefreshMeshSelector();
+		MeshSelectorParameters = NewObject<UPCGAnimBankMeshSelector>(this, UPCGAnimBankMeshSelector::StaticClass(), NAME_None, GetMaskedFlags(RF_PropagateToSubObjects));
 	}
 	else
 	{
@@ -725,11 +654,7 @@ void UPCGAnimBankMeshSpawnerSettings::PostEditChangeProperty(FPropertyChangedEve
 	{
 		const FName& PropertyName = PropertyChangedEvent.Property->GetFName();
 
-		if (PropertyName == GET_MEMBER_NAME_CHECKED(UPCGAnimBankMeshSpawnerSettings, MeshSelectorType))
-		{
-			RefreshMeshSelector();
-		} 
-		else if (PropertyName == GET_MEMBER_NAME_CHECKED(UPCGAnimBankMeshSpawnerSettings, InstanceDataPackerType))
+		if (PropertyName == GET_MEMBER_NAME_CHECKED(UPCGAnimBankMeshSpawnerSettings, InstanceDataPackerType))
 		{
 			RefreshInstancePacker();
 		}
@@ -740,31 +665,9 @@ void UPCGAnimBankMeshSpawnerSettings::PostEditChangeProperty(FPropertyChangedEve
 
 bool UPCGAnimBankMeshSpawnerSettings::CanEditChange(const FProperty* InProperty) const
 {
-	// TODO: In place temporarily, until the other two modes are supported
-	if (InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UPCGAnimBankMeshSpawnerSettings, AnimBankMeshComponentPropertyOverrides))
-	{
-		if (!MeshSelectorType->IsChildOf(UPCGAnimBankMeshSelectorByAttribute::StaticClass()))
-		{
-			return false;
-		}
-	}
-
 	return Super::CanEditChange(InProperty);
 }
 #endif
-
-void UPCGAnimBankMeshSpawnerSettings::SetMeshSelectorType(TSubclassOf<UPCGAnimBankMeshSelectorBase> InMeshSelectorType) 
-{
-	if (!MeshSelectorParameters || InMeshSelectorType != MeshSelectorType)
-	{
-		if (InMeshSelectorType != MeshSelectorType)
-		{
-			MeshSelectorType = InMeshSelectorType;
-		}
-		
-		RefreshMeshSelector();
-	}
-}
 
 void UPCGAnimBankMeshSpawnerSettings::SetInstancePackerType(TSubclassOf<UPCGAnimBankMeshInstanceDataPackerBase> InInstancePackerType) 
 {
@@ -776,30 +679,6 @@ void UPCGAnimBankMeshSpawnerSettings::SetInstancePackerType(TSubclassOf<UPCGAnim
 		}
 		
 		RefreshInstancePacker();
-	}
-}
-
-void UPCGAnimBankMeshSpawnerSettings::RefreshMeshSelector()
-{
-	if (MeshSelectorType)
-	{
-		ensure(IsInGameThread());
-
-		if (MeshSelectorParameters)
-		{
-		#if WITH_EDITOR
-			MeshSelectorParameters->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors);
-		#endif
-			MeshSelectorParameters->MarkAsGarbage();
-			MeshSelectorParameters = nullptr;
-		}
-
-		const EObjectFlags Flags = GetMaskedFlags(RF_PropagateToSubObjects);
-		MeshSelectorParameters = NewObject<UPCGAnimBankMeshSelectorBase>(this, MeshSelectorType, NAME_None, Flags);
-	}
-	else
-	{
-		MeshSelectorParameters = nullptr;
 	}
 }
 

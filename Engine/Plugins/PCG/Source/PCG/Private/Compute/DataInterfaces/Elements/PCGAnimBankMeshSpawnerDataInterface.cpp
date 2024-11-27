@@ -190,7 +190,7 @@ UComputeDataProvider* UPCGAnimBankMeshSpawnerDataInterface::CreateDataProvider(T
 		DataProvider->SelectorAttributeId = Primitives->SelectorAttributeId;
 		// We know the name and type of the selected mesh attribute statically and declared the attribute in GetKernelAttributeKeys,
 		// so the attribute ID should be present in the attribute table.
-		DataProvider->SelectedMeshAttributeId = Binding->GetAttributeId(DataProvider->Settings->OutAttributeName, EPCGKernelAttributeType::StringKey);
+		// TODO: DataProvider->SelectedMeshAttributeId = Binding->GetAttributeId(DataProvider->Settings->OutMeshAttribute, EPCGKernelAttributeType::StringKey);
 		ensure(DataProvider->SelectedMeshAttributeId != INDEX_NONE);
 	}
 

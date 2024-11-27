@@ -1377,23 +1377,22 @@ FPrimitiveInstanceId UAnimBankMeshComponent::AddInstance(const FTransform& Insta
 	return AddInstanceInternal(InstanceData.Num(), InstanceTransform, BankIndex, bWorldSpace);
 }
 
-TArray<FPrimitiveInstanceId> UAnimBankMeshComponent::AddInstances(const TArray<FTransform>& InstanceTransforms, bool bShouldReturnIds, bool bWorldSpace)
+TArray<FPrimitiveInstanceId> UAnimBankMeshComponent::AddInstances(const TArray<FTransform>& Transforms, const TArray<int32>& BankIndices, bool bShouldReturnIds, bool bWorldSpace)
 {
 	TArray<FPrimitiveInstanceId> NewInstanceIds;
-	if (InstanceTransforms.IsEmpty())
+	if (Transforms.IsEmpty() || (Transforms.Num() != BankIndices.Num()))
 	{
 		return NewInstanceIds;
 	}
 
 	Modify();
 
-	const int32 NumToAdd = InstanceTransforms.Num();
+	const int32 NumToAdd = Transforms.Num();
 
 	if (bShouldReturnIds)
 	{
 		NewInstanceIds.SetNumUninitialized(NumToAdd);
 	}
-
 
 	// Reserve memory space
 	const int32 NewNumInstances = InstanceData.Num() + NumToAdd;
@@ -1405,9 +1404,9 @@ TArray<FPrimitiveInstanceId> UAnimBankMeshComponent::AddInstances(const TArray<F
 
 	for (int32 AddIndex = 0; AddIndex < NumToAdd; ++AddIndex)
 	{
-		const FTransform& InstanceTransform = InstanceTransforms[AddIndex];
-		int32 BankIndex = 0; // TODO
-		FPrimitiveInstanceId InstanceId = AddInstanceInternal(InstanceData.Num(), InstanceTransform, BankIndex, bWorldSpace);
+		const FTransform& Transform = Transforms[AddIndex];
+		const int32 BankIndex = BankIndices[AddIndex];
+		FPrimitiveInstanceId InstanceId = AddInstanceInternal(InstanceData.Num(), Transform, BankIndex, bWorldSpace);
 		if (bShouldReturnIds)
 		{
 			NewInstanceIds[AddIndex] = InstanceId;

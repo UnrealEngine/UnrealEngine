@@ -4,7 +4,7 @@
 
 #include "PCGElement.h"
 #include "Elements/Metadata/PCGMetadataElementCommon.h"
-#include "MeshSelectors/PCGAnimBankMeshSelectorBase.h"
+#include "MeshSelectors/PCGAnimBankMeshSelector.h"
 #include "Metadata/PCGMetadata.h"
 #include "Metadata/Accessors/IPCGAttributeAccessor.h"
 #include "Metadata/Accessors/PCGAttributeAccessorKeys.h"
@@ -65,7 +65,7 @@ void UPCGAnimBankMeshInstanceDataPackerBase::PackCustomDataFromAttributes(const 
 void UPCGAnimBankMeshInstanceDataPackerBase::PackCustomDataFromAttributes(const FPCGAnimBankMeshInstanceList& InstanceList, const TArray<const FPCGMetadataAttributeBase*>& Attributes, FPCGAnimBankMeshPackedCustomData& OutPackedCustomData) const
 {
 	const UPCGPointData* PointData = InstanceList.PointData.Get();
-	for (const int32 Index : InstanceList.InstancesIndices)
+	for (const int32 Index : InstanceList.InstancePointIndices)
 	{
 		const PCGMetadataEntryKey EntryKey = PointData ? PointData->GetPoints()[Index].MetadataEntry : Index;
 		for (const FPCGMetadataAttributeBase* AttributeBase : Attributes)
@@ -184,7 +184,7 @@ void UPCGAnimBankMeshInstanceDataPackerBase::PackCustomDataFromAttributes(const 
 
 void UPCGAnimBankMeshInstanceDataPackerBase::PackCustomDataFromAccessors(const FPCGAnimBankMeshInstanceList& InstanceList, TArray<TUniquePtr<const IPCGAttributeAccessor>> Accessors, TArray<TUniquePtr<const IPCGAttributeAccessorKeys>> AccessorKeys, FPCGAnimBankMeshPackedCustomData& OutPackedCustomData) const
 {
-	const int TotalNumCustomDataFloats = OutPackedCustomData.NumCustomDataFloats * InstanceList.Instances.Num();
+	const int32 TotalNumCustomDataFloats = OutPackedCustomData.NumCustomDataFloats * InstanceList.Instances.Num();
 
 	if (!ensure(Accessors.Num() == AccessorKeys.Num()))
 	{

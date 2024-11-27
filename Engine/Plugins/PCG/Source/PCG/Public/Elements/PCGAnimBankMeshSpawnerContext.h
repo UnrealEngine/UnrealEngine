@@ -5,17 +5,11 @@
 #include "PCGContext.h"
 #include "PCGManagedResource.h"
 #include "Async/PCGAsyncLoadingContext.h"
-#include "MeshSelectors/PCGAnimBankMeshSelectorBase.h"
+#include "MeshSelectors/PCGAnimBankMeshSelector.h"
 #include "InstanceDataPackers/PCGAnimBankMeshInstanceDataPackerBase.h"
 
 class AActor;
 class UPCGSpatialData;
-
-struct FPCGAnimBankMeshInstancesAndWeights
-{
-	TArray<TArray<FPCGAnimBankMeshInstanceList>> MeshInstances;
-	TArray<int> CumulativeWeights;
-};
 
 struct FPCGAnimBankMeshSpawnerContext : public FPCGContext, public IPCGAsyncLoadingContext
 {
@@ -53,14 +47,7 @@ struct FPCGAnimBankMeshSpawnerContext : public FPCGContext, public IPCGAsyncLoad
 	// We need to keep all point indices that will spawn this mesh, in all output point data.
 	TMap<TSoftObjectPtr<USkinnedAsset>, TMap<UPCGPointData*, TArray<int32>>> MeshToOutPoints;
 
-	// Used in weighted selector
-	TArray<TArray<FPCGAnimBankMeshInstanceList>> WeightedMeshInstances;
-	//TMap<FSoftAnimBankItem, PCGMetadataValueKey> MeshToValueKey;
 	TMap<TSoftObjectPtr<USkinnedAsset>, PCGMetadataValueKey> MeshToValueKey;
-	TArray<int> CumulativeWeights;
-
-	// Used in the weighted by category selector
-	TMap<PCGMetadataValueKey, FPCGAnimBankMeshInstancesAndWeights> CategoryEntryToInstancesAndWeights;
 
 	// Used for mesh property overrides
 	TArray<TArray<int32>> AttributeOverridePartition;
@@ -68,6 +55,9 @@ struct FPCGAnimBankMeshSpawnerContext : public FPCGContext, public IPCGAsyncLoad
 
 	// Keeping track of all touched resources to allow for correct cleanup on abort
 	TArray<TWeakObjectPtr<UPCGManagedAnimBankMeshComponent>> TouchedResources;
+
+	TArray<FSoftObjectPath> PointBankValues;
+	TArray<int32> PointSequenceIndexValues;
 
 	void ResetInputIterationData();
 };

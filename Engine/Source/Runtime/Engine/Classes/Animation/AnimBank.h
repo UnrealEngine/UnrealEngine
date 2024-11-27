@@ -445,10 +445,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Component Settings")
 	TSubclassOf<UAnimBankMeshComponent> ComponentClass;
 
-	UPROPERTY(EditAnywhere, Category = "Component Settings", meta = (DisplayAfter = "ComponentClass"))
+	UPROPERTY()
 	TSoftObjectPtr<class USkinnedAsset> SkinnedAsset;
 
-	UPROPERTY(EditAnywhere, Category = "Component Settings", meta = (DisplayAfter = "SkinnedAsset"))
+	UPROPERTY()
 	TArray<FSoftAnimBankItem> BankItems;
 };
 

@@ -4,13 +4,14 @@
 
 #include "PCGPoint.h"
 #include "Data/PCGPointData.h"
+#include "Engine/CollisionProfile.h"
 #include "MeshSelectors/PCGAnimBankMeshDescriptor.h"
 #include "MeshSelectors/PCGMeshMaterialOverrideHelper.h"
 #include "Metadata/PCGMetadata.h"
 
-#include "Engine/CollisionProfile.h"
+#include "MeshSelectors/PCGAnimBankMeshDescriptor.h"
 
-#include "PCGAnimBankMeshSelectorBase.generated.h"
+#include "PCGAnimBankMeshSelector.generated.h"
 
 class UPCGPointData;
 class UPCGSpatialData;
@@ -18,6 +19,15 @@ class UAnimBank;
 struct FPCGContext;
 struct FPCGAnimBankMeshSpawnerContext;
 class UPCGAnimBankMeshSpawnerSettings;
+
+USTRUCT(BlueprintType)
+struct FPCGAnimBankMeshInstance
+{
+	GENERATED_BODY()
+
+	FTransform Transform;
+	int32 BankIndex = 0;
+};
 
 USTRUCT(BlueprintType)
 struct FPCGAnimBankMeshInstanceList
@@ -40,7 +50,7 @@ struct FPCGAnimBankMeshInstanceList
 	FPCGSoftAnimBankMeshComponentDescriptor Descriptor;
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
-	TArray<FTransform> Instances;
+	TArray<FPCGAnimBankMeshInstance> Instances;
 
 	/** Tracks which partition the instance list belongs to. */
 	int64 AttributePartitionIndex;
@@ -49,19 +59,42 @@ struct FPCGAnimBankMeshInstanceList
 	TWeakObjectPtr<const UPCGPointData> PointData;
 	
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
-	TArray<int32> InstancesIndices;
+	TArray<int32> InstancePointIndices;
 };
 
-UCLASS(Abstract, BlueprintType, ClassGroup = (Procedural))
-class PCG_API UPCGAnimBankMeshSelectorBase : public UObject 
+UCLASS(MinimalAPI, BlueprintType, ClassGroup = (Procedural))
+class UPCGAnimBankMeshSelector : public UObject 
 {
 	GENERATED_BODY()
 
 public:
+	// ~Begin UObject interface
+	virtual void PostLoad() override;
+	// ~End UObject interface
+
 	virtual bool SelectInstances(
 		FPCGAnimBankMeshSpawnerContext& Context,
 		const UPCGAnimBankMeshSpawnerSettings* Settings,
 		const UPCGPointData* InPointData,
 		TArray<FPCGAnimBankMeshInstanceList>& OutMeshInstances,
-		UPCGPointData* OutPointData) const PURE_VIRTUAL(UPCGAnimBankMeshSelectorBase::SelectInstances, return true;);
+		UPCGPointData* OutPointData) const;
+
+public:
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = MeshSelector)
+	FPCGAttributePropertyInputSelector BankAttribute;
+
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = MeshSelector)
+	FPCGAttributePropertyInputSelector SequenceIndexAttribute;
+
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = MeshSelector)
+	FPCGAttributePropertyInputSelector MeshAttribute;
+
+	UPROPERTY(EditAnywhere, Category = MeshSelector)
+	FPCGSoftAnimBankMeshComponentDescriptor TemplateDescriptor;
+
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = MeshSelector, meta = (InlineEditConditionToggle))
+	bool bUseAttributeMaterialOverrides = false;
+
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, DisplayName = "By Attribute Material Overrides", Category = MeshSelector, meta = (EditCondition = "bUseAttributeMaterialOverrides"))
+	TArray<FName> MaterialOverrideAttributes;
 };

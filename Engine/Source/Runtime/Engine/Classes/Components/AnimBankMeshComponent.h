@@ -136,7 +136,7 @@ public:
 
 	/** Add multiple instances to this component. Transform is given in local space of this component unless bWorldSpace is set. */
 	UFUNCTION(BlueprintCallable, Category = "Components|AnimBankMesh")
-	ENGINE_API TArray<FPrimitiveInstanceId> AddInstances(const TArray<FTransform>& InstanceTransforms, bool bShouldReturnIds, bool bWorldSpace = false);
+	ENGINE_API TArray<FPrimitiveInstanceId> AddInstances(const TArray<FTransform>& Transforms, const TArray<int32>& BankIndices, bool bShouldReturnIds, bool bWorldSpace = false);
 
 	/** Update custom data for specific instance */
 	UFUNCTION(BlueprintCallable, Category = "Components|AnimBankMesh")

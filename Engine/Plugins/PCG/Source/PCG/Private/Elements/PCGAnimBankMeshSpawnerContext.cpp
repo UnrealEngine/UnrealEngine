@@ -11,10 +11,7 @@ void FPCGAnimBankMeshSpawnerContext::ResetInputIterationData()
 	CurrentOutputPointData = nullptr;
 	MaterialOverrideHelper.Reset();
 	CurrentPointIndex = 0;
-	WeightedMeshInstances.Reset();
 	MeshToValueKey.Reset();
-	CumulativeWeights.Reset();
-	CategoryEntryToInstancesAndWeights.Reset();
 	AttributeOverridePartition.Reset();
 	OverriddenDescriptors.Reset();
 }

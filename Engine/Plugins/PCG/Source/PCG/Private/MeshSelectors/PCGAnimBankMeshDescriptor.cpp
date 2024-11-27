@@ -30,3 +30,25 @@ void FPCGSoftAnimBankMeshComponentDescriptor::InitComponent(UAnimBankMeshCompone
 	ABMComponent->ComponentTags = ComponentTags;
 	Super::InitComponent(ABMComponent);
 }
+
+int32 FPCGSoftAnimBankMeshComponentDescriptor::GetOrAddBankIndex(const FSoftAnimBankItem& BankItem)
+{
+	int32 BankIndex = INDEX_NONE;
+
+	for (int32 ExistingBankIndex = 0; ExistingBankIndex < BankItems.Num(); ++ExistingBankIndex)
+	{
+		if (BankItems[ExistingBankIndex] == BankItem)
+		{
+			BankIndex = ExistingBankIndex;
+			break;
+		}
+	}
+
+	if (BankIndex == INDEX_NONE)
+	{
+		BankIndex = BankItems.Num();
+		BankItems.Emplace(BankItem);
+	}
+
+	return BankIndex;
+}
