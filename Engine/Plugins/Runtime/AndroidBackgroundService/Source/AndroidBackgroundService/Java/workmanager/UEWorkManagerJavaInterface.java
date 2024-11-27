@@ -2,8 +2,11 @@
 package com.epicgames.unreal.workmanager;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
@@ -11,6 +14,7 @@ import androidx.work.BackoffPolicy;
 import androidx.work.Data;
 import androidx.work.NetworkType;
 import androidx.work.Operation;
+import androidx.work.WorkInfo;
 import androidx.work.WorkManager;
 import androidx.work.WorkRequest;
 import androidx.work.OneTimeWorkRequest;
@@ -22,11 +26,22 @@ import androidx.work.Configuration;
 import androidx.annotation.Nullable;
 import androidx.annotation.NonNull;
 
+import com.google.common.util.concurrent.ListenableFuture;
+
+import com.epicgames.unreal.Logger;
+import com.epicgames.unreal.download.datastructs.DownloadQueueDescription;
+import com.epicgames.unreal.download.datastructs.DownloadWorkerParameterKeys;
 import com.epicgames.unreal.workmanager.UEWorker;
+
 
 //Helper class to manage our different work requests and callbacks
 public class UEWorkManagerJavaInterface
 {
+	public static Logger Log = new Logger("UE", "UEWorkManagerJavaInterface");
+
+	// list of started task ids; this will be empty on start of application
+	private static List<String> startedTaskIDs = new ArrayList<String>();
+
 	public static class FWorkRequestParametersJavaInterface
 	{
 		public boolean bRequireBatteryNotLow;
@@ -120,9 +135,42 @@ public class UEWorkManagerJavaInterface
 	{
 		return new FWorkRequestParametersJavaInterface();
 	}
-	
+
+	private static boolean isWorkScheduled(WorkManager workManager, String tag)
+	{
+		ListenableFuture<List<WorkInfo>> workInfos = workManager.getWorkInfosByTag(tag);
+		boolean bRunning = false;
+		try
+		{
+			List<WorkInfo> workInfoList = workInfos.get();
+			for (WorkInfo workInfo : workInfoList)
+			{
+				WorkInfo.State state = workInfo.getState();
+				bRunning = bRunning || (state == WorkInfo.State.ENQUEUED || state == WorkInfo.State.RUNNING);
+			}
+			return bRunning;
+		}
+		catch (Exception e)
+		{
+		}
+		return false;
+	}
+
 	public static boolean AndroidThunkJava_RegisterWork(Context AppContext, String TaskID, FWorkRequestParametersJavaInterface InParams)
 	{
+		boolean bOnlyOneTask = false;
+
+		if (InParams.ExtraWorkData.containsKey(DownloadWorkerParameterKeys.DOWNLOAD_DESCRIPTION_LIST_KEY))
+		{
+			bOnlyOneTask = true;
+			String TaskFilename = (String)InParams.ExtraWorkData.get(DownloadWorkerParameterKeys.DOWNLOAD_DESCRIPTION_LIST_KEY);
+
+			SharedPreferences preferences = AppContext.getSharedPreferences("BackgroundDownloadTasks", android.content.Context.MODE_PRIVATE);
+			SharedPreferences.Editor editor = preferences.edit();
+			editor.putString("TaskFilename", TaskFilename);
+			editor.commit();
+		}
+
 		//See all options for constraints at: https://developer.android.com/reference/androidx/work/Constraints.Builder
 		Constraints.Builder constraintsBuilder = new Constraints.Builder()
 			 .setRequiresBatteryNotLow(InParams.bRequireBatteryNotLow)   
@@ -182,7 +230,39 @@ public class UEWorkManagerJavaInterface
 			Operation QueueOperationResult;
 			try 
 			{
-				QueueOperationResult = WorkManager.getInstance(AppContext.getApplicationContext()).enqueueUniqueWork(TaskID, ExistingWorkPolicy.REPLACE, newWorkRequest);
+				WorkManager workManager = WorkManager.getInstance(AppContext.getApplicationContext());
+				if (bOnlyOneTask)
+				{
+					// if we haven't enqueued this TaskID for this current execution, we need to replace it
+					if (!startedTaskIDs.contains(TaskID))
+					{
+						// these not needed on first run; REPLACE does seem to work properly
+//						workManager.cancelAllWork();
+//						workManager.pruneWork();
+
+						startedTaskIDs.add(TaskID);
+						Log.debug("Enqueueing first new task: " + TaskID + ", StartID = " + StartID);
+						QueueOperationResult = workManager.enqueueUniqueWork(TaskID, ExistingWorkPolicy.REPLACE, newWorkRequest);
+					}
+					else
+					{
+						// may already be enqueued or running (only need to enqueue again if not)
+						if (isWorkScheduled(workManager, TaskID))
+						{
+							Log.debug("WorkManager task " + TaskID + " already enqueued or running");
+						}
+						else
+						{
+							Log.debug("Enqueueing new task: " + TaskID);
+							QueueOperationResult = workManager.enqueueUniqueWork(TaskID, ExistingWorkPolicy.REPLACE, newWorkRequest);
+						}
+					}
+				}
+				else
+				{
+					Log.debug("Enqueueing new task: " + TaskID);
+					QueueOperationResult = workManager.enqueueUniqueWork(TaskID, ExistingWorkPolicy.REPLACE, newWorkRequest);
+				}
 			}
 			catch(Exception exp)
 			{

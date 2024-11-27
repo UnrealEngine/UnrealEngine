@@ -198,7 +198,14 @@ public class UEDownloadWorker extends UEWorker implements DownloadProgressListen
 		}
 		
 		//Setup downloads in mFetchManager
-		QueueDescription = new DownloadQueueDescription(getInputData(), getApplicationContext(), Log);
+		if (null == preferencesBackground)
+		{
+			Context context = getApplicationContext();
+			preferencesBackground = context.getSharedPreferences("BackgroundDownloadTasks", context.MODE_PRIVATE);
+		}
+		CurrentTaskFilename = preferencesBackground.getString("TaskFilename", "");
+		
+		QueueDescription = new DownloadQueueDescription(CurrentTaskFilename, getInputData(), getApplicationContext(), Log);
 		QueueDescription.ProgressListener = this;
 
        //Have to have parsed some DownloadDescriptions to have any meaningful work to do
@@ -218,8 +225,45 @@ public class UEDownloadWorker extends UEWorker implements DownloadProgressListen
 		{
 			while (bReceivedResult == false)
 			{
-				Tick(QueueDescription);
-				Thread.sleep(500);
+				// check if taskfile has been changed
+				String RequestedTaskFilename = preferencesBackground.getString("TaskFilename", CurrentTaskFilename);
+				if (RequestedTaskFilename.equals(CurrentTaskFilename))
+				{
+					Tick(QueueDescription);
+					Thread.sleep(500);
+				}
+				else
+				{
+					String OldFilename = CurrentTaskFilename;
+					CurrentTaskFilename = RequestedTaskFilename;
+
+					// switch to new tasklist
+					Log.debug("OnWorkerStart " + WorkID + " switching to " + RequestedTaskFilename);
+					CleanUp(WorkID);
+
+					QueueDescription = new DownloadQueueDescription(CurrentTaskFilename, getInputData(), getApplicationContext(), Log);
+					QueueDescription.ProgressListener = this;
+
+					//Have to have parsed some DownloadDescriptions to have any meaningful work to do
+					if ((QueueDescription == null) || (QueueDescription.DownloadDescriptions.size() == 0))
+					{
+						Log.error("Invalid QueueDescription! No DownloadDescription list for queued UEDownloadWorker! Worker InputData:" + getInputData());
+						SetWorkResult_Failure();
+						return;
+					}
+
+					//Kick off our enqueue request with the FetchManager
+					mFetchManager.EnqueueRequests(getApplicationContext(),QueueDescription);
+					bHasEnqueueHappened = false;
+					
+					//Finally clean up the old task file
+					File DeleteFile = new File(OldFilename);
+					if (DeleteFile.exists())
+					{
+						DeleteFile.delete();
+						Log.debug("Deleted DownloadDescriptorJSONFile " + OldFilename + " in CleanUp");
+					}
+				}
 			}
 		} 
 		catch (InterruptedException e) 
@@ -348,7 +392,8 @@ public class UEDownloadWorker extends UEWorker implements DownloadProgressListen
 			Data data = getInputData();
 			if (null != data)
 			{
-				String DownloadDescriptionListString = DownloadQueueDescription.GetDownloadDescriptionListFileName(data, Log);
+//				String DownloadDescriptionListString = DownloadQueueDescription.GetDownloadDescriptionListFileName(data, Log);
+				String DownloadDescriptionListString = CurrentTaskFilename;
 				if (null != DownloadDescriptionListString)
 				{
 					File DeleteFile = new File(DownloadDescriptionListString);
@@ -859,6 +904,9 @@ public class UEDownloadWorker extends UEWorker implements DownloadProgressListen
 	
 	private ConnectivityManager connectivityManager = null;
 	SharedPreferences preferences = null;
+	
+	SharedPreferences preferencesBackground = null;
+	private String CurrentTaskFilename = "";
 
 	private boolean bWaitingForCellularApproval = false;
 	private NetworkConnectivityClient.Listener NetworkListener = null;

@@ -38,6 +38,14 @@ public class DownloadQueueDescription
 		MaxConcurrentDownloads = data.getInt(DownloadWorkerParameterKeys.DOWNLOAD_MAX_CONCURRENT_REQUESTS_KEY, DEFAULT_MAX_CONCURRENT_DOWNLOADS);
 	}
 
+	public DownloadQueueDescription(String DownloadDescriptionListFileName, @NonNull Data data, @NonNull Context context, @Nullable Logger Log)
+	{
+		//Parse DownloadDescriptions 
+		ParseDownloadDescriptionString(DownloadDescriptionListFileName, Log);
+
+		MaxConcurrentDownloads = data.getInt(DownloadWorkerParameterKeys.DOWNLOAD_MAX_CONCURRENT_REQUESTS_KEY, DEFAULT_MAX_CONCURRENT_DOWNLOADS);
+	}
+
 	public static String GetDownloadDescriptionListFileName(@NonNull Data data, @Nullable Logger Log)
 	{
 		//Parse DownloadDescriptions 
