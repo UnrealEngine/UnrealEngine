@@ -958,13 +958,9 @@ void UMeshPaintModeSubsystem::FixTextureColors(const TArray<UMeshComponent*>& Co
 						FImage ResizedImage(TextureResolution, TextureResolution, Image.NumSlices, Image.Format, Image.GammaSpace);
 						FImageCore::ResizeImage(Image, ResizedImage);
 
-						UMeshPaintVirtualTexture* NewTexture = NewObject<UMeshPaintVirtualTexture>(StaticMeshComponent->GetOutermost());
-						NewTexture->Source.Init(ResizedImage);
-						NewTexture->OwningComponent = MakeWeakObjectPtr(StaticMeshComponent);
-						NewTexture->UpdateResource();
-
-						StaticMeshComponent->Modify();
-						StaticMeshComponent->SetMeshPaintTexture(NewTexture);
+						Texture->Modify();
+						Texture->Source.Init(ResizedImage);
+						Texture->PostEditChange();
 					}
 				}
 			}
