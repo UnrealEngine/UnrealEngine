@@ -435,17 +435,11 @@ void FDataflowEditorToolkit::PostInitAssetEditor()
 		// the component bounds are behind the displaced geometry).
 		Client->EngineShowFlags.SetDisableOcclusionQueries(true);
 
-		// Default FOV of 90 degrees causes a fair bit of lens distortion, especially noticeable with smaller viewports
-		Client->ViewFOV = 45.0;
-
 		// Ortho has too many problems with rendering things, unfortunately, so we should use perspective.
 		Client->SetViewportType(ELevelViewportType::LVT_Perspective);
 
 		// Lit gives us the most options in terms of the materials we can use.
 		Client->SetViewMode(EViewModeIndex::VMI_Lit);
-
-		// If exposure isn't set to fixed, it will flash as we stare into the void
-		Client->ExposureSettings.bFixed = true;
 
 		// We need the viewport client to start out focused, or else it won't get ticked until
 		// we click inside it.

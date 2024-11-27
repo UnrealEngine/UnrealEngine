@@ -26,6 +26,8 @@ private:
 	// SCommonEditorViewportToolbarBase
 	virtual TSharedRef<SWidget> GenerateShowMenu() const override;
 
+	TSharedRef<SWidget> GenerateOptionsMenu() const;
+
 	TSharedRef<SWidget> MakeToolBar(const TSharedPtr<FExtender> InExtenders);
 
 	// View mode

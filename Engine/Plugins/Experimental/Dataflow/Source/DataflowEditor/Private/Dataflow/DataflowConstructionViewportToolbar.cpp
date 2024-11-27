@@ -12,6 +12,8 @@
 #include "SEditorViewportViewMenu.h"
 #include "ToolMenus.h"
 #include "Widgets/Layout/SBorder.h"
+#include "EditorViewportCommands.h"
+#include "ViewportToolbar/UnrealEdViewportToolbar.h"
 
 #define LOCTEXT_NAMESPACE "SDataflowConstructionViewportSelectionToolBar"
 
@@ -71,6 +73,18 @@ void SDataflowConstructionViewportSelectionToolBar::Construct(const FArguments& 
 		]
 	];
 
+	// Options menu
+	MainBoxPtr->AddSlot()
+		.AutoWidth()
+		.Padding(ToolbarSlotPadding)
+		[
+			SNew(SEditorViewportToolbarMenu)
+				.ParentToolBar(SharedThis(this))
+				.Cursor(EMouseCursor::Default)
+				.Image("EditorViewportToolBar.OptionsDropdown")
+				.OnGetMenuContent(this, &SDataflowConstructionViewportSelectionToolBar::GenerateOptionsMenu)
+		];
+
 	// Display (Lit, Unlit, Wireframe, etc.)
 	MainBoxPtr->AddSlot()
 		.AutoWidth()
@@ -120,6 +134,36 @@ TSharedRef<SWidget> SDataflowConstructionViewportSelectionToolBar::GenerateShowM
 	}
 
 	return MenuBuilder.MakeWidget();
+}
+
+// Mostly copied from the inaccessible SCommonEditorViewportToolbarBase::GenerateOptionsMenu()
+TSharedRef<SWidget> SDataflowConstructionViewportSelectionToolBar::GenerateOptionsMenu() const
+{
+	GetInfoProvider().OnFloatingButtonClicked();
+	TSharedRef<SEditorViewport> ViewportRef = GetInfoProvider().GetViewportWidget();
+
+	const bool bIsPerspective = GetViewportClient().GetViewportType() == LVT_Perspective;
+
+	constexpr bool bInShouldCloseWindowAfterMenuSelection = true;
+	FMenuBuilder OptionsMenuBuilder(bInShouldCloseWindowAfterMenuSelection, ViewportRef->GetCommandList());
+	{
+		OptionsMenuBuilder.BeginSection("LevelViewportViewportOptions", LOCTEXT("OptionsMenuHeader", "Viewport Options"));
+		{
+			OptionsMenuBuilder.AddMenuEntry(FEditorViewportCommands::Get().ToggleRealTime);
+			OptionsMenuBuilder.AddMenuEntry(FEditorViewportCommands::Get().ToggleStats);
+			OptionsMenuBuilder.AddMenuEntry(FEditorViewportCommands::Get().ToggleFPS);
+
+			if (bIsPerspective)
+			{
+				OptionsMenuBuilder.AddWidget(GenerateFOVMenu(), LOCTEXT("FOVAngle", "Field of View (H)"));
+			}
+		}
+		OptionsMenuBuilder.EndSection();
+
+		ExtendOptionsMenu(OptionsMenuBuilder);
+	}
+
+	return OptionsMenuBuilder.MakeWidget();
 }
 
 TSharedRef<SWidget> SDataflowConstructionViewportSelectionToolBar::MakeToolBar(const TSharedPtr<FExtender> InExtenders)

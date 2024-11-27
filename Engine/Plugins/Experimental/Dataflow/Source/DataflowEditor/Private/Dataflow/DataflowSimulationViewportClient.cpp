@@ -4,6 +4,7 @@
 #include "AssetEditorModeManager.h"
 #include "Dataflow/DataflowObject.h"
 #include "Dataflow/DataflowEditorMode.h"
+#include "Dataflow/DataflowEditorOptions.h"
 #include "Dataflow/DataflowEditorToolkit.h"
 #include "Dataflow/DataflowEditorCollectionComponent.h"
 #include "Dataflow/DataflowEngineSceneHitProxies.h"
@@ -31,6 +32,23 @@ FDataflowSimulationViewportClient::FDataflowSimulationViewportClient(FEditorMode
 	EngineShowFlags.EnableAdvancedFeatures();
 
 	bEnableSceneTicking = bCouldTickScene;
+
+	if (UDataflowEditorOptions* const Options = UDataflowEditorOptions::StaticClass()->GetDefaultObject<UDataflowEditorOptions>())
+	{
+		FOVAngle = Options->SimulationViewFOV;
+		ViewFOV = FOVAngle;
+		ExposureSettings.bFixed = Options->bSimulationViewFixedExposure;
+	}
+}
+
+FDataflowSimulationViewportClient::~FDataflowSimulationViewportClient()
+{
+	if (UDataflowEditorOptions* const Options = UDataflowEditorOptions::StaticClass()->GetDefaultObject<UDataflowEditorOptions>())
+	{
+		Options->SimulationViewFOV = FOVAngle;
+		Options->bSimulationViewFixedExposure = ExposureSettings.bFixed;
+		Options->SaveConfig();
+	}
 }
 
 void FDataflowSimulationViewportClient::SetDataflowEditorToolkit(TWeakPtr<FDataflowEditorToolkit> InDataflowEditorToolkitPtr)
