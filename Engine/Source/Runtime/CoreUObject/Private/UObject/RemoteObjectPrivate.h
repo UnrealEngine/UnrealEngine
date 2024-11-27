@@ -42,6 +42,12 @@ namespace UE::RemoteObject::Private
 	* Finds remote object stub
 	*/
 	UE::RemoteObject::Handle::FRemoteObjectStub* FindRemoteObjectStub(FRemoteObjectId ObjectId);
+
+	struct FUnsafeToMigrateScope
+	{
+		FUnsafeToMigrateScope();
+		~FUnsafeToMigrateScope();
+	};
 }
 
 namespace UE::RemoteObject::Transfer::Private

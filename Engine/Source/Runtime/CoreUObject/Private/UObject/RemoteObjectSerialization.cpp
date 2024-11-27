@@ -7,6 +7,7 @@
 #include "UObject/ObjectPtr.h"
 #include "UObject/Class.h"
 #include "UObject/PropertyPortFlags.h"
+#include "UObject/UObjectHash.h"
 #include "Serialization/ArchiveUObject.h"
 #include "Serialization/MemoryWriter.h"
 #include "Serialization/MemoryReader.h"
@@ -608,16 +609,39 @@ UObject* ConstructRemoteObject(const FRemoteObjectHeader& Header, FRemoteObjectC
 	using namespace UE::RemoteObject::Private;
 
 	UClass* Class = CastChecked<UClass>(Header.Class.Get());
-	UObject* Outer = Header.Outer.Get();	
+	UObject* Outer = nullptr;
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	if (Header.Outer.IsResolved())
+	{
+		Outer = Header.Outer.Get();
+	}
+	else
+	{
+		Outer = StaticFindObjectFastInternal(Header.Outer.GetRemoteId());
+		UE_CLOG(!Outer, LogRemoteObject, Fatal, TEXT("Failed to resolve an Outer when constructing remote object"))
+	}
+#endif
 	FName Name = Header.Name;
 
 	// The object may already exist in memory (it could be a default subobject of an object we've just created)
 	UObject* Object = StaticFindObjectFast(Class, Outer, Name);
-	if (Object && FRemoteObjectId(Object) != Header.RemoteId)
+	if (Object)
 	{
-		UE_LOG(LogRemoteObject, Warning, TEXT("Received remote object %s with identical pathname (%s) as a local object %s. Remote object will be renamed."), *Header.RemoteId.ToString(), *Object->GetPathName(), *FRemoteObjectId(Object).ToString());
-		Name = FName();
-		Object = nullptr;
+		if (FRemoteObjectId(Object) != Header.RemoteId)
+		{
+			UE_LOG(LogRemoteObject, Warning, TEXT("Received remote object %s with identical pathname (%s) as a local object %s. Remote object will be renamed."), *Header.RemoteId.ToString(), *Object->GetPathName(), *FRemoteObjectId(Object).ToString());
+			Name = FName();
+			Object = nullptr;
+		}
+	}
+	else
+	{
+		Object = StaticFindObjectFastInternal(Header.RemoteId);
+		if (Object)
+		{
+			// The object already exists on this server but has been renamed
+			Name = Object->GetFName();
+		}
 	}
 
 	// If not or the object is marked as remote (which means we brought it back before it was GC'd) (re)construct it
@@ -633,8 +657,13 @@ UObject* ConstructRemoteObject(const FRemoteObjectHeader& Header, FRemoteObjectC
 		Params.RemoteSubObjectOverrides = ConstructionOverrides;
 #endif
 
-		// Using StaticConstructObject_Internal to pass the extra parameters (RemoteId and SubobjectOverrides) which are not exposed to normal APIs
-		Object = StaticConstructObject_Internal(Params);
+		{
+			// In case we're allocating on top of existing object that's marked as remote don't try to resolve any of its references since they all are going to be destroyed anyway
+			FUnsafeToMigrateScope UnsafeToMigrateScope;
+
+			// Using StaticConstructObject_Internal to pass the extra parameters (RemoteId and SubobjectOverrides) which are not exposed to normal APIs
+			Object = StaticConstructObject_Internal(Params);
+		}
 	}
 
 	checkf(FRemoteObjectId(Object) == Header.RemoteId, TEXT("Created an object with a different ID:%s than requested:%s"), *FRemoteObjectId(Object).ToString(), *Header.RemoteId.ToString());

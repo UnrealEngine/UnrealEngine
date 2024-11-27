@@ -25,6 +25,7 @@ namespace UE::RemoteObject::Private
 
 FRemoteServerId RemoteServerId;
 std::atomic<uint64> RemoteObjectSerialNumber(1);
+int32 UnsafeToMigrateObjects = 0; // This should go into TLS
 
 class FRemoteObjectMaps
 {
@@ -149,6 +150,22 @@ UE::RemoteObject::Handle::FRemoteObjectStub* FindRemoteObjectStub(FRemoteObjectI
 	return ObjectMaps->FindRemoteObjectStub(ObjectId);
 }
 
+FUnsafeToMigrateScope::FUnsafeToMigrateScope()
+{
+	UnsafeToMigrateObjects++;
+}
+FUnsafeToMigrateScope::~FUnsafeToMigrateScope()
+{
+	UnsafeToMigrateObjects--;
+	check(UnsafeToMigrateObjects >= 0);
+}
+
+bool IsSafeToMigrateObjects()
+{
+	// Not a thread safe test but atm we assume we're running single-threaded
+	return !(GIsGarbageCollecting || UnsafeToMigrateObjects);
+}
+
 } // namespace UE::RemoteObject::Private
 
 namespace UE::RemoteObject
@@ -208,7 +225,7 @@ UObject* ResolveObject(const FRemoteObjectStub* Stub, ERemoteReferenceType RefTy
 
 	// This is a slightly faster version of IsRemote(FRemoteObjectId) because we already know a Stub exists and we are going to re-use the Object pointer
 	UObject* Object = StaticFindObjectFastInternal(Stub->Id);
-	if (GIsGarbageCollecting && (Object || RefType == ERemoteReferenceType::Weak)) // Not a thread-safe test
+	if (!IsSafeToMigrateObjects() && (Object || RefType == ERemoteReferenceType::Weak)) // Not a thread-safe test
 	{
 		// Begin/FinishDestroy overrides may attempt to access subobjects of objects that have been migrated in which case we
 		// don't want to accidentally migrate them back mid-purge and if the Object memory is still valid (but has EInternalObjectFlags::Remote flag)
@@ -268,7 +285,7 @@ UObject* ResolveObject(UObject* Object, ERemoteReferenceType RefType /*= ERemote
 	// Begin/FinishDestroy overrides may attempt to access subobjects of objects that have been migrated in which case we
 	// don't want to accidentally migrate them back mid-purge and if the Object memory is still valid (but has EInternalObjectFlags::Remote flag)
 	// we can just return it and let the owner finish its cleanup.
-	if (!GIsGarbageCollecting) // Note: this is not a thread-safe check
+	if (IsSafeToMigrateObjects()) // Note: this is not a thread-safe check
 	{
 		FRemoteObjectStub* Stub = ObjectMaps->FindRemoteObjectStub(UE::CoreUObject::Private::FObjectHandleUtils::GetRemoteId(Object));
 		checkf(Stub, TEXT("Failed to find remote object stub for %s"), *GetPathNameSafe(Object));
@@ -309,7 +326,7 @@ bool CanResolveObject(FRemoteObjectId ObjectId)
 	{
 		// A stub exists so the object memory is not local but we can (attempt to) migrate it back if we're not garbage collecting
 		// Note: GIsGarbageCollecting checks are not thread safe
-		return !GIsGarbageCollecting;
+		return IsSafeToMigrateObjects();
 	}
 
 	// ObjectId is local or represents an object that has never been migrated

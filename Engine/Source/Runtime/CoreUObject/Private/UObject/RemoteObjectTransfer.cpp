@@ -334,15 +334,21 @@ void MigrateObjectToRemoteServer(uint32 RequestToken, UObject* Object, FRemoteSe
 
 		checkf(SentObjects.Num() > 0, TEXT("PeerId:%s unable to migrate object %s to PeerId:%s"), *GetGlobalServerId().ToString(), *UE::CoreUObject::Private::FObjectHandleUtils::GetRemoteId(Object).ToString(), *DestinationServerId.ToString());
 
-		// Notify that objects have been migrated to a remote server
-		OnObjectsSentDelegate.Broadcast(SentObjects, DestinationServerId);
-
-		for (UObject* SentObject : SentObjects)
 		{
+			// PostMigrate callbacks may be manipulating migrated objects and may try to migrate them back so prevent that from happening since
+			// they all will be destroyed anyway
+			FUnsafeToMigrateScope UnsafeToMigrateScope;
+
+			// Notify that objects have been migrated to a remote server
+			OnObjectsSentDelegate.Broadcast(SentObjects, DestinationServerId);
+
+			for (UObject* SentObject : SentObjects)
+			{
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-			SentObject->PostMigrate(DestinationServerId);
+				SentObject->PostMigrate(DestinationServerId);
 #endif
-			MarkAsRemote(SentObject, DestinationServerId);
+				MarkAsRemote(SentObject, DestinationServerId);
+			}
 		}
 	}
 }
