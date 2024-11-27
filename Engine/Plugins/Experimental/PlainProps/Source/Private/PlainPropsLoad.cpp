@@ -1148,4 +1148,11 @@ void ConstructAndLoadStruct(void* Dst, FStructLoadView Src)
 	ConstructAndLoadStruct(Dst, Src.Values, Src.Schema.LoadId, Src.Schema.Batch);
 }
 
+void LoadSoleStruct(void* Dst, FStructLoadView Src)
+{
+	// Todo: Optimize
+	LoadStruct(Dst, FMemberLoader(Src).GrabStruct());
+	//FLoadStructPlan Plan = Src.Schema.Batch[Src.Schema.LoadId];
+}
+
 } // namespace PlainProps

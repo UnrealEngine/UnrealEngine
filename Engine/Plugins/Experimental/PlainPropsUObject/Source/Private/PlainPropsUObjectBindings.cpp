@@ -909,9 +909,7 @@ struct FArrayPropertyInfo
 	, bConstructor(HasConstructor(Property->Inner))
 	, ItemAlign(Property->Inner->GetMinAlignment())
 	, ItemSize(Property->Inner->GetElementSize())
-	{
-		check(ItemAlign == Property->Inner->GetMinAlignment()); // todo remove
-	}
+	{}
 
 	union
 	{
@@ -2933,9 +2931,7 @@ struct FMemoryPropertyBatch
 
 	static void Load(FName& Out, FStructLoadView In)
 	{
-		// Todo: embed in some experimental load as leaf API
-		In.Values.CheckSize(sizeof(decltype(ToInt(FName()))));
-		Out = FromInt(FPlatformMemory::ReadUnaligned<uint64>(In.Values.Peek()));
+		Out = FromInt(LoadSole<uint64>(In));
 	}
 
 	void Save(FMemberBuilder& Out, const FText& In, const FSaveContext&)
@@ -2946,23 +2942,18 @@ struct FMemoryPropertyBatch
 
 	void Load(FText& Out, FStructLoadView In) const
 	{
-		// Todo: embed in some experimental load as leaf API
-		In.Values.CheckSize(sizeof(int32));
-		int32 Idx = FPlatformMemory::ReadUnaligned<int32>(In.Values.Peek());
-		Out = Texts[Idx];
+		Out = Texts[LoadSole<int32>(In)];
 	}
 
 	static void Save(FMemberBuilder& Out, FObjectHandle In, const FSaveContext&)
 	{
 		static_assert(sizeof(In) == sizeof(uint64));
-		Out.Add(GUE.Members.Id, reinterpret_cast<uint64&>(In));
+		Out.Add(GUE.Members.Id, reinterpret_cast<const uint64&>(In));
 	}
 
 	static void Load(FObjectHandle& Out, FStructLoadView In)
 	{
-		// Todo: embed in some experimental load as leaf API
-		In.Values.CheckSize(sizeof(uint64));
-		reinterpret_cast<uint64&>(Out) = FPlatformMemory::ReadUnaligned<uint64>(In.Values.Peek());
+		LoadSole<uint64>(&Out, In);
 	}
 
 	static void Save(FMemberBuilder& Out, const FWeakObjectPtr& In, const FSaveContext&)
@@ -2974,9 +2965,7 @@ struct FMemoryPropertyBatch
 
 	static void Load(FWeakObjectPtr& Out, FStructLoadView In)
 	{
-		// Todo: embed in some experimental load as leaf API
-		In.Values.CheckSize(sizeof(uint64));
-		reinterpret_cast<uint64&>(Out) = FPlatformMemory::ReadUnaligned<uint64>(In.Values.Peek());
+		LoadSole<uint64>(&Out, In);
 	}
 
 	static void Save(FMemberBuilder& Out, const FSoftObjectPtr& In, const FSaveContext& Ctx)
@@ -2988,8 +2977,7 @@ struct FMemoryPropertyBatch
 	static void Load(FSoftObjectPtr& Out, FStructLoadView In)
 	{
 		Out.ResetWeakPtr();
-		FMemberLoader Members(In);
-		LoadStruct(&Out.GetUniqueID(), Members.GrabStruct());
+		LoadSoleStruct(&Out.GetUniqueID(), In);
 	}
 
 	static void Save(FMemberBuilder& Out, const FLazyObjectPtr& In, const FSaveContext& Ctx)
@@ -3001,8 +2989,7 @@ struct FMemoryPropertyBatch
 	static void Load(FLazyObjectPtr& Out, FStructLoadView In)
 	{
 		Out.ResetWeakPtr();
-		FMemberLoader Members(In);
-		LoadStruct(&Out.GetUniqueID(), Members.GrabStruct());
+		LoadSoleStruct(&Out.GetUniqueID(), In);
 	}
 
 #if UE_FNAME_OUTLINE_NUMBER

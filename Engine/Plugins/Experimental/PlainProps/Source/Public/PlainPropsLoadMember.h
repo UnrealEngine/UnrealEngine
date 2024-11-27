@@ -29,6 +29,35 @@ struct FStructLoadView
 PLAINPROPS_API void	LoadStruct(void* Dst, FStructLoadView Src);
 PLAINPROPS_API void	ConstructAndLoadStruct(void* Dst, FStructLoadView Src);
 
+// Load single struct member faster than LoadStruct(Dst, FMemberLoader(Src).GrabStruct())
+PLAINPROPS_API void LoadSoleStruct(void* Dst, FStructLoadView Src);
+
+// Load single leaf member faster than FMemberLoader(Src).GrabLeaf().As<T>()
+template<LeafType T>
+inline void LoadSole(void* Dst, FStructLoadView Src)
+{
+	Src.Values.CheckSize(sizeof(T));
+	checkSlow(ReflectLeaf<T> == SizeOf(FMemberLoader(Src).GrabLeaf().Leaf));
+	FMemory::Memcpy(Dst, Src.Values.Peek(), sizeof(T));
+}
+
+template<>
+inline void LoadSole<bool>(void* Dst, FStructLoadView Src)
+{
+	Src.Values.CheckSize(sizeof(bool));
+	checkSlow(ReflectLeaf<T> == SizeOf(FMemberLoader(Src).GrabLeaf().Leaf));
+	FBitCacheReader Bits;
+	*static_cast<bool*>(Dst) = Bits.GrabNext(Src.Values);
+}
+
+template<LeafType T>
+inline T LoadSole(FStructLoadView Src)
+{
+	T Out;
+	LoadSole<T>(&Out, Src);
+	return Out;
+}
+
 //////////////////////////////////////////////////////////////////////////
 
 struct FRangeLoadSchema
