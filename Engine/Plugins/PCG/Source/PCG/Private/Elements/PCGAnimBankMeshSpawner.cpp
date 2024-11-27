@@ -592,6 +592,7 @@ void FPCGAnimBankMeshSpawnerElement::SpawnAnimBankMeshInstances(FPCGAnimBankMesh
 	}
 
 	ABMC->UpdateBounds();
+	ABMC->OptimizeInstanceData();
 
 	{
 		PCGE_LOG(Verbose, LogOnly, FText::Format(LOCTEXT("GenerationInfo", "Added {0} instances of '{1}' on actor '{2}'"),
