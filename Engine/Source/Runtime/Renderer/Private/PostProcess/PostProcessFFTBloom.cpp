@@ -316,11 +316,11 @@ void InitDomainAndGetKernel(
 
 	const auto& PPSettings = View.FinalPostProcessSettings;
 
+	// This should exist if we called IsFFTBloomPhysicalKernelReady.
+	check(View.FFTBloomKernelTexture && View.FFTBloomKernelTexture->TextureRHI);
+
 	const FTexture2DResource* BloomConvolutionTextureResource = View.FFTBloomKernelTexture;
 	const FTextureRHIRef& PhysicalSpaceKernelTextureRef = BloomConvolutionTextureResource->TextureRHI;
-
-	// This should exist if we called IsFFTBloomPhysicalKernelReady.
-	check(BloomConvolutionTextureResource && PhysicalSpaceKernelTextureRef);
 
 	const float BloomConvolutionSize = PPSettings.BloomConvolutionSize;
 	const FVector2f CenterUV = FVector2f(PPSettings.BloomConvolutionCenterUV); // TODO: remove
@@ -337,7 +337,7 @@ void InitDomainAndGetKernel(
 		FClearValueBinding::None,
 		TexCreate_ShaderResource | TexCreate_UAV);
 
-	if (ViewState && ViewState->BloomFFTKernel.Physical != nullptr && ViewState->BloomFFTKernel.Spectral && CVarBloomCacheKernel.GetValueOnRenderThread() != 0)
+	if (ViewState && ViewState->BloomFFTKernel.Spectral && CVarBloomCacheKernel.GetValueOnRenderThread() != 0)
 	{
 		auto& FFTKernel = ViewState->BloomFFTKernel;
 
@@ -699,7 +699,6 @@ void InitDomainAndGetKernel(
 	{
 		ViewState->BloomFFTKernel.Scale = BloomConvolutionSize;
 		ViewState->BloomFFTKernel.ImageSize = Intermediates.ImageSize;
-		ViewState->BloomFFTKernel.Physical = View.FinalPostProcessSettings.BloomConvolutionTexture;
 		ViewState->BloomFFTKernel.PhysicalRHI = PhysicalSpaceKernelTextureRef;
 		ViewState->BloomFFTKernel.PhysicalMipLevel = BloomConvolutionTextureResource->GetCurrentMipCount();
 		{

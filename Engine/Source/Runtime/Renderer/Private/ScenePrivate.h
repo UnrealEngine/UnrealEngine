@@ -1023,7 +1023,6 @@ public:
 		/// @cond DOXYGEN_WARNINGS
 		void SafeRelease()
 		{
-			Physical = nullptr;
 			PhysicalRHI = nullptr;
 			Spectral.SafeRelease();
 			ConstantsBuffer.SafeRelease();
@@ -1035,7 +1034,6 @@ public:
 		TRefCountPtr<FRDGPooledBuffer> ConstantsBuffer;
 
 		// The physical space source texture
-		TObjectPtr<UTexture2D> Physical = nullptr;
 		FRHITexture* PhysicalRHI = nullptr;
 
 		// The Scale * 100 = percentage of the image space that the physical kernel represents.
@@ -1056,13 +1054,11 @@ public:
 		/// @cond DOXYGEN_WARNINGS
 		void SafeRelease()
 		{
-			Texture = nullptr;
 			TextureRHI = nullptr;
 			ConstantsBuffer.SafeRelease();
 		}
 		/// @endcond
-
-		TObjectPtr<UTexture2D> Texture = nullptr;
+		// Cache View.FilmGrainTexture in TextureRHI and compare it every frame in case a new one is set (and rebuild constant buffers if this is the case)
 		FRHITexture* TextureRHI = nullptr;
 		TRefCountPtr<FRDGPooledBuffer> ConstantsBuffer;
 	} FilmGrainCache;
@@ -1448,28 +1444,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	virtual void AddReferencedObjects(FReferenceCollector& Collector) override
 	{
-
 		Collector.AddReferencedObjects(MIDPool);
-
-		if (BloomFFTKernel.Physical)
-		{
-			Collector.AddReferencedObject(BloomFFTKernel.Physical);
-		}
-
-		if (FilmGrainCache.Texture)
-		{
-			Collector.AddReferencedObject(FilmGrainCache.Texture);
-		}
-	}
-
-	virtual void CleanUpTransientReferences()
-	{
-		ENQUEUE_RENDER_COMMAND(Cleanup)(
-			[this](FRHICommandList& RHICmdList)
-			{
-				BloomFFTKernel.Physical = nullptr;
-				FilmGrainCache.Texture = nullptr;
-			});
 	}
 
 	// needed for GetReusableMID()
