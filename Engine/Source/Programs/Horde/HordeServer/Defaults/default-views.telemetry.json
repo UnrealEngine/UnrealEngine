@@ -532,22 +532,6 @@
 					"name": "Compile",
 					"charts": [
 						{
-							"name": "Full Compile",
-							"metrics": [
-								{
-									"id": "horde-monolithic-compile-jobs"
-								}
-							]
-						},
-						{
-							"name": "Incremental Compile",
-							"metrics": [
-								{
-									"id": "horde-incremental-compile-jobs"
-								}
-							]
-						},
-						{
 							"name": "Remote Distibution All (Average)",
 							"display": "Ratio",
 							"metrics": [
@@ -656,6 +640,22 @@
 				{
 					"name": "Build",
 					"charts": [
+						{
+							"name": "Full Compile",
+							"metrics": [
+								{
+									"id": "horde-monolithic-compile-jobs"
+								}
+							]
+						},
+						{
+							"name": "Incremental Compile",
+							"metrics": [
+								{
+									"id": "horde-incremental-compile-jobs"
+								}
+							]
+						},
 						{
 							"name": "Incremental Build",
 							"metrics": [
