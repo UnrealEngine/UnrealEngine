@@ -1,7 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#pragma once
-
 #include "SHierarchyTableRow.h"
 #include "Widgets/Text/SInlineEditableTextBlock.h"
 #include "HierarchyTableEditorModule.h"
