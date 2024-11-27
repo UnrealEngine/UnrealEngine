@@ -229,7 +229,7 @@ struct FPerStateData
 struct FPerComponentData
 {
 	/** Skeletal mesh component registered for this component */
-	USkeletalMeshComponent* Component;
+	TWeakObjectPtr<USkeletalMeshComponent> WeakComponent;
 	/** Index to the owning actor (used to index PerActorData) */
 	int32 ActorIndex;
 };
@@ -395,6 +395,9 @@ public:
 
 	/** Sets the whether or not any of the follower components are visible */
 	void SetComponentTick(uint8 StateIndex, uint32 ComponentIndex);
+
+	/** Retrieves USkeletalMeshComponent with validation of reachability */
+	USkeletalMeshComponent* GetComponent(const FPerComponentData& ComponentData);
 
 	/** Actors currently registered to be animation driven by the AnimManager using this setup */
 	UPROPERTY(VisibleAnywhere, Transient, Category = AnimationSharing)
