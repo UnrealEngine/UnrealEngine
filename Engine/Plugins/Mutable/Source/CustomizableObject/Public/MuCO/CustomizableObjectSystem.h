@@ -209,12 +209,6 @@ public:
 	void ClearResourceCacheProtected();
 
 #if WITH_EDITOR
-
-	/** Add a CO to the pending - load list.COs need to wait until all related objects are fully loaded before being able
-	 * to do things like check-if-up-to-date or compile.
-	 */
-	void AddPendingLoad(UCustomizableObject*);
-
 	// Lock a CustomizableObjects, preventing the generation or update of any of its instances
 	// Will return true if successful, false if it fails to lock because an update is already underway
 	// This is usually only used in the editor

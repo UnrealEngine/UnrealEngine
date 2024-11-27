@@ -1172,8 +1172,32 @@ bool FCustomizableObjectCompiler::TryPopCompileRequest()
 		return false;
 	}
 
-	Compile(CompileRequests.Pop());
-	return true;
+	for (TArray<TSharedRef<FCompilationRequest>>::TIterator It = CompileRequests.CreateIterator(); It; ++It)
+	{
+		TSharedRef<FCompilationRequest>& CompileRequest = *It;
+		
+		switch (CompileRequest->GetCustomizableObject()->GetPrivate()->Status.Get())
+		{
+		case FCustomizableObjectStatusTypes::EState::Loading:
+			// Wait.
+			break;
+
+		case FCustomizableObjectStatusTypes::EState::NoModel:
+		case FCustomizableObjectStatusTypes::EState::ModelLoaded:
+			{
+				TSharedRef<FCompilationRequest> SelectedCompileRequest = CompileRequest;
+				It.RemoveCurrent(); // Preserve order.
+
+				Compile(SelectedCompileRequest);
+				return true;
+			}
+			
+		default:
+			unimplemented();
+		}
+	}
+
+	return false;
 }
 
 

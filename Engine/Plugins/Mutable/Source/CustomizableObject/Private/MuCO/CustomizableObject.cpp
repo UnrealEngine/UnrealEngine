@@ -371,7 +371,7 @@ void UCustomizableObject::PostLoad()
 	if (!IsRunningCookCommandlet())
 	{
 		GetPrivate()->Status.NextState(FCustomizableObjectStatusTypes::EState::Loading);
-		UCustomizableObjectSystem::GetInstance()->AddPendingLoad(this);
+		UCustomizableObjectSystem::GetInstance()->GetPrivate()->AddPendingLoad(this);
 	}
 #endif
 }
@@ -1098,12 +1098,6 @@ bool UCustomizableObject::ConditionalAutoCompile()
 		return true;
 	}
 
-	// Model has not loaded yet
-	if (GetPrivate()->Status.Get() == FCustomizableObjectStatusTypes::EState::Loading)
-	{
-		return false;
-	}
-
 	UCustomizableObjectSystem* System = UCustomizableObjectSystem::GetInstance();
 	if (!System || !System->IsValidLowLevel() || System->HasAnyFlags(RF_BeginDestroyed))
 	{
@@ -1133,10 +1127,16 @@ bool UCustomizableObject::ConditionalAutoCompile()
 	ICustomizableObjectEditorModule* EditorModule = ICustomizableObjectEditorModule::Get();
 	if (ensure(EditorModule))
 	{
-		// Sync/Async compilation
-		TSharedRef<FCompilationRequest> CompileRequest = MakeShared<FCompilationRequest>(*this, !System->IsAutoCompilationSync());
-		CompileRequest->GetCompileOptions().bSilentCompilation = true;
-		EditorModule->CompileCustomizableObject(CompileRequest);
+		if (System->IsAutoCompilationSync() && GetPrivate()->Status.Get() == FCustomizableObjectStatusTypes::EState::Loading)
+		{
+			return false;
+		}
+		else
+		{
+			TSharedRef<FCompilationRequest> CompileRequest = MakeShared<FCompilationRequest>(*this, true);
+			CompileRequest->GetCompileOptions().bSilentCompilation = true;
+			EditorModule->CompileCustomizableObject(CompileRequest);
+		}
 	}
 
 	return IsCompiled();

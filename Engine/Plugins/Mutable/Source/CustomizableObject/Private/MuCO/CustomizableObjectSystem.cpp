@@ -1372,10 +1372,10 @@ void UCustomizableObjectSystem::ClearResourceCacheProtected()
 
 #if WITH_EDITOR
 
-void UCustomizableObjectSystem::AddPendingLoad(UCustomizableObject* CO)
+void UCustomizableObjectSystemPrivate::AddPendingLoad(UCustomizableObject* CO)
 {
 	check(IsInGameThread());
-	GetPrivate()->ObjectsPendingLoad.AddUnique(CO);
+	ObjectsPendingLoad.AddUnique(CO);
 }
 
 
