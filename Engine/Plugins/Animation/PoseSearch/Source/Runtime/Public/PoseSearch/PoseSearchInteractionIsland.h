@@ -24,12 +24,6 @@ struct FInteractionSearchContext
 	TArray<const FAnimNode_PoseSearchHistoryCollector_Base*, TInlineAllocator<PreallocatedRolesNum>> HistoryCollectors;
 	TArray<UE::PoseSearch::FRole, TInlineAllocator<PreallocatedRolesNum>> Roles;
 
-#if ENABLE_DRAW_DEBUG
-	TArray<float> BroadPhaseRadiuses;
-#endif // ENABLE_DRAW_DEBUG
-
-	float MaxCost = MAX_flt;
-
 	TWeakObjectPtr<const UPoseSearchDatabase> Database;
 	FPoseSearchContinuingProperties ContinuingProperties;
 
@@ -88,8 +82,6 @@ struct FInteractionIsland
 	const FInteractionSearchResult* FindSearchResult(const FInteractionSearchContext& SearchContext) const;
 	void AddSearchContext(const FInteractionSearchContext& SearchContext);
 
-	void DebugDraw(const FColor& Color = FColor::Red) const;
-
 private:
 	bool GetResult_AnyThread(UObject* AnimContext, FPoseSearchInteractionBlueprintResult& Result);
 	const AActor* GetMainActor() const;
@@ -110,17 +102,23 @@ private:
 	};
 	FPostTickFunction PostTickFunction;
 
+	// islands don't get deallocated, so this array once warmed up will not hit the allocator and waste cycles
 	TArray<TWeakObjectPtr<UActorComponent>> PreTickComponents;
+	// islands don't get deallocated, so this array once warmed up will not hit the allocator and waste cycles
 	TArray<TWeakObjectPtr<UActorComponent>> PostTickComponents;
 	
 	// there's one FSearchContext for each search we need to perform (including all the possible roles permutations). Added by UPoseSearchInteractionSubsystem::Tick
+	// islands don't get deallocated, so this array once warmed up will not hit the allocator and waste cycles
 	TArray<FInteractionSearchContext> SearchContexts;
 
 	// SearchResults contains only the best results, and it has not necessarly the same cardinality as SearchContexts. usually SearchResults.Num() < SearchContexts.Num()
+	// islands don't get deallocated, so this array once warmed up will not hit the allocator and waste cycles
 	TArray<FInteractionSearchResult> SearchResults;
 	bool bSearchPerfomed = false;
 
+#if UE_POSE_SEARCH_ENABLE_ISLAND_CRITICAL_SECTION
 	FCriticalSection SearchResultsMutex;
+#endif // UE_POSE_SEARCH_ENABLE_ISLAND_CRITICAL_SECTION
 
 #if ENABLE_ANIM_DEBUG
 	// used to analyze thread safety

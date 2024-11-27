@@ -7,7 +7,19 @@
 #include "Animation/AnimTrace.h"
 
 // Enable this if object tracing is enabled, mimics animation tracing
+#ifndef UE_POSE_SEARCH_TRACE_ENABLED
 #define UE_POSE_SEARCH_TRACE_ENABLED ANIM_TRACE_ENABLED
+#endif
+
+// NoTe: the UE::PoseSearch::FInteractionIsland mutex is now unnecessary, but I'll leave this macro to reenable it in case I missed something =):>
+#ifndef UE_POSE_SEARCH_ENABLE_ISLAND_CRITICAL_SECTION
+#define UE_POSE_SEARCH_ENABLE_ISLAND_CRITICAL_SECTION 0
+#endif
+
+// NoTe: the UPoseSearchInteractionSubsystem mutex to retrieve the subsystem is now unnecessary, but I'll leave this macro to reenable it in case I missed something =):>
+#ifndef UE_POSE_SEARCH_ENABLE_INTERACTION_SUBSYSTEM_CRITICAL_SECTION
+#define UE_POSE_SEARCH_ENABLE_INTERACTION_SUBSYSTEM_CRITICAL_SECTION 0
+#endif
 
 #ifndef UE_POSE_SEARCH_FORCE_SINGLE_THREAD
 #define UE_POSE_SEARCH_FORCE_SINGLE_THREAD 0

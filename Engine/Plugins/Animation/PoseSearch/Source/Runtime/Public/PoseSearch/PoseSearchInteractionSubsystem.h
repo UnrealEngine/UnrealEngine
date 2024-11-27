@@ -34,6 +34,7 @@ private:
 
 typedef TMap<TWeakObjectPtr<UObject>, TArray<FInteractionAvailabilityEx>> FAvailabilityRequestsMap;
 
+struct FInteractionSearchContextGroup;
 } // namespace UE::PoseSearch
 
 // World subsystem accepting the publication of characters (via their AnimInstance(s)) FPoseSearchInteractionAvailability, representing the characters willingness to partecipate in an 
@@ -111,23 +112,28 @@ private:
 	void DestroyIsland(int32 Index);
 	void DestroyAllIslands();
 	void UninjectAllIslands();
+	void RegenerateAllIslands(TConstArrayView<UE::PoseSearch::FInteractionSearchContextGroup> SearchContextGroups, TConstArrayView<UE::PoseSearch::FInteractionSearchContext> SearchContexts);
+
 #if DO_CHECK
 	bool ValidateAllIslands() const;
 #endif // DO_CHECK
 
-	void PopulateContinuingProperties(UE::PoseSearch::FInteractionSearchContext& SearchContext, float DeltaSeconds) const;
+	void PopulateContinuingProperties(float DeltaSeconds, TArrayView<UE::PoseSearch::FInteractionSearchContext> SearchContexts) const;
 	UE::PoseSearch::FInteractionIsland* FindIsland(const UObject* AnimContext);
 	
-#if ENABLE_DRAW_DEBUG
+#if ENABLE_DRAW_DEBUG && ENABLE_ANIM_DEBUG
 	void DebugDraw() const;
-#endif // ENABLE_DRAW_DEBUG
+#endif // ENABLE_DRAW_DEBUG && ENABLE_ANIM_DEBUG
 
+	// @todo: use a thread local storage data structure to make publishing availabilities lockless to avoid the need of AvailabilityRequestsMapMutex
 	UE::PoseSearch::FAvailabilityRequestsMap AvailabilityRequestsMap;
 	FCriticalSection AvailabilityRequestsMapMutex;
 
 	// array of groups of characters that needs to be anaylzed together for possible interactions
 	TArray<UE::PoseSearch::FInteractionIsland*> Islands;
 
+#if UE_POSE_SEARCH_ENABLE_INTERACTION_SUBSYSTEM_CRITICAL_SECTION
 	// critical section to retrieve the subsystem in a thread safe manner
 	static FCriticalSection RetrieveSubsystemMutex;
+#endif // UE_POSE_SEARCH_ENABLE_INTERACTION_SUBSYSTEM_CRITICAL_SECTION
 };

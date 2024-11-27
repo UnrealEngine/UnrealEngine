@@ -16,11 +16,6 @@
 namespace UE::PoseSearch
 {
 
-#if ENABLE_DRAW_DEBUG && ENABLE_ANIM_DEBUG
-static bool GVarPoseSearchInteractionShowIslands = false;
-static FAutoConsoleVariableRef CVarPoseSearchInteractionShowIslands(TEXT("a.PoseSearchInteraction.ShowIslands"), GVarPoseSearchInteractionShowIslands, TEXT("Show Pose Search Interaction Islands"));
-#endif // ENABLE_DRAW_DEBUG && ENABLE_ANIM_DEBUG
-
 static int32 GVarPoseSearchInteractionIslandResultPolicy = 1;
 static FAutoConsoleVariableRef CVarPoseSearchInteractionIslandResultPolicy(TEXT("a.PoseSearchInteraction.IslandResultPolicy"), GVarPoseSearchInteractionIslandResultPolicy, TEXT("0: only best result is valid\n1: assign from best to worst result"));
 
@@ -378,37 +373,6 @@ FInteractionIsland::~FInteractionIsland()
 	Uninject();
 }
 
-void FInteractionIsland::DebugDraw(const FColor& Color) const
-{
-	// called only by UPoseSearchInteractionSubsystem::Tick so no need to lock SearchResultsMutex to protect the read of SearchContexts
-#if ENABLE_DRAW_DEBUG && ENABLE_ANIM_DEBUG
-	check(IsInGameThread());
-
-	if (GVarPoseSearchInteractionShowIslands)
-	{
-		for (const FInteractionSearchContext& SearchContext : SearchContexts)
-		{
-			for (int32 Index = 0; Index < SearchContext.AnimContexts.Num(); ++Index)
-			{
-				if (const UObject* AnimContext = SearchContext.AnimContexts[Index].Get())
-				{
-					if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(AnimContext))
-					{
-						const FVector Position = AnimInstance->GetSkelMeshComponent()->GetComponentLocation();
-						const float BroadPhaseRadius = SearchContext.BroadPhaseRadiuses[Index];
-						DrawDebugCircle(AnimInstance->GetWorld(), Position, BroadPhaseRadius, 40, Color, false, 0.f, SDPG_Foreground, 0.f, FVector::XAxisVector, FVector::YAxisVector, false);
-					}
-					else
-					{
-						unimplemented();
-					}
-				}
-			}
-		}
-	}
-#endif // ENABLE_DRAW_DEBUG && ENABLE_ANIM_DEBUG
-}
-
 UActorComponent* FInteractionIsland::FindPreTickComponent(const AActor* Actor)
 {
 	if (UActorComponent* CharacterMovementComponent = Actor->GetComponentByClass<UCharacterMovementComponent>())
@@ -616,7 +580,9 @@ bool FInteractionIsland::DoSearch_AnyThread(UObject* AnimContext, const FPoseSea
 		// fix:		avoid UPoseSearchLibrary::MotionMatch calls wrapped by any lock, at the cost of eventually (by design should be NEVER) performing the searches twice
 		//			By design we should inject ticks dependencies (added by FInteractionIsland::InjectToActor via AddTickPrerequisiteComponent), so concurrently 
 		//			fly of FInteractionIsland within the same island that requires searches is forbidden
+#if UE_POSE_SEARCH_ENABLE_ISLAND_CRITICAL_SECTION
 		FScopeLock Lock(&SearchResultsMutex);
+#endif // UE_POSE_SEARCH_ENABLE_ISLAND_CRITICAL_SECTION
 		bDoPerfomSearch = !bSearchPerfomed;
 
 		if (bDoPerfomSearch)
@@ -640,6 +606,8 @@ bool FInteractionIsland::DoSearch_AnyThread(UObject* AnimContext, const FPoseSea
 
 	if (bDoPerfomSearch)
 	{
+		QUICK_SCOPE_CYCLE_COUNTER(STAT_UPoseSearchInteractionInteractionIsland_Search);
+
 		FMemMark Mark(FMemStack::Get());
 
 		TArray<const UObject*, TInlineAllocator<PreallocatedRolesNum, TMemStackAllocator<>>> AnimContexts;
@@ -689,7 +657,7 @@ bool FInteractionIsland::DoSearch_AnyThread(UObject* AnimContext, const FPoseSea
 
 			FPoseSearchContinuingProperties ContinuingPropertiesToUse = SearchContext.ContinuingProperties;
 
-			// @todo: implemennt this carefully, since it'll cause thread safety concerns depending on which actors is calling the query first 
+			// @todo: implement this carefully, since it'll cause thread safety concerns depending on which actors is calling the query first 
 			// and if their animations get integrated by different play rates
 			
 			//if (ContinuingProperties.PlayingAsset)
@@ -720,17 +688,14 @@ bool FInteractionIsland::DoSearch_AnyThread(UObject* AnimContext, const FPoseSea
 			//}
 
 			// @todo: we could perform multiple UPoseSearchLibrary::MotionMatch in parallel!
-			const FSearchResult PoseSearchResult = UPoseSearchLibrary::MotionMatch(AnimContexts, SearchContext.Roles,
+			PoseSearchResults[SearchIndex] = UPoseSearchLibrary::MotionMatch(AnimContexts, SearchContext.Roles,
 				PoseHistories, AssetsToSearch, ContinuingPropertiesToUse, PoseSearchFutureProperties);
-
-			if (PoseSearchResult.PoseCost < SearchContext.MaxCost)
-			{
-				PoseSearchResults[SearchIndex] = PoseSearchResult;
-			}
 		}
 		
+#if UE_POSE_SEARCH_ENABLE_ISLAND_CRITICAL_SECTION
 		// locking to update SearchResults and bSearchPerfomed
 		FScopeLock Lock(&SearchResultsMutex);
+#endif // UE_POSE_SEARCH_ENABLE_ISLAND_CRITICAL_SECTION
 
 		if (!bSearchPerfomed)
 		{
@@ -766,8 +731,10 @@ bool FInteractionIsland::GetResult_AnyThread(UObject* AnimContext, FPoseSearchIn
 {
 	check(AnimContext);
 
+#if UE_POSE_SEARCH_ENABLE_ISLAND_CRITICAL_SECTION
 	// locking to read SearchResults
 	FScopeLock Lock(&SearchResultsMutex);
+#endif // UE_POSE_SEARCH_ENABLE_ISLAND_CRITICAL_SECTION
 
 	// looking for AnimContext in SearchResults to fill up Result
 	for (const FInteractionSearchResult& SearchResult : SearchResults)

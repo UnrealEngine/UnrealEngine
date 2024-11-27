@@ -29,10 +29,6 @@ struct POSESEARCH_API FPoseSearchInteractionAvailability
 	// the associated character to this FPoseSearchInteractionAvailability will partecipate in an interaction only if all the necessary roles gest assigned to character within BroadPhaseRadius centimeters
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Settings)
 	float BroadPhaseRadius = 500.f;
-
-	// if MaxCost if greater than zero, the associated character to this FPoseSearchInteractionAvailability will not partecipate in an interaction if the motion matching search cost result is higher than MaxCost
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Settings)
-	float MaxCost = 0.f;
 };
 
 // Experimental, this feature might be removed without warning, not for production use
