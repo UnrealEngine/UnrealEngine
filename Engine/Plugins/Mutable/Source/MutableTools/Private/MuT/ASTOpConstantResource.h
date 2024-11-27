@@ -70,6 +70,7 @@ namespace mu
 		virtual bool IsImagePlainConstant(FVector4f& colour) const override;
 		virtual Ptr<ImageSizeExpression> GetImageSizeExpression() const override;
 		virtual FSourceDataDescriptor GetSourceDataDescriptor(FGetSourceDataDescriptorContext*) const override;
+		virtual EClosedMeshTest IsClosedMesh(TMap<const ASTOp*, EClosedMeshTest>* Cache) const override;
 	};
 
 

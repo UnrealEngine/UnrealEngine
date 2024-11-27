@@ -2172,17 +2172,17 @@ namespace mu
 				MUTABLE_CPUPROFILER_SCOPE(ME_CLIPWITHMESH_1)
 
                 TSharedPtr<const FMesh> Source = LoadMesh(FCacheAddress(args.source, item));
-                TSharedPtr<const FMesh> pClip = LoadMesh(FCacheAddress(args.clipMesh, item));
+                TSharedPtr<const FMesh> Clip = LoadMesh(FCacheAddress(args.clipMesh, item));
 
                 // Only if both are valid.
-                if (Source && pClip)
+                if (Source && Clip)
                 {
 					TSharedPtr<FMesh> Result = CreateMesh(Source->GetDataSize());
 
 					bool bOutSuccess = false;
-                    MeshClipWithMesh(Result.Get(), Source.Get(), pClip.Get(), bOutSuccess);
+                    MeshClipWithMesh(Result.Get(), Source.Get(), Clip.Get(), bOutSuccess);
 
-					Release(pClip);
+					Release(Clip);
 					if (!bOutSuccess)
 					{
 						Release(Result);
@@ -2196,7 +2196,7 @@ namespace mu
                 }
                 else
                 {
-					Release(pClip);
+					Release(Clip);
 					StoreMesh(item, Source);
                 }
 

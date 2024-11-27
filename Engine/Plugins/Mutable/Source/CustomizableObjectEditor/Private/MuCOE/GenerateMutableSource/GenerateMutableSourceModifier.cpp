@@ -170,32 +170,6 @@ mu::Ptr<mu::NodeModifier> GenerateMutableSourceModifier(const UEdGraphPin * Pin,
 
 			mu::NodeMeshPtr ClipMesh = GenerateMutableSourceMesh(ConnectedPin, GenerationContext, DummyMeshData, 0, false, true);
 
-			FPinDataValue* PinData = GenerationContext.PinData.Find(ConnectedPin);
-			for (const FMeshData& MeshData : PinData->MeshesData)
-			{
-				bool bClosed = true;
-				if (const USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(MeshData.Mesh))
-				{
-					bClosed = IsMeshClosed(SkeletalMesh, MeshData.LOD, MeshData.MaterialIndex);
-				}
-				else if (const UStaticMesh* StaticMesh = Cast<UStaticMesh>(MeshData.Mesh))
-				{
-					bClosed = IsMeshClosed(StaticMesh, MeshData.LOD, MeshData.MaterialIndex);
-				}
-				else
-				{
-					// TODO: We support the clip mesh not being constant. This message is not precise enough. It should say that it hasn't been 
-					// possible to check if the mesh is closed or not.
-					GenerationContext.Log(LOCTEXT("UnimplementedNode", "Node type not implemented yet."), MeshData.Node);
-				}
-
-				if (!bClosed)
-				{
-					FText ErrorMsg = FText::Format(LOCTEXT("Clipping mesh", "Clipping mesh [{0}] not closed (i.e., it does not enclose a volume)."), FText::FromName(MeshData.Mesh->GetFName()));
-					GenerationContext.Log(ErrorMsg, MeshData.Node, EMessageSeverity::Warning);
-				}
-			}
-
 			if (FMatrix Matrix = TypedNodeClipMesh->Transform.ToMatrixWithScale(); Matrix != FMatrix::Identity)
 			{
 				mu::NodeMeshTransformPtr TransformMesh = new mu::NodeMeshTransform();
@@ -634,33 +608,7 @@ mu::Ptr<mu::NodeModifier> GenerateMutableSourceModifier(const UEdGraphPin * Pin,
 		{
 			FMutableGraphMeshGenerationData DummyMeshData;
 
-			mu::NodeMeshPtr BoundingMesh = GenerateMutableSourceMesh(ConnectedPin, GenerationContext, DummyMeshData, 0, false, true);
-
-			const FPinDataValue* PinData = GenerationContext.PinData.Find(ConnectedPin);
-			for (const FMeshData& MeshData : PinData->MeshesData)
-			{
-				bool bClosed = true;
-				if (const USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(MeshData.Mesh))
-				{
-					bClosed = IsMeshClosed(SkeletalMesh, MeshData.LOD, MeshData.MaterialIndex);
-				}
-				else if (const UStaticMesh* StaticMesh = Cast<UStaticMesh>(MeshData.Mesh))
-				{
-					bClosed = IsMeshClosed(StaticMesh, MeshData.LOD, MeshData.MaterialIndex);
-				}
-				else
-				{
-					// TODO: We support the bounding mesh not being constant. This message is not precise enough. It should say that it hasn't been 
-					// possible to check if the mesh is closed or not.
-					GenerationContext.Log(LOCTEXT("UnimplementedNode", "Node type not implemented yet."), MeshData.Node);
-				}
-
-				if (!bClosed)
-				{
-					FText ErrorMsg = FText::Format(LOCTEXT("Bounding mesh", "The bounding [{0}] not watertight (i.e. it does not fully enclose a volume)."), FText::FromName(MeshData.Mesh->GetFName()));
-					GenerationContext.Log(ErrorMsg, MeshData.Node, EMessageSeverity::Warning);
-				}
-			}
+			mu::Ptr<mu::NodeMesh> BoundingMesh = GenerateMutableSourceMesh(ConnectedPin, GenerationContext, DummyMeshData, 0, false, true);
 
 			if (FMatrix Matrix = TypedNodeTransformMesh->BoundingMeshTransform.ToMatrixWithScale(); Matrix != FMatrix::Identity)
 			{

@@ -915,6 +915,13 @@ bool ASTOp::GetNonBlackRect( FImageRect& ) const
 }
 
 
+ASTOp::EClosedMeshTest ASTOp::IsClosedMesh(TMap<const ASTOp*, EClosedMeshTest>* Cache) const
+{ 
+	// If this is hit, consider implementing it for that subclass.
+	return EClosedMeshTest::Unknown; 
+}
+
+
 void ASTOp::LinkRange(FProgram& program,
 	const FRangeData& range,
 	OP::ADDRESS& rangeSize,

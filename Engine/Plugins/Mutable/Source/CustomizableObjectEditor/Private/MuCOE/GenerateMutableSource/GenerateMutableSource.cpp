@@ -511,46 +511,6 @@ uint32 GetTypeHash(const FGeneratedKey& Key)
 }
 
 
-void FPinDataValue::Append(const FPinDataValue& From)
-{
-	MeshesData.Append(From.MeshesData);
-}
-
-
-FPinDataValue* FPinData::Find(const UEdGraphPin* Pin)
-{
-	return Data.Find(Pin);
-}
-
-
-FPinDataValue& FPinData::GetCurrent()
-{
-	return Data[PinStack.Last()];
-}
-
-
-void FPinData::Pop()
-{
-	const uint32 Num = PinStack.Num();
-
-	check(Num >= 1); // Pop called without a previous push
-
-	if (Num >= 2)
-	{
-		Data[PinStack[Num - 2]].Append(Data[PinStack[Num - 1]]);
-	}
-
-	PinStack.Pop();
-}
-
-
-void FPinData::Push(const UEdGraphPin* Pin)
-{
-	PinStack.Push(Pin);
-	Data.FindOrAdd(Pin);
-}
-
-
 FGraphCycleKey::FGraphCycleKey(const UEdGraphPin& Pin, const FString& Id) :
 	Pin(Pin),
 	Id(Id)
@@ -561,19 +521,6 @@ FGraphCycleKey::FGraphCycleKey(const UEdGraphPin& Pin, const FString& Id) :
 bool FGraphCycleKey::operator==(const FGraphCycleKey& Other) const
 {
 	return &Pin == &Other.Pin && Id == Other.Id;
-}
-
-
-FScopedPinData::FScopedPinData(FMutableGraphGenerationContext& Context, const UEdGraphPin* Pin)
-	: Context(Context)
-{
-	Context.PinData.Push(Pin);
-}
-
-
-FScopedPinData::~FScopedPinData()
-{
-	Context.PinData.Pop();
 }
 
 

@@ -2551,15 +2551,15 @@ namespace mu
 				// If a matrix node is not connected, the op won't do anything, so let's not create it at all.
 				if (TypedTransformNode->MatrixNode)
 				{
-					Ptr<ASTOpMeshTransformWithBoundingMesh> transformOp = new ASTOpMeshTransformWithBoundingMesh();
-					transformOp->source = LastMeshOp;
+					Ptr<ASTOpMeshTransformWithBoundingMesh> TransformOp = new ASTOpMeshTransformWithBoundingMesh();
+					TransformOp->source = LastMeshOp;
 
 					// Transform matrix.
 					if (TypedTransformNode->MatrixNode)
 					{
 						FMatrixGenerationResult ChildResult;
 						GenerateMatrix(ChildResult, Options, TypedTransformNode->MatrixNode);
-						transformOp->matrix = ChildResult.op;
+						TransformOp->matrix = ChildResult.op;
 					}
 					
 					if (TypedTransformNode->BoundingMesh)
@@ -2571,12 +2571,20 @@ namespace mu
 
 						FMeshGenerationResult BoundingMeshResult;
 						GenerateMesh(MeshOptions, BoundingMeshResult, TypedTransformNode->BoundingMesh);
-						transformOp->boundingMesh = BoundingMeshResult.MeshOp;
+						TransformOp->boundingMesh = BoundingMeshResult.MeshOp;
 
-						if (!transformOp->boundingMesh)
+						if (!TransformOp->boundingMesh)
 						{
 							ErrorLog->GetPrivate()->Add("Bounding mesh has not been generated", ELMT_ERROR, ErrorContext);
 							continue;
+						}
+						else
+						{
+							ASTOp::EClosedMeshTest IsClosed = TransformOp->boundingMesh->IsClosedMesh();
+							if (IsClosed==ASTOp::EClosedMeshTest::No)
+							{
+								ErrorLog->GetPrivate()->Add("Mesh used for clipping is not closed.", ELMT_WARNING, ErrorContext);
+							}
 						}
 					}
 
@@ -2586,13 +2594,13 @@ namespace mu
 						Ptr<ASTOpConditional> conditionalAd = new ASTOpConditional();
 						conditionalAd->type = EOpType::ME_CONDITIONAL;
 						conditionalAd->no = LastMeshOp;
-						conditionalAd->yes = transformOp;
+						conditionalAd->yes = TransformOp;
 						conditionalAd->condition = m.FinalCondition;
 						LastMeshOp = conditionalAd;
 					}
 					else
 					{
-						LastMeshOp = transformOp;
+						LastMeshOp = TransformOp;
 					}
 				}
 			}

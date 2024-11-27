@@ -922,8 +922,6 @@ bool GenerateTableColumn(const UCustomizableObjectNodeTable* TableNode, const UE
 {
 	MUTABLE_CPUPROFILER_SCOPE(GenerateTableColumn);
 
-	SCOPED_PIN_DATA(GenerationContext, Pin)
-
 	if (!TableNode)
 	{
 		return false;

@@ -9,6 +9,7 @@
 #include "HAL/UnrealMemory.h"
 #include "MuR/MeshPrivate.h"
 #include "MuR/MutableTrace.h"
+#include "MuR/OpMeshClipWithMesh.h"
 
 namespace mu
 {
@@ -1291,6 +1292,12 @@ void FMesh::CheckIntegrity() const
         }
     }
 #endif
+}
+
+
+bool FMesh::IsClosed() const
+{
+	return IsMeshClosed(this);
 }
 
 

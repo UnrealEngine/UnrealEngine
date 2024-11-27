@@ -385,39 +385,6 @@ struct FGroupProjectorImageInfo
 };
 
 
-/** Struct that defines a mesh (Mesh + LOD + MaterialIndex) */
-struct FMeshData
-{
-	/** Mesh which it may contain multiple LODs and Materials. */
-	const UObject* Mesh;
-
-	/** Specific LOD of the mesh. */
-	int LOD;
-
-	/** Specific index of the mesh material (MaterialIndex is an alias of Section). */
-	int MaterialIndex;
-
-	/** Node where the mesh is defined. Not a UCustomizableObjectNodeMesh due to Table nodes */
-	const UCustomizableObjectNode* Node;
-
-	bool operator==(const FMeshData& Other) const
-	{
-		return Mesh == Other.Mesh &&
-			LOD == Other.LOD &&
-			MaterialIndex == Other.MaterialIndex &&
-			Node == Other.Node;
-	}
-};
-
-inline uint32 GetTypeHash(const FMeshData& Key)
-{
-	uint32 MeshHash = GetTypeHash(Key.Mesh);
-	uint32 NodeHash = GetTypeHash(Key.Node->GetUniqueID());
-	
-	return HashCombine(HashCombine(HashCombine(MeshHash, Key.LOD), Key.MaterialIndex), NodeHash);
-}
-
-
 /** Struct used to store info specific to each component during compilation */
 struct FMutableComponentInfo
 {
@@ -446,64 +413,6 @@ struct FMutableComponentInfo
 	UCustomizableObjectNodeComponentMesh* Node = nullptr;
 };
 
-
-/** Struct of data which is behind a given output pin. 
- *
- * Each newly added field has should also be defined on the Append() function body.
- */
-struct FPinDataValue
-{
-	/** Set of all meshes behind a given output pin. */
-	TSet<FMeshData> MeshesData;
-
-	/** Add all data from other PinData. */
-	void Append(const FPinDataValue& From);
-};
-
-/** Eases the managment and access of data behind a given pin.
- * 
- * We understand as "behind a pin" as all pins which are connected to a given pin directly and indirectly. 
- * 
- * Given the the following pins:
- * C -> B -> A
- *      D ---^
- * 
- * FPinData will propagate the added data in the following way:
- * C (data added on C) -> B (data added on C, B) -> A (data added on C, B, A, D)
- *                           D (data added on D) ---^
- * 
- * FPinDataValue defines which data is going to be saved behind pins.
- *
- * When traversing the graph:
- * - Each time an output pin is explored recursively, call the Push() function.
- * - When exiting the recursion, call the Pop() function.
- * - Add data to be seen behind all the stacked pins using the GetCurrent() function.
- * - To avoid missing any returning branch, use the SCOPE_PIN_DATA wrapper.
- * 
- * The all data from a behind a pin can be queried using the Find() method.
- */
-class FPinData // DEPRECATED. DO NOT USE!
-{
-public:
-	/** Get the PinData from a given pin. */
-	FPinDataValue* Find(const UEdGraphPin* Pin);
-
-	/** Get the PinData of the current pin. The top pin in the stack. */
-	FPinDataValue& GetCurrent();
-
-	/** Pop the current pin from the stack and append all its PinData with to previous pin in the stack. */
-	void Pop();
-
-	/** Push a pin to the stack and create its PinData. */
-	void Push(const UEdGraphPin* Pin);
-
-private:
-	/** Data for each pin. */
-	TMap<const UEdGraphPin*, FPinDataValue> Data;
-
-	/** Stack of pins. Used to know which pin the data belongs to during the graph traversal recursion. */
-	TArray<const UEdGraphPin*> PinStack;
-};
 
 /** Graph cycle key.
  *
@@ -931,12 +840,6 @@ public:
 	TArray<const UEdGraphNode*> LimitedParameters;
 	int32 ParameterLimitationCount = 0;
 
-	/** Data which is behind a given output pin. 
-	 *
-	 * We only consider output pins. Do not use input pins as keys. See FPinData class definition. 
-	 */
-	FPinData PinData; // DEPRECATED. DO NOT USE!
-
 	// Stores all morphs to apply them directly to a skeletal mesh node
 	TArray<FMorphNodeData> MeshMorphStack;
 
@@ -980,20 +883,6 @@ public:
 	/** Version Bridge of the root object */
 	TObjectPtr<UObject> RootVersionBridge;
 };
-
-/** Pin Data scope wrapper. Pops the pin data on scope exit. */
-class FScopedPinData
-{
-public:
-	explicit FScopedPinData(FMutableGraphGenerationContext& Context, const UEdGraphPin* Pin);
-	~FScopedPinData();
-
-private:
-	FMutableGraphGenerationContext& Context;
-};
-
-#define SCOPED_PIN_DATA(Context, Pin) \
-	FScopedPinData ScopedPinData(Context, Pin);
 
 
 namespace Private

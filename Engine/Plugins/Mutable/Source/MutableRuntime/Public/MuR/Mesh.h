@@ -546,6 +546,9 @@ namespace mu
 		/** Check mesh buffer data for possible inconsistencies */
 		void CheckIntegrity() const;
 
+		/** Return true if this mesh is closed. It is still closed if it has dangling vertices. */
+		bool IsClosed() const;
+
 		/** 
 		 * Change the buffer descriptions so that all buffer indices start at 0 and are in the
 		 * same order than memory.

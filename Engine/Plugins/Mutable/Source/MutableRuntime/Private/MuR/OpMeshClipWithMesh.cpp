@@ -8,16 +8,16 @@
 #include "MuR/ConvertData.h"
 #include "MuR/Platform.h"
 #include "MuR/MutableTrace.h"
+#include "MuR/MutableRuntimeModule.h"
 #include "Math/Ray.h"
 #include "TriangleTypes.h"
 #include "BoxTypes.h"
 #include "Intersection/IntrRay3Triangle3.h"
 #include "MathUtil.h"
 #include "IntVectorTypes.h"
-
 #include "Math/UnrealMathUtility.h"
-
 #include "Spatial/PointHashGrid3.h"
+
 
 namespace mu { namespace 
 {
@@ -77,72 +77,61 @@ namespace mu { namespace
 	}
 
 
-    //---------------------------------------------------------------------------------------------
-    //! Return true if a mesh is closed
-    //---------------------------------------------------------------------------------------------
-  //  bool MeshIsClosed( const FMesh* pMesh )
-  //  {
-  //      MUTABLE_CPUPROFILER_SCOPE(MeshIsClosed);
+	/** Return true if the mesh is closed. Usually used to validate clipping meshes. */
+	bool IsMeshClosed( const FMesh* Mesh, const TArray<int32>& CollapsedVertexMap)
+    {
+        MUTABLE_CPUPROFILER_SCOPE(IsMeshClosed);
 
-  //      int vcount = pMesh->GetVertexCount();
-  //      int fcount = pMesh->GetFaceCount();
+		if (!Mesh)
+		{
+			return true;
+		}
 
-  //      TArray<FVector3f> vertices;
+        int32 FaceCount = Mesh->GetFaceCount();
 
-  //      // Map in ClipMesh from vertices to the one they are collapsed to because they are very similar, if they aren't collapsed then they are mapped to themselves
-		//TArray<int> collapsedVertexMap;
+        // Acumulate edges
+		using FEdge = TPair<int32, int32>;
+        TMap< FEdge, int32 > FaceCountPerEdge;
 
-  //      MeshCreateCollapsedVertexMap( pMesh, collapsedVertexMap, vertices );
+        UntypedMeshBufferIteratorConst ItClipMesh(Mesh->GetIndexBuffers(), EMeshBufferSemantic::VertexIndex);
+        for (int32 FaceIndex = 0; FaceIndex < FaceCount; ++FaceIndex)
+        {
+            int32 Face[3];
+			Face[0] = CollapsedVertexMap[ItClipMesh.GetAsUINT32()]; ++ItClipMesh;
+			Face[1] = CollapsedVertexMap[ItClipMesh.GetAsUINT32()]; ++ItClipMesh;
+			Face[2] = CollapsedVertexMap[ItClipMesh.GetAsUINT32()]; ++ItClipMesh;
 
-  //      // Acumulate edges
-  //      TMap< TPair<int,int>, int > faceCountPerEdge;
+            for (int32 EdgeIndex=0; EdgeIndex <3; ++EdgeIndex)
+            {
+                int32 v0 = Face[EdgeIndex];
+                int32 v1 = Face[(EdgeIndex+1)%3];
 
-  //      UntypedMeshBufferIteratorConst itClipMesh(pMesh->GetIndexBuffers(), EMeshBufferSemantic::VertexIndex);
-  //      for (int f = 0; f < fcount; ++f)
-  //      {
-  //          int face[3];
-  //          face[0] = collapsedVertexMap[itClipMesh.GetAsUINT32()]; ++itClipMesh;
-  //          face[1] = collapsedVertexMap[itClipMesh.GetAsUINT32()]; ++itClipMesh;
-  //          face[2] = collapsedVertexMap[itClipMesh.GetAsUINT32()]; ++itClipMesh;
+                if(v0==v1)
+                {
+                    // Degenerated mesh
+                    return false;
+                }
 
-  //          for (int e=0; e<3; ++e)
-  //          {
-  //              int v0 = face[e];
-  //              int v1 = face[(e+1)%3];
+				FEdge Edge;
+				Edge.Key = FMath::Min( v0, v1 );
+				Edge.Value = FMath::Max( v0, v1 );
 
-  //              if(v0==v1)
-  //              {
-  //                  // Degenerated mesh
-  //                  return false;
-  //              }
+				int32& Count = FaceCountPerEdge.FindOrAdd(Edge);
+				++Count;
+            }
+        }
 
-  //              TPair<int,int> edge;
-  //              edge.Key = FMath::Min( v0, v1 );
-  //              edge.Value = FMath::Max( v0, v1 );
+        // See if every edge has 2 faces
+        for( const TPair<FEdge, int32>& Entry: FaceCountPerEdge)
+        {
+            if (Entry.Value!=2)
+            {
+                return false;
+            }
+        }
 
-		//		if (faceCountPerEdge.Contains(edge))
-		//		{
-		//			faceCountPerEdge[edge]++;
-		//		}
-		//		else
-		//		{
-		//			faceCountPerEdge.Add(edge,1);
-		//		}
-  //          }
-  //      }
-
-
-  //      // See if every edge has 2 faces
-  //      for( const auto& e: faceCountPerEdge)
-  //      {
-  //          if (e.Value!=2)
-  //          {
-  //              return false;
-  //          }
-  //      }
-
-  //      return true;
-  //  }
+        return true;
+    }
 
 
     //---------------------------------------------------------------------------------------------
@@ -499,21 +488,39 @@ namespace mu { namespace
 
 namespace mu
 {
+
+	bool IsMeshClosed(const FMesh* Mesh)
+	{
+		if (!Mesh)
+		{
+			return true;
+		}
+
+		const int32 VCount = Mesh->GetVertexBuffers().GetElementCount();
+
+		TArray<FVector3f> Vertices;
+		Vertices.SetNumUninitialized(VCount);
+
+		TArray<int32> CollapsedVertexMap;
+		CollapsedVertexMap.AddUninitialized(VCount);
+
+		MeshCreateCollapsedVertexMap(Mesh, CollapsedVertexMap, Vertices);
+
+		return IsMeshClosed(Mesh, CollapsedVertexMap);
+	}
+
+
     /** Core Geometry version */
-    void MeshClipMeshClassifyVertices(TBitArray<>& VertexInClipMesh, const FMesh* pBase, const FMesh* pClipMesh)
+    void MeshClipMeshClassifyVertices(TBitArray<>& VertexInClipMesh, const FMesh* Base, const FMesh* ClipMesh)
     {
 		using namespace UE::Geometry;
 
         MUTABLE_CPUPROFILER_SCOPE(MeshClipMeshClassifyVertices);
     	
-        // TODO: this fails in bro for some object. do it at graph construction time to report it 
-        // nicely.
-        //check( MeshIsClosed(pClipMesh) );
+        const int32 VCount = ClipMesh->GetVertexBuffers().GetElementCount();
+        const int32 FCount = ClipMesh->GetFaceCount();
 
-        const int32 VCount = pClipMesh->GetVertexBuffers().GetElementCount();
-        const int32 FCount = pClipMesh->GetFaceCount();
-
-        int32 OrigVertCount = pBase->GetVertexBuffers().GetElementCount();
+        int32 OrigVertCount = Base->GetVertexBuffers().GetElementCount();
 
         // Stores whether each vertex in the original mesh in the clip mesh volume
         VertexInClipMesh.SetNum(OrigVertCount, false);
@@ -534,10 +541,17 @@ namespace mu
         TArray<int32> CollapsedVertexMap;
 		CollapsedVertexMap.AddUninitialized(VCount);
 
-        MeshCreateCollapsedVertexMap( pClipMesh, CollapsedVertexMap, Vertices );
+        MeshCreateCollapsedVertexMap( ClipMesh, CollapsedVertexMap, Vertices );
+
+#if !UE_BUILD_SHIPPING
+		if (!IsMeshClosed(ClipMesh, CollapsedVertexMap))
+		{
+			UE_LOG(LogMutableCore, Warning, TEXT("Mesh operation with a mesh that is not closed as required."));
+		}
+#endif
 
         // Create cache of the faces
-        UntypedMeshBufferIteratorConst ItClipMesh(pClipMesh->GetIndexBuffers(), EMeshBufferSemantic::VertexIndex);
+        UntypedMeshBufferIteratorConst ItClipMesh(ClipMesh->GetIndexBuffers(), EMeshBufferSemantic::VertexIndex);
 
         for ( int32 F = 0; F < FCount; ++F )
         {
@@ -599,9 +613,9 @@ namespace mu
         }	
 
         // Now go through all vertices in the mesh and record whether they are inside or outside of the ClipMesh
-        uint32 DestVertexCount = pBase->GetVertexCount();
+        uint32 DestVertexCount = Base->GetVertexCount();
 
-        const FMeshBufferSet& MBSPriv2 = pBase->GetVertexBuffers();
+        const FMeshBufferSet& MBSPriv2 = Base->GetVertexBuffers();
         for (int32 b = 0; b < MBSPriv2.Buffers.Num(); ++b)
         {
             for (int32 c = 0; c < MBSPriv2.Buffers[b].Channels.Num(); ++c)
@@ -609,7 +623,7 @@ namespace mu
                 EMeshBufferSemantic Sem = MBSPriv2.Buffers[b].Channels[c].Semantic;
                 int32 SemIndex = MBSPriv2.Buffers[b].Channels[c].SemanticIndex;
 
-                UntypedMeshBufferIteratorConst It(pBase->GetVertexBuffers(), Sem, SemIndex);
+                UntypedMeshBufferIteratorConst It(Base->GetVertexBuffers(), Sem, SemIndex);
 
                 TArray<uint8> VertexAlreadyIntersected;
 				VertexAlreadyIntersected.AddZeroed(VCount);
@@ -685,12 +699,12 @@ namespace mu
         }
     }	
 
-    void MeshClipWithMesh(FMesh* Result, const FMesh* pBase, const FMesh* pClipMesh, bool& bOutSuccess)
+    void MeshClipWithMesh(FMesh* Result, const FMesh* pBase, const FMesh* ClipMesh, bool& bOutSuccess)
     {
         MUTABLE_CPUPROFILER_SCOPE(MeshClipWithMesh);
 		bOutSuccess = true;
 
-        uint32 VCount = pClipMesh->GetVertexBuffers().GetElementCount();
+        uint32 VCount = ClipMesh->GetVertexBuffers().GetElementCount();
         if (!VCount)
         {
 			bOutSuccess = false;
@@ -700,7 +714,7 @@ namespace mu
 		Result->CopyFrom(*pBase);
 
         TBitArray<> VertexInClipMesh;  // Stores whether each vertex in the original mesh is in the clip mesh volume
-        MeshClipMeshClassifyVertices(VertexInClipMesh, pBase, pClipMesh);
+        MeshClipMeshClassifyVertices(VertexInClipMesh, pBase, ClipMesh);
 
         // Now remove all the faces from the result mesh that have all the vertices outside the clip volume
         UntypedMeshBufferIteratorConst ItBase(Result->GetIndexBuffers(), EMeshBufferSemantic::VertexIndex);

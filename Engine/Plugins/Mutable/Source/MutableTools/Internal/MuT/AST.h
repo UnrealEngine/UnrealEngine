@@ -880,6 +880,16 @@ namespace mu
         //!
         virtual bool GetNonBlackRect( FImageRect& maskUsage ) const;
 
+		enum class EClosedMeshTest : uint8
+		{
+			No,
+			Yes,
+			Unknown
+		};
+
+		/** This can be overriden to help detect sugraph mesh properties.  */
+		virtual EClosedMeshTest IsClosedMesh(TMap<const ASTOp*, EClosedMeshTest>* Cache=nullptr ) const;
+
         // Logic expression evaluation
         //---------------------------------------------------------------------------------------------
         typedef enum

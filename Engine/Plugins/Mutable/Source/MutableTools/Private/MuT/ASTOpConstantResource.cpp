@@ -784,4 +784,41 @@ namespace mu
 		return SourceDataDescriptor;
 	}
 
+	
+	ASTOp::EClosedMeshTest ASTOpConstantResource::IsClosedMesh(TMap<const ASTOp*, EClosedMeshTest>* Cache) const
+	{
+		if (Cache)
+		{
+			const ASTOp::EClosedMeshTest* Cached = Cache->Find(this);
+			if (Cached)
+			{
+				return *Cached;
+			}
+		}
+
+		ASTOp::EClosedMeshTest Result = EClosedMeshTest::Unknown;
+		if (Type == EOpType::ME_CONSTANT)
+		{
+			const FMesh* Mesh = static_cast<const FMesh*>(GetValue().Get());
+			if (Mesh)
+			{
+				if (!Mesh->IsClosed())
+				{
+					Result = EClosedMeshTest::Yes;
+				}
+				else
+				{
+					Result = EClosedMeshTest::No;
+				}
+			}
+		}
+
+		if (Cache)
+		{
+			Cache->Add(this,Result);
+		}
+
+		return Result;
+	}
+
 }

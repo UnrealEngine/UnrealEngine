@@ -2463,39 +2463,11 @@ TSharedPtr<mu::FMesh> GenerateMutableMesh(UObject * Mesh, const TSoftClassPtr<UA
 		else
 		{
 			MutableMesh = ConvertSkeletalMeshToMutable(SkeletalMesh, AnimInstance, LODIndexConnected, SectionIndexConnected, LODIndex, SectionIndex, SurfaceMetadataId, GenerationContext, CurrentNode, TableReferenceSkeletalMesh);
-
-			FSkeletalMeshModel* ImportedModel = SkeletalMesh->GetImportedModel();
-
-			if (MutableMesh &&
-				ImportedModel->LODModels.IsValidIndex(LODIndex) &&
-				ImportedModel->LODModels[LODIndex].Sections.IsValidIndex(SectionIndex))
-			{
-				FMeshData MeshData;
-				MeshData.Mesh = Mesh;
-				MeshData.LOD = LODIndex;
-				MeshData.MaterialIndex = SectionIndex;
-				MeshData.Node = CurrentNode;
-				GenerationContext.PinData.GetCurrent().MeshesData.Add(MeshData); // Set::Emplace only supports single element constructors
-			}
 		}
 	}
 	else if (const UStaticMesh* StaticMesh = Cast<UStaticMesh>(Mesh))
 	{
 		MutableMesh = ConvertStaticMeshToMutable(StaticMesh, LODIndex, SectionIndex, GenerationContext, CurrentNode);
-
-		const FStaticMeshRenderData* RenderData = StaticMesh->GetRenderData();
-
-		if (MutableMesh &&
-			RenderData->LODResources.IsValidIndex(LODIndex) &&
-			RenderData->LODResources[LODIndex].Sections.IsValidIndex(SectionIndex))
-		{
-			FMeshData MeshData;
-			MeshData.Mesh = Mesh;
-			MeshData.LOD = LODIndex;
-			MeshData.MaterialIndex = SectionIndex;
-			MeshData.Node = CurrentNode;
-			GenerationContext.PinData.GetCurrent().MeshesData.Add(MeshData); // Set::Emplace only supports single element constructors
-		}
 	}
 	else
 	{
@@ -2576,8 +2548,6 @@ TSharedPtr<mu::FMesh> BuildMorphedMutableMeshFromMesh(TSharedPtr<mu::FMesh> Base
 TSharedPtr<mu::FMesh> BuildMorphedMutableMesh(const UEdGraphPin* BaseSourcePin, const FString& MorphTargetName, FMutableGraphGenerationContext& GenerationContext, const bool bOnlyConnectedLOD, const FName& RowName)
 {
 	check(BaseSourcePin);
-	SCOPED_PIN_DATA(GenerationContext, BaseSourcePin)
-
 
 	if (!BaseSourcePin)
 	{
@@ -3128,8 +3098,6 @@ mu::NodeMeshPtr GenerateMorphMesh(const UEdGraphPin* Pin,
 	const FString& TableColumnName = "")
 {
 	MUTABLE_CPUPROFILER_SCOPE(GenerateMorphMesh);
-
-	SCOPED_PIN_DATA(GenerationContext, Pin)
 	
 	// SkeletalMesh node
 	const UEdGraphNode * MeshNode = Pin->GetOwningNode();
@@ -3308,7 +3276,6 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 
 	check(Pin)
 	RETURN_ON_CYCLE(*Pin, GenerationContext)
-	SCOPED_PIN_DATA(GenerationContext, Pin)
 
 	CheckNumOutputs(*Pin, GenerationContext);
 

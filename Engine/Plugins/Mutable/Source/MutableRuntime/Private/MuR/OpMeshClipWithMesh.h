@@ -28,4 +28,7 @@ namespace mu
 	/** Generate a mask mesh with the faces of the base mesh that have all 3 vertices inside any block of the given layout. */
 	extern void MakeMeshMaskFromLayout(FMesh* Result, const FMesh* Base, const FMesh* BaseForUVs, const FLayout* Mask, uint8 LayoutIndex, bool& bOutSuccess);
 
+	/** Return true if the mesh is closed. Usually used to validate clipping meshes. */
+	extern bool IsMeshClosed(const FMesh* Mesh);
+
 }
