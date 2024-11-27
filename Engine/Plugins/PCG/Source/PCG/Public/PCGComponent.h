@@ -12,6 +12,7 @@
 #include "ComponentInstanceDataCache.h"
 #include "Components/ActorComponent.h"
 #include "Containers/Map.h"
+#include "Misc/ScopeExit.h"
 #include "UObject/ObjectKey.h"
 
 #include "PCGComponent.generated.h"
@@ -134,6 +135,7 @@ public:
 
 	/** If this is a local component returns self, otherwise returns the original component. */
 	UPCGComponent* GetOriginalComponent();
+	const UPCGComponent* GetConstOriginalComponent() const;
 
 	UPCGSchedulingPolicyBase* GetRuntimeGenSchedulingPolicy() const { return SchedulingPolicy; }
 
@@ -161,6 +163,10 @@ public:
 
 public:
 	void ForEachManagedResource(TFunctionRef<void(UPCGManagedResource*)> InFunction);
+	void ForEachConstManagedResource(TFunctionRef<void(const UPCGManagedResource*)> InFunction) const;
+
+	/** Will scan the managed resources to check if any resource manage one of the objects. */
+	bool IsAnyObjectManagedByResource(const TArrayView<const UObject*> InObjects) const;
 
 	void Generate();
 	void Cleanup();
@@ -417,11 +423,42 @@ public:
 	void RegisterDynamicTracking(const UPCGSettings* InSettings, const TArrayView<TPair<FPCGSelectionKey, bool>>& InDynamicKeysAndCulling);
 
 	/** For duration of the current/next generation, any change triggers from this change origin will be discarded. */
-	void StartIgnoringChangeOriginDuringGeneration(UObject* InChangeOriginToIgnore);
-	void StopIgnoringChangeOriginDuringGeneration(UObject* InChangeOriginToIgnore);
-	bool IsIgnoringChangeOrigin(UObject* InChangeOrigin);
+	void StartIgnoringChangeOriginDuringGeneration(const UObject* InChangeOriginToIgnore);
+	void StartIgnoringChangeOriginsDuringGeneration(const TArrayView<const UObject*> InChangeOriginsToIgnore);
+
+	void StopIgnoringChangeOriginDuringGeneration(const UObject* InChangeOriginToIgnore);
+	void StopIgnoringChangeOriginsDuringGeneration(const TArrayView<const UObject*> InChangeOriginsToIgnore);
+
+	bool IsIgnoringChangeOrigin(const UObject* InChangeOrigin) const;
+	bool IsIgnoringAnyChangeOrigins(const TArrayView<const UObject*> InChangeOrigins, const UObject*& OutFirstObjectFound) const;
 	void ResetIgnoredChangeOrigins(bool bLogIfAnyPresent);
 #endif
+
+	// Allow for the function to be defined outside of editor, so it's lighter at the calling site and will just call the InFunc.
+	// Note that this will mark the original component.
+	template <typename Func>
+	void IgnoreChangeOriginsDuringGenerationWithScope(const TArrayView<const UObject*> InChangeOriginsToIgnore, Func InFunc)
+	{
+#if WITH_EDITOR
+		UPCGComponent* OriginalComponent = GetOriginalComponent();
+		check(OriginalComponent);
+		
+		OriginalComponent->StartIgnoringChangeOriginsDuringGeneration(InChangeOriginsToIgnore);
+
+		ON_SCOPE_EXIT
+		{
+			OriginalComponent->StopIgnoringChangeOriginsDuringGeneration(InChangeOriginsToIgnore);
+		};
+#endif // WITH_EDITOR
+		
+		InFunc();
+	}
+
+	template <typename Func>
+	void IgnoreChangeOriginDuringGenerationWithScope(const UObject* InChangeOriginToIgnore, Func InFunc)
+	{
+		IgnoreChangeOriginsDuringGenerationWithScope(TArrayView<const UObject*>(&InChangeOriginToIgnore, 1), std::move(InFunc));
+	}
 
 	/** Utility function (mostly for tests) to properly set the value of bIsComponentPartitioned.
 	*   Will do an immediate cleanup first and then register/unregister the component to the subsystem.
@@ -693,7 +730,7 @@ private:
 	* of an element. Entries removed when counter is decremented to 0, so empty map means no active ignores.
 	*/
 	TMap<TObjectKey<UObject>, int32> IgnoredChangeOriginsToCounters;
-	FRWLock IgnoredChangeOriginsLock;
+	mutable FRWLock IgnoredChangeOriginsLock;
 #endif
 
 	mutable FCriticalSection GeneratedResourcesLock;

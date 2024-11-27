@@ -2,6 +2,7 @@
 
 #include "Elements/PCGSpawnDynamicMesh.h"
 
+#include "PCGComponent.h"
 #include "PCGContext.h"
 #include "Components/DynamicMeshComponent.h"
 #include "Data/PCGDynamicMeshData.h"
@@ -49,6 +50,12 @@ bool FPCGSpawnDynamicMeshElement::ExecuteInternal(FPCGContext* InContext) const
 		PCGLog::LogErrorOnGraph(LOCTEXT("InvalidTargetActor", "Invalid target actor."), InContext);
 		return true;
 	}
+	
+	UPCGComponent* SourcePCGComponent = InContext->SourceComponent.Get();
+	if (!SourcePCGComponent)
+	{
+		return true;
+	}
 
 	for (const FPCGTaggedData& Input : InContext->InputData.GetInputsByPin(PCGPinConstants::DefaultInputLabel))
 	{
@@ -66,8 +73,7 @@ bool FPCGSpawnDynamicMeshElement::ExecuteInternal(FPCGContext* InContext) const
 			continue;
 		}
 
-		// Needs to be a copy.
-		DynMeshData->InitializeDynamicMeshComponentFromData(Component);
+		SourcePCGComponent->IgnoreChangeOriginDuringGenerationWithScope(Component, [&DynMeshData, &Component]() { DynMeshData->InitializeDynamicMeshComponentFromData(Component); });
 
 		for (const FString& Tag : Input.Tags)
 		{

@@ -6,6 +6,7 @@
 #include "PCGModule.h"
 #include "Helpers/PCGHelpers.h"
 
+#include "Algo/AnyOf.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/AnimBankMeshComponent.h"
 #include "Components/SplineMeshComponent.h"
@@ -198,6 +199,20 @@ void UPCGManagedActors::MarkAsReused()
 			GeneratedActor->Tags.Remove(PCGHelpers::MarkedForCleanupPCGTag);
 		}
 	}
+}
+
+bool UPCGManagedActors::IsManaging(const UObject* InObject) const
+{
+	if (!InObject || !InObject->IsA<AActor>())
+	{
+		return false;
+	}
+
+	return Algo::AnyOf(GeneratedActors, [InObject](const TSoftObjectPtr<AActor>& SoftGeneratedActor)
+		{
+			const AActor* GeneratedActor = SoftGeneratedActor.Get();
+			return GeneratedActor && GeneratedActor == InObject;
+		});
 }
 
 #if WITH_EDITOR
@@ -580,6 +595,21 @@ bool UPCGManagedComponentBase::MoveResourceToNewActor(AActor* NewActor, const AA
 	}
 
 	return bMovedResources;
+}
+
+bool UPCGManagedComponentBase::IsManaging(const UObject* InObject) const
+{
+	if (!InObject || !InObject->IsA<UActorComponent>())
+	{
+		return false;
+	}
+
+	// Const-cast because GetComponentsArray is not const.
+	return Algo::AnyOf(const_cast<UPCGManagedComponentBase*>(this)->GetComponentsArray(), [InObject](const TSoftObjectPtr<UActorComponent>& SoftActorComponent)
+		{
+			const UActorComponent* ActorComponent = SoftActorComponent.Get();
+			return ActorComponent && ActorComponent == InObject;
+		});
 }
 
 void UPCGManagedComponentBase::MarkAsUsed()

@@ -82,7 +82,7 @@ UPCGDynamicMeshManagedComponent* PCGDynamicMeshManagedComponent::GetOrCreateDyna
 	const FPCGCrc CRC = InMeshData->GetOrComputeCrc(/*bFullDataCrc=*/true);
 
 	UPCGDynamicMeshManagedComponent* ExistingResource = nullptr;
-	SourceComponent->ForEachManagedResource([&ExistingResource, &CRC](UPCGManagedResource* Resource)
+	SourceComponent->ForEachManagedResource([&ExistingResource, &CRC, TargetActor](UPCGManagedResource* Resource)
 	{
 		// If we already found a valid resource, just skip until the end.
 		if (ExistingResource)
@@ -98,7 +98,12 @@ UPCGDynamicMeshManagedComponent* PCGDynamicMeshManagedComponent::GetOrCreateDyna
 		
 		if (DynMeshResource->GetDataUID() == CRC.GetValue() && DynMeshResource->CanBeUsed())
 		{
-			ExistingResource = DynMeshResource;
+			UDynamicMeshComponent* Component = DynMeshResource->GetComponent();
+			// Make sure the component is valid and on the right target actor.
+			if (Component && Component->GetOwner() == TargetActor)
+			{
+				ExistingResource = DynMeshResource;
+			}
 		}
 	});
 

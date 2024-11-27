@@ -55,6 +55,9 @@ public:
 	const FPCGCrc& GetCrc() const { return Crc; }
 	void SetCrc(const FPCGCrc& InCrc) { Crc = InCrc; }
 
+	/** Returns true if this resource manages this object. */
+	virtual bool IsManaging(const UObject* InObject) const { return false; }
+
 #if WITH_EDITOR
 	virtual void ChangeTransientState(EPCGEditorDirtyMode NewEditingMode);
 	virtual void MarkTransientOnLoad() { bMarkedTransientOnLoad = true; }
@@ -96,6 +99,8 @@ public:
 	virtual void MarkAsUsed() override;
 	virtual void MarkAsReused() override;
 
+	virtual bool IsManaging(const UObject* InObject) const override;
+
 #if WITH_EDITOR
 	virtual void ChangeTransientState(EPCGEditorDirtyMode NewEditingMode) override;
 #endif
@@ -120,6 +125,7 @@ public:
 	virtual void MarkAsUsed() override;
 	virtual void MarkAsReused() override;
 	virtual bool MoveResourceToNewActor(AActor* NewActor, const AActor* ExpectedPreviousOwner) override;
+	virtual bool IsManaging(const UObject* InObject) const override;
 
 #if WITH_EDITOR
 	virtual void ChangeTransientState(EPCGEditorDirtyMode NewEditingMode) override;

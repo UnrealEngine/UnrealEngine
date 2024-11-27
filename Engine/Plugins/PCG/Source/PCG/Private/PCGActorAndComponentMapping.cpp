@@ -5,6 +5,7 @@
 #include "PCGComponent.h"
 #include "PCGDataAsset.h"
 #include "PCGGraph.h"
+#include "PCGManagedResource.h"
 #include "PCGModule.h"
 #include "PCGSubsystem.h"
 #include "PCGWorldActor.h"
@@ -1817,6 +1818,37 @@ void FPCGActorAndComponentMapping::OnObjectChanged(UObject* InObject, const FAct
 		return;
 	}
 
+	TArray<const UObject*, TInlineAllocator<2>> ChangedObjects = {InObject};
+	ChangedObjects.AddUnique(InOriginatingChangeObject);
+
+	// We discard the component if:
+	//   * It is null.
+	//   * It is one of the objects that changed.
+	//   * We should not refresh the owner and its owner is one of the objects that changed.
+	//   * It is generating and one of the objects that changed is managed by it (safe-guard, would probably induce an infinite loop).
+	//   * One of the objects that changed is ignored by its original component.
+	auto ShouldDiscardComponent = [&ChangedObjects, bNoRefreshOwner](const UPCGComponent* InComponent)
+	{
+		if (!InComponent
+			|| ChangedObjects.Contains(InComponent)
+			|| (bNoRefreshOwner && ChangedObjects.Contains(InComponent->GetOwner()))
+			|| (InComponent->IsGenerating() && InComponent->IsAnyObjectManagedByResource(ChangedObjects)))
+		{
+			return true;
+		}
+
+		const UObject* ObjectIgnored = nullptr;
+		const UPCGComponent* OriginalComponent = InComponent->GetConstOriginalComponent();
+
+		if (ensure(OriginalComponent) && OriginalComponent->IsIgnoringAnyChangeOrigins(ChangedObjects, ObjectIgnored))
+		{
+			PCGGraphExecutionLogging::LogChangeOriginIgnoredForComponent(ObjectIgnored, InComponent);
+			return true;
+		}
+
+		return false;
+	};
+
 	TSet<UPCGComponent*> DirtyComponents;
 
 	EPCGComponentDirtyFlag DirtyFlag = EPCGComponentDirtyFlag::Actor;
@@ -1829,20 +1861,12 @@ void FPCGActorAndComponentMapping::OnObjectChanged(UObject* InObject, const FAct
 	const FBox ActorBounds = PCGActorAndComponentMapping::GetActorBounds(Actor);
 
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(FPCGActorAndComponentMapping::OnActorChanged::AlwaysTrackedUpdate);
+		TRACE_CPUPROFILER_EVENT_SCOPE(FPCGActorAndComponentMapping::OnObjectChanged::AlwaysTrackedUpdate);
 
 		for (UPCGComponent* PCGComponent : AlwaysTrackedComponents)
 		{
-			if (!PCGComponent || PCGComponent == InOriginatingChangeObject || (bNoRefreshOwner && PCGComponent->GetOwner() == InObject))
+			if (ShouldDiscardComponent(PCGComponent))
 			{
-				continue;
-			}
-
-			UPCGComponent* OriginalComponent = PCGComponent->GetOriginalComponent();
-
-			if (ensure(OriginalComponent) && OriginalComponent->IsIgnoringChangeOrigin(InObject))
-			{
-				PCGGraphExecutionLogging::LogChangeOriginIgnoredForComponent(InObject, PCGComponent);
 				continue;
 			}
 
@@ -1875,24 +1899,15 @@ void FPCGActorAndComponentMapping::OnObjectChanged(UObject* InObject, const FAct
 		// Then do an octree find to get all components that intersect with this actor.
 		// If the actor has moved, we also need to find components that intersected with it before
 		// We first do it for non-partitioned, then we do it for partitioned
-		auto UpdateNonPartitioned = [this, &DirtyComponents, InObject, CulledTrackedComponents, &RemovedTags, DirtyFlag, InOriginatingChangeObject, bNoRefreshOwner, &MatchedKeys](const FPCGComponentRef& ComponentRef) -> void
+		auto UpdateNonPartitioned = [this, &DirtyComponents, InObject, CulledTrackedComponents, &RemovedTags, DirtyFlag, InOriginatingChangeObject, bNoRefreshOwner, &MatchedKeys, &ShouldDiscardComponent](const FPCGComponentRef& ComponentRef) -> void
 		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(FPCGActorAndComponentMapping::OnActorChanged::UpdateNonPartitioned);
+			TRACE_CPUPROFILER_EVENT_SCOPE(FPCGActorAndComponentMapping::OnObjectChanged::UpdateNonPartitioned);
 
 			// Don't dirty if the component was already dirtied, not tracked, the origin of the change or its owner is the changed actor and we should not refresh.
 			if (DirtyComponents.Contains(ComponentRef.Component) ||
 				!CulledTrackedComponents.Contains(ComponentRef.Component) ||
-				(InOriginatingChangeObject == ComponentRef.Component) ||
-				(bNoRefreshOwner && ComponentRef.Component->GetOwner() == InObject))
+				ShouldDiscardComponent(ComponentRef.Component.Get()))
 			{
-				return;
-			}
-
-			UPCGComponent* OriginalComponent = ComponentRef.Component->GetOriginalComponent();
-
-			if (ensure(OriginalComponent) && OriginalComponent->IsIgnoringChangeOrigin(InObject))
-			{
-				PCGGraphExecutionLogging::LogChangeOriginIgnoredForComponent(InObject, ComponentRef.Component);
 				return;
 			}
 
@@ -1909,25 +1924,16 @@ void FPCGActorAndComponentMapping::OnObjectChanged(UObject* InObject, const FAct
 
 		// For partitioned, we first need check if the original component intersect with the bounds, then forward the dirty call only to locals that intersect with the bounds.
 		// Note: CurrentActorBoundsPtr is passed by reference because it will be modified between lambda calls (cf comment above).
-		auto UpdatePartitioned = [this, &DirtyComponents, InObject, CulledTrackedComponents, &CurrentActorBoundsPtr, &RemovedTags, DirtyFlag, InOriginatingChangeObject, bNoRefreshOwner, &MatchedKeys](const FPCGComponentRef& ComponentRef)  -> void
+		auto UpdatePartitioned = [this, &DirtyComponents, InObject, CulledTrackedComponents, &CurrentActorBoundsPtr, &RemovedTags, DirtyFlag, InOriginatingChangeObject, bNoRefreshOwner, &MatchedKeys, &ShouldDiscardComponent](const FPCGComponentRef& ComponentRef)  -> void
 		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(FPCGActorAndComponentMapping::OnActorChanged::UpdatePartitioned);
+			TRACE_CPUPROFILER_EVENT_SCOPE(FPCGActorAndComponentMapping::OnObjectChanged::UpdatePartitioned);
 
 			// Don't dirty if the component is not tracked, the origin of the change or its owner is the changed actor and we should not refresh.
 			// We can "re-dirty" it because changes can impact different local components, from the same
 			// original component.
 			if (!CulledTrackedComponents.Contains(ComponentRef.Component) ||
-				(InOriginatingChangeObject == ComponentRef.Component) ||
-				(bNoRefreshOwner && ComponentRef.Component->GetOwner() == InObject))
+				ShouldDiscardComponent(ComponentRef.Component.Get()))
 			{
-				return;
-			}
-
-			UPCGComponent* OriginalComponent = ComponentRef.Component->GetOriginalComponent();
-
-			if (ensure(OriginalComponent) && OriginalComponent->IsIgnoringChangeOrigin(InObject))
-			{
-				PCGGraphExecutionLogging::LogChangeOriginIgnoredForComponent(InObject, ComponentRef.Component);
 				return;
 			}
 
@@ -1973,7 +1979,7 @@ void FPCGActorAndComponentMapping::OnObjectChanged(UObject* InObject, const FAct
 			const FBox& PreviousBounds = InPreviousData->Get<0>();
 			if (PreviousBounds.IsValid && !PreviousBounds.Equals(ActorBounds))
 			{
-				TRACE_CPUPROFILER_EVENT_SCOPE(FPCGActorAndComponentMapping::OnActorChanged::SecondUpdateHasMoved);
+				TRACE_CPUPROFILER_EVENT_SCOPE(FPCGActorAndComponentMapping::OnObjectChanged::SecondUpdateHasMoved);
 
 				// Set the actor bounds with the old one, to have the right Overlap in the Partition case.
 				CurrentActorBoundsPtr = &PreviousBounds;

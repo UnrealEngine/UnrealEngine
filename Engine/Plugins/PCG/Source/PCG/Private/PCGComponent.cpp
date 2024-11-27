@@ -29,6 +29,7 @@
 #include "CoreGlobals.h"
 #include "LandscapeProxy.h"
 #include "Algo/AnyOf.h"
+#include "Algo/IndexOf.h"
 #include "Algo/Transform.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/BlueprintGeneratedClass.h"
@@ -335,7 +336,7 @@ void UPCGComponent::AddActorsToManagedResources(const TArray<AActor*>& InActors)
 	AddToManagedResources(ManagedResource);
 }
 
-void UPCGComponent::ForEachManagedResource(TFunctionRef<void(UPCGManagedResource*)> Func)
+void UPCGComponent::ForEachManagedResource(TFunctionRef<void(UPCGManagedResource*)> InFunction)
 {
 	FScopeLock ResourcesLock(&GeneratedResourcesLock);
 	check(!GeneratedResourcesInaccessible);
@@ -343,9 +344,47 @@ void UPCGComponent::ForEachManagedResource(TFunctionRef<void(UPCGManagedResource
 	{
 		if (ManagedResource)
 		{
-			Func(ManagedResource);
+			InFunction(ManagedResource);
 		}
 	}
+}
+
+void UPCGComponent::ForEachConstManagedResource(TFunctionRef<void(const UPCGManagedResource*)> InFunction) const
+{
+	FScopeLock ResourcesLock(&GeneratedResourcesLock);
+	check(!GeneratedResourcesInaccessible);
+	for (const TObjectPtr<UPCGManagedResource>& ManagedResource : GeneratedResources)
+	{
+		if (ManagedResource)
+		{
+			InFunction(ManagedResource);
+		}
+	}
+}
+
+bool UPCGComponent::IsAnyObjectManagedByResource(const TArrayView<const UObject*> InObjects) const
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGComponent::IsAnyObjectManagedByResource);
+	
+	bool bIsManagedByResource = false;
+	ForEachConstManagedResource([&bIsManagedByResource, &InObjects](const UPCGManagedResource* ManagedResource)
+	{
+		if (bIsManagedByResource || !ManagedResource)
+		{
+			return;
+		}
+
+		for (const UObject* Object : InObjects)
+		{
+			if (ManagedResource->IsManaging(Object))
+			{
+				bIsManagedByResource = true;
+				break;
+			}
+		}
+	});
+	
+	return bIsManagedByResource;
 }
 
 bool UPCGComponent::ShouldGenerate(bool bForce, EPCGComponentGenerationTrigger RequestedGenerationTrigger) const
@@ -3008,6 +3047,17 @@ UPCGComponent* UPCGComponent::GetOriginalComponent()
 	return ensure(PartitionActor) ? PartitionActor->GetOriginalComponent(this) : this;
 }
 
+const UPCGComponent* UPCGComponent::GetConstOriginalComponent() const
+{
+	if (!IsLocalComponent())
+	{
+		return this;
+	}
+
+	const APCGPartitionActor* PartitionActor = Cast<APCGPartitionActor>(GetOwner());
+	return ensure(PartitionActor) ? PartitionActor->GetOriginalComponent(this) : this;
+}
+
 UPCGData* UPCGComponent::CreateActorPCGData() const
 {
 	return CreateActorPCGData(GetOwner(), bParseActorComponents);
@@ -3447,51 +3497,85 @@ void UPCGComponent::UpdateDynamicTracking()
 	}
 }
 
-void UPCGComponent::StartIgnoringChangeOriginDuringGeneration(UObject* InChangeOriginToIgnore)
+void UPCGComponent::StartIgnoringChangeOriginDuringGeneration(const UObject* InChangeOriginToIgnore)
 {
-	FWriteScopeLock Lock(IgnoredChangeOriginsLock);
-
-	if (int32* FoundCounter = IgnoredChangeOriginsToCounters.Find(InChangeOriginToIgnore))
-	{
-		int32& Counter = *FoundCounter; // Put in local variable to evade SA warnings.
-		ensure(Counter >= 0);
-
-		Counter = FMath::Max(0, Counter) + 1;
-	}
-	else
-	{
-
-		IgnoredChangeOriginsToCounters.Add(InChangeOriginToIgnore, 1);
-	}
+	StartIgnoringChangeOriginsDuringGeneration(TArrayView<const UObject*>(&InChangeOriginToIgnore, 1));
 }
 
-void UPCGComponent::StopIgnoringChangeOriginDuringGeneration(UObject* InChangeOriginToIgnore)
+void UPCGComponent::StartIgnoringChangeOriginsDuringGeneration(const TArrayView<const UObject*> InChangeOriginsToIgnore)
 {
 	FWriteScopeLock Lock(IgnoredChangeOriginsLock);
-
-	int32* FoundCounter = IgnoredChangeOriginsToCounters.Find(InChangeOriginToIgnore);
-	if (ensure(FoundCounter))
+	for (const UObject* InChangeOriginToIgnore : InChangeOriginsToIgnore)
 	{
-		int32& Counter = *FoundCounter; // Put in local variable to evade SA warnings.
-		ensure(Counter > 0);
-
-		if (--Counter <= 0)
+		if (int32* FoundCounter = IgnoredChangeOriginsToCounters.Find(InChangeOriginToIgnore))
 		{
-			IgnoredChangeOriginsToCounters.Remove(InChangeOriginToIgnore);
+			int32& Counter = *FoundCounter; // Put in local variable to evade SA warnings.
+			ensure(Counter >= 0);
+
+			Counter = FMath::Max(0, Counter) + 1;
+		}
+		else
+		{
+			IgnoredChangeOriginsToCounters.Add(InChangeOriginToIgnore, 1);
 		}
 	}
 }
 
-bool UPCGComponent::IsIgnoringChangeOrigin(UObject* InChangeOrigin)
+void UPCGComponent::StopIgnoringChangeOriginDuringGeneration(const UObject* InChangeOriginToIgnore)
 {
-	if ((bIgnoreLandscapeTracking || (GetGraph() && GetGraph()->bIgnoreLandscapeTracking)) && Cast<ALandscapeProxy>(InChangeOrigin))
+	StopIgnoringChangeOriginsDuringGeneration(TArrayView<const UObject*>(&InChangeOriginToIgnore, 1));
+}
+
+void UPCGComponent::StopIgnoringChangeOriginsDuringGeneration(const TArrayView<const UObject*> InChangeOriginsToIgnore)
+{
+	FWriteScopeLock Lock(IgnoredChangeOriginsLock);
+
+	for (const UObject* InChangeOriginToIgnore : InChangeOriginsToIgnore)
 	{
-		return true;
+		int32* FoundCounter = IgnoredChangeOriginsToCounters.Find(InChangeOriginToIgnore);
+		if (ensure(FoundCounter))
+		{
+			int32& Counter = *FoundCounter; // Put in local variable to evade SA warnings.
+			ensure(Counter > 0);
+
+			if (--Counter <= 0)
+			{
+				IgnoredChangeOriginsToCounters.Remove(InChangeOriginToIgnore);
+			}
+		}
+	}
+}
+
+bool UPCGComponent::IsIgnoringChangeOrigin(const UObject* InChangeOrigin) const 
+{
+	const UObject* Dummy = nullptr;
+	return IsIgnoringAnyChangeOrigins(TArrayView<const UObject*>(&InChangeOrigin, 1), Dummy);
+}
+
+bool UPCGComponent::IsIgnoringAnyChangeOrigins(const TArrayView<const UObject*> InChangeOrigins, const UObject*& OutFirstObjectFound) const
+{
+	if ((bIgnoreLandscapeTracking || (GetGraph() && GetGraph()->bIgnoreLandscapeTracking)))
+	{
+		const int32 Index = Algo::IndexOfByPredicate(InChangeOrigins, [](const UObject* ChangeOrigin) { return Cast<ALandscapeProxy>(ChangeOrigin); });
+		if (Index != INDEX_NONE)
+		{
+			OutFirstObjectFound = InChangeOrigins[Index];
+			return true;
+		}
 	}
 
 	FReadScopeLock Lock(IgnoredChangeOriginsLock);
-	const int32* Counter = IgnoredChangeOriginsToCounters.Find(InChangeOrigin);
-	return Counter && ensure(*Counter > 0);
+	for (const UObject* ChangeOrigin : InChangeOrigins)
+	{
+		const int32* Counter = IgnoredChangeOriginsToCounters.Find(ChangeOrigin);
+		if (Counter && ensure(*Counter > 0))
+		{
+			OutFirstObjectFound = ChangeOrigin;
+			return true;
+		}
+	}
+	
+	return false;
 }
 
 void UPCGComponent::ResetIgnoredChangeOrigins(bool bLogIfAnyPresent)
@@ -3508,7 +3592,6 @@ void UPCGComponent::ResetIgnoredChangeOrigins(bool bLogIfAnyPresent)
 
 	IgnoredChangeOriginsToCounters.Reset();
 }
-
 #endif // WITH_EDITOR
 
 void UPCGComponent::SetManagedResources(const TArray<TObjectPtr<UPCGManagedResource>>& Resources)

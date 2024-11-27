@@ -4,6 +4,8 @@
 
 #if WITH_EDITOR
 
+#include "PCGComponent.h"
+#include "PCGContext.h"
 #include "Data/PCGDynamicMeshData.h"
 #include "Helpers/PCGHelpers.h"
 #include "Resources/PCGDynamicMeshManagedComponent.h"
@@ -16,7 +18,8 @@
 void FPCGDynamicMeshDataVisualization::ExecuteDebugDisplay(FPCGContext* Context, const UPCGSettingsInterface* SettingsInterface, const UPCGData* Data, AActor* TargetActor) const
 {
 	const UPCGDynamicMeshData* DynMeshData = CastChecked<UPCGDynamicMeshData>(Data);
-	if (!DynMeshData)
+	UPCGComponent* SourcePCGComponent = Context->SourceComponent.Get();
+	if (!DynMeshData || !SourcePCGComponent)
 	{
 		return;
 	}
@@ -27,7 +30,8 @@ void FPCGDynamicMeshDataVisualization::ExecuteDebugDisplay(FPCGContext* Context,
 	
 	if (Component)
 	{
-		DynMeshData->InitializeDynamicMeshComponentFromData(Component);
+		// Modifying the dynamic mesh component would trigger a refresh, so make sure we notify the PCG Component to ignore any changes to the dyn mesh component during that time.
+		SourcePCGComponent->IgnoreChangeOriginDuringGenerationWithScope(Component, [&DynMeshData, &Component]() { DynMeshData->InitializeDynamicMeshComponentFromData(Component); });
 	}
 }
 
