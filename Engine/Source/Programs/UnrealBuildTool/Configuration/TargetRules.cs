@@ -838,6 +838,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// How to treat conflicts when a disabled plugin is being enabled by another plugin referencing it
 		/// </summary>
+		[Obsolete("Deprecated in UE5.6 - Replace with TargetRules.CppCompileWarningSettings.DisablePluginsConflictWarningLevel")]
 		public WarningLevel DisablePluginsConflictWarningLevel
 		{
 			get => CppCompileWarningSettings.DisablePluginsConflictWarningLevel;
