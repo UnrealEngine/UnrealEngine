@@ -98,7 +98,8 @@ public:
 
 	virtual TArray<uint8> ToReplicationData(const TOnlineId<IdType>& OnlineId) const override
 	{
-		return TArray<uint8>();
+		// add a 0. empty array fails a check in FUniqueNetIdRepl::MakeReplicationDataV2
+		return TArray<uint8>() = { 0 };
 	}
 
 	virtual TOnlineId<IdType> FromReplicationData(const TArray<uint8>& OnlineId) override

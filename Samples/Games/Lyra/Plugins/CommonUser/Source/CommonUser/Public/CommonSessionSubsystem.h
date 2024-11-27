@@ -11,6 +11,11 @@
 #include "PartyBeaconClient.h"
 #include "PartyBeaconHost.h"
 #include "PartyBeaconState.h"
+#if! COMMONUSER_OSSV1
+#include "Online/Sessions.h"
+#endif
+
+
 
 class APlayerController;
 class AOnlineBeaconHost;
@@ -150,6 +155,8 @@ public:
 	FOnlineSessionSearchResult Result;
 #else
 	TSharedPtr<const UE::Online::FLobby> Lobby;
+
+	UE::Online::FOnlineSessionId SessionID;
 #endif // COMMONUSER_OSSV1
 
 };
@@ -416,7 +423,10 @@ protected:
 	void CleanUpSessionsOSSv2();
 
 	/** Process a join request originating from the online service */
-	void OnSessionJoinRequested(const UE::Online::FUILobbyJoinRequested& EventParams);
+	void OnLobbyJoinRequested(const UE::Online::FUILobbyJoinRequested& EventParams);
+
+	/** Process a SESSION join request originating from the online service */
+	void OnSessionJoinRequested(const UE::Online::FUISessionJoinRequested& EventParams);
 
 	/** Get the local user id for a given controller */
 	UE::Online::FAccountId GetAccountId(APlayerController* PlayerController) const;
@@ -424,6 +434,10 @@ protected:
 	UE::Online::FLobbyId GetLobbyId(const FName SessionName) const;
 	/** Event handle for UI lobby join requested */
 	UE::Online::FOnlineEventDelegateHandle LobbyJoinRequestedHandle;
+
+	/** Event handle for UI lobby session requested */
+	UE::Online::FOnlineEventDelegateHandle SessionJoinRequestedHandle;
+
 #endif // COMMONUSER_OSSV1
 
 	void CreateHostReservationBeacon();
