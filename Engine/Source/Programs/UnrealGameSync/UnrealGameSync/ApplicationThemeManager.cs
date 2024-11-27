@@ -11,7 +11,7 @@ namespace UnrealGameSync
 {
 	public sealed class InvertibleImage : IDisposable
 	{
-		bool _disposeImage;
+		readonly bool _disposeImage;
 		Image? _standardImage;
 		Image? _invertedImage;
 
@@ -85,7 +85,9 @@ namespace UnrealGameSync
 
 	public sealed class ApplicationThemeManager : IDisposable
 	{
+#pragma warning disable CA1822 // Make property static
 		public ApplicationTheme Theme => ProgramApplicationContext.GetTheme();
+#pragma warning restore CA1822
 		
 		readonly InvertibleImage _dropListIcon = new InvertibleImage(global::UnrealGameSync.Properties.Resources.DropList, false);
 

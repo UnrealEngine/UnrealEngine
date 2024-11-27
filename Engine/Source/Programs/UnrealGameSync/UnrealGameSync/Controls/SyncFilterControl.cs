@@ -2,13 +2,8 @@
 
 using System;
 using System.Collections.Generic;
-using System.Collections.ObjectModel;
 using System.ComponentModel;
-using System.Data;
-using System.Drawing;
-using System.Linq;
 using System.Windows.Forms;
-using static System.Windows.Forms.VisualStyles.VisualStyleElement;
 
 namespace UnrealGameSync.Controls
 {
@@ -26,19 +21,18 @@ namespace UnrealGameSync.Controls
 			}
 		}
 
-		private BindingList<ViewItem> _views = new BindingList<ViewItem>();
+		private readonly BindingList<ViewItem> _views = new BindingList<ViewItem>();
 
-
-		static readonly HashSet<string> s_stripLines = new HashSet<string>()
-		{
-			"; Rules are specified one per line, and may use any standard Perforce wildcards:",
-			";    ?    Matches one character.",
-			";    *    Matches any sequence of characters, except for a directory separator.",
-			";    ...  Matches any sequence of characters, including directory separators.",
-			"; Patterns may match any file fragment (eg. *.pdb), or may be rooted to the branch (eg. /Engine/Binaries/.../*.pdb).",
-			"; To exclude files which match a pattern, prefix the rule with the '-' character (eg. -/Engine/Documentation/...)",
-			"; Global rules are applied to the files being synced first, followed by any workspace-specific patterns.",
-		};
+		// static readonly HashSet<string> s_stripLines = new HashSet<string>()
+		// {
+		// 	"; Rules are specified one per line, and may use any standard Perforce wildcards:",
+		// 	";    ?    Matches one character.",
+		// 	";    *    Matches any sequence of characters, except for a directory separator.",
+		// 	";    ...  Matches any sequence of characters, including directory separators.",
+		// 	"; Patterns may match any file fragment (eg. *.pdb), or may be rooted to the branch (eg. /Engine/Binaries/.../*.pdb).",
+		// 	"; To exclude files which match a pattern, prefix the rule with the '-' character (eg. -/Engine/Documentation/...)",
+		// 	"; Global rules are applied to the files being synced first, followed by any workspace-specific patterns.",
+		// };
 
 		public SyncFilterControl()
 		{
@@ -111,12 +105,12 @@ namespace UnrealGameSync.Controls
 
 			foreach (DataGridViewColumn column in ViewDataGrid.Columns)
 			{
-				if (column.Name.Equals(nameof(ViewItem.Locked)))
+				if (column.Name.Equals(nameof(ViewItem.Locked), StringComparison.Ordinal))
 				{
 					column.Visible = false;
 				}
 
-				if (column.Name.Equals(nameof(ViewItem.Value)))
+				if (column.Name.Equals(nameof(ViewItem.Value), StringComparison.Ordinal))
 				{
 					column.AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
 				}
@@ -124,7 +118,10 @@ namespace UnrealGameSync.Controls
 
 			foreach (DataGridViewRow? row in ViewDataGrid.Rows)
 			{
-				if (row == null) continue;
+				if (row == null)
+				{
+					continue;
+				}
 
 				if (row.DataBoundItem is ViewItem item)
 				{

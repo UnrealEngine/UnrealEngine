@@ -20,7 +20,7 @@ namespace UnrealGameSync
 
 		// Logo
 		Rectangle _logoBounds;
-		InvertibleImage _logoImage;
+		readonly InvertibleImage _logoImage;
 
 		// Caption
 		Rectangle _captionBounds;

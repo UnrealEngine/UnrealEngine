@@ -26,7 +26,7 @@ namespace UnrealGameSync
 		Color _activeCaption = SystemColors.ActiveCaption;
 		Color _inactiveCaption = SystemColors.InactiveCaption;
 		Color _inactiveCaptionText = SystemColors.InactiveCaptionText;
-		InvertibleImage _logIcon = new InvertibleImage(Properties.Resources.Log, false);
+		readonly InvertibleImage _logIcon = new InvertibleImage(Properties.Resources.Log, false);
 
 		public event Action<bool>? OnVisibilityChanged;
 
