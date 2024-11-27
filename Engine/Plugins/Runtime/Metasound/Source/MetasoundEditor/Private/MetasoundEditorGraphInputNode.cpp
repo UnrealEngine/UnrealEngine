@@ -114,6 +114,16 @@ void UMetasoundEditorGraphInputNode::UpdatePreviewInstance(const Metasound::FVer
 	}
 }
 
+FText UMetasoundEditorGraphInputNode::GetDisplayName() const
+{
+	const FMetaSoundFrontendDocumentBuilder& Builder = Input->GetFrontendBuilderChecked();
+	if (const FMetasoundFrontendClassInput* ClassInput = Builder.FindGraphInput(Input->GetMemberName()))
+	{
+		return ClassInput->Metadata.GetDisplayName();
+	}
+	return FText::GetEmpty();
+}
+
 FGuid UMetasoundEditorGraphInputNode::GetNodeID() const
 {
 	return NodeID;
