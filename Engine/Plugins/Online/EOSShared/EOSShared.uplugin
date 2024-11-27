@@ -24,5 +24,13 @@
 				"Win64"
 			]
 		}
+	],
+
+	"Plugins": [
+		{
+			"Name": "SteamShared",
+			"Enabled": false,
+			"Optional": true
+		}
 	]
 }

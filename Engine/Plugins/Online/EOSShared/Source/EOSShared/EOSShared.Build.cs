@@ -42,5 +42,13 @@ public class EOSShared : ModuleRules
 		{
 			PrivateDependencyModuleNames.Add("Slate");
 		}
+
+		// On these platforms, the EOS SDK supports a native integration with Steam. 
+		bool bWithSteamIntegration = Target.Platform == UnrealTargetPlatform.Win64 || Target.Platform == UnrealTargetPlatform.Mac || Target.Platform == UnrealTargetPlatform.Linux;
+		PrivateDefinitions.Add("UE_WITH_EOS_STEAM_INTEGRATION=" + (bWithSteamIntegration ? "1" : "0"));
+		if (bWithSteamIntegration)
+		{
+			PrivateIncludePathModuleNames.Add("SteamShared");
+		}
 	}
 }
