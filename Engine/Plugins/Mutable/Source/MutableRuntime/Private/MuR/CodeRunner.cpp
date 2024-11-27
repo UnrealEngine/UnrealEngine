@@ -952,13 +952,10 @@ namespace mu
         {
 			OP::MeshConstantArgs args = Program.GetOpArgs<OP::MeshConstantArgs>(item.At);
 
-            OP::ADDRESS cat = args.value;
-
-            // Assume the ROM has been loaded previously
-            check(Program.ConstantMeshes[cat].Value)
+            FConstantResourceIndex ResourceIndex = *reinterpret_cast<const FConstantResourceIndex*>(&args.value);
 
             TSharedPtr<const FMesh> SourceConst;
-			Program.GetConstant(cat, SourceConst);
+			Program.GetConstant(ResourceIndex, SourceConst);
 
 			check(SourceConst);
 			TSharedPtr<FMesh> Source = CreateMesh(SourceConst->GetDataSize());

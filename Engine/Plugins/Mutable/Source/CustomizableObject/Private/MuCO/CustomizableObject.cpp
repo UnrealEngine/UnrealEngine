@@ -3424,13 +3424,13 @@ void UCustomizableObjectPrivate::LogMemory()
 		}
 		int32 ImageTotal = ConstantImages + ConstantImageLODIndices + ConstantImageLODPermanent + PermanentImages + ConstantImageLODStreamed;
 
-		int32 ConstantMeshes = Program.ConstantMeshes.GetAllocatedSize();
+		int32 ConstantMeshes = Program.ConstantMeshesPermanent.GetAllocatedSize();
 		int32 PermanentMeshes = 0;
-		for (const TPair<int32, TSharedPtr<const mu::FMesh>>& Entry : Program.ConstantMeshes)
+		for (const TSharedPtr<const mu::FMesh>& Entry : Program.ConstantMeshesPermanent)
 		{
-			if (Entry.Key == -1)
+			if (Entry)
 			{
-				PermanentMeshes += Entry.Value->GetDataSize();
+				PermanentMeshes += Entry->GetDataSize();
 			}
 		}
 		int32 MeshesTotal = ConstantMeshes + PermanentMeshes;

@@ -2109,7 +2109,7 @@ namespace mu
 
 		const FProgram& Program = Runner->Model->GetPrivate()->Program;
 
-		check(RomIndex < Program.Roms.Num());
+		check(int32(RomIndex) < Program.Roms.Num());
 		
 		FWorkingMemoryManager::FModelCacheEntry* ModelCache = Runner->System->WorkingMemoryManager.FindModelCache(Runner->Model.Get());
 		++ModelCache->PendingOpsPerRom[RomIndex];
@@ -2183,14 +2183,13 @@ namespace mu
 		{
 			bool bSuccess = Runner->System->StreamInterface->EndRead(RomLoadOp->m_streamID);
 
-			const FConstantResourceIndex ResIndex = Program.Roms[RomIndex].ResourceIndex;
-			check(!Program.ConstantMeshes[ResIndex.Index].Value)
+			check(!Program.ConstantMeshesStreamed.Contains(RomIndex));
+
 			MUTABLE_CPUPROFILER_SCOPE(Unserialise);
 
 			FInputMemoryStream Stream(RomLoadOp->m_streamBuffer.GetData(), RomLoadOp->m_streamBuffer.Num());
 			FInputArchive Arch(&Stream);
 
-			check(!Program.ConstantMeshes[ResIndex.Index].Value);
 			TSharedPtr<FMesh> Value;
 			if (bSuccess)
 			{
@@ -2204,7 +2203,7 @@ namespace mu
 
 			Program.SetMeshRomValue(RomIndex, Value);
 
-			check(Program.ConstantMeshes[ResIndex.Index].Value);
+			check(Program.ConstantMeshesStreamed.Contains(RomIndex));
 
 			Runner->RomLoadOps.Remove(*RomLoadOp);
 		}
@@ -2641,10 +2640,10 @@ namespace mu
 		case EOpType::ME_CONSTANT:
 		{
 			OP::MeshConstantArgs args = Program.GetOpArgs<OP::MeshConstantArgs>(item.At);
-			int32 RomIndex = Program.ConstantMeshes[args.value].Key;
-			if (RomIndex >= 0 && !Program.ConstantMeshes[args.value].Value)
+			FConstantResourceIndex ResourceIndex = *reinterpret_cast<const FConstantResourceIndex*>(&args.value);
+			if (ResourceIndex.Streamable && !Program.ConstantMeshesStreamed.Contains(ResourceIndex.Index))
 			{
-				Issued = MakeShared<FLoadMeshRomTask>(item, RomIndex);
+				Issued = MakeShared<FLoadMeshRomTask>(item, uint32(ResourceIndex.Index));
 			}
 			else
 			{

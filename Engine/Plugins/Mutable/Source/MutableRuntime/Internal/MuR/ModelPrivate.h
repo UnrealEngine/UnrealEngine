@@ -48,11 +48,6 @@ namespace mu
 		//! Size of the rom
 		uint32 Size=0;
 
-		/** Index of the resource in its type-specific arrays. 
-		* TODO: Remove when streamed meshes also use the rom index as resource index.
-		*/
-		FConstantResourceIndex ResourceIndex = {};
-
 		//! Index of the resource in its type-specific array (one of DATATYPE values)
 		uint16 ResourceType=0;
 
@@ -244,12 +239,12 @@ namespace mu
 		TSparseArray<uint8> LoadedMemTrackedRoms;
 
 		/** Constant image mip data is split in 2 sets: ConstantImageLODsPermanent constains data that is always loaded. 
-		* Index with FConstantImageLODIndex::Index, when Streamable is 0.
+		* Index with FConstantResourceIndex::Index, when Streamable is 0.
 		*/
 		TArray<TSharedPtr<const FImage>> ConstantImageLODsPermanent;
 
 		/** Constant image mip data is split in 2 sets: ConstantImageLODsStreamed constains data that is streamed in and out. 
-		* Index with FConstantImageLODIndex::Index, when Streamable is 1.
+		* Index with FConstantResourceIndex::Index, when Streamable is 1.
 		* This part is empty for an unused Model, and shouldn't be serialised.
 		*/
 		TMap<uint32, TSharedPtr<const FImage>> ConstantImageLODsStreamed;
@@ -260,8 +255,16 @@ namespace mu
 		//! Constant image data.
 		TArray<FImageLODRange> ConstantImages;
 
-        //! Constant mesh data: the first is the index in Roms for each mesh or -1 if it is always loaded.
-		TArray<TPair<int32, TSharedPtr<const FMesh>>> ConstantMeshes;
+		/** Constant mesh data is split in 2 sets: ConstantMeshesPermanent constains data that is always loaded.
+		* Index with FConstantResourceIndex::Index, when Streamable is 0.
+		*/
+		TArray<TSharedPtr<const FMesh>> ConstantMeshesPermanent;
+
+		/** Constant mesh data is split in 2 sets: ConstantMeshesStreamed constains data that is streamed in and out.
+		* Index with FConstantResourceIndex::Index, when Streamable is 1.
+		* This part is empty for an unused Model, and shouldn't be serialised.
+		*/
+		TMap<uint32, TSharedPtr<const FMesh>> ConstantMeshesStreamed;
 
 		//! Constant FExtensionData
 		TArray<FExtensionDataConstant> ConstantExtensionData;
@@ -317,7 +320,7 @@ namespace mu
 			arch << ConstantImageLODsPermanent;
 			arch << ConstantImageLODIndices;
 			arch << ConstantImages;
-			arch << ConstantMeshes;
+			arch << ConstantMeshesPermanent;
 			arch << ConstantExtensionData;
 			arch << ConstantStrings;
             arch << ConstantLayouts;
@@ -342,7 +345,7 @@ namespace mu
 			arch >> ConstantImageLODsPermanent;
 			arch >> ConstantImageLODIndices;
 			arch >> ConstantImages;
-			arch >> ConstantMeshes;
+			arch >> ConstantMeshesPermanent;
 			arch >> ConstantExtensionData;
 			arch >> ConstantStrings;
             arch >> ConstantLayouts;
@@ -366,18 +369,12 @@ namespace mu
 		//! Return true if the given ROM is loaded.
 		FORCEINLINE bool IsRomLoaded(int32 RomIndex) const
 		{
-			FConstantResourceIndex ResourceIndex = Roms[RomIndex].ResourceIndex;
-			if (!ResourceIndex.Streamable)
-			{
-				return true;
-			}
-
 			switch (Roms[RomIndex].ResourceType)
 			{
 				case DT_IMAGE: 
-					return ConstantImageLODsStreamed.Contains(ResourceIndex.Index);
+					return ConstantImageLODsStreamed.Contains(RomIndex);
 				case DT_MESH: 
-					return ConstantMeshes[ResourceIndex.Index].Value != nullptr;
+					return ConstantMeshesStreamed.Contains(RomIndex);
 				default:
 					check(false);
 					break;
@@ -386,11 +383,11 @@ namespace mu
 			return false;
 		}
 
-		/** Unload a rom resource. Return the size of the unloaded rom.*/
-		FORCEINLINE int32 UnloadRom(int32 RomIndex)
+		/** Unload a rom resource. 
+		* If a pointer to a size is passed in OutDataSize, the value will be set with the size of the unloaded rom.
+		*/
+		FORCEINLINE void UnloadRom(int32 RomIndex, int32* OutDataSize=nullptr)
 		{
-			int32 RomSize = 0;
-
 			if (DebugRom && (DebugRomAll||RomIndex == DebugRomIndex))
 				UE_LOG(LogMutableCore, Log, TEXT("Unloading rom %d."), RomIndex);
 
@@ -399,62 +396,50 @@ namespace mu
 				LoadedMemTrackedRoms.RemoveAt(RomIndex);
 			}
 
-			FConstantResourceIndex ResourceIndex = Roms[RomIndex].ResourceIndex;
-			check(ResourceIndex.Streamable);
-
 			switch (Roms[RomIndex].ResourceType)
 			{
 			case DT_IMAGE:
 			{
 				TSharedPtr<const FImage> Data;
-				ConstantImageLODsStreamed.RemoveAndCopyValue(ResourceIndex.Index, Data);
-				if (Data)
+				ConstantImageLODsStreamed.RemoveAndCopyValue(RomIndex, Data);
+				if (OutDataSize && Data)
 				{
-					RomSize = Data->GetDataSize();
+					*OutDataSize = Data->GetDataSize();
 				}
 				break;
 			}
 			case DT_MESH:
-				if (ConstantMeshes[ResourceIndex.Index].Value)
+			{
+				TSharedPtr<const FMesh> Data;
+				ConstantMeshesStreamed.RemoveAndCopyValue(RomIndex, Data);
+				if (OutDataSize && Data)
 				{
-					RomSize = ConstantMeshes[ResourceIndex.Index].Value->GetDataSize();
-					ConstantMeshes[ResourceIndex.Index].Value = nullptr;
+					*OutDataSize = Data->GetDataSize();
 				}
 				break;
+			}
 			default:
 				check(false);
 				break;
 			}
-
-			return RomSize;
 		}
 
-		FORCEINLINE void SetMeshRomValue(int32 RomIndex, const TSharedPtr<FMesh>& Value)
+		FORCEINLINE void SetMeshRomValue(uint32 RomIndex, const TSharedPtr<FMesh>& Value)
 		{
 			check(Roms[RomIndex].ResourceType == DT_MESH);
-			
-			FConstantResourceIndex ResourceIndex = Roms[RomIndex].ResourceIndex;
-			check(ResourceIndex.Streamable);
+			check(!ConstantMeshesStreamed.Contains(RomIndex));
 
 			LoadedMemTrackedRoms.EmplaceAt(RomIndex, (uint8)Roms[RomIndex].ResourceType);
-			ConstantMeshes[ResourceIndex.Index].Value = Value;
+			ConstantMeshesStreamed.Add(RomIndex, Value);
 		}
 
-		FORCEINLINE void SetImageRomValue(int32 RomIndex, const TSharedPtr<FImage>& Value)
+		FORCEINLINE void SetImageRomValue(uint32 RomIndex, const TSharedPtr<FImage>& Value)
 		{
 			check(Roms[RomIndex].ResourceType == DT_IMAGE);
-
 			check(!ConstantImageLODsStreamed.Contains(RomIndex));
 
 			LoadedMemTrackedRoms.EmplaceAt(RomIndex, (uint8)Roms[RomIndex].ResourceType);
-			ConstantImageLODsStreamed.Add(RomIndex, Value );
-		}
-
-
-		int32 AddConstant(TSharedPtr<const FMesh> pMesh)
-		{
-			// Uniques needs to be ensured outside
-			return ConstantMeshes.Add(TPair<int32, TSharedPtr<const FMesh>>( -1, pMesh ));
+			ConstantImageLODsStreamed.Add(RomIndex, Value);
 		}
 
 		OP::ADDRESS AddConstant(TSharedPtr<const FExtensionData> Data)
@@ -624,7 +609,7 @@ namespace mu
 
         //! Get a constant image, assuming at least some mips are loaded. The image constant will be composed with lodaded mips if necessary.
 		template <typename CreateImageFunc>
-        void GetConstant( int32 ConstantIndex, TSharedPtr<const FImage>& res, int32 MipsToSkip, const CreateImageFunc& CreateImage) const
+        void GetConstant( uint32 ConstantIndex, TSharedPtr<const FImage>& res, int32 MipsToSkip, const CreateImageFunc& CreateImage) const
         {
 			int32 ReallySkippedLODs = FMath::Min(ConstantImages[ConstantIndex].LODCount - 1, MipsToSkip);
 			int32 FirstLODIndexIndex = ConstantImages[ConstantIndex].FirstIndex;
@@ -717,9 +702,16 @@ namespace mu
 			}
 		}
 
-        void GetConstant(int32 ConstantIndex, TSharedPtr<const FMesh>& res) const
+        void GetConstant(FConstantResourceIndex Index, TSharedPtr<const FMesh>& OutMesh) const
         {
-			res = ConstantMeshes[ConstantIndex].Value;
+			if (!Index.Streamable)
+			{
+				OutMesh = ConstantMeshesPermanent[Index.Index];
+			}
+			else
+			{
+				OutMesh = ConstantMeshesStreamed[Index.Index];
+			}
 		}
 
 		void GetExtensionDataConstant(int32 ConstantIndex, TSharedPtr<const FExtensionData>& Result) const
@@ -743,15 +735,23 @@ namespace mu
             return result;
         }
 
-        template<typename ARGS>
-        inline const ARGS GetOpArgs( OP::ADDRESS at ) const
-        {
-            ARGS result;
-            uint64 byteCodeAddress = OpAddress[at];
-            byteCodeAddress += sizeof(EOpType);
-			FMemory::Memcpy( &result, &ByteCode[byteCodeAddress], sizeof(ARGS));
-            return result;
-        }
+		template<typename ARGS>
+		inline const ARGS GetOpArgs(OP::ADDRESS at) const
+		{
+			ARGS result;
+			uint64 byteCodeAddress = OpAddress[at];
+			byteCodeAddress += sizeof(EOpType);
+			FMemory::Memcpy(&result, &ByteCode[byteCodeAddress], sizeof(ARGS));
+			return result;
+		}
+
+		template<typename ARGS>
+		inline void SetOpArgs(OP::ADDRESS at, const ARGS& Args)
+		{
+			uint64 byteCodeAddress = OpAddress[at];
+			byteCodeAddress += sizeof(EOpType);
+			FMemory::Memcpy(&ByteCode[byteCodeAddress], &Args, sizeof(ARGS));
+		}
 
         inline const uint8* GetOpArgsPointer( OP::ADDRESS at ) const
         {

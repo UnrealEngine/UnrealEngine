@@ -142,12 +142,6 @@ namespace mu
 
 		mu::FProgram& Program = p->m_pD->Program;
 
-		TArray<TPair<int32, TSharedPtr<const FMesh>>> InitialMeshes;
-		if (!bDropData)
-		{
-			InitialMeshes = Program.ConstantMeshes;
-		}
-
 		FOutputMemoryStream MemStream(16 * 1024 * 1024);
 
 		// Save images and unload from memory
@@ -156,7 +150,6 @@ namespace mu
 			int32 RomIndex = Entry.Key;
 			const FRomData& RomData = Program.Roms[RomIndex];
 			check(RomData.ResourceType == DT_IMAGE);
-			check(RomData.ResourceIndex.Index == RomIndex);
 
 			// Serialize to memory, to find out final size of this rom
 			MemStream.Reset();
@@ -181,20 +174,11 @@ namespace mu
 		}
 
 		// Save meshes and unload from memory
-		for (int32 ResourceIndex = 0; ResourceIndex < Program.ConstantMeshes.Num(); ++ResourceIndex)
+		for (TPair<uint32, TSharedPtr<const FMesh>>& ResData : Program.ConstantMeshesStreamed)
 		{
-			TPair<int32, TSharedPtr<const FMesh>>& ResData = Program.ConstantMeshes[ResourceIndex];
-
-			// This shouldn't have been serialised with rom support before.
-			if (ResData.Key < 0)
-			{
-				continue;
-			}
-
 			int32 RomIndex = ResData.Key;
 			const FRomData& RomData = Program.Roms[RomIndex];
 			check(RomData.ResourceType == DT_MESH);
-			check(RomData.ResourceIndex.Index == ResourceIndex);
 
 			// Serialize to memory, to find out final size of this rom
 			MemStream.Reset();
@@ -206,8 +190,16 @@ namespace mu
 			streamer.Write(MemStream.GetBuffer(), MemStream.GetBufferSize());
 			streamer.CloseWriteFile();
 
-			// We clear it to avoid including it also with the main model data
-			ResData.Value = nullptr;
+			// Do this progressively to avoid duplicating all data in memory.
+			if (bDropData)
+			{
+				ResData.Value.Reset();
+			}
+		}
+
+		if (bDropData)
+		{
+			Program.ConstantMeshesStreamed.Empty(0);
 		}
 
 		// Store the main data of the model
@@ -219,12 +211,6 @@ namespace mu
 			arch << *p->m_pD;
 
 			streamer.CloseWriteFile();
-		}
-
-		// Restore full data
-		if (!bDropData)
-		{
-			Program.ConstantMeshes = InitialMeshes;
 		}
 	}
 
@@ -253,14 +239,7 @@ namespace mu
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 
 		m_pD->Program.ConstantImageLODsStreamed.Empty(0);
-
-		for (int32 ResIndex = 0; ResIndex < m_pD->Program.ConstantMeshes.Num(); ++ResIndex)
-		{
-			if (m_pD->Program.ConstantMeshes[ResIndex].Key >= 0)
-			{
-				m_pD->Program.ConstantMeshes[ResIndex].Value = nullptr;
-			}
-		}
+		m_pD->Program.ConstantMeshesStreamed.Empty(0);
 	}
 
 

@@ -1358,7 +1358,8 @@ namespace mu
 				Candidates.HeapPop(Candidate, CompareCandidates, EAllowShrinking::No);
 
 				// UE_LOG(LogMutableCore,Log, "Unloading rom because of memory budget: %d.", lowestPriorityRom);
-				int32 UnloadedSize = Candidate.Value.Model->GetPrivate()->Program.UnloadRom(Candidate.Value.RomIndex);
+				int32 UnloadedSize = 0;
+				Candidate.Value.Model->GetPrivate()->Program.UnloadRom(Candidate.Value.RomIndex, &UnloadedSize);
 				TotalBytes -= UnloadedSize;
 				bFinished = TotalBytes <= BudgetBytes;
 			}

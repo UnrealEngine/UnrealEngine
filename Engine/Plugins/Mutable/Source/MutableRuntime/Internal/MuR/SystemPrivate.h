@@ -1628,9 +1628,9 @@ namespace mu
 						Result += ImageLOD.Value->GetDataSize();
 					}
 				}
-				for (const TPair<int32, TSharedPtr<const FMesh>>& Rom : Program.ConstantMeshes)
+				for (const TPair<uint32, TSharedPtr<const FMesh>>& Rom : Program.ConstantMeshesStreamed)
 				{
-					if (Rom.Value && Rom.Key >= 0)
+					if (Rom.Value)
 					{
 						Result += Rom.Value->GetDataSize();
 					}

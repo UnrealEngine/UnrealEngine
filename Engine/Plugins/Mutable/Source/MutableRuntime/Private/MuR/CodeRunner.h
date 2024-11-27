@@ -261,7 +261,7 @@ namespace  mu
 		class FLoadMeshRomTask : public CodeRunner::FIssuedTask
 		{
 		public:
-			FLoadMeshRomTask( const FScheduledOp& InOp, int32 InRomIndex)
+			FLoadMeshRomTask( const FScheduledOp& InOp, uint32 InRomIndex)
 				: FIssuedTask(InOp)
 			{
 				RomIndex = InRomIndex;
@@ -272,7 +272,7 @@ namespace  mu
 			virtual bool Complete(CodeRunner*) override;
 
 		private:
-			int32 RomIndex = -1;
+			uint32 RomIndex = 0;
 		};
 
 		class FLoadExtensionDataTask : public CodeRunner::FIssuedTask

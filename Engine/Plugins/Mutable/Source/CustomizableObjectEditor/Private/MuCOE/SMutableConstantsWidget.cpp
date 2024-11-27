@@ -1213,7 +1213,15 @@ void SMutableConstantsWidget::LoadConstantMeshes()
 {
 	check (MutableProgramPtr);
 	
-	const int32 ConstantsCount = MutableProgramPtr->ConstantMeshes.Num();
+	TArray<TSharedPtr<const mu::FMesh>> AllMeshes;
+	AllMeshes.Reserve(MutableProgramPtr->ConstantMeshesPermanent.Num() + MutableProgramPtr->ConstantMeshesStreamed.Num() );
+	AllMeshes.Append(MutableProgramPtr->ConstantMeshesPermanent);
+	for (const TPair<uint32, TSharedPtr<const mu::FMesh>>& Entry : MutableProgramPtr->ConstantMeshesStreamed)
+	{
+		AllMeshes.Add(Entry.Value);
+	}
+
+	const int32 ConstantsCount = AllMeshes.Num();
 	if (ConstantMeshElements)
 	{
 		ConstantMeshElements->Empty(ConstantsCount);
@@ -1229,7 +1237,7 @@ void SMutableConstantsWidget::LoadConstantMeshes()
 	for (int32 MeshIndex = 0; MeshIndex < ConstantsCount; MeshIndex++)
 	{
 		TSharedPtr< FMutableConstantMeshElement> ConstantMeshElement = MakeShared<FMutableConstantMeshElement>();
-		ConstantMeshElement->MeshPtr = MutableProgramPtr->ConstantMeshes[MeshIndex].Value;
+		ConstantMeshElement->MeshPtr = AllMeshes[MeshIndex];
 		ConstantMeshElement->IndexOnSourceVector = MeshIndex;
 
 		// Actual core disk size would be:

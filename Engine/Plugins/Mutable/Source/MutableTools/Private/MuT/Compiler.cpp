@@ -494,7 +494,7 @@ namespace mu
 		Program.ConstantImageLODsPermanent.Shrink();
 		Program.ConstantImageLODIndices.Shrink();
 		Program.ConstantImages.Shrink();
-		Program.ConstantMeshes.Shrink();
+		Program.ConstantMeshesPermanent.Shrink();
 		Program.ConstantStrings.Shrink();
 		Program.ConstantSkeletons.Shrink();
 		Program.ConstantPhysicsBodies.Shrink();
@@ -553,14 +553,14 @@ namespace mu
 		uint64 NumHighResBytes = 0;
 
 		// Maximum number of roms
-		int32 MaxRomCount = Program.ConstantImageLODsPermanent.Num() + Program.ConstantMeshes.Num();
+		int32 MaxRomCount = Program.ConstantImageLODsPermanent.Num() + Program.ConstantMeshesPermanent.Num();
 		Program.Roms.Reserve(MaxRomCount);
 
 		TSet<uint32> UsedIds;
 		UsedIds.Reserve(MaxRomCount);
 
 		TArray<FRomData> RomDatas;
-		RomDatas.SetNumZeroed(FMath::Max(Program.ConstantImageLODsPermanent.Num(), Program.ConstantMeshes.Num()));
+		RomDatas.SetNumZeroed(FMath::Max(Program.ConstantImageLODsPermanent.Num(), Program.ConstantMeshesPermanent.Num()));
 
 		// Images
 		{
@@ -574,12 +574,12 @@ namespace mu
 			ParallelFor(AllMips.Num(),
 				[EmbeddedDataBytesLimit, &Program, &AllMips, &RomDatas](uint32 MipIndex)
 				{
-					TSharedPtr<const FImage>& ResData = AllMips[MipIndex];
+					TSharedPtr<const FImage>& Resource = AllMips[MipIndex];
 
 					// Serialize to find out final size of this rom
 					FOutputSizeStream SizeStream;
 					FOutputArchive MemoryArch(&SizeStream);
-					FImage::Serialise(ResData.Get(), MemoryArch);
+					FImage::Serialise(Resource.Get(), MemoryArch);
 
 
 					FRomData& RomData = RomDatas[MipIndex];
@@ -595,7 +595,6 @@ namespace mu
 					// RomData.ResourceIndex will be filled below when we split in permanent and streamable
 					// RomData.Flags will be filled below
 
-					const FImage* Resource = ResData.Get();
 					uint64 FullHash = CityHash64(reinterpret_cast<const char*>(Resource->GetLODData(0)), Resource->GetLODDataSize(0));
 					RomData.Id = GetTypeHash(FullHash);
 				});
@@ -662,6 +661,11 @@ namespace mu
 
 			// Split the data in permanent and streamable and assign final FConstantResourceIndex
 			{
+				MUTABLE_CPUPROFILER_SCOPE(GenerateRoms_ImageSplit);
+
+				TArray<FConstantResourceIndex> IndexPerMip;
+				IndexPerMip.SetNumUninitialized(AllMips.Num());
+
 				for (int32 MipIndex = 0; MipIndex < AllMips.Num(); ++MipIndex)
 				{
 					FRomData& RomData = RomDatas[MipIndex];
@@ -676,7 +680,7 @@ namespace mu
 						uint32 RomIndex = Program.Roms.Num();
 						check(RomIndex < 0x7fffffff);
 
-						RomData.ResourceIndex = { RomIndex, 1 };
+						IndexPerMip[MipIndex] = {RomIndex, 1};
 						Program.ConstantImageLODsStreamed.Add(RomIndex, AllMips[MipIndex]);
 
 						Program.Roms.Add(RomData);
@@ -685,7 +689,7 @@ namespace mu
 					{
 						uint32 Index = uint32(Program.ConstantImageLODsPermanent.Num());
 						check(Index < 0x7fffffff);
-						RomData.ResourceIndex = { Index, 0 };
+						IndexPerMip[MipIndex] = { Index, 0 };
 						Program.ConstantImageLODsPermanent.Add(AllMips[MipIndex]);
 
 						NumEmbedded++;
@@ -696,31 +700,36 @@ namespace mu
 				for (int32 Index = 0; Index < Program.ConstantImageLODIndices.Num(); ++Index)
 				{
 					int32 RomDataIndex = Program.ConstantImageLODIndices[Index].Index;
-					Program.ConstantImageLODIndices[Index] = RomDatas[RomDataIndex].ResourceIndex;
+					Program.ConstantImageLODIndices[Index] = IndexPerMip[RomDataIndex];
 				}
 			}
 		}
 
 		// Meshes
+		TArray<TSharedPtr<const FMesh>> AllMeshes = MoveTemp(Program.ConstantMeshesPermanent);
+		Program.ConstantMeshesPermanent = {};
+		Program.ConstantMeshesPermanent.Reserve(AllMeshes.Num());
+
+		// Meshes indices will be remapped as they are classified between streamed and permanent
+		TArray<uint32> OldToNewMeshIndex;
+		OldToNewMeshIndex.SetNumUninitialized(AllMeshes.Num());
+
 		FMemory::Memzero( RomDatas.GetData(), RomDatas.GetAllocatedSize() );
 		{
 			MUTABLE_CPUPROFILER_SCOPE(GenerateRoms_MeshIds);
 
-			ParallelFor(Program.ConstantMeshes.Num(),
-				[EmbeddedDataBytesLimit, &Program, &RomDatas](uint32 ResourceIndex)
+			ParallelFor(AllMeshes.Num(),
+				[EmbeddedDataBytesLimit, &AllMeshes , &Program, &RomDatas](uint32 ResourceIndex)
 				{
-					TPair<int32, TSharedPtr<const FMesh>>& ResData = Program.ConstantMeshes[ResourceIndex];
-
-					// This shouldn't have been serialised with rom support before.
-					check(ResData.Key < 0);
+					TSharedPtr<const FMesh>& ResData = AllMeshes[ResourceIndex];
 
 					// Serialize to memory, to find out final size of this rom
-					const FMesh* Resource = ResData.Value.Get();
+					const FMesh* Resource = ResData.Get();
 					int32 ApproximateSize = Resource->GetDataSize();
 
 					FOutputMemoryStream MemStream(ApproximateSize + 64 * 1024);
 					FOutputArchive MemoryArch(&MemStream);
-					FMesh::Serialise(ResData.Value.Get(), MemoryArch);
+					FMesh::Serialise(ResData.Get(), MemoryArch);
 
 					FRomData& RomData = RomDatas[ResourceIndex];
 					RomData.ResourceType = DT_MESH;
@@ -732,7 +741,8 @@ namespace mu
 						return;
 					}
 
-					RomData.ResourceIndex = { ResourceIndex, 1 };
+					// RomData.ResourceIndex will be filled below when we split in permanent and streamable
+					// RomData.Flags will be filled below
 
 					// Ensure that the Id is unique
 					uint64 FullHash = CityHash64(reinterpret_cast<const char*>(MemStream.GetBuffer()), MemStream.GetBufferSize());
@@ -740,31 +750,57 @@ namespace mu
 				});
 		}
 
+		// Split the data in permanent and streamable and assign final FConstantResourceIndex
 		{
-			MUTABLE_CPUPROFILER_SCOPE(GenerateRoms_MeshIdsUnique);
+			MUTABLE_CPUPROFILER_SCOPE(GenerateRoms_MeshSplit);
 
-			for (int32 ResourceIndex = 0; ResourceIndex < Program.ConstantMeshes.Num(); ++ResourceIndex)
+			for (int32 MeshIndex = 0; MeshIndex < AllMeshes.Num(); ++MeshIndex)
 			{
-				FRomData& RomData = RomDatas[ResourceIndex];
-				RomData.SourceId = AdditionalData.SourceMeshPerConstant[ResourceIndex].SourceId;
+				FRomData& RomData = RomDatas[MeshIndex];
+				RomData.SourceId = AdditionalData.SourceMeshPerConstant[MeshIndex].SourceId;
 
-				// If the resource uses less memory than the threshold, don't save it in a separate rom.
-				if (int32(RomData.Size) <= EmbeddedDataBytesLimit)
+				FConstantResourceIndex ResourceIndex;
+
+				if (RomData.Size > EmbeddedDataBytesLimit)
 				{
+					NumRoms++;
+					NumRomsBytes += RomData.Size;
+
+					// Ensure that the Id is unique
+					EnsureUniqueRomId(UsedIds, RomData.Id);
+
+					uint32 RomIndex = Program.Roms.Num();
+					check(RomIndex < 0x7fffffff);
+
+					ResourceIndex = { RomIndex, 1 };
+					Program.ConstantMeshesStreamed.Add(RomIndex, AllMeshes[MeshIndex]);
+
+					Program.Roms.Add(RomData);
+				}
+				else
+				{
+					uint32 Index = uint32(Program.ConstantMeshesPermanent.Num());
+					check(Index < 0x7fffffff);
+					ResourceIndex = { Index, 0 };
+					Program.ConstantMeshesPermanent.Add(AllMeshes[MeshIndex]);
+
 					NumEmbedded++;
 					NumEmbeddedBytes += RomData.Size;
-					continue;
 				}
-				NumRoms++;
-				NumRomsBytes += RomData.Size;
 
-				// Ensure that the Id is unique
-				EnsureUniqueRomId(UsedIds, RomData.Id);
+				OldToNewMeshIndex[MeshIndex] = *reinterpret_cast<const uint32*>(&ResourceIndex);
+			}
+		}
 
-				int32 RomIndex = Program.Roms.Add(RomData);
-
-				TPair<int32, TSharedPtr<const FMesh>>& ResData = Program.ConstantMeshes[ResourceIndex];
-				ResData.Key = RomIndex;
+		// Remap mesh constant references in bytecode
+		for (int32 OpIndex=0; OpIndex<Program.OpAddress.Num(); ++OpIndex)
+		{
+			EOpType Type = Program.GetOpType(OpIndex);
+			if (Type == EOpType::ME_CONSTANT)
+			{
+				OP::ResourceConstantArgs Args = Program.GetOpArgs<OP::ResourceConstantArgs>(OpIndex);
+				Args.value = OldToNewMeshIndex[Args.value];
+				Program.SetOpArgs<OP::ResourceConstantArgs>(OpIndex, Args);
 			}
 		}
 
