@@ -410,11 +410,38 @@ public:
 	template<typename FArg UE_REQUIRES(!std::is_same_v<T, FArg>)>
 	explicit TMatrix(const TMatrix<FArg>& From)
 	{
-		// TODO: SIMD this?
+#if PLATFORM_ENABLE_VECTORINTRINSICS
+		const FArg* RESTRICT Src = &(From.M[0][0]);
+		T* RESTRICT Dest = &(M[0][0]);
+
+		// Load src
+		TVectorRegisterType<FArg> SrcRow0 = VectorLoad(&Src[0]);
+		TVectorRegisterType<FArg> SrcRow1 = VectorLoad(&Src[4]);
+		TVectorRegisterType<FArg> SrcRow2 = VectorLoad(&Src[8]);
+		TVectorRegisterType<FArg> SrcRow3 = VectorLoad(&Src[12]);
+
+		// Coerce and store
+		if constexpr (std::is_same_v<T, float>)
+		{
+			VectorStore(MakeVectorRegisterFloatFromDouble(SrcRow0), &Dest[0]);
+			VectorStore(MakeVectorRegisterFloatFromDouble(SrcRow1), &Dest[4]);
+			VectorStore(MakeVectorRegisterFloatFromDouble(SrcRow2), &Dest[8]);
+			VectorStore(MakeVectorRegisterFloatFromDouble(SrcRow3), &Dest[12]);
+		}
+		else
+		{
+			VectorStore(TVectorRegisterType<T>(SrcRow0), &Dest[0]);
+			VectorStore(TVectorRegisterType<T>(SrcRow1), &Dest[4]);
+			VectorStore(TVectorRegisterType<T>(SrcRow2), &Dest[8]);
+			VectorStore(TVectorRegisterType<T>(SrcRow3), &Dest[12]);
+		}
+#else
 		M[0][0] = (T)From.M[0][0]; M[0][1] = (T)From.M[0][1]; M[0][2] = (T)From.M[0][2]; M[0][3] = (T)From.M[0][3];
 		M[1][0] = (T)From.M[1][0]; M[1][1] = (T)From.M[1][1]; M[1][2] = (T)From.M[1][2]; M[1][3] = (T)From.M[1][3];
 		M[2][0] = (T)From.M[2][0]; M[2][1] = (T)From.M[2][1]; M[2][2] = (T)From.M[2][2]; M[2][3] = (T)From.M[2][3];
 		M[3][0] = (T)From.M[3][0]; M[3][1] = (T)From.M[3][1]; M[3][2] = (T)From.M[3][2]; M[3][3] = (T)From.M[3][3];
+#endif
+
 		DiagnosticCheckNaN();
 	}
 

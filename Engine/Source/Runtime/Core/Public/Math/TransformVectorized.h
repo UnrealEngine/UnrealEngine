@@ -1277,7 +1277,17 @@ private:
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST) && WITH_EDITORONLY_DATA
 		// Make sure Rotation is normalized when we turn it into a matrix.
 		check( IsRotationNormalized() );
-#endif		
+#endif
+
+		TransformVectorRegister One;
+		if constexpr (std::is_same_v<T, double>)
+		{
+			One = VectorOneDouble();
+		}
+		else
+		{
+			One = VectorOne();
+		}
 
 		const TransformVectorRegister MyRotation = Rotation; // Load from persistent value, to avoid repeated loads.
 		const TransformVectorRegister RotationX2Y2Z2 = VectorAdd(MyRotation, MyRotation);	// x2, y2, z2
@@ -1290,7 +1300,7 @@ private:
 		const TransformVectorRegister yy2_xx2_xx2 = VectorSwizzle(RotationXX2YY2ZZ2, 1, 0, 0, 0);
 		const TransformVectorRegister zz2_zz2_yy2 = VectorSwizzle(RotationXX2YY2ZZ2, 2, 2, 1, 0);
 		const TransformVectorRegister DiagonalSum = VectorAdd(yy2_xx2_xx2, zz2_zz2_yy2);
-		const TransformVectorRegister Diagonals = VectorSubtract(VectorOne(), DiagonalSum);
+		const TransformVectorRegister Diagonals = VectorSubtract(One, DiagonalSum);
 		OutDiagonals = VectorMultiply(Diagonals, Scale3D);
 
 		// Grouping the non-diagonal elements in the rotation block by operations:
