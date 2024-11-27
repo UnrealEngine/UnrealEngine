@@ -43,7 +43,9 @@ public:
 		bool bDynamicCreate = false;
 		bool bValid = true;
 	};
-	void AddDataStreamDefinition(const TCHAR* StreamName, const TCHAR* ClassPath, const FAddDataStreamDefinitionParams& Params = FAddDataStreamDefinitionParams());
+
+	void AddDataStreamDefinition(const TCHAR* StreamName, const TCHAR* ClassPath, const FAddDataStreamDefinitionParams& Params);
+	void AddDataStreamDefinition(const TCHAR* StreamName, const TCHAR* ClassPath) { AddDataStreamDefinition(StreamName, ClassPath, FAddDataStreamDefinitionParams()); }
 	void FixupDefinitions() { DataStreamDefinitions->FixupDefinitions(); }
 
 protected:
