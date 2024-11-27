@@ -299,6 +299,15 @@ public:
 	bool IsCoMAxisFixedInComponentSpace(const int32 BodyIndex, const EAxis::Type InAxis) const;
 	void SetCoMAxisFixedInComponentSpace(const int32 BodyIndex, const EAxis::Type InAxis, const bool bValue);
 
+	// Calculate a Center of Mass nudge (offset) for a given body that will locate that body's CoM at the supplied position in world space.
+	FVector CalculateCoMNudgeForWorldSpacePosition(const int32 BodyIndex, const FVector& CoMPositionWorldSpace) const;
+
+	// Make a copy of the current component space CoM position from each selected physics body - called before a change in physics body transform
+	void RecordSelectedBodiesCoM();
+	
+	// Update the CoM nudge for each selected physics body - called after a change in physics body transform.
+	void UpdateSelectedBodiesCoM();
+
 private:
 	/** Initializes a constraint setup */
 	void InitConstraintSetup(UPhysicsConstraintTemplate* ConstraintSetup, int32 ChildBodyIndex, int32 ParentBodyIndex);

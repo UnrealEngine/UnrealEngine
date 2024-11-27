@@ -19,6 +19,35 @@
 
 #define LOCTEXT_NAMESPACE "PhysicsAssetBodyDetailsCustomization"
 
+// File Scope Utility Functions //
+
+void OnPhysicsTypePropertyChanged(TSharedPtr<IPropertyHandle> PropertyHandle, FPhysicsAssetEditorSharedData* const SharedData)
+{
+	if (SharedData)
+	{
+		SharedData->BroadcastHierarchyChanged(); // Refresh Skeleton Tree
+	}
+}
+
+void OnGeometryPropertyPreChange(TSharedPtr<IPropertyHandle> PropertyHandle, FPhysicsAssetEditorSharedData* const SharedData)
+{
+	if (SharedData)
+	{
+		SharedData->RecordSelectedBodiesCoM();
+	}
+}
+
+void OnGeometryPropertyChanged(TSharedPtr<IPropertyHandle> PropertyHandle, FPhysicsAssetEditorSharedData* const SharedData)
+{
+	if (SharedData)
+	{
+		SharedData->UpdateSelectedBodiesCoM();
+		SharedData->RefreshPhysicsAssetChange(SharedData->PhysicsAsset, false);
+	}
+}
+
+// class FPhysicsAssetEditorBodySetupDetailsCustomization //
+
 TSharedRef<IDetailCustomization> FPhysicsAssetEditorBodySetupDetailsCustomization::MakeInstance()
 {
 	return MakeShared<FPhysicsAssetEditorBodySetupDetailsCustomization>();
@@ -68,6 +97,21 @@ void FPhysicsAssetEditorBodySetupDetailsCustomization::CustomizeDetails(IDetailL
 	}
 	
 	FBodySetupDetails::CustomizeDetails(DetailLayout);
+
+	{
+		FPhysicsAssetEditorSharedData* const PhysicsAssetSharedData = SharedData;
+
+		if (TSharedPtr<IPropertyHandle> PropertyHandle = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UBodySetup, PhysicsType), UBodySetupCore::StaticClass()))
+		{
+			PropertyHandle->SetOnPropertyValueChanged(FSimpleDelegate::CreateLambda([PropertyHandle, PhysicsAssetSharedData]() { OnPhysicsTypePropertyChanged(PropertyHandle, PhysicsAssetSharedData); }));
+		}
+
+		if (TSharedPtr<IPropertyHandle> PropertyHandle = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UBodySetup, AggGeom)))
+		{
+			PropertyHandle->SetOnChildPropertyValuePreChange(FSimpleDelegate::CreateLambda([PropertyHandle, PhysicsAssetSharedData]() { OnGeometryPropertyPreChange(PropertyHandle, PhysicsAssetSharedData); }));
+			PropertyHandle->SetOnChildPropertyValueChanged(FSimpleDelegate::CreateLambda([PropertyHandle, PhysicsAssetSharedData]() { OnGeometryPropertyChanged(PropertyHandle, PhysicsAssetSharedData); }));
+		}
+	}
 }
 
 void FPhysicsAssetEditorBodySetupDetailsCustomization::CustomizeCoMNudge(IDetailLayoutBuilder& DetailBuilder, TSharedRef<IPropertyHandle> BodyInstanceHandler)

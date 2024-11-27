@@ -415,6 +415,66 @@ void FPhysicsAssetEditorSharedData::SetCoMAxisFixedInComponentSpace(const int32 
 	}
 }
 
+FVector FPhysicsAssetEditorSharedData::CalculateCoMNudgeForWorldSpacePosition(const int32 BodyIndex, const FVector& CoMPositionWorldSpace) const
+{
+	FVector	CalculatedCoMOffset = FVector::ZeroVector;
+
+	if (EditorSkelComp && EditorSkelComp->Bodies.IsValidIndex(BodyIndex))
+	{
+		if (FBodyInstance* const EditorBodyInstance = EditorSkelComp->Bodies[BodyIndex])
+		{
+			const int32 BoneIndex = EditorSkelComp->GetBoneIndex(PhysicsAsset->SkeletalBodySetups[BodyIndex]->BoneName);
+			const FTransform BoneTM = EditorSkelComp->GetBoneTransform(BoneIndex);
+			const FVector CoMWithoutNudge = EditorBodyInstance->GetMassSpaceLocal().GetTranslation() - EditorBodyInstance->COMNudge;
+			CalculatedCoMOffset = BoneTM.InverseTransformPosition(CoMPositionWorldSpace) - CoMWithoutNudge;
+		}
+	}
+
+	return CalculatedCoMOffset;
+}
+
+void FPhysicsAssetEditorSharedData::RecordSelectedBodiesCoM()
+{
+	if (EditorSkelComp)
+	{
+		for(FSelection& Body : SelectedBodies)
+		{
+			Body.CoMPosition = EditorSkelComp->Bodies[Body.Index]->GetCOMPosition();
+		}
+	}
+}
+
+void FPhysicsAssetEditorSharedData::UpdateSelectedBodiesCoM()
+{
+	TSet<int32> EncounteredBodyIndexs;
+
+	// Update CoM nudge to compensate for any change in body transform on any axis that is fixed in component space.
+	for (int32 i = 0; i < SelectedBodies.Num(); ++i)
+	{
+		FPhysicsAssetEditorSharedData::FSelection& SelectedObject = SelectedBodies[i];
+		const int32 BodyIndex = SelectedObject.Index;
+		FBodyInstance* const EditorBodyInstance = EditorSkelComp->Bodies[BodyIndex];
+
+		if (IsCoMAxisFixedInComponentSpace(BodyIndex, EAxis::X) || IsCoMAxisFixedInComponentSpace(BodyIndex, EAxis::Y) || IsCoMAxisFixedInComponentSpace(BodyIndex, EAxis::Z))
+		{
+			// Ensure we only update the CoM of each physics body once (SelectedBodies actually contains a list of selected primitives).
+			if (!EncounteredBodyIndexs.Contains(BodyIndex)) 
+			{
+				EncounteredBodyIndexs.Add(BodyIndex);
+				const FVector CoMOffset = EditorBodyInstance->COMNudge;
+				FVector	CalculatedCoMOffset = CalculateCoMNudgeForWorldSpacePosition(BodyIndex, SelectedObject.CoMPosition);
+
+				// Only apply lock to the specified Axis in bone space.
+				if (!IsCoMAxisFixedInComponentSpace(BodyIndex, EAxis::X)) { CalculatedCoMOffset.X = CoMOffset.X; }
+				if (!IsCoMAxisFixedInComponentSpace(BodyIndex, EAxis::Y)) { CalculatedCoMOffset.Y = CoMOffset.Y; }
+				if (!IsCoMAxisFixedInComponentSpace(BodyIndex, EAxis::Z)) { CalculatedCoMOffset.Z = CoMOffset.Z; }
+
+				PhysicsAsset->SkeletalBodySetups[BodyIndex]->DefaultInstance.COMNudge = CalculatedCoMOffset;
+			}
+		}
+	}
+}
+
 bool FPhysicsAssetEditorSharedData::ParseClipboard(UPhysicsAsset*& OutAsset, FString& OutObjectType, UObject*& OutObject)
 {
 	FString ClipboardContent;

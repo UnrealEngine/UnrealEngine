@@ -173,9 +173,9 @@ bool FPhysicsAssetEditorEditMode::HandleBeginTransform()
 			{
 				SharedData->PhysicsAsset->SkeletalBodySetups[SharedData->SelectedBodies[i].Index]->Modify();
 				SharedData->SelectedBodies[i].ManipulateTM = FTransform::Identity;
-				SharedData->SelectedBodies[i].CoMPosition = SharedData->EditorSkelComp->Bodies[SharedData->SelectedBodies[i].Index]->GetCOMPosition();
 			}
 
+			SharedData->RecordSelectedBodiesCoM();
 			SharedData->bManipulating = true;
 		}
 	
@@ -561,7 +561,7 @@ bool FPhysicsAssetEditorEditMode::InputDelta(FEditorViewportClient* InViewportCl
 					SelectedObject.CoMPosition += DragVec; // Use widget movement to update selected objects target worldspace location, then calculate the correct CoM nudge to position the world space CoM at this location when manipulation ends.
 
 					// Update CoM nudge value in body instance to ensure the values in the details panel update as the manipulator is moved in the viewport.
-					const FVector CalculatedCoMOffset = CalculateCoMNudgeForWorldSpacePosition(BodyIndex, SelectedObject.CoMPosition);
+					const FVector CalculatedCoMOffset = SharedData->CalculateCoMNudgeForWorldSpacePosition(BodyIndex, SelectedObject.CoMPosition);
 					SharedData->EditorSkelComp->Bodies[BodyIndex]->COMNudge = CalculatedCoMOffset;
 					SharedData->PhysicsAsset->SkeletalBodySetups[BodyIndex]->DefaultInstance.COMNudge = CalculatedCoMOffset;
 				}
@@ -1230,38 +1230,12 @@ void FPhysicsAssetEditorEditMode::UpdateCoM()
 {
 	if (SharedData->bShouldUpdatedSelectedCoMs) // < This calculation must be delayed by a frame s.t. changes to the physics state have been propagated to the physics bodies.
 	{
-		TSet<int32> EncounteredBodyIndexs;
-
-		for (int32 i = 0; i < SharedData->SelectedBodies.Num(); ++i)
-		{
-			FPhysicsAssetEditorSharedData::FSelection& SelectedObject = SharedData->SelectedBodies[i];
-			const int32 BodyIndex = SelectedObject.Index;
-			FBodyInstance* const EditorBodyInstance = SharedData->EditorSkelComp->Bodies[BodyIndex];
-
-			if (SharedData->IsCoMAxisFixedInComponentSpace(BodyIndex, EAxis::X) || SharedData->IsCoMAxisFixedInComponentSpace(BodyIndex, EAxis::Y) || SharedData->IsCoMAxisFixedInComponentSpace(BodyIndex, EAxis::Z))
-			{
-				if (!EncounteredBodyIndexs.Contains(BodyIndex)) // Ensure we only update the CoM of each physics body once (SelectedBodies actually contains a list of selected primitives).
-				{
-					EncounteredBodyIndexs.Add(BodyIndex);
-
-					const FVector CoMOffset = EditorBodyInstance->COMNudge;
-
-					FVector	CalculatedCoMOffset = CalculateCoMNudgeForWorldSpacePosition(BodyIndex, SelectedObject.CoMPosition);
-
-					// Only apply lock to the specified Axis in bone space.
-					if (!SharedData->IsCoMAxisFixedInComponentSpace(BodyIndex, EAxis::X)) { CalculatedCoMOffset.X = CoMOffset.X; }
-					if (!SharedData->IsCoMAxisFixedInComponentSpace(BodyIndex, EAxis::Y)) { CalculatedCoMOffset.Y = CoMOffset.Y; }
-					if (!SharedData->IsCoMAxisFixedInComponentSpace(BodyIndex, EAxis::Z)) { CalculatedCoMOffset.Z = CoMOffset.Z; }
-
-					SharedData->PhysicsAsset->SkeletalBodySetups[BodyIndex]->DefaultInstance.COMNudge = CalculatedCoMOffset;
-				}
-			}
-		}
-
+		SharedData->UpdateSelectedBodiesCoM();
+		
 		for (int32 i = 0; i < SharedData->SelectedCoMs.Num(); ++i)
 		{
 			FPhysicsAssetEditorSharedData::FSelection& SelectedObject = SharedData->SelectedCoMs[i];
-			const FVector CalculatedCoMOffset = CalculateCoMNudgeForWorldSpacePosition(SelectedObject.Index, SelectedObject.CoMPosition);
+			const FVector CalculatedCoMOffset = SharedData->CalculateCoMNudgeForWorldSpacePosition(SelectedObject.Index, SelectedObject.CoMPosition);
 			SharedData->PhysicsAsset->SkeletalBodySetups[SelectedObject.Index]->DefaultInstance.COMNudge = CalculatedCoMOffset;
 		}
 
@@ -1269,24 +1243,6 @@ void FPhysicsAssetEditorEditMode::UpdateCoM()
 
 		SharedData->bShouldUpdatedSelectedCoMs = false;
 	}
-}
-
-FVector FPhysicsAssetEditorEditMode::CalculateCoMNudgeForWorldSpacePosition(const int32 BodyIndex, const FVector& CoMPositionWorldSpace) const
-{
-	FVector	CalculatedCoMOffset = FVector::ZeroVector;
-
-	if (SharedData->EditorSkelComp->Bodies.IsValidIndex(BodyIndex))
-	{
-		if (FBodyInstance* const EditorBodyInstance = SharedData->EditorSkelComp->Bodies[BodyIndex])
-		{
-			const int32 BoneIndex = SharedData->EditorSkelComp->GetBoneIndex(SharedData->PhysicsAsset->SkeletalBodySetups[BodyIndex]->BoneName);
-			const FTransform BoneTM = SharedData->EditorSkelComp->GetBoneTransform(BoneIndex);
-			const FVector CoMWithoutNudge = EditorBodyInstance->GetMassSpaceLocal().GetTranslation() - EditorBodyInstance->COMNudge;
-			CalculatedCoMOffset = BoneTM.InverseTransformPosition(CoMPositionWorldSpace) - CoMWithoutNudge;
-		}
-	}
-
-	return CalculatedCoMOffset;
 }
 
 #undef LOCTEXT_NAMESPACE
