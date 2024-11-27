@@ -895,6 +895,16 @@ public:
 	SLATECORE_API const FFontData& GetFontDataForCodepoint( const FSlateFontInfo& InFontInfo, const UTF32CHAR InCodepoint, float& OutScalingFactor ) const;
 
 	/**
+	 * Returns true if the font to use from the typeface associated with the given codepoint is already loaded
+	 *
+	 * @param InFontInfo		A descriptor of the font to get the typeface for
+	 * @param InCodepoint		The codepoint to get the typeface associated with
+	 *
+	 * @return FontData is already loaded
+	 */
+	SLATECORE_API bool HasLoadedFontForCodepoint(const FSlateFontInfo& InFontInfo, const UTF32CHAR InCodepoint) const;
+
+	/**
 	 * Returns the height of the largest character in the font. 
 	 *
 	 * @param InFontInfo	A descriptor of the font to get character size for 

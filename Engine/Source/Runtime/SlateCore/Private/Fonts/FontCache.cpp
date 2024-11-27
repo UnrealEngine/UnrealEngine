@@ -1591,6 +1591,11 @@ const FFontData& FSlateFontCache::GetFontDataForCodepoint( const FSlateFontInfo&
 	return CompositeFontCache->GetFontDataForCodepoint(InFontInfo, InCodepoint, OutScalingFactor);
 }
 
+bool FSlateFontCache::HasLoadedFontForCodepoint(const FSlateFontInfo& InFontInfo, const UTF32CHAR InCodepoint) const
+{
+	return CompositeFontCache->HasLoadedFontForCodepoint(InFontInfo, InCodepoint);
+}
+
 uint16 FSlateFontCache::GetMaxCharacterHeight( const FSlateFontInfo& InFontInfo, float FontScale ) const
 {
 	return FontRenderer->GetMaxHeight(InFontInfo, FontScale);

@@ -214,6 +214,9 @@ public:
 	/** Get the font data to use for the given font info and codepoint */
 	const FFontData& GetFontDataForCodepoint(const FSlateFontInfo& InFontInfo, const UTF32CHAR InCodepoint, float& OutScalingFactor);
 
+	/** Return true if the font data to use for the given font info and codepoint is already loaded */
+	bool HasLoadedFontForCodepoint(const FSlateFontInfo& InFontInfo, const UTF32CHAR InCodepoint);
+
 	/** Gets or loads a FreeType font face */
 	TSharedPtr<FFreeTypeFace> GetFontFace(const FFontData& InFontData);
 

@@ -301,6 +301,86 @@ const FFontData& FCompositeFontCache::GetDefaultFontData(const FSlateFontInfo& I
 	return DummyFontData;
 }
 
+bool FCompositeFontCache::HasLoadedFontForCodepoint (const FSlateFontInfo& InFontInfo, const UTF32CHAR InCodepoint)
+{
+	const FCompositeFont* const ResolvedCompositeFont = InFontInfo.GetCompositeFont();
+	const FCachedTypefaceData* const CachedDefaultTypefaceData = GetDefaultCachedTypeface(ResolvedCompositeFont);
+	const FCachedTypefaceData* const CachedTypefaceData = GetCachedTypefaceForCodepoint(ResolvedCompositeFont, InCodepoint);
+	if (!CachedTypefaceData)
+	{
+		return false;
+	}
+
+	auto IsFontValidAndNotLoading = [this](const FFontData* InFoundFontData)
+	{
+		if (!InFoundFontData)
+		{
+			return false;
+		}
+
+		// if this font supports the codepoint and it's not in loading state, we are good, no need for further tests
+		TSharedPtr<FFreeTypeFace> FaceAndMemory = FontFaceMap.FindRef(*InFoundFontData);
+		if (FaceAndMemory.IsValid() && FaceAndMemory->IsFaceValid() && !FaceAndMemory->IsFaceLoading())
+		{
+			return true;
+		}
+
+		return false;
+	};
+
+	auto FontDataMightSupportCodepoint = [this, InCodepoint, &IsFontValidAndNotLoading](const FFontData* InFoundFontData)
+	{
+		if (!InFoundFontData)
+		{
+			return false;
+		}
+
+		if (!IsFontValidAndNotLoading(InFoundFontData))
+		{
+			// Font not loaded; assume it can render the codepoint
+			return true;
+		}
+
+		return DoesFontDataSupportCodepoint(*InFoundFontData, InCodepoint);
+	};
+
+	// Check the preferred typeface for the font
+	const FFontData* FoundFontData = CachedTypefaceData->GetFontData(InFontInfo.TypefaceFontName);
+	if (!FoundFontData)
+	{
+		// if we can't find a font, return immediately false
+		return false;
+	}
+
+	if (FontDataMightSupportCodepoint(FoundFontData))
+	{
+		return true;
+	}
+
+	// Failing that, try and find a font by the attributes of the default font with the given name
+	if (CachedTypefaceData && CachedTypefaceData != CachedDefaultTypefaceData)
+	{
+		if (const FFontData* const FoundDefaultFontData = CachedDefaultTypefaceData->GetFontData(InFontInfo.TypefaceFontName))
+		{
+			const TSet<FName>& DefaultFontAttributes = GetFontAttributes(*FoundDefaultFontData);
+			FoundFontData = GetBestMatchFontForAttributes(CachedTypefaceData, DefaultFontAttributes);
+			if (FontDataMightSupportCodepoint(FoundFontData))
+			{
+				return true;
+			}
+		}
+	}
+
+	// if we are still try, try the primary font
+	FoundFontData = CachedTypefaceData->GetPrimaryFontData();
+	if (FontDataMightSupportCodepoint(FoundFontData))
+	{
+		return true;
+	}
+
+	return false;
+}
+
 const FFontData& FCompositeFontCache::GetFontDataForCodepoint(const FSlateFontInfo& InFontInfo, const UTF32CHAR InCodepoint, float& OutScalingFactor)
 {
 	static const FFontData DummyFontData;
