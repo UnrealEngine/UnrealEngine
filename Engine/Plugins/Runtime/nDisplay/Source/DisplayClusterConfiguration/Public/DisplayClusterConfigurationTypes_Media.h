@@ -156,6 +156,8 @@ public:
 };
 
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 /*
  * Media output group (ICVFX, Tiled)
  */
@@ -173,11 +175,16 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Media")
 	TArray<FDisplayClusterConfigurationMediaUniformTileOutput> Tiles;
 
+#if WITH_EDITORONLY_DATA
+public:
 	/** Media output synchronization policy */
 	UE_DEPRECATED(5.6, "This property has been deprecated. Please refer new MediaOutputs property.")
 	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "This property has been deprecated. Synchronization policy is bound to the actual media outputs."))
 	TObjectPtr<UDisplayClusterMediaOutputSynchronizationPolicy> OutputSyncPolicy;
+#endif // WITH_EDITORONLY_DATA
 };
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 
 /*
