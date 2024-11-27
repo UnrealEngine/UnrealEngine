@@ -888,8 +888,13 @@ static void RenderLightingCacheWithLiveShading(
 		GroupCount.Z = FMath::DivideAndRoundUp(GroupCount.Z, FRenderLightingCacheWithLiveShadingCS::GetThreadGroupSize3D());
 
 		bool bUseAVSM = HeterogeneousVolumes::UseAdaptiveVolumetricShadowMapForSelfShadowing(HeterogeneousVolumeInterface->GetPrimitiveSceneProxy());
-		// Indirect lighting accumulation is coupled with directional light, because it doesn't voxel cull. It is assumed to exist and shadow.
-		int32 IndirectLightingMode = LightType == LightType_Directional ? static_cast<int32>(HeterogeneousVolumes::GetIndirectLightingMode()) : 0;
+
+		int32 IndirectLightingMode = 0;
+		if ((View.GetLumenTranslucencyGIVolume().Texture0 != nullptr) &&
+			(LightType == LightType_Directional))
+		{
+			IndirectLightingMode = static_cast<int32>(HeterogeneousVolumes::GetIndirectLightingMode());
+		}
 
 		FRenderLightingCacheWithLiveShadingCS::FPermutationDomain PermutationVector;
 		PermutationVector.Set<FRenderLightingCacheWithLiveShadingCS::FLightingCacheMode>(HeterogeneousVolumes::GetLightingCacheMode() - 1);
