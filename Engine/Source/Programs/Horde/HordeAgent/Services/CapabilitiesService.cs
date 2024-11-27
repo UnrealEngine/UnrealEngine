@@ -156,10 +156,11 @@ namespace HordeAgent.Services
 										}
 									case "NUMBEROFCORES" when property.Value is uint c: totalPhysicalCores += (int)c; break;
 									case "NUMBEROFENABLEDCORE" when property.Value is uint c: totalEnabledPhysicalCores += (int)c; break;
+									case "NUMBEROFLOGICALPROCESSORS" when property.Value is uint c: totalLogicalCores += (int)c; break;
 								}
 							}
 						}
-						
+
 						AddCpuInfo(capabilities, cpuNameToCount, totalLogicalCores, Math.Min(totalEnabledPhysicalCores, totalPhysicalCores));
 					}
 					
@@ -350,7 +351,13 @@ namespace HordeAgent.Services
 						capabilities.Properties.Add((cpuPackagesNode.InnerText != "1") ? $"CPU={cpuPackagesNode.InnerText} x {cpuTypeNode.InnerText} @ {cpuSpeedNode.InnerText}" : $"CPU={cpuTypeNode.InnerText} @ {cpuSpeedNode.InnerText}");
 					}
 
-					capabilities.Resources.Add(KnownResourceNames.LogicalCores, Environment.ProcessorCount);
+					int numLogicalCores = Environment.ProcessorCount;
+					if (_settings.CurrentValue.CpuCount is > 0)
+					{
+						numLogicalCores = Math.Min(numLogicalCores, _settings.CurrentValue.CpuCount.Value);
+					}
+					numLogicalCores = (int)(numLogicalCores * _settings.CurrentValue.CpuMultiplier);
+					capabilities.Resources.Add(KnownResourceNames.LogicalCores, numLogicalCores);
 
 					XmlNode? cpuCountNode = hardwareNode.SelectSingleNode("key[. = 'number_processors']/following-sibling::integer");
 					if (cpuCountNode != null)
@@ -543,12 +550,18 @@ namespace HordeAgent.Services
 			}
 		}
 
-		static void AddCpuInfo(RpcAgentCapabilities capabilities, Dictionary<string, int> nameToCount, int numLogicalCores, int numPhysicalCores)
+		void AddCpuInfo(RpcAgentCapabilities capabilities, Dictionary<string, int> nameToCount, int numLogicalCores, int numPhysicalCores)
 		{
 			if (nameToCount.Count > 0)
 			{
 				capabilities.Properties.Add("CPU=" + String.Join(", ", nameToCount.Select(x => (x.Value > 1) ? $"{x.Key} x {x.Value}" : x.Key)));
 			}
+
+			if (_settings.CurrentValue.CpuCount is > 0)
+			{
+				numLogicalCores = Math.Min(numLogicalCores, _settings.CurrentValue.CpuCount.Value);
+			}
+			numLogicalCores = (int)(numLogicalCores * _settings.CurrentValue.CpuMultiplier);
 
 			if (numLogicalCores > 0)
 			{

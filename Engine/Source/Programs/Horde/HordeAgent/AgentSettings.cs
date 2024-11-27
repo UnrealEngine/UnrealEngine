@@ -198,12 +198,12 @@ namespace HordeAgent
 		/// Maximum size of the bundle cache, in megabytes.
 		/// </summary>
 		public long BundleCacheSize { get; set; } = 1024;
-		
+
 		/// <summary>
 		/// Maximum number of logical CPU cores workloads should use
 		/// Currently this is only provided as a hint and requires leases to respect this value as it's set via an env variable (UE_HORDE_CPU_COUNT).
 		/// </summary>
-		public int CpuCount { get; set; } = Environment.ProcessorCount;
+		public int? CpuCount { get; set; } = null;
 		
 		/// <summary>
 		/// CPU core multiplier applied to CPU core count setting

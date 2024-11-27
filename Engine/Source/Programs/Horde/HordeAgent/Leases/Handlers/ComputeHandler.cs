@@ -84,7 +84,7 @@ namespace HordeAgent.Leases.Handlers
 						{
 							["UE_HORDE_SHARED_DIR"] = sharedDir.FullName,
 							["UE_HORDE_TERMINATION_SIGNAL_FILE"] = _settings.CurrentValue.GetTerminationSignalFile().FullName,
-							["UE_HORDE_CPU_COUNT"] = Convert.ToString(_settings.CurrentValue.CpuCount),
+							["UE_HORDE_CPU_COUNT"] = Convert.ToString(_settings.CurrentValue.CpuCount ?? Environment.ProcessorCount),
 							["UE_HORDE_CPU_MULTIPLIER"] = Convert.ToString(_settings.CurrentValue.CpuMultiplier, CultureInfo.InvariantCulture),
 						};
 						
