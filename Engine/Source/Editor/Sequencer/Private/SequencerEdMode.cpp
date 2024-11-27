@@ -288,6 +288,11 @@ TSharedPtr<ISequencer> FSequencerEdMode::GetFirstActiveSequencer() const
 
 bool FSequencerEdMode::StartTracking(FEditorViewportClient* InViewportClient, FViewport* InViewport)
 {
+	if (SelectabilityTool->IsSelectionLimited())
+	{
+		SelectabilityTool->StartTracking(InViewportClient, InViewport);
+	}
+
 	if (IsPressingMoveTimeSlider(InViewport))
 	{
 		TSharedPtr<FSequencer> ActiveSequencer;
@@ -320,8 +325,14 @@ bool FSequencerEdMode::StartTracking(FEditorViewportClient* InViewportClient, FV
 	}
 	return FEdMode::StartTracking(InViewportClient, InViewport);
 }
+
 bool FSequencerEdMode::EndTracking(FEditorViewportClient* InViewportClient, FViewport* InViewport)
 {
+	if (SelectabilityTool->IsSelectionLimited())
+	{
+		SelectabilityTool->EndTracking(InViewportClient, InViewport);
+	}
+
 	if (IsPressingMoveTimeSlider(InViewport))
 	{
 		return true;

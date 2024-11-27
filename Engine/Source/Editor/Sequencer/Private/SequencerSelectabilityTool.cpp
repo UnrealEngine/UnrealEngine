@@ -37,7 +37,7 @@ bool FSequencerSelectabilityTool::FrustumSelect(const FConvexVolume& InFrustum, 
 	// Need to check for a zero frustum since ComponentIsTouchingSelectionFrustum will return true, selecting everything, when this is the case
 	const bool bAreTopBottomMalformed = InFrustum.Planes[0].IsNearlyZero() && InFrustum.Planes[2].IsNearlyZero();
 	const bool bAreRightLeftMalformed = InFrustum.Planes[1].IsNearlyZero() && InFrustum.Planes[3].IsNearlyZero();
-	if (bAreTopBottomMalformed || bAreRightLeftMalformed)
+	if (bAreTopBottomMalformed || bAreRightLeftMalformed || InEditorViewportClient->IsInGameView())
 	{
 		return false;
 	}

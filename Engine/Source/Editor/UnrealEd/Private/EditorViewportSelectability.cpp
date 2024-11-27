@@ -5,9 +5,14 @@
 #include "Editor/EditorPerProjectUserSettings.h"
 #include "Elements/Framework/EngineElementsLibrary.h"
 #include "Elements/Framework/TypedElementRegistry.h"
+#include "Elements/Framework/TypedElementSelectionSet.h"
+#include "Elements/Interfaces/TypedElementObjectInterface.h"
 #include "Elements/Interfaces/TypedElementWorldInterface.h"
 #include "Engine/Canvas.h"
 #include "EngineUtils.h"
+#include "GameFramework/Actor.h"
+#include "GameFramework/Volume.h"
+#include "LevelEditorSubsystem.h"
 #include "LevelEditorViewport.h"
 #include "Math/Color.h"
 #include "ScopedTransaction.h"
@@ -317,7 +322,7 @@ bool FEditorViewportSelectability::SelectActorsByPredicate(UWorld* const InWorld
 
 bool FEditorViewportSelectability::IsActorSelectableClass(const AActor& InActor)
 {
-	const bool bInvalidClass = InActor.IsA<AWorldSettings>() || InActor.IsA<ABrush>();
+	const bool bInvalidClass = InActor.IsA<AWorldSettings>();
 	return !bInvalidClass;
 }
 
@@ -354,52 +359,6 @@ TTypedElement<ITypedElementWorldInterface> FEditorViewportSelectability::GetType
 	}
 
 	return TypedElementRegistry->GetElement<ITypedElementWorldInterface>(ActorElementHandle);
-}
-
-bool FEditorViewportSelectability::DoesActorIntersectBox(const AActor& InActor, const FBox& InBox, FEditorViewportClient* const InEditorViewportClient, const bool bInUseStrictSelection)
-{
-	if (InActor.IsHiddenEd() || !IsActorSelectableClass(InActor))
-	{
-		return false;
-	}
-
-	if (GCurrentLevelEditingViewportClient
-		&& InEditorViewportClient == GCurrentLevelEditingViewportClient
-		&& IsActorInLevelHiddenLayer(InActor, GCurrentLevelEditingViewportClient))
-	{
-		return false;
-	}
-
-	const TTypedElement<ITypedElementWorldInterface> WorldActorElement = GetTypedWorldElementFromActor(InActor);
-	if (!WorldActorElement)
-	{
-		return false;
-	}
-
-	return WorldActorElement.IsElementInBox(InBox, bInUseStrictSelection);
-}
-
-bool FEditorViewportSelectability::DoesActorIntersectFrustum(const AActor& InActor, const FConvexVolume& InFrustum, FEditorViewportClient* const InEditorViewportClient, const bool bInUseStrictSelection)
-{
-	if (InActor.IsHiddenEd() || !IsActorSelectableClass(InActor))
-	{
-		return false;
-	}
-
-	if (GCurrentLevelEditingViewportClient
-		&& InEditorViewportClient == GCurrentLevelEditingViewportClient
-		&& IsActorInLevelHiddenLayer(InActor, GCurrentLevelEditingViewportClient))
-	{
-		return false;
-	}
-
-	const TTypedElement<ITypedElementWorldInterface> WorldActorElement = GetTypedWorldElementFromActor(InActor);
-	if (!WorldActorElement)
-	{
-		return false;
-	}
-
-	return WorldActorElement.IsElementInConvexVolume(InFrustum, bInUseStrictSelection);
 }
 
 bool FEditorViewportSelectability::GetCursorForHovered(EMouseCursor::Type& OutCursor) const
@@ -519,64 +478,257 @@ bool FEditorViewportSelectability::HandleClick(FEditorViewportClient* const InVi
 	return bNotSelectable;
 }
 
+void FEditorViewportSelectability::StartTracking(FEditorViewportClient* const InViewportClient, FViewport* const InViewport)
+{
+	FIntPoint MousePosition;
+	InViewport->GetMousePos(MousePosition);
+
+	DragStartPosition = FVector(MousePosition.X, MousePosition.Y, 0);
+	DragEndPosition = DragStartPosition;
+}
+
+void FEditorViewportSelectability::EndTracking(FEditorViewportClient* const InViewportClient, FViewport* const InViewport)
+{
+	FIntPoint MousePosition;
+	InViewport->GetMousePos(MousePosition);
+
+	DragEndPosition = FVector(MousePosition);
+
+	if (DragStartPosition.X > DragEndPosition.X)
+	{
+		Swap(DragStartPosition.X, DragEndPosition.X);
+	}
+	if (DragStartPosition.Y > DragEndPosition.Y)
+	{
+		Swap(DragStartPosition.Y, DragEndPosition.Y);
+	}
+
+	// Extend the endpoint of the rect to get the actual line
+	const int32 MinX = UE::LWC::FloatToIntCastChecked<int32>(FMath::Max<double>(0.0, DragStartPosition.X));
+	const int32 MinY = UE::LWC::FloatToIntCastChecked<int32>(FMath::Max<double>(0.0, DragStartPosition.Y));
+	const FIntPoint ViewportSize = InViewport->GetSizeXY();
+	const int32 MaxX = FMath::Min(ViewportSize.X, FMath::TruncToInt32(DragEndPosition.X + 1.0));
+	const int32 MaxY = FMath::Min(ViewportSize.Y, FMath::TruncToInt32(DragEndPosition.Y + 1.0));
+
+	const FIntPoint Min { MinX, MinY };
+	const FIntPoint Max { MaxX, MaxY };
+	DragSelectionRect = { Min, Max };
+}
+
 bool FEditorViewportSelectability::BoxSelectWorldActors(FBox& InBox, FEditorViewportClient* const InEditorViewportClient, const bool bInSelect)
 {
-	if (!InEditorViewportClient || InEditorViewportClient->IsInGameView())
+	if (!GEditor || !InEditorViewportClient || InEditorViewportClient->IsInGameView())
 	{
 		return false;
 	}
 
-	UWorld* const World = InEditorViewportClient->GetWorld();
-	if (!IsValid(World))
+	UTypedElementRegistry* const TypedElementRegistry = UTypedElementRegistry::GetInstance();
+	if (!ensure(TypedElementRegistry))
+	{
+		return false;
+	}
+
+	UTypedElementSelectionSet* const SelectionSet = GetLevelEditorSelectionSet();
+	if (!IsValid(SelectionSet))
 	{
 		return false;
 	}
 
 	const ULevelEditorViewportSettings* const LevelEditorViewportSettings = GetDefault<ULevelEditorViewportSettings>();
-	const bool bUseStrictSelection = IsValid(LevelEditorViewportSettings) ? LevelEditorViewportSettings->bStrictBoxSelection : false;
-
-	const auto Predicate = [this, &InBox, InEditorViewportClient, bUseStrictSelection](AActor* const InActor) -> bool
+	if (!IsValid(LevelEditorViewportSettings))
 	{
-		const bool bSelectable = IsObjectSelectableInViewport(InActor);
-		const bool bIntersects = DoesActorIntersectBox(*InActor, InBox, InEditorViewportClient, bUseStrictSelection);
-		return bSelectable && bIntersects;
+		return false;
+	}
+
+	SelectionSet->Modify();
+
+	const bool bUseStrictSelection = LevelEditorViewportSettings->bStrictBoxSelection;
+
+	FWorldSelectionElementArgs SelectionArgs
+	{
+		SelectionSet,
+		ETypedElementSelectionMethod::Primary,
+		FTypedElementSelectionOptions(),
+		&InEditorViewportClient->EngineShowFlags,
+		bUseStrictSelection,
+		false
 	};
+
+	TArray<FTypedElementHandle> ElementsToSelect;
+
+	auto AddToElementsToSelect = [this, SelectionSet, &ElementsToSelect](const FTypedElementHandle& InElement)
+	{
+		if (IsTypedElementSelectable(InElement))
+		{
+			ElementsToSelect.Add(SelectionSet->GetSelectionElement(InElement, ETypedElementSelectionMethod::Primary));
+		}
+	};
+
+	if (LevelEditorViewportSettings->bTransparentBoxSelection)
+	{
+		// Get a list of box-culled elements
+		for (FActorIterator It(InEditorViewportClient->GetWorld()); It; ++It)
+		{
+			AActor* const Actor = *It;
+			GetSelectionElements(Actor, [this, &InBox, &SelectionArgs, &AddToElementsToSelect]
+				(const TTypedElement<ITypedElementWorldInterface>& InWorldElement)
+				{
+					for (const FTypedElementHandle& Element : InWorldElement.GetSelectionElementsInBox(InBox, SelectionArgs))
+					{
+						AddToElementsToSelect(Element);
+					}
+				});
+		}
+	}
+	else
+	{
+		const FTypedElementListRef ElementList = TypedElementRegistry->CreateElementList();
+		InEditorViewportClient->Viewport->GetElementHandlesInRect(DragSelectionRect, ElementList);
+
+		if (bUseStrictSelection)
+		{
+			ElementList->ForEachElement<ITypedElementWorldInterface>([this, bUseStrictSelection, &InBox, &AddToElementsToSelect]
+				(const TTypedElement<ITypedElementWorldInterface>& InElement)
+				{
+					if (InElement.IsElementInBox(InBox, bUseStrictSelection))
+					{
+						AddToElementsToSelect(InElement);
+					}
+					return true;
+				});
+		}
+		else
+		{
+			ElementList->ForEachElementHandle([this, &AddToElementsToSelect]
+				(const FTypedElementHandle& InElement)
+				{
+					AddToElementsToSelect(InElement);
+					return true;
+				});
+		}
+	}
 
 	const bool bShiftDown = InEditorViewportClient->Viewport->KeyState(EKeys::LeftShift)
 		|| InEditorViewportClient->Viewport->KeyState(EKeys::RightShift);
 
-	SelectActorsByPredicate(World, bInSelect, !bShiftDown, Predicate);
+	if (!bShiftDown)
+	{
+		// If the user is selecting, but isn't hold down SHIFT, remove the previous selections
+		SelectionSet->SetSelection(MoveTemp(ElementsToSelect), FTypedElementSelectionOptions());
+	}
+	else
+	{
+		SelectionSet->SelectElements(MoveTemp(ElementsToSelect), FTypedElementSelectionOptions());
+	}
 
 	return true;
 }
 
 bool FEditorViewportSelectability::FrustumSelectWorldActors(const FConvexVolume& InFrustum, FEditorViewportClient* const InEditorViewportClient, const bool bInSelect)
 {
-	if (!InEditorViewportClient || InEditorViewportClient->IsInGameView())
+	if (!GEditor || !InEditorViewportClient || InEditorViewportClient->IsInGameView())
 	{
 		return false;
 	}
 
-	UWorld* const World = InEditorViewportClient->GetWorld();
-	if (!IsValid(World))
+	UTypedElementRegistry* const TypedElementRegistry = UTypedElementRegistry::GetInstance();
+	if (!ensure(TypedElementRegistry))
+	{
+		return false;
+	}
+
+	UTypedElementSelectionSet* const SelectionSet = GetLevelEditorSelectionSet();
+	if (!IsValid(SelectionSet))
 	{
 		return false;
 	}
 
 	const ULevelEditorViewportSettings* const LevelEditorViewportSettings = GetDefault<ULevelEditorViewportSettings>();
-	const bool bUseStrictSelection = IsValid(LevelEditorViewportSettings) ? LevelEditorViewportSettings->bStrictBoxSelection : false;
-
-	const auto Predicate = [this, &InFrustum, InEditorViewportClient, bUseStrictSelection](AActor* const InActor) -> bool
+	if (!IsValid(LevelEditorViewportSettings))
 	{
-		const bool bSelectable = IsObjectSelectableInViewport(InActor);
-		const bool bIntersects = DoesActorIntersectFrustum(*InActor, InFrustum, InEditorViewportClient, bUseStrictSelection);
-		return bSelectable && bIntersects;
+		return false;
+	}
+
+	SelectionSet->Modify();
+
+	const bool bUseStrictSelection = LevelEditorViewportSettings->bStrictBoxSelection;
+
+	FWorldSelectionElementArgs SelectionArgs
+	{
+		SelectionSet,
+		ETypedElementSelectionMethod::Primary,
+		FTypedElementSelectionOptions(),
+		&InEditorViewportClient->EngineShowFlags,
+		bUseStrictSelection,
+		false
 	};
+
+	TArray<FTypedElementHandle> ElementsToSelect;
+
+	auto AddToElementsToSelect = [this, SelectionSet, &ElementsToSelect](const FTypedElementHandle& InElement)
+	{
+		if (IsTypedElementSelectable(InElement))
+		{
+			ElementsToSelect.Add(SelectionSet->GetSelectionElement(InElement, ETypedElementSelectionMethod::Primary));
+		}
+	};
+
+	if (LevelEditorViewportSettings->bTransparentBoxSelection)
+	{
+		// Get a list of frustum-culled elements
+		for (FActorIterator It(InEditorViewportClient->GetWorld()); It; ++It)
+		{
+			AActor* Actor = *It;
+			GetSelectionElements(Actor, [this, &InFrustum, &SelectionArgs, &AddToElementsToSelect]
+				(const TTypedElement<ITypedElementWorldInterface>& InWorldElement)
+				{
+					for (const FTypedElementHandle& Element : InWorldElement.GetSelectionElementsInConvexVolume(InFrustum, SelectionArgs))
+					{
+						AddToElementsToSelect(Element);
+					}
+				});
+		}
+	}
+	else
+	{
+		const FTypedElementListRef ElementList = TypedElementRegistry->CreateElementList();
+		InEditorViewportClient->Viewport->GetElementHandlesInRect(DragSelectionRect, ElementList);
+
+		if (bUseStrictSelection)
+		{
+			ElementList->ForEachElement<ITypedElementWorldInterface>([this, bUseStrictSelection, &InFrustum, &AddToElementsToSelect]
+				(const TTypedElement<ITypedElementWorldInterface>& InElement)
+				{
+					if (InElement.IsElementInConvexVolume(InFrustum, bUseStrictSelection))
+					{
+						AddToElementsToSelect(InElement);
+					}
+					return true;
+				});
+		}
+		else
+		{
+			ElementList->ForEachElementHandle([this, &AddToElementsToSelect]
+				(const FTypedElementHandle& InElement)
+				{
+					AddToElementsToSelect(InElement);
+					return true;
+				});
+		}
+	}
 
 	const bool bShiftDown = InEditorViewportClient->Viewport->KeyState(EKeys::LeftShift)
 		|| InEditorViewportClient->Viewport->KeyState(EKeys::RightShift);
 
-	SelectActorsByPredicate(World, bInSelect, !bShiftDown, Predicate);
+	if (!bShiftDown)
+	{
+		// If the user is selecting, but isn't hold down SHIFT, remove the previous selections
+		SelectionSet->SetSelection(MoveTemp(ElementsToSelect), FTypedElementSelectionOptions());
+	}
+	else
+	{
+		SelectionSet->SelectElements(MoveTemp(ElementsToSelect), FTypedElementSelectionOptions());
+	}
 
 	return true;
 }
@@ -612,6 +764,98 @@ FText FEditorViewportSelectability::GetLimitedSelectionText(const TSharedPtr<FUI
 	}
 
 	return HelpText;
+}
+
+UTypedElementSelectionSet* FEditorViewportSelectability::GetLevelEditorSelectionSet()
+{
+	if (!ensure(GEditor))
+	{
+		return nullptr;
+	}
+
+	UTypedElementRegistry* const TypedElementRegistry = UTypedElementRegistry::GetInstance();
+	if (!ensure(TypedElementRegistry))
+	{
+		return nullptr;
+	}
+	
+	ULevelEditorSubsystem* const EditorSubsystem = GEditor->GetEditorSubsystem<ULevelEditorSubsystem>();
+	if (!ensure(IsValid(EditorSubsystem)))
+	{
+		return nullptr;
+	}
+
+	return EditorSubsystem->GetSelectionSet();
+}
+
+bool FEditorViewportSelectability::IsTypedElementSelectable(const FTypedElementHandle& InElementHandle) const
+{
+	UTypedElementRegistry* const TypedElementRegistry = UTypedElementRegistry::GetInstance();
+	if (!ensure(TypedElementRegistry))
+	{
+		return false;
+	}
+
+	ITypedElementObjectInterface* const ObjectInterface = TypedElementRegistry->GetElementInterface<ITypedElementObjectInterface>(InElementHandle);
+	if (!ObjectInterface)
+	{
+		return false;
+	}
+
+	UPrimitiveComponent* const PrimitiveComponent = ObjectInterface->GetObjectAs<UPrimitiveComponent>(InElementHandle);
+	if (!IsValid(PrimitiveComponent))
+	{
+		return false;
+	}
+
+	AActor* const Actor = PrimitiveComponent->GetOwner();
+	if (!IsValid(Actor))
+	{
+		return false;
+	}
+
+	if (Actor->IsHiddenEd() || !IsActorSelectableClass(*Actor))
+	{
+		return false;
+	}
+
+	if (GCurrentLevelEditingViewportClient && IsActorInLevelHiddenLayer(*Actor, GCurrentLevelEditingViewportClient))
+	{
+		return false;
+	}
+
+	return IsObjectSelectableInViewport(Actor);
+}
+
+void FEditorViewportSelectability::GetSelectionElements(AActor* const InActor, const TFunctionRef<void(const TTypedElement<ITypedElementWorldInterface>&)> InPredicate)
+{
+	if (!IsValid(InActor))
+	{
+		return;
+	}
+
+	if (InActor->IsA(AVolume::StaticClass()))
+	{
+		if (!GCurrentLevelEditingViewportClient
+			|| !GCurrentLevelEditingViewportClient->IsVolumeVisibleInViewport(*InActor))
+		{
+			return;
+		}
+	}
+
+	UTypedElementRegistry* const TypedElementRegistry = UTypedElementRegistry::GetInstance();
+	if (!ensure(TypedElementRegistry))
+	{
+		return;
+	}
+
+	if (const FTypedElementHandle ElementHandle = UEngineElementsLibrary::AcquireEditorActorElementHandle(InActor))
+	{
+		if (const TTypedElement<ITypedElementWorldInterface> WorldElement = TypedElementRegistry->GetElement<ITypedElementWorldInterface>(ElementHandle))
+		{
+			InPredicate(WorldElement);
+		}
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -16,7 +16,9 @@ class FLevelEditorViewportClient;
 class FUICommandInfo;
 class HHitProxy;
 class ITypedElementWorldInterface;
+class UTypedElementSelectionSet;
 struct FConvexVolume;
+struct FTypedElementHandle;
 struct FViewportClick;
 
 DECLARE_DELEGATE_RetVal(UWorld*, FOnGetWorld);
@@ -76,6 +78,9 @@ public:
 
 	bool HandleClick(FEditorViewportClient* const InViewportClient, HHitProxy* const InHitProxy, const FViewportClick& InClick);
 
+	void StartTracking(FEditorViewportClient* const InViewportClient, FViewport* const InViewport);
+	void EndTracking(FEditorViewportClient* const InViewportClient, FViewport* const InViewport);
+
 	/** Selects or deselects all actors in a level world that are inside a defined box. */
 	bool BoxSelectWorldActors(FBox& InBox, FEditorViewportClient* const InEditorViewportClient, const bool bInSelect);
 	/** Selects or deselects all actors in a level world that are inside a defined convex volume. */
@@ -87,9 +92,6 @@ protected:
 	static bool IsActorInLevelHiddenLayer(const AActor& InActor, FLevelEditorViewportClient* const InLevelEditorViewportClient);
 
 	static TTypedElement<ITypedElementWorldInterface> GetTypedWorldElementFromActor(const AActor& InActor);
-
-    static bool DoesActorIntersectBox(const AActor& InActor, const FBox& InBox, FEditorViewportClient* const InEditorViewportClient, const bool bInUseStrictSelection);
-    static bool DoesActorIntersectFrustum(const AActor& InActor, const FConvexVolume& InFrustum, FEditorViewportClient* const InEditorViewportClient, const bool bInUseStrictSelection);
 
 	/**
 	 * Selects or deselects actors in a world. If no actors are specified, uses all the actors in the level.
@@ -109,6 +111,12 @@ protected:
 	/** Updates an actors hovered state and visuals. */
 	void UpdateHoveredActorPrimitives(AActor* const InActor);
 
+	static UTypedElementSelectionSet* GetLevelEditorSelectionSet();
+
+	bool IsTypedElementSelectable(const FTypedElementHandle& InElementHandle) const;
+
+	void GetSelectionElements(AActor* const InActor, const TFunctionRef<void(const TTypedElement<ITypedElementWorldInterface>&)> InPredicate);
+
 	bool bSelectionLimited = false;
 
 	/** Hovered primitives and their last overlay color before we apply the hover overlay */
@@ -121,4 +129,8 @@ protected:
 
 	/** Delegate used to check if an object is selectable in the viewport */
 	FOnIsObjectSelectableInViewport OnIsObjectSelectableInViewportDelegate;
+
+	FVector DragStartPosition;
+	FVector DragEndPosition;
+	FIntRect DragSelectionRect;
 };
