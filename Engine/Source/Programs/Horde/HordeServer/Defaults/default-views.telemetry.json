@@ -101,6 +101,54 @@
 				{
 					"name": "Editor",
 					"charts": [
+
+						{
+							"name": "Build Load Time (75th Percentile)",
+							"metrics": [
+								{
+									"id": "core-loading-build-timetoedit-percentile",
+									"alias": "TimeToEdit",
+									"threshold": 120
+								},
+								{
+									"id": "core-loading-build-timetopie-percentile",
+									"alias": "TimeToPIE",
+									"threshold": 360
+								}
+							],
+							"graph": "indicator",
+							"max": 720
+						},
+						{
+							"name": "Build Load Time (Average)",
+							"metrics": [
+								{
+									"id": "core-loading-build-timetoedit",
+									"alias": "TimeToEdit",
+									"threshold": 120
+								},
+								{
+									"id": "core-loading-build-timetopie",
+									"alias": "TimeToPIE",
+									"threshold": 360
+								}
+							],
+							"graph": "indicator",
+							"max": 900
+						},
+						{
+							"name": "Build Loading Time (KPIs)",
+							"metrics": [
+								{
+									"id": "core-loading-build-timetoedit-kpi",
+									"alias": "TimeToEdit"
+								},
+								{
+									"id": "core-loading-build-timetopie-kpi",
+									"alias": "TimeToPIE"
+								}
+							]
+						},
 						{
 							"name": "User Load Time (75th Percentile)",
 							"metrics": [
@@ -123,7 +171,7 @@
 							"metrics": [
 								{
 									"id": "core-loading-user-timetoedit",
-									"alias": "TimeToPIE",
+									"alias": "TimeToEdit",
 									"threshold": 120
 								},
 								{
@@ -147,7 +195,8 @@
 									"alias": "TimeToPIE"
 								}
 							]
-						},
+						}
+						,
 						{
 							"name": "User Loading Count (Live)",
 							"display": "Value",
