@@ -5,7 +5,6 @@
 #include "CommonButtonBase.h"
 #include "Components/DynamicEntryBoxBase.h"
 #include "CommonInputTypeEnum.h"
-#include "Tickable.h"
 #include "CommonBoundActionBar.generated.h"
 
 class ICommonBoundActionButtonInterface;
@@ -20,7 +19,7 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE(FActionBarUpdated);
  * A box populated with current actions available per CommonUI's Input Handler.
  */
 UCLASS(Blueprintable, ClassGroup = UI, meta = (Category = "Common UI"))
-class COMMONUI_API UCommonBoundActionBar : public UDynamicEntryBoxBase, public FTickableGameObject
+class COMMONUI_API UCommonBoundActionBar : public UDynamicEntryBoxBase
 {
 	GENERATED_BODY()
 
@@ -28,15 +27,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = CommonBoundActionBar)
 	void SetDisplayOwningPlayerActionsOnly(bool bShouldOnlyDisplayOwningPlayerActions);
 
-	//~ FTickableGameObject Begin
-	virtual void Tick(float DeltaTime) override;
-	virtual ETickableTickType GetTickableTickType() const override;
-	virtual TStatId GetStatId() const override;
-	virtual bool IsTickableWhenPaused() const override;
-	//~ FTickableGameObject End
-
 protected:
-	virtual void BeginDestroy() override;
 	virtual void OnWidgetRebuilt() override;
 	virtual void SynchronizeProperties() override;
 	virtual void ReleaseSlateResources(bool bReleaseChildren) override;

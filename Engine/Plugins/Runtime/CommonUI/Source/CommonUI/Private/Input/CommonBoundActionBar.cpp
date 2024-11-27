@@ -37,37 +37,6 @@ void UCommonBoundActionBar::SetDisplayOwningPlayerActionsOnly(bool bShouldOnlyDi
 	}
 }
 
-void UCommonBoundActionBar::Tick(float DeltaTime)
-{
-	if (bIsRefreshQueued)
-	{
-		HandleDeferredDisplayUpdate();
-	}
-}
-
-ETickableTickType UCommonBoundActionBar::GetTickableTickType() const
-{
-	return (IsTemplate() ? ETickableTickType::Never : ETickableTickType::Always);
-}
-
-TStatId UCommonBoundActionBar::GetStatId() const
-{
-	RETURN_QUICK_DECLARE_CYCLE_STAT(UCommonBoundActionBar, STATGROUP_Tickables);
-}
-
-bool UCommonBoundActionBar::IsTickableWhenPaused() const
-{
-	return true;
-}
-
-void UCommonBoundActionBar::BeginDestroy()
-{
-	Super::BeginDestroy();
-
-	// Make sure the tick is completely disabled
-	SetTickableTickType(ETickableTickType::Never);
-}
-
 void UCommonBoundActionBar::OnWidgetRebuilt()
 {
 	Super::OnWidgetRebuilt();
@@ -136,7 +105,16 @@ void UCommonBoundActionBar::HandleBoundActionsUpdated(bool bFromOwningPlayer)
 {
 	if (bFromOwningPlayer || !bDisplayOwningPlayerActionsOnly)
 	{
-		bIsRefreshQueued = true;
+		if (!bIsRefreshQueued)
+		{
+			bIsRefreshQueued = true;
+
+			FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this, [this](float InDelta)
+			{
+				HandleDeferredDisplayUpdate();
+				return false;
+			}));
+		}
 	}
 }
 
@@ -360,7 +338,16 @@ void UCommonBoundActionBar::HandlePlayerAdded(int32 PlayerIdx)
 
 void UCommonBoundActionBar::HandledInputTypeUpdated(ECommonInputType InputType)
 {
-	bIsRefreshQueued = true;
+	if (!bIsRefreshQueued)
+	{
+		bIsRefreshQueued = true;
+
+		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this, [this](float InDelta)
+		{
+			HandleDeferredDisplayUpdate();
+			return false;
+		}));
+	}
 }
 
 void UCommonBoundActionBar::MonitorPlayerActions(const ULocalPlayer* NewPlayer)
