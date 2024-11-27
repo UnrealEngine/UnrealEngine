@@ -62,6 +62,7 @@ namespace RegistryKeyExistsCustomAction
 			var tools2022 = CheckSolidworksInstalledSub(session, "SOLIDWORKS 2022", "SOLIDWORKS2022INSTALLED");
 			var tools2023 = CheckSolidworksInstalledSub(session, "SOLIDWORKS 2023", "SOLIDWORKS2023INSTALLED");
 			var tools2024 = CheckSolidworksInstalledSub(session, "SOLIDWORKS 2024", "SOLIDWORKS2024INSTALLED");
+			var tools2025 = CheckSolidworksInstalledSub(session, "SOLIDWORKS 2025", "SOLIDWORKS2025INSTALLED");
 			// SOLIDWORKSTOOLSPATH is unused(not installing solidworkstools.dll anymore)
 			// if (!string.IsNullOrEmpty(tools2022))
 			// 	session["SOLIDWORKSTOOLSPATH"] = tools2022;
