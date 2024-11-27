@@ -49,6 +49,11 @@ TTuple<UE::Interchange::FAssetImportResultPtr, UE::Interchange::FSceneImportResu
 	UE::Interchange::FScopedSourceData ScopedSourceData(SourceFileToReimport.FilePath);
 
 	FImportAssetParameters Params;
+	Params.OverridePipelines.Reserve(PipelineStack.Num());
+	for (TObjectPtr<UInterchangePipelineBase> Pipeline : PipelineStack)
+	{
+		Params.OverridePipelines.Add(Pipeline);
+	}
 	Params.bIsAutomated = true;
 	Params.ReimportAsset = AssetToReimport;
 

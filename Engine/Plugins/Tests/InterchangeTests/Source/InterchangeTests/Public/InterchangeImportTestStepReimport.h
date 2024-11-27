@@ -7,8 +7,8 @@
 #include "Templates/SubclassOf.h"
 #include "InterchangeImportTestStepReimport.generated.h"
 
+class UInterchangePipelineBase;
 struct FInterchangeTestFunction;
-
 
 UCLASS(BlueprintType, Meta = (DisplayName = "Reimport a file"))
 class INTERCHANGETESTS_API UInterchangeImportTestStepReimport : public UInterchangeImportTestStepBase
@@ -20,6 +20,10 @@ public:
 	/** The source file to import (path relative to the json script). */
 	UPROPERTY(EditAnywhere, Category = General)
 	FFilePath SourceFileToReimport;
+
+	/** The pipeline stack to use when re-importing (an empty array will use the original import pipelines) */
+	UPROPERTY(EditAnywhere, Instanced, Category = General)
+	TArray<TObjectPtr<UInterchangePipelineBase>> PipelineStack;
 
 	/** The type of the asset to reimport. If only one such asset was imported, this is unambiguous. */
 	UPROPERTY(EditAnywhere, Category = General)
