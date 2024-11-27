@@ -63,7 +63,12 @@ IMPLEMENT_MODULE(FRendererModule, Renderer);
 static int32 bFlushRenderTargetsOnWorldCleanup = 1;
 FAutoConsoleVariableRef CVarFlushRenderTargetsOnWorldCleanup(TEXT("r.bFlushRenderTargetsOnWorldCleanup"), bFlushRenderTargetsOnWorldCleanup, TEXT(""));
 
-
+static int32 bBindTileMeshDrawingDummyRenderTarget = 0;
+static FAutoConsoleVariableRef CVarBindTileMeshDrawingDummyRenderTarget(
+	TEXT("r.DrawTileMesh.DummyRT"),
+	bBindTileMeshDrawingDummyRenderTarget,
+	TEXT("Enable binding of a dummy render target for tile mesh drawing to workaround driver bugs.")
+);
 
 void FRendererModule::StartupModule()
 {
@@ -401,12 +406,18 @@ void FRendererModule::DrawTileMesh(FCanvasRenderContext& RenderContext, FMeshPas
 		PassParameters->InstanceCullingDrawParams.InstanceCulling = FInstanceCullingContext::CreateDummyInstanceCullingUniformBuffer(GraphBuilder);
 		PassParameters->ReflectionCapture = EmptyReflectionCaptureUniformBuffer;
 
-		if (ShadingPath == EShadingPath::Mobile && MobileRequiresSceneDepthAux(ViewFamily->GetShaderPlatform()))
+		// FORT-702555, FORT-819709 It is done to workaround a GLES driver bug on old Adreno 6xx drivers.
+		if (IsAndroidOpenGLESPlatform(ViewFamily->GetShaderPlatform()) && bBindTileMeshDrawingDummyRenderTarget)
 		{
+			// Unfortunately, this unused render-target should match the size of actually
+			// used one to be GL spec conformant. It states the following:
+			// "If the attachment sizes are not all identical, the results of rendering are de-
+			// fined only within the largest area that can fit in all of the attachments."
+			// Hence, this fix hogs some memory.
 			FSceneTexturesConfig& Config = ViewFamily->SceneTexturesConfig;
-			FRDGTextureDesc DepthAuxDesc = FRDGTextureDesc::Create2D(Config.Extent, PF_R16F, FClearValueBinding(FLinearColor::Transparent), TexCreate_RenderTargetable | TexCreate_ShaderResource | TexCreate_InputAttachmentRead);
-			FRDGTextureRef DepthAux = GraphBuilder.CreateTexture(DepthAuxDesc, TEXT("SceneDepthAux"));
-			PassParameters->RenderTargets[1] = FRenderTargetBinding(DepthAux, ERenderTargetLoadAction::EClear);
+			FRDGTextureDesc RenderTargetDesc = FRDGTextureDesc::Create2D(Config.Extent, PF_R16F, FClearValueBinding(FLinearColor::Transparent), TexCreate_RenderTargetable | TexCreate_ShaderResource | TexCreate_InputAttachmentRead);
+			FRDGTextureRef DummyRenderTarget = GraphBuilder.CreateTexture(RenderTargetDesc, TEXT("DummyTileMeshRT"));
+			PassParameters->RenderTargets[1] = FRenderTargetBinding(DummyRenderTarget, ERenderTargetLoadAction::ENoAction);
 		}
 
 		// Disable parallel setup tasks since we are only processing one mesh (not worth the task launch cost).
