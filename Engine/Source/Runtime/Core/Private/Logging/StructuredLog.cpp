@@ -385,12 +385,6 @@ FLogTemplate* FLogTemplate::CreateLocalized(const TCHAR* TextNamespace, const TC
 {
 	using namespace Logging::Private;
 
-	// Disallow escape sequences and argument modifiers.
-	// These are inconsistent with non-localized format strings and are disallowed for now.
-	constexpr FAsciiSet Invalid("`|");
-	checkf(FAsciiSet::HasNone(Format, Invalid),
-		TEXT("Log format does not currently allow escapes (`) or argument modifiers (|). [[%s]]"), Format);
-
 	FTextFormat TextFormat(FText::AsLocalizable_Advanced(TextNamespace, TextKey, Format));
 
 	const bool bFindFields = !!Fields;
