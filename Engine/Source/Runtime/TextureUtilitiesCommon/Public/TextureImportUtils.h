@@ -12,8 +12,8 @@ namespace UE::TextureUtilitiesCommon
 	 *
 	 * @return true if the image was converted
 	 */
-	template<typename TImageClass>
-	TEXTUREUTILITIESCOMMON_API bool AutoDetectAndChangeGrayScale(TImageClass& Image);
+	template<typename ImageClassType>
+	TEXTUREUTILITIESCOMMON_API bool AutoDetectAndChangeGrayScale(ImageClassType& Image);
 
 	/**
 	 * For PNG texture importing, this ensures that any pixels with an alpha value of zero have an RGB

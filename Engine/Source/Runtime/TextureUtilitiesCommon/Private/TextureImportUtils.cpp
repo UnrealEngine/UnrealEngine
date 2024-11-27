@@ -12,8 +12,8 @@ namespace UE
 {
 	namespace TextureUtilitiesCommon
 	{
-		template<typename TImageClass>
-		bool AutoDetectAndChangeGrayScale(TImageClass& Image)
+		template<typename ImageClassType>
+		bool AutoDetectAndChangeGrayScale(ImageClassType& Image)
 		{
 			if (Image.Format != ERawImageFormat::BGRA8)
 			{
