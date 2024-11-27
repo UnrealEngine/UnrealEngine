@@ -13667,6 +13667,7 @@ static EMaterialCommonBasis GetMaterialCommonBasis(EMaterialPositionTransformSou
 		MCB_World,						// TRANSFORMPOSSOURCE_World
 		MCB_PeriodicWorld,				// TRANSFORMPOSSOURCE_PeriodicWorld
 		MCB_TranslatedWorld,			// TRANSFORMPOSSOURCE_TranslatedWorld
+		MCB_FirstPerson,				// TRANSFORMPOSSOURCE_FirstPersonTranslatedWorld
 		MCB_View,						// TRANSFORMPOSSOURCE_View
 		MCB_Camera,						// TRANSFORMPOSSOURCE_Camera
 		MCB_MeshParticle,				// TRANSFORMPOSSOURCE_Particle
@@ -13689,20 +13690,22 @@ int32 UMaterialExpressionTransformPosition::Compile(class FMaterialCompiler* Com
 
 	if (TransformSourceType == TRANSFORMPOSSOURCE_PeriodicWorld || TransformType == TRANSFORMPOSSOURCE_PeriodicWorld)
 	{
-		if (PeriodicWorldTileSize.GetTracedInput().Expression)
-		{
-			Parameters.PeriodicWorldTileSizeIndex = PeriodicWorldTileSize.Compile(Compiler);
-		}
-		else
-		{
-			Parameters.PeriodicWorldTileSizeIndex = Compiler->Constant(ConstPeriodicWorldTileSize);
-		}
+		Parameters.PeriodicWorldTileSizeIndex = PeriodicWorldTileSize.IsConnected() ? PeriodicWorldTileSize.Compile(Compiler) : Compiler->Constant(ConstPeriodicWorldTileSize);
+	}
+	if (TransformSourceType == TRANSFORMPOSSOURCE_FirstPersonTranslatedWorld || TransformType == TRANSFORMPOSSOURCE_FirstPersonTranslatedWorld)
+	{
+		Parameters.FirstPersonInterpolationAlphaIndex = FirstPersonInterpolationAlpha.IsConnected() ? FirstPersonInterpolationAlpha.Compile(Compiler) : Compiler->Constant(ConstFirstPersonInterpolationAlpha);
 	}
 	
 	const auto TransformSourceBasis = GetMaterialCommonBasis(TransformSourceType);
 	const auto TransformDestBasis = GetMaterialCommonBasis(TransformType);
 
 	return Compiler->TransformPosition(TransformSourceBasis, TransformDestBasis, Parameters, VecInputIdx);
+}
+
+void UMaterialExpressionTransformPosition::GetConnectorToolTip(int32 InputIndex, int32 OutputIndex, TArray<FString>& OutToolTip)
+{
+	Super::GetConnectorToolTip(GetAbsoluteInputIndex(InputIndex), OutputIndex, OutToolTip);
 }
 
 void UMaterialExpressionTransformPosition::GetCaption(TArray<FString>& OutCaptions) const
@@ -13744,6 +13747,10 @@ FExpressionInput* UMaterialExpressionTransformPosition::GetInput(int32 InputInde
 	{
 		IF_INPUT_RETURN(PeriodicWorldTileSize);
 	}
+	if (bUsesFirstPersonInterpolationAlpha)
+	{
+		IF_INPUT_RETURN(FirstPersonInterpolationAlpha);
+	}
 
 	return nullptr;
 }
@@ -13757,6 +13764,10 @@ FName UMaterialExpressionTransformPosition::GetInputName(int32 InputIndex) const
 	{
 		return TEXT("Periodic World Tile Size");
 	}
+	else if (FoundInput == &FirstPersonInterpolationAlpha)
+	{
+		return TEXT("First Person Interpolation Alpha");
+	}
 
 	return Super::GetInputName(InputIndex);
 }
@@ -13769,6 +13780,7 @@ void UMaterialExpressionTransformPosition::PostEditChangeProperty(struct FProper
 		PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(ThisClass, TransformType))
 	{
 		bUsesPeriodicWorldPosition = TransformSourceType == TRANSFORMPOSSOURCE_PeriodicWorld || TransformType == TRANSFORMPOSSOURCE_PeriodicWorld;
+		bUsesFirstPersonInterpolationAlpha = TransformSourceType == TRANSFORMPOSSOURCE_FirstPersonTranslatedWorld || TransformType == TRANSFORMPOSSOURCE_FirstPersonTranslatedWorld;
 		if (GraphNode)
 		{
 			GraphNode->ReconstructNode();
@@ -13778,6 +13790,22 @@ void UMaterialExpressionTransformPosition::PostEditChangeProperty(struct FProper
 	// Need to update expression properties before super call (which triggers recompile)
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 }
+
+#define IF_INPUT_RETURN(Value) if(!InputIndex) return (Value); --InputIndex
+int32 UMaterialExpressionTransformPosition::GetAbsoluteInputIndex(int32 InputIndex)
+{
+	IF_INPUT_RETURN(0);
+	if (bUsesPeriodicWorldPosition)
+	{
+		IF_INPUT_RETURN(1);
+	}
+	if (bUsesFirstPersonInterpolationAlpha)
+	{
+		IF_INPUT_RETURN(2);
+	}
+	return INDEX_NONE;
+}
+#undef IF_INPUT_RETURN
 #endif // WITH_EDITOR
 
 ///////////////////////////////////////////////////////////////////////////////

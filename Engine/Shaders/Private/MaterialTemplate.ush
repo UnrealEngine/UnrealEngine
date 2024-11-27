@@ -3794,6 +3794,20 @@ bool IsFirstPerson(FMaterialPixelParameters Parameters)
 	return IsFirstPerson_FromFlags(GetPrimitiveData(Parameters).Flags);
 }
 
+float3 TransformToFirstPerson(float3 TranslatedWorldPosition, float FirstPersonInterpolationAlpha)
+{
+	const float3 FirstPersonPosition = mul(TranslatedWorldPosition, (float3x3)ResolvedView.FirstPersonTransform);
+	const float3 InterpolatedPosition = lerp(TranslatedWorldPosition, FirstPersonPosition, FirstPersonInterpolationAlpha);
+	return InterpolatedPosition;
+}
+
+float3 TransformToPreviousFirstPerson(float3 TranslatedWorldPosition, float FirstPersonInterpolationAlpha)
+{
+	const float3 FirstPersonPosition = mul(TranslatedWorldPosition, (float3x3)ResolvedView.PrevFirstPersonTransform);
+	const float3 InterpolatedPosition = lerp(TranslatedWorldPosition, FirstPersonPosition, FirstPersonInterpolationAlpha);
+	return InterpolatedPosition;
+}
+
 #if SUPPORT_FIRST_PERSON_RENDERING
 
 float GetMaterialFirstPersonInterpolationAlpha(FMaterialVertexParameters Parameters)
@@ -3863,10 +3877,9 @@ float3 GetMaterialWorldPositionOffset(FMaterialVertexParameters Parameters)
 	BRANCH
 	if (IsFirstPerson(Parameters))
 	{
-		const float3 FirstPersonPosition = mul(Parameters.WorldPosition + WPO, (float3x3)ResolvedView.FirstPersonTransform);
-		const float3 FirstPersonWPO = FirstPersonPosition - Parameters.WorldPosition;
 		const float LerpAlpha = GetMaterialFirstPersonInterpolationAlpha(Parameters);
-		WPO = lerp(WPO, FirstPersonWPO, LerpAlpha);
+		const float3 FirstPersonPosition = TransformToFirstPerson(Parameters.WorldPosition + WPO, LerpAlpha);
+		WPO = FirstPersonPosition - Parameters.WorldPosition;
 	}
 #endif // SUPPORT_FIRST_PERSON_RENDERING
 	return WPO;
@@ -3892,10 +3905,9 @@ float3 GetMaterialPreviousWorldPositionOffset(FMaterialVertexParameters Paramete
 	BRANCH
 	if (IsFirstPerson(Parameters))
 	{
-		const float3 FirstPersonPosition = mul(Parameters.WorldPosition + WPO, (float3x3)ResolvedView.PrevFirstPersonTransform);
-		const float3 FirstPersonWPO = FirstPersonPosition - Parameters.WorldPosition;
 		const float LerpAlpha = GetMaterialPreviousFirstPersonInterpolationAlpha(Parameters);
-		WPO = lerp(WPO, FirstPersonWPO, LerpAlpha);
+		const float3 FirstPersonPosition = TransformToPreviousFirstPerson(Parameters.WorldPosition + WPO, LerpAlpha);
+		WPO = FirstPersonPosition - Parameters.WorldPosition;
 	}
 #endif // SUPPORT_FIRST_PERSON_RENDERING
 	return WPO;

@@ -30,6 +30,9 @@ enum EMaterialPositionTransformSource : int
 	/** Translated world space, i.e. world space rotation and scale but with a position relative to the camera */
 	TRANSFORMPOSSOURCE_TranslatedWorld  UMETA(DisplayName="Camera Relative World Space"),
 
+	/** First person "space", which can be thought of as a transform that is applied to a position in translated world space. */
+	TRANSFORMPOSSOURCE_FirstPersonTranslatedWorld  UMETA(DisplayName = "First Person Space (Camera Relative World Space)"),
+
 	/** View space (differs from camera space in the shadow passes) */
 	TRANSFORMPOSSOURCE_View  UMETA(DisplayName="View Space"),
 
@@ -55,7 +58,7 @@ class UMaterialExpressionTransformPosition : public UMaterialExpression
 	FExpressionInput Input;
 
 	/** source format of the position that will be transformed */
-	UPROPERTY(EditAnywhere, Category=MaterialExpressionTransformPosition, meta=(DisplayName = "Source", ShowAsInputPin = "Advanced"))
+	UPROPERTY(EditAnywhere, Category=MaterialExpressionTransformPosition, meta=(DisplayName = "Source", ShowAsInputPin = "Advanced", InvalidEnumValues="TRANSFORMPOSSOURCE_FirstPersonTranslatedWorld"))
 	TEnumAsByte<enum EMaterialPositionTransformSource> TransformSourceType;
 
 	/** type of transform to apply to the input expression */
@@ -66,13 +69,24 @@ class UMaterialExpressionTransformPosition : public UMaterialExpression
 	UPROPERTY(meta=(DisplayName = "Periodic World Tile Size", ToolTip = "Distance the camera can move before the world origin is moved", RequiredInput = "false"))
 	FExpressionInput PeriodicWorldTileSize;
 
+	/** Interpolates between translated world space and first person space. Valid range is [0, 1], from translated world space to first person space. */
+	UPROPERTY(meta = (DisplayName = "First Person Interpolation Alpha", ToolTip = "Interpolates between world space and first person space. Valid range is [0, 1], from world space to first person space. Defaults to 'ConstFirstPersonInterpolationAlpha' if not specified.", RequiredInput = "false"))
+	FExpressionInput FirstPersonInterpolationAlpha;
+
 	/** only used if PeriodicWorldTileSize is not hooked up */
-	UPROPERTY(EditAnywhere, Category=MaterialExpressionTransformPosition, meta=(DisplayName = "Periodic World Tile Size", RequiredInput="false", ClampMin=0.0001, UIMax=524288.0, OverridingInputProperty = "PeriodicWorldTileSize", EditCondition=bUsesPeriodicWorldPosition, EditConditionHides))
+	UPROPERTY(EditAnywhere, Category=MaterialExpressionTransformPosition, meta=(DisplayName = "Periodic World Tile Size", ClampMin=0.0001, UIMax=524288.0, OverridingInputProperty = "PeriodicWorldTileSize", EditCondition=bUsesPeriodicWorldPosition, EditConditionHides, HideEditConditionToggle))
 	float ConstPeriodicWorldTileSize = 32.0;
+
+	/** Only used if FirstPersonInterpolationAlpha is not hooked up. Interpolates between translated world space and first person space. Valid range is [0, 1], from translated world space to first person space. */
+	UPROPERTY(EditAnywhere, Category=MaterialExpressionTransformPosition, meta=(DisplayName = "First Person Interpolation Alpha", UIMin = 0.0f, UIMax = 1.0f, ClampMin = 0.0f, ClampMax = 1.0f, OverridingInputProperty = "FirstPersonInterpolationAlpha", EditCondition = bUsesFirstPersonInterpolationAlpha, EditConditionHides, HideEditConditionToggle))
+	float ConstFirstPersonInterpolationAlpha = 1.0f;
 
 private:
 	UPROPERTY()
 	bool bUsesPeriodicWorldPosition = false;
+	
+	UPROPERTY()
+	bool bUsesFirstPersonInterpolationAlpha = false;
 
 public:
 
@@ -80,6 +94,7 @@ public:
 #if WITH_EDITOR
 	virtual bool GenerateHLSLExpression(FMaterialHLSLGenerator& Generator, UE::HLSLTree::FScope& Scope, int32 OutputIndex, UE::HLSLTree::FExpression const*& OutExpression) const override;
 	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
+	virtual void GetConnectorToolTip(int32 InputIndex, int32 OutputIndex, TArray<FString>& OutToolTip) override;
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 	virtual TArrayView<FExpressionInput*> GetInputsView() override;
 	virtual FExpressionInput* GetInput(int32 InputIndex) override;
@@ -87,5 +102,8 @@ public:
 	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 	//~ End UMaterialExpression Interface
+
+private:
+	int32 GetAbsoluteInputIndex(int32 InputIndex);
 };
 

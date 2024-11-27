@@ -83,8 +83,11 @@ enum ESubstrateMaterialExportContext : uint8
 /** Additional parameters used in TransformPosition / TransformVector. */
 struct FTransformParameters
 {
-	/** Code index for the scale of the tiles used in Periodic World Space */
-	int PeriodicWorldTileSizeIndex = INDEX_NONE;
+	/** Code index for the scale of the tiles used in Periodic World Space. */
+	int32 PeriodicWorldTileSizeIndex = INDEX_NONE;
+
+	/** Code index for the interpolation alpha value used in First Person Space. */
+	int32 FirstPersonInterpolationAlphaIndex = INDEX_NONE;
 };
 
 /** 

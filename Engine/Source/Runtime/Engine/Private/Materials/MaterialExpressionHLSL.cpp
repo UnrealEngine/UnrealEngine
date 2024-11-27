@@ -3834,6 +3834,7 @@ bool UMaterialExpressionTransformPosition::GenerateHLSLExpression(FMaterialHLSLG
 		MCB_World,						// TRANSFORMPOSSOURCE_World
 		MCB_MAX,						// No match for TRANSFORMPOSSOURCE_PeriodicWorld
 		MCB_TranslatedWorld,			// TRANSFORMPOSSOURCE_TranslatedWorld
+		MCB_MAX,						// No match for TRANSFORMPOSSOURCE_FirstPersonTranslatedWorld
 		MCB_View,						// TRANSFORMPOSSOURCE_View
 		MCB_Camera,						// TRANSFORMPOSSOURCE_Camera
 		MCB_MeshParticle,				// TRANSFORMPOSSOURCE_Particle
@@ -3865,6 +3866,10 @@ bool UMaterialExpressionTransformPosition::GenerateHLSLExpression(FMaterialHLSLG
 			OutExpression = TransformToPeriodicWorldPosition(Generator.GetTree(), kTable[TransformSourceType], PeriodicWorldTileSizeExpression, ExpressionInput);
 			return true;
 		}
+	}
+	else if (TransformSourceType == TRANSFORMPOSSOURCE_FirstPersonTranslatedWorld || TransformType == TRANSFORMPOSSOURCE_FirstPersonTranslatedWorld)
+	{
+		return false; // TODO: Support transforming to FirstPerson? HLSLTree is not used at all at the moment and might be removed in the future.
 	}
 	else
 	{

@@ -10851,6 +10851,11 @@ int32 FHLSLMaterialTranslator::TransformBase(EMaterialCommonBasis SourceCoordBas
 		{
 			return Errorf(TEXT("Tangent basis not available for position transformations"));
 		}
+
+		if (SourceCoordBasis == MCB_FirstPerson && DestCoordBasis != MCB_FirstPerson)
+		{
+			return Errorf(TEXT("Transforming from First Person Space is not supported"));
+		}
 		
 		// Construct float3(0,0,x) out of the input if it is a scalar
 		// This way artists can plug in a scalar and it will be treated as height, or a vector displacement
@@ -10904,7 +10909,7 @@ int32 FHLSLMaterialTranslator::TransformBase(EMaterialCommonBasis SourceCoordBas
 					CodeDerivStr = MultiplyTranslatedMatrix(TEXT("<A>"), TEXT("Get<PREV>LocalToWorldDF(Parameters)"), 0, bCompilingPreviousFrame);
 				}
 			}
-			else if (DestCoordBasis == MCB_PeriodicWorld)
+			else if (DestCoordBasis == MCB_PeriodicWorld || DestCoordBasis == MCB_FirstPerson)
 			{
 				IntermediaryBasis = MCB_TranslatedWorld;
 			}
@@ -10978,6 +10983,17 @@ int32 FHLSLMaterialTranslator::TransformBase(EMaterialCommonBasis SourceCoordBas
 				int32 PeriodicWorldOrigin = CalculatePeriodicWorldPositionOrigin(Parameters.PeriodicWorldTileSizeIndex);
 				CodeStr = FString::Printf(TEXT("(<A> - (%s))"), *GetParameterCode(PeriodicWorldOrigin));
 				CodeDerivStr = TEXT("<A>");
+			}
+			else if (DestCoordBasis == MCB_FirstPerson)
+			{
+				if (Parameters.FirstPersonInterpolationAlphaIndex == INDEX_NONE)
+				{
+					return Errorf(TEXT("Missing first person interpolation alpha"));
+				}
+				int32 LerpAlphaFloat1Index = ForceCast(Parameters.FirstPersonInterpolationAlphaIndex, MCT_Float1);
+				int32 LerpAlphaClampedIndex = Saturate(LerpAlphaFloat1Index);
+				CodeStr = FString::Printf(TEXT("TransformTo<PREVIOUS>FirstPerson(<A>, %s)"), *GetParameterCode(LerpAlphaClampedIndex));
+				CodeDerivStr = CodeStr; // The first person transform is actually a 3x3 matrix and can therefore be used for derivatives as well.
 			}
 			// else use MCB_World as intermediary basis
 			break;
@@ -11074,7 +11090,7 @@ int32 FHLSLMaterialTranslator::TransformBase(EMaterialCommonBasis SourceCoordBas
 				CodeDerivStr = MultiplyTranslatedMatrix(TEXT("<A>"), TEXT("Parameters.Particle.ParticleToWorld"), 0, bCompilingPreviousFrame);
 				bUsesParticleLocalToWorld = true;
 			}
-			else if (DestCoordBasis == MCB_PeriodicWorld)
+			else if (DestCoordBasis == MCB_PeriodicWorld || DestCoordBasis == MCB_FirstPerson)
 			{
 				IntermediaryBasis = MCB_TranslatedWorld;
 			}
@@ -11096,7 +11112,7 @@ int32 FHLSLMaterialTranslator::TransformBase(EMaterialCommonBasis SourceCoordBas
 				CodeDerivStr = MultiplyTranslatedMatrix(TEXT("<A>"), TEXT("Get<PREV>InstanceToWorldDF(Parameters)"), 0, bCompilingPreviousFrame);
 				bUsesInstanceLocalToWorldPS |= ShaderFrequency == SF_Pixel;
 			}
-			else if (DestCoordBasis == MCB_PeriodicWorld)
+			else if (DestCoordBasis == MCB_PeriodicWorld || DestCoordBasis == MCB_FirstPerson)
 			{
 				IntermediaryBasis = MCB_TranslatedWorld;
 			}
@@ -11118,6 +11134,11 @@ int32 FHLSLMaterialTranslator::TransformBase(EMaterialCommonBasis SourceCoordBas
 
 			// else use MCB_TranslatedWorld as intermediary basis
 			IntermediaryBasis = MCB_TranslatedWorld;
+			break;
+		}
+		case MCB_FirstPerson:
+		{
+			checkNoEntry(); // MCB_FirstPerson is not supported as a source basis. This should've been caught earlier in validation.
 			break;
 		}
 
