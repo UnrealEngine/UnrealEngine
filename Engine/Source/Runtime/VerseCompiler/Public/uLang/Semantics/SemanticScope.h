@@ -179,7 +179,7 @@ public:
     bool IsAuthoredByEpic() const;
 
     // Determines whether this scope can access Epic-internal definitions.
-    // This differs from IsEpicInternal by allowing packages with Scope=InternalUser to access epic-internal definitions.
+    // This differs from IsAuthoredByEpic by allowing packages with Scope=InternalUser to access epic-internal definitions.
     bool CanAccessEpicInternal() const;
 
 protected:
