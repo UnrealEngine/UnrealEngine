@@ -1519,6 +1519,7 @@ void UAnimBankMeshComponent::ClearInstances()
 #if WITH_EDITOR
 	SelectedInstances.Empty();
 #endif
+	InstanceDataManager.ClearInstances();
 }
 
 int32 UAnimBankMeshComponent::AddAnimBankItem(const FAnimBankItem& BankItem)

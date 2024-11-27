@@ -487,6 +487,21 @@ void FInstanceDataManager::PrimitiveTransformChanged()
 	MarkComponentRenderInstancesDirty();
 }
 
+void FInstanceDataManager::ClearInstances()
+{
+	if (GetState() == ETrackingState::Disabled)
+	{
+		return;
+	}
+	// Reset any instance allocations
+	Reset(0);
+	ValidInstanceIdMask.Empty();
+	IdSearchStartIndex = 0;
+	// reset the change tracking back to initial state
+	ClearChangeTracking();
+	MarkComponentRenderInstancesDirty();
+}
+
 bool FInstanceDataManager::HasAnyInstanceChanges() const
 {
 	return bAnyInstanceChange || bNumCustomDataChanged || AllChangedFlags.Packed != 0u || bTransformChangedAllInstances

@@ -110,6 +110,8 @@ public:
 
 	void PrimitiveTransformChanged();
 
+	void ClearInstances();
+
 	ENGINE_API bool HasAnyInstanceChanges() const;
 
 	/** 
