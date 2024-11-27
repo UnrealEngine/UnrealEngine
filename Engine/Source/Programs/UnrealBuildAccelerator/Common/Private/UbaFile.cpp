@@ -320,7 +320,7 @@ namespace uba
 	bool DeleteAllFiles(Logger& logger, const tchar* dir, bool deleteDir, u32* count)
 	{
 		bool success = true;
-		bool traverseRes = TraverseDir(logger, dir,
+		bool traverseRes = TraverseDir(logger, ToView(dir),
 			[&](const DirectoryEntry& e)
 			{
 				StringBuffer<> fullPath(dir);

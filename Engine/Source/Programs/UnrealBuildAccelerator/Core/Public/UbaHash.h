@@ -96,6 +96,7 @@ namespace uba
 	struct StringKeyHasher
 	{
 		StringKeyHasher();
+		void Update(const StringView& str);
 		void Update(const tchar* str, u64 strLen);
 		u64 hasher[1912 / sizeof(u64)];
 	};
@@ -176,26 +177,26 @@ namespace uba
 	};
 
 	#if UBA_DEBUG
-	inline void CheckPath(const tchar* fileName)
+	inline void CheckPath(const StringView& fileName)
 	{
-		auto pos = fileName;
+		auto pos = fileName.data;
 		tchar history[3] = { 0 };
 		while (tchar c = *pos++)
 		{
-			UBA_ASSERTF(!CaseInsensitiveFs || c < 'A' || c > 'Z', TC("Path is not valid (%s)"), fileName); // No upper case characters if case insensitive
-			UBA_ASSERTF(!(c == PathSeparator && history[0] == '.' && history[1] == PathSeparator) || (IsWindows && TStrstr(fileName, TC("\\\\.\\pipe"))), TC("Path is not valid (%s)"), fileName);  //  /./ not allowed
-			UBA_ASSERTF(!(c == PathSeparator && history[0] == '.' && history[1] == '.' && history[2] == PathSeparator), TC("Path is not valid (%s)"), fileName); // /../ not allowed
-			UBA_ASSERTF(c != NonPathSeparator, TC("Path is not valid (%s)"), fileName);
-			UBA_ASSERTF(c != PathSeparator || history[0] != PathSeparator || (IsWindows && TStrstr(fileName, TC("\\\\.\\pipe"))), TC("Path is not valid (%s)"), fileName); // Double backslash
+			UBA_ASSERTF(!CaseInsensitiveFs || c < 'A' || c > 'Z', TC("Path is not valid (%.*s)"), fileName.count, fileName.data); // No upper case characters if case insensitive
+			UBA_ASSERTF(!(c == PathSeparator && history[0] == '.' && history[1] == PathSeparator) || (IsWindows && fileName.Contains(TC("\\\\.\\pipe"))), TC("Path is not valid (%.*s)"), fileName.count, fileName.data);  //  /./ not allowed
+			UBA_ASSERTF(!(c == PathSeparator && history[0] == '.' && history[1] == '.' && history[2] == PathSeparator), TC("Path is not valid (%.*s)"), fileName.count, fileName.data); // /../ not allowed
+			UBA_ASSERTF(c != NonPathSeparator, TC("Path is not valid (%.*s)"), fileName.count, fileName.data);
+			UBA_ASSERTF(c != PathSeparator || history[0] != PathSeparator || (IsWindows && fileName.Contains(TC("\\\\.\\pipe"))), TC("Path is not valid (%.*s)"), fileName.count, fileName.data); // Double backslash
 			history[2] = history[1];
 			history[1] = history[0];
 			history[0] = c;
 		}
-		UBA_ASSERTF(history[0] != ' ' && (history[0] != PathSeparator || (fileName[1] == ':' && fileName[3] == 0)), TC("Path is not valid (%s)"), fileName);
+		UBA_ASSERTF(history[0] != ' ' && (history[0] != PathSeparator || (fileName.data[1] == ':' && fileName.data[3] == 0)), TC("Path is not valid (%.*s)"), fileName.count, fileName.data);
 		// Commented out because this asserts on dlls in subfolders on remote machines (example: 2057\clui.dll). Likely related to helper not having some language id as host
 		// UBA_ASSERTF(!hasSlash || fileName[1] == ':', TC("Invalid path: %s"), fileName);
 	}
-	#define CHECK_PATH(path) CheckPath((const tchar*)path);
+	#define CHECK_PATH(path) CheckPath(path);
 	#else
 	#define CHECK_PATH(path) while (false) {}
 	#endif

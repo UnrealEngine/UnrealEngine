@@ -13,14 +13,13 @@ namespace uba
 	{
 	public:
 		using EntryLookup = GrowingUnorderedMap<StringKey, u32>;
-		struct Directory { Directory(MemoryBlock* block) : files(block) {} u32 tableOffset = InvalidTableOffset; u32 parseOffset = InvalidTableOffset; EntryLookup files; ReaderWriterLock lock; };
+		struct Directory { Directory(MemoryBlock& block) : files(block) {} u32 tableOffset = InvalidTableOffset; u32 parseOffset = InvalidTableOffset; EntryLookup files; ReaderWriterLock lock; };
 
-		void Init(u8* mem, u32 tableCount, u32 tableSize)
+		void Init(const u8* mem, u32 tableCount, u32 tableSize)
 		{
 			m_memory = mem;
 			m_lookup.reserve(tableCount + 100);
-			if (m_memoryBlock)
-				m_memoryBlock->ReserveNoLock(tableCount*(sizeof(GrowingUnorderedMap<StringKey, Directory>::value_type)+16), TC(""));
+			m_memoryBlock.ReserveNoLock(tableCount*(sizeof(GrowingUnorderedMap<StringKey, Directory>::value_type)+16), TC(""));
 			ParseDirectoryTable(tableSize);
 		}
 
@@ -140,13 +139,13 @@ namespace uba
 			Exists_Maybe,
 		};
 
-		Exists EntryExists(StringKey entryKey, const tchar* entryName, u64 entryNameLen, bool checkIfDir = false, u32* tableOffset = nullptr)
+		Exists EntryExists(StringKey entryKey, const StringView& entryName, bool checkIfDir = false, u32* tableOffset = nullptr)
 		{
 			SCOPED_READ_LOCK(m_lookupLock, lock);
-			return EntryExistsNoLock(entryKey, entryName, entryNameLen, checkIfDir, tableOffset);
+			return EntryExistsNoLock(entryKey, entryName, checkIfDir, tableOffset);
 		}
 
-		Exists EntryExistsNoLock(StringKey entryKey, const tchar* entryName, u64 entryNameLen, bool checkIfDir = false, u32* tableOffset = nullptr)
+		Exists EntryExistsNoLock(StringKey entryKey, const StringView& entryName, bool checkIfDir = false, u32* tableOffset = nullptr)
 		{
 			if (checkIfDir)
 			{
@@ -160,9 +159,9 @@ namespace uba
 			}
 
 			// scan backwards first
-			const tchar* rit = entryName + entryNameLen - 2;
+			const tchar* rit = entryName.data + entryName.count - 2;
 			bool inAncestor = false;
-			while (rit > entryName)
+			while (rit > entryName.data)
 			{
 				if (*rit != PathSeparator)
 				{
@@ -170,9 +169,9 @@ namespace uba
 					continue;
 				}
 
-				u64 sublen = u64(rit - entryName);
+				u64 sublen = u64(rit - entryName.data);
 				StringKeyHasher ancestorHasher;
-				ancestorHasher.Update(entryName, sublen);
+				ancestorHasher.Update(entryName.data, sublen);
 				StringKey ancestorKey = ToStringKey(ancestorHasher);
 				auto dirIt = m_lookup.find(ancestorKey);
 				if (dirIt != m_lookup.end())
@@ -203,6 +202,16 @@ namespace uba
 				inAncestor = true;
 			}
 			return Exists_Maybe;
+		}
+
+		Exists EntryExists(const StringView& str, bool checkIfDir = false)
+		{
+			StringBuffer<> str2(str);
+			if (str2[str2.count-1] == PathSeparator)
+				str2.Resize(str2.count-1);
+			if (CaseInsensitiveFs)
+				str2.MakeLower();
+			return EntryExists(ToStringKey(str2), str2, checkIfDir, nullptr);
 		}
 
 		struct EntryInformation
@@ -358,16 +367,16 @@ namespace uba
 		}
 #endif
 
-		DirectoryTable(MemoryBlock* block) : m_memoryBlock(block), m_lookup(block) {}
+		DirectoryTable(MemoryBlock& block) : m_memoryBlock(block), m_lookup(block) {}
 		DirectoryTable(const DirectoryTable&) = delete;
 		void operator=(const DirectoryTable&) = delete;
 
-		MemoryBlock* m_memoryBlock;
+		MemoryBlock& m_memoryBlock;
 		ReaderWriterLock m_lookupLock;
 		GrowingUnorderedMap<StringKey, Directory> m_lookup;
 
 		ReaderWriterLock m_memoryLock;
-		u8* m_memory = nullptr;
+		const u8* m_memory = nullptr;
 		u32 m_memorySize = 0;
 	};
 

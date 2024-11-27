@@ -928,7 +928,7 @@ namespace uba
 		return true;
 	}
 
-	bool SessionClient::GetListDirectoryInfo(ListDirectoryResponse& out, tchar* dirName, const StringKey& dirKey)
+	bool SessionClient::GetListDirectoryInfo(ListDirectoryResponse& out, const StringView& dirName, const StringKey& dirKey)
 	{
 		StackBinaryWriter<1024> writer;
 		NetworkMessage msg(m_client, ServiceId, SessionMessageType_ListDirectory, writer);
@@ -1050,7 +1050,7 @@ namespace uba
 		{
 			u32 readPos = reader.ReadU32();
 
-			u8* pos = dirTable.m_memory + readPos;
+			u8* pos = m_directoryTableMem + readPos;
 			u32 toRead = u32(reader.GetLeft());
 
 			SCOPED_WRITE_LOCK(m_directoryTableLock, lock);

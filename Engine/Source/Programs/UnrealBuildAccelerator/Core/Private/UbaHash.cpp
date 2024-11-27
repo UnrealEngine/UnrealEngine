@@ -11,16 +11,21 @@ namespace uba
 		blake3_hasher_init((blake3_hasher*)&hasher);
 	}
 
+	void StringKeyHasher::Update(const StringView& str)
+	{
+		Update(str.data, str.count);
+	}
+		
 	void StringKeyHasher::Update(const tchar* str, u64 strLen)
 	{
-		CHECK_PATH(str);
+		CHECK_PATH(StringView(str, u32(strLen)));
 		if (strLen != 0)
 			blake3_hasher_update((blake3_hasher*)&hasher, str, strLen * sizeof(tchar));
 	}
 
 	StringKey ToStringKey(const tchar* str, u64 strLen)
 	{
-		CHECK_PATH(str);
+		CHECK_PATH(StringView(str, u32(strLen)));
 		blake3_hasher hasher;
 		blake3_hasher_init(&hasher);
 		blake3_hasher_update(&hasher, str, strLen * sizeof(tchar));
@@ -47,7 +52,7 @@ namespace uba
 	}
 	StringKey ToStringKey(const StringKeyHasher& hasher, const tchar* str, u64 strLen)
 	{
-		CHECK_PATH(str);
+		CHECK_PATH(StringView(str, u32(strLen)));
 		StringKeyHasher temp(hasher);
 		blake3_hasher_update((blake3_hasher*)&temp.hasher, str, strLen * sizeof(tchar));
 		uint8_t output[BLAKE3_OUT_LEN];

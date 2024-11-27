@@ -432,7 +432,7 @@ bool EnsureMapped(DetouredHandle& handle, DWORD dwFileOffsetHigh = 0, DWORD dwFi
 }
 
 ReaderWriterLock g_longPathNameCacheLock;
-GrowingUnorderedMap<const wchar_t*, const wchar_t*, HashString, EqualString> g_longPathNameCache(&g_memoryBlock);
+GrowingUnorderedMap<const wchar_t*, const wchar_t*, HashString, EqualString> g_longPathNameCache(g_memoryBlock);
 
 void Rpc_AllocFailed(const wchar_t* allocType, u32 error)
 {

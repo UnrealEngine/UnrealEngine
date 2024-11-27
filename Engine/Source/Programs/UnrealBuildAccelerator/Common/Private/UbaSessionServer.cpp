@@ -1113,7 +1113,7 @@ namespace uba
 		reader.ReadString(dirName);
 		StringKey dirKey = reader.ReadStringKey();
 		ListDirectoryResponse out;
-		GetListDirectoryInfo(out, dirName.data, dirKey);
+		GetListDirectoryInfo(out, dirName, dirKey);
 		writer.WriteU32(out.tableOffset);
 		WriteDirectoryTable(session, reader, writer);
 		return true;
@@ -2172,12 +2172,12 @@ namespace uba
 
 		// Make a copy of dir table since we can't populate it
 		MemoryBlock block(64*1024*1024);
-		DirectoryTable dirTable(&block);
+		DirectoryTable dirTable(block);
 		u8* dirMem;
 		u32 dirMemSize;
 		{
 			SCOPED_READ_LOCK(m_directoryTable.m_memoryLock, lock);
-			dirMem = m_directoryTable.m_memory;
+			dirMem = m_directoryTableMem;
 			dirMemSize = m_directoryTable.m_memorySize;
 		}
 

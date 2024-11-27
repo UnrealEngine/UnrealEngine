@@ -464,4 +464,74 @@ namespace uba
 	{
 		return RunLocal(logger, testRootDir, RunSystemApplicationAndLookForLog, false);
 	}
+
+	bool TestRegisterChangesToSession(LoggerWithWriter& logger, const StringBufferBase& testRootDir)
+	{
+		return RunLocal(logger, testRootDir, [](LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction& runProcess)
+			{
+				MemoryBlock temp;
+				DirectoryTable dirTable(temp);
+				dirTable.Init(session.GetDirectoryTableMemory(), 0, 0);
+
+				if (!session.RefreshDirectory(workingDir, true))
+					return false;
+				if (!session.RefreshDirectory(workingDir))
+					return false;
+
+				if (dirTable.EntryExists(ToView(workingDir)) != DirectoryTable::Exists_Maybe)
+					return false;
+				dirTable.ParseDirectoryTable(session.GetDirectoryTableSize());
+				if (dirTable.EntryExists(ToView(workingDir), true) != DirectoryTable::Exists_Yes)
+					return false;
+
+				StringBuffer<MaxPath> sourceFile;
+				sourceFile.Append(workingDir).Append(TC("Code.cpp"));
+				FileAccessor codeFile(logger, sourceFile.data);
+				if (!codeFile.CreateWrite())
+					return false;
+				if (!codeFile.Close())
+					return false;
+				if (!session.RegisterNewFile(sourceFile.data))
+					return false;
+				if (dirTable.EntryExists(sourceFile) != DirectoryTable::Exists_No)
+					return false;
+				dirTable.ParseDirectoryTable(session.GetDirectoryTableSize());
+				if (dirTable.EntryExists(sourceFile) != DirectoryTable::Exists_Yes)
+					return false;
+
+				StringBuffer<MaxPath> newDir;
+				newDir.Append(workingDir).Append(TC("NewDir/"));
+				if (!CreateDirectoryW(newDir.data))
+					return false;
+				if (!session.RegisterNewFile(newDir.data))
+					return false;
+				newDir.Resize(newDir.count - 1);
+				if (dirTable.EntryExists(newDir) != DirectoryTable::Exists_No)
+					return false;
+				dirTable.ParseDirectoryTable(session.GetDirectoryTableSize());
+				if (dirTable.EntryExists(newDir) != DirectoryTable::Exists_Yes)
+					return false;
+
+				StringBuffer<MaxPath> newDir2;
+				newDir2.Append(workingDir).Append(TC("NewDir2"));
+				if (!CreateDirectoryW(newDir2.data))
+					return false;
+				if (!session.RefreshDirectory(workingDir))
+					return false;
+				dirTable.ParseDirectoryTable(session.GetDirectoryTableSize());
+				if (dirTable.EntryExists(newDir2) != DirectoryTable::Exists_Yes)
+					return false;
+
+				return true;
+			});
+
+		/*
+		StringBuffer<MaxPath> sourceFile;
+		sourceFile.Append(workingDir).Append(TC("Code.cpp"));
+		FileAccessor codeFile(logger, sourceFile.data);
+		if (!codeFile.CreateWrite())
+			return false;
+		*/
+		return true;
+	}
 }

@@ -69,7 +69,7 @@ namespace uba
 
 	struct DirHash
 	{
-		DirHash(const tchar* str, u64 strLen);
+		DirHash(const StringView& str);
 		StringKey key;
 		StringKeyHasher open;
 	};

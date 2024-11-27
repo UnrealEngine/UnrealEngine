@@ -924,7 +924,7 @@ namespace uba
 		StringBuffer<> fullPath;
 		fullPath.Append(dir).EnsureEndsWithSlash();
 		u32 dirLen = fullPath.count;
-		TraverseDir(m_logger, dir, [&](const DirectoryEntry& e)
+		TraverseDir(m_logger, ToView(dir), [&](const DirectoryEntry& e)
 			{
 				fullPath.Resize(dirLen).Append(e.name);
 				if (IsDirectory(e.attributes))

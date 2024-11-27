@@ -775,7 +775,7 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 			// .. clang otoh is using CreateFile with tooons of different paths trying to open files.. in remote worker case this becomes super expensive
 			if ((!isWrite || TODO_DELETE_failIfNotExists) && !isSystemOrTempFile) // We need to skip SystemTemp.. lots of stuff going on there.
 			{
-				CHECK_PATH(fileNameLower.data);
+				CHECK_PATH(fileNameLower);
 				dirTableOffset = Rpc_GetEntryOffset(fileNameKey, fileName.data, fileName.count, checkIfDir);
 
 				bool allowEarlyOut = true;
@@ -856,18 +856,17 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 			return res;
 		}
 
-		u32 pathLen = fileNameLower.count;
 		UBA_ASSERT(fileNameLower.data[fileNameLower.count - 1] != '\\');
-		DirHash hash(fileNameLower.data, pathLen);
+		DirHash hash(fileNameLower);
 
 		SCOPED_WRITE_LOCK(g_directoryTable.m_lookupLock, lookupLock);
-		auto insres = g_directoryTable.m_lookup.try_emplace(hash.key, &g_memoryBlock);
+		auto insres = g_directoryTable.m_lookup.try_emplace(hash.key, g_memoryBlock);
 		DirectoryTable::Directory& dir = insres.first->second;
 		if (insres.second)
 		{
-			auto existsResult = g_directoryTable.EntryExistsNoLock(hash.key, fileNameLower.data, pathLen);
+			auto existsResult = g_directoryTable.EntryExistsNoLock(hash.key, fileNameLower);
 			if (existsResult != DirectoryTable::Exists_No)
-				Rpc_UpdateDirectory(hash.key, fileNameLower.data, pathLen, false);
+				Rpc_UpdateDirectory(hash.key, fileNameLower.data, fileNameLower.count, false);
 		}
 
 		bool exists = false;
@@ -926,7 +925,7 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 	}
 
 	if (!keepInMemory || !isWrite) // we might get \\pipe\ here... 
-		CHECK_PATH(fileNameLower.data);
+		CHECK_PATH(fileNameLower);
 
 	const wchar_t* lpFileName = fileName.data;
 	u32 closeId = 0;

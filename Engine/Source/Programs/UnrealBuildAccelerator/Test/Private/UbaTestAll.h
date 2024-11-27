@@ -41,6 +41,7 @@ namespace uba
 		UBA_TEST(TestCrypto) \
 		UBA_TEST(TestBinDependencies) \
 		UBA_TEST(TestRootPaths) \
+		UBA_TEST(TestRegisterChangesToSession);
 
 
 #define UBA_POSIX_TESTS \

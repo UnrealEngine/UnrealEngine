@@ -122,7 +122,7 @@ namespace uba
 	public:
 		using value_type = Type;
 
-		GrowingAllocator(MemoryBlock* block) : m_block(block) {}
+		GrowingAllocator(MemoryBlock& block) : m_block(&block) {}
 		GrowingAllocator(const GrowingAllocator& o) : m_block(o.m_block) {}
 		GrowingAllocator(GrowingAllocator&& o) noexcept : m_block(o.m_block) {}
 		template <class _Other>

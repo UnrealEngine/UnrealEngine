@@ -1320,7 +1320,7 @@ namespace uba
 			return;
 
 		// Traverse all files in directory and report the file information... but only if it has not been reported before.. we don't want to interfere with other reports
-		TraverseDir(m_logger, path.data, 
+		TraverseDir(m_logger, path, 
 			[&](const DirectoryEntry& e)
 			{
 				if (IsDirectory(e.attributes))

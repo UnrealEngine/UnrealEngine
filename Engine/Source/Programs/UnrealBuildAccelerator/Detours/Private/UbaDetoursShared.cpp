@@ -46,7 +46,7 @@ namespace uba
 
 		u64 reserveSizeMb = IsWindows ? 256 : 1024; // The sync primitives on linux/macos is much bigger
 		g_memoryBlockMem.Create(reserveSizeMb * 1024 * 1024);
-		g_directoryTableMem.Create(&g_memoryBlock);
+		g_directoryTableMem.Create(g_memoryBlock);
 		g_mappedFileTableMem.Create(g_memoryBlock);
 		g_consoleStringCsMem.Create();
 	}
@@ -405,7 +405,7 @@ namespace uba
 			fileNameForKey.MakeLower();
 
 		UBA_ASSERT(fileNameForKey.count);
-		CHECK_PATH(fileNameForKey.data);
+		CHECK_PATH(fileNameForKey);
 		StringKey fileNameKey = ToStringKey(fileNameForKey);
 
 		memset(&outAttr.data, 0, sizeof(outAttr.data));

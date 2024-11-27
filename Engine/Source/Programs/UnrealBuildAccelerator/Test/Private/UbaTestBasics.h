@@ -163,7 +163,7 @@ namespace uba
 			return logger.Error(TC("Failed to get last written time"));
 
 		u64 writeTime2 = 0;
-		TraverseDir(logger, rootDir.data, [&](const DirectoryEntry& de)
+		TraverseDir(logger, rootDir, [&](const DirectoryEntry& de)
 			{
 				if (Equals(de.name, TC("UbaTestFile")))
 					writeTime2 = de.lastWritten;
@@ -240,7 +240,7 @@ namespace uba
 			return logger.Error(TC("GetCurrentDirectoryW failed"));
 
 		bool foundFile = false;
-		if (!TraverseDir(logger, rootDir.data, [&](const DirectoryEntry& de) { foundFile |= TStrcmp(de.name, TC("UbaTestFile2")) == 0; }, true))
+		if (!TraverseDir(logger, rootDir, [&](const DirectoryEntry& de) { foundFile |= TStrcmp(de.name, TC("UbaTestFile2")) == 0; }, true))
 			return logger.Error(TC("Failed to TraverseDir '.'"));
 
 		if (!foundFile)
@@ -251,7 +251,7 @@ namespace uba
 		#endif
 
 		LoggerWithWriter nullLogger(g_nullLogWriter);
-		if (TraverseDir(nullLogger, TC("TestDir2"), [&](const DirectoryEntry&) {}, true))
+		if (TraverseDir(nullLogger, AsView(TC("TestDir2")), [&](const DirectoryEntry&) {}, true))
 			return logger.Error(TC("TraverseDir failed to report fail on non existing dir"));
 
 		return true;

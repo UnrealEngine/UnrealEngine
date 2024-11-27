@@ -73,7 +73,11 @@ namespace uba
 
 		SetFocus(GetConsoleWindow());
 		SetActiveWindow(GetConsoleWindow());
+#else
+		if (IsDebuggerPresent())
+			DebugBreak();
 #endif
+
 
 		// *(int*)nullptr = 42; // Use this to force a crashdump instead of exiting
 

@@ -1224,13 +1224,13 @@ UBA_EXPORT DIR* UBA_WRAPPER(opendir)(const char* name)
 	StringBuffer<> forHash(dirName);
 	if (CaseInsensitiveFs)
 		forHash.MakeLower();
-	DirHash hash(forHash.data,forHash.count);
+	DirHash hash(forHash);
 
 	SCOPED_WRITE_LOCK(g_directoryTable.m_lookupLock, lookLock);
-	auto insres = g_directoryTable.m_lookup.try_emplace(hash.key, &g_memoryBlock);
+	auto insres = g_directoryTable.m_lookup.try_emplace(hash.key, g_memoryBlock);
 	DirectoryTable::Directory& dir = insres.first->second;
 	if (insres.second)
-		if (g_directoryTable.EntryExistsNoLock(hash.key, forHash.data, forHash.count) != DirectoryTable::Exists_No)
+		if (g_directoryTable.EntryExistsNoLock(hash.key, forHash) != DirectoryTable::Exists_No)
 			Rpc_UpdateDirectory(hash.key, dirName.data, dirName.count, false);
 \
 	bool exists = false;

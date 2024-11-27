@@ -86,7 +86,7 @@ namespace uba
 				}
 
 			// Clear out all orphaned shm_open
-			TraverseDir(logger, lockDir.data,
+			TraverseDir(logger, lockDir,
 				[&](const DirectoryEntry& e)
 				{
 					u32 uid = strtoul(e.name, nullptr, 10);

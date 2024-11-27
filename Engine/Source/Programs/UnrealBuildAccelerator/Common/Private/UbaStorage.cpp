@@ -996,7 +996,7 @@ namespace uba
 	{
 		Atomic<u32> workLeft;
 
-		auto traverseCasFileDir = [&func, &workLeft, this](const tchar* casFileDir)
+		auto traverseCasFileDir = [&func, &workLeft, this](const StringView& casFileDir)
 			{
 				TraverseDir(m_logger, casFileDir,
 					[&](const DirectoryEntry& e)
@@ -1009,7 +1009,7 @@ namespace uba
 				--workLeft;
 			};
 
-		TraverseDir(m_logger, dir,
+		TraverseDir(m_logger, ToView(dir),
 			[&](const DirectoryEntry& e)
 			{
 				if (!IsDirectory(e.attributes))
@@ -1020,11 +1020,11 @@ namespace uba
 
 				if (allowParallel && m_workManager)
 				{
-					m_workManager->AddWork([&traverseCasFileDir, p = TString(fullPath.data)]() { traverseCasFileDir(p.data()); }, 1, TC("TraverseCasFiles"));
+					m_workManager->AddWork([&traverseCasFileDir, p = TString(fullPath.data)]() { traverseCasFileDir(p); }, 1, TC("TraverseCasFiles"));
 				}
 				else
 				{
-					traverseCasFileDir(fullPath.data);
+					traverseCasFileDir(fullPath);
 				}
 			});
 
@@ -1813,7 +1813,7 @@ namespace uba
 		{
 			TString dir = directories.front();
 			directories.pop_front();
-			TraverseDir(m_logger, dir.data(), [&](const DirectoryEntry& e)
+			TraverseDir(m_logger, dir, [&](const DirectoryEntry& e)
 				{
 					StringBuffer<> path(dir);
 					path.EnsureEndsWithSlash().Append(e.name);
@@ -1910,7 +1910,7 @@ namespace uba
 		WorkManagerImpl workManager(GetLogicalProcessorCount(), TC("UbaWorker(DeleteCas)"));
 		{
 			Atomic<u32> atomicDeleteCount;
-			TraverseDir(m_logger, m_rootDir.data, [&](const DirectoryEntry& e)
+			TraverseDir(m_logger, m_rootDir, [&](const DirectoryEntry& e)
 				{
 					if (IsDirectory(e.attributes))
 						return;

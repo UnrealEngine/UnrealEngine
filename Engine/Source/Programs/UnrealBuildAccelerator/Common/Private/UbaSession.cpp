@@ -238,7 +238,7 @@ namespace uba
 		m_environmentVariables.push_back(0);
 	}
 
-	bool Session::WriteDirectoryEntriesInternal(DirectoryTable::Directory& dir, const StringKey& dirKey, const tchar* dirPath, bool isRefresh, u32& outTableOffset)
+	bool Session::WriteDirectoryEntriesInternal(DirectoryTable::Directory& dir, const StringKey& dirKey, const StringView& dirPath, bool isRefresh, u32& outTableOffset)
 	{
 		if (dir.tableOffset != InvalidTableOffset && !isRefresh)
 		{
@@ -257,11 +257,11 @@ namespace uba
 		u32 itemCount = 0;
 
 		StringKeyHasher hasher;
-		u32 dirPathLen = TStrlen(dirPath);
+		u32 dirPathLen = dirPath.count;
 		if (dirPathLen)
 		{
 			StringBuffer<> forHash;
-			forHash.Append(dirPath, dirPathLen);
+			forHash.Append(dirPath);
 			if (CaseInsensitiveFs)
 				forHash.MakeLower();
 			hasher.Update(forHash.data, forHash.count);
@@ -270,13 +270,13 @@ namespace uba
 		#if UBA_DEBUG_TRACK_DIR
 		m_debugLogger->BeginScope();
 		auto dg = MakeGuard([&]() { m_debugLogger->EndScope(); });
-		m_debugLogger->Info(TC("TRACKDIR %s\n"), dirPath);
+		m_debugLogger->Info(TC("TRACKDIR %s\n"), StringBuffer<>(dirPath).data);
 		#endif
 
 
 		BinaryWriter memoryWriter(memoryBlock.data(), 0, memoryBlock.size());
 
-		bool res = TraverseDir(m_logger, dirPathLen ? dirPath : TC("/"),
+		bool res = TraverseDir(m_logger, dirPathLen ? dirPath : AsView(TC("/")),
 			[&](const DirectoryEntry& e)
 			{
 				StringBuffer<256> fileNameForHash;
@@ -333,7 +333,7 @@ namespace uba
 
 		SCOPED_WRITE_LOCK(dirTable.m_memoryLock, memoryLock);
 		u32 writePos = dirTable.m_memorySize;
-		BinaryWriter tableWriter(dirTable.m_memory + dirTable.m_memorySize);
+		BinaryWriter tableWriter(m_directoryTableMem + dirTable.m_memorySize);
 
 		if (isRefresh)
 		{
@@ -373,7 +373,7 @@ namespace uba
 		return true;
 	}
 
-	void Session::WriteDirectoryEntriesRecursive(const StringKey& dirKey, tchar* dirPath, u32& outTableOffset)
+	void Session::WriteDirectoryEntriesRecursive(const StringKey& dirKey, StringView dirPath, u32& outTableOffset)
 	{
 		auto& dirTable = m_directoryTable;
 		SCOPED_WRITE_LOCK(dirTable.m_lookupLock, lookupLock);
@@ -399,14 +399,14 @@ namespace uba
 			dir.parseOffset = 1;
 		}
 
-		u64 dirlen = TStrlen(dirPath);
+		u64 dirlen = dirPath.count;
 
 		if (!dirlen) // This is for non-windows.. '/' is actually empty to get hashes correct
 			return;
 
 		// scan backwards first
-		tchar* rit = (tchar*)dirPath + dirlen - 2;
-		while (rit > dirPath)
+		const tchar* rit = (tchar*)dirPath.data + dirlen - 2;
+		while (rit > dirPath.data)
 		{
 			if (*rit != PathSeparator)
 			{
@@ -416,16 +416,17 @@ namespace uba
 			break;
 		}
 
-		if (rit <= dirPath) // There are no path separators left, this is the drive
+		if (rit <= dirPath.data) // There are no path separators left, this is the drive
 		{
-			*(dirPath) = 0;
+			dirPath.count = 0;
 			return;
 		}
 
-		*(rit) = 0;
+		dirPath.count = u32(rit - dirPath.data);
+		//*(rit) = 0;
 
 		StringBuffer<> parentDirForHash;
-		parentDirForHash.Append(dirPath, u64(rit - dirPath));
+		parentDirForHash.Append(dirPath);
 		if (CaseInsensitiveFs)
 			parentDirForHash.MakeLower();
 		StringKey parentKey = ToStringKey(parentDirForHash);
@@ -435,7 +436,7 @@ namespace uba
 		WriteDirectoryEntriesRecursive(parentKey, dirPath, parentOffset);
 	}
 
-	u32 Session::WriteDirectoryEntries(const StringKey& dirKey, tchar* dirPath, u32* outTableOffset)
+	u32 Session::WriteDirectoryEntries(const StringKey& dirKey, const StringView& dirPath, u32* outTableOffset)
 	{
 		auto& dirTable = m_directoryTable;
 		u32 temp;
@@ -737,7 +738,7 @@ namespace uba
 		// When not writing to disk we need to populate lookup before adding non-written files.. otherwise they will be lost once lookup is actually populated
 		if (!shouldWriteToDisk)
 		{
-			u32 res = WriteDirectoryEntries(dirKey, dirName.data);
+			u32 res = WriteDirectoryEntries(dirKey, dirName);
 			UBA_ASSERTF(res, TC("Failed to write directory entries for %s"), dirName.data); (void)res;
 		}
 
@@ -764,7 +765,7 @@ namespace uba
 		if (dir.parseOffset == 2)
 		{
 			dirLock.Leave();
-			u32 res = WriteDirectoryEntries(dirKey, dirName.data);
+			u32 res = WriteDirectoryEntries(dirKey, dirName);
 			UBA_ASSERT(res); (void)res;
 			dirLock.Enter();
 		}
@@ -811,7 +812,7 @@ namespace uba
 		// We check this by using lastWriteTime. If it hasn't change, directory table is already up-to-date
 		if (!insres.second && insres.first->second != ~u32(0))
 		{
-			BinaryReader reader(dirTable.m_memory + insres.first->second);
+			BinaryReader reader(m_directoryTableMem + insres.first->second);
 			u64 oldLastWriteTime = reader.ReadU64();
 
 			if (lastWriteTime == oldLastWriteTime)
@@ -856,7 +857,7 @@ namespace uba
 
 
 		SCOPED_WRITE_LOCK(dirTable.m_memoryLock, memoryLock);
-		u8* startPos = dirTable.m_memory + dirTable.m_memorySize;
+		u8* startPos = m_directoryTableMem + dirTable.m_memorySize;
 		BinaryWriter writer(startPos);
 		writer.Write7BitEncoded(written); // Storage size
 		insres.first->second = dirTable.m_memorySize + u32(writer.GetPosition() + entryPos); // Storing position to last write time
@@ -932,7 +933,7 @@ namespace uba
 		#endif
 
 		SCOPED_WRITE_LOCK(dirTable.m_memoryLock, memoryLock);
-		u8* startPos = dirTable.m_memory + dirTable.m_memorySize;
+		u8* startPos = m_directoryTableMem + dirTable.m_memorySize;
 		BinaryWriter writer(startPos);
 		writer.Write7BitEncoded(written); // Storage size
 		u32 tableOffset = u32(writer.GetPosition()) + sizeof(StringKey);
@@ -1041,7 +1042,7 @@ namespace uba
 	:	m_storage(info.storage)
 	,	m_logger(info.logWriter, logPrefix)
 	,	m_workManager(workManager)
-	,	m_directoryTable(&m_directoryTableMemory)
+	,	m_directoryTable(m_directoryTableMemory)
 	,	m_fileMappingBuffer(m_logger, workManager)
 	,	m_processCommunicationAllocator(m_logger, TC("CommunicationAllocator"))
 	,	m_trace(info.logWriter)
@@ -1093,7 +1094,7 @@ namespace uba
 
 			u64 systemTimeAsFileTime = GetSystemTimeAsFileTime();
 
-			TraverseDir(m_logger, sessionsDir.data,
+			TraverseDir(m_logger, sessionsDir,
 				[&](const DirectoryEntry& e)
 				{
 					u64 seconds = GetFileTimeAsSeconds(systemTimeAsFileTime - e.lastWritten);
@@ -1364,19 +1365,71 @@ namespace uba
 		return h;
 	}
 
-	bool Session::RefreshDirectory(const tchar* dirName)
+	StringKey GetKeyAndFixedName(StringBuffer<>& outFixedFilePath, StringKeyHasher& outHasher, const tchar* filePath)
+	{
+		StringBuffer<> workingDir;
+		if (!IsAbsolutePath(filePath))
+		{
+			GetCurrentDirectoryW(workingDir);
+			workingDir.EnsureEndsWithSlash();
+		}
+		FixPath(filePath, workingDir.data, workingDir.count, outFixedFilePath);
+
+		StringKey dirKey;
+		StringBuffer<> dirNameForHash;
+		const tchar* baseFileName;
+		GetDirKey(dirKey, dirNameForHash, baseFileName, outFixedFilePath);
+
+		if (CaseInsensitiveFs)
+			dirNameForHash.MakeLower();
+
+		outHasher.Update(dirNameForHash);
+
+		StringBuffer<256> baseFileNameForHash;
+		baseFileNameForHash.Append(baseFileName);
+		if (CaseInsensitiveFs)
+			baseFileNameForHash.MakeLower();
+
+		outHasher.Update(baseFileNameForHash);
+		StringKey result = ToStringKey(outHasher);
+
+#if UBA_DEBUG
+		StringBuffer<> testPath(outFixedFilePath);
+		if (CaseInsensitiveFs)
+			testPath.MakeLower();
+		StringKey testKey = ToStringKey(testPath);
+		UBA_ASSERTF(testKey == result, TC("Key mismatch for %s"), outFixedFilePath.data);
+#endif
+
+		return result;
+	}
+
+	StringKey GetKeyAndFixedName(StringBuffer<>& outFixedFilePath, const tchar* filePath)
+	{
+		StringKeyHasher hasher;
+		return GetKeyAndFixedName(outFixedFilePath, hasher, filePath);
+	}
+
+	bool Session::RefreshDirectory(const tchar* dirName, bool forceRegister)
 	{
 		UBA_ASSERT(!m_runningRemote);
 
 		StringBuffer<> dirPath;
-		FixPath2(dirName, nullptr, 0, dirPath.data, dirPath.capacity, &dirPath.count);
-		StringKey dirKey = CaseInsensitiveFs ? ToStringKeyLower(dirPath) : ToStringKey(dirPath);
+		StringKeyHasher hasher;
+		GetKeyAndFixedName(dirPath, hasher, dirName);
+
+		StringKey dirKey = ToStringKey(hasher);
 
 		auto& dirTable = m_directoryTable;
 		SCOPED_READ_LOCK(dirTable.m_lookupLock, lookupLock);
 		auto res = dirTable.m_lookup.find(dirKey);
 		if (res == dirTable.m_lookup.end())
+		{
+			lookupLock.Leave();
+			if (forceRegister)
+				WriteDirectoryEntries(dirKey, dirPath);
 			return true;
+		}
 		DirectoryTable::Directory& dir = res->second;
 		lookupLock.Leave();
 		SCOPED_WRITE_LOCK(dir.lock, dirLock);
@@ -1389,50 +1442,10 @@ namespace uba
 		}
 		UBA_ASSERT(dir.parseOffset == 1);
 
-		StringKeyHasher hasher;
-		hasher.Update(dirPath.data, TStrlen(dirPath.data));
-		m_directoryTable.PopulateDirectoryNoLock(hasher, dir);
+		//m_directoryTable.PopulateDirectoryNoLock(hasher, dir);
 
 		u32 tableOffset;
-		return WriteDirectoryEntriesInternal(dir, dirKey, dirPath.data, true, tableOffset);
-	}
-
-	StringKey GetKeyAndFixedName(StringBuffer<>& fixedFilePath, const tchar* filePath)
-	{
-		StringBuffer<> workingDir;
-		if (!IsAbsolutePath(filePath))
-		{
-			GetCurrentDirectoryW(workingDir);
-			workingDir.EnsureEndsWithSlash();
-		}
-		FixPath(filePath, workingDir.data, workingDir.count, fixedFilePath);
-
-		StringKey dirKey;
-		StringBuffer<> dirNameForHash;
-		const tchar* baseFileName;
-		GetDirKey(dirKey, dirNameForHash, baseFileName, fixedFilePath);
-
-		if (CaseInsensitiveFs)
-			dirNameForHash.MakeLower();
-
-		StringKeyHasher hasher;
-		hasher.Update(dirNameForHash.data, dirNameForHash.count);
-
-		StringBuffer<> baseFileNameForHash;
-		baseFileNameForHash.Append(baseFileName);
-		if (CaseInsensitiveFs)
-			baseFileNameForHash.MakeLower();
-		StringKey result = ToStringKey(hasher, baseFileNameForHash.data, baseFileNameForHash.count);
-
-#if UBA_DEBUG
-		StringBuffer<> testPath(fixedFilePath);
-		if (CaseInsensitiveFs)
-			testPath.MakeLower();
-		StringKey testKey = ToStringKey(testPath);
-		UBA_ASSERTF(testKey == result, TC("Key mismatch for %s"), fixedFilePath.data);
-#endif
-
-		return result;
+		return WriteDirectoryEntriesInternal(dir, dirKey, dirPath, true, tableOffset);
 	}
 
 	bool Session::RegisterNewFile(const tchar* filePath)
@@ -1459,6 +1472,17 @@ namespace uba
 		StringBuffer<> fixedFilePath;
 		auto key = GetKeyAndFixedName(fixedFilePath, filePath);
 		RegisterDeleteFile(key, fixedFilePath);
+	}
+
+	bool Session::RegisterNewDirectory(const tchar* directoryPath)
+	{
+		UBA_ASSERT(!m_runningRemote);
+		StringBuffer<> fixedDirPath;
+		auto dirKey = GetKeyAndFixedName(fixedDirPath, directoryPath);
+		if (!RegisterCreateFileForWrite(dirKey, fixedDirPath, true))
+			return false;
+		WriteDirectoryEntries(dirKey, fixedDirPath);
+		return true;
 	}
 
 	void Session::RegisterCustomService(CustomServiceFunction&& function)
@@ -2417,7 +2441,7 @@ namespace uba
 		{
 			// Both these functions need to be called. otherwise we can get created directories that does not end up in directory table
 			RegisterCreateFileForWrite(msg.nameKey, msg.name, true);
-			WriteDirectoryEntries(dirKey, dirName.data);
+			WriteDirectoryEntries(dirKey, dirName);
 		}
 
 		out.directoryTableSize = GetDirectoryTableSize();
@@ -2449,7 +2473,7 @@ namespace uba
 		return false;
 	}
 
-	bool Session::GetListDirectoryInfo(ListDirectoryResponse& out, tchar* dirName, const StringKey& dirKey)
+	bool Session::GetListDirectoryInfo(ListDirectoryResponse& out, const StringView& dirName, const StringKey& dirKey)
 	{
 		u32 tableOffset;
 		u32 tableSize = WriteDirectoryEntries(dirKey, dirName, &tableOffset);

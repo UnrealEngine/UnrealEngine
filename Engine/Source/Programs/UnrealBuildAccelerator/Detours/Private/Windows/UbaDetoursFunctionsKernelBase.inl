@@ -1634,7 +1634,7 @@ __forceinline HANDLE Shared_FindFirstFileExW(LPCWSTR lpFileName, FINDEX_INFO_LEV
 		fileName = lastBackslash + 1;
 
 	UBA_ASSERT(lastBackslash);
-	u64 bufChars = (lastBackslash - buf + 1);
+	u32 bufChars = u32(lastBackslash - buf + 1);
 
 	if (wcscmp(fileName, L"*") == 0 || wcscmp(fileName, L"*.*") == 0)
 	{
@@ -1649,15 +1649,15 @@ __forceinline HANDLE Shared_FindFirstFileExW(LPCWSTR lpFileName, FINDEX_INFO_LEV
 			temp[--bufChars] = 0;
 	}
 
-	DirHash hash(buf, bufChars);
+	DirHash hash(StringView(buf, bufChars));
 
 	SCOPED_WRITE_LOCK(g_directoryTable.m_lookupLock, lookLock);
-	auto insres = g_directoryTable.m_lookup.try_emplace(hash.key, &g_memoryBlock);
+	auto insres = g_directoryTable.m_lookup.try_emplace(hash.key, g_memoryBlock);
 	DirectoryTable::Directory& dir = insres.first->second;
 	if (insres.second)
 	{
-		CHECK_PATH(buf);
-		if (g_directoryTable.EntryExistsNoLock(hash.key, buf, bufChars) != DirectoryTable::Exists_No)
+		CHECK_PATH(StringView(buf, bufChars));
+		if (g_directoryTable.EntryExistsNoLock(hash.key, StringView(buf, bufChars)) != DirectoryTable::Exists_No)
 			Rpc_UpdateDirectory(hash.key, buf, bufChars, false);
 	}
 	bool exists = false;
@@ -2485,7 +2485,7 @@ HMODULE Recursive_LoadLibraryExW(LPCWSTR lpLibFileName, LPCWSTR originalName, DW
 
 	// Important that this code is not doing allocations.. it could cause a recursive stack overflow
 	struct Import { wchar_t name[128]; bool isKnown;  Import(const wchar_t* s, bool ik) : isKnown(ik) { wcscpy_s(name, sizeof_array(name), s); } };
-	std::vector<Import, GrowingAllocator<Import>> importedModules(&g_memoryBlock);
+	std::vector<Import, GrowingAllocator<Import>> importedModules(g_memoryBlock);
 	{
 		SuppressCreateFileDetourScope cfs;
 		StringBuffer<256> error;
@@ -2593,8 +2593,8 @@ HMODULE Shared_LoadLibrary(LPCWSTR lpLibFileName, HANDLE hFile, DWORD dwFlags)
 	if (g_runningRemote)
 		Rpc_GetFullFileName(newPath, newPathLen, tempBuf, false);
 
-	AdditionalLoads additionalLoads(&g_memoryBlock); // Don't do allocations
-	VisitedModules visitedModules(&g_memoryBlock);
+	AdditionalLoads additionalLoads(g_memoryBlock); // Don't do allocations
+	VisitedModules visitedModules(g_memoryBlock);
 	HMODULE res = Recursive_LoadLibraryExW(newPath, fileName, dwFlags, additionalLoads, visitedModules);
 	for (HMODULE h : additionalLoads)
 		FreeLibrary(h);

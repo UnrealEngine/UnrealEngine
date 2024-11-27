@@ -270,7 +270,7 @@ namespace uba
 		{
 			StringBuffer<MaxPath> bucketsDir(m_rootDir);
 			bucketsDir.EnsureEndsWithSlash().Append(TC("buckets"));
-			TraverseDir(m_logger, bucketsDir.data, [&](const DirectoryEntry& e)
+			TraverseDir(m_logger, bucketsDir, [&](const DirectoryEntry& e)
 				{
 					StringBuffer<128> keyName;
 					keyName.Append(e.name, e.nameLen);

@@ -10,7 +10,7 @@
 
 namespace uba
 {
-	MappedFileTable::MappedFileTable(MemoryBlock& memoryBlock) : m_memoryBlock(memoryBlock), m_lookup(&memoryBlock)
+	MappedFileTable::MappedFileTable(MemoryBlock& memoryBlock) : m_memoryBlock(memoryBlock), m_lookup(memoryBlock)
 	{
 	}
 
@@ -231,8 +231,8 @@ namespace uba
 		else if (entryNameForKey.count == 1 && entryNameForKey[0] == '/')
 			checkIfDir = true;
 
-		CHECK_PATH(entryNameForKey.data);
-		DirectoryTable::Exists exists = g_directoryTable.EntryExists(entryNameKey, entryNameForKey.data, entryNameLen, checkIfDir, &dirTableOffset);
+		CHECK_PATH(entryNameForKey);
+		DirectoryTable::Exists exists = g_directoryTable.EntryExists(entryNameKey, entryNameForKey, checkIfDir, &dirTableOffset);
 		if (exists != DirectoryTable::Exists_Maybe)
 			return dirTableOffset;
 
@@ -247,8 +247,8 @@ namespace uba
 		UBA_ASSERT(wcsncmp(entryName, g_systemTemp.data, g_systemTemp.count) != 0);
 		#endif
 
-		u64 dirNameLen = lastPathSeparator - entryName;
-		DirHash hash(entryNameForKey.data, dirNameLen);
+		u32 dirNameLen = u32(lastPathSeparator - entryName);
+		DirHash hash(StringView(entryNameForKey.data, dirNameLen));
 
 		if (Rpc_UpdateDirectory(hash.key, entryName, dirNameLen) == ~u32(0))
 			return ~u32(0);
@@ -331,10 +331,10 @@ namespace uba
 		pathLen = tempBuf.count;
 	}
 
-	DirHash::DirHash(const tchar* str, u64 strLen)
+	DirHash::DirHash(const StringView& str)
 	{
 		CHECK_PATH(str);
-		open.Update(str, strLen);
+		open.Update(str);
 		key = ToStringKey(open);
 	}
 }
