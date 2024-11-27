@@ -3,54 +3,12 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Hash/Fnv.h"
 
 namespace UE::AnimNext
 {
 	// Type alias for a raw UID, not typesafe
 	using FFConstExprUIDRaw = uint32;
-
-	// Implements a constexpr usable version of FNVa32 for ANSICHAR string literals
-	constexpr uint32 ConstexprStringFnv32(const ANSICHAR* StringLiteral)
-	{
-		constexpr uint32 Offset = 0x811c9dc5;
-		constexpr uint32 Prime = 0x01000193;
-
-		const char* CharPtr = StringLiteral;
-
-		uint32 Fnv = Offset;
-		while (*CharPtr != 0)
-		{
-			Fnv ^= *CharPtr++;
-			Fnv *= Prime;
-		}
-
-		return Fnv;
-	}
-
-	// Implements a constexpr usable version of FNVa32 for WIDECHAR string literals
-	constexpr uint32 ConstexprStringFnv32(const WIDECHAR* StringLiteral)
-	{
-		constexpr uint32 Offset = 0x811c9dc5;
-		constexpr uint32 Prime = 0x01000193;
-
-		const WIDECHAR* CharPtr = StringLiteral;
-
-		uint32 Fnv = Offset;
-		while (*CharPtr != 0)
-		{
-			const uint32 HighByte = (*CharPtr >> 8) & 0xff;
-			Fnv ^= HighByte;
-			Fnv *= Prime;
-
-			const uint32 LowByte = *CharPtr & 0xff;
-			Fnv ^= LowByte;
-			Fnv *= Prime;
-
-			CharPtr++;
-		}
-
-		return Fnv;
-	}
 
 	/**
 	 * A constexpr safe UID
@@ -84,7 +42,7 @@ namespace UE::AnimNext
 		// Constructs a UID
 		static constexpr FConstExprUID MakeFromString(const TCHAR* InName) noexcept
 		{
-			return FConstExprUID(ConstexprStringFnv32(InName), InName);
+			return FConstExprUID(UE::HashStringFNV1a32(MakeStringView(InName)), InName);
 		}
 
 #if !UE_BUILD_SHIPPING

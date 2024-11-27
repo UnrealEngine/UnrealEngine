@@ -8,6 +8,7 @@
 #include "Animation/AnimCurveFilter.h"
 #include "EvaluationVM/EvaluationFlags.h"
 #include "EvaluationVM/KeyframeState.h"
+#include "Hash/Fnv.h"
 #include "ReferencePose.h"
 #include "Misc/Crc.h"
 
@@ -18,7 +19,7 @@
 	template<> \
 	constexpr uint32 GetTypeID<Type>() \
 	{ \
-		return UE::AnimNext::ConstexprStringFnv32(#Type); \
+		return UE::HashStringFNV1a32(#Type); \
 	}
 
 namespace UE::AnimNext
