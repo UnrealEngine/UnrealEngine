@@ -895,6 +895,9 @@ public:
 	/** Set to false if OverriddenProperties should be cleared at the beginning of SerializeVersionedTaggedProperties. */
 	uint8 ArMergeOverrides : 1;
 
+	/** Set TRUE to stop arrays from being cleared  before they're loaded. Instead, array data will be merged */
+	uint8 ArPreserveArrayElements : 1;
+
 	/** Whether we are currently serializing defaults. > 0 means yes, <= 0 means no. */
 	int32 ArSerializingDefaults;
 
@@ -2134,6 +2137,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	using FArchiveState::ArPortFlags;
 	using FArchiveState::ArMaxSerializeSize;
 	using FArchiveState::ArMergeOverrides;
+	using FArchiveState::ArPreserveArrayElements;
 
 public:
 	using FArchiveState::SetIsLoading;

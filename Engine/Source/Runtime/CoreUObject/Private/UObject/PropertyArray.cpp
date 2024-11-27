@@ -603,7 +603,7 @@ void FArrayProperty::SerializeItem(FStructuredArchive::FSlot Slot, void* Value, 
 	if (UnderlyingArchive.IsLoading())
 	{
 		// If using a custom property list, don't empty the array on load. Not all indices may have been serialized, so we need to preserve existing values at those slots.
-		if (UnderlyingArchive.ArUseCustomPropertyList)
+		if (UnderlyingArchive.ArUseCustomPropertyList || UnderlyingArchive.ArPreserveArrayElements)
 		{
 			const int32 OldNum = ArrayHelper.Num();
 			if (ElementCount > OldNum)

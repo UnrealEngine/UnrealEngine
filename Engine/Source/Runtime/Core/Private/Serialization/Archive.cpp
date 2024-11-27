@@ -194,6 +194,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	ArCustomPropertyList				= nullptr;
 	ArUseCustomPropertyList				= false;
 	ArMergeOverrides					= false;
+	ArPreserveArrayElements				= false;
 	ArShouldSkipUpdateCustomVersion		= false;
 	ArIsMigratingRemoteObjects			= false;
 	SavePackageData						= nullptr;
@@ -257,6 +258,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	ArCustomPropertyList                 = ArchiveToCopy.ArCustomPropertyList;
 	ArUseCustomPropertyList              = ArchiveToCopy.ArUseCustomPropertyList;
 	ArMergeOverrides					 = ArchiveToCopy.ArMergeOverrides;
+	ArPreserveArrayElements					 = ArchiveToCopy.ArPreserveArrayElements;
 	ArShouldSkipUpdateCustomVersion		 = ArchiveToCopy.ArShouldSkipUpdateCustomVersion;
 	ArIsMigratingRemoteObjects			 = ArchiveToCopy.ArIsMigratingRemoteObjects;
 	SavePackageData						 = ArchiveToCopy.SavePackageData;
