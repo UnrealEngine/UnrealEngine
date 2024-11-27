@@ -80,7 +80,7 @@ void FCommonAnalogCursor::Tick(const float DeltaTime, FSlateApplication& SlateAp
 			UCommonInputSubsystem& InputSubsystem = ActionRouter.GetInputSubsystem();
 			InputSubsystem.SetCursorPosition(NewPosition, false);
 		}
-		else
+		else if (UCommonUIInputSettings::Get().ShouldLinkCursorToGamepadFocus())
 		{
 			TSharedPtr<SWidget> PinnedLastCursorTarget = LastCursorTarget.Pin();
 

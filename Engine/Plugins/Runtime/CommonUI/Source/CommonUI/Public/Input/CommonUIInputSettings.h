@@ -118,6 +118,7 @@ public:
 	COMMONUI_API const FUIInputAction* FindAction(FUIActionTag ActionTag) const;
 	COMMONUI_API const TArray<FUIInputAction>& GetUIInputActions() const { return InputActions; }
 	const FCommonAnalogCursorSettings& GetAnalogCursorSettings() const { return AnalogCursorSettings; }
+	bool ShouldLinkCursorToGamepadFocus() const { return bLinkCursorToGamepadFocus; }
 //
 private:
 	/** True to have the mouse pointer automatically moved to the center of whatever widget is currently focused while using a gamepad. */
