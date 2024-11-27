@@ -86,7 +86,7 @@ public:
 
 	/** Export texture graph. */
 	UFUNCTION(BlueprintCallable, Category = "TextureGraph", meta = (Keywords = "ExportTextureGraph", WorldContext = "WorldContextObject"))
-	static void ExportTextureGraph(UObject* WorldContextObject, UTextureGraphBase* InTextureGraph);
+	static void ExportTextureGraph(UObject* WorldContextObject, UTextureGraphBase* InTextureGraph, bool bOverwriteTextures = true, bool bSave = false, bool bExportAll = false);
 
 	static void AddParamWarning(FName ParamName, UObject* ObjectPtr, FString FunctionName);
 	static void AddError(UObject* ObjectPtr, FString FunctionName, FString Error);
