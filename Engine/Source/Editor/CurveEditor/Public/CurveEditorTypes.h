@@ -47,10 +47,18 @@ ENUM_CLASS_FLAGS(ECurveEditorViewID);
  */
 struct CURVEEDITOR_API FCurveModelID
 {
+	/** Default constructor is needed by e.g. TArray::operator<< */
+	FCurveModelID() : ID(0) {}
+
 	/**
 	 * Generate a new curve model ID
 	 */
 	static FCurveModelID Unique();
+
+	/**
+	 * @return Whether this ID is valid (was constructed with Unique)
+	 */
+	bool IsValid() const { return ID != 0; }
 
 	/**
 	 * Check two IDs for equality
@@ -84,8 +92,16 @@ struct CURVEEDITOR_API FCurveModelID
 		return GetTypeHash(In.ID);
 	}
 
+	/**
+	 * Save a curve model ID
+	 */
+	FORCEINLINE friend FArchive& operator<<(FArchive& Ar, FCurveModelID& Handle)
+	{
+		Ar << Handle.ID;
+		return Ar;
+	}
+
 private:
-	FCurveModelID() {}
 
 	/** Internal serial ID */
 	uint32 ID;

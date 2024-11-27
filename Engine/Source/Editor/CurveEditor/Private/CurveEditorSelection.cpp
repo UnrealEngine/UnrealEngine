@@ -27,6 +27,12 @@ void FCurveEditorSelection::Clear()
 	++SerialNumber;
 }
 
+void FCurveEditorSelection::SerializeSelection(FArchive& Ar)
+{
+	Ar << SerialNumber;
+	Ar << CurveToSelectedKeys;
+}
+
 const FKeyHandleSet* FCurveEditorSelection::FindForCurve(FCurveModelID InCurveID) const
 {
 	return CurveToSelectedKeys.Find(InCurveID);

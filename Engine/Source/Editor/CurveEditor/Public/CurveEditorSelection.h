@@ -58,6 +58,16 @@ struct CURVEEDITOR_API FKeyHandleSet
 	 */
 	ECurvePointType PointType(FKeyHandle Handle) const { return HandleToPointType.FindChecked(Handle); }
 
+	/**
+	 * Serializes the handle set
+	 */
+	friend FArchive& operator<<(FArchive& Ar, FKeyHandleSet& HandleSet)
+	{
+		Ar << HandleSet.SortedHandles;
+		Ar << HandleSet.HandleToPointType;
+		return Ar;
+	}
+
 private:
 
 	/** Sorted array of key handles */
@@ -179,6 +189,11 @@ public:
 	 * Clear the selection entirely
 	 */
 	void Clear();
+
+public:
+
+	/** Serializes the SerialNumber and CurveToSelectedKeys. */
+	void SerializeSelection(FArchive& Ar);
 
 private:
 
