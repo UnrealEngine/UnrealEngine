@@ -32,6 +32,7 @@ public:
 		, _FrequencyAxisPixelBucketMode(EAudioSpectrogramFrequencyAxisPixelBucketMode::Average)
 		, _Orientation(EOrientation::Orient_Horizontal)
 		, _AllowContextMenu(true)
+		, _FillBackground(false)
 	{}
 		SLATE_ATTRIBUTE(float, ViewMinFrequency)
 		SLATE_ATTRIBUTE(float, ViewMaxFrequency)
@@ -42,6 +43,7 @@ public:
 		SLATE_ATTRIBUTE(EAudioSpectrogramFrequencyAxisPixelBucketMode, FrequencyAxisPixelBucketMode)
 		SLATE_ATTRIBUTE(EOrientation, Orientation)
 		SLATE_ATTRIBUTE(bool, AllowContextMenu)
+		SLATE_ATTRIBUTE(bool, FillBackground)
 		SLATE_EVENT(FOnContextMenuOpening, OnContextMenuOpening)
 		SLATE_EVENT(FOnSpectrogramFrequencyAxisPixelBucketModeMenuEntryClicked, OnFrequencyAxisPixelBucketModeMenuEntryClicked)
 		SLATE_EVENT(FOnSpectrogramFrequencyAxisScaleMenuEntryClicked, OnFrequencyAxisScaleMenuEntryClicked)
@@ -102,6 +104,7 @@ private:
 	TAttribute<EAudioSpectrogramFrequencyAxisPixelBucketMode> FrequencyAxisPixelBucketMode;
 	TAttribute<EOrientation> Orientation;
 	TAttribute<bool> bAllowContextMenu;
+	TAttribute<bool> bFillBackground;
 	FOnContextMenuOpening OnContextMenuOpening;
 	FOnSpectrogramFrequencyAxisPixelBucketModeMenuEntryClicked OnFrequencyAxisPixelBucketModeMenuEntryClicked;
 	FOnSpectrogramFrequencyAxisScaleMenuEntryClicked OnFrequencyAxisScaleMenuEntryClicked;

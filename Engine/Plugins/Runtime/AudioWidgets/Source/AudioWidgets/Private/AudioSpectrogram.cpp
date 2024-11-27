@@ -63,6 +63,7 @@ namespace AudioWidgets
 			.FrequencyAxisPixelBucketMode(Params.FrequencyAxisPixelBucketMode)
 			.ColorMap(Params.ColorMap)
 			.Orientation(Params.Orientation)
+			.FillBackground(true)
 			.OnFrequencyAxisPixelBucketModeMenuEntryClicked(Params.OnFrequencyAxisPixelBucketModeMenuEntryClicked)
 			.OnFrequencyAxisScaleMenuEntryClicked(Params.OnFrequencyAxisScaleMenuEntryClicked)
 			.OnColorMapMenuEntryClicked(Params.OnColorMapMenuEntryClicked)

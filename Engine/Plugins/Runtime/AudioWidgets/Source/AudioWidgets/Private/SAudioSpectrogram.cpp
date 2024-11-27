@@ -2,6 +2,7 @@
 
 #include "SAudioSpectrogram.h"
 
+#include "AudioColorMapper.h"
 #include "ConstantQ.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
@@ -23,6 +24,7 @@ void SAudioSpectrogram::Construct(const FArguments& InArgs)
 	FrequencyAxisPixelBucketMode = InArgs._FrequencyAxisPixelBucketMode;
 	Orientation = InArgs._Orientation;
 	bAllowContextMenu = InArgs._AllowContextMenu;
+	bFillBackground = InArgs._FillBackground;
 	OnContextMenuOpening = InArgs._OnContextMenuOpening;
 	OnFrequencyAxisPixelBucketModeMenuEntryClicked = InArgs._OnFrequencyAxisPixelBucketModeMenuEntryClicked;
 	OnFrequencyAxisScaleMenuEntryClicked = InArgs._OnFrequencyAxisScaleMenuEntryClicked;
@@ -161,7 +163,7 @@ int32 SAudioSpectrogram::OnPaint(const FPaintArgs& Args, const FGeometry& Allott
 	// Create spectrogram render params, setting viewport history size to exact pixel size:
 	const FAudioSpectrogramViewportRenderParams RenderParams
 	{
-		.NumRows = (bRotateViewport) ? RenderWidth : RenderHeight,
+		.NumRows = FMath::Max((bRotateViewport) ? RenderWidth : RenderHeight, 1),
 		.NumPixelsPerRow = FMath::Max((bRotateViewport) ? RenderHeight : RenderWidth, 2),
 		.ViewMinFrequency = ViewMinFrequency.Get(),
 		.ViewMaxFrequency = ViewMaxFrequency.Get(),
@@ -172,6 +174,15 @@ int32 SAudioSpectrogram::OnPaint(const FPaintArgs& Args, const FGeometry& Allott
 		.FrequencyAxisPixelBucketMode = FrequencyAxisPixelBucketMode.Get(),
 	};
 	SpectrogramViewport->SetRenderParams(RenderParams);
+
+	if (bFillBackground.Get())
+	{
+		// Fill allotted geometry with colormap minimum value:
+		const FSlateBrush BackgroundBrush;
+		const FLinearColor BoxColor = FAudioColorMapper(0.0f, 1.0f, RenderParams.ColorMap).GetColorFromValue(0.0f);
+		FSlateDrawElement::MakeBox(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(), &BackgroundBrush, ESlateDrawEffect::None, BoxColor);
+		LayerId++;
+	}
 
 	// Create the viewport using child geometry:
 	FSlateDrawElement::MakeViewport(OutDrawElements, LayerId, ChildGeometry.ToPaintGeometry(), SpectrogramViewport, ESlateDrawEffect::NoGamma);
