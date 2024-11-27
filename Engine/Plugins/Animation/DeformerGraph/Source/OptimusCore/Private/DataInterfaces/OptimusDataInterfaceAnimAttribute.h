@@ -128,7 +128,7 @@ public:
 	
 	void Initialize() override;
 	bool CanPinDefinitionChange() override {return true;};
-	void RegisterPropertyChangeDelegatesForOwningNode(UOptimusNode_DataInterface* InNode) override;
+	void RegisterPropertyChangeDelegatesForOwningNode(UOptimusNode* InNode) override;
 	
 	//~ End UOptimusComputeDataInterface Interface
 	

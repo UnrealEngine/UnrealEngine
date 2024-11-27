@@ -55,6 +55,15 @@ public:
 
 	/** Returns true if the node can be deleted by the user */
 	virtual bool CanUserDeleteNode() const { return true; }
+	
+	/** Recreate the pins from the definition */
+	virtual void RecreatePinsFromPinDefinitions() {};
+
+	/** Rename the pin from the definition */
+	virtual void RenamePinFromPinDefinition(FName InOld, FName InNew) {};
+
+	/** Update the display name */
+	virtual void UpdateDisplayNameFromDataInterface() {};
 
 	/**
 	 * Returns the node class name. This name is immutable for the given node class.

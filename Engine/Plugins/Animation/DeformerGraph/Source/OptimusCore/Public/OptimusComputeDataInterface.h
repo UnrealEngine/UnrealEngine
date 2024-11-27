@@ -11,8 +11,7 @@
 
 
 class UActorComponent;
-class UOptimusNode_DataInterface;
-
+class UOptimusNode;
 
 struct FOptimusCDIPinDefinition
 {
@@ -180,7 +179,7 @@ public:
 	virtual bool CanPinDefinitionChange() { return false; };
 
 	/// Register delegates for data interface node to update when the data interface changes
-	virtual void RegisterPropertyChangeDelegatesForOwningNode(UOptimusNode_DataInterface* InNode) {};
+	virtual void RegisterPropertyChangeDelegatesForOwningNode(UOptimusNode* InNode) {};
 	
 	/**
 	 * @return Returns the component type that this data interface operates on.

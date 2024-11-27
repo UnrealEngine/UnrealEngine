@@ -32,18 +32,17 @@ public:
 
 	virtual void SetDataInterfaceClass(TSubclassOf<UOptimusComputeDataInterface> InDataInterfaceClass);
 	bool IsComponentSourceCompatible(const UOptimusComponentSource* InComponentSource) const;
-
-	void RecreatePinsFromPinDefinitions();
-	void RenamePinFromPinDefinition(FName InOld, FName InNew);
-	void UpdateDisplayNameFromDataInterface();
-
+	
 	// -- UOptimusNode overrides
 	FName GetNodeCategory() const override 
 	{
 		return CategoryName::DataInterfaces;
 	}
 	void InitializeTransientData() override;
-
+	void RecreatePinsFromPinDefinitions() override;
+	void RenamePinFromPinDefinition(FName InOld, FName InNew) override;
+	void UpdateDisplayNameFromDataInterface() override;
+	
 	// -- UObject overrides
 	void Serialize(FArchive& Ar) override;
 

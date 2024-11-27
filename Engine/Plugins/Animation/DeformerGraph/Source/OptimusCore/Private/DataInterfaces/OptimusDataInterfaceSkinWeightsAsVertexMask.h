@@ -30,7 +30,7 @@ public:
 	TArray<FOptimusCDIPropertyPinDefinition> GetPropertyPinDefinitions() const override;
 	TSubclassOf<UActorComponent> GetRequiredComponentClass() const override;
 
-	void RegisterPropertyChangeDelegatesForOwningNode(UOptimusNode_DataInterface* InNode) override;
+	void RegisterPropertyChangeDelegatesForOwningNode(UOptimusNode* InNode) override;
 	//~ End UOptimusComputeDataInterface Interface
 	
 
