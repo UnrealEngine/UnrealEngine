@@ -29,7 +29,9 @@ struct COMMONUI_API FUIActionBinding
 	FUIActionBinding(const FUIActionBinding&) = delete;
 	FUIActionBinding(FUIActionBinding&&) = delete;
 
+	UE_DEPRECATED(5.6, "Calling FUIActionBinding::TryCreate without a user index is deprecated. Call the version with the UserIndex param.")
 	static FUIActionBindingHandle TryCreate(const UWidget& InBoundWidget, const FBindUIActionArgs& BindArgs);
+	static FUIActionBindingHandle TryCreate(const UWidget& InBoundWidget, const FBindUIActionArgs& BindArgs, int32 UserIndex);
 	
 	static TSharedPtr<FUIActionBinding> FindBinding(FUIActionBindingHandle Handle);
 	static void CleanRegistrations();
@@ -60,6 +62,8 @@ struct COMMONUI_API FUIActionBinding
 
 	TWeakObjectPtr<const UWidget> BoundWidget;
 	ECommonInputMode InputMode;
+
+	int32 UserIndex = INDEX_NONE;
 
 	bool bDisplayInActionBar = false;
 	FText ActionDisplayName;

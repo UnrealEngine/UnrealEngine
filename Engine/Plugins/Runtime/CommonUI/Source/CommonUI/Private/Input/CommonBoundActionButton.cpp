@@ -56,8 +56,7 @@ void UCommonBoundActionButton::UpdateInputActionWidget()
 		FText ActionDisplayName = BindingHandle.GetDisplayName();
 		if (BindingHandle.IsValid())
 		{
-			const UWidget* BoundWidget = BindingHandle.GetBoundWidget();
-			ULocalPlayer* BindingOwner = BoundWidget ? BoundWidget->GetOwningLocalPlayer() : nullptr;
+			ULocalPlayer* BindingOwner = BindingHandle.GetBoundLocalPlayer();
 			if (ensure(BindingOwner) && BindingOwner != GetOwningLocalPlayer())
 			{
 				TOptional<int32> BoundPlayerIndex = FSlateApplication::Get().GetUserIndexForController(BindingOwner->GetControllerId());

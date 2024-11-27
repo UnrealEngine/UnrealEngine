@@ -48,6 +48,12 @@ static const FAutoConsoleVariableRef CVarResetUIInputConfigOnActivatableTreeDeac
 	bResetUIInputConfigOnActivatableTreeDeactivation,
 	TEXT("Controls if input config is reset when root is changed via deactivation."));
 
+bool bSupportMultiUserInput = true;
+static const FAutoConsoleVariableRef CVarSupportMultiUserInput(
+	TEXT("CommonUI.SupportMultiUserInput"),
+	bSupportMultiUserInput,
+	TEXT("Whether or not action routers can forward inputs to other action routers to support widgets binding inputs for multiple local players"));
+
 //////////////////////////////////////////////////////////////////////////
 
 static bool bTraceInputConfig = false;
@@ -175,7 +181,7 @@ UCommonUIActionRouterBase::UCommonUIActionRouterBase()
 
 FUIActionBindingHandle UCommonUIActionRouterBase::RegisterUIActionBinding(const UWidget& Widget, const FBindUIActionArgs& BindActionArgs)
 {
-	FUIActionBindingHandle BindingHandle = FUIActionBinding::TryCreate(Widget, BindActionArgs);
+	FUIActionBindingHandle BindingHandle = FUIActionBinding::TryCreate(Widget, BindActionArgs, GetLocalPlayerIndex());
 	if (BindingHandle.IsValid())
 	{
 		FActivatableTreeNodePtr OwnerNode = nullptr;
@@ -466,8 +472,6 @@ ERouteUIInputResult UCommonUIActionRouterBase::ProcessInput(FKey Key, EInputEven
 	}
 #endif
 
-	ECommonInputMode ActiveMode = GetActiveInputMode();
-
 	// Also check for repeat event here as if input is flushed when a key is being held, we will receive a released event and then continue to receive repeat events without a pressed event
 	if (InputEvent == EInputEvent::IE_Pressed || InputEvent == EInputEvent::IE_Repeat)
 	{
@@ -478,60 +482,100 @@ ERouteUIInputResult UCommonUIActionRouterBase::ProcessInput(FKey Key, EInputEven
 		HeldKeys.RemoveSwap(Key);
 	}
 
+	const ECommonInputMode ActiveMode = GetActiveInputMode();
+	const int32 OwningUserIndex = GetLocalPlayerIndex();
+
 	// Begin with a pass to see if the input corresponds to a hold action
 	// We do this first to make sure that a higher-priority press binding doesn't prevent a hold on the same key from being triggerable
-	EProcessHoldActionResult ProcessHoldResult = PersistentActions->ProcessHoldInput(ActiveMode, Key, InputEvent);
-	
-	if (ProcessHoldResult == EProcessHoldActionResult::Unhandled)
+	const auto ProcessHoldInputFunc = [ActiveMode, Key, InputEvent, OwningUserIndex](const UCommonUIActionRouterBase& ActionRouter)
 	{
-		if (bIsActivatableTreeEnabled && ActiveRootNode)
-		{
-			ProcessHoldResult = ActiveRootNode->ProcessHoldInput(ActiveMode, Key, InputEvent);
-		}
-
+		EProcessHoldActionResult ProcessHoldResult = ActionRouter.PersistentActions->ProcessHoldInput(ActiveMode, Key, InputEvent, OwningUserIndex);
+	
 		if (ProcessHoldResult == EProcessHoldActionResult::Unhandled)
 		{
-			ProcessHoldResult = ProcessHoldInputOnActionDomains(ActiveMode, Key, InputEvent);
-		}
-	}
+			if (ActionRouter.bIsActivatableTreeEnabled && ActionRouter.ActiveRootNode)
+			{
+				ProcessHoldResult = ActionRouter.ActiveRootNode->ProcessHoldInput(ActiveMode, Key, InputEvent, OwningUserIndex);
+			}
 
-	const auto ProcessNormalInputFunc = [Key, ActiveMode, this](EInputEvent Event)
+			if (ProcessHoldResult == EProcessHoldActionResult::Unhandled)
+			{
+				ProcessHoldResult = ActionRouter.ProcessHoldInputOnActionDomains(ActiveMode, Key, InputEvent, OwningUserIndex);
+			}
+		}
+
+		return ProcessHoldResult;
+	};
+
+	const auto ProcessNormalInputFunc = [Key, ActiveMode, OwningUserIndex](const UCommonUIActionRouterBase& ActionRouter, EInputEvent Event)
+	{
+		bool bHandled = ActionRouter.PersistentActions->ProcessNormalInput(ActiveMode, Key, Event, OwningUserIndex);
+
+		if (!bHandled)
 		{
-			bool bHandled = PersistentActions->ProcessNormalInput(ActiveMode, Key, Event);
+			if (ActionRouter.bIsActivatableTreeEnabled && ActionRouter.ActiveRootNode)
+			{
+				bHandled = ActionRouter.ActiveRootNode->ProcessNormalInput(ActiveMode, Key, Event, OwningUserIndex);
+			}
 
 			if (!bHandled)
 			{
-				if (bIsActivatableTreeEnabled && ActiveRootNode)
-				{
-					bHandled = ActiveRootNode->ProcessNormalInput(ActiveMode, Key, Event);
-				}
-
-				if (!bHandled)
-				{
-					bHandled = ProcessInputOnActionDomains(ActiveMode, Key, Event);
-				}
+				bHandled = ActionRouter.ProcessInputOnActionDomains(ActiveMode, Key, Event, OwningUserIndex);
 			}
+		}
 
-			return bHandled;
-		};
+		return bHandled;
+	};
 
-	bool bHandledInput = ProcessHoldResult == EProcessHoldActionResult::Handled;
-	if (!bHandledInput)
+	const auto ProcessInputOnActionRouter = [&ProcessHoldInputFunc, &ProcessNormalInputFunc, InputEvent](const UCommonUIActionRouterBase& ActionRouter)
 	{
+		EProcessHoldActionResult ProcessHoldResult = ProcessHoldInputFunc(ActionRouter);
+		if (ProcessHoldResult == EProcessHoldActionResult::Handled)
+		{
+			return true;
+		}
+		
 		if (ProcessHoldResult == EProcessHoldActionResult::GeneratePress)
 		{
 			// A hold action was in progress but quickly aborted, so we want to generate a press action now for any normal bindings that are interested
-			ProcessNormalInputFunc(IE_Pressed);
+			ProcessNormalInputFunc(ActionRouter, IE_Pressed);
 		}
 
 		// Even if no widget cares about this input, we don't want to let anything through to the actual game while we're in menu mode
-		bHandledInput = ProcessNormalInputFunc(InputEvent); 
+		return ProcessNormalInputFunc(ActionRouter, InputEvent);
+	};
+
+	bool bHandledInput = ProcessInputOnActionRouter(*this);
+	if (bSupportMultiUserInput && !bHandledInput)
+	{
+		const ULocalPlayer* LocalPlayer = GetLocalPlayerChecked();
+		if (const UGameInstance* GameInstance = LocalPlayer->GetGameInstance())
+		{
+			for (const ULocalPlayer* OtherPlayer : GameInstance->GetLocalPlayers())
+			{
+				if (OtherPlayer == LocalPlayer)
+				{
+					continue;
+				}
+
+				// If necessary, this could be sped up by caching something to indicate which action routers have bindings for which players
+				if (const UCommonUIActionRouterBase* OtherActionRouter = ULocalPlayer::GetSubsystem<UCommonUIActionRouterBase>(OtherPlayer))
+				{
+					if (ProcessInputOnActionRouter(*OtherActionRouter))
+					{
+						bHandledInput = true;
+						break;
+					}
+				}
+			}
+		}
 	}
 
 	if (bHandledInput)
 	{
 		return ERouteUIInputResult::Handled;
 	}
+
 	return CanProcessNormalGameInput() ? ERouteUIInputResult::Unhandled : ERouteUIInputResult::BlockGameInput;
 }
 
@@ -545,12 +589,53 @@ UCommonInputSubsystem& UCommonUIActionRouterBase::GetInputSubsystem() const
 void UCommonUIActionRouterBase::FlushInput()
 {
 	const ECommonInputMode ActiveMode = GetActiveInputMode();
+	const int32 OwningUserIndex = GetLocalPlayerIndex();
+	const auto FlushInputOnActionRouter = [ActiveMode, OwningUserIndex](const UCommonUIActionRouterBase& ActionRouter, const FKey& HeldKey)
+	{
+		EProcessHoldActionResult ProcessHoldResult = ActionRouter.PersistentActions->ProcessHoldInput(ActiveMode, HeldKey, IE_Released, OwningUserIndex);
+		if (ActionRouter.bIsActivatableTreeEnabled && ProcessHoldResult == EProcessHoldActionResult::Unhandled)
+		{
+			if (ActionRouter.ActiveRootNode)
+			{
+				ProcessHoldResult = ActionRouter.ActiveRootNode->ProcessHoldInput(ActiveMode, HeldKey, IE_Released, OwningUserIndex);
+			}
+
+			if (ProcessHoldResult == EProcessHoldActionResult::Unhandled)
+			{
+				ProcessHoldResult = ActionRouter.ProcessHoldInputOnActionDomains(ActiveMode, HeldKey, IE_Released, OwningUserIndex);
+			}
+		}
+
+		return ProcessHoldResult;
+	};
+
 	for (const FKey& HeldKey : HeldKeys)
 	{
-		const EProcessHoldActionResult ProcessHoldResult = PersistentActions->ProcessHoldInput(ActiveMode, HeldKey, EInputEvent::IE_Released);
-		if (bIsActivatableTreeEnabled && ActiveRootNode && ProcessHoldResult == EProcessHoldActionResult::Unhandled)
+		EProcessHoldActionResult ProcessHoldResult = FlushInputOnActionRouter(*this, HeldKey);
+		
+		if (bSupportMultiUserInput && ProcessHoldResult == EProcessHoldActionResult::Unhandled)
 		{
-			ActiveRootNode->ProcessHoldInput(ActiveMode, HeldKey, EInputEvent::IE_Released);
+			ULocalPlayer* LocalPlayer = GetLocalPlayerChecked();
+			if (UGameInstance* GameInstance = LocalPlayer->GetGameInstance())
+			{
+				for (ULocalPlayer* OtherPlayer : GameInstance->GetLocalPlayers())
+				{
+					if (OtherPlayer == LocalPlayer)
+					{
+						continue;
+					}
+
+					// If necessary, this could be sped up by caching something to indicate which action routers have widgets with bindings for which players
+					if (const UCommonUIActionRouterBase* OtherActionRouter = ULocalPlayer::GetSubsystem<UCommonUIActionRouterBase>(OtherPlayer))
+					{
+						ProcessHoldResult = FlushInputOnActionRouter(*OtherActionRouter, HeldKey);
+						if (ProcessHoldResult != EProcessHoldActionResult::Unhandled)
+						{
+							break;
+						}
+					}
+				}
+			}
 		}
 	}
 
@@ -855,7 +940,7 @@ const UCommonInputActionDomainTable* UCommonUIActionRouterBase::GetActionDomainT
 	return InputSubsytem ? InputSubsytem->GetActionDomainTable() : nullptr;
 }
 
-bool UCommonUIActionRouterBase::ProcessInputOnActionDomains(ECommonInputMode ActiveInputMode, FKey Key, EInputEvent InputEvent) const
+bool UCommonUIActionRouterBase::ProcessInputOnActionDomains(ECommonInputMode ActiveInputMode, FKey Key, EInputEvent InputEvent, int32 UserIndex) const
 {
 	const UCommonInputActionDomainTable* ActionDomainTable = GetActionDomainTable();
 	if (!ActionDomainTable)
@@ -881,7 +966,7 @@ bool UCommonUIActionRouterBase::ProcessInputOnActionDomains(ECommonInputMode Act
 		{
 			if (RootNode->IsWidgetActivated())
 			{
-				bool bInputEventHandled = RootNode->ProcessNormalInput(ActiveInputMode, Key, InputEvent);
+				bool bInputEventHandled = RootNode->ProcessNormalInput(ActiveInputMode, Key, InputEvent, UserIndex);
 				bInputEventHandledInDomain |= bInputEventHandled;
 				bDomainHadActiveRoots = true;
 
@@ -903,7 +988,7 @@ bool UCommonUIActionRouterBase::ProcessInputOnActionDomains(ECommonInputMode Act
 	return bInputEventHandledAtLeastOnce;
 }
 
-EProcessHoldActionResult UCommonUIActionRouterBase::ProcessHoldInputOnActionDomains(ECommonInputMode ActiveInputMode, FKey Key, EInputEvent InputEvent) const
+EProcessHoldActionResult UCommonUIActionRouterBase::ProcessHoldInputOnActionDomains(ECommonInputMode ActiveInputMode, FKey Key, EInputEvent InputEvent, int32 UserIndex) const
 {
 	EProcessHoldActionResult HoldActionResult = EProcessHoldActionResult::Unhandled;
 	
@@ -929,7 +1014,7 @@ EProcessHoldActionResult UCommonUIActionRouterBase::ProcessHoldInputOnActionDoma
 		{
 			if (RootNode->IsReceivingInput() && HoldActionResult == EProcessHoldActionResult::Unhandled)
 			{
-				HoldActionResult = RootNode->ProcessHoldInput(ActiveInputMode, Key, InputEvent);
+				HoldActionResult = RootNode->ProcessHoldInput(ActiveInputMode, Key, InputEvent, UserIndex);
 				bInputEventHandledInDomain |= HoldActionResult == EProcessHoldActionResult::Handled;
 				bDomainHadActiveRoots = true;
 
@@ -1157,16 +1242,52 @@ bool UCommonUIActionRouterBase::Tick(float DeltaTime)
 
 		ActiveActionDomainRootsPendingPaint.Append(ActiveActionDomainRootsPendingPaintCopy);
 	}
-
+	
 	const ECommonInputMode ActiveMode = GetActiveInputMode();
+	const int32 OwningUserIndex = GetLocalPlayerIndex();
+	const auto TickInputOnActionRouter = [ActiveMode, OwningUserIndex](const UCommonUIActionRouterBase& ActionRouter, const FKey& HeldKey)
+	{
+		EProcessHoldActionResult ProcessHoldResult = ActionRouter.PersistentActions->ProcessHoldInput(ActiveMode, HeldKey, IE_Repeat, OwningUserIndex);
+		if (ActionRouter.bIsActivatableTreeEnabled && ProcessHoldResult == EProcessHoldActionResult::Unhandled)
+		{
+			if (ActionRouter.ActiveRootNode)
+			{
+				ProcessHoldResult = ActionRouter.ActiveRootNode->ProcessHoldInput(ActiveMode, HeldKey, IE_Repeat, OwningUserIndex);
+			}
+
+			if (ProcessHoldResult == EProcessHoldActionResult::Unhandled)
+			{
+				ProcessHoldResult = ActionRouter.ProcessHoldInputOnActionDomains(ActiveMode, HeldKey, IE_Repeat, OwningUserIndex);
+			}
+		}
+		return ProcessHoldResult;
+	};
+	
 	for (const FKey& HeldKey : HeldKeys)
 	{
-		const EProcessHoldActionResult ProcessHoldResult = PersistentActions->ProcessHoldInput(ActiveMode, HeldKey, EInputEvent::IE_Repeat);
-		if (bIsActivatableTreeEnabled && ActiveRootNode && ProcessHoldResult == EProcessHoldActionResult::Unhandled)
+		EProcessHoldActionResult ProcessHoldResult = TickInputOnActionRouter(*this, HeldKey);
+		if (bSupportMultiUserInput && ProcessHoldResult == EProcessHoldActionResult::Unhandled)
 		{
-			if (ActiveRootNode->ProcessHoldInput(ActiveMode, HeldKey, EInputEvent::IE_Repeat) == EProcessHoldActionResult::Unhandled)
+			ULocalPlayer* LocalPlayer = GetLocalPlayerChecked();
+			if (UGameInstance* GameInstance = LocalPlayer->GetGameInstance())
 			{
-				ProcessHoldInputOnActionDomains(ActiveMode, HeldKey, EInputEvent::IE_Repeat);
+				for (ULocalPlayer* OtherPlayer : GameInstance->GetLocalPlayers())
+				{
+					if (OtherPlayer == LocalPlayer)
+					{
+						continue;
+					}
+
+					// If necessary, this could be sped up by caching something to indicate which action routers have widgets with bindings for which players
+					if (const UCommonUIActionRouterBase* OtherActionRouter = ULocalPlayer::GetSubsystem<UCommonUIActionRouterBase>(OtherPlayer))
+					{
+						ProcessHoldResult = TickInputOnActionRouter(*OtherActionRouter, HeldKey);
+						if (ProcessHoldResult != EProcessHoldActionResult::Unhandled)
+						{
+							break;
+						}
+					}
+				}
 			}
 		}
 	}

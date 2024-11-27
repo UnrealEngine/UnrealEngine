@@ -159,8 +159,8 @@ UCommonInputSubsystem* UCommonActionWidget::GetInputSubsystem() const
 {
 	// In the new system, we may be representing an action for any player, not necessarily the one that technically owns this action icon widget
 	// We want to be sure to use the LocalPlayer that the binding is actually for so we can display the icon that corresponds to their current input method
-	const UWidget* BoundWidget = DisplayedBindingHandle.GetBoundWidget();
-	const ULocalPlayer* BindingOwner = BoundWidget ? BoundWidget->GetOwningLocalPlayer() : GetOwningLocalPlayer();
+	const ULocalPlayer* BoundLocalPlayer = DisplayedBindingHandle.GetBoundLocalPlayer();
+	const ULocalPlayer* BindingOwner = BoundLocalPlayer ? BoundLocalPlayer : GetOwningLocalPlayer();
 	return UCommonInputSubsystem::Get(BindingOwner);
 }
 
@@ -421,9 +421,9 @@ void UCommonActionWidget::ListenToInputMethodChanged(bool bListen)
 	}
 
 	if (CommonUI::IsEnhancedInputSupportEnabled())
-	{
-		const UWidget* BoundWidget = DisplayedBindingHandle.GetBoundWidget();
-		const ULocalPlayer* LocalPlayer = BoundWidget ? BoundWidget->GetOwningLocalPlayer() : GetOwningLocalPlayer();
+	{	
+		const ULocalPlayer* BoundLocalPlayer = DisplayedBindingHandle.GetBoundLocalPlayer();
+     	const ULocalPlayer* LocalPlayer = BoundLocalPlayer ? BoundLocalPlayer : GetOwningLocalPlayer();
 		if (UEnhancedInputLocalPlayerSubsystem* EnhancedInputLocalPlayerSubsystem = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(LocalPlayer))
 		{
 			if (bListen)

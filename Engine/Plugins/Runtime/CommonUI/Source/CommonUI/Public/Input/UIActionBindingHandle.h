@@ -9,7 +9,7 @@
 enum class EMouseCaptureMode : uint8;
 enum class EMouseLockMode : uint8;
 struct FScriptContainerElement;
-
+class ULocalPlayer;
 class UWidget;
 enum class ECommonInputMode : uint8;
 
@@ -38,6 +38,8 @@ public:
 	void SetDisplayInActionBar(const bool bDisplayInActionBar);
 
 	const UWidget* GetBoundWidget() const;
+	
+	ULocalPlayer* GetBoundLocalPlayer() const;
 
 	FUIActionBindingHandle() {}
 	bool operator==(const FUIActionBindingHandle& Other) const { return RegistrationId == Other.RegistrationId; }

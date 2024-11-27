@@ -18,6 +18,7 @@
 #include "Widgets/SViewport.h"
 #include "CommonButtonBase.h"
 #include "CommonUIEditorSettings.h"
+#include "Engine/GameInstance.h"
 #include "ICommonUIModule.h"
 
 DEFINE_LOG_CATEGORY(LogUIActionRouter);
@@ -212,6 +213,13 @@ FUIActionBinding::FUIActionBinding(const UWidget& InBoundWidget, const FBindUIAc
 
 FUIActionBindingHandle FUIActionBinding::TryCreate(const UWidget& InBoundWidget, const FBindUIActionArgs& BindArgs)
 {
+	const ULocalPlayer* OwningPlayer = InBoundWidget.GetOwningLocalPlayer();
+	const int32 UserIndex = OwningPlayer ? OwningPlayer->GetLocalPlayerIndex() : INDEX_NONE;
+	return TryCreate(InBoundWidget, BindArgs, UserIndex);
+}
+
+FUIActionBindingHandle FUIActionBinding::TryCreate(const UWidget& InBoundWidget, const FBindUIActionArgs& BindArgs, int32 UserIndex)
+{
 	bool bIsEnhancedInputSupportEnabled = CommonUI::IsEnhancedInputSupportEnabled();
 	if (BindArgs.GetActionName().IsNone() && (!bIsEnhancedInputSupportEnabled || !BindArgs.InputAction.IsValid()))
 	{
@@ -238,21 +246,28 @@ FUIActionBindingHandle FUIActionBinding::TryCreate(const UWidget& InBoundWidget,
 		UE_LOG(LogUIActionRouter, Error, TEXT("Cannot bind widget [%s] to action [%s] - provided input action is invalid."), *InBoundWidget.GetName(), *BindArgs.GetActionName().ToString());
 		return FUIActionBindingHandle();
 	}
+	else if (UserIndex == INDEX_NONE)
+	{
+		UE_LOG(LogUIActionRouter, Error, TEXT("Cannot bind widget [%s] to action [%s] [%s] - invalid UserIndex."), *BindArgs.GetActionName().ToString(), InputEventToString(BindArgs.KeyEvent), *InBoundWidget.GetName());
+		return FUIActionBindingHandle();
+	}
 	
 	// Make sure there is no existing binding for the same action associated with the same widget
 	for (const TPair<FUIActionBindingHandle, TSharedPtr<FUIActionBinding>>& HandleBindingPair : AllRegistrationsByHandle)
 	{
 		if (HandleBindingPair.Value->ActionName == BindArgs.GetActionName() &&
 			HandleBindingPair.Value->InputEvent == BindArgs.KeyEvent &&
-			HandleBindingPair.Value->BoundWidget.Get() == &InBoundWidget)
+			HandleBindingPair.Value->BoundWidget.Get() == &InBoundWidget &&
+			HandleBindingPair.Value->UserIndex == UserIndex)
 		{
-			UE_LOG(LogUIActionRouter, Error, TEXT("Widget [%s] is already bound to action [%s] [%s]! A given widget can only bind the same action once. Unregister existing binding first if you wish to change any aspect of the binding"), 
-				*InBoundWidget.GetName(), *HandleBindingPair.Value->ActionName.ToString(), InputEventToString(BindArgs.KeyEvent));
+			UE_LOG(LogUIActionRouter, Error, TEXT("Widget [%s] is already bound to action [%s] [%s] for user [%d]! A given widget can only bind the same action once per user. Unregister existing binding first if you wish to change any aspect of the binding"), 
+				*InBoundWidget.GetName(), *HandleBindingPair.Value->ActionName.ToString(), InputEventToString(BindArgs.KeyEvent), UserIndex);
 			return FUIActionBindingHandle();
 		}
 	}
 	
 	TSharedPtr<FUIActionBinding> NewRegistration = MakeShareable(new FUIActionBinding(InBoundWidget, BindArgs));
+	NewRegistration->UserIndex = UserIndex;
 	FUIActionBindingHandle Handle = NewRegistration->Handle;
 	AllRegistrationsByHandle.Add(Handle, MoveTemp(NewRegistration));
 
@@ -570,6 +585,26 @@ const UWidget* FUIActionBindingHandle::GetBoundWidget() const
 	return nullptr;
 }
 
+ULocalPlayer* FUIActionBindingHandle::GetBoundLocalPlayer() const
+{
+	if (TSharedPtr<const FUIActionBinding> Binding = FUIActionBinding::FindBinding(*this))
+	{
+		if (const UWidget* BoundWidget = Binding->BoundWidget.Get())
+		{
+			const UGameInstance* GameInstance = BoundWidget->GetGameInstance();
+			if (GameInstance && Binding->UserIndex != INDEX_NONE)
+			{
+				return GameInstance->GetLocalPlayerByIndex(Binding->UserIndex);
+			}
+			else
+			{
+				return BoundWidget->GetOwningLocalPlayer();
+			}
+		}
+	}
+	return nullptr;
+}
+
 
 //////////////////////////////////////////////////////////////////////////
 // FUIInputConfig
@@ -626,13 +661,13 @@ FActionRouterBindingCollection::FActionRouterBindingCollection(UCommonUIActionRo
 	: ActionRouterPtr(&OwningRouter)
 {}
 
-EProcessHoldActionResult FActionRouterBindingCollection::ProcessHoldInput(ECommonInputMode ActiveInputMode, FKey Key, EInputEvent InputEvent) const
+EProcessHoldActionResult FActionRouterBindingCollection::ProcessHoldInput(ECommonInputMode ActiveInputMode, FKey Key, EInputEvent InputEvent, int32 UserIndex) const
 {
 	for (FUIActionBindingHandle BindingHandle : ActionBindings)
 	{
 		if (TSharedPtr<FUIActionBinding> Binding = FUIActionBinding::FindBinding(BindingHandle))
 		{
-			if (ActiveInputMode == ECommonInputMode::All || ActiveInputMode == Binding->InputMode)
+			if (Binding->UserIndex == UserIndex && (ActiveInputMode == ECommonInputMode::All || ActiveInputMode == Binding->InputMode))
 			{
 				for (const FUIActionKeyMapping& HoldMapping : Binding->HoldMappings)
 				{
@@ -699,13 +734,13 @@ EProcessHoldActionResult FActionRouterBindingCollection::ProcessHoldInput(ECommo
 	return EProcessHoldActionResult::Unhandled;
 }
 
-bool FActionRouterBindingCollection::ProcessNormalInput(ECommonInputMode ActiveInputMode, FKey Key, EInputEvent InputEvent) const
+bool FActionRouterBindingCollection::ProcessNormalInput(ECommonInputMode ActiveInputMode, FKey Key, EInputEvent InputEvent, int32 UserIndex) const
 {
 	for (FUIActionBindingHandle BindingHandle : ActionBindings)
 	{
 		if (TSharedPtr<FUIActionBinding> Binding = FUIActionBinding::FindBinding(BindingHandle))
 		{
-			if (ActiveInputMode == ECommonInputMode::All || ActiveInputMode == Binding->InputMode)
+			if (Binding->UserIndex == UserIndex && (ActiveInputMode == ECommonInputMode::All || ActiveInputMode == Binding->InputMode))
 			{
 				auto TryConsumeInput = [&](const FKey& InKey, const UInputAction* InInputAction)
 				{
@@ -752,7 +787,7 @@ bool FActionRouterBindingCollection::ProcessNormalInput(ECommonInputMode ActiveI
 					if (const UInputAction* InputAction = Binding->InputAction.Get())
 					{
 						TArray<FKey> InputActionKeys;
-						CommonUI::GetEnhancedInputActionKeys(GetActionRouter().GetLocalPlayerChecked(), InputAction, InputActionKeys);
+						CommonUI::GetEnhancedInputActionKeys(BindingHandle.GetBoundLocalPlayer(), InputAction, InputActionKeys);
 						for (const FKey& InputActionKey : InputActionKeys)
 						{
 							if (TryConsumeInput(InputActionKey, InputAction))
@@ -941,35 +976,35 @@ FActivatableTreeNode::~FActivatableTreeNode()
 	}
 }
 
-EProcessHoldActionResult FActivatableTreeNode::ProcessHoldInput(ECommonInputMode ActiveInputMode, FKey Key, EInputEvent InputEvent) const
+EProcessHoldActionResult FActivatableTreeNode::ProcessHoldInput(ECommonInputMode ActiveInputMode, FKey Key, EInputEvent InputEvent, int32 UserIndex) const
 {
 	if (IsReceivingInput())
 	{
 		for (const FActivatableTreeNodeRef& ChildNode : Children)
 		{
-			EProcessHoldActionResult ChildResult = ChildNode->ProcessHoldInput(ActiveInputMode, Key, InputEvent);
+			EProcessHoldActionResult ChildResult = ChildNode->ProcessHoldInput(ActiveInputMode, Key, InputEvent, UserIndex);
 			if (ChildResult != EProcessHoldActionResult::Unhandled)
 			{
 				return ChildResult;
 			}
 		}
-		return FActionRouterBindingCollection::ProcessHoldInput(ActiveInputMode, Key, InputEvent);
+		return FActionRouterBindingCollection::ProcessHoldInput(ActiveInputMode, Key, InputEvent, UserIndex);
 	}
 	return EProcessHoldActionResult::Unhandled;
 }
 
-bool FActivatableTreeNode::ProcessNormalInput(ECommonInputMode ActiveInputMode, FKey Key, EInputEvent InputEvent) const
+bool FActivatableTreeNode::ProcessNormalInput(ECommonInputMode ActiveInputMode, FKey Key, EInputEvent InputEvent, int32 UserIndex) const
 {
 	if (IsReceivingInput())
 	{
 		for (const FActivatableTreeNodeRef& ChildNode : Children)
 		{
-			if (ChildNode->ProcessNormalInput(ActiveInputMode, Key, InputEvent))
+			if (ChildNode->ProcessNormalInput(ActiveInputMode, Key, InputEvent, UserIndex))
 			{
 				return true;
 			}
 		}
-		return FActionRouterBindingCollection::ProcessNormalInput(ActiveInputMode, Key, InputEvent);
+		return FActionRouterBindingCollection::ProcessNormalInput(ActiveInputMode, Key, InputEvent, UserIndex);
 	}
 	return false;
 }

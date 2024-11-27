@@ -194,8 +194,8 @@ private:
 	void HandlePostGarbageCollect();
 
 	const UCommonInputActionDomainTable* GetActionDomainTable() const;
-	bool ProcessInputOnActionDomains(ECommonInputMode ActiveInputMode, FKey Key, EInputEvent InputEvent) const;
-	EProcessHoldActionResult ProcessHoldInputOnActionDomains(ECommonInputMode ActiveInputMode, FKey Key, EInputEvent InputEvent) const;
+	bool ProcessInputOnActionDomains(ECommonInputMode ActiveInputMode, FKey Key, EInputEvent InputEvent, int32 UserIndex) const;
+	EProcessHoldActionResult ProcessHoldInputOnActionDomains(ECommonInputMode ActiveInputMode, FKey Key, EInputEvent InputEvent, int32 UserIndex) const;
 	FGameplayTagContainer GetGameplayTagsForInputMode(const ECommonInputMode Mode) const;
 
 	struct FPendingWidgetRegistration
