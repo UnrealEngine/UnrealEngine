@@ -34,10 +34,11 @@ public:
 
 	virtual void CustomizeCoMNudge(IDetailLayoutBuilder& DetailBuilder, TSharedRef<IPropertyHandle> BodyInstanceHandler) override;
 	FReply ToggleFixCOMInComponentSpace(const EAxis::Type Axis);
-	bool IsCOMFixedInComponentSpace(const EAxis::Type Axis) const;
+	bool IsCOMAxisFixedInComponentSpace(const EAxis::Type Axis) const;
+	void SetCoMAxisFixedInComponentSpace(const EAxis::Type Axis, const bool bCoMFixed) const;
 
 private:
 
 	FPhysicsAssetEditorSharedData* SharedData;
-	int32 BodyIndex;
+
 };

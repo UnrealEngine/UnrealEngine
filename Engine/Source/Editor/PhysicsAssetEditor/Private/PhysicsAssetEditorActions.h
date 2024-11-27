@@ -79,6 +79,7 @@ public:
 	TSharedPtr<FUICommandInfo> HideKinematicBodies;
 	TSharedPtr<FUICommandInfo> DrawBodyMass;
 	TSharedPtr<FUICommandInfo> DrawCenterOfMass;
+	TSharedPtr<FUICommandInfo> HideCenterOfMassForKinematicBodies;
 	TSharedPtr<FUICommandInfo> RenderOnlySelectedBodyCoMs;
 	TSharedPtr<FUICommandInfo> RenderOnlySelectedConstraints;
 	TSharedPtr<FUICommandInfo> DrawConstraintsAsPoints;

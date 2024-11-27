@@ -119,6 +119,10 @@ class UPhysicsAssetEditorOptions : public UObject
 	UPROPERTY(config)
 	uint32 bDrawViolatedLimits:1;
 
+	/** Whether to draw CoM positions / mass values for kinematic bodies as well as other body types */
+	UPROPERTY(config)
+	uint32 bHideCenterOfMassForKinematicBodies:1;
+
 	/** Whether to only render selected constraints */
 	UPROPERTY(config)
 	uint32 bRenderOnlySelectedConstraints:1;

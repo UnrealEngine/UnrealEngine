@@ -257,6 +257,8 @@ private:
 	bool IsDrawingConstraintsAsPoints() const;
 	void ToggleDrawViolatedLimits();
 	bool IsDrawingViolatedLimits() const;
+	void ToggleHideCenterOfMassForKinematicBodies();
+	bool IsHidingCenterOfMassForKinematicBodies() const;
 	void ToggleRenderOnlySelectedConstraints();
 	bool IsRenderingOnlySelectedConstraints() const;
 	void ToggleRenderOnlySelectedSolid();

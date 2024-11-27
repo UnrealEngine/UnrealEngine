@@ -402,6 +402,13 @@ public:
 		return Count ? &SelectedBodies[Count - 1] : NULL;
 	}
 
+	/** 
+	 * Returns an array containing only the first FSelection that references a particular body 
+	 * (The SelectedBodies Array includes an FSelction for every selected primitive so can 
+	 * include multiple FSelections with the same body index)
+	 */
+	TArray<FSelection> GetUniqueSelectedBodies() const;
+
 	FSelection* GetSelectedCoM()
 	{
 		int32 Count = SelectedCoMs.Num();

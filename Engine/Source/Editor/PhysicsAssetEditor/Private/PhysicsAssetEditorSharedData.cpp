@@ -3293,6 +3293,25 @@ void FPhysicsAssetEditorSharedData::UpdateClothPhysics()
 	}
 }
 
+TArray<FPhysicsAssetEditorSharedData::FSelection> FPhysicsAssetEditorSharedData::GetUniqueSelectedBodies() const
+{
+	TArray<FSelection> UniqueSelectedBodies;
+
+	TArray<int32> EncounteredBodyIndexs;
+
+	for (const FSelection& Selection : SelectedBodies)
+	{
+		if (!EncounteredBodyIndexs.Contains(Selection.Index))
+		{
+			UniqueSelectedBodies.Add(Selection);
+			EncounteredBodyIndexs.Add(Selection.Index);
+		}
+	}
+
+	return UniqueSelectedBodies;
+}
+
+
 FPhysicsAssetRenderSettings* FPhysicsAssetEditorSharedData::GetRenderSettings() const
 {
 	return UPhysicsAssetRenderUtilities::GetSettings(PhysicsAsset);

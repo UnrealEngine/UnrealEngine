@@ -73,6 +73,7 @@ FPhysicsAssetRenderSettings::FPhysicsAssetRenderSettings()
 	, bShowCOM_DEPRECATED(false)
 	, bShowConstraintsAsPoints(false)
 	, bDrawViolatedLimits(false)
+	, bHideCenterOfMassForKinematicBodies(true)
 	, BoneUnselectedColor(170, 155, 225)
 	, NoCollisionColor(200, 200, 200)
 	, COMRenderColor(255, 255, 100)
@@ -284,6 +285,7 @@ void FPhysicsAssetRenderSettings::ResetEditorViewportOptions()
 	bRenderOnlySelectedConstraints = DefaultObject.bRenderOnlySelectedConstraints;
 	bShowConstraintsAsPoints = DefaultObject.bShowConstraintsAsPoints;
 	bDrawViolatedLimits = DefaultObject.bDrawViolatedLimits;
+	bHideCenterOfMassForKinematicBodies = DefaultObject.bHideCenterOfMassForKinematicBodies;
 }
 
 namespace PhysicsAssetRender
@@ -454,7 +456,7 @@ namespace PhysicsAssetRender
 		}
 	}
 
-	void DebugDrawCenterOfMass(USkeletalMeshComponent* const SkeletalMeshComponent, class UPhysicsAsset* const PhysicsAsset, FPrimitiveDrawInterface* PDI, TFunctionRef< FVector(const uint32) > GetCoMPosition, TFunctionRef< bool(const uint32) > IsSelected, CreateCoMHitProxyFn CreateHitProxy)
+	void DebugDrawCenterOfMass(USkeletalMeshComponent* const SkeletalMeshComponent, UPhysicsAsset* const PhysicsAsset, FPrimitiveDrawInterface* PDI, TFunctionRef< FVector(const uint32) > GetCoMPosition, TFunctionRef< bool(const uint32) > IsSelected, CreateCoMHitProxyFn CreateHitProxy)
 	{
 		static const float SelectedItemRenderSizeMultiplier = 1.5f;
 
@@ -472,7 +474,7 @@ namespace PhysicsAssetRender
 				{
 					const FBodyInstance* const BodyInstance = SkeletalMeshComponent->Bodies[BodyIndex];
 
-					if (BodyInstance && BodyInstance->IsValidBodyInstance())
+					if (BodyInstance && BodyInstance->IsValidBodyInstance() && !(RenderSettings->bHideCenterOfMassForKinematicBodies && IsBodyKinematic(PhysicsAsset, BodyIndex)))
 					{
 						float COMRenderSize = RenderSettings->COMRenderSize;
 						float COMRenderLineThickness = RenderSettings->COMRenderLineThickness;
@@ -836,6 +838,16 @@ void FPhysicsAssetRenderInterface::SetDisplayConstraintTransformComponentRelativ
 	{
 		PhysicsAssetRenderSettings->SetDisplayConstraintTransformComponentRelativeToDefault(ComponentFlags, bShouldDisplayRelativeToDefault);
 	}
+}
+
+bool IsBodyKinematic(const UPhysicsAsset* const PhysicsAsset, const int32 BodyIndex)
+{
+	if (PhysicsAsset && PhysicsAsset->SkeletalBodySetups.IsValidIndex(BodyIndex))
+	{
+		return PhysicsAsset->SkeletalBodySetups[BodyIndex]->PhysicsType == EPhysicsType::PhysType_Kinematic;
+	}
+
+	return false;
 }
 
 #undef LOCTEXT_NAMESPACE

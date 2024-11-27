@@ -898,6 +898,7 @@ void FPhysicsAssetEditor::ExtendViewportMenus()
 						{
 							FToolMenuSection& Section = InSubMenu->AddSection("PhysicsAssetEditorCenterOfMassRenderSettings", LOCTEXT("CenterOfMassRenderSettingsHeader", "Center of Mass Drawing"));
 							Section.AddMenuEntry(Commands.DrawBodyMass);
+							Section.AddMenuEntry(Commands.HideCenterOfMassForKinematicBodies);
 							Section.AddEntry(FToolMenuEntry::InitWidget(TEXT("CoMMarkerScale"), WeakPhysicsAssetEditor.Pin()->MakeCoMMarkerScaleWidget(), LOCTEXT("CoMMarkerScaleLabel", "Marker Scale")));
 						}
 
@@ -1688,6 +1689,12 @@ void FPhysicsAssetEditor::BindCommands()
 		FExecuteAction::CreateSP(this, &FPhysicsAssetEditor::ToggleHideBodyMass),
 		FCanExecuteAction(),
 		FIsActionChecked::CreateSP(this, &FPhysicsAssetEditor::IsDrawingBodyMass));
+
+	ViewportCommandList->MapAction(
+		Commands.HideCenterOfMassForKinematicBodies,
+		FExecuteAction::CreateSP(this, &FPhysicsAssetEditor::ToggleHideCenterOfMassForKinematicBodies),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateSP(this, &FPhysicsAssetEditor::IsHidingCenterOfMassForKinematicBodies));
 
 	ViewportCommandList->MapAction(
 		Commands.DrawConstraintsAsPoints,
@@ -3063,6 +3070,17 @@ void FPhysicsAssetEditor::ToggleDrawViolatedLimits()
 bool FPhysicsAssetEditor::IsDrawingViolatedLimits() const
 {
 	return SharedData->EditorOptions->bDrawViolatedLimits;
+}
+
+void FPhysicsAssetEditor::ToggleHideCenterOfMassForKinematicBodies()
+{
+	SharedData->EditorOptions->bHideCenterOfMassForKinematicBodies = !SharedData->EditorOptions->bHideCenterOfMassForKinematicBodies;
+	SharedData->EditorOptions->SaveConfig();
+}
+
+bool FPhysicsAssetEditor::IsHidingCenterOfMassForKinematicBodies() const
+{
+	return SharedData->EditorOptions->bHideCenterOfMassForKinematicBodies;
 }
 
 void FPhysicsAssetEditor::ToggleRenderOnlySelectedConstraints()

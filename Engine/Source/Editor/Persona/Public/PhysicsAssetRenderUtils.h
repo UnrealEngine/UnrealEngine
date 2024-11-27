@@ -118,6 +118,9 @@ public:
 
 	UPROPERTY()
 	bool bDrawViolatedLimits;
+	
+	UPROPERTY()
+	bool bHideCenterOfMassForKinematicBodies;
 
 	// Draw colors
 	UPROPERTY()
@@ -257,3 +260,5 @@ public:
 	/** Change how the constraint transform component specified by the flags should be displayed, in the frame of their associated physics body or as an offset from the default (snapped) transforms. */
 	virtual void SetDisplayConstraintTransformComponentRelativeToDefault(class UPhysicsAsset* const PhysicsAsset, const EConstraintTransformComponentFlags ComponentFlags, const bool bShouldDisplayRelativeToDefault) override;
 };
+
+PERSONA_API bool IsBodyKinematic(const UPhysicsAsset* const PhysicsAsset, const int32 BodyIndex); // TODO - where is the best place for this fn to live ?
