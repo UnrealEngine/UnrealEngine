@@ -4,11 +4,16 @@
 #include "Builders/GLTFContainerBuilder.h"
 #include "Utilities/GLTFCoreUtilities.h"
 #include "Converters/GLTFTextureUtilities.h"
+#include "Converters/GLTFNameUtilities.h"
 #include "Engine/Texture2D.h"
 #include "Engine/TextureRenderTarget2D.h"
 
 FString FGLTFDelayedTexture2DTask::GetName()
 {
+	if (!Texture2D)
+	{
+		return TEXT("");
+	}
 	return Texture2D->GetName();
 }
 
@@ -56,6 +61,10 @@ void FGLTFDelayedTexture2DTask::Process()
 
 FString FGLTFDelayedTextureRenderTarget2DTask::GetName()
 {
+	if (!RenderTarget2D)
+	{
+		return TEXT("");
+	}
 	return RenderTarget2D->GetName();
 }
 
@@ -85,3 +94,46 @@ void FGLTFDelayedTextureRenderTarget2DTask::Process()
 	JsonTexture->Source = Builder.AddUniqueImage(Pixels, Size, bIgnoreAlpha, JsonTexture->Name);
 	JsonTexture->Sampler = Builder.AddUniqueSampler(RenderTarget2D);
 }
+
+#if WITH_EDITOR
+
+FString FGLTFDelayedTextureLightMapTask::GetName()
+{
+	if (!LightMap)
+	{
+		return TEXT("");
+	}
+	return LightMap->GetName();
+}
+
+void FGLTFDelayedTextureLightMapTask::Process()
+{
+	FGLTFTextureUtilities::FullyLoad(LightMap);
+	LightMap->GetName(JsonTexture->Name);
+
+	const FIntPoint Size = FGLTFTextureUtilities::GetInGameSize(LightMap);
+	UTextureRenderTarget2D* RenderTarget = FGLTFTextureUtilities::CreateRenderTarget(Size, false);
+
+	// TODO: preserve maximum image quality (avoid compression artifacts) by copying source data (and adjustments) to a temp texture
+	FGLTFTextureUtilities::DrawTexture(RenderTarget, LightMap);
+
+	TGLTFSharedArray<FColor> Pixels;
+	if (!FGLTFTextureUtilities::ReadPixels(RenderTarget, *Pixels))
+	{
+		Builder.LogWarning(FString::Printf(TEXT("Failed to read pixels for 2D texture %s"), *JsonTexture->Name));
+		return;
+	}
+
+	if (Builder.ExportOptions->bAdjustNormalmaps && LightMap->IsNormalMap())
+	{
+		// TODO: add support for adjusting normals in GLTFNormalMapPreview instead
+		FGLTFTextureUtilities::FlipGreenChannel(*Pixels);
+	}
+
+	const bool bIgnoreAlpha = FGLTFTextureUtilities::IsAlphaless(LightMap->GetPixelFormat());
+
+	JsonTexture->Source = Builder.AddUniqueImage(Pixels, Size, bIgnoreAlpha, JsonTexture->Name);
+	JsonTexture->Sampler = Builder.AddUniqueSampler(LightMap->GetTextureAddressX(), LightMap->GetTextureAddressX(), LightMap->Filter, LightMap->LODGroup);
+}
+
+#endif

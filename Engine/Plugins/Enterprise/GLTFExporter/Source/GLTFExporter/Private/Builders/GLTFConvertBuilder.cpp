@@ -402,6 +402,16 @@ FGLTFJsonTexture* FGLTFConvertBuilder::AddUniqueTexture(const UTextureRenderTarg
 	return TextureRenderTarget2DConverter->GetOrAdd(Texture, bToSRGB);
 }
 
+FGLTFJsonTexture* FGLTFConvertBuilder::AddUniqueTexture(const ULightMapTexture2D* Texture)
+{
+	if (Texture == nullptr)
+	{
+		return nullptr;
+	}
+
+	return TextureLightMapConverter->GetOrAdd(Texture);
+}
+
 FGLTFJsonImage* FGLTFConvertBuilder::AddUniqueImage(TGLTFSharedArray<FColor>& Pixels, FIntPoint Size, bool bIgnoreAlpha, const FString& Name)
 {
 	return ImageConverter->GetOrAdd(Name, bIgnoreAlpha, Size, Pixels);
@@ -610,6 +620,17 @@ FGLTFJsonMaterialVariant* FGLTFConvertBuilder::AddUniqueMaterialVariant(const UV
 
 	return MaterialVariantConverter->GetOrAdd(Variant);
 }
+
+FGLTFJsonLightMap* FGLTFConvertBuilder::AddUniqueLightMap(const UStaticMeshComponent* StaticMeshComponent)
+{
+	if (StaticMeshComponent == nullptr)
+	{
+		return nullptr;
+	}
+
+	return LightMapConverter->GetOrAdd(StaticMeshComponent);
+}
+
 
 void FGLTFConvertBuilder::RegisterObjectVariant(const UObject* Object, const UPropertyValue* Property)
 {

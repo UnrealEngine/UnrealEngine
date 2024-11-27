@@ -29,6 +29,7 @@ public:
 	FGLTFJsonSkin* AddSkin();
 	FGLTFJsonTexture* AddTexture();
 	FGLTFJsonLight* AddLight();
+	FGLTFJsonLightMap* AddLightMap();
 	FGLTFJsonLightIES* AddLightIES();
 	FGLTFJsonLightIESInstance* AddLightIESInstance();
 	FGLTFJsonMaterialVariant* AddMaterialVariant();

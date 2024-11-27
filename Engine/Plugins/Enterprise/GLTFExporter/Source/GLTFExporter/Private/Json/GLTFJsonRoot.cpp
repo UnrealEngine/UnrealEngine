@@ -25,7 +25,10 @@ void FGLTFJsonRoot::WriteObject(IGLTFJsonWriter& Writer) const
 	if (Skins.Num() > 0) Writer.Write(TEXT("skins"), Skins);
 	if (Textures.Num() > 0) Writer.Write(TEXT("textures"), Textures);
 
-	if (Lights.Num() > 0 || MaterialVariants.Num() > 0)
+	if (MaterialVariants.Num() > 0
+		|| Lights.Num() > 0 
+		|| LightMaps.Num() > 0
+		|| LightIESs.Num() > 0)
 	{
 		Writer.StartExtensions();
 
@@ -40,6 +43,13 @@ void FGLTFJsonRoot::WriteObject(IGLTFJsonWriter& Writer) const
 		{
 			Writer.StartExtension(EGLTFJsonExtension::KHR_LightsPunctual);
 			Writer.Write(TEXT("lights"), Lights);
+			Writer.EndExtension();
+		}
+
+		if (LightMaps.Num() > 0)
+		{
+			Writer.StartExtension(EGLTFJsonExtension::EPIC_LightmapTextures);
+			Writer.Write(TEXT("lightmaps"), LightMaps);
 			Writer.EndExtension();
 		}
 

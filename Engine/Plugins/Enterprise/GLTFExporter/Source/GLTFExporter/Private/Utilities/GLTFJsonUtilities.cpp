@@ -21,6 +21,7 @@ const TCHAR* FGLTFJsonUtilities::GetValue(EGLTFJsonExtension Enum)
 		case EGLTFJsonExtension::KHR_MeshQuantization:                return TEXT("KHR_mesh_quantization");
 		case EGLTFJsonExtension::KHR_TextureTransform:                return TEXT("KHR_texture_transform");
 		case EGLTFJsonExtension::KHR_MaterialsSpecular:	              return TEXT("KHR_materials_specular");
+		case EGLTFJsonExtension::EPIC_LightmapTextures:	              return TEXT("EPIC_lightmap_textures");
 		default:
 			checkNoEntry();
 			return TEXT("");

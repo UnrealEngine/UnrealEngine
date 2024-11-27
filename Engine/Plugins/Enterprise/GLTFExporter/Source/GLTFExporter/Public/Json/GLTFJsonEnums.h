@@ -18,7 +18,8 @@ enum class EGLTFJsonExtension
 	KHR_MaterialsAnisotropy,
 	KHR_MeshQuantization,
 	KHR_TextureTransform,
-	KHR_MaterialsSpecular
+	KHR_MaterialsSpecular,
+	EPIC_LightmapTextures
 };
 
 enum class EGLTFJsonShadingModel

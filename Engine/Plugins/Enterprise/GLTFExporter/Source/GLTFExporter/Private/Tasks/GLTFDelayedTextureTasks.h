@@ -27,11 +27,11 @@ public:
 private:
 
 	FGLTFConvertBuilder& Builder;
-	const UTexture2D* Texture2D;
+	const UTexture2D* Texture2D = nullptr;
 	bool bToSRGB;
 	TextureAddress TextureAddressX;
 	TextureAddress TextureAddressY;
-	FGLTFJsonTexture* JsonTexture;
+	FGLTFJsonTexture* JsonTexture = nullptr;
 };
 
 class FGLTFDelayedTextureRenderTarget2DTask : public FGLTFDelayedTask
@@ -54,7 +54,34 @@ public:
 private:
 
 	FGLTFConvertBuilder& Builder;
-	const UTextureRenderTarget2D* RenderTarget2D;
+	const UTextureRenderTarget2D* RenderTarget2D = nullptr;
 	bool bToSRGB;
-	FGLTFJsonTexture* JsonTexture;
+	FGLTFJsonTexture* JsonTexture = nullptr;
 };
+
+#if WITH_EDITOR
+
+class FGLTFDelayedTextureLightMapTask : public FGLTFDelayedTask
+{
+public:
+
+	FGLTFDelayedTextureLightMapTask(FGLTFConvertBuilder& Builder, const ULightMapTexture2D* LightMap, FGLTFJsonTexture* JsonTexture)
+		: FGLTFDelayedTask(EGLTFTaskPriority::Texture)
+		, Builder(Builder)
+		, LightMap(LightMap)
+		, JsonTexture(JsonTexture)
+	{
+	}
+
+	virtual FString GetName() override;
+
+	virtual void Process() override;
+
+private:
+
+	FGLTFConvertBuilder& Builder;
+	const ULightMapTexture2D* LightMap = nullptr;
+	FGLTFJsonTexture* JsonTexture = nullptr;
+};
+
+#endif

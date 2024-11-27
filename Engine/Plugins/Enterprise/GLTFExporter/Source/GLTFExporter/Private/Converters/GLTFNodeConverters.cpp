@@ -185,6 +185,11 @@ void FGLTFComponentConverter::ConvertComponentSpecialization(const USceneCompone
 				Node->Children.Add(InstanceNode);
 			}
 		}
+
+		if (Builder.ExportOptions->bExportLightmaps)
+		{
+			Node->LightMap = Builder.AddUniqueLightMap(InstancedMeshComp);
+		}
 	}
 	else if (const USplineMeshComponent* SplineMeshComponent = Cast<USplineMeshComponent>(SceneComponent))
 	{
@@ -247,6 +252,11 @@ void FGLTFComponentConverter::ConvertComponentSpecialization(const USceneCompone
 	else if (const UStaticMeshComponent* StaticMeshComponent = Cast<UStaticMeshComponent>(SceneComponent))
 	{
 		Node->Mesh = Builder.AddUniqueMesh(StaticMeshComponent);
+
+		if (Builder.ExportOptions->bExportLightmaps)
+		{
+			Node->LightMap = Builder.AddUniqueLightMap(StaticMeshComponent);
+		}
 	}
 	else if (const USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(SceneComponent))
 	{

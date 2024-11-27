@@ -18,6 +18,7 @@
 #include "Converters/GLTFLightConverters.h"
 #include "Converters/GLTFMaterialVariantConverters.h"
 #include "Converters/GLTFMeshAttributesArray.h"
+#include "Converters/GLTFLightMapConverters.h"
 
 class UMeshComponent;
 class UPropertyValue;
@@ -78,6 +79,8 @@ public:
 	FGLTFJsonTexture* AddUniqueTexture(const UTexture* Texture, bool bToSRGB, TextureAddress TextureAddressX = TextureAddress::TA_MAX, TextureAddress TextureAddressY = TextureAddress::TA_MAX);
 	FGLTFJsonTexture* AddUniqueTexture(const UTexture2D* Texture, bool bToSRGB, TextureAddress TextureAddressX, TextureAddress TextureAddressY);
 	FGLTFJsonTexture* AddUniqueTexture(const UTextureRenderTarget2D* Texture, bool bToSRGB);
+	FGLTFJsonTexture* AddUniqueTexture(const ULightMapTexture2D* Texture);
+
 	FGLTFJsonImage* AddUniqueImage(TGLTFSharedArray<FColor>& Pixels, FIntPoint Size, bool bIgnoreAlpha, const FString& Name);
 
 	FGLTFJsonSkin* AddUniqueSkin(FGLTFJsonNode* RootNode, const USkeletalMesh* SkeletalMesh);
@@ -99,8 +102,8 @@ public:
 	FGLTFJsonLight* AddUniqueLight(const ULightComponent* LightComponent);
 	FGLTFJsonLightIES* AddUniqueLightIES(const ULightComponent* LightComponent);
 	FGLTFJsonLightIESInstance* AddUniqueLightIESInstance(const ULightComponent* LightComponent);
-
 	FGLTFJsonMaterialVariant* AddUniqueMaterialVariant(const UVariant* Variant);
+	FGLTFJsonLightMap* AddUniqueLightMap(const UStaticMeshComponent* StaticMeshComponent);
 
 	void RegisterObjectVariant(const UObject* Object, const UPropertyValue* Property);
 	const TArray<const UPropertyValue*>* GetObjectVariants(const UObject* Object) const;
@@ -161,6 +164,10 @@ public:
 	TUniquePtr<IGLTFLightIESConverter> LightIESConverter = MakeUnique<FGLTFLightIESConverter>(*this);
 	TUniquePtr<FGLTFLightIESInstanceConverter> LightIESInstanceConverter = MakeUnique<FGLTFLightIESInstanceConverter>(*this);
 	TUniquePtr<IGLTFMaterialVariantConverter> MaterialVariantConverter = MakeUnique<FGLTFMaterialVariantConverter>(*this);
+
+	//LightMap related:
+	TUniquePtr<IGLTFTextureLightMapConverter> TextureLightMapConverter = MakeUnique<FGLTFTextureLightMapConverter>(*this);
+	TUniquePtr<IGLTFLightMapConverter> LightMapConverter = MakeUnique<FGLTFLightMapConverter>(*this);
 
 private:
 

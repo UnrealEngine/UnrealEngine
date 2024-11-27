@@ -37,6 +37,7 @@ void UGLTFExportOptions::ResetToDefault()
 	TextureImageFormat = EGLTFTextureImageFormat::PNG;
 	TextureImageQuality = 0;
 	bExportTextureTransforms = true;
+	bExportLightmaps = false;
 	bAdjustNormalmaps = true;
 	bExportHiddenInGame = false;
 	bExportLights = true;

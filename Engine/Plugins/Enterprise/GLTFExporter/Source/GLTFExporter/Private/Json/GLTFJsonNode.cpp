@@ -5,6 +5,7 @@
 #include "Json/GLTFJsonSkin.h"
 #include "Json/GLTFJsonMesh.h"
 #include "Json/GLTFJsonLight.h"
+#include "Json/GLTFJsonLightMap.h"
 
 void FGLTFJsonNode::WriteObject(IGLTFJsonWriter& Writer) const
 {
@@ -31,7 +32,8 @@ void FGLTFJsonNode::WriteObject(IGLTFJsonWriter& Writer) const
 	}
 
 	if (Light != nullptr
-		|| (LightIESInstance != nullptr && LightIESInstance->HasValue()))
+		|| (LightIESInstance != nullptr && LightIESInstance->HasValue())
+		|| LightMap != nullptr)
 	{
 		Writer.StartExtensions();
 
@@ -41,6 +43,14 @@ void FGLTFJsonNode::WriteObject(IGLTFJsonWriter& Writer) const
 			Writer.Write(TEXT("light"), Light);
 			Writer.EndExtension();
 		}
+
+		if (LightMap != nullptr)
+		{
+			Writer.StartExtension(EGLTFJsonExtension::EPIC_LightmapTextures);
+			Writer.Write(TEXT("lightmap"), LightMap);
+			Writer.EndExtension();
+		}
+
 		
 		if ((LightIESInstance != nullptr && LightIESInstance->HasValue())) {
 			Writer.StartExtension(EGLTFJsonExtension::EXT_LightsIES);
