@@ -130,7 +130,7 @@ namespace UE::Interchange::Gltf::Private
 			const GLTF::FSkinInfo& Skin = GltfAsset.Skins[SkinIndex];
 
 			FSkeletalMeshAttributes SkeletalMeshAttributes(SkinnedMeshDescription);
-			SkeletalMeshAttributes.Register();
+			SkeletalMeshAttributes.Register(true);
 
 			using namespace UE::AnimationCore;
 			TMap<FVertexID, TArray<FBoneWeight>> RawBoneWeights;

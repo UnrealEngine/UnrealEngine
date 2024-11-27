@@ -102,19 +102,6 @@ namespace GLTF
 			}
 		}
 
-		const FAccessor& AccessorAtIndex(const TArray<FAccessor>& Accessors, int32 Index)
-		{
-			if (Accessors.IsValidIndex(Index))
-			{
-				return Accessors[Index];
-			}
-			else
-			{
-				static const FAccessor EmptyAccessor;
-				return EmptyAccessor;
-			}
-		}
-
 		template<typename T>
 		void SetTransformFromMatrix(FTransform& Transform, const UE::Math::TMatrix<T>& InMatrix)
 		{
@@ -387,20 +374,24 @@ namespace GLTF
 	void FFileReader::SetupMorphTarget(const FJsonObject& Object, GLTF::FPrimitive& Primitive, const bool bMeshQuantized) const
 	{
 		const TArray<FAccessor>& A = Asset->Accessors;
-		FAccessor& Position = AccessorAtIndex(Asset->Accessors, GetIndex(Object, TEXT("POSITION")));
-		FAccessor& Normal = AccessorAtIndex(Asset->Accessors, GetIndex(Object, TEXT("NORMAL")));
-		FAccessor& Tangent = AccessorAtIndex(Asset->Accessors, GetIndex(Object, TEXT("TANGENT")));
-		FAccessor& TexCoord0 = AccessorAtIndex(Asset->Accessors, GetIndex(Object, TEXT("TEXCOORD_0")));
-		FAccessor& TexCoord1 = AccessorAtIndex(Asset->Accessors, GetIndex(Object, TEXT("TEXCOORD_1")));
-		const FAccessor& Color0 = AccessorAtIndex(A, GetIndex(Object, TEXT("COLOR_0")));
 
-		Position.bQuantized = bMeshQuantized;
-		Normal.bQuantized = bMeshQuantized;
-		Tangent.bQuantized = bMeshQuantized;
-		TexCoord0.bQuantized = bMeshQuantized;
-		TexCoord1.bQuantized = bMeshQuantized;
+		//Morph targets do not support joints/weights, aka they go only until Color_0
+		// all Accessors have to be updated to bQuantized except for Color_0
 
-		Primitive.MorphTargets.Emplace(Position, Normal, Tangent, TexCoord0, TexCoord1, Color0);
+		TArray<TPair<EMeshAttributeType, FAccessor&>> AttributeAccessors;
+		AttributeAccessors.Reserve(EMeshAttributeType::COLOR_0);
+		for (uint8 AttributeTypeCounter = 0; AttributeTypeCounter < EMeshAttributeType::COLOR_0; AttributeTypeCounter++)
+		{
+			EMeshAttributeType AttributeType = EMeshAttributeType(AttributeTypeCounter);
+			FAccessor& Accessor = AccessorAtIndex(Asset->Accessors, GetIndex(Object, *ToString(AttributeType)));
+			Accessor.bQuantized = bMeshQuantized;
+			AttributeAccessors.Emplace(AttributeType, Accessor);
+		}
+
+		FAccessor& AccessorColor0 = AccessorAtIndex(Asset->Accessors, GetIndex(Object, *ToString(EMeshAttributeType::COLOR_0)));
+		AttributeAccessors.Emplace(EMeshAttributeType::COLOR_0, AccessorColor0);
+
+		Primitive.MorphTargets.Emplace(AttributeAccessors);
 	}
 
 	void FFileReader::SetupPrimitive(const FJsonObject& Object, FMesh& Mesh, const bool bMeshQuantized, const uint32& PrimitiveIndex) const
@@ -420,29 +411,30 @@ namespace GLTF
 				FText::FromString(Mesh.Name)));
 		}
 
-		const int32                   MaterialIndex = GetIndex(Object, TEXT("material"));
-		const TArray<FAccessor>& A             = Asset->Accessors;
-
-		const FAccessor& Indices = AccessorAtIndex(A, GetIndex(Object, TEXT("indices")));
-
-		// the only required attribute is POSITION
+		const int32 MaterialIndex = GetIndex(Object, TEXT("material"));
+		const FAccessor& Indices = AccessorAtIndex(Asset->Accessors, GetIndex(Object, TEXT("indices")));
+		
 		const FJsonObject& Attributes = *Object.GetObjectField(TEXT("attributes"));
-		FAccessor&   Position   = AccessorAtIndex(Asset->Accessors, GetIndex(Attributes, TEXT("POSITION")));
-		FAccessor&   Normal     = AccessorAtIndex(Asset->Accessors, GetIndex(Attributes, TEXT("NORMAL")));
-		FAccessor&   Tangent    = AccessorAtIndex(Asset->Accessors, GetIndex(Attributes, TEXT("TANGENT")));
-		FAccessor&   TexCoord0  = AccessorAtIndex(Asset->Accessors, GetIndex(Attributes, TEXT("TEXCOORD_0")));
-		FAccessor&   TexCoord1  = AccessorAtIndex(Asset->Accessors, GetIndex(Attributes, TEXT("TEXCOORD_1")));
-		const FAccessor&   Color0     = AccessorAtIndex(A, GetIndex(Attributes, TEXT("COLOR_0")));
-		const FAccessor&   Joints0    = AccessorAtIndex(A, GetIndex(Attributes, TEXT("JOINTS_0")));
-		const FAccessor&   Weights0   = AccessorAtIndex(A, GetIndex(Attributes, TEXT("WEIGHTS_0")));
 
-		Position.bQuantized = bMeshQuantized;
-		Normal.bQuantized = bMeshQuantized;
-		Tangent.bQuantized = bMeshQuantized;
-		TexCoord0.bQuantized = bMeshQuantized;
-		TexCoord1.bQuantized = bMeshQuantized;
+		TArray<TPair<EMeshAttributeType, FAccessor&>> AttributeAccessors;
+		AttributeAccessors.Reserve(EMeshAttributeType::COUNT);
+		for (uint8 AttributeTypeCounter = 0; AttributeTypeCounter < EMeshAttributeType::COLOR_0; AttributeTypeCounter++)
+		{
+			EMeshAttributeType AttributeType = EMeshAttributeType(AttributeTypeCounter);
+			FAccessor& Accessor = AccessorAtIndex(Asset->Accessors, GetIndex(Attributes, *ToString(AttributeType)));
+			Accessor.bQuantized = bMeshQuantized;
+			AttributeAccessors.Emplace(AttributeType, Accessor);
+		}
 
-		Mesh.Primitives.Emplace(Mode, MaterialIndex, Indices, Position, Normal, Tangent, TexCoord0, TexCoord1, Color0, Joints0, Weights0);
+		//Color_0 ... do not need the bMeshQuantized setting.
+		for (uint8 AttributeTypeCounter = EMeshAttributeType::COLOR_0; AttributeTypeCounter < EMeshAttributeType::COUNT; AttributeTypeCounter++)
+		{
+			EMeshAttributeType AttributeType = EMeshAttributeType(AttributeTypeCounter);
+			FAccessor& Accessor = AccessorAtIndex(Asset->Accessors, GetIndex(Attributes, *ToString(AttributeType)));
+			AttributeAccessors.Emplace(AttributeType, Accessor);
+		}
+
+		Mesh.Primitives.Emplace(Mode, MaterialIndex, Indices, AttributeAccessors);
 
 		//Morph Targets:
 		if (Object.HasField(TEXT("targets")))

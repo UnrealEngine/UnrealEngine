@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Components.h" //For MAX_STATIC_TEXCOORDS check.
 
 struct FMD5Hash;
 
@@ -93,8 +94,16 @@ namespace GLTF
 		POSITION = 0,
 		NORMAL,
 		TANGENT,
+		
 		TEXCOORD_0, 
 		TEXCOORD_1,
+		TEXCOORD_2,
+		TEXCOORD_3,
+		TEXCOORD_4,
+		TEXCOORD_5,
+		TEXCOORD_6,
+		TEXCOORD_7,
+		
 		COLOR_0,
 
 		JOINTS_0,
@@ -102,6 +111,9 @@ namespace GLTF
 
 		COUNT,
 	};
+
+	constexpr uint8 SupportedTexCoordNum = EMeshAttributeType::TEXCOORD_7 - EMeshAttributeType::TEXCOORD_0 + 1;
+	static_assert(SupportedTexCoordNum == MAX_STATIC_TEXCOORDS, "The maximum UE supported Texcoord count has changed. Update the EMeshAttributeType and related accordingly.");
 
 	GLTFCORE_API FString ToString(const EMeshAttributeType& Type);
 

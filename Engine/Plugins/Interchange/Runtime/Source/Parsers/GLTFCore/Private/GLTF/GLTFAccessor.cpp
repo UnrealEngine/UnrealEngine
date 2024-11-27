@@ -20,6 +20,18 @@ namespace GLTF
 			return TEXT("TEXCOORD_0");
 		case GLTF::TEXCOORD_1:
 			return TEXT("TEXCOORD_1");
+		case GLTF::TEXCOORD_2:
+			return TEXT("TEXCOORD_2");
+		case GLTF::TEXCOORD_3:
+			return TEXT("TEXCOORD_3");
+		case GLTF::TEXCOORD_4:
+			return TEXT("TEXCOORD_4");
+		case GLTF::TEXCOORD_5:
+			return TEXT("TEXCOORD_5");
+		case GLTF::TEXCOORD_6:
+			return TEXT("TEXCOORD_6");
+		case GLTF::TEXCOORD_7:
+			return TEXT("TEXCOORD_7");
 		case GLTF::COLOR_0:
 			return TEXT("COLOR_0");
 		case GLTF::JOINTS_0:
@@ -582,6 +594,12 @@ namespace GLTF
 				return (!bMorphTargetProperty && Type == FAccessor::EType::Vec4) || (bMorphTargetProperty && Type == FAccessor::EType::Vec3);
 			case GLTF::EMeshAttributeType::TEXCOORD_0:
 			case GLTF::EMeshAttributeType::TEXCOORD_1:
+			case GLTF::EMeshAttributeType::TEXCOORD_2:
+			case GLTF::EMeshAttributeType::TEXCOORD_3:
+			case GLTF::EMeshAttributeType::TEXCOORD_4:
+			case GLTF::EMeshAttributeType::TEXCOORD_5:
+			case GLTF::EMeshAttributeType::TEXCOORD_6:
+			case GLTF::EMeshAttributeType::TEXCOORD_7:
 				return Type == FAccessor::EType::Vec2;
 			case GLTF::EMeshAttributeType::COLOR_0:
 				return Type == FAccessor::EType::Vec3 || Type == FAccessor::EType::Vec4;
@@ -609,6 +627,12 @@ namespace GLTF
 					return !bNormalized && ComponentType == FAccessor::EComponentType::F32;
 				case GLTF::EMeshAttributeType::TEXCOORD_0:
 				case GLTF::EMeshAttributeType::TEXCOORD_1:
+				case GLTF::EMeshAttributeType::TEXCOORD_2:
+				case GLTF::EMeshAttributeType::TEXCOORD_3:
+				case GLTF::EMeshAttributeType::TEXCOORD_4:
+				case GLTF::EMeshAttributeType::TEXCOORD_5:
+				case GLTF::EMeshAttributeType::TEXCOORD_6:
+				case GLTF::EMeshAttributeType::TEXCOORD_7:
 				case GLTF::EMeshAttributeType::COLOR_0:
 					return (!bNormalized && ComponentType == FAccessor::EComponentType::F32) 
 						|| (bNormalized && (ComponentType == FAccessor::EComponentType::U8 || ComponentType == FAccessor::EComponentType::U16));
@@ -633,6 +657,12 @@ namespace GLTF
 					return !bNormalized && ComponentType == FAccessor::EComponentType::F32;
 				case GLTF::EMeshAttributeType::TEXCOORD_0:
 				case GLTF::EMeshAttributeType::TEXCOORD_1:
+				case GLTF::EMeshAttributeType::TEXCOORD_2:
+				case GLTF::EMeshAttributeType::TEXCOORD_3:
+				case GLTF::EMeshAttributeType::TEXCOORD_4:
+				case GLTF::EMeshAttributeType::TEXCOORD_5:
+				case GLTF::EMeshAttributeType::TEXCOORD_6:
+				case GLTF::EMeshAttributeType::TEXCOORD_7:
 				case GLTF::EMeshAttributeType::COLOR_0:
 					return (!bNormalized && ComponentType == FAccessor::EComponentType::F32)
 						|| (bNormalized && (ComponentType == FAccessor::EComponentType::S8 || ComponentType == FAccessor::EComponentType::S16 || ComponentType == FAccessor::EComponentType::U8 || ComponentType == FAccessor::EComponentType::U16));
@@ -659,6 +689,12 @@ namespace GLTF
 					return bNormalized && (ComponentType == FAccessor::EComponentType::S8 || ComponentType == FAccessor::EComponentType::S16);
 				case GLTF::EMeshAttributeType::TEXCOORD_0:
 				case GLTF::EMeshAttributeType::TEXCOORD_1:
+				case GLTF::EMeshAttributeType::TEXCOORD_2:
+				case GLTF::EMeshAttributeType::TEXCOORD_3:
+				case GLTF::EMeshAttributeType::TEXCOORD_4:
+				case GLTF::EMeshAttributeType::TEXCOORD_5:
+				case GLTF::EMeshAttributeType::TEXCOORD_6:
+				case GLTF::EMeshAttributeType::TEXCOORD_7:
 					return (ComponentType == FAccessor::EComponentType::S8 || ComponentType == FAccessor::EComponentType::S16)
 						|| (!bNormalized && (ComponentType == FAccessor::EComponentType::U8 || ComponentType == FAccessor::EComponentType::U16));
 				default:
@@ -678,6 +714,12 @@ namespace GLTF
 					return bNormalized && (ComponentType == FAccessor::EComponentType::S8 || ComponentType == FAccessor::EComponentType::S16);
 				case GLTF::EMeshAttributeType::TEXCOORD_0:
 				case GLTF::EMeshAttributeType::TEXCOORD_1:
+				case GLTF::EMeshAttributeType::TEXCOORD_2:
+				case GLTF::EMeshAttributeType::TEXCOORD_3:
+				case GLTF::EMeshAttributeType::TEXCOORD_4:
+				case GLTF::EMeshAttributeType::TEXCOORD_5:
+				case GLTF::EMeshAttributeType::TEXCOORD_6:
+				case GLTF::EMeshAttributeType::TEXCOORD_7:
 					return !bNormalized && (ComponentType == FAccessor::EComponentType::S8 || ComponentType == FAccessor::EComponentType::S16);
 				default:
 					ensure(false);

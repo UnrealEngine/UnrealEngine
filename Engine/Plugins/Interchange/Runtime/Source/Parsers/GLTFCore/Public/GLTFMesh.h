@@ -43,16 +43,8 @@ namespace GLTF
 
 	struct GLTFCORE_API FAttributeAccessors
 	{
-		FAttributeAccessors(const FAccessor& InPositionDisplacements, const FAccessor& InNormalDisplacements,
-							const FAccessor& InTangentDisplacements, 
-							const FAccessor& InTexCoord0Displacements, const FAccessor& InTexCoord1Displacements, 
-							const FAccessor& InColor0Deltas);
-
-		FAttributeAccessors(const FAccessor& InPosition, const FAccessor& InNormal,
-							const FAccessor& InTangent, 
-							const FAccessor& InTexCoord0, const FAccessor& InTexCoord1, 
-							const FAccessor& InColor0, 
-							const FAccessor& InJoints0, const FAccessor& InWeights0);
+		//Expects elements in the exact same order as the EMeshAttributeType.
+		FAttributeAccessors(const TArray<TPair<EMeshAttributeType, FAccessor&>>& InAttributeAccessors, bool bInMorphTarget);
 
 	protected:
 		bool HasAttributeAccessor(const EMeshAttributeType& Type) const;
@@ -63,14 +55,13 @@ namespace GLTF
 		void HashAttributes(FMD5& MD5) const;
 
 	private:
-		TArray<TPair<EMeshAttributeType, const FAccessor&>> AttributeAccessors;
-		const bool bMorphTarget;
+		TArray<TPair<EMeshAttributeType, FAccessor&>> AttributeAccessors;
+		bool bMorphTarget;
 	};
 
 	struct GLTFCORE_API FMorphTarget : FAttributeAccessors
 	{
-		FMorphTarget(const FAccessor& InPositionDisplacements, const FAccessor& InNormalDisplacements,
-			const FAccessor& InTangentDisplacements, const FAccessor& InTexCoord0Displacements, const FAccessor& InTexCoord1Displacements, const FAccessor& InColor0Deltas);
+		FMorphTarget(const TArray<TPair<EMeshAttributeType, FAccessor&>>& InAttributeAccessors /*Displacements and Deltas*/);
 
 		bool IsValid(uint32 ExpectedElementCount) const;
 		FMD5Hash GetHash() const;
@@ -123,9 +114,7 @@ namespace GLTF
 
 		TMap<FString, FString> Extras;
 
-		FPrimitive(EMode InMode, int32 InMaterial, const FAccessor& InIndices, const FAccessor& InPosition, const FAccessor& InNormal,
-		           const FAccessor& InTangent, const FAccessor& InTexCoord0, const FAccessor& InTexCoord1, const FAccessor& InColor0,
-		           const FAccessor& InJoints0, const FAccessor& InWeights0);
+		FPrimitive(EMode InMode, int32 InMaterial, const FAccessor& InIndices, const TArray<TPair<EMeshAttributeType, FAccessor&>>& InAttributeAccessors);
 
 		void GenerateIsValidCache();
 		bool IsValid() const;

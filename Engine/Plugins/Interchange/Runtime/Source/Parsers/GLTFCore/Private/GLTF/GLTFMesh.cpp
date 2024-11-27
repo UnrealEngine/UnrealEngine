@@ -6,37 +6,34 @@
 
 namespace GLTF
 {
-	//For MorphTargets (morph targets do not support Joints and Weights)
-	FAttributeAccessors::FAttributeAccessors(const FAccessor& InPositionDisplacements, const FAccessor& InNormalDisplacements,
-												const FAccessor& InTangentDisplacements,
-												const FAccessor& InTexCoord0Displacements, const FAccessor& InTexCoord1Displacements,
-												const FAccessor& InColor0Deltas)
-		: bMorphTarget(true)
+	FAttributeAccessors::FAttributeAccessors(const TArray<TPair<EMeshAttributeType, FAccessor&>>& InAttributeAccessors, bool bInMorphTarget)
 	{
-		AttributeAccessors.Emplace(EMeshAttributeType::POSITION, InPositionDisplacements);
-		AttributeAccessors.Emplace(EMeshAttributeType::NORMAL, InNormalDisplacements);
-		AttributeAccessors.Emplace(EMeshAttributeType::TANGENT, InTangentDisplacements);
-		AttributeAccessors.Emplace(EMeshAttributeType::TEXCOORD_0, InTexCoord0Displacements);
-		AttributeAccessors.Emplace(EMeshAttributeType::TEXCOORD_1, InTexCoord1Displacements);
-		AttributeAccessors.Emplace(EMeshAttributeType::COLOR_0, InColor0Deltas);
-	}
+		
+		for (uint8 AttributeTypeCounter = 0; AttributeTypeCounter < EMeshAttributeType::COUNT; AttributeTypeCounter++)
+		{
+			EMeshAttributeType AttributeType = EMeshAttributeType(AttributeTypeCounter);
 
-	//For Primitives
-	FAttributeAccessors::FAttributeAccessors(const FAccessor& InPosition, const FAccessor& InNormal,
-												const FAccessor& InTangent,
-												const FAccessor& InTexCoord0, const FAccessor& InTexCoord1,
-												const FAccessor& InColor0,
-												const FAccessor& InJoints0, const FAccessor& InWeights0)
-		: bMorphTarget(false)
-	{
-		AttributeAccessors.Emplace(EMeshAttributeType::POSITION, InPosition);
-		AttributeAccessors.Emplace(EMeshAttributeType::NORMAL, InNormal);
-		AttributeAccessors.Emplace(EMeshAttributeType::TANGENT, InTangent);
-		AttributeAccessors.Emplace(EMeshAttributeType::TEXCOORD_0, InTexCoord0);
-		AttributeAccessors.Emplace(EMeshAttributeType::TEXCOORD_1, InTexCoord1);
-		AttributeAccessors.Emplace(EMeshAttributeType::COLOR_0, InColor0);
-		AttributeAccessors.Emplace(EMeshAttributeType::JOINTS_0, InJoints0);
-		AttributeAccessors.Emplace(EMeshAttributeType::WEIGHTS_0, InWeights0);
+			if (InAttributeAccessors.Num() <= AttributeTypeCounter)
+			{
+				break;
+			}
+
+			if (InAttributeAccessors[AttributeType].Key == AttributeType)
+			{
+				AttributeAccessors.Emplace(AttributeType, InAttributeAccessors[AttributeType].Value);
+			}
+			else
+			{
+				//Expectation mismatch, update InAttributeAccessors array based on EMeshAttributeType.
+				ensure(false);
+
+				static FAccessor EmptyAccessor;
+
+				AttributeAccessors.Emplace(AttributeType, EmptyAccessor);
+			}
+		}
+
+		bMorphTarget = bInMorphTarget;
 	}
 
 	bool FAttributeAccessors::HasAttributeAccessor(const EMeshAttributeType& Type) const
@@ -45,9 +42,6 @@ namespace GLTF
 		{
 			return AttributeAccessors[Type].Value.IsValid();
 		}
-
-		//Expectation missmatch update AttributeAccessors array based on EMeshAttributeType.
-		ensure(false);
 
 		return false;
 	}
@@ -58,9 +52,6 @@ namespace GLTF
 		{
 			return AttributeAccessors[Type].Value;
 		}
-
-		//Expectation missmatch update AttributeAccessors array based on EMeshAttributeType.
-		ensure(false);
 
 		static FAccessor EmptyAccessor;
 		return EmptyAccessor;
@@ -112,9 +103,8 @@ namespace GLTF
 		}
 	}
 
-	FMorphTarget::FMorphTarget(const FAccessor& InPositionDisplacements, const FAccessor& InNormalDisplacements,
-		const FAccessor& InTangentDisplacements, const FAccessor& InTexCoord0Displacements, const FAccessor& InTexCoord1Displacements, const FAccessor& InColor0Deltas)
-		: FAttributeAccessors(InPositionDisplacements, InNormalDisplacements, InTangentDisplacements, InTexCoord0Displacements, InTexCoord1Displacements, InColor0Deltas)
+	FMorphTarget::FMorphTarget(const TArray<TPair<EMeshAttributeType, FAccessor&>>& InAttributeAccessors)
+		: FAttributeAccessors(InAttributeAccessors, true)
 	{
 	}
 
@@ -178,39 +168,31 @@ namespace GLTF
 
 	bool FMorphTarget::HasTexCoordDisplacements(uint32 Index) const
 	{
-		switch (Index)
+		if (Index < SupportedTexCoordNum)
 		{
-			case 0:
-				return HasAttributeAccessor(EMeshAttributeType::TEXCOORD_0);
-			case 1:
-				return HasAttributeAccessor(EMeshAttributeType::TEXCOORD_1);
-			default:
-				return false;
+			const uint32 TexcoordAttributeIndex = EMeshAttributeType::TEXCOORD_0 + Index;
+			return HasAttributeAccessor(EMeshAttributeType(TexcoordAttributeIndex));
 		}
+
+		return false;
 	}
 	void FMorphTarget::GetTexCoordDisplacements(uint32 Index, TArray<FVector2f>& Buffer) const
 	{
-		switch (Index)
+		if (Index < SupportedTexCoordNum)
 		{
-			case 0:
-				return GetAttributeAccessor(EMeshAttributeType::TEXCOORD_0).GetVec2Array(Buffer);
-			case 1:
-				return GetAttributeAccessor(EMeshAttributeType::TEXCOORD_1).GetVec2Array(Buffer);
-			default:
-				break;
+			const uint32 TexcoordAttributeIndex = EMeshAttributeType::TEXCOORD_0 + Index;
+			return GetAttributeAccessor(EMeshAttributeType(TexcoordAttributeIndex)).GetVec2Array(Buffer);
 		}
 	}
 	int32 FMorphTarget::GetNumberOfTexCoordDisplacements(uint32 Index) const
 	{
-		switch (Index)
+		if (Index < SupportedTexCoordNum)
 		{
-			case 0:
-				return GetAttributeAccessor(EMeshAttributeType::TEXCOORD_0).Count;
-			case 1:
-				return GetAttributeAccessor(EMeshAttributeType::TEXCOORD_1).Count;
-			default:
-				return 0;
+			const uint32 TexcoordAttributeIndex = EMeshAttributeType::TEXCOORD_0 + Index;
+			return GetAttributeAccessor(EMeshAttributeType(TexcoordAttributeIndex)).Count;
 		}
+
+		return 0;
 	}
 
 	void FMorphTarget::GetColorDeltas(TArray<FVector4f>& Buffer) const
@@ -256,10 +238,8 @@ namespace GLTF
 		}
 	}
 
-	FPrimitive::FPrimitive(EMode InMode, int32 InMaterial, const FAccessor& InIndices, const FAccessor& InPosition, const FAccessor& InNormal,
-	                       const FAccessor& InTangent, const FAccessor& InTexCoord0, const FAccessor& InTexCoord1, const FAccessor& InColor0,
-	                       const FAccessor& InJoints0, const FAccessor& InWeights0)
-	    : FAttributeAccessors(InPosition, InNormal, InTangent, InTexCoord0, InTexCoord1, InColor0, InJoints0, InWeights0)
+	FPrimitive::FPrimitive(EMode InMode, int32 InMaterial, const FAccessor& InIndices, const TArray<TPair<EMeshAttributeType, FAccessor&>>& InAttributeAccessors)
+	    : FAttributeAccessors(InAttributeAccessors, false)
 		, Mode(InMode)
 	    , MaterialIndex(InMaterial)
 	    , Indices(InIndices)
@@ -374,15 +354,14 @@ namespace GLTF
 
 	bool FPrimitive::HasTexCoords(uint32 Index) const
 	{
-		switch (Index)
+		if (Index < SupportedTexCoordNum)
 		{
-		case 0:
-			return HasAttributeAccessor(EMeshAttributeType::TEXCOORD_0);
-		case 1:
-			return HasAttributeAccessor(EMeshAttributeType::TEXCOORD_1);
-		default:
-			return false;
+			const uint32 TexcoordAttributeIndex = EMeshAttributeType::TEXCOORD_0 + Index;
+			return HasAttributeAccessor(EMeshAttributeType(TexcoordAttributeIndex));
 		}
+
+		return false;
+		
 	}
 
 	void FPrimitive::GetPositions(TArray<FVector3f>& Buffer) const
@@ -408,15 +387,10 @@ namespace GLTF
 
 	void FPrimitive::GetTexCoords(uint32 Index, TArray<FVector2f>& Buffer) const
 	{
-		switch (Index)
+		if (Index < SupportedTexCoordNum)
 		{
-		case 0:
-			return GetAttributeAccessor(EMeshAttributeType::TEXCOORD_0).GetVec2Array(Buffer);
-		case 1:
-			return GetAttributeAccessor(EMeshAttributeType::TEXCOORD_1).GetVec2Array(Buffer);
-		default:
-			ensure(false);
-			break;
+			const uint32 TexcoordAttributeIndex = EMeshAttributeType::TEXCOORD_0 + Index;
+			return GetAttributeAccessor(EMeshAttributeType(TexcoordAttributeIndex)).GetVec2Array(Buffer);
 		}
 	}
 
