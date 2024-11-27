@@ -15,6 +15,7 @@
 #include "RenderCaptureInterface.h"
 #include "ShaderPlatformCachedIniValue.h"
 #include "LandscapePrivate.h"
+#include "LandscapeAsyncTextureReadback.h"
 
 #if UE_BUILD_DEBUG
 #include "Misc/FileHelper.h"
@@ -394,10 +395,49 @@ IPSOCollector* CreateLandscapeGrassWeightPSOCollector(ERHIFeatureLevel::Type Fea
 }
 FRegisterPSOCollectorCreateFunction RegisterLandscapeGrassWeightPSOCollector(&CreateLandscapeGrassWeightPSOCollector, EShadingPath::Deferred, LandscapeGrassWeightMeshPassName);
 
+FLandscapeGrassWeightExporter_RenderThread::FLandscapeGrassWeightExporter_RenderThread(const TArray<int32>& InHeightMips, bool bInReadbackToCPU)
+	: HeightMips(InHeightMips)
+{
+	if (bInReadbackToCPU)
+	{
+		// even when doing a synchronous readback, we use the async readback structure
+		AsyncReadbackPtr = new FLandscapeAsyncTextureReadback();
+	}
+}
+
+FLandscapeGrassWeightExporter_RenderThread::~FLandscapeGrassWeightExporter_RenderThread()
+{
+	if (AsyncReadbackPtr != nullptr)
+	{
+		AsyncReadbackPtr->QueueDeletionFromGameThread();
+		AsyncReadbackPtr = nullptr;
+	}
+}
+
 void FLandscapeGrassWeightExporter_RenderThread::RenderLandscapeComponentToTexture_RenderThread(FRHICommandListImmediate& RHICmdList)
 {
 	FRDGBuilder GraphBuilder(RHICmdList);
 
+	FRDGTextureDesc TextureDesc = FRDGTextureDesc::Create2D(
+		TargetSize,
+		PF_B8G8R8A8,
+		FClearValueBinding(),
+		ETextureCreateFlags::RenderTargetable);
+
+	FRDGTextureRef OutputTexture = GraphBuilder.CreateTexture(TextureDesc, TEXT("LandscapeGrassMapRenderTarget"), ERDGTextureFlags::None);
+
+	RenderLandscapeComponentToTexture_RenderThread(GraphBuilder, OutputTexture);
+
+	if (AsyncReadbackPtr != nullptr)
+	{
+		AsyncReadbackPtr->StartReadback_RenderThread(GraphBuilder, OutputTexture);
+	}
+
+	GraphBuilder.Execute();
+}
+
+void FLandscapeGrassWeightExporter_RenderThread::RenderLandscapeComponentToTexture_RenderThread(FRDGBuilder& GraphBuilder, FRDGTextureRef OutputTexture)
+{
 	FSceneViewFamilyContext ViewFamily(FSceneViewFamily::ConstructionValues(nullptr, SceneInterface, FEngineShowFlags(ESFIM_Game))
 		.SetTime(FGameTime::GetTimeSinceAppStart()));
 
@@ -413,18 +453,9 @@ void FLandscapeGrassWeightExporter_RenderThread::RenderLandscapeComponentToTextu
 	ViewInitOptions.ProjectionMatrix = ProjectionMatrix;
 	ViewInitOptions.ViewFamily = &ViewFamily;
 
-	GetRendererModule().CreateAndInitSingleView(RHICmdList, &ViewFamily, &ViewInitOptions);
+	GetRendererModule().CreateAndInitSingleView(GraphBuilder.RHICmdList, &ViewFamily, &ViewInitOptions);
 
 	const FSceneView* View = ViewFamily.Views[0];
-
-	FRDGTextureDesc TextureDesc = FRDGTextureDesc::Create2D(
-		TargetSize,
-		PF_B8G8R8A8,
-		FClearValueBinding(),
-		ETextureCreateFlags::RenderTargetable);
-
-	FRDGTextureRef OutputTexture = GraphBuilder.CreateTexture(TextureDesc, TEXT("LandscapeGrassMapRenderTarget"), ERDGTextureFlags::None);
-
 	auto* PassParameters = GraphBuilder.AllocParameters<FLandscapeGrassPassParameters>();
 	PassParameters->View = View->ViewUniformBuffer;
 	PassParameters->Scene = GetSceneUniformBufferRef(GraphBuilder, *View);
@@ -452,18 +483,10 @@ void FLandscapeGrassWeightExporter_RenderThread::RenderLandscapeComponentToTextu
 				}
 			}
 		});
-
-	if (AsyncReadbackPtr != nullptr)
-	{
-		AsyncReadbackPtr->StartReadback_RenderThread(GraphBuilder, OutputTexture);
-	}
-
-	GraphBuilder.Execute();
 }
 
-
-FLandscapeGrassWeightExporter::FLandscapeGrassWeightExporter(ALandscapeProxy* InLandscapeProxy, TArrayView<ULandscapeComponent* const> InLandscapeComponents, bool bInNeedsGrassmap, bool bInNeedsHeightmap, const TArray<int32>& InHeightMips)
-	: FLandscapeGrassWeightExporter_RenderThread(InHeightMips)
+FLandscapeGrassWeightExporter::FLandscapeGrassWeightExporter(ALandscapeProxy* InLandscapeProxy, TArrayView<ULandscapeComponent* const> InLandscapeComponents, bool bInNeedsGrassmap, bool bInNeedsHeightmap, const TArray<int32>& InHeightMips, bool bInRenderImmediately, bool bInReadbackToCPU)
+	: FLandscapeGrassWeightExporter_RenderThread(InHeightMips, bInReadbackToCPU)
 	, LandscapeProxy(InLandscapeProxy)
 	, ComponentSizeVerts(InLandscapeProxy->ComponentSizeQuads + 1)
 	, SubsectionSizeQuads(InLandscapeProxy->SubsectionSizeQuads)
@@ -523,21 +546,35 @@ FLandscapeGrassWeightExporter::FLandscapeGrassWeightExporter(ALandscapeProxy* In
 		0.5f / ZOffset,
 		ZOffset);
 
-	UE::RenderCommandPipe::FSyncScope SyncScope;
+	if (bInRenderImmediately)
+	{
+		UE::RenderCommandPipe::FSyncScope SyncScope;
 
-	RenderCaptureInterface::FScopedCapture RenderCapture((GRenderCaptureNextGrassmapDraws != 0), TEXT("LandscapeGrassmapCapture"));
-	GRenderCaptureNextGrassmapDraws = FMath::Max(0, GRenderCaptureNextGrassmapDraws - 1);
+		RenderCaptureInterface::FScopedCapture RenderCapture((GRenderCaptureNextGrassmapDraws != 0), TEXT("LandscapeGrassmapCapture"));
+		GRenderCaptureNextGrassmapDraws = FMath::Max(0, GRenderCaptureNextGrassmapDraws - 1);
 
-	// render
-	FLandscapeGrassWeightExporter_RenderThread* Exporter = this;
-	ENQUEUE_RENDER_COMMAND(FDrawSceneCommand)(
-		[Exporter](FRHICommandListImmediate& RHICmdList)
-		{
-			Exporter->RenderLandscapeComponentToTexture_RenderThread(RHICmdList);
-			FlushPendingDeleteRHIResources_RenderThread();
-		});
+		// render
+		FLandscapeGrassWeightExporter_RenderThread* Exporter = this;
+		ENQUEUE_RENDER_COMMAND(FDrawSceneCommand)(
+			[Exporter](FRHICommandListImmediate& RHICmdList)
+			{
+				Exporter->RenderLandscapeComponentToTexture_RenderThread(RHICmdList);
+				FlushPendingDeleteRHIResources_RenderThread();
+			});
+	}
 }
 
+bool FLandscapeGrassWeightExporter::CheckAndUpdateAsyncReadback(bool& bOutRenderCommandsQueued, const bool bInForceFinish)
+{
+	check(AsyncReadbackPtr != nullptr);
+	return AsyncReadbackPtr->CheckAndUpdate(bOutRenderCommandsQueued, bInForceFinish);
+}
+
+bool FLandscapeGrassWeightExporter::IsAsyncReadbackComplete()
+{
+	check(AsyncReadbackPtr != nullptr);
+	return AsyncReadbackPtr->IsComplete();
+}
 
 struct FByteBuffer2DView : public IBuffer2DView<uint8>
 {

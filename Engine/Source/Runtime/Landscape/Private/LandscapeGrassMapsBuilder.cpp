@@ -3,6 +3,7 @@
 #include "LandscapeGrassMapsBuilder.h"
 #include "Misc/ScopedSlowTask.h"
 #include "Landscape.h"
+#include "LandscapeAsyncTextureReadback.h"
 #include "LandscapePrivate.h"
 #include "LandscapeProxy.h"
 #include "LandscapeGrassWeightExporter.h"

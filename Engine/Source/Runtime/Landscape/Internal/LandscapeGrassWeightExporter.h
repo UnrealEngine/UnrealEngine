@@ -4,12 +4,14 @@
 #include "CoreMinimal.h"
 #include "LandscapeComponent.h"
 #include "MeshMaterialShader.h"
-#include "LandscapeAsyncTextureReadback.h"
 
 class ALandscapeProxy;
+class FLandscapeAsyncTextureReadback;
 class FLandscapeComponentSceneProxy;
+class FRDGTexture;
 class FTextureRenderTarget2DResource;
 class UTextureRenderTarget2D;
+using FRDGTextureRef = FRDGTexture*;
 
 // Hacky base class to avoid 8 bytes of padding after the vtable
 class FLandscapeGrassWeightExporter_RenderThread_FixLayout
@@ -21,25 +23,21 @@ public:
 // data also accessible by render thread
 class FLandscapeGrassWeightExporter_RenderThread : public FLandscapeGrassWeightExporter_RenderThread_FixLayout
 {
-	FLandscapeGrassWeightExporter_RenderThread(const TArray<int32>& InHeightMips)
-		: HeightMips(InHeightMips)
-	{
-		// even when doing a synchronous readback, we use the async readback structure
-		AsyncReadbackPtr = new FLandscapeAsyncTextureReadback();
-	}
-
 	friend class FLandscapeGrassWeightExporter;
+	friend class FLandscapeGrassMapsBuilder;
+
+private:
+	FLandscapeGrassWeightExporter_RenderThread(const TArray<int32>& InHeightMips, bool bInReadbackToCPU = true);
 
 public:
-	virtual ~FLandscapeGrassWeightExporter_RenderThread()
-	{
-		if (AsyncReadbackPtr != nullptr)
-		{
-			AsyncReadbackPtr->QueueDeletionFromGameThread();
-			AsyncReadbackPtr = nullptr;
-		}
-	}
+	virtual ~FLandscapeGrassWeightExporter_RenderThread();
 
+	LANDSCAPE_API const FIntPoint& GetTargetSize() const { return TargetSize; }
+
+	/** Renders the component to the given texture. */
+	LANDSCAPE_API void RenderLandscapeComponentToTexture_RenderThread(FRDGBuilder& GraphBuilder, FRDGTextureRef OutputTexture);
+
+private:
 	struct FComponentInfo
 	{
 		TObjectPtr<ULandscapeComponent> Component = nullptr;
@@ -88,11 +86,15 @@ public:
 	FMatrix ViewRotationMatrix;
 	FMatrix ProjectionMatrix;
 
+	/** Creates a texture and renders the component to it, and then and triggers a readback of the texture. */
 	void RenderLandscapeComponentToTexture_RenderThread(FRHICommandListImmediate& RHICmdList);
 };
 
 class FLandscapeGrassWeightExporter : public FLandscapeGrassWeightExporter_RenderThread
 {
+	friend class FLandscapeGrassMapsBuilder;
+
+private:
 	TObjectPtr<ALandscapeProxy> LandscapeProxy;
 	int32 ComponentSizeVerts;
 	int32 SubsectionSizeQuads;
@@ -100,30 +102,23 @@ class FLandscapeGrassWeightExporter : public FLandscapeGrassWeightExporter_Rende
 	TArray<TObjectPtr<ULandscapeGrassType>> GrassTypes;
 
 public:
-	FLandscapeGrassWeightExporter(ALandscapeProxy* InLandscapeProxy, TArrayView<ULandscapeComponent* const> InLandscapeComponents, bool bInNeedsGrassmap = true, bool bInNeedsHeightmap = true, const TArray<int32>& InHeightMips = {});
+	LANDSCAPE_API FLandscapeGrassWeightExporter(ALandscapeProxy* InLandscapeProxy, TArrayView<ULandscapeComponent* const> InLandscapeComponents, bool bInNeedsGrassmap = true, bool bInNeedsHeightmap = true, const TArray<int32>& InHeightMips = {}, bool bInRenderImmediately = true, bool bInReadbackToCPU = true);
 
 	// If using the async readback path, check its status and update if needed. Return true when the AsyncReadbackResults are available.
 	// You must call this periodically, or the async readback may not complete.
 	// bInForceFinish will force the RenderThread to wait until GPU completes the readback, ensuring the readback is completed after the render thread executes the command.
 	// NOTE: you may still see false returned, this just means the render thread hasn't executed the command yet.
-	bool CheckAndUpdateAsyncReadback(bool& bOutRenderCommandsQueued, const bool bInForceFinish = false)
-	{
-		check(AsyncReadbackPtr != nullptr);
-		return AsyncReadbackPtr->CheckAndUpdate(bOutRenderCommandsQueued, bInForceFinish);
-	}
+	bool CheckAndUpdateAsyncReadback(bool& bOutRenderCommandsQueued, const bool bInForceFinish = false);
 
 	// return true if the async readback is complete.  (Does not update the readback state)
-	bool IsAsyncReadbackComplete()
-	{
-		check(AsyncReadbackPtr != nullptr);
-		return AsyncReadbackPtr->IsComplete();
-	}
+	bool IsAsyncReadbackComplete();
 
 	// Fetches the results from the GPU texture and translates them into FLandscapeComponentGrassDatas.
 	// If using async readback, requires AsyncReadback to be complete before calling this.
 	// bFreeAsyncReadback if true will call FreeAsyncReadback() to free the readback resource (otherwise you must do it manually)
 	TMap<ULandscapeComponent*, TUniquePtr<FLandscapeComponentGrassData>, TInlineSetAllocator<1>> FetchResults(bool bFreeAsyncReadback);
 
+private:
 	void FreeAsyncReadback();
 
 	// Applies the results using pre-fetched data.

@@ -929,7 +929,7 @@ public:
 	void RemoveGrassMap();
 
 	/* Could a grassmap currently be generated, disregarding whether our textures are streamed in? */
-	bool CanRenderGrassMap() const;
+	LANDSCAPE_API bool CanRenderGrassMap() const;
 
 #if WITH_EDITOR
 	/** Computes a hash representing the state of the material and grasstypes used by this component. */
