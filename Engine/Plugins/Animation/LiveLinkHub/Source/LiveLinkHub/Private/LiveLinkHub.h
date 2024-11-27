@@ -5,7 +5,6 @@
 #include "LiveLinkHubApplication.h"
 
 #include "LiveLinkTypes.h"
-#include "LiveLinkHubModule.h"
 #include "Templates/SubclassOf.h"
 #include "Templates/UniquePtr.h"
 #include "Toolkits/FConsoleCommandExecutor.h"
