@@ -49,7 +49,7 @@ namespace UE::ConfigUtilities
 	 * @param InIniFilename - The ini filename
 	 * @param SetBy anything in ECVF_LastSetMask e.g. ECVF_SetByScalability
 	 */
-	CORE_API void ApplyCVarSettingsFromIni(const TCHAR* InSectionBaseName, const TCHAR* InIniFilename, uint32 SetBy, bool bAllowCheating=false);
+	CORE_API void ApplyCVarSettingsFromIni(const TCHAR* InSectionBaseName, const TCHAR* InIniFilename, uint32 SetBy, bool bAllowCheating=false, FName Tag=NAME_None);
 
 	/**
 	 * Helper function to operate a user defined function for each CVar key/value pair in the specified section in an ini file

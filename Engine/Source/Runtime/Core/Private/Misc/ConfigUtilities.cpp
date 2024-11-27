@@ -50,7 +50,37 @@ void PerformDynamicConfig(FName Tag, TFunction<void(class FConfigModificationTra
 					
 					for (const auto& CVarPair : Section)
 					{
-						UE::ConfigUtilities::OnSetCVarFromIniEntry(TEXT("DynamicLayer"), *CVarPair.Key.ToString(), *CVarPair.Value.GetValue(), Priority, false, false, TagPair.Key);
+						FString KeyString = CVarPair.Key.ToString();
+						if (KeyString.StartsWith(TEXT("sg.")))
+						{
+							UE::ConfigUtilities::ApplyCVarSettingsFromIni(*FString::Printf(TEXT("%s@%s"), *KeyString.Mid(3), *CVarPair.Value.GetValue()), *GScalabilityIni, Priority, false, TagPair.Key);
+						}
+						else
+						{
+							UE::ConfigUtilities::OnSetCVarFromIniEntry(TEXT("DynamicLayer"), *CVarPair.Key.ToString(), *CVarPair.Value.GetValue(), Priority, false, false, TagPair.Key);
+						}
+					}
+				}
+			}
+		}
+
+		// if we modify a scalability group section (ie EffectsQuality@2) that matches current value, re-set the group to apply the modified group
+		TSet<FString>* ScalabilitySections = ChangeTracker.ModifiedSectionsPerBranch.Find(*GScalabilityIni);
+		if (ScalabilitySections != nullptr)
+		{
+			for (const FString& SectionName : *ScalabilitySections)
+			{
+				FString Group, Level;
+				if (SectionName.Split(TEXT("@"), &Group, &Level))
+				{
+					FString SGName = FString::Printf(TEXT("sg.%s"), *Group);
+					IConsoleVariable* SGVar = IConsoleManager::Get().FindConsoleVariable(*SGName);
+					if (SGVar != nullptr)
+					{
+						if (SGVar->GetString() == Level)
+						{
+							SGVar->SetWithCurrentPriority(*Level);
+						}
 					}
 				}
 			}
@@ -401,7 +431,7 @@ void OnSetCVarFromIniEntry(const TCHAR *IniFile, const TCHAR *Key, const TCHAR* 
 }
 
 
-void ApplyCVarSettingsFromIni(const TCHAR* InSectionName, const TCHAR* InIniFilename, uint32 SetBy, bool bAllowCheating)
+void ApplyCVarSettingsFromIni(const TCHAR* InSectionName, const TCHAR* InIniFilename, uint32 SetBy, bool bAllowCheating, FName Tag)
 {
 	FCoreDelegates::OnApplyCVarFromIni.Broadcast(InSectionName, InIniFilename, SetBy, bAllowCheating);
 
@@ -414,7 +444,7 @@ void ApplyCVarSettingsFromIni(const TCHAR* InSectionName, const TCHAR* InIniFile
 			const FString& KeyString = It.Key().GetPlainNameString(); 
 			const FString& ValueString = It.Value().GetValue();
 
-			OnSetCVarFromIniEntry(InIniFilename, *KeyString, *ValueString, SetBy, bAllowCheating, false);
+			OnSetCVarFromIniEntry(InIniFilename, *KeyString, *ValueString, SetBy, bAllowCheating, false, Tag);
 		}
 	}
 }

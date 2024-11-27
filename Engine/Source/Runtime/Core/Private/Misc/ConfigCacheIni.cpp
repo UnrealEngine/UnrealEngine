@@ -6815,8 +6815,12 @@ class FIniExec : public FSelfRegisteringExec
 				FConfigBranch* Branch = GConfig->FindBranch(NAME_None, BranchName);
 				UE::DynamicConfig::PerformDynamicConfig("TrackedDyn", [Branch, Filename](FConfigModificationTracker* ChangeTracker)
 					{
+						// set which sections to track for cvars, with their priority
+						ChangeTracker->CVars.Add(TEXT("ConsoleVariables")).CVarPriority = (int)ECVF_SetByPluginLowPriority;
+						ChangeTracker->CVars.Add(TEXT("ConsoleVariables_HighPriority")).CVarPriority = (int)ECVF_SetByPluginHighPriority;
+
 						FDynamicLayerInfo Info { Filename, "TrackedDyn", (uint16)DynamicLayerPriority::Unknown };
-						Branch->AddDynamicLayersToHierarchy({ Info });
+						Branch->AddDynamicLayersToHierarchy({ Info }, ChangeTracker);
 					});
 			}
 		}
@@ -6826,6 +6830,7 @@ class FIniExec : public FSelfRegisteringExec
 			UE::DynamicConfig::PerformDynamicConfig("TrackedDyn", [](FConfigModificationTracker* ChangeTracker)
 				{
 					FConfigCacheIni::RemoveTagFromAllBranches("TrackedDyn", ChangeTracker);
+					IConsoleManager::Get().UnsetAllConsoleVariablesWithTag("TrackedDyn");
 				});
 		}
 
