@@ -23,7 +23,7 @@ public:
 
 	/**
 	 * Default constructor of a Message handle. This default handle will be invalid.
-	 * Valid handles should only be created from an operating async message system (@see IAsyncMessageSystem).
+	 * Valid handles should only be created from an operating async message system (@see FAsyncMessageSystemBase).
 	 */
 	FAsyncMessageHandle() = default;
 
