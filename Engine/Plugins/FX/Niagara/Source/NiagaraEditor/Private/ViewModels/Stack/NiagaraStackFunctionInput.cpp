@@ -3291,6 +3291,21 @@ const UNiagaraStackFunctionInput::FCollectedUsageData& UNiagaraStackFunctionInpu
 			CachedCollectedUsageData = FCollectedUsageData();
 			FNiagaraVariableBase Var(InputType, AliasedInputParameterHandle.GetParameterHandleString());
 			CachedCollectedUsageData.GetValue().bHasReferencedParameterRead = ParamVM->IsVariableSelected(Var) || bFoundOverride;
+
+			TArray<UNiagaraStackFunctionInput*> ChildrenInputs;
+			GetUnfilteredChildrenOfType<UNiagaraStackFunctionInput>(ChildrenInputs);
+			for(UNiagaraStackFunctionInput* ChildInput : ChildrenInputs)
+			{
+				if(ChildInput->GetCollectedUsageData().bHasReferencedParameterRead)
+				{
+					CachedCollectedUsageData.GetValue().bHasReferencedParameterRead = true;
+				}
+
+				if(ChildInput->GetCollectedUsageData().bHasReferencedParameterWrite)
+				{
+					CachedCollectedUsageData.GetValue().bHasReferencedParameterWrite = true;
+				}
+			}
 		}
 		else
 		{

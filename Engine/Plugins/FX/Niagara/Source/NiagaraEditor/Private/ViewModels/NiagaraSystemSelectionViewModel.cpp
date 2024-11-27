@@ -457,6 +457,7 @@ void UNiagaraSystemSelectionViewModel::RemoveEntryFromSelectionInternal(UNiagara
 
 void UNiagaraSystemSelectionViewModel::UpdateExternalSelectionState()
 {
+	bool bWasSystemSelected = bSystemIsSelected;
 	bSystemIsSelected = false;
 	TArray<FGuid> OldSelectedEmitterHandleIds = SelectedEmitterHandleIds;
 	SelectedEmitterHandleIds.Empty();
@@ -488,6 +489,7 @@ void UNiagaraSystemSelectionViewModel::UpdateExternalSelectionState()
 
 	// If there were ids left over, or we added more than we removed than the id selection has changed.
 	bool bEmitterHandleIdSelectionChanged = OldSelectedEmitterHandleIds.Num() != 0 || SelectedEmitterHandleIds.Num() != NumRemoved;
+	bool bSystemSelectionChanged = bWasSystemSelected != bSystemIsSelected;
 
 	// Check the new selection to make sure that there are no entries which are owned by other entries and if there are
 	// remove them.
@@ -520,5 +522,9 @@ void UNiagaraSystemSelectionViewModel::UpdateExternalSelectionState()
 	if (bEmitterHandleIdSelectionChanged)
 	{
 		OnEmitterHandleIdSelectionChangedDelegate.Broadcast();
+	}
+	if(bSystemSelectionChanged)
+	{
+		OnSystemIsSelectedChangedDelegate.Broadcast();
 	}
 }

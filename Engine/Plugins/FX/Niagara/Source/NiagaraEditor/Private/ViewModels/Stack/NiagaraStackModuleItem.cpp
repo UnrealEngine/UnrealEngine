@@ -254,7 +254,17 @@ const UNiagaraStackModuleItem::FCollectedUsageData& UNiagaraStackModuleItem::Get
 				CachedCollectedUsageData.GetValue().bHasReferencedParameterWrite = true;
 		}
 
-
+		if(InputRoot)
+		{
+			if(InputRoot->GetCollectedUsageData().bHasReferencedParameterRead)
+			{
+				CachedCollectedUsageData.GetValue().bHasReferencedParameterRead = true;
+			}
+			if (InputRoot->GetCollectedUsageData().bHasReferencedParameterWrite)
+			{
+				CachedCollectedUsageData.GetValue().bHasReferencedParameterWrite = true;
+			}
+		}
 
 		if (OutputCollection)
 		{
