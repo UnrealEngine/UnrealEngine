@@ -56,7 +56,10 @@ protected:
 	virtual FName GetDefaultNodeName() const override { return FName("GetGraphParameter"); }
 	virtual FText GetDefaultNodeTitle() const override { return NSLOCTEXT("PCGUserParameterGetSettings", "NodeTitle", "Get Graph Parameter"); }
 	virtual EPCGSettingsType GetType() const override { return EPCGSettingsType::GraphParameters; }
+	virtual TArray<FPCGPreconfiguredInfo> GetConversionInfo() const override;
 #endif
+
+	virtual bool ConvertNode(const FPCGPreconfiguredInfo& ConversionInfo) override;
 	//~End UPCGSettings interface
 };
 
@@ -91,6 +94,10 @@ public:
 	virtual bool RequiresDataFromPreTask() const override { return true; }
 	virtual FString GetAdditionalTitleInformation() const override;
 
+#if WITH_EDITOR
+	virtual EPCGChangeType GetChangeTypeForProperty(const FName& InPropertyName) const override;
+#endif // WITH_EDITOR
+
 protected:
 	virtual TArray<FPCGPinProperties> InputPinProperties() const override { return {}; }
 	virtual TArray<FPCGPinProperties> OutputPinProperties() const override;
@@ -100,7 +107,10 @@ protected:
 	virtual FName GetDefaultNodeName() const override { return FName("GetGenericGraphParameter"); }
 	virtual FText GetDefaultNodeTitle() const override { return NSLOCTEXT("UPCGGenericUserParameterGetSettings", "NodeTitle", "Get Graph Parameter"); }
 	virtual EPCGSettingsType GetType() const override { return EPCGSettingsType::GraphParameters; }
+	virtual TArray<FPCGPreconfiguredInfo> GetConversionInfo() const override;
 #endif
+
+	virtual bool ConvertNode(const FPCGPreconfiguredInfo& ConversionInfo) override;
 	//~End UPCGSettings interface
 };
 
