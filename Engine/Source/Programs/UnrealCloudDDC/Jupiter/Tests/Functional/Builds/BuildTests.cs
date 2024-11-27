@@ -109,6 +109,13 @@ namespace Jupiter.FunctionalTests.Builds
 		// base line for when builds got created so we can do comparision search
 		private DateTime _creationBaseline;
 
+		private CbObjectId _searchBuild0Id;
+		private CbObjectId _searchBuild1Id;
+		private CbObjectId _searchBuild2Id;
+		private CbObjectId _searchBuild3Id;
+		private CbObjectId _searchBuild4Id;
+		private CbObjectId _searchBuild5Id;
+
 		[TestInitialize]
 		public async Task SetupAsync()
 		{
@@ -196,7 +203,7 @@ namespace Jupiter.FunctionalTests.Builds
 			await blockStore.PutBlockMetadataAsync(TestNamespace, _existingBlockBlobId, blockMetadataId);
 			await blockStore.AddBlockToContextAsync(TestNamespace, blockContext, blockMetadataId);
 
-			CbObject GetSearchBuild0(DateTime baseline)
+			(CbObjectId, CbObject) GetSearchBuild0(DateTime baseline)
 			{
 				CbWriter writer = new CbWriter();
 				writer.BeginObject();
@@ -204,12 +211,13 @@ namespace Jupiter.FunctionalTests.Builds
 				writer.WriteInteger("changelist", 1337);
 				writer.WriteString("platform", "windows");
 				writer.WriteDateTime("createdAt", baseline);
+				writer.WriteString("name", "search-build-0");
 
 				writer.EndObject();
-				return writer.ToObject();
+				return (CbObjectId.Parse("0e29888300000001f13983ed"), writer.ToObject());
 			}
 
-			CbObject GetSearchBuild1(DateTime baseline)
+			(CbObjectId, CbObject) GetSearchBuild1(DateTime baseline)
 			{
 				CbWriter writer = new CbWriter();
 				writer.BeginObject();
@@ -217,12 +225,13 @@ namespace Jupiter.FunctionalTests.Builds
 				writer.WriteInteger("changelist", 1338);
 				writer.WriteString("platform", "windows");
 				writer.WriteDateTime("createdAt", baseline.AddHours(1.1));
+				writer.WriteString("name", "search-build-1");
 
 				writer.EndObject();
-				return writer.ToObject();
+				return (CbObjectId.Parse("0e29888900000002f13983ed"), writer.ToObject());
 			}
 
-			CbObject GetSearchBuild2(DateTime baseline)
+			(CbObjectId, CbObject) GetSearchBuild2(DateTime baseline)
 			{
 				CbWriter writer = new CbWriter();
 				writer.BeginObject();
@@ -230,12 +239,13 @@ namespace Jupiter.FunctionalTests.Builds
 				writer.WriteInteger("changelist", 1339);
 				writer.WriteString("platform", "windows");
 				writer.WriteDateTime("createdAt", baseline.AddHours(2.1));
+				writer.WriteString("name", "search-build-2");
 
 				writer.EndObject();
-				return writer.ToObject();
+				return (CbObjectId.Parse("0e29888b00000003f13983ed"), writer.ToObject());
 			}
 
-			CbObject GetSearchBuild3(DateTime baseline)
+			(CbObjectId, CbObject) GetSearchBuild3(DateTime baseline)
 			{
 				CbWriter writer = new CbWriter();
 				writer.BeginObject();
@@ -243,12 +253,13 @@ namespace Jupiter.FunctionalTests.Builds
 				writer.WriteInteger("changelist", 1340);
 				writer.WriteString("platform", "windows");
 				writer.WriteDateTime("createdAt", baseline.AddHours(3.1));
+				writer.WriteString("name", "search-build-3");
 
 				writer.EndObject();
-				return writer.ToObject();
+				return (CbObjectId.Parse("0e29888c00000004f13983ed"), writer.ToObject());
 			}
 
-			CbObject GetSearchBuild4(DateTime baseline)
+			(CbObjectId, CbObject) GetSearchBuild4(DateTime baseline)
 			{
 				CbWriter writer = new CbWriter();
 				writer.BeginObject();
@@ -256,12 +267,13 @@ namespace Jupiter.FunctionalTests.Builds
 				writer.WriteInteger("changelist", 1341);
 				writer.WriteString("platform", "windows");
 				writer.WriteDateTime("createdAt", baseline.AddHours(4.1));
+				writer.WriteString("name", "search-build-4");
 
 				writer.EndObject();
-				return writer.ToObject();
+				return (CbObjectId.Parse("0e29888e00000005f13983ed"), writer.ToObject());
 			}
 
-			CbObject GetSearchBuild5(DateTime baseline)
+			(CbObjectId, CbObject) GetSearchBuild5(DateTime baseline)
 			{
 				CbWriter writer = new CbWriter();
 				writer.BeginObject();
@@ -269,31 +281,39 @@ namespace Jupiter.FunctionalTests.Builds
 				writer.WriteInteger("changelist", 1341);
 				writer.WriteString("platform", "linux");
 				writer.WriteDateTime("createdAt", baseline.AddHours(5.1));
+				writer.WriteString("name", "search-build-5");
 
 				writer.EndObject();
-				return writer.ToObject();
+				return (CbObjectId.Parse("0e29889000000006f13983ed"), writer.ToObject());
 			}
 
 			_creationBaseline = DateTime.Now.AddDays(-1);
 			IBuildStore buildStore = services.GetService<IBuildStore>()!;
 			uint ttl = 5000u;
-			await buildStore.PutBuildAsync(TestNamespace, SearchBucketId, new BuildName("search-build-0"), GetSearchBuild0(_creationBaseline), ttl);
-			await buildStore.FinalizeBuildAsync(TestNamespace, SearchBucketId, new BuildName("search-build-0"));
+			// build 0 is the oldest build while build 5 is the newest build
+			(_searchBuild0Id, CbObject searchBuild0Object) = GetSearchBuild0(_creationBaseline);
+			await buildStore.PutBuildAsync(TestNamespace, SearchBucketId, _searchBuild0Id, searchBuild0Object, ttl);
+			await buildStore.FinalizeBuildAsync(TestNamespace, SearchBucketId, _searchBuild0Id);
 
-			await buildStore.PutBuildAsync(TestNamespace, SearchBucketId, new BuildName("search-build-1"), GetSearchBuild1(_creationBaseline), ttl);
-			await buildStore.FinalizeBuildAsync(TestNamespace, SearchBucketId, new BuildName("search-build-1"));
+			(_searchBuild1Id, CbObject searchBuild1Object) = GetSearchBuild1(_creationBaseline);
+			await buildStore.PutBuildAsync(TestNamespace, SearchBucketId, _searchBuild1Id, searchBuild1Object, ttl);
+			await buildStore.FinalizeBuildAsync(TestNamespace, SearchBucketId, _searchBuild1Id);
 
-			await buildStore.PutBuildAsync(TestNamespace, SearchBucketId, new BuildName("search-build-2"), GetSearchBuild2(_creationBaseline), ttl);
-			await buildStore.FinalizeBuildAsync(TestNamespace, SearchBucketId, new BuildName("search-build-2"));
+			(_searchBuild2Id, CbObject searchBuild2Object) = GetSearchBuild2(_creationBaseline);
+			await buildStore.PutBuildAsync(TestNamespace, SearchBucketId, _searchBuild2Id, searchBuild2Object, ttl);
+			await buildStore.FinalizeBuildAsync(TestNamespace, SearchBucketId, _searchBuild2Id);
 
-			await buildStore.PutBuildAsync(TestNamespace, SearchBucketId, new BuildName("search-build-3"), GetSearchBuild3(_creationBaseline), ttl);
-			await buildStore.FinalizeBuildAsync(TestNamespace, SearchBucketId, new BuildName("search-build-3"));
+			(_searchBuild3Id, CbObject searchBuild3Object) = GetSearchBuild3(_creationBaseline);
+			await buildStore.PutBuildAsync(TestNamespace, SearchBucketId, _searchBuild3Id, searchBuild3Object, ttl);
+			await buildStore.FinalizeBuildAsync(TestNamespace, SearchBucketId, _searchBuild3Id);
 			
-			await buildStore.PutBuildAsync(TestNamespace, SearchBucketId, new BuildName("search-build-4"), GetSearchBuild4(_creationBaseline), ttl);
-			await buildStore.FinalizeBuildAsync(TestNamespace, SearchBucketId, new BuildName("search-build-4"));
+			(_searchBuild4Id, CbObject searchBuild4Object) = GetSearchBuild4(_creationBaseline);
+			await buildStore.PutBuildAsync(TestNamespace, SearchBucketId, _searchBuild4Id, searchBuild4Object, ttl);
+			await buildStore.FinalizeBuildAsync(TestNamespace, SearchBucketId, _searchBuild4Id);
 
-			await buildStore.PutBuildAsync(TestNamespace, SearchBucketId, new BuildName("search-build-5"), GetSearchBuild5(_creationBaseline), ttl);
-			await buildStore.FinalizeBuildAsync(TestNamespace, SearchBucketId, new BuildName("search-build-5"));
+			(_searchBuild5Id, CbObject searchBuild5Object) = GetSearchBuild5(_creationBaseline);
+			await buildStore.PutBuildAsync(TestNamespace, SearchBucketId, _searchBuild5Id, searchBuild5Object, ttl);
+			await buildStore.FinalizeBuildAsync(TestNamespace, SearchBucketId, _searchBuild5Id);
 		}
 
 		protected abstract Task Teardown(IServiceProvider provider);
@@ -314,7 +334,7 @@ namespace Jupiter.FunctionalTests.Builds
 			CbObject sampleBuild = GetSampleBuildObject();
 			CbObject sampleBuildPartObject = GetSampleBuildPartObject();
 
-			BuildName buildName = new BuildName("test-build");
+			CbObjectId buildId =  CbObjectId.NewObjectId();
 			
 			// we hardcode the partId so that we always overwrite it, thus we do not need to cleanup the db between runs of the test
 			CbObjectId objectId = CbObjectId.Parse("d12ac1ba0000000150aca240");
@@ -324,7 +344,7 @@ namespace Jupiter.FunctionalTests.Builds
 				using HttpContent requestContent = new ByteArrayContent(sampleBuild.GetView().ToArray());
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
 
-				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildName}.json", UriKind.Relative), requestContent);
+				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}.json", UriKind.Relative), requestContent);
 				result.EnsureSuccessStatusCode();
 			}
 
@@ -333,7 +353,7 @@ namespace Jupiter.FunctionalTests.Builds
 				using HttpContent requestContent = new ByteArrayContent(sampleBuildPartObject.GetView().ToArray());
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
 
-				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildName}/parts/{objectId}.json", UriKind.Relative), requestContent);
+				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}.json", UriKind.Relative), requestContent);
 				result.EnsureSuccessStatusCode();
 				PutObjectResponse response = await result.Content.ReadAsAsync<PutObjectResponse>();
 
@@ -346,7 +366,7 @@ namespace Jupiter.FunctionalTests.Builds
 				using HttpContent requestContent = new ByteArrayContent(_looseFileContents);
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompressedBuffer);
 
-				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildName}/parts/{objectId}/blobs/{_looseFileHash}", UriKind.Relative), requestContent);
+				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}/blobs/{_looseFileHash}", UriKind.Relative), requestContent);
 				result.EnsureSuccessStatusCode();
 			}
 
@@ -356,7 +376,7 @@ namespace Jupiter.FunctionalTests.Builds
 				using HttpContent requestContent = new ByteArrayContent(_largeFileContents);
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompressedBuffer);
 
-				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildName}/parts/{objectId}/blobs/{_largeFileHash}", UriKind.Relative), requestContent);
+				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}/blobs/{_largeFileHash}", UriKind.Relative), requestContent);
 				result.EnsureSuccessStatusCode();
 			}
 
@@ -365,7 +385,7 @@ namespace Jupiter.FunctionalTests.Builds
 				using HttpContent requestContent = new ByteArrayContent(_block0Contents);
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(MediaTypeNames.Application.Octet);
 
-				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildName}/parts/{objectId}/blocks/{_block0Hash}", UriKind.Relative), requestContent);
+				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}/blocks/{_block0Hash}", UriKind.Relative), requestContent);
 				result.EnsureSuccessStatusCode();
 			}
 
@@ -374,7 +394,7 @@ namespace Jupiter.FunctionalTests.Builds
 				using HttpContent requestContent = new ByteArrayContent(_block0Index);
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
 
-				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildName}/parts/{objectId}/blocks/{_block0Hash}/metadata", UriKind.Relative), requestContent);
+				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}/blocks/{_block0Hash}/metadata", UriKind.Relative), requestContent);
 				result.EnsureSuccessStatusCode();
 			}
 
@@ -383,7 +403,7 @@ namespace Jupiter.FunctionalTests.Builds
 				using HttpContent requestContent = new ByteArrayContent(sampleBuildPartObject.GetView().ToArray());
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
 
-				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildName}/parts/{objectId}.json", UriKind.Relative), requestContent);
+				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}.json", UriKind.Relative), requestContent);
 				result.EnsureSuccessStatusCode();
 				PutObjectResponse response = await result.Content.ReadAsAsync<PutObjectResponse>();
 
@@ -393,13 +413,13 @@ namespace Jupiter.FunctionalTests.Builds
 
 			// finish the build upload
 			{
-				using HttpResponseMessage result = await _httpClient!.PostAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildName}/finalize", UriKind.Relative), null);
+				using HttpResponseMessage result = await _httpClient!.PostAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/finalize", UriKind.Relative), null);
 				result.EnsureSuccessStatusCode();
 			}
 
 			// fetch the submitted build
 			{
-				using HttpResponseMessage result = await _httpClient!.GetAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildName}.uecb", UriKind.Relative));
+				using HttpResponseMessage result = await _httpClient!.GetAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}.uecb", UriKind.Relative));
 				result.EnsureSuccessStatusCode();
 
 				byte[] response = await result.Content.ReadAsByteArrayAsync();
@@ -424,7 +444,7 @@ namespace Jupiter.FunctionalTests.Builds
 
 			// fetch the submitted build part
 			{
-				using HttpResponseMessage result = await _httpClient!.GetAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildName}/parts/{objectId}", UriKind.Relative));
+				using HttpResponseMessage result = await _httpClient!.GetAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}", UriKind.Relative));
 				result.EnsureSuccessStatusCode();
 
 				byte[] response = await result.Content.ReadAsByteArrayAsync();
@@ -435,19 +455,19 @@ namespace Jupiter.FunctionalTests.Builds
 
 			// delete the build
 			{
-				using HttpResponseMessage result = await _httpClient!.DeleteAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildName}", UriKind.Relative));
+				using HttpResponseMessage result = await _httpClient!.DeleteAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}", UriKind.Relative));
 				result.EnsureSuccessStatusCode();
 			}
 
 			// make sure the build and part can not be found
 			{
-				using HttpResponseMessage result = await _httpClient!.GetAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildName}", UriKind.Relative));
+				using HttpResponseMessage result = await _httpClient!.GetAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}", UriKind.Relative));
 				Assert.AreEqual(HttpStatusCode.NotFound, result.StatusCode);
 			}
 
 			// fetch the submitted build part
 			{
-				using HttpResponseMessage result = await _httpClient!.GetAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildName}/parts/{objectId}", UriKind.Relative));
+				using HttpResponseMessage result = await _httpClient!.GetAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}", UriKind.Relative));
 				Assert.AreEqual(HttpStatusCode.NotFound, result.StatusCode);
 			}
 		}
@@ -462,7 +482,7 @@ namespace Jupiter.FunctionalTests.Builds
 			// register a build so we can reason about its block context
 			// this build references an existing block as well as a new one
 			CbObject blockBuild = GetBlockBuildObject();
-			BuildName buildName = new BuildName("test-build-blocks");
+			CbObjectId buildId = CbObjectId.Parse("d12c8f4100000002aea6602c");
 			
 			(byte[] newBlockContents, byte[] newBlockIndex) = CreateBlockContents(_smallFile2Contents);
 			BlobId newBlockHash = BlobId.FromBlob(newBlockContents);
@@ -475,13 +495,13 @@ namespace Jupiter.FunctionalTests.Builds
 				using HttpContent requestContent = new ByteArrayContent(blockBuild.GetView().ToArray());
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
 
-				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildName}.json", UriKind.Relative), requestContent);
+				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}.json", UriKind.Relative), requestContent);
 				result.EnsureSuccessStatusCode();
 			}
 
 			// list blocks, one block should already exist
 			{
-				using HttpResponseMessage result = await _httpClient!.GetAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildName}/parts/{objectId}/blocks/listBlocks", UriKind.Relative));
+				using HttpResponseMessage result = await _httpClient!.GetAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}/blocks/listBlocks", UriKind.Relative));
 				result.EnsureSuccessStatusCode();
 
 				byte[] listBlocksResponse = await result.Content.ReadAsByteArrayAsync();
@@ -502,7 +522,7 @@ namespace Jupiter.FunctionalTests.Builds
 				using HttpContent requestContent = new ByteArrayContent(newBlockContents);
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(MediaTypeNames.Application.Octet);
 
-				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildName}/parts/{objectId}/blocks/{newBlockHash}", UriKind.Relative), requestContent);
+				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}/blocks/{newBlockHash}", UriKind.Relative), requestContent);
 				result.EnsureSuccessStatusCode();
 			}
 
@@ -511,7 +531,7 @@ namespace Jupiter.FunctionalTests.Builds
 				using HttpContent requestContent = new ByteArrayContent(newBlockIndex);
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
 
-				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildName}/parts/{objectId}/blocks/{newBlockHash}/metadata", UriKind.Relative), requestContent);
+				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}/blocks/{newBlockHash}/metadata", UriKind.Relative), requestContent);
 				result.EnsureSuccessStatusCode();
 			}
 
@@ -520,7 +540,7 @@ namespace Jupiter.FunctionalTests.Builds
 				using HttpContent requestContent = new ByteArrayContent(blockBuildPartObject.GetView().ToArray());
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
 
-				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildName}/parts/{objectId}.json", UriKind.Relative), requestContent);
+				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}.json", UriKind.Relative), requestContent);
 				result.EnsureSuccessStatusCode();
 				PutObjectResponse response = await result.Content.ReadAsAsync<PutObjectResponse>();
 
@@ -530,13 +550,13 @@ namespace Jupiter.FunctionalTests.Builds
 
 			// finish the build upload
 			{
-				using HttpResponseMessage result = await _httpClient!.PostAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildName}/finalize", UriKind.Relative), null);
+				using HttpResponseMessage result = await _httpClient!.PostAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/finalize", UriKind.Relative), null);
 				result.EnsureSuccessStatusCode();
 			}
 
 			// list blocks again, make sure that the new block is found
 			{
-				using HttpResponseMessage result = await _httpClient!.GetAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildName}/parts/{objectId}/blocks/listBlocks", UriKind.Relative));
+				using HttpResponseMessage result = await _httpClient!.GetAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}/blocks/listBlocks", UriKind.Relative));
 				result.EnsureSuccessStatusCode();
 
 				byte[] listBlocksResponse = await result.Content.ReadAsByteArrayAsync();
@@ -580,10 +600,10 @@ namespace Jupiter.FunctionalTests.Builds
 				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
 				Assert.AreEqual(4, searchResult.Results.Count);
 
-				Assert.AreEqual("search-build-5", searchResult.Results[0].BuildName.ToString());
-				Assert.AreEqual("search-build-4", searchResult.Results[1].BuildName.ToString());
-				Assert.AreEqual("search-build-3", searchResult.Results[2].BuildName.ToString());
-				Assert.AreEqual("search-build-2", searchResult.Results[3].BuildName.ToString());
+				Assert.AreEqual(_searchBuild5Id, searchResult.Results[0].BuildId);
+				Assert.AreEqual(_searchBuild4Id, searchResult.Results[1].BuildId);
+				Assert.AreEqual(_searchBuild3Id, searchResult.Results[2].BuildId);
+				Assert.AreEqual(_searchBuild2Id, searchResult.Results[3].BuildId);
 			}
 
 			// Greater then search with max results
@@ -599,7 +619,7 @@ namespace Jupiter.FunctionalTests.Builds
 				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
 				Assert.AreEqual(1, searchResult.Results.Count);
 
-				Assert.AreEqual("search-build-5", searchResult.Results[0].BuildName.ToString());
+				Assert.AreEqual(_searchBuild5Id, searchResult.Results[0].BuildId);
 			}
 
 			// Less then search
@@ -615,7 +635,7 @@ namespace Jupiter.FunctionalTests.Builds
 				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
 				Assert.AreEqual(1, searchResult.Results.Count);
 
-				Assert.AreEqual("search-build-0", searchResult.Results[0].BuildName.ToString());
+				Assert.AreEqual(_searchBuild0Id, searchResult.Results[0].BuildId);
 			}
 
 			// Less then or equal search
@@ -631,8 +651,8 @@ namespace Jupiter.FunctionalTests.Builds
 				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
 				Assert.AreEqual(2, searchResult.Results.Count);
 
-				Assert.AreEqual("search-build-1", searchResult.Results[0].BuildName.ToString());
-				Assert.AreEqual("search-build-0", searchResult.Results[1].BuildName.ToString());
+				Assert.AreEqual(_searchBuild1Id, searchResult.Results[0].BuildId);
+				Assert.AreEqual(_searchBuild0Id, searchResult.Results[1].BuildId);
 			}
 
 			// Equal search
@@ -648,11 +668,11 @@ namespace Jupiter.FunctionalTests.Builds
 				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
 				Assert.AreEqual(5, searchResult.Results.Count);
 
-				Assert.AreEqual("search-build-4", searchResult.Results[0].BuildName.ToString());
-				Assert.AreEqual("search-build-3", searchResult.Results[1].BuildName.ToString());
-				Assert.AreEqual("search-build-2", searchResult.Results[2].BuildName.ToString());
-				Assert.AreEqual("search-build-1", searchResult.Results[3].BuildName.ToString());
-				Assert.AreEqual("search-build-0", searchResult.Results[4].BuildName.ToString());
+				Assert.AreEqual(_searchBuild4Id, searchResult.Results[0].BuildId);
+				Assert.AreEqual(_searchBuild3Id, searchResult.Results[1].BuildId);
+				Assert.AreEqual(_searchBuild2Id, searchResult.Results[2].BuildId);
+				Assert.AreEqual(_searchBuild1Id, searchResult.Results[3].BuildId);
+				Assert.AreEqual(_searchBuild0Id, searchResult.Results[4].BuildId);
 			}
 
 			// Not Equals search
@@ -668,7 +688,7 @@ namespace Jupiter.FunctionalTests.Builds
 				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
 				Assert.AreEqual(1, searchResult.Results.Count);
 
-				Assert.AreEqual("search-build-5", searchResult.Results[0].BuildName.ToString());
+				Assert.AreEqual(_searchBuild5Id, searchResult.Results[0].BuildId);
 			}
 
 			// In search
@@ -684,12 +704,12 @@ namespace Jupiter.FunctionalTests.Builds
 				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
 				Assert.AreEqual(6, searchResult.Results.Count);
 
-				Assert.AreEqual("search-build-5", searchResult.Results[0].BuildName.ToString());
-				Assert.AreEqual("search-build-4", searchResult.Results[1].BuildName.ToString());
-				Assert.AreEqual("search-build-3", searchResult.Results[2].BuildName.ToString());
-				Assert.AreEqual("search-build-2", searchResult.Results[3].BuildName.ToString());
-				Assert.AreEqual("search-build-1", searchResult.Results[4].BuildName.ToString());
-				Assert.AreEqual("search-build-0", searchResult.Results[5].BuildName.ToString());
+				Assert.AreEqual(_searchBuild5Id, searchResult.Results[0].BuildId);
+				Assert.AreEqual(_searchBuild4Id, searchResult.Results[1].BuildId);
+				Assert.AreEqual(_searchBuild3Id, searchResult.Results[2].BuildId);
+				Assert.AreEqual(_searchBuild2Id, searchResult.Results[3].BuildId);
+				Assert.AreEqual(_searchBuild1Id, searchResult.Results[4].BuildId);
+				Assert.AreEqual(_searchBuild0Id, searchResult.Results[5].BuildId);
 			}
 
 			// Not in search
@@ -705,7 +725,7 @@ namespace Jupiter.FunctionalTests.Builds
 				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
 				Assert.AreEqual(1, searchResult.Results.Count);
 
-				Assert.AreEqual("search-build-5", searchResult.Results[0].BuildName.ToString());
+				Assert.AreEqual(_searchBuild5Id, searchResult.Results[0].BuildId);
 			}
 
 			// Date Time search greater then
@@ -721,10 +741,10 @@ namespace Jupiter.FunctionalTests.Builds
 				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
 				Assert.AreEqual(4, searchResult.Results.Count);
 
-				Assert.AreEqual("search-build-5", searchResult.Results[0].BuildName.ToString());
-				Assert.AreEqual("search-build-4", searchResult.Results[1].BuildName.ToString());
-				Assert.AreEqual("search-build-3", searchResult.Results[2].BuildName.ToString());
-				Assert.AreEqual("search-build-2", searchResult.Results[3].BuildName.ToString());
+				Assert.AreEqual(_searchBuild5Id, searchResult.Results[0].BuildId);
+				Assert.AreEqual(_searchBuild4Id, searchResult.Results[1].BuildId);
+				Assert.AreEqual(_searchBuild3Id, searchResult.Results[2].BuildId);
+				Assert.AreEqual(_searchBuild2Id, searchResult.Results[3].BuildId);
 			}
 
 			// Date Time search between
@@ -740,8 +760,8 @@ namespace Jupiter.FunctionalTests.Builds
 				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
 				Assert.AreEqual(2, searchResult.Results.Count);
 
-				Assert.AreEqual("search-build-3", searchResult.Results[0].BuildName.ToString());
-				Assert.AreEqual("search-build-2", searchResult.Results[1].BuildName.ToString());
+				Assert.AreEqual(_searchBuild3Id, searchResult.Results[0].BuildId);
+				Assert.AreEqual(_searchBuild2Id, searchResult.Results[1].BuildId);
 			}
 
 			// Or Search
@@ -757,9 +777,9 @@ namespace Jupiter.FunctionalTests.Builds
 				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
 				Assert.AreEqual(3, searchResult.Results.Count);
 
-				Assert.AreEqual("search-build-5", searchResult.Results[0].BuildName.ToString());
-				Assert.AreEqual("search-build-1", searchResult.Results[1].BuildName.ToString());
-				Assert.AreEqual("search-build-0", searchResult.Results[2].BuildName.ToString());
+				Assert.AreEqual(_searchBuild5Id, searchResult.Results[0].BuildId);
+				Assert.AreEqual(_searchBuild1Id, searchResult.Results[1].BuildId);
+				Assert.AreEqual(_searchBuild0Id, searchResult.Results[2].BuildId);
 			}
 		}
 
@@ -773,7 +793,7 @@ namespace Jupiter.FunctionalTests.Builds
 			CbObject sampleBuild = GetSampleBuildObject();
 			CbObject sampleBuildPartObject = GetSampleBuildPartObject();
 
-			BuildName buildName = new BuildName("test-build-ttl");
+			CbObjectId buildId = CbObjectId.Parse("d12ac1ba0000000250aca240");
 			
 			// we hardcode the partId so that we always overwrite it, thus we do not need to cleanup the db between runs of the test
 			CbObjectId objectId = CbObjectId.Parse("d12ac1ba0000000150aca240");
@@ -783,7 +803,7 @@ namespace Jupiter.FunctionalTests.Builds
 				using HttpContent requestContent = new ByteArrayContent(sampleBuild.GetView().ToArray());
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
 
-				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildName}.json", UriKind.Relative), requestContent);
+				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}.json", UriKind.Relative), requestContent);
 				result.EnsureSuccessStatusCode();
 			}
 
@@ -792,7 +812,7 @@ namespace Jupiter.FunctionalTests.Builds
 				using HttpContent requestContent = new ByteArrayContent(sampleBuildPartObject.GetView().ToArray());
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
 
-				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildName}/parts/{objectId}.json", UriKind.Relative), requestContent);
+				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}.json", UriKind.Relative), requestContent);
 				result.EnsureSuccessStatusCode();
 				PutObjectResponse response = await result.Content.ReadAsAsync<PutObjectResponse>();
 
@@ -805,7 +825,7 @@ namespace Jupiter.FunctionalTests.Builds
 				using HttpContent requestContent = new ByteArrayContent(_looseFileContents);
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompressedBuffer);
 
-				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildName}/parts/{objectId}/blobs/{_looseFileHash}", UriKind.Relative), requestContent);
+				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}/blobs/{_looseFileHash}", UriKind.Relative), requestContent);
 				result.EnsureSuccessStatusCode();
 			}
 
@@ -815,7 +835,7 @@ namespace Jupiter.FunctionalTests.Builds
 				using HttpContent requestContent = new ByteArrayContent(_largeFileContents);
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompressedBuffer);
 
-				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildName}/parts/{objectId}/blobs/{_largeFileHash}", UriKind.Relative), requestContent);
+				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}/blobs/{_largeFileHash}", UriKind.Relative), requestContent);
 				result.EnsureSuccessStatusCode();
 			}
 
@@ -824,7 +844,7 @@ namespace Jupiter.FunctionalTests.Builds
 				using HttpContent requestContent = new ByteArrayContent(_block0Contents);
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(MediaTypeNames.Application.Octet);
 
-				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildName}/parts/{objectId}/blocks/{_block0Hash}", UriKind.Relative), requestContent);
+				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}/blocks/{_block0Hash}", UriKind.Relative), requestContent);
 				result.EnsureSuccessStatusCode();
 			}
 
@@ -833,7 +853,7 @@ namespace Jupiter.FunctionalTests.Builds
 				using HttpContent requestContent = new ByteArrayContent(_block0Index);
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
 
-				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildName}/parts/{objectId}/blocks/{_block0Hash}/metadata", UriKind.Relative), requestContent);
+				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}/blocks/{_block0Hash}/metadata", UriKind.Relative), requestContent);
 				result.EnsureSuccessStatusCode();
 			}
 
@@ -842,7 +862,7 @@ namespace Jupiter.FunctionalTests.Builds
 				using HttpContent requestContent = new ByteArrayContent(sampleBuildPartObject.GetView().ToArray());
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
 
-				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildName}/parts/{objectId}.json", UriKind.Relative), requestContent);
+				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}.json", UriKind.Relative), requestContent);
 				result.EnsureSuccessStatusCode();
 				PutObjectResponse response = await result.Content.ReadAsAsync<PutObjectResponse>();
 
@@ -852,19 +872,19 @@ namespace Jupiter.FunctionalTests.Builds
 
 			// finish the build upload
 			{
-				using HttpResponseMessage result = await _httpClient!.PostAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildName}/finalize", UriKind.Relative), null);
+				using HttpResponseMessage result = await _httpClient!.PostAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/finalize", UriKind.Relative), null);
 				result.EnsureSuccessStatusCode();
 			}
 
 			// fetch the submitted build
 			{
-				using HttpResponseMessage result = await _httpClient!.GetAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildName}.uecb", UriKind.Relative));
+				using HttpResponseMessage result = await _httpClient!.GetAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}.uecb", UriKind.Relative));
 				result.EnsureSuccessStatusCode();
 			}
 
 			// fetch the submitted builds ttl
 			{
-				using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Get, new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildName}/ttl", UriKind.Relative));
+				using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Get, new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/ttl", UriKind.Relative));
 				request.Headers.Add("Accept", MediaTypeNames.Application.Json);
 				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
 				result.EnsureSuccessStatusCode();
@@ -877,7 +897,7 @@ namespace Jupiter.FunctionalTests.Builds
 
 			// update the ttl
 			{
-				using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Post, new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildName}/updateTTL", UriKind.Relative));
+				using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Post, new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/updateTTL", UriKind.Relative));
 				request.Headers.Add("Accept", MediaTypeNames.Application.Json);
 				using StringContent content = new StringContent("{ \"ttl\": 1338 }");
 				content.Headers.ContentType = new MediaTypeHeaderValue(MediaTypeNames.Application.Json);
@@ -888,7 +908,7 @@ namespace Jupiter.FunctionalTests.Builds
 
 			// fetch the ttl to make sure its updated
 			{
-				using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Get, new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildName}/ttl", UriKind.Relative));
+				using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Get, new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/ttl", UriKind.Relative));
 				request.Headers.Add("Accept", MediaTypeNames.Application.Json);
 				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
 				result.EnsureSuccessStatusCode();
@@ -929,10 +949,10 @@ namespace Jupiter.FunctionalTests.Builds
 				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
 				Assert.AreEqual(4, searchResult.Results.Count);
 
-				Assert.AreEqual("search-build-5", searchResult.Results[0].BuildName.ToString());
-				Assert.AreEqual("search-build-4", searchResult.Results[1].BuildName.ToString());
-				Assert.AreEqual("search-build-3", searchResult.Results[2].BuildName.ToString());
-				Assert.AreEqual("search-build-2", searchResult.Results[3].BuildName.ToString());
+				Assert.AreEqual(_searchBuild5Id, searchResult.Results[0].BuildId);
+				Assert.AreEqual(_searchBuild4Id, searchResult.Results[1].BuildId);
+				Assert.AreEqual(_searchBuild3Id, searchResult.Results[2].BuildId);
+				Assert.AreEqual(_searchBuild2Id, searchResult.Results[3].BuildId);
 			}
 
 			// Greater then search with max results
@@ -960,7 +980,7 @@ namespace Jupiter.FunctionalTests.Builds
 				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
 				Assert.AreEqual(1, searchResult.Results.Count);
 
-				Assert.AreEqual("search-build-5", searchResult.Results[0].BuildName.ToString());
+				Assert.AreEqual(_searchBuild5Id, searchResult.Results[0].BuildId);
 			}
 
 			
@@ -986,7 +1006,7 @@ namespace Jupiter.FunctionalTests.Builds
 				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
 				Assert.AreEqual(1, searchResult.Results.Count);
 
-				Assert.AreEqual("search-build-0", searchResult.Results[0].BuildName.ToString());
+				Assert.AreEqual(_searchBuild0Id, searchResult.Results[0].BuildId);
 			}
 
 			// Less then or equal search
@@ -1011,8 +1031,8 @@ namespace Jupiter.FunctionalTests.Builds
 				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
 				Assert.AreEqual(2, searchResult.Results.Count);
 
-				Assert.AreEqual("search-build-1", searchResult.Results[0].BuildName.ToString());
-				Assert.AreEqual("search-build-0", searchResult.Results[1].BuildName.ToString());
+				Assert.AreEqual(_searchBuild1Id, searchResult.Results[0].BuildId);
+				Assert.AreEqual(_searchBuild0Id, searchResult.Results[1].BuildId);
 			}
 
 			// Equal search
@@ -1037,11 +1057,11 @@ namespace Jupiter.FunctionalTests.Builds
 				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
 				Assert.AreEqual(5, searchResult.Results.Count);
 
-				Assert.AreEqual("search-build-4", searchResult.Results[0].BuildName.ToString());
-				Assert.AreEqual("search-build-3", searchResult.Results[1].BuildName.ToString());
-				Assert.AreEqual("search-build-2", searchResult.Results[2].BuildName.ToString());
-				Assert.AreEqual("search-build-1", searchResult.Results[3].BuildName.ToString());
-				Assert.AreEqual("search-build-0", searchResult.Results[4].BuildName.ToString());
+				Assert.AreEqual(_searchBuild4Id, searchResult.Results[0].BuildId);
+				Assert.AreEqual(_searchBuild3Id, searchResult.Results[1].BuildId);
+				Assert.AreEqual(_searchBuild2Id, searchResult.Results[2].BuildId);
+				Assert.AreEqual(_searchBuild1Id, searchResult.Results[3].BuildId);
+				Assert.AreEqual(_searchBuild0Id, searchResult.Results[4].BuildId);
 			}
 
 			// Not Equals search
@@ -1066,7 +1086,7 @@ namespace Jupiter.FunctionalTests.Builds
 				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
 				Assert.AreEqual(1, searchResult.Results.Count);
 
-				Assert.AreEqual("search-build-5", searchResult.Results[0].BuildName.ToString());
+				Assert.AreEqual(_searchBuild5Id, searchResult.Results[0].BuildId);
 			}
 
 			// In search
@@ -1094,12 +1114,12 @@ namespace Jupiter.FunctionalTests.Builds
 				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
 				Assert.AreEqual(6, searchResult.Results.Count);
 
-				Assert.AreEqual("search-build-5", searchResult.Results[0].BuildName.ToString());
-				Assert.AreEqual("search-build-4", searchResult.Results[1].BuildName.ToString());
-				Assert.AreEqual("search-build-3", searchResult.Results[2].BuildName.ToString());
-				Assert.AreEqual("search-build-2", searchResult.Results[3].BuildName.ToString());
-				Assert.AreEqual("search-build-1", searchResult.Results[4].BuildName.ToString());
-				Assert.AreEqual("search-build-0", searchResult.Results[5].BuildName.ToString());
+				Assert.AreEqual(_searchBuild5Id, searchResult.Results[0].BuildId);
+				Assert.AreEqual(_searchBuild4Id, searchResult.Results[1].BuildId);
+				Assert.AreEqual(_searchBuild3Id, searchResult.Results[2].BuildId);
+				Assert.AreEqual(_searchBuild2Id, searchResult.Results[3].BuildId);
+				Assert.AreEqual(_searchBuild1Id, searchResult.Results[4].BuildId);
+				Assert.AreEqual(_searchBuild0Id, searchResult.Results[5].BuildId);
 			}
 
 			// Not in search
@@ -1126,7 +1146,7 @@ namespace Jupiter.FunctionalTests.Builds
 				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
 				Assert.AreEqual(1, searchResult.Results.Count);
 
-				Assert.AreEqual("search-build-5", searchResult.Results[0].BuildName.ToString());
+				Assert.AreEqual(_searchBuild5Id, searchResult.Results[0].BuildId);
 			}
 
 			// Date Time search greater then
@@ -1151,10 +1171,10 @@ namespace Jupiter.FunctionalTests.Builds
 				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
 				Assert.AreEqual(4, searchResult.Results.Count);
 
-				Assert.AreEqual("search-build-5", searchResult.Results[0].BuildName.ToString());
-				Assert.AreEqual("search-build-4", searchResult.Results[1].BuildName.ToString());
-				Assert.AreEqual("search-build-3", searchResult.Results[2].BuildName.ToString());
-				Assert.AreEqual("search-build-2", searchResult.Results[3].BuildName.ToString());
+				Assert.AreEqual(_searchBuild5Id, searchResult.Results[0].BuildId);
+				Assert.AreEqual(_searchBuild4Id, searchResult.Results[1].BuildId);
+				Assert.AreEqual(_searchBuild3Id, searchResult.Results[2].BuildId);
+				Assert.AreEqual(_searchBuild2Id, searchResult.Results[3].BuildId);
 
 			}
 
@@ -1181,8 +1201,8 @@ namespace Jupiter.FunctionalTests.Builds
 				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
 				Assert.AreEqual(2, searchResult.Results.Count);
 
-				Assert.AreEqual("search-build-3", searchResult.Results[0].BuildName.ToString());
-				Assert.AreEqual("search-build-2", searchResult.Results[1].BuildName.ToString());
+				Assert.AreEqual(_searchBuild3Id, searchResult.Results[0].BuildId);
+				Assert.AreEqual(_searchBuild2Id, searchResult.Results[1].BuildId);
 			}
 
 			// Or Search
@@ -1212,9 +1232,9 @@ namespace Jupiter.FunctionalTests.Builds
 				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
 				Assert.AreEqual(3, searchResult.Results.Count);
 
-				Assert.AreEqual("search-build-5", searchResult.Results[0].BuildName.ToString());
-				Assert.AreEqual("search-build-1", searchResult.Results[1].BuildName.ToString());
-				Assert.AreEqual("search-build-0", searchResult.Results[2].BuildName.ToString());
+				Assert.AreEqual(_searchBuild5Id, searchResult.Results[0].BuildId);
+				Assert.AreEqual(_searchBuild1Id, searchResult.Results[1].BuildId);
+				Assert.AreEqual(_searchBuild0Id, searchResult.Results[2].BuildId);
 			}
 		}
 
@@ -1226,6 +1246,7 @@ namespace Jupiter.FunctionalTests.Builds
 			writer.WriteString("branch", "branch-blocks");
 			writer.WriteString("baselineBranch", "dev-main-blocks");
 			writer.WriteString("platform", "windows");
+			writer.WriteString("name", "block-build");
 			writer.EndObject();
 
 			return writer.ToObject();
@@ -1251,6 +1272,7 @@ namespace Jupiter.FunctionalTests.Builds
 			writer.WriteString("branch", "branch");
 			writer.WriteString("baselineBranch", "dev-main");
 			writer.WriteString("platform", "windows");
+			writer.WriteString("name", "sample-build");
 			writer.EndObject();
 
 			return writer.ToObject();

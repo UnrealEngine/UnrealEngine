@@ -81,10 +81,10 @@ namespace Jupiter.Controllers
 		}
 
 		#region Build endpoints
-		[HttpPut("{ns}/{bucket}/{buildName}.{format?}")]
+		[HttpPut("{ns}/{bucket}/{buildId}.{format?}")]
 		[RequiredContentType(CustomMediaTypeNames.UnrealCompactBinary, MediaTypeNames.Application.Json)]
 		[ProducesDefaultResponseType]
-		public async Task<IActionResult> PutBuildAsync(NamespaceId ns, BucketId bucket, BuildName buildName)
+		public async Task<IActionResult> PutBuildAsync(NamespaceId ns, BucketId bucket, CbObjectId buildId)
 		{
 			ActionResult? accessResult = await _requestHelper.HasAccessToNamespaceAsync(User, Request, ns, new[] { JupiterAclAction.WriteObject });
 			if (accessResult != null)
@@ -140,14 +140,14 @@ namespace Jupiter.Controllers
 			}
 
 			uint ttl = (uint)_namespacePolicyResolver.GetPoliciesForNs(ns).DefaultTTL.TotalSeconds;
-			await _buildStore.PutBuildAsync(ns, bucket, buildName, buildObject, ttl);
+			await _buildStore.PutBuildAsync(ns, bucket, buildId, buildObject, ttl);
 
 			return Ok();
 		}
 
-		[HttpPost("{ns}/{bucket}/{buildName}/finalize")]
+		[HttpPost("{ns}/{bucket}/{buildId}/finalize")]
 		[ProducesDefaultResponseType]
-		public async Task<IActionResult> FinalizeBuildAsync(NamespaceId ns, BucketId bucket, BuildName buildName)
+		public async Task<IActionResult> FinalizeBuildAsync(NamespaceId ns, BucketId bucket, CbObjectId buildId)
 		{
 			ActionResult? accessResult = await _requestHelper.HasAccessToNamespaceAsync(User, Request, ns, new[] { JupiterAclAction.WriteObject });
 			if (accessResult != null)
@@ -158,14 +158,14 @@ namespace Jupiter.Controllers
 			Tracer.CurrentSpan.SetAttribute("bucket", bucket.ToString());
 			Tracer.CurrentSpan.SetAttribute("namespace", ns.ToString());
 
-			await _buildStore.FinalizeBuildAsync(ns, bucket, buildName);
+			await _buildStore.FinalizeBuildAsync(ns, bucket, buildId);
 
 			return Ok();
 		}
 
-		[HttpGet("{ns}/{bucket}/{buildName}/ttl")]
+		[HttpGet("{ns}/{bucket}/{buildId}/ttl")]
 		[ProducesDefaultResponseType]
-		public async Task<IActionResult> GetTTLAsync(NamespaceId ns, BucketId bucket, BuildName buildName)
+		public async Task<IActionResult> GetTTLAsync(NamespaceId ns, BucketId bucket, CbObjectId buildId)
 		{
 			ActionResult? accessResult = await _requestHelper.HasAccessToNamespaceAsync(User, Request, ns, new[] { JupiterAclAction.ReadObject });
 			if (accessResult != null)
@@ -176,7 +176,7 @@ namespace Jupiter.Controllers
 			Tracer.CurrentSpan.SetAttribute("bucket", bucket.ToString());
 			Tracer.CurrentSpan.SetAttribute("namespace", ns.ToString());
 
-			uint? ttl = await _buildStore.GetTTL(ns, bucket, buildName);
+			uint? ttl = await _buildStore.GetTTL(ns, bucket, buildId);
 
 			if (!ttl.HasValue)
 			{
@@ -185,9 +185,9 @@ namespace Jupiter.Controllers
 			return Ok(new GetTTLResponse { TTL = ttl.Value});
 		}
 
-		[HttpPost("{ns}/{bucket}/{buildName}/updateTTL")]
+		[HttpPost("{ns}/{bucket}/{buildId}/updateTTL")]
 		[ProducesDefaultResponseType]
-		public async Task<IActionResult> UpdateTTLAsync(NamespaceId ns, BucketId bucket, BuildName buildName, [FromBody] UpdateTTLRequest request)
+		public async Task<IActionResult> UpdateTTLAsync(NamespaceId ns, BucketId bucket, CbObjectId buildId, [FromBody] UpdateTTLRequest request)
 		{
 			ActionResult? accessResult = await _requestHelper.HasAccessToNamespaceAsync(User, Request, ns, new[] { JupiterAclAction.AdminAction });
 			if (accessResult != null)
@@ -198,20 +198,20 @@ namespace Jupiter.Controllers
 			Tracer.CurrentSpan.SetAttribute("bucket", bucket.ToString());
 			Tracer.CurrentSpan.SetAttribute("namespace", ns.ToString());
 
-			await foreach ((string _, CbObjectId partId) in _buildStore.GetBuildPartsAsync(ns, bucket, buildName))
+			await foreach ((string _, CbObjectId partId) in _buildStore.GetBuildPartsAsync(ns, bucket, buildId))
 			{
-				RefId refId = RefId.FromName($"{buildName}/{partId}");
+				RefId refId = RefId.FromName($"{buildId}/{partId}");
 				await _refService.UpdateTTL(ns, bucket, refId, request.TTL);
 			}
 
-			await _buildStore.UpdateTTL(ns, bucket, buildName, request.TTL);
+			await _buildStore.UpdateTTL(ns, bucket, buildId, request.TTL);
 
 			return Ok();
 		}
 
-		[HttpDelete("{ns}/{bucket}/{buildName}")]
+		[HttpDelete("{ns}/{bucket}/{buildId}")]
 		[ProducesDefaultResponseType]
-		public async Task<IActionResult> DeleteBuildAsync(NamespaceId ns, BucketId bucket, BuildName buildName)
+		public async Task<IActionResult> DeleteBuildAsync(NamespaceId ns, BucketId bucket, CbObjectId buildId)
 		{
 			ActionResult? accessResult = await _requestHelper.HasAccessToNamespaceAsync(User, Request, ns, new[] { JupiterAclAction.DeleteObject });
 			if (accessResult != null)
@@ -222,20 +222,20 @@ namespace Jupiter.Controllers
 			Tracer.CurrentSpan.SetAttribute("bucket", bucket.ToString());
 			Tracer.CurrentSpan.SetAttribute("namespace", ns.ToString());
 
-			await foreach ((string _, CbObjectId partId) in _buildStore.GetBuildPartsAsync(ns, bucket, buildName))
+			await foreach ((string _, CbObjectId partId) in _buildStore.GetBuildPartsAsync(ns, bucket, buildId))
 			{
-				RefId refId = RefId.FromName($"{buildName}/{partId}");
+				RefId refId = RefId.FromName($"{buildId}/{partId}");
 				await _refService.DeleteAsync(ns, bucket, refId);
 			}
 
-			await _buildStore.DeleteBuild(ns, bucket, buildName);
+			await _buildStore.DeleteBuild(ns, bucket, buildId);
 
 			return Ok();
 		}
 
-		[HttpGet("{ns}/{bucket}/{buildName}.{format?}")]
+		[HttpGet("{ns}/{bucket}/{buildId}.{format?}")]
 		[ProducesDefaultResponseType]
-		public async Task<IActionResult> GetBuildAsync(NamespaceId ns, BucketId bucket, BuildName buildName, string? format = null)
+		public async Task<IActionResult> GetBuildAsync(NamespaceId ns, BucketId bucket, CbObjectId buildId, string? format = null)
 		{
 			ActionResult? accessResult = await _requestHelper.HasAccessToNamespaceAsync(User, Request, ns, new[] { JupiterAclAction.ReadObject });
 			if (accessResult != null)
@@ -246,11 +246,11 @@ namespace Jupiter.Controllers
 			Tracer.CurrentSpan.SetAttribute("bucket", bucket.ToString());
 			Tracer.CurrentSpan.SetAttribute("namespace", ns.ToString());
 
-			BuildRecord? buildRecord = await _buildStore.GetBuildAsync(ns, bucket, buildName);
+			BuildRecord? buildRecord = await _buildStore.GetBuildAsync(ns, bucket, buildId);
 
 			if (buildRecord == null)
 			{
-				return NotFound($"Build \"{buildName}\" in bucket {bucket} and namespace {ns}");
+				return NotFound($"Build \"{buildId}\" in bucket {bucket} and namespace {ns}");
 			}
 
 			// write a new cb object because we want to append the parts field to it for the build parts
@@ -262,7 +262,7 @@ namespace Jupiter.Controllers
 			}
 
 			// inject the build parts into the object
-			await foreach ((string partName, CbObjectId partId) in _buildStore.GetBuildPartsAsync(ns, bucket, buildName))
+			await foreach ((string partName, CbObjectId partId) in _buildStore.GetBuildPartsAsync(ns, bucket, buildId))
 			{
 				newObjectWriter.BeginObject("parts");
 				newObjectWriter.WriteObjectId(partName, partId);
@@ -365,10 +365,10 @@ namespace Jupiter.Controllers
 		}
 		#endregion
 		#region Build parts endpoints
-		[HttpGet("{ns}/{bucket}/{buildName}/parts/{partId}.{format?}")]
+		[HttpGet("{ns}/{bucket}/{buildId}/parts/{partId}.{format?}")]
 		[Produces(CustomMediaTypeNames.UnrealCompressedBuffer, MediaTypeNames.Application.Json)]
 		[ProducesDefaultResponseType]
-		public async Task<IActionResult> GetBuildPartAsync(NamespaceId ns, BucketId bucket, BuildName buildName, string partId, [FromRoute] string? format = null)
+		public async Task<IActionResult> GetBuildPartAsync(NamespaceId ns, BucketId bucket, CbObjectId buildId, string partId, [FromRoute] string? format = null)
 		{
 			ActionResult? accessResult = await _requestHelper.HasAccessToNamespaceAsync(User, Request, ns, new[] { JupiterAclAction.ReadObject });
 			if (accessResult != null)
@@ -381,12 +381,12 @@ namespace Jupiter.Controllers
 				Tracer.CurrentSpan.SetAttribute("bucket", bucket.ToString());
 				Tracer.CurrentSpan.SetAttribute("namespace", ns.ToString());
 
-				RefId refId = RefId.FromName($"{buildName}/{partId}");
+				RefId refId = RefId.FromName($"{buildId}/{partId}");
 				(RefRecord objectRecord, BlobContents? blob) = await _refService.GetAsync(ns, bucket, refId, Array.Empty<string>());
 
 				if (blob == null)
 				{
-					throw new InvalidOperationException($"Blob was null when attempting to fetch {ns} {bucket} {buildName}");
+					throw new InvalidOperationException($"Blob was null when attempting to fetch {ns} {bucket} {buildId}");
 				}
 
 				if (!objectRecord.IsFinalized)
@@ -463,7 +463,7 @@ namespace Jupiter.Controllers
 			}
 			catch (RefNotFoundException)
 			{
-				return NotFound(new ProblemDetails { Title = $"Build part \'{partId}\' in build {buildName} and bucket {bucket} did not exist" });
+				return NotFound(new ProblemDetails { Title = $"Build part \'{partId}\' in build {buildId} and bucket {bucket} did not exist" });
 			}
 			catch (BlobNotFoundException e)
 			{
@@ -471,11 +471,11 @@ namespace Jupiter.Controllers
 			}
 		}
 
-		[HttpPut("{ns}/{bucket}/{buildName}/parts/{partId}.{format?}")]
+		[HttpPut("{ns}/{bucket}/{buildId}/parts/{partId}.{format?}")]
 		[DisableRequestSizeLimit]
 		[RequiredContentType(CustomMediaTypeNames.UnrealCompactBinary, MediaTypeNames.Application.Json)]
 		[ProducesDefaultResponseType]
-		public async Task<IActionResult> PutBuildPartAsync(NamespaceId ns, BucketId bucket, BuildName buildName, CbObjectId partId)
+		public async Task<IActionResult> PutBuildPartAsync(NamespaceId ns, BucketId bucket, CbObjectId buildId, CbObjectId partId)
 		{
 			ActionResult? accessResult = await _requestHelper.HasAccessToNamespaceAsync(User, Request, ns, new[] { JupiterAclAction.WriteObject });
 			if (accessResult != null)
@@ -540,9 +540,9 @@ namespace Jupiter.Controllers
 			string partName = partNameField.AsString();
 
 			uint ttl = (uint)_namespacePolicyResolver.GetPoliciesForNs(ns).DefaultTTL.TotalSeconds;
-			await _buildStore.PutBuildPartAsync(ns, bucket, buildName, partId, partName, ttl);
+			await _buildStore.PutBuildPartAsync(ns, bucket, buildId, partId, partName, ttl);
 
-			RefId refId = RefId.FromName($"{buildName}/{partId}");
+			RefId refId = RefId.FromName($"{buildId}/{partId}");
 			try
 			{
 				{
@@ -559,7 +559,7 @@ namespace Jupiter.Controllers
 					{
 						using TelemetrySpan _ = _tracer.StartActiveSpan("build.finalize").SetAttribute("operation.name", "build.finalize");
 						
-						await DoFinalizeBuildPartAsync(ns, bucket, buildName, payloadObject, cancellationToken: HttpContext.RequestAborted);
+						await DoFinalizeBuildPartAsync(ns, bucket, buildId, payloadObject, cancellationToken: HttpContext.RequestAborted);
 					}
 
 					return Ok(new PutObjectResponse(missingArray));
@@ -567,13 +567,13 @@ namespace Jupiter.Controllers
 			}
 			catch (RefAlreadyExistsException)
 			{
-				return Problem($"Build already exists {ns} {bucket} {buildName}", statusCode: (int)HttpStatusCode.Conflict);
+				return Problem($"Build already exists {ns} {bucket} {buildId}", statusCode: (int)HttpStatusCode.Conflict);
 			}
 		}
 
-		[HttpPost("{ns}/{bucket}/{buildName}/parts/{partId}/finalize/{hash}.{format?}")]
+		[HttpPost("{ns}/{bucket}/{buildId}/parts/{partId}/finalize/{hash}.{format?}")]
 		[ProducesDefaultResponseType]
-		public async Task<IActionResult> FinalizeBuildPartAsync(NamespaceId ns, BucketId bucket, BuildName buildName, CbObjectId partId, BlobId hash)
+		public async Task<IActionResult> FinalizeBuildPartAsync(NamespaceId ns, BucketId bucket, CbObjectId buildId, CbObjectId partId, BlobId hash)
 		{
 			ActionResult? accessResult = await _requestHelper.HasAccessToNamespaceAsync(User, Request, ns, new[] { JupiterAclAction.WriteObject });
 			if (accessResult != null)
@@ -586,7 +586,7 @@ namespace Jupiter.Controllers
 				Tracer.CurrentSpan.SetAttribute("bucket", bucket.ToString());
 				Tracer.CurrentSpan.SetAttribute("namespace", ns.ToString());
 
-				RefId refId = RefId.FromName($"{buildName}/{partId}");
+				RefId refId = RefId.FromName($"{buildId}/{partId}");
 				(ContentId[] missingReferences, BlobId[] missingBlobs) = await _refService.FinalizeAsync(ns, bucket, refId, hash, HttpContext.RequestAborted);
 				List<ContentHash> missingHashes = new List<ContentHash>(missingReferences);
 				missingHashes.AddRange(missingBlobs);
@@ -604,7 +604,7 @@ namespace Jupiter.Controllers
 					byte[] blobContents = await blob.Stream.ToByteArrayAsync(HttpContext.RequestAborted);
 					CbObject partObject = new CbObject(blobContents);
 
-					await DoFinalizeBuildPartAsync(ns, bucket, buildName, partObject, HttpContext.RequestAborted);
+					await DoFinalizeBuildPartAsync(ns, bucket, buildId, partObject, HttpContext.RequestAborted);
 				}
 
 				return Ok(new PutObjectResponse(missingHashes.ToArray()));
@@ -619,12 +619,12 @@ namespace Jupiter.Controllers
 			}
 		}
 
-		private async Task DoFinalizeBuildPartAsync(NamespaceId ns, BucketId bucket, BuildName buildName, CbObject partObject, CancellationToken cancellationToken)
+		private async Task DoFinalizeBuildPartAsync(NamespaceId ns, BucketId bucket, CbObjectId buildId, CbObject partObject, CancellationToken cancellationToken)
 		{
-			BuildRecord? buildRecord = await _buildStore.GetBuildAsync(ns, bucket, buildName);
+			BuildRecord? buildRecord = await _buildStore.GetBuildAsync(ns, bucket, buildId);
 			if (buildRecord == null)
 			{
-				throw new NotImplementedException($"No build found for namespace {ns} bucket {bucket} name {buildName}");
+				throw new NotImplementedException($"No build found for namespace {ns} bucket {bucket} name {buildId}");
 			}
 
 			// no need to finalize again
@@ -654,7 +654,7 @@ namespace Jupiter.Controllers
 
 		#region Blob endpoints
 
-		[HttpGet("{ns}/{bucket}/{buildName}/parts/{partId}/blobs/{id}")]
+		[HttpGet("{ns}/{bucket}/{buildId}/parts/{partId}/blobs/{id}")]
 		[ProducesResponseType(type: typeof(byte[]), 200)]
 		[ProducesResponseType(type: typeof(ValidationProblemDetails), 400)]
 		[Produces(CustomMediaTypeNames.UnrealCompressedBuffer, MediaTypeNames.Application.Octet)]
@@ -663,7 +663,7 @@ namespace Jupiter.Controllers
 			[FromRoute][Required] NamespaceId ns,
 #pragma warning disable IDE0060
 			[FromRoute][Required] BucketId bucket,
-			[FromRoute][Required] BuildName buildName,
+			[FromRoute][Required] CbObjectId buildId,
 #pragma warning restore IDE0060
 			[Required] ContentId id)
 		{
@@ -705,7 +705,7 @@ namespace Jupiter.Controllers
 			}
 		}
 
-		[HttpPut("{ns}/{bucket}/{buildName}/parts/{partId}/blobs/{id}.{format?}")]
+		[HttpPut("{ns}/{bucket}/{buildId}/parts/{partId}/blobs/{id}.{format?}")]
 		[DisableRequestSizeLimit]
 		[RequiredContentType(CustomMediaTypeNames.UnrealCompressedBuffer, MediaTypeNames.Application.Octet)]
 
@@ -713,7 +713,7 @@ namespace Jupiter.Controllers
 			[FromRoute][Required] NamespaceId ns,
 			[FromRoute][Required] BucketId bucket,
 #pragma warning disable IDE0060
-			[FromRoute][Required] BuildName buildName,
+			[FromRoute][Required] CbObjectId buildId,
 #pragma warning restore IDE0060
 			[Required] BlobId id)
 		{
@@ -779,19 +779,19 @@ namespace Jupiter.Controllers
 
 		#region Block endpoints
 
-		[HttpPut("{ns}/{bucket}/{buildName}/parts/{partId}/blocks/{id}.{format?}")]
+		[HttpPut("{ns}/{bucket}/{buildId}/parts/{partId}/blocks/{id}.{format?}")]
 		[DisableRequestSizeLimit]
 		[RequiredContentType(CustomMediaTypeNames.UnrealCompressedBuffer, MediaTypeNames.Application.Octet)]
-		public async Task<IActionResult> PutBlockAsync(NamespaceId ns, BucketId bucket, BuildName buildName, BlobId id)
+		public async Task<IActionResult> PutBlockAsync(NamespaceId ns, BucketId bucket, CbObjectId buildId, BlobId id)
 		{
-			return await PutBlobAsync(ns, bucket, buildName, id);
+			return await PutBlobAsync(ns, bucket, buildId, id);
 		}
 
-		[HttpPut("{ns}/{bucket}/{buildName}/parts/{partId}/blocks/{id}/metadata")]
+		[HttpPut("{ns}/{bucket}/{buildId}/parts/{partId}/blocks/{id}/metadata")]
 		[DisableRequestSizeLimit]
 		[RequiredContentType(CustomMediaTypeNames.UnrealCompactBinary)]
 		[ProducesDefaultResponseType]
-		public async Task<IActionResult> PutBlockMetadataAsync(NamespaceId ns, BucketId bucket, BuildName buildName, BlobId id)
+		public async Task<IActionResult> PutBlockMetadataAsync(NamespaceId ns, BucketId bucket, BlobId id)
 		{
 			ActionResult? result = await _requestHelper.HasAccessToNamespaceAsync(User, Request, ns, new[] { JupiterAclAction.WriteObject });
 			if (result != null)
@@ -848,16 +848,16 @@ namespace Jupiter.Controllers
 			return null;
 		}
 
-		[HttpGet("{ns}/{bucket}/{buildName}/parts/{partId}/blocks/{blockIdentifier}")]
+		[HttpGet("{ns}/{bucket}/{buildId}/parts/{partId}/blocks/{blockIdentifier}")]
 		[Produces(MediaTypeNames.Application.Octet, CustomMediaTypeNames.UnrealCompressedBuffer)]
-		public async Task<IActionResult> GetBlockAsync(NamespaceId ns, BucketId bucket, BuildName buildName, ContentId blockIdentifier)
+		public async Task<IActionResult> GetBlockAsync(NamespaceId ns, BucketId bucket, CbObjectId buildId, ContentId blockIdentifier)
 		{
-			return await GetBlobAsync(ns, bucket, buildName, blockIdentifier);
+			return await GetBlobAsync(ns, bucket, buildId, blockIdentifier);
 		}
 
-		[HttpGet("{ns}/{bucket}/{buildName}/parts/{partId}/blocks/listBlocks")]
+		[HttpGet("{ns}/{bucket}/{buildId}/parts/{partId}/blocks/listBlocks")]
 		[Produces(CustomMediaTypeNames.UnrealCompressedBuffer, MediaTypeNames.Application.Json)]
-		public async Task<IActionResult> ListBlockAsync(NamespaceId ns, BucketId bucket, BuildName buildName, string? format = null, [FromQuery] int count = 5000, [FromQuery] int skip = 0)
+		public async Task<IActionResult> ListBlockAsync(NamespaceId ns, BucketId bucket, CbObjectId buildId, string? format = null, [FromQuery] int count = 5000, [FromQuery] int skip = 0)
 		{
 			ActionResult? result = await _requestHelper.HasAccessToNamespaceAsync(User, Request, ns, new[] { JupiterAclAction.EnumerateBucket });
 			if (result != null)
@@ -865,10 +865,10 @@ namespace Jupiter.Controllers
 				return result;
 			}
 
-			BuildRecord? buildRecord = await _buildStore.GetBuildAsync(ns, bucket, buildName);
+			BuildRecord? buildRecord = await _buildStore.GetBuildAsync(ns, bucket, buildId);
 			if (buildRecord == null)
 			{
-				return NotFound($"Build {buildName} in bucket {bucket} and namespace {ns}");
+				return NotFound($"Build {buildId} in bucket {bucket} and namespace {ns}");
 			}
 
 			BlockContext context = BlockContext.FromObject(buildRecord.BuildObject, useBaseBranch: false);
@@ -965,8 +965,8 @@ namespace Jupiter.Controllers
 
 	public class BuildSearchResult
 	{
-		[CbField("buildName")]
-		public BuildName BuildName { get; set; }
+		[CbField("buildId")]
+		public CbObjectId BuildId { get; set; }
 		[CbField("metadata")]
 		public CbObject Metadata { get; set; } = null!;
 	}
@@ -990,7 +990,7 @@ namespace Jupiter.Controllers
 		public SearchResult(List<BuildMetadata> foundResults, bool partialResult)
 		{
 			PartialResult = partialResult;
-			Results = foundResults.Select(b => new BuildSearchResult {BuildName = b.BuildName, Metadata = b.Metadata}).ToList();
+			Results = foundResults.Select(b => new BuildSearchResult {BuildId = b.BuildId, Metadata = b.Metadata}).ToList();
 		}
 	}
 

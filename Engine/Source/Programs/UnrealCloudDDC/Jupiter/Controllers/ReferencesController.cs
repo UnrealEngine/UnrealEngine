@@ -927,7 +927,6 @@ namespace Jupiter.Controllers
 						(CbObject errorObject, _) = ToErrorResult("Failed to find old ref during overwrite");
 						payload = errorObject.GetView().ToArray();
 					}
-
 				}
 				
 				// if a ref exists we send back the existing ref, always as a compact binary as that is how it is stored

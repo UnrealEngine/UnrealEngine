@@ -9,27 +9,27 @@ namespace Jupiter.Implementation;
 
 public interface IBuildStore
 {
-	Task PutBuildAsync(NamespaceId ns, BucketId bucket, BuildName buildName, CbObject buildObject, uint ttl);
-	Task FinalizeBuildAsync(NamespaceId ns, BucketId bucket, BuildName buildName);
-	Task<BuildRecord?> GetBuildAsync(NamespaceId ns, BucketId bucket, BuildName buildName);
+	Task PutBuildAsync(NamespaceId ns, BucketId bucket, CbObjectId buildId, CbObject buildObject, uint ttl);
+	Task FinalizeBuildAsync(NamespaceId ns, BucketId bucket, CbObjectId buildId);
+	Task<BuildRecord?> GetBuildAsync(NamespaceId ns, BucketId bucket, CbObjectId buildId);
 	IAsyncEnumerable<BuildMetadata> ListBuildsAsync(NamespaceId ns, BucketId bucket);
 
-	Task PutBuildPartAsync(NamespaceId ns, BucketId bucket, BuildName buildName, CbObjectId partId, string partName, uint ttl);
-	IAsyncEnumerable<(string, CbObjectId)> GetBuildPartsAsync(NamespaceId ns, BucketId bucket, BuildName buildName);
-	Task UpdateTTL(NamespaceId ns, BucketId bucket, BuildName buildName, uint ttl);
-	Task DeleteBuild(NamespaceId ns, BucketId bucket, BuildName buildName);
-	Task<uint?> GetTTL(NamespaceId ns, BucketId bucket, BuildName buildName);
+	Task PutBuildPartAsync(NamespaceId ns, BucketId bucket, CbObjectId buildId, CbObjectId partId, string partName, uint ttl);
+	IAsyncEnumerable<(string, CbObjectId)> GetBuildPartsAsync(NamespaceId ns, BucketId bucket, CbObjectId buildId);
+	Task UpdateTTL(NamespaceId ns, BucketId bucket, CbObjectId buildId, uint ttl);
+	Task DeleteBuild(NamespaceId ns, BucketId bucket, CbObjectId buildId);
+	Task<uint?> GetTTL(NamespaceId ns, BucketId bucket, CbObjectId buildId);
 }
 
 public class BuildMetadata
 {
-	public BuildMetadata(BuildName buildName, CbObject metadata)
+	public BuildMetadata(CbObjectId buildId, CbObject metadata)
 	{
-		BuildName = buildName;
+		BuildId = buildId;
 		Metadata = metadata;
 	}
 
-	public BuildName BuildName { get; set; }
+	public CbObjectId BuildId { get; set; }
 	public CbObject Metadata { get; set; } = null!;
 }
 

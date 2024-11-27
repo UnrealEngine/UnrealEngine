@@ -37,6 +37,11 @@ namespace Jupiter.Implementation
 		public static BlockContext FromObject(CbObject o, bool useBaseBranch = false)
 		{
 			List<string> missingFields = new List<string>();
+			// technically the name is not required for the block context but we do want all builds to always contain them anyway
+			if (o.Find("name").Equals(CbField.Empty))
+			{
+				missingFields.Add("name");
+			}
 			if (o.Find("branch").Equals(CbField.Empty))
 			{
 				missingFields.Add("branch");

@@ -14,13 +14,13 @@ public class MemoryBuildStore : IBuildStore
 {
 	private readonly ConcurrentDictionary<string, MemoryBuildRecord> _builds = new();
 
-	public Task PutBuildAsync(NamespaceId ns, BucketId bucket, BuildName buildName, CbObject buildObject, uint ttl)
+	public Task PutBuildAsync(NamespaceId ns, BucketId bucket, CbObjectId buildId, CbObject buildObject, uint ttl)
 	{
-		string key = BuildKey(ns, bucket, buildName);
+		string key = BuildKey(ns, bucket, buildId);
 
 		_builds.AddOrUpdate(key, _ =>
 		{
-			MemoryBuildRecord o = new() { Namespace = ns, Bucket = bucket, BuildName = buildName, BuildObject = buildObject, ExpireTime = DateTime.Now.AddSeconds(ttl) };
+			MemoryBuildRecord o = new() { Namespace = ns, Bucket = bucket, BuildId = buildId, BuildObject = buildObject, ExpireTime = DateTime.Now.AddSeconds(ttl) };
 			return o;
 		}, (s, o) =>
 		{
@@ -33,9 +33,9 @@ public class MemoryBuildStore : IBuildStore
 		return Task.CompletedTask;
 	}
 
-	public Task FinalizeBuildAsync(NamespaceId ns, BucketId bucket, BuildName buildName)
+	public Task FinalizeBuildAsync(NamespaceId ns, BucketId bucket, CbObjectId buildId)
 	{
-		string key = BuildKey(ns, bucket, buildName);
+		string key = BuildKey(ns, bucket, buildId);
 
 		if (_builds.TryGetValue(key, out MemoryBuildRecord? value))
 		{
@@ -45,14 +45,14 @@ public class MemoryBuildStore : IBuildStore
 		return Task.CompletedTask;
 	}
 
-	public Task<BuildRecord?> GetBuildAsync(NamespaceId ns, BucketId bucket, BuildName buildName)
+	public Task<BuildRecord?> GetBuildAsync(NamespaceId ns, BucketId bucket, CbObjectId buildId)
 	{
-		return Task.FromResult(_builds.TryGetValue(BuildKey(ns, bucket, buildName), out MemoryBuildRecord? value) ? value.ToBuildRecord() : null);
+		return Task.FromResult(_builds.TryGetValue(BuildKey(ns, bucket, buildId), out MemoryBuildRecord? value) ? value.ToBuildRecord() : null);
 	}
 
-	public Task DeleteBuild(NamespaceId ns, BucketId bucket, BuildName buildName)
+	public Task DeleteBuild(NamespaceId ns, BucketId bucket, CbObjectId buildId)
 	{
-		_builds.TryRemove(BuildKey(ns, bucket, buildName), out MemoryBuildRecord? _);
+		_builds.TryRemove(BuildKey(ns, bucket, buildId), out MemoryBuildRecord? _);
 
 		return Task.CompletedTask;
 	}
@@ -67,13 +67,13 @@ public class MemoryBuildStore : IBuildStore
 				continue;
 			}
 
-			yield return new BuildMetadata(build.BuildName, build.BuildObject);
+			yield return new BuildMetadata(build.BuildId, build.BuildObject);
 		}
 	}
 
-	public Task PutBuildPartAsync(NamespaceId ns, BucketId bucket, BuildName buildName, CbObjectId partId, string partName, uint ttl)
+	public Task PutBuildPartAsync(NamespaceId ns, BucketId bucket, CbObjectId buildId, CbObjectId partId, string partName, uint ttl)
 	{
-		string key = BuildKey(ns, bucket, buildName);
+		string key = BuildKey(ns, bucket, buildId);
 
 		if (!_builds.TryGetValue(key, out MemoryBuildRecord? build))
 		{
@@ -85,9 +85,9 @@ public class MemoryBuildStore : IBuildStore
 
 	}
 
-	public async IAsyncEnumerable<(string, CbObjectId)> GetBuildPartsAsync(NamespaceId ns, BucketId bucket, BuildName buildName)
+	public async IAsyncEnumerable<(string, CbObjectId)> GetBuildPartsAsync(NamespaceId ns, BucketId bucket, CbObjectId buildId)
 	{
-		string key = BuildKey(ns, bucket, buildName);
+		string key = BuildKey(ns, bucket, buildId);
 
 		if (_builds.TryGetValue(key, out MemoryBuildRecord? value))
 		{
@@ -100,9 +100,9 @@ public class MemoryBuildStore : IBuildStore
 		await Task.CompletedTask;
 	}
 
-	public Task UpdateTTL(NamespaceId ns, BucketId bucket, BuildName buildName, uint ttl)
+	public Task UpdateTTL(NamespaceId ns, BucketId bucket, CbObjectId buildId, uint ttl)
 	{
-		string key = BuildKey(ns, bucket, buildName);
+		string key = BuildKey(ns, bucket, buildId);
 
 		if (_builds.TryGetValue(key, out MemoryBuildRecord? value))
 		{
@@ -112,16 +112,16 @@ public class MemoryBuildStore : IBuildStore
 		return Task.CompletedTask;
 	}
 
-	public Task<uint?> GetTTL(NamespaceId ns, BucketId bucket, BuildName buildName)
+	public Task<uint?> GetTTL(NamespaceId ns, BucketId bucket, CbObjectId buildId)
 	{
-		string key = BuildKey(ns, bucket, buildName);
+		string key = BuildKey(ns, bucket, buildId);
 
 		return Task.FromResult(_builds.TryGetValue(key, out MemoryBuildRecord? value) ? (uint?)(value.ExpireTime - DateTime.Now).TotalSeconds : null);
 	}
 
-	private static string BuildKey(NamespaceId ns, BucketId bucket, BuildName buildName)
+	private static string BuildKey(NamespaceId ns, BucketId bucket, CbObjectId buildId)
 	{
-		return $"{ns}.{bucket}.{buildName}";
+		return $"{ns}.{bucket}.{buildId}";
 	}
 }
 
@@ -139,7 +139,7 @@ internal class MemoryBuildRecord
 	public ConcurrentDictionary<string, MemoryBuildPart> BuildParts { get; set; } = new();
 	public NamespaceId Namespace { get; set; }
 	public BucketId Bucket { get; set; }
-	public BuildName BuildName { get; set; }
+	public CbObjectId BuildId { get; set; }
 	public DateTime CreationDate { get; set; } = DateTime.Now;
 
 	public BuildRecord ToBuildRecord()
