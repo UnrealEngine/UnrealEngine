@@ -1545,15 +1545,30 @@ export class PerforceContext {
 		return this._execP4(roboWorkspace, ["shelve", "-d", "-c", changelist.toString(), "-f"]);
 	}
 
+	async getUser(username: string) {
+		if (username.length > 0 && !username.startsWith('@') && !username.startsWith('<') && !isUserAKnownBot(username)) {
+			try {
+				return (await this.execAndParse(null, ['users', username], {quiet:true}))[0]
+			}
+			catch (reason) {
+				if (!isExecP4Error(reason)) {
+					throw reason
+				}
+	
+				let [err, output] = reason
+				if (output.includes('no such user')) {
+					return null
+				}
+				throw err
+			}
+		}
+		return null
+	}
+
 	// get the email (according to P4) for a specific user
 	async getEmail(username: string) {
-		let m = null
-		if (username.length > 0 && !username.startsWith('@') && !username.startsWith('<') && !isUserAKnownBot(username)) {
-			const output = await this._execP4(null, ['user', '-o', username]);
-			// look for the email field
-			m = output.match(/\nEmail:\s+([^\n]+)\n/);
-		}
-		return m && m[1];
+		const user = await this.getUser(username)
+		return user && user.Email
 	}
 
 	/** Check out a file into a specific changelist ** ASYNC ** */
