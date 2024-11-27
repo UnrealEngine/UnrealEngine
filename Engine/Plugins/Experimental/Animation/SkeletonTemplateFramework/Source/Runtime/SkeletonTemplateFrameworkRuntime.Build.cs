@@ -6,6 +6,8 @@ public class SkeletonTemplateFrameworkRuntime : ModuleRules
 {
 	public SkeletonTemplateFrameworkRuntime(ReadOnlyTargetRules Target) : base(Target)
 	{
+		ShortName = "STFRun";
+
 		PublicDependencyModuleNames.AddRange(
 			new string[]
 			{

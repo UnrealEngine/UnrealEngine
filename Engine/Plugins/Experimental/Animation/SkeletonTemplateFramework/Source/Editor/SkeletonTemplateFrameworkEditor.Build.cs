@@ -7,6 +7,8 @@ public class SkeletonTemplateFrameworkEditor : ModuleRules
 {
 	public SkeletonTemplateFrameworkEditor(ReadOnlyTargetRules Target) : base(Target)
 	{
+		ShortName = "STFEd";
+
 		PrivateDependencyModuleNames.AddAll(
 			"AssetDefinition",
 			"Core",
