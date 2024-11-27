@@ -311,7 +311,7 @@ UMaterialExpressionComponentMask* FDMMaterialBuildUtils::CreateExpressionBitMask
 	{
 		const uint32 OutputType = InExpression->GetOutputType(InOutputIndex);
 
-		Mask->R = (OutputType == MCT_Float);
+		Mask->R = (OutputType == MCT_Float1);
 		Mask->G = (OutputType == MCT_Float2);
 		Mask->B = (OutputType == MCT_Float3);
 		Mask->A = (OutputType == MCT_Float4);

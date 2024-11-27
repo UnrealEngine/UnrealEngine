@@ -15,4 +15,35 @@ class UDMMaterialStageExpressionTextureSample : public UDMMaterialStageExpressio
 
 public:
 	UDMMaterialStageExpressionTextureSample();
+
+	UFUNCTION(BlueprintPure, Category = "Material Designer")
+	bool GetUseBaseTexture() const;
+
+	UFUNCTION(BlueprintCallable, Category = "Material Designer")
+	void SetUseBaseTexture(bool bInUseBaseTexture);
+
+	UFUNCTION(BlueprintCallable, Category = "Material Designer")
+	bool CanUseBaseTexture() const;
+
+	const UDMMaterialStageExpressionTextureSample* GetBaseTextureSample() const;
+
+	//~ Begin UDMMaterialComponent
+	DYNAMICMATERIALEDITOR_API virtual void GenerateExpressions(const TSharedRef<FDMMaterialBuildState>& InBuildState) const override;
+	DYNAMICMATERIALEDITOR_API virtual bool IsPropertyVisible(FName InProperty) const override;
+	//~ End UDMMaterialComponent
+
+	//~ Begin UObject
+	DYNAMICMATERIALEDITOR_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	//~ End UObject
+
+protected:
+	/*
+	 * When both the base and mask stages are set to a texture and toggle layer UV link is on, use the texture sampler from
+	 * base stage directly in the mask stage, with no mask stage texture sampler.
+	 */
+	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Getter = GetUseBaseTexture, Setter = SetUseBaseTexture, BlueprintGetter = GetUseBaseTexture,
+		Category = "Material Designer", DisplayName = "Use Base Texture", meta = (NotKeyframeable))
+	bool bUseBaseTexture;
+
+	void OnUseBaseTextureChanged();
 };

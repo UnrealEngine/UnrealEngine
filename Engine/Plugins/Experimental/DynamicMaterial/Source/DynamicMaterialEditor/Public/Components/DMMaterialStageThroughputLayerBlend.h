@@ -85,13 +85,13 @@ public:
 	//~ End UObject
 
 protected:
+	/** Changes the output channel of the mask input. */
 	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Getter=GetMaskChannelOverride, Setter=SetMaskChannelOverride, BlueprintGetter=GetMaskChannelOverride,
-		Category = "Material Designer", DisplayName = "Channel Mask",
-		meta=(NotKeyframeable, ToolTip="Changes the output channel of the mask input."))
+		Category = "Material Designer", DisplayName = "Channel Mask", meta=(NotKeyframeable))
 	mutable EAvaColorChannel MaskChannelOverride;
 
-	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Material Designer", 
-		meta=(NotKeyframeable, ToolTip="Additionally multiplies the output of the RGB Stage by the output from this Stage."))
+	/** Additionally multiplies the output of the RGB Stage by the output from this Stage. */
+	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Material Designer", meta=(NotKeyframeable))
 	bool bPremultiplyAlpha;
 
 	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Material Designer",

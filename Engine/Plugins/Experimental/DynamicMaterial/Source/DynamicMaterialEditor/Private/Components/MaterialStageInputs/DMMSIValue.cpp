@@ -9,6 +9,8 @@
 #include "Components/DMMaterialStageThroughputLayerBlend.h"
 #include "Components/DMMaterialSubStage.h"
 #include "Components/DMMaterialValue.h"
+#include "Components/MaterialStageExpressions/DMMSETextureSample.h"
+#include "Components/MaterialStageInputs/DMMSIExpression.h"
 #include "Components/MaterialValues/DMMaterialValueFloat3RGB.h"
 #include "Components/MaterialValues/DMMaterialValueFloat4.h"
 #include "Components/MaterialValues/DMMaterialValueTexture.h"
@@ -469,12 +471,11 @@ void UDMMaterialStageInputValue::GenerateExpressions(const TSharedRef<FDMMateria
 		return;
 	}
 
-	check(Value);
-
 	if (InBuildState->HasStageSource(this))
 	{
 		return;
 	}
+	check(Value);
 
 	Value->GenerateExpression(InBuildState);
 	InBuildState->AddStageSourceExpressions(this, InBuildState->GetValueExpressions(Value));
@@ -733,8 +734,7 @@ void UDMMaterialStageInputValue::PostEditImport()
 	InitInputValue();
 }
 
-void UDMMaterialStageInputValue::PostEditorDuplicate(UDynamicMaterialModel* InMaterialModel,
-	UDMMaterialComponent* InParent)
+void UDMMaterialStageInputValue::PostEditorDuplicate(UDynamicMaterialModel* InMaterialModel, UDMMaterialComponent* InParent)
 {
 	Super::PostEditorDuplicate(InMaterialModel, InParent);
 
@@ -749,6 +749,16 @@ void UDMMaterialStageInputValue::PostEditorDuplicate(UDynamicMaterialModel* InMa
 	}
 
 	InitInputValue();
+}
+
+bool UDMMaterialStageInputValue::IsPropertyVisible(FName InProperty) const
+{
+	if (InProperty == GET_MEMBER_NAME_CHECKED(UDMMaterialStageInputValue, Value))
+	{
+		return IsTextureValueVisible();
+	}
+
+	return Super::IsPropertyVisible(InProperty);
 }
 
 UDMMaterialStageInputValue::UDMMaterialStageInputValue()
@@ -825,6 +835,70 @@ void UDMMaterialStageInputValue::ApplyWholeLayerValue()
 		Value.Get(),
 		FDMMaterialStageConnectorChannel::FOURTH_CHANNEL
 	);
+}
+
+bool UDMMaterialStageInputValue::IsTextureValueVisible() const
+{
+	UDMMaterialValueTexture* TextureValue = Cast<UDMMaterialValueTexture>(Value);
+
+	if (!TextureValue)
+	{
+		return true;
+	}
+
+	UDMMaterialStage* Stage = GetStage();
+
+	if (!Stage)
+	{
+		return true;
+	}
+
+	if (UDMMaterialSubStage* SubStage = Cast<UDMMaterialSubStage>(Stage))
+	{
+		Stage = SubStage->GetParentMostStage();
+
+		if (!Stage)
+		{
+			return true;
+		}
+	}
+
+	UDMMaterialLayerObject* Layer = Stage->GetLayer();
+
+	if (!Layer)
+	{
+		return true;
+	}
+
+	UDMMaterialStage* MaskStage = Layer->GetFirstEnabledStage(EDMMaterialLayerStage::Mask);
+
+	if (MaskStage != Stage)
+	{
+		return true;
+	}
+
+	UDMMaterialStageThroughputLayerBlend* LayerBlend = Cast<UDMMaterialStageThroughputLayerBlend>(Stage->GetSource());
+
+	if (!LayerBlend)
+	{
+		return true;
+	}
+
+	UDMMaterialStageInputExpression* InputExpression = Cast<UDMMaterialStageInputExpression>(LayerBlend->GetInputMask());
+
+	if (!InputExpression)
+	{
+		return true;
+	}
+
+	UDMMaterialStageExpressionTextureSample* TextureSample = Cast<UDMMaterialStageExpressionTextureSample>(InputExpression->GetMaterialStageExpression());
+
+	if (!TextureSample)
+	{
+		return true;
+	}
+
+	return !TextureSample->GetUseBaseTexture() || !TextureSample->CanUseBaseTexture();
 }
 
 #undef LOCTEXT_NAMESPACE

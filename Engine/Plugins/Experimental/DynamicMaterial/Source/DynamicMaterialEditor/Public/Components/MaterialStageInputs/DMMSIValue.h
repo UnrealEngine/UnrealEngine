@@ -81,6 +81,7 @@ public:
 	DYNAMICMATERIALEDITOR_API virtual FSlateIcon GetComponentIcon() const override;
 	DYNAMICMATERIALEDITOR_API virtual void GenerateExpressions(const TSharedRef<FDMMaterialBuildState>& InBuildState) const override;
 	DYNAMICMATERIALEDITOR_API virtual void PostEditorDuplicate(UDynamicMaterialModel* InMaterialModel, UDMMaterialComponent* InParent) override;
+	DYNAMICMATERIALEDITOR_API virtual bool IsPropertyVisible(FName InProperty) const override;
 	//~ End UDMMaterialComponent
 
 	//~ Begin UObject
@@ -101,6 +102,8 @@ protected:
 	bool IsSharedStageValue() const;
 
 	void ApplyWholeLayerValue();
+
+	bool IsTextureValueVisible() const;
 
 	//~ Begin UDMMaterialStageInput
 	DYNAMICMATERIALEDITOR_API virtual void UpdateOutputConnectors() override;

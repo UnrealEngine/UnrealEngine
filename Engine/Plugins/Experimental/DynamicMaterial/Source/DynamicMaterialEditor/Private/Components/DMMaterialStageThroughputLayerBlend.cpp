@@ -6,6 +6,7 @@
 #include "Components/DMMaterialProperty.h"
 #include "Components/DMMaterialSlot.h"
 #include "Components/DMMaterialStage.h"
+#include "Components/DMMaterialStageBlend.h"
 #include "Components/DMMaterialSubStage.h"
 #include "Components/MaterialStageExpressions/DMMSETextureSample.h"
 #include "Components/MaterialStageInputs/DMMSIExpression.h"
@@ -575,7 +576,44 @@ bool UDMMaterialStageThroughputLayerBlend::GenerateStagePreviewMaterial(UDMMater
 	UDMMaterialLayerObject* Layer = InStage->GetLayer();
 	check(Layer);
 
-	UDMMaterialSlot* Slot = Layer->GetSlot();
+	UDMMaterialStage* StageActual = InStage;
+	UDMMaterialStageSource* PreviewSource = nullptr;
+
+	if (UDMMaterialStageInputExpression* InputExpression = Cast<UDMMaterialStageInputExpression>(GetInputMask()))
+	{
+		if (UDMMaterialStageExpressionTextureSample* TextureSample = Cast<UDMMaterialStageExpressionTextureSample>(InputExpression->GetMaterialStageExpression()))
+		{
+			if (TextureSample->GetUseBaseTexture())
+			{
+				if (const UDMMaterialStageExpressionTextureSample* BaseTextureSample = TextureSample->GetBaseTextureSample())
+				{
+					UDMMaterialStage* BaseStage = BaseTextureSample->GetStage();
+
+					if (UDMMaterialSubStage* SubStage = Cast<UDMMaterialSubStage>(BaseStage))
+					{
+						BaseStage = SubStage->GetParentMostStage();
+					}
+
+					if (BaseStage)
+					{
+						if (UDMMaterialStageBlend* Blend = Cast<UDMMaterialStageBlend>(BaseStage->GetSource()))
+						{
+							if (UDMMaterialStageInput* BaseInputExpression = Blend->GetInputB())
+							{
+								StageActual = BaseStage;
+								PreviewSource = BaseInputExpression;
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+
+	UDMMaterialLayerObject* LayerActual = StageActual->GetLayer();
+	check(LayerActual);
+
+	UDMMaterialSlot* Slot = LayerActual->GetSlot();
 	check(Slot);
 
 	UDynamicMaterialModelEditorOnlyData* ModelEditorOnlyData = Slot->GetMaterialModelEditorOnlyData();
@@ -590,9 +628,12 @@ bool UDMMaterialStageThroughputLayerBlend::GenerateStagePreviewMaterial(UDMMater
 	}
 
 	TSharedRef<FDMMaterialBuildState> BuildState = ModelEditorOnlyData->CreateBuildState(InPreviewMaterial);
-	BuildState->SetPreviewObject(InStage);
+	BuildState->SetPreviewObject(StageActual);
 
-	UDMMaterialStageSource* PreviewSource = GetInputMask();
+	if (!PreviewSource)
+	{
+		PreviewSource = GetInputMask();
+	}
 
 	PreviewSource->GenerateExpressions(BuildState);
 	TArray<UMaterialExpression*> SourceExpressions = BuildState->GetStageSourceExpressions(PreviewSource);
@@ -829,8 +870,50 @@ void UDMMaterialStageThroughputLayerBlend::SetPremultiplyAlpha(bool bInValue)
 int32 UDMMaterialStageThroughputLayerBlend::ResolveMaskInput(const TSharedRef<FDMMaterialBuildState>& InBuildState, int32 InputIndex, 
 	FDMMaterialStageConnectorChannel& OutChannel, TArray<UMaterialExpression*>& OutExpressions) const
 {
-	// Our baseline input. Could be a texture node or color value. Anything inputy.
-	OutChannel.OutputIndex = Super::ResolveInput(InBuildState, InputIndex, OutChannel, OutExpressions);
+	bool bIsSharedBaseTextureSample = false;
+
+	if (UDMMaterialStageInputExpression* InputExpression = Cast<UDMMaterialStageInputExpression>(GetInputMask()))
+	{
+		if (UDMMaterialStageExpressionTextureSample* TextureSample = Cast<UDMMaterialStageExpressionTextureSample>(InputExpression->GetMaterialStageExpression()))
+		{
+			if (TextureSample->GetUseBaseTexture())
+			{
+				if (const UDMMaterialStageExpressionTextureSample* BaseTextureSample = TextureSample->GetBaseTextureSample())
+				{
+					BaseTextureSample->GenerateExpressions(InBuildState);
+					OutExpressions = InBuildState->GetStageSourceExpressions(BaseTextureSample);
+
+					switch (MaskChannelOverride)
+					{
+						default:
+						case EAvaColorChannel::Red:
+							OutChannel.OutputIndex = 1;
+							break;
+
+						case EAvaColorChannel::Green:
+							OutChannel.OutputIndex = 2;
+							break;
+
+						case EAvaColorChannel::Blue:
+							OutChannel.OutputIndex = 3;
+							break;
+
+						case EAvaColorChannel::Alpha:
+							OutChannel.OutputIndex = 4;
+							break;
+					}
+
+					bIsSharedBaseTextureSample = true;
+				}
+			}
+		}
+	}
+
+	if (!bIsSharedBaseTextureSample)
+	{
+		// Our baseline input. Could be a texture node or color value. Anything inputy.
+		OutChannel.OutputIndex = Super::ResolveInput(InBuildState, InputIndex, OutChannel, OutExpressions);
+	}
 
 	UDMMaterialStage* ThisStage = GetStage();
 	check(ThisStage);
