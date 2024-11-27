@@ -6,9 +6,11 @@
 #include "EdGraph/EdGraphPin.h"
 
 #include "PCGCommon.h"
+#include "Utils/PCGPreconfiguration.h"
 
 #include "PCGEditorGraphNodeBase.generated.h"
 
+struct FPCGPreconfiguredInfo;
 enum class EPCGChangeType : uint8;
 
 class UPCGComponent;
@@ -51,7 +53,9 @@ public:
 	void OnUserAddDynamicInputPin();
 	bool CanUserRemoveDynamicInputPin(UEdGraphPin* InPinToRemove);
 	void OnUserRemoveDynamicInputPin(UEdGraphPin* InRemovedPin);
-	
+
+	void OnConvertNode(const FPCGPreconfiguredInfo& ConversionInfo);
+
 	UPCGNode* GetPCGNode() { return PCGNode; }
 	const UPCGNode* GetPCGNode() const { return PCGNode; }
 	void PostCopy();

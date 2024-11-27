@@ -5,24 +5,24 @@
 #include "PCGPreconfiguration.generated.h"
 
 /**
-* Pre-configured settings info
-* Will be passed to the settings to pre-configure the settings on creation.
-* Example: Maths operations: Add, Mul, Div etc...
+* Pre-configured info
+* Utility struct for use with any type of PCG preconfiguration.
+* Example: A set of user actions available on a specific node or predefined settings configuration for a node element.
 */
 USTRUCT(BlueprintType)
-struct PCG_API FPCGPreConfiguredSettingsInfo
+struct PCG_API FPCGPreconfiguredInfo
 {
 	GENERATED_BODY()
 
-	FPCGPreConfiguredSettingsInfo() = default;
+	FPCGPreconfiguredInfo() = default;
 
-	explicit FPCGPreConfiguredSettingsInfo(int32 InIndex, FText InLabel = FText{})
+	explicit FPCGPreconfiguredInfo(int32 InIndex, FText InLabel = FText{})
 		: PreconfiguredIndex(InIndex)
 		, Label(std::move(InLabel))
 	{}
 
 #if WITH_EDITOR
-	FPCGPreConfiguredSettingsInfo(int32 InIndex, FText InLabel, FText InTooltip)
+	explicit FPCGPreconfiguredInfo(int32 InIndex, FText InLabel, FText InTooltip)
 		: PreconfiguredIndex(InIndex)
 		, Label(std::move(InLabel))
 		, Tooltip(std::move(InTooltip))
@@ -33,10 +33,12 @@ struct PCG_API FPCGPreConfiguredSettingsInfo
 	* Automatically fill all preconfigured settings depending on the provided enum.
 	* Can also specify explicitly values that should not be included, i.e. cases that may not be available in non-editor builds.
 	*/
-	template <typename EnumType>
-	static TArray<FPCGPreConfiguredSettingsInfo> PopulateFromEnum(const TSet<EnumType>& InValuesToSkip = {}, const FText& InOptionalPrefix = FText())
+	template <typename EnumType, typename SubclassType = FPCGPreconfiguredInfo>
+	static TArray<SubclassType> PopulateFromEnum(const TSet<EnumType>& InValuesToSkip = {}, const FText& InOptionalPrefix = FText())
 	{
-		TArray<FPCGPreConfiguredSettingsInfo> PreconfiguredInfo;
+		static_assert(std::is_base_of_v<FPCGPreconfiguredInfo, SubclassType>, "SubclassType must be a subclass of FPCGPreconfiguredInfo");
+
+		TArray<SubclassType> PreconfiguredInfo;
 
 		if (const UEnum* EnumPtr = StaticEnum<EnumType>())
 		{
@@ -71,4 +73,33 @@ struct PCG_API FPCGPreConfiguredSettingsInfo
 	UPROPERTY(EditAnywhere, Category = "")
 	FText Tooltip;
 #endif // WITH_EDITORONLY_DATA
+};
+
+/**
+* Pre-configured settings info
+* Will be passed to the settings to pre-configure the settings on creation. Also used for pre-configured node elements.
+* Example: Maths operations: Add, Mul, Div etc...
+*/
+USTRUCT(BlueprintType)
+struct PCG_API FPCGPreConfiguredSettingsInfo : public FPCGPreconfiguredInfo
+{
+	GENERATED_BODY()
+
+	FPCGPreConfiguredSettingsInfo() = default;
+
+	explicit FPCGPreConfiguredSettingsInfo(int32 InIndex, FText InLabel = FText{})
+		: FPCGPreconfiguredInfo(InIndex, InLabel)
+	{}
+
+#if WITH_EDITOR
+	FPCGPreConfiguredSettingsInfo(int32 InIndex, FText InLabel, FText InTooltip)
+		: FPCGPreconfiguredInfo(InIndex, InLabel, InTooltip)
+	{}
+#endif // WITH_EDITOR
+
+	template <typename EnumType>
+	static TArray<FPCGPreConfiguredSettingsInfo> PopulateFromEnum(const TSet<EnumType>& InValuesToSkip = {}, const FText& InOptionalPrefix = FText())
+	{
+		return FPCGPreconfiguredInfo::PopulateFromEnum<EnumType, FPCGPreConfiguredSettingsInfo>(InValuesToSkip, InOptionalPrefix);
+	}
 };

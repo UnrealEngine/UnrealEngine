@@ -213,21 +213,52 @@ void UPCGEditorGraphNodeBase::GetNodeContextMenuActions(UToolMenu* Menu, class U
 		Section.AddMenuEntry(FPCGEditorCommands::Get().ConvertToStandaloneNodes);
 		Section.AddMenuEntry(FPCGEditorCommands::Get().RenameNode, LOCTEXT("RenameNode", "Rename"));
 
+		const UPCGSettings* Settings = PCGNode->GetSettings();
+
 		// Special nodes operations
-		if (PCGNode && PCGNode->GetSettings())
+		if (PCGNode && Settings)
 		{
-			if (PCGNode->GetSettings()->IsA<UPCGNamedRerouteDeclarationSettings>())
+			if (Settings->IsA<UPCGNamedRerouteDeclarationSettings>())
 			{
 				Section.AddMenuEntry(FPCGEditorCommands::Get().ConvertNamedRerouteToReroute);
 				Section.AddMenuEntry(FPCGEditorCommands::Get().SelectNamedRerouteUsages);
 			}
-			else if (PCGNode->GetSettings()->IsA<UPCGNamedRerouteUsageSettings>())
+			else if (Settings->IsA<UPCGNamedRerouteUsageSettings>())
 			{
 				Section.AddMenuEntry(FPCGEditorCommands::Get().SelectNamedRerouteDeclaration);
 			}
-			else if (PCGNode->GetSettings()->IsA<UPCGRerouteSettings>())
+			else if (Settings->IsA<UPCGRerouteSettings>())
 			{
 				Section.AddMenuEntry(FPCGEditorCommands::Get().ConvertRerouteToNamedReroute);
+			}
+
+			// Operation to convert a node in place into something else, such as a different node.
+			const TArray<FPCGPreconfiguredInfo> ConversionInfo = Settings->GetConversionInfo();
+			if (!ConversionInfo.IsEmpty())
+			{
+				Section.AddSubMenu(
+					TEXT("NodeConversion"),
+					LOCTEXT("NodeConversion", "Convert Node"),
+					LOCTEXT("NodeConversionTooltip", "Convert a single node into a different node, or otherwise compatible output."),
+					FNewToolMenuDelegate::CreateLambda([this, ConversionInfo = std::move(ConversionInfo)](UToolMenu* AlignmentMenu)
+					{
+						FToolMenuSection& SubSection = AlignmentMenu->AddSection("EdGraphSchemaConversion", LOCTEXT("ConvertHeader", "Convert To"));
+
+						for (const FPCGPreconfiguredInfo& Conversion : ConversionInfo)
+						{
+							// TODO: UX feedback (read-only or greyed out font, etc) if the conversion can't happen.
+							SubSection.AddMenuEntry(
+									FName(Conversion.Label.ToString()),
+									Conversion.Label,
+									Conversion.Tooltip,
+									FSlateIcon(),
+									// Capture Conversion by value for delayed use.
+									FUIAction(FExecuteAction::CreateLambda([this, Conversion]
+									{
+										const_cast<UPCGEditorGraphNodeBase*>(this)->OnConvertNode(Conversion);
+									})));
+						}
+					}));
 			}
 		}
 	}
@@ -1140,6 +1171,29 @@ void UPCGEditorGraphNodeBase::OnUserRemoveDynamicInputPin(UEdGraphPin* InRemoved
 			const FScopedTransaction Transaction(*FPCGEditorCommon::ContextIdentifier, LOCTEXT("PCGEditorUserRemoveDynamicInputPin", "Remove Source Pin"), DynamicNodeSettings);
 			DynamicNodeSettings->Modify();
 			DynamicNodeSettings->OnUserRemoveDynamicInputPin(PCGGraphNode->GetPCGNode(), PCGGraphNode->GetPinIndex(InRemovedPin));
+		}
+	}
+}
+
+void UPCGEditorGraphNodeBase::OnConvertNode(const FPCGPreconfiguredInfo& ConversionInfo)
+{
+	check(PCGNode && PCGNode->GetSettings());
+
+	if (UPCGEditorGraph* EditorGraph = Cast<UPCGEditorGraph>(GetGraph()))
+	{
+		if (UPCGGraph* PCGGraph = EditorGraph->GetPCGGraph())
+		{
+			FText ConversionTransactionName = FText::Format(INVTEXT("{0}: {1}"), LOCTEXT("PCGEditorConvertNode", "Convert Node"), PCGNode->GetDefaultTitle());
+			FScopedTransaction Transaction(*FPCGEditorCommon::ContextIdentifier, std::move(ConversionTransactionName), PCGGraph);
+
+			if (!PCGNode->GetSettings()->ConvertNode(ConversionInfo))
+			{
+				// TODO: It would be useful to have an error/feedback process for it can not be converted.
+				Transaction.Cancel();
+				return;
+			}
+
+			EditorGraph->ReconstructGraph();
 		}
 	}
 }

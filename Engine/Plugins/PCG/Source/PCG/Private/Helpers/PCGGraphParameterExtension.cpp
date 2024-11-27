@@ -43,6 +43,10 @@ template<> TValueOrError<FSoftObjectPath*, EPropertyBagResult> FPCGGraphParamete
 {
 	return PropertyBag.GetValueStruct<FSoftObjectPath>(PropertyName);
 }
+template<> TValueOrError<FSoftClassPath*, EPropertyBagResult> FPCGGraphParameterExtension::GetGraphParameter(const FInstancedPropertyBag& PropertyBag, const FName PropertyName)
+{
+	return PropertyBag.GetValueStruct<FSoftClassPath>(PropertyName);
+}
 template<> TValueOrError<TSoftObjectPtr<UObject>, EPropertyBagResult> FPCGGraphParameterExtension::GetGraphParameter(const FInstancedPropertyBag& PropertyBag, const FName PropertyName)
 {
 	TValueOrError<FSoftObjectPath, EPropertyBagResult> InitialResult = PropertyBag.GetValueSoftPath(PropertyName);
@@ -144,6 +148,10 @@ template<> EPropertyBagResult FPCGGraphParameterExtension::SetGraphParameter(FIn
 	return PropertyBag.SetValueString(PropertyName, Value);
 }
 template<> EPropertyBagResult FPCGGraphParameterExtension::SetGraphParameter(FInstancedPropertyBag& PropertyBag, const FName PropertyName, const FSoftObjectPath& Value)
+{
+	return PropertyBag.SetValueStruct(PropertyName, Value);
+}
+template<> EPropertyBagResult FPCGGraphParameterExtension::SetGraphParameter(FInstancedPropertyBag& PropertyBag, const FName PropertyName, const FSoftClassPath& Value)
 {
 	return PropertyBag.SetValueStruct(PropertyName, Value);
 }

@@ -238,6 +238,69 @@ EPCGMetadataTypes PCGPropertyHelpers::GetMetadataTypeFromProperty(const FPropert
 	return PropertyAccessor.IsValid() ? EPCGMetadataTypes(PropertyAccessor->GetUnderlyingType()) : EPCGMetadataTypes::Unknown;
 }
 
+FPropertyBagPropertyDesc PCGPropertyHelpers::GetPropertyBagDescWithMetadataType(const FName InPropertyName, const EPCGMetadataTypes Type)
+{
+	EPropertyBagPropertyType ValueType = EPropertyBagPropertyType::Struct;
+	const UObject* ValueTypeObject = nullptr;
+
+	switch (Type)
+	{
+		// Simple Types
+		case EPCGMetadataTypes::Float:
+			ValueType = EPropertyBagPropertyType::Float;
+			break;
+		case EPCGMetadataTypes::Double:
+			ValueType = EPropertyBagPropertyType::Double;
+			break;
+		case EPCGMetadataTypes::Integer32:
+			ValueType = EPropertyBagPropertyType::Int32;
+			break;
+		case EPCGMetadataTypes::Integer64:
+			ValueType = EPropertyBagPropertyType::Int64;
+			break;
+		case EPCGMetadataTypes::String:
+			ValueType = EPropertyBagPropertyType::String;
+			break;
+		case EPCGMetadataTypes::Boolean:
+			ValueType = EPropertyBagPropertyType::Bool;
+			break;
+		case EPCGMetadataTypes::Name:
+			ValueType = EPropertyBagPropertyType::Name;
+			break;
+
+		// Value Type Objects - PropertyType is Struct by default.
+		case EPCGMetadataTypes::SoftObjectPath:
+			ValueTypeObject = TBaseStructure<FSoftObjectPath>::Get();
+			break;
+		case EPCGMetadataTypes::SoftClassPath:
+			ValueTypeObject = TBaseStructure<FSoftClassPath>::Get();
+			break;
+		case EPCGMetadataTypes::Vector:
+			ValueTypeObject = TBaseStructure<FVector>::Get();
+			break;
+		case EPCGMetadataTypes::Vector2:
+			ValueTypeObject = TBaseStructure<FVector2d>::Get();
+			break;
+		case EPCGMetadataTypes::Vector4:
+			ValueTypeObject = TBaseStructure<FVector4>::Get();
+			break;
+		case EPCGMetadataTypes::Transform:
+			ValueTypeObject = TBaseStructure<FTransform>::Get();
+			break;
+		case EPCGMetadataTypes::Quaternion:
+			ValueTypeObject = TBaseStructure<FQuat>::Get();
+			break;
+		case EPCGMetadataTypes::Rotator:
+			ValueTypeObject = TBaseStructure<FRotator>::Get();
+			break;
+
+		default:
+			return {};
+	}
+
+	return FPropertyBagPropertyDesc(InPropertyName, ValueType, ValueTypeObject);
+}
+
 UPCGParamData* PCGPropertyHelpers::ExtractPropertyAsAttributeSet(const PCGPropertyHelpers::FExtractorParameters& Parameters, FPCGContext* OptionalContext, TSet<FSoftObjectPath>* OptionalObjectTraversed, bool bQuiet)
 {
 	check(Parameters.Container && Parameters.Class);

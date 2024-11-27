@@ -300,6 +300,9 @@ public:
 	/** If there are preconfigured info, decide if they are grouped in the palette in a folder with the node name, or if they are not grouped. */
 	virtual bool GroupPreconfiguredSettings() const { return true; }
 
+	/** The predefined parameters defining the conversion. */
+	virtual TArray<FPCGPreconfiguredInfo> GetConversionInfo() const { return {}; }
+
 	/** Perform post-operations when an editor node is copied */
 	virtual void PostPaste();
 #endif // WITH_EDITOR
@@ -350,6 +353,9 @@ public:
 	* By default we set output pin types to the union of the default input pin incident edge types, if it is dynamic and the default input exists.
 	*/
 	virtual EPCGDataType GetCurrentPinTypes(const UPCGPin* InPin) const;
+
+	/** Convert this owning node into the corresponding target. Returns true upon success. */
+	virtual bool ConvertNode(const FPCGPreconfiguredInfo& ConversionInfo) { return false; }
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings, meta=(EditCondition="UseSeed()", EditConditionHides, PCG_Overridable))
 	int Seed = 0xC35A9631; // Default seed is a random prime number, but will be overriden for new settings based on the class type name hash, making each settings class have a different default seed.

@@ -8,6 +8,7 @@
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
 #include "Metadata/Accessors/PCGAttributeAccessorKeys.h"
 
+#include "StructUtils/PropertyBag.h"
 #include "UObject/UnrealType.h" // IWYU pragma: keep
 
 enum class EPCGMetadataTypes : uint8;
@@ -44,6 +45,14 @@ namespace PCGPropertyHelpers
 	* @returns PCG type if the property is supported, Unknown otherwise.
 	*/
 	PCG_API EPCGMetadataTypes GetMetadataTypeFromProperty(const FProperty* InProperty);
+
+	/**
+	 * Conversion between StructUtils' PropertyBag types and PCG type.
+	 * @param InPropertyName - The name of the property.
+	 * @param Type - The PCG metadata type.
+	 * @returns The property bag property type.
+	 */
+	PCG_API FPropertyBagPropertyDesc GetPropertyBagDescWithMetadataType(FName InPropertyName, EPCGMetadataTypes Type);
 
 	struct FExtractorParameters
 	{
