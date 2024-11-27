@@ -219,6 +219,7 @@ namespace HordeServer
 			IConfigurationSection hordeSection = configuration.GetSection("Horde");
 			hordeSection.Bind(settings);
 			settings.Validate();
+			settings.AddDefaultOidcScopesAndMappings();
 		}
 
 		/// <summary>
