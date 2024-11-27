@@ -13665,7 +13665,7 @@ static EMaterialCommonBasis GetMaterialCommonBasis(EMaterialPositionTransformSou
 	static const EMaterialCommonBasis ConversionTable[TRANSFORMPOSSOURCE_MAX] = {
 		MCB_Local,						// TRANSFORMPOSSOURCE_Local
 		MCB_World,						// TRANSFORMPOSSOURCE_World
-		MCB_MAX,						// No match for TRANSFORMPOSSOURCE_PeriodicWorld
+		MCB_PeriodicWorld,				// TRANSFORMPOSSOURCE_PeriodicWorld
 		MCB_TranslatedWorld,			// TRANSFORMPOSSOURCE_TranslatedWorld
 		MCB_View,						// TRANSFORMPOSSOURCE_View
 		MCB_Camera,						// TRANSFORMPOSSOURCE_Camera
@@ -13685,41 +13685,24 @@ int32 UMaterialExpressionTransformPosition::Compile(class FMaterialCompiler* Com
 
 	int32 VecInputIdx = Input.Compile(Compiler);
 
-	// Periodic World Position (see TRANSFORMPOSSOURCE_PeriodicWorld) takes a different path as the transform depends on a user-specified tile scale
+	FTransformParameters Parameters {};
+
 	if (TransformSourceType == TRANSFORMPOSSOURCE_PeriodicWorld || TransformType == TRANSFORMPOSSOURCE_PeriodicWorld)
 	{
-		int32 PeriodicWorldTileSizeIdx;
 		if (PeriodicWorldTileSize.GetTracedInput().Expression)
 		{
-			PeriodicWorldTileSizeIdx = PeriodicWorldTileSize.Compile(Compiler);
+			Parameters.PeriodicWorldTileSizeIndex = PeriodicWorldTileSize.Compile(Compiler);
 		}
 		else
 		{
-			PeriodicWorldTileSizeIdx = Compiler->Constant(ConstPeriodicWorldTileSize);
-		}
-
-		if (TransformSourceType == TRANSFORMPOSSOURCE_PeriodicWorld && TransformType == TRANSFORMPOSSOURCE_PeriodicWorld)
-		{
-			return VecInputIdx;
-		}
-		if (TransformSourceType == TRANSFORMPOSSOURCE_PeriodicWorld)
-		{
-			const auto TransformDestBasis = GetMaterialCommonBasis(TransformType);
-			return Compiler->TransformFromPeriodicWorldPosition(TransformDestBasis, PeriodicWorldTileSizeIdx, VecInputIdx);
-		}
-		else
-		{
-			const auto TransformSourceBasis = GetMaterialCommonBasis(TransformSourceType);
-			return Compiler->TransformToPeriodicWorldPosition(TransformSourceBasis, PeriodicWorldTileSizeIdx, VecInputIdx);
+			Parameters.PeriodicWorldTileSizeIndex = Compiler->Constant(ConstPeriodicWorldTileSize);
 		}
 	}
-	else
-	{
-		const auto TransformSourceBasis = GetMaterialCommonBasis(TransformSourceType);
-		const auto TransformDestBasis = GetMaterialCommonBasis(TransformType);
+	
+	const auto TransformSourceBasis = GetMaterialCommonBasis(TransformSourceType);
+	const auto TransformDestBasis = GetMaterialCommonBasis(TransformType);
 
-		return Compiler->TransformPosition(TransformSourceBasis, TransformDestBasis, VecInputIdx);
-	}
+	return Compiler->TransformPosition(TransformSourceBasis, TransformDestBasis, Parameters, VecInputIdx);
 }
 
 void UMaterialExpressionTransformPosition::GetCaption(TArray<FString>& OutCaptions) const

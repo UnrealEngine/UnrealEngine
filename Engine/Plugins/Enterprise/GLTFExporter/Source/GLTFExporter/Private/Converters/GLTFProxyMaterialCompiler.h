@@ -97,16 +97,16 @@ public:
 		return Compiler->CustomPrimitiveData(OutputIndex, Type);
 	}
 
-	virtual int32 TransformVector(EMaterialCommonBasis SourceCoordBasis, EMaterialCommonBasis DestCoordBasis, int32 A) override
+	virtual int32 TransformVector(EMaterialCommonBasis SourceCoordBasis, EMaterialCommonBasis DestCoordBasis, FTransformParameters& Parameters, int32 A) override
 	{
 		if (SourceCoordBasis != DestCoordBasis) bUsesTransformVector = true; // TODO: optimize later by ignoring some irrelevant basis (like MCB_View and MCB_Camera)
-		return Compiler->TransformVector(SourceCoordBasis, DestCoordBasis, A);
+		return Compiler->TransformVector(SourceCoordBasis, DestCoordBasis, Parameters, A);
 	}
 
-	virtual int32 TransformPosition(EMaterialCommonBasis SourceCoordBasis, EMaterialCommonBasis DestCoordBasis, int32 A) override
+	virtual int32 TransformPosition(EMaterialCommonBasis SourceCoordBasis, EMaterialCommonBasis DestCoordBasis, FTransformParameters& Parameters, int32 A) override
 	{
 		if (SourceCoordBasis != DestCoordBasis) bUsesTransformPosition = true; // TODO: optimize later by ignoring some irrelevant basis (like MCB_View and MCB_Camera)
-		return Compiler->TransformPosition(SourceCoordBasis, DestCoordBasis, A);
+		return Compiler->TransformPosition(SourceCoordBasis, DestCoordBasis, Parameters, A);
 	}
 
 	virtual int32 GIReplace(int32 Direct, int32 StaticIndirect, int32 DynamicIndirect) override

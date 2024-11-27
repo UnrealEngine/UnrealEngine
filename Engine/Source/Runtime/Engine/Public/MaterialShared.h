@@ -326,6 +326,7 @@ enum EMaterialCommonBasis
 	MCB_Camera,
 	MCB_MeshParticle,
 	MCB_Instance,
+	MCB_PeriodicWorld,
 	MCB_MAX,
 };
 

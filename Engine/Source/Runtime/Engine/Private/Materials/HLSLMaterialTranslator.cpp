@@ -6286,7 +6286,8 @@ int32 FHLSLMaterialTranslator::LocalPosition(EPositionIncludedOffsets IncludedOf
 	{
 		// Generate derivative based on WorldPosition_DDX
 		int32 WorldPositionCode = WorldPosition(IncludedOffsets == EPositionIncludedOffsets::IncludeOffsets ? WPT_CameraRelative : WPT_CameraRelativeNoOffsets);
-		int32 TransformedPositionCode = TransformPosition(MCB_TranslatedWorld, OriginType == ELocalPositionOrigin::Instance ? MCB_Instance : MCB_Local, WorldPositionCode);
+		FTransformParameters Parameters{};
+		int32 TransformedPositionCode = TransformPosition(MCB_TranslatedWorld, OriginType == ELocalPositionOrigin::Instance ? MCB_Instance : MCB_Local, Parameters, WorldPositionCode);
 		if (TransformedPositionCode < 0) // TransformPosition failed
 		{
 			return TransformedPositionCode;
@@ -10821,7 +10822,7 @@ static FString LWCMultiplyMatrix(const TCHAR* Vector, const TCHAR* Matrix, int A
 	}
 }
 
-int32 FHLSLMaterialTranslator::TransformBase(EMaterialCommonBasis SourceCoordBasis, EMaterialCommonBasis DestCoordBasis, int32 A, int AWComponent)
+int32 FHLSLMaterialTranslator::TransformBase(EMaterialCommonBasis SourceCoordBasis, EMaterialCommonBasis DestCoordBasis, FTransformParameters& Parameters, int32 A, int AWComponent)
 {
 	if (A == INDEX_NONE)
 	{
@@ -10903,6 +10904,10 @@ int32 FHLSLMaterialTranslator::TransformBase(EMaterialCommonBasis SourceCoordBas
 					CodeDerivStr = MultiplyTranslatedMatrix(TEXT("<A>"), TEXT("Get<PREV>LocalToWorldDF(Parameters)"), 0, bCompilingPreviousFrame);
 				}
 			}
+			else if (DestCoordBasis == MCB_PeriodicWorld)
+			{
+				IntermediaryBasis = MCB_TranslatedWorld;
+			}
 			// else use MCB_World as intermediary basis
 			break;
 		}
@@ -10963,6 +10968,16 @@ int32 FHLSLMaterialTranslator::TransformBase(EMaterialCommonBasis SourceCoordBas
 				CodeStr = MultiplyTranslatedMatrix(TEXT("<A>"), TEXT("GetWorldToInstanceDF(Parameters)"), AWComponent, bCompilingPreviousFrame);
 				CodeDerivStr = MultiplyTranslatedMatrix(TEXT("<A>"), TEXT("GetWorldToInstanceDF(Parameters)"), 0, bCompilingPreviousFrame);
 				bUsesInstanceWorldToLocalPS |= ShaderFrequency == SF_Pixel;
+			}
+			else if (DestCoordBasis == MCB_PeriodicWorld)
+			{
+				if (Parameters.PeriodicWorldTileSizeIndex == INDEX_NONE)
+				{
+					return Errorf(TEXT("Missing periodic world tile size"));
+				}
+				int32 PeriodicWorldOrigin = CalculatePeriodicWorldPositionOrigin(Parameters.PeriodicWorldTileSizeIndex);
+				CodeStr = FString::Printf(TEXT("(<A> - (%s))"), *GetParameterCode(PeriodicWorldOrigin));
+				CodeDerivStr = TEXT("<A>");
 			}
 			// else use MCB_World as intermediary basis
 			break;
@@ -11059,6 +11074,10 @@ int32 FHLSLMaterialTranslator::TransformBase(EMaterialCommonBasis SourceCoordBas
 				CodeDerivStr = MultiplyTranslatedMatrix(TEXT("<A>"), TEXT("Parameters.Particle.ParticleToWorld"), 0, bCompilingPreviousFrame);
 				bUsesParticleLocalToWorld = true;
 			}
+			else if (DestCoordBasis == MCB_PeriodicWorld)
+			{
+				IntermediaryBasis = MCB_TranslatedWorld;
+			}
 			// use World as an intermediary base
 			break;
 		}
@@ -11077,7 +11096,28 @@ int32 FHLSLMaterialTranslator::TransformBase(EMaterialCommonBasis SourceCoordBas
 				CodeDerivStr = MultiplyTranslatedMatrix(TEXT("<A>"), TEXT("Get<PREV>InstanceToWorldDF(Parameters)"), 0, bCompilingPreviousFrame);
 				bUsesInstanceLocalToWorldPS |= ShaderFrequency == SF_Pixel;
 			}
+			else if (DestCoordBasis == MCB_PeriodicWorld)
+			{
+				IntermediaryBasis = MCB_TranslatedWorld;
+			}
 			// use World as an intermediary base
+			break;
+		}
+		case MCB_PeriodicWorld:
+		{
+			if (DestCoordBasis == MCB_TranslatedWorld)
+			{
+				if (Parameters.PeriodicWorldTileSizeIndex == INDEX_NONE)
+				{
+					return Errorf(TEXT("Missing periodic world tile size"));
+				}
+				int32 PeriodicWorldOrigin = CalculatePeriodicWorldPositionOrigin(Parameters.PeriodicWorldTileSizeIndex);
+				CodeStr = FString::Printf(TEXT("(<A> + (%s))"), *GetParameterCode(PeriodicWorldOrigin));
+				CodeDerivStr = TEXT("<A>");
+			}
+
+			// else use MCB_TranslatedWorld as intermediary basis
+			IntermediaryBasis = MCB_TranslatedWorld;
 			break;
 		}
 
@@ -11093,9 +11133,9 @@ int32 FHLSLMaterialTranslator::TransformBase(EMaterialCommonBasis SourceCoordBas
 		check(IntermediaryBasis != DestCoordBasis);
 
 		// use intermediary basis
-		const int32 IntermediaryA = TransformBase(SourceCoordBasis, IntermediaryBasis, A, AWComponent);
+		const int32 IntermediaryA = TransformBase(SourceCoordBasis, IntermediaryBasis, Parameters, A, AWComponent);
 
-		return TransformBase(IntermediaryBasis, DestCoordBasis, IntermediaryA, AWComponent);
+		return TransformBase(IntermediaryBasis, DestCoordBasis, Parameters, IntermediaryA, AWComponent);
 	}
 		
 	if (bIsPositionTransform)
@@ -11168,99 +11208,25 @@ int32 FHLSLMaterialTranslator::TransformBase(EMaterialCommonBasis SourceCoordBas
 	return CastToNonLWCIfDisabled(Result);
 }
 
-int32 FHLSLMaterialTranslator::TransformVector(EMaterialCommonBasis SourceCoordBasis, EMaterialCommonBasis DestCoordBasis, int32 A)
+int32 FHLSLMaterialTranslator::TransformVector(EMaterialCommonBasis SourceCoordBasis, EMaterialCommonBasis DestCoordBasis, FTransformParameters& Parameters, int32 A)
 {
-	return TransformBase(SourceCoordBasis, DestCoordBasis, A, 0);
+	return TransformBase(SourceCoordBasis, DestCoordBasis, Parameters, A, 0);
 }
 
-int32 FHLSLMaterialTranslator::TransformPosition(EMaterialCommonBasis SourceCoordBasis, EMaterialCommonBasis DestCoordBasis, int32 A)
+int32 FHLSLMaterialTranslator::TransformPosition(EMaterialCommonBasis SourceCoordBasis, EMaterialCommonBasis DestCoordBasis, FTransformParameters& Parameters, int32 A)
 {
-	return TransformBase(SourceCoordBasis, DestCoordBasis, A, 1);
+	return TransformBase(SourceCoordBasis, DestCoordBasis, Parameters, A, 1);
 }
 
-int32 FHLSLMaterialTranslator::CalculatePeriodicWorldPositionOrigin(int TileScaleIdx)
+int32 FHLSLMaterialTranslator::CalculatePeriodicWorldPositionOrigin(int TileScaleIndex)
 {
 	// float3 PeriodicWorldOrigin = GetPeriodicWorldOrigin(Scale);
 	FString PeriodicWorldOrigin = CreateSymbolName(TEXT("PeriodicWorldOrigin"));
-	FString FuncName = IsConstFloatOfPow2Expression(TileScaleIdx) ? TEXT("GetPeriodicWorldOrigin_Pow2") : TEXT("GetPeriodicWorldOrigin");
-	FString Code = FString::Format(TEXT("	float3 {0} = {1}({2});{3}"), { PeriodicWorldOrigin, FuncName, *GetParameterCode(TileScaleIdx), HLSL_LINE_TERMINATOR });
+	FString FuncName = IsConstFloatOfPow2Expression(TileScaleIndex) ? TEXT("GetPeriodicWorldOrigin_Pow2") : TEXT("GetPeriodicWorldOrigin");
+	FString Code = FString::Format(TEXT("	float3 {0} = {1}({2});{3}"), { PeriodicWorldOrigin, FuncName, *GetParameterCode(TileScaleIndex), HLSL_LINE_TERMINATOR });
 
 	AddInlinedCodeChunk(EMaterialValueType::MCT_VoidStatement, *Code);
 	return AddCodeChunk(MCT_Float3, *PeriodicWorldOrigin);
-}
-
-int32 FHLSLMaterialTranslator::TransformFromPeriodicWorldPosition(EMaterialCommonBasis DestCoordBasis, int TileScaleIdx, int32 PeriodicWorldPosition)
-{
-	const EDerivativeStatus InputDerivStatus = GetDerivativeStatus(PeriodicWorldPosition);
-
-	int32 PeriodicWorldOrigin = CalculatePeriodicWorldPositionOrigin(TileScaleIdx);
-	FString TranslatedWorldPositionCode = FString::Format(TEXT("(({0}) + ({1}))"), { GetParameterCode(PeriodicWorldPosition), GetParameterCode(PeriodicWorldOrigin) });
-
-	int32 Result;
-	if (IsAnalyticDerivEnabled() && IsDerivativeValid(InputDerivStatus))
-	{
-		if (InputDerivStatus == EDerivativeStatus::Valid)
-		{
-			FString PositionDerivCode = GetParameterCodeDeriv(PeriodicWorldPosition, CompiledPDV_Analytic);
-
-			FString AnalyticCode = DerivativeAutogen.ConstructDeriv(
-				*TranslatedWorldPositionCode, 
-				*(PositionDerivCode + TEXT(".Ddx")), 
-				*(PositionDerivCode + TEXT(".Ddy")), 
-				GetDerivType(MCT_Float3));
-			Result = AddCodeChunkInnerDeriv(*TranslatedWorldPositionCode, *AnalyticCode, MCT_Float3, false, EDerivativeStatus::Valid);
-		}
-		else
-		{
-			Result = AddCodeChunkZeroDeriv(MCT_Float3, *TranslatedWorldPositionCode);
-		}
-	}
-	else
-	{
-		Result = AddCodeChunk(MCT_Float3, *TranslatedWorldPositionCode);
-	}
-
-	return TransformBase(EMaterialCommonBasis::MCB_TranslatedWorld, DestCoordBasis, Result, 1);
-}
-
-int32 FHLSLMaterialTranslator::TransformToPeriodicWorldPosition(EMaterialCommonBasis SourceCoordBasis, int TileScaleIdx, int32 Input)
-{
-	int32 TranslatedWorldPos = TransformBase(SourceCoordBasis, EMaterialCommonBasis::MCB_TranslatedWorld, Input, 1);
-	if (TranslatedWorldPos == INDEX_NONE) // Transform failed
-	{
-		return INDEX_NONE;
-	}
-
-	const EDerivativeStatus InputDerivStatus = GetDerivativeStatus(TranslatedWorldPos);
-
-	int32 PeriodicWorldOrigin = CalculatePeriodicWorldPositionOrigin(TileScaleIdx);
-	FString PeriodicWorldPositionCode = FString::Format(TEXT("(({0}) - ({1}))"), { GetParameterCode(TranslatedWorldPos), GetParameterCode(PeriodicWorldOrigin) });
-
-	int32 Result;
-	if (IsAnalyticDerivEnabled() && IsDerivativeValid(InputDerivStatus))
-	{
-		if (InputDerivStatus == EDerivativeStatus::Valid)
-		{
-			FString TranslatedWorldPosDerivCode = GetParameterCodeDeriv(TranslatedWorldPos, CompiledPDV_Analytic);
-
-			FString AnalyticCode = DerivativeAutogen.ConstructDeriv(
-				*PeriodicWorldPositionCode, 
-				*(TranslatedWorldPosDerivCode + TEXT(".Ddx")), 
-				*(TranslatedWorldPosDerivCode + TEXT(".Ddy")), 
-				GetDerivType(MCT_Float3));
-			Result = AddCodeChunkInnerDeriv(*PeriodicWorldPositionCode, *AnalyticCode, MCT_Float3, false, EDerivativeStatus::Valid);
-		}
-		else
-		{
-			Result = AddCodeChunkZeroDeriv(MCT_Float3, *PeriodicWorldPositionCode);
-		}
-	}
-	else
-	{
-		Result = AddCodeChunk(MCT_Float3, *PeriodicWorldPositionCode);
-	}
-
-	return Result;
 }
 
 int32 FHLSLMaterialTranslator::TransformNormalFromRequestedBasisToWorld(int32 NormalCodeChunk)
