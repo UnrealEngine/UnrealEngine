@@ -105,6 +105,8 @@ struct FOnDemandContainer
 	inline FOnDemandChunkEntry*				FindChunkEntry(const FIoChunkId& ChunkId);
 	inline FOnDemandChunkEntryReferences&	FindOrAddChunkEntryReferences(const FOnDemandInternalContentHandle& ContentHandle);
 	inline TBitArray<>						GetReferencedChunkEntries() const;
+	bool									HasAnyFlags(EOnDemandContainerFlags Contains) const { return EnumHasAnyFlags(Flags, Contains); }
+	bool									HasAllFlags(EOnDemandContainerFlags Contains) const { return EnumHasAllFlags(Flags, Contains); }
 
 	FAES::FAESKey							EncryptionKey;
 	FSharedContainerHeader					Header;
@@ -305,10 +307,6 @@ public:
 	FOnDemandCacheUsage		GetCacheUsage() const;
 
 private:
-	FIoStatus				GetContainersForInstall(
-								FStringView MountId,
-								TSet<FSharedOnDemandContainer>& OutContainersForInstallation,
-								TSet<FSharedOnDemandContainer>& OutContainersWithMountId) const;
 	FIoStatus				GetContainersAndPackagesForInstall(
 								FStringView MountId,
 								const TArray<FString>& TagSets,
