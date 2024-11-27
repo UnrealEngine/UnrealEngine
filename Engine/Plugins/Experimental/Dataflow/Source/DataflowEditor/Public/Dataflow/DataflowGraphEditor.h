@@ -139,6 +139,9 @@ public:
 	void RenameNode();
 	bool CanRenameNode() const;
 
+	/** Add a new variable for this dataflow graph */
+	void AddNewVariable() const;
+
 	SGraphEditor* GetGraphEditor() { return (SGraphEditor*)this; }
 
 	/** FGCObject interface */
@@ -147,6 +150,8 @@ public:
 
 	/** FDataflowSNodeInterface */
 	virtual TSharedPtr<UE::Dataflow::FContext> GetDataflowContext() const override;
+
+	const TSharedPtr<FUICommandList> GetCommands() const { return GraphEditorCommands; }
 
 	/** Return the currently selected editor. Only valid for the duration of the OnSelectedNodesChanged callback where the property editor is updated. */
 	static const TWeakPtr<SDataflowGraphEditor>& GetSelectedGraphEditor() { return SelectedGraphEditor; }

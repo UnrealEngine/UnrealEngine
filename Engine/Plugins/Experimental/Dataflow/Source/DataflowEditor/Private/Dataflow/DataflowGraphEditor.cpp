@@ -3,6 +3,7 @@
 #include "Dataflow/DataflowGraphEditor.h"
 
 #include "BoneDragDropOp.h"
+#include "Dataflow/DataflowAssetEditUtils.h"
 #include "Dataflow/DataflowEditor.h"
 #include "Dataflow/DataflowEditorToolkit.h"
 #include "Dataflow/DataflowEngine.h"
@@ -147,6 +148,10 @@ void SDataflowGraphEditor::Construct(const FArguments& InArgs, UObject* InAssetO
 				FExecuteAction::CreateSP(this, &SDataflowGraphEditor::RenameNode),
 				FCanExecuteAction::CreateSP(this, &SDataflowGraphEditor::CanRenameNode)
 			);
+			GraphEditorCommands->MapAction(
+				FDataflowEditorCommands::Get().AddNewVariable,
+				FExecuteAction::CreateSP(this, &SDataflowGraphEditor::AddNewVariable)
+			);
 		}
 	}
 
@@ -289,6 +294,11 @@ bool SDataflowGraphEditor::CanRenameNode() const
 	}
 
 	return false;
+}
+
+void SDataflowGraphEditor::AddNewVariable() const
+{
+	UE::Dataflow::EditAssetUtils::AddNewVariable(DataflowAsset.Get());
 }
 
 void SDataflowGraphEditor::OnSelectedNodesChanged(const TSet<UObject*>& NewSelection)

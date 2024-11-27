@@ -24,28 +24,28 @@ namespace UE::Dataflow::EditAssetUtils
 	* Add a new Dataflow asset variable
 	* If BaseName already exists, use it to generate a unique name by adding an increment to it in the form of BaseName_## 
 	*/
-	static FName AddNewVariable(UDataflow* DataflowAsset, FName BaseName = DefaultNewVariableBaseName);
+	FName AddNewVariable(UDataflow* DataflowAsset, FName BaseName = DefaultNewVariableBaseName);
 
 	/** 
 	* Remove a Dataflow asset variable
 	*/
-	static void DeleteVariable(UDataflow* DataflowAsset, FName VariableName);
+	void DeleteVariable(UDataflow* DataflowAsset, FName VariableName);
 
 	/**
 	* Rename a Dataflow asset variable
 	*/
-	static void RenameVariable(UDataflow* DataflowAsset, FName OldVariableName, FName NewVariableName);
+	void RenameVariable(UDataflow* DataflowAsset, FName OldVariableName, FName NewVariableName);
 
 	/**
 	* Duplicate a Dataflow asset variable
 	* the new variable name will be generate uniquely based on the name of the original variable
 	*/
-	static FName DuplicateVariable(UDataflow* DataflowAsset, FName VariableName);
+	FName DuplicateVariable(UDataflow* DataflowAsset, FName VariableName);
 
 	/**
 	* Set the type of a Dataflow asset variable
 	*/
-	static void SetVariableType(UDataflow* DataflowAsset, FName VariableName, const FEdGraphPinType& PinType);
+	void SetVariableType(UDataflow* DataflowAsset, FName VariableName, const FEdGraphPinType& PinType);
 
 	/*
 	* Set value of a Dataflow asset variable from an property in a propertybag 
@@ -56,10 +56,10 @@ namespace UE::Dataflow::EditAssetUtils
 	/**
 	* Copy a variable to clipboard
 	*/
-	static void CopyVariableToClipboard(UDataflow* DataflowAsset, FName VariableName);
+	void CopyVariableToClipboard(UDataflow* DataflowAsset, FName VariableName);
 
 	/**
 	* Paste a variable from clipboard and return its name
 	*/
-	static FName PasteVariableFromClipboard(UDataflow* DataflowAsset);
+	FName PasteVariableFromClipboard(UDataflow* DataflowAsset);
 }
