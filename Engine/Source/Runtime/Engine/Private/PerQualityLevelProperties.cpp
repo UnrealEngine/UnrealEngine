@@ -443,24 +443,8 @@ ENGINE_API FArchive& operator<<(FArchive& Ar, FPerQualityLevelProperty<StructTyp
 	if (Ar.IsCooking())
 	{
 		bCooked = true;
-
-		FObjectSavePackageSerializeContext& ObjectSavePackageSerializeContext = Ar.GetSavePackageData()->SavePackageContext;
-		EObjectSaveContextPhase CurrentSavePhase = ObjectSavePackageSerializeContext.GetPhase();
-		if (CurrentSavePhase == EObjectSaveContextPhase::Harvest)
-		{
-			// Save data so they can be restored in the PostSave phase.
-			QualityLevelProperty::SaveQualityLevel(*This, This->SavedValue);
-
-			const FDataDrivenPlatformInfo& PlatformInfo = Ar.CookingTarget()->GetPlatformInfo();
-			This->StripQualityLevelForCooking(*(PlatformInfo.IniPlatformName.ToString()));
-
-			// Request post save serialization on this object so its state can be restored.
-			ObjectSavePackageSerializeContext.RequestPostSaveSerialization();
-		}
-		else if (CurrentSavePhase == EObjectSaveContextPhase::PostSave)
-		{
-			QualityLevelProperty::RestoreQualityLevel(This->SavedValue, *This);
-		}
+		const FDataDrivenPlatformInfo& PlatformInfo = Ar.CookingTarget()->GetPlatformInfo();
+		This->StripQualityLevelForCooking(*(PlatformInfo.IniPlatformName.ToString()));
 	}
 #endif
 	{
