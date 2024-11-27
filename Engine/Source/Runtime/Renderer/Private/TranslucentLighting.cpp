@@ -76,7 +76,7 @@ float GTranslucentVolumeMinFOV = 45;
 static FAutoConsoleVariableRef CVarTranslucentVolumeMinFOV(
 	TEXT("r.TranslucentVolumeMinFOV"),
 	GTranslucentVolumeMinFOV,
-	TEXT("Minimum FOV for translucent lighting volume.  Prevents popping in lighting when zooming in."),
+	TEXT("Minimum FOV for translucent lighting volume. Prevents popping in lighting when zooming in."),
 	ECVF_RenderThreadSafe | ECVF_Scalability
 	);
 
@@ -136,6 +136,24 @@ static TAutoConsoleVariable<int32> CVarTranslucencyLightingVolumeInjectDirection
 	TEXT("Enable sampling of the directional light CSM.\n"),
 	ECVF_RenderThreadSafe | ECVF_Scalability);
 
+// Adaptation to camera angle is now disabled by default to avoid change on lighting when zoomin in or out.
+// The volume remains around the camera anyway, so the camera angle should not matter when the setup mostly depends on start and end distance for each cascade.
+int32 GTranslucencyLightingVolumeAdaptToPerspective = 0;
+static FAutoConsoleVariableRef CVarTranslucencyLightingVolumeAdaptToPerspective(
+	TEXT("r.TranslucencyLightingVolume.AdaptToPerspective"),
+	GTranslucencyLightingVolumeAdaptToPerspective,
+	TEXT("The translucent volume will adapt to the camera perspective when zooming. This can can result in pops for extreme zoom-in so it can be disabled if needed."),
+	ECVF_RenderThreadSafe
+);
+
+int32 GTranslucencyLightingVolumeDebug = 0;
+static FAutoConsoleVariableRef CVarTranslucencyLightingVolumeDebug(
+	TEXT("r.TranslucencyLightingVolume.Debug"),
+	GTranslucencyLightingVolumeDebug,
+	TEXT("Debug information for the translucency lighting volume."),
+	ECVF_RenderThreadSafe
+);
+
 /** Function returning current translucency lighting volume dimensions. */
 int32 GetTranslucencyLightingVolumeDim()
 {
@@ -156,7 +174,7 @@ void FViewInfo::CalcTranslucencyLightingVolumeBounds(FBox* InOutCascadeBoundsArr
 		double FieldOfView = DOUBLE_PI / 4.0;
 		double AspectRatio = 1.0;
 
-		if (IsPerspectiveProjection())
+		if (IsPerspectiveProjection() && GTranslucencyLightingVolumeAdaptToPerspective > 0)
 		{
 			// Derive FOV and aspect ratio from the perspective projection matrix
 			FieldOfView = FMath::Atan(1.0 / ShadowViewMatrices.GetProjectionMatrix().M[0][0]);
@@ -169,12 +187,18 @@ void FViewInfo::CalcTranslucencyLightingVolumeBounds(FBox* InOutCascadeBoundsArr
 			AspectRatio = ShadowViewMatrices.GetProjectionMatrix().M[1][1] / ShadowViewMatrices.GetProjectionMatrix().M[0][0];
 		}
 
-		const double StartHorizontalLength = FrustumStartDistance * FMath::Tan(FieldOfView);
+		// Tan of field of view can explode when FieldOfView is close to 180 degree, when using the adaptation to Fov above.
+		// Close to this edge case, the volume fitted on the frustum vertices can explode to infinity.
+		// In order to fix that, we clamp the value to the length of the diagonal of a cube of size OuterDistance.
+		const double MaxTanFieldOfViewLength = FMath::Sqrt(FMath::Max(1.0f, OuterDistance * OuterDistance + OuterDistance * OuterDistance + OuterDistance * OuterDistance));
+		const double TanFieldOfView = FMath::Tan(FieldOfView);
+
+		const double StartHorizontalLength = FMath::Min(MaxTanFieldOfViewLength, FrustumStartDistance * TanFieldOfView);
 		const FVector StartCameraRightOffset = ShadowViewMatrices.GetViewMatrix().GetColumn(0) * StartHorizontalLength;
 		const double StartVerticalLength = StartHorizontalLength / AspectRatio;
 		const FVector StartCameraUpOffset = ShadowViewMatrices.GetViewMatrix().GetColumn(1) * StartVerticalLength;
 
-		const double EndHorizontalLength = FrustumEndDistance * FMath::Tan(FieldOfView);
+		const double EndHorizontalLength = FMath::Min(MaxTanFieldOfViewLength, FrustumEndDistance * TanFieldOfView);
 		const FVector EndCameraRightOffset = ShadowViewMatrices.GetViewMatrix().GetColumn(0) * EndHorizontalLength;
 		const double EndVerticalLength = EndHorizontalLength / AspectRatio;
 		const FVector EndCameraUpOffset = ShadowViewMatrices.GetViewMatrix().GetColumn(1) * EndVerticalLength;
@@ -1631,11 +1655,89 @@ void InjectSimpleTranslucencyLightingVolumeArray(
 	}
 }
 
+class FDebugTranslucencyLightingVolumeCS : public FGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FDebugTranslucencyLightingVolumeCS)
+	SHADER_USE_PARAMETER_STRUCT(FDebugTranslucencyLightingVolumeCS, FGlobalShader)
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, ViewUniformBuffer)
+		SHADER_PARAMETER_STRUCT_INCLUDE(ShaderPrint::FShaderParameters, ShaderPrintUniformBuffer)
+	END_SHADER_PARAMETER_STRUCT()
+
+	using FPermutationDomain = TShaderPermutationDomain<>;
+
+	static int32 GetGroupSize()
+	{
+		return 1;
+	}
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5);
+	}
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), GetGroupSize());
+		OutEnvironment.SetDefine(TEXT("DEBUG_TRANSLUCENCY_LIGHTING_VOLUME_CS"), 1);
+	}
+
+	static EShaderPermutationPrecacheRequest ShouldPrecachePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return EShaderPermutationPrecacheRequest::NotPrecached;
+	}
+};
+
+IMPLEMENT_GLOBAL_SHADER(FDebugTranslucencyLightingVolumeCS, "/Engine/Private/TranslucentLightingShaders.usf", "DebugTranslucencyLightingVolumeCS", SF_Compute);
+
+static void DrawDebugTranslucencyLightingVolume(
+	FRDGBuilder& GraphBuilder,
+	const TArrayView<const FViewInfo> Views)
+{
+	// Draw debug the translucency volume lighting buffer
+	if (GTranslucencyLightingVolumeDebug <= 0)
+	{
+		return;
+	}
+
+	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
+	{
+		const FViewInfo& View = Views[ViewIndex];
+		RDG_GPU_MASK_SCOPE(GraphBuilder, View.GPUMask);
+		RDG_EVENT_SCOPE(GraphBuilder, "View%d", ViewIndex);
+
+		FDebugTranslucencyLightingVolumeCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FDebugTranslucencyLightingVolumeCS::FParameters>();
+		PassParameters->ViewUniformBuffer = View.ViewUniformBuffer;
+
+		ShaderPrint::SetEnabled(true);
+		ShaderPrint::RequestSpaceForLines(128u);
+		ShaderPrint::RequestSpaceForCharacters(128u);
+		ShaderPrint::RequestSpaceForTriangles(64u);
+		ShaderPrint::SetParameters(GraphBuilder, View.ShaderPrintData, PassParameters->ShaderPrintUniformBuffer);
+
+		FDebugTranslucencyLightingVolumeCS::FPermutationDomain PermutationVector;
+		auto ComputeShader = View.ShaderMap->GetShader<FDebugTranslucencyLightingVolumeCS>(PermutationVector);
+		const FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(View.ViewRect.Size(), FDebugTranslucencyLightingVolumeCS::GetGroupSize());
+
+		FComputeShaderUtils::AddPass(
+			GraphBuilder,
+			RDG_EVENT_NAME("DebugTranslucencyLightingVolumeCS"),
+			ComputeShader,
+			PassParameters,
+			GroupCount);
+	}
+}
+
 void FilterTranslucencyLightingVolume(
 	FRDGBuilder& GraphBuilder,
 	const TArrayView<const FViewInfo> Views,
 	FTranslucencyLightingVolumeTextures& Textures)
 {
+	// Draw debug information if needed.
+	DrawDebugTranslucencyLightingVolume(GraphBuilder, Views);
+
 	if (!GUseTranslucentLightingVolumes || Views.Num() == 0 || !RHISupportsVolumeTextureRendering(Views[0].GetShaderPlatform()) || !GUseTranslucencyVolumeBlur)
 	{
 		return;
