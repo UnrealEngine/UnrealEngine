@@ -214,6 +214,15 @@ void SEditorViewport::Construct( const FArguments& InArgs )
 
 	
 	PopulateViewportOverlays(ViewportOverlay.ToSharedRef());
+
+	// Any code retrieving DPI scale before this point might have done that too soon, when the parent Window of the
+	// Viewport Widget is not valid yet. This causes the Viewport Client to cache a default DPI scale instead of the
+	// correct and expected value.
+	// An example of this happening would be FEditorViewportClient::GetPreviewScreenPercentage() which is called when
+	// creating Screen Percentage menus in Asset Editors (e.g. Level, Static Mesh, etc.)
+	// The following RequestUpdateDPIScale() call marks the DPI value for refresh.
+	// This ensures CachedDPIScale value can be properly retrieved at the right time, once the Widget is fully setup and its parent window can be accessed.
+	GetViewportClient()->RequestUpdateDPIScale();
 }
 
 FReply SEditorViewport::OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent )
