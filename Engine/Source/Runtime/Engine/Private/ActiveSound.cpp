@@ -21,6 +21,13 @@ FAutoConsoleVariableRef CVarAudioOcclusionEnabled(
 	TEXT("Disables (1) or enables (0) audio occlusion.\n"),
 	ECVF_Default);
 
+static bool bUseAsyncOcclusionTracesCVar = false;
+FAutoConsoleVariableRef CVarUseAsyncOcclusionTraces(
+	TEXT("au.UseAsyncOcclusionTraces"),
+	bUseAsyncOcclusionTracesCVar,
+	TEXT("0: Run sound occlusion traces from the audio device update, 1: Run sound occlusion traces through the gt async trace api."),
+	ECVF_Default);
+
 static int32 GatherInteriorDataFromAudioVolumesCVar = 1;
 FAutoConsoleVariableRef CVarGatherInteriorDataFromAudioVolumes(
 	TEXT("au.InteriorData.UseAudioVolumes"),
@@ -1359,7 +1366,7 @@ void FActiveSound::CheckOcclusion(const FVector ListenerLocation, const FVector 
 			const bool bUseComplexCollisionForOcclusion = AttenuationSettingsPtr->bUseComplexCollisionForOcclusion;
 			const ECollisionChannel OcclusionTraceChannel = AttenuationSettingsPtr->OcclusionTraceChannel;
 
-			if (!bHasCheckedOcclusion)
+			if (!bHasCheckedOcclusion || !bUseAsyncOcclusionTracesCVar)
 			{
 				FCollisionQueryParams Params(SCENE_QUERY_STAT(SoundOcclusion), bUseComplexCollisionForOcclusion);
 				if (OwnerID > 0)
