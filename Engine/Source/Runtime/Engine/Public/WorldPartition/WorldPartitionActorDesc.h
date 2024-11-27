@@ -530,6 +530,9 @@ protected:
 
 	ENGINE_API virtual void Serialize(FArchive& Ar);
 
+	ENGINE_API void SetEditorBounds(const FBox& InEditorBounds);
+	ENGINE_API void SetRuntimeBounds(const FBox& InRuntimeBounds);
+
 	// Persistent
 	FGuid							Guid;
 	FTopLevelAssetPath				BaseClass;

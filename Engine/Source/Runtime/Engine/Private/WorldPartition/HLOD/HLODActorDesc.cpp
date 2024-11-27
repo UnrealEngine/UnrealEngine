@@ -65,7 +65,7 @@ void FHLODActorDesc::Init(const AActor* InActor)
 
 	FVector Origin, Extent;
 	HLODActor->GetActorBounds(false, Origin, Extent);
-	EditorBounds = FBox::BuildAABB(Origin, Extent);
+	SetEditorBounds(FBox::BuildAABB(Origin, Extent));
 }
 
 struct FHLODSubActorDescDeprecated

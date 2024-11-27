@@ -30,7 +30,7 @@ void FPartitionActorDesc::Init(const AActor* InActor)
 		const FVector ActorLocation = InActor->GetActorLocation();
 		SetGridIndices(ActorLocation.X, ActorLocation.Y, ActorLocation.Z);
 
-		EditorBounds = UActorPartitionSubsystem::FCellCoord::GetCellBounds({ GridIndexX, GridIndexY, GridIndexZ, 0 }, GridSize);
+		SetEditorBounds(UActorPartitionSubsystem::FCellCoord::GetCellBounds({ GridIndexX, GridIndexY, GridIndexZ, 0 }, GridSize));
 	}
 }
 
@@ -47,7 +47,7 @@ void FPartitionActorDesc::Serialize(FArchive& Ar)
 
 		if (Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::WorldPartitionActorDescSerializeEditorBounds)
 		{
-			EditorBounds = UActorPartitionSubsystem::FCellCoord::GetCellBounds({ GridIndexX, GridIndexY, GridIndexZ, 0 }, GridSize);
+			SetEditorBounds(UActorPartitionSubsystem::FCellCoord::GetCellBounds({ GridIndexX, GridIndexY, GridIndexZ, 0 }, GridSize));
 		}
 
 		if (Ar.CustomVer(FUE5MainStreamObjectVersion::GUID) >= FUE5MainStreamObjectVersion::PartitionActorDescSerializeGridGuid)

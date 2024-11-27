@@ -891,6 +891,18 @@ FBox FWorldPartitionActorDesc::GetRuntimeBounds() const
 	return RuntimeBounds;
 }
 
+void FWorldPartitionActorDesc::SetEditorBounds(const FBox& InEditorBounds)
+{
+	EditorBounds = InEditorBounds;
+	EditorBoundsRelative = FWorldPartitionRelativeBounds(EditorBounds).InverseTransformBy(ActorTransform);
+}
+
+void FWorldPartitionActorDesc::SetRuntimeBounds(const FBox& InRuntimeBounds)
+{
+	RuntimeBounds = InRuntimeBounds;
+	RuntimeBoundsRelative = FWorldPartitionRelativeBounds(RuntimeBounds).InverseTransformBy(ActorTransform);
+}
+
 FName FWorldPartitionActorDesc::GetActorName() const
 {
 	return ActorName;

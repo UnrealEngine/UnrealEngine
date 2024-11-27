@@ -27,7 +27,11 @@ void FLandscapeActorDesc::Init(const AActor* InActor)
 
 		// FLandscapeActorDesc derives from FPartitionActorDesc but doesn't use the cell bounds as the parent class was designed for.
 		// @todo_ow: make FLandscapeActorDesc derives from FWorldPartitionActorDesc instead?
-		InActor->GetStreamingBounds(RuntimeBounds, EditorBounds);
+		FBox NewRuntimeBounds = RuntimeBounds;
+		FBox NewEditorBounds = EditorBounds;
+		InActor->GetStreamingBounds(NewRuntimeBounds, NewEditorBounds);
+		SetRuntimeBounds(NewRuntimeBounds);
+		SetEditorBounds(NewEditorBounds);
 	}
 }
 
