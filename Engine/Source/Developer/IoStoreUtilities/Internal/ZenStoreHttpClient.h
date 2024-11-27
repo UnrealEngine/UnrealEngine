@@ -37,7 +37,8 @@ public:
 	bool TryCreateProject(FStringView InProjectId, FStringView InParentProjectId, FStringView InOplogId, FStringView ServerRoot, 
 					FStringView EngineRoot, FStringView ProjectRoot,
 					FStringView ProjectFilePath);
-	bool TryCreateOplog(FStringView InProjectId, FStringView InOplogId, FStringView InOplogLifetimeMarkerPath, bool bFullBuild);
+	bool TryCreateOplog(FStringView InProjectId, FStringView InOplogId, FStringView InOplogLifetimeMarkerPath);
+	bool TryDeleteOplog(FStringView InProjectId, FStringView InOplogId);
 
 	void InitializeReadOnly(FStringView InProjectId, FStringView InOplogId);
 

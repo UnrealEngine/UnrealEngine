@@ -139,7 +139,20 @@ FZenStoreHttpClient::TryCreateProject(FStringView InProjectId,
 	return bConnectionSucceeded;
 }
 
-bool FZenStoreHttpClient::TryCreateOplog(FStringView InProjectId, FStringView InOplogId, FStringView InOplogLifetimeMarkerPath, bool bFullBuild)
+bool FZenStoreHttpClient::TryDeleteOplog(FStringView InProjectId, FStringView InOplogId)
+{
+	if (!IsConnected())
+	{
+		return false;
+	}
+	UE::Zen::FZenScopedRequestPtr Request(RequestPool.Get());
+
+	UE_LOG(LogZenStore, Display, TEXT("Deleting oplog '%s/%s' if it exists"), *FString(InProjectId), *FString(InOplogId));
+	bool Success = Delete(*Request, OplogPath);
+	return Success;
+}
+
+bool FZenStoreHttpClient::TryCreateOplog(FStringView InProjectId, FStringView InOplogId, FStringView InOplogLifetimeMarkerPath)
 {
 	if (!IsConnected())
 	{
@@ -147,13 +160,6 @@ bool FZenStoreHttpClient::TryCreateOplog(FStringView InProjectId, FStringView In
 	}
 
 	UE::Zen::FZenScopedRequestPtr Request(RequestPool.Get());
-
-	if (bFullBuild)
-	{
-		UE_LOG(LogZenStore, Display, TEXT("Deleting oplog '%s/%s' if it exists"), *FString(InProjectId), *FString(InOplogId));
-		Delete(*Request, OplogPath);
-		Request->Reset();
-	}
 
 	TArray64<uint8> GetBuffer;
 	FCbObjectView OplogInfo;
@@ -771,7 +777,12 @@ bool FZenStoreHttpClient::TryCreateProject(FStringView InProjectId, FStringView 
 	return false;
 }
 
-bool FZenStoreHttpClient::TryCreateOplog(FStringView InProjectId, FStringView InOplogId, FStringView InOplogLifetimeMarkerPath, bool bFullBuild)
+bool FZenStoreHttpClient::TryDeleteOplog(FStringView InProjectId, FStringView InOplogId)
+{
+	return false;
+}
+
+bool FZenStoreHttpClient::TryCreateOplog(FStringView InProjectId, FStringView InOplogId, FStringView InOplogLifetimeMarkerPath)
 {
 	return false;
 }
