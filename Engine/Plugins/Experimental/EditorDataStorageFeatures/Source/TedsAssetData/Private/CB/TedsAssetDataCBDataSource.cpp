@@ -451,7 +451,6 @@ void FTedsAssetDataCBDataSource::PrepopulateTagsMetadataCache()
 
 		TArray<UClass*> ChildrenClasses;
 
-		ClassesWithAssetDefinition.Contains(TSoftClassPtr<UObject>(FSoftObjectPath(TEXT("/Script/Engine.UserDefinedStruct"))));
 		for (const TSoftClassPtr<UObject>& SoftClass : ClassesWithAssetDefinition)
 		{
 			// Check 

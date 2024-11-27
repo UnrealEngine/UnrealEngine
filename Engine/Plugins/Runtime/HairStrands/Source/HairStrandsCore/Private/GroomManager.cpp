@@ -371,7 +371,7 @@ struct FHairGeometryCache
 					++DebugData.InstanceCount;
 					DebugData.CacheType    |= 1u << uint32(InCacheType);
 					DebugData.GeometryType |= 1u << uint32(InGeometryType);
-					DebugData.SectionBits.BitwiseOR(DebugData.SectionBits, ToBitArray(InGeom.Sections), EBitwiseOperatorFlags::MaxSize);
+					DebugData.SectionBits = TBitArray<>::BitwiseOR(DebugData.SectionBits, ToBitArray(InGeom.Sections), EBitwiseOperatorFlags::MaxSize);
 					return;
 				}
 			}

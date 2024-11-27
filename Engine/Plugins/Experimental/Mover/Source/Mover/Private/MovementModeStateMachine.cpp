@@ -82,7 +82,7 @@ void UMovementModeStateMachine::ClearAllMovementModes()
 
 void UMovementModeStateMachine::SetDefaultMode(FName NewDefaultModeName)
 {
-	Modes.FindChecked(NewDefaultModeName);
+	check(Modes.Contains(NewDefaultModeName));
 
 	DefaultModeName = NewDefaultModeName;
 }

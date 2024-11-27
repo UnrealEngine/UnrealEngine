@@ -349,9 +349,9 @@ void FRigModuleInstanceDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBui
 									else
 									{
 										const FModularRigResolveResult& ConnectorMatches = RuleManager->FindMatches(ConnectorElement, Module, ModularRig->GetElementKeyRedirector());
-										Matches.FilterByPredicate([ConnectorMatches](const FRigElementResolveResult& Match)
+										Matches.RemoveAll([&ConnectorMatches](const FRigElementResolveResult& Match)
 										{
-											return ConnectorMatches.ContainsMatch(Match.GetKey());
+											return !ConnectorMatches.ContainsMatch(Match.GetKey());
 										});
 									}
 								}
