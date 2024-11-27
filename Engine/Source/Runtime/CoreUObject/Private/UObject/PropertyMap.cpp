@@ -1295,7 +1295,7 @@ void FMapProperty::FinishDestroyInternal( void* Data ) const
  * @param	InOwner				the object that contains this property's data
  * @param	InstanceGraph		contains the mappings of instanced objects and components to their templates
  */
-void FMapProperty::InstanceSubobjects(void* Data, void const* DefaultData, UObject* InOwner, FObjectInstancingGraph* InstanceGraph)
+void FMapProperty::InstanceSubobjects(void* Data, void const* DefaultData, TNotNull<UObject*> InOwner, FObjectInstancingGraph* InstanceGraph)
 {
 	if (!Data)
 	{

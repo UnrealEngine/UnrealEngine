@@ -2676,11 +2676,8 @@ FTopLevelAssetPath UStruct::GetStructPathName() const
 	return FTopLevelAssetPath(GetOuter()->GetFName(), GetFName());
 }
 
-void UStruct::InstanceSubobjectTemplates( void* Data, void const* DefaultData, UStruct* DefaultStruct, UObject* Owner, FObjectInstancingGraph* InstanceGraph )
+void UStruct::InstanceSubobjectTemplates( TNotNull<void*> Data, void const* DefaultData, UStruct* DefaultStruct, TNotNull<UObject*> Owner, FObjectInstancingGraph* InstanceGraph )
 {
-	checkSlow(Data);
-	checkSlow(Owner);
-
 	// Dynamic instancing allows the instance graph to infer when to instance subobjects instead of requiring the
 	// explicit 'CPF_InstancedReference' flag. This also means the code below intentionally visits all properties
 	// in the reflink chain as a result, unless they are otherwise explicitly excluded through the instance graph.

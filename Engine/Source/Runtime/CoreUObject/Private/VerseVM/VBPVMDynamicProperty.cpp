@@ -23,7 +23,7 @@ FString FVerseDynamicProperty::GetCPPMacroType(FString& ExtendedTypeText) const
 	return TEXT("FDYNAMICALLYTYPEDVALUE");
 }
 
-void FVerseDynamicProperty::InstanceSubobjects(void* Data, void const* DefaultData, UObject* InOwner, FObjectInstancingGraph* InstanceGraph)
+void FVerseDynamicProperty::InstanceSubobjects(void* Data, void const* DefaultData, TNotNull<UObject*> InOwner, FObjectInstancingGraph* InstanceGraph)
 {
 	UE::Verse::FRuntimeTypeDynamic::Get().InstanceSubobjects(Data, DefaultData, InOwner, InstanceGraph);
 }

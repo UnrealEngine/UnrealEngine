@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Misc/NotNull.h"
 #include "UObject/Class.h"
 #include "UObject/Package.h"
 #include "VerseVM/VVMVerseEffectSet.h"
@@ -309,7 +310,7 @@ public:
 private:
 	COREUOBJECT_API void CallInitInstanceFunctions(UObject* InObj, FObjectInstancingGraph* InstanceGraph);
 	COREUOBJECT_API void CallPropertyInitInstanceFunctions(UObject* InObj, FObjectInstancingGraph* InstanceGraph);
-	COREUOBJECT_API void InstanceNewSubobjects(UObject* InObj);
+	COREUOBJECT_API void InstanceNewSubobjects(TNotNull<UObject*> InObj);
 
 	COREUOBJECT_API void AddPersistentVars(UObject*);
 

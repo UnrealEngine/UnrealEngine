@@ -43,7 +43,7 @@ void FDelegateProperty::PostDuplicate(const FField& InField)
 	Super::PostDuplicate(InField);
 }
 
-void FDelegateProperty::InstanceSubobjects(void* Data, void const* DefaultData, UObject* InOwner, FObjectInstancingGraph* InstanceGraph )
+void FDelegateProperty::InstanceSubobjects(void* Data, void const* DefaultData, TNotNull<UObject*> InOwner, FObjectInstancingGraph* InstanceGraph )
 {
 	for( int32 i=0; i<ArrayDim; i++ )
 	{

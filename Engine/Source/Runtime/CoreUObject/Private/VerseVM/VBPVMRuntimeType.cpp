@@ -179,7 +179,7 @@ bool FRuntimeTypeDynamic::AreEquivalent(const void* DataA, const FRuntimeType& T
 	return ValueTypeA.AreEquivalent(ValueA.GetDataPointer(), TypeB, DataB);
 }
 
-void FRuntimeTypeDynamic::InstanceSubobjects(void* Data, void const* DefaultData, UObject* Owner, FObjectInstancingGraph* InstanceGraph) const
+void FRuntimeTypeDynamic::InstanceSubobjects(void* Data, void const* DefaultData, TNotNull<UObject*> Owner, FObjectInstancingGraph* InstanceGraph) const
 {
 	FDynamicallyTypedValue& Value = *static_cast<FDynamicallyTypedValue*>(Data);
 	FDynamicallyTypedValue const* DefaultValue = static_cast<FDynamicallyTypedValue const*>(DefaultData);

@@ -93,7 +93,7 @@ struct COREUOBJECT_API FRuntimeType : FDynamicallyTypedValueType
 	virtual void ExportValueToText(FString& OutputString, const void* Data, const void* DefaultData, UObject* Parent, UObject* ExportRootScope) const = 0;
 	virtual bool ImportValueFromText(const TCHAR*& InputString, void* Data, UObject* Parent, FOutputDevice* ErrorText) const = 0;
 
-	virtual void InstanceSubobjects(void* Data, void const* DefaultData, UObject* Owner, FObjectInstancingGraph* InstanceGraph) const {}
+	virtual void InstanceSubobjects(void* Data, void const* DefaultData, TNotNull<UObject*> Owner, FObjectInstancingGraph* InstanceGraph) const {}
 
 	virtual bool IsValid(const void* Data) const { return true; }
 
@@ -155,7 +155,7 @@ struct COREUOBJECT_API FRuntimeTypeDynamic : FRuntimeType
 	virtual bool AreIdentical(const void* DataA, const void* DataB) const override;
 	virtual bool AreEquivalent(const void* DataA, const FRuntimeType& TypeB, const void* DataB) const override;
 
-	virtual void InstanceSubobjects(void* Data, void const* DefaultData, UObject* Owner, FObjectInstancingGraph* InstanceGraph) const override;
+	virtual void InstanceSubobjects(void* Data, void const* DefaultData, TNotNull<UObject*> Owner, FObjectInstancingGraph* InstanceGraph) const override;
 
 private:
 	FRuntimeTypeDynamic()

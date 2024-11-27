@@ -1238,7 +1238,7 @@ FName FProperty::GetID() const
 	return GetClass()->GetFName();
 }
 
-void FProperty::InstanceSubobjects( void* Data, void const* DefaultData, UObject* InOwner, struct FObjectInstancingGraph* InstanceGraph )
+void FProperty::InstanceSubobjects( void* Data, void const* DefaultData, TNotNull<UObject*> InOwner, struct FObjectInstancingGraph* InstanceGraph )
 {
 }
 

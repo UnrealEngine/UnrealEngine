@@ -3,6 +3,7 @@
 #pragma once
 
 #if WITH_VERSE_BPVM
+#include "Misc/NotNull.h"
 #include "UObject/DynamicallyTypedValue.h"
 #include "UObject/UnrealType.h"
 
@@ -28,7 +29,7 @@ public:
 	// End of UHT interface
 
 	// FProperty interface
-	virtual void InstanceSubobjects(void* Data, void const* DefaultData, UObject* Owner, struct FObjectInstancingGraph* InstanceGraph) override;
+	virtual void InstanceSubobjects(void* Data, void const* DefaultData, TNotNull<UObject*> Owner, struct FObjectInstancingGraph* InstanceGraph) override;
 	virtual bool Identical(const void* A, const void* B, uint32 PortFlags) const override;
 	virtual void SerializeItem(FStructuredArchive::FSlot Slot, void* Value, void const* Defaults) const override;
 	virtual void ExportText_Internal(FString& ValueStr, const void* PropertyValueOrContainer, EPropertyPointerType PointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope) const override;

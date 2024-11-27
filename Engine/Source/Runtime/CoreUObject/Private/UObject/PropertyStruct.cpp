@@ -463,7 +463,7 @@ void FStructProperty::ClearIntrusiveOptionalValue(void* Data) const
  * @param	Owner				the object that contains this property's data
  * @param	InstanceGraph		contains the mappings of instanced objects and components to their templates
  */
-void FStructProperty::InstanceSubobjects( void* Data, void const* DefaultData, UObject* InOwner, FObjectInstancingGraph* InstanceGraph )
+void FStructProperty::InstanceSubobjects( void* Data, void const* DefaultData, TNotNull<UObject*> InOwner, FObjectInstancingGraph* InstanceGraph )
 {
 	for (int32 Index = 0; Index < ArrayDim; Index++)
 	{

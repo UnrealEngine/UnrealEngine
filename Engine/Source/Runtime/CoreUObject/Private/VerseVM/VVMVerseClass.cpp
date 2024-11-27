@@ -445,7 +445,7 @@ void UVerseClass::CallPropertyInitInstanceFunctions(UObject* InObj, FObjectInsta
 	}
 }
 
-void UVerseClass::InstanceNewSubobjects(UObject* InObj)
+void UVerseClass::InstanceNewSubobjects(TNotNull<UObject*> InObj)
 {
 	bool bHasInstancedProperties = false;
 	for (FProperty* Property = RefLink; Property != nullptr && !bHasInstancedProperties; Property = Property->NextRef)

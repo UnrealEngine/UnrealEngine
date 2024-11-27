@@ -41,7 +41,7 @@ void FMulticastDelegateProperty::PostDuplicate(const FField& InField)
 /*-----------------------------------------------------------------------------
 	FMulticastDelegateProperty.
 -----------------------------------------------------------------------------*/
-void FMulticastDelegateProperty::InstanceSubobjects(void* Data, void const* DefaultData, UObject* InOwner, FObjectInstancingGraph* InstanceGraph )
+void FMulticastDelegateProperty::InstanceSubobjects(void* Data, void const* DefaultData, TNotNull<UObject*> InOwner, FObjectInstancingGraph* InstanceGraph )
 {
 	check(Data);
 	if (DefaultData)

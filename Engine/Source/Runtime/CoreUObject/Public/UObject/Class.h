@@ -41,6 +41,7 @@
 #include "Misc/EnumClassFlags.h"
 #include "Misc/FallbackStruct.h"
 #include "Misc/Guid.h"
+#include "Misc/NotNull.h"
 #include "Misc/Optional.h"
 #include "Misc/ScopeRWLock.h"
 #include "Serialization/StructuredArchive.h"
@@ -503,7 +504,7 @@ public:
 	 * @param	Owner						the object that contains the component currently located at Data
 	 * @param	InstanceGraph				contains the mappings of instanced objects and components to their templates
 	 */
-	COREUOBJECT_API void InstanceSubobjectTemplates( void* Data, void const* DefaultData, UStruct* DefaultStruct, UObject* Owner, FObjectInstancingGraph* InstanceGraph );
+	COREUOBJECT_API void InstanceSubobjectTemplates( TNotNull<void*> Data, void const* DefaultData, UStruct* DefaultStruct, TNotNull<UObject*> Owner, FObjectInstancingGraph* InstanceGraph );
 
 	/** Returns the structure used for inheritance, may be changed by child types */
 	virtual UStruct* GetInheritanceSuper() const {return GetSuperStruct();}
@@ -3973,43 +3974,13 @@ public:
 	 * @param	CurrentValue		the component currently assigned as the value for the component property
 	 *								being instanced.  Used when updating archetypes to ensure that the new instanced component
 	 *								replaces the existing component instance in memory.
-	 * @param	CurrentObject		the object that owns the component property currently being instanced;  this is NOT necessarily the object
-	 *								that should be the Outer for the new component.
-	 * @param	bIsTransient		is this for a transient property?
-	 * @param	bCausesInstancing	if true, then this property causes an instance to be created...if false, this is just a pointer to a uobject that should be remapped if the object is instanced for some other property
-	 * @param	bAllowSelfReference If true, instance the reference to the subobjectroot, so far only delegates remap a self reference
-	 *
-	 * @return	As with GetInstancedSubobject, above, but also deals with archetype creation and a few other special cases
-	 */
-	UE_DEPRECATED(5.2, "This overload of InstancePropertyValue has been deprecated, please call the overload that takes flags instead.")
-	class UObject* InstancePropertyValue( class UObject* SourceComponent, class UObject* CurrentValue, class UObject* CurrentObject, bool bIsTransient, bool bCausesInstancing = false, bool bAllowSelfReference = false )
-	{
-		EInstancePropertyValueFlags Flags = EInstancePropertyValueFlags::None;
-		if (bCausesInstancing)
-		{
-			Flags |= EInstancePropertyValueFlags::CausesInstancing;
-		}
-		if (bAllowSelfReference)
-		{
-			Flags |= EInstancePropertyValueFlags::AllowSelfReference;
-		}
-		return InstancePropertyValue(SourceComponent, CurrentValue, CurrentObject, Flags);
-	}
-
-	/**
-	 * Returns the component that has SourceComponent as its archetype, instancing the component as necessary.
-	 *
-	 * @param	SourceComponent		the component to find the corresponding component instance for
-	 * @param	CurrentValue		the component currently assigned as the value for the component property
-	 *								being instanced.  Used when updating archetypes to ensure that the new instanced component
-	 *								replaces the existing component instance in memory.
-	 * @param	CurrentObject		the object that owns the component property currently being instanced;  this is NOT necessarily the object
+	 * @param	Owner				the object that owns the component property currently being instanced;  this is NOT necessarily the object
 	 *								that should be the Outer for the new component.
 	 * @param	Flags				reinstancing flags - see EInstancePropertyValueFlags
 	 *
 	 * @return	As with GetInstancedSubobject, above, but also deals with archetype creation and a few other special cases
 	 */
-	COREUOBJECT_API class UObject* InstancePropertyValue( class UObject* SourceComponent, class UObject* CurrentValue, class UObject* CurrentObject, EInstancePropertyValueFlags Flags = EInstancePropertyValueFlags::None );
+	COREUOBJECT_API class UObject* InstancePropertyValue( class UObject* SourceComponent, TNotNull<UObject*> CurrentValue, TNotNull<UObject*> Owner, EInstancePropertyValueFlags Flags = EInstancePropertyValueFlags::None );
 
 	/**
 	 * Adds a partially built object instance to the map(s) of source objects to their instances.
