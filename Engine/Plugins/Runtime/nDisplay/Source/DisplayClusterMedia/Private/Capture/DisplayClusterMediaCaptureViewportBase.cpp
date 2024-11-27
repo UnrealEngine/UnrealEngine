@@ -5,20 +5,14 @@
 #include "IDisplayCluster.h"
 #include "IDisplayClusterCallbacks.h"
 
-#include "DisplayClusterConfigurationTypes_Viewport.h"
-#include "DisplayClusterMediaCVars.h"
 #include "DisplayClusterMediaLog.h"
-#include "DisplayClusterRootActor.h"
-
-#include "Config/IDisplayClusterConfigManager.h"
-#include "Game/IDisplayClusterGameManager.h"
 
 #include "PostProcess/PostProcessMaterialInputs.h"
 
 #include "Render/IDisplayClusterRenderManager.h"
 #include "Render/Viewport/IDisplayClusterViewport.h"
 #include "Render/Viewport/IDisplayClusterViewportManager.h"
-#include "Render/Viewport/IDisplayClusterViewportManagerProxy.h"
+#include "Render/Viewport/IDisplayClusterViewportProxy.h"
 #include "Render/Viewport/Containers/DisplayClusterViewport_Context.h"
 #include "Render/Viewport/Containers/DisplayClusterViewport_RenderSettings.h"
 
@@ -34,7 +28,7 @@ FDisplayClusterMediaCaptureViewportBase::FDisplayClusterMediaCaptureViewportBase
 	UDisplayClusterMediaOutputSynchronizationPolicy* SyncPolicy
 )
 	: FDisplayClusterMediaCaptureBase(InMediaId, InClusterNodeId, InMediaOutput, SyncPolicy)
-	, ViewportId(InViewportId)
+	, ReferencedViewportId(InViewportId)
 {
 }
 
@@ -111,25 +105,6 @@ FIntPoint FDisplayClusterMediaCaptureViewportBase::GetViewportSize() const
 	return CaptureSize;
 }
 
-bool FDisplayClusterMediaCaptureViewportBase::GetCaptureSizeFromConfig(FIntPoint& OutSize) const
-{
-	if (const ADisplayClusterRootActor* const ActiveRootActor = IDisplayCluster::Get().GetGameMgr()->GetRootActor())
-	{
-		if (const UDisplayClusterConfigurationData* const ConfigData = ActiveRootActor->GetConfigData())
-		{
-			const FString& NodeId = GetClusterNodeId();
-			if (const UDisplayClusterConfigurationViewport* const ViewportCfg = ConfigData->GetViewport(NodeId, ViewportId))
-			{
-				const FIntRect ViewportRect = ViewportCfg->Region.ToRect();
-				OutSize = FIntPoint(ViewportRect.Width(), ViewportRect.Height());
-
-				return true;
-			}
-		}
-	}
-
-	return false;
-}
 
 bool FDisplayClusterMediaCaptureViewportBase::GetCaptureSizeFromGameProxy(FIntPoint& OutSize) const
 {
@@ -138,7 +113,7 @@ bool FDisplayClusterMediaCaptureViewportBase::GetCaptureSizeFromGameProxy(FIntPo
 	{
 		if (const IDisplayClusterViewportManager* const ViewportMgr = RenderMgr->GetViewportManager())
 		{
-			if (const IDisplayClusterViewport* const Viewport = ViewportMgr->FindViewport(ViewportId))
+			if (const IDisplayClusterViewport* const Viewport = ViewportMgr->FindViewport(ReferencedViewportId))
 			{
 				const TArray<FDisplayClusterViewport_Context>& Contexts = Viewport->GetContexts();
 				if (Contexts.Num() > 0)

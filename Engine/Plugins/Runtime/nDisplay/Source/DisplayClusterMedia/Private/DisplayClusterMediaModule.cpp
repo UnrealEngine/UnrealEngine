@@ -19,7 +19,8 @@
 
 #include "Capture/DisplayClusterMediaCaptureCameraFull.h"
 #include "Capture/DisplayClusterMediaCaptureCameraTile.h"
-#include "Capture/DisplayClusterMediaCaptureNode.h"
+#include "Capture/DisplayClusterMediaCaptureNodeFull.h"
+#include "Capture/DisplayClusterMediaCaptureNodeTile.h"
 #include "Capture/DisplayClusterMediaCaptureViewportFull.h"
 #include "Capture/DisplayClusterMediaCaptureViewportTile.h"
 #include "Input/DisplayClusterMediaInputCameraFull.h"
@@ -94,7 +95,8 @@ void FDisplayClusterMediaModule::InitializeMedia()
 		{
 			// Node backbuffer media setup
 			{
-				InitializeBackbufferOutput(ClusterNode, RootActorName, ClusterNodeId);
+				InitializeBackbufferFullFrameOutput(ClusterNode, RootActorName, ClusterNodeId);
+				InitializeBackbufferUniformTilesOutput(ClusterNode, RootActorName, ClusterNodeId);
 			}
 
 			// Viewports media setup
@@ -179,10 +181,8 @@ void FDisplayClusterMediaModule::StopMedia()
 	}
 }
 
-void FDisplayClusterMediaModule::InitializeBackbufferOutput(const UDisplayClusterConfigurationClusterNode* ClusterNode, const FString& RootActorName, const FString& ClusterNodeId)
+void FDisplayClusterMediaModule::InitializeBackbufferFullFrameOutput(const UDisplayClusterConfigurationClusterNode* ClusterNode, const FString& RootActorName, const FString& ClusterNodeId)
 {
-	checkSlow(ClusterNode);
-
 	if (IsValid(ClusterNode))
 	{
 		const FDisplayClusterConfigurationMediaNodeBackbuffer& MediaSettings = ClusterNode->MediaSettings;
@@ -201,7 +201,7 @@ void FDisplayClusterMediaModule::InitializeBackbufferOutput(const UDisplayCluste
 
 					UE_LOG(LogDisplayClusterMedia, Log, TEXT("Initializing backbuffer media capture [%u]: '%s'"), CaptureIdx, *MediaCaptureId);
 
-					TSharedPtr<FDisplayClusterMediaCaptureNode> NewNodeCapture = MakeShared<FDisplayClusterMediaCaptureNode>(
+					TSharedPtr<FDisplayClusterMediaCaptureNodeFull> NewNodeCapture = MakeShared<FDisplayClusterMediaCaptureNodeFull>(
 						MediaCaptureId,
 						ClusterNodeId,
 						MediaOutputItem.MediaOutput,
@@ -216,10 +216,58 @@ void FDisplayClusterMediaModule::InitializeBackbufferOutput(const UDisplayCluste
 	}
 }
 
+void FDisplayClusterMediaModule::InitializeBackbufferUniformTilesOutput(const UDisplayClusterConfigurationClusterNode* ClusterNode, const FString& RootActorName, const FString& ClusterNodeId)
+{
+	if (IsValid(ClusterNode))
+	{
+		const FDisplayClusterConfigurationMediaNodeBackbuffer& MediaSettings = ClusterNode->MediaSettings;
+
+		// Validate tile layout
+		const FIntPoint MaxLayout = FDisplayClusterMediaCaptureNodeTile::GetMaxTileLayout();
+		const bool bLayoutIsValid = DisplayClusterMediaHelpers::IsValidLayout(MediaSettings.TiledSplitLayout, MaxLayout);
+		if (!bLayoutIsValid)
+		{
+			UE_LOG(LogDisplayClusterMedia, Warning, TEXT("Invalid layout [%dx%d] was requested for backbuffer capture. Max layout is [%dx%d]."),
+				MediaSettings.TiledSplitLayout.X, MediaSettings.TiledSplitLayout.Y,
+				MaxLayout.X, MaxLayout.Y);
+
+			return;
+		}
+
+		if (MediaSettings.bEnable && bLayoutIsValid)
+		{
+			uint8 CaptureIdx = 0;
+			for (const FDisplayClusterConfigurationMediaUniformTileOutput& MediaOutputTile : MediaSettings.TiledMediaOutputs)
+			{
+				if (IsValid(MediaOutputTile.MediaOutput))
+				{
+					const FString MediaCaptureId = DisplayClusterMediaHelpers::MediaId::GenerateMediaId(
+						DisplayClusterMediaHelpers::MediaId::EMediaDeviceType::Output,
+						DisplayClusterMediaHelpers::MediaId::EMediaOwnerType::Backbuffer,
+						ClusterNodeId, RootActorName, FString(),
+						CaptureIdx, &MediaOutputTile.Position);
+
+					UE_LOG(LogDisplayClusterMedia, Log, TEXT("Initializing backbuffer media capture tile [%u]:'%d,%d': '%s'"),
+						CaptureIdx, MediaOutputTile.Position.X, MediaOutputTile.Position.Y, *MediaCaptureId);
+
+					TSharedPtr<FDisplayClusterMediaCaptureNodeTile> NewNodeCapture = MakeShared<FDisplayClusterMediaCaptureNodeTile>(
+						MediaCaptureId, ClusterNodeId,
+						MediaSettings.TiledSplitLayout,
+						MediaOutputTile.Position,
+						MediaOutputTile.MediaOutput,
+						MediaOutputTile.OutputSyncPolicy);
+
+					CaptureDevices.Emplace(MediaCaptureId, NewNodeCapture);
+				}
+
+				++CaptureIdx;
+			}
+		}
+	}
+}
+
 void FDisplayClusterMediaModule::InitializeViewportInput(const UDisplayClusterConfigurationViewport* Viewport, const FString& ViewportId, const FString& RootActorName, const FString& ClusterNodeId)
 {
-	checkSlow(Viewport);
-
 	if (IsValid(Viewport))
 	{
 		const FDisplayClusterConfigurationMediaViewport& MediaSettings = Viewport->RenderSettings.Media;
@@ -249,8 +297,6 @@ void FDisplayClusterMediaModule::InitializeViewportInput(const UDisplayClusterCo
 
 void FDisplayClusterMediaModule::InitializeViewportOutput(const UDisplayClusterConfigurationViewport* Viewport, const FString& ViewportId, const FString& RootActorName, const FString& ClusterNodeId)
 {
-	checkSlow(Viewport);
-
 	if (IsValid(Viewport))
 	{
 		const FDisplayClusterConfigurationMediaViewport& MediaSettings = Viewport->RenderSettings.Media;
@@ -285,8 +331,6 @@ void FDisplayClusterMediaModule::InitializeViewportOutput(const UDisplayClusterC
 
 void FDisplayClusterMediaModule::InitializeICVFXCameraFullFrameInput(const UDisplayClusterICVFXCameraComponent* ICVFXCameraComponent, const FString& RootActorName, const FString& ClusterNodeId)
 {
-	checkSlow(ICVFXCameraComponent);
-
 	if (IsValid(ICVFXCameraComponent))
 	{
 		const FDisplayClusterConfigurationMediaICVFX& MediaSettings = ICVFXCameraComponent->CameraSettings.RenderSettings.Media;
@@ -318,8 +362,6 @@ void FDisplayClusterMediaModule::InitializeICVFXCameraFullFrameInput(const UDisp
 
 void FDisplayClusterMediaModule::InitializeICVFXCameraFullFrameOutput(const UDisplayClusterICVFXCameraComponent* ICVFXCameraComponent, const FString& RootActorName, const FString& ClusterNodeId)
 {
-	checkSlow(ICVFXCameraComponent);
-
 	if (IsValid(ICVFXCameraComponent))
 	{
 		const FDisplayClusterConfigurationMediaICVFX& MediaSettings = ICVFXCameraComponent->CameraSettings.RenderSettings.Media;
@@ -360,8 +402,6 @@ void FDisplayClusterMediaModule::InitializeICVFXCameraFullFrameOutput(const UDis
 
 void FDisplayClusterMediaModule::InitializeICVFXCameraUniformTilesInput(const UDisplayClusterICVFXCameraComponent* ICVFXCameraComponent, const FString& RootActorName, const FString& ClusterNodeId)
 {
-	checkSlow(ICVFXCameraComponent);
-
 	if (IsValid(ICVFXCameraComponent))
 	{
 		const FDisplayClusterConfigurationMediaICVFX& MediaSettings = ICVFXCameraComponent->CameraSettings.RenderSettings.Media;
@@ -409,8 +449,6 @@ void FDisplayClusterMediaModule::InitializeICVFXCameraUniformTilesInput(const UD
 
 void FDisplayClusterMediaModule::InitializeICVFXCameraUniformTilesOutput(const UDisplayClusterICVFXCameraComponent* ICVFXCameraComponent, const FString& RootActorName, const FString& ClusterNodeId)
 {
-	checkSlow(ICVFXCameraComponent);
-
 	if (IsValid(ICVFXCameraComponent))
 	{
 		const FDisplayClusterConfigurationMediaICVFX& MediaSettings = ICVFXCameraComponent->CameraSettings.RenderSettings.Media;

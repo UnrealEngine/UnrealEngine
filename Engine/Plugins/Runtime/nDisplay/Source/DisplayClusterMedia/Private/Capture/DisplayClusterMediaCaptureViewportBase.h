@@ -41,14 +41,14 @@ public:
 	/** Returns viewport ID that is configured for capture */
 	const FString& GetViewportId() const
 	{
-		return ViewportId;
+		return ReferencedViewportId;
 	}
 
 	/** Returns texture size of a viewport assigned to capture (main thread) */
 	virtual FIntPoint GetCaptureSize() const override;
 
-	/** Provides default texture size from config */
-	virtual bool GetCaptureSizeFromConfig(FIntPoint& OutSize) const;
+	/** Ask children about capture size based on the configuration data */
+	virtual bool GetCaptureSizeFromConfig(FIntPoint& OutSize) const = 0;
 
 	/** Provides texture size from a game proxy (if available) */
 	bool GetCaptureSizeFromGameProxy(FIntPoint& OutSize) const;
@@ -80,5 +80,5 @@ private:
 private:
 
 	/** Viewport ID assigned to capture */
-	const FString ViewportId;
+	const FString ReferencedViewportId;
 };

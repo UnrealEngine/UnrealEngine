@@ -4,21 +4,22 @@
 
 #include "Capture/DisplayClusterMediaCaptureBase.h"
 
-#include "RHIResources.h"
-
 class FRHICommandListImmediate;
 class FViewport;
-class IDisplayClusterViewportManagerProxy;
+class UDisplayClusterMediaOutputSynchronizationPolicy;
+class UMediaOutput;
 
 
 /**
- * Node backbuffer media capture
+ * Node backbuffer media capture base class
  */
-class FDisplayClusterMediaCaptureNode
+class FDisplayClusterMediaCaptureNodeBase
 	: public FDisplayClusterMediaCaptureBase
 {
 public:
-	FDisplayClusterMediaCaptureNode(
+
+	/** Constructor */
+	FDisplayClusterMediaCaptureNodeBase(
 		const FString& MediaId,
 		const FString& ClusterNodeId,
 		UMediaOutput* MediaOutput,
@@ -26,6 +27,7 @@ public:
 	);
 
 public:
+
 	/** Start backbuffer capture */
 	virtual bool StartCapture() override;
 
@@ -33,10 +35,12 @@ public:
 	virtual void StopCapture() override;
 
 protected:
-	/** Returns backbuffer size */
-	virtual FIntPoint GetCaptureSize() const override;
+
+	/** PostBackbufferUpdated implementation on the children side */
+	virtual void ProcessPostBackbufferUpdated_RenderThread(FRHICommandListImmediate& RHICmdList, FViewport* Viewport) = 0;
 
 private:
-	/** PostBackbufferUpdated event handler */
+
+	/** Main PostBackbufferUpdated event handler. It's passed as virtual ProcessPostBackbufferUpdated_RenderThread call to the children. */
 	void OnPostBackbufferUpdated_RenderThread(FRHICommandListImmediate& RHICmdList, FViewport* Viewport);
 };

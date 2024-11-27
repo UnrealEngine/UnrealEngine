@@ -24,12 +24,6 @@ public:
 		UDisplayClusterMediaOutputSynchronizationPolicy* SyncPolicy
 	);
 
-public:
-
-	//~ Begin FDisplayClusterMediaCaptureViewport
-	virtual bool GetCaptureSizeFromConfig(FIntPoint& OutSize) const override;
-	//~ End FDisplayClusterMediaCaptureViewport
-
 protected:
 
 	/** Updates late OCIO state */

@@ -8,12 +8,12 @@
 #include "DisplayClusterConfigurationTypes_MediaSync.h"
 #include "DisplayClusterConfigurationTypes_Tile.h"
 
-#include "Render/Viewport/Containers/DisplayClusterViewport_TileSettings.h"
-
 #include "MediaPlayer.h"
 #include "MediaSource.h"
 #include "MediaTexture.h"
 #include "MediaOutput.h"
+
+#include "Render/Viewport/Containers/DisplayClusterViewport_TileSettings.h"
 
 #include "DisplayClusterConfigurationTypes_Media.generated.h"
 
@@ -61,84 +61,6 @@ public:
 	UPROPERTY(Instanced, EditAnywhere, BlueprintReadWrite, Category = "Media", meta = (DisplayName = "Capture Synchronization"))
 	TObjectPtr<UDisplayClusterMediaOutputSynchronizationPolicy> OutputSyncPolicy;
 };
-
-/*
- * Media settings for node backbuffer
- */
-USTRUCT(Blueprintable)
-struct DISPLAYCLUSTERCONFIGURATION_API FDisplayClusterConfigurationMediaNodeBackbuffer
-{
-	GENERATED_BODY()
-
-public:
-	/** Enable/disable media */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Media", meta = (DisplayName = "Enable Media"))
-	bool bEnable = false;
-
-	/** Media outputs to use */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Media")
-	TArray<FDisplayClusterConfigurationMediaOutput> MediaOutputs;
-
-public:
-
-	/** Returns true if at least one media output assigned */
-	bool IsMediaOutputAssigned() const;
-};
-
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-
-/*
- * Media settings for viewports
- */
-USTRUCT(Blueprintable)
-struct DISPLAYCLUSTERCONFIGURATION_API FDisplayClusterConfigurationMediaViewport
-{
-	GENERATED_BODY()
-
-public:
-	/** Enable/disable media */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Media", meta=(DisplayName="Enable Media"))
-	bool bEnable = false;
-
-	/** Media source to use */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Media")
-	FDisplayClusterConfigurationMediaInput MediaInput;
-
-	/** Media outputs to use */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Media")
-	TArray<FDisplayClusterConfigurationMediaOutput> MediaOutputs;
-
-public:
-	/** Returns true if a media source assigned */
-	bool IsMediaInputAssigned() const;
-
-	/** Returns true if at least one media output assigned */
-	bool IsMediaOutputAssigned() const;
-
-#if WITH_EDITORONLY_DATA
-
-protected:
-	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "This property has been deprecated"))
-	FString MediaSharingNode_DEPRECATED;
-
-public:
-	UE_DEPRECATED(5.3, "This property has been deprecated. Please refer new MediaInput property.")
-	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "This property has been deprecated. Please refer new MediaInput property."))
-	TObjectPtr<UMediaSource> MediaSource;
-
-	UE_DEPRECATED(5.3, "This property has been deprecated. Please refer new MediaOutputs property.")
-	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "This property has been deprecated. Please refer new MediaOutputs property."))
-	TObjectPtr<UMediaOutput> MediaOutput;
-
-	UE_DEPRECATED(5.3, "This property has been deprecated.")
-	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "This property has been deprecated."))
-	TObjectPtr<UDisplayClusterMediaOutputSynchronizationPolicy> OutputSyncPolicy;
-
-#endif // WITH_EDITORONLY_DATA
-};
-
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 
 /*
@@ -208,6 +130,10 @@ public:
 	/** Media output to use */
 	UPROPERTY(Instanced, EditAnywhere, BlueprintReadWrite, Category = "Media")
 	TObjectPtr<UMediaOutput> MediaOutput;
+
+	/** Media output synchronization policy */
+	UPROPERTY(Instanced, EditAnywhere, BlueprintReadWrite, Category = "Media", meta = (DisplayName = "Capture Synchronization"))
+	TObjectPtr<UDisplayClusterMediaOutputSynchronizationPolicy> OutputSyncPolicy;
 };
 
 
@@ -248,9 +174,97 @@ public:
 	TArray<FDisplayClusterConfigurationMediaUniformTileOutput> Tiles;
 
 	/** Media output synchronization policy */
-	UPROPERTY(Instanced, EditAnywhere, BlueprintReadWrite, Category = "Media", meta = (DisplayName = "Capture Synchronization"))
+	UE_DEPRECATED(5.6, "This property has been deprecated. Please refer new MediaOutputs property.")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "This property has been deprecated. Synchronization policy is bound to the actual media outputs."))
 	TObjectPtr<UDisplayClusterMediaOutputSynchronizationPolicy> OutputSyncPolicy;
 };
+
+
+/*
+ * Media settings for node backbuffer
+ */
+USTRUCT(Blueprintable)
+struct DISPLAYCLUSTERCONFIGURATION_API FDisplayClusterConfigurationMediaNodeBackbuffer
+{
+	GENERATED_BODY()
+
+public:
+	/** Enable/Disable Media */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Media", meta = (DisplayName = "Enable Media"))
+	bool bEnable = false;
+
+	/** Full-Frame Media Outputs */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Media")
+	TArray<FDisplayClusterConfigurationMediaOutput> MediaOutputs;
+
+	/** Split layout */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Media", meta = (ClampMin = 1, ClampMax = 4))
+	FIntPoint TiledSplitLayout = { 1, 1 };
+
+	/** Tile mapping. Maps tiles to media outputs. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Media")
+	TArray<FDisplayClusterConfigurationMediaUniformTileOutput> TiledMediaOutputs;
+
+public:
+
+	/** Returns true if at least one media output assigned */
+	bool IsMediaOutputAssigned() const;
+};
+
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+/*
+ * Media settings for viewports
+ */
+USTRUCT(Blueprintable)
+struct DISPLAYCLUSTERCONFIGURATION_API FDisplayClusterConfigurationMediaViewport
+{
+	GENERATED_BODY()
+
+public:
+	/** Enable/disable media */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Media", meta = (DisplayName = "Enable Media"))
+	bool bEnable = false;
+
+	/** Media source to use */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Media")
+	FDisplayClusterConfigurationMediaInput MediaInput;
+
+	/** Media outputs to use */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Media")
+	TArray<FDisplayClusterConfigurationMediaOutput> MediaOutputs;
+
+public:
+	/** Returns true if a media source assigned */
+	bool IsMediaInputAssigned() const;
+
+	/** Returns true if at least one media output assigned */
+	bool IsMediaOutputAssigned() const;
+
+#if WITH_EDITORONLY_DATA
+
+protected:
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "This property has been deprecated"))
+	FString MediaSharingNode_DEPRECATED;
+
+public:
+	UE_DEPRECATED(5.3, "This property has been deprecated. Please refer new MediaInput property.")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "This property has been deprecated. Please refer new MediaInput property."))
+	TObjectPtr<UMediaSource> MediaSource;
+
+	UE_DEPRECATED(5.3, "This property has been deprecated. Please refer new MediaOutputs property.")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "This property has been deprecated. Please refer new MediaOutputs property."))
+	TObjectPtr<UMediaOutput> MediaOutput;
+
+	UE_DEPRECATED(5.3, "This property has been deprecated.")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "This property has been deprecated."))
+	TObjectPtr<UDisplayClusterMediaOutputSynchronizationPolicy> OutputSyncPolicy;
+
+#endif // WITH_EDITORONLY_DATA
+};
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 
 /*

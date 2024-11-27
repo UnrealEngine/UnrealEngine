@@ -50,9 +50,12 @@ protected:
 
 private:
 
-	/** Backbuffer output initializer */
-	void InitializeBackbufferOutput(const UDisplayClusterConfigurationClusterNode* ClusterNode, const FString& RootActorName, const FString& ClusterNodeId);
-	
+	/** Backbuffer output initializer (full frame) */
+	void InitializeBackbufferFullFrameOutput(const UDisplayClusterConfigurationClusterNode* ClusterNode, const FString& RootActorName, const FString& ClusterNodeId);
+
+	/** Backbuffer output initializer (uniform tiles) */
+	void InitializeBackbufferUniformTilesOutput(const UDisplayClusterConfigurationClusterNode* ClusterNode, const FString& RootActorName, const FString& ClusterNodeId);
+
 	/** Viewport input initializer */
 	void InitializeViewportInput(const UDisplayClusterConfigurationViewport* Viewport, const FString& ViewportId, const FString& RootActorName, const FString& ClusterNodeId);
 

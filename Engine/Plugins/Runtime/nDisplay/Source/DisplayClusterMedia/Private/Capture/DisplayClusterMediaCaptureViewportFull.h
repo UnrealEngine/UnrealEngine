@@ -20,4 +20,9 @@ public:
 		UMediaOutput* MediaOutput,
 		UDisplayClusterMediaOutputSynchronizationPolicy* SyncPolicy
 	);
+
+public:
+
+	/** Provides default capture size from config */
+	virtual bool GetCaptureSizeFromConfig(FIntPoint& OutSize) const;
 };

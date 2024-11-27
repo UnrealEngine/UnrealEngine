@@ -20,4 +20,10 @@ public:
 		UMediaOutput* MediaOutput,
 		UDisplayClusterMediaOutputSynchronizationPolicy* SyncPolicy
 	);
+
+public:
+
+	//~ Begin FDisplayClusterMediaCaptureViewport
+	virtual bool GetCaptureSizeFromConfig(FIntPoint& OutSize) const override;
+	//~ End FDisplayClusterMediaCaptureViewport
 };
