@@ -320,15 +320,24 @@ FCustomizableObjectSaveDDRunnable::FCustomizableObjectSaveDDRunnable(const TShar
 		static_assert(TCanBulkSerialize<FMorphTargetVertexData>::Value);
 		TArray<FMorphTargetVertexData>& MorphVertexData = InModelResources.EditorOnlyMorphTargetReconstructionData;
 
-		PlatformData.MorphData.SetNum(MorphVertexData.Num() * sizeof(FMorphTargetVertexData));
-		FMemory::Memcpy(PlatformData.MorphData.GetData(), MorphVertexData.GetData(), PlatformData.MorphData.Num());
+		for (const TPair<int32, FRealTimeMorphStreamable>& MorphStreamable : InModelStreamables->RealTimeMorphStreamables)
+		{
+			PlatformData.MorphStreamableData.Set(
+					MorphStreamable.Key,
+					reinterpret_cast<uint8*>(MorphVertexData.GetData()) + MorphStreamable.Value.Block.Offset,
+					MorphStreamable.Value.Size);
+		}
 
-		// Cloth
 		static_assert(TCanBulkSerialize<FCustomizableObjectMeshToMeshVertData>::Value);
 		TArray<FCustomizableObjectMeshToMeshVertData>& ClothingVertexData = InModelResources.EditorOnlyClothingMeshToMeshVertData;
-
-		PlatformData.ClothingData.SetNum(ClothingVertexData.Num() * sizeof(FCustomizableObjectMeshToMeshVertData));
-		FMemory::Memcpy(PlatformData.ClothingData.GetData(), ClothingVertexData.GetData(), PlatformData.ClothingData.Num());
+		
+		for (const TPair<int32, FClothingStreamable>& ClothingStreamable : InModelStreamables->ClothingStreamables)
+		{
+			PlatformData.ClothingStreamableData.Set(
+					ClothingStreamable.Key,
+					reinterpret_cast<uint8*>(ClothingVertexData.GetData()) + ClothingStreamable.Value.Block.Offset,
+					ClothingStreamable.Value.Size);
+		}
 
 		if (Options.bIsCooking)
 		{
@@ -615,8 +624,8 @@ void FCustomizableObjectSaveDDRunnable::StoreCachedPlatformDataToDisk(bool& bSto
 		StreamableMemoryWriter->Flush();
 		StreamableMemoryWriter->Close();
 
-		PlatformData.MorphData.Empty();
-		PlatformData.ClothingData.Empty();
+		PlatformData.MorphStreamableData.Data.Empty();
+		PlatformData.ClothingStreamableData.Data.Empty();
 	}
 
 	// Serialize Model and ModelResources. Store after SerializeBulkDataFiles fixes the HashToStreamableFiles offsets.
