@@ -268,9 +268,10 @@ namespace HarmonixMetasound::Nodes::MusicTimestampToSeekTarget
 {
 	using namespace Metasound;
 
-	FNodeClassName GetClassName()
+	const FNodeClassName& GetClassName()
 	{
-		return { HarmonixNodeNamespace, TEXT("MusicTimestampToSeekTarget"), TEXT("") };
+		static const FNodeClassName ClassName { HarmonixNodeNamespace, TEXT("MusicTimestampToSeekTarget"), TEXT("") };
+		return ClassName;
 	}
 
 	int32 GetMajorVersion()

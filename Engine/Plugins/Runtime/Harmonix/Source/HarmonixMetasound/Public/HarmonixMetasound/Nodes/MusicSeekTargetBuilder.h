@@ -8,18 +8,18 @@
 
 namespace HarmonixMetasound::Nodes::BarBeatToSeekTarget
 {
-	HARMONIXMETASOUND_API Metasound::FNodeClassName GetClassName();
+	HARMONIXMETASOUND_API const Metasound::FNodeClassName& GetClassName();
 	HARMONIXMETASOUND_API int32 GetCurrentMajorVersion();
 	
 	namespace  Inputs
 	{
-		DECLARE_METASOUND_PARAM_EXTERN(Bar);
-		DECLARE_METASOUND_PARAM_EXTERN(Beat);
+		DECLARE_METASOUND_PARAM_ALIAS(Bar);
+		DECLARE_METASOUND_PARAM_ALIAS(Beat);
 	}
 
 	namespace Outputs
 	{
-		DECLARE_METASOUND_PARAM_EXTERN(SeekTarget);
+		DECLARE_METASOUND_PARAM_ALIAS(SeekTarget);
 	}
 }
 
@@ -35,7 +35,7 @@ namespace HarmonixMetasound::Nodes::MusicTimeStampToSeekTarget
 
 	namespace Outputs
 	{
-		DECLARE_METASOUND_PARAM_EXTERN(SeekTarget);
+		DECLARE_METASOUND_PARAM_ALIAS(SeekTarget);
 	}
 }
 
@@ -51,6 +51,6 @@ namespace HarmonixMetasound::Nodes::TimeMsToSeekTarget
 
 	namespace Outputs
 	{
-		DECLARE_METASOUND_PARAM_EXTERN(SeekTarget);
+		DECLARE_METASOUND_PARAM_ALIAS(SeekTarget);
 	}
 }
