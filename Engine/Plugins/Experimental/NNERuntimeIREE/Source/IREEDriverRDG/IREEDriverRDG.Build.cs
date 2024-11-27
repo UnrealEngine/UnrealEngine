@@ -20,9 +20,20 @@ public class IREEDriverRDG : ModuleRules
 				"Projects",
 				"RenderCore",
 				"RHI",
-				"IREEDriverRDGShaders" // TOTO remove
+				"NNERuntimeIREEShader"
 			}
 		);
+
+		if (Target.Type == TargetType.Editor)
+		{
+			PrivateDependencyModuleNames.AddRange(
+				new string[]
+				{
+					"Json",
+					"ShaderCompilerCommon"
+				}
+			);
+		}
 
 		if (Target.Platform == UnrealTargetPlatform.Win64)
 		{

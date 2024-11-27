@@ -5,12 +5,14 @@
 #ifdef WITH_IREE_DRIVER_RDG
 
 #include "IREEDriverRDGBuffer.h"
+#include "IREEDriverRDGExecutable.h"
 #include "IREEDriverRDGLog.h"
+#include "NNERuntimeIREEShader.h"
+#include "NNERuntimeIREEShaderShared.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
 
-
-#include "IREEDriverRDGShadersAddCrossCS.h"
+#include "ShaderParameterMetadataBuilder.h"
 
 DECLARE_GPU_STAT_NAMED(FCommandBufferDispatch, TEXT("CommandBuffer.Dispatch"));
 namespace UE::IREE::HAL::RDG
@@ -69,7 +71,7 @@ public:
 
 	iree_status_t Dispatch(iree_hal_executable_t* Executable, int32 EntryPoint, uint32 WorkgroupX, uint32 WorkgroupY, uint32 WorkgroupZ)
 	{
-		using namespace UE::IREEDriverRDGShaders::Internal;
+		// using namespace UE::IREEDriverRDGShaders::Internal;
 
 		iree_hal_allocator_t* DeviceAllocator = iree_hal_device_allocator(Device);
 		FRDGBuilder& GraphBuilder = DeviceAllocatorGetGraphBuilder(DeviceAllocator); // TODO 
@@ -88,13 +90,37 @@ public:
 			AddCopyBufferPass(GraphBuilder, ACopy, RecordedBindings[0].Buffer);
 			AddCopyBufferPass(GraphBuilder, BCopy, RecordedBindings[1].Buffer);
 
-			FAddCrossCS::FParameters *ShaderParameters = GraphBuilder.AllocParameters<FAddCrossCS::FParameters>();
-			ShaderParameters->_resource_var_0_0_ = GraphBuilder.CreateUAV(ACopy);
-			ShaderParameters->_resource_var_0_1_ = GraphBuilder.CreateUAV(BCopy);
-			ShaderParameters->_resource_var_0_2_ = GraphBuilder.CreateUAV(ResultCopy);
+			const FNNERuntimeIREEResource& KernelResource = ExecutableGetResource(Executable);
+			TShaderRef<FNNERuntimeIREEShader> Shader = KernelResource.GetShader(0);
+			check(Shader.IsValid());
 
-			FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
-			TShaderMapRef<FAddCrossCS> Shader(GlobalShaderMap);
+			FShaderParametersMetadata* ShaderParameterMetadata = nullptr;
+			{
+				FShaderParametersMetadataBuilder Builder;
+				Builder.AddRDGBufferUAV(TEXT("_resource_var_0_0_"), TEXT("RWByteAddressBuffer"));
+				Builder.AddRDGBufferUAV(TEXT("_resource_var_0_1_"), TEXT("RWByteAddressBuffer"));
+				Builder.AddRDGBufferUAV(TEXT("_resource_var_0_2_"), TEXT("RWByteAddressBuffer"));
+
+				ShaderParameterMetadata = Builder.Build(FShaderParametersMetadata::EUseCase::ShaderParameterStruct, TEXT("iree_add_parameters"));
+			}
+
+			FNNERuntimeIREEShader::FParameters *ShaderParameters = GraphBuilder.AllocParameters<FNNERuntimeIREEShader::FParameters>(ShaderParameterMetadata);
+			{
+				uint8* ShaderParameterDataPtr = (uint8*)ShaderParameters;
+				const TArray<FShaderParametersMetadata::FMember> &Members = ShaderParameterMetadata->GetMembers();
+				{
+					FRDGBufferUAVRef* ElementPtr = (FRDGBufferUAVRef*)(ShaderParameterDataPtr + Members[0].GetOffset());
+					*ElementPtr = GraphBuilder.CreateUAV(ACopy);
+				}
+				{
+					FRDGBufferUAVRef* ElementPtr = (FRDGBufferUAVRef*)(ShaderParameterDataPtr + Members[1].GetOffset());
+					*ElementPtr = GraphBuilder.CreateUAV(BCopy);
+				}
+				{
+					FRDGBufferUAVRef* ElementPtr = (FRDGBufferUAVRef*)(ShaderParameterDataPtr + Members[2].GetOffset());
+					*ElementPtr = GraphBuilder.CreateUAV(ResultCopy);
+				}
+			}
 
 			RDG_EVENT_SCOPE_STAT(GraphBuilder, FCommandBufferDispatch, "CommandBuffer.Dispatch");
 			RDG_GPU_STAT_SCOPE(GraphBuilder, FCommandBufferDispatch);
@@ -104,6 +130,7 @@ public:
 				RDG_EVENT_NAME("CommandBuffer.Dispatch"),
 				ERDGPassFlags::Compute | ERDGPassFlags::NeverCull,
 				Shader,
+				ShaderParameterMetadata,
 				ShaderParameters,
 				FIntVector(WorkgroupX, WorkgroupY, WorkgroupZ));
 

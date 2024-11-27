@@ -21,7 +21,7 @@ namespace Private
 class FDevice
 {
 public:
-	static iree_status_t Create(iree_allocator_t HostAllocator, iree_hal_device_t** OutDevice)
+	static iree_status_t Create(iree_allocator_t HostAllocator, const FString& BasePath, iree_hal_device_t** OutDevice)
 	{
 		check(OutDevice);
 		UE_LOG(LogIREEDriverRDG, Display, TEXT("%s"), StringCast<TCHAR>(__FUNCTION__).Get());
@@ -38,13 +38,10 @@ public:
 			return Status;
 		}
 
+		Device->BasePath = BasePath;
+
 		*OutDevice = (iree_hal_device_t*)Device;
 		return Status;
-	}
-
-	iree_allocator_t GetHostAllocator()
-	{
-		return HostAllocator;
 	}
 
 private:
@@ -167,7 +164,7 @@ private:
 		UE_LOG(LogIREEDriverRDG, Display, TEXT("%s"), StringCast<TCHAR>(__FUNCTION__).Get());
 
 		FDevice* Device = Cast(BaseDevice);
-		return NoOpExecutableCacheCreate(Device->HostAllocator, OutExecutableCache);
+		return NoOpExecutableCacheCreate(Device->HostAllocator, Device->GetBasePath(), OutExecutableCache);
 	}
 
 	static iree_status_t ImportFile(iree_hal_device_t* BaseDevice,
@@ -307,12 +304,23 @@ private:
 		return iree_make_status(IREE_STATUS_UNIMPLEMENTED, __FUNCTION__);
 	}
 
+	iree_allocator_t GetHostAllocator() const
+	{
+		return HostAllocator;
+	}
+
+	FString GetBasePath() const
+	{
+		return BasePath;
+	}
+
 	static const iree_hal_device_vtable_t VTable;
 
 	iree_hal_resource_t Resource;
 	iree_allocator_t HostAllocator;
 	iree_hal_allocator_t* DeviceAllocator;
 	iree_hal_channel_provider_t* ChannelProvider;
+	FString BasePath;
 };
 
 const iree_hal_device_vtable_t FDevice::VTable =
@@ -348,9 +356,9 @@ const iree_hal_device_vtable_t FDevice::VTable =
 
 } // namespace Private
 
-iree_status_t DeviceCreate(iree_allocator_t HostAllocator, iree_hal_device_t** OutDevice)
+iree_status_t DeviceCreate(iree_allocator_t HostAllocator, const FString& BasePath, iree_hal_device_t** OutDevice)
 {
-	return Private::FDevice::Create(HostAllocator, OutDevice);
+	return Private::FDevice::Create(HostAllocator, BasePath, OutDevice);
 }
 
 } // UE::IREE

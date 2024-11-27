@@ -19,10 +19,11 @@ THIRD_PARTY_INCLUDES_END
 #endif // PLATFORM_MICROSOFT
 
 #include "RenderGraphFwd.h"
+
 namespace UE::IREE::HAL::RDG
 {
 
-IREEDRIVERRDG_API iree_status_t DeviceCreate(iree_allocator_t HostAllocator, iree_hal_device_t** OutDevice);
+IREEDRIVERRDG_API iree_status_t DeviceCreate(iree_allocator_t HostAllocator, const FString& BasePath, iree_hal_device_t** OutDevice);
 
 IREEDRIVERRDG_API iree_status_t BufferWrap(iree_allocator_t HostAllocator, iree_hal_allocator_t* DeviceAllocator, FRDGBuffer* InBuffer, iree_hal_buffer_t** OutBuffer);
 

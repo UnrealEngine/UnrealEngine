@@ -1019,7 +1019,7 @@ namespace UE::NNERuntimeIREE
 					iree_hal_device_release(Device);
 				}
 
-				static TSharedPtr<FDevice> Make()
+				static TSharedPtr<FDevice> Make(const FString& BasePath)
 				{
 					TSharedPtr<UE::NNERuntimeIREE::Private::FInstance> Instance = UE::NNERuntimeIREE::Private::FInstance::GetInstance();
 					if (!Instance.IsValid())
@@ -1028,7 +1028,7 @@ namespace UE::NNERuntimeIREE
 					}
 
 					iree_hal_device_t* Device = nullptr;
-					iree_status_t Status = IREE::HAL::RDG::DeviceCreate(iree_allocator_system(), &Device);
+					iree_status_t Status = IREE::HAL::RDG::DeviceCreate(iree_allocator_system(), BasePath, &Device);
 					if (!iree_status_is_ok(Status))
 					{
 						UE_LOG(LogNNERuntimeIREE, Error, TEXT("Could not create IREE RDG device!"));
@@ -1415,7 +1415,7 @@ namespace UE::NNERuntimeIREE
 			check(!InVmfbFileName.IsEmpty());
 			check(!InModuleMetaData.FunctionMetaData.IsEmpty());
 
-			TSharedPtr<Private::FDevice> Device = Private::FDevice::Make();
+			TSharedPtr<Private::FDevice> Device = Private::FDevice::Make(InDirPath);
 			if (!Device.IsValid())
 			{
 				return {};

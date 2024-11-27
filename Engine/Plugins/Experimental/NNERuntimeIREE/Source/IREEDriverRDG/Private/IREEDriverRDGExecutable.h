@@ -6,10 +6,14 @@
 
 #include "IREEDriverRDG.h"
 
+class FNNERuntimeIREEResource;
+
 namespace UE::IREE::HAL::RDG
 {
 
-iree_status_t ExecutableCreate(iree_allocator_t HostAllocator, iree_hal_executable_t** OutExecutable);
+iree_status_t ExecutableCreate(iree_allocator_t HostAllocator, const FString& BasePath, const iree_hal_executable_params_t* ExecutableParams, iree_hal_executable_t** OutExecutable);
+
+const FNNERuntimeIREEResource& ExecutableGetResource(iree_hal_executable_t* Executable);
 
 } // UE::IREE
 

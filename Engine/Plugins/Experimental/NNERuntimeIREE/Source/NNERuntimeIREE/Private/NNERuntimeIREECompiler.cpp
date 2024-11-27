@@ -352,67 +352,6 @@ namespace UE::NNERuntimeIREE
 
 			return bResult;
 		}
-		
-		bool FCompiler::CompileMlirRDG(TConstArrayView<uint8> InFileData, const FString& InModelName, const FString& InOutputDir, FNNERuntimeIREECompilerResultCPU& OutCompilerResult, UNNERuntimeIREEModuleMetaData& ModuleMetaData)
-		{
-			using namespace Private;
-
-			{
-				SCOPED_NAMED_EVENT_TEXT("Metadata", FColor::Magenta);
-
-				FString FileDataString = "";
-				FileDataString.AppendChars((char*)InFileData.GetData(), InFileData.Num());
-				ModuleMetaData.ParseFromString(FileDataString);
-			}
-
-			IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
-
-			FString InputFilePath = FPaths::Combine(InOutputDir, InModelName) + ".mlir";
-			if (!PlatformFile.FileExists(*InputFilePath))
-			{
-				SCOPED_NAMED_EVENT_TEXT("InputFile", FColor::Magenta);
-
-				FFileHelper::SaveArrayToFile(InFileData, *InputFilePath);
-			}
-
-			bool bResult = true;
-			for (int32 i = 0; i < BuildTargets.Num(); i++)
-			{
-				FString IntermediateDirPath = FPaths::Combine(InOutputDir, BuildTargets[i].Architecture);
-				PlatformFile.CreateDirectoryTree(*IntermediateDirPath);
-				FString IntermediateFilePathNoExt = FPaths::Combine(IntermediateDirPath, InModelName);
-				FString VmfbFilePath = IntermediateFilePathNoExt + ".vmfb";
-
-				FString CompilerArguments = TEXT("--iree-hal-target-backends=vulkan-spirv -o ${VMFB_PATH} ${INPUT_PATH}");
-				CompilerArguments.ReplaceInline(*FString("${VMFB_PATH}"), *(FString("\"") + VmfbFilePath + "\""));
-				CompilerArguments.ReplaceInline(*FString("${INPUT_PATH}"), *(FString("\"") + InputFilePath + "\""));
-
-				RunCommand(CompilerCommand, CompilerArguments, IntermediateFilePathNoExt + "_compile-log.txt");
-
-				if (!PlatformFile.FileExists(*VmfbFilePath))
-				{
-					UE_LOG(LogNNERuntimeIREE, Warning, TEXT("UNNERuntimeIREERdg failed to compile the model \"%s\" using the command:"), *InputFilePath);
-					UE_LOG(LogNNERuntimeIREE, Warning, TEXT("\"%s\" %s"), *CompilerCommand, *CompilerArguments);
-					bResult = false;
-					continue;
-				}
-
-				FNNERuntimeIREEArchitectureInfoCPU ArchitectureInfo;
-				ArchitectureInfo.Architecture = BuildTargets[i].Architecture;
-				ArchitectureInfo.RelativeDirPath = BuildTargets[i].Architecture;
-				ArchitectureInfo.VmfbFileName = InModelName + ".vmfb";
-				OutCompilerResult.ArchitectureInfos.Add(MoveTemp(ArchitectureInfo));
-			}
-
-			bResult &= !OutCompilerResult.ArchitectureInfos.IsEmpty();
-			
-			if (!bResult)
-			{
-				OutCompilerResult.ArchitectureInfos.Empty();
-			}
-			
-			return bResult;
-		}
 	} // CPU
 } // UE::NNERuntimeIREE
 
