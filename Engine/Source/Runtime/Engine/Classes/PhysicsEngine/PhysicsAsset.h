@@ -188,6 +188,10 @@ class UPhysicsAsset : public UObject, public IInterface_PreviewMeshProvider
 	UPROPERTY(EditAnywhere, Category = Profiles, meta=(DisableCopyPaste))
 	TArray<FName> ConstraintProfiles;
 
+	/** A set of flags for each physics body. Used to store persistent per body editor data. */
+	UPROPERTY()
+	TArray<int32> EditorBodyFlags;
+
 	UPROPERTY(transient)
 	FName CurrentPhysicalAnimationProfileName;
 

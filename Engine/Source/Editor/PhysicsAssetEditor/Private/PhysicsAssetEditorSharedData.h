@@ -30,25 +30,6 @@ struct FScopedBulkSelection
 	TSharedPtr<FPhysicsAssetEditorSharedData> SharedData;
 };
 
-// BodyData
-//
-// A structure to keep track of editor only per physics body settings.
-//
-struct FBodyData
-{
-public:
-	FBodyData();
-
-	bool IsCoMAxisFixedInComponentSpace(const EAxis::Type InAxis) const;
-	void SetCoMAxisFixedInComponentSpace(const EAxis::Type InAxis, const bool bValue);
-
-private:
-	int32 GetBitFlag(const EAxis::Type InAxis) const;
-
-	int32 CoMAxisFixedInComponentSpaceFlags;
-};
-
-
 /*-----------------------------------------------------------------------------
    FPhysicsAssetEditorSharedData
 -----------------------------------------------------------------------------*/
@@ -390,9 +371,6 @@ public:
 	/** Bone info */
 	TArray<FBoneVertInfo> DominantWeightBoneInfos;
 	TArray<FBoneVertInfo> AnyWeightBoneInfos;
-
-	/** Editor only data for each physics body. */
-	TArray<FBodyData> EditorBodyData;
 
 	TArray<FSelection> SelectedBodies;
 

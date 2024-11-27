@@ -53,6 +53,8 @@ namespace SharedDataConstants
 	const FString BodyType = TEXT("SkeletalBodySetup");
 }
 
+// File Scope Utility Functions //
+
 bool SetSelected(TArray<FPhysicsAssetEditorSharedData::FSelection>& SelectedElements, const TArray<FPhysicsAssetEditorSharedData::FSelection>& DeltaElements, const bool bSelected)
 {
 	if (DeltaElements.Num() == 0)
@@ -91,6 +93,14 @@ bool SetSelected(TArray<FPhysicsAssetEditorSharedData::FSelection>& SelectedElem
 	return SetSelected(SelectedElements, DeltaElements, bSelected);
 }
 
+/** Returns the Editor Body Flag bit mask that indicates if the supplied axis has been fixed in component space */
+int32 FindCoMAxisEditorBodyFlag(const EAxis::Type InAxis)
+{
+	return int32(1) << (InAxis - EAxis::X); // Ensure that X axis is represented by bit 0.
+}
+
+// class FScopedBulkSelection //
+
 FScopedBulkSelection::FScopedBulkSelection(TSharedPtr<FPhysicsAssetEditorSharedData> InSharedData)
 	: SharedData(InSharedData)
 {
@@ -102,28 +112,6 @@ FScopedBulkSelection::~FScopedBulkSelection()
 	SharedData->bSuspendSelectionBroadcast = false;
 	SharedData->BroadcastSelectionChanged();
 }
-
-// struct FBodyData //
-
-FBodyData::FBodyData()
-: CoMAxisFixedInComponentSpaceFlags(0)
-{}
-
-bool FBodyData::IsCoMAxisFixedInComponentSpace(const EAxis::Type InAxis) const
-{
-	return CoMAxisFixedInComponentSpaceFlags & GetBitFlag(InAxis);
-}
-
-void FBodyData::SetCoMAxisFixedInComponentSpace(const EAxis::Type InAxis, const bool bValue)
-{
-	CoMAxisFixedInComponentSpaceFlags = (bValue) ? CoMAxisFixedInComponentSpaceFlags | GetBitFlag(InAxis) : CoMAxisFixedInComponentSpaceFlags & ~GetBitFlag(InAxis);
-}
-
-int32 FBodyData::GetBitFlag(const EAxis::Type InAxis) const
-{
-	return int32(1) << InAxis;
-}
-
 
 // class FPhysicsAssetEditorSharedData //
 
@@ -244,7 +232,7 @@ void FPhysicsAssetEditorSharedData::Initialize(const TSharedRef<IPersonaPreviewS
 		}
 	}
 
-	EditorBodyData.SetNum(PhysicsAsset->SkeletalBodySetups.Num(), EAllowShrinking::Yes);
+	PhysicsAsset->EditorBodyFlags.SetNum(PhysicsAsset->SkeletalBodySetups.Num(), EAllowShrinking::Yes);
 
 	// Support undo/redo
 	PhysicsAsset->SetFlags(RF_Transactional);
@@ -399,9 +387,9 @@ FVector FPhysicsAssetEditorSharedData::GetCOMRenderPosition(const int32 BodyInde
 
 bool FPhysicsAssetEditorSharedData::IsCoMAxisFixedInComponentSpace(const int32 BodyIndex, const EAxis::Type InAxis) const
 {
-	if (EditorBodyData.IsValidIndex(BodyIndex))
+	if (PhysicsAsset && PhysicsAsset->EditorBodyFlags.IsValidIndex(BodyIndex))
 	{
-		return EditorBodyData[BodyIndex].IsCoMAxisFixedInComponentSpace(InAxis);
+		return PhysicsAsset->EditorBodyFlags[BodyIndex] & FindCoMAxisEditorBodyFlag(InAxis);
 	}
 
 	return false;
@@ -409,9 +397,10 @@ bool FPhysicsAssetEditorSharedData::IsCoMAxisFixedInComponentSpace(const int32 B
 
 void FPhysicsAssetEditorSharedData::SetCoMAxisFixedInComponentSpace(const int32 BodyIndex, const EAxis::Type InAxis, const bool bValue)
 {
-	if (EditorBodyData.IsValidIndex(BodyIndex))
+	if (PhysicsAsset && PhysicsAsset->EditorBodyFlags.IsValidIndex(BodyIndex))
 	{
-		return EditorBodyData[BodyIndex].SetCoMAxisFixedInComponentSpace(InAxis, bValue);
+		int32& BodyFlags = PhysicsAsset->EditorBodyFlags[BodyIndex];
+		BodyFlags = (bValue) ? BodyFlags | FindCoMAxisEditorBodyFlag(InAxis) : BodyFlags & ~FindCoMAxisEditorBodyFlag(InAxis);
 	}
 }
 
