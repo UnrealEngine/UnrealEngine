@@ -1996,13 +1996,13 @@ void UMetasoundEditorGraphVariable::UpdateFrontendDefaultLiteral(bool bPostTrans
 	using namespace Metasound::Frontend;
 	using namespace Metasound::VariableNames;
 
-	if (!ensure(Literal))
+	if (!Literal)
 	{
 		return;
 	}
 
 	const FMetasoundFrontendVariable* Variable = GetFrontendVariable();
-	if (!ensure(Variable))
+	if (!Variable)
 	{
 		return;
 	}

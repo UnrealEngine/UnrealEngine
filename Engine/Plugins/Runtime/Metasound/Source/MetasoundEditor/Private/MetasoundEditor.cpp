@@ -3073,14 +3073,9 @@ namespace Metasound
 						{
 							Builder->RemoveGraphOutput(MemberName, Result);
 						}
-						// TODO: Move to builder API
 						else if (UMetasoundEditorGraphVariable* Variable = Cast<UMetasoundEditorGraphVariable>(GraphMember))
 						{
-							const FGuid VariableID = Variable->GetVariableID();
-							if (VariableID.IsValid())
-							{
-								Builder->RemoveGraphVariable(MemberName, Result);
-							}
+							Builder->RemoveGraphVariable(MemberName, Result);
 						}
 						ensure(Result == EMetaSoundBuilderResult::Succeeded);
 					}

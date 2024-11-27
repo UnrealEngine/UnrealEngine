@@ -4262,14 +4262,14 @@ bool FMetaSoundFrontendDocumentBuilder::RemoveGraphVariable(FName VariableName, 
 		RemoveNode(Variable->VariableNodeID);
 		RemoveNode(Variable->MutatorNodeID);
 
-		// Copy ids as node removal will update variable node IDs
+		// Copy ids as node removal will update AccessorNodeIDs array on FrontendVariable internally to RemoveNode call
 		TArray<FGuid> AccessorNodeIDs = Variable->AccessorNodeIDs;
 		for (const FGuid& NodeID : AccessorNodeIDs)
 		{
 			RemoveNode(NodeID, InPageID);
 		}
 
-		// Copy ids as node removal will update variable node IDs
+		// Copy ids as node removal will update DeferredAccessorNodeIDs array on FrontendVariable internally to RemoveNode call
 		TArray<FGuid> DeferredAccessorNodeIDs = Variable->DeferredAccessorNodeIDs;
 		for (const FGuid& NodeID : DeferredAccessorNodeIDs)
 		{
@@ -4279,18 +4279,21 @@ bool FMetaSoundFrontendDocumentBuilder::RemoveGraphVariable(FName VariableName, 
 		FMetasoundFrontendDocument& Document = GetDocumentChecked();
 		FMetasoundFrontendGraph& Graph = Document.RootGraph.FindGraphChecked(InPageID ? *InPageID : BuildPageID);
 
-#if WITH_EDITOR
-		Document.Metadata.ModifyContext.AddMemberIDModified(Variable->ID);
-#endif // WITH_EDITOR
-
-		auto IsVariableWithID = [&Variable](const FMetasoundFrontendVariable& InVariable)
+		// VariableID must be cached to avoid being mutated when variable
+		// is ultimately removed in the RemoveAllSwap below.
+		const FGuid VariableID = Variable->ID;
+		auto IsVariableWithID = [VariableID](const FMetasoundFrontendVariable& InVariable)
 		{
-			return InVariable.ID == Variable->ID;
+			return InVariable.ID == VariableID;
 		};
 		Graph.Variables.RemoveAllSwap(IsVariableWithID);
 
 		// Clean-up/remove variable dependencies that may or may no longer be referenced.
 		RemoveUnusedDependencies();
+
+#if WITH_EDITOR
+		Document.Metadata.ModifyContext.AddMemberIDModified(VariableID);
+#endif // WITH_EDITOR
 		return true;
 	}
 
