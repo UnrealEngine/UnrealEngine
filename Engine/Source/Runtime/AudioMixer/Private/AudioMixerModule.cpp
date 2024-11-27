@@ -10,6 +10,7 @@ public:
 	virtual void StartupModule() override
 	{
 		FModuleManager::Get().LoadModuleChecked(TEXT("AudioMixerCore"));
+		FModuleManager::Get().LoadModuleChecked(TEXT("MusicEnvironment"));
 		FModuleManager::Get().LoadModuleChecked(TEXT("SignalProcessing"));
 	}
 };

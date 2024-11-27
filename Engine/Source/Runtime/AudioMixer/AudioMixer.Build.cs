@@ -32,6 +32,7 @@ namespace UnrealBuildTool.Rules
 					"AudioExtensions",
 					"AudioLinkCore",
 					"HeadMountedDisplay",
+					"MusicEnvironment",
 					"TraceLog"
 				}
 			);

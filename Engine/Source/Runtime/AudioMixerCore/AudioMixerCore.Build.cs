@@ -13,7 +13,7 @@ namespace UnrealBuildTool.Rules
                 {
                     "Core",
 					"SignalProcessing",
-					"TraceLog"
+	                "TraceLog"
                 }
 			);
 		}
