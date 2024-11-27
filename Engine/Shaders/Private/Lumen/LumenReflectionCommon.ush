@@ -294,7 +294,7 @@ bool NeedRayTracedReflections(float InRoughness, const FLumenMaterialData In)
 
 	if (ReflectionPass == 0)
 	{
-		bNeedReflections = IsValid(In) && (LumenCombineReflectionsAlpha(InRoughness, HasBackfaceDiffuse(In)) > 0.0f || IsClearCoat(In));
+		bNeedReflections = IsValid(In) && NeedsLumenReflections(InRoughness, In.TopLayerRoughness, HasBackfaceDiffuse(In), IsClearCoat(In));
 	}
 	else if (ReflectionPass == 1)
 	{
