@@ -109,6 +109,8 @@ namespace Verse
 
 // This is used as a special PC to get the interpreter to break out of its loop.
 FOpErr StopInterpreterSentry;
+// This is used as a special PC to get the interpreter to throw a runtime error from the watchdog.
+FOpErr ThrowRuntimeErrorSentry;
 
 namespace
 {
@@ -470,6 +472,12 @@ class FInterpreter
 		if (State.PC == &StopInterpreterSentry)
 		{
 			UE_LOG(LogVerseVM, Display, TEXT("StoppingExecution, encountered StopInterpreterSentry"));
+			return;
+		}
+
+		if (State.PC == &ThrowRuntimeErrorSentry)
+		{
+			UE_LOG(LogVerseVM, Display, TEXT("StoppingExecution, encountered ThrowRuntimeErrorSentry"));
 			return;
 		}
 
@@ -2284,6 +2292,27 @@ class FInterpreter
 		return {FOpResult::Return};
 	}
 
+	FORCENOINLINE void HandleHandshakeSlowpath()
+	{
+		if (Context.IsRuntimeErrorRequested())
+		{
+			Context.ClearRuntimeErrorRequest();
+			State.PC = &ThrowRuntimeErrorSentry;
+			return;
+		}
+
+		if (FDebugger* Debugger = GetDebugger(); Debugger && State.PC != &StopInterpreterSentry)
+		{
+			Debugger->Notify(Context, *State.PC, *State.Frame, *Task);
+		}
+
+		if (FSamplingProfiler* SamplingProfiler = GetSamplingProfiler())
+		{
+			SamplingProfiler->ProcedureToSample = State.Frame->Procedure.Get();
+			SamplingProfiler->PCToSample = State.PC;
+		}
+	}
+
 #define DECLARE_COMPARISON_OP_IMPL(OpName)                              \
 	template <typename OpType>                                          \
 	FOpResult OpName##Impl(OpType& Op)                                  \
@@ -2437,33 +2466,9 @@ class FInterpreter
 				State.PC = NextPC;
 			};
 
-			{
-				bool bRuntimeError = false;
-				Context.CheckForHandshake([&] {
-					if (Context.IsRuntimeErrorRequested())
-					{
-						bRuntimeError = true;
-						Context.ClearRuntimeErrorRequest();
-						return;
-					}
-
-					if (FDebugger* Debugger = GetDebugger(); Debugger && State.PC != &StopInterpreterSentry)
-					{
-						Debugger->Notify(Context, *State.PC, *State.Frame, *Task);
-					}
-
-					if (FSamplingProfiler* SamplingProfiler = GetSamplingProfiler())
-					{
-						SamplingProfiler->ProcedureToSample = State.Frame->Procedure.Get();
-						SamplingProfiler->PCToSample = State.PC;
-					}
-				});
-				if (bRuntimeError)
-				{
-					RAISE_RUNTIME_ERROR_CODE(Context, ERuntimeDiagnostic::ErrRuntime_Internal);
-					return FOpResult::Error;
-				}
-			}
+			Context.CheckForHandshake([&] {
+				HandleHandshakeSlowpath();
+			});
 
 			switch (State.PC->Opcode)
 			{
@@ -2524,7 +2529,7 @@ class FInterpreter
 						return FOpResult::Return;
 					}
 
-					RAISE_RUNTIME_ERROR_CODE(Context, ERuntimeDiagnostic::ErrRuntime_ErrorRequested);
+					RAISE_RUNTIME_ERROR_CODE(Context, ERuntimeDiagnostic::ErrRuntime_Internal);
 					return FOpResult::Error;
 				}
 				END_OP_CASE()
