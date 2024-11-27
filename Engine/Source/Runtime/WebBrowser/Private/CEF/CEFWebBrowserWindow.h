@@ -366,7 +366,12 @@ private:
 	 * @param DirtyRects List of image areas that have been changed.
 	 * @param SharedHandle the handle for a D3D11 Texture2D that can be accessed via ID3D11Device using the OpenSharedResource method
 	 */
-	void OnAcceleratedPaint(CefRenderHandler::PaintElementType type, const CefRenderHandler::RectList& DirtyRects, void* SharedHandle);
+	void OnAcceleratedPaint(CefRenderHandler::PaintElementType type, const CefRenderHandler::RectList& DirtyRects,
+#if CEF_VERSION_MAJOR < 128
+		void* SharedHandle);
+#else
+		const CefAcceleratedPaintInfo& Info);
+#endif
 
 	/**
 	 * Called when cursor would change due to web browser interaction.
@@ -426,7 +431,14 @@ private:
 	/**
 	 * Handle showing the file select / upload dialogs
 	 */
-	bool OnFileDialog(CefDialogHandler::FileDialogMode Mode, const CefString& DialogTitle, const CefString& DefaultFilePath, const std::vector<CefString>& AcceptFilters, int SelectedAcceptFilter, CefRefPtr<CefFileDialogCallback> Callback);
+	bool OnFileDialog(CefDialogHandler::FileDialogMode Mode, const CefString& DialogTitle, const CefString& DefaultFilePath, const std::vector<CefString>& AcceptFilters,
+#if CEF_VERSION_MAJOR < 128
+		int SelectedAcceptFilter,
+#else
+		const std::vector<CefString>& AcceptExtensions,
+		const std::vector<CefString>& AcceptDescriptions,
+#endif
+		CefRefPtr<CefFileDialogCallback> Callback);
 
 	/**
 	 * Handle showing unload confirmation dialogs

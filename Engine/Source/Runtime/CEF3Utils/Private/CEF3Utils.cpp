@@ -9,15 +9,25 @@
 #include "HAL/FileManager.h"
 #include "Misc/OutputDeviceFile.h"
 #include "CEF3UtilsLog.h"
-#if WITH_CEF3 && PLATFORM_MAC
-#  include "include/wrapper/cef_library_loader.h"
-#  define CEF3_BIN_DIR TEXT("Binaries/ThirdParty/CEF3")
-#  define CEF3_FRAMEWORK_DIR CEF3_BIN_DIR TEXT("/Mac/Chromium Embedded Framework.framework")
-#  define CEF3_FRAMEWORK_EXE CEF3_FRAMEWORK_DIR TEXT("/Chromium Embedded Framework")
 
-#  define CEF3_BUNDLE_DIR TEXT("../Frameworks/Chromium Embedded Framework.framework")
-#  define CEF3_BUNDLE_EXE CEF3_BUNDLE_DIR TEXT("/Chromium Embedded Framework")
-#endif
+#if WITH_CEF3
+#  include "include/cef_version.h"
+#  if CEF3_USE_EXPERIMENTAL_VERSION
+#    define CEF_VERSION_DIR TEXT("/") TEXT(CEF_VERSION)
+#  else
+#    define CEF_VERSION_DIR TEXT("")
+#  endif
+
+#  if PLATFORM_MAC
+#    include "include/wrapper/cef_library_loader.h"
+#    define CEF3_BIN_DIR TEXT("Binaries/ThirdParty/CEF3/Mac")
+#    define CEF3_FRAMEWORK_DIR CEF3_BIN_DIR CEF_VERSION_DIR TEXT("/Chromium Embedded Framework.framework")
+#    define CEF3_FRAMEWORK_EXE CEF3_FRAMEWORK_DIR TEXT("/Chromium Embedded Framework")
+
+#    define CEF3_BUNDLE_DIR TEXT("../Frameworks/Chromium Embedded Framework.framework")
+#    define CEF3_BUNDLE_EXE CEF3_BUNDLE_DIR TEXT("/Chromium Embedded Framework")
+#  endif // PLATFORM_MAC
+#endif // WITH_CEF3
 
 DEFINE_LOG_CATEGORY(LogCEF3Utils);
 
@@ -60,9 +70,9 @@ namespace CEF3Utils
 	{
 #if PLATFORM_WINDOWS
 	#if PLATFORM_64BITS
-		DllPath = FPaths::Combine(*FPaths::EngineDir(), TEXT("Binaries/ThirdParty/CEF3/Win64"));
+		DllPath = FPaths::Combine(*FPaths::EngineDir(), TEXT("Binaries/ThirdParty/CEF3/Win64"), CEF_VERSION_DIR);
 	#else
-		DllPath = FPaths::Combine(*FPaths::EngineDir(), TEXT("Binaries/ThirdParty/CEF3/Win32"));
+		DllPath = FPaths::Combine(*FPaths::EngineDir(), TEXT("Binaries/ThirdParty/CEF3/Win32"), CEF_VERSION_DIR);
 	#endif
 
 		FPlatformProcess::PushDllDirectory(*DllPath);

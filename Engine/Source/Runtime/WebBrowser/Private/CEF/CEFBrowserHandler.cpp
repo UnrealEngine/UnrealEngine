@@ -238,7 +238,11 @@ bool FCEFBrowserHandler::OnCertificateError(CefRefPtr<CefBrowser> Browser,
 	cef_errorcode_t CertError,
 	const CefString &RequestUrl,
 	CefRefPtr<CefSSLInfo> SslInfo,
+#if CEF_VERSION_MAJOR < 128
 	CefRefPtr<CefRequestCallback> Callback)
+#else
+	CefRefPtr<CefCallback> Callback)
+#endif
 {
 	// Forward the cert error to the normal load error handler
 	CefString ErrorText = "Certificate error";
@@ -339,7 +343,11 @@ void FCEFBrowserHandler::OnPaint(CefRefPtr<CefBrowser> Browser,
 void FCEFBrowserHandler::OnAcceleratedPaint(CefRefPtr<CefBrowser> Browser,
 	PaintElementType Type,
 	const RectList& DirtyRects,
+#if CEF_VERSION_MAJOR < 128
 	void* SharedHandle)
+#else
+	const CefAcceleratedPaintInfo& SharedHandle)
+#endif
 {
 	TSharedPtr<FCEFWebBrowserWindow> BrowserWindow = BrowserWindowPtr.Pin();
 
@@ -415,7 +423,15 @@ void FCEFBrowserHandler::OnImeCompositionRangeChanged(
 #endif
 
 
-CefResourceRequestHandler::ReturnValue FCEFBrowserHandler::OnBeforeResourceLoad(CefRefPtr<CefBrowser> Browser, CefRefPtr<CefFrame> Frame, CefRefPtr<CefRequest> Request, CefRefPtr<CefRequestCallback> Callback)
+CefResourceRequestHandler::ReturnValue FCEFBrowserHandler::OnBeforeResourceLoad(
+	CefRefPtr<CefBrowser> Browser,
+	CefRefPtr<CefFrame> Frame,
+	CefRefPtr<CefRequest> Request,
+#if CEF_VERSION_MAJOR < 128
+	CefRefPtr<CefRequestCallback> Callback)
+#else
+	CefRefPtr<CefCallback> Callback)
+#endif
 {
 	if (Request->IsReadOnly())
 	{
@@ -500,7 +516,11 @@ CefResourceRequestHandler::ReturnValue FCEFBrowserHandler::OnBeforeResourceLoad(
 		{
 			Request->SetHeaderMap(HeaderMap);
 		}
+#if CEF_VERSION_MAJOR < 128
 		Callback->Continue(true);
+#else
+		Callback->Continue();
+#endif
 	}));
 
 	// Tell CEF that we're handling this asynchronously.
@@ -513,7 +533,11 @@ void FCEFBrowserHandler::OnResourceLoadComplete(
 	CefRefPtr<CefRequest> Request,
 	CefRefPtr<CefResponse> Response,
 	URLRequestStatus Status,
+#if CEF_VERSION_MAJOR < 128
 	int64 Received_content_length)
+#else
+	int64_t Received_content_length)
+#endif
 {
 	LOG_CEF_LOAD("FCEFBrowserHandler::OnResourceLoadComplete");
 
@@ -550,7 +574,14 @@ void FCEFBrowserHandler::OnResourceRedirect(CefRefPtr<CefBrowser> browser,
 }
 
 
-void FCEFBrowserHandler::OnRenderProcessTerminated(CefRefPtr<CefBrowser> Browser, TerminationStatus Status)
+void FCEFBrowserHandler::OnRenderProcessTerminated(CefRefPtr<CefBrowser> Browser,
+#if CEF_VERSION_MAJOR < 128
+	TerminationStatus Status)
+#else
+	TerminationStatus Status,
+	int error_code,
+	const CefString& error_string)
+#endif
 {
 	TSharedPtr<FCEFWebBrowserWindow> BrowserWindow = BrowserWindowPtr.Pin();
 	if (BrowserWindow.IsValid())
@@ -693,14 +724,20 @@ bool FCEFBrowserHandler::ShowDevTools(const CefRefPtr<CefBrowser>& Browser)
 	PopupFeatures.ySet = false;
 	PopupFeatures.heightSet = false;
 	PopupFeatures.widthSet = false;
+#if CEF_VERSION_MAJOR < 128
 	PopupFeatures.menuBarVisible = false;
 	PopupFeatures.toolBarVisible  = false;
 	PopupFeatures.statusBarVisible  = false;
+#else
+	PopupFeatures.isPopup = true;
+#endif
 
 	// Set max framerate to maximum supported.
 	BrowserSettings.windowless_frame_rate = 60;
+#if CEF_VERSION_MAJOR < 128
 	// Disable plugins
 	BrowserSettings.plugins = STATE_DISABLED;
+#endif
 	// Dev Tools look best with a white background color
 	BrowserSettings.background_color = CefColorSetARGB(255, 255, 255, 255);
 
@@ -843,14 +880,26 @@ bool FCEFBrowserHandler::OnFileDialog(CefRefPtr<CefBrowser> Browser,
 	const CefString& Title,
 	const CefString& DefaultFilePath,
 	const std::vector<CefString>& AcceptFilters,
+#if CEF_VERSION_MAJOR < 128
 	int SelectedAcceptFilter,
+#else
+	const std::vector<CefString>& AcceptExtensions,
+	const std::vector<CefString>& AcceptDescriptions,
+#endif
 	CefRefPtr<CefFileDialogCallback> Callback)
 {
 	bool Retval = false;
 	TSharedPtr<FCEFWebBrowserWindow> BrowserWindow = BrowserWindowPtr.Pin();
 	if (BrowserWindow.IsValid())
 	{
-		Retval = BrowserWindow->OnFileDialog(Mode, Title, DefaultFilePath, AcceptFilters, SelectedAcceptFilter, Callback);
+		Retval = BrowserWindow->OnFileDialog(Mode, Title, DefaultFilePath, AcceptFilters,
+#if CEF_VERSION_MAJOR < 128
+			SelectedAcceptFilter,
+#else
+			AcceptExtensions,
+			AcceptDescriptions,
+#endif
+			Callback);
 	}
 
 	return Retval;

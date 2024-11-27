@@ -11,7 +11,13 @@ class FHandlerHeaderSetter
 	: public IWebBrowserSchemeHandler::IHeaders
 {
 public:
-	FHandlerHeaderSetter(CefRefPtr<CefResponse>& InResponse, int64& InContentLength, CefString& InRedirectUrl)
+	FHandlerHeaderSetter(CefRefPtr<CefResponse>& InResponse,
+#if CEF_VERSION_MAJOR < 128
+		int64& InContentLength,
+#else
+		int64_t& InContentLength,
+#endif
+		CefString& InRedirectUrl)
 		: Response(InResponse)
 		, ContentLength(InContentLength)
 		, RedirectUrl(InRedirectUrl)
@@ -62,7 +68,11 @@ public:
 
 private:
 	CefRefPtr<CefResponse>& Response;
+#if CEF_VERSION_MAJOR < 128
 	int64& ContentLength;
+#else
+	int64_t& ContentLength;
+#endif
 	CefString& RedirectUrl;
 	CefResponse::HeaderMap Headers;
 	CefString MimeType;
@@ -96,7 +106,13 @@ public:
 		return false;
 	}
 
-	virtual void GetResponseHeaders(CefRefPtr<CefResponse> Response, int64& ResponseLength, CefString& RedirectUrl) override
+	virtual void GetResponseHeaders(CefRefPtr<CefResponse> Response,
+#if CEF_VERSION_MAJOR < 128
+		int64& ResponseLength,
+#else
+		int64_t& ResponseLength,
+#endif
+		CefString& RedirectUrl) override
 	{
 		if (ensure(HandlerImplementation.IsValid()))
 		{

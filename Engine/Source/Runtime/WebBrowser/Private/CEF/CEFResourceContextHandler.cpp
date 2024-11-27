@@ -103,7 +103,15 @@ FString ResourceTypeToString(const CefRequest::ResourceType& Type)
 	return TypeStr;
 }
 
-CefResourceRequestHandler::ReturnValue FCEFResourceContextHandler::OnBeforeResourceLoad(CefRefPtr<CefBrowser> Browser, CefRefPtr<CefFrame> Frame, CefRefPtr<CefRequest> Request, CefRefPtr<CefRequestCallback> Callback)
+CefResourceRequestHandler::ReturnValue FCEFResourceContextHandler::OnBeforeResourceLoad(
+	CefRefPtr<CefBrowser> Browser,
+	CefRefPtr<CefFrame> Frame,
+	CefRefPtr<CefRequest> Request,
+#if CEF_VERSION_MAJOR < 128
+	CefRefPtr<CefRequestCallback> Callback)
+#else
+	CefRefPtr<CefCallback> Callback)
+#endif
 {
 #ifdef DEBUG_ONBEFORELOAD
 	auto url = Request->GetURL();
@@ -155,7 +163,11 @@ CefResourceRequestHandler::ReturnValue FCEFResourceContextHandler::OnBeforeResou
 
 		Request->SetHeaderMap(HeaderMap);
 
+#if CEF_VERSION_MAJOR < 128
 		Callback->Continue(true);
+#else
+		Callback->Continue();
+#endif
 	}));
 
 	// Tell CEF that we're handling this asynchronously.

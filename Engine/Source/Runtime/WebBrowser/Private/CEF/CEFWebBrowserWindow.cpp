@@ -1413,7 +1413,14 @@ bool FCEFWebBrowserWindow::OnJSDialog(CefJSDialogHandler::JSDialogType DialogTyp
 	return Retval;
 }
 
-bool FCEFWebBrowserWindow::OnFileDialog(CefDialogHandler::FileDialogMode Mode, const CefString& DialogTitle, const CefString& DefaultFilePath, const std::vector<CefString>& AcceptFilters, int SelectedAcceptFilter, CefRefPtr<CefFileDialogCallback> Callback)
+bool FCEFWebBrowserWindow::OnFileDialog(CefDialogHandler::FileDialogMode Mode, const CefString& DialogTitle, const CefString& DefaultFilePath, const std::vector<CefString>& AcceptFilters,
+#if CEF_VERSION_MAJOR < 128
+		int SelectedAcceptFilter,
+#else
+		const std::vector<CefString>& AcceptExtensions,
+		const std::vector<CefString>& AcceptDescriptions,
+#endif
+		CefRefPtr<CefFileDialogCallback> Callback)
 {
 	// This would prevent a file dialog from opening.
 	UE_LOG(LogWebBrowser, Error, TEXT("FileDialogs are prevented."));
@@ -1679,10 +1686,14 @@ void FCEFWebBrowserWindow::OnFocus(bool SetFocus, bool bIsPopup)
 	Ime->SetFocus(!bPopupHasFocus && bMainHasFocus);
 #endif
 
-	// Only notify focus if there is no popup menu with focus, as SendFocusEvent will dismiss any popup menus.
+	// Only notify focus if there is no popup menu with focus, as SetFocus will dismiss any popup menus.
 	if (IsValid() && !bPopupHasFocus)
 	{
+#if CEF_VERSION_MAJOR < 128
 		InternalCefBrowser->GetHost()->SendFocusEvent(bMainHasFocus);
+#else
+		InternalCefBrowser->GetHost()->SetFocus(bMainHasFocus);
+#endif
 	}
 }
 
@@ -2027,7 +2038,12 @@ void FCEFWebBrowserWindow::OnPaint(CefRenderHandler::PaintElementType Type, cons
 	}
 }
 
-void FCEFWebBrowserWindow::OnAcceleratedPaint(CefRenderHandler::PaintElementType Type, const CefRenderHandler::RectList& DirtyRects, void* SharedHandle)
+void FCEFWebBrowserWindow::OnAcceleratedPaint(CefRenderHandler::PaintElementType Type, const CefRenderHandler::RectList& DirtyRects,
+#if CEF_VERSION_MAJOR < 128
+	void* SharedHandle)
+#else
+	const CefAcceleratedPaintInfo& Info)
+#endif
 {
 	bool bNeedsRedraw = false;
 	if (!bUsingAcceleratedPaint)
@@ -2044,6 +2060,16 @@ void FCEFWebBrowserWindow::OnAcceleratedPaint(CefRenderHandler::PaintElementType
 			}
 		}
 	}
+
+#if CEF_VERSION_MAJOR >= 128
+#  if PLATFORM_WINDOWS
+	void* SharedHandle = Info.shared_texture_handle;
+#  elif PLATFORM_MAC
+	void* SharedHandle = Info.shared_texture_io_surface;
+#  else
+	void* SharedHandle = nullptr;
+#  endif
+#endif
 
 #if PLATFORM_MAC
 	// an IOSurface backs the handle here and its texture is automatically updated if changed, so we only need to

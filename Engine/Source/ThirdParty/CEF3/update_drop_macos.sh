@@ -1,7 +1,8 @@
-#!/bin/sh
+#!/bin/zsh
+set -e
 
-if [ "$1" == "" ]; then
-    echo "Usage: $0 <path to CEF drop>"
+if [[ "$1" == "" ]]; then
+    echo "Usage: $0 <path to CEF3 drop>"
     exit 1
 fi
 
@@ -11,27 +12,34 @@ if [ ! -f "$1/Release/libcef_dll_wrapper.a" ]; then
     exit 1
 fi
 
-# make sure we are in the right spot
-SCRIPT_DIR=$( cd -- "$( dirname -- "${BASH_SOURCE[0]}" )" &> /dev/null && pwd )
-pushd $SCRIPT_DIR
+SCRIPT_DIR=`dirname ${(%):-%x}`
+CEF_DROP_DIR=`basename $1`
 
-CEF_DROP_DIR=$( basename $1 )
+# CEF_DROP_DIR format is cef_binary_<version>_<platform>
+extractCEFVersion() {
+local IFS='_'
+local DIR_COMPONENTS=(${=CEF_DROP_DIR})
+CEF_VERSION=$DIR_COMPONENTS[3]
+}
+extractCEFVersion
 
-echo "Copying CEF drop into source folder"
-# p4 edit the existing folder in case
-p4 edit $CEF_DROP_DIR/...
-cp -aR "$1" . 
-# add all files to catch a new drop
-find $CEF_DROP_DIR -type f -exec p4 add {} +
-# revert unchanged
-p4 revert -a $CEF_DROP_DIR/...
-p4 revert .../.DS_Store
+if [ -d "$SCRIPT_DIR/$CEF_DROP_DIR" ]; then
+    echo "Target dir $CEF_DROP_DIR already exists! Please check it out in P4 before continuing"
+    read -k "?Press any key to continue..."
+fi
 
-echo "Updating binaries"
-p4 edit ../../../Binaries/ThirdParty/CEF3/Mac/...
-cp -aR "$CEF_DROP_DIR/Release/Chromium Embedded Framework.framework/" "../../../Binaries/ThirdParty/CEF3/Mac/Chromium Embedded Framework x86.framework"
-p4 revert -a ../../../Binaries/ThirdParty/CEF3/Mac/...
+echo "Updating CEF3 sources into Engine/Sources/ThirdParty/CEF3/$CEF_DROP_DIR"
+rsync -a -v --delete --exclude="libcef_dll" --exclude="tests" --exclude="*.framework" --exclude=".DS_Store" "$1" "$SCRIPT_DIR"
+
+RUNTIME_DIR=$SCRIPT_DIR/../../../Binaries/ThirdParty/CEF3/Mac/$CEF_VERSION
+mkdir -p $RUNTIME_DIR
+pushd $RUNTIME_DIR
+
+echo "Updating CEF3 binaries into Engine/Binaries/ThirdParty/CEF3/Mac/$CEF_VERSION"
+rsync -a -v --delete --exclude=".DS_Store" "$1/Release/Chromium Embedded Framework.framework" .
+rm -f "Chromium Embedded Framework.framework.zip"
+zip -qr "Chromium Embedded Framework.framework.zip" "Chromium Embedded Framework.framework"
 
 popd
 
-echo "Drop updated, look in p4 for the new files to submit."
+echo "CE3 drop completed! You can update CEF3.Build.cs with new version $CEF_VERSION"

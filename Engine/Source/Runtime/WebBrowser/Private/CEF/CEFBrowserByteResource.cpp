@@ -27,7 +27,13 @@ void FCEFBrowserByteResource::Cancel()
 
 }
 
-void FCEFBrowserByteResource::GetResponseHeaders(CefRefPtr<CefResponse> Response, int64& ResponseLength, CefString& RedirectUrl)
+void FCEFBrowserByteResource::GetResponseHeaders(CefRefPtr<CefResponse> Response,
+#if CEF_VERSION_MAJOR < 128
+	int64& ResponseLength,
+#else
+	int64_t& ResponseLength,
+#endif
+	CefString& RedirectUrl)
 {
 	Response->SetMimeType(TCHAR_TO_WCHAR(*MimeType));
 	Response->SetStatus(200);

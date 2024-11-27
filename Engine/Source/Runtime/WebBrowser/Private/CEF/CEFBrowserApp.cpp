@@ -60,8 +60,11 @@ void FCEFBrowserApp::OnBeforeCommandLineProcessing(const CefString& ProcessType,
 	//CommandLine->AppendSwitchWithValue("net-log-capture-mode", "IncludeCookiesAndCredentials");
 }
 
-
+#if CEF_VERSION_MAJOR < 128
 void FCEFBrowserApp::OnScheduleMessagePumpWork(int64 delay_ms)
+#else
+void FCEFBrowserApp::OnScheduleMessagePumpWork(int64_t delay_ms)
+#endif
 {
 	FScopeLock Lock(&MessagePumpCountdownCS);
 

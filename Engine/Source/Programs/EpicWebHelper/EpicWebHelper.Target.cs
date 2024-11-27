@@ -20,17 +20,17 @@ public class EpicWebHelperTarget : TargetRules
 		// Change the undecorated exe name to be the shipping one on windows
 		UndecoratedConfiguration = UnrealTargetConfiguration.Shipping;
 
-        if (Target.Platform == UnrealTargetPlatform.Mac)
-        {
+		if (Target.Platform == UnrealTargetPlatform.Mac)
+		{
 			// CEF3 requires 4 copies of the helper app, each in theory has different system privileges granted by the codesigning tool
 			// We don't support that yet, so just sym-link the 3 variants to our main helper binary here
-            PostBuildSteps.Add(string.Format("echo Creating helper syminks"));
+			PostBuildSteps.Add(string.Format("echo Creating helper syminks"));
 			var HelperTypes = new List<string>() { "GPU", "Renderer", "Plugin"};
 			foreach( string HelperType in HelperTypes)
 			{
-	            PostBuildSteps.Add(string.Format("cd $(EngineDir)/Binaries/$(TargetPlatform); if [ ! -h \"EpicWebHelper ({0})\" ]; then ln -s \"EpicWebHelper\" \"EpicWebHelper ({1})\"; fi", HelperType, HelperType));
+				PostBuildSteps.Add(string.Format("cd $(EngineDir)/Binaries/$(TargetPlatform); if [ ! -h \"EpicWebHelper ({0})\" ]; then ln -s \"EpicWebHelper\" \"EpicWebHelper ({1})\"; fi", HelperType, HelperType));
 			}
-        }
+		}
 
 		// Turn off various third party features we don't need
 
@@ -45,16 +45,16 @@ public class EpicWebHelperTarget : TargetRules
 		// Force all shader formats to be built and included.
 		//bForceBuildShaderFormats = true;
 
-        if (Target.Platform == UnrealTargetPlatform.Mac)
-        {
-            // UE-201611 changing EpicWebHelper into a console application on Mac
-            bIsBuildingConsoleApplication = true;
-        }
-        else
-        {
-            // CEFSubProcess is a Windows app (uses WinMain())
-            bIsBuildingConsoleApplication = false;
-        }
+		if (Target.Platform == UnrealTargetPlatform.Mac)
+		{
+			// UE-201611 changing EpicWebHelper into a console application on Mac
+			bIsBuildingConsoleApplication = true;
+		}
+		else
+		{
+			// CEFSubProcess is a Windows app (uses WinMain())
+			bIsBuildingConsoleApplication = false;
+		}
 
 		// Disable logging, as the sub processes are spawned often and logging will just slow them down
 		GlobalDefinitions.Add("ALLOW_LOG_FILE=0");

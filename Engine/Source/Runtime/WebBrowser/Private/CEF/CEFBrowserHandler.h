@@ -210,7 +210,11 @@ public:
 	virtual void OnAcceleratedPaint(CefRefPtr<CefBrowser> Browser,
 		PaintElementType Type,
 		const RectList& DirtyRects,
+#if CEF_VERSION_MAJOR < 128
 		void* SharedHandle) override;
+#else
+		const CefAcceleratedPaintInfo& SharedHandle) override;
+#endif
 	virtual void OnPopupShow(CefRefPtr<CefBrowser> Browser, bool bShow) override;
 	virtual void OnPopupSize(CefRefPtr<CefBrowser> Browser, const CefRect& Rect) override;
 	virtual bool GetScreenInfo(CefRefPtr<CefBrowser> Browser, CefScreenInfo& ScreenInfo) override;
@@ -234,19 +238,34 @@ public:
 		CefRefPtr<CefBrowser> Browser,
 		CefRefPtr<CefFrame> Frame,
 		CefRefPtr<CefRequest> Request,
+#if CEF_VERSION_MAJOR < 128
 		CefRefPtr<CefRequestCallback> Callback) override;
+#else
+		CefRefPtr<CefCallback> Callback) override;
+#endif
 	virtual void OnResourceLoadComplete(CefRefPtr<CefBrowser> Browser,
 		CefRefPtr<CefFrame> Frame,
 		CefRefPtr<CefRequest> Request,
 		CefRefPtr<CefResponse> Response,
 		URLRequestStatus Status,
+#if CEF_VERSION_MAJOR < 128
 		int64 Received_content_length) override;
+#else
+		int64_t Received_content_length) override;
+#endif
 	virtual void OnResourceRedirect(CefRefPtr<CefBrowser> browser,
 		CefRefPtr<CefFrame> frame,
 		CefRefPtr<CefRequest> request,
 		CefRefPtr<CefResponse> response,
 		CefString& new_url) override;
-	virtual void OnRenderProcessTerminated(CefRefPtr<CefBrowser> Browser, TerminationStatus Status) override;
+	virtual void OnRenderProcessTerminated(CefRefPtr<CefBrowser> Browser,
+#if CEF_VERSION_MAJOR < 128
+		TerminationStatus Status) override;
+#else
+		TerminationStatus Status,
+		int error_code,
+		const CefString& error_string) override;
+#endif
 	virtual bool OnBeforeBrowse(CefRefPtr<CefBrowser> Browser,
 		CefRefPtr<CefFrame> Frame,
 		CefRefPtr<CefRequest> Request,
@@ -261,7 +280,11 @@ public:
 		cef_errorcode_t CertError,
 		const CefString& RequestUrl,
 		CefRefPtr<CefSSLInfo> SslInfo,
-		CefRefPtr<CefRequestCallback> Callback ) override;
+#if CEF_VERSION_MAJOR < 128
+		CefRefPtr<CefRequestCallback> Callback) override;
+#else
+		CefRefPtr<CefCallback> Callback) override;
+#endif
 
 	virtual CefRefPtr<CefResourceRequestHandler> GetResourceRequestHandler(
 		CefRefPtr<CefBrowser> browser,
@@ -331,7 +354,12 @@ public:
 		const CefString& Title,
 		const CefString& DefaultFilePath,
 		const std::vector<CefString>& AcceptFilters,
+#if CEF_VERSION_MAJOR < 128
 		int SelectedAcceptFilter,
+#else
+		const std::vector<CefString>& AcceptExtensions,
+		const std::vector<CefString>& AcceptDescriptions,
+#endif
 		CefRefPtr<CefFileDialogCallback> Callback) override;
 
 public:

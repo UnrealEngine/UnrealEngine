@@ -34,7 +34,11 @@ public:
 		CefRefPtr<CefBrowser> Browser,
 		CefRefPtr<CefFrame> Frame,
 		CefRefPtr<CefRequest> Request,
+#if CEF_VERSION_MAJOR < 128
 		CefRefPtr<CefRequestCallback> Callback) override;
+#else
+		CefRefPtr<CefCallback> Callback) override;
+#endif
 
 	// CefRequestContextHandler Interface
 	virtual CefRefPtr<CefResourceRequestHandler> GetResourceRequestHandler(

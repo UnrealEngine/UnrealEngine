@@ -33,7 +33,11 @@ private:
 	virtual void OnBeforeCommandLineProcessing(const CefString& ProcessType, CefRefPtr< CefCommandLine > CommandLine) override;
 	// CefBrowserProcessHandler methods:
 	virtual void OnBeforeChildProcessLaunch(CefRefPtr<CefCommandLine> CommandLine) override;
+#if CEF_VERSION_MAJOR < 128
 	virtual void OnScheduleMessagePumpWork(int64 delay_ms) override;
+#else
+	virtual void OnScheduleMessagePumpWork(int64_t delay_ms) override;
+#endif
 
 	// Include the default reference counting implementation.
 	IMPLEMENT_REFCOUNTING(FCEFBrowserApp);

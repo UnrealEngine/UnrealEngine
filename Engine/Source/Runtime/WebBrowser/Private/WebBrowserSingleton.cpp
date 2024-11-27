@@ -60,19 +60,24 @@ THIRD_PARTY_INCLUDES_END
 
 // Define some platform-dependent file locations
 #if WITH_CEF3
+#	if CEF3_USE_EXPERIMENTAL_VERSION
+#		define CEF_VERSION_DIR TEXT("/") TEXT(CEF_VERSION)
+#	else
+#		define CEF_VERSION_DIR TEXT("")
+#	endif
 #	define CEF3_BIN_DIR TEXT("Binaries/ThirdParty/CEF3")
 #	if PLATFORM_WINDOWS && PLATFORM_64BITS
-#		define CEF3_RESOURCES_DIR CEF3_BIN_DIR TEXT("/Win64/Resources")
+#		define CEF3_RESOURCES_DIR CEF3_BIN_DIR TEXT("/Win64") CEF_VERSION_DIR TEXT("/Resources")
 #		define CEF3_SUBPROCES_EXE TEXT("Binaries/Win64/EpicWebHelper.exe")
 #	elif PLATFORM_WINDOWS && PLATFORM_32BITS
-#		define CEF3_RESOURCES_DIR CEF3_BIN_DIR TEXT("/Win32/Resources")
+#		define CEF3_RESOURCES_DIR CEF3_BIN_DIR TEXT("/Win32") CEF_VERSION_DIR TEXT("/Resources")
 #		define CEF3_SUBPROCES_EXE TEXT("Binaries/Win32/EpicWebHelper.exe")
 #	elif PLATFORM_MAC
-#		define CEF3_FRAMEWORK_DIR CEF3_BIN_DIR TEXT("/Mac/Chromium Embedded Framework.framework")
+#		define CEF3_FRAMEWORK_DIR CEF3_BIN_DIR TEXT("/Mac") CEF_VERSION_DIR TEXT("/Chromium Embedded Framework.framework")
 #		define CEF3_RESOURCES_DIR CEF3_FRAMEWORK_DIR TEXT("/Resources")
 #		define CEF3_SUBPROCES_EXE TEXT("Binaries/Mac/EpicWebHelper")
 #	elif PLATFORM_LINUX // @todo Linux
-#		define CEF3_RESOURCES_DIR CEF3_BIN_DIR TEXT("/Linux/Resources")
+#		define CEF3_RESOURCES_DIR CEF3_BIN_DIR TEXT("/Linux") CEF_VERSION_DIR TEXT("/Resources")
 #		define CEF3_SUBPROCES_EXE TEXT("Binaries/Linux/EpicWebHelper")
 #	endif
 	// Caching is enabled by default.
@@ -256,9 +261,11 @@ FWebBrowserSingleton::FWebBrowserSingleton(const FWebBrowserInitSettings& WebBro
 		CefMainArgs MainArgs;
 #endif
 
+#if CEF_VERSION_MAJOR < 128
 		// Enable high-DPI support early in CEF startup. For this to work it also depends
 		//  on FPlatformApplicationMisc::SetHighDPIMode() being called already which should happen by default
 		CefEnableHighDPISupport();
+#endif
 
 		bool bVerboseLogging = FParse::Param(FCommandLine::Get(), TEXT("cefverbose")) || FParse::Param(FCommandLine::Get(), TEXT("debuglog"));
 		// CEFBrowserApp implements application-level callbacks.
@@ -523,8 +530,10 @@ TSharedPtr<IWebBrowserWindow> FWebBrowserSingleton::CreateBrowserWindow(const FC
 		// if bUseTransparency is false then you get the background color defined by your RGB setting here
 		BrowserSettings.background_color = CefColorSetARGB(WindowSettings.bUseTransparency ? 0 : WindowSettings.BackgroundColor.A, WindowSettings.BackgroundColor.R, WindowSettings.BackgroundColor.G, WindowSettings.BackgroundColor.B);
 
+#if CEF_VERSION_MAJOR < 128
 		// Disable plugins
 		BrowserSettings.plugins = STATE_DISABLED;
+#endif
 
 
 #if PLATFORM_WINDOWS
@@ -536,7 +545,11 @@ TSharedPtr<IWebBrowserWindow> FWebBrowserSingleton::CreateBrowserWindow(const FC
 			{
 				UE_LOG(LogWebBrowser, Error, TEXT("Failed to get client rect"));
 			}
+#if CEF_VERSION_MAJOR < 128
 			WindowInfo.SetAsChild((CefWindowHandle)WindowSettings.OSWindowHandle, ClientRect);
+#else
+			WindowInfo.SetAsChild((CefWindowHandle)WindowSettings.OSWindowHandle, { ClientRect.left, ClientRect.top, ClientRect.right - ClientRect.left, ClientRect.bottom - ClientRect.top });
+#endif
 		}
 		else
 #endif
@@ -571,7 +584,9 @@ TSharedPtr<IWebBrowserWindow> FWebBrowserSingleton::CreateBrowserWindow(const FC
 				CefString(&RequestContextSettings.accept_language_list) = Context.AcceptLanguageList.IsEmpty() ? TCHAR_TO_WCHAR(*GetCurrentLocaleCode()) : TCHAR_TO_WCHAR(*Context.AcceptLanguageList);
 				CefString(&RequestContextSettings.cache_path) = TCHAR_TO_WCHAR(*GenerateWebCacheFolderName(Context.CookieStorageLocation));
 				RequestContextSettings.persist_session_cookies = Context.bPersistSessionCookies;
+#if CEF_VERSION_MAJOR < 128
 				RequestContextSettings.ignore_certificate_errors = Context.bIgnoreCertificateErrors;
+#endif
 
 				CefRefPtr<FCEFResourceContextHandler> ResourceContextHandler = new FCEFResourceContextHandler(this);
 				ResourceContextHandler->OnBeforeLoad() = Context.OnBeforeContextResourceLoad;
@@ -951,7 +966,9 @@ bool FWebBrowserSingleton::RegisterContext(const FBrowserContextSettings& Settin
 		CefString(&RequestContextSettings.accept_language_list) = Settings.AcceptLanguageList.IsEmpty() ? TCHAR_TO_WCHAR(*GetCurrentLocaleCode()) : TCHAR_TO_WCHAR(*Settings.AcceptLanguageList);
 		CefString(&RequestContextSettings.cache_path) = TCHAR_TO_WCHAR(*GenerateWebCacheFolderName(Settings.CookieStorageLocation));
 		RequestContextSettings.persist_session_cookies = Settings.bPersistSessionCookies;
+#if CEF_VERSION_MAJOR < 128
 		RequestContextSettings.ignore_certificate_errors = Settings.bIgnoreCertificateErrors;
+#endif
 
 		//Create a new one
 		CefRefPtr<FCEFResourceContextHandler> ResourceContextHandler = new FCEFResourceContextHandler(this);
