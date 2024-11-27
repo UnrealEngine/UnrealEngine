@@ -212,7 +212,12 @@ void FAnimationBudgetAllocator::QueueSortedComponentIndices(float InDeltaSeconds
 				Significance = InComponentData.Component->GetDefaultSignificance();
 			}
 			
-			SetComponentSignificance(InComponentData.Component, Significance);
+			SetComponentSignificance(InComponentData.Component,
+				Significance,
+				InComponentData.bAlwaysTick,
+				InComponentData.bTickEvenIfNotRendered,
+				InComponentData.bAllowReducedWork,
+				InComponentData.bNeverThrottle);
 		}
 	};
 
