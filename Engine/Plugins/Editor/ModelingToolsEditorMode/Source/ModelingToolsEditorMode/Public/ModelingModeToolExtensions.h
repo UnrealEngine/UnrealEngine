@@ -9,6 +9,7 @@
 class UInteractiveToolsContext;
 class FUICommandInfo;
 class UInteractiveToolBuilder;
+class IToolStylusStateProviderAPI;
 namespace UE
 {
 	class IInteractiveToolCommandsInterface;
@@ -35,6 +36,7 @@ struct MODELINGTOOLSEDITORMODE_API FExtensionToolQueryInfo
 
 	UInteractiveToolsContext* ToolsContext = nullptr;
 	FModelingModeAssetAPI* AssetAPI = nullptr;
+	IToolStylusStateProviderAPI* StylusAPI = nullptr;
 };
 
 /**

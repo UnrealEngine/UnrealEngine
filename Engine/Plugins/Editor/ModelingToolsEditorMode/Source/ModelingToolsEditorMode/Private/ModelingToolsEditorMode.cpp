@@ -861,6 +861,7 @@ void UModelingToolsEditorMode::Enter()
 		FExtensionToolQueryInfo ExtensionQueryInfo;
 		ExtensionQueryInfo.ToolsContext = GetInteractiveToolsContext();
 		ExtensionQueryInfo.AssetAPI = nullptr;
+		ExtensionQueryInfo.StylusAPI = StylusAPI;
 
 		UE_LOG(LogTemp, Log, TEXT("ModelingMode: Found %d Tool Extension Modules"), Extensions.Num());
 		for (int32 k = 0; k < Extensions.Num(); ++k)
