@@ -58,9 +58,8 @@ public:
 			{
 				const UPTRINT PropertyOffset = (UPTRINT)&V.Value - *(UPTRINT*)&ActorDescAr.ActorDesc;
 
-				if (PropertyOffset < ActorDescAr.BaseDescSizeof)
+				if ((PropertyOffset + sizeof(V.Value)) <= ActorDescAr.BaseDescSizeof)
 				{
-					check((PropertyOffset + sizeof(V.Value)) <= ActorDescAr.BaseDescSizeof);
 					const DestPropertyType* RefValue = (const DestPropertyType*)(*(UPTRINT*)&ActorDescAr.BaseDesc + PropertyOffset);
 					return RefValue;
 				}
