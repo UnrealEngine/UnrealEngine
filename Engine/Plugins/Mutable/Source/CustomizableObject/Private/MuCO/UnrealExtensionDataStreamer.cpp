@@ -224,9 +224,9 @@ TSharedPtr<FStreamableHandle> FUnrealExtensionDataStreamer::StartLoadOnGameThrea
 	DebugString = FString::Printf(TEXT("UnrealExtensionDataStreamer for %s"), *Object->GetPathName());
 #endif
 
-	FStreamableManager& Manager = UCustomizableObjectSystem::GetInstance()->GetPrivate()->StreamableManager;
+	const TSharedRef<FMutableStreamableManager>& Manager = UCustomizableObjectSystem::GetInstance()->GetPrivate()->StreamableManager;
 
-	return Manager.RequestAsyncLoad(
+	return Manager->RequestAsyncLoad(
 		TargetsToStream,
 		MoveTemp(OnLoadComplete),
 		FStreamableManager::DefaultAsyncLoadPriority,

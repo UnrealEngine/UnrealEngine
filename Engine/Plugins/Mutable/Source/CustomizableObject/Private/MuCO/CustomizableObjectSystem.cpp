@@ -3166,7 +3166,7 @@ namespace impl
 
 		// Next Task: Load Unreal Assets
 		//-------------------------------------------------------------
-		UE::Tasks::FTask Game_LoadUnrealAssets = ObjectInstancePrivateData->LoadAdditionalAssetsAndData(OperationData, System->GetPrivate()->StreamableManager);
+		UE::Tasks::FTask Game_LoadUnrealAssets = ObjectInstancePrivateData->LoadAdditionalAssetsAndData(OperationData);
 
 		// Next-next Task: Convert Resources
 		//-------------------------------------------------------------
@@ -3207,7 +3207,7 @@ namespace impl
 	}
 
 
-	void Task_Game_LockMeshCache(const TSharedRef<FUpdateContextPrivate>& Operation)
+	void Task_Game_LockMeshCache(const TSharedRef<FUpdateContextPrivate>& Operation, UE::Tasks::FTask Requisite)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(Task_Game_LockMeshCache);
 
@@ -3230,7 +3230,7 @@ namespace impl
 			[Operation]()
 			{
 				Task_Mutable_GetMeshes(Operation);
-			});
+			}, { Requisite });
 
 		SystemPrivate->AddGameThreadTask(
 			FMutableTask
@@ -3423,10 +3423,46 @@ namespace impl
 			CandidateInstancePrivateData->LiveUpdateModeInstanceID = 0;
 		}
 
+
 		Operation->Model = CustomizableObject->GetPrivate()->GetModel().ToSharedRef();
 
+		UE::Tasks::FTask CacheRuntimeTexturesEvent = UE::Tasks::MakeCompletedTask<void>();
+
 #if WITH_EDITOR
-		SystemPrivateData->GetResourceProviderChecked()->CacheRuntimeReferencedImages(Operation->Model.ToSharedRef(), CustomizableObject->GetPrivate()->GetModelResources().RuntimeReferencedTextures);
+		// Async load all Runtime Referenced Textures.
+		const TArray<TSoftObjectPtr<const UTexture>>& RuntimeReferencedTextures = CustomizableObject->GetPrivate()->GetModelResources().RuntimeReferencedTextures;
+		if (!RuntimeReferencedTextures.IsEmpty())
+		{
+			UE::Tasks::FTaskEvent Event = UE::Tasks::FTaskEvent(TEXT("Texture"));
+			CacheRuntimeTexturesEvent = Event;
+
+			TArray<FSoftObjectPath> Textures;
+			Textures.Reserve(RuntimeReferencedTextures.Num());
+			for (const TSoftObjectPtr<const UTexture>& Texture : RuntimeReferencedTextures)
+			{
+				Textures.Add(Texture.ToSoftObjectPath());
+			}
+		
+			SystemPrivateData->StreamableManager->RequestAsyncLoad(Textures, FStreamableDelegate::CreateLambda([Operation, Event]() mutable
+			{
+				UCustomizableObjectSystem* System = UCustomizableObjectSystem::GetInstance();
+				if (!System)
+				{
+					Event.Trigger();
+					return;
+				}
+				
+				UCustomizableObject* CustomizableObject = Operation->GetCapturedDescriptor().GetCustomizableObject();
+				if (!CustomizableObject)
+				{
+					Event.Trigger();
+					return;
+				}
+			
+				System->GetPrivate()->GetResourceProviderChecked()->CacheRuntimeReferencedImages(Operation->Model.ToSharedRef(), CustomizableObject->GetPrivate()->GetModelResources().RuntimeReferencedTextures);
+				Event.Trigger();
+			}));
+		}
 #endif
 		
 		// Task: Mutable Update and GetMesh
@@ -3506,9 +3542,9 @@ namespace impl
 				FMutableTask 
 				{
 					FMutableTaskDelegate::CreateLambda(
-					[Operation]()
+					[Operation, CacheRuntimeTexturesEvent]()
 					{
-						impl::Task_Game_LockMeshCache(Operation);
+						impl::Task_Game_LockMeshCache(Operation, CacheRuntimeTexturesEvent);
 					}),
 					{ Mutable_GetMeshTask }
 				});
@@ -3520,7 +3556,7 @@ namespace impl
 				[Operation]()
 				{
 					Task_Mutable_GetMeshes(Operation);
-				});
+				}, { CacheRuntimeTexturesEvent });
 
 			// Task: Lock cache
 			//-------------------------------------------------------------
@@ -3892,19 +3928,9 @@ int32 UCustomizableObjectSystem::TickInternal(const bool bBlocking)
 #if WITH_EDITOR
 		RemainingWork += EditorModule ? EditorModule->Tick(true) : 0;
 #endif
-		
-		if (GetPrivate()->CurrentMutableOperation)
-		{
-			UCustomizableInstancePrivate* InstancePrivate = GetPrivate()->CurrentMutableOperation->Instance->GetPrivate();
-			
-			if (InstancePrivate->StreamingHandle)
-			{
-				InstancePrivate->StreamingHandle->CancelHandle();
-				GetPrivate()->StreamableManager.RequestSyncLoad(InstancePrivate->AssetsToStream);
-				InstancePrivate->AdditionalAssetsAsyncLoaded();
-			}
-		}
 	}
+	
+	RemainingWork += GetPrivate()->StreamableManager->Tick(bBlocking);
 	
 	return RemainingWork;
 }

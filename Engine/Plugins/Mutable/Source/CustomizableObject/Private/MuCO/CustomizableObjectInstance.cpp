@@ -475,13 +475,6 @@ void UCustomizableObjectInstance::BeginDestroy()
 		PrivateData->BindObjectDelegates(GetCustomizableObject(), nullptr);
 #endif
 
-		if (PrivateData->StreamingHandle.IsValid() && PrivateData->StreamingHandle->IsActive())
-		{
-			PrivateData->StreamingHandle->CancelHandle();
-		}
-
-		PrivateData->StreamingHandle = nullptr;
-
 		PrivateData.Get()->ReleaseMutableResources(true, *this);
 	}
 	
@@ -5310,8 +5303,7 @@ FAutoConsoleVariableRef CVarMutableHighPriorityLoading(
 	TEXT("If enabled, the request to load additional assets will have high priority."));
 
 
-UE::Tasks::FTask UCustomizableInstancePrivate::LoadAdditionalAssetsAndData(
-		const TSharedRef<FUpdateContextPrivate>& OperationData, FStreamableManager& StreamableManager)
+UE::Tasks::FTask UCustomizableInstancePrivate::LoadAdditionalAssetsAndData(const TSharedRef<FUpdateContextPrivate>& OperationData)
 {
 	MUTABLE_CPUPROFILER_SCOPE(UCustomizableInstancePrivate::LoadAdditionalAssetsAndDataAsync);
 
@@ -5320,7 +5312,7 @@ UE::Tasks::FTask UCustomizableInstancePrivate::LoadAdditionalAssetsAndData(
 	const FModelResources& ModelResources = CustomizableObject->GetPrivate()->GetModelResources();
 	const TSharedPtr<FModelStreamableBulkData>& ModelStreamableBulkData = CustomizableObject->GetPrivate()->GetModelStreamableBulkData();
 
-	AssetsToStream.Empty();
+	TArray<FSoftObjectPath> AssetsToStream;
 	TArray<uint32> RealTimeMorphStreamableBlocksToStream;
 	TArray<uint32> ClothingStreamableBlocksToStream;
 
@@ -5638,12 +5630,13 @@ UE::Tasks::FTask UCustomizableInstancePrivate::LoadAdditionalAssetsAndData(
 		FSlateThrottleManager::Get().DisableThrottle(true);
 #endif
 
-		StreamingHandle = StreamableManager.RequestAsyncLoad(
-				AssetsToStream, 
-				FStreamableDelegate::CreateUObject(this, &UCustomizableInstancePrivate::AdditionalAssetsAsyncLoaded),
-				bEnableHighPriorityLoading ? FStreamableManager::AsyncLoadHighPriority : FStreamableManager::DefaultAsyncLoadPriority);			
-	}
+		UCustomizableObjectSystemPrivate* PrivateSystem = UCustomizableObjectSystem::GetInstance()->GetPrivate();
 
+		PrivateSystem->StreamableManager->RequestAsyncLoad(
+			AssetsToStream,
+			FStreamableDelegate::CreateUObject(this, &UCustomizableInstancePrivate::AdditionalAssetsAsyncLoaded),
+			bEnableHighPriorityLoading ? FStreamableManager::AsyncLoadHighPriority : FStreamableManager::DefaultAsyncLoadPriority);
+	}
 	
 	// File handles will end up owned by the gather task.
 	TArray<TUniquePtr<IAsyncReadFileHandle>> OpenFileHandles;
@@ -5956,22 +5949,6 @@ UE::Tasks::FTask UCustomizableInstancePrivate::LoadAdditionalAssetsAndData(
 	}
 }
 
-void UCustomizableInstancePrivate::AdditionalAssetsAsyncLoaded()
-{
-	// TODO: Do we need this separated?
-	//check(IsInGameThread())
-	AdditionalAssetsAsyncLoaded(GetPublic());
-	AssetAsyncLoadCompletionEvent.Trigger(); // TODO: we know it is game thread?
-
-	StreamingHandle = nullptr;
-
-#if WITH_EDITOR
-	// TODO: Remove with UE-217665 when the underlying bug in the ColorPicker is solved
-	// Reenable the throttling which disabled when launching the Async Load
-	FSlateThrottleManager::Get().DisableThrottle(false);
-#endif
-}
-
 
 FCustomizableObjectInstanceDescriptor& UCustomizableInstancePrivate::GetDescriptor() const
 {
@@ -5993,11 +5970,15 @@ const TArray<TObjectPtr<UMaterialInterface>>* UCustomizableObjectInstance::GetOv
 }
 
 
-void UCustomizableInstancePrivate::AdditionalAssetsAsyncLoaded(UCustomizableObjectInstance* Public)
+void UCustomizableInstancePrivate::AdditionalAssetsAsyncLoaded()
 {
 	MUTABLE_CPUPROFILER_SCOPE(UCustomizableInstancePrivate::AdditionalAssetsAsyncLoaded);
 
-	UCustomizableObjectPrivate* CustomizableObjectPrivate = Public->GetCustomizableObject()->GetPrivate();
+	check(IsInGameThread())
+
+	AssetAsyncLoadCompletionEvent.Trigger();
+
+	UCustomizableObjectPrivate* CustomizableObjectPrivate = GetPublic()->GetCustomizableObject()->GetPrivate();
 
 	const FModelResources& ModelResources = CustomizableObjectPrivate->GetModelResources();
 
@@ -6161,6 +6142,12 @@ void UCustomizableInstancePrivate::AdditionalAssetsAsyncLoaded(UCustomizableObje
 	}
 
 	PassThroughMeshesToLoad.Empty();
+
+#if WITH_EDITOR
+	// TODO: Remove with UE-217665 when the underlying bug in the ColorPicker is solved
+	// Reenable the throttling which disabled when launching the Async Load
+	FSlateThrottleManager::Get().DisableThrottle(false);
+#endif
 }
 
 

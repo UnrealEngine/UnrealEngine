@@ -55,16 +55,9 @@ bool FCustomizableObjectCompiler::Tick(bool bBlocking)
 		bFinished = false;
 	}
 
-	if (AsynchronousStreamableHandlePtr)
+	if (AsynchronousStreamableHandlePtr && AsynchronousStreamableHandlePtr->IsActive())
 	{
 		bFinished = false;
-
-		if (bBlocking)
-		{
-			AsynchronousStreamableHandlePtr->CancelHandle();
-			UCustomizableObjectSystem::GetInstance()->GetPrivate()->StreamableManager.RequestSyncLoad(ArrayAssetToStream);
-			PreloadingReferencerAssetsCallback(false);
-		}
 	}
 
 	if (CompileTask)
@@ -121,14 +114,18 @@ void FCustomizableObjectCompiler::PreloadingReferencerAssetsCallback(bool bAsync
 	check(IsInGameThread());
 
 	check(ArrayGCProtect.IsEmpty());
-	for (FSoftObjectPath AssetToStream : ArrayAssetToStream)
-	{
-		ArrayGCProtect.Add(AssetToStream.TryLoad());
-	}
 	
 	if (AsynchronousStreamableHandlePtr)
 	{
-		AsynchronousStreamableHandlePtr.Reset();
+		TArray<FSoftObjectPath> AssetsToStream;
+		AsynchronousStreamableHandlePtr->GetRequestedAssets(AssetsToStream);
+
+		for (FSoftObjectPath AssetToStream : AssetsToStream)
+		{
+			ArrayGCProtect.Add(AssetToStream.TryLoad()); // Already loaded.
+		}
+
+		AsynchronousStreamableHandlePtr = nullptr;
 	}
 
 	UE_LOG(LogMutable, Verbose, TEXT("PROFILE: [ %16.8f ] Preload asynchronously assets end."), FPlatformTime::Seconds());
@@ -269,7 +266,7 @@ void FCustomizableObjectCompiler::Compile(const TSharedRef<FCompilationRequest>&
 	TArray<FAssetData> ReferencingAssets;
 	GetReferencingPackages(*CurrentObject, ReferencingAssets);
 
-	ArrayAssetToStream.Empty();
+	TArray<FSoftObjectPath> ArrayAssetToStream;
 	for (FAssetData& Element : ReferencingAssets)
 	{
 		ArrayAssetToStream.Add(Element.GetSoftObjectPath());
@@ -284,18 +281,18 @@ void FCustomizableObjectCompiler::Compile(const TSharedRef<FCompilationRequest>&
 		// The ones that need to be kept will be copied into SoftObjectPath on the object during save.
 		FCookLoadScope CookLoadScope(ECookLoadType::EditorOnly);
 
-		FStreamableManager& Streamable = System->GetPrivate()->StreamableManager;
+		const TSharedRef<FMutableStreamableManager>& Streamable = System->GetPrivate()->StreamableManager;
 
 		if (bAsync && !CurrentOptions.bIsCooking)
 		{
 			AddCompileNotification(LOCTEXT("LoadingReferencerAssets", "Loading assets"));
 
-			AsynchronousStreamableHandlePtr = Streamable.RequestAsyncLoad(ArrayAssetToStream, FStreamableDelegate::CreateRaw(this, &FCustomizableObjectCompiler::PreloadingReferencerAssetsCallback, bAsync));
+			AsynchronousStreamableHandlePtr = Streamable->RequestAsyncLoad(ArrayAssetToStream, FStreamableDelegate::CreateRaw(this, &FCustomizableObjectCompiler::PreloadingReferencerAssetsCallback, bAsync));
 			bAssetsLoaded = false;
 		}
 		else
 		{
-			Streamable.RequestSyncLoad(ArrayAssetToStream);
+			Streamable->RequestSyncLoad(ArrayAssetToStream);
 		}
 	}
 
@@ -1340,7 +1337,7 @@ void FCustomizableObjectCompiler::ForceFinishCompilation()
 	if (AsynchronousStreamableHandlePtr)
 	{
 		AsynchronousStreamableHandlePtr->CancelHandle();
-		AsynchronousStreamableHandlePtr.Reset();
+		AsynchronousStreamableHandlePtr = nullptr;
 	}
 
 	else if (CompileTask.IsValid())

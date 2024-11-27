@@ -26,6 +26,7 @@
 #include "AssetRegistry/AssetData.h"
 #include "ContentStreaming.h"
 #include "Animation/MorphTarget.h"
+#include "MuCO/MutableStreamableManager.h"
 #include "UObject/StrongObjectPtr.h"
 
 #include "Tasks/Task.h"
@@ -684,7 +685,7 @@ public:
 	TSet<TWeakObjectPtr<UCustomizableObjectInstanceUsage>> AttachedParentUpdated;
 	
 	/** Hard references to objects. Avoids GC to collect them. */
-	TArray<TStrongObjectPtr<const UObject>> Objects;
+	TArray<TStrongObjectPtr<const UObject>> Objects;	
 };
 
 
@@ -885,9 +886,8 @@ public:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UTexture2D>> ProtectedCachedTextures;
 	
-	// For async material loading
-	FStreamableManager StreamableManager;
-	
+	TSharedRef<FMutableStreamableManager> StreamableManager = MakeShared<FMutableStreamableManager>();
+
 #if WITH_EDITORONLY_DATA
 	// Array to keep track of cached objects
 	TArray<FGuid> UncompiledCustomizableObjectIds;

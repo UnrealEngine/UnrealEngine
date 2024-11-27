@@ -118,7 +118,6 @@ private:
 
 	/** Pointer to the Asynchronous Preloading process call back */
 	TSharedPtr<FStreamableHandle> AsynchronousStreamableHandlePtr;
-	TArray<FSoftObjectPath> ArrayAssetToStream;
 
 	/** Compile task and thread. */
 	TSharedPtr<FCustomizableObjectCompileRunnable> CompileTask;

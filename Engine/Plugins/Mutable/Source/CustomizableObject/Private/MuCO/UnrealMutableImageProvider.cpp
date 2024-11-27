@@ -747,11 +747,17 @@ void FUnrealMutableResourceProvider::CacheRuntimeReferencedImages(const TSharedR
 	ModelImages.SourceTextures.Reset();
 	for (const TSoftObjectPtr<const UTexture>& RuntimeReferencedTexture : RuntimeReferencedTextures)
 	{
-		const UTexture* Texture = RuntimeReferencedTexture.LoadSynchronous();
+		const UTexture* Texture = RuntimeReferencedTexture.Get(); // Is already loaded.
 		if (!Texture)
 		{
-			UE_LOG(LogMutable, Warning, TEXT("Failed to load texture [%s]."), *RuntimeReferencedTexture->GetPathName());
-			continue;
+			UE_LOG(LogMutable, Warning, TEXT("Runtime Referenced Texture [%s] was not async loaded. Forcing load sync."), *RuntimeReferencedTexture->GetPathName());
+			
+			Texture = RuntimeReferencedTexture.LoadSynchronous();
+			if (!Texture)
+			{
+				UE_LOG(LogMutable, Warning, TEXT("Failed to force load sync [%s]."), *RuntimeReferencedTexture->GetPathName());
+				continue;
+			}
 		}
 
 		ModelImages.SourceTextures.Emplace(*Texture); // Perform a CopyTornOff. Once done, we no longer need the texture loaded.
