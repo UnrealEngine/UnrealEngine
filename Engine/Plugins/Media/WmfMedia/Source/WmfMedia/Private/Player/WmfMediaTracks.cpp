@@ -383,20 +383,13 @@ void FWmfMediaTracks::SetSessionState(EMediaState InState)
 }
 
 
-void FWmfMediaTracks::SeekStarted(const FTimespan& InTime, uint32 UserIssuedSeeks, float UnpausedSessionRate)
+void FWmfMediaTracks::SeekStarted(const FTimespan& InTime, int32 InNewSequenceIndex)
 {
 	UE_LOG(LogWmfMedia, VeryVerbose, TEXT("FWmfMediaTracks::SeekStarted %f"), InTime.GetTotalSeconds());
 
 	{
 	FScopeLock Lock(&CriticalSection);
-	if (UnpausedSessionRate >= 0.0f)
-	{
-		SeekIndex += UserIssuedSeeks;
-	}
-	else
-	{
-		SeekIndex -= UserIssuedSeeks;
-	}
+	SeekIndex = InNewSequenceIndex;
 	LoopIndex = 0;
 	}
 

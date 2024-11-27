@@ -264,10 +264,8 @@ public:
 	{
 		TOptional<int32> SequenceIndex;
 		TOptional<int32> StartingBitrate;
-		TOptional<bool> bOptimizeForScrubbing;
 	};
 
-	virtual bool Seek(const FTimespan& Time) = 0;
 	virtual bool Seek(const FTimespan& Time, const FSeekParam& Param) = 0;
 	virtual void SetFrameAccurateSeekMode(bool bEnableFrameAccuracy) = 0;
 

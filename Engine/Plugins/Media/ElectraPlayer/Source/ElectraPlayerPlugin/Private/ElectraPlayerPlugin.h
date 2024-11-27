@@ -131,7 +131,9 @@ private:
 	FTimespan GetTime() const override;
 	float GetRate() const override;
 	bool SetRate(float Rate) override;
-	bool Seek(const FTimespan& Time) override;
+	bool Seek(const FTimespan& Time) override
+	{ check(!"You have to call the override with additional options!"); return false; }
+	bool Seek(const FTimespan& InNewTime, const FMediaSeekParams& InAdditionalParams) override;
 
 	TRange<FTimespan> GetPlaybackTimeRange(EMediaTimeRangeType InRangeToGet) const override;
 	bool SetPlaybackTimeRange(const TRange<FTimespan>& InTimeRange) override;

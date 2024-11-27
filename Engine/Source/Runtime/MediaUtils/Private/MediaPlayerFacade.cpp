@@ -1215,8 +1215,23 @@ bool FMediaPlayerFacade::Seek(const FTimespan& InTime)
 		Time = InTime;
 	}
 
-	if (!CurrentPlayer->GetControls().Seek(Time))
+	FMediaSeekParams SeekParams;
+	// v2 timing players are expected to use the new sequence index we set up.
+	int32 SequenceIndexNow = SeekIndex;
+	if (CurrentPlayer->GetPlayerFeatureFlag(IMediaPlayer::EFeatureFlag::UsePlaybackTimingV2))
 	{
+		SeekIndex += (GetUnpausedRate() < 0.0f) ? -1 : 1;
+		SeekParams.NewSequenceIndex = SeekIndex;
+	}
+	else
+	{
+		SeekIndex = 0;
+	}
+	// Issue the seek.
+	if (!CurrentPlayer->GetControls().Seek(Time, SeekParams))
+	{
+		// If that failed restore the sequence index.
+		SeekIndex = SequenceIndexNow;
 		return false;
 	}
 
@@ -1227,8 +1242,7 @@ bool FMediaPlayerFacade::Seek(const FTimespan& InTime)
 	{
 		// Yes. Flush only the facade side of the system as needed for seeks
 		// (the player is expected to flush its internal queues as needed itself)
-		check(CurrentPlayer->GetPlayerFeatureFlag(IMediaPlayer::EFeatureFlag::PlayerUsesInternalFlushOnSeek));
-		Flush(true, true);
+		Flush(CurrentPlayer->GetPlayerFeatureFlag(IMediaPlayer::EFeatureFlag::PlayerUsesInternalFlushOnSeek), true);
 	}
 	else
 	{
@@ -1730,13 +1744,11 @@ void FMediaPlayerFacade::Flush(bool bExcludePlayer, bool bOnSeek)
 	LastAudioRenderedSampleTime.Invalidate();
 	if (bOnSeek)
 	{
-		SeekIndex += (GetUnpausedRate() < 0.0f) ? -1 : 1;
 		BlockOnRange.OnSeek(SeekIndex);
 	}
 	else
 	{
 		BlockOnRange.OnFlush();
-		SeekIndex = 0;
 	}
 
 	if (Player.IsValid() && Player->GetPlayerFeatureFlag(IMediaPlayer::EFeatureFlag::UsePlaybackTimingV2))

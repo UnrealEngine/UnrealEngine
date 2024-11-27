@@ -349,7 +349,7 @@ bool FElectraProtronPlayer::IsLooping() const
 	return Player.IsValid() ? Player->IsLooping() : false;
 }
 
-bool FElectraProtronPlayer::Seek(const FTimespan& InTime)
+bool FElectraProtronPlayer::Seek(const FTimespan& InTime, const FMediaSeekParams& InAdditionalParams)
 {
 	// Create a new sample queue into which the new decoded samples will be added.
 	TSharedPtr<FMediaSamples, ESPMode::ThreadSafe> SampleQueue = MakeShared<FMediaSamples, ESPMode::ThreadSafe>();
@@ -362,9 +362,9 @@ bool FElectraProtronPlayer::Seek(const FTimespan& InTime)
 	{
 		return false;
 	}
-	const int32 SeqChange = Player->GetRate() >= 0.0f ? 1 : -1;
+	check(InAdditionalParams.NewSequenceIndex.IsSet());
 	int32 SequenceIndexNow = CurrentSequenceIndex;
-	CurrentSequenceIndex += SeqChange;
+	CurrentSequenceIndex = InAdditionalParams.NewSequenceIndex.GetValue();
 	bool bOk = Player->Seek(InTime, CurrentSampleQueue, CurrentSequenceIndex);
 	if (bOk)
 	{

@@ -215,7 +215,7 @@ bool FImgMediaPlayer::Open(const FString& Url, const IMediaOptions* Options, con
 
 	// determine image sequence proxy, if any
 	FString Proxy;
-	
+
 	if (Options != nullptr)
 	{
 		Proxy = Options->GetMediaOption(ImgMedia::ProxyOverrideOption, FString());
@@ -377,7 +377,7 @@ bool FImgMediaPlayer::GetPlayerFeatureFlag(EFeatureFlag flag) const
 	default:
 		break;
 	}
-	
+
 	return IMediaPlayer::GetPlayerFeatureFlag(flag);
 }
 
@@ -508,7 +508,7 @@ bool FImgMediaPlayer::IsLooping() const
 }
 
 
-bool FImgMediaPlayer::Seek(const FTimespan& Time)
+bool FImgMediaPlayer::Seek(const FTimespan& Time, const FMediaSeekParams& InAdditionalParams)
 {
 	// validate seek
 	if (!IsInitialized())
@@ -535,7 +535,8 @@ bool FImgMediaPlayer::Seek(const FTimespan& Time)
 	}
 
 	CurrentTime = Time;
-	CurrentSeekIndex += (CurrentRate >= 0.0f) ? 1 : -1;
+	check(InAdditionalParams.NewSequenceIndex.IsSet());
+	CurrentSeekIndex = InAdditionalParams.NewSequenceIndex.GetValue();
 	if (Loader.IsValid())
 	{
 		Loader->Seek(FMediaTimeStamp(CurrentTime, FMediaTimeStamp::MakeSequenceIndex(CurrentSeekIndex, 0)), LastNonZeroRate < 0.0f);

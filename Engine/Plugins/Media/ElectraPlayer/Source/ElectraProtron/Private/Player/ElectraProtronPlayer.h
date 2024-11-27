@@ -77,7 +77,9 @@ protected:
 	TRangeSet<float> GetSupportedRates(EMediaRateThinning InThinning) const override;
 	FTimespan GetTime() const override;
 	bool IsLooping() const override;
-	bool Seek(const FTimespan& InTime) override;
+	bool Seek(const FTimespan& Time) override
+	{ check(!"You have to call the override with additional options!"); return false; }
+	bool Seek(const FTimespan& InNewTime, const FMediaSeekParams& InAdditionalParams) override;
 	bool SetLooping(bool bInLooping) override;
 	bool SetRate(float InRate) override;
 	bool SetNativeVolume(float InVolume) override;

@@ -60,7 +60,6 @@ FWmfMediaSession::FWmfMediaSession()
 	, Status(EMediaStatus::None)
 	, bShuttingDown(false)
 	, bIsWaitingForEnd(false)
-	, UserIssuedSeeks(0)
 	, bSeekActive(false)
 	, NumSeeksInWorkQueue(0)
 {
@@ -536,14 +535,15 @@ bool FWmfMediaSession::IsLooping() const
 }
 
 
-bool FWmfMediaSession::Seek(const FTimespan& Time)
+bool FWmfMediaSession::Seek(const FTimespan& Time, const FMediaSeekParams& InAdditionalParams)
 {
 	if (MediaSession == nullptr)
 	{
 		return false;
 	}
 
-	UE_LOG(LogWmfMedia, Verbose, TEXT("Session %p: Seeking to %s"), this, *Time.ToString());
+	check(InAdditionalParams.NewSequenceIndex.IsSet());
+	UE_LOG(LogWmfMedia, Verbose, TEXT("Session %p: Seeking to %s with sequence index"), this, *Time.ToString(), InAdditionalParams.NewSequenceIndex.GetValue());
 
 	// validate seek
 	if (!CanControl(EMediaControl::Seek))
@@ -567,6 +567,7 @@ bool FWmfMediaSession::Seek(const FTimespan& Time)
 	}
 
 	++NumSeeksInWorkQueue;
+	NextSequenceIndex = InAdditionalParams.NewSequenceIndex;
 	EnqueueWorkItem(FWorkItem([this, Time](TComPtr<IMFMediaEvent> MediaEvent, MediaEventType EventType, HRESULT EventStatus, FBaseWorkItemState* BaseState) -> EWorkItemResult
 		{
 			auto State = static_cast<FTimeWorkItemState*>(BaseState);
@@ -576,11 +577,7 @@ bool FWmfMediaSession::Seek(const FTimespan& Time)
 			* indeed start the session and interrupt the end of session events (including keeping requests alive etc.)
 			*/
 
-			if (State->State == FTimeWorkItemState::EState::Begin)
-			{
-				++UserIssuedSeeks;
-			}
-			else if (State->State == FTimeWorkItemState::EState::WaitDone)
+			if (State->State == FTimeWorkItemState::EState::WaitDone)
 			{
 				return (EventType == MESessionStarted) ? EWorkItemResult::Done : EWorkItemResult::RetryLater;
 			}
@@ -1315,8 +1312,9 @@ bool FWmfMediaSession::CommitTime(FTimespan Time, bool bIsSeek)
 		TSharedPtr<FWmfMediaTracks, ESPMode::ThreadSafe> TracksPinned = Tracks.Pin();
 		if (TracksPinned.IsValid())
 		{
-			TracksPinned->SeekStarted(OriginalTime, UserIssuedSeeks, UnpausedSessionRate);
-			UserIssuedSeeks = 0;
+			check(NextSequenceIndex.IsSet());
+			TracksPinned->SeekStarted(OriginalTime, NextSequenceIndex.GetValue());
+			NextSequenceIndex.Reset();
 		}
 		bSeekActive = true;
 	}
@@ -1565,7 +1563,7 @@ void FWmfMediaSession::SetSessionRate(float Rate)
 void::FWmfMediaSession::Flush()
 {
 	FScopeLock Lock(&CriticalSection);
-	UserIssuedSeeks = 0;
+	NextSequenceIndex.Reset();
 }
 
 

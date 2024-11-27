@@ -107,7 +107,9 @@ public:
 	virtual TRangeSet<float> GetSupportedRates(EMediaRateThinning Thinning) const override;
 	virtual FTimespan GetTime() const override;
 	virtual bool IsLooping() const override;
-	virtual bool Seek(const FTimespan& Time) override;
+	virtual bool Seek(const FTimespan& Time) override
+	{ check(!"You have to call the override with additional options!"); return false; }
+	virtual bool Seek(const FTimespan& InNewTime, const FMediaSeekParams& InAdditionalParams) override;
 	virtual bool SetLooping(bool Looping) override;
 	virtual bool SetRate(float Rate) override;
 
@@ -363,8 +365,8 @@ private:
 	/** True if we are waiting for the tracks to send out its last samples before we "end". */
 	bool bIsWaitingForEnd;
 
-	/** Number of user initiated seek calls accumulated for next actual seek executed */
-	uint32 UserIssuedSeeks;
+	/** Next requested sequence index on a Seek() request. */
+	TOptional<int32> NextSequenceIndex;
 
 	/** True if seek is logically in progress */
 	bool bSeekActive;

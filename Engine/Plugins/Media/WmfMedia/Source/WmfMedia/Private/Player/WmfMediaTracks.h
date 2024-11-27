@@ -194,7 +194,7 @@ public:
 	/**
 	 * Notify track of triggered seek
 	 */
-	void SeekStarted(const FTimespan& InTime, uint32 UserIssuedSeeks, float UnpausedSessionRate);
+	void SeekStarted(const FTimespan& InTime, int32 InNewSequenceIndex);
 
 	/**
 	 * Notify track of triggered loop

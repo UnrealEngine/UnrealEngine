@@ -116,7 +116,6 @@ public:
 	float GetRate() const override;
 	bool SetRate(float Rate) override;
 
-	bool Seek(const FTimespan& Time) override;
 	bool Seek(const FTimespan& Time, const FSeekParam& Param) override;
 	void SetFrameAccurateSeekMode(bool bEnableFrameAccuracy) override;
 
@@ -406,9 +405,6 @@ private:
 
 	// Delegate to talk back to adapter host
 	TWeakPtr<IElectraPlayerAdapterDelegate, ESPMode::ThreadSafe>	AdapterDelegate;
-
-	// The current sequence index as expected by the media player facade.
-	int32 CurrentSequenceIndex = 0;
 
 	// Contains number of audio tracks available to expose it later.
 	int32											NumTracksAudio;

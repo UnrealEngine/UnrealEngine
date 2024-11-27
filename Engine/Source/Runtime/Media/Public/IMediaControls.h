@@ -6,6 +6,7 @@
 #include "Math/RangeSet.h"
 #include "Misc/EnumClassFlags.h"
 #include "Misc/Timespan.h"
+#include "Misc/Optional.h"
 
 
 /**
@@ -123,6 +124,16 @@ enum class EMediaTimeRangeType
 
 
 /**
+ * Additional parameters passed to Seek().
+ */
+struct FMediaSeekParams
+{
+	/** If set, the new sequence index a v2 timing enabled media player must be using now. */
+	TOptional<int32> NewSequenceIndex;
+};
+
+
+/**
  * Interface for controlling media playback.
  *
  * @see IMediaCache, IMediaPlayer, IMediaSamples, IMediaTracks, IMediaView
@@ -236,6 +247,16 @@ public:
 	{
 	}
 
+
+	/**
+	 * Same as Seek(), but with additional options.
+	 * This default implementation just calls Seek() and ignores options.
+	 */
+	virtual bool Seek(const FTimespan& InNewTime, const FMediaSeekParams& InAdditionalParams)
+	{
+		return Seek(InNewTime);
+	}
+
 public:
 
 	/**
@@ -272,6 +293,7 @@ public:
 	 * @return true on success, false otherwise.
 	 * @see GetDuration, GetTime
 	 */
+	UE_DEPRECATED(5.6, "Use absolute seeking only. This method will be removed soon.")
 	bool Seek(const FTimespan& TimeOffset, EMediaSeekDirection Direction)
 	{
 		FTimespan SeekTime;
