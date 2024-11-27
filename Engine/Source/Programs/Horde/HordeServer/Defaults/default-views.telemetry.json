@@ -529,6 +529,47 @@
 					]
 				},
 				{
+					"name": "Content",
+					"charts": [
+						{
+							"name": "Content Size Total",
+							"display": "Value",
+							"metrics": [
+								{
+									"id": "core-content-totalsize"
+								}
+							]
+						},
+						{
+							"name": "Virtualization",
+							"display": "Value",
+							"metrics": [
+								{
+									"id": "core-content-virtualization"
+								}
+							]
+						},
+						{
+							"name": "Content Size By Mount Point",
+							"display": "Value",
+							"metrics": [
+								{
+									"id": "core-content-totalsize-mp"
+								}
+							]
+						},
+						{
+							"name": "Virtualization By Mount Point",
+							"display": "Value",
+							"metrics": [
+								{
+									"id": "core-content-virtualization-mp"
+								}
+							]
+						}
+					]
+				},
+				{
 					"name": "Compile",
 					"charts": [
 						{

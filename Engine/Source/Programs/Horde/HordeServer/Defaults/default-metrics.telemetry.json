@@ -531,6 +531,42 @@
 			"topN": 25
 		},
 		{
+			"id": "core-content-totalsize",
+			"filter": "$[?(@.Payload.EventName == 'Core.VirtualAssets.MountPoint')]",
+			"property": "$.Payload.TotalFileSize",
+			"groupBy": "$.Payload.Build_BranchName,$.Payload.ProjectName",
+			"function": "Sum",
+			"interval": "00:15:00",
+			"topN": 25
+		},
+		{
+			"id": "core-content-totalsize-mp",
+			"filter": "$[?(@.Payload.EventName == 'Core.VirtualAssets.MountPoint')]",
+			"property": "$.Payload.TotalFileSize",
+			"groupBy": "$.Payload.Build_BranchName,$.Payload.ProjectName,$.Payload.Name",
+			"function": "Sum",
+			"interval": "00:15:00",
+			"topN": 25
+		},
+		{
+			"id": "core-content-virtualization",
+			"filter": "$[?(@.Payload.EventName == 'Core.VirtualAssets.MountPoint')]",
+			"property": "$.Payload.VirtualizedPercent",
+			"groupBy": "$.Payload.Build_BranchName,$.Payload.ProjectName",
+			"function": "Average",
+			"interval": "00:15:00",
+			"bottomN": 25
+		},
+		{
+			"id": "core-content-virtualization-mp",
+			"filter": "$[?(@.Payload.EventName == 'Core.VirtualAssets.MountPoint')]",
+			"property": "$.Payload.VirtualizedPercent",
+			"groupBy": "$.Payload.Build_BranchName,$.Payload.ProjectName,$.Payload.Name",
+			"function": "Average",
+			"interval": "00:15:00",
+			"bottomN": 25
+		},
+		{
 			"id": "horde-incremental-build-jobs",
 			"filter": "$[?(@.Payload.EventName == 'State.JobStepRef' && @.Payload.JobName=='Incremental Build' && search(@.Payload.StepName, \"Incremental\") && @.Payload.Duration>0 && @.Payload.State=='Completed')]",
 			"groupBy": "$.Payload.StreamId,$.Payload.StepName",
