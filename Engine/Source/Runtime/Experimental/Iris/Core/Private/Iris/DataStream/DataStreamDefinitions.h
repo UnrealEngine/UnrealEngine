@@ -31,6 +31,17 @@ struct FDataStreamDefinition
 	// Whether the DataStream should be auto created for each connection. If not then CreateStream need be called manually.
 	UPROPERTY()
 	bool bAutoCreate = false;
+
+	// If bDynamicCreate is set to true we will reserve a slot for the stream allowing it to be openened and closed on demand
+	UPROPERTY()
+	bool bDynamicCreate = false;
+
+	// Get the assigned stream index
+	int32 GetStreamIndex() const;
+
+private:
+	friend class UDataStreamDefinitions;
+	int32 StreamIndex = -1;
 };
 
 UCLASS(transient, config=Engine)
@@ -46,7 +57,9 @@ protected:
 
 	void FixupDefinitions();
 	const FDataStreamDefinition* FindDefinition(const FName Name) const;
-	void GetAutoCreateStreamNames(TArray<FName>& OutStreamNames) const;
+	const FDataStreamDefinition* FindDefinition(int32 StreamIndex) const;
+	static int32 GetStreamIndex(const FDataStreamDefinition& Definition);
+	void GetStreamNamesToAutoCreateOrRegister(TArray<FName>& OutStreamNames) const;
 
 private:
 	UPROPERTY(Config)

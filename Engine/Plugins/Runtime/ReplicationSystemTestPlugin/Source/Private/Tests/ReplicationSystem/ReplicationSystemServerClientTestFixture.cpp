@@ -50,15 +50,16 @@ void FDataStreamTestUtil::RestoreDataStreamDefinitions()
 	*PointerToFixupComplete = false;
 }
 
-void FDataStreamTestUtil::AddDataStreamDefinition(const TCHAR* StreamName, const TCHAR* ClassPath, bool bValid)
+void FDataStreamTestUtil::AddDataStreamDefinition(const TCHAR* StreamName, const TCHAR* ClassPath, const FAddDataStreamDefinitionParams& Params)
 {
 	FDataStreamDefinition Definition = {};
 
 	Definition.DataStreamName = FName(StreamName);
-	Definition.ClassName = bValid ? FName(ClassPath): FName();
+	Definition.ClassName = Params.bValid ? FName(ClassPath): FName();
 	Definition.Class = nullptr;
 	Definition.DefaultSendStatus = EDataStreamSendStatus::Send;
-	Definition.bAutoCreate = false;
+	Definition.bAutoCreate = Params.bAutoCreate;
+	Definition.bDynamicCreate = Params.bDynamicCreate;
 
 	CurrentDataStreamDefinitions->Add(Definition);
 }
@@ -245,32 +246,28 @@ uint32 FReplicationSystemTestNode::AddConnection()
 	FConnectionInfo Connection;
 	Connection.ConnectionId = Connections.Num() + 1U;
 
-	// Create DataStreams
-	FDataStreamManagerInitParams InitParams;
-	InitParams.PacketWindowSize = 256;
-	UDataStreamManager* DataStreamManager = NewObject<UDataStreamManager>();
-	DataStreamManager->Init(InitParams);
-	Connection.DataStreamManager = DataStreamManager;
-	CreatedObjects.Add(TStrongObjectPtr<UObject>(Connection.DataStreamManager));
+	UE_NET_TRACE_CONNECTION_CREATED(GetNetTraceId(), Connection.ConnectionId);
+	UE_NET_TRACE_CONNECTION_STATE_UPDATED(GetNetTraceId(), Connection.ConnectionId, static_cast<uint8>(3));
 
 	// Init and store RemoteNetTokenStoreState
 	ReplicationSystem->GetNetTokenStore()->InitRemoteNetTokenStoreState(Connection.ConnectionId);
-	Connection.RemoteNetTokenStoreState = ReplicationSystem->GetNetTokenStore()->GetRemoteNetTokenStoreState(Connection.ConnectionId);
-
-	// Streams created based on config
-	Connection.DataStreamManager->CreateStream("NetToken");
-	Connection.NetTokenDataStream = StaticCast<UNetTokenDataStream*>(Connection.DataStreamManager->GetStream("NetToken"));
-	Connection.DataStreamManager->CreateStream("Replication");
-	Connection.ReplicationDataStream = StaticCast<UReplicationDataStream*>(Connection.DataStreamManager->GetStream("Replication"));
-
-	UE_NET_TRACE_CONNECTION_CREATED(GetNetTraceId(), Connection.ConnectionId);
-	UE_NET_TRACE_CONNECTION_STATE_UPDATED(GetNetTraceId(), Connection.ConnectionId, static_cast<uint8>(3));
+	//Connection.RemoteNetTokenStoreState = ReplicationSystem->GetNetTokenStore()->GetRemoteNetTokenStoreState(Connection.ConnectionId);
 	
 	// Add a connection
 	ReplicationSystem->AddConnection(Connection.ConnectionId);
 
-	// Initialize Streams
-	ReplicationSystem->InitDataStreams(Connection.ConnectionId, Connection.DataStreamManager);
+	Connection.DataStreamManager = NewObject<UDataStreamManager>();
+
+	// Make ReplicationSystem aware of new DataStreamManager associated with connection.
+	ReplicationSystem->InitDataStreamManager(Connection.ConnectionId, Connection.DataStreamManager);
+
+	CreatedObjects.Add(TStrongObjectPtr<UObject>(Connection.DataStreamManager));
+
+	// Streams created based on config
+	Connection.DataStreamManager->CreateStream("NetToken");
+	Connection.DataStreamManager->CreateStream("Replication");
+
+	// Enable replication
 	ReplicationSystem->SetReplicationEnabledForConnection(Connection.ConnectionId, true);
 
 	// Add view

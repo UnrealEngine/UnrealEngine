@@ -16,6 +16,7 @@
 #include "ReplicationSystem.generated.h"
 
 class UDataStreamManager;
+class UDataStream;
 class UFunction;
 class UNetBlobHandler;
 class UNetDriver;
@@ -274,6 +275,32 @@ public:
 	 * @see UNetObjectPrioritizerDefinitions
 	 */
 	IRISCORE_API UNetObjectPrioritizer* GetPrioritizer(const FName PrioritizerName) const;
+
+	/**
+	 * Get DataStream with the provided Name
+	 * @param Name The name of the DataStream. Names of valid DataStream are configured in UDataStreamDefinitions.
+	 * @return A pointer to the DataStream if it exists
+	 * @see UDataStreamDefinitions
+	 */
+	UDataStream* GetDataStream(uint32 ConnectionId, FName Name);
+
+	/** Const version of GetDataStream */
+	const UDataStream* GetDataStream(uint32 ConnectionId, FName Name) const;
+
+	/**
+	 * Request DataStream to be created/opened for the given ConnectionId. NOTE: This only applies to DataStreams that are flagged with bDynamicCreate in the DataStreamDefinition
+	 * @param Name The name of the DataStream. Names of valid DataStream are configured in UDataStreamDefinitions.
+	 * @return A pointer to the DataStream if successfully opened or already existed.
+	 * @see UDataStreamDefinitions
+	 */
+	UDataStream* OpenDataStream(uint32 ConnectionId, FName Name);
+
+	/**
+	 * Initiate close of DataStream for the given ConnectionId. NOTE: This only applies to DataStreams that are flagged with bDynamicCreate in the DataStreamDefinition
+	 * @param Name The name of the DataStream. Names of valid DataStream are configured in UDataStreamDefinitions.
+	 * @see UDataStreamDefinitions
+	 */
+	void CloseDataStream(uint32 ConnectionId, FName Name);
 	
 	// NetBlob 
 
@@ -282,7 +309,7 @@ public:
 	 * for the lifetime of the ReplicationSystem. The handler class must have been configured in UNetBlobHandlerDefinitions in order
 	 * for the call to succeed. Only one instance per class is allowed to be registered.
 	 * @param Handler The UNetBlobHandler to register.
-	 * @return Whether the handler was succesfully registered or not.
+	 * @return Whether the handler was successfully registered or not.
 	 */
 	IRISCORE_API bool RegisterNetBlobHandler(UNetBlobHandler* Handler);
 
@@ -653,7 +680,7 @@ public:
 	IRISCORE_API const UE::Net::FWorldLocations& GetWorldLocations() const;
 
 	/* Init data streams for a connection. For internal use by UDataStreamChannel. */
-	IRISCORE_API void InitDataStreams(uint32 ConnectionId, UDataStreamManager* DataStreamManager);
+	IRISCORE_API void InitDataStreamManager(uint32 ConnectionId, UDataStreamManager* DataStreamManager);
 
 	/**
 	 * Associate data with a connection. Only a single piece of user data is supported per connection.

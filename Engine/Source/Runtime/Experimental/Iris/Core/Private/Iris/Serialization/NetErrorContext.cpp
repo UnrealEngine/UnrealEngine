@@ -12,6 +12,7 @@ const FName GNetError_InvalidNetHandle("Invalid NetHandle");
 const FName GNetError_BrokenNetHandle("Broken NetHandle");
 const FName GNetError_InvalidValue("Invalid value");
 const FName GNetError_InternalError("Internal error");
+const FName GNetError_InvalidDataStream("Invalid DataStream");
 
 void FNetErrorContext::SetError(const FName InError)
 {

@@ -2,6 +2,7 @@
 
 #include "TestFieldPathNetSerializer.h"
 #include "Tests/ReplicationSystem/ReplicationSystemServerClientTestFixture.h"
+#include "Iris/ReplicationSystem/NetTokenStore.h"
 #include "Iris/ReplicationState/ReplicationStateDescriptorBuilder.h"
 #include "Iris/Serialization/NetBitStreamReader.h"
 #include "Iris/Serialization/NetBitStreamWriter.h"
@@ -111,11 +112,12 @@ void FTestFieldPathNetSerializer::SetUp()
 
 		{
 			const FReplicationSystemTestNode::FConnectionInfo& ConnectionInfo = Server->GetConnectionInfo(Client->ConnectionIdOnServer);
+			FNetTokenStore* ServerTokenStore = Server->GetReplicationSystem()->GetNetTokenStore();
 
 			FInternalNetSerializationContext TempServerInternalContext;
 			FInternalNetSerializationContext::FInitParameters TempServerInternalContextInitParams;
 			TempServerInternalContextInitParams.ReplicationSystem = Server->GetReplicationSystem();
-			TempServerInternalContextInitParams.ObjectResolveContext.RemoteNetTokenStoreState = ConnectionInfo.RemoteNetTokenStoreState;
+			TempServerInternalContextInitParams.ObjectResolveContext.RemoteNetTokenStoreState = ServerTokenStore->GetRemoteNetTokenStoreState(Client->ConnectionIdOnServer);
 			TempServerInternalContextInitParams.ObjectResolveContext.ConnectionId = ConnectionInfo.ConnectionId;
 			TempServerInternalContext.Init(TempServerInternalContextInitParams);
 
@@ -125,10 +127,12 @@ void FTestFieldPathNetSerializer::SetUp()
 		{
 			const FReplicationSystemTestNode::FConnectionInfo& ConnectionInfo = Client->GetConnectionInfo(Client->LocalConnectionId);
 
+			FNetTokenStore* ClientTokenStore = Client->GetReplicationSystem()->GetNetTokenStore();
+
 			FInternalNetSerializationContext TempClientInternalContext;
 			FInternalNetSerializationContext::FInitParameters TempClientInternalContextInitParams;
 			TempClientInternalContextInitParams.ReplicationSystem = Client->GetReplicationSystem();
-			TempClientInternalContextInitParams.ObjectResolveContext.RemoteNetTokenStoreState = ConnectionInfo.RemoteNetTokenStoreState;
+			TempClientInternalContextInitParams.ObjectResolveContext.RemoteNetTokenStoreState = ClientTokenStore->GetRemoteNetTokenStoreState(Client->LocalConnectionId);
 			TempClientInternalContextInitParams.ObjectResolveContext.ConnectionId = ConnectionInfo.ConnectionId;
 			TempClientInternalContext.Init(TempClientInternalContextInitParams);
 

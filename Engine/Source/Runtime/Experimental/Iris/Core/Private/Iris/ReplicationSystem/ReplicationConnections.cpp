@@ -15,7 +15,7 @@ void FReplicationConnections::Deinit()
 	ValidConnections.ForAllSetBits([this](uint32 ConnectionId) { RemoveConnection(ConnectionId); });
 }
 
-void FReplicationConnections::InitDataStreams(uint32 ReplicationSystemId, uint32 ConnectionId, UDataStreamManager* DataStreamManager)
+void FReplicationConnections::InitDataStreamManager(uint32 ReplicationSystemId, uint32 ConnectionId, UDataStreamManager* DataStreamManager)
 {
 	FReplicationConnection* Connection = GetConnection(ConnectionId);
 	if (Connection == nullptr)
@@ -23,28 +23,16 @@ void FReplicationConnections::InitDataStreams(uint32 ReplicationSystemId, uint32
 		return;
 	}
 
-	// Init NetTokenDataStream if we should have one
-	UNetTokenDataStream* NetTokenDataStream = StaticCast<UNetTokenDataStream*>(DataStreamManager->GetStream(FName("NetToken")));
-	if (NetTokenDataStream != nullptr)
-	{
-		UNetTokenDataStream::FInitParameters Params;
-		Params.ConnectionId = ConnectionId;
-		Params.ReplicationSystemId = ReplicationSystemId;
-		Params.NetExports = &DataStreamManager->GetNetExports();
+	// Init data stream manager and create all DataStreams
+	UDataStream::FInitParameters InitParams;
+	InitParams.ReplicationSystemId = ReplicationSystemId;
+	InitParams.ConnectionId = ConnectionId;
+	InitParams.PacketWindowSize = 256;
 
-		NetTokenDataStream->Init(Params);
-	}
+	DataStreamManager->Init(InitParams);
 
-	// Init ReplicationDataStream
-	Connection->ReplicationWriter->SetNetExports(DataStreamManager->GetNetExports());
-
-	UReplicationDataStream* ReplicationDataStream = StaticCast<UReplicationDataStream*>(DataStreamManager->GetStream(FName("Replication")));
-	if (ReplicationDataStream != nullptr) 
-	{
-		checkf(NetTokenDataStream != nullptr, TEXT("%s"), TEXT("ReplicationDataStream requires a NetTokenDataStream"));
-		ReplicationDataStream->SetReaderAndWriter(Connection->ReplicationReader, Connection->ReplicationWriter);
-		Connection->ReplicationDataStream = ReplicationDataStream;
-	}
+	// Store it.
+	Connection->DataStreamManager = DataStreamManager;
 }
 
 void FReplicationConnections::SetReplicationView(uint32 ConnectionId, const FReplicationView& View)
@@ -56,7 +44,8 @@ void FReplicationConnections::RemoveConnection(uint32 ConnectionId)
 {
 	check(ValidConnections.GetBit(ConnectionId));
 	SetReplicationView(ConnectionId, FReplicationView());
-	DestroyReplicationReaderAndWriter(ConnectionId);
+
+	DeinitDataStreamManager(ConnectionId);
 
 	Connections[ConnectionId] = FReplicationConnection();
 	ValidConnections.ClearBit(ConnectionId);
@@ -77,22 +66,25 @@ FNetBitArray FReplicationConnections::GetOpenConnections() const
 	return OpenConnections;
 }
 
-void FReplicationConnections::DestroyReplicationReaderAndWriter(uint32 ConnectionId)
+void FReplicationConnections::DeinitDataStreamManager(uint32 ConnectionId)
 {
-	FReplicationConnection* Connection = GetConnection(ConnectionId);
-	UReplicationDataStream* ReplicationDataStream = CastChecked<UReplicationDataStream>(Connection->ReplicationDataStream.Get(), ECastCheckedType::NullAllowed);
-	if (ReplicationDataStream)
+	if (FReplicationConnection* Connection = GetConnection(ConnectionId))
 	{
-		ReplicationDataStream->SetReaderAndWriter(nullptr, nullptr);
+		if (UDataStreamManager* DataStreamManager = Connection->DataStreamManager.Get())
+		{
+			DataStreamManager->Deinit();
+		}
+
+		// This is a bit special as these are owned by ReplicationSystem rather than the ReplicationDataStream
+		Connection->ReplicationReader->Deinit();
+		Connection->ReplicationWriter->Deinit();
+
+		// Delete replication reader / writer
+		delete Connection->ReplicationReader;
+		Connection->ReplicationReader = nullptr;
+		delete Connection->ReplicationWriter;
+		Connection->ReplicationWriter = nullptr;
 	}
-
-	Connection->ReplicationReader->Deinit();
-	Connection->ReplicationWriter->Deinit();
-
-	delete Connection->ReplicationReader;
-	Connection->ReplicationReader = nullptr;
-	delete Connection->ReplicationWriter;
-	Connection->ReplicationWriter = nullptr;
 }
 
 }

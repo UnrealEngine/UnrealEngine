@@ -59,37 +59,36 @@ UDataStreamChannel::UDataStreamChannel(const FObjectInitializer& ObjectInitializ
 	ChName = FName("DataStream");
 }
 
-void UDataStreamChannel::Init(UNetConnection* InConnection, int32 InChIndex, EChannelCreateFlags CreateFlags)
-{
-	Super::Init(InConnection, InChIndex, CreateFlags);
-
-#if UE_WITH_IRIS
-	{
-		FDataStreamManagerInitParams InitParams;
-		InitParams.PacketWindowSize = MaxPacketsInFlightCount;
-		DataStreamManager = NewObject<UDataStreamManager>();
-		DataStreamManager->Init(InitParams);
-	}
-
-	if (UReplicationSystem* ReplicationSystem = InConnection->Driver->GetReplicationSystem())
-	{
-		bIsReadyToHandshake = 1U;
-		ReplicationSystem->InitDataStreams(InConnection->GetConnectionHandle().GetParentConnectionId(), DataStreamManager);
-	}
-#endif // UE_WITH_IRIS
-}
-
-void UDataStreamChannel::ReInit()
+void UDataStreamChannel::InitDataStreamManager()
 {
 	check(Connection);
 
 #if UE_WITH_IRIS
 	if (UReplicationSystem* ReplicationSystem = Connection->Driver->GetReplicationSystem())
 	{
+		DataStreamManager = NewObject<UDataStreamManager>();
+
+		// Make ReplicationSystem aware of new DataStreamManager associated with connection.
+		ReplicationSystem->InitDataStreamManager(Connection->GetConnectionHandle().GetParentConnectionId(), DataStreamManager);
+
 		bIsReadyToHandshake = 1U;
-		ReplicationSystem->InitDataStreams(Connection->GetConnectionHandle().GetParentConnectionId(), DataStreamManager);
+	}
+	else
+	{
+		bIsReadyToHandshake = 0U;
 	}
 #endif
+}
+
+void UDataStreamChannel::Init(UNetConnection* InConnection, int32 InChIndex, EChannelCreateFlags CreateFlags)
+{
+	Super::Init(InConnection, InChIndex, CreateFlags);
+	InitDataStreamManager();
+}
+
+void UDataStreamChannel::ReInit()
+{
+	InitDataStreamManager();
 }
 
 bool UDataStreamChannel::CleanUp(const bool bForDestroy, EChannelCloseReason CloseReason)

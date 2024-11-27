@@ -10,6 +10,12 @@ namespace UE::Net
 	class FNetSerializationContext;
 	enum class EPacketDeliveryStatus : uint8;
 
+	namespace Private
+	{
+		class FNetExports;
+	}
+
+
 enum class EDataStreamWriteMode : unsigned
 {
 	// Allowed to write all data, this is the default WriteMode
@@ -39,8 +45,8 @@ struct FDataStreamRecord
 UENUM()
 enum class EDataStreamSendStatus : uint8
 {
+	Pause = 0,
 	Send,
-	Pause,
 };
 
 /**
@@ -63,6 +69,32 @@ public:
 		HasMoreData,
 	};
 
+	enum class EDataStreamState : uint8
+	{
+		// Stream is invalid
+		Invalid = 0,
+		// We should send open/init to other side
+		PendingCreate, 
+		// We are waiting for confirmation that remote have accepted the stream
+		WaitOnCreateConfirmation,
+		// Stream is open and we will process incoming data.
+		Open,
+		// We are closing, but still considerd open until flushed
+		PendingClose,
+		// We have send a close request and is waiting for confirmation before invalidating stream
+		WaitOnCloseConfirmation,
+
+		Count
+	};
+
+	struct FInitParameters
+	{
+		uint32 ReplicationSystemId = 0U;
+		uint32 ConnectionId = 0U;
+		uint32 PacketWindowSize = 0U;
+		UE::Net::Private::FNetExports* NetExports = nullptr;
+	};
+
 	struct FBeginWriteParameters
 	{
 		UE::Net::EDataStreamWriteMode WriteMode = UE::Net::EDataStreamWriteMode::Full;
@@ -71,6 +103,12 @@ public:
 
 public:
 	IRISCORE_API virtual ~UDataStream();
+
+	/** Called before any other calls are made. */
+	IRISCORE_API virtual void Init(const FInitParameters& Params);
+
+	/** Called when a created stream is destroyed. */
+	IRISCORE_API virtual void Deinit();
 
 	/**
 	 * Called before any calls to potential WriteData, if it returns EWriteData::NoData no other calls will be made.
@@ -116,3 +154,5 @@ public:
 	 */
 	IRISCORE_API virtual bool HasAcknowledgedAllReliableData() const PURE_VIRTUAL(HasAcknowledgedAllReliableData, return true;);
 };
+
+const TCHAR* LexToString(const UDataStream::EDataStreamState State);

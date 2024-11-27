@@ -604,7 +604,11 @@ public:
 	FNetToken CreateAndExportNetToken(const FString& TokenString)
 	{
 		FNetToken Token = ServerStringTokenStore->GetOrCreateToken(TokenString);
-		Server->GetConnectionInfo(Client->ConnectionIdOnServer).NetTokenDataStream->AddNetTokenForExplicitExport(Token);
+		UNetTokenDataStream* NetTokenDataStream = Cast<UNetTokenDataStream>(Server->GetReplicationSystem()->GetDataStream(Client->ConnectionIdOnServer, FName("NetToken")));
+		if (NetTokenDataStream)
+		{
+			NetTokenDataStream->AddNetTokenForExplicitExport(Token);
+		}
 
 		return Token;
 	}
@@ -612,7 +616,11 @@ public:
 	FNetToken CreateAndExportNetTokenOnClient(const FString& TokenString)
 	{
 		FNetToken Token = ClientStringTokenStore->GetOrCreateToken(TokenString);
-		Client->GetConnectionInfo(Client->LocalConnectionId).NetTokenDataStream->AddNetTokenForExplicitExport(Token);
+		UNetTokenDataStream* NetTokenDataStream = Cast<UNetTokenDataStream>(Client->GetReplicationSystem()->GetDataStream(Client->LocalConnectionId, FName("NetToken")));
+		if (NetTokenDataStream)
+		{
+			NetTokenDataStream->AddNetTokenForExplicitExport(Token);
+		}
 
 		return Token;
 	}
@@ -622,11 +630,16 @@ public:
 		FReplicationSystemServerClientTestFixture::SetUp();
 
 		Client = CreateClient();
-
-		ServerStringTokenStore = Server->GetReplicationSystem()->GetNetTokenStore()->GetDataStore<FStringTokenStore>();
-		ServerRemoteNetTokenState = Server->GetConnectionInfo(Client->ConnectionIdOnServer).NetTokenDataStream->GetRemoteNetTokenStoreState();
-		ClientStringTokenStore = Client->GetReplicationSystem()->GetNetTokenStore()->GetDataStore<FStringTokenStore>();
-		ClientRemoteNetTokenState = Client->GetConnectionInfo(Client->LocalConnectionId).NetTokenDataStream->GetRemoteNetTokenStoreState();
+		{
+			FNetTokenStore* ServerTokenStore = Server->GetReplicationSystem()->GetNetTokenStore();
+			ServerStringTokenStore = ServerTokenStore->GetDataStore<FStringTokenStore>();		
+			ServerRemoteNetTokenState = ServerTokenStore->GetRemoteNetTokenStoreState(Client->ConnectionIdOnServer);
+		}
+		{
+			FNetTokenStore* ClientTokenStore = Client->GetReplicationSystem()->GetNetTokenStore();
+			ClientStringTokenStore = ClientTokenStore->GetDataStore<FStringTokenStore>();
+			ClientRemoteNetTokenState = ClientTokenStore->GetRemoteNetTokenStoreState(Client->LocalConnectionId);
+		}
 	}
 };
 

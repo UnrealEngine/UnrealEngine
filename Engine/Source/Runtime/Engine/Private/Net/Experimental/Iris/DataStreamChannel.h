@@ -63,6 +63,8 @@ private:
 	ENGINE_API virtual bool HasAcknowledgedAllReliableData() const override;
 
 private:
+	void InitDataStreamManager();
+
 	enum : uint32
 	{
 		MaxPacketsInFlightCount = 256U,

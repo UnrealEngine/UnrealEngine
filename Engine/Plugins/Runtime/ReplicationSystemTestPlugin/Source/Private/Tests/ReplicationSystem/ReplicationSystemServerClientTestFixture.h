@@ -37,7 +37,13 @@ public:
 
 	void StoreDataStreamDefinitions();
 	void RestoreDataStreamDefinitions();
-	void AddDataStreamDefinition(const TCHAR* StreamName, const TCHAR* ClassPath, bool bValid = true);
+	struct FAddDataStreamDefinitionParams
+	{
+		bool bAutoCreate = false;
+		bool bDynamicCreate = false;
+		bool bValid = true;
+	};
+	void AddDataStreamDefinition(const TCHAR* StreamName, const TCHAR* ClassPath, const FAddDataStreamDefinitionParams& Params = FAddDataStreamDefinitionParams());
 	void FixupDefinitions() { DataStreamDefinitions->FixupDefinitions(); }
 
 protected:
@@ -66,9 +72,6 @@ public:
 	struct FConnectionInfo
 	{
 		UDataStreamManager* DataStreamManager = nullptr;
-		UReplicationDataStream* ReplicationDataStream = nullptr;
-		UNetTokenDataStream* NetTokenDataStream = nullptr;
-		FNetTokenStoreState* RemoteNetTokenStoreState = nullptr;
 		TResizableCircularQueue<const FDataStreamRecord*> WriteRecords;
 		TResizableCircularQueue<FPacketData> WrittenPackets;
 		uint32 ConnectionId = 0;

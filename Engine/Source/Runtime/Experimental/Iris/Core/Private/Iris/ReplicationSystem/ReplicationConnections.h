@@ -21,9 +21,9 @@ namespace UE::Net::Private
 
 struct FReplicationConnection
 {
-	FWeakObjectPtr ReplicationDataStream;
 	FReplicationWriter* ReplicationWriter = nullptr;
 	FReplicationReader* ReplicationReader = nullptr;
+	TWeakObjectPtr<UDataStreamManager> DataStreamManager;
 	FObjectPtr UserData = nullptr;
 	bool bIsClosing = false; // Should be set when a connection starts the graceful close process to finish flushing reliable data
 };
@@ -85,7 +85,8 @@ public:
 	// Returns connections that are not in the closing state
 	FNetBitArray GetOpenConnections() const;
 
-	void InitDataStreams(uint32 ReplicationSystemId, uint32 ConnectionId, UDataStreamManager* DataStreamManager);
+	void InitDataStreamManager(uint32 ReplicationSystemId, uint32 ConnectionId, UDataStreamManager* DataStreamManager);
+	void DeinitDataStreamManager(uint32 ConnectionId);
 
 	void SetReplicationView(uint32 ConnectionId, const FReplicationView& ViewInfo);
 	const FReplicationView& GetReplicationView(uint32 ConnectionId) const { return ReplicationViews[ConnectionId]; }
@@ -96,10 +97,6 @@ public:
 		check(ValidConnections.GetBit(ConnectionId) == true);
 		Connections[ConnectionId].bIsClosing = true;
 	}
-
-private:
-	void DestroyReplicationReaderAndWriter(uint32 ConnectionId);
-
 private:
 	TArray<FReplicationConnection> Connections;
 	TArray<FReplicationView> ReplicationViews;

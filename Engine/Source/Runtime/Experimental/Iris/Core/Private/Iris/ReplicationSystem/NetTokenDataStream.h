@@ -28,14 +28,6 @@ class UNetTokenDataStream final : public UDataStream
 
 public:
 
-	struct FInitParameters
-	{
-		uint32 ReplicationSystemId;
-		uint32 ConnectionId;
-		UE::Net::Private::FNetExports* NetExports;
-	};
-
-	void Init(const FInitParameters& Params);
 	const UE::Net::FNetTokenStoreState* GetRemoteNetTokenStoreState() const { return RemoteNetTokenStoreState; }
 	void AddNetTokenForExplicitExport(UE::Net::FNetToken NetToken);
 
@@ -44,6 +36,7 @@ private:
 	virtual ~UNetTokenDataStream();
 
 	// UDataStream interface
+	virtual void Init(const UDataStream::FInitParameters& Params) override;
 	virtual EWriteResult WriteData(UE::Net::FNetSerializationContext& Context, FDataStreamRecord const*& OutRecord) override;
 	virtual void ReadData(UE::Net::FNetSerializationContext& Context) override;
 	virtual void ProcessPacketDeliveryStatus(UE::Net::EPacketDeliveryStatus Status, FDataStreamRecord const* Record) override;

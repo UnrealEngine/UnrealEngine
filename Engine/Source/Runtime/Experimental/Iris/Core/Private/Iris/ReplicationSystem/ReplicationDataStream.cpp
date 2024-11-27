@@ -3,6 +3,9 @@
 #include "ReplicationDataStream.h"
 #include "Iris/ReplicationSystem/ReplicationReader.h"
 #include "Iris/ReplicationSystem/ReplicationWriter.h"
+#include "Iris/ReplicationSystem/ReplicationSystem.h"
+#include "Iris/ReplicationSystem/ReplicationSystemInternal.h"
+#include "Iris/ReplicationSystem/ReplicationConnections.h"
 
 UReplicationDataStream::UReplicationDataStream()
 : ReplicationReader(nullptr)
@@ -12,6 +15,38 @@ UReplicationDataStream::UReplicationDataStream()
 
 UReplicationDataStream::~UReplicationDataStream()
 {
+}
+
+void UReplicationDataStream::Init(const UDataStream::FInitParameters& Params)
+{
+	using namespace UE::Net::Private;
+
+	UReplicationSystem* ReplicationSystem = UE::Net::GetReplicationSystem(Params.ReplicationSystemId);
+	if (ensure(ReplicationSystem))
+	{
+		// Init ReplicationReader and writer.
+		if (FReplicationSystemInternal* ReplicationSystemInternal = ReplicationSystem->GetReplicationSystemInternal())
+		{
+			FReplicationConnections& Connections = ReplicationSystemInternal->GetConnections();
+			FReplicationConnection* Connection = Connections.GetConnection(Params.ConnectionId);
+			if (ensure(Connection))
+			{
+				ReplicationWriter = Connection->ReplicationWriter;
+				ReplicationReader = Connection->ReplicationReader;
+
+				if (ensure(Params.NetExports))
+				{
+					ReplicationWriter->SetNetExports(*Params.NetExports);
+				}
+			}
+		}
+	}
+}
+
+void UReplicationDataStream::Deinit()
+{
+	ReplicationWriter = nullptr;
+	ReplicationReader = nullptr;
 }
 
 UDataStream::EWriteResult UReplicationDataStream::BeginWrite(const FBeginWriteParameters& Params)
@@ -66,10 +101,4 @@ bool UReplicationDataStream::HasAcknowledgedAllReliableData() const
 	}
 
 	return true;
-}
-
-void UReplicationDataStream::SetReaderAndWriter(UE::Net::Private::FReplicationReader* Reader, UE::Net::Private::FReplicationWriter* Writer)
-{
-	ReplicationReader = Reader;
-	ReplicationWriter = Writer;
 }

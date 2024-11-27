@@ -25,6 +25,7 @@
 #include "Iris/ReplicationSystem/ReplicationSystemTypes.h"
 #include "Iris/ReplicationSystem/ReplicationTypes.h"
 #include "Iris/ReplicationSystem/ReplicationWriter.h"
+#include "Iris/DataStream/DataStreamManager.h"
 #include "Iris/Serialization/InternalNetSerializationContext.h"
 #include "Iris/Serialization/NetBitStreamWriter.h"
 #include "Iris/Serialization/NetSerializer.h"
@@ -1085,6 +1086,87 @@ bool UReplicationSystem::RegisterNetBlobHandler(UNetBlobHandler* Handler)
 	return NetBlobManager.RegisterNetBlobHandler(Handler);
 }
 
+UDataStream* UReplicationSystem::OpenDataStream(uint32 ConnectionId, FName Name)
+{
+	if (!IsServer())
+	{
+		UE_LOG(LogIris, Error, TEXT("DataStream %s can only be opened from server"), *Name.ToString());
+		return nullptr;
+	}
+
+	UE::Net::Private::FReplicationConnections& Connections = Impl->ReplicationSystemInternal.GetConnections();
+	if (!ensureMsgf(Connections.IsValidConnection(ConnectionId), TEXT("Invalid ConnectionId %u passed to UReplicationSystem::GetDataStream."), ConnectionId))
+	{
+		return nullptr;
+	}
+
+	UE::Net::Private::FReplicationConnection* Connection = Connections.GetConnection(ConnectionId);
+	UDataStreamManager* DataStreamManager = Connection ? Connection->DataStreamManager.Get() : nullptr;
+	if (ensureMsgf(DataStreamManager, TEXT("UReplicationSystem::OpenDataStream Trying to open datastream for not yet initialized connection %u"), ConnectionId))
+	{
+		ECreateDataStreamResult Result = DataStreamManager->CreateStream(Name);
+		if (Result == ECreateDataStreamResult::Success)
+		{
+			return DataStreamManager->GetStream(Name);
+		}
+	}
+
+	return nullptr;
+}
+
+UDataStream* UReplicationSystem::GetDataStream(uint32 ConnectionId, FName Name)
+{
+	UE::Net::Private::FReplicationConnections& Connections = Impl->ReplicationSystemInternal.GetConnections();
+	if (!ensureMsgf(Connections.IsValidConnection(ConnectionId), TEXT("Invalid ConnectionId %u passed to UReplicationSystem::GetDataStream."), ConnectionId))
+	{
+		return nullptr;
+	}
+
+	UE::Net::Private::FReplicationConnection* Connection = Connections.GetConnection(ConnectionId);
+	UDataStreamManager* DataStreamManager = Connection ? Connection->DataStreamManager.Get() : nullptr;
+	if (ensureMsgf(DataStreamManager, TEXT("UReplicationSystem::GetDataStream Trying to get datastream for not yet initialized connection %u"), ConnectionId))
+	{
+		return DataStreamManager->GetStream(Name);
+	}
+
+	return nullptr;
+}
+
+const UDataStream* UReplicationSystem::GetDataStream(uint32 ConnectionId, FName Name) const
+{
+	const UE::Net::Private::FReplicationConnections& Connections = Impl->ReplicationSystemInternal.GetConnections();
+	if (!ensureMsgf(Connections.IsValidConnection(ConnectionId), TEXT("Invalid ConnectionId %u passed to UReplicationSystem::GetDataStream."), ConnectionId))
+	{
+		return nullptr;
+	}
+
+	const UE::Net::Private::FReplicationConnection* Connection = Connections.GetConnection(ConnectionId);
+	const UDataStreamManager* DataStreamManager = Connection ? Connection->DataStreamManager.Get() : nullptr;
+	if (ensureMsgf(DataStreamManager, TEXT("UReplicationSystem::GetDataStream Trying to get datastream for not yet initialized connection %u"), ConnectionId))
+	{
+		return DataStreamManager->GetStream(Name);
+	}
+
+	return nullptr;
+}
+
+void UReplicationSystem::CloseDataStream(uint32 ConnectionId, FName Name)
+{
+	UE::Net::Private::FReplicationConnections& Connections = Impl->ReplicationSystemInternal.GetConnections();
+	if (!ensureMsgf(Connections.IsValidConnection(ConnectionId), TEXT("Invalid ConnectionId %u passed to UReplicationSystem::CloseDataStream."), ConnectionId))
+	{
+		return;
+	}
+
+	UE::Net::Private::FReplicationConnection* Connection = Connections.GetConnection(ConnectionId);
+	UDataStreamManager* DataStreamManager = Connection ? Connection->DataStreamManager.Get() : nullptr;
+	if (ensureMsgf(DataStreamManager, TEXT("UReplicationSystem::CloseDataStream Trying to get datastream for not yet initialized connection %u"), ConnectionId))
+	{
+		DataStreamManager->CloseStream(Name);
+		return;
+	}
+}
+
 bool UReplicationSystem::QueueNetObjectAttachment(uint32 ConnectionId, const UE::Net::FNetObjectReference& TargetRef, const TRefCountPtr<UE::Net::FNetObjectAttachment>& Attachment)
 {
 	UE::Net::Private::FNetBlobManager& NetBlobManager = Impl->ReplicationSystemInternal.GetNetBlobManager();
@@ -1137,10 +1219,10 @@ void UReplicationSystem::ResetRPCSendPolicyFlags()
 	Impl->AttachmentSendPolicyFlags.Reset();
 }
 
-void UReplicationSystem::InitDataStreams(uint32 ConnectionId, UDataStreamManager* DataStreamManager)
+void UReplicationSystem::InitDataStreamManager(uint32 ConnectionId, UDataStreamManager* DataStreamManager)
 {
 	UE::Net::Private::FReplicationConnections& Connections = Impl->ReplicationSystemInternal.GetConnections();
-	Connections.InitDataStreams(GetId(), ConnectionId, DataStreamManager);
+	Connections.InitDataStreamManager(GetId(), ConnectionId, DataStreamManager);
 }
 
 void UReplicationSystem::SetConnectionUserData(uint32 ConnectionId, UObject* InUserData)

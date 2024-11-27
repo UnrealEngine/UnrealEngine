@@ -17,6 +17,7 @@ void UDataStreamDefinitions::FixupDefinitions()
 		return;
 	}
 
+	int32 CurrentStreamIndex = 0;
 	for (FDataStreamDefinition& Definition : DataStreamDefinitions)
 	{
 		UE_CLOG(DataStreamDefinitions.ContainsByPredicate([Name = Definition.DataStreamName, &Definition](const FDataStreamDefinition& ExistingDefinition) { return Name == ExistingDefinition.DataStreamName && &Definition != &ExistingDefinition; }), LogIris, Error, TEXT("DataStream name is defined multiple times: %s."), *Definition.DataStreamName.GetPlainNameString());
@@ -25,9 +26,16 @@ void UDataStreamDefinitions::FixupDefinitions()
 		Definition.Class = StaticLoadClass(UDataStream::StaticClass(), nullptr, *Definition.ClassName.ToString(), nullptr, LOAD_Quiet);
 
 		UE_CLOG(Definition.Class == nullptr, LogIris, Error, TEXT("DataStream class could not be loaded: %s"), *Definition.ClassName.GetPlainNameString());
+
+		Definition.StreamIndex = CurrentStreamIndex++;
 	}
 
 	bFixupComplete = true;
+}
+
+int32 UDataStreamDefinitions::GetStreamIndex(const FDataStreamDefinition& Definition)
+{
+	return Definition.StreamIndex;
 }
 
 const FDataStreamDefinition* UDataStreamDefinitions::FindDefinition(const FName Name) const
@@ -35,11 +43,16 @@ const FDataStreamDefinition* UDataStreamDefinitions::FindDefinition(const FName 
 	return DataStreamDefinitions.FindByPredicate([Name](const FDataStreamDefinition& Definition) { return Name == Definition.DataStreamName; });
 }
 
-void UDataStreamDefinitions::GetAutoCreateStreamNames(TArray<FName>& OutStreamNames) const
+const FDataStreamDefinition* UDataStreamDefinitions::FindDefinition(int32 StreamIndex) const
+{
+	return DataStreamDefinitions.FindByPredicate([StreamIndex](const FDataStreamDefinition& Definition) { return StreamIndex == Definition.StreamIndex; });
+}
+
+void UDataStreamDefinitions::GetStreamNamesToAutoCreateOrRegister(TArray<FName>& OutStreamNames) const
 {
 	for (const FDataStreamDefinition& Definition : DataStreamDefinitions)
 	{
-		if (Definition.bAutoCreate)
+		if (Definition.bAutoCreate || Definition.bDynamicCreate)
 		{
 			OutStreamNames.Add(Definition.DataStreamName);
 		}

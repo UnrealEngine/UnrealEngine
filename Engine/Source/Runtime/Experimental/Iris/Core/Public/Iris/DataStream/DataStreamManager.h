@@ -29,11 +29,6 @@ namespace UE::Net::Private
 	class FNetExports;
 }
 
-struct FDataStreamManagerInitParams
-{
-	uint32 PacketWindowSize = 0;
-};
-
 /**
  * The DataStreamManager contains all active DataStreams that may serialize data.
  * Calls to the DataStream interface functions will be forwarded to active streams.
@@ -49,7 +44,7 @@ public:
 	IRISCORE_API virtual ~UDataStreamManager();
 
 	/** Initializes the manager. No data stream can be created by the manager before this. */
-	IRISCORE_API void Init(const FDataStreamManagerInitParams& InitParams);
+	virtual IRISCORE_API void Init(const FInitParameters& InitParams) override;
 
 	/** Prepare for destruction. Data streams will get ProcessPacketDeliveryStatus for outstanding packets and then marked as garbage. */
 	IRISCORE_API void Deinit();
@@ -95,11 +90,21 @@ public:
 	IRISCORE_API const UDataStream* GetStream(const FName StreamName) const;
 
 	/**
-	 * Gets the data stream with a given name.
-	 * @param StreamName The name of the data stream as configured in UDataStreamDefinitions.
-	 * @return A pointer to the data stream if it exists, nullptr if not.
-	 */
+	* Gets the data stream with a given name.
+	* @param StreamName The name of the data stream as configured in UDataStreamDefinitions.
+	* @return A pointer to the data stream if it exists, nullptr if not.
+	*/
 	IRISCORE_API UDataStream* GetStream(const FName StreamName);
+
+	/**
+	* Request that the dynamic data stream with the given name will be closed after handshake with remote peer. 
+	* NOTE: This will not do anything for streams not marked as bDynamicCreate
+	* @param StreamName The name of the data stream as configured in UDataStreamDefinitions.
+	*/
+	IRISCORE_API void CloseStream(const FName StreamName);
+
+	/** Get the current state of a DataStream Returns Invalid if the stream isn't created. */
+	IRISCORE_API EDataStreamState GetStreamState(const FName StreamName) const;
 
 	/** Set the send status of an already created data stream. */
 	IRISCORE_API void SetSendStatus(const FName StreamName, EDataStreamSendStatus Status);
