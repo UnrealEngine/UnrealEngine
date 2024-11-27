@@ -124,12 +124,7 @@ void FTransaction::RecordWrite(void* LogicalAddress, size_t Size, bool bNoMemory
         return;
     }
 
-	// The cutoff here is arbitrarily any number less than UINT16_MAX, but its a
-	// weigh up what a good size is. Because the hitset doesn't detect when you
-	// are trying to write to a subregion of a previous hit (like memset something,
-	// then write to an individual element), we've got to balance the cost of
-	// recording meaningless hits, against the potential to hit again.
-    if (Size <= 16)
+    if (Size <= FHitSet::MaxSize)
     {
         FMemoryLocation Key(LogicalAddress);
         FMemoryLocationTag& Tag = Key.TopTag();

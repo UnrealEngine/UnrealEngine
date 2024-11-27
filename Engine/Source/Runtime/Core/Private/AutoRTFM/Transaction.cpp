@@ -230,14 +230,21 @@ void FTransaction::CommitNested()
 			continue;
 		}
 
+		if (Write.GetSize() <= FHitSet::MaxSize)
+		{
+			FHitSet::Key HitSetEntry(Write.GetOriginal());
+			HitSetEntry.TopTag().Size = static_cast<uint16_t>(Write.GetSize());
+			HitSetEntry.TopTag().bNoMemoryValidation = Write.IgnoreForValidation();
+
+			if (Parent->HitSet.FindOrTryInsert(HitSetEntry))
+			{
+				continue; // Don't duplicate the write-log entry.
+			}
+		}
+
 		Parent->WriteLog.Push(Write);
+	}
 
-		FHitSet::Key HitSetEntry(Write.GetOriginal());
-		HitSetEntry.TopTag().Size = static_cast<uint16_t>(Write.GetSize());
-		HitSetEntry.TopTag().bNoMemoryValidation = Write.IgnoreForValidation();
-
-        Parent->HitSet.FindOrTryInsert(HitSetEntry);
-    }
 
     Parent->WriteLogBumpAllocator.Merge(MoveTemp(WriteLogBumpAllocator));
 

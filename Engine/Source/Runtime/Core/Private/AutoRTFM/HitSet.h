@@ -12,6 +12,14 @@ namespace AutoRTFM
 	public:
 		using Key = FMemoryLocation;
 
+		// Maximum size in bytes for a hit-set write record.
+		// The cutoff here is arbitrarily any number less than UINT16_MAX, but its a
+		// weigh up what a good size is. Because the hitset doesn't detect when you
+		// are trying to write to a subregion of a previous hit (like memset something,
+		// then write to an individual element), we've got to balance the cost of
+		// recording meaningless hits, against the potential to hit again.
+		static constexpr size_t MaxSize = 16;
+
 	private:
 		// TODO: Revisit a good probe depth for the hashset.
 		static constexpr uint64_t LinearProbeDepth = 16;
