@@ -8,6 +8,7 @@
 
 #include "CoreMinimal.h"
 #include "Containers/IndirectArray.h"
+#include "Containers/Set.h"
 #include "Misc/Guid.h"
 #include "Engine/EngineTypes.h"
 #include "UObject/UObjectIterator.h"
@@ -810,6 +811,14 @@ public:
 	/** The derived data key associated with this render data. */
 	FString DerivedDataKey;
 
+	/**
+	 * The platform(s) that are using using this RenderData. There may be more than one if multiple
+	 * platforms share the same key.
+	 */
+	TSet<const ITargetPlatform*> SupportedPlatforms;
+	/** The number of times Cache has been called. Used to log errors when we are calling it repeatedly. */
+	int32 NumCacheAttempts = 0;
+
 	/** Map of material index -> original material index at import time. */
 	TArray<int32> MaterialIndexToImportIndex;
 
@@ -841,6 +850,11 @@ public:
 	 * level of detail settings.
 	 */
 	ENGINE_API void Cache(const ITargetPlatform* TargetPlatform, UStaticMesh* Owner, const FStaticMeshLODSettings& LODSettings);
+	/**
+	 * Copies data from an earlier FStaticMeshRenderData for the same platform which should persist across
+	 * retries; the persistent data is used to track repeated failures and error exit.
+	 */
+	ENGINE_API void CopyCacheRetryData(FStaticMeshRenderData& Other);
 #endif // #if WITH_EDITORONLY_DATA
 
 	/** Count the number of LODs that are inlined and not streamable. Starting from the last LOD and stopping at the first non inlined LOD. */
