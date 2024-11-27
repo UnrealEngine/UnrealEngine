@@ -711,7 +711,7 @@ namespace HarmonixMetasound
 		while (MidiEventIterator != MidiEvents.end())
 		{
 			const FMidiMsg& MidiMessage = (*MidiEventIterator).MidiMessage;
-			if (MidiMessage.IsStd() && (*MidiEventIterator).TrackIndex == CurrentTrackNumber)
+			if (MidiMessage.IsStd() && (CurrentTrackNumber == 0 || (*MidiEventIterator).TrackIndex == CurrentTrackNumber))
 			{
 				HandleMidiMessage(
 					(*MidiEventIterator).GetVoiceId(),
