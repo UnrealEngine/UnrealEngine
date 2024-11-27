@@ -566,8 +566,10 @@ void UControlRig::InitializeFromCDO()
 			UControlRig* CDO = GetClass()->GetDefaultObject<UControlRig>();
 			URigHierarchy* Hierarchy = GetHierarchy();
 
-			// copy physics solvers
-			PhysicsSolvers = CDO->PhysicsSolvers;
+			// Danny TODO this could copy the physics solvers from the CDO, but they are transient
+			// objects that only exist through construction, so I think we just need to start afresh
+			// each time. 
+			PhysicsSolvers.Empty();
 
 			// copy hierarchy
 			{
@@ -577,25 +579,6 @@ void UControlRig::InitializeFromCDO()
 				TGuardValue<bool> Guard(Hierarchy->GetSuspendNotificationsFlag(), true);
 				Hierarchy->CopyHierarchy(CDO->GetHierarchy());
 				Hierarchy->ResetPoseToInitial(ERigElementType::All);
-			}
-
-			// update the physics solvers with new unique IDs and remap the physics solver IDs within hierarchy
-			{
-				TMap<FRigPhysicsSolverID, FRigPhysicsSolverID> PhysicsSolverMap;
-				for(FRigPhysicsSolverDescription& Solver : PhysicsSolvers)
-				{
-					const FRigPhysicsSolverID OldID = Solver.ID;
-					Solver.ID = FRigPhysicsSolverDescription::MakeID(GetPathName(), Solver.Name);
-					PhysicsSolverMap.Add(OldID, Solver.ID);
-				}
-				const TArray<FRigPhysicsElement*> PhysicsElements = Hierarchy->GetPhysicsElements();
-				for(FRigPhysicsElement* PhysicsElement : PhysicsElements)
-				{
-					if(const FRigPhysicsSolverID* NewID = PhysicsSolverMap.Find(PhysicsElement->Solver))
-					{
-						PhysicsElement->Solver = *NewID;
-					}
-				}
 			}
 
 #if WITH_EDITOR
@@ -1812,13 +1795,19 @@ void UControlRig::Serialize(FArchive& Ar)
 
 	Ar.UsingCustomVersion(FControlRigObjectVersion::GUID);
 
-	if (Ar.CustomVer(FControlRigObjectVersion::GUID) >= FControlRigObjectVersion::ControlRigStoresPhysicsSolvers)
+	// We are no longer storing the physics solver descriptions as part of the rig, and the struct
+	// definitions have been removed. In addition, the array would have been empty when serialized
+	// with the affected version, so we just need to absorb the data into a temporary array.
+	if (Ar.IsLoading())
 	{
-		Ar << PhysicsSolvers;
-		UE_RIGVM_ARCHIVETRACE_ENTRY(Ar, TEXT("PhysicsSolvers"));
-	}
-	else
-	{
+		const int32 Ver = Ar.CustomVer(FControlRigObjectVersion::GUID);
+		if (Ver >= FControlRigObjectVersion::ControlRigStoresPhysicsSolvers && 
+			Ver < FControlRigObjectVersion::ControlRigDoesntStorePhysicsSolvers)
+		{
+			TArray<FRigPhysicsSolverDescription_Deprecated> TempSolvers;
+			Ar << TempSolvers;
+			UE_RIGVM_ARCHIVETRACE_ENTRY(Ar, TEXT("PhysicsSolverDescriptions"));
+		}
 		PhysicsSolvers.Reset();
 	}
 }
@@ -3603,46 +3592,33 @@ void UControlRig::OnHierarchyTransformUndoRedo(URigHierarchy* InHierarchy, const
 	}
 }
 
-int32 UControlRig::NumPhysicsSolvers() const
+FRigPhysicsSolverBase* UControlRig::GetPhysicsSolver(const FRigPhysicsSolverID& InID)
 {
-	return PhysicsSolvers.Num();
+	TSharedPtr<FRigPhysicsSolverBase>* PhysicsSolver = PhysicsSolvers.Find(InID);
+	return PhysicsSolver ? PhysicsSolver->Get() : nullptr;
 }
 
-const FRigPhysicsSolverDescription* UControlRig::GetPhysicsSolver(int32 InIndex) const
+const FRigPhysicsSolverBase* UControlRig::GetPhysicsSolver(const FRigPhysicsSolverID& InID) const
 {
-	if(PhysicsSolvers.IsValidIndex(InIndex))
+	const TSharedPtr<FRigPhysicsSolverBase>* PhysicsSolver = PhysicsSolvers.Find(InID);
+	return PhysicsSolver ? PhysicsSolver->Get() : nullptr;
+}
+
+const FRigPhysicsSolverBase* UControlRig::FindPhysicsSolverByName(FName InName) const
+{
+	for (const TPair<FRigPhysicsSolverID, TSharedPtr<FRigPhysicsSolverBase>>& SolverPair : PhysicsSolvers)
 	{
-		return &PhysicsSolvers[InIndex];
+		if (SolverPair.Value.IsValid() && SolverPair.Value->Name == InName)
+		{
+			return SolverPair.Value.Get();
+		}
 	}
 	return nullptr;
 }
 
-const FRigPhysicsSolverDescription* UControlRig::FindPhysicsSolver(const FRigPhysicsSolverID& InID) const
+FRigPhysicsSolverID UControlRig::RegisterPhysicsSolver(TSharedPtr<FRigPhysicsSolverBase> InPhysicsWorld, FName InName)
 {
-	return PhysicsSolvers.FindByPredicate([InID](const FRigPhysicsSolverDescription& Solver) -> bool
-	{
-		return Solver.ID == InID;
-	});
-}
-
-const FRigPhysicsSolverDescription* UControlRig::FindPhysicsSolverByName(const FName& InName) const
-{
-	return PhysicsSolvers.FindByPredicate([InName](const FRigPhysicsSolverDescription& Solver) -> bool
-	{
-		return Solver.Name == InName;
-	});
-}
-
-FRigPhysicsSolverID UControlRig::AddPhysicsSolver(FName InName, bool bSetupUndo, bool bPrintPythonCommand)
-{
-#if WITH_EDITOR
-	if(CVarControlRigHierarchyEnablePhysics.GetValueOnAnyThread() == false)
-	{
-		return FRigPhysicsSolverID();
-	}
-#endif
-
-	if(InName.IsNone())
+	if(InName.IsNone() || !InPhysicsWorld.IsValid())
 	{
 		return FRigPhysicsSolverID();
 	}
@@ -3652,11 +3628,15 @@ FRigPhysicsSolverID UControlRig::AddPhysicsSolver(FName InName, bool bSetupUndo,
 		return FindPhysicsSolverByName(InName) == nullptr;
 	});
 
-	FRigPhysicsSolverDescription Solver;
-	Solver.ID = FRigPhysicsSolverDescription::MakeID(GetPathName(), Name);
-	Solver.Name = Name;
-	PhysicsSolvers.Add(Solver);
-	return Solver.ID;
+	const FString CompletePath = FString::Printf(TEXT("%s|%s"), *GetPathName(), *Name.ToString());
+	FRigPhysicsSolverID SolverID(FGuid::NewDeterministicGuid(CompletePath));
+
+	PhysicsSolvers.FindOrAdd(SolverID, InPhysicsWorld);
+
+	InPhysicsWorld->Name = Name;
+	InPhysicsWorld->SolverID = SolverID;
+
+	return SolverID;
 }
 
 UControlRig::FPoseScope::FPoseScope(UControlRig* InControlRig, ERigElementType InFilter, const TArray<FRigElementKey>& InElements, const ERigTransformType::Type InTransformType)

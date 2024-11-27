@@ -29,7 +29,7 @@ enum class ERigElementType : uint8
 	Space = Null UMETA(Hidden),
 	Control = 0x004,
 	Curve = 0x008,
-	Physics = 0x010, 
+	Physics = 0x010 UMETA(Hidden),
 	Reference = 0x020,
 	Connector = 0x040,
 	Socket = 0x080,

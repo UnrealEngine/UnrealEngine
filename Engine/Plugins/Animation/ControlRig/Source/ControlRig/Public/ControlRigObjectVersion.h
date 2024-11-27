@@ -116,6 +116,9 @@ struct CONTROLRIG_API FControlRigObjectVersion
 		// Improve transform compactness when serializing the hierarchy
 		RigHierarchyCompactTransformSerialization,
 
+		// Physics solvers stored on hierarchy
+		ControlRigDoesntStorePhysicsSolvers,
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1
