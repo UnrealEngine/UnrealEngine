@@ -563,7 +563,15 @@ bool SRigHierarchyTreeView::AddElement(const FRigBaseElement* InElement)
 		}
 		case ERigElementType::Physics:
 		{
-			return false;
+			if(!Settings.bShowPhysics)
+			{
+				return false;
+			}
+			if(CVarControlRigHierarchyEnablePhysics.GetValueOnAnyThread() == false)
+			{
+				return false;
+			}
+			break;
 		}
 		case ERigElementType::Reference:
 		{

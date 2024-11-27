@@ -545,6 +545,81 @@ FRigElementKey URigHierarchyController::AddCurve(FName InName, float InValue, bo
 	return NewElement->Key;
 }
 
+FRigElementKey URigHierarchyController::AddPhysicsElement(FName InName, FRigElementKey InParent, FRigPhysicsSolverID InSolver, 
+                                                          FRigPhysicsSettings InSettings, FTransform InLocalTransform, bool bSetupUndo, bool bPrintPythonCommand)
+{
+	if(!IsValid())
+	{
+		return FRigElementKey();
+	}
+
+#if WITH_EDITOR
+	if(CVarControlRigHierarchyEnablePhysics.GetValueOnAnyThread() == false)
+	{
+		return FRigElementKey();
+	}
+#endif
+
+	URigHierarchy* Hierarchy = GetHierarchy();
+
+	if(!InSolver.IsValid())
+	{
+		ReportError(TEXT("Physics Solver Guid is not valid"));
+		return FRigElementKey();
+	}
+
+	if(Hierarchy->FindPhysicsSolver(InSolver) == nullptr)
+	{
+		ReportErrorf(TEXT("Physics Solver with guid '%s' cannot be found."), *InSolver.ToString());
+		return FRigElementKey();
+	}
+
+#if WITH_EDITOR
+	TSharedPtr<FScopedTransaction> TransactionPtr;
+	if(bSetupUndo)
+	{
+		TransactionPtr = MakeShared<FScopedTransaction>(NSLOCTEXT("RigHierarchyController", "Add Physics Element", "Add Physics Element"));
+		Hierarchy->Modify();
+	}
+#endif
+
+	FRigPhysicsElement* NewElement = MakeElement<FRigPhysicsElement>();
+	{
+		TGuardValue<bool> DisableCacheValidityChecks(Hierarchy->bEnableCacheValidityCheck, false);		
+		NewElement->Key.Type = ERigElementType::Physics;
+		NewElement->Key.Name = GetSafeNewName(InName, NewElement->Key.Type);
+		NewElement->Solver = InSolver;
+		NewElement->Settings = InSettings;
+		AddElement(NewElement, Hierarchy->Get(Hierarchy->GetIndex(InParent)), true, InName);
+
+		Hierarchy->SetTransform(NewElement, InLocalTransform, ERigTransformType::InitialLocal, true, false);
+		NewElement->GetTransform().Current = NewElement->GetTransform().Initial;
+		NewElement->GetDirtyState().Current = NewElement->GetDirtyState().Initial;
+	}
+	
+#if WITH_EDITOR
+	TransactionPtr.Reset();
+
+	if (bPrintPythonCommand && !bSuspendPythonPrinting)
+	{
+		UBlueprint* Blueprint = GetTypedOuter<UBlueprint>();
+		if (Blueprint)
+		{
+			TArray<FString> Commands = GetAddPhysicsElementPythonCommands(NewElement);
+			for (const FString& Command : Commands)
+			{
+				RigVMPythonUtils::Print(Blueprint->GetFName().ToString(),
+					FString::Printf(TEXT("%s"), *Command));
+			}
+		}
+	}
+#endif
+
+	GetHierarchy()->EnsureCacheValidity();
+
+	return NewElement->Key;
+}
+
 FRigElementKey URigHierarchyController::AddReference(FName InName, FRigElementKey InParent,
 	FRigReferenceGetWorldTransformDelegate InDelegate, bool bSetupUndo)
 {
@@ -2032,6 +2107,10 @@ TArray<FString> URigHierarchyController::GetAddElementPythonCommands(FRigBaseEle
 	{
 		return GetAddCurvePythonCommands(CurveElement);
 	}
+	else if(FRigPhysicsElement* PhysicsElement = Cast<FRigPhysicsElement>(Element))
+	{
+		return GetAddPhysicsElementPythonCommands(PhysicsElement);
+	}
 	else if(FRigReferenceElement* ReferenceElement = Cast<FRigReferenceElement>(Element))
 	{
 		ensure(false);
@@ -2140,6 +2219,42 @@ TArray<FString> URigHierarchyController::GetAddCurvePythonCommands(FRigCurveElem
 	return {FString::Printf(TEXT("hierarchy_controller.add_curve('%s', %f)"),
 		*Curve->GetName(),
 		Hierarchy->GetCurveValue(Curve))};
+}
+
+TArray<FString> URigHierarchyController::GetAddPhysicsElementPythonCommands(FRigPhysicsElement* PhysicsElement) const
+{
+	TArray<FString> Commands;
+	FString TransformStr = RigVMPythonUtils::TransformToPythonString(PhysicsElement->GetTransform().Initial.Local.Get());
+	
+	FString ParentKeyStr = "''";
+	if (PhysicsElement->ParentElement)
+	{
+		ParentKeyStr = PhysicsElement->ParentElement->GetKey().ToPythonString();
+	}
+
+	FString PhysicsElementNamePythonized = RigVMPythonUtils::PythonizeName(PhysicsElement->GetName());
+	FRigPhysicsSettings& Settings = PhysicsElement->Settings;
+	FString SettingsStr;
+	{
+		SettingsStr =FString::Printf(TEXT("physics_settings%s"),
+			*PhysicsElementNamePythonized);
+			
+		Commands.Add(FString::Printf(TEXT("physics_settings%s = unreal.RigPhysicsSettings()"),
+			*PhysicsElementNamePythonized));
+
+		Commands.Add(FString::Printf(TEXT("control_settings_%s.mass = %f"),
+			*PhysicsElementNamePythonized,
+			Settings.Mass));	
+	}
+	
+	// FRigElementKey AddPhysicsElement(FName InName, FRigElementKey InParent, FRigPhysicsSettings InSettings, FTransform InLocalTransform, bool bSetupUndo = false);
+	Commands.Add(FString::Printf(TEXT("hierarchy_controller.add_physics_element('%s', %s, %s, %s)"),
+		*PhysicsElement->GetName(),
+		*ParentKeyStr,
+		*SettingsStr,
+		*TransformStr));
+
+	return Commands;
 }
 
 TArray<FString> URigHierarchyController::GetAddConnectorPythonCommands(FRigConnectorElement* Connector) const
