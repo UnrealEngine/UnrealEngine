@@ -241,7 +241,7 @@ public class UEWorkManagerJavaInterface
 //						workManager.pruneWork();
 
 						startedTaskIDs.add(TaskID);
-						Log.debug("Enqueueing first new task: " + TaskID + ", StartID = " + StartID);
+						Log.debug("Enqueueing first new task: " + TaskID);
 						QueueOperationResult = workManager.enqueueUniqueWork(TaskID, ExistingWorkPolicy.REPLACE, newWorkRequest);
 					}
 					else
