@@ -152,3 +152,8 @@ int32 FOptimusDataType::GetArrayElementShaderValueSize(int32 InArrayIndex) const
 	return INDEX_NONE;
 }
 
+bool FOptimusDataType::IsArrayType() const
+{ 
+	return TypeName.ToString().StartsWith("TArray<");
+}
+

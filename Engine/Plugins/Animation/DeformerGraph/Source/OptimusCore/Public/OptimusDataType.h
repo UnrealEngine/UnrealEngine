@@ -81,6 +81,8 @@ struct OPTIMUSCORE_API FOptimusDataType
 	// Returns the element size of each array typed shader struct member
 	int32 GetArrayElementShaderValueSize(int32 InArrayIndex) const;
 
+	bool IsArrayType() const;
+	
 	UPROPERTY()
 	FName TypeName;
 

@@ -333,7 +333,7 @@ public:
 	void Construct(
 		const FArguments& InArgs,
 		TSharedRef<SGraphPin> InPinWidget,
-		bool bIsValue,
+		bool bShowValueWidget,
 		TSharedPtr<ITableRow> InOptionalOwnerRow)
 	{
 		const UEdGraphPin* InGraphPin = InPinWidget->GetPinObj();
@@ -354,7 +354,7 @@ public:
 		TSharedRef<SWidget> LabelContent = LabelWidget;
 		const TSharedRef<SWidget> PinContent = InPinWidget;
 		
-		if (bIsLeaf && bIsInput && bIsValue)
+		if (bIsLeaf && bIsInput && bShowValueWidget)
 		{
 			TSharedPtr<SWidget> InputValueWidget = InPinWidget->GetValueWidget();
 
@@ -994,7 +994,10 @@ TSharedRef<ITableRow> SOptimusEditorGraphNode::MakeTableRowWidget(
 	const TSharedRef<STableViewBase>& OwnerTable
 	)
 {
-	const bool bIsValue = (InModelPin->GetDataDomain().IsSingleton() && InModelPin->GetPropertyFromPin() != nullptr);
+	const bool bShowValueWidget =
+		InModelPin->GetDataDomain().IsSingleton() &&
+		InModelPin->GetPropertyFromPin() != nullptr &&
+		!InModelPin->GetDataType()->IsArrayType();
 	
 	const UOptimusEditorGraphNode* EditorGraphNode = GetEditorGraphNode();
 	TSharedPtr<SGraphPin> PinWidget;
@@ -1022,7 +1025,7 @@ TSharedRef<ITableRow> SOptimusEditorGraphNode::MakeTableRowWidget(
 	}
 
 	RowWidget->SetContent(
-		SNew(SOptimusEditorGraphPinWidget, PinWidget.ToSharedRef(), bIsValue, RowWidget)
+		SNew(SOptimusEditorGraphPinWidget, PinWidget.ToSharedRef(), bShowValueWidget, RowWidget)
 		.PinLabel(this, &SOptimusEditorGraphNode::GetPinLabel, WeakPin)
 	);
 	

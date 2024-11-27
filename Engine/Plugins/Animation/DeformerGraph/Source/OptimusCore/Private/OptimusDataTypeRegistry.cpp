@@ -241,7 +241,8 @@ void FOptimusDataTypeRegistry::RegisterBuiltinTypes()
 	// NOTE: The pin categories should match the PC_* ones in EdGraphSchema_K2.cpp for the 
 	// fundamental types.
 	// FIXME: Turn this into an array and separate out to own file.
-	constexpr bool bShowElements = true;
+	// Data subpin in general is not currently supported, disable for now
+	constexpr bool bShowElements = false; // true;
 	constexpr bool bHideElements = false;
 
 
