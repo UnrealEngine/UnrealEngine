@@ -2212,11 +2212,10 @@ void FViewInfo::SetupUniformBufferParameters(
 	ViewUniformShaderParameters.GPUSceneViewId = GPUSceneViewId;
 
 	{
-		FBlueNoise BlueNoiseParam = GetBlueNoiseGlobalParameters();
-		ViewUniformShaderParameters.BlueNoiseScalarTexture = BlueNoiseParam.BlueNoise.ScalarTexture;
-		ViewUniformShaderParameters.BlueNoiseScalarTexture = OrBlack2DIfNull(ViewUniformShaderParameters.BlueNoiseScalarTexture);
-		ViewUniformShaderParameters.BlueNoiseDimensions = BlueNoiseParam.BlueNoise.Dimensions;
-		ViewUniformShaderParameters.BlueNoiseModuloMasks = BlueNoiseParam.BlueNoise.ModuloMasks;
+		FBlueNoiseParameters BlueNoiseParam = GetBlueNoiseParametersForView();
+		ViewUniformShaderParameters.BlueNoiseScalarTexture	= BlueNoiseParam.ScalarTexture;
+		ViewUniformShaderParameters.BlueNoiseDimensions		= BlueNoiseParam.Dimensions;
+		ViewUniformShaderParameters.BlueNoiseModuloMasks	= BlueNoiseParam.ModuloMasks;
 	}
 }
 
