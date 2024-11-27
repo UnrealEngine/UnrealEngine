@@ -1901,8 +1901,11 @@ void UNiagaraComponent::OnPooledReuse(UWorld* NewWorld)
 	SystemFixedBounds.Init();
 	EmitterOverrideInfos.Empty();
 
+	PrimaryComponentTick.SetTickFunctionEnable(false);
+
 	if (SystemInstanceController != nullptr)
 	{
+		UpdateInstanceSoloMode();
 		SystemInstanceController->OnPooledReuse(*NewWorld);
 		SystemInstanceController->SetLastRenderTime(GetLastRenderTime());
 	}
