@@ -153,9 +153,6 @@ public:
 	UPROPERTY(EditAnywhere, config, Category = LevelInstance)
 	bool bEnableLevelInstanceLandscapeEdit;
 
-	UPROPERTY(EditAnywhere, config, Category = Sequencer, meta = (DisplayName = "Enable Music Mode Editing", ToolTip = "Enables \"music mode\" editing features"))
-	bool bMusicModeEditingInSequencerEnabled;
-
 	/**
 	 * Returns an event delegate that is executed when a setting has changed.
 	 *

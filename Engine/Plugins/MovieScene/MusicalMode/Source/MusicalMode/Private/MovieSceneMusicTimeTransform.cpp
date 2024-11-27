@@ -1,8 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Variants/MovieSceneMusicTimeTransform.h"
+#include "MovieSceneMusicTimeTransform.h"
 #include "FrameBasedMusicMap.h"
 #include "MovieScene.h"
+#include "MovieSceneMusicalClock.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogMusicTimeRemap, Log, All);
 
@@ -13,10 +14,10 @@ namespace MusicTimeTransform
 	public:
 		UScopedMapLock(const UMovieSceneMusicTimeTransform& Transform)
 		{
-			TStrongObjectPtr<UMovieScene> OuterScene = Transform.OuterMusicMapOwner.Pin();
-			TStrongObjectPtr<UMovieScene> InnerScene = Transform.InnerMusicMapOwner.Pin();
-			OuterMap = OuterScene ? TStrongObjectPtr<const UFrameBasedMusicMap>(OuterScene->GetMusicMap()) : nullptr;
-			InnerMap = InnerScene ? TStrongObjectPtr<const UFrameBasedMusicMap>(InnerScene->GetMusicMap()) : nullptr;
+			UMovieSceneMusicalClock* OuterClock = Transform.OuterClock.Get();
+			UMovieSceneMusicalClock* InnerClock = Transform.InnerClock.Get();
+			OuterMap.Reset(OuterClock ? OuterClock->MusicMap.Get() : nullptr);
+			InnerMap.Reset(InnerClock ? InnerClock->MusicMap.Get() : nullptr);
 		}
 
 		operator bool() const
@@ -33,18 +34,18 @@ UMovieSceneMusicTimeTransform::UMovieSceneMusicTimeTransform()
 {
 }
 
-void UMovieSceneMusicTimeTransform::Initialize(UMovieScene* Outer, UMovieScene* Inner, FFrameTime InOffset)
+void UMovieSceneMusicTimeTransform::Initialize(UMovieSceneMusicalClock* Outer, UMovieSceneMusicalClock* Inner, FFrameTime InOffset)
 {
-	OuterMusicMapOwner = TWeakObjectPtr<UMovieScene>(Outer);
-	InnerMusicMapOwner = TWeakObjectPtr<UMovieScene>(Inner);
+	OuterClock = Outer;
+	InnerClock = Inner;
 	Offset = InOffset;
 }
 
 void UMovieSceneMusicTimeTransform::InitializeDefaults()
 {
 	ScaleFactor = 1.0;
-	OuterMusicMapOwner = nullptr;
-	InnerMusicMapOwner = nullptr;
+	OuterClock = nullptr;
+	InnerClock = nullptr;
 }
 
 TRange<FFrameTime> UMovieSceneMusicTimeTransform::ComputeTraversedHull(const TRange<FFrameTime>& Range) const

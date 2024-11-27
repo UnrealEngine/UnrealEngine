@@ -34,9 +34,14 @@ struct FPropertyTag;
 template<typename> struct TMovieSceneCurveChannelImpl;
 template <typename T> struct TIsPODType;
 
-namespace UE::MovieScene::Interpolation
+namespace UE::MovieScene
 {
-	struct FCachedInterpolation;
+	MOVIESCENE_API void OnRemapChannelKeyTime(const FMovieSceneChannel* Channel, const IRetimingInterface& Retimer, FFrameNumber PreviousTime, FFrameNumber CurrentTime, FMovieSceneFloatValue& InOutValue);
+
+	namespace Interpolation
+	{
+		struct FCachedInterpolation;
+	}
 }
 
 USTRUCT()
@@ -198,8 +203,7 @@ public:
 	MOVIESCENE_API virtual void DuplicateKeys(TArrayView<const FKeyHandle> InHandles, TArrayView<FKeyHandle> OutNewHandles) override;
 	MOVIESCENE_API virtual void DeleteKeys(TArrayView<const FKeyHandle> InHandles) override;
 	MOVIESCENE_API virtual void DeleteKeysFrom(FFrameNumber InTime, bool bDeleteKeysBefore) override;
-	MOVIESCENE_API virtual void ChangeFrameResolution(FFrameRate SourceRate, FFrameRate DestinationRate) override;
-	MOVIESCENE_API virtual void RemapMusicalFrameTimes(const UFrameBasedMusicMap* OldMap, const UFrameBasedMusicMap* NewMap) override;
+	MOVIESCENE_API virtual void RemapTimes(const UE::MovieScene::IRetimingInterface& Retimer) override;
 	MOVIESCENE_API virtual TRange<FFrameNumber> ComputeEffectiveRange() const override;
 	MOVIESCENE_API virtual int32 GetNumKeys() const override;
 	MOVIESCENE_API virtual void Reset() override;

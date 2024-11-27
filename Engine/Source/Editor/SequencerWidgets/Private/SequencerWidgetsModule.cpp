@@ -45,7 +45,8 @@ public:
 
 	TSharedRef<ITimeSlider> CreateTimeRange(const FTimeRangeArgs& InArgs, const TSharedRef<SWidget>& Content) override
 	{
-		return SNew( STimeRange, InArgs.Controller, InArgs.NumericTypeInterface)
+		return SNew( STimeRange, InArgs.Controller )
+		.NumericTypeInterface(InArgs.NumericTypeInterface)
 		.Visibility(InArgs.VisibilityDelegate)
 		.ShowWorkingRange(!!(InArgs.ShowRanges & EShowRange::WorkingRange))
 		.ShowViewRange(!!(InArgs.ShowRanges & EShowRange::ViewRange))

@@ -36,8 +36,6 @@ class UMovieScene;
 class UMovieSceneEntitySystemLinker;
 class UMovieSceneSequence;
 class UObject;
-namespace UE { namespace MovieScene { struct FEntityImportParams; } }
-namespace UE { namespace MovieScene { struct FImportedEntity; } }
 struct FFrame;
 struct FFrameRate;
 struct FMovieSceneEvaluationTemplate;
@@ -46,6 +44,13 @@ struct FMovieSceneTrackCompilerArgs;
 struct FPropertyChangedEvent;
 struct FQualifiedFrameTime;
 struct FMovieSceneTransformMask;
+
+namespace UE::MovieScene
+{
+	struct IRetimingInterface;
+	struct FEntityImportParams;
+	struct FImportedEntity;
+}
 
 DECLARE_DELEGATE_OneParam(FOnSequenceChanged, UMovieSceneSequence* /*Sequence*/);
 
@@ -228,7 +233,7 @@ public:
 	virtual TOptional<FFrameTime> GetOffsetTime() const override { return TOptional<FFrameTime>(FFrameTime(Parameters.StartFrameOffset)); }
 	MOVIESCENE_API virtual void GetSnapTimes(TArray<FFrameNumber>& OutSnapTimes, bool bGetSectionBorders) const override;
 	MOVIESCENE_API virtual void MigrateFrameTimes(FFrameRate SourceRate, FFrameRate DestinationRate) override;
-	MOVIESCENE_API virtual void RemapMusicalFrameTimes(const UFrameBasedMusicMap* OldMap, const UFrameBasedMusicMap* NewMap) override;
+	MOVIESCENE_API virtual void MigrateFrameTimes(const UE::MovieScene::IRetimingInterface& Retimer) override;
 	MOVIESCENE_API virtual FMovieSceneTimeWarpVariant* GetTimeWarp() override;
 	MOVIESCENE_API virtual UObject* GetSourceObject() const override;
 

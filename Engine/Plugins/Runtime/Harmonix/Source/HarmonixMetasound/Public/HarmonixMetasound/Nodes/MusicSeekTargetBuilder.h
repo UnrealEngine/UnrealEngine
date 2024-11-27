@@ -25,7 +25,7 @@ namespace HarmonixMetasound::Nodes::BarBeatToSeekTarget
 
 namespace HarmonixMetasound::Nodes::MusicTimeStampToSeekTarget
 {
-	HARMONIXMETASOUND_API Metasound::FNodeClassName GetClassName();
+	HARMONIXMETASOUND_API const Metasound::FNodeClassName& GetClassName();
 	HARMONIXMETASOUND_API int32 GetCurrentMajorVersion();
 	
 	namespace  Inputs
@@ -41,7 +41,7 @@ namespace HarmonixMetasound::Nodes::MusicTimeStampToSeekTarget
 
 namespace HarmonixMetasound::Nodes::TimeMsToSeekTarget
 {
-	HARMONIXMETASOUND_API Metasound::FNodeClassName GetClassName();
+	HARMONIXMETASOUND_API const Metasound::FNodeClassName& GetClassName();
 	HARMONIXMETASOUND_API int32 GetCurrentMajorVersion();
 	
 	namespace  Inputs

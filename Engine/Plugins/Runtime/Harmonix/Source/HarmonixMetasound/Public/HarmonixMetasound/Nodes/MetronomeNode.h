@@ -20,9 +20,26 @@ namespace HarmonixMetasound::Nodes::MetronomeNode
 {
 	using namespace Metasound;
 
-	//HARMONIXMETASOUND_API Metasound::FNodeClassName GetClassName();
-	//HARMONIXMETASOUND_API int32 GetCurrentMajorVersion();
+	HARMONIXMETASOUND_API const Metasound::FNodeClassName& GetClassName();
+	HARMONIXMETASOUND_API int32 GetCurrentMajorVersion();
 
+	namespace Inputs
+	{
+		DECLARE_METASOUND_PARAM_ALIAS(Transport);
+		DECLARE_METASOUND_PARAM_ALIAS(Loop);
+		DECLARE_METASOUND_PARAM_ALIAS(LoopLengthBars);
+		DECLARE_METASOUND_PARAM_ALIAS(TimeSigNumerator);
+		DECLARE_METASOUND_PARAM_ALIAS(TimeSigDenominator);
+		DECLARE_METASOUND_PARAM_ALIAS(Tempo);
+		DECLARE_METASOUND_PARAM_ALIAS(Speed);
+		DECLARE_METASOUND_PARAM_ALIAS(PrerollBars);
+	}
+
+	namespace Outputs
+	{
+		DECLARE_METASOUND_PARAM_ALIAS(MidiClock);
+	}
+ 
 	class HARMONIXMETASOUND_API FMetronomeOperatorBase : public TExecutableOperator<FMetronomeOperatorBase>, public FMusicTransportControllable
 	{
 	public:

@@ -3378,7 +3378,7 @@ bool UAnimSequencerController::SetCurveControlKey(const FName& CurveName, const 
 					if(bOffFrameCurveKey)
 					{
 						const FFrameRate MaxChannelRate = FFrameRate(240000, 1);
-						ParameterCurvePair->ParameterCurve.ChangeFrameResolution(CurveRate, MaxChannelRate);
+						ParameterCurvePair->ParameterCurve.RemapTimes(UE::MovieScene::FFrameRateRetiming{ CurveRate, MaxChannelRate });
 						ParameterCurvePair->ParameterCurve.SetTickResolution(MaxChannelRate);
 					}					
 

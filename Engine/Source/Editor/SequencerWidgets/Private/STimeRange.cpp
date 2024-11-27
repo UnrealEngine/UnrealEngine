@@ -35,7 +35,7 @@ template <typename NumericType> struct INumericTypeInterface;
 
 #define LOCTEXT_NAMESPACE "STimeRange"
 
-void STimeRange::Construct( const STimeRange::FArguments& InArgs, TSharedRef<ITimeSliderController> InTimeSliderController, TSharedRef<INumericTypeInterface<double>> NumericTypeInterface )
+void STimeRange::Construct( const STimeRange::FArguments& InArgs, TSharedRef<ITimeSliderController> InTimeSliderController )
 {
 	TimeSliderController = InTimeSliderController;
 
@@ -51,7 +51,7 @@ void STimeRange::Construct( const STimeRange::FArguments& InArgs, TSharedRef<ITi
 		.MinValue(TOptional<double>())
 		.MaxValue(TOptional<double>())
 		.Style(&FAppStyle::Get().GetWidgetStyle<FSpinBoxStyle>("Sequencer.HyperlinkSpinBox"))
-		.TypeInterface(NumericTypeInterface)
+		.TypeInterface(InArgs._NumericTypeInterface)
 		.ClearKeyboardFocusOnCommit(true)
 		.Delta(this, &STimeRange::GetSpinboxDelta)
 		.LinearDeltaSensitivity(25);
@@ -65,7 +65,7 @@ void STimeRange::Construct( const STimeRange::FArguments& InArgs, TSharedRef<ITi
 		.MinValue(TOptional<double>())
 		.MaxValue(TOptional<double>())
 		.Style(&FAppStyle::Get().GetWidgetStyle<FSpinBoxStyle>("Sequencer.HyperlinkSpinBox"))
-		.TypeInterface(NumericTypeInterface)
+		.TypeInterface(InArgs._NumericTypeInterface)
 		.ClearKeyboardFocusOnCommit(true)
 		.Delta(this, &STimeRange::GetSpinboxDelta)
 		.LinearDeltaSensitivity(25);
@@ -83,7 +83,7 @@ void STimeRange::Construct( const STimeRange::FArguments& InArgs, TSharedRef<ITi
 		.MinValue(TOptional<double>())
 		.MaxValue(TOptional<double>())
 		.Style(&FAppStyle::Get().GetWidgetStyle<FSpinBoxStyle>("Sequencer.HyperlinkSpinBox"))
-		.TypeInterface(NumericTypeInterface)
+		.TypeInterface(InArgs._NumericTypeInterface)
 		.ClearKeyboardFocusOnCommit(true)
 		.Delta(this, &STimeRange::GetSpinboxDelta)
 		.LinearDeltaSensitivity(25);
@@ -98,7 +98,7 @@ void STimeRange::Construct( const STimeRange::FArguments& InArgs, TSharedRef<ITi
 		.MinValue(TOptional<double>())
 		.MaxValue(TOptional<double>())
 		.Style(&FAppStyle::Get().GetWidgetStyle<FSpinBoxStyle>("Sequencer.HyperlinkSpinBox"))
-		.TypeInterface(NumericTypeInterface)
+		.TypeInterface(InArgs._NumericTypeInterface)
 		.ClearKeyboardFocusOnCommit(true)
 		.Delta(this, &STimeRange::GetSpinboxDelta)
 		.LinearDeltaSensitivity(25);
@@ -116,7 +116,7 @@ void STimeRange::Construct( const STimeRange::FArguments& InArgs, TSharedRef<ITi
 		.MinValue(TOptional<double>())
 		.MaxValue(TOptional<double>())
 		.Style(&FAppStyle::Get().GetWidgetStyle<FSpinBoxStyle>("Sequencer.HyperlinkSpinBox"))
-		.TypeInterface(NumericTypeInterface)
+		.TypeInterface(InArgs._NumericTypeInterface)
 		.ClearKeyboardFocusOnCommit(true)
 		.Delta(this, &STimeRange::GetSpinboxDelta)
 		.LinearDeltaSensitivity(25);
@@ -131,7 +131,7 @@ void STimeRange::Construct( const STimeRange::FArguments& InArgs, TSharedRef<ITi
 		.MinValue(TOptional<double>())
 		.MaxValue(TOptional<double>())
 		.Style(&FAppStyle::Get().GetWidgetStyle<FSpinBoxStyle>("Sequencer.HyperlinkSpinBox"))
-		.TypeInterface(NumericTypeInterface)
+		.TypeInterface(InArgs._NumericTypeInterface)
 		.ClearKeyboardFocusOnCommit(true)
 		.Delta(this, &STimeRange::GetSpinboxDelta)
 		.LinearDeltaSensitivity(25);

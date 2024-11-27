@@ -39,26 +39,28 @@ FSequenceModel::FSequenceModel(TWeakPtr<FSequencerEditorViewModel> InEditorViewM
 	WeakEditor = InEditorViewModel;
 
 	RegisterChildList(&RootOutlinerItems);
+
+	TSharedPtr<FSharedViewModelData> NewSharedData = MakeShared<FEditorSharedViewModelData>(WeakEditor.Pin().ToSharedRef());
+	SetSharedDataFromConstructor(NewSharedData);
 }
 
 void FSequenceModel::InitializeExtensions()
 {
-	TSharedPtr<FSharedViewModelData> NewSharedData = MakeShared<FEditorSharedViewModelData>(WeakEditor.Pin().ToSharedRef());
-	SetSharedData(NewSharedData);
+	TSharedPtr<FSharedViewModelData> ThisSharedData = GetSharedData();
 
 	// Re-generate hierarchical caches when the sequence changes
-	NewSharedData->AddDynamicExtension(FOutlinerCacheExtension::ID);
-	NewSharedData->AddDynamicExtension(FMuteStateCacheExtension::ID);
-	NewSharedData->AddDynamicExtension(FSoloStateCacheExtension::ID);
-	NewSharedData->AddDynamicExtension(FLockStateCacheExtension::ID);
-	NewSharedData->AddDynamicExtension(FConditionStateCacheExtension::ID);
+	ThisSharedData->AddDynamicExtension(FOutlinerCacheExtension::ID);
+	ThisSharedData->AddDynamicExtension(FMuteStateCacheExtension::ID);
+	ThisSharedData->AddDynamicExtension(FSoloStateCacheExtension::ID);
+	ThisSharedData->AddDynamicExtension(FLockStateCacheExtension::ID);
+	ThisSharedData->AddDynamicExtension(FConditionStateCacheExtension::ID);
 
 	// Add our hierarchical cache processor
-	TSharedPtr<FOutlinerCacheExtension> OutlinerCache = NewSharedData->CastThisSharedChecked<FOutlinerCacheExtension>();
+	TSharedPtr<FOutlinerCacheExtension> OutlinerCache = ThisSharedData->CastThisSharedChecked<FOutlinerCacheExtension>();
 	OutlinerCache->Initialize(AsShared());
 
 	// Make sure the hierarchical cache is updated when our hierarchy changes
-	FSimpleMulticastDelegate& HierarchyChanged = NewSharedData->SubscribeToHierarchyChanged(AsShared());
+	FSimpleMulticastDelegate& HierarchyChanged = ThisSharedData->SubscribeToHierarchyChanged(AsShared());
 	HierarchyChanged.AddSP(OutlinerCache.ToSharedRef(), &FOutlinerCacheExtension::OnHierarchyUpdated);
 
 	// This needs to be run outside of the constructor because a shared pointer to 'this' can't
@@ -101,7 +103,10 @@ void FSequenceModel::SetSequence(UMovieSceneSequence* InSequence, FMovieSceneSeq
 
 		// Remove everything and re-add the bottom spacer node
 		DiscardAllChildren();
-		GetChildrenForList(&RootOutlinerItems).AddChild(BottomSpacer);
+		if (BottomSpacer)
+		{
+			GetChildrenForList(&RootOutlinerItems).AddChild(BottomSpacer);
+		}
 
 		WeakSequence = InSequence;
 		SequenceID = InSequenceID;

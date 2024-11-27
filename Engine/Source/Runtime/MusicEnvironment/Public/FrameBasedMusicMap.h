@@ -45,8 +45,8 @@ namespace FrameBasedMusicMap
 		DottedWholeNote         = (MusicalTime::TicksPerQuarterNote) * 6,		// 5760
 	};
 
-	TIMEMANAGEMENT_API FText GetQuantizationName(int32 Quantization);
-	extern TIMEMANAGEMENT_API TArray<TSharedPtr<int32>> QuantizationOptionsSource;
+	MUSICENVIRONMENT_API FText GetQuantizationName(int32 Quantization);
+	extern MUSICENVIRONMENT_API TArray<TSharedPtr<int32>> QuantizationOptionsSource;
 
 	enum class EBarBeatFormat
 	{
@@ -64,7 +64,7 @@ struct FSubdivisionPoint
 };
 
 USTRUCT()
-struct TIMEMANAGEMENT_API FFrameBasedTempoPoint
+struct MUSICENVIRONMENT_API FFrameBasedTempoPoint
 {
 	GENERATED_BODY()
 
@@ -138,7 +138,7 @@ struct TIMEMANAGEMENT_API FFrameBasedTempoPoint
 };
 
 USTRUCT()
-struct TIMEMANAGEMENT_API FFrameBasedTimeSignature
+struct MUSICENVIRONMENT_API FFrameBasedTimeSignature
 {
 	GENERATED_BODY()
 
@@ -166,7 +166,7 @@ struct TIMEMANAGEMENT_API FFrameBasedTimeSignature
 };
 
 USTRUCT()
-struct TIMEMANAGEMENT_API FFrameBasedTimeSignaturePoint
+struct MUSICENVIRONMENT_API FFrameBasedTimeSignaturePoint
 {
 	GENERATED_BODY()
 
@@ -239,7 +239,7 @@ struct TIMEMANAGEMENT_API FFrameBasedTimeSignaturePoint
 };
 
 UCLASS()
-class TIMEMANAGEMENT_API UFrameBasedMusicMap : public UObject
+class MUSICENVIRONMENT_API UFrameBasedMusicMap : public UObject
 {
 	GENERATED_BODY()
 
@@ -399,7 +399,7 @@ struct FMarkerProviderResults
 	TArray<FChannel> Channels;
 };
 
-class TIMEMANAGEMENT_API IMusicMapSource
+class MUSICENVIRONMENT_API IMusicMapSource
 {
 public:
 

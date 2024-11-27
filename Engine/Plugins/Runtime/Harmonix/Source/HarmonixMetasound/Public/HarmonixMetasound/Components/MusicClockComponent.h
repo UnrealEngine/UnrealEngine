@@ -50,7 +50,7 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE(FMusicClockConnected);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FMusicClockDisconnected);
 
 UCLASS(ClassGroup = (MetaSoundMusic), PrioritizeCategories = "MusicClock", meta = (BlueprintSpawnableComponent, DisplayName = "Music Clock", ScriptName = MusicClockComponent))
-class HARMONIXMETASOUND_API UMusicClockComponent : public UActorComponent, public IMovieSceneCustomClockSource
+class HARMONIXMETASOUND_API UMusicClockComponent : public UActorComponent/*, public IMovieSceneMusicClockSource*/
 {
 	GENERATED_BODY()
 
@@ -368,17 +368,17 @@ public:
 
 	const FMidiSongPos& GetRawUnsmoothedAudioRenderPos() const { return CurrentRawAudioRenderSongPos; }
 
-	// vvv BEGIN IMovieSceneCustomClockSource Implementation vvv
+	// vvv BEGIN IMovieSceneMusicClockSource Implementation vvv
+	/*
 	virtual void OnTick(float DeltaSeconds, float InPlayRate) override;
 	virtual void OnStartPlaying(const FQualifiedFrameTime& InStartTime) override;
 	virtual void OnStopPlaying(const FQualifiedFrameTime& InStopTime) override;
-	virtual FFrameTime OnRequestCurrentTime(const FQualifiedFrameTime& InCurrentTime, float InPlayRate) override;
-	virtual bool OnSupportsMusicalTime() override { return true; }
-	virtual FMusicalTime OnRequestCurrentMusicalTime(const FQualifiedFrameTime& InCurrentTime, float InPlayRate) override;
-	// ^^^ END IMovieSceneCustomClockSource Implementation ^^^
+	virtual FMusicalTime GetMusicalTime() const override;
+	*/
+	// ^^^ END IMovieSceneMusicClockSource Implementation ^^^
 
 
-protected:
+public:
 	virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction);
 
 private:

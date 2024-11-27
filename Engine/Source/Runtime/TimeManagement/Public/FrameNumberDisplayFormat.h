@@ -18,7 +18,7 @@ enum class EFrameNumberDisplayFormats : uint8
 	
 	Frames,
 
-	BarsBeats UMETA(DisplayName = "Bars : Beats"),
+	Custom UMETA(Hidden),
 
 	MAX_Count UMETA(Hidden)
 };

@@ -17,6 +17,8 @@ public:
 		: _ShowWorkingRange(true), _ShowViewRange(false), _ShowPlaybackRange(true)
 	{}
 		/** Whether to show the working range */
+		SLATE_ATTRIBUTE( TSharedPtr<INumericTypeInterface<double>>, NumericTypeInterface )
+		/** Whether to show the working range */
 		SLATE_ARGUMENT( bool, ShowWorkingRange )
 		/** Whether to show the view range */
 		SLATE_ARGUMENT( bool, ShowViewRange )
@@ -37,7 +39,7 @@ public:
 	 * 
 	 * @param InArgs   A declaration from which to construct the widget
 	 */
-	void Construct( const FArguments& InArgs, TSharedRef<ITimeSliderController> InTimeSliderController, TSharedRef<INumericTypeInterface<double>> NumericTypeInterface );
+	void Construct( const FArguments& InArgs, TSharedRef<ITimeSliderController> InTimeSliderController);
 
 protected:
 	double GetSpinboxDelta() const;

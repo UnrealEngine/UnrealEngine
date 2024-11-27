@@ -16,11 +16,19 @@
 #include "Templates/UnrealTypeTraits.h"
 #include "UObject/Class.h"
 #include "UObject/ObjectMacros.h"
+#include "IMovieSceneRetimingInterface.h"
 
 #include "MovieSceneChannelData.generated.h"
 
 struct FFrameRate;
 struct FKeyDataOptimizationParams;
+
+namespace UE::MovieScene
+{
+	template<typename ValueType>
+	void OnRemapChannelKeyTime(const FMovieSceneChannel* Channel, const IRetimingInterface& Retimer, FFrameNumber PreviousTime, FFrameNumber CurrentTime, ValueType& InOutValue)
+	{}
+}
 
 /** A map of key handles that is copyable, but does not copy data on copy */
 USTRUCT()
@@ -164,15 +172,8 @@ struct FMovieSceneChannelData
 	 * @param SourceRate      The frame rate the channel is currently in
 	 * @param DestinationRate The new frame rate to convert the channel to
 	 */
+	UE_DEPRECATED(5.6, "Please use RemapTimes")
 	MOVIESCENE_API void ChangeFrameResolution(FFrameRate SourceRate, FFrameRate DestinationRate);
-
-	/**
-	 * Moves the location of keys to account for a changing music map.
-	 *
-	 * @param OldMap   The music map that the key's original time was in reference to.
-	 * @param NewMap   The music map that the key's new time should be in refernce to.
-	 */
-	MOVIESCENE_API void RemapMusicalFrameTimes(const UFrameBasedMusicMap* OldMap, const UFrameBasedMusicMap* NewMap);
 
 	/**
 	 * Get all the keys in the given range. Resulting arrays must be the same size where indices correspond to both arrays.
@@ -358,6 +359,83 @@ struct TMovieSceneChannelData : FMovieSceneChannelData
 	int32 SetKeyTime(int32 KeyIndex, FFrameNumber InNewTime)
 	{
 		return MoveKey(KeyIndex, InNewTime);
+	}
+
+
+
+	/**
+	 * Remap the times of all the keys in this channel using an abstract retimer
+	 *
+	 * @param Retimer         Custom retimer object that can convert from an old time to a new time
+	 */
+	void RemapTimes(const UE::MovieScene::IRetimingInterface& Retimer)
+	{
+		using namespace UE::MovieScene;
+
+		const int32 Num = Times->Num();
+		if (Num == 0)
+		{
+			return;
+		}
+
+		bool bIsSorted = true;
+		{
+			int32 Index = 0;
+
+			// Remap the first time
+			{
+				FFrameNumber& NewTime  = (*Times)[Index];
+				FFrameNumber  OldTime  = NewTime;
+
+				NewTime = Retimer.RemapTime(OldTime);
+				OnRemapChannelKeyTime(OwningChannel, Retimer, OldTime, NewTime, (*Values)[Index]);
+			}
+			++Index;
+
+			// Remap others keeping track of whether we need resorting
+			for ( ; Index < Num; ++Index)
+			{
+				FFrameNumber& NewTime  = (*Times)[Index];
+				FFrameNumber  OldTime  = NewTime;
+				FFrameNumber  Previous = (*Times)[Index-1];
+
+				NewTime = Retimer.RemapTime(OldTime);
+				bIsSorted &= NewTime >= Previous;
+
+				OnRemapChannelKeyTime(OwningChannel, Retimer, OldTime, NewTime, (*Values)[Index]);
+			}
+		}
+
+		if (!bIsSorted)
+		{
+			// Have to re-sort all the keys...
+			TArray<int32, TInlineAllocator<128>> Indices;
+			for (int32 Index = 0; Index < Num; ++Index)
+			{
+				Indices.Add(Index);
+			}
+
+			Algo::Sort(Indices, [this](int32 A, int32 B){
+				return (*Times)[A] < (*Times)[B];
+			});
+
+			for (int32 Index = 0; Index < Num; ++Index)
+			{
+				KeyHandles->MoveHandle(Index, Indices[Index]);
+			}
+
+			// Move all the keys by repeatedly swapping until we get the correct index
+			for (int32 Index = 0; Index < Num; ++Index)
+			{
+				while (Indices[Index] != Index)
+				{
+					const int32 DestIndex = Indices[Index];
+					Swap((*Times)[Index], (*Times)[DestIndex]);
+					Swap((*Values)[Index], (*Values)[DestIndex]);
+					Swap(Indices[Index], Indices[DestIndex]);
+				}
+			}
+		}
 	}
 
 	/**

@@ -3,6 +3,7 @@
 #include "Sections/MovieSceneSubSection.h"
 #include "Tracks/MovieSceneSubTrack.h"
 #include "MovieScene.h"
+#include "MovieSceneClock.h"
 #include "MovieSceneTrack.h"
 #include "MovieSceneSequence.h"
 #include "MovieSceneTimeHelpers.h"
@@ -21,7 +22,6 @@
 #include "Tracks/MovieSceneTimeWarpTrack.h"
 #include "Sections/MovieSceneSectionTimingParameters.h"
 #include "Variants/MovieSceneTimeWarpGetter.h"
-#include "Variants/MovieSceneMusicTimeTransform.h"
 
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneSubSection)
@@ -234,15 +234,13 @@ FMovieSceneSequenceTransform UMovieSceneSubSection::OuterToInnerTransform_NoInne
 	};
 
 	// determine if we need to generate a musical transform or a standard transform...
-	if (!MovieScenePtr->HasMusicMap() || !GetTypedOuter<UMovieScene>()->HasMusicMap())
+	FMovieSceneSequenceTransform ClockResult;
+	if (MovieScenePtr->GetCustomClock() && MovieScenePtr->GetCustomClock()->MakeSubSequenceTransform(TimingParams, this, ClockResult))
 	{
-		FMovieSceneSequenceTransform Result = TimingParams.MakeTransform(OuterFrameRate, SubRange, InnerFrameRate, MovieScenePtr->GetPlaybackRange());
-		return Result;
+		return ClockResult;
 	}
 
-	FMovieSceneSequenceTransform Result = TimingParams.MakeMusicalTransform(OuterFrameRate, SubRange, GetTypedOuter<UMovieScene>(), InnerFrameRate, MovieScenePtr->GetPlaybackRange(), MovieScenePtr);
-
-	return Result;
+	return TimingParams.MakeTransform(OuterFrameRate, SubRange, InnerFrameRate, MovieScenePtr->GetPlaybackRange());
 }
 
 FMovieSceneSequenceTransform UMovieSceneSubSection::OuterToInnerTransform() const
@@ -678,49 +676,22 @@ void UMovieSceneSubSection::GetSnapTimes(TArray<FFrameNumber>& OutSnapTimes, boo
 
 void UMovieSceneSubSection::MigrateFrameTimes(FFrameRate SourceRate, FFrameRate DestinationRate)
 {
-	if (Parameters.StartFrameOffset.Value > 0)
-	{
-		FFrameNumber NewStartFrameOffset = ConvertFrameTime(FFrameTime(Parameters.StartFrameOffset), SourceRate, DestinationRate).FloorToFrame();
-		Parameters.StartFrameOffset = NewStartFrameOffset;
-	}
-	if (Parameters.EndFrameOffset.Value > 0)
-	{
-		FFrameNumber NewEndFrameOffset = ConvertFrameTime(FFrameTime(Parameters.EndFrameOffset), SourceRate, DestinationRate).FloorToFrame();
-		Parameters.EndFrameOffset = NewEndFrameOffset;
-	}
-	if (Parameters.FirstLoopStartFrameOffset.Value > 0)
-	{
-		FFrameNumber NewFirstLoopStartFrameOffset = ConvertFrameTime(FFrameTime(Parameters.FirstLoopStartFrameOffset), SourceRate, DestinationRate).FloorToFrame();
-		Parameters.FirstLoopStartFrameOffset = NewFirstLoopStartFrameOffset;
-	}
+	MigrateFrameTimes(UE::MovieScene::FFrameRateRetiming(SourceRate, DestinationRate));
 }
 
-MOVIESCENE_API void UMovieSceneSubSection::RemapMusicalFrameTimes(const UFrameBasedMusicMap* OldMap, const UFrameBasedMusicMap* NewMap)
+void UMovieSceneSubSection::MigrateFrameTimes(const UE::MovieScene::IRetimingInterface& Retimer)
 {
-	Super::RemapMusicalFrameTimes(OldMap, NewMap);
-	
-	UMovieSceneSequence* SequencePtr = GetSequence();
-	UMovieScene* MovieScenePtr = SequencePtr ? SequencePtr->GetMovieScene() : nullptr;
-	if (!MovieScenePtr || !MovieScenePtr->HasMusicMap())
-	{
-		return;
-	}
-
-	// The start, end, and loop-start offsets are in musical units
 	if (Parameters.StartFrameOffset.Value > 0)
 	{
-		FFrameNumber NewStartFrameOffset = NewMap->RemapFrameTime(FFrameTime(Parameters.StartFrameOffset), OldMap).RoundToFrame();
-		Parameters.StartFrameOffset = NewStartFrameOffset;
+		Parameters.StartFrameOffset = Retimer.RemapTime(Parameters.StartFrameOffset);
 	}
 	if (Parameters.EndFrameOffset.Value > 0)
 	{
-		FFrameNumber NewEndFrameOffset = NewMap->RemapFrameTime(FFrameTime(Parameters.EndFrameOffset), OldMap).RoundToFrame();
-		Parameters.EndFrameOffset = NewEndFrameOffset;
+		Parameters.EndFrameOffset = Retimer.RemapTime(Parameters.EndFrameOffset);
 	}
 	if (Parameters.FirstLoopStartFrameOffset.Value > 0)
 	{
-		FFrameNumber NewFirstLoopStartFrameOffset = NewMap->RemapFrameTime(FFrameTime(Parameters.FirstLoopStartFrameOffset), OldMap).RoundToFrame();
-		Parameters.FirstLoopStartFrameOffset = NewFirstLoopStartFrameOffset;
+		Parameters.FirstLoopStartFrameOffset = Retimer.RemapTime(Parameters.FirstLoopStartFrameOffset);
 	}
 }
 

@@ -29,7 +29,7 @@ struct FTimeRangeArgs
 		EShowRange InShowRanges,
 		TSharedRef<ITimeSliderController> InController,
 		TAttribute<EVisibility> InVisibilityDelegate,
-		TSharedRef<INumericTypeInterface<double>> InNumericTypeInterface
+		TAttribute<TSharedPtr<INumericTypeInterface<double>>> InNumericTypeInterface
 		)
 		: ShowRanges(InShowRanges)
 		, EnableRanges(InShowRanges)
@@ -44,7 +44,7 @@ struct FTimeRangeArgs
 		EShowRange InEnableRanges,
 		TSharedRef<ITimeSliderController> InController,
 		TAttribute<EVisibility> InVisibilityDelegate,
-		TSharedRef<INumericTypeInterface<double>> InNumericTypeInterface
+		TAttribute<TSharedPtr<INumericTypeInterface<double>>> InNumericTypeInterface
 		)
 		: ShowRanges(InShowRanges)
 		, EnableRanges(InEnableRanges)
@@ -63,7 +63,7 @@ struct FTimeRangeArgs
 	/** Visibility delegate */
 	TAttribute<EVisibility> VisibilityDelegate;
 	/** Numeric type interface to use for frame<->time conversion */
-	TSharedRef<INumericTypeInterface<double>> NumericTypeInterface;
+	TAttribute<TSharedPtr<INumericTypeInterface<double>>> NumericTypeInterface;
 };
 
 /**

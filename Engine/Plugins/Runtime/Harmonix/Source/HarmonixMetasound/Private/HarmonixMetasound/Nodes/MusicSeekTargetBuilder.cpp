@@ -18,12 +18,13 @@ namespace HarmonixMetasound::Nodes::BarBeatToSeekTarget
 {
 	using namespace Metasound;
 	
-	FNodeClassName GetClassName()
+	const FNodeClassName& GetClassName()
 	{
-		return { HarmonixNodeNamespace, TEXT("BarBeatToSeekTarget"), TEXT("") };
+		static const FNodeClassName ClassName { HarmonixNodeNamespace, TEXT("BarBeatToSeekTarget"), TEXT("") };
+		return ClassName;
 	}
 
-	int32 GetMajorVersion()
+	int32 GetCurrentMajorVersion()
 	{
 		return 0;
 	}
@@ -48,7 +49,7 @@ namespace HarmonixMetasound::Nodes::BarBeatToSeekTarget
 			{
 				FNodeClassMetadata Info;
 				Info.ClassName        = GetClassName();
-				Info.MajorVersion     = GetMajorVersion();
+				Info.MajorVersion     = GetCurrentMajorVersion();
 				Info.MinorVersion     = 1;
 				Info.DisplayName      = METASOUND_LOCTEXT("BarBeatToSeekTarget_DisplayName", "Bar & Beat To Seek Target");
 				Info.Description      = METASOUND_LOCTEXT("BarBeatToSeekTarget_Description", "Build a Seek Target from a Bar and Beat.");
@@ -146,12 +147,13 @@ namespace HarmonixMetasound::Nodes::TimeMsToSeekTarget
 {
 	using namespace Metasound;
 	
-	FNodeClassName GetClassName()
+	const FNodeClassName& GetClassName()
 	{
-		return { HarmonixNodeNamespace, TEXT("TimeMsToSeekTarget"), TEXT("") };
+		static const FNodeClassName ClassName { HarmonixNodeNamespace, TEXT("TimeMsToSeekTarget"), TEXT("") };
+		return ClassName;
 	}
 
-	int32 GetMajorVersion()
+	int32 GetCurrentMajorVersion()
 	{
 		return 0;
 	}
@@ -175,7 +177,7 @@ namespace HarmonixMetasound::Nodes::TimeMsToSeekTarget
 			{
 				FNodeClassMetadata Info;
 				Info.ClassName        = GetClassName();
-				Info.MajorVersion     = GetMajorVersion();
+				Info.MajorVersion     = GetCurrentMajorVersion();
 				Info.MinorVersion     = 1;
 				Info.DisplayName      = METASOUND_LOCTEXT("TimeMsToSeekTarget_DisplayName", "Time (Ms) To Seek Target");
 				Info.Description      = METASOUND_LOCTEXT("TimeMsToSeekTarget_Description", "Build a Seek Target from Time in Milliseconds.");

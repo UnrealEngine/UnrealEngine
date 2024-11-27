@@ -6,7 +6,6 @@
 #include "Channels/MovieSceneInterpolation.h"
 #include "HAL/ConsoleManager.h"
 #include "MovieSceneFrameMigration.h"
-#include "FrameBasedMusicMap.h"
 #include "Curves/CurveEvaluation.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
 #include "UObject/SequencerObjectVersion.h"
@@ -856,75 +855,24 @@ void TMovieSceneCurveChannelImpl<ChannelType>::DeleteKeysFrom(ChannelType* InCha
 template<typename ChannelType>
 void TMovieSceneCurveChannelImpl<ChannelType>::ChangeFrameResolution(ChannelType* InChannel, FFrameRate SourceRate, FFrameRate DestinationRate)
 {
+	RemapTimes(InChannel, UE::MovieScene::FFrameRateRetiming(SourceRate, DestinationRate));
+}
+
+template<typename ChannelType>
+void TMovieSceneCurveChannelImpl<ChannelType>::RemapTimes(ChannelType* InChannel, const UE::MovieScene::IRetimingInterface& Retimer)
+{
 	check(InChannel->Times.Num() == InChannel->Values.Num());
 
-	float IntervalFactor = DestinationRate.AsInterval() / SourceRate.AsInterval();
+	double IntervalFactor = Retimer.GetScale();
+	InChannel->GetData().RemapTimes(Retimer);
+
 	for (int32 Index = 0; Index < InChannel->Times.Num(); ++Index)
 	{
-		InChannel->Times[Index] = ConvertFrameTime(InChannel->Times[Index], SourceRate, DestinationRate).RoundToFrame();
-
 		ChannelValueType& Value = InChannel->Values[Index];
 		Value.Tangent.ArriveTangent *= IntervalFactor;
 		Value.Tangent.LeaveTangent  *= IntervalFactor;
 	}
 }
-
-/**  Remap original times to new times given the old music map and the new music map.
-  *  Assumes the original times were set in referenc to the OldMap!
-  */
-template<typename ChannelType>
-void TMovieSceneCurveChannelImpl<ChannelType>::RemapMusicalFrameTimes(ChannelType* InChannel, const UFrameBasedMusicMap* OldMap, const UFrameBasedMusicMap* NewMap)
-{
-	check(InChannel->Times.Num() == InChannel->Values.Num());
-
-	if (InChannel->Times.IsEmpty())
-	{
-		return;
-	}
-
-	TArray<FKeyMoveEventItem> MovedItems;
-
-	// Remapping may result in keyframes getting closer together or farther apart,
-	// so we want to scale the tangents as appropriate given any change to the 
-	// distance between the keyframes. This is why we can't just calculate one 
-	// IntervalFactor like is done above in ChangeFrameResolution.
-	FFrameNumber OriginalPreviousTime = InChannel->Times[0];
-	FFrameNumber NewPreviousTime = InChannel->Times[0];
-	for (int32 Index = 0; Index < InChannel->Times.Num(); ++Index)
-	{
-		FFrameNumber OriginalThisTime = InChannel->Times[Index];
-		InChannel->Times[Index] = NewMap->RemapFrameTime(InChannel->Times[Index], OldMap).RoundToFrame();
-		FFrameNumber NewThisTime = InChannel->Times[Index];
-
-		if (NewThisTime != OriginalThisTime)
-		{
-			MovedItems.Add(FKeyMoveEventItem(Index, OriginalThisTime, Index, NewThisTime));
-		}
-
-		if (Index != 0)
-		{
-			float OldInterval = static_cast<float>(OriginalThisTime.Value - OriginalPreviousTime.Value);
-			float NewInterval = static_cast<float>(NewThisTime.Value - NewPreviousTime.Value);
-			if (!FMath::IsNearlyEqual(NewInterval, OldInterval) && !FMath::IsNearlyZero(NewInterval))
-			{
-				float IntervalFactor = OldInterval / NewInterval;
-				ChannelValueType& PreviousValue = InChannel->Values[Index - 1];
-				PreviousValue.Tangent.LeaveTangent *= IntervalFactor;
-				ChannelValueType& ThisValue = InChannel->Values[Index];
-				ThisValue.Tangent.ArriveTangent *= IntervalFactor;
-			}
-		}
-		OriginalPreviousTime = OriginalThisTime;
-		NewPreviousTime = NewThisTime;
-	}
-
-	if (MovedItems.Num() > 0 && InChannel->OnKeyMovedEvent().IsBound())
-	{
-		InChannel->OnKeyMovedEvent().Broadcast(InChannel, MovedItems);
-	}
-
-}
-
 
 template<typename ChannelType>
 void TMovieSceneCurveChannelImpl<ChannelType>::Optimize(ChannelType* InChannel, const FKeyDataOptimizationParams& InParameters)

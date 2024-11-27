@@ -20,6 +20,7 @@
 #include "MVVM/Extensions/IBindingLifetimeExtension.h"
 #include "MVVM/Extensions/IConditionableExtension.h"
 #include "MVVM/Extensions/ITimeDomainExtension.h"
+#include "MVVM/Extensions/IClockExtension.h"
 
 #include "MVVM/ViewModels/SequencerOutlinerViewModel.h"
 #include "MVVM/ViewModels/SequencerEditorViewModel.h"
@@ -62,6 +63,7 @@ UE_SEQUENCER_DEFINE_CASTABLE(FTrackRowModel);
 // Interface types
 UE_SEQUENCER_DEFINE_VIEW_MODEL_TYPE_ID(ITrackExtension);
 UE_SEQUENCER_DEFINE_VIEW_MODEL_TYPE_ID(IConditionableExtension);
+UE_SEQUENCER_DEFINE_VIEW_MODEL_TYPE_ID(IClockExtension);
 
 // View model types
 UE_SEQUENCER_DEFINE_CASTABLE(FSequencerEditorViewModel);

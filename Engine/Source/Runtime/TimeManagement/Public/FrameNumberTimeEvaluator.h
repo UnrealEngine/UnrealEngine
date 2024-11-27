@@ -3,7 +3,6 @@
 #pragma once
 
 #include "CoreTypes.h"
-#include "FrameBasedMusicMap.h"
 #include "Math/BasicMathExpressionEvaluator.h"
 #include "Misc/ExpressionParserTypes.h"
 #include "Misc/Optional.h"
@@ -31,7 +30,6 @@ struct FFrameNumberTimeEvaluator
 	TIMEMANAGEMENT_API TValueOrError<FFrameTime, FExpressionError> EvaluateTimecode(const TCHAR* InExpression, const FFrameRate& InDisplayFrameRate, const FFrameRate& InTickResolution, bool& OutDirectlyParsed) const;
 	TIMEMANAGEMENT_API TValueOrError<FFrameTime, FExpressionError> EvaluateFrame(const TCHAR* InExpression, const FFrameRate& InDisplayFrameRate, const FFrameRate& InTickResolution, bool& OutDirectlyParsed) const;
 	TIMEMANAGEMENT_API TValueOrError<FFrameTime, FExpressionError> EvaluateTime(const TCHAR* InExpression, FFrameRate InFrameRate, bool& OutDirectlyParsed) const;
-	TIMEMANAGEMENT_API TValueOrError<FFrameTime, FExpressionError> EvaluateBarBeat(const TCHAR* InExpression, const UFrameBasedMusicMap* MusicMap, FrameBasedMusicMap::EBarBeatFormat BarBeatFormat, bool& OutDirectlyParsed) const;
 
 	FTokenDefinitions TimecodeTokenDefinitions;
 	FTokenDefinitions FrameTokenDefinitions;

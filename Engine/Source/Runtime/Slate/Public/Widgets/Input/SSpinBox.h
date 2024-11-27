@@ -172,7 +172,7 @@ public:
 		/** What keyboard to display. */
 		SLATE_ATTRIBUTE(EKeyboardType, KeyboardType)
 		/** Provide custom type conversion functionality to this spin box */
-		SLATE_ARGUMENT(TSharedPtr< INumericTypeInterface<NumericType> >, TypeInterface)
+		SLATE_ATTRIBUTE(TSharedPtr< INumericTypeInterface<NumericType> >, TypeInterface)
 		/** If refresh requests for the viewport should happen for all value changes **/
 		SLATE_ARGUMENT(bool, PreventThrottling)
 		/** Menu extender for the right-click context menu */
@@ -400,7 +400,7 @@ private:
 	TSharedPtr<SEditableText> EditableText;
 
 	/** Interface that defines conversion functionality for the templated type */
-	TSharedPtr< INumericTypeInterface<NumericType> > Interface;
+	TAttribute<TSharedPtr< INumericTypeInterface<NumericType> >> InterfaceAttr;
 
 	/** True when no range is specified, spinner can be spun indefinitely */
 	bool bUnlimitedSpinRange;

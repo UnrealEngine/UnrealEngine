@@ -72,18 +72,6 @@ FFrameRate ISequencer::GetFocusedDisplayRate() const
 	return FFrameRate();
 }
 
-const UFrameBasedMusicMap* ISequencer::GetFocusedMusicMap() const
-{
-	UMovieSceneSequence* FocusedSequence = GetFocusedMovieSceneSequence();
-	if (FocusedSequence)
-	{
-		return FocusedSequence->GetMovieScene()->GetMusicMap();
-	}
-
-	ensureMsgf(false, TEXT("No valid sequence found."));
-	return nullptr;
-}
-
 FGuid ISequencer::CreateBinding(UObject& InObject, const FString& InName)
 {
 	UE::Sequencer::FCreateBindingParams BindingParams;

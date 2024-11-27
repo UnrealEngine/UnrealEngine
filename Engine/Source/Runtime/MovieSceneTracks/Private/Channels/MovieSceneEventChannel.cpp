@@ -34,15 +34,11 @@ void FMovieSceneEventChannel::DeleteKeysFrom(FFrameNumber InTime, bool bDeleteKe
 	GetData().DeleteKeysFrom(InTime, bDeleteKeysBefore);
 }
 
-void FMovieSceneEventChannel::ChangeFrameResolution(FFrameRate SourceRate, FFrameRate DestinationRate)
+void FMovieSceneEventChannel::RemapTimes(const UE::MovieScene::IRetimingInterface& Retimer)
 {
-	GetData().ChangeFrameResolution(SourceRate, DestinationRate);
+	GetData().RemapTimes(Retimer);
 }
 
-void FMovieSceneEventChannel::RemapMusicalFrameTimes(const UFrameBasedMusicMap* OldMap, const UFrameBasedMusicMap* NewMap)
-{
-	GetData().RemapMusicalFrameTimes(OldMap, NewMap);
-}
 
 TRange<FFrameNumber> FMovieSceneEventChannel::ComputeEffectiveRange() const
 {

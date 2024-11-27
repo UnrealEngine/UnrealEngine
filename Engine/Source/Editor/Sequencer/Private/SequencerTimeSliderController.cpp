@@ -5,6 +5,7 @@
 #include "MVVM/Selection/Selection.h"
 #include "MVVM/SharedViewModelData.h"
 #include "MVVM/Views/SOutlinerView.h"
+#include "MVVM/Extensions/IClockExtension.h"
 #include "TrackEditors/TimeWarpTrackEditor.h"
 #include "Channels/MovieSceneTimeWarpChannel.h"
 #include "SequencerTimeDomainOverride.h"
@@ -41,7 +42,6 @@
 #include "ISinglePropertyView.h"
 #include "IStructureDetailsView.h"
 #include "FrameNumberDetailsCustomization.h"
-#include "FrameBasedMusicMap.h"
 
 #define LOCTEXT_NAMESPACE "TimeSlider"
 
@@ -221,46 +221,24 @@ FSequencerTimeSliderController::FScrubberMetrics FSequencerTimeSliderController:
 	return Metrics;
 }
 
-struct FSequencerTimeSliderController::FDrawTickArgs
-{
-	/** Geometry of the area */
-	FGeometry AllottedGeometry;
-	/** Culling rect of the area */
-	FSlateRect CullingRect;
-	/** Color of each tick */
-	FLinearColor TickColor;
-	/** Offset in Y where to start the tick */
-	float TickOffset;
-	/** Height in of major ticks */
-	float MajorTickHeight;
-	/** Start layer for elements */
-	int32 StartLayer;
-	/** Draw effects to apply */
-	ESlateDrawEffect DrawEffects;
-	/** Whether or not to only draw major ticks */
-	bool bOnlyDrawMajorTicks;
-	/** Whether or not to mirror labels */
-	bool bMirrorLabels;
-	
-};
-
 void FSequencerTimeSliderController::DrawTicks( FSlateWindowElementList& OutDrawElements, const TRange<double>& ViewRange, const FScrubRangeToScreen& RangeToScreen, FDrawTickArgs& InArgs ) const
 {
+	using namespace UE::Sequencer;
+
 	TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin();
 	if (!Sequencer.IsValid())
 	{
 		return;
 	}
-	const UFrameBasedMusicMap* MusicMap = Sequencer->GetFocusedMusicMap();
 
-	if (Sequencer->GetSequencerSettings()->GetTimeDisplayFormat() != EFrameNumberDisplayFormats::BarsBeats || !MusicMap || MusicMap->IsEmpty())
+	TViewModelPtr<IClockExtension> Clock = Sequencer->GetViewModel()->GetRootSequenceModel().ImplicitCast();
+
+	if (Clock && Clock->DrawTicks(Sequencer, OutDrawElements, ViewRange, RangeToScreen, InArgs))
 	{
-		DrawLinearTicks(OutDrawElements, ViewRange, RangeToScreen, InArgs);
+		return;
 	}
-	else
-	{
-		DrawBarBeatTicks(OutDrawElements, ViewRange, RangeToScreen, InArgs);
-	}
+
+	DrawLinearTicks(OutDrawElements, ViewRange, RangeToScreen, InArgs);
 }
 
 void FSequencerTimeSliderController::DrawLinearTicks(FSlateWindowElementList& OutDrawElements, const TRange<double>& ViewRange, const FScrubRangeToScreen& RangeToScreen, FDrawTickArgs& InArgs) const
@@ -298,6 +276,8 @@ void FSequencerTimeSliderController::DrawLinearTicks(FSlateWindowElementList& Ou
 
 	const float  FlooredScrubPx  = RangeToScreen.InputToLocalX(ConvertFrameTime(TimeSliderArgs.ScrubPosition.Get(), TickResolution, GetDisplayRate()).FloorToFrame() / DisplayRate);
 
+	TSharedPtr<INumericTypeInterface<double>> NumericTypeInterface = Sequencer->GetNumericTypeInterface();
+
 	for (double CurrentMajorLine = FirstMajorLine; CurrentMajorLine < LastMajorLine; CurrentMajorLine += MajorGridStep)
 	{
 		float MajorLinePx = RangeToScreen.InputToLocalX( CurrentMajorLine );
@@ -318,7 +298,7 @@ void FSequencerTimeSliderController::DrawLinearTicks(FSlateWindowElementList& Ou
 
 		if (!InArgs.bOnlyDrawMajorTicks && !FMath::IsNearlyEqual(MajorLinePx, FlooredScrubPx, 3.f))
 		{
-			FString FrameString = TimeSliderArgs.NumericTypeInterface->ToString((CurrentMajorLine * TickResolution).RoundToFrame().Value);
+			FString FrameString = NumericTypeInterface->ToString((CurrentMajorLine * TickResolution).RoundToFrame().Value);
 
 			// Space the text between the tick mark but slightly above
 			FVector2D TextOffset( MajorLinePx + 5.f, InArgs.bMirrorLabels ? 1.f : FMath::Abs( InArgs.AllottedGeometry.Size.Y - (InArgs.MajorTickHeight+3.f) ) );
@@ -343,101 +323,6 @@ void FSequencerTimeSliderController::DrawLinearTicks(FSlateWindowElementList& Ou
 			LinePoints[1] = FVector2D(MinorLinePx, LinePoints[0].Y + MinorTickHeight);
 
 			// Draw each sub mark
-			FSlateDrawElement::MakeLines(
-				OutDrawElements,
-				InArgs.StartLayer,
-				PaintGeometry,
-				LinePoints,
-				InArgs.DrawEffects,
-				InArgs.TickColor,
-				bAntiAliasLines
-			);
-		}
-	}
-}
-
-void FSequencerTimeSliderController::DrawBarBeatTicks(FSlateWindowElementList& OutDrawElements, const TRange<double>& ViewRange, const FScrubRangeToScreen& RangeToScreen, FDrawTickArgs& InArgs) const
-{
-	TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin();
-	if (!Sequencer.IsValid())
-	{
-		return;
-	}
-
-	const UFrameBasedMusicMap* MusicMap = Sequencer->GetFocusedMusicMap();
-	if (!MusicMap || MusicMap->IsEmpty())
-	{
-		return;
-	}
-
-	FFrameRate     TickResolution = GetTickResolution();
-	FFrameRate     DisplayRate = GetDisplayRate();
-	FPaintGeometry PaintGeometry = InArgs.AllottedGeometry.ToPaintGeometry();
-	FSlateFontInfo TickFrameFont = FCoreStyle::GetDefaultFontStyle("Regular", 8);
-
-	double PixelsPerSecond = InArgs.AllottedGeometry.Size.X / (ViewRange.GetUpperBoundValue() - ViewRange.GetLowerBoundValue());
-	double MinSecondGap = 20.0f / PixelsPerSecond;
-
-	FFrameTime StartFrameTime = GetTickResolution().AsFrameTime(ViewRange.GetLowerBoundValue());
-	FFrameTime EndFrameTime = GetTickResolution().AsFrameTime(ViewRange.GetUpperBoundValue());
-	FFrameTime MinSpacing = GetTickResolution().AsFrameTime(MinSecondGap);
-
-	TArray<FSubdivisionPoint> Points = MusicMap->GatherSubdivisonsForTimespan(StartFrameTime, EndFrameTime, MinSpacing, FrameBasedMusicMap::EWholeQuantizationTicks::QuarterNote);
-
-	TArray<FVector2D> LinePoints;
-	LinePoints.SetNumUninitialized(2);
-
-	const bool bAntiAliasLines = false;
-	float LastLabelRightEdge = -10000;
-	for (const FSubdivisionPoint& Point : Points)
-	{
-		float LinePx = RangeToScreen.InputToLocalX(TickResolution.AsSeconds(Point.FrameTime));
-
-		if (Point.MusicalTime.TickInBar == 0)
-		{
-			if (LinePx > (LastLabelRightEdge + 26))
-			{
-				LinePoints[0] = FVector2D(LinePx, InArgs.TickOffset - 25);
-				LinePoints[1] = FVector2D(LinePx, InArgs.TickOffset + InArgs.MajorTickHeight);
-
-				// Space the text between the tick mark but slightly above
-				FVector2D TextOffset(LinePx + 5.f, InArgs.bMirrorLabels ? 1.f : FMath::Abs(InArgs.AllottedGeometry.Size.Y - (30/*InArgs.MajorTickHeight*/ + 9.f)));
-				FSlateDrawElement::MakeText(
-					OutDrawElements,
-					InArgs.StartLayer + 1,
-					InArgs.AllottedGeometry.ToPaintGeometry(InArgs.AllottedGeometry.Size, FSlateLayoutTransform(TextOffset)),
-					Point.PrettyString,
-					TickFrameFont,
-					InArgs.DrawEffects,
-					InArgs.TickColor * 0.65f
-				);
-
-				FVector2D LabelSize = FontMeasureService->Measure(Point.PrettyString, TickFrameFont);
-				LastLabelRightEdge = LinePx + 5.f + LabelSize.Y;
-			}
-			else
-			{
-				LinePoints[0] = FVector2D(LinePx, InArgs.TickOffset);
-				LinePoints[1] = FVector2D(LinePx, InArgs.TickOffset + InArgs.MajorTickHeight);
-			}
-
-			FSlateDrawElement::MakeLines(
-				OutDrawElements,
-				InArgs.StartLayer,
-				PaintGeometry,
-				LinePoints,
-				InArgs.DrawEffects,
-				InArgs.TickColor,
-				bAntiAliasLines
-			);
-		}
-		else
-		{ 
-			const float MinorTickHeight = 2.0f; // : 2.0f;
-
-			LinePoints[0] = FVector2D(LinePx, InArgs.bMirrorLabels ? 0.0f : FMath::Abs(InArgs.AllottedGeometry.Size.Y - MinorTickHeight));
-			LinePoints[1] = FVector2D(LinePx, LinePoints[0].Y + MinorTickHeight);
-
 			FSlateDrawElement::MakeLines(
 				OutDrawElements,
 				InArgs.StartLayer,
@@ -703,7 +588,7 @@ int32 FSequencerTimeSliderController::OnPaintTimeSlider( bool bMirrorLabels, con
 			}
 			else
 			{
-				FrameString = TimeSliderArgs.NumericTypeInterface->ToString(ScrubPosition.Time.GetFrame().Value);
+				FrameString = Sequencer->GetNumericTypeInterface()->ToString(ScrubPosition.Time.GetFrame().Value);
 			}
 
 			if (TimeSliderArgs.ScrubPositionParent.Get() != MovieSceneSequenceID::Invalid)
@@ -1164,13 +1049,15 @@ FReply FSequencerTimeSliderController::OnMouseButtonDoubleClick(TSharedRef<const
 
 double FSequencerTimeSliderController::ComputeHeight() const
 {
+	using namespace UE::Sequencer;
+
 	TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin();
 	if (Sequencer.IsValid())
 	{
-		const UFrameBasedMusicMap* MusicMap = Sequencer->GetFocusedMusicMap();
-		if (Sequencer->GetSequencerSettings()->GetTimeDisplayFormat() == EFrameNumberDisplayFormats::BarsBeats && MusicMap && !MusicMap->IsEmpty())
+		TViewModelPtr<IClockExtension> Clock = Sequencer->GetViewModel()->GetRootSequenceModel().ImplicitCast();
+		if (Clock)
 		{
-			return 55.0;
+			return Clock->GetDesiredTimeSliderHeight(Sequencer);
 		}
 	}
 	return 22.0;
@@ -1883,7 +1770,7 @@ TSharedRef<SWidget> FSequencerTimeSliderController::OpenSetPlaybackRangeMenu(con
 	FMenuBuilder MenuBuilder(bShouldCloseWindowAfterMenuSelection, nullptr);
 
 	FText CurrentTimeText;
-	CurrentTimeText = FText::FromString(TimeSliderArgs.NumericTypeInterface->ToString(FrameNumber.Value));
+	CurrentTimeText = FText::FromString(Sequencer->GetNumericTypeInterface()->ToString(FrameNumber.Value));
 	
 	TRange<FFrameNumber> PlaybackRange = TimeSliderArgs.PlaybackRange.Get();
 	TOptional<TRange<FFrameNumber>> SubSequenceRange = TimeSliderArgs.SubSequenceRange.Get();
@@ -2056,8 +1943,8 @@ TSharedRef<SWidget> FSequencerTimeSliderController::OpenSetPlaybackRangeMenu(con
 					TSharedPtr<FStructOnScope> StructOnScope = MakeShared<FStructOnScope>(FMovieSceneMarkedFrame::StaticStruct(), (uint8 *)&InMovieScene->GetMarkedFrames()[InMarkedFrameIndex]);
 
 					DetailsView = PropertyEditorModule.CreateStructureDetailView(DetailsViewArgs, StructureDetailsViewArgs, nullptr);
-					DetailsView->GetDetailsView()->RegisterInstancedCustomPropertyTypeLayout("FrameNumber", FOnGetPropertyTypeCustomizationInstance::CreateLambda([this]() {
-						return MakeShared<FFrameNumberDetailsCustomization>(WeakSequencer.Pin()->GetNumericPositionTypeInterface()/*, WeakSequencer.Pin()->GetNumericDurationTypeInterface(), WeakSequencer.Pin()->GetNumericNonMusicalTypeInterface()*/); }));
+					DetailsView->GetDetailsView()->RegisterInstancedCustomPropertyTypeLayout("FrameNumber", 
+						FOnGetPropertyTypeCustomizationInstance::CreateSP(WeakSequencer.Pin().ToSharedRef(), &FSequencer::MakeFrameNumberDetailsCustomization));
 					DetailsView->SetStructureData(StructOnScope);
 
 					ChildSlot

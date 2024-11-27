@@ -14,29 +14,25 @@
 
 class UMovieScene;
 struct FFrameRate;
-class UFrameBasedMusicMap;
 
 namespace UE
 {
 namespace MovieScene
 {
 
+struct IRetimingInterface;
+
 class TimeHelpers
 {
 public:
 
-/**
- * Migrate the frame times of the movie scene from the source frame rate to the destination frame rate
- */
+	/**
+	 * Migrate the frame times of the movie scene from the source frame rate to the destination frame rate
+	 */
 
-static MOVIESCENE_API void MigrateFrameTimes(FFrameRate SourceRate, FFrameRate DestinationRate, UMovieScene* MovieScene, bool bApplyRecursively = false);
+	static MOVIESCENE_API void MigrateFrameTimes(FFrameRate SourceRate, FFrameRate DestinationRate, UMovieScene* MovieScene, bool bApplyRecursively = false);
 
-/**
- * Remap musical frame times from the current music map to a new music map. This remapping will cause the 
- * frames to maintain their musical position (bar.beat), but will likely cause them to change there position
- * in seconds as the new map may have different tempo(s).
- */
-static MOVIESCENE_API void RemapMusicalFrameTimes(UMovieScene* MovieScene, UFrameBasedMusicMap* NewMap);
+	static MOVIESCENE_API void MigrateFrameTimes(const IRetimingInterface& Retimer, UMovieScene* MovieScene, bool bApplyRecursively = false);
 
 };
 

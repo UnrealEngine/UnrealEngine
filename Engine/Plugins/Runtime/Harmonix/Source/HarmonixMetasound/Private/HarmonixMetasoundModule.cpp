@@ -4,6 +4,7 @@
 
 #include "MetasoundDataTypeRegistrationMacro.h"
 #include "MetasoundGeneratorHandle.h"
+#include "MusicEnvironmentSubsystem.h"
 #include "Analysis/MetasoundFrontendAnalyzerRegistry.h"
 
 #include "HarmonixMetasound/Analysis/MidiClockVertexAnalyzer.h"
@@ -13,7 +14,11 @@
 #include "HarmonixMetasound/Analysis/FFTAnalyzerResultVertexAnalyzer.h"
 #include "HarmonixMetasound/DataTypes/FFTAnalyzerResult.h"
 #include "HarmonixMetasound/DataTypes/MidiStream.h"
+#include "HarmonixMetasound/MusicEnvironmentSupport/HarmonixMusicEnvironmentMetronome.h"
+
+#include "Engine/Engine.h"
 #include "Logging/LogMacros.h"
+#include "Misc/CoreDelegates.h"
 #include "Modules/ModuleManager.h"
 #include "UObject/CoreRedirects.h"
 
@@ -50,11 +55,20 @@ void FHarmonixMetasoundModule::StartupModule()
 	METASOUND_REGISTER_VERTEX_ANALYZER_FACTORY(HarmonixMetasound::Analysis::FMusicTransportEventStreamVertexAnalyzer)
 	METASOUND_REGISTER_VERTEX_ANALYZER_FACTORY(HarmonixMetasound::Analysis::FFFTAnalyzerResultVertexAnalyzer)
 
-	// The first redirect for thie module
+	// The first redirect for the module
 	TArray<FCoreRedirect> Redirects;
 	Redirects.Emplace(ECoreRedirectFlags::Type_Function, TEXT("MusicClockComponent.CreateMusicClockComponent"), TEXT("MusicClockComponent.CreateMetasoundDrivenMusicClock"));
 	FCoreRedirects::AddRedirectList(Redirects, TEXT("HarmonixMetasoundModule"));
 
+	// When the engine is done loading we want to register our metronome type with the Music Environment Subsystem so
+	// it can spawn metronomes for things like the sequence player/editor.
+	FCoreDelegates::OnAllModuleLoadingPhasesComplete.AddLambda([]()
+		{
+			if (UMusicEnvironmentSubsystem* MusicEnvironment = GEngine->GetEngineSubsystem<UMusicEnvironmentSubsystem>())
+			{
+				MusicEnvironment->SetMetronomeClass(UHarmonixMusicEnvironmentMetronome::StaticClass());
+			}
+		});
 }
 
 void FHarmonixMetasoundModule::ShutdownModule()

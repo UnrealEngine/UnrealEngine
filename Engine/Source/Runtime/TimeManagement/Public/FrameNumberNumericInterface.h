@@ -6,7 +6,6 @@
 #include "FrameNumberDisplayFormat.h"
 #include "Widgets/Input/NumericTypeInterface.h"
 #include "Misc/FrameRate.h"
-#include "FrameBasedMusicMap.h"
 #include "FrameNumberTimeEvaluator.h"
 #include "Misc/Timecode.h"
 #include "Misc/ExpressionParserTypes.h"
@@ -30,14 +29,12 @@
 */
 struct FFrameNumberInterface : public INumericTypeInterface<double>
 {
-	FFrameNumberInterface(const TAttribute<EFrameNumberDisplayFormats>& InDisplayFormatAttr, const TAttribute<uint8>& InOnGetZeroPadFrameNumber, const TAttribute<FFrameRate>& InTickResolutionAttr, const TAttribute<FFrameRate>& InDisplayRateAttr, const TAttribute<const UFrameBasedMusicMap*>& InMusicMap = TAttribute<const UFrameBasedMusicMap*>(), FrameBasedMusicMap::EBarBeatFormat InBarBeatFormat = FrameBasedMusicMap::EBarBeatFormat::Position)
+	FFrameNumberInterface(const TAttribute<EFrameNumberDisplayFormats>& InDisplayFormatAttr, const TAttribute<uint8>& InOnGetZeroPadFrameNumber, const TAttribute<FFrameRate>& InTickResolutionAttr, const TAttribute<FFrameRate>& InDisplayRateAttr)
 		: DisplayFormatAttr(InDisplayFormatAttr)
 		, TickResolutionAttr(InTickResolutionAttr)
 		, DisplayRateAttr(InDisplayRateAttr)
 		, ZeroPadFramesAttr(InOnGetZeroPadFrameNumber)
-		, MusicMapAttr(InMusicMap)
 		, SubframeIndicator(TEXT("*"))
-		, BarBeatFormat(InBarBeatFormat)
 	{
 		check(InDisplayFormatAttr.IsSet());
 		check(InTickResolutionAttr.IsSet());
@@ -87,13 +84,6 @@ struct FFrameNumberInterface : public INumericTypeInterface<double>
 			Format = EFrameNumberDisplayFormats::NonDropFrameTimecode;
 		}
 
-		// Don't show bars:beats under various conditions...
-		if (Format == EFrameNumberDisplayFormats::BarsBeats &&
-			(!MusicMapAttr.IsSet() || !MusicMapAttr.Get() || MusicMapAttr.Get()->IsEmpty() || BarBeatFormat == FrameBasedMusicMap::EBarBeatFormat::NotAllowed))
-		{
-			Format = EFrameNumberDisplayFormats::Seconds;
-		}
-
 		switch (Format)
 		{
 		case EFrameNumberDisplayFormats::Frames:
@@ -126,11 +116,6 @@ struct FFrameNumberInterface : public INumericTypeInterface<double>
 			FTimecode AsNonDropTimecode = FTimecode::FromFrameNumber(DisplayTime.FloorToFrame(), DestinationFrameRate, bIsDropTimecode);
 			return FString::Printf(TEXT("[%s%s]"), *AsNonDropTimecode.ToString(false), *SubframeSuffix);
 		}
-		case EFrameNumberDisplayFormats::BarsBeats:
-		{
-			check(MusicMapAttr.IsSet() && MusicMapAttr.Get());
-			return MusicMapAttr.Get()->MakeBarBeatStringForFrame(Value, BarBeatFormat);
-		}
 		default:
 			return FString(TEXT("Unsupported Format"));
 		}
@@ -141,14 +126,6 @@ struct FFrameNumberInterface : public INumericTypeInterface<double>
 		FFrameRate SourceFrameRate = DisplayRateAttr.Get();
 		FFrameRate DestinationFrameRate = TickResolutionAttr.Get();
 		EFrameNumberDisplayFormats FallbackFormat = DisplayFormatAttr.Get();
-		const UFrameBasedMusicMap* MusicMap = MusicMapAttr.Get();
-
-		// If we are currently displaying bars.beats but this specific property field does not allow bars.beats 
-		// display/entry, force the fallback here to be seconds...
-		if (FallbackFormat == EFrameNumberDisplayFormats::BarsBeats && BarBeatFormat == FrameBasedMusicMap::EBarBeatFormat::NotAllowed)
-		{
-			FallbackFormat = EFrameNumberDisplayFormats::Seconds;
-		}
 
 		// We allow input in any format (time, frames or timecode) and we just convert it into into the internal sequence resolution.
 		// The user's input can be ambiguous though (does "5" mean 5 frames or 5 seconds?) so when we check each possible result we
@@ -162,14 +139,12 @@ struct FFrameNumberInterface : public INumericTypeInterface<double>
 		TValueOrError<FFrameTime, FExpressionError> FrameResult = Eval.EvaluateFrame(*InString, SourceFrameRate, DestinationFrameRate, /*Out*/ bWasFrameText);
 		bool bWasTimeText;
 		TValueOrError<FFrameTime, FExpressionError> TimeResult = Eval.EvaluateTime(*InString, DestinationFrameRate, /*Out*/ bWasTimeText);
-		bool bWasBarBeatText;
-		TValueOrError<FFrameTime, FExpressionError> BarBeatResult = Eval.EvaluateBarBeat(*InString, MusicMap, BarBeatFormat, /*Out*/ bWasBarBeatText);
 
 
 		// All three formats support ambiguous conversion where the user can enter "5" and wants it in the logical unit based on the current
 		// display format. This means 5 -> 5f, 5 ->5s, and 5 -> 5 frames (in timecode). We also support specifically specifying in a different
 		// format than your current display, ie if your display is in frames and you enter 1s, you get 1s in frames or 30 (at 30fps play rate).
-		if (!bWasTimecodeText && !bWasFrameText && !bWasTimeText && !bWasBarBeatText)
+		if (!bWasTimecodeText && !bWasFrameText && !bWasTimeText)
 		{
 			// They've entered an ambiguous number, so we'll check the display format and see if we did successfully parse as that type. If it
 			// was able to parse the input for the given display format, we return that.
@@ -231,10 +206,6 @@ struct FFrameNumberInterface : public INumericTypeInterface<double>
 		{
 			return TOptional<double>(FrameResult.GetValue().GetFrame().Value);
 		}
-		else if (bWasBarBeatText)
-		{
-			return TOptional<double>(BarBeatResult.GetValue().GetFrame().Value);
-		}
 
 		// We're not sure what they typed in
 		return TOptional<double>();
@@ -267,10 +238,8 @@ private:
 	TAttribute<FFrameRate> TickResolutionAttr;
 	TAttribute<FFrameRate> DisplayRateAttr;
 	TAttribute<uint8> ZeroPadFramesAttr;
-	TAttribute<const UFrameBasedMusicMap*> MusicMapAttr;
 
 	FString SubframeIndicator;
-	FrameBasedMusicMap::EBarBeatFormat BarBeatFormat;
 
 	FOnSettingChanged OnSettingChangedEvent;
 };

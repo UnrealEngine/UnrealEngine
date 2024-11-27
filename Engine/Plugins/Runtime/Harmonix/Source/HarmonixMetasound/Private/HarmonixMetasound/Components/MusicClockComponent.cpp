@@ -229,19 +229,28 @@ void UMusicClockComponent::BeginPlay()
 		CreateClockDriver();
 	}
 	UMidiClockUpdateSubsystem::TrackMusicClockComponent(this);
-	Super::BeginPlay();
+	if (IsRegistered())
+	{
+		Super::BeginPlay();
+	}
 }
 
 void UMusicClockComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
-	Super::EndPlay(EndPlayReason);
+	if (IsRegistered())
+	{
+		Super::EndPlay(EndPlayReason);
+	}
 	UMidiClockUpdateSubsystem::StopTrackingMusicClockComponent(this);
 	DisconnectFromClockDriver();
 }
 
 void UMusicClockComponent::TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
-	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+	if (IsRegistered())
+	{
+		Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+	}
 	EnsureClockIsValidForGameFrame();
 	BroadcastSongPosChanges();
 	BroadcastSeekLoopDetections();
@@ -769,6 +778,7 @@ void UMusicClockComponent::MakeDefaultSongMap()
 	DefaultMaps.GetBarMap().AddTimeSignatureAtBarIncludingCountIn(0, TimeSignatureNum, TimeSignatureDenom);
 }
 
+/*
 void UMusicClockComponent::OnTick(float DeltaSeconds, float InPlayRate)
 {
 
@@ -784,12 +794,7 @@ void UMusicClockComponent::OnStopPlaying(const FQualifiedFrameTime& InStopTime)
 
 }
 
-FFrameTime UMusicClockComponent::OnRequestCurrentTime(const FQualifiedFrameTime& InCurrentTime, float InPlayRate)
-{
-	return InCurrentTime.Rate.AsFrameTime(CurrentVideoRenderSongPos.SecondsFromBarOne);
-}
-
-FMusicalTime UMusicClockComponent::OnRequestCurrentMusicalTime(const FQualifiedFrameTime& InCurrentTime, float InPlayRate)
+FMusicalTime UMusicClockComponent::GetMusicalTime() const
 {
 	FMusicalTime Result;
 	Result.Bar = CurrentVideoRenderSongPos.Timestamp.Bar - 1;
@@ -798,6 +803,7 @@ FMusicalTime UMusicClockComponent::OnRequestCurrentMusicalTime(const FQualifiedF
 	Result.TickInBar = static_cast<int32>((CurrentVideoRenderSongPos.Timestamp.Beat - 1.0f) * static_cast<float>(Result.TicksPerBeat));
 	return Result;
 }
+*/
 
 void FMusicClockDriverBase::EnsureClockIsValidForGameFrame()
 {

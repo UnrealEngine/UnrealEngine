@@ -50,7 +50,8 @@
 #include "Tracks/MovieScenePropertyTrack.h"
 #include "Algo/AnyOf.h"
 #include "IKeyArea.h"
-#include "FrameBasedMusicMap.h"
+#include "SequencerToolMenuContext.h"
+#include "ToolMenus.h"
 
 #define LOCTEXT_NAMESPACE "SequencerContextMenus"
 
@@ -173,36 +174,39 @@ void FKeyContextMenu::PopulateMenu(FMenuBuilder& MenuBuilder, TSharedPtr<FExtend
 		);
 	}
 
-	MenuBuilder.BeginSection("SequencerKeyEdit", LOCTEXT("EditMenu", "Edit"));
+	if (!UToolMenus::Get()->IsMenuRegistered("Sequencer.KeyContextMenu"))
 	{
-		if (HotspotCast<FKeyHotspot>(Sequencer->GetViewModel()->GetHotspot()))
-		{
-			MenuBuilder.AddMenuEntry(FGenericCommands::Get().Cut);
-			MenuBuilder.AddMenuEntry(FGenericCommands::Get().Copy);
-			MenuBuilder.AddMenuEntry(FGenericCommands::Get().Duplicate);
-		}
-	}
-	MenuBuilder.EndSection(); // SequencerKeyEdit
+		UToolMenu* KeyContextMenu = UToolMenus::Get()->RegisterMenu("Sequencer.KeyContextMenu", NAME_None, EMultiBoxType::Menu);
 
-	MenuBuilder.BeginSection("SequencerKeys", LOCTEXT("KeysMenu", "Keys"));
-	{
-		MenuBuilder.AddMenuEntry(FSequencerCommands::Get().SetKeyTime);
-		if (Sequencer->CanQuantizeKeyTime())
-		{
-			MenuBuilder.AddSubMenu(
-				LOCTEXT("KeyQuantizeTime", "Quantize Key Time"),
-				LOCTEXT("KeyQuantizeTimeTooltip", "Quantize the key time to a musical subdivision"),
-				FNewMenuDelegate::CreateLambda([=](FMenuBuilder& SubMenuBuilder) { Shared->AddQuantizationMenu(SubMenuBuilder); }),
-				FUIAction(),
-				NAME_None,
-				EUserInterfaceActionType::Button
-			);
-		}
-		MenuBuilder.AddMenuEntry(FSequencerCommands::Get().Rekey);
-		MenuBuilder.AddMenuEntry(FSequencerCommands::Get().SnapToFrame);
-		MenuBuilder.AddMenuEntry(FSequencerCommands::Get().DeleteKeys);
+		KeyContextMenu->AddDynamicSection("Edit", FNewToolMenuDelegate::CreateStatic([](UToolMenu* InMenu){
+			USequencerToolMenuContext* ContextObject = InMenu->FindContext<USequencerToolMenuContext>();
+			TSharedPtr<ISequencer>     Sequencer     = ContextObject ? ContextObject->WeakSequencer.Pin() : nullptr;
+
+			if (Sequencer && HotspotCast<FKeyHotspot>(Sequencer->GetViewModel()->GetHotspot()))
+			{
+				FToolMenuSection& Section = InMenu->AddSection(NAME_None, LOCTEXT("EditMenu", "Edit"));
+
+				Section.AddMenuEntry(FGenericCommands::Get().Cut);
+				Section.AddMenuEntry(FGenericCommands::Get().Copy);
+				Section.AddMenuEntry(FGenericCommands::Get().Duplicate);
+			}
+		}));
+
+		FToolMenuSection& KeysSection = KeyContextMenu->AddSection("Keys", LOCTEXT("KeysMenu", "Keys"));
+		KeysSection.AddMenuEntry(FSequencerCommands::Get().SetKeyTime);
+		KeysSection.AddMenuEntry(FSequencerCommands::Get().Rekey);
+		KeysSection.AddMenuEntry(FSequencerCommands::Get().SnapToFrame);
+		FToolMenuSection& KeysRemovalSection = KeyContextMenu->AddSection("KeyRemoval");
+		KeysRemovalSection.AddSeparator(NAME_None);
+		KeysRemovalSection.AddMenuEntry(FSequencerCommands::Get().DeleteKeys);
 	}
-	MenuBuilder.EndSection(); // SequencerKeys
+
+	USequencerToolMenuContext* ContextObject = NewObject<USequencerToolMenuContext>();
+	ContextObject->WeakSequencer = Sequencer;
+
+	FToolMenuContext MenuContext(ContextObject);
+	MenuContext.AppendCommandList(Sequencer->GetCommandBindings(ESequencerCommandBindings::Sequencer));
+	MenuBuilder.AddWidget(UToolMenus::Get()->GenerateWidget("Sequencer.KeyContextMenu", MenuContext), FText(), true, false);
 }
 
 void FKeyContextMenu::AddPropertiesMenu(FMenuBuilder& MenuBuilder)
@@ -224,38 +228,6 @@ void FKeyContextMenu::AddPropertiesMenu(FMenuBuilder& MenuBuilder)
 		SNew(SKeyEditInterface, Sequencer.ToSharedRef())
 		.EditData_Lambda(UpdateAndRetrieveEditData)
 		, FText::GetEmpty(), true);
-}
-
-void FKeyContextMenu::AddQuantizationMenu(FMenuBuilder& MenuBuilder)
-{
-	const TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin();
-	if (!Sequencer.IsValid())
-	{
-		return;
-	}
-
-	for (auto& Item : FrameBasedMusicMap::QuantizationOptionsSource)
-	{
-		int32 QunatizationInterval = *Item;
-		auto LocalSequencerPointer = WeakSequencer;
-		MenuBuilder.AddMenuEntry(
-			FrameBasedMusicMap::GetQuantizationName(*Item),
-			FText(),
-			FSlateIcon(),
-			FUIAction(FExecuteAction::CreateLambda([=]
-				()
-				{
-					const TSharedPtr<FSequencer> Sequencer = LocalSequencerPointer.Pin();
-					if (!Sequencer.IsValid())
-					{
-						return;
-					}
-					Sequencer->QuantizeSelectedKeyTimes(QunatizationInterval);
-				}
-				)
-			)
-			);
-	}
 }
 
 
@@ -2093,7 +2065,7 @@ void FEasingContextMenu::PopulateMenu(FMenuBuilder& MenuBuilder, TSharedPtr<FExt
 					.OnBeginSliderMovement_Lambda(OnBeginSliderMovement)
 					.OnEndSliderMovement_Lambda(OnEndSliderMovement)
 					.BorderForegroundColor(FAppStyle::GetSlateColor("DefaultForeground"))
-					.TypeInterface(Sequencer->GetNumericPositionTypeInterface())
+					.TypeInterface(Sequencer->GetNumericTypeInterface())
 				]
 			]
 

@@ -64,13 +64,21 @@ struct TDataEventContainer
 	template<typename FuncType, typename... ArgTypes>
 	void Trigger(FuncType&& Func, ArgTypes&&... Args) const
 	{
-		for (typename TIntrusiveLinkedList<TIntrusiveEventHandler<EventInterface>>::TIterator It(IntrusiveHandlers); It; ++It)
+		for (typename TIntrusiveLinkedList<TIntrusiveEventHandler<EventInterface>>::TIterator It(IntrusiveHandlers); It; )
 		{
-			Invoke(Func, *It, Forward<ArgTypes>(Args)...);
+			TIntrusiveEventHandler<EventInterface>& Current = *It;
+			// Increment before invoking to ensure that removals inside the invocation do not cause the iteration to return prematurely
+			++It;
+
+			Invoke(Func, Current, Forward<ArgTypes>(Args)...);
 		}
-		for (typename TNonIntrusiveEventHandler<EventInterface>::TIterator It(NonIntrusiveHandlers); It; ++It)
+		for (typename TNonIntrusiveEventHandler<EventInterface>::TIterator It(NonIntrusiveHandlers); It; )
 		{
-			Invoke(Func, *It, Forward<ArgTypes>(Args)...);
+			EventInterface* Current = *It;
+			// Increment before invoking to ensure that removals inside the invocation do not cause the iteration to return prematurely
+			++It;
+
+			Invoke(Func, Current, Forward<ArgTypes>(Args)...);
 		}
 	}
 

@@ -146,17 +146,41 @@ protected:
 
 	void PostInitializeExtensions()
 	{
-		for (const FDynamicExtensionInfo& DynamicExtension : DynamicExtensions)
+		// Iterate by index with null checking to support mutation during iteration
+		for (int32 Index = 0; Index < DynamicExtensions.Num(); ++Index)
 		{
-			DynamicExtension.Extension->OnPostInitialize();
+			if (DynamicExtensions[Index].Extension)
+			{
+				DynamicExtensions[Index].Extension->OnPostInitialize();
+			}
+		}
+		// Clean up nulls
+		for (int32 Index = DynamicExtensions.Num()-1; Index >= 0; --Index)
+		{
+			if (!DynamicExtensions[Index].Extension)
+			{
+				DynamicExtensions.RemoveAtSwap(Index, 1);
+			}
 		}
 	}
 
 	void ReinitializeExtensions()
 	{
-		for (const FDynamicExtensionInfo& DynamicExtension : DynamicExtensions)
+		// Iterate by index with null checking to support mutation during iteration
+		for (int32 Index = 0; Index < DynamicExtensions.Num(); ++Index)
 		{
-			DynamicExtension.Extension->OnReinitialize();
+			if (DynamicExtensions[Index].Extension)
+			{
+				DynamicExtensions[Index].Extension->OnReinitialize();
+			}
+		}
+		// Clean up nulls
+		for (int32 Index = DynamicExtensions.Num()-1; Index >= 0; --Index)
+		{
+			if (!DynamicExtensions[Index].Extension)
+			{
+				DynamicExtensions.RemoveAtSwap(Index, 1);
+			}
 		}
 	}
 
@@ -168,7 +192,7 @@ private:
 	struct FDynamicExtensionInfo
 	{
 		FCastableTypeTable* TypeTable;
-		TSharedRef<IDynamicExtension> Extension;
+		TSharedPtr<IDynamicExtension> Extension;
 	};
 
 	TArray<FDynamicExtensionInfo> DynamicExtensions;

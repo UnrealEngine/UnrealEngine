@@ -53,9 +53,15 @@ void SSpinBox<NumericType>::Construct(const FArguments& InArgs)
 	Style = InArgs._Style;
 
 	SetForegroundColor(InArgs._Style->ForegroundColor);
-	Interface = InArgs._TypeInterface.IsValid() ? InArgs._TypeInterface : MakeShareable(new TDefaultNumericTypeInterface<NumericType>);
+	InterfaceAttr = InArgs._TypeInterface;
 
-	if (InArgs._TypeInterface.IsValid() && Interface->GetOnSettingChanged())
+	if (!InterfaceAttr.IsBound() && InterfaceAttr.Get() == nullptr)
+	{
+		InterfaceAttr = MakeShared<TDefaultNumericTypeInterface<NumericType>>();
+	}
+
+	TSharedPtr<INumericTypeInterface<NumericType>> Interface = InterfaceAttr.Get();
+	if (Interface->GetOnSettingChanged())
 	{
 		Interface->GetOnSettingChanged()->AddSP(this, &SSpinBox::ResetCachedValueString);
 	}
@@ -596,6 +602,8 @@ FReply SSpinBox<NumericType>::OnMouseWheel(const FGeometry& MyGeometry, const FP
 		const double NewValue = InternalValue + (Sign * Step);
 		const NumericType RoundedNewValue = RoundIfIntegerValue(NewValue);
 
+		TSharedPtr<INumericTypeInterface<NumericType>> Interface = InterfaceAttr.Get();
+
 		// First SetText is to update the value before calling CommitValue. Otherwise, when the text lose
 		// focus from the CommitValue, it will override the value we just committed.
 		// The second SetText is to update the text to the InternalValue since it could have been clamped.
@@ -761,23 +769,23 @@ void SSpinBox<NumericType>::SetMaxSliderValue(const TAttribute<TOptional<Numeric
 
 template <typename NumericType>
 int32 SSpinBox<NumericType>::GetMinFractionalDigits() const
-{ return Interface->GetMinFractionalDigits(); }
+{ return InterfaceAttr.Get()->GetMinFractionalDigits(); }
 
 template <typename NumericType>
 void SSpinBox<NumericType>::SetMinFractionalDigits(const TAttribute<TOptional<int32>>& InMinFractionalDigits)
 {
-	Interface->SetMinFractionalDigits((InMinFractionalDigits.Get().IsSet()) ? InMinFractionalDigits.Get() : MinFractionalDigits);
+	InterfaceAttr.Get()->SetMinFractionalDigits((InMinFractionalDigits.Get().IsSet()) ? InMinFractionalDigits.Get() : MinFractionalDigits);
 	bCachedValueStringDirty = true;
 }
 
 template <typename NumericType>
 int32 SSpinBox<NumericType>::GetMaxFractionalDigits() const
-{ return Interface->GetMaxFractionalDigits(); }
+{ return InterfaceAttr.Get()->GetMaxFractionalDigits(); }
 
 template <typename NumericType>
 void SSpinBox<NumericType>::SetMaxFractionalDigits(const TAttribute<TOptional<int32>>& InMaxFractionalDigits)
 {
-	Interface->SetMaxFractionalDigits((InMaxFractionalDigits.Get().IsSet()) ? InMaxFractionalDigits.Get() : MaxFractionalDigits);
+	InterfaceAttr.Get()->SetMaxFractionalDigits((InMaxFractionalDigits.Get().IsSet()) ? InMaxFractionalDigits.Get() : MaxFractionalDigits);
 	bCachedValueStringDirty = true;
 }
 
@@ -873,7 +881,7 @@ FString SSpinBox<NumericType>::GetValueAsString() const
 	}
 
 	bCachedValueStringDirty = false;
-	return Interface->ToString(CurrentValue);
+	return InterfaceAttr.Get()->ToString(CurrentValue);
 }
 
 template <typename NumericType>
@@ -892,6 +900,8 @@ void SSpinBox<NumericType>::TextField_OnTextChanged(const FText& NewText)
 		// Validate the text on change, and only accept text up until the first invalid character
 		FString Data = NewText.ToString();
 		int32 NumValidChars = Data.Len();
+
+		TSharedPtr<INumericTypeInterface<NumericType>> Interface = InterfaceAttr.Get();
 
 		for (int32 Index = 0; Index < Data.Len(); ++Index)
 		{
@@ -928,6 +938,7 @@ void SSpinBox<NumericType>::TextField_OnTextCommitted(const FText& NewText, ETex
 		ExitTextMode();
 	}
 
+	TSharedPtr<INumericTypeInterface<NumericType>> Interface = InterfaceAttr.Get();
 	TOptional<NumericType> NewValue = Interface->FromString(NewText.ToString(), ValueAttribute.Get());
 	if (NewValue.IsSet())
 	{
@@ -1011,6 +1022,8 @@ void SSpinBox<NumericType>::CommitValue(NumericType NewValue, double NewSpinValu
 	const NumericType CurrentValue = ValueAttribute.Get();
 	if (CachedExternalValue != CurrentValue || bCachedValueStringDirty)
 	{
+		TSharedPtr<INumericTypeInterface<NumericType>> Interface = InterfaceAttr.Get();
+
 		CachedExternalValue = ValueAttribute.Get();
 		CachedValueString = Interface->ToString(CachedExternalValue);
 		bCachedValueStringDirty = false;
@@ -1064,7 +1077,7 @@ float SSpinBox<NumericType>::GetTextMinDesiredWidth() const
 template <typename NumericType>
 bool SSpinBox<NumericType>::IsCharacterValid(TCHAR InChar) const
 {
-	return Interface->IsCharacterValid(InChar);
+	return InterfaceAttr.Get()->IsCharacterValid(InChar);
 }
 
 template <typename NumericType>
@@ -1101,7 +1114,7 @@ void SSpinBox<NumericType>::ResetCachedValueString()
 { 
 	const NumericType CurrentValue = ValueAttribute.Get();
 	CachedExternalValue = CurrentValue;
-	CachedValueString = Interface->ToString(CachedExternalValue);
+	CachedValueString = InterfaceAttr.Get()->ToString(CachedExternalValue);
 }
 
 // Explicit instantiation of the numeric types valid for this template

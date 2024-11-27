@@ -2,6 +2,7 @@
 
 #include "Channels/MovieSceneChannel.h"
 #include "Curves/KeyHandle.h"
+#include "IMovieSceneRetimingInterface.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneChannel)
 
@@ -13,4 +14,9 @@ void FMovieSceneChannel::GetKeyTime(const FKeyHandle InHandle, FFrameNumber& Out
 void FMovieSceneChannel::SetKeyTime(const FKeyHandle InHandle, const FFrameNumber InKeyTime)
 {
 	SetKeyTimes(MakeArrayView(&InHandle, 1), MakeArrayView(&InKeyTime, 1));
+}
+
+void FMovieSceneChannel::ChangeFrameResolution(FFrameRate SourceRate, FFrameRate DestinationRate)
+{
+	RemapTimes(UE::MovieScene::FFrameRateRetiming{ SourceRate, DestinationRate });
 }

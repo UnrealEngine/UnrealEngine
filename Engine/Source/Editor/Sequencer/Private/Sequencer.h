@@ -597,10 +597,6 @@ public:
 	void SetKeyTime();
 	void OnSetKeyTimeTextCommitted(const FText& InText, ETextCommit::Type CommitInfo);
 
-	/** Called when a user executes the quantize key time for selected keys */
-	void QuantizeSelectedKeyTimes(int32 QuantizationInterval);
-	bool CanQuantizeKeyTime() const;
-
 	/** Called when a user executes the rekey for selected keys */
 	bool CanRekey() const;
 	void Rekey();
@@ -822,9 +818,11 @@ public:
 	virtual FOnPostSave& OnPostSave() override;
 	virtual FOnActivateSequence& OnActivateSequence() override;
 	virtual FOnCameraCut& OnCameraCut() override;
-	virtual TSharedRef<INumericTypeInterface<double>> GetNumericPositionTypeInterface() const override;
-	virtual TSharedRef<INumericTypeInterface<double>> GetNumericDurationTypeInterface() const override;
-	virtual TSharedRef<INumericTypeInterface<double>> GetNumericNonMusicalTypeInterface() const override;
+	virtual void AddNumericTypeInterface(TSharedRef<UE::Sequencer::FSequencerNumericTypeInterface> InNumericTypeInterface);
+	virtual void RemoveNumericTypeInterface(TSharedRef<UE::Sequencer::FSequencerNumericTypeInterface> InNumericTypeInterface);
+	virtual TArrayView<const TSharedRef<UE::Sequencer::FSequencerNumericTypeInterface>> GetNumericTypeInterfaces() const override;
+	virtual TSharedPtr<INumericTypeInterface<double>> GetNumericTypeInterface(UE::Sequencer::ENumericIntent Intent = UE::Sequencer::ENumericIntent::Position) const override;
+	virtual TSharedRef<IPropertyTypeCustomization> MakeFrameNumberDetailsCustomization() override;
 	virtual TSharedRef<SWidget> MakeTransportControls(bool bExtended) override;
 	virtual FReply OnPlay(bool bTogglePlay = true) override;
 	virtual void Pause() override;
@@ -1191,7 +1189,7 @@ public:
 	/** Get the name of the movie renderer to use, defaults to the first available if the setting is empty */
 	FString GetMovieRendererName() const;
 
-	TSharedRef<SWidget> MakePlayTimeDisplay(const TSharedRef<INumericTypeInterface<double>>& InNumericTypeInterface);
+	TSharedRef<SWidget> MakePlayTimeDisplay();
 
 	/** @return True if the Sequencer is currently limiting selection to only Sequencer key-able objects */
 	bool IsViewportSelectionLimited() const override;
@@ -1257,6 +1255,9 @@ public:
 	virtual TSharedRef<ISequencerTrackFilters> GetFilterInterface() const override;
 
 	TSharedRef<FSequencerFilterBar> GetFilterBar() const;
+
+	/** Checks to see if a clock extension wants the standard PlayRate combo menu hidden */
+	EVisibility GetPlayRateComboVisibility() const;
 
 private:
 
@@ -1422,6 +1423,8 @@ private:
 
 	/** Generic Popup Entry */
 	TWeakPtr<IMenu> EntryPopupMenu;
+
+	TArray<TSharedRef<UE::Sequencer::FSequencerNumericTypeInterface>> NumericTypeInterfaces;
 
 	/** Stores a dirty bit for whether the sequencer tree (and other UI bits) may need to be refreshed.  We
 	    do this simply to avoid refreshing the UI more than once per frame. (e.g. during live recording where

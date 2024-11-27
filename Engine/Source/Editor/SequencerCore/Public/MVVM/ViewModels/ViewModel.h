@@ -77,28 +77,32 @@ public:
 	template<typename T>
 	TViewModelPtr<T> CastThisShared()
 	{
-		return TViewModelPtr<T>(AsShared(), CastThis<T>());
+		T* Casted = CastThis<T>();
+		return TViewModelPtr<T>(AsShared(), Casted ? Casted : CastDynamic<T>());
 	}
 
 	/** Casts this data model to an extension, or to a child class implementation */
 	template<typename T>
 	TViewModelPtr<const T> CastThisShared() const
 	{
-		return TViewModelPtr<const T>(AsShared(), CastThis<const T>());
+		const T* Casted = CastThis<const T>();
+		return TViewModelPtr<const T>(AsShared(), Casted ? Casted : CastDynamic<const T>());
 	}
 
 	/** Casts this data model to an extension, or to a child class implementation */
 	template<typename T>
 	TSharedPtr<T> CastThisSharedChecked()
 	{
-		return TSharedPtr<T>(AsShared(), CastThisChecked<T>());
+		T* Casted = CastThisChecked<T>();
+		return TSharedPtr<T>(AsShared(), Casted ? Casted : CastDynamicChecked<T>());
 	}
 
 	/** Casts this data model to an extension, or to a child class implementation */
 	template<typename T>
 	TSharedPtr<const T> CastThisSharedChecked() const
 	{
-		return TSharedPtr<const T>(AsShared(), CastThisChecked<T>());
+		const T* Casted = CastThisChecked<const T>();
+		return TSharedPtr<const T>(AsShared(), Casted ? Casted : CastDynamic<const T>());
 	}
 
 	/**
@@ -243,6 +247,8 @@ protected:
 
 	/** Retrieve the children for the specified child list head */
 	FViewModelChildren GetChildrenForList(FViewModelListHead* ListHead);
+
+	void SetSharedDataFromConstructor(TSharedPtr<FSharedViewModelData> InSharedData);
 
 private:
 

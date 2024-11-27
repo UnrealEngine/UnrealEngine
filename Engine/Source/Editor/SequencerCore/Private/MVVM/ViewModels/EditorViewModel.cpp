@@ -37,6 +37,8 @@ void FEditorViewModel::InitializeEditor()
 
 	PreInitializeEditorImpl();
 
+	RootDataModel = CreateRootModelImpl();
+
 	FViewModelChildren PanelChildren = GetEditorPanels();
 
 	Outliner = CreateOutlinerImpl();
@@ -45,7 +47,6 @@ void FEditorViewModel::InitializeEditor()
 	TrackArea = CreateTrackAreaImpl();
 	PanelChildren.AddChild(TrackArea);
 
-	RootDataModel = CreateRootModelImpl();
 	TWeakPtr<FViewModel> WeakRootDataModel(RootDataModel);
 	Outliner->Initialize(FWeakViewModelPtr(WeakRootDataModel));
 

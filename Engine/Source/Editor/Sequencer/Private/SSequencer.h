@@ -336,15 +336,6 @@ public:
 	/** Access this widget's track area widget */
 	TSharedPtr<UE::Sequencer::STrackAreaView> GetTrackAreaWidget() const { return TrackArea; }
 
-	/** @return a numeric type interface that will parse and display numbers as frame / time / bar.beat positions correctly */
-	TSharedRef<INumericTypeInterface<double>> GetNumericPositionTypeInterface() const;
-
-	/** @return a numeric type interface that will parse and display numbers as frame / time / bar.beat durations correctly */
-	TSharedRef<INumericTypeInterface<double>> GetNumericDurationTypeInterface() const;
-
-	/** @return a numeric type interface that will parse and display numbers as frame / time durations correctly. Bars.Beats will be forced to time. */
-	TSharedRef<INumericTypeInterface<double>> GetNumericNonMusicalTypeInterface() const;
-
 	void OpenTickResolutionOptions();
 
 	/** Sets the play time for the sequence but clamped by the working range. This is useful for cases where we can't clamp via the UI control. */
@@ -459,7 +450,7 @@ private:
 
 public:
 	/** Makes the time display format menu for the toolbar and the play rate menu. */
-	void FillTimeDisplayFormatMenu(FMenuBuilder& MenuBuilder);
+	static void FillTimeDisplayFormatMenu(UToolMenu* InMenu);
 
 	void OpenNodeGroupsManager();
 
@@ -820,15 +811,6 @@ private:
 
 	/** Extender to use for the view menu */
 	TArray<TSharedPtr<FExtender>> ViewMenuExtenders;
-
-	/** Numeric type interface used for converting parsing and generating strings from numbers */
-	TSharedPtr<INumericTypeInterface<double>> NumericPositionTypeInterface;
-
-	/** Numeric type interface used for converting parsing and generating strings from numbers */
-	TSharedPtr<INumericTypeInterface<double>> NumericDurationTypeInterface;
-
-	/** Numeric type interface used for converting parsing and generating strings from numbers */
-	TSharedPtr<INumericTypeInterface<double>> NumericNonMusicalTypeInterface;
 
 	/** Time slider controller for this sequencer */
 	TSharedPtr<FSequencerTimeSliderController> TimeSliderController;

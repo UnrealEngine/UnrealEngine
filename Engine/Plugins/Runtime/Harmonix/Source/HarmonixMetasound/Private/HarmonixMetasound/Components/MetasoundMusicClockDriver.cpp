@@ -251,7 +251,7 @@ void FMetasoundMusicClockDriver::OnStart()
 	SongPosOffsetMs = 0.0f;
 	RenderStartSampleCount = 0;
 	RenderStartWallClockTimeSeconds = 0.0;
-	FreeRunStartTimeSecs = ClockComponent ? ClockComponent->GetWorld()->GetTimeSeconds() : 0.0;
+	FreeRunStartTimeSecs = GetWallClockTime();
 	bRunning = true;
 }
 
@@ -409,7 +409,7 @@ void FMetasoundMusicClockDriver::OnGeneratorDetached()
 			ClockComponent->DefaultMaps.Copy(*(CurrentMapChain->SongMaps), 0, LastTickSeen);
 		}
 		SongPosOffsetMs = ClockComponent->CurrentSmoothedAudioRenderSongPos.SecondsIncludingCountIn * 1000.0f;
-		FreeRunStartTimeSecs = ClockComponent->GetWorld()->GetTimeSeconds();
+		FreeRunStartTimeSecs = GetWallClockTime();
 	}
 	ClockHistory = nullptr;
 	SmoothedAudioRenderClockHistoryCursor = HarmonixMetasound::Analysis::FMidiClockSongPositionHistory::FReadCursor();
@@ -425,7 +425,7 @@ void FMetasoundMusicClockDriver::RefreshCurrentSongPosFromWallClock()
 
 	bool TempoChanged = ClockComponent->CurrentSmoothedAudioRenderSongPos.Tempo != ClockComponent->Tempo;
 
-	double FreeRunTime = (ClockComponent->GetWorld()->GetTimeSeconds() - FreeRunStartTimeSecs) * ClockComponent->CurrentClockAdvanceRate;
+	double FreeRunTime = (GetWallClockTime() - FreeRunStartTimeSecs) * ClockComponent->CurrentClockAdvanceRate;
 
 	ClockComponent->CurrentRawAudioRenderSongPos.SetByTime(((float)FreeRunTime * 1000.0) + SongPosOffsetMs, ClockComponent->DefaultMaps);
 	ClockComponent->CurrentSmoothedAudioRenderSongPos = ClockComponent->CurrentRawAudioRenderSongPos;
@@ -451,6 +451,19 @@ FString FMetasoundMusicClockDriver::HistoryFailureTypeToString(FMetasoundMusicCl
 	case FMetasoundMusicClockDriver::EHistoryFailureType::CaughtUpToRenderPosition: return "CaughtUpToRenderPosition";
 	}
 	return "Unrecognized";
+}
+
+double FMetasoundMusicClockDriver::GetWallClockTime()
+{
+	if (ClockComponent && ClockComponent->GetWorld())
+	{
+		return ClockComponent->GetWorld()->GetTimeSeconds();
+	}
+	if (GWorld)
+	{
+		return GWorld->GetTimeSeconds();
+	}
+	return 0.0;
 }
 
 void FMetasoundMusicClockDriver::RefreshCurrentSongPosFromHistory()
@@ -490,13 +503,13 @@ void FMetasoundMusicClockDriver::RefreshCurrentSongPosFromHistory()
 		// We are just starting up. We need to create the initial "sync point"...
 		// Wall clock <-> Render Samples...
 		RenderStartSampleCount = LastRenderPosSampleCount;
-		RenderStartWallClockTimeSeconds = ClockComponent->GetWorld()->GetTimeSeconds() - (double)RenderStartSampleCount / (double)ClockHistory->SampleRate;
+		RenderStartWallClockTimeSeconds = GetWallClockTime() - (double)RenderStartSampleCount / (double)ClockHistory->SampleRate;
 		RenderSmoothingLagSeconds = MetasoundMusicClockDriver::SmoothedAudioRenderLagSeconds;
 		ErrorTracker.Reset();
 		LastRefreshWallClockTimeSeconds = RenderStartWallClockTimeSeconds;
 	}
 
-	double CurrentWallClockSeconds = ClockComponent->GetWorld()->GetTimeSeconds();
+	double CurrentWallClockSeconds = GetWallClockTime();
 	DeltaSecondsBetweenRefreshes = CurrentWallClockSeconds - LastRefreshWallClockTimeSeconds;
 	LastRefreshWallClockTimeSeconds = CurrentWallClockSeconds;
 
@@ -512,7 +525,7 @@ void FMetasoundMusicClockDriver::RefreshCurrentSongPosFromHistory()
 		{
 			UE_LOG(LogMusicClock, Verbose, TEXT("======== MASSIVE ERROR (%f) - SEEKING ==========="), (float)Error);
 			RenderStartSampleCount = LastRenderPosSampleCount;
-			RenderStartWallClockTimeSeconds = ClockComponent->GetWorld()->GetTimeSeconds() - (double)RenderStartSampleCount / (double)ClockHistory->SampleRate;
+			RenderStartWallClockTimeSeconds = GetWallClockTime() - (double)RenderStartSampleCount / (double)ClockHistory->SampleRate;
 			ExpectedRenderedSeconds = RenderedSeconds;
 			RenderSmoothingLagSeconds = MetasoundMusicClockDriver::SmoothedAudioRenderLagSeconds;
 			ErrorTracker.Reset();

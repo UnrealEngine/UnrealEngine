@@ -17,16 +17,14 @@ class UMovieScene;
 class MOVIESCENETOOLS_API FMovieSceneSectionDetailsCustomization : public IDetailCustomization
 {
 public:
-	static TSharedRef<IDetailCustomization> MakeInstance(TSharedPtr<INumericTypeInterface<double>> InNumericPositionTypeInterface, TSharedPtr<INumericTypeInterface<double>> InNumericDurationTypeInterface, TSharedPtr<INumericTypeInterface<double>> InNumericNonMusicalTypeInterface, TWeakObjectPtr<UMovieScene> InParentMovieScene)
+	static TSharedRef<IDetailCustomization> MakeInstance(TSharedPtr<INumericTypeInterface<double>> InNumericTypeInterface, TWeakObjectPtr<UMovieScene> InParentMovieScene)
 	{
-		return MakeShared<FMovieSceneSectionDetailsCustomization>(InNumericPositionTypeInterface, InNumericDurationTypeInterface, InNumericNonMusicalTypeInterface, InParentMovieScene);
+		return MakeShared<FMovieSceneSectionDetailsCustomization>(InNumericTypeInterface, InParentMovieScene);
 	}
 
-	FMovieSceneSectionDetailsCustomization(TSharedPtr<INumericTypeInterface<double>> InNumericPositionTypeInterface, TSharedPtr<INumericTypeInterface<double>> InNumericDurationTypeInterface, TSharedPtr<INumericTypeInterface<double>> InNumericNonMusicalTypeInterface, TWeakObjectPtr<UMovieScene> InParentMovieScene)
+	FMovieSceneSectionDetailsCustomization(TSharedPtr<INumericTypeInterface<double>> InNumericTypeInterface, TWeakObjectPtr<UMovieScene> InParentMovieScene)
 	{
-		NumericPositionTypeInterface = InNumericPositionTypeInterface;
-		NumericDurationTypeInterface = InNumericDurationTypeInterface;
-		NumericNonMusicalTypeInterface = InNumericNonMusicalTypeInterface;
+		NumericTypeInterface = InNumericTypeInterface;
 		ParentMovieScene = InParentMovieScene;
 	}
 
@@ -91,13 +89,7 @@ private:
 private:
 
 	/** The Numeric Type interface used to convert between display formats and internal tick resolution. */
-	TSharedPtr<INumericTypeInterface<double>> NumericPositionTypeInterface;
-
-	/** The Numeric Type interface used to convert between display formats and internal tick resolution. */
-	TSharedPtr<INumericTypeInterface<double>> NumericDurationTypeInterface;
-
-	/** The Numeric Type interface used to convert between display formats and internal tick resolution. */
-	TSharedPtr<INumericTypeInterface<double>> NumericNonMusicalTypeInterface;
+	TSharedPtr<INumericTypeInterface<double>> NumericTypeInterface;
 
 	/** Store the property handle to the FrameNumber field so we can get/set the value on the object via text box callbacks. */
 	TSharedPtr<IPropertyHandle> MovieSceneSectionPropertyHandle;

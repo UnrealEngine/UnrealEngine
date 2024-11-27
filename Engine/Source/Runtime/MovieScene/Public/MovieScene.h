@@ -11,7 +11,6 @@
 #include "CoreTypes.h"
 #include "Delegates/Delegate.h"
 #include "EventHandlers/MovieSceneDataEventContainer.h"
-#include "FrameBasedMusicMap.h"
 #include "HAL/PlatformCrt.h"
 #include "Internationalization/Text.h"
 #include "Math/Color.h"
@@ -48,6 +47,7 @@
 class FArchive;
 class FObjectPreSaveContext;
 class UClass;
+class UMovieSceneClock;
 class UK2Node;
 class UMovieSceneFolder;
 class UMovieSceneSection;
@@ -847,6 +847,17 @@ public:
 		return ClockSource;
 	}
 
+	UMovieSceneClock* GetCustomClock() const
+	{
+		return ClockSource == EUpdateClockSource::Custom ? CustomClock : nullptr;
+	}
+
+	template<typename T>
+	T* GetCustomClockAs() const
+	{
+		return Cast<T>(GetCustomClock());
+	}
+
 	/**
 	 * Retrieve a time controller from this sequence instance, if the clock source is set to custom
 	 */
@@ -855,23 +866,15 @@ public:
 	/**
 	 * Assign the clock source to be used for this moviescene
 	 */
-	void SetClockSource(EUpdateClockSource InNewClockSource)
-	{
-		ClockSource = InNewClockSource;
-		if (ClockSource != EUpdateClockSource::Custom)
-		{
-			CustomClockSourcePath.Reset();
-		}
-	}
+	MOVIESCENE_API void SetClockSource(EUpdateClockSource InNewClockSource);
 
 	/**
 	 * Assign the clock source to be used for this moviescene
 	 */
-	void SetClockSource(UObject* InNewClockSource)
-	{
-		ClockSource = EUpdateClockSource::Custom;
-		CustomClockSourcePath = InNewClockSource;
-	}
+	UE_DEPRECATED(5.6, "Please call SetCustomClock with an instance of UMovieSceneExternalClock")
+	MOVIESCENE_API void SetClockSource(UObject* InNewClockSource);
+
+	MOVIESCENE_API void SetCustomClock(UMovieSceneClock* InNewClockSource);
 
 	/**
 	 * Get the earliest timecode source out of all of the movie scene sections contained within this movie scene.
@@ -1199,34 +1202,6 @@ public:
 	/* Called by the compiler to empty the list of generated conditions*/
 	void ResetGeneratedConditions() { GeneratedConditions.Reset(); }
 
-
-	MOVIESCENE_API bool HasMusicMap() const
-	{
-		return (bool)MusicMap;
-	}
-
-	MOVIESCENE_API void RemoveMusicMap()
-	{
-		MusicMap = nullptr;
-	}
-
-	MOVIESCENE_API const UFrameBasedMusicMap* GetMusicMap() const
-	{
-		return MusicMap.Get();
-	}
-
-	MOVIESCENE_API UFrameBasedMusicMap* GetMusicMap()
-	{
-		return MusicMap.Get();
-	}
-
-	void SetMusicMapDirectly(UFrameBasedMusicMap* InMusicMap)
-	{
-		check(InMusicMap);
-		check(InMusicMap->GetOuter() == this);
-		MusicMap = InMusicMap;
-	}
-
 protected:
 
 	/**
@@ -1307,6 +1282,10 @@ private:
 	UPROPERTY(Instanced)
 	TObjectPtr<UMovieSceneTrack> CameraCutTrack;
 
+	/** A custom clock implementation */
+	UPROPERTY(Instanced)
+	TObjectPtr<UMovieSceneClock> CustomClock;
+
 	/** User-defined selection range. */
 	UPROPERTY()
 	FMovieSceneFrameRange SelectionRange;
@@ -1330,8 +1309,10 @@ private:
 	UPROPERTY()
 	EUpdateClockSource ClockSource;
 
+#if WITH_EDITORONLY_DATA
 	UPROPERTY()
-	FSoftObjectPath CustomClockSourcePath;
+	FSoftObjectPath CustomClockSourcePath_DEPRECATED;
+#endif
 
 	/** The set of user-marked frames */
 	UPROPERTY()
@@ -1340,9 +1321,6 @@ private:
 	/* List of compiler generated group conditions, stored here to prevent garbage collection. */
 	UPROPERTY()
 	TArray<TObjectPtr<UMovieSceneGroupCondition>> GeneratedConditions;
-
-	UPROPERTY()
-	TObjectPtr<UFrameBasedMusicMap> MusicMap;
 
 #if WITH_EDITORONLY_DATA
 

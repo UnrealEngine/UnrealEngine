@@ -113,4 +113,5 @@ private:
 
 	static FString HistoryFailureTypeToString(FMetasoundMusicClockDriver::EHistoryFailureType Error);
 
+	double GetWallClockTime();
 };

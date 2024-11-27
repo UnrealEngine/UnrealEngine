@@ -1,0 +1,76 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "MetasoundBuilderBase.h"
+#include "MusicEnvironmentMetronome.h"
+#include "UObject/Object.h"
+
+#include "HarmonixMusicEnvironmentMetronome.generated.h"
+
+class UAudioComponent;
+class UMetaSoundSourceBuilder;
+class UMusicClockComponent;
+class UWorld;
+class AActor;
+
+/**
+ * Implementation of the generic MusicEnvironmentSubsystem's metronome interface. So that subsystem
+ * can create metronomes based on the Harmonix tech.
+ */
+UCLASS()
+class HARMONIXMETASOUND_API UHarmonixMusicEnvironmentMetronome : public UObject, public IMusicEnvironmentMetronome
+{
+	GENERATED_BODY()
+	
+public:
+	virtual bool Initialize(UWorld* InWorld) override;
+	virtual void Tick(float DeltaSecs) override;
+	virtual void Start(double FromSeconds = 0.0) override;
+	virtual void Seek(double ToSeconds) override;
+	virtual void Stop() override;
+	virtual void Pause() override;
+	virtual void Resume() override;
+
+	virtual float GetCurrentTempo() override;
+	virtual double GetCurrentPositionSeconds() override;
+	virtual FMusicalTime GetMusicalTime() const override;
+	
+protected:
+	virtual void OnMusicMapSet() override;
+	virtual bool OnSetTempo(float Bpm) override;
+	
+private:
+	UPROPERTY(Transient)
+	TObjectPtr<AActor> Actor;
+	
+	UPROPERTY(Transient)
+	TObjectPtr<UAudioComponent> AudioComponent;
+	UPROPERTY(Transient)
+	TObjectPtr<UMusicClockComponent> MusicClockComponent;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMetaSoundSourceBuilder> SourceBuilder;
+	UPROPERTY(Transient)
+	FMetaSoundBuilderNodeOutputHandle OnPlayNodeOutput;
+	UPROPERTY(Transient)
+	FMetaSoundBuilderNodeInputHandle OnFinishedNodeInput;
+	UPROPERTY(Transient)
+	TArray<FMetaSoundBuilderNodeInputHandle> AudioOutNodeInputs;
+
+	bool bMetasoundIsPlaying = false;
+	float CurrentTempo = 120.0f;
+	
+	bool BuildAndStartMetasound(UWorld* InWorld);
+	bool BuildMetasound();
+	FMetaSoundBuilderNodeOutputHandle AddGraphInput(const FName& InputName, const float Value) const;
+	FMetaSoundBuilderNodeOutputHandle AddGraphInputTrigger(const FName& InputName) const;
+	bool SetNodeInputDefault(const FMetaSoundNodeHandle& Node, const FName& InputName, const int32 Value) const;
+	bool SetNodeInputDefault(const FMetaSoundNodeHandle& Node, const FName& InputName, const float Value) const;
+	bool SetNodeInputDefault(const FMetaSoundNodeHandle& Node, const FName& InputName, const TArray<float>& Values) const;
+	bool ConnectGraphInputToNodeInput(const FName& GraphInputName, const FMetaSoundNodeHandle& Node, const FName& NodeInputName) const;
+	bool ConnectNodeOutputToGraphOutput(const FMetaSoundNodeHandle& Node, const FName& NodeOutputName, const FName& GraphOutputName) const;
+	bool ConnectNodes(const FMetaSoundNodeHandle& SourceNode, const FName& OutName, const FMetaSoundNodeHandle& DestinationNode, const FName& InName) const;
+};
+

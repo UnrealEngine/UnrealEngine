@@ -9,15 +9,17 @@
 #include "Widgets/Input/SEditableTextBox.h"
 #include "PropertyCustomizationHelpers.h"
 #include "Misc/FrameRate.h"
+#include "ISequencer.h"
 
 #define LOCTEXT_NAMESPACE "TimeManagement.FrameNumber"
 
 void FFrameNumberDetailsCustomization::CustomizeChildren(TSharedRef<IPropertyHandle> PropertyHandle, IDetailChildrenBuilder& ChildBuilder, IPropertyTypeCustomizationUtils& CustomizationUtils)
 {
+	using namespace UE::Sequencer;
+
 	// Check for Min/Max metadata on the property itself and we'll apply it to the child when changed.
 	const FString& MetaUIMinString = PropertyHandle->GetMetaData(TEXT("UIMin"));
 	const FString& MetaUIMaxString = PropertyHandle->GetMetaData(TEXT("UIMax"));
-	const FString& MetaUIDisplayAsString = PropertyHandle->GetMetaData(TEXT("UIFrameDisplayAs"));
 
 	UIClampMin = TNumericLimits<int32>::Lowest();
 	UIClampMax = TNumericLimits<int32>::Max();
@@ -32,19 +34,19 @@ void FFrameNumberDetailsCustomization::CustomizeChildren(TSharedRef<IPropertyHan
 		TTypeFromString<int32>::FromString(UIClampMax, *MetaUIMaxString);
 	}
 
-	if (!MetaUIDisplayAsString.IsEmpty())
+	TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin();
+	if (NumericTypeInterface == nullptr && Sequencer)
 	{
-		if (MetaUIDisplayAsString.Equals(TEXT("Duration"), ESearchCase::IgnoreCase) && NumericDurationTypeInterface.IsValid())
+		// Find the most relevant interface for this property
+		int32 BestScore = MIN_int32;
+		for (TSharedRef<FSequencerNumericTypeInterface> Interface : Sequencer->GetNumericTypeInterfaces())
 		{
-			NumericTypeInterface = NumericDurationTypeInterface;
-		}
-		else if (MetaUIDisplayAsString.Equals(TEXT("NonMusical"), ESearchCase::IgnoreCase) && NumericNonMusicalTypeInterface.IsValid())
-		{
-			NumericTypeInterface = NumericNonMusicalTypeInterface;
-		}
-		else
-		{
-			NumericTypeInterface = NumericPositionTypeInterface;
+			const int32 Score = Interface->GetRelevancyScore(*Sequencer, PropertyHandle);
+			if (Score > BestScore)
+			{
+				BestScore = Score;
+				NumericTypeInterface = Interface->Interface;
+			}
 		}
 	}
 

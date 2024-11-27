@@ -53,9 +53,7 @@ void FSequencerEditorViewModel::PreInitializeEditorImpl()
 
 TSharedPtr<FViewModel> FSequencerEditorViewModel::CreateRootModelImpl()
 {
-	TSharedPtr<FSequenceModel> RootSequenceModel = MakeShared<FSequenceModel>(SharedThis(this));
-	RootSequenceModel->InitializeExtensions();
-	return RootSequenceModel;
+	return MakeShared<FSequenceModel>(SharedThis(this));
 }
 
 TSharedPtr<FOutlinerViewModel> FSequencerEditorViewModel::CreateOutlinerImpl()

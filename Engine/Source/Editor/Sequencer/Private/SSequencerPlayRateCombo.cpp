@@ -11,6 +11,7 @@
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "MovieSceneSequence.h"
 #include "MovieScene.h"
+#include "MovieSceneClock.h"
 #include "MovieSceneCommonHelpers.h"
 #include "Compilation/MovieSceneCompiledDataManager.h"
 #include "ScopedTransaction.h"
@@ -24,6 +25,7 @@
 #include "Misc/Timecode.h"
 #include "Styling/ToolBarStyle.h"
 #include "ActorTreeItem.h"
+#include "SequencerToolMenuContext.h"
 
 #define LOCTEXT_NAMESPACE "SSequencerPlayRateCombo"
 
@@ -303,7 +305,16 @@ TSharedRef<SWidget> SSequencerPlayRateCombo::OnCreateMenu()
 		FNewMenuDelegate::CreateLambda([this](FMenuBuilder& InMenuBuilder) {
 			if (WeakSequencerWidget.IsValid())
 			{
-				WeakSequencerWidget.Pin()->FillTimeDisplayFormatMenu(InMenuBuilder);
+				if (!UToolMenus::Get()->IsMenuRegistered("Sequencer.TimeDisplayMenu"))
+				{
+					UToolMenu* Toolbar = UToolMenus::Get()->RegisterMenu("Sequencer.TimeDisplayMenu", NAME_None, EMultiBoxType::Menu);
+					Toolbar->AddDynamicSection("DefaultFormats", FNewToolMenuDelegate::CreateStatic(&SSequencer::FillTimeDisplayFormatMenu));
+				}
+
+				USequencerToolMenuContext* ContextObject = NewObject<USequencerToolMenuContext>();
+				ContextObject->WeakSequencer = WeakSequencer;
+
+				InMenuBuilder.AddWidget(UToolMenus::Get()->GenerateWidget("Sequencer.TimeDisplayMenu", FToolMenuContext(ContextObject)), FText(), true, false);
 			}
 		})
 	);
@@ -371,56 +382,73 @@ void SSequencerPlayRateCombo::PopulateIncompatibleRatesMenu(FMenuBuilder& MenuBu
 
 void SSequencerPlayRateCombo::PopulateClockSourceMenu(FMenuBuilder& MenuBuilder)
 {
-	TSharedPtr<FSequencer> Sequencer    = WeakSequencer.Pin();
-	UMovieSceneSequence*   RootSequence = Sequencer.IsValid() ? Sequencer->GetRootMovieSceneSequence() : nullptr;
-
-	const UEnum* ClockSourceEnum = StaticEnum<EUpdateClockSource>();
-
-	check(ClockSourceEnum);
-
-	if (RootSequence)
+	static const FName MenuName("Sequencer.PlayRateCombo.ClockSource");
+	if (!UToolMenus::Get()->IsMenuRegistered(MenuName))
 	{
-		const bool IsFocusedOnRootSequence = Sequencer->GetRootMovieSceneSequence() == Sequencer->GetFocusedMovieSceneSequence();
+		UToolMenu* ClockSourceMenu = UToolMenus::Get()->RegisterMenu(MenuName, NAME_None, EMultiBoxType::Menu);
+		
+		ClockSourceMenu->AddDynamicSection("StandardClocks", FNewToolMenuDelegate::CreateStatic([](UToolMenu* InMenu){
+			USequencerClockSourceMenuContext* ContextObject = InMenu->FindContext<USequencerClockSourceMenuContext>();
+			TSharedPtr<SSequencerPlayRateCombo> Combo = ContextObject ? ContextObject->WeakSequencerCombo.Pin() : nullptr;
+			TSharedPtr<ISequencer>     Sequencer     = Combo ? Combo->WeakSequencer.Pin() : nullptr;
+			UMovieSceneSequence*	   RootSequence  = Sequencer.IsValid() ? Sequencer->GetRootMovieSceneSequence() : nullptr;
 
-		for (int32 Index = 0; Index < ClockSourceEnum->NumEnums() - 1; Index++)
-		{
-			if (!ClockSourceEnum->HasMetaData(TEXT("Hidden"), Index))
+			const UEnum* ClockSourceEnum = StaticEnum<EUpdateClockSource>();
+
+			check(ClockSourceEnum);
+			if (RootSequence)
 			{
-				EUpdateClockSource Value = (EUpdateClockSource)ClockSourceEnum->GetValueByIndex(Index);
+				const bool IsFocusedOnRootSequence = Sequencer->GetRootMovieSceneSequence() == Sequencer->GetFocusedMovieSceneSequence();
 
-				if (Value == EUpdateClockSource::Custom)
+				for (int32 Index = 0; Index < ClockSourceEnum->NumEnums() - 1; Index++)
 				{
-					MenuBuilder.AddSubMenu(
-						ClockSourceEnum->GetDisplayNameTextByIndex(Index),
-						ClockSourceEnum->GetToolTipTextByIndex(Index),
-						FNewMenuDelegate::CreateSP(this, &SSequencerPlayRateCombo::PopulateCustomClockSourceMenu),
-						FUIAction(
-							FExecuteAction::CreateSP(this, &SSequencerPlayRateCombo::SetClockSource, Value),
-							FCanExecuteAction::CreateLambda([this, IsFocusedOnRootSequence]{ return !GetIsSequenceReadOnly() && IsFocusedOnRootSequence; }),
-							FIsActionChecked::CreateLambda([=]{ return RootSequence->GetMovieScene()->GetClockSource() == Value; })
-						),
-						NAME_None,
-						EUserInterfaceActionType::RadioButton
-					);
+					if (!ClockSourceEnum->HasMetaData(TEXT("Hidden"), Index))
+					{
+						EUpdateClockSource Value = (EUpdateClockSource)ClockSourceEnum->GetValueByIndex(Index);
+
+						if (Value == EUpdateClockSource::Custom)
+						{
+							FToolMenuEntry Item = FToolMenuEntry::InitSubMenu(NAME_None,
+								ClockSourceEnum->GetDisplayNameTextByIndex(Index),
+								ClockSourceEnum->GetToolTipTextByIndex(Index),
+								FNewToolMenuChoice(FNewMenuDelegate::CreateSP(Combo.Get(), &SSequencerPlayRateCombo::PopulateCustomClockSourceMenu)),
+								FToolUIActionChoice(FUIAction(
+									FExecuteAction::CreateSP(Combo.Get(), &SSequencerPlayRateCombo::SetClockSource, Value),
+									FCanExecuteAction::CreateLambda([Combo, IsFocusedOnRootSequence]{ return !Combo->GetIsSequenceReadOnly() && IsFocusedOnRootSequence; }),
+									FIsActionChecked::CreateLambda([=]{ return RootSequence->GetMovieScene()->GetClockSource() == Value; })
+								)),
+								EUserInterfaceActionType::RadioButton);
+							
+							InMenu->AddMenuEntry("StandardClocks", Item);
+						}
+						else
+						{
+							FToolMenuEntry Item = FToolMenuEntry::InitMenuEntry(
+								NAME_None,
+								ClockSourceEnum->GetDisplayNameTextByIndex(Index),
+								ClockSourceEnum->GetToolTipTextByIndex(Index),
+								FSlateIcon(),
+								FToolUIActionChoice(FUIAction(
+									FExecuteAction::CreateSP(Combo.Get(), &SSequencerPlayRateCombo::SetClockSource, Value),
+									FCanExecuteAction::CreateLambda([Combo, IsFocusedOnRootSequence]{ return !Combo->GetIsSequenceReadOnly() && IsFocusedOnRootSequence; }),
+									FIsActionChecked::CreateLambda([=]{ return RootSequence->GetMovieScene()->GetClockSource() == Value; })
+									)),
+								EUserInterfaceActionType::RadioButton
+								);
+							InMenu->AddMenuEntry("StandardClocks", Item);
+						}
+					}
 				}
-				else
-				{
-					MenuBuilder.AddMenuEntry(
-						ClockSourceEnum->GetDisplayNameTextByIndex(Index),
-						ClockSourceEnum->GetToolTipTextByIndex(Index),
-						FSlateIcon(),
-						FUIAction(
-							FExecuteAction::CreateSP(this, &SSequencerPlayRateCombo::SetClockSource, Value),
-							FCanExecuteAction::CreateLambda([this, IsFocusedOnRootSequence]{ return !GetIsSequenceReadOnly() && IsFocusedOnRootSequence; }),
-							FIsActionChecked::CreateLambda([=]{ return RootSequence->GetMovieScene()->GetClockSource() == Value; })
-						),
-						NAME_None,
-						EUserInterfaceActionType::RadioButton
-					);
-				}
+				FToolMenuEntry Sep = FToolMenuEntry::InitSeparator("ExtensionClockTypes");
+				InMenu->AddMenuEntry("StandardClocks", Sep);
 			}
-		}
+		}));
 	}
+	USequencerClockSourceMenuContext* ContextObject = NewObject<USequencerClockSourceMenuContext>();
+	ContextObject->WeakSequencer = WeakSequencer;
+	ContextObject->WeakSequencerCombo = StaticCastWeakPtr<SSequencerPlayRateCombo>(AsWeak()); 
+	FToolMenuContext MenuContext(ContextObject);
+	MenuBuilder.AddWidget(UToolMenus::Get()->GenerateWidget(MenuName, MenuContext), FText(), true, false);
 }
 
 void SSequencerPlayRateCombo::PopulateCustomClockSourceMenu(FMenuBuilder& MenuBuilder)
@@ -562,7 +590,16 @@ void SSequencerPlayRateCombo::SetCustomClockSource(UObject* InClockSource)
 		FScopedTransaction ScopedTransaction(LOCTEXT("SetClockSource", "Set Clock Source"));
 
 		MovieScene->Modify();
-		MovieScene->SetClockSource(InClockSource);
+
+		UMovieSceneExternalClock* External = MovieScene->GetCustomClockAs<UMovieSceneExternalClock>();
+		if (External == nullptr)
+		{
+			External = NewObject<UMovieSceneExternalClock>(MovieScene);
+			MovieScene->SetCustomClock(External);
+		}
+
+		External->Modify();
+		External->CustomClockSourcePath = InClockSource;
 
 		Sequencer->ResetTimeController();
 	}

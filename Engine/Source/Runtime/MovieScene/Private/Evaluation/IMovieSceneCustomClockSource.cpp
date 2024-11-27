@@ -82,36 +82,6 @@ FFrameTime FMovieSceneTimeController_Custom::OnRequestCurrentTime(const FQualifi
 	return InCurrentTime.Time;
 }
 
-bool FMovieSceneTimeController_Custom::OnSupportsMusicalTime()
-{
-	if (WeakObject.IsStale())
-	{
-		ResolveInterfacePtr();
-	}
-
-	if (WeakObject.IsValid())
-	{
-		return InterfacePtr->OnSupportsMusicalTime();
-	}
-
-	return false;
-}
-
-FMusicalTime FMovieSceneTimeController_Custom::OnRequestCurrentMusicalTime(const FQualifiedFrameTime& InCurrentTime, float InPlayRate)
-{
-	if (WeakObject.IsStale())
-	{
-		ResolveInterfacePtr();
-	}
-
-	if (WeakObject.IsValid())
-	{
-		return InterfacePtr->OnRequestCurrentMusicalTime(InCurrentTime, InPlayRate);
-	}
-	
-	return FMusicalTime();
-}
-
 void FMovieSceneTimeController_Custom::ResolveInterfacePtr()
 {
 	WeakObject = nullptr;

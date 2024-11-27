@@ -1,12 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+
 #pragma once
+
+#include "FrameBasedMusicMap.h"
 #include "HarmonixMidi/TempoMap.h"
 #include "HarmonixMidi/MidiMsg.h"
 #include "HarmonixMidi/BarMap.h"
 #include "HarmonixMidi/SongMaps.h"
 #include "HarmonixMidi/MidiTrack.h"
 #include "IAudioProxyInitializer.h"
-#include "FrameBasedMusicMap.h"
 
 #include "MidiFile.generated.h"
 

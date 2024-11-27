@@ -9,8 +9,11 @@
 class UMovieScene;
 class UMovieSceneFolder;
 class UMovieSceneTrack;
+class UMovieSceneClock;
 struct FGuid;
 struct FMovieSceneBinding;
+
+enum class EUpdateClockSource : uint8;
 
 namespace UE
 {
@@ -38,6 +41,8 @@ public:
 	virtual void OnTrackRemovedFromBinding(UMovieSceneTrack* Track, const FGuid& ObjectBindingID) {}
 
 	virtual void OnBindingParentChanged(const FGuid& ObjectBindingID, const FGuid& NewParent) {}
+
+	virtual void OnClockChanged(EUpdateClockSource NewClock, UMovieSceneClock* NewCustomClock) {}
 
 };
 

@@ -21,9 +21,43 @@ static_assert(
 		"You also need to update the layout in FMovieSceneDoubleValue so that they match!");
 
 
+namespace UE::MovieScene
+{
+	void OnRemapChannelKeyTime(const FMovieSceneChannel* Channel, const IRetimingInterface& Retimer, FFrameNumber PreviousTime, FFrameNumber CurrentTime, FMovieSceneDoubleValue& InOutValue)
+	{
+		if (InOutValue.InterpMode == ERichCurveInterpMode::RCIM_Cubic)
+		{
+			// This is a bit of a hack, but we scale tangents if the remapper has stretched the time around the key that was remapped
+			//    We figure out this stretch factor by retiming a time slightly ahead (1/4 of a second) of the key, and seeing how it differs from the new key time
+			FFrameTime Diff = 0.25 * static_cast<const FMovieSceneDoubleChannel*>(Channel)->GetTickResolution();
+
+			const double StretchFactor = (Retimer.RemapTime(FFrameTime(PreviousTime + Diff)) - CurrentTime).AsDecimal() / Diff.AsDecimal();
+			if (!FMath::IsNearlyEqual(StretchFactor, 1.0) && !FMath::IsNearlyEqual(StretchFactor, 0.0))
+			{
+				if (InOutValue.Tangent.ArriveTangent != 0.0)
+				{
+					InOutValue.Tangent.ArriveTangent = static_cast<float>(InOutValue.Tangent.ArriveTangent / StretchFactor);
+				}
+				else
+				{
+					InOutValue.Tangent.ArriveTangentWeight = static_cast<float>(InOutValue.Tangent.ArriveTangentWeight * StretchFactor);
+				}
+
+				if (InOutValue.Tangent.LeaveTangent != 0.0)
+				{
+					InOutValue.Tangent.LeaveTangent  = static_cast<float>(InOutValue.Tangent.LeaveTangent  / StretchFactor);
+				}
+				else
+				{
+					InOutValue.Tangent.LeaveTangentWeight = static_cast<float>(InOutValue.Tangent.LeaveTangentWeight * StretchFactor);
+				}
+			}
+		}
+	}
+} // namespace UE::MovieScene
+
 namespace UE::MovieScene::Interpolation
 {
-
 	struct FDoubleChannelPiecewiseData
 	{
 		const FMovieSceneDoubleChannel* Channel;
@@ -91,7 +125,8 @@ namespace UE::MovieScene::Interpolation
 		}
 	};
 
-} // namespace UE::MovieScene
+} // namespace UE::MovieScene::Interpolation
+
 
 
 bool FMovieSceneDoubleValue::Serialize(FArchive& Ar)
@@ -200,14 +235,9 @@ void FMovieSceneDoubleChannel::DeleteKeysFrom(FFrameNumber InTime, bool bDeleteK
 	AutoSetTangents();
 }
 
-void FMovieSceneDoubleChannel::ChangeFrameResolution(FFrameRate SourceRate, FFrameRate DestinationRate)
+void FMovieSceneDoubleChannel::RemapTimes(const UE::MovieScene::IRetimingInterface& Retimer)
 {
-	FMovieSceneDoubleChannelImpl::ChangeFrameResolution(this, SourceRate, DestinationRate);
-}
-
-void FMovieSceneDoubleChannel::RemapMusicalFrameTimes(const UFrameBasedMusicMap* OldMap, const UFrameBasedMusicMap* NewMap)
-{
-	FMovieSceneDoubleChannelImpl::RemapMusicalFrameTimes(this, OldMap, NewMap);
+	FMovieSceneDoubleChannelImpl::RemapTimes(this, Retimer);
 }
 
 TRange<FFrameNumber> FMovieSceneDoubleChannel::ComputeEffectiveRange() const

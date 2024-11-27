@@ -32,6 +32,7 @@
 #include "UObject/WeakObjectPtrTemplates.h"
 #include "Widgets/Input/NumericTypeInterface.h"
 #include "Widgets/SWidget.h"
+#include "ISequencerNumericTypeInterface.h"
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_3
 #include "ITimeSlider.h"
@@ -71,6 +72,7 @@ struct FQualifiedFrameTime;
 struct FSequencerHostCapabilities;
 struct FSidebarDrawerConfig;
 template <typename NumericType> struct INumericTypeInterface;
+class IPropertyTypeCustomization;
 
 enum class EMapChangeType : uint8;
 enum class EPropertyKeyedStatus : uint8;
@@ -81,7 +83,6 @@ class IToolkitHost;
 struct FAnimatedRange;
 struct FMovieSceneChannelMetaData;
 struct FMovieSceneSequencePlaybackParams;
-class UFrameBasedMusicMap;
 
 namespace UE
 {
@@ -92,6 +93,7 @@ enum class ETimeDomain : uint8;
 class FSequencerEditorViewModel;
 struct FCreateBindingParams;
 struct FTimeDomainOverride;
+struct FSequencerNumericTypeInterface;
 
 } // namespace Sequencer
 } // namespace UE
@@ -774,14 +776,16 @@ public:
 	/** Gets a multicast delegate when the curve edtior associated with this sequencer has it's selection change. */
 	virtual FOnCurveDisplayChanged& GetCurveDisplayChanged() = 0;
 
+	virtual void AddNumericTypeInterface(TSharedRef<UE::Sequencer::FSequencerNumericTypeInterface> InNumericTypeInterface) = 0;
+
+	virtual void RemoveNumericTypeInterface(TSharedRef<UE::Sequencer::FSequencerNumericTypeInterface> InNumericTypeInterface) = 0;
+
+	virtual TArrayView<const TSharedRef<UE::Sequencer::FSequencerNumericTypeInterface>> GetNumericTypeInterfaces() const = 0;
+
 	/** @return a numeric type interface that will parse and display numbers as frame / time / bar.beat positions correctly */
-	virtual TSharedRef<INumericTypeInterface<double>> GetNumericPositionTypeInterface() const = 0;
+	virtual TSharedPtr<INumericTypeInterface<double>> GetNumericTypeInterface(UE::Sequencer::ENumericIntent Intent = UE::Sequencer::ENumericIntent::Position) const = 0;
 
-	/** @return a numeric type interface that will parse and display numbers as frame / time / bar.beat durations correctly */
-	virtual TSharedRef<INumericTypeInterface<double>> GetNumericDurationTypeInterface() const = 0;
-
-	/** @return a numeric type interface that will parse and display numbers as frame / time, and bar.beat positions/durations are forces to seconds */
-	virtual TSharedRef<INumericTypeInterface<double>> GetNumericNonMusicalTypeInterface() const = 0;
+	virtual TSharedRef<IPropertyTypeCustomization> MakeFrameNumberDetailsCustomization() = 0;
 
 	/** @return the command bindings for this sequencer */
 	virtual TSharedPtr<FUICommandList> GetCommandBindings(ESequencerCommandBindings Type = ESequencerCommandBindings::Sequencer) const = 0;
@@ -907,11 +911,6 @@ public:
 	 * Get the display rate of the currently focused sequence
 	 */
 	SEQUENCER_API FFrameRate GetFocusedDisplayRate() const;
-
-	/**
-	 * Get the music map from the currently focused sequence
-	 */
-	SEQUENCER_API const UFrameBasedMusicMap* GetFocusedMusicMap() const;
 
 	/**
 	 * Create a new binding for the specified object, lightly deprecated and no longer virtual in favor of the overload with binding parameters

@@ -363,30 +363,6 @@ void SequencerHelpers::BuildEditSectionMenu(const TWeakPtr<FSequencer>& InWeakSe
 
 		UMovieSceneSequence* Sequence = Sequencer->GetFocusedMovieSceneSequence();
 		const TWeakObjectPtr<UMovieScene> CurrentScene = Sequence->GetMovieScene();
-		const TWeakPtr<INumericTypeInterface<double>> NumericPositionTypeInterface = Sequencer->GetNumericPositionTypeInterface();
-		const TWeakPtr<INumericTypeInterface<double>> NumericDurationTypeInterface = Sequencer->GetNumericDurationTypeInterface();
-		const TWeakPtr<INumericTypeInterface<double>> NumericNonMusicalTypeInterface = Sequencer->GetNumericNonMusicalTypeInterface();
-
-		// If all of the selected sections are musical, we can show durations as bars.beats, but if not
-		// we need to show durations as seconds...
-		bool bAllSequencesAreMusical = true;
-		for (TWeakObjectPtr<> Section : InWeakSections)
-		{
-			if (Section.IsValid())
-			{
-				const UMovieSceneSubSection* SubSection = Cast<UMovieSceneSubSection>(Section);
-				if (SubSection)
-				{
-					UMovieSceneSequence* SubSequence = SubSection->GetSequence();
-					UMovieScene* MovieScene = SubSequence->GetMovieScene();
-					if (!MovieScene->HasMusicMap())
-					{
-						bAllSequencesAreMusical = false;
-						break;
-					}
-				}
-			}
-		}
 
 		TSharedRef<SSectionDetailsNotifyHookWrapper> DetailsNotifyWrapper = SNew(SSectionDetailsNotifyHookWrapper);
 		FDetailsViewArgs DetailsViewArgs;
@@ -409,18 +385,12 @@ void SequencerHelpers::BuildEditSectionMenu(const TWeakPtr<FSequencer>& InWeakSe
 
 		TSharedRef<IDetailsView> DetailsView = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor").CreateDetailView(DetailsViewArgs);
 		DetailsView->RegisterInstancedCustomPropertyTypeLayout("FrameNumber",
-			FOnGetPropertyTypeCustomizationInstance::CreateLambda([NumericPositionTypeInterface, NumericDurationTypeInterface, NumericNonMusicalTypeInterface, bAllSequencesAreMusical]()
-			{
-				// If all of the selected sections are musical, we can show durations as bars.beats, but if not
-				// we need to show durations as seconds...
-				return MakeShared<FFrameNumberDetailsCustomization>(NumericPositionTypeInterface.Pin(),
-				bAllSequencesAreMusical ? NumericDurationTypeInterface.Pin() : NumericNonMusicalTypeInterface.Pin(),
-				NumericNonMusicalTypeInterface.Pin());
-			}));
+			FOnGetPropertyTypeCustomizationInstance::CreateSP(Sequencer.ToSharedRef(), &FSequencer::MakeFrameNumberDetailsCustomization));
+
 		DetailsView->RegisterInstancedCustomPropertyLayout(UMovieSceneSection::StaticClass(),
-			FOnGetDetailCustomizationInstance::CreateLambda([NumericPositionTypeInterface, NumericDurationTypeInterface, NumericNonMusicalTypeInterface, CurrentScene]()
+			FOnGetDetailCustomizationInstance::CreateLambda([TypeInterface = Sequencer->GetNumericTypeInterface(), CurrentScene]()
 			{
-				return MakeShared<FMovieSceneSectionDetailsCustomization>(NumericPositionTypeInterface.Pin(), NumericDurationTypeInterface.Pin(), NumericNonMusicalTypeInterface.Pin(), CurrentScene.Get());
+				return MakeShared<FMovieSceneSectionDetailsCustomization>(TypeInterface, CurrentScene.Get());
 			}));
 
 		DetailsView->RegisterInstancedCustomPropertyTypeLayout("MovieSceneConditionContainer", FOnGetPropertyTypeCustomizationInstance::CreateLambda([Sequence, InWeakSequencer]() {

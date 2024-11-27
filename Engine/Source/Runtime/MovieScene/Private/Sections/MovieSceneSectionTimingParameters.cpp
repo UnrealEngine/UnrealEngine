@@ -3,9 +3,9 @@
 #include "Sections/MovieSceneSectionTimingParameters.h"
 #include "Evaluation/MovieSceneSequenceTransform.h"
 #include "Misc/FrameRate.h"
-#include "Variants/MovieSceneMusicTimeTransform.h"
 #include "Variants/MovieSceneTimeWarpVariantPayloads.h"
 #include "MovieScene.h"
+#include "MovieSceneClock.h"
 
 FMovieSceneSequenceTransform FMovieSceneSectionTimingParametersSeconds::MakeTransform(const FFrameRate& OuterFrameRate, const TRange<FFrameNumber>& OuterRange, double SourceDuration, double InnerPlayRate) const
 {
@@ -149,77 +149,6 @@ FMovieSceneSequenceTransform FMovieSceneSectionTimingParametersFrames::MakeTrans
 	return Result;
 }
 
-MOVIESCENE_API FMovieSceneSequenceTransform FMovieSceneSectionTimingParametersFrames::MakeMusicalTransform(const FFrameRate& OuterFrameRate, const TRange<FFrameNumber>& OuterRange, UMovieScene* OuterMovieScene, const FFrameRate& InnerFrameRate, const TRange<FFrameNumber>& InnerRange, UMovieScene* InnerMovieScene) const
-{
-	FMovieSceneSequenceTransform Result;
-
-	check(OuterRange.HasLowerBound());
-	check(InnerRange.HasLowerBound() && InnerRange.HasUpperBound());
-	check(OuterMovieScene);
-	check(InnerMovieScene);
-
-
-	const UFrameBasedMusicMap* OuterMap = OuterMovieScene->GetMusicMap();
-	const UFrameBasedMusicMap* InnerMap = InnerMovieScene->GetMusicMap();
-	check(OuterMap);
-	check(InnerMap);
-
-	// ----------------------------------------------------------------------------
-	// First things first, subtract the section start bound
-	AddPositionInOuterAsOffset(Result, -OuterRange.GetLowerBoundValue());
-
-	// ----------------------------------------------------------------------------
-	// FrameRate conversion
-	if (InnerFrameRate != OuterFrameRate)
-	{
-		AddFrameRateConversion(Result, OuterFrameRate, InnerFrameRate);
-	}
-
-	AddMusicalTransform(Result, OuterRange.GetLowerBoundValue(), OuterMovieScene, InnerMovieScene);
-
-	// ----------------------------------------------------------------------------
-	// Time warp
-	AddPlayRate(Result);
-
-
-	// InnerStartOffset and InnerEndOffset are in frames that are both...
-	// a. In units of the outer music map, and...
-	// b. a count from the BEGINNING of the outer music map as a duration.
-	// So we have some conversions to use...
-	FMusicalTime StartOffsetAsMusicalTime = OuterMap->GetMusicalTime(InnerStartOffset);
-	FFrameNumber RealInnerStartOffset = InnerMap->GetFrameTime(StartOffsetAsMusicalTime).RoundToFrame();
-	FMusicalTime EndOffsetAsMusicalTime = OuterMap->GetMusicalTime(InnerEndOffset);
-	FFrameNumber RealInnerEndOffset = InnerMap->GetFrameTime(EndOffsetAsMusicalTime).RoundToFrame();
-
-	FMusicalTime LoopStartOffsetAsMusicalTime = OuterMap->GetMusicalTime(FirstLoopStartOffset);
-	FFrameNumber RealFirstLoopStartOffset = InnerMap->GetFrameTime(LoopStartOffsetAsMusicalTime).RoundToFrame();
-
-
-	FFrameNumber StartTime = InnerRange.GetLowerBoundValue() + RealInnerStartOffset;
-	FFrameNumber EndTime = InnerRange.GetUpperBoundValue() - RealInnerEndOffset;
-	FFrameNumber Duration = EndTime - StartTime;
-
-	FFrameNumber LoopOffset(bLoop ? RealFirstLoopStartOffset : 0);
-
-	FFrameNumber NegativeRateOffset = 0;
-	if (PlayRate.GetType() == EMovieSceneTimeWarpType::FixedPlayRate && PlayRate.AsFixedPlayRate() < 0.0)
-	{
-		NegativeRateOffset = Duration;
-	}
-
-	// Start offset
-	AddInnerStartOffset(Result, StartTime + LoopOffset + NegativeRateOffset);
-
-	// ----------------------------------------------------------------------------
-	// Looping or clamping
-	if (Duration > 0)
-	{
-		AddLoopingOrClampingAndReverse(Result, Duration, -StartTime);
-	}
-
-	return Result;
-}
-
 void FMovieSceneSectionTimingParametersFrames::AddPositionInOuterAsOffset(FMovieSceneSequenceTransform& Transform, const FFrameTime& Offset) const
 {
 	Transform.Add(FMovieSceneTimeTransform(Offset));
@@ -264,12 +193,4 @@ void FMovieSceneSectionTimingParametersFrames::AddLoopingOrClampingAndReverse(FM
 		// Reverse
 		Result.Add(FMovieSceneTimeTransform(Duration, -1.f));
 	}
-}
-
-void FMovieSceneSectionTimingParametersFrames::AddMusicalTransform(FMovieSceneSequenceTransform& Result, const FFrameNumber& Offset, UMovieScene* OuterMovieScene, UMovieScene* InnerMovieScene) const
-{
-	check(OuterMovieScene->HasMusicMap() && InnerMovieScene->HasMusicMap());
-	UMovieSceneMusicTimeTransform* Mapper = NewObject<UMovieSceneMusicTimeTransform>(InnerMovieScene);
-	Mapper->Initialize(OuterMovieScene, InnerMovieScene, Offset);
-	Result.Add(0, FMovieSceneTimeWarpVariant(Mapper));
 }

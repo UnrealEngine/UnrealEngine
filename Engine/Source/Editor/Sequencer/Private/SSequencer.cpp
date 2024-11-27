@@ -104,7 +104,6 @@
 #include "EditorFontGlyphs.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "SSequencerPlayRateCombo.h"
-#include "SSequencerMusicModeCombo.h"
 #include "Camera/CameraActor.h"
 #include "SCurveEditorPanel.h"
 #include "Tree/SCurveEditorTree.h"
@@ -218,18 +217,6 @@ void SSequencer::Construct(const FArguments& InArgs, TSharedRef<FSequencer> InSe
 		}
 	);
 
-	TAttribute<FFrameRate> GetTickResolutionAttr = TAttribute<FFrameRate>(InSequencer, &FSequencer::GetFocusedTickResolution);
-	TAttribute<FFrameRate> GetDisplayRateAttr    = TAttribute<FFrameRate>(InSequencer, &FSequencer::GetFocusedDisplayRate);
-	TAttribute<const UFrameBasedMusicMap*> GetMusicMapAttr = TAttribute<const UFrameBasedMusicMap*>(InSequencer, &FSequencer::GetFocusedMusicMap);
-
-	// Create our numeric type interface so we can pass it to the time slider below.
-	TSharedPtr<FFrameNumberInterface> FrameNumberInterface = MakeShareable(new FFrameNumberInterface(GetDisplayFormatAttr, GetZeroPadFramesAttr, GetTickResolutionAttr, GetDisplayRateAttr, GetMusicMapAttr, FrameBasedMusicMap::EBarBeatFormat::Position));
-	NumericPositionTypeInterface = FrameNumberInterface;
-	FrameNumberInterface = MakeShareable(new FFrameNumberInterface(GetDisplayFormatAttr, GetZeroPadFramesAttr, GetTickResolutionAttr, GetDisplayRateAttr, GetMusicMapAttr, FrameBasedMusicMap::EBarBeatFormat::Duration));
-	NumericDurationTypeInterface = FrameNumberInterface;
-	FrameNumberInterface = MakeShareable(new FFrameNumberInterface(GetDisplayFormatAttr, GetZeroPadFramesAttr, GetTickResolutionAttr, GetDisplayRateAttr, GetMusicMapAttr, FrameBasedMusicMap::EBarBeatFormat::NotAllowed));
-	NumericNonMusicalTypeInterface = FrameNumberInterface;
-
 	FTimeSliderArgs TimeSliderArgs;
 	{
 		TimeSliderArgs.ViewRange = InArgs._ViewRange;
@@ -271,8 +258,6 @@ void SSequencer::Construct(const FArguments& InArgs, TSharedRef<FSequencer> InSe
 		TimeSliderArgs.OnDeleteAllMarkedFrames = InArgs._OnDeleteAllMarkedFrames;
 		TimeSliderArgs.AreMarkedFramesLocked = InArgs._AreMarkedFramesLocked;
 		TimeSliderArgs.OnToggleMarkedFramesLocked = InArgs._OnToggleMarkedFramesLocked;
-
-		TimeSliderArgs.NumericTypeInterface = GetNumericPositionTypeInterface();
 	}
 
 	OnGetPlaybackSpeeds = InArgs._OnGetPlaybackSpeeds;
@@ -280,7 +265,7 @@ void SSequencer::Construct(const FArguments& InArgs, TSharedRef<FSequencer> InSe
 	RootCustomization.AddMenuExtender = InArgs._AddMenuExtender;
 	RootCustomization.ToolbarExtender = InArgs._ToolbarExtender;
 
-	PlayTimeDisplay = StaticCastSharedRef<STemporarilyFocusedSpinBox<double>>(SequencerPtr.Pin()->MakePlayTimeDisplay(GetNumericPositionTypeInterface()));
+	PlayTimeDisplay = StaticCastSharedRef<STemporarilyFocusedSpinBox<double>>(SequencerPtr.Pin()->MakePlayTimeDisplay());
 
 	TAttribute<FAnimatedRange> ViewRangeAttribute = InArgs._ViewRange;
 
@@ -721,10 +706,21 @@ TSharedRef<SGridPanel> SSequencer::ConstructTrackAreaGridPanel(const FArguments&
 			Ranges,
 			TimeSliderControllerRef,
 			TAttribute<EVisibility>(this, &SSequencer::GetTimeRangeVisibility),
-			NumericPositionTypeInterface.ToSharedRef()
+			MakeAttributeSP(SequencerRef, &FSequencer::GetNumericTypeInterface, UE::Sequencer::ENumericIntent::Position)
 		),
 		SequencerWidgets.CreateTimeRangeSlider(TimeSliderControllerRef)
 	);
+
+	static const FName TransportControlsLeft("Sequencer.TransportControls.Left");
+	static const FName TransportControlsRight("Sequencer.TransportControls.Right");
+	if (!UToolMenus::Get()->IsMenuRegistered(TransportControlsLeft))
+	{
+		UToolMenus::Get()->RegisterMenu(TransportControlsLeft, NAME_None, EMultiBoxType::ToolBar);
+		UToolMenus::Get()->RegisterMenu(TransportControlsRight, NAME_None, EMultiBoxType::ToolBar);
+	}
+
+	USequencerToolMenuContext* ContextObject = NewObject<USequencerToolMenuContext>();
+	ContextObject->WeakSequencer = SequencerRef;
 
 	return SNew(SGridPanel)
 		.FillRow(2, 1.f)
@@ -882,13 +878,18 @@ TSharedRef<SGridPanel> SSequencer::ConstructTrackAreaGridPanel(const FArguments&
 				]
 
 				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.HAlign(HAlign_Left)
+				.Padding(FMargin(CommonPadding, 0.f, 0.f, 0.f))
 				[
-					SNew(SBorder)
-					.BorderImage(FAppStyle::GetBrush(TEXT("ToolPanel.GroupBorder")))
-					.HAlign(HAlign_Center)
-					[
-						SequencerPtr.Pin()->MakeTransportControls(true)
-					]
+					UToolMenus::Get()->GenerateWidget(TransportControlsLeft, FToolMenuContext(SequencerRef->GetCommandBindings(), nullptr, ContextObject))
+				]
+
+				+ SHorizontalBox::Slot()
+				.HAlign(HAlign_Center)
+				[
+					SequencerPtr.Pin()->MakeTransportControls(true)
 				]
 
 				+ SHorizontalBox::Slot()
@@ -909,11 +910,7 @@ TSharedRef<SGridPanel> SSequencer::ConstructTrackAreaGridPanel(const FArguments&
 						.HAlign(HAlign_Right)
 						.Padding(FMargin(CommonPadding, 0.f, 0.f, 0.f))
 						[
-							SNew(SBorder)
-							.BorderImage(nullptr)
-							[
-								PlayTimeDisplay.ToSharedRef()
-							]
+							UToolMenus::Get()->GenerateWidget(TransportControlsRight, FToolMenuContext(SequencerRef->GetCommandBindings(), nullptr, ContextObject))
 						]
 
 						+ SHorizontalBox::Slot()
@@ -922,17 +919,22 @@ TSharedRef<SGridPanel> SSequencer::ConstructTrackAreaGridPanel(const FArguments&
 						.HAlign(HAlign_Right)
 						.Padding(FMargin(CommonPadding, 0.f, 0.f, 0.f))
 						[
-							SNew(SBorder)
-							.BorderImage(nullptr)
-							[
-								// Current loop index, if any
-								SAssignNew(LoopIndexDisplay, STextBlock)
-								.Font(FCoreStyle::GetDefaultFontStyle(TEXT("Regular"), 8))
-								.Text_Lambda([this]() -> FText {
-									TOptional<int32> LoopIndex = SequencerPtr.Pin()->GetLocalLoopIndex();
-									return LoopIndex ? FText::AsNumber(LoopIndex.GetValue()) : FText();
-								})
-							]
+							PlayTimeDisplay.ToSharedRef()
+						]
+
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						.VAlign(VAlign_Center)
+						.HAlign(HAlign_Right)
+						.Padding(FMargin(CommonPadding, 0.f, 0.f, 0.f))
+						[
+							// Current loop index, if any
+							SAssignNew(LoopIndexDisplay, STextBlock)
+							.Font(FCoreStyle::GetDefaultFontStyle(TEXT("Regular"), 8))
+							.Text_Lambda([this]() -> FText {
+								TOptional<int32> LoopIndex = SequencerPtr.Pin()->GetLocalLoopIndex();
+								return LoopIndex ? FText::AsNumber(LoopIndex.GetValue()) : FText();
+							})
 						]
 					]
 				]
@@ -995,7 +997,7 @@ TSharedRef<SGridPanel> SSequencer::ConstructTrackAreaGridPanel(const FArguments&
 		.VAlign(VAlign_Top)
 		[
 			// Transform box
-			SAssignNew(TransformBox, SSequencerTransformBox, SequencerRef, *SequencerSettings, NumericPositionTypeInterface.ToSharedRef())
+			SAssignNew(TransformBox, SSequencerTransformBox, SequencerRef, *SequencerSettings, SequencerRef->GetNumericTypeInterface().ToSharedRef())
 		]
 
 		+ SGridPanel::Slot(Column1, Row2, SGridPanel::Layer(40))
@@ -1004,7 +1006,7 @@ TSharedRef<SGridPanel> SSequencer::ConstructTrackAreaGridPanel(const FArguments&
 		.VAlign(VAlign_Top)
 		[
 			// Stretch box
-			SAssignNew(StretchBox, SSequencerStretchBox, SequencerRef, *SequencerSettings, NumericPositionTypeInterface.ToSharedRef())
+			SAssignNew(StretchBox, SSequencerStretchBox, SequencerRef, *SequencerSettings, SequencerRef->GetNumericTypeInterface().ToSharedRef())
 		]
 
 		// debug vis
@@ -1163,21 +1165,6 @@ void SSequencer::NotifyPostChange(const FPropertyChangedEvent& PropertyChangedEv
 
 /* SSequencer implementation
  *****************************************************************************/
-
-TSharedRef<INumericTypeInterface<double>> SSequencer::GetNumericPositionTypeInterface() const
-{
-	return NumericPositionTypeInterface.ToSharedRef();
-}
-
-TSharedRef<INumericTypeInterface<double>> SSequencer::GetNumericDurationTypeInterface() const
-{
-	return NumericDurationTypeInterface.ToSharedRef();
-}
-
-TSharedRef<INumericTypeInterface<double>> SSequencer::GetNumericNonMusicalTypeInterface() const
-{
-	return NumericNonMusicalTypeInterface.ToSharedRef();
-}
 
 void SSequencer::UpdateOutlinerViewColumns()
 {
@@ -1440,7 +1427,7 @@ TSharedRef<SWidget> SSequencer::MakeToolBar()
 	TSharedPtr<FSequencer> Sequencer = SequencerPtr.Pin();
 
 	USequencerToolMenuContext* ContextObject = NewObject<USequencerToolMenuContext>();
-	ContextObject->SequencerWidget = SharedThis(this);
+	ContextObject->WeakSequencer = SequencerPtr;
 
 	FToolMenuContext Context(SequencerPtr.Pin()->GetCommandBindings(), Extender, ContextObject);
 
@@ -1460,30 +1447,27 @@ void SSequencer::PopulateToolBar(UToolMenu* InMenu)
 		return;
 	}
 
-	TSharedPtr<SSequencer> SequencerWidget = ContextObject->SequencerWidget.Pin();
-	if (!SequencerWidget.Get())
+	TWeakPtr<FSequencer> WeakSequencer = StaticCastWeakPtr<FSequencer>(ContextObject->WeakSequencer);
+	TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin();
+	if (!Sequencer)
 	{
 		return;
 	}
-	
-	TWeakPtr<FSequencer> Sequencer = SequencerWidget.Get()->GetSequencer();
-	if (!Sequencer.IsValid())
-	{
-		return;
-	}
+
+	TSharedRef<SSequencer> SequencerWidget = StaticCastSharedRef<SSequencer>(Sequencer->GetSequencerWidget());
 
 	{
 		FToolMenuSection& Section = InMenu->AddSection("BaseCommands");
 
-		if (Sequencer.Pin()->IsLevelEditorSequencer())
+		if (Sequencer->IsLevelEditorSequencer())
 		{
 			TAttribute<FSlateIcon> SaveIcon;
-			SaveIcon.Bind(TAttribute<FSlateIcon>::FGetter::CreateLambda([Sequencer] 
+			SaveIcon.Bind(TAttribute<FSlateIcon>::FGetter::CreateLambda([WeakSequencer] 
 			{
-				if (Sequencer.IsValid())
+				if (WeakSequencer.IsValid())
 				{
 					TArray<UMovieScene*> MovieScenesToSave;
-					MovieSceneHelpers::GetDescendantMovieScenes(Sequencer.Pin()->GetRootMovieSceneSequence(), MovieScenesToSave);
+					MovieSceneHelpers::GetDescendantMovieScenes(WeakSequencer.Pin()->GetRootMovieSceneSequence(), MovieScenesToSave);
 					for (UMovieScene* MovieSceneToSave : MovieScenesToSave)
 					{
 						UPackage* MovieScenePackageToSave = MovieSceneToSave->GetOuter()->GetOutermost();
@@ -1496,11 +1480,11 @@ void SSequencer::PopulateToolBar(UToolMenu* InMenu)
 				return FSlateIcon(FAppStyle::Get().GetStyleSetName(), "Icons.Save");
 			}));
 
-			if (Sequencer.Pin()->GetHostCapabilities().bSupportsSaveMovieSceneAsset)
+			if (Sequencer->GetHostCapabilities().bSupportsSaveMovieSceneAsset)
 			{
 				FToolMenuEntry SaveEntry = FToolMenuEntry::InitToolBarButton(
 					"Save",
-					FUIAction(FExecuteAction::CreateSP(SequencerWidget.Get(), &SSequencer::OnSaveMovieSceneClicked)),
+					FUIAction(FExecuteAction::CreateSP(SequencerWidget, &SSequencer::OnSaveMovieSceneClicked)),
 					LOCTEXT("SaveDirtyPackages", "Save"),
 					LOCTEXT("SaveDirtyPackagesTooltip", "Saves the current sequence and any subsequences"),
 					SaveIcon
@@ -1517,7 +1501,7 @@ void SSequencer::PopulateToolBar(UToolMenu* InMenu)
 			CreateCameraEntry.StyleNameOverride = SequencerToolbarStyleName;
 			Section.AddEntry(CreateCameraEntry);
 
-			if (Sequencer.Pin()->GetHostCapabilities().bSupportsRenderMovie)
+			if (Sequencer->GetHostCapabilities().bSupportsRenderMovie)
 			{
 				FToolMenuEntry RenderMovieEntry = FToolMenuEntry::InitToolBarButton(FSequencerCommands::Get().RenderMovie, TAttribute<FText>(), TAttribute<FText>(), FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.OpenCinematic"));
 				RenderMovieEntry.StyleNameOverride = SequencerToolbarStyleName;
@@ -1526,7 +1510,7 @@ void SSequencer::PopulateToolBar(UToolMenu* InMenu)
 				FToolMenuEntry RenderMovieOptionsEntry = FToolMenuEntry::InitComboButton(
 					"RenderMovieOptions",
 					FUIAction(),
-					FOnGetContent::CreateSP(SequencerWidget.Get(), &SSequencer::MakeRenderMovieMenu),
+					FOnGetContent::CreateSP(SequencerWidget, &SSequencer::MakeRenderMovieMenu),
 					LOCTEXT("RenderMovieOptions", "Render Movie Options"),
 					LOCTEXT("RenderMovieOptionsToolTip", "Render Movie Options"),
 					TAttribute<FSlateIcon>(),
@@ -1536,7 +1520,7 @@ void SSequencer::PopulateToolBar(UToolMenu* InMenu)
 				Section.AddEntry(RenderMovieOptionsEntry);
 			}
 
-			UMovieSceneSequence* RootSequence = Sequencer.Pin()->GetRootMovieSceneSequence();
+			UMovieSceneSequence* RootSequence = Sequencer->GetRootMovieSceneSequence();
 			if (RootSequence->GetTypedOuter<UBlueprint>() == nullptr && UMovieScene::IsTrackClassAllowed(UMovieSceneEventTrack::StaticClass()))
 			{
 				// Only show this button where it makes sense (ie, if the sequence is not contained within a blueprint already)
@@ -1551,7 +1535,7 @@ void SSequencer::PopulateToolBar(UToolMenu* InMenu)
 		FToolMenuEntry ActionsEntry = FToolMenuEntry::InitComboButton(
 			"Actions",
 			FUIAction(),
-			FOnGetContent::CreateSP(SequencerWidget.Get(), &SSequencer::MakeActionsMenu),
+			FOnGetContent::CreateSP(SequencerWidget, &SSequencer::MakeActionsMenu),
 			LOCTEXT("Actions", "Actions"),
 			LOCTEXT("ActionsToolTip", "Actions"),
 			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Sequencer.Actions")
@@ -1562,7 +1546,7 @@ void SSequencer::PopulateToolBar(UToolMenu* InMenu)
 		FToolMenuEntry ViewOptionsEntry = FToolMenuEntry::InitComboButton(
 			"ViewOptions",
 			FUIAction(),
-			FOnGetContent::CreateSP(SequencerWidget.Get(), &SSequencer::MakeViewMenu),
+			FOnGetContent::CreateSP(SequencerWidget, &SSequencer::MakeViewMenu),
 			LOCTEXT("ViewOptions", "View Options"),
 			LOCTEXT("ViewOptionsToolTip", "View Options"),
 			FSlateIcon(FAppStyle::Get().GetStyleSetName(), "Icons.Visibility")
@@ -1573,7 +1557,7 @@ void SSequencer::PopulateToolBar(UToolMenu* InMenu)
 		FToolMenuEntry PlaybackOptionsEntry = FToolMenuEntry::InitComboButton(
 			"PlaybackOptions",
 			FUIAction(),
-			FOnGetContent::CreateSP(SequencerWidget.Get(), &SSequencer::MakePlaybackMenu),
+			FOnGetContent::CreateSP(SequencerWidget, &SSequencer::MakePlaybackMenu),
 			LOCTEXT("PlaybackOptions", "Playback Options"),
 			LOCTEXT("PlaybackOptionsToolTip", "Playback Options"),
 			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Sequencer.PlaybackOptions")
@@ -1584,9 +1568,9 @@ void SSequencer::PopulateToolBar(UToolMenu* InMenu)
 		Section.AddSeparator(NAME_None);
 
 		TAttribute<FSlateIcon> KeyGroupModeIcon;
-		KeyGroupModeIcon.Bind(TAttribute<FSlateIcon>::FGetter::CreateLambda([Sequencer] 
+		KeyGroupModeIcon.Bind(TAttribute<FSlateIcon>::FGetter::CreateLambda([WeakSequencer] 
 		{
-			switch (Sequencer.Pin()->GetKeyGroupMode())
+			switch (WeakSequencer.Pin()->GetKeyGroupMode())
 			{
 			case EKeyGroupMode::KeyAll:
 				return FSequencerCommands::Get().SetKeyAll->GetIcon();
@@ -1598,9 +1582,9 @@ void SSequencer::PopulateToolBar(UToolMenu* InMenu)
 		}));
 
 		TAttribute<FText> KeyGroupModeToolTip;
-		KeyGroupModeToolTip.Bind(TAttribute<FText>::FGetter::CreateLambda([Sequencer] 
+		KeyGroupModeToolTip.Bind(TAttribute<FText>::FGetter::CreateLambda([WeakSequencer] 
 		{
-			switch (Sequencer.Pin()->GetKeyGroupMode())
+			switch (WeakSequencer.Pin()->GetKeyGroupMode())
 			{
 			case EKeyGroupMode::KeyAll:
 				return FSequencerCommands::Get().SetKeyAll->GetDescription();
@@ -1614,7 +1598,7 @@ void SSequencer::PopulateToolBar(UToolMenu* InMenu)
 		FToolMenuEntry KeyGroupEntry = FToolMenuEntry::InitComboButton(
 			"KeyGroup",
 			FUIAction(),
-			FOnGetContent::CreateSP(SequencerWidget.Get(), &SSequencer::MakeKeyGroupMenu),
+			FOnGetContent::CreateSP(SequencerWidget, &SSequencer::MakeKeyGroupMenu),
 			LOCTEXT("KeyGroup", "Key All"),
 			KeyGroupModeToolTip,
 			KeyGroupModeIcon
@@ -1622,12 +1606,12 @@ void SSequencer::PopulateToolBar(UToolMenu* InMenu)
 		KeyGroupEntry.StyleNameOverride = SequencerToolbarStyleName;
 		Section.AddEntry(KeyGroupEntry);
 	
-		if (IVREditorModule::Get().IsVREditorModeActive() || (Sequencer.Pin()->IsLevelEditorSequencer() && ExactCast<ULevelSequence>(Sequencer.Pin()->GetFocusedMovieSceneSequence()) == nullptr))
+		if (IVREditorModule::Get().IsVREditorModeActive() || (Sequencer->IsLevelEditorSequencer() && ExactCast<ULevelSequence>(Sequencer->GetFocusedMovieSceneSequence()) == nullptr))
 		{
 			TAttribute<FSlateIcon> AutoChangeModeIcon;
-			AutoChangeModeIcon.Bind(TAttribute<FSlateIcon>::FGetter::CreateLambda([Sequencer] 
+			AutoChangeModeIcon.Bind(TAttribute<FSlateIcon>::FGetter::CreateLambda([WeakSequencer] 
 			{
-				switch ( Sequencer.Pin()->GetAutoChangeMode() )
+				switch ( WeakSequencer.Pin()->GetAutoChangeMode() )
 				{
 				case EAutoChangeMode::AutoKey:
 					return FSequencerCommands::Get().SetAutoKey->GetIcon();
@@ -1641,9 +1625,9 @@ void SSequencer::PopulateToolBar(UToolMenu* InMenu)
 			} ) );
 
 			TAttribute<FText> AutoChangeModeToolTip;
-			AutoChangeModeToolTip.Bind( TAttribute<FText>::FGetter::CreateLambda([Sequencer] 
+			AutoChangeModeToolTip.Bind( TAttribute<FText>::FGetter::CreateLambda([WeakSequencer] 
 			{
-				switch ( Sequencer.Pin()->GetAutoChangeMode() )
+				switch ( WeakSequencer.Pin()->GetAutoChangeMode() )
 				{
 				case EAutoChangeMode::AutoKey:
 					return FSequencerCommands::Get().SetAutoKey->GetDescription();
@@ -1659,7 +1643,7 @@ void SSequencer::PopulateToolBar(UToolMenu* InMenu)
 			FToolMenuEntry AutoChangeEntry = FToolMenuEntry::InitComboButton(
 				"AutoChange",
 				FUIAction(),
-				FOnGetContent::CreateSP(SequencerWidget.Get(), &SSequencer::MakeAutoChangeMenu),
+				FOnGetContent::CreateSP(SequencerWidget, &SSequencer::MakeAutoChangeMenu),
 				LOCTEXT("AutoChangeMode", "Auto-Change Mode"),
 				AutoChangeModeToolTip,
 				AutoChangeModeIcon
@@ -1674,12 +1658,12 @@ void SSequencer::PopulateToolBar(UToolMenu* InMenu)
 			Section.AddEntry(ToggleAutoKeyEntry);
 		}
 
-		if (Sequencer.Pin()->IsLevelEditorSequencer())
+		if (Sequencer->IsLevelEditorSequencer())
 		{
 			TAttribute<FSlateIcon> AllowEditsModeIcon;
-			AllowEditsModeIcon.Bind(TAttribute<FSlateIcon>::FGetter::CreateLambda([Sequencer] 
+			AllowEditsModeIcon.Bind(TAttribute<FSlateIcon>::FGetter::CreateLambda([WeakSequencer] 
 			{
-				switch ( Sequencer.Pin()->GetAllowEditsMode() )
+				switch ( WeakSequencer.Pin()->GetAllowEditsMode() )
 				{
 				case EAllowEditsMode::AllEdits:
 					return FSequencerCommands::Get().AllowAllEdits->GetIcon();
@@ -1691,9 +1675,9 @@ void SSequencer::PopulateToolBar(UToolMenu* InMenu)
 			} ) );
 
 			TAttribute<FText> AllowEditsModeToolTip;
-			AllowEditsModeToolTip.Bind( TAttribute<FText>::FGetter::CreateLambda([Sequencer] 
+			AllowEditsModeToolTip.Bind( TAttribute<FText>::FGetter::CreateLambda([WeakSequencer] 
 			{
-				switch ( Sequencer.Pin()->GetAllowEditsMode() )
+				switch ( WeakSequencer.Pin()->GetAllowEditsMode() )
 				{
 				case EAllowEditsMode::AllEdits:
 					return FSequencerCommands::Get().AllowAllEdits->GetDescription();
@@ -1707,7 +1691,7 @@ void SSequencer::PopulateToolBar(UToolMenu* InMenu)
 			FToolMenuEntry AllowEditsModeEntry = FToolMenuEntry::InitComboButton(
 				"AllowEditsMode",
 				FUIAction(),
-				FOnGetContent::CreateSP(SequencerWidget.Get(), &SSequencer::MakeAllowEditsMenu),
+				FOnGetContent::CreateSP(SequencerWidget, &SSequencer::MakeAllowEditsMenu),
 				LOCTEXT("AllowEditsMode", "Allow Edits"),
 				AllowEditsModeToolTip,
 				AllowEditsModeIcon
@@ -1720,7 +1704,7 @@ void SSequencer::PopulateToolBar(UToolMenu* InMenu)
 	}
 
 	{
-		if (Sequencer.Pin()->GetHostCapabilities().bSupportsViewportSelectability)
+		if (Sequencer->GetHostCapabilities().bSupportsViewportSelectability)
 		{
 			FToolMenuSection& SelectionSection = InMenu->AddSection(TEXT("Selection"));
 
@@ -1743,7 +1727,7 @@ void SSequencer::PopulateToolBar(UToolMenu* InMenu)
 		FToolMenuEntry SnapOptionsEntry = FToolMenuEntry::InitComboButton(
 			"SnapOptions",
 			FUIAction(),
-			FOnGetContent::CreateSP(SequencerWidget.Get(), &SSequencer::MakeSnapMenu),
+			FOnGetContent::CreateSP(SequencerWidget, &SSequencer::MakeSnapMenu),
 			LOCTEXT("SnapOptions", "Options"),
 			LOCTEXT("SnapOptionsToolTip", "Snapping Options"),
 			TAttribute<FSlateIcon>(),
@@ -1752,27 +1736,13 @@ void SSequencer::PopulateToolBar(UToolMenu* InMenu)
 		SnapOptionsEntry.StyleNameOverride = SequencerToolbarStyleName;
 		SnappingSection.AddEntry(SnapOptionsEntry);
 
-		SnappingSection.AddSeparator(NAME_None);
-
-		static const auto MusicModeEnabledCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("Sequencer.EnableMusicModeEditing"));
-		if (MusicModeEnabledCVar->GetInt() != 0)
-		{
-			FToolMenuEntry MusicModeEntry = FToolMenuEntry::InitWidget(
-				"MusicMode",
-				SNew(SSequencerMusicModeCombo, Sequencer.Pin(), SequencerWidget.ToSharedRef()),
-				LOCTEXT("MusicMode", "MusicMode")
-			);
-			MusicModeEntry.StyleNameOverride = SequencerToolbarStyleName;
-			SnappingSection.AddEntry(MusicModeEntry);
-
-			SnappingSection.AddSeparator(NAME_None);
-		}
+		SnappingSection.AddSeparator("PlayRate");
 
 		FToolMenuEntry PlayRateEntry = FToolMenuEntry::InitWidget(
 			"PlayRate",
-			SNew(SSequencerPlayRateCombo, Sequencer.Pin(), SequencerWidget.ToSharedRef()),
-			LOCTEXT("PlayRate", "PlayRate")
-		);
+			SNew(SSequencerPlayRateCombo, Sequencer, SequencerWidget)
+				.Visibility(Sequencer.Get(), &FSequencer::GetPlayRateComboVisibility),
+		   LOCTEXT("PlayRate", "PlayRate"));
 		PlayRateEntry.StyleNameOverride = SequencerToolbarStyleName;
 		SnappingSection.AddEntry(PlayRateEntry);
 	}
@@ -1781,7 +1751,7 @@ void SSequencer::PopulateToolBar(UToolMenu* InMenu)
 		FToolMenuSection& CurveEditorSection = InMenu->AddSection("CurveEditor");
 
 		// Only add the button if supported
-		if (Sequencer.Pin()->GetHostCapabilities().bSupportsCurveEditor)
+		if (Sequencer->GetHostCapabilities().bSupportsCurveEditor)
 		{
 			FToolMenuEntry ShowCurveEditorEntry = FToolMenuEntry::InitToolBarButton(FSequencerCommands::Get().ToggleShowCurveEditor, TAttribute<FText>(), TAttribute<FText>(), FSlateIcon(FAppStyle::GetAppStyleSetName(), "GenericCurveEditor"));
 			ShowCurveEditorEntry.StyleNameOverride = SequencerToolbarStyleName;
@@ -2308,19 +2278,27 @@ void SSequencer::FillColumnVisibilityMenu(FMenuBuilder& InMenuBuilder)
 	}
 }
 
-void SSequencer::FillTimeDisplayFormatMenu(FMenuBuilder& MenuBuilder)
+void SSequencer::FillTimeDisplayFormatMenu(UToolMenu* InMenu)
 {
-	TSharedPtr<FSequencer> Sequencer = SequencerPtr.Pin();
+	USequencerToolMenuContext* ContextObject = InMenu->FindContext<USequencerToolMenuContext>();
+	if (!ContextObject)
+	{
+		return;
+	}
+
+	TWeakPtr<FSequencer> WeakSequencer = StaticCastWeakPtr<FSequencer>(ContextObject->WeakSequencer);
+	TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin();
+	if (!Sequencer)
+	{
+		return;
+	}
+
 	bool bShouldDisplayDropFormat = FTimecode::UseDropFormatTimecode(Sequencer->GetFocusedDisplayRate());
-	
-	const UFrameBasedMusicMap* MusicMap = Sequencer->GetFocusedMusicMap();
-	static const auto MusicModeEnabledCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("Sequencer.EnableMusicModeEditing"));
-	bool bShouldDisplayBarsBeats = MusicMap && !MusicMap->IsEmpty() && MusicModeEnabledCVar->GetInt() != 0;
 
 	const UEnum* FrameNumberDisplayEnum = StaticEnum<EFrameNumberDisplayFormats>();
 	check(FrameNumberDisplayEnum);
 
-	if (GetSequencerSettings())
+	if (USequencerSettings* Settings = Sequencer->GetSequencerSettings())
 	{
 		for (int32 Index = 0; Index < FrameNumberDisplayEnum->NumEnums() - 1; Index++)
 		{
@@ -2340,24 +2318,21 @@ void SSequencer::FillTimeDisplayFormatMenu(FMenuBuilder& MenuBuilder)
 					continue;
 				}
 
-				// Don't show Bars.Beats if the sequence doesn't have a music map.
-				if (Value == EFrameNumberDisplayFormats::BarsBeats && !bShouldDisplayBarsBeats)
-				{
-					continue;
-				}
-
-				MenuBuilder.AddMenuEntry(
+				FToolMenuEntry Entry = FToolMenuEntry::InitMenuEntry(
+					FrameNumberDisplayEnum->GetNameByIndex(Index),
 					FrameNumberDisplayEnum->GetDisplayNameTextByIndex(Index),
 					FrameNumberDisplayEnum->GetToolTipTextByIndex(Index),
 					FSlateIcon(),
-					FUIAction(
-						FExecuteAction::CreateUObject(GetSequencerSettings(), &USequencerSettings::SetTimeDisplayFormat, Value),
-						FCanExecuteAction(),
-						FIsActionChecked::CreateLambda([this, Value] { return GetSequencerSettings()->GetTimeDisplayFormat() == Value; })
+					FToolUIActionChoice(
+						FUIAction(
+							FExecuteAction::CreateUObject(Settings, &USequencerSettings::SetTimeDisplayFormat, Value),
+							FCanExecuteAction(),
+							FIsActionChecked::CreateLambda([Settings, Value] { return Settings->GetTimeDisplayFormat() == Value; })
+						)
 					),
-					NAME_None,
 					EUserInterfaceActionType::RadioButton
 				);
+				InMenu->AddMenuEntry(NAME_None, Entry);
 			}
 		}
 	}
@@ -2412,7 +2387,7 @@ TSharedRef<SWidget> SSequencer::MakePlaybackMenu()
 				.AutoWidth()
 				[
 					SNew(SSpinBox<double>)
-						.TypeInterface(NumericPositionTypeInterface)
+						.TypeInterface(SequencerPtr.Pin().Get(), &FSequencer::GetNumericTypeInterface, UE::Sequencer::ENumericIntent::Position)
 						.IsEnabled_Lambda([this]() {
 							return !SequencerPtr.Pin()->IsPlaybackRangeLocked();
 						})
@@ -2473,7 +2448,7 @@ TSharedRef<SWidget> SSequencer::MakePlaybackMenu()
 				.AutoWidth()
 				[
 					SNew(SSpinBox<double>)
-						.TypeInterface(NumericPositionTypeInterface)
+						.TypeInterface(SequencerPtr.Pin().Get(), &FSequencer::GetNumericTypeInterface, UE::Sequencer::ENumericIntent::Position)
 						.IsEnabled_Lambda([this]() {
 					 		return !SequencerPtr.Pin()->IsPlaybackRangeLocked();
 						})
@@ -2545,7 +2520,7 @@ TSharedRef<SWidget> SSequencer::MakePlaybackMenu()
 			.AutoWidth()
 			[
 				SNew(SSpinBox<double>)
-					.TypeInterface(NumericDurationTypeInterface)
+					.TypeInterface(SequencerPtr.Pin().Get(), &FSequencer::GetNumericTypeInterface, UE::Sequencer::ENumericIntent::Duration)
 					.Style(&FAppStyle::GetWidgetStyle<FSpinBoxStyle>("Sequencer.HyperlinkSpinBox"))
 					.OnValueCommitted_Lambda([=](double Value, ETextCommit::Type){ OnJumpFrameIncrementChanged(Value); })
 					.OnValueChanged_Lambda([=](double Value) { OnJumpFrameIncrementChanged(Value); })
@@ -2807,7 +2782,7 @@ TSharedRef<SWidget> SSequencer::MakeTimeRange(const TSharedRef<SWidget>& InnerCo
 		ShowRange,
 		TimeSliderController.ToSharedRef(),
 		EVisibility::Visible,
-		NumericPositionTypeInterface.ToSharedRef()
+		MakeAttributeSP(SequencerPtr.Pin().Get(), &FSequencer::GetNumericTypeInterface, UE::Sequencer::ENumericIntent::Position)
 		);
 	return SequencerWidgets.CreateTimeRange(Args, InnerContent);
 }

@@ -19,7 +19,11 @@ struct FFrameNumber;
 struct FFrameRate;
 struct FKeyDataOptimizationParams;
 struct FMovieSceneChannel;
-class UFrameBasedMusicMap;
+
+namespace UE::MovieScene
+{
+	struct IRetimingInterface;
+}
 
 /*
 *  Events that are fired when adding, deleting or moving keys
@@ -187,16 +191,13 @@ struct FMovieSceneChannel
 	 * @param SourceRate      The previous frame resolution that the channel is currently in
 	 * @param DestinationRate The desired new frame resolution. All keys should be transformed into this time-base.
 	 */
-	virtual void ChangeFrameResolution(FFrameRate SourceRate, FFrameRate DestinationRate)
-	{}
+	UE_DEPRECATED(5.6, "Please use RemapTimes")
+	MOVIESCENE_API virtual void ChangeFrameResolution(FFrameRate SourceRate, FFrameRate DestinationRate);
 
 	/**
-	 * Called when the music map is changed in a sequence that supports music mode editing
-	 *
-	 * @param OldMap The music map the keyframes were originally in reference to.
-	 * @param NewMap The music map the keyframes should be "remapped" to.
+	 * Remap the times contained within this channel using a custom remapper
 	 */
-	virtual void RemapMusicalFrameTimes(const UFrameBasedMusicMap* OldMap, const UFrameBasedMusicMap* NewMap)
+	virtual void RemapTimes(const UE::MovieScene::IRetimingInterface& Retimer)
 	{}
 
 	/**

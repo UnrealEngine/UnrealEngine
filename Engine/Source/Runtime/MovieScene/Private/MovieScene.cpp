@@ -15,6 +15,7 @@
 #include "Misc/FrameRate.h"
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/UObjectHash.h"
+#include "MovieSceneClock.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieScene)
@@ -129,6 +130,14 @@ void UMovieScene::PostLoad()
 	SortMarkedFrames();
 
 #if WITH_EDITORONLY_DATA
+
+	if (!CustomClockSourcePath_DEPRECATED.IsNull())
+	{
+		UMovieSceneExternalClock* ExternalClock = NewObject<UMovieSceneExternalClock>(this);
+		ExternalClock->CustomClockSourcePath = CustomClockSourcePath_DEPRECATED;
+		SetCustomClock(ExternalClock);
+	}
+
 	for (FMovieSceneMarkedFrame& MarkedFrame : MarkedFrames)
 	{
 		const FLinearColor DefaultDeprecatedColor(0.f, 1.f, 1.f, 0.4f);
@@ -524,10 +533,11 @@ FText UMovieScene::GetObjectDisplayName(const FGuid& ObjectId)
 
 void UMovieScene::SetTickResolutionDirectly(FFrameRate InTickResolution)
 {
+	FFrameRate PreviousTickResolution = TickResolution;
 	TickResolution = InTickResolution;
-	if (MusicMap)
+	if (CustomClock)
 	{
-		MusicMap->SetFrameResolution(TickResolution);
+		CustomClock->HandleTickResolutionChange(PreviousTickResolution, TickResolution);
 	}
 }
 
@@ -1706,9 +1716,47 @@ const FMovieSceneBinding* UMovieScene::FindBinding(const FGuid& ForGuid) const
 	return nullptr;
 }
 
+void UMovieScene::SetClockSource(EUpdateClockSource InNewClockSource)
+{
+	if (ClockSource != InNewClockSource)
+	{
+		ClockSource = InNewClockSource;
+		EventHandlers.Trigger(&UE::MovieScene::ISequenceDataEventHandler::OnClockChanged, InNewClockSource, CustomClock);
+	}
+}
+
+void UMovieScene::SetClockSource(UObject* InNewClockSource)
+{
+	UMovieSceneExternalClock* Clock = NewObject<UMovieSceneExternalClock>(this);
+	Clock->CustomClockSourcePath = InNewClockSource;
+
+	ClockSource = EUpdateClockSource::Custom;
+	CustomClock = Clock;
+}
+
+void UMovieScene::SetCustomClock(UMovieSceneClock* InNewClockSource)
+{
+	if (ClockSource == EUpdateClockSource::Custom && CustomClock == InNewClockSource)
+	{
+		return;
+	}
+
+	ClockSource = EUpdateClockSource::Custom;
+	if (!InNewClockSource->IsIn(this))
+	{
+		InNewClockSource = DuplicateObject<UMovieSceneClock>(InNewClockSource, this);
+	}
+	CustomClock = InNewClockSource;
+	EventHandlers.Trigger(&UE::MovieScene::ISequenceDataEventHandler::OnClockChanged, EUpdateClockSource::Custom, CustomClock);
+}
+
 TSharedPtr<FMovieSceneTimeController> UMovieScene::MakeCustomTimeController(UObject* PlaybackContext)
 {
-	return MakeShared<FMovieSceneTimeController_Custom>(CustomClockSourcePath, PlaybackContext);
+	if (CustomClock != nullptr && ClockSource == EUpdateClockSource::Custom)
+	{
+		return CustomClock->MakeTimeController(PlaybackContext);
+	}
+	return nullptr;
 }
 
 FMovieSceneTimecodeSource UMovieScene::GetEarliestTimecodeSource() const

@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "IPropertyTypeCustomization.h"
+#include "ISequencerNumericTypeInterface.h"
 #include "Widgets/Input/NumericTypeInterface.h"
 
 class IDetailLayoutBuilder;
@@ -14,24 +15,24 @@ class IDetailLayoutBuilder;
 class MOVIESCENETOOLS_API FFrameNumberDetailsCustomization : public IPropertyTypeCustomization
 {
 public:
-	static TSharedRef<IPropertyTypeCustomization> MakeInstance(TSharedPtr<INumericTypeInterface<double>> InNumericPositionTypeInterface)
+
+	static TSharedRef<IPropertyTypeCustomization> MakeInstance(TSharedPtr<INumericTypeInterface<double>> InNumericTypeInterface)
 	{
-		return MakeShared<FFrameNumberDetailsCustomization>(InNumericPositionTypeInterface/*, nullptr, nullptr*/);
+		return MakeShared<FFrameNumberDetailsCustomization>(MoveTemp(InNumericTypeInterface));
 	}
 
-	static TSharedRef<IPropertyTypeCustomization> MakeInstance(TSharedPtr<INumericTypeInterface<double>> InNumericPositionTypeInterface,
-		TSharedPtr<INumericTypeInterface<double>> InNumericDurationTypeInterface, TSharedPtr<INumericTypeInterface<double>> InNumericNonMusicalTypeInterface)
+	static TSharedRef<IPropertyTypeCustomization> MakeInstance(TWeakPtr<ISequencer> Sequencer)
 	{
-		return MakeShared<FFrameNumberDetailsCustomization>(InNumericPositionTypeInterface, InNumericDurationTypeInterface, InNumericNonMusicalTypeInterface);
+		return MakeShared<FFrameNumberDetailsCustomization>(Sequencer);
 	}
 
-	FFrameNumberDetailsCustomization(TSharedPtr<INumericTypeInterface<double>> InNumericPositionTypeInterface, TSharedPtr<INumericTypeInterface<double>> InNumericDurationTypeInterface = nullptr, TSharedPtr<INumericTypeInterface<double>> InNumericNonMusicalTypeInterface = nullptr)
+	FFrameNumberDetailsCustomization(TWeakPtr<ISequencer> Sequencer)
 	{
-		NumericPositionTypeInterface = InNumericPositionTypeInterface;
-		NumericDurationTypeInterface = InNumericDurationTypeInterface;
-		NumericNonMusicalTypeInterface = InNumericNonMusicalTypeInterface;
-		// default to position in the current display format...
-		NumericTypeInterface = NumericPositionTypeInterface.IsValid() ? NumericPositionTypeInterface : NumericNonMusicalTypeInterface.IsValid() ? NumericNonMusicalTypeInterface : NumericDurationTypeInterface;
+		WeakSequencer = Sequencer;
+	}
+	FFrameNumberDetailsCustomization(TSharedPtr<INumericTypeInterface<double>> InNumericTypeInterface)
+	{
+		NumericTypeInterface = InNumericTypeInterface;
 	}
 
 	/** IPropertyTypeCustomization interface */
@@ -43,17 +44,9 @@ private:
 	FText OnGetTimeToolTipText() const;
 	void OnTimeTextCommitted(const FText& InText, ETextCommit::Type CommitInfo);
 
-	/** The Numeric Type interface used to convert between display formats and internal tick resolution. */
+	TWeakPtr<ISequencer> WeakSequencer;
+
 	TSharedPtr<INumericTypeInterface<double>> NumericTypeInterface;
-
-	/** The Numeric Type interface used to convert between display formats and internal tick resolution. */
-	TSharedPtr<INumericTypeInterface<double>> NumericPositionTypeInterface;
-
-	/** The Numeric Type interface used to convert between display formats and internal tick resolution. */
-	TSharedPtr<INumericTypeInterface<double>> NumericDurationTypeInterface;
-
-	/** The Numeric Type interface used to convert between display formats and internal tick resolution. */
-	TSharedPtr<INumericTypeInterface<double>> NumericNonMusicalTypeInterface;
 
 	/** Store the property handle to the FrameNumber field so we can get/set the value on the object via text box callbacks. */
 	TSharedPtr<IPropertyHandle> FrameNumberProperty;

@@ -172,6 +172,11 @@ TSharedPtr<FSharedViewModelData> FViewModel::GetSharedData() const
 	return SharedData;
 }
 
+void FViewModel::SetSharedDataFromConstructor(TSharedPtr<FSharedViewModelData> InSharedData)
+{
+	SharedData = InSharedData;
+}
+
 void FViewModel::SetSharedData(TSharedPtr<FSharedViewModelData> InSharedData)
 {
 	if (SharedData == InSharedData)

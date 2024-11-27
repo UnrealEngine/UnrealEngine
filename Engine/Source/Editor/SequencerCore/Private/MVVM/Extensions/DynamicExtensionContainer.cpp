@@ -10,7 +10,8 @@ const void* FDynamicExtensionContainer::CastDynamic(FViewModelTypeID Type) const
 {
 	for (const FDynamicExtensionInfo& DynamicExtension : DynamicExtensions)
 	{
-		if (const void* Result = DynamicExtension.TypeTable->Cast(&DynamicExtension.Extension.Get(), Type.GetTypeID()))
+		const void* Result = DynamicExtension.Extension ? DynamicExtension.TypeTable->Cast(DynamicExtension.Extension.Get(), Type.GetTypeID()) : nullptr;
+		if (Result)
 		{
 			return Result;
 		}
@@ -23,9 +24,10 @@ void FDynamicExtensionContainer::RemoveDynamicExtension(FViewModelTypeID Type)
 	for (int32 Index = DynamicExtensions.Num()-1; Index >= 0; --Index)
 	{
 		const FDynamicExtensionInfo& DynamicExtension = DynamicExtensions[Index];
-		if (DynamicExtension.TypeTable->Cast(&DynamicExtension.Extension.Get(), Type.GetTypeID()) != nullptr)
+		if (DynamicExtension.Extension && DynamicExtension.TypeTable->Cast(DynamicExtension.Extension.Get(), Type.GetTypeID()) != nullptr)
 		{
-			DynamicExtensions.RemoveAt(Index, 1);
+			// null it out so we can add/remove while we're iterating
+			DynamicExtensions[Index].Extension = nullptr;
 			return;
 		}
 	}
@@ -38,7 +40,7 @@ FDynamicExtensionContainerIterator::FDynamicExtensionContainerIterator(IteratorT
 {
 	for ( ; Iterator; ++Iterator)
 	{
-		CurrentExtension = const_cast<void*>(Iterator->TypeTable->Cast(&Iterator->Extension.Get(), Type.GetTypeID()));
+		CurrentExtension = Iterator->Extension ? const_cast<void*>(Iterator->TypeTable->Cast(Iterator->Extension.Get(), Type.GetTypeID())) : nullptr;
 		if (CurrentExtension)
 		{
 			break;
@@ -52,7 +54,7 @@ FDynamicExtensionContainerIterator& FDynamicExtensionContainerIterator::operator
 
 	for (CurrentExtension = nullptr; Iterator; ++Iterator)
 	{
-		CurrentExtension = const_cast<void*>(Iterator->TypeTable->Cast(&Iterator->Extension.Get(), Type.GetTypeID()));
+		CurrentExtension = Iterator->Extension ? const_cast<void*>(Iterator->TypeTable->Cast(Iterator->Extension.Get(), Type.GetTypeID())) : nullptr;
 		if (CurrentExtension)
 		{
 			break;

@@ -6,6 +6,8 @@
 
 namespace MusicTimeTransform { class UScopedMapLock; }
 
+class UMovieSceneMusicalClock;
+
 /**
  * A time-warp defined as a mapping between two musical sequences.
  */
@@ -18,7 +20,7 @@ public:
 
 	UMovieSceneMusicTimeTransform();
 
-	void Initialize(UMovieScene* Outer, UMovieScene* Inner, FFrameTime InOffset);
+	void Initialize(UMovieSceneMusicalClock* Outer, UMovieSceneMusicalClock* Inner, FFrameTime InOffset);
 
 	/* Begin UMovieSceneTimeWarpGetter Implementation */
 	FFrameTime RemapTime(FFrameTime In) const override;
@@ -34,10 +36,10 @@ private:
 	friend class MusicTimeTransform::UScopedMapLock;
 
 	UPROPERTY(transient)
-	TWeakObjectPtr<UMovieScene> OuterMusicMapOwner;
+	TWeakObjectPtr<UMovieSceneMusicalClock> OuterClock;
 
 	UPROPERTY(transient)
-	TWeakObjectPtr<UMovieScene> InnerMusicMapOwner;
+	TWeakObjectPtr<UMovieSceneMusicalClock> InnerClock;
 
 	double ScaleFactor = 1.0;
 

@@ -20,6 +20,8 @@ public class HarmonixMetasound : ModuleRules
 				"Engine",
 				"Core",
 				"CoreUObject",
+				"MusicEnvironment",
+				"TimeManagement",
 				"MovieScene",
 				"MetasoundStandardNodes",
 				"HarmonixDsp",
