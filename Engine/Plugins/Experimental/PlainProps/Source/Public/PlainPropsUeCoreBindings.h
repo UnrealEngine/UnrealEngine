@@ -662,14 +662,14 @@ struct TBaseDeltaBinding : ICustomBinding, FBaseDeltaBinding
 				
 		while (Members.HasMore())
 		{
-			if (Members.PeekName() == AddId())
+			if (Members.PeekNameUnchecked() == AddId())
 			{
 				ApplyItems<EOp::Add, ElemType>(Dst, Members.GrabRange(), Elems);
 				check(!Members.HasMore());
 				break;
 			}
 
-			check(Members.PeekName() == DelId());
+			check(Members.PeekNameUnchecked() == DelId());
 			ApplyItems<EOp::Del, KeyType>(Dst, Members.GrabRange(), Keys);
 		}
 	}

@@ -171,17 +171,15 @@ FStructSchemaBuilder::FStructSchemaBuilder(const FStructDeclaration& Decl, FSche
 , AllSchemas(Schemas)
 , NotedMembers(false, Declaration.NumMembers + int32(!!Declaration.Super))
 {
-	if (NotedMembers.IsEmpty())
+	if (int32 Num = NotedMembers.Num())
 	{
-		return;
+		MemberOrder = Schemas.GetScratch().AllocateArray<FOptionalMemberId>(Num);
+		NotedSchemas = Schemas.GetScratch().AllocateArray<FMemberSchema>(Num);
+
+		MemberOrder[0] = NoId; // In case unnamed super exists
+		TConstArrayView<FMemberId> Order = Declaration.GetMemberOrder();
+		FMemory::Memcpy(MemberOrder + int32(!!Declaration.Super), Order.GetData(), Order.NumBytes());
 	}
-
-	MemberOrder = Schemas.GetScratch().AllocateArray<FOptionalMemberId>(NotedMembers.Num());
-	NotedSchemas = Schemas.GetScratch().AllocateArray<FMemberSchema>(NotedMembers.Num());
-
-	MemberOrder[0] = NoId;
-	TConstArrayView<FMemberId> Order = Declaration.GetMemberOrder();
-	FMemory::Memcpy(MemberOrder + int32(!!Declaration.Super), Order.GetData(), Order.NumBytes());
 }
 
 static bool RequiresDynamicStructSchema(const FMemberSchema& A, const FMemberSchema& B)

@@ -41,13 +41,11 @@ struct FStructDeclaration
 	FTypeId					Type;			// Could be removed, might allow declaration dedup among templated types
 	FOptionalStructSchemaId	Super;
 	EMemberPresence			Occupancy;
-	bool					bNamedMembers;
 	uint16					NumMembers;
-	FMemberId				MemberOrder[0]; // Only if bNamedMembers
+	FMemberId				MemberOrder[0];
 
 	TConstArrayView<FMemberId> GetMemberOrder() const
 	{
-		check(bNamedMembers);
 		return MakeArrayView(MemberOrder, NumMembers);
 	}
 
@@ -67,7 +65,7 @@ public:
 	PLAINPROPS_API const FEnumDeclaration&			DeclareEnum(FEnumSchemaId DeclId, FTypeId Type, EEnumMode Mode, TConstArrayView<FEnumerator> Enumerators, EEnumAliases Policy);
 	// Declare struct with ref count 1 or increment it and check that previous declaration matches
 	PLAINPROPS_API const FStructDeclaration&		DeclareStruct(FStructSchemaId DeclId, FTypeId Type, TConstArrayView<FMemberId> MemberOrder, EMemberPresence Occupancy, FOptionalStructSchemaId Super = {});
-	PLAINPROPS_API const FStructDeclaration&		DeclareNumeralStruct(FStructSchemaId DeclId, FTypeId Type, uint16 NumMembers, EMemberPresence Occupancy);
+	PLAINPROPS_API const FStructDeclaration&		DeclareNumeralStruct(FStructSchemaId DeclId, FTypeId Type, TConstArrayView<FMemberId> Numerals, EMemberPresence Occupancy);
 	
 	void											DropEnum(FEnumSchemaId DeclId)			{ Check(DeclId); DeclaredEnums[DeclId.Idx].Reset(); }
 	PLAINPROPS_API void								DropStructRef(FStructSchemaId DeclId);

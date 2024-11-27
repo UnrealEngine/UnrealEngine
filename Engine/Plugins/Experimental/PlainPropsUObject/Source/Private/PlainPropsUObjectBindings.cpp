@@ -191,6 +191,24 @@ const void* FDefaultStructs::Get(FStructSchemaId Id)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
+FMemberId FNumeralGenerator::Grow(int32 Max)
+{
+	check(Max > Cache.Num());
+	int32 OldNum = Cache.Num();
+	Cache.SetNumUninitialized(Max + 1);
+
+	FName Numeral("_");
+	for (int32 Idx = OldNum; Idx <= Max; ++Idx)
+	{
+		Numeral.SetNumber(NAME_EXTERNAL_TO_INTERNAL(Idx));
+		Cache[Idx] = GUE.Names.NameMember(Numeral);
+	}
+
+	return Cache[Max];
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
 FCommonScopeIds::FCommonScopeIds(TIdIndexer<FName>& Names)
 : Core(						Names.MakeScope("/Script/Core"))
 , CoreUObject(				Names.MakeScope("/Script/CoreUObject"))
@@ -2805,7 +2823,8 @@ private:
 			FStructSchemaId StaticArrayId = GUE.Names.IndexStruct(StaticArrayType);
 
 			// Todo: Ownership
-			GUE.Types.DeclareNumeralStruct(StaticArrayId, StaticArrayType, ArrayDim, Occupancy);
+			TConstArrayView<FMemberId> Numerals = GUE.Numerals.MakeRange(IntCastChecked<uint16>(ArrayDim));
+			GUE.Types.DeclareNumeralStruct(StaticArrayId, StaticArrayType, Numerals, Occupancy);
 
 			TArray<FMemberBinding, TInlineAllocator<64>> Elements;
 			Elements.Init(Out, ArrayDim);

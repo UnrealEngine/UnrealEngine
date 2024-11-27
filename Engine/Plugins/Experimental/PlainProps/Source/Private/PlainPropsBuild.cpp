@@ -130,7 +130,7 @@ void FMemberBuilder::BuildSuperStruct(FScratchAllocator& Scratch, const FStructD
 	
 	FBuiltStruct* OnlyMember = BuildAndReset(Scratch, Super, Debug);
 	Members.Emplace(FBuiltMember::MakeSuper(Super.Id, MoveTemp(OnlyMember)));
-	check(Members[0].Schema.Type.AsStruct().IsSuper);
+	check(IsSuper(Members[0].Schema.Type));
 }
 
 FBuiltStruct* FMemberBuilder::BuildAndReset(FScratchAllocator& Scratch, const FStructDeclaration& Declared, const FDebugIds& Debug)
@@ -141,20 +141,18 @@ FBuiltStruct* FMemberBuilder::BuildAndReset(FScratchAllocator& Scratch, const FS
 	// Verify members were added in declared order
 	if (int32 Num = Members.Num())
 	{
-		if (Declared.bNamedMembers)
+		const bool HasSuper = IsSuper(Members[0].Schema.Type);
+		int32 OrderIdx = 0;
+		TConstArrayView<FMemberId> Order = Declared.GetMemberOrder();
+		int32 SkipSuper = Declared.Super && HasSuper;
+		for (FBuiltMember* It = Members.GetData() + SkipSuper, *End = Members.GetData() + Num; It != End; ++It)
 		{
-			int32 OrderIdx = 0;
-			TConstArrayView<FMemberId> Order = Declared.GetMemberOrder();
-			int32 SkipSuper = Declared.Super && IsSuper(Members[0].Schema.Type);
-			for (FBuiltMember* It = Members.GetData() + SkipSuper, *End = Members.GetData() + Num; It != End; ++It)
-			{
-				FBuiltMember& Member = *It;
-				for (; OrderIdx < Order.Num() && Order[OrderIdx] != Member.Name; ++OrderIdx)
-				{}	
-				checkf(OrderIdx < Order.Num(), TEXT("Member '%s' in '%s' %s"), *Debug.Print(Member.Name), *Debug.Print(Declared.Type),
-						Order.Contains(Member.Name) ? TEXT("appeared in non-declared order") : TEXT("is undeclared"));
-				++OrderIdx;
-			}
+			FBuiltMember& Member = *It;
+			for (; OrderIdx < Order.Num() && Order[OrderIdx] != Member.Name; ++OrderIdx)
+			{}	
+			checkf(OrderIdx < Order.Num(), TEXT("Member '%s' in '%s' %s"), *Debug.Print(Member.Name), *Debug.Print(Declared.Type),
+					Order.Contains(Member.Name) ? TEXT("appeared in non-declared order") : TEXT("is undeclared"));
+			++OrderIdx;
 		}
 	}
 #endif

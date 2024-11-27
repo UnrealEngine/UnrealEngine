@@ -38,6 +38,26 @@ private:
 	void									ReserveFlags(uint32 Idx);
 };
 
+// Temporary implementation for numeral structs
+class FNumeralGenerator
+{
+	TArray<FMemberId>			Cache; // 0, 1, 2, ..
+
+	FMemberId					Grow(int32 Max);
+
+public:
+	inline FMemberId			Make(uint16 Numeral)
+	{
+		return int32(Numeral) < Cache.Num() ? Cache[Numeral] : Grow(Numeral);
+	}
+	
+	TConstArrayView<FMemberId>	MakeRange(uint16 Numerals)
+	{
+		Make(Numerals);
+		return MakeArrayView(Cache.GetData(), Numerals);
+	}
+};
+
 struct FCommonScopeIds
 {
 	explicit FCommonScopeIds(TIdIndexer<FName>& Names);
@@ -106,6 +126,7 @@ struct FGlobals
 	FCommonStructIds			Structs;
 	FCommonTypenameIds			Typenames;
 	FCommonMemberIds			Members;
+	FNumeralGenerator			Numerals;
 };
 PLAINPROPSUOBJECT_API extern FGlobals GUE;
 

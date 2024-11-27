@@ -533,34 +533,16 @@ static void SaveMemberDelta(FMemberBuilder& Out, const void* Struct, const void*
 static const FStructDeclaration& SaveSchemaBoundStructDelta(FMemberBuilder& Out, const void* Struct, const void* Default, const FSchemaBinding& Schema, const FSaveContext& Ctx)
 {
 	const FStructDeclaration& Declaration = Ctx.Declarations.Get(Schema.DeclId);
-	if (Declaration.bNamedMembers)
-	{
-		TConstArrayView<FMemberId> MemberOrder = Declaration.GetMemberOrder();
+	TConstArrayView<FMemberId> MemberOrder = Declaration.GetMemberOrder();
 
-		for (FMemberVisitor It(Schema); It.HasMore(); )
-		{
-			FMemberId Name = MemberOrder[It.GetIndex()];
-			switch (It.PeekKind())
-			{
-				case EMemberKind::Leaf:		SaveMemberDelta(Out, Struct, Default, Name, Ctx, It.GrabLeaf());	break;
-				case EMemberKind::Range:	SaveMemberDelta(Out, Struct, Default, Name, Ctx, It.GrabRange());	break;
-				case EMemberKind::Struct:	SaveMemberDelta(Out, Struct, Default, Name, Ctx, It.GrabStruct());	break;
-			}
-		}
-	}
-	else // numeral struct
+	for (FMemberVisitor It(Schema); It.HasMore(); )
 	{
-		for (FMemberVisitor It(Schema); It.HasMore(); )
+		FMemberId Name = MemberOrder[It.GetIndex()];
+		switch (It.PeekKind())
 		{
-			// Todo: Make real numeral
-			FMemberId Dummy = { 0 };
-			switch (It.PeekKind())
-			{
-				case EMemberKind::Leaf:		SaveMemberDelta(Out, Struct, Default, Dummy, Ctx, It.GrabLeaf());	break;
-				case EMemberKind::Range:	SaveMemberDelta(Out, Struct, Default, Dummy, Ctx, It.GrabRange());	break;
-				case EMemberKind::Struct:	SaveMemberDelta(Out, Struct, Default, Dummy, Ctx, It.GrabStruct());	break;
-			}
-			++Dummy.Id.Idx;
+			case EMemberKind::Leaf:		SaveMemberDelta(Out, Struct, Default, Name, Ctx, It.GrabLeaf());	break;
+			case EMemberKind::Range:	SaveMemberDelta(Out, Struct, Default, Name, Ctx, It.GrabRange());	break;
+			case EMemberKind::Struct:	SaveMemberDelta(Out, Struct, Default, Name, Ctx, It.GrabStruct());	break;
 		}
 	}
 
