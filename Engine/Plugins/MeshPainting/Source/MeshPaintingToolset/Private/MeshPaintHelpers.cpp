@@ -9,6 +9,7 @@
 #include "Engine/SkinnedAssetCommon.h"
 #include "Engine/Texture2D.h"
 #include "IMeshPaintComponentAdapter.h"
+#include "InteractiveTool.h"
 #include "MeshPaintAdapterFactory.h"
 #include "MeshVertexPaintingTool.h"
 #include "Rendering/SkeletalMeshLODModel.h"
@@ -1714,3 +1715,56 @@ int32 UMeshPaintingSubsystem::GetMaxUVIndexToPaint() const
 	return 0;
 }
 
+TCHAR const* FMeshPaintToolSettingHelpers::GetCacheIdentifier()
+{
+	return TEXT("MeshPaint");
+}
+
+void FMeshPaintToolSettingHelpers::SavePropertiesForClassHeirachy(UInteractiveTool* InTool, UInteractiveToolPropertySet* InProperties)
+{
+	// Properties are saved in a cache on the class CDO. 
+	// So we need to iterate the class structure and save for each class in the hierachy.
+	// That way classes that share a base class will both use the same cache for their shared properties.
+	// Specifically we keep the same base class brush settings when switching between the different painting tools.
+	const FString CacheIdentifier(GetCacheIdentifier());
+	InProperties->SaveProperties(InTool, CacheIdentifier);
+
+	UEngine::FCopyPropertiesForUnrelatedObjectsParams Params;
+	Params.bOnlyHandleDirectSubObjects = true;
+
+	UClass* Class = InProperties->GetClass();
+	if (Class != UInteractiveToolPropertySet::StaticClass())
+	{
+		Class = Class->GetSuperClass();
+		while (Class != UInteractiveToolPropertySet::StaticClass())
+		{
+			UInteractiveToolPropertySet* Properties = NewObject<UInteractiveToolPropertySet>(GetTransientPackage(), Class);
+			UEngine::CopyPropertiesForUnrelatedObjects(InProperties, Properties, Params);
+			Properties->SaveProperties(InTool, CacheIdentifier);
+			Class = Class->GetSuperClass();
+		}
+	}
+}
+
+void FMeshPaintToolSettingHelpers::RestorePropertiesForClassHeirachy(UInteractiveTool* InTool, UInteractiveToolPropertySet* InProperties)
+{
+	// Restore from leaf class down the hierachy, with each base class overriding what was written before.
+	const FString CacheIdentifier(GetCacheIdentifier());
+	InProperties->RestoreProperties(InTool, CacheIdentifier);
+
+	UEngine::FCopyPropertiesForUnrelatedObjectsParams Params;
+	Params.bOnlyHandleDirectSubObjects = true;
+
+	UClass* Class = InProperties->GetClass();
+	if (Class != UInteractiveToolPropertySet::StaticClass())
+	{
+		Class = Class->GetSuperClass();
+		while (Class != UInteractiveToolPropertySet::StaticClass())
+		{
+			UInteractiveToolPropertySet* Properties = NewObject<UInteractiveToolPropertySet>(GetTransientPackage(), Class);
+			Properties->RestoreProperties(InTool, CacheIdentifier);
+			UEngine::CopyPropertiesForUnrelatedObjects(Properties, InProperties, Params);
+			Class = Class->GetSuperClass();
+		}
+	}
+}

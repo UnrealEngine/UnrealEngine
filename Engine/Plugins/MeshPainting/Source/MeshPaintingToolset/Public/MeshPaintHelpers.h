@@ -30,6 +30,8 @@ struct FStaticMeshComponentLODInfo;
 class UMeshVertexPaintingToolProperties;
 class UBrushBaseProperties;
 struct FMeshDescription;
+class UInteractiveTool;
+class UInteractiveToolPropertySet;
 
 enum class EMeshPaintDataColorViewMode : uint8;
 
@@ -81,6 +83,18 @@ struct FInstanceTexturePaintSettings
 	}
 };
 
+/** Struct for some static helper functions to store tool properties. */
+class FMeshPaintToolSettingHelpers
+{
+public:
+	/** Store properties in a property set for later restore in a session. This saves settings per base class so that different class hierachies can share their base class data. */
+	static void SavePropertiesForClassHeirachy(UInteractiveTool* InTool, UInteractiveToolPropertySet* InProperties);
+	/** Restore properties in a property that were saved in this session. This restores settings per base class so that different class hierachies can share their base class data. */
+	static void RestorePropertiesForClassHeirachy(UInteractiveTool* InTool, UInteractiveToolPropertySet* InProperties);
+private:
+	/** Get unique string used to identify property set in cache. */
+	static TCHAR const* GetCacheIdentifier();
+};
 
 UENUM()
 enum class ETexturePaintWeightTypes : uint8
@@ -125,8 +139,8 @@ DECLARE_DELEGATE_ThreeParams(FPerTrianglePaintAction, IMeshPaintComponentAdapter
 UCLASS()
 class MESHPAINTINGTOOLSET_API UMeshPaintingSubsystem : public UEngineSubsystem
 {
-
 	GENERATED_BODY()
+
 public:
 	UMeshPaintingSubsystem();
 

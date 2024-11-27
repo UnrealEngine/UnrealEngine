@@ -64,10 +64,12 @@ bool UMeshVertexPaintingTool::IsMeshAdapterSupported(TSharedPtr<IMeshPaintCompon
 void UMeshVertexPaintingTool::Setup()
 {
 	Super::Setup();
-	VertexProperties = Cast<UMeshVertexPaintingToolProperties>(BrushProperties);
+
 	bResultValid = false;
 	bStampPending = false;
-	BrushProperties->RestoreProperties(this);
+
+	FMeshPaintToolSettingHelpers::RestorePropertiesForClassHeirachy(this, BrushProperties);
+	VertexProperties = Cast<UMeshVertexPaintingToolProperties>(BrushProperties);
 
 	// Needed after restoring properties because the brush radius may be an output
 	// property based on selection, so we shouldn't use the last stored value there.
@@ -89,12 +91,15 @@ void UMeshVertexPaintingTool::Shutdown(EToolShutdownType ShutdownType)
 	ApplyForcedLODIndex(-1);
 
 	FinishPainting();
-	BrushProperties->SaveProperties(this);
+	
 	UMeshPaintingSubsystem* MeshPaintingSubsystem = GEngine->GetEngineSubsystem<UMeshPaintingSubsystem>();
 	if (MeshPaintingSubsystem)
 	{
 		MeshPaintingSubsystem->Refresh();
 	}
+
+	FMeshPaintToolSettingHelpers::SavePropertiesForClassHeirachy(this, BrushProperties);
+
 	Super::Shutdown(ShutdownType);
 }
 
