@@ -371,6 +371,24 @@ FReply SInterchangePipelineConfigurationDialog::OnEditTranslatorSettings()
 	return FReply::Handled();
 }
 
+void SInterchangePipelineConfigurationDialog::GatherConflictAndExtraInfo(TArray<FInterchangeConflictInfo>& ConflictInfo, TMap<FString, FString>& ExtraInfo)
+{
+	if (CurrentSelectedPipelineItem.IsValid())
+	{
+		TSharedPtr<FInterchangePipelineItemType> PipelineItem = CurrentSelectedPipelineItem.Pin();
+		if (PipelineItem->ReimportObject)
+		{
+			ConflictInfo = PipelineItem->Pipeline->GetConflictInfos(PipelineItem->ReimportObject, PipelineItem->Container, PipelineItem->SourceData);
+		}
+
+		const UInterchangeSourceNode* SourceNode = UInterchangeSourceNode::GetUniqueInstance(PipelineItem->Container);
+		if (SourceNode)
+		{
+			SourceNode->GetExtraInformation(ExtraInfo);
+		}
+	}
+}
+
 TSharedRef<SBox> SInterchangePipelineConfigurationDialog::SpawnPipelineConfiguration()
 {
 	const ISlateStyle* InterchangeEditorPipelineStyle = FSlateStyleRegistry::FindSlateStyle("InterchangeEditorPipelineStyle");
@@ -1184,6 +1202,8 @@ void SInterchangePipelineConfigurationDialog::Construct(const FArguments& InArgs
 			RefreshCardsViewList();
 		}
 	}
+
+	FInterchangePipelineBaseDetailsCustomization::OnGatherConflictAndExtraInfo.BindRaw(this, &SInterchangePipelineConfigurationDialog::GatherConflictAndExtraInfo);
 }
 
 bool SInterchangePipelineConfigurationDialog::IsPropertyVisible(const FPropertyAndParent& PropertyAndParent) const
@@ -1388,6 +1408,9 @@ void SInterchangePipelineConfigurationDialog::ClosePipelineConfiguration(const E
 		}
 	}
 	OwnerWindow = nullptr;
+
+
+	FInterchangePipelineBaseDetailsCustomization::OnGatherConflictAndExtraInfo.Unbind();
 }
 
 FReply SInterchangePipelineConfigurationDialog::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
@@ -1533,6 +1556,7 @@ void SInterchangePipelineConfigurationDialog::OnPipelineSelectionChanged(TShared
 	{
 		CurrentSelectedPipeline = InItem->Pipeline;
 	}
+	CurrentSelectedPipelineItem = InItem;
 	SetEditPipeline(InItem.Get());
 	
 	if (CurrentSelectedPipeline)

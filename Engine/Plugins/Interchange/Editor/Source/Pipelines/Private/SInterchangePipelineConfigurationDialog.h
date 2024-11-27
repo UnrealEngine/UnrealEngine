@@ -120,6 +120,7 @@ private:
 	void SetEditPipeline(FInterchangePipelineItemType* PipelineItemToEdit);
 	FReply OnEditTranslatorSettings();
 
+	void GatherConflictAndExtraInfo(TArray<FInterchangeConflictInfo>& ConflictInfo, TMap<FString, FString>& ExtraInfo);
 private:
 	TWeakPtr< SWindow > OwnerWindow;
 	double OriginalMinWindowSize = 0.0;
@@ -206,4 +207,5 @@ private:
 
 	FName CurrentStackName = NAME_None;
 	TObjectPtr<UInterchangePipelineBase> CurrentSelectedPipeline = nullptr;
+	TWeakPtr<FInterchangePipelineItemType> CurrentSelectedPipelineItem = nullptr;
 };

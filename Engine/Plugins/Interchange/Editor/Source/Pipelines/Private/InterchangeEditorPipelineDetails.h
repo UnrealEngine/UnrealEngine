@@ -7,6 +7,7 @@
 #include "UObject/WeakObjectPtr.h"
 #include "Templates/SharedPointer.h"
 #include "Types/SlateEnums.h"
+#include "Delegates/DelegateCombinations.h"
 
 class SWidget;
 
@@ -26,6 +27,10 @@ namespace UE
 	}
 }
 
+using FInterchangeConflictInfoArray = TArray<FInterchangeConflictInfo>;
+using FInterchangeExtraInfoMap = TMap<FString, FString>;
+DECLARE_DELEGATE_TwoParams(FOnGatherConflictAndExtraInfo, FInterchangeConflictInfoArray&, FInterchangeExtraInfoMap&);
+
 class FInterchangePipelineBaseDetailsCustomization : public IDetailCustomization
 {
 public:
@@ -42,6 +47,10 @@ public:
 	/** IDetailCustomization interface */
 	virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder) override;
 	/** End IDetailCustomization interface */
+
+
+	static void ReCollectConflictAndExtraInfo();
+	static FOnGatherConflictAndExtraInfo OnGatherConflictAndExtraInfo;
 
 private:
 	struct FInternalPropertyData

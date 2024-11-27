@@ -16,6 +16,8 @@
 
 #define LOCTEXT_NAMESPACE "InterchangeEditorPipelineDetails"
 
+FOnGatherConflictAndExtraInfo FInterchangePipelineBaseDetailsCustomization::OnGatherConflictAndExtraInfo;
+
 FInterchangePipelineBaseDetailsCustomization::FInterchangePipelineBaseDetailsCustomization()
 {
 	InterchangePipeline = nullptr;
@@ -26,6 +28,7 @@ void FInterchangePipelineBaseDetailsCustomization::RefreshCustomDetail()
 {
 	if (CachedDetailBuilder)
 	{
+		ReCollectConflictAndExtraInfo();
 		CachedDetailBuilder->ForceRefreshDetails();
 	}
 }
@@ -828,6 +831,15 @@ void FInterchangePipelineBaseDetailsCustomization::CustomizeDetails(IDetailLayou
 	{
 		AddExtraInformationSection();
 	}
+}
+
+void FInterchangePipelineBaseDetailsCustomization::ReCollectConflictAndExtraInfo()
+{
+	TArray<FInterchangeConflictInfo> ConflictInfo;
+	TMap<FString, FString> ExtraInfo;
+	OnGatherConflictAndExtraInfo.ExecuteIfBound(ConflictInfo, ExtraInfo);
+	SetConflictsInfo(ConflictInfo);
+	SetExtraInformation(ExtraInfo);
 }
 
 FInterchangeBaseNodeDetailsCustomization::FInterchangeBaseNodeDetailsCustomization()
