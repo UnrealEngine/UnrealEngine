@@ -213,22 +213,22 @@ FPackedView CreatePackedView( const FPackedViewParams& Params )
 
 FPackedViewArray* FPackedViewArray::Create(FRDGBuilder& GraphBuilder, const FPackedView& View)
 {
-	FPackedViewArray* ViewArray = GraphBuilder.AllocObject<FPackedViewArray>(1, 1);
+	FPackedViewArray* ViewArray = GraphBuilder.AllocObject<FPackedViewArray>(1);
 	ViewArray->Views.Add(View);
 	return ViewArray;
 }
 
-FPackedViewArray* FPackedViewArray::Create(FRDGBuilder& GraphBuilder, uint32 NumPrimaryViews, uint32 MaxNumMips, ArrayType&& View)
+FPackedViewArray* FPackedViewArray::Create(FRDGBuilder& GraphBuilder, uint32 NumViews, ArrayType&& View)
 {
-	FPackedViewArray* ViewArray = GraphBuilder.AllocObject<FPackedViewArray>(NumPrimaryViews, MaxNumMips);
+	FPackedViewArray* ViewArray = GraphBuilder.AllocObject<FPackedViewArray>(NumViews);
 	ViewArray->Views = Forward<ArrayType&&>(View);
 	checkf(ViewArray->Views.Num() == ViewArray->NumViews, TEXT("Expected View array to have %d elements, but it only has %d"), ViewArray->Views.Num(), ViewArray->NumViews);
 	return ViewArray;
 }
 
-FPackedViewArray* FPackedViewArray::CreateWithSetupTask(FRDGBuilder& GraphBuilder, uint32 NumPrimaryViews, uint32 MaxNumMips, TaskLambdaType&& TaskLambda, UE::Tasks::FPipe* Pipe, bool bExecuteInTask)
+FPackedViewArray* FPackedViewArray::CreateWithSetupTask(FRDGBuilder& GraphBuilder, uint32 NumViews, TaskLambdaType&& TaskLambda, UE::Tasks::FPipe* Pipe, bool bExecuteInTask)
 {
-	FPackedViewArray* ViewArray = GraphBuilder.AllocObject<FPackedViewArray>(NumPrimaryViews, MaxNumMips);
+	FPackedViewArray* ViewArray = GraphBuilder.AllocObject<FPackedViewArray>(NumViews);
 
 	ViewArray->SetupTask = GraphBuilder.AddSetupTask([ViewArray, TaskLambda = MoveTemp(TaskLambda)]
 	{

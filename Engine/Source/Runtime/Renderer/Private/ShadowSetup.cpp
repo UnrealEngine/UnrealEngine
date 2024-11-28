@@ -4292,11 +4292,9 @@ void FSceneRenderer::CreateWholeSceneProjectedShadow(
 					// Create the projected shadow info.
 					FProjectedShadowInfo* ProjectedShadowInfo = Allocator.Create<FProjectedShadowInfo>();
 
-					// Rescale size to fit whole virtual SM but keeping aspect ratio
-					int32 VirtualSizeX = SizeX >= SizeY ? FVirtualShadowMap::VirtualMaxResolutionXY : (FVirtualShadowMap::VirtualMaxResolutionXY * SizeX) / SizeY;
-					int32 VirtualSizeY = SizeY >= SizeX ? FVirtualShadowMap::VirtualMaxResolutionXY : (FVirtualShadowMap::VirtualMaxResolutionXY * SizeY) / SizeX;
-						
-					// Set up projection as per normal
+					int32 VirtualSizeX = FVirtualShadowMap::VirtualMaxResolutionXY;
+					int32 VirtualSizeY = FVirtualShadowMap::VirtualMaxResolutionXY;						
+					
 					ProjectedShadowInfo->SetupWholeSceneProjection(
 						LightSceneInfo,
 						NULL,

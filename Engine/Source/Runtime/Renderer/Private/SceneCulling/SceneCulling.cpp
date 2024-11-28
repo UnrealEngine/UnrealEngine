@@ -103,18 +103,6 @@ DECLARE_LLM_MEMORY_STAT(TEXT("SceneCulling"), STAT_SceneCullingLLM, STATGROUP_LL
 DECLARE_LLM_MEMORY_STAT(TEXT("SceneCulling"), STAT_SceneCullingSummaryLLM, STATGROUP_LLM);
 LLM_DEFINE_TAG(SceneCulling, NAME_None, NAME_None, GET_STATFNAME(STAT_SceneCullingLLM), GET_STATFNAME(STAT_SceneCullingLLM));
 
-static TAutoConsoleVariable<int32> CVarSceneCulling(
-	TEXT("r.SceneCulling"), 
-	1, 
-	TEXT("Enable/Disable scene culling.\n")
-	TEXT("  While enabled, it will only build the instance hierarchy if used by any system - currently that corresponds to Nanite being enabled.\n")
-	TEXT("  Forces a recreate of all render state since (at present) there is only an incremental update path."),
-	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* InVariable)
-	{
-		FGlobalComponentRecreateRenderStateContext Context;
-	}),
-	ECVF_RenderThreadSafe);
-
 static TAutoConsoleVariable<int32> CVarSceneCullingPrecomputed(
 	TEXT("r.SceneCulling.Precomputed"), 
 	0, 
@@ -281,7 +269,7 @@ static TAutoConsoleVariable<int32> CVarSceneCullingLogBuild(
  */
 static bool UseSceneCulling(EShaderPlatform ShaderPlatform)
 {
-	return CVarSceneCulling.GetValueOnAnyThread() != 0 && UseNanite(ShaderPlatform);
+	return UseNanite(ShaderPlatform);
 }
 
 // doesn't exist in the global definitions for some reason
@@ -506,7 +494,7 @@ inline FSceneCulling::FFootprint64 ToLevelRelative(const FSceneCulling::FFootpri
 	return Result;
 };
 
-void FSceneCulling::TestConvexVolume(const FConvexVolume& ViewCullVolume, const FVector3d &WorldToVolumeTranslation, TArray<FCellDraw, SceneRenderingAllocator>& OutCellDraws, uint32 ViewGroupId, uint32 MaxNumViews, uint32& OutNumInstanceGroups)
+void FSceneCulling::TestConvexVolume(const FConvexVolume& ViewCullVolume, const FVector3d &WorldToVolumeTranslation, TArray<FCellDraw, SceneRenderingAllocator>& OutCellDraws, uint32 ViewGroupId, uint32& OutNumInstanceGroups)
 {
 	LLM_SCOPE_BYTAG(SceneCulling);
 
@@ -593,7 +581,7 @@ void FSceneCulling::TestConvexVolume(const FConvexVolume& ViewCullVolume, const 
 	}
 }
 
-void FSceneCulling::TestSphere(const FSphere& Sphere, TArray<FCellDraw, SceneRenderingAllocator>& OutCellDraws, uint32 ViewGroupId, uint32 MaxNumViews, uint32& OutNumInstanceGroups)
+void FSceneCulling::TestSphere(const FSphere& Sphere, TArray<FCellDraw, SceneRenderingAllocator>& OutCellDraws, uint32 ViewGroupId, uint32& OutNumInstanceGroups)
 {
 	LLM_SCOPE_BYTAG(SceneCulling);
 
@@ -703,7 +691,7 @@ void FSceneCulling::TestSphere(const FSphere& Sphere, TArray<FCellDraw, SceneRen
 	}
 }
 
-void FSceneCulling::Test(const FCullingVolume& CullingVolume, TArray<FCellDraw, SceneRenderingAllocator>& OutCellDraws, uint32 ViewGroupId, uint32 MaxNumViews, uint32& OutNumInstanceGroups)
+void FSceneCulling::Test(const FCullingVolume& CullingVolume, TArray<FCellDraw, SceneRenderingAllocator>& OutCellDraws, uint32 ViewGroupId, uint32& OutNumInstanceGroups)
 {
 	LLM_SCOPE_BYTAG(SceneCulling);
 
@@ -717,11 +705,11 @@ void FSceneCulling::Test(const FCullingVolume& CullingVolume, TArray<FCellDraw, 
 
 		if ((LightFootprint.Max - LightFootprint.Min).GetMax() <= int64(SmallFootprintCellSideThreshold))
 		{
-			TestSphere(CullingVolume.Sphere, OutCellDraws, ViewGroupId, MaxNumViews, OutNumInstanceGroups);
+			TestSphere(CullingVolume.Sphere, OutCellDraws, ViewGroupId, OutNumInstanceGroups);
 			return;
 		}
 	}
-	TestConvexVolume(CullingVolume.ConvexVolume, CullingVolume.WorldToVolumeTranslation, OutCellDraws, ViewGroupId, MaxNumViews, OutNumInstanceGroups);
+	TestConvexVolume(CullingVolume.ConvexVolume, CullingVolume.WorldToVolumeTranslation, OutCellDraws, ViewGroupId, OutNumInstanceGroups);
 }
 
 void FSceneCulling::Empty()
@@ -2790,7 +2778,7 @@ FSceneCulling::FSceneCulling(FScene& InScene)
 	, ExplicitChunkBoundsBuffer(16, TEXT("SceneCulling.ExplicitChunkBounds"))
 {
 #if (!(UE_BUILD_SHIPPING || UE_BUILD_TEST))
-	if (CVarSceneCulling.GetValueOnAnyThread() != 0 && !UseNanite(InScene.GetShaderPlatform()))
+	if (!UseNanite(InScene.GetShaderPlatform()))
 	{
 		UE_LOG(LogRenderer, Log, TEXT("SceneCulling instance hierarchy is disabled as UseNanite(%s) returned false, for scene: '%s'."), *LexToString(InScene.GetShaderPlatform()), *Scene.GetFullWorldName());
 	}
@@ -2816,7 +2804,7 @@ FSceneCulling::FUpdater &FSceneCulling::BeginUpdate(FRDGBuilder& GraphBuilder, F
 	check(Updater.Implementation == nullptr);
 
 #if (!(UE_BUILD_SHIPPING || UE_BUILD_TEST))
-	if (bIsEnabled && CVarSceneCulling.GetValueOnAnyThread() != 0 && !UseNanite(Scene.GetShaderPlatform()))
+	if (bIsEnabled && !UseNanite(Scene.GetShaderPlatform()))
 	{
 		UE_LOG(LogRenderer, Log, TEXT("SceneCulling instance hierarchy is disabled as UseNanite(%s) returned false, for scene: '%s'."), *LexToString(Scene.GetShaderPlatform()), *Scene.GetFullWorldName());
 	}

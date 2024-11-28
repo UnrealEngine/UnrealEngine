@@ -2402,12 +2402,10 @@ void FDeferredShadingSceneRenderer::UpdateLumenScene(FRDGBuilder& GraphBuilder, 
 						RDG_EVENT_SCOPE(GraphBuilder, "Nanite::RasterizeLumenCards");
 
 						const uint32 NumPrimaryViews = CardPagesToCreatePackedView.Num();
-						const uint32 MaxNumMips = 1;
 
 						Nanite::FPackedViewArray* NaniteViews = Nanite::FPackedViewArray::CreateWithSetupTask(
 							GraphBuilder,
 							NumPrimaryViews,
-							MaxNumMips,
 							[CardPagesToCreatePackedView = MoveTemp(CardPagesToCreatePackedView), &CardPagesToRender, NumCardPagesToRender, DepthStencilAtlasSize] (Nanite::FPackedViewArray::ArrayType& OutViews)
 						{
 							QUICK_SCOPE_CYCLE_COUNTER(CreateLumenPackedViews);

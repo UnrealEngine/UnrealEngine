@@ -125,9 +125,31 @@ private:
 		float ClipToViewSizeBias = 0.0f;
 	};
 
+	// Generally only one pass, but we collect this to handle exceptional cases
+	struct FNaniteRenderPass
+	{
+		FSceneInstanceCullingQuery *SceneInstanceCullingQuery = nullptr;
+		TArray<FProjectedShadowInfo*, SceneRenderingAllocator> Shadows;
+		uint32 TotalPrimaryViews = 0;
+		uint32 MaxNumMips = 0;
+		Nanite::FPackedViewArray* VirtualShadowMapViews = nullptr;
+	};
+
 	UE::Tasks::FTask RendererSetupTask;
 
 	FVirtualShadowMapProjectionShaderData GetLocalLightProjectionShaderData(float ResolutionLODBiasLocal, const FProjectedShadowInfo* ProjectedShadowInfo, int32 MapIndex) const;
+
+	void CreateNaniteRenderPasses(
+		FRDGBuilder& GraphBuilder,
+		TConstArrayView<FViewInfo> Views,
+		TConstArrayView<FProjectedShadowInfo*> Shadows);
+
+	static void CreateNaniteViewsForPass(
+		FRDGBuilder& GraphBuilder,
+		const FVirtualShadowMapArray& VirtualShadowMapArray,
+		TConstArrayView<FViewInfo> Views,
+		float ShadowsLODScaleFactor,
+		FNaniteRenderPass& InOutRenderPass);
 
 	struct FLocalLightShadowFrameSetup
 	{
@@ -153,9 +175,9 @@ private:
 	FShadowScene& ShadowScene;
 	FVirtualShadowMapArray& VirtualShadowMapArray;
 
+	TArray<FNaniteRenderPass, SceneRenderingAllocator> NaniteRenderPasses;
+
 	FNaniteVisibilityQuery* NaniteVisibilityQuery = nullptr;
-	Nanite::FPackedViewArray* VirtualShadowMapViews = nullptr;
-	FSceneInstanceCullingQuery *SceneInstanceCullingQuery = nullptr;
 	TArray<FViewData, SceneRenderingAllocator> ViewDatas;
 
 	// One pass projection stuff. Set up in RenderVitualShadowMapProjectionMaskBits

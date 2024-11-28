@@ -100,10 +100,19 @@ public:
 	UE::Tasks::FTask GetAsyncTaskHandle() const { return AsyncTaskHandle; }
 
 	FSceneCullingRenderer& GetSceneCullingRenderer() { return SceneCullingRenderer; }
+	
+	TConstArrayView<FViewDrawGroup> GetViewDrawGroups() const
+	{
+		return ViewDrawGroups;
+	}
+
 private:
 	void ComputeResult();
 
 	FSceneCullingRenderer& SceneCullingRenderer;
+
+	using FViewDrawGroups = TArray<FViewDrawGroup, SceneRenderingAllocator>;
+	FViewDrawGroups ViewDrawGroups;
 
 	struct FCullingJob
 	{
@@ -124,10 +133,8 @@ class FSceneInstanceCullResult
 {
 public:
 	using FCellDraws = TArray<FCellDraw, SceneRenderingAllocator>;
-	using FViewDrawGroups = TArray<FViewDrawGroup, SceneRenderingAllocator>;
 	// The list of cell/view-group pairs to feed to rendering
 	FCellDraws CellDraws;
-	FViewDrawGroups ViewDrawGroups;
 	uint32 NumInstanceGroups = 0;
 	int32 MaxOccludedCellDraws = 0;
 	FSceneCullingRenderer* SceneCullingRenderer = nullptr;

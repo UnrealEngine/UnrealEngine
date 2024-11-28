@@ -176,13 +176,25 @@ public:
 	IRenderer() = default;
 	virtual ~IRenderer() = default;
 
+	// NOTE: NumViews is not used if InViewDrawRanges is provided; can be set to 0
+	virtual void DrawGeometry(
+		FNaniteRasterPipelines& RasterPipelines,
+		const FNaniteVisibilityQuery* VisibilityQuery,
+		FRDGBufferRef ViewsBuffer,
+		FRDGBufferRef InViewDrawRanges,
+		int32 NumViews,
+		FSceneInstanceCullingQuery* OptionalSceneInstanceCullingQuery,
+		const TConstArrayView<FInstanceDraw>* OptionalInstanceDraws) = 0;
+
+	/**
+	* Draw scene geometry with a CPU-provided view array
+	*/
 	virtual void DrawGeometry(
 		FNaniteRasterPipelines& RasterPipelines,
 		const FNaniteVisibilityQuery* VisibilityQuery,
 		const FPackedViewArray& ViewArray,
 		FSceneInstanceCullingQuery* OptionalSceneInstanceCullingQuery,
 		const TConstArrayView<FInstanceDraw>* OptionalInstanceDraws) = 0;
-
 
 	/**
 	 * Draw scene geometry by brute-force culling against all instances in the scene.

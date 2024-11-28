@@ -79,13 +79,6 @@ static TAutoConsoleVariable<int32> CVarNaniteAsyncRasterizeLumenMeshCards(
 	ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<int32> CVarNaniteCullInstanceHierarchy(
-	TEXT("r.Nanite.UseSceneInstanceHierarchy"),
-	1,
-	TEXT("Control Nanite use of the scene instance culling hierarchy. Has no effect unless  r.SceneCulling is also enabled."),
-	ECVF_RenderThreadSafe
-);
-
 static TAutoConsoleVariable<int32> CVarNaniteComputeRasterization(
 	TEXT("r.Nanite.ComputeRasterization"),
 	1,
@@ -582,7 +575,6 @@ BEGIN_SHADER_PARAMETER_STRUCT( FCullingParameters, )
 	SHADER_PARAMETER( uint32,		RenderFlags )
 	SHADER_PARAMETER( uint32,		DebugFlags )
 	SHADER_PARAMETER( uint32,		NumViews )
-	SHADER_PARAMETER( uint32,		NumPrimaryViews )
 
 	SHADER_PARAMETER( FVector2f,	HZBSize )
 
@@ -591,8 +583,6 @@ BEGIN_SHADER_PARAMETER_STRUCT( FCullingParameters, )
 	SHADER_PARAMETER_SAMPLER( SamplerState,		HZBSampler )
 	
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer< FPackedView >, InViews)
-	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer< FCompactedViewInfo >, CompactedViewInfo)
-	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer< uint32 >, CompactedViewsAllocation)
 END_SHADER_PARAMETER_STRUCT()
 
 BEGIN_SHADER_PARAMETER_STRUCT( FVirtualTargetParameters, )
@@ -903,95 +893,6 @@ class FInstanceCull_CS : public FNaniteGlobalShader
 };
 IMPLEMENT_GLOBAL_SHADER(FInstanceCull_CS, "/Engine/Private/Nanite/NaniteInstanceCulling.usf", "InstanceCull", SF_Compute);
 
-
-class FCompactViewsVSM_CS : public FNaniteGlobalShader
-{
-	DECLARE_GLOBAL_SHADER(FCompactViewsVSM_CS);
-	SHADER_USE_PARAMETER_STRUCT(FCompactViewsVSM_CS, FNaniteGlobalShader);
-
-	class FViewRangeInputDim : SHADER_PERMUTATION_BOOL("INPUT_VIEW_RANGES");
-	class FDebugFlagsDim : SHADER_PERMUTATION_BOOL( "DEBUG_FLAGS" );
-	using FPermutationDomain = TShaderPermutationDomain<FViewRangeInputDim, FDebugFlagsDim>;
-
-	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
-	{
-		FNaniteGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
-		FVirtualShadowMapArray::SetShaderDefines(OutEnvironment);
-
-		OutEnvironment.SetDefine(TEXT("NANITE_MULTI_VIEW"), 1);
-		OutEnvironment.SetDefine(TEXT("CULLING_PASS"), CULLING_PASS_NO_OCCLUSION);
-		OutEnvironment.SetDefine(TEXT("DEPTH_ONLY"), 1);
-	}
-
-	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER_STRUCT_INCLUDE(FCullingParameters, CullingParameters)
-
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer< FPackedNaniteView >, CompactedViewsOut)
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer< FCompactedViewInfo >, CompactedViewInfoOut)
-
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer< FViewDrawGroup >, InOutViewDrawRanges)
-		SHADER_PARAMETER(uint32, NumViewRanges)
-
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer< uint >, CompactedViewsAllocationOut)
-		SHADER_PARAMETER_STRUCT_INCLUDE(FVirtualTargetParameters, VirtualShadowMap)
-
-		SHADER_PARAMETER_RDG_BUFFER_UAV( RWStructuredBuffer<FNaniteStats>, OutStatsBuffer)
-	END_SHADER_PARAMETER_STRUCT()
-};
-IMPLEMENT_GLOBAL_SHADER(FCompactViewsVSM_CS, "/Engine/Private/Nanite/NaniteInstanceCulling.usf", "CompactViewsVSM_CS", SF_Compute);
-
-
-class FInstanceCullVSM_CS : public FNaniteGlobalShader
-{
-	DECLARE_GLOBAL_SHADER( FInstanceCullVSM_CS );
-	SHADER_USE_PARAMETER_STRUCT( FInstanceCullVSM_CS, FNaniteGlobalShader);
-
-	class FPrimitiveFilterDim : SHADER_PERMUTATION_BOOL("PRIMITIVE_FILTER");
-	class FDebugFlagsDim : SHADER_PERMUTATION_BOOL( "DEBUG_FLAGS" );
-	class FCullingPassDim : SHADER_PERMUTATION_SPARSE_INT("CULLING_PASS", CULLING_PASS_NO_OCCLUSION, CULLING_PASS_OCCLUSION_MAIN);
-
-	using FPermutationDomain = TShaderPermutationDomain<FPrimitiveFilterDim, FDebugFlagsDim, FCullingPassDim>;
-
-	static void ModifyCompilationEnvironment( const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment )
-	{
-		FNaniteGlobalShader::ModifyCompilationEnvironment( Parameters, OutEnvironment );
-
-		FVirtualShadowMapArray::SetShaderDefines( OutEnvironment );
-
-		OutEnvironment.SetDefine( TEXT("NANITE_MULTI_VIEW"), 1 );
-		OutEnvironment.SetDefine( TEXT("DEPTH_ONLY"), 1 );
-		OutEnvironment.SetDefine( TEXT("VIRTUAL_TEXTURE_TARGET"), 1 );
-	}
-
-	static EShaderPermutationPrecacheRequest ShouldPrecachePermutation(const FGlobalShaderPermutationParameters& Parameters)
-	{
-		// Precache disabled due to AMD driver bug - is this still correct?
-		return EShaderPermutationPrecacheRequest::NotPrecached;
-	}
-
-	BEGIN_SHADER_PARAMETER_STRUCT( FParameters, )
-		SHADER_PARAMETER( uint32, NumInstances )
-		SHADER_PARAMETER( uint32, MaxNodes )
-		
-		SHADER_PARAMETER_STRUCT_INCLUDE( FCullingParameters, CullingParameters )
-		SHADER_PARAMETER_RDG_UNIFORM_BUFFER( FSceneUniformParameters, Scene )
-
-		SHADER_PARAMETER_RDG_BUFFER_UAV( RWByteAddressBuffer, OutMainAndPostNodesAndClusterBatches )
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer< FInstanceDraw >, OutOccludedInstances)
-
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer< FQueueState >, OutQueueState)
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer< uint >, OutOccludedInstancesArgs)
-		SHADER_PARAMETER_RDG_BUFFER_UAV( RWStructuredBuffer<FNaniteStats>, OutStatsBuffer )
-
-		SHADER_PARAMETER_RDG_BUFFER_SRV( StructuredBuffer< FInstanceDraw >, InOccludedInstances )
-		SHADER_PARAMETER_RDG_BUFFER_SRV( StructuredBuffer< uint >, InPrimitiveFilterBuffer )
-
-		RDG_BUFFER_ACCESS(IndirectArgs, ERHIAccess::IndirectArgs)
-
-		SHADER_PARAMETER_STRUCT_INCLUDE( FVirtualTargetParameters, VirtualShadowMap )
-	END_SHADER_PARAMETER_STRUCT()
-};
-IMPLEMENT_GLOBAL_SHADER( FInstanceCullVSM_CS, "/Engine/Private/Nanite/NaniteInstanceCulling.usf", "InstanceCullVSM", SF_Compute );
 
 BEGIN_SHADER_PARAMETER_STRUCT(FNodeAndClusterCullSharedParameters, )
 	SHADER_PARAMETER_STRUCT_INCLUDE(FCullingParameters, CullingParameters)
@@ -2986,7 +2887,7 @@ public:
 			NumCellsPo2 = FMath::RoundUpToPowerOfTwo(SceneInstanceCullResult->MaxOccludedCellDraws);
 			check(SceneInstanceCullResult->NumInstanceGroups >= 0 && SceneInstanceCullResult->NumInstanceGroups < 4 * 1024 * 1024);
 			MaxInstanceWorkGroups = FMath::RoundUpToPowerOfTwo(SceneInstanceCullResult->NumInstanceGroups);
-			NumViewDrawRanges = SceneInstanceCullResult->ViewDrawGroups.Num();
+			NumViewDrawRanges = SceneInstanceCullingQuery->GetViewDrawGroups().Num();
 			NumCellDraws = SceneInstanceCullResult->CellDraws.Num();
 		}
 
@@ -3000,7 +2901,7 @@ public:
 	};
 	FDeferredSetupContext *DeferredSetupContext = nullptr;
 
-	void Init(FRDGBuilder& GraphBuilder, bool bInIsEnabled, bool bTwoPassOcclusion, const FGlobalShaderMap* ShaderMap, FSceneInstanceCullingQuery* SceneInstanceCullingQuery);
+	void Init(FRDGBuilder& GraphBuilder, bool bInIsEnabled, bool bTwoPassOcclusion, const FGlobalShaderMap* ShaderMap, FSceneInstanceCullingQuery* SceneInstanceCullingQuery, FRDGBufferRef InViewDrawRanges);
 	FInstanceWorkGroupParameters DispatchCullingPass(FRDGBuilder& GraphBuilder, uint32 CullingPass, const FRenderer& Renderer);
 };
 
@@ -3496,6 +3397,7 @@ private:
 	uint32			RenderFlags			= 0;
 	uint32			DebugFlags			= 0;
 	uint32			NumInstancesPreCull;
+	bool			bMultiView			= false;
 
 	TRefCountPtr<IPooledRenderTarget> PrevHZB; // If non-null, HZB culling is enabled
 	FIntRect		HZBBuildViewRect;
@@ -3561,11 +3463,10 @@ private:
 		FRDGBufferRef NextIndirectArgs,
 		uint32 NodeLevel,
 		uint32 CullingPass,
-		uint32 CullingType,
-		bool bMultiView
+		uint32 CullingType
 	);
-	void		AddPass_NodeAndClusterCull( uint32 CullingPass, bool bMultiView );
-	void		AddPass_InstanceHierarchyAndClusterCull( const FPackedViewArray& ViewArray, uint32 CullingPass );
+	void		AddPass_NodeAndClusterCull( uint32 CullingPass );
+	void		AddPass_InstanceHierarchyAndClusterCull( uint32 CullingPass );
 	
 	FBinningData	AddPass_Binning(
 		const FDispatchContext& DispatchContext,
@@ -3580,7 +3481,6 @@ private:
 
 	FBinningData	AddPass_Rasterize(
 		const FDispatchContext& DispatchContext,
-		const FPackedViewArray& ViewArray,
 		FRDGBufferRef IndirectArgs,
 		FRDGBufferRef VisiblePatches,
 		FRDGBufferRef VisiblePatchesArgs,
@@ -3590,7 +3490,6 @@ private:
 
 	void			AddPass_PatchSplit(
 		const FDispatchContext& DispatchContext,
-		const FPackedViewArray& ViewArray,
 		const FGlobalWorkQueueParameters& SplitWorkQueue,
 		const FGlobalWorkQueueParameters& OccludedPatches,
 		FRDGBufferRef VisiblePatches,
@@ -3598,22 +3497,25 @@ private:
 		uint32 CullingPass,
 		ERDGPassFlags PassFlags);
 
-	void			DrawGeometryMultiPass(
+	virtual void	DrawGeometry(
 		FNaniteRasterPipelines& RasterPipelines,
 		const FNaniteVisibilityQuery* VisibilityQuery,
-		const FPackedViewArray& ViewArray,
+		FRDGBufferRef ViewsArray,
+		FRDGBufferRef InViewDrawRanges,
+		int32 NumViews,
+		FSceneInstanceCullingQuery* SceneInstanceCullingQuery,
 		const TConstArrayView<FInstanceDraw>* OptionalInstanceDraws );
 
-	void			DrawGeometry(
+	virtual void	DrawGeometry(
 		FNaniteRasterPipelines& RasterPipelines,
 		const FNaniteVisibilityQuery* VisibilityQuery,
 		const FPackedViewArray& ViewArray,
-		FSceneInstanceCullingQuery* SceneInstanceCullingQuery,
+		FSceneInstanceCullingQuery* OptionalSceneInstanceCullingQuery,
 		const TConstArrayView<FInstanceDraw>* OptionalInstanceDraws );
 
 	void			ExtractStats( const FBinningData& MainPassBinning, const FBinningData& PostPassBinning );
 	void			FeedbackStatus();
-	void			ExtractResults( FRasterResults& RasterResults );
+	virtual void	ExtractResults( FRasterResults& RasterResults );
 	
 	inline bool IsUsingVirtualShadowMap() const { return VirtualShadowMapArray != nullptr; }
 
@@ -4005,8 +3907,7 @@ void FRenderer::AddPass_NodeAndClusterCull(
 	FRDGBufferRef NextIndirectArgs,
 	uint32 NodeLevel,
 	uint32 CullingPass,
-	uint32 CullingType,
-	bool bMultiView
+	uint32 CullingType
 	)
 {
 	FNodeAndClusterCull_CS::FParameters* PassParameters = GraphBuilder.AllocParameters< FNodeAndClusterCull_CS::FParameters >();
@@ -4056,7 +3957,7 @@ void FRenderer::AddPass_NodeAndClusterCull(
 	}
 }
 
-void FRenderer::AddPass_NodeAndClusterCull( uint32 CullingPass, bool bMultiView )
+void FRenderer::AddPass_NodeAndClusterCull( uint32 CullingPass )
 {
 	FNodeAndClusterCullSharedParameters SharedParameters;
 	SharedParameters.Scene = SceneUniformBuffer;
@@ -4117,8 +4018,7 @@ void FRenderer::AddPass_NodeAndClusterCull( uint32 CullingPass, bool bMultiView 
 			nullptr,
 			0u,
 			CullingPass,
-			NANITE_CULLING_TYPE_PERSISTENT_NODES_AND_CLUSTERS,
-			bMultiView);
+			NANITE_CULLING_TYPE_PERSISTENT_NODES_AND_CLUSTERS);
 	}
 	else
 	{
@@ -4141,8 +4041,7 @@ void FRenderer::AddPass_NodeAndClusterCull( uint32 CullingPass, bool bMultiView 
 				(NodeLevel & 1) ? NodeCullArgs0 : NodeCullArgs1,
 				NodeLevel,
 				CullingPass,
-				NANITE_CULLING_TYPE_NODES,
-				bMultiView);
+				NANITE_CULLING_TYPE_NODES);
 		}
 
 		FRDGBufferRef ClusterCullArgs = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc(3), TEXT("Nanite.ClusterCullArgs"));
@@ -4155,18 +4054,15 @@ void FRenderer::AddPass_NodeAndClusterCull( uint32 CullingPass, bool bMultiView 
 			nullptr,
 			0,
 			CullingPass,
-			NANITE_CULLING_TYPE_CLUSTERS,
-			bMultiView);
+			NANITE_CULLING_TYPE_CLUSTERS);
 	}
 }
 
-void FRenderer::AddPass_InstanceHierarchyAndClusterCull( const FPackedViewArray& ViewArray, uint32 CullingPass )
+void FRenderer::AddPass_InstanceHierarchyAndClusterCull( uint32 CullingPass )
 {
 	LLM_SCOPE_BYTAG(Nanite);
 
 	checkf(GRHIPersistentThreadGroupCount > 0, TEXT("GRHIPersistentThreadGroupCount must be configured correctly in the RHI."));
-
-	const bool bMultiView = ViewArray.NumViews > 1 || IsUsingVirtualShadowMap();
 
 	FRDGBufferRef Dummy = GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, 8);
 
@@ -4177,58 +4073,6 @@ void FRenderer::AddPass_InstanceHierarchyAndClusterCull( const FPackedViewArray&
 		InstanceWorkGroupParameters = InstanceHierarchyDriver.DispatchCullingPass(GraphBuilder, CullingPass, *this);
 	}
 
-	// Run the common path. If InstanceHierarchyArgs, ignore special VSM pass (TODO: remove)
-	if (IsUsingVirtualShadowMap() && (CullingPass != CULLING_PASS_OCCLUSION_POST) && !InstanceHierarchyDriver.IsEnabled())
-	{
-		FInstanceCullVSM_CS::FParameters* PassParameters = GraphBuilder.AllocParameters< FInstanceCullVSM_CS::FParameters >();
-
-		PassParameters->NumInstances						= NumInstancesPreCull;
-		PassParameters->MaxNodes							= Nanite::FGlobalResources::GetMaxNodes();
-		
-		PassParameters->Scene = SceneUniformBuffer;
-		PassParameters->CullingParameters = CullingParameters;
-
-		PassParameters->VirtualShadowMap = VirtualTargetParameters;		
-		
-		PassParameters->OutQueueState						= GraphBuilder.CreateUAV( QueueState );
-
-		if (StatsBuffer)
-		{
-			PassParameters->OutStatsBuffer					= GraphBuilder.CreateUAV(StatsBuffer);
-		}
-
-		if (PrimitiveFilterBuffer)
-		{
-			PassParameters->InPrimitiveFilterBuffer			= GraphBuilder.CreateSRV(PrimitiveFilterBuffer);
-		}
-
-		check( InstanceDrawsBuffer == nullptr );
-		PassParameters->OutMainAndPostNodesAndClusterBatches = GraphBuilder.CreateUAV( MainAndPostNodesAndClusterBatchesBuffer );
-		
-		if (CullingPass == CULLING_PASS_OCCLUSION_MAIN)
-		{
-			PassParameters->OutOccludedInstances		= GraphBuilder.CreateUAV(OccludedInstances);
-			PassParameters->OutOccludedInstancesArgs	= GraphBuilder.CreateUAV(OccludedInstancesArgs);
-		}
-
-		check(ViewsBuffer);
-
-		FInstanceCullVSM_CS::FPermutationDomain PermutationVector;
-		PermutationVector.Set<FInstanceCullVSM_CS::FPrimitiveFilterDim>(PrimitiveFilterBuffer != nullptr);
-		PermutationVector.Set<FInstanceCullVSM_CS::FDebugFlagsDim>(IsDebuggingEnabled());
-		PermutationVector.Set<FInstanceCullVSM_CS::FCullingPassDim>(CullingPass);
-
-		auto ComputeShader = SharedContext.ShaderMap->GetShader<FInstanceCullVSM_CS>(PermutationVector);
-
-		FComputeShaderUtils::AddPass(
-			GraphBuilder,
-			RDG_EVENT_NAME( "InstanceCullVSM" ),
-			ComputeShader,
-			PassParameters,
-			FComputeShaderUtils::GetGroupCountWrapped(NumInstancesPreCull, 64)
-		);
-	}
-	else
 	{
 		auto DispatchInstanceCullPass = [&](const FInstanceWorkGroupParameters &InstanceWorkGroupParameters)
 		{
@@ -4280,8 +4124,8 @@ void FRenderer::AddPass_InstanceHierarchyAndClusterCull( const FPackedViewArray&
 			}
 
 			check(ViewsBuffer);
-			const bool bUseExpplicitListCullingPass = InstanceDrawsBuffer != nullptr;
-			const uint32 InstanceCullingPass = bUseExpplicitListCullingPass ? CULLING_PASS_EXPLICIT_LIST : CullingPass;
+			const bool bUseExplicitListCullingPass = InstanceDrawsBuffer != nullptr;
+			const uint32 InstanceCullingPass = bUseExplicitListCullingPass ? CULLING_PASS_EXPLICIT_LIST : CullingPass;
 			FInstanceCull_CS::FPermutationDomain PermutationVector;
 			PermutationVector.Set<FInstanceCull_CS::FCullingPassDim>(InstanceCullingPass);
 			PermutationVector.Set<FInstanceCull_CS::FMultiViewDim>(bMultiView);
@@ -4289,10 +4133,12 @@ void FRenderer::AddPass_InstanceHierarchyAndClusterCull( const FPackedViewArray&
 			PermutationVector.Set<FInstanceCull_CS::FDebugFlagsDim>(IsDebuggingEnabled());
 			PermutationVector.Set<FInstanceCull_CS::FDepthOnlyDim>(RasterContext.RasterMode == EOutputBufferMode::DepthOnly);
 			// Make sure these permutations are orthogonally enabled WRT CULLING_PASS_EXPLICIT_LIST as they can never co-exist
-			check(!(IsUsingVirtualShadowMap() && bUseExpplicitListCullingPass));
-			check(!(IsValid(InstanceWorkGroupParameters) && bUseExpplicitListCullingPass));
-			PermutationVector.Set<FInstanceCull_CS::FVirtualTextureTargetDim>(IsUsingVirtualShadowMap() && !bUseExpplicitListCullingPass);
-			PermutationVector.Set<FInstanceCull_CS::FUseGroupWorkBufferDim>(IsValid(InstanceWorkGroupParameters) && !bUseExpplicitListCullingPass);
+			check(!(IsUsingVirtualShadowMap() && bUseExplicitListCullingPass));
+			check(!(IsValid(InstanceWorkGroupParameters) && bUseExplicitListCullingPass));
+			PermutationVector.Set<FInstanceCull_CS::FVirtualTextureTargetDim>(IsUsingVirtualShadowMap() && !bUseExplicitListCullingPass);
+			PermutationVector.Set<FInstanceCull_CS::FUseGroupWorkBufferDim>(IsValid(InstanceWorkGroupParameters) && !bUseExplicitListCullingPass);
+
+			bool bGroupWorkBuffer = IsValid(InstanceWorkGroupParameters) && !bUseExplicitListCullingPass;
 
 			auto ComputeShader = SharedContext.ShaderMap->GetShader<FInstanceCull_CS>(PermutationVector);
 			if (IsValid(InstanceWorkGroupParameters))
@@ -4334,7 +4180,7 @@ void FRenderer::AddPass_InstanceHierarchyAndClusterCull( const FPackedViewArray&
 		DispatchInstanceCullPass(InstanceWorkGroupParameters);
 	}
 
-	AddPass_NodeAndClusterCull( CullingPass, bMultiView );
+	AddPass_NodeAndClusterCull( CullingPass );
 
 	{
 		FCalculateSafeRasterizerArgs_CS::FParameters* PassParameters = GraphBuilder.AllocParameters< FCalculateSafeRasterizerArgs_CS::FParameters >();
@@ -5347,7 +5193,6 @@ void FRenderer::PrepareRasterizerPasses(
 
 FBinningData FRenderer::AddPass_Rasterize(
 	const FDispatchContext& DispatchContext,
-	const FPackedViewArray& ViewArray,
 	FRDGBufferRef IndirectArgs,
 	FRDGBufferRef VisiblePatches,
 	FRDGBufferRef VisiblePatchesArgs,
@@ -5556,7 +5401,6 @@ FBinningData FRenderer::AddPass_Rasterize(
 
 		AddPass_PatchSplit(
 			DispatchContext,
-			ViewArray,
 			SplitWorkQueue,
 			OccludedPatches,
 			VisiblePatches,
@@ -5617,7 +5461,6 @@ END_SHADER_PARAMETER_STRUCT()
 
 void FRenderer::AddPass_PatchSplit(
 	const FDispatchContext& DispatchContext,
-	const FPackedViewArray& ViewArray,
 	const FGlobalWorkQueueParameters& SplitWorkQueue,
 	const FGlobalWorkQueueParameters& OccludedPatches,
 	FRDGBufferRef VisiblePatches,
@@ -5683,7 +5526,7 @@ void FRenderer::AddPass_PatchSplit(
 
 		FPatchSplitCS::FPermutationDomain PermutationVector;
 		PermutationVector.Set< FPatchSplitCS::FCullingPassDim >( CullingPass );
-		PermutationVector.Set< FPatchSplitCS::FMultiViewDim >( ViewArray.NumViews > 1 || VirtualShadowMapArray != nullptr );
+		PermutationVector.Set< FPatchSplitCS::FMultiViewDim >( bMultiView );
 		PermutationVector.Set< FPatchSplitCS::FVirtualTextureTargetDim >( VirtualShadowMapArray != nullptr );
 		PermutationVector.Set< FPatchSplitCS::FSplineDeformDim >( NaniteSplineMeshesSupported() );
 		PermutationVector.Set< FPatchSplitCS::FSkinningDim >( NaniteSkinnedMeshesSupported() );
@@ -5978,124 +5821,77 @@ static FRDGBufferRef CreateBufferOnce( FRDGBuilder& GraphBuilder, TRefCountPtr<F
 		} );
 }
 
-// Render a large number of views by splitting them into multiple passes. This is only supported for depth-only rendering.
-// Visibility buffer rendering requires that view references are uniquely decodable.
-void FRenderer::DrawGeometryMultiPass(
+// Helper to upload CPU view array
+void FRenderer::DrawGeometry(
 	FNaniteRasterPipelines& RasterPipelines,
 	const FNaniteVisibilityQuery* VisibilityQuery,
 	const FPackedViewArray& ViewArray,
-	const TConstArrayView<FInstanceDraw>* OptionalInstanceDraws
-)
+	FSceneInstanceCullingQuery* OptionalSceneInstanceCullingQuery,
+	const TConstArrayView<FInstanceDraw>* OptionalInstanceDraws)
 {
-	RDG_EVENT_SCOPE(GraphBuilder, "Nanite::DrawGeometryMultiPass");
+	check(ViewArray.NumViews > 0);
 
-	check(RasterContext.RasterMode == EOutputBufferMode::DepthOnly);
-
-	// This will sync the setup task.
-	TConstArrayView<FPackedView> Views = ViewArray.GetViews();
-
-	uint32 NextPrimaryViewIndex = 0;
-	while (NextPrimaryViewIndex < ViewArray.NumPrimaryViews)
+	if (ViewArray.NumViews > NANITE_MAX_VIEWS_PER_CULL_RASTERIZE_PASS)
 	{
-		// Fit as many views as possible into the next range
-		int32 RangeStartPrimaryView = NextPrimaryViewIndex;
-		int32 RangeNumViews = 0;
-		int32 RangeMaxMip = 0;
-		while (NextPrimaryViewIndex < ViewArray.NumPrimaryViews)
-		{
-			const Nanite::FPackedView& PrimaryView = Views[NextPrimaryViewIndex];
-			const int32 NumMips = PrimaryView.TargetLayerIdX_AndMipLevelY_AndNumMipLevelsZ.Z;
-
-			// Can we include the next primary view and its mips?
-			int32 NextRangeNumViews = FMath::Max(RangeMaxMip, NumMips) * (NextPrimaryViewIndex - RangeStartPrimaryView + 1);
-			if (NextRangeNumViews > NANITE_MAX_VIEWS_PER_CULL_RASTERIZE_PASS)
-				break;
-
-			RangeNumViews = NextRangeNumViews;
-			NextPrimaryViewIndex++;
-			RangeMaxMip = FMath::Max(RangeMaxMip, NumMips);
-		}
-
-		// Construct new view range
-		const uint32 RangeNumPrimaryViews = NextPrimaryViewIndex - RangeStartPrimaryView;
-
-		FPackedViewArray* RangeViews = nullptr;
-
-		{
-			FPackedViewArray::ArrayType RangeViewsArray;
-			RangeViewsArray.SetNum(RangeNumViews);
-
-			for (uint32 ViewIndex = 0; ViewIndex < RangeNumPrimaryViews; ++ViewIndex)
-			{
-				const Nanite::FPackedView& PrimaryView = Views[RangeStartPrimaryView + ViewIndex];
-				const int32 NumMips = PrimaryView.TargetLayerIdX_AndMipLevelY_AndNumMipLevelsZ.Z;
-
-				for (int32 MipIndex = 0; MipIndex < NumMips; ++MipIndex)
-				{
-					RangeViewsArray[MipIndex * RangeNumPrimaryViews + ViewIndex] = Views[MipIndex * ViewArray.NumPrimaryViews + (RangeStartPrimaryView + ViewIndex)];
-				}
-			}
-
-			RangeViews = FPackedViewArray::Create(GraphBuilder, RangeNumPrimaryViews, RangeMaxMip, MoveTemp(RangeViewsArray));
-		}
-
-		DrawGeometry(
-			RasterPipelines,
-			VisibilityQuery,
-			*RangeViews,
-			nullptr,
-			OptionalInstanceDraws
-		);
+		UE_LOG(LogRenderer, Warning, TEXT("Nanite view overflow detected: %d / %d."), ViewArray.NumViews, NANITE_MAX_VIEWS_PER_CULL_RASTERIZE_PASS);
 	}
+
+	const uint32 ViewsBufferElements = FMath::RoundUpToPowerOfTwo(ViewArray.NumViews);
+	FRDGBufferRef ViewsBufferUpload = CreateStructuredBuffer(
+		GraphBuilder,
+		TEXT("Nanite.Views"),
+		sizeof(FPackedView),
+		[ViewsBufferElements] { return ViewsBufferElements; },
+		[&ViewArray] { return ViewArray.GetViews().GetData(); },
+		[&ViewArray] { return ViewArray.GetViews().Num() * sizeof(FPackedView); }
+	);
+
+	FRDGBufferRef ViewDrawRanges = nullptr;
+	if (OptionalSceneInstanceCullingQuery)
+	{
+		ViewDrawRanges = CreateStructuredBuffer(
+			GraphBuilder,
+			TEXT("Nanite.ViewDrawRanges"),
+			OptionalSceneInstanceCullingQuery->GetViewDrawGroups());
+	}
+
+	DrawGeometry(RasterPipelines,
+		VisibilityQuery,
+		ViewsBufferUpload,
+		ViewDrawRanges,
+		ViewArray.NumViews,
+		OptionalSceneInstanceCullingQuery,
+		OptionalInstanceDraws);
 }
 
 void FRenderer::DrawGeometry(
 	FNaniteRasterPipelines& RasterPipelines,
 	const FNaniteVisibilityQuery* VisibilityQuery,
-	const FPackedViewArray& ViewArray,
+	FRDGBufferRef InViewsBuffer,
+	FRDGBufferRef InViewDrawRanges,
+	int32 NumViews,
 	FSceneInstanceCullingQuery* SceneInstanceCullingQuery,
 	const TConstArrayView<FInstanceDraw>* OptionalInstanceDraws
 )
 {
 	LLM_SCOPE_BYTAG(Nanite);
-
-	const bool bTessellationEnabled = UseNaniteTessellation() && (RenderFlags & NANITE_RENDER_FLAG_DISABLE_PROGRAMMABLE) == 0u;
-	
-	// Split rasterization into multiple passes if there are too many views. Only possible for depth-only rendering.
-	if (ViewArray.NumViews > NANITE_MAX_VIEWS_PER_CULL_RASTERIZE_PASS)
-	{
-		check(RasterContext.RasterMode == EOutputBufferMode::DepthOnly);
-		DrawGeometryMultiPass(
-			RasterPipelines,
-			VisibilityQuery,
-			ViewArray,
-			OptionalInstanceDraws
-		);
-		return;
-	}
-
+		
 	RDG_EVENT_SCOPE(GraphBuilder, "Nanite::DrawGeometry");
+
+	// Use multiview path unless we know for sure it's a single CPU-provided view
+	bMultiView = InViewDrawRanges || (NumViews != 1);
 
 	check(!Nanite::GStreamingManager.IsAsyncUpdateInProgress());
 	// It is not possible to drive rendering from both an explicit list and instance culling at the same time.
 	check(!(SceneInstanceCullingQuery != nullptr && OptionalInstanceDraws != nullptr));
 	// Calling CullRasterize more than once is illegal unless bSupportsMultiplePasses is enabled.
 	check(DrawPassIndex == 0 || Configuration.bSupportsMultiplePasses);
+	// VSMs should always be using the multiview path
+	check(!IsUsingVirtualShadowMap() || bMultiView);
 
-	//check(Views.Num() == 1 || !PrevHZB);	// HZB not supported with multi-view, yet
-	ensure(ViewArray.NumViews > 0 && ViewArray.NumViews <= NANITE_MAX_VIEWS_PER_CULL_RASTERIZE_PASS);
+	const bool bTessellationEnabled = UseNaniteTessellation() && (RenderFlags & NANITE_RENDER_FLAG_DISABLE_PROGRAMMABLE) == 0u;
 
-	{
-		const uint32 ViewsBufferElements = FMath::RoundUpToPowerOfTwo(ViewArray.NumViews);
-		ViewsBuffer = CreateStructuredBuffer(
-			GraphBuilder,
-			TEXT("Nanite.Views"),
-			sizeof(FPackedView),
-			[ViewsBufferElements] { return ViewsBufferElements; },
-			[&ViewArray] { return ViewArray.GetViews().GetData(); },
-			[&ViewArray] { return ViewArray.GetViews().Num() * sizeof(FPackedView); }
-		);
-	}
+	ViewsBuffer = InViewsBuffer;
 
 	if (OptionalInstanceDraws)
 	{
@@ -6117,8 +5913,7 @@ void FRenderer::DrawGeometry(
 
 	{
 		CullingParameters.InViews						= GraphBuilder.CreateSRV(ViewsBuffer);
-		CullingParameters.NumViews						= ViewArray.NumViews;
-		CullingParameters.NumPrimaryViews				= ViewArray.NumPrimaryViews;
+		CullingParameters.NumViews						= NumViews;		// See above - not used in most paths
 		CullingParameters.HZBTexture					= RegisterExternalTextureWithFallback(GraphBuilder, PrevHZB, GSystemTextures.BlackDummy);
 		CullingParameters.HZBSize						= PrevHZB ? PrevHZB->GetDesc().Extent : FVector2f(0.0f);
 		CullingParameters.HZBSampler					= TStaticSamplerState< SF_Point, AM_Clamp, AM_Clamp, AM_Clamp >::GetRHI();
@@ -6127,8 +5922,6 @@ void FRenderer::DrawGeometry(
 		CullingParameters.MaxVisibleClusters			= Nanite::FGlobalResources::GetMaxVisibleClusters();
 		CullingParameters.RenderFlags					= RenderFlags;
 		CullingParameters.DebugFlags					= DebugFlags;
-		CullingParameters.CompactedViewInfo				= nullptr;
-		CullingParameters.CompactedViewsAllocation		= nullptr;
 	}
 
 	if (VirtualShadowMapArray != nullptr)
@@ -6157,88 +5950,18 @@ void FRenderer::DrawGeometry(
 		VirtualTargetParameters.OutDirtyPageFlags				= GraphBuilder.CreateUAV(VirtualShadowMapArray->DirtyPageFlagsRDG, ERDGUnorderedAccessViewFlags::SkipBarrier);
 	}
 
-	InstanceHierarchyDriver.Init(GraphBuilder, CVarNaniteCullInstanceHierarchy.GetValueOnRenderThread() != 0, Configuration.bTwoPassOcclusion, SharedContext.ShaderMap, SceneInstanceCullingQuery);
+	InstanceHierarchyDriver.Init(GraphBuilder, true, Configuration.bTwoPassOcclusion, SharedContext.ShaderMap, SceneInstanceCullingQuery, InViewDrawRanges);
 
 	{
 		FNaniteStats Stats;
 		FMemory::Memzero(Stats);
 		// The main pass instances are produced on the GPU if the hierarchy is active.
-		if (IsDebuggingEnabled() && !InstanceHierarchyDriver.bIsEnabled)
+		if (IsDebuggingEnabled() && !InstanceHierarchyDriver.IsEnabled())
 		{
 			Stats.NumMainInstancesPreCull =  NumInstancesPreCull;
 		}
 
 		StatsBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("Nanite.StatsBuffer"), sizeof(FNaniteStats), 1, &Stats, sizeof(FNaniteStats));
-	}
-
-	if (VirtualShadowMapArray != nullptr)
-	{
-		// Compact the views to remove needless (empty) mip views - need to do on GPU as that is where we know what mips have pages.
-		const uint32 ViewsBufferElements = FMath::RoundUpToPowerOfTwo(ViewArray.NumViews);
-		FRDGBufferRef CompactedViews	= GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(FPackedView), ViewsBufferElements), TEXT("Shadow.Virtual.CompactedViews"));
-		FRDGBufferRef CompactedViewInfo	= GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(FCompactedViewInfo), ViewArray.NumViews), TEXT("Shadow.Virtual.CompactedViewInfo"));
-		
-		// Just a pair of atomic counters, zeroed by a clear UAV pass.
-		FRDGBufferRef CompactedViewsAllocation = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), 2), TEXT("Shadow.Virtual.CompactedViewsAllocation"));
-		FRDGBufferUAVRef CompactedViewsAllocationUAV = GraphBuilder.CreateUAV(CompactedViewsAllocation);
-		AddClearUAVPass(GraphBuilder, CompactedViewsAllocationUAV, 0);
-
-		{
-			FCompactViewsVSM_CS::FParameters* PassParameters = GraphBuilder.AllocParameters< FCompactViewsVSM_CS::FParameters >();
-
-			PassParameters->CullingParameters	= CullingParameters;
-			PassParameters->VirtualShadowMap	= VirtualTargetParameters;
-
-			PassParameters->CompactedViewsOut			= GraphBuilder.CreateUAV(CompactedViews);
-			PassParameters->CompactedViewInfoOut		= GraphBuilder.CreateUAV(CompactedViewInfo);
-			PassParameters->CompactedViewsAllocationOut = CompactedViewsAllocationUAV;
-			
-			PassParameters->OutStatsBuffer = GraphBuilder.CreateUAV(StatsBuffer);
-
-			// TODO: breach in instance hierarchy confinement
-			//       The view compaction should be moved outside of Nanite render (into VSM specifics)
-			//       Doing so requires some more refactor and is easier done when the non-hierarchy path is removed.
-			FCompactViewsVSM_CS::FPermutationDomain PermutationVector;
-			PermutationVector.Set<FCompactViewsVSM_CS::FViewRangeInputDim>(InstanceHierarchyDriver.IsEnabled());
-			PermutationVector.Set<FCompactViewsVSM_CS::FDebugFlagsDim>(IsDebuggingEnabled());
-
-			if (InstanceHierarchyDriver.IsEnabled())
-			{
-				PassParameters->InOutViewDrawRanges = GraphBuilder.CreateUAV(InstanceHierarchyDriver.ViewDrawRangesRDG);
-			}
-
-			check(ViewsBuffer);
-			auto ComputeShader = SharedContext.ShaderMap->GetShader<FCompactViewsVSM_CS>(PermutationVector);
-
-			FComputeShaderUtils::AddPass(
-				GraphBuilder,
-				RDG_EVENT_NAME("CompactViewsVSM"),
-				ComputeShader,
-				PassParameters,
-				[DeferredSetupContext = InstanceHierarchyDriver.IsEnabled() ? InstanceHierarchyDriver.DeferredSetupContext : nullptr, NumPrimaryViews = ViewArray.NumPrimaryViews, PassParameters]() 
-				{
-					if (DeferredSetupContext)
-					{
-						DeferredSetupContext->Sync();
-						check(DeferredSetupContext->NumViewDrawRanges < ~0u);
-						PassParameters->NumViewRanges = DeferredSetupContext->NumViewDrawRanges;
-						// One group per primary view range now
-						return FIntVector(DeferredSetupContext->NumViewDrawRanges, 1, 1);
-					}
-					else
-					{
-						return FComputeShaderUtils::GetGroupCount(NumPrimaryViews, 64);
-					}
-				}
-			);
-		}
-
-		// Override the view info with the compacted info.
-		CullingParameters.InViews					= GraphBuilder.CreateSRV(CompactedViews);
-		CullingParameters.CompactedViewInfo			= GraphBuilder.CreateSRV(CompactedViewInfo);
-		CullingParameters.CompactedViewsAllocation	= GraphBuilder.CreateSRV(CompactedViewsAllocation);
-
-		ViewsBuffer = CompactedViews;
 	}
 
 	{
@@ -6390,11 +6113,10 @@ void FRenderer::DrawGeometry(
 		RDG_EVENT_SCOPE_CONDITIONAL(GraphBuilder, !Configuration.bTwoPassOcclusion, "NoOcclusionPass");
 		RDG_EVENT_SCOPE_CONDITIONAL(GraphBuilder, Configuration.bTwoPassOcclusion, "MainPass");
 
-		AddPass_InstanceHierarchyAndClusterCull( ViewArray, Configuration.bTwoPassOcclusion ? CULLING_PASS_OCCLUSION_MAIN : CULLING_PASS_NO_OCCLUSION );
+		AddPass_InstanceHierarchyAndClusterCull( Configuration.bTwoPassOcclusion ? CULLING_PASS_OCCLUSION_MAIN : CULLING_PASS_NO_OCCLUSION );
 
 		MainPassBinning = AddPass_Rasterize(
 			DispatchContext,
-			ViewArray,
 			SafeMainRasterizeArgsSWHW,
 			VisiblePatches,
 			VisiblePatchesMainArgs,
@@ -6454,12 +6176,11 @@ void FRenderer::DrawGeometry(
 
 		RDG_EVENT_SCOPE(GraphBuilder, "PostPass");
 		// Post Pass
-		AddPass_InstanceHierarchyAndClusterCull( ViewArray, CULLING_PASS_OCCLUSION_POST );
+		AddPass_InstanceHierarchyAndClusterCull( CULLING_PASS_OCCLUSION_POST );
 
 		// Render post pass
 		PostPassBinning = AddPass_Rasterize(
 			DispatchContext,
-			ViewArray,
 			SafePostRasterizeArgsSWHW,
 			VisiblePatches,
 			VisiblePatchesPostArgs,
@@ -6485,6 +6206,7 @@ void FRenderer::DrawGeometry(
 
 	FeedbackStatus();
 }
+
 
 void FRenderer::ExtractResults( FRasterResults& RasterResults )
 {
@@ -6755,25 +6477,28 @@ void FConfiguration::SetViewFlags(const FViewInfo& View)
 	bDrawOnlyRootGeometry				= !View.Family->EngineShowFlags.NaniteStreamingGeometry;
 }
 
-void FInstanceHierarchyDriver::Init(FRDGBuilder& GraphBuilder, bool bInIsEnabled, bool bTwoPassOcclusion, const FGlobalShaderMap* ShaderMap, FSceneInstanceCullingQuery* SceneInstanceCullingQuery) 
+void FInstanceHierarchyDriver::Init(FRDGBuilder& GraphBuilder, bool bInIsEnabled, bool bTwoPassOcclusion, const FGlobalShaderMap* ShaderMap, FSceneInstanceCullingQuery* SceneInstanceCullingQuery, FRDGBufferRef InViewDrawRanges)
 {
 	bIsEnabled = bInIsEnabled && SceneInstanceCullingQuery != nullptr;
 	GroupWorkArgsMaxCount = uint32(CVarNaniteInstanceHierarchyArgsMaxWorkGroups.GetValueOnRenderThread());
 
 	if (bIsEnabled)
 	{
+		check(InViewDrawRanges);
+		ViewDrawRangesRDG = InViewDrawRanges;
+
 		DeferredSetupContext = GraphBuilder.AllocObject<FDeferredSetupContext>();
 		DeferredSetupContext->SceneInstanceCullingQuery = SceneInstanceCullingQuery;
 
 		CellDrawsRDG = CreateStructuredBuffer(GraphBuilder, TEXT("Shadow.CellDraws"), [DeferredSetupContext = DeferredSetupContext]() -> const typename FSceneInstanceCullResult::FCellDraws& { DeferredSetupContext->Sync(); return DeferredSetupContext->SceneInstanceCullResult->CellDraws; });
 
-		InstanceWorkArgs[0]			= GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc(5), TEXT("Nanite.InstanceHierarhcy.InstanceWorkArgs[0]"));
+		InstanceWorkArgs[0] = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc(5), TEXT("Nanite.InstanceHierarhcy.InstanceWorkArgs[0]"));
 		if (bTwoPassOcclusion)
 		{
 			// Note: 4 element indirect args buffer to enable using the 4th to store the count of singular items (to handle fractional work groups)
 			OccludedCellArgsRDG = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc(4), TEXT("Nanite.InstanceHierarhcy.OccludedCellArgs"));
 			OccludedCellsRDG = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(FOccludedCellDraw), 1u/*temp*/), TEXT("Nanite.InstanceHierarhcy.OccludedCells"), [DeferredSetupContext = DeferredSetupContext]() { DeferredSetupContext->Sync(); return DeferredSetupContext->NumCellsPo2;});
-			InstanceWorkArgs[1]			= GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc(5), TEXT("Nanite.InstanceHierarhcy.InstanceWorkArgs[1]"));
+			InstanceWorkArgs[1] = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc(5), TEXT("Nanite.InstanceHierarhcy.InstanceWorkArgs[1]"));
 		}
 
 		// Instance work, this is what has passed cell culling and needs to enter instance culling.
@@ -6781,9 +6506,6 @@ void FInstanceHierarchyDriver::Init(FRDGBuilder& GraphBuilder, bool bInIsEnabled
 
 		// Note: This is the sync point for the setup since this is where we demand the shader parameters and thus must have produced the uploaded stuff.
 		ShaderParameters = SceneInstanceCullingQuery->GetSceneCullingRenderer().GetShaderParameters(GraphBuilder);
-
-		// Need to link culling results with views, 
-		ViewDrawRangesRDG = CreateStructuredBuffer(GraphBuilder, TEXT("Shadow.ViewDrawRanges"), [DeferredSetupContext = DeferredSetupContext]() -> const typename FSceneInstanceCullResult::FViewDrawGroups& { DeferredSetupContext->Sync(); return DeferredSetupContext->SceneInstanceCullResult->ViewDrawGroups; });
 
 		// These are not known at this time.
 		{
@@ -6934,11 +6656,11 @@ FInstanceWorkGroupParameters FInstanceHierarchyDriver::DispatchCullingPass(FRDGB
 				DeferredSetupContext->Sync();
 				check(DeferredSetupContext->MaxInstanceWorkGroups < ~0u);
 				PassParameters->MaxInstanceWorkGroups = DeferredSetupContext->MaxInstanceWorkGroups;
-				PassParameters->NumViewDrawGroups = DeferredSetupContext->SceneInstanceCullResult->ViewDrawGroups.Num();
+				PassParameters->NumViewDrawGroups = DeferredSetupContext->SceneInstanceCullingQuery->GetViewDrawGroups().Num();
 				PassParameters->UncullableItemChunksOffset = DeferredSetupContext->SceneInstanceCullResult->UncullableItemChunksOffset;
 				PassParameters->UncullableNumItemChunks = DeferredSetupContext->SceneInstanceCullResult->UncullableNumItemChunks;
 			
-				return FComputeShaderUtils::GetGroupCountWrapped(DeferredSetupContext->SceneInstanceCullResult->ViewDrawGroups.Num(), 64);
+				return FComputeShaderUtils::GetGroupCountWrapped(DeferredSetupContext->SceneInstanceCullingQuery->GetViewDrawGroups().Num(), 64);
 			}
 		);
 	}

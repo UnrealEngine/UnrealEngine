@@ -617,7 +617,6 @@ void FVirtualShadowMapArray::Initialize(
 	bCullBackfacingPixels = CVarCullBackfacingPixels.GetValueOnRenderThread() != 0;
 	bUseHzbOcclusion = CVarShadowsVirtualUseHZB.GetValueOnRenderThread() != 0;
 	bUseTwoPassHzbOcclusion = CVarShadowsVirtualUseHZB.GetValueOnRenderThread() == 2;
-	bNonNaniteUseRadiusThreshold = CVarNonNaniteUseRadiusThreshold.GetValueOnRenderThread() != 0;
 	UniformParameters.NumFullShadowMaps = 0;
 	UniformParameters.NumSinglePageShadowMaps = 0;
 	UniformParameters.NumShadowMapSlots = 0;
@@ -1382,70 +1381,100 @@ class FMergeStaticPhysicalPagesIndirectCS : public FVirtualShadowMapPageManageme
 };
 IMPLEMENT_GLOBAL_SHADER(FMergeStaticPhysicalPagesIndirectCS, "/Engine/Private/VirtualShadowMaps/VirtualShadowMapPhysicalPageManagement.usf", "MergeStaticPhysicalPagesIndirectCS", SF_Compute);
 
-
-
-void FVirtualShadowMapArray::MergeStaticPhysicalPages(FRDGBuilder& GraphBuilder)
+class FUpdateAndClearDirtyFlagsCS : public FVirtualShadowMapPageManagementShader
 {
-	check(IsEnabled());
-	if (GetNumShadowMaps() == 0 || !ShouldCacheStaticSeparately())
+	DECLARE_GLOBAL_SHADER(FUpdateAndClearDirtyFlagsCS);
+	SHADER_USE_PARAMETER_STRUCT(FUpdateAndClearDirtyFlagsCS, FVirtualShadowMapPageManagementShader)
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FVirtualShadowMapUniformParameters, VirtualShadowMap)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer< uint >, DirtyPageFlagsInOut)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer< FPhysicalPageMetaData >, OutPhysicalPageMetaData)
+	END_SHADER_PARAMETER_STRUCT()
+};
+IMPLEMENT_GLOBAL_SHADER(FUpdateAndClearDirtyFlagsCS, "/Engine/Private/VirtualShadowMaps/VirtualShadowMapPhysicalPageManagement.usf", "UpdateAndClearDirtyFlagsCS", SF_Compute);
+
+
+void FVirtualShadowMapArray::PostRender(FRDGBuilder& GraphBuilder)
+{
+	check(IsEnabled());		
+	if (GetNumShadowMaps() == 0)
 	{
 		return;
 	}
 
+	// Update the dirty page flags & the page table meta data for invalidations.
+	{
+		FUpdateAndClearDirtyFlagsCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FUpdateAndClearDirtyFlagsCS::FParameters>();
+		PassParameters->VirtualShadowMap = GetUncachedUniformBuffer(GraphBuilder);
+		PassParameters->OutPhysicalPageMetaData = GraphBuilder.CreateUAV(PhysicalPageMetaDataRDG);
+		PassParameters->DirtyPageFlagsInOut = GraphBuilder.CreateUAV(DirtyPageFlagsRDG);
+		auto ComputeShader = GetGlobalShaderMap(Scene.GetFeatureLevel())->GetShader<FUpdateAndClearDirtyFlagsCS>();
+
+		FComputeShaderUtils::AddPass(
+			GraphBuilder,
+			RDG_EVENT_NAME("UpdateAndClearDirtyFlags"),
+			ComputeShader,
+			PassParameters,
+			FIntVector(FMath::DivideAndRoundUp(UniformParameters.MaxPhysicalPages, FUpdateAndClearDirtyFlagsCS::DefaultCSGroupX), 1, 1)
+		);
+	}
+
+	// If separate static/dynamic caching is enabled, we may need to merge some pages after rendering
+	if (ShouldCacheStaticSeparately()
 #if !UE_BUILD_SHIPPING
-	if (CVarDebugSkipMergePhysical.GetValueOnRenderThread() != 0)
-	{
-		return;
-	}
+		&& CVarDebugSkipMergePhysical.GetValueOnRenderThread() == 0
 #endif
-
-	RDG_EVENT_SCOPE(GraphBuilder, "FVirtualShadowMapArray::MergeStaticPhysicalPages");
-
-	// Note: We use GetTotalAllocatedPhysicalPages() to size the buffer as the selection shader emits both static/dynamic pages separately when enabled.
-	FRDGBufferRef PhysicalPagesToMergeRDG = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(int32), GetTotalAllocatedPhysicalPages() + 1), TEXT("Shadow.Virtual.PhysicalPagesToMerge"));
-
-	// 1. Initialize the indirect args buffer
-	FRDGBufferRef MergePagesIndirectArgsRDG = CreateAndClearIndirectDispatchArgs1D(GraphBuilder, Scene.GetFeatureLevel(), TEXT("Shadow.Virtual.MergePagesIndirectArgs"));
-
-	// 2. Filter the relevant physical pages and set up the indirect args
+		)
 	{
-		FSelectPagesToMergeCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FSelectPagesToMergeCS::FParameters>();
-		PassParameters->VirtualShadowMap = GetUncachedUniformBuffer(GraphBuilder);
-		PassParameters->PhysicalPageMetaData = GraphBuilder.CreateSRV(PhysicalPageMetaDataRDG);
-		PassParameters->OutMergePagesIndirectArgsBuffer = GraphBuilder.CreateUAV(MergePagesIndirectArgsRDG);
-		PassParameters->OutPhysicalPagesToMerge = GraphBuilder.CreateUAV(PhysicalPagesToMergeRDG);
+		RDG_EVENT_SCOPE(GraphBuilder, "FVirtualShadowMapArray::MergeStaticPhysicalPages");
 
-		FSelectPagesToMergeCS::FPermutationDomain PermutationVector;
-		SetStatsArgsAndPermutation<FSelectPagesToMergeCS>(ShouldGenerateStats(), StatsBufferUAV, PassParameters, PermutationVector);
+		// Note: We use GetTotalAllocatedPhysicalPages() to size the buffer as the selection shader emits both static/dynamic pages separately when enabled.
+		FRDGBufferRef PhysicalPagesToMergeRDG = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(int32), GetTotalAllocatedPhysicalPages() + 1), TEXT("Shadow.Virtual.PhysicalPagesToMerge"));
 
-		auto ComputeShader = GetGlobalShaderMap(Scene.GetFeatureLevel())->GetShader<FSelectPagesToMergeCS>(PermutationVector);
+		// 1. Initialize the indirect args buffer
+		FRDGBufferRef MergePagesIndirectArgsRDG = CreateAndClearIndirectDispatchArgs1D(GraphBuilder, Scene.GetFeatureLevel(), TEXT("Shadow.Virtual.MergePagesIndirectArgs"));
 
-		FComputeShaderUtils::AddPass(
-			GraphBuilder,
-			RDG_EVENT_NAME("SelectPagesToMerge"),
-			ComputeShader,
-			PassParameters,
-			FIntVector(FMath::DivideAndRoundUp(GetMaxPhysicalPages(), FSelectPagesToMergeCS::DefaultCSGroupX), 1, 1)
-		);
+		// 2. Filter the relevant physical pages and set up the indirect args
+		{
+			FSelectPagesToMergeCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FSelectPagesToMergeCS::FParameters>();
+			PassParameters->VirtualShadowMap = GetUncachedUniformBuffer(GraphBuilder);
+			PassParameters->PhysicalPageMetaData = GraphBuilder.CreateSRV(PhysicalPageMetaDataRDG);
+			PassParameters->OutMergePagesIndirectArgsBuffer = GraphBuilder.CreateUAV(MergePagesIndirectArgsRDG);
+			PassParameters->OutPhysicalPagesToMerge = GraphBuilder.CreateUAV(PhysicalPagesToMergeRDG);
 
-	}
-	// 3. Indirect dispatch to clear the selected pages
-	{
-		FMergeStaticPhysicalPagesIndirectCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FMergeStaticPhysicalPagesIndirectCS::FParameters>();
-		PassParameters->VirtualShadowMap = GetUncachedUniformBuffer(GraphBuilder);
-		PassParameters->OutPhysicalPagePool = GraphBuilder.CreateUAV(PhysicalPagePoolRDG);
-		PassParameters->IndirectArgs = MergePagesIndirectArgsRDG;
-		PassParameters->PhysicalPagesToMerge = GraphBuilder.CreateSRV(PhysicalPagesToMergeRDG);
-		auto ComputeShader = GetGlobalShaderMap(Scene.GetFeatureLevel())->GetShader<FMergeStaticPhysicalPagesIndirectCS>();
+			FSelectPagesToMergeCS::FPermutationDomain PermutationVector;
+			SetStatsArgsAndPermutation<FSelectPagesToMergeCS>(ShouldGenerateStats(), StatsBufferUAV, PassParameters, PermutationVector);
 
-		FComputeShaderUtils::AddPass(
-			GraphBuilder,
-			RDG_EVENT_NAME("MergeStaticPhysicalPagesIndirect"),
-			ComputeShader,
-			PassParameters,
-			PassParameters->IndirectArgs,
-			0
-		);
+			auto ComputeShader = GetGlobalShaderMap(Scene.GetFeatureLevel())->GetShader<FSelectPagesToMergeCS>(PermutationVector);
+
+			FComputeShaderUtils::AddPass(
+				GraphBuilder,
+				RDG_EVENT_NAME("SelectPagesToMerge"),
+				ComputeShader,
+				PassParameters,
+				FIntVector(FMath::DivideAndRoundUp(GetMaxPhysicalPages(), FSelectPagesToMergeCS::DefaultCSGroupX), 1, 1)
+			);
+
+		}
+		// 3. Indirect dispatch to clear the selected pages
+		{
+			FMergeStaticPhysicalPagesIndirectCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FMergeStaticPhysicalPagesIndirectCS::FParameters>();
+			PassParameters->VirtualShadowMap = GetUncachedUniformBuffer(GraphBuilder);
+			PassParameters->OutPhysicalPagePool = GraphBuilder.CreateUAV(PhysicalPagePoolRDG);
+			PassParameters->IndirectArgs = MergePagesIndirectArgsRDG;
+			PassParameters->PhysicalPagesToMerge = GraphBuilder.CreateSRV(PhysicalPagesToMergeRDG);
+			auto ComputeShader = GetGlobalShaderMap(Scene.GetFeatureLevel())->GetShader<FMergeStaticPhysicalPagesIndirectCS>();
+
+			FComputeShaderUtils::AddPass(
+				GraphBuilder,
+				RDG_EVENT_NAME("MergeStaticPhysicalPagesIndirect"),
+				ComputeShader,
+				PassParameters,
+				PassParameters->IndirectArgs,
+				0
+			);
+		}
 	}
 }
 
@@ -2620,82 +2649,6 @@ class FVirtualSmLogPageListStatsCS : public FVirtualShadowMapPageManagementShade
 IMPLEMENT_GLOBAL_SHADER(FVirtualSmLogPageListStatsCS, "/Engine/Private/VirtualShadowMaps/VirtualShadowMapPhysicalPageManagement.usf", "LogPageListStatsCS", SF_Compute);
 
 
-void FVirtualShadowMapArray::CreateMipViews( TArray<Nanite::FPackedView, SceneRenderingAllocator>& Views ) const
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(CreateMipViews);
-
-	// strategy: 
-	// 1. Use the cull pass to generate copies of every node for every view needed.
-	// [2. Fabricate a HZB array?]
-	
-	const int32 NumPrimaryViews = Views.Num();
-
-	const float NaniteMaxPixelsPerEdge   = CVarNaniteMaxPixelsPerEdge.GetValueOnRenderThread();
-	const float NaniteMinPixelsPerEdgeHW = CVarNaniteMinPixelsPerEdgeHW.GetValueOnRenderThread();
-
-	// 1. create derivative views for each of the Mip levels, 
-	Views.AddDefaulted( NumPrimaryViews * ( FVirtualShadowMap::MaxMipLevels - 1) );
-
-	int32 MaxMips = 0;
-	for (int32 ViewIndex = 0; ViewIndex < NumPrimaryViews; ++ViewIndex)
-	{
-		const Nanite::FPackedView& PrimaryView = Views[ViewIndex];
-		
-		ensure( PrimaryView.TargetLayerIdX_AndMipLevelY_AndNumMipLevelsZ.X >= 0 && PrimaryView.TargetLayerIdX_AndMipLevelY_AndNumMipLevelsZ.X < GetNumShadowMapSlots() );
-		ensure( PrimaryView.TargetLayerIdX_AndMipLevelY_AndNumMipLevelsZ.Y == 0 );
-		ensure( PrimaryView.TargetLayerIdX_AndMipLevelY_AndNumMipLevelsZ.Z > 0 && PrimaryView.TargetLayerIdX_AndMipLevelY_AndNumMipLevelsZ.Z <= FVirtualShadowMap::MaxMipLevels );
-		
-		const int32 NumMips = PrimaryView.TargetLayerIdX_AndMipLevelY_AndNumMipLevelsZ.Z;
-		MaxMips = FMath::Max(MaxMips, NumMips);
-		for (int32 MipLevel = 0; MipLevel < NumMips; ++MipLevel)
-		{
-			Nanite::FPackedView& MipView = Views[ MipLevel * NumPrimaryViews + ViewIndex ];	// Primary (Non-Mip views) first followed by derived mip views.
-
-			if( MipLevel > 0 )
-			{
-				MipView = PrimaryView;
-
-				// Slightly messy, but extract any scale factor that was applied to the LOD scale for re-application below
-				MipView.UpdateLODScales(NaniteMaxPixelsPerEdge, NaniteMinPixelsPerEdgeHW);
-				float LODScaleFactor = PrimaryView.LODScales.X / MipView.LODScales.X;
-
-				MipView.TargetLayerIdX_AndMipLevelY_AndNumMipLevelsZ.Y = MipLevel;
-				MipView.TargetLayerIdX_AndMipLevelY_AndNumMipLevelsZ.Z = NumMips;	//FVirtualShadowMap::MaxMipLevels;
-
-				// Size of view, for the virtual SMs these are assumed to not be offset.
-				FIntPoint ViewSize = FIntPoint::DivideAndRoundUp( FIntPoint( PrimaryView.ViewSizeAndInvSize.X + 0.5f, PrimaryView.ViewSizeAndInvSize.Y + 0.5f ), 1U <<  MipLevel );
-				FIntPoint ViewMin = FIntPoint(MipView.ViewRect.X, MipView.ViewRect.Y) / (1U <<  MipLevel);
-
-				MipView.ViewSizeAndInvSize = FVector4f(ViewSize.X, ViewSize.Y, 1.0f / float(ViewSize.X), 1.0f / float(ViewSize.Y));
-				MipView.ViewRect = FIntVector4(ViewMin.X, ViewMin.Y, ViewMin.X + ViewSize.X, ViewMin.Y + ViewSize.Y);
-
-				MipView.UpdateLODScales(NaniteMaxPixelsPerEdge, NaniteMinPixelsPerEdgeHW);
-				MipView.LODScales.X *= LODScaleFactor;
-			}
-
-			MipView.HZBTestViewRect = MipView.ViewRect;	// Assumed to always be the same for VSM
-
-			float RcpExtXY = 1.0f / ( FVirtualShadowMap::PageSize * FVirtualShadowMap::RasterWindowPages );
-
-			// Transform clip from virtual address space to viewport.
-			MipView.ClipSpaceScaleOffset = FVector4f(
-				  MipView.ViewSizeAndInvSize.X * RcpExtXY,
-				  MipView.ViewSizeAndInvSize.Y * RcpExtXY,
-				 (MipView.ViewSizeAndInvSize.X + 2.0f * MipView.ViewRect.X) * RcpExtXY - 1.0f,
-				-(MipView.ViewSizeAndInvSize.Y + 2.0f * MipView.ViewRect.Y) * RcpExtXY + 1.0f);
-
-
-			// Set streaming priority category to zero for some reason
-			MipView.StreamingPriorityCategory_AndFlags &= ~uint32(NANITE_STREAMING_PRIORITY_CATEGORY_MASK);
-		}
-	}
-
-	// Remove unused mip views
-	check(Views.IsEmpty() || MaxMips > 0);
-	Views.SetNum(MaxMips * NumPrimaryViews, EAllowShrinking::No);
-}
-
-
 class FVirtualSmPrintClipmapStatsCS : public FVirtualShadowMapPageManagementShader
 {
 	DECLARE_GLOBAL_SHADER(FVirtualSmPrintClipmapStatsCS);
@@ -2884,20 +2837,6 @@ public:
 	END_SHADER_PARAMETER_STRUCT()
 };
 IMPLEMENT_GLOBAL_SHADER(FOutputCommandInstanceListsCs, "/Engine/Private/VirtualShadowMaps/VirtualShadowMapBuildPerPageDrawCommands.usf", "OutputCommandInstanceListsCs", SF_Compute);
-
-class FUpdateAndClearDirtyFlagsCS : public FVirtualShadowMapPageManagementShader
-{
-	DECLARE_GLOBAL_SHADER(FUpdateAndClearDirtyFlagsCS);
-	SHADER_USE_PARAMETER_STRUCT(FUpdateAndClearDirtyFlagsCS, FVirtualShadowMapPageManagementShader)
-
-		BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FVirtualShadowMapUniformParameters, VirtualShadowMap)
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer< uint >, DirtyPageFlagsInOut)
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer< FPhysicalPageMetaData >, OutPhysicalPageMetaData)
-	END_SHADER_PARAMETER_STRUCT()
-};
-IMPLEMENT_GLOBAL_SHADER(FUpdateAndClearDirtyFlagsCS, "/Engine/Private/VirtualShadowMaps/VirtualShadowMapPhysicalPageManagement.usf", "UpdateAndClearDirtyFlagsCS", SF_Compute);
-
 
 struct FCullingResult
 {
@@ -3144,95 +3083,37 @@ static void AddRasterPass(
 		});
 }
 
-// TODO: replace translation from old system to direct fetching from new, move to shadow scene renderer
-static FCullingVolume GetCullingVolume(const FProjectedShadowInfo* ProjectedShadowInfo)
+class FCompactViewsVSM_CS : public FGlobalShader
 {
-	FCullingVolume CullingVolume;
+	DECLARE_GLOBAL_SHADER(FCompactViewsVSM_CS);
+	SHADER_USE_PARAMETER_STRUCT(FCompactViewsVSM_CS, FGlobalShader);
 
-	CullingVolume.WorldToVolumeTranslation = ProjectedShadowInfo->PreShadowTranslation;
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FVirtualShadowMapUniformParameters, VirtualShadowMap)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer< FPackedView >, InViews)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer< FPackedNaniteView >, CompactedViewsOut)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer< FViewDrawGroup >, InOutViewDrawRanges)
+		SHADER_PARAMETER(uint32, NumViewRanges)
 
-	uint32 NumPrimaryViews = 0;
-	if (ProjectedShadowInfo->VirtualShadowMapClipmap)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer< uint >, CompactedViewsAllocationOut)
+		SHADER_PARAMETER_RDG_BUFFER_UAV( RWStructuredBuffer<FNaniteStats>, OutStatsBuffer)
+	END_SHADER_PARAMETER_STRUCT()
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
-		const bool bIsCached = ProjectedShadowInfo->VirtualShadowMapClipmap->GetCacheEntry() && !ProjectedShadowInfo->VirtualShadowMapClipmap->GetCacheEntry()->IsUncached();
-
-		// We can only do this culling if the light is both uncached & it is using the accurate bounds (i.e., r.Shadow.Virtual.Clipmap.UseConservativeCulling is turned off).
-		if (!bIsCached && !ProjectedShadowInfo->CascadeSettings.ShadowBoundsAccurate.Planes.IsEmpty())
-		{
-			CullingVolume.ConvexVolume = ProjectedShadowInfo->CascadeSettings.ShadowBoundsAccurate;
-			// ShadowBoundsAccurate is in world-space
-			CullingVolume.WorldToVolumeTranslation = FVector3d::ZeroVector;
-		}
-		else
-		{
-			CullingVolume.Sphere = ProjectedShadowInfo->VirtualShadowMapClipmap->GetBoundingSphere();
-			CullingVolume.ConvexVolume = ProjectedShadowInfo->VirtualShadowMapClipmap->GetViewFrustumBounds();
-		}
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		FVirtualShadowMapArray::SetShaderDefines(OutEnvironment);
 	}
-	else
-	{
-		CullingVolume.Sphere = ProjectedShadowInfo->GetLightSceneInfo().Proxy->GetBoundingSphere();
-		CullingVolume.ConvexVolume = ProjectedShadowInfo->CasterOuterFrustum;
-	}
-	return CullingVolume;
-}
+};
+IMPLEMENT_GLOBAL_SHADER(FCompactViewsVSM_CS, "/Engine/Private/VirtualShadowMaps/VirtualShadowMapCompactViews.usf", "CompactViewsVSM_CS", SF_Compute);
 
-Nanite::FPackedViewArray* FVirtualShadowMapArray::CreateVirtualShadowMapNaniteViews(FRDGBuilder& GraphBuilder, TConstArrayView<FViewInfo> Views, TConstArrayView<FProjectedShadowInfo*> Shadows, float ShadowsLODScaleFactor, FSceneInstanceCullingQuery* InstanceCullingQuery)
-{
-	uint32 TotalPrimaryViews = 0;
-	uint32 MaxNumMips = 0;
-
-	// TODO: replace with persistent and incrementally updated setup
-	for (FProjectedShadowInfo* ProjectedShadowInfo : Shadows)
-	{
-		if (ProjectedShadowInfo->bShouldRenderVSM)
-		{
-			FVSMRenderViewCount VSMRenderViewCount = GetRenderViewCount(ProjectedShadowInfo);
-			MaxNumMips = FMath::Max(MaxNumMips, VSMRenderViewCount.NumMipLevels);
-
-			if (InstanceCullingQuery)
-			{
-				// Add a shadow thingo to be culled, need to know the primary view ranges.
-				// TODO: Move with other connecting-the-dots stuff into shadow scene renderer.
-				InstanceCullingQuery->Add(TotalPrimaryViews, VSMRenderViewCount.NumPrimaryViews, VSMRenderViewCount.NumMipLevels * VSMRenderViewCount.NumPrimaryViews, GetCullingVolume(ProjectedShadowInfo));
-			}
-			TotalPrimaryViews += VSMRenderViewCount.NumPrimaryViews;
-		}
-	}
-
-	if (TotalPrimaryViews == 0)
-	{
-		return nullptr;
-	}
-
-	return Nanite::FPackedViewArray::CreateWithSetupTask(
-		GraphBuilder,
-		TotalPrimaryViews,
-		MaxNumMips,
-		[this, Views, Shadows, ShadowsLODScaleFactor] (Nanite::FPackedViewArray::ArrayType& VirtualShadowViews)
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(AddNaniteRenderViews);
-
-		for (FProjectedShadowInfo* Shadow : Shadows)
-		{
-			if (Shadow->bShouldRenderVSM)
-			{
-				AddRenderViews(
-					Shadow,
-					Views,
-					ShadowsLODScaleFactor,
-					bUseHzbOcclusion,
-					bUseHzbOcclusion,
-					Shadow->ShouldClampToNearPlane(),
-					VirtualShadowViews);
-			}
-		}
-
-		CreateMipViews(VirtualShadowViews);
-	});
-}
-
-void FVirtualShadowMapArray::RenderVirtualShadowMapsNanite(FRDGBuilder& GraphBuilder, FSceneRenderer& SceneRenderer, bool bUpdateNaniteStreaming, const FNaniteVisibilityQuery* VisibilityQuery, Nanite::FPackedViewArray* VirtualShadowMapViews, FSceneInstanceCullingQuery* SceneInstanceCullingQuery)
+void FVirtualShadowMapArray::RenderVirtualShadowMapsNanite(
+	FRDGBuilder& GraphBuilder,
+	FSceneRenderer& SceneRenderer,
+	bool bUpdateNaniteStreaming,
+	const FNaniteVisibilityQuery* VisibilityQuery,
+	TConstArrayView<Nanite::FPackedViewArray*> VirtualShadowMapViewsBatches,
+	TConstArrayView<FSceneInstanceCullingQuery*> SceneInstanceCullingQueries)
 {
 	bool bCsvLogEnabled = IsCsvLogEnabled();
 
@@ -3267,11 +3148,63 @@ void FVirtualShadowMapArray::RenderVirtualShadowMapsNanite(FRDGBuilder& GraphBui
 
 	const FViewInfo& SceneView = SceneRenderer.Views[0];
 
+	// TODO: Stats probably doesn't work correctly with multiple passes
 	static FString VirtualFilterName = TEXT("VirtualShadowMaps");
 
-	if (VirtualShadowMapViews)
+	// Parallel arrays
+	check(VirtualShadowMapViewsBatches.Num() == SceneInstanceCullingQueries.Num());
+
+	for (int32 Index = 0; Index < VirtualShadowMapViewsBatches.Num(); ++Index)
 	{
-		SET_DWORD_STAT(STAT_VSMNaniteViewsPrimary, VirtualShadowMapViews->NumPrimaryViews);
+		const Nanite::FPackedViewArray* RenderViews = VirtualShadowMapViewsBatches[Index];
+		FSceneInstanceCullingQuery* SceneInstanceCullingQuery = SceneInstanceCullingQueries[Index];
+		INC_DWORD_STAT_BY(STAT_VSMNaniteViewsPrimary, RenderViews->NumViews);
+
+		// Compact the views to remove needless (empty) mip views - need to do on GPU as that is where we know what mips have pages
+		// It also generates views for any mips that need them, thus we must do a fairly conservative allocation for the worst case
+		// TODO: Nanite however can only ever access up to NANITE_MAX_VIEWS_PER_CULL_RASTERIZE_PASS in a given pass, so we could clamp this
+		// to that value, just need to detect overflow in the compaction shader and stop writing.
+		const uint32 MaxOutputViews = FMath::RoundUpToPowerOfTwo(RenderViews->NumViews * FVirtualShadowMap::MaxMipLevels);
+		FRDGBufferRef CompactedViews = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(Nanite::FPackedView), MaxOutputViews), TEXT("Shadow.Virtual.CompactedViews"));
+
+		const int32 NumViewDrawRanges = SceneInstanceCullingQuery->GetViewDrawGroups().Num();
+		FRDGBufferRef ViewDrawRanges = CreateStructuredBuffer(GraphBuilder, TEXT("Shadow.ViewDrawRanges"), SceneInstanceCullingQuery->GetViewDrawGroups());
+		
+		{
+			// Just a pair of atomic counters, zeroed by a clear UAV pass.
+			FRDGBufferRef CompactedViewsAllocation = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), 2), TEXT("Shadow.Virtual.CompactedViewsAllocation"));
+			FRDGBufferUAVRef CompactedViewsAllocationUAV = GraphBuilder.CreateUAV(CompactedViewsAllocation);
+			AddClearUAVPass(GraphBuilder, CompactedViewsAllocationUAV, 0);
+
+			const uint32 InputViewsCount = FMath::RoundUpToPowerOfTwo(RenderViews->NumViews);
+			FRDGBufferRef InputViews = CreateStructuredBuffer(
+				GraphBuilder,
+				TEXT("Shadow.Virtual.InputViews"),
+				sizeof(Nanite::FPackedView),
+				[InputViewsCount] { return InputViewsCount; },
+				[RenderViews] { return RenderViews->GetViews().GetData(); },
+				[RenderViews] { return RenderViews->GetViews().Num() * sizeof(Nanite::FPackedView); }
+			);
+
+			FCompactViewsVSM_CS::FParameters* PassParameters = GraphBuilder.AllocParameters< FCompactViewsVSM_CS::FParameters >();
+
+			PassParameters->VirtualShadowMap			= GetUniformBuffer(0);		// Does not use any per-main-view data (light grid)
+			PassParameters->InViews						= GraphBuilder.CreateSRV(InputViews);
+			PassParameters->CompactedViewsOut			= GraphBuilder.CreateUAV(CompactedViews);
+			PassParameters->CompactedViewsAllocationOut = CompactedViewsAllocationUAV;
+			PassParameters->InOutViewDrawRanges			= GraphBuilder.CreateUAV(ViewDrawRanges);
+
+			auto ComputeShader = SharedContext.ShaderMap->GetShader<FCompactViewsVSM_CS>();
+
+			FComputeShaderUtils::AddPass(
+				GraphBuilder,
+				RDG_EVENT_NAME("CompactViewsVSM"),
+				ComputeShader,
+				PassParameters,
+				// One group per primary view range now
+				FIntVector(NumViewDrawRanges, 1, 1)
+			);
+		}
 
 		// Prev HZB requires previous page tables and similar
 		bool bPrevHZBValid = HZBPhysicalArray != nullptr && CacheManager->GetPrevBuffers().PageTable != nullptr;
@@ -3304,8 +3237,11 @@ void FVirtualShadowMapArray::RenderVirtualShadowMapsNanite(FRDGBuilder& GraphBui
 		NaniteRenderer->DrawGeometry(
 			Scene.NaniteRasterPipelines[ENaniteMeshPass::BasePass],
 			VisibilityQuery,
-			*VirtualShadowMapViews,
-			SceneInstanceCullingQuery
+			CompactedViews,
+			ViewDrawRanges,
+			true,		// VSM pass is always "multiview"
+			SceneInstanceCullingQueries[Index],
+			nullptr		// OptionalInstanceDraws
 		);
 
 		if (bCsvLogEnabled)
@@ -3428,14 +3364,13 @@ void FVirtualShadowMapArray::RenderVirtualShadowMapsNonNanite(FRDGBuilder& Graph
 	{
 		Nanite::FPackedViewArray* ViewArray = Nanite::FPackedViewArray::CreateWithSetupTask(
 			GraphBuilder,
-			TotalPrimaryViews,
-			MaxNumMips,
+			TotalPrimaryViews * FVirtualShadowMap::MaxMipLevels,
 			[this, Views, ShadowsToAddRenderViews = MoveTemp(ShadowsToAddRenderViews), bHasHZBTexture = (HZBTextureArray != nullptr)] (Nanite::FPackedViewArray::ArrayType& OutShadowViews)
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(AddNonNaniteRenderViews);
 			for (FProjectedShadowInfo* ProjectedShadowInfo : ShadowsToAddRenderViews)
 			{
-				AddRenderViews(ProjectedShadowInfo, Views, 1.0f, bHasHZBTexture, false, ProjectedShadowInfo->ShouldClampToNearPlane(), OutShadowViews);
+				AddRenderViews(ProjectedShadowInfo, Views, 1.0f, bHasHZBTexture, false, OutShadowViews);
 			}
 			CreateMipViews(OutShadowViews);
 		});
@@ -3705,24 +3640,6 @@ void FVirtualShadowMapArray::RenderVirtualShadowMapsNonNanite(FRDGBuilder& Graph
 			);
 		}
 	}
-
-	// Update the dirty page flags & the page table meta data for invalidations.
-	// TODO: This pass probably needs to run even if there's no non-nanite geometry? Double check the early outs above
-	{
-		FUpdateAndClearDirtyFlagsCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FUpdateAndClearDirtyFlagsCS::FParameters>();
-		PassParameters->VirtualShadowMap = GetUncachedUniformBuffer(GraphBuilder);
-		PassParameters->OutPhysicalPageMetaData = GraphBuilder.CreateUAV(PhysicalPageMetaDataRDG);
-		PassParameters->DirtyPageFlagsInOut = GraphBuilder.CreateUAV(DirtyPageFlagsRDG);
-		auto ComputeShader = GetGlobalShaderMap(Scene.GetFeatureLevel())->GetShader<FUpdateAndClearDirtyFlagsCS>();
-
-		FComputeShaderUtils::AddPass(
-			GraphBuilder,
-			RDG_EVENT_NAME("UpdateAndClearDirtyFlags"),
-			ComputeShader,
-			PassParameters,
-			FIntVector(FMath::DivideAndRoundUp(UniformParameters.MaxPhysicalPages, FUpdateAndClearDirtyFlagsCS::DefaultCSGroupX), 1, 1)
-		);
-	}
 }
 
 class FSelectPagesForHZBAndUpdateDirtyFlagsCS : public FVirtualShadowMapPageManagementShader
@@ -3885,14 +3802,39 @@ void FVirtualShadowMapArray::UpdateHZB(FRDGBuilder& GraphBuilder)
 	}
 }
 
-
-uint32 FVirtualShadowMapArray::AddRenderViews(const TSharedPtr<FVirtualShadowMapClipmap>& Clipmap, const FViewInfo* CullingView, float LODScaleFactor, bool bSetHZBParams, bool bUpdateHZBMetaData, TArray<Nanite::FPackedView, SceneRenderingAllocator> &OutVirtualShadowViews)
+static Nanite::FPackedView CreateNanitePackedView(const Nanite::FPackedViewParams& Params)
 {
-	// TODO: Decide if this sort of logic belongs here or in Nanite (as with the mip level view expansion logic)
-	// We're eventually going to want to snap/quantize these rectangles/positions somewhat so probably don't want it
-	// entirely within Nanite, but likely makes sense to have some sort of "multi-viewport" notion in Nanite that can
-	// handle both this and mips.
-	// NOTE: There's still the additional VSM view logic that runs on top of this in Nanite too (see CullRasterize variant)
+	Nanite::FPackedView PackedView = Nanite::CreatePackedView(Params);
+
+	// Adjust a few packed view parameters for VSM rendering
+	// TODO: Move this stuff into proper packed view creation itself
+	static constexpr float ClipSpaceScale = 
+		float(FVirtualShadowMap::VirtualMaxResolutionXY) / (FVirtualShadowMap::PageSize * FVirtualShadowMap::RasterWindowPages);
+
+	check(PackedView.TargetLayerIdX_AndMipLevelY_AndNumMipLevelsZ.X >= 0);
+	check(PackedView.TargetLayerIdX_AndMipLevelY_AndNumMipLevelsZ.Y == 0);	// Primary view
+	check(PackedView.TargetLayerIdX_AndMipLevelY_AndNumMipLevelsZ.Z > 0 && PackedView.TargetLayerIdX_AndMipLevelY_AndNumMipLevelsZ.Z <= FVirtualShadowMap::MaxMipLevels);
+	check(PackedView.ViewRect.X == 0);
+	check(PackedView.ViewRect.Y == 0);
+	check(PackedView.ViewRect.Z == FVirtualShadowMap::VirtualMaxResolutionXY);
+	check(PackedView.ViewRect.W == FVirtualShadowMap::VirtualMaxResolutionXY);
+
+	// Replace computed clip space offset from the packed nanite view to align with the raster window
+	PackedView.ClipSpaceScaleOffset = FVector4f(ClipSpaceScale, ClipSpaceScale, ClipSpaceScale - 1.0f, 1.0f - ClipSpaceScale);
+	// Set streaming priority category to zero for some reason
+	PackedView.StreamingPriorityCategory_AndFlags &= ~uint32(NANITE_STREAMING_PRIORITY_CATEGORY_MASK);
+
+	return PackedView;
+}
+
+void FVirtualShadowMapArray::AddRenderViewsClipmap(
+	const TSharedPtr<FVirtualShadowMapClipmap>& Clipmap,
+	const FViewInfo* CullingView,
+	float LODScaleFactor,
+	bool bSetHZBParams,
+	bool bUpdateHZBMetaData,
+	TArray<Nanite::FPackedView, SceneRenderingAllocator> &OutVirtualShadowViews) const
+{
 	Nanite::FPackedViewParams BaseParams;
 	BaseParams.ViewRect = FIntRect(0, 0, FVirtualShadowMap::VirtualMaxResolutionXY, FVirtualShadowMap::VirtualMaxResolutionXY);
 	BaseParams.HZBTestViewRect = BaseParams.ViewRect;
@@ -3918,7 +3860,7 @@ uint32 FVirtualShadowMapArray::AddRenderViews(const TSharedPtr<FVirtualShadowMap
 		BaseParams.Flags |= CacheEntry->IsUncached() ? NANITE_VIEW_FLAG_UNCACHED : 0u;
 	}
 	
-	if (bNonNaniteUseRadiusThreshold && (!CacheEntry.IsValid() || CacheEntry->IsUncached()))
+	if (CVarNonNaniteUseRadiusThreshold.GetValueOnAnyThread() != 0 && (!CacheEntry.IsValid() || CacheEntry->IsUncached()))
 	{
 		BaseParams.Flags |= NANITE_VIEW_MIN_SCREEN_RADIUS_CULL;
 		BaseParams.MinBoundsRadius = GMinScreenRadiusForShadowCaster;
@@ -3956,36 +3898,28 @@ uint32 FVirtualShadowMapArray::AddRenderViews(const TSharedPtr<FVirtualShadowMap
 			}
 		}
 
-		Nanite::FPackedView View = Nanite::CreatePackedView(Params);
-		OutVirtualShadowViews.Add(View);
+		OutVirtualShadowViews.Add(CreateNanitePackedView(Params));
 	}
-
-	return uint32(Clipmap->GetLevelCount());
 }
 
-uint32 FVirtualShadowMapArray::AddRenderViews(const FProjectedShadowInfo* ProjectedShadowInfo, TConstArrayView<FViewInfo> Views, float LODScaleFactor, bool bSetHZBParams, bool bUpdateHZBMetaData, bool bClampToNearPlane, TArray<Nanite::FPackedView, SceneRenderingAllocator>& OutVirtualShadowViews)
+void FVirtualShadowMapArray::AddRenderViewsLocal(
+	const FProjectedShadowInfo* ProjectedShadowInfo,
+	TConstArrayView<FViewInfo> Views,
+	float LODScaleFactor,
+	bool bSetHZBParams,
+	bool bUpdateHZBMetaData,
+	TArray<Nanite::FPackedView, SceneRenderingAllocator>& OutVirtualShadowViews) const
 {
-	// VSM supports only whole scene shadows, so those without a "DependentView" are local lights
-	// For local lights the origin is the (inverse of) pre-shadow translation. 
-	check(ProjectedShadowInfo->bWholeSceneShadow);
-
-	if (ProjectedShadowInfo->VirtualShadowMapClipmap)
-	{
-		check(ProjectedShadowInfo->DependentView != nullptr);
-		check(bClampToNearPlane);
-
-		return AddRenderViews(ProjectedShadowInfo->VirtualShadowMapClipmap, ProjectedShadowInfo->DependentView, LODScaleFactor, bSetHZBParams, bUpdateHZBMetaData, OutVirtualShadowViews);
-	}
 	Nanite::FPackedViewParams BaseParams;
-	BaseParams.ViewRect = ProjectedShadowInfo->GetOuterViewRect();
+	BaseParams.ViewRect = FIntRect(0, 0, FVirtualShadowMap::VirtualMaxResolutionXY, FVirtualShadowMap::VirtualMaxResolutionXY);
 	BaseParams.HZBTestViewRect = BaseParams.ViewRect;
 	BaseParams.RasterContextSize = GetPhysicalPoolSize();
 	BaseParams.MaxPixelsPerEdgeMultipler = 1.0f / LODScaleFactor;
 	BaseParams.PrevTargetLayerIndex = INDEX_NONE;
 	BaseParams.TargetMipLevel = 0;
 	BaseParams.TargetMipCount = FVirtualShadowMap::MaxMipLevels;
-	// local lights enable distance cull by default
-	BaseParams.Flags = NANITE_VIEW_FLAG_DISTANCE_CULL | (bClampToNearPlane ? 0u : NANITE_VIEW_FLAG_NEAR_CLIP);
+	// local lights enable distance cull and near clip by default
+	BaseParams.Flags = NANITE_VIEW_FLAG_DISTANCE_CULL | NANITE_VIEW_FLAG_NEAR_CLIP;
 	if (ProjectedShadowInfo->GetLightSceneInfo().Proxy)
 	{
 		BaseParams.bUseLightingChannelMask = true;
@@ -4008,10 +3942,10 @@ uint32 FVirtualShadowMapArray::AddRenderViews(const FProjectedShadowInfo* Projec
 		}
 	}
 	TSharedPtr<FVirtualShadowMapPerLightCacheEntry> CacheEntry = ProjectedShadowInfo->VirtualShadowMapPerLightCacheEntry;
-	check(CacheEntry.IsValid())
+	check(CacheEntry.IsValid());
 	CacheEntry->MarkRendered(Scene.GetFrameNumber());
 
-	if (bNonNaniteUseRadiusThreshold && CacheEntry->IsUncached())
+	if (CVarNonNaniteUseRadiusThreshold.GetValueOnAnyThread() != 0 && CacheEntry->IsUncached())
 	{
 		BaseParams.Flags |= NANITE_VIEW_MIN_SCREEN_RADIUS_CULL;
 		BaseParams.MinBoundsRadius = GMinScreenRadiusForShadowCaster;
@@ -4049,10 +3983,88 @@ uint32 FVirtualShadowMapArray::AddRenderViews(const FProjectedShadowInfo* Projec
 			}
 		}
 
-		OutVirtualShadowViews.Add(Nanite::CreatePackedView(Params));
+		OutVirtualShadowViews.Add(CreateNanitePackedView(Params));
 	}
+}
 
-	return uint32(NumMaps);
+void FVirtualShadowMapArray::AddRenderViews(
+	const FProjectedShadowInfo* ProjectedShadowInfo,
+	TConstArrayView<FViewInfo> Views,
+	float LODScaleFactor,
+	bool bSetHZBParams,
+	bool bUpdateHZBMetaData,
+	TArray<Nanite::FPackedView, SceneRenderingAllocator>& OutVirtualShadowViews) const
+{
+	check(ProjectedShadowInfo->bWholeSceneShadow);
+
+	if (ProjectedShadowInfo->VirtualShadowMapClipmap)
+	{
+		check(ProjectedShadowInfo->DependentView != nullptr);
+		return AddRenderViewsClipmap(ProjectedShadowInfo->VirtualShadowMapClipmap, ProjectedShadowInfo->DependentView, LODScaleFactor, bSetHZBParams, bUpdateHZBMetaData, OutVirtualShadowViews);
+	}
+	else
+	{
+		return AddRenderViewsLocal(ProjectedShadowInfo, Views, LODScaleFactor, bSetHZBParams, bUpdateHZBMetaData, OutVirtualShadowViews);
+	}
+}
+
+void FVirtualShadowMapArray::CreateMipViews( TArray<Nanite::FPackedView, SceneRenderingAllocator>& Views ) const
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(CreateMipViews);
+		
+	const int32 NumPrimaryViews = Views.Num();
+
+	// 1. create derivative views for each of the Mip levels, 
+	Views.AddDefaulted( NumPrimaryViews * ( FVirtualShadowMap::MaxMipLevels - 1) );
+
+	// This is constant based on static defines
+	// Replace computed clip space offset from the packed nanite view to align with the raster window
+	static constexpr float ClipSpaceScale = 
+		float(FVirtualShadowMap::VirtualMaxResolutionXY) / (FVirtualShadowMap::PageSize * FVirtualShadowMap::RasterWindowPages);
+	const FVector4f PrimaryClipSpaceScaleOffset = FVector4f(ClipSpaceScale, ClipSpaceScale, ClipSpaceScale - 1.0f, 1.0f - ClipSpaceScale);
+
+	for (int32 ViewIndex = 0; ViewIndex < NumPrimaryViews; ++ViewIndex)
+	{
+		Nanite::FPackedView& PrimaryView = Views[ViewIndex];
+		
+		check( PrimaryView.TargetLayerIdX_AndMipLevelY_AndNumMipLevelsZ.X >= 0 && PrimaryView.TargetLayerIdX_AndMipLevelY_AndNumMipLevelsZ.X < GetNumShadowMapSlots() );
+		check( PrimaryView.TargetLayerIdX_AndMipLevelY_AndNumMipLevelsZ.Y == 0 );
+		check( PrimaryView.TargetLayerIdX_AndMipLevelY_AndNumMipLevelsZ.Z > 0 && PrimaryView.TargetLayerIdX_AndMipLevelY_AndNumMipLevelsZ.Z <= FVirtualShadowMap::MaxMipLevels );
+		check( PrimaryView.ViewRect.X == 0 );
+		check( PrimaryView.ViewRect.Y == 0 );
+		check( PrimaryView.ViewRect.Z == FVirtualShadowMap::VirtualMaxResolutionXY );
+		check( PrimaryView.ViewRect.W == FVirtualShadowMap::VirtualMaxResolutionXY );
+
+		// Replace computed clip space offset from the packed nanite view to align with the raster window
+		PrimaryView.ClipSpaceScaleOffset = PrimaryClipSpaceScaleOffset;
+		// Set streaming priority category to zero for some reason
+		PrimaryView.StreamingPriorityCategory_AndFlags &= ~uint32(NANITE_STREAMING_PRIORITY_CATEGORY_MASK);
+
+		const int32 NumMips = PrimaryView.TargetLayerIdX_AndMipLevelY_AndNumMipLevelsZ.Z;
+		for (int32 MipLevel = 1; MipLevel < NumMips; ++MipLevel)
+		{
+			// Primary (Non-Mip views) first followed by derived mip views.
+			Nanite::FPackedView& MipView = Views[MipLevel * NumPrimaryViews + ViewIndex];
+
+			MipView = PrimaryView;
+			MipView.TargetLayerIdX_AndMipLevelY_AndNumMipLevelsZ.Y = MipLevel;
+
+			// Guaranteed by VSM construction - see ensures above
+			const int32 MipDim = FVirtualShadowMap::VirtualMaxResolutionXY >> MipLevel;
+			MipView.ViewSizeAndInvSize = FVector4f(MipDim, MipDim, 1.0f / MipDim, 1.0f / MipDim);
+			MipView.ViewRect = FIntVector4(0, 0, MipDim, MipDim);
+			MipView.HZBTestViewRect = MipView.ViewRect;
+
+			// We updated the view scale so need to rebake that into the LODScales
+			float ScaleFactor = 1.0f / float(1 << MipLevel);
+			MipView.LODScales = ScaleFactor * PrimaryView.LODScales;
+
+			MipView.ClipSpaceScaleOffset.X =  PrimaryView.ClipSpaceScaleOffset.X * ScaleFactor;
+			MipView.ClipSpaceScaleOffset.Y =  PrimaryView.ClipSpaceScaleOffset.Y * ScaleFactor;
+			MipView.ClipSpaceScaleOffset.Z =  MipView.ClipSpaceScaleOffset.X - 1.0f;
+			MipView.ClipSpaceScaleOffset.W = -MipView.ClipSpaceScaleOffset.Y + 1.0f;
+		}
+	}
 }
 
 #if !UE_BUILD_SHIPPING

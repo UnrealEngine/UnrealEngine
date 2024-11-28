@@ -99,7 +99,16 @@ static TAutoConsoleVariable<int32> CVarVirtualShadowMapFirstPersonClipmapLastLev
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<int32> CVarVirtualShadowMapNaniteAllowMultipassViews(
+	TEXT( "r.Shadow.Virtual.Nanite.AllowMultipassViews" ),
+	1,
+	TEXT( "When enabled, allows multiple Nanite passes if the view count might exceed Nanite limits.\n" )
+	TEXT( "This has some performance overhead and is generally not required since views are aggressively culled on the GPU, but can maintain correct rendering in some extreme cases." ),
+	ECVF_RenderThreadSafe
+);
+
 extern TAutoConsoleVariable<int32> CVarMarkPixelPagesMipModeLocal;
+extern float GMinScreenRadiusForShadowCaster;
 
 bool IsVSMOnePassProjectionEnabled(const FEngineShowFlags& ShowFlags)
 {
@@ -578,9 +587,26 @@ void FShadowSceneRenderer::RenderVirtualShadowMaps(FRDGBuilder& GraphBuilder, bo
 		return;
 	}
 
-	if (bNaniteEnabled)
+	if (bNaniteEnabled && NaniteRenderPasses.Num() > 0)
 	{
-		VirtualShadowMapArray.RenderVirtualShadowMapsNanite(GraphBuilder, SceneRenderer, bUpdateNaniteStreaming, NaniteVisibilityQuery, VirtualShadowMapViews, SceneInstanceCullingQuery);
+		// Little awkward but we don't want the interface in the rendering to depend on our NaniteRenderPasses structure
+		TArray<Nanite::FPackedViewArray*, SceneRenderingAllocator> VirtualShadowMapViews;
+		TArray<FSceneInstanceCullingQuery*, SceneRenderingAllocator> SceneInstanceCullingQueries;
+		VirtualShadowMapViews.SetNumUninitialized(NaniteRenderPasses.Num());
+		SceneInstanceCullingQueries.SetNumUninitialized(NaniteRenderPasses.Num());
+		for (int32 Index = 0; Index < NaniteRenderPasses.Num(); ++Index)
+		{
+			VirtualShadowMapViews[Index] = NaniteRenderPasses[Index].VirtualShadowMapViews;
+			SceneInstanceCullingQueries[Index] = NaniteRenderPasses[Index].SceneInstanceCullingQuery;
+		}
+
+		VirtualShadowMapArray.RenderVirtualShadowMapsNanite(
+			GraphBuilder,
+			SceneRenderer,
+			bUpdateNaniteStreaming,
+			NaniteVisibilityQuery,
+			VirtualShadowMapViews,
+			SceneInstanceCullingQueries);
 	}
 
 	if (UseNonNaniteVirtualShadowMaps(SceneRenderer.ShaderPlatform, SceneRenderer.FeatureLevel))
@@ -588,28 +614,22 @@ void FShadowSceneRenderer::RenderVirtualShadowMaps(FRDGBuilder& GraphBuilder, bo
 		VirtualShadowMapArray.RenderVirtualShadowMapsNonNanite(GraphBuilder, SceneRenderer.GetSceneUniforms(), VirtualShadowMapShadows, SceneRenderer.Views);
 	}
 
-	// If separate static/dynamic caching is enabled, we may need to merge some pages after rendering
-	VirtualShadowMapArray.MergeStaticPhysicalPages(GraphBuilder);
+	VirtualShadowMapArray.PostRender(GraphBuilder);
 }
 
 void FShadowSceneRenderer::DispatchVirtualShadowMapViewAndCullingSetup(FRDGBuilder& GraphBuilder, TConstArrayView<FProjectedShadowInfo*> VirtualShadowMapShadows)
 {
-	// Don't want to run this more than once in a given frame.
-	check(SceneInstanceCullingQuery == nullptr);
-
 	// Unconditionally update GPU physical pages (on all GPUs) with new VSM IDs/addresses
 	VirtualShadowMapArray.UpdatePhysicalPageAddresses(GraphBuilder);
 
-	if (!VirtualShadowMapShadows.IsEmpty())
+	if (!VirtualShadowMapShadows.IsEmpty() && UseNanite(SceneRenderer.ShaderPlatform))
 	{
-		// Set up view array and collect culling work at the same time.
-		SceneInstanceCullingQuery = SceneRenderer.SceneCullingRenderer.CreateInstanceQuery(GraphBuilder);
-		VirtualShadowMapViews = VirtualShadowMapArray.CreateVirtualShadowMapNaniteViews(GraphBuilder, SceneRenderer.Views, VirtualShadowMapShadows, ComputeNaniteShadowsLODScaleFactor(), SceneInstanceCullingQuery);
+		CreateNaniteRenderPasses(GraphBuilder, SceneRenderer.Views, VirtualShadowMapShadows);
 
-		// Dispatch collected query 
-		if (SceneInstanceCullingQuery)
+		// Dispatch collected queries
+		for (FNaniteRenderPass& RenderPass : NaniteRenderPasses)
 		{
-			SceneInstanceCullingQuery->Dispatch(GraphBuilder);
+			RenderPass.SceneInstanceCullingQuery->Dispatch(GraphBuilder);
 		}
 	}
 }
@@ -854,5 +874,141 @@ void FShadowSceneRenderer::ApplyVirtualShadowMapProjectionForLight(
 				}
 			}
 		}
+	}
+}
+
+struct FVSMRenderViewInfo
+{
+	uint32 NumPrimaryViews = 0u;
+	uint32 MaxNumViews = 0u;	// Including worst case mips
+	FCullingVolume CullingVolume;
+};
+
+static FVSMRenderViewInfo GetRenderViewInfo(const FProjectedShadowInfo* ProjectedShadowInfo)
+{
+	FVSMRenderViewInfo Info;
+
+	Info.CullingVolume.WorldToVolumeTranslation = ProjectedShadowInfo->PreShadowTranslation;
+
+	uint32 NumPrimaryViews = 0;
+	if (ProjectedShadowInfo->VirtualShadowMapClipmap)
+	{
+		Info.NumPrimaryViews = ProjectedShadowInfo->VirtualShadowMapClipmap->GetLevelCount();
+		Info.MaxNumViews = Info.NumPrimaryViews;
+
+		const bool bIsCached = ProjectedShadowInfo->VirtualShadowMapClipmap->GetCacheEntry() && !ProjectedShadowInfo->VirtualShadowMapClipmap->GetCacheEntry()->IsUncached();
+
+		// We can only do this culling if the light is both uncached & it is using the accurate bounds (i.e., r.Shadow.Virtual.Clipmap.UseConservativeCulling is turned off).
+		if (!bIsCached && !ProjectedShadowInfo->CascadeSettings.ShadowBoundsAccurate.Planes.IsEmpty())
+		{
+			Info.CullingVolume.ConvexVolume = ProjectedShadowInfo->CascadeSettings.ShadowBoundsAccurate;
+			// ShadowBoundsAccurate is in world-space
+			Info.CullingVolume.WorldToVolumeTranslation = FVector3d::ZeroVector;
+		}
+		else
+		{
+			Info.CullingVolume.Sphere = ProjectedShadowInfo->VirtualShadowMapClipmap->GetBoundingSphere();
+			Info.CullingVolume.ConvexVolume = ProjectedShadowInfo->VirtualShadowMapClipmap->GetViewFrustumBounds();
+		}
+	}
+	else
+	{
+		Info.NumPrimaryViews = ProjectedShadowInfo->bOnePassPointLightShadow ? 6u : 1u;
+		Info.MaxNumViews = Info.NumPrimaryViews * FVirtualShadowMap::MaxMipLevels;
+
+		Info.CullingVolume.Sphere = ProjectedShadowInfo->GetLightSceneInfo().Proxy->GetBoundingSphere();
+		Info.CullingVolume.ConvexVolume = ProjectedShadowInfo->CasterOuterFrustum;
+	}
+
+	return Info;
+}
+
+void FShadowSceneRenderer::CreateNaniteViewsForPass(
+	FRDGBuilder& GraphBuilder,
+	const FVirtualShadowMapArray& VirtualShadowMapArray,
+	TConstArrayView<FViewInfo> Views,
+	float ShadowsLODScaleFactor,
+	FNaniteRenderPass& InOutRenderPass)
+{
+	InOutRenderPass.VirtualShadowMapViews = Nanite::FPackedViewArray::CreateWithSetupTask(
+		GraphBuilder,
+		InOutRenderPass.TotalPrimaryViews,
+		[VirtualShadowMapArray, Views, InOutRenderPass, ShadowsLODScaleFactor] (Nanite::FPackedViewArray::ArrayType& VirtualShadowViews)
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(AddNaniteRenderViews);
+
+			const bool bUseHzbOcclusion = VirtualShadowMapArray.UseHzbOcclusion();
+			for (FProjectedShadowInfo* Shadow : InOutRenderPass.Shadows)
+			{
+				check(Shadow->bShouldRenderVSM);
+				
+				VirtualShadowMapArray.AddRenderViews(
+					Shadow,
+					Views,
+					ShadowsLODScaleFactor,
+					bUseHzbOcclusion,
+					bUseHzbOcclusion,
+					VirtualShadowViews);
+			}
+		});
+}
+
+void FShadowSceneRenderer::CreateNaniteRenderPasses(
+	FRDGBuilder& GraphBuilder,
+	TConstArrayView<FViewInfo> Views,
+	TConstArrayView<FProjectedShadowInfo*> Shadows)
+{
+	// NOTE: We need to assume the worst case in terms of max mip views because of the way we pack the array
+	// In practice almost all view sets will have the max # of mips unless there are no local lights anyways
+	static constexpr uint32 MaxViews = NANITE_MAX_VIEWS_PER_CULL_RASTERIZE_PASS;
+	static constexpr uint32 MaxPrimaryViews = MaxViews / FVirtualShadowMap::MaxMipLevels;
+
+	// Don't want to run this more than once in a given frame.
+	check(NaniteRenderPasses.IsEmpty());
+
+	{
+		const bool bAllowMultipass = CVarVirtualShadowMapNaniteAllowMultipassViews.GetValueOnRenderThread() != 0;		
+		FNaniteRenderPass RenderPass;
+
+		for (FProjectedShadowInfo* ProjectedShadowInfo : Shadows)
+		{
+			if (ProjectedShadowInfo->bShouldRenderVSM)
+			{
+				FVSMRenderViewInfo Info = GetRenderViewInfo(ProjectedShadowInfo);
+
+				// Space for the new views in the current pass?
+				if (bAllowMultipass && (RenderPass.TotalPrimaryViews + Info.NumPrimaryViews) > MaxPrimaryViews)
+				{
+					// Flush any previous render pass
+					check(RenderPass.TotalPrimaryViews > 0);
+					check(RenderPass.SceneInstanceCullingQuery);
+					NaniteRenderPasses.Add(RenderPass);
+					RenderPass = FNaniteRenderPass();
+				}
+
+				RenderPass.Shadows.Add(ProjectedShadowInfo);
+
+				// Add a shadow thingo to be culled, need to know the primary view ranges.
+				if (!RenderPass.SceneInstanceCullingQuery)
+				{
+					RenderPass.SceneInstanceCullingQuery = SceneRenderer.SceneCullingRenderer.CreateInstanceQuery(GraphBuilder);
+				}
+				RenderPass.SceneInstanceCullingQuery->Add(RenderPass.TotalPrimaryViews, Info.NumPrimaryViews, Info.MaxNumViews, Info.CullingVolume);
+
+				RenderPass.TotalPrimaryViews += Info.NumPrimaryViews;
+			}
+		}
+
+		// Add last one if needed
+		if (RenderPass.TotalPrimaryViews > 0)
+		{
+			NaniteRenderPasses.Add(RenderPass);
+		}
+	}
+
+	const float ShadowsLODScaleFactor = ComputeNaniteShadowsLODScaleFactor();
+	for (FNaniteRenderPass& RenderPass : NaniteRenderPasses)
+	{
+		CreateNaniteViewsForPass(GraphBuilder, VirtualShadowMapArray, Views, ShadowsLODScaleFactor, RenderPass);
 	}
 }

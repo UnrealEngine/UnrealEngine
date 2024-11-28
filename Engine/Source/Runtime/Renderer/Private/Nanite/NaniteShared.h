@@ -102,10 +102,10 @@ public:
 	static FPackedViewArray* Create(FRDGBuilder& GraphBuilder, const FPackedView& View);
 
 	/** Creates a packed view array for an existing array. */
-	static FPackedViewArray* Create(FRDGBuilder& GraphBuilder, uint32 NumPrimaryViews, uint32 MaxNumMips, ArrayType&& Views);
+	static FPackedViewArray* Create(FRDGBuilder& GraphBuilder, uint32 NumViews, ArrayType&& Views);
 
 	/** Creates a packed view array by launching an RDG setup task. */
-	static FPackedViewArray* CreateWithSetupTask(FRDGBuilder& GraphBuilder, uint32 NumPrimaryViews, uint32 MaxNumMips, TaskLambdaType&& TaskLambda, UE::Tasks::FPipe* Pipe = nullptr, bool bExecuteInTask = true);
+	static FPackedViewArray* CreateWithSetupTask(FRDGBuilder& GraphBuilder, uint32 NumViews, TaskLambdaType&& TaskLambda, UE::Tasks::FPipe* Pipe = nullptr, bool bExecuteInTask = true);
 
 	/** Returns the view array, and will sync the setup task if one exists. */
 	const ArrayType& GetViews() const
@@ -115,14 +115,7 @@ public:
 		return Views;
 	}
 
-	// Number of total primary views (i.e. not including mip views).
-	const uint32 NumPrimaryViews;
-
-	// Number of total views including mip views.
 	const uint32 NumViews;
-
-	// Maximum number of mips across all views.
-	const uint32 MaxNumMips;
 
 	UE::Tasks::FTask GetSetupTask() const
 	{
@@ -130,10 +123,8 @@ public:
 	}
 
 private:
-	FPackedViewArray(uint32 InNumPrimaryViews, uint32 InMaxNumMips)
-		: NumPrimaryViews(InNumPrimaryViews)
-		, NumViews(InNumPrimaryViews * InMaxNumMips)
-		, MaxNumMips(InMaxNumMips)
+	FPackedViewArray(uint32 InNumViews)
+		: NumViews(InNumViews)
 	{}
 
 	// Packed views containing all expanded mips.

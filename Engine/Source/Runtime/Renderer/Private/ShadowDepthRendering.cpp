@@ -1393,13 +1393,10 @@ static void RenderShadowDepthAtlasNanite(
 	auto DrawShadows = [&](const TArray<FProjectedShadowInfo*, SceneRenderingAllocator>& ShadowsToEmit, Nanite::EFilterFlags HiddenFilterFlags)
 	{
 		if (ShadowsToEmit.Num() > 0)
-		{
-			const int32 MaxNumMips = 1;
-	
+		{	
 			Nanite::FPackedViewArray* PackedViews = Nanite::FPackedViewArray::CreateWithSetupTask(
 				GraphBuilder,
 				ShadowsToEmit.Num(),
-				MaxNumMips,
 				[&ShadowsToEmit, AtlasSize, AtlasIndex] (Nanite::FPackedViewArray::ArrayType& PackedViews)
 				{
 					TRACE_CPUPROFILER_EVENT_SCOPE(CreateShadowDepthAtlasNanitePackedViews);

@@ -323,8 +323,6 @@ public:
 
 	static void SetShaderDefines(FShaderCompilerEnvironment& OutEnvironment);
 
-	void MergeStaticPhysicalPages(FRDGBuilder& GraphBuilder);
-
 	void UpdatePhysicalPageAddresses(FRDGBuilder& GraphBuilder);
 
 	void BuildPageAllocations(
@@ -353,19 +351,25 @@ public:
 		return UniformParameters.StaticHZBArrayIndex > 0;
 	}
 
-	void CreateMipViews( TArray<Nanite::FPackedView, SceneRenderingAllocator>& Views ) const;
-
-	Nanite::FPackedViewArray* CreateVirtualShadowMapNaniteViews(FRDGBuilder& GraphBuilder, TConstArrayView<FViewInfo> Views, TConstArrayView<FProjectedShadowInfo*> Shadows, float ShadowsLODScaleFactor, FSceneInstanceCullingQuery* InstanceCullingQuery);
+	void CreateMipViews(TArray<Nanite::FPackedView, SceneRenderingAllocator>& Views) const;
 
 	/**
 	 * Draw Nanite geometry into the VSMs.
 	 */
-	void RenderVirtualShadowMapsNanite(FRDGBuilder& GraphBuilder, FSceneRenderer& SceneRenderer, bool bUpdateNaniteStreaming, const FNaniteVisibilityQuery* VisibilityQuery, Nanite::FPackedViewArray* VirtualShadowMapViews, FSceneInstanceCullingQuery* SceneInstanceCullingQuery);
+	void RenderVirtualShadowMapsNanite(
+		FRDGBuilder& GraphBuilder,
+		FSceneRenderer& SceneRenderer,
+		bool bUpdateNaniteStreaming,
+		const FNaniteVisibilityQuery* VisibilityQuery,
+		TConstArrayView<Nanite::FPackedViewArray*> VirtualShadowMapViewsBatches,
+		TConstArrayView<FSceneInstanceCullingQuery*> SceneInstanceCullingQueries);
 
 	/**
 	 * Draw Non-Nanite geometry into the VSMs.
 	 */
 	void RenderVirtualShadowMapsNonNanite(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniformBuffer, const TArray<FProjectedShadowInfo*, SceneRenderingAllocator>& VirtualSmMeshCommandPasses, TArrayView<FViewInfo> Views);
+
+	void PostRender(FRDGBuilder& GraphBuilder);
 
 	void RenderDebugInfo(FRDGBuilder& GraphBuilder, TArrayView<FViewInfo> Views);
 	
@@ -395,8 +399,14 @@ public:
 
 	void UpdateHZB(FRDGBuilder& GraphBuilder);		
 
-	// Add render views, and mark shadow maps as rendered for a given clipmap or set of VSMs, returns the number of primary views added.
-	uint32 AddRenderViews(const FProjectedShadowInfo* ProjectedShadowInfo, TConstArrayView<FViewInfo> Views, float LODScaleFactor, bool bSetHzbParams, bool bUpdateHZBMetaData, bool bClampToNearPlane, TArray<Nanite::FPackedView, SceneRenderingAllocator>& OutVirtualShadowViews);
+	// Add render views, and mark shadow maps as rendered for a given clipmap or set of VSMs
+	void AddRenderViews(
+		const FProjectedShadowInfo* ProjectedShadowInfo,
+		TConstArrayView<FViewInfo> Views,
+		float LODScaleFactor,
+		bool bSetHzbParams,
+		bool bUpdateHZBMetaData,
+		TArray<Nanite::FPackedView,	SceneRenderingAllocator>& OutVirtualShadowViews) const;
 
 	// Add visualization composite pass, if enabled
 	FScreenPassTexture AddVisualizePass(FRDGBuilder& GraphBuilder, const FViewInfo& View, int32 ViewIndex, EVSMVisualizationPostPass Pass, FScreenPassTexture& SceneColor, FScreenPassRenderTarget& Output);
@@ -471,7 +481,22 @@ private:
 
 	void AppendPhysicalPageList(FRDGBuilder& GraphBuilder, bool bEmptyToAvailable);
 
-	uint32 AddRenderViews(const TSharedPtr<FVirtualShadowMapClipmap>& Clipmap, const FViewInfo* CullingView, float LODScaleFactor, bool bSetHzbParams, bool bUpdateHZBMetaData, TArray<Nanite::FPackedView, SceneRenderingAllocator>& OutVirtualShadowViews);
+	void AddRenderViewsLocal(
+		const FProjectedShadowInfo* ProjectedShadowInfo,
+		TConstArrayView<FViewInfo> Views,
+		float LODScaleFactor,
+		bool bSetHzbParams,
+		bool bUpdateHZBMetaData,
+		TArray<Nanite::FPackedView,	SceneRenderingAllocator>& OutVirtualShadowViews) const;
+
+	void AddRenderViewsClipmap(
+		const TSharedPtr<FVirtualShadowMapClipmap>& Clipmap,
+		const FViewInfo* CullingView,
+		float LODScaleFactor,
+		bool bSetHzbParams,
+		bool bUpdateHZBMetaData,
+		TArray<Nanite::FPackedView,
+		SceneRenderingAllocator>& OutVirtualShadowViews) const;
 
 	TRDGUniformBufferRef<FVirtualShadowMapUniformParameters> GetUncachedUniformBuffer(FRDGBuilder& GraphBuilder) const;
 	void UpdateCachedUniformBuffers(FRDGBuilder& GraphBuilder);
@@ -490,7 +515,6 @@ private:
 	//
 	bool bUseHzbOcclusion = true;
 	bool bUseTwoPassHzbOcclusion = true;
-	bool bNonNaniteUseRadiusThreshold = true;
 
 	bool bInitialized = false;
 

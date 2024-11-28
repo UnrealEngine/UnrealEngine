@@ -183,6 +183,8 @@ int32 FSceneInstanceCullingQuery::Add(uint32 FirstPrimaryView, uint32 NumPrimary
 		Job.CullingVolume = CullingVolume;
 		CullingJobs.Add(Job);
 
+		ViewDrawGroups.Add(Job.ViewDrawGroup);
+
 		// return index of the job / view group
 		return CullingJobs.Num() - 1;
 	}
@@ -237,12 +239,12 @@ void FSceneInstanceCullingQuery::ComputeResult()
 	SCOPED_NAMED_EVENT(FSceneInstanceCullingQuery_ComputeResult, FColor::Emerald);
 	CullingResult->MaxOccludedCellDraws = 0;
 	// loop and append all results
-	for (const FCullingJob& CullingJob : CullingJobs)
+	for (int32 Index = 0; Index < CullingJobs.Num(); ++Index)
 	{
+		const FCullingJob& CullingJob = CullingJobs[Index];
 		int32 PrevNumCellDraws = CullingResult->CellDraws.Num();
-		SceneCullingRenderer.SceneCulling.Test(CullingJob.CullingVolume, CullingResult->CellDraws, uint32(CullingResult->ViewDrawGroups.Num()), CullingJob.MaxNumViews, CullingResult->NumInstanceGroups);
+		SceneCullingRenderer.SceneCulling.Test(CullingJob.CullingVolume, CullingResult->CellDraws, uint32(Index), CullingResult->NumInstanceGroups);
 		CullingResult->MaxOccludedCellDraws += (CullingResult->CellDraws.Num() - PrevNumCellDraws) * CullingJob.MaxNumViews;
-		CullingResult->ViewDrawGroups.Add(CullingJob.ViewDrawGroup);
 	}
 	CullingResult->UncullableItemChunksOffset = SceneCullingRenderer.SceneCulling.UncullableItemChunksOffset;
 	CullingResult->UncullableNumItemChunks = SceneCullingRenderer.SceneCulling.UncullableNumItemChunks;

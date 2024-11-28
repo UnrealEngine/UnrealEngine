@@ -338,7 +338,7 @@ bool FSceneRenderer::RenderCustomDepthPass(
 
 		const int32 NumViewsToRender = bDrawSceneViewsInOneNanitePass ? 1 : Views.Num();
 		auto ViewArray = bDrawSceneViewsInOneNanitePass ?
-			Nanite::FPackedViewArray::Create(GraphBuilder, TempNaniteViews.Num(), 1, MoveTemp(TempNaniteViews)) : nullptr;
+			Nanite::FPackedViewArray::Create(GraphBuilder, TempNaniteViews.Num(), MoveTemp(TempNaniteViews)) : nullptr;
 		for (int32 ViewIndex = 0; ViewIndex < NumViewsToRender; ++ViewIndex)
 		{
 			if (TempViewParams[ViewIndex].NaniteDrawList.Num() == 0)
