@@ -230,6 +230,14 @@ int main(int argc, char* argv[])
 			return LogError("stat for 'FileW' in child process failed");
 		return 0;
 	}
+	else if (strncmp(argv[1], "-GetFileAttributes=", 6) == 0)
+	{
+		const char* str = argv[1] + 19;
+		struct stat attr;
+		if (stat(str, &attr) == -1)
+			return 255;
+		return attr.st_mode;
+	}
 	else if (strncmp(argv[1], "-file=", 6) == 0)
 	{
 		void* detoursHandle = dlopen(UBA_DETOURS_LIBRARY, RTLD_LAZY);

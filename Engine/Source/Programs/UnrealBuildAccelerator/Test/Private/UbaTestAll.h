@@ -2,6 +2,10 @@
 
 #pragma once
 
+#define CHECK_TRUE(x) \
+	if (!(x)) \
+		return logger.Error(TC("Failed %s (%s:%u)"), TC(#x), __FILE__, __LINE__);
+
 #include "UbaTestBasics.h"
 #include "UbaTestCache.h"
 #include "UbaTestConfig.h"
@@ -41,7 +45,8 @@ namespace uba
 		UBA_TEST(TestCrypto) \
 		UBA_TEST(TestBinDependencies) \
 		UBA_TEST(TestRootPaths) \
-		UBA_TEST(TestRegisterChangesToSession);
+		UBA_TEST(TestRegisterChanges) \
+		UBA_TEST(TestRegisterChangesRemote) \
 
 
 #define UBA_POSIX_TESTS \
