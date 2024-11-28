@@ -69344,6 +69344,22 @@
     <File Name="Engine/Plugins/Cameras/GameplayCameras/Content/Graph/CameraRigParameterNode_Gloss.png" Hash="37e4d2d81b8b68927636cb8a653ef0d2586ac950" />
     <File Name="Engine/Plugins/Cameras/GameplayCameras/Content/Graph/CameraRigParameterNode_Shadow.png" Hash="58b107ebb8d6f61d45665603c78aa944185c6733" />
     <File Name="Engine/Plugins/Cameras/GameplayCameras/Content/Graph/CameraRigParameterNode_ShadowSelected.png" Hash="9b72373035c561ed85d4b73ee6304ef549db8b56" />
+    <File Name="Engine/Plugins/Cameras/GameplayCameras/Content/Graph/ObjectTreeGraphNode_ArcPin_Connected.png" Hash="288f65bed0cf4da6e7d0ff16d74c6f4bfaebe734" />
+    <File Name="Engine/Plugins/Cameras/GameplayCameras/Content/Graph/ObjectTreeGraphNode_ArcPin_Disconnected.png" Hash="9900bdddd456f2026e6404a69204695409f761a4" />
+    <File Name="Engine/Plugins/Cameras/GameplayCameras/Content/Graph/ObjectTreeGraphNode_ArrowPin_Connected.png" Hash="b13ff0c9f086f8f49674f1d7f480d0c80821daae" />
+    <File Name="Engine/Plugins/Cameras/GameplayCameras/Content/Graph/ObjectTreeGraphNode_ArrowPin_Disconnected.png" Hash="3b8f3465a28bfeee82389441072cb4784c35af26" />
+    <File Name="Engine/Plugins/Cameras/GameplayCameras/Content/Graph/ObjectTreeGraphNode_Body.png" Hash="bf6fbcef2f4ab48aef4201818b3e172b803ecb53" />
+    <File Name="Engine/Plugins/Cameras/GameplayCameras/Content/Graph/ObjectTreeGraphNode_DiamondPin_Connected.png" Hash="cfa5421665d4471bae51c0119f63eac30fdfa218" />
+    <File Name="Engine/Plugins/Cameras/GameplayCameras/Content/Graph/ObjectTreeGraphNode_DiamondPin_Disconnected.png" Hash="7abf72fe3075bb5bd0dfeb0442544ffc03dc161b" />
+    <File Name="Engine/Plugins/Cameras/GameplayCameras/Content/Graph/ObjectTreeGraphNode_DiffHighlight.png" Hash="8a164b67bb5117cb77c5cd4e9337cf0dd3153119" />
+    <File Name="Engine/Plugins/Cameras/GameplayCameras/Content/Graph/ObjectTreeGraphNode_DiffHighlightShading.png" Hash="00cc35373037d66fea7745fe1615376e90de3df3" />
+    <File Name="Engine/Plugins/Cameras/GameplayCameras/Content/Graph/ObjectTreeGraphNode_RerouteNode.svg" Hash="df4aea7356506bbf7958282256ac7fc28ee6a9ca" />
+    <File Name="Engine/Plugins/Cameras/GameplayCameras/Content/Graph/ObjectTreeGraphNode_SelfPin_Connected.png" Hash="1ef6659f5b811d0c52ffe7be0367938f059b95a0" />
+    <File Name="Engine/Plugins/Cameras/GameplayCameras/Content/Graph/ObjectTreeGraphNode_SelfPin_Disconnected.png" Hash="fea98872c221af87b4234a30e104efa53cf89df7" />
+    <File Name="Engine/Plugins/Cameras/GameplayCameras/Content/Graph/ObjectTreeGraphNode_Shadow.png" Hash="44b3386a4cae5bd5bb8cd896e87dfd6232a300f4" />
+    <File Name="Engine/Plugins/Cameras/GameplayCameras/Content/Graph/ObjectTreeGraphNode_Shadow_Selected.png" Hash="4c48102c59e4870bad291dbfca3358b0651f330b" />
+    <File Name="Engine/Plugins/Cameras/GameplayCameras/Content/Graph/ObjectTreeGraphNode_TitleBackground.png" Hash="6100e41bb46d68eab9bd0ecac8218cfcc9d50429" />
+    <File Name="Engine/Plugins/Cameras/GameplayCameras/Content/Graph/ObjectTreeGraphNode_TitleHighlight.png" Hash="7f54100c55c4b3459e7597c7c64646ddc1ecdd35" />
     <File Name="Engine/Plugins/Cameras/GameplayCameras/Content/Icons/CameraEditor-AddCameraRig.svg" Hash="140483db9af051f5c7ecf11b454755aa047c3fd8" />
     <File Name="Engine/Plugins/Cameras/GameplayCameras/Content/Icons/CameraEditor-Apply.svg" Hash="9add3c5eb3d917cb75dccae4687beb7c2932ed5e" />
     <File Name="Engine/Plugins/Cameras/GameplayCameras/Content/Icons/CameraEditor-CameraDirector.svg" Hash="4867f81c3a74e410c3c78d8040fa8089ba8cd676" />
@@ -128910,6 +128926,7 @@
     <Blob Hash="60feb9eebb5f25dfbc31cd065196afa0c1163ffe" Size="88336" PackHash="44a69c7a68d70156113b40bd103aaa88d215b810" PackOffset="660496" />
     <Blob Hash="60ffa774bbd117e7eeff66099f0cee58a780c54e" Size="223" PackHash="2bd2e626b157c4ba8faf2d3e98da0f29bce70fb2" PackOffset="538810" />
     <Blob Hash="60ffce6fc8e0526083345b415fe20070249bfd5a" Size="35096" PackHash="ee9b9ccdb584e9d0e6aea80c4aa0c6e045a6778e" PackOffset="1731784" />
+    <Blob Hash="6100e41bb46d68eab9bd0ecac8218cfcc9d50429" Size="6983" PackHash="f75fa6fde395a889155d47cb53791caff2980230" PackOffset="8" />
     <Blob Hash="6100f183457848e51366fb8a11822920f16cc9d8" Size="16483" PackHash="7c3ef95806157bd2658af8ea5ac5d71d556af47f" PackOffset="590532" />
     <Blob Hash="61011cee3bc0b6ac0c153983593c4167cd7deca6" Size="604" PackHash="830ccc134f8ffeba50f1db0095689c5e507fe906" PackOffset="69352" />
     <Blob Hash="6102f5d404a1987acdc26ed220d0e0effd6e312d" Size="33814" PackHash="8fad5515c10c27ee89e5cf8cfa7c31a3610d790e" PackOffset="1675642" />
@@ -177551,6 +177568,7 @@
     <Pack Hash="f73c366a77c106061f36d01183c65d8202fa3779" Size="57371" CompressedSize="12964" RemotePath="UnrealEngine-26881474" />
     <Pack Hash="f745090de4329c08f41bcf293aa9a88ee3f48cff" Size="8948744" CompressedSize="3436027" RemotePath="UnrealEngine-38451745" />
     <Pack Hash="f75979b4bda67af059fa038eefe4ac2496907f9c" Size="179000" CompressedSize="46255" RemotePath="UnrealEngine-25357016" />
+    <Pack Hash="f75fa6fde395a889155d47cb53791caff2980230" Size="6991" CompressedSize="4290" RemotePath="UnrealEngine-38483009" />
     <Pack Hash="f7696cf668c20173693b7b7398185b66cfa17c12" Size="2093076" CompressedSize="560115" RemotePath="UnrealEngine-25357016" />
     <Pack Hash="f76971cb9199179675b43bd0bd9a698424039d87" Size="2480824" CompressedSize="1330232" RemotePath="UnrealEngine-25357016" />
     <Pack Hash="f76b2f3fa86d61d3ffc3389048415ac303a5ddb7" Size="2060976" CompressedSize="313740" RemotePath="UnrealEngine-31371575" />
