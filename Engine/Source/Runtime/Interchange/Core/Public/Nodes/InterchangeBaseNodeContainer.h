@@ -30,7 +30,7 @@ template <typename T> struct TObjectPtr;
 /**
  * The Interchange UInterchangeBaseNode graph is a format used to feed factories and writers when they import, reimport, and
  * export an asset or scene.
- * 
+ *
  * This container holds a flat list of all nodes that have been translated from the source data.
  * Translators fill this container, and the import/export managers read it to execute the import/export process.
  */
@@ -104,7 +104,7 @@ public:
 	/**
 	 * Recursively traverse the hierarchy starting with the specified node unique ID.
 	 * If the iteration lambda returns true, the iteration will stop. If the iteration lambda returns false, the iteration will continue.
-	 * 
+	 *
 	 * @return - Return true if the iteration was broken, or false otherwise.
 	 */
 	bool BreakableIterateNodeChildren(const FString& NodeUniqueID, TFunctionRef<bool(const UInterchangeBaseNode*)> IterationLambda) const
@@ -164,6 +164,10 @@ public:
 	/** Set the ParentUid of the node. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node Container")
 	INTERCHANGECORE_API bool SetNodeParentUid(const FString& NodeUniqueID, const FString& NewParentNodeUid);
+
+	/* Remove the node's ParentUid, making it into a top-level node */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node Container")
+	INTERCHANGECORE_API bool ClearNodeParentUid(const FString& NodeUniqueID);
 
 	/** Get the number of children the node has. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node Container")

@@ -34,7 +34,7 @@ void FMaterialXSurfaceMaterial::Translate(MaterialX::NodePtr SurfaceMaterialNode
 	{
 		ShaderGraphNode = NewObject<UInterchangeShaderGraphNode>(&NodeContainer);
 		ShaderGraphNode->InitializeNode(ShaderGraphNodeUID, SurfaceMaterialNode->getName().c_str(), EInterchangeNodeContainerType::TranslatedAsset);
-		NodeContainer.SetNodeParentUid(ShaderGraphNodeUID, FString{});
+		NodeContainer.ClearNodeParentUid(ShaderGraphNodeUID);
 		bIsShaderGraphInContainer = false;
 	}
 

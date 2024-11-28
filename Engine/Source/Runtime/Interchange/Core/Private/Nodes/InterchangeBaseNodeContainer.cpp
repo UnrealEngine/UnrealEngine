@@ -31,7 +31,7 @@ FString UInterchangeBaseNodeContainer::AddNode(UInterchangeBaseNode* Node)
 	{
 		return UInterchangeBaseNode::InvalidNodeUid();
 	}
-		
+
 	//Cannot add an node with the same IDs
 	if (Nodes.Contains(NodeUniqueID))
 	{
@@ -141,25 +141,50 @@ UInterchangeFactoryBaseNode* UInterchangeBaseNodeContainer::GetFactoryNode(const
 
 bool UInterchangeBaseNodeContainer::SetNodeParentUid(const FString& NodeUniqueID, const FString& NewParentNodeUid)
 {
+	const bool bClearParent = NewParentNodeUid == UInterchangeBaseNode::InvalidNodeUid();
+
 	if (!Nodes.Contains(NodeUniqueID))
 	{
 		return false;
 	}
-	if (!Nodes.Contains(NewParentNodeUid))
+	if (!bClearParent && !Nodes.Contains(NewParentNodeUid))
 	{
 		return false;
 	}
 	UInterchangeBaseNode* Node = Nodes.FindChecked(NodeUniqueID);
-	
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	Node->SetParentUid(NewParentNodeUid);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-	//Update the children cache
-	TArray<FString>& Children = ChildrenCache.FindOrAdd(NewParentNodeUid);
-	Children.Add(NodeUniqueID);
+	// Remove from previous parent
+	const FString PreviousParent = Node->GetParentUid();
+	if (PreviousParent != UInterchangeBaseNode::InvalidNodeUid())
+	{
+		if (TArray<FString>* FoundPreviousChildren = ChildrenCache.Find(PreviousParent))
+		{
+			FoundPreviousChildren->Remove(NodeUniqueID);
+		}
+	}
+
+	// Set new parent
+	if (bClearParent)
+	{
+		Node->RemoveAttribute(UE::Interchange::FBaseNodeStaticData::ParentIDKey().Key);
+	}
+	else
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		Node->SetParentUid(NewParentNodeUid);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+		//Update the children cache
+		TArray<FString>& Children = ChildrenCache.FindOrAdd(NewParentNodeUid);
+		Children.Add(NodeUniqueID);
+	}
 
 	return true;
+}
+
+bool UInterchangeBaseNodeContainer::ClearNodeParentUid(const FString& NodeUniqueID)
+{
+	return SetNodeParentUid(NodeUniqueID, UInterchangeBaseNode::InvalidNodeUid());
 }
 
 int32 UInterchangeBaseNodeContainer::GetNodeChildrenCount(const FString& NodeUniqueID) const
@@ -342,7 +367,7 @@ UInterchangeBaseNode* UInterchangeBaseNodeContainer::GetNodeChildrenInternal(con
 bool UInterchangeBaseNodeContainer::GetIsAncestor(const FString& NodeUniqueID, const FString& AncestorUID) const
 {
 	FString CurrentNodeUID = NodeUniqueID;
-	
+
 	while (CurrentNodeUID != UInterchangeBaseNode::InvalidNodeUid() && Nodes.Contains(CurrentNodeUID))
 	{
 		UInterchangeBaseNode* Node = Nodes.FindChecked(CurrentNodeUID);
