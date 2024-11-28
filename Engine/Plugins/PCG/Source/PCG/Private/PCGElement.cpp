@@ -725,13 +725,13 @@ FPCGContext* IPCGElement::CreateContext()
 }
 
 #if WITH_EDITOR
-void IPCGElement::DebugDisplay(FPCGContext* Context) const
+bool IPCGElement::DebugDisplay(FPCGContext* Context) const
 {
 	// Check Debug flag.
 	const UPCGSettingsInterface* SettingsInterface = Context->GetInputSettingsInterface();
 	if (!SettingsInterface || !SettingsInterface->bDebug)
 	{
-		return;
+		return true;
 	}
 
 	// If graph is being inspected, only display Debug if the component is being inspected, or in the HiGen case also display if
@@ -746,7 +746,7 @@ void IPCGElement::DebugDisplay(FPCGContext* Context) const
 		// then do not display debug.
 		if (!Graph->IsHierarchicalGenerationEnabled())
 		{
-			return;
+			return true;
 		}
 
 		// If a child of this component is being inspected (a local component on smaller grid and overlapping) then we still show debug,
@@ -767,39 +767,71 @@ void IPCGElement::DebugDisplay(FPCGContext* Context) const
 			// If no inspected child component then don't display debug.
 			if (!bFoundInspectedChildComponent)
 			{
-				return;
+				return true;
 			}
 		}
 	}
 
-	FPCGDataCollection ElementInputs = Context->InputData;
-	FPCGDataCollection ElementOutputs = Context->OutputData;
-
-	Context->InputData = ElementOutputs;
-	Context->OutputData = FPCGDataCollection();
-
 	// In the case of a node with multiple output pins, we will select only the inputs from the first non-empty pin.
 	const UPCGPin* FirstOutPin = Context->Node ? Context->Node->GetFirstConnectedOutputPin() : nullptr;
 
-	const FPCGDataVisualizationRegistry& DataVisRegistry = FPCGModule::GetConstPCGDataVisualizationRegistry();
-	TArray<FPCGTaggedData> Inputs = Context->InputData.GetInputs();
+	bool bHasPendingReadbacks = false;
 
-	for (const FPCGTaggedData& Input : Inputs)
+	TArray<FPCGTaggedData> DataToDebug;
+	DataToDebug.Reserve(Context->OutputData.TaggedData.Num());
+
+	// If there are any proxies in the input data, request readback to CPU.
+	for (const FPCGTaggedData& Output : Context->OutputData.TaggedData)
 	{
 		// Skip output if we're filtering on the first pin or the the data is null.
-		if (!Input.Data || (FirstOutPin && FirstOutPin->Properties.Label != Input.Pin))
+		if (!Output.Data || (FirstOutPin && FirstOutPin->Properties.Label != Output.Pin))
 		{
 			continue;
 		}
 
-		if (const IPCGDataVisualization* DataVis = DataVisRegistry.GetDataVisualization(Input.Data->GetClass()))
+		if (const UPCGProxyForGPUData* DataWithGPUSupport = Cast<UPCGProxyForGPUData>(Output.Data))
 		{
-			DataVis->ExecuteDebugDisplay(Context, SettingsInterface, Input.Data, Context->GetTargetActor(nullptr));
+			// Poll until readback is done.
+			UPCGProxyForGPUData::FReadbackResult Result = DataWithGPUSupport->GetCPUData(Context);
+
+			if (Result.bComplete)
+			{
+				// Readback done. Queue up data for debug (unless we've found pending readbacks, in which case we'll run again later).
+				if (ensure(Result.Data) && !bHasPendingReadbacks)
+				{
+					FPCGTaggedData Data = Output;
+					Data.Data = Result.Data;
+					DataToDebug.Add(Data);
+				}
+			}
+			else
+			{
+				bHasPendingReadbacks = true;
+			}
+		}
+		else
+		{
+			DataToDebug.Add(Output);
 		}
 	}
 
-	Context->InputData = ElementInputs;
-	Context->OutputData = ElementOutputs;
+	if (bHasPendingReadbacks)
+	{
+		// Signal that data was not ready, will run again later.
+		return false;
+	}
+
+	const FPCGDataVisualizationRegistry& DataVisRegistry = FPCGModule::GetConstPCGDataVisualizationRegistry();
+
+	for (const FPCGTaggedData& Data : DataToDebug)
+	{
+		if (const IPCGDataVisualization* DataVis = DataVisRegistry.GetDataVisualization(Data.Data->GetClass()))
+		{
+			DataVis->ExecuteDebugDisplay(Context, SettingsInterface, Data.Data, Context->GetTargetActor(nullptr));
+		}
+	}
+
+	return true;
 }
 #endif // WITH_EDITOR
 

@@ -984,23 +984,20 @@ void FPCGGraphExecutor::PostTaskExecute(TSharedPtr<FPCGGraphActiveTask> ActiveTa
 	if (bTaskWasBypassed || bTaskFullyExecuted)
 	{
 #if WITH_EDITOR
-		// No need to add if we are post executing off of main thread
-		if(!IsInGameThread())
+		// Execute debug display.
+		if (ActiveTaskSettingsInterface && ActiveTaskSettingsInterface->bDebug)
 		{
-			PCGGraphExecutor::TScopeLock ScopeLock(CollectGCReferenceTasksLock);
-			CollectGCReferenceTasks.Add(ActiveTaskPtr);
-		}
-
-		PCGHelpers::ExecuteOnGameThread(UE_SOURCE_LOCATION, [WeakHandler = GameThreadHandler->AsWeak(), ActiveTaskPtr]()
-		{
-			if (TSharedPtr<FPCGGraphExecutor::FGameThreadHandler> Handler = WeakHandler.Pin())
+			// Debug display can span multiple frames so hold onto reference to task.
 			{
-				ActiveTaskPtr->Element->DebugDisplay(ActiveTaskPtr->Context.Get());
-
-				PCGGraphExecutor::TScopeLock ScopeLock(Handler->GetExecutor()->CollectGCReferenceTasksLock);
-				Handler->GetExecutor()->CollectGCReferenceTasks.Remove(ActiveTaskPtr);
+				PCGGraphExecutor::TScopeLock ScopeLock(CollectGCReferenceTasksLock);
+				CollectGCReferenceTasks.Add(ActiveTaskPtr);
 			}
-		});
+
+			PCGHelpers::ExecuteOnGameThread(UE_SOURCE_LOCATION, [WeakHandler = GameThreadHandler->AsWeak(), ActiveTaskPtr, WorldWeak = MakeWeakObjectPtr(World)]()
+			{
+				DebugDisplayTask(WeakHandler, ActiveTaskPtr, WorldWeak);
+			});
+		}
 		
 		if (UPCGComponent* SourceComponent = ActiveTask.Context->SourceComponent.Get())
 		{
@@ -1251,6 +1248,35 @@ void FPCGGraphExecutor::PrepareForExecute(FPCGGraphTask& Task, FCachedResult*& O
 	}
 #endif
 }
+
+#if WITH_EDITOR
+void FPCGGraphExecutor::DebugDisplayTask(TWeakPtr<FPCGGraphExecutor::FGameThreadHandler> WeakHandler, TSharedPtr<FPCGGraphActiveTask> ActiveTaskPtr, TWeakObjectPtr<UWorld> WeakWorld)
+{
+	TSharedPtr<FPCGGraphExecutor::FGameThreadHandler> Handler = WeakHandler.Pin();
+	if (!Handler)
+	{
+		return;
+	}
+
+	if (!ActiveTaskPtr->Element->DebugDisplay(ActiveTaskPtr->Context.Get()))
+	{
+		if (UPCGSubsystem* PCGSubsystem = UWorld::GetSubsystem<UPCGSubsystem>(WeakWorld.Get()))
+		{
+			// Not done, run on next game thread next tick instead. This is safe to call even if running inside a begin tick action.
+			PCGSubsystem->RegisterBeginTickAction([WeakHandler, ActiveTaskPtr, WeakWorld]()
+			{
+				DebugDisplayTask(WeakHandler, ActiveTaskPtr, WeakWorld);
+			});
+
+			return;
+		}
+	}
+
+	// If we fall through to here, debug display completed. Cleanup.
+	PCGGraphExecutor::TScopeLock ScopeLock(Handler->GetExecutor()->CollectGCReferenceTasksLock);
+	Handler->GetExecutor()->CollectGCReferenceTasks.Remove(ActiveTaskPtr);
+}
+#endif // WITH_EDITOR
 
 double FPCGGraphExecutor::GetTickBudgetInSeconds() const
 {

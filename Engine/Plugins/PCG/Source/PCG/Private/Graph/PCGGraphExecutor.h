@@ -183,7 +183,20 @@ private:
 		bool bDoDynamicTaskCulling = false;
 		bool bIsPostGraphTask = false;		
 	};
-		
+
+	// Handler that we can use as a Weak ptr to determine if the Executor is still valid
+	class FGameThreadHandler : public TSharedFromThis<FGameThreadHandler>
+	{
+	public:
+		FGameThreadHandler(FPCGGraphExecutor* InExecutor)
+			: Executor(InExecutor) { }
+
+		FPCGGraphExecutor* GetExecutor() { return Executor; }
+
+	private:
+		FPCGGraphExecutor* Executor = nullptr;
+	};
+
 	void PostTaskExecute(TSharedPtr<FPCGGraphActiveTask> ActiveTask, bool bIsDone);
 	bool ProcessScheduledTasks();
 	void ExecuteTasksEnded();
@@ -206,6 +219,10 @@ private:
 	void BuildTaskInput(FPCGGraphTask& Task, TArray<FPCGTaskId>& ResultsToMarkAsRead);
 	/** Will check the cache for existing result or create and initialize the FPCGContext to the task */
 	void PrepareForExecute(FPCGGraphTask& Task, FCachedResult*& OutCachedResult, bool bLiveTasksLockAlreadyLocked);
+
+#if WITH_EDITOR
+	static void DebugDisplayTask(TWeakPtr<FGameThreadHandler> GameThreadHandler, TSharedPtr<FPCGGraphActiveTask> ActiveTaskPtr, TWeakObjectPtr<UWorld> WeakWorld);
+#endif
 
 	/** Store cache results and Queue next tasks */
 	void ProcessCachedResults(TArray<FCachedResult*> CachedResults);
@@ -328,19 +345,6 @@ private:
 #endif
 
 	TObjectPtr<UWorld> World = nullptr;
-
-	// Handler that we can use as a Weak ptr to determine if the Executor is still valid
-	class FGameThreadHandler : public TSharedFromThis<FGameThreadHandler>
-	{
-	public:
-		FGameThreadHandler(FPCGGraphExecutor* InExecutor)
-			: Executor(InExecutor) { }
-
-		FPCGGraphExecutor* GetExecutor() { return Executor; }
-
-	private:
-		FPCGGraphExecutor* Executor = nullptr;
-	};
 
 	TSharedPtr<FGameThreadHandler> GameThreadHandler;
 };
