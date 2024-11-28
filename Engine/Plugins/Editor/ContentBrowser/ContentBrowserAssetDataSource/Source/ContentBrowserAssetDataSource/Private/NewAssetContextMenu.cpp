@@ -319,7 +319,7 @@ void FNewAssetContextMenu::MakeContextMenu(
 				if (Factories.Num() > 0)
 				{
 					Section.AddSubMenu(
-						NAME_None,
+						FName(AdvancedAssetCategory.CategoryName.BuildSourceString()),
 						AdvancedAssetCategory.CategoryName,
 						FText::GetEmpty(),
 						FNewToolMenuDelegate::CreateStatic(
