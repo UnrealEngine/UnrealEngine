@@ -585,6 +585,9 @@ public:
 	/** Whether the mesh to generate should support Mesh LOD streaming or not. */
 	bool bStreamMeshLODs = false;
 
+	/** true if the Update has blocked Low Priority Tasks from launching. */
+	bool bLowPriorityTasksBlocked = false;
+
 	/** This option comes from the operation request. It is used to reduce the number of mipmaps that mutable must generate for images.  */
 	int32 MipsToSkip = 0;
 

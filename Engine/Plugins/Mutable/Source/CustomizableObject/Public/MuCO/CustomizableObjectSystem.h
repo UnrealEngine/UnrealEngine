@@ -43,6 +43,8 @@ extern TAutoConsoleVariable<bool> CVarRollbackFixModelDiskStreamerDataRace;
 
 extern TAutoConsoleVariable<bool> CVarEnableReleaseMeshResources;
 
+extern TAutoConsoleVariable<bool> CVarFixLowPriorityTasksOverlap;
+
 
 #if WITH_EDITOR
 
