@@ -46,7 +46,7 @@ static const FName EnabledIconColumnId = "EnabledIcon";
 
 namespace LiveLinkHubClientsViewUtils
 {
-	TSharedRef<SWidget> GetAutoConnectIcon(ELiveLinkHubAutoConnectMode Mode)
+	static TSharedRef<SWidget> GetAutoConnectIcon(ELiveLinkHubAutoConnectMode Mode)
 	{
 		FSlateColor IconColor;
 
