@@ -66,12 +66,10 @@ FString UWorldPartitionLevelStreamingPolicy::GetCellPackagePath(const FName& InC
 	if (InWorld->IsGameWorld())
 	{
 		// Set as memory package to avoid wasting time in FPackageName::DoesPackageExist
-		return FString::Printf(TEXT("/Memory/%s"), *InCellName.ToString());
+		return FString::Printf(TEXT("/Memory/%s_%s"), *FPackageName::GetShortName(InWorld->GetPackage()), *InCellName.ToString());
 	}
-	else
-	{
-		return FString::Printf(TEXT("/%s"), *InCellName.ToString());
-	}
+
+	return FString::Printf(TEXT("/%s"), *InCellName.ToString());
 }
 
 TSubclassOf<UWorldPartitionRuntimeCell> UWorldPartitionLevelStreamingPolicy::GetRuntimeCellClass() const
