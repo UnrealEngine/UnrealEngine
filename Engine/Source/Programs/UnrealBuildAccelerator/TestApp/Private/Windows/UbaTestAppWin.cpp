@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#define WINDOWS_LEAN_AND_MEAN
 #include <Windows.h>
 #include <wchar.h> 
 #include <stdarg.h>

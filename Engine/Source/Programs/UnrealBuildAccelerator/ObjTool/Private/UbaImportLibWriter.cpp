@@ -5,6 +5,7 @@
 #include "UbaObjectFile.h"
 
 #if PLATFORM_WINDOWS
+#define WINDOWS_LEAN_AND_MEAN
 #include <windows.h>
 #include <algorithm>
 #endif

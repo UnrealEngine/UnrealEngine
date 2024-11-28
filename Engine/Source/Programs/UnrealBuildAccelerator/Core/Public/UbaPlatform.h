@@ -5,6 +5,7 @@
 #include "UbaBase.h"
 
 #if PLATFORM_WINDOWS
+	#define WINDOWS_LEAN_AND_MEAN
 	#define NOMINMAX
 	#include <ntstatus.h>
 	#define WIN32_NO_STATUS
