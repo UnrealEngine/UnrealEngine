@@ -175,7 +175,8 @@ FTextureResource* UMediaTexture::CreateResource()
 		Filter = (TextureNumMips > 1) ? TF_Trilinear : TF_Bilinear;
 	}
 
-	return new FMediaTextureResource(*this, Dimensions, Size, ClearColor, CurrentGuid.IsValid() ? CurrentGuid : DefaultGuid, EnableGenMips, NumMips, ColorspaceOverride);
+	const uint8 ClampedNumMips = FMath::Min(NumMips, static_cast<uint8>(GMaxTextureMipCount));
+	return new FMediaTextureResource(*this, Dimensions, Size, ClearColor, CurrentGuid.IsValid() ? CurrentGuid : DefaultGuid, EnableGenMips, ClampedNumMips, ColorspaceOverride);
 }
 
 
@@ -411,7 +412,7 @@ void UMediaTexture::TickResource(FTimespan Timecode)
 				SRGB = Sample->IsOutputSrgb();
 				LastSrgb = SRGB;
 
-				TextureNumMips = (Sample->GetNumMips() > 1) ? Sample->GetNumMips() : NumMips;
+				TextureNumMips = (Sample->GetNumMips() > 1) ? Sample->GetNumMips() : FMediaTextureResource::ClampNumMips(NumMips, Sample->GetDim());
 				bIsSampleValid = true;
 			}
 			else
@@ -431,7 +432,7 @@ void UMediaTexture::TickResource(FTimespan Timecode)
 						SRGB = Sample->IsOutputSrgb();
 						LastSrgb = SRGB;
 
-						TextureNumMips = (Sample->GetNumMips() > 1) ? Sample->GetNumMips() : NumMips;
+						TextureNumMips = (Sample->GetNumMips() > 1) ? Sample->GetNumMips() : FMediaTextureResource::ClampNumMips(NumMips, Sample->GetDim());
 						bIsSampleValid = true;
 					}
 
@@ -479,7 +480,7 @@ void UMediaTexture::TickResource(FTimespan Timecode)
 	RenderParams.ClearColor = ClearColor;
 	RenderParams.PreviousGuid = PreviousGuid;
 	RenderParams.CurrentGuid = CurrentGuid;
-	RenderParams.NumMips = NumMips;
+	RenderParams.NumMips = FMath::Min(NumMips, static_cast<uint8>(GMaxTextureMipCount));
 	
 	// redraw texture resource on render thread
 	FMediaTextureResource* ResourceParam = (FMediaTextureResource*)GetResource();

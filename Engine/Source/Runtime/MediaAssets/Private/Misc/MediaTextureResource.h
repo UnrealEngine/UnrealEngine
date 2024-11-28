@@ -114,6 +114,9 @@ public:
 	/** Render the texture using the cached FRenderParams. Call from render thread only. */
 	void JustInTimeRender();
 
+	/** Clamps the number of mips to the maximum needed mips given the texture dimensions. */
+	static uint8 ClampNumMips(uint8 InNumMips, const FIntPoint& InDim);
+	
 public:
 
 	//~ FRenderTarget interface

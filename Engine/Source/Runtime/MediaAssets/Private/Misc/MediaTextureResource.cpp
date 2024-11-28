@@ -1553,6 +1553,15 @@ void FMediaTextureResource::UpdateTextureReference(FRHICommandListImmediate& RHI
 	}
 }
 
+uint8 FMediaTextureResource::ClampNumMips(uint8 InNumMips, const FIntPoint& InDim)
+{
+	if (InNumMips > 1)
+	{
+		const uint8 MaxMips = static_cast<uint8>(FMath::Min(GMaxTextureMipCount, FGenericPlatformMath::FloorToInt(FGenericPlatformMath::Log2(static_cast<float>(FGenericPlatformMath::Min(InDim.X, InDim.Y))))));
+		InNumMips = FMath::Min(InNumMips, MaxMips);
+	}
+	return InNumMips;
+}
 
 void FMediaTextureResource::CreateIntermediateRenderTarget(FRHICommandListImmediate& RHICmdList, const FIntPoint & InDim, EPixelFormat InPixelFormat, bool bInSRGB, const FLinearColor & InClearColor, uint8 InNumMips, bool bNeedsUAVSupport)
 {
@@ -1563,12 +1572,8 @@ void FMediaTextureResource::CreateIntermediateRenderTarget(FRHICommandListImmedi
 		OutputCreateFlags |= TexCreate_UAV;
 	}
 
-	if (InNumMips > 1)
-	{
-		// Make sure we only set a number of mips that actually makes sense, given the sample size
-		uint8 MaxMips = (uint8)(FMath::Min(255, FGenericPlatformMath::FloorToInt(FGenericPlatformMath::Log2(static_cast<float>(FGenericPlatformMath::Min(InDim.X, InDim.Y))))));
-		InNumMips = FMath::Min(InNumMips, MaxMips);
-	}
+	// Make sure we only set a number of mips that actually makes sense, given the sample size
+	InNumMips = ClampNumMips(InNumMips, InDim);
 
 	// Avoid setting things up as a render target if we are passing in a block compression format
 	// (this happens only if these have no conversion needs at all - otherwise they will be promoted to RGBA8)
