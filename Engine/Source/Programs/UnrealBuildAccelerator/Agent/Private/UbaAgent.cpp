@@ -826,7 +826,7 @@ namespace uba
 			StringBuffer<> applicationsDir;
 			applicationsDir.Append("/Applications");
 			
-			TraverseDir(logger, applicationsDir.data,
+			TraverseDir(logger, applicationsDir,
 						[&](const DirectoryEntry& e)
 						{
 				if (IsDirectory(e.attributes) && StartsWith(e.name, "Xcode"))
