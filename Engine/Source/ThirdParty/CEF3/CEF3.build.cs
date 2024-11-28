@@ -104,10 +104,9 @@ public class CEF3 : ModuleRules
 				RuntimeDependencies.Add(Path.Combine(RuntimePath, "v8_context_snapshot.bin"));
 
 				// And the entire Resources folder. Enumerate the entire directory instead of mentioning each file manually here.
-				foreach (string FileName in Directory.EnumerateFiles(Path.Combine(RuntimePath, "Resources"), "*", SearchOption.AllDirectories))
+				foreach (string FilePath in Directory.EnumerateFiles(Path.Combine(RuntimePath, "Resources"), "*", SearchOption.AllDirectories))
 				{
-					string DependencyName = FileName.Substring(RuntimePath.Length).Replace('\\', '/');
-					RuntimeDependencies.Add(Path.Combine(RuntimePath, DependencyName));
+					RuntimeDependencies.Add(FilePath);
 				}
 			}
 			// TODO: Ensure these are filled out correctly when adding other platforms
@@ -187,10 +186,9 @@ public class CEF3 : ModuleRules
 				
 				foreach (string DirName in AdditionalDirs)
 				{
-					foreach (string FileName in Directory.EnumerateFiles(Path.Combine(RuntimePath, DirName), "*", SearchOption.AllDirectories))
+					foreach (string FilePath in Directory.EnumerateFiles(Path.Combine(RuntimePath, DirName), "*", SearchOption.AllDirectories))
 					{
-						string DependencyName = FileName.Substring(RuntimePath.Length).Replace('\\', '/');
-						RuntimeDependencies.Add(Path.Combine(RuntimePath, DependencyName));
+						RuntimeDependencies.Add(FilePath);
 					}
 				}
 			}
