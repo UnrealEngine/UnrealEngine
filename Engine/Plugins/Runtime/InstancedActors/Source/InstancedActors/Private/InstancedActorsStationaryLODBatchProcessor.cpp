@@ -201,9 +201,7 @@ void UInstancedActorsStationaryLODBatchProcessor::Execute(FMassEntityManager& En
 			// 2. the player hasn't really started yet so there's no pawn and the camera is in its inital location
 			// We need to filter out the latter. 
 			// Note that we rely on UMassSubsystem::bUsePlayerPawnLocationInsteadOfCamera being true here. Without it there's no 
-			// reliable way to differentiate the cases.
-			UE_CLOG(LODSubsystem.IsUsingPlayerPawnLocationInsteadOfCamera() == false
-				, LogInstancedActors, Warning, TEXT("Using Player's camera location for instanced actors LOD calculations - this can skew the LOD calculations in non-FPP games."));
+			// reliable way to differentiate the cases - this property is checked in UInstancedActorsSubsystem::Initialize
 			if (APlayerController* ViewerAsPlayerController = Viewers[ViewerIndex].GetPlayerController())
 			{
 				if (ViewerAsPlayerController->GetPawn() == nullptr)
