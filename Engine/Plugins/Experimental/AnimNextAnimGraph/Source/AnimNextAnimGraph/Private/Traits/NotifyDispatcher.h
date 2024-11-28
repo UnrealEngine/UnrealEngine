@@ -54,8 +54,7 @@ struct FModuleInstanceComponent_NotifyDispatcher : public FModuleInstanceCompone
 	UPROPERTY()
 	FAnimNotifyQueue NotifyQueue;
 
-	UPROPERTY()
-	TArray<FAnimNotifyEvent> ActiveAnimNotifyState;
+	TArray<const FAnimNotifyEvent*> ActiveAnimNotifyState;
 
 	UPROPERTY()
 	TArray<FAnimNotifyEventReference> ActiveAnimNotifyEventReference;
