@@ -6,6 +6,7 @@
 
 class UCookOnTheFlyServer;
 class FIterativeValidateMPCollector; 
+namespace UE::Cook { struct FWorkerId; }
 
 /**
  * A CookedPackageWriter that diffs the cook results of iteratively-unmodified packages between their last cook
@@ -113,14 +114,19 @@ protected:
 	EPackageStatus GetPackageStatus(FName PackageName) const;
 	void SetPackageStatus(FName PackageName, EPackageStatus NewStatus);
 	FStatusCounts CountPackagesByStatus();
-	TMap<FTopLevelAssetPath, int32> GetSummaryFalsePositiveCounts();
+	TMap<FTopLevelAssetPath, int32> GetSummaryStatusCounts(EPackageStatus PackageStatus);
+	bool IsAnotherSaveNeededInternal(FSavePackageResultStruct& PreviousResult, FSavePackageArgs& SaveArgs);
+	void MarkPackageCompletedOnDirector(FName PackageName, UE::Cook::FWorkerId WorkerId);
 
 protected:
 	TMap<FName, FPackageStatusInfo> PackageStatusMap;
 	TMap<FName, TArray<FMessage>> PackageMessageMap;
+	TMap<EPackageStatus, int32> TotalStatusCounts; // Only populated on director
+	TMap<FTopLevelAssetPath, TMap<EPackageStatus, int32>> ClassStatusCounts; // Only populated on director
 	TSet<FName> PackageIgnoreList;
 	FString MetadataPath;
 	UCookOnTheFlyServer& COTFS;
+	int32 LoggingSoftMaximum = -1;
 	EPhase Phase = EPhase::AllInOnePhase;
 	ESaveAction SaveAction = ESaveAction::IgnoreResults;
 	bool bPackageFirstPass = false;

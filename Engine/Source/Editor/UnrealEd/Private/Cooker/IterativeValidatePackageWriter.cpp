@@ -261,6 +261,7 @@ void FIterativeValidateMPCollector::ServerReceiveMessage(UE::Cook::FMPCollectorS
 		else if (MessageSubtypeAsInteger == (uint8)EMessageSubtype::ClientToServer_ReplIsAnotherSaveNeeded)
 		{
 			ReadAndSyncPackageStatus(Message, PackageName);
+			Owner->MarkPackageCompletedOnDirector(PackageName, Context.GetWorkerId());
 		}
 		else
 		{
@@ -330,13 +331,25 @@ FIterativeValidatePackageWriter::FIterativeValidatePackageWriter(UCookOnTheFlySe
 		LogIterativeValidate.GetCategoryName(), TEXT(""), GPrintLogTimes).Len());
 
 	TArray<FString> IterativeValidatePackageIgnoreList;
-	GConfig->GetArray(TEXT("TargetDomain"), TEXT("IterativeValidatePackageIgnoreList"),
+	GConfig->GetArray(TEXT("IterativeValidate"), TEXT("PackageIgnoreList"),
 		IterativeValidatePackageIgnoreList, GEditorIni);
+	TArray<FString> LegacyIterativeValidatePackageIgnoreList;
+	GConfig->GetArray(TEXT("TargetDomain"), TEXT("IterativeValidatePackageIgnoreList"),
+		LegacyIterativeValidatePackageIgnoreList, GEditorIni);
+	if (!LegacyIterativeValidatePackageIgnoreList.IsEmpty())
+	{
+		UE_LOG(LogIterativeValidate, Warning,
+			TEXT("Editor.ini:[TargetDomain]:IterativeValidatePackageIgnoreList is deprecated; use Editor.ini:[IterativeValidate]:PackageIgnoreList instead."));
+		IterativeValidatePackageIgnoreList.Append(LegacyIterativeValidatePackageIgnoreList);
+	}
 	PackageIgnoreList.Reserve(IterativeValidatePackageIgnoreList.Num());
 	for (const FString& PackageName : IterativeValidatePackageIgnoreList)
 	{
 		PackageIgnoreList.Add(FName(FStringView(PackageName)));
 	}
+
+	LoggingSoftMaximum = -1;
+	GConfig->GetValue(TEXT("IterativeValidate"), TEXT("LoggingSoftMaximum"), LoggingSoftMaximum, GEditorIni);
 }
 
 void FIterativeValidatePackageWriter::BeginPackage(const FBeginPackageInfo& Info)
@@ -778,7 +791,8 @@ void FIterativeValidatePackageWriter::EndCook(const FCookInfo& Info)
 		{
 			TStringBuilder<1024> MessageWithDiagnostics;
 			MessageWithDiagnostics << Message;
-			TMap<FTopLevelAssetPath, int32> ClassFalsePositiveCounts = GetSummaryFalsePositiveCounts();
+			TMap<FTopLevelAssetPath, int32> ClassFalsePositiveCounts = GetSummaryStatusCounts(
+				EPackageStatus::DeclaredUnmodified_FoundModified_FalsePositive);
 			int32 NumPrinted = 0;
 			constexpr int32 MaxNumPrinted = 5;
 			for (const TPair<FTopLevelAssetPath, int32>& Pair : ClassFalsePositiveCounts)
@@ -892,6 +906,18 @@ void FIterativeValidatePackageWriter::UpdateSaveArguments(FSavePackageArgs& Save
 }
 
 bool FIterativeValidatePackageWriter::IsAnotherSaveNeeded(FSavePackageResultStruct& PreviousResult, FSavePackageArgs& SaveArgs)
+{
+	bool bResult = IsAnotherSaveNeededInternal(PreviousResult, SaveArgs);
+	if (!bResult && COTFS.GetCookMode() != ECookMode::CookWorker)
+	{
+		MarkPackageCompletedOnDirector(BeginInfo.PackageName, UE::Cook::FWorkerId::Local());
+	}
+	return bResult;
+
+}
+
+bool FIterativeValidatePackageWriter::IsAnotherSaveNeededInternal(FSavePackageResultStruct& PreviousResult,
+	FSavePackageArgs& SaveArgs)
 {
 	bPackageFirstPass = false;
 	checkf(!Inner->IsAnotherSaveNeeded(PreviousResult, SaveArgs),
@@ -1033,14 +1059,40 @@ bool FIterativeValidatePackageWriter::IsAnotherSaveNeeded(FSavePackageResultStru
 
 void FIterativeValidatePackageWriter::OnDiffWriterMessage(ELogVerbosity::Type Verbosity, FStringView Message)
 {
+	PackageMessageMap.FindOrAdd(BeginInfo.PackageName).Add(FMessage{ FString(Message), Verbosity });
+}
+
+void FIterativeValidatePackageWriter::MarkPackageCompletedOnDirector(FName PackageName,
+	UE::Cook::FWorkerId WorkerId)
+{
+	FPackageStatusInfo* Status = PackageStatusMap.Find(PackageName);
+	TArray<FMessage>* Messages = PackageMessageMap.Find(PackageName);
+
+	if (!Status || !Messages)
+	{
+		return;
+	}
+
+	int32& TotalCount = TotalStatusCounts.FindOrAdd(Status->Status, 0);
+	int32& ClassCount = ClassStatusCounts.FindOrAdd(Status->AssetClass).FindOrAdd(Status->Status, 0);
+	++TotalCount;
+	++ClassCount;
+	if (LoggingSoftMaximum >= 0 && TotalCount > LoggingSoftMaximum && ClassCount > 1)
+	{
+		// Suppress reported logs for this package
+		return;
+	}
+
 	switch (Phase)
 	{
 	case EPhase::AllInOnePhase:
-		FMsg::Logf(__FILE__, __LINE__, LogIterativeValidate.GetCategoryName(), Verbosity,
-			TEXT("%s"), *ResolveText(Message));
+		for (FMessage& Message : *Messages)
+		{
+			FMsg::Logf(__FILE__, __LINE__, LogIterativeValidate.GetCategoryName(), Message.Verbosity,
+				TEXT("%s"), *ResolveText(Message.Text));
+		}
 		break;
 	case EPhase::Phase1:
-		PackageMessageMap.FindOrAdd(BeginInfo.PackageName).Add(FMessage{ FString(Message), Verbosity });
 		break;
 	case EPhase::Phase2:
 		break;
@@ -1180,15 +1232,15 @@ FIterativeValidatePackageWriter::FStatusCounts FIterativeValidatePackageWriter::
 	return StatusCounts;
 }
 
-TMap<FTopLevelAssetPath, int32> FIterativeValidatePackageWriter::GetSummaryFalsePositiveCounts()
+TMap<FTopLevelAssetPath, int32> FIterativeValidatePackageWriter::GetSummaryStatusCounts(EPackageStatus PackageStatus)
 {
 	TMap<FTopLevelAssetPath, int32> Result;
-	for (const TPair<FName, FPackageStatusInfo>& Pair : PackageStatusMap)
+	for (const TPair<FTopLevelAssetPath, TMap<EPackageStatus, int32>>& Pair : ClassStatusCounts)
 	{
-		if (Pair.Value.Status == EPackageStatus::DeclaredUnmodified_FoundModified_FalsePositive
-			&& Pair.Value.AssetClass.IsValid())
+		const int32* Count = Pair.Value.Find(PackageStatus);
+		if (Count)
 		{
-			++(Result.FindOrAdd(Pair.Value.AssetClass, 0));
+			Result.Add(Pair.Key, *Count);
 		}
 	}
 
