@@ -53,25 +53,29 @@ public:
 
 		ChildSlot
 			[
-				SNew(SComboButton)
-					.ContentPadding(FMargin(0, 4.0f))
-					.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("Button"))
+				SNew(SBox)
+				.Padding(FMargin(0, 4.0f, 4.0f, 4.0f))
+				[
+					SNew(SComboButton)
+					.ContentPadding(0.f)
+					.ComboButtonStyle(&FAppStyle::Get().GetWidgetStyle<FComboButtonStyle>("ToolbarComboButton"))
 					.ForegroundColor(FSlateColor::UseStyle())
 					.ToolTipText(LOCTEXT("SettingsToolTip", "Settings"))
 					.ButtonContent()
 					[
 						SNew(SHorizontalBox)
-							+ SHorizontalBox::Slot()
-							.VAlign(VAlign_Center)
-							.Padding(4.0f, 0.0f)
-							.AutoWidth()
-							[
-								SNew(STextBlock)
-									.Font(FAppStyle::Get().GetFontStyle("FontAwesome.14"))
-									.Text(FEditorFontGlyphs::Cogs)
-							]
+						+ SHorizontalBox::Slot()
+						.VAlign(VAlign_Center)
+						.Padding(0.0f)
+						.AutoWidth()
+						[
+							SNew(STextBlock)
+							.Font(FAppStyle::Get().GetFontStyle("FontAwesome.14"))
+							.Text(FEditorFontGlyphs::Cogs)
+						]
 					]
 					.OnGetMenuContent(this, &SLiveLinkHubSettings::OnSettingsComboBoxOpen)
+				]
 			];
 	}
 
