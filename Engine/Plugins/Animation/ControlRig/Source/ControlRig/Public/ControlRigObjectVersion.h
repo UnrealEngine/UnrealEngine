@@ -116,6 +116,9 @@ struct CONTROLRIG_API FControlRigObjectVersion
 		// Improve transform compactness when serializing the hierarchy
 		RigHierarchyCompactTransformSerialization,
 
+		// Connectors to support arrays
+		RigHierarchyArrayConnectors,
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1

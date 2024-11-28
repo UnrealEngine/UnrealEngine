@@ -2043,6 +2043,10 @@ struct CONTROLRIG_API FRigConnectorSettings
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Connector)
 	bool bOptional;
 
+	// by enabling this the connector will be able to connect to more than one target
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Connector)
+	bool bIsArray;
+
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Connector)
 	TArray<FRigConnectionRuleStash> Rules;
 
@@ -2116,6 +2120,7 @@ struct CONTROLRIG_API FRigConnectorElement final : public FRigBaseElement
 	bool IsPrimary() const { return Settings.Type == EConnectorType::Primary; }
 	bool IsSecondary() const { return Settings.Type == EConnectorType::Secondary; }
 	bool IsOptional() const { return IsSecondary() && Settings.bOptional; }
+	bool IsArrayConnector() const { return IsSecondary() && Settings.bIsArray; }
 
 private:
 	explicit FRigConnectorElement(URigHierarchy* InOwner)

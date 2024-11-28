@@ -3625,9 +3625,14 @@ public:
 	void Traverse(TFunction<void(FRigBaseElement*, bool& /* continue */)> PerElementFunction, bool bTowardsChildren = true) const;
 
 	/**
-	 * Returns the currently resolved target for given connector key
+	 * Returns the first currently resolved target for given connector key
 	 */
 	const FRigElementKey& GetResolvedTarget(const FRigElementKey& InConnectorKey) const;
+
+	/**
+	 * Returns all currently resolved targets for given connector key
+	 */
+	TArray<FRigElementKey> GetResolvedTargets(const FRigElementKey& InConnectorKey) const;
 
 	/**
 	 * Performs undo for one transform change

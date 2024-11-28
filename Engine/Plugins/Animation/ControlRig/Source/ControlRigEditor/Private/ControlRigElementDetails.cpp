@@ -6110,8 +6110,9 @@ void FRigConnectorElementDetails::CustomizeSettings(IDetailLayoutBuilder& Detail
 
 	IDetailCategoryBuilder& SettingsCategory = DetailBuilder.EditCategory(TEXT("Settings"), LOCTEXT("Settings", "Settings"));
 
+	ConnectorTypeHandle = SettingsHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FRigConnectorSettings, Type));
 	SettingsCategory
-		.AddProperty(SettingsHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FRigConnectorSettings, Type)))
+		.AddProperty(ConnectorTypeHandle)
 		.IsEnabled(false);
 
 	SettingsCategory
@@ -6145,12 +6146,64 @@ void FRigConnectorElementDetails::CustomizeSettings(IDetailLayoutBuilder& Detail
 		}
 	}
 
+	IsArrayHandle = SettingsHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FRigConnectorSettings, bIsArray));
+	SettingsCategory
+		.AddProperty(IsArrayHandle)
+		.IsEnabled(!IsAnyConnectorImported())
+		.Visibility(TAttribute<EVisibility>::CreateSP(this, &FRigConnectorElementDetails::GetArrayVisibility));
+
 	if(!bHideRules)
 	{
 		SettingsCategory
 			.AddProperty(SettingsHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FRigConnectorSettings, Rules)))
 			.IsEnabled(!IsAnyConnectorImported());
 	}
+}
+
+TOptional<EConnectorType> FRigConnectorElementDetails::GetConnectorType() const
+{
+	TOptional<EConnectorType> Result;
+	for (const FPerElementInfo& Info : PerElementInfos)
+	{
+		if(const FRigConnectorElement* Connector = Info.GetElement<FRigConnectorElement>())
+		{
+			if(!Result.IsSet())
+			{
+				Result = Connector->Settings.Type;
+			}
+			else if(Result.GetValue() != Connector->Settings.Type)
+			{
+				return {};
+			}
+		}
+	}
+	return Result;
+}
+
+TOptional<bool> FRigConnectorElementDetails::GetIsConnectorArray() const
+{
+	TOptional<bool> Result;
+	for (const FPerElementInfo& Info : PerElementInfos)
+	{
+		if(const FRigConnectorElement* Connector = Info.GetElement<FRigConnectorElement>())
+		{
+			if(!Result.IsSet())
+			{
+				Result = Connector->IsArrayConnector();
+			}
+			else if(Result.GetValue() != Connector->IsArrayConnector())
+			{
+				return {};
+			}
+		}
+	}
+	return Result;
+}
+
+EVisibility FRigConnectorElementDetails::GetArrayVisibility() const
+{
+	const TOptional<EConnectorType> ConnectorType = GetConnectorType();
+	return ConnectorType.Get(EConnectorType::Primary) == EConnectorType::Primary ? EVisibility::Collapsed : EVisibility::Visible;
 }
 
 void FRigSocketElementDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)

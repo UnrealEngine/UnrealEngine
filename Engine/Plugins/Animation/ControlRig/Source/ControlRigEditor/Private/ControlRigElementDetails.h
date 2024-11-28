@@ -867,6 +867,15 @@ public:
 	virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder) override;
 
 	void CustomizeSettings(IDetailLayoutBuilder& DetailBuilder);
+
+private:
+
+	TOptional<EConnectorType> GetConnectorType() const;
+	TOptional<bool> GetIsConnectorArray() const;
+	EVisibility GetArrayVisibility() const;
+
+	TSharedPtr<IPropertyHandle> ConnectorTypeHandle;
+	TSharedPtr<IPropertyHandle> IsArrayHandle;
 };
 
 class FRigSocketElementDetails : public FRigNullElementDetails

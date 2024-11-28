@@ -3475,6 +3475,30 @@ const FRigElementKey& URigHierarchy::GetResolvedTarget(const FRigElementKey& InC
 	return InConnectorKey;
 }
 
+TArray<FRigElementKey> URigHierarchy::GetResolvedTargets(const FRigElementKey& InConnectorKey) const
+{
+	if (InConnectorKey.Type == ERigElementType::Connector)
+	{
+		if(ElementKeyRedirector)
+		{
+			if(const FRigElementKeyRedirector::FCachedKeyArray* Targets = ElementKeyRedirector->Find(InConnectorKey))
+			{
+				if(!Targets->IsEmpty())
+				{
+					TArray<FRigElementKey> TargetKeys;
+					TargetKeys.Reserve(Targets->Num());
+					for(const FCachedRigElement& Cache : *Targets)
+					{
+						TargetKeys.Add(Cache.GetKey());
+					}
+					return TargetKeys;
+				}
+			}
+		}
+	}
+	return {InConnectorKey};
+}
+
 bool URigHierarchy::Undo()
 {
 #if WITH_EDITOR
@@ -5230,7 +5254,10 @@ void URigHierarchy::SetConnectorSettings(FRigConnectorElement* InConnectorElemen
 		Modify();
 	}
 
-	InConnectorElement->Settings = InSettings;
+	FRigConnectorSettings Settings = InSettings;
+	Settings.bIsArray = InConnectorElement->IsPrimary() ? false : InSettings.bIsArray;
+
+	InConnectorElement->Settings = Settings;
 	Notify(ERigHierarchyNotification::ConnectorSettingChanged, InConnectorElement);
 	
 #if WITH_EDITOR

@@ -2212,6 +2212,7 @@ void FRigReferenceElement::CopyPose(FRigBaseElement* InOther, bool bCurrent, boo
 FRigConnectorSettings::FRigConnectorSettings()
 	: Type(EConnectorType::Primary)
 	, bOptional(false)
+	, bIsArray(false)
 {
 }
 
@@ -2227,12 +2228,9 @@ void FRigConnectorSettings::Save(FArchive& Ar)
 	Ar.UsingCustomVersion(FControlRigObjectVersion::GUID);
 
 	Ar << Description;
-
-	if (Ar.CustomVer(FControlRigObjectVersion::GUID) >= FControlRigObjectVersion::ConnectorsWithType)
-	{
-		Ar << Type;
-		Ar << bOptional;
-	}
+	Ar << Type;
+	Ar << bOptional;
+	Ar << bIsArray;
 
 	int32 NumRules = Rules.Num();
 	Ar << NumRules;
@@ -2255,6 +2253,15 @@ void FRigConnectorSettings::Load(FArchive& Ar)
 		Ar << bOptional;
 	}
 
+	if (Ar.CustomVer(FControlRigObjectVersion::GUID) >= FControlRigObjectVersion::RigHierarchyArrayConnectors)
+	{
+		Ar << bIsArray;
+	}
+	else
+	{
+		bIsArray = false;
+	}
+
 	int32 NumRules = 0;
 	Ar << NumRules;
 	Rules.SetNumZeroed(NumRules);
@@ -2275,6 +2282,10 @@ bool FRigConnectorSettings::operator==(const FRigConnectorSettings& InOther) con
 		return false;
 	}
 	if(bOptional != InOther.bOptional)
+	{
+		return false;
+	}
+	if(bIsArray != InOther.bIsArray)
 	{
 		return false;
 	}
@@ -2306,6 +2317,7 @@ uint32 GetTypeHash(const FRigConnectorSettings& Settings)
 {
 	uint32 Hash = HashCombine(GetTypeHash(Settings.Type), Settings.GetRulesHash());
 	Hash = HashCombine(Hash, GetTypeHash(Settings.bOptional));
+	Hash = HashCombine(Hash, GetTypeHash(Settings.bIsArray));
 	return Hash;
 }
 

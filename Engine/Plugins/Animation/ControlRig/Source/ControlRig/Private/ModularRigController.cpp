@@ -146,6 +146,12 @@ TArray<FRigElementKey> UModularRigController::GetConnectorsForModule(FString InM
 
 bool UModularRigController::CanConnectConnectorToElement(const FRigElementKey& InConnectorKey, const FRigElementKey& InTargetKey, FText& OutErrorMessage)
 {
+	return CanConnectConnectorToElements(InConnectorKey, {InTargetKey}, OutErrorMessage);
+}
+
+bool UModularRigController::CanConnectConnectorToElements(const FRigElementKey& InConnectorKey, const TArray<FRigElementKey>& InTargetKeys,
+	FText& OutErrorMessage)
+{
 	FString ConnectorModulePath, ConnectorName;
 	if (!URigHierarchy::SplitNameSpace(InConnectorKey.Name.ToString(), &ConnectorModulePath, &ConnectorName))
 	{
@@ -178,39 +184,48 @@ bool UModularRigController::CanConnectConnectorToElement(const FRigElementKey& I
 		return false;
 	}
 
-	if (!InTargetKey.IsValid())
+	if (InTargetKeys.IsEmpty())
 	{
-		OutErrorMessage = FText::FromString(FString::Printf(TEXT("Invalid target %s in class %s"), *InTargetKey.ToString(), *Module->Class->GetPathName()));
+		OutErrorMessage = FText::FromString(TEXT("Invalid empty target array"));
 		return false;
 	}
 
-	if (InTargetKey == InConnectorKey)
+	for(const FRigElementKey& InTargetKey : InTargetKeys)
 	{
-		OutErrorMessage = FText::FromString(FString::Printf(TEXT("Cannot resolve connector %s to itself in class %s"), *InTargetKey.ToString(), *Module->Class->GetPathName()));
-		return false;
-	}
-
-	FRigElementKey CurrentTarget = Model->Connections.FindTargetFromConnector(InConnectorKey);
-	if (CurrentTarget.IsValid() && InTargetKey == CurrentTarget)
-	{
-		return true; // Nothing to do
-	}
-
-	if (!ModuleConnector->IsPrimary())
-	{
-		const FRigModuleConnector* PrimaryModuleConnector = RigCDO->GetRigModuleSettings().ExposedConnectors.FindByPredicate(
-		[](const FRigModuleConnector& Connector)
+		if (!InTargetKey.IsValid())
 		{
-			return Connector.IsPrimary();
-		});
-
-		const FString PrimaryConnectorPath = FString::Printf(TEXT("%s:%s"), *ConnectorModulePath, *PrimaryModuleConnector->Name);
-		const FRigElementKey PrimaryConnectorKey(*PrimaryConnectorPath, ERigElementType::Connector);
-		const FRigElementKey PrimaryTarget = Model->Connections.FindTargetFromConnector(PrimaryConnectorKey);
-		if (!PrimaryTarget.IsValid())
-		{
-			OutErrorMessage = FText::FromString(FString::Printf(TEXT("Cannot resolve connector %s because primary connector is not resolved"), *InConnectorKey.ToString()));
+			OutErrorMessage = FText::FromString(FString::Printf(TEXT("Invalid target %s in class %s"), *InTargetKey.ToString(), *Module->Class->GetPathName()));
 			return false;
+		}
+
+		if (InTargetKey == InConnectorKey)
+		{
+			OutErrorMessage = FText::FromString(FString::Printf(TEXT("Cannot resolve connector %s to itself in class %s"), *InTargetKey.ToString(), *Module->Class->GetPathName()));
+			return false;
+		}
+
+		FRigElementKey CurrentTarget = Model->Connections.FindTargetFromConnector(InConnectorKey);
+		if (CurrentTarget.IsValid() && InTargetKey == CurrentTarget)
+		{
+			return true; // Nothing to do
+		}
+
+		if (!ModuleConnector->IsPrimary())
+		{
+			const FRigModuleConnector* PrimaryModuleConnector = RigCDO->GetRigModuleSettings().ExposedConnectors.FindByPredicate(
+			[](const FRigModuleConnector& Connector)
+			{
+				return Connector.IsPrimary();
+			});
+
+			const FString PrimaryConnectorPath = FString::Printf(TEXT("%s:%s"), *ConnectorModulePath, *PrimaryModuleConnector->Name);
+			const FRigElementKey PrimaryConnectorKey(*PrimaryConnectorPath, ERigElementType::Connector);
+			const FRigElementKey PrimaryTarget = Model->Connections.FindTargetFromConnector(PrimaryConnectorKey);
+			if (!PrimaryTarget.IsValid())
+			{
+				OutErrorMessage = FText::FromString(FString::Printf(TEXT("Cannot resolve connector %s because primary connector is not resolved"), *InConnectorKey.ToString()));
+				return false;
+			}
 		}
 	}
 
@@ -225,19 +240,28 @@ bool UModularRigController::CanConnectConnectorToElement(const FRigElementKey& I
 			OutErrorMessage = FText::FromString(FString::Printf(TEXT("Could not find debugged modular rig in %s"), *Blueprint->GetPathName()));
 			return false;
 		}
-	
+
 		URigHierarchy* Hierarchy = ModularRig->GetHierarchy();
 		if (!Hierarchy)
 		{
 			OutErrorMessage = FText::FromString(FString::Printf(TEXT("Could not find hierarchy in %s"), *ModularRig->GetPathName()));
 			return false;
 		}
-	
+
 		const FRigConnectorElement* Connector = Cast<FRigConnectorElement>(Hierarchy->Find(InConnectorKey));
 		if (!Connector)
 		{
 			OutErrorMessage = FText::FromString(FString::Printf(TEXT("Could not find connector %s"), *InConnectorKey.ToString()));
 			return false;
+		}
+
+		if(!Connector->IsArrayConnector())
+		{
+			if(InTargetKeys.Num() > 1)
+			{
+				OutErrorMessage = FText::FromString(FString::Printf(TEXT("Connector %s can only be resolved to one target - it is not an array connector."), *InConnectorKey.ToString()));
+				return false;
+			}
 		}
 
 		UModularRigRuleManager* RuleManager = Hierarchy->GetRuleManager();
@@ -249,23 +273,47 @@ bool UModularRigController::CanConnectConnectorToElement(const FRigElementKey& I
 
 		const FRigModuleInstance* ModuleInstance = ModularRig->FindModule(Module->GetPath());
 		FModularRigResolveResult RuleResults = RuleManager->FindMatches(Connector, ModuleInstance, ModularRig->GetElementKeyRedirector());
-		if (!RuleResults.ContainsMatch(InTargetKey))
+		for(const FRigElementKey& InTargetKey : InTargetKeys)
 		{
-			OutErrorMessage = FText::FromString(FString::Printf(TEXT("The target %s is not a valid match for connector %s"), *InTargetKey.ToString(), *InConnectorKey.ToString()));
-			return false;
+			if (!RuleResults.ContainsMatch(InTargetKey))
+			{
+				OutErrorMessage = FText::FromString(FString::Printf(TEXT("The target %s is not a valid match for connector %s"), *InTargetKey.ToString(), *InConnectorKey.ToString()));
+				return false;
+			}
 		}
 	}
 #endif
-
 	return true;
 }
 
 bool UModularRigController::ConnectConnectorToElement(const FRigElementKey& InConnectorKey, const FRigElementKey& InTargetKey, bool bSetupUndo, bool bAutoResolveOtherConnectors, bool bCheckValidConnection)
 {
-	FText ErrorMessage;
-	if (bCheckValidConnection && !CanConnectConnectorToElement(InConnectorKey, InTargetKey, ErrorMessage))
+	return ConnectConnectorToElements(InConnectorKey, {InTargetKey}, bSetupUndo, bAutoResolveOtherConnectors, bCheckValidConnection);
+}
+
+bool UModularRigController::ConnectConnectorToElements(const FRigElementKey& InConnectorKey, const TArray<FRigElementKey>& InTargetKeys,
+	bool bSetupUndo, bool bAutoResolveOtherConnectors, bool bCheckValidConnection)
+{
+	const FRigElementKeyRedirector::FKeyArray TargetKeys(InTargetKeys);
+	if(TargetKeys.IsEmpty())
 	{
-		UE_LOG(LogControlRig, Error, TEXT("Could not connect %s to %s: %s"), *InConnectorKey.ToString(), *InTargetKey.ToString(), *ErrorMessage.ToString());
+		UE_LOG(LogControlRig, Error, TEXT("Could not connect %s: Target Keys array is empty."), *InConnectorKey.ToString());
+		return false;
+	}
+	
+	FText ErrorMessage;
+	if (bCheckValidConnection && !CanConnectConnectorToElements(InConnectorKey, InTargetKeys, ErrorMessage))
+	{
+		FString TargetKeyString = TargetKeys[0].ToString();
+		if(TargetKeys.Num() > 1)
+		{
+			for(int32 Index = 1; Index < TargetKeys.Num(); Index++)
+			{
+				TargetKeyString = TargetKeyString + TEXT(", ") + TargetKeys[Index].ToString();				
+			}
+			TargetKeyString = TEXT("{") + TargetKeyString = TEXT("}");
+		}
+		UE_LOG(LogControlRig, Error, TEXT("Could not connect %s to %s: %s"), *InConnectorKey.ToString(), *TargetKeyString, *ErrorMessage.ToString());
 		return false;
 	}
 	
@@ -278,13 +326,27 @@ bool UModularRigController::ConnectConnectorToElement(const FRigElementKey& InCo
 	UBlueprint* Blueprint = Cast<UBlueprint>(GetOuter());
 
 #if WITH_EDITOR
-	FName TargetModulePathName = NAME_None;
+	TOptional<FName> TargetModulePathName;
 	UModularRig* ModularRig = GetDebuggedModularRig();
 	if(ModularRig)
 	{
 		if (URigHierarchy* Hierarchy = ModularRig->GetHierarchy())
 		{
-			TargetModulePathName = Hierarchy->GetModulePathFName(InTargetKey);
+			for(const FRigElementKey& TargetKey : TargetKeys)
+			{
+				if(TargetModulePathName.IsSet())
+				{
+					if(TargetModulePathName.GetValue() != Hierarchy->GetModulePathFName(TargetKey))
+					{
+						TargetModulePathName.Reset();
+						break;
+					}
+				}
+				else
+				{
+					TargetModulePathName = Hierarchy->GetModulePathFName(TargetKey);
+				}
+			}
 		}
 	}
 	
@@ -297,24 +359,24 @@ bool UModularRigController::ConnectConnectorToElement(const FRigElementKey& InCo
 #endif 
 
 	// First disconnect before connecting to anything else. This might disconnect other secondary/optional connectors.
-	TMap<FRigElementKey, FRigElementKey> PreviousConnections;
+	TMap<FRigElementKey, TArray<FRigElementKey>> PreviousConnections;
 	if (CurrentTarget.IsValid())
 	{
 		const TGuardValue<bool> DisableAutomaticReparenting(bAutomaticReparenting, false);
 		DisconnectConnector_Internal(InConnectorKey, false, &PreviousConnections, bSetupUndo);
 	}
-	
-	Model->Connections.AddConnection(InConnectorKey, {InTargetKey});
+
+	Model->Connections.AddConnection(InConnectorKey, TargetKeys);
 
 	// restore previous connections if possible
-	for(const TPair<FRigElementKey, FRigElementKey>& PreviousConnection : PreviousConnections)
+	for(const TPair<FRigElementKey, TArray<FRigElementKey>>& PreviousConnection : PreviousConnections)
 	{
 		if(!Model->Connections.HasConnection(PreviousConnection.Key))
 		{
 			FText ErrorMessageForPreviousConnection;
-			if(CanConnectConnectorToElement(PreviousConnection.Key, PreviousConnection.Value, ErrorMessageForPreviousConnection))
+			if(CanConnectConnectorToElements(PreviousConnection.Key, PreviousConnection.Value, ErrorMessageForPreviousConnection))
 			{
-				(void)ConnectConnectorToElement(PreviousConnection.Key, PreviousConnection.Value, bSetupUndo, false, false);
+				(void)ConnectConnectorToElements(PreviousConnection.Key, PreviousConnection.Value, bSetupUndo, false, false);
 			}
 		}
 	}
@@ -341,9 +403,9 @@ bool UModularRigController::ConnectConnectorToElement(const FRigElementKey& InCo
 					{
 						if(Connector->IsPrimary())
 						{
-							if(!TargetModulePathName.IsNone())
+							if(!TargetModulePathName.Get(NAME_None).IsNone())
 							{
-								const FString NewModulePath = ReparentModule(Module->GetPath(), TargetModulePathName.ToString(), bSetupUndo);
+								const FString NewModulePath = ReparentModule(Module->GetPath(), TargetModulePathName.GetValue().ToString(), bSetupUndo);
 								if(!NewModulePath.IsEmpty())
 								{
 									Module = FindModule(NewModulePath);
@@ -377,7 +439,7 @@ bool UModularRigController::DisconnectConnector(const FRigElementKey& InConnecto
 };
 
 bool UModularRigController::DisconnectConnector_Internal(const FRigElementKey& InConnectorKey, bool bDisconnectSubModules,
-	TMap<FRigElementKey, FRigElementKey>* OutRemovedConnections, bool bSetupUndo)
+	TMap<FRigElementKey, TArray<FRigElementKey>>* OutRemovedConnections, bool bSetupUndo)
 {
 	FString ConnectorModulePath, ConnectorName;
 	if (!URigHierarchy::SplitNameSpace(InConnectorKey.Name.ToString(), &ConnectorModulePath, &ConnectorName))
@@ -429,7 +491,7 @@ bool UModularRigController::DisconnectConnector_Internal(const FRigElementKey& I
 
 	if(OutRemovedConnections)
 	{
-		OutRemovedConnections->Add(InConnectorKey, Model->Connections.FindTargetFromConnector(InConnectorKey));
+		OutRemovedConnections->Add(InConnectorKey, Model->Connections.FindTargetsFromConnector(InConnectorKey));
 	}
 	Model->Connections.RemoveConnection(InConnectorKey);
 
@@ -448,7 +510,7 @@ bool UModularRigController::DisconnectConnector_Internal(const FRigElementKey& I
 		{
 			if(OutRemovedConnections)
 			{
-				OutRemovedConnections->Add(ToRemove, Model->Connections.FindTargetFromConnector(ToRemove));
+				OutRemovedConnections->Add(ToRemove, Model->Connections.FindTargetsFromConnector(ToRemove));
 			}
 			Model->Connections.RemoveConnection(ToRemove);
 		}
@@ -470,7 +532,7 @@ bool UModularRigController::DisconnectConnector_Internal(const FRigElementKey& I
 		{
 			if(OutRemovedConnections)
 			{
-				OutRemovedConnections->Add(ToRemove, Model->Connections.FindTargetFromConnector(ToRemove));
+				OutRemovedConnections->Add(ToRemove, Model->Connections.FindTargetsFromConnector(ToRemove));
 			}
 			Model->Connections.RemoveConnection(ToRemove);
 		}

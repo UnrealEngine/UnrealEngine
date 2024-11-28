@@ -673,6 +673,8 @@ FRigElementKey URigHierarchyController::AddConnector(FName InName, FRigConnector
 	// only allow to add one primary connector
 	if(InSettings.Type == EConnectorType::Primary)
 	{
+		InSettings.bIsArray = false;
+		
 		const TArray<FRigConnectorElement*>& Connectors = Hierarchy->GetConnectors();
 		for(const FRigConnectorElement* Connector : Connectors)
 		{

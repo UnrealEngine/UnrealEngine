@@ -144,13 +144,19 @@ void UControlRig::BeginDestroy()
 #if WITH_EDITOR
 	if (!HasAnyFlags(RF_ClassDefaultObject))
 	{
-		if(UControlRig* CDO = GetClass()->GetDefaultObject<UControlRig>())
+		if(const UClass* Class = GetClass())
 		{
-			if (!IsGarbageOrDestroyed(CDO))
+			if(IsValid(Class))
 			{
-				if (CDO->GetHierarchy())
+				if(UControlRig* CDO = Class->GetDefaultObject<UControlRig>())
 				{
-					CDO->GetHierarchy()->UnregisterListeningHierarchy(GetHierarchy());
+					if (!IsGarbageOrDestroyed(CDO))
+					{
+						if (CDO->GetHierarchy())
+						{
+							CDO->GetHierarchy()->UnregisterListeningHierarchy(GetHierarchy());
+						}
+					}
 				}
 			}
 		}
