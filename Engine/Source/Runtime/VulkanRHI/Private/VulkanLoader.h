@@ -235,7 +235,10 @@
 	EnumMacro(PFN_vkGetDeviceFaultInfoEXT, vkGetDeviceFaultInfoEXT) \
 	EnumMacro(PFN_vkGetPhysicalDeviceToolPropertiesEXT, vkGetPhysicalDeviceToolPropertiesEXT) \
 	EnumMacro(PFN_vkGetImageSubresourceLayout2EXT, vkGetImageSubresourceLayout2EXT) \
-	EnumMacro(PFN_vkGetImageSubresourceLayout2KHR, vkGetImageSubresourceLayout2KHR)
+	EnumMacro(PFN_vkGetImageSubresourceLayout2KHR, vkGetImageSubresourceLayout2KHR) \
+	EnumMacro(PFN_vkGetSemaphoreCounterValue, vkGetSemaphoreCounterValue) \
+	EnumMacro(PFN_vkWaitSemaphores, vkWaitSemaphores)
+
 
 
 // List of all Vulkan entry points

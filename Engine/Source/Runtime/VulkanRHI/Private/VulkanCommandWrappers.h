@@ -258,7 +258,8 @@ struct FWrapLayer
 #if PLATFORM_ANDROID
 	static void GetAndroidHardwareBufferPropertiesANDROID(VkResult Result, VkDevice Device, const struct AHardwareBuffer* Buffer, VkAndroidHardwareBufferPropertiesANDROID* Properties) VULKAN_LAYER_BODY
 #endif
-
+	static void GetSemaphoreCounterValue(VkResult Result, VkDevice Device, VkSemaphore Semaphore, uint64_t* Value) VULKAN_LAYER_BODY
+	static void WaitSemaphores(VkResult Result, VkDevice Device, const VkSemaphoreWaitInfo* WaitInfo, uint64_t Timeout) VULKAN_LAYER_BODY
 };
 
 #undef VULKAN_LAYER_BODY
@@ -1788,6 +1789,20 @@ namespace VulkanRHI
 		return Result;
 	}
 #endif // PLATFORM_ANDROID
+
+	static FORCEINLINE_DEBUGGABLE void vkGetSemaphoreCounterValue(VkDevice Device, VkSemaphore Semaphore, uint64_t* Value)
+	{
+		FWrapLayer::GetSemaphoreCounterValue(VK_RESULT_MAX_ENUM, Device, Semaphore, Value);
+		VkResult Result = VULKANAPINAMESPACE::vkGetSemaphoreCounterValue(Device, Semaphore, Value);
+		FWrapLayer::GetSemaphoreCounterValue(Result, Device, Semaphore, Value);
+	}
+
+	static FORCEINLINE_DEBUGGABLE void vkWaitSemaphores(VkDevice Device, const VkSemaphoreWaitInfo* WaitInfo, uint64_t Timeout)
+	{
+		FWrapLayer::WaitSemaphores(VK_RESULT_MAX_ENUM, Device, WaitInfo, Timeout);
+		VkResult Result = VULKANAPINAMESPACE::vkWaitSemaphores(Device, WaitInfo, Timeout);
+		FWrapLayer::WaitSemaphores(Result, Device, WaitInfo, Timeout);
+	}
 
 #if VULKAN_ENABLE_IMAGE_TRACKING_LAYER
 	void BindDebugLabelName(VkImage Image, const TCHAR* Name);
