@@ -858,7 +858,6 @@ bool FVulkanDynamicRHI::RHIIsRenderingSuspended()
 
 void FVulkanDynamicRHI::RHIBlockUntilGPUIdle()
 {
-	Device->SubmitCommandsAndFlushGPU();
 	Device->WaitUntilIdle();
 }
 
@@ -980,30 +979,42 @@ void FVulkanDynamicRHI::RHIFinalizeContext(FRHIFinalizeContextArgs&& Args, TRHIP
 	{
 		FVulkanPlatformCommandList* PlatformCmdList = new FVulkanPlatformCommandList();
 		PlatformCmdList->CmdContext = static_cast<FVulkanCommandListContext*>(Context);
-
-		// :todo-jn: Temporarily just place it before the graphic pipeline
-		if (Args.UploadContext && (Context->GetPipeline() == ERHIPipeline::Graphics))
-		{
-			PlatformCmdList->UploadContext = static_cast<FVulkanUploadContext*>(Args.UploadContext);
-		}
-
 		Output[Context->GetPipeline()] = PlatformCmdList;
+	}
+
+	// :todo-jn: Temporarily just place it before the graphic pipeline
+	if (Args.UploadContext)
+	{
+		if (Output[ERHIPipeline::Graphics] == nullptr)
+		{
+			Output[ERHIPipeline::Graphics] = new FVulkanPlatformCommandList();
+		}
+		FVulkanUploadContext* UploadContext = static_cast<FVulkanUploadContext*>(Args.UploadContext);
+		ResourceCast(Output[ERHIPipeline::Graphics])->UploadContext = UploadContext;
+		Args.UploadContext = nullptr;
 	}
 }
 
 void FVulkanDynamicRHI::RHISubmitCommandLists(FRHISubmitCommandListsArgs&& Args)
 {
+	check(Args.UploadContext == nullptr);
+
+	// Submit all the upload context up front
 	for (IRHIPlatformCommandList* Ptr : Args.CommandLists)
 	{
 		FVulkanPlatformCommandList* PlatformCmdList = ResourceCast(Ptr);
-
-		FVulkanUploadContext* UploadContext = PlatformCmdList->UploadContext;
-		if (UploadContext)
+		if (FVulkanUploadContext* UploadContext = PlatformCmdList->UploadContext)
 		{
 			UploadContext->SubmitActiveCmdBuffer();
 			UploadContext->RefreshFenceStatus();
-			FVulkanUploadContext::Pool.Push(PlatformCmdList->UploadContext);
+			FVulkanUploadContext::Pool.Push(UploadContext);
+			PlatformCmdList->UploadContext = nullptr;
 		}
+	}
+
+	for (IRHIPlatformCommandList* Ptr : Args.CommandLists)
+	{
+		FVulkanPlatformCommandList* PlatformCmdList = ResourceCast(Ptr);
 
 		FVulkanCommandListContext* CurrentContext = PlatformCmdList->CmdContext;
 		if (CurrentContext->IsImmediate())
