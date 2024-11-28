@@ -3,8 +3,8 @@
 #if WITH_TESTS
 
 #include "Misc/Optional.h"
+#include "Templates/GSLNotNull.h"
 #include "Templates/NonNullPointer.h"
-#include "Templates/NotNull.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/Tuple.h"
 #include "Templates/UniquePtr.h"
