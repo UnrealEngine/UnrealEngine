@@ -31,7 +31,7 @@ public:
 
 	virtual void SubObjectCreatedFromReplication(UE::Net::FNetRefHandle RootObject, UE::Net::FNetRefHandle SubObjectCreated) override;
 
-	virtual void DestroyedFromReplication(const FDestroyedContext& Context) override;
+	virtual void DestroyReplicatedObject(const FDestroyedContext& Context) override;
 
 protected:
 

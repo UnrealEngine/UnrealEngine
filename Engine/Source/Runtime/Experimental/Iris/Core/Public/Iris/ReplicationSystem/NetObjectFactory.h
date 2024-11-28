@@ -133,6 +133,13 @@ public:
 	 */
 	virtual void PostInit(const FPostInitContext& Context) {}
 
+	/**
+	 * Destroy a replicated object when it is detached from the remote authority.
+	 * A factory is not obligated to destroy the object for exemple if a TearOff is requested or the object is static and should only be hidden.
+	 * @param Context Gives access to the instance that should be destroyed along with details on what type of destruction is requested.
+	*/
+	virtual void DestroyReplicatedObject(const FDestroyedContext& Context) PURE_VIRTUAL(UNetObjectFactory::DestroyReplicatedObject, );
+
 	/** 
 	 * Optional callback triggered when a root object managed by this factory gets assigned a dynamic subobject. 
 	 * This callback is called on remotes only. 
@@ -143,11 +150,12 @@ public:
 
 	virtual void SubObjectCreatedFromReplication(UE::Net::FNetRefHandle RootObject, UE::Net::FNetRefHandle SubObjectCreated) {}
 
-	/** 
-	 * Optional callback triggered when an remote object is about to be destroyed.
-	 * @param Context Gives access to the instance that is about to be destroyed and details on what type of destruction is requested.
-	*/
-	virtual void DestroyedFromReplication(const FDestroyedContext& Context) {}
+	/**
+	 * Optional callback triggered when a subobject is about to destroyed for the owner root object managed by this factory.
+	 * This callback is called on remotes only.
+	 * @param Context Gives access to the subobject about to be destroyed and the root object that owns him.
+	 */
+	virtual void SubObjectDestroyedFromReplication(const FDestroyedContext& Context) {}
 
 public:
 
@@ -198,7 +206,7 @@ public:
 		UE::Net::FNetRefHandle Handle;
 	};
 
-	/** Contextual information for the DestroyedFromReplication callback*/
+	/** Contextual information for the destroy callbacks */
 	struct FDestroyedContext
 	{
 		/** The object about to be destroyed */

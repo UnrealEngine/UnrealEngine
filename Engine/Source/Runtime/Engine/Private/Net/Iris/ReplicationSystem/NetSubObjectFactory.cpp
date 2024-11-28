@@ -137,7 +137,6 @@ UNetSubObjectFactory::FInstantiateResult UNetSubObjectFactory::InstantiateReplic
 	const FNetDynamicSubObjectCreationHeader* SubObjectHeader = static_cast<const FNetDynamicSubObjectCreationHeader*>(Header);
 		
 	UObject* RootObject = Bridge->GetReplicatedObject(Context.RootObjectOfSubObject);
-	AActor* RootActor = CastChecked<AActor>(RootObject);
 			
 	// Find the proper Outer
 	UObject* OuterObject = nullptr;
@@ -147,7 +146,7 @@ UNetSubObjectFactory::FInstantiateResult UNetSubObjectFactory::InstantiateReplic
 	}
 	else if (SubObjectHeader->bOuterIsRootObject)
 	{
-		OuterObject = RootActor;
+		OuterObject = RootObject;
 	}				
 	else
 	{
@@ -158,7 +157,7 @@ UNetSubObjectFactory::FInstantiateResult UNetSubObjectFactory::InstantiateReplic
 			UE_LOG(LogIris, Error, TEXT("BeginInstantiateFromRemote Failed to find Outer %s for dynamic subobject %s"), *Bridge->DescribeObjectReference(SubObjectHeader->OuterReference, Context.ResolveContext), *Context.Handle.ToString())
 
 			// Fallback to the rootobject instead
-			OuterObject = RootActor;
+			OuterObject = RootObject;
 		}
 	}
 
@@ -170,9 +169,8 @@ UNetSubObjectFactory::FInstantiateResult UNetSubObjectFactory::InstantiateReplic
 	UObject* SubObj = NewObject<UObject>(OuterObject, SubObjClass);
 
 	// Sanity check some things
-	checkf(SubObj != nullptr, TEXT("UNetSubObjectFactory::InstantiateNetObjectFromHeader: Subobject is NULL after instantiating. Class: %s, Outer %s, Actor %s"), *GetNameSafe(SubObjClass), *GetNameSafe(OuterObject), *GetNameSafe(RootActor));
-	checkf(!OuterObject || SubObj->IsIn(OuterObject), TEXT("UNetSubObjectFactory::InstantiateNetObjectFromHeader: Subobject is not in Outer. SubObject: %s, Outer %s, Actor %s"), *SubObj->GetName(), *GetNameSafe(OuterObject), *GetNameSafe(RootActor));
-	checkf(Cast<AActor>(SubObj) == nullptr, TEXT("UNetSubObjectFactory::InstantiateNetObjectFromHeader: Subobject is an Actor. SubObject: %s, Outer %s, Actor %s"), *SubObj->GetName(), *GetNameSafe(OuterObject), *GetNameSafe(RootActor));
+	checkf(SubObj != nullptr, TEXT("UNetSubObjectFactory::InstantiateNetObjectFromHeader: Subobject is NULL after instantiating. Class: %s, Outer %s, Actor %s"), *GetNameSafe(SubObjClass), *GetNameSafe(OuterObject), *GetNameSafe(RootObject));
+	checkf(!OuterObject || SubObj->IsIn(OuterObject), TEXT("UNetSubObjectFactory::InstantiateNetObjectFromHeader: Subobject is not in Outer. SubObject: %s, Outer %s, Actor %s"), *SubObj->GetName(), *GetNameSafe(OuterObject), *GetNameSafe(RootObject));
 
 	FInstantiateResult Result { .Instance = SubObj };
 
@@ -202,7 +200,7 @@ void UNetSubObjectFactory::SubObjectCreatedFromReplication(UE::Net::FNetRefHandl
 	ensureMsgf(false, TEXT("NetSubObjectFactory::SubObjectCreatedFromReplication should never be called since subobjects cannot have their own subobject list. RootObject: %s, SubObjectCreated: %s"), *Bridge->PrintObjectFromNetRefHandle(RootObject), *Bridge->PrintObjectFromNetRefHandle(SubObjectCreated));
 }
 
-void UNetSubObjectFactory::DestroyedFromReplication(const FDestroyedContext& Context)
+void UNetSubObjectFactory::DestroyReplicatedObject(const FDestroyedContext& Context)
 {
 	// If the SubObject is being torn off it is up to owning actor to clean it up properly
 	if (Context.DestroyReason == EReplicationBridgeDestroyInstanceReason::TearOff)
@@ -215,11 +213,12 @@ void UNetSubObjectFactory::DestroyedFromReplication(const FDestroyedContext& Con
 		return;
 	}
 
-	AActor* Owner = Cast<AActor>(Context.RootObject);
-
-	if (ensureMsgf(IsValid(Owner) && !Owner->IsUnreachable(), TEXT("UEngineReplicationBridge::DestroyInstanceFromRemote Destroyed subobject: %s has an invalid owner: %s"), *GetNameSafe(Context.DestroyedInstance), *GetPathNameSafe(Context.RootObject)))
+	if (AActor* ActorOwner = Cast<AActor>(Context.RootObject))
 	{
-		Owner->OnSubobjectDestroyFromReplication(Context.DestroyedInstance);
+		if (ensureMsgf(IsValid(ActorOwner) && !ActorOwner->IsUnreachable(), TEXT("UEngineReplicationBridge::DestroyInstanceFromRemote Destroyed subobject: %s has an invalid owner: %s"), *GetNameSafe(Context.DestroyedInstance), *GetPathNameSafe(Context.RootObject)))
+		{
+			ActorOwner->OnSubobjectDestroyFromReplication(Context.DestroyedInstance);
+		}
 	}
 
 	Context.DestroyedInstance->PreDestroyFromReplication();

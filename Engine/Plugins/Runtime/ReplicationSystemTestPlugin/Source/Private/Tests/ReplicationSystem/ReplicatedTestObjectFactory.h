@@ -40,7 +40,7 @@ public:
 	virtual FInstantiateResult InstantiateReplicatedObjectFromHeader(const FInstantiateContext& Context, const UE::Net::FNetObjectCreationHeader* InHeader) override;
 
 	virtual void PostInit(const FPostInitContext& Context) override;
-	virtual void DestroyedFromReplication(const FDestroyedContext& Context) override;
+	virtual void DestroyReplicatedObject(const FDestroyedContext& Context) override;
 
 	void SetCreatedObjectsOnNode(TArray<TStrongObjectPtr<UObject>>* InCreatedObjectsOnNode)
 	{

@@ -763,26 +763,33 @@ void UObjectReplicationBridge::DetachInstanceFromRemote(FNetRefHandle Handle, ER
 	// Tell factory about the imminent destruction
 	if (DestroyReason != EReplicationBridgeDestroyInstanceReason::DoNotDestroy)
 	{
-		UNetObjectFactory::FDestroyedContext DestroyInstanceParams
+		UNetObjectFactory::FDestroyedContext DestroyContext
 		{
 			.DestroyedInstance = GetObjectFromReferenceHandle(Handle),
 			.DestroyReason = DestroyReason,
 			.DestroyFlags = DestroyFlags,
         };
 
-		// Tell the factory to handle the object if the instance exists
-        if (ensureMsgf(NetFactoryId != InvalidNetObjectFactoryId, TEXT("Received invalid netfactory for %s: %s"), *Handle.ToString(), *GetPathNameSafe(DestroyInstanceParams.DestroyedInstance)))
+		if (DestroyContext.DestroyedInstance)
 		{
-            if (DestroyInstanceParams.DestroyedInstance)
-            {
-                const FInternalNetRefIndex DestroyedObjectIndex = NetRefHandleManager->GetInternalIndex(Handle);
-                const FNetRefHandleManager::FReplicatedObjectData& DestroyedObjectData = NetRefHandleManager->GetReplicatedObjectData(DestroyedObjectIndex);
+			const FInternalNetRefIndex DestroyedObjectIndex = NetRefHandleManager->GetInternalIndex(Handle);
+			const FNetRefHandleManager::FReplicatedObjectData& DestroyedObjectData = NetRefHandleManager->GetReplicatedObjectData(DestroyedObjectIndex);
 
-                DestroyInstanceParams.RootObject = DestroyedObjectData.SubObjectRootIndex != FNetRefHandleManager::InvalidInternalIndex ? NetRefHandleManager->GetReplicatedObjectInstance(DestroyedObjectData.SubObjectRootIndex) : nullptr;
+			// If this is a subobject, tell it's RootObject about the imminent destruction
+			if (DestroyedObjectData.SubObjectRootIndex != FNetRefHandleManager::InvalidInternalIndex)
+			{
+				DestroyContext.RootObject = NetRefHandleManager->GetReplicatedObjectInstance(DestroyedObjectData.SubObjectRootIndex);
 
-                UNetObjectFactory* Factory = GetNetFactory(NetFactoryId);
-                Factory->DestroyedFromReplication(DestroyInstanceParams);
-            }
+				UNetObjectFactory* RootObjectFactory = GetNetFactory(NetRefHandleManager->GetReplicatedObjectData(DestroyedObjectData.SubObjectRootIndex).NetFactoryId);
+				RootObjectFactory->SubObjectDestroyedFromReplication(DestroyContext);
+			}			
+
+			// Now ask the object's factory to handle the destruction
+			if (ensureMsgf(NetFactoryId != InvalidNetObjectFactoryId, TEXT("Received invalid netfactory for %s: %s"), *Handle.ToString(), *GetPathNameSafe(DestroyContext.DestroyedInstance)))
+			{
+				UNetObjectFactory* Factory = GetNetFactory(NetFactoryId);
+				Factory->DestroyReplicatedObject(DestroyContext);
+			}
 		}
 	}
 	

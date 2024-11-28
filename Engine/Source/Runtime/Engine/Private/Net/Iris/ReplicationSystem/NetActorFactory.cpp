@@ -496,7 +496,7 @@ void UNetActorFactory::SubObjectCreatedFromReplication(UE::Net::FNetRefHandle Ro
 	}
 }
 
-void UNetActorFactory::DestroyedFromReplication(const FDestroyedContext& Context)
+void UNetActorFactory::DestroyReplicatedObject(const FDestroyedContext& Context)
 {
 	UEngineReplicationBridge* ActorBridge = CastChecked<UEngineReplicationBridge>(Bridge);
 	UNetDriver* NetDriver = ActorBridge->GetNetDriver();
@@ -509,7 +509,7 @@ void UNetActorFactory::DestroyedFromReplication(const FDestroyedContext& Context
 		}
 		else if (EnumHasAnyFlags(Context.DestroyFlags, EReplicationBridgeDestroyInstanceFlags::AllowDestroyInstanceFromRemote))
 		{
-			// Any subobjects have already been detached from ReplicationBridge
+			// Note that subobjects have already been detached by the ReplicationBridge
 			Actor->PreDestroyFromReplication();
 			Actor->Destroy(true);
 		}

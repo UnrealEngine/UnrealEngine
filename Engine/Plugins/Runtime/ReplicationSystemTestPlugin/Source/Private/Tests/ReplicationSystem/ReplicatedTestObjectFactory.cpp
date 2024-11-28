@@ -186,7 +186,7 @@ void UReplicatedTestObjectFactory::PostInit(const FPostInitContext& Context)
 	Instance->NetRefHandle = Context.Handle;
 }
 
-void UReplicatedTestObjectFactory::DestroyedFromReplication(const FDestroyedContext& Context)
+void UReplicatedTestObjectFactory::DestroyReplicatedObject(const FDestroyedContext& Context)
 {
 	if (!Context.DestroyedInstance)
 	{
