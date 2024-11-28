@@ -1444,6 +1444,13 @@ void USceneComponent::CalcBoundingCylinder(float& CylinderRadius, float& Cylinde
 
 void USceneComponent::UpdateBounds()
 {
+	// UpdateBounds can be called on components marked for garbage (from its BeginDestroy or from an attached component)
+	// In this case, early out as the component will get destroyed anyways
+	if (!IsValidChecked(this))
+	{
+		return;
+	}
+
 	// if use parent bound if attach parent exists, and the flag is set
 	// since parents tick first before child, this should work correctly
 	if ( bUseAttachParentBound && GetAttachParent() != nullptr )
