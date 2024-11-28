@@ -4,6 +4,7 @@
 
 #ifdef WITH_IREE_DRIVER_RDG
 
+#include "Containers/UnrealString.h"
 #include "HAL/Platform.h"
 
 #if PLATFORM_MICROSOFT
