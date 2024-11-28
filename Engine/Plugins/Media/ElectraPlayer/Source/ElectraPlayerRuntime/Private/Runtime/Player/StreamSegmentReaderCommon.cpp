@@ -1390,29 +1390,38 @@ void FStreamSegmentReaderCommon::FStreamHandler::HandleCommonMediaEnd(EHandleRes
 	// stalled on feeding the other buffer.
 	FTimeValue DurationDownloaded(FTimeValue::GetZero());
 	FTimeValue DurationDelivered(FTimeValue::GetZero());
-	while(1)
+	if (bAbortedByABR && !bAllowEarlyEmitting)
 	{
-		bool bSentSomething = false;
-		for(auto& ItActiveTrackData : TrackDataMap)
+		// When asked to abort and we were not allowed to send any AUs yet then we must also
+		// not send what we have accumulated now since the segment will be retried on another
+		// quality level.
+	}
+	else
+	{
+		while(1)
 		{
-			CurrentlyActiveTrackData = ItActiveTrackData.Value;
-			CurrentlyActiveTrackData->bGotAllSamples = true;
-			EEmitResult er = EmitSamples(EEmitType::UntilBlocked);
-			if (CurrentlyActiveTrackData->DurationSuccessfullyRead > DurationDownloaded)
+			bool bSentSomething = false;
+			for(auto& ItActiveTrackData : TrackDataMap)
 			{
-				DurationDownloaded = CurrentlyActiveTrackData->DurationSuccessfullyRead;
+				CurrentlyActiveTrackData = ItActiveTrackData.Value;
+				CurrentlyActiveTrackData->bGotAllSamples = true;
+				EEmitResult er = EmitSamples(EEmitType::UntilBlocked);
+				if (CurrentlyActiveTrackData->DurationSuccessfullyRead > DurationDownloaded)
+				{
+					DurationDownloaded = CurrentlyActiveTrackData->DurationSuccessfullyRead;
+				}
+				if (CurrentlyActiveTrackData->DurationSuccessfullyDelivered > DurationDelivered)
+				{
+					DurationDelivered = CurrentlyActiveTrackData->DurationSuccessfullyDelivered;
+				}
+				bSentSomething |= er != EEmitResult::SentEverything;
 			}
-			if (CurrentlyActiveTrackData->DurationSuccessfullyDelivered > DurationDelivered)
+			if (!bSentSomething)
 			{
-				DurationDelivered = CurrentlyActiveTrackData->DurationSuccessfullyDelivered;
+				break;
 			}
-			bSentSomething |= er != EEmitResult::SentEverything;
+			FMediaRunnable::SleepMilliseconds(100);
 		}
-		if (!bSentSomething)
-		{
-			break;
-		}
-		FMediaRunnable::SleepMilliseconds(100);
 	}
 
 	// Dump the active track map.

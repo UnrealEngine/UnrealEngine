@@ -653,6 +653,10 @@ IAdaptiveStreamSelector::ESegmentAction FABROnDemandPlus::EvaluateForError(TArra
 			{
 				if (Stats.bWaitingForRemoteRetryElement)
 				{
+					// Switching to another representation that needs to be made ready resets the consecutive errors so we get
+					// a chance to switch to a different representation if several are being blocked by the CDN to force
+					// multiple downswitches.
+					WorkVars->NumConsecutiveSegmentErrors = 0;
 					return IAdaptiveStreamSelector::ESegmentAction::Retry;
 				}
 

@@ -650,6 +650,34 @@ namespace Electra
 			return NextSegmentAction;
 		}
 
+		// Check if the state of a stream has become unusable.
+		TSharedPtrTS<ITimelineMediaAsset> Asset = CurrentPlayPeriod->GetMediaAsset();
+		if (Asset.IsValid())
+		{
+			FString AdaptationSetId = CurrentPlayPeriod->GetSelectedAdaptationSetID(StreamType);
+			if (!AdaptationSetId.IsEmpty())
+			{
+				for(int32 nA=0, maxA=Asset->GetNumberOfAdaptationSets(StreamType); nA<maxA; ++nA)
+				{
+					TSharedPtrTS<IPlaybackAssetAdaptationSet> Adapt = Asset->GetAdaptationSetByTypeAndIndex(StreamType, nA);
+					if (!AdaptationSetId.Equals(Adapt->GetUniqueIdentifier()))
+					{
+						continue;
+					}
+					for(int32 i=0; i<CandidateRepresentations.Num(); ++i)
+					{
+						TSharedPtrTS<IPlaybackAssetRepresentation> Repr = Adapt->GetRepresentationByUniqueIdentifier(CandidateRepresentations[i]->RepresentationUniqueID);
+						if (Repr.IsValid() && !Repr->CanBePlayed())
+						{
+							CandidateRepresentations.RemoveAt(i);
+							--i;
+						}
+					}
+					break;
+				}
+			}
+		}
+
 		// Evaluate which stream qualities could potentially be used and select one.
 		NextSegmentAction = ABRMethod->EvaluateForQuality(CandidateRepresentations, StreamType, OutDelay, CurrentPlayPeriod, CurrentSegment, TimeNow);
 		if (NextSegmentAction != IAdaptiveStreamSelector::ESegmentAction::FetchNext)
