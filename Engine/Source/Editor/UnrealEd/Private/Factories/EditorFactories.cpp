@@ -1293,7 +1293,11 @@ UObject* ULevelFactory::FactoryCreateText
 				const FName OldPath = Actor->GetFolderPath();
 
 				Actor->PreEditChange(nullptr);
-				ImportObjectProperties( (uint8*)Actor, *PropText, Actor->GetClass(), Actor, Actor, Warn, 0, INDEX_NONE, NULL, &ExistingToNewMap );
+
+				// Remapping of sub-objects across actors is currently dependant on the order in which we import those actors 
+				// so for now make it unsupported for consistency by copying the ExistingToNewMap for every imported actor.
+				TMap<FSoftObjectPath, UObject*> CopyExistingToNewMap(ExistingToNewMap);
+				ImportObjectProperties( (uint8*)Actor, *PropText, Actor->GetClass(), Actor, Actor, Warn, 0, INDEX_NONE, NULL, &CopyExistingToNewMap);
 				bActorChanged = true;
 
 				// Path might have been set through OnLevelActorAdded (i.e. by UActorEditorContextSubsystem).

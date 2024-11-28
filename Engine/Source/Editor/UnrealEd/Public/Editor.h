@@ -519,7 +519,7 @@ struct FImportObjectParams
 	FObjectInstancingGraph* InInstanceGraph = nullptr;
 
 	/** provides a mapping from an existing object, typically an actor, (which may no longer be loaded) to a new instance to which it should be remapped */
-	const TMap<FSoftObjectPath, UObject*>* ObjectRemapper = nullptr;
+	TMap<FSoftObjectPath, UObject*>* ObjectRemapper = nullptr;
 
 	/** True if we should call PreEditChange/PostEditChange on the object as it's imported.  Pass false here
 		if you're going to do that on your own. */
@@ -565,7 +565,7 @@ const TCHAR* ImportObjectProperties(
 	int32					Depth,
 	int32					LineNumber = INDEX_NONE,
 	FObjectInstancingGraph* InstanceGraph = nullptr,
-	const TMap<FSoftObjectPath, UObject*>* ObjectRemapper = nullptr
+	TMap<FSoftObjectPath, UObject*>* ObjectRemapper = nullptr
 	);
 
 //

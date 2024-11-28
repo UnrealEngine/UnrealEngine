@@ -254,7 +254,7 @@ static const TCHAR* ImportProperties(
 	FFeedbackContext*			Warn,
 	int32						Depth,
 	FObjectInstancingGraph&		InstanceGraph,
-	const TMap<FSoftObjectPath, UObject*>* ObjectRemapper
+	TMap<FSoftObjectPath, UObject*>* ObjectRemapper
 	)
 {
 	check(ObjectStruct!=NULL);
@@ -476,6 +476,9 @@ static const TCHAR* ImportProperties(
 				return NULL;
 			}
 
+			FString ExportedObjectFullName;
+			const bool bExportPath = FParse::Value(Str, TEXT("ExportPath="), ExportedObjectFullName);
+			
 			// points to the parent class's template subobject/component, if we are overriding a subobject/component declared in our parent class
 			UObject* BaseTemplate = NULL;
 			bool bRedefiningSubobject = false;
@@ -713,6 +716,11 @@ static const TCHAR* ImportProperties(
 				}
 				FArchiveReplaceObjectRef<UObject> ReplaceAr(SubobjectOuter, ReplacementMap, EArchiveReplaceObjectFlags::IgnoreArchetypeRef);
 
+				if (bExportPath && ObjectRemapper)
+				{
+					ObjectRemapper->Add(MoveTemp(ExportedObjectFullName), ComponentTemplate);
+				}
+
 				if (bOverrideT3DSupported)
 				{
 					if (OverriddenOperation.IsSet())
@@ -924,7 +932,7 @@ const TCHAR* ImportObjectProperties(
 	int32					Depth,
 	int32					LineNumber,
 	FObjectInstancingGraph* InInstanceGraph,
-	const TMap<FSoftObjectPath, UObject*>* ObjectRemapper
+	TMap<FSoftObjectPath, UObject*>* ObjectRemapper
 	)
 {
 	FImportObjectParams Params;
