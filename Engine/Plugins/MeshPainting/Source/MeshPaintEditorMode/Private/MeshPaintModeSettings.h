@@ -42,4 +42,8 @@ public:
 	/** Color view mode used to display Vertex Colors */
 	UPROPERTY(config, EditAnywhere, Category = Visualization)
 	EMeshPaintDataColorViewMode ColorViewMode = EMeshPaintDataColorViewMode::Normal;
+
+	/** Palette tab to use when entering the tool */
+	UPROPERTY(config)
+	FName DefaultPalette;
 };

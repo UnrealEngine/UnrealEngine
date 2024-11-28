@@ -52,6 +52,18 @@ UMeshPaintMode* UMeshPaintMode::GetMeshPaintMode()
 	return Cast<UMeshPaintMode>(GLevelEditorModeTools().GetActiveScriptableMode("MeshPaintMode"));
 }
 
+FName UMeshPaintMode::GetValidPaletteName(const FName InName)
+{
+	if (InName == UMeshPaintMode::MeshPaintMode_VertexColor ||
+		InName == UMeshPaintMode::MeshPaintMode_VertexWeights ||
+		InName == UMeshPaintMode::MeshPaintMode_TextureColor ||
+		InName == UMeshPaintMode::MeshPaintMode_TextureAsset)
+	{
+		return InName;
+	}
+	return UMeshPaintMode::MeshPaintMode_VertexColor;
+}
+
 template<typename T>
 static T* GetTypedToolProperties()
 {
@@ -160,7 +172,7 @@ void UMeshPaintMode::Enter()
 
 	// disable tool change tracking to activate default tool
 	GetToolManager()->ConfigureChangeTrackingMode(EToolChangeTrackingMode::NoChangeTracking);
-	Toolkit->SetCurrentPalette(MeshPaintMode_VertexColor);
+	Toolkit->SetCurrentPalette(GetValidPaletteName(ModeSettings->DefaultPalette));
 	// switch back to full undo / redo tracking mode here if that is behavior we want
 	//GetToolManager()->ConfigureChangeTrackingMode(EToolChangeTrackingMode::FullUndoRedo);
 
@@ -173,6 +185,8 @@ void UMeshPaintMode::Enter()
 
 void UMeshPaintMode::Exit()
 {
+	ModeSettings->DefaultPalette = Toolkit->GetCurrentPalette();
+
 	Toolkit->OnPaletteChanged().Remove(PaletteChangedHandle);
 	FCoreUObjectDelegates::OnObjectsReplaced.RemoveAll(this);
 	GEditor->OnEditorClose().RemoveAll(this);

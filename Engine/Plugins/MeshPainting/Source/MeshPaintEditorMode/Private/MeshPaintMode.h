@@ -44,6 +44,7 @@ public:
 	static UMeshTextureColorPaintingToolProperties* GetTextureColorToolProperties();
 	static UMeshTextureAssetPaintingToolProperties* GetTextureAssetToolProperties();
 	static UMeshPaintMode* GetMeshPaintMode();
+	static FName GetValidPaletteName(const FName InName);
 
 	static FName MeshPaintMode_VertexColor;
 	static FName MeshPaintMode_VertexWeights;
