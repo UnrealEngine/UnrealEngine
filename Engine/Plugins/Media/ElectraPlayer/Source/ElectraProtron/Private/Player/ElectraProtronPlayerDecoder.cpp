@@ -329,7 +329,7 @@ void FElectraProtronPlayer::FImpl::FDecoderThread::UpdateTrackIterator(const FTi
 		return;
 	}
 
-	TSharedPtr<Electra::UtilitiesMP4::FMP4Track::FIterator> TkIt =
+	TSharedPtr<Electra::UtilitiesMP4::FMP4Track::FIterator, ESPMode::ThreadSafe> TkIt =
 		TrackSampleBuffer->TrackAndCodecInfo->MP4Track->CreateIteratorAtKeyframe(Electra::FTimeValue().SetFromTimespan(InForTime),
 			Electra::FTimeValue().SetFromMilliseconds(TrackSampleBuffer->TrackAndCodecInfo->bIsKeyframeOnlyFormat ? 0 : Config.NextKeyframeThresholdMillis));
 	if (!TkIt.IsValid())
@@ -582,7 +582,7 @@ void FElectraProtronPlayer::FImpl::FDecoderThread::StepTrackIterator(bool bPerfo
 			}
 			if (bShouldLoop)
 			{
-				TSharedPtr<Electra::UtilitiesMP4::FMP4Track::FIterator> TkIt = TrackSampleBuffer->TrackAndCodecInfo->MP4Track->CreateIterator(TrackIterator->GetFirstSampleInfo().SyncSampleNumber);
+				TSharedPtr<Electra::UtilitiesMP4::FMP4Track::FIterator, ESPMode::ThreadSafe> TkIt = TrackSampleBuffer->TrackAndCodecInfo->MP4Track->CreateIterator(TrackIterator->GetFirstSampleInfo().SyncSampleNumber);
 				check(TkIt.IsValid());
 				TrackIterator = MoveTemp(TkIt);
 				++LoopIndex;
@@ -607,7 +607,7 @@ void FElectraProtronPlayer::FImpl::FDecoderThread::StepTrackIterator(bool bPerfo
 				// go to whatever the last keyframe is to decode up to the last frame from there.
 				if (TrackSampleBuffer.IsValid() && TrackSampleBuffer->TrackAndCodecInfo->bIsKeyframeOnlyFormat)
 				{
-					TSharedPtr<Electra::UtilitiesMP4::FMP4Track::FIterator> TkIt = TrackSampleBuffer->TrackAndCodecInfo->MP4Track->CreateIterator(TrackIterator->GetLastSampleInfo().LastSampleNumber);
+					TSharedPtr<Electra::UtilitiesMP4::FMP4Track::FIterator, ESPMode::ThreadSafe> TkIt = TrackSampleBuffer->TrackAndCodecInfo->MP4Track->CreateIterator(TrackIterator->GetLastSampleInfo().LastSampleNumber);
 					check(TkIt.IsValid());
 					TrackIterator = MoveTemp(TkIt);
 					--LoopIndex;

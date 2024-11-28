@@ -16,7 +16,7 @@ namespace Electra
 			FMP4BoxInfo bi;
 			while(InOutReader.ParseIntoBoxInfo(bi, InCurrentBoxInfo.Offset + InCurrentBoxInfo.DataOffset + InOutReader.GetCurrentOffset()))
 			{
-				TSharedPtr<FMP4BoxBase> Child = FMP4BoxFactory::Get().Create(AsWeak(), bi);
+				TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Child = FMP4BoxFactory::Get().Create(AsWeak(), bi);
 				if (AddChildBox(Child) && !Child->IsLeafBox() && !Child->IsListOfEntries())
 				{
 					FMP4AtomReaderHelper ar(Child->BoxInfo.Data);
@@ -466,7 +466,7 @@ namespace Electra
 					UE_LOG(LogElectraBase, Error, TEXT("Failed to parse `stsd` box!"));
 					return;
 				}
-				TSharedPtr<FMP4BoxBase> SampleEntry;
+				TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> SampleEntry;
 				switch(Parsed->SampleType)
 				{
 					case FMP4BoxSampleEntry::ESampleType::Video:
@@ -2216,7 +2216,7 @@ namespace Electra
 
 		struct FMP4BoxSENC::FInitRefs
 		{
-			TArray<TSharedPtr<Electra::UtilitiesMP4::FMP4BoxBase>> RelatedBoxes;
+			TArray<TSharedPtr<Electra::UtilitiesMP4::FMP4BoxBase, ESPMode::ThreadSafe>> RelatedBoxes;
 		};
 
 		struct FMP4BoxSENC::FParsed
@@ -2258,7 +2258,7 @@ namespace Electra
 				}
 
 				// We need the `Per_Sample_IV_Size` value from the `tenc` box.
-				TSharedPtr<Electra::UtilitiesMP4::FMP4BoxBase>* TencBoxPointer = InitRefs->RelatedBoxes.FindByPredicate([](const TSharedPtr<Electra::UtilitiesMP4::FMP4BoxBase>& InBox)
+				TSharedPtr<Electra::UtilitiesMP4::FMP4BoxBase, ESPMode::ThreadSafe>* TencBoxPointer = InitRefs->RelatedBoxes.FindByPredicate([](const TSharedPtr<Electra::UtilitiesMP4::FMP4BoxBase, ESPMode::ThreadSafe>& InBox)
 				{
 					return InBox->GetType() == Electra::UtilitiesMP4::MakeBoxAtom('t','e','n','c');
 				});
@@ -2267,7 +2267,7 @@ namespace Electra
 					UE_LOG(LogElectraBase, Error, TEXT("Parsing a `senc` box requires the `tenc` box of the related track to be first passed via Prepare()"));
 					return;
 				}
-				TSharedPtr<Electra::UtilitiesMP4::FMP4BoxTENC> TencBox = StaticCastSharedPtr<Electra::UtilitiesMP4::FMP4BoxTENC>(*TencBoxPointer);
+				TSharedPtr<Electra::UtilitiesMP4::FMP4BoxTENC, ESPMode::ThreadSafe> TencBox = StaticCastSharedPtr<Electra::UtilitiesMP4::FMP4BoxTENC>(*TencBoxPointer);
 				const uint8 Per_Sample_IV_Size = TencBox->GetDefaultPerSampleIVSize();
 
 				const bool senc_use_subsamples = !!(Parsed->Flags & 2);
@@ -2321,7 +2321,7 @@ namespace Electra
 			}
 		}
 
-		void FMP4BoxSENC::Prepare(const TArray<TSharedPtr<Electra::UtilitiesMP4::FMP4BoxBase>>& InRelatedBoxes)
+		void FMP4BoxSENC::Prepare(const TArray<TSharedPtr<Electra::UtilitiesMP4::FMP4BoxBase, ESPMode::ThreadSafe>>& InRelatedBoxes)
 		{
 			// If already prepared we're done.
 			if (!InitRefs.IsValid())
@@ -2558,7 +2558,7 @@ namespace Electra
 			FactoryMap.Add(MakeBoxAtom('d','O','p','s'), &FMP4BoxDOPS::Create);
 			FactoryMap.Add(MakeBoxAtom('v','p','c','C'), &FMP4BoxVPCC::Create);
 		}
-		TSharedPtr<FMP4BoxBase> FMP4BoxFactory::Create(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+		TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> FMP4BoxFactory::Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 		{
 			if (auto Factory = FactoryMap.Find(InBoxInfo.Type))
 			{

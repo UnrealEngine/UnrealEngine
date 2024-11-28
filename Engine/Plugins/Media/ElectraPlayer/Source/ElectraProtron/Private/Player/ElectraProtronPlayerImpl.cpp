@@ -230,7 +230,7 @@ void FElectraProtronPlayer::FImpl::InternalOpen(const FString& InFilename)
 	// We need the `moov` box now to determine what is inside this file.
 	// Yes, we looked at the presence of it above already as a quick reject before parsing the boxes.
 	// Now we need it for real and we know that it needs to be there, so here we go
-	TSharedPtr<Electra::UtilitiesMP4::FMP4BoxMOOV> MoovBox = StaticCastSharedPtr<Electra::UtilitiesMP4::FMP4BoxMOOV>(
+	TSharedPtr<Electra::UtilitiesMP4::FMP4BoxMOOV, ESPMode::ThreadSafe> MoovBox = StaticCastSharedPtr<Electra::UtilitiesMP4::FMP4BoxMOOV>(
 															(ParsedRootBoxes.FindByPredicate([](const Electra::UtilitiesMP4::FMP4BoxTreeParser& In)
 															{
 																return In.GetBoxTree()->GetType() == Electra::UtilitiesMP4::MakeBoxAtom('m','o','o','v');
@@ -260,7 +260,7 @@ void FElectraProtronPlayer::FImpl::InternalOpen(const FString& InFilename)
 	}
 
 	// Get all the tracks.
-	TArray<TSharedPtr<Electra::UtilitiesMP4::FMP4BoxTRAK>> AllTracks;
+	TArray<TSharedPtr<Electra::UtilitiesMP4::FMP4BoxTRAK, ESPMode::ThreadSafe>> AllTracks;
 	MoovBox->GetAllBoxInstances(AllTracks, Electra::UtilitiesMP4::MakeBoxAtom('t','r','a','k'));
 	// Prepare the internal track structure and check which tracks we can use and which ones we cannot.
 	Tracks.SetNum(AllTracks.Num());
@@ -440,7 +440,7 @@ void FElectraProtronPlayer::FImpl::InternalOpen(const FString& InFilename)
 							// Either way we need to tag every referenced track.
 							for(auto& RefTkId : References[0].TrackIDs)
 							{
-								TSharedPtr<FTrackInfo>* ReferencedTrack = Tracks.FindByPredicate([RefTkId](const TSharedPtr<FTrackInfo>& e){ return e->TrackID == RefTkId; });
+								TSharedPtr<FTrackInfo, ESPMode::ThreadSafe>* ReferencedTrack = Tracks.FindByPredicate([RefTkId](const TSharedPtr<FTrackInfo, ESPMode::ThreadSafe>& e){ return e->TrackID == RefTkId; });
 								if (ReferencedTrack)
 								{
 									if (!Tracks[TrkNum]->ReferencedTimecodeTrack.IsValid())
@@ -468,7 +468,7 @@ void FElectraProtronPlayer::FImpl::InternalOpen(const FString& InFilename)
 			if (NumTimecodeTracks == 1)
 			{
 				// Which track is the timecode?
-				TSharedPtr<FTrackInfo>* TimecodeTrack = Tracks.FindByPredicate([](const TSharedPtr<FTrackInfo>& In){ return In->CodecInfo.Type == ElectraProtronUtils::FCodecInfo::EType::Timecode; });
+				TSharedPtr<FTrackInfo, ESPMode::ThreadSafe>* TimecodeTrack = Tracks.FindByPredicate([](const TSharedPtr<FTrackInfo, ESPMode::ThreadSafe>& In){ return In->CodecInfo.Type == ElectraProtronUtils::FCodecInfo::EType::Timecode; });
 				check(TimecodeTrack); // there has to be one, otherwise we would not even get here, but for safeties sake...
 				if (TimecodeTrack)
 				{
@@ -501,7 +501,7 @@ void FElectraProtronPlayer::FImpl::InternalOpen(const FString& InFilename)
 			//auto CTSZBox = UdtaBox->FindBoxRecursive<Electra::UtilitiesMP4::FMP4BoxBase>(Electra::UtilitiesMP4::MakeBoxAtom(0xa9U,'T','S','Z'), 0);
 			if (CTIMBox.IsValid() && CTSCBox.IsValid())
 			{
-				auto GetValue = [](const TSharedPtr<Electra::UtilitiesMP4::FMP4BoxBase>& InBox) -> FString
+				auto GetValue = [](const TSharedPtr<Electra::UtilitiesMP4::FMP4BoxBase, ESPMode::ThreadSafe>& InBox) -> FString
 				{
 					Electra::UtilitiesMP4::FMP4AtomReaderHelper timReader(InBox->GetBoxData());
 					FString String;
@@ -623,7 +623,7 @@ void FElectraProtronPlayer::FImpl::InternalOpen(const FString& InFilename)
 	}
 }
 
-void FElectraProtronPlayer::FImpl::GetTrackCodecInfo(ElectraProtronUtils::FCodecInfo& OutCodecInfo, const TSharedPtr<Electra::UtilitiesMP4::FMP4BoxTRAK>& InTrack, uint32 InTrackID)
+void FElectraProtronPlayer::FImpl::GetTrackCodecInfo(ElectraProtronUtils::FCodecInfo& OutCodecInfo, const TSharedPtr<Electra::UtilitiesMP4::FMP4BoxTRAK, ESPMode::ThreadSafe>& InTrack, uint32 InTrackID)
 {
 	// There needs to be an `stsd` box in this track. We do not try the expected path of `trak`->`mdia`->`minf`->`stbl`->`stsd` as
 	// this is not that much faster and if the file is somewhat ill-formed we may not find it if it's grouped under elsewhere.
@@ -635,7 +635,7 @@ void FElectraProtronPlayer::FImpl::GetTrackCodecInfo(ElectraProtronUtils::FCodec
 		return;
 	}
 
-	auto AddChildren = [&OutCodecInfo](const TSharedPtr<Electra::UtilitiesMP4::FMP4BoxBase>& InSample) -> void
+	auto AddChildren = [&OutCodecInfo](const TSharedPtr<Electra::UtilitiesMP4::FMP4BoxBase, ESPMode::ThreadSafe>& InSample) -> void
 	{
 		for(auto& Ch : InSample->GetChildren())
 		{
@@ -667,7 +667,7 @@ void FElectraProtronPlayer::FImpl::GetTrackCodecInfo(ElectraProtronUtils::FCodec
 	// Based on the sample type, get it and see if it is using codec we support.
 	if (SampleType == Electra::UtilitiesMP4::FMP4BoxSampleEntry::ESampleType::Video)
 	{
-		auto SetResoAndFPSFromBox = [InTrack](ElectraProtronUtils::FCodecInfo::FVideo& InOutVideo, const TSharedPtr<Electra::UtilitiesMP4::FMP4BoxVisualSampleEntry>& InVisual) -> void
+		auto SetResoAndFPSFromBox = [InTrack](ElectraProtronUtils::FCodecInfo::FVideo& InOutVideo, const TSharedPtr<Electra::UtilitiesMP4::FMP4BoxVisualSampleEntry, ESPMode::ThreadSafe>& InVisual) -> void
 		{
 			InOutVideo.Width = InVisual->GetWidth();
 			InOutVideo.Height = InVisual->GetHeight();
@@ -679,7 +679,7 @@ void FElectraProtronPlayer::FImpl::GetTrackCodecInfo(ElectraProtronUtils::FCodec
 			}
 		};
 
-		TArray<TSharedPtr<Electra::UtilitiesMP4::FMP4BoxVisualSampleEntry>> Visuals;
+		TArray<TSharedPtr<Electra::UtilitiesMP4::FMP4BoxVisualSampleEntry, ESPMode::ThreadSafe>> Visuals;
 		Stsd->GetSampleDescriptions(Visuals);
 		check(Visuals.Num() == 1);
 		switch(Visuals[0]->GetType())
@@ -791,7 +791,7 @@ void FElectraProtronPlayer::FImpl::GetTrackCodecInfo(ElectraProtronUtils::FCodec
 	}
 	else if (SampleType == Electra::UtilitiesMP4::FMP4BoxSampleEntry::ESampleType::Audio)
 	{
-		TArray<TSharedPtr<Electra::UtilitiesMP4::FMP4BoxAudioSampleEntry>> Audios;
+		TArray<TSharedPtr<Electra::UtilitiesMP4::FMP4BoxAudioSampleEntry, ESPMode::ThreadSafe>> Audios;
 		Stsd->GetSampleDescriptions(Audios);
 		check(Audios.Num() == 1);
 
@@ -866,7 +866,7 @@ void FElectraProtronPlayer::FImpl::GetTrackCodecInfo(ElectraProtronUtils::FCodec
 	}
 	else if (SampleType == Electra::UtilitiesMP4::FMP4BoxSampleEntry::ESampleType::QTFFTimecode)
 	{
-		TArray<TSharedPtr<Electra::UtilitiesMP4::FMP4BoxQTFFTimecodeSampleEntry>> Timecodes;
+		TArray<TSharedPtr<Electra::UtilitiesMP4::FMP4BoxQTFFTimecodeSampleEntry, ESPMode::ThreadSafe>> Timecodes;
 		Stsd->GetSampleDescriptions(Timecodes);
 		check(Timecodes.Num() == 1);
 		switch(Timecodes[0]->GetType())
@@ -895,7 +895,7 @@ void FElectraProtronPlayer::FImpl::GetTrackCodecInfo(ElectraProtronUtils::FCodec
 	{
 		if (!bIsEncrypted)
 		{
-			TArray<TSharedPtr<Electra::UtilitiesMP4::FMP4BoxSampleEntry>> Entries;
+			TArray<TSharedPtr<Electra::UtilitiesMP4::FMP4BoxSampleEntry, ESPMode::ThreadSafe>> Entries;
 			Stsd->GetSampleDescriptions(Entries);
 			check(Entries.Num() == 1);
 			UE_LOG(LogElectraProtron, Warning, TEXT("Track of sample type \"%s\" is not supported, ignoring track #%u."), *Electra::UtilitiesMP4::GetPrintableBoxAtom(Entries[0]->GetType()), InTrackID);

@@ -26,19 +26,19 @@ namespace Electra
 			Convs.DurationFromTkhdBox.SetFromND(TkhdBox->GetDuration(), Convs.DurationFromMvhdBox.GetDenominator());
 
 			// Check for correct box hierarchy.
-			TSharedPtr<FMP4BoxMDIA> MdiaBox = TrakBox->FindBoxRecursive<Electra::UtilitiesMP4::FMP4BoxMDIA>(Electra::UtilitiesMP4::MakeBoxAtom('m','d','i','a'), 0);
+			TSharedPtr<FMP4BoxMDIA, ESPMode::ThreadSafe> MdiaBox = TrakBox->FindBoxRecursive<Electra::UtilitiesMP4::FMP4BoxMDIA>(Electra::UtilitiesMP4::MakeBoxAtom('m','d','i','a'), 0);
 			if (!MdiaBox.IsValid())
 			{
 				LastErrorMessage = FString::Printf(TEXT("No `mdia` box in `trak`."));
 				return false;
 			}
-			TSharedPtr<FMP4BoxMINF> MinfBox = MdiaBox->FindBoxRecursive<Electra::UtilitiesMP4::FMP4BoxMINF>(Electra::UtilitiesMP4::MakeBoxAtom('m','i','n','f'), 0);
+			TSharedPtr<FMP4BoxMINF, ESPMode::ThreadSafe> MinfBox = MdiaBox->FindBoxRecursive<Electra::UtilitiesMP4::FMP4BoxMINF>(Electra::UtilitiesMP4::MakeBoxAtom('m','i','n','f'), 0);
 			if (!MinfBox.IsValid())
 			{
 				LastErrorMessage = FString::Printf(TEXT("No `minf` box in `mdia`."));
 				return false;
 			}
-			TSharedPtr<FMP4BoxSTBL> StblBox = MinfBox->FindBoxRecursive<Electra::UtilitiesMP4::FMP4BoxSTBL>(Electra::UtilitiesMP4::MakeBoxAtom('s','t','b','l'), 0);
+			TSharedPtr<FMP4BoxSTBL, ESPMode::ThreadSafe> StblBox = MinfBox->FindBoxRecursive<Electra::UtilitiesMP4::FMP4BoxSTBL>(Electra::UtilitiesMP4::MakeBoxAtom('s','t','b','l'), 0);
 			if (!StblBox.IsValid())
 			{
 				LastErrorMessage = FString::Printf(TEXT("No `stbl` box in `minf`."));
@@ -157,13 +157,13 @@ namespace Electra
 			if (UdtaBox.IsValid())
 			{
 				// Is there a `name` box?
-				TSharedPtr<FMP4BoxBase> NameBox = UdtaBox->FindBoxRecursive<Electra::UtilitiesMP4::FMP4BoxBase>(Electra::UtilitiesMP4::MakeBoxAtom('n','a','m','e'), 0);
+				TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> NameBox = UdtaBox->FindBoxRecursive<Electra::UtilitiesMP4::FMP4BoxBase>(Electra::UtilitiesMP4::MakeBoxAtom('n','a','m','e'), 0);
 				if (NameBox.IsValid() && NameBox->GetBoxData().Num())
 				{
 					CommonMetadata.Name = FString::ConstructFromPtrSize(reinterpret_cast<const ANSICHAR*>(NameBox->GetBoxData().GetData()), NameBox->GetBoxData().Num());
 				}
 			}
-			TSharedPtr<FMP4BoxHDLR> HdlrBox = MdiaBox->FindBoxRecursive<Electra::UtilitiesMP4::FMP4BoxHDLR>(Electra::UtilitiesMP4::MakeBoxAtom('h','d','l','r'), 0);
+			TSharedPtr<FMP4BoxHDLR, ESPMode::ThreadSafe> HdlrBox = MdiaBox->FindBoxRecursive<Electra::UtilitiesMP4::FMP4BoxHDLR>(Electra::UtilitiesMP4::MakeBoxAtom('h','d','l','r'), 0);
 			check(HdlrBox.IsValid())
 			if (HdlrBox.IsValid())
 			{
@@ -172,7 +172,7 @@ namespace Electra
 			// Get language from `mdhd` box first.
 			CommonMetadata.Language = MdhdBox->GetLanguage();
 			// Then, if there is an `elng` box that gives better information get it from there.
-			TSharedPtr<FMP4BoxELNG> ElngBox = MdiaBox->FindBoxRecursive<Electra::UtilitiesMP4::FMP4BoxELNG>(Electra::UtilitiesMP4::MakeBoxAtom('e','l','n','g'), 0);
+			TSharedPtr<FMP4BoxELNG, ESPMode::ThreadSafe> ElngBox = MdiaBox->FindBoxRecursive<Electra::UtilitiesMP4::FMP4BoxELNG>(Electra::UtilitiesMP4::MakeBoxAtom('e','l','n','g'), 0);
 			if (ElngBox.IsValid())
 			{
 				CommonMetadata.Language = ElngBox->GetLanguage();
@@ -182,7 +182,7 @@ namespace Electra
 
 			// Given the timeline mapping, locate the sample number that falls onto the start of the timeline
 			// and last one falling onto the end of the timeline.
-			TSharedPtr<FIterator> StartIt = CreateIterator();
+			TSharedPtr<FIterator, ESPMode::ThreadSafe> StartIt = CreateIterator();
 			check(StartIt.IsValid());
 			const int64 pts0 = Convs.CompositionTimeAtZeroPoint;
 			uint32 SyncSampleNum = 0;
@@ -212,7 +212,7 @@ namespace Electra
 			}
 			check(bFound);
 
-			TSharedPtr<FIterator> EndIt = CreateIteratorAtLastFrame();
+			TSharedPtr<FIterator, ESPMode::ThreadSafe> EndIt = CreateIteratorAtLastFrame();
 			check(EndIt.IsValid());
 
 			// Find the highest PTS
@@ -317,7 +317,7 @@ namespace Electra
 		}
 
 		// Create an interator starting at the first sample.
-		TSharedPtr<FMP4Track::FIterator> FMP4Track::CreateIterator()
+		TSharedPtr<FMP4Track::FIterator, ESPMode::ThreadSafe> FMP4Track::CreateIterator()
 		{
 			check(bHasBeenPrepared);
 			if (!bHasBeenPrepared)
@@ -343,8 +343,8 @@ namespace Electra
 			It->stscIt.SetBox(StscBox, Convs.NumTotalSamples);
 			It->stssIt.SetBox(StssBox, Convs.NumTotalSamples);
 			// Do we have a `rap ` group?
-			TSharedPtr<FMP4BoxSGPD>* rapSGPD = SgpdBoxes.FindByPredicate([](const TSharedPtr<FMP4BoxSGPD>& e){ return e->GetGroupingType() == Electra::UtilitiesMP4::MakeBoxAtom('r','a','p',' ');});
-			TSharedPtr<FMP4BoxSBGP>* rapSBGP = SbgpBoxes.FindByPredicate([](const TSharedPtr<FMP4BoxSBGP>& e){ return e->GetGroupingType() == Electra::UtilitiesMP4::MakeBoxAtom('r','a','p',' ');});
+			TSharedPtr<FMP4BoxSGPD, ESPMode::ThreadSafe>* rapSGPD = SgpdBoxes.FindByPredicate([](const TSharedPtr<FMP4BoxSGPD, ESPMode::ThreadSafe>& e){ return e->GetGroupingType() == Electra::UtilitiesMP4::MakeBoxAtom('r','a','p',' ');});
+			TSharedPtr<FMP4BoxSBGP, ESPMode::ThreadSafe>* rapSBGP = SbgpBoxes.FindByPredicate([](const TSharedPtr<FMP4BoxSBGP, ESPMode::ThreadSafe>& e){ return e->GetGroupingType() == Electra::UtilitiesMP4::MakeBoxAtom('r','a','p',' ');});
 			if (rapSGPD && rapSBGP)
 			{
 				It->rapIt.SetBox(*rapSBGP, (*rapSGPD)->GetDefaultGroupDescriptionIndex(), Convs.NumTotalSamples);
@@ -359,7 +359,7 @@ namespace Electra
 		}
 
 		// Create an interator starting at the last sample (used when iterating in reverse, crossing back from the beginning to the end)
-		TSharedPtr<FMP4Track::FIterator> FMP4Track::CreateIteratorAtLastFrame()
+		TSharedPtr<FMP4Track::FIterator, ESPMode::ThreadSafe> FMP4Track::CreateIteratorAtLastFrame()
 		{
 			check(bHasBeenPrepared);
 			if (!bHasBeenPrepared)
@@ -375,9 +375,9 @@ namespace Electra
 			return CreateIterator(Convs.NumTotalSamples - 1);
 		}
 
-		TSharedPtr<FMP4Track::FIterator> FMP4Track::CreateIterator(uint32 InAtSampleNumber)
+		TSharedPtr<FMP4Track::FIterator, ESPMode::ThreadSafe> FMP4Track::CreateIterator(uint32 InAtSampleNumber)
 		{
-			TSharedPtr<FMP4Track::FIterator> It(CreateIterator());
+			TSharedPtr<FMP4Track::FIterator, ESPMode::ThreadSafe> It(CreateIterator());
 			if (It.IsValid() && InAtSampleNumber)
 			{
 				InAtSampleNumber = InAtSampleNumber < Convs.NumTotalSamples ? InAtSampleNumber : Convs.NumTotalSamples-1;
@@ -395,7 +395,7 @@ namespace Electra
 		}
 
 
-		TSharedPtr<FMP4Track::FIterator> FMP4Track::CreateIteratorAtKeyframe(FTimeValue InForTime, FTimeValue InLaterTimeThreshold)
+		TSharedPtr<FMP4Track::FIterator, ESPMode::ThreadSafe> FMP4Track::CreateIteratorAtKeyframe(FTimeValue InForTime, FTimeValue InLaterTimeThreshold)
 		{
 			check(bHasBeenPrepared);
 			if (!bHasBeenPrepared || !SttsBox.IsValid() || SttsBox->GetTotalDuration()==0)
@@ -437,7 +437,7 @@ namespace Electra
 			check(ApproxSampleNumber <= 0xffffffff);
 
 
-			TSharedPtr<FMP4Track::FIterator> ApproxFrameIt(CreateIterator((uint32)ApproxSampleNumber));
+			TSharedPtr<FMP4Track::FIterator, ESPMode::ThreadSafe> ApproxFrameIt(CreateIterator((uint32)ApproxSampleNumber));
 			if (!ApproxFrameIt.IsValid())
 			{
 				LastErrorMessage = FString::Printf(TEXT("Failed to create track iterator for sample #%lld with %u samples in track"), (long long int)ApproxSampleNumber, Convs.NumTotalSamples);
@@ -457,10 +457,10 @@ namespace Electra
 				{ }
 			}
 			// Locate the nearest earlier sync sample, which might be the current one already.
-			TSharedPtr<FMP4Track::FIterator> SyncFrameIt(ApproxFrameIt->Clone());
+			TSharedPtr<FMP4Track::FIterator, ESPMode::ThreadSafe> SyncFrameIt(ApproxFrameIt->Clone());
 			for(; !SyncFrameIt->IsFirst() && (SyncFrameIt->GetPTS().GetNumerator() > LocalTrackTime || !SyncFrameIt->IsSyncOrRAPSample()); SyncFrameIt->Prev())
 			{ }
-			TSharedPtr<FMP4Track::FIterator> NextSyncFrameIt(ApproxFrameIt->Clone());
+			TSharedPtr<FMP4Track::FIterator, ESPMode::ThreadSafe> NextSyncFrameIt(ApproxFrameIt->Clone());
 			bool bLaterOneIsPossible = false;
 			if (MaxLocalTrackTime > LocalTrackTime)
 			{

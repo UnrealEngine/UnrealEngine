@@ -277,7 +277,7 @@ FElectraProtronPlayer::FImpl::FMP4SamplePtr FElectraProtronPlayer::FImpl::FLoade
 	LoadRequestLock.Lock();
 	if (ActiveLoadRequest.TrackSampleBuffer == InFromBuffer)
 	{
-		ActiveLoadRequest.UpdateAtIterator = InAtIterator;
+		ActiveLoadRequest.UpdateAtIterator = InAtIterator->Clone();
 		LoadRequestDirty = (int32) SampleNum;
 	}
 	LoadRequestLock.Unlock();
@@ -467,10 +467,21 @@ FElectraProtronPlayer::FImpl::FLoaderThread::ELoadResult FElectraProtronPlayer::
 
 TSharedPtr<FElectraProtronPlayer::FImpl::FMP4Sample, ESPMode::ThreadSafe> FElectraProtronPlayer::FImpl::FLoaderThread::RetrieveSample(const FMP4TrackSampleBufferPtr& InTrackSampleBuffer, const FTrackIterator& InSampleIt, const FTrackIterator& InOptionalTimecodeIt, const ElectraProtronUtils::FCodecInfo::FTMCDTimecode& InTimecodeInfo)
 {
-	// Note: As long as we are not adding or removing samples in another thread, a lock should not be necessary here.
+	InTrackSampleBuffer->Lock.Lock();
 	FMP4SamplePtr* CurrentSample = InTrackSampleBuffer->SampleMap.Find(InSampleIt->GetSampleNumber());
+	InTrackSampleBuffer->Lock.Unlock();
 	if (CurrentSample)
 	{
+		check((*CurrentSample)->DTS == InSampleIt->GetDTS().GetAsTimespan());
+		check((*CurrentSample)->PTS == InSampleIt->GetPTS().GetAsTimespan());
+		check((*CurrentSample)->EffectiveDTS == InSampleIt->GetEffectiveDTS().GetAsTimespan());
+		check((*CurrentSample)->EffectivePTS == InSampleIt->GetEffectivePTS().GetAsTimespan());
+		check((*CurrentSample)->Duration == InSampleIt->GetDurationAsTimespan());
+		check((*CurrentSample)->SizeInBytes == InSampleIt->GetSampleSize());
+		check((*CurrentSample)->OffsetInFile == InSampleIt->GetSampleFileOffset());
+		check((*CurrentSample)->TrackID == InSampleIt->GetTrackID());
+		check((*CurrentSample)->SampleNumber == InSampleIt->GetSampleNumber());
+		check((*CurrentSample)->bIsSyncOrRap == InSampleIt->IsSyncOrRAPSample());
 		return *CurrentSample;
 	}
 

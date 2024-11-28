@@ -18,7 +18,7 @@ namespace Electra
 		class FMP4BoxFREE : public FMP4BoxBase
 		{
 		public:
-			static TSharedPtr<FMP4BoxBase> Create(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 			{ return MakeShareable<FMP4BoxFREE>(new FMP4BoxFREE(InParent, InBoxInfo)); }
 			virtual ~FMP4BoxFREE() = default;
 		protected:
@@ -35,11 +35,11 @@ namespace Electra
 		class FMP4BoxFTYP : public FMP4BoxBase
 		{
 		public:
-			static TSharedPtr<FMP4BoxBase> Create(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 			{ return MakeShareable<FMP4BoxFTYP>(new FMP4BoxFTYP(InParent, InBoxInfo)); }
 			virtual ~FMP4BoxFTYP() = default;
 		protected:
-			FMP4BoxFTYP(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			FMP4BoxFTYP(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 				: FMP4BoxBase(InParent, InBoxInfo)
 			{ }
 		};
@@ -52,12 +52,12 @@ namespace Electra
 		class FMP4BoxMOOV : public FMP4BoxBase
 		{
 		public:
-			static TSharedPtr<FMP4BoxBase> Create(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 			{ return MakeShareable<FMP4BoxMOOV>(new FMP4BoxMOOV(InParent, InBoxInfo)); }
 			virtual ~FMP4BoxMOOV() = default;
 			bool IsLeafBox() const override { return false; }
 		protected:
-			FMP4BoxMOOV(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			FMP4BoxMOOV(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 				: FMP4BoxBase(InParent, InBoxInfo)
 			{ }
 		};
@@ -70,14 +70,14 @@ namespace Electra
 		class FMP4BoxMVHD : public FMP4BoxBase
 		{
 		public:
-			static TSharedPtr<FMP4BoxBase> Create(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 			{ return MakeShareable<FMP4BoxMVHD>(new FMP4BoxMVHD(InParent, InBoxInfo)); }
 			virtual ~FMP4BoxMVHD() = default;
 
 			ELECTRABASE_API FTimeFraction GetDuration();
 			ELECTRABASE_API uint32 GetTimescale();
 		protected:
-			FMP4BoxMVHD(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			FMP4BoxMVHD(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 				: FMP4BoxBase(InParent, InBoxInfo)
 			{ }
 			void ParseIfRequired();
@@ -93,12 +93,12 @@ namespace Electra
 		class FMP4BoxTRAK : public FMP4BoxBase
 		{
 		public:
-			static TSharedPtr<FMP4BoxBase> Create(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 			{ return MakeShareable<FMP4BoxTRAK>(new FMP4BoxTRAK(InParent, InBoxInfo)); }
 			virtual ~FMP4BoxTRAK() = default;
 			bool IsLeafBox() const override { return false; }
 		protected:
-			FMP4BoxTRAK(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			FMP4BoxTRAK(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 				: FMP4BoxBase(InParent, InBoxInfo)
 			{ }
 		};
@@ -111,7 +111,7 @@ namespace Electra
 		class FMP4BoxTKHD : public FMP4BoxBase
 		{
 		public:
-			static TSharedPtr<FMP4BoxBase> Create(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 			{ return MakeShareable<FMP4BoxTKHD>(new FMP4BoxTKHD(InParent, InBoxInfo)); }
 			virtual ~FMP4BoxTKHD() = default;
 
@@ -140,7 +140,7 @@ namespace Electra
 			ELECTRABASE_API uint16 GetWidth();
 			ELECTRABASE_API uint16 GetHeight();
 		protected:
-			FMP4BoxTKHD(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			FMP4BoxTKHD(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 				: FMP4BoxBase(InParent, InBoxInfo)
 			{ }
 			void ParseIfRequired();
@@ -156,7 +156,7 @@ namespace Electra
 		class FMP4BoxTREF : public FMP4BoxBase
 		{
 		public:
-			static TSharedPtr<FMP4BoxBase> Create(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 			{ return MakeShareable<FMP4BoxTREF>(new FMP4BoxTREF(InParent, InBoxInfo)); }
 			virtual ~FMP4BoxTREF() = default;
 			bool IsLeafBox() const override { return false; }
@@ -171,7 +171,7 @@ namespace Electra
 			ELECTRABASE_API const TArray<FEntry>& GetEntries();
 			ELECTRABASE_API TArray<FEntry> GetEntriesOfType(uint32 InType);
 		protected:
-			FMP4BoxTREF(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			FMP4BoxTREF(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 				: FMP4BoxBase(InParent, InBoxInfo)
 			{ }
 			void ParseIfRequired();
@@ -187,12 +187,12 @@ namespace Electra
 		class FMP4BoxEDTS : public FMP4BoxBase
 		{
 		public:
-			static TSharedPtr<FMP4BoxBase> Create(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 			{ return MakeShareable<FMP4BoxEDTS>(new FMP4BoxEDTS(InParent, InBoxInfo)); }
 			virtual ~FMP4BoxEDTS() = default;
 			bool IsLeafBox() const override { return false; }
 		protected:
-			FMP4BoxEDTS(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			FMP4BoxEDTS(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 				: FMP4BoxBase(InParent, InBoxInfo)
 			{ }
 		};
@@ -205,7 +205,7 @@ namespace Electra
 		class FMP4BoxELST : public FMP4BoxBase
 		{
 		public:
-			static TSharedPtr<FMP4BoxBase> Create(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 			{ return MakeShareable<FMP4BoxELST>(new FMP4BoxELST(InParent, InBoxInfo)); }
 			virtual ~FMP4BoxELST() = default;
 
@@ -223,7 +223,7 @@ namespace Electra
 			ELECTRABASE_API bool RepeatEdits();
 
 		protected:
-			FMP4BoxELST(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			FMP4BoxELST(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 				: FMP4BoxBase(InParent, InBoxInfo)
 			{ }
 			void ParseIfRequired();
@@ -239,12 +239,12 @@ namespace Electra
 		class FMP4BoxMDIA : public FMP4BoxBase
 		{
 		public:
-			static TSharedPtr<FMP4BoxBase> Create(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 			{ return MakeShareable<FMP4BoxMDIA>(new FMP4BoxMDIA(InParent, InBoxInfo)); }
 			virtual ~FMP4BoxMDIA() = default;
 			bool IsLeafBox() const override { return false; }
 		protected:
-			FMP4BoxMDIA(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			FMP4BoxMDIA(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 				: FMP4BoxBase(InParent, InBoxInfo)
 			{ }
 		};
@@ -257,7 +257,7 @@ namespace Electra
 		class FMP4BoxMDHD : public FMP4BoxBase
 		{
 		public:
-			static TSharedPtr<FMP4BoxBase> Create(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 			{ return MakeShareable<FMP4BoxMDHD>(new FMP4BoxMDHD(InParent, InBoxInfo)); }
 			virtual ~FMP4BoxMDHD() = default;
 
@@ -266,7 +266,7 @@ namespace Electra
 			ELECTRABASE_API const FString& GetLanguage();
 
 		protected:
-			FMP4BoxMDHD(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			FMP4BoxMDHD(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 				: FMP4BoxBase(InParent, InBoxInfo)
 			{ }
 			void ParseIfRequired();
@@ -282,14 +282,14 @@ namespace Electra
 		class FMP4BoxHDLR : public FMP4BoxBase
 		{
 		public:
-			static TSharedPtr<FMP4BoxBase> Create(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 			{ return MakeShareable<FMP4BoxHDLR>(new FMP4BoxHDLR(InParent, InBoxInfo)); }
 			virtual ~FMP4BoxHDLR() = default;
 
 			ELECTRABASE_API uint32 GetHandlerType();
 			ELECTRABASE_API FString GetHandlerName();
 		protected:
-			FMP4BoxHDLR(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			FMP4BoxHDLR(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 				: FMP4BoxBase(InParent, InBoxInfo)
 			{ }
 			void ParseIfRequired();
@@ -305,12 +305,12 @@ namespace Electra
 		class FMP4BoxMINF : public FMP4BoxBase
 		{
 		public:
-			static TSharedPtr<FMP4BoxBase> Create(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 			{ return MakeShareable<FMP4BoxMINF>(new FMP4BoxMINF(InParent, InBoxInfo)); }
 			virtual ~FMP4BoxMINF() = default;
 			bool IsLeafBox() const override { return false; }
 		protected:
-			FMP4BoxMINF(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			FMP4BoxMINF(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 				: FMP4BoxBase(InParent, InBoxInfo)
 			{ }
 		};
@@ -323,13 +323,13 @@ namespace Electra
 		class FMP4BoxELNG : public FMP4BoxBase
 		{
 		public:
-			static TSharedPtr<FMP4BoxBase> Create(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 			{ return MakeShareable<FMP4BoxELNG>(new FMP4BoxELNG(InParent, InBoxInfo)); }
 			virtual ~FMP4BoxELNG() = default;
 
 			ELECTRABASE_API FString GetLanguage();
 		protected:
-			FMP4BoxELNG(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			FMP4BoxELNG(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 				: FMP4BoxBase(InParent, InBoxInfo)
 			{ }
 			void ParseIfRequired();
@@ -345,12 +345,12 @@ namespace Electra
 		class FMP4BoxDINF : public FMP4BoxBase
 		{
 		public:
-			static TSharedPtr<FMP4BoxBase> Create(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 			{ return MakeShareable<FMP4BoxDINF>(new FMP4BoxDINF(InParent, InBoxInfo)); }
 			virtual ~FMP4BoxDINF() = default;
 			bool IsLeafBox() const override { return false; }
 		protected:
-			FMP4BoxDINF(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			FMP4BoxDINF(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 				: FMP4BoxBase(InParent, InBoxInfo)
 			{ }
 		};
@@ -363,13 +363,13 @@ namespace Electra
 		class FMP4BoxDREF : public FMP4BoxBase
 		{
 		public:
-			static TSharedPtr<FMP4BoxBase> Create(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 			{ return MakeShareable<FMP4BoxDREF>(new FMP4BoxDREF(InParent, InBoxInfo)); }
 			virtual ~FMP4BoxDREF() = default;
 			bool IsLeafBox() const override { return false; }
 			bool IsListOfEntries() const override { return true; }
 		protected:
-			FMP4BoxDREF(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			FMP4BoxDREF(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 				: FMP4BoxBase(InParent, InBoxInfo)
 			{ }
 		};
@@ -382,12 +382,12 @@ namespace Electra
 		class FMP4BoxSTBL : public FMP4BoxBase
 		{
 		public:
-			static TSharedPtr<FMP4BoxBase> Create(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 			{ return MakeShareable<FMP4BoxSTBL>(new FMP4BoxSTBL(InParent, InBoxInfo)); }
 			virtual ~FMP4BoxSTBL() = default;
 			bool IsLeafBox() const override { return false; }
 		protected:
-			FMP4BoxSTBL(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			FMP4BoxSTBL(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 				: FMP4BoxBase(InParent, InBoxInfo)
 			{ }
 		};
@@ -418,7 +418,7 @@ namespace Electra
 			virtual uint16 GetDataReferenceIndex() = 0;
 
 		protected:
-			FMP4BoxSampleEntry(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			FMP4BoxSampleEntry(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 				: FMP4BoxBase(InParent, InBoxInfo)
 			{ }
 		};
@@ -431,14 +431,14 @@ namespace Electra
 		class FMP4BoxBTRT : public FMP4BoxBase
 		{
 		public:
-			static TSharedPtr<FMP4BoxBase> Create(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 			{ return MakeShareable<FMP4BoxBTRT>(new FMP4BoxBTRT(InParent, InBoxInfo)); }
 			virtual ~FMP4BoxBTRT() = default;
 			ELECTRABASE_API uint32 GetBufferSizeDB();
 			ELECTRABASE_API uint32 GetMaxBitrate();
 			ELECTRABASE_API uint32 GetAverageBitrate();
 		protected:
-			FMP4BoxBTRT(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			FMP4BoxBTRT(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 				: FMP4BoxBase(InParent, InBoxInfo)
 			{ }
 			void ParseIfRequired();
@@ -454,7 +454,7 @@ namespace Electra
 		class FMP4BoxVisualSampleEntry : public FMP4BoxSampleEntry
 		{
 		public:
-			static TSharedPtr<FMP4BoxBase> Create(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 			{ return MakeShareable<FMP4BoxVisualSampleEntry>(new FMP4BoxVisualSampleEntry(InParent, InBoxInfo)); }
 			virtual ~FMP4BoxVisualSampleEntry() = default;
 			ESampleType GetSampleType() override
@@ -465,7 +465,7 @@ namespace Electra
 			ELECTRABASE_API uint16 GetFrameCount();
 			ELECTRABASE_API uint16 GetDepth();
 		protected:
-			FMP4BoxVisualSampleEntry(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			FMP4BoxVisualSampleEntry(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 				: FMP4BoxSampleEntry(InParent, InBoxInfo)
 			{ }
 			void ParseIfRequired();
@@ -481,7 +481,7 @@ namespace Electra
 		class FMP4BoxAudioSampleEntry : public FMP4BoxSampleEntry
 		{
 		public:
-			static TSharedPtr<FMP4BoxBase> Create(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 			{ return MakeShareable<FMP4BoxAudioSampleEntry>(new FMP4BoxAudioSampleEntry(InParent, InBoxInfo)); }
 			virtual ~FMP4BoxAudioSampleEntry() = default;
 			ESampleType GetSampleType() override
@@ -495,7 +495,7 @@ namespace Electra
 			ELECTRABASE_API uint32 GetConstBytesPerAudioPacket();
 			ELECTRABASE_API uint32 GetConstLPCMFramesPerAudioPacket();
 		protected:
-			FMP4BoxAudioSampleEntry(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			FMP4BoxAudioSampleEntry(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 				: FMP4BoxSampleEntry(InParent, InBoxInfo)
 			{ }
 			void ParseIfRequired();
@@ -511,7 +511,7 @@ namespace Electra
 		class FMP4BoxQTFFTimecodeSampleEntry : public FMP4BoxSampleEntry
 		{
 		public:
-			static TSharedPtr<FMP4BoxBase> Create(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 			{ return MakeShareable<FMP4BoxQTFFTimecodeSampleEntry>(new FMP4BoxQTFFTimecodeSampleEntry(InParent, InBoxInfo)); }
 			virtual ~FMP4BoxQTFFTimecodeSampleEntry() = default;
 			ESampleType GetSampleType() override
@@ -531,7 +531,7 @@ namespace Electra
 			ELECTRABASE_API uint32 GetFrameDuration();
 			ELECTRABASE_API uint32 GetNumberOfFrames();
 		protected:
-			FMP4BoxQTFFTimecodeSampleEntry(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			FMP4BoxQTFFTimecodeSampleEntry(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 				: FMP4BoxSampleEntry(InParent, InBoxInfo)
 			{ }
 			void ParseIfRequired();
@@ -546,14 +546,14 @@ namespace Electra
 		class FMP4BoxTX3GSampleEntry : public FMP4BoxSampleEntry
 		{
 		public:
-			static TSharedPtr<FMP4BoxBase> Create(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 			{ return MakeShareable<FMP4BoxTX3GSampleEntry>(new FMP4BoxTX3GSampleEntry(InParent, InBoxInfo)); }
 			virtual ~FMP4BoxTX3GSampleEntry() = default;
 			ESampleType GetSampleType() override
 			{ return ESampleType::Subtitles; }
 			uint16 GetDataReferenceIndex() override;
 		protected:
-			FMP4BoxTX3GSampleEntry(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			FMP4BoxTX3GSampleEntry(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 				: FMP4BoxSampleEntry(InParent, InBoxInfo)
 			{ }
 			void ParseIfRequired();
@@ -569,11 +569,11 @@ namespace Electra
 		class FMP4BoxPASP : public FMP4BoxBase
 		{
 		public:
-			static TSharedPtr<FMP4BoxBase> Create(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 			{ return MakeShareable<FMP4BoxPASP>(new FMP4BoxPASP(InParent, InBoxInfo)); }
 			virtual ~FMP4BoxPASP() = default;
 		protected:
-			FMP4BoxPASP(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			FMP4BoxPASP(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 				: FMP4BoxBase(InParent, InBoxInfo)
 			{ }
 		};
@@ -586,7 +586,7 @@ namespace Electra
 		class FMP4BoxCOLR : public FMP4BoxBase
 		{
 		public:
-			static TSharedPtr<FMP4BoxBase> Create(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 			{ return MakeShareable<FMP4BoxCOLR>(new FMP4BoxCOLR(InParent, InBoxInfo)); }
 			virtual ~FMP4BoxCOLR() = default;
 			enum class EColorType
@@ -606,7 +606,7 @@ namespace Electra
 			ELECTRABASE_API EColorType GetColorType();
 			ELECTRABASE_API const FColorNCLX& GetColorNCLX();
 		protected:
-			FMP4BoxCOLR(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			FMP4BoxCOLR(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 				: FMP4BoxBase(InParent, InBoxInfo)
 			{ }
 			void ParseIfRequired();
@@ -622,12 +622,12 @@ namespace Electra
 		class FMP4BoxCLLI : public FMP4BoxBase
 		{
 		public:
-			static TSharedPtr<FMP4BoxBase> Create(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 			{ return MakeShareable<FMP4BoxCLLI>(new FMP4BoxCLLI(InParent, InBoxInfo)); }
 			virtual ~FMP4BoxCLLI() = default;
 			//ELECTRABASE_API xxxx GetXXXX();
 		protected:
-			FMP4BoxCLLI(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			FMP4BoxCLLI(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 				: FMP4BoxBase(InParent, InBoxInfo)
 			{ }
 			void ParseIfRequired();
@@ -643,12 +643,12 @@ namespace Electra
 		class FMP4BoxMDCV : public FMP4BoxBase
 		{
 		public:
-			static TSharedPtr<FMP4BoxBase> Create(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 			{ return MakeShareable<FMP4BoxMDCV>(new FMP4BoxMDCV(InParent, InBoxInfo)); }
 			virtual ~FMP4BoxMDCV() = default;
 			//ELECTRABASE_API xxxx GetXXXX();
 		protected:
-			FMP4BoxMDCV(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			FMP4BoxMDCV(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 				: FMP4BoxBase(InParent, InBoxInfo)
 			{ }
 			void ParseIfRequired();
@@ -664,7 +664,7 @@ namespace Electra
 		class FMP4BoxSTSD : public FMP4BoxBase
 		{
 		public:
-			static TSharedPtr<FMP4BoxBase> Create(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 			{ return MakeShareable<FMP4BoxSTSD>(new FMP4BoxSTSD(InParent, InBoxInfo)); }
 			virtual ~FMP4BoxSTSD() = default;
 			bool IsLeafBox() const override { return false; }
@@ -674,7 +674,7 @@ namespace Electra
 			ELECTRABASE_API FMP4BoxSampleEntry::ESampleType GetSampleType();
 
 			template<typename T>
-			void GetSampleDescriptions(TArray<TSharedPtr<T>>& OutChildren)
+			void GetSampleDescriptions(TArray<TSharedPtr<T, ESPMode::ThreadSafe>>& OutChildren)
 			{
 				// Get the sample type managed by this box. This may implicitly trigger parsing!
 				const FMP4BoxSampleEntry::ESampleType SampleType = GetSampleType();
@@ -691,7 +691,7 @@ namespace Electra
 			}
 
 		protected:
-			FMP4BoxSTSD(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			FMP4BoxSTSD(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 				: FMP4BoxBase(InParent, InBoxInfo)
 			{ }
 			void ParseIfRequired();
@@ -707,7 +707,7 @@ namespace Electra
 		class FMP4BoxSTTS : public FMP4BoxBase
 		{
 		public:
-			static TSharedPtr<FMP4BoxBase> Create(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 			{ return MakeShareable<FMP4BoxSTTS>(new FMP4BoxSTTS(InParent, InBoxInfo)); }
 			virtual ~FMP4BoxSTTS() = default;
 			struct FEntry
@@ -719,7 +719,7 @@ namespace Electra
 			ELECTRABASE_API uint32 GetNumTotalSamples();
 			ELECTRABASE_API int64 GetTotalDuration();
 		protected:
-			FMP4BoxSTTS(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			FMP4BoxSTTS(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 				: FMP4BoxBase(InParent, InBoxInfo)
 			{ }
 			void ParseIfRequired();
@@ -735,7 +735,7 @@ namespace Electra
 		class FMP4BoxCTTS : public FMP4BoxBase
 		{
 		public:
-			static TSharedPtr<FMP4BoxBase> Create(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 			{ return MakeShareable<FMP4BoxCTTS>(new FMP4BoxCTTS(InParent, InBoxInfo)); }
 			virtual ~FMP4BoxCTTS() = default;
 			struct FEntry
@@ -748,7 +748,7 @@ namespace Electra
 			ELECTRABASE_API const TArray<FEntry>& GetEntries();
 			ELECTRABASE_API uint32 GetNumTotalSamples();
 		protected:
-			FMP4BoxCTTS(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			FMP4BoxCTTS(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 				: FMP4BoxBase(InParent, InBoxInfo)
 			{ }
 			void ParseIfRequired();
@@ -764,11 +764,11 @@ namespace Electra
 		class FMP4BoxCSLG : public FMP4BoxBase
 		{
 		public:
-			static TSharedPtr<FMP4BoxBase> Create(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 			{ return MakeShareable<FMP4BoxCSLG>(new FMP4BoxCSLG(InParent, InBoxInfo)); }
 			virtual ~FMP4BoxCSLG() = default;
 		protected:
-			FMP4BoxCSLG(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			FMP4BoxCSLG(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 				: FMP4BoxBase(InParent, InBoxInfo)
 			{ }
 		};
@@ -781,12 +781,12 @@ namespace Electra
 		class FMP4BoxSTSS : public FMP4BoxBase
 		{
 		public:
-			static TSharedPtr<FMP4BoxBase> Create(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 			{ return MakeShareable<FMP4BoxSTSS>(new FMP4BoxSTSS(InParent, InBoxInfo)); }
 			virtual ~FMP4BoxSTSS() = default;
 			ELECTRABASE_API const TArray<uint32>& GetEntries();
 		protected:
-			FMP4BoxSTSS(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			FMP4BoxSTSS(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 				: FMP4BoxBase(InParent, InBoxInfo)
 			{ }
 			void ParseIfRequired();
@@ -802,12 +802,12 @@ namespace Electra
 		class FMP4BoxSDTP : public FMP4BoxBase
 		{
 		public:
-			static TSharedPtr<FMP4BoxBase> Create(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 			{ return MakeShareable<FMP4BoxSDTP>(new FMP4BoxSDTP(InParent, InBoxInfo)); }
 			virtual ~FMP4BoxSDTP() = default;
 			ELECTRABASE_API TConstArrayView<uint8> GetEntries();
 		protected:
-			FMP4BoxSDTP(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			FMP4BoxSDTP(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 				: FMP4BoxBase(InParent, InBoxInfo)
 			{ }
 			void ParseIfRequired();
@@ -823,7 +823,7 @@ namespace Electra
 		class FMP4BoxSTSC : public FMP4BoxBase
 		{
 		public:
-			static TSharedPtr<FMP4BoxBase> Create(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 			{ return MakeShareable<FMP4BoxSTSC>(new FMP4BoxSTSC(InParent, InBoxInfo)); }
 			virtual ~FMP4BoxSTSC() = default;
 			struct FEntry
@@ -834,7 +834,7 @@ namespace Electra
 			};
 			ELECTRABASE_API const TArray<FEntry>& GetEntries();
 		protected:
-			FMP4BoxSTSC(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			FMP4BoxSTSC(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 				: FMP4BoxBase(InParent, InBoxInfo)
 			{ }
 			void ParseIfRequired();
@@ -850,13 +850,13 @@ namespace Electra
 		class FMP4BoxSTSZ : public FMP4BoxBase
 		{
 		public:
-			static TSharedPtr<FMP4BoxBase> Create(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 			{ return MakeShareable<FMP4BoxSTSZ>(new FMP4BoxSTSZ(InParent, InBoxInfo)); }
 			virtual ~FMP4BoxSTSZ() = default;
 			ELECTRABASE_API uint32 GetNumberOfSamples();
 			ELECTRABASE_API uint32 GetSizeOfSample(uint32 InIndex);
 		protected:
-			FMP4BoxSTSZ(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			FMP4BoxSTSZ(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 				: FMP4BoxBase(InParent, InBoxInfo)
 			{ }
 			void ParseIfRequired();
@@ -872,7 +872,7 @@ namespace Electra
 		class FMP4BoxSTCO : public FMP4BoxBase
 		{
 		public:
-			static TSharedPtr<FMP4BoxBase> Create(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 			{ return MakeShareable<FMP4BoxSTCO>(new FMP4BoxSTCO(InParent, InBoxInfo)); }
 			virtual ~FMP4BoxSTCO() = default;
 			uint32 GetType() const override
@@ -885,7 +885,7 @@ namespace Electra
 			ELECTRABASE_API uint32 GetNumberOfEntries();
 			ELECTRABASE_API uint64 GetChunkOffset(uint32 InIndex);
 		protected:
-			FMP4BoxSTCO(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			FMP4BoxSTCO(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 				: FMP4BoxBase(InParent, InBoxInfo)
 			{ }
 			void ParseIfRequired();
@@ -901,12 +901,12 @@ namespace Electra
 		class FMP4BoxSAIZ : public FMP4BoxBase
 		{
 		public:
-			static TSharedPtr<FMP4BoxBase> Create(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 			{ return MakeShareable<FMP4BoxSAIZ>(new FMP4BoxSAIZ(InParent, InBoxInfo)); }
 			virtual ~FMP4BoxSAIZ() = default;
 			ELECTRABASE_API void Test();
 		protected:
-			FMP4BoxSAIZ(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			FMP4BoxSAIZ(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 				: FMP4BoxBase(InParent, InBoxInfo)
 			{ }
 			void ParseIfRequired();
@@ -922,12 +922,12 @@ namespace Electra
 		class FMP4BoxSAIO : public FMP4BoxBase
 		{
 		public:
-			static TSharedPtr<FMP4BoxBase> Create(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 			{ return MakeShareable<FMP4BoxSAIO>(new FMP4BoxSAIO(InParent, InBoxInfo)); }
 			virtual ~FMP4BoxSAIO() = default;
 			ELECTRABASE_API void Test();
 		protected:
-			FMP4BoxSAIO(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			FMP4BoxSAIO(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 				: FMP4BoxBase(InParent, InBoxInfo)
 			{ }
 			void ParseIfRequired();
@@ -943,7 +943,7 @@ namespace Electra
 		class FMP4BoxSGPD : public FMP4BoxBase
 		{
 		public:
-			static TSharedPtr<FMP4BoxBase> Create(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 			{ return MakeShareable<FMP4BoxSGPD>(new FMP4BoxSGPD(InParent, InBoxInfo)); }
 			virtual ~FMP4BoxSGPD() = default;
 
@@ -951,7 +951,7 @@ namespace Electra
 			ELECTRABASE_API const TArray<TConstArrayView<uint8>>& GetGroupDescriptionEntries();
 			ELECTRABASE_API uint32 GetDefaultGroupDescriptionIndex();
 		protected:
-			FMP4BoxSGPD(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			FMP4BoxSGPD(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 				: FMP4BoxBase(InParent, InBoxInfo)
 			{ }
 			void ParseIfRequired();
@@ -967,7 +967,7 @@ namespace Electra
 		class FMP4BoxSBGP : public FMP4BoxBase
 		{
 		public:
-			static TSharedPtr<FMP4BoxBase> Create(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 			{ return MakeShareable<FMP4BoxSBGP>(new FMP4BoxSBGP(InParent, InBoxInfo)); }
 			virtual ~FMP4BoxSBGP() = default;
 
@@ -982,7 +982,7 @@ namespace Electra
 			ELECTRABASE_API const TArray<FEntry>& GetEntries();
 			ELECTRABASE_API uint32 GetNumTotalSamples();
 		protected:
-			FMP4BoxSBGP(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			FMP4BoxSBGP(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 				: FMP4BoxBase(InParent, InBoxInfo)
 			{ }
 			void ParseIfRequired();
@@ -998,12 +998,12 @@ namespace Electra
 		class FMP4BoxMVEX : public FMP4BoxBase
 		{
 		public:
-			static TSharedPtr<FMP4BoxBase> Create(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 			{ return MakeShareable<FMP4BoxMVEX>(new FMP4BoxMVEX(InParent, InBoxInfo)); }
 			virtual ~FMP4BoxMVEX() = default;
 			bool IsLeafBox() const override { return false; }
 		protected:
-			FMP4BoxMVEX(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			FMP4BoxMVEX(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 				: FMP4BoxBase(InParent, InBoxInfo)
 			{ }
 		};
@@ -1016,7 +1016,7 @@ namespace Electra
 		class FMP4BoxMEHD : public FMP4BoxBase
 		{
 		public:
-			static TSharedPtr<FMP4BoxBase> Create(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 			{ return MakeShareable<FMP4BoxMEHD>(new FMP4BoxMEHD(InParent, InBoxInfo)); }
 			virtual ~FMP4BoxMEHD() = default;
 			/**
@@ -1025,7 +1025,7 @@ namespace Electra
 			 */
 			ELECTRABASE_API uint64 GetFragmentDuration();
 		protected:
-			FMP4BoxMEHD(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			FMP4BoxMEHD(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 				: FMP4BoxBase(InParent, InBoxInfo)
 			{ }
 			void ParseIfRequired();
@@ -1041,7 +1041,7 @@ namespace Electra
 		class FMP4BoxTREX : public FMP4BoxBase
 		{
 		public:
-			static TSharedPtr<FMP4BoxBase> Create(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 			{ return MakeShareable<FMP4BoxTREX>(new FMP4BoxTREX(InParent, InBoxInfo)); }
 			virtual ~FMP4BoxTREX() = default;
 			ELECTRABASE_API uint32 GetTrackID();
@@ -1050,7 +1050,7 @@ namespace Electra
 			ELECTRABASE_API uint32 GetDefaultSampleSize();
 			ELECTRABASE_API uint32 GetDefaultSampleFlags();
 		protected:
-			FMP4BoxTREX(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			FMP4BoxTREX(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 				: FMP4BoxBase(InParent, InBoxInfo)
 			{ }
 			void ParseIfRequired();
@@ -1066,11 +1066,11 @@ namespace Electra
 		class FMP4BoxLEVA : public FMP4BoxBase
 		{
 		public:
-			static TSharedPtr<FMP4BoxBase> Create(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 			{ return MakeShareable<FMP4BoxLEVA>(new FMP4BoxLEVA(InParent, InBoxInfo)); }
 			virtual ~FMP4BoxLEVA() = default;
 		protected:
-			FMP4BoxLEVA(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			FMP4BoxLEVA(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 				: FMP4BoxBase(InParent, InBoxInfo)
 			{ }
 		};
@@ -1083,12 +1083,12 @@ namespace Electra
 		class FMP4BoxMOOF : public FMP4BoxBase
 		{
 		public:
-			static TSharedPtr<FMP4BoxBase> Create(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 			{ return MakeShareable<FMP4BoxMOOF>(new FMP4BoxMOOF(InParent, InBoxInfo)); }
 			virtual ~FMP4BoxMOOF() = default;
 			bool IsLeafBox() const override { return false; }
 		protected:
-			FMP4BoxMOOF(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			FMP4BoxMOOF(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 				: FMP4BoxBase(InParent, InBoxInfo)
 			{ }
 		};
@@ -1101,12 +1101,12 @@ namespace Electra
 		class FMP4BoxMFHD : public FMP4BoxBase
 		{
 		public:
-			static TSharedPtr<FMP4BoxBase> Create(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 			{ return MakeShareable<FMP4BoxMFHD>(new FMP4BoxMFHD(InParent, InBoxInfo)); }
 			virtual ~FMP4BoxMFHD() = default;
 			ELECTRABASE_API uint32 GetSequenceNumber();
 		protected:
-			FMP4BoxMFHD(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			FMP4BoxMFHD(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 				: FMP4BoxBase(InParent, InBoxInfo)
 			{ }
 			void ParseIfRequired();
@@ -1122,12 +1122,12 @@ namespace Electra
 		class FMP4BoxTRAF : public FMP4BoxBase
 		{
 		public:
-			static TSharedPtr<FMP4BoxBase> Create(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 			{ return MakeShareable<FMP4BoxTRAF>(new FMP4BoxTRAF(InParent, InBoxInfo)); }
 			virtual ~FMP4BoxTRAF() = default;
 			bool IsLeafBox() const override { return false; }
 		protected:
-			FMP4BoxTRAF(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			FMP4BoxTRAF(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 				: FMP4BoxBase(InParent, InBoxInfo)
 			{ }
 		};
@@ -1140,7 +1140,7 @@ namespace Electra
 		class FMP4BoxTFHD : public FMP4BoxBase
 		{
 		public:
-			static TSharedPtr<FMP4BoxBase> Create(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 			{ return MakeShareable<FMP4BoxTFHD>(new FMP4BoxTFHD(InParent, InBoxInfo)); }
 			virtual ~FMP4BoxTFHD() = default;
 
@@ -1158,7 +1158,7 @@ namespace Electra
 			ELECTRABASE_API bool IsDurationEmpty();
 			ELECTRABASE_API bool IsMoofDefaultBase();
 		protected:
-			FMP4BoxTFHD(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			FMP4BoxTFHD(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 				: FMP4BoxBase(InParent, InBoxInfo)
 			{ }
 			void ParseIfRequired();
@@ -1174,7 +1174,7 @@ namespace Electra
 		class FMP4BoxTRUN : public FMP4BoxBase
 		{
 		public:
-			static TSharedPtr<FMP4BoxBase> Create(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 			{ return MakeShareable<FMP4BoxTRUN>(new FMP4BoxTRUN(InParent, InBoxInfo)); }
 			virtual ~FMP4BoxTRUN() = default;
 			ELECTRABASE_API uint32 GetNumberOfSamples();
@@ -1191,7 +1191,7 @@ namespace Electra
 			ELECTRABASE_API bool HasSampleCompositionTimeOffsets();
 			ELECTRABASE_API const TArray<int32>& GetSampleCompositionTimeOffsets();
 		protected:
-			FMP4BoxTRUN(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			FMP4BoxTRUN(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 				: FMP4BoxBase(InParent, InBoxInfo)
 			{ }
 			void ParseIfRequired();
@@ -1207,12 +1207,12 @@ namespace Electra
 		class FMP4BoxMFRA : public FMP4BoxBase
 		{
 		public:
-			static TSharedPtr<FMP4BoxBase> Create(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 			{ return MakeShareable<FMP4BoxMFRA>(new FMP4BoxMFRA(InParent, InBoxInfo)); }
 			virtual ~FMP4BoxMFRA() = default;
 			bool IsLeafBox() const override { return false; }
 		protected:
-			FMP4BoxMFRA(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			FMP4BoxMFRA(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 				: FMP4BoxBase(InParent, InBoxInfo)
 			{ }
 		};
@@ -1225,11 +1225,11 @@ namespace Electra
 		class FMP4BoxTFRA : public FMP4BoxBase
 		{
 		public:
-			static TSharedPtr<FMP4BoxBase> Create(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 			{ return MakeShareable<FMP4BoxTFRA>(new FMP4BoxTFRA(InParent, InBoxInfo)); }
 			virtual ~FMP4BoxTFRA() = default;
 		protected:
-			FMP4BoxTFRA(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			FMP4BoxTFRA(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 				: FMP4BoxBase(InParent, InBoxInfo)
 			{ }
 		};
@@ -1242,11 +1242,11 @@ namespace Electra
 		class FMP4BoxMFRO : public FMP4BoxBase
 		{
 		public:
-			static TSharedPtr<FMP4BoxBase> Create(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 			{ return MakeShareable<FMP4BoxMFRO>(new FMP4BoxMFRO(InParent, InBoxInfo)); }
 			virtual ~FMP4BoxMFRO() = default;
 		protected:
-			FMP4BoxMFRO(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			FMP4BoxMFRO(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 				: FMP4BoxBase(InParent, InBoxInfo)
 			{ }
 		};
@@ -1259,12 +1259,12 @@ namespace Electra
 		class FMP4BoxTFDT : public FMP4BoxBase
 		{
 		public:
-			static TSharedPtr<FMP4BoxBase> Create(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 			{ return MakeShareable<FMP4BoxTFDT>(new FMP4BoxTFDT(InParent, InBoxInfo)); }
 			virtual ~FMP4BoxTFDT() = default;
 			ELECTRABASE_API uint64 GetBaseMediaDecodeTime();
 		protected:
-			FMP4BoxTFDT(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			FMP4BoxTFDT(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 				: FMP4BoxBase(InParent, InBoxInfo)
 			{ }
 			void ParseIfRequired();
@@ -1280,7 +1280,7 @@ namespace Electra
 		class FMP4BoxSIDX : public FMP4BoxBase
 		{
 		public:
-			static TSharedPtr<FMP4BoxBase> Create(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 			{ return MakeShareable<FMP4BoxSIDX>(new FMP4BoxSIDX(InParent, InBoxInfo)); }
 			virtual ~FMP4BoxSIDX() = default;
 			struct FEntry
@@ -1299,7 +1299,7 @@ namespace Electra
 			ELECTRABASE_API uint64 GetFirstOffset();
 			ELECTRABASE_API const FEntryList& GetEntries();
 		protected:
-			FMP4BoxSIDX(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			FMP4BoxSIDX(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 				: FMP4BoxBase(InParent, InBoxInfo)
 			{ }
 			void ParseIfRequired();
@@ -1315,11 +1315,11 @@ namespace Electra
 		class FMP4BoxSSIX : public FMP4BoxBase
 		{
 		public:
-			static TSharedPtr<FMP4BoxBase> Create(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 			{ return MakeShareable<FMP4BoxSSIX>(new FMP4BoxSSIX(InParent, InBoxInfo)); }
 			virtual ~FMP4BoxSSIX() = default;
 		protected:
-			FMP4BoxSSIX(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			FMP4BoxSSIX(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 				: FMP4BoxBase(InParent, InBoxInfo)
 			{ }
 		};
@@ -1332,11 +1332,11 @@ namespace Electra
 		class FMP4BoxVMHD : public FMP4BoxBase
 		{
 		public:
-			static TSharedPtr<FMP4BoxBase> Create(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 			{ return MakeShareable<FMP4BoxVMHD>(new FMP4BoxVMHD(InParent, InBoxInfo)); }
 			virtual ~FMP4BoxVMHD() = default;
 		protected:
-			FMP4BoxVMHD(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			FMP4BoxVMHD(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 				: FMP4BoxBase(InParent, InBoxInfo)
 			{ }
 		};
@@ -1349,11 +1349,11 @@ namespace Electra
 		class FMP4BoxSMHD : public FMP4BoxBase
 		{
 		public:
-			static TSharedPtr<FMP4BoxBase> Create(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 			{ return MakeShareable<FMP4BoxSMHD>(new FMP4BoxSMHD(InParent, InBoxInfo)); }
 			virtual ~FMP4BoxSMHD() = default;
 		protected:
-			FMP4BoxSMHD(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			FMP4BoxSMHD(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 				: FMP4BoxBase(InParent, InBoxInfo)
 			{ }
 		};
@@ -1366,11 +1366,11 @@ namespace Electra
 		class FMP4BoxNMHD : public FMP4BoxBase
 		{
 		public:
-			static TSharedPtr<FMP4BoxBase> Create(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 			{ return MakeShareable<FMP4BoxNMHD>(new FMP4BoxNMHD(InParent, InBoxInfo)); }
 			virtual ~FMP4BoxNMHD() = default;
 		protected:
-			FMP4BoxNMHD(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			FMP4BoxNMHD(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 				: FMP4BoxBase(InParent, InBoxInfo)
 			{ }
 		};
@@ -1383,11 +1383,11 @@ namespace Electra
 		class FMP4BoxGMHD : public FMP4BoxBase
 		{
 		public:
-			static TSharedPtr<FMP4BoxBase> Create(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 			{ return MakeShareable<FMP4BoxGMHD>(new FMP4BoxGMHD(InParent, InBoxInfo)); }
 			virtual ~FMP4BoxGMHD() = default;
 		protected:
-			FMP4BoxGMHD(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			FMP4BoxGMHD(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 				: FMP4BoxBase(InParent, InBoxInfo)
 			{ }
 		};
@@ -1400,12 +1400,12 @@ namespace Electra
 		class FMP4BoxUDTA : public FMP4BoxBase
 		{
 		public:
-			static TSharedPtr<FMP4BoxBase> Create(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 			{ return MakeShareable<FMP4BoxUDTA>(new FMP4BoxUDTA(InParent, InBoxInfo)); }
 			virtual ~FMP4BoxUDTA() = default;
 			bool IsLeafBox() const override { return false; }
 		protected:
-			FMP4BoxUDTA(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			FMP4BoxUDTA(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 				: FMP4BoxBase(InParent, InBoxInfo)
 			{ }
 		};
@@ -1418,13 +1418,13 @@ namespace Electra
 		class FMP4BoxMETA : public FMP4BoxBase
 		{
 		public:
-			static TSharedPtr<FMP4BoxBase> Create(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 			{ return MakeShareable<FMP4BoxMETA>(new FMP4BoxMETA(InParent, InBoxInfo)); }
 			virtual ~FMP4BoxMETA() = default;
 			bool IsLeafBox() const override { return false; }
 			bool IsListOfEntries() const override { return true; }
 		protected:
-			FMP4BoxMETA(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			FMP4BoxMETA(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 				: FMP4BoxBase(InParent, InBoxInfo)
 			{ }
 		};
@@ -1437,12 +1437,12 @@ namespace Electra
 		class FMP4BoxSINF : public FMP4BoxBase
 		{
 		public:
-			static TSharedPtr<FMP4BoxBase> Create(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 			{ return MakeShareable<FMP4BoxSINF>(new FMP4BoxSINF(InParent, InBoxInfo)); }
 			virtual ~FMP4BoxSINF() = default;
 			bool IsLeafBox() const override { return false; }
 		protected:
-			FMP4BoxSINF(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			FMP4BoxSINF(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 				: FMP4BoxBase(InParent, InBoxInfo)
 			{ }
 		};
@@ -1455,11 +1455,11 @@ namespace Electra
 		class FMP4BoxFRMA : public FMP4BoxBase
 		{
 		public:
-			static TSharedPtr<FMP4BoxBase> Create(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 			{ return MakeShareable<FMP4BoxFRMA>(new FMP4BoxFRMA(InParent, InBoxInfo)); }
 			virtual ~FMP4BoxFRMA() = default;
 		protected:
-			FMP4BoxFRMA(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			FMP4BoxFRMA(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 				: FMP4BoxBase(InParent, InBoxInfo)
 			{ }
 		};
@@ -1472,11 +1472,11 @@ namespace Electra
 		class FMP4BoxSCHM : public FMP4BoxBase
 		{
 		public:
-			static TSharedPtr<FMP4BoxBase> Create(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 			{ return MakeShareable<FMP4BoxSCHM>(new FMP4BoxSCHM(InParent, InBoxInfo)); }
 			virtual ~FMP4BoxSCHM() = default;
 		protected:
-			FMP4BoxSCHM(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			FMP4BoxSCHM(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 				: FMP4BoxBase(InParent, InBoxInfo)
 			{ }
 		};
@@ -1489,12 +1489,12 @@ namespace Electra
 		class FMP4BoxSCHI : public FMP4BoxBase
 		{
 		public:
-			static TSharedPtr<FMP4BoxBase> Create(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 			{ return MakeShareable<FMP4BoxSCHI>(new FMP4BoxSCHI(InParent, InBoxInfo)); }
 			virtual ~FMP4BoxSCHI() = default;
 			bool IsLeafBox() const override { return false; }
 		protected:
-			FMP4BoxSCHI(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			FMP4BoxSCHI(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 				: FMP4BoxBase(InParent, InBoxInfo)
 			{ }
 		};
@@ -1507,14 +1507,14 @@ namespace Electra
 		class FMP4BoxPSSH : public FMP4BoxBase
 		{
 		public:
-			static TSharedPtr<FMP4BoxBase> Create(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 			{ return MakeShareable<FMP4BoxPSSH>(new FMP4BoxPSSH(InParent, InBoxInfo)); }
 			virtual ~FMP4BoxPSSH() = default;
 			ELECTRABASE_API TConstArrayView<uint8> GetSystemID();
 			ELECTRABASE_API const TArray<TConstArrayView<uint8>>& GetKIDs();
 			ELECTRABASE_API TConstArrayView<uint8> GetData();
 		protected:
-			FMP4BoxPSSH(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			FMP4BoxPSSH(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 				: FMP4BoxBase(InParent, InBoxInfo)
 			{ }
 			void ParseIfRequired();
@@ -1530,7 +1530,7 @@ namespace Electra
 		class FMP4BoxTENC : public FMP4BoxBase
 		{
 		public:
-			static TSharedPtr<FMP4BoxBase> Create(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 			{ return MakeShareable<FMP4BoxTENC>(new FMP4BoxTENC(InParent, InBoxInfo)); }
 			virtual ~FMP4BoxTENC() = default;
 			ELECTRABASE_API bool HasDefaultCryptBlockValues();
@@ -1541,7 +1541,7 @@ namespace Electra
 			ELECTRABASE_API TConstArrayView<uint8> GetDefaultKID();
 			ELECTRABASE_API TConstArrayView<uint8> GetDefaultConstantIV();
 		protected:
-			FMP4BoxTENC(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			FMP4BoxTENC(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 				: FMP4BoxBase(InParent, InBoxInfo)
 			{ }
 			void ParseIfRequired();
@@ -1557,11 +1557,11 @@ namespace Electra
 		class FMP4BoxSENC : public FMP4BoxBase
 		{
 		public:
-			static TSharedPtr<FMP4BoxBase> Create(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 			{ return MakeShareable<FMP4BoxSENC>(new FMP4BoxSENC(InParent, InBoxInfo)); }
 			virtual ~FMP4BoxSENC() = default;
 
-			ELECTRABASE_API void Prepare(const TArray<TSharedPtr<Electra::UtilitiesMP4::FMP4BoxBase>>& InRelatedBoxes);
+			ELECTRABASE_API void Prepare(const TArray<TSharedPtr<Electra::UtilitiesMP4::FMP4BoxBase, ESPMode::ThreadSafe>>& InRelatedBoxes);
 
 			struct FSubSample
 			{
@@ -1575,7 +1575,7 @@ namespace Electra
 			};
 			ELECTRABASE_API const TArray<FEntry>& GetEntries();
 		protected:
-			FMP4BoxSENC(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			FMP4BoxSENC(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 				: FMP4BoxBase(InParent, InBoxInfo)
 			{ }
 			void ParseIfRequired();
@@ -1593,12 +1593,12 @@ namespace Electra
 		class FMP4BoxAVCC : public FMP4BoxBase
 		{
 		public:
-			static TSharedPtr<FMP4BoxBase> Create(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 			{ return MakeShareable<FMP4BoxAVCC>(new FMP4BoxAVCC(InParent, InBoxInfo)); }
 			virtual ~FMP4BoxAVCC() = default;
 			ELECTRABASE_API TConstArrayView<uint8> GetAVCDecoderConfigurationRecord();
 		protected:
-			FMP4BoxAVCC(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			FMP4BoxAVCC(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 				: FMP4BoxBase(InParent, InBoxInfo)
 			{ }
 			void ParseIfRequired();
@@ -1614,12 +1614,12 @@ namespace Electra
 		class FMP4BoxHVCC : public FMP4BoxBase
 		{
 		public:
-			static TSharedPtr<FMP4BoxBase> Create(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 			{ return MakeShareable<FMP4BoxHVCC>(new FMP4BoxHVCC(InParent, InBoxInfo)); }
 			virtual ~FMP4BoxHVCC() = default;
 			ELECTRABASE_API TConstArrayView<uint8> GetHEVCDecoderConfigurationRecord();
 		protected:
-			FMP4BoxHVCC(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			FMP4BoxHVCC(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 				: FMP4BoxBase(InParent, InBoxInfo)
 			{ }
 			void ParseIfRequired();
@@ -1635,12 +1635,12 @@ namespace Electra
 		class FMP4BoxIODS : public FMP4BoxBase
 		{
 		public:
-			static TSharedPtr<FMP4BoxBase> Create(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 			{ return MakeShareable<FMP4BoxIODS>(new FMP4BoxIODS(InParent, InBoxInfo)); }
 			virtual ~FMP4BoxIODS() = default;
 			ELECTRABASE_API TConstArrayView<uint8> GetObjectDescriptor();
 		protected:
-			FMP4BoxIODS(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			FMP4BoxIODS(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 				: FMP4BoxBase(InParent, InBoxInfo)
 			{ }
 			void ParseIfRequired();
@@ -1656,12 +1656,12 @@ namespace Electra
 		class FMP4BoxESDS : public FMP4BoxBase
 		{
 		public:
-			static TSharedPtr<FMP4BoxBase> Create(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 			{ return MakeShareable<FMP4BoxESDS>(new FMP4BoxESDS(InParent, InBoxInfo)); }
 			virtual ~FMP4BoxESDS() = default;
 			ELECTRABASE_API TConstArrayView<uint8> GetESDescriptor();
 		protected:
-			FMP4BoxESDS(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			FMP4BoxESDS(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 				: FMP4BoxBase(InParent, InBoxInfo)
 			{ }
 			void ParseIfRequired();
@@ -1677,12 +1677,12 @@ namespace Electra
 		class FMP4BoxDVCC : public FMP4BoxBase
 		{
 		public:
-			static TSharedPtr<FMP4BoxBase> Create(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 			{ return MakeShareable<FMP4BoxDVCC>(new FMP4BoxDVCC(InParent, InBoxInfo)); }
 			virtual ~FMP4BoxDVCC() = default;
 			ELECTRABASE_API TConstArrayView<uint8> GetDOVIDecoderConfigurationRecord();
 		protected:
-			FMP4BoxDVCC(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			FMP4BoxDVCC(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 				: FMP4BoxBase(InParent, InBoxInfo)
 			{ }
 			void ParseIfRequired();
@@ -1698,12 +1698,12 @@ namespace Electra
 		class FMP4BoxDAC3 : public FMP4BoxBase
 		{
 		public:
-			static TSharedPtr<FMP4BoxBase> Create(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 			{ return MakeShareable<FMP4BoxDAC3>(new FMP4BoxDAC3(InParent, InBoxInfo)); }
 			virtual ~FMP4BoxDAC3() = default;
 			ELECTRABASE_API TConstArrayView<uint8> GetAC3SpecificBox();
 		protected:
-			FMP4BoxDAC3(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			FMP4BoxDAC3(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 				: FMP4BoxBase(InParent, InBoxInfo)
 			{ }
 			void ParseIfRequired();
@@ -1719,12 +1719,12 @@ namespace Electra
 		class FMP4BoxDEC3 : public FMP4BoxBase
 		{
 		public:
-			static TSharedPtr<FMP4BoxBase> Create(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 			{ return MakeShareable<FMP4BoxDEC3>(new FMP4BoxDEC3(InParent, InBoxInfo)); }
 			virtual ~FMP4BoxDEC3() = default;
 			ELECTRABASE_API TConstArrayView<uint8> GetEC3SpecificBox();
 		protected:
-			FMP4BoxDEC3(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			FMP4BoxDEC3(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 				: FMP4BoxBase(InParent, InBoxInfo)
 			{ }
 			void ParseIfRequired();
@@ -1740,12 +1740,12 @@ namespace Electra
 		class FMP4BoxDFLA : public FMP4BoxBase
 		{
 		public:
-			static TSharedPtr<FMP4BoxBase> Create(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 			{ return MakeShareable<FMP4BoxDFLA>(new FMP4BoxDFLA(InParent, InBoxInfo)); }
 			virtual ~FMP4BoxDFLA() = default;
 			ELECTRABASE_API TConstArrayView<uint8> GetFLACSpecificBox();
 		protected:
-			FMP4BoxDFLA(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			FMP4BoxDFLA(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 				: FMP4BoxBase(InParent, InBoxInfo)
 			{ }
 			void ParseIfRequired();
@@ -1761,12 +1761,12 @@ namespace Electra
 		class FMP4BoxDOPS : public FMP4BoxBase
 		{
 		public:
-			static TSharedPtr<FMP4BoxBase> Create(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 			{ return MakeShareable<FMP4BoxDOPS>(new FMP4BoxDOPS(InParent, InBoxInfo)); }
 			virtual ~FMP4BoxDOPS() = default;
 			ELECTRABASE_API TConstArrayView<uint8> GetOpusSpecificBox();
 		protected:
-			FMP4BoxDOPS(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			FMP4BoxDOPS(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 				: FMP4BoxBase(InParent, InBoxInfo)
 			{ }
 			void ParseIfRequired();
@@ -1782,12 +1782,12 @@ namespace Electra
 		class FMP4BoxVPCC : public FMP4BoxBase
 		{
 		public:
-			static TSharedPtr<FMP4BoxBase> Create(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 			{ return MakeShareable<FMP4BoxVPCC>(new FMP4BoxVPCC(InParent, InBoxInfo)); }
 			virtual ~FMP4BoxVPCC() = default;
 			ELECTRABASE_API TConstArrayView<uint8> GetVPCodecConfigurationBox();
 		protected:
-			FMP4BoxVPCC(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			FMP4BoxVPCC(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 				: FMP4BoxBase(InParent, InBoxInfo)
 			{ }
 			void ParseIfRequired();
@@ -1803,12 +1803,12 @@ namespace Electra
 		class FMP4BoxWAVE : public FMP4BoxBase
 		{
 		public:
-			static TSharedPtr<FMP4BoxBase> Create(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 			{ return MakeShareable<FMP4BoxWAVE>(new FMP4BoxWAVE(InParent, InBoxInfo)); }
 			virtual ~FMP4BoxWAVE() = default;
 			bool IsLeafBox() const override { return false; }
 		protected:
-			FMP4BoxWAVE(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			FMP4BoxWAVE(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 				: FMP4BoxBase(InParent, InBoxInfo)
 			{ }
 		};
@@ -1821,12 +1821,12 @@ namespace Electra
 		class FMP4BoxTAPT : public FMP4BoxBase
 		{
 		public:
-			static TSharedPtr<FMP4BoxBase> Create(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 			{ return MakeShareable<FMP4BoxTAPT>(new FMP4BoxTAPT(InParent, InBoxInfo)); }
 			virtual ~FMP4BoxTAPT() = default;
 			bool IsLeafBox() const override { return false; }
 		protected:
-			FMP4BoxTAPT(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			FMP4BoxTAPT(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 				: FMP4BoxBase(InParent, InBoxInfo)
 			{ }
 		};
@@ -1836,10 +1836,10 @@ namespace Electra
 		{
 		public:
 			static ELECTRABASE_API FMP4BoxFactory& Get();
-			ELECTRABASE_API TSharedPtr<FMP4BoxBase> Create(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo);
+			ELECTRABASE_API TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo);
 		private:
 			FMP4BoxFactory();
-			TMap<uint32, TSharedPtr<FMP4BoxBase>(*)(const TWeakPtr<FMP4BoxBase>& /*InParent*/, const FMP4BoxInfo& /*InBoxInfo*/)> FactoryMap;
+			TMap<uint32, TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe>(*)(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& /*InParent*/, const FMP4BoxInfo& /*InBoxInfo*/)> FactoryMap;
 		};
 
 	} // namespace UtilitiesMP4

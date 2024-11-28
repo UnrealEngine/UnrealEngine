@@ -133,12 +133,12 @@ private:
 
 	struct FTrackInfo
 	{
-		TArray<TWeakPtr<FTrackInfo>> IsReferencedByTracks;
+		TArray<TWeakPtr<FTrackInfo, ESPMode::ThreadSafe>> IsReferencedByTracks;
 		ElectraProtronUtils::FCodecInfo CodecInfo;
 		FString HumanReadableCodecFormat;
-		TSharedPtr<Electra::UtilitiesMP4::FMP4BoxTRAK> TrackBox;
-		TSharedPtr<Electra::UtilitiesMP4::FMP4Track> MP4Track;
-		TWeakPtr<FTrackInfo> ReferencedTimecodeTrack;
+		TSharedPtr<Electra::UtilitiesMP4::FMP4BoxTRAK, ESPMode::ThreadSafe> TrackBox;
+		TSharedPtr<Electra::UtilitiesMP4::FMP4Track, ESPMode::ThreadSafe> MP4Track;
+		TWeakPtr<FTrackInfo, ESPMode::ThreadSafe> ReferencedTimecodeTrack;
 		uint32 TrackID = 0;
 		bool bIsUsable = false;
 		bool bIsKeyframeOnlyFormat = false;
@@ -181,18 +181,18 @@ private:
 		FCriticalSection Lock;
 		TRangeSet<uint32> SampleRanges;
 		TSortedMap<uint32, FMP4SamplePtr> SampleMap;
-		TSharedPtr<FTrackInfo> TrackAndCodecInfo;
+		TSharedPtr<FTrackInfo, ESPMode::ThreadSafe> TrackAndCodecInfo;
 		uint32 TrackID;
 	};
 	using FMP4TrackSampleBufferPtr = TSharedPtr<FMP4TrackSampleBuffer, ESPMode::ThreadSafe>;
 
-	using FTrackIterator = TSharedPtr<Electra::UtilitiesMP4::FMP4Track::FIterator>;
+	using FTrackIterator = TSharedPtr<Electra::UtilitiesMP4::FMP4Track::FIterator, ESPMode::ThreadSafe>;
 
 	void StartThread();
 	void SendWorkerThreadMessage(FWorkerThreadMessage&& InMessage);
 
 	void InternalOpen(const FString& InFilename);
-	void GetTrackCodecInfo(ElectraProtronUtils::FCodecInfo& OutCodecInfo, const TSharedPtr<Electra::UtilitiesMP4::FMP4BoxTRAK>& InTrack, uint32 InTrackID);
+	void GetTrackCodecInfo(ElectraProtronUtils::FCodecInfo& OutCodecInfo, const TSharedPtr<Electra::UtilitiesMP4::FMP4BoxTRAK, ESPMode::ThreadSafe>& InTrack, uint32 InTrackID);
 
 	void UpdateTrackLoader(int32 InCodecTypeIndex);
 
@@ -211,7 +211,7 @@ private:
 	bool bAbort = false;
 	TArray<Electra::UtilitiesMP4::FMP4BoxTreeParser> ParsedRootBoxes;
 
-	TArray<TSharedPtr<FTrackInfo>> Tracks;
+	TArray<TSharedPtr<FTrackInfo, ESPMode::ThreadSafe>> Tracks;
 	TArray<TArray<int32>> UsableTrackArrayIndicesByType;
 
 	Electra::FTimeFraction MovieDuration;

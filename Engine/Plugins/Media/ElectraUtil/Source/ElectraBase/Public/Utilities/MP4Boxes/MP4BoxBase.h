@@ -11,7 +11,7 @@ namespace Electra
 		class FMP4BoxBase : public TSharedFromThis<FMP4BoxBase>
 		{
 		public:
-			static TSharedPtr<FMP4BoxBase> Create(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
+			static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 			{ return MakeShareable<FMP4BoxBase>(new FMP4BoxBase(InParent, InBoxInfo)); }
 			virtual ~FMP4BoxBase() = default;
 
@@ -38,9 +38,9 @@ namespace Electra
 			// Parent box query methods
 			//
 			template<typename T>
-			TSharedPtr<T> FindParentBox(uint32 InType) const
+			TSharedPtr<T, ESPMode::ThreadSafe> FindParentBox(uint32 InType) const
 			{
-				TSharedPtr<T> Parent = StaticCastSharedPtr<T>(ParentBox.Pin());
+				TSharedPtr<T, ESPMode::ThreadSafe> Parent = StaticCastSharedPtr<T>(ParentBox.Pin());
 				while(Parent.IsValid())
 				{
 					if (Parent->GetType() == InType)
@@ -55,12 +55,12 @@ namespace Electra
 			//-------------------------------------------------------------------------
 			// Child box query methods
 			//
-			const TArray<TSharedPtr<FMP4BoxBase>> GetChildren() const
+			const TArray<TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe>> GetChildren() const
 			{ return Children; }
 
 			// Find the first box of the given type being a child of this box, or any child of a child box.
 			template<typename T>
-			TSharedPtr<T> FindBoxRecursive(uint32 InType, int32 InMaxDepth=8) const
+			TSharedPtr<T, ESPMode::ThreadSafe> FindBoxRecursive(uint32 InType, int32 InMaxDepth=8) const
 			{
 				// First pass, check all children if they are of the type
 				for(int32 i=0,iMax=Children.Num(); i<iMax; ++i)
@@ -75,7 +75,7 @@ namespace Electra
 				{
 					for(int32 i=0, iMax=Children.Num(); i<iMax; ++i)
 					{
-						TSharedPtr<T> Box = Children[i]->FindBoxRecursive<T>(InType, InMaxDepth - 1);
+						TSharedPtr<T, ESPMode::ThreadSafe> Box = Children[i]->FindBoxRecursive<T>(InType, InMaxDepth - 1);
 						if (Box.IsValid())
 						{
 							return Box;
@@ -88,7 +88,7 @@ namespace Electra
 
 			// Returns all instances of a given box type from the direct children of THIS BOX ONLY.
 			template<typename T>
-			void GetAllBoxInstances(TArray<TSharedPtr<T>>& OutAllBoxes, uint32 InType) const
+			void GetAllBoxInstances(TArray<TSharedPtr<T, ESPMode::ThreadSafe>>& OutAllBoxes, uint32 InType) const
 			{
 				for(int32 i=0,iMax=Children.Num(); i<iMax; ++i)
 				{
@@ -102,7 +102,7 @@ namespace Electra
 
 
 			// Called by building the box tree. Not to be called by user code.
-			virtual bool AddChildBox(TSharedPtr<FMP4BoxBase> InChildBox)
+			virtual bool AddChildBox(TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> InChildBox)
 			{
 				if (InChildBox.IsValid())
 				{
@@ -117,12 +117,12 @@ namespace Electra
 			void SetRootBoxData(const TSharedPtr<FMP4BoxInfo, ESPMode::ThreadSafe>& InRootBoxData)
 			{ RootBoxData = InRootBoxData; }
 		protected:
-			FMP4BoxBase(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo) : ParentBox(InParent), BoxInfo(InBoxInfo)
+			FMP4BoxBase(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo) : ParentBox(InParent), BoxInfo(InBoxInfo)
 			{ }
 
 			TSharedPtr<FMP4BoxInfo, ESPMode::ThreadSafe> RootBoxData;
-			TWeakPtr<FMP4BoxBase> ParentBox;
-			TArray<TSharedPtr<FMP4BoxBase>> Children;
+			TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe> ParentBox;
+			TArray<TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe>> Children;
 			FMP4BoxInfo BoxInfo;
 		};
 

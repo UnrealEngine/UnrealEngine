@@ -13,7 +13,7 @@ namespace Electra
 
 		struct FSTTSBoxIterator
 		{
-			void SetBox(const TSharedPtr<FMP4BoxSTTS>& InSttsBox)
+			void SetBox(const TSharedPtr<FMP4BoxSTTS, ESPMode::ThreadSafe>& InSttsBox)
 			{
 				SttsBox = InSttsBox;
 				NumTotalSamples = SttsBox->GetNumTotalSamples();
@@ -109,7 +109,7 @@ namespace Electra
 			{ return CurrentSampleNum + 1 >= NumTotalSamples; }
 
 		private:
-			TSharedPtr<FMP4BoxSTTS> SttsBox;
+			TSharedPtr<FMP4BoxSTTS, ESPMode::ThreadSafe> SttsBox;
 			int64 Time = 0;
 			uint32 CurrentSampleNum = 0;
 			uint32 NumTotalSamples = 0;
@@ -122,7 +122,7 @@ namespace Electra
 
 		struct FCTTSBoxIterator
 		{
-			void SetBox(const TSharedPtr<FMP4BoxCTTS>& InCttsBox, uint32 InMaxSamples)
+			void SetBox(const TSharedPtr<FMP4BoxCTTS, ESPMode::ThreadSafe>& InCttsBox, uint32 InMaxSamples)
 			{
 				if (InCttsBox.IsValid())
 				{
@@ -222,7 +222,7 @@ namespace Electra
 			{ return CurrentSampleNum + 1 >= NumTotalSamples; }
 
 		private:
-			TSharedPtr<FMP4BoxCTTS> CttsBox;
+			TSharedPtr<FMP4BoxCTTS, ESPMode::ThreadSafe> CttsBox;
 			int64 CurrentOffset = 0;
 			uint32 CurrentSampleNum = 0;
 			uint32 NumTotalSamples = 0;
@@ -234,7 +234,7 @@ namespace Electra
 
 		struct FSTSCBoxIterator
 		{
-			void SetBox(const TSharedPtr<FMP4BoxSTSC>& InStscBox, uint32 InMaxSamples)
+			void SetBox(const TSharedPtr<FMP4BoxSTSC, ESPMode::ThreadSafe>& InStscBox, uint32 InMaxSamples)
 			{
 				StscBox = InStscBox;
 				NumTotalSamples = InMaxSamples;
@@ -375,7 +375,7 @@ namespace Electra
 			{ return CurrentSampleNum + 1 >= NumTotalSamples; }
 
 		private:
-			TSharedPtr<FMP4BoxSTSC> StscBox;
+			TSharedPtr<FMP4BoxSTSC, ESPMode::ThreadSafe> StscBox;
 			uint32 Current_first_chunk = 0;
 			uint32 Current_samples_per_chunk = 0;
 			uint32 Current_sample_description_index = 0;
@@ -390,7 +390,7 @@ namespace Electra
 
 		struct FSTSZBoxIterator
 		{
-			void SetBox(const TSharedPtr<FMP4BoxSTSZ>& InStszBox)
+			void SetBox(const TSharedPtr<FMP4BoxSTSZ, ESPMode::ThreadSafe>& InStszBox)
 			{
 				check(InStszBox.IsValid());
 				StszBox = InStszBox;
@@ -453,7 +453,7 @@ namespace Electra
 			{ return CurrentSampleNum + 1 >= NumTotalSamples; }
 
 		private:
-			TSharedPtr<FMP4BoxSTSZ> StszBox;
+			TSharedPtr<FMP4BoxSTSZ, ESPMode::ThreadSafe> StszBox;
 			uint32 NumTotalSamples = 0;
 			uint32 CurrentSampleNum = 0;
 		};
@@ -463,7 +463,7 @@ namespace Electra
 		// This is not so much an iterator than a holder of the box.
 		struct FSTCOBoxIterator
 		{
-			void SetBox(const TSharedPtr<FMP4BoxSTCO>& InStcoBox)
+			void SetBox(const TSharedPtr<FMP4BoxSTCO, ESPMode::ThreadSafe>& InStcoBox)
 			{
 				check(InStcoBox.IsValid());
 				StcoBox = InStcoBox;
@@ -478,14 +478,14 @@ namespace Electra
 				return StcoBox.IsValid() ? StcoBox->GetChunkOffset(InChunkIndex) : 0;
 			}
 		private:
-			TSharedPtr<FMP4BoxSTCO> StcoBox;
+			TSharedPtr<FMP4BoxSTCO, ESPMode::ThreadSafe> StcoBox;
 		};
 
 		/****************************************************************************************************************************************************/
 
 		struct FSTSSBoxIterator
 		{
-			void SetBox(const TSharedPtr<FMP4BoxSTSS>& InStssBox, uint32 InMaxSamples)
+			void SetBox(const TSharedPtr<FMP4BoxSTSS, ESPMode::ThreadSafe>& InStssBox, uint32 InMaxSamples)
 			{
 				StssBox = InStssBox;
 				NumTotalSamples = InMaxSamples;
@@ -572,7 +572,7 @@ namespace Electra
 			{ return CurrentSampleNum + 1 >= NumTotalSamples; }
 
 		private:
-			TSharedPtr<FMP4BoxSTSS> StssBox;
+			TSharedPtr<FMP4BoxSTSS, ESPMode::ThreadSafe> StssBox;
 			uint32 NumTotalSamples = 0;
 			uint32 CurrentSampleNum = 0;
 			uint32 CurrentEntryIndex = 0;
@@ -583,7 +583,7 @@ namespace Electra
 
 		struct FSBGPBoxIterator
 		{
-			void SetBox(const TSharedPtr<FMP4BoxSBGP>& InSbgpBox, uint32 InDefaultSampleGroupDescriptionIndex, uint32 InMaxSamples)
+			void SetBox(const TSharedPtr<FMP4BoxSBGP, ESPMode::ThreadSafe>& InSbgpBox, uint32 InDefaultSampleGroupDescriptionIndex, uint32 InMaxSamples)
 			{
 				NumTotalSamples = InMaxSamples;
 				Current_sample_count = InMaxSamples;
@@ -734,7 +734,7 @@ namespace Electra
 			{ return CurrentSampleNum + 1 >= NumTotalSamples; }
 
 		private:
-			TSharedPtr<FMP4BoxSBGP> SbgpBox;
+			TSharedPtr<FMP4BoxSBGP, ESPMode::ThreadSafe> SbgpBox;
 			uint32 Current_sample_count = 0;
 			uint32 Current_group_description_index = 0;
 			uint32 DefaultSampleGroupDescriptionIndex = 0;

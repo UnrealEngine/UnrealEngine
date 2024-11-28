@@ -47,7 +47,7 @@ namespace Electra
 			};
 
 		public:
-			static TSharedPtr<FMP4Track> Create(const TSharedPtr<FMP4BoxTRAK>& InTrakBox)
+			static TSharedPtr<FMP4Track, ESPMode::ThreadSafe> Create(const TSharedPtr<FMP4BoxTRAK, ESPMode::ThreadSafe>& InTrakBox)
 			{ return MakeShareable<FMP4Track>(new FMP4Track(InTrakBox)); }
 			virtual ~FMP4Track() = default;
 
@@ -62,7 +62,7 @@ namespace Electra
 
 				bool IsValid() const
 				{ return Convs.NumTotalSamples != 0; }
-				TWeakPtr<FMP4Track> GetTrack() const
+				TWeakPtr<FMP4Track, ESPMode::ThreadSafe> GetTrack() const
 				{ return Track; }
 				uint32 GetTrackID() const
 				{ return Convs.TrackID; }
@@ -134,7 +134,7 @@ namespace Electra
 				{ return SampleNumber+1 >= Convs.LastSample.LastSampleNumber; }
 
 				// Creates a copy of this iterator.
-				TSharedPtr<FIterator> Clone()
+				TSharedPtr<FIterator, ESPMode::ThreadSafe> Clone()
 				{ return MakeShareable(new FIterator(*this)); }
 			protected:
 				FIterator() = default;
@@ -143,7 +143,7 @@ namespace Electra
 
 				void Update();
 
-				TWeakPtr<FMP4Track> Track;
+				TWeakPtr<FMP4Track, ESPMode::ThreadSafe> Track;
 				FConvenience Convs;
 				FSTSZBoxIterator stszIt;
 				FSTTSBoxIterator sttsIt;
@@ -166,14 +166,14 @@ namespace Electra
 			};
 
 			// Create an interator starting at the first sample.
-			ELECTRABASE_API TSharedPtr<FIterator> CreateIterator();
+			ELECTRABASE_API TSharedPtr<FIterator, ESPMode::ThreadSafe> CreateIterator();
 			// Create an interator starting at the last sample (used when iterating in reverse, crossing back from the beginning to the end)
-			ELECTRABASE_API TSharedPtr<FIterator> CreateIteratorAtLastFrame();
+			ELECTRABASE_API TSharedPtr<FIterator, ESPMode::ThreadSafe> CreateIteratorAtLastFrame();
 			// Create an iterator starting at a keyframe on or before the given time, or at a later time within the given
 			// threshold should one be right after the given time and would not be selected due to timescale rounding issues.
-			ELECTRABASE_API TSharedPtr<FIterator> CreateIteratorAtKeyframe(FTimeValue InForTime, FTimeValue InLaterTimeThreshold=FTimeValue::GetZero());
+			ELECTRABASE_API TSharedPtr<FIterator, ESPMode::ThreadSafe> CreateIteratorAtKeyframe(FTimeValue InForTime, FTimeValue InLaterTimeThreshold=FTimeValue::GetZero());
 			// Create an interator starting at a given sample number.
-			ELECTRABASE_API TSharedPtr<FIterator> CreateIterator(uint32 InAtSampleNumber);
+			ELECTRABASE_API TSharedPtr<FIterator, ESPMode::ThreadSafe> CreateIterator(uint32 InAtSampleNumber);
 
 			// Returns the number of samples in this track.
 			ELECTRABASE_API uint32 GetNumberOfSamples();
@@ -186,24 +186,24 @@ namespace Electra
 			{ return Convs.LastSample; }
 
 		protected:
-			FMP4Track(const TSharedPtr<FMP4BoxTRAK>& InTrakBox) : TrakBox(InTrakBox)
+			FMP4Track(const TSharedPtr<FMP4BoxTRAK, ESPMode::ThreadSafe>& InTrakBox) : TrakBox(InTrakBox)
 			{ }
 
-			TSharedPtr<FMP4BoxTRAK> TrakBox;
+			TSharedPtr<FMP4BoxTRAK, ESPMode::ThreadSafe> TrakBox;
 
-			TSharedPtr<FMP4BoxTKHD> TkhdBox;
-			TSharedPtr<FMP4BoxELST> ElstBox;
-			TSharedPtr<FMP4BoxMDHD> MdhdBox;
-			TSharedPtr<FMP4BoxSTTS> SttsBox;
-			TSharedPtr<FMP4BoxCTTS> CttsBox;
-			TSharedPtr<FMP4BoxSTSC> StscBox;
-			TSharedPtr<FMP4BoxSTSZ> StszBox;
-			TSharedPtr<FMP4BoxSTCO> StcoBox;
-			TSharedPtr<FMP4BoxSTSS> StssBox;
-			TSharedPtr<FMP4BoxUDTA> UdtaBox;
+			TSharedPtr<FMP4BoxTKHD, ESPMode::ThreadSafe> TkhdBox;
+			TSharedPtr<FMP4BoxELST, ESPMode::ThreadSafe> ElstBox;
+			TSharedPtr<FMP4BoxMDHD, ESPMode::ThreadSafe> MdhdBox;
+			TSharedPtr<FMP4BoxSTTS, ESPMode::ThreadSafe> SttsBox;
+			TSharedPtr<FMP4BoxCTTS, ESPMode::ThreadSafe> CttsBox;
+			TSharedPtr<FMP4BoxSTSC, ESPMode::ThreadSafe> StscBox;
+			TSharedPtr<FMP4BoxSTSZ, ESPMode::ThreadSafe> StszBox;
+			TSharedPtr<FMP4BoxSTCO, ESPMode::ThreadSafe> StcoBox;
+			TSharedPtr<FMP4BoxSTSS, ESPMode::ThreadSafe> StssBox;
+			TSharedPtr<FMP4BoxUDTA, ESPMode::ThreadSafe> UdtaBox;
 
-			TArray<TSharedPtr<FMP4BoxSGPD>> SgpdBoxes;
-			TArray<TSharedPtr<FMP4BoxSBGP>> SbgpBoxes;
+			TArray<TSharedPtr<FMP4BoxSGPD, ESPMode::ThreadSafe>> SgpdBoxes;
+			TArray<TSharedPtr<FMP4BoxSBGP, ESPMode::ThreadSafe>> SbgpBoxes;
 
 			FConvenience Convs;
 
