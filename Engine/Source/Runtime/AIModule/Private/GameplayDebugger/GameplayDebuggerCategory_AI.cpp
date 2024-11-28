@@ -136,7 +136,7 @@ void FGameplayDebuggerCategory_AI::CollectData(APlayerController* OwnerPC, AActo
 	DataPack.PawnName = MyPawn ? MyPawn->GetHumanReadableName() : FString(TEXT("{red}No selected pawn."));
 	DataPack.bIsUsingCharacter = (MyChar != nullptr);
 
-	AAIController* MyController = MyPawn ? Cast<AAIController>(MyPawn->Controller) : nullptr;
+	AAIController* MyController = MyPawn ? Cast<AAIController>(MyPawn->GetController()) : nullptr;
 	DataPack.bHasController = (MyController != nullptr);
 	if (MyController)
 	{

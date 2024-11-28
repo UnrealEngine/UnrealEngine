@@ -103,7 +103,7 @@ void AArchVisCharacter::MoveRight(float Val)
 {
 	if (Val != 0.f)
 	{
-		if (Controller)
+		if (GetController())
 		{
 			FRotator const ControlSpaceRot = GetActorRotation();
 
@@ -117,7 +117,7 @@ void AArchVisCharacter::MoveForward(float Val)
 {
 	if (Val != 0.f)
 	{
-		if (Controller)
+		if (GetController())
 		{
 			FRotator const ControlSpaceRot = GetActorRotation();
 

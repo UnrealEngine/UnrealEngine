@@ -269,9 +269,9 @@ namespace BlueprintNodeHelpers
 		bool bFound = false;
 
 		APawn* OwningPawn = Cast<APawn>(OwningActor);
-		if (OwningPawn && OwningPawn->Controller)
+		if (OwningPawn && OwningPawn->GetController())
 		{
-			bFound = FindNodeOwner(OwningPawn->Controller, Node, OwningComp, OwningInstanceIdx);
+			bFound = FindNodeOwner(OwningPawn->GetController(), Node, OwningComp, OwningInstanceIdx);
 		}
 
 		if (OwningActor && !bFound)

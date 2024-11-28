@@ -364,10 +364,10 @@ void AController::OnPossess(APawn* InPawn)
 		return;
 	}
 
-	if (InPawn->Controller != nullptr)
+	if (InPawn->GetController() != nullptr)
 	{
-		UE_CLOG(InPawn->Controller == this, LogController, Warning, TEXT("Asking %s to possess pawn %s more than once; pawn will be restarted! Should call Unpossess first."), *GetNameSafe(this), *GetNameSafe(InPawn));
-		InPawn->Controller->UnPossess();
+		UE_CLOG(InPawn->GetController() == this, LogController, Warning, TEXT("Asking %s to possess pawn %s more than once; pawn will be restarted! Should call Unpossess first."), *GetNameSafe(this), *GetNameSafe(InPawn));
+		InPawn->GetController()->UnPossess();
 	}
 
 	InPawn->PossessedBy(this);
@@ -548,10 +548,10 @@ void AController::OnRep_Pawn()
 {
 	APawn* StrongOldPawn = OldPawn.Get();
 	// Detect when pawn changes, so we can NULL out the controller on the old pawn
-	if ((StrongOldPawn != nullptr) && (Pawn != StrongOldPawn) && (StrongOldPawn->Controller == this))
+	if ((StrongOldPawn != nullptr) && (Pawn != StrongOldPawn) && (StrongOldPawn->GetController() == this))
 	{
 		// Set the old controller to NULL, since we are no longer the owner, and can't rely on it replicating to us anymore
-		StrongOldPawn->Controller = nullptr;
+		StrongOldPawn->SetController(nullptr);
 		if (UE::Gameplay::CVars::bAlwaysNotifyClientOnControllerChange)
 		{
 			// This will notify other systems like the game instance

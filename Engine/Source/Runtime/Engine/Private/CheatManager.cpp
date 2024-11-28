@@ -324,10 +324,10 @@ void UCheatManager::DestroyTarget()
         APawn* Pawn = Cast<APawn>(TargetActor);
 		if (Pawn != NULL)
 		{
-			if ((Pawn->Controller != NULL) && (Cast<APlayerController>(Pawn->Controller) == NULL))
+			if ((Pawn->GetController() != NULL) && (Cast<APlayerController>(Pawn->GetController()) == NULL))
 			{
 				// Destroy any associated controller as long as it's not a player controller.
-				Pawn->Controller->Destroy();
+				Pawn->GetController()->Destroy();
 			}
 		}
         
@@ -345,10 +345,10 @@ void UCheatManager::DestroyAll(TSubclassOf<AActor> aClass)
 			APawn* Pawn = Cast<APawn>(A);
 			if (Pawn != NULL)
 			{
-				if ((Pawn->Controller != NULL) && (Cast<APlayerController>(Pawn->Controller) == NULL))
+				if ((Pawn->GetController() != NULL) && (Cast<APlayerController>(Pawn->GetController()) == NULL))
 				{
 					// Destroy any associated controller as long as it's not a player controller.
-					Pawn->Controller->Destroy();
+					Pawn->GetController()->Destroy();
 				}
 			}
 			A->Destroy();
@@ -369,11 +369,11 @@ void UCheatManager::DestroyAllPawnsExceptTarget()
 			APawn* Pawn = *It;
 			if (IsValidChecked(Pawn))
 			{
-				if ((Pawn != HitPawnTarget) && Cast<APlayerController>(Pawn->Controller) == NULL)
+				if ((Pawn != HitPawnTarget) && Cast<APlayerController>(Pawn->GetController()) == NULL)
 				{
-					if (Pawn->Controller != NULL)
+					if (Pawn->GetController() != NULL)
 					{
-						Pawn->Controller->Destroy();
+						Pawn->GetController()->Destroy();
 					}
 					Pawn->Destroy();
 				}
@@ -391,11 +391,11 @@ void UCheatManager::DestroyPawns(TSubclassOf<APawn> aClass)
 	for (TActorIterator<APawn> It(GetWorld(), aClass); It; ++It)
 	{
 		APawn* Pawn = *It;
-		if ( Cast<APlayerController>(Pawn->Controller) == NULL )
+		if ( Cast<APlayerController>(Pawn->GetController()) == NULL )
 		{
-			if ( Pawn->Controller != NULL )
+			if ( Pawn->GetController() != NULL )
 			{
-				Pawn->Controller->Destroy();
+				Pawn->GetController()->Destroy();
 			}
 			Pawn->Destroy();
 		}

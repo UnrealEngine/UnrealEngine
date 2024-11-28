@@ -34,9 +34,9 @@ static UBrainComponent* FindBrainComponentHelper(const APawn* Pawn)
 
 	UBrainComponent* Comp = NULL;
 
-	if (Pawn->Controller)
+	if (Pawn->GetController())
 	{
-		Comp = FindBrainComponentHelper(Pawn->Controller);
+		Comp = FindBrainComponentHelper(Pawn->GetController());
 	}
 
 	if (Pawn && Comp == NULL)

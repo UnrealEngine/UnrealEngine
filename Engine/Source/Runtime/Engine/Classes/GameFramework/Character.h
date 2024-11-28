@@ -434,6 +434,11 @@ protected:
 	UPROPERTY(ReplicatedUsing=OnRep_ReplicatedBasedMovement)
 	struct FBasedMovementInfo ReplicatedBasedMovement;
 
+	/** This is the Replicated version of relative movement. Do not modify on simulated proxies! Returns non-const ReplicatedBasedMovement. */
+	ENGINE_API FBasedMovementInfo& GetReplicatedBasedMovement_Mutable();
+	/** This is the Replicated version of relative movement. Do not modify on simulated proxies! Sets ReplicatedBasedMovement*/
+	ENGINE_API void SetReplicatedBasedMovement(const FBasedMovementInfo& InReplicatedBasedMovement);
+
 public:
 	/** Rep notify for ReplicatedBasedMovement */
 	UFUNCTION()
@@ -475,12 +480,23 @@ protected:
 	UPROPERTY(Replicated)
 	float AnimRootMotionTranslationScale;
 
+	/** This is the value of the CharacterMovement timestamp, and is replicated down to SimulatedProxies to assist with visual smoothing of the character. May not be updated every frame to reduce bandwidth. This function sets ReplicatedServerLastTransformUpdateTimeStamp. */
+	ENGINE_API void SetReplicatedServerLastTransformUpdateTimeStamp(const float InReplicatedServerLastTransformUpdateTimeStamp);
+
+	/** This is updated every frame to the latest timestamp, but only replicated to Replays, this is because we want to save positions to the replay replication connection each frame to ensure smooth movement. Sets ReplayLastTransformUpdateTimeStamp.*/
+	ENGINE_API void SetReplayLastTransformUpdateTimeStamp(const float InReplayLastTransformUpdateTimeStamp);
+
+	/** CharacterMovement Custom gravity direction replicated for simulated proxies. This function sets ReplicatedGravityDirection and also marks property as dirty. */
+	ENGINE_API void SetReplicatedGravityDirection(const FVector& InReplicatedGravityDirection);
 public:
 	UFUNCTION()
 	ENGINE_API void OnRep_ReplayLastTransformUpdateTimeStamp();
 
-	/** Accessor for ReplicatedServerLastTransformUpdateTimeStamp. */
+	/** This is the value of the CharacterMovement timestamp, and is replicated down to SimulatedProxies to assist with visual smoothing of the character. May not be updated every frame to reduce bandwidth. This is the Accessor for ReplicatedServerLastTransformUpdateTimeStamp. */
 	FORCEINLINE float GetReplicatedServerLastTransformUpdateTimeStamp() const { return ReplicatedServerLastTransformUpdateTimeStamp; }
+
+	/** This is updated every frame to the latest timestamp, but only replicated to Replays, this is because we want to save positions to the replay replication connection each frame to ensure smooth movement. This is the Accessor for ReplayLastTransformUpdateTimeStamp. */
+	FORCEINLINE float GetReplayLastTransformUpdateTimeStamp() const { return ReplayLastTransformUpdateTimeStamp; }
 
 	/** Accessor for BasedMovement */
 	FORCEINLINE const FBasedMovementInfo& GetBasedMovement() const { return BasedMovement; }
@@ -491,8 +507,8 @@ public:
 	/** Save a new relative location in BasedMovement and a new rotation with is either relative or absolute. */
 	ENGINE_API void SaveRelativeBasedMovement(const FVector& NewRelativeLocation, const FRotator& NewRotation, bool bRelativeRotation);
 
-	/** Returns ReplicatedMovementMode */
-	uint8 GetReplicatedMovementMode() const { return ReplicatedMovementMode; }
+	/** CharacterMovement MovementMode (and custom mode) replicated for simulated proxies. Use CharacterMovementComponent::UnpackNetworkMovementMode() to translate it. Returns ReplicatedMovementMode */
+	FORCEINLINE uint8 GetReplicatedMovementMode() const { return ReplicatedMovementMode; }
 
 	/** Get the saved translation offset of mesh. This is how much extra offset is applied from the center of the capsule. */
 	UFUNCTION(BlueprintCallable, Category=Character)
@@ -575,6 +591,9 @@ protected:
 	/** CharacterMovement MovementMode (and custom mode) replicated for simulated proxies. Use CharacterMovementComponent::UnpackNetworkMovementMode() to translate it. */
 	UPROPERTY(Replicated)
 	uint8 ReplicatedMovementMode;
+
+	/** Sets CharacterMovement MovementMode (and custom mode) replicated for simulated proxies. Use CharacterMovementComponent::UnpackNetworkMovementMode() to translate it. This function sets the compressed value of ReplicatedMovementMode.*/
+	ENGINE_API void SetReplicatedMovementMode(const uint8 InReplicatedMovementMode);
 
 public:
 	/** 
@@ -709,6 +728,16 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category=Character)
 	ENGINE_API bool CanJump() const;
+
+	/** Indicates that this Character is currently under the force of a jump (if JumpMaxHoldTime is non-zero). IsJumpProvidingForce() handles this as well. This function returns bProxyIsJumpForceApplied */
+	FORCEINLINE bool GetProxyIsJumpForceApplied() const { return bProxyIsJumpForceApplied; }
+	/** Set to indicate that this Character is currently under the force of a jump (if JumpMaxHoldTime is non-zero). IsJumpProvidingForce() handles this as well. This function sets bProxyIsJumpForceApplied*/
+	ENGINE_API void SetProxyIsJumpForceApplied(const bool bInProxyIsJumpForceApplied);
+
+	/** Set by character movement to specify that this Character is currently crouched. This function returns bIsCrouched.*/
+	ENGINE_API bool IsCrouched() const;
+	/** Specifies whether this Character is currently crouched or not. This function sets bIsCrouched and marks property as dirty.*/
+	ENGINE_API void SetIsCrouched(const bool bInIsCrouched);
 
 protected:
 	/**
@@ -1006,6 +1035,14 @@ public:
 	/** Replicated Root Motion montage */
 	UPROPERTY(ReplicatedUsing=OnRep_RootMotion)
 	struct FRepRootMotionMontage RepRootMotion;
+
+	/** Replicated Root Motion montage. Returns RepRootMotion */
+	FORCEINLINE const FRepRootMotionMontage& GetRepRootMotion() const { return RepRootMotion; }
+
+	/** Replicated Root Motion montage. Returns non-const RepRootMotion*/
+	ENGINE_API FRepRootMotionMontage& GetRepRootMotion_Mutable();
+	/** Replicated Root Motion montage. Sets RepRootMotion*/
+	ENGINE_API void SetRepRootMotion(const FRepRootMotionMontage& InRepRootMotion);
 	
 	/** Handles replicated root motion properties on simulated proxies and position correction. */
 	UFUNCTION()
@@ -1035,7 +1072,7 @@ public:
 	/** Sets scale to apply to root motion translation on this Character */
 	ENGINE_API void SetAnimRootMotionTranslationScale(float InAnimRootMotionTranslationScale = 1.f);
 
-	/** Returns current value of AnimRootMotionScale */
+	/** Scale to apply to root motion translation on this Character. Returns current value of AnimRootMotionScale. */
 	UFUNCTION(BlueprintCallable, Category=Animation)
 	ENGINE_API float GetAnimRootMotionTranslationScale() const;
 

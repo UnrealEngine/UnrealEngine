@@ -243,7 +243,7 @@ void AEQSTestingPawn::Reset()
 	StepToDebugDraw = 0;
 	StepResults.Reset();
 
-	if (Controller == NULL)
+	if (GetController() == nullptr)
 	{
 		SpawnDefaultController();
 	}

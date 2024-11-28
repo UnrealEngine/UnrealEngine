@@ -29,7 +29,7 @@ void FGameplayDebuggerCategory_BehaviorTree::FRepData::Serialize(FArchive& Ar)
 void FGameplayDebuggerCategory_BehaviorTree::CollectData(APlayerController* OwnerPC, AActor* DebugActor)
 {
 	APawn* MyPawn = Cast<APawn>(DebugActor);
-	AAIController* MyController = MyPawn ? Cast<AAIController>(MyPawn->Controller) : nullptr;
+	AAIController* MyController = MyPawn ? Cast<AAIController>(MyPawn->GetController()) : nullptr;
 	UBrainComponent* BrainComp = GetValid(MyController ? MyController->GetBrainComponent() : nullptr);
 	
 	if (BrainComp)

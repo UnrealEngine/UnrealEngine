@@ -2994,9 +2994,9 @@ bool UPrimitiveComponent::MoveComponentImpl( const FVector& Delta, const FQuat& 
 				// this is sole debug purpose to find how capsule trace information was when hit 
 				// to resolve stuck or improve our movement system - To turn this on, use DebugCapsuleSweepPawn
 				APawn const* const ActorPawn = (Actor ? Cast<APawn>(Actor) : NULL);
-				if (ActorPawn && ActorPawn->Controller && ActorPawn->Controller->IsLocalPlayerController())
+				if (ActorPawn && ActorPawn->GetController() && ActorPawn->GetController()->IsLocalPlayerController())
 				{
-					APlayerController const* const PC = CastChecked<APlayerController>(ActorPawn->Controller);
+					APlayerController const* const PC = CastChecked<APlayerController>(ActorPawn->GetController());
 					if (PC->CheatManager)
 					{
 						FVector CylExtent = ActorPawn->GetSimpleCollisionCylinderExtent()*FVector(1.001f,1.001f,1.0f);							

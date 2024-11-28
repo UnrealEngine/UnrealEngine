@@ -99,7 +99,7 @@ void ANetworkPredictionExtrasCharacter::SetupPlayerInputComponent(UInputComponen
 	// This also is not necessary. This would usually be defined in DefaultInput.ini.
 	// But the nature of NetworkPredictionExtras is to not assume or require anything of the project its being run in.
 	// So in order to make this nice and self contained, manually do input bindings here.
-	if (APlayerController* PC = Cast<APlayerController>(Controller))
+	if (APlayerController* PC = Cast<APlayerController>(GetController()))
 	{
 		if (PC->PlayerInput)
 		{
@@ -244,7 +244,7 @@ void ANetworkPredictionExtrasCharacter::ProduceInput(const int32 DeltaMS, FChara
 	}
 
 
-	if (Controller == nullptr)
+	if (GetController() == nullptr)
 	{
 		if (GetLocalRole() == ENetRole::ROLE_Authority && GetRemoteRole() == ENetRole::ROLE_SimulatedProxy)
 		{
@@ -301,7 +301,7 @@ void ANetworkPredictionExtrasCharacter::ProduceInput(const int32 DeltaMS, FChara
 		case 1:
 		{
 			// Free camera Restricted 2D movement on XY plane.
-			APlayerController* PC = Cast<APlayerController>(Controller);
+			APlayerController* PC = Cast<APlayerController>(GetController());
 			if (ensure(PC)) // Requires player controller for now
 			{
 				// Camera yaw rotation
@@ -333,7 +333,7 @@ void ANetworkPredictionExtrasCharacter::ProduceInput(const int32 DeltaMS, FChara
 		case 2:
 		{
 			// Free camera on yaw and pitch, camera-relative movement.
-			APlayerController* PC = Cast<APlayerController>(Controller);
+			APlayerController* PC = Cast<APlayerController>(GetController());
 			if (ensure(PC)) // Requires player controller for now
 			{
 				// Camera yaw rotation
@@ -379,7 +379,7 @@ void ANetworkPredictionExtrasCharacter::ProduceInput(const int32 DeltaMS, FChara
 		case 3:
 		{
 			// Free camera on the yaw, camera-relative motion
-			APlayerController* PC = Cast<APlayerController>(Controller);
+			APlayerController* PC = Cast<APlayerController>(GetController());
 			if (ensure(PC)) // Requires player controller for now
 			{
 				// Camera yaw rotation
@@ -507,7 +507,7 @@ void ANetworkPredictionExtrasCharacter_MockAbility::SetupPlayerInputComponent(UI
 {
 	Super::SetupPlayerInputComponent(PlayerInputComponent);
 
-	if (APlayerController* PC = Cast<APlayerController>(Controller))
+	if (APlayerController* PC = Cast<APlayerController>(GetController()))
 	{
 		if (PC->PlayerInput)
 		{

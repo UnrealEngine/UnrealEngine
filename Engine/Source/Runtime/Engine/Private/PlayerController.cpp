@@ -790,10 +790,10 @@ void APlayerController::ClientRetryClientRestart_Implementation(APawn* NewPawn)
 	UE_LOG(LogPlayerController, Verbose, TEXT("ClientRetryClientRestart_Implementation %s, AcknowledgedPawn: %s"), *GetNameSafe(NewPawn), *GetNameSafe(AcknowledgedPawn));
 
 	// Avoid calling ClientRestart if we have already accepted this pawn
-	if( (GetPawn() != NewPawn) || (NewPawn->Controller != this) || (NewPawn != AcknowledgedPawn) )
+	if( (GetPawn() != NewPawn) || (NewPawn->GetController() != this) || (NewPawn != AcknowledgedPawn) )
 	{
 		SetPawn(NewPawn);
-		NewPawn->Controller = this;
+		NewPawn->SetController(this);
 		NewPawn->OnRep_Controller();
 		ClientRestart(GetPawn());
 	}
@@ -826,8 +826,8 @@ void APlayerController::ClientRestart_Implementation(APawn* NewPawn)
 	// but we may receive the function call before Pawn is replicated over, so it will resolve to NULL.
 	AcknowledgePossession(GetPawn());
 
-	AController* OldController = GetPawn()->Controller;
-	GetPawn()->Controller = this;
+	AController* OldController = GetPawn()->GetController();
+	GetPawn()->SetController(this);
 	if (OldController != this)
 	{
 		// In case this is received before APawn::OnRep_Controller is called
@@ -868,9 +868,9 @@ void APlayerController::OnPossess(APawn* PawnToPossess)
 			UnPossess();
 		}
 
-		if (PawnToPossess->Controller != NULL)
+		if (PawnToPossess->GetController() != NULL)
 		{
-			PawnToPossess->Controller->UnPossess();
+			PawnToPossess->GetController()->UnPossess();
 		}
 
 		PawnToPossess->PossessedBy(this);
@@ -5625,9 +5625,9 @@ void APlayerController::EndSpectatingState()
 
 void APlayerController::BeginInactiveState()
 {
-	if ( (GetPawn() != nullptr) && (GetPawn()->Controller == this) )
+	if ( (GetPawn() != nullptr) && (GetPawn()->GetController() == this) )
 	{
-		GetPawn()->Controller = nullptr;
+		GetPawn()->SetController(nullptr);
 		if (UE::Gameplay::CVars::bAlwaysNotifyClientOnControllerChange)
 		{
 			if (HasAuthority())

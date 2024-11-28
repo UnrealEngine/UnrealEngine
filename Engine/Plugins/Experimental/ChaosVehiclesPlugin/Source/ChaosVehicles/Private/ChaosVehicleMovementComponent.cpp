@@ -1368,7 +1368,7 @@ AController* UChaosVehicleMovementComponent::GetController() const
 	{
 		if (APawn* Pawn = Cast<APawn>(UpdatedComponent->GetOwner()))
 		{
-			return Pawn->Controller;
+			return Pawn->GetController();
 		}
 	}
 

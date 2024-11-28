@@ -205,7 +205,7 @@ void ARoundPlanetPawn::MoveForward(float Val)
 {
 	if (Val != 0.f)
 	{
-		if (Controller)
+		if (GetController())
 		{
 			FRotator const ControlSpaceRot = this->GetViewRotation();
 
@@ -234,7 +234,7 @@ void ARoundPlanetPawn::MoveRight(float Val)
 {
 	if (Val != 0.f)
 	{
-		if (Controller)
+		if (GetController())
 		{
 			FRotator const ControlSpaceRot = this->GetViewRotation();
 

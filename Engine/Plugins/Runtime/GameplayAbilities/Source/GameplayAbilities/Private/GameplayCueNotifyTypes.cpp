@@ -53,7 +53,7 @@ static APlayerController* FindPlayerControllerFromActor(AActor* Actor)
 		Pawn = Actor->GetInstigator<APawn>();
 	}
 
-	PC = (Pawn ? Cast<APlayerController>(Pawn->Controller) : nullptr);
+	PC = (Pawn ? Cast<APlayerController>(Pawn->GetController()) : nullptr);
 	if (PC)
 	{
 		return PC;

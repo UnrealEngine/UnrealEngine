@@ -1682,8 +1682,8 @@ void UCharacterMovementComponent::TickComponent(float DeltaTime, enum ELevelTick
 		// Perform input-driven move for any locally-controlled character, and also
 		// allow animation root motion or physics to move characters even if they have no controller
 		const bool bShouldPerformControlledCharMove = CharacterOwner->IsLocallyControlled() 
-													  || (!CharacterOwner->Controller && bRunPhysicsWithNoController)		
-													  || (!CharacterOwner->Controller && CharacterOwner->IsPlayingRootMotion());
+													  || (!CharacterOwner->GetController() && bRunPhysicsWithNoController)		
+													  || (!CharacterOwner->GetController() && CharacterOwner->IsPlayingRootMotion());
 
 		if (bShouldPerformControlledCharMove)
 		{
@@ -2473,7 +2473,7 @@ void UCharacterMovementComponent::UpdateBasedMovement(float DeltaSeconds)
 			{
 				// Nothing changed. This means we probably are using another rotation mechanism (bOrientToMovement etc). We should still follow the base object.
 				// @todo: This assumes only Yaw is used, currently a valid assumption. This is the only reason FaceRotation() is used above really, aside from being a virtual hook.
-				if (bOrientRotationToMovement || (bUseControllerDesiredRotation && CharacterOwner->Controller))
+				if (bOrientRotationToMovement || (bUseControllerDesiredRotation && CharacterOwner->GetController()))
 				{
 					// Custom gravity automatically aligns the character to the gravity direction, so we shouldn't zero out pitch and roll.
 					if (!HasCustomGravity())
@@ -2487,7 +2487,7 @@ void UCharacterMovementComponent::UpdateBasedMovement(float DeltaSeconds)
 			}
 
 			// Pipe through ControlRotation, to affect camera.
-			if (CharacterOwner->Controller)
+			if (CharacterOwner->GetController())
 			{
 				const FQuat PawnDeltaRotation = FinalQuat * PawnOldQuat.Inverse();
 				FRotator FinalRotation = FinalQuat.Rotator();
@@ -2594,7 +2594,7 @@ void UCharacterMovementComponent::OnUnableToFollowBaseMove(const FVector& DeltaP
 
 void UCharacterMovementComponent::UpdateBasedRotation(FRotator& FinalRotation, const FRotator& ReducedRotation)
 {
-	AController* Controller = CharacterOwner ? CharacterOwner->Controller : nullptr;
+	AController* Controller = CharacterOwner ? CharacterOwner->GetController() : nullptr;
 	float ControllerRoll = 0.f;
 
 	if ((Controller != nullptr) && !bIgnoreBaseRotation)
@@ -3140,7 +3140,7 @@ void UCharacterMovementComponent::Crouch(bool bClientSimulation)
 	{
 		if (!bClientSimulation)
 		{
-			CharacterOwner->bIsCrouched = true;
+			CharacterOwner->SetIsCrouched(true);
 		}
 		CharacterOwner->OnStartCrouch( 0.f, 0.f );
 		return;
@@ -3189,7 +3189,7 @@ void UCharacterMovementComponent::Crouch(bool bClientSimulation)
 			UpdatedComponent->MoveComponent(ScaledHalfHeightAdjust * GetGravityDirection(), UpdatedComponent->GetComponentQuat(), true, nullptr, EMoveComponentFlags::MOVECOMP_NoFlags, ETeleportType::TeleportPhysics);
 		}
 
-		CharacterOwner->bIsCrouched = true;
+		CharacterOwner->SetIsCrouched(true);
 	}
 
 	bForceNextFloorCheck = true;
@@ -3230,7 +3230,7 @@ void UCharacterMovementComponent::UnCrouch(bool bClientSimulation)
 	{
 		if (!bClientSimulation)
 		{
-			CharacterOwner->bIsCrouched = false;
+			CharacterOwner->SetIsCrouched(false);
 		}
 		CharacterOwner->OnEndCrouch( 0.f, 0.f );
 		return;
@@ -3335,7 +3335,7 @@ void UCharacterMovementComponent::UnCrouch(bool bClientSimulation)
 			return;
 		}
 
-		CharacterOwner->bIsCrouched = false;
+		CharacterOwner->SetIsCrouched(false);
 	}	
 	else
 	{
@@ -3721,7 +3721,7 @@ bool UCharacterMovementComponent::IsSwimming() const
 
 bool UCharacterMovementComponent::IsCrouching() const
 {
-	return CharacterOwner && CharacterOwner->bIsCrouched;
+	return CharacterOwner && CharacterOwner->IsCrouched();
 }
 
 void UCharacterMovementComponent::CalcVelocity(float DeltaTime, float Friction, bool bFluid, float BrakingDeceleration)
@@ -5501,7 +5501,7 @@ void UCharacterMovementComponent::PhysWalking(float deltaTime, int32 Iterations)
 		return;
 	}
 
-	if (!CharacterOwner || (!CharacterOwner->Controller && !bRunPhysicsWithNoController && !HasAnimRootMotion() && !CurrentRootMotion.HasOverrideVelocity() && (CharacterOwner->GetLocalRole() != ROLE_SimulatedProxy)))
+	if (!CharacterOwner || (!CharacterOwner->GetController() && !bRunPhysicsWithNoController && !HasAnimRootMotion() && !CurrentRootMotion.HasOverrideVelocity() && (CharacterOwner->GetLocalRole() != ROLE_SimulatedProxy)))
 	{
 		Acceleration = FVector::ZeroVector;
 		Velocity = FVector::ZeroVector;
@@ -5525,7 +5525,7 @@ void UCharacterMovementComponent::PhysWalking(float deltaTime, int32 Iterations)
 	const uint8 StartingCustomMovementMode = CustomMovementMode;
 
 	// Perform the move
-	while ( (remainingTime >= MIN_TICK_TIME) && (Iterations < MaxSimulationIterations) && CharacterOwner && (CharacterOwner->Controller || bRunPhysicsWithNoController || HasAnimRootMotion() || CurrentRootMotion.HasOverrideVelocity() || (CharacterOwner->GetLocalRole() == ROLE_SimulatedProxy)) )
+	while ( (remainingTime >= MIN_TICK_TIME) && (Iterations < MaxSimulationIterations) && CharacterOwner && (CharacterOwner->GetController() || bRunPhysicsWithNoController || HasAnimRootMotion() || CurrentRootMotion.HasOverrideVelocity() || (CharacterOwner->GetLocalRole() == ROLE_SimulatedProxy)) )
 	{
 		Iterations++;
 		bJustTeleported = false;
@@ -5732,7 +5732,7 @@ void UCharacterMovementComponent::PhysNavWalking(float deltaTime, int32 Iteratio
 		return;
 	}
 
-	if ((!CharacterOwner || !CharacterOwner->Controller) && !bRunPhysicsWithNoController && !HasAnimRootMotion() && !CurrentRootMotion.HasOverrideVelocity())
+	if ((!CharacterOwner || !CharacterOwner->GetController()) && !bRunPhysicsWithNoController && !HasAnimRootMotion() && !CurrentRootMotion.HasOverrideVelocity())
 	{
 		Acceleration = FVector::ZeroVector;
 		Velocity = FVector::ZeroVector;
@@ -6425,7 +6425,7 @@ void UCharacterMovementComponent::PhysicsRotation(float DeltaTime)
 		return;
 	}
 
-	if (!HasValidData() || (!CharacterOwner->Controller && !bRunPhysicsWithNoController))
+	if (!HasValidData() || (!CharacterOwner->GetController() && !bRunPhysicsWithNoController))
 	{
 		return;
 	}
@@ -6441,11 +6441,11 @@ void UCharacterMovementComponent::PhysicsRotation(float DeltaTime)
 	{
 		DesiredRotation = ComputeOrientToMovementRotation(CurrentRotation, DeltaTime, DeltaRot);
 	}
-	else if (CharacterOwner->Controller && bUseControllerDesiredRotation)
+	else if (CharacterOwner->GetController() && bUseControllerDesiredRotation)
 	{
-		DesiredRotation = CharacterOwner->Controller->GetDesiredRotation();
+		DesiredRotation = CharacterOwner->GetController()->GetDesiredRotation();
 	}
-	else if (!CharacterOwner->Controller && bRunPhysicsWithNoController && bUseControllerDesiredRotation)
+	else if (!CharacterOwner->GetController() && bRunPhysicsWithNoController && bUseControllerDesiredRotation)
 	{
 		if (AController* ControllerOwner = Cast<AController>(CharacterOwner->GetOwner()))
 		{
@@ -13231,7 +13231,7 @@ void UCharacterMovementComponent::AccumulateRootMotionForAsync(float DeltaSecond
 
 void UCharacterMovementComponent::FillAsyncInput(const FVector& InputVector, FCharacterMovementComponentAsyncInput& AsyncInput)
 {
-	if (!CharacterOwner || !CharacterOwner->Controller)
+	if (!CharacterOwner || !CharacterOwner->GetController())
 	{
 		return;
 	}
@@ -13434,7 +13434,7 @@ void UCharacterMovementComponent::FillAsyncInput(const FVector& InputVector, FCh
 		AsyncSimState->bCrouchMaintainsBaseLocation = bCrouchMaintainsBaseLocation;
 		AsyncSimState->bJustTeleported = bJustTeleported;
 		CharacterOwner->GetCapsuleComponent()->GetScaledCapsuleSize(AsyncSimState->ScaledCapsuleRadius, AsyncSimState->ScaledCapsuleHalfHeight);
-		AsyncSimState->bIsCrouched = CharacterOwner->bIsCrouched;
+		AsyncSimState->bIsCrouched = CharacterOwner->IsCrouched();
 		AsyncSimState->bWantsToCrouch = bWantsToCrouch;
 		AsyncSimState->bMovementInProgress = bMovementInProgress;
 		AsyncSimState->CurrentFloor = CurrentFloor;

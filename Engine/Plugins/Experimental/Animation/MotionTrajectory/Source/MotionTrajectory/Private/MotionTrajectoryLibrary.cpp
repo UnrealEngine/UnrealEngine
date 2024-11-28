@@ -57,7 +57,7 @@ void FCharacterTrajectoryData::UpdateDataFromCharacter(float DeltaSeconds, const
 	}
 
 	// @todo: Simulated proxies don't have controllers, so they'll need some other mechanism to account for controller rotation rate.
-	const AController* Controller = Character->Controller;
+	const AController* Controller = Character->GetController();
 	if (Controller)
 	{
 		float DesiredControllerYaw = Controller->GetDesiredRotation().Yaw;

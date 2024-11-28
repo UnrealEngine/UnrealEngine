@@ -1437,7 +1437,7 @@ bool AGameModeBase::SpawnPlayerFromSimulate(const FVector& NewLocation, const FR
 			{
 				if (Pawn->AutoPossessPlayer == EAutoReceiveInput::Player0)
 				{
-					if (Pawn->Controller == nullptr)
+					if (Pawn->GetController() == nullptr)
 					{
 						PC->Possess(Pawn);
 						bNeedsRestart = false;

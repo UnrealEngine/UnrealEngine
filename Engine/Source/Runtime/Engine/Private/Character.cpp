@@ -91,7 +91,7 @@ ACharacter::ACharacter(const FObjectInitializer& ObjectInitializer)
 	JumpCurrentCountPreJump = 0;
     bWasJumping = false;
 
-	AnimRootMotionTranslationScale = 1.0f;
+	SetAnimRootMotionTranslationScale(1.0f);
 
 #if WITH_EDITORONLY_DATA
 	ArrowComponent = CreateEditorOnlyDefaultSubobject<UArrowComponent>(TEXT("Arrow"));
@@ -133,7 +133,7 @@ ACharacter::ACharacter(const FObjectInitializer& ObjectInitializer)
 	}
 
 	BaseRotationOffset = FQuat::Identity;
-	ReplicatedGravityDirection = UCharacterMovementComponent::DefaultGravityDirection;
+	SetReplicatedGravityDirection(UCharacterMovementComponent::DefaultGravityDirection);
 }
 
 void ACharacter::PostInitializeComponents()
@@ -160,7 +160,7 @@ void ACharacter::PostInitializeComponents()
 			CharacterMovement->UpdateNavAgent(*CapsuleComponent);
 		}
 
-		if (Controller == nullptr && GetNetMode() != NM_Client)
+		if (GetController() == nullptr && GetNetMode() != NM_Client)
 		{
 			if (CharacterMovement && CharacterMovement->bRunPhysicsWithNoController)
 			{
@@ -301,7 +301,7 @@ bool ACharacter::CanJump() const
 
 bool ACharacter::CanJumpInternal_Implementation() const
 {
-	return !bIsCrouched && JumpIsAllowedInternal();
+	return !IsCrouched() && JumpIsAllowedInternal();
 }
 
 bool ACharacter::JumpIsAllowedInternal() const
@@ -337,6 +337,21 @@ bool ACharacter::JumpIsAllowedInternal() const
 	return bJumpIsAllowed;
 }
 
+void ACharacter::SetProxyIsJumpForceApplied(const bool bInProxyIsJumpForceApplied)
+{
+	bProxyIsJumpForceApplied = bInProxyIsJumpForceApplied;
+}
+
+bool ACharacter::IsCrouched() const
+{
+	return bIsCrouched;
+}
+
+void ACharacter::SetIsCrouched(const bool bInIsCrouched)
+{
+	bIsCrouched = bInIsCrouched;
+}
+
 void ACharacter::ResetJumpState()
 {
 	bPressedJump = false;
@@ -361,7 +376,7 @@ bool ACharacter::IsJumpProvidingForce() const
 	{
 		return true;
 	}
-	else if (bProxyIsJumpForceApplied && (GetLocalRole() == ROLE_SimulatedProxy))
+	else if (GetProxyIsJumpForceApplied() && (GetLocalRole() == ROLE_SimulatedProxy))
 	{
 		return GetWorld()->TimeSince(ProxyJumpForceStartedTime) <= GetJumpMaxHoldTime();
 	}
@@ -371,7 +386,7 @@ bool ACharacter::IsJumpProvidingForce() const
 
 void ACharacter::RecalculateBaseEyeHeight()
 {
-	if (!bIsCrouched)
+	if (!IsCrouched())
 	{
 		Super::RecalculateBaseEyeHeight();
 	}
@@ -386,7 +401,7 @@ void ACharacter::OnRep_IsCrouched()
 {
 	if (CharacterMovement)
 	{
-		if (bIsCrouched)
+		if (IsCrouched())
 		{
 			CharacterMovement->bWantsToCrouch = true;
 			CharacterMovement->Crouch(true);
@@ -419,7 +434,7 @@ void ACharacter::SetReplicateMovement(bool bInReplicateMovement)
 
 bool ACharacter::CanCrouch() const
 {
-	return !bIsCrouched && CharacterMovement && CharacterMovement->CanEverCrouch() && GetRootComponent() && !GetRootComponent()->IsSimulatingPhysics();
+	return !IsCrouched() && CharacterMovement && CharacterMovement->CanEverCrouch() && GetRootComponent() && !GetRootComponent()->IsSimulatingPhysics();
 }
 
 void ACharacter::Crouch(bool bClientSimulation)
@@ -841,6 +856,30 @@ void ACharacter::SetBase( UPrimitiveComponent* NewBaseComponent, const FName InB
 	}
 }
 
+void ACharacter::SetReplicatedServerLastTransformUpdateTimeStamp(float InReplicatedServerLastTransformUpdateTimeStamp)
+{
+	ReplicatedServerLastTransformUpdateTimeStamp = InReplicatedServerLastTransformUpdateTimeStamp; 
+}
+
+void ACharacter::SetReplayLastTransformUpdateTimeStamp(float InReplayLastTransformUpdateTimeStamp)
+{
+	ReplayLastTransformUpdateTimeStamp = InReplayLastTransformUpdateTimeStamp;
+}
+
+FBasedMovementInfo& ACharacter::GetReplicatedBasedMovement_Mutable()
+{
+	return ReplicatedBasedMovement;
+}
+
+void ACharacter::SetReplicatedBasedMovement(const FBasedMovementInfo& InReplicatedBasedMovement)
+{
+	ReplicatedBasedMovement = InReplicatedBasedMovement;
+}
+
+void ACharacter::SetReplicatedMovementMode(const uint8 InReplicatedMovementMode)
+{
+	ReplicatedMovementMode = InReplicatedMovementMode; 
+}
 
 void ACharacter::SaveRelativeBasedMovement(const FVector& NewRelativeLocation, const FRotator& NewRotation, bool bRelativeRotation)
 {
@@ -877,6 +916,11 @@ FQuat ACharacter::GetGravityTransform() const
 FVector ACharacter::GetReplicatedGravityDirection() const
 {
 	return ReplicatedGravityDirection;
+}
+
+void ACharacter::SetReplicatedGravityDirection(const FVector& InReplicatedGravityDirection)
+{
+	ReplicatedGravityDirection = InReplicatedGravityDirection;
 }
 
 FVector ACharacter::GetNavAgentLocation() const
@@ -1085,7 +1129,7 @@ void ACharacter::OnMovementModeChanged(EMovementMode PrevMovementMode, uint8 Pre
 	}
 
 	// Record jump force start time for proxies. Allows us to expire the jump even if not continually ticking down a timer.
-	if (bProxyIsJumpForceApplied && CharacterMovement->IsFalling())
+	if (GetProxyIsJumpForceApplied() && CharacterMovement->IsFalling())
 	{
 		ProxyJumpForceStartedTime = GetWorld()->GetTimeSeconds();
 	}
@@ -1188,8 +1232,8 @@ static uint8 SavedMovementMode;
 
 void ACharacter::PreNetReceive()
 {
-	SavedMovementMode = ReplicatedMovementMode;
-	PreNetReceivedGravityDirection = ReplicatedGravityDirection;
+	SavedMovementMode = GetReplicatedMovementMode();
+	PreNetReceivedGravityDirection = GetReplicatedGravityDirection();
 	Super::PreNetReceive();
 }
 
@@ -1197,8 +1241,8 @@ void ACharacter::PostNetReceive()
 {
 	if (GetLocalRole() == ROLE_SimulatedProxy)
 	{
-		CharacterMovement->bNetworkGravityDirectionChanged = !PreNetReceivedGravityDirection.Equals(ReplicatedGravityDirection);
-		CharacterMovement->bNetworkMovementModeChanged |= ((SavedMovementMode != ReplicatedMovementMode) || (CharacterMovement->PackNetworkMovementMode() != ReplicatedMovementMode));
+		CharacterMovement->bNetworkGravityDirectionChanged = !PreNetReceivedGravityDirection.Equals(GetReplicatedGravityDirection());
+		CharacterMovement->bNetworkMovementModeChanged |= ((SavedMovementMode != GetReplicatedMovementMode()) || (CharacterMovement->PackNetworkMovementMode() != GetReplicatedMovementMode()));
 		CharacterMovement->bNetworkUpdateReceived |= CharacterMovement->bNetworkMovementModeChanged || CharacterMovement->bJustTeleported || CharacterMovement->bNetworkGravityDirectionChanged;
 	}
 
@@ -1227,30 +1271,31 @@ void ACharacter::OnRep_ReplicatedBasedMovement()
 	CharacterMovement->bNetworkUpdateReceived = true;
 	FGuardValue_Bitfield(bInBaseReplication, true);
 
-	const bool bBaseChanged = (BasedMovement.MovementBase != ReplicatedBasedMovement.MovementBase || BasedMovement.BoneName != ReplicatedBasedMovement.BoneName);
+	const FBasedMovementInfo& RepBasedMovement = GetReplicatedBasedMovement();
+	const bool bBaseChanged = (BasedMovement.MovementBase != RepBasedMovement.MovementBase || BasedMovement.BoneName != RepBasedMovement.BoneName);
 	if (bBaseChanged)
 	{
 		// Even though we will copy the replicated based movement info, we need to use SetBase() to set up tick dependencies and trigger notifications.
-		SetBase(ReplicatedBasedMovement.MovementBase, ReplicatedBasedMovement.BoneName);
+		SetBase(RepBasedMovement.MovementBase, RepBasedMovement.BoneName);
 	}
 
 	// Make sure to use the values of relative location/rotation etc from the server.
-	BasedMovement = ReplicatedBasedMovement;
+	BasedMovement = RepBasedMovement;
 
-	if (ReplicatedBasedMovement.HasRelativeLocation())
+	if (RepBasedMovement.HasRelativeLocation())
 	{
 		// Update transform relative to movement base
 		const FVector OldLocation = GetActorLocation();
 		const FQuat OldRotation = GetActorQuat();
-		MovementBaseUtility::GetMovementBaseTransform(ReplicatedBasedMovement.MovementBase, ReplicatedBasedMovement.BoneName, CharacterMovement->OldBaseLocation, CharacterMovement->OldBaseQuat);
+		MovementBaseUtility::GetMovementBaseTransform(RepBasedMovement.MovementBase, RepBasedMovement.BoneName, CharacterMovement->OldBaseLocation, CharacterMovement->OldBaseQuat);
 		const FTransform BaseTransform(CharacterMovement->OldBaseQuat, CharacterMovement->OldBaseLocation);
-		const FVector NewLocation = BaseTransform.TransformPositionNoScale(ReplicatedBasedMovement.Location);
+		const FVector NewLocation = BaseTransform.TransformPositionNoScale(RepBasedMovement.Location);
 		FRotator NewRotation;
 
-		if (ReplicatedBasedMovement.HasRelativeRotation())
+		if (RepBasedMovement.HasRelativeRotation())
 		{
 			// Relative location, relative rotation
-			NewRotation = (FRotationMatrix(ReplicatedBasedMovement.Rotation) * FQuatRotationMatrix(CharacterMovement->OldBaseQuat)).Rotator();
+			NewRotation = (FRotationMatrix(RepBasedMovement.Rotation) * FQuatRotationMatrix(CharacterMovement->OldBaseQuat)).Rotator();
 			
 			if (CharacterMovement->ShouldRemainVertical())
 			{
@@ -1261,7 +1306,7 @@ void ACharacter::OnRep_ReplicatedBasedMovement()
 		else
 		{
 			// Relative location, absolute rotation
-			NewRotation = ReplicatedBasedMovement.Rotation;
+			NewRotation = RepBasedMovement.Rotation;
 		}
 
 		// When position or base changes, movement mode will need to be updated. This assumes rotation changes don't affect that.
@@ -1306,13 +1351,22 @@ void ACharacter::OnRep_ReplicatedMovement()
 
 void ACharacter::OnRep_ReplayLastTransformUpdateTimeStamp()
 {
-	ReplicatedServerLastTransformUpdateTimeStamp = ReplayLastTransformUpdateTimeStamp;
+	SetReplicatedServerLastTransformUpdateTimeStamp(GetReplayLastTransformUpdateTimeStamp());
 }
 
 /** Get FAnimMontageInstance playing RootMotion */
 FAnimMontageInstance * ACharacter::GetRootMotionAnimMontageInstance() const
 {
 	return (Mesh && Mesh->GetAnimInstance()) ? Mesh->GetAnimInstance()->GetRootMotionMontageInstance() : nullptr;
+}
+
+FRepRootMotionMontage& ACharacter::GetRepRootMotion_Mutable()
+{
+	return RepRootMotion;
+}
+void ACharacter::SetRepRootMotion(const FRepRootMotionMontage& InRepRootMotion)
+{
+	RepRootMotion = InRepRootMotion;
 }
 
 void ACharacter::OnRep_RootMotion()
@@ -1329,12 +1383,12 @@ void ACharacter::OnRep_RootMotion()
 		UE_LOG(LogRootMotion, Log,  TEXT("ACharacter::OnRep_RootMotion"));
 
 		// Save received move in queue, we'll try to use it during Tick().
-		if( RepRootMotion.bIsActive )
+		if( GetRepRootMotion().bIsActive )
 		{
 			// Add new move
 			RootMotionRepMoves.AddZeroed(1);
 			FSimulatedRootMotionReplicatedMove& NewMove = RootMotionRepMoves.Last();
-			NewMove.RootMotion = RepRootMotion;
+			NewMove.RootMotion = GetRepRootMotion();
 			NewMove.Time = GetWorld()->GetTimeSeconds();
 		}
 		else
@@ -1537,7 +1591,7 @@ void ACharacter::PostNetReceiveLocationAndRotation()
 	if(GetLocalRole() == ROLE_SimulatedProxy)
 	{
 		// Don't change transform if using relative position (it should be nearly the same anyway, or base may be slightly out of sync)
-		if (!ReplicatedBasedMovement.HasRelativeLocation())
+		if (!GetReplicatedBasedMovement().HasRelativeLocation())
 		{
 			const FRepMovement& ConstRepMovement = GetReplicatedMovement();
 			const FVector OldLocation = GetActorLocation();
@@ -1561,58 +1615,62 @@ void ACharacter::PreReplication( IRepChangedPropertyTracker & ChangedPropertyTra
 	{
 		const FAnimMontageInstance* RootMotionMontageInstance = GetRootMotionAnimMontageInstance();
 
-		RepRootMotion.bIsActive = true;
+		FRepRootMotionMontage& RepRootMotionRef = GetRepRootMotion_Mutable();
+		RepRootMotionRef.bIsActive = true;
 		// Is position stored in local space?
-		RepRootMotion.bRelativePosition = BasedMovement.HasRelativeLocation();
-		RepRootMotion.bRelativeRotation = BasedMovement.HasRelativeRotation();
-		RepRootMotion.Location			= RepRootMotion.bRelativePosition ? BasedMovement.Location : FRepMovement::RebaseOntoZeroOrigin(GetActorLocation(), GetWorld()->OriginLocation);
-		RepRootMotion.Rotation			= RepRootMotion.bRelativeRotation ? BasedMovement.Rotation : GetActorRotation();
-		RepRootMotion.MovementBase		= BasedMovement.MovementBase;
-		RepRootMotion.MovementBaseBoneName = BasedMovement.BoneName;
+		RepRootMotionRef.bRelativePosition = BasedMovement.HasRelativeLocation();
+		RepRootMotionRef.bRelativeRotation = BasedMovement.HasRelativeRotation();
+		RepRootMotionRef.Location			= RepRootMotionRef.bRelativePosition ? BasedMovement.Location : FRepMovement::RebaseOntoZeroOrigin(GetActorLocation(), GetWorld()->OriginLocation);
+		RepRootMotionRef.Rotation			= RepRootMotionRef.bRelativeRotation ? BasedMovement.Rotation : GetActorRotation();
+		RepRootMotionRef.MovementBase		= BasedMovement.MovementBase;
+		RepRootMotionRef.MovementBaseBoneName = BasedMovement.BoneName;
 		if (RootMotionMontageInstance)
 		{
-			RepRootMotion.Animation = RootMotionMontageInstance->Montage->IsDynamicMontage() ? RootMotionMontageInstance->Montage->GetFirstAnimReference() : RootMotionMontageInstance->Montage;
-			RepRootMotion.Position			= RootMotionMontageInstance->GetPosition();
+			RepRootMotionRef.Animation = RootMotionMontageInstance->Montage->IsDynamicMontage() ? RootMotionMontageInstance->Montage->GetFirstAnimReference() : RootMotionMontageInstance->Montage;
+			RepRootMotionRef.Position			= RootMotionMontageInstance->GetPosition();
 		}
 		else
 		{
-			RepRootMotion.Animation = nullptr;
+			RepRootMotionRef.Animation = nullptr;
 		}
 
-		RepRootMotion.AuthoritativeRootMotion = CharacterMovement->CurrentRootMotion;
-		RepRootMotion.Acceleration = CharacterMovement->GetCurrentAcceleration();
-		RepRootMotion.LinearVelocity = CharacterMovement->Velocity;
+		RepRootMotionRef.AuthoritativeRootMotion = CharacterMovement->CurrentRootMotion;
+		RepRootMotionRef.Acceleration = CharacterMovement->GetCurrentAcceleration();
+		RepRootMotionRef.LinearVelocity = CharacterMovement->Velocity;
 
-		DOREPLIFETIME_ACTIVE_OVERRIDE_FAST( ACharacter, RepRootMotion, true );
+		DOREPLIFETIME_ACTIVE_OVERRIDE_FAST(ACharacter, RepRootMotion, true);
 	}
 	else
 	{
-		const bool bWasRootMotionPreviouslyActive = RepRootMotion.bIsActive;
-		RepRootMotion.Clear();
+		const bool bWasRootMotionPreviouslyActive = GetRepRootMotion().bIsActive;
 
+		FRepRootMotionMontage& RepRootMotionRef = GetRepRootMotion_Mutable();
+		RepRootMotionRef.Clear();
+		
 		// Replicate RepRootMotion one last time when root motion ends, so that clients see the change.
 		// Then deactivate subsequent property comparisons and replication updates until root motion starts again.
-		DOREPLIFETIME_ACTIVE_OVERRIDE_FAST( ACharacter, RepRootMotion, bWasRootMotionPreviouslyActive );
+		DOREPLIFETIME_ACTIVE_OVERRIDE_FAST(ACharacter, RepRootMotion, bWasRootMotionPreviouslyActive);
 	}
 
-	bProxyIsJumpForceApplied = (JumpForceTimeRemaining > 0.0f);
-	ReplicatedMovementMode = CharacterMovement->PackNetworkMovementMode();
-	ReplicatedGravityDirection = CharacterMovement->GetGravityDirection();
+	SetProxyIsJumpForceApplied(JumpForceTimeRemaining > 0.0f);
+	SetReplicatedMovementMode(CharacterMovement->PackNetworkMovementMode());
+	SetReplicatedGravityDirection(CharacterMovement->GetGravityDirection());
 
 	if(IsReplicatingMovement())
 	{
-		ReplicatedBasedMovement = BasedMovement;
+		FBasedMovementInfo& ReplicatedBasedMovementRef = GetReplicatedBasedMovement_Mutable();
+		ReplicatedBasedMovementRef = BasedMovement;
 
 		// Optimization: only update and replicate these values if they are actually going to be used.
 		if (BasedMovement.HasRelativeLocation())
 		{
 			// When velocity becomes zero, force replication so the position is updated to match the server (it may have moved due to simulation on the client).
-			ReplicatedBasedMovement.bServerHasVelocity = !CharacterMovement->Velocity.IsZero();
+			ReplicatedBasedMovementRef.bServerHasVelocity = !CharacterMovement->Velocity.IsZero();
 
 			// Make sure absolute rotations are updated in case rotation occurred after the base info was saved.
 			if (!BasedMovement.HasRelativeRotation())
 			{
-				ReplicatedBasedMovement.Rotation = GetActorRotation();
+				ReplicatedBasedMovementRef.Rotation = GetActorRotation();
 			}
 		}
 	}
@@ -1622,11 +1680,11 @@ void ACharacter::PreReplication( IRepChangedPropertyTracker & ChangedPropertyTra
 	// Save bandwidth by not replicating this value unless it is necessary, since it changes every update.
 	if ((CharacterMovement->NetworkSmoothingMode == ENetworkSmoothingMode::Linear) || CharacterMovement->bNetworkAlwaysReplicateTransformUpdateTimestamp)
 	{
-		ReplicatedServerLastTransformUpdateTimeStamp = CharacterMovement->GetServerLastTransformUpdateTimeStamp();
+		SetReplicatedServerLastTransformUpdateTimeStamp(CharacterMovement->GetServerLastTransformUpdateTimeStamp());
 	}
 	else
 	{
-		ReplicatedServerLastTransformUpdateTimeStamp = 0.f;
+		SetReplicatedServerLastTransformUpdateTimeStamp(0.f);
 	}
 }
 
@@ -1646,12 +1704,12 @@ void ACharacter::PreReplicationForReplay(IRepChangedPropertyTracker& ChangedProp
 	{
 		// On client replays, our view pitch will be set to 0 as by default we do not replicate
 		// pitch for owners, just for simulated. So instead push our rotation into the sampler
-		if (World->IsRecordingClientReplay() && Controller != nullptr && GetLocalRole() == ROLE_AutonomousProxy && GetNetMode() == NM_Client)
+		if (World->IsRecordingClientReplay() && GetController() != nullptr && GetLocalRole() == ROLE_AutonomousProxy && GetNetMode() == NM_Client)
 		{
-			SetRemoteViewPitch(Controller->GetControlRotation().Pitch);
+			SetRemoteViewPitch(GetController()->GetControlRotation().Pitch);
 		}
 
-		ReplayLastTransformUpdateTimeStamp = World->GetTimeSeconds();
+		SetReplayLastTransformUpdateTimeStamp(World->GetTimeSeconds());
 	}
 }
 
@@ -1926,7 +1984,7 @@ void ACharacter::FillAsyncInput(FCharacterAsyncInput& Input) const
 	Input.bUseControllerRotationPitch = bUseControllerRotationPitch;
 	Input.bUseControllerRotationYaw = bUseControllerRotationYaw;
 	Input.bUseControllerRotationRoll = bUseControllerRotationRoll;
-	Input.ControllerDesiredRotation = Controller->GetDesiredRotation();
+	Input.ControllerDesiredRotation = GetController()->GetDesiredRotation();
 }
 
 void ACharacter::InitializeAsyncOutput(FCharacterAsyncOutput& Output) const

@@ -56,7 +56,7 @@ void AMoverExamplesCharacter::Tick(float DeltaTime)
 
 
 	// Spin camera based on input
-	if (APlayerController* PC = Cast<APlayerController>(Controller))
+	if (APlayerController* PC = Cast<APlayerController>(GetController()))
 	{
 		// Simple input scaling. A real game will probably map this to an acceleration curve
 		static float LookRateYaw = 100.f;	// degs/sec
@@ -74,7 +74,7 @@ void AMoverExamplesCharacter::BeginPlay()
 {
 	Super::BeginPlay();
 
-	if (APlayerController* PC = Cast<APlayerController>(Controller))
+	if (APlayerController* PC = Cast<APlayerController>(GetController()))
 	{
 		PC->PlayerCameraManager->ViewPitchMax = 89.0f;
 		PC->PlayerCameraManager->ViewPitchMin = -89.0f;
@@ -159,7 +159,7 @@ void AMoverExamplesCharacter::OnProduceInput(float DeltaMs, FMoverInputCmdContex
 
 	FCharacterDefaultInputs& CharacterInputs = OutInputCmd.InputCollection.FindOrAddMutableDataByType<FCharacterDefaultInputs>();
 
-	if (Controller == nullptr)
+	if (GetController() == nullptr)
 	{
 		if (GetLocalRole() == ENetRole::ROLE_Authority && GetRemoteRole() == ENetRole::ROLE_SimulatedProxy)
 		{
@@ -180,7 +180,7 @@ void AMoverExamplesCharacter::OnProduceInput(float DeltaMs, FMoverInputCmdContex
 
 	CharacterInputs.ControlRotation = FRotator::ZeroRotator;
 
-	APlayerController* PC = Cast<APlayerController>(Controller);
+	APlayerController* PC = Cast<APlayerController>(GetController());
 	if (PC)
 	{
 		CharacterInputs.ControlRotation = PC->GetControlRotation();

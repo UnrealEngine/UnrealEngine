@@ -38,13 +38,13 @@ void ASpectatorPawn::PossessedBy(class AController* NewController)
 	else
 	{
 		// We don't want the automatic changing of net role in Pawn code since we don't replicate, so don't call Super.
-		AController* const OldController = Controller;
-		Controller = NewController;
+		AController* const OldController = GetController();
+		SetController(NewController);
 
 		// dispatch Blueprint event if necessary
 		if (OldController != NewController)
 		{
-			ReceivePossessed(Controller);
+			ReceivePossessed(GetController());
 		}
 	}
 }

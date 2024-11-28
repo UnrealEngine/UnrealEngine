@@ -157,9 +157,9 @@ void ADefaultPawn::MoveRight(float Val)
 {
 	if (Val != 0.f)
 	{
-		if (Controller)
+		if (GetController())
 		{
-			FRotator const ControlSpaceRot = Controller->GetControlRotation();
+			FRotator const ControlSpaceRot = GetController()->GetControlRotation();
 
 			// transform to world space and add it
 			AddMovementInput( FRotationMatrix(ControlSpaceRot).GetScaledAxis( EAxis::Y ), Val );
@@ -171,9 +171,9 @@ void ADefaultPawn::MoveForward(float Val)
 {
 	if (Val != 0.f)
 	{
-		if (Controller)
+		if (GetController())
 		{
-			FRotator const ControlSpaceRot = Controller->GetControlRotation();
+			FRotator const ControlSpaceRot = GetController()->GetControlRotation();
 
 			// transform to world space and add it
 			AddMovementInput( FRotationMatrix(ControlSpaceRot).GetScaledAxis( EAxis::X ), Val );

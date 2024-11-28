@@ -3434,7 +3434,7 @@ APawn* AActor::GetInstigator() const
 
 AController* AActor::GetInstigatorController() const
 {
-	return Instigator ? Instigator->Controller : nullptr;
+	return Instigator ? Instigator->GetController() : nullptr;
 }
 
 void AActor::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)

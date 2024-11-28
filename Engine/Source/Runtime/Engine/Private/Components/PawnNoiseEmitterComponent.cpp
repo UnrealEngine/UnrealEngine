@@ -46,7 +46,7 @@ void UPawnNoiseEmitterComponent::MakeNoise(AActor* NoiseMaker, float Loudness, c
 	}
 
 	// only emit sounds from pawns with controllers
-	if (!PawnOwner || !IsValidChecked(PawnOwner) || !PawnOwner->Controller)
+	if (!PawnOwner || !IsValidChecked(PawnOwner) || !PawnOwner->GetController())
 	{
 		return;
 	}

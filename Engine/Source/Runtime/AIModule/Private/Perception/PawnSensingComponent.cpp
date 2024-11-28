@@ -178,9 +178,9 @@ AController* UPawnSensingComponent::GetSensorController() const
 	else
 	{
 		APawn* Pawn = Cast<APawn>(SensorActor);
-		if (IsValid(Pawn) && IsValid(Pawn->Controller))
+		if (IsValid(Pawn) && IsValid(Pawn->GetController()))
 		{
-			return Pawn->Controller;
+			return Pawn->GetController();
 		}
 	}
 
@@ -442,7 +442,7 @@ bool UPawnSensingComponent::CanHear(const FVector& NoiseLoc, float Loudness, boo
 
 bool UPawnSensingComponent::ShouldCheckVisibilityOf(APawn *Pawn) const
 {
-	const bool bPawnIsPlayer = (Pawn->Controller && Pawn->Controller->PlayerState);
+	const bool bPawnIsPlayer = (Pawn->GetController() && Pawn->GetController()->PlayerState);
 	if (!bSeePawns || (bOnlySensePlayers && !bPawnIsPlayer))
 	{
 		return false;
@@ -464,7 +464,7 @@ bool UPawnSensingComponent::ShouldCheckVisibilityOf(APawn *Pawn) const
 
 bool UPawnSensingComponent::ShouldCheckAudibilityOf(APawn* Pawn) const
 {
-	const bool bPawnIsPlayer = (Pawn->Controller && Pawn->Controller->PlayerState);
+	const bool bPawnIsPlayer = (Pawn->GetController() && Pawn->GetController()->PlayerState);
 	if (!bHearNoises || (bOnlySensePlayers && !bPawnIsPlayer))
 	{
 		return false;

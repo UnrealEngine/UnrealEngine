@@ -114,7 +114,7 @@ void UArchVisCharMovementComponent::PhysWalking(float DeltaTime, int32 Iteration
 
 		FHitResult Hit(1.f);
 		SafeMoveUpdatedComponent(FVector::ZeroVector, FRotator(0.f, NewRot.Yaw, NewRot.Roll), false, Hit);
-		CharacterOwner->Controller->SetControlRotation(FRotator(NewRot.Pitch, 0.f, 0.f));
+		CharacterOwner->GetController()->SetControlRotation(FRotator(NewRot.Pitch, 0.f, 0.f));
 
 		// TODO: Do Cosine scaling?
 		float const PercentSpeed = (90.f - fabs(NewRot.Pitch)) / 90.f;

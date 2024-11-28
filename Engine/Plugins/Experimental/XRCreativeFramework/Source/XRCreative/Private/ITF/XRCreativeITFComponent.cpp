@@ -713,7 +713,7 @@ void UXRCreativeITFComponent::ToolsTick(float InDeltaTime)
 		.SetRealtimeUpdate(true));
 
 	APawn* OwnerPawn = CastChecked<APawn>(GetOwner());
-	APlayerController* PC = CastChecked<APlayerController>(OwnerPawn->Controller);
+	APlayerController* PC = CastChecked<APlayerController>(OwnerPawn->GetController());
 	ULocalPlayer* LocalPlayer = Cast<ULocalPlayer>(PC->Player);
 	FVector ViewLocation;
 	FRotator ViewRotation;

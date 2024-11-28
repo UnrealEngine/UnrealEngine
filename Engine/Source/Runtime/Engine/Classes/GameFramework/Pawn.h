@@ -205,6 +205,9 @@ public:
 	/** Handle StartFire() passed from PlayerController */
 	ENGINE_API virtual void PawnStartFire(uint8 FireModeNum = 0);
 
+	/** Replicated pitch value so we can see where remote clients are looking. */
+	FORCEINLINE uint8 GetRemoteViewPitch() const { return RemoteViewPitch; }
+
 	/**
 	 * Set Pawn ViewPitch, so we can see where remote clients are looking.
 	 * Maps 360.0 degrees into a byte
@@ -248,6 +251,9 @@ public:
 	{
 		return Cast<T>(GetController());
 	}
+
+	/** Sets controller for this actor */
+	ENGINE_API void SetController(AController* InController);
 
 	/** Get the rotation of the Controller, often the 'view' rotation of this Pawn. */
 	UFUNCTION(BlueprintCallable, Category=Pawn)

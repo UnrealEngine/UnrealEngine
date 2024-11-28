@@ -352,9 +352,9 @@ bool FGameplayEffectContext::IsLocallyControlledPlayer() const
 	{
 		Pawn = Cast<APawn>(EffectCauser.Get());
 	}
-	if (Pawn && Pawn->Controller)
+	if (Pawn && Pawn->GetController())
 	{
-		return Pawn->Controller->IsLocalPlayerController();
+		return Pawn->GetController()->IsLocalPlayerController();
 	}
 	return false;
 }
@@ -1266,9 +1266,9 @@ bool FGameplayCueParameters::IsInstigatorLocallyControlledPlayer(AActor* Fallbac
 			}
 		}
 
-		if (Pawn && Pawn->Controller)
+		if (Pawn && Pawn->GetController())
 		{
-			return Pawn->Controller->IsLocalPlayerController();
+			return Pawn->GetController()->IsLocalPlayerController();
 		}
 	}
 
