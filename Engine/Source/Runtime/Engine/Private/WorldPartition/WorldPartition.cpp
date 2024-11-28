@@ -37,6 +37,7 @@
 #include "LevelEditorViewport.h"
 #include "ScopedTransaction.h"
 #include "LocationVolume.h"
+#include "Engine/ExternalObjectAndActorDependencyGatherer.h"
 #include "Engine/LevelScriptBlueprint.h"
 #include "ActorReferencesUtils.h"
 #include "WorldPartition/DataLayer/WorldDataLayersActorDesc.h"
@@ -628,6 +629,16 @@ void UWorldPartition::PostDuplicate(EDuplicateMode::Type DuplicateMode)
 				FArchiveClearEditorOnlyActorReferences ClearEditorOnlyActorReferencesAr(Actor);
 			}
 		}
+	}
+}
+
+void UWorldPartition::PreSave(FObjectPreSaveContext ObjectContext)
+{
+	Super::PreSave(ObjectContext);
+	if (ObjectContext.IsCooking())
+	{
+		FARFilter Filter = FExternalObjectAndActorDependencyGatherer::GetQueryFilter(GetPackage()->GetFName());
+		ObjectContext.AddCookBuildDependency(UE::Cook::FCookDependency::AssetRegistryQuery(MoveTemp(Filter)));
 	}
 }
 

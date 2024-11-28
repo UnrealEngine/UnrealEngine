@@ -42,6 +42,16 @@ public:
 	 * WARNING: For high performance these callbacks are called inside the critical section of the AssetRegistry. 
 	 * Attempting to call public functions on the AssetRegistry will deadlock. 
 	 * To send queries about what assets exist, used the passed-in interface functions instead.
+	 * 
+	 * @param AssetData The Asset to which the dependencies will be added
+	 * @param AssetRegistryState Helper object: The AssetRegistry's internal state which can be used to run queries
+	 *        in the callback. This must be used instead of the usual interface functions on
+	 *        IAssetRegistry::GetChecked(), because the callback executes inside the critical section.
+	 * @param CompileFilterFunc Helper object: Used to compile FARFilter into FARCompiledFilter for queries sent to
+	 *        AssetRegistryState. The same functionality that is normally provided by
+	 *        IAssetRegistry::GetChecked().CompileFilter.
+	 * @param OutDependencies List of directories that the callback queried. The AssetRegistry will call the callback
+	 *        again if any assets are added to any of these directories.
 	 */
 	virtual void GatherDependencies(const FAssetData& AssetData, const FAssetRegistryState& AssetRegistryState, 
 		TFunctionRef<FARCompiledFilter(const FARFilter&)> CompileFilterFunc, TArray<IAssetDependencyGatherer::FGathereredDependency>& OutDependencies, 
