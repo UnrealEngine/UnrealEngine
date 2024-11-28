@@ -30,6 +30,7 @@ class FCameraRigAssetEditorToolkit
 public:
 
 	FCameraRigAssetEditorToolkit(UAssetEditor* InOwningAssetEditor);
+	~FCameraRigAssetEditorToolkit();
 
 	void SetCameraRigAsset(UCameraRigAsset* InCameraRig);
 
