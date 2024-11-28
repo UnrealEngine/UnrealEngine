@@ -4,12 +4,16 @@
 
 #include "Async/TaskGraphInterfaces.h"
 #include "Containers/Ticker.h"
+#include "CoreGlobals.h"
 #include "HAL/LowLevelMemTracker.h"
 #include "Misc/CommandLine.h"
+#include "Misc/ConfigCacheIni.h"
+#include "Misc/CoreDelegates.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Stats/Stats.h"
 #include "Stats/StatsData.h"
 #include "Stats/StatsSystemTypes.h"
+#include "Stats/StatIgnoreList.h"
 
 // Declared in GlobalStats.ini
 DEFINE_STAT(STAT_FrameTime);
@@ -19,6 +23,30 @@ DEFINE_STAT(STAT_SecondsPerCycle);
 namespace UE::Stats
 {
 	TAtomic<int32> FStats::GameThreadStatsFrame(1);
+
+	namespace Private
+	{
+		static void OnInit()
+		{
+#if UE_STATS_ALLOW_PER_THREAD_IGNORELIST
+			InitializeIgnoreList();
+#endif
+		}
+	}
+
+	void FStats::Init()
+	{
+#if UE_STATS_ALLOW_PER_THREAD_IGNORELIST
+		if (GConfig != nullptr && GConfig->IsReadyForUse())
+		{
+			InitializeIgnoreList();
+		}
+		else
+		{
+			FCoreDelegates::OnInit.AddStatic(&Private::OnInit);
+		}
+#endif // UE_STATS_ALLOW_PER_THREAD_IGNORELIST
+	}
 
 	void FStats::AdvanceFrame(bool bDiscardCallstack, const FOnAdvanceRenderingThreadStats& AdvanceRenderingThreadStatsDelegate /*= FOnAdvanceRenderingThreadStats()*/)
 	{

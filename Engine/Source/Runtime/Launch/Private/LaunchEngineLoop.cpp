@@ -2814,6 +2814,7 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 	}
 #endif
 
+	UE::Stats::FStats::Init();
 #if STATS
 	FThreadStats::StartThread();
 #endif

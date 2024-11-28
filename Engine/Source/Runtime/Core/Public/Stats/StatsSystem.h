@@ -14,6 +14,9 @@ namespace UE::Stats
 		/** Delegate to fire every time we need to advance the stats for the rendering thread. */
 		DECLARE_DELEGATE_ThreeParams(FOnAdvanceRenderingThreadStats, bool /*bDiscardCallstack*/, int64 /*StatsFrame*/, int32 /*PrimaryDisableChangeTagStartFrame*/);
 
+		/* Initializes any relevant stat systems, including those that exist when STATS is 0. */
+		static CORE_API void Init();
+
 		/** Advances stats for the current frame. */
 		static CORE_API void AdvanceFrame(bool bDiscardCallstack, const FOnAdvanceRenderingThreadStats& AdvanceRenderingThreadStatsDelegate = FOnAdvanceRenderingThreadStats());
 

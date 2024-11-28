@@ -501,15 +501,49 @@ struct FStat_##StatName\
 // ----------------------------------------------------------------------------
 
 // ----------------------------------------------------------------
+// Group Declarations
+// ----------------------------------------------------------------
+
+#define DECLARE_STAT_GROUP(GroupId, CompiledIn) \
+	struct FStatGroup_##GroupId\
+	{\
+		static constexpr const PROFILER_CHAR* GetName()\
+		{\
+			return ANSI_TO_PROFILING(#GroupId);\
+		}\
+		static constexpr uint32 GetNameHash()\
+		{\
+			return UE_STATS_HASH_NAME(GroupId);\
+		}\
+		static constexpr bool IsCompileTimeEnable()\
+		{\
+			return CompiledIn;\
+		}\
+	};
+
+#define DECLARE_STATS_GROUP(GroupDesc, GroupId, GroupCat) \
+	DECLARE_STAT_GROUP(GroupId, true);
+
+#define DECLARE_STATS_GROUP_SORTBYNAME(GroupDesc, GroupId, GroupCat) \
+	DECLARE_STAT_GROUP(GroupId, true);
+
+#define DECLARE_STATS_GROUP_VERBOSE(GroupDesc, GroupId, GroupCat) \
+	DECLARE_STAT_GROUP(GroupId, true);
+
+#define DECLARE_STATS_GROUP_MAYBE_COMPILED_OUT(GroupDesc, GroupId, GroupCat, CompileIn) \
+	DECLARE_STAT_GROUP(GroupId, static_cast<bool>(CompileIn));
+
+// ----------------------------------------------------------------
 // Stat Declarations
 // ----------------------------------------------------------------
 
 #define DECLARE_STAT(StatName, GroupName, StatFlags)\
 	struct FStat_##StatName\
 	{\
-		static constexpr const PROFILER_CHAR* GetGroup()\
+		using TGroup = UE_INTERNAL_GET_STATGROUP_TYPE(GroupName);\
+		static constexpr const PROFILER_CHAR* GetName()\
 		{\
-			return ANSI_TO_PROFILING(#GroupName);\
+			return ANSI_TO_PROFILING(#StatName);\
 		}\
 		static constexpr EStatFlags GetFlags()\
 		{\
@@ -567,36 +601,38 @@ struct FStat_##StatName\
 
 // Note: Since these are defining the stat inline, no custom stat data will exist.
 #define DECLARE_SCOPE_CYCLE_COUNTER(CounterName,Stat,GroupId) \
-	FScopeCycleCounter StatNamedEventsScope_##Stat(UE::Stats::Private::TStatIdProxy(ANSI_TO_PROFILING(#Stat), ANSI_TO_PROFILING(#GroupId))); \
-	SCOPE_CYCLE_COUNTER_TO_TRACE(CounterName, Stat, true);
+	const UE::Stats::Private::FCheckedStat Stat_##Stat = UE_INTERNAL_GET_QUICK_STAT_WITH_GROUP_IF_ENABLED(Stat, GroupId);\
+	UE::Stats::Private::FScopeCycleCounterStatic StatNamedEventsScope_##Stat(Stat_##Stat); \
+	SCOPE_CYCLE_COUNTER_TO_TRACE(CounterName, Stat, Stat_##Stat.IsValidStat());
 
 #define QUICK_SCOPE_CYCLE_COUNTER(Stat) \
-	FScopeCycleCounter StatNamedEventsScope_##Stat(UE::Stats::Private::TStatIdProxy(ANSI_TO_PROFILING(#Stat))); \
-	SCOPE_CYCLE_COUNTER_TO_TRACE(#Stat, Stat, true);
+	const UE::Stats::Private::FCheckedStat Stat_##Stat = UE_INTERNAL_GET_QUICK_STAT_IF_ENABLED(Stat);\
+	UE::Stats::Private::FScopeCycleCounterStatic StatNamedEventsScope_##Stat(Stat_##Stat); \
+	SCOPE_CYCLE_COUNTER_TO_TRACE(#Stat, Stat, Stat_##Stat.IsValidStat());
 
 // Note: FScopeCycleCounter is what emits the trace events to external profilers
 // while SCOPE_CYCLE_COUNTER_TO_TRACE handles emitting it to insights.
 // FScopeCycleCounter handles verbosity checks itself.
 #define SCOPE_CYCLE_COUNTER(Stat) \
-	FScopeCycleCounter StatNamedEventsScope_##Stat(GET_STATID(Stat)); \
-	SCOPE_CYCLE_COUNTER_TO_TRACE(#Stat, Stat, (GShouldEmitVerboseNamedEvents || !UE_IS_STAT_VERBOSE(Stat)));
+	const UE::Stats::Private::FCheckedStat Stat_##Stat = UE_INTERNAL_GET_STAT_IF_ENABLED(Stat);\
+	UE::Stats::Private::FScopeCycleCounterStatic StatNamedEventsScope_##Stat(Stat_##Stat); \
+	SCOPE_CYCLE_COUNTER_TO_TRACE(#Stat, Stat, Stat_##Stat.IsValidStat());
 
-// Note: This is often used with non declared stats so we always allow default stat data.
+// NOTE: This macro bypasses the standard enable checks as we don't know the stat's type/group.
 #define SCOPE_CYCLE_COUNTER_STATID(StatId) \
 	FScopeCycleCounter StatNamedEventsScope_STATID(StatId); \
-	TRACE_CPUPROFILER_EVENT_SCOPE_TEXT_CONDITIONAL(StatId.StatString, StatId.StatString != nullptr && GCycleStatsShouldEmitNamedEvents > 0 && (GShouldEmitVerboseNamedEvents || !UE_IS_STAT_VERBOSE_ALLOW_DEFAULT(Stat)));
+	TRACE_CPUPROFILER_EVENT_SCOPE_TEXT_CONDITIONAL(StatId.StatString, StatId.IsValidStat() && GCycleStatsShouldEmitNamedEvents > 0);
 
 #define CONDITIONAL_SCOPE_CYCLE_COUNTER(Stat,bCondition) \
-	FScopeCycleCounter StatNamedEventsScope_##Stat(bCondition ? GET_STATID(Stat) : nullptr); \
-	SCOPE_CYCLE_COUNTER_TO_TRACE(#Stat, Stat, bCondition && (GShouldEmitVerboseNamedEvents || !UE_IS_STAT_VERBOSE(Stat)));
+	const UE::Stats::Private::FCheckedStat Stat_##Stat = UE_INTERNAL_GET_STAT_IF_ENABLED_COND(Stat, static_cast<bool>(bCondition));\
+	UE::Stats::Private::FScopeCycleCounterStatic StatNamedEventsScope_##Stat(Stat_##Stat); \
+	SCOPE_CYCLE_COUNTER_TO_TRACE(#Stat, Stat, Stat_##Stat.IsValidStat());
 
 #define RETURN_QUICK_DECLARE_CYCLE_STAT(StatId,GroupId) return QUICK_USE_CYCLE_STAT(StatId, GroupId);
 
-#define QUICK_USE_CYCLE_STAT(StatId,GroupId) UE::Stats::Private::TStatIdProxy(ANSI_TO_PROFILING(#StatId), ANSI_TO_PROFILING(#GroupId))
+#define QUICK_USE_CYCLE_STAT(StatId,GroupId) UE_INTERNAL_GET_QUICK_STAT_WITH_GROUP_IF_ENABLED(StatId, GroupId)
 
-// Creates a TStatIdProxy on the fly, optionally populating the group/flags from the custom stat data struct if it exists.
-#define GET_STATID(Stat) (UE::Stats::Private::MakeStatId<UE_INTERNAL_GET_STATDATA(Stat)>(ANSI_TO_PROFILING(#Stat)))
-
+#define GET_STATID(Stat) UE_INTERNAL_GET_STAT_IF_ENABLED(Stat)
 
 #elif USE_LIGHTWEIGHT_STATS_FOR_HITCH_DETECTION && USE_HITCH_DETECTION
 // STATS == 0
@@ -672,12 +708,11 @@ struct FStat_##StatName\
 #define DECLARE_PTR_STAT_EXTERN(CounterName,StatId,GroupId, API)
 #define DECLARE_MEMORY_STAT_EXTERN(CounterName,StatId,GroupId, API)
 #define DECLARE_MEMORY_STAT_POOL_EXTERN(CounterName,StatId,GroupId,Pool, API)
-#endif // !UE_USE_LIGHTWEIGHT_STATS
-
 #define DECLARE_STATS_GROUP(GroupDesc,GroupId,GroupCat)
 #define DECLARE_STATS_GROUP_VERBOSE(GroupDesc,GroupId,GroupCat)
 #define DECLARE_STATS_GROUP_SORTBYNAME(GroupDesc,GroupId,GroupCat)
 #define DECLARE_STATS_GROUP_MAYBE_COMPILED_OUT(GroupDesc,GroupId,GroupCat,CompileIn)
+#endif // !UE_USE_LIGHTWEIGHT_STATS
 
 #define SET_CYCLE_COUNTER(Stat,Cycles)
 #define INC_DWORD_STAT(StatId)

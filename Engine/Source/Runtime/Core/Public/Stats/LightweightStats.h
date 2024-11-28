@@ -6,15 +6,15 @@
 #include "Misc/Build.h"
 #include "StatsCommon.h"
 
-#ifndef UE_USE_LIGHTWEIGHT_STATS
-#define UE_USE_LIGHTWEIGHT_STATS (!STATS && ENABLE_STATNAMEDEVENTS)
-#endif
-
+// UE_USE_LIGHTWEIGHT_STATS is defined in StatsCommon.h
 #if UE_USE_LIGHTWEIGHT_STATS
 
 #include "AutoRTFM/AutoRTFM.h"
+#include "Hash/Fnv.h"
 #include "Math/Color.h"
+#include "Misc/NotNull.h"
 #include "Stats/HitchTrackingStatScope.h"
+#include "Stats/StatIgnoreList.h"
 
 struct TStatId
 {
@@ -28,6 +28,11 @@ struct TStatId
 	FORCEINLINE constexpr TStatId(const PROFILER_CHAR* InString)
 		: StatString(InString)
 	{
+	}
+
+	FORCEINLINE constexpr const PROFILER_CHAR* GetName() const
+	{
+		return StatString;
 	}
 
 	FORCEINLINE constexpr bool IsValidStat() const
@@ -48,90 +53,119 @@ struct TStatId
 
 namespace UE::Stats::Private
 {
-	// We cannot add members to TStatId as one is stored per uobject which results in a large memory overhead,
-	// so instead we utilze a proxy object internally that can implictly convert back into a TStatId when needed.
-	struct TStatIdProxy
+	struct FCheckedStat : TStatId
 	{
-		TStatId StatId;
-		const PROFILER_CHAR* Group = nullptr;
-		EStatFlags Flags = EStatFlags::None;
-
-		constexpr TStatIdProxy() = default;
-
-		// Allow implicit conversions from nullptr to support conditional scopes
-		constexpr TStatIdProxy(TYPE_OF_NULLPTR)
-		{
-		}
-
-		constexpr explicit TStatIdProxy(const PROFILER_CHAR* InString, const PROFILER_CHAR* InGroup = nullptr, EStatFlags InFlags = EStatFlags::None)
-			: StatId(InString)
-			, Group(InGroup)
-			, Flags(InFlags)
-		{
-		}
-
-		// Allow implicit conversions to TStatId to keep macros like GET_STATID compatible
-		// with code that takes a TStatId.
-		constexpr operator TStatId() const
-		{
-			return StatId;
-		}
+		using TStatId::TStatId;
 	};
-} // namespace UE::Stats::Private
 
-class FScopeCycleCounter
-{
-public:
-	FORCEINLINE FScopeCycleCounter(TStatId InStatId, EStatFlags StatFlags, bool bAlways = false)
-		:
-#if USE_LIGHTWEIGHT_STATS_FOR_HITCH_DETECTION && USE_HITCH_DETECTION
-		StatScope(InStatId.StatString),
-#endif
-
-		bPop(false)
+	template<typename DerivedScopeCounterType, typename StatType = TStatId>
+	class TScopeCycleCounterBase
 	{
-		if (GCycleStatsShouldEmitNamedEvents &&
-			InStatId.IsValidStat() &&
-			(GShouldEmitVerboseNamedEvents || !EnumHasAnyFlags(StatFlags, EStatFlags::Verbose)))
+	public:
+		FORCEINLINE explicit TScopeCycleCounterBase(StatType InStatId)
+#if USE_LIGHTWEIGHT_STATS_FOR_HITCH_DETECTION && USE_HITCH_DETECTION
+			: StatScope(InStatId.GetName())
+#endif
 		{
+			if (DerivedScopeCounterType::CanEmitStat(InStatId))
+			{
+				UE_AUTORTFM_OPEN_NO_VALIDATION
+				{
+					DerivedScopeCounterType::BeginNamedEvent(InStatId.GetName());
+					bPop = true;
+				};
+				AutoRTFM::PushOnAbortHandler(this, []() { FPlatformMisc::EndNamedEvent(); });
+			}
+		}
+
+		FORCEINLINE ~TScopeCycleCounterBase()
+		{
+			AutoRTFM::PopOnAbortHandler(this);
+
 			// Memory validation disabled as this is hot code.
 			UE_AUTORTFM_OPEN_NO_VALIDATION
 			{
-				bPop = true;
-				FPlatformMisc::BeginNamedEvent(FColor(0), InStatId.StatString);
+				if (bPop)
+				{
+					FPlatformMisc::EndNamedEvent();
+				}
 			};
-			AutoRTFM::PushOnAbortHandler(this, []() { FPlatformMisc::EndNamedEvent(); });
 		}
+
+		FORCEINLINE static bool CanEmitStat(const TStatId& Stat)
+		{
+			return Stat.IsValidStat() && GCycleStatsShouldEmitNamedEvents > 0;
+		}
+
+	private:
+#if USE_LIGHTWEIGHT_STATS_FOR_HITCH_DETECTION && USE_HITCH_DETECTION
+		UE::Stats::FHitchTrackingStatScope StatScope;
+#endif
+		bool bPop = false;
+	};
+
+	/**
+	 * Scope counter for stat names with static storage.
+	 */
+	template<typename StatIdType>
+	class FScopeCycleCounterStatic : TScopeCycleCounterBase<FScopeCycleCounterStatic<StatIdType>, StatIdType>
+	{
+		using Base = TScopeCycleCounterBase<FScopeCycleCounterStatic<StatIdType>, StatIdType>;
+	public:
+		using Base::CanEmitStat;
+
+		FORCEINLINE constexpr explicit FScopeCycleCounterStatic(StatIdType InStatId)
+			: Base(InStatId)
+		{
+		}
+
+		FORCEINLINE static constexpr bool CanEmitStat(const FCheckedStat& Stat)
+		{
+			// If we were given a FCheckedStat it means it's gone through GetIfStatEnabled so
+			// GCycleStatsShouldEmitNamedEvents has already been checked.
+			return Stat.IsValidStat();
+		}
+
+		FORCEINLINE static void BeginNamedEvent(TNotNull<const PROFILER_CHAR* const> StatName)
+		{
+#if PLATFORM_IMPLEMENTS_BeginNamedEventStatic
+			FPlatformMisc::BeginNamedEventStatic(FColor(0), StatName);
+#else
+			FPlatformMisc::BeginNamedEvent(FColor(0), StatName);
+#endif
+		}
+	};
+
+} // namespace UE::Stats::Private
+
+// ----------------------------------------------------------------
+// FScopeCycleCounter
+// ----------------------------------------------------------------
+
+// Scope counter for stat names with dynamic storage.
+class FScopeCycleCounter : private UE::Stats::Private::TScopeCycleCounterBase<FScopeCycleCounter>
+{
+	using Base = UE::Stats::Private::TScopeCycleCounterBase<FScopeCycleCounter>;
+
+public:
+	using Base::CanEmitStat;
+
+	// NOTE: this signature must match the other FScopeCycleCounter implementations
+	FORCEINLINE FScopeCycleCounter(TStatId InStatId, EStatFlags, bool bAlways = false)
+		: Base(InStatId)
+	{
 	}
 
+	// NOTE: this signature must match the other FScopeCycleCounter implementations
 	FORCEINLINE FScopeCycleCounter(TStatId InStatId, bool bAlways = false)
 		: FScopeCycleCounter(InStatId, EStatFlags::None, bAlways)
 	{
 	}
 
-	FORCEINLINE explicit FScopeCycleCounter(const UE::Stats::Private::TStatIdProxy& InStatIdProxy)
-		: FScopeCycleCounter(InStatIdProxy.StatId, InStatIdProxy.Flags, false)
+	FORCEINLINE static void BeginNamedEvent(TNotNull<const PROFILER_CHAR* const> StatName)
 	{
+		FPlatformMisc::BeginNamedEvent(FColor(0), StatName);
 	}
-
-	FORCEINLINE ~FScopeCycleCounter()
-	{
-		AutoRTFM::PopOnAbortHandler(this);
-
-		// Memory validation disabled as this is hot code.
-		UE_AUTORTFM_OPEN_NO_VALIDATION
-		{
-			if (bPop)
-			{
-				FPlatformMisc::EndNamedEvent();
-			}
-		};
-	}
-private:
-#if USE_LIGHTWEIGHT_STATS_FOR_HITCH_DETECTION && USE_HITCH_DETECTION
-	UE::Stats::FHitchTrackingStatScope StatScope;
-#endif
-	bool bPop;
 };
 
 // ----------------------------------------------------------------
@@ -139,10 +173,34 @@ private:
 // ----------------------------------------------------------------
 namespace UE::Stats::Private
 {
+	// ----------------------------------------------------------------
+	// Stat/Group Getter Helpers
+	// ----------------------------------------------------------------
+	
+	// Fallback group data for groups that don't have a custom group struct defined.
+	struct FDefaultGroupData
+	{
+		static constexpr const PROFILER_CHAR* GetName()
+		{
+			return nullptr;
+		}
+		static constexpr uint32 GetNameHash()
+		{
+			return 0;
+		}
+		// Note: matches spelling of implementation when STATS is 1.
+		static constexpr bool IsCompileTimeEnable()
+		{
+			return true;
+		}
+	};
+
 	// Fallback stat data for StatId's that don't have a custom stat struct defined.
 	struct FDefaultStatData
 	{
-		static constexpr const PROFILER_CHAR* GetGroup()
+		using TGroup = FDefaultGroupData;
+
+		static constexpr const PROFILER_CHAR* GetName()
 		{
 			return nullptr;
 		}
@@ -189,16 +247,85 @@ namespace UE::Stats::Private
 	template<typename AllowDefaultStatToken>
 	constexpr bool AllowDefaultForStat = TAllowDefaultStatHelper<AllowDefaultStatToken>::Value;
 
-	template<typename StatDataType>
-	constexpr TStatIdProxy MakeStatId(const PROFILER_CHAR* StatName)
+	template<typename GroupDataType, typename = void>
+	struct TGroupDataHelper
 	{
-		return TStatIdProxy(StatName, StatDataType::GetGroup(), StatDataType::GetFlags());
+		using Type = FDefaultGroupData;
+	};
+	template<typename GroupDataType>
+	struct TGroupDataHelper<GroupDataType, std::void_t<decltype(sizeof(GroupDataType))>>
+	{
+		using Type = GroupDataType;
+	};
+
+	// Helper defined as either the custom group data struct if it's defined, or the default (FDefaultGroupData).
+	template<typename GroupDataType>
+	using TGroupDataType = typename TGroupDataHelper<GroupDataType>::Type;
+
+	// Tests if this stat can be emitted
+	template<typename StatDataType = FDefaultStatData, typename GroupDataType = typename StatDataType::TGroup>
+	inline bool IsStatEnabled(uint32 StatNameHash, uint32 GroupNameHash = 0)
+	{
+		if constexpr (!GroupDataType::IsCompileTimeEnable())
+		{
+			return false;
+		}
+
+		if constexpr (EnumHasAnyFlags(StatDataType::GetFlags(), EStatFlags::Verbose))
+		{
+			if (!GShouldEmitVerboseNamedEvents)
+			{
+				return false;
+			}
+		}
+
+#if UE_STATS_ALLOW_PER_THREAD_IGNORELIST
+		const uint32 GroupHash = GroupNameHash != 0 ? GroupNameHash : GroupDataType::GetNameHash();
+		if (UE::Stats::IsStatOrGroupIgnoredOnCurrentThread(StatNameHash, GroupHash))
+		{
+			return false;
+		}
+#endif // UE_STATS_ALLOW_PER_THREAD_IGNORELIST
+		return true;
+	}
+
+	/**
+	 * Returns a valid TStatId if we can emit it.
+	 * 
+	 * StatNameHash and GroupNameHash must be calculated at compile time to avoid a very large overhead.
+	 * GroupNameHash can be 0 if the stat has no group or the group is default.
+	 * Both of these values will be 0 if UE_STATS_ALLOW_PER_THREAD_IGNORELIST is 0.
+	 */
+	template<typename StatDataType = FDefaultStatData, typename GroupDataType = typename StatDataType::TGroup>
+	FORCEINLINE FCheckedStat GetStatIfEnabled(TNotNull<const PROFILER_CHAR*> StatName, uint32 StatNameHash, uint32 GroupNameHash = 0)
+	{
+		// We're testing if named events are enabled here as it's cheaper than some of the checks in IsStatEnabled.
+		if (GCycleStatsShouldEmitNamedEvents > 0 &&
+			IsStatEnabled<StatDataType, GroupDataType>(StatNameHash, GroupNameHash))
+		{
+			return FCheckedStat{ StatName };
+		}
+		return FCheckedStat{};
+	}
+
+	/* Returns a valid TStatId if the condition is true and we can emit it. */
+	template<typename StatDataType = FDefaultStatData, typename GroupDataType = typename StatDataType::TGroup>
+	FORCEINLINE FCheckedStat GetStatIfEnabled(TNotNull<const PROFILER_CHAR*> StatName, bool bCondition, uint32 StatNameHash, uint32 GroupNameHash = 0)
+	{
+		if (bCondition)
+		{
+			return GetStatIfEnabled<StatDataType, GroupDataType>(StatName, StatNameHash, GroupNameHash);
+		}
+		return FCheckedStat{};
 	}
 } // namespace UE::Stats::Private
 
 // ----------------------------------------------------------------
 // Helper Macros
 // ----------------------------------------------------------------
+
+#define UE_INTERNAL_GET_STATGROUP_TYPE(GroupId)\
+	UE::Stats::Private::TGroupDataType<struct FStatGroup_##GroupId>
 
 // Specifies that a custom FStat struct doesn't need to be defined for this stat and we can fallback to the default.
 // This is for internal use only currently.
@@ -220,6 +347,20 @@ namespace UE::Stats::Private
 
 #define UE_IS_STAT_VERBOSE_ALLOW_DEFAULT(Stat)\
 	EnumHasAnyFlags(UE_INTERNAL_GET_STATDATA_ALLOW_DEFAULT(Stat)::GetFlags(), EStatFlags::Verbose)
+
+// Getters
+#define UE_INTERNAL_GET_STAT_IF_ENABLED(Stat)\
+	UE::Stats::Private::GetStatIfEnabled<UE_INTERNAL_GET_STATDATA(Stat)>(ANSI_TO_PROFILING(#Stat), UE_STATS_HASH_NAME(Stat))
+
+#define UE_INTERNAL_GET_STAT_IF_ENABLED_COND(Stat, Cond)\
+	UE::Stats::Private::GetStatIfEnabled<UE_INTERNAL_GET_STATDATA(Stat)>(ANSI_TO_PROFILING(#Stat), (Cond), UE_STATS_HASH_NAME(Stat))
+
+#define UE_INTERNAL_GET_QUICK_STAT_IF_ENABLED(Stat)\
+	UE::Stats::Private::GetStatIfEnabled<UE_INTERNAL_GET_STATDATA_ALLOW_DEFAULT(Stat)>(ANSI_TO_PROFILING(#Stat), UE_STATS_HASH_NAME(Stat))
+
+#define UE_INTERNAL_GET_QUICK_STAT_WITH_GROUP_IF_ENABLED(Stat, Group)\
+	UE::Stats::Private::GetStatIfEnabled<UE_INTERNAL_GET_STATDATA_ALLOW_DEFAULT(Stat), UE_INTERNAL_GET_STATGROUP_TYPE(Group)>(ANSI_TO_PROFILING(#Stat), UE_STATS_HASH_NAME(Stat), UE_STATS_HASH_NAME(Group))
+
 
 #elif !STATS // UE_USE_LIGHTWEIGHT_STATS
 

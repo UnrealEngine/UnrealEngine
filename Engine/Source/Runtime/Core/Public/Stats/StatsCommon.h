@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "Misc/Build.h"
 #include "Misc/EnumClassFlags.h"
 
 #define FORCEINLINE_STATS FORCEINLINE
@@ -11,6 +12,10 @@
 
 #if !defined(STATS)
 #error "STATS must be defined as either zero or one."
+#endif
+
+#ifndef UE_USE_LIGHTWEIGHT_STATS
+#define UE_USE_LIGHTWEIGHT_STATS (!STATS && ENABLE_STATNAMEDEVENTS)
 #endif
 
 #if	PLATFORM_USES_ANSI_STRING_FOR_EXTERNAL_PROFILING
