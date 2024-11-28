@@ -11,6 +11,7 @@
 #include "Logging/LogVerbosity.h"
 #include "Misc/AssertionMacros.h"
 #include "TransactionInlines.h"
+#include "HitSet.h"
 #include "Utils.h"
 
 #include <cstddef>
@@ -57,7 +58,6 @@ void FTransaction::Reset()
 	HitSet.Reset();
 	NewMemoryTracker.Reset();
 	WriteLog.Reset();
-	WriteLogBumpAllocator.Reset();
 	CurrentMemoryValidationLevel = EMemoryValidationLevel::Disabled;
 
 	// Reset to the initial state.
@@ -101,7 +101,7 @@ void FTransaction::AbortWithoutThrowing(EAbortWithoutThrowingFlush State)
 
     // Call the destructors of all the OnCommit functors before undoing the transactional memory and
     // calling the OnAbort callbacks. This is important as the callback functions may have captured
-    // variables that are depending on the allocated memory. 
+    // variables that are depending on the allocated memory.
     CommitTasks.Reset();
 
     Undo();
@@ -173,32 +173,27 @@ void FTransaction::Undo()
 	int Num = WriteLog.Num();
 	for(auto Iter = WriteLog.rbegin(); Iter != WriteLog.rend(); ++Iter)
     {
-		FWriteLogEntry& Entry = *Iter;
-		void* const Original = Entry.GetOriginal();
-
+		FWriteLogEntry Entry = *Iter;
         // No write records should be within the transaction's stack range.
-        ensure(!IsOnStack(Original));
-
-		const size_t Size = Entry.GetSize();
-        void* const Copy = Entry.GetCopy();
+        ensure(!IsOnStack(Entry.LogicalAddress));
 
 		if (UE_LOG_ACTIVE(LogAutoRTFM, Verbose))
 		{
 			TStringBuilder<1024> Builder;
 
-			Builder.Appendf(TEXT("%4d [UNDO] %p %4llu : [ "), Num - VerboseCounter - 1, Original, Size);
+			Builder.Appendf(TEXT("%4d [UNDO] %p %4llu : [ "), Num - VerboseCounter - 1, Entry.LogicalAddress, Entry.Size);
 
-			unsigned char* Current = (unsigned char*)Original;
-			unsigned char* Old = (unsigned char*)Copy;
+			std::byte* Current = Entry.LogicalAddress;
+			std::byte* Old = Entry.Data;
 
-			for (size_t i = 0; i < Size; i++)
+			for (size_t i = 0; i < Entry.Size; i++)
 			{
 				Builder.Appendf(TEXT("%02X "), Current[i]);
 			}
 
 			Builder << TEXT("] -> [ ");
 
-			for (size_t i = 0; i < Size; i++)
+			for (size_t i = 0; i < Entry.Size; i++)
 			{
 				Builder.Appendf(TEXT("%02X "), Old[i]);
 			}
@@ -208,7 +203,7 @@ void FTransaction::Undo()
 			UE_LOG(LogAutoRTFM, Verbose, TEXT("%s"), Builder.ToString());
 		}
 
-        memcpy(Original, Copy, Size);
+        memcpy(Entry.LogicalAddress, Entry.Data, Entry.Size);
 
 		VerboseCounter++;
     }
@@ -223,18 +218,19 @@ void FTransaction::CommitNested()
 	// We need to pass our write log to our parent transaction, but with care!
 	// We need to discard any writes if the memory location is on the parent
 	// transaction's stack range.
-	for (FWriteLogEntry& Write : WriteLog)
+	for (FWriteLogEntry Write : WriteLog)
 	{
-		if (Parent->IsOnStack(Write.GetOriginal()))
+		if (Parent->IsOnStack(Write.LogicalAddress))
 		{
 			continue;
 		}
 
-		if (Write.GetSize() <= FHitSet::MaxSize)
+		if (Write.Size <= FHitSet::MaxSize)
 		{
-			FHitSet::Key HitSetEntry(Write.GetOriginal());
-			HitSetEntry.TopTag().Size = static_cast<uint16_t>(Write.GetSize());
-			HitSetEntry.TopTag().bNoMemoryValidation = Write.IgnoreForValidation();
+			FHitSetEntry HitSetEntry{};
+			HitSetEntry.Address = reinterpret_cast<uintptr_t>(Write.LogicalAddress);
+			HitSetEntry.Size = static_cast<uint16_t>(Write.Size);
+			HitSetEntry.bNoMemoryValidation = Write.bNoMemoryValidation;
 
 			if (Parent->HitSet.FindOrTryInsert(HitSetEntry))
 			{
@@ -243,10 +239,14 @@ void FTransaction::CommitNested()
 		}
 
 		Parent->WriteLog.Push(Write);
+
+		FHitSetEntry Entry{};
+		Entry.Address = reinterpret_cast<uintptr_t>(Write.LogicalAddress);
+		Entry.Size = static_cast<uint16_t>(Write.Size);
+		Entry.bNoMemoryValidation = Write.bNoMemoryValidation;
+
+		Parent->HitSet.FindOrTryInsert(Entry);
 	}
-
-
-    Parent->WriteLogBumpAllocator.Merge(MoveTemp(WriteLogBumpAllocator));
 
 	// For all the deferred calls to `PopOnCommitHandler` that we couldn't
 	// process (because our transaction nest didn't `PushOnCommitHandler`)
@@ -300,12 +300,12 @@ bool FTransaction::AttemptToCommitOuterNest()
 	UE_LOG(LogAutoRTFM, Verbose, TEXT("Running commit tasks..."));
 
     AbortTasks.Reset();
-	
+
 	CommitTasks.DeleteKeyedIf([&](const void* const Key) { return this->IsOnStack(Key); });
 
     CommitTasks.ForEachForward([] (TFunction<void()>& Task)
     { 
-        Task(); 
+        Task();
         Task.Reset();
     });
 
@@ -511,26 +511,23 @@ FTransaction::TWriteHash FTransaction::CalculateNestedWriteHash(size_t NumWriteE
 		}
 
 		const FWriteLogEntry& Entry = *Iter;
-		if (UNLIKELY(Entry.IgnoreForValidation()))
+		if (UNLIKELY(Entry.bNoMemoryValidation))
 		{
 			continue; // Next write
 		}
 
-		const uint8* Original = reinterpret_cast<const uint8*>(Entry.GetOriginal());
-		const size_t Size = Entry.GetSize();
-		if (Size > sizeof(FSmallValue))
+		if (Entry.Size > sizeof(FSmallValue))
 		{
-			Hasher.Update(Original, Size);
-			continue; // Next write
+			Hasher.Update(Entry.LogicalAddress, Entry.Size);
 		}
 
-		const uintptr_t Address = reinterpret_cast<uintptr_t>(Original);
-		switch (Size)
+		const uintptr_t Address = reinterpret_cast<uintptr_t>(Entry.LogicalAddress);
+		switch (Entry.Size)
 		{
 			case 8:
 				if (LIKELY((Address & 7) == 0))
 				{
-					uint64 Load = *reinterpret_cast<uint64 const*>(Original);
+					uint64 Load = *reinterpret_cast<uint64 const*>(Entry.LogicalAddress);
 					SmallValue = (SmallValue * 31) ^ static_cast<FSmallValue>(Load);
 				}
 				break;
@@ -538,7 +535,7 @@ FTransaction::TWriteHash FTransaction::CalculateNestedWriteHash(size_t NumWriteE
 			case 4:
 				if (LIKELY((Address & 3) == 0))
 				{
-					uint32 Load = *reinterpret_cast<uint32 const*>(Original);
+					uint32 Load = *reinterpret_cast<uint32 const*>(Entry.LogicalAddress);
 					SmallValue = (SmallValue * 31) ^ static_cast<FSmallValue>(Load);
 				}
 				break;
@@ -546,20 +543,20 @@ FTransaction::TWriteHash FTransaction::CalculateNestedWriteHash(size_t NumWriteE
 			case 2:
 				if (LIKELY((Address & 1) == 0))
 				{
-					uint16 Load = *reinterpret_cast<uint16 const*>(Original);
+					uint16 Load = *reinterpret_cast<uint16 const*>(Entry.LogicalAddress);
 					SmallValue = (SmallValue * 31) ^ static_cast<FSmallValue>(Load);
 				}
 				break;
 
 			case 1:
-				SmallValue = (SmallValue * 31) ^ static_cast<FSmallValue>(Original[0]);
+				SmallValue = (SmallValue * 31) ^ static_cast<FSmallValue>(Entry.LogicalAddress[0]);
 				break;
 
 			default:
 				// Unaligned / non-POT write.
-				for (size_t I = 0; I < Size; I++)
+				for (size_t I = 0; I < Entry.Size; I++)
 				{
-					SmallValue = (SmallValue * 31) ^ static_cast<FSmallValue>(Original[I]);
+					SmallValue = (SmallValue * 31) ^ static_cast<FSmallValue>(Entry.LogicalAddress[I]);
 				}
 				break;
 		}

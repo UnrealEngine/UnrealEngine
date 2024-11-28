@@ -3,8 +3,8 @@
 #pragma once
 
 #include "Context.h"
-#include "MemoryLocation.h"
 #include "ScopedGuard.h"
+#include "HitSet.h"
 #include "Transaction.h"
 
 #include "HAL/Platform.h"
@@ -33,7 +33,7 @@ namespace AutoRTFM
 {
 
 UE_AUTORTFM_FORCEINLINE bool FTransaction::IsOnStack(const void* LogicalAddress) const
-{ 
+{
     if (StackRange.Contains(LogicalAddress))
     {
         return true;
@@ -72,7 +72,7 @@ UE_AUTORTFM_FORCEINLINE bool FTransaction::ShouldRecordWrite(void* LogicalAddres
     // scope that encompasses the transaction. Instead a non-scoped transaction
     // is started with a call to StartTransaction() and ended with a call to
     // either AbortTransaction() or CommitTransaction(). Unlike a
-    // scoped transaction, there's no precise stack range for a non-scoped 
+    // scoped transaction, there's no precise stack range for a non-scoped
     // transaction, as the scope can freely grow or shrink between the calls to
     // [Start|Abort|Commit]Transaction() and any recorded writes. The only
     // guarantee we have is that a non-scoped transaction cannot shrink past the
@@ -88,57 +88,45 @@ UE_AUTORTFM_FORCEINLINE bool FTransaction::ShouldRecordWrite(void* LogicalAddres
     // ignored (they have the same constrained visibility as stack variables in
     // a scoped transaction).
 
-    // Hitting this assert? 
-    // Consider moving the variable being written to an inner scoped 
-    // transaction, or move the variable outside of the nearest parent 
+    // Hitting this assert?
+    // Consider moving the variable being written to an inner scoped
+    // transaction, or move the variable outside of the nearest parent
     // scoped-transaction.
-    ASSERT(bIsStackScoped || LogicalAddress < FContext::Get()->GetClosedStackAddress()); 
+    ASSERT(bIsStackScoped || LogicalAddress < FContext::Get()->GetClosedStackAddress());
 
     return false;
 }
 
-AUTORTFM_NO_ASAN UE_AUTORTFM_FORCEINLINE
-void FTransaction::RecordWriteMaxPageSized(void* LogicalAddress, size_t Size, bool bNoMemoryValidation)
-{
-    void* CopyAddress = WriteLogBumpAllocator.Allocate(Size);
-    memcpy(CopyAddress, LogicalAddress, Size);
-
-    FMemoryLocation OriginalAndFlags(LogicalAddress);
-    FMemoryLocationTag& Tag = OriginalAndFlags.TopTag();
-    Tag.bNoMemoryValidation = bNoMemoryValidation;
-    Tag.Size = static_cast<uint16_t>(Size);
-    WriteLog.Push(FWriteLogEntry(OriginalAndFlags, CopyAddress));
-}
 
 AUTORTFM_NO_ASAN UE_AUTORTFM_FORCEINLINE
 void FTransaction::RecordWrite(void* LogicalAddress, size_t Size, bool bNoMemoryValidation /* = false */)
 {
-    if (UNLIKELY(0 == Size))
-    {
-        return;
-    }
+	if (UNLIKELY(0 == Size))
+	{
+		return;
+	}
 
-    if (!ShouldRecordWrite(LogicalAddress))
-    {
-        Stats.Collect<EStatsKind::HitSetSkippedBecauseOfStackLocalMemory>();
-        return;
-    }
+	if (!ShouldRecordWrite(LogicalAddress))
+	{
+		Stats.Collect<EStatsKind::HitSetSkippedBecauseOfStackLocalMemory>();
+		return;
+	}
 
-    if (Size <= FHitSet::MaxSize)
-    {
-        FMemoryLocation Key(LogicalAddress);
-        FMemoryLocationTag& Tag = Key.TopTag();
-        Tag.bNoMemoryValidation = bNoMemoryValidation;
-        Tag.Size = static_cast<uint16_t>(Size);
+	if (Size <= FHitSet::MaxSize)
+	{
+		FHitSetEntry HitSetEntry{};
+		HitSetEntry.Address = reinterpret_cast<uintptr_t>(LogicalAddress);
+		HitSetEntry.Size = static_cast<uint16_t>(Size);
+		HitSetEntry.bNoMemoryValidation = bNoMemoryValidation;
 
-        if (HitSet.FindOrTryInsert(Key))
-        {
-            Stats.Collect<EStatsKind::HitSetHit>();
-            return;
-        }
-    
-        Stats.Collect<EStatsKind::HitSetMiss>();
-    }
+		if (HitSet.FindOrTryInsert(HitSetEntry))
+		{
+			Stats.Collect<EStatsKind::HitSetHit>();
+			return;
+		}
+
+		Stats.Collect<EStatsKind::HitSetMiss>();
+	}
 
 	if (NewMemoryTracker.Contains(LogicalAddress, Size))
 	{
@@ -148,17 +136,23 @@ void FTransaction::RecordWrite(void* LogicalAddress, size_t Size, bool bNoMemory
 
 	Stats.Collect<EStatsKind::NewMemoryTrackerMiss>();
 
-    uint8_t* const Address = reinterpret_cast<uint8_t*>(LogicalAddress);
-
-    size_t I = 0;
-
-    for (; (I + FWriteLogBumpAllocator::MaxSize) < Size; I += FWriteLogBumpAllocator::MaxSize)
-    {
-        RecordWriteMaxPageSized(Address + I, FWriteLogBumpAllocator::MaxSize, bNoMemoryValidation);
-    }
-
-    // Remainder at the end of the memcpy.
-    RecordWriteMaxPageSized(Address + I, Size - I, bNoMemoryValidation);
+	FWriteLogEntry WriteLogEntry{};
+	WriteLogEntry.LogicalAddress = static_cast<std::byte*>(LogicalAddress);
+	WriteLogEntry.Data = static_cast<std::byte*>(LogicalAddress);
+	WriteLogEntry.bNoMemoryValidation = bNoMemoryValidation;
+	if (UNLIKELY(Size > FWriteLogEntry::MaxSize))
+	{
+		WriteLogEntry.Size = FWriteLogEntry::MaxSize;
+		while (Size > FWriteLogEntry::MaxSize)
+		{
+			WriteLog.Push(WriteLogEntry);
+			WriteLogEntry.LogicalAddress += FWriteLogEntry::MaxSize;
+			WriteLogEntry.Data += FWriteLogEntry::MaxSize;
+			Size -= FWriteLogEntry::MaxSize;
+		}
+	}
+	WriteLogEntry.Size = Size;
+	WriteLog.Push(WriteLogEntry);
 }
 
 template<unsigned SIZE> AUTORTFM_NO_ASAN UE_AUTORTFM_FORCEINLINE void FTransaction::RecordWrite(void* LogicalAddress)
@@ -171,10 +165,11 @@ template<unsigned SIZE> AUTORTFM_NO_ASAN UE_AUTORTFM_FORCEINLINE void FTransacti
         return;
     }
 
-    FMemoryLocation Key(LogicalAddress);
-    Key.TopTag().Size = static_cast<uint16_t>(SIZE);
+    FHitSetEntry Entry{};
+    Entry.Address = reinterpret_cast<uintptr_t>(LogicalAddress);
+    Entry.Size = static_cast<uint16_t>(SIZE);
 
-	switch (HitSet.FindOrTryInsertNoResize(Key))
+	switch (HitSet.FindOrTryInsertNoResize(Entry))
 	{
 	case FHitSet::EInsertResult::Exists:
 		Stats.Collect<EStatsKind::HitSetHit>();
@@ -188,10 +183,11 @@ template<unsigned SIZE> AUTORTFM_NO_ASAN UE_AUTORTFM_FORCEINLINE void FTransacti
 
 template<unsigned SIZE> AUTORTFM_NO_ASAN FORCENOINLINE void FTransaction::RecordWriteNotInsertedSlow(void* LogicalAddress)
 {
-	FMemoryLocation Key(LogicalAddress);
-	Key.TopTag().Size = static_cast<uint16_t>(SIZE);
+    FHitSetEntry Entry{};
+    Entry.Address = reinterpret_cast<uintptr_t>(LogicalAddress);
+    Entry.Size = static_cast<uint16_t>(SIZE);
 
-	if (HitSet.FindOrTryInsert(Key))
+	if (HitSet.FindOrTryInsert(Entry))
 	{
 		Stats.Collect<EStatsKind::HitSetHit>();
 		return;
@@ -212,7 +208,12 @@ template<unsigned SIZE> AUTORTFM_NO_ASAN FORCENOINLINE void FTransaction::Record
 
 	Stats.Collect<EStatsKind::NewMemoryTrackerMiss>();
 
-	WriteLog.Push(FWriteLogEntry::CreateSmall<SIZE>(LogicalAddress));
+	FWriteLogEntry WriteLogEntry{};
+	WriteLogEntry.LogicalAddress = static_cast<std::byte*>(LogicalAddress);
+	WriteLogEntry.Data = static_cast<std::byte*>(LogicalAddress);
+	WriteLogEntry.Size = SIZE;
+
+	WriteLog.Push(WriteLogEntry);
 }
 
 UE_AUTORTFM_FORCEINLINE void FTransaction::DidAllocate(void* LogicalAddress, const size_t Size)
@@ -313,8 +314,8 @@ UE_AUTORTFM_FORCEINLINE void FTransaction::CollectStats() const
     Stats.Collect<EStatsKind::AverageWriteLogEntries>(WriteLog.Num());
     Stats.Collect<EStatsKind::MaximumWriteLogEntries>(WriteLog.Num());
 
-    Stats.Collect<EStatsKind::AverageWriteLogBytes>(WriteLogBumpAllocator.StatTotalSize);
-    Stats.Collect<EStatsKind::MaximumWriteLogBytes>(WriteLogBumpAllocator.StatTotalSize);
+    Stats.Collect<EStatsKind::AverageWriteLogBytes>(WriteLog.TotalSize());
+    Stats.Collect<EStatsKind::MaximumWriteLogBytes>(WriteLog.TotalSize());
 
     Stats.Collect<EStatsKind::AverageCommitTasks>(CommitTasks.Num());
     Stats.Collect<EStatsKind::MaximumCommitTasks>(CommitTasks.Num());

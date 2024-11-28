@@ -2,16 +2,34 @@
 
 #pragma once
 
-#include "MemoryLocation.h"
 #include "Utils.h"
+#include <cstdint>
 
 namespace AutoRTFM
 {
+	struct FHitSetEntry
+	{
+		// The address of the write.
+		uintptr_t Address : 48;
+		// Size of the write.
+		uintptr_t Size : 15;
+		// If set, then the write shouldn't be considered by the memory validator.
+		uintptr_t bNoMemoryValidation : 1;
+		
+		UE_AUTORTFM_FORCEINLINE uintptr_t Payload() const
+		{
+			// Note: Clang optimizes this away to a reinterpret cast.
+			uintptr_t Result;
+			memcpy(&Result, this, sizeof(Result));
+			return Result;
+		}
+	};
+
+	static_assert(sizeof(FHitSetEntry) == sizeof(uintptr_t));
+	
 	class FHitSet final
 	{
 	public:
-		using Key = FMemoryLocation;
-
 		// Maximum size in bytes for a hit-set write record.
 		// The cutoff here is arbitrarily any number less than UINT16_MAX, but its a
 		// weigh up what a good size is. Because the hitset doesn't detect when you
@@ -30,9 +48,9 @@ namespace AutoRTFM
 		static constexpr uint64_t InitialCapacity = static_cast<uint64_t>(1) << LogInitialCapacity;
 
 		// TODO: Revisit a good max capacity for the hitset.
-		static constexpr uint64_t MaxCapacity = (128 * 1024 * 1024) / sizeof(Key);
-
+		static constexpr uint64_t MaxCapacity = (128 * 1024 * 1024) / sizeof(FHitSetEntry);
 	public:
+
 		~FHitSet()
 		{
 			Reset();
@@ -47,19 +65,19 @@ namespace AutoRTFM
 
 		// Insert something in the HitSet, returning whether the key already
 		// exists, it was inserted, or not.
-		UE_AUTORTFM_FORCEINLINE EInsertResult FindOrTryInsertNoResize(Key K)
+		UE_AUTORTFM_FORCEINLINE EInsertResult FindOrTryInsertNoResize(FHitSetEntry Entry)
 		{
-			return InsertNoResize(K.GetPayload());
+			return InsertNoResize(Entry.Payload());
 		}
 
 		// Insert something in the HitSet, returning true if we found the key.
 		// If false is returned, we could have inserted or not - depending on
 		// whether the HitSet has reached its max capacity.
-		UE_AUTORTFM_FORCEINLINE bool FindOrTryInsert(Key K)
+		UE_AUTORTFM_FORCEINLINE bool FindOrTryInsert(FHitSetEntry Entry)
 		{
 			while (true)
 			{
-				switch (InsertNoResize(K.GetPayload()))
+				switch (InsertNoResize(Entry.Payload()))
 				{
 				default:
 					AutoRTFM::InternalUnreachable();

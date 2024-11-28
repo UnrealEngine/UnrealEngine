@@ -12,7 +12,6 @@
 #include "Stats.h"
 #include "TaskArray.h"
 #include "WriteLog.h"
-#include "WriteLogBumpAllocator.h"
 
 namespace AutoRTFM
 {
@@ -119,7 +118,6 @@ public:
 
     // Record that a write is about to occur at the given LogicalAddress of Size bytes.
     void RecordWrite(void* LogicalAddress, size_t Size, bool bNoMemoryValidation = false);
-    void RecordWriteMaxPageSized(void* LogicalAddress, size_t Size, bool bNoMemoryValidation);
     template<unsigned SIZE> void RecordWrite(void* LogicalAddress);
 	template<unsigned SIZE> void RecordWriteInsertedSlow(void* LogicalAddress);
 	template<unsigned SIZE> void RecordWriteNotInsertedSlow(void* LogicalAddress);
@@ -219,7 +217,6 @@ private:
     FHitSet HitSet;
     FIntervalTree NewMemoryTracker;
     FWriteLog WriteLog;
-    FWriteLogBumpAllocator WriteLogBumpAllocator;
     TStatStorage<uint64_t> StatDepth = 1;
     TWriteHash RecordedWriteHash = 0;
     size_t NumWriteLogsHashed = 0;
