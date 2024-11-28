@@ -247,33 +247,8 @@ private:
 
 		// Inherited from FRunnable
 		uint32 Run() override;
-		struct FMessage
-		{
-			enum class EType
-			{
-				Nop,
-				Open,
-				Load,
-				Update,
-				Terminate
-			};
-			struct FParamOpen
-			{
-				FString Filename;
-				TSharedPtr<FSharedPlayParams, ESPMode::ThreadSafe> SharedPlayParams;
-			};
-			struct FParamNull
-			{
-			};
 
-			EType Type = EType::Nop;
-			TVariant<FParamOpen, FParamNull> Param;
-		};
-		void SendThreadMessage(FMessage&& InMessage)
-		{
-			Messages.Enqueue(MoveTemp(InMessage));
-			MessageSignal.Signal();
-		}
+		// Thread start/stop
 		void StartThread(const FString& InFilename, const TSharedPtr<FSharedPlayParams, ESPMode::ThreadSafe>& InSharedPlayParams);
 		void StopThread();
 
@@ -284,17 +259,11 @@ private:
 		// Called by the decoder
 		FMP4SamplePtr GetSample(FMP4TrackSampleBufferPtr InFromBuffer, const FTrackIterator& InAtIterator, int32 InWaitMicroseconds);
 	private:
-		const FConfig& Config;
-		int32 LoaderTypeIndex;
-
-		FRunnableThread* Thread = nullptr;
-		FMediaEvent MessageSignal;
-		TQueue<FMessage, EQueueMode::Mpsc> Messages;
-
-		TSharedPtr<FSharedPlayParams, ESPMode::ThreadSafe> SharedPlayParams;
-		TSharedPtr<Electra::IFileDataReader, ESPMode::ThreadSafe> Reader;
-		FString LastErrorMessage;
-
+		struct FOpenRequest
+		{
+			FString Filename;
+			TSharedPtr<FSharedPlayParams, ESPMode::ThreadSafe> SharedPlayParams;
+		};
 		struct FLoadRequest
 		{
 			void Empty()
@@ -308,7 +277,19 @@ private:
 			FTrackIterator UpdateAtIterator;
 		};
 
+		const FConfig& Config;
+		int32 LoaderTypeIndex;
+
+		FRunnableThread* Thread = nullptr;
+		FMediaEvent WorkSignal;
+		volatile bool bTerminateThread = false;
+
+		TSharedPtr<FSharedPlayParams, ESPMode::ThreadSafe> SharedPlayParams;
+		TSharedPtr<Electra::IFileDataReader, ESPMode::ThreadSafe> Reader;
+		FString LastErrorMessage;
+
 		FCriticalSection LoadRequestLock;
+		FOpenRequest OpenRequest;
 		FLoadRequest PendingLoadRequest;
 		FLoadRequest ActiveLoadRequest;
 		FCriticalSection TimeRangeLock;
