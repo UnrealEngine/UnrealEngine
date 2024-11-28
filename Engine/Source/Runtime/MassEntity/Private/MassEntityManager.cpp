@@ -192,12 +192,12 @@ void FMassEntityManager::AddReferencedObjects(FReferenceCollector& Collector)
 		return;
 	}
 
-	for (FConstSharedStruct& Struct : ConstSharedFragments)
+	for (FConstSharedStruct& Struct : ConstSharedFragmentsContainer.GetAllInstances())
 	{
 		Struct.AddStructReferencedObjects(Collector);
 	}
 
-	for (FSharedStruct& Struct : SharedFragments)
+	for (FSharedStruct& Struct : SharedFragmentsContainer.GetAllInstances())
 	{
 		Struct.AddStructReferencedObjects(Collector);
 	}

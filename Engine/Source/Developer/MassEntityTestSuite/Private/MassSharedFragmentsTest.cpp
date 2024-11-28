@@ -264,6 +264,112 @@ struct FSharedFragmentValues_Hash : FExecutionTestBase
 };
 IMPLEMENT_AI_INSTANT_TEST(FSharedFragmentValues_Hash, "System.Mass.SharedFragments.Hash");
 
+struct FSharedFragment_ForEach : FExecutionTestBase
+{
+	virtual bool InstantTest() override
+	{
+		constexpr int32 NumSharedFragments = 4;
+		TStaticArray<int32, NumSharedFragments> TestInitValues = { 9, 1, 12, 13};
+		
+		for (int32 InitValue : TestInitValues)
+		{
+			EntityManager->GetOrCreateSharedFragment<FTestSharedFragment_Int>(InitValue);
+		}
+
+		TArray<int32> Results;
+		TArray<int32> ModifiedValues;
+		EntityManager->ForEachSharedFragment<FTestSharedFragment_Int>([&Results, &ModifiedValues](FTestSharedFragment_Int& SharedFragment)
+		{
+			Results.Add(SharedFragment.Value);
+			ModifiedValues.Add(SharedFragment.Value += 100);
+		});
+
+		AITEST_EQUAL("Number of processed shared fragments", Results.Num(), NumSharedFragments);
+		for (int32 InitValue : TestInitValues)
+		{
+			AITEST_TRUE("Read values matches init values", Results.Find(InitValue) != INDEX_NONE);
+		}
+
+		TArray<int32> MutatedResults;
+		EntityManager->ForEachSharedFragment<FTestSharedFragment_Int>([&MutatedResults](const FTestSharedFragment_Int& SharedFragment)
+		{
+			MutatedResults.Add(SharedFragment.Value);
+		});
+
+		AITEST_EQUAL("Number of shared fragments processed in second round", Results.Num(), NumSharedFragments);
+		for (int32 ModifiedValue : ModifiedValues)
+		{
+			AITEST_TRUE("Read values matches values set in the first round", MutatedResults.Find(ModifiedValue) != INDEX_NONE);
+		}
+
+		constexpr int32 ConditionalLimit = 10;
+		TArray<int32> ConditionalResults;
+		EntityManager->ForEachSharedFragmentConditional<FTestSharedFragment_Int>(
+			[](FTestSharedFragment_Int& SharedFragment)
+			{
+				return SharedFragment.Value > ConditionalLimit;
+			}
+			, [&ConditionalResults](FTestSharedFragment_Int& SharedFragment)
+			{
+				ConditionalResults.Add(SharedFragment.Value);
+			}
+		);
+		for (int32 Value : ConditionalResults)
+		{
+			AITEST_TRUE("Only the values matching the condition get processed", Value > ConditionalLimit);
+		}
+		
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FSharedFragment_ForEach, "System.Mass.SharedFragments.ForEach");
+
+struct FConstSharedFragment_ForEach : FExecutionTestBase
+{
+	virtual bool InstantTest() override
+	{
+		constexpr int32 NumSharedFragments = 4;
+		TStaticArray<int32, NumSharedFragments> TestInitValues = { 9, 1, 12, 13 };
+		
+		for (int32 InitValue : TestInitValues)
+		{
+			EntityManager->GetOrCreateConstSharedFragment<FTestConstSharedFragment_Int>(InitValue);
+		}
+
+		TArray<int32> Results;
+		EntityManager->ForEachConstSharedFragment<FTestConstSharedFragment_Int>([&Results](const FTestConstSharedFragment_Int& SharedFragment)
+		{
+			Results.Add(SharedFragment.Value);
+		});
+
+		AITEST_EQUAL("Number of processed shared fragments", Results.Num(), NumSharedFragments);
+		for (int32 InitValue : TestInitValues)
+		{
+			AITEST_TRUE("Read values matches init values", Results.Find(InitValue) != INDEX_NONE);
+		}
+
+		constexpr int32 ConditionalLimit = 10;
+		TArray<int32> ConditionalResults;
+		EntityManager->ForEachConstSharedFragmentConditional<FTestConstSharedFragment_Int>(
+			[](const FTestConstSharedFragment_Int& SharedFragment)
+			{
+				return SharedFragment.Value > ConditionalLimit;
+			}
+			, [&ConditionalResults](const FTestConstSharedFragment_Int& SharedFragment)
+			{
+				ConditionalResults.Add(SharedFragment.Value);
+			}
+		);
+		for (int32 Value : ConditionalResults)
+		{
+			AITEST_TRUE("Only the values matching the condition get processed", Value > ConditionalLimit);
+		}
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FConstSharedFragment_ForEach, "System.Mass.ConstSharedFragments.ForEach");
+
 //-----------------------------------------------------------------------------
 // Entity-related Tests
 //-----------------------------------------------------------------------------
