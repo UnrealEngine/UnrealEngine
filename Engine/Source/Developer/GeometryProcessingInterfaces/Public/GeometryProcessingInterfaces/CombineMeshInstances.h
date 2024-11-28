@@ -374,7 +374,7 @@ public:
 		float LODReductionPercentage = 0.75f;
 	};
 
-	enum class EDecorationHandling : uint8
+	enum class EDecorativePartHandling : uint8
 	{
 		Keep,
 		Approximate,
@@ -391,7 +391,7 @@ public:
 		EMeshOptimizationMethod OptimizationMethod = EMeshOptimizationMethod::None;
 
 		/** How decoration should be treated for this LOD (e.g., kept, approximated, or removed). */
-		EDecorationHandling Decorations = EDecorationHandling::Keep;
+		EDecorativePartHandling DecorativePartHandling = EDecorativePartHandling::Keep;
 
 		/** Tolerance to use for simplification of the LOD (if simplification is applied) */
 		double SimplificationTolerance = 1.0;
@@ -416,6 +416,9 @@ public:
 
 		// Whether a part promotion strategy should be used to attempt to hit triangle budgets
 		bool bEnableBudgetStrategy_PartLODPromotion = false;
+		// Whether a part demotion strategy should be used to attempt to max out the triangle budget.
+		// In other words, when enabled, we try to keep the higher LOD geometry for as long as possible.
+		bool bEnableBudgetStrategy_PartLODDemotion = false;
 		// If promoting parts to worse approximations to fit a triangle budget, scale the triangle budget by this amount (to account for potential reductions from e.g. hidden triangle removal, that will happen after part meshes are chosen and merged)
 		double PartLODPromotionBudgetMultiplier = 2.0;
 
@@ -515,14 +518,14 @@ public:
 				Options.RemoveHiddenSamplingDensity = InOptions.RemoveHiddenSamplingDensity;
 				Options.bMergeCoplanarFaces = InOptions.bMergeCoplanarFaces;
 				Options.bPlanarPolygonRetriangulation = InOptions.bMergeCoplanarFaces && (InOptions.PlanarPolygonRetriangulationStartLOD > -1 && LODIndex >= InOptions.PlanarPolygonRetriangulationStartLOD);
-				Options.Decorations = EDecorationHandling::Keep;
+				Options.DecorativePartHandling = EDecorativePartHandling::Keep;
 				if (LODIndex >= InOptions.FilterDecorativePartsLODLevel - InOptions.ApproximateDecorativePartLODs)
 				{
-					Options.Decorations = EDecorationHandling::Approximate;
+					Options.DecorativePartHandling = EDecorativePartHandling::Approximate;
 				}
 				else if (LODIndex >= InOptions.FilterDecorativePartsLODLevel)
 				{
-					Options.Decorations = EDecorationHandling::Remove;
+					Options.DecorativePartHandling = EDecorativePartHandling::Remove;
 				}
 				Options.SimplificationTolerance = SimplificationTolerance;
 				if (Options.OptimizationMethod != EMeshOptimizationMethod::None)
