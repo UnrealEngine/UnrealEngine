@@ -23,6 +23,13 @@
 // Whether to store the filename and line number of each RHI breadcrumb and emit this data to Insights.
 #define RHI_BREADCRUMBS_EMIT_LOCATION (WITH_RHI_BREADCRUMBS && (CPUPROFILERTRACE_ENABLED || GPUPROFILERTRACE_ENABLED) && 1)
 
+#if RHI_NEW_GPU_PROFILER && HAS_GPU_STATS
+namespace UE::RHI::GPUProfiler
+{
+	struct FGPUStat;
+}
+#endif
+
 #if WITH_RHI_BREADCRUMBS
 
 	//
@@ -49,55 +56,82 @@
 	//
 	struct FRHIBreadcrumbData_Stats
 	{
-#if STATS
-		TStatId StatId {};
-#endif
-#if CSV_PROFILER_STATS
-		FName CsvStat = NAME_None;
-#endif
+#if RHI_NEW_GPU_PROFILER && HAS_GPU_STATS
 
-		FRHIBreadcrumbData_Stats(TStatId InStatId, FName InCsvStat)
-		{
-#if STATS
-			StatId = InStatId;
-#endif
-#if CSV_PROFILER_STATS
-			CsvStat = InCsvStat;
-#endif
-		}
+		UE::RHI::GPUProfiler::FGPUStat* GPUStat;
+
+		FRHIBreadcrumbData_Stats(UE::RHI::GPUProfiler::FGPUStat* InGPUStat)
+			: GPUStat(InGPUStat)
+		{}
 
 		bool ShouldComputeStat() const
 		{
-#if STATS
-			return StatId.IsValidStat();
-#elif CSV_PROFILER_STATS
-			return CsvStat != NAME_None;
-#else
-			return false;
-#endif
+			return GPUStat != nullptr;
 		}
 
 		bool operator == (FRHIBreadcrumbData_Stats const& RHS) const
 		{
-#if STATS
-			return StatId == RHS.StatId;
-#elif CSV_PROFILER_STATS
-			return CsvStat == RHS.CsvStat;
-#else
-			return true;
-#endif
+			return GPUStat == RHS.GPUStat;
 		}
 
 		friend uint32 GetTypeHash(FRHIBreadcrumbData_Stats const& Stats)
 		{
-#if STATS
-			return GetTypeHash(Stats.StatId);
-#elif CSV_PROFILER_STATS
-			return GetTypeHash(Stats.CsvStat);
-#else
-			return 0;
-#endif
+			return PointerHash(Stats.GPUStat);
 		}
+
+#else
+
+	#if STATS
+		TStatId StatId {};
+	#endif
+	#if CSV_PROFILER_STATS
+		FName CsvStat = NAME_None;
+	#endif
+
+		FRHIBreadcrumbData_Stats(TStatId InStatId, FName InCsvStat)
+		{
+	#if STATS
+			StatId = InStatId;
+	#endif
+	#if CSV_PROFILER_STATS
+			CsvStat = InCsvStat;
+	#endif
+		}
+
+		bool ShouldComputeStat() const
+		{
+	#if STATS
+			return StatId.IsValidStat();
+	#elif CSV_PROFILER_STATS
+			return CsvStat != NAME_None;
+	#else
+			return false;
+	#endif
+		}
+
+		bool operator == (FRHIBreadcrumbData_Stats const& RHS) const
+		{
+	#if STATS
+			return StatId == RHS.StatId;
+	#elif CSV_PROFILER_STATS
+			return CsvStat == RHS.CsvStat;
+	#else
+			return true;
+	#endif
+		}
+
+		friend uint32 GetTypeHash(FRHIBreadcrumbData_Stats const& Stats)
+		{
+	#if STATS
+			return GetTypeHash(Stats.StatId);
+	#elif CSV_PROFILER_STATS
+			return GetTypeHash(Stats.CsvStat);
+	#else
+			return 0;
+	#endif
+		}
+
+#endif
 	};
 
 	//
@@ -109,10 +143,21 @@
 		, public FRHIBreadcrumbData_Stats
 	{
 	public:
-		FRHIBreadcrumbData(ANSICHAR const* File, uint32 Line, TStatId StatId, FName CsvStat)
+
+	#if RHI_NEW_GPU_PROFILER && HAS_GPU_STATS
+		FRHIBreadcrumbData(ANSICHAR const* InFile, uint32 InLine, UE::RHI::GPUProfiler::FGPUStat* InGPUStat = nullptr)
+			: FRHIBreadcrumbData_Location(InFile, InLine)
+			, FRHIBreadcrumbData_Stats(InGPUStat)
+		{}
+
+	#else
+
+		FRHIBreadcrumbData(ANSICHAR const* File, uint32 Line, TStatId StatId = TStatId(), FName CsvStat = NAME_None)
 			: FRHIBreadcrumbData_Location(File, Line)
 			, FRHIBreadcrumbData_Stats(StatId, CsvStat)
 		{}
+
+	#endif
 	};
 
 	class FRHIBreadcrumb;
@@ -899,19 +944,25 @@
 		inline ~FRHIBreadcrumbEventScope();
 	};
 
-	#define RHI_BREADCRUMB_EVENT(                 RHICmdList_Or_RHIContext,                  Format, ...) FRHIBreadcrumbEventScope ANONYMOUS_VARIABLE(BreadcrumbEvent)(RHICmdList_Or_RHIContext, FRHIBreadcrumbData(__FILE__, __LINE__, TStatId(), NAME_None), true     , TEXT(Format), ## __VA_ARGS__)
-	#define RHI_BREADCRUMB_EVENT_CONDITIONAL(     RHICmdList_Or_RHIContext,       Condition, Format, ...) FRHIBreadcrumbEventScope ANONYMOUS_VARIABLE(BreadcrumbEvent)(RHICmdList_Or_RHIContext, FRHIBreadcrumbData(__FILE__, __LINE__, TStatId(), NAME_None), Condition, TEXT(Format), ## __VA_ARGS__)
-#if HAS_GPU_STATS
-	#define RHI_BREADCRUMB_EVENT_STAT(            RHICmdList_Or_RHIContext, Stat,            Format, ...) FRHIBreadcrumbEventScope ANONYMOUS_VARIABLE(BreadcrumbEvent)(RHICmdList_Or_RHIContext, FRHIBreadcrumbData(__FILE__, __LINE__, GET_STATID(Stat_GPU_##Stat), CSV_STAT_FNAME(Stat)), true     , TEXT(Format), ## __VA_ARGS__)
-	#define RHI_BREADCRUMB_EVENT_CONDITIONAL_STAT(RHICmdList_Or_RHIContext, Stat, Condition, Format, ...) FRHIBreadcrumbEventScope ANONYMOUS_VARIABLE(BreadcrumbEvent)(RHICmdList_Or_RHIContext, FRHIBreadcrumbData(__FILE__, __LINE__, GET_STATID(Stat_GPU_##Stat), CSV_STAT_FNAME(Stat)), Condition, TEXT(Format), ## __VA_ARGS__)
+#if RHI_NEW_GPU_PROFILER
+	#define RHI_GPU_STAT_ARGS(StatName) &GPUStat_##StatName
 #else
-	#define RHI_BREADCRUMB_EVENT_STAT(            RHICmdList_Or_RHIContext, Stat,            Format, ...) FRHIBreadcrumbEventScope ANONYMOUS_VARIABLE(BreadcrumbEvent)(RHICmdList_Or_RHIContext, FRHIBreadcrumbData(__FILE__, __LINE__, TStatId(), NAME_None), true     , TEXT(Format), ## __VA_ARGS__)
-	#define RHI_BREADCRUMB_EVENT_CONDITIONAL_STAT(RHICmdList_Or_RHIContext, Stat, Condition, Format, ...) FRHIBreadcrumbEventScope ANONYMOUS_VARIABLE(BreadcrumbEvent)(RHICmdList_Or_RHIContext, FRHIBreadcrumbData(__FILE__, __LINE__, TStatId(), NAME_None), Condition, TEXT(Format), ## __VA_ARGS__)
+	#define RHI_GPU_STAT_ARGS(StatName) GET_STATID(Stat_GPU_##StatName), CSV_STAT_FNAME(StatName)
+#endif
+
+	#define RHI_BREADCRUMB_EVENT(                 RHICmdList_Or_RHIContext,                  Format, ...) FRHIBreadcrumbEventScope ANONYMOUS_VARIABLE(BreadcrumbEvent)(RHICmdList_Or_RHIContext, FRHIBreadcrumbData(__FILE__, __LINE__), true     , TEXT(Format), ## __VA_ARGS__)
+	#define RHI_BREADCRUMB_EVENT_CONDITIONAL(     RHICmdList_Or_RHIContext,       Condition, Format, ...) FRHIBreadcrumbEventScope ANONYMOUS_VARIABLE(BreadcrumbEvent)(RHICmdList_Or_RHIContext, FRHIBreadcrumbData(__FILE__, __LINE__), Condition, TEXT(Format), ## __VA_ARGS__)
+#if HAS_GPU_STATS
+	#define RHI_BREADCRUMB_EVENT_STAT(            RHICmdList_Or_RHIContext, Stat,            Format, ...) FRHIBreadcrumbEventScope ANONYMOUS_VARIABLE(BreadcrumbEvent)(RHICmdList_Or_RHIContext, FRHIBreadcrumbData(__FILE__, __LINE__, RHI_GPU_STAT_ARGS(Stat)), true     , TEXT(Format), ## __VA_ARGS__)
+	#define RHI_BREADCRUMB_EVENT_CONDITIONAL_STAT(RHICmdList_Or_RHIContext, Stat, Condition, Format, ...) FRHIBreadcrumbEventScope ANONYMOUS_VARIABLE(BreadcrumbEvent)(RHICmdList_Or_RHIContext, FRHIBreadcrumbData(__FILE__, __LINE__, RHI_GPU_STAT_ARGS(Stat)), Condition, TEXT(Format), ## __VA_ARGS__)
+#else
+	#define RHI_BREADCRUMB_EVENT_STAT(            RHICmdList_Or_RHIContext, Stat,            Format, ...) FRHIBreadcrumbEventScope ANONYMOUS_VARIABLE(BreadcrumbEvent)(RHICmdList_Or_RHIContext, FRHIBreadcrumbData(__FILE__, __LINE__), true     , TEXT(Format), ## __VA_ARGS__)
+	#define RHI_BREADCRUMB_EVENT_CONDITIONAL_STAT(RHICmdList_Or_RHIContext, Stat, Condition, Format, ...) FRHIBreadcrumbEventScope ANONYMOUS_VARIABLE(BreadcrumbEvent)(RHICmdList_Or_RHIContext, FRHIBreadcrumbData(__FILE__, __LINE__), Condition, TEXT(Format), ## __VA_ARGS__)
 #endif
 
 	// Used only for back compat with SCOPED_DRAW_EVENTF
-	#define RHI_BREADCRUMB_EVENT_STR_DEPRECATED(            RHICmdList_Or_RHIContext,            Format, ...) FRHIBreadcrumbEventScope ANONYMOUS_VARIABLE(BreadcrumbEvent)(RHICmdList_Or_RHIContext, FRHIBreadcrumbData(__FILE__, __LINE__, TStatId(), NAME_None), true     , Format, ## __VA_ARGS__)
-	#define RHI_BREADCRUMB_EVENT_CONDITIONAL_STR_DEPRECATED(RHICmdList_Or_RHIContext, Condition, Format, ...) FRHIBreadcrumbEventScope ANONYMOUS_VARIABLE(BreadcrumbEvent)(RHICmdList_Or_RHIContext, FRHIBreadcrumbData(__FILE__, __LINE__, TStatId(), NAME_None), Condition, Format, ## __VA_ARGS__)
+	#define RHI_BREADCRUMB_EVENT_STR_DEPRECATED(            RHICmdList_Or_RHIContext,            Format, ...) FRHIBreadcrumbEventScope ANONYMOUS_VARIABLE(BreadcrumbEvent)(RHICmdList_Or_RHIContext, FRHIBreadcrumbData(__FILE__, __LINE__), true     , Format, ## __VA_ARGS__)
+	#define RHI_BREADCRUMB_EVENT_CONDITIONAL_STR_DEPRECATED(RHICmdList_Or_RHIContext, Condition, Format, ...) FRHIBreadcrumbEventScope ANONYMOUS_VARIABLE(BreadcrumbEvent)(RHICmdList_Or_RHIContext, FRHIBreadcrumbData(__FILE__, __LINE__), Condition, Format, ## __VA_ARGS__)
 
 #else // WITH_RHI_BREADCRUMBS == 0
 

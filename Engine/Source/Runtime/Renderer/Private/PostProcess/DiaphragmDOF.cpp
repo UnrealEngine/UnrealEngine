@@ -29,7 +29,7 @@
 namespace
 {
 
-DECLARE_GPU_STAT(DepthOfField)
+DECLARE_GPU_STAT(DepthOfField);
 
 TAutoConsoleVariable<int32> CVarDOFGatherResDivisor(
 	TEXT("r.DOF.Gather.ResolutionDivisor"), 2,

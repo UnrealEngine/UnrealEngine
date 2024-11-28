@@ -477,7 +477,7 @@ void SetupSampleWeightParameters(FTemporalAA::FParameters* OutTAAParameters, con
 	}
 }
 
-DECLARE_GPU_STAT(TAA)
+DECLARE_GPU_STAT(TAA);
 
 const TCHAR* const kTAAOutputNames[] = {
 	TEXT("TAA.History"),

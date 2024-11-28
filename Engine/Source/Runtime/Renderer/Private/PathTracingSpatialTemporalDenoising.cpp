@@ -361,7 +361,7 @@ namespace {
 		ECVF_RenderThreadSafe
 	);
 
-	DECLARE_GPU_STAT(PathTracingSpatialTemporalDenoising)
+	DECLARE_GPU_STAT(PathTracingSpatialTemporalDenoising);
 }
 
 int GetPathTracingDenoiserMode(const FViewInfo& View)

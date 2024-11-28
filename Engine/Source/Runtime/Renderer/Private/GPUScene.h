@@ -37,7 +37,7 @@ namespace UE::Renderer::Private
 	class IShadowInvalidatingInstances;
 }
 
-DECLARE_GPU_STAT_NAMED_EXTERN(GPUSceneUpdate, TEXT("GPUSceneUpdate"))
+DECLARE_GPU_STAT_NAMED_EXTERN(GPUSceneUpdate, TEXT("GPUSceneUpdate"));
 
 #if !ENABLE_SCENE_DATA_DX11_UB_ERROR_WORKAROUND
 // Note: this is declared in GPUSceneWriter.h (a public header) until such a time as the UB path works.

@@ -145,7 +145,7 @@ namespace
 		TEXT("Normalized distance (0..1) at which the surface color is interpreted as transmittance color to compute extinction coefficients."),
 		ECVF_RenderThreadSafe);
 
-	DECLARE_GPU_STAT(SubsurfaceScattering)
+	DECLARE_GPU_STAT(SubsurfaceScattering);
 }
 
 // Define to use a custom ps to clear UAV.

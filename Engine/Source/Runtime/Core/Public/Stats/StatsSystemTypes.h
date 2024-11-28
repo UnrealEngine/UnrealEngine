@@ -1782,10 +1782,65 @@ struct FThreadSafeStaticStatInner : public FThreadSafeStaticStatBase
 		const TStatIdData* LocalHighPerformanceEnable = HighPerformanceEnable.Load(EMemoryOrder::Relaxed);
 		if (!LocalHighPerformanceEnable)
 		{
-			LocalHighPerformanceEnable = DoSetup(TStatData::GetStatName(), TStatData::GetDescription(), TStatData::TGroup::GetGroupName(), TStatData::TGroup::GetGroupCategory(), TStatData::TGroup::GetDescription(), TStatData::TGroup::IsDefaultEnabled(), TStatData::IsClearEveryFrame(), TStatData::GetStatType(), TStatData::IsCycleStat(), TStatData::TGroup::GetSortByName(), TStatData::GetMemoryRegion());
+			LocalHighPerformanceEnable = DoSetup(
+				TStatData::GetStatName(),
+				TStatData::GetDescription(),
+				TStatData::TGroup::GetGroupName(),
+				TStatData::TGroup::GetGroupCategory(),
+				TStatData::TGroup::GetDescription(),
+				TStatData::TGroup::IsDefaultEnabled(),
+				TStatData::IsClearEveryFrame(),
+				TStatData::GetStatType(),
+				TStatData::IsCycleStat(),
+				TStatData::TGroup::GetSortByName(),
+				TStatData::GetMemoryRegion()
+			);
 		}
 		return TStatId(LocalHighPerformanceEnable);
 	}
+
+	FORCEINLINE FName GetStatFName() const
+	{
+		return GetStatId().GetName();
+	}
+};
+
+struct FDynamicStat : public FThreadSafeStaticStatBase
+{
+	FDynamicStat(
+		const char* InStatName,
+		const TCHAR* InStatDesc,
+		const char* InGroupName,
+		const char* InGroupCategory,
+		const TCHAR* InGroupDesc,
+		bool bDefaultEnable,
+		bool bShouldClearEveryFrame,
+		EStatDataType::Type InStatType,
+		bool bCycleStat,
+		bool bSortByName,
+		FPlatformMemory::EMemoryCounterRegion InMemoryRegion
+	)
+	{
+		HighPerformanceEnable = DoSetup(
+			InStatName,
+			InStatDesc,
+			InGroupName,
+			InGroupCategory,
+			InGroupDesc,
+			bDefaultEnable,
+			bShouldClearEveryFrame,
+			InStatType,
+			bCycleStat,
+			bSortByName,
+			InMemoryRegion
+		);
+	}
+
+	FORCEINLINE_STATS TStatId GetStatId() const
+	{
+		return TStatId(HighPerformanceEnable.Load(EMemoryOrder::Relaxed));
+	}
+
 	FORCEINLINE FName GetStatFName() const
 	{
 		return GetStatId().GetName();

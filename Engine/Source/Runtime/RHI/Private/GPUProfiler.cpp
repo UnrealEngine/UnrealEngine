@@ -10,39 +10,13 @@
 #include "Misc/CommandLine.h"
 #include "RHI.h"
 #include "GpuProfilerTrace.h"
+#include "Containers/AnsiString.h"
 
 #if !UE_BUILD_SHIPPING
 #include "VisualizerEvents.h"
 #include "ProfileVisualizerModule.h"
 #include "Modules/ModuleManager.h"
 #endif
-
-#if HAS_GPU_STATS
-CSV_DEFINE_CATEGORY_MODULE(RHI_API, GPU, true);
-DECLARE_FLOAT_COUNTER_STAT(TEXT("[TOTAL]"), Stat_GPU_Total, STATGROUP_GPU);
-CSV_DEFINE_STAT(GPU, Total);
-#endif
-
-// Temporary function to resolve link issues with the above "Total" GPU stat moving from RenderCore to RHI.
-// We can remove this once the old GPU profiler code has been deleted, and RHI_NEW_GPU_PROFILER is set to 1 permanently.
-extern RHI_API void RHISetGPUStatTotals(bool bCsvStatsEnabled, double TotalMs)
-{
-#if HAS_GPU_STATS
-
-#if STATS
-	FThreadStats::AddMessage(GET_STATFNAME(Stat_GPU_Total), EStatOperation::Set, TotalMs);
-	TRACE_STAT_SET(GET_STATFNAME(Stat_GPU_Total), TotalMs);
-#endif
-
-#if CSV_PROFILER_STATS
-	if (bCsvStatsEnabled)
-	{
-		FCsvProfiler::Get()->RecordCustomStat(CSV_STAT_FNAME(Total), CSV_CATEGORY_INDEX(GPU), TotalMs, ECsvCustomStatOp::Set);
-	}
-#endif
-
-#endif // HAS_GPU_STATS
-}
 
 #define LOCTEXT_NAMESPACE "GpuProfiler"
 
@@ -745,16 +719,87 @@ bool FGPUTiming::GAreGlobalsInitialized = false;
 
 #else
 
-// Temporary. Adds Insights markers for the 0th GPU graphics queue
-// until we have a new API that is capable of displaying more info.
-#define RHI_TEMP_USE_GPU_TRACE (1 && GPUPROFILERTRACE_ENABLED)
-
-// When enabled, and running with a single GPU, repurposes the "GPU2" track
-// in Insights to show the single GPU's async compute queue.
-#define RHI_TEMP_USE_TRACK2_FOR_COMPUTE (1 && RHI_TEMP_USE_GPU_TRACE)
-
 namespace UE::RHI::GPUProfiler
 {
+#if HAS_GPU_STATS
+	// Total GPU time per queue.
+	static FGPUStat GPUStat_Total(TEXT("[TOTAL]"));
+#endif
+
+	TMap<FQueue, TUniquePtr<FGPUStat::FStatCategory>> FGPUStat::Categories;
+
+	FGPUStat::FStatCategory& FGPUStat::GetCategory(FQueue Queue)
+	{
+		TUniquePtr<FStatCategory>& Category = Categories.FindOrAdd(Queue);
+		if (!Category)
+		{
+			Category = MakeUnique<FStatCategory>(Queue);
+		}
+		return *Category;
+	}
+
+	FGPUStat::FStatCategory_Stats::FStatCategory_Stats(FQueue Queue)
+	#if STATS
+		: GroupName(FString::Printf(TEXT("STATGROUP_GPU%d%s%d"), Queue.GPU, Queue.GetTypeString(), Queue.Index))
+		, GroupDesc(FString::Printf(TEXT("GPU %d %s Queue %d Timing"), Queue.GPU, Queue.GetTypeString(), Queue.Index))
+	#endif
+	{}
+
+	FGPUStat::FStatCategory_Csv::FStatCategory_Csv(FQueue Queue)
+	#if CSV_PROFILER_STATS
+		: Csv(*FString::Printf(TEXT("GPU%d%s%d"), Queue.GPU, Queue.GetTypeString(), Queue.Index), true)
+	#endif
+	{}
+
+	FGPUStat::FStatCategory::FStatCategory(FQueue Queue)
+		: FStatCategory_Stats(Queue)
+		, FStatCategory_Csv(Queue)
+	{}
+
+#if STATS
+	TStatId FGPUStat::GetStatId(FQueue Queue)
+	{
+		FStatInstance& Instance = Instances.FindOrAdd(Queue);
+
+		if (!Instance.Stat)
+		{
+			FStatCategory& Category = GetCategory(Queue);
+
+			Instance.StatName = MakeUnique<FAnsiString>(FString::Printf(TEXT("STAT_GPU%d%s%d_%s"), Queue.GPU, Queue.GetTypeString(), Queue.Index, Name));
+			Instance.Stat = MakeUnique<FDynamicStat>(
+				**Instance.StatName,
+				Name,
+				*Category.GroupName,
+				"STATCAT_GPU",
+				*Category.GroupDesc,
+				true, // IsDefaultEnabled
+				true, // IsClearEveryFrame
+				EStatDataType::ST_double,
+				false, // IsCycleStat
+				false, // SortByName
+				FPlatformMemory::MCR_Invalid
+			);
+		}
+
+		return Instance.Stat->GetStatId();
+	}
+#endif
+
+#if CSV_PROFILER_STATS
+	FCsvDeclaredStat& FGPUStat::GetCsvStat(FQueue Queue)
+	{
+		FStatInstance& Instance = Instances.FindOrAdd(Queue);
+
+		if (!Instance.CsvStat.IsSet())
+		{
+			FStatCategory& Category = GetCategory(Queue);
+			Instance.CsvStat.Emplace(Name, Category.Csv.Index);
+		}
+
+		return *Instance.CsvStat;
+	}
+#endif
+
 	TLockFreePointerListUnordered<void, PLATFORM_CACHE_LINE_SIZE> FEventStream::FChunk::MemoryPool;
 
 	static TArray<FEventSink*>& GetSinks()
@@ -904,12 +949,44 @@ namespace UE::RHI::GPUProfiler
 			}
 		};
 
+		struct FStatState
+		{
+			uint64 BusyCycles = 0;
+			uint64 LastCycles = 0;
+
+			FStatState() = default;
+			FStatState(FStatState const&) = default;
+
+			FStatState(FStatState&& Other)
+				: FStatState(Other)
+			{
+				Other.BusyCycles = 0;
+				Other.LastCycles = 0;
+			}
+
+			void BeginWork(uint64 Timestamp)
+			{
+				LastCycles = FMath::Max(LastCycles, Timestamp);
+			}
+
+			void EndWork(uint64 Timestamp)
+			{
+				uint64 Delta = Timestamp > LastCycles
+					? Timestamp - LastCycles
+					: 0;
+
+				LastCycles = FMath::Max(LastCycles, Timestamp);
+				BusyCycles += Delta;
+			}
+		};
+
 		struct FQueueTimestamps
 		{
 			FTimestampStream Queue;
+			FStatState WholeQueueStat;
 
 		#if WITH_RHI_BREADCRUMBS
-			TMap<FRHIBreadcrumbData_Stats, FTimestampStream> Stats;
+			TMap<FRHIBreadcrumbData_Stats, FStatState> Stats;
 		#endif
 		};
 
@@ -935,255 +1012,17 @@ namespace UE::RHI::GPUProfiler
 		TMap<FQueue, FQueueState> QueueStates;
 		TMap<uint32, FFrameState> Frames;
 
-	#if RHI_TEMP_USE_GPU_TRACE
-		struct FInsightsTrack
-		{
-			uint32 const Index;
-			uint64 MaxTraceTime = 0;
-			uint32 FrameNumber = 0;
-
-		#if DO_CHECK
-			int32 EventCounter = 0;
-		#endif
-
-			FInsightsTrack(uint32 Index)
-				: Index(Index)
-			{}
-
-			uint64 GPUToTrace(uint64 GPUTimestamp)
-			{
-				uint64 TraceTime = (uint64)(FPlatformTime::ToMilliseconds64(GPUTimestamp) * 1000.0);
-
-				//
-				// Some platforms support top-of-pipe timestamps, meaning BeginWork/BeginBreadcrumb events
-				// that occur logically after EndWork/EndBreadcrumb events in the command stream can have
-				// a timestamp that is earlier than the subsequent begin event due the GPU workload overlap.
-				//
-				// The old Insights API cannot support this, and simply doesn't display the events if their
-				// timestamps aren't strictly sequential. Work around this by emitting the Max() of the current
-				// timestamp, and the largest timestamp we've seen before.
-				//
-
-				MaxTraceTime = FMath::Max(TraceTime, MaxTraceTime);
-				return MaxTraceTime;
-			}
-
-			bool bShowWork = false;
-			bool bEmittedGPUWorkName = false;
-
-			bool bNeedsEnd = false;
-			uint64 MaxEndTimeBOP = 0;
-			TOptional<uint64> LastBeginTimestampTOP;
-
-			// Emitting FEndWork events to Insights are deferred until we know there isn't an overlapping FBeginWork event
-			// that would otherwise prevent the GPU going idle. This is done to coalesce markers to make them less noisy.
-			bool EmitEndWork(FQueueState const& QueueState)
-			{
-				bool bEmitEnd = bNeedsEnd && (!LastBeginTimestampTOP.IsSet() || LastBeginTimestampTOP.GetValue() > MaxEndTimeBOP);
-				bool bNeedsBegin = !bNeedsEnd || bEmitEnd;
-
-				if (bEmitEnd)
-				{
-					uint64 TraceTime = GPUToTrace(MaxEndTimeBOP);
-
-				#if WITH_RHI_BREADCRUMBS
-					for (FRHIBreadcrumbNode* Current = QueueState.Breadcrumb; Current; Current = Current->GetParent())
-					{
-						check(EventCounter-- > 0);
-						FGpuProfilerTrace::EndEvent(TraceTime, Index);
-					}
-				#endif
-
-					if (bShowWork)
-					{
-						check(EventCounter-- > 0);
-						FGpuProfilerTrace::EndEvent(TraceTime, Index); // GPUWork event
-					}
-
-					bNeedsEnd = false;
-				}
-
-				return bNeedsBegin;
-			}
-
-			void EmitBeginWork(FQueueState const& QueueState)
-			{
-				if (LastBeginTimestampTOP.IsSet())
-				{
-					uint64 TraceTime = GPUToTrace(LastBeginTimestampTOP.GetValue());
-							
-					if (bShowWork)
-					{
-						static FName GraphicsWorkName("Graphics Work");
-						static FName ComputeWorkName("Compute Work");
-						FName WorkName = QueueState.Type == FQueue::EType::Graphics
-							? GraphicsWorkName
-							: ComputeWorkName;
-
-						if (!bEmittedGPUWorkName)
-						{
-							FGpuProfilerTrace::SpecifyEventByName(WorkName, Index);
-						}
-
-						FGpuProfilerTrace::BeginEventByName(WorkName, FrameNumber, TraceTime, Index);
-						check(++EventCounter);
-					}
-
-				#if WITH_RHI_BREADCRUMBS
-					{
-						FRHIBreadcrumb::FBuffer Buffer;
-						auto Recurse = [&](auto& Recurse, FRHIBreadcrumbNode* Current) -> void
-						{
-							if (!Current)
-								return;
-
-							Recurse(Recurse, Current->GetParent());
-
-							FName Name(Current->Name.GetTCHAR(Buffer));
-							FGpuProfilerTrace::BeginEventByName(Name, FrameNumber, TraceTime, Index);
-							check(++EventCounter);
-						};
-						Recurse(Recurse, QueueState.Breadcrumb);
-					}
-				#endif
-
-					LastBeginTimestampTOP.Reset();
-				}
-			}
-
-			void BeginWork(FQueueState const& QueueState, FEvent::FBeginWork const& BeginWork)
-			{
-				LastBeginTimestampTOP = BeginWork.GPUTimestampTOP;
-
-				if (bShowWork)
-				{
-					if (EmitEndWork(QueueState))
-					{
-						EmitBeginWork(QueueState);
-					}
-				}
-			}
-
-			void EndWork(FQueueState const& QueueState, FEvent::FEndWork const& EndWork)
-			{
-				MaxEndTimeBOP = FMath::Max(MaxEndTimeBOP, EndWork.GPUTimestampBOP);
-				bNeedsEnd = true;
-			}
-
-			void BeginBreadcrumb(FQueueState const& QueueState, FEvent::FBeginBreadcrumb const& BeginBreadcrumb)
-			{
-				FRHIBreadcrumb::FBuffer Buffer;
-				TCHAR const* Str = BeginBreadcrumb.Breadcrumb->Name.GetTCHAR(Buffer);
-				FName Name(Str);
-
-				FGpuProfilerTrace::SpecifyEventByName(Name, Index);
-				FGpuProfilerTrace::BeginEventByName(Name, FrameNumber, GPUToTrace(BeginBreadcrumb.GPUTimestampTOP), Index);
-				check(++EventCounter);
-			}
-
-			void EndBreadcrumb(FQueueState const& QueueState, FEvent::FEndBreadcrumb const& EndBreadcrumb)
-			{
-				check(EventCounter-- > 0);
-				FGpuProfilerTrace::EndEvent(GPUToTrace(EndBreadcrumb.GPUTimestampBOP), Index);
-			}
-
-			void FrameBoundary(FQueueState const& QueueState, FEvent::FFrameBoundary const& FrameBoundary)
-			{
-				// End the current Insights GPU frame + start the next one
-
-				// All breadcrumbs must be ended before the frame boundary can be emitted.
-				LastBeginTimestampTOP.Reset();
-				bool bNeedsBegin = EmitEndWork(QueueState);
-
-				check(FrameNumber == FrameBoundary.FrameNumber);
-				check(EventCounter == 0);
-				FGpuProfilerTrace::EndFrame(Index);
-
-				FrameNumber++;
-
-				// Use 1,1 calibration to disable any adjustments Insights makes.
-				// The timestamps we use in the GPU event stream are already in the CPU clock domain.
-				FGPUTimingCalibrationTimestamp Calibration{ 1, 1 };
-				FGpuProfilerTrace::BeginFrame(Calibration, Index);
-
-				if (!bShowWork)
-				{
-					if (bNeedsBegin)
-					{
-						LastBeginTimestampTOP = MaxEndTimeBOP;
-						EmitBeginWork(QueueState);
-					}
-				}
-			}
-
-			void Initialize()
-			{
-				// When enabled, adds "GPUWork" markers to the GPU Insights trace to show where the GPU is busy or idle.
-				// Causes breadcrumbs to be pushed / popped multiple times, breaking them up on the timeline.
-				bShowWork = FParse::Param(FCommandLine::Get(), TEXT("tracegpuwork"));
-
-				// Use 1,1 calibration to disable any adjustments Insights makes.
-				// The timestamps we use in the GPU event stream are already in the CPU clock domain.
-				FGPUTimingCalibrationTimestamp Calibration{ 1, 1 };
-				check(EventCounter == 0);
-				FGpuProfilerTrace::BeginFrame(Calibration, Index);
-			}
-
-		} InsightsTracks[2] { {0}, {1} };
-
-		FInsightsTrack* GetInsightsTrack(FQueue const& Queue)
-		{
-			if (GNumExplicitGPUsForRendering > 1)
-			{
-				// MGPU Mode - GPU0 Graphics + GPU1 Graphics
-				if (Queue.Type == FQueue::EType::Graphics && Queue.Index == 0 && Queue.GPU < 2)
-				{
-					return &InsightsTracks[Queue.GPU];
-				}
-			}
-			else
-			{
-				// GPU0 Graphics + GPU0 Compute Mode
-				if (Queue.GPU == 0 && Queue.Index == 0)
-				{
-					switch (Queue.Type)
-					{
-					case FQueue::EType::Graphics: return &InsightsTracks[0];
-				#if RHI_TEMP_USE_TRACK2_FOR_COMPUTE
-					case FQueue::EType::Compute : return &InsightsTracks[1];
-				#endif
-					}
-				}
-			}
-
-			return nullptr;
-		}
-
-	#endif // RHI_TEMP_USE_GPU_TRACE
-
 		void InitializeQueues(TConstArrayView<FQueue> Queues) override
 		{
 			for (FQueue const& Queue : Queues)
 			{
 				check(QueueStates.Find(Queue) == nullptr);
 				QueueStates.Add(Queue, Queue);
-
-			#if RHI_TEMP_USE_GPU_TRACE
-				// Start the first Insights GPU frame
-				FInsightsTrack* Track = GetInsightsTrack(Queue);
-				if (Track)
-				{
-					Track->Initialize();
-				}
-			#endif
 			}
 		}
 
 		void ProcessEvents(FQueue Queue, FEventStream const& EventStream) override
 		{
-		#if RHI_TEMP_USE_GPU_TRACE
-			FInsightsTrack* Track = GetInsightsTrack(Queue);
-		#endif
 			FQueueState& QueueState = QueueStates.FindChecked(Queue);
 
 			for (FEvent const* Event : EventStream)
@@ -1197,19 +1036,13 @@ namespace UE::RHI::GPUProfiler
 
 						FEvent::FBeginWork const& BeginWork = Event->Value.Get<FEvent::FBeginWork>();
 						QueueState.Timestamps.Queue.AddTimestamp(BeginWork.GPUTimestampTOP, true);
-
-					#if RHI_TEMP_USE_GPU_TRACE
-						if (Track)
-						{
-							Track->BeginWork(QueueState, BeginWork);
-						}
-					#endif
+						QueueState.Timestamps.WholeQueueStat.BeginWork(BeginWork.GPUTimestampTOP);
 
 					#if WITH_RHI_BREADCRUMBS
 						// Apply the timestamp to all active stats
 						for (auto const& [Stat, RefCount] : QueueState.ActiveStats)
 						{
-							QueueState.Timestamps.Stats.FindChecked(Stat).AddTimestamp(BeginWork.GPUTimestampTOP, true);
+							QueueState.Timestamps.Stats.FindChecked(Stat).BeginWork(BeginWork.GPUTimestampTOP);
 						}
 					#endif
 					}
@@ -1222,19 +1055,13 @@ namespace UE::RHI::GPUProfiler
 
 						FEvent::FEndWork const& EndWork = Event->Value.Get<FEvent::FEndWork>();
 						QueueState.Timestamps.Queue.AddTimestamp(EndWork.GPUTimestampBOP, false);
+						QueueState.Timestamps.WholeQueueStat.EndWork(EndWork.GPUTimestampBOP);
 
 					#if WITH_RHI_BREADCRUMBS
 						// Apply the timestamp to all active stats
 						for (auto const& [Stat, RefCount] : QueueState.ActiveStats)
 						{
-							QueueState.Timestamps.Stats.FindChecked(Stat).AddTimestamp(EndWork.GPUTimestampBOP, false);
-						}
-					#endif
-
-					#if RHI_TEMP_USE_GPU_TRACE
-						if (Track)
-						{
-							Track->EndWork(QueueState, EndWork);
+							QueueState.Timestamps.Stats.FindChecked(Stat).EndWork(EndWork.GPUTimestampBOP);
 						}
 					#endif
 					}
@@ -1248,13 +1075,6 @@ namespace UE::RHI::GPUProfiler
 						FEvent::FBeginBreadcrumb const& BeginBreadcrumb = Event->Value.Get<FEvent::FBeginBreadcrumb>();
 						FRHIBreadcrumbData_Stats const& Stat = BeginBreadcrumb.Breadcrumb->Name.Data;
 
-					#if RHI_TEMP_USE_GPU_TRACE
-						if (Track)
-						{
-							Track->BeginBreadcrumb(QueueState, BeginBreadcrumb);
-						}
-					#endif
-
 						if (Stat.ShouldComputeStat())
 						{
 							// Disregard the stat if it is nested within itself (i.e. its already in the ActiveStats map with a non-zero ref count).
@@ -1262,7 +1082,7 @@ namespace UE::RHI::GPUProfiler
 							int32 RefCount = QueueState.ActiveStats.FindOrAdd(Stat)++;
 							if (RefCount == 0)
 							{
-								QueueState.Timestamps.Stats.FindOrAdd(Stat).AddTimestamp(BeginBreadcrumb.GPUTimestampTOP, true);
+								QueueState.Timestamps.Stats.FindOrAdd(Stat).BeginWork(BeginBreadcrumb.GPUTimestampTOP);
 							}
 						}
 
@@ -1277,20 +1097,13 @@ namespace UE::RHI::GPUProfiler
 						FEvent::FEndBreadcrumb const& EndBreadcrumb = Event->Value.Get<FEvent::FEndBreadcrumb>();
 						FRHIBreadcrumbData_Stats const& Stat = EndBreadcrumb.Breadcrumb->Name.Data;
 
-					#if RHI_TEMP_USE_GPU_TRACE
-						if (Track)
-						{
-							Track->EndBreadcrumb(QueueState, EndBreadcrumb);
-						}
-					#endif
-
 						if (Stat.ShouldComputeStat())
 						{
 							// Pop the stat when the refcount hits zero.
 							int32 RefCount = --QueueState.ActiveStats.FindChecked(Stat);
 							if (RefCount == 0)
 							{
-								QueueState.Timestamps.Stats.FindChecked(Stat).AddTimestamp(EndBreadcrumb.GPUTimestampBOP, false);
+								QueueState.Timestamps.Stats.FindChecked(Stat).EndWork(EndBreadcrumb.GPUTimestampBOP);
 								QueueState.ActiveStats.FindAndRemoveChecked(Stat);
 							}							
 						}
@@ -1339,13 +1152,6 @@ namespace UE::RHI::GPUProfiler
 
 							Frames.Remove(FrameBoundary.FrameNumber);
 						}
-
-					#if RHI_TEMP_USE_GPU_TRACE
-						if (Track)
-						{
-							Track->FrameBoundary(QueueState, FrameBoundary);
-						}
-					#endif
 					}
 					break;
 				}
@@ -1354,8 +1160,6 @@ namespace UE::RHI::GPUProfiler
 
 		void ProcessFrame(FFrameState& FrameState)
 		{
-			TArray<FTimestampStream::FState, TInlineAllocator<GetRHIPipelineCount() * MAX_NUM_GPUS>> StreamPointers;
-
 		#if CSV_PROFILER_STATS
 			const bool bCsvStatsEnabled = !!CVarGPUCsvStatsEnabled.GetValueOnAnyThread();
 			FCsvProfiler* CsvProfiler = bCsvStatsEnabled ? FCsvProfiler::Get() : nullptr;
@@ -1363,47 +1167,40 @@ namespace UE::RHI::GPUProfiler
 			const bool bCsvStatsEnabled = false;
 		#endif
 
-			// Compute the individual GPU stats
-		#if WITH_RHI_BREADCRUMBS
-
-			TSet<FRHIBreadcrumbData_Stats> UniqueStats;
-			for (auto const& [Queue, State] : FrameState)
+			for (auto const& [Queue, QueueTimestamps] : FrameState)
 			{
-				for (auto const& [Stat, Timestamps] : State.Stats)
+			#if WITH_RHI_BREADCRUMBS
+				// Compute the individual GPU stats
+				for (auto const& [Stat, StatState] : QueueTimestamps.Stats)
 				{
-					UniqueStats.Add(Stat);
-				}
-			}
+					double StatMilliseconds = FPlatformTime::ToMilliseconds64(StatState.BusyCycles);
+					SET_FLOAT_STAT_FName(Stat.GPUStat->GetStatId(Queue).GetName(), StatMilliseconds);
 
-			for (FRHIBreadcrumbData_Stats const& Stat : UniqueStats)
-			{
-				StreamPointers.Reset();
-				for (auto const& [Queue, State] : FrameState)
-				{
-					FTimestampStream const* Stream = State.Stats.Find(Stat);
-					if (Stream)
+				#if CSV_PROFILER_STATS
+					if (CsvProfiler)
 					{
-						StreamPointers.Emplace(*Stream);
+						FCsvDeclaredStat& CsvStat = Stat.GPUStat->GetCsvStat(Queue);
+						CsvProfiler->RecordCustomStat(CsvStat.Name, CsvStat.CategoryIndex, StatMilliseconds, ECsvCustomStatOp::Set);
 					}
+				#endif
 				}
+			#endif // WITH_RHI_BREADCRUMBS
 
-				uint64 Union = FTimestampStream::ComputeUnion(StreamPointers);
-				double Milliseconds = FPlatformTime::ToMilliseconds64(Union);
-
-				SET_FLOAT_STAT_FName(Stat.StatId.GetName(), Milliseconds);
+				// Set the whole-frame per queue stat
+				double QueueMilliseconds = FPlatformTime::ToMilliseconds64(QueueTimestamps.WholeQueueStat.BusyCycles);
+				SET_FLOAT_STAT_FName(GPUStat_Total.GetStatId(Queue).GetName(), QueueMilliseconds);
 
 			#if CSV_PROFILER_STATS
 				if (CsvProfiler)
 				{
-					CsvProfiler->RecordCustomStat(Stat.CsvStat, CSV_CATEGORY_INDEX(GPU), Milliseconds, ECsvCustomStatOp::Set);
+					FCsvDeclaredStat& CsvStat = GPUStat_Total.GetCsvStat(Queue);
+					CsvProfiler->RecordCustomStat(CsvStat.Name, CsvStat.CategoryIndex, QueueMilliseconds, ECsvCustomStatOp::Set);
 				}
 			#endif
 			}
 
-		#endif // WITH_RHI_BREADCRUMBS
-
 			// Compute the whole-frame total GPU time.
-			StreamPointers.Reset();
+			TArray<FTimestampStream::FState, TInlineAllocator<GetRHIPipelineCount() * MAX_NUM_GPUS>> StreamPointers;
 			for (auto const& [Queue, State] : FrameState)
 			{
 				StreamPointers.Emplace(State.Queue);
@@ -1413,7 +1210,8 @@ namespace UE::RHI::GPUProfiler
 			// Update the global GPU frame time stats - need to convert to Cycles32 rather than Cycles64.
 			GGPUFrameTime = FPlatformMath::TruncToInt(FPlatformTime::ToSeconds64(WholeFrameUnion) / FPlatformTime::GetSecondsPerCycle());
 
-			RHISetGPUStatTotals(bCsvStatsEnabled, FPlatformTime::ToMilliseconds64(WholeFrameUnion));
+			// @todo set global csv GPU time
+			//RHISetGPUStatTotals(bCsvStatsEnabled, FPlatformTime::ToMilliseconds64(WholeFrameUnion));
 		}
 
 	} GGPUProfilerSink_StatSystem;

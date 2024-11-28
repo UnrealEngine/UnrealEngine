@@ -11,10 +11,9 @@
 #include "ProfilingDebugging/CsvProfiler.h"
 
 #include "RHIBreadcrumbs.h"
+#include "RHIStats.h"
 
-#if HAS_GPU_STATS
-CSV_DECLARE_CATEGORY_MODULE_EXTERN(RHI_API, GPU);
-#endif
+#include "Containers/AnsiString.h"
 
 #if RHI_NEW_GPU_PROFILER
 
@@ -475,6 +474,83 @@ namespace UE::RHI::GPUProfiler
 
 	RHI_API void ProcessEvents(FQueue Queue, FEventStream EventStream);
 	RHI_API void InitializeQueues(TConstArrayView<FQueue> Queues);
+
+	struct FGPUStat
+	{
+	private:
+		struct FStatCategory_Stats
+		{
+		#if STATS
+			FAnsiString const GroupName;
+			FString     const GroupDesc;
+		#endif
+
+			FStatCategory_Stats(FQueue Queue);
+		};
+
+		struct FStatCategory_Csv
+		{
+		#if CSV_PROFILER_STATS
+			FCsvCategory const Csv;
+		#endif
+
+			FStatCategory_Csv(FQueue Queue);
+		};
+
+		struct FStatCategory
+			: public FStatCategory_Stats
+			, public FStatCategory_Csv
+		{
+			FStatCategory(FQueue Queue);
+		};
+
+		struct FStatInstance
+		{
+		#if STATS
+			TUniquePtr<FAnsiString> StatName;
+			TUniquePtr<FDynamicStat> Stat;
+		#endif
+		#if CSV_PROFILER_STATS
+			TOptional<FCsvDeclaredStat> CsvStat;
+		#endif
+		};
+
+		static TMap<FQueue, TUniquePtr<FStatCategory>> Categories;
+		static FStatCategory& GetCategory(FQueue Queue);
+
+		TMap<FQueue, FStatInstance> Instances;
+
+	public:
+		TCHAR const* const Name;
+
+		FGPUStat(TCHAR const* Name)
+			: Name(Name)
+		{}
+
+	#if STATS
+		TStatId GetStatId(FQueue Queue);
+	#endif
+
+	#if CSV_PROFILER_STATS
+		FCsvDeclaredStat& GetCsvStat(FQueue Queue);
+	#endif
+	};
+
+	template <typename TNameProvider>
+	struct TGPUStat : public FGPUStat
+	{
+		TGPUStat()
+			: FGPUStat(TNameProvider::GetName())
+		{}
+	};
+
+	template <typename TNameProvider>
+	struct TGPUStatWithDrawcallCategory : public TGPUStat<TNameProvider>
+	{
+	#if HAS_GPU_STATS
+		FRHIDrawStatsCategory DrawcallCategory;
+	#endif
+	};
 }
 
 #else

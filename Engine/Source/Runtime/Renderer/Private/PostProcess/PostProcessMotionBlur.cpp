@@ -108,7 +108,7 @@ namespace
 		return MotionBlurQuality;
 	}
 
-DECLARE_GPU_STAT(MotionBlur)
+	DECLARE_GPU_STAT(MotionBlur);
 
 }
 

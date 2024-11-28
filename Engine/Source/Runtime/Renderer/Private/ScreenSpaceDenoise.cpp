@@ -141,10 +141,10 @@ static_assert(IScreenSpaceDenoiser::kMaxBatchSize <= kMaxBufferProcessingCount, 
 
 const IScreenSpaceDenoiser* GScreenSpaceDenoiser = nullptr;
 
-DECLARE_GPU_STAT(ReflectionsDenoiser)
-DECLARE_GPU_STAT(ShadowsDenoiser)
-DECLARE_GPU_STAT(AmbientOcclusionDenoiser)
-DECLARE_GPU_STAT(DiffuseIndirectDenoiser)
+DECLARE_GPU_STAT(ReflectionsDenoiser);
+DECLARE_GPU_STAT(ShadowsDenoiser);
+DECLARE_GPU_STAT(AmbientOcclusionDenoiser);
+DECLARE_GPU_STAT(DiffuseIndirectDenoiser);
 
 namespace
 {

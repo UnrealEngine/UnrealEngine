@@ -348,7 +348,7 @@ private:
 		TRDGEventScopeGuard<FRDGScope_RHI> PREPROCESSOR_JOIN(__RDG_ScopeRef_,__LINE__)( \
 			(GraphBuilder)                                                              \
 			, ERDGScopeFlags::None                                                      \
-			, FRHIBreadcrumbData(__FILE__, __LINE__, TStatId(), NAME_None)              \
+			, FRHIBreadcrumbData(__FILE__, __LINE__)                                    \
 			, RDG_EVENT_NAME(Format, ##__VA_ARGS__)                                     \
 		)
 
@@ -360,8 +360,7 @@ private:
 				, FRHIBreadcrumbData(                                                       \
 					  __FILE__                                                              \
 					, __LINE__                                                              \
-					, GET_STATID(Stat_GPU_##StatName)                                       \
-					, CSV_STAT_FNAME(StatName)                                              \
+					, RHI_GPU_STAT_ARGS(StatName)                                           \
 				)                                                                           \
 				, RDG_EVENT_NAME(Format, ##__VA_ARGS__)                                     \
 			)
@@ -382,8 +381,6 @@ private:
 					, FRHIBreadcrumbData(                                                          \
 						  __FILE__                                                                 \
 						, __LINE__                                                                 \
-						, TStatId()                                                                \
-						, NAME_None                                                                \
 					)                                                                              \
 					, RDG_EVENT_NAME(Format, ##__VA_ARGS__)                                        \
 				);                                                                                 \
@@ -403,8 +400,7 @@ private:
 						, FRHIBreadcrumbData(                                                          \
 							  __FILE__                                                                 \
 							, __LINE__                                                                 \
-							, GET_STATID(Stat_GPU_##StatName)                                          \
-							, CSV_STAT_FNAME(StatName)                                                 \
+							, RHI_GPU_STAT_ARGS(StatName)                                              \
 						)                                                                              \
 						, RDG_EVENT_NAME(Format, ##__VA_ARGS__)                                        \
 					);                                                                                 \
@@ -424,7 +420,7 @@ private:
 			PREPROCESSOR_JOIN(__RDG_ScopeRef_,__LINE__).Emplace(                                   \
 				(GraphBuilder)                                                                     \
 				, ERDGScopeFlags::Final                                                            \
-				, FRHIBreadcrumbData(__FILE__, __LINE__, TStatId(), NAME_None)                     \
+				, FRHIBreadcrumbData(__FILE__, __LINE__)                                           \
 				, RDG_EVENT_NAME(Format, ##__VA_ARGS__)                                            \
 			);                                                                                     \
 		} while (false)

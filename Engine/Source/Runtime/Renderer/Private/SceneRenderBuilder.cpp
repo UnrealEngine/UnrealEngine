@@ -114,7 +114,7 @@ class FSceneRenderProcessor
 #if WITH_RHI_BREADCRUMBS
 			if (Group && IsLocationActive(Location))
 			{
-				FRHIBreadcrumbData BreadcrumbData(__FILE__, __LINE__, TStatId(), NAME_None);
+				FRHIBreadcrumbData BreadcrumbData(__FILE__, __LINE__);
 
 				// User specified an explicit group name.
 				if (!Group->Name.IsEmpty())

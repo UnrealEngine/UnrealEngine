@@ -368,6 +368,11 @@ void TraverseEventTree(
 }
 #endif
 
+CSV_DEFINE_CATEGORY_MODULE(RENDERCORE_API, GPU, true);
+CSV_DEFINE_STAT(GPU, Total);
+
+DECLARE_FLOAT_COUNTER_STAT(TEXT("[TOTAL]"), Stat_GPU_Total, STATGROUP_GPU);
+
 /*-----------------------------------------------------------------------------
 FRealtimeGPUProfilerFrame class
 Container for a single frame's GPU stats
@@ -512,8 +517,19 @@ public:
 			}
 		}
 
-		extern RHI_API void RHISetGPUStatTotals(bool bCsvStatsEnabled, double TotalMs);
-		RHISetGPUStatTotals(bCsvStatsEnabled, TotalUs / 1000.0);
+		double TotalMs = TotalUs / 1000.0;
+
+#if STATS
+		FThreadStats::AddMessage(GET_STATFNAME(Stat_GPU_Total), EStatOperation::Set, TotalMs);
+		TRACE_STAT_SET(GET_STATFNAME(Stat_GPU_Total), TotalMs);
+#endif
+
+#if CSV_PROFILER_STATS
+		if (CsvProfiler)
+		{
+			CsvProfiler->RecordCustomStat(CSV_STAT_FNAME(Total), CSV_CATEGORY_INDEX(GPU), TotalMs, ECsvCustomStatOp::Set);
+		}
+#endif
 
 #if GPUPROFILERTRACE_ENABLED
 		TArray<TArray<int32>> GpuProfilerEventChildrenIndices;
