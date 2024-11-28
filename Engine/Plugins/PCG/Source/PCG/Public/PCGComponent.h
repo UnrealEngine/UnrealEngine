@@ -581,6 +581,7 @@ private:
 	void PostCleanupGraph();
 	void OnProcessGraphAborted(bool bQuiet = false, bool bCleanupUnusedResources = true);
 	void CleanupUnusedManagedResources();
+	void ClearGraphGeneratedOutput();
 	bool MoveResourcesToNewActor(AActor* InNewActor, bool bCreateChild);
 
 	/** Called as part of the RerunConstructionScript, just takes resources as-is, assumes current state is empty + the resources have been retargeted if needed */
