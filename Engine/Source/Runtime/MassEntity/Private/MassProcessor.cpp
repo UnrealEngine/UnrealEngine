@@ -122,7 +122,7 @@ UMassProcessor::UMassProcessor()
 {
 }
 
-void UMassProcessor::CallInitialize(const gsl::not_null<UObject*> Owner, const TSharedRef<FMassEntityManager>& EntityManager)
+void UMassProcessor::CallInitialize(const TNotNull<UObject*> Owner, const TSharedRef<FMassEntityManager>& EntityManager)
 {
 	if (ensure(HasAnyFlags(RF_ClassDefaultObject) == false 
 		&& GetClass()->HasAnyClassFlags(CLASS_Abstract) == false))

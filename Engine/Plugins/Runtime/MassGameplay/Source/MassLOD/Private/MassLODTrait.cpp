@@ -2,7 +2,6 @@
 
 #include "MassLODTrait.h"
 #include "MassEntityTemplateRegistry.h"
-#include "Engine/World.h"
 #include "MassCommonFragments.h"
 #include "MassLODFragments.h"
 #include "MassEntityUtils.h"
@@ -12,7 +11,7 @@
 
 namespace UE::Mass::Private
 {
-	bool ValidateRequiredProcessor(gsl::not_null<const UMassEntityTraitBase*> Trait, TSubclassOf<UMassProcessor> ProcessorClass)
+	bool ValidateRequiredProcessor(const TNotNull<const UMassEntityTraitBase*> Trait, const TSubclassOf<UMassProcessor>& ProcessorClass)
 	{
 		check(ProcessorClass);
 

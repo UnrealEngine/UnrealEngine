@@ -72,7 +72,7 @@ private:
 
 	struct FQueryTransientRuntime
 	{
-		gsl::not_null<FMassEntityQuery*> Query;
+		TNotNull<FMassEntityQuery*> Query;
 		FMassExternalSubsystemBitSet ConstSubsystemsBitSet;
 		FMassExternalSubsystemBitSet MutableSubsystemsBitSet;
 	};

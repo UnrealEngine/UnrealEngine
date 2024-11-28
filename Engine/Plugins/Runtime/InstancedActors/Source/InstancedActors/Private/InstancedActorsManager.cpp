@@ -1570,7 +1570,7 @@ void AInstancedActorsManager::CreateISMComponents(const FInstancedActorsVisualiz
 	}
 }
 
-void AInstancedActorsManager::SetUpEditorPreviewISMComponent(gsl::not_null<UInstancedStaticMeshComponent*> ISMComponent)
+void AInstancedActorsManager::SetUpEditorPreviewISMComponent(TNotNull<UInstancedStaticMeshComponent*> ISMComponent)
 {
 	ISMComponent->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
 	ISMComponent->bSelectable = true;
