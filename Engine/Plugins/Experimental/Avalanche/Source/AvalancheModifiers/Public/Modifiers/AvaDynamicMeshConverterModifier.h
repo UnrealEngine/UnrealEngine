@@ -11,6 +11,7 @@
 
 class UBrushComponent;
 class UDynamicMeshComponent;
+class UMaterialInterface;
 class UPrimitiveComponent;
 class UProceduralMeshComponent;
 class USkeletalMeshComponent;
@@ -45,6 +46,8 @@ struct FAvaDynamicMeshConverterModifierComponentState
 	explicit FAvaDynamicMeshConverterModifierComponentState() {}
 	explicit FAvaDynamicMeshConverterModifierComponentState(UPrimitiveComponent* InPrimitiveComponent);
 
+	void UpdateRelativeTransform(const FTransform& InParentTransform);
+	
 	friend uint32 GetTypeHash(const FAvaDynamicMeshConverterModifierComponentState& InItem)
 	{
 		return GetTypeHash(InItem.Component);
@@ -61,14 +64,6 @@ struct FAvaDynamicMeshConverterModifierComponentState
 
 	/** The default visibility of the actor converted component in game */
 	UPROPERTY()
-	bool bActorHiddenInGame = true;
-
-	/** The default visibility of the actor converted component in editor */
-	UPROPERTY()
-	bool bActorHiddenInEditor = true;
-
-	/** The default visibility of the actor converted component in game */
-	UPROPERTY()
 	bool bComponentHiddenInGame = false;
 
 	/** The default visibility of the converted component in editor */
@@ -78,6 +73,10 @@ struct FAvaDynamicMeshConverterModifierComponentState
 	/** Transform saved before mesh is converted */
 	UPROPERTY()
 	FTransform ActorRelativeTransform = FTransform::Identity;
+
+	/** Used for diffs */
+	UPROPERTY(Transient)
+	TArray<TWeakObjectPtr<UMaterialInterface>> ComponentMaterialsWeak;
 };
 
 UCLASS(MinimalAPI, BlueprintType)
@@ -155,6 +154,15 @@ public:
 	{
 		return bHideConvertedMesh;
 	}
+	
+	UFUNCTION(BlueprintCallable, Category="Motion Design|Modifiers|DynamicMeshConverter")
+	AVALANCHEMODIFIERS_API void SetUpdateInterval(float InInterval);
+
+	UFUNCTION(BlueprintPure, Category="Motion Design|Modifiers|DynamicMeshConverter")
+	float GetUpdateInterval() const
+	{
+		return UpdateInterval;
+	}
 
 protected:
 	//~ Begin UObject
@@ -170,6 +178,7 @@ protected:
 	virtual void OnModifierCDOSetup(FActorModifierCoreMetadata& InMetadata) override;
 	virtual void OnModifierAdded(EActorModifierCoreEnableReason InReason) override;
 	virtual void OnModifierEnabled(EActorModifierCoreEnableReason InReason) override;
+	virtual void OnModifierDisabled(EActorModifierCoreDisableReason InReason) override;
 	virtual void RestorePreState() override;
 	virtual void Apply() override;
 	virtual void OnModifierRemoved(EActorModifierCoreDisableReason InReason) override;
@@ -198,12 +207,6 @@ protected:
 	void RemoveDynamicMeshComponent();
 
 	void GetFilteredActors(TArray<AActor*>& OutActors) const;
-
-	void GetStaticMeshComponents(const TArray<AActor*>& InActors, TArray<UStaticMeshComponent*>& OutComponents) const;
-	void GetDynamicMeshComponents(const TArray<AActor*>& InActors, TArray<UDynamicMeshComponent*>& OutComponents) const;
-	void GetSkeletalMeshComponents(const TArray<AActor*>& InActors, TArray<USkeletalMeshComponent*>& OutComponents) const;
-	void GetBrushComponents(const TArray<AActor*>& InActors, TArray<UBrushComponent*>& OutComponents) const;
-	void GetProceduralMeshComponents(const TArray<AActor*>& InActors, TArray<UProceduralMeshComponent*>& OutComponents) const;
 
 	/** What actor should we copy from, by default is self */
 	UPROPERTY(EditInstanceOnly, Setter="SetSourceActorWeak", Getter="GetSourceActorWeak", Category="DynamicMeshConverter", meta=(DisplayName="SourceActor", AllowPrivateAccess="true"))
@@ -234,13 +237,13 @@ protected:
 	UPROPERTY(EditInstanceOnly, Setter="SetHideConvertedMesh", Getter="GetHideConvertedMesh", Category="DynamicMeshConverter", meta=(AllowPrivateAccess="true"))
 	bool bHideConvertedMesh = true;
 
+	/** Update interval to compare if a transform/material has changed in converted components, when value <= 0 then skipped */
+	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="DynamicMeshConverter", meta=(ClampMin="0.0"))
+	float UpdateInterval = 1.f;
+
 	/** Did we create the dynamic mesh component from this modifier or retrieved it */
 	UPROPERTY()
 	bool bComponentCreated = false;
-
-	/** Update interval to compare if a transform has changed in converted components, when value <= 0 then skipped */
-	UPROPERTY(EditInstanceOnly, Category="DynamicMeshConverter")
-	float TransformUpdateInterval = 0;
 
 	/** Components converted to dynamic mesh */
 	UPROPERTY()

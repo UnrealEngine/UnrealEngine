@@ -20,6 +20,21 @@ class USplineMeshComponent;
 class UStaticMesh;
 class UStaticMeshComponent;
 
+/** Enumerates all component type that can be converted */
+enum class ECEMeshBuilderComponentType : uint16
+{
+	None = 0 UMETA(Hidden),
+	DynamicMeshComponent = 1 << 1,
+	SkeletalMeshComponent = 1 << 2,
+	BrushComponent = 1 << 3,
+	ProceduralMeshComponent = 1 << 4,
+	InstancedStaticMeshComponent = 1 << 5,
+	SplineMeshComponent = 1 << 6,
+	StaticMeshComponent = 1 << 7,
+	NiagaraComponent = 1 << 8,
+	All = DynamicMeshComponent | SkeletalMeshComponent | BrushComponent | ProceduralMeshComponent | InstancedStaticMeshComponent | SplineMeshComponent | StaticMeshComponent | NiagaraComponent
+};
+
 /** Struct used to build a mesh based out of other meshes class */
 USTRUCT()
 struct CLONEREFFECTORMESHBUILDER_API FCEMeshBuilder
@@ -41,7 +56,17 @@ struct CLONEREFFECTORMESHBUILDER_API FCEMeshBuilder
 		bool bMergeMaterials = false;
 	};
 
-	static const FCEMeshBuilderParams DefaultParams;
+	struct FCEMeshBuilderAppendParams
+	{
+		/** Component types to append */
+		ECEMeshBuilderComponentType ComponentTypes = ECEMeshBuilderComponentType::All;
+
+		/** Specific excluded components */
+		TSet<UPrimitiveComponent*> ExcludeComponents;
+	};
+
+	static const FCEMeshBuilderParams DefaultBuildParams;
+	static const FCEMeshBuilderAppendParams DefaultAppendParams;
 
 	/** Checks if the component contains any geometry data */
 	static bool HasAnyGeometry(UActorComponent* InComponent);
@@ -70,7 +95,7 @@ struct CLONEREFFECTORMESHBUILDER_API FCEMeshBuilder
 	void Reset();
 
 	/** Appends supported components within actor */
-	int32 AppendActor(const AActor* InActor);
+	TArray<UPrimitiveComponent*> AppendActor(const AActor* InActor, const FTransform& InTransform, const FCEMeshBuilderAppendParams& InParams = DefaultAppendParams);
 
 	/** Appends Static Mesh component */
 	bool AppendComponent(const UStaticMeshComponent* InComponent, const FTransform& InTransform = FTransform::Identity);
@@ -103,10 +128,10 @@ struct CLONEREFFECTORMESHBUILDER_API FCEMeshBuilder
 	bool AppendMesh(UStaticMesh* InMesh, const TArray<TWeakObjectPtr<UMaterialInterface>>& InMaterials, const FTransform& InTransform = FTransform::Identity);
 
 	/** Builds a dynamic mesh by merging all the mesh data imported */
-	bool BuildDynamicMesh(UDynamicMesh* OutMesh, TArray<TWeakObjectPtr<UMaterialInterface>>& OutMaterials, const FCEMeshBuilderParams& InParams = DefaultParams);
+	bool BuildDynamicMesh(UDynamicMesh* OutMesh, TArray<TWeakObjectPtr<UMaterialInterface>>& OutMaterials, const FCEMeshBuilderParams& InParams = DefaultBuildParams);
 
 	/** Builds a static mesh by merging all the mesh data imported */
-	bool BuildStaticMesh(UStaticMesh* OutMesh, TArray<TWeakObjectPtr<UMaterialInterface>>& OutMaterials, const FCEMeshBuilderParams& InParams = DefaultParams);
+	bool BuildStaticMesh(UStaticMesh* OutMesh, TArray<TWeakObjectPtr<UMaterialInterface>>& OutMaterials, const FCEMeshBuilderParams& InParams = DefaultBuildParams);
 
 	/** Builds a static mesh for the specific instance index */
 	bool BuildStaticMesh(int32 InInstanceIndex, UStaticMesh* OutMesh, FCEMeshInstanceData& OutMeshInstance);

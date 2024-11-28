@@ -28,7 +28,8 @@
 #include "StaticMeshOperations.h"
 #include "UDynamicMesh.h"
 
-const FCEMeshBuilder::FCEMeshBuilderParams FCEMeshBuilder::DefaultParams;
+const FCEMeshBuilder::FCEMeshBuilderParams FCEMeshBuilder::DefaultBuildParams;
+const FCEMeshBuilder::FCEMeshBuilderAppendParams FCEMeshBuilder::DefaultAppendParams;
 
 bool FCEMeshBuilder::HasAnyGeometry(UActorComponent* InComponent)
 {
@@ -161,86 +162,131 @@ void FCEMeshBuilder::Reset()
 	MeshInstances.Empty();
 }
 
-int32 FCEMeshBuilder::AppendActor(const AActor* InActor)
+TArray<UPrimitiveComponent*> FCEMeshBuilder::AppendActor(const AActor* InActor, const FTransform& InSourceTransform, const FCEMeshBuilderAppendParams& InParams)
 {
-	int32 ComponentConverted = 0;
+	TArray<UPrimitiveComponent*> AppendPrimitiveComponents;
 
-	if (!IsValid(InActor))
+	if (!IsValid(InActor) || InParams.ComponentTypes == ECEMeshBuilderComponentType::None)
 	{
-		return ComponentConverted;
+		return AppendPrimitiveComponents;
 	}
-
-	const FTransform& SourceTransform = InActor->GetActorTransform();
 
 	TArray<UPrimitiveComponent*> PrimitiveComponents;
 	InActor->GetComponents(PrimitiveComponents, /** IncludeChildrenActors */ false);
 
+	AppendPrimitiveComponents.Reserve(PrimitiveComponents.Num());
+
 	for (UPrimitiveComponent* PrimitiveComponent : PrimitiveComponents)
 	{
-		if (!IsValid(PrimitiveComponent))
+		if (!IsValid(PrimitiveComponent)
+#if WITH_EDITOR
+			|| PrimitiveComponent->IsVisualizationComponent()
+#endif
+			|| InParams.ExcludeComponents.Contains(PrimitiveComponent)
+			)
 		{
 			continue;
 		}
 
 		if (UDynamicMeshComponent* DynamicMeshComponent = Cast<UDynamicMeshComponent>(PrimitiveComponent))
 		{
-			if (AppendComponent(DynamicMeshComponent, SourceTransform))
+			if (!EnumHasAnyFlags(InParams.ComponentTypes, ECEMeshBuilderComponentType::DynamicMeshComponent))
 			{
-				ComponentConverted++;
+				continue;
+			}
+			
+			if (AppendComponent(DynamicMeshComponent, InSourceTransform))
+			{
+				AppendPrimitiveComponents.Add(PrimitiveComponent);
 			}
 		}
 		else if (USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(PrimitiveComponent))
 		{
-			if (AppendComponent(SkeletalMeshComponent, SourceTransform))
+			if (!EnumHasAnyFlags(InParams.ComponentTypes, ECEMeshBuilderComponentType::SkeletalMeshComponent))
 			{
-				ComponentConverted++;
+				continue;
+			}
+			
+			if (AppendComponent(SkeletalMeshComponent, InSourceTransform))
+			{
+				AppendPrimitiveComponents.Add(PrimitiveComponent);
 			}
 		}
 		else if (UBrushComponent* BrushComponent = Cast<UBrushComponent>(PrimitiveComponent))
 		{
-			if (AppendComponent(BrushComponent, SourceTransform))
+			if (!EnumHasAnyFlags(InParams.ComponentTypes, ECEMeshBuilderComponentType::BrushComponent))
 			{
-				ComponentConverted++;
+				continue;
+			}
+			
+			if (AppendComponent(BrushComponent, InSourceTransform))
+			{
+				AppendPrimitiveComponents.Add(PrimitiveComponent);
 			}
 		}
 		else if (UProceduralMeshComponent* ProceduralMeshComponent = Cast<UProceduralMeshComponent>(PrimitiveComponent))
 		{
-			if (AppendComponent(ProceduralMeshComponent, SourceTransform))
+			if (!EnumHasAnyFlags(InParams.ComponentTypes, ECEMeshBuilderComponentType::ProceduralMeshComponent))
 			{
-				ComponentConverted++;
+				continue;
+			}
+			
+			if (AppendComponent(ProceduralMeshComponent, InSourceTransform))
+			{
+				AppendPrimitiveComponents.Add(PrimitiveComponent);
 			}
 		}
 		else if (UInstancedStaticMeshComponent* ISMComponent = Cast<UInstancedStaticMeshComponent>(PrimitiveComponent))
 		{
-			if (AppendComponent(ISMComponent, SourceTransform))
+			if (!EnumHasAnyFlags(InParams.ComponentTypes, ECEMeshBuilderComponentType::InstancedStaticMeshComponent))
 			{
-				ComponentConverted++;
+				continue;
+			}
+			
+			if (AppendComponent(ISMComponent, InSourceTransform))
+			{
+				AppendPrimitiveComponents.Add(PrimitiveComponent);
 			}
 		}
 		else if (USplineMeshComponent* SplineMeshComponent = Cast<USplineMeshComponent>(PrimitiveComponent))
 		{
-			if (AppendComponent(SplineMeshComponent, SourceTransform))
+			if (!EnumHasAnyFlags(InParams.ComponentTypes, ECEMeshBuilderComponentType::SplineMeshComponent))
 			{
-				ComponentConverted++;
+				continue;
+			}
+			
+			if (AppendComponent(SplineMeshComponent, InSourceTransform))
+			{
+				AppendPrimitiveComponents.Add(PrimitiveComponent);
 			}
 		}
 		else if (UStaticMeshComponent* StaticMeshComponent = Cast<UStaticMeshComponent>(PrimitiveComponent))
 		{
-			if (AppendComponent(StaticMeshComponent, SourceTransform))
+			if (!EnumHasAnyFlags(InParams.ComponentTypes, ECEMeshBuilderComponentType::StaticMeshComponent))
 			{
-				ComponentConverted++;
+				continue;
+			}
+			
+			if (AppendComponent(StaticMeshComponent, InSourceTransform))
+			{
+				AppendPrimitiveComponents.Add(PrimitiveComponent);
 			}
 		}
 		else if (UNiagaraComponent* NiagaraComponent = Cast<UNiagaraComponent>(PrimitiveComponent))
 		{
-			if (AppendComponent(NiagaraComponent, SourceTransform))
+			if (!EnumHasAnyFlags(InParams.ComponentTypes, ECEMeshBuilderComponentType::NiagaraComponent))
 			{
-				ComponentConverted++;
+				continue;
+			}
+			
+			if (AppendComponent(NiagaraComponent, InSourceTransform))
+			{
+				AppendPrimitiveComponents.Add(PrimitiveComponent);
 			}
 		}
 	}
 
-	return ComponentConverted;
+	return AppendPrimitiveComponents;
 }
 
 bool FCEMeshBuilder::AppendMesh(const UDynamicMesh* InMesh, const TArray<TWeakObjectPtr<UMaterialInterface>>& InMaterials, const FTransform& InTransform)

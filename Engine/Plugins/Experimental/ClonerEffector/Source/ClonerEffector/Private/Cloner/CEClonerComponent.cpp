@@ -827,7 +827,7 @@ void UCEClonerComponent::UpdateActorBakedDynamicMesh(AActor* InActor)
 	UDynamicMesh* Mesh = NewObject<UDynamicMesh>();
 	TArray<TWeakObjectPtr<UMaterialInterface>> MeshMaterials;
 
-	MeshBuilder.AppendActor(InActor);
+	MeshBuilder.AppendActor(InActor, InActor->GetActorTransform());
 	MeshBuilder.BuildDynamicMesh(Mesh, MeshMaterials);
 	MeshBuilder.Reset();
 

@@ -3,16 +3,12 @@
 #include "Modifiers/AvaDynamicMeshConverterModifier.h"
 
 #include "Async/Async.h"
-#include "Components/BrushComponent.h"
 #include "Components/DynamicMeshComponent.h"
-#include "Components/SkeletalMeshComponent.h"
-#include "Components/StaticMeshComponent.h"
 #include "DynamicMesh/DynamicMesh3.h"
 #include "Engine/StaticMesh.h"
 #include "Extensions/AvaSceneTreeUpdateModifierExtension.h"
 #include "GeometryScript/MeshAssetFunctions.h"
 #include "GeometryScript/MeshBasicEditFunctions.h"
-#include "ProceduralMeshComponent.h"
 
 #if WITH_EDITOR
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -27,23 +23,21 @@ FAvaDynamicMeshConverterModifierComponentState::FAvaDynamicMeshConverterModifier
 {
 	if (Component.IsValid())
 	{
-		if (const AActor* ComponentOwner = InPrimitiveComponent->GetOwner())
-		{
-			bActorHiddenInGame = ComponentOwner->IsHidden();
-#if WITH_EDITOR
-			bActorHiddenInEditor = ComponentOwner->IsTemporarilyHiddenInEditor();
-#endif
-			if (const USceneComponent* RootComponent = ComponentOwner->GetRootComponent())
-			{
-				bComponentVisible = RootComponent->IsVisible();
-				bComponentHiddenInGame = RootComponent->bHiddenInGame;
-			}
+		bComponentVisible = InPrimitiveComponent->GetVisibleFlag();
+		bComponentHiddenInGame = InPrimitiveComponent->bHiddenInGame;
 
-			if (const AActor* ParentActor = ComponentOwner->GetAttachParentActor())
-			{
-				ActorRelativeTransform = ComponentOwner->GetActorTransform().GetRelativeTransform(ParentActor->GetActorTransform());
-			}
+		for (int32 Index = 0; Index < InPrimitiveComponent->GetNumMaterials(); Index++)
+		{
+			ComponentMaterialsWeak.Add(InPrimitiveComponent->GetMaterial(Index));
 		}
+	}
+}
+
+void FAvaDynamicMeshConverterModifierComponentState::UpdateRelativeTransform(const FTransform& InParentTransform)
+{
+	if (const UPrimitiveComponent* PrimitiveComponent = Component.Get())
+	{
+		ActorRelativeTransform = PrimitiveComponent->GetComponentTransform().GetRelativeTransform(InParentTransform);
 	}
 }
 
@@ -83,6 +77,29 @@ void UAvaDynamicMeshConverterModifier::OnModifierAdded(EActorModifierCoreEnableR
 void UAvaDynamicMeshConverterModifier::OnModifierEnabled(EActorModifierCoreEnableReason InReason)
 {
 	Super::OnModifierEnabled(InReason);
+
+	if (bComponentCreated)
+	{
+		if (UDynamicMeshComponent* PrimitiveComponent = GetMeshComponent())
+		{
+			PrimitiveComponent->SetVisibleFlag(true);
+			PrimitiveComponent->SetHiddenInGame(false);
+		}
+	}
+}
+
+void UAvaDynamicMeshConverterModifier::OnModifierDisabled(EActorModifierCoreDisableReason InReason)
+{
+	Super::OnModifierDisabled(InReason);
+
+	if (bComponentCreated)
+	{
+		if (UDynamicMeshComponent* PrimitiveComponent = GetMeshComponent())
+		{
+			PrimitiveComponent->SetVisibleFlag(false);
+			PrimitiveComponent->SetHiddenInGame(true);
+		}
+	}
 }
 
 void UAvaDynamicMeshConverterModifier::RestorePreState()
@@ -91,24 +108,10 @@ void UAvaDynamicMeshConverterModifier::RestorePreState()
 
 	for (FAvaDynamicMeshConverterModifierComponentState& ConvertedComponent : ConvertedComponents)
 	{
-		if (ConvertedComponent.Component.IsValid())
+		if (UPrimitiveComponent* PrimitiveComponent = ConvertedComponent.Component.Get())
 		{
-			AActor* ComponentActor = ConvertedComponent.Component->GetOwner();
-
-			if (ComponentActor != GetModifiedActor())
-			{
-				// Hide actor but do not hide ourselves
-				ComponentActor->SetHidden(ConvertedComponent.bActorHiddenInGame);
-#if WITH_EDITOR
-				ComponentActor->SetIsTemporarilyHiddenInEditor(ConvertedComponent.bActorHiddenInEditor);
-#endif
-			}
-			else if (USceneComponent* RootComponent = ComponentActor->GetRootComponent())
-			{
-				// In the meantime hide root component but later hide component itself
-				RootComponent->SetHiddenInGame(ConvertedComponent.bComponentHiddenInGame);
-				RootComponent->SetVisibility(ConvertedComponent.bComponentVisible);
-			}
+			PrimitiveComponent->SetHiddenInGame(ConvertedComponent.bComponentHiddenInGame);
+			PrimitiveComponent->SetVisibility(ConvertedComponent.bComponentVisible);
 		}
 	}
 }
@@ -127,14 +130,14 @@ bool UAvaDynamicMeshConverterModifier::IsModifierDirtyable() const
 {
 	const double CurrentTime = FPlatformTime::Seconds();
 
-	if (TransformUpdateInterval > 0
-		&& CurrentTime - LastTransformUpdateTime > TransformUpdateInterval)
+	if (UpdateInterval > 0
+		&& CurrentTime - LastTransformUpdateTime > UpdateInterval)
 	{
 		const_cast<UAvaDynamicMeshConverterModifier*>(this)->LastTransformUpdateTime = CurrentTime;
 
 		for (const FAvaDynamicMeshConverterModifierComponentState& ConvertedComponent : ConvertedComponents)
 		{
-			const UPrimitiveComponent* PrimitiveComponent = ConvertedComponent.Component.Get();
+			UPrimitiveComponent* PrimitiveComponent = ConvertedComponent.Component.Get();
 			if (!PrimitiveComponent)
 			{
 				continue;
@@ -146,17 +149,28 @@ bool UAvaDynamicMeshConverterModifier::IsModifierDirtyable() const
 				continue;
 			}
 
-			const AActor* ParentActor = ChildActor->GetAttachParentActor();
-			FTransform ExpectedTransform = FTransform::Identity;
-
-			if (ParentActor)
+			const UDynamicMeshComponent* DynamicMeshComponent = GetMeshComponent();
+			if (!DynamicMeshComponent)
 			{
-				ExpectedTransform = ChildActor->GetActorTransform().GetRelativeTransform(ParentActor->GetActorTransform());
+				continue;
 			}
 
+			// Check Transform
+			const FTransform ExpectedTransform = PrimitiveComponent->GetComponentTransform().GetRelativeTransform(DynamicMeshComponent->GetComponentTransform());
 			if (!ConvertedComponent.ActorRelativeTransform.Equals(ExpectedTransform, 0.01))
 			{
 				return true;
+			}
+
+			// Check Materials
+			FAvaDynamicMeshConverterModifierComponentState NewState(PrimitiveComponent);
+			for (int32 Index = 0; Index < ConvertedComponent.ComponentMaterialsWeak.Num(); Index++)
+			{
+				if (!NewState.ComponentMaterialsWeak.IsValidIndex(Index)
+					|| ConvertedComponent.ComponentMaterialsWeak[Index] != NewState.ComponentMaterialsWeak[Index])
+				{
+					return true;
+				}
 			}
 		}
 	}
@@ -174,8 +188,6 @@ void UAvaDynamicMeshConverterModifier::OnSceneTreeTrackedActorChildrenChanged(in
 
 void UAvaDynamicMeshConverterModifier::Apply()
 {
-	const AActor* ActorModified = GetModifiedActor();
-
 	if (!IsMeshValid())
 	{
 		Fail(LOCTEXT("InvalidDynamicMeshComponent", "Invalid dynamic mesh component on modified actor"));
@@ -203,27 +215,15 @@ void UAvaDynamicMeshConverterModifier::Apply()
 		DynMeshComponent->SetMaterial(MatIndex, Material);
 	}
 
-	for (const FAvaDynamicMeshConverterModifierComponentState& OutConvert : ConvertedComponents)
+	// Hide converted component
+	if (bHideConvertedMesh)
 	{
-		if (OutConvert.Component.IsValid())
+		for (const FAvaDynamicMeshConverterModifierComponentState& ConvertedComponent : ConvertedComponents)
 		{
-			AActor* ComponentActor = OutConvert.Component->GetOwner();
-
-			// Hide converted component
-			if (bHideConvertedMesh)
+			if (UPrimitiveComponent* PrimitiveComponent = ConvertedComponent.Component.Get())
 			{
-				if (ComponentActor != ActorModified)
-				{
-					ComponentActor->SetHidden(true);
-#if WITH_EDITOR
-					ComponentActor->SetIsTemporarilyHiddenInEditor(true);
-#endif
-				}
-				else if (USceneComponent* RootComponent = ComponentActor->GetRootComponent())
-				{
-					RootComponent->SetHiddenInGame(true);
-					RootComponent->SetVisibility(false);
-				}
+				PrimitiveComponent->SetVisibility(false);
+				PrimitiveComponent->SetHiddenInGame(true);
 			}
 		}
 	}
@@ -375,32 +375,69 @@ TSet<EAvaDynamicMeshConverterModifierType> UAvaDynamicMeshConverterModifier::Get
 
 void UAvaDynamicMeshConverterModifier::SetComponentType(int32 InComponentType)
 {
-	if (InComponentType == ComponentType)
+	if (ComponentType == InComponentType)
 	{
 		return;
 	}
 
 	ComponentType = InComponentType;
+	MarkModifierDirty();
 }
 
 void UAvaDynamicMeshConverterModifier::SetFilterActorMode(EAvaDynamicMeshConverterModifierFilter InFilter)
 {
+	if (FilterActorMode == InFilter)
+	{
+		return;
+	}
+
 	FilterActorMode = InFilter;
+	MarkModifierDirty();
 }
 
 void UAvaDynamicMeshConverterModifier::SetFilterActorClasses(const TSet<TSubclassOf<AActor>>& InClasses)
 {
+	if (FilterActorClasses.Includes(InClasses) && FilterActorClasses.Num() == InClasses.Num())
+	{
+		return;
+	}
+
 	FilterActorClasses = InClasses;
+	MarkModifierDirty();
 }
 
 void UAvaDynamicMeshConverterModifier::SetIncludeAttachedActors(bool bInInclude)
 {
+	if (bIncludeAttachedActors == bInInclude)
+	{
+		return;
+	}
+
 	bIncludeAttachedActors = bInInclude;
+	MarkModifierDirty();
 }
 
 void UAvaDynamicMeshConverterModifier::SetHideConvertedMesh(bool bInHide)
 {
+	if (bHideConvertedMesh == bInHide)
+	{
+		return;
+	}
+
 	bHideConvertedMesh = bInHide;
+	MarkModifierDirty();
+}
+
+void UAvaDynamicMeshConverterModifier::SetUpdateInterval(float InInterval)
+{
+	InInterval = FMath::Max(0.f, InInterval);
+	if (FMath::IsNearlyEqual(UpdateInterval, InInterval))
+	{
+		return;
+	}
+
+	UpdateInterval = InInterval;
+	MarkModifierDirty();
 }
 
 void UAvaDynamicMeshConverterModifier::OnRenderStateUpdated(AActor* InActor, UActorComponent* InComponent)
@@ -464,7 +501,9 @@ bool UAvaDynamicMeshConverterModifier::ConvertComponents(TArray<TWeakObjectPtr<U
 		return false;
 	}
 
-	ConvertedComponents.Empty();
+	TSet<FAvaDynamicMeshConverterModifierComponentState> NewConvertedComponents;
+	NewConvertedComponents.Reserve(ConvertedComponents.Num());
+
 	MeshBuilder.Reset();
 
 	UDynamicMeshComponent* DynamicMeshComponent = GetMeshComponent();
@@ -474,80 +513,61 @@ bool UAvaDynamicMeshConverterModifier::ConvertComponents(TArray<TWeakObjectPtr<U
 	TArray<AActor*> FilteredActors;
 	GetFilteredActors(FilteredActors);
 
+	auto FindOrAddComponentState = [this, &SourceTransform, &NewConvertedComponents](UPrimitiveComponent* InComponent)
+	{
+		FAvaDynamicMeshConverterModifierComponentState NewState(InComponent);
+		if (FAvaDynamicMeshConverterModifierComponentState* OldState = ConvertedComponents.Find(NewState))
+		{
+			OldState->UpdateRelativeTransform(SourceTransform);
+			NewConvertedComponents.Emplace(*OldState);
+		}
+		else
+		{
+			NewState.UpdateRelativeTransform(SourceTransform);
+			NewConvertedComponents.Emplace(NewState);
+		}
+	};
+
+	ECEMeshBuilderComponentType ComponentTypes = ECEMeshBuilderComponentType::None;
+
 	if (HasFlag(EAvaDynamicMeshConverterModifierType::StaticMeshComponent))
 	{
-		TArray<UStaticMeshComponent*> Components;
-		GetStaticMeshComponents(FilteredActors, Components);
-
-		for (UStaticMeshComponent* Component : Components)
-		{
-			if (MeshBuilder.AppendComponent(Component, SourceTransform))
-			{
-				FAvaDynamicMeshConverterModifierComponentState State(Component);
-				ConvertedComponents.Emplace(State);
-			}
-		}
+		EnumAddFlags(ComponentTypes, ECEMeshBuilderComponentType::StaticMeshComponent);
 	}
 
 	if (HasFlag(EAvaDynamicMeshConverterModifierType::DynamicMeshComponent))
 	{
-		TArray<UDynamicMeshComponent*> Components;
-		GetDynamicMeshComponents(FilteredActors, Components);
-
-		for (UDynamicMeshComponent* Component : Components)
-		{
-			if (MeshBuilder.AppendComponent(Component, SourceTransform))
-			{
-				FAvaDynamicMeshConverterModifierComponentState State(Component);
-				ConvertedComponents.Emplace(State);
-			}
-		}
+		EnumAddFlags(ComponentTypes, ECEMeshBuilderComponentType::DynamicMeshComponent);
 	}
 
 	if (HasFlag(EAvaDynamicMeshConverterModifierType::SkeletalMeshComponent))
 	{
-		TArray<USkeletalMeshComponent*> Components;
-		GetSkeletalMeshComponents(FilteredActors, Components);
-
-		for (USkeletalMeshComponent* Component : Components)
-		{
-			if (MeshBuilder.AppendComponent(Component, SourceTransform))
-			{
-				FAvaDynamicMeshConverterModifierComponentState State(Component);
-				ConvertedComponents.Emplace(State);
-			}
-		}
+		EnumAddFlags(ComponentTypes, ECEMeshBuilderComponentType::SkeletalMeshComponent);
 	}
 
 	if (HasFlag(EAvaDynamicMeshConverterModifierType::BrushComponent))
 	{
-		TArray<UBrushComponent*> Components;
-		GetBrushComponents(FilteredActors, Components);
-
-		for (UBrushComponent* Component : Components)
-		{
-			if (MeshBuilder.AppendComponent(Component, SourceTransform))
-			{
-				FAvaDynamicMeshConverterModifierComponentState State(Component);
-				ConvertedComponents.Emplace(State);
-			}
-		}
+		EnumAddFlags(ComponentTypes, ECEMeshBuilderComponentType::BrushComponent);
 	}
 
 	if (HasFlag(EAvaDynamicMeshConverterModifierType::ProceduralMeshComponent))
 	{
-		TArray<UProceduralMeshComponent*> Components;
-		GetProceduralMeshComponents(FilteredActors, Components);
+		EnumAddFlags(ComponentTypes, ECEMeshBuilderComponentType::ProceduralMeshComponent);
+	}
 
-		for (UProceduralMeshComponent* Component : Components)
+	FCEMeshBuilder::FCEMeshBuilderAppendParams AppendParams;
+	AppendParams.ComponentTypes = ComponentTypes;
+	AppendParams.ExcludeComponents.Add(GetMeshComponent());
+
+	for (const AActor* FilteredActor : FilteredActors)
+	{
+		for (UPrimitiveComponent* PrimitiveComponent : MeshBuilder.AppendActor(FilteredActor, SourceTransform, AppendParams))
 		{
-			if (MeshBuilder.AppendComponent(Component, SourceTransform))
-			{
-				FAvaDynamicMeshConverterModifierComponentState State(Component);
-				ConvertedComponents.Emplace(State);
-			}
+			FindOrAddComponentState(PrimitiveComponent);
 		}
 	}
+
+	ConvertedComponents = MoveTemp(NewConvertedComponents);
 
 	return MeshBuilder.BuildDynamicMesh(DynamicMeshComponent->GetDynamicMesh(), OutMaterialsWeak);
 }
@@ -685,101 +705,6 @@ void UAvaDynamicMeshConverterModifier::GetFilteredActors(TArray<AActor*>& OutAct
 			}
 		}
 	}
-}
-
-void UAvaDynamicMeshConverterModifier::GetStaticMeshComponents(const TArray<AActor*>& InActors, TArray<UStaticMeshComponent*>& OutComponents) const
-{
-	for (const AActor* Actor : InActors)
-	{
-		TArray<UStaticMeshComponent*> OutMeshComponents;
-		Actor->GetComponents(OutMeshComponents, false);
-		OutComponents.Append(OutMeshComponents);
-	}
-	// remove all invalid components
-	OutComponents.RemoveAll([](const UStaticMeshComponent* InComponent)->bool
-	{
-#if WITH_EDITOR
-		return !IsValid(InComponent) || InComponent->IsVisualizationComponent();
-#else
-		return !IsValid(InComponent);
-#endif
-	});
-}
-
-void UAvaDynamicMeshConverterModifier::GetDynamicMeshComponents(const TArray<AActor*>& InActors, TArray<UDynamicMeshComponent*>& OutComponents) const
-{
-	for (const AActor* Actor : InActors)
-	{
-		TArray<UDynamicMeshComponent*> OutMeshComponents;
-		Actor->GetComponents(OutMeshComponents, false);
-		OutComponents.Append(OutMeshComponents);
-	}
-	// remove all invalid components & and the modifier created component
-	OutComponents.RemoveAll([this](const UDynamicMeshComponent* InComponent)->bool
-	{
-#if WITH_EDITOR
-		return !IsValid(InComponent) || InComponent == GetMeshComponent() || InComponent->IsVisualizationComponent();
-#else
-		return !IsValid(InComponent) || InComponent == GetMeshComponent();
-#endif
-	});
-}
-
-void UAvaDynamicMeshConverterModifier::GetSkeletalMeshComponents(const TArray<AActor*>& InActors, TArray<USkeletalMeshComponent*>& OutComponents) const
-{
-	for (const AActor* Actor : InActors)
-	{
-		TArray<USkeletalMeshComponent*> OutMeshComponents;
-		Actor->GetComponents(OutMeshComponents, false);
-		OutComponents.Append(OutMeshComponents);
-	}
-	// remove all invalid components
-	OutComponents.RemoveAll([this](const USkeletalMeshComponent* InComponent)->bool
-	{
-#if WITH_EDITOR
-		return !IsValid(InComponent) || InComponent->IsVisualizationComponent();
-#else
-		return !IsValid(InComponent);
-#endif
-	});
-}
-
-void UAvaDynamicMeshConverterModifier::GetBrushComponents(const TArray<AActor*>& InActors, TArray<UBrushComponent*>& OutComponents) const
-{
-	for (const AActor* Actor : InActors)
-	{
-		TArray<UBrushComponent*> OutMeshComponents;
-		Actor->GetComponents(OutMeshComponents, false);
-		OutComponents.Append(OutMeshComponents);
-	}
-	// remove all invalid components
-	OutComponents.RemoveAll([this](const UBrushComponent* InComponent)->bool
-	{
-#if WITH_EDITOR
-		return !IsValid(InComponent) || InComponent->IsVisualizationComponent();
-#else
-		return !IsValid(InComponent);
-#endif
-	});
-}
-
-void UAvaDynamicMeshConverterModifier::GetProceduralMeshComponents(const TArray<AActor*>& InActors, TArray<UProceduralMeshComponent*>& OutComponents) const
-{
-	for (const AActor* Actor : InActors)
-	{
-		TArray<UProceduralMeshComponent*> OutMeshComponents;
-		Actor->GetComponents(OutMeshComponents, false);
-		OutComponents.Append(OutMeshComponents);
-	}
-	// remove all invalid components
-	OutComponents.RemoveAll([this](const UProceduralMeshComponent* InComponent)->bool
-	{
-#if WITH_EDITOR
-		return !IsValid(InComponent) || InComponent->IsVisualizationComponent();
-#else
-		return !IsValid(InComponent);
-#endif
-	});
 }
 
 #undef LOCTEXT_NAMESPACE
