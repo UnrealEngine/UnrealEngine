@@ -2251,7 +2251,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 			const slackOwner = ownerEmail ?  await this.slackMessages.getSlackUser(ownerEmail) : null
 
 			const fields: SlackMessageField[] = [
-				{title: 'Change', short: true, value: makeClLink(pending.newCl)}
+				{title: 'Shelved Change', short: true, value: makeClLink(pending.newCl)}
 			]
 
 			let message = (slackAuthor ? `<@${slackAuthor}>` : `@${pending.change.author}`) +
