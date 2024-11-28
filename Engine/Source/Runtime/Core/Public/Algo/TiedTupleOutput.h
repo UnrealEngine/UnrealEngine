@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -49,7 +49,7 @@ namespace Algo
 	 *	@return An object with an Add function that will call Add on the tied elements
 	 */
 	template <typename... OutputTypes>
-	Private::TTiedTupleAdder<OutputTypes...> TieTupleAdd(OutputTypes&... Outputs)
+	[[nodiscard]] Private::TTiedTupleAdder<OutputTypes...> TieTupleAdd(OutputTypes&... Outputs)
 	{
 		return { { Outputs... } };
 	}

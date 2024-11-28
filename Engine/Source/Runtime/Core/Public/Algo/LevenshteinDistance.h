@@ -20,7 +20,7 @@ namespace Algo
 	* @return				The number of operation to transform RangeA to RangeB
 	*/
 	template <typename RangeAType, typename RangeBType>
-	int32 LevenshteinDistance(const RangeAType& RangeA, const RangeBType& RangeB)
+	[[nodiscard]] int32 LevenshteinDistance(const RangeAType& RangeA, const RangeBType& RangeB)
 	{
 		const int32 LenA = GetNum(RangeA);
 		const int32 LenB = GetNum(RangeB);

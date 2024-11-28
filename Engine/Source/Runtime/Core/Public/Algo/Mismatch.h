@@ -55,7 +55,7 @@ namespace Algo
 	 * @return The index at which the containers differ.
 	 */
 	template <typename InputAType, typename InputBType>
-	constexpr auto Mismatch(const InputAType& InputA, const InputBType& InputB) -> std::common_type_t<decltype(GetNum(InputA)), decltype(GetNum(InputB))>
+	[[nodiscard]] constexpr auto Mismatch(const InputAType& InputA, const InputBType& InputB) -> std::common_type_t<decltype(GetNum(InputA)), decltype(GetNum(InputB))>
 	{
 		return Private::Mismatch(InputA, InputB, FIdentityFunctor(), TEqualTo<>());
 	}
@@ -70,7 +70,7 @@ namespace Algo
 	 * @return The index at which the containers differ.
 	 */
 	template <typename InputAType, typename InputBType, typename PredicateType>
-	constexpr auto Mismatch(const InputAType& InputA, const InputBType& InputB, PredicateType Predicate) -> std::common_type_t<decltype(GetNum(InputA)), decltype(GetNum(InputB))>
+	[[nodiscard]] constexpr auto Mismatch(const InputAType& InputA, const InputBType& InputB, PredicateType Predicate) -> std::common_type_t<decltype(GetNum(InputA)), decltype(GetNum(InputB))>
 	{
 		return Private::Mismatch(InputA, InputB, FIdentityFunctor(), MoveTemp(Predicate));
 	}
@@ -85,7 +85,7 @@ namespace Algo
 	 * @return The index at which the containers differ.
 	 */
 	template <typename InputAType, typename InputBType, typename ProjectionType>
-	constexpr auto MismatchBy(const InputAType& InputA, const InputBType& InputB, ProjectionType Projection) -> std::common_type_t<decltype(GetNum(InputA)), decltype(GetNum(InputB))>
+	[[nodiscard]] constexpr auto MismatchBy(const InputAType& InputA, const InputBType& InputB, ProjectionType Projection) -> std::common_type_t<decltype(GetNum(InputA)), decltype(GetNum(InputB))>
 	{
 		return Private::Mismatch(InputA, InputB, MoveTemp(Projection), TEqualTo<>());
 	}
@@ -101,7 +101,7 @@ namespace Algo
 	 * @return The index at which the containers differ.
 	 */
 	template <typename InputAType, typename InputBType, typename ProjectionType, typename PredicateType>
-	constexpr auto MismatchBy(const InputAType& InputA, const InputBType& InputB, ProjectionType Projection, PredicateType Predicate) -> std::common_type_t<decltype(GetNum(InputA)), decltype(GetNum(InputB))>
+	[[nodiscard]] constexpr auto MismatchBy(const InputAType& InputA, const InputBType& InputB, ProjectionType Projection, PredicateType Predicate) -> std::common_type_t<decltype(GetNum(InputA)), decltype(GetNum(InputB))>
 	{
 		return Private::Mismatch(InputA, InputB, MoveTemp(Projection), MoveTemp(Predicate));
 	}

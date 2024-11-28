@@ -63,7 +63,7 @@ namespace Algo
 	 * @return true if the range is sorted, false otherwise.
 	 */
 	template <typename RangeType>
-	FORCEINLINE bool IsSorted(const RangeType& Range)
+	[[nodiscard]] FORCEINLINE bool IsSorted(const RangeType& Range)
 	{
 		return AlgoImpl::IsSortedBy(GetData(Range), GetNum(Range), FIdentityFunctor(), TLess<>());
 	}
@@ -77,7 +77,7 @@ namespace Algo
 	 * @return true if the range is sorted, false otherwise.
 	 */
 	template <typename RangeType, typename PredType>
-	FORCEINLINE bool IsSorted(const RangeType& Range, PredType Pred)
+	[[nodiscard]] FORCEINLINE bool IsSorted(const RangeType& Range, PredType Pred)
 	{
 		return AlgoImpl::IsSortedBy(GetData(Range), GetNum(Range), FIdentityFunctor(), MoveTemp(Pred));
 	}
@@ -90,7 +90,7 @@ namespace Algo
 	 * @return true if the range is sorted, false otherwise.
 	 */
 	template <typename RangeType, typename ProjectionType>
-	FORCEINLINE bool IsSortedBy(const RangeType& Range, ProjectionType Projection)
+	[[nodiscard]] FORCEINLINE bool IsSortedBy(const RangeType& Range, ProjectionType Projection)
 	{
 		return AlgoImpl::IsSortedBy(GetData(Range), GetNum(Range), MoveTemp(Projection), TLess<>());
 	}
@@ -104,7 +104,7 @@ namespace Algo
 	 * @return true if the range is sorted, false otherwise.
 	 */
 	template <typename RangeType, typename ProjectionType, typename PredType>
-	FORCEINLINE bool IsSortedBy(const RangeType& Range, ProjectionType Projection, PredType Pred)
+	[[nodiscard]] FORCEINLINE bool IsSortedBy(const RangeType& Range, ProjectionType Projection, PredType Pred)
 	{
 		return AlgoImpl::IsSortedBy(GetData(Range), GetNum(Range), MoveTemp(Projection), MoveTemp(Pred));
 	}

@@ -10,13 +10,13 @@
 template<typename T = void>
 struct TPlus
 {
-	FORCEINLINE T operator()(const T& A, const T& B) { return A + B; }
+	[[nodiscard]] FORCEINLINE T operator()(const T& A, const T& B) { return A + B; }
 };
 template<>
 struct TPlus<void>
 {
 	template<typename U, typename V>
-	FORCEINLINE auto operator()(U&& A, V&& B) -> decltype(A + B) { return A + B; }
+	[[nodiscard]] FORCEINLINE auto operator()(U&& A, V&& B) -> decltype(A + B) { return A + B; }
 };
 
 
@@ -32,7 +32,7 @@ namespace Algo
 	* @return the result of summing all the elements of Input
 	*/
 	template <typename T, typename A, typename OpT>
-	FORCEINLINE T Accumulate(const A& Input, T Init, OpT Op)
+	[[nodiscard]] FORCEINLINE T Accumulate(const A& Input, T Init, OpT Op)
 	{
 		T Result = MoveTemp(Init);
 		for (const auto& InputElem : Input)
@@ -51,7 +51,7 @@ namespace Algo
 	 * @return the result of summing all the elements of Input
 	 */
 	template <typename T, typename A>
-	FORCEINLINE T Accumulate(const A& Input, T Init)
+	[[nodiscard]] FORCEINLINE T Accumulate(const A& Input, T Init)
 	{
 		return Accumulate(Input, MoveTemp(Init), TPlus<>());
 	}
@@ -67,7 +67,7 @@ namespace Algo
 	* @return the result of mapping and then summing all the elements of Input
 	*/
 	template <typename T, typename A, typename MapT, typename OpT>
-	FORCEINLINE T TransformAccumulate(const A& Input, MapT MapOp, T Init, OpT Op)
+	[[nodiscard]] FORCEINLINE T TransformAccumulate(const A& Input, MapT MapOp, T Init, OpT Op)
 	{
 		T Result = MoveTemp(Init);
 		for (const auto& InputElem : Input)
@@ -87,7 +87,7 @@ namespace Algo
 	* @return the result of mapping and then summing all the elements of Input
 	*/
 	template <typename T, typename A, typename MapT>
-	FORCEINLINE T TransformAccumulate(const A& Input, MapT MapOp, T Init)
+	[[nodiscard]] FORCEINLINE T TransformAccumulate(const A& Input, MapT MapOp, T Init)
 	{
 		return TransformAccumulate(Input, MapOp, MoveTemp(Init), TPlus<>());
 	}

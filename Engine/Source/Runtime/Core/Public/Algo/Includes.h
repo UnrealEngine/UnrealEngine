@@ -52,7 +52,7 @@ namespace Algo
 	 * @return True if RangeB is a subsequence of RangeA, false otherwise.
 	 */
 	template <typename RangeTypeA, typename RangeTypeB>
-	constexpr bool Includes(const RangeTypeA& RangeA, const RangeTypeB& RangeB)
+	[[nodiscard]] constexpr bool Includes(const RangeTypeA& RangeA, const RangeTypeB& RangeB)
 	{
 		return Private::Includes(GetData(RangeA), GetNum(RangeA), GetData(RangeB), GetNum(RangeB), FIdentityFunctor(), TLess<>());
 	}
@@ -68,7 +68,7 @@ namespace Algo
 	 * @return True if RangeB is a subsequence of RangeA according to the provided predicate, false otherwise.
 	 */
 	template <typename RangeTypeA, typename RangeTypeB, typename SortPredicateType>
-	constexpr bool Includes(const RangeTypeA& RangeA, const RangeTypeB& RangeB, SortPredicateType SortPredicate)
+	[[nodiscard]] constexpr bool Includes(const RangeTypeA& RangeA, const RangeTypeB& RangeB, SortPredicateType SortPredicate)
 	{
 		return Private::Includes(GetData(RangeA), GetNum(RangeA), GetData(RangeB), GetNum(RangeB), FIdentityFunctor(), MoveTemp(SortPredicate));
 	}
@@ -84,7 +84,7 @@ namespace Algo
 	 * @return True if RangeB is a subsequence of RangeA, based on the comparison of projected elements, false otherwise.
 	 */
 	template <typename RangeTypeA, typename RangeTypeB, typename ProjectionType>
-	constexpr bool IncludesBy(const RangeTypeA& RangeA, const RangeTypeB& RangeB, ProjectionType Projection)
+	[[nodiscard]] constexpr bool IncludesBy(const RangeTypeA& RangeA, const RangeTypeB& RangeB, ProjectionType Projection)
 	{
 		return Private::Includes(GetData(RangeA), GetNum(RangeA), GetData(RangeB), GetNum(RangeB), MoveTemp(Projection), TLess<>());
 	}
@@ -101,7 +101,7 @@ namespace Algo
 	 * @return True if RangeB is a subsequence of RangeA according to the comparison of projected elements using the provided predicate, false otherwise.
 	 */
 	template <typename RangeTypeA, typename RangeTypeB, typename ProjectionType, typename SortPredicateType>
-	constexpr bool IncludesBy(const RangeTypeA& RangeA, const RangeTypeB& RangeB, ProjectionType Projection, SortPredicateType SortPredicate)
+	[[nodiscard]] constexpr bool IncludesBy(const RangeTypeA& RangeA, const RangeTypeB& RangeB, ProjectionType Projection, SortPredicateType SortPredicate)
 	{
 		return Private::Includes(GetData(RangeA), GetNum(RangeA), GetData(RangeB), GetNum(RangeB), MoveTemp(Projection), MoveTemp(SortPredicate));
 	}
