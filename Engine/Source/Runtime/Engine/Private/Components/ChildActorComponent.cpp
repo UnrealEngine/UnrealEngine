@@ -620,7 +620,7 @@ void UChildActorComponent::PostLoad()
 		else
 		{
 			FActorParentComponentSetter::Set(ChildActor, this);
-			ChildActor->SetFlags(RF_TextExportTransient | RF_NonPIEDuplicateTransient);
+			ChildActor->SetFlags(RF_TextExportTransient | RF_DuplicateTransient);
 		}
 	}
 
@@ -813,7 +813,7 @@ void UChildActorComponent::CreateChildActor(TFunction<void(AActor*)> CustomizerF
 				{
 					Params.Template = ChildActorTemplate;
 				}
-				Params.ObjectFlags |= (RF_TextExportTransient | RF_NonPIEDuplicateTransient);
+				Params.ObjectFlags |= (RF_TextExportTransient | RF_DuplicateTransient);
 				if (!HasAllFlags(RF_Transactional))
 				{
 					Params.ObjectFlags &= ~RF_Transactional;

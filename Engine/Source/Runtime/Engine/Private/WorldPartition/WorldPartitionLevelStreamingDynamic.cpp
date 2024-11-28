@@ -423,7 +423,7 @@ bool UWorldPartitionLevelStreamingDynamic::IssueLoadRequests()
 	// Duplicate unsaved actors
 	if (UnsavedActorsContainer)
 	{
-		FObjectDuplicationParameters Parameters(UnsavedActorsContainer, RuntimeLevel);
+		FObjectDuplicationParameters Parameters(UnsavedActorsContainer, RuntimeLevel->GetPackage());
 		Parameters.DestClass = UnsavedActorsContainer->GetClass();
 		Parameters.FlagMask = RF_AllFlags & ~(RF_MarkAsRootSet | RF_MarkAsNative | RF_HasExternalPackage);
 		Parameters.InternalFlagMask = EInternalObjectFlags_AllFlags;

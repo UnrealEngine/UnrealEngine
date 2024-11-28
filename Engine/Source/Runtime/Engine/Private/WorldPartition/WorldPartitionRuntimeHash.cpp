@@ -346,15 +346,6 @@ void UWorldPartitionRuntimeHash::PopulateRuntimeCell(UWorldPartitionRuntimeCell*
 			if (AActor* Actor = FindObject<AActor>(nullptr, *ActorDescView.GetActorSoftPath().ToString()))
 			{
 				RuntimeCell->UnsavedActorsContainer->Actors.Add(Actor->GetFName(), Actor);
-
-				// Handle child actors
-				Actor->ForEachComponent<UChildActorComponent>(true, [RuntimeCell](UChildActorComponent* ChildActorComponent)
-				{
-					if (AActor* ChildActor = ChildActorComponent->GetChildActor())
-					{
-						RuntimeCell->UnsavedActorsContainer->Actors.Add(ChildActor->GetFName(), ChildActor);
-					}
-				});
 			}
 		}
 	}
