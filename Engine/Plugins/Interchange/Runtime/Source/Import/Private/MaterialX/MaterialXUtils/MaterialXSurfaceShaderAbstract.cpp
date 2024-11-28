@@ -41,7 +41,7 @@ bool FMaterialXSurfaceShaderAbstract::AddAttribute(MaterialX::InputPtr Input, co
 		}
 		else if(Input->getType() == mx::Type::Integer) //Let's add Float attribute, because Interchange doesn't create a scalar if it's an int
 		{
-			return ShaderNode->AddFloatAttribute(UInterchangeShaderPortsAPI::MakeInputValueKey(InputChannelName), mx::fromValueString<int32>(Input->getValueString()));
+			return AddIntegerAttribute(Input, InputChannelName, ShaderNode);
 		}
 		else if(Input->getType() == mx::Type::Color3 || Input->getType() == mx::Type::Color4)
 		{
@@ -127,6 +127,30 @@ bool FMaterialXSurfaceShaderAbstract::AddFloatAttribute(MaterialX::InputPtr Inpu
 		float Value = mx::fromValueString<float>(Input->getValueString());
 
 		if(!FMath::IsNearlyEqual(Value, DefaultValue))
+		{
+			// The parent is either a node, or it's an interfacename and we just take the name of the input
+			mx::NodePtr Node = Input->getParent()->asA<mx::Node>();
+			FString NodeName = Node ? Node->getName().c_str() + FString{ TEXT("_") } : FString{};
+			NodeName += Input->getName().c_str();
+
+			UInterchangeShaderNode* ScalarParameterNode = CreateShaderNode(Input, NodeName, ScalarParameter::Name.ToString());
+			ScalarParameterNode->AddFloatAttribute(UInterchangeShaderPortsAPI::MakeInputParameterKey(ScalarParameter::Attributes::DefaultValue.ToString()), Value);
+			return UInterchangeShaderPortsAPI::ConnectDefaultOuputToInput(ShaderNode, InputChannelName, ScalarParameterNode->GetUniqueID());
+		}
+	}
+
+	return false;
+}
+
+bool FMaterialXSurfaceShaderAbstract::AddIntegerAttribute(MaterialX::InputPtr Input, const FString& InputChannelName, UInterchangeShaderNode* ShaderNode, int DefaultValue)
+{
+	//We handle Integers as Scalars
+	using namespace UE::Interchange::Materials::Standard::Nodes;
+	if (Input && Input->hasValue())
+	{
+		int32 Value = mx::fromValueString<int32>(Input->getValueString());
+
+		if (Value != DefaultValue)
 		{
 			// The parent is either a node, or it's an interfacename and we just take the name of the input
 			mx::NodePtr Node = Input->getParent()->asA<mx::Node>();
@@ -498,32 +522,34 @@ void FMaterialXSurfaceShaderAbstract::ConnectRotate2DInputToOutput(const FConnec
 
 void FMaterialXSurfaceShaderAbstract::ConnectRotate3DInputToOutput(const FConnectNode& Connect)
 {
-	UInterchangeShaderNode* Rotate3DNode = CreateShaderNode(Connect.UpstreamNode, Connect.UpstreamNode->getName().c_str(), TEXT("RotateAboutAxis"));
-	Rotate3DNode->AddLinearColorAttribute(UInterchangeShaderPortsAPI::MakeInputValueKey(TEXT("PivotPoint")), FLinearColor(0.5, 0.5, 0));
+	using namespace UE::Interchange::Materials::Standard::Nodes;
 
-	AddAttributeFromValueOrInterface(Connect.UpstreamNode->getInput("in"), UE::Expressions::Inputs::Position, Rotate3DNode);
+	UInterchangeShaderNode* Rotate3DNode = CreateShaderNode(Connect.UpstreamNode, Connect.UpstreamNode->getName().c_str(), RotateAboutAxis::Name.ToString());
+	Rotate3DNode->AddLinearColorAttribute(UInterchangeShaderPortsAPI::MakeInputValueKey(RotateAboutAxis::Inputs::PivotPoint.ToString()), FLinearColor(0., 0., 0));
+
+	mx::InputPtr Input = Connect.UpstreamNode->getInput("in");
+	AddAttributeFromValueOrInterface(Input, UE::Expressions::Inputs::Position, Rotate3DNode);
 	AddAttributeFromValueOrInterface(Connect.UpstreamNode->getInput("axis"), UE::Expressions::Inputs::NormalizedRotationAxis, Rotate3DNode);
+	AddAttributeFromValueOrInterface(Connect.UpstreamNode->getInput("amount"), UE::Expressions::Inputs::RotationAngle, Rotate3DNode);
 
-	// we create a Divide node to convert MaterialX angle in degrees to UE's angle which is a value between [0,1]
-	if(mx::InputPtr Input = Connect.UpstreamNode->getInput("amount"))
+	// Convert Degrees into radians by setting the period to 360
+	Rotate3DNode->AddFloatAttribute(RotateAboutAxis::Attributes::Period.ToString(), 360.f);
+
+	//RotateAboutAxis returns an offset of the rotated vector, let's add to the vector to rotate it directly
+	FString AddNodeName{ (Connect.UpstreamNode->getName() + "_Add").c_str() };
+	UInterchangeShaderNode* AddNode = CreateShaderNode(Connect.UpstreamNode, AddNodeName, Add::Name.ToString());
+	UInterchangeShaderPortsAPI::ConnectDefaultOuputToInput(AddNode, Add::Inputs::A.ToString(), Rotate3DNode->GetUniqueID());
+
+	//Add another input to connect the Position to the Add node
+	if (!Connect.UpstreamNode->getInput("position_add"))
 	{
-		if(!AddAttributeFromValueOrInterface(Input, UE::Expressions::Inputs::RotationAngle, Rotate3DNode))
-		{
-			//copy "in" input into "in1" and create "amount" input as "in2" with the value 360 because UE's angle is a value between [0,1]
-			mx::NodePtr NewDivideNode = CreateNode(Connect.UpstreamNode->getParent(),
-												   Connect.UpstreamNode->getName().c_str(),
-												   mx::Category::Divide,
-												   { {"in1", Input} }, // rename input to match <divide> input "in1"
-												   { {"in2", FAttributeValueArray{{"type", "float"}, {"value", "360"}}} });
-
-			//We need to set the type otherwise we won't be able to find a nodedef
-			NewDivideNode->setType(Input->getType());
-			// Input now points to the new node
-			Input->setNodeName(NewDivideNode->getName());
-		}
+		mx::InputPtr InputPositionAdd = Connect.UpstreamNode->addInput("position_add");
+		InputPositionAdd->copyContentFrom(Input);
+		InputPositionAdd->setAttribute(mx::Attributes::ParentName, TCHAR_TO_ANSI(*AddNodeName));
+		SetAttributeNewName(InputPositionAdd, TCHAR_TO_ANSI(UE::Expressions::Inputs::B));
 	}
 
-	UInterchangeShaderPortsAPI::ConnectDefaultOuputToInput(Connect.ParentShaderNode, Connect.InputChannelName, Rotate3DNode->GetUniqueID());
+	UInterchangeShaderPortsAPI::ConnectDefaultOuputToInput(Connect.ParentShaderNode, Connect.InputChannelName, AddNode->GetUniqueID());
 }
 
 void FMaterialXSurfaceShaderAbstract::ConnectImageInputToOutput(const FConnectNode& Connect)
@@ -908,9 +934,7 @@ void FMaterialXSurfaceShaderAbstract::ConnectPositionInputToOutput(const FConnec
 
 	UInterchangeShaderNode* UnitNode = CreateShaderNode(Connect.UpstreamNode, Connect.UpstreamNode->getName().c_str(), Multiply::Name.ToString());
 
-	// In case of the position node, it seems that the unit is different, we assume for now a conversion from mm -> m, even if UE by default is cm
-	// See standard_surface_marble_solid file, especially on the fractal3d node
-	UnitNode->AddFloatAttribute(UInterchangeShaderPortsAPI::MakeInputValueKey(TEXT("B")), 0.001f);
+	UnitNode->AddFloatAttribute(UInterchangeShaderPortsAPI::MakeInputValueKey(TEXT("B")), 0.01f);
 	UInterchangeShaderPortsAPI::ConnectDefaultOuputToInput(UnitNode, TEXT("A"), PositionNode->GetUniqueID());
 
 	UInterchangeShaderPortsAPI::ConnectDefaultOuputToInput(Connect.ParentShaderNode, Connect.InputChannelName, UnitNode->GetUniqueID());

@@ -35,45 +35,28 @@ int32 UMaterialExpressionMaterialXFractal3D::Compile(FMaterialCompiler* Compiler
 	MaterialExpressionCustom->Inputs.Add({ TEXT("Lacunarity") });
 	MaterialExpressionCustom->Inputs.Add({ TEXT("Diminish") });
 	
-	MaterialExpressionCustom->OutputType = ECustomMaterialOutputType::CMOT_Float3;
+	MaterialExpressionCustom->OutputType = ECustomMaterialOutputType::CMOT_Float1; //Noise functions returns only a float
 	MaterialExpressionCustom->Code = 
-		TEXT("float Scale =") + FString::SanitizeFloat(Scale) + TEXT(";") +
-		TEXT(R"(int Quality = 1;
-             int Function = 2; // Fast Gradient
-             bool bTurbulence =)") + FString::FromInt(bTurbulence) + TEXT(";") +
-		TEXT("uint Levels =") + FString::FromInt(Levels) + TEXT(";") +
-		TEXT("float OutputMin =") + FString::SanitizeFloat(OutputMin) + TEXT(";") +
-		TEXT("float OutputMax =") + FString::SanitizeFloat(OutputMax) + TEXT(";") +
-		TEXT(R"(float LevelScale = 2;
-             float FilterWidth = 0;
-             bool bTiling = false;
-             float RepeatSize = 512;
-             
-             float3 result = float3(0.0,0.0,0.0);
-             float amplitude = 1.0;
-             for (int i = 0;  i < Octaves; ++i)
-             {
-                 result += amplitude * 
-                 MaterialExpressionNoise(
-                     Position,
-                     Scale,
-                     Quality,
-                     Function,
-                     bTurbulence,
-                     Levels,
-                     OutputMin,
-                     OutputMax,
-                     LevelScale,
-                     FilterWidth,
-                     bTiling,
-                     RepeatSize);
-             
-                 amplitude *= Diminish;
-                 Position *= Lacunarity;
-             }
-             return result;)");
+		TEXT(R"(const bool bTiling = false;
+        const float RepeatSize = 512;
+	
+		float3 result = float3(0.0,0.0,0.0);
+		float amplitude = 1.0;
+		for (int i = 0;  i < Octaves; ++i)
+		{
+			result += amplitude * GradientNoise3D_TEX(Position, bTiling, RepeatSize);
+			amplitude *= Diminish;
+			Position *= Lacunarity;
+		}
+		return result;)");
 
-	int32 IndexPosition = Position.GetTracedInput().Expression ? Position.Compile(Compiler) : Compiler->TransformPosition(EMaterialCommonBasis::MCB_World, EMaterialCommonBasis::MCB_Local, Compiler->WorldPosition(WPT_Default));
+	int32 IndexPosition = Position.GetTracedInput().Expression ? Position.Compile(Compiler) : Compiler->LocalPosition(EPositionIncludedOffsets::IncludeOffsets, ELocalPositionOrigin::Instance);
+	
+	if (IndexPosition == INDEX_NONE)
+	{
+		return Compiler->Errorf(TEXT("Failed to compile Position input."));
+	}
+
 	int32 IndexOctaves = Octaves.GetTracedInput().Expression ? Octaves.Compile(Compiler) : Compiler->Constant(ConstOctaves);
 	int32 IndexLacunarity = Lacunarity.GetTracedInput().Expression ? Lacunarity.Compile(Compiler) : Compiler->Constant(ConstLacunarity);
 	int32 IndexDiminish = Diminish.GetTracedInput().Expression ? Diminish.Compile(Compiler) : Compiler->Constant(ConstDiminish);

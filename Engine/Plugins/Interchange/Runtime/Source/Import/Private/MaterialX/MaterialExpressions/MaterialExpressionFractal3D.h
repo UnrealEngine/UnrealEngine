@@ -51,23 +51,20 @@ class UMaterialExpressionMaterialXFractal3D : public UMaterialExpression
 	UPROPERTY(EditAnywhere, Category = MaterialExpressionFractal, meta = (OverridingInputProperty = "Diminish"))
 	float ConstDiminish = 0.5;
 
-	/** can also be done with a multiply on the Position */
-	UPROPERTY(EditAnywhere, Category = MaterialExpressionNoise)
-	float Scale = 1.f;
+	UPROPERTY()
+	float Scale_DEPRECATED = 1.f;
 
-	/** How multiple frequencies are getting combined */
-	UPROPERTY(EditAnywhere, Category = MaterialExpressionNoise)
-	bool bTurbulence = false;
+	UPROPERTY()
+	bool bTurbulence_DEPRECATED = false;
 
-	/** 1 = fast but little detail, .. larger numbers cost more performance */
-	UPROPERTY(EditAnywhere, Category = MaterialExpressionNoise, meta = (UIMin = "1", UIMax = "10"))
-	int32 Levels = 6;
+	UPROPERTY()
+	int32 Levels_DEPRECATED = 6;
 
-	UPROPERTY(EditAnywhere, Category = MaterialExpressionNoise)
-	float OutputMin = 0.f;
+	UPROPERTY()
+	float OutputMin_DEPRECATED = 0.f;
 
-	UPROPERTY(EditAnywhere, Category = MaterialExpressionNoise)
-	float OutputMax = 1.f;
+	UPROPERTY()
+	float OutputMax_DEPRECATED = 1.f;
 
 	//~ Begin UMaterialExpressionMaterialX Interface
 #if WITH_EDITOR

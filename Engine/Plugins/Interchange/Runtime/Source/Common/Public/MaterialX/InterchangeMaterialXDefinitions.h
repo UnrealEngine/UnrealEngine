@@ -183,6 +183,7 @@ namespace UE
 			static constexpr const TCHAR* MaterialXRamp4 = TEXT("MaterialXRamp4");
 			static constexpr const TCHAR* MaterialXRampLeftRight = TEXT("MaterialXRampLeftRight");
 			static constexpr const TCHAR* MaterialXRampTopBottom = TEXT("MaterialXRampTopBottom");
+			static constexpr const TCHAR* MaterialXRange = TEXT("MaterialXRange");
 			static constexpr const TCHAR* MaterialXRemap = TEXT("MaterialXRemap");
 			static constexpr const TCHAR* MaterialXScreen = TEXT("MaterialXScreen");
 			static constexpr const TCHAR* MaterialXSplitLeftRight = TEXT("MaterialXSplitLeftRight");
@@ -194,6 +195,7 @@ namespace UE
 			static constexpr const TCHAR* Normalize = TEXT("Normalize");
 			static constexpr const TCHAR* Power = TEXT("Power");
 			static constexpr const TCHAR* RgbToHsv = TEXT("RgbToHsv");
+			static constexpr const TCHAR* RotateAboutAxis = TEXT("RotateAboutAxis");
 			static constexpr const TCHAR* Round = TEXT("Round");
 			static constexpr const TCHAR* Sign = TEXT("Sign");
 			static constexpr const TCHAR* Sine = TEXT("Sine");
@@ -227,6 +229,7 @@ namespace UE
 			static constexpr const TCHAR* Base = TEXT("Base");
 			static constexpr const TCHAR* Bottom = TEXT("Bottom");
 			static constexpr const TCHAR* C = TEXT("C");
+			static constexpr const TCHAR* Clamp = TEXT("Clamp");
 			static constexpr const TCHAR* Center = TEXT("Center");
 			static constexpr const TCHAR* Coordinate = TEXT("Coordinate");
 			static constexpr const TCHAR* Coordinates = TEXT("Coordinates");
@@ -238,6 +241,7 @@ namespace UE
 			static constexpr const TCHAR* Flatness = TEXT("Flatness");
 			static constexpr const TCHAR* Foreground = TEXT("Foreground");
 			static constexpr const TCHAR* Fraction = TEXT("Fraction");
+			static constexpr const TCHAR* Gamma = TEXT("Gamma");
 			static constexpr const TCHAR* in1 = TEXT("in1");
 			static constexpr const TCHAR* in2 = TEXT("in2");
 			static constexpr const TCHAR* in3 = TEXT("in3");
@@ -699,6 +703,7 @@ MATERIALX_NAMESPACE_BEGIN
 		static constexpr const char* Ramp4 = "ramp4";
 		static constexpr const char* RampLR = "ramplr";
 		static constexpr const char* RampTB = "ramptb";
+		static constexpr const char* RandomFloat = "randomfloat";
 		static constexpr const char* SplitLR = "splitlr";
 		static constexpr const char* SplitTB = "splittb";
 		static constexpr const char* WorleyNoise2D = "worleynoise2d";
@@ -706,6 +711,7 @@ MATERIALX_NAMESPACE_BEGIN
 		static constexpr const char* CellNoise3D = "cellnoise3d";
 		static constexpr const char* Fractal3D = "fractal3d";
 		static constexpr const char* Noise3D = "noise3d";
+		static constexpr const char* RandomColor = "randomcolor";
 		static constexpr const char* WorleyNoise3D = "worleynoise3d";
 		// Organization nodes 
 		static constexpr const char* Dot = "dot";
@@ -726,6 +732,7 @@ MATERIALX_NAMESPACE_BEGIN
 		// Adjustment nodes
 		static constexpr const char* HsvToRgb = "hsvtorgb";
 		static constexpr const char* Luminance = "luminance";
+		static constexpr const char* Range = "range";
 		static constexpr const char* Remap = "remap";
 		static constexpr const char* RgbToHsv = "rgbtohsv";
 		static constexpr const char* Saturate = "saturate";

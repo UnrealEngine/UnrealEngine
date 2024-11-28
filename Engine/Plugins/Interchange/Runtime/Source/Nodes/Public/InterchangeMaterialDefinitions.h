@@ -155,6 +155,24 @@ namespace Interchange
 					}
 				}
 
+				namespace RotateAboutAxis
+				{
+					const FName Name = TEXT("RotateAboutAxis");
+
+					namespace Attributes
+					{
+						const FName Period = TEXT("Period");
+					}
+
+					namespace Inputs
+					{
+						const FName NormalizedRotationAxis = TEXT("NormalizedRotationAxis");
+						const FName RotationAngle = TEXT("RotationAngle");
+						const FName PivotPoint = TEXT("PivotPoint");
+						const FName Position = TEXT("Position");
+					}
+				}
+
 				namespace Switch
 				{
 					const FName Name = TEXT("Switch");
@@ -289,6 +307,37 @@ namespace Interchange
 					{
 						const FName Input = TEXT("Input");
 					}
+				}
+
+				namespace Trigonometry
+				{
+					namespace Inputs
+					{
+						const FName Input = TEXT("Input");
+					}
+
+					namespace Attributes
+					{
+						const FName Period = TEXT("Period");
+					}
+				}
+
+				namespace Cosine
+				{
+					const FName Name = TEXT("Cosine");
+					using namespace Trigonometry;
+				}
+
+				namespace Sine
+				{
+					const FName Name = TEXT("Sine");
+					using namespace Trigonometry;
+				}
+
+				namespace Tangent
+				{
+					const FName Name = TEXT("Tangent");
+					using namespace Trigonometry;
 				}
 
 				namespace VectorNoise
