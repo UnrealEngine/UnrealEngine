@@ -174,6 +174,9 @@ protected:
 	// Send a clear subject message to indicate that the subject should be removed from the connected client.
 	void SendClearSubjectToConnections(FName SubjectName);
 
+	// Get the MessageBus address of the provider.
+	FMessageAddress GetEndpointAddress() const;
+
 	// Constructor for derived classes that allows specifying that no endpoint should be created.
 	FLiveLinkProvider(const FString& InProviderName, bool bInCreateEndpoint);
 

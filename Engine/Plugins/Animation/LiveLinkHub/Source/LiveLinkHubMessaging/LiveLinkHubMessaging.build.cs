@@ -21,6 +21,7 @@ namespace UnrealBuildTool.Rules
 				"Engine",
 				"LiveLink",
 				"LiveLinkInterface",
+				"Messaging",
 				"SlateCore",
 			});
 

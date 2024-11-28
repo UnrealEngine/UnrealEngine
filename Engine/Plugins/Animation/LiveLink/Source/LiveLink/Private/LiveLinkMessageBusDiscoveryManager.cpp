@@ -107,6 +107,11 @@ bool FLiveLinkMessageBusDiscoveryManager::IsRunning() const
 	return bRunning;
 }
 
+FMessageAddress FLiveLinkMessageBusDiscoveryManager::GetEndpointAddress() const
+{
+	return MessageEndpoint->GetAddress();
+}
+
 void FLiveLinkMessageBusDiscoveryManager::HandlePongMessage(const FLiveLinkPongMessage& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context)
 {
 	FScopeLock Lock(&SourcesCriticalSection);

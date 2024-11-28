@@ -303,18 +303,23 @@ void FLiveLinkHubProvider::HandleHubConnectMessage(const FLiveLinkHubConnectMess
 			ClientsMap.Add(NewClient.Id, MoveTemp(NewClient));
 		}
 
-		if (GetDefault<ULiveLinkHubSettings>()->bAutoAddDiscoveredClients)
+		const bool bSameHost = Message.ClientInfo.Hostname == GetMachineName();
+		const ELiveLinkHubAutoConnectMode AutoConnectClients = GetDefault<ULiveLinkHubSettings>()->AutoConnectClients;
+		if (AutoConnectClients != ELiveLinkHubAutoConnectMode::Disabled)
 		{
-			AsyncTask(ENamedThreads::GameThread, [WeakSessionManager = SessionManager, NewClientId]()
+			if (AutoConnectClients == ELiveLinkHubAutoConnectMode::All || (AutoConnectClients == ELiveLinkHubAutoConnectMode::LocalOnly && bSameHost))
 			{
-				if (const TSharedPtr<ILiveLinkHubSessionManager> Manager = WeakSessionManager.Pin())
-				{
-					if (const TSharedPtr<ILiveLinkHubSession> CurrentSession = Manager->GetCurrentSession())
+				AsyncTask(ENamedThreads::GameThread, [WeakSessionManager = SessionManager, NewClientId]()
 					{
-						CurrentSession->AddClient(NewClientId);
-					}
-				}
-			});
+						if (const TSharedPtr<ILiveLinkHubSessionManager> Manager = WeakSessionManager.Pin())
+						{
+							if (const TSharedPtr<ILiveLinkHubSession> CurrentSession = Manager->GetCurrentSession())
+							{
+								CurrentSession->AddClient(NewClientId);
+							}
+						}
+					});
+			}
 		}
 		else
 		{
@@ -454,8 +459,9 @@ TMap<FName, FString> FLiveLinkHubProvider::GetAnnotations() const
 {
 	TMap<FName, FString> AnnotationsCopy = Annotations;
 
-	// Make a local copy of the annotations map and add the autodiscover annotation since this value might change over time.
-	AnnotationsCopy.Add(FLiveLinkHubMessageAnnotation::AutoDiscoverAnnotation, LexToString(GetDefault<ULiveLinkHubSettings>()->bAutoAddDiscoveredClients));
+	// Make a local copy of the annotations map and add the autoconnect annotation since this value might change over time.
+	const FString AutoConnectValue = StaticEnum<ELiveLinkHubAutoConnectMode>()->GetNameStringByValue(static_cast<int64>(GetDefault<ULiveLinkHubSettings>()->AutoConnectClients));
+	AnnotationsCopy.Add(FLiveLinkHubMessageAnnotation::AutoDiscoverAnnotation, AutoConnectValue);
 	return AnnotationsCopy;
 }
 

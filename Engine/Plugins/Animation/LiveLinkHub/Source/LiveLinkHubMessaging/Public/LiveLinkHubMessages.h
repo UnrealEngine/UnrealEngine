@@ -11,6 +11,15 @@
 
 #include "LiveLinkHubMessages.generated.h"
 
+/** Whether if and how LiveLinkHub should auto-connect to UE clients on the network. */
+UENUM()
+enum class ELiveLinkHubAutoConnectMode : uint8
+{
+	Disabled   UMETA(ToolTip = "Don't add any clients automatically."),
+	All 	   UMETA(ToolTip = "Add any client that was found on the network."),
+	LocalOnly  UMETA(ToolTip = "Add any client running on this machine.")
+};
+
 /** 
  * List of LiveLinkHub annotations.
  */

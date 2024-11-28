@@ -310,6 +310,11 @@ void FLiveLinkProvider::SendClearSubjectToConnections(FName SubjectName)
 	MessageEndpoint->Send(FMessageEndpoint::MakeMessage<FLiveLinkClearSubject>(SubjectName), EMessageFlags::Reliable, GetAnnotations(), nullptr, MessageAddresses, FTimespan::Zero(), FDateTime::MaxValue());
 }
 
+FMessageAddress FLiveLinkProvider::GetEndpointAddress() const
+{
+	return MessageEndpoint->GetAddress();
+}
+
 bool FLiveLinkProvider::UpdateSubjectStaticData(const FName SubjectName, TSubclassOf<ULiveLinkRole> Role, FLiveLinkStaticDataStruct&& StaticData, const TMap<FName, FString>& ExtraAnnotations)
 {
 	FScopeLock Lock(&CriticalSection);

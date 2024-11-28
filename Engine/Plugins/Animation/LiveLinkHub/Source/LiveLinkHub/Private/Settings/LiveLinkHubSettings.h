@@ -3,7 +3,7 @@
 #pragma once
 
 #include "UObject/Object.h"
-
+#include "LiveLinkHubMessages.h"
 #include "Misc/FrameRate.h"
 
 #include "LiveLinkHubSettings.generated.h"
@@ -28,7 +28,7 @@ protected:
 public:
 	/** If enabled, discovered clients will be automatically added to the current session. */
 	UPROPERTY(config, EditAnywhere, Category="LiveLinkHub", DisplayName = "Automatically add discovered clients")
-	bool bAutoAddDiscoveredClients = true;
+	ELiveLinkHubAutoConnectMode AutoConnectClients = ELiveLinkHubAutoConnectMode::All;
 
 	/** The size in megabytes to buffer when streaming a recording. */
 	UPROPERTY(config, EditAnywhere, Category="LiveLinkHub", meta = (ClampMin = "1", UIMin = "1"))

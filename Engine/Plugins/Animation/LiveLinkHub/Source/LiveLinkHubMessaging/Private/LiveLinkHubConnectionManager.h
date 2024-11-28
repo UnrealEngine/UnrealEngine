@@ -5,6 +5,7 @@
 #include "Engine/World.h"
 #include "EngineAnalytics.h"
 #include "Features/IModularFeatures.h"
+#include "HAL/PlatformProcess.h"
 #include "ILiveLinkClient.h"
 #include "ILiveLinkModule.h"
 #include "ILiveLinkSource.h"
@@ -112,16 +113,25 @@ private:
 				const FString* ProviderType = PollResult->Annotations.Find(FLiveLinkHubMessageAnnotation::ProviderTypeAnnotation);
 		
 				// Before this annotation was added, LiveLinkHub would automatically be added, so we need to keep the previous behavior if we discovered an older LiveLinkHub instance.
-				bool bAutoDiscoverLiveLinkHub = true;
+				ELiveLinkHubAutoConnectMode AutoDiscover = ELiveLinkHubAutoConnectMode::Disabled;
 
 				if (const FString* AutoDiscoverAnnotation = PollResult->Annotations.Find(FLiveLinkHubMessageAnnotation::AutoDiscoverAnnotation))
 				{
-					LexFromString(bAutoDiscoverLiveLinkHub, **AutoDiscoverAnnotation);
+					int64 AutoDiscoverValue = StaticEnum<ELiveLinkHubAutoConnectMode>()->GetValueByName(**AutoDiscoverAnnotation);
+					if (AutoDiscoverValue != INDEX_NONE)
+					{
+						AutoDiscover = (ELiveLinkHubAutoConnectMode)AutoDiscoverValue;
+					}
 				}
 
-				if (ProviderType && *ProviderType == UE::LiveLinkHub::Private::LiveLinkHubProviderType && bAutoDiscoverLiveLinkHub)
+				const bool bSameHost = PollResult->MachineName == FPlatformProcess::ComputerName();
+
+				if (ProviderType && *ProviderType == UE::LiveLinkHub::Private::LiveLinkHubProviderType)
 				{
-					AddLiveLinkSource(PollResult);
+					if (AutoDiscover == ELiveLinkHubAutoConnectMode::All || (AutoDiscover == ELiveLinkHubAutoConnectMode::LocalOnly && bSameHost))
+					{
+						AddLiveLinkSource(PollResult);
+					}
 				}
 			}
 		}

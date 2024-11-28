@@ -25,10 +25,10 @@
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Layout/SScaleBox.h"
+#include "Widgets/Layout/SWidgetSwitcher.h"
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Views/STreeView.h"
-
 
 struct FGuid;
 class FLiveLinkHub;
@@ -43,6 +43,37 @@ DECLARE_DELEGATE_OneParam(FOnRemoveClientFromSession, FLiveLinkHubClientId/*Clie
 static const FName NameColumnId = "Name";
 static const FName StatusColumnId = "Status";
 static const FName EnabledIconColumnId = "EnabledIcon";
+
+namespace LiveLinkHubClientsViewUtils
+{
+	TSharedRef<SWidget> GetAutoConnectIcon(ELiveLinkHubAutoConnectMode Mode)
+	{
+		FSlateColor IconColor;
+
+		// Note: Temporary until we have icons for autoconnect modes.
+		switch (Mode)
+		{
+			case ELiveLinkHubAutoConnectMode::Disabled:
+				IconColor = FSlateColor::UseSubduedForeground();
+				break;
+			
+			case ELiveLinkHubAutoConnectMode::All:
+				IconColor = FLinearColor::Yellow;
+				break;
+
+			case ELiveLinkHubAutoConnectMode::LocalOnly:
+				IconColor = FSlateColor::UseForeground();
+				break;
+			default:
+				checkNoEntry();
+		}
+
+		return SNew(SImage)
+		.ColorAndOpacity(IconColor)
+		.Image(FSlateIcon("LiveLinkStyle", "LiveLinkHub.AutoConnect").GetIcon());
+	}
+}
+
 
 /** Tree view item that represents either a client or a livelink subject. */
 struct FClientTreeViewItem
@@ -349,16 +380,21 @@ public:
 				.AutoWidth()
 				.Padding(FMargin(4.0, 2.0))
 				[
-					SNew(SCheckBox)
-						.Padding(4.0f)
-						.ToolTipText(LOCTEXT("ToggleAutoDiscoveryToolTip", "Automatically add LiveLinkClients that were discovered."))
-						.Style(FAppStyle::Get(), "ToggleButtonCheckbox")
-						.IsChecked(this, &SLiveLinkHubClientsView::GetAutodiscoveryToggleState)
-						.OnCheckStateChanged(this, &SLiveLinkHubClientsView::ToggleAutodiscovery)
-						[
-							SNew(SImage)
-								.Image(FSlateIcon("LiveLinkStyle", "LiveLinkHub.Autodiscover").GetIcon())
-						]
+					SNew(SComboButton)
+					.ComboButtonStyle( FAppStyle::Get(), "SimpleComboButton" )
+					.ContentPadding(0.0f)
+					.ForegroundColor( FSlateColor::UseForeground() )
+					.ToolTipText_Lambda([]() 
+						{
+							const UEnum* Enum = StaticEnum<ELiveLinkHubAutoConnectMode>();
+							const int32 Index = Enum->GetIndexByValue(static_cast<int64>(GetDefault<ULiveLinkHubSettings>()->AutoConnectClients));
+							return Enum->GetToolTipTextByIndex(Index);
+						})
+					.OnGetMenuContent_Raw(this, &SLiveLinkHubClientsView::GetAutoConnectMenuContent)
+					.ButtonContent()
+					[
+						CreateAutoConnectModeSwitcher()
+					]
 				]
 				
 				+ SHorizontalBox::Slot()
@@ -828,17 +864,56 @@ private:
 		}
 	}
 
-	/** Get the autodiscover checkbox state. */
-	ECheckBoxState GetAutodiscoveryToggleState() const
+	/** Generate a dropdown to select an autoconnect modes. */
+	TSharedRef<SWidget> GetAutoConnectMenuContent()
 	{
-		return GetDefault<ULiveLinkHubSettings>()->bAutoAddDiscoveredClients ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+		FMenuBuilder MenuBuilder(true, NULL);
+		if (TSharedPtr<FLiveLinkHub> LiveLinkHub = FLiveLinkHub::Get())
+		{
+			MenuBuilder.BeginSection(NAME_None, LOCTEXT("AutoConnectLabel", "Auto Connect Mode"));
+			UEnum* Enum = StaticEnum<ELiveLinkHubAutoConnectMode>();
+
+			for (int32 Index = 0; Index < Enum->NumEnums() - 1; Index++)
+			{
+				const ELiveLinkHubAutoConnectMode Mode = (ELiveLinkHubAutoConnectMode)Enum->GetValueByIndex(Index);
+				MenuBuilder.AddMenuEntry(Enum->GetDisplayNameTextByIndex(Index), Enum->GetToolTipTextByIndex(Index), FSlateIcon("LiveLinkStyle", "LiveLinkHub.AutoConnect"), FExecuteAction::CreateRaw(this, &SLiveLinkHubClientsView::SetAutoConnectMode, Mode));
+			}
+
+			MenuBuilder.EndSection();
+		}
+
+		return MenuBuilder.MakeWidget();
 	}
 
-	/** Enable / Disable UE client autodiscovery. */
-	void ToggleAutodiscovery(ECheckBoxState NewState)
+	/** Configure UE client AutoConnect mode. */
+	void SetAutoConnectMode(ELiveLinkHubAutoConnectMode AutoConnectMode)
 	{
-		GetMutableDefault<ULiveLinkHubSettings>()->bAutoAddDiscoveredClients = NewState == ECheckBoxState::Checked;
+		GetMutableDefault<ULiveLinkHubSettings>()->AutoConnectClients = AutoConnectMode;
 		GetMutableDefault<ULiveLinkHubSettings>()->SaveConfig();
+	}
+
+	/** Create the widget for switching autoconnect mode. */
+	TSharedRef<SWidget> CreateAutoConnectModeSwitcher()
+	{
+		TSharedRef<SWidgetSwitcher> Switcher =
+			SNew(SWidgetSwitcher)
+			.WidgetIndex_Lambda([]()
+			{
+				return StaticEnum<ELiveLinkHubAutoConnectMode>()->GetIndexByValue(static_cast<int64>(GetDefault<ULiveLinkHubSettings>()->AutoConnectClients));
+			});
+
+		const UEnum* Enum = StaticEnum<ELiveLinkHubAutoConnectMode>();
+
+		for (int32 Index = 0; Index < Enum->NumEnums() - 1; Index++)
+		{
+			const int32 Value = Enum->GetValueByIndex(Index);
+
+			Switcher->AddSlot()
+				[
+					LiveLinkHubClientsViewUtils::GetAutoConnectIcon((ELiveLinkHubAutoConnectMode)Value)
+				];
+		}
+		return Switcher;
 	}
 
 

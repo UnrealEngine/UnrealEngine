@@ -32,6 +32,9 @@ public:
 
 	bool IsRunning() const;
 
+	// Get the message bus address for the discovery manager's endpoint.
+	FMessageAddress GetEndpointAddress() const;
+
 private:
 	void HandlePongMessage(const FLiveLinkPongMessage& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context);
 
