@@ -607,8 +607,8 @@ FIoStatus FOnDemandIoStore::Initialize()
 		}
 	}
 #endif
-
-	UE_LOG(LogIoStoreOnDemand, Display, TEXT("Initialized"));
+	const FIoStatus CacheStatus = ConditionallyInitializeInstallCache();
+	UE_LOG(LogIoStoreOnDemand, Display, TEXT("Initialized, IAD cache enabled='%s'"), CacheStatus.IsOk() ? TEXT("True") : TEXT("Flase"));
 	return EIoErrorCode::Ok;
 }
 
@@ -910,12 +910,8 @@ FIoStatus FOnDemandIoStore::InitializeInstallCache()
 
 FIoStatus FOnDemandIoStore::ConditionallyInitializeInstallCache()
 {
-	FIoStatus Status = FIoStatus::Ok;
-	if (InstallCache.IsValid() == false)
-	{
-		Status = InitializeInstallCache();
-	}
-	return Status;
+	static FIoStatus CacheStatus = InitializeInstallCache();
+	return CacheStatus;
 }
 
 FOnDemandChunkInfo FOnDemandIoStore::GetChunkInfo(const FIoChunkId& ChunkId, EOnDemandContainerFlags ContainerFlags)
