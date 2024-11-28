@@ -231,7 +231,9 @@ namespace Chaos::Private
 	FORCEINLINE VectorRegister4Float VectorCrossNoFMA(const VectorRegister4Float& Vec1, const VectorRegister4Float& Vec2)
 	{
 #if PLATFORM_ENABLE_VECTORINTRINSICS_NEON
-		return VectorCross(Vec1, Vec2);
+		VectorRegister4Float C = VectorMultiply(Vec1, VectorSwizzle(Vec2, 1, 2, 0, 3));
+		C = VectorSubtract(C, VectorMultiply(VectorSwizzle(Vec1, 1, 2, 0, 3), Vec2));
+		return VectorSwizzle(C, 1, 2, 0, 3);
 #elif PLATFORM_ENABLE_VECTORINTRINSICS
 		// YZX
 		VectorRegister4Float A = VectorSwizzle(Vec2, 1, 2, 0, 3);
@@ -258,7 +260,9 @@ namespace Chaos::Private
 	FORCEINLINE VectorRegister4Double VectorCrossNoFMA(const VectorRegister4Double& Vec1, const VectorRegister4Double& Vec2)
 	{
 #if PLATFORM_ENABLE_VECTORINTRINSICS_NEON
-		return VectorCross(Vec1, Vec2);
+		VectorRegister4Double C = VectorMultiply(Vec1, VectorSwizzle(Vec2, 1, 2, 0, 3));
+		C = VectorSubtract(C, VectorMultiply(VectorSwizzle(Vec1, 1, 2, 0, 3), Vec2));
+		return VectorSwizzle(C, 1, 2, 0, 3);
 #elif PLATFORM_ENABLE_VECTORINTRINSICS
 		// YZX
 		VectorRegister4Double A = VectorSwizzle(Vec2, 1, 2, 0, 3);
