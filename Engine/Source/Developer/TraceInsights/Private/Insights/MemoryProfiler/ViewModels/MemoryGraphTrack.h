@@ -40,11 +40,65 @@ enum class EGraphTrackLabelUnit
 
 class FMemoryGraphSeries : public FGraphSeries
 {
+	INSIGHTS_DECLARE_RTTI(FMemoryGraphSeries, FGraphSeries)
+
 public:
-	enum class ETimelineType
+	FMemoryGraphSeries()
 	{
-		MemTag,
-		MinTotalMem,
+	}
+	virtual ~FMemoryGraphSeries()
+	{
+	}
+
+	virtual FString FormatValue(double Value) const override;
+	virtual void PreUpdate(FGraphTrack& GraphTrack, const FTimingTrackViewport& Viewport) = 0;
+	virtual void Update(FGraphTrack& GraphTrack, const FTimingTrackViewport& Viewport) = 0;
+
+	double GetMinValue() const { return MinValue; }
+	double GetMaxValue() const { return MaxValue; }
+	void SetValueRange(double Min, double Max) { MinValue = Min; MaxValue = Max; }
+
+private:
+	double MinValue = 0.0;
+	double MaxValue = 0.0;
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+class FMemTagGraphSeries : public FMemoryGraphSeries
+{
+	INSIGHTS_DECLARE_RTTI(FMemTagGraphSeries, FMemoryGraphSeries)
+
+public:
+	FMemTagGraphSeries(FMemoryTrackerId InTrackerId, FMemoryTagSetId InTagSetId, FMemoryTagId InTagId);
+	virtual ~FMemTagGraphSeries();
+
+	virtual FString FormatValue(double Value) const override;
+	virtual void PreUpdate(FGraphTrack& GraphTrack, const FTimingTrackViewport& Viewport) override;
+	virtual void Update(FGraphTrack& GraphTrack, const FTimingTrackViewport& Viewport) override;
+
+	FMemoryTrackerId GetTrackerId() const { return TrackerId; }
+	FMemoryTagSetId GetTagSetId() const { return TagSetId; }
+	FMemoryTagId GetTagId() const { return TagId; }
+
+private:
+	FMemoryTrackerId TrackerId = FMemoryTracker::InvalidTrackerId; // LLM tracker id
+	FMemoryTagSetId TagSetId = FMemoryTagSet::InvalidTagSetId; // LLM tag set id
+	FMemoryTagId TagId = FMemoryTag::InvalidTagId; // LLM tag id
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+class FAllocationsGraphSeries : public FMemoryGraphSeries
+{
+	INSIGHTS_DECLARE_RTTI(FAllocationsGraphSeries, FMemoryGraphSeries)
+
+public:
+	enum class ETimeline
+	{
+		Unknown = -1,
+
+		MinTotalMem = 0,
 		MaxTotalMem,
 		MinLiveAllocs,
 		MaxLiveAllocs,
@@ -56,31 +110,35 @@ public:
 		FreeEvents,
 		PageInEvents,
 		PageOutEvents,
-		SwapFreeEvents
+		SwapFreeEvents,
+
+		/** Not an actual parameter. Number of known timelines. */
+		Count,
+	};
+
+	enum class EValueType
+	{
+		Unknown,
+		IntegerBytes,
+		IntegerCounter,
 	};
 
 public:
+	FAllocationsGraphSeries(ETimeline InTimeline);
+	virtual ~FAllocationsGraphSeries();
+
 	virtual FString FormatValue(double Value) const override;
+	virtual void PreUpdate(FGraphTrack& GraphTrack, const FTimingTrackViewport& Viewport) override;
+	virtual void Update(FGraphTrack& GraphTrack, const FTimingTrackViewport& Viewport) override;
 
-	FMemoryTrackerId GetTrackerId() const { return TrackerId; }
-	void SetTrackerId(FMemoryTrackerId InTrackerId) { TrackerId = InTrackerId; }
-
-	FMemoryTagId GetTagId() const { return TagId; }
-	void SetTagId(FMemoryTagId InTagId) { TagId = InTagId; }
-
-	ETimelineType GetTimelineType() const { return TimelineType; }
-	void SetTimelineType(ETimelineType InTimelineType) { TimelineType = InTimelineType; }
-
-	double GetMinValue() const { return MinValue; }
-	double GetMaxValue() const { return MaxValue; }
-	void SetValueRange(double Min, double Max) { MinValue = Min; MaxValue = Max; }
+	ETimeline GetTimeline() const { return Timeline; }
 
 private:
-	FMemoryTrackerId TrackerId = FMemoryTracker::InvalidTrackerId; // LLM tracker id
-	FMemoryTagId TagId = FMemoryTag::InvalidTagId; // LLM tag id
-	double MinValue = 0.0;
-	double MaxValue = 0.0;
-	ETimelineType TimelineType = ETimelineType::MemTag;
+	void Initialize();
+
+private:
+	ETimeline Timeline = ETimeline::Unknown;
+	EValueType ValueType = EValueType::Unknown;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -116,19 +174,20 @@ public:
 
 	bool IsStacked() const { return bIsStacked; }
 	void SetStacked(bool bOnOff) { bIsStacked = bOnOff; }
+
 	TSharedPtr<FMemoryGraphSeries> GetMainSeries() const { return MainSeries; }
 	void SetMainSeries(TSharedPtr<FMemoryGraphSeries> InMainSeries) { MainSeries = InMainSeries; }
 
 	virtual void Update(const ITimingTrackUpdateContext& Context) override;
 	virtual void InitTooltip(FTooltipDrawState& InOutTooltip, const ITimingEvent& InTooltipEvent) const override;
 
-	TSharedPtr<FMemoryGraphSeries> GetMemTagSeries(FMemoryTrackerId InMemTrackerId, FMemoryTagId InMemTagId);
-	TSharedPtr<FMemoryGraphSeries> AddMemTagSeries(FMemoryTrackerId InMemTrackerId, FMemoryTagId InMemTagId);
-	int32 RemoveMemTagSeries(FMemoryTrackerId InMemTrackerId, FMemoryTagId InMemTagId);
+	TSharedPtr<FMemTagGraphSeries> GetMemTagSeries(FMemoryTrackerId InMemTrackerId, FMemoryTagSetId InMemTagSetId, FMemoryTagId InMemTagId);
+	TSharedPtr<FMemTagGraphSeries> AddMemTagSeries(FMemoryTrackerId InMemTrackerId, FMemoryTagSetId InMemTagSetId, FMemoryTagId InMemTagId);
+	int32 RemoveMemTagSeries(FMemoryTrackerId InMemTrackerId, FMemoryTagSetId InMemTagSetId, FMemoryTagId InMemTagId);
 	int32 RemoveAllMemTagSeries();
 
-	TSharedPtr<FMemoryGraphSeries> GetTimelineSeries(FMemoryGraphSeries::ETimelineType InTimelineType);
-	TSharedPtr<FMemoryGraphSeries> AddTimelineSeries(FMemoryGraphSeries::ETimelineType InTimelineType);
+	TSharedPtr<FAllocationsGraphSeries> GetTimelineSeries(FAllocationsGraphSeries::ETimeline InTimeline);
+	TSharedPtr<FAllocationsGraphSeries> AddTimelineSeries(FAllocationsGraphSeries::ETimeline InTimeline);
 
 	void SetAvailableTrackHeight(EMemoryTrackHeightMode InMode, float InTrackHeight);
 	void SetCurrentTrackHeight(EMemoryTrackHeightMode InMode);
@@ -137,12 +196,6 @@ public:
 	static FString FormatValue(const double InValue, const double InUnitValue, const TCHAR* InUnitText, const int32 InDecimalDigitCount);
 
 protected:
-	void PreUpdateMemTagSeries(FMemoryGraphSeries& Series, const FTimingTrackViewport& Viewport);
-	void UpdateMemTagSeries(FMemoryGraphSeries& Series, const FTimingTrackViewport& Viewport);
-
-	void PreUpdateAllocationsTimelineSeries(FMemoryGraphSeries& Series, const FTimingTrackViewport& Viewport);
-	void UpdateAllocationsTimelineSeries(FMemoryGraphSeries& Series, const FTimingTrackViewport& Viewport);
-
 	virtual void DrawVerticalAxisGrid(const ITimingTrackDrawContext& Context) const override;
 
 	struct TDrawHorizontalAxisLabelParams

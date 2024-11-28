@@ -182,8 +182,8 @@ void FMemorySharedState::Tick(Timing::ITimingViewSession& InSession, const Trace
 		MainGraphTrack->SetOrder(GraphTrackOrder);
 		MainGraphTrack->SetName(TEXT("Main Memory Graph"));
 
-		MainGraphTrack->AddTimelineSeries(FMemoryGraphSeries::ETimelineType::MaxTotalMem);
-		MainGraphTrack->AddTimelineSeries(FMemoryGraphSeries::ETimelineType::MinTotalMem);
+		MainGraphTrack->AddTimelineSeries(FAllocationsGraphSeries::ETimeline::MaxTotalMem);
+		MainGraphTrack->AddTimelineSeries(FAllocationsGraphSeries::ETimeline::MinTotalMem);
 
 		MainGraphTrack->SetVisibilityFlag(bShowHideAllMemoryTracks);
 
@@ -204,8 +204,8 @@ void FMemorySharedState::Tick(Timing::ITimingViewSession& InSession, const Trace
 		LiveAllocsGraphTrack->SetName(TEXT("Live Allocation Count"));
 		LiveAllocsGraphTrack->SetLabelUnit(EGraphTrackLabelUnit::Count, 0);
 
-		LiveAllocsGraphTrack->AddTimelineSeries(FMemoryGraphSeries::ETimelineType::MaxLiveAllocs);
-		LiveAllocsGraphTrack->AddTimelineSeries(FMemoryGraphSeries::ETimelineType::MinLiveAllocs);
+		LiveAllocsGraphTrack->AddTimelineSeries(FAllocationsGraphSeries::ETimeline::MaxLiveAllocs);
+		LiveAllocsGraphTrack->AddTimelineSeries(FAllocationsGraphSeries::ETimeline::MinLiveAllocs);
 
 		LiveAllocsGraphTrack->SetVisibilityFlag(bShowHideAllMemoryTracks);
 
@@ -226,8 +226,8 @@ void FMemorySharedState::Tick(Timing::ITimingViewSession& InSession, const Trace
 		AllocFreeGraphTrack->SetName(TEXT("Alloc/Free Event Count"));
 		AllocFreeGraphTrack->SetLabelUnit(EGraphTrackLabelUnit::Count, 0);
 
-		AllocFreeGraphTrack->AddTimelineSeries(FMemoryGraphSeries::ETimelineType::AllocEvents);
-		AllocFreeGraphTrack->AddTimelineSeries(FMemoryGraphSeries::ETimelineType::FreeEvents);
+		AllocFreeGraphTrack->AddTimelineSeries(FAllocationsGraphSeries::ETimeline::AllocEvents);
+		AllocFreeGraphTrack->AddTimelineSeries(FAllocationsGraphSeries::ETimeline::FreeEvents);
 
 		AllocFreeGraphTrack->SetVisibilityFlag(bShowHideAllMemoryTracks);
 
@@ -247,10 +247,10 @@ void FMemorySharedState::Tick(Timing::ITimingViewSession& InSession, const Trace
 		SwapMemoryGraphTrack->SetOrder(GraphTrackOrder + 3);
 		SwapMemoryGraphTrack->SetName(TEXT("Swap Memory Graph"));
 
-		SwapMemoryGraphTrack->AddTimelineSeries(FMemoryGraphSeries::ETimelineType::MaxSwapMem);
-		SwapMemoryGraphTrack->AddTimelineSeries(FMemoryGraphSeries::ETimelineType::MinSwapMem);
-		SwapMemoryGraphTrack->AddTimelineSeries(FMemoryGraphSeries::ETimelineType::MaxCompressedSwapMem);
-		SwapMemoryGraphTrack->AddTimelineSeries(FMemoryGraphSeries::ETimelineType::MinCompressedSwapMem);
+		SwapMemoryGraphTrack->AddTimelineSeries(FAllocationsGraphSeries::ETimeline::MaxSwapMem);
+		SwapMemoryGraphTrack->AddTimelineSeries(FAllocationsGraphSeries::ETimeline::MinSwapMem);
+		SwapMemoryGraphTrack->AddTimelineSeries(FAllocationsGraphSeries::ETimeline::MaxCompressedSwapMem);
+		SwapMemoryGraphTrack->AddTimelineSeries(FAllocationsGraphSeries::ETimeline::MinCompressedSwapMem);
 		SwapMemoryGraphTrack->SetLabelUnit(EGraphTrackLabelUnit::MiB, 1);
 
 		SwapMemoryGraphTrack->SetVisibilityFlag(false); // don't show swaps track by default
@@ -272,9 +272,9 @@ void FMemorySharedState::Tick(Timing::ITimingViewSession& InSession, const Trace
 		PageSwapGraphTrack->SetName(TEXT("Page In/Out Event Count"));
 		PageSwapGraphTrack->SetLabelUnit(EGraphTrackLabelUnit::Count, 0);
 
-		PageSwapGraphTrack->AddTimelineSeries(FMemoryGraphSeries::ETimelineType::PageInEvents);
-		PageSwapGraphTrack->AddTimelineSeries(FMemoryGraphSeries::ETimelineType::PageOutEvents);
-		PageSwapGraphTrack->AddTimelineSeries(FMemoryGraphSeries::ETimelineType::SwapFreeEvents);
+		PageSwapGraphTrack->AddTimelineSeries(FAllocationsGraphSeries::ETimeline::PageInEvents);
+		PageSwapGraphTrack->AddTimelineSeries(FAllocationsGraphSeries::ETimeline::PageOutEvents);
+		PageSwapGraphTrack->AddTimelineSeries(FAllocationsGraphSeries::ETimeline::SwapFreeEvents);
 
 		PageSwapGraphTrack->SetVisibilityFlag(false); // don't show swap tracks by default
 
@@ -617,12 +617,14 @@ void FMemorySharedState::RemoveTrackFromMemTags(TSharedPtr<FMemoryGraphTrack>& G
 {
 	for (TSharedPtr<FGraphSeries>& Series : GraphTrack->GetSeries())
 	{
-		//TODO: if (Series->Is<FMemoryGraphSeries>())
-		TSharedPtr<FMemoryGraphSeries> MemorySeries = StaticCastSharedPtr<FMemoryGraphSeries>(Series);
-		FMemoryTag* TagPtr = TagList.GetTagById(MemorySeries->GetTrackerId(), MemorySeries->GetTagId());
-		if (TagPtr)
+		if (Series->Is<FMemTagGraphSeries>())
 		{
-			TagPtr->RemoveTrack(GraphTrack);
+			FMemTagGraphSeries& MemTagSeries = Series->As<FMemTagGraphSeries>();
+			FMemoryTag* TagPtr = TagList.GetTagById(MemTagSeries.GetTrackerId(), MemTagSeries.GetTagId());
+			if (TagPtr)
+			{
+				TagPtr->RemoveTrack(GraphTrack);
+			}
 		}
 	}
 }
@@ -641,7 +643,9 @@ TSharedPtr<FMemoryGraphTrack> FMemorySharedState::GetMemTagGraphTrack(FMemoryTra
 	{
 		for (TSharedPtr<FMemoryGraphTrack> MemoryGraph : TagPtr->GetGraphTracks())
 		{
-			if (MemoryGraph != MainGraphTrack && MemoryGraph->GetSeries().Num() == 1)
+			if (MemoryGraph != MainGraphTrack &&
+				MemoryGraph->GetSeries().Num() == 1 &&
+				MemoryGraph->GetSeries()[0]->Is<FMemTagGraphSeries>())
 			{
 				return MemoryGraph;
 			}
@@ -661,6 +665,7 @@ TSharedPtr<FMemoryGraphTrack> FMemorySharedState::CreateMemTagGraphTrack(FMemory
 	}
 
 	FMemoryTag* TagPtr = TagList.GetTagById(InMemTrackerId, InMemTagId);
+	FMemoryTagSetId MemTagSetId = FMemoryTagSet::InvalidTagSetId;
 
 	FString SeriesName;
 	if (TagPtr)
@@ -674,6 +679,7 @@ TSharedPtr<FMemoryGraphTrack> FMemorySharedState::CreateMemTagGraphTrack(FMemory
 		{
 			SeriesName = FString::Printf(TEXT("LLM %s"), *TagPtr->GetStatFullName());
 		}
+		MemTagSetId = TagPtr->GetTagSetId();
 	}
 	else
 	{
@@ -686,7 +692,7 @@ TSharedPtr<FMemoryGraphTrack> FMemorySharedState::CreateMemTagGraphTrack(FMemory
 	// Also create a series in the MainGraphTrack.
 	if (MainGraphTrack.IsValid())
 	{
-		TSharedPtr<FMemoryGraphSeries> Series = MainGraphTrack->AddMemTagSeries(InMemTrackerId, InMemTagId);
+		TSharedPtr<FMemoryGraphSeries> Series = MainGraphTrack->AddMemTagSeries(InMemTrackerId, MemTagSetId, InMemTagId);
 		Series->SetName(SeriesName);
 		Series->SetColor(Color, BorderColor, Color.CopyWithNewOpacity(0.1f));
 		Series->DisableAutoZoom();
@@ -722,7 +728,7 @@ TSharedPtr<FMemoryGraphTrack> FMemorySharedState::CreateMemTagGraphTrack(FMemory
 		GraphTrack->EnableAutoZoom();
 
 		// Create series.
-		TSharedPtr<FMemoryGraphSeries> Series = GraphTrack->AddMemTagSeries(InMemTrackerId, InMemTagId);
+		TSharedPtr<FMemTagGraphSeries> Series = GraphTrack->AddMemTagSeries(InMemTrackerId, MemTagSetId, InMemTagId);
 		Series->SetName(SeriesName);
 		Series->SetColor(Color, BorderColor);
 		Series->SetBaselineY(GraphTrack->GetHeight() - 1.0f);
@@ -762,7 +768,7 @@ int32 FMemorySharedState::RemoveMemTagGraphTrack(FMemoryTrackerId InMemTrackerId
 	{
 		for (TSharedPtr<FMemoryGraphTrack> GraphTrack : TagPtr->GetGraphTracks())
 		{
-			GraphTrack->RemoveMemTagSeries(InMemTrackerId, InMemTagId);
+			GraphTrack->RemoveMemTagSeries(InMemTrackerId, TagPtr->GetTagSetId(), InMemTagId);
 			if (GraphTrack->GetSeries().Num() == 0)
 			{
 				if (GraphTrack == MainGraphTrack)
@@ -837,12 +843,13 @@ TSharedPtr<FMemoryGraphSeries> FMemorySharedState::ToggleMemTagGraphSeries(TShar
 	}
 
 	FMemoryTag* TagPtr = TagList.GetTagById(InMemTrackerId, InMemTagId);
+	FMemoryTagSetId TagSetId = TagPtr ? TagPtr->GetTagSetId() : FMemoryTagSet::InvalidTagSetId;
 
-	TSharedPtr<FMemoryGraphSeries> Series = InGraphTrack->GetMemTagSeries(InMemTrackerId, InMemTagId);
+	TSharedPtr<FMemoryGraphSeries> Series = InGraphTrack->GetMemTagSeries(InMemTrackerId, TagSetId, InMemTagId);
 	if (Series.IsValid())
 	{
 		// Remove existing series.
-		InGraphTrack->RemoveMemTagSeries(InMemTrackerId, InMemTagId);
+		InGraphTrack->RemoveMemTagSeries(InMemTrackerId, TagSetId, InMemTagId);
 		InGraphTrack->SetDirtyFlag();
 		TimingView->HandleTrackVisibilityChanged();
 
@@ -856,7 +863,7 @@ TSharedPtr<FMemoryGraphSeries> FMemorySharedState::ToggleMemTagGraphSeries(TShar
 	else
 	{
 		// Add new series.
-		Series = InGraphTrack->AddMemTagSeries(InMemTrackerId, InMemTagId);
+		Series = InGraphTrack->AddMemTagSeries(InMemTrackerId, TagSetId, InMemTagId);
 		Series->DisableAutoZoom();
 
 		if (TagPtr)
@@ -1022,7 +1029,7 @@ TSharedPtr<FMemoryGraphTrack> FMemorySharedState::CreateGraphTrack(const FReport
 		{
 			FMemoryTag& Tag = *TagPtr;
 
-			TSharedPtr<FMemoryGraphSeries> Series = GraphTrack->AddMemTagSeries(MemTrackerId, Tag.GetId());
+			TSharedPtr<FMemoryGraphSeries> Series = GraphTrack->AddMemTagSeries(MemTrackerId, Tag.GetTagSetId(), Tag.GetId());
 			Series->SetName(FText::FromString(FString::Printf(TEXT("LLM %s"), *Tag.GetStatFullName())));
 			const FLinearColor Color = Tag.GetColor();
 			const FLinearColor BorderColor(FMath::Min(Color.R + 0.4f, 1.0f), FMath::Min(Color.G + 0.4f, 1.0f), FMath::Min(Color.B + 0.4f, 1.0f), 1.0f);

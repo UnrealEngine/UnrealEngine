@@ -2,16 +2,21 @@
 
 #pragma once
 
+#include "CoreTypes.h"
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
-#include "CoreMinimal.h"
 #include "HAL/PlatformMath.h"
-#include "Insights/ViewModels/GraphTrackEvent.h"
 #include "Internationalization/Text.h"
 #include "Math/Color.h"
 #include "Math/UnrealMathUtility.h"
 #include "Math/Vector2D.h"
 #include "Misc/AssertionMacros.h"
+
+// TraceInsightsCore
+#include "InsightsCore/Common/SimpleRtti.h"
+
+// TraceInsights
+#include "Insights/ViewModels/GraphTrackEvent.h"
 
 class FTimingTrackViewport;
 struct FGraphSeriesEvent;
@@ -69,6 +74,8 @@ class TRACEINSIGHTS_API FGraphSeries
 	friend class FGraphTrack;
 	friend class FGraphTrackBuilder;
 
+	INSIGHTS_DECLARE_RTTI_BASE(FGraphSeries)
+
 public:
 	struct FBox
 	{
@@ -99,21 +106,31 @@ public:
 	void ClearDirtyFlag() { bIsDirty = false; }
 
 	const FLinearColor& GetColor() const { return Color; }
+	const FLinearColor& GetFillColor() const { return FillColor; }
 	const FLinearColor& GetBorderColor() const { return BorderColor; }
 
-	void SetColor(FLinearColor InColor, FLinearColor InBorderColor)
+	void SetColor(const FLinearColor& InColor)
 	{
 		Color = InColor;
-		BorderColor = InBorderColor;
-		FillColor = InColor;
-		FillColor.A = 0.5f;
+		FillColor = InColor.CopyWithNewOpacity(0.1f);
+		BorderColor = FLinearColor(FMath::Min(InColor.R + 0.4f, 1.0f),
+								   FMath::Min(InColor.G + 0.4f, 1.0f),
+								   FMath::Min(InColor.B + 0.4f, 1.0f),
+								   InColor.A);
 	}
 
-	void SetColor(FLinearColor InColor, FLinearColor InBorderColor, FLinearColor InFillColor)
+	void SetColor(const FLinearColor& InColor, const FLinearColor& InBorderColor)
 	{
 		Color = InColor;
+		FillColor = InColor.CopyWithNewOpacity(0.5f);
 		BorderColor = InBorderColor;
+	}
+
+	void SetColor(const FLinearColor& InColor, const FLinearColor& InBorderColor, const FLinearColor& InFillColor)
+	{
+		Color = InColor;
 		FillColor = InFillColor;
+		BorderColor = InBorderColor;
 	}
 
 	bool HasEventDuration() const { return bHasEventDuration; }

@@ -2439,6 +2439,8 @@ void SMemTagTreeView::SetColorToNode(const FMemTagNodePtr& MemTagNode, FLinearCo
 
 	const FLinearColor BorderColor(FMath::Min(Color.R + 0.4f, 1.0f), FMath::Min(Color.G + 0.4f, 1.0f), FMath::Min(Color.B + 0.4f, 1.0f), 1.0f);
 
+	const FMemoryTrackerId MemTrackerId = MemTagNode->GetMemTrackerId();
+	const FMemoryTagSetId MemTagSetId = MemTagNode->GetMemTagSetId();
 	const FMemoryTagId MemTagId = MemTagNode->GetMemTagId();
 
 	TSharedPtr<FMemoryGraphTrack> MainGraphTrack;
@@ -2451,20 +2453,16 @@ void SMemTagTreeView::SetColorToNode(const FMemTagNodePtr& MemTagNode, FLinearCo
 
 	for (const TSharedPtr<FMemoryGraphTrack>& GraphTrack : MemTag->GetGraphTracks())
 	{
-		for (TSharedPtr<FGraphSeries>& Series : GraphTrack->GetSeries())
+		TSharedPtr<FMemTagGraphSeries> MemTagSeries = GraphTrack->GetMemTagSeries(MemTrackerId, MemTagSetId, MemTagId);
+		if (MemTagSeries)
 		{
-			//TODO: if (Series->Is<FMemoryGraphSeries>())
-			TSharedPtr<FMemoryGraphSeries> MemorySeries = StaticCastSharedPtr<FMemoryGraphSeries>(Series);
-			if (MemorySeries->GetTagId() == MemTagId)
+			if (GraphTrack == MainGraphTrack)
 			{
-				if (GraphTrack == MainGraphTrack)
-				{
-					MemorySeries->SetColor(Color, BorderColor, Color.CopyWithNewOpacity(0.1f));
-				}
-				else
-				{
-					MemorySeries->SetColor(Color, BorderColor);
-				}
+				MemTagSeries->SetColor(Color, BorderColor, Color.CopyWithNewOpacity(0.1f));
+			}
+			else
+			{
+				MemTagSeries->SetColor(Color, BorderColor);
 			}
 		}
 	}

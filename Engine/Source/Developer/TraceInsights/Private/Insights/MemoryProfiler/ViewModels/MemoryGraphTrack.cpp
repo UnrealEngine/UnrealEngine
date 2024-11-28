@@ -37,7 +37,11 @@ namespace UE::Insights::MemoryProfiler
 // FMemoryGraphSeries
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+INSIGHTS_IMPLEMENT_RTTI(FMemoryGraphSeries)
+
 constexpr int32 DefaultDecimalDigitCount = 2;
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
 
 FString FMemoryGraphSeries::FormatValue(double Value) const
 {
@@ -47,8 +51,215 @@ FString FMemoryGraphSeries::FormatValue(double Value) const
 		return TEXT("0");
 	}
 
-	if (TimelineType <= ETimelineType::MaxTotalMem)
+	return FText::AsNumber(ValueInt64).ToString();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+// FMemTagGraphSeries
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+INSIGHTS_IMPLEMENT_RTTI(FMemTagGraphSeries)
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FMemTagGraphSeries::FMemTagGraphSeries(FMemoryTrackerId InTrackerId, FMemoryTagSetId InTagSetId, FMemoryTagId InTagId)
+	: TrackerId(InTrackerId)
+	, TagSetId(InTagSetId)
+	, TagId(InTagId)
+{
+	SetName(TEXT("LLM Tag"));
+	SetDescription(TEXT("Low Level Memory Tag"));
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FMemTagGraphSeries::~FMemTagGraphSeries()
+{
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FString FMemTagGraphSeries::FormatValue(double Value) const
+{
+	const int64 ValueInt64 = static_cast<int64>(Value);
+	if (ValueInt64 == 0)
 	{
+		return TEXT("0");
+	}
+
+	double UnitValue;
+	const TCHAR* UnitText;
+	FMemoryGraphTrack::GetUnit(EGraphTrackLabelUnit::Auto, FMath::Abs(Value), UnitValue, UnitText);
+
+	if (ValueInt64 < 0)
+	{
+		FString Auto = FMemoryGraphTrack::FormatValue(-Value, UnitValue, UnitText, DefaultDecimalDigitCount);
+		return FString::Printf(TEXT("-%s (%s bytes)"), *Auto, *FText::AsNumber(ValueInt64).ToString());
+	}
+	else
+	{
+		FString Auto = FMemoryGraphTrack::FormatValue(Value, UnitValue, UnitText, DefaultDecimalDigitCount);
+		return FString::Printf(TEXT("%s (%s bytes)"), *Auto, *FText::AsNumber(ValueInt64).ToString());
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+// FAllocationsGraphSeries
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+INSIGHTS_IMPLEMENT_RTTI(FAllocationsGraphSeries)
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FAllocationsGraphSeries::FAllocationsGraphSeries(ETimeline InTimeline)
+	: Timeline(InTimeline)
+{
+	Initialize();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FAllocationsGraphSeries::~FAllocationsGraphSeries()
+{
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FAllocationsGraphSeries::Initialize()
+{
+	switch (Timeline)
+	{
+		case ETimeline::MinTotalMem:
+		{
+			ValueType = EValueType::IntegerBytes;
+			SetName(LOCTEXT("TotalAllocatedMemoryMin_TrackName", "Total Allocated Memory (Min)"));
+			SetDescription(LOCTEXT("TotalAllocatedMemoryMin_TrackDesc", "Minimum value per sample for the Total Allocated Memory"));
+			SetColor(FLinearColor(0.0f, 0.5f, 1.0f, 1.0f));
+			break;
+		}
+
+		case ETimeline::MaxTotalMem:
+		{
+			ValueType = EValueType::IntegerBytes;
+			SetName(LOCTEXT("TotalAllocatedMemoryMax_TrackName", "Total Allocated Memory (Max)"));
+			SetDescription(LOCTEXT("TotalAllocatedMemoryMax_TrackDesc", "Maximum value per sample for the Total Allocated Memory"));
+			SetColor(FLinearColor(1.0f, 0.25f, 1.0f, 1.0f));
+			break;
+		}
+
+		case ETimeline::MinLiveAllocs:
+		{
+			ValueType = EValueType::IntegerCounter;
+			SetName(LOCTEXT("LiveAllocationCountMin_TrackName", "Live Allocation Count (Min)"));
+			SetDescription(LOCTEXT("LiveAllocationCountMin_TrackDesc", "Minimum value per sample for the Live Allocation Count"));
+			SetColor(FLinearColor(1.0f, 1.0f, 0.25f, 1.0f));
+			break;
+		}
+
+		case ETimeline::MaxLiveAllocs:
+		{
+			ValueType = EValueType::IntegerCounter;
+			SetName(LOCTEXT("LiveAllocationCountMax_TrackDesc", "Live Allocation Count (Max)"));
+			SetDescription(LOCTEXT("LiveAllocationCountMax_TrackDesc", "Maximum value per sample for the Live Allocation Count"));
+			SetColor(FLinearColor(1.0f, 0.25f, 1.0f, 1.0f));
+			break;
+		}
+
+		case ETimeline::MinSwapMem:
+		{
+			ValueType = EValueType::IntegerBytes;
+			SetName(LOCTEXT("TotalSwapMemoryMin_TrackName", "Total Swap Memory (Min)"));
+			SetDescription(LOCTEXT("TotalSwapMemoryMin_TrackDesc", "Minimum value per sample for the Total Swap Memory"));
+			SetColor(FLinearColor(0.0f, 0.5f, 1.0f, 1.0f));
+			break;
+		}
+
+		case ETimeline::MaxSwapMem:
+		{
+			ValueType = EValueType::IntegerBytes;
+			SetName(LOCTEXT("TotalSwapMemoryMax_TrackName", "Total Swap Memory (Max)"));
+			SetDescription(LOCTEXT("TotalSwapMemoryMax_TrackDesc", "Maximum value per sample for the Total Swap Memory"));
+			SetColor(FLinearColor(1.0f, 0.25f, 1.0f, 1.0f));
+			break;
+		}
+
+		case ETimeline::MinCompressedSwapMem:
+		{
+			ValueType = EValueType::IntegerBytes;
+			SetName(LOCTEXT("TotalCompressedSwapMemoryMin_TrackName", "Total Compressed Swap Memory (Min)"));
+			SetDescription(LOCTEXT("TotalCompressedSwapMemoryMin_TrackDesc", "Minimum value per sample for the Total Compressed Swap Memory"));
+			SetColor(FLinearColor(1.0f, 1.0f, 0.25f, 1.0f));
+			break;
+		}
+
+		case ETimeline::MaxCompressedSwapMem:
+		{
+			ValueType = EValueType::IntegerBytes;
+			SetName(LOCTEXT("TotalCompressedSwapMemoryMax_TrackName", "Total Compressed Swap Memory (Max)"));
+			SetDescription(LOCTEXT("TotalCompressedSwapMemoryMax_TrackDesc", "Maximum value per sample for the Total Compressed Swap Memory"));
+			SetColor(FLinearColor(1.0f, 0.25f, 1.0f, 1.0f));
+			break;
+		}
+
+		case ETimeline::AllocEvents:
+		{
+			ValueType = EValueType::IntegerCounter;
+			SetName(LOCTEXT("AllocEventCount_TrackName", "Alloc Event Count"));
+			SetDescription(LOCTEXT("AllocEventCount_TrackDesc", "Number of alloc events per sample"));
+			SetColor(FLinearColor(0.0f, 1.0f, 0.5f, 1.0f));
+			break;
+		}
+
+		case ETimeline::FreeEvents:
+		{
+			ValueType = EValueType::IntegerCounter;
+			SetName(LOCTEXT("FreeEventCount_TrackName", "Free Event Count"));
+			SetDescription(LOCTEXT("FreeEventCount_TrackDesc", "Number of free events per sample"));
+			SetColor(FLinearColor(1.0f, 0.5f, 0.25f, 1.0f));
+			break;
+		}
+
+		case ETimeline::PageInEvents:
+		{
+			ValueType = EValueType::IntegerCounter;
+			SetName(LOCTEXT("PageInEventCount_TrackName", "Page In Event Count"));
+			SetDescription(LOCTEXT("PageInEventCount_TrackDesc", "Number of page in events per sample"));
+			SetColor(FLinearColor(0.0f, 1.0f, 0.5f, 1.0f));
+			break;
+		}
+
+		case ETimeline::PageOutEvents:
+		{
+			ValueType = EValueType::IntegerCounter;
+			SetName(LOCTEXT("PageOutEventCount_TrackName", "Page Out Event Count"));
+			SetDescription(LOCTEXT("PageOutEventCount_TrackDesc", "Number of page out events per sample"));
+			SetColor(FLinearColor(1.0f, 0.5f, 0.25f, 1.0f));
+			break;
+		}
+
+		case ETimeline::SwapFreeEvents:
+		{
+			ValueType = EValueType::IntegerCounter;
+			SetName(LOCTEXT("SwapFreeEventCount_TrackName", "Swap Free Event Count"));
+			SetDescription(LOCTEXT("SwapFreeEventCount_TrackDesc", "Number of swap free events per sample"));
+			SetColor(FLinearColor(0.25f, 0.5f, 1.0f, 1.0f));
+			break;
+		}
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FString FAllocationsGraphSeries::FormatValue(double Value) const
+{
+	if (ValueType == EValueType::IntegerBytes)
+	{
+		const int64 ValueInt64 = static_cast<int64>(Value);
+		if (ValueInt64 == 0)
+		{
+			return TEXT("0");
+		}
+
 		double UnitValue;
 		const TCHAR* UnitText;
 		FMemoryGraphTrack::GetUnit(EGraphTrackLabelUnit::Auto, FMath::Abs(Value), UnitValue, UnitText);
@@ -64,9 +275,19 @@ FString FMemoryGraphSeries::FormatValue(double Value) const
 			return FString::Printf(TEXT("%s (%s bytes)"), *Auto, *FText::AsNumber(ValueInt64).ToString());
 		}
 	}
+	else if (ValueType == EValueType::IntegerCounter)
+	{
+		const int64 ValueInt64 = static_cast<int64>(Value);
+		if (ValueInt64 == 0)
+		{
+			return TEXT("0");
+		}
+
+		return FText::AsNumber(ValueInt64).ToString();
+	}
 	else
 	{
-		return FText::AsNumber(ValueInt64).ToString();
+		return FText::AsNumber(Value).ToString();
 	}
 }
 
@@ -158,25 +379,18 @@ void FMemoryGraphTrack::Update(const ITimingTrackUpdateContext& Context)
 
 		for (TSharedPtr<FGraphSeries>& Series : AllSeries)
 		{
-			if (Series->IsVisible())
+			if (Series->IsVisible() &&
+				Series->Is<FMemoryGraphSeries>())
 			{
-				//TODO: if (Series->Is<FMemoryGraphSeries>())
-				TSharedPtr<FMemoryGraphSeries> MemorySeries = StaticCastSharedPtr<FMemoryGraphSeries>(Series);
+				FMemoryGraphSeries& MemorySeries = Series->As<FMemoryGraphSeries>();
 
-				if (bIsEntireGraphTrackDirty || Series->IsDirty())
+				if (bIsEntireGraphTrackDirty || MemorySeries.IsDirty())
 				{
-					if (MemorySeries->GetTimelineType() == FMemoryGraphSeries::ETimelineType::MemTag)
-					{
-						PreUpdateMemTagSeries(*MemorySeries, Viewport);
-					}
-					else
-					{
-						PreUpdateAllocationsTimelineSeries(*MemorySeries, Viewport);
-					}
+					MemorySeries.PreUpdate(*this, Viewport);
 				}
 
-				const double CurrentSeriesMinValue = MemorySeries->GetMinValue();
-				const double CurrentSeriesMaxValue = MemorySeries->GetMaxValue();
+				const double CurrentSeriesMinValue = MemorySeries.GetMinValue();
+				const double CurrentSeriesMaxValue = MemorySeries.GetMaxValue();
 				if (CurrentSeriesMinValue < AllSeriesMinValue)
 				{
 					AllSeriesMinValue = CurrentSeriesMinValue;
@@ -214,16 +428,10 @@ void FMemoryGraphTrack::Update(const ITimingTrackUpdateContext& Context)
 				// Clear the flag before updating, because the update itself may further need to set the series as dirty.
 				Series->ClearDirtyFlag();
 
-				//TODO: if (Series->Is<FMemoryGraphSeries>())
-				TSharedPtr<FMemoryGraphSeries> MemorySeries = StaticCastSharedPtr<FMemoryGraphSeries>(Series);
-
-				if (MemorySeries->GetTimelineType() == FMemoryGraphSeries::ETimelineType::MemTag)
+				if (Series->Is<FMemoryGraphSeries>())
 				{
-					UpdateMemTagSeries(*MemorySeries, Viewport);
-				}
-				else
-				{
-					UpdateAllocationsTimelineSeries(*MemorySeries, Viewport);
+					FMemoryGraphSeries& MemorySeries = Series->As<FMemoryGraphSeries>();
+					MemorySeries.Update(*this, Viewport);
 				}
 
 				if (Series->IsAutoZoomDirty())
@@ -241,34 +449,33 @@ void FMemoryGraphTrack::Update(const ITimingTrackUpdateContext& Context)
 // LLM Tag Series
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-TSharedPtr<FMemoryGraphSeries> FMemoryGraphTrack::GetMemTagSeries(FMemoryTrackerId InMemTrackerId, FMemoryTagId InMemTagId)
+TSharedPtr<FMemTagGraphSeries> FMemoryGraphTrack::GetMemTagSeries(FMemoryTrackerId InMemTrackerId, FMemoryTagSetId InMemTagSetId, FMemoryTagId InMemTagId)
 {
-	TSharedPtr<FGraphSeries>* Ptr = AllSeries.FindByPredicate([InMemTrackerId, InMemTagId](const TSharedPtr<FGraphSeries>& Series)
-	{
-		//TODO: if (Series->Is<FMemoryGraphSeries>())
-		const TSharedPtr<FMemoryGraphSeries> MemorySeries = StaticCastSharedPtr<FMemoryGraphSeries>(Series);
-		return MemorySeries->GetTimelineType() == FMemoryGraphSeries::ETimelineType::MemTag &&
-			   MemorySeries->GetTrackerId() == InMemTrackerId &&
-			   MemorySeries->GetTagId() == InMemTagId;
-	});
-	return (Ptr != nullptr) ? StaticCastSharedPtr<FMemoryGraphSeries>(*Ptr) : nullptr;
+	TSharedPtr<FGraphSeries>* FoundSeries = AllSeries.FindByPredicate(
+		[InMemTrackerId, InMemTagSetId, InMemTagId](const TSharedPtr<FGraphSeries>& GraphSeries)
+		{
+			if (!GraphSeries->Is<FMemTagGraphSeries>())
+			{
+				return false;
+			}
+			const FMemTagGraphSeries& MemTagSeries = GraphSeries->As<FMemTagGraphSeries>();
+			return MemTagSeries.GetTrackerId() == InMemTrackerId &&
+				   MemTagSeries.GetTagSetId() == InMemTagSetId &&
+				   MemTagSeries.GetTagId() == InMemTagId;
+		});
+	return FoundSeries ? StaticCastSharedPtr<FMemTagGraphSeries>(*FoundSeries) : nullptr;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-TSharedPtr<FMemoryGraphSeries> FMemoryGraphTrack::AddMemTagSeries(FMemoryTrackerId InMemTrackerId, FMemoryTagId InMemTagId)
+TSharedPtr<FMemTagGraphSeries> FMemoryGraphTrack::AddMemTagSeries(FMemoryTrackerId InMemTrackerId, FMemoryTagSetId InMemTagSetId, FMemoryTagId InMemTagId)
 {
-	TSharedPtr<FMemoryGraphSeries> Series = GetMemTagSeries(InMemTrackerId, InMemTagId);
+	TSharedPtr<FMemTagGraphSeries> Series = GetMemTagSeries(InMemTrackerId, InMemTagSetId, InMemTagId);
 
 	if (!Series.IsValid())
 	{
-		Series = MakeShared<FMemoryGraphSeries>();
+		Series = MakeShared<FMemTagGraphSeries>(InMemTrackerId, InMemTagSetId, InMemTagId);
 
-		Series->SetName(TEXT("LLM Tag"));
-		Series->SetDescription(TEXT("Low Level Memory Tag"));
-
-		Series->SetTrackerId(InMemTrackerId);
-		Series->SetTagId(InMemTagId);
 		Series->SetValueRange(0.0f, 0.0f);
 
 		Series->SetBaselineY(GetHeight() - 1.0f);
@@ -283,17 +490,21 @@ TSharedPtr<FMemoryGraphSeries> FMemoryGraphTrack::AddMemTagSeries(FMemoryTracker
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-int32 FMemoryGraphTrack::RemoveMemTagSeries(FMemoryTrackerId InMemTrackerId, FMemoryTagId InMemTagId)
+int32 FMemoryGraphTrack::RemoveMemTagSeries(FMemoryTrackerId InMemTrackerId, FMemoryTagSetId InMemTagSetId, FMemoryTagId InMemTagId)
 {
 	SetDirtyFlag();
-	return AllSeries.RemoveAll([InMemTrackerId, InMemTagId](const TSharedPtr<FGraphSeries>& GraphSeries)
-	{
-		//TODO: if (GraphSeries->Is<FMemoryGraphSeries>())
-		const TSharedPtr<FMemoryGraphSeries> Series = StaticCastSharedPtr<FMemoryGraphSeries>(GraphSeries);
-		return Series->GetTimelineType() == FMemoryGraphSeries::ETimelineType::MemTag &&
-			   Series->GetTrackerId() == InMemTrackerId &&
-			   Series->GetTagId() == InMemTagId;
-	});
+	return AllSeries.RemoveAll(
+		[InMemTrackerId, InMemTagSetId, InMemTagId](const TSharedPtr<FGraphSeries>& GraphSeries)
+		{
+			if (!GraphSeries->Is<FMemTagGraphSeries>())
+			{
+				return false;
+			}
+			const FMemTagGraphSeries& MemTagSeries = GraphSeries->As<FMemTagGraphSeries>();
+			return MemTagSeries.GetTrackerId() == InMemTrackerId &&
+				   MemTagSeries.GetTagSetId() == InMemTagSetId &&
+				   MemTagSeries.GetTagId() == InMemTagId;
+		});
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -301,17 +512,12 @@ int32 FMemoryGraphTrack::RemoveMemTagSeries(FMemoryTrackerId InMemTrackerId, FMe
 int32 FMemoryGraphTrack::RemoveAllMemTagSeries()
 {
 	SetDirtyFlag();
-	return AllSeries.RemoveAll([](const TSharedPtr<FGraphSeries>& GraphSeries)
-	{
-		//TODO: if (GraphSeries->Is<FMemoryGraphSeries>())
-		const TSharedPtr<FMemoryGraphSeries> Series = StaticCastSharedPtr<FMemoryGraphSeries>(GraphSeries);
-		return Series->GetTimelineType() == FMemoryGraphSeries::ETimelineType::MemTag;
-	});
+	return AllSeries.RemoveAll([](const TSharedPtr<FGraphSeries>& GraphSeries) { return GraphSeries->Is<FMemTagGraphSeries>(); });
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void FMemoryGraphTrack::PreUpdateMemTagSeries(FMemoryGraphSeries& Series, const FTimingTrackViewport& Viewport)
+void FMemTagGraphSeries::PreUpdate(FGraphTrack& GraphTrack, const FTimingTrackViewport& Viewport)
 {
 	TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
 	if (Session.IsValid())
@@ -320,28 +526,28 @@ void FMemoryGraphTrack::PreUpdateMemTagSeries(FMemoryGraphSeries& Series, const 
 		const TraceServices::IMemoryProvider* MemoryProvider = TraceServices::ReadMemoryProvider(*Session.Get());
 		if (MemoryProvider)
 		{
-			const uint64 TotalSampleCount = MemoryProvider->GetTagSampleCount(Series.GetTrackerId(), Series.GetTagId());
+			const uint64 TotalSampleCount = MemoryProvider->GetTagSampleCount(TrackerId, TagId);
 			if (TotalSampleCount > 0)
 			{
-				double MinValue = +std::numeric_limits<double>::infinity();
-				double MaxValue = -std::numeric_limits<double>::infinity();
+				double LocalMinValue = +std::numeric_limits<double>::infinity();
+				double LocalMaxValue = -std::numeric_limits<double>::infinity();
 
 				// Compute Min/Max values.
-				MemoryProvider->EnumerateTagSamples(Series.GetTrackerId(), Series.GetTagId(), Viewport.GetStartTime(), Viewport.GetEndTime(), true,
-					[&MinValue, &MaxValue](double Time, double Duration, const TraceServices::FMemoryTagSample& Sample)
-				{
-					const double Value = static_cast<double>(Sample.Value);
-					if (Value < MinValue)
+				MemoryProvider->EnumerateTagSamples(TrackerId, TagId, Viewport.GetStartTime(), Viewport.GetEndTime(), true,
+					[&LocalMinValue, &LocalMaxValue](double Time, double Duration, const TraceServices::FMemoryTagSample& Sample)
 					{
-						MinValue = Value;
-					}
-					if (Value > MaxValue)
-					{
-						MaxValue = Value;
-					}
-				});
+						const double Value = static_cast<double>(Sample.Value);
+						if (Value < LocalMinValue)
+						{
+							LocalMinValue = Value;
+						}
+						if (Value > LocalMaxValue)
+						{
+							LocalMaxValue = Value;
+						}
+					});
 
-				Series.SetValueRange(MinValue, MaxValue);
+				SetValueRange(LocalMinValue, LocalMaxValue);
 			}
 		}
 	}
@@ -349,9 +555,9 @@ void FMemoryGraphTrack::PreUpdateMemTagSeries(FMemoryGraphSeries& Series, const 
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void FMemoryGraphTrack::UpdateMemTagSeries(FMemoryGraphSeries& Series, const FTimingTrackViewport& Viewport)
+void FMemTagGraphSeries::Update(FGraphTrack& GraphTrack, const FTimingTrackViewport& Viewport)
 {
-	FGraphTrackBuilder Builder(*this, Series, Viewport);
+	FGraphTrackBuilder Builder(GraphTrack, *this, Viewport);
 
 	TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
 	if (Session.IsValid())
@@ -361,23 +567,23 @@ void FMemoryGraphTrack::UpdateMemTagSeries(FMemoryGraphSeries& Series, const FTi
 		const TraceServices::IMemoryProvider* MemoryProvider = TraceServices::ReadMemoryProvider(*Session.Get());
 		if (MemoryProvider)
 		{
-			const uint64 TotalSampleCount = MemoryProvider->GetTagSampleCount(Series.GetTrackerId(), Series.GetTagId());
+			const uint64 TotalSampleCount = MemoryProvider->GetTagSampleCount(TrackerId, TagId);
 
 			if (TotalSampleCount > 0)
 			{
 				const float TopY = 4.0f;
-				const float BottomY = GetHeight() - 4.0f;
+				const float BottomY = GraphTrack.GetHeight() - 4.0f;
 
-				if (Series.IsAutoZoomEnabled() && TopY < BottomY)
+				if (IsAutoZoomEnabled() && TopY < BottomY)
 				{
-					Series.UpdateAutoZoom(TopY, BottomY, Series.GetMinValue(), Series.GetMaxValue());
+					UpdateAutoZoom(TopY, BottomY, GetMinValue(), GetMaxValue());
 				}
 
-				MemoryProvider->EnumerateTagSamples(Series.GetTrackerId(), Series.GetTagId(), Viewport.GetStartTime(), Viewport.GetEndTime(), true,
+				MemoryProvider->EnumerateTagSamples(TrackerId, TagId, Viewport.GetStartTime(), Viewport.GetEndTime(), true,
 					[this, &Builder](double Time, double Duration, const TraceServices::FMemoryTagSample& Sample)
-				{
-					Builder.AddEvent(Time, Duration, static_cast<double>(Sample.Value));
-				});
+					{
+						Builder.AddEvent(Time, Duration, static_cast<double>(Sample.Value));
+					});
 			}
 		}
 	}
@@ -385,155 +591,31 @@ void FMemoryGraphTrack::UpdateMemTagSeries(FMemoryGraphSeries& Series, const FTi
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-TSharedPtr<FMemoryGraphSeries> FMemoryGraphTrack::GetTimelineSeries(FMemoryGraphSeries::ETimelineType InTimelineType)
+TSharedPtr<FAllocationsGraphSeries> FMemoryGraphTrack::GetTimelineSeries(FAllocationsGraphSeries::ETimeline InTimeline)
 {
-	return nullptr; //TODO
+	TSharedPtr<FGraphSeries>* FoundSeries = AllSeries.FindByPredicate(
+		[InTimeline](const TSharedPtr<FGraphSeries>& GraphSeries)
+		{
+			if (!GraphSeries->Is<FAllocationsGraphSeries>())
+			{
+				return false;
+			}
+			const FAllocationsGraphSeries& AllocationsSeries = GraphSeries->As<FAllocationsGraphSeries>();
+			return AllocationsSeries.GetTimeline() == InTimeline;
+		});
+	return FoundSeries ? StaticCastSharedPtr<FAllocationsGraphSeries>(*FoundSeries) : nullptr;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-TSharedPtr<FMemoryGraphSeries> FMemoryGraphTrack::AddTimelineSeries(FMemoryGraphSeries::ETimelineType InTimelineType)
+TSharedPtr<FAllocationsGraphSeries> FMemoryGraphTrack::AddTimelineSeries(FAllocationsGraphSeries::ETimeline InTimeline)
 {
-	TSharedPtr<FMemoryGraphSeries> Series = GetTimelineSeries(InTimelineType);
+	TSharedPtr<FAllocationsGraphSeries> Series = GetTimelineSeries(InTimeline);
 
 	if (!Series.IsValid())
 	{
-		Series = MakeShared<FMemoryGraphSeries>();
+		Series = MakeShared<FAllocationsGraphSeries>(InTimeline);
 
-		switch (InTimelineType)
-		{
-			case FMemoryGraphSeries::ETimelineType::MinTotalMem:
-			{
-				Series->SetName(TEXT("Total Allocated Memory (Min)"));
-				Series->SetDescription(TEXT("Minimum value per sample for the Total Allocated Memory"));
-				const FLinearColor Color = FLinearColor(0.0f, 0.5f, 1.0f, 1.0f);
-				const FLinearColor BorderColor(FMath::Min(Color.R + 0.4f, 1.0f), FMath::Min(Color.G + 0.4f, 1.0f), FMath::Min(Color.B + 0.4f, 1.0f), 1.0f);
-				Series->SetColor(Color, BorderColor, Color.CopyWithNewOpacity(0.1f));
-				break;
-			}
-
-			case FMemoryGraphSeries::ETimelineType::MaxTotalMem:
-			{
-				Series->SetName(TEXT("Total Allocated Memory (Max)"));
-				Series->SetDescription(TEXT("Maximum value per sample for the Total Allocated Memory"));
-				const FLinearColor Color = FLinearColor(1.0f, 0.25f, 1.0f, 1.0f);
-				const FLinearColor BorderColor(FMath::Min(Color.R + 0.4f, 1.0f), FMath::Min(Color.G + 0.4f, 1.0f), FMath::Min(Color.B + 0.4f, 1.0f), 1.0f);
-				Series->SetColor(Color, BorderColor, Color.CopyWithNewOpacity(0.1f));
-				break;
-			}
-
-			case FMemoryGraphSeries::ETimelineType::MinLiveAllocs:
-			{
-				Series->SetName(TEXT("Live Allocation Count (Min)"));
-				Series->SetDescription(TEXT("Minimum value per sample for the Live Allocation Count"));
-				const FLinearColor Color = FLinearColor(1.0f, 1.0f, 0.25f, 1.0f);
-				const FLinearColor BorderColor(FMath::Min(Color.R + 0.4f, 1.0f), FMath::Min(Color.G + 0.4f, 1.0f), FMath::Min(Color.B + 0.4f, 1.0f), 1.0f);
-				Series->SetColor(Color, BorderColor, Color.CopyWithNewOpacity(0.1f));
-				break;
-			}
-
-			case FMemoryGraphSeries::ETimelineType::MaxLiveAllocs:
-			{
-				Series->SetName(TEXT("Live Allocation Count (Max)"));
-				Series->SetDescription(TEXT("Maximum value per sample for the Live Allocation Count"));
-				const FLinearColor Color = FLinearColor(1.0f, 0.25f, 1.0f, 1.0f);
-				const FLinearColor BorderColor(FMath::Min(Color.R + 0.4f, 1.0f), FMath::Min(Color.G + 0.4f, 1.0f), FMath::Min(Color.B + 0.4f, 1.0f), 1.0f);
-				Series->SetColor(Color, BorderColor, Color.CopyWithNewOpacity(0.1f));
-				break;
-			}
-
-			case FMemoryGraphSeries::ETimelineType::MinSwapMem:
-			{
-				Series->SetName(TEXT("Total Swap Memory (Min)"));
-				Series->SetDescription(TEXT("Minimum value per sample for the Total Swap Memory"));
-				const FLinearColor Color = FLinearColor(0.0f, 0.5f, 1.0f, 1.0f);
-				const FLinearColor BorderColor(FMath::Min(Color.R + 0.4f, 1.0f), FMath::Min(Color.G + 0.4f, 1.0f), FMath::Min(Color.B + 0.4f, 1.0f), 1.0f);
-				Series->SetColor(Color, BorderColor, Color.CopyWithNewOpacity(0.1f));
-				break;
-			}
-
-			case FMemoryGraphSeries::ETimelineType::MaxSwapMem:
-			{
-				Series->SetName(TEXT("Total Swap Memory (Max)"));
-				Series->SetDescription(TEXT("Maximum value per sample for the Total Swap Memory"));
-				const FLinearColor Color = FLinearColor(1.0f, 0.25f, 1.0f, 1.0f);
-				const FLinearColor BorderColor(FMath::Min(Color.R + 0.4f, 1.0f), FMath::Min(Color.G + 0.4f, 1.0f), FMath::Min(Color.B + 0.4f, 1.0f), 1.0f);
-				Series->SetColor(Color, BorderColor, Color.CopyWithNewOpacity(0.1f));
-				break;
-			}
-
-			case FMemoryGraphSeries::ETimelineType::MinCompressedSwapMem:
-			{
-				Series->SetName(TEXT("Total Compressed Swap Memory (Min)"));
-				Series->SetDescription(TEXT("Minimum value per sample for the Total Compressed Swap Memory"));
-				const FLinearColor Color = FLinearColor(1.0f, 1.0f, 0.25f, 1.0f);
-				const FLinearColor BorderColor(FMath::Min(Color.R + 0.4f, 1.0f), FMath::Min(Color.G + 0.4f, 1.0f), FMath::Min(Color.B + 0.4f, 1.0f), 1.0f);
-				Series->SetColor(Color, BorderColor, Color.CopyWithNewOpacity(0.1f));
-				break;
-			}
-
-			case FMemoryGraphSeries::ETimelineType::MaxCompressedSwapMem:
-			{
-				Series->SetName(TEXT("Total Compressed Swap Memory (Max)"));
-				Series->SetDescription(TEXT("Maximum value per sample for the Total Compressed Swap Memory"));
-				const FLinearColor Color = FLinearColor(1.0f, 0.25f, 1.0f, 1.0f);
-				const FLinearColor BorderColor(FMath::Min(Color.R + 0.4f, 1.0f), FMath::Min(Color.G + 0.4f, 1.0f), FMath::Min(Color.B + 0.4f, 1.0f), 1.0f);
-				Series->SetColor(Color, BorderColor, Color.CopyWithNewOpacity(0.1f));
-				break;
-			}
-
-			case FMemoryGraphSeries::ETimelineType::AllocEvents:
-			{
-				Series->SetName(TEXT("Alloc Event Count"));
-				Series->SetDescription(TEXT("Number of alloc events per sample"));
-				const FLinearColor Color = FLinearColor(0.0f, 1.0f, 0.5f, 1.0f);
-				const FLinearColor BorderColor(FMath::Min(Color.R + 0.4f, 1.0f), FMath::Min(Color.G + 0.4f, 1.0f), FMath::Min(Color.B + 0.4f, 1.0f), 1.0f);
-				Series->SetColor(Color, BorderColor, Color.CopyWithNewOpacity(0.1f));
-				break;
-			}
-
-			case FMemoryGraphSeries::ETimelineType::FreeEvents:
-			{
-				Series->SetName(TEXT("Free Event Count"));
-				Series->SetDescription(TEXT("Number of free events per sample"));
-				const FLinearColor Color = FLinearColor(1.0f, 0.5f, 0.25f, 1.0f);
-				const FLinearColor BorderColor(FMath::Min(Color.R + 0.4f, 1.0f), FMath::Min(Color.G + 0.4f, 1.0f), FMath::Min(Color.B + 0.4f, 1.0f), 1.0f);
-				Series->SetColor(Color, BorderColor, Color.CopyWithNewOpacity(0.1f));
-				break;
-			}
-
-			case FMemoryGraphSeries::ETimelineType::PageInEvents:
-			{
-				Series->SetName(TEXT("Page In Event Count"));
-				Series->SetDescription(TEXT("Number of page in events per sample"));
-				const FLinearColor Color = FLinearColor(0.0f, 1.0f, 0.5f, 1.0f);
-				const FLinearColor BorderColor(FMath::Min(Color.R + 0.4f, 1.0f), FMath::Min(Color.G + 0.4f, 1.0f), FMath::Min(Color.B + 0.4f, 1.0f), 1.0f);
-				Series->SetColor(Color, BorderColor, Color.CopyWithNewOpacity(0.1f));
-				break;
-			}
-
-			case FMemoryGraphSeries::ETimelineType::PageOutEvents:
-			{
-				Series->SetName(TEXT("Page Out Event Count"));
-				Series->SetDescription(TEXT("Number of page out events per sample"));
-				const FLinearColor Color = FLinearColor(1.0f, 0.5f, 0.25f, 1.0f);
-				const FLinearColor BorderColor(FMath::Min(Color.R + 0.4f, 1.0f), FMath::Min(Color.G + 0.4f, 1.0f), FMath::Min(Color.B + 0.4f, 1.0f), 1.0f);
-				Series->SetColor(Color, BorderColor, Color.CopyWithNewOpacity(0.1f));
-				break;
-			}
-
-			case FMemoryGraphSeries::ETimelineType::SwapFreeEvents:
-			{
-				Series->SetName(TEXT("Swap Free Event Count"));
-				Series->SetDescription(TEXT("Number of swap free events per sample"));
-				const FLinearColor Color = FLinearColor(0.25f, 0.5f, 1.0f, 1.0f);
-				const FLinearColor BorderColor(FMath::Min(Color.R + 0.4f, 1.0f), FMath::Min(Color.G + 0.4f, 1.0f), FMath::Min(Color.B + 0.4f, 1.0f), 1.0f);
-				Series->SetColor(Color, BorderColor, Color.CopyWithNewOpacity(0.1f));
-				break;
-			}
-		}
-
-		Series->SetTimelineType(InTimelineType);
 		Series->SetValueRange(0.0f, 0.0f);
 
 		Series->SetBaselineY(GetHeight() - 1.0f);
@@ -548,7 +630,7 @@ TSharedPtr<FMemoryGraphSeries> FMemoryGraphTrack::AddTimelineSeries(FMemoryGraph
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void FMemoryGraphTrack::PreUpdateAllocationsTimelineSeries(FMemoryGraphSeries& Series, const FTimingTrackViewport& Viewport)
+void FAllocationsGraphSeries::PreUpdate(FGraphTrack& GraphTrack, const FTimingTrackViewport& Viewport)
 {
 	TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
 	if (Session.IsValid())
@@ -567,84 +649,84 @@ void FMemoryGraphTrack::PreUpdateAllocationsTimelineSeries(FMemoryGraphSeries& S
 				++EndIndex; // include one more point on the right side
 			}
 
-			uint64 MinValue = std::numeric_limits<uint64>::max();
-			uint64 MaxValue = 0;
+			uint64 LocalMinValue = std::numeric_limits<uint64>::max();
+			uint64 LocalMaxValue = 0;
 
 			// Compute Min/Max values.
-			auto Callback64 = [&MinValue, &MaxValue](double Time, double Duration, uint64 Value)
+			auto Callback64 = [&LocalMinValue, &LocalMaxValue](double Time, double Duration, uint64 Value)
 			{
-				if (Value < MinValue)
+				if (Value < LocalMinValue)
 				{
-					MinValue = Value;
+					LocalMinValue = Value;
 				}
-				if (Value > MaxValue)
+				if (Value > LocalMaxValue)
 				{
-					MaxValue = Value;
+					LocalMaxValue = Value;
 				}
 			};
-			auto Callback32 = [&MinValue, &MaxValue](double Time, double Duration, uint32 Value)
+			auto Callback32 = [&LocalMinValue, &LocalMaxValue](double Time, double Duration, uint32 Value)
 			{
-				if (Value < MinValue)
+				if (Value < LocalMinValue)
 				{
-					MinValue = Value;
+					LocalMinValue = Value;
 				}
-				if (Value > MaxValue)
+				if (Value > LocalMaxValue)
 				{
-					MaxValue = Value;
+					LocalMaxValue = Value;
 				}
 			};
 
-			switch (Series.GetTimelineType())
+			switch (Timeline)
 			{
-			case FMemoryGraphSeries::ETimelineType::MinTotalMem:
+			case ETimeline::MinTotalMem:
 				AllocationsProvider->EnumerateMinTotalAllocatedMemoryTimeline(StartIndex, EndIndex, Callback64);
 				break;
-			case FMemoryGraphSeries::ETimelineType::MaxTotalMem:
+			case ETimeline::MaxTotalMem:
 				AllocationsProvider->EnumerateMaxTotalAllocatedMemoryTimeline(StartIndex, EndIndex, Callback64);
 				break;
-			case FMemoryGraphSeries::ETimelineType::MinLiveAllocs:
+			case ETimeline::MinLiveAllocs:
 				AllocationsProvider->EnumerateMinLiveAllocationsTimeline(StartIndex, EndIndex, Callback32);
 				break;
-			case FMemoryGraphSeries::ETimelineType::MaxLiveAllocs:
+			case ETimeline::MaxLiveAllocs:
 				AllocationsProvider->EnumerateMaxLiveAllocationsTimeline(StartIndex, EndIndex, Callback32);
 				break;
-			case FMemoryGraphSeries::ETimelineType::MinSwapMem:
+			case ETimeline::MinSwapMem:
 				AllocationsProvider->EnumerateMinTotalSwapMemoryTimeline(StartIndex, EndIndex, Callback64);
 				break;
-			case FMemoryGraphSeries::ETimelineType::MaxSwapMem:
+			case ETimeline::MaxSwapMem:
 				AllocationsProvider->EnumerateMaxTotalSwapMemoryTimeline(StartIndex, EndIndex, Callback64);
 				break;
-			case FMemoryGraphSeries::ETimelineType::MinCompressedSwapMem:
+			case ETimeline::MinCompressedSwapMem:
 				AllocationsProvider->EnumerateMinTotalCompressedSwapMemoryTimeline(StartIndex, EndIndex, Callback64);
 				break;
-			case FMemoryGraphSeries::ETimelineType::MaxCompressedSwapMem:
+			case ETimeline::MaxCompressedSwapMem:
 				AllocationsProvider->EnumerateMaxTotalCompressedSwapMemoryTimeline(StartIndex, EndIndex, Callback64);
 				break;
-			case FMemoryGraphSeries::ETimelineType::AllocEvents:
+			case ETimeline::AllocEvents:
 				AllocationsProvider->EnumerateAllocEventsTimeline(StartIndex, EndIndex, Callback32);
 				break;
-			case FMemoryGraphSeries::ETimelineType::FreeEvents:
+			case ETimeline::FreeEvents:
 				AllocationsProvider->EnumerateFreeEventsTimeline(StartIndex, EndIndex, Callback32);
 				break;
-			case FMemoryGraphSeries::ETimelineType::PageInEvents:
+			case ETimeline::PageInEvents:
 				AllocationsProvider->EnumeratePageInEventsTimeline(StartIndex, EndIndex, Callback32);
 				break;
-			case FMemoryGraphSeries::ETimelineType::PageOutEvents:
+			case ETimeline::PageOutEvents:
 				AllocationsProvider->EnumeratePageOutEventsTimeline(StartIndex, EndIndex, Callback32);
 				break;
-			case FMemoryGraphSeries::ETimelineType::SwapFreeEvents:
+			case ETimeline::SwapFreeEvents:
 				AllocationsProvider->EnumerateSwapFreeEventsTimeline(StartIndex, EndIndex, Callback32);
 				break;
 			}
 
-			if (Series.GetTimelineType() == FMemoryGraphSeries::ETimelineType::FreeEvents)
+			if (Timeline == ETimeline::FreeEvents)
 			{
 				// Shows FreeEvents as negative values in order to be displayed on same graph as AllocEvents.
-				Series.SetValueRange(-static_cast<double>(MaxValue), -static_cast<double>(MinValue));
+				SetValueRange(-static_cast<double>(LocalMaxValue), -static_cast<double>(LocalMinValue));
 			}
 			else
 			{
-				Series.SetValueRange(static_cast<double>(MinValue), static_cast<double>(MaxValue));
+				SetValueRange(static_cast<double>(LocalMinValue), static_cast<double>(LocalMaxValue));
 			}
 		}
 	}
@@ -652,9 +734,9 @@ void FMemoryGraphTrack::PreUpdateAllocationsTimelineSeries(FMemoryGraphSeries& S
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void FMemoryGraphTrack::UpdateAllocationsTimelineSeries(FMemoryGraphSeries& Series, const FTimingTrackViewport& Viewport)
+void FAllocationsGraphSeries::Update(FGraphTrack& GraphTrack, const FTimingTrackViewport& Viewport)
 {
-	FGraphTrackBuilder Builder(*this, Series, Viewport);
+	FGraphTrackBuilder Builder(GraphTrack, *this, Viewport);
 
 	TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
 	if (Session.IsValid())
@@ -693,11 +775,11 @@ void FMemoryGraphTrack::UpdateAllocationsTimelineSeries(FMemoryGraphSeries& Seri
 				TimelineEvents.Reserve((EndIndex - StartIndex) + 1);
 
 				const float TopY = 4.0f;
-				const float BottomY = GetHeight() - 4.0f;
+				const float BottomY = GraphTrack.GetHeight() - 4.0f;
 
-				if (Series.IsAutoZoomEnabled() && TopY < BottomY)
+				if (IsAutoZoomEnabled() && TopY < BottomY)
 				{
-					Series.UpdateAutoZoom(TopY, BottomY, Series.GetMinValue(), Series.GetMaxValue());
+					UpdateAutoZoom(TopY, BottomY, GetMinValue(), GetMaxValue());
 				}
 
 				auto Callback64 = [&TimelineEvents](double Time, double Duration, uint64 Value)
@@ -714,45 +796,45 @@ void FMemoryGraphTrack::UpdateAllocationsTimelineSeries(FMemoryGraphSeries& Seri
 					TimelineEvents.Emplace(Time, Duration, -static_cast<double>(Value));
 				};
 
-				switch (Series.GetTimelineType())
+				switch (Timeline)
 				{
-				case FMemoryGraphSeries::ETimelineType::MinTotalMem:
+				case ETimeline::MinTotalMem:
 					AllocationsProvider->EnumerateMinTotalAllocatedMemoryTimeline(StartIndex, EndIndex, Callback64);
 					break;
-				case FMemoryGraphSeries::ETimelineType::MaxTotalMem:
+				case ETimeline::MaxTotalMem:
 					AllocationsProvider->EnumerateMaxTotalAllocatedMemoryTimeline(StartIndex, EndIndex, Callback64);
 					break;
-				case FMemoryGraphSeries::ETimelineType::MinLiveAllocs:
+				case ETimeline::MinLiveAllocs:
 					AllocationsProvider->EnumerateMinLiveAllocationsTimeline(StartIndex, EndIndex, Callback32);
 					break;
-				case FMemoryGraphSeries::ETimelineType::MaxLiveAllocs:
+				case ETimeline::MaxLiveAllocs:
 					AllocationsProvider->EnumerateMaxLiveAllocationsTimeline(StartIndex, EndIndex, Callback32);
 					break;
-				case FMemoryGraphSeries::ETimelineType::MinSwapMem:
+				case ETimeline::MinSwapMem:
 					AllocationsProvider->EnumerateMinTotalSwapMemoryTimeline(StartIndex, EndIndex, Callback64);
 					break;
-				case FMemoryGraphSeries::ETimelineType::MaxSwapMem:
+				case ETimeline::MaxSwapMem:
 					AllocationsProvider->EnumerateMaxTotalSwapMemoryTimeline(StartIndex, EndIndex, Callback64);
 					break;
-				case FMemoryGraphSeries::ETimelineType::MinCompressedSwapMem:
+				case ETimeline::MinCompressedSwapMem:
 					AllocationsProvider->EnumerateMinTotalCompressedSwapMemoryTimeline(StartIndex, EndIndex, Callback64);
 					break;
-				case FMemoryGraphSeries::ETimelineType::MaxCompressedSwapMem:
+				case ETimeline::MaxCompressedSwapMem:
 					AllocationsProvider->EnumerateMaxTotalCompressedSwapMemoryTimeline(StartIndex, EndIndex, Callback64);
 					break;
-				case FMemoryGraphSeries::ETimelineType::AllocEvents:
+				case ETimeline::AllocEvents:
 					AllocationsProvider->EnumerateAllocEventsTimeline(StartIndex, EndIndex, Callback32);
 					break;
-				case FMemoryGraphSeries::ETimelineType::FreeEvents:
+				case ETimeline::FreeEvents:
 					AllocationsProvider->EnumerateFreeEventsTimeline(StartIndex, EndIndex, Callback32Negative);
 					break;
-				case FMemoryGraphSeries::ETimelineType::PageInEvents:
+				case ETimeline::PageInEvents:
 					AllocationsProvider->EnumeratePageInEventsTimeline(StartIndex, EndIndex, Callback32);
 					break;
-				case FMemoryGraphSeries::ETimelineType::PageOutEvents:
+				case ETimeline::PageOutEvents:
 					AllocationsProvider->EnumeratePageOutEventsTimeline(StartIndex, EndIndex, Callback32Negative);
 					break;
-				case FMemoryGraphSeries::ETimelineType::SwapFreeEvents:
+				case ETimeline::SwapFreeEvents:
 					AllocationsProvider->EnumerateSwapFreeEventsTimeline(StartIndex, EndIndex, Callback32);
 					break;
 				}
@@ -777,9 +859,8 @@ void FMemoryGraphTrack::DrawVerticalAxisGrid(const ITimingTrackDrawContext& Cont
 		// Use the first visible series.
 		for (const TSharedPtr<FGraphSeries>& GraphSeries : AllSeries)
 		{
-			if (GraphSeries->IsVisible())
+			if (GraphSeries->IsVisible() && GraphSeries->Is<FMemoryGraphSeries>())
 			{
-				//TODO: if (GraphSeries->Is<FMemoryGraphSeries>())
 				Series = StaticCastSharedPtr<FMemoryGraphSeries>(GraphSeries);
 				break;
 			}
@@ -848,7 +929,9 @@ void FMemoryGraphTrack::DrawVerticalAxisGrid(const ITimingTrackDrawContext& Cont
 	{
 		double Grid;
 
-		if (Series->GetTimelineType() <= FMemoryGraphSeries::ETimelineType::MaxTotalMem)
+		if (Series->Is<FMemTagGraphSeries>() ||
+			(Series->Is<FAllocationsGraphSeries>() &&
+			 Series->As<FAllocationsGraphSeries>().GetTimeline() <= FAllocationsGraphSeries::ETimeline::MaxTotalMem))
 		{
 			const uint64 DeltaBytes = FMath::Max(1ULL, static_cast<uint64>(Delta));
 			Grid = static_cast<double>(FMath::RoundUpToPowerOfTwo64(DeltaBytes));
@@ -953,7 +1036,6 @@ void FMemoryGraphTrack::DrawVerticalAxisGrid(const ITimingTrackDrawContext& Cont
 			const float MX = static_cast<float>(Context.GetMousePosition().X);
 			const float MY = static_cast<float>(Context.GetMousePosition().Y);
 
-			//constexpr float MX1 = 80.0f; // start fading out
 			constexpr float MX2 = 120.0f; // completely faded out
 
 			if (MX > ViewWidth - MX2 && MY >= MaxValueY && MY < MinValueY + TextH)
@@ -1232,25 +1314,32 @@ void FMemoryGraphTrack::InitTooltip(FTooltipDrawState& InOutTooltip, const ITimi
 	if (InTooltipEvent.CheckTrack(this) && InTooltipEvent.Is<FGraphTrackEvent>())
 	{
 		const FGraphTrackEvent& TooltipEvent = InTooltipEvent.As<FGraphTrackEvent>();
-		const TSharedRef<const FMemoryGraphSeries> Series = StaticCastSharedRef<const FMemoryGraphSeries, const FGraphSeries>(TooltipEvent.GetSeries());
-
-		InOutTooltip.ResetContent();
-		InOutTooltip.AddTitle(Series->GetName().ToString(), Series->GetColor());
-
-		if (Series->GetTimelineType() == FMemoryGraphSeries::ETimelineType::MemTag)
+		const TSharedRef<const FGraphSeries> GraphSeries = TooltipEvent.GetSeries();
+		if (GraphSeries->Is<FMemoryGraphSeries>())
 		{
-			FString SubTitle = FString::Printf(TEXT("(tag id 0x%llX, tracker id %i)"), (uint64)Series->GetTagId(), (int32)Series->GetTrackerId());
-			InOutTooltip.AddTitle(SubTitle, Series->GetColor());
-		}
+			const FMemoryGraphSeries& Series = GraphSeries->As<FMemoryGraphSeries>();
 
-		const double Precision = FMath::Max(1.0 / TimeScaleX, FTimeValue::Nanosecond);
-		InOutTooltip.AddNameValueTextLine(TEXT("Time:"), FormatTime(TooltipEvent.GetStartTime(), Precision));
-		if (Series->HasEventDuration())
-		{
-			InOutTooltip.AddNameValueTextLine(TEXT("Duration:"), FormatTimeAuto(TooltipEvent.GetDuration()));
+			InOutTooltip.ResetContent();
+
+			InOutTooltip.AddTitle(Series.GetName().ToString(), Series.GetColor());
+
+			if (Series.Is<FMemTagGraphSeries>())
+			{
+				const FMemTagGraphSeries& MemTagSeries = Series.As<FMemTagGraphSeries>();
+				FString SubTitle = FString::Printf(TEXT("(tag id 0x%llX, tag set id %i, tracker id %i)"), (uint64)MemTagSeries.GetTagId(), (int32)MemTagSeries.GetTagSetId(), (int32)MemTagSeries.GetTrackerId());
+				InOutTooltip.AddTitle(SubTitle, Series.GetColor());
+			}
+
+			const double Precision = FMath::Max(1.0 / TimeScaleX, FTimeValue::Nanosecond);
+			InOutTooltip.AddNameValueTextLine(TEXT("Time:"), FormatTime(TooltipEvent.GetStartTime(), Precision));
+			if (Series.HasEventDuration())
+			{
+				InOutTooltip.AddNameValueTextLine(TEXT("Duration:"), FormatTimeAuto(TooltipEvent.GetDuration()));
+			}
+			InOutTooltip.AddNameValueTextLine(TEXT("Value:"), Series.FormatValue(TooltipEvent.GetValue()));
+
+			InOutTooltip.UpdateLayout();
 		}
-		InOutTooltip.AddNameValueTextLine(TEXT("Value:"), Series->FormatValue(TooltipEvent.GetValue()));
-		InOutTooltip.UpdateLayout();
 	}
 }
 
