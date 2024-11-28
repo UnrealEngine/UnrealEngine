@@ -92,7 +92,7 @@ namespace uba
 
 		class RemoteProcess;
 
-		RemoteProcess* DequeueProcess(u32 sessionId, u32 clientId);
+		RemoteProcess* DequeueProcess(ClientSession& session, u32 sessionId, u32 clientId);
 		void OnCancelled(RemoteProcess* process);
 		ProcessHandle ProcessRemoved(u32 processId);
 
@@ -144,7 +144,7 @@ namespace uba
 			UnorderedSet<CasKey> sentKeys;
 			ReaderWriterLock dirTablePosLock;
 			u32 dirTablePos = 0;
-			u32 id = ~0u;
+			u32 clientId = ~0u;
 			u32 processSlotCount = 1;
 			u32 usedSlotCount = 0;
 			u64 lastPing = 0;
@@ -152,6 +152,7 @@ namespace uba
 			u64 memTotal = 0;
 			u64 pingTime = 0;
 			float cpuLoad = 0;
+			bool connected = true;
 			bool enabled = true;
 			bool dedicated = false;
 			bool abort = false;
