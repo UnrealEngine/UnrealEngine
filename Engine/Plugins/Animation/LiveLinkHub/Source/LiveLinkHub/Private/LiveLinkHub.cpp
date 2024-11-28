@@ -9,6 +9,7 @@
 #include "Clients/LiveLinkHubProvider.h"
 #include "Features/IModularFeatures.h"
 #include "Framework/Application/SlateApplication.h"
+#include "HAL/PlatformProcess.h"
 #include "ISettingsModule.h"
 #include "LiveLinkEditorSettings.h"
 #include "LiveLinkHubClient.h"
@@ -37,6 +38,43 @@ namespace LiveLinkHubInternalUtils
 	bool IsDistributedBuild()
 	{
 		return FPaths::FileExists(TEXT("../../../LiveLinkHub/LiveLinkHub.uproject"));
+	}
+
+	/** Get the number of running LiveLinkHub instances. */
+	uint32 GetInstanceCount()
+	{
+		FPlatformProcess::FProcEnumerator ProcIter;
+
+		const FString ExePath = FPlatformProcess::ExecutablePath();
+		const FString ExeFileName = FPaths::GetCleanFilename(ExePath);
+
+		uint32 InstanceCount = 0;
+		while (ProcIter.MoveNext())
+		{
+			FPlatformProcess::FProcEnumInfo ProcInfo = ProcIter.GetCurrent();
+
+			if (ProcInfo.GetName() == ExeFileName)
+			{
+				InstanceCount++;
+			}
+		}
+
+		return InstanceCount;
+	}
+
+	/** Generate the name of the livelinkhub provider. */
+	FString GetProviderName()
+	{
+		FString ProviderName = TEXT("Live Link Hub");
+
+		uint32 InstanceCount = GetInstanceCount();
+		if (InstanceCount > 1)
+		{
+			// Append a unique ID if more than one instance is running.
+			ProviderName += FString::Printf(TEXT(" (%s)"), *FGuid::NewGuid().ToString().Right(4).ToLower());
+		}
+
+		return ProviderName;
 	}
 }
 
@@ -70,7 +108,8 @@ void FLiveLinkHub::Initialize(FLiveLinkHubTicker& Ticker)
 	IModularFeatures::Get().RegisterModularFeature(ILiveLinkClient::ModularFeatureName, LiveLinkHubClient.Get());
 
 	SessionManager = MakeShared<FLiveLinkHubSessionManager>();
-	LiveLinkProvider = MakeShared<FLiveLinkHubProvider>(SessionManager.ToSharedRef());
+
+	LiveLinkProvider = MakeShared<FLiveLinkHubProvider>(SessionManager.ToSharedRef(), LiveLinkHubInternalUtils::GetProviderName());
 
 	FModuleManager::Get().LoadModule("Settings");
 	FModuleManager::Get().LoadModule("StatusBar");

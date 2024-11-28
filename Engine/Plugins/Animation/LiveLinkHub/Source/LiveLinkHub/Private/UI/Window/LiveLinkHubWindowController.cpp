@@ -2,6 +2,7 @@
 
 #include "LiveLinkHubWindowController.h"
 
+#include "Clients/LiveLinkHubProvider.h"
 #include "CoreGlobals.h"
 #include "Features/IModularFeatures.h"
 #include "Framework/Application/SlateApplication.h"
@@ -13,6 +14,7 @@
 #include "StandaloneRenderer.h"
 #include "UI/Widgets/LiveLinkHubMainTabController.h"
 #include "UI/Window/ModalWindowManager.h"
+#include "Widgets/Docking/SDockTab.h"
 
 #define LOCTEXT_NAMESPACE "LiveLinkHubWindowController"
 
@@ -68,6 +70,8 @@ void FLiveLinkHubWindowController::RestoreLayout(TSharedPtr<FAssetEditorToolkit>
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FLiveLinkHubWindowController::RestoreLayout);
 
+	static const FTabId StandaloneTabId("StandaloneToolkit");
+
 	const FName LayoutName = TEXT("LiveLinkHub_v1.1");
 	const TSharedRef<FTabManager::FLayout> DefaultLayout =
 		FTabManager::NewLayout(LayoutName)
@@ -79,7 +83,7 @@ void FLiveLinkHubWindowController::RestoreLayout(TSharedPtr<FAssetEditorToolkit>
 			(
 				FTabManager::NewStack()
 				->SetSizeCoefficient(1.0f)
-				->AddTab("StandaloneToolkit", ETabState::ClosedTab)
+				->AddTab(StandaloneTabId, ETabState::ClosedTab)
 			)
 		);
 
@@ -98,7 +102,17 @@ void FLiveLinkHubWindowController::RestoreLayout(TSharedPtr<FAssetEditorToolkit>
 	UObject* DummyObject = GetMutableDefault<UObject>();
 	AssetEditorToolkit->InitAssetEditor(EToolkitMode::Standalone, nullptr, "LiveLinkHub", DefaultLayout, /*bCreateDefaultStandaloneMenu*/true, /*bCreateDefaultToolbar*/true, DummyObject, /*bInIsToolbarFocusable*/true, true, {});
 
-	FGlobalTabmanager::Get()->SetMainTab(FTabId("StandaloneToolkit"));
+	FGlobalTabmanager::Get()->SetMainTab(StandaloneTabId);
+
+	TSharedRef<SWidget> ProviderNameWidget =
+		SNew(SBox)
+		.VAlign(VAlign_Center)
+		[
+			SNew(STextBlock)
+				.Text(FText::FromString(FLiveLinkHub::Get()->GetLiveLinkProvider()->GetProviderName()))
+		];
+
+	FGlobalTabmanager::Get()->FindExistingLiveTab(StandaloneTabId)->SetTitleBarRightContent(ProviderNameWidget);
 }
 
 TSharedPtr<FModalWindowManager> FLiveLinkHubWindowController::InitializeSlateApplication()

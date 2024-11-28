@@ -76,8 +76,8 @@ namespace LiveLinkHubProviderUtils
 }
 
 
-FLiveLinkHubProvider::FLiveLinkHubProvider(const TSharedRef<ILiveLinkHubSessionManager>& InSessionManager)
-	: FLiveLinkProvider(TEXT("LiveLink Hub"), false)
+FLiveLinkHubProvider::FLiveLinkHubProvider(const TSharedRef<ILiveLinkHubSessionManager>& InSessionManager, const FString& InProviderName)
+	: FLiveLinkProvider(InProviderName, false)
 	, SessionManager(InSessionManager)
 {
 	Annotations.Add(FLiveLinkHubMessageAnnotation::ProviderTypeAnnotation, UE::LiveLinkHub::Private::LiveLinkHubProviderType.ToString());
@@ -453,7 +453,7 @@ TArray<FLiveLinkHubClientId> FLiveLinkHubProvider::GetSessionClients() const
 TMap<FName, FString> FLiveLinkHubProvider::GetAnnotations() const
 {
 	TMap<FName, FString> AnnotationsCopy = Annotations;
-	
+
 	// Make a local copy of the annotations map and add the autodiscover annotation since this value might change over time.
 	AnnotationsCopy.Add(FLiveLinkHubMessageAnnotation::AutoDiscoverAnnotation, LexToString(GetDefault<ULiveLinkHubSettings>()->bAutoAddDiscoveredClients));
 	return AnnotationsCopy;

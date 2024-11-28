@@ -26,6 +26,7 @@ class FLiveLinkHubProvider : public FLiveLinkProvider, public ILiveLinkHubClient
 public:
 	using FLiveLinkProvider::SendClearSubjectToConnections;
 	using FLiveLinkProvider::GetLastSubjectStaticDataStruct;
+	using FLiveLinkProvider::GetProviderName;
 
 	/**
 	 * Create a message bus handler that will dispatch messages on the game thread. 
@@ -37,7 +38,7 @@ public:
 		return MakeShared<TGameThreadMessageHandler<MessageType, FLiveLinkHubProvider>>(this, Func);
 	}
 
-	FLiveLinkHubProvider(const TSharedRef<ILiveLinkHubSessionManager>& InSessionManager);
+	FLiveLinkHubProvider(const TSharedRef<ILiveLinkHubSessionManager>& InSessionManager, const FString& ProviderName);
 
 	virtual ~FLiveLinkHubProvider() override;
 
