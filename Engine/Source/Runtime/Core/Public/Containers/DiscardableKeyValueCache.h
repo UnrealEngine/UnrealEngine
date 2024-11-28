@@ -34,21 +34,32 @@ public:
 
 	typedef TMap<KeyType, ValueType> TypedMap;
 
-	TDiscardableKeyValueCache() :
+	[[nodiscard]] TDiscardableKeyValueCache() :
 		CurrentMap(&Map1)
-		, BackfillMap(&Map2) {}
+		, BackfillMap(&Map2)
+	{
+	}
 
 	/* Access to the internal locking object */
-	FRWLock&  RWLock() { return LockObject; }
+	[[nodiscard]] FRWLock&  RWLock()
+	{
+		return LockObject;
+	}
 
 	/* Reference to the current map */
-	TypedMap& Current() { return *CurrentMap; }
+	[[nodiscard]] TypedMap& Current()
+	{
+		return *CurrentMap;
+	}
 
 	/* Reference to the current map */
-	TypedMap& Backfill() { return *BackfillMap; }
+	[[nodiscard]] TypedMap& Backfill()
+	{
+		return *BackfillMap;
+	}
 
 	/* Returns the total number of items in the cache*/
-	int32 Num()
+	[[nodiscard]] int32 Num()
 	{
 		uint32 LockFlags = ApplyLock(0, LockFlags::ReadLock);
 
@@ -62,7 +73,7 @@ public:
 	/**
 	*  Returns true and sets OutType to the value with the associated key if it exists.
 	*/
-	bool  Find(const KeyType& Key, ValueType& OutType)
+	[[nodiscard]] bool Find(const KeyType& Key, ValueType& OutType)
 	{
 		uint32 LockFlags = ApplyLock(0, LockFlags::ReadLock);
 
@@ -78,7 +89,7 @@ public:
 	 *	InFlags represents the currently locked state of the object, OutFlags the state after the
 	 *	find operation has completed. Caller should be sure to unlock this object with OutFlags
 	 */
-	bool Find(const KeyType& Key, ValueType& OutType, uint32 InCurrentLockFlags, uint32& OutLockFlags)
+	[[nodiscard]] bool Find(const KeyType& Key, ValueType& OutType, uint32 InCurrentLockFlags, uint32& OutLockFlags)
 	{
 		return InternalFindWhileLocked(Key, OutType, InCurrentLockFlags, OutLockFlags);
 	}
@@ -239,7 +250,7 @@ protected:
 	*	Checks for the entry in our current map, and if not found the backfill. If the entry is in the backfill it is moved
 	*	to the current map so it will not be discarded when DiscardUnusedEntries is called
 	*/
-	bool  InternalFindWhileLocked(const KeyType& Key, ValueType& OutType, uint32 InCurrentLockFlags, uint32& OutFlags)
+	[[nodiscard]] bool  InternalFindWhileLocked(const KeyType& Key, ValueType& OutType, uint32 InCurrentLockFlags, uint32& OutFlags)
 	{
 		// by default we'll do exactly what was asked...
 

@@ -98,17 +98,17 @@ public:
 
 public:
 	/** Construct an empty view. */
-	constexpr TStringView() = default;
+	[[nodiscard]] constexpr TStringView() = default;
 
 	/** Construct a view of the null-terminated string pointed to by InData. */
-	constexpr inline TStringView(const CharType* InData UE_LIFETIMEBOUND)
+	[[nodiscard]] constexpr inline TStringView(const CharType* InData UE_LIFETIMEBOUND)
 		: DataPtr(InData)
 		, Size(UE::Core::Private::StringLength(InData))
 	{
 	}
 
 	/** Construct a view of InSize characters beginning at InData. */
-	constexpr inline TStringView(const CharType* InData UE_LIFETIMEBOUND, int32 InSize)
+	[[nodiscard]] constexpr inline TStringView(const CharType* InData UE_LIFETIMEBOUND, int32 InSize)
 		: DataPtr(InData)
 		, Size(InSize)
 	{
@@ -124,7 +124,7 @@ public:
 			>::Value
 		)
 	>
-	inline TStringView(const OtherCharType* InData UE_LIFETIMEBOUND)
+	[[nodiscard]] inline TStringView(const OtherCharType* InData UE_LIFETIMEBOUND)
 		: DataPtr((const CharType*)InData)
 		, Size(UE::Core::Private::StringLength((const CharType*)InData))
 	{
@@ -140,7 +140,7 @@ public:
 			>::Value
 		)
 	>
-	constexpr inline TStringView(const OtherCharType* InData UE_LIFETIMEBOUND, int32 InSize)
+	[[nodiscard]] constexpr inline TStringView(const OtherCharType* InData UE_LIFETIMEBOUND, int32 InSize)
 		: DataPtr((const CharType*)InData)
 		, Size(InSize)
 	{
@@ -159,37 +159,60 @@ public:
 			!std::is_same_v<CharRangeType, ViewType>
 		)
 	>
-	constexpr inline TStringView(const CharRangeType& InRange UE_LIFETIMEBOUND)
+	[[nodiscard]] constexpr inline TStringView(const CharRangeType& InRange UE_LIFETIMEBOUND)
 		: DataPtr((const CharType*)UE::Core::Private::StringViewGetData(InRange))
 		, Size(IntCastChecked<int32>(GetNum(InRange)))
 	{
 	}
 
 	/** Access the character at the given index in the view. */
-	inline const CharType& operator[](int32 Index) const;
+	[[nodiscard]] inline const CharType& operator[](int32 Index) const;
 
 	/** Returns a pointer to the start of the view. This is NOT guaranteed to be null-terminated! */
-	[[nodiscard]] constexpr inline const CharType* GetData() const { return DataPtr; }
+	[[nodiscard]] constexpr inline const CharType* GetData() const
+	{
+		return DataPtr;
+	}
 
 	// Capacity
 
 	/** @returns Number of bytes used for the characters in the string view */
-	[[nodiscard]] constexpr inline SIZE_T NumBytes() const { return static_cast<SIZE_T>(Size) * sizeof(CharType); }
+	[[nodiscard]] constexpr inline SIZE_T NumBytes() const
+	{
+		return static_cast<SIZE_T>(Size) * sizeof(CharType);
+	}
 
 	/** Returns the length of the string view. */
-	[[nodiscard]] constexpr inline int32 Len() const { return Size; }
+	[[nodiscard]] constexpr inline int32 Len() const
+	{
+		return Size;
+	}
 
 	/** Returns whether the string view is empty. */
-	[[nodiscard]] constexpr inline bool IsEmpty() const { return Size == 0; }
+	[[nodiscard]] constexpr inline bool IsEmpty() const
+	{
+		return Size == 0;
+	}
 
 	// Modifiers
 
 	/** Modifies the view to remove the given number of characters from the start. */
-	inline void RemovePrefix(int32 CharCount) { DataPtr += CharCount; Size -= CharCount; }
+	inline void RemovePrefix(int32 CharCount)
+	{
+		DataPtr += CharCount;
+		Size -= CharCount;
+	}
 	/** Modifies the view to remove the given number of characters from the end. */
-	inline void RemoveSuffix(int32 CharCount) { Size -= CharCount; }
+	inline void RemoveSuffix(int32 CharCount)
+	{
+		Size -= CharCount;
+	}
 	/** Resets to an empty view */
-	inline void		Reset()								{ DataPtr = nullptr; Size = 0; }
+	inline void	 Reset()
+	{
+		DataPtr = nullptr;
+		Size = 0;
+	}
 
 	// Operations
 
@@ -205,41 +228,82 @@ public:
 	inline int32 CopyString(CharType* Dest, int32 CharCount, int32 Position = 0) const;
 
 	/** Alias for Mid. */
-	[[nodiscard]] inline ViewType SubStr(int32 Position, int32 CharCount) const { return Mid(Position, CharCount); }
+	[[nodiscard]] inline ViewType SubStr(int32 Position, int32 CharCount) const
+	{
+		return Mid(Position, CharCount);
+	}
 
 	/** Returns the left-most part of the view by taking the given number of characters from the left. */
 	[[nodiscard]] inline ViewType Left(int32 CharCount) const;
+
 	/** Returns the left-most part of the view by chopping the given number of characters from the right. */
 	[[nodiscard]] inline ViewType LeftChop(int32 CharCount) const;
+
 	/** Returns the right-most part of the view by taking the given number of characters from the right. */
 	[[nodiscard]] inline ViewType Right(int32 CharCount) const;
+
 	/** Returns the right-most part of the view by chopping the given number of characters from the left. */
 	[[nodiscard]] inline ViewType RightChop(int32 CharCount) const;
+
 	/** Returns the middle part of the view by taking up to the given number of characters from the given position. */
 	[[nodiscard]] inline ViewType Mid(int32 Position, int32 CharCount = MAX_int32) const;
+
 	/** Returns the middle part of the view between any whitespace at the start and end. */
 	[[nodiscard]] inline ViewType TrimStartAndEnd() const;
+
 	/** Returns the right part of the view after any whitespace at the start. */
 	[[nodiscard]] inline ViewType TrimStart() const;
+
 	/** Returns the left part of the view before any whitespace at the end. */
 	[[nodiscard]] inline ViewType TrimEnd() const;
 
 	/** Modifies the view to be the given number of characters from the left. */
-	inline void LeftInline(int32 CharCount) { *this = Left(CharCount); }
+	inline void LeftInline(int32 CharCount)
+	{
+		*this = Left(CharCount);
+	}
+
 	/** Modifies the view by chopping the given number of characters from the right. */
-	inline void LeftChopInline(int32 CharCount) { *this = LeftChop(CharCount); }
+	inline void LeftChopInline(int32 CharCount)
+	{
+		*this = LeftChop(CharCount);
+	}
+
 	/** Modifies the view to be the given number of characters from the right. */
-	inline void RightInline(int32 CharCount) { *this = Right(CharCount); }
+	inline void RightInline(int32 CharCount)
+	{
+		*this = Right(CharCount);
+	}
+
 	/** Modifies the view by chopping the given number of characters from the left. */
-	inline void RightChopInline(int32 CharCount) { *this = RightChop(CharCount); }
+	inline void RightChopInline(int32 CharCount)
+	{
+		*this = RightChop(CharCount);
+	}
+
 	/** Modifies the view to be the middle part by taking up to the given number of characters from the given position. */
-	inline void MidInline(int32 Position, int32 CharCount = MAX_int32) { *this = Mid(Position, CharCount); }
+	inline void MidInline(int32 Position, int32 CharCount = MAX_int32)
+	{
+		*this = Mid(Position, CharCount);
+	}
+
 	/** Modifies the view to be the middle part between any whitespace at the start and end. */
-	inline void TrimStartAndEndInline() { *this = TrimStartAndEnd(); }
+	inline void TrimStartAndEndInline()
+	{
+		*this = TrimStartAndEnd();
+	}
+
 	/** Modifies the view to be the right part after any whitespace at the start. */
-	inline void TrimStartInline() { *this = TrimStart(); }
+	inline void TrimStartInline()
+	{
+		*this = TrimStart();
+	}
+
 	/** Modifies the view to be the left part before any whitespace at the end. */
-	inline void TrimEndInline() { *this = TrimEnd(); }
+	inline void TrimEndInline()
+	{
+		*this = TrimEnd();
+	}
 
 	// Comparison
 
@@ -386,29 +450,29 @@ private:
 	inline int32 PrivateCompare(TStringView<OtherCharType> Other, ESearchCase::Type SearchCase) const;
 
 public:
-	friend constexpr inline auto GetNum(TStringView String)
+	[[nodiscard]] friend constexpr inline auto GetNum(TStringView String)
 	{
 		return String.Len();
 	}
 
 	/** Case insensitive string hash function. */
-	friend inline uint32 GetTypeHash(TStringView View)
+	[[nodiscard]] friend inline uint32 GetTypeHash(TStringView View)
 	{
 		// This must match the GetTypeHash behavior of FString
 		return FCrc::Strihash_DEPRECATED(View.Len(), View.GetData());
 	}
 
-	friend inline bool operator==(TStringView Lhs, TStringView Rhs)
+	[[nodiscard]] friend inline bool operator==(TStringView Lhs, TStringView Rhs)
 	{
 		return Lhs.Equals(Rhs, ESearchCase::IgnoreCase);
 	}
 
-	friend inline bool operator!=(TStringView Lhs, TStringView Rhs)
+	[[nodiscard]] friend inline bool operator!=(TStringView Lhs, TStringView Rhs)
 	{
 		return !(Lhs == Rhs);
 	}
 
-	friend inline bool operator<(TStringView Lhs, TStringView Rhs)
+	[[nodiscard]] friend inline bool operator<(TStringView Lhs, TStringView Rhs)
 	{
 		return Lhs.Compare(Rhs, ESearchCase::IgnoreCase) < 0;
 	}
@@ -417,7 +481,7 @@ public:
 		typename CharRangeType
 		UE_REQUIRES(std::is_convertible_v<CharRangeType&&, TStringView>)
 	>
-	friend inline auto operator==(TStringView Lhs, CharRangeType&& Rhs)
+	[[nodiscard]] friend inline auto operator==(TStringView Lhs, CharRangeType&& Rhs)
 	{
 		return TStringView::PrivateEquals(Lhs, ImplicitConv<TStringView>(Forward<CharRangeType>(Rhs)));
 	}
@@ -426,7 +490,7 @@ public:
 		typename CharRangeType
 		UE_REQUIRES(std::is_convertible_v<CharRangeType&&, TStringView>)
 	>
-	friend inline auto operator==(CharRangeType&& Lhs, TStringView Rhs)
+	[[nodiscard]] friend inline auto operator==(CharRangeType&& Lhs, TStringView Rhs)
 	{
 		return TStringView::PrivateEquals(ImplicitConv<TStringView>(Forward<CharRangeType>(Lhs)), Rhs);
 	}
@@ -435,7 +499,7 @@ public:
 		typename CharRangeType
 		UE_REQUIRES(std::is_convertible_v<CharRangeType&&, TStringView>)
 	>
-	friend inline auto operator!=(TStringView Lhs, CharRangeType&& Rhs)
+	[[nodiscard]] friend inline auto operator!=(TStringView Lhs, CharRangeType&& Rhs)
 	{
 		return !TStringView::PrivateEquals(Lhs, ImplicitConv<TStringView>(Forward<CharRangeType>(Rhs)));
 	}
@@ -444,7 +508,7 @@ public:
 		typename CharRangeType
 		UE_REQUIRES(std::is_convertible_v<CharRangeType&&, TStringView>)
 	>
-	friend inline auto operator!=(CharRangeType&& Lhs, TStringView Rhs)
+	[[nodiscard]] friend inline auto operator!=(CharRangeType&& Lhs, TStringView Rhs)
 	{
 		return !TStringView::PrivateEquals(ImplicitConv<TStringView>(Forward<CharRangeType>(Lhs)), Rhs);
 	}
@@ -453,7 +517,7 @@ public:
 		typename CharRangeType
 		UE_REQUIRES(std::is_convertible_v<CharRangeType&&, TStringView>)
 	>
-	friend inline auto operator<(TStringView Lhs, CharRangeType&& Rhs)
+	[[nodiscard]] friend inline auto operator<(TStringView Lhs, CharRangeType&& Rhs)
 	{
 		return TStringView::PrivateLess(Lhs, ImplicitConv<TStringView>(Forward<CharRangeType>(Rhs)));
 	}
@@ -462,27 +526,27 @@ public:
 		typename CharRangeType
 		UE_REQUIRES(std::is_convertible_v<CharRangeType&&, TStringView>)
 	>
-	friend inline auto operator<(CharRangeType&& Lhs, TStringView Rhs)
+	[[nodiscard]] friend inline auto operator<(CharRangeType&& Lhs, TStringView Rhs)
 	{
 		return TStringView::PrivateLess(ImplicitConv<TStringView>(Forward<CharRangeType>(Lhs)), Rhs);
 	}
 
-	friend inline bool operator==(TStringView Lhs, const CharType* Rhs)
+	[[nodiscard]] friend inline bool operator==(TStringView Lhs, const CharType* Rhs)
 	{
 		return TStringView::PrivateEquals(Lhs, Rhs);
 	}
 
-	friend inline bool operator==(const CharType* Lhs, TStringView Rhs)
+	[[nodiscard]] friend inline bool operator==(const CharType* Lhs, TStringView Rhs)
 	{
 		return Rhs == Lhs;
 	}
 
-	friend inline bool operator!=(TStringView Lhs, const CharType* Rhs)
+	[[nodiscard]] friend inline bool operator!=(TStringView Lhs, const CharType* Rhs)
 	{
 		return !(Lhs == Rhs);
 	}
 
-	friend inline bool operator!=(const CharType* Lhs, TStringView Rhs)
+	[[nodiscard]] friend inline bool operator!=(const CharType* Lhs, TStringView Rhs)
 	{
 		return !(Lhs == Rhs);
 	}
@@ -492,10 +556,10 @@ public:
 	 * DO NOT USE DIRECTLY
 	 * STL-like iterators to enable range-based for loop support.
 	 */
-	constexpr inline const CharType* begin() const { return DataPtr; }
-	constexpr inline const CharType* end() const { return DataPtr + Size; }
-	constexpr inline TReversePointerIterator<const CharType> rbegin() const { return TReversePointerIterator<const CharType>(DataPtr + Size); }
-	constexpr inline TReversePointerIterator<const CharType> rend() const { return TReversePointerIterator<const CharType>(DataPtr); }
+	[[nodiscard]] constexpr inline const CharType* begin() const { return DataPtr; }
+	[[nodiscard]] constexpr inline const CharType* end() const { return DataPtr + Size; }
+	[[nodiscard]] constexpr inline TReversePointerIterator<const CharType> rbegin() const { return TReversePointerIterator<const CharType>(DataPtr + Size); }
+	[[nodiscard]] constexpr inline TReversePointerIterator<const CharType> rend() const { return TReversePointerIterator<const CharType>(DataPtr); }
 
 protected:
 	const CharType* DataPtr = nullptr;
@@ -510,14 +574,14 @@ template <typename CharPtrOrRangeType,
 	// This uses enable_if instead of concepts because it tries to instantiate TStringView<void> with concepts.
 	// This can use concepts once TStringView constrains its CharType to character types.
 	std::enable_if_t<!std::is_pointer_v<CharPtrOrRangeType> || TIsCharType_V<std::remove_pointer_t<CharPtrOrRangeType>>>* = nullptr>
-constexpr inline auto MakeStringView(const CharPtrOrRangeType& CharPtrOrRange UE_LIFETIMEBOUND) -> decltype(TStringView(CharPtrOrRange))
+[[nodiscard]] constexpr inline auto MakeStringView(const CharPtrOrRangeType& CharPtrOrRange UE_LIFETIMEBOUND) -> decltype(TStringView(CharPtrOrRange))
 {
 	return TStringView(CharPtrOrRange);
 }
 
 template <typename CharType
 	UE_REQUIRES(TIsCharType_V<CharType>)>
-constexpr inline auto MakeStringView(const CharType* CharPtr UE_LIFETIMEBOUND, int32 Size) -> decltype(TStringView(CharPtr, Size))
+[[nodiscard]] constexpr inline auto MakeStringView(const CharType* CharPtr UE_LIFETIMEBOUND, int32 Size) -> decltype(TStringView(CharPtr, Size))
 {
 	return TStringView(CharPtr, Size);
 }
@@ -525,28 +589,28 @@ constexpr inline auto MakeStringView(const CharType* CharPtr UE_LIFETIMEBOUND, i
 //////////////////////////////////////////////////////////////////////////
 
 #if PLATFORM_TCHAR_IS_UTF8CHAR
-inline FStringView operator "" _PrivateSV(const ANSICHAR* String, size_t Size)
+[[nodiscard]] inline FStringView operator "" _PrivateSV(const ANSICHAR* String, size_t Size)
 {
 	return FStringView((const UTF8CHAR*)String, Size);
 }
 #else
-constexpr inline FStringView operator "" _PrivateSV(const TCHAR* String, size_t Size)
+[[nodiscard]] constexpr inline FStringView operator "" _PrivateSV(const TCHAR* String, size_t Size)
 {
 	return FStringView(String, (int32)Size);
 }
 #endif
 
-constexpr inline FAnsiStringView operator "" _PrivateASV(const ANSICHAR* String, size_t Size)
+[[nodiscard]] constexpr inline FAnsiStringView operator "" _PrivateASV(const ANSICHAR* String, size_t Size)
 {
 	return FAnsiStringView(String, (int32)Size);
 }
 
-constexpr inline FWideStringView operator "" _PrivateWSV(const WIDECHAR* String, size_t Size)
+[[nodiscard]] constexpr inline FWideStringView operator "" _PrivateWSV(const WIDECHAR* String, size_t Size)
 {
 	return FWideStringView(String, (int32)Size);
 }
 
-/*constexpr*/ inline FUtf8StringView operator "" _PrivateU8SV(const ANSICHAR* String, size_t Size)
+[[nodiscard]] /*constexpr*/ inline FUtf8StringView operator "" _PrivateU8SV(const ANSICHAR* String, size_t Size)
 {
 	// Would like this operator to be constexpr, but cannot be until after this operator can take a UTF8CHAR*
 	// rather than an ANSICHAR*, which won't be until we have C++20 char8_t string literals.
@@ -565,7 +629,7 @@ constexpr inline FWideStringView operator "" _PrivateWSV(const WIDECHAR* String,
 //////////////////////////////////////////////////////////////////////////
 
 template <typename CharType>
-inline const CharType& TStringView<CharType>::operator[](int32 Index) const
+[[nodiscard]] inline const CharType& TStringView<CharType>::operator[](int32 Index) const
 {
 	checkf(Index >= 0 && Index < Size, TEXT("Index out of bounds on StringView: index %i on a view with a length of %i"), Index, Size);
 	return DataPtr[Index];
@@ -580,33 +644,33 @@ inline int32 TStringView<CharType>::CopyString(CharType* Dest, int32 CharCount, 
 }
 
 template <typename CharType>
-inline TStringView<CharType> TStringView<CharType>::Left(int32 CharCount) const
+[[nodiscard]] inline TStringView<CharType> TStringView<CharType>::Left(int32 CharCount) const
 {
 	return ViewType(DataPtr, FMath::Clamp(CharCount, 0, Size));
 }
 
 template <typename CharType>
-inline TStringView<CharType> TStringView<CharType>::LeftChop(int32 CharCount) const
+[[nodiscard]] inline TStringView<CharType> TStringView<CharType>::LeftChop(int32 CharCount) const
 {
 	return ViewType(DataPtr, FMath::Clamp(Size - CharCount, 0, Size));
 }
 
 template <typename CharType>
-inline TStringView<CharType> TStringView<CharType>::Right(int32 CharCount) const
+[[nodiscard]] inline TStringView<CharType> TStringView<CharType>::Right(int32 CharCount) const
 {
 	const int32 OutLen = FMath::Clamp(CharCount, 0, Size);
 	return ViewType(DataPtr + Size - OutLen, OutLen);
 }
 
 template <typename CharType>
-inline TStringView<CharType> TStringView<CharType>::RightChop(int32 CharCount) const
+[[nodiscard]] inline TStringView<CharType> TStringView<CharType>::RightChop(int32 CharCount) const
 {
 	const int32 OutLen = FMath::Clamp(Size - CharCount, 0, Size);
 	return ViewType(DataPtr + Size - OutLen, OutLen);
 }
 
 template <typename CharType>
-inline TStringView<CharType> TStringView<CharType>::Mid(int32 Position, int32 CharCount) const
+[[nodiscard]] inline TStringView<CharType> TStringView<CharType>::Mid(int32 Position, int32 CharCount) const
 {
 	const CharType* CurrentStart = GetData();
 	const int32 CurrentLength = Len();
@@ -627,13 +691,13 @@ inline TStringView<CharType> TStringView<CharType>::Mid(int32 Position, int32 Ch
 }
 
 template <typename CharType>
-inline TStringView<CharType> TStringView<CharType>::TrimStartAndEnd() const
+[[nodiscard]] inline TStringView<CharType> TStringView<CharType>::TrimStartAndEnd() const
 {
 	return TrimStart().TrimEnd();
 }
 
 template <typename CharType>
-inline TStringView<CharType> TStringView<CharType>::TrimStart() const
+[[nodiscard]] inline TStringView<CharType> TStringView<CharType>::TrimStart() const
 {
 	int32 SpaceCount = 0;
 	for (CharType Char : *this)
@@ -648,7 +712,7 @@ inline TStringView<CharType> TStringView<CharType>::TrimStart() const
 }
 
 template <typename CharType>
-inline TStringView<CharType> TStringView<CharType>::TrimEnd() const
+[[nodiscard]] inline TStringView<CharType> TStringView<CharType>::TrimEnd() const
 {
 	int32 NewSize = Size;
 	while (NewSize && TChar<CharType>::IsWhitespace(DataPtr[NewSize - 1]))
@@ -660,7 +724,7 @@ inline TStringView<CharType> TStringView<CharType>::TrimEnd() const
 
 template <typename CharType>
 template <typename OtherCharType>
-inline bool TStringView<CharType>::PrivateEquals(const OtherCharType* const Other, ESearchCase::Type SearchCase) const
+[[nodiscard]] inline bool TStringView<CharType>::PrivateEquals(const OtherCharType* const Other, ESearchCase::Type SearchCase) const
 {
 	if (IsEmpty())
 	{
@@ -679,7 +743,7 @@ inline bool TStringView<CharType>::PrivateEquals(const OtherCharType* const Othe
 
 template <typename CharType>
 template <typename OtherCharType>
-inline int32 TStringView<CharType>::PrivateCompare(TStringView<OtherCharType> OtherView, ESearchCase::Type SearchCase) const
+[[nodiscard]] inline int32 TStringView<CharType>::PrivateCompare(TStringView<OtherCharType> OtherView, ESearchCase::Type SearchCase) const
 {
 	const int32 SelfLen = Len();
 	const int32 OtherLen = OtherView.Len();
@@ -710,7 +774,7 @@ inline int32 TStringView<CharType>::PrivateCompare(TStringView<OtherCharType> Ot
 
 template <typename CharType>
 template <typename OtherCharType>
-inline int32 TStringView<CharType>::Compare(const OtherCharType* const Other, ESearchCase::Type SearchCase) const
+[[nodiscard]] inline int32 TStringView<CharType>::Compare(const OtherCharType* const Other, ESearchCase::Type SearchCase) const
 {
 	if (IsEmpty())
 	{
@@ -737,19 +801,19 @@ inline int32 TStringView<CharType>::Compare(const OtherCharType* const Other, ES
 }
 
 template <typename CharType>
-inline bool TStringView<CharType>::StartsWith(ViewType Prefix, ESearchCase::Type SearchCase) const
+[[nodiscard]] inline bool TStringView<CharType>::StartsWith(ViewType Prefix, ESearchCase::Type SearchCase) const
 {
 	return Prefix.Equals(Left(Prefix.Len()), SearchCase);
 }
 
 template <typename CharType>
-inline bool TStringView<CharType>::EndsWith(ViewType Suffix, ESearchCase::Type SearchCase) const
+[[nodiscard]] inline bool TStringView<CharType>::EndsWith(ViewType Suffix, ESearchCase::Type SearchCase) const
 {
 	return Suffix.Equals(Right(Suffix.Len()), SearchCase);
 }
 
 template <typename CharType>
-inline int32 TStringView<CharType>::Find(const ViewType Search, const int32 StartPosition, ESearchCase::Type SearchCase) const
+[[nodiscard]] inline int32 TStringView<CharType>::Find(const ViewType Search, const int32 StartPosition, ESearchCase::Type SearchCase) const
 {
 	const int32 Index = UE::String::FindFirst(RightChop(StartPosition), Search, SearchCase);
 	return Index == INDEX_NONE ? INDEX_NONE : Index + StartPosition;
@@ -770,19 +834,19 @@ inline bool TStringView<CharType>::FindLastChar(const CharType Search, int32& Ou
 }
 
 template <typename CharType>
-inline bool TStringView<CharType>::PrivateEquals(TStringView Lhs, const CharType* Rhs)
+[[nodiscard]] inline bool TStringView<CharType>::PrivateEquals(TStringView Lhs, const CharType* Rhs)
 {
 	return Lhs.Equals(Rhs, ESearchCase::IgnoreCase);
 }
 
 template <typename CharType>
-inline bool TStringView<CharType>::PrivateEquals(TStringView Lhs, TStringView Rhs)
+[[nodiscard]] inline bool TStringView<CharType>::PrivateEquals(TStringView Lhs, TStringView Rhs)
 {
 	return Lhs.Equals(Rhs, ESearchCase::IgnoreCase);
 }
 
 template <typename CharType>
-inline bool TStringView<CharType>::PrivateLess(TStringView Lhs, TStringView Rhs)
+[[nodiscard]] inline bool TStringView<CharType>::PrivateLess(TStringView Lhs, TStringView Rhs)
 {
 	return Lhs.Compare(Rhs, ESearchCase::IgnoreCase) < 0;
 }

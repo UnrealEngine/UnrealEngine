@@ -36,9 +36,9 @@ template<typename InKeyType,typename InValueType,typename SetAllocator ,typename
 typedef TMap<UE_STRING_CLASS, PREPROCESSOR_JOIN(UE_STRING_CLASS, FormatArg)> PREPROCESSOR_JOIN(UE_STRING_CLASS, FormatNamedArguments);
 typedef TArray< PREPROCESSOR_JOIN(UE_STRING_CLASS, FormatArg)> PREPROCESSOR_JOIN(UE_STRING_CLASS, FormatOrderedArguments);
 
-UE_STRING_CHARTYPE*       GetData(UE_STRING_CLASS&);
-const UE_STRING_CHARTYPE* GetData(const UE_STRING_CLASS&);
-int32                     GetNum(const UE_STRING_CLASS& String);
+[[nodiscard]] UE_STRING_CHARTYPE*       GetData(UE_STRING_CLASS&);
+[[nodiscard]] const UE_STRING_CHARTYPE* GetData(const UE_STRING_CLASS&);
+[[nodiscard]] int32                     GetNum(const UE_STRING_CLASS& String);
 
 /**
  * A dynamically sizeable string.
@@ -68,9 +68,9 @@ private:
 	using TIsCharEncodingCompatibleWithPrintfFmt = TIsCharEncodingCompatibleWith<SrcEncoding, UE_STRING_PRINTF_FMT_CHARTYPE>;
 
 public:
-	UE_STRING_CLASS() = default;
-	UE_STRING_CLASS(UE_STRING_CLASS&&) = default;
-	UE_STRING_CLASS(const UE_STRING_CLASS&) = default;
+	[[nodiscard]] UE_STRING_CLASS() = default;
+	[[nodiscard]] UE_STRING_CLASS(UE_STRING_CLASS&&) = default;
+	[[nodiscard]] UE_STRING_CLASS(const UE_STRING_CLASS&) = default;
 	UE_STRING_CLASS& operator=(UE_STRING_CLASS&&) = default;
 	UE_STRING_CLASS& operator=(const UE_STRING_CLASS&) = default;
 
@@ -80,7 +80,7 @@ public:
 	 * @param Other the other string to create a new copy from
 	 * @param ExtraSlack number of extra characters to add to the end of the other string in this string
 	 */
-	FORCEINLINE UE_STRING_CLASS(const UE_STRING_CLASS& Other, int32 ExtraSlack)
+	[[nodiscard]] FORCEINLINE UE_STRING_CLASS(const UE_STRING_CLASS& Other, int32 ExtraSlack)
 		: Data(Other.Data, ExtraSlack + ((Other.Data.Num() || !ExtraSlack) ? 0 : 1)) // Add 1 if the source string array is empty and we want some slack, because we'll need to include a null terminator which is currently missing
 	{
 	}
@@ -91,46 +91,46 @@ public:
 	 * @param Other the other string to create a new copy from
 	 * @param ExtraSlack number of extra characters to add to the end of the other string in this string
 	 */
-	FORCEINLINE UE_STRING_CLASS(UE_STRING_CLASS&& Other, int32 ExtraSlack)
+	[[nodiscard]] FORCEINLINE UE_STRING_CLASS(UE_STRING_CLASS&& Other, int32 ExtraSlack)
 		: Data(MoveTemp(Other.Data), ExtraSlack + ((Other.Data.Num() || !ExtraSlack) ? 0 : 1)) // Add 1 if the source string array is empty and we want some slack, because we'll need to include a null terminator which is currently missing
 	{
 	}
 
 	/** Construct from null-terminated C string or nullptr  */
-	CORE_API UE_STRING_CLASS(const ANSICHAR* Str);
-	CORE_API UE_STRING_CLASS(const WIDECHAR* Str);
-	CORE_API UE_STRING_CLASS(const UTF8CHAR* Str);
-	CORE_API UE_STRING_CLASS(const UCS2CHAR* Str);
+	[[nodiscard]] CORE_API UE_STRING_CLASS(const ANSICHAR* Str);
+	[[nodiscard]] CORE_API UE_STRING_CLASS(const WIDECHAR* Str);
+	[[nodiscard]] CORE_API UE_STRING_CLASS(const UTF8CHAR* Str);
+	[[nodiscard]] CORE_API UE_STRING_CLASS(const UCS2CHAR* Str);
 
 	/** Construct from null-terminated C substring or nullptr */
-	UE_STRING_DEPRECATED(5.4, "This constructor has been deprecated - please use " PREPROCESSOR_TO_STRING(UE_STRING_CLASS) "::ConstructFromPtrSize(Ptr, Size) instead.") CORE_API UE_STRING_CLASS(int32 Len, const ANSICHAR* Str);
-	UE_STRING_DEPRECATED(5.4, "This constructor has been deprecated - please use " PREPROCESSOR_TO_STRING(UE_STRING_CLASS) "::ConstructFromPtrSize(Ptr, Size) instead.") CORE_API UE_STRING_CLASS(int32 Len, const WIDECHAR* Str);
-	UE_STRING_DEPRECATED(5.4, "This constructor has been deprecated - please use " PREPROCESSOR_TO_STRING(UE_STRING_CLASS) "::ConstructFromPtrSize(Ptr, Size) instead.") CORE_API UE_STRING_CLASS(int32 Len, const UTF8CHAR* Str);
-	UE_STRING_DEPRECATED(5.4, "This constructor has been deprecated - please use " PREPROCESSOR_TO_STRING(UE_STRING_CLASS) "::ConstructFromPtrSize(Ptr, Size) instead.") CORE_API UE_STRING_CLASS(int32 Len, const UCS2CHAR* Str);
+	UE_STRING_DEPRECATED(5.4, "This constructor has been deprecated - please use " PREPROCESSOR_TO_STRING(UE_STRING_CLASS) "::ConstructFromPtrSize(Ptr, Size) instead.") [[nodiscard]] CORE_API UE_STRING_CLASS(int32 Len, const ANSICHAR* Str);
+	UE_STRING_DEPRECATED(5.4, "This constructor has been deprecated - please use " PREPROCESSOR_TO_STRING(UE_STRING_CLASS) "::ConstructFromPtrSize(Ptr, Size) instead.") [[nodiscard]] CORE_API UE_STRING_CLASS(int32 Len, const WIDECHAR* Str);
+	UE_STRING_DEPRECATED(5.4, "This constructor has been deprecated - please use " PREPROCESSOR_TO_STRING(UE_STRING_CLASS) "::ConstructFromPtrSize(Ptr, Size) instead.") [[nodiscard]] CORE_API UE_STRING_CLASS(int32 Len, const UTF8CHAR* Str);
+	UE_STRING_DEPRECATED(5.4, "This constructor has been deprecated - please use " PREPROCESSOR_TO_STRING(UE_STRING_CLASS) "::ConstructFromPtrSize(Ptr, Size) instead.") [[nodiscard]] CORE_API UE_STRING_CLASS(int32 Len, const UCS2CHAR* Str);
 
 	/** Construct from null-terminated C string or nullptr with extra slack on top of original string length */
-	UE_STRING_DEPRECATED(5.4, "This constructor has been deprecated - please use " PREPROCESSOR_TO_STRING(UE_STRING_CLASS) "::ConstructWithSlack(Ptr, Size) instead.") CORE_API UE_STRING_CLASS(const ANSICHAR* Str, int32 ExtraSlack);
-	UE_STRING_DEPRECATED(5.4, "This constructor has been deprecated - please use " PREPROCESSOR_TO_STRING(UE_STRING_CLASS) "::ConstructWithSlack(Ptr, Size) instead.") CORE_API UE_STRING_CLASS(const WIDECHAR* Str, int32 ExtraSlack);
-	UE_STRING_DEPRECATED(5.4, "This constructor has been deprecated - please use " PREPROCESSOR_TO_STRING(UE_STRING_CLASS) "::ConstructWithSlack(Ptr, Size) instead.") CORE_API UE_STRING_CLASS(const UTF8CHAR* Str, int32 ExtraSlack);
-	UE_STRING_DEPRECATED(5.4, "This constructor has been deprecated - please use " PREPROCESSOR_TO_STRING(UE_STRING_CLASS) "::ConstructWithSlack(Ptr, Size) instead.") CORE_API UE_STRING_CLASS(const UCS2CHAR* Str, int32 ExtraSlack);
+	UE_STRING_DEPRECATED(5.4, "This constructor has been deprecated - please use " PREPROCESSOR_TO_STRING(UE_STRING_CLASS) "::ConstructWithSlack(Ptr, Size) instead.") [[nodiscard]] CORE_API UE_STRING_CLASS(const ANSICHAR* Str, int32 ExtraSlack);
+	UE_STRING_DEPRECATED(5.4, "This constructor has been deprecated - please use " PREPROCESSOR_TO_STRING(UE_STRING_CLASS) "::ConstructWithSlack(Ptr, Size) instead.") [[nodiscard]] CORE_API UE_STRING_CLASS(const WIDECHAR* Str, int32 ExtraSlack);
+	UE_STRING_DEPRECATED(5.4, "This constructor has been deprecated - please use " PREPROCESSOR_TO_STRING(UE_STRING_CLASS) "::ConstructWithSlack(Ptr, Size) instead.") [[nodiscard]] CORE_API UE_STRING_CLASS(const UTF8CHAR* Str, int32 ExtraSlack);
+	UE_STRING_DEPRECATED(5.4, "This constructor has been deprecated - please use " PREPROCESSOR_TO_STRING(UE_STRING_CLASS) "::ConstructWithSlack(Ptr, Size) instead.") [[nodiscard]] CORE_API UE_STRING_CLASS(const UCS2CHAR* Str, int32 ExtraSlack);
 
 	/** Construct from null-terminated C string with extra slack on top of original string length. */
-	static CORE_API UE_STRING_CLASS ConstructWithSlack(const ANSICHAR* Str, int32 ExtraSlack);
-	static CORE_API UE_STRING_CLASS ConstructWithSlack(const WIDECHAR* Str, int32 ExtraSlack);
-	static CORE_API UE_STRING_CLASS ConstructWithSlack(const UTF8CHAR* Str, int32 ExtraSlack);
-	static CORE_API UE_STRING_CLASS ConstructWithSlack(const UCS2CHAR* Str, int32 ExtraSlack);
+	[[nodiscard]] static CORE_API UE_STRING_CLASS ConstructWithSlack(const ANSICHAR* Str, int32 ExtraSlack);
+	[[nodiscard]] static CORE_API UE_STRING_CLASS ConstructWithSlack(const WIDECHAR* Str, int32 ExtraSlack);
+	[[nodiscard]] static CORE_API UE_STRING_CLASS ConstructWithSlack(const UTF8CHAR* Str, int32 ExtraSlack);
+	[[nodiscard]] static CORE_API UE_STRING_CLASS ConstructWithSlack(const UCS2CHAR* Str, int32 ExtraSlack);
 
 	/** Construct from a buffer.  If the buffer contains zeros, these will be present in the constructed string. */
-	static CORE_API UE_STRING_CLASS ConstructFromPtrSize(const ANSICHAR* Str, int32 Size);
-	static CORE_API UE_STRING_CLASS ConstructFromPtrSize(const WIDECHAR* Str, int32 Size);
-	static CORE_API UE_STRING_CLASS ConstructFromPtrSize(const UTF8CHAR* Str, int32 Size);
-	static CORE_API UE_STRING_CLASS ConstructFromPtrSize(const UCS2CHAR* Str, int32 Size);
+	[[nodiscard]] static CORE_API UE_STRING_CLASS ConstructFromPtrSize(const ANSICHAR* Str, int32 Size);
+	[[nodiscard]] static CORE_API UE_STRING_CLASS ConstructFromPtrSize(const WIDECHAR* Str, int32 Size);
+	[[nodiscard]] static CORE_API UE_STRING_CLASS ConstructFromPtrSize(const UTF8CHAR* Str, int32 Size);
+	[[nodiscard]] static CORE_API UE_STRING_CLASS ConstructFromPtrSize(const UCS2CHAR* Str, int32 Size);
 
 	/** Construct from a buffer with extra slack on top of original string length.  If the buffer contains zeros, these will be present in the constructed string. */
-	static CORE_API UE_STRING_CLASS ConstructFromPtrSizeWithSlack(const ANSICHAR* Str, int32 Size, int32 ExtraSlack);
-	static CORE_API UE_STRING_CLASS ConstructFromPtrSizeWithSlack(const WIDECHAR* Str, int32 Size, int32 ExtraSlack);
-	static CORE_API UE_STRING_CLASS ConstructFromPtrSizeWithSlack(const UTF8CHAR* Str, int32 Size, int32 ExtraSlack);
-	static CORE_API UE_STRING_CLASS ConstructFromPtrSizeWithSlack(const UCS2CHAR* Str, int32 Size, int32 ExtraSlack);
+	[[nodiscard]] static CORE_API UE_STRING_CLASS ConstructFromPtrSizeWithSlack(const ANSICHAR* Str, int32 Size, int32 ExtraSlack);
+	[[nodiscard]] static CORE_API UE_STRING_CLASS ConstructFromPtrSizeWithSlack(const WIDECHAR* Str, int32 Size, int32 ExtraSlack);
+	[[nodiscard]] static CORE_API UE_STRING_CLASS ConstructFromPtrSizeWithSlack(const UTF8CHAR* Str, int32 Size, int32 ExtraSlack);
+	[[nodiscard]] static CORE_API UE_STRING_CLASS ConstructFromPtrSizeWithSlack(const UCS2CHAR* Str, int32 Size, int32 ExtraSlack);
 
 	/** Construct from contiguous range of characters such as a string view or string builder */
 	template <
@@ -143,7 +143,7 @@ public:
 			!std::is_base_of_v<UE_STRING_CLASS, std::decay_t<CharRangeType>>
 		)
 	>
-	FORCEINLINE explicit UE_STRING_CLASS(CharRangeType&& Str)
+	[[nodiscard]] FORCEINLINE explicit UE_STRING_CLASS(CharRangeType&& Str)
 	{
 		*this = UE_STRING_CLASS::ConstructFromPtrSize(GetData(Forward<CharRangeType>(Str)), GetNum(Str));
 	}
@@ -159,7 +159,7 @@ public:
 			!std::is_base_of_v<UE_STRING_CLASS, std::decay_t<CharRangeType>>
 		)
 	>
-	explicit UE_STRING_CLASS(CharRangeType&& Str, int32 ExtraSlack)
+	[[nodiscard]] explicit UE_STRING_CLASS(CharRangeType&& Str, int32 ExtraSlack)
 	{
 		uint32 InLen = GetNum(Str);
 		Reserve(InLen + ExtraSlack);
@@ -169,32 +169,32 @@ public:
 public:
 
 #if PLATFORM_APPLE && UE_STRING_CHARTYPE_IS_TCHAR
-    FORCEINLINE UE_STRING_CLASS(const CFStringRef In)
-    {
-        uint32_t StringLength = In ? CFStringGetLength(In) : 0;
-        
-        if (StringLength > 0)
-        {
-            // Convert the NSString data into the native TCHAR format for UE4
-            // This returns a buffer of bytes, but they can be safely cast to a buffer of TCHARs
+	[[nodiscard]] FORCEINLINE UE_STRING_CLASS(const CFStringRef In)
+	{
+		uint32_t StringLength = In ? CFStringGetLength(In) : 0;
+
+		if (StringLength > 0)
+		{
+			// Convert the NSString data into the native TCHAR format for UE4
+			// This returns a buffer of bytes, but they can be safely cast to a buffer of TCHARs
 #if PLATFORM_TCHAR_IS_4_BYTES
-            const CFStringEncoding Encoding = kCFStringEncodingUTF32LE;
+			const CFStringEncoding Encoding = kCFStringEncodingUTF32LE;
 #else
-            const CFStringEncoding Encoding = kCFStringEncodingUTF16LE;
+			const CFStringEncoding Encoding = kCFStringEncodingUTF16LE;
 #endif
 
-            CFRange Range = CFRangeMake(0, StringLength);
-            CFIndex BytesNeeded;
-            if (CFStringGetBytes(In, Range, Encoding, '?', false, NULL, 0, &BytesNeeded) > 0)
-            {
-                const size_t Length = BytesNeeded / sizeof(TCHAR);
-                Data.Reserve(Length + 1);
-                Data.AddUninitialized(Length + 1);
-                CFStringGetBytes(In, Range, Encoding, '?', false, (uint8*)Data.GetData(), Length * sizeof(TCHAR) + 1, NULL);
-                Data[Length] = 0;
-            }
-        }
-    }
+			CFRange Range = CFRangeMake(0, StringLength);
+			CFIndex BytesNeeded;
+			if (CFStringGetBytes(In, Range, Encoding, '?', false, NULL, 0, &BytesNeeded) > 0)
+			{
+				const size_t Length = BytesNeeded / sizeof(TCHAR);
+				Data.Reserve(Length + 1);
+				Data.AddUninitialized(Length + 1);
+				CFStringGetBytes(In, Range, Encoding, '?', false, (uint8*)Data.GetData(), Length * sizeof(TCHAR) + 1, NULL);
+				Data[Length] = 0;
+			}
+		}
+	}
 #endif
 
 	////////////////////////////////////////////////////////
@@ -203,11 +203,11 @@ public:
 	constexpr static bool bHasIntrusiveUnsetOptionalState = true;
 	using IntrusiveUnsetOptionalStateType = UE_STRING_CLASS;
 
-	explicit UE_STRING_CLASS(FIntrusiveUnsetOptionalState Tag)
+	[[nodiscard]] explicit UE_STRING_CLASS(FIntrusiveUnsetOptionalState Tag)
 		: Data(Tag)
 	{
 	}
-	bool operator==(FIntrusiveUnsetOptionalState Tag) const
+	[[nodiscard]] bool operator==(FIntrusiveUnsetOptionalState Tag) const
 	{
 		return Data == Tag;
 	}
@@ -217,7 +217,7 @@ public:
 
 #if defined(__OBJC__) && UE_STRING_CHARTYPE_IS_TCHAR
 	/** Convert Objective-C NSString* to string class */
-	FORCEINLINE UE_STRING_CLASS(const NSString* In) : UE_STRING_CLASS((__bridge CFStringRef)In)
+	[[nodiscard]] FORCEINLINE UE_STRING_CLASS(const NSString* In) : UE_STRING_CLASS((__bridge CFStringRef)In)
 	{
 	}
 #endif
@@ -249,7 +249,7 @@ public:
 	 * @param Index into string
 	 * @return Character at Index
 	 */
-	FORCEINLINE ElementType& operator[]( int32 Index ) UE_LIFETIMEBOUND
+	[[nodiscard]] FORCEINLINE ElementType& operator[]( int32 Index ) UE_LIFETIMEBOUND
 	{
 		checkf(IsValidIndex(Index), TEXT("String index out of bounds: Index %i from a string with a length of %i"), Index, Len());
 		return Data.GetData()[Index];
@@ -261,7 +261,7 @@ public:
 	 * @param Index into string
 	 * @return const Character at Index
 	 */
-	FORCEINLINE const ElementType& operator[]( int32 Index ) const UE_LIFETIMEBOUND
+	[[nodiscard]] FORCEINLINE const ElementType& operator[]( int32 Index ) const UE_LIFETIMEBOUND
 	{
 		checkf(IsValidIndex(Index), TEXT("String index out of bounds: Index %i from a string with a length of %i"), Index, Len());
 		return Data.GetData()[Index];
@@ -274,13 +274,13 @@ public:
 	typedef DataType::TConstIterator TConstIterator;
 
 	/** Creates an iterator for the characters in this string */
-	FORCEINLINE TIterator CreateIterator()
+	[[nodiscard]] FORCEINLINE TIterator CreateIterator()
 	{
 		return Data.CreateIterator();
 	}
 
 	/** Creates a const iterator for the characters in this string */
-	FORCEINLINE TConstIterator CreateConstIterator() const
+	[[nodiscard]] FORCEINLINE TConstIterator CreateConstIterator() const
 	{
 		return Data.CreateConstIterator();
 	}
@@ -289,16 +289,16 @@ public:
 	 * DO NOT USE DIRECTLY
 	 * STL-like iterators to enable range-based for loop support.
 	 */
-	FORCEINLINE DataType::RangedForIteratorType             begin ()       { auto Result = Data.begin();                                return Result; }
-	FORCEINLINE DataType::RangedForConstIteratorType        begin () const { auto Result = Data.begin();                                return Result; }
-	FORCEINLINE DataType::RangedForIteratorType             end   ()       { auto Result = Data.end();    if (Data.Num()) { --Result; } return Result; }
-	FORCEINLINE DataType::RangedForConstIteratorType        end   () const { auto Result = Data.end();    if (Data.Num()) { --Result; } return Result; }
-	FORCEINLINE DataType::RangedForReverseIteratorType      rbegin()       { auto Result = Data.rbegin(); if (Data.Num()) { ++Result; } return Result; }
-	FORCEINLINE DataType::RangedForConstReverseIteratorType rbegin() const { auto Result = Data.rbegin(); if (Data.Num()) { ++Result; } return Result; }
-	FORCEINLINE DataType::RangedForReverseIteratorType      rend  ()       { auto Result = Data.rend();                                 return Result; }
-	FORCEINLINE DataType::RangedForConstReverseIteratorType rend  () const { auto Result = Data.rend();                                 return Result; }
+	[[nodiscard]] FORCEINLINE DataType::RangedForIteratorType             begin ()       { auto Result = Data.begin();                                return Result; }
+	[[nodiscard]] FORCEINLINE DataType::RangedForConstIteratorType        begin () const { auto Result = Data.begin();                                return Result; }
+	[[nodiscard]] FORCEINLINE DataType::RangedForIteratorType             end   ()       { auto Result = Data.end();    if (Data.Num()) { --Result; } return Result; }
+	[[nodiscard]] FORCEINLINE DataType::RangedForConstIteratorType        end   () const { auto Result = Data.end();    if (Data.Num()) { --Result; } return Result; }
+	[[nodiscard]] FORCEINLINE DataType::RangedForReverseIteratorType      rbegin()       { auto Result = Data.rbegin(); if (Data.Num()) { ++Result; } return Result; }
+	[[nodiscard]] FORCEINLINE DataType::RangedForConstReverseIteratorType rbegin() const { auto Result = Data.rbegin(); if (Data.Num()) { ++Result; } return Result; }
+	[[nodiscard]] FORCEINLINE DataType::RangedForReverseIteratorType      rend  ()       { auto Result = Data.rend();                                 return Result; }
+	[[nodiscard]] FORCEINLINE DataType::RangedForConstReverseIteratorType rend  () const { auto Result = Data.rend();                                 return Result; }
 
-	FORCEINLINE SIZE_T GetAllocatedSize() const
+	[[nodiscard]] FORCEINLINE SIZE_T GetAllocatedSize() const
 	{
 		return Data.GetAllocatedSize();
 	}
@@ -384,13 +384,13 @@ public:
 	}
 
 #if PLATFORM_APPLE
-    /** Convert the string to C bridgable CFString */
-    CORE_API CFStringRef GetCFString() const;
+	/** Convert the string to C bridgable CFString */
+	[[nodiscard]] CORE_API CFStringRef GetCFString() const;
 #endif
-        
+
 #ifdef __OBJC__
 	/** Convert the string to Objective-C NSString */
-    CORE_API NSString* GetNSString() const;
+	[[nodiscard]] CORE_API NSString* GetNSString() const;
 #endif
 	/**
 	 * Appends a character range without null-terminators in it
@@ -2275,7 +2275,7 @@ public:
 	}
 
 	/** Case insensitive string hash function. */
-	friend FORCEINLINE uint32 GetTypeHash(const UE_STRING_CLASS& S)
+	[[nodiscard]] friend FORCEINLINE uint32 GetTypeHash(const UE_STRING_CLASS& S)
 	{
 		// This must match the GetTypeHash behavior of FStringView
 		return FCrc::Strihash_DEPRECATED(S.Len(), *S);
@@ -2293,23 +2293,23 @@ template<> struct TIsZeroConstructType<UE_STRING_CLASS> { enum { Value = true };
 template<>
 struct TNameOf<UE_STRING_CLASS>
 {
-	FORCEINLINE static TCHAR const* GetName()
+	[[nodiscard]] FORCEINLINE static TCHAR const* GetName()
 	{
 		return TEXT(PREPROCESSOR_TO_STRING(UE_STRING_CLASS));
 	}
 };
 
-inline UE_STRING_CLASS::ElementType* GetData(UE_STRING_CLASS& String)
+[[nodiscard]] inline UE_STRING_CLASS::ElementType* GetData(UE_STRING_CLASS& String)
 {
 	return String.GetCharArray().GetData();
 }
 
-inline const UE_STRING_CLASS::ElementType* GetData(const UE_STRING_CLASS& String)
+[[nodiscard]] inline const UE_STRING_CLASS::ElementType* GetData(const UE_STRING_CLASS& String)
 {
 	return String.GetCharArray().GetData();
 }
 
-inline int32 GetNum(const UE_STRING_CLASS& String)
+[[nodiscard]] inline int32 GetNum(const UE_STRING_CLASS& String)
 {
 	return String.Len();
 }
@@ -2382,7 +2382,7 @@ template <typename StringType = FString>
  *     Logf(TEXT("Value: %s"), ToCStr(LexToString(Val)));
  * }
  */
-FORCEINLINE const UE_STRING_CLASS::ElementType* ToCStr(const UE_STRING_CLASS& Str)
+[[nodiscard]] FORCEINLINE const UE_STRING_CLASS::ElementType* ToCStr(const UE_STRING_CLASS& Str)
 {
 	return *Str;
 }
@@ -2395,7 +2395,7 @@ FORCEINLINE const UE_STRING_CLASS::ElementType* ToCStr(const UE_STRING_CLASS& St
  * @param StartSearch       The index to start searching at
  * @return the index in the given string of the closing parenthesis
  */
-CORE_API int32 FindMatchingClosingParenthesis(const UE_STRING_CLASS& TargetString, const int32 StartSearch = 0);
+[[nodiscard]] CORE_API int32 FindMatchingClosingParenthesis(const UE_STRING_CLASS& TargetString, const int32 StartSearch = 0);
 
 /**
 * Given a display label string, generates a slug string that only contains valid characters for an FName.
@@ -2405,6 +2405,6 @@ CORE_API int32 FindMatchingClosingParenthesis(const UE_STRING_CLASS& TargetStrin
 *
 * @return	The slugged string
 */
-CORE_API UE_STRING_CLASS SlugStringForValidName(const UE_STRING_CLASS& DisplayString, const TCHAR* ReplaceWith = TEXT(""));
+[[nodiscard]] CORE_API UE_STRING_CLASS SlugStringForValidName(const UE_STRING_CLASS& DisplayString, const TCHAR* ReplaceWith = TEXT(""));
 
 #undef UE_INCLUDETOOL_IGNORE_INCONSISTENT_STATE

@@ -18,16 +18,20 @@ template<typename KeyType, typename ValueType, typename SetAllocator = FDefaultS
 public:
 
 	/** Default constructor. */
-	TMapBuilder() { }
+	[[nodiscard]] TMapBuilder()
+	{
+	}
 
 	/**
 	 * Creates and initializes a new map builder from another map.
 	 *
 	 * @param InMap The map to copy.
 	 */
-	template<typename OtherAllocator> TMapBuilder( const TMap<KeyType, ValueType, OtherAllocator>& InMap )
+	template<typename OtherAllocator>
+	[[nodiscard]] TMapBuilder( const TMap<KeyType, ValueType, OtherAllocator>& InMap )
 		: Map(InMap)
-	{ }
+	{
+	}
 
 public:
 
@@ -65,7 +69,7 @@ public:
 	 *
 	 * @return A new map.
 	 */
-	TMap<KeyType, ValueType, SetAllocator> Build()
+	[[nodiscard]] TMap<KeyType, ValueType, SetAllocator> Build()
 	{
 		return Map;
 	}
@@ -75,7 +79,7 @@ public:
 	 *
 	 * @return A new map.
 	 */
-	operator TMap<KeyType, ValueType, SetAllocator>()
+	[[nodiscard]] operator TMap<KeyType, ValueType, SetAllocator>()
 	{
 		return Build();
 	}

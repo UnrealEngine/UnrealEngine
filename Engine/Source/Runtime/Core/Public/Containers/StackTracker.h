@@ -41,7 +41,7 @@ public:
 	static void DefaultDeleteUserDataFn(void* UserData);
 
 	/** Constructor, initializing all member variables */
-	CORE_API FStackTracker(StackTrackerUpdateFn InUpdateFn = nullptr, StackTrackerReportFn InReportFn = nullptr, StackTrackerDeleteUserDataFn InDeleteUserDataFn = nullptr, bool bInIsEnabled = false);
+	[[nodiscard]] CORE_API FStackTracker(StackTrackerUpdateFn InUpdateFn = nullptr, StackTrackerReportFn InReportFn = nullptr, StackTrackerDeleteUserDataFn InDeleteUserDataFn = nullptr, bool bInIsEnabled = false);
 
 	/**
 	 * Captures the current stack and updates stack tracking information.

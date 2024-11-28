@@ -27,7 +27,7 @@ public:
 	using NodeType = TIntrusiveDoubleLinkedListNode<InElementType, ContainerType>;
 	using ElementType = InElementType;
 
-	TIntrusiveDoubleLinkedListNode()
+	[[nodiscard]] TIntrusiveDoubleLinkedListNode()
 		: Next(GetThisElement())
 		, Prev(GetThisElement())
 	{}
@@ -37,9 +37,18 @@ public:
 		Next = Prev = GetThisElement();
 	}
 
-	FORCEINLINE bool         IsInList() const { return Next != GetThisElement(); }
-	FORCEINLINE ElementType* GetNext() const  { return Next; }
-	FORCEINLINE ElementType* GetPrev() const  { return Prev; }
+	[[nodiscard]] FORCEINLINE bool IsInList() const
+	{
+		return Next != GetThisElement();
+	}
+	[[nodiscard]] FORCEINLINE ElementType* GetNext() const
+	{
+		return Next;
+	}
+	[[nodiscard]] FORCEINLINE ElementType* GetPrev() const
+	{
+		return Prev;
+	}
 
 	/**
 	 * Removes this element from the list in constant time.
@@ -79,8 +88,8 @@ protected:
 	friend class TIntrusiveDoubleLinkedListIterator<TIntrusiveDoubleLinkedListNode>;
 	friend class TIntrusiveDoubleLinkedList<ElementType, ContainerType>;
 
-	FORCEINLINE ElementType*       GetThisElement()       { return static_cast<ElementType*>(this); }
-	FORCEINLINE const ElementType* GetThisElement() const { return static_cast<const ElementType*>(this); }
+	[[nodiscard]] FORCEINLINE ElementType*       GetThisElement()       { return static_cast<ElementType*>(this); }
+	[[nodiscard]] FORCEINLINE const ElementType* GetThisElement() const { return static_cast<const ElementType*>(this); }
 
 	ElementType* Next;
 	ElementType* Prev;
@@ -96,9 +105,10 @@ class TIntrusiveDoubleLinkedListIterator
 public:
 	using ElementType = typename NodeType::ElementType;
 
-	FORCEINLINE explicit TIntrusiveDoubleLinkedListIterator(ElementType* Node)
+	[[nodiscard]] FORCEINLINE explicit TIntrusiveDoubleLinkedListIterator(ElementType* Node)
 		: CurrentNode(Node)
-	{}
+	{
+	}
 
 	FORCEINLINE TIntrusiveDoubleLinkedListIterator& operator++()
 	{
@@ -129,26 +139,26 @@ public:
 	}
 
 	// Accessors.
-	FORCEINLINE ElementType& operator->() const
+	[[nodiscard]] FORCEINLINE ElementType& operator->() const
 	{
 		checkSlow(CurrentNode);
 		return *CurrentNode;
 	}
 
-	FORCEINLINE ElementType& operator*() const
+	[[nodiscard]] FORCEINLINE ElementType& operator*() const
 	{
 		checkSlow(CurrentNode);
 		return *CurrentNode;
 	}
 
-	FORCEINLINE ElementType* GetNode() const
+	[[nodiscard]] FORCEINLINE ElementType* GetNode() const
 	{
 		checkSlow(CurrentNode);
 		return CurrentNode;
 	}
 
-	FORCEINLINE bool operator==(const TIntrusiveDoubleLinkedListIterator& Other) const { return CurrentNode == Other.CurrentNode; }
-	FORCEINLINE bool operator!=(const TIntrusiveDoubleLinkedListIterator& Other) const { return CurrentNode != Other.CurrentNode; }
+	[[nodiscard]] FORCEINLINE bool operator==(const TIntrusiveDoubleLinkedListIterator& Other) const { return CurrentNode == Other.CurrentNode; }
+	[[nodiscard]] FORCEINLINE bool operator!=(const TIntrusiveDoubleLinkedListIterator& Other) const { return CurrentNode != Other.CurrentNode; }
 
 private:
 	ElementType* CurrentNode;
@@ -168,7 +178,10 @@ public:
 	using ElementType = InElementType;
 	using NodeType = TIntrusiveDoubleLinkedListNode<ElementType, ContainerType>;
 
-	FORCEINLINE TIntrusiveDoubleLinkedList() {}
+	[[nodiscard]] FORCEINLINE TIntrusiveDoubleLinkedList()
+	{
+	}
+
 	FORCEINLINE TIntrusiveDoubleLinkedList(const TIntrusiveDoubleLinkedList&) = delete;
 	FORCEINLINE TIntrusiveDoubleLinkedList& operator=(const TIntrusiveDoubleLinkedList&) = delete;
 
@@ -177,12 +190,21 @@ public:
 	 * 
 	 * @see IsEmpty, IsFilled
 	 */
-	FORCEINLINE void Reset() { Sentinel.Reset(); }
+	FORCEINLINE void Reset()
+	{
+		Sentinel.Reset();
+	}
 
 	// Accessors.
 
-	FORCEINLINE bool IsEmpty() const  { return Sentinel.Next == GetSentinel(); }
-	FORCEINLINE bool IsFilled() const { return Sentinel.Next != GetSentinel(); }
+	[[nodiscard]] FORCEINLINE bool IsEmpty() const
+	{
+		return Sentinel.Next == GetSentinel();
+	}
+	[[nodiscard]] FORCEINLINE bool IsFilled() const
+	{
+		return Sentinel.Next != GetSentinel();
+	}
 
 	// Adding/Removing methods
 
@@ -220,17 +242,17 @@ public:
 		}
 	}
 
-	FORCEINLINE ElementType* GetHead()
+	[[nodiscard]] FORCEINLINE ElementType* GetHead()
 	{
 		return IsFilled() ? Sentinel.Next : nullptr;
 	}
 
-	FORCEINLINE ElementType* GetTail()
+	[[nodiscard]] FORCEINLINE ElementType* GetTail()
 	{
 		return IsFilled() ? Sentinel.Prev : nullptr;
 	}
 
-	FORCEINLINE ElementType* PopHead()
+	[[nodiscard]] FORCEINLINE ElementType* PopHead()
 	{
 		if (IsEmpty())
 		{
@@ -242,7 +264,7 @@ public:
 		return Head;
 	}
 
-	FORCEINLINE ElementType* PopTail()
+	[[nodiscard]] FORCEINLINE ElementType* PopTail()
 	{
 		if (IsEmpty())
 		{
@@ -272,15 +294,15 @@ public:
 	using TIterator = TIntrusiveDoubleLinkedListIterator<NodeType>;
 	using TConstIterator = TIntrusiveDoubleLinkedListIterator<const NodeType>;
 
-	FORCEINLINE TIterator      begin()       { return TIterator(Sentinel.Next); }
-	FORCEINLINE TConstIterator begin() const { return TConstIterator(Sentinel.Next); }
-	FORCEINLINE TIterator      end()         { return TIterator(GetSentinel()); }
-	FORCEINLINE TConstIterator end() const   { return TConstIterator(GetSentinel()); }
+	[[nodiscard]] FORCEINLINE TIterator      begin()       { return TIterator(Sentinel.Next); }
+	[[nodiscard]] FORCEINLINE TConstIterator begin() const { return TConstIterator(Sentinel.Next); }
+	[[nodiscard]] FORCEINLINE TIterator      end()         { return TIterator(GetSentinel()); }
+	[[nodiscard]] FORCEINLINE TConstIterator end() const   { return TConstIterator(GetSentinel()); }
 
 private:
 
-	FORCEINLINE ElementType*       GetSentinel()       { return static_cast<ElementType*>(&Sentinel); }       //-V717
-	FORCEINLINE const ElementType* GetSentinel() const { return static_cast<const ElementType*>(&Sentinel); } //-V717
+	[[nodiscard]] FORCEINLINE ElementType*       GetSentinel()       { return static_cast<ElementType*>(&Sentinel); }       //-V717
+	[[nodiscard]] FORCEINLINE const ElementType* GetSentinel() const { return static_cast<const ElementType*>(&Sentinel); } //-V717
 
 	NodeType Sentinel;
 

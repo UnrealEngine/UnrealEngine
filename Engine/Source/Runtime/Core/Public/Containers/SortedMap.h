@@ -28,29 +28,29 @@ public:
 	typedef typename TTypeTraits<KeyType  >::ConstInitType    KeyInitType;
 	typedef typename TTypeTraits<ValueType>::ConstInitType    ValueInitType;
 	typedef TPair<KeyType, ValueType> ElementType;
-	
-	TSortedMap() = default;
-	TSortedMap(TSortedMap&&) = default;
-	TSortedMap(const TSortedMap&) = default;
+
+	[[nodiscard]] TSortedMap() = default;
+	[[nodiscard]] TSortedMap(TSortedMap&&) = default;
+	[[nodiscard]] TSortedMap(const TSortedMap&) = default;
 	TSortedMap& operator=(TSortedMap&&) = default;
 	TSortedMap& operator=(const TSortedMap&) = default;
 
 	/** Constructor for moving elements from a TSortedMap with a different ArrayAllocator. */
 	template<typename OtherArrayAllocator>
-	TSortedMap(TSortedMap<KeyType, ValueType, OtherArrayAllocator, SortPredicate>&& Other)
+	[[nodiscard]] TSortedMap(TSortedMap<KeyType, ValueType, OtherArrayAllocator, SortPredicate>&& Other)
 		: Pairs(MoveTemp(Other.Pairs))
 	{
 	}
 
 	/** Constructor for copying elements from a TSortedMap with a different ArrayAllocator. */
 	template<typename OtherArrayAllocator>
-	TSortedMap(const TSortedMap<KeyType, ValueType, OtherArrayAllocator, SortPredicate>& Other)
+	[[nodiscard]] TSortedMap(const TSortedMap<KeyType, ValueType, OtherArrayAllocator, SortPredicate>& Other)
 		: Pairs(Other.Pairs)
 	{
 	}
 
 	/** Constructor which gets its elements from a native initializer list */
-	TSortedMap(std::initializer_list<TPairInitializer<const KeyType&, const ValueType&>> InitList)
+	[[nodiscard]] TSortedMap(std::initializer_list<TPairInitializer<const KeyType&, const ValueType&>> InitList)
 	{
 		this->Reserve((int32)InitList.size());
 		for (const TPairInitializer<const KeyType&, const ValueType&>& Element : InitList)
@@ -65,11 +65,11 @@ public:
 	constexpr static bool bHasIntrusiveUnsetOptionalState = true;
 	using IntrusiveUnsetOptionalStateType = TSortedMap;
 
-	explicit TSortedMap(FIntrusiveUnsetOptionalState Tag)
+	[[nodiscard]] explicit TSortedMap(FIntrusiveUnsetOptionalState Tag)
 		: Pairs(Tag)
 	{
 	}
-	bool operator==(FIntrusiveUnsetOptionalState Tag) const
+	[[nodiscard]] bool operator==(FIntrusiveUnsetOptionalState Tag) const
 	{
 		return Pairs == Tag;
 	}
@@ -150,13 +150,13 @@ public:
 	 * @returns True if the map is empty.
 	 * @see Num
 	 */
-	bool IsEmpty() const
+	[[nodiscard]] bool IsEmpty() const
 	{
 		return Pairs.IsEmpty();
 	}
 
 	/** @return The number of elements in the map. */
-	FORCEINLINE int32 Num() const
+	[[nodiscard]] FORCEINLINE int32 Num() const
 	{
 		return Pairs.Num();
 	}
@@ -167,7 +167,7 @@ public:
 	 *
 	 * @return number of bytes allocated by this container.
 	 */
-	FORCEINLINE SIZE_T GetAllocatedSize() const
+	[[nodiscard]] FORCEINLINE SIZE_T GetAllocatedSize() const
 	{
 		return Pairs.GetAllocatedSize();
 	}
@@ -258,7 +258,7 @@ public:
 	 * @param Value The value to search for.
 	 * @return A pointer to the key associated with the specified value, or nullptr if the value isn't contained in this map (only valid until the next change to any key in the map).
 	 */
-	const KeyType* FindKey(ValueInitType Value) const
+	[[nodiscard]] const KeyType* FindKey(ValueInitType Value) const
 	{
 		for(typename ElementArrayType::TConstIterator PairIt(Pairs);PairIt;++PairIt)
 		{
@@ -276,7 +276,7 @@ public:
 	 * @param Key The key to search for.
 	 * @return A pointer to the value associated with the specified key, or nullptr if the key isn't contained in this map.  The pointer (only valid until the next change to any key in the map).
 	 */
-	FORCEINLINE ValueType* Find(KeyConstPointerType Key)
+	[[nodiscard]] FORCEINLINE ValueType* Find(KeyConstPointerType Key)
 	{
 		int32 FoundIndex = FindIndex(Key);
 
@@ -288,7 +288,7 @@ public:
 		return nullptr;
 	}
 
-	FORCEINLINE const ValueType* Find(KeyConstPointerType Key) const
+	[[nodiscard]] FORCEINLINE const ValueType* Find(KeyConstPointerType Key) const
 	{
 		return const_cast<TSortedMap*>(this)->Find(Key);
 	}
@@ -309,14 +309,14 @@ public:
 	 * @param Key The key to search for.
 	 * @return The value associated with the specified key, or triggers an assertion if the key does not exist.
 	 */
-	FORCEINLINE ValueType& FindChecked(KeyConstPointerType Key)
+	[[nodiscard]] FORCEINLINE ValueType& FindChecked(KeyConstPointerType Key)
 	{
 		ValueType* Value = Find(Key);
 		check(Value != nullptr);
 		return *Value;
 	}
 
-	FORCEINLINE const ValueType& FindChecked(KeyConstPointerType Key) const
+	[[nodiscard]] FORCEINLINE const ValueType& FindChecked(KeyConstPointerType Key) const
 	{
 		const ValueType* Value = Find(Key);
 		check(Value != nullptr);
@@ -329,7 +329,7 @@ public:
 	 * @param Key The key to search for.
 	 * @return The value associated with the specified key, or the default value for the ValueType if the key isn't contained in this map.
 	 */
-	FORCEINLINE ValueType FindRef(KeyConstPointerType Key) const
+	[[nodiscard]] FORCEINLINE ValueType FindRef(KeyConstPointerType Key) const
 	{
 		if (const ValueType* Value = Find(Key))
 		{
@@ -346,7 +346,7 @@ public:
 	 * @param DefaultValue The fallback value if the key is not found.
 	 * @return The value associated with the specified key, or DefaultValue if the key isn't contained in this map.
 	 */
-	FORCEINLINE ValueType FindRef(KeyConstPointerType Key, ValueType DefaultValue) const
+	[[nodiscard]] FORCEINLINE ValueType FindRef(KeyConstPointerType Key, ValueType DefaultValue) const
 	{
 		if (const ValueType* Value = Find(Key))
 		{
@@ -361,13 +361,13 @@ public:
 	 * Callers should not depend on particular patterns in the behaviour of this function.
 	 * @return A pointer to an arbitrary pair, or nullptr if the container is empty.
 	 */
-	ElementType* FindArbitraryElement()
+	[[nodiscard]] ElementType* FindArbitraryElement()
 	{
 		// The goal of this function is to be fast, and so the implementation may be improved at any time even if it gives different results.
 
 		return Pairs.IsEmpty() ? nullptr : &Pairs.Last();
 	}
-	const ElementType* FindArbitraryElement() const
+	[[nodiscard]] const ElementType* FindArbitraryElement() const
 	{
 		return const_cast<TSortedMap*>(this)->FindArbitraryElement();
 	}
@@ -378,7 +378,7 @@ public:
 	 * @param Key The key to check for.
 	 * @return true if the map contains the key.
 	 */
-	FORCEINLINE bool Contains(KeyConstPointerType Key) const
+	[[nodiscard]] FORCEINLINE bool Contains(KeyConstPointerType Key) const
 	{
 		if (Find(Key))
 		{
@@ -506,8 +506,14 @@ public:
 		}
 	}
 
-	FORCEINLINE       ValueType& operator[](KeyConstPointerType Key)       { return this->FindChecked(Key); }
-	FORCEINLINE const ValueType& operator[](KeyConstPointerType Key) const { return this->FindChecked(Key); }
+	[[nodiscard]] FORCEINLINE ValueType& operator[](KeyConstPointerType Key)
+	{
+		return this->FindChecked(Key);
+	}
+	[[nodiscard]] FORCEINLINE const ValueType& operator[](KeyConstPointerType Key) const
+	{
+		return this->FindChecked(Key);
+	}
 
 	// Interface functions to match TMap/TSet
 
@@ -544,7 +550,7 @@ private:
 
 	/** Implementation of find and add */
 	template <typename ArgType>
-	FORCEINLINE ValueType& FindOrAddImpl(ArgType&& Key)
+	[[nodiscard]] FORCEINLINE ValueType& FindOrAddImpl(ArgType&& Key)
 	{
 		if (ValueType* Value = Find(Key))
 		{
@@ -555,7 +561,7 @@ private:
 	}
 
 	/** Find index of key */
-	FORCEINLINE int32 FindIndex(KeyConstPointerType Key) const
+	[[nodiscard]] FORCEINLINE int32 FindIndex(KeyConstPointerType Key) const
 	{
 		return Algo::BinarySearchBy(Pairs, Key, FKeyForward(), SortPredicate());
 	}
@@ -607,7 +613,7 @@ private:
 		typedef std::conditional_t<bConst,const typename ElementArrayType::ElementType, typename ElementArrayType::ElementType> PairType;
 
 	protected:
-		FORCEINLINE TBaseIterator(const PairItType& InElementIt)
+		[[nodiscard]] FORCEINLINE TBaseIterator(const PairItType& InElementIt)
 			: PairIt(InElementIt)
 		{
 		}
@@ -620,24 +626,42 @@ private:
 		}
 
 		/** conversion to "bool" returning true if the iterator is valid. */
-		FORCEINLINE explicit operator bool() const
-		{ 
+		[[nodiscard]] FORCEINLINE explicit operator bool() const
+		{
 			return !!PairIt; 
 		}
 
-		FORCEINLINE bool operator==(const TBaseIterator& Rhs) const { return PairIt == Rhs.PairIt; }
-		FORCEINLINE bool operator!=(const TBaseIterator& Rhs) const { return PairIt != Rhs.PairIt; }
+		[[nodiscard]] FORCEINLINE bool operator==(const TBaseIterator& Rhs) const
+		{
+			return PairIt == Rhs.PairIt;
+		}
+		[[nodiscard]] FORCEINLINE bool operator!=(const TBaseIterator& Rhs) const
+		{
+			return PairIt != Rhs.PairIt;
+		}
 
-		FORCEINLINE ItKeyType&   Key()   const { return PairIt->Key; }
-		FORCEINLINE ItValueType& Value() const { return PairIt->Value; }
+		FORCEINLINE ItKeyType& Key() const
+		{
+			return PairIt->Key;
+		}
+		FORCEINLINE ItValueType& Value() const
+		{
+			return PairIt->Value;
+		}
 
 		[[nodiscard]] FORCEINLINE FSetElementId GetId() const
 		{
 			return FSetElementId::FromInteger(PairIt.GetIndex());
 		}
 
-		FORCEINLINE PairType& operator* () const { return  *PairIt; }
-		FORCEINLINE PairType* operator->() const { return &*PairIt; }
+		FORCEINLINE PairType& operator*() const
+		{
+			return  *PairIt;
+		}
+		FORCEINLINE PairType* operator->() const
+		{
+			return &*PairIt;
+		}
 
 	protected:
 		PairItType PairIt;
@@ -658,7 +682,7 @@ private:
 		typedef std::conditional_t<bConst, const typename ElementArrayType::ElementType, typename ElementArrayType::ElementType> PairType;
 
 	protected:
-		FORCEINLINE TBaseReverseIterator(PairType* InData, SizeType InNum)
+		[[nodiscard]] FORCEINLINE TBaseReverseIterator(PairType* InData, SizeType InNum)
 			: Data(InData), Index(InNum-1)
 		{
 		}
@@ -672,24 +696,42 @@ private:
 		}
 
 		/** conversion to "bool" returning true if the iterator is valid. */
-		FORCEINLINE explicit operator bool() const
+		[[nodiscard]] FORCEINLINE explicit operator bool() const
 		{
 			return Index != static_cast<SizeType>(-1);
 		}
 
-		FORCEINLINE bool operator==(const TBaseReverseIterator& Rhs) const { return Index == Rhs.Index; }
-		FORCEINLINE bool operator!=(const TBaseReverseIterator& Rhs) const { return Index != Rhs.Index; }
+		[[nodiscard]] FORCEINLINE bool operator==(const TBaseReverseIterator& Rhs) const
+		{
+			return Index == Rhs.Index;
+		}
+		[[nodiscard]] FORCEINLINE bool operator!=(const TBaseReverseIterator& Rhs) const
+		{
+			return Index != Rhs.Index;
+		}
 
-		FORCEINLINE ItKeyType& Key()   const { return Data[Index].Key; }
-		FORCEINLINE ItValueType& Value() const { return Data[Index].Value; }
+		FORCEINLINE ItKeyType& Key() const
+		{
+			return Data[Index].Key;
+		}
+		FORCEINLINE ItValueType& Value() const
+		{
+			return Data[Index].Value;
+		}
 
 		[[nodiscard]] FORCEINLINE FSetElementId GetId() const
 		{
 			return FSetElementId::FromInteger(Index);
 		}
 
-		FORCEINLINE PairType& operator* () const { return  Data[Index]; }
-		FORCEINLINE PairType* operator->() const { return &Data[Index]; }
+		FORCEINLINE PairType& operator*() const
+		{
+			return  Data[Index];
+		}
+		FORCEINLINE PairType* operator->() const
+		{
+			return &Data[Index];
+		}
 
 	protected:
 		PairType* Data;
@@ -706,12 +748,12 @@ public:
 	{
 	public:
 
-		FORCEINLINE TIterator(TSortedMap& InMap)
+		[[nodiscard]] FORCEINLINE TIterator(TSortedMap& InMap)
 			: TBaseIterator<false>(InMap.Pairs.CreateIterator())
 		{
 		}
 
-		FORCEINLINE TIterator(const typename TBaseIterator<false>::PairItType& InPairIt)
+		[[nodiscard]] FORCEINLINE TIterator(const typename TBaseIterator<false>::PairItType& InPairIt)
 			: TBaseIterator<false>(InPairIt)
 		{
 		}
@@ -727,12 +769,12 @@ public:
 	class TConstIterator : public TBaseIterator<true>
 	{
 	public:
-		FORCEINLINE TConstIterator(const TSortedMap& InMap)
+		[[nodiscard]] FORCEINLINE TConstIterator(const TSortedMap& InMap)
 			: TBaseIterator<true>(InMap.Pairs.CreateConstIterator())
 		{
 		}
 
-		FORCEINLINE TConstIterator(const typename TBaseIterator<true>::PairItType& InPairIt)
+		[[nodiscard]] FORCEINLINE TConstIterator(const typename TBaseIterator<true>::PairItType& InPairIt)
 			: TBaseIterator<true>(InPairIt)
 		{
 		}
@@ -742,7 +784,7 @@ public:
 	class TReverseIterator : public TBaseReverseIterator<false>
 	{
 	public:
-		FORCEINLINE TReverseIterator(TSortedMap& InMap)
+		[[nodiscard]] FORCEINLINE TReverseIterator(TSortedMap& InMap)
 			: TBaseReverseIterator<false>(InMap.Pairs.GetData(), InMap.Pairs.Num())
 		{
 		}
@@ -754,7 +796,7 @@ public:
 	class TConstReverseIterator : public TBaseReverseIterator<true>
 	{
 	public:
-		FORCEINLINE TConstReverseIterator(const TSortedMap& InMap)
+		[[nodiscard]] FORCEINLINE TConstReverseIterator(const TSortedMap& InMap)
 			: TBaseReverseIterator<true>(InMap.Pairs.GetData(), InMap.Pairs.Num())
 		{
 		}
@@ -768,7 +810,7 @@ public:
 		using Super = TBaseIterator<true>;
 
 	public:
-		FORCEINLINE TConstKeyIterator(const TSortedMap& InMap, KeyInitType InKey)
+		[[nodiscard]] FORCEINLINE TConstKeyIterator(const TSortedMap& InMap, KeyInitType InKey)
 			: Super(InMap.Pairs.CreateConstIterator())
 		{
 			int32 NewIndex = InMap.FindIndex(InKey);
@@ -796,7 +838,7 @@ public:
 		using Super = TBaseIterator<false>;
 
 	public:
-		FORCEINLINE TKeyIterator(TSortedMap& InMap, KeyInitType InKey)
+		[[nodiscard]] FORCEINLINE TKeyIterator(TSortedMap& InMap, KeyInitType InKey)
 			: Super(InMap.Pairs.CreateIterator())
 		{
 			int32 NewIndex = InMap.FindIndex(InKey);
@@ -826,25 +868,25 @@ public:
 	};
 
 	/** Creates an iterator over all the pairs in this map */
-	FORCEINLINE TIterator CreateIterator()
+	[[nodiscard]] FORCEINLINE TIterator CreateIterator()
 	{
 		return TIterator(*this);
 	}
 
 	/** Creates a const iterator over all the pairs in this map */
-	FORCEINLINE TConstIterator CreateConstIterator() const
+	[[nodiscard]] FORCEINLINE TConstIterator CreateConstIterator() const
 	{
 		return TConstIterator(*this);
 	}
 
 	/** Creates an iterator over the values associated with a specified key in a map. This will be at most one value because keys must be unique */
-	FORCEINLINE TKeyIterator CreateKeyIterator(KeyInitType InKey)
+	[[nodiscard]] FORCEINLINE TKeyIterator CreateKeyIterator(KeyInitType InKey)
 	{
 		return TKeyIterator(*this, InKey);
 	}
 
 	/** Creates a const iterator over the values associated with a specified key in a map. This will be at most one value because keys must be unique */
-	FORCEINLINE TConstKeyIterator CreateConstKeyIterator(KeyInitType InKey) const
+	[[nodiscard]] FORCEINLINE TConstKeyIterator CreateConstKeyIterator(KeyInitType InKey) const
 	{
 		return TConstKeyIterator(*this, InKey);
 	}
@@ -858,10 +900,10 @@ public:
 	 * DO NOT USE DIRECTLY
 	 * STL-like iterators to enable range-based for loop support.
 	 */
-	FORCEINLINE RangedForIteratorType		begin()	      { return Pairs.begin(); }
-	FORCEINLINE RangedForConstIteratorType	begin() const { return Pairs.begin(); }
-	FORCEINLINE RangedForIteratorType		end()         { return Pairs.end(); }
-	FORCEINLINE RangedForConstIteratorType	end() const   { return Pairs.end(); }
+	[[nodiscard]] FORCEINLINE RangedForIteratorType		begin()	      { return Pairs.begin(); }
+	[[nodiscard]] FORCEINLINE RangedForConstIteratorType	begin() const { return Pairs.begin(); }
+	[[nodiscard]] FORCEINLINE RangedForIteratorType		end()         { return Pairs.end(); }
+	[[nodiscard]] FORCEINLINE RangedForConstIteratorType	end() const   { return Pairs.end(); }
 
 	friend struct TSortedMapPrivateFriend;
 };

@@ -29,14 +29,14 @@ public:
 	/**
 	 * Constructor.
 	 */
-	TMRUArray()
+	[[nodiscard]] TMRUArray()
 		: Super()
 	{
 		MaxItems = 0;
 	}
 
-	TMRUArray(TMRUArray&&) = default;
-	TMRUArray(const TMRUArray&) = default;
+	[[nodiscard]] TMRUArray(TMRUArray&&) = default;
+	[[nodiscard]] TMRUArray(const TMRUArray&) = default;
 	TMRUArray& operator=(TMRUArray&&) = default;
 	TMRUArray& operator=(const TMRUArray&) = default;
 

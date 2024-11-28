@@ -9,9 +9,10 @@ template <class ContainerType>
 class TLinkedListIteratorBase
 {
 public:
-	explicit TLinkedListIteratorBase(ContainerType* FirstLink)
+	[[nodiscard]] explicit TLinkedListIteratorBase(ContainerType* FirstLink)
 		: CurrentLink(FirstLink)
-	{ }
+	{
+	}
 
 	/**
 	 * Advances the iterator to the next element.
@@ -36,13 +37,13 @@ public:
 	}
 
 	/** conversion to "bool" returning true if the iterator is valid. */
-	FORCEINLINE explicit operator bool() const
+	[[nodiscard]] FORCEINLINE explicit operator bool() const
 	{ 
 		return CurrentLink != nullptr;
 	}
 
-	FORCEINLINE bool operator==(const TLinkedListIteratorBase& Rhs) const { return CurrentLink == Rhs.CurrentLink; }
-	FORCEINLINE bool operator!=(const TLinkedListIteratorBase& Rhs) const { return CurrentLink != Rhs.CurrentLink; }
+	[[nodiscard]] FORCEINLINE bool operator==(const TLinkedListIteratorBase& Rhs) const { return CurrentLink == Rhs.CurrentLink; }
+	[[nodiscard]] FORCEINLINE bool operator!=(const TLinkedListIteratorBase& Rhs) const { return CurrentLink != Rhs.CurrentLink; }
 protected:
 
 	ContainerType* CurrentLink;
@@ -54,7 +55,7 @@ class TLinkedListIterator : public TLinkedListIteratorBase<ContainerType>
 	typedef TLinkedListIteratorBase<ContainerType> Super;
 
 public:
-	explicit TLinkedListIterator(ContainerType* FirstLink)
+	[[nodiscard]] explicit TLinkedListIterator(ContainerType* FirstLink)
 		: Super(FirstLink)
 	{
 	}
@@ -79,7 +80,7 @@ class TIntrusiveLinkedListIterator : public TLinkedListIteratorBase<ElementType>
 	typedef TLinkedListIteratorBase<ElementType> Super;
 
 public:
-	explicit TIntrusiveLinkedListIterator(ElementType* FirstLink)
+	[[nodiscard]] explicit TIntrusiveLinkedListIterator(ElementType* FirstLink)
 		: Super(FirstLink)
 	{
 	}
@@ -116,7 +117,7 @@ public:
 	/**
 	 * Default constructor (empty list)
 	 */
-	TLinkedListBase()
+	[[nodiscard]] TLinkedListBase()
 		: NextLink(NULL)
 		, PrevLink(NULL)
 	{
@@ -239,22 +240,22 @@ public:
 	 *
 	 * @return true if currently linked, false otherwise
 	 */
-	FORCEINLINE bool IsLinked()
+	[[nodiscard]] FORCEINLINE bool IsLinked()
 	{
 		return PrevLink != nullptr;
 	}
 
-	FORCEINLINE ContainerType** GetPrevLink() const
+	[[nodiscard]] FORCEINLINE ContainerType** GetPrevLink() const
 	{
 		return PrevLink;
 	}
 
-	FORCEINLINE ContainerType* GetNextLink() const
+	[[nodiscard]] FORCEINLINE ContainerType* GetNextLink() const
 	{
 		return NextLink;
 	}
 
-	FORCEINLINE ContainerType* Next()
+	[[nodiscard]] FORCEINLINE ContainerType* Next()
 	{
 		return NextLink;
 	}
@@ -267,10 +268,10 @@ private:
 	ContainerType** PrevLink;
 
 
-	FORCEINLINE friend TIterator      begin(      ContainerType& List) { return TIterator     (&List); }
-	FORCEINLINE friend TConstIterator begin(const ContainerType& List) { return TConstIterator(const_cast<ContainerType*>(&List)); }
-	FORCEINLINE friend TIterator      end  (      ContainerType& List) { return TIterator     (nullptr); }
-	FORCEINLINE friend TConstIterator end  (const ContainerType& List) { return TConstIterator(nullptr); }
+	[[nodiscard]] FORCEINLINE friend TIterator      begin(      ContainerType& List) { return TIterator     (&List); }
+	[[nodiscard]] FORCEINLINE friend TConstIterator begin(const ContainerType& List) { return TConstIterator(const_cast<ContainerType*>(&List)); }
+	[[nodiscard]] FORCEINLINE friend TIterator      end  (      ContainerType& List) { return TIterator     (nullptr); }
+	[[nodiscard]] FORCEINLINE friend TConstIterator end  (const ContainerType& List) { return TConstIterator(nullptr); }
 };
 
 /**
@@ -285,7 +286,7 @@ class TLinkedList : public TLinkedListBase<TLinkedList<ElementType>, ElementType
 
 public:
 	/** Default constructor (empty list). */
-	TLinkedList()
+	[[nodiscard]] TLinkedList()
 		: Super()
 	{
 	}
@@ -295,7 +296,7 @@ public:
 	 *
 	 * @param InElement The element to add to the list.
 	 */
-	explicit TLinkedList(const ElementType& InElement)
+	[[nodiscard]] explicit TLinkedList(const ElementType& InElement)
 		: Super()
 		, Element(InElement)
 	{
@@ -303,19 +304,19 @@ public:
 
 
 	// Accessors.
-	FORCEINLINE ElementType* operator->()
+	[[nodiscard]] FORCEINLINE ElementType* operator->()
 	{
 		return &Element;
 	}
-	FORCEINLINE const ElementType* operator->() const
+	[[nodiscard]] FORCEINLINE const ElementType* operator->() const
 	{
 		return &Element;
 	}
-	FORCEINLINE ElementType& operator*()
+	[[nodiscard]] FORCEINLINE ElementType& operator*()
 	{
 		return Element;
 	}
-	FORCEINLINE const ElementType& operator*() const
+	[[nodiscard]] FORCEINLINE const ElementType& operator*() const
 	{
 		return Element;
 	}
@@ -349,7 +350,7 @@ class TIntrusiveLinkedList : public TLinkedListBase<ElementType, ElementType, TI
 
 public:
 	/** Default constructor (empty list). */
-	TIntrusiveLinkedList()
+	[[nodiscard]] TIntrusiveLinkedList()
 		: Super()
 	{
 	}
@@ -361,12 +362,13 @@ class TDoubleLinkedListIterator
 {
 public:
 
-	explicit TDoubleLinkedListIterator(NodeType* StartingNode)
+	[[nodiscard]] explicit TDoubleLinkedListIterator(NodeType* StartingNode)
 		: CurrentNode(StartingNode)
-	{ }
+	{
+	}
 
 	/** conversion to "bool" returning true if the iterator is valid. */
-	FORCEINLINE explicit operator bool() const
+	[[nodiscard]] FORCEINLINE explicit operator bool() const
 	{ 
 		return CurrentNode != nullptr; 
 	}
@@ -400,26 +402,26 @@ public:
 	}
 
 	// Accessors.
-	ElementType& operator->() const
+	[[nodiscard]] ElementType& operator->() const
 	{
 		checkSlow(CurrentNode);
 		return CurrentNode->GetValue();
 	}
 
-	ElementType& operator*() const
+	[[nodiscard]] ElementType& operator*() const
 	{
 		checkSlow(CurrentNode);
 		return CurrentNode->GetValue();
 	}
 
-	NodeType* GetNode() const
+	[[nodiscard]] NodeType* GetNode() const
 	{
 		checkSlow(CurrentNode);
 		return CurrentNode;
 	}
 
-	bool operator==(const TDoubleLinkedListIterator& Rhs) const { return CurrentNode == Rhs.CurrentNode; }
-	bool operator!=(const TDoubleLinkedListIterator& Rhs) const { return CurrentNode != Rhs.CurrentNode; }
+	[[nodiscard]] bool operator==(const TDoubleLinkedListIterator& Rhs) const { return CurrentNode == Rhs.CurrentNode; }
+	[[nodiscard]] bool operator!=(const TDoubleLinkedListIterator& Rhs) const { return CurrentNode != Rhs.CurrentNode; }
 
 private:
 	NodeType* CurrentNode;
@@ -441,36 +443,37 @@ public:
 		friend class TDoubleLinkedList;
 
 		/** Constructor */
-		TDoubleLinkedListNode( const ElementType& InValue )
+		[[nodiscard]] TDoubleLinkedListNode( const ElementType& InValue )
 			: Value(InValue), NextNode(nullptr), PrevNode(nullptr)
-		{ }
+		{
+		}
 
-		const ElementType& GetValue() const
+		[[nodiscard]] const ElementType& GetValue() const
 		{
 			return Value;
 		}
 
-		ElementType& GetValue()
+		[[nodiscard]] ElementType& GetValue()
 		{
 			return Value;
 		}
 
-		TDoubleLinkedListNode* GetNextNode()
+		[[nodiscard]] TDoubleLinkedListNode* GetNextNode()
 		{
 			return NextNode;
 		}
 
-		const TDoubleLinkedListNode* GetNextNode() const
+		[[nodiscard]] const TDoubleLinkedListNode* GetNextNode() const
 		{
 			return NextNode;
 		}
 
-		TDoubleLinkedListNode* GetPrevNode()
+		[[nodiscard]] TDoubleLinkedListNode* GetPrevNode()
 		{
 			return PrevNode;
 		}
 
-		const TDoubleLinkedListNode* GetPrevNode() const
+		[[nodiscard]] const TDoubleLinkedListNode* GetPrevNode() const
 		{
 			return PrevNode;
 		}
@@ -488,11 +491,12 @@ public:
 	typedef TDoubleLinkedListIterator<TDoubleLinkedListNode, const ElementType> TConstIterator;
 
 	/** Constructors. */
-	TDoubleLinkedList()
+	[[nodiscard]] TDoubleLinkedList()
 		: HeadNode(nullptr)
 		, TailNode(nullptr)
 		, ListSize(0)
-	{ }
+	{
+	}
 
 	/** Destructor */
 	virtual ~TDoubleLinkedList()
@@ -698,7 +702,7 @@ public:
 	 * @return Pointer to the first node.
 	 * @see GetTail
 	 */
-	TDoubleLinkedListNode* GetHead() const
+	[[nodiscard]] TDoubleLinkedListNode* GetHead() const
 	{
 		return HeadNode;
 	}
@@ -709,7 +713,7 @@ public:
 	 * @return Pointer to the last node.
 	 * @see GetHead
 	 */
-	TDoubleLinkedListNode* GetTail() const
+	[[nodiscard]] TDoubleLinkedListNode* GetTail() const
 	{
 		return TailNode;
 	}
@@ -720,7 +724,7 @@ public:
 	 * @param	InElement	the value to find
 	 * @return	a pointer to the node that contains the value specified, or nullptr of the value couldn't be found
 	 */
-	TDoubleLinkedListNode* FindNode( const ElementType& InElement )
+	[[nodiscard]] TDoubleLinkedListNode* FindNode( const ElementType& InElement )
 	{
 		TDoubleLinkedListNode* Node = HeadNode;
 		while ( Node != nullptr )
@@ -736,7 +740,7 @@ public:
 		return Node;
 	}
 
-	bool Contains( const ElementType& InElement )
+	[[nodiscard]] bool Contains( const ElementType& InElement )
 	{
 		return (FindNode(InElement) != nullptr);
 	}
@@ -747,7 +751,7 @@ public:
 	 * @returns True if the list is empty.
 	 * @see Num
 	 */
-	bool IsEmpty() const
+	[[nodiscard]] bool IsEmpty() const
 	{
 		return ListSize == 0;
 	}
@@ -757,7 +761,7 @@ public:
 	 *
 	 * @return Item count.
 	 */
-	int32 Num() const
+	[[nodiscard]] int32 Num() const
 	{
 		return ListSize;
 	}
@@ -783,10 +787,10 @@ private:
 	TDoubleLinkedList(const TDoubleLinkedList&);
 	TDoubleLinkedList& operator=(const TDoubleLinkedList&);
 
-	friend TIterator      begin(      TDoubleLinkedList& List) { return TIterator     (List.GetHead()); }
-	friend TConstIterator begin(const TDoubleLinkedList& List) { return TConstIterator(List.GetHead()); }
-	friend TIterator      end  (      TDoubleLinkedList& List) { return TIterator     (nullptr); }
-	friend TConstIterator end  (const TDoubleLinkedList& List) { return TConstIterator(nullptr); }
+	[[nodiscard]] friend TIterator      begin(      TDoubleLinkedList& List) { return TIterator     (List.GetHead()); }
+	[[nodiscard]] friend TConstIterator begin(const TDoubleLinkedList& List) { return TConstIterator(List.GetHead()); }
+	[[nodiscard]] friend TIterator      end  (      TDoubleLinkedList& List) { return TIterator     (nullptr); }
+	[[nodiscard]] friend TConstIterator end  (const TDoubleLinkedList& List) { return TConstIterator(nullptr); }
 };
 
 
@@ -806,7 +810,7 @@ public:
 
 	// Constructor.
 
-	TList(const ElementType &InElement, TList<ElementType>* InNext = nullptr)
+	[[nodiscard]] TList(const ElementType &InElement, TList<ElementType>* InNext = nullptr)
 	{
 		Element = InElement;
 		Next = InNext;

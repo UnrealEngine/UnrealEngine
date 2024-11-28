@@ -15,7 +15,7 @@ template< typename ContainerType, typename ElementType, typename SizeType>
 class TRingBufferIterator
 {
 public:
-	TRingBufferIterator(ContainerType& InContainer, SizeType StartIndex = 0)
+	[[nodiscard]] TRingBufferIterator(ContainerType& InContainer, SizeType StartIndex = 0)
 		: Container(InContainer)
 		, Index(StartIndex)
 	{
@@ -71,24 +71,24 @@ public:
 		return Tmp -= Offset;
 	}
 
-	FORCEINLINE ElementType& operator* () const
+	[[nodiscard]] FORCEINLINE ElementType& operator*() const
 	{
 		return Container[Index];
 	}
 
-	FORCEINLINE ElementType* operator->() const
+	[[nodiscard]] FORCEINLINE ElementType* operator->() const
 	{
 		return &Container[Index];
 	}
 
 	/** conversion to "bool" returning true if the iterator has not reached the last element. */
-	FORCEINLINE explicit operator bool() const
+	[[nodiscard]] FORCEINLINE explicit operator bool() const
 	{
 		return Container.IsValidIndex(Index);
 	}
 
 	/** Returns an index to the current element. */
-	SizeType GetIndex() const
+	[[nodiscard]] SizeType GetIndex() const
 	{
 		return Index;
 	}
@@ -112,8 +112,8 @@ public:
 		--Index;
 	}
 
-	FORCEINLINE bool operator==(const TRingBufferIterator& Rhs) const { return &Container == &Rhs.Container && Index == Rhs.Index; }
-	FORCEINLINE bool operator!=(const TRingBufferIterator& Rhs) const { return &Container != &Rhs.Container || Index != Rhs.Index; }
+	[[nodiscard]] FORCEINLINE bool operator==(const TRingBufferIterator& Rhs) const { return &Container == &Rhs.Container && Index == Rhs.Index; }
+	[[nodiscard]] FORCEINLINE bool operator!=(const TRingBufferIterator& Rhs) const { return &Container != &Rhs.Container || Index != Rhs.Index; }
 
 private:
 
@@ -161,7 +161,7 @@ private:
 public:
 
 	/** Construct Empty Queue with capacity 0. */
-	TRingBuffer()
+	[[nodiscard]] TRingBuffer()
 		: IndexMask(static_cast<StorageModuloType>(-1))
 		, Front(0u)
 		, AfterBack(0u)
@@ -169,14 +169,14 @@ public:
 	}
 
 	/** Construct Empty Queue with the given initial requested capacity. */
-	explicit TRingBuffer(SizeType InitialCapacity)
+	[[nodiscard]] explicit TRingBuffer(SizeType InitialCapacity)
 		: TRingBuffer()
 	{
 		Reserve(InitialCapacity);
 	}
 
 	/** Construct a Queue with initial state (from front to back) equal to the given list. */
-	TRingBuffer(std::initializer_list<ElementType> InitList)
+	[[nodiscard]] TRingBuffer(std::initializer_list<ElementType> InitList)
 		: TRingBuffer(static_cast<SizeType>(InitList.size()))
 	{
 		for (const ElementType& Element : InitList)
@@ -185,7 +185,7 @@ public:
 		}
 	}
 
-	TRingBuffer(TRingBuffer&& Other)
+	[[nodiscard]] TRingBuffer(TRingBuffer&& Other)
 		: TRingBuffer()
 	{
 		*this = MoveTemp(Other);
@@ -205,7 +205,7 @@ public:
 		return *this;
 	}
 
-	TRingBuffer(const TRingBuffer& Other)
+	[[nodiscard]] TRingBuffer(const TRingBuffer& Other)
 		:TRingBuffer()
 	{
 		*this = Other;
@@ -227,19 +227,19 @@ public:
 	}
 
 	/** Returns true if the RingBuffer is empty. */
-	bool IsEmpty() const
+	[[nodiscard]] bool IsEmpty() const
 	{
 		return AfterBack == Front;
 	}
 
 	/** Gets the number of elements in the RingBuffer. */
-	IndexType Num() const
+	[[nodiscard]] IndexType Num() const
 	{
 		return AfterBack - Front;
 	}
 
 	/** Current allocated Capacity, note this will always be a power of two, or the special case 0. */
-	IndexType Max() const
+	[[nodiscard]] IndexType Max() const
 	{
 		return static_cast<SizeType>(IndexMask + 1);
 	}
@@ -288,7 +288,7 @@ public:
 	}
 
 	/** Add a new element after the back pointer of the RingBuffer, resizing if necessary.  The new element is move constructed from the argument. Returns a reference to the added element. */
-	ElementType& Add_GetRef(ElementType&& Element)
+	[[nodiscard]] ElementType& Add_GetRef(ElementType&& Element)
 	{
 		ElementType& Result = AddUninitialized_GetRef();
 		::new ((void*)&Result) ElementType(MoveTempIfPossible(Element));
@@ -305,7 +305,7 @@ public:
 	}
 
 	/** Add a new element after the back pointer of the RingBuffer, resizing if necessary.  The new element is copy constructed from the argument. Returns a reference to the added element. */
-	ElementType& Add_GetRef(const ElementType& Element)
+	[[nodiscard]] ElementType& Add_GetRef(const ElementType& Element)
 	{
 		IndexType ResultIndex = AddUninitialized();
 		ElementType& Result = GetAtIndexNoCheck(ResultIndex);
@@ -325,7 +325,7 @@ public:
 
 	/** Add a new element after the back pointer of the RingBuffer, resizing if necessary.  The new element is constructed from the given arguments. Returns a reference to the added element. */
 	template <typename... ArgsType>
-	ElementType& Emplace_GetRef(ArgsType&&... Args)
+	[[nodiscard]] ElementType& Emplace_GetRef(ArgsType&&... Args)
 	{
 		ElementType& Result = AddUninitialized_GetRef();
 		::new ((void*)&Result) ElementType(Forward<ArgsType>(Args)...);
@@ -345,7 +345,7 @@ public:
 	}
 
 	/** Add a new element after the back pointer of the RingBuffer, resizing if necessary.  The constructor is not called on the new element and its values in memory are arbitrary. Returns a reference to the added element. */
-	ElementType& AddUninitialized_GetRef()
+	[[nodiscard]] ElementType& AddUninitialized_GetRef()
 	{
 		return GetAtIndexNoCheck(AddUninitialized());
 	}
@@ -400,7 +400,7 @@ public:
 	}
 
 	/** Add a new element before the front pointer of the RingBuffer, resizing if necessary.  The new element is move constructed from the argument. Returns a reference to the added element. */
-	ElementType& AddFront_GetRef(ElementType&& Element)
+	[[nodiscard]] ElementType& AddFront_GetRef(ElementType&& Element)
 	{
 		ElementType& Result = AddFrontUninitialized_GetRef();
 		::new ((void*)&Result) ElementType(MoveTempIfPossible(Element));
@@ -417,7 +417,7 @@ public:
 	}
 
 	/** Add a new element before the front pointer of the RingBuffer, resizing if necessary.  The new element is copy constructed from the argument. Returns a reference to the added element. */
-	ElementType& AddFront_GetRef(const ElementType& Element)
+	[[nodiscard]] ElementType& AddFront_GetRef(const ElementType& Element)
 	{
 		IndexType ResultIndex = AddFrontUninitialized();
 		ElementType& Result = GetAtIndexNoCheck(ResultIndex);
@@ -437,7 +437,7 @@ public:
 
 	/** Add a new element before the front pointer of the RingBuffer, resizing if necessary.  The new element is constructed from the given arguments. Returns a reference to the added element. */
 	template <typename... ArgsType>
-	ElementType& EmplaceFront_GetRef(ArgsType&&... Args)
+	[[nodiscard]] ElementType& EmplaceFront_GetRef(ArgsType&&... Args)
 	{
 		ElementType& Result = AddFrontUninitialized_GetRef();
 		::new ((void*)&Result) ElementType(Forward<ArgsType>(Args)...);
@@ -457,31 +457,31 @@ public:
 	}
 
 	/** Add a new element before the front pointer of the RingBuffer, resizing if necessary.  The constructor is not called on the new element and its values in memory are arbitrary. Returns a reference to the added element. */
-	ElementType& AddFrontUninitialized_GetRef()
+	[[nodiscard]] ElementType& AddFrontUninitialized_GetRef()
 	{
 		return GetAtIndexNoCheck(AddFrontUninitialized());
 	}
 
 	/** Return a reference to the element at the front pointer of the RingBuffer.  Invalid to call on an empty RingBuffer. */
-	ElementType& First()
+	[[nodiscard]] ElementType& First()
 	{
 		return (*this)[0];
 	}
 
 	/** Return a const reference to the element at the front pointer of the RingBuffer.  Invalid to call on an empty RingBuffer. */
-	const ElementType& First() const
+	[[nodiscard]] const ElementType& First() const
 	{
 		return (*this)[0];
 	}
 
 	/** Return a reference to the element at the back pointer of the RingBuffer.  Invalid to call on an empty RingBuffer. */
-	ElementType& Last()
+	[[nodiscard]] ElementType& Last()
 	{
 		return (*this)[Num() - 1];
 	}
 
 	/** Return a const reference to the element at the back pointer of the RingBuffer.  Invalid to call on an empty RingBuffer. */
-	const ElementType& Last() const
+	[[nodiscard]] const ElementType& Last() const
 	{
 		return (*this)[Num() - 1];
 	}
@@ -562,63 +562,63 @@ public:
 	}
 
 	/** begin iterator for ranged-for */
-	TIterator begin()
+	[[nodiscard]] TIterator begin()
 	{
 		return TIterator(*this);
 	}
 
 	/** begin iterator for const ranged-for */
-	TConstIterator begin() const
+	[[nodiscard]] TConstIterator begin() const
 	{
 		return TConstIterator(*this);
 	}
 
 	/** end iterator for ranged-for */
-	TIterator end()
+	[[nodiscard]] TIterator end()
 	{
 		return TIterator(*this, Num());
 	}
 
 	/** end iterator for const ranged-for */
-	TConstIterator end() const
+	[[nodiscard]] TConstIterator end() const
 	{
 		return TConstIterator(*this, Num());
 	}
 
 	/** Tests if index is valid, i.e. greater than or equal to zero, and less than the number of elements in the array. */
-	bool IsValidIndex(IndexType Index) const
+	[[nodiscard]] bool IsValidIndex(IndexType Index) const
 	{
 		return Index >= 0 && Index < Num();
 	}
 
 	/** Return a writable reference to the value at the given Index.  Invalid to call with an index less than 0 or greater than or equal to the number of elements in the RingBuffer. */
-	ElementType& operator[](IndexType Index)
+	[[nodiscard]] ElementType& operator[](IndexType Index)
 	{
 		RangeCheck(Index);
 		return GetAtIndexNoCheck(Index);
 	}
 
 	/** Return a const reference to the value at the given Index.  Invalid to call with an index less than 0 or greater than or equal to the number of elements in the RingBuffer. */
-	const ElementType& operator[](IndexType Index) const
+	[[nodiscard]] const ElementType& operator[](IndexType Index) const
 	{
 		RangeCheck(Index);
 		return GetAtIndexNoCheck(Index);
 	}
 
 	/** Unsafely return a writable reference to the value at the given Index.  Invalid to call (and does not warn) with an index less than 0 or greater than or equal to the number of elements in the RingBuffer. */
-	ElementType& GetAtIndexNoCheck(IndexType Index)
+	[[nodiscard]] ElementType& GetAtIndexNoCheck(IndexType Index)
 	{
 		return GetStorage()[(Front + Index) & IndexMask];
 	}
 
 	/** Unsafely return a const reference to the value at the given Index.  Invalid to call (and does not warn) with an index less than 0 or greater than or equal to the number of elements in the RingBuffer. */
-	const ElementType& GetAtIndexNoCheck(IndexType Index) const
+	[[nodiscard]] const ElementType& GetAtIndexNoCheck(IndexType Index) const
 	{
 		return GetStorage()[(Front + Index) & IndexMask];
 	}
 
 	/** Given a pointer to an Element anywhere in memory, return the index of the element in the RingBuffer, or INDEX_NONE if it is not present. */
-	IndexType ConvertPointerToIndex(const ElementType* Ptr) const
+	[[nodiscard]] IndexType ConvertPointerToIndex(const ElementType* Ptr) const
 	{
 		const ElementType* const Data = GetStorage();
 		const ElementType* const DataEnd = Data + Max();
@@ -739,7 +739,7 @@ public:
 	}
 
 	template <typename OtherAllocator>
-	bool operator==(const TRingBuffer<ElementType, OtherAllocator>& Other) const
+	[[nodiscard]] bool operator==(const TRingBuffer<ElementType, OtherAllocator>& Other) const
 	{
 		const IndexType LocalNum = Num();
 		if (Other.Num() != LocalNum)
@@ -757,7 +757,7 @@ public:
 	}
 
 	template <typename OtherAllocator>
-	bool operator!=(const TRingBuffer<ElementType, OtherAllocator>& Other) const
+	[[nodiscard]] bool operator!=(const TRingBuffer<ElementType, OtherAllocator>& Other) const
 	{
 		return !(*this == Other);
 	}
@@ -786,13 +786,13 @@ public:
 	 *
 	 * @returns Number of bytes allocated by this container.
 	 */
-	SIZE_T GetAllocatedSize(void) const
+	[[nodiscard]] SIZE_T GetAllocatedSize(void) const
 	{
 		return Max() * sizeof(ElementType);
 	}
 
 private:
-	static constexpr bool NeedsDestructElements()
+	[[nodiscard]] static constexpr bool NeedsDestructElements()
 	{
 		return !std::is_trivially_destructible_v<T>;
 	}
@@ -976,13 +976,13 @@ private:
 	}
 
 	/** Return a pointer to the underlying storage of the RingBuffer */
-	FORCEINLINE const ElementType* GetStorage() const
+	[[nodiscard]] FORCEINLINE const ElementType* GetStorage() const
 	{
 		return const_cast<TRingBuffer*>(this)->GetStorage();
 	}
 
 	/** Return a const pointer to the underlying storage of the RingBuffer */
-	ElementType* GetStorage()
+	[[nodiscard]] ElementType* GetStorage()
 	{
 		return (ElementType*)AllocatorInstance.GetAllocation();
 	}

@@ -194,7 +194,7 @@ public:
 	,	Mask(InMask)
 	{}
 
-	FORCEINLINE operator bool() const
+	[[nodiscard]] FORCEINLINE operator bool() const
 	{
 		 return (Data & Mask) != 0;
 	}
@@ -265,7 +265,7 @@ public:
 	,	Mask(InMask)
 	{}
 
-	FORCEINLINE operator bool() const
+	[[nodiscard]] FORCEINLINE operator bool() const
 	{
 		 return (Data & Mask) != 0;
 	}
@@ -289,12 +289,12 @@ public:
 	int32  WordIndex;
 	uint32 Mask;
 
-	FORCEINLINE bool operator==(FRelativeBitReference Other) const
+	[[nodiscard]] FORCEINLINE bool operator==(FRelativeBitReference Other) const
 	{
 		return (WordIndex == Other.WordIndex) & (Mask == Other.Mask);
 	}
 
-	FORCEINLINE bool operator!=(FRelativeBitReference Other) const
+	[[nodiscard]] FORCEINLINE bool operator!=(FRelativeBitReference Other) const
 	{
 		return !(Other == *this);
 	}
@@ -370,7 +370,7 @@ public:
 	template<typename,typename,bool>
 	friend class TConstDualSetBitIterator;
 
-	TBitArray()
+	[[nodiscard]] TBitArray()
 	:	NumBits(0)
 	,	MaxBits(AllocatorInstance.GetInitialCapacity() * NumBitsPerDWORD)
 	{
@@ -382,7 +382,7 @@ public:
 	 * @param Value - The value to initial the bits to.
 	 * @param InNumBits - The initial number of bits in the array.
 	 */
-	FORCEINLINE explicit TBitArray(bool bValue, int32 InNumBits)
+	[[nodiscard]] FORCEINLINE explicit TBitArray(bool bValue, int32 InNumBits)
 	:	MaxBits(AllocatorInstance.GetInitialCapacity() * NumBitsPerDWORD)
 	{
 		Init(bValue, InNumBits);
@@ -391,7 +391,7 @@ public:
 	/**
 	 * Move constructor.
 	 */
-	FORCEINLINE TBitArray(TBitArray&& Other)
+	[[nodiscard]] FORCEINLINE TBitArray(TBitArray&& Other)
 	{
 		this->Move(*this, Other);
 	}
@@ -399,7 +399,7 @@ public:
 	/**
 	 * Copy constructor.
 	 */
-	FORCEINLINE TBitArray(const TBitArray& Copy)
+	[[nodiscard]] FORCEINLINE TBitArray(const TBitArray& Copy)
 	:	NumBits(0)
 	,	MaxBits(0)
 	{
@@ -407,7 +407,7 @@ public:
 	}
 
 	template<typename OtherAllocator>
-	FORCEINLINE explicit TBitArray(const TBitArray<OtherAllocator> & Copy)
+	[[nodiscard]] FORCEINLINE explicit TBitArray(const TBitArray<OtherAllocator> & Copy)
 		: NumBits(0)
 		, MaxBits(0)
 	{
@@ -450,7 +450,7 @@ public:
 		return *this;
 	}
 
-	FORCEINLINE bool operator==(const TBitArray<Allocator>& Other) const
+	[[nodiscard]] FORCEINLINE bool operator==(const TBitArray<Allocator>& Other) const
 	{
 		if (Num() != Other.Num())
 		{
@@ -460,7 +460,7 @@ public:
 		return FMemory::Memcmp(GetData(), Other.GetData(), GetNumWords() * sizeof(uint32)) == 0;
 	}
 
-	FORCEINLINE bool operator<(const TBitArray<Allocator>& Other) const
+	[[nodiscard]] FORCEINLINE bool operator<(const TBitArray<Allocator>& Other) const
 	{
 		//sort by length
 		if (Num() != Other.Num())
@@ -484,24 +484,24 @@ public:
 	}
 
 #if !PLATFORM_COMPILER_HAS_GENERATED_COMPARISON_OPERATORS
-	FORCEINLINE bool operator!=(const TBitArray<Allocator>& Other) const
+	[[nodiscard]] FORCEINLINE bool operator!=(const TBitArray<Allocator>& Other) const
 	{
 		return !(*this == Other);
 	}
 #endif
 
 private:
-	FORCEINLINE uint32 GetNumWords() const
+	[[nodiscard]] FORCEINLINE uint32 GetNumWords() const
 	{
 		return FBitSet::CalculateNumWords(NumBits);
 	}
 
-	FORCEINLINE uint32 GetMaxWords() const
+	[[nodiscard]] FORCEINLINE uint32 GetMaxWords() const
 	{
 		return FBitSet::CalculateNumWords(MaxBits);
 	}
 
-	FORCEINLINE uint32 GetLastWordMask(int32 EndIndexExclusive) const
+	[[nodiscard]] FORCEINLINE uint32 GetLastWordMask(int32 EndIndexExclusive) const
 	{
 		const uint32 UnusedBits = (FBitSet::BitsPerWord - static_cast<uint32>(EndIndexExclusive) % FBitSet::BitsPerWord) % FBitSet::BitsPerWord;
 		return ~0u >> UnusedBits;
@@ -1052,7 +1052,7 @@ public:
 	 * Helper function to return the amount of memory allocated by this container 
 	 * @return number of bytes allocated by this container
 	 */
-	uint32 GetAllocatedSize( void ) const
+	[[nodiscard]] uint32 GetAllocatedSize( void ) const
 	{
 		return FBitSet::CalculateNumWords(MaxBits) * sizeof(uint32);
 	}
@@ -1074,7 +1074,7 @@ public:
 	 *
 	 * @return The index of the first occurrence of the specified value (true/false), or INDEX_NONE if not found.
 	 */
-	int32 Find(bool bValue) const
+	[[nodiscard]] int32 Find(bool bValue) const
 	{
 		return FindFromImpl(bValue, 0);
 	}
@@ -1167,7 +1167,7 @@ public:
 	 * @return The index of the first occurrence of the specified value (true/false) from StartIndex, or INDEX_NONE if not found.
 	 */
 	template <typename IndexType>
-	FORCEINLINE int32 FindFrom(bool bValue, IndexType StartIndex) const
+	[[nodiscard]] FORCEINLINE int32 FindFrom(bool bValue, IndexType StartIndex) const
 	{
 		static_assert(!std::is_same_v<IndexType, bool>, "TBitArray::FindFrom: unexpected bool passed as the StartIndex argument");
 		checkSlow((StartIndex >= 0) && (StartIndex <= NumBits));
@@ -1182,7 +1182,7 @@ public:
 	 *
 	 * @return The index of the last occurrence of the specified value (true/false), or INDEX_NONE if not found.
 	 */
-	int32 FindLast(bool bValue) const 
+	[[nodiscard]] int32 FindLast(bool bValue) const 
 	{
 		return FindLastFromImpl(bValue, /*EndIndexExclusive = */NumBits);
 	}
@@ -1197,7 +1197,7 @@ public:
 	 * @return The index of the last occurrence of the specified value (true/false) from EndIndexInclusive, or INDEX_NONE if not found.
 	 */
 	template <typename IndexType>
-	int32 FindLastFrom(bool bValue, IndexType EndIndexInclusive) const
+	[[nodiscard]] int32 FindLastFrom(bool bValue, IndexType EndIndexInclusive) const
 	{
 		static_assert(!std::is_same_v<IndexType, bool>, "TBitArray::FindLastFrom: unexpected bool passed as the EndIndexInclusive argument");
 		// This range check here ([-1, NumBits)) is because the end index is inclusive and because this is the reverse logic of the FindFrom range ([0, NumBits]) 
@@ -1214,7 +1214,7 @@ public:
 	 *
 	 * @return true if the array contains the specified value, false otherwise.
 	 */
-	FORCEINLINE bool Contains(bool bValue) const
+	[[nodiscard]] FORCEINLINE bool Contains(bool bValue) const
 	{
 		return Find(bValue) != INDEX_NONE;
 	}
@@ -1259,7 +1259,7 @@ public:
 	 * Return the bitwise AND of two bit arrays. The resulting bit array will be sized according to InFlags.
 	 */
 	template <typename AllocatorA, typename AllocatorB>
-	static TBitArray BitwiseAND(const TBitArray<AllocatorA>& A, const TBitArray<AllocatorB>& B, EBitwiseOperatorFlags InFlags)
+	[[nodiscard]] static TBitArray BitwiseAND(const TBitArray<AllocatorA>& A, const TBitArray<AllocatorB>& B, EBitwiseOperatorFlags InFlags)
 	{
 		TBitArray Result;
 		UE::Core::Private::BitwiseBinaryOperatorImpl(A, B, Result, InFlags, [](uint32 InA, uint32 InB) { return InA & InB; });
@@ -1290,7 +1290,7 @@ public:
 	 * Return the bitwise OR of two bit arrays. The resulting bit array will be sized according to InFlags.
 	 */
 	template <typename AllocatorA, typename AllocatorB>
-	static TBitArray BitwiseOR(const TBitArray<AllocatorA>& A, const TBitArray<AllocatorB>& B, EBitwiseOperatorFlags InFlags)
+	[[nodiscard]] static TBitArray BitwiseOR(const TBitArray<AllocatorA>& A, const TBitArray<AllocatorB>& B, EBitwiseOperatorFlags InFlags)
 	{
 		if constexpr (std::is_same_v<AllocatorA, AllocatorB>)
 		{
@@ -1316,7 +1316,7 @@ public:
 	 * Return the bitwise XOR of two bit arrays. The resulting bit array will be sized according to InFlags.
 	 */
 	template <typename AllocatorA, typename AllocatorB>
-	static TBitArray BitwiseXOR(const TBitArray<AllocatorA>& A, const TBitArray<AllocatorB>& B, EBitwiseOperatorFlags InFlags)
+	[[nodiscard]] static TBitArray BitwiseXOR(const TBitArray<AllocatorA>& A, const TBitArray<AllocatorB>& B, EBitwiseOperatorFlags InFlags)
 	{
 		TBitArray Result;
 		UE::Core::Private::BitwiseBinaryOperatorImpl(A, B, Result, InFlags, [](uint32 InA, uint32 InB) { return InA ^ InB; });
@@ -1347,7 +1347,7 @@ public:
 	/**
 	 * Count the number of set bits in this array  FromIndex <= bit < ToIndex
 	 */
-	int32 CountSetBits(int32 FromIndex = 0, int32 ToIndex = INDEX_NONE) const
+	[[nodiscard]] int32 CountSetBits(int32 FromIndex = 0, int32 ToIndex = INDEX_NONE) const
 	{
 		if (ToIndex == INDEX_NONE)
 		{
@@ -1374,7 +1374,7 @@ public:
 	 * @return true if this array matches Other, including any missing bits, false otherwise
 	 */
 	template <typename OtherAllocator>
-	bool CompareSetBits(const TBitArray<OtherAllocator>& Other, const bool bMissingBitValue) const
+	[[nodiscard]] bool CompareSetBits(const TBitArray<OtherAllocator>& Other, const bool bMissingBitValue) const
 	{
 		const uint32 MissingBitsFill = bMissingBitValue ? ~0u : 0;
 
@@ -1419,7 +1419,7 @@ public:
 	}
 
 	// Accessors.
-	FORCEINLINE bool IsValidIndex(int32 InIndex) const
+	[[nodiscard]] FORCEINLINE bool IsValidIndex(int32 InIndex) const
 	{
 		return InIndex >= 0 && InIndex < NumBits;
 	}
@@ -1430,14 +1430,14 @@ public:
 	 * @returns True if the bit array is empty.
 	 * @see Num
 	 */
-	bool IsEmpty() const 
+	[[nodiscard]] bool IsEmpty() const 
 	{ 
 		return NumBits == 0; 
 	}
 
-	FORCEINLINE int32 Num() const { return NumBits; }
-	FORCEINLINE int32 Max() const { return MaxBits; }
-	FORCEINLINE FBitReference operator[](int32 Index)
+	[[nodiscard]] FORCEINLINE int32 Num() const { return NumBits; }
+	[[nodiscard]] FORCEINLINE int32 Max() const { return MaxBits; }
+	[[nodiscard]] FORCEINLINE FBitReference operator[](int32 Index)
 	{
 		check(Index>=0 && Index<NumBits);
 		return FBitReference(
@@ -1445,7 +1445,7 @@ public:
 			1 << (Index & (NumBitsPerDWORD - 1))
 			);
 	}
-	FORCEINLINE const FConstBitReference operator[](int32 Index) const
+	[[nodiscard]] FORCEINLINE const FConstBitReference operator[](int32 Index) const
 	{
 		check(Index>=0 && Index<NumBits);
 		return FConstBitReference(
@@ -1453,7 +1453,7 @@ public:
 			1 << (Index & (NumBitsPerDWORD - 1))
 			);
 	}
-	FORCEINLINE FBitReference AccessCorrespondingBit(const FRelativeBitReference& RelativeReference)
+	[[nodiscard]] FORCEINLINE FBitReference AccessCorrespondingBit(const FRelativeBitReference& RelativeReference)
 	{
 		checkSlow(RelativeReference.Mask);
 		checkSlow(RelativeReference.WordIndex >= 0);
@@ -1463,7 +1463,7 @@ public:
 			RelativeReference.Mask
 			);
 	}
-	FORCEINLINE const FConstBitReference AccessCorrespondingBit(const FRelativeBitReference& RelativeReference) const
+	[[nodiscard]] FORCEINLINE const FConstBitReference AccessCorrespondingBit(const FRelativeBitReference& RelativeReference) const
 	{
 		checkSlow(RelativeReference.Mask);
 		checkSlow(RelativeReference.WordIndex >= 0);
@@ -1478,7 +1478,7 @@ public:
 	class FIterator : public FRelativeBitReference
 	{
 	public:
-		FORCEINLINE explicit FIterator(TBitArray<Allocator>& InArray UE_LIFETIMEBOUND,int32 StartIndex = 0)
+		[[nodiscard]] FORCEINLINE explicit FIterator(TBitArray<Allocator>& InArray UE_LIFETIMEBOUND,int32 StartIndex = 0)
 		:	FRelativeBitReference(StartIndex)
 		,	Array(InArray)
 		,	Index(StartIndex)
@@ -1497,25 +1497,25 @@ public:
 			return *this;
 		}
 
-		FORCEINLINE FBitReference operator*() const
+		[[nodiscard]] FORCEINLINE FBitReference operator*() const
 		{
 			return GetValue();
 		}
 
 		/** conversion to "bool" returning true if the iterator is valid. */
-		FORCEINLINE explicit operator bool() const
+		[[nodiscard]] FORCEINLINE explicit operator bool() const
 		{ 
 			return Index < Array.Num(); 
 		}
 
 		/** inverse of the "bool" operator */
-		FORCEINLINE bool operator !() const 
+		[[nodiscard]] FORCEINLINE bool operator !() const
 		{
 			return !(bool)*this;
 		}
 
-		FORCEINLINE FBitReference GetValue() const { return FBitReference(Array.GetData()[this->WordIndex],this->Mask); }
-		FORCEINLINE int32 GetIndex() const { return Index; }
+		[[nodiscard]] FORCEINLINE FBitReference GetValue() const { return FBitReference(Array.GetData()[this->WordIndex],this->Mask); }
+		[[nodiscard]] FORCEINLINE int32 GetIndex() const { return Index; }
 	private:
 		TBitArray<Allocator>& Array;
 		int32 Index;
@@ -1525,14 +1525,14 @@ public:
 	class FReverseIterator : public FRelativeBitReference
 	{
 	public:
-		FORCEINLINE explicit FReverseIterator(TBitArray<Allocator>& InArray UE_LIFETIMEBOUND)
+		[[nodiscard]] FORCEINLINE explicit FReverseIterator(TBitArray<Allocator>& InArray UE_LIFETIMEBOUND)
 			: FRelativeBitReference(InArray.Num() - 1)
 			, Array(InArray)
 			, Index(InArray.Num() - 1)
 		{
 		}
 
-		FORCEINLINE explicit FReverseIterator(TBitArray<Allocator>& InArray UE_LIFETIMEBOUND, int32 StartIndex)
+		[[nodiscard]] FORCEINLINE explicit FReverseIterator(TBitArray<Allocator>& InArray UE_LIFETIMEBOUND, int32 StartIndex)
 			: FRelativeBitReference(-1)
 			, Array(InArray)
 			, Index(-1)
@@ -1552,25 +1552,25 @@ public:
 			return *this;
 		}
 
-		FORCEINLINE FBitReference operator*() const
+		[[nodiscard]] FORCEINLINE FBitReference operator*() const
 		{
 			return GetValue();
 		}
 
 		/** conversion to "bool" returning true if the iterator is valid. */
-		FORCEINLINE explicit operator bool() const
+		[[nodiscard]] FORCEINLINE explicit operator bool() const
 		{
 			return Index >= 0;
 		}
 
 		/** inverse of the "bool" operator */
-		FORCEINLINE bool operator !() const
+		[[nodiscard]] FORCEINLINE bool operator !() const
 		{
 			return !(bool)*this;
 		}
 
-		FORCEINLINE FBitReference GetValue() const { return FBitReference(Array.GetData()[this->WordIndex], this->Mask); }
-		FORCEINLINE int32 GetIndex() const { return Index; }
+		[[nodiscard]] FORCEINLINE FBitReference GetValue() const { return FBitReference(Array.GetData()[this->WordIndex], this->Mask); }
+		[[nodiscard]] FORCEINLINE int32 GetIndex() const { return Index; }
 	private:
 		TBitArray<Allocator>& Array;
 		int32 Index;
@@ -1580,7 +1580,7 @@ public:
 	class FConstIterator : public FRelativeBitReference
 	{
 	public:
-		FORCEINLINE explicit FConstIterator(const TBitArray<Allocator>& InArray UE_LIFETIMEBOUND,int32 StartIndex = 0)
+		[[nodiscard]] FORCEINLINE explicit FConstIterator(const TBitArray<Allocator>& InArray UE_LIFETIMEBOUND,int32 StartIndex = 0)
 		:	FRelativeBitReference(StartIndex)
 		,	Array(InArray)
 		,	Index(StartIndex)
@@ -1599,24 +1599,24 @@ public:
 			return *this;
 		}
 
-		FORCEINLINE FConstBitReference operator*() const
+		[[nodiscard]] FORCEINLINE FConstBitReference operator*() const
 		{
 			return GetValue();
 		}
 
 		/** conversion to "bool" returning true if the iterator is valid. */
-		FORCEINLINE explicit operator bool() const
-		{ 
+		[[nodiscard]] FORCEINLINE explicit operator bool() const
+		{
 			return Index < Array.Num(); 
 		}
 		/** inverse of the "bool" operator */
-		FORCEINLINE bool operator !() const 
+		[[nodiscard]] FORCEINLINE bool operator !() const 
 		{
 			return !(bool)*this;
 		}
 
-		FORCEINLINE FConstBitReference GetValue() const { return FConstBitReference(Array.GetData()[this->WordIndex],this->Mask); }
-		FORCEINLINE int32 GetIndex() const { return Index; }
+		[[nodiscard]] FORCEINLINE FConstBitReference GetValue() const { return FConstBitReference(Array.GetData()[this->WordIndex],this->Mask); }
+		[[nodiscard]] FORCEINLINE int32 GetIndex() const { return Index; }
 	private:
 		const TBitArray<Allocator>& Array;
 		int32 Index;
@@ -1626,13 +1626,13 @@ public:
 	class FConstReverseIterator : public FRelativeBitReference
 	{
 	public:
-		FORCEINLINE explicit FConstReverseIterator(const TBitArray<Allocator>& InArray UE_LIFETIMEBOUND)
+		[[nodiscard]] FORCEINLINE explicit FConstReverseIterator(const TBitArray<Allocator>& InArray UE_LIFETIMEBOUND)
 			:	FRelativeBitReference(InArray.Num() - 1)
 			,	Array(InArray)
 			,	Index(InArray.Num() - 1)
 		{
 		}
-		FORCEINLINE explicit FConstReverseIterator(const TBitArray<Allocator>& InArray UE_LIFETIMEBOUND, int32 StartIndex)
+		[[nodiscard]] FORCEINLINE explicit FConstReverseIterator(const TBitArray<Allocator>& InArray UE_LIFETIMEBOUND, int32 StartIndex)
 			: FRelativeBitReference(-1)
 			, Array(InArray)
 			, Index(-1)
@@ -1657,29 +1657,29 @@ public:
 		}
 
 		/** conversion to "bool" returning true if the iterator is valid. */
-		FORCEINLINE explicit operator bool() const
-		{ 
+		[[nodiscard]] FORCEINLINE explicit operator bool() const
+		{
 			return Index >= 0; 
 		}
 		/** inverse of the "bool" operator */
-		FORCEINLINE bool operator !() const 
+		[[nodiscard]] FORCEINLINE bool operator !() const 
 		{
 			return !(bool)*this;
 		}
 
-		FORCEINLINE FConstBitReference GetValue() const { return FConstBitReference(Array.GetData()[this->WordIndex],this->Mask); }
-		FORCEINLINE int32 GetIndex() const { return Index; }
+		[[nodiscard]] FORCEINLINE FConstBitReference GetValue() const { return FConstBitReference(Array.GetData()[this->WordIndex],this->Mask); }
+		[[nodiscard]] FORCEINLINE int32 GetIndex() const { return Index; }
 	private:
 		const TBitArray<Allocator>& Array;
 		int32 Index;
 	};
 
-	FORCEINLINE const uint32* GetData() const
+	[[nodiscard]] FORCEINLINE const uint32* GetData() const
 	{
 		return (uint32*)AllocatorInstance.GetAllocation();
 	}
 
-	FORCEINLINE uint32* GetData()
+	[[nodiscard]] FORCEINLINE uint32* GetData()
 	{
 		return (uint32*)AllocatorInstance.GetAllocation();
 	}
@@ -1688,17 +1688,17 @@ private:
 	template<typename WordType>
 	struct TWordIteratorBase
 	{
-		explicit operator bool() const
+		[[nodiscard]] explicit operator bool() const
 		{
 			return CurrentIndex < NumWords;
 		}
 
-		int32 GetIndex() const
+		[[nodiscard]] int32 GetIndex() const
 		{
 			return CurrentIndex;
 		}
 
-		uint32 GetWord() const
+		[[nodiscard]] uint32 GetWord() const
 		{
 			checkSlow(CurrentIndex < NumWords);
 
@@ -1736,7 +1736,7 @@ private:
 
 	protected:
 
-		explicit TWordIteratorBase(WordType* InData, int32 InStartBitIndex, int32 InEndBitIndex)
+		[[nodiscard]] explicit TWordIteratorBase(WordType* InData, int32 InStartBitIndex, int32 InEndBitIndex)
 			: Data(InData)
 			, CurrentIndex(InStartBitIndex / NumBitsPerDWORD)
 			, NumWords(FMath::DivideAndRoundUp(InEndBitIndex, NumBitsPerDWORD))
@@ -1770,11 +1770,12 @@ private:
 public:
 	struct FConstWordIterator : TWordIteratorBase<const uint32>
 	{
-		explicit FConstWordIterator(const TBitArray<Allocator>& InArray UE_LIFETIMEBOUND)
+		[[nodiscard]] explicit FConstWordIterator(const TBitArray<Allocator>& InArray UE_LIFETIMEBOUND)
 			: TWordIteratorBase<const uint32>(InArray.GetData(), 0, InArray.Num())
-		{}
+		{
+		}
 
-		explicit FConstWordIterator(const TBitArray<Allocator>& InArray UE_LIFETIMEBOUND, int32 InStartBitIndex, int32 InEndBitIndex)
+		[[nodiscard]] explicit FConstWordIterator(const TBitArray<Allocator>& InArray UE_LIFETIMEBOUND, int32 InStartBitIndex, int32 InEndBitIndex)
 			: TWordIteratorBase<const uint32>(InArray.GetData(), InStartBitIndex, InEndBitIndex)
 		{
 			checkSlow(InStartBitIndex <= InEndBitIndex && InStartBitIndex <= InArray.Num() && InEndBitIndex <= InArray.Num());
@@ -1785,9 +1786,10 @@ public:
 
 	struct FWordIterator : TWordIteratorBase<uint32>
 	{
-		explicit FWordIterator(TBitArray<Allocator>& InArray UE_LIFETIMEBOUND)
+		[[nodiscard]] explicit FWordIterator(TBitArray<Allocator>& InArray UE_LIFETIMEBOUND)
 			: TWordIteratorBase<uint32>(InArray.GetData(), 0, InArray.Num())
-		{}
+		{
+		}
 
 		void SetWord(uint32 InWord)
 		{
@@ -1806,15 +1808,15 @@ public:
 
 	/** Enables range-based for loops, DO NOT USE DIRECTLY. */
 
-	FORCEINLINE FIterator		begin()			{ return FIterator(*this); }
-	FORCEINLINE FConstIterator	begin() const	{ return FConstIterator(*this); }
-	FORCEINLINE FIterator		end()			{ return FIterator(*this, NumBits); }
-	FORCEINLINE FConstIterator	end() const		{ return FConstIterator(*this, NumBits); }
+	[[nodiscard]] FORCEINLINE FIterator      begin()       { return FIterator(*this); }
+	[[nodiscard]] FORCEINLINE FConstIterator begin() const { return FConstIterator(*this); }
+	[[nodiscard]] FORCEINLINE FIterator      end()         { return FIterator(*this, NumBits); }
+	[[nodiscard]] FORCEINLINE FConstIterator end()   const { return FConstIterator(*this, NumBits); }
 
-	FORCEINLINE FReverseIterator		rbegin() { return FReverseIterator(*this); }
-	FORCEINLINE FConstReverseIterator	rbegin() const { return FConstReverseIterator(*this); }
-	FORCEINLINE FReverseIterator		rend() { return FReverseIterator(*this, 0); }
-	FORCEINLINE FConstReverseIterator	rend() const { return FConstReverseIterator(*this, 0); }
+	[[nodiscard]] FORCEINLINE FReverseIterator      rbegin()       { return FReverseIterator(*this); }
+	[[nodiscard]] FORCEINLINE FConstReverseIterator rbegin() const { return FConstReverseIterator(*this); }
+	[[nodiscard]] FORCEINLINE FReverseIterator      rend()         { return FReverseIterator(*this, 0); }
+	[[nodiscard]] FORCEINLINE FConstReverseIterator rend()   const { return FConstReverseIterator(*this, 0); }
 
 private:
 	AllocatorType AllocatorInstance;
@@ -1895,7 +1897,7 @@ namespace Freeze
 DECLARE_TEMPLATE_INTRINSIC_TYPE_LAYOUT(template<typename Allocator>, TBitArray<Allocator>);
 
 template<typename Allocator>
-FORCEINLINE uint32 GetTypeHash(const TBitArray<Allocator>& BitArray)
+[[nodiscard]] FORCEINLINE uint32 GetTypeHash(const TBitArray<Allocator>& BitArray)
 {
 	uint32 NumWords = FBitSet::CalculateNumWords(BitArray.Num());
 	uint32 Hash = NumWords;
@@ -1914,7 +1916,7 @@ class TConstSetBitIterator : public FRelativeBitReference
 {
 public:
 
-	explicit TConstSetBitIterator(const TBitArray<Allocator>& InArray UE_LIFETIMEBOUND)
+	[[nodiscard]] explicit TConstSetBitIterator(const TBitArray<Allocator>& InArray UE_LIFETIMEBOUND)
 		: FRelativeBitReference(0)
 		, Array                (InArray)
 		, UnvisitedBitMask     (~0U)
@@ -1927,7 +1929,7 @@ public:
 		}
 	}
 
-	explicit TConstSetBitIterator(const TBitArray<Allocator>& InArray UE_LIFETIMEBOUND, int32 StartIndex)
+	[[nodiscard]] explicit TConstSetBitIterator(const TBitArray<Allocator>& InArray UE_LIFETIMEBOUND, int32 StartIndex)
 		: FRelativeBitReference(StartIndex)
 		, Array                (InArray)
 		, UnvisitedBitMask     ((~0U) << (StartIndex & (NumBitsPerDWORD - 1)))
@@ -1953,32 +1955,32 @@ public:
 		return *this;
 	}
 
-	FORCEINLINE bool operator==(const TConstSetBitIterator& Rhs) const
+	[[nodiscard]] FORCEINLINE bool operator==(const TConstSetBitIterator& Rhs) const
 	{
 		// We only need to compare the bit index and the array... all the rest of the state is unobservable.
 		return CurrentBitIndex == Rhs.CurrentBitIndex && &Array == &Rhs.Array;
 	}
 
 #if !PLATFORM_COMPILER_HAS_GENERATED_COMPARISON_OPERATORS
-	FORCEINLINE bool operator!=(const TConstSetBitIterator& Rhs) const
+	[[nodiscard]] FORCEINLINE bool operator!=(const TConstSetBitIterator& Rhs) const
 	{ 
 		return !(*this == Rhs);
 	}
 #endif
 
 	/** conversion to "bool" returning true if the iterator is valid. */
-	FORCEINLINE explicit operator bool() const
+	[[nodiscard]] FORCEINLINE explicit operator bool() const
 	{ 
 		return CurrentBitIndex < Array.Num(); 
 	}
 	/** inverse of the "bool" operator */
-	FORCEINLINE bool operator !() const 
+	[[nodiscard]] FORCEINLINE bool operator !() const
 	{
 		return !(bool)*this;
 	}
 
 	/** Index accessor. */
-	FORCEINLINE int32 GetIndex() const
+	[[nodiscard]] FORCEINLINE int32 GetIndex() const
 	{
 		return CurrentBitIndex;
 	}
@@ -2043,7 +2045,7 @@ class TConstDualSetBitIterator : public FRelativeBitReference
 public:
 
 	/** Constructor. */
-	FORCEINLINE TConstDualSetBitIterator(
+	[[nodiscard]] FORCEINLINE TConstDualSetBitIterator(
 		const TBitArray<Allocator>& InArrayA,
 		const TBitArray<OtherAllocator>& InArrayB,
 		int32 StartIndex = 0
@@ -2076,18 +2078,18 @@ public:
 	}
 
 	/** conversion to "bool" returning true if the iterator is valid. */
-	FORCEINLINE explicit operator bool() const
+	[[nodiscard]] FORCEINLINE explicit operator bool() const
 	{ 
 		return CurrentBitIndex < ArrayA.Num(); 
 	}
 	/** inverse of the "bool" operator */
-	FORCEINLINE bool operator !() const 
+	[[nodiscard]] FORCEINLINE bool operator !() const
 	{
 		return !(bool)*this;
 	}
 
 	/** Index accessor. */
-	FORCEINLINE int32 GetIndex() const
+	[[nodiscard]] FORCEINLINE int32 GetIndex() const
 	{
 		return CurrentBitIndex;
 	}
@@ -2192,24 +2194,24 @@ public:
 	 * @param Value - The value to initial the bits to.
 	 * @param InNumBits - The initial number of bits in the array.
 	 */
-	TScriptBitArray()
+	[[nodiscard]] TScriptBitArray()
 		: NumBits(0)
 		, MaxBits(0)
 	{
 	}
 
-	bool IsValidIndex(int32 Index) const
+	[[nodiscard]] bool IsValidIndex(int32 Index) const
 	{
 		return Index >= 0 && Index < NumBits;
 	}
 
-	FBitReference operator[](int32 Index)
+	[[nodiscard]] FBitReference operator[](int32 Index)
 	{
 		check(IsValidIndex(Index));
 		return FBitReference(GetData()[Index / NumBitsPerDWORD], 1 << (Index & (NumBitsPerDWORD - 1)));
 	}
 
-	FConstBitReference operator[](int32 Index) const
+	[[nodiscard]] FConstBitReference operator[](int32 Index) const
 	{
 		check(IsValidIndex(Index));
 		return FConstBitReference(GetData()[Index / NumBitsPerDWORD], 1 << (Index & (NumBitsPerDWORD - 1)));
@@ -2282,12 +2284,12 @@ private:
 		static_assert(STRUCT_OFFSET(ScriptType, MaxBits)           == STRUCT_OFFSET(RealType, MaxBits),           "TScriptBitArray's MaxBits member offset does not match TBitArray's");
 	}
 
-	FORCEINLINE uint32* GetData()
+	[[nodiscard]] FORCEINLINE uint32* GetData()
 	{
 		return (uint32*)AllocatorInstance.GetAllocation();
 	}
 
-	FORCEINLINE const uint32* GetData() const
+	[[nodiscard]] FORCEINLINE const uint32* GetData() const
 	{
 		return (const uint32*)AllocatorInstance.GetAllocation();
 	}
@@ -2330,7 +2332,7 @@ private:
 public:
 	// These should really be private, because they shouldn't be called, but there's a bunch of code
 	// that needs to be fixed first.
-	TScriptBitArray(const TScriptBitArray&) { check(false); }
+	[[nodiscard]] TScriptBitArray(const TScriptBitArray&) { check(false); }
 	void operator=(const TScriptBitArray&) { check(false); }
 };
 

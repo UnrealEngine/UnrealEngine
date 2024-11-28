@@ -34,22 +34,22 @@ public:
 	using ElementType = typename BaseType::ElementType;
 	using SizeType = typename BaseType::SizeType;
 
-	TIteratorAdapter() = default;
+	[[nodiscard]] TIteratorAdapter() = default;
 
 	/**
 	 * Perfect forwarding constructor to the iterator class.
 	 */
 	template < typename... Args>
-	TIteratorAdapter(EInPlace, Args&&... InArgs) : BaseType(Forward<Args>(InArgs)...)
+	[[nodiscard]] TIteratorAdapter(EInPlace, Args&&... InArgs) : BaseType(Forward<Args>(InArgs)...)
 	{
 	}
 
-	ElementType& operator*() const
+	[[nodiscard]] ElementType& operator*() const
 	{
 		return this->Dereference();
 	}
 
-	ElementType* operator->() const
+	[[nodiscard]] ElementType* operator->() const
 	{
 		return &this->Dereference();
 	}
@@ -114,12 +114,12 @@ protected:
 	friend class TIteratorAdapter;
 
 public:
-	bool operator==(const TIteratorAdapter& Right) const
+	[[nodiscard]] bool operator==(const TIteratorAdapter& Right) const
 	{
 		return Equals(Right);
 	}
 
-	bool operator!=(const TIteratorAdapter& Right) const
+	[[nodiscard]] bool operator!=(const TIteratorAdapter& Right) const
 	{
 		return !Equals(Right);
 	}

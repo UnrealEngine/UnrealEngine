@@ -24,7 +24,7 @@ public:
 	 *
 	 * @param Capacity The number of elements that the buffer can store (will be rounded up to the next power of 2).
 	 */
-	explicit TCircularBuffer(uint32 Capacity)
+	[[nodiscard]] explicit TCircularBuffer(uint32 Capacity)
 	{
 		checkSlow(Capacity > 0);
 		checkSlow(Capacity <= 0xffffffffU);
@@ -39,7 +39,7 @@ public:
 	 * @param Capacity The number of elements that the buffer can store (will be rounded up to the next power of 2).
 	 * @param InitialValue The initial value for the buffer's elements.
 	 */
-	TCircularBuffer(uint32 Capacity, const ElementType& InitialValue)
+	[[nodiscard]] TCircularBuffer(uint32 Capacity, const ElementType& InitialValue)
 	{
 		checkSlow(Capacity <= 0xffffffffU);
 
@@ -54,7 +54,7 @@ public:
 	 *
 	 * @param Index The index of the element to return.
 	 */
-	FORCEINLINE ElementType& operator[](uint32 Index)
+	[[nodiscard]] FORCEINLINE ElementType& operator[](uint32 Index)
 	{
 		return Elements[Index & IndexMask];
 	}
@@ -64,7 +64,7 @@ public:
 	 *
 	 * @param Index The index of the element to return.
 	 */
-	FORCEINLINE const ElementType& operator[](uint32 Index) const
+	[[nodiscard]] FORCEINLINE const ElementType& operator[](uint32 Index) const
 	{
 		return Elements[Index & IndexMask];
 	}
@@ -76,7 +76,7 @@ public:
 	 *
 	 * @return Buffer capacity.
 	 */
-	FORCEINLINE uint32 Capacity() const
+	[[nodiscard]] FORCEINLINE uint32 Capacity() const
 	{
 		return Elements.Num();
 	}
@@ -87,7 +87,7 @@ public:
 	 * @param CurrentIndex The current index.
 	 * @return The next index.
 	 */
-	FORCEINLINE uint32 GetNextIndex(uint32 CurrentIndex) const
+	[[nodiscard]] FORCEINLINE uint32 GetNextIndex(uint32 CurrentIndex) const
 	{
 		return ((CurrentIndex + 1) & IndexMask);
 	}
@@ -98,7 +98,7 @@ public:
 	 * @param CurrentIndex The current index.
 	 * @return The previous index.
 	 */
-	FORCEINLINE uint32 GetPreviousIndex(uint32 CurrentIndex) const
+	[[nodiscard]] FORCEINLINE uint32 GetPreviousIndex(uint32 CurrentIndex) const
 	{
 		return ((CurrentIndex - 1) & IndexMask);
 	}

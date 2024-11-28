@@ -18,7 +18,7 @@ class TClosableMpscQueue final
 public:
 	UE_NONCOPYABLE(TClosableMpscQueue);
 
-	TClosableMpscQueue() = default;
+	[[nodiscard]] TClosableMpscQueue() = default;
 
 	~TClosableMpscQueue()
 	{
@@ -88,7 +88,7 @@ public:
 		return Head_Local != nullptr;
 	}
 
-	bool IsClosed() const
+	[[nodiscard]] bool IsClosed() const
 	{
 		return Head.load(std::memory_order_relaxed) == nullptr;
 	}

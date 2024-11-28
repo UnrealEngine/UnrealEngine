@@ -27,21 +27,21 @@ public:
 	typedef TArray<T> Super;
 
 	// Constructors.
-	explicit TTransArray( UObject* InOwner )
+	[[nodiscard]] explicit TTransArray( UObject* InOwner )
 	:	Owner( InOwner )
 	{
 		checkSlow(Owner);
 	}
 
-	TTransArray( UObject* InOwner, const Super& Other )
+	[[nodiscard]] TTransArray( UObject* InOwner, const Super& Other )
 	:	Super( Other )
 	,	Owner( InOwner )
 	{
 		checkSlow(Owner);
 	}
 
-	TTransArray(TTransArray&&) = default;
-	TTransArray(const TTransArray&) = default;
+	[[nodiscard]] TTransArray(TTransArray&&) = default;
+	[[nodiscard]] TTransArray(const TTransArray&) = default;
 	TTransArray& operator=(TTransArray&&) = default;
 	TTransArray& operator=(const TTransArray&) = default;
 
@@ -136,7 +136,7 @@ public:
 	}
 
 	// TTransArray interface.
-	UObject* GetOwner() const
+	[[nodiscard]] UObject* GetOwner() const
 	{
 		return Owner;
 	}

@@ -10,7 +10,7 @@ struct TLinkedListBuilderNextLink
 {
 	using ElementType = InElementType;
 
-	FORCEINLINE static ElementType** GetNextPtr(ElementType& Element)
+	[[nodiscard]] FORCEINLINE static ElementType** GetNextPtr(ElementType& Element)
 	{
 		return &(Element.Next);
 	}
@@ -21,7 +21,7 @@ struct TLinkedListBuilderNextLinkMemberVar
 {
 	using ElementType = InElementType;
 
-	FORCEINLINE static ElementType** GetNextPtr(ElementType& Element)
+	[[nodiscard]] FORCEINLINE static ElementType** GetNextPtr(ElementType& Element)
 	{
 		return &(Element.*NextLink);
 	}
@@ -51,7 +51,7 @@ private:
 	}
 public:
 
-	explicit TLinkedListBuilder(ElementType** ListStartPtr) :
+	[[nodiscard]] explicit TLinkedListBuilder(ElementType** ListStartPtr) :
 		StartPtr(ListStartPtr),
 		EndPtr(ListStartPtr)
 	{
@@ -127,23 +127,23 @@ public:
 		return false;
 	}
 
-	FORCEINLINE ElementType* GetNext(ElementType& Element) const
+	[[nodiscard]] FORCEINLINE ElementType* GetNext(ElementType& Element) const
 	{
 		return GetNextRef(Element);
 	}
 
-	FORCEINLINE ElementType* GetListStart() const
+	[[nodiscard]] FORCEINLINE ElementType* GetListStart() const
 	{
 		return *StartPtr;
 	}
 
-	FORCEINLINE ElementType* GetListEnd() const
+	[[nodiscard]] FORCEINLINE ElementType* GetListEnd() const
 	{
 		return *EndPtr;
 	}
 
 private:
-	FORCEINLINE ElementType*& GetNextRef(ElementType& Element) const
+	[[nodiscard]] FORCEINLINE ElementType*& GetNextRef(ElementType& Element) const
 	{
 		return *LinkAccessor::GetNextPtr(Element);
 	}

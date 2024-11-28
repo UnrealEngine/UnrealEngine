@@ -18,7 +18,7 @@ public:
 		CurrentState.Empty(50 * 1024);
 	}
 
-	FString GetResultString()
+	[[nodiscard]] FString GetResultString()
 	{
 		// internal error more %s than %s in MaterialTemplate.usf
 		check(!ProcessUntilPercentS());

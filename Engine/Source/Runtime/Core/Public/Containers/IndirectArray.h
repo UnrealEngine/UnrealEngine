@@ -23,14 +23,15 @@ public:
 	typedef TArray<void*, Allocator> InternalArrayType;
 
 	/** Default constructors. */
-	TIndirectArray() = default;
-	TIndirectArray(TIndirectArray&&) = default;
+	[[nodiscard]] TIndirectArray() = default;
+	[[nodiscard]] TIndirectArray(TIndirectArray&&) = default;
+
 	/**
 	 * Copy constructor.
 	 *
 	 * @param Other Other array to copy from.
 	 */
-	TIndirectArray(const TIndirectArray& Other)
+	[[nodiscard]] TIndirectArray(const TIndirectArray& Other)
 	{
 		for (auto& Item : Other)
 		{
@@ -80,7 +81,7 @@ public:
 	 * @returns True if the array is empty.
 	 * @see Num
 	 */
-	bool IsEmpty() const
+	[[nodiscard]] bool IsEmpty() const
 	{
 		return Array.IsEmpty();
 	}
@@ -90,7 +91,7 @@ public:
 	 *
 	 * @returns Number of elements in array.
 	 */
-	FORCEINLINE int32 Num() const
+	[[nodiscard]] FORCEINLINE int32 Num() const
 	{
 		return Array.Num();
 	}
@@ -100,7 +101,7 @@ public:
 	 *
 	 * @returns Pointer to first array entry or nullptr if this->ArrayMax == 0.
 	 */
-	FORCEINLINE T** GetData()
+	[[nodiscard]] FORCEINLINE T** GetData()
 	{
 		return (T**)Array.GetData();
 	}
@@ -110,7 +111,7 @@ public:
 	 *
 	 * @returns Pointer to first array entry or nullptr if this->ArrayMax == 0.
 	 */
-	FORCEINLINE const T** GetData() const
+	[[nodiscard]] FORCEINLINE const T** GetData() const
 	{
 		return (const T**)Array.GetData();
 	}
@@ -120,7 +121,7 @@ public:
 	 *
 	 * @returns Size in bytes of array type.
 	 */
-	static constexpr uint32 GetTypeSize()
+	[[nodiscard]] static constexpr uint32 GetTypeSize()
 	{
 		return sizeof(T*);
 	}
@@ -131,7 +132,7 @@ public:
 	 * @param Index Position of element to return.
 	 * @returns Reference to element in array at given position.
 	 */
-	FORCEINLINE T& operator[](int32 Index)
+	[[nodiscard]] FORCEINLINE T& operator[](int32 Index)
 	{
 		return *(T*)Array[Index];
 	}
@@ -144,7 +145,7 @@ public:
 	 * @param Index Position of element to return.
 	 * @returns Reference to element in array at given position.
 	 */
-	FORCEINLINE const T& operator[](int32 Index) const
+	[[nodiscard]] FORCEINLINE const T& operator[](int32 Index) const
 	{
 		return *(T*)Array[Index];
 	}
@@ -155,7 +156,7 @@ public:
 	 * @param IndexFromTheEnd (Optional) Index from the end of array (default = 0).
 	 * @returns Reference to n-th last element from the array.
 	 */
-	FORCEINLINE ElementType& Last(int32 IndexFromTheEnd = 0)
+	[[nodiscard]] FORCEINLINE ElementType& Last(int32 IndexFromTheEnd = 0)
 	{
 		return *(T*)Array.Last(IndexFromTheEnd);
 	}
@@ -168,7 +169,7 @@ public:
 	 * @param IndexFromTheEnd (Optional) Index from the end of array (default = 0).
 	 * @returns Reference to n-th last element from the array.
 	 */
-	FORCEINLINE const ElementType& Last(int32 IndexFromTheEnd = 0) const
+	[[nodiscard]] FORCEINLINE const ElementType& Last(int32 IndexFromTheEnd = 0) const
 	{
 		return *(T*)Array.Last(IndexFromTheEnd);
 	}
@@ -404,7 +405,7 @@ public:
 	 * @param Index Index to test.
 	 * @returns True if index is valid. False otherwise.
 	 */
-	FORCEINLINE bool IsValidIndex(int32 Index) const
+	[[nodiscard]] FORCEINLINE bool IsValidIndex(int32 Index) const
 	{
 		return Array.IsValidIndex(Index);
 	}
@@ -414,7 +415,7 @@ public:
 	 *
 	 * @returns Number of bytes allocated by this container.
 	 */
-	SIZE_T GetAllocatedSize() const
+	[[nodiscard]] SIZE_T GetAllocatedSize() const
 	{
 		return Array.Max() * sizeof(T*) + Array.Num() * sizeof(T);
 	}
@@ -428,7 +429,7 @@ public:
 	 *
 	 * @returns The iterator.
 	 */
-	TIterator CreateIterator()
+	[[nodiscard]] TIterator CreateIterator()
 	{
 		return TIterator(*this);
 	}
@@ -438,7 +439,7 @@ public:
 	 *
 	 * @returns The const iterator.
 	 */
-	TConstIterator CreateConstIterator() const
+	[[nodiscard]] TConstIterator CreateConstIterator() const
 	{
 		return TConstIterator(*this);
 	}
@@ -463,10 +464,10 @@ public:
 	 * DO NOT USE DIRECTLY
 	 * STL-like iterators to enable range-based for loop support.
 	 */
-	FORCEINLINE TDereferencingIterator<      ElementType, typename InternalArrayType::RangedForIteratorType     > begin()       { return TDereferencingIterator<      ElementType, typename InternalArrayType::RangedForIteratorType     >(Array.begin()); }
-	FORCEINLINE TDereferencingIterator<const ElementType, typename InternalArrayType::RangedForConstIteratorType> begin() const { return TDereferencingIterator<const ElementType, typename InternalArrayType::RangedForConstIteratorType>(Array.begin()); }
-	FORCEINLINE TDereferencingIterator<      ElementType, typename InternalArrayType::RangedForIteratorType     > end  ()       { return TDereferencingIterator<      ElementType, typename InternalArrayType::RangedForIteratorType     >(Array.end()); }
-	FORCEINLINE TDereferencingIterator<const ElementType, typename InternalArrayType::RangedForConstIteratorType> end  () const { return TDereferencingIterator<const ElementType, typename InternalArrayType::RangedForConstIteratorType>(Array.end()); }
+	[[nodiscard]] FORCEINLINE TDereferencingIterator<      ElementType, typename InternalArrayType::RangedForIteratorType     > begin()       { return TDereferencingIterator<      ElementType, typename InternalArrayType::RangedForIteratorType     >(Array.begin()); }
+	[[nodiscard]] FORCEINLINE TDereferencingIterator<const ElementType, typename InternalArrayType::RangedForConstIteratorType> begin() const { return TDereferencingIterator<const ElementType, typename InternalArrayType::RangedForConstIteratorType>(Array.begin()); }
+	[[nodiscard]] FORCEINLINE TDereferencingIterator<      ElementType, typename InternalArrayType::RangedForIteratorType     > end  ()       { return TDereferencingIterator<      ElementType, typename InternalArrayType::RangedForIteratorType     >(Array.end()); }
+	[[nodiscard]] FORCEINLINE TDereferencingIterator<const ElementType, typename InternalArrayType::RangedForConstIteratorType> end  () const { return TDereferencingIterator<const ElementType, typename InternalArrayType::RangedForConstIteratorType>(Array.end()); }
 
 private:
 

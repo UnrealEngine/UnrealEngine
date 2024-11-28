@@ -21,7 +21,7 @@ public:
 
 	UE_NONCOPYABLE(TMpscQueue);
 
-	TMpscQueue()
+	[[nodiscard]] TMpscQueue()
 	{
 		FNode* Sentinel = ::new(AllocatorType::Malloc(sizeof(FNode), alignof(FNode))) FNode;
 		Head.store(Sentinel, std::memory_order_relaxed);
@@ -89,7 +89,7 @@ public:
 	// as there can be only one consumer, a consumer can safely "peek" the tail of the queue.
 	// returns a pointer to the tail if the queue is not empty, nullptr otherwise
 	// there's no overload with TOptional as it doesn't support references
-	ElementType* Peek() const
+	[[nodiscard]] ElementType* Peek() const
 	{
 		FNode* Next = Tail->Next.load(std::memory_order_acquire);
 
@@ -101,7 +101,7 @@ public:
 		return (ElementType*)&Next->Value;
 	}
 
-	bool IsEmpty() const
+	[[nodiscard]] bool IsEmpty() const
 	{
 		return Tail->Next.load(std::memory_order_acquire) == nullptr;
 	}

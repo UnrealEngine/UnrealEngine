@@ -31,7 +31,7 @@ public:
 	std::conditional_t<std::is_rvalue_reference_v<ValueInitType>, ValueInitType&, ValueInitType> Value;
 
 	/** Initialization constructor. */
-	FORCEINLINE TPairInitializer(KeyInitType InKey, ValueInitType InValue)
+	[[nodiscard]] FORCEINLINE TPairInitializer(KeyInitType InKey, ValueInitType InValue)
 		: Key(InKey)
 		, Value(InValue)
 	{
@@ -39,14 +39,14 @@ public:
 
 	/** Implicit conversion to pair initializer. */
 	template <typename KeyType, typename ValueType>
-	FORCEINLINE TPairInitializer(const TPair<KeyType, ValueType>& Pair)
+	[[nodiscard]] FORCEINLINE TPairInitializer(const TPair<KeyType, ValueType>& Pair)
 		: Key(Pair.Key)
 		, Value(Pair.Value)
 	{
 	}
 
 	template <typename KeyType, typename ValueType>
-	operator TPair<KeyType, ValueType>() const
+	[[nodiscard]] operator TPair<KeyType, ValueType>() const
 	{
 		return TPair<KeyType, ValueType>(StaticCast<KeyInitType>(Key), StaticCast<ValueInitType>(Value));
 	}
@@ -61,13 +61,13 @@ public:
 	std::conditional_t<std::is_rvalue_reference_v<KeyInitType>, KeyInitType&, KeyInitType> Key;
 
 	/** Initialization constructor. */
-	FORCEINLINE explicit TKeyInitializer(KeyInitType InKey)
+	[[nodiscard]] FORCEINLINE explicit TKeyInitializer(KeyInitType InKey)
 		: Key(InKey)
 	{
 	}
 
 	template <typename KeyType, typename ValueType>
-	operator TPair<KeyType, ValueType>() const
+	[[nodiscard]] operator TPair<KeyType, ValueType>() const
 	{
 		return TPair<KeyType, ValueType>(StaticCast<KeyInitType>(Key), ValueType());
 	}
@@ -80,29 +80,29 @@ struct TDefaultMapKeyFuncs : BaseKeyFuncs<TPair<KeyType, ValueType>, KeyType, bI
 	typedef typename TTypeTraits<KeyType>::ConstPointerType KeyInitType;
 	typedef const TPairInitializer<typename TTypeTraits<KeyType>::ConstInitType, typename TTypeTraits<ValueType>::ConstInitType>& ElementInitType;
 
-	static FORCEINLINE KeyInitType GetSetKey(ElementInitType Element)
+	[[nodiscard]] static FORCEINLINE KeyInitType GetSetKey(ElementInitType Element)
 	{
 		return Element.Key;
 	}
 
-	static FORCEINLINE bool Matches(KeyInitType A, KeyInitType B)
+	[[nodiscard]] static FORCEINLINE bool Matches(KeyInitType A, KeyInitType B)
 	{
 		return A == B;
 	}
 
 	template<typename ComparableKey>
-	static FORCEINLINE bool Matches(KeyInitType A, ComparableKey B)
+	[[nodiscard]] static FORCEINLINE bool Matches(KeyInitType A, ComparableKey B)
 	{
 		return A == B;
 	}
 
-	static FORCEINLINE uint32 GetKeyHash(KeyInitType Key)
+	[[nodiscard]] static FORCEINLINE uint32 GetKeyHash(KeyInitType Key)
 	{
 		return GetTypeHash(Key);
 	}
 
 	template<typename ComparableKey>
-	static FORCEINLINE uint32 GetKeyHash(ComparableKey Key)
+	[[nodiscard]] static FORCEINLINE uint32 GetKeyHash(ComparableKey Key)
 	{
 		return GetTypeHash(Key);
 	}
@@ -143,23 +143,25 @@ public:
 	typedef TPair<KeyType, ValueType> ElementType;
 
 protected:
-	TMapBase() = default;
-	TMapBase(TMapBase&&) = default;
-	TMapBase(const TMapBase&) = default;
+	[[nodiscard]] TMapBase() = default;
+	[[nodiscard]] TMapBase(TMapBase&&) = default;
+	[[nodiscard]] TMapBase(const TMapBase&) = default;
 	TMapBase& operator=(TMapBase&&) = default;
 	TMapBase& operator=(const TMapBase&) = default;
 
 	/** Constructor for moving elements from a TMap with a different SetAllocator */
 	template<typename OtherSetAllocator>
-	TMapBase(TMapBase<KeyType, ValueType, OtherSetAllocator, KeyFuncs>&& Other)
+	[[nodiscard]] TMapBase(TMapBase<KeyType, ValueType, OtherSetAllocator, KeyFuncs>&& Other)
 		: Pairs(MoveTemp(Other.Pairs))
-	{ }
+	{
+	}
 
 	/** Constructor for copying elements from a TMap with a different SetAllocator */
 	template<typename OtherSetAllocator>
-	TMapBase(const TMapBase<KeyType, ValueType, OtherSetAllocator, KeyFuncs>& Other)
+	[[nodiscard]] TMapBase(const TMapBase<KeyType, ValueType, OtherSetAllocator, KeyFuncs>& Other)
 		: Pairs(Other.Pairs)
-	{ }
+	{
+	}
 
 	/////////////////////////////////////////////////
 	// Start - intrusive TOptional<TMapBase> state //
@@ -167,11 +169,11 @@ protected:
 	constexpr static bool bHasIntrusiveUnsetOptionalState = true;
 	using IntrusiveUnsetOptionalStateType = TMapBase;
 
-	explicit TMapBase(FIntrusiveUnsetOptionalState Tag)
+	[[nodiscard]] explicit TMapBase(FIntrusiveUnsetOptionalState Tag)
 		: Pairs(Tag)
 	{
 	}
-	bool operator==(FIntrusiveUnsetOptionalState Tag) const
+	[[nodiscard]] bool operator==(FIntrusiveUnsetOptionalState Tag) const
 	{
 		return Pairs == Tag;
 	}
@@ -205,7 +207,7 @@ public:
 	 * @param Other The other map to compare against
 	 * @returns True if both this and Other contain the same keys with values that compare ==
 	 */
-	bool OrderIndependentCompareEqual(const TMapBase& Other) const
+	[[nodiscard]] bool OrderIndependentCompareEqual(const TMapBase& Other) const
 	{
 		// first check counts (they should be the same obviously)
 		if (Num() != Other.Num())
@@ -280,13 +282,13 @@ public:
 	 * @returns True if the map is empty.
 	 * @see Num
 	 */
-	bool IsEmpty() const
+	[[nodiscard]] bool IsEmpty() const
 	{
 		return Pairs.IsEmpty();
 	}
 
 	/** @return The number of elements in the map. */
-	FORCEINLINE int32 Num() const
+	[[nodiscard]] FORCEINLINE int32 Num() const
 	{
 		return Pairs.Num();
 	}
@@ -383,7 +385,7 @@ public:
 	 * @return Number of bytes allocated by this container.
 	 * @see CountBytes
 	 */
-	FORCEINLINE SIZE_T GetAllocatedSize() const
+	[[nodiscard]] FORCEINLINE SIZE_T GetAllocatedSize() const
 	{
 		return Pairs.GetAllocatedSize();
 	}
@@ -515,7 +517,7 @@ public:
 	 *     or nullptr if the value isn't contained in this map. The pointer
 	 *     is only valid until the next change to any key in the map.
 	 */
-	const KeyType* FindKey(ValueInitType Value) const
+	[[nodiscard]] const KeyType* FindKey(ValueInitType Value) const
 	{
 		for (typename ElementSetType::TConstIterator PairIt(Pairs); PairIt; ++PairIt)
 		{
@@ -535,7 +537,7 @@ public:
 	 *          the subset of elements for which the functor returns true.
 	 */
 	template <typename Predicate>
-	TMap<KeyType, ValueType, SetAllocator, KeyFuncs> FilterByPredicate(Predicate Pred) const
+	[[nodiscard]] TMap<KeyType, ValueType, SetAllocator, KeyFuncs> FilterByPredicate(Predicate Pred) const
 	{
 		TMap<KeyType, ValueType, SetAllocator, KeyFuncs> FilterResults;
 		FilterResults.Reserve(Pairs.Num());
@@ -556,7 +558,7 @@ public:
 	 * @return A pointer to the value associated with the specified key, or nullptr if the key isn't contained in this map.  The pointer
 	 *			is only valid until the next change to any key in the map.
 	 */
-	FORCEINLINE ValueType* Find(KeyConstPointerType Key)
+	[[nodiscard]] FORCEINLINE ValueType* Find(KeyConstPointerType Key)
 	{
 		if (auto* Pair = Pairs.Find(Key))
 		{
@@ -565,14 +567,14 @@ public:
 
 		return nullptr;
 	}
-	FORCEINLINE const ValueType* Find(KeyConstPointerType Key) const
+	[[nodiscard]] FORCEINLINE const ValueType* Find(KeyConstPointerType Key) const
 	{
 		return const_cast<TMapBase*>(this)->Find(Key);
 	}
 
 	/** See Find() and class documentation section on ByHash() functions */
 	template<typename ComparableKey>
-	FORCEINLINE ValueType* FindByHash(uint32 KeyHash, const ComparableKey& Key)
+	[[nodiscard]] FORCEINLINE ValueType* FindByHash(uint32 KeyHash, const ComparableKey& Key)
 	{
 		if (auto* Pair = Pairs.FindByHash(KeyHash, Key))
 		{
@@ -582,26 +584,26 @@ public:
 		return nullptr;
 	}
 	template<typename ComparableKey>
-	FORCEINLINE const ValueType* FindByHash(uint32 KeyHash, const ComparableKey& Key) const
+	[[nodiscard]] FORCEINLINE const ValueType* FindByHash(uint32 KeyHash, const ComparableKey& Key) const
 	{
 		return const_cast<TMapBase*>(this)->FindByHash(KeyHash, Key);
 	}
 
 	template<typename ComparableKey>
-	FORCEINLINE ValueType& FindByHashChecked(uint32 KeyHash, const ComparableKey& Key)
+	[[nodiscard]] FORCEINLINE ValueType& FindByHashChecked(uint32 KeyHash, const ComparableKey& Key)
 	{
 		auto* Pair = Pairs.FindByHash(KeyHash, Key);
 		check(Pair != nullptr);
 		return Pair->Value;
 	}
 	template<typename ComparableKey>
-	FORCEINLINE const ValueType& FindByHashChecked(uint32 KeyHash, const ComparableKey& Key) const
+	[[nodiscard]] FORCEINLINE const ValueType& FindByHashChecked(uint32 KeyHash, const ComparableKey& Key) const
 	{
 		return const_cast<TMapBase*>(this)->FindByHashChecked(KeyHash, Key);
 	}
 
 private:
-	FORCEINLINE static uint32 HashKey(const KeyType& Key)
+	[[nodiscard]] FORCEINLINE static uint32 HashKey(const KeyType& Key)
 	{
 		return KeyFuncs::GetKeyHash(Key);
 	}
@@ -614,7 +616,7 @@ private:
 	 * @return A reference to the value associated with the specified key.
 	 */
 	template <typename InitKeyType>
-	ValueType& FindOrAddImpl(uint32 KeyHash, InitKeyType&& Key)
+	[[nodiscard]] ValueType& FindOrAddImpl(uint32 KeyHash, InitKeyType&& Key)
 	{
 		if (auto* Pair = Pairs.FindByHash(KeyHash, Key))
 		{
@@ -633,7 +635,7 @@ private:
 	 * @return A reference to the value associated with the specified key.
 	 */
 	template <typename InitKeyType, typename InitValueType>
-	ValueType& FindOrAddImpl(uint32 KeyHash, InitKeyType&& Key, InitValueType&& Value)
+	[[nodiscard]] ValueType& FindOrAddImpl(uint32 KeyHash, InitKeyType&& Key, InitValueType&& Value)
 	{
 		if (auto* Pair = Pairs.FindByHash(KeyHash, Key))
 		{
@@ -684,7 +686,7 @@ public:
 	 * @param Key The key to search for.
 	 * @return The value associated with the specified key, or triggers an assertion if the key does not exist.
 	 */
-	FORCEINLINE const ValueType& FindChecked(KeyConstPointerType Key) const
+	[[nodiscard]] FORCEINLINE const ValueType& FindChecked(KeyConstPointerType Key) const
 	{
 		const auto* Pair = Pairs.Find(Key);
 		check(Pair != nullptr);
@@ -697,7 +699,7 @@ public:
 	 * @param Key The key to search for.
 	 * @return The value associated with the specified key, or triggers an assertion if the key does not exist.
 	 */
-	FORCEINLINE ValueType& FindChecked(KeyConstPointerType Key)
+	[[nodiscard]] FORCEINLINE ValueType& FindChecked(KeyConstPointerType Key)
 	{
 		auto* Pair = Pairs.Find(Key);
 		check(Pair != nullptr);
@@ -710,7 +712,7 @@ public:
 	 * @param Key The key to search for.
 	 * @return The value associated with the specified key, or the default value for the ValueType if the key isn't contained in this map.
 	 */
-	FORCEINLINE ValueType FindRef(KeyConstPointerType Key) const
+	[[nodiscard]] FORCEINLINE ValueType FindRef(KeyConstPointerType Key) const
 	{
 		if (const auto* Pair = Pairs.Find(Key))
 		{
@@ -727,7 +729,7 @@ public:
 	 * @param DefaultValue The fallback value if the key is not found.
 	 * @return The value associated with the specified key, or DefaultValue if the key isn't contained in this map.
 	 */
-	FORCEINLINE ValueType FindRef(KeyConstPointerType Key, ValueType DefaultValue) const
+	[[nodiscard]] FORCEINLINE ValueType FindRef(KeyConstPointerType Key, ValueType DefaultValue) const
 	{
 		if (const auto* Pair = Pairs.Find(Key))
 		{
@@ -742,13 +744,13 @@ public:
 	 * Callers should not depend on particular patterns in the behaviour of this function.
 	 * @return A pointer to an arbitrary pair, or nullptr if the container is empty.
 	 */
-	ElementType* FindArbitraryElement()
+	[[nodiscard]] ElementType* FindArbitraryElement()
 	{
 		// The goal of this function is to be fast, and so the implementation may be improved at any time even if it gives different results.
 
 		return Pairs.FindArbitraryElement();
 	}
-	const ElementType* FindArbitraryElement() const
+	[[nodiscard]] const ElementType* FindArbitraryElement() const
 	{
 		return const_cast<TMapBase*>(this)->FindArbitraryElement();
 	}
@@ -759,20 +761,20 @@ public:
 	 * @param Key The key to check for.
 	 * @return true if the map contains the key.
 	 */
-	FORCEINLINE bool Contains(KeyConstPointerType Key) const
+	[[nodiscard]] FORCEINLINE bool Contains(KeyConstPointerType Key) const
 	{
 		return Pairs.Contains(Key);
 	}
 
 	/** See Contains() and class documentation section on ByHash() functions */
 	template<typename ComparableKey>
-	FORCEINLINE bool ContainsByHash(uint32 KeyHash, const ComparableKey& Key) const
+	[[nodiscard]] FORCEINLINE bool ContainsByHash(uint32 KeyHash, const ComparableKey& Key) const
 	{
 		return Pairs.ContainsByHash(KeyHash, Key);
 	}
 
 	/** Copy the key/value pairs in this map into an array. */
-	TArray<ElementType> Array() const
+	[[nodiscard]] TArray<ElementType> Array() const
 	{
 		return Pairs.Array();
 	}
@@ -835,7 +837,7 @@ protected:
 		typedef std::conditional_t<bConst, const typename ElementSetType::ElementType, typename ElementSetType::ElementType> PairType;
 
 	public:
-		FORCEINLINE TBaseIterator(const PairItType& InElementIt)
+		[[nodiscard]] FORCEINLINE TBaseIterator(const PairItType& InElementIt)
 			: PairIt(InElementIt)
 		{
 		}
@@ -847,29 +849,47 @@ protected:
 		}
 
 		/** conversion to "bool" returning true if the iterator is valid. */
-		FORCEINLINE explicit operator bool() const
+		[[nodiscard]] FORCEINLINE explicit operator bool() const
 		{ 
 			return !!PairIt; 
 		}
 		/** inverse of the "bool" operator */
-		FORCEINLINE bool operator !() const 
+		[[nodiscard]] FORCEINLINE bool operator !() const
 		{
 			return !(bool)*this;
 		}
 
-		FORCEINLINE bool operator==(const TBaseIterator& Rhs) const { return PairIt == Rhs.PairIt; }
-		FORCEINLINE bool operator!=(const TBaseIterator& Rhs) const { return PairIt != Rhs.PairIt; }
+		[[nodiscard]] FORCEINLINE bool operator==(const TBaseIterator& Rhs) const
+		{
+			return PairIt == Rhs.PairIt;
+		}
+		[[nodiscard]] FORCEINLINE bool operator!=(const TBaseIterator& Rhs) const
+		{
+			return PairIt != Rhs.PairIt;
+		}
 
-		FORCEINLINE ItKeyType&   Key()   const { return PairIt->Key; }
-		FORCEINLINE ItValueType& Value() const { return PairIt->Value; }
+		[[nodiscard]] FORCEINLINE ItKeyType& Key() const
+		{
+			return PairIt->Key;
+		}
+		[[nodiscard]] FORCEINLINE ItValueType& Value() const
+		{
+			return PairIt->Value;
+		}
 
 		[[nodiscard]] FORCEINLINE FSetElementId GetId() const
 		{
 			return PairIt.GetId();
 		}
 
-		FORCEINLINE PairType& operator* () const { return  *PairIt; }
-		FORCEINLINE PairType* operator->() const { return &*PairIt; }
+		[[nodiscard]] FORCEINLINE PairType& operator*() const
+		{
+			return *PairIt;
+		}
+		[[nodiscard]] FORCEINLINE PairType* operator->() const
+		{
+			return &*PairIt;
+		}
 
 	protected:
 		PairItType PairIt;
@@ -886,7 +906,7 @@ protected:
 
 	public:
 		/** Initialization constructor. */
-		FORCEINLINE TBaseKeyIterator(const SetItType& InSetIt)
+		[[nodiscard]] FORCEINLINE TBaseKeyIterator(const SetItType& InSetIt)
 			: SetIt(InSetIt)
 		{
 		}
@@ -898,12 +918,12 @@ protected:
 		}
 
 		/** conversion to "bool" returning true if the iterator is valid. */
-		FORCEINLINE explicit operator bool() const
-		{ 
+		[[nodiscard]] FORCEINLINE explicit operator bool() const
+		{
 			return !!SetIt; 
 		}
 		/** inverse of the "bool" operator */
-		FORCEINLINE bool operator !() const 
+		[[nodiscard]] FORCEINLINE bool operator !() const 
 		{
 			return !(bool)*this;
 		}
@@ -912,11 +932,23 @@ protected:
 		{
 			return SetIt.GetId();
 		}
-		FORCEINLINE ItKeyType&   Key() const { return SetIt->Key; }
-		FORCEINLINE ItValueType& Value() const { return SetIt->Value; }
+		[[nodiscard]] FORCEINLINE ItKeyType& Key() const
+		{
+			return SetIt->Key;
+		}
+		[[nodiscard]] FORCEINLINE ItValueType& Value() const
+		{
+			return SetIt->Value;
+		}
 
-		FORCEINLINE decltype(auto) operator* () const { return SetIt.operator* (); }
-		FORCEINLINE decltype(auto) operator->() const { return SetIt.operator->(); }
+		[[nodiscard]] FORCEINLINE decltype(auto) operator*() const
+		{
+			return SetIt.operator*();
+		}
+		[[nodiscard]] FORCEINLINE decltype(auto) operator->() const
+		{
+			return SetIt.operator->();
+		}
 
 	protected:
 		SetItType SetIt;
@@ -947,7 +979,7 @@ public:
 	public:
 
 		/** Initialization constructor. */
-		FORCEINLINE TIterator(TMapBase& InMap, bool bInRequiresRehashOnRemoval = false)
+		[[nodiscard]] FORCEINLINE TIterator(TMapBase& InMap, bool bInRequiresRehashOnRemoval = false)
 			: TBaseIterator<false>(InMap.Pairs.CreateIterator())
 			, Map(InMap)
 			, bElementsHaveBeenRemoved(false)
@@ -984,7 +1016,7 @@ public:
 	class TConstIterator : public TBaseIterator<true>
 	{
 	public:
-		FORCEINLINE TConstIterator(const TMapBase& InMap)
+		[[nodiscard]] FORCEINLINE TConstIterator(const TMapBase& InMap)
 			: TBaseIterator<true>(InMap.Pairs.CreateConstIterator())
 		{
 		}
@@ -1003,7 +1035,7 @@ public:
 	public:
 		using KeyArgumentType = typename IteratorType::KeyArgumentType;
 
-		FORCEINLINE TConstKeyIterator(const TMapBase& InMap, KeyArgumentType InKey)
+		[[nodiscard]] FORCEINLINE TConstKeyIterator(const TMapBase& InMap, KeyArgumentType InKey)
 			: Super(IteratorType(InMap.Pairs, InKey))
 		{
 		}
@@ -1019,7 +1051,7 @@ public:
 	public:
 		using KeyArgumentType = typename IteratorType::KeyArgumentType;
 
-		FORCEINLINE TKeyIterator(TMapBase& InMap, KeyArgumentType InKey)
+		[[nodiscard]] FORCEINLINE TKeyIterator(TMapBase& InMap, KeyArgumentType InKey)
 			: Super(IteratorType(InMap.Pairs, InKey))
 		{
 		}
@@ -1032,25 +1064,25 @@ public:
 	};
 
 	/** Creates an iterator over all the pairs in this map */
-	FORCEINLINE TIterator CreateIterator()
+	[[nodiscard]] FORCEINLINE TIterator CreateIterator()
 	{
 		return TIterator(*this);
 	}
 
 	/** Creates a const iterator over all the pairs in this map */
-	FORCEINLINE TConstIterator CreateConstIterator() const
+	[[nodiscard]] FORCEINLINE TConstIterator CreateConstIterator() const
 	{
 		return TConstIterator(*this);
 	}
 
 	/** Creates an iterator over the values associated with a specified key in a map */
-	FORCEINLINE TKeyIterator CreateKeyIterator(typename TKeyIterator::KeyArgumentType InKey)
+	[[nodiscard]] FORCEINLINE TKeyIterator CreateKeyIterator(typename TKeyIterator::KeyArgumentType InKey)
 	{
 		return TKeyIterator(*this, InKey);
 	}
 
 	/** Creates a const iterator over the values associated with a specified key in a map */
-	FORCEINLINE TConstKeyIterator CreateConstKeyIterator(typename TConstKeyIterator::KeyArgumentType InKey) const
+	[[nodiscard]] FORCEINLINE TConstKeyIterator CreateConstKeyIterator(typename TConstKeyIterator::KeyArgumentType InKey) const
 	{
 		return TConstKeyIterator(*this, InKey);
 	}
@@ -1062,10 +1094,10 @@ public:
 	 * DO NOT USE DIRECTLY
 	 * STL-like iterators to enable range-based for loop support.
 	 */
-	FORCEINLINE TRangedForIterator      begin() { return TRangedForIterator(Pairs.begin()); }
-	FORCEINLINE TRangedForConstIterator begin() const { return TRangedForConstIterator(Pairs.begin()); }
-	FORCEINLINE TRangedForIterator      end() { return TRangedForIterator(Pairs.end()); }
-	FORCEINLINE TRangedForConstIterator end() const { return TRangedForConstIterator(Pairs.end()); }
+	[[nodiscard]] FORCEINLINE TRangedForIterator      begin() { return TRangedForIterator(Pairs.begin()); }
+	[[nodiscard]] FORCEINLINE TRangedForConstIterator begin() const { return TRangedForConstIterator(Pairs.begin()); }
+	[[nodiscard]] FORCEINLINE TRangedForIterator      end() { return TRangedForIterator(Pairs.end()); }
+	[[nodiscard]] FORCEINLINE TRangedForConstIterator end() const { return TRangedForConstIterator(Pairs.end()); }
 
 	// Maps are deliberately prevented from being hashed or compared, because this would hide potentially major performance problems behind default operations.
 	friend uint32 GetTypeHash(const TMapBase& Map) = delete;
@@ -1080,22 +1112,22 @@ class TSortableMapBase : public TMapBase<KeyType, ValueType, SetAllocator, KeyFu
 protected:
 	typedef TMapBase<KeyType, ValueType, SetAllocator, KeyFuncs> Super;
 
-	TSortableMapBase() = default;
-	TSortableMapBase(TSortableMapBase&&) = default;
-	TSortableMapBase(const TSortableMapBase&) = default;
+	[[nodiscard]] TSortableMapBase() = default;
+	[[nodiscard]] TSortableMapBase(TSortableMapBase&&) = default;
+	[[nodiscard]] TSortableMapBase(const TSortableMapBase&) = default;
 	TSortableMapBase& operator=(TSortableMapBase&&) = default;
 	TSortableMapBase& operator=(const TSortableMapBase&) = default;
 
 	/** Constructor for moving elements from a TMap with a different SetAllocator */
 	template<typename OtherSetAllocator>
-	TSortableMapBase(TSortableMapBase<KeyType, ValueType, OtherSetAllocator, KeyFuncs>&& Other)
+	[[nodiscard]] TSortableMapBase(TSortableMapBase<KeyType, ValueType, OtherSetAllocator, KeyFuncs>&& Other)
 		: Super(MoveTemp(Other))
 	{
 	}
 
 	/** Constructor for copying elements from a TMap with a different SetAllocator */
 	template<typename OtherSetAllocator>
-	TSortableMapBase(const TSortableMapBase<KeyType, ValueType, OtherSetAllocator, KeyFuncs>& Other)
+	[[nodiscard]] TSortableMapBase(const TSortableMapBase<KeyType, ValueType, OtherSetAllocator, KeyFuncs>& Other)
 		: Super(Other)
 	{
 	}
@@ -1122,11 +1154,11 @@ protected:
 	constexpr static bool bHasIntrusiveUnsetOptionalState = true;
 	using IntrusiveUnsetOptionalStateType = TSortableMapBase;
 
-	explicit TSortableMapBase(FIntrusiveUnsetOptionalState Tag)
+	[[nodiscard]] explicit TSortableMapBase(FIntrusiveUnsetOptionalState Tag)
 		: Super(Tag)
 	{
 	}
-	bool operator==(FIntrusiveUnsetOptionalState Tag) const
+	[[nodiscard]] bool operator==(FIntrusiveUnsetOptionalState Tag) const
 	{
 		return Super::operator==(Tag);
 	}
@@ -1195,11 +1227,12 @@ private:
 
 	public:
 
-		FORCEINLINE FKeyComparisonClass(const PREDICATE_CLASS& InPredicate)
+		[[nodiscard]] FORCEINLINE FKeyComparisonClass(const PREDICATE_CLASS& InPredicate)
 			: Predicate(InPredicate)
-		{}
+		{
+		}
 
-		FORCEINLINE bool operator()(const typename Super::ElementType& A, const typename Super::ElementType& B) const
+		[[nodiscard]] FORCEINLINE bool operator()(const typename Super::ElementType& A, const typename Super::ElementType& B) const
 		{
 			return Predicate(A.Key, B.Key);
 		}
@@ -1213,11 +1246,12 @@ private:
 
 	public:
 
-		FORCEINLINE FValueComparisonClass(const PREDICATE_CLASS& InPredicate)
+		[[nodiscard]] FORCEINLINE FValueComparisonClass(const PREDICATE_CLASS& InPredicate)
 			: Predicate(InPredicate)
-		{}
+		{
+		}
 
-		FORCEINLINE bool operator()(const typename Super::ElementType& A, const typename Super::ElementType& B) const
+		[[nodiscard]] FORCEINLINE bool operator()(const typename Super::ElementType& A, const typename Super::ElementType& B) const
 		{
 			return Predicate(A.Value, B.Value);
 		}
@@ -1246,28 +1280,28 @@ public:
 	typedef typename Super::KeyInitType KeyInitType;
 	typedef typename Super::KeyConstPointerType KeyConstPointerType;
 
-	TMap() = default;
-	TMap(TMap&&) = default;
-	TMap(const TMap&) = default;
+	[[nodiscard]] TMap() = default;
+	[[nodiscard]] TMap(TMap&&) = default;
+	[[nodiscard]] TMap(const TMap&) = default;
 	TMap& operator=(TMap&&) = default;
 	TMap& operator=(const TMap&) = default;
 
 	/** Constructor for moving elements from a TMap with a different SetAllocator */
 	template<typename OtherSetAllocator>
-	TMap(TMap<KeyType, ValueType, OtherSetAllocator, KeyFuncs>&& Other)
+	[[nodiscard]] TMap(TMap<KeyType, ValueType, OtherSetAllocator, KeyFuncs>&& Other)
 		: Super(MoveTemp(Other))
 	{
 	}
 
 	/** Constructor for copying elements from a TMap with a different SetAllocator */
 	template<typename OtherSetAllocator>
-	TMap(const TMap<KeyType, ValueType, OtherSetAllocator, KeyFuncs>& Other)
+	[[nodiscard]] TMap(const TMap<KeyType, ValueType, OtherSetAllocator, KeyFuncs>& Other)
 		: Super(Other)
 	{
 	}
 
 	/** Constructor which gets its elements from a native initializer list */
-	TMap(std::initializer_list<TPairInitializer<const KeyType&, const ValueType&>> InitList)
+	[[nodiscard]] TMap(std::initializer_list<TPairInitializer<const KeyType&, const ValueType&>> InitList)
 	{
 		this->Reserve((int32)InitList.size());
 		for (const TPairInitializer<const KeyType&, const ValueType&>& Element : InitList)
@@ -1282,11 +1316,11 @@ public:
 	constexpr static bool bHasIntrusiveUnsetOptionalState = true;
 	using IntrusiveUnsetOptionalStateType = TMap;
 
-	explicit TMap(FIntrusiveUnsetOptionalState Tag)
+	[[nodiscard]] explicit TMap(FIntrusiveUnsetOptionalState Tag)
 		: Super(Tag)
 	{
 	}
-	bool operator==(FIntrusiveUnsetOptionalState Tag) const
+	[[nodiscard]] bool operator==(FIntrusiveUnsetOptionalState Tag) const
 	{
 		return Super::operator==(Tag);
 	}
@@ -1408,8 +1442,14 @@ public:
 		}
 	}
 
-	FORCEINLINE       ValueType& operator[](KeyConstPointerType Key) { return this->FindChecked(Key); }
-	FORCEINLINE const ValueType& operator[](KeyConstPointerType Key) const { return this->FindChecked(Key); }
+	[[nodiscard]] FORCEINLINE ValueType& operator[](KeyConstPointerType Key)
+	{
+		return this->FindChecked(Key);
+	}
+	[[nodiscard]] FORCEINLINE const ValueType& operator[](KeyConstPointerType Key) const
+	{
+		return this->FindChecked(Key);
+	}
 };
 
 namespace Freeze
@@ -1449,28 +1489,28 @@ public:
 	typedef typename Super::KeyInitType KeyInitType;
 	typedef typename Super::ValueInitType ValueInitType;
 
-	TMultiMap() = default;
-	TMultiMap(TMultiMap&&) = default;
-	TMultiMap(const TMultiMap&) = default;
+	[[nodiscard]] TMultiMap() = default;
+	[[nodiscard]] TMultiMap(TMultiMap&&) = default;
+	[[nodiscard]] TMultiMap(const TMultiMap&) = default;
 	TMultiMap& operator=(TMultiMap&&) = default;
 	TMultiMap& operator=(const TMultiMap&) = default;
 
 	/** Constructor for moving elements from a TMap with a different SetAllocator */
 	template<typename OtherSetAllocator>
-	TMultiMap(TMultiMap<KeyType, ValueType, OtherSetAllocator, KeyFuncs>&& Other)
+	[[nodiscard]] TMultiMap(TMultiMap<KeyType, ValueType, OtherSetAllocator, KeyFuncs>&& Other)
 		: Super(MoveTemp(Other))
 	{
 	}
 
 	/** Constructor for copying elements from a TMap with a different SetAllocator */
 	template<typename OtherSetAllocator>
-	TMultiMap(const TMultiMap<KeyType, ValueType, OtherSetAllocator, KeyFuncs>& Other)
+	[[nodiscard]] TMultiMap(const TMultiMap<KeyType, ValueType, OtherSetAllocator, KeyFuncs>& Other)
 		: Super(Other)
 	{
 	}
 
 	/** Constructor which gets its elements from a native initializer list */
-	TMultiMap(std::initializer_list<TPairInitializer<const KeyType&, const ValueType&>> InitList)
+	[[nodiscard]] TMultiMap(std::initializer_list<TPairInitializer<const KeyType&, const ValueType&>> InitList)
 	{
 		this->Reserve((int32)InitList.size());
 		for (const TPairInitializer<const KeyType&, const ValueType&>& Element : InitList)
@@ -1485,11 +1525,11 @@ public:
 	constexpr static bool bHasIntrusiveUnsetOptionalState = true;
 	using IntrusiveUnsetOptionalStateType = TMultiMap;
 
-	explicit TMultiMap(FIntrusiveUnsetOptionalState Tag)
+	[[nodiscard]] explicit TMultiMap(FIntrusiveUnsetOptionalState Tag)
 		: Super(Tag)
 	{
 	}
-	bool operator==(FIntrusiveUnsetOptionalState Tag) const
+	[[nodiscard]] bool operator==(FIntrusiveUnsetOptionalState Tag) const
 	{
 		return Super::operator==(Tag);
 	}
@@ -1682,7 +1722,7 @@ public:
 	 * @return If the map contains a matching association, a pointer to the value in the map is returned.  Otherwise nullptr is returned.
 	 *			The pointer is only valid as long as the map isn't changed.
 	 */
-	FORCEINLINE const ValueType* FindPair(KeyInitType Key, ValueInitType Value) const
+	[[nodiscard]] FORCEINLINE const ValueType* FindPair(KeyInitType Key, ValueInitType Value) const
 	{
 		return const_cast<TMultiMap*>(this)->FindPair(Key, Value);
 	}
@@ -1695,7 +1735,7 @@ public:
 	 * @return If the map contains a matching association, a pointer to the value in the map is returned.  Otherwise nullptr is returned.
 	 *			The pointer is only valid as long as the map isn't changed.
 	 */
-	ValueType* FindPair(KeyInitType Key, ValueInitType Value)
+	[[nodiscard]] ValueType* FindPair(KeyInitType Key, ValueInitType Value)
 	{
 		// Iterate over pairs with a matching key.
 		for (typename Super::ElementSetType::TKeyIterator It(Super::Pairs, Key); It; ++It)
@@ -1711,7 +1751,7 @@ public:
 	}
 
 	/** Returns the number of values within this map associated with the specified key */
-	int32 Num(KeyInitType Key) const
+	[[nodiscard]] int32 Num(KeyInitType Key) const
 	{
 		// Iterate over pairs with a matching key.
 		int32 NumMatchingPairs = 0;
@@ -1723,7 +1763,7 @@ public:
 	}
 
 	// Since we implement an overloaded Num() function in TMultiMap, we need to reimplement TMapBase::Num to make it visible.
-	FORCEINLINE int32 Num() const
+	[[nodiscard]] FORCEINLINE int32 Num() const
 	{
 		return Super::Num();
 	}
@@ -1806,7 +1846,7 @@ class TScriptMap
 	using DerivedType = std::conditional_t<std::is_void_v<InDerivedType>, TScriptMap, InDerivedType>;
 
 public:
-	static FScriptMapLayout GetScriptLayout(int32 KeySize, int32 KeyAlignment, int32 ValueSize, int32 ValueAlignment)
+	[[nodiscard]] static FScriptMapLayout GetScriptLayout(int32 KeySize, int32 KeyAlignment, int32 ValueSize, int32 ValueAlignment)
 	{
 		FScriptMapLayout Result;
 
@@ -1821,7 +1861,7 @@ public:
 		return Result;
 	}
 
-	TScriptMap()
+	[[nodiscard]] TScriptMap()
 	{
 	}
 
@@ -1831,11 +1871,11 @@ public:
 	constexpr static bool bHasIntrusiveUnsetOptionalState = true;
 	using IntrusiveUnsetOptionalStateType = TScriptMap;
 
-	explicit TScriptMap(FIntrusiveUnsetOptionalState Tag)
+	[[nodiscard]] explicit TScriptMap(FIntrusiveUnsetOptionalState Tag)
 		: Pairs(Tag)
 	{
 	}
-	bool operator==(FIntrusiveUnsetOptionalState Tag) const
+	[[nodiscard]] bool operator==(FIntrusiveUnsetOptionalState Tag) const
 	{
 		return Pairs == Tag;
 	}
@@ -1843,38 +1883,38 @@ public:
 	// End - intrusive TOptional<TScriptMap> state //
 	/////////////////////////////////////////////////
 
-	bool IsValidIndex(int32 Index) const
+	[[nodiscard]] bool IsValidIndex(int32 Index) const
 	{
 		return Pairs.IsValidIndex(Index);
 	}
 
-	bool IsEmpty() const
+	[[nodiscard]] bool IsEmpty() const
 	{
 		return Pairs.IsEmpty();
 	}
 
-	int32 Num() const
+	[[nodiscard]] int32 Num() const
 	{
 		return Pairs.Num();
 	}
 
-	int32 NumUnchecked() const
+	[[nodiscard]] int32 NumUnchecked() const
 	{
 		return Pairs.NumUnchecked();
 	}
 
 	/** @return The max valid index of the elements in the sparse storage. */
-	int32 GetMaxIndex() const
+	[[nodiscard]] int32 GetMaxIndex() const
 	{
 		return Pairs.GetMaxIndex();
 	}
 
-	void* GetData(int32 Index, const FScriptMapLayout& Layout)
+	[[nodiscard]] void* GetData(int32 Index, const FScriptMapLayout& Layout)
 	{
 		return Pairs.GetData(Index, Layout.SetLayout);
 	}
 
-	const void* GetData(int32 Index, const FScriptMapLayout& Layout) const
+	[[nodiscard]] const void* GetData(int32 Index, const FScriptMapLayout& Layout) const
 	{
 		return Pairs.GetData(Index, Layout.SetLayout);
 	}
@@ -1915,7 +1955,7 @@ public:
 	}
 	
 	/** Finds the associated key, value from hash of Key, rather than linearly searching */
-	int32 FindPairIndex(const void* Key, const FScriptMapLayout& MapLayout, TFunctionRef<uint32(const void*)> GetKeyHash, TFunctionRef<bool(const void*, const void*)> KeyEqualityFn) const
+	[[nodiscard]] int32 FindPairIndex(const void* Key, const FScriptMapLayout& MapLayout, TFunctionRef<uint32(const void*)> GetKeyHash, TFunctionRef<bool(const void*, const void*)> KeyEqualityFn) const
 	{
 		if (Pairs.Num())
 		{
@@ -1937,7 +1977,7 @@ public:
 	}
 
 	/** Finds the associated value from hash of Key, rather than linearly searching */
-	uint8* FindValue(const void* Key, const FScriptMapLayout& MapLayout, TFunctionRef<uint32(const void*)> GetKeyHash, TFunctionRef<bool(const void*, const void*)> KeyEqualityFn)
+	[[nodiscard]] uint8* FindValue(const void* Key, const FScriptMapLayout& MapLayout, TFunctionRef<uint32(const void*)> GetKeyHash, TFunctionRef<bool(const void*, const void*)> KeyEqualityFn)
 	{
 		int32 FoundIndex = FindPairIndex(Key, MapLayout, GetKeyHash, KeyEqualityFn);
 		if (FoundIndex != INDEX_NONE)
@@ -2117,7 +2157,7 @@ struct TMapPrivateFriend
 	}
 
 	template <typename KeyType, typename ValueType, typename SetAllocator, typename KeyFuncs>
-	static bool LegacyCompareEqual(const TMapBase<KeyType, ValueType, SetAllocator, KeyFuncs>& A, const TMapBase<KeyType, ValueType, SetAllocator, KeyFuncs>& B)
+	[[nodiscard]] static bool LegacyCompareEqual(const TMapBase<KeyType, ValueType, SetAllocator, KeyFuncs>& A, const TMapBase<KeyType, ValueType, SetAllocator, KeyFuncs>& B)
 	{
 		return TSetPrivateFriend::LegacyCompareEqual(A.Pairs, B.Pairs);
 	}
@@ -2139,12 +2179,12 @@ FORCEINLINE void operator<<(FStructuredArchive::FSlot Slot, TMapBase<KeyType, Va
 
 // Legacy comparison operators.  Note that these also test whether the map's key-value pairs were added in the same order!
 template <typename KeyType, typename ValueType, typename SetAllocator, typename KeyFuncs>
-bool LegacyCompareEqual(const TMapBase<KeyType, ValueType, SetAllocator, KeyFuncs>& A, const TMapBase<KeyType, ValueType, SetAllocator, KeyFuncs>& B)
+[[nodiscard]] bool LegacyCompareEqual(const TMapBase<KeyType, ValueType, SetAllocator, KeyFuncs>& A, const TMapBase<KeyType, ValueType, SetAllocator, KeyFuncs>& B)
 {
 	return TMapPrivateFriend::LegacyCompareEqual(A, B);
 }
 template <typename KeyType, typename ValueType, typename SetAllocator, typename KeyFuncs>
-bool LegacyCompareNotEqual(const TMapBase<KeyType, ValueType, SetAllocator, KeyFuncs>& A, const TMapBase<KeyType, ValueType, SetAllocator, KeyFuncs>& B)
+[[nodiscard]] bool LegacyCompareNotEqual(const TMapBase<KeyType, ValueType, SetAllocator, KeyFuncs>& A, const TMapBase<KeyType, ValueType, SetAllocator, KeyFuncs>& B)
 {
 	return !TMapPrivateFriend::LegacyCompareEqual(A, B);
 }

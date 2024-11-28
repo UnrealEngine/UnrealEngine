@@ -21,8 +21,8 @@ class FBinaryHeap
 public:
 	static_assert(std::is_unsigned_v<IndexType>, "FBinaryHeap only supports unsigned index types");
 
-				FBinaryHeap();
-				FBinaryHeap( uint32 InHeapSize, uint32 InIndexSize );
+				[[nodiscard]] FBinaryHeap();
+				[[nodiscard]] FBinaryHeap( uint32 InHeapSize, uint32 InIndexSize );
 				~FBinaryHeap();
 
 				FBinaryHeap(const FBinaryHeap&) = delete;
@@ -33,16 +33,16 @@ public:
 	void		Free();
 	void		Resize( uint32 NewHeapSize, uint32 NewIndexSize );
 
-	bool		IsEmpty() const			{ return HeapNum == 0; }
-	uint32		Num() const				{ return HeapNum; }
-	uint32		GetHeapSize() const		{ return HeapSize; }
-	uint32		GetIndexSize() const	{ return IndexSize; }
+	[[nodiscard]] bool		IsEmpty() const			{ return HeapNum == 0; }
+	[[nodiscard]] uint32		Num() const				{ return HeapNum; }
+	[[nodiscard]] uint32		GetHeapSize() const		{ return HeapSize; }
+	[[nodiscard]] uint32		GetIndexSize() const	{ return IndexSize; }
 
-	bool		IsPresent( IndexType Index ) const;
-	KeyType		GetKey( IndexType Index ) const;
-	IndexType	Peek( IndexType Index ) const;
+	[[nodiscard]] bool		IsPresent( IndexType Index ) const;
+	[[nodiscard]] KeyType		GetKey( IndexType Index ) const;
+	[[nodiscard]] IndexType	Peek( IndexType Index ) const;
 
-	IndexType	Top() const;
+	[[nodiscard]] IndexType	Top() const;
 	void		Pop();
 
 	void		Add( KeyType Key, IndexType Index );
@@ -72,13 +72,13 @@ protected:
 };
 
 template< typename KeyType, typename IndexType >
-FORCEINLINE FBinaryHeap< KeyType, IndexType >::FBinaryHeap()
+[[nodiscard]] FORCEINLINE FBinaryHeap< KeyType, IndexType >::FBinaryHeap()
 {
 	ResetInternal();
 }
 
 template< typename KeyType, typename IndexType >
-FORCEINLINE FBinaryHeap< KeyType, IndexType >::FBinaryHeap( uint32 InHeapSize, uint32 InIndexSize )
+[[nodiscard]] FORCEINLINE FBinaryHeap< KeyType, IndexType >::FBinaryHeap( uint32 InHeapSize, uint32 InIndexSize )
 	: HeapNum(0)
 	, HeapSize( InHeapSize )
 	, IndexSize( InIndexSize )
@@ -91,7 +91,7 @@ FORCEINLINE FBinaryHeap< KeyType, IndexType >::FBinaryHeap( uint32 InHeapSize, u
 }
 
 template< typename KeyType, typename IndexType >
-FORCEINLINE FBinaryHeap< KeyType, IndexType >::FBinaryHeap(FBinaryHeap< KeyType, IndexType >&& Other)
+[[nodiscard]] FORCEINLINE FBinaryHeap< KeyType, IndexType >::FBinaryHeap(FBinaryHeap< KeyType, IndexType >&& Other)
 {
 	HeapNum = Other.HeapNum;
 	HeapSize = Other.HeapSize;
@@ -215,7 +215,7 @@ FORCEINLINE void FBinaryHeap< KeyType, IndexType >::Resize( uint32 NewHeapSize, 
 }
 
 template< typename KeyType, typename IndexType >
-FORCEINLINE bool FBinaryHeap< KeyType, IndexType >::IsPresent( IndexType Index ) const
+[[nodiscard]] FORCEINLINE bool FBinaryHeap< KeyType, IndexType >::IsPresent( IndexType Index ) const
 {
 	if (Index >= IndexSize)
 	{
@@ -225,21 +225,21 @@ FORCEINLINE bool FBinaryHeap< KeyType, IndexType >::IsPresent( IndexType Index )
 }
 
 template< typename KeyType, typename IndexType >
-FORCEINLINE KeyType FBinaryHeap< KeyType, IndexType >::GetKey( IndexType Index ) const
+[[nodiscard]] FORCEINLINE KeyType FBinaryHeap< KeyType, IndexType >::GetKey( IndexType Index ) const
 {
 	checkSlow( IsPresent( Index ) );
 	return Keys[ Index ];
 }
 
 template< typename KeyType, typename IndexType >
-FORCEINLINE IndexType FBinaryHeap< KeyType, IndexType >::Peek(IndexType Index) const
+[[nodiscard]] FORCEINLINE IndexType FBinaryHeap< KeyType, IndexType >::Peek(IndexType Index) const
 {
 	checkSlow(Index < HeapNum);
 	return Heap[Index];
 }
 
 template< typename KeyType, typename IndexType >
-FORCEINLINE IndexType FBinaryHeap< KeyType, IndexType >::Top() const
+[[nodiscard]] FORCEINLINE IndexType FBinaryHeap< KeyType, IndexType >::Top() const
 {
 	checkSlow( Heap );
 	checkSlow( HeapNum > 0 );

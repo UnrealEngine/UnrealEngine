@@ -21,29 +21,29 @@ class TScriptArray
 {
 public:
 
-	FORCEINLINE void* GetData()
+	[[nodiscard]] FORCEINLINE void* GetData()
 	{
 		return this->GetAllocation();
 	}
-	FORCEINLINE const void* GetData() const
+	[[nodiscard]] FORCEINLINE const void* GetData() const
 	{
 		return this->GetAllocation();
 	}
-	FORCEINLINE bool IsValidIndex(int32 i) const
+	[[nodiscard]] FORCEINLINE bool IsValidIndex(int32 i) const
 	{
 		return i>=0 && i<ArrayNum;
 	}
-	bool IsEmpty() const
+	[[nodiscard]] bool IsEmpty() const
 	{
 		return ArrayNum == 0;
 	}
-	FORCEINLINE int32 Num() const
+	[[nodiscard]] FORCEINLINE int32 Num() const
 	{
 		checkSlow(ArrayNum>=0);
 		checkSlow(ArrayMax>=ArrayNum);
 		return ArrayNum;
 	}
-	FORCEINLINE int32 NumUnchecked() const
+	[[nodiscard]] FORCEINLINE int32 NumUnchecked() const
 	{
 		return ArrayNum;
 	}
@@ -168,8 +168,8 @@ public:
 			);
 	}
 	TScriptArray()
-	:   ArrayNum( 0 )
-	,	ArrayMax( 0 )
+		: ArrayNum( 0 )
+		, ArrayMax( 0 )
 	{
 	}
 	void CountBytes( FArchive& Ar, int32 NumBytesPerElement  ) const
@@ -183,7 +183,7 @@ public:
 	/**
 	 * Returns the amount of slack in this array in elements.
 	 */
-	FORCEINLINE int32 GetSlack() const
+	[[nodiscard]] FORCEINLINE int32 GetSlack() const
 	{
 		return ArrayMax - ArrayNum;
 	}
@@ -225,17 +225,16 @@ public:
 	{
 		Remove(Index, Count, NumBytesPerElement, AlignmentOfElement, bAllowShrinking ? EAllowShrinking::Yes : EAllowShrinking::No);
 	}
-	SIZE_T GetAllocatedSize(int32 NumBytesPerElement) const
+	[[nodiscard]] SIZE_T GetAllocatedSize(int32 NumBytesPerElement) const
 	{
 		return ((const typename AllocatorType::ForAnyElementType*)this)->GetAllocatedSize(ArrayMax, NumBytesPerElement);
 	}
 
 protected:
 
-	TScriptArray( int32 InNum, int32 NumBytesPerElement, uint32 AlignmentOfElement )
-	:   ArrayNum( 0 )
-	,	ArrayMax( InNum )
-
+	[[nodiscard]] TScriptArray( int32 InNum, int32 NumBytesPerElement, uint32 AlignmentOfElement )
+		: ArrayNum( 0 )
+		, ArrayMax( InNum )
 	{
 		if (ArrayMax)
 		{
@@ -245,8 +244,8 @@ protected:
 
 		SlackTrackerNumChanged();
 	}
-	int32	  ArrayNum;
-	int32	  ArrayMax;
+	int32 ArrayNum;
+	int32 ArrayMax;
 
 	FORCENOINLINE void ResizeInit(int32 NumBytesPerElement, uint32 AlignmentOfElement)
 	{
@@ -298,13 +297,13 @@ public:
 	constexpr static bool bHasIntrusiveUnsetOptionalState = true;
 	using IntrusiveUnsetOptionalStateType = TScriptArray;
 
-	explicit TScriptArray(FIntrusiveUnsetOptionalState Tag)
+	[[nodiscard]] explicit TScriptArray(FIntrusiveUnsetOptionalState Tag)
 		: ArrayNum(0)
 		, ArrayMax(-1)
 	{
 		// Use ArrayMax == -1 as our intrusive state so that the destructor still works without change, as it doesn't use ArrayMax.
 	}
-	bool operator==(FIntrusiveUnsetOptionalState Tag) const
+	[[nodiscard]] bool operator==(FIntrusiveUnsetOptionalState Tag) const
 	{
 		return ArrayMax == -1;
 	}
@@ -325,7 +324,7 @@ class FScriptArray : public TScriptArray<FHeapAllocator>
 	using Super = TScriptArray<FHeapAllocator>;
 
 public:
-	FScriptArray() = default;
+	[[nodiscard]] FScriptArray() = default;
 
 	void MoveAssign(FScriptArray& Other, int32 NumBytesPerElement, uint32 AlignmentOfElement)
 	{
@@ -333,7 +332,7 @@ public:
 	}
 
 protected:
-	FScriptArray(int32 InNum, int32 NumBytesPerElement, uint32 AlignmentOfElement)
+	[[nodiscard]] FScriptArray(int32 InNum, int32 NumBytesPerElement, uint32 AlignmentOfElement)
 		: TScriptArray<FHeapAllocator>(InNum, NumBytesPerElement, AlignmentOfElement)
 	{
 	}
@@ -343,7 +342,7 @@ public:
 	// Start - intrusive TOptional<FScriptArray> state //
 	/////////////////////////////////////////////////////
 	using IntrusiveUnsetOptionalStateType = FScriptArray;
-	explicit FScriptArray(FIntrusiveUnsetOptionalState Tag)
+	[[nodiscard]] explicit FScriptArray(FIntrusiveUnsetOptionalState Tag)
 		: TScriptArray(Tag)
 	{
 	}
@@ -353,7 +352,7 @@ public:
 
 	// These should really be private, because they shouldn't be called, but there's a bunch of code
 	// that needs to be fixed first.
-	FScriptArray(const FScriptArray&) { check(false); }
+	[[nodiscard]] FScriptArray(const FScriptArray&) { check(false); }
 	void operator=(const FScriptArray&) { check(false); }
 };
 

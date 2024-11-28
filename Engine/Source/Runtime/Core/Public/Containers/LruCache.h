@@ -15,13 +15,13 @@
 template<typename KeyType>
 struct DefaultKeyComparer
 {
-	static FORCEINLINE bool Matches(KeyType A, KeyType B)
+	[[nodiscard]] static FORCEINLINE bool Matches(KeyType A, KeyType B)
 	{
 		return (A == B);
 	}
 
 	/** Calculates a hash index for a key. */
-	static FORCEINLINE uint32 GetKeyHash(KeyType Key)
+	[[nodiscard]] static FORCEINLINE uint32 GetKeyHash(KeyType Key)
 	{
 		return GetTypeHash(Key);
 	}
@@ -59,23 +59,25 @@ class TLruCache
 		 * @param InKey The entry's key.
 		 * @param InValue The entry's value.
 		 */
-		FCacheEntry(const KeyType& InKey, const ValueType& InValue)
+		[[nodiscard]] FCacheEntry(const KeyType& InKey, const ValueType& InValue)
 			: Key(InKey)
 			, LessRecent(nullptr)
 			, MoreRecent(nullptr)
 			, Value(InValue)
-		{ }
+		{
+		}
 
 		/**
 		 * Create a new instance with a default key value.
 		 *
 		 * @param InKey The entry's key.
 		 */
-		FCacheEntry(const KeyType& InKey)
+		[[nodiscard]] FCacheEntry(const KeyType& InKey)
 			: Key(InKey)
 			, LessRecent(nullptr)
 			, MoreRecent(nullptr)
-		{ }
+		{
+		}
 
 
 		/** Add this entry before the given one. */
@@ -110,17 +112,17 @@ class TLruCache
 	/** Lookup set key functions. */
 	struct FKeyFuncs : public BaseKeyFuncs<FCacheEntry*, KeyType>
 	{
-		FORCEINLINE static const KeyType& GetSetKey(const FCacheEntry* Entry)
+		[[nodiscard]] FORCEINLINE static const KeyType& GetSetKey(const FCacheEntry* Entry)
 		{
 			return Entry->Key;
 		}
 
-		FORCEINLINE static bool Matches(KeyType A, KeyType B)
+		[[nodiscard]] FORCEINLINE static bool Matches(KeyType A, KeyType B)
 		{
 			return KeyComp::Matches(A, B);
 		}
 
-		FORCEINLINE static uint32 GetKeyHash(KeyType Key)
+		[[nodiscard]] FORCEINLINE static uint32 GetKeyHash(KeyType Key)
 		{
 			return KeyComp::GetKeyHash(Key);
 		}
@@ -129,18 +131,19 @@ class TLruCache
 public:
 
 	/** Default constructor (empty cache that cannot hold any values). */
-	TLruCache()
+	[[nodiscard]] TLruCache()
 		: LeastRecent(nullptr)
 		, MostRecent(nullptr)
 		, MaxNumElements(0)
-	{ }
+	{
+	}
 
 	/**
 	 * Create and initialize a new instance.
 	 *
 	 * @param InMaxNumElements The maximum number of elements this cache can hold.
 	 */
-	TLruCache(int32 InMaxNumElements)
+	[[nodiscard]] TLruCache(int32 InMaxNumElements)
 		: LeastRecent(nullptr)
 		, MostRecent(nullptr)
 		, MaxNumElements(InMaxNumElements)
@@ -260,7 +263,7 @@ public:
 	 * @return true if the entry is in the cache, false otherwise.
 	 * @see Add, ContainsByPredicate, Empty, FilterByPredicate, Find, GetKeys, Remove
 	 */
-	FORCEINLINE bool Contains(const KeyType& Key) const
+	[[nodiscard]] FORCEINLINE bool Contains(const KeyType& Key) const
 	{
 		return LookupSet.Contains(Key);
 	}
@@ -273,7 +276,7 @@ public:
 	 * @see Contains, FilterByPredicate, FindByPredicate, RemoveByPredicate
 	 */
 	template<typename Predicate>
-	FORCEINLINE bool ContainsByPredicate(Predicate Pred) const
+	[[nodiscard]] FORCEINLINE bool ContainsByPredicate(Predicate Pred) const
 	{
 		for (const FCacheEntry* Entry : LookupSet)
 		{
@@ -314,7 +317,7 @@ public:
 	 * @see ContainsByPredicate, FindByPredicate, Find, RemoveByPredicate
 	 */
 	template<typename Predicate>
-	TArray<ValueType> FilterByPredicate(Predicate Pred) const
+	[[nodiscard]] TArray<ValueType> FilterByPredicate(Predicate Pred) const
 	{
 		TArray<ValueType> Result;
 
@@ -336,7 +339,7 @@ public:
 	 * @return Pointer to the value, or nullptr if not found.
 	 * @see Add, Contains, Empty, FindAndTouch, GetKeys, Remove
 	 */
-	FORCEINLINE const ValueType* Find(const KeyType& Key) const
+	[[nodiscard]] FORCEINLINE const ValueType* Find(const KeyType& Key) const
 	{
 		FCacheEntry*const * EntryPtr = LookupSet.Find(Key);
 
@@ -355,7 +358,7 @@ public:
 	 * @return Pointer to the value, or nullptr if not found.
 	 * @see Add, Contains, Empty, FindAndTouch, GetKeys, Remove
 	 */
-	FORCEINLINE ValueType* Find(const KeyType& Key)
+	[[nodiscard]] FORCEINLINE ValueType* Find(const KeyType& Key)
 	{
 		FCacheEntry* const* EntryPtr = LookupSet.Find(Key);
 
@@ -373,7 +376,7 @@ public:
 	 * @param Key The key of the entry to get.
 	 * @return Reference to the value, or triggers an assertion if the key does not exist.
 	 */
-	FORCEINLINE const ValueType& FindChecked(const KeyType& Key) const
+	[[nodiscard]] FORCEINLINE const ValueType& FindChecked(const KeyType& Key) const
 	{
 		FCacheEntry*const * EntryPtr = LookupSet.Find(Key);
 
@@ -388,7 +391,7 @@ public:
 	 * @param Key The key of the entry to get.
 	 * @return Copy of the value, or the default value for the ValueType if the key does not exist.
 	 */
-	FORCEINLINE ValueType FindRef(const KeyType& Key) const
+	[[nodiscard]] FORCEINLINE ValueType FindRef(const KeyType& Key) const
 	{
 		FCacheEntry*const * EntryPtr = LookupSet.Find(Key);
 
@@ -407,7 +410,7 @@ public:
 	 * @return Pointer to the value, or nullptr if not found.
 	 * @see Add, Contains, Empty, Find, GetKeys, Remove
 	 */
-	const ValueType* FindAndTouch(const KeyType& Key)
+	[[nodiscard]] const ValueType* FindAndTouch(const KeyType& Key)
 	{
 		FCacheEntry** EntryPtr = LookupSet.Find(Key);
 
@@ -427,7 +430,7 @@ public:
 	 * @param Key The key of the entry to get.
 	 * @return Pointer to the value, or triggers an assertion if the key does not exist.
 	 */
-	const ValueType& FindAndTouchChecked(const KeyType& Key)
+	[[nodiscard]] const ValueType& FindAndTouchChecked(const KeyType& Key)
 	{
 		FCacheEntry** EntryPtr = LookupSet.Find(Key);
 
@@ -444,7 +447,7 @@ public:
 	 * @param Key The key of the entry to get.
 	 * @return Copy of the value, or the default value for the ValueType if the key does not exist.
 	 */
-	ValueType FindAndTouchRef(const KeyType& Key)
+	[[nodiscard]] ValueType FindAndTouchRef(const KeyType& Key)
 	{
 		FCacheEntry** EntryPtr = LookupSet.Find(Key);
 
@@ -466,7 +469,7 @@ public:
 	 * @see ContainsByPredicate, FilterByPredicate, RemoveByPredicate
 	 */
 	template<typename Predicate>
-	const ValueType* FindByPredicate(Predicate Pred) const
+	[[nodiscard]] const ValueType* FindByPredicate(Predicate Pred) const
 	{
 		for (const FCacheEntry* Entry : LookupSet)
 		{
@@ -499,7 +502,7 @@ public:
 	 * @return Maximum number of entries.
 	 * @see Empty, Num
 	 */
-	FORCEINLINE int32 Max() const
+	[[nodiscard]] FORCEINLINE int32 Max() const
 	{
 		return MaxNumElements;
 	}
@@ -510,7 +513,7 @@ public:
 	 * @returns True if the cache is empty.
 	 * @see Num
 	 */
-	bool IsEmpty() const
+	[[nodiscard]] bool IsEmpty() const
 	{
 		return LookupSet.IsEmpty();
 	}
@@ -521,7 +524,7 @@ public:
 	 * @return Number of entries.
 	 * @see Empty, Max
 	 */
-	FORCEINLINE int32 Num() const
+	[[nodiscard]] FORCEINLINE int32 Num() const
 	{
 		return LookupSet.Num();
 	}
@@ -591,13 +594,15 @@ public:
 	{
 	public:
 
-		FORCEINLINE TBaseIterator()
+		[[nodiscard]] FORCEINLINE TBaseIterator()
 			: CurrentEntry(nullptr)
-		{ }
+		{
+		}
 
-		FORCEINLINE TBaseIterator(const TLruCache& Cache)
+		[[nodiscard]] FORCEINLINE TBaseIterator(const TLruCache& Cache)
 			: CurrentEntry(Cache.MostRecent)
-		{ }
+		{
+		}
 
 	public:
 
@@ -607,47 +612,47 @@ public:
 			return *this;
 		}
 
-		FORCEINLINE bool operator==(const TBaseIterator& Rhs) const
+		[[nodiscard]] FORCEINLINE bool operator==(const TBaseIterator& Rhs) const
 		{
 			return CurrentEntry == Rhs.CurrentEntry;
 		}
 
-		FORCEINLINE bool operator!=(const TBaseIterator& Rhs) const
+		[[nodiscard]] FORCEINLINE bool operator!=(const TBaseIterator& Rhs) const
 		{
 			return CurrentEntry != Rhs.CurrentEntry;
 		}
 
-		ValueType& operator->() const
+		[[nodiscard]] ValueType& operator->() const
 		{
 			check(CurrentEntry != nullptr);
 			return CurrentEntry->Value;
 		}
 
-		ValueType& operator*() const
+		[[nodiscard]] ValueType& operator*() const
 		{
 			check(CurrentEntry != nullptr);
 			return CurrentEntry->Value;
 		}
 
-		FORCEINLINE explicit operator bool() const
+		[[nodiscard]] FORCEINLINE explicit operator bool() const
 		{
 			return (CurrentEntry != nullptr);
 		}
 
-		FORCEINLINE bool operator!() const
+		[[nodiscard]] FORCEINLINE bool operator!() const
 		{
 			return !(bool)*this;
 		}
 
 	public:
 
-		FORCEINLINE KeyType& Key() const
+		[[nodiscard]] FORCEINLINE KeyType& Key() const
 		{
 			check(CurrentEntry != nullptr);
 			return CurrentEntry->Key;
 		}
 
-		FORCEINLINE ValueType& Value() const
+		[[nodiscard]] FORCEINLINE ValueType& Value() const
 		{
 			check(CurrentEntry != nullptr);
 			return CurrentEntry->Value;
@@ -655,7 +660,7 @@ public:
 
 	protected:
 
-		FCacheEntry* GetCurrentEntry()
+		[[nodiscard]] FCacheEntry* GetCurrentEntry()
 		{
 			return CurrentEntry;
 		}
@@ -680,13 +685,15 @@ public:
 	{
 	public:
 
-		FORCEINLINE TConstIterator()
+		[[nodiscard]] FORCEINLINE TConstIterator()
 			: TBaseIterator<true>()
-		{ }
+		{
+		}
 
-		FORCEINLINE TConstIterator(const TLruCache& Cache)
+		[[nodiscard]] FORCEINLINE TConstIterator(const TLruCache& Cache)
 			: TBaseIterator<true>(Cache)
-		{ }
+		{
+		}
 	};
 
 
@@ -698,15 +705,17 @@ public:
 	{
 	public:
 
-		FORCEINLINE TIterator()
+		[[nodiscard]] FORCEINLINE TIterator()
 			: TBaseIterator<false>()
 			, Cache(nullptr)
-		{ }
+		{
+		}
 
-		FORCEINLINE TIterator(TLruCache& InCache)
+		[[nodiscard]] FORCEINLINE TIterator(TLruCache& InCache)
 			: TBaseIterator<false>(InCache)
 			, Cache(&InCache)
-		{ }
+		{
+		}
 
 		/** Removes the current element from the cache and increments the iterator. */
 		FORCEINLINE void RemoveCurrentAndIncrement()
@@ -780,10 +789,10 @@ protected:
 
 public:
 
-	TIterator begin() { return TIterator(*this); }
-	TConstIterator begin() const { return TConstIterator(*this); }
-	TIterator end() { return TIterator(); }
-	TConstIterator end() const { return TConstIterator(); }
+	[[nodiscard]] TIterator begin() { return TIterator(*this); }
+	[[nodiscard]] TConstIterator begin() const { return TConstIterator(*this); }
+	[[nodiscard]] TIterator end() { return TIterator(); }
+	[[nodiscard]] TConstIterator end() const { return TConstIterator(); }
 
 private:
 

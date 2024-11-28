@@ -18,7 +18,7 @@ namespace UE4ChunkedArray_Private
 		uint32		Count = 0;
 		uint32		ElementIndex = 0;
 
-		ElementType& operator*() const
+		[[nodiscard]] ElementType& operator*() const
 		{
 			return (*Chunk)->Elements[ElementIndex];
 		}
@@ -35,7 +35,7 @@ namespace UE4ChunkedArray_Private
 			++Count;
 		}
 
-		bool operator!=(const TChunkedArrayIterator& Rhs) const
+		[[nodiscard]] bool operator!=(const TChunkedArrayIterator& Rhs) const
 		{
 			return Count < Rhs.Count;
 		}
@@ -59,7 +59,7 @@ class TChunkedArray
 public:
 
 	/** Initialization constructor. */
-	TChunkedArray(int32 InNumElements = 0):
+	[[nodiscard]] TChunkedArray(int32 InNumElements = 0):
 		NumElements(InNumElements)
 	{
 		// Compute the number of chunks needed.
@@ -83,7 +83,7 @@ private:
 	}
 
 public:
-	TChunkedArray(TChunkedArray&& Other)
+	[[nodiscard]] TChunkedArray(TChunkedArray&& Other)
 	{
 		this->Move(*this, Other);
 	}
@@ -98,7 +98,7 @@ public:
 		return *this;
 	}
 
-	TChunkedArray(const TChunkedArray&) = default;
+	[[nodiscard]] TChunkedArray(const TChunkedArray&) = default;
 	TChunkedArray& operator=(const TChunkedArray&) = default;
 
 	//////////////////////////////////////////////////////
@@ -107,11 +107,11 @@ public:
 	constexpr static bool bHasIntrusiveUnsetOptionalState = true;
 	using IntrusiveUnsetOptionalStateType = TChunkedArray;
 
-	explicit TChunkedArray(FIntrusiveUnsetOptionalState)
+	[[nodiscard]] explicit TChunkedArray(FIntrusiveUnsetOptionalState)
 		: NumElements(-1)
 	{
 	}
-	bool operator==(FIntrusiveUnsetOptionalState) const
+	[[nodiscard]] bool operator==(FIntrusiveUnsetOptionalState) const
 	{
 		return NumElements == -1;
 	}
@@ -120,25 +120,25 @@ public:
 	////////////////////////////////////////////////////
 
 	// Accessors.
-	ElementType& operator()(int32 ElementIndex)
+	[[nodiscard]] ElementType& operator()(int32 ElementIndex)
 	{
 		const uint32 ChunkIndex = ElementIndex / NumElementsPerChunk;
 		const uint32 ChunkElementIndex = ElementIndex % NumElementsPerChunk;
 		return Chunks[ChunkIndex].Elements[ChunkElementIndex];
 	}
-	const ElementType& operator()(int32 ElementIndex) const
+	[[nodiscard]] const ElementType& operator()(int32 ElementIndex) const
 	{
 		const int32 ChunkIndex = ElementIndex / NumElementsPerChunk;
 		const int32 ChunkElementIndex = ElementIndex % NumElementsPerChunk;
 		return Chunks[ChunkIndex].Elements[ChunkElementIndex];
 	}
-	ElementType& operator[](int32 ElementIndex)
+	[[nodiscard]] ElementType& operator[](int32 ElementIndex)
 	{
 		const uint32 ChunkIndex = ElementIndex / NumElementsPerChunk;
 		const uint32 ChunkElementIndex = ElementIndex % NumElementsPerChunk;
 		return Chunks[ChunkIndex].Elements[ChunkElementIndex];
 	}
-	const ElementType& operator[](int32 ElementIndex) const
+	[[nodiscard]] const ElementType& operator[](int32 ElementIndex) const
 	{
 		const int32 ChunkIndex = ElementIndex / NumElementsPerChunk;
 		const int32 ChunkElementIndex = ElementIndex % NumElementsPerChunk;
@@ -151,17 +151,17 @@ public:
 	 * @returns True if the chunked array is empty.
 	 * @see Num
 	 */
-	bool IsEmpty() const
+	[[nodiscard]] bool IsEmpty() const
 	{
 		return NumElements == 0;
 	}
 
-	int32 Num() const 
+	[[nodiscard]] int32 Num() const
 	{ 
 		return NumElements; 
 	}
 
-	SIZE_T GetAllocatedSize( void ) const
+	[[nodiscard]] SIZE_T GetAllocatedSize( void ) const
 	{
 		return Chunks.GetAllocatedSize();
 	}
@@ -174,7 +174,7 @@ public:
 	*
 	* @returns True if index is valid. False otherwise.
 	*/
-	FORCEINLINE bool IsValidIndex(int32 Index) const
+	[[nodiscard]] FORCEINLINE bool IsValidIndex(int32 Index) const
 	{
 		return Index >= 0 && Index < NumElements;
 	}
@@ -307,22 +307,22 @@ private:
 	typedef UE4ChunkedArray_Private::TChunkedArrayIterator<const FChunk, const ElementType, NumElementsPerChunk> FConstIterType;
 
 public:
-	FIterType begin()
+	[[nodiscard]] FIterType begin()
 	{
 		return FIterType{Chunks.GetData()};
 	}
 
-	FConstIterType begin() const
+	[[nodiscard]] FConstIterType begin() const
 	{
 		return FConstIterType{Chunks.GetData()};
 	}
 
-	FIterType end()
+	[[nodiscard]] FIterType end()
 	{
 		return FIterType{nullptr, uint32(NumElements)};
 	}
 
-	FConstIterType end() const
+	[[nodiscard]] FConstIterType end() const
 	{
 		return FConstIterType{nullptr, uint32(NumElements)};
 	}

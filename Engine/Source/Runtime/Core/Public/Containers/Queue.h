@@ -47,7 +47,7 @@ public:
 	using FElementType = T;
 
 	/** Default constructor. */
-	TQueue()
+	[[nodiscard]] TQueue()
 	{
 		Head = Tail = new TNode();
 	}
@@ -128,7 +128,7 @@ public:
 
 		if constexpr (Mode == EQueueMode::Mpsc)
 		{
-            OldHead = (TNode*)FPlatformAtomics::InterlockedExchangePtr((void**)&Head, NewNode);
+			OldHead = (TNode*)FPlatformAtomics::InterlockedExchangePtr((void**)&Head, NewNode);
 			TSAN_BEFORE(&OldHead->NextNode);
 			FPlatformAtomics::InterlockedExchangePtr((void**)&OldHead->NextNode, NewNode);
 		}
@@ -143,7 +143,7 @@ public:
 				FPlatformMisc::MemoryBarrier();
 			}
 
-            OldHead->NextNode = NewNode;
+			OldHead->NextNode = NewNode;
 		}
 
 		return true;
@@ -170,9 +170,9 @@ public:
 
 		if constexpr (Mode == EQueueMode::Mpsc)
 		{
-            OldHead = (TNode*)FPlatformAtomics::InterlockedExchangePtr((void**)&Head, NewNode);
+			OldHead = (TNode*)FPlatformAtomics::InterlockedExchangePtr((void**)&Head, NewNode);
 			TSAN_BEFORE(&OldHead->NextNode);
-            FPlatformAtomics::InterlockedExchangePtr((void**)&OldHead->NextNode, NewNode);
+			FPlatformAtomics::InterlockedExchangePtr((void**)&OldHead->NextNode, NewNode);
 		}
 		else
 		{
@@ -198,7 +198,7 @@ public:
 	 * @note To be called only from consumer thread.
 	 * @see Dequeue, Empty, Peek, Pop
 	 */
-	bool IsEmpty() const
+	[[nodiscard]] bool IsEmpty() const
 	{
 		return (Tail->NextNode == nullptr);
 	}
@@ -231,7 +231,7 @@ public:
 	 *
 	 * @return Pointer to the item, or nullptr if queue is empty
 	 */
-	FElementType* Peek()
+	[[nodiscard]] FElementType* Peek()
 	{
 		if (Tail->NextNode == nullptr)
 		{
@@ -241,7 +241,7 @@ public:
 		return &Tail->NextNode->Item;
 	}
 
-	FORCEINLINE const FElementType* Peek() const
+	[[nodiscard]] FORCEINLINE const FElementType* Peek() const
 	{
 		return const_cast<TQueue*>(this)->Peek();
 	}
@@ -287,21 +287,24 @@ private:
 		FElementType Item;
 
 		/** Default constructor. */
-		TNode()
+		[[nodiscard]] TNode()
 			: NextNode(nullptr)
-		{ }
+		{
+		}
 
 		/** Creates and initializes a new node. */
-		explicit TNode(const FElementType& InItem)
+		[[nodiscard]] explicit TNode(const FElementType& InItem)
 			: NextNode(nullptr)
 			, Item(InItem)
-		{ }
+		{
+		}
 
 		/** Creates and initializes a new node. */
-		explicit TNode(FElementType&& InItem)
+		[[nodiscard]] explicit TNode(FElementType&& InItem)
 			: NextNode(nullptr)
 			, Item(MoveTemp(InItem))
-		{ }
+		{
+		}
 	};
 
 	/** Holds a pointer to the head of the list. */

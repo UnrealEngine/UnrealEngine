@@ -66,14 +66,14 @@ class TTripleBuffer
 public:
 
 	/** Default constructor. */
-	TTripleBuffer()
+	[[nodiscard]] TTripleBuffer()
 	{
 		Initialize();
 		Buffers[0] = Buffers[1] = Buffers[2] = BufferType();
 	}
 
 	/** Default constructor (no initialization). */
-	explicit TTripleBuffer(ENoInit)
+	[[nodiscard]] explicit TTripleBuffer(ENoInit)
 	{
 		Initialize();
 	}
@@ -83,7 +83,7 @@ public:
 	 *
 	 * @param InValue The initial value of all three buffers.
 	 */
-	explicit TTripleBuffer(const BufferType& InValue)
+	[[nodiscard]] explicit TTripleBuffer(const BufferType& InValue)
 	{
 		Initialize();
 		Buffers[0] = Buffers[1] = Buffers[2] = InValue;
@@ -100,7 +100,7 @@ public:
 	 *
 	 * @param InBuffers The buffer memory to use.
 	 */
-	TTripleBuffer(BufferType (&InBuffers)[3])
+	[[nodiscard]] TTripleBuffer(BufferType (&InBuffers)[3])
 	{
 		Buffers = &InBuffers[0];
 		Flags = EBufferFlag::Initial | EBufferFlag::Dirty;
@@ -123,7 +123,7 @@ public:
 	 *
 	 * @return true if a new value is available, false otherwise.
 	 */
-	bool IsDirty() const
+	[[nodiscard]] bool IsDirty() const
 	{
 		return ((Flags & EBufferFlag::Dirty) != 0);
 	}
@@ -134,7 +134,7 @@ public:
 	 * @return Reference to the read buffer's value.
 	 * @see SwapRead, Write
 	 */
-	BufferType& Read()
+	[[nodiscard]] BufferType& Read()
 	{
 		return Buffers[Flags & EBufferFlag::ReaderMask];
 	}
@@ -169,7 +169,7 @@ public:
 	 *
 	 * @return Reference to write buffer.
 	 */
-	BufferType& GetWriteBuffer()
+	[[nodiscard]] BufferType& GetWriteBuffer()
 	{
 		return Buffers[(Flags & EBufferFlag::WriterMask) >> EBufferFlag::WriterShift];
 	}
@@ -216,7 +216,7 @@ public:
 	 * @return Reference to the buffer.
 	 * @see SwapRead, Read, WriteAndSwap
 	 */
-	const BufferType& SwapAndRead()
+	[[nodiscard]] const BufferType& SwapAndRead()
 	{
 		SwapReadBuffers();
 		return Read();
@@ -247,13 +247,13 @@ protected:
 private:
 
 	/** Swaps the read and temp buffer indices in the Flags field. */
-	static FORCEINLINE int32 SwapReadWithTempFlags(int32 Flags)
+	[[nodiscard]] static FORCEINLINE int32 SwapReadWithTempFlags(int32 Flags)
 	{
 		return ((Flags & EBufferFlag::ReaderMask) << 4) | ((Flags & EBufferFlag::TempMask) >> 4) | (Flags & EBufferFlag::WriterMask);
 	}
 
 	/** Swaps the write and temp buffer indices in the Flags field, and sets the dirty bit. */
-	static FORCEINLINE int32 SwapWriteWithTempFlags(int32 Flags)
+	[[nodiscard]] static FORCEINLINE int32 SwapWriteWithTempFlags(int32 Flags)
 	{
 		return ((Flags & EBufferFlag::TempMask) >> 2) | ((Flags & EBufferFlag::WriterMask) << 2) | (Flags & EBufferFlag::ReaderMask) | EBufferFlag::Dirty;
 	}

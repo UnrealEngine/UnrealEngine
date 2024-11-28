@@ -41,7 +41,7 @@ public:
 		typename CharType
 		UE_REQUIRES(TIsCharEncodingCompatibleWith_V<CharType, FromType>)
 	>
-	static int32 ConvertedLength(const CharType* Source, int32 SourceLen)
+	[[nodiscard]] static int32 ConvertedLength(const CharType* Source, int32 SourceLen)
 	{
 		return FPlatformString::ConvertedLength<To>((const FromType*)Source, SourceLen);
 	}
@@ -50,7 +50,7 @@ public:
 namespace StringConv
 {
 	/** Is the provided Codepoint within the range of valid codepoints? */
-	FORCEINLINE bool IsValidCodepoint(const uint32 Codepoint)
+	[[nodiscard]] FORCEINLINE bool IsValidCodepoint(const uint32 Codepoint)
 	{
 		if ((Codepoint > 0x10FFFF) ||						// No Unicode codepoints above 10FFFFh, (for now!)
 			(Codepoint == 0xFFFE) || (Codepoint == 0xFFFF)) // illegal values.
@@ -61,18 +61,18 @@ namespace StringConv
 	}
 
 	/** Is the provided Codepoint within the range of the high-surrogates? */
-	FORCEINLINE bool IsHighSurrogate(const uint32 Codepoint)
+	[[nodiscard]] FORCEINLINE bool IsHighSurrogate(const uint32 Codepoint)
 	{
 		return Codepoint >= HIGH_SURROGATE_START_CODEPOINT && Codepoint <= HIGH_SURROGATE_END_CODEPOINT;
 	}
 
 	/** Is the provided Codepoint within the range of the low-surrogates? */
-	FORCEINLINE bool IsLowSurrogate(const uint32 Codepoint)
+	[[nodiscard]] FORCEINLINE bool IsLowSurrogate(const uint32 Codepoint)
 	{
 		return Codepoint >= LOW_SURROGATE_START_CODEPOINT && Codepoint <= LOW_SURROGATE_END_CODEPOINT;
 	}
 
-	FORCEINLINE uint32 EncodeSurrogate(const uint16 HighSurrogate, const uint16 LowSurrogate)
+	[[nodiscard]] FORCEINLINE uint32 EncodeSurrogate(const uint16 HighSurrogate, const uint16 LowSurrogate)
 	{
 		return ((HighSurrogate - HIGH_SURROGATE_START_CODEPOINT) << 10) + (LowSurrogate - LOW_SURROGATE_START_CODEPOINT) + 0x10000;
 	}
@@ -85,7 +85,7 @@ namespace StringConv
 	}
 
 	/** Is the provided Codepoint outside of the range of the basic multilingual plane, but within the valid range of UTF8/16? */
-	FORCEINLINE bool IsEncodedSurrogate(const uint32 Codepoint)
+	[[nodiscard]] FORCEINLINE bool IsEncodedSurrogate(const uint32 Codepoint)
 	{
 		return Codepoint >= ENCODED_SURROGATE_START_CODEPOINT && Codepoint <= ENCODED_SURROGATE_END_CODEPOINT;
 	}
@@ -176,15 +176,31 @@ namespace UE::Core::Private
 	 */
 	struct FCountingOutputIterator
 	{
-		FCountingOutputIterator()
+		[[nodiscard]] FCountingOutputIterator()
 			: Counter(0)
 		{
 		}
 
-		const FCountingOutputIterator& operator* () const { return *this; }
-		const FCountingOutputIterator& operator++() { ++Counter; return *this; }
-		const FCountingOutputIterator& operator++(int) { ++Counter; return *this; }
-		const FCountingOutputIterator& operator+=(const int32 Amount) { Counter += Amount; return *this; }
+		[[nodiscard]] const FCountingOutputIterator& operator*() const
+		{
+			return *this;
+		}
+
+		const FCountingOutputIterator& operator++()
+		{
+			++Counter;
+			return *this;
+		}
+		const FCountingOutputIterator& operator++(int)
+		{
+			++Counter;
+			return *this;
+		}
+		const FCountingOutputIterator& operator+=(const int32 Amount)
+		{
+			Counter += Amount;
+			return *this;
+		}
 
 		template <typename T>
 		T operator=(T Val) const
@@ -192,12 +208,15 @@ namespace UE::Core::Private
 			return Val;
 		}
 
-		friend int32 operator-(FCountingOutputIterator Lhs, FCountingOutputIterator Rhs)
+		[[nodiscard]] friend int32 operator-(FCountingOutputIterator Lhs, FCountingOutputIterator Rhs)
 		{
 			return Lhs.Counter - Rhs.Counter;
 		}
 
-		int32 GetCount() const { return Counter; }
+		[[nodiscard]] int32 GetCount() const
+		{
+			return Counter;
+		}
 
 	private:
 		int32 Counter;
@@ -222,7 +241,7 @@ namespace UE::Core::Private
 		 * @return Number of characters written for Codepoint
 		 */
 		template <typename BufferType>
-		static int32 Utf8FromCodepoint(uint32 Codepoint, BufferType OutputIterator, uint32 OutputIteratorByteSizeRemaining)
+		[[nodiscard]] static int32 Utf8FromCodepoint(uint32 Codepoint, BufferType OutputIterator, uint32 OutputIteratorByteSizeRemaining)
 		{
 			// Ensure we have at least one character in size to write
 			if (OutputIteratorByteSizeRemaining < sizeof(ToType))
@@ -320,7 +339,7 @@ namespace UE::Core::Private
 			typename SrcBufferType
 			UE_REQUIRES(TIsCharEncodingCompatibleWith_V<SrcBufferType, FromType>)
 		>
-		static FORCEINLINE int32 ConvertedLength(const SrcBufferType* Source, int32 SourceLen)
+		[[nodiscard]] static FORCEINLINE int32 ConvertedLength(const SrcBufferType* Source, int32 SourceLen)
 		{
 			return FPlatformString::ConvertedLength<IntendedToType>((const FromType*)Source, SourceLen);
 		}
@@ -381,11 +400,11 @@ public:
 		typename SrcBufferType
 		UE_REQUIRES(TIsCharEncodingCompatibleWith_V<SrcBufferType, FromType>)
 	>
-	static int32 ConvertedLength(const SrcBufferType* Source, const int32 SourceLen)
+	[[nodiscard]] static int32 ConvertedLength(const SrcBufferType* Source, const int32 SourceLen)
 	{
 		return FPlatformString::ConvertedLength<ToType>((const FromType*)Source, SourceLen);
 	}
-	static int32 ConvertedLength(const LegacyFromType* Source, const int32 SourceLen)
+	[[nodiscard]] static int32 ConvertedLength(const LegacyFromType* Source, const int32 SourceLen)
 	{
 		return FPlatformString::ConvertedLength<ToType>((const FromType*)Source, SourceLen);
 	}
@@ -410,7 +429,7 @@ public:
 	 * @return Number of characters written for Codepoint
 	 */
 	template <typename BufferType>
-	static int32 Utf16FromCodepoint(uint32 Codepoint, BufferType OutputIterator, uint32 OutputIteratorNumRemaining)
+	[[nodiscard]] static int32 Utf16FromCodepoint(uint32 Codepoint, BufferType OutputIterator, uint32 OutputIteratorNumRemaining)
 	{
 		// Ensure we have at least one character in size to write
 		if (OutputIteratorNumRemaining < 1)
@@ -483,7 +502,7 @@ public:
 		typename SrcBufferType
 		UE_REQUIRES(TIsCharEncodingCompatibleWith_V<SrcBufferType, FromType>)
 	>
-	static FORCEINLINE int32 ConvertedLength(const SrcBufferType* Source, int32 SourceLen)
+	[[nodiscard]] static FORCEINLINE int32 ConvertedLength(const SrcBufferType* Source, int32 SourceLen)
 	{
 		UE::Core::Private::FCountingOutputIterator Dest;
 		const int32 DestLen = SourceLen * 2;
@@ -561,7 +580,7 @@ public:
 		typename SrcBufferType
 		UE_REQUIRES(TIsCharEncodingCompatibleWith_V<SrcBufferType, FromType>)
 	>
-	static int32 ConvertedLength(const SrcBufferType* Source, const int32 SourceLen)
+	[[nodiscard]] static int32 ConvertedLength(const SrcBufferType* Source, const int32 SourceLen)
 	{
 		UE::Core::Private::FCountingOutputIterator Dest;
 		Convert_Impl(Dest, MAX_int32, (const FromType*)Source, SourceLen);
@@ -570,7 +589,7 @@ public:
 	}
 
 private:
-	static uint32 CodepointFromUtf16(const FromType*& SourceString, const uint32 SourceLengthRemaining)
+	[[nodiscard]] static uint32 CodepointFromUtf16(const FromType*& SourceString, const uint32 SourceLengthRemaining)
 	{
 		checkSlow(SourceLengthRemaining > 0);
 
@@ -685,7 +704,7 @@ public:
 		typename SrcBufferType
 		UE_REQUIRES(TIsCharEncodingCompatibleWith_V<SrcBufferType, FromType>)
 	>
-	explicit TStringConversion(const SrcBufferType* Source)
+	[[nodiscard]] explicit TStringConversion(const SrcBufferType* Source)
 	{
 		if (Source)
 		{
@@ -697,7 +716,7 @@ public:
 			StringLength = 0;
 		}
 	}
-	explicit TStringConversion(const LegacyFromType* Source)
+	[[nodiscard]] explicit TStringConversion(const LegacyFromType* Source)
 		: TStringConversion((const FromType*)Source)
 	{
 	}
@@ -706,7 +725,7 @@ public:
 		typename SrcBufferType
 		UE_REQUIRES(TIsCharEncodingCompatibleWith_V<SrcBufferType, FromType>)
 	>
-	TStringConversion(const SrcBufferType* Source, int32 SourceLen)
+	[[nodiscard]] TStringConversion(const SrcBufferType* Source, int32 SourceLen)
 	{
 		if (Source)
 		{
@@ -726,12 +745,12 @@ public:
 			StringLength = 0;
 		}
 	}
-	TStringConversion(const LegacyFromType* Source, int32 SourceLen)
+	[[nodiscard]] TStringConversion(const LegacyFromType* Source, int32 SourceLen)
 		: TStringConversion((const FromType*)Source, SourceLen)
 	{
 	}
 
-	explicit TStringConversion(UE::Core::Private::FFromStrCast, const FromType* Source, int32 SourceLen)
+	[[nodiscard]] explicit TStringConversion(UE::Core::Private::FFromStrCast, const FromType* Source, int32 SourceLen)
 	{
 		Init(Source, SourceLen, UE::Core::Private::ENullTerminatedString::No);
 	}
@@ -748,7 +767,7 @@ public:
 			TIsCharEncodingCompatibleWith<FromRangeCharType, FromType>::Value
 		)
 	>
-	TStringConversion(FromRangeType&& Source)
+	[[nodiscard]] TStringConversion(FromRangeType&& Source)
 		: TStringConversion((const FromType*)GetData(Source), GetNum(Source))
 	{
 	}
@@ -759,7 +778,7 @@ public:
 	 *
 	 * @return A const pointer to the converted string.
 	 */
-	FORCEINLINE const ToType* Get() const UE_LIFETIMEBOUND
+	[[nodiscard]] FORCEINLINE const ToType* Get() const UE_LIFETIMEBOUND
 	{
 		return Ptr;
 	}
@@ -769,7 +788,7 @@ public:
 	 *
 	 * @return The number of characters in the converted string, excluding any null terminator.
 	 */
-	FORCEINLINE int32 Length() const
+	[[nodiscard]] FORCEINLINE int32 Length() const
 	{
 		return StringLength;
 	}
@@ -780,13 +799,13 @@ private:
 };
 
 template <typename Converter, int32 DefaultConversionSize>
-inline auto GetData(const TStringConversion<Converter, DefaultConversionSize>& Conversion) -> decltype(Conversion.Get())
+[[nodiscard]] inline auto GetData(const TStringConversion<Converter, DefaultConversionSize>& Conversion) -> decltype(Conversion.Get())
 {
 	return Conversion.Get();
 }
 
 template <typename Converter, int32 DefaultConversionSize>
-inline auto GetNum(const TStringConversion<Converter, DefaultConversionSize>& Conversion) -> decltype(Conversion.Length())
+[[nodiscard]] inline auto GetNum(const TStringConversion<Converter, DefaultConversionSize>& Conversion) -> decltype(Conversion.Length())
 {
 	return Conversion.Length();
 }
@@ -822,7 +841,7 @@ public:
 		typename SrcBufferType
 		UE_REQUIRES(TIsCharEncodingCompatibleWith_V<SrcBufferType, FromType>)
 	>
-	explicit TStringPointer(const SrcBufferType* Source)
+	[[nodiscard]] explicit TStringPointer(const SrcBufferType* Source)
 	{
 		if (Source)
 		{
@@ -840,7 +859,7 @@ public:
 		typename SrcBufferType
 		UE_REQUIRES(TIsCharEncodingCompatibleWith_V<SrcBufferType, FromType>)
 	>
-	explicit TStringPointer(const SrcBufferType* Source, int32 SourceLen)
+	[[nodiscard]] explicit TStringPointer(const SrcBufferType* Source, int32 SourceLen)
 	{
 		if (Source)
 		{
@@ -861,7 +880,7 @@ public:
 	}
 
 	// This constructor is only intended to be used by StrCast, not end users
-	explicit TStringPointer(UE::Core::Private::FFromStrCast, const FromType* Source, int32 SourceLen)
+	[[nodiscard]] explicit TStringPointer(UE::Core::Private::FFromStrCast, const FromType* Source, int32 SourceLen)
 		: Ptr((const ToType*)Source)
 		, StringLength(SourceLen)
 	{
@@ -879,7 +898,7 @@ public:
 			TIsCharEncodingCompatibleWith<FromRangeCharType, FromType>::Value
 		)
 	>
-	TStringPointer(FromRangeType&& Source)
+	[[nodiscard]] TStringPointer(FromRangeType&& Source)
 		: TStringPointer((const FromType*)GetData(Source), GetNum(Source))
 	{
 	}
@@ -887,7 +906,7 @@ public:
 	/**
 	 * Move constructor
 	 */
-	TStringPointer(TStringPointer&& Other) = default;
+	[[nodiscard]] TStringPointer(TStringPointer&& Other) = default;
 
 	/**
 	 * Accessor for the string.
@@ -896,7 +915,7 @@ public:
 	 *
 	 * @return A const pointer to the string.
 	 */
-	FORCEINLINE const ToType* Get() const UE_LIFETIMEBOUND
+	[[nodiscard]] FORCEINLINE const ToType* Get() const UE_LIFETIMEBOUND
 	{
 		return Ptr;
 	}
@@ -906,7 +925,7 @@ public:
 	 *
 	 * @return The number of characters in the string, excluding any null terminator.
 	 */
-	FORCEINLINE int32 Length() const
+	[[nodiscard]] FORCEINLINE int32 Length() const
 	{
 		return StringLength == -1 ? TCString<ToType>::Strlen(Ptr) : StringLength;
 	}
@@ -921,13 +940,13 @@ private:
 };
 
 template <typename FromType, typename ToType>
-inline auto GetData(const TStringPointer<FromType, ToType>& Pointer) -> decltype(Pointer.Get())
+[[nodiscard]] inline auto GetData(const TStringPointer<FromType, ToType>& Pointer) -> decltype(Pointer.Get())
 {
 	return Pointer.Get();
 }
 
 template <typename FromType, typename ToType>
-inline auto GetNum(const TStringPointer<FromType, ToType>& Pointer) -> decltype(Pointer.Length())
+[[nodiscard]] inline auto GetNum(const TStringPointer<FromType, ToType>& Pointer) -> decltype(Pointer.Length())
 {
 	return Pointer.Length();
 }
@@ -1114,7 +1133,7 @@ typedef TStringPointer<wchar_t, TCHAR> FWCharToTCHAR;
  * @param Str The null-terminated source string to convert.
  */
 template <typename To, int32 DefaultConversionSize = DEFAULT_STRING_CONVERSION_SIZE, typename From>
-FORCEINLINE auto StringCast(const From* Str)
+[[nodiscard]] FORCEINLINE auto StringCast(const From* Str)
 {
 	if constexpr (TIsCharEncodingCompatibleWith_V<From, To>)
 	{
@@ -1148,7 +1167,7 @@ FORCEINLINE auto StringCast(const From* Str)
  * @param Len The number of From elements in Str.
  */
 template <typename To, int32 DefaultConversionSize = DEFAULT_STRING_CONVERSION_SIZE, typename From>
-FORCEINLINE auto StringCast(const From* Str, int32 Len)
+[[nodiscard]] FORCEINLINE auto StringCast(const From* Str, int32 Len)
 {
 	if constexpr (TIsCharEncodingCompatibleWith_V<From, To>)
 	{
@@ -1185,7 +1204,7 @@ FORCEINLINE auto StringCast(const From* Str, int32 Len)
  * @param Len The number of From elements in Str.  Must be non-negative.
  */
 template <typename To, int32 DefaultConversionSize = DEFAULT_STRING_CONVERSION_SIZE, typename From>
-FORCEINLINE auto StrCast(const From* Str, int32 Len)
+[[nodiscard]] FORCEINLINE auto StrCast(const From* Str, int32 Len)
 {
 	if constexpr (TIsCharEncodingCompatibleWith_V<From, To>)
 	{
@@ -1205,7 +1224,7 @@ FORCEINLINE auto StrCast(const From* Str, int32 Len)
  * @return The converted character.
  */
 template <typename To, typename From>
-FORCEINLINE To CharCast(From Ch)
+[[nodiscard]] FORCEINLINE To CharCast(From Ch)
 {
 	To Result;
 	FPlatformString::Convert(&Result, 1, &Ch, 1);
@@ -1221,7 +1240,7 @@ class TStringPassthru : private TInlineAllocator<DefaultConversionSize>::templat
 	typedef typename TInlineAllocator<DefaultConversionSize>::template ForElementType<FromType> AllocatorType;
 
 public:
-	FORCEINLINE TStringPassthru(ToType* InDest, int32 InDestLen, int32 InSrcLen)
+	[[nodiscard]] FORCEINLINE TStringPassthru(ToType* InDest, int32 InDestLen, int32 InSrcLen)
 		: Dest   (InDest)
 		, DestLen(InDestLen)
 		, SrcLen (InSrcLen)
@@ -1229,7 +1248,7 @@ public:
 		AllocatorType::ResizeAllocation(0, SrcLen, sizeof(FromType));
 	}
 
-	FORCEINLINE TStringPassthru(TStringPassthru&& Other)
+	[[nodiscard]] FORCEINLINE TStringPassthru(TStringPassthru&& Other)
 	{
 		AllocatorType::MoveToEmpty(Other);
 	}
@@ -1241,7 +1260,7 @@ public:
 		FPlatformString::Convert(Dest, DestLen, Source, SrcLen);
 	}
 
-	FORCEINLINE FromType* Get() UE_LIFETIMEBOUND
+	[[nodiscard]] FORCEINLINE FromType* Get() UE_LIFETIMEBOUND
 	{
 		return (FromType*)AllocatorType::GetAllocation();
 	}
@@ -1262,13 +1281,13 @@ template <typename T>
 class TPassthruPointer
 {
 public:
-	FORCEINLINE explicit TPassthruPointer(T* InPtr)
+	[[nodiscard]] FORCEINLINE explicit TPassthruPointer(T* InPtr)
 		: Ptr(InPtr)
 	{
 	}
 
 	// @note Setting to UE_LIFETIMEBOUND even though TPassthruPointer doesn't own the pointer, because we want StringMemoryPassthru to give consistent warnings no matter what implementation choice it makes
-	FORCEINLINE T* Get() const UE_LIFETIMEBOUND
+	[[nodiscard]] FORCEINLINE T* Get() const UE_LIFETIMEBOUND
 	{
 		return Ptr;
 	}
@@ -1314,7 +1333,7 @@ private:
  * }
  */
 template <typename From, typename To, int32 DefaultConversionSize = DEFAULT_STRING_CONVERSION_SIZE>
-FORCEINLINE auto StringMemoryPassthru(To* Buffer, int32 BufferSize, int32 SourceLength)
+[[nodiscard]] FORCEINLINE auto StringMemoryPassthru(To* Buffer, int32 BufferSize, int32 SourceLength)
 {
 	if constexpr (TIsCharEncodingCompatibleWith_V<From, To>)
 	{
@@ -1328,7 +1347,7 @@ FORCEINLINE auto StringMemoryPassthru(To* Buffer, int32 BufferSize, int32 Source
 }
 
 template <typename ToType, typename FromType>
-FORCEINLINE TArray<ToType> StringToArray(const FromType* Src, int32 SrcLen)
+[[nodiscard]] FORCEINLINE TArray<ToType> StringToArray(const FromType* Src, int32 SrcLen)
 {
 	int32 DestLen = FPlatformString::ConvertedLength<ToType>(Src, SrcLen);
 
@@ -1340,7 +1359,7 @@ FORCEINLINE TArray<ToType> StringToArray(const FromType* Src, int32 SrcLen)
 }
 
 template <typename ToType, typename FromType>
-FORCEINLINE TArray<ToType> StringToArray(const FromType* Str)
+[[nodiscard]] FORCEINLINE TArray<ToType> StringToArray(const FromType* Str)
 {
 	return StringToArray<ToType>(Str, TCString<FromType>::Strlen(Str) + 1);
 }

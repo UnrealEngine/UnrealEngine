@@ -91,11 +91,11 @@ public:
 	constexpr static bool bHasIntrusiveUnsetOptionalState = true;
 	using IntrusiveUnsetOptionalStateType = TSparseArray;
 
-	explicit TSparseArray(FIntrusiveUnsetOptionalState Tag)
+	[[nodiscard]] explicit TSparseArray(FIntrusiveUnsetOptionalState Tag)
 		: Data(Tag)
 	{
 	}
-	bool operator==(FIntrusiveUnsetOptionalState Tag) const
+	[[nodiscard]] bool operator==(FIntrusiveUnsetOptionalState Tag) const
 	{
 		return Data == Tag;
 	}
@@ -686,8 +686,8 @@ public:
 	 * @returns Index to the first matching element, or INDEX_NONE if none is found.
 	 */
 	template <typename Predicate>
-	int32 IndexOfByPredicate(Predicate Pred) const
-	{	
+	[[nodiscard]] int32 IndexOfByPredicate(Predicate Pred) const
+	{
 		for (TConstIterator It = CreateConstIterator(); It; ++It)
 		{
 			if (::Invoke(Pred, *It))
@@ -704,7 +704,7 @@ public:
 	 * Callers should not depend on particular patterns in the behaviour of this function.
 	 * @return The index of any element in the container, or INDEX_NONE if it is empty.
 	 */
-	int32 FindArbitraryElementIndex() const
+	[[nodiscard]] int32 FindArbitraryElementIndex() const
 	{
 		// The goal of this function is to be fast, and so the implementation may be improved at any time even if it gives different results.
 
@@ -721,7 +721,7 @@ public:
 	 * Only returns the size of allocations made directly by the container, not the elements themselves.
 	 * @return number of bytes allocated by this container
 	 */
-	SIZE_T GetAllocatedSize( void ) const
+	[[nodiscard]] SIZE_T GetAllocatedSize( void ) const
 	{
 		return Data.GetAllocatedSize() + AllocationFlags.GetAllocatedSize();
 	}
@@ -733,7 +733,7 @@ public:
 		AllocationFlags.CountBytes(Ar);
 	}
 
-	bool IsCompact() const
+	[[nodiscard]] bool IsCompact() const
 	{
 		return NumFreeIndices == 0;
 	}
@@ -742,7 +742,7 @@ public:
 	 * Equality comparison operator.
 	 * Checks that both arrays have the same elements and element indices; that means that unallocated elements are signifigant!
 	 */
-	bool operator==(const TSparseArray& B) const
+	[[nodiscard]] bool operator==(const TSparseArray& B) const
 	{
 		if(GetMaxIndex() != B.GetMaxIndex())
 		{
@@ -773,27 +773,28 @@ public:
 	 * Inequality comparison operator.
 	 * Checks that both arrays have the same elements and element indices; that means that unallocated elements are signifigant!
 	 */
-	bool operator!=(const TSparseArray& B) const
+	[[nodiscard]] bool operator!=(const TSparseArray& B) const
 	{
 		return !(*this == B);
 	}
 
 	/** Default constructor. */
-	TSparseArray()
-	:	FirstFreeIndex(-1)
-	,	NumFreeIndices(0)
-	{}
+	[[nodiscard]] TSparseArray()
+		: FirstFreeIndex(-1)
+		, NumFreeIndices(0)
+	{
+	}
 
 	/** Move constructor. */
-	TSparseArray(TSparseArray&& InCopy)
+	[[nodiscard]] TSparseArray(TSparseArray&& InCopy)
 	{
 		this->Move(*this, InCopy);
 	}
 
 	/** Copy constructor. */
-	TSparseArray(const TSparseArray& InCopy)
-	:	FirstFreeIndex(-1)
-	,	NumFreeIndices(0)
+	[[nodiscard]] TSparseArray(const TSparseArray& InCopy)
+		: FirstFreeIndex(-1)
+		, NumFreeIndices(0)
 	{
 		*this = InCopy;
 	}
@@ -882,33 +883,45 @@ private:
 
 public:
 	// Accessors.
-	ElementType& operator[](int32 Index)
+	[[nodiscard]] ElementType& operator[](int32 Index)
 	{
 		checkSlow(Index >= 0 && Index < Data.Num() && Index < AllocationFlags.Num());
 		//checkSlow(AllocationFlags[Index]); // Disabled to improve loading times -BZ
 		return *(ElementType*)&((FElementOrFreeListLink*)Data.GetData())[Index].ElementData;
 	}
-	const ElementType& operator[](int32 Index) const
+	[[nodiscard]] const ElementType& operator[](int32 Index) const
 	{
 		checkSlow(Index >= 0 && Index < Data.Num() && Index < AllocationFlags.Num());
 		//checkSlow(AllocationFlags[Index]); // Disabled to improve loading times -BZ
 		return *(ElementType*)&((FElementOrFreeListLink*)Data.GetData())[Index].ElementData;
 	}
-	int32 PointerToIndex(const ElementType* Ptr) const
+	[[nodiscard]] int32 PointerToIndex(const ElementType* Ptr) const
 	{
 		checkSlow(Data.Num());
 		int32 Index = (int32)((FElementOrFreeListLink*)Ptr - (FElementOrFreeListLink*)Data.GetData());
 		checkSlow(Index >= 0 && Index < Data.Num() && Index < AllocationFlags.Num() && AllocationFlags[Index]);
 		return Index;
 	}
-	bool IsValidIndex(int32 Index) const
+	[[nodiscard]] bool IsValidIndex(int32 Index) const
 	{
 		return AllocationFlags.IsValidIndex(Index) && AllocationFlags[Index];
 	}
-	bool IsAllocated(int32 Index) const { return AllocationFlags[Index]; }
-	int32 GetMaxIndex() const { return Data.Num(); }
-	bool IsEmpty() const { return Data.Num() == NumFreeIndices; }
-	int32 Num() const { return Data.Num() - NumFreeIndices; }
+	[[nodiscard]] bool IsAllocated(int32 Index) const
+	{
+		return AllocationFlags[Index];
+	}
+	[[nodiscard]] int32 GetMaxIndex() const
+	{
+		return Data.Num();
+	}
+	[[nodiscard]] bool IsEmpty() const
+	{
+		return Data.Num() == NumFreeIndices;
+	}
+	[[nodiscard]] int32 Num() const
+	{
+		return Data.Num() - NumFreeIndices;
+	}
 
 	/**
 	 * Checks that the specified address is not part of an element within the container.  Used for implementations
@@ -935,7 +948,7 @@ private:
 		typedef std::conditional_t<bConst,const ElementType,ElementType> ItElementType;
 
 	public:
-		explicit TBaseIterator(ArrayType& InArray, const BitArrayItType& InBitArrayIt)
+		[[nodiscard]] explicit TBaseIterator(ArrayType& InArray, const BitArrayItType& InBitArrayIt)
 			: Array     (InArray)
 			, BitArrayIt(InBitArrayIt)
 		{
@@ -948,26 +961,44 @@ private:
 			return *this;
 		}
 
-		FORCEINLINE int32 GetIndex() const { return BitArrayIt.GetIndex(); }
+		[[nodiscard]] FORCEINLINE int32 GetIndex() const
+		{
+			return BitArrayIt.GetIndex();
+		}
 
-		FORCEINLINE bool operator==(const TBaseIterator& Rhs) const { return BitArrayIt == Rhs.BitArrayIt && &Array == &Rhs.Array; }
-		FORCEINLINE bool operator!=(const TBaseIterator& Rhs) const { return BitArrayIt != Rhs.BitArrayIt || &Array != &Rhs.Array; }
+		[[nodiscard]] FORCEINLINE bool operator==(const TBaseIterator& Rhs) const
+		{
+			return BitArrayIt == Rhs.BitArrayIt && &Array == &Rhs.Array;
+		}
+		[[nodiscard]] FORCEINLINE bool operator!=(const TBaseIterator& Rhs) const
+		{
+			return BitArrayIt != Rhs.BitArrayIt || &Array != &Rhs.Array;
+		}
 
 		/** conversion to "bool" returning true if the iterator is valid. */
-		FORCEINLINE explicit operator bool() const
-		{ 
-			return !!BitArrayIt; 
+		[[nodiscard]] FORCEINLINE explicit operator bool() const
+		{
+			return !!BitArrayIt;
 		}
 
 		/** inverse of the "bool" operator */
-		FORCEINLINE bool operator !() const 
+		[[nodiscard]] FORCEINLINE bool operator !() const 
 		{
 			return !(bool)*this;
 		}
 
-		FORCEINLINE ItElementType& operator*() const { return Array[GetIndex()]; }
-		FORCEINLINE ItElementType* operator->() const { return &Array[GetIndex()]; }
-		FORCEINLINE const FRelativeBitReference& GetRelativeBitReference() const { return BitArrayIt; }
+		[[nodiscard]] FORCEINLINE ItElementType& operator*() const
+		{
+			return Array[GetIndex()];
+		}
+		[[nodiscard]] FORCEINLINE ItElementType* operator->() const
+		{
+			return &Array[GetIndex()];
+		}
+		[[nodiscard]] FORCEINLINE const FRelativeBitReference& GetRelativeBitReference() const
+		{
+			return BitArrayIt;
+		}
 
 	protected:
 		ArrayType&     Array;
@@ -980,12 +1011,12 @@ public:
 	class TIterator : public TBaseIterator<false>
 	{
 	public:
-		TIterator(TSparseArray& InArray)
+		[[nodiscard]] TIterator(TSparseArray& InArray)
 			: TBaseIterator<false>(InArray, TConstSetBitIterator<typename Allocator::BitArrayAllocator>(InArray.AllocationFlags))
 		{
 		}
 
-		TIterator(TSparseArray& InArray, const typename TBaseIterator<false>::BitArrayItType& InBitArrayIt)
+		[[nodiscard]] TIterator(TSparseArray& InArray, const typename TBaseIterator<false>::BitArrayItType& InBitArrayIt)
 			: TBaseIterator<false>(InArray, InBitArrayIt)
 		{
 		}
@@ -1001,12 +1032,12 @@ public:
 	class TConstIterator : public TBaseIterator<true>
 	{
 	public:
-		TConstIterator(const TSparseArray& InArray)
+		[[nodiscard]] TConstIterator(const TSparseArray& InArray)
 			: TBaseIterator<true>(InArray, TConstSetBitIterator<typename Allocator::BitArrayAllocator>(InArray.AllocationFlags))
 		{
 		}
 
-		TConstIterator(const TSparseArray& InArray, const typename TBaseIterator<true>::BitArrayItType& InBitArrayIt)
+		[[nodiscard]] TConstIterator(const TSparseArray& InArray, const typename TBaseIterator<true>::BitArrayItType& InBitArrayIt)
 			: TBaseIterator<true>(InArray, InBitArrayIt)
 		{
 		}
@@ -1016,13 +1047,13 @@ public:
 		class TRangedForIterator : public TIterator
 		{
 		public:
-			TRangedForIterator(TSparseArray& InArray, const typename TBaseIterator<false>::BitArrayItType& InBitArrayIt)
+			[[nodiscard]] TRangedForIterator(TSparseArray& InArray, const typename TBaseIterator<false>::BitArrayItType& InBitArrayIt)
 				: TIterator (InArray, InBitArrayIt)
 				, InitialNum(InArray.Num())
 			{
 			}
 
-			FORCEINLINE bool operator!=(const TRangedForIterator& Rhs) const
+			[[nodiscard]] FORCEINLINE bool operator!=(const TRangedForIterator& Rhs) const
 			{
 				// We only need to do the check in this operator, because no other operator will be
 				// called until after this one returns.
@@ -1039,13 +1070,13 @@ public:
 		class TRangedForConstIterator : public TConstIterator
 		{
 		public:
-			TRangedForConstIterator(const TSparseArray& InArray, const typename TBaseIterator<true>::BitArrayItType& InBitArrayIt)
+			[[nodiscard]] TRangedForConstIterator(const TSparseArray& InArray, const typename TBaseIterator<true>::BitArrayItType& InBitArrayIt)
 				: TConstIterator(InArray, InBitArrayIt)
 				, InitialNum    (InArray.Num())
 			{
 			}
 
-			FORCEINLINE bool operator!=(const TRangedForConstIterator& Rhs) const
+			[[nodiscard]] FORCEINLINE bool operator!=(const TRangedForConstIterator& Rhs) const
 			{
 				// We only need to do the check in this operator, because no other operator will be
 				// called until after this one returns.
@@ -1064,13 +1095,13 @@ public:
 	#endif
 
 	/** Creates an iterator for the contents of this array */
-	TIterator CreateIterator()
+	[[nodiscard]] TIterator CreateIterator()
 	{
 		return TIterator(*this);
 	}
 
 	/** Creates a const iterator for the contents of this array */
-	TConstIterator CreateConstIterator() const
+	[[nodiscard]] TConstIterator CreateConstIterator() const
 	{
 		return TConstIterator(*this);
 	}
@@ -1080,10 +1111,10 @@ public:
 	 * DO NOT USE DIRECTLY
 	 * STL-like iterators to enable range-based for loop support.
 	 */
-	FORCEINLINE TRangedForIterator      begin()       { return TRangedForIterator     (*this, TConstSetBitIterator<typename Allocator::BitArrayAllocator>(AllocationFlags)); }
-	FORCEINLINE TRangedForConstIterator begin() const { return TRangedForConstIterator(*this, TConstSetBitIterator<typename Allocator::BitArrayAllocator>(AllocationFlags)); }
-	FORCEINLINE TRangedForIterator      end  ()       { return TRangedForIterator     (*this, TConstSetBitIterator<typename Allocator::BitArrayAllocator>(AllocationFlags, AllocationFlags.Num())); }
-	FORCEINLINE TRangedForConstIterator end  () const { return TRangedForConstIterator(*this, TConstSetBitIterator<typename Allocator::BitArrayAllocator>(AllocationFlags, AllocationFlags.Num())); }
+	[[nodiscard]] FORCEINLINE TRangedForIterator      begin()       { return TRangedForIterator     (*this, TConstSetBitIterator<typename Allocator::BitArrayAllocator>(AllocationFlags)); }
+	[[nodiscard]] FORCEINLINE TRangedForConstIterator begin() const { return TRangedForConstIterator(*this, TConstSetBitIterator<typename Allocator::BitArrayAllocator>(AllocationFlags)); }
+	[[nodiscard]] FORCEINLINE TRangedForIterator      end  ()       { return TRangedForIterator     (*this, TConstSetBitIterator<typename Allocator::BitArrayAllocator>(AllocationFlags, AllocationFlags.Num())); }
+	[[nodiscard]] FORCEINLINE TRangedForConstIterator end  () const { return TRangedForConstIterator(*this, TConstSetBitIterator<typename Allocator::BitArrayAllocator>(AllocationFlags, AllocationFlags.Num())); }
 
 public:
 	/** An iterator which only iterates over the elements of the array which correspond to set bits in a separate bit array. */
@@ -1091,32 +1122,45 @@ public:
 	class TConstSubsetIterator
 	{
 	public:
-		TConstSubsetIterator( const TSparseArray& InArray, const TBitArray<SubsetAllocator>& InBitArray ):
+		[[nodiscard]] TConstSubsetIterator( const TSparseArray& InArray, const TBitArray<SubsetAllocator>& InBitArray ):
 			Array(InArray),
 			BitArrayIt(InArray.AllocationFlags,InBitArray)
-		{}
+		{
+		}
 		FORCEINLINE TConstSubsetIterator& operator++()
 		{
 			// Iterate to the next element which is both allocated and has its bit set in the other bit array.
 			++BitArrayIt;
 			return *this;
 		}
-		FORCEINLINE int32 GetIndex() const { return BitArrayIt.GetIndex(); }
+		[[nodiscard]] FORCEINLINE int32 GetIndex() const
+		{
+			return BitArrayIt.GetIndex();
+		}
 		
 		/** conversion to "bool" returning true if the iterator is valid. */
-		FORCEINLINE explicit operator bool() const
+		[[nodiscard]] FORCEINLINE explicit operator bool() const
 		{ 
 			return !!BitArrayIt; 
 		}
 		/** inverse of the "bool" operator */
-		FORCEINLINE bool operator !() const 
+		[[nodiscard]] FORCEINLINE bool operator !() const 
 		{
 			return !(bool)*this;
 		}
 
-		FORCEINLINE const ElementType& operator*() const { return Array[GetIndex()]; }
-		FORCEINLINE const ElementType* operator->() const { return &Array[GetIndex()]; }
-		FORCEINLINE const FRelativeBitReference& GetRelativeBitReference() const { return BitArrayIt; }
+		[[nodiscard]] FORCEINLINE const ElementType& operator*() const
+		{
+			return Array[GetIndex()];
+		}
+		[[nodiscard]] FORCEINLINE const ElementType* operator->() const
+		{
+			return &Array[GetIndex()];
+		}
+		[[nodiscard]] FORCEINLINE const FRelativeBitReference& GetRelativeBitReference() const
+		{
+			return BitArrayIt;
+		}
 	private:
 		const TSparseArray& Array;
 		TConstDualSetBitIterator<typename Allocator::BitArrayAllocator,SubsetAllocator> BitArrayIt;
@@ -1159,11 +1203,12 @@ private:
 		const PREDICATE_CLASS& Predicate;
 
 	public:
-		FElementCompareClass( const PREDICATE_CLASS& InPredicate )
+		[[nodiscard]] FElementCompareClass( const PREDICATE_CLASS& InPredicate )
 			: Predicate( InPredicate )
-		{}
+		{
+		}
 
-		bool operator()( const FElementOrFreeListLink& A,const FElementOrFreeListLink& B ) const
+		[[nodiscard]] bool operator()( const FElementOrFreeListLink& A,const FElementOrFreeListLink& B ) const
 		{
 			return Predicate(*(ElementType*)&A.ElementData,*(ElementType*)&B.ElementData);
 		}
@@ -1327,7 +1372,7 @@ class TScriptSparseArray
 	using DerivedType = std::conditional_t<std::is_void_v<InDerivedType>, TScriptSparseArray, InDerivedType>;
 
 public:
-	static FScriptSparseArrayLayout GetScriptLayout(int32 ElementSize, int32 ElementAlignment)
+	[[nodiscard]] static FScriptSparseArrayLayout GetScriptLayout(int32 ElementSize, int32 ElementAlignment)
 	{
 		FScriptSparseArrayLayout Result;
 		Result.Alignment     = FMath::Max(ElementAlignment, (int32)alignof(FFreeListLink));
@@ -1336,7 +1381,7 @@ public:
 		return Result;
 	}
 
-	TScriptSparseArray()
+	[[nodiscard]] TScriptSparseArray()
 		: FirstFreeIndex(-1)
 		, NumFreeIndices(0)
 	{
@@ -1348,11 +1393,11 @@ public:
 	constexpr static bool bHasIntrusiveUnsetOptionalState = true;
 	using IntrusiveUnsetOptionalStateType = TScriptSparseArray;
 
-	explicit TScriptSparseArray(FIntrusiveUnsetOptionalState Tag)
+	[[nodiscard]] explicit TScriptSparseArray(FIntrusiveUnsetOptionalState Tag)
 		: Data(Tag)
 	{
 	}
-	bool operator==(FIntrusiveUnsetOptionalState Tag) const
+	[[nodiscard]] bool operator==(FIntrusiveUnsetOptionalState Tag) const
 	{
 		return Data == Tag;
 	}
@@ -1360,47 +1405,47 @@ public:
 	// End - intrusive TOptional<TSparseArray> state //
 	///////////////////////////////////////////////////
 
-	bool IsValidIndex(int32 Index) const
+	[[nodiscard]] bool IsValidIndex(int32 Index) const
 	{
 		return AllocationFlags.IsValidIndex(Index) && AllocationFlags[Index];
 	}
 
-	bool IsAllocated(int32 Index) const
+	[[nodiscard]] bool IsAllocated(int32 Index) const
 	{
 		return AllocationFlags[Index];
 	}
 
-	bool IsEmpty() const
+	[[nodiscard]] bool IsEmpty() const
 	{
 		return Data.Num() == NumFreeIndices;
 	}
 
-	int32 Num() const
+	[[nodiscard]] int32 Num() const
 	{
 		return Data.Num() - NumFreeIndices;
 	}
 
-	int32 NumUnchecked() const
+	[[nodiscard]] int32 NumUnchecked() const
 	{
 		return Data.NumUnchecked() - NumFreeIndices;
 	}
 
-	int32 GetMaxIndex() const
+	[[nodiscard]] int32 GetMaxIndex() const
 	{
 		return Data.Num();
 	}
 
-	bool IsCompact() const
+	[[nodiscard]] bool IsCompact() const
 	{
 		return NumFreeIndices == 0;
 	}
 
-	void* GetData(int32 Index, const FScriptSparseArrayLayout& Layout)
+	[[nodiscard]] void* GetData(int32 Index, const FScriptSparseArrayLayout& Layout)
 	{
 		return (uint8*)Data.GetData() + Layout.Size * Index;
 	}
 
-	const void* GetData(int32 Index, const FScriptSparseArrayLayout& Layout) const
+	[[nodiscard]] const void* GetData(int32 Index, const FScriptSparseArrayLayout& Layout) const
 	{
 		return (const uint8*)Data.GetData() + Layout.Size * Index;
 	}

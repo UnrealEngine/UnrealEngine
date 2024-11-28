@@ -49,13 +49,13 @@ public:
 
 	static_assert(std::is_signed_v<SizeType>, "TStridedView only supports signed index types");
 
-	TStridedView() = default;
+	[[nodiscard]] TStridedView() = default;
 
 	template <
 		typename OtherElementType
 		UE_REQUIRES(std::is_convertible_v<OtherElementType**, ElementType* const*>)
 	>
-	FORCEINLINE TStridedView(SizeType InBytesBetweenElements, OtherElementType* InFirstElementPtr, SizeType InNumElements)
+	[[nodiscard]] FORCEINLINE TStridedView(SizeType InBytesBetweenElements, OtherElementType* InFirstElementPtr, SizeType InNumElements)
 		: FirstElementPtr(InFirstElementPtr)
 		, BytesBetweenElements(InBytesBetweenElements)
 		, NumElements(InNumElements)
@@ -69,7 +69,7 @@ public:
 		typename OtherElementType
 		UE_REQUIRES(std::is_convertible_v<OtherElementType**, ElementType* const*>)
 	>
-	FORCEINLINE TStridedView(const TStridedView<OtherElementType, SizeType>& Other)
+	[[nodiscard]] FORCEINLINE TStridedView(const TStridedView<OtherElementType, SizeType>& Other)
 		: FirstElementPtr(nullptr)
 		, BytesBetweenElements(Other.GetStride())
 		, NumElements(Other.Num())
@@ -80,32 +80,32 @@ public:
 		}
 	}
 
-	FORCEINLINE bool IsValidIndex(SizeType Index) const
+	[[nodiscard]] FORCEINLINE bool IsValidIndex(SizeType Index) const
 	{
 		return (Index >= 0) && (Index < NumElements);
 	}
 
-	FORCEINLINE bool IsEmpty() const
+	[[nodiscard]] FORCEINLINE bool IsEmpty() const
 	{
 		return NumElements == 0;
 	}
 
-	FORCEINLINE SizeType Num() const
+	[[nodiscard]] FORCEINLINE SizeType Num() const
 	{
 		return NumElements;
 	}
 
-	FORCEINLINE SizeType GetStride() const
+	[[nodiscard]] FORCEINLINE SizeType GetStride() const
 	{
 		return BytesBetweenElements;
 	}
 
-	FORCEINLINE ElementType& GetUnsafe(SizeType Index) const
+	[[nodiscard]] FORCEINLINE ElementType& GetUnsafe(SizeType Index) const
 	{
 		return *GetElementPtrUnsafe(Index);
 	}
 
-	FORCEINLINE ElementType& operator[](SizeType Index) const
+	[[nodiscard]] FORCEINLINE ElementType& operator[](SizeType Index) const
 	{
 		return *GetElementPtr(Index);
 	}
@@ -126,13 +126,13 @@ public:
 			return *Owner->GetElementPtrUnsafe(Index);
 		}
 
-		FORCEINLINE bool operator == (const FIterator& Other) const
+		[[nodiscard]] FORCEINLINE bool operator==(const FIterator& Other) const
 		{
 			return Owner == Other.Owner
 				&& Index == Other.Index;
 		}
 
-		FORCEINLINE bool operator != (const FIterator& Other) const
+		[[nodiscard]] FORCEINLINE bool operator!=(const FIterator& Other) const
 		{
 			return !(*this == Other);
 		}
@@ -140,8 +140,8 @@ public:
 
 	/** Ranged iteration support. DO NOT USE DIRECTLY. */
 
-	FORCEINLINE FIterator begin() const { return FIterator{ this, 0 }; }
-	FORCEINLINE FIterator end() const { return FIterator{ this, Num() }; }
+	[[nodiscard]] FORCEINLINE FIterator begin() const { return FIterator{ this, 0 }; }
+	[[nodiscard]] FORCEINLINE FIterator end() const { return FIterator{ this, Num() }; }
 
 private:
 
@@ -150,7 +150,7 @@ private:
 		checkf((Index >= 0) & (Index < NumElements), TEXT("Array index out of bounds: %" INT64_FMT " from an array of size %" INT64_FMT), int64(Index), int64(NumElements))
 	}
 
-	FORCEINLINE ElementType* GetElementPtrUnsafe(SizeType Index) const
+	[[nodiscard]] FORCEINLINE ElementType* GetElementPtrUnsafe(SizeType Index) const
 	{
 		using ByteType = typename std::conditional_t<std::is_const_v<ElementType>, const uint8, uint8>;
 
@@ -160,7 +160,7 @@ private:
 		return AsElement;
 	}
 
-	FORCEINLINE ElementType* GetElementPtr(SizeType Index) const
+	[[nodiscard]] FORCEINLINE ElementType* GetElementPtr(SizeType Index) const
 	{
 		RangeCheck(Index);
 		return GetElementPtrUnsafe(Index);
@@ -174,39 +174,39 @@ private:
 };
 
 template <typename ElementType>
-TStridedView<ElementType> MakeStridedView(int32 BytesBetweenElements, ElementType* FirstElement, int32 Count)
+[[nodiscard]] TStridedView<ElementType> MakeStridedView(int32 BytesBetweenElements, ElementType* FirstElement, int32 Count)
 {
 	return TStridedView<ElementType>(BytesBetweenElements, FirstElement, Count);
 }
 
 template <typename ElementType>
-TConstStridedView<ElementType> MakeConstStridedView(int32 BytesBetweenElements, const ElementType* FirstElement, int32 Count)
+[[nodiscard]] TConstStridedView<ElementType> MakeConstStridedView(int32 BytesBetweenElements, const ElementType* FirstElement, int32 Count)
 {
 	return TConstStridedView<ElementType>(BytesBetweenElements, FirstElement, Count);
 }
 
 template <typename BaseStructureType, typename DerivedStructureType>
-TStridedView<BaseStructureType> MakeStridedViewOfBase(TArrayView<DerivedStructureType> StructuredView)
+[[nodiscard]] TStridedView<BaseStructureType> MakeStridedViewOfBase(TArrayView<DerivedStructureType> StructuredView)
 {
 	static_assert(std::is_base_of_v<BaseStructureType, DerivedStructureType>, "Expecting derived structure type");
 	return MakeStridedView<BaseStructureType>((int32)sizeof(DerivedStructureType), GetData(StructuredView), (int32)GetNum(StructuredView));
 }
 
 template <typename BaseStructureType, typename DerivedStructureType>
-TConstStridedView<BaseStructureType> MakeConstStridedViewOfBase(TConstArrayView<DerivedStructureType> StructuredView)
+[[nodiscard]] TConstStridedView<BaseStructureType> MakeConstStridedViewOfBase(TConstArrayView<DerivedStructureType> StructuredView)
 {
 	static_assert(std::is_base_of_v<BaseStructureType, DerivedStructureType>, "Expecting derived structure type");
 	return MakeConstStridedView<BaseStructureType>((int32)sizeof(DerivedStructureType), GetData(StructuredView), (int32)GetNum(StructuredView));
 }
 
 template <typename StructureType>
-TStridedView<StructureType> MakeStridedView(TArrayView<StructureType> StructuredView)
+[[nodiscard]] TStridedView<StructureType> MakeStridedView(TArrayView<StructureType> StructuredView)
 {
 	return MakeStridedView((int32)sizeof(StructureType), GetData(StructuredView), (int32)GetNum(StructuredView));
 }
 
 template <typename StructureType>
-TConstStridedView<StructureType> MakeConstStridedView(TConstArrayView<StructureType> StructuredView)
+[[nodiscard]] TConstStridedView<StructureType> MakeConstStridedView(TConstArrayView<StructureType> StructuredView)
 {
 	return MakeConstStridedView((int32)sizeof(StructureType), GetData(StructuredView), (int32)GetNum(StructuredView));
 }
@@ -218,7 +218,7 @@ template <
 	decltype(GetData(std::declval<StructuredRangeType>()))* = nullptr,
 	decltype(GetNum(std::declval<StructuredRangeType>()))* = nullptr
 >
-TStridedView<ElementType> MakeStridedView(StructuredRangeType&& StructuredRange, ElementType StructureType::* Member)
+[[nodiscard]] TStridedView<ElementType> MakeStridedView(StructuredRangeType&& StructuredRange, ElementType StructureType::* Member)
 {
 	return TStridedView<ElementType>((int32)sizeof(*GetData(StructuredRange)), &(GetData(StructuredRange)->*Member), (int32)GetNum(StructuredRange));
 }
@@ -230,20 +230,20 @@ template <
 	decltype(GetData(std::declval<StructuredRangeType>()))* = nullptr,
 	decltype(GetNum(std::declval<StructuredRangeType>()))* = nullptr
 >
-TConstStridedView<ElementType> MakeConstStridedView(StructuredRangeType&& StructuredRange, const ElementType StructureType::* Member)
+[[nodiscard]] TConstStridedView<ElementType> MakeConstStridedView(StructuredRangeType&& StructuredRange, const ElementType StructureType::* Member)
 {
 	return TConstStridedView<ElementType>((int32)sizeof(*GetData(StructuredRange)), &(GetData(StructuredRange)->*Member), (int32)GetNum(StructuredRange));
 }
 
 template <typename StructuredRangeType>
-auto MakeStridedView(StructuredRangeType&& StructuredRange) -> TStridedView<std::remove_reference_t<decltype(*GetData(StructuredRange))>>
+[[nodiscard]] auto MakeStridedView(StructuredRangeType&& StructuredRange) -> TStridedView<std::remove_reference_t<decltype(*GetData(StructuredRange))>>
 {
 	auto StructuredView = MakeArrayView(Forward<StructuredRangeType>(StructuredRange));
 	return MakeStridedView((int32)sizeof(*GetData(StructuredRange)), GetData(StructuredView), (int32)GetNum(StructuredView));
 }
 
 template <typename StructuredRangeType>
-auto MakeConstStridedView(StructuredRangeType&& StructuredRange) -> TConstStridedView<std::remove_reference_t<decltype(*GetData(StructuredRange))>>
+[[nodiscard]] auto MakeConstStridedView(StructuredRangeType&& StructuredRange) -> TConstStridedView<std::remove_reference_t<decltype(*GetData(StructuredRange))>>
 {
 	auto StructuredView = MakeArrayView(Forward<StructuredRangeType>(StructuredRange));
 	return MakeConstStridedView((int32)sizeof(*GetData(StructuredRange)), GetData(StructuredView), (int32)GetNum(StructuredView));

@@ -64,7 +64,7 @@ class TLockFreeAllocOnceIndexedAllocator
 	};
 public:
 
-	TLockFreeAllocOnceIndexedAllocator()
+	[[nodiscard]] TLockFreeAllocOnceIndexedAllocator()
 	{
 		NextIndex.Increment(); // skip the null ptr
 		for (uint32 Index = 0; Index < MaxBlocks; Index++)
@@ -86,7 +86,7 @@ public:
 		}
 		return FirstItem;
 	}
-	FORCEINLINE T* GetItem(uint32 Index)
+	[[nodiscard]] FORCEINLINE T* GetItem(uint32 Index)
 	{
 		if (!Index)
 		{
@@ -99,7 +99,7 @@ public:
 	}
 
 private:
-	void* GetRawItem(uint32 Index)
+	[[nodiscard]] void* GetRawItem(uint32 Index)
 	{
 		uint32 BlockIndex = Index / ItemsPerPage;
 		uint32 SubIndex = Index % ItemsPerPage;
@@ -149,7 +149,7 @@ struct FIndexedPointer
 		Ptrs.store(uint64(Ptr) | (CounterAndState << MAX_LOCK_FREE_LINKS_AS_BITS), std::memory_order_relaxed);
 	}
 
-	FORCEINLINE uint32 GetPtr() const
+	[[nodiscard]] FORCEINLINE uint32 GetPtr() const
 	{
 		return uint32(Ptrs.load(std::memory_order_relaxed) & (MAX_LOCK_FREE_LINKS - 1));
 	}
@@ -159,7 +159,7 @@ struct FIndexedPointer
 		SetAll(To, GetCounterAndState());
 	}
 
-	FORCEINLINE uint64 GetCounterAndState() const
+	[[nodiscard]] FORCEINLINE uint64 GetCounterAndState() const
 	{
 		return (Ptrs.load(std::memory_order_relaxed) >> MAX_LOCK_FREE_LINKS_AS_BITS);
 	}
@@ -180,7 +180,7 @@ struct FIndexedPointer
 	}
 
 	template<uint64 TABAInc>
-	FORCEINLINE uint64 GetState() const
+	[[nodiscard]] FORCEINLINE uint64 GetState() const
 	{
 		return GetCounterAndState() & (TABAInc - 1);
 	}
@@ -206,11 +206,11 @@ struct FIndexedPointer
 		return Ptrs.compare_exchange_strong(Expected, Exchange.Ptrs.load(std::memory_order_relaxed), std::memory_order_acq_rel, std::memory_order_relaxed);
 	}
 
-	FORCEINLINE bool operator==(const FIndexedPointer& Other) const
+	[[nodiscard]] FORCEINLINE bool operator==(const FIndexedPointer& Other) const
 	{
 		return Ptrs.load(std::memory_order_relaxed) == Other.Ptrs.load(std::memory_order_relaxed);
 	}
-	FORCEINLINE bool operator!=(const FIndexedPointer& Other) const
+	[[nodiscard]] FORCEINLINE bool operator!=(const FIndexedPointer& Other) const
 	{
 		return Ptrs.load(std::memory_order_relaxed) != Other.Ptrs.load(std::memory_order_relaxed);
 	}
@@ -239,15 +239,15 @@ struct FLockFreeLinkPolicy
 	typedef uint32 TLinkPtr;
 	typedef TLockFreeAllocOnceIndexedAllocator<FIndexedLockFreeLink, MAX_LOCK_FREE_LINKS, 16384> TAllocator;
 
-	static FORCEINLINE FIndexedLockFreeLink* DerefLink(uint32 Ptr)
+	[[nodiscard]] static FORCEINLINE FIndexedLockFreeLink* DerefLink(uint32 Ptr)
 	{
 		return LinkAllocator.GetItem(Ptr);
 	}
-	static FORCEINLINE FIndexedLockFreeLink* IndexToLink(uint32 Index)
+	[[nodiscard]] static FORCEINLINE FIndexedLockFreeLink* IndexToLink(uint32 Index)
 	{
 		return LinkAllocator.GetItem(Index);
 	}
-	static FORCEINLINE uint32 IndexToPtr(uint32 Index)
+	[[nodiscard]] static FORCEINLINE uint32 IndexToPtr(uint32 Index)
 	{
 		return Index;
 	}
@@ -267,7 +267,7 @@ class FLockFreePointerListLIFORoot
 	typedef FLockFreeLinkPolicy::TLinkPtr TLinkPtr;
 
 public:
-	FORCEINLINE FLockFreePointerListLIFORoot()
+	[[nodiscard]] FORCEINLINE FLockFreePointerListLIFORoot()
 	{
 		// We want to make sure we have quite a lot of extra counter values to avoid the ABA problem. This could probably be relaxed, but eventually it will be dangerous. 
 		// The question is "how many queue operations can a thread starve for".
@@ -394,12 +394,12 @@ public:
 		return Item;
 	}
 
-	FORCEINLINE bool IsEmpty() const
+	[[nodiscard]] FORCEINLINE bool IsEmpty() const
 	{
 		return !Head.GetPtr();
 	}
 
-	FORCEINLINE uint64 GetState() const
+	[[nodiscard]] FORCEINLINE uint64 GetState() const
 	{
 		TDoublePtr LocalHead;
 		LocalHead.AtomicRead(Head);
@@ -420,7 +420,7 @@ class FLockFreePointerListLIFOBase
 	typedef FLockFreeLinkPolicy::TLinkPtr TLinkPtr;
 
 public:
-	FLockFreePointerListLIFOBase() = default;
+	[[nodiscard]] FLockFreePointerListLIFOBase() = default;
 
 	~FLockFreePointerListLIFOBase()
 	{
@@ -470,7 +470,7 @@ public:
 	}
 
 
-	T* Pop()
+	[[nodiscard]] T* Pop()
 	{
 		TLinkPtr Item = RootList.Pop();
 		T* Result = nullptr;
@@ -524,12 +524,12 @@ public:
 		}
 	}
 
-	FORCEINLINE bool IsEmpty() const
+	[[nodiscard]] FORCEINLINE bool IsEmpty() const
 	{
 		return RootList.IsEmpty();
 	}
 
-	FORCEINLINE uint64 GetState() const
+	[[nodiscard]] FORCEINLINE uint64 GetState() const
 	{
 		return RootList.GetState();
 	}
@@ -549,7 +549,7 @@ class FLockFreePointerFIFOBase
 	typedef FLockFreeLinkPolicy::TLinkPtr TLinkPtr;
 public:
 
-	FORCEINLINE FLockFreePointerFIFOBase()
+	[[nodiscard]] FORCEINLINE FLockFreePointerFIFOBase()
 	{
 		// We want to make sure we have quite a lot of extra counter values to avoid the ABA problem. This could probably be relaxed, but eventually it will be dangerous. 
 		// The question is "how many queue operations can a thread starve for".
@@ -614,7 +614,7 @@ public:
 		}
 	}
 
-	T* Pop()
+	[[nodiscard]] T* Pop()
 	{
 		T* Result = nullptr;
 		TDoublePtr LocalHead;
@@ -669,7 +669,7 @@ public:
 	}
 
 
-	FORCEINLINE bool IsEmpty() const
+	[[nodiscard]] FORCEINLINE bool IsEmpty() const
 	{
 		TDoublePtr LocalHead;
 		LocalHead.AtomicRead(Head);
@@ -693,7 +693,7 @@ class FStallingTaskQueue
 	typedef FLockFreeLinkPolicy::TLink TLink;
 	typedef FLockFreeLinkPolicy::TLinkPtr TLinkPtr;
 public:
-	FStallingTaskQueue()
+	[[nodiscard]] FStallingTaskQueue()
 	{
 		MasterState.Init();
 	}
@@ -750,7 +750,7 @@ public:
 		return ThreadToWake;
 	}
 
-	T* Pop(int32 MyThread, bool bAllowStall)
+	[[nodiscard]] T* Pop(int32 MyThread, bool bAllowStall)
 	{
 		check(MyThread >= 0 && MyThread < FLockFreeLinkPolicy::MAX_BITS_IN_TLinkPtr);
 
@@ -797,7 +797,7 @@ public:
 
 private:
 
-	static int32 FindThreadToWake(TLinkPtr Ptr)
+	[[nodiscard]] static int32 FindThreadToWake(TLinkPtr Ptr)
 	{
 		int32 Result = -1;
 		UPTRINT Test = UPTRINT(Ptr);
@@ -813,17 +813,17 @@ private:
 		return Result;
 	}
 
-	static TLinkPtr TurnOffBit(TLinkPtr Ptr, int32 BitToTurnOff)
+	[[nodiscard]] static TLinkPtr TurnOffBit(TLinkPtr Ptr, int32 BitToTurnOff)
 	{
 		return (TLinkPtr)(UPTRINT(Ptr) & ~(UPTRINT(1) << BitToTurnOff));
 	}
 
-	static TLinkPtr TurnOnBit(TLinkPtr Ptr, int32 BitToTurnOn)
+	[[nodiscard]] static TLinkPtr TurnOnBit(TLinkPtr Ptr, int32 BitToTurnOn)
 	{
 		return (TLinkPtr)(UPTRINT(Ptr) | (UPTRINT(1) << BitToTurnOn));
 	}
 
-	static bool TestBit(TLinkPtr Ptr, int32 BitToTest)
+	[[nodiscard]] static bool TestBit(TLinkPtr Ptr, int32 BitToTest)
 	{
 		return !!(UPTRINT(Ptr) & (UPTRINT(1) << BitToTest));
 	}
@@ -855,7 +855,7 @@ public:
 	*	Pop an item from the list or return NULL if the list is empty.
 	*	@return The popped item, if any.
 	*/
-	T* Pop()
+	[[nodiscard]] T* Pop()
 	{
 		return FLockFreePointerListLIFOBase<T, TPaddingForCacheContention>::Pop();
 	}
@@ -887,7 +887,7 @@ public:
 	*	CAUTION: This methods safety depends on external assumptions. For example, if another thread could add to the list at any time, the return value is no better than a best guess.
 	*	As typically used, the list is not being access concurrently when this is called.
 	*/
-	FORCEINLINE bool IsEmpty() const
+	[[nodiscard]] FORCEINLINE bool IsEmpty() const
 	{
 		return FLockFreePointerListLIFOBase<T, TPaddingForCacheContention>::IsEmpty();
 	}
@@ -924,7 +924,7 @@ public:
 	*	Pop an item from the list or return NULL if the list is empty.
 	*	@return The popped item, if any.
 	*/
-	T* Pop()
+	[[nodiscard]] T* Pop()
 	{
 		return FLockFreePointerFIFOBase<T, TPaddingForCacheContention>::Pop();
 	}
@@ -947,7 +947,7 @@ public:
 	*	CAUTION: This methods safety depends on external assumptions. For example, if another thread could add to the list at any time, the return value is no better than a best guess.
 	*	As typically used, the list is not being access concurrently when this is called.
 	*/
-	FORCEINLINE bool IsEmpty() const
+	[[nodiscard]] FORCEINLINE bool IsEmpty() const
 	{
 		return FLockFreePointerFIFOBase<T, TPaddingForCacheContention>::IsEmpty();
 	}
@@ -999,7 +999,7 @@ public:
 	*
 	*	@return true if the list is closed.
 	*/
-	bool IsClosed() const
+	[[nodiscard]] bool IsClosed() const
 	{
 		return !!(FLockFreePointerListLIFOBase<T, TPaddingForCacheContention, 2>::GetState() & 1);
 	}

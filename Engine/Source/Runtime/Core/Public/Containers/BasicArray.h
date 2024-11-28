@@ -21,7 +21,7 @@ template <typename T>
 class TBasicArray
 {
 public:
-	TBasicArray()
+	[[nodiscard]] TBasicArray()
 		: Data(nullptr)
 	{
 	}
@@ -30,7 +30,7 @@ public:
 	TBasicArray(const TBasicArray&) = delete;
 	TBasicArray& operator=(const TBasicArray&) = delete;
 
-	TBasicArray(TBasicArray&& Other)
+	[[nodiscard]] TBasicArray(TBasicArray&& Other)
 		: Data(Other.Data)
 	{
 		Other.Data = nullptr;
@@ -88,34 +88,34 @@ public:
 		}
 	}
 
-	bool IsEmpty() const
+	[[nodiscard]] bool IsEmpty() const
 	{
 		return Num() == 0;
 	}
 
-	int32 Num() const
+	[[nodiscard]] int32 Num() const
 	{
 		FData* LocalData = Data;
 		return LocalData ? LocalData->Num : 0;
 	}
 
-	T* GetData()
+	[[nodiscard]] T* GetData()
 	{
 		FData* LocalData = Data;
 		return LocalData ? &LocalData->Data[0] : nullptr;
 	}
 
-	FORCEINLINE const T* GetData() const
+	[[nodiscard]] FORCEINLINE const T* GetData() const
 	{
 		return const_cast<TBasicArray*>(this)->GetData();
 	}
 
-	FORCEINLINE T& operator[](int32 Index)
+	[[nodiscard]] FORCEINLINE T& operator[](int32 Index)
 	{
 		return GetData()[Index];
 	}
 
-	FORCEINLINE const T& operator[](int32 Index) const
+	[[nodiscard]] FORCEINLINE const T& operator[](int32 Index) const
 	{
 		return GetData()[Index];
 	}
@@ -171,10 +171,10 @@ private:
 
 	FData* Data;
 
-	friend       T* begin(      TBasicArray& Arr) { return Arr.GetData(); }
-	friend const T* begin(const TBasicArray& Arr) { return Arr.GetData(); }
-	friend       T* end  (      TBasicArray& Arr) { return Arr.GetData() + Arr.Num(); }
-	friend const T* end  (const TBasicArray& Arr) { return Arr.GetData() + Arr.Num(); }
+	[[nodiscard]] friend       T* begin(      TBasicArray& Arr) { return Arr.GetData(); }
+	[[nodiscard]] friend const T* begin(const TBasicArray& Arr) { return Arr.GetData(); }
+	[[nodiscard]] friend       T* end  (      TBasicArray& Arr) { return Arr.GetData() + Arr.Num(); }
+	[[nodiscard]] friend const T* end  (const TBasicArray& Arr) { return Arr.GetData() + Arr.Num(); }
 };
 
 template <typename T>

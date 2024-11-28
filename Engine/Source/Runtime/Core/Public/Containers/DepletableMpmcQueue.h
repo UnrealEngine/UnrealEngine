@@ -37,7 +37,7 @@ namespace UE
 	public:
 		UE_NONCOPYABLE(TDepletableMpmcQueue);
 
-		TDepletableMpmcQueue() = default;
+		[[nodiscard]] TDepletableMpmcQueue() = default;
 
 		~TDepletableMpmcQueue()
 		{
@@ -57,11 +57,11 @@ namespace UE
 		template <typename... ArgTypes>
 		void Enqueue(ArgTypes&&... Args)
 		{
-			EnqueueAndReturnWasEmpty(Forward<ArgTypes>(Args)...);
+			(void)EnqueueAndReturnWasEmpty(Forward<ArgTypes>(Args)...);
 		}
 
 		template <typename... ArgTypes>
-		bool EnqueueAndReturnWasEmpty(ArgTypes&&... Args)
+		[[nodiscard]] bool EnqueueAndReturnWasEmpty(ArgTypes&&... Args)
 		{
 			FNode* New = ::new(AllocatorType::Malloc(sizeof(FNode), alignof(FNode))) FNode;
 			::new ((void*)&New->Value) T(Forward<ArgTypes>(Args)...);

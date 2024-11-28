@@ -25,8 +25,8 @@ class TEnumAsByte
 public:
 	using EnumType = InEnumType;
 
-	TEnumAsByte() = default;
-	TEnumAsByte(const TEnumAsByte&) = default;
+	[[nodiscard]] TEnumAsByte() = default;
+	[[nodiscard]] TEnumAsByte(const TEnumAsByte&) = default;
 	TEnumAsByte& operator=(const TEnumAsByte&) = default;
 
 	/**
@@ -34,27 +34,30 @@ public:
 	 *
 	 * @param InValue value to construct with.
 	 */
-	FORCEINLINE TEnumAsByte( EnumType InValue )
+	[[nodiscard]] FORCEINLINE TEnumAsByte( EnumType InValue )
 		: Value(static_cast<uint8>(InValue))
-	{ }
+	{
+	}
 
 	/**
 	 * Constructor, initialize to the int32 value.
 	 *
 	 * @param InValue value to construct with.
 	 */
-	explicit FORCEINLINE TEnumAsByte( int32 InValue )
+	[[nodiscard]] explicit FORCEINLINE TEnumAsByte( int32 InValue )
 		: Value(static_cast<uint8>(InValue))
-	{ }
+	{
+	}
 
 	/**
 	 * Constructor, initialize to the int32 value.
 	 *
 	 * @param InValue value to construct with.
 	 */
-	explicit FORCEINLINE TEnumAsByte( uint8 InValue )
+	[[nodiscard]] explicit FORCEINLINE TEnumAsByte( uint8 InValue )
 		: Value(InValue)
-	{ }
+	{
+	}
 
 public:
 	/**
@@ -63,7 +66,7 @@ public:
 	 * @param InValue The value to compare with.
 	 * @return true if the two values are equal, false otherwise.
 	 */
-	bool operator==( EnumType InValue ) const
+	[[nodiscard]] bool operator==( EnumType InValue ) const
 	{
 		return static_cast<EnumType>(Value) == InValue;
 	}
@@ -74,13 +77,13 @@ public:
 	 * @param InValue The value to compare with.
 	 * @return true if the two values are equal, false otherwise.
 	 */
-	bool operator==(TEnumAsByte InValue) const
+	[[nodiscard]] bool operator==(TEnumAsByte InValue) const
 	{
 		return Value == InValue.Value;
 	}
 
 	/** Implicit conversion to EnumType. */
-	operator EnumType() const
+	[[nodiscard]] operator EnumType() const
 	{
 		return (EnumType)Value;
 	}
@@ -92,7 +95,7 @@ public:
 	 *
 	 * @return The enumeration value.
 	 */
-	EnumType GetValue() const
+	[[nodiscard]] EnumType GetValue() const
 	{
 		return (EnumType)Value;
 	}
@@ -102,7 +105,7 @@ public:
 	 *
 	 * @return The enumeration value.
 	 */
-	uint8 GetIntValue() const
+	[[nodiscard]] uint8 GetIntValue() const
 	{
 		return Value;
 	}
@@ -114,7 +117,7 @@ private:
 };
 
 template<class T>
-FORCEINLINE uint32 GetTypeHash(const TEnumAsByte<T>& Enum)
+[[nodiscard]] FORCEINLINE uint32 GetTypeHash(const TEnumAsByte<T>& Enum)
 {
 	return GetTypeHash((uint8)Enum.GetValue());
 }

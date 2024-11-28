@@ -30,14 +30,14 @@ class TSharedString
 public:
 	using ElementType = CharType;
 
-	TSharedString() = default;
-	TSharedString(TSharedString&& String);
-	TSharedString(const TSharedString& String);
+	[[nodiscard]] TSharedString() = default;
+	[[nodiscard]] TSharedString(TSharedString&& String);
+	[[nodiscard]] TSharedString(const TSharedString& String);
 	TSharedString& operator=(TSharedString&& String);
 	TSharedString& operator=(const TSharedString& String);
 
 	/** Allocates a copy of the string and constructs this as a reference to it. */
-	TSharedString(TStringView<CharType> String);
+	[[nodiscard]] TSharedString(TStringView<CharType> String);
 
 	/** Allocates a copy of the string and assigns this as a reference to it. */
 	TSharedString& operator=(TStringView<CharType> String);
@@ -76,27 +76,27 @@ public:
 	static const TSharedString Empty;
 
 private:
-	friend constexpr inline const CharType* GetData(const TSharedString String)
+	[[nodiscard]] friend constexpr inline const CharType* GetData(const TSharedString String)
 	{
 		return *String;
 	}
 
-	friend constexpr inline auto GetNum(const TSharedString String)
+	[[nodiscard]] friend constexpr inline auto GetNum(const TSharedString String)
 	{
 		return String.Len();
 	}
 
-	friend inline uint32 GetTypeHash(const TSharedString& String)
+	[[nodiscard]] friend inline uint32 GetTypeHash(const TSharedString& String)
 	{
 		return GetTypeHash(MakeStringView(String));
 	}
 
-	friend inline bool operator==(const TSharedString& Lhs, const TSharedString& Rhs)
+	[[nodiscard]] friend inline bool operator==(const TSharedString& Lhs, const TSharedString& Rhs)
 	{
 		return MakeStringView(Lhs).Equals(MakeStringView(Rhs), ESearchCase::IgnoreCase);
 	}
 
-	friend inline bool operator<(const TSharedString& Lhs, const TSharedString& Rhs)
+	[[nodiscard]] friend inline bool operator<(const TSharedString& Lhs, const TSharedString& Rhs)
 	{
 		return MakeStringView(Lhs).Compare(MakeStringView(Rhs), ESearchCase::IgnoreCase) < 0;
 	}
@@ -120,7 +120,7 @@ inline TSharedString<CharType>::TSharedString(TSharedString&& String)
 }
 
 template <typename CharType>
-TSharedString<CharType>::TSharedString(const TSharedString& String)
+[[nodiscard]] TSharedString<CharType>::TSharedString(const TSharedString& String)
 	: Chars(String.Chars)
 {
 	AddRef(Chars);
@@ -150,7 +150,7 @@ TSharedString<CharType>& TSharedString<CharType>::operator=(const TSharedString&
 }
 
 template <typename CharType>
-TSharedString<CharType>::TSharedString(const TStringView<CharType> String)
+[[nodiscard]] TSharedString<CharType>::TSharedString(const TStringView<CharType> String)
 {
 	if (const int32 Length = String.Len())
 	{

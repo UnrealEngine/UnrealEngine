@@ -32,7 +32,7 @@ public:
 	using FDelegateHandle = TWeakPtr<FElement>;
 
 	/** Singleton used for the ticker in Core / Launch. If you add a new ticker for a different subsystem, do not put that singleton here! **/
-	static CORE_API FTSTicker& GetCoreTicker();
+	[[nodiscard]] static CORE_API FTSTicker& GetCoreTicker();
 
 	/**
 	 * Add a new ticker with a given delay / interval
@@ -108,11 +108,11 @@ private:
 		std::atomic<uint64> State{ DefaultState };
 
 		/** Default ctor is only required to implement CurrentElement handling without making it a pointer. */
-		CORE_API FElement();
+		[[nodiscard]] CORE_API FElement();
 		/** This is the ctor that the code will generally use. */
-		CORE_API FElement(double InFireTime, float InDelayTime, const FTickerDelegate& InDelegate);
+		[[nodiscard]] CORE_API FElement(double InFireTime, float InDelayTime, const FTickerDelegate& InDelegate);
 		/** This is the ctor that the code will generally use. */
-		CORE_API FElement(double InFireTime, float InDelayTime, TUniqueFunction<bool(float)>&& InFunction);
+		[[nodiscard]] CORE_API FElement(double InFireTime, float InDelayTime, TUniqueFunction<bool(float)>&& InFunction);
 
 		/** Fire the delegate if it is fireable **/
 		CORE_API bool Fire(float DeltaTime);
@@ -144,7 +144,7 @@ public:
 	 * @param InDelay Delay until next fire; 0 means "next frame"
 	 * @param Ticker the ticker to register with. Defaults to FTSTicker::GetCoreTicker().
 	*/
-	CORE_API FTSTickerObjectBase(float InDelay = 0.0f, FTSTicker& Ticker = FTSTicker::GetCoreTicker());
+	[[nodiscard]] CORE_API FTSTickerObjectBase(float InDelay = 0.0f, FTSTicker& Ticker = FTSTicker::GetCoreTicker());
 
 	/** Virtual destructor. */
 	CORE_API virtual ~FTSTickerObjectBase();

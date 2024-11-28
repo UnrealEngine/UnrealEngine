@@ -53,12 +53,12 @@ protected:
 	/**
 	 * Internal parameter constructor (used exclusively by the container).
 	 */
-	TIteratorBase(InPageType* Data, SizeType Offset)
+	[[nodiscard]] TIteratorBase(InPageType* Data, SizeType Offset)
 		: Data(Data), PageIndex(Offset / PageTraits::Capacity), PageOffset(Offset % PageTraits::Capacity)
 	{
 	}
 
-	FORCEINLINE ElementType& Dereference() const
+	[[nodiscard]] FORCEINLINE ElementType& Dereference() const
 	{
 		return Data[PageIndex][PageOffset];
 	}
@@ -72,7 +72,7 @@ protected:
 		}
 	}
 
-	FORCEINLINE bool Equals(const TIteratorBase& Other) const
+	[[nodiscard]] FORCEINLINE bool Equals(const TIteratorBase& Other) const
 	{
 		return Data == Other.Data && PageIndex == Other.PageIndex && PageOffset == Other.PageOffset;
 	}
@@ -173,17 +173,17 @@ public:
 		typename AllocatorType::ForAnyElementType>;
 
 private:
-	static constexpr SizeType GetPageIndex(SizeType Index)
+	[[nodiscard]] static constexpr SizeType GetPageIndex(SizeType Index)
 	{
 		return Index / PageTraits::Capacity;
 	}
 
-	static constexpr SizeType GetPageOffset(SizeType Index)
+	[[nodiscard]] static constexpr SizeType GetPageOffset(SizeType Index)
 	{
 		return Index % PageTraits::Capacity;
 	}
 
-	static constexpr SizeType NumRequiredPages(SizeType Count)
+	[[nodiscard]] static constexpr SizeType NumRequiredPages(SizeType Count)
 	{
 		const SizeType Div = Count / PageTraits::Capacity;
 		return Count % PageTraits::Capacity == 0 ? Div : Div + 1;
@@ -193,26 +193,26 @@ public:
 	using ConstIteratorType = UE::Core::PagedArray::Private::TIterator<const ElementType, const PageType, PageTraits>;
 	using IteratorType = UE::Core::PagedArray::Private::TIterator<ElementType, PageType, PageTraits>;
 
-	static constexpr SizeType MaxPerPage()
+	[[nodiscard]] static constexpr SizeType MaxPerPage()
 	{
 		return PageTraits::Capacity;
 	}
 
-	TPagedArray() = default;
+	[[nodiscard]] TPagedArray() = default;
 
-	TPagedArray(TPagedArray&& Other) : Pages(MoveTemp(Other.Pages)), Count(Other.Count)
+	[[nodiscard]] TPagedArray(TPagedArray&& Other) : Pages(MoveTemp(Other.Pages)), Count(Other.Count)
 	{
 		Other.Count = 0;
 	}
 
-	TPagedArray(const TPagedArray& Other) = default;
+	[[nodiscard]] TPagedArray(const TPagedArray& Other) = default;
 
-	TPagedArray(std::initializer_list<ElementType> InList)
+	[[nodiscard]] TPagedArray(std::initializer_list<ElementType> InList)
 	{
 		CopyToEmpty(InList.begin(), static_cast<SizeType>(InList.size()));
 	}
 
-	TPagedArray(const ElementType* InSource, SizeType InSize)
+	[[nodiscard]] TPagedArray(const ElementType* InSource, SizeType InSize)
 	{
 		check(InSource || !InSize);
 		CopyToEmpty(InSource, InSize);
@@ -239,13 +239,13 @@ public:
 		return *this;
 	}
 
-	FORCEINLINE const ElementType& operator[](SizeType Index) const
+	[[nodiscard]] FORCEINLINE const ElementType& operator[](SizeType Index) const
 	{
 		CheckValidIndex(Index);
 		return Pages[GetPageIndex(Index)][GetPageOffset(Index)];
 	}
 
-	FORCEINLINE ElementType& operator[](SizeType Index)
+	[[nodiscard]] FORCEINLINE ElementType& operator[](SizeType Index)
 	{
 		CheckValidIndex(Index);
 		return Pages[GetPageIndex(Index)][GetPageOffset(Index)];
@@ -671,25 +671,25 @@ public:
 	}
 
 	/** STL IteratorType model compliance methods.*/
-	FORCEINLINE ConstIteratorType begin() const
+	[[nodiscard]] FORCEINLINE ConstIteratorType begin() const
 	{
 		return GetIterator(0);
 	}
-	FORCEINLINE IteratorType begin()
+	[[nodiscard]] FORCEINLINE IteratorType begin()
 	{
 		return GetIterator(0);
 	}
-	FORCEINLINE ConstIteratorType end() const
+	[[nodiscard]] FORCEINLINE ConstIteratorType end() const
 	{
 		return GetIterator(Count);
 	}
-	FORCEINLINE IteratorType end()
+	[[nodiscard]] FORCEINLINE IteratorType end()
 	{
 		return GetIterator(Count);
 	}
 
 	// Friend operators
-	bool operator==(const TPagedArray& Right) const
+	[[nodiscard]] bool operator==(const TPagedArray& Right) const
 	{
 		if (Num() != Right.Num())
 		{
@@ -706,7 +706,7 @@ public:
 		return true;
 	}
 
-	FORCEINLINE bool operator!=(const TPagedArray& Right) const
+	[[nodiscard]] FORCEINLINE bool operator!=(const TPagedArray& Right) const
 	{
 		return !(*this == Right);
 	}
@@ -715,12 +715,12 @@ private:
 	TArray<PageType> Pages;
 	SizeType Count = 0;
 
-	FORCEINLINE ConstIteratorType GetIterator(SizeType Offset) const
+	[[nodiscard]] FORCEINLINE ConstIteratorType GetIterator(SizeType Offset) const
 	{
 		return ConstIteratorType(InPlace, Pages.GetData(), Offset);
 	}
 
-	FORCEINLINE IteratorType GetIterator(SizeType Offset)
+	[[nodiscard]] FORCEINLINE IteratorType GetIterator(SizeType Offset)
 	{
 		return IteratorType(InPlace, Pages.GetData(), Offset);
 	}
