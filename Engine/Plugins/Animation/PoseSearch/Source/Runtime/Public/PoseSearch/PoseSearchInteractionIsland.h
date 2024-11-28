@@ -36,6 +36,7 @@ struct FInteractionSearchContext
 	bool CheckForConsistency() const;
 #endif // DO_CHECK
 };
+typedef TArray<FInteractionSearchContext, TInlineAllocator<PreallocatedSearchesNum, TMemStackAllocator<>>> FInteractionSearchContexts;
 
 // Experimental, this feature might be removed without warning, not for production use
 struct FInteractionSearchResult : public FSearchResult
@@ -65,7 +66,7 @@ struct FInteractionIsland
 	FInteractionIsland(ULevel* Level);
 	~FInteractionIsland();
 
-	bool DoSearch_AnyThread(UObject* AnimContext, const FPoseSearchContinuingProperties& ContinuingProperties, FPoseSearchInteractionBlueprintResult& Result);
+	bool DoSearch_AnyThread(const UObject* AnimContext, const FPoseSearchContinuingProperties& ContinuingProperties, FPoseSearchInteractionBlueprintResult& Result);
 
 	const TArray<TWeakObjectPtr<UActorComponent>>& GetPreTickComponents() const { return PreTickComponents; }
 	const TArray<TWeakObjectPtr<UActorComponent>>& GetPostTickComponents() const { return PostTickComponents; }
@@ -83,7 +84,7 @@ struct FInteractionIsland
 	void AddSearchContext(const FInteractionSearchContext& SearchContext);
 
 private:
-	bool GetResult_AnyThread(UObject* AnimContext, FPoseSearchInteractionBlueprintResult& Result);
+	bool GetResult_AnyThread(const UObject* AnimContext, FPoseSearchInteractionBlueprintResult& Result);
 	const AActor* GetMainActor() const;
 	bool CanPerformSearch(const UObject* AnimContext) const;
 

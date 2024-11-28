@@ -461,15 +461,8 @@ void FInteractionIsland::InjectToActor(const UObject* AnimContext)
 
 void FInteractionIsland::AddSearchContext(const FInteractionSearchContext& SearchContext)
 {
-#if DO_CHECK
 	check(SearchContext.CheckForConsistency());
 	check(IsInGameThread());
-
-	for (const FInteractionSearchContext& ContainedSearchContext : SearchContexts)
-	{
-		check(!ContainedSearchContext.IsEquivalent(SearchContext));
-	}
-#endif // DO_CHECK
 	SearchContexts.Add(SearchContext);
 }
 
@@ -480,43 +473,50 @@ void FInteractionIsland::Uninject()
 
 	check(PreTickComponents.Num() == PostTickComponents.Num());
 
-	for (int32 ActorIndex = 0; ActorIndex < PreTickComponents.Num(); ++ActorIndex)
+	if (IsUninjected())
 	{
-		UActorComponent* PreTickComponent = PreTickComponents[ActorIndex].Get();
-		UActorComponent* PostTickComponent = PostTickComponents[ActorIndex].Get();
-
-		if (PreTickComponent)
+		check(SearchContexts.IsEmpty() && SearchResults.IsEmpty() && !bSearchPerfomed);
+	}
+	else
+	{
+		for (int32 ActorIndex = 0; ActorIndex < PreTickComponents.Num(); ++ActorIndex)
 		{
-			check(PostTickComponent);
+			UActorComponent* PreTickComponent = PreTickComponents[ActorIndex].Get();
+			UActorComponent* PostTickComponent = PostTickComponents[ActorIndex].Get();
 
-			AActor* Actor = PreTickComponent->GetOwner();
-			check(Actor);
-
-			PreTickFunction.RemovePrerequisite(Actor, PreTickComponent->PrimaryComponentTick);
-			PostTickComponent->PrimaryComponentTick.RemovePrerequisite(Actor, PreTickFunction);
-
-			const bool bIsFirstInjectedActor = ActorIndex == 0;
-			if (bIsFirstInjectedActor)
+			if (PreTickComponent)
 			{
-				PostTickFunction.RemovePrerequisite(Actor, PostTickComponent->PrimaryComponentTick);
+				check(PostTickComponent);
+
+				AActor* Actor = PreTickComponent->GetOwner();
+				check(Actor);
+
+				PreTickFunction.RemovePrerequisite(Actor, PreTickComponent->PrimaryComponentTick);
+				PostTickComponent->PrimaryComponentTick.RemovePrerequisite(Actor, PreTickFunction);
+
+				const bool bIsFirstInjectedActor = ActorIndex == 0;
+				if (bIsFirstInjectedActor)
+				{
+					PostTickFunction.RemovePrerequisite(Actor, PostTickComponent->PrimaryComponentTick);
+				}
+				else
+				{
+					PostTickComponent->PrimaryComponentTick.RemovePrerequisite(Actor, PostTickFunction);
+				}
 			}
 			else
 			{
-				PostTickComponent->PrimaryComponentTick.RemovePrerequisite(Actor, PostTickFunction);
+				check(!PostTickComponent);
 			}
 		}
-		else
-		{
-			check(!PostTickComponent);
-		}
+
+		PreTickComponents.Reset();
+		PostTickComponents.Reset();
+
+		SearchContexts.Reset();
+		SearchResults.Reset();
+		bSearchPerfomed = false;
 	}
-
-	PreTickComponents.Reset();
-	PostTickComponents.Reset();
-
-	SearchContexts.Reset();
-	SearchResults.Reset();
-	bSearchPerfomed = false;
 }
 
 bool FInteractionIsland::IsUninjected() const
@@ -567,7 +567,7 @@ bool FInteractionIsland::CanPerformSearch(const UObject* AnimContext) const
 	return true;
 }
 
-bool FInteractionIsland::DoSearch_AnyThread(UObject* AnimContext, const FPoseSearchContinuingProperties& ContinuingProperties, FPoseSearchInteractionBlueprintResult& Result)
+bool FInteractionIsland::DoSearch_AnyThread(const UObject* AnimContext, const FPoseSearchContinuingProperties& ContinuingProperties, FPoseSearchInteractionBlueprintResult& Result)
 {
 	check(AnimContext);
 
@@ -727,7 +727,7 @@ bool FInteractionIsland::DoSearch_AnyThread(UObject* AnimContext, const FPoseSea
 	return false;
 }
 
-bool FInteractionIsland::GetResult_AnyThread(UObject* AnimContext, FPoseSearchInteractionBlueprintResult& Result)
+bool FInteractionIsland::GetResult_AnyThread(const UObject* AnimContext, FPoseSearchInteractionBlueprintResult& Result)
 {
 	check(AnimContext);
 
