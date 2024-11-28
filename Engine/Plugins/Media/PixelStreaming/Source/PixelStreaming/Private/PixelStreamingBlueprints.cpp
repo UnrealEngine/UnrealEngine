@@ -260,7 +260,7 @@ FString UPixelStreamingBlueprints::GetDefaultStreamerID()
 	IPixelStreamingModule* Module = UE::PixelStreaming::FPixelStreamingModule::GetModule();
 	if (!Module)
 	{
-		FString();
+		return FString();
 	}
 	return Module->GetDefaultStreamerID();
 }
