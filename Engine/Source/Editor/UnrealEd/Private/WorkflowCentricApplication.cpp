@@ -154,6 +154,11 @@ void FWorkflowCentricApplication::AddApplicationMode(FName ModeName, TSharedRef<
 	ApplicationModeList.Add(ModeName, Mode);
 }
 
+void FWorkflowCentricApplication::RemoveAllApplicationModes()
+{
+	ApplicationModeList.Reset();
+}
+
 /////////////////////////////////////////////////////
 
 #undef LOCTEXT_NAMESPACE

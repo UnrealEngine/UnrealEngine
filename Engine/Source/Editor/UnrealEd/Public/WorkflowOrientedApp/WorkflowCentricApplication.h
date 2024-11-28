@@ -56,6 +56,9 @@ public:
 protected:
 
 	UNREALED_API virtual void AddApplicationMode(FName ModeName, TSharedRef<FApplicationMode> Mode);
+
+	// Remove all application modes that were added through AddApplicationMode.
+	UNREALED_API virtual void RemoveAllApplicationModes();
 protected:
 	TSharedPtr<FApplicationMode> CurrentAppModePtr;
 
