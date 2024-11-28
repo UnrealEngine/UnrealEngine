@@ -239,13 +239,6 @@ void FTransaction::CommitNested()
 		}
 
 		Parent->WriteLog.Push(Write);
-
-		FHitSetEntry Entry{};
-		Entry.Address = reinterpret_cast<uintptr_t>(Write.LogicalAddress);
-		Entry.Size = static_cast<uint16_t>(Write.Size);
-		Entry.bNoMemoryValidation = Write.bNoMemoryValidation;
-
-		Parent->HitSet.FindOrTryInsert(Entry);
 	}
 
 	// For all the deferred calls to `PopOnCommitHandler` that we couldn't
