@@ -4,6 +4,7 @@
 
 #if WITH_EDITOR
 
+#include "Materials/MaterialIRModuleBuilderAnalysis.h"
 #include "Materials/MaterialIRModule.h"
 #include "Materials/MaterialIRDebug.h"
 #include "Materials/MaterialIR.h"
@@ -19,8 +20,8 @@
 #include "MaterialShared.h"
 #include "Materials/MaterialExpression.h"
 #include "Materials/MaterialInsights.h"
-#include "Async/ParallelFor.h"
 #include "Engine/Texture.h"
+
 namespace MIR = UE::MIR;
 
 struct FAnalysisContext
@@ -61,6 +62,7 @@ struct FMaterialIRModuleBuilderImpl
 	MIR::FEmitter* Emitter;
 	TArray<FAnalysisContext> AnalysisContextStack;
 	TArray<MIR::FInstruction*> InstructionStack{};
+	FAnalysisData AnalysisData;
 
 	void Step_Initialize()
 	{
@@ -298,7 +300,7 @@ struct FMaterialIRModuleBuilderImpl
 				Output->Arg = Emitter->EmitConstruct(OutputArgType, *ValuePtr);
 			}
 
-			if (Builder->TargetInsight)
+			if (Builder->TargetInsights)
 			{
 				check(Output->Arg);
 				PushConnectionInsight(Builder->Material, (int)Output->Property, Input.Input->Expression, Input.Input->OutputIndex, Output->Arg->Type);
@@ -308,7 +310,7 @@ struct FMaterialIRModuleBuilderImpl
 
 	void Step_AnalyzeIRGraph()
 	{
-		InstructionStack.Reserve(64);
+		InstructionStack.Empty(64);
 
 		for (MIR::FSetMaterialOutput* Output : Module->Outputs)
 		{
@@ -317,51 +319,60 @@ struct FMaterialIRModuleBuilderImpl
 
 		while (!InstructionStack.IsEmpty())
 		{
-			MIR::FValue* Instr = InstructionStack.Pop();
+			MIR::FInstruction* Instr = InstructionStack.Last();
+
+			if (Instr->Flags & MIR::VF_Analyzed)
+			{
+				InstructionStack.Pop();
+				continue;
+			}
+
 			for (MIR::FValue* UseValue : Instr->GetUses())
 			{
-				if (UseValue && !(UseValue->Flags & MIR::VF_ValueAnalyzed))
-				{
-					UseValue->SetFlags(MIR::VF_ValueAnalyzed);
-					AnalyzeValue(UseValue);
-				}
-
-				MIR::FInstruction* Use = UseValue->AsInstruction();
-				if (!Use)
+				// If this argument value is null, ignore it
+				if (!UseValue)
 				{
 					continue;
 				}
 
-				Use->NumUsers += 1;
-
-				if (!(Use->Flags & MIR::VF_InstructionAnalyzed))
+				// This value is used. If it hasn't been analyzed yet, analyze it now.
+				MIR::FInstruction* Use = UseValue->AsInstruction();
+				if (!Use)
 				{
-					Use->SetFlags(MIR::VF_InstructionAnalyzed);
+					if (!(UseValue->Flags & MIR::VF_Analyzed))
+					{
+						// Only instructions can have arguments. Verify this here for safety.
+						check(UseValue->GetUses().Num() == 0);
+
+						UseValue->SetFlags(MIR::VF_Analyzed);
+						AnalyzeValue(AnalysisData, UseValue);
+					}
+					continue;
+				}
+
+				if (!(Use->Flags & MIR::VF_Analyzed))
+				{
 					InstructionStack.Push(Use);
 				}
 			}
-		}
-	}
 
-	void AnalyzeValue(MIR::FValue* Value)
-	{
-		if (auto ExternalInput = Value->As<MIR::FExternalInput>())
-		{
-			Module->Statistics.ExternalInputUsedMask[SF_Vertex][(int)ExternalInput->Id] = true;
-			Module->Statistics.ExternalInputUsedMask[SF_Pixel][(int)ExternalInput->Id] = true;
-		}
-		else if (auto TextureSample = Value->As<MIR::FTextureSample>())
-		{
-			EMaterialTextureParameterType ParamType = MIR::Internal::TextureMaterialValueTypeToParameterType(TextureSample->Texture->GetMaterialType());
+			if (InstructionStack.Last() != Instr)
+			{
+				continue;
+			}
 
-			FMaterialTextureParameterInfo ParamInfo{};
-			ParamInfo.ParameterInfo = { "", EMaterialParameterAssociation::GlobalParameter, INDEX_NONE };
-			ParamInfo.SamplerSource = SSM_FromTextureAsset; // TODO - Is this needed?
+			InstructionStack.Pop();
 
-			ParamInfo.TextureIndex = Builder->Material->GetReferencedTextures().Find(TextureSample->Texture);
-			check(ParamInfo.TextureIndex != INDEX_NONE);
+			for (MIR::FValue* UseValue : Instr->GetUses())
+			{
+				if (MIR::FInstruction* UseAsInstruction = UseValue->AsInstruction())
+				{
+					UseAsInstruction->NumUsers += 1;
+				}
+			}
 
-			TextureSample->TextureParameterIndex = Module->CompilationOutput.UniformExpressionSet.FindOrAddTextureParameter(ParamType, ParamInfo);
+			Instr->SetFlags(MIR::VF_Analyzed);
+			AnalyzeValue(AnalysisData, Instr);
 		}
 	}
 
@@ -451,10 +462,13 @@ struct FMaterialIRModuleBuilderImpl
 		FMaterialCompilationOutput& CompilationOutput = Module->CompilationOutput;
 		CompilationOutput.NumUsedUVScalars = Module->Statistics.NumPixelTexCoords * 2;
 	}
+	
+	/* Other functions */
 
+	//
 	void AddExpressionConnectionInsights(UMaterialExpression* Expression)
 	{
-		if (!Builder->TargetInsight)
+		if (!Builder->TargetInsights)
 		{
 			return;
 		}
@@ -472,6 +486,7 @@ struct FMaterialIRModuleBuilderImpl
 		}
 	}
 	
+	//
 	void PushConnectionInsight(const UObject* InputObject, int InputIndex, const UMaterialExpression* OutputExpression, int OutputIndex, MIR::FTypePtr Type)
 	{
 		FMaterialInsights::FConnectionInsight Insight;
@@ -481,17 +496,28 @@ struct FMaterialIRModuleBuilderImpl
 		Insight.OutputIndex = OutputIndex,
 		Insight.ValueType = Type ? Type->ToValueType() : UE::Shader::EValueType::Any,
 		
-		Builder->TargetInsight->ConnectionInsights.Push(Insight);
+		Builder->TargetInsights->ConnectionInsights.Push(Insight);
 	}
 };
 
 bool FMaterialIRModuleBuilder::Build(FMaterialIRModule* TargetModule)
 {
 	FMaterialIRModuleBuilderImpl Impl{ this, TargetModule };
-	
-	MIR::FEmitter Emitter{ &Impl, Material, TargetModule };
-	Impl.Emitter = &Emitter;
 
+	// Setup the emitter
+	MIR::FEmitter Emitter;
+	Emitter.BuilderImpl = &Impl;
+	Emitter.Material = Material;
+	Emitter.Module = TargetModule;
+	Emitter.StaticParameterSet = &StaticParameters;
+
+	// Setup the Builder implementation
+	Impl.Emitter = &Emitter;
+	Impl.AnalysisData.Material = Material;
+	Impl.AnalysisData.Module = TargetModule;
+	Impl.AnalysisData.Insights = TargetInsights;
+	Impl.AnalysisData.CompilationOutput = &TargetModule->CompilationOutput;
+	
 	Impl.Step_Initialize();
 	Impl.Step_GenerateOutputInstructions();
 	Impl.Step_BuildMaterialExpressionsToIRGraph();

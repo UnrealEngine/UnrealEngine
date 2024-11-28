@@ -16,6 +16,7 @@ enum EValueKind
 	VK_Constant,
 	VK_ExternalInput,
 	VK_TextureObject,
+	VK_UniformParameter,
 
 	/* Instructions */
 
@@ -39,8 +40,7 @@ const TCHAR* ValueKindToString(EValueKind Kind);
 enum EValueFlags
 {
 	VF_None = 0,
-	VF_ValueAnalyzed = 1,       // todo
-	VF_InstructionAnalyzed = 2, // todo
+	VF_Analyzed = 1,       // todo
 };
 
 //
@@ -226,6 +226,14 @@ struct FTextureObject : TValue<VK_TextureObject>
 {
 	UTexture* Texture;
 	EMaterialSamplerType SamplerType;
+};
+
+//
+struct FUniformParameter: TValue<VK_UniformParameter>
+{
+	FMaterialParameterInfo Info;
+	FMaterialParameterMetadata Metadata;
+	int Index;
 };
 
 /* Instructions */

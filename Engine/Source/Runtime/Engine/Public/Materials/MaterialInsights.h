@@ -31,7 +31,33 @@ struct FMaterialInsights
         UE::Shader::EValueType ValueType;             ///< Type of the value flowing through the connection.
     };
 
-    TArray<FConnectionInsight> ConnectionInsights;    ///< Array of connection insights.
+	enum FUniformBufferSlotComponentType {
+		CT_Unused,
+		CT_Int,
+		CT_Float,
+	};
+
+	/**
+	* @brief Wraps information about a uniform parameter (ScalarParametr, VectorParameter) allocation in
+	* the uniform expression data buffer.
+	* An instance of this struct specifies wheere the components of a uniform parameter in the material were
+	* allocated in the preshader uniform buffer, that is which vec4 slot and which target components of that vec4.
+	*/
+	struct FUniformParameterAllocationInsight
+	{
+		uint32 UniformIndex;							///< Index of the preshader buffer constant vec4 (e.g. PreshaderBuffer[0])
+		uint32 FirstUniformComponent;					///< First component of the vec4 above (e.g. 0 for .x, 1 for .y, etc)
+		FName ParameterName;							///< The parameter name
+		uint32 FirstParameterComponent;					///< First component of the parameter (eg. 0 for .x, etc)
+		uint32 ComponentsCount;							///< Number of components stored, same for the Uniform and the Parameter
+		FUniformBufferSlotComponentType ComponentType;  ///< Parameter component type
+	};
+
+	/// Array of connection insights.
+    TArray<FConnectionInsight> ConnectionInsights;
+	
+	/// Array of parameter allocation insights.
+    TArray<FUniformParameterAllocationInsight> UniformParameterAllocationInsights;
 
     FMaterialInsights();
 

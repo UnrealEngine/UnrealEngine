@@ -42,8 +42,6 @@ struct FSwizzleMask
 class FEmitter
 {
 public:
-	FEmitter(FMaterialIRModuleBuilderImpl* InBuilder, UMaterial* InMaterial, FMaterialIRModule* InModule);
-	
 	/* Defaults */
 	
 	//
@@ -147,7 +145,7 @@ public:
 	FValue* EmitSubscript(FValue* Value, int ComponentIndex);
 	FValue* EmitSwizzle(FValue* Value, FSwizzleMask Mask);
 	FValue* EmitTextureObject(UTexture* Texture, EMaterialSamplerType SamplerType);
-	FValue* EmitParameter(FName Name, const FMaterialParameterMetadata& Metadata);
+	FValue* EmitParameter(FName Name, FMaterialParameterMetadata& Metadata);
 	FValue* EmitCustomPrimitiveData(uint32 PrimitiveDataIndex);
 
 	/* Instructions */
@@ -173,11 +171,12 @@ public:
 	}
 
 	void Error(FString Message);
-
+	
 	struct FPrivate;
-	friend FMaterialIRModuleBuilderImpl;
 
 private:
+	FEmitter() {}
+
 	void Initialize();
 
 	struct FValueKeyFuncs : DefaultKeyFuncs<FValue*>
@@ -186,15 +185,20 @@ private:
 		static uint32 GetKeyHash(KeyInitType Key);
 	};
 
+	FMaterialIRModuleBuilderImpl* BuilderImpl{};
 	UMaterial* Material{};
 	FMaterialIRModule* Module{};
+	const FStaticParameterSet* StaticParameterSet{};
 	UMaterialExpression* Expression{};
-	FMaterialIRModuleBuilderImpl* Builder{};
 	bool bExpressionHasError = false;
 	FValue* ConstantTrue;
 	FValue* ConstantFalse;
 	TSet<FValue*, FValueKeyFuncs> ValueSet;
+
+	friend FMaterialIRModuleBuilder;
+	friend FMaterialIRModuleBuilderImpl;
 };
+
 
 } // namespace UE::MIR
 

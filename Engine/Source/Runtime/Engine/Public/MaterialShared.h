@@ -452,6 +452,19 @@ public:
 	LAYOUT_FIELD(int32, PreallocatedStackTextureIndex);
 };
 
+/**
+* Represents the evaluation of a material parameter directly to a byte offset in the preshader uniform buffer.
+* A UniformParameterEvaluation avoids the overhead of executing an entire preshader when all it does is 
+* evaluate a parameter with a single instruction.
+*/
+class FMaterialUniformParameterEvaluation
+{
+	DECLARE_TYPE_LAYOUT(FMaterialUniformParameterEvaluation, NonVirtual);
+public:
+	LAYOUT_FIELD(uint16, ParameterIndex);	/** Index of the parameter for UniformExpressionSet::GetNumericParameter() */
+	LAYOUT_FIELD(uint16, BufferOffset); 	/** Offset in the preshader uniform buffer (in bytes) where result will be written */
+};
+
 class FMaterialUniformPreshaderField
 {
 	DECLARE_TYPE_LAYOUT(FMaterialUniformPreshaderField, NonVirtual);
@@ -691,7 +704,9 @@ public:
 	int32 FindOrAddExternalTextureParameter(const FMaterialExternalTextureParameterInfo& Info);
 	int32 FindOrAddNumericParameter(EMaterialParameterType Type, const FMaterialParameterInfo& ParameterInfo, uint32 DefaultValueOffset);
 	uint32 AddDefaultParameterValue(const UE::Shader::FValue& Value);
-
+	void AddNumericParameterEvaluation(uint32 ParameterIndex, uint32 BufferOffset);
+	uint32 AllocateFromUniformBuffer(uint32 SizeInBytes);
+	
 	TConstArrayView<FMaterialVirtualTextureStack> GetVTStacks() const { return VTStacks; }
 	const FMaterialVirtualTextureStack& GetVTStack(int32 Index) const { return VTStacks[Index]; }
 	int32 AddVTStack(int32 InPreallocatedStackTextureIndex);
@@ -723,6 +738,7 @@ protected:
 	friend class UE::HLSLTree::FEmitContext;
 	friend class UE::HLSLTree::Material::FExpressionStaticTerrainLayerWeight;
 
+	LAYOUT_FIELD(TMemoryImageArray<FMaterialUniformParameterEvaluation>, UniformParameterEvaluations);
 	LAYOUT_FIELD(TMemoryImageArray<FMaterialUniformPreshaderHeader>, UniformPreshaders);
 	LAYOUT_FIELD(TMemoryImageArray<FMaterialUniformPreshaderField>, UniformPreshaderFields);
 	LAYOUT_FIELD(TMemoryImageArray<FMaterialNumericParameterInfo>, UniformNumericParameters);

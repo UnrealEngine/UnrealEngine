@@ -171,13 +171,6 @@ static FName SlowFindInputName(UMaterialExpression* Expression, const FExpressio
 
 // FEmitter API
 
-FEmitter::FEmitter(FMaterialIRModuleBuilderImpl* InBuilder, UMaterial* InMaterial, FMaterialIRModule* InModule)
-{
-	Builder = InBuilder;
-	Material = InMaterial;
-	Module = InModule;
-}
-
 FEmitter& FEmitter::DefaultInputToFloatScalarZero(const FExpressionInput* InInput)
 {
 	return DefaultInputToFloatScalar(InInput, 0.0f);
@@ -187,7 +180,7 @@ FEmitter& FEmitter::DefaultInputToBoolScalar(const FExpressionInput* InInput, bo
 {
 	if (!InInput->IsConnected())
 	{
-		Internal::SetInputValue(Builder, InInput, EmitConstantBoolScalar(Value));
+		Internal::SetInputValue(BuilderImpl, InInput, EmitConstantBoolScalar(Value));
 	}
 
 	return *this;
@@ -197,7 +190,7 @@ FEmitter& FEmitter::DefaultInputToFloatScalar(const FExpressionInput* InInput, T
 {
 	if (!InInput->IsConnected())
 	{
-		Internal::SetInputValue(Builder, InInput, EmitConstantFloatScalar(Value));
+		Internal::SetInputValue(BuilderImpl, InInput, EmitConstantFloatScalar(Value));
 	}
 
 	return *this;
@@ -205,7 +198,7 @@ FEmitter& FEmitter::DefaultInputToFloatScalar(const FExpressionInput* InInput, T
 
 FValue*  FEmitter::TryInput(const FExpressionInput* InInput)
 {
-	FValue* Value = MIR::Internal::GetInputValue(Builder, InInput);
+	FValue* Value = MIR::Internal::GetInputValue(BuilderImpl, InInput);
 	return Value ? Value : nullptr;
 }
 
@@ -294,7 +287,7 @@ FEmitter& FEmitter::Output(int OutputIndex, FValue* Value)
 
 FEmitter& FEmitter::Output(const FExpressionOutput* Output, FValue* Value)
 {
-	MIR::Internal::SetOutputValue(Builder, Output, Value);
+	MIR::Internal::SetOutputValue(BuilderImpl, Output, Value);
 	return *this;
 }
 
@@ -628,10 +621,62 @@ FValue* FEmitter::EmitTextureObject(UTexture* Texture, EMaterialSamplerType Samp
 	return EmitPrototype(this, Proto);
 }
 
-FValue* FEmitter::EmitParameter(FName Name, const FMaterialParameterMetadata& Metadata)
+FValue* FEmitter::EmitParameter(FName Name, FMaterialParameterMetadata& Metadata)
 {
-	// UE_MIR_TODO();
-	return nullptr;
+	switch (Metadata.Value.Type)
+	{
+		case EMaterialParameterType::Scalar:
+		{
+			if (Metadata.PrimitiveDataIndex != INDEX_NONE)
+			{
+				return EmitCustomPrimitiveData(Metadata.PrimitiveDataIndex);
+			}
+
+			MIR::FUniformParameter Prototype = MakePrototype<MIR::FUniformParameter>(FPrimitiveType::GetFloat1());
+			Prototype.Info.Name = Name;
+			Prototype.Metadata = Metadata;
+			return EmitPrototype(this, Prototype);
+		}
+
+		case EMaterialParameterType::Vector:
+		{
+			if (Metadata.PrimitiveDataIndex != INDEX_NONE)
+			{
+				MIR::FValue* X = EmitCustomPrimitiveData(Metadata.PrimitiveDataIndex + 0);
+				MIR::FValue* Y = EmitCustomPrimitiveData(Metadata.PrimitiveDataIndex + 1);
+				MIR::FValue* Z = EmitCustomPrimitiveData(Metadata.PrimitiveDataIndex + 2);
+				MIR::FValue* W = EmitCustomPrimitiveData(Metadata.PrimitiveDataIndex + 3);
+				return EmitVector4(X, Y, Z, W);
+			}
+
+			MIR::FUniformParameter Prototype = MakePrototype<MIR::FUniformParameter>(FPrimitiveType::GetFloat4());
+			Prototype.Info.Name = Name;
+			Prototype.Metadata = Metadata;
+			return EmitPrototype(this, Prototype);
+		}
+
+		case EMaterialParameterType::Texture:
+		{
+			return EmitTextureObject(Metadata.Value.Texture, SAMPLERTYPE_Color);
+		}
+
+		case EMaterialParameterType::StaticSwitch:
+		{
+			// Apply eventual parameter override
+			for (const FStaticSwitchParameter& Param : StaticParameterSet->GetRuntime().StaticSwitchParameters)
+			{
+				if (Param.IsOverride() && Param.ParameterInfo.Name == Name)
+				{
+					Metadata.Value.Bool[0] = Param.Value;
+					break;
+				}
+			}
+			return EmitConstantBoolScalar(Metadata.Value.Bool[0]);
+		}
+
+		default:
+			UE_MIR_TODO();
+	}
 }
 
 FValue* FEmitter::EmitCustomPrimitiveData(uint32 PrimitiveDataIndex)

@@ -308,45 +308,22 @@ static MIR::FValue* BuildMaterialExpressionParameter(UMaterialExpressionParamete
 		return nullptr;
 	}
 
-	// Is parameter a custom primitive data?
-	if (Metadata.PrimitiveDataIndex != INDEX_NONE)
-	{
-		if (Metadata.Value.Type == EMaterialParameterType::Scalar)
-		{
-			return Emitter.EmitCustomPrimitiveData(Metadata.PrimitiveDataIndex);
-		}
-		else
-		{
-			MIR::FValue* X = Emitter.EmitCustomPrimitiveData(Metadata.PrimitiveDataIndex + 0);
-			MIR::FValue* Y = Emitter.EmitCustomPrimitiveData(Metadata.PrimitiveDataIndex + 1);
-			MIR::FValue* Z = Emitter.EmitCustomPrimitiveData(Metadata.PrimitiveDataIndex + 2);
-			MIR::FValue* W = Emitter.EmitCustomPrimitiveData(Metadata.PrimitiveDataIndex + 3);
-			return Emitter.EmitVector4(X, Y, Z, W);
-		}
-	}
-
-	switch (Metadata.Value.Type)
-	{
-		case EMaterialParameterType::Scalar:
-			return Emitter.EmitConstantFloatScalar(Metadata.Value.Float[0]);
-			
-		case EMaterialParameterType::Vector:
-			return Emitter.EmitConstantFloat4(FVector4f{ Metadata.Value.Float[0], Metadata.Value.Float[1], Metadata.Value.Float[2], Metadata.Value.Float[3] });
-
-		 case EMaterialParameterType::Texture:
-		 	return Emitter.EmitTextureObject(Metadata.Value.Texture, SAMPLERTYPE_Color);
-
-		case EMaterialParameterType::StaticSwitch:
-			return Emitter.EmitConstantBoolScalar(Metadata.Value.Bool[0]);
-
-		default:
-			UE_MIR_TODO();
-	}
+	return Emitter.EmitParameter(ParameterExpr->GetParameterName(), Metadata);
 }
 
 void UMaterialExpressionParameter::Build(UE::MIR::FEmitter& Emitter)
 {
 	Emitter.Output(0, BuildMaterialExpressionParameter(this, Emitter));
+}
+
+void UMaterialExpressionVectorParameter::Build(UE::MIR::FEmitter& Emitter)
+{
+	MIR::FValue* Value = BuildMaterialExpressionParameter(this, Emitter);
+	Emitter.Output(0, Value);
+	Emitter.Output(1, Emitter.EmitSubscript(Value, 0));
+	Emitter.Output(2, Emitter.EmitSubscript(Value, 0));
+	Emitter.Output(3, Emitter.EmitSubscript(Value, 0));
+	Emitter.Output(4, Emitter.EmitSubscript(Value, 0));
 }
 
 void UMaterialExpressionStaticBoolParameter::Build(MIR::FEmitter& Emitter)
@@ -495,9 +472,7 @@ static void BuildBinaryArithmeticOperator(
 	UE_MIR_CHECKPOINT();
 
 	// Determine operation input/output type by looking at the first connected input and picking float1 otherwise.
-	MIR::FTypePtr ResultType = LhsValue ? LhsValue->Type
-		: RhsValue ? RhsValue->Type
-		: MIR::FPrimitiveType::GetScalar(MIR::SK_Float);
+	MIR::FTypePtr ResultType = Emitter.GetCommonPrimitiveType(LhsValue->Type->AsPrimitive(), RhsValue->Type->AsPrimitive());
 
 	// Convert operand values to determined result type. 
 	LhsValue = Emitter.EmitConstruct(ResultType, LhsValue);

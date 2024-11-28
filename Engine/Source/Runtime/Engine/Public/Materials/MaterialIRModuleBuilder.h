@@ -12,7 +12,7 @@ struct FMaterialIRModuleBuilder
 	EShaderPlatform ShaderPlatform;
 	const ITargetPlatform* TargetPlatform;
 	const FStaticParameterSet& StaticParameters;
-	FMaterialInsights* TargetInsight{};
+	FMaterialInsights* TargetInsights{};
 
 	bool Build(FMaterialIRModule* TargetModule);
 };

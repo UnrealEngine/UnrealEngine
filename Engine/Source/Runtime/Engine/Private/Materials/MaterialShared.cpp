@@ -123,6 +123,7 @@ IMPLEMENT_TYPE_LAYOUT(FMaterialCompilationOutput);
 IMPLEMENT_TYPE_LAYOUT(FMeshMaterialShaderMap);
 IMPLEMENT_TYPE_LAYOUT(FMaterialProcessedSource);
 IMPLEMENT_TYPE_LAYOUT(FMaterialShaderMapContent);
+IMPLEMENT_TYPE_LAYOUT(FMaterialUniformParameterEvaluation);
 IMPLEMENT_TYPE_LAYOUT(FMaterialUniformPreshaderHeader);
 IMPLEMENT_TYPE_LAYOUT(FMaterialUniformPreshaderField);
 IMPLEMENT_TYPE_LAYOUT(FMaterialNumericParameterInfo);
@@ -3404,6 +3405,36 @@ bool FMaterial::Translate_Legacy(const FMaterialShaderMapId& ShaderMapId,
 	return true;
 }
 
+static void EmitDebugInfoComment(const FMaterialInsights& Insights, FString& ShaderCode)
+{
+	ShaderCode.Append("\n/* INSIGHTS\n");
+	ShaderCode.Append("Uniform Buffer Content:\n");
+
+	if (Insights.UniformParameterAllocationInsights.IsEmpty()) {
+		ShaderCode.Append(TEXT("\tNo uniform parameters used by the material\n"));
+	}
+	else {
+		for (auto& ParamInsight : Insights.UniformParameterAllocationInsights)
+		{
+			ShaderCode.Appendf(TEXT(" - UniformBuffer[%d]."), ParamInsight.UniformIndex);
+			for (uint32 i = 0; i < ParamInsight.ComponentsCount; ++i)
+			{
+				check(i >= 0 && i < 4);
+				ShaderCode.AppendChar(TEXT("xyzw")[ParamInsight.FirstUniformComponent + i]);
+			}
+			ShaderCode.Appendf(TEXT(" = %s."), *ParamInsight.ParameterName.ToString());
+			for (uint32 i = 0; i < ParamInsight.ComponentsCount; ++i)
+			{
+				check(i >= 0 && i < 4);
+				ShaderCode.AppendChar(TEXT("xyzw")[ParamInsight.FirstParameterComponent + i]);
+			}
+			ShaderCode.AppendChar('\n');
+		}
+	}
+
+	ShaderCode.Append("*/\n");
+}
+
 bool FMaterial::Translate_New(const FMaterialShaderMapId& InShaderMapId,
 	const FStaticParameterSet& InStaticParameters,
 	EShaderPlatform InShaderPlatform,
@@ -3427,7 +3458,7 @@ bool FMaterial::Translate_New(const FMaterialShaderMapId& InShaderMapId,
 		.ShaderPlatform = InShaderPlatform,
 		.TargetPlatform = InTargetPlatform,
 		.StaticParameters = InStaticParameters,
-		.TargetInsight = GetMaterialInterface()->MaterialInsight.Get(),
+		.TargetInsights = GetMaterialInterface()->MaterialInsight.Get(),
 	};
 
 	if (!Builder.Build(&Module))
@@ -3465,6 +3496,10 @@ bool FMaterial::Translate_New(const FMaterialShaderMapId& InShaderMapId,
 
 	// Interpolate the final material shader source string
 	FString MaterialShaderCode = Resolver.Finalize();
+
+	// Emit uniform data debug information to the end of the generated shader
+	EmitDebugInfoComment(*GetMaterialInterface()->MaterialInsight, MaterialShaderCode);
+
 	OutMaterialEnvironment->IncludeVirtualPathToContentsMap.Add(TEXT("/Engine/Generated/Material.ush"), MoveTemp(MaterialShaderCode));
 
 	return true;

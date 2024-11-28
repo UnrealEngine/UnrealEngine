@@ -302,6 +302,7 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 		{
 			case MIR::VK_Constant: LowerConstant(static_cast<const MIR::FConstant*>(InValue)); break;
 			case MIR::VK_ExternalInput: LowerExternalInput(static_cast<const MIR::FExternalInput*>(InValue)); break;
+			case MIR::VK_UniformParameter: LowerParameter(static_cast<const MIR::FUniformParameter*>(InValue)); break;
 			default: UE_MIR_UNREACHABLE();
 		}
 
@@ -362,6 +363,16 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 		{
 			UE_MIR_UNREACHABLE();
 		}
+	}
+
+	void LowerParameter(const MIR::FUniformParameter* Parameter)
+	{
+		Printer << TEXT("Material.PreshaderBuffer[") << Parameter->Index << TEXT("].");
+		MIR::FPrimitiveTypePtr PrimitiveType = Parameter->Type->AsPrimitive();
+		check(PrimitiveType->IsScalar() || PrimitiveType->IsVector()); // no matrices yet
+		
+		static const TCHAR* Suffixes[] = { TEXT("x"), TEXT("xy"), TEXT("xyz"), TEXT("xyzw") };
+		Printer << Suffixes[PrimitiveType->NumRows - 1];
 	}
 
 	void LowerDimensional(const MIR::FDimensional* Dimensional) 
@@ -587,7 +598,7 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 	
 	/* Finalization */
 
-	void SetMaterialParameters(TMap<FString, FString>& Params)
+	void GenerateTemplateStringParameters(TMap<FString, FString>& Params)
 	{
 		const FMaterialIRModule::FStatistics ModuleStatistics = Module->GetStatistics();
 
@@ -813,7 +824,7 @@ void FMaterialIRToHLSLTranslation::Run(TMap<FString, FString>& OutParameters, FS
 
 	FTranslator Translator{ *this };
 	Translator.GenerateHLSL();
-	Translator.SetMaterialParameters(OutParameters);
+	Translator.GenerateTemplateStringParameters(OutParameters);
 	Translator.GetShaderCompilerEnvironment(OutEnvironment);
 }
 

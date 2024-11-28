@@ -6,6 +6,17 @@
 
 #if WITH_EDITOR
 
+
+/// This class represents the intermediate representation (IR) of a material build.
+/// The `IRModule` includes an IR value graph, produced through expression analysis,
+/// as well as metadata on resource usage and reflection. The IR graph serves as an
+/// abstract representation of the material and must be translated into a target backend
+/// such as HLSL or specific Preshader opcodes for execution.
+///
+/// This class is designed to be backend-agnostic, meaning it does not contain any
+/// HLSL code nor does it configure a `MaterialCompilationOutput` instance. The data
+/// stored within this class should be sufficient to enable translation to any supported
+/// backend without requiring additional processing or validation.
 class FMaterialIRModule
 {
 public:
@@ -14,7 +25,7 @@ public:
 		UMaterialExpression* Expression;
 		FString Message;
 	};
-
+	
 	struct FStatistics
 	{
 		TBitArray<> ExternalInputUsedMask[SF_NumFrequencies];
@@ -32,6 +43,7 @@ public:
 	const UE::MIR::FBlock& GetRootBlock() const { return *RootBlock; }
 	TArrayView<const FError> GetErrors() const { return Errors; }
 	const FStatistics& GetStatistics() const { return Statistics; }
+	FStatistics& GetStatistics() { return Statistics; }
 
 private:
 	EShaderPlatform ShaderPlatform;
@@ -44,6 +56,7 @@ private:
 	FStatistics Statistics;
 
 	friend UE::MIR::FEmitter;
+	friend FMaterialIRModuleBuilder;
 	friend FMaterialIRModuleBuilderImpl;
 };
 

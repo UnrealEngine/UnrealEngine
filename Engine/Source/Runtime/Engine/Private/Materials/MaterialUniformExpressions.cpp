@@ -704,6 +704,23 @@ uint32 FUniformExpressionSet::AddDefaultParameterValue(const UE::Shader::FValue&
 	return Offset;
 }
 
+void FUniformExpressionSet::AddNumericParameterEvaluation(uint32 ParameterIndex, uint32 BufferOffset)
+{
+	check(ParameterIndex <= UINT16_MAX);
+	check(BufferOffset <= UINT16_MAX);
+	UniformParameterEvaluations.Add({
+		.ParameterIndex = (uint16)ParameterIndex,
+		.BufferOffset = (uint16)BufferOffset
+	});
+}
+
+uint32 FUniformExpressionSet::AllocateFromUniformBuffer(uint32 SizeInBytes)
+{
+	uint32 Temp = UniformPreshaderBufferSize;
+	UniformPreshaderBufferSize += SizeInBytes;
+	return Temp;
+}
+
 int32 FUniformExpressionSet::AddVTStack(int32 InPreallocatedStackTextureIndex)
 {
 	return VTStacks.Add(FMaterialVirtualTextureStack(InPreallocatedStackTextureIndex));
@@ -790,6 +807,86 @@ void FUniformExpressionSet::GetTextureValue(int32 Index, const FMaterialRenderCo
 void FUniformExpressionSet::FillUniformBuffer(const FMaterialRenderContext& MaterialRenderContext, const FUniformExpressionCache& UniformExpressionCache, const FRHIUniformBufferLayout* UniformBufferLayout, uint8* TempBuffer, int TempBufferSize) const
 {
 	FillUniformBuffer(MaterialRenderContext, UniformExpressionCache.AllocatedVTs, UniformBufferLayout, TempBuffer, TempBufferSize);
+}
+
+static void CopyValueToUniformBuffer(const UE::Shader::FValue& Value, float* PreshaderBuffer, uint32 BufferOffset)
+{
+	using namespace UE::Shader;
+	FValueTypeDescription UniformTypeDesc = GetValueTypeDescription(Value.GetType());
+
+	if ( UniformTypeDesc.ComponentType == EValueComponentType::Float)
+	{
+		FFloatValue FloatValue = Value.AsFloat();
+		float* DestAddress = PreshaderBuffer + BufferOffset;
+		for (int32 i = 0; i < Value.GetNumComponents(); ++i)
+		{
+			*DestAddress++ = FloatValue[i];
+		}
+	}
+	else if (UniformTypeDesc.ComponentType == EValueComponentType::Int)
+	{
+		FIntValue IntValue = Value.AsInt();
+		int32* DestAddress = (int32*)PreshaderBuffer + BufferOffset;
+		for (int32 i = 0; i < Value.GetNumComponents(); ++i)
+		{
+			*DestAddress++ = IntValue[i];
+		}
+	}
+	else if (UniformTypeDesc.ComponentType == EValueComponentType::Bool)
+	{
+		FBoolValue BoolValue = Value.AsBool();
+		uint32 Mask = 0u;
+		for (int32 i = 0; i < Value.GetNumComponents(); ++i)
+		{
+			if (BoolValue[i])
+			{
+				Mask |= (1u << i);
+			}
+		}
+
+		uint32 BufferOffsetAdjusted = BufferOffset / 32u;
+		uint32 BufferBitOffset = BufferOffsetAdjusted % 32u;
+		check(BufferBitOffset + Value.GetNumComponents ()<= 32u);
+
+		uint32* DestAddress = (uint32*)PreshaderBuffer + BufferOffsetAdjusted;
+		if (BufferBitOffset == 0u)
+		{
+			// First update to a group of bits needs to initialize memory
+			*DestAddress = Mask;
+		}
+		else
+		{
+			// Combine with any previous bits
+			*DestAddress |= (Mask << BufferBitOffset);
+		}
+	}
+	else if (UniformTypeDesc.ComponentType == EValueComponentType::Double)
+	{
+		FDoubleValue DoubleValue = Value.AsDouble();
+
+		float ValueHigh[4] = {};
+		float ValueLow[4] = {};
+		for (int32 i = 0; i < Value.GetNumComponents(); ++i)
+		{
+			const FDFScalar ScalarValue(DoubleValue[i]);
+			ValueHigh[i] = ScalarValue.High;
+			ValueLow[i] = ScalarValue.Low;
+		}
+
+		float* DestAddress = PreshaderBuffer + BufferOffset;
+		for (int32 i = 0; i < Value.GetNumComponents(); ++i)
+		{
+			*DestAddress++ = ValueHigh[i];
+		}
+		for (int32 i = 0; i < Value.GetNumComponents(); ++i)
+		{
+			*DestAddress++ = ValueLow[i];
+		}
+	}
+	else
+	{
+		ensure(false);
+	}
 }
 
 void FUniformExpressionSet::FillUniformBuffer(const FMaterialRenderContext& MaterialRenderContext, TConstArrayView<IAllocatedVirtualTexture*> AllocatedVTs, const FRHIUniformBufferLayout* UniformBufferLayout, uint8* TempBuffer, int TempBufferSize) const
@@ -892,6 +989,44 @@ void FUniformExpressionSet::FillUniformBuffer(const FMaterialRenderContext& Mate
 			}
 		}
 
+		// Perform direct parameter evaluation
+		for (const FMaterialUniformParameterEvaluation& Evaluation : UniformParameterEvaluations) {
+			// Get the numeric parameter information
+			const FMaterialNumericParameterInfo& Parameter = GetNumericParameter(Evaluation.ParameterIndex);
+		
+			// Resolve the parameter value from the material-chain
+			// Note: it is really not ideal to perform this evaluation here, as this is somewhat static information.
+			//		 Ideally it should be the translator that performs this parameter resolution at translation time
+			//		 and exports the necessary data to *efficiently* access the actual parameter here.
+			bool bFoundParameter = false;
+			UE::Shader::FValue ParameterShaderValue;
+
+			// First allow proxy the chance to override parameter
+			FMaterialParameterValue ParameterValue;
+			if (MaterialRenderContext.MaterialRenderProxy 
+				&& MaterialRenderContext.MaterialRenderProxy->GetParameterValue(Parameter.ParameterType, Parameter.ParameterInfo, ParameterValue, MaterialRenderContext))
+			{
+				ParameterShaderValue = ParameterValue.AsShaderValue();
+				bFoundParameter = true;
+			}
+
+			// Then allow the editor to override the parameter value
+			#if WITH_EDITOR
+			if (!bFoundParameter
+				&& MaterialRenderContext.Material.TransientOverrides.GetNumericOverride(Parameter.ParameterType, Parameter.ParameterInfo, ParameterShaderValue))
+			{
+				bFoundParameter = true;
+			}
+			#endif // WITH_EDITOR
+
+			if (!bFoundParameter) {
+				ParameterShaderValue = GetDefaultParameterValue(Parameter.ParameterType, Parameter.DefaultValueOffset);
+			}
+
+			// Copy the value to the target position
+			CopyValueToUniformBuffer(ParameterShaderValue, (float*)BufferCursor, Evaluation.BufferOffset);
+		}
+
 		// Dump preshader results into buffer.
 		float* const PreshaderBuffer = (float*)BufferCursor;
 		FPreshaderStack PreshaderStack;
@@ -914,27 +1049,27 @@ void FUniformExpressionSet::FillUniformBuffer(const FMaterialRenderContext& Mate
 			int32 MinValueType = FMath::Min((int32)FirstFieldType, (int32)ResultType);
 			int32 MaxValueType = FMath::Max((int32)FirstFieldType, (int32)ResultType);
 
-			if (Preshader.NumFields == 1 && MinValueType >= (int32)EValueType::Float1 && MaxValueType <= (int32)EValueType::Float4)
+			for (uint32 FieldIndex = 0u; FieldIndex < Preshader.NumFields; ++FieldIndex)
 			{
-				float* DestAddress = PreshaderBuffer + UniformPreshaderFields[Preshader.FieldIndex].BufferOffset;
-
-				// Copy components that exist in both result and destination buffer
-				int32 NumCopyComponents = MinValueType - ((int32)EValueType::Float1 - 1);
-				for (int32 i = 0; i < NumCopyComponents; ++i)
+				if (MinValueType >= (int32)EValueType::Float1 && MaxValueType <= (int32)EValueType::Float4)
 				{
-					*DestAddress++ = Result.Component[i].Float;
-				}
+					float* DestAddress = PreshaderBuffer + UniformPreshaderFields[Preshader.FieldIndex].BufferOffset;
 
-				// Zero out any additional components that exist in the destination buffer
-				int32 NumDestComponents = (int32)FirstFieldType - ((int32)EValueType::Float1 - 1);
-				for (int32 i = NumCopyComponents; i < NumDestComponents; ++i)
-				{
-					*DestAddress++ = 0.0f;
+					// Copy components that exist in both result and destination buffer
+					int32 NumCopyComponents = MinValueType - ((int32)EValueType::Float1 - 1);
+					for (int32 i = 0; i < NumCopyComponents; ++i)
+					{
+						*DestAddress++ = Result.Component[i].Float;
+					}
+
+					// Zero out any additional components that exist in the destination buffer
+					int32 NumDestComponents = (int32)FirstFieldType - ((int32)EValueType::Float1 - 1);
+					for (int32 i = NumCopyComponents; i < NumDestComponents; ++i)
+					{
+						*DestAddress++ = 0.0f;
+					}
 				}
-			}
-			else
-			{
-				for (uint32 FieldIndex = 0u; FieldIndex < Preshader.NumFields; ++FieldIndex)
+				else
 				{
 					const FMaterialUniformPreshaderField& PreshaderField = UniformPreshaderFields[Preshader.FieldIndex + FieldIndex];
 					const FValueTypeDescription UniformTypeDesc = GetValueTypeDescription(PreshaderField.Type);
@@ -951,74 +1086,8 @@ void FUniformExpressionSet::FillUniformBuffer(const FMaterialRenderContext& Mate
 					{
 						FieldValue.Component[i] = Result.Component[PreshaderField.ComponentIndex + i];
 					}
-
-					if (UniformTypeDesc.ComponentType == EValueComponentType::Float)
-					{
-						const FFloatValue FloatValue = FieldValue.AsFloat();
-						float* DestAddress = PreshaderBuffer + PreshaderField.BufferOffset;
-						for (int32 i = 0; i < NumFieldComponents; ++i)
-						{
-							*DestAddress++ = FloatValue[i];
-						}
-					}
-					else if (UniformTypeDesc.ComponentType == EValueComponentType::Int)
-					{
-						const FIntValue IntValue = FieldValue.AsInt();
-						int32* DestAddress = (int32*)PreshaderBuffer + PreshaderField.BufferOffset;
-						for (int32 i = 0; i < NumFieldComponents; ++i)
-						{
-							*DestAddress++ = IntValue[i];
-						}
-					}
-					else if (UniformTypeDesc.ComponentType == EValueComponentType::Bool)
-					{
-						const FBoolValue BoolValue = FieldValue.AsBool();
-						uint32 Mask = 0u;
-						for (int32 i = 0; i < NumFieldComponents; ++i)
-						{
-							if (BoolValue[i])
-							{
-								Mask |= (1u << i);
-							}
-						}
-
-						const uint32 BufferOffset = PreshaderField.BufferOffset / 32u;
-						const uint32 BufferBitOffset = PreshaderField.BufferOffset % 32u;
-						check(BufferBitOffset + NumFieldComponents <= 32u);
-
-						uint32* DestAddress = (uint32*)PreshaderBuffer + BufferOffset;
-						if (BufferBitOffset == 0u)
-						{
-							// First update to a group of bits needs to initialize memory
-							*DestAddress = Mask;
-						}
-						else
-						{
-							// Combine with any previous bits
-							*DestAddress |= (Mask << BufferBitOffset);
-						}
-					}
-					else if (UniformTypeDesc.ComponentType == EValueComponentType::Double)
-					{
-						const FDoubleValue DoubleValue = FieldValue.AsDouble();
-
-						float ValueHigh[4];
-						float ValueLow[4];
-						for (int32 i = 0; i < NumFieldComponents; ++i)
-						{
-							const FDFScalar Value(DoubleValue[i]);
-							ValueHigh[i] = Value.High;
-							ValueLow[i] = Value.Low;
-						}
-
-						float* DestAddress = PreshaderBuffer + PreshaderField.BufferOffset;
-						for (int32 i = 0; i < NumFieldComponents; ++i) *DestAddress++ = ValueHigh[i];
-						for (int32 i = 0; i < NumFieldComponents; ++i) *DestAddress++ = ValueLow[i];
-					}
-					else
-					{
-						ensure(false);
-					}
+					
+					CopyValueToUniformBuffer(FieldValue, PreshaderBuffer, PreshaderField.BufferOffset);
 				}
 			}
 		}
