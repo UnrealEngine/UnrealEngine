@@ -374,7 +374,7 @@ float4x4 DFFastMultiplyTranslationDemote(FDFMatrix Lhs, FDFVector3 Rhs)
 
 float4x4 DFMultiplyTranslationDemote(FDFMatrix Lhs, float3 Rhs)
 {
-	float3 Translation = Lhs.PostTranslation + Rhs; 
+	float3 Translation = INVARIANT_ADD(Lhs.PostTranslation, Rhs);
 	float4x4 Result = MultiplyTranslation(Lhs.M, Translation);
 	return Result;
 }
