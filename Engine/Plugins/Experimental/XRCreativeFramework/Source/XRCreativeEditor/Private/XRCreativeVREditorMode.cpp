@@ -285,16 +285,6 @@ bool UXRCreativeVREditorMode::ValidateSettings()
 		bSettingsValid = false;
 	}
 
-	IConsoleManager& ConsoleMgr = IConsoleManager::Get();
-	if (IConsoleVariable* PropagateAlpha = ConsoleMgr.FindConsoleVariable(TEXT("r.PostProcessing.PropagateAlpha")))
-	{
-		if (PropagateAlpha->GetBool())
-		{
-			InvalidSettingNotification(LOCTEXT("InvalidCvarPropagateAlpha", "r.PostProcessing.PropagateAlpha must be disabled (and requires an engine restart)"));
-			bSettingsValid = false;
-		}
-	}
-
 	return bSettingsValid;
 }
 
