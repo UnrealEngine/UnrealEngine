@@ -191,6 +191,7 @@ void SSettingsEditorCheckoutNotice::Construct( const FArguments& InArgs )
 			[
 				SNew(SImage)
 				.Image(FAppStyle::Get().GetBrush("Icons.Lock"))
+				.ColorAndOpacity(FSlateColor::UseForeground())
 			]
 
 			// Locked notice
@@ -202,7 +203,6 @@ void SSettingsEditorCheckoutNotice::Construct( const FArguments& InArgs )
 				SNew(STextBlock)
 				.Text(this, &SSettingsEditorCheckoutNotice::HandleLockedStatusText)
 				.ColorAndOpacity(this, &SSettingsEditorCheckoutNotice::GetLockedStatusTextColor)
-								
 			]
 
 			// Check out button
@@ -240,6 +240,7 @@ void SSettingsEditorCheckoutNotice::Construct( const FArguments& InArgs )
 			[
 				SNew(SImage)
 				.Image(FAppStyle::Get().GetBrush("Icons.Unlock"))
+				.ColorAndOpacity(FSlateColor::UseForeground())
 			]
 
 			// Unlocked notice
@@ -308,7 +309,7 @@ EVisibility SSettingsEditorCheckoutNotice::HandleCheckOutButtonVisibility() cons
 		return EVisibility::Visible;
 	}
 
-	return EVisibility::Hidden;
+	return EVisibility::Collapsed;
 }
 
 FText SSettingsEditorCheckoutNotice::HandleLockedStatusText() const

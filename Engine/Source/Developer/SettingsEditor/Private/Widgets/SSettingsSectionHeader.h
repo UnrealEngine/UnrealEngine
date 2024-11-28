@@ -95,7 +95,9 @@ private:
 
 	EVisibility GetButtonRowVisibility() const;
 
-	EVisibility GetCategoryDescriptionVisibility() const;
+	EVisibility GetContentVisibility() const;
+
+	float GetDescriptionRowMinHeight() const;
 
 	void OnSettingsSelectionChanged();
 private:
