@@ -798,7 +798,7 @@ void FSkinWeightVertexBuffer::BeginReleaseResources()
 
 void FSkinWeightVertexBuffer::ReleaseResources()
 {
-	check(IsInRenderingThread());
+	check(IsInParallelRenderingThread());
 	LookupVertexBuffer.ReleaseResource();
 	DataVertexBuffer.ReleaseResource();
 }
