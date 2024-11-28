@@ -444,68 +444,81 @@ bool UNiagaraRendererProperties::BuildMaterialStaticParameterSet(const FNiagaraR
 	}
 
 	bool bModified = false;
+
+	auto SetMaterialStaticParameter =
+		[&](FName ParameterName, bool bParameterValue)
+		{
+			for (const FMaterialParameterInfo& ParameterInfo : AllStaticSwitchParameterInfos)
+			{
+				if (ParameterInfo.Name != ParameterName)
+				{
+					continue;
+				}
+
+				FStaticSwitchParameter* StaticParameter = StaticParameterSet.StaticSwitchParameters.FindByPredicate(
+					[ParameterInfo](const FStaticSwitchParameter& StaticParameter)
+					{
+						return StaticParameter.ParameterInfo == ParameterInfo;
+					}
+				);
+
+				if (StaticParameter == nullptr)
+				{
+					FGuid ParameterGuid;
+					bool bDefaultValue = false;
+					if (Material->GetStaticSwitchParameterDefaultValue(ParameterInfo, bDefaultValue, ParameterGuid))
+					{
+						if (bDefaultValue != bParameterValue)
+						{
+							StaticParameterSet.SetParameterValue(ParameterInfo, FMaterialParameterValue(bParameterValue), EMaterialSetParameterValueFlags::None);
+							bModified = true;
+						}
+					}
+				}
+				else
+				{
+					if (StaticParameter && StaticParameter->Value != bParameterValue)
+					{
+						StaticParameter->Value = bParameterValue;
+						bModified = true;
+					}
+				}
+			}
+		};
+
 	for (const FNiagaraRendererMaterialStaticBoolParameter& ParameterBinding : MaterialParameters.StaticBoolParameters)
 	{
-		NiagaraSystem->ForEachScript(
-			[&](UNiagaraScript* NiagaraScript)
-			{
-				for (const FNiagaraVariable& StaticVariable : NiagaraScript->GetVMExecutableData().StaticVariablesWritten)
+		if (ParameterBinding.StaticValue.IsSet())
+		{
+			SetMaterialStaticParameter(ParameterBinding.MaterialParameterName, ParameterBinding.StaticValue.GetValue());
+		}
+		else
+		{
+			NiagaraSystem->ForEachScript(
+				[&](UNiagaraScript* NiagaraScript)
 				{
-					if (StaticVariable.GetType() != FNiagaraTypeDefinition::GetBoolDef().ToStaticDef())
+					for (const FNiagaraVariable& StaticVariable : NiagaraScript->GetVMExecutableData().StaticVariablesWritten)
 					{
-						continue;
-					}
-
-					FNiagaraVariableBase ResolvedStaticVariable = StaticVariable;
-					if (NiagaraEmitter)
-					{
-						ResolvedStaticVariable.ReplaceRootNamespace(NiagaraEmitter->GetUniqueEmitterName(), FNiagaraConstants::EmitterNamespaceString);
-					}
-					if (ResolvedStaticVariable.GetName() != ParameterBinding.StaticVariableName)
-					{
-						continue;
-					}
-
-					for (const FMaterialParameterInfo& ParameterInfo : AllStaticSwitchParameterInfos)
-					{
-						if (ParameterInfo.Name != ParameterBinding.MaterialParameterName)
+						if (StaticVariable.GetType() != FNiagaraTypeDefinition::GetBoolDef().ToStaticDef())
 						{
 							continue;
 						}
 
-						FStaticSwitchParameter* StaticParameter = StaticParameterSet.StaticSwitchParameters.FindByPredicate(
-							[ParameterInfo](const FStaticSwitchParameter& StaticParameter)
-							{
-								return StaticParameter.ParameterInfo == ParameterInfo;
-							}
-						);
+						FNiagaraVariableBase ResolvedStaticVariable = StaticVariable;
+						if (NiagaraEmitter)
+						{
+							ResolvedStaticVariable.ReplaceRootNamespace(NiagaraEmitter->GetUniqueEmitterName(), FNiagaraConstants::EmitterNamespaceString);
+						}
+						if (ResolvedStaticVariable.GetName() != ParameterBinding.StaticVariableName)
+						{
+							continue;
+						}
 
-						const bool bNewValue = StaticVariable.GetValue<bool>();
-						if (StaticParameter == nullptr)
-						{
-							FGuid ParameterGuid;
-							bool bDefaultValue = false;
-							if (Material->GetStaticSwitchParameterDefaultValue(ParameterInfo, bDefaultValue, ParameterGuid))
-							{
-								if (bDefaultValue != bNewValue)
-								{
-									StaticParameterSet.SetParameterValue(ParameterInfo, FMaterialParameterValue(bNewValue), EMaterialSetParameterValueFlags::None);
-									bModified = true;
-								}
-							}
-						}
-						else
-						{
-							if (StaticParameter && StaticParameter->Value != bNewValue)
-							{
-								StaticParameter->Value = bNewValue;
-								bModified = true;
-							}
-						}
+						SetMaterialStaticParameter(ParameterBinding.MaterialParameterName, StaticVariable.GetValue<bool>());
 					}
 				}
-			}
-		);
+			);
+		}
 	}
 
 	return bModified;

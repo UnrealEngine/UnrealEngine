@@ -24,6 +24,7 @@
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Input/SEditableTextBox.h"
+#include "Widgets/Layout/SWidgetSwitcher.h"
 #include "Widgets/Text/STextBlock.h"
 
 #include "NiagaraConstants.h"
@@ -2389,31 +2390,51 @@ void FNiagaraRendererMaterialTextureParameterCustomization::GetMaterialParameter
 
 bool FNiagaraRendererMaterialStaticBoolParameterCustomization::CustomizeChildProperty(class IDetailChildrenBuilder& ChildBuilder, TSharedPtr<IPropertyHandle> PropertyHandle)
 {
-	if (PropertyHandle->GetProperty()->GetFName() == GET_MEMBER_NAME_CHECKED(FNiagaraRendererMaterialStaticBoolParameter, StaticVariableName))
+	if (PropertyHandle->GetProperty()->GetFName() != GET_MEMBER_NAME_CHECKED(FNiagaraRendererMaterialStaticBoolParameter, StaticVariableName))
 	{
-		ChildBuilder.AddCustomRow(PropertyHandle->GetPropertyDisplayName())
-		.NameWidget
+		return false;
+	}
+
+	StructPropertyHandle = PropertyHandle ? PropertyHandle->GetParentHandle() : nullptr;
+	FStructProperty* StructProperty = StructPropertyHandle ? CastField<FStructProperty>(StructPropertyHandle->GetProperty()) : nullptr;
+	if (StructProperty == nullptr || StructProperty->Struct != FNiagaraRendererMaterialStaticBoolParameter::StaticStruct())
+	{
+		StructPropertyHandle = nullptr;
+		return false;
+	}
+
+	ChildBuilder.AddCustomRow(PropertyHandle->GetPropertyDisplayName())
+	.NameWidget
+	[
+		PropertyHandle->CreatePropertyNameWidget()
+	]
+	.ValueWidget
+	[
+		SNew(SComboButton)
+		.OnGetMenuContent(this, &FNiagaraRendererMaterialStaticBoolParameterCustomization::OnGetStaticVariablelBindingNameMenuContent)
+		.ContentPadding(1)
+		.ButtonStyle(FAppStyle::Get(), "PropertyEditor.AssetComboStyle")
+		.ForegroundColor(FAppStyle::GetColor("PropertyEditor.AssetName.ColorAndOpacity"))
+		.ButtonContent()
 		[
-			PropertyHandle->CreatePropertyNameWidget()
-		]
-		.ValueWidget
-		[
-			SNew(SComboButton)
-			.OnGetMenuContent(this, &FNiagaraRendererMaterialStaticBoolParameterCustomization::OnGetStaticVariablelBindingNameMenuContent, PropertyHandle)
-			.ContentPadding(1)
-			.ButtonStyle(FAppStyle::Get(), "PropertyEditor.AssetComboStyle")
-			.ForegroundColor(FAppStyle::GetColor("PropertyEditor.AssetName.ColorAndOpacity"))
-			.ButtonContent()
+			SNew(SWidgetSwitcher)
+			.WidgetIndex(this, &FNiagaraRendererMaterialStaticBoolParameterCustomization::GetWidgetIndex)
+			+SWidgetSwitcher::Slot()
 			[
 				SNew(SNiagaraParameterName)
 				.ParameterName(this, &FNiagaraRendererMaterialParameterCustomization::GetBindingName, PropertyHandle)
 				.IsReadOnly(true)
 			]
-		];
+			+SWidgetSwitcher::Slot()
+			[
+				SNew(STextBlock)
+				.Font(IDetailLayoutBuilder::GetDetailFont())
+				.Text(this, &FNiagaraRendererMaterialStaticBoolParameterCustomization::GetCurrentConstantValue)
+			]
+		]
+	];
 
-		return true;
-	}
-	return false;
+	return true;
 }
 
 void FNiagaraRendererMaterialStaticBoolParameterCustomization::GetMaterialParameterInfos(UMaterialInterface* Material, TArray<FMaterialParameterInfo>& OutMaterialParameterInfos) const
@@ -2426,13 +2447,28 @@ void FNiagaraRendererMaterialStaticBoolParameterCustomization::GetMaterialParame
 	}
 }
 
-TSharedRef<SWidget> FNiagaraRendererMaterialStaticBoolParameterCustomization::OnGetStaticVariablelBindingNameMenuContent(TSharedPtr<IPropertyHandle> PropertyHandle) const
+TSharedRef<SWidget> FNiagaraRendererMaterialStaticBoolParameterCustomization::OnGetStaticVariablelBindingNameMenuContent() const
 {
 	FMenuBuilder MenuBuilder(true, NULL);
 
 	UNiagaraRendererProperties* RenderProperties = WeakRenderProperties.Get();
-	if (RenderProperties != nullptr && PropertyHandle.IsValid())
+
+	if (RenderProperties != nullptr && StructPropertyHandle.IsValid())
 	{
+		MenuBuilder.AddMenuEntry(
+			GetConstantText(true),
+			TAttribute<FText>(),
+			FSlateIcon(),
+			FUIAction(FExecuteAction::CreateSP(this, &FNiagaraRendererMaterialStaticBoolParameterCustomization::SetValue, true))
+		);
+		MenuBuilder.AddMenuEntry(
+			GetConstantText(false),
+			TAttribute<FText>(),
+			FSlateIcon(),
+			FUIAction(FExecuteAction::CreateSP(this, &FNiagaraRendererMaterialStaticBoolParameterCustomization::SetValue, false))
+		);
+		MenuBuilder.AddSeparator();
+
 		const FVersionedNiagaraEmitter NiagaraEmitter = RenderProperties->GetOuterEmitter();
 		const FNiagaraTypeDefinition StaticBoolDef = FNiagaraTypeDefinition::GetBoolDef().ToStaticDef();
 		FNiagaraAliasContext AliasContext;
@@ -2459,18 +2495,12 @@ TSharedRef<SWidget> FNiagaraRendererMaterialStaticBoolParameterCustomization::On
 						continue;
 					}
 
+
 					MenuBuilder.AddMenuEntry(
-						FText::FromName(ResolvedVariable.GetName()),
-						TAttribute<FText>(),
-						FSlateIcon(),
-						FUIAction(
-							FExecuteAction::CreateLambda(
-								[ValidBinding= ResolvedVariable.GetName(), PropertyHandle]()
-								{
-									PropertyHandle->SetValue(ValidBinding);
-								}
-							)
-						)
+						FUIAction(FExecuteAction::CreateSP(this, &FNiagaraRendererMaterialStaticBoolParameterCustomization::SetValue, ResolvedVariable.GetName())),
+						SNew(SNiagaraParameterName)
+						.ParameterName(ResolvedVariable.GetName())
+						.IsReadOnly(true)
 					);
 				}
 			};
@@ -2492,6 +2522,75 @@ TSharedRef<SWidget> FNiagaraRendererMaterialStaticBoolParameterCustomization::On
 	return MenuBuilder.MakeWidget();
 }
 
+FNiagaraRendererMaterialStaticBoolParameter* FNiagaraRendererMaterialStaticBoolParameterCustomization::ResolveParameterStruct() const
+{
+	if (UNiagaraRendererProperties* RenderProperties = WeakRenderProperties.Get())
+	{
+		return StructPropertyHandle.IsValid() ? reinterpret_cast<FNiagaraRendererMaterialStaticBoolParameter*>(StructPropertyHandle->GetValueBaseAddress(reinterpret_cast<uint8*>(RenderProperties))) : nullptr;
+	}
+	return nullptr;
+}
+
+int32 FNiagaraRendererMaterialStaticBoolParameterCustomization::GetWidgetIndex() const
+{
+	if (FNiagaraRendererMaterialStaticBoolParameter* Parameter = ResolveParameterStruct())
+	{
+		return Parameter->StaticValue.IsSet() ? 1 : 0;
+	}
+	return 0;
+}
+
+void FNiagaraRendererMaterialStaticBoolParameterCustomization::SetValue(FName ParameterName) const
+{
+	if (UNiagaraRendererProperties* RenderProperties = WeakRenderProperties.Get())
+	{
+		FScopedTransaction Transaction(LOCTEXT("EditStaticBoolBinding", "Edit Static Bool Binding"));
+		RenderProperties->Modify();
+
+		StructPropertyHandle->NotifyPreChange();
+
+		FNiagaraRendererMaterialStaticBoolParameter* Parameter = ResolveParameterStruct();
+		Parameter->StaticVariableName = ParameterName;
+		Parameter->StaticValue.Reset();
+
+		StructPropertyHandle->NotifyPostChange(EPropertyChangeType::ValueSet);
+		StructPropertyHandle->NotifyFinishedChangingProperties();
+	}
+}
+
+void FNiagaraRendererMaterialStaticBoolParameterCustomization::SetValue(bool Value) const
+{
+	if (UNiagaraRendererProperties* RenderProperties = WeakRenderProperties.Get())
+	{
+		FScopedTransaction Transaction(LOCTEXT("EditStaticBoolBinding", "Edit Static Bool Binding"));
+		RenderProperties->Modify();
+
+		StructPropertyHandle->NotifyPreChange();
+
+		FNiagaraRendererMaterialStaticBoolParameter* Parameter = ResolveParameterStruct();
+		Parameter->StaticVariableName = NAME_None;
+		Parameter->StaticValue = Value;
+
+		StructPropertyHandle->NotifyPostChange(EPropertyChangeType::ValueSet);
+		StructPropertyHandle->NotifyFinishedChangingProperties();
+	}
+}
+
+
+FText FNiagaraRendererMaterialStaticBoolParameterCustomization::GetCurrentConstantValue() const
+{
+	bool bValue = false;
+	if (FNiagaraRendererMaterialStaticBoolParameter* Parameter = ResolveParameterStruct())
+	{
+		bValue = Parameter->StaticValue.Get(false);
+	}
+	return GetConstantText(bValue);
+}
+
+FText FNiagaraRendererMaterialStaticBoolParameterCustomization::GetConstantText(bool bValue) const
+{
+	return bValue ? LOCTEXT("ConstantTrue", "Constant: True") : LOCTEXT("ConstantFalse", "Constant: False");
+}
 
 //////////////////////////////////////////////////////////////////////////
 

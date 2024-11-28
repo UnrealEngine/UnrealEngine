@@ -234,6 +234,9 @@ struct FNiagaraRendererMaterialStaticBoolParameter
 
 	UPROPERTY(EditAnywhere, Category = "Material")
 	FName StaticVariableName;
+
+	UPROPERTY()
+	TOptional<bool> StaticValue;
 };
 
 

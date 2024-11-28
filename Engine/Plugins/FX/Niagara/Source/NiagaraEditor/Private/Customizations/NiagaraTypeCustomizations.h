@@ -443,7 +443,20 @@ public:
 
 	virtual bool CustomizeChildProperty(class IDetailChildrenBuilder& ChildBuilder, TSharedPtr<IPropertyHandle> PropertyHandle) override;
 	virtual void GetMaterialParameterInfos(UMaterialInterface* Material, TArray<FMaterialParameterInfo>& OutMaterialParameterInfos) const override;
-	TSharedRef<SWidget> OnGetStaticVariablelBindingNameMenuContent(TSharedPtr<IPropertyHandle> PropertyHandle) const;
+	TSharedRef<SWidget> OnGetStaticVariablelBindingNameMenuContent() const;
+
+private:
+	struct FNiagaraRendererMaterialStaticBoolParameter* ResolveParameterStruct() const;
+
+	int32 GetWidgetIndex() const;
+
+	void SetValue(FName ParameterName) const;
+	void SetValue(bool Value) const;
+
+	FText GetCurrentConstantValue() const;
+	FText GetConstantText(bool bValue) const;
+
+	TSharedPtr<IPropertyHandle> StructPropertyHandle;
 };
 
 //** Properties customization for FNiagaraVariables. */
