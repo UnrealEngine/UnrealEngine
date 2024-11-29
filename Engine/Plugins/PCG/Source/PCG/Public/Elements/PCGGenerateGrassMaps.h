@@ -5,6 +5,8 @@
 #include "PCGContext.h"
 #include "PCGSettings.h"
 
+#include "RendererInterface.h"
+
 #include "PCGGenerateGrassMaps.generated.h"
 
 class UPCGTextureData;
