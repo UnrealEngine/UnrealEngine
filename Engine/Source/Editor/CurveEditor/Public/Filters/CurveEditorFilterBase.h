@@ -9,6 +9,9 @@
 #include "CurveEditorFilterBase.generated.h"
 
 class FCurveEditor;
+class FText;
+struct FSlateIcon;
+template <typename T> class TSubclassOf;
 
 /**
 * An abstract base class for Curve Editor Filtering. If you inherit from this class your class will automatically
@@ -26,6 +29,16 @@ class CURVEEDITOR_API UCurveEditorFilterBase : public UObject
 	GENERATED_BODY()
 
 public:
+
+	/** @return The value of the UCLASS(meta = (CurveEditorLabel = "value")) */
+	static FText GetLabel(const TSubclassOf<UCurveEditorFilterBase>& InClass);
+	/** @return The value of the UCLASS(meta = (CurveEditorDescription = "value")) */
+	static FText GetDescription(const TSubclassOf<UCurveEditorFilterBase>& InClass);
+	/**
+	 * @return The icon associated with this class. Icons can be overriden in editor styles (e.g. FStarshipEditorStyle) with "ClassIcon.ClassName".
+	 * @see FSlateIconFinder::FindIconForClass
+	 */
+	static FSlateIcon GetIcon(const TSubclassOf<UCurveEditorFilterBase>& InClass);
 
 	/**
 	 * Initialize this filter and any parameters it depends on

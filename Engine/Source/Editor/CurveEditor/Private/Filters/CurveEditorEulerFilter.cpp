@@ -2,6 +2,7 @@
 
 #include "Filters/CurveEditorEulerFilter.h"
 
+#include "Algo/AnyOf.h"
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "Containers/UnrealString.h"
@@ -87,4 +88,17 @@ void UCurveEditorEulerFilter::ApplyFilter_Impl(TSharedRef<FCurveEditor> InCurveE
 		}
 	}
 	OutKeysToSelect = InKeysToOperateOn;
+}
+
+bool UCurveEditorEulerFilter::CanApplyFilter_Impl(TSharedRef<FCurveEditor> InCurveEditor)
+{
+	const TMap<FCurveModelID, FKeyHandleSet>& Selection = InCurveEditor->GetSelection().GetAll();
+	const bool bHasRotationCurves = !Selection.IsEmpty()
+		&& Algo::AnyOf(InCurveEditor->GetSelection().GetAll(),
+		[&InCurveEditor](const TPair<FCurveModelID, FKeyHandleSet>& Pair)
+		{
+			const FCurveModel* Curve = InCurveEditor->FindCurve(Pair.Key);
+			return Curve && Curve->GetIntentionName().Contains("Rotation");
+		});
+	return bHasRotationCurves;
 }

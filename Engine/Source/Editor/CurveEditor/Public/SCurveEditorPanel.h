@@ -12,6 +12,7 @@
 #include "WidgetFocusUtils.h"
 #include "Curves/RealCurve.h"
 #include "Curves/RichCurve.h"
+#include "Filters/PromotedFilterCommandBinder.h"
 #include "HAL/Platform.h"
 #include "Input/Reply.h"
 #include "Internationalization/Text.h"
@@ -47,6 +48,7 @@ struct FCurveEditorDelayedDrag;
 struct FCurveEditorEditObjectContainer;
 struct FCurveEditorToolID;
 struct FKeyEvent;
+namespace UE::CurveEditor { class FPromotedFilterContainer; }
 
 /**
  * Curve editor widget that reflects the state of an FCurveEditor
@@ -355,6 +357,9 @@ private:
 
 	/** Command list for widget specific command bindings */
 	TSharedPtr<FUICommandList> CommandList;
+
+	/** Binds commands from FPromotedFilterContainer so the filters surfaced from SCurveEditorFilterPanel show up in the toolbar. */
+	TUniquePtr<UE::CurveEditor::FPromotedFilterCommandBinder> ToolbarPromotedFilterBinder;
 
 	/** Cached serial number from the curve editor selection. Used to update edit UIs when the selection changes. */
 	uint32 CachedSelectionSerialNumber;

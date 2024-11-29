@@ -10,6 +10,7 @@
 #include "CurveEditorTypes.h"
 #include "CurveModel.h"
 #include "Delegates/Delegate.h"
+#include "Filters/PromotedFilterContainer.h"
 #include "Framework/Commands/GenericCommands.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "HAL/Platform.h"
@@ -133,6 +134,7 @@ void FCurveEditorContextMenu::BuildMenu(FMenuBuilder& MenuBuilder, TSharedRef<FC
 
 			// Filters
 			MenuBuilder.AddMenuEntry(FCurveEditorCommands::Get().OpenUserImplementableFilterWindow);
+			CurveEditor->GetToolbarPromotedFilters()->AppendToBuilder(MenuBuilder);
 			
 			// View
 			MenuBuilder.AddMenuEntry(FCurveEditorCommands::Get().ZoomToFit);
@@ -207,6 +209,7 @@ void FCurveEditorContextMenu::BuildMenu(FMenuBuilder& MenuBuilder, TSharedRef<FC
 
 				// Filters
 				MenuBuilder.AddMenuEntry(FCurveEditorCommands::Get().OpenUserImplementableFilterWindow);
+				CurveEditor->GetToolbarPromotedFilters()->AppendToBuilder(MenuBuilder);
 
 				// View
 				MenuBuilder.AddMenuEntry(FCurveEditorCommands::Get().ZoomToFit);
@@ -239,6 +242,7 @@ void FCurveEditorContextMenu::BuildMenu(FMenuBuilder& MenuBuilder, TSharedRef<FC
 
 				// Filters
 				MenuBuilder.AddMenuEntry(FCurveEditorCommands::Get().OpenUserImplementableFilterWindow);
+				CurveEditor->GetToolbarPromotedFilters()->AppendToBuilder(MenuBuilder);
 				
 				// View
 				MenuBuilder.AddMenuEntry(FCurveEditorCommands::Get().ZoomToFit);

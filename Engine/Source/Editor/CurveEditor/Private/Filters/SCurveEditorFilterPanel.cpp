@@ -12,6 +12,7 @@
 #include "Delegates/Delegate.h"
 #include "DetailsViewArgs.h"
 #include "Filters/CurveEditorFilterBase.h"
+#include "Filters/FilterUtils.h"
 #include "Framework/Application/SlateApplication.h"
 #include "HAL/Platform.h"
 #include "HAL/PlatformCrt.h"
@@ -162,22 +163,14 @@ FReply SCurveEditorFilterPanel::OnApplyClicked()
 	TSharedPtr<FCurveEditor> CurveEditor = WeakCurveEditor.Pin();
 	if (CurveEditor && DetailsView->GetSelectedObjects().Num() > 0)
 	{
-		const TMap<FCurveModelID, FKeyHandleSet>& SelectedKeys = CurveEditor->GetSelection().GetAll();
+		const FText TransactionText = FText::Format(
+			NSLOCTEXT("CurveEditorFilterApply", "Filter Curves", "Filtered {0}|plural(one=Curve, other=Curves)"),
+			CurveEditor->GetSelection().Count()
+			);
+		const FScopedTransaction Transaction(TransactionText);
 		
-		FText TransactionText = FText::Format(NSLOCTEXT("CurveEditorFilterApply", "Filter Curves", "Filtered {0}|plural(one=Curve, other=Curves)"), CurveEditor->GetSelection().Count());
-		FScopedTransaction Transaction(TransactionText);
-
 		UCurveEditorFilterBase* Filter = Cast<UCurveEditorFilterBase>(DetailsView->GetSelectedObjects()[0]);
-		TMap<FCurveModelID, FKeyHandleSet> OutKeysToSelect;
-		Filter->ApplyFilter(CurveEditor.ToSharedRef(), SelectedKeys, OutKeysToSelect);
-
-		// Clear their selection and then set it to the keys the filter thinks you should have selected.
-		CurveEditor->GetSelection().Clear();
-
-		for (const TTuple<FCurveModelID, FKeyHandleSet>& OutSet : OutKeysToSelect)
-		{
-			CurveEditor->GetSelection().Add(OutSet.Key, ECurvePointType::Key, OutSet.Value.AsArray());
-		}
+		UE::CurveEditor::FilterUtils::ApplyFilter(CurveEditor.ToSharedRef(), *Filter);
 	}
 
 	return FReply::Handled();

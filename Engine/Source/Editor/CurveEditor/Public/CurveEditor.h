@@ -584,6 +584,9 @@ public:
 	 */
 	void BindCommands();
 
+	/** @return The object managing which filters are promoted to the toolbar for quick access. */
+	TSharedPtr<UE::CurveEditor::FPromotedFilterContainer> GetToolbarPromotedFilters() const;
+
 public:
 
 	/** Suspend or resume broadcast of curve array changing  */

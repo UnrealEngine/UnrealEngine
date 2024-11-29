@@ -7,6 +7,7 @@
 #include "Containers/ArrayView.h"
 #include "CurveEditorTypes.h"
 
+
 class FCurveEditor;
 class SCurveEditorView;
 class ICurveEditorExtension;
@@ -14,6 +15,7 @@ class ICurveEditorToolExtension;
 class ITimeSliderController;
 class FExtender;
 class FUICommandList;
+namespace UE::CurveEditor { class FPromotedFilterContainer; }
 
 /** A delegate which will create an extension for the Curve Editor. Used for adding new buttons and functionality to the editor as a whole. */
 DECLARE_DELEGATE_RetVal_OneParam(TSharedRef<ICurveEditorExtension>, FOnCreateCurveEditorExtension, TWeakPtr<FCurveEditor>);
@@ -39,6 +41,16 @@ struct FCurveEditorInitParams
 class ICurveEditorModule : public IModuleInterface
 {
 public:
+
+	static ICurveEditorModule& Get()
+	{
+		return FModuleManager::Get().GetModuleChecked<ICurveEditorModule>("CurveEditor");
+	}
+	static bool IsAvailable()
+	{
+		return FModuleManager::Get().IsModuleLoaded("CurveEditor");
+	}
+	
 	DECLARE_DELEGATE_RetVal_OneParam(TSharedRef<FExtender>, FCurveEditorMenuExtender, const TSharedRef<FUICommandList>);
 	virtual ~ICurveEditorModule() {}
 
@@ -68,4 +80,9 @@ public:
 	
 	virtual TArrayView<const FOnCreateCurveEditorExtension> GetEditorExtensions() const = 0;
 	virtual TArrayView<const FOnCreateCurveEditorToolExtension> GetToolExtensions() const = 0;
+
+	/**
+	 * @return The global setting of which filters should be promoted to the toolbar in the curve editor.
+	 */
+	virtual TSharedPtr<UE::CurveEditor::FPromotedFilterContainer> GetGlobalToolbarPromotedFilters() const = 0;
 };

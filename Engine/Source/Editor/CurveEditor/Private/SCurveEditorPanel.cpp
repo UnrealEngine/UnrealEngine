@@ -17,6 +17,7 @@
 #include "Curves/KeyHandle.h"
 #include "Delegates/Delegate.h"
 #include "Editor.h"
+#include "Filters/FilterUtils.h"
 #include "Filters/CurveEditorBakeFilter.h"
 #include "Filters/CurveEditorReduceFilter.h"
 #include "Filters/SCurveEditorFilterPanel.h"
@@ -62,6 +63,8 @@
 #include "SGridLineSpacingList.h"
 #include "ScopedTransaction.h"
 #include "SlotBase.h"
+#include "Filters/CurveEditorEulerFilter.h"
+#include "Filters/PromotedFilterContainer.h"
 #include "Styling/AppStyle.h"
 #include "Styling/CoreStyle.h"
 #include "Styling/ISlateStyle.h"
@@ -156,6 +159,10 @@ void SCurveEditorPanel::Construct(const FArguments& InArgs, TSharedRef<FCurveEdi
 
 	CommandList = MakeShared<FUICommandList>();
 	CommandList->Append(InCurveEditor->GetCommands().ToSharedRef());
+	
+	ToolbarPromotedFilterBinder = MakeUnique<UE::CurveEditor::FPromotedFilterCommandBinder>(
+		GetCurveEditor()->GetToolbarPromotedFilters().ToSharedRef(), CommandList.ToSharedRef(), CurveEditor.ToSharedRef()
+		);
 
 	BindCommands();
 
@@ -462,7 +469,7 @@ void SCurveEditorPanel::BindCommands()
 
 	// User Implementable Filter  just defaults to Bake since we know it exists...
 	CommandList->MapAction(FCurveEditorCommands::Get().OpenUserImplementableFilterWindow, FExecuteAction::CreateSP(this, &SCurveEditorPanel::ShowCurveFilterUI, TSubclassOf<UCurveEditorFilterBase>(UCurveEditorBakeFilter::StaticClass())));
-
+	
 	// Axis Snapping
 	{
 		FUIAction SetSnappingNoneAction(FExecuteAction::CreateSP(this, &SCurveEditorPanel::SetAxisSnapping, ECurveEditorSnapAxis::CESA_None));
@@ -1198,7 +1205,12 @@ TSharedPtr<FExtender> SCurveEditorPanel::GetToolbarExtender()
 
 	struct Local
 	{
-		static void FillToolbar(FToolBarBuilder& ToolBarBuilder, TSharedRef<SCurveKeyDetailPanel> InKeyDetailsPanel, TSharedRef<SCurveEditorPanel> InEditorPanel)
+		static void FillToolbar(
+			FToolBarBuilder& ToolBarBuilder,
+			TSharedRef<SCurveKeyDetailPanel> InKeyDetailsPanel,
+			TSharedRef<SCurveEditorPanel> InEditorPanel,
+			TSharedRef<UE::CurveEditor::FPromotedFilterContainer> InToolbarPromotedFilters
+			)
 		{
 			ToolBarBuilder.BeginSection("View");
 			ToolBarBuilder.BeginStyleOverride("CurveEditorToolbar");
@@ -1371,6 +1383,7 @@ TSharedPtr<FExtender> SCurveEditorPanel::GetToolbarExtender()
 				ToolBarBuilder.AddToolBarButton(FCurveEditorCommands::Get().FlattenTangents);
 				ToolBarBuilder.AddToolBarButton(FCurveEditorCommands::Get().StraightenTangents);
 				ToolBarBuilder.AddToolBarButton(FCurveEditorCommands::Get().OpenUserImplementableFilterWindow);
+				InToolbarPromotedFilters->AppendToBuilder(ToolBarBuilder);
 			}
 			ToolBarBuilder.EndSection();
 			ToolBarBuilder.EndStyleOverride();
@@ -1382,7 +1395,9 @@ TSharedPtr<FExtender> SCurveEditorPanel::GetToolbarExtender()
 		"Asset",
 		EExtensionHook::After,
 		GetCommands(),
-		FToolBarExtensionDelegate::CreateStatic(&Local::FillToolbar, KeyDetailsView.ToSharedRef(), SharedThis(this))
+		FToolBarExtensionDelegate::CreateStatic(
+			&Local::FillToolbar, KeyDetailsView.ToSharedRef(), SharedThis(this), GetCurveEditor()->GetToolbarPromotedFilters().ToSharedRef()
+			)
 	);
 
 	return Extender;

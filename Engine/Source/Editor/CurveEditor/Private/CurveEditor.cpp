@@ -557,6 +557,15 @@ void FCurveEditor::BindCommands()
 	}
 }
 
+TSharedPtr<UE::CurveEditor::FPromotedFilterContainer> FCurveEditor::GetToolbarPromotedFilters() const
+{
+	TSharedPtr<UE::CurveEditor::FPromotedFilterContainer> Result = ICurveEditorModule::Get().GetGlobalToolbarPromotedFilters();
+	checkf(Result, TEXT("Should be valid for the lifetime of the module"));
+
+	// In the future, we could extend FCurveEditor to have its own override for the globally promoted filters.
+	return Result;
+}
+
 FCurveSnapMetrics FCurveEditor::GetCurveSnapMetrics(FCurveModelID CurveModel) const
 {
 	FCurveSnapMetrics CurveMetrics;
