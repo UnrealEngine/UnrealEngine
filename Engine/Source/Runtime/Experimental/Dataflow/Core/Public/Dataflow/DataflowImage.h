@@ -21,6 +21,15 @@ enum class EDataflowImageResolution : int32
 	Resolution8192 = 8192 UMETA(DisplayName = "8192 x 8192")
 };
 
+UENUM()
+enum class EDataflowImageChannel : int32
+{
+	Red = 0 UMETA(DisplayName = "Red Channel"),
+	Green = 1 UMETA(DisplayName = "Green Channel"),
+	Blue = 2 UMETA(DisplayName = "Blue Channel"),
+	Alpha = 3 UMETA(DisplayName = "Alpha Channel"),
+};
+
 /** 
 * Represents image for dataflow
 * type is constrained to Float32 with 1 or 4 channels
@@ -37,10 +46,22 @@ struct FDataflowImage
 	DATAFLOWCORE_API const FImage& GetImage() const;
 
 	/** Create a single channel float format image */
+	DATAFLOWCORE_API void CreateR32F(EDataflowImageResolution Resolution);
+
+	/** Create a single channel float format image */
 	DATAFLOWCORE_API void CreateR32F(int32 Width, int32 Height);
 
 	/** Create a four channels float format image */
+	DATAFLOWCORE_API void CreateRGBA32F(EDataflowImageResolution Resolution);
+
+	/** Create a four channels float format image */
 	DATAFLOWCORE_API void CreateRGBA32F(int32 Width, int32 Height);
+
+	/** Create a four channels float format image filled with a specific color */
+	DATAFLOWCORE_API void CreateFromColor(EDataflowImageResolution Resolution, FLinearColor Color);
+
+	/** Create a four channels float format image filled with a specific color */
+	DATAFLOWCORE_API void CreateFromColor(int32 Width, int32 Height, FLinearColor Color);
 
 	/**
 	* Copy RGBA32F pixels to the image
@@ -56,6 +77,19 @@ struct FDataflowImage
 	DATAFLOWCORE_API void ConvertToRGBA32F();
 
 	DATAFLOWCORE_API bool Serialize(FArchive& Ar);
+
+	/**
+	* Get a specific color channel and copy it to an image
+	* Warning : the outImage will be resized to the size of the current image and any previously store data will be lost 
+	*/
+	DATAFLOWCORE_API void ReadChannel(EDataflowImageChannel Channel, FDataflowImage& OutImage) const;
+
+	/**
+	* write to a sepcific channel from an existing image
+	* if the source image is not the same size it will be resized to adapt the size of the current image
+	* if the source image is not a greyscale image it will be converted to greyscale before copy the data to the channel
+	*/
+	DATAFLOWCORE_API void WriteChannel(EDataflowImageChannel Channel, const FDataflowImage& SrcImage);
 
 private:
 	FImage Image;

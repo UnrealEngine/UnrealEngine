@@ -17,14 +17,39 @@ const FImage& FDataflowImage::GetImage() const
 	return Image;
 }
 
+void FDataflowImage::CreateR32F(EDataflowImageResolution Resolution)
+{
+	CreateR32F((int32)Resolution, (int32)Resolution);
+}
+
 void FDataflowImage::CreateR32F(int32 Width, int32 Height)
 {
 	Image.Init(Width, Height, ERawImageFormat::R32F, EGammaSpace::Linear);
 }
 
+void FDataflowImage::CreateRGBA32F(EDataflowImageResolution Resolution)
+{
+	CreateRGBA32F((int32)Resolution, (int32)Resolution);
+}
+
 void FDataflowImage::CreateRGBA32F(int32 Width, int32 Height)
 {
 	Image.Init(Width, Height, ERawImageFormat::RGBA32F, EGammaSpace::Linear);
+}
+
+void FDataflowImage::CreateFromColor(EDataflowImageResolution Resolution, FLinearColor Color)
+{
+	CreateFromColor((int32)Resolution, (int32)Resolution, Color);
+}
+
+void FDataflowImage::CreateFromColor(int32 Width, int32 Height, FLinearColor Color)
+{
+	CreateRGBA32F(Width, Height);
+
+	TArray<FLinearColor> FillData;
+	FillData.Init(Color, Width * Height);
+	const FImageView SourceImage(FillData.GetData(), Width, Height);
+	FImageCore::CopyImage(SourceImage, Image);
 }
 
 bool FDataflowImage::CopyRGBAPixels(TArrayView64<FVector4f> Pixels)
@@ -45,6 +70,98 @@ bool FDataflowImage::CopyRGBAPixels(TArrayView64<FVector4f> Pixels)
 void FDataflowImage::ConvertToRGBA32F()
 {
 	Image.ChangeFormat(ERawImageFormat::RGBA32F, EGammaSpace::Linear);
+}
+
+void FDataflowImage::ReadChannel(EDataflowImageChannel Channel, FDataflowImage& OutImage) const
+{
+	if (Image.Format == ERawImageFormat::R32F)
+	{
+		OutImage.CreateR32F(GetWidth(), GetHeight());
+		// single channel image, all channels get the same data 
+		FImageCore::CopyImage(this->Image, OutImage.Image);
+	}
+	else if (Image.Format == ERawImageFormat::RGBA32F)
+	{
+		OutImage.CreateR32F(GetWidth(), GetHeight());
+		TArrayView64<float> DstPixels = OutImage.Image.AsR32F();
+
+		const TArrayView64<const FLinearColor> SrcPixels = Image.AsRGBA32F();
+		for (int32 Pixel = 0; Pixel < SrcPixels.Num(); ++Pixel)
+		{
+			const FLinearColor& SrcColor = SrcPixels[Pixel];
+			DstPixels[Pixel] = SrcColor.Component((int32)Channel);
+		}
+	}
+	else 
+	{
+		// unsupported format - image is likely not initialized likely fill with black  
+		OutImage.CreateFromColor(GetWidth(), GetHeight(), FLinearColor::Black);
+	}
+}
+
+void FDataflowImage::WriteChannel(EDataflowImageChannel Channel, const FDataflowImage& SrcImage)
+{
+	FImageView SrcImageView = SrcImage.Image;
+
+	FImage ResizedSrcImage;
+	if (SrcImageView.GetWidth() != GetWidth() && SrcImageView.GetHeight() != GetHeight())
+	{
+		// resize source image into ResizedSrcImage
+		ResizedSrcImage.Init(GetWidth(), GetHeight(), SrcImageView.Format, EGammaSpace::Linear);
+		FImageCore::ResizeImage(SrcImageView, ResizedSrcImage);
+		SrcImageView = ResizedSrcImage;
+	}
+
+	FImage SingleChannelSrcImage;
+	if (SrcImageView.Format != ERawImageFormat::R32F)
+	{
+		SingleChannelSrcImage.Init(GetWidth(), GetHeight(), ERawImageFormat::R32F, EGammaSpace::Linear);
+		if (SrcImageView.Format == ERawImageFormat::RGBA32F)
+		{
+			// convert the image grayscale and single channel
+			TArrayView64<float> DstPixels = SingleChannelSrcImage.AsR32F();
+
+			const TArrayView64<const FLinearColor> SrcPixels = SrcImageView.AsRGBA32F();
+			for (int32 Pixel = 0; Pixel < SrcPixels.Num(); ++Pixel)
+			{
+				const FLinearColor& SrcColor = SrcPixels[Pixel];
+				const float Value = SrcColor.LinearRGBToHSV().B; // blue store the value of the color 
+				DstPixels[Pixel] = Value;
+			}
+		}
+		else
+		{
+			// all zero texture
+			SingleChannelSrcImage.RawData.Init(0, SingleChannelSrcImage.RawData.Num());
+		}
+		SrcImageView = SingleChannelSrcImage;
+	}
+
+	ensure(SrcImageView.GetWidth() == GetWidth());
+	ensure(SrcImageView.GetHeight() == GetHeight());
+	ensure(SrcImageView.Format == ERawImageFormat::R32F);
+
+	// finally write to the channel
+	if (Image.Format == ERawImageFormat::R32F)
+	{
+		FImageCore::CopyImage(SrcImageView, Image);
+	}
+	else if (Image.Format == ERawImageFormat::RGBA32F)
+	{
+		const TArrayView64<const float> SrcPixels = SrcImageView.AsR32F();
+
+		TArrayView64<FLinearColor> DstPixels = Image.AsRGBA32F();
+		for (int32 Pixel = 0; Pixel < DstPixels.Num(); ++Pixel)
+		{
+			const float& SrcValue = SrcPixels[Pixel];
+			DstPixels[Pixel].Component((int32)Channel) = SrcValue;
+		}
+	}
+	else
+	{
+		// trying to write a channel to an probably non initialize image
+		ensure(false);
+	}
 }
 
 bool FDataflowImage::Serialize(FArchive& Ar)

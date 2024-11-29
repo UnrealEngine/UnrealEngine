@@ -4,6 +4,7 @@
 
 #include "Dataflow/DataflowNode.h"
 #include "Dataflow/DataflowCoreNodes.h"
+#include "Dataflow/DataflowImageNodes.h"
 #include "Dataflow/DataflowMathNodes.h"
 #include "Dataflow/DataflowVectorNodes.h"
 #include "Misc/MessageDialog.h"
@@ -19,7 +20,8 @@ namespace UE::Dataflow
 	{
 		RegisterCoreNodes();
 		RegisterDataflowMathNodes();
-		RegisterDataflowVectorNodes();
+		RegisterDataflowImageNodes();
+		UE::Dataflow::RegisterAnyTypes();
 		UE::Dataflow::RegisterAnyTypes();
 	}
 
