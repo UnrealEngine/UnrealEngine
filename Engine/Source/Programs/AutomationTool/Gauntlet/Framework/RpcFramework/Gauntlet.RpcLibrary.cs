@@ -339,8 +339,17 @@ namespace Gauntlet
 			return true;
 		}
 
+		/// <summary>
+		/// Works with core editor and UEFN
+		/// </summary>
+		/// <returns>Is edit quit successfully</returns>
 		public static bool QuitEditor(RpcTarget InTarget)
 		{
+			if (!InTarget.TargetType.IsEditor())
+			{
+				throw new TestException("QuitEditor failed! The target is not an editor. 'QuitEditor' can only be executed in an editor context.");
+			}
+
 			try
 			{
 				ValidateTarget(InTarget);
@@ -353,7 +362,7 @@ namespace Gauntlet
 
 				FortBaseRpcHttpResponse ResponseObject = GetResponseAsObject<FortBaseRpcHttpResponse>(Response);
 
-				if (ResponseObject.WasSuccessful == false)
+				if (!ResponseObject.WasSuccessful)
 				{
 					if (!string.IsNullOrEmpty(ResponseObject.Message))
 					{
