@@ -559,8 +559,9 @@ namespace UE::Tasks
 					{	// the first completed task
 						Event.Trigger();
 					}
-					else if (UNLIKELY(PrevRefCount == 1))
-					{	// the last competed task
+
+					if (UNLIKELY(PrevRefCount == 1))
+					{	// the last completed task
 						delete SharedData;
 					}
 				},
