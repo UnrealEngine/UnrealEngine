@@ -259,13 +259,12 @@ void FRigVMDrawInterface::DrawArc(const FTransform& WorldOffset, const FTransfor
 	V = Rotation.RotateVector(V);
 	Instruction.Positions.Add(V);
 	float StepAngle = (MaximumAngle - MinimumAngle) / float(Count);
-	if (FMath::Abs<float>(MaximumAngle - MinimumAngle) >= PI * 2.f - SMALL_NUMBER)
+	if (FMath::Abs<float>(MaximumAngle - MinimumAngle) >= TWO_PI)
 	{
-		StepAngle = (PI * 2.f) / float(Count);
-		Count++;
+		StepAngle = TWO_PI / float(Count);
 	}
 	Rotation = FQuat(FVector(0.f, 0.f, 1.f), StepAngle);
-	for(int32 Index=1;Index<Count;Index++)
+	for(int32 Index=0;Index<Count;Index++)
 	{
 		V = Rotation.RotateVector(V);
 		Instruction.Positions.Add(V);
@@ -280,7 +279,53 @@ void FRigVMDrawInterface::DrawCircle(const FTransform& WorldOffset, const FTrans
 	DrawArc(WorldOffset, Transform, Radius, 0, TWO_PI, Color, Thickness, Detail);
 }
 
-void FRigVMDrawInterface::DrawCone(const FTransform& WorldOffset, const FTransform& ConeOffset, float Angle1, float Angle2, uint32 NumSides, bool bDrawSideLines, const FLinearColor& SideLineColor, FMaterialRenderProxy* const MaterialRenderProxy)
+void FRigVMDrawInterface::DrawSphere(const FTransform& WorldOffset, const FTransform& Transform, float Radius, 
+	const FLinearColor& Color, float Thickness, int32 Detail)
+{
+	// Circles are drawn in the XY plane
+	FTransform R1(FQuat(FVector(1.f, 0.f, 0.f), HALF_PI));
+	FTransform R2(FQuat(FVector(0.f, 1.f, 0.f), HALF_PI));
+	DrawCircle(WorldOffset, Transform, Radius, Color, Thickness, Detail);
+	DrawCircle(WorldOffset, R1 * Transform, Radius, Color, Thickness, Detail);
+	DrawCircle(WorldOffset, R2 * Transform, Radius, Color, Thickness, Detail);
+}
+
+void FRigVMDrawInterface::DrawHemisphere(const FTransform& WorldOffset, const FTransform& Transform, float Radius,
+	const FLinearColor& Color, float Thickness, int32 Detail)
+{
+	// Circles are drawn in the XY plane
+	FTransform R1(FQuat(FVector(1.f, 0.f, 0.f), HALF_PI));
+	FTransform R2(FQuat(FVector(0.f, 1.f, 0.f), -HALF_PI));
+	DrawCircle(WorldOffset, Transform, Radius, Color, Thickness, Detail);
+	DrawArc(WorldOffset, R1 * Transform, Radius, 0, PI, Color, Thickness, Detail);
+	DrawArc(WorldOffset, R2 * Transform, Radius, -HALF_PI, HALF_PI, Color, Thickness, Detail);
+}
+
+void FRigVMDrawInterface::DrawCapsule(const FTransform& WorldOffset, const FTransform& Transform,
+	float Radius, float Length, const FLinearColor& Color, float Thickness, int32 Detail)
+{
+	FTransform T1(FVector(0, 0, Length * 0.5));
+	FTransform T2(FQuat(FVector(0.f, 1.f, 0.f), PI), FVector(0, 0, -Length * 0.5));
+
+	DrawHemisphere(WorldOffset, T1 * Transform, Radius, Color, Thickness, Detail);
+	DrawHemisphere(WorldOffset, T2 * Transform, Radius, Color, Thickness, Detail);
+
+	DrawLine(WorldOffset, 
+		Transform.TransformPosition(FVector(Radius, 0, Length * 0.5)), 
+		Transform.TransformPosition(FVector(Radius, 0, -Length * 0.5)), Color, Thickness);
+	DrawLine(WorldOffset,
+		Transform.TransformPosition(FVector(-Radius, 0, Length * 0.5)),
+		Transform.TransformPosition(FVector(-Radius, 0, -Length * 0.5)), Color, Thickness);
+	DrawLine(WorldOffset,
+		Transform.TransformPosition(FVector(0, Radius, Length * 0.5)),
+		Transform.TransformPosition(FVector(0, Radius, -Length * 0.5)), Color, Thickness);
+	DrawLine(WorldOffset,
+		Transform.TransformPosition(FVector(0, -Radius, Length * 0.5)),
+		Transform.TransformPosition(FVector(0, -Radius, -Length * 0.5)), Color, Thickness);
+}
+
+
+void FRigVMDrawInterface::DrawCone(const FTransform& WorldOffset, const FTransform& ConeOffset, float Angle1, float Angle2, uint32 NumSides, bool bDrawSideLines, const FLinearColor& SideLineColor, FMaterialRenderProxy* const MaterialRenderProxy, float SideLineThickness)
 {
 	if (!IsEnabled())
 	{
@@ -311,7 +356,7 @@ void FRigVMDrawInterface::DrawCone(const FTransform& WorldOffset, const FTransfo
 			float Fraction = (float)i / (float)(4);
 			float Azi = 2.f * PI * Fraction;
 			FVector ConeVert = CalcConeVert(Angle1, Angle2, Azi);
-			DrawLine(WorldOffset, ConeOffset.GetLocation(), ConeOffset.TransformPosition(ConeVert), SideLineColor, 1.f);
+			DrawLine(WorldOffset, ConeOffset.GetLocation(), ConeOffset.TransformPosition(ConeVert), SideLineColor, SideLineThickness);
 		}
 	}
 }

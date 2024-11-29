@@ -34,7 +34,6 @@ DECLARE_MULTICAST_DELEGATE_ThreeParams(FRigHierarchyMetadataTagChangedDelegate, 
 
 extern CONTROLRIG_API TAutoConsoleVariable<bool> CVarControlRigHierarchyEnableRotationOrder;
 extern CONTROLRIG_API TAutoConsoleVariable<bool> CVarControlRigHierarchyEnableModules;
-extern CONTROLRIG_API TAutoConsoleVariable<bool> CVarControlRigHierarchyEnablePhysics;
 
 UENUM()
 enum ERigTransformStackEntryType : int
@@ -1091,25 +1090,6 @@ public:
 	}
 
 	/**
-	 * Returns all Physics elements
-	 * @param bTraverse Returns the elements in order of a depth first traversal
-	 */
-	TArray<FRigPhysicsElement*> GetPhysicsElements(bool bTraverse = false) const
-	{
-		return GetElementsOfType<FRigPhysicsElement>(bTraverse);
-	}
-
-	/**
-	 * Returns all Physics elements
-	 * @param bTraverse Returns the elements in order of a depth first traversal
-	 */
-	UFUNCTION(BlueprintCallable, Category = URigHierarchy, meta = (DisplayName = "Get Physics Keys", ScriptName = "GetPhysicsKeys"))
-    TArray<FRigElementKey> GetPhysicsKeys(bool bTraverse = true) const
-	{
-		return GetKeysOfType<FRigPhysicsElement>(bTraverse);
-	}
-
-	/**
 	 * Returns all references
 	 * @param bTraverse Returns the elements in order of a depth first traversal
 	 */
@@ -1212,20 +1192,6 @@ public:
 			return GetNumberOfParents(Element.Index) == 0;
 		}, false);
 	}
-
-	/**
-	 * Finds a new physics solver given its guid
-	 * @param InID The id identifying the physics solver
-	 * @return The physics solver
-	 */
-	const FRigPhysicsSolverDescription* FindPhysicsSolver(const FRigPhysicsSolverID& InID) const; 
-
-	/**
-	 * Finds a new physics solver given its name
-	 * @param InName The name identifying the physics solver in the scope of this hierarchy
-	 * @return The physics solver
-	 */
-	const FRigPhysicsSolverDescription* FindPhysicsSolverByName(const FName& InName) const; 
 
 	/**
 	 * Returns the name of metadata for a given element
@@ -4774,21 +4740,17 @@ protected:
 			{
 				return 3;
 			}
-			case ERigElementType::Physics:
+			case ERigElementType::Reference:
 			{
 				return 4;
 			}
-			case ERigElementType::Reference:
+			case ERigElementType::Connector:
 			{
 				return 5;
 			}
-			case ERigElementType::Connector:
-			{
-				return 6;
-			}
 			case ERigElementType::Socket:
 			{
-				return 7;
+				return 6;
 			}
 			case ERigElementType::All:
 			default:
@@ -4822,17 +4784,13 @@ protected:
 			}
 			case 4:
 			{
-				return ERigElementType::Physics;
+				return ERigElementType::Reference;
 			}
 			case 5:
 			{
-				return ERigElementType::Reference;
-			}
-			case 6:
-			{
 				return ERigElementType::Connector;
 			}
-			case 7:
+			case 6:
 			{
 				return ERigElementType::Socket;
 			}

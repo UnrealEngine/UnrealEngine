@@ -52,7 +52,6 @@ static TAutoConsoleVariable<int32> CVarControlRigHierarchyTracePrecision(TEXT("C
 static TAutoConsoleVariable<int32> CVarControlRigHierarchyTraceOnSpawn(TEXT("ControlRig.Hierarchy.TraceOnSpawn"), 0, TEXT("sets the number of frames to trace when a new hierarchy is spawned"));
 TAutoConsoleVariable<bool> CVarControlRigHierarchyEnableRotationOrder(TEXT("ControlRig.Hierarchy.EnableRotationOrder"), true, TEXT("enables the rotation order for controls"));
 TAutoConsoleVariable<bool> CVarControlRigHierarchyEnableModules(TEXT("ControlRig.Hierarchy.Modules"), true, TEXT("enables the modular rigging functionality"));
-TAutoConsoleVariable<bool> CVarControlRigHierarchyEnablePhysics(TEXT("ControlRig.Hierarchy.Physics"), false, TEXT("enables physics support for the rig hierarchy"));
 static int32 sRigHierarchyLastTrace = INDEX_NONE;
 
 // A console command to trace a single frame / single execution for a control rig anim node / control rig component
@@ -811,7 +810,6 @@ void URigHierarchy::CopyHierarchy(URigHierarchy* InHierarchy)
 			sizeof(FRigNullElement),
 			sizeof(FRigControlElement),
 			sizeof(FRigCurveElement),
-			sizeof(FRigPhysicsElement),
 			sizeof(FRigReferenceElement),
 			sizeof(FRigConnectorElement),
 			sizeof(FRigSocketElement),
@@ -1681,24 +1679,6 @@ TArray<FRigElementKey> URigHierarchy::RestoreConnectorsFromStates(TArray<FRigCon
 		Keys.Add(Key);
 	}
 	return Keys;
-}
-
-const FRigPhysicsSolverDescription* URigHierarchy::FindPhysicsSolver(const FRigPhysicsSolverID& InID) const
-{
-	if(const UControlRig* ControlRig = Cast<UControlRig>(GetOuter()))
-	{
-		return ControlRig->FindPhysicsSolver(InID);
-	}
-	return nullptr;
-}
-
-const FRigPhysicsSolverDescription* URigHierarchy::FindPhysicsSolverByName(const FName& InName) const
-{
-	if(const UControlRig* ControlRig = Cast<UControlRig>(GetOuter()))
-	{
-		return ControlRig->FindPhysicsSolverByName(InName);
-	}
-	return nullptr;
 }
 
 TArray<FName> URigHierarchy::GetMetadataNames(FRigElementKey InItem) const
@@ -5926,15 +5906,6 @@ FRigBaseElement* URigHierarchy::MakeElement(ERigElementType InElementType, int32
 			Element = NewElement<FRigCurveElement>(InCount);
 			break;
 		}
-		case ERigElementType::Physics:
-		{
-			if(OutStructureSize)
-			{
-				*OutStructureSize = sizeof(FRigPhysicsElement);
-			}
-			Element = NewElement<FRigPhysicsElement>(InCount);
-			break;
-		}
 		case ERigElementType::Reference:
 		{
 			if(OutStructureSize)
@@ -6029,18 +6000,6 @@ void URigHierarchy::DestroyElement(FRigBaseElement*& InElement)
 				DestroyComponents(&ExistingElements[Index]);
 				DeallocateElementStorage(&ExistingElements[Index]);
 				ExistingElements[Index].~FRigCurveElement(); 
-			}
-			break;
-		}
-		case ERigElementType::Physics:
-		{
-			FRigPhysicsElement* ExistingElements = Cast<FRigPhysicsElement>(InElement);
-			for(int32 Index=0;Index<Count;Index++)
-			{
-				TGuardValue<const FRigBaseElement*> DestroyGuard(ElementBeingDestroyed, &ExistingElements[Index]);
-				DestroyComponents(&ExistingElements[Index]);
-				DeallocateElementStorage(&ExistingElements[Index]);
-				ExistingElements[Index].~FRigPhysicsElement(); 
 			}
 			break;
 		}

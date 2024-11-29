@@ -521,15 +521,7 @@ bool SMultiRigHierarchyTreeView::AddElement(UControlRig* InControlRig, const FRi
 			}
 			case ERigElementType::Physics:
 			{
-				if (!Settings.bShowPhysics)
-				{
-					return false;
-				}
-				if(CVarControlRigHierarchyEnablePhysics.GetValueOnAnyThread() == false)
-				{
-					return false;
-				}
-				break;
+				return false;
 			}
 			case ERigElementType::Reference:
 			{

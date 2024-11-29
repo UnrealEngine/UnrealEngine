@@ -29,14 +29,14 @@ enum class ERigElementType : uint8
 	Space = Null UMETA(Hidden),
 	Control = 0x004,
 	Curve = 0x008,
-	Physics = 0x010, 
+	Physics = 0x010 UMETA(Hidden),
 	Reference = 0x020,
 	Connector = 0x040,
 	Socket = 0x080,
 	
 	First = Bone UMETA(Hidden), 
 	Last = Socket UMETA(Hidden), 
-	All = Bone | Null | Control | Curve | Physics | Reference | Connector | Socket,
+	All = Bone | Null | Control | Curve | Reference | Connector | Socket,
 	ToResetAfterConstructionEvent = Bone | Control | Curve | Socket UMETA(Hidden),
 };
 
@@ -1629,10 +1629,6 @@ public:
 			case ERigElementType::Curve:
 			{
 				return FString::Printf(TEXT("Curve(%s)"), *Name.ToString());
-			}
-			case ERigElementType::Physics:
-			{
-				return FString::Printf(TEXT("Physics(%s)"), *Name.ToString());
 			}
 			case ERigElementType::Reference:
 			{
