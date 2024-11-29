@@ -337,6 +337,7 @@ private:
 	FSharedInstallCache					InstallCache;
 	FSharedPackageStoreBackend			PackageStoreBackend;
 	FDelegateHandle						OnMountPakHandle;
+	FDelegateHandle						OnServerPostForkHandle;
 	TArray<FSharedOnDemandContainer>	Containers;
 	TMap<FString, FIoBuffer>			PendingContainerHeaders;
 	mutable UE::FMutex					ContainerMutex;

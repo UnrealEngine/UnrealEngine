@@ -521,6 +521,11 @@ FOnDemandIoStore::~FOnDemandIoStore()
 		FCoreInternalDelegates::GetOnPakMountOperation().Remove(OnMountPakHandle);
 	}
 
+	if (OnServerPostForkHandle.IsValid())
+	{
+		FCoreDelegates::OnPostFork.Remove(OnServerPostForkHandle);
+	}
+
 	if (TickFuture.IsValid())
 	{
 		TickFuture.Wait();
@@ -607,8 +612,31 @@ FIoStatus FOnDemandIoStore::Initialize()
 		}
 	}
 #endif
-	const FIoStatus CacheStatus = ConditionallyInitializeInstallCache();
-	UE_LOG(LogIoStoreOnDemand, Display, TEXT("Initialized, IAD cache enabled='%s'"), CacheStatus.IsOk() ? TEXT("True") : TEXT("Flase"));
+
+	FString CacheStatusText;
+	if (FForkProcessHelper::IsForkRequested() && !FForkProcessHelper::IsForkedChildProcess())
+	{
+		// Defer initialization when forking server process to get a unique install cache location per process
+		CacheStatusText = TEXT("WaitingOnServerFork");
+		OnServerPostForkHandle = FCoreDelegates::OnPostFork.AddLambda(
+			[this](EForkProcessRole ProcessRole)
+			{
+				if (ProcessRole == EForkProcessRole::Child)
+				{
+					if (FIoStatus Status = ConditionallyInitializeInstallCache(); !Status.IsOk())
+					{
+						UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to initialize install cache, reason '%s'"), *Status.ToString());
+					}
+				}
+			});
+	}
+	else
+	{
+		const FIoStatus CacheStatus = ConditionallyInitializeInstallCache();
+		CacheStatusText = CacheStatus.IsOk() ? TEXT("Enabled") : TEXT("Disabled");
+	}
+
+	UE_LOG(LogIoStoreOnDemand, Display, TEXT("Initialized, InstallCache='%s'"), *CacheStatusText);
 	return EIoErrorCode::Ok;
 }
 
@@ -801,8 +829,7 @@ FIoStatus FOnDemandIoStore::InitializeInstallCache()
 	{
 		if (!Private::HasInstallCacheDirectory())
 		{
-			UE_LOG(LogIoStoreOnDemand, Error, TEXT("Project does not have persistent storage configured"));
-			return FIoStatusBuilder(EIoErrorCode::InvalidParameter) << TEXT("Failed to initialize install cache");
+			return FIoStatusBuilder(EIoErrorCode::InvalidParameter) << TEXT("Persistent storage not configured");
 		}
 
 		FOnDemandInstallCacheConfig CacheConfig;
