@@ -997,8 +997,6 @@ void FVulkanDynamicRHI::RHIFinalizeContext(FRHIFinalizeContextArgs&& Args, TRHIP
 
 void FVulkanDynamicRHI::RHISubmitCommandLists(FRHISubmitCommandListsArgs&& Args)
 {
-	check(Args.UploadContext == nullptr);
-
 	// Submit all the upload context up front
 	for (IRHIPlatformCommandList* Ptr : Args.CommandLists)
 	{
