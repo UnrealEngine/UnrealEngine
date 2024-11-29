@@ -55,7 +55,8 @@ void FAnimNode_MotionMatchingInteraction::UpdateAssetPlayer(const FAnimationUpda
 {
 	using namespace UE::PoseSearch;
 
-	CheckInteractionThreadSafety(Context.AnimInstanceProxy->GetAnimInstanceObject(), FInteractionValidator::EPhase::MotionMatchingInteractionUpdate);
+	check(Context.AnimInstanceProxy);
+	CheckInteractionThreadSafety(Context.AnimInstanceProxy->GetAnimInstanceObject());
 
 	if (NeedsReset(Context))
 	{
@@ -76,7 +77,6 @@ void FAnimNode_MotionMatchingInteraction::UpdateAssetPlayer(const FAnimationUpda
 		ContinuingProperties.PlayingAsset = CurrentResult.SelectedAnimation; // GetAnimAsset();
 		ContinuingProperties.PlayingAssetAccumulatedTime = GetAccumulatedTime();
 
-		check(Context.AnimInstanceProxy);
 		CurrentResult = UPoseSearchInteractionLibrary::MotionMatchInteraction(Availabilities, Context.AnimInstanceProxy->GetAnimInstanceObject(), ContinuingProperties, PoseHistoryProvider->GetHistoryCollector(), bValidateResultAgainstAvailabilities);
 		check(CurrentResult.ActorRootTransforms.Num() == CurrentResult.ActorRootBoneTransforms.Num());
 
@@ -132,8 +132,7 @@ void FAnimNode_MotionMatchingInteraction::Evaluate_AnyThread(FPoseContext& Outpu
 	using namespace UE::PoseSearch;
 
 	check(Output.AnimInstanceProxy);
-
-	CheckInteractionThreadSafety(Output.AnimInstanceProxy->GetAnimInstanceObject(), FInteractionValidator::EPhase::MotionMatchingInteractionEvaluate);
+	CheckInteractionThreadSafety(Output.AnimInstanceProxy->GetAnimInstanceObject());
 
 	Super::Evaluate_AnyThread(Output);
 

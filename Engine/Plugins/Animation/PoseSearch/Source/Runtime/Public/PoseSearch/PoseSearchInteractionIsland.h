@@ -9,6 +9,7 @@ struct FPoseSearchInteractionBlueprintResult;
 struct FPoseSearchContinuingProperties;
 class UCharacterMovementComponent;
 class UMultiAnimAsset;
+class UPoseSearchInteractionSubsystem;
 
 namespace UE::PoseSearch
 {
@@ -63,7 +64,7 @@ struct FInteractionIsland
 {
 	UE_NONCOPYABLE(FInteractionIsland);
 	
-	FInteractionIsland(ULevel* Level);
+	FInteractionIsland(ULevel* Level, UPoseSearchInteractionSubsystem* Subsystem);
 	~FInteractionIsland();
 
 	bool DoSearch_AnyThread(const UObject* AnimContext, const FPoseSearchContinuingProperties& ContinuingProperties, FPoseSearchInteractionBlueprintResult& Result);
@@ -75,7 +76,7 @@ struct FInteractionIsland
 
 	bool IsUninjected() const;
 	void InjectToActor(const UObject* AnimContext);
-	void Uninject();
+	void Uninject(bool bValidateTickDependencies);
 
 	static UActorComponent* FindPreTickComponent(const AActor* Actor);
 	static UActorComponent* FindPostTickComponent(const AActor* Actor);
@@ -88,10 +89,14 @@ private:
 	const AActor* GetMainActor() const;
 	bool CanPerformSearch(const UObject* AnimContext) const;
 
+#if ENABLE_ANIM_DEBUG
+	void LogTickDependencies() const;
+#endif // ENABLE_ANIM_DEBUG
+
 	struct FPreTickFunction : public FTickFunction
 	{
 		virtual void ExecuteTick(float DeltaTime, enum ELevelTick TickType, ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent) override;
-		virtual FString DiagnosticMessage() override { return TEXT("FPreTickFunction"); }
+		virtual FString DiagnosticMessage() override { return TEXT("UE::PoseSearch::FInteractionIsland::FPreTickFunction"); }
 		FInteractionIsland* Island = nullptr;
 	};
 	FPreTickFunction PreTickFunction;
@@ -99,7 +104,8 @@ private:
 	struct FPostTickFunction : public FTickFunction
 	{
 		virtual void ExecuteTick(float DeltaTime, enum ELevelTick TickType, ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent) override;
-		virtual FString DiagnosticMessage() override { return TEXT("FPostTickFunction"); }
+		virtual FString DiagnosticMessage() override { return TEXT("UE::PoseSearch::FInteractionIsland::FPostTickFunction"); }
+		FInteractionIsland* Island = nullptr;
 	};
 	FPostTickFunction PostTickFunction;
 
@@ -117,6 +123,8 @@ private:
 	TArray<FInteractionSearchResult> SearchResults;
 	bool bSearchPerfomed = false;
 
+	UPoseSearchInteractionSubsystem* InteractionSubsystem = nullptr;
+
 #if UE_POSE_SEARCH_ENABLE_ISLAND_CRITICAL_SECTION
 	FCriticalSection SearchResultsMutex;
 #endif // UE_POSE_SEARCH_ENABLE_ISLAND_CRITICAL_SECTION
@@ -125,6 +133,9 @@ private:
 	// used to analyze thread safety
 	friend struct UE::PoseSearch::FInteractionValidator;
 	FThreadSafeCounter InteractionIslandThreadSafeCounter = 0;
+	FThreadSafeCounter TickFunctionsThreadSafeCounter = 0;
+	bool bPreTickFunctionExecuted = false;
+	bool bPostTickFunctionExecuted = false;
 #endif // ENABLE_ANIM_DEBUG
 };
 

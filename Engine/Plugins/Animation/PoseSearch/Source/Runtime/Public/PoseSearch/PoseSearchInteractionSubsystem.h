@@ -138,7 +138,6 @@ private:
 
 	void DestroyIsland(int32 Index);
 	void DestroyAllIslands();
-	void UninjectAllIslands();
 	void RegenerateAllIslands(TConstArrayView<UE::PoseSearch::FInteractionSearchContextGroup> SearchContextGroups, TConstArrayView<UE::PoseSearch::FInteractionSearchContext> SearchContexts);
 
 #if DO_CHECK

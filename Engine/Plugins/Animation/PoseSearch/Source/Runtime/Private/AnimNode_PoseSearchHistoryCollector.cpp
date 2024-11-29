@@ -115,11 +115,11 @@ void FAnimNode_PoseSearchHistoryCollector::Evaluate_AnyThread(FPoseContext& Outp
 
 	using namespace UE::PoseSearch;
 
-	CheckInteractionThreadSafety(Output.AnimInstanceProxy->GetAnimInstanceObject(), FInteractionValidator::EPhase::HistoryCollectorEvaluate);
-	check(Output.AnimInstanceProxy);
-
 	Super::Evaluate_AnyThread(Output);
 	Source.Evaluate(Output);
+
+	check(Output.AnimInstanceProxy);
+	CheckInteractionThreadSafety(Output.AnimInstanceProxy->GetAnimInstanceObject());
 
 	const bool bNeedsReset = bResetOnBecomingRelevant && UpdateCounter.HasEverBeenUpdated() && !UpdateCounter.WasSynchronizedCounter(Output.AnimInstanceProxy->GetUpdateCounter());
 
@@ -156,16 +156,21 @@ void FAnimNode_PoseSearchHistoryCollector::Update_AnyThread(const FAnimationUpda
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_ANIMNODE(Update_AnyThread);
 
 	using namespace UE::PoseSearch;
-
-	CheckInteractionThreadSafety(Context.AnimInstanceProxy->GetAnimInstanceObject(), FInteractionValidator::EPhase::HistoryCollectorUpdate);
-
-	if (bGenerateTrajectory)
+	
+	// scoping CheckInteractionThreadSafety
 	{
-		GenerateTrajectory(Cast<UAnimInstance>(Context.AnimInstanceProxy->GetAnimInstanceObject()));
-	}
-	bIsTrajectoryGeneratedBeforePreUpdate = false;
+		check(Context.AnimInstanceProxy);
+		CheckInteractionThreadSafety(Context.AnimInstanceProxy->GetAnimInstanceObject());
 
-	Super::Update_AnyThread(Context);
+		if (bGenerateTrajectory)
+		{
+			GenerateTrajectory(Cast<UAnimInstance>(Context.AnimInstanceProxy->GetAnimInstanceObject()));
+		}
+		bIsTrajectoryGeneratedBeforePreUpdate = false;
+
+		Super::Update_AnyThread(Context);
+	}
+	
 	UE::Anim::TScopedGraphMessage<UE::PoseSearch::FPoseHistoryProvider> ScopedMessage(Context, this);
 	Source.Update(Context);
 }
@@ -200,12 +205,11 @@ void FAnimNode_PoseSearchComponentSpaceHistoryCollector::EvaluateComponentSpace_
 
 	using namespace UE::PoseSearch;
 
-	CheckInteractionThreadSafety(Output.AnimInstanceProxy->GetAnimInstanceObject(), FInteractionValidator::EPhase::HistoryCollectorEvaluate);
-
-	check(Output.AnimInstanceProxy);
-
 	Super::EvaluateComponentSpace_AnyThread(Output);
 	Source.EvaluateComponentSpace(Output);
+
+	check(Output.AnimInstanceProxy);
+	CheckInteractionThreadSafety(Output.AnimInstanceProxy->GetAnimInstanceObject());
 
 	const bool bNeedsReset = bResetOnBecomingRelevant && UpdateCounter.HasEverBeenUpdated() && !UpdateCounter.WasSynchronizedCounter(Output.AnimInstanceProxy->GetUpdateCounter());
 
@@ -240,15 +244,21 @@ void FAnimNode_PoseSearchComponentSpaceHistoryCollector::Update_AnyThread(const 
 
 	using namespace UE::PoseSearch;
 
-	CheckInteractionThreadSafety(Context.AnimInstanceProxy->GetAnimInstanceObject(), FInteractionValidator::EPhase::HistoryCollectorUpdate);
 
-	if (bGenerateTrajectory)
+	// scoping CheckInteractionThreadSafety
 	{
-		GenerateTrajectory(Cast<UAnimInstance>(Context.AnimInstanceProxy->GetAnimInstanceObject()));
-	}
-	bIsTrajectoryGeneratedBeforePreUpdate = false;
+		check(Context.AnimInstanceProxy);
+		CheckInteractionThreadSafety(Context.AnimInstanceProxy->GetAnimInstanceObject());
 
-	Super::Update_AnyThread(Context);
+		if (bGenerateTrajectory)
+		{
+			GenerateTrajectory(Cast<UAnimInstance>(Context.AnimInstanceProxy->GetAnimInstanceObject()));
+		}
+		bIsTrajectoryGeneratedBeforePreUpdate = false;
+
+		Super::Update_AnyThread(Context);
+	}
+
 	UE::Anim::TScopedGraphMessage<UE::PoseSearch::FPoseHistoryProvider> ScopedMessage(Context, this);
 	Source.Update(Context);
 }

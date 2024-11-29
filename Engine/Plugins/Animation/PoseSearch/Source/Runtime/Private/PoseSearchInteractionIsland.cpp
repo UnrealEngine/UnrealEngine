@@ -9,6 +9,8 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "PoseSearch/AnimNode_PoseSearchHistoryCollector.h"
 #include "PoseSearch/MultiAnimAsset.h"
+#include "PoseSearch/PoseSearchInteractionSubsystem.h"
+#include "PoseSearch/PoseSearchInteractionValidator.h"
 #include "PoseSearch/PoseSearchLibrary.h"
 #include "PoseSearch/PoseSearchDatabase.h"
 #include "PoseSearch/PoseSearchSchema.h"
@@ -318,25 +320,51 @@ void FInteractionIsland::FPreTickFunction::ExecuteTick(float DeltaTime, enum ELe
 {
 	// Called before any skeletal mesh component tick, when there aren't animation jobs flying. No need to FScopeLock Lock(&Mutex);
 	// generating trajectories before running any of the skeletal mesh component ticks
-	for (const FInteractionSearchContext& SearchContext : Island->SearchContexts)
+	check(Island);
+
+	if (!Island->IsUninjected())
 	{
-		for (int32 Index = 0; Index < SearchContext.AnimContexts.Num(); ++Index)
+		CheckInteractionThreadSafety(Island);
+
+		for (const FInteractionSearchContext& SearchContext : Island->SearchContexts)
 		{
-			if (const UObject* AnimContext = SearchContext.AnimContexts[Index].Get())
+			for (int32 Index = 0; Index < SearchContext.AnimContexts.Num(); ++Index)
 			{
-				if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(AnimContext))
+				if (const UObject* AnimContext = SearchContext.AnimContexts[Index].Get())
 				{
-					// since FInteractionIsland has a tick dependency with the USkeletalMeshComponent it's safe modify the FAnimNode_PoseSearchHistoryCollector_Base
-					FAnimNode_PoseSearchHistoryCollector_Base* HistoryCollector = const_cast<FAnimNode_PoseSearchHistoryCollector_Base*>(SearchContext.HistoryCollectors[Index]);
-					check(HistoryCollector);
-					HistoryCollector->GenerateTrajectory(AnimInstance);
-				}
-				else
-				{
-					unimplemented();
+					if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(AnimContext))
+					{
+						// since FInteractionIsland has a tick dependency with the USkeletalMeshComponent it's safe modify the FAnimNode_PoseSearchHistoryCollector_Base
+						FAnimNode_PoseSearchHistoryCollector_Base* HistoryCollector = const_cast<FAnimNode_PoseSearchHistoryCollector_Base*>(SearchContext.HistoryCollectors[Index]);
+						check(HistoryCollector);
+						HistoryCollector->GenerateTrajectory(AnimInstance);
+					}
+					else
+					{
+						unimplemented();
+					}
 				}
 			}
 		}
+
+#if ENABLE_ANIM_DEBUG
+		if (Island->bPreTickFunctionExecuted)
+		{
+			// @todo: need to figure out why when creating a new island FPreTickFunction gets called twice (it's not a real issue rather than a performance hit)
+			//		  use GVarPoseSearchInteractionCacheIslands = false to debug the issue (it destroys the islands every frame)
+			UE_LOG(LogPoseSearch, Warning, TEXT("FInteractionIsland::FPreTickFunction::ExecuteTick, called twice before UPoseSearchInteractionSubsystem::Tick!"));
+		}
+		else
+		{
+			if (Island->bPostTickFunctionExecuted)
+			{
+				UE_LOG(LogPoseSearch, Error, TEXT("FInteractionIsland::FPreTickFunction::ExecuteTick, FPostTickFunction::ExecuteTick alreay run?!"));
+				Island->LogTickDependencies();
+			}
+
+			Island->bPreTickFunctionExecuted = true;
+		}
+#endif // ENABLE_ANIM_DEBUG
 	}
 }
 
@@ -344,33 +372,58 @@ void FInteractionIsland::FPreTickFunction::ExecuteTick(float DeltaTime, enum ELe
 ///////////////////////////////////////////////////////////
 void FInteractionIsland::FPostTickFunction::ExecuteTick(float DeltaTime, enum ELevelTick TickType, ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent)
 {
-	// do nothing
+	check(Island);
+
+#if ENABLE_ANIM_DEBUG
+	if (!Island->IsUninjected())
+	{
+		CheckInteractionThreadSafety(Island);
+
+		if (Island->bPostTickFunctionExecuted)
+		{
+			// @todo: need to figure out why when creating a new island FPostTickFunction gets called twice (it's not a real issue rather than a performance hit)
+			//		  use GVarPoseSearchInteractionCacheIslands = false to debug the issue (it destroys the islands every frame)
+			UE_LOG(LogPoseSearch, Warning, TEXT("FInteractionIsland::FPostTickFunction::ExecuteTick, called twice before UPoseSearchInteractionSubsystem::Tick!"));
+		}
+		else
+		{
+			if (!Island->bPreTickFunctionExecuted)
+			{
+				UE_LOG(LogPoseSearch, Error, TEXT("FInteractionIsland::FPostTickFunction::ExecuteTick, FPreTickFunction::ExecuteTick didn't run!"));
+				Island->LogTickDependencies();
+			}
+
+			Island->bPostTickFunctionExecuted = true;
+		}
+	}
+#endif // ENABLE_ANIM_DEBUG
 }
 
 // FInteractionIsland
 ///////////////////////////////////////////////////////////
-FInteractionIsland::FInteractionIsland(ULevel* Level)
+FInteractionIsland::FInteractionIsland(ULevel* Level, UPoseSearchInteractionSubsystem* Subsystem)
 {
-	PreTickFunction.bCanEverTick = true;
-	PreTickFunction.bStartWithTickEnabled = true;
-	PreTickFunction.TickGroup = ETickingGroup::TG_PrePhysics;
+	PreTickFunction.bAllowTickBatching = true;
+	PreTickFunction.bRunOnAnyThread = true;
 	PreTickFunction.Island = this;
-	PreTickFunction.SetTickFunctionEnable(true);
 	PreTickFunction.RegisterTickFunction(Level);
 
-	PostTickFunction.bCanEverTick = true;
-	PostTickFunction.bStartWithTickEnabled = true;
-	PostTickFunction.TickGroup = ETickingGroup::TG_PrePhysics;
-	PostTickFunction.SetTickFunctionEnable(true);
+	PostTickFunction.bAllowTickBatching = true;
+	PostTickFunction.bRunOnAnyThread = true;
+	PostTickFunction.Island = this;
 	PostTickFunction.RegisterTickFunction(Level);
+
+	InteractionSubsystem = Subsystem;
 }
 
 FInteractionIsland::~FInteractionIsland()
 {
+	Uninject(false);
+
 	PreTickFunction.UnRegisterTickFunction();
 	PostTickFunction.UnRegisterTickFunction();
 
-	Uninject();
+	InteractionSubsystem = nullptr;
 }
 
 UActorComponent* FInteractionIsland::FindPreTickComponent(const AActor* Actor)
@@ -415,6 +468,22 @@ void FInteractionIsland::InjectToActor(const UObject* AnimContext)
 	// Called by UPoseSearchInteractionSubsystem::Tick when there aren't animation jobs flying. No need to FScopeLock Lock(&Mutex);
 	if (AnimContext)
 	{
+#if ENABLE_ANIM_DEBUG
+		if (bPreTickFunctionExecuted || bPostTickFunctionExecuted)
+		{
+			if (bPreTickFunctionExecuted)
+			{
+				UE_LOG(LogPoseSearch, Error, TEXT("FInteractionIsland::InjectToActor, unexpected FPreTickFunction::ExecuteTick run!"));
+			}
+			else
+			{
+				UE_LOG(LogPoseSearch, Error, TEXT("FInteractionIsland::InjectToActor, unexpected FPostTickFunction::ExecuteTick run!"));
+			}
+				
+			LogTickDependencies();
+		}
+#endif // ENABLE_ANIM_DEBUG
+
 		if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(AnimContext))
 		{
 			AActor* Actor = AnimInstance->GetOwningActor();
@@ -438,16 +507,18 @@ void FInteractionIsland::InjectToActor(const UObject* AnimContext)
 					// (so we can remove them later on in a consistent fashion)
 					check(PreTickComponents.Num() == PostTickComponents.Num());
 
-					PreTickFunction.AddPrerequisite(Actor, PreTickComponent->PrimaryComponentTick);
-					PostTickComponent->PrimaryComponentTick.AddPrerequisite(Actor, PreTickFunction);
+					PreTickFunction.AddPrerequisite(PreTickComponent, PreTickComponent->PrimaryComponentTick);
 
 					if (bIsFirstInjectedActor)
 					{
-						PostTickFunction.AddPrerequisite(Actor, PostTickComponent->PrimaryComponentTick);
+						// it should be this island, but it's not a UObject, so we use the InteractionSubsystem
+						PostTickComponent->PrimaryComponentTick.AddPrerequisite(InteractionSubsystem, PreTickFunction);
+						PostTickFunction.AddPrerequisite(PostTickComponent, PostTickComponent->PrimaryComponentTick);
 					}
 					else
 					{
-						PostTickComponent->PrimaryComponentTick.AddPrerequisite(Actor, PostTickFunction);
+						// it should be this island, but it's not a UObject, so we use the InteractionSubsystem
+						PostTickComponent->PrimaryComponentTick.AddPrerequisite(InteractionSubsystem, PostTickFunction);
 					}
 				}
 			}
@@ -466,7 +537,7 @@ void FInteractionIsland::AddSearchContext(const FInteractionSearchContext& Searc
 	SearchContexts.Add(SearchContext);
 }
 
-void FInteractionIsland::Uninject()
+void FInteractionIsland::Uninject(bool bValidateTickDependencies)
 {
 	// Called by UPoseSearchInteractionSubsystem::Tick when there aren't animation jobs flying. No need to FScopeLock Lock(&Mutex);
 	check(IsInGameThread());
@@ -476,39 +547,69 @@ void FInteractionIsland::Uninject()
 	if (IsUninjected())
 	{
 		check(SearchContexts.IsEmpty() && SearchResults.IsEmpty() && !bSearchPerfomed);
-	}
-	else
-	{
-		for (int32 ActorIndex = 0; ActorIndex < PreTickComponents.Num(); ++ActorIndex)
+
+#if ENABLE_ANIM_DEBUG
+		if (bValidateTickDependencies && (bPreTickFunctionExecuted || bPostTickFunctionExecuted))
 		{
-			UActorComponent* PreTickComponent = PreTickComponents[ActorIndex].Get();
-			UActorComponent* PostTickComponent = PostTickComponents[ActorIndex].Get();
-
-			if (PreTickComponent)
+			if (bPreTickFunctionExecuted)
 			{
-				check(PostTickComponent);
-
-				AActor* Actor = PreTickComponent->GetOwner();
-				check(Actor);
-
-				PreTickFunction.RemovePrerequisite(Actor, PreTickComponent->PrimaryComponentTick);
-				PostTickComponent->PrimaryComponentTick.RemovePrerequisite(Actor, PreTickFunction);
-
-				const bool bIsFirstInjectedActor = ActorIndex == 0;
-				if (bIsFirstInjectedActor)
-				{
-					PostTickFunction.RemovePrerequisite(Actor, PostTickComponent->PrimaryComponentTick);
-				}
-				else
-				{
-					PostTickComponent->PrimaryComponentTick.RemovePrerequisite(Actor, PostTickFunction);
-				}
+				UE_LOG(LogPoseSearch, Error, TEXT("FInteractionIsland::Uninject, unexpected FPreTickFunction::ExecuteTick run!"));
 			}
 			else
 			{
-				check(!PostTickComponent);
+				UE_LOG(LogPoseSearch, Error, TEXT("FInteractionIsland::Uninject, unexpected FPostTickFunction::ExecuteTick run!"));
+			}
+				
+			LogTickDependencies();
+		}
+#endif // ENABLE_ANIM_DEBUG
+	}
+	else
+	{
+#if ENABLE_ANIM_DEBUG
+		if (bValidateTickDependencies && (!bPreTickFunctionExecuted || !bPostTickFunctionExecuted))
+		{
+			if (!bPreTickFunctionExecuted)
+			{
+				UE_LOG(LogPoseSearch, Error, TEXT("FInteractionIsland::Uninject, expected FPreTickFunction::ExecuteTick didn't run!"));
+			}
+			else
+			{
+				UE_LOG(LogPoseSearch, Error, TEXT("FInteractionIsland::Uninject, expected FPostTickFunction::ExecuteTick didn't run!"));
+			}
+			
+			LogTickDependencies();
+		}
+#endif // ENABLE_ANIM_DEBUG
+
+		for (TWeakObjectPtr<UActorComponent>& PreTickComponentPtr : PreTickComponents)
+		{
+			if (UActorComponent* PreTickComponent = PreTickComponentPtr.Get())
+			{
+				PreTickFunction.RemovePrerequisite(PreTickComponent, PreTickComponent->PrimaryComponentTick);
 			}
 		}
+		check(PreTickFunction.GetPrerequisites().IsEmpty());
+
+		bool bMainActor = true;
+		for (TWeakObjectPtr<UActorComponent>& PostTickComponentPtr : PostTickComponents)
+		{
+			if (UActorComponent* PostTickComponent = PostTickComponentPtr.Get())
+			{
+				if (bMainActor)
+				{
+					PostTickComponent->PrimaryComponentTick.RemovePrerequisite(InteractionSubsystem, PreTickFunction);
+					PostTickFunction.RemovePrerequisite(PostTickComponent, PostTickComponent->PrimaryComponentTick);
+				}
+				else
+				{
+					PostTickComponent->PrimaryComponentTick.RemovePrerequisite(InteractionSubsystem, PostTickFunction);
+				}
+			}
+			bMainActor = false;
+		}
+
+		check(PostTickFunction.GetPrerequisites().IsEmpty());
 
 		PreTickComponents.Reset();
 		PostTickComponents.Reset();
@@ -517,6 +618,11 @@ void FInteractionIsland::Uninject()
 		SearchResults.Reset();
 		bSearchPerfomed = false;
 	}
+
+#if ENABLE_ANIM_DEBUG
+	bPreTickFunctionExecuted = false;
+	bPostTickFunctionExecuted = false;
+#endif // ENABLE_ANIM_DEBUG
 }
 
 bool FInteractionIsland::IsUninjected() const
@@ -530,7 +636,9 @@ const AActor* FInteractionIsland::GetMainActor() const
 	{
 		if (const UActorComponent* ActorComponent = PostTickComponents[0].Get())
 		{
-			return ActorComponent->GetOwner();
+			const AActor* MainActor = ActorComponent->GetOwner();
+			check(MainActor);
+			return MainActor;
 		}
 	}
 	return nullptr;
@@ -552,6 +660,11 @@ bool FInteractionIsland::CanPerformSearch(const UObject* AnimContext) const
 	if (!MainActor)
 	{
 		UE_LOG(LogPoseSearch, Error, TEXT("FInteractionIsland::CanPerformSearch invalid MainActor during the search!"));
+
+#if ENABLE_ANIM_DEBUG
+		LogTickDependencies();
+#endif // ENABLE_ANIM_DEBUG
+
 		return false;
 	}
 
@@ -561,11 +674,23 @@ bool FInteractionIsland::CanPerformSearch(const UObject* AnimContext) const
 	if (Actor != MainActor)
 	{
 		UE_LOG(LogPoseSearch, Error, TEXT("FInteractionIsland::CanPerformSearch search NOT performed by the MainActor!"));
+
+#if ENABLE_ANIM_DEBUG
+		LogTickDependencies();
+#endif // ENABLE_ANIM_DEBUG
 		return false;
 	}
 	
 	return true;
 }
+
+#if ENABLE_ANIM_DEBUG
+void FInteractionIsland::LogTickDependencies() const
+{
+	const ENamedThreads::Type Type = IsInGameThread() ? ENamedThreads::GameThread : ENamedThreads::AnyThread;
+	const_cast<FPostTickFunction&>(PostTickFunction).LogTickFunction(Type, true, 1);
+}
+#endif // ENABLE_ANIM_DEBUG
 
 bool FInteractionIsland::DoSearch_AnyThread(const UObject* AnimContext, const FPoseSearchContinuingProperties& ContinuingProperties, FPoseSearchInteractionBlueprintResult& Result)
 {

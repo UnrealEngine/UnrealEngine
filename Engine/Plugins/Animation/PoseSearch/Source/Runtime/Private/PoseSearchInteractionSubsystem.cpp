@@ -17,6 +17,9 @@ static FAutoConsoleVariableRef CVarPoseSearchInteractionShowIslands(TEXT("a.Pose
 #if !NO_CVARS
 static bool GVarPoseSearchInteractionEnabled = true;
 static FAutoConsoleVariableRef CVarPoseSearchInteractionEnabled(TEXT("a.PoseSearchInteraction.Enabled"), GVarPoseSearchInteractionEnabled, TEXT("Enable/Disable Pose Search Interaction"));
+
+static bool GVarPoseSearchInteractionCacheIslands = true;
+static FAutoConsoleVariableRef CVarPoseSearchInteractionCacheIslands(TEXT("a.PoseSearchInteraction.CacheIslands"), GVarPoseSearchInteractionCacheIslands, TEXT("Cache Pose Search Interaction Islands for future reuse instead of destrying them"));
 #endif // !NO_CVARS
 
 static FVector GetContextLocation(const UObject* AnimContext)
@@ -218,7 +221,7 @@ FCriticalSection UPoseSearchInteractionSubsystem::RetrieveSubsystemMutex;
 
 UE::PoseSearch::FInteractionIsland& UPoseSearchInteractionSubsystem::CreateIsland()
 {
-	return *Islands.Add_GetRef(new UE::PoseSearch::FInteractionIsland(ToRawPtr(GetWorld()->PersistentLevel)));
+	return *Islands.Add_GetRef(new UE::PoseSearch::FInteractionIsland(ToRawPtr(GetWorld()->PersistentLevel), this));
 }
 
 void UPoseSearchInteractionSubsystem::DestroyIsland(int32 Index)
@@ -250,29 +253,34 @@ void UPoseSearchInteractionSubsystem::DestroyAllIslands()
 	}
 }
 
-void UPoseSearchInteractionSubsystem::UninjectAllIslands()
-{
-	using namespace UE::PoseSearch;
-
-	check(IsInGameThread());
-
-	for (FInteractionIsland* Island : Islands)
-	{
-		Island->Uninject();
-	}
-}
-
 void UPoseSearchInteractionSubsystem::RegenerateAllIslands(TConstArrayView<UE::PoseSearch::FInteractionSearchContextGroup> SearchContextGroups, TConstArrayView<UE::PoseSearch::FInteractionSearchContext> SearchContexts)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_UPoseSearchInteractionSubsystem_RegenerateAllIslands);
 
 	using namespace UE::PoseSearch;
 
-	UninjectAllIslands();
+	check(IsInGameThread());
+
+#if !NO_CVARS
+	if (!GVarPoseSearchInteractionCacheIslands)
+	{
+		// not caching the islands. Destroy them all!
+		DestroyAllIslands();
+	}
+	else
+#endif // !NO_CVARS
+	{
+		for (FInteractionIsland* Island : Islands)
+		{
+			CheckInteractionThreadSafety(Island);
+			Island->Uninject(true);
+		}
+	}
 
 	for (const FInteractionSearchContextGroup& SearchContextGroup : SearchContextGroups)
 	{
 		FInteractionIsland& Island = GetAvailableIsland();
+		CheckInteractionThreadSafety(&Island);
 
 		for (const UObject* AnimContext : SearchContextGroup.AnimContexts)
 		{

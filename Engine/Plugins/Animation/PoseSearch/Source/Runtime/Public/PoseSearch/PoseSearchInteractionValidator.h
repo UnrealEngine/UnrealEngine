@@ -12,24 +12,17 @@ struct FInteractionIsland;
 // Experimental, this feature might be removed without warning, not for production use
 struct FInteractionValidator
 {
-	enum class EPhase
-	{
-		MotionMatchingInteractionUpdate,
-		MotionMatchingInteractionEvaluate,
-		HistoryCollectorUpdate,
-		HistoryCollectorEvaluate
-	};
-
-	FInteractionValidator(UObject* AnimContext, EPhase Phase);
+	explicit FInteractionValidator(UObject* AnimContext);
+	explicit FInteractionValidator(FInteractionIsland* InValidatingIsland);
 	~FInteractionValidator();
 
 	const UObject* ValidatingAnimContext = nullptr;
 	FInteractionIsland* ValidatingIsland = nullptr;
 };
 
-#define CheckInteractionThreadSafety(AnimContext, Phase) FInteractionValidator(AnimContext, Phase)
+#define CheckInteractionThreadSafety(ValidationContext) const FInteractionValidator InteractionValidator(ValidationContext)
 #else
-#define CheckInteractionThreadSafety(AnimContext, Phase)
+#define CheckInteractionThreadSafety(ValidationContext)
 #endif // ENABLE_ANIM_DEBUG
 
 } // namespace UE::PoseSearch
