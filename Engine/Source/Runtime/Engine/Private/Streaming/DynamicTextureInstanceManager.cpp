@@ -122,6 +122,8 @@ void FDynamicRenderAssetInstanceManager::IncrementalUpdate(FRemovedRenderAssetAr
 				if (!Component->bAttachedToStreamingManagerAsDynamic && CanManage(Component) && Component->IsRegistered() && (!Component->IsRenderStateCreated() || Component->SceneProxy))
 				{
 					FStreamingTextureLevelContext LevelContext(EMaterialQualityLevel::Num, Component);
+					// Because LevelContext is not thread-safe when ComponentBuildData is valid, we force not to use built data
+					LevelContext.SetForceNoUseBuiltData(true);
 					FRenderAssetInstanceState::PreAddComponentIgnoreBounds(Component, LevelContext, Payloads[Index]);
 				}
 				else
