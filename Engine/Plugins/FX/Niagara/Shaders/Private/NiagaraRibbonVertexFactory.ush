@@ -24,6 +24,8 @@
 #define SLICEVERTEXDATA_TEXTUREV_OFFSET 4
 #define SLICEVERTEXDATA_STRIDE 5
 
+#define INDEX_GEN_DRAW_INDIRECT_OFFSET				3		// Duplicated in NiagaraRibbonCommon.ush
+
 #define INDEX_GEN_NUM_SUB_SEGMENTS_OFFSET			15		// Duplicated in NiagaraRibbonCommon.ush
 #define INDEX_GEN_ONE_OVER_NUM_SUB_SEGMENTS_OFFSET	16		// Duplicated in NiagaraRibbonCommon.ush
 
@@ -96,15 +98,6 @@ float3 CubicInterp(float3 P0, float3 T0, float3 P1, float3 T1, float A, float TS
  *							Particle specific
  *********************************************************************************/
  
-Buffer<uint> SortedIndices;
-
-Buffer<float> TangentsAndDistances;
-Buffer<uint> MultiRibbonIndices;
-Buffer<uint> PackedPerRibbonDataByIndex;
-
-uint FacingMode;
-
-
 // Naming convention :
 // RawParticleId : Used to access per particle data stored in the VF. Actual particle data needs to be indirected through SortedIndices.
 // ParticleId : Used to access particle data in NiagaraVFParticleAccess.
@@ -1006,15 +999,20 @@ FVertexFactoryInput LoadVertexFactoryInputForDynamicUpdate(uint TriangleIndex, i
 	FVertexFactoryInput Input;
 
 	Input.InterpVtxId = TriangleIndex * 3 + VertexIndex;
+	if ( NiagaraRibbonVFLooseParameters.UseIndexBufferForRayTracing != 0 )
+	{
+		Input.InterpVtxId = NiagaraRibbonVFLooseParameters.IndexBuffer[Input.InterpVtxId];
+	}
 
 #if FEATURE_LEVEL >= FEATURE_LEVEL_SM4 && ONEPASS_POINTLIGHT_SHADOW && USING_VERTEX_SHADER_LAYER
 	Input.InstanceId = 0;
 #endif
 	return Input;
 }
+
 uint GetNumRayTracingDynamicMeshVerticesIndirect()
 {
-	return 0;
+	return NiagaraRibbonVFLooseParameters.IndirectDrawOutput[NiagaraRibbonVFLooseParameters.IndirectDrawOutputOffset + INDEX_GEN_DRAW_INDIRECT_OFFSET + 0];
 }
 #endif
 
@@ -1031,9 +1029,10 @@ FVertexFactoryInput LoadVertexFactoryInputForHGS(uint TriangleIndex, int VertexI
 #endif
 	return Input;
 }
+
 uint GetNumRayTracingDynamicMeshVerticesIndirect()
 {
-	return 0;
+	return NiagaraRibbonVFLooseParameters.IndirectDrawOutput[NiagaraRibbonVFLooseParameters.IndirectDrawOutputOffset + INDEX_GEN_DRAW_INDIRECT_OFFSET + 0];
 }
 #endif
 

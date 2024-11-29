@@ -37,7 +37,7 @@
 
 // This layout must match FNiagaraRibbonIndirectDrawBufferLayout
 #define INDEX_GEN_EXECUTE_INDIRECT_OFFSET			0
-#define INDEX_GEN_DRAW_INDIRECT_OFFSET				3
+#define INDEX_GEN_DRAW_INDIRECT_OFFSET				3		// Duplicated in NiagaraRibbonVertexFactory.ush
 #define INDEX_GEN_STEREO_DRAW_INDIRECT_OFFSET		8
 
 #define INDEX_GEN_TESSELLATION_FACTOR_OFFSET		13
