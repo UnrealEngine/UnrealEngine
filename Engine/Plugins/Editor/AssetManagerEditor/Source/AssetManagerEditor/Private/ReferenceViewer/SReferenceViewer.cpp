@@ -855,7 +855,8 @@ bool SReferenceViewer::IsForwardEnabled() const
 
 void SReferenceViewer::BackClicked()
 {
-	const TArray<FAssetIdentifier>& CurrentlyVisualizedAssets = GraphObj->GetCurrentGraphRootIdentifiers();
+	// Storing assets visualized before using history to go back. Cannot get this as ref since the original array is about to change.
+	const TArray<FAssetIdentifier> CurrentlyVisualizedAssets = GraphObj->GetCurrentGraphRootIdentifiers();
 
 	Settings->SetFindPathEnabled(false);
 	HistoryManager.GoBack();
@@ -865,7 +866,8 @@ void SReferenceViewer::BackClicked()
 
 void SReferenceViewer::ForwardClicked()
 {
-	const TArray<FAssetIdentifier>& CurrentlyVisualizedAssets = GraphObj->GetCurrentGraphRootIdentifiers();
+	// Storing assets visualized before using history to go forward. Cannot get this as ref since the original array is about to change.
+	const TArray<FAssetIdentifier> CurrentlyVisualizedAssets = GraphObj->GetCurrentGraphRootIdentifiers();
 
 	Settings->SetFindPathEnabled(false);
 	HistoryManager.GoForward();
