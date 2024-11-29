@@ -261,6 +261,15 @@ public:
 	virtual uint32 ComputeCollisionHash() const;
 #endif
 
+	struct FCollisionSampleInfo
+	{
+		int32 CollisionSizeVerts = 0;
+		int32 SimpleCollisionSizeVerts = 0;
+		int32 NumSamples = 0;
+		int32 NumSimpleSamples = 0;
+	};
+	FCollisionSampleInfo GetCollisionSampleInfo() const;
+
 	struct FWriteRuntimeDataParams
 	{
 		bool bUseDefaultMaterialOnly = false;
@@ -277,10 +286,15 @@ public:
 		int32 VisibilityLayerIndex = INDEX_NONE;
 	};
 
-	void GetCollisionSampleInfo(int32& OutCollisionSizeVerts, int32& OutSimpleCollisionSizeVerts, int32& OutNumSamples, int32& OutNumSimpleSamples) const;
+#if WITH_EDITOR
+	// Set up params to call WriteRuntimeData using editor data members.
+	FWriteRuntimeDataParams MakeWriteRuntimeDataParams(bool bUseDefaultMaterialOnly) const;
+#endif
 
 	// Writes to a cooked data buffer using raw heightfield data
 	LANDSCAPE_API bool WriteRuntimeData(const FWriteRuntimeDataParams& Params, TArray<uint8>& OutHeightfieldData, TArray<UPhysicalMaterial*>& InOutMaterials) const;
+
+	bool GenerateCollisionData(const FWriteRuntimeDataParams& Params, Chaos::FHeightFieldPtr& OutHeightField, bool bGenerateSimpleCollision, Chaos::FHeightFieldPtr& OutSimpleHeightField, TArray<UPhysicalMaterial*>& InOutMaterials) const;
 
 	/** Gets the landscape info object for this landscape */
 	ULandscapeInfo* GetLandscapeInfo() const;
@@ -293,7 +307,7 @@ public:
 	/** Creates collision object from a cooked collision data */
 	virtual void CreateCollisionObject();
 
-	/** Creates collision object from raw runtime data.  Data is assumed at this point to contain valid physical material indices with visiblility layer set to 0xFF*/
+	/** Creates collision object from raw runtime data.  Data is assumed at this point to contain valid physical material indices with visibility layer set to 0xFF*/
 	LANDSCAPE_API void CreateCollisionObject(
 		bool bUseDefaultMaterialOnly,
 		TArrayView<const uint16> Heights, TArrayView<const uint16> SimpleHeights,
