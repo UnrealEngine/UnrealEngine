@@ -2802,12 +2802,14 @@ bool FLODUtilities::UpdateAlternateSkinWeights(
 	}
 
 	// build unused vertices data
-	const int32 NumUnusedVertices = PointNumberDest-DstFaceVert.Num(); 
-	TSet<uint32> UnusedSrcFaceVert;
+	const int32 NumUsedVertices = DstFaceVert.Num();
+	const int32 NumUnusedVertices = PointNumberDest - NumUsedVertices; 
+	TSet<uint32> UnusedSrcFaceVert, UnusedDstFaceVert;
 	if (NumUnusedVertices > 0)
 	{
 		UE_LOG(LogLODUtilities, Display, TEXT("Alternate skinning import: %d vertices do not reference any triangle."), NumUnusedVertices);
 		GetUnusedVertices(SrcFaceVert, NumUnusedVertices, UnusedSrcFaceVert);
+		GetUnusedVertices(DstFaceVert, NumUnusedVertices, UnusedDstFaceVert);
 	}
 	
 	//Create a map to remap source bone index to destination bone index
@@ -2823,28 +2825,13 @@ bool FLODUtilities::UpdateAlternateSkinWeights(
 	const FVertexMatcher Matcher(ImportDataSrc, ImportDataDest, DstFaceVert, VertexIndexToMatchWithPositions, VertexIndexSrcToVertexIndexDestMatches);
 	Matcher.TryMatching(SrcFaceVert);
 	
-	// Match all unused source vertex with destination vertex
-	if (NumUnusedVertices > 0)
-	{
-		const int32 PrevNumMatch = VertexIndexSrcToVertexIndexDestMatches.Num();
-		
-		Matcher.TryMatching(UnusedSrcFaceVert);
-
-		const int32 NumMatch = VertexIndexSrcToVertexIndexDestMatches.Num();
-		if (NumMatch == PrevNumMatch && NumMatch < PointNumberSrc)
-		{
-			// try using position matching otherwise
-			MatchVertexIndexUsingPosition(ImportDataDest, ImportDataSrc, VertexIndexSrcToVertexIndexDestMatches, UnusedSrcFaceVert.Array(), bNoMatchMsgDone);
-		}
-	}
-	
 	//Find a match for all unmatched source vertex, unmatched vertex happen when the geometry is different between source and destination mesh
-	bool bAllSourceVertexAreMatch = VertexIndexToMatchWithPositions.Num() <= 0 && VertexIndexSrcToVertexIndexDestMatches.Num() == PointNumberSrc;
+	bool bAllSourceVertexAreMatch = VertexIndexToMatchWithPositions.Num() <= 0 && VertexIndexSrcToVertexIndexDestMatches.Num() == NumUsedVertices;
 	if (!bAllSourceVertexAreMatch)
 	{
 		MatchVertexIndexUsingPosition(ImportDataDest, ImportDataSrc, VertexIndexSrcToVertexIndexDestMatches, VertexIndexToMatchWithPositions, bNoMatchMsgDone);
-		//Make sure each vertex index source has a match, warn the user in case there is no match
-		for (int32 VertexIndexSource = 0; VertexIndexSource < PointNumberSrc; ++VertexIndexSource)
+		//Make sure each used vertex index source has a match, warn the user in case there is no match
+		for (int32 VertexIndexSource: SrcFaceVert)
 		{
 			if (!VertexIndexSrcToVertexIndexDestMatches.Contains(VertexIndexSource))
 			{
@@ -2856,21 +2843,16 @@ bool FLODUtilities::UpdateAlternateSkinWeights(
 				}
 			}
 		}
-		bAllSourceVertexAreMatch = VertexIndexSrcToVertexIndexDestMatches.Num() == PointNumberSrc;
+		bAllSourceVertexAreMatch = VertexIndexSrcToVertexIndexDestMatches.Num() == NumUsedVertices;
 	}
 	
 	
 	//Find the Destination to source match, to make sure all extra destination vertex get weighted properly in the alternate influences
 	TSortedMap<uint32, VertexMatchNameSpace::FVertexMatchResult> VertexIndexDestToVertexIndexSrcMatches;
-	if(!bAllSourceVertexAreMatch || PointNumberDest != PointNumberSrc)
+	if(!bAllSourceVertexAreMatch)
 	{
-		VertexIndexDestToVertexIndexSrcMatches.Reserve(PointNumberDest);
-		TArray<uint32> VertexIndexToMatch;
-		VertexIndexToMatch.Reserve(PointNumberDest);
-		for (int32 VertexIndexDest = 0; VertexIndexDest < PointNumberDest; ++VertexIndexDest)
-		{
-			VertexIndexToMatch.Add(VertexIndexDest);
-		}
+		VertexIndexDestToVertexIndexSrcMatches.Reserve(NumUsedVertices);
+		const TArray<uint32> VertexIndexToMatch = DstFaceVert.Array();
 		MatchVertexIndexUsingPosition(ImportDataSrc, ImportDataDest, VertexIndexDestToVertexIndexSrcMatches, VertexIndexToMatch, bNoMatchMsgDone);
 	}
 
@@ -2924,11 +2906,8 @@ bool FLODUtilities::UpdateAlternateSkinWeights(
 	//In case the source geometry was not matching the destination we have to add influence for each extra destination vertex index
 	if (VertexIndexDestToVertexIndexSrcMatches.Num() > 0)
 	{
-		TArray<bool> DestinationVertexIndexMatched;
-		DestinationVertexIndexMatched.AddZeroed(PointNumberDest);
-
-		int32 InfluenceNumberDest = ImportDataDest.Influences.Num();
-		int32 AlternateInfluenceNumber = AlternateInfluences.Num();
+		TBitArray<> DestinationVertexIndexMatched(false, PointNumberDest);
+		const int32 AlternateInfluenceNumber = AlternateInfluences.Num();
 		
 		//We want to avoid making duplicate so we use a map where the key is the boneindex mix with the destination vertex index
 		TMap<uint64, int32> InfluenceKeyToInfluenceIndex;
@@ -2995,13 +2974,6 @@ bool FLODUtilities::UpdateAlternateSkinWeights(
 			}
 		}
 	}
-	else if (NumUnusedVertices > 0)
-	{
-		const FUnusedInfluenceBuilder InfluenceBuilder(
-			VertexIndexSrcToVertexIndexDestMatches, SourceVertexIndexToAlternateInfluenceIndexMap, PointNumberSrc,
-			AlternateInfluences);
-		InfluenceBuilder.TryBuilding(UnusedSrcFaceVert);
-	}
 	
 	// Check if there are any points that have no weight assignments after all is said and done. Attempt to average across neighbors to reconstruct
 	// those weights. Currently this relies on these points being completely surrounded by at least two points that have weights assigned to them.
@@ -3010,6 +2982,13 @@ bool FLODUtilities::UpdateAlternateSkinWeights(
 	{
 		UnassignedVertexBitmask[Wedge.VertexIndex] = true;
 	}
+
+	// mark unused vertices as assigned to basically skip them
+	for (uint32 UnusedDstVertexIndex: UnusedDstFaceVert)
+	{
+		UnassignedVertexBitmask[UnusedDstVertexIndex] = false;
+	}
+
 	for (const SkeletalMeshImportData::FRawBoneInfluence& Influence: AlternateInfluences)
 	{
 		UnassignedVertexBitmask[Influence.VertexIndex] = false;
