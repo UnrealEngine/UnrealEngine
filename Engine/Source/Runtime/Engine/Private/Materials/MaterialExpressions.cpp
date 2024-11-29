@@ -4007,7 +4007,7 @@ void UMaterialExpressionMeshPaintTextureObject::GetExpressionToolTip(TArray<FStr
 
 uint32 UMaterialExpressionMeshPaintTextureObject::GetOutputType(int32 OutputIndex)
 {
-	return MCT_TextureVirtual | MCT_TextureMeshPaint;
+	return MCT_Texture2D;
 }
 
 int32 UMaterialExpressionMeshPaintTextureObject::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)

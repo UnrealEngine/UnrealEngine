@@ -3481,6 +3481,7 @@ const TCHAR* FHLSLMaterialTranslator::DescribeType(EMaterialValueType Type) cons
 	case MCT_LWCVector3:			return TEXT("LWCVector3");
 	case MCT_LWCVector4:			return TEXT("LWCVector4");
 	case MCT_TextureCollection:		return TEXT("TextureCollection");
+	case MCT_TextureMeshPaint:		return TEXT("TextureMeshPaint");
 	default:						return TEXT("unknown");
 	};
 }
@@ -3519,6 +3520,7 @@ const TCHAR* FHLSLMaterialTranslator::HLSLTypeString(EMaterialValueType Type) co
 	case MCT_LWCVector3:			return TEXT("FWSVector3");
 	case MCT_LWCVector4:			return TEXT("FWSVector4");
 	case MCT_TextureCollection:		return TEXT("FResourceCollection");
+	case MCT_TextureMeshPaint:		return TEXT("TextureMeshPaint");
 	default:						return TEXT("unknown");
 	};
 }
@@ -3557,6 +3559,7 @@ const TCHAR* FHLSLMaterialTranslator::HLSLTypeStringDeriv(EMaterialValueType Typ
 	case MCT_LWCVector3:			return (DerivativeStatus == EDerivativeStatus::Valid) ? TEXT("FWSVector3Deriv") : TEXT("FWSVector3");
 	case MCT_LWCVector4:			return (DerivativeStatus == EDerivativeStatus::Valid) ? TEXT("FWSVector4Deriv") : TEXT("FWSVector4");
 	case MCT_TextureCollection:		return TEXT("FResourceCollection");
+	case MCT_TextureMeshPaint:		return TEXT("TextureMeshPaint");
 	default:						return TEXT("unknown");
 	};
 }
@@ -4786,6 +4789,10 @@ int32 FHLSLMaterialTranslator::ValidCast(int32 Code, EMaterialValueType DestType
 			return ValidCast(AccessUniformExpression(Code), DestType);
 		}
 	}
+	else if ((SourceType & MCT_TextureMeshPaint) && (DestType & MCT_Texture2D))
+	{
+		return Code;
+	}
 	else if(IsFloatNumericType(SourceType) && IsFloatNumericType(DestType))
 	{
 		const FDerivInfo CodeDerivInfo = GetDerivInfo(Code);
@@ -4897,7 +4904,7 @@ int32 FHLSLMaterialTranslator::ForceCast(int32 Code, EMaterialValueType DestType
 		StaticBoolToFloat = CastValue(StaticBoolToFloat, MCT_Float, DestType, GetForceCastFlags(ForceCastFlags));
 		return AddInlinedCodeChunk(DestType, *StaticBoolToFloat);
 	}
-	else if ((SourceType & MCT_TextureVirtual) && (DestType & MCT_Texture2D))
+	else if ((SourceType & (MCT_TextureVirtual|MCT_TextureMeshPaint)) && (DestType & MCT_Texture2D))
 	{
 		return Code;
 	}
@@ -7147,16 +7154,14 @@ int32 FHLSLMaterialTranslator::TextureSample(
 	const bool bFromCollection = (TextureType & MCT_TextureCollection) != 0;
 	TextureType = EMaterialValueType(TextureType & ~MCT_TextureCollection);
 
-	const bool bMeshPaint = (TextureType & MCT_TextureMeshPaint) != 0;
-	TextureType = EMaterialValueType(TextureType & ~MCT_TextureMeshPaint);
-
 	if (ShaderFrequency != SF_Pixel && MipValueMode == TMVM_MipBias)
 	{
 		Errorf(TEXT("MipBias is only supported in the pixel shader"));
 		return INDEX_NONE;
 	}
 
-	const bool bVirtualTexture = TextureType == MCT_TextureVirtual;
+	const bool bMeshPaint = TextureType == MCT_TextureMeshPaint;
+	const bool bVirtualTexture = bMeshPaint || TextureType == MCT_TextureVirtual;
 	if (bVirtualTexture)
 	{
 		if (Material->GetMaterialDomain() != MD_Surface && Material->GetMaterialDomain() != MD_DeferredDecal)
@@ -7217,7 +7222,7 @@ int32 FHLSLMaterialTranslator::TextureSample(
 	}
 
 	// If not 2D texture, disable AutomaticViewMipBias.
-	if (!(TextureType & (MCT_Texture2D | MCT_TextureVirtual)))
+	if (!(TextureType & (MCT_Texture2D | MCT_TextureVirtual | MCT_TextureMeshPaint)))
 	{
 		AutomaticViewMipBias = false;
 	}
@@ -8925,7 +8930,7 @@ int32 FHLSLMaterialTranslator::MeshPaintTextureCoordinateIndex()
 
 int32 FHLSLMaterialTranslator::MeshPaintTextureDescriptor()
 {
-	return AddInlinedCodeChunkZeroDeriv(EMaterialValueType(MCT_TextureVirtual | MCT_TextureMeshPaint), TEXT("GetMeshPaintTextureDescriptor(GetPrimitiveData(Parameters))"));
+	return AddInlinedCodeChunkZeroDeriv(MCT_TextureMeshPaint, TEXT("GetMeshPaintTextureDescriptor(GetPrimitiveData(Parameters))"));
 }
 
 int32 FHLSLMaterialTranslator::MeshPaintTextureReplace(int32 Invalid, int32 Valid)
