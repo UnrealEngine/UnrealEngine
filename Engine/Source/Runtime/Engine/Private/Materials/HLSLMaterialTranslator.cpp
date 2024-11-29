@@ -738,6 +738,7 @@ FHLSLMaterialTranslator::FHLSLMaterialTranslator(FMaterial* InMaterial,
 ,	bUsesPerInstanceFadeAmount(false)
 ,	bCullIntermediateUniformExpressions(GCullIntermediateUniformExpressions)
 ,	bUsesExplicitDerivatives(false)
+,	bUsesVirtualTextureSampleForNormalProperty(false)
 ,	bIsInRuntimeVirtualTextureOutput(false)
 ,	AddingUniformExpression(0)
 ,	AllocatedUserTexCoords()
@@ -7306,6 +7307,11 @@ int32 FHLSLMaterialTranslator::TextureSample(
 		{
 			TextureName += FString::Printf(TEXT("Material.VirtualTexturePhysical_%d, Material.VirtualTexturePhysical_%dSampler")
 				, VirtualTextureIndex, VirtualTextureIndex);
+		}
+
+		if (MaterialProperty == MP_Normal)
+		{
+			bUsesVirtualTextureSampleForNormalProperty = true;
 		}
 
 		NumVtSamples++;

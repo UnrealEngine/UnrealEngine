@@ -449,6 +449,11 @@ protected:
 	/** The generated shader source uses explicit ddx()/ddy() calls */
 	uint32 bUsesExplicitDerivatives : 1;
 
+	/** 
+	  * Tracks if any virtual texture samples are used in the subgraph for the normal property.
+	  * This is read later to know if the PixelNormalWS node is "connected" to virtual texture samples.
+	  */
+	uint32 bUsesVirtualTextureSampleForNormalProperty : 1;
 	/** Flag that tracks if we are compiling a runtime virtual texture output subgraph. */
 	uint32 bIsInRuntimeVirtualTextureOutput : 1;
 
