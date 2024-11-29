@@ -1,0 +1,231 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "LearningAgentsEntitiesManagerComponent.h"
+#include "Engine/World.h"
+#include "LearningLog.h"
+#include "LearningAgentsGym.h"
+#include "LearningAgentsEntityInterface.h"
+
+void ULearningAgentsEntitiesManagerComponent::InitializeEntities()
+{
+	TObjectPtr<ALearningAgentsGymBase> Gym = Cast<ALearningAgentsGymBase>(GetOwner());
+	if (Gym)
+	{
+		if (!CheckEntityClasses())
+		{
+			return;
+		}
+
+		if (Gym->GetLocalRole() == ROLE_Authority)
+		{
+			for (FEntityInfo& EntityInfo : Entities)
+			{
+				SpawnEntities(EntityInfo, EntityInfo.EpisodeStartEntitySpawnCount);
+			}
+		}
+
+		// This is in a separate loop because initialization may be dependent on when all entities are spawned 
+		for (TPair<FName, FSpawnedEntitiesInfo>& UniqueTypeEntities : EntitiesPool)
+		{
+			for (TScriptInterface<ILearningAgentsEntityInterface>& Entity : UniqueTypeEntities.Value.SpawnedEntities)
+			{
+				Entity.GetInterface()->InitializeEntity(Gym);
+			}
+		}
+
+	}
+}
+
+void ULearningAgentsEntitiesManagerComponent::ResetEntities()
+{
+	TObjectPtr<ALearningAgentsGymBase> Gym = Cast<ALearningAgentsGymBase>(GetOwner());
+	if (Gym)
+	{
+		if (!CheckEntityClasses())
+		{
+			return;
+		}
+		for (TPair<FName, FSpawnedEntitiesInfo>& UniqueTypeEntities : EntitiesPool)
+		{
+			for (int32 i = 0; i < UniqueTypeEntities.Value.SpawnedEntities.Num(); ++i)
+			{
+				if (i < UniqueTypeEntities.Value.EntityInfo.EpisodeStartEntitySpawnCount)
+				{
+					// Make sure transform is applied before reset to wipe all data (ex: distance traveled)
+					if (TObjectPtr<AActor> ActorEntity = Cast<AActor>(UniqueTypeEntities.Value.SpawnedEntities[i].GetObject()))
+					{
+						FTransform RandomTransform;
+						RandomizeTransform(RandomTransform, UniqueTypeEntities.Value.EntityInfo.EntitySpawnZOffset);
+						ActorEntity->SetActorTransform(RandomTransform);
+					}
+					UniqueTypeEntities.Value.SpawnedEntities[i].GetInterface()->ResetEntity(Gym);
+					UniqueTypeEntities.Value.SpawnedEntities[i].GetInterface()->Enable();
+				}
+				else
+				{
+					UniqueTypeEntities.Value.SpawnedEntities[i].GetInterface()->Disable();
+				}
+			}
+		}
+	}
+}
+
+TScriptInterface<ILearningAgentsEntityInterface> ULearningAgentsEntitiesManagerComponent::SpawnEntity(const FEntityInfo& EntityInfo, const FTransform& InTransform)
+{
+	TArray<TScriptInterface<ILearningAgentsEntityInterface>> SpawnedEntities = SpawnEntities(EntityInfo, 1, false, InTransform);
+	if (!SpawnedEntities.IsEmpty())
+	{
+		return SpawnedEntities.Top();
+	}
+	else
+	{
+		UE_LOG(LogLearning, Warning, TEXT("Could not spawn entity from class %s!"), *EntityInfo.EntityClass->GetName());
+		return TScriptInterface<ILearningAgentsEntityInterface>();
+	}
+}
+
+TArray<TScriptInterface<ILearningAgentsEntityInterface>> ULearningAgentsEntitiesManagerComponent::SpawnEntities(const FEntityInfo& EntityInfo, int32 SpawnCount, bool bRandomizeTransformInGym, const FTransform& InTransform)
+{
+	TArray<TScriptInterface<ILearningAgentsEntityInterface>> SpawnedEntities;
+	SpawnedEntities.SetNumUninitialized(SpawnCount);
+
+	FActorSpawnParameters SpawnParameters;
+	SpawnParameters.Owner = GetOwner();
+
+	FTransform Transform = InTransform;
+
+	int32 SuccessfulSpawnCount = 0;
+	if (FSpawnedEntitiesInfo* SpawnEntitiesInfo = EntitiesPool.Find(EntityInfo.EntityClass->GetFName()))
+	{
+		for (TScriptInterface<ILearningAgentsEntityInterface>& Entity : SpawnEntitiesInfo->SpawnedEntities)
+		{
+			if (SuccessfulSpawnCount == SpawnCount)
+			{
+				return SpawnedEntities;
+			}
+			if (!Entity.GetInterface()->IsEnabled())
+			{
+				if (TObjectPtr<AActor> ActorEntity = Cast<AActor>(Entity.GetObject()))
+				{
+					if (bRandomizeTransformInGym)
+					{
+						RandomizeTransform(Transform, EntityInfo.EntitySpawnZOffset);
+					}
+					else
+					{
+						ProjectTransform(Transform);
+					}
+					ActorEntity->SetActorTransform(Transform);
+				}
+
+				Entity.GetInterface()->Enable();
+				SpawnedEntities.Add(Entity);
+
+				SuccessfulSpawnCount++;
+			}
+		}
+		// Allocate new object and add to pool because there's not enough in pool to pull from.
+		for (int32 Index = SuccessfulSpawnCount; SuccessfulSpawnCount < SpawnCount; ++SuccessfulSpawnCount)
+		{
+			if (bRandomizeTransformInGym)
+			{
+				RandomizeTransform(Transform, EntityInfo.EntitySpawnZOffset);
+			}
+			else
+			{
+				ProjectTransform(Transform);
+			}
+			TObjectPtr<AActor> Entity = GetWorld()->SpawnActor<AActor>(EntityInfo.EntityClass, Transform.GetLocation(), Transform.GetRotation().Rotator(), SpawnParameters);
+			SpawnEntitiesInfo->SpawnedEntities.Add(Entity);
+			SpawnedEntities.Add(TScriptInterface<ILearningAgentsEntityInterface>(Entity));
+		}
+	}
+	// New entity spawned during an episode
+	else
+	{
+		FSpawnedEntitiesInfo NewSpawnEntitiesInfo;
+		NewSpawnEntitiesInfo.EntityInfo = EntityInfo;
+
+		if (bRandomizeTransformInGym)
+		{
+			RandomizeTransform(Transform, EntityInfo.EntitySpawnZOffset);
+		}
+		else
+		{
+			ProjectTransform(Transform);
+		}
+		for (int32 Index = 0; Index < SpawnCount; ++Index)
+		{
+			TObjectPtr<AActor> Entity = GetWorld()->SpawnActor<AActor>(EntityInfo.EntityClass, Transform.GetLocation(), Transform.GetRotation().Rotator(), SpawnParameters);
+			NewSpawnEntitiesInfo.SpawnedEntities.Add(Entity);
+			SpawnedEntities.Add(TScriptInterface<ILearningAgentsEntityInterface>(Entity));
+		}
+		EntitiesPool.Add(EntityInfo.EntityClass->GetFName(), NewSpawnEntitiesInfo);
+	}
+	return SpawnedEntities;
+}
+
+void ULearningAgentsEntitiesManagerComponent::BeginPlay()
+{
+	Super::BeginPlay();
+	CheckEntityClasses();
+
+	for (FEntityInfo& EntityInfo : Entities)
+	{
+		FSpawnedEntitiesInfo SpawnedEntitiesInfo;
+		SpawnedEntitiesInfo.EntityInfo = EntityInfo;
+		EntitiesPool.Add(EntityInfo.EntityClass->GetFName(), SpawnedEntitiesInfo);
+	}
+}
+
+void ULearningAgentsEntitiesManagerComponent::ProjectTransform(FTransform& Transform) const
+{
+	if (TObjectPtr<ALearningAgentsGymBase> Gym = Cast<ALearningAgentsGymBase>(GetOwner()))
+	{
+		Transform.SetLocation(Gym->ProjectPointToGym(Transform.GetLocation()));
+	}
+	else
+	{
+		UE_LOG(LogLearning, Warning, TEXT("Entities Manager Component attached to an owner that is not a ALearningAgentsGymBase!"));
+	}
+}
+
+void ULearningAgentsEntitiesManagerComponent::RandomizeTransform(FTransform& OutTransform, float LocationZOffset) const
+{
+	if (TObjectPtr<ALearningAgentsGymBase> Gym = Cast<ALearningAgentsGymBase>(GetOwner()))
+	{
+		FVector Location = Gym->GenerateRandomLocationInGym();
+		Location.Z += LocationZOffset;
+		OutTransform.SetLocation(Location);
+		OutTransform.SetRotation(Gym->GenerateRandomRotationInGym().Quaternion());
+	}
+	else
+	{
+		UE_LOG(LogLearning, Warning, TEXT("Entities Manager Component attached to an owner that is not a ALearningAgentsGymBase!"));
+	}
+}
+
+bool ULearningAgentsEntitiesManagerComponent::CheckEntityClasses() const
+{
+	if (Entities.IsEmpty())
+	{
+		UE_LOG(LogLearning, Error, TEXT("No entity classes are setup for %s!"), *GetName());
+		return false;
+	}
+
+	for (const FEntityInfo& EntityInfo : Entities)
+	{
+		if (!EntityInfo.EntityClass)
+		{
+			UE_LOG(LogLearning, Error, TEXT("An entity spawn entry is set to None for %s!"), *GetName());
+			return false;
+		}
+
+		if (!EntityInfo.EntityClass->ImplementsInterface(ULearningAgentsEntityInterface::StaticClass()))
+		{
+			UE_LOG(LogLearning, Error, TEXT("Invalid entity class! %s does not implement ILearningAgentsEntityInterface!"), *EntityInfo.EntityClass->GetName());
+			return false;
+		}
+	}
+	return true;
+}

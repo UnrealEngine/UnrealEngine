@@ -1,0 +1,115 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+
+#include "LearningAgentsGymsManager.h"
+#include "LearningAgentsGym.h"
+#include "LearningLog.h"
+#include "Engine/World.h"
+#include "NavigationSystem.h"
+#include "AI/NavigationSystemBase.h"
+#include "Misc/CommandLine.h"
+
+ALearningAgentsGymsManager::ALearningAgentsGymsManager()
+{
+	PrimaryActorTick.bCanEverTick = false;
+	PrimaryActorTick.bStartWithTickEnabled = false;
+}
+
+void ALearningAgentsGymsManager::SpawnGyms()
+{
+	InitializeRandomStream();
+
+	FVector TemplateSpawnLocation = GetActorLocation();
+
+	for (FSpawnGymInfo& GymTemplate : GymTemplates)
+	{
+		FActorSpawnParameters SpawnParameters;
+		SpawnParameters.Owner = this;
+
+		int32 CurrentSpawnCount = 0;
+		int32 GridSize = FMath::CeilToInt32(FMath::Sqrt(static_cast<float>(GymTemplate.SpawnCount)));
+		bool bFirstGym = true;
+
+		FVector MinBounds = FVector::ZeroVector;
+		FVector MaxBounds = FVector::ZeroVector;
+		FName GymTag;
+
+		for (int32 Row = 0; Row < GridSize; ++Row)
+		{
+			for (int32 Col = 0; Col < GridSize; ++Col)
+			{
+				if (CurrentSpawnCount == GymTemplate.SpawnCount)
+				{
+					break;
+				}
+
+				TObjectPtr<ALearningAgentsGymBase> Gym;
+
+				if (bFirstGym)
+				{
+					bFirstGym = false;
+					Gym = GetWorld()->SpawnActor<ALearningAgentsGymBase>(GymTemplate.GymClass, TemplateSpawnLocation, FRotator::ZeroRotator, SpawnParameters);
+					Gym->GetGymExtents(MinBounds, MaxBounds);
+				}
+				else
+				{
+					FVector SpawnLocation = FVector(Row * (GymsSpacing + (MaxBounds.X - MinBounds.X)) + TemplateSpawnLocation.X, Col * (GymsSpacing + (MaxBounds.Y - MinBounds.Y) + TemplateSpawnLocation.Y), TemplateSpawnLocation.Z);
+					Gym = GetWorld()->SpawnActor<ALearningAgentsGymBase>(GymTemplate.GymClass, SpawnLocation, FRotator::ZeroRotator, SpawnParameters);
+				}
+
+				SpawnedGyms.Add(Gym);
+				
+				check(RandomStream.IsValid());
+				Gym->SetRandomStream(RandomStream);
+
+				CurrentSpawnCount++;
+			}
+		}
+		TemplateSpawnLocation.X += (GymsSpacing + (MaxBounds.X - MinBounds.X)) * (GridSize);
+	}
+	
+	if (TObjectPtr<UNavigationSystemV1> NavigationSystem = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld()))
+	{
+		NavigationSystem->Build();
+	}
+	else
+	{
+		UE_LOG(LogLearning, Log, TEXT("Unable to build navigation system due to invalid navigation system reference!"));
+	}
+}
+
+int32 ALearningAgentsGymsManager::GetGymsCount() const
+{
+	int32 Count = 0;
+	for (const FSpawnGymInfo& GymTemplate : GymTemplates)
+	{
+		Count += GymTemplate.SpawnCount;
+	}
+	return Count;
+}
+
+void ALearningAgentsGymsManager::InitializeRandomStream()
+{
+	FString RandomSeedInput;
+	if (FParse::Value(FCommandLine::Get(), TEXT("GymsManagerRandomSeed"), RandomSeedInput))
+	{
+		if (RandomSeedInput.StartsWith(TEXT("=")))
+		{
+			RandomSeedInput = RandomSeedInput.RightChop(1);
+			UE_LOG(LogLearning, Log, TEXT("Removed leading '=' from RandomSeedInput: %s"), *RandomSeedInput);
+		}
+		RandomSeed = FCString::Atoi(*RandomSeedInput);
+	}
+	RandomStream = MakeShareable(new FRandomStream);
+	RandomStream->Initialize(RandomSeed);
+	UE_LOG(LogLearning, Log, TEXT("GymsManager initialized with seed %d!"), RandomSeed);
+}
+
+void ALearningAgentsGymsManager::Start()
+{
+	SpawnGyms();
+	for (TObjectPtr<ALearningAgentsGymBase>& SpawnedGym : SpawnedGyms)
+	{
+		SpawnedGym->Initialize();
+	}
+}
