@@ -120,9 +120,8 @@ FBuiltRange* CloneLeaves(FScratchAllocator& Scratch, uint64 Num, const void* InD
 
 void FMemberBuilder::BuildSuperStruct(FScratchAllocator& Scratch, const FStructDeclaration& Super, const FDebugIds& Debug)
 {
-	// If we need to support EMemberPresence::RequireAll for sub structs,
-	// we need access to struct declaration here or create an empty super
-	// structs that we throw away in BuildAndReset.
+	// If we need to support dense substructs, we need access to struct declaration here 
+	// or create an empty super structs that we throw away in BuildAndReset.
 	if (Members.IsEmpty() || (Members.Num() == 1 && IsSuper(Members[0].Schema.Type)))
 	{
 		return;
@@ -135,9 +134,13 @@ void FMemberBuilder::BuildSuperStruct(FScratchAllocator& Scratch, const FStructD
 
 FBuiltStruct* FMemberBuilder::BuildAndReset(FScratchAllocator& Scratch, const FStructDeclaration& Declared, const FDebugIds& Debug)
 {
-	checkf(!(Declared.Super && Declared.Occupancy == EMemberPresence::RequireAll),
-		TEXT("Requiring sub structs to be dense isn't implemented, %s"), *Debug.Print(Declared.Id));
 #if DO_CHECK
+	if (Declared.Occupancy == EMemberPresence::RequireAll)
+	{
+		checkf(Members.Num() == Declared.NumMembers, TEXT("'%s' requires exactly %d members but %d were added"), *Debug.Print(Declared.Id), Declared.NumMembers, Members.Num());
+		checkf(!Declared.Super, TEXT("Bug, dense substructs should fail DeclareStruct() check"));
+	}
+	
 	// Verify members were added in declared order
 	if (int32 Num = Members.Num())
 	{

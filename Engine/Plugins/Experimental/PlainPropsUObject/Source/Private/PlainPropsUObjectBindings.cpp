@@ -239,7 +239,8 @@ FCommonStructIds::FCommonStructIds(const FCommonScopeIds& Scopes, TIdIndexer<FNa
 {}
 
 FCommonMemberIds::FCommonMemberIds(TIdIndexer<FName>& Names)
-: Value(					Names.NameMember("Value"))
+: Key(						Names.NameMember("Key"))
+, Value(					Names.NameMember("Value"))
 , Add(						Names.NameMember("Add"))
 , Del(						Names.NameMember("Del"))
 , Id(						Names.NameMember("Id"))
@@ -376,18 +377,45 @@ static EMemberPresence GetOccupancy(const UStruct* Struct)
 	return EMemberPresence::AllowSparse;
 }
 
+using FMemberArray = TArray<FMemberId, TInlineAllocator<64>>;
+
+inline void DeclareMembers(FMemberArray& Out, const UStruct* Struct)
+{
+	for (FProperty* It = Struct->PropertyLink; It && It->GetOwner<UStruct>() == Struct; It = It->PropertyLinkNext)
+	{
+		Out.Add(GUE.Names.NameMember(It->GetFName()));
+	}
+}
+
+// Must match BindSuperMembers
+static void DeclareSuperMembers(FMemberArray& Out, const UStruct* Struct)
+{
+	if (const UStruct* Super = Struct->GetInheritanceSuper())
+	{
+		DeclareSuperMembers(Out, Super);
+		if (ShouldBind(Super))
+		{
+			DeclareMembers(Out, Super);
+		}
+	}
+}
+
 static FStructSchemaId DeclareStruct(const UStruct* Struct)
 {
 	FTypeId Type = IndexType(Struct);
 	FStructSchemaId Id = GUE.Names.IndexStruct(Type);
 	FOptionalStructSchemaId  Super = IndexSuper(Struct);
 	EMemberPresence Occupancy = GetOccupancy(Struct);
-	TArray<FMemberId, TInlineAllocator<64>> Members;
-	for (FProperty* It = Struct->PropertyLink; It && It->GetOwner<UStruct>() == Struct; It = It->PropertyLinkNext)
-	{
-		Members.Add(GUE.Names.NameMember(It->GetFName()));
-	}
 	
+	FMemberArray Members;
+	if (Super && Occupancy == EMemberPresence::RequireAll)
+	{
+		// Flatten inheritance chain for dense structs
+		Super = NoId;
+		DeclareSuperMembers(/* out */ Members, Struct);
+	}
+	DeclareMembers(/* out */ Members, Struct);
+
 	GUE.Types.DeclareStruct(Id, Type, Members, Occupancy, Super);
 
 	return Id;
@@ -2559,6 +2587,7 @@ public:
 
 	void								BindMember(FProperty* Property) { Members.Emplace(BindProperty(Property)); }
 	TConstArrayView<FMemberBinding>		GetMembers() const { return Members; }
+	bool								IsDense() { return GetOwnerOccupancy() == EMemberPresence::RequireAll; }
 
 private:
 	const FStructSchemaId							Owner;
@@ -2843,7 +2872,31 @@ private:
 	}
 };
 
-void BindStruct(FStructSchemaId Id, UStruct* Struct)
+inline void BindMembers(FPropertyBinder& Out, const UStruct* Struct)
+{
+	for (FProperty* It = Struct->PropertyLink; It && It->GetOwner<UStruct>() == Struct; It = It->PropertyLinkNext)
+	{
+		if (ShouldBind(It))
+		{
+			Out.BindMember(It);
+		}
+	}
+}
+
+// Must match DeclareSuperMembers
+void BindSuperMembers(FPropertyBinder& Out, const UStruct* Struct)
+{
+	if (const UStruct* Super = Struct->GetInheritanceSuper())
+	{
+		BindSuperMembers(Out, Super);
+		if (ShouldBind(Super))
+		{
+			BindMembers(Out, Super);
+		}
+	}
+}
+
+void BindStruct(FStructSchemaId Id, const UStruct* Struct)
 {
 	if (GUE.Customs.FindStruct(Id))
 	{
@@ -2851,13 +2904,12 @@ void BindStruct(FStructSchemaId Id, UStruct* Struct)
 	}
 
 	FPropertyBinder Binder(Id);
-	for (FProperty* It = Struct->PropertyLink; It && It->GetOwner<UStruct>() == Struct; It = It->PropertyLinkNext)
+	if (Struct->GetSuperStruct() && Binder.IsDense())
 	{
-		if (ShouldBind(It))
-		{
-			Binder.BindMember(It);
-		}
+		BindSuperMembers(/* out */ Binder, Struct);
 	}
+	BindMembers(/* out */ Binder, Struct);
+
 	GUE.Schemas.BindStruct(Id, Id, Binder.GetMembers());
 	
 	// Don't bind CDOs, object defaults are passed in from top and objects aren't owned by containers 
@@ -3103,65 +3155,61 @@ public:
 		SavedObjects.Emplace(Id, bFlat ? SaveStruct(Object, Id, FlatCtx) : SaveStructDelta(Object, CDO, Id, DeltaCtx));
 	}
 
-	//TArray64<uint8>	Write() const
-	//{
-	//	// Build partial schemas
-	//	const FStructBindIds BindIds(GUE.DeltaCustoms, GUE.Schemas);
-	//	FSchemasBuilder SchemaBuilders(GUE.Types, BindIds, Scratch);
-	//	for (const IdBuiltStructPair& Object : SavedObjects)
-	//	{
-	//		SchemaBuilders.NoteStructAndMembers(Object.Key, *Object.Value);
-	//	}
-	//	FBuiltSchemas Schemas = SchemaBuilders.Build(); 
+	TArray64<uint8>	Write() const
+	{
+		// Build partial schemas
+		const FStructBindIds BindIds(GUE.DeltaCustoms, GUE.Schemas);
+		FSchemasBuilder SchemaBuilders(GUE.Types, BindIds, Scratch);
+		for (const IdBuiltStructPair& Object : SavedObjects)
+		{
+			SchemaBuilders.NoteStructAndMembers(Object.Key, *Object.Value);
+		}
+		FBuiltSchemas Schemas = SchemaBuilders.Build(); 
 
-	//	// Filter out declared but unused names and ids
-	//	FWriter Writer(GUE.Names, BindIds, Schemas, ESchemaFormat::InMemoryNames);
-	//	TArray<FName> UsedNames;
-	//	UsedNames.Reserve(Writer.GetUsedNames().Num());
-	//	for (FNameId Name : Writer.GetUsedNames())
-	//	{
-	//		UsedNames.Add(GUE.Names.ResolveName(Name));
-	//	}
-	//
-	//	// Write ids. Just copying in-memory FNames, a stable format might use SaveNameBatch().
-	//	TArray64<uint8> Out;
-	//	WriteU32(Out, Magics[0]);
-	//	WriteNumAndArray(Out, TArrayView<const FName, int32>(UsedNames));
+		// Filter out declared but unused names and ids
+		FWriter Writer(GUE.Names, BindIds, Schemas, ESchemaFormat::InMemoryNames);
+		TArray<FName> UsedNames;
+		UsedNames.Reserve(Writer.GetUsedNames().Num());
+		for (FNameId Name : Writer.GetUsedNames())
+		{
+			UsedNames.Add(GUE.Names.ResolveName(Name));
+		}
+	
+		// Write ids. Just copying in-memory FNames, a stable format might use SaveNameBatch().
+		TArray64<uint8> Out;
+		WriteInt(Out, Magics[0]);
+		WriteNumAndArray(Out, TArrayView<const FName, int32>(UsedNames));
 
-	//	// Write schemas
-	//	WriteU32(Out, Magics[1]);
-	//	WriteAlignmentPadding<uint32>(Out);
-	//	TArray64<uint8> Tmp;
-	//	Writer.WriteSchemas(/* Out */ Tmp);
-	//	WriteNumAndArray(Out, TArrayView<const uint8, int64>(Tmp));
-	//	Tmp.Reset();
+		// Write schemas
+		WriteInt(Out, Magics[1]);
+		WriteAlignmentPadding<uint32>(Out);
+		TArray64<uint8> Tmp;
+		Writer.WriteSchemas(/* Out */ Tmp);
+		WriteNumAndArray(Out, TArrayView<const uint8, int64>(Tmp));
+		Tmp.Reset();
 
-	//	// Write objects
-	//	WriteU32(Out, Magics[2]);
-	//	for (const TPair<FStructSchemaId, FBuiltStruct*>& Object : SavedObjects)
-	//	{
-	//		WriteU32(/* out */ Tmp, Magics[3]);
-	//		WriteU32(/* out */ Tmp, Writer.GetWriteId(Object.Key).Get().Idx);
-	//		Writer.WriteMembers(/* out */ Tmp, Object.Key, *Object.Value);
-	//		WriteSkippableSlice(Out, Tmp);
-	//		Tmp.Reset();
-	//	}
+		// Write objects
+		WriteInt(Out, Magics[2]);
+		for (const TPair<FStructSchemaId, FBuiltStruct*>& Object : SavedObjects)
+		{
+			WriteInt(/* out */ Tmp, Magics[3]);
+			WriteInt(/* out */ Tmp, Writer.GetWriteId(Object.Key).Get().Idx);
+			Writer.WriteMembers(/* out */ Tmp, Object.Key, *Object.Value);
+			WriteSkippableSlice(Out, Tmp);
+			Tmp.Reset();
+		}
 
-	//	// Write object terminator
-	//	WriteSkippableSlice(Out, TConstArrayView64<uint8>());
-	//	WriteU32(Out, Magics[4]);
-	//
-	//	// Write names
-	//	WriteNumAndArray(Out, SavedNames.Names.Array());
-	//	WriteU32(Out, Magics[5]);
-	//	
-	//	return Out;
-	//}
+		// Write object terminator
+		WriteSkippableSlice(Out, TConstArrayView64<uint8>());
+		WriteInt(Out, Magics[4]);
+		
+		return Out;
+	}
 
 private:
 	using IdBuiltStructPair = TPair<FStructSchemaId, FBuiltStruct*>;
 	using FPropertyBindings = TCustomPropertyBindings<PropertyBatchType>;
-	static constexpr uint32 Magics[] = { 0xFEEDF00D, 0xABCD1234, 0xDADADAAA, 0x99887766, 0xF0F1F2F3 , 0x00112233};
+	static constexpr uint32 Magics[] = { 0xFEEDF00D, 0xABCD1234, 0xDADADAAA, 0x99887766, 0xF0F1F2F3 };
 
 	TArray<IdBuiltStructPair>	SavedObjects;
 	PropertyBatchType			SavedProperties;
@@ -3171,29 +3219,34 @@ private:
 	FSaveContext				FlatCtx;
 	FSaveContext				DeltaCtx;
 
-	//template<typename ArrayType>
-	//static void WriteNumAndArray(TArray64<uint8>& Out, const ArrayType& Items)
-	//{
-	//	WriteU32(Out, IntCastChecked<uint32>(Items.Num()));
-	//	WriteArray(Out, Items);
-	//}
+	template<typename ArrayType>
+	static void WriteNumAndArray(TArray64<uint8>& Out, const ArrayType& Items)
+	{
+		WriteInt(Out, IntCastChecked<uint32>(Items.Num()));
+		WriteArray(Out, Items);
+	}
 
-	//template<typename T>
-	//static TConstArrayView<T> GrabNumAndArray(/* in-out */ FByteReader& It)
-	//{
-	//	uint32 Num = It.Grab<uint32>();
-	//	return MakeArrayView(reinterpret_cast<const T*>(It.GrabBytes(Num * sizeof(T))), Num);
-	//}
+	template<typename T>
+	static TConstArrayView<T> GrabNumAndArray(/* in-out */ FByteReader& It)
+	{
+		uint32 Num = It.Grab<uint32>();
+		return MakeArrayView(reinterpret_cast<const T*>(It.GrabBytes(Num * sizeof(T))), Num);
+	}
 };
 
 
 static void Roundtrip()
 {
-	TBatchSaver<FMemoryPropertyBatch> Saver(GUObjectArray.GetObjectArrayNum());
-	for (TObjectIterator<UObject> It; It; ++It)
+	TArray64<uint8> Data;
 	{
-		Saver.Save(*It);
+		TBatchSaver<FMemoryPropertyBatch> Batch(GUObjectArray.GetObjectArrayNum());
+		for (TObjectIterator<UObject> It; It; ++It)
+		{
+			Batch.Save(*It);
+		}
+		Data = Batch.Write();
 	}
+
 }
 
 static void TestBindings()

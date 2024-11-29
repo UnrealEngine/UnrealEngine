@@ -253,7 +253,7 @@ static ELeafWidth GetBasicWidth(FLeafBindType Leaf)
 
 [[nodiscard]] static FBuiltStruct* SaveRangeItem(const uint8* Struct, FDefaultStruct Default, const FSaveContext& Ctx)
 {
-	return SaveStructDeltaIfDiff(Struct, Default.Struct, Default.Id, Ctx);
+	return SaveStructDelta(Struct, Default.Struct, Default.Id, Ctx);
 }
 
 [[nodiscard]] static FMemberType ToMemberType(FMemberBindType In)
@@ -308,6 +308,20 @@ static void SaveMember(FMemberBuilder& Out, const void* Struct, FMemberId Name, 
 	Out.AddStruct(Name, Member.Id, SaveStruct(At(Struct, Member.Offset), Member.Id, Ctx));
 }
 
+inline void SaveAllMembers(FMemberBuilder& Out, const void* Struct, const FSchemaBinding& Schema, TConstArrayView<FMemberId> MemberOrder, const FSaveContext& Ctx)
+{
+	for (FMemberVisitor It(Schema); It.HasMore(); )
+	{
+		FMemberId Name = MemberOrder[It.GetIndex()];
+		switch (It.PeekKind())
+		{
+			case EMemberKind::Leaf:		SaveMember(Out, Struct, Name, Ctx, It.GrabLeaf());		break;
+			case EMemberKind::Range:	SaveMember(Out, Struct, Name, Ctx, It.GrabRange());		break;
+			case EMemberKind::Struct:	SaveMember(Out, Struct, Name, Ctx, It.GrabStruct());	break;
+		}
+	}
+}
+
 FBuiltStruct* SaveStruct(const void* Struct, FStructSchemaId BindId, const FSaveContext& Ctx)
 {
 	const FStructDeclaration* Declaration = nullptr;
@@ -320,18 +334,7 @@ FBuiltStruct* SaveStruct(const void* Struct, FStructSchemaId BindId, const FSave
 	{
 		const FSchemaBinding& Schema = Ctx.Schemas.GetStruct(BindId);
 		Declaration = &Ctx.Declarations.Get(Schema.DeclId);	
-		TConstArrayView<FMemberId> MemberOrder = Declaration->GetMemberOrder();
-
-		for (FMemberVisitor It(Schema); It.HasMore(); )
-		{
-			FMemberId Name = MemberOrder[It.GetIndex()];
-			switch (It.PeekKind())
-			{
-				case EMemberKind::Leaf:		SaveMember(Out, Struct, Name, Ctx, It.GrabLeaf());		break;
-				case EMemberKind::Range:	SaveMember(Out, Struct, Name, Ctx, It.GrabRange());		break;
-				case EMemberKind::Struct:	SaveMember(Out, Struct, Name, Ctx, It.GrabStruct());	break;
-			}
-		}
+		SaveAllMembers(Out, Struct, Schema, Declaration->GetMemberOrder(), Ctx);
 	}
 
 	return Out.BuildAndReset(Ctx.Scratch, *Declaration, Ctx.Declarations.GetDebug());
@@ -526,7 +529,7 @@ static void SaveMemberDelta(FMemberBuilder& Out, const void* Struct, const void*
 {
 	if (FBuiltStruct* Delta = SaveStructDeltaIfDiff(At(Struct, Member.Offset), At(Default, Member.Offset), Member.Id, Ctx))
 	{
-		Out.AddStruct(Name, Member.Id, MoveTemp(Delta));
+		Out.AddStruct(Name, Member.Id, Delta);
 	}
 }
 
@@ -535,15 +538,22 @@ static const FStructDeclaration& SaveSchemaBoundStructDelta(FMemberBuilder& Out,
 	const FStructDeclaration& Declaration = Ctx.Declarations.Get(Schema.DeclId);
 	TConstArrayView<FMemberId> MemberOrder = Declaration.GetMemberOrder();
 
-	for (FMemberVisitor It(Schema); It.HasMore(); )
+	if (Declaration.Occupancy == EMemberPresence::AllowSparse)
 	{
-		FMemberId Name = MemberOrder[It.GetIndex()];
-		switch (It.PeekKind())
+		for (FMemberVisitor It(Schema); It.HasMore(); )
 		{
-			case EMemberKind::Leaf:		SaveMemberDelta(Out, Struct, Default, Name, Ctx, It.GrabLeaf());	break;
-			case EMemberKind::Range:	SaveMemberDelta(Out, Struct, Default, Name, Ctx, It.GrabRange());	break;
-			case EMemberKind::Struct:	SaveMemberDelta(Out, Struct, Default, Name, Ctx, It.GrabStruct());	break;
+			FMemberId Name = MemberOrder[It.GetIndex()];
+			switch (It.PeekKind())
+			{
+				case EMemberKind::Leaf:		SaveMemberDelta(Out, Struct, Default, Name, Ctx, It.GrabLeaf());	break;
+				case EMemberKind::Range:	SaveMemberDelta(Out, Struct, Default, Name, Ctx, It.GrabRange());	break;
+				case EMemberKind::Struct:	SaveMemberDelta(Out, Struct, Default, Name, Ctx, It.GrabStruct());	break;
+			}
 		}
+	}
+	else
+	{
+		SaveAllMembers(Out, Struct, Schema, MemberOrder, Ctx);
 	}
 
 	return Declaration;

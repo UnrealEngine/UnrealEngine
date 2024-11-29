@@ -215,7 +215,8 @@ static void* NoteStructOrEnum(FSchemasBuilder& AllSchemas, bool bStruct, FSchema
 
 void FStructSchemaBuilder::NoteMembersRecursively(const FBuiltStruct& Struct)
 {
-	check(Declaration.Occupancy != EMemberPresence::RequireAll || Struct.NumMembers == Declaration.NumMembers);
+	checkf(Declaration.Occupancy != EMemberPresence::RequireAll || Struct.NumMembers == Declaration.NumMembers,
+		TEXT("'%s' with %d members noted while declared to always have all %d members"), *AllSchemas.GetDebug().Print(Declaration.Id), Struct.NumMembers, Declaration.NumMembers);
 	MinMembers = FMath::Min(MinMembers, Struct.NumMembers);
 	
 	if (Struct.NumMembers == 0)

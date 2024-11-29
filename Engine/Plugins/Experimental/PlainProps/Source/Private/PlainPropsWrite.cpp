@@ -37,6 +37,8 @@ struct FWriteIds
 	TArray<FTypeId>						KeptParameters;
 	TArray<FNameId>						KeptNames;
 
+	const FDebugIds&					Debug;
+
 	FNameId								Remap(FNameId Old) const				{ return Names[Old.Idx].Get(); }
 	FMemberId							Remap(FMemberId Old) const				{ return { Remap(Old.Id) }; }
 	FFlatScopeId						Remap(FFlatScopeId Old) const			{ return { Remap(Old.Name) }; }
@@ -201,6 +203,7 @@ static void CopyUsedIds(TArray<T>& Out, const TBitArray<>& Used, C&& Ids)
 
 FWriteIds::FWriteIds(const FIdIndexerBase& Ids, const IStructBindIds& InBindIds, const FBuiltSchemas& Schemas, ESchemaFormat Format)
 : BindIds(InBindIds)
+, Debug(Ids)
 {
 	Structs.Init(NoId, Ids.NumStructs());
 	Enums.Init(NoId, Ids.NumEnums());
@@ -377,7 +380,9 @@ static void WriteSchema(TArray64<uint8>& Out, const FBuiltStructSchema& Struct, 
 	TArray<FMemberId> MemberNames = NewIds.HasStableNames() ? RemapIds(NewIds, Struct.MemberNames) : Struct.MemberNames;
 	TArray<FSchemaId> InnerSchemas = GetInnerSchemas(Struct, NewIds, Inheritance);
 
-	check(MemberNames.Num() + UsesSuper(Inheritance) == MemberTypes.Num());
+	checkf(MemberNames.Num() + UsesSuper(Inheritance) == MemberTypes.Num(), 
+		TEXT("'%s' has %d member names and %d unnamed super but %d types"), 
+		*NewIds.Debug.Print(Struct.Type), MemberNames.Num(), UsesSuper(Inheritance), MemberTypes.Num());
 
 	// Zero init for determinism
 	alignas(FStructSchema) uint8 HeaderData[offsetof(FStructSchema, Footer)] = {};
@@ -453,9 +458,9 @@ static void WriteEnumConstants(TArray64<uint8>& Out, ELeafWidth Width, TConstArr
 static void WriteSchema(TArray64<uint8>& Out, const FBuiltEnumSchema& Enum, const FWriteIds& NewIds)
 {
 	bool bIsSequence = Enum.Mode == EEnumMode::Flag ? IsFlagSequence(Enum.Constants) : IsFlatSequence(Enum.Constants);
-	TArray<FNameId> Names = RemapIds(NewIds, Enum.Names);
+	TArray<FNameId> Names = NewIds.HasStableNames() ? RemapIds(NewIds, Enum.Names) : Enum.Names;
 
-	FEnumSchema BinaryHeader = { NewIds.Remap(Enum.Type) };
+	FEnumSchema BinaryHeader = { NewIds.HasStableNames() ? NewIds.Remap(Enum.Type) : Enum.Type };
 	BinaryHeader.FlagMode = Enum.Mode == EEnumMode::Flag;
 	BinaryHeader.ExplicitConstants = !bIsSequence;
 	BinaryHeader.Width = Enum.Width;

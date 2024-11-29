@@ -602,7 +602,7 @@ struct IDefaultStructs
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-struct FStructBindIds : IStructBindIds
+struct FStructBindIds final : IStructBindIds
 {
 	FStructBindIds(const FCustomBindings& InCustoms, const FSchemaBindings& InSchemas)
 	: Customs(InCustoms)
@@ -612,7 +612,7 @@ struct FStructBindIds : IStructBindIds
 	const FCustomBindings& Customs;
 	const FSchemaBindings& Schemas;
 
-	virtual FStructSchemaId GetDeclId(FStructSchemaId BindId) const override final;
+	PLAINPROPS_API virtual FStructSchemaId GetDeclId(FStructSchemaId BindId) const override;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////

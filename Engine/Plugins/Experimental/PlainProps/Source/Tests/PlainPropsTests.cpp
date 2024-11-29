@@ -229,24 +229,24 @@ TArray64<uint8> FTestBatchBuilder::Write()
 		const FAnsiString& Str = ResolveName(Name);
 		WriteData(Tmp, *Str, Str.Len() + 1);
 	}
-	WriteU32(Out, TestMagics[0]);
+	WriteInt(Out, TestMagics[0]);
 	WriteSkippableSlice(Out, Tmp);
 	Tmp.Reset();
 
 	// Write schemas
-	WriteU32(Out, TestMagics[1]);
+	WriteInt(Out, TestMagics[1]);
 	Writer.WriteSchemas(/* Out */ Tmp);
 	WriteAlignmentPadding<uint32>(Out);
-	WriteU32(Out, IntCastChecked<uint32>(Tmp.Num()));
+	WriteInt(Out, IntCastChecked<uint32>(Tmp.Num()));
 	WriteArray(Out, Tmp);
 	Tmp.Reset();
 
 	// Write objects
-	WriteU32(Out, TestMagics[2]);
+	WriteInt(Out, TestMagics[2]);
 	for (const TPair<FStructSchemaId, FBuiltStruct*>& Object : Objects)
 	{
-		WriteU32(/* out */ Tmp, TestMagics[3]);
-		WriteU32(/* out */ Tmp, Writer.GetWriteId(Object.Key).Get().Idx);
+		WriteInt(/* out */ Tmp, TestMagics[3]);
+		WriteInt(/* out */ Tmp, Writer.GetWriteId(Object.Key).Get().Idx);
 		Writer.WriteMembers(/* out */ Tmp, Object.Key, *Object.Value);
 		WriteSkippableSlice(Out, Tmp);
 		Tmp.Reset();
@@ -254,7 +254,7 @@ TArray64<uint8> FTestBatchBuilder::Write()
 
 	// Write object terminator
 	WriteSkippableSlice(Out, TConstArrayView64<uint8>());
-	WriteU32(Out, TestMagics[4]);
+	WriteInt(Out, TestMagics[4]);
 		
 	return Out;
 }

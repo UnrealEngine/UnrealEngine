@@ -151,7 +151,7 @@ public:
 	TArray64<uint8>				Write() const;
 
 private:
-	using IdBuiltStructPair = TPair<FStructSchemaId, FBuiltStruct*>;
+	using IdBuiltStructPair = TPair<FStructSchemaId, const FBuiltStruct*>;
 	TArray<IdBuiltStructPair>	SavedObjects;
 	FNameBinding				SavedNames;
 	FCustomBindingsOverlay		Customs;
@@ -175,7 +175,7 @@ template<class T>
 bool FBatchSaver::SaveDelta(const T& Object, const T& Default) 
 {
 	FDualStructSchemaId Id = IndexStructDualId<FIds, TTypename<std::remove_reference_t<T>>>();
-	if (FBuiltStruct* Delta = SaveStructDeltaIfDiff(&Object, &Default, Id.BindId, {GTypes, GSchemas, Customs, Scratch}))
+	if (const FBuiltStruct* Delta = SaveStructDeltaIfDiff(&Object, &Default, Id.BindId, {GTypes, GSchemas, Customs, Scratch}))
 	{
 		SavedObjects.Emplace(Id.DeclId, MoveTemp(Delta));
 		return true;
@@ -186,7 +186,7 @@ bool FBatchSaver::SaveDelta(const T& Object, const T& Default)
 template<typename ArrayType>
 void WriteNumAndArray(TArray64<uint8>& Out, const ArrayType& Items)
 {
-	WriteU32(Out, IntCastChecked<uint32>(Items.Num()));
+	WriteInt(Out, IntCastChecked<uint32>(Items.Num()));
 	WriteArray(Out, Items);
 }
 
@@ -221,11 +221,11 @@ TArray64<uint8> FBatchSaver::Write() const
 	
 	// Write ids. Just copying in-memory FNames, a stable format might use SaveNameBatch().
 	TArray64<uint8> Out;
-	WriteU32(Out, Magics[0]);
+	WriteInt(Out, Magics[0]);
 	WriteNumAndArray(Out, TArrayView<const FName, int32>(UsedNames));
 
 	// Write schemas
-	WriteU32(Out, Magics[1]);
+	WriteInt(Out, Magics[1]);
 	WriteAlignmentPadding<uint32>(Out);
 	TArray64<uint8> Tmp;
 	Writer.WriteSchemas(/* Out */ Tmp);
@@ -233,11 +233,11 @@ TArray64<uint8> FBatchSaver::Write() const
 	Tmp.Reset();
 
 	// Write objects
-	WriteU32(Out, Magics[2]);
-	for (const TPair<FStructSchemaId, FBuiltStruct*>& Object : SavedObjects)
+	WriteInt(Out, Magics[2]);
+	for (const TPair<FStructSchemaId, const FBuiltStruct*>& Object : SavedObjects)
 	{
-		WriteU32(/* out */ Tmp, Magics[3]);
-		WriteU32(/* out */ Tmp, Writer.GetWriteId(Object.Key).Get().Idx);
+		WriteInt(/* out */ Tmp, Magics[3]);
+		WriteInt(/* out */ Tmp, Writer.GetWriteId(Object.Key).Get().Idx);
 		Writer.WriteMembers(/* out */ Tmp, Object.Key, *Object.Value);
 		WriteSkippableSlice(Out, Tmp);
 		Tmp.Reset();
@@ -245,11 +245,11 @@ TArray64<uint8> FBatchSaver::Write() const
 
 	// Write object terminator
 	WriteSkippableSlice(Out, TConstArrayView64<uint8>());
-	WriteU32(Out, Magics[4]);
+	WriteInt(Out, Magics[4]);
 	
 	// Write names
 	WriteNumAndArray(Out, SavedNames.Names.Array());
-	WriteU32(Out, Magics[5]);
+	WriteInt(Out, Magics[5]);
 		
 	return Out;
 }
