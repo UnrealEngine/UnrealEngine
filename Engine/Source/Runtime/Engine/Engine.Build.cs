@@ -426,7 +426,8 @@ public class Engine : ModuleRules
 					"HierarchicalLODUtilities",
 					"LevelInstanceEditor",
 					"NaniteBuilder",
-					"MassEntityEditor"
+					"MassEntityEditor",
+					"SVGDistanceField"
 				}
 			);
 		}
