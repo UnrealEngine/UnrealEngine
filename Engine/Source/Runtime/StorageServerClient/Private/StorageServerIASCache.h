@@ -4,21 +4,21 @@
 
 #include "IO/IoDispatcherBackend.h"
 
-#ifndef WITH_STORAGESERVER_LOCAL_CACHE
-	#define WITH_STORAGESERVER_LOCAL_CACHE 0 // disabled by default
+#ifndef WITH_STORAGESERVER_IAS_CACHE
+	#define WITH_STORAGESERVER_IAS_CACHE 0 // disabled by default. this code is likely to be removed soon
 #endif
 
-#if !UE_BUILD_SHIPPING && WITH_STORAGESERVER_LOCAL_CACHE
+#if !UE_BUILD_SHIPPING && WITH_STORAGESERVER_IAS_CACHE
 #include "IO/IasCache.h"
 #include "Containers/MpscQueue.h"
 
 class FStorageServerConnection;
 
-class FStorageServerLocalCache : public IIoDispatcherBackend, public TSharedFromThis<FStorageServerLocalCache>
+class FStorageServerIASCache : public IIoDispatcherBackend, public TSharedFromThis<FStorageServerIASCache>
 {
 public:
-	FStorageServerLocalCache(FStorageServerConnection& InConnection);
-	virtual ~FStorageServerLocalCache() = default;
+	FStorageServerIASCache(FStorageServerConnection& InConnection);
+	virtual ~FStorageServerIASCache() = default;
 
 	bool ResolveFromCache(FIoRequestImpl* Request);
 	void OptionalCacheWrite(FIoRequestImpl* Request, const FIoBuffer& Buffer);

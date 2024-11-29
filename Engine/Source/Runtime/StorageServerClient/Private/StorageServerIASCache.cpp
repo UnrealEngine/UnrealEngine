@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "StorageServerLocalCache.h"
+#include "StorageServerIASCache.h"
 #include "StorageServerConnection.h"
 #include "Misc/ScopeLock.h"
 #include "Misc/Paths.h"
@@ -10,25 +10,25 @@
 #include "ProfilingDebugging/CountersTrace.h"
 #include "Modules/ModuleManager.h"
 
-#if !UE_BUILD_SHIPPING && WITH_STORAGESERVER_LOCAL_CACHE
+#if !UE_BUILD_SHIPPING && WITH_STORAGESERVER_IAS_CACHE
 
 /******************************************************************************************************************************
 *                                                                                                                             * 
-*  Enable with -ZenLocalCache  + can use  -ZenDropLocalCache to clear the IAS cache on startup.								  *
+*  Enable with -ZenIASCache  + can use  -ZenDropIASCache to clear the IAS cache on startup.								  *
 *                                                                                                                             * 
 *******************************************************************************************************************************/
 
-int32 GStorageServerLocalCacheMinDataSizeKB = 0;
-static FAutoConsoleVariableRef CVar_StorageServerLocalCacheMinDataSizeKB(
-	TEXT("s.StorageServerLocalCache.MinDataSizeKB"),
-	GStorageServerLocalCacheMinDataSizeKB,
+int32 GStorageServerIASCacheMinDataSizeKB = 0;
+static FAutoConsoleVariableRef CVar_StorageServerIASCacheMinDataSizeKB(
+	TEXT("s.StorageServerIASCache.MinDataSizeKB"),
+	GStorageServerIASCacheMinDataSizeKB,
 	TEXT("Minimum data size to store in the cache (KB)")
 );
 
-int32 GStorageServerLocalCacheMaxDataSizeKB = -1;
-static FAutoConsoleVariableRef CVar_StorageServerLocalCacheMaxDataSizeKB(
-	TEXT("s.StorageServerLocalCache.MaxDataSizeKB"),
-	GStorageServerLocalCacheMaxDataSizeKB,
+int32 GStorageServerIASCacheMaxDataSizeKB = -1;
+static FAutoConsoleVariableRef CVar_StorageServerIASCacheMaxDataSizeKB(
+	TEXT("s.StorageServerIASCache.MaxDataSizeKB"),
+	GStorageServerIASCacheMaxDataSizeKB,
 	TEXT("Maximum data size to store in the cache (KB). Set to -1 to try and cache everything")
 );
 
@@ -41,17 +41,17 @@ namespace
 	bool bCacheIsReadOnly = false;
 }
 
-TRACE_DECLARE_INT_COUNTER(ZenCacheHitBytes,         TEXT("ZenClient/LocalCache/MemoryHitBytes"));
-TRACE_DECLARE_INT_COUNTER(ZenCacheMaterializeBytes, TEXT("ZenClient/LocalCache/DiskHitBytes"));
-TRACE_DECLARE_INT_COUNTER(ZenCacheMissBytes,        TEXT("ZenClient/LocalCache/MissBytes"));
-TRACE_DECLARE_INT_COUNTER(ZenCachePutBytes,         TEXT("ZenClient/LocalCache/PutBytes"));
+TRACE_DECLARE_INT_COUNTER(ZenIASCacheHitBytes,         TEXT("ZenClient/IASCache/MemoryHitBytes"));
+TRACE_DECLARE_INT_COUNTER(ZenIASCacheMaterializeBytes, TEXT("ZenClient/IASCache/DiskHitBytes"));
+TRACE_DECLARE_INT_COUNTER(ZenIASCacheMissBytes,        TEXT("ZenClient/IASCache/MissBytes"));
+TRACE_DECLARE_INT_COUNTER(ZenIASCachePutBytes,         TEXT("ZenClient/IASCache/PutBytes"));
 
 /******************************************************************************************************************************/
 
 
 
 
-FStorageServerLocalCache::FStorageServerLocalCache(FStorageServerConnection& InConnection) 
+FStorageServerIASCache::FStorageServerIASCache(FStorageServerConnection& InConnection) 
 	: Connection(InConnection)
 {
 	if (FModuleManager::Get().ModuleExists(TEXT("IoStoreOnDemand")) )
@@ -63,14 +63,14 @@ FStorageServerLocalCache::FStorageServerLocalCache(FStorageServerConnection& InC
 					FString CacheDir = FPaths::ProjectPersistentDownloadDir();
 					if (!CacheDir.IsEmpty())
 					{
-						TRACE_CPUPROFILER_EVENT_SCOPE(StorageServerIoDispatcherInitCache);
+						TRACE_CPUPROFILER_EVENT_SCOPE(StorageServerIoDispatcherInitIASCache);
 
 						UE::IoStore::FIasCacheConfig Config;
 						Config.Name = TEXT("zencache");
-						Config.DropCache = FParse::Param(FCommandLine::Get(), TEXT("ZenDropLocalCache"));
+						Config.DropCache = FParse::Param(FCommandLine::Get(), TEXT("ZenDropIASCache"));
 						Cache = UE::IoStore::MakeIasCache(*CacheDir, Config);
 
-						TRACE_IOSTORE_BACKEND_NAME(this, TEXT("StorageServerCache") );
+						TRACE_IOSTORE_BACKEND_NAME(this, TEXT("StorageServerIASCache") );
 				
 						FIoDispatcher::Get().Mount(AsShared(), 1); //must be higher priority than FStorageServerIoDispatcherBackend
 					}
@@ -79,13 +79,13 @@ FStorageServerLocalCache::FStorageServerLocalCache(FStorageServerConnection& InC
 	}
 }
 
-void FStorageServerLocalCache::Initialize(TSharedRef<const FIoDispatcherBackendContext> Context) 
+void FStorageServerIASCache::Initialize(TSharedRef<const FIoDispatcherBackendContext> Context) 
 {
 	BackendContext = Context; 
 }
 
 
-FIoHash FStorageServerLocalCache::GetRequestCacheKey(FIoRequestImpl* Request) const
+FIoHash FStorageServerIASCache::GetRequestCacheKey(FIoRequestImpl* Request) const
 {
 	FIoOffsetAndLength Range(Request->Options.GetOffset(), Request->Options.GetSize());
 
@@ -95,7 +95,7 @@ FIoHash FStorageServerLocalCache::GetRequestCacheKey(FIoRequestImpl* Request) co
 	return HashBuilder.Finalize();
 }
 
-bool FStorageServerLocalCache::ResolveFromCache(FIoRequestImpl* Request)
+bool FStorageServerIASCache::ResolveFromCache(FIoRequestImpl* Request)
 {
 	// bail out if there's no cache
 	if (!Cache.IsValid())
@@ -144,7 +144,7 @@ bool FStorageServerLocalCache::ResolveFromCache(FIoRequestImpl* Request)
 			SetRequestResult(Buffer);
 			CompletedRequests.Enqueue(Request);
 			BackendContext->WakeUpDispatcherThreadDelegate.Execute();
-			TRACE_COUNTER_ADD(ZenCacheHitBytes, Buffer.GetSize());
+			TRACE_COUNTER_ADD(ZenIASCacheHitBytes, Buffer.GetSize());
 			TRACE_IOSTORE_BACKEND_REQUEST_COMPLETED(Request, Buffer.GetSize());
 			return true;
 		}
@@ -169,7 +169,7 @@ bool FStorageServerLocalCache::ResolveFromCache(FIoRequestImpl* Request)
 			if (PendingMaterialize->ErrorCode == EIoErrorCode::Ok)
 			{
 				SetRequestResult(PendingMaterialize->Buffer);
-				TRACE_COUNTER_ADD(ZenCacheMaterializeBytes, PendingMaterialize->Buffer.GetSize());
+				TRACE_COUNTER_ADD(ZenIASCacheMaterializeBytes, PendingMaterialize->Buffer.GetSize());
 				TRACE_IOSTORE_BACKEND_REQUEST_COMPLETED(Request, PendingMaterialize->Buffer.GetSize());
 			}
 			else
@@ -192,12 +192,12 @@ bool FStorageServerLocalCache::ResolveFromCache(FIoRequestImpl* Request)
 	return false;
 }
 
-void FStorageServerLocalCache::OptionalCacheWrite(FIoRequestImpl* Request, const FIoBuffer& Buffer)
+void FStorageServerIASCache::OptionalCacheWrite(FIoRequestImpl* Request, const FIoBuffer& Buffer)
 {
 	if (Cache.IsValid())
 	{
 		uint64 BufferSize = Buffer.GetSize();
-		TRACE_COUNTER_ADD(ZenCacheMissBytes, BufferSize);
+		TRACE_COUNTER_ADD(ZenIASCacheMissBytes, BufferSize);
 
 		// bail out if it's read only (for testing only!)
 		if (bCacheIsReadOnly)
@@ -214,13 +214,13 @@ void FStorageServerLocalCache::OptionalCacheWrite(FIoRequestImpl* Request, const
 		}
 
 		// bail out if it's too small
-		if (BufferSize < GStorageServerLocalCacheMinDataSizeKB*1024)
+		if (BufferSize < GStorageServerIASCacheMinDataSizeKB*1024)
 		{
 			return;
 		}
 
 		// bail out if it's too large
-		if (GStorageServerLocalCacheMaxDataSizeKB > 0 && BufferSize > GStorageServerLocalCacheMaxDataSizeKB*1024)
+		if (GStorageServerIASCacheMaxDataSizeKB > 0 && BufferSize > GStorageServerIASCacheMaxDataSizeKB*1024)
 		{
 			return;
 		}
@@ -229,12 +229,12 @@ void FStorageServerLocalCache::OptionalCacheWrite(FIoRequestImpl* Request, const
 		FIoBuffer PutBuffer(Buffer.GetSize());
 		FMemory::Memcpy(PutBuffer.GetData(), Buffer.GetData(), Buffer.GetSize());
 
-		TRACE_COUNTER_ADD(ZenCachePutBytes, BufferSize);
+		TRACE_COUNTER_ADD(ZenIASCachePutBytes, BufferSize);
 		Cache->Put(GetRequestCacheKey(Request), PutBuffer);
 	}
 }
 
-void FStorageServerLocalCache::ResolveIoRequests(FIoRequestList Requests, FIoRequestList& OutUnresolved)
+void FStorageServerIASCache::ResolveIoRequests(FIoRequestList Requests, FIoRequestList& OutUnresolved)
 {
 	if (Cache.IsValid() && BackendContext->bIsMultiThreaded)
 	{
@@ -248,7 +248,7 @@ void FStorageServerLocalCache::ResolveIoRequests(FIoRequestList Requests, FIoReq
 	}
 }
 
-FIoRequestImpl* FStorageServerLocalCache::GetCompletedIoRequests()
+FIoRequestImpl* FStorageServerIASCache::GetCompletedIoRequests()
 {
 	FIoRequestImpl* Result = nullptr;
 
@@ -262,14 +262,14 @@ FIoRequestImpl* FStorageServerLocalCache::GetCompletedIoRequests()
 	return Result;
 }
 
-bool FStorageServerLocalCache::DoesChunkExist(const FIoChunkId& ChunkId) const
+bool FStorageServerIASCache::DoesChunkExist(const FIoChunkId& ChunkId) const
 {
 	return GetSizeForChunk(ChunkId).IsOk();
 }
 
-TIoStatusOr<uint64> FStorageServerLocalCache::GetSizeForChunk(const FIoChunkId& ChunkId) const
+TIoStatusOr<uint64> FStorageServerIASCache::GetSizeForChunk(const FIoChunkId& ChunkId) const
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(StorageServerIoDispatcherCacheGetSizeForChunk);
+	TRACE_CPUPROFILER_EVENT_SCOPE(StorageServerIoDispatcherIASCacheGetSizeForChunk);
 	int64 ChunkSize = Connection.ChunkSizeRequest(ChunkId);
 	if (ChunkSize >= 0)
 	{
@@ -281,9 +281,9 @@ TIoStatusOr<uint64> FStorageServerLocalCache::GetSizeForChunk(const FIoChunkId& 
 	}
 }
 
-const TCHAR* FStorageServerLocalCache::GetName() const
+const TCHAR* FStorageServerIASCache::GetName() const
 {
-	return TEXT("StorageServerLocalCache");
+	return TEXT("StorageServerIASCache");
 }
 
 
