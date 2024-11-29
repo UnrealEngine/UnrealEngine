@@ -186,7 +186,7 @@ void FLODUtilities::ProcessImportMeshInfluences(const int32 VertexCount, TArray<
 	if (Influences.Num() == 0)
 	{
 		// warn about no influences
-		UE_LOG(LogLODUtilities, Warning, TEXT("Warning skeletal mesh (%s) has no vertex influences"), *MeshName);
+		UE_LOG(LogLODUtilities, Display, TEXT("Warning skeletal mesh (%s) has no vertex influences"), *MeshName);
 		// add one for each wedge entry
 		Influences.AddUninitialized(VertexCount);
 		for (int32 VertexIdx = 0; VertexIdx < VertexCount; VertexIdx++)
