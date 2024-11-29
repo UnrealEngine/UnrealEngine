@@ -398,8 +398,9 @@ public:
 	 * @param	InStyleParams		Optional style parameters and overrides, @see FMenuEntryStyleParams
 	 * @param	bInSearchable		If true, widget will be searchable (default == true)
 	 * @param	InToolTipText		Optional tooltip text to be added to the widget and label
+	 * @param	InIcon				Optional icon to be shown to the left of the label/content
 	 */
-	SLATE_API void AddWidget(const TSharedRef<SWidget>& InWidget, const FText& InLabel, const FMenuEntryStyleParams& InStyleParams, bool bInSearchable = true, const TAttribute<FText>& InToolTipText = FText());
+	SLATE_API void AddWidget(const TSharedRef<SWidget>& InWidget, const FText& InLabel, const FMenuEntryStyleParams& InStyleParams, bool bInSearchable = true, const TAttribute<FText>& InToolTipText = FText(), const TAttribute<FSlateIcon>& InIcon = TAttribute<FSlateIcon>());
 
 	/**
 	* Adds the widget the multibox will use for searching

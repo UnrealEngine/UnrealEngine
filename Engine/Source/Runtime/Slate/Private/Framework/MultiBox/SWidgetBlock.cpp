@@ -5,12 +5,14 @@
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Styling/ToolBarStyle.h"
 #include "Widgets/SToolTip.h"
+#include "Widgets/Images/SImage.h"
 
-FWidgetBlock::FWidgetBlock(TSharedRef<SWidget> InContent, const FText& InLabel, const TAttribute<FText>& InToolTipText, const FMenuEntryStyleParams& InStyleParams)
+FWidgetBlock::FWidgetBlock(TSharedRef<SWidget> InContent, const FText& InLabel, const TAttribute<FText>& InToolTipText, const FMenuEntryStyleParams& InStyleParams, const TAttribute<FSlateIcon>& InIcon)
 	: FMultiBlock(nullptr, nullptr, NAME_None, EMultiBlockType::Widget)
     , ContentWidget(InContent)
 	, Label(InLabel)
 	, ToolTipText(InToolTipText)
+	, Icon(InIcon)
 	, StyleParams(InStyleParams)
 {
 }
@@ -167,6 +169,23 @@ void SWidgetBlock::BuildMultiBlockWidget(const ISlateStyle* StyleSet, const FNam
 
 	static constexpr float IconRightPadding = 4.f;
 
+	// If we were supplied an image than go ahead and use that, otherwise we use a null widget
+	TSharedRef<SWidget> IconWidget = SNullWidget::NullWidget;
+	if (WidgetBlock->Icon.IsSet())
+	{
+		const FSlateIcon& ActualIcon = WidgetBlock->Icon.Get();
+		const FSlateBrush* IconBrush = ActualIcon.GetIcon();
+		if (IconBrush->GetResourceName() != NAME_None)
+		{
+			IconWidget = SNew(SImage)
+				.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+				.Image(IconBrush);
+		}
+	}
+
+	const float MenuIconSize = StyleSet->GetFloat(StyleName, ".MenuIconSize", 16.f);
+
+	// clang-format off
 	ChildSlot
 	.Padding( Padding )	// Large left margin mimics the indent of normal menu items when bNoIndent is false
 	[
@@ -174,15 +193,35 @@ void SWidgetBlock::BuildMultiBlockWidget(const ISlateStyle* StyleSet, const FNam
 		.ToolTip(FMultiBoxSettings::ToolTipConstructor.Execute(WidgetBlock->ToolTipText, nullptr, nullptr, /*ShowActionShortcut=*/ false ))
 		+ SHorizontalBox::Slot()
 		.AutoWidth()
+		.Padding(FMargin(2, 0, 6, 0))
+		[
+			SNew(SBox)
+			.Visibility(IconWidget != SNullWidget::NullWidget ? EVisibility::Visible : EVisibility::Collapsed)
+			.WidthOverride(MenuIconSize + 2)
+			.HeightOverride(MenuIconSize)
+			.HAlign(HAlign_Center)
+			.VAlign(VAlign_Center)
+			[
+				SNew(SBox)
+				.WidthOverride(MenuIconSize)
+				.HeightOverride(MenuIconSize)
+				[
+					IconWidget
+				]
+			]
+		]
+		+ SHorizontalBox::Slot()
+		.Padding(FMargin(2, 0, 6, 0))
+		.AutoWidth()
 		[
 			SNew(SHorizontalBox)
-			.Visibility( bHasLabel ? EVisibility::Visible : EVisibility::Collapsed )
+			.Visibility(bHasLabel ? EVisibility::Visible : EVisibility::Collapsed)
 			+ SHorizontalBox::Slot()
 			.AutoWidth()
 			.Padding(bHasLabel ? FMargin(0.f, 0.f, IconRightPadding, 0.f) : FMargin(0))
 			.VAlign(VAlign_Center)
 			[
-				SNew( STextBlock )
+				SNew(STextBlock)
 				.TextStyle(LabelStyle)
 				.Text(WidgetBlock->Label)
 				.HighlightText(SearchHighlightText)
@@ -196,6 +235,7 @@ void SWidgetBlock::BuildMultiBlockWidget(const ISlateStyle* StyleSet, const FNam
 			WidgetBlock->ContentWidget
 		]
 	];
+	// clang-format on
 
 	SetVisibility(MultiBlock->GetVisibilityOverride());
 }

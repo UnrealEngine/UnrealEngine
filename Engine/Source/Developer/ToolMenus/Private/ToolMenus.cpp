@@ -367,7 +367,7 @@ public:
 			else
 			{
 				Block.WidgetData.StyleParams.bNoIndent = Block.WidgetData.bNoIndent;
-				MenuBuilder.AddWidget(Widget.ToSharedRef(), LabelToDisplay.Get(), Block.WidgetData.StyleParams, Block.WidgetData.bSearchable, Block.ToolTip.Get());
+				MenuBuilder.AddWidget(Widget.ToSharedRef(), LabelToDisplay.Get(), Block.WidgetData.StyleParams, Block.WidgetData.bSearchable, Block.ToolTip.Get(), Block.Icon);
 			}
 		}
 		else
