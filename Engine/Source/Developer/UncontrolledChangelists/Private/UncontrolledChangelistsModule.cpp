@@ -147,6 +147,8 @@ void FUncontrolledChangelistsModule::OnDisabled()
 {
 	// This will make sure callback for initial scan early outs if feature was disabled
 	InitialScanEvent.Reset();
+	
+	StopAssetDiscovery();
 
 	if (bIsStateDirty)
 	{
