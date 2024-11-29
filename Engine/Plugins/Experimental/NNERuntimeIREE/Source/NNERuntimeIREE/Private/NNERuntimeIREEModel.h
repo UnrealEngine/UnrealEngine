@@ -8,6 +8,8 @@
 #include "NNERuntimeRDG.h"
 #include "NNERuntimeIREEMetaData.h"
 
+LLM_DECLARE_TAG(NNERuntimeIREE_Cpu);
+
 namespace UE::NNERuntimeIREE
 {
 	namespace Private
