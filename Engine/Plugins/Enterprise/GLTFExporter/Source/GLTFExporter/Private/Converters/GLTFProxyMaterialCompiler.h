@@ -124,11 +124,6 @@ public:
 		return Normal; // ignore all non-default branches in this runtime switch
 	}
 
-	virtual int32 VirtualTextureOutputReplace(int32 Default, int32 VirtualTexture) override
-	{
-		return Default; // ignore all non-default branches in this runtime switch
-	}
-
 	virtual int32 ReflectionCapturePassSwitch(int32 Default, int32 Reflection) override
 	{
 		return Default; // ignore all non-default branches in this runtime switch

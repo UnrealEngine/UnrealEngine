@@ -449,6 +449,9 @@ protected:
 	/** The generated shader source uses explicit ddx()/ddy() calls */
 	uint32 bUsesExplicitDerivatives : 1;
 
+	/** Flag that tracks if we are compiling a runtime virtual texture output subgraph. */
+	uint32 bIsInRuntimeVirtualTextureOutput : 1;
+
 	/** Incremented and decremented by FAddUniformExpressionScope.  See comments on that class below */
 	int32 AddingUniformExpression;
 
@@ -1193,8 +1196,6 @@ protected:
 	virtual int32 PathTracingRayTypeSwitch(int32 Main, int32 Shadow, int32 IndirectDiffuse, int32 IndirectSpecular, int32 IndirectVolume) override;
 	virtual int32 LightmassReplace(int32 Realtime, int32 Lightmass) override;
 
-	virtual int32 VirtualTextureOutputReplace(int32 Default, int32 VirtualTexture) override;
-
 	virtual int32 ObjectOrientation() override;
 
 	virtual int32 RotateAboutAxis(int32 NormalizedRotationAxisAndAngleIndex, int32 PositionOnAxisIndex, int32 PositionIndex) override;
@@ -1280,7 +1281,9 @@ protected:
 	virtual int32 CustomOutput(class UMaterialExpressionCustomOutput* Custom, int32 OutputIndex, int32 OutputCode) override;
 	int32 CustomOutput(const FString& CustomOutputName, const FString& FunctionName, int32 OutputIndex, int32 OutputCode); // Only used internally and intentionally not exposed on FMaterialCompiler.
 
-	virtual int32 VirtualTextureOutput(uint8 MaterialAttributeMask) override;
+	virtual int32 PushRuntimeVirtualTextureOutput() override;
+	virtual int32 PopRuntimeVirtualTextureOutput(uint8 MaterialAttributeMask) override;
+	virtual bool IsInRuntimeVirtualTextureOutput() const override;
 
 	// Material attributes
 	virtual int32 DefaultMaterialAttributes() override;

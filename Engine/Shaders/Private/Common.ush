@@ -2064,17 +2064,6 @@ bool GetLightmassReplaceState()
 #endif
 }
 
-// Used for the RuntimeVirtualTextureReplace material expression
-// Returns true if rendering to a runtime virtual texture page
-bool GetRuntimeVirtualTextureOutputSwitch()
-{
-#if VIRTUAL_TEXTURE_PAGE_RENDER
-	return true;
-#else
-	return false;
-#endif
-}
-
 struct FWriteToSliceGeometryOutput
 {
 	FScreenVertexOutput Vertex;

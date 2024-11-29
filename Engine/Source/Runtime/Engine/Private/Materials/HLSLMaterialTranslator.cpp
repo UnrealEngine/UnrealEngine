@@ -738,6 +738,7 @@ FHLSLMaterialTranslator::FHLSLMaterialTranslator(FMaterial* InMaterial,
 ,	bUsesPerInstanceFadeAmount(false)
 ,	bCullIntermediateUniformExpressions(GCullIntermediateUniformExpressions)
 ,	bUsesExplicitDerivatives(false)
+,	bIsInRuntimeVirtualTextureOutput(false)
 ,	AddingUniformExpression(0)
 ,	AllocatedUserTexCoords()
 ,	AllocatedUserVertexTexCoords()
@@ -11459,11 +11460,6 @@ int32 FHLSLMaterialTranslator::LightmassReplace(int32 Realtime, int32 Lightmass)
 	return GenericSwitch(TEXT("GetLightmassReplaceState()"), Lightmass, Realtime);
 }
 
-int32 FHLSLMaterialTranslator::VirtualTextureOutputReplace(int32 Default, int32 VirtualTexture)
-{
-	return GenericSwitch(TEXT("GetRuntimeVirtualTextureOutputSwitch()"), VirtualTexture, Default);
-}
-
 int32 FHLSLMaterialTranslator::ObjectOrientation()
 { 
 	return AddInlinedCodeChunkZeroDeriv(MCT_Float3,TEXT("GetObjectOrientation(Parameters)"));
@@ -15557,13 +15553,25 @@ int32 FHLSLMaterialTranslator::CustomOutput(class UMaterialExpressionCustomOutpu
 	return CustomOutput(Custom->GetDescription(), Custom->GetFunctionName(), OutputIndex, OutputCode);
 }
 
-int32 FHLSLMaterialTranslator::VirtualTextureOutput(uint8 AttributeMask)
+int32 FHLSLMaterialTranslator::PushRuntimeVirtualTextureOutput()
 {
-	MaterialCompilationOutput.bHasRuntimeVirtualTextureOutputNode |= AttributeMask != 0;
-	MaterialCompilationOutput.RuntimeVirtualTextureOutputAttributeMask |= AttributeMask;
-
+	bIsInRuntimeVirtualTextureOutput = true;
 	// return value is not used
 	return INDEX_NONE;
+}
+
+int32 FHLSLMaterialTranslator::PopRuntimeVirtualTextureOutput(uint8 AttributeMask)
+{
+	bIsInRuntimeVirtualTextureOutput = false;
+	MaterialCompilationOutput.bHasRuntimeVirtualTextureOutputNode |= AttributeMask != 0;
+	MaterialCompilationOutput.RuntimeVirtualTextureOutputAttributeMask |= AttributeMask;
+	// return value is not used
+	return INDEX_NONE;
+}
+
+bool FHLSLMaterialTranslator::IsInRuntimeVirtualTextureOutput() const
+{
+	return bIsInRuntimeVirtualTextureOutput;
 }
 
 /**
