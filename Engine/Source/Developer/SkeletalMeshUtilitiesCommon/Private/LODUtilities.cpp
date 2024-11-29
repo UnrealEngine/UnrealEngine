@@ -2424,7 +2424,7 @@ static void InfillMissingVertexSkinWeights(
 
 		if (!bPointRemoved)
 		{
-			UE_LOG(LogLODUtilities, Warning, TEXT("Alternate skinning import: Some alternate skinning vertices could not be mapped onto the base mesh. These will be skinned to the root bone."));
+			UE_LOG(LogLODUtilities, Display, TEXT("Alternate skinning import: Some alternate skinning vertices could not be mapped onto the base mesh. These will be skinned to the root bone."));
 			break;
 		}
 	}
