@@ -132,11 +132,26 @@ public:
 	// RAII helper to allow repopulating data model without warnings during reimporting
 	struct FReimportScope
 	{
-		FReimportScope(IAnimationDataModel* InModel) : PopulationFlagGuard(InModel->GetPopulationFlag(), false)
+		FReimportScope(IAnimationDataModel* InModel) : bPopulationFlagRef(InModel->GetPopulationFlag())
 		{
+			bOriginalValue = bPopulationFlagRef;
+			if (bOriginalValue)
+			{
+				bPopulationFlagRef = false;
+			}
+		}
+
+		~FReimportScope()
+		{
+			// Only reset back to true if that was the original state and currently is false			
+			if (!bPopulationFlagRef && bOriginalValue)
+			{
+				bPopulationFlagRef = bOriginalValue;
+			}
 		}
 	private:
-		TGuardValue<bool> PopulationFlagGuard;
+		bool& bPopulationFlagRef;
+		bool bOriginalValue;
 	};
 #endif // WITH_EDITOR
 
