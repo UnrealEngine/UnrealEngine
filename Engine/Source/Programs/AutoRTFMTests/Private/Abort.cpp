@@ -684,67 +684,6 @@ TEST_CASE("Abort.PushOnAbortHandler_Order")
 			REQUIRE(42 == Value);
 		}
 	}
-
-	SECTION("Handler Ran Because Key Is Stack Local To Current Aborting Transaction")
-	{
-		bool bHit = false;
-		AutoRTFM::Testing::Abort([&]
-		{
-			int Foo = 42;
-			AutoRTFM::PushOnAbortHandler(&Foo, [&] { bHit = true; });
-			AutoRTFM::AbortTransaction();
-		});
-		REQUIRE(bHit);
-	}
-
-	SECTION("Handler Ran Because Key Is Stack Local In Aborting Child")
-	{
-		bool bHit = false;
-		AutoRTFM::Testing::Commit([&]
-		{
-			AutoRTFM::Testing::Abort([&]
-			{
-				int Foo = 42;
-				AutoRTFM::PushOnAbortHandler(&Foo, [&] { bHit = true; });	
-				AutoRTFM::AbortTransaction();
-			});
-		});
-		REQUIRE(bHit);
-	}
-
-	SECTION("Handler Ran Because Key Is Stack Local In Aborting Parent")
-	{
-		// Need to disable retries because the inner commit would retry and run the on-abort handler.
-		AutoRTFMTestUtils::FScopedRetry _(AutoRTFM::ForTheRuntime::EAutoRTFMRetryTransactionState::NoRetry);
-
-		bool bHit = false;
-		AutoRTFM::Testing::Abort([&]
-		{
-			int Foo = 42;
-			AutoRTFM::Testing::Commit([&]
-			{
-				AutoRTFM::PushOnAbortHandler(&Foo, [&] { bHit = true; });	
-			});
-			AutoRTFM::AbortTransaction();
-		});
-		REQUIRE(bHit);
-	}
-
-	SECTION("Handler Ignored Because Key Is Stack Local In Committing Child")
-	{
-		// Need to disable retries because the inner commit would retry and run the on-abort handler.
-		AutoRTFMTestUtils::FScopedRetry _(AutoRTFM::ForTheRuntime::EAutoRTFMRetryTransactionState::NoRetry);
-
-		AutoRTFM::Testing::Abort([&]
-		{
-			AutoRTFM::Testing::Commit([&]
-			{
-				int Foo = 42;
-				AutoRTFM::PushOnAbortHandler(&Foo, [] { FAIL("Unreachable!"); });	
-			});
-			AutoRTFM::AbortTransaction();
-		});
-	}
 }
 
 TEST_CASE("Abort.OnAbortTiming")

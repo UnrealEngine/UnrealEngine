@@ -373,7 +373,7 @@ TEST_CASE("Tests.AVXMaskedStore")
 	{
 		AutoRTFM::Open([&]()
 		{
-			__m256d Lhs = _mm256_load_pd(VectorPtr);
+			__m256d Lhs = _mm256_loadu_pd(VectorPtr);
 			__m256 CmpResult = _mm256_castpd_ps(_mm256_cmp_pd(Lhs, Rhs, 0));
 			int Result = _mm256_movemask_ps(CmpResult);
 			REQUIRE(Result == 0xFF);

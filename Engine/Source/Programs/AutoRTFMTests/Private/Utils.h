@@ -10,9 +10,9 @@ namespace AutoRTFMTestUtils
 {
 
 // Temporarily changes the AutoRTFM retry mode for the lifetime of the FScopedRetry object.
-struct FScopedRetry final
+struct FScopedRetry
 {
-	explicit FScopedRetry(AutoRTFM::ForTheRuntime::EAutoRTFMRetryTransactionState NewRetry)
+	FScopedRetry(AutoRTFM::ForTheRuntime::EAutoRTFMRetryTransactionState NewRetry)
 		: OldRetry(AutoRTFM::ForTheRuntime::GetRetryTransaction())
 	{
 		AutoRTFM::ForTheRuntime::SetRetryTransaction(NewRetry);
@@ -23,9 +23,6 @@ struct FScopedRetry final
 		AutoRTFM::ForTheRuntime::SetRetryTransaction(OldRetry);
 	}
 
-	UE_NONCOPYABLE(FScopedRetry)
-
-private:
 	AutoRTFM::ForTheRuntime::EAutoRTFMRetryTransactionState OldRetry;
 };
 

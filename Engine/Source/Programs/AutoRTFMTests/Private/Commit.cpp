@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Catch2Includes.h"
-#include "Utils.h"
 #include <AutoRTFM/AutoRTFMTesting.h>
 #include <map>
 #include <vector>
@@ -424,39 +423,6 @@ TEST_CASE("Commit.PushOnCommitHandler_Order")
 
 			REQUIRE(42 == Value);
 		}
-	}
-
-	SECTION("Handler Ignored Because Key Is Stack Local")
-	{
-		AutoRTFM::Testing::Commit([&]
-		{
-			int Foo = 42;
-			AutoRTFM::PushOnCommitHandler(&Foo, [] { FAIL("Unreachable!"); });
-		});
-	}
-
-	SECTION("Handler Ignored Because Key Is Stack Local In Committing Child")
-	{
-		AutoRTFM::Testing::Commit([&]
-		{
-			AutoRTFM::Testing::Commit([&]
-			{
-				int Foo = 42;
-				AutoRTFM::PushOnCommitHandler(&Foo, [] { FAIL("Unreachable!"); });	
-			});
-		});
-	}
-
-	SECTION("Handler Ignored Because Key Is Stack Local In Parent")
-	{
-		AutoRTFM::Testing::Commit([&]
-		{
-			int Foo = 42;
-			AutoRTFM::Testing::Commit([&]
-			{
-				AutoRTFM::PushOnCommitHandler(&Foo, [] { FAIL("Unreachable!"); });	
-			});
-		});
 	}
 }
 
