@@ -1872,7 +1872,7 @@ void FTextureEditorToolkit::CreateInternalWidgets()
 
 				+ SHorizontalBox::Slot()
 				.VAlign(VAlign_Center)
-				.AutoWidth()
+				.FillWidth(1.f)
 				[
 					SAssignNew(SourceMipsAlphaDetectedText, STextBlock)
 				]
