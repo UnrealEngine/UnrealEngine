@@ -3557,7 +3557,7 @@ void FPipelineFileCacheManager::BroadcastNewPSOsDelegate()
 	}
 }
 
-void FPipelineFileCacheManager::CacheGraphicsPSO(uint32 RunTimeHash, FGraphicsPipelineStateInitializer const& Initializer, bool bWasPSOPrecached)
+void FPipelineFileCacheManager::CacheGraphicsPSO(uint32 RunTimeHash, FGraphicsPipelineStateInitializer const& Initializer, bool bWasPSOPrecached, FPipelineStateStats** OutStats)
 {
 	if(IsPipelineFileCacheEnabled() && (LogPSOtoFileCache() || ReportNewPSOs()))
 	{
@@ -3639,10 +3639,16 @@ void FPipelineFileCacheManager::CacheGraphicsPSO(uint32 RunTimeHash, FGraphicsPi
 				RegisterPSOUsageDataUpdateForNextSave(*PSOUsage);
 			}
 		}
+
+		// Optionally supply stats to share the lock scope
+		if (OutStats)
+		{
+			*OutStats = RegisterPSOStatsInternal(Lock, RunTimeHash);
+		}
 	}
 }
 
-void FPipelineFileCacheManager::CacheComputePSO(uint32 RunTimeHash, FRHIComputeShader const* Initializer, bool bWasPSOPrecached)
+void FPipelineFileCacheManager::CacheComputePSO(uint32 RunTimeHash, FRHIComputeShader const* Initializer, bool bWasPSOPrecached, FPipelineStateStats** OutStats)
 {
 	if(IsPipelineFileCacheEnabled() && (LogPSOtoFileCache() || ReportNewPSOs()))
 	{
@@ -3714,6 +3720,12 @@ void FPipelineFileCacheManager::CacheComputePSO(uint32 RunTimeHash, FRHIComputeS
 					RegisterPSOUsageDataUpdateForNextSave(*PSOUsage);
 				}
 			}
+		}
+
+		// Optionally supply stats to share the lock scope
+		if (OutStats)
+		{
+			*OutStats = RegisterPSOStatsInternal(Lock, RunTimeHash);
 		}
 	}
 }
@@ -3857,28 +3869,42 @@ void FPipelineFileCacheManager::RegisterPSOCompileFailure(uint32 RunTimeHash, FG
 
 FPipelineStateStats* FPipelineFileCacheManager::RegisterPSOStats(uint32 RunTimeHash)
 {
-	FPipelineStateStats* Stat = nullptr;
 	if(IsPipelineFileCacheEnabled() && LogPSOtoFileCache())
 	{
 		FRWScopeLock Lock(FileCacheLock, SLT_ReadOnly);
+		return RegisterPSOStatsInternal(Lock, RunTimeHash);
+	}
+	
+	return nullptr;
+}
 
-		uint32 PSOHash = RunTimeToPSOUsage.FindChecked(RunTimeHash).PSOHash;
+FPipelineStateStats* FPipelineFileCacheManager::RegisterPSOStatsInternal(FRWScopeLock& Lock, uint32 RunTimeHash)
+{
+	// May fail registration if the user cache has been closed
+	FPSOUsageData* PSOUsage = RunTimeToPSOUsage.Find(RunTimeHash);
+	if (!PSOUsage)
+	{
+		UE_LOG(LogRHI, Display, TEXT("PSO (%u) missing from cache, please instead use the OutStats parameter in CacheGraphicsPSO/CacheComputePSO"), RunTimeHash);
+		return nullptr;
+	}
+
+	uint32 PSOHash = PSOUsage->PSOHash;
+	FPipelineStateStats* Stat = Stats.FindRef(PSOHash);
+	if (!Stat)
+	{
+		Lock.ReleaseReadOnlyLockAndAcquireWriteLock_USE_WITH_CAUTION();
 		Stat = Stats.FindRef(PSOHash);
 		if (!Stat)
 		{
-			Lock.ReleaseReadOnlyLockAndAcquireWriteLock_USE_WITH_CAUTION();
-			Stat = Stats.FindRef(PSOHash);
-			if (!Stat)
-			{
-				Stat = new FPipelineStateStats;
-				Stat->PSOHash = PSOHash;
-				Stats.Add(PSOHash, Stat);
+			Stat = new FPipelineStateStats;
+			Stat->PSOHash = PSOHash;
+			Stats.Add(PSOHash, Stat);
 
-				INC_MEMORY_STAT_BY(STAT_PSOStatMemory, sizeof(FPipelineStateStats) + sizeof(uint32));
-			}
+			INC_MEMORY_STAT_BY(STAT_PSOStatMemory, sizeof(FPipelineStateStats) + sizeof(uint32));
 		}
-		Stat->CreateCount++;
 	}
+	Stat->CreateCount++;
+
 	return Stat;
 }
 

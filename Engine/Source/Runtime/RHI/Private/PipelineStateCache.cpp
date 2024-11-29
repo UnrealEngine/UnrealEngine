@@ -3272,11 +3272,13 @@ FComputePipelineState* PipelineStateCache::GetAndOrCreateComputePipelineState(FR
 		EPSOPrecacheResult PSOPrecacheResult = CheckPipelineStateInCache(ComputeShader);
 
 		bool bWasPSOPrecached = PSOPrecacheResult == EPSOPrecacheResult::Active || PSOPrecacheResult == EPSOPrecacheResult::Complete;
-		FPipelineFileCacheManager::CacheComputePSO(GetTypeHash(ComputeShader), ComputeShader, bWasPSOPrecached);
+		
+		FPipelineStateStats* Stats = nullptr;
+		FPipelineFileCacheManager::CacheComputePSO(GetTypeHash(ComputeShader), ComputeShader, bWasPSOPrecached, &Stats);
 
 		// create new compute state
 		OutCachedState = new FComputePipelineState(ComputeShader, nullptr);
-		OutCachedState->Stats = FPipelineFileCacheManager::RegisterPSOStats(GetTypeHash(ComputeShader));
+		OutCachedState->Stats = Stats;
 		if (DoAsyncCompile)
 		{
 			OutCachedState->SetCompletionEvent(FGraphEvent::CreateGraphEvent());
@@ -3792,11 +3794,13 @@ FGraphicsPipelineState* PipelineStateCache::GetAndOrCreateGraphicsPipelineState(
 		bool DoAsyncCompile = IsAsyncCompilationAllowed(RHICmdList, Initializer.bFromPSOFileCache);
 
 		bool bWasPSOPrecached = PSOPrecacheResult == EPSOPrecacheResult::Active || PSOPrecacheResult == EPSOPrecacheResult::Complete;
-		FPipelineFileCacheManager::CacheGraphicsPSO(GetTypeHash(Initializer), Initializer, bWasPSOPrecached);
+
+		FPipelineStateStats* Stats = nullptr;
+		FPipelineFileCacheManager::CacheGraphicsPSO(GetTypeHash(Initializer), Initializer, bWasPSOPrecached, &Stats);
 
 		// create new graphics state
 		OutCachedState = new FGraphicsPipelineState();
-		OutCachedState->Stats = FPipelineFileCacheManager::RegisterPSOStats(GetTypeHash(Initializer));
+		OutCachedState->Stats = Stats;
 		if (DoAsyncCompile)
 		{
 			OutCachedState->SetCompletionEvent(FGraphEvent::CreateGraphEvent());
