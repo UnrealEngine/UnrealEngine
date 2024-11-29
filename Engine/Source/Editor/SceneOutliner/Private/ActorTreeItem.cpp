@@ -410,9 +410,9 @@ FString FActorTreeItem::GetPackageName() const
 {
 	if (const AActor* ActorPtr = Actor.Get())
 	{
-		if (ActorPtr->IsPackageExternal())
+		if (UPackage* ActorPackage = ActorPtr->GetSceneOutlinerPackage())
 		{
-			return ActorPtr->GetExternalPackage()->GetName();
+			return ActorPackage->GetName();
 		}
 	}
 	

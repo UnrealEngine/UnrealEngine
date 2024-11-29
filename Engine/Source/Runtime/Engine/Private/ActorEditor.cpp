@@ -1059,6 +1059,11 @@ AActor* AActor::GetSceneOutlinerParent() const
 	return GetAttachParentActor();
 }
 
+UPackage* AActor::GetSceneOutlinerPackage() const
+{
+	return GetExternalPackage();
+}
+
 class UHLODLayer* AActor::GetHLODLayer() const
 {
 	return HLODLayer;

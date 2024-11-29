@@ -2648,8 +2648,11 @@ public:
 	/** Returns true if this actor is allowed to be detached from the given actor */
 	ENGINE_API virtual bool EditorCanDetachFrom(const AActor* InParent, FText& OutReason) const { return true; }
 
-	/** Returns the actor attachement parent that should be used in editor */
+	/** Returns the actor attachement parent that should be used in the scene outliner */
 	ENGINE_API virtual AActor* GetSceneOutlinerParent() const;
+
+	/** Returns the actor package that should be used in the scene outliner */
+	ENGINE_API virtual UPackage* GetSceneOutlinerPackage() const;
 
 	/** Called before editor copy, true allow export */
 	virtual bool ShouldExport() { return true; }
