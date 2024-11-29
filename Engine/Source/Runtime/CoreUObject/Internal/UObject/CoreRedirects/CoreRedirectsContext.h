@@ -3,6 +3,7 @@
 #pragma once
 #include "Containers/Map.h"
 #include "Containers/UnrealString.h"
+#include "Misc/TransactionallySafeRWLock.h"
 #include "RedirectionSummary.h"
 #include "UObject/CoreRedirects.h"
 
