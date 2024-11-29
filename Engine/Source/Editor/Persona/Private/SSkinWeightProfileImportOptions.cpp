@@ -7,6 +7,7 @@
 #include "Modules/ModuleManager.h"
 #include "Widgets/Views/SListView.h"
 #include "Widgets/Layout/SUniformGridPanel.h"
+#include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Input/SButton.h"
 #include "PropertyHandle.h"
 #include "DetailLayoutBuilder.h"

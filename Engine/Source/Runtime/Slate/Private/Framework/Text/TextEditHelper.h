@@ -43,4 +43,6 @@ public:
 	 * @return The width of the caret (might be clamped for very small fonts)
 	 */
 	static float CalculateCaretWidth(const float FontMaxCharHeight);
+
+	static bool VerifyTextLength(const FText& InText, FText& OutErrorMessage, int32 LengthToCheck);
 };

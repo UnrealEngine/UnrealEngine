@@ -67,6 +67,7 @@ public:
 					SNew(SInlineEditableTextBlock)
 					.Style(FNiagaraEditorStyle::Get(), "NiagaraEditor.ParameterInlineEditableText")
 					.Text(Parameter, &INiagaraParameterViewModel::GetNameText)
+					.MaximumLength(NAME_SIZE-1)
 					.OnVerifyTextChanged(Parameter, &INiagaraParameterViewModel::VerifyNodeNameTextChanged)
 					.OnTextCommitted(Parameter, &INiagaraParameterViewModel::NameTextCommitted);
 			}

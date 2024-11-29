@@ -416,7 +416,6 @@
 #include "Framework/Views/TableViewTypeTraits.h"
 #include "Widgets/Views/SListView.h"
 #include "Framework/Docking/LayoutService.h"
-#include "Widgets/Text/ISlateEditableTextWidget.h"
 #include "Widgets/Input/IVirtualKeyboardEntry.h"
 #include "Widgets/Input/SMenuAnchor.h"
 #include "Widgets/Input/SEditableText.h"

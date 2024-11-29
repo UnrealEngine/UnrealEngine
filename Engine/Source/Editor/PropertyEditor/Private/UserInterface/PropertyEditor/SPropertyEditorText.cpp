@@ -101,6 +101,7 @@ void SPropertyEditorText::Construct( const FArguments& InArgs, const TSharedRef<
 				.Font(InArgs._Font)
 				.SelectAllTextWhenFocused(false)
 				.ClearKeyboardFocusOnCommit(false)
+				.MaximumLength(MaxLength)
 				.OnTextCommitted(this, &SPropertyEditorText::OnTextCommitted)
 				.OnVerifyTextChanged(this, &SPropertyEditorText::OnVerifyTextChanged)
 				.SelectAllTextOnCommit(false)
@@ -126,6 +127,7 @@ void SPropertyEditorText::Construct( const FArguments& InArgs, const TSharedRef<
 				.Font( InArgs._Font )
 				.SelectAllTextWhenFocused( true )
 				.ClearKeyboardFocusOnCommit(false)
+				.MaximumLength(MaxLength)
 				.OnTextCommitted( this, &SPropertyEditorText::OnTextCommitted )
 				.OnVerifyTextChanged( this, &SPropertyEditorText::OnVerifyTextChanged )
 				.SelectAllTextOnCommit( true )
@@ -227,12 +229,6 @@ void SPropertyEditorText::OnTextCommitted( const FText& NewText, ETextCommit::Ty
 bool SPropertyEditorText::OnVerifyTextChanged(const FText& Text, FText& OutError)
 {
 	const FString& TextString = Text.ToString();
-
-	if (MaxLength > 0 && TextString.Len() > MaxLength)
-	{
-		OutError = FText::Format(LOCTEXT("PropertyTextTooLongError", "This value is too long ({0}/{1} characters)"), TextString.Len(), MaxLength);
-		return false;
-	}
 
 	if (!AllowedCharacters.IsEmpty())
 	{

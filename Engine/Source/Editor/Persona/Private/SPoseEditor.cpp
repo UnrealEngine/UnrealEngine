@@ -136,6 +136,7 @@ TSharedRef< SWidget > SPoseListRow::GenerateWidgetForColumn(const FName& ColumnN
 				.Text(this, &SPoseListRow::GetName)
 				.HighlightText(FilterText)
 				.ToolTipText(LOCTEXT("PoseName_ToolTip", "Modify Pose Name - Make sure this name is unique among all curves per skeleton."))
+				.MaximumLength(NAME_SIZE-1)
 				.OnVerifyTextChanged(this, &SPoseListRow::OnVerifyNameChanged)
 				.OnTextCommitted(this, &SPoseListRow::OnNameCommitted)
 			];

@@ -2783,6 +2783,7 @@ void FNiagaraVariableDetailsCustomization::CustomizeChildren(TSharedRef<IPropert
 						.Font(IDetailLayoutBuilder::GetDetailFont())
 						.SelectAllTextWhenFocused(true)
 						.ClearKeyboardFocusOnCommit(false)
+						.MaximumLength(NAME_SIZE-1)
 						.OnTextCommitted_Lambda([NameHandle](const FText& NewName, ETextCommit::Type)
 						{
 							FScopedTransaction Transaction(LOCTEXT("ChangeVarName", "Change variable name"));
@@ -2957,6 +2958,7 @@ void FNiagaraDataChannelVariableDetailsCustomization::CustomizeChildren(TSharedR
 						.Font(IDetailLayoutBuilder::GetDetailFont())
 						.SelectAllTextWhenFocused(true)
 						.ClearKeyboardFocusOnCommit(false)
+						.MaximumLength(NAME_SIZE-1)
 						.OnTextCommitted_Lambda([NameHandle](const FText& NewName, ETextCommit::Type)
 						{
 							FScopedTransaction Transaction(LOCTEXT("ChangeVarName", "Change variable name"));

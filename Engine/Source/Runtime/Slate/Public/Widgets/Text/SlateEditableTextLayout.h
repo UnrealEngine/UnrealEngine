@@ -27,6 +27,7 @@ class FSlateWindowElementList;
 class FSlateTextBlockLayout;
 class FUICommandList;
 class IBreakIterator;
+class ISlateEditableTextWidget;
 class SWindow;
 enum class ETextShapingMethod : uint8;
 

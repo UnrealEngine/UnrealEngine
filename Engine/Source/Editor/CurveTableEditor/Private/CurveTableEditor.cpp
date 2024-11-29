@@ -171,6 +171,7 @@ class FCurveTableEditorItem : public ICurveEditorTreeItem,  public TSharedFromTh
 					SAssignNew(InlineRenameWidget, SInlineEditableTextBlock)
 					.Text(DisplayName)
 					.ColorAndOpacity(FSlateColor::UseForeground())
+					.MaximumLength(NAME_SIZE-1)
 					.OnTextCommitted(this, &FCurveTableEditorItem::HandleNameCommitted)
 					.OnVerifyTextChanged(this, &FCurveTableEditorItem::VerifyNameChanged)
 				];

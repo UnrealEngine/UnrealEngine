@@ -72,6 +72,7 @@ void SRenameMorphTargetDialog::Construct(const FArguments& InArgs)
 				SAssignNew(NewMorphTargetNameTextBox, SEditableTextBox)
 				.Font(FAppStyle::GetFontStyle( TEXT("PropertyWindow.NormalFont")))
 				.Text(FText::FromName(MorphTarget->GetFName()))
+				.MaximumLength(NAME_SIZE-1)
 				.OnVerifyTextChanged(this, &SRenameMorphTargetDialog::OnVerifyNameChanged)
 				.OnTextCommitted(this, &SRenameMorphTargetDialog::OnRenameTextCommitted)
 			]

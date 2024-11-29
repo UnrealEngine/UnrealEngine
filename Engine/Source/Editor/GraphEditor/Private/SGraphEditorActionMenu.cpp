@@ -13,8 +13,6 @@
 #include "Types/SlateStructs.h"
 #include "Widgets/Layout/SBox.h"
 
-class SEditableTextBox;
-
 SGraphEditorActionMenu::~SGraphEditorActionMenu()
 {
 	OnClosedCallback.ExecuteIfBound();

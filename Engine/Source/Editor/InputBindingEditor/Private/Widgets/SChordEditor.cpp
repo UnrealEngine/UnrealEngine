@@ -14,7 +14,6 @@
 #include "Templates/UniquePtr.h"
 #include "Templates/UnrealTemplate.h"
 #include "UObject/NameTypes.h"
-#include "Widgets/Text/ISlateEditableTextWidget.h"
 #include "Widgets/Text/SlateEditableTextLayout.h"
 
 struct FGeometry;

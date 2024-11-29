@@ -45,6 +45,7 @@ public:
 		, _ReadOnlyForegroundColor()
 		, _FocusedForegroundColor()
 		, _Justification(ETextJustify::Left)
+		, _MaximumLength(-1)
 		, _LineHeightPercentage(1.0f)
 		, _IsReadOnly( false )
 		, _AllowMultiLine( true )
@@ -107,6 +108,9 @@ public:
 
 		/** How the text should be aligned with the margin. */
 		SLATE_ATTRIBUTE(ETextJustify::Type, Justification)
+
+		/** Maximum length of the text. Input will refuse text longer than that. */
+		SLATE_ATTRIBUTE(int32, MaximumLength)
 
 		/** The amount to scale each lines height by. */
 		SLATE_ATTRIBUTE(float, LineHeightPercentage)
@@ -335,6 +339,13 @@ public:
 	SLATE_API void SetReadOnlyForegroundColor(const TAttribute<FSlateColor>& InReadOnlyForegroundColor);
 
 	/**
+	 * Sets the maximum text length that will be accepted by the widget
+	 *
+	 * @param  InMaximumLength		Length to check for. Only values superior to 0 will be taken into account, otherwise no length check will occur.
+	 */
+	SLATE_API void SetMaximumLength(const TAttribute<int32>& InMaximumLength);
+
+	/**
 	 * Sets whether to select word on the mouse double click
 	 *
 	 * @param  InSelectWordOnMouseDoubleClick		Select word on the mouse double click
@@ -513,6 +524,9 @@ protected:
 
 	/** Focused foreground color (overrides style) */
 	TAttribute<FSlateColor> FocusedForegroundColorOverride;
+
+	/** Maximum text length that will be accepted by the widget */
+	TAttribute<int32> MaximumLength;
 
 	/** Whether to disable the context menu */
 	TAttribute< bool > AllowContextMenu;

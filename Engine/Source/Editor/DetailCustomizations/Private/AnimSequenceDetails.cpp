@@ -52,6 +52,7 @@
 #include "UObject/UnrealType.h"
 #include "Viewports.h"
 #include "Widgets/Input/SButton.h"
+#include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SViewport.h"

@@ -5,6 +5,7 @@
 #include "UI/GLTFMaterialBakeSizeCustomization.h"
 #include "UserData/GLTFMaterialUserData.h"
 #include "Widgets/Input/SCheckBox.h"
+#include "Widgets/Input/SEditableText.h"
 #include "SSearchableComboBox.h"
 #include "DetailWidgetRow.h"
 #include "IPropertyUtilities.h"

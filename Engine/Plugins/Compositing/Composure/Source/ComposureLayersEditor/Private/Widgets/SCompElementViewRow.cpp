@@ -104,6 +104,7 @@ TSharedRef<SWidget> SCompElementViewRow::GenerateWidgetForColumn(const FName& Co
 					.Text(ViewModel.Get(), &FCompElementViewModel::GetNameAsText)
 					.ColorAndOpacity(this, &SCompElementViewRow::GetColorAndOpacity)
 					.HighlightText(HighlightText)
+					.MaximumLength(NAME_SIZE-1)
 					.OnVerifyTextChanged(this, &SCompElementViewRow::OnRenameElementTextChanged)
 					.OnTextCommitted(this, &SCompElementViewRow::OnRenameElementTextCommitted)
 					.IsSelected(this, &SCompElementViewRow::IsSelectedExclusively)

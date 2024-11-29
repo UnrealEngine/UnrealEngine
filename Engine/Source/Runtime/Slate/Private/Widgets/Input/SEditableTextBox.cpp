@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Widgets/Input/SEditableTextBox.h"
+#include "Framework/Text/TextEditHelper.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Notifications/SPopUpErrorText.h"
@@ -35,6 +36,7 @@ void SEditableTextBox::Construct( const FArguments& InArgs )
 	BackgroundColorOverride = InArgs._BackgroundColor;
 	ReadOnlyForegroundColorOverride = InArgs._ReadOnlyForegroundColor;
 	FocusedForegroundColorOverride = InArgs._FocusedForegroundColor;
+	MaximumLength = InArgs._MaximumLength;
 	OnTextChanged = InArgs._OnTextChanged;
 	OnVerifyTextChanged = InArgs._OnVerifyTextChanged;
 	OnTextCommitted = InArgs._OnTextCommitted;
@@ -415,6 +417,11 @@ void SEditableTextBox::SetFocusedForegroundColor(const TAttribute<FSlateColor>& 
 	FocusedForegroundColorOverride = InFocusedForegroundColor;
 }
 
+void SEditableTextBox::SetMaximumLength(const TAttribute<int32>& InMaximumLength)
+{
+	MaximumLength = InMaximumLength;
+}
+
 void SEditableTextBox::SetMinimumDesiredWidth(const TAttribute<float>& InMinimumDesiredWidth)
 {
 	EditableText->SetMinDesiredWidth(InMinimumDesiredWidth);
@@ -497,10 +504,12 @@ void SEditableTextBox::OnEditableTextChanged(const FText& InText)
 {
 	OnTextChanged.ExecuteIfBound(InText);
 
-	if (OnVerifyTextChanged.IsBound())
+	const int32 MaximumLengthValue = MaximumLength.Get();
+	if (OnVerifyTextChanged.IsBound() || MaximumLengthValue >= 0)
 	{
 		FText OutErrorMessage;
-		if (!OnVerifyTextChanged.Execute(InText, OutErrorMessage))
+		if (!FTextEditHelper::VerifyTextLength(InText, OutErrorMessage, MaximumLengthValue) ||
+			(OnVerifyTextChanged.IsBound() && !OnVerifyTextChanged.Execute(InText, OutErrorMessage)))
 		{
 			// Display as an error.
 			SetError(OutErrorMessage);
@@ -514,18 +523,16 @@ void SEditableTextBox::OnEditableTextChanged(const FText& InText)
 
 void SEditableTextBox::OnEditableTextCommitted(const FText& InText, ETextCommit::Type InCommitType)
 {
-	if (OnVerifyTextChanged.IsBound())
+	FText OutErrorMessage;
+	if (!FTextEditHelper::VerifyTextLength(InText, OutErrorMessage, MaximumLength.Get()) ||
+		(OnVerifyTextChanged.IsBound() && !OnVerifyTextChanged.Execute(InText, OutErrorMessage)))
 	{
-		FText OutErrorMessage;
-		if (!OnVerifyTextChanged.Execute(InText, OutErrorMessage))
+		// Display as an error.
+		if (InCommitType == ETextCommit::OnEnter)
 		{
-           	// Display as an error.
-			if (InCommitType == ETextCommit::OnEnter)
-			{
-				SetError(OutErrorMessage);
-			}
-			return;
+			SetError(OutErrorMessage);
 		}
+		return;
 	}
 
 	// Text commited without errors, so clear error text

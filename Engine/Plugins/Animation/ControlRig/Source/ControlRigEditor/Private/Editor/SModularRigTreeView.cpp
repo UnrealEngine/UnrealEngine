@@ -341,6 +341,7 @@ TSharedRef<SWidget> SModularRigModelItem::GenerateWidgetForColumn(const FName& C
 		[
 			SAssignNew(InlineWidget, SInlineEditableTextBlock)
 			.Text(this, &SModularRigModelItem::GetName, true)
+			.MaximumLength(NAME_SIZE-1)
 			.OnVerifyTextChanged(this, &SModularRigModelItem::OnVerifyNameChanged)
 			.OnTextCommitted(this, &SModularRigModelItem::OnNameCommitted)
 			.ToolTipText(this, &SModularRigModelItem::GetItemTooltip)

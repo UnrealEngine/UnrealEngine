@@ -46,6 +46,7 @@ public:
 		, _RevertTextOnEscape( false )
 		, _ClearKeyboardFocusOnCommit( true )
 		, _Justification(ETextJustify::Left)
+		, _MaximumLength(-1)
 		, _AllowContextMenu(true)
 		, _MinDesiredWidth( 0.0f )
 		, _SelectAllTextOnCommit( false )
@@ -104,6 +105,9 @@ public:
 
 		/** How should the value be justified in the editable text field. */
 		SLATE_ATTRIBUTE(ETextJustify::Type, Justification)
+
+		/** Maximum length of the text. Input will refuse text longer than that. */
+		SLATE_ATTRIBUTE(int32, MaximumLength)
 
 		/** Whether the context menu can be opened */
 		SLATE_ATTRIBUTE(bool, AllowContextMenu)
@@ -277,6 +281,13 @@ public:
 	SLATE_API void SetFocusedForegroundColor(const TAttribute<FSlateColor>& InFocusedForegroundColor);
 
 	/**
+	 * Sets the maximum text length that will be accepted by the widget
+	 *
+	 * @param  InMaximumLength		Length to check for. Only values superior to 0 will be taken into account, otherwise no length check will occur.
+	 */
+	SLATE_API void SetMaximumLength(const TAttribute<int32>& InMaximumLength);
+
+	/**
 	 * Sets the minimum width that a text box should be.
 	 *
 	 * @param  InMinimumDesiredWidth	The minimum width
@@ -441,6 +452,9 @@ protected:
 
 	/** Focused foreground color (overrides style) */
 	TAttribute<FSlateColor> FocusedForegroundColorOverride;
+
+	/** Maximum text length that will be accepted by the widget */
+	TAttribute<int32> MaximumLength;
 
 	/** Allows for inserting additional widgets that extend the functionality of the text box */
 	TSharedPtr<SHorizontalBox> Box;

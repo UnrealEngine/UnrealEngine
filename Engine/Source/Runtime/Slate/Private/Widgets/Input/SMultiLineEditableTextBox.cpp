@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Widgets/Input/SMultiLineEditableTextBox.h"
+#include "Framework/Text/TextEditHelper.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Notifications/SPopUpErrorText.h"
@@ -41,6 +42,7 @@ void SMultiLineEditableTextBox::Construct( const FArguments& InArgs )
 	FontOverride = InArgs._Font;
 	ForegroundColorOverride = InArgs._ForegroundColor;
 	BackgroundColorOverride = InArgs._BackgroundColor;
+	MaximumLength = InArgs._MaximumLength;
 	ReadOnlyForegroundColorOverride = InArgs._ReadOnlyForegroundColor;
 	FocusedForegroundColorOverride = InArgs._FocusedForegroundColor;
 	bSelectWordOnMouseDoubleClick = InArgs._SelectWordOnMouseDoubleClick;
@@ -347,6 +349,11 @@ void SMultiLineEditableTextBox::SetReadOnlyForegroundColor(const TAttribute<FSla
 	ReadOnlyForegroundColorOverride = InReadOnlyForegroundColor;
 }
 
+void SMultiLineEditableTextBox::SetMaximumLength(const TAttribute<int32>& InMaximumLength)
+{
+	MaximumLength = InMaximumLength;
+}
+
 void SMultiLineEditableTextBox::SetSelectWordOnMouseDoubleClick(const TAttribute<bool>& InSelectWordOnMouseDoubleClick)
 {
 	EditableText->SetSelectWordOnMouseDoubleClick(InSelectWordOnMouseDoubleClick);
@@ -612,10 +619,12 @@ void SMultiLineEditableTextBox::OnEditableTextChanged(const FText& InText)
 {
 	OnTextChanged.ExecuteIfBound(InText);
 
-	if (OnVerifyTextChanged.IsBound())
+	const int32 MaximumLengthValue = MaximumLength.Get();
+	if (OnVerifyTextChanged.IsBound() || MaximumLengthValue >= 0)
 	{
 		FText OutErrorMessage;
-		if (!OnVerifyTextChanged.Execute(InText, OutErrorMessage))
+		if (!FTextEditHelper::VerifyTextLength(InText, OutErrorMessage, MaximumLengthValue) ||
+			(OnVerifyTextChanged.IsBound() && !OnVerifyTextChanged.Execute(InText, OutErrorMessage)))
 		{
 			// Display as an error.
 			SetError(OutErrorMessage);
@@ -629,27 +638,20 @@ void SMultiLineEditableTextBox::OnEditableTextChanged(const FText& InText)
 
 void SMultiLineEditableTextBox::OnEditableTextCommitted(const FText& InText, ETextCommit::Type InCommitType)
 {
-	if (OnVerifyTextChanged.IsBound())
+	FText OutErrorMessage;
+	if (!FTextEditHelper::VerifyTextLength(InText, OutErrorMessage, MaximumLength.Get()) ||
+		(OnVerifyTextChanged.IsBound() && !OnVerifyTextChanged.Execute(InText, OutErrorMessage)))
 	{
-		FText OutErrorMessage;
-		if (!OnVerifyTextChanged.Execute(InText, OutErrorMessage))
+		// Display as an error.
+		if (InCommitType == ETextCommit::OnEnter)
 		{
-			// Display as an error.
-			if (InCommitType == ETextCommit::OnEnter)
-			{
-				SetError(OutErrorMessage);
-			}
-			return;
+			SetError(OutErrorMessage);
 		}
-		else
-		{
-			if (InCommitType == ETextCommit::OnEnter)
-			{
-				SetError(FText::GetEmpty());
-			}
-
-		}
+		return;
 	}
+
+	// Text commited without errors, so clear error text
+	SetError(FText::GetEmpty());
 
 	OnTextCommitted.ExecuteIfBound(InText, InCommitType);
 }

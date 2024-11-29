@@ -42,6 +42,7 @@ class SInlineEditableTextBlock: public SCompoundWidget
 		, _AutoWrapNonEditText(false)
 		, _AutoWrapMultilineEditText(false)
 		, _Justification(ETextJustify::Left)
+		, _MaximumLength(-1)
 		, _LineBreakPolicy()
 		, _IsReadOnly(false)
 		, _MultiLine(false)
@@ -81,7 +82,10 @@ class SInlineEditableTextBlock: public SCompoundWidget
 		SLATE_ATTRIBUTE( bool, AutoWrapMultilineEditText )
 
 		/** How the text should be aligned with the margin. */
-		SLATE_ATTRIBUTE( ETextJustify::Type, Justification )
+		SLATE_ATTRIBUTE(ETextJustify::Type, Justification)
+
+		/** Maximum length of the text. Input will refuse text longer than that. */
+		SLATE_ATTRIBUTE(int32, MaximumLength)
 
 		/** The iterator to use to detect appropriate soft-wrapping points for lines (or null to use the default) */
 		SLATE_ARGUMENT( TSharedPtr<IBreakIterator>, LineBreakPolicy )
@@ -155,6 +159,13 @@ class SInlineEditableTextBlock: public SCompoundWidget
 
 	SLATE_API void SetReadOnly(const TAttribute<bool>& bInIsReadOnly);
 
+	/**
+	 * Sets the maximum text length that will be accepted by the widget
+	 *
+	 * @param  InMaximumLength		Length to check for. Only values superior to 0 will be taken into account, otherwise no length check will occur.
+	 */
+	SLATE_API void SetMaximumLength(const TAttribute<int32>& InMaximumLength);
+
 	SLATE_API void SetText( const TAttribute< FText >& InText );
 	SLATE_API void SetText( const FString& InText );
 
@@ -216,6 +227,9 @@ protected:
 
 	/** Attribute to look up if the widget is read-only */
 	TAttribute< bool > bIsReadOnly;
+
+	/** Maximum text length that will be accepted by the widget */
+	TAttribute<int32> MaximumLength;
 
 	/** Widget to focus when we finish editing */
 	TWeakPtr<SWidget> WidgetToFocus;

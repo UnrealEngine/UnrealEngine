@@ -1,8 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Widgets/Text/SInlineEditableTextBlock.h"
-#include "Widgets/SBoxPanel.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Framework/Text/TextEditHelper.h"
+#include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Input/SMultiLineEditableTextBox.h"
 #include "Widgets/Input/SEditableTextBox.h"
@@ -15,9 +16,11 @@ void SInlineEditableTextBlock::Construct( const FArguments& InArgs )
 	OnBeginTextEditDelegate = InArgs._OnBeginTextEdit;
 	OnTextCommittedDelegate = InArgs._OnTextCommitted;
 	IsSelected = InArgs._IsSelected;
-	OnVerifyTextChanged= InArgs._OnVerifyTextChanged;
+	OnVerifyTextChanged = InArgs._OnVerifyTextChanged;
 	Text = InArgs._Text;
 	bIsReadOnly = InArgs._IsReadOnly;
+	MaximumLength = InArgs._MaximumLength;
+
 	bIsMultiLine = InArgs._MultiLine;
 	DoubleSelectDelay = 0.0f;
 
@@ -173,6 +176,11 @@ void SInlineEditableTextBlock::SetReadOnly(const TAttribute<bool>& bInIsReadOnly
 	bIsReadOnly = bInIsReadOnly;
 }
 
+void SInlineEditableTextBlock::SetMaximumLength(const TAttribute<int32>& InMaximumLength)
+{
+	MaximumLength = InMaximumLength;
+}
+
 void SInlineEditableTextBlock::SetText( const TAttribute< FText >& InText )
 {
 	Text = InText;
@@ -291,8 +299,8 @@ void SInlineEditableTextBlock::OnTextChanged(const FText& InText)
 	if(IsInEditMode())
 	{
 		FText OutErrorMessage;
-
-		if(OnVerifyTextChanged.IsBound() && !OnVerifyTextChanged.Execute(InText, OutErrorMessage))
+		if(!FTextEditHelper::VerifyTextLength(InText, OutErrorMessage, MaximumLength.Get()) ||
+			(OnVerifyTextChanged.IsBound() && !OnVerifyTextChanged.Execute(InText, OutErrorMessage)))
 		{
 			SetTextBoxError( OutErrorMessage );
 		}
@@ -314,39 +322,38 @@ void SInlineEditableTextBlock::OnTextBoxCommitted(const FText& InText, ETextComm
 	}
 	else if(IsInEditMode())
 	{
-		if(OnVerifyTextChanged.IsBound())
+		if(InCommitType == ETextCommit::OnEnter)
 		{
-			if(InCommitType == ETextCommit::OnEnter)
+			FText OutErrorMessage;
+			if (!FTextEditHelper::VerifyTextLength(InText, OutErrorMessage, MaximumLength.Get()) ||
+				(OnVerifyTextChanged.IsBound() && !OnVerifyTextChanged.Execute(InText, OutErrorMessage)))
 			{
-				FText OutErrorMessage;
-				if(!OnVerifyTextChanged.Execute(InText, OutErrorMessage))
-				{
-					// Display as an error.
-					SetTextBoxError( OutErrorMessage );
-					return;
-				}
+				// Display as an error.
+				SetTextBoxError( OutErrorMessage );
+				return;
 			}
-			else if(InCommitType == ETextCommit::OnUserMovedFocus || InCommitType == ETextCommit::Default)
-			{
-				FText OutErrorMessage;
-				if(!OnVerifyTextChanged.Execute(InText, OutErrorMessage))
-				{
-					CancelEditMode();
-
-					// Commit the name, certain actions might need to be taken by the bound function
-					OnTextCommittedDelegate.ExecuteIfBound(Text.Get(), InCommitType);
-				
-					return;
-				}
-			}
-			else // When the user removes all focus from the window, revert the name
+		}
+		else if(InCommitType == ETextCommit::OnUserMovedFocus || InCommitType == ETextCommit::Default)
+		{
+			FText OutErrorMessage;
+			if (!FTextEditHelper::VerifyTextLength(InText, OutErrorMessage, MaximumLength.Get()) ||
+				(OnVerifyTextChanged.IsBound() && !OnVerifyTextChanged.Execute(InText, OutErrorMessage)))
 			{
 				CancelEditMode();
 
 				// Commit the name, certain actions might need to be taken by the bound function
 				OnTextCommittedDelegate.ExecuteIfBound(Text.Get(), InCommitType);
+				
 				return;
 			}
+		}
+		else // When the user removes all focus from the window, revert the name
+		{
+			CancelEditMode();
+
+			// Commit the name, certain actions might need to be taken by the bound function
+			OnTextCommittedDelegate.ExecuteIfBound(Text.Get(), InCommitType);
+			return;
 		}
 		
 		ExitEditingMode();

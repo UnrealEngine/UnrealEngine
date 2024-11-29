@@ -2,6 +2,7 @@
 
 #include "SSearchableComboBox.h"
 #include "Framework/Application/SlateUser.h"
+#include "Widgets/Input/SEditableTextBox.h"
 
 #define LOCTEXT_NAMESPACE "SearchableComboBox"
 
