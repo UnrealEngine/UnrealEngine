@@ -149,33 +149,33 @@ namespace UE::Core::Private
 		template <typename Arg, typename... Args>
 		struct TCheckFormatString<TFmtArgTypes<Arg, Args...>>
 		{
+			static constexpr bool CharIsDigit(const TCHAR C)
+			{
+				return C >= TEXT('0') && C <= TEXT('9');
+			}
+
+			static constexpr const TCHAR* SkipInteger(const TCHAR* P)
+			{
+				while (CharIsDigit(*P))
+				{
+					++P;
+				}
+				return P;
+			}
+
+			static constexpr bool CharIsIntegerFormatSpecifier(const TCHAR C)
+			{
+				switch (C)
+				{
+				case TEXT('i'): case TEXT('d'): case TEXT('u'): case TEXT('X'): case TEXT('x'):
+					return true;
+				default:
+					return false;
+				}
+			}
+
 			static constexpr FResult Check(bool bInsideFormatSpec, int CurArgPos, const TCHAR* Fmt)
 			{
-				auto CharIsDigit = [](const TCHAR C) -> bool
-				{
-					return C >= TEXT('0') && C <= TEXT('9');
-				};
-
-				auto SkipInteger = [&CharIsDigit](const TCHAR* P) -> const TCHAR*
-				{
-					while (CharIsDigit(*P))
-					{
-						++P;
-					}
-					return P;
-				};
-
-				auto CharIsIntegerFormatSpecifier = [](const TCHAR C) -> bool
-				{
-					switch (C)
-					{
-					case TEXT('i'): case TEXT('d'): case TEXT('u'): case TEXT('X'): case TEXT('x'):
-						return true;
-					default:
-						return false;
-					}
-				};
-
 				auto HandleDynamicLengthSpecifier = [CurArgPos](const TCHAR* P) constexpr -> FResult
 				{
 					if constexpr (!(std::is_integral_v<Arg> || bIsIntegralEnum<Arg>))
