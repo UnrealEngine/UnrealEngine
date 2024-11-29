@@ -15,7 +15,7 @@ UE_DISABLE_OPTIMIZATION_SHIP
 struct FTestStructTracker : FStructTracker
 {
 	FTestStructTracker()
-		: FStructTracker([](){ return FMassFragment::StaticStruct(); })
+		: FStructTracker(FMassFragment::StaticStruct())
 	{}
 
 	template<typename T>

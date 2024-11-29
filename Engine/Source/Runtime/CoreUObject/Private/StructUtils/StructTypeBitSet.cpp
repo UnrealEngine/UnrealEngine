@@ -57,12 +57,32 @@ namespace FBitSetSerializationDictionary
 //-----------------------------------------------------------------------------
 FStructTracker::FStructTracker(const FBaseStructGetter& InBaseStructGetter)
 	: BaseStructGetter(InBaseStructGetter)
+	, TypeVerification([this](const UStruct* InStruct)
+		{
+			return InStruct != nullptr && InStruct->IsChildOf(GetBaseType());
+		})
+{
+}
+
+FStructTracker::FStructTracker(const UStruct* InBaseType, const FTypeVerification& InTypeVerification)
+	: TypeVerification(InTypeVerification 
+		? InTypeVerification
+		: [this](const UStruct* Struct)
+			{
+				return Struct && this->GetBaseType() && Struct->IsChildOf(this->BaseType);
+			})
+	, BaseType(InBaseType)
 {
 }
 
 FStructTracker::~FStructTracker()
 {
 	FBitSetSerializationDictionary::UnregisterTracker(*this);
+}
+
+FORCEINLINE const UStruct* FStructTracker::GetBaseType() const
+{
+	return BaseType ? BaseType : (BaseStructGetter ? (BaseType = BaseStructGetter()) : nullptr);
 }
 
 int32 FStructTracker::FindOrAddStructTypeIndex(const UStruct& InStructType)
@@ -75,21 +95,34 @@ int32 FStructTracker::FindOrAddStructTypeIndex(const UStruct& InStructType)
 	{
 		return ElementId.AsInteger();
 	}
-	return Register(InStructType);
+	return RegisterImplementation(InStructType, /*bCheckExisting=*/false);
 }
 
-int32 FStructTracker::Register(const UStruct& InStructType)
+int32 FStructTracker::RegisterImplementation(const UStruct& InStructType, const bool bCheckExisting)
 {
+	if (!ensureMsgf(TypeVerification(&InStructType)
+		, TEXT("Unable to register %s singe it fails the validation test.")
+		, *InStructType.GetName()))
+	{
+		return INDEX_NONE;
+	}
+
 	const uint32 Hash = PointerHash(&InStructType);
-	checkSlow(InStructType.IsChildOf(BaseStructGetter()));
+	if (bCheckExisting)
+	{
+		const FSetElementId ElementId = StructTypeToIndexSet.FindIdByHash(Hash, Hash);
+		if (ElementId.IsValidId())
+		{
+			return ElementId.AsInteger();
+		}
+	}
 
 	// .. or create a new one
 	const FSetElementId ElementId = StructTypeToIndexSet.AddByHash(Hash, Hash);
-	checkSlow(ElementId.IsValidId());
+	check(ElementId.IsValidId());
 
 	const int32 NewIndex = ElementId.AsInteger();
-
-	checkSlow(StructTypesList.Num() == NewIndex);
+	check(StructTypesList.Num() == NewIndex);
 	StructTypesList.Add(&InStructType);
 
 	if (bIsSerializable)
@@ -98,9 +131,9 @@ int32 FStructTracker::Register(const UStruct& InStructType)
 		if (SerializationHash == 0)
 		{
 			ensure(StructTypesList.Num() == 1);
-			UStruct* BaseType = BaseStructGetter();
-			CA_ASSUME(BaseType);
-			SerializationHash = GetTypeHash(BaseType->GetFullName());
+			const UStruct* LocalBaseType = GetBaseType();
+			CA_ASSUME(LocalBaseType);
+			SerializationHash = GetTypeHash(LocalBaseType->GetFullName());
 		}
 		SerializationHash = HashCombine(SerializationHash, GetTypeHash(InStructType.GetFullName()));
 
@@ -156,7 +189,7 @@ void FStructTracker::Serialize(FArchive& Ar, FStructTypeBitSet::FBitSetContainer
 		const int64 InitialDataOffset = Ar.Tell();
 
 		// store information on the base type, so that we can verify we're trying to load the right data later on
-		FTopLevelAssetPath BaseStructPath(BaseStructGetter());
+		FTopLevelAssetPath BaseStructPath(GetBaseType());
 		Ar << BaseStructPath;
 
 		int32 StructTypesListNum = StructTypesList.Num();
@@ -204,7 +237,7 @@ void FStructTracker::Serialize(FArchive& Ar, FStructTypeBitSet::FBitSetContainer
 			// the wrong types creating the Mapping (via FindOrAddStructTypeIndex below)
 			UStruct* SerializedBaseStructType = FindObject<UStruct>(BaseStructPath);
 
-			if (SerializedBaseStructType == BaseStructGetter())
+			if (SerializedBaseStructType == GetBaseType())
 			{
 				// create a translator 
 				TArray<int32>& BitMapping = FBitSetSerializationDictionary::GetOrCreateBitMapping(LoadedSerializationHash);
@@ -222,7 +255,7 @@ void FStructTracker::Serialize(FArchive& Ar, FStructTypeBitSet::FBitSetContainer
 
 						if (UStruct* StructType = FindObject<UStruct>(TypePath))
 						{
-							checkSlow(StructType->IsChildOf(BaseStructGetter()));
+							checkSlow(StructType->IsChildOf(GetBaseType()));
 							BitMapping[Index] = FindOrAddStructTypeIndex(*StructType);
 						}
 						else
@@ -253,7 +286,7 @@ void FStructTracker::Serialize(FArchive& Ar, FStructTypeBitSet::FBitSetContainer
 			else
 			{
 				UE_LOG(LogStructUtils, Error, TEXT("Trying to load mismatching BitSet data. Current base class: %s, read base class: %s")
-					, *GetNameSafe(BaseStructGetter()), *BaseStructPath.ToString());
+					, *GetNameSafe(GetBaseType()), *BaseStructPath.ToString());
 			}
 		}
 	}
