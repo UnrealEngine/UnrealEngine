@@ -49,6 +49,7 @@ public:
 	FText GetNodeTitle(ENodeTitleType::Type InTitleType) const override;
 	void GetNodeContextMenuActions(UToolMenu* InMenu, UGraphNodeContextMenuContext* InContext) const override;
 	FLinearColor GetNodeTitleColor() const override;
+	FText GetTooltipText() const override;
 	
 	// FIXME: Move to private and add accessor function.
 	UPROPERTY()

@@ -375,6 +375,16 @@ FLinearColor UOptimusEditorGraphNode::GetNodeTitleColor() const
 	return Super::GetNodeTitleColor();
 }
 
+FText UOptimusEditorGraphNode::GetTooltipText() const
+{
+	if (ensure(ModelNode))
+	{
+		return ModelNode->GetTooltipText();
+	}
+
+	return {};
+}
+
 
 bool UOptimusEditorGraphNode::CreateGraphPinFromModelPin(
 	const UOptimusNodePin* InModelPin,

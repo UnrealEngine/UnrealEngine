@@ -91,6 +91,10 @@ bool UOptimusNode::SetDisplayName(FText InDisplayName)
 	return true;
 }
 
+FText UOptimusNode::GetTooltipText() const
+{
+	return {};
+}
 
 
 bool UOptimusNode::SetGraphPosition(const FVector2D& InPosition)

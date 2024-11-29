@@ -16,7 +16,7 @@ class FSkeletalMeshLODRenderData;
 struct FReferenceSkeleton;
 
 
-/** Compute Framework Data Interface for skeletal data. */
+/** Compute Framework Data Interface for merging skin weights of one or more bones into a per-vertex float map. */
 UCLASS(Category = ComputeFramework)
 class OPTIMUSCORE_API UOptimusSkinWeightsAsVertexMaskDataInterface : public UOptimusComputeDataInterface
 {

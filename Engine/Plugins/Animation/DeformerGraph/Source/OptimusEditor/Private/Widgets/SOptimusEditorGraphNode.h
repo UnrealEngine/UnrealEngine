@@ -32,6 +32,7 @@ public:
 	TSharedPtr<SGraphPin> GetHoveredPin(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) const override;
 	void RefreshErrorInfo() override;
 	void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+	void UpdateGraphNode() override;
 
 private:
 	UOptimusEditorGraphNode *GetEditorGraphNode() const;

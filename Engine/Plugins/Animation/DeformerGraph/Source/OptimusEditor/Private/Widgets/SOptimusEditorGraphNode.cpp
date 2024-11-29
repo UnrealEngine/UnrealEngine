@@ -15,6 +15,7 @@
 
 #include "Editor.h"
 #include "GraphEditorSettings.h"
+#include "IDocumentation.h"
 #include "OptimusComponentSource.h"
 #include "SGraphPin.h"
 #include "Widgets/Images/SImage.h"
@@ -882,6 +883,20 @@ void SOptimusEditorGraphNode::Tick(
 		}
 		PinsToDelete.Reset();
 	}
+}
+
+void SOptimusEditorGraphNode::UpdateGraphNode()
+{
+	if (GraphNode)
+	{
+		// Assign a tool tip before SGraphNode::UpdateGraphNode because
+		// by default SGraphNode adds the raw name of the graph node to
+		// the tool tip if the EdGraph is transient, which we don't want
+		FText ToolTipText = GraphNode->GetTooltipText();
+		TSharedRef<SToolTip> ToolTip = IDocumentation::Get()->CreateToolTip( ToolTipText, NULL, GraphNode->GetDocumentationLink(), GraphNode->GetDocumentationExcerptName() );
+		SetToolTip(ToolTip);
+	}
+	SGraphNode::UpdateGraphNode();
 }
 
 

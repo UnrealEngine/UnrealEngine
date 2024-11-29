@@ -11,7 +11,7 @@ class FSkeletalMeshObject;
 class FSkinnedMeshDataInterfaceParameters;
 class USkinnedMeshComponent;
 
-/** Compute Framework Data Interface for reading skeletal mesh. */
+/** Compute Framework Data Interface for reading data from the skeletal mesh asset */
 UCLASS(Category = ComputeFramework)
 class OPTIMUSCORE_API UOptimusSkinnedMeshDataInterface : public UOptimusComputeDataInterface
 {

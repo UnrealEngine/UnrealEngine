@@ -87,6 +87,12 @@ public:
 	bool SetDisplayName(FText InDisplayName);
 
 	/**
+	 * Returns the tool tip.
+	 * @return The tool tip to show to the user.
+	 */
+	virtual FText GetTooltipText() const;
+	
+	/**
 	 * Sets the position in the graph UI that the node should be shown at.
 	 * @param InPosition The coordinates of the node's position.
 	 * @return true if setting the position was successful.

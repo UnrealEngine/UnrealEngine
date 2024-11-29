@@ -16,6 +16,7 @@
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
 
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(OptimusNode_DataInterface)
 
 
@@ -133,6 +134,15 @@ void UOptimusNode_DataInterface::OnDataTypeChanged(FName InTypeName)
 	Super::OnDataTypeChanged(InTypeName);
 
 	DataInterfaceData->OnDataTypeChanged(InTypeName);
+}
+
+FText UOptimusNode_DataInterface::GetTooltipText() const
+{
+#if WITH_EDITORONLY_DATA
+	return DataInterfaceData->GetClass()->GetToolTipText();
+#else
+	return {};
+#endif
 }
 
 void UOptimusNode_DataInterface::ExportState(FArchive& Ar) const

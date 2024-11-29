@@ -17,6 +17,9 @@ class USkinnedMeshComponent;
 
 
 /** Compute Framework Data Interface for reading mesh half edge data. */
+/** Half Edge Data Interface provides vertex connectivity info, even across material sections, see ComputeNormalsTangents deformer function for example usage.
+ *  Skeletal mesh assets using this data interface should have "BuildHalfEdgeBuffers" turned on under LODInfo settings
+ */
 UCLASS(Category = ComputeFramework)
 class OPTIMUSCORE_API UOptimusHalfEdgeDataInterface : public UOptimusComputeDataInterface
 {

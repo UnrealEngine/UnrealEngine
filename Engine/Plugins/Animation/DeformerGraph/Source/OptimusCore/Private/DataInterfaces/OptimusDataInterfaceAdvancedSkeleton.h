@@ -99,7 +99,9 @@ struct FOptimusAnimAttributeBufferArray
 };
 
 
-/** Compute Framework Data Interface for skeletal data. */
+/* Compute Framework Data Interface for skeletal data. */
+
+/* Skeleton Data Interface provides data related to skinning. */ 
 UCLASS(Category = ComputeFramework)
 class OPTIMUSCORE_API UOptimusAdvancedSkeletonDataInterface : public UOptimusComputeDataInterface
 {

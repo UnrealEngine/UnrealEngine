@@ -66,6 +66,7 @@ protected:
 	TOptional<FText> ValidateForCompile(const FOptimusPinTraversalContext& InContext) const override;
 	void PostLoadNodeSpecificData() override;
 	void OnDataTypeChanged(FName InTypeName) override;
+	FText GetTooltipText() const override;
 
 	void ExportState(FArchive& Ar) const override;
 	void ImportState(FArchive& Ar) override;

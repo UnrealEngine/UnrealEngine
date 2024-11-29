@@ -38,6 +38,8 @@ struct FOptimusDebugDrawParameters
 };
 
 /** Compute Framework Data Interface for writing skinned mesh. */
+
+/* Debug Draw Data Interface provides access to a set of debug drawing hlsl functions */
 UCLASS(Category = ComputeFramework)
 class OPTIMUSCORE_API UOptimusDebugDrawDataInterface : public UOptimusComputeDataInterface
 {

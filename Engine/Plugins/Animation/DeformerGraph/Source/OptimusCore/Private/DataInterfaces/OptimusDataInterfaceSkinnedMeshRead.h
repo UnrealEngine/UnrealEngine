@@ -15,7 +15,7 @@ class FSkinnedMeshReadDataInterfaceParameters;
 class USkinnedMeshComponent;
 enum class EMeshDeformerOutputBuffer : uint8;
 
-/** Compute Framework Data Interface for writing skinned mesh. */
+/** Compute Framework Data Interface for reading the current state of skinned mesh, which may have been deformed by deformers run earlier */
 UCLASS(Category = ComputeFramework)
 class OPTIMUSCORE_API UOptimusSkinnedMeshReadDataInterface :
 	public UOptimusComputeDataInterface
