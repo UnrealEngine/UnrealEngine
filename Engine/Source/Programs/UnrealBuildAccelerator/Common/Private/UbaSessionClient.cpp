@@ -1428,8 +1428,8 @@ namespace uba
 		NetworkMessage msg(m_client, ServiceId, SessionMessageType_ProcessFinished, writer);
 		writer.WriteU32(process.m_id);
 		writer.WriteU32(exitCode);
-		writer.WriteU32(CountLogLines(process));
-		WriteLogLines(writer, process);
+		u32* lineCount = (u32*)writer.AllocWrite(sizeof(u32));
+		*lineCount = WriteLogLines(writer, process);
 
 		// This is normally set after callback so we need to calculate it here
 		auto& exitTime = process.m_processStats.exitTime;
@@ -1974,23 +1974,20 @@ namespace uba
 		}
 	}
 
-	u32 SessionClient::CountLogLines(ProcessImpl& process)
+	u32 SessionClient::WriteLogLines(BinaryWriter& writer, ProcessImpl& process)
 	{
-		u32 count = u32(process.m_logLines.size());
+		u32 logLineCount = 0;
 		for (auto& child : process.m_childProcesses)
-			count += CountLogLines(*(ProcessImpl*)child.m_process);
-		return count;
-	}
-
-	void SessionClient::WriteLogLines(BinaryWriter& writer, ProcessImpl& process)
-	{
-		for (auto& child : process.m_childProcesses)
-			WriteLogLines(writer, *(ProcessImpl*)child.m_process);
+			logLineCount += WriteLogLines(writer, *(ProcessImpl*)child.m_process);
 		for (auto& line : process.m_logLines)
 		{
+			if (line.text.size()*sizeof(tchar) + 1000 >= writer.GetCapacityLeft())
+				break;
 			writer.WriteString(line.text);
 			writer.WriteByte(line.type);
+			++logLineCount;
 		}
+		return logLineCount;
 	}
 
 	bool SessionClient::AllocFailed(Process& process, const tchar* allocType, u32 error)

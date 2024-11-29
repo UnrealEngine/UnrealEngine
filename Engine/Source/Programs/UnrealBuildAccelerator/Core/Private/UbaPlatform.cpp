@@ -518,6 +518,17 @@ namespace uba
 		UbaAssert(text.data, nullptr, 0, nullptr, true, exceptionCode, contextPtr);
 		return EXCEPTION_EXECUTE_HANDLER;
 	}
+
+	DWORD UbaExceptionHandlerAllowAccessViolation(DWORD code, _EXCEPTION_POINTERS* info, const tchar* fileName)
+	{
+		if (code != EXCEPTION_ACCESS_VIOLATION)
+			return EXCEPTION_CONTINUE_SEARCH;
+		StringBuffer<> buf;
+		buf.Appendf(L"Access violation reading %s", fileName);
+		UbaAssert(buf.data, __FILE__, __LINE__, "", true, code, info->ContextRecord);
+		return EXCEPTION_EXECUTE_HANDLER;
+	}
+
 #else
 	static const int g_allSignals[] = {
 		//#ifdef SIGHUP

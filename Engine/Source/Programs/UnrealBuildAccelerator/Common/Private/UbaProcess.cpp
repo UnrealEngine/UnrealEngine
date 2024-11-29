@@ -1444,7 +1444,11 @@ namespace uba
 			StringBuffer<> application(m_realApplication);
 			m_session.VirtualizePath(application, m_startInfo.rootsHandle);
 
-			TString commandLine = TString(TC("\"")) + application.data + TC("\" ") + m_startInfo.arguments;
+			TString commandLine;
+			if (application.EndsWith(TC(".bat"))) // If there are quotes around arguments used by batch file we need to quote the entire thing 
+				commandLine = TString(TC("\"\"")) + application.data + TC("\" ") + m_startInfo.arguments + TC("\"");
+			else
+				commandLine = TString(TC("\"")) + application.data + TC("\" ") + m_startInfo.arguments;
 
 			if (m_extractExports)
 			{
@@ -1559,7 +1563,7 @@ namespace uba
 					si.hStdOutput = writePipe;
 					si.dwFlags |= STARTF_USESTDHANDLES;
 
-					if (CreateProcessW(NULL, (tchar*)commandLine.c_str(), NULL, NULL, TRUE, creationFlags, environment, workingDir, &si, &processInfo))
+					if (CreateProcessW(m_realApplication.c_str(), (tchar*)commandLine.c_str(), NULL, NULL, TRUE, creationFlags, environment, workingDir, &si, &processInfo))
 					{
 						DisableProcessPowerThrottling(processInfo.hProcess);
 						break;

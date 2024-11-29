@@ -2690,12 +2690,21 @@ BOOL Detoured_GetConsoleMode(HANDLE hConsoleHandle, LPDWORD lpMode)
 	return res;
 }
 
+bool g_setConsoleModeCalled;
+
 BOOL Detoured_SetConsoleMode(HANDLE hConsoleHandle, DWORD mode)
 {
 	DETOURED_CALL(SetConsoleMode);
-	DEBUG_LOG_DETOURED(L"SetConsoleMode", L"%llu (%u)", u64(hConsoleHandle), mode);
+	DEBUG_LOG_DETOURED(L"SetConsoleMode", L"%llu (0x%x)", u64(hConsoleHandle), mode);
 
-	if (hConsoleHandle == g_stdHandle[1])
+	HANDLE trueHandle = hConsoleHandle;
+
+	if (hConsoleHandle == g_stdHandle[0])
+	{
+		if (g_isDetachedProcess)
+			trueHandle = True_GetStdHandle(STD_ERROR_HANDLE);
+	}
+	else if (hConsoleHandle == g_stdHandle[1])
 	{
 		g_echoOn = (mode & ~503) != 0; // TODO: This might be wrong. Trying to figure out how echo off in batch files work in terms of win32 calls
 
@@ -2704,8 +2713,23 @@ BOOL Detoured_SetConsoleMode(HANDLE hConsoleHandle, DWORD mode)
 		writer.WriteByte(MessageType_EchoOn);
 		writer.WriteBool(g_echoOn);
 		writer.Flush();
+		if (g_isDetachedProcess)
+			trueHandle = True_GetStdHandle(STD_OUTPUT_HANDLE);
 	}
-	return True_SetConsoleMode(hConsoleHandle, mode);
+	else if (hConsoleHandle == g_stdHandle[0])
+	{
+		if (g_isDetachedProcess)
+			trueHandle = True_GetStdHandle(STD_INPUT_HANDLE);
+	}
+	else if (isDetouredHandle(hConsoleHandle))
+	{
+		g_setConsoleModeCalled = true;
+		DetouredHandle& dh = asDetouredHandle(hConsoleHandle);
+		trueHandle = dh.trueHandle;
+		UBA_ASSERTF(trueHandle != INVALID_HANDLE_VALUE, TC("SetConsoleMode is using %s as handle to set mode 0x%x"), HandleToName(hConsoleHandle), mode);
+	}
+
+	return True_SetConsoleMode(trueHandle, mode);
 }
 
 BOOL Detoured_GetConsoleTitleW(LPTSTR lpConsoleTitle, DWORD nSize)
@@ -2873,7 +2897,7 @@ BOOL Detoured_CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LP
 
 	if (g_rules->AllowDetach())
 		dwCreationFlags |= DETACHED_PROCESS;
-	else
+	else if (!g_setConsoleModeCalled) // If console mode has been called there are probably some sort of stdin/out rerouting stuff.. so let's not set CREATE_NO_WINDOW
 		dwCreationFlags |= CREATE_NO_WINDOW;
 
 	dwCreationFlags |= CREATE_SUSPENDED;

@@ -98,8 +98,7 @@ namespace uba
 		bool SendRootsHandle(RootsHandle rootsHandle);
 		void SendLogFileToServer(ProcessImpl& pi);
 		void GetLogFileName(StringBufferBase& out, const tchar* logFile, const tchar* arguments, u32 processId);
-		u32 CountLogLines(ProcessImpl& process);
-		void WriteLogLines(BinaryWriter& writer, ProcessImpl& process);
+		u32 WriteLogLines(BinaryWriter& writer, ProcessImpl& process);
 
 		void ThreadCreateProcessLoop();
 
