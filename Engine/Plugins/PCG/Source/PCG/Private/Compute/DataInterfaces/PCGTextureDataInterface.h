@@ -2,16 +2,36 @@
 
 #pragma once
 
+#include "ComputeFramework/ComputeDataProvider.h"
 #include "Compute/DataInterfaces/PCGComputeDataInterface.h"
 
 #include "Data/PCGTextureData.h"
 
 #include "RHIResources.h"
-#include "ComputeFramework/ComputeDataProvider.h"
 
 #include "PCGTextureDataInterface.generated.h"
 
 class FPCGTextureDataInterfaceParameters;
+
+namespace PCGTextureDataInterfaceConstants
+{
+	/**
+	 * The maximum number of textures which can be bound to a PCGTextureDataInterface.
+	 * If you change this number, make sure update PCGTextureDataInterface.ush as well.
+	 */
+	constexpr uint32 MAX_NUM_TEXTURES = 8;
+}
+
+struct FPCGInputTextureInfo
+{
+	EPCGTextureResourceType ResourceType = EPCGTextureResourceType::TextureObject;
+	FTextureRHIRef Texture = nullptr;
+	TRefCountPtr<IPooledRenderTarget> ExportedTexture = nullptr;
+	EPCGTextureFilter Filter = EPCGTextureFilter::Bilinear;
+	FBox TextureBounds = FBox(EForceInit::ForceInit);
+	int SliceIndex = 0;
+	bool bIsTextureArray = false;
+};
 
 /** Data Interface allowing sampling of a texture. */
 UCLASS(ClassGroup = (Procedural))
@@ -45,25 +65,26 @@ public:
 	FComputeDataProviderRenderProxy* GetRenderProxy() override;
 	//~ End UComputeDataProvider Interface
 
-	FTextureRHIRef TextureRHI = nullptr;
-
-	EPCGTextureFilter Filter = EPCGTextureFilter::Bilinear;
+	TArray<FPCGInputTextureInfo> TextureInfos;
 };
 
 class FPCGTextureDataProviderProxy : public FComputeDataProviderRenderProxy
 {
 public:
-	FPCGTextureDataProviderProxy(FTextureRHIRef InTextureRHI, EPCGTextureFilter InFilter);
+	FPCGTextureDataProviderProxy(const TArray<FPCGInputTextureInfo>& InTextureInfos)
+		: TextureInfos(InTextureInfos)
+	{}
 
 	//~ Begin FComputeDataProviderRenderProxy Interface
 	bool IsValid(FValidationData const& InValidationData) const override;
 	void GatherDispatchData(FDispatchData const& InDispatchData) override;
+	void AllocateResources(FRDGBuilder& GraphBuilder, FAllocationData const& InAllocationData) override;
 	//~ End FComputeDataProviderRenderProxy Interface
 
 protected:
 	using FParameters = FPCGTextureDataInterfaceParameters;
 
-	FTextureRHIRef TextureRHI = nullptr;
+	TArray<FPCGInputTextureInfo> TextureInfos;
 
-	FSamplerStateRHIRef SamplerRHI = nullptr;
+	FRDGTextureSRVRef TextureSRV[PCGTextureDataInterfaceConstants::MAX_NUM_TEXTURES];
 };

@@ -1,7 +1,29 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-Texture2D {DataInterfaceName}_Texture;
-SamplerState {DataInterfaceName}_Sampler;
+// We can't use full bindless on all platforms, so fallback to emulating. Supports maximum 8 texture data objects.
+#define MAX_NUM_TEXTURES 8
+
+// TODO: Define out multiple bindings if we know statically there is only one.
+Texture2D {DataInterfaceName}_Texture_0;
+Texture2D {DataInterfaceName}_Texture_1;
+Texture2D {DataInterfaceName}_Texture_2;
+Texture2D {DataInterfaceName}_Texture_3;
+Texture2D {DataInterfaceName}_Texture_4;
+Texture2D {DataInterfaceName}_Texture_5;
+Texture2D {DataInterfaceName}_Texture_6;
+Texture2D {DataInterfaceName}_Texture_7;
+
+// TODO: We only need 2 samplers + an indirection array, de-duplicate these.
+SamplerState {DataInterfaceName}_Sampler_0;
+SamplerState {DataInterfaceName}_Sampler_1;
+SamplerState {DataInterfaceName}_Sampler_2;
+SamplerState {DataInterfaceName}_Sampler_3;
+SamplerState {DataInterfaceName}_Sampler_4;
+SamplerState {DataInterfaceName}_Sampler_5;
+SamplerState {DataInterfaceName}_Sampler_6;
+SamplerState {DataInterfaceName}_Sampler_7;
+
+float4 {DataInterfaceName}_TextureBounds[MAX_NUM_TEXTURES];
 
 float2 GetTexCoords_{DataInterfaceName}(float2 WorldPos, float2 Min, float2 Max)
 {
@@ -17,7 +39,61 @@ float2 GetTexCoords_{DataInterfaceName}(float2 WorldPos, float2 Min, float2 Max)
 	return Pos / Extents;
 }
 
+#define PCG_CONDITIONAL_TEXTURE_SAMPLE(Index) \
+	if (InDataIndex == Index) \
+	{ \
+		return {DataInterfaceName}_Texture_##Index.Sample({DataInterfaceName}_Sampler_##Index, InTextureUV); \
+	}
+
+float4 Sample_{DataInterfaceName}(int InDataIndex, float2 InTextureUV)
+{
+	PCG_CONDITIONAL_TEXTURE_SAMPLE(0)
+	PCG_CONDITIONAL_TEXTURE_SAMPLE(1)
+	PCG_CONDITIONAL_TEXTURE_SAMPLE(2)
+	PCG_CONDITIONAL_TEXTURE_SAMPLE(3)
+	PCG_CONDITIONAL_TEXTURE_SAMPLE(4)
+	PCG_CONDITIONAL_TEXTURE_SAMPLE(5)
+	PCG_CONDITIONAL_TEXTURE_SAMPLE(6)
+	PCG_CONDITIONAL_TEXTURE_SAMPLE(7)
+
+	// TODO: Runtime diagnostic error.
+	return (float4)0;
+}
+
+#undef PCG_CONDITIONAL_TEXTURE_SAMPLE
+
+#define PCG_CONDITIONAL_TEXTURE_SAMPLE_WORLD_POS(Index) \
+	if (InDataIndex == Index) \
+	{ \
+		const float2 TextureUV = GetTexCoords_{DataInterfaceName}(WorldPos, {DataInterfaceName}_TextureBounds[Index].xy, {DataInterfaceName}_TextureBounds[Index].zw); \
+		return {DataInterfaceName}_Texture_##Index.Sample({DataInterfaceName}_Sampler_##Index, TextureUV); \
+	}
+
+float4 SampleWorldPos_{DataInterfaceName}(int InDataIndex, float2 WorldPos)
+{
+	PCG_CONDITIONAL_TEXTURE_SAMPLE_WORLD_POS(0)
+	PCG_CONDITIONAL_TEXTURE_SAMPLE_WORLD_POS(1)
+	PCG_CONDITIONAL_TEXTURE_SAMPLE_WORLD_POS(2)
+	PCG_CONDITIONAL_TEXTURE_SAMPLE_WORLD_POS(3)
+	PCG_CONDITIONAL_TEXTURE_SAMPLE_WORLD_POS(4)
+	PCG_CONDITIONAL_TEXTURE_SAMPLE_WORLD_POS(5)
+	PCG_CONDITIONAL_TEXTURE_SAMPLE_WORLD_POS(6)
+	PCG_CONDITIONAL_TEXTURE_SAMPLE_WORLD_POS(7)
+
+	// TODO: Runtime diagnostic error.
+	return (float4)0;
+}
+
+#undef PCG_CONDITIONAL_TEXTURE_SAMPLE_WORLD_POS
+
+// Deprecated (5.6). Fallback to using first data.
 float4 Sample_{DataInterfaceName}(float2 TexCoords)
 {
-	return {DataInterfaceName}_Texture.SampleLevel({DataInterfaceName}_Sampler, TexCoords, 0);
+	return Sample_{DataInterfaceName}(/*InDataIndex=*/0, TexCoords);
+}
+
+// Deprecated (5.6). Fallback to using first data.
+float4 SampleWorldPos_{DataInterfaceName}(float2 WorldPos)
+{
+	return SampleWorldPos_{DataInterfaceName}(/*InDataIndex=*/0, WorldPos);
 }

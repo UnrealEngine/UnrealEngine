@@ -4,6 +4,7 @@
 
 #include "Data/PCGSurfaceData.h"
 
+#include "RendererInterface.h"
 #include "RHI.h"
 
 #include "PCGTextureData.generated.h"
@@ -41,6 +42,13 @@ enum class EPCGTextureAddressMode : uint8
 {
 	Clamp UMETA(ToolTip = "Clamps UV to 0-1."),
 	Wrap UMETA(ToolTip = "Tiles the texture to fit.")
+};
+
+UENUM()
+enum class EPCGTextureResourceType : uint8
+{
+	TextureObject UMETA(ToolTip = "UObject texture us as UTexture2D."),
+	ExportedTexture UMETA(ToolTip = "Texture handle exported from a texture on the GPU.")
 };
 
 namespace PCGTextureSamplingHelpers
@@ -82,6 +90,8 @@ public:
 	virtual bool IsValid() const;
 
 	virtual FTextureRHIRef GetTextureRHI() const PURE_VIRTUAL(UPCGBaseTextureData::GetTextureResource, return nullptr;);
+	virtual TRefCountPtr<IPooledRenderTarget> GetRefCountedTexture() const { return nullptr; }
+	virtual int GetTextureSlice() const { return 0; }
 
 protected:
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -162,20 +172,24 @@ public:
 	 * and then IsInitialized() is used to verify the initialization was successful and data is ready to use.
 	 */
 	PCG_API bool Initialize(UTexture* InTexture, uint32 InTextureIndex, const FTransform& InTransform, bool bCreateCPUDuplicateEditorOnly = false);
-
-	UE_DEPRECATED(5.5, "Will be removed. Poll the alternate Initialize API until it returns true instead of passing in a callback.")
-	PCG_API void Initialize(UTexture* InTexture, uint32 InTextureIndex, const FTransform& InTransform, const TFunction<void()>& InPostInitializeCallback, bool bCreateCPUDuplicateEditorOnly = false);
+	PCG_API bool Initialize(TRefCountPtr<IPooledRenderTarget> InTextureHandle, uint32 InTextureIndex, const FTransform& InTransform);
 
 	/** Data is successfully initialized and is ready to use. */
 	PCG_API bool IsSuccessfullyInitialized() const { return bSuccessfullyInitialized; }
 
+	EPCGTextureResourceType GetTextureResourceType() const { return ResourceType; }
+
 	//~Begin UPCGData interface
 	virtual EPCGDataType GetDataType() const override { return EPCGDataType::Texture; }
 	virtual void AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const override;
+	// Don't hold onto exported buffers currently as graphics memory usage (and lifetimes) may cause issues.
+	virtual bool IsCacheable() const { return Super::IsCacheable() && ResourceType != EPCGTextureResourceType::ExportedTexture; }
 	//~End UPCGData interface
 
 	//~Begin UPCGBaseTextureData interface
 	virtual FTextureRHIRef GetTextureRHI() const override;
+	virtual TRefCountPtr<IPooledRenderTarget> GetRefCountedTexture() const { return TextureHandle; }
+	virtual int GetTextureSlice() const override { return TextureIndex; }
 	//~End UPCGBaseTextureData interface
 	
 	//~Begin UPCGSpatialData interface
@@ -221,4 +235,16 @@ public:
 
 	// Added to help deprecation in 5.5. To be removed when the deprecated Initialized function is removed.
 	TFunction<void()> PostInitializeCallback;
+
+protected:
+	/** The type of underlying resource that this texture data represents. */
+	UPROPERTY()
+	EPCGTextureResourceType ResourceType = EPCGTextureResourceType::TextureObject;
+
+	/** If initialized from an exported texture this holds a reference to the resource. */
+	TRefCountPtr<IPooledRenderTarget> TextureHandle = nullptr;
+
+public:
+	UE_DEPRECATED(5.5, "Will be removed. Poll the alternate Initialize API until it returns true instead of passing in a callback.")
+	PCG_API void Initialize(UTexture* InTexture, uint32 InTextureIndex, const FTransform& InTransform, const TFunction<void()>& InPostInitializeCallback, bool bCreateCPUDuplicateEditorOnly = false);
 };

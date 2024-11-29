@@ -398,6 +398,7 @@ void UPCGTextureData::InitializeInternal(UTexture* InTexture, uint32 InTextureIn
 		return;
 	}
 
+	ResourceType = EPCGTextureResourceType::TextureObject;
 	Texture = InTexture;
 	TextureIndex = InTextureIndex;
 	Transform = InTransform;
@@ -499,6 +500,8 @@ void UPCGTextureData::InitializeInternal(UTexture* InTexture, uint32 InTextureIn
 
 bool UPCGTextureData::Initialize(UTexture* InTexture, uint32 InTextureIndex, const FTransform& InTransform, bool bCreateCPUDuplicateEditorOnly)
 {
+	ResourceType = EPCGTextureResourceType::TextureObject;
+
 	bool bInitializeDone = false;
 	InitializeInternal(InTexture, InTextureIndex, InTransform, &bInitializeDone, bCreateCPUDuplicateEditorOnly);
 	return bInitializeDone;
@@ -506,6 +509,8 @@ bool UPCGTextureData::Initialize(UTexture* InTexture, uint32 InTextureIndex, con
 
 void UPCGTextureData::Initialize(UTexture* InTexture, uint32 InTextureIndex, const FTransform& InTransform, const TFunction<void()>& InPostInitializeCallback, bool bCreateCPUDuplicateEditorOnly)
 {
+	ResourceType = EPCGTextureResourceType::TextureObject;
+
 	bool bInitializeDone = false;
 	InitializeInternal(InTexture, InTextureIndex, InTransform, &bInitializeDone, bCreateCPUDuplicateEditorOnly);
 
@@ -519,6 +524,23 @@ void UPCGTextureData::Initialize(UTexture* InTexture, uint32 InTextureIndex, con
 	}
 }
 
+bool UPCGTextureData::Initialize(TRefCountPtr<IPooledRenderTarget> InTextureHandle, uint32 InTextureIndex, const FTransform& InTransform)
+{
+	ResourceType = EPCGTextureResourceType::ExportedTexture;
+	TextureHandle = InTextureHandle;
+	TextureIndex = InTextureIndex;
+	Transform = InTransform;
+
+	Bounds = FBox(EForceInit::ForceInit);
+	Bounds += FVector(-1.0f, -1.0f, 0.0f);
+	Bounds += FVector(1.0f, 1.0f, 0.0f);
+	Bounds = Bounds.TransformBy(Transform);
+
+	InitializeFromGPUTexture();
+
+	return bSuccessfullyInitialized;
+}
+
 void UPCGTextureData::AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const
 {
 	Super::AddToCrc(Ar, bFullDataCrc);
@@ -529,8 +551,15 @@ void UPCGTextureData::AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const
 
 FTextureRHIRef UPCGTextureData::GetTextureRHI() const
 {
-	FTextureResource* Resource = Texture.IsValid() ? Texture->GetResource() : nullptr;
-	return Resource ? Resource->GetTextureRHI() : nullptr;
+	if (ResourceType == EPCGTextureResourceType::TextureObject)
+	{
+		FTextureResource* Resource = Texture.IsValid() ? Texture->GetResource() : nullptr;
+		return Resource ? Resource->GetTextureRHI() : nullptr;
+	}
+	else
+	{
+		return TextureHandle ? TextureHandle->GetRHI() : nullptr;
+	}
 }
 
 UPCGSpatialData* UPCGTextureData::CopyInternal(FPCGContext* Context) const
@@ -539,7 +568,9 @@ UPCGSpatialData* UPCGTextureData::CopyInternal(FPCGContext* Context) const
 
 	CopyBaseTextureData(NewTextureData);
 
+	NewTextureData->ResourceType = ResourceType;
 	NewTextureData->Texture = Texture;
+	NewTextureData->TextureHandle = TextureHandle;
 
 	return NewTextureData;
 }
@@ -679,52 +710,45 @@ TOptional<bool> UPCGTextureData::InitializeFromCPUTexture()
 
 bool UPCGTextureData::InitializeFromGPUTexture()
 {
-	if (!Texture.IsValid())
-	{
-		return true;
-	}
-
 	if (bReadbackFromGPUInitiated)
 	{
 		return false;
 	}
 	bReadbackFromGPUInitiated = true;
 
+	if (ResourceType == EPCGTextureResourceType::TextureObject)
+	{
+		if (!Texture.IsValid())
+		{
+			return true;
+		}
 #if WITH_EDITOR
-	// Force a wait on any incomplete async texture compilation and caching operations
-	Texture->FinishCachePlatformData();
+		// Force a wait on any incomplete async texture compilation and caching operations
+		Texture->FinishCachePlatformData();
 #endif
 
-	// TODO: Forcing a resource update is problematic. Clears cooked platform data and may break other usages of this texture
-	// But it is necessary to force the texture memory to be present on the first dispatch
-	Texture->UpdateResource();
-	Texture->WaitForPendingInitOrStreaming();
-
-	FTexturePlatformData* PlatformData = nullptr;
-	FTextureResource* TextureResource = Texture->GetResource();
-
-	if (UTexture2D* Texture2D = Cast<UTexture2D>(Texture))
-	{
-		PlatformData = Texture2D->GetPlatformData();
-	}
-	else if (UTexture2DArray* Texture2DArray = Cast<UTexture2DArray>(Texture))
-	{
-		PlatformData = Texture2DArray->GetPlatformData();
+		// TODO: Forcing a resource update is problematic. Clears cooked platform data and may break other usages of this texture
+		// But it is necessary to force the texture memory to be present on the first dispatch
+		Texture->UpdateResource();
+		Texture->WaitForPendingInitOrStreaming();
 	}
 
-	if (PlatformData && TextureResource && TextureResource->TextureRHI)
+	if (FTextureRHIRef TextureRHI = GetTextureRHI())
 	{
 		FPCGTextureReadbackDispatchParams Params;
-		Params.SourceTexture = TextureResource->TextureRHI;
+		Params.SourceTexture = TextureRHI;
 
 		// We should always use a point filter sampler since we are trying to get a 1 to 1 copy of the texture. We will do our own filtering later.
 		Params.SourceSampler = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
-		Params.SourceDimensions = FIntPoint(PlatformData->SizeX, PlatformData->SizeY);
 		Params.SourceTextureIndex = TextureIndex;
 
-		TWeakObjectPtr<UPCGTextureData> ThisWeakPtr(this);
+		const FIntVector TextureSize = TextureRHI->GetDesc().GetSize();
+		Params.SourceDimensions = FIntPoint(TextureSize.X, TextureSize.Y);
 
-		FPCGTextureReadbackInterface::Dispatch(Params, [ThisWeakPtr, PlatformData](void* OutBuffer, int32 ReadbackWidth, int32 ReadbackHeight)
+		TWeakObjectPtr<UPCGTextureData> ThisWeakPtr(this);
+		const FString ResourceName = *TextureRHI->GetName().ToString();
+
+		FPCGTextureReadbackInterface::Dispatch(Params, [ThisWeakPtr, TextureSize, ResourceName](void* OutBuffer, int32 ReadbackWidth, int32 ReadbackHeight)
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(UPCGTextureData::Initialize::DispatchCallback);
 
@@ -736,12 +760,12 @@ bool UPCGTextureData::InitializeFromGPUTexture()
 
 			const int32 PixelCount = ReadbackWidth * ReadbackHeight;
 
-			if (PlatformData->SizeX * PlatformData->SizeY != PixelCount)
+			if (TextureSize.X * TextureSize.Y != PixelCount)
 			{
 				UE_LOG(LogPCG, Error,
 					TEXT("PCGTextureData readback has different dimensions than the source texture '%s'. Expected (%d, %d), received (%d, %d)."),
-					*This->Texture->GetFName().ToString(),
-					PlatformData->SizeX, PlatformData->SizeY,
+					*ResourceName,
+					TextureSize.X, TextureSize.Y,
 					ReadbackWidth, ReadbackHeight);
 			}
 
@@ -758,7 +782,7 @@ bool UPCGTextureData::InitializeFromGPUTexture()
 			}
 			else
 			{
-				UE_LOG(LogPCG, Error, TEXT("PCGTextureData unable to get readback results from '%s'"), *This->Texture->GetFName().ToString());
+				UE_LOG(LogPCG, Error, TEXT("PCGTextureData unable to get readback results from '%s'."), *ResourceName);
 			}
 
 			This->bSuccessfullyInitialized = true;
@@ -772,7 +796,16 @@ bool UPCGTextureData::InitializeFromGPUTexture()
 	}
 	else
 	{
-		UE_LOG(LogPCG, Error, TEXT("PCGTextureData failed to acquire texture resource for '%s'"), *Texture->GetFName().ToString());
+		if (Texture.IsValid())
+		{
+			UE_LOG(LogPCG, Error, TEXT("PCGTextureData failed to acquire texture resource for '%s'."), *Texture->GetFName().ToString());
+		}
+		else
+		{
+			UE_LOG(LogPCG, Error, TEXT("PCGTextureData failed to acquire texture resource."));
+
+		}
+
 		return true;
 	}
 

@@ -828,7 +828,9 @@ void UPCGCustomHLSLSettings::UpdateInputDeclarations()
 
 		InputDeclarations += FString::Format(TEXT(
 			"float2 {0}_GetTexCoords(float2 WorldPos, float2 Min, float2 Max);\n"
-			"float4 {0}_Sample(float2 TexCoords);\n"),
+			"float4 {0}_Sample(uint DataIndex, float2 TexCoords);\n"
+			"// Computes sample coordinates of the WorldPos relative to the texture data's bounds."
+			"float4 {0}_SampleWorldPos(uint DataIndex, float2 WorldPos);\n"),
 			{ bMultiPin ? PCGHLSLElement::PinDeclTemplateStr : TextureDataPins[0] });
 
 		InputDeclarations += TEXT("\n");
@@ -1045,7 +1047,6 @@ void UPCGCustomHLSLSettings::UpdatePinSettings()
 		}
 
 		if (!!(Properties.AllowedTypes & EPCGDataType::Landscape)
-			|| !!(Properties.AllowedTypes & EPCGDataType::Texture)
 			|| !!(Properties.AllowedTypes & EPCGDataType::Param))
 		{
 			// Don't allow multiple data on this pin because we do not support a dynamic number of textures/landscapes bound to a
