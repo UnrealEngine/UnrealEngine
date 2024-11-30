@@ -42,6 +42,9 @@ struct FEnterpriseObjectVersion
 		// Change CoreTechParametricSurface serialization to be more efficient
 		CoreTechParametricSurfaceOptim,
 
+		// Replacement of UDatasmithParametricSurfaceData by UParametricSurfaceData
+		AddedParametricSurfaceData,
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1

@@ -1,0 +1,135 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+#pragma once
+
+#include "CoreMinimal.h"
+
+#include "ParametricSurfaceData.h"
+#include "TechSoftIncludes.h"
+
+namespace UE::CADKernel
+{
+	class FModel;
+	class FModelMesh;
+	class FTopologicalFace;
+}
+
+namespace UE::Geometry
+{
+	class FDynamicMesh3;
+}
+
+namespace UE::CADKernel::MeshUtilities
+{
+	class FMeshWrapperAbstract;
+}
+
+struct FMeshDescription;
+
+namespace UE::CADKernel
+{
+	struct FMeshExtractionContext
+	{
+		FCADKernelModelParameters ModelParams;
+		FCADKernelMeshParameters MeshParams;
+		TSet<int32> FacesToExtract;
+	};
+
+	struct FTessellationContext : public FMeshExtractionContext
+	{
+		FCADKernelTessellationSettings TessellationSettings;
+	};
+
+	class FCADKernelUtilities
+	{
+	public:
+		static bool CADKERNELENGINE_API Save(TSharedPtr<UE::CADKernel::FModel>& Model, const FString& FilePath);
+		static bool CADKERNELENGINE_API Tessellate(TSharedPtr<UE::CADKernel::FModel>& Model, const FTessellationContext& Context, FMeshDescription& MeshOut);
+		static bool CADKERNELENGINE_API Tessellate(TSharedPtr<UE::CADKernel::FModel>& Model, const FTessellationContext& Context, UE::Geometry::FDynamicMesh3& MeshOut);
+
+		static bool CADKERNELENGINE_API Tessellate(const UParametricSurfaceData& SurfaceData, UE::Geometry::FDynamicMesh3& MeshOut);
+		static bool CADKERNELENGINE_API Tessellate(const UParametricSurfaceData& SurfaceData, const FCADKernelRetessellationSettings& Settings, UE::Geometry::FDynamicMesh3& MeshOut);
+
+		static bool CADKERNELENGINE_API Tessellate(const UParametricSurfaceData& SurfaceData, FMeshDescription& MeshOut);
+		static bool CADKERNELENGINE_API Tessellate(const UParametricSurfaceData& SurfaceData, const FCADKernelRetessellationSettings& Settings, FMeshDescription& MeshOut);
+	};
+
+	class FTechSoftLibrary
+	{
+	public:
+		static const TCHAR* GetVersion();
+		static bool Initialize();
+		static bool IsInitialized() { return bIsInitialized; }
+
+	private:
+		static bool bIsInitialized;
+	};
+	class FTechSoftUtilities
+	{
+	public:
+		static CADKERNELENGINE_API bool Save(A3DRiRepresentationItem* Representation, const FString& FilePath);
+		static CADKERNELENGINE_API bool Tessellate(A3DRiRepresentationItem* Representation, const FTessellationContext& Context, FMeshDescription& MeshOut);
+		static CADKERNELENGINE_API bool Tessellate(A3DRiRepresentationItem* Representation, const FTessellationContext& Context, UE::Geometry::FDynamicMesh3& MeshOut);
+
+		static CADKERNELENGINE_API TSharedPtr<UE::CADKernel::FModel> TechSoftToCADKernel(A3DRiRepresentationItem* Representation);
+		/* Limitation: Non of the implicit geometry is supported */
+		static CADKERNELENGINE_API A3DRiRepresentationItem* CADKernelToTechSoft(TSharedPtr<UE::CADKernel::FModel>& Model);
+
+#ifdef WITH_HOOPS
+		static CADKERNELENGINE_API A3DRiRepresentationItem* CreateRIBRep(A3DTopoShell* TopoShellPtr);
+
+		static CADKERNELENGINE_API A3DTopoEdge* CreateTopoEdge();
+		static CADKERNELENGINE_API A3DTopoFace* CreateTopoFaceWithNaturalLoop(A3DSurfBase* CarrierSurface);
+		static CADKERNELENGINE_API A3DTopoShell* CreateTopoShell(const A3DTopoShellData& TopoShellData);
+		static CADKERNELENGINE_API A3DTopoFace* CreateTopoFace(const A3DTopoFaceData& TopoFaceData);
+		static CADKERNELENGINE_API A3DTopoLoop* CreateTopoLoop(const A3DTopoLoopData& TopoLoopData);
+		static CADKERNELENGINE_API A3DTopoEdge* CreateTopoEdge(const A3DTopoEdgeData& TopoEdgeData);
+		static CADKERNELENGINE_API A3DTopoCoEdge* CreateTopoCoEdge(const A3DTopoCoEdgeData& TopoCoEdgeData);
+		static CADKERNELENGINE_API A3DStatus LinkCoEdges(A3DTopoCoEdge* CoEdgePtr, A3DTopoCoEdge* NeighbourCoEdgePtr);
+
+		static CADKERNELENGINE_API A3DCrvNurbs* CreateTrimNurbsCurve(A3DCrvNurbs* CurveNurbsPtr, double UMin, double UMax, bool bIs2D);
+		static CADKERNELENGINE_API A3DSurfNurbs* CreateSurfaceNurbs(const A3DSurfNurbsData& SurfaceNurbsData);
+		static CADKERNELENGINE_API A3DCrvNurbs* CreateCurveNurbs(const A3DCrvNurbsData& CurveNurbsData);
+
+		static CADKERNELENGINE_API A3DStatus SetEntityGraphicsColor(A3DEntity* InEntity, FColor Color);
+#endif
+	};
+
+	namespace MathUtils
+	{
+		/*
+		** Converts a transform from a given coordinates system to UE's one
+		** UE's coordinates system is ZUp_LeftHanded
+		*/
+		FORCEINLINE FTransform ConvertTransform(ECADKernelModelCoordSystem SourceCoordSystem, const FTransform& LocalTransform)
+		{
+			const FTransform RightHanded(FRotator(0.0f, 0.0f, 0.0f), FVector(0.0f, 0.0f, 0.0f), FVector(-1.0f, 1.0f, 1.0f));
+			const FTransform RightHandedLegacy(FRotator(0.0f, 0.0f, 0.0f), FVector(0.0f, 0.0f, 0.0f), FVector(1.0f, -1.0f, 1.0f));
+			const FTransform YUpMatrix(FMatrix(FVector(0.0f, 0.0f, 1.0f), FVector(1.0f, 0.0f, 0.0f), FVector(0.0f, 1.0f, 0.0f), FVector(0.0f, 0.0f, 0.0f)));
+			const FTransform YUpMatrixInv(YUpMatrix.Inverse());
+
+			switch (SourceCoordSystem)
+			{
+				case ECADKernelModelCoordSystem::ZUp_RightHanded:
+				{
+					return RightHanded * LocalTransform * RightHanded;
+				}
+				case ECADKernelModelCoordSystem::YUp_LeftHanded:
+				{
+					return YUpMatrix * LocalTransform * YUpMatrixInv;
+				}
+				case ECADKernelModelCoordSystem::YUp_RightHanded:
+				{
+					return RightHanded * YUpMatrix * LocalTransform * YUpMatrixInv * RightHanded;
+				}
+				case ECADKernelModelCoordSystem::ZUp_RightHanded_FBXLegacy:
+				{
+					return RightHandedLegacy * LocalTransform * RightHandedLegacy;
+				}
+				default:
+				{
+					return LocalTransform;
+				}
+			}
+		}
+	}
+}
