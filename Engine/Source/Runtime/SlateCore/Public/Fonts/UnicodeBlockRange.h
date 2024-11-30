@@ -33,4 +33,6 @@ struct FUnicodeBlockRange
 
 	/** Returns the block corresponding to the given enum */
 	static SLATECORE_API FUnicodeBlockRange GetUnicodeBlockRange(const EUnicodeBlockRange InBlockIndex);
+
+	SLATECORE_API FUnicodeBlockRange(EUnicodeBlockRange Index, const FText& DisplayName, int32 Lower, int32 Upper);
 };
