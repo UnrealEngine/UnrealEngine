@@ -158,7 +158,7 @@ void FBoxProjectUVDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const 
 		const int32 InUVChannel = GetValue(Context, &UVChannel);
 		const int32 InGutterSize = FMath::Max(1, GetValue(Context, &GutterSize));
 		const FVector InProjectionScale = GetValue(Context, &ProjectionScale);
-		const FVector2D InUVOffset = GetValue(Context, &UVOffset);
+		const FVector2f InUVOffset = GetValue(Context, &UVOffset);
 		const bool bInAutoFitToBounds = GetValue(Context, &bAutoFitToBounds);
 		const bool bInCenterBoxAtPivot = GetValue(Context, &bCenterBoxAtPivot);
 		const bool bInUniformProjectionScale = GetValue(Context, &bUniformProjectionScale);
@@ -193,7 +193,7 @@ void FBoxProjectUVDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const 
 				InUVChannel, *GeomCollection, 
 				InProjectionScale, 
 				UE::PlanarCut::ETargetFaces::AllFaces, {}, 
-				(FVector2f)InUVOffset, 
+				InUVOffset, 
 				bAutoFitToBounds,
 				bCenterBoxAtPivot,
 				bUniformProjectionScale

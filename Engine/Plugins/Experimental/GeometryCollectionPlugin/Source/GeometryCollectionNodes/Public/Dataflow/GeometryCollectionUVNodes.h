@@ -96,19 +96,19 @@ private:
 	int32 GutterSize = 1;
 
 	UPROPERTY(EditAnywhere, Category = Options, meta = (DataflowInput))
-	FVector ProjectionScale;
+	FVector ProjectionScale = { 100, 100, 100 };
 
 	UPROPERTY(EditAnywhere, Category = Options, meta = (DataflowInput))
-	FVector2D UVOffset;
+	FVector2f UVOffset = { 0.5, 0.5 };
 
 	UPROPERTY(EditAnywhere, Category = Options, meta = (DataflowInput))
-	bool bAutoFitToBounds;
+	bool bAutoFitToBounds = false;
 
 	UPROPERTY(EditAnywhere, Category = Options, meta = (DataflowInput))
-	bool bCenterBoxAtPivot;
+	bool bCenterBoxAtPivot = false;
 
 	UPROPERTY(EditAnywhere, Category = Options, meta = (DataflowInput))
-	bool bUniformProjectionScale;
+	bool bUniformProjectionScale = false;
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 
