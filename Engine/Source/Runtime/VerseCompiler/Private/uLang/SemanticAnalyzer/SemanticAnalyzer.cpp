@@ -8966,7 +8966,11 @@ private:
         return Block;
     }
 
-    TSRef<CExprCodeBlock> AnalyzeMacroClauseAsCodeBlock(CExprMacroCall::CClause& Clause, const Vst::Node* NonReciprocalVstNode, const SExprCtx& ExprCtx)
+    TSRef<CExprCodeBlock> AnalyzeMacroClauseAsCodeBlock(
+        CExprMacroCall::CClause& Clause,
+        const Vst::Node* NonReciprocalVstNode,
+        const SExprCtx& ExprCtx,
+        const bool bIsClassBlockClause = false)
     {
         TSRefArray<CExpressionBase> Expressions;
         for (TSRef<CExpressionBase>& Expression : Clause.Exprs())
@@ -8983,8 +8987,10 @@ private:
         }
 
         TSRef<CExprCodeBlock> CodeBlock = WrapExpressionListAsCodeBlock(Move(Expressions), NonReciprocalVstNode);
-        EnqueueDeferredTask(Deferred_NonFunctionExpressions, [this, CodeBlock, ExprCtx]
+        EnqueueDeferredTask(Deferred_NonFunctionExpressions, [this, CodeBlock, ExprCtx, bIsClassBlockClause]
         {
+            TGuardValue<const CExprCodeBlock*> ClassBlockClauseGuard(_Context._ClassBlockClause,
+                                                                     bIsClassBlockClause ? CodeBlock.Get() : nullptr);
             AnalyzeCodeBlock(*CodeBlock, ExprCtx);
         });
         return CodeBlock;
@@ -15195,13 +15201,11 @@ private:
             // Analyze the macro clause as a code block.
             // If this is in a class 'block' clause, we need to defer the analysis until analyzing all
             // the non-local function, type, and module and member variable definitions.
-            TSPtr<CExprCodeBlock> CodeBlockAst;
-            {
-                TGuardValue<const CExprCodeBlock*> ClassBlockClauseGuard(_Context._ClassBlockClause, bIsClassBlockClause ? CodeBlockAst.Get() : nullptr);
-                CodeBlockAst = AnalyzeMacroClauseAsCodeBlock(MacroCallAst.Clauses()[0], MacroCallAst.GetMappedVstNode(), ExprCtx);
-            }
+            TSPtr<CExprCodeBlock> CodeBlockAst = AnalyzeMacroClauseAsCodeBlock(MacroCallAst.Clauses()[0],
+                                                                               MacroCallAst.GetMappedVstNode(),
+                                                                               ExprCtx,
+                                                                               bIsClassBlockClause);
 
-            // If this 'block' macro is directly in a class body, add it to the class's list of 'block' clauses.
             if (bIsClassBlockClause)
             {
                 CClass* Class = static_cast<CClass*>(_Context._Scope);
