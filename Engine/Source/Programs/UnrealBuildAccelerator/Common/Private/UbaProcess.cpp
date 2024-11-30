@@ -971,6 +971,8 @@ namespace uba
 		TString applicationStr = reader.ReadString();
 		TString commandLineWithoutApplication = ReadLongString(reader);
 
+		UBA_ASSERTF(!applicationStr.empty() && (applicationStr[0] != '\"' || applicationStr[1] != '\"'), TC("Application: %s"), applicationStr.c_str());
+
 		StringBuffer<> currentDir;
 		reader.ReadString(currentDir);
 		if (currentDir.IsEmpty())

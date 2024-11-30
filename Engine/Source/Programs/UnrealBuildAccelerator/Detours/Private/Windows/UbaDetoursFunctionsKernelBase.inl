@@ -2809,7 +2809,7 @@ BOOL Detoured_CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LP
 	}
 
 	StringBuffer<512> application;
-	if (lpApplicationName)
+	if (lpApplicationName && *lpApplicationName)
 	{
 		FixPath(application, lpApplicationName);
 	}

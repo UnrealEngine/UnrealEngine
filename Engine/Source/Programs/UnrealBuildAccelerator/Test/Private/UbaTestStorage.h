@@ -131,6 +131,7 @@ namespace uba
 		Sleep(100);
 		if (!client.Connect(clientTcp, TC("127.0.0.1"), 1234))
 			return logger.Error(TC("Failed to connect"));
+		auto cg = MakeGuard([&]() { client.Disconnect(); });
 
 		StringBuffer<> fileName;
 		{
@@ -197,6 +198,7 @@ namespace uba
 		Sleep(100);
 		if (!client.Connect(clientTcp, TC("127.0.0.1"), 1234))
 			return logger.Error(TC("Failed to connect"));
+		auto cg = MakeGuard([&]() { client.Disconnect(); });
 
 		StringBuffer<> fileName;
 #if 1

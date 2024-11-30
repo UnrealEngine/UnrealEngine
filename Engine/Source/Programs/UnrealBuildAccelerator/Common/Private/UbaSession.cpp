@@ -1505,14 +1505,15 @@ namespace uba
 	{
 		u32 exeNameStart = 0;
 		u32 exeNameEnd = TStrlen(si.application);
-		const tchar* lastSeparator = TStrrchr(si.application, PathSeparator);
-		if (lastSeparator)
+		UBA_ASSERT(exeNameEnd > 1);
+		if (const tchar* lastSeparator = TStrrchr(si.application, PathSeparator))
 			exeNameStart = u32(lastSeparator - si.application + 1);
 		else if (si.application[exeNameStart] == '"')
 			++exeNameStart;
 		if (si.application[exeNameEnd - 1] == '"')
 			--exeNameEnd;
 		StringBuffer<128> exeName;
+		UBA_ASSERTF(exeNameStart < exeNameEnd, TC("Bad application string: %s"), si.application);
 		exeName.Append(si.application + exeNameStart, exeNameEnd - exeNameStart);
 		
 		auto rules = GetApplicationRules();

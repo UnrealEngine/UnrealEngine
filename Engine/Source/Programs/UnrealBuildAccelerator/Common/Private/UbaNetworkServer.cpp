@@ -1124,6 +1124,8 @@ namespace uba
 			lock.Enter();
 		}
 
+		UBA_ASSERT(m_firstActiveWorker == nullptr);
+
 		auto worker = m_firstAvailableWorker;
 		while (worker)
 		{
