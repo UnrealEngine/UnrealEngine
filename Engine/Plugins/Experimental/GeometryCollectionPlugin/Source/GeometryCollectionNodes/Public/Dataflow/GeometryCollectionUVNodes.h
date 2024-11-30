@@ -60,13 +60,60 @@ private:
 	int32 UVChannel = 0;
 
 	/** Approximate space to leave between UV islands, measured in texels for 512x512 texture */
-	UPROPERTY(EditAnywhere, Category = Options, meta = (ClampMin = 1, UIMin = 1))
+	UPROPERTY(EditAnywhere, Category = Options, meta = (DataflowInput, ClampMin = 1, UIMin = 1))
 	int32 GutterSize = 1;
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 
 public:
 	FAutoUnwrapUVDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+};
+
+/**
+ * Generates UVs using a box projection
+ */
+USTRUCT()
+struct FBoxProjectUVDataflowNode : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FBoxProjectUVDataflowNode, "BoxProjectUV", "GeometryCollection|UV", "")
+
+private:
+	/** Target Collection */
+	UPROPERTY(meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Collection", DataflowIntrinsic))
+	FManagedArrayCollection Collection;
+
+	/** Faces to auto unwrap, no selection means all faces */
+	//UPROPERTY(meta = (DataflowInput))
+	//FDataflowFaceSelection FaceSelection;
+
+	/** UV channel to unwrap into ( 0 by default ) */
+	UPROPERTY(EditAnywhere, Category = Options, meta = (DataflowInput, ClampMin = 0, ClampMax = 7, UIMin = 0, UIMax = 7))
+	int32 UVChannel = 0;
+
+	/** Approximate space to leave between UV islands, measured in texels for 512x512 texture */
+	UPROPERTY(EditAnywhere, Category = Options, meta = (DataflowInput, ClampMin = 1, UIMin = 1))
+	int32 GutterSize = 1;
+
+	UPROPERTY(EditAnywhere, Category = Options, meta = (DataflowInput))
+	FVector ProjectionScale;
+
+	UPROPERTY(EditAnywhere, Category = Options, meta = (DataflowInput))
+	FVector2D UVOffset;
+
+	UPROPERTY(EditAnywhere, Category = Options, meta = (DataflowInput))
+	bool bAutoFitToBounds;
+
+	UPROPERTY(EditAnywhere, Category = Options, meta = (DataflowInput))
+	bool bCenterBoxAtPivot;
+
+	UPROPERTY(EditAnywhere, Category = Options, meta = (DataflowInput))
+	bool bUniformProjectionScale;
+
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+
+public:
+	FBoxProjectUVDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 };
 
 namespace UE::Dataflow
