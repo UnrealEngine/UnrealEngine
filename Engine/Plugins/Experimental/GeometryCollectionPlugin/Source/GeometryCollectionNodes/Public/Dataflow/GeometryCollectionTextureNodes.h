@@ -99,51 +99,59 @@ private:
 
 	/** Max distance to search for the outer mesh surface */
 	UPROPERTY(EditAnywhere, Category = DistToOuterSettings, meta = (
+		DataflowInput,
 		EditCondition = "RedChannel == ECollectionBakeTextureAttribute::DistanceToExternal || GreenChannel == ECollectionBakeTextureAttribute::DistanceToExternal || BlueChannel == ECollectionBakeTextureAttribute::DistanceToExternal || AlphaChannel == ECollectionBakeTextureAttribute::DistanceToExternal", 
 		UIMin = "1", UIMax = "100", ClampMin = ".01", ClampMax = "1000"))
-	double MaxDistance = 100;
+	float MaxDistance = 100;
 
 	/** Number of occlusion rays */
 	UPROPERTY(EditAnywhere, Category = AmbientOcclusionSettings, meta = (
+		DataflowInput,
 		EditCondition = "RedChannel == ECollectionBakeTextureAttribute::AmbientOcclusion || GreenChannel == ECollectionBakeTextureAttribute::AmbientOcclusion || BlueChannel == ECollectionBakeTextureAttribute::AmbientOcclusion || AlphaChannel == ECollectionBakeTextureAttribute::AmbientOcclusion",
 		UIMin = "1", UIMax = "1024", ClampMin = "0", ClampMax = "50000"))
-	int OcclusionRays = 16;
+	int32 OcclusionRays = 16;
 
 	/** Pixel Radius of Gaussian Blur Kernel applied to AO map (0 will apply no blur) */
 	UPROPERTY(EditAnywhere, Category = AmbientOcclusionSettings, meta = (
+		DataflowInput,
 		EditCondition = "RedChannel == ECollectionBakeTextureAttribute::AmbientOcclusion || GreenChannel == ECollectionBakeTextureAttribute::AmbientOcclusion || BlueChannel == ECollectionBakeTextureAttribute::AmbientOcclusion || AlphaChannel == ECollectionBakeTextureAttribute::AmbientOcclusion",
 		UIMin = "0", UIMax = "10.0", ClampMin = "0", ClampMax = "100.0"))
-	double OcclusionBlurRadius = 2.25;
+	float OcclusionBlurRadius = 2.25;
 
 	/** Pixel Radius of Gaussian Blur Kernel applied to Curvature map (0 will apply no blur) */
 	UPROPERTY(EditAnywhere, Category = SmoothedCurvatureSettings, meta = (
+		DataflowInput,
 		EditCondition = "RedChannel == ECollectionBakeTextureAttribute::Curvature || GreenChannel == ECollectionBakeTextureAttribute::Curvature || BlueChannel == ECollectionBakeTextureAttribute::Curvature || AlphaChannel == ECollectionBakeTextureAttribute::Curvature",
 		UIMin = "0", UIMax = "10.0", ClampMin = "0", ClampMax = "100.0"))
-	double CurvatureBlurRadius = 2.25;
+	float CurvatureBlurRadius = 2.25;
 
 	/** Voxel resolution of smoothed shape representation */
 	UPROPERTY(EditAnywhere, Category = SmoothedCurvatureSettings, meta = (
+		DataflowInput,
 		EditCondition = "RedChannel == ECollectionBakeTextureAttribute::Curvature || GreenChannel == ECollectionBakeTextureAttribute::Curvature || BlueChannel == ECollectionBakeTextureAttribute::Curvature || AlphaChannel == ECollectionBakeTextureAttribute::Curvature",
 		UIMin = "8", UIMax = "512", ClampMin = "4", ClampMax = "1024"))
-	int VoxelResolution = 128;
+	int32 VoxelResolution = 128;
 
 	/** Amount of smoothing iterations to apply before computing curvature */
 	UPROPERTY(EditAnywhere, Category = SmoothedCurvatureSettings, meta = (
+		DataflowInput,
 		EditCondition = "RedChannel == ECollectionBakeTextureAttribute::Curvature || GreenChannel == ECollectionBakeTextureAttribute::Curvature || BlueChannel == ECollectionBakeTextureAttribute::Curvature || AlphaChannel == ECollectionBakeTextureAttribute::Curvature",
 		UIMin = "2", UIMax = "100", ClampMin = "2", ClampMax = "1000"))
-	int SmoothingIterations = 10;
+	int32 SmoothingIterations = 10;
 
 	/** Distance to search for correspondence between fractured shape and smoothed shape, as factor of voxel size */
 	UPROPERTY(EditAnywhere, Category = SmoothedCurvatureSettings, meta = (
+		DataflowInput,
 		EditCondition = "RedChannel == ECollectionBakeTextureAttribute::Curvature || GreenChannel == ECollectionBakeTextureAttribute::Curvature || BlueChannel == ECollectionBakeTextureAttribute::Curvature || AlphaChannel == ECollectionBakeTextureAttribute::Curvature",
 		UIMin = "2", UIMax = "10.0", ClampMin = "1", ClampMax = "100.0"))
-	double ThicknessFactor = 4;
+	float ThicknessFactor = 4;
 
 	/** Curvatures in the range [-MaxCurvature, MaxCurvature] will be mapped from [0,1]. Values outside that range will be clamped */
 	UPROPERTY(EditAnywhere, Category = SmoothedCurvatureSettings, meta = (
+		DataflowInput,
 		EditCondition = "RedChannel == ECollectionBakeTextureAttribute::Curvature || GreenChannel == ECollectionBakeTextureAttribute::Curvature || BlueChannel == ECollectionBakeTextureAttribute::Curvature || AlphaChannel == ECollectionBakeTextureAttribute::Curvature",
 		UIMin = ".01", UIMax = "1", ClampMin = ".0001", ClampMax = "10"))
-	double MaxCurvature = .1;
+	float MaxCurvature = .1;
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 

@@ -2,6 +2,7 @@
 
 #include "Dataflow/GeometryCollectionTextureNodes.h"
 #include "GeometryCollection/GeometryCollectionObject.h"
+#include "ChaosLog.h"
 
 namespace UE::Dataflow
 {
@@ -25,6 +26,16 @@ FBakeTextureFromCollectionDataflowNode::FBakeTextureFromCollectionDataflowNode(c
 	RegisterInputConnection(&GutterSize);
 	RegisterInputConnection(&Resolution);
 
+	// hidden by default inputs
+	RegisterInputConnection(&MaxDistance).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&OcclusionRays).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&OcclusionBlurRadius).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&CurvatureBlurRadius).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&VoxelResolution).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&SmoothingIterations).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&ThicknessFactor).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&MaxCurvature).SetCanHidePin(true).SetPinIsHidden(true);
+	
 	RegisterOutputConnection(&Collection, &Collection);
 	RegisterOutputConnection(&Image);
 }
@@ -45,17 +56,31 @@ void FBakeTextureFromCollectionDataflowNode::Evaluate(UE::Dataflow::FContext& Co
 		TUniquePtr<FGeometryCollection> GeomCollection = TUniquePtr<FGeometryCollection>(InCollection.NewCopy<FGeometryCollection>());
 		check(GeomCollection.IsValid());
 
+		const bool bIsValidUVChannel = (InUVChannel >= 0 && InUVChannel < GeomCollection->NumUVLayers());
+		if (!bIsValidUVChannel)
+		{
+			// log until we have proper error reporting in context 
+			UE_LOG(LogChaosDataflow, Error, TEXT("Dataflow Node [%s] : Invalid UV channel [%d] - The collection has %d UV channels"), *GetName().ToString(), InUVChannel, GeomCollection->NumUVLayers());
+
+			// Write out a red 16x16 image as a sign of error
+			FDataflowImage DefaultImage;
+			DefaultImage.CreateFromColor(EDataflowImageResolution::Resolution16, FLinearColor::Red);
+			SetValue(Context, MoveTemp(DefaultImage), &Image);
+
+			return;
+		}
+
 		const UE::Geometry::FIndex4i BakeAttributes{ (int32)RedChannel, (int32)GreenChannel, (int32)BlueChannel, (int32)AlphaChannel };
 
 		UE::PlanarCut::FTextureAttributeSettings BakeAttributeSettings;
-		BakeAttributeSettings.ToExternal_MaxDistance = MaxDistance;
-		BakeAttributeSettings.AO_Rays = OcclusionRays;
-		BakeAttributeSettings.AO_BlurRadius = OcclusionBlurRadius;
-		BakeAttributeSettings.Curvature_BlurRadius = CurvatureBlurRadius;
-		BakeAttributeSettings.Curvature_SmoothingSteps = SmoothingIterations;
-		BakeAttributeSettings.Curvature_VoxelRes = VoxelResolution;
-		BakeAttributeSettings.Curvature_ThicknessFactor = ThicknessFactor;
-		BakeAttributeSettings.Curvature_MaxValue = MaxCurvature;
+		BakeAttributeSettings.ToExternal_MaxDistance = GetValue(Context, &MaxDistance);;
+		BakeAttributeSettings.AO_Rays = GetValue(Context, &OcclusionRays);
+		BakeAttributeSettings.AO_BlurRadius = GetValue(Context, &OcclusionBlurRadius);
+		BakeAttributeSettings.Curvature_BlurRadius = GetValue(Context, &CurvatureBlurRadius);
+		BakeAttributeSettings.Curvature_SmoothingSteps = GetValue(Context, &SmoothingIterations);
+		BakeAttributeSettings.Curvature_VoxelRes = GetValue(Context, &VoxelResolution);
+		BakeAttributeSettings.Curvature_ThicknessFactor = GetValue(Context, &ThicknessFactor);
+		BakeAttributeSettings.Curvature_MaxValue = GetValue(Context, &MaxCurvature);
 		BakeAttributeSettings.ClearGutterChannel = 3; // default clear the gutters for the alpha channel, so it shows more clearly the island boundaries
 
 		UE::Geometry::TImageBuilder<FVector4f> ImageBuilder;
