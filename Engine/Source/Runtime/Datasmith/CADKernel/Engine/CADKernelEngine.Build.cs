@@ -9,7 +9,7 @@ namespace UnrealBuildTool.Rules
 			: base(Target)
 		{
 			bUseUnity = false; // TechSoftLibrary.cpp cannot be compiled with the other cpp files.
-			OptimizeCode = CodeOptimization.Never;
+			//OptimizeCode = CodeOptimization.Never;
 
 			PublicDependencyModuleNames.AddRange(
 				new string[]

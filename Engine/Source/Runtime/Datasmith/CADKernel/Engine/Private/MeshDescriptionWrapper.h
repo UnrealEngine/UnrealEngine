@@ -75,8 +75,7 @@ namespace UE::CADKernel::MeshUtilities
 				VertexType ABC[3] = { INDEX_NONE, INDEX_NONE, INDEX_NONE };
 			};
 
-			TMeshDescEntity() = default;
-
+			TMeshDescEntity() {}
 			TMeshDescEntity(VertexType ValA, VertexType ValB, VertexType ValC)
 				: A(ValA), B(ValB), C(ValC)
 			{}
