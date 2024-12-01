@@ -173,10 +173,10 @@ struct IKRIG_API FRetargetDefinition
 
 	// add a bone chain from start bone to end bone and store it in this retarget definition
 	void AddBoneChain(
-		const FName ChainName,
-		const FName StartBone,
-		const FName EndBone,
-		const FName GoalName = NAME_None);
+		const FName& ChainName,
+		const FName& StartBone,
+		const FName& EndBone,
+		const FName& GoalName = NAME_None);
 	
 	FBoneChain* GetEditableBoneChainByName(FName ChainName);
 };

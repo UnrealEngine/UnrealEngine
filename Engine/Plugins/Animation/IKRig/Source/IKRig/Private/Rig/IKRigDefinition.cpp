@@ -256,10 +256,10 @@ void UIKRigEffectorGoal::ResetTransformToDefault(
 #endif
 
 void FRetargetDefinition::AddBoneChain(
-	const FName ChainName,
-	const FName StartBone,
-	const FName EndBone,
-	const FName GoalName)
+	const FName& ChainName,
+	const FName& StartBone,
+	const FName& EndBone,
+	const FName& GoalName)
 {
 	if (FBoneChain* Chain = GetEditableBoneChainByName(ChainName))
 	{

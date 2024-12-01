@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RigEditor/IKRigAutoCharacterizer.h"
 
@@ -9,73 +9,73 @@
 #define LOCTEXT_NAMESPACE "AutoCharacterizer"
 
 // core
-const FName FCharacterizationStandard::Root = FName("Root");
-const FName FCharacterizationStandard::Spine = FName("Spine");
-const FName FCharacterizationStandard::Neck = FName("Neck");
-const FName FCharacterizationStandard::Head = FName("Head");
-const FName FCharacterizationStandard::Tail = FName("Tail");
+const FName FCharacterizationStandard::Root("Root");
+const FName FCharacterizationStandard::Spine("Spine");
+const FName FCharacterizationStandard::Neck("Neck");
+const FName FCharacterizationStandard::Head("Head");
+const FName FCharacterizationStandard::Tail("Tail");
 // legs
-const FName FCharacterizationStandard::LeftLeg = FName("LeftLeg");
-const FName FCharacterizationStandard::RightLeg = FName("RightLeg");
+const FName FCharacterizationStandard::LeftLeg("LeftLeg");
+const FName FCharacterizationStandard::RightLeg("RightLeg");
 // arms
-const FName FCharacterizationStandard::LeftClavicle = FName("LeftClavicle");
-const FName FCharacterizationStandard::RightClavicle = FName("RightClavicle");
-const FName FCharacterizationStandard::LeftArm = FName("LeftArm");
-const FName FCharacterizationStandard::RightArm = FName("RightArm");
+const FName FCharacterizationStandard::LeftClavicle("LeftClavicle");
+const FName FCharacterizationStandard::RightClavicle("RightClavicle");
+const FName FCharacterizationStandard::LeftArm("LeftArm");
+const FName FCharacterizationStandard::RightArm("RightArm");
 // left hand
-const FName FCharacterizationStandard::LeftThumbMetacarpal = FName("LeftThumbMetacarpal");
-const FName FCharacterizationStandard::LeftIndexMetacarpal = FName("LeftIndexMetacarpal");
-const FName FCharacterizationStandard::LeftMiddleMetacarpal = FName("LeftMiddleMetacarpal");
-const FName FCharacterizationStandard::LeftRingMetacarpal = FName("LeftRingMetacarpal");
-const FName FCharacterizationStandard::LeftPinkyMetacarpal = FName("LeftPinkyMetacarpal");
-const FName FCharacterizationStandard::LeftThumb = FName("LeftThumb");
-const FName FCharacterizationStandard::LeftIndex = FName("LeftIndex");
-const FName FCharacterizationStandard::LeftMiddle = FName("LeftMiddle");
-const FName FCharacterizationStandard::LeftRing = FName("LeftRing");
-const FName FCharacterizationStandard::LeftPinky = FName("LeftPinky");
+const FName FCharacterizationStandard::LeftThumbMetacarpal("LeftThumbMetacarpal");
+const FName FCharacterizationStandard::LeftIndexMetacarpal("LeftIndexMetacarpal");
+const FName FCharacterizationStandard::LeftMiddleMetacarpal("LeftMiddleMetacarpal");
+const FName FCharacterizationStandard::LeftRingMetacarpal("LeftRingMetacarpal");
+const FName FCharacterizationStandard::LeftPinkyMetacarpal("LeftPinkyMetacarpal");
+const FName FCharacterizationStandard::LeftThumb("LeftThumb");
+const FName FCharacterizationStandard::LeftIndex("LeftIndex");
+const FName FCharacterizationStandard::LeftMiddle("LeftMiddle");
+const FName FCharacterizationStandard::LeftRing("LeftRing");
+const FName FCharacterizationStandard::LeftPinky("LeftPinky");
 // right hand
-const FName FCharacterizationStandard::RightThumbMetacarpal = FName("RightThumbMetacarpal");
-const FName FCharacterizationStandard::RightIndexMetacarpal = FName("RightIndexMetacarpal");
-const FName FCharacterizationStandard::RightMiddleMetacarpal = FName("RightMiddleMetacarpal");
-const FName FCharacterizationStandard::RightRingMetacarpal = FName("RightRingMetacarpal");
-const FName FCharacterizationStandard::RightPinkyMetacarpal = FName("RightPinkyMetacarpal");
-const FName FCharacterizationStandard::RightThumb = FName("RightThumb");
-const FName FCharacterizationStandard::RightIndex = FName("RightIndex");
-const FName FCharacterizationStandard::RightMiddle = FName("RightMiddle");
-const FName FCharacterizationStandard::RightRing = FName("RightRing");
-const FName FCharacterizationStandard::RightPinky = FName("RightPinky");
+const FName FCharacterizationStandard::RightThumbMetacarpal("RightThumbMetacarpal");
+const FName FCharacterizationStandard::RightIndexMetacarpal("RightIndexMetacarpal");
+const FName FCharacterizationStandard::RightMiddleMetacarpal("RightMiddleMetacarpal");
+const FName FCharacterizationStandard::RightRingMetacarpal("RightRingMetacarpal");
+const FName FCharacterizationStandard::RightPinkyMetacarpal("RightPinkyMetacarpal");
+const FName FCharacterizationStandard::RightThumb("RightThumb");
+const FName FCharacterizationStandard::RightIndex("RightIndex");
+const FName FCharacterizationStandard::RightMiddle("RightMiddle");
+const FName FCharacterizationStandard::RightRing("RightRing");
+const FName FCharacterizationStandard::RightPinky("RightPinky");
 // left foot
-const FName FCharacterizationStandard::LeftBigToe = FName("LeftBigToe");
-const FName FCharacterizationStandard::LeftIndexToe = FName("LeftIndexToe");
-const FName FCharacterizationStandard::LeftMiddleToe = FName("LeftMiddleToe");
-const FName FCharacterizationStandard::LeftRingToe = FName("LeftRingToe");
-const FName FCharacterizationStandard::LeftPinkyToe = FName("LeftPinkyToe");
+const FName FCharacterizationStandard::LeftBigToe("LeftBigToe");
+const FName FCharacterizationStandard::LeftIndexToe("LeftIndexToe");
+const FName FCharacterizationStandard::LeftMiddleToe("LeftMiddleToe");
+const FName FCharacterizationStandard::LeftRingToe("LeftRingToe");
+const FName FCharacterizationStandard::LeftPinkyToe("LeftPinkyToe");
 // right foot
-const FName FCharacterizationStandard::RightBigToe = FName("RightBigToe");
-const FName FCharacterizationStandard::RightIndexToe = FName("RightIndexToe");
-const FName FCharacterizationStandard::RightMiddleToe = FName("RightMiddleToe");
-const FName FCharacterizationStandard::RightRingToe = FName("RightRingToe");
-const FName FCharacterizationStandard::RightPinkyToe = FName("RightPinkyToe");
+const FName FCharacterizationStandard::RightBigToe("RightBigToe");
+const FName FCharacterizationStandard::RightIndexToe("RightIndexToe");
+const FName FCharacterizationStandard::RightMiddleToe("RightMiddleToe");
+const FName FCharacterizationStandard::RightRingToe("RightRingToe");
+const FName FCharacterizationStandard::RightPinkyToe("RightPinkyToe");
 // ik goal names
-const FName FCharacterizationStandard::LeftHandIKGoal = FName("LeftHandIK");
-const FName FCharacterizationStandard::LeftFootIKGoal = FName("LeftFootIK");
-const FName FCharacterizationStandard::RightHandIKGoal = FName("RightHandIK");
-const FName FCharacterizationStandard::RightFootIKGoal = FName("RightFootIK");
+const FName FCharacterizationStandard::LeftHandIKGoal("LeftHandIK");
+const FName FCharacterizationStandard::LeftFootIKGoal("LeftFootIK");
+const FName FCharacterizationStandard::RightHandIKGoal("RightHandIK");
+const FName FCharacterizationStandard::RightFootIKGoal("RightFootIK");
 
 // extra limbs for creatures
-const FName FCharacterizationStandard::LeftLegA = FName("LeftLegA");
-const FName FCharacterizationStandard::LeftLegB = FName("LeftLegB");
-const FName FCharacterizationStandard::LeftLegC = FName("LeftLegC");
-const FName FCharacterizationStandard::RightLegA = FName("RightLegA");
-const FName FCharacterizationStandard::RightLegB = FName("RightLegB");
-const FName FCharacterizationStandard::RightLegC = FName("RightLegC");
+const FName FCharacterizationStandard::LeftLegA("LeftLegA");
+const FName FCharacterizationStandard::LeftLegB("LeftLegB");
+const FName FCharacterizationStandard::LeftLegC("LeftLegC");
+const FName FCharacterizationStandard::RightLegA("RightLegA");
+const FName FCharacterizationStandard::RightLegB("RightLegB");
+const FName FCharacterizationStandard::RightLegC("RightLegC");
 //
-const FName FCharacterizationStandard::LeftFootAIKGoal = FName("LeftFootAIKGoal");
-const FName FCharacterizationStandard::LeftFootBIKGoal = FName("LeftFootBIKGoal");
-const FName FCharacterizationStandard::LeftFootCIKGoal = FName("LeftFootCIKGoal");
-const FName FCharacterizationStandard::RightFootAIKGoal = FName("RightFootAIKGoal");
-const FName FCharacterizationStandard::RightFootBIKGoal = FName("RightFootBIKGoal");
-const FName FCharacterizationStandard::RightFootCIKGoal = FName("RightFootCIKGoal");
+const FName FCharacterizationStandard::LeftFootAIKGoal("LeftFootAIKGoal");
+const FName FCharacterizationStandard::LeftFootBIKGoal("LeftFootBIKGoal");
+const FName FCharacterizationStandard::LeftFootCIKGoal("LeftFootCIKGoal");
+const FName FCharacterizationStandard::RightFootAIKGoal("RightFootAIKGoal");
+const FName FCharacterizationStandard::RightFootBIKGoal("RightFootBIKGoal");
+const FName FCharacterizationStandard::RightFootCIKGoal("RightFootCIKGoal");
 
 FAbstractHierarchy::FAbstractHierarchy(USkeletalMesh* InMesh)
 {
@@ -462,6 +462,7 @@ FKnownTemplateHierarchies::FKnownTemplateHierarchies()
 	// TODO in the future we can make templates extensible.
 
 	// UE4 Mannequin
+	[this]() // This is to fix compile times (msvc toolchain)
 	{
 		static FName UE4Name = "UE4 Mannequin";
 		static TArray<FName> UE4Bones = {"root", "pelvis", "spine_01", "spine_02", "spine_03", "clavicle_l", "upperarm_l", "lowerarm_l", "hand_l", "index_01_l", "index_02_l", "index_03_l", "middle_01_l", "middle_02_l", "middle_03_l", "pinky_01_l", "pinky_02_l", "pinky_03_l", "ring_01_l", "ring_02_l", "ring_03_l", "thumb_01_l", "thumb_02_l", "thumb_03_l", "clavicle_r", "upperarm_r", "lowerarm_r", "hand_r", "index_01_r", "index_02_r", "index_03_r", "middle_01_r", "middle_02_r", "middle_03_r", "pinky_01_r", "pinky_02_r", "pinky_03_r", "ring_01_r", "ring_02_r", "ring_03_r", "thumb_01_r", "thumb_02_r", "thumb_03_r", "neck_01", "head", "thigh_l", "calf_l", "foot_l", "ball_l", "thigh_r", "calf_r", "foot_r", "ball_r"};
@@ -514,9 +515,10 @@ FKnownTemplateHierarchies::FKnownTemplateHierarchies()
 		// exclude feet from auto-pose
 		UE4.AutoRetargetDefinition.BonesToExcludeFromAutoPose.Add("foot_l");
 		UE4.AutoRetargetDefinition.BonesToExcludeFromAutoPose.Add("foot_r");
-	}
+	}();
 
 	// UE5 Mannequin
+	[this]()
 	{
 		static FName UE5Name = "UE5 Mannequin";
 		static TArray<FName> UE5Bones = {"root", "pelvis", "spine_01", "spine_02", "spine_03", "spine_04", "spine_05", "neck_01", "neck_02", "head", "clavicle_l", "upperarm_l", "lowerarm_l", "hand_l", "index_metacarpal_l", "index_01_l", "index_02_l", "index_03_l", "middle_metacarpal_l", "middle_01_l", "middle_02_l", "middle_03_l", "thumb_01_l", "thumb_02_l", "thumb_03_l", "pinky_metacarpal_l", "pinky_01_l", "pinky_02_l", "pinky_03_l", "ring_metacarpal_l", "ring_01_l", "ring_02_l", "ring_03_l", "clavicle_r", "upperarm_r", "lowerarm_r", "hand_r", "pinky_metacarpal_r", "pinky_01_r", "pinky_02_r", "pinky_03_r", "ring_metacarpal_r", "ring_01_r", "ring_02_r", "ring_03_r", "middle_metacarpal_r", "middle_01_r", "middle_02_r", "middle_03_r", "index_metacarpal_r", "index_01_r", "index_02_r", "index_03_r", "thumb_01_r", "thumb_02_r", "thumb_03_r", "thigh_r", "calf_r", "foot_r", "ball_r", "thigh_l", "calf_l", "foot_l", "ball_l"};
@@ -577,9 +579,10 @@ FKnownTemplateHierarchies::FKnownTemplateHierarchies()
 		// exclude feet from auto-pose
 		UE5.AutoRetargetDefinition.BonesToExcludeFromAutoPose.Add("foot_l");
 		UE5.AutoRetargetDefinition.BonesToExcludeFromAutoPose.Add("foot_r");
-	}
+	}();
 	
 	// Daz 3d
+	[this]()
 	{
 		static FName Daz3dName = "Daz_3d";
 		static TArray<FName> Daz3dBones = {"hip", "pelvis", "lThighBend", "lThighTwist", "lShin", "lFoot", "lMetatarsals", "lToe", "lSmallToe4", "lSmallToe4_2", "lSmallToe3", "lSmallToe3_2", "lSmallToe2", "lSmallToe2_2", "lSmallToe1", "lSmallToe1_2", "lBigToe", "lBigToe_2", "lHeel", "rThighBend", "rThighTwist", "rShin", "rFoot", "rMetatarsals", "rToe", "rSmallToe4", "rSmallToe4_2", "rSmallToe3", "rSmallToe3_2", "rSmallToe2", "rSmallToe2_2", "rSmallToe1", "rSmallToe1_2", "rBigToe", "rBigToe_2", "rHeel", "abdomenLower", "abdomenUpper", "chestLower", "chestUpper", "lCollar", "lShldrBend", "lShldrTwist", "lForearmBend", "lForearmTwist", "lHand", "lThumb1", "lThumb2", "lThumb3", "lCarpal1", "lIndex1", "lIndex2", "lIndex3", "lCarpal2", "lMid1", "lMid2", "lMid3", "lCarpal3", "lRing1", "lRing2", "lRing3", "lCarpal4", "lPinky1", "lPinky2", "lPinky3", "rCollar", "rShldrBend", "rShldrTwist", "rForearmBend", "rForearmTwist", "rHand", "rThumb1", "rThumb2", "rThumb3", "rCarpal1", "rIndex1", "rIndex2", "rIndex3", "rCarpal2", "rMid1", "rMid2", "rMid3", "rCarpal3", "rRing1", "rRing2", "rRing3", "rCarpal4", "rPinky1", "rPinky2", "rPinky3", "neckLower", "neckUpper", "head"};
@@ -650,10 +653,10 @@ FKnownTemplateHierarchies::FKnownTemplateHierarchies()
 		// exclude feet from auto-pose
 		Daz3d.AutoRetargetDefinition.BonesToExcludeFromAutoPose.Add("lFoot");
 		Daz3d.AutoRetargetDefinition.BonesToExcludeFromAutoPose.Add("rFoot");
-	}
+	}();
 
 	// Mixamo
-	{
+	[this]() {
 		static FName Mixamo_Name = "Mixamo";
 		static TArray<FName> Mixamo_Bones = {"Hips", "Spine", "Spine1", "Spine2", "Neck", "Head", "HeadTop_End", "RightShoulder", "RightArm", "RightForeArm", "RightHand", "RightHandThumb1", "RightHandThumb2", "RightHandThumb3", "RightHandThumb4", "RightHandIndex1", "RightHandIndex2", "RightHandIndex3", "RightHandIndex4", "RightHandMiddle1", "RightHandMiddle2", "RightHandMiddle3", "RightHandMiddle4", "RightHandRing1", "RightHandRing2", "RightHandRing3", "RightHandRing4", "RightHandPinky1", "RightHandPinky2", "RightHandPinky3", "RightHandPinky4", "LeftShoulder", "LeftArm", "LeftForeArm", "LeftHand", "LeftHandThumb1", "LeftHandThumb2", "LeftHandThumb3", "LeftHandThumb4", "LeftHandIndex1", "LeftHandIndex2", "LeftHandIndex3", "LeftHandIndex4", "LeftHandMiddle1", "LeftHandMiddle2", "LeftHandMiddle3", "LeftHandMiddle4", "LeftHandRing1", "LeftHandRing2", "LeftHandRing3", "LeftHandRing4", "LeftHandPinky1", "LeftHandPinky2", "LeftHandPinky3", "LeftHandPinky4", "RightUpLeg", "RightLeg", "RightFoot", "RightToeBase", "RightToe_End", "LeftUpLeg", "LeftLeg", "LeftFoot", "LeftToeBase", "LeftToe_End"};
 		static TArray<int32> Mixamo_ParentIndices = {-1, 0, 1, 2, 3, 4, 5, 3, 7, 8, 9, 10, 11, 12, 13, 10, 15, 16, 17, 10, 19, 20, 21, 10, 23, 24, 25, 10, 27, 28, 29, 3, 31, 32, 33, 34, 35, 36, 37, 34, 39, 40, 41, 34, 43, 44, 45, 34, 47, 48, 49, 34, 51, 52, 53, 0, 55, 56, 57, 58, 0, 60, 61, 62, 63};
@@ -695,10 +698,10 @@ FKnownTemplateHierarchies::FKnownTemplateHierarchies()
 		// exclude feet from auto-pose
 		Mixamo.AutoRetargetDefinition.BonesToExcludeFromAutoPose.Add("LeftFoot");
 		Mixamo.AutoRetargetDefinition.BonesToExcludeFromAutoPose.Add("RightFoot");
-	}
+	}();
 	
 	// Reallusions Character Creator 4
-	{
+	[this]() {
 		static FName CC4Name = "Reallusion Character Creator 4";
 		static TArray<FName> CC4Bones = {"BoneRoot", "Hip", "Pelvis", "L_Thigh", "L_Calf", "L_Foot", "L_ToeBase", "L_PinkyToe1", "L_RingToe1", "L_MidToe1", "L_IndexToe1", "L_BigToe1", "L_ThighTwist01", "L_ThighTwist02", "R_Thigh", "R_Calf", "R_Foot", "R_ToeBase", "R_BigToe1", "R_PinkyToe1", "R_RingToe1", "R_IndexToe1", "R_MidToe1", "Waist", "Spine01", "Spine02", "NeckTwist01", "NeckTwist02", "Head", "L_Clavicle", "L_Upperarm", "L_Forearm", "L_Hand", "L_Pinky1", "L_Pinky2", "L_Pinky3", "L_Ring1", "L_Ring2", "L_Ring3", "L_Mid1", "L_Mid2", "L_Mid3", "L_Index1", "L_Index2", "L_Index3", "L_Thumb1", "L_Thumb2", "L_Thumb3", "R_Clavicle", "R_Upperarm", "R_Forearm", "R_Hand", "R_Ring1", "R_Ring2", "R_Ring3", "R_Mid1", "R_Mid2", "R_Mid3", "R_Thumb1", "R_Thumb2", "R_Thumb3", "R_Index1", "R_Index2", "R_Index3", "R_Pinky1", "R_Pinky2", "R_Pinky3"};
 		static TArray<int32> CC4ParentIndices = {-1, 0, 1, 2, 3, 4, 5, 6, 6, 6, 6, 6, 3, 12, 2, 14, 15, 16, 17, 17, 17, 17, 17, 1, 23, 24, 25, 26, 27, 25, 29, 30, 31, 32, 33, 34, 32, 36, 37, 32, 39, 40, 32, 42, 43, 32, 45, 46, 25, 48, 49, 50, 51, 52, 53, 51, 55, 56, 51, 58, 59, 51, 61, 62, 51, 64, 65};
@@ -752,10 +755,10 @@ FKnownTemplateHierarchies::FKnownTemplateHierarchies()
 		// exclude feet from auto-pose
 		CC4.AutoRetargetDefinition.BonesToExcludeFromAutoPose.Add("CC_Base_L_Foot");
 		CC4.AutoRetargetDefinition.BonesToExcludeFromAutoPose.Add("CC_Base_R_Foot");
-	}
+	}();
 
 	// Xsens
-	{
+	[this]() {
 		static FName XsensName = "Xsens";
 		static TArray<FName> XsenseBones = {"Reference", "Hips", "RightUpLeg", "RightLeg", "RightFoot", "RightToeBase", "LeftUpLeg", "LeftLeg", "LeftFoot", "LeftToeBase", "Spine", "Spine1", "Spine2", "Spine3", "LeftShoulder", "LeftArm", "LeftForeArm", "LeftHand", "LeftHandThumb1", "LeftHandThumb2", "LeftHandThumb3", "LeftHandIndex1", "LeftHandIndex2", "LeftHandIndex3", "LeftHandMiddle1", "LeftHandMiddle2", "LeftHandMiddle3", "LeftHandRing1", "LeftHandRing2", "LeftHandRing3", "LeftHandPinky1", "LeftHandPinky2", "LeftHandPinky3", "RightShoulder", "RightArm", "RightForeArm", "RightHand", "RightHandThumb1", "RightHandThumb2", "RightHandThumb3", "RightHandIndex1", "RightHandIndex2", "RightHandIndex3", "RightHandMiddle1", "RightHandMiddle2", "RightHandMiddle3", "RightHandRing1", "RightHandRing2", "RightHandRing3", "RightHandPinky1", "RightHandPinky2", "RightHandPinky3", "Neck", "Head"};
 		static TArray<int32> XsensParentIndices = {-1, 0, 1, 2, 3, 4, 1, 6, 7, 8, 1, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 17, 21, 22, 17, 24, 25, 17, 27, 28, 17, 30, 31, 13, 33, 34, 35, 36, 37, 38, 36, 40, 41, 36, 43, 44, 36, 46, 47, 36, 49, 50, 13, 52};
@@ -798,10 +801,10 @@ FKnownTemplateHierarchies::FKnownTemplateHierarchies()
 		// exclude feet from auto-pose
 		Xsens.AutoRetargetDefinition.BonesToExcludeFromAutoPose.Add("LeftFoot");
 		Xsens.AutoRetargetDefinition.BonesToExcludeFromAutoPose.Add("RightFoot");
-	}
+	}();
 	
 	// mGear
-	{
+	[this]() {
 		static FName mGearName = "mGear";
 		static TArray<FName> mGearBones = {"root_C0_0_jnt", "spine_C0_pelvis_jnt", "spine_C0_01_jnt", "spine_C0_02_jnt", "spine_C0_03_jnt", "spine_C0_04_jnt", "spine_C0_05_jnt", "neck_C0_01_jnt", "neck_C0_02_jnt", "neck_C0_head_jnt", "headBendNose_C0_0_jnt", "headBendJaw_C0_0_jnt", "jaw_C0_0_jnt", "shoulder_L0_0_jnt", "arm_L0_upperarm_jnt", "arm_L0_lowerarm_jnt", "arm_L0_hand_jnt", "thumb_L0_0_jnt", "thumb_L0_1_jnt", "thumb_L0_2_jnt", "meta_L0_0_jnt", "finger_L0_0_jnt", "finger_L0_1_jnt", "finger_L0_2_jnt", "meta_L0_1_jnt", "finger_L1_0_jnt", "finger_L1_1_jnt", "finger_L1_2_jnt", "meta_L0_2_jnt", "finger_L2_0_jnt", "finger_L2_1_jnt", "finger_L2_2_jnt", "meta_L0_3_jnt", "finger_L3_0_jnt", "finger_L3_1_jnt", "finger_L3_2_jnt", "shoulder_R0_0_jnt", "arm_R0_upperarm_jnt", "arm_R0_lowerarm_jnt", "arm_R0_hand_jnt", "thumb_R0_0_jnt", "thumb_R0_1_jnt", "thumb_R0_2_jnt", "meta_R0_0_jnt", "finger_R0_0_jnt", "finger_R0_1_jnt", "finger_R0_2_jnt", "meta_R0_1_jnt", "finger_R1_0_jnt", "finger_R1_1_jnt", "finger_R1_2_jnt", "meta_R0_2_jnt", "finger_R2_0_jnt", "finger_R2_1_jnt", "finger_R2_2_jnt", "meta_R0_3_jnt", "finger_R3_0_jnt", "finger_R3_1_jnt", "finger_R3_2_jnt", "leg_L0_thigh_jnt", "leg_L0_calf_jnt", "leg_L0_foot_jnt", "foot_L0_ball_jnt", "leg_R0_thigh_jnt", "leg_R0_calf_jnt", "leg_R0_foot_jnt", "foot_R0_ball_jnt", "ik_hand_root_C0_0_jnt", "ik_hand_gun_C0_0_jnt", "ik_hand_L0_0_jnt", "ik_hand_R0_0_jnt", "ik_foot_root_C0_0_jnt", "ik_foot_L0_0_jnt", "ik_foot_R0_0_jnt"};
 		static TArray<int32> mGearParentIndices = {-1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 6, 13, 14, 15, 16, 17, 18, 16, 20, 21, 22, 16, 24, 25, 26, 16, 28, 29, 30, 16, 32, 33, 34, 6, 36, 37, 38, 39, 40, 41, 39, 43, 44, 45, 39, 47, 48, 49, 39, 51, 52, 53, 39, 55, 56, 57, 1, 59, 60, 61, 1, 63, 64, 65, 0, 67, 68, 68, 0, 71, 71};
@@ -861,10 +864,10 @@ FKnownTemplateHierarchies::FKnownTemplateHierarchies()
 		mGear.AutoRetargetDefinition.BonesToPin.AddBoneToPin("ik_hand_gun_C0_0_jnt", "arm_R0_hand_jnt");
 		mGear.AutoRetargetDefinition.BonesToPin.AddBoneToPin("ik_hand_R0_0_jnt", "arm_R0_hand_jnt");
 		mGear.AutoRetargetDefinition.BonesToPin.AddBoneToPin("ik_hand_L0_0_jnt", "arm_L0_hand_jnt");
-	}
+	}();
 	
 	// Motionbuilder / Human IK
-	{
+	[this]() {
 		static FName HumanIKName = "HumanIK / Motionbuilder";
 		static TArray<FName> HumanIKBones = {"Hips", "LeftUpLeg", "LeftLeg", "LeftFoot", "LeftToeBase", "Spine", "Spine1", "Spine2", "Spine3", "Neck", "Head", "LeftShoulder", "LeftArm", "LeftForeArm", "LeftHand", "LeftHandThumb1", "LeftHandThumb2", "LeftHandThumb3", "LeftHandAttach", "LeftFingerBase", "LeftHandMiddle1", "LeftHandMiddle2", "LeftHandMiddle3", "LeftHandIndex1", "LeftHandIndex2", "LeftHandIndex3", "LeftHandRing1", "LeftHandRing2", "LeftHandRing3", "LeftHandPinky1", "LeftHandPinky2", "LeftHandPinky3", "RightShoulder", "RightArm", "RightForeArm", "RightHand", "RightHandThumb1", "RightHandThumb2", "RightHandThumb3", "RightHandAttach", "RightFingerBase", "RightHandMiddle1", "RightHandMiddle2", "RightHandMiddle3", "RightHandIndex1", "RightHandIndex2", "RightHandIndex3", "RightHandRing1", "RightHandRing2", "RightHandRing3", "RightHandPinky1", "RightHandPinky2", "RightHandPinky3", "RightUpLeg", "RightLeg", "RightFoot", "RightToeBase"};
 		static TArray<int32> HumanIKParentIndices = {-1, 0, 1, 2, 3, 0, 5, 6, 7, 8, 9, 8, 11, 12, 13, 14, 15, 16, 14, 14, 19, 20, 21, 19, 23, 24, 19, 26, 27, 19, 29, 30, 8, 32, 33, 34, 35, 36, 37, 35, 35, 40, 41, 42, 40, 44, 45, 40, 47, 48, 40, 50, 51, 0, 53, 54, 55};
@@ -907,10 +910,10 @@ FKnownTemplateHierarchies::FKnownTemplateHierarchies()
 		// exclude feet from auto-pose
 		HumanIK.AutoRetargetDefinition.BonesToExcludeFromAutoPose.Add("LeftFoot");
 		HumanIK.AutoRetargetDefinition.BonesToExcludeFromAutoPose.Add("RightFoot");
-	}
+	}();
 
 	// Vicon
-	{
+	[this]() {
 		static FName ViconName = "Vicon";
 		static TArray<FName> ViconBones = {"Hips", "Spine", "Spine1", "Spine2", "Spine3", "Neck", "Neck1", "Head", "HeadEnd", "RightShoulder", "RightArm", "RightForeArm", "RightHand", "RightHandMiddle1", "RightHandMiddle2", "RightHandMiddle3", "RightHandMiddle4", "RightHandRing", "RightHandRing1", "RightHandRing2", "RightHandRing3", "RightHandRing4", "RightHandPinky", "RightHandPinky1", "RightHandPinky2", "RightHandPinky3", "RightHandPinky4", "RightHandIndex", "RightHandIndex1", "RightHandIndex2", "RightHandIndex3", "RightHandIndex4", "RightHandThumb1", "RightHandThumb2", "RightHandThumb3", "RightHandThumb4", "LeftShoulder", "LeftArm", "LeftForeArm", "LeftHand", "LeftHandMiddle1", "LeftHandMiddle2", "LeftHandMiddle3", "LeftHandMiddle4", "LeftHandRing", "LeftHandRing1", "LeftHandRing2", "LeftHandRing3", "LeftHandRing4", "LeftHandPinky", "LeftHandPinky1", "LeftHandPinky2", "LeftHandPinky3", "LeftHandPinky4", "LeftHandIndex", "LeftHandIndex1", "LeftHandIndex2", "LeftHandIndex3", "LeftHandIndex4", "LeftHandThumb1", "LeftHandThumb2", "LeftHandThumb3", "LeftHandThumb4", "RightUpLeg", "RightLeg", "RightFoot", "RightToeBase", "RightToeBaseEnd", "LeftUpLeg", "LeftLeg", "LeftFoot", "LeftToeBase", "LeftToeBaseEnd"};
 		static TArray<int32> ViconParentIndices = {-1, 0, 1, 2, 3, 4, 5, 6, 7, 4, 9, 10, 11, 12, 13, 14, 15, 12, 17, 18, 19, 20, 17, 22, 23, 24, 25, 12, 27, 28, 29, 30, 27, 32, 33, 34, 4, 36, 37, 38, 39, 40, 41, 42, 39, 44, 45, 46, 47, 44, 49, 50, 51, 52, 39, 54, 55, 56, 57, 54, 59, 60, 61, 0, 63, 64, 65, 66, 0, 68, 69, 70, 71};
@@ -957,10 +960,10 @@ FKnownTemplateHierarchies::FKnownTemplateHierarchies()
 		// exclude feet from auto-pose
 		Vicon.AutoRetargetDefinition.BonesToExcludeFromAutoPose.Add("LeftFoot");
 		Vicon.AutoRetargetDefinition.BonesToExcludeFromAutoPose.Add("RightFoot");
-	}
+	}();
 
 	// Optitrack / Motive
-	{
+	[this]() {
 		static FName OptitrakName = "OptiTrack / Motive";
 		static TArray<FName> OptitrakBones = {"root", "pelvis", "spine_01", "spine_02", "neck_01", "head", "clavicle_l", "upperarm_l", "lowerarm_l", "hand_l", "clavicle_r", "upperarm_r", "lowerarm_r", "hand_r", "thigh_l", "calf_l", "foot_l", "ball_l", "thigh_r", "calf_r", "foot_r", "ball_r"};
 		static TArray<int32> OptitrakParentIndices = {-1, 0, 1, 2, 3, 4, 3, 6, 7, 8, 3, 10, 11, 12, 1, 14, 15, 16, 1, 18, 19, 20};
@@ -993,10 +996,10 @@ FKnownTemplateHierarchies::FKnownTemplateHierarchies()
 		// exclude feet from auto-pose
 		Optitrak.AutoRetargetDefinition.BonesToExcludeFromAutoPose.Add("foot_l");
 		Optitrak.AutoRetargetDefinition.BonesToExcludeFromAutoPose.Add("foot_r");
-	}
+	}();
 
 	// Sony Mocopi
-	{
+	[this]() {
 		static FName MocopiName = "Sony Mocopi";
 		static TArray<FName> MocopiBones = {"root", "torso_1", "torso_2", "torso_3", "torso_4", "torso_5", "torso_6", "torso_7", "neck_1", "neck_2", "head", "head_End", "l_shoulder", "l_up_arm", "l_low_arm", "l_hand", "l_hand_End", "r_shoulder", "r_up_arm", "r_low_arm", "r_hand", "r_hand_End", "l_up_leg", "l_low_leg", "l_foot", "l_toes", "l_toes_End", "r_up_leg", "r_low_leg", "r_foot", "r_toes", "r_toes_End"};
 		static TArray<int32> MocopiParentIndices = {-1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 7, 12, 13, 14, 15, 7, 17, 18, 19, 20, 0, 22, 23, 24, 25, 0, 27, 28, 29, 30};
@@ -1029,10 +1032,10 @@ FKnownTemplateHierarchies::FKnownTemplateHierarchies()
 		// exclude feet from auto-pose
 		Mocopi.AutoRetargetDefinition.BonesToExcludeFromAutoPose.Add("l_foot");
 		Mocopi.AutoRetargetDefinition.BonesToExcludeFromAutoPose.Add("r_foot");
-	}
+	}();
 	
 	// Advanced skeleton
-	{
+	[this]() {
 		static FName AdvancedSkeletonName = "Advanced Skeleton";
 		static TArray<FName> AdvancedSkeletonBones = {"Root_M", "Hip_R", "HipPart1_R", "HipPart2_R", "Knee_R", "Ankle_R", "Toes_R", "RootPart1_M", "RootPart2_M", "Spine1_M", "Spine1Part1_M", "Spine1Part2_M", "Chest_M", "Neck_M", "NeckPart1_M", "NeckPart2_M", "Head_M", "Scapula_R", "Shoulder_R", "ShoulderPart1_R", "ShoulderPart2_R", "Elbow_R", "ElbowPart1_R", "ElbowPart2_R", "Wrist_R", "MiddleFinger1_R", "MiddleFinger2_R", "MiddleFinger3_R", "MiddleFinger4_R", "ThumbFinger1_R", "ThumbFinger2_R", "ThumbFinger3_R", "ThumbFinger4_R", "IndexFinger1_R", "IndexFinger2_R", "IndexFinger3_R", "IndexFinger4_R", "Cup_R", "PinkyFinger1_R", "PinkyFinger2_R", "PinkyFinger3_R", "PinkyFinger4_R", "RingFinger1_R", "RingFinger2_R", "RingFinger3_R", "RingFinger4_R", "Scapula_L", "Shoulder_L", "ShoulderPart1_L", "ShoulderPart2_L", "Elbow_L", "ElbowPart1_L", "ElbowPart2_L", "Wrist_L", "MiddleFinger1_L", "MiddleFinger2_L", "MiddleFinger3_L", "MiddleFinger4_L", "ThumbFinger1_L", "ThumbFinger2_L", "ThumbFinger3_L", "ThumbFinger4_L", "IndexFinger1_L", "IndexFinger2_L", "IndexFinger3_L", "IndexFinger4_L", "Cup_L", "PinkyFinger1_L", "PinkyFinger2_L", "PinkyFinger3_L", "PinkyFinger4_L", "RingFinger1_L", "RingFinger2_L", "RingFinger3_L", "RingFinger4_L", "Hip_L", "HipPart1_L", "HipPart2_L", "Knee_L", "Ankle_L", "Toes_L"};
 		static TArray<int32> AdvancedSkeletonParentIndices = {-1, 0, 1, 2, 3, 4, 5, 0, 7, 8, 9, 10, 11, 12, 13, 14, 15, 12, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 24, 29, 30, 31, 24, 33, 34, 35, 24, 37, 38, 39, 40, 37, 42, 43, 44, 12, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 53, 58, 59, 60, 53, 62, 63, 64, 53, 66, 67, 68, 69, 66, 71, 72, 73, 0, 75, 76, 77, 78, 79};
@@ -1088,10 +1091,10 @@ FKnownTemplateHierarchies::FKnownTemplateHierarchies()
 		// exclude feet from auto-pose
 		AdvancedSkeleton.AutoRetargetDefinition.BonesToExcludeFromAutoPose.Add("Ankle_L");
 		AdvancedSkeleton.AutoRetargetDefinition.BonesToExcludeFromAutoPose.Add("Ankle_R");
-	}
+	}();
 	
 	// MoveAI
-	{
+	[this]() {
 		static FName MoveOneName = "Move One";
 		static TArray<FName> MoveOneBones = {"Root", "Hips", "Spine", "Spine1", "RightShoulder", "RightArm", "RightForeArm", "RightHand", "palm_01_R", "RightHandIndex1", "RightHandIndex2", "RightHandIndex3", "RightHandThumb1", "RightHandThumb2", "RightHandThumb3", "palm_02_R", "RightHandMiddle1", "RightHandMiddle2", "RightHandMiddle3", "palm_03_R", "RightHandRing1", "RightHandRing2", "RightHandRing3", "palm_04_R", "RightHandPinky1", "RightHandPinky2", "RightHandPinky3", "LeftShoulder", "LeftArm", "LeftForeArm", "LeftHand", "palm_02_L", "LeftHandMiddle1", "LeftHandMiddle2", "LeftHandMiddle3", "palm_03_L", "LeftHandRing1", "LeftHandRing2", "LeftHandRing3", "palm_04_L", "LeftHandPinky1", "LeftHandPinky2", "LeftHandPinky3", "palm_01_L", "LeftHandThumb1", "LeftHandThumb2", "LeftHandThumb3", "LeftHandIndex1", "LeftHandIndex2", "LeftHandIndex3", "Neck", "Head", "Head_end", "LeftUpLeg", "LeftLeg", "LeftFoot", "LeftToeBase", "heel_02_L", "RightUpLeg", "RightLeg", "RightFoot", "RightToeBase", "heel_02_R"};
 		static TArray<int32> MoveOneParentIndices = {-1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 8, 12, 13, 7, 15, 16, 17, 7, 19, 20, 21, 7, 23, 24, 25, 3, 27, 28, 29, 30, 31, 32, 33, 30, 35, 36, 37, 30, 39, 40, 41, 30, 43, 44, 45, 43, 47, 48, 3, 50, 51, 1, 53, 54, 55, 55, 1, 58, 59, 60, 60};
@@ -1142,10 +1145,10 @@ FKnownTemplateHierarchies::FKnownTemplateHierarchies()
 		// exclude feet from auto-pose
 		MoveOne.AutoRetargetDefinition.BonesToExcludeFromAutoPose.Add("LeftFoot");
 		MoveOne.AutoRetargetDefinition.BonesToExcludeFromAutoPose.Add("RightFoot");
-	}
+	}();
 
 	// Qualisys
-	{
+	[this]() {
 		static FName QualisysName = "Qualisys";
 		static TArray<FName> QualisysBones = {"Reference", "Hips", "Spine", "Spine1", "Spine2", "Neck", "Head", "Head_end", "LeftShoulder", "LeftArm", "LeftForeArm", "LeftForeArmRoll", "LeftHand", "LeftHand_end", "LeftInHandThumb", "LeftHandThumb0", "LeftHandThumb1", "LeftHandThumb2", "LeftHandThumb3", "LeftHandThumb3_end", "LeftInHandIndex", "LeftHandIndex1", "LeftHandIndex2", "LeftHandIndex3", "LeftHandIndex3_end", "LeftInHandMiddle", "LeftHandMiddle1", "LeftHandMiddle2", "LeftHandMiddle3", "LeftHandMiddle3_end", "LeftInHandRing", "LeftHandRing1", "LeftHandRing2", "LeftHandRing3", "LeftHandRing3_end", "LeftInHandPinky", "LeftHandPinky1", "LeftHandPinky2", "LeftHandPinky3", "LeftHandPinky3_end", "RightShoulder", "RightArm", "RightForeArm", "RightForeArmRoll", "RightHand", "RightHand_end", "RightInHandPinky", "RightHandPinky1", "RightHandPinky2", "RightHandPinky3", "RightHandPinky3_end", "RightInHandRing", "RightHandRing1", "RightHandRing2", "RightHandRing3", "RightHandRing3_end", "RightInHandMiddle", "RightHandMiddle1", "RightHandMiddle2", "RightHandMiddle3", "RightHandMiddle3_end", "RightInHandIndex", "RightHandIndex1", "RightHandIndex2", "RightHandIndex3", "RightHandIndex3_end", "RightInHandThumb", "RightInHandThumb0", "RightHandThumb1", "RightHandThumb2", "RightHandThumb3", "RightHandThumb3_end", "LeftUpLeg", "LeftLeg", "LeftFoot", "LeftToeBase", "LeftToeBase_end", "RightUpLeg", "RightLeg", "RightFoot", "RightToeBase", "RightToeBase_end"};
 		static TArray<int32> QualisysParentIndices = {-1, 0, 1, 2, 3, 4, 5, 6, 4, 8, 9, 10, 11, 12, 12, 14, 15, 16, 17, 18, 12, 20, 21, 22, 23, 12, 25, 26, 27, 28, 12, 30, 31, 32, 33, 12, 35, 36, 37, 38, 4, 40, 41, 42, 43, 44, 44, 46, 47, 48, 49, 44, 51, 52, 53, 54, 44, 56, 57, 58, 59, 44, 61, 62, 63, 64, 44, 66, 67, 68, 69, 70, 1, 72, 73, 74, 75, 1, 77, 78, 79, 80};
@@ -1198,10 +1201,10 @@ FKnownTemplateHierarchies::FKnownTemplateHierarchies()
 		// exclude feet from auto-pose
 		Qualisys.AutoRetargetDefinition.BonesToExcludeFromAutoPose.Add("LeftFoot");
 		Qualisys.AutoRetargetDefinition.BonesToExcludeFromAutoPose.Add("RightFoot");
-	}
+	}();
 	
 	// FN skeleton
-	{
+	[this]() {
 		static FName FNHumanName = "Fortnite Humanoid";
 		static TArray<FName> FNHumanBones = {"root", "pelvis", "spine_01", "spine_02", "spine_03", "spine_04", "spine_05", "clavicle_l", "upperarm_l", "lowerarm_l", "hand_l", "index_metacarpal_l", "index_01_l", "index_02_l", "index_03_l", "middle_metacarpal_l", "middle_01_l", "middle_02_l", "middle_03_l", "pinky_metacarpal_l", "pinky_01_l", "pinky_02_l", "pinky_03_l", "ring_metacarpal_l", "ring_01_l", "ring_02_l", "ring_03_l", "thumb_01_l", "thumb_02_l", "thumb_03_l", "clavicle_r", "upperarm_r", "lowerarm_r", "hand_r", "index_metacarpal_r", "index_01_r", "index_02_r", "index_03_r", "middle_metacarpal_r", "middle_01_r", "middle_02_r", "middle_03_r", "pinky_metacarpal_r", "pinky_01_r", "pinky_02_r", "pinky_03_r", "ring_metacarpal_r", "ring_01_r", "ring_02_r", "ring_03_r", "thumb_01_r", "thumb_02_r", "thumb_03_r", "neck_01", "neck_02", "head", "thigh_l", "calf_l", "foot_l", "ball_l", "thigh_r", "calf_r", "foot_r", "ball_r", "ik_foot_root", "ik_foot_l", "ik_foot_r", "ik_hand_root", "ik_hand_gun", "ik_hand_l", "ik_hand_r"};
 		static TArray<int32> FNHumanParentIndices = {-1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 10, 15, 16, 17, 10, 19, 20, 21, 10, 23, 24, 25, 10, 27, 28, 6, 30, 31, 32, 33, 34, 35, 36, 33, 38, 39, 40, 33, 42, 43, 44, 33, 46, 47, 48, 33, 50, 51, 6, 53, 54, 1, 56, 57, 58, 1, 60, 61, 62, 0, 64, 64, 0, 67, 68, 68};
@@ -1261,10 +1264,10 @@ FKnownTemplateHierarchies::FKnownTemplateHierarchies()
 		// exclude feet from auto-pose
 		FNHuman.AutoRetargetDefinition.BonesToExcludeFromAutoPose.Add("foot_l");
 		FNHuman.AutoRetargetDefinition.BonesToExcludeFromAutoPose.Add("foot_r");
-	}
+	}();
 
 	// FN Quadruped
-	{
+	[this]() {
 		static FName FNQuadrupedName = "FN Quadruped";
 		static TArray<FName> FNQuadrupedBones = {"root", "QuadSpine_A_Pelvis_C", "QuadSpine_A_Spine1_C", "QuadSpine_A_Spine2_C", "QuadSpine_A_Spine3_C", "QuadSpine_A_Chest_C", "PawedArm_A_Shoulder_L", "PawedArm_A_Elbow_L", "PawedArm_A_Wrist_L", "PawedArm_A_Ball_L", "PawedArm_A_Toe_L", "PawedArm_A_Scapula_L", "BipedHeadNeck_A_NeckBase_C", "BipedHeadNeck_A_NeckMid_C", "BipedHeadNeck_A_Head_C", "PawedArm_A_Shoulder_R", "PawedArm_A_Elbow_R", "PawedArm_A_Wrist_R", "PawedArm_A_Ball_R", "PawedArm_A_Toe_R", "PawedArm_A_Scapula_R", "Leaf_Hips_Leaf_C", "PawedLeg_A_Thigh_L", "PawedLeg_A_Knee_L", "PawedLeg_A_Ankle_L", "PawedLeg_A_Ball_L", "PawedLeg_A_Toe_L", "Tail_A_TailBase_C", "Tail_A_Tail1_C", "Tail_A_Tail2_C", "Tail_A_Tail3_C", "Tail_A_Tail4_C", "Tail_A_Tail5_C", "Tail_A_Tail6_C", "C_Tail_A_Tail7_Jnt", "PawedLeg_A_Thigh_R", "PawedLeg_A_Knee_R", "PawedLeg_A_Ankle_R", "PawedLeg_A_Ball_R", "PawedLeg_A_Toe_R"};
 		static TArray<int32> FNQuadrupedParentIndices = {-1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 6, 5, 12, 13, 5, 15, 16, 17, 18, 15, 1, 21, 22, 23, 24, 25, 21, 27, 28, 29, 30, 31, 32, 33, 21, 35, 36, 37, 38};
@@ -1290,10 +1293,10 @@ FKnownTemplateHierarchies::FKnownTemplateHierarchies()
 		FNQuadruped.AutoRetargetDefinition.BonesToPin.AddBoneToPin("IK_Foot_Rear_Root", "root");
 		FNQuadruped.AutoRetargetDefinition.BonesToPin.AddBoneToPin("IK_Foot_Rear_L", "PawedLeg_A_Ball_L");
 		FNQuadruped.AutoRetargetDefinition.BonesToPin.AddBoneToPin("IK_Foot_Rear_R", "PawedLeg_A_Ball_R");
-	}
+	}();
 
 	// FN Raptor
-	{
+	[this]() {
 		static FName FNRaptorName = "FN Raptor";
 		static TArray<FName> FNRaptorBones = {"root", "QuadSpine_A_Pelvis_C", "QuadSpine_A_Spine1_C", "QuadSpine_A_Spine2_C", "QuadSpine_A_Spine3_C", "QuadSpine_A_Chest_C", "BipedArm_A_Clavicle_L", "BipedArm_A_Shoulder_L", "BipedArm_A_Elbow_L", "BipedArm_A_Wrist_L", "BipedHand_A_IndexCarpal_L", "BipedHand_A_IndexBase_L", "BipedHand_A_IndexMid_L", "BipedHand_A_IndexTip_L", "BipedHand_A_MidCarpal_L", "BipedHand_A_MidBase_L", "BipedHand_A_MidMid_L", "BipedHand_A_MidTip_L", "BipedHand_A_RingCarpal_L", "BipedHand_A_RingBase_L", "BipedHand_A_RingMid_L", "BipedHand_A_RingTip_L", "BipedArm_A_LowerA_L", "BipedArm_A_LowerB_L", "BipedArm_A_UpperA_L", "BipedArm_A_UpperB_L", "BipedHeadNeck_A_NeckBase_C", "BipedHeadNeck_A_NeckMid_C", "BipedHeadNeck_A_Head_C", "BipedArm_A_Clavicle_R", "BipedArm_A_Shoulder_R", "BipedArm_A_Elbow_R", "BipedArm_A_Wrist_R", "BipedHand_A_IndexCarpal_R", "BipedHand_A_IndexBase_R", "BipedHand_A_IndexMid_R", "BipedHand_A_IndexTip_R", "BipedHand_A_MidCarpal_R", "BipedHand_A_MidBase_R", "BipedHand_A_MidMid_R", "BipedHand_A_MidTip_R", "BipedHand_A_RingCarpal_R", "BipedHand_A_RingBase_R", "BipedHand_A_RingMid_R", "BipedHand_A_RingTip_R", "HoofedLeg_A_Thigh_L", "HoofedLeg_A_Knee_L", "HoofedLeg_A_Ankle_L", "HoofedLeg_A_Ball_L", "HoofedLeg_A_Toe1_L", "HoofedLeg_A_Toe2_L", "HoofedLeg_A_ToeTip_L", "Leaf_BackToe_Leaf_L", "Leaf_LongToe_Leaf1_L", "Leaf_LongToe_Leaf2_L", "Leaf_ShortToe_Leaf_L", "Tail_A_TailBase_C", "Tail_A_Tail1_C", "Tail_A_Tail2_C", "Tail_A_Tail3_C", "Tail_A_Tail4_C", "Tail_A_Tail5_C", "Tail_A_Tail6_C", "Tail_A_Tail7_C", "Tail_A_Tail8_C", "Tail_A_Tail9_C", "HoofedLeg_A_Thigh_R", "HoofedLeg_A_Knee_R", "HoofedLeg_A_Ankle_R", "HoofedLeg_A_Ball_R", "HoofedLeg_A_Toe1_R", "HoofedLeg_A_Toe2_R", "HoofedLeg_A_ToeTip_R", "IK_Foot_Root", "IK_Foot_L", "IK_Foot_R"};
 		static TArray<int32> FNRaptorParentIndices = {-1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 9, 14, 15, 16, 9, 18, 19, 20, 8, 8, 7, 7, 5, 26, 27, 5, 29, 30, 31, 32, 33, 34, 35, 32, 37, 38, 39, 32, 41, 42, 43, 1, 45, 46, 47, 48, 49, 50, 49, 49, 53, 49, 1, 56, 57, 58, 59, 60, 61, 62, 63, 64, 1, 66, 67, 68, 69, 70, 71, 0, 73, 73};
@@ -1330,10 +1333,10 @@ FKnownTemplateHierarchies::FKnownTemplateHierarchies()
 		FNRaptor.AutoRetargetDefinition.BonesToPin.AddBoneToPin("IK_Foot_Root", "root");
 		FNRaptor.AutoRetargetDefinition.BonesToPin.AddBoneToPin("IK_Foot_L", "HoofedLeg_A_Ball_L");
 		FNRaptor.AutoRetargetDefinition.BonesToPin.AddBoneToPin("IK_Foot_R", "HoofedLeg_A_Ball_R");
-	}
+	}();
 
 	// FN Amphibian
-	{
+	[this]() {
 		static FName FNAmphibianName = "FN Amphibian";
 		static TArray<FName> FNAmphibianBones = {"root", "QuadSpine_A_Pelvis_C", "QuadSpine_A_Spine1_C", "QuadSpine_A_Spine2_C", "QuadSpine_A_Spine3_C", "QuadSpine_A_Spine4_C", "QuadSpine_A_Spine5_C", "QuadSpine_A_Chest_C", "BipedHeadNeck_A_NeckBase_C", "BipedHeadNeck_A_NeckMid_C", "BipedHeadNeck_A_Head_C", "Leaf_TongueScaleA_Leaf_C", "Tail_Tongue_TailBase_C", "Tail_Tongue_Tail1_C", "Tail_Tongue_Tail2_C", "Tail_Tongue_Tail3_C", "Tail_Tongue_Tail4_C", "Tail_Tongue_Tail5_C", "vocalSac_01", "vocalSac_02", "BipedArm_A_Clavicle_L", "BipedArm_A_Shoulder_L", "BipedArm_A_Elbow_L", "BipedArm_A_Wrist_L", "BipedHand_A_IndexBase_L", "BipedHand_A_IndexMid_L", "BipedHand_A_IndexTip_L", "BipedHand_A_MidBase_L", "BipedHand_A_MidMid_L", "BipedHand_A_MidTip_L", "BipedHand_A_RingBase_L", "BipedHand_A_RingMid_L", "BipedHand_A_RingTip_L", "BipedArm_A_Clavicle_R", "BipedArm_A_Shoulder_R", "BipedArm_A_Elbow_R", "BipedArm_A_Wrist_R", "BipedHand_A_IndexBase_R", "BipedHand_A_IndexMid_R", "BipedHand_A_IndexTip_R", "BipedHand_A_MidBase_R", "BipedHand_A_MidMid_R", "BipedHand_A_MidTip_R", "BipedHand_A_RingBase_R", "BipedHand_A_RingMid_R", "BipedHand_A_RingTip_R", "BipedLeg_A_Thigh_L", "BipedLeg_A_Knee_L", "BipedLeg_A_Ankle_L", "BipedLeg_A_Ball_L", "Leaf_Toe_Leaf_L", "BipedLeg_A_Thigh_R", "BipedLeg_A_Knee_R", "BipedLeg_A_Ankle_R", "BipedLeg_A_Ball_R", "Leaf_Toe_Leaf_R", "IK_Foot_Front_Root", "IK_Foot_Front_L", "IK_Foot_Front_R", "IK_Foot_Rear_Root", "IK_Foot_Rear_L", "IK_Foot_Rear_R"};
 		static TArray<int32> FNAmphibianParentIndices = {-1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 9, 11, 12, 13, 14, 15, 16, 7, 18, 7, 20, 21, 22, 23, 24, 25, 23, 27, 28, 23, 30, 31, 7, 33, 34, 35, 36, 37, 38, 36, 40, 41, 36, 43, 44, 1, 46, 47, 48, 49, 1, 51, 52, 53, 54, 0, 56, 56, 0, 59, 59};
@@ -1371,10 +1374,10 @@ FKnownTemplateHierarchies::FKnownTemplateHierarchies()
 		FNAmphibian.AutoRetargetDefinition.BonesToPin.AddBoneToPin("IK_Foot_Rear_Root", "root");
 		FNAmphibian.AutoRetargetDefinition.BonesToPin.AddBoneToPin("IK_Foot_Rear_L", "BipedLeg_A_Ankle_L");
 		FNAmphibian.AutoRetargetDefinition.BonesToPin.AddBoneToPin("IK_Foot_Rear_R", "BipedLeg_A_Ankle_R");
-	}
+	}();
 
 	// FN Buttercake
-	{
+	[this]() {
 		static FName FNButtercakeName = "FN Buttercake";
 		static TArray<FName> FNButtercakeBones = {"C_Root_Main_Root_Jnt", "C_QuadSpine_A_Pelvis_Jnt", "C_QuadSpine_A_Spine1_Jnt", "C_QuadSpine_A_Spine2_Jnt", "C_QuadSpine_A_Spine3_Jnt", "C_QuadSpine_A_Chest_Jnt", "L_PawedArm_A_Shoulder_Jnt", "L_PawedArm_A_Elbow_Jnt", "L_PawedArm_A_Wrist_Jnt", "L_PawedArm_A_Ball_Jnt", "L_PawedArm_A_Toe_Jnt", "L_PawedArm_A_ToeTip_Jnt", "C_BipedHeadNeck_A_NeckBase_Jnt", "C_BipedHeadNeck_A_NeckMid_Jnt", "C_BipedHeadNeck_A_Head_Jnt", "R_PawedArm_A_Shoulder_Jnt", "R_PawedArm_A_Elbow_Jnt", "R_PawedArm_A_Wrist_Jnt", "R_PawedArm_A_Ball_Jnt", "R_PawedArm_A_Toe_Jnt", "L_PawedArm_B_Shoulder_Jnt", "L_PawedArm_B_Elbow_Jnt", "L_PawedArm_B_Wrist_Jnt", "L_PawedArm_B_Ball_Jnt", "L_PawedArm_B_Toe_Jnt", "R_PawedArm_B_Shoulder_Jnt", "R_PawedArm_B_Elbow_Jnt", "R_PawedArm_B_Wrist_Jnt", "R_PawedArm_B_Ball_Jnt", "R_PawedArm_B_Toe_Jnt", "C_Tail_A_TailBase_Jnt", "C_Tail_A_Tail1_Jnt", "C_Tail_A_Tail2_Jnt", "C_Tail_A_Tail3_Jnt", "C_Tail_A_Tail4_Jnt", "C_Tail_A_Tail5_Jnt", "C_Tail_A_Tail6_Jnt", "L_PawedLeg_C_Thigh_Jnt", "L_PawedLeg_C_Knee_Jnt", "L_PawedLeg_C_Ankle_Jnt", "L_PawedLeg_C_Ball_Jnt", "L_PawedLeg_C_Toe_Jnt", "R_PawedLeg_C_Thigh_Jnt", "R_PawedLeg_C_Knee_Jnt", "R_PawedLeg_C_Ankle_Jnt", "R_PawedLeg_C_Ball_Jnt", "R_PawedLeg_C_Toe_Jnt"};
 		static TArray<int32> FNButtercakeParentIndices = {-1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 5, 12, 13, 5, 15, 16, 17, 18, 3, 20, 21, 22, 23, 3, 25, 26, 27, 28, 1, 30, 31, 32, 33, 34, 35, 1, 37, 38, 39, 40, 1, 42, 43, 44, 45};
@@ -1395,10 +1398,10 @@ FKnownTemplateHierarchies::FKnownTemplateHierarchies()
 		FNButtercakeRetarget.AddBoneChain(FCharacterizationStandard::RightArm, FName("R_PawedArm_A_Shoulder_Jnt"), FName("R_PawedArm_A_Wrist_Jnt"), FCharacterizationStandard::RightHandIKGoal);
 		// tail
 		FNButtercakeRetarget.AddBoneChain(FCharacterizationStandard::Tail, FName("C_Tail_A_TailBase_Jnt"), FName("C_Tail_A_Tail6_Jnt"));
-	}
+	}();
 	
 	// FN biped
-	{
+	[this]() {
 		static FName FNBipedName = "Fortnite Biped";
 		static TArray<FName> FNBipedBones = {"C_Root_Main_Root_Jnt", "C_BipedSpine_Main_Pelvis_Jnt", "C_BipedSpine_Main_Spine1_Jnt", "C_BipedSpine_Main_Spine2_Jnt", "C_BipedSpine_Main_Spine3_Jnt", "C_BipedSpine_Main_Chest_Jnt", "C_BipedHeadNeck_A_NeckBase_Jnt", "C_BipedHeadNeck_A_NeckMid_Jnt", "C_BipedHeadNeck_A_Head_Jnt", "L_BipedArm_A_Clavicle_Jnt", "L_BipedArm_A_Shoulder_Jnt", "L_BipedArm_A_Elbow_Jnt", "L_BipedArm_A_Wrist_Jnt", "L_BipedHand_A_ThumbBase_Jnt", "L_BipedHand_A_ThumbMid_Jnt", "L_BipedHand_A_ThumbTip_Jnt", "L_BipedHand_A_IndexCarpal_Jnt", "L_BipedHand_A_IndexBase_Jnt", "L_BipedHand_A_IndexMid_Jnt", "L_BipedHand_A_IndexTip_Jnt", "L_BipedHand_A_MidCarpal_Jnt", "L_BipedHand_A_MidBase_Jnt", "L_BipedHand_A_MidMid_Jnt", "L_BipedHand_A_MidTip_Jnt", "L_BipedHand_A_RingCarpal_Jnt", "L_BipedHand_A_RingBase_Jnt", "L_BipedHand_A_RingMid_Jnt", "L_BipedHand_A_RingTip_Jnt", "L_BipedHand_A_PinkyCarpal_Jnt", "L_BipedHand_A_PinkyBase_Jnt", "L_BipedHand_A_PinkyMid_Jnt", "L_BipedHand_A_PinkyTip_Jnt", "R_BipedArm_A_Clavicle_Jnt", "R_BipedArm_A_Shoulder_Jnt", "R_BipedArm_A_Elbow_Jnt", "R_BipedArm_A_Wrist_Jnt", "R_BipedHand_A_ThumbBase_Jnt", "R_BipedHand_A_ThumbMid_Jnt", "R_BipedHand_A_ThumbTip_Jnt", "R_BipedHand_A_IndexCarpal_Jnt", "R_BipedHand_A_IndexBase_Jnt", "R_BipedHand_A_IndexMid_Jnt", "R_BipedHand_A_IndexTip_Jnt", "R_BipedHand_A_MidCarpal_Jnt", "R_BipedHand_A_MidBase_Jnt", "R_BipedHand_A_MidMid_Jnt", "R_BipedHand_A_MidTip_Jnt", "R_BipedHand_A_RingCarpal_Jnt", "R_BipedHand_A_RingBase_Jnt", "R_BipedHand_A_RingMid_Jnt", "R_BipedHand_A_RingTip_Jnt", "R_BipedHand_A_PinkyCarpal_Jnt", "R_BipedHand_A_PinkyBase_Jnt", "R_BipedHand_A_PinkyMid_Jnt", "R_BipedHand_A_PinkyTip_Jnt", "L_BipedLeg_A_Thigh_Jnt", "L_BipedLeg_A_Knee_Jnt", "L_BipedLeg_A_Ankle_Jnt", "L_BipedLeg_A_Ball_Jnt", "R_BipedLeg_A_Thigh_Jnt", "R_BipedLeg_A_Knee_Jnt", "R_BipedLeg_A_Ankle_Jnt", "R_BipedLeg_A_Ball_Jnt", "IK_Foot_Root", "IK_Foot_L", "IK_Foot_R", "IK_Foot_Prediction_L", "IK_Foot_Prediciton_R", "IK_Hand_Root", "IK_Hand_L", "IK_Hand_R", "IK_Hand_Prediction_L", "IK_Hand_Prediciton_R"};
 		static TArray<int32> FNBipedParentIndices = {-1, 0, 1, 2, 3, 4, 5, 6, 7, 5, 9, 10, 11, 12, 13, 14, 12, 16, 17, 18, 12, 20, 21, 22, 12, 24, 25, 26, 12, 28, 29, 30, 5, 32, 33, 34, 35, 36, 37, 35, 39, 40, 41, 35, 43, 44, 45, 35, 47, 48, 49, 35, 51, 52, 53, 1, 55, 56, 57, 1, 59, 60, 61, 0, 63, 63, 63, 63, 0, 68, 68, 68, 68};
@@ -1461,10 +1464,10 @@ FKnownTemplateHierarchies::FKnownTemplateHierarchies()
 		// exclude feet from auto-pose
 		FNBiped.AutoRetargetDefinition.BonesToExcludeFromAutoPose.Add("L_BipedLeg_A_Ankle_Jnt");
 		FNBiped.AutoRetargetDefinition.BonesToExcludeFromAutoPose.Add("R_BipedLeg_A_Ankle_Jnt");
-	}
+	}();
 
 	// Rokoko v2
-	{
+	[this]() {
 		static FName RokokoName = "Rokoko";
 		static TArray<FName> RokokoBones = {"Root", "Hips", "Spine1", "Spine2", "Spine3", "Spine4", "Neck", "Head", "RightShoulder", "RightArm", "RightForeArm", "RightHand", "RightFinger1Metacarpal", "RightFinger1Proximal", "RightFinger1Distal", "RightFinger5Metacarpal", "RightFinger5Proximal", "RightFinger5Medial", "RightFinger5Distal", "RightFinger4Metacarpal", "RightFinger4Proximal", "RightFinger4Medial", "RightFinger4Distal", "RightFinger3Metacarpal", "RightFinger3Proximal", "RightFinger3Medial", "RightFinger3Distal", "RightFinger2Metacarpal", "RightFinger2Proximal", "RightFinger2Medial", "RightFinger2Distal", "LeftShoulder", "LeftArm", "LeftForeArm", "LeftHand", "LeftFinger5Metacarpal", "LeftFinger5Proximal", "LeftFinger5Medial", "LeftFinger5Distal", "LeftFinger4Metacarpal", "LeftFinger4Proximal", "LeftFinger4Medial", "LeftFinger4Distal", "LeftFinger3Metacarpal", "LeftFinger3Proximal", "LeftFinger3Medial", "LeftFinger3Distal", "LeftFinger2Metacarpal", "LeftFinger2Proximal", "LeftFinger2Medial", "LeftFinger2Distal", "LeftFinger1Metacarpal", "LeftFinger1Proximal", "LeftFinger1Distal", "RightThigh", "RightShin", "RightFoot", "RightToe", "LeftThigh", "LeftShin", "LeftFoot", "LeftToe"};
 		static TArray<int32> RokokoParentIndices = {-1, 0, 1, 2, 3, 4, 5, 6, 5, 8, 9, 10, 11, 12, 13, 11, 15, 16, 17, 11, 19, 20, 21, 11, 23, 24, 25, 11, 27, 28, 29, 5, 31, 32, 33, 34, 35, 36, 37, 34, 39, 40, 41, 34, 43, 44, 45, 34, 47, 48, 49, 34, 51, 52, 1, 54, 55, 56, 1, 58, 59, 60};
@@ -1514,7 +1517,7 @@ FKnownTemplateHierarchies::FKnownTemplateHierarchies()
 		// exclude feet from auto-pose
 		Rokoko.AutoRetargetDefinition.BonesToExcludeFromAutoPose.Add("LeftFoot");
 		Rokoko.AutoRetargetDefinition.BonesToExcludeFromAutoPose.Add("RightFoot");
-	}
+	}();
 }
 
 void FKnownTemplateHierarchies::GetClosestMatchingKnownHierarchy(
