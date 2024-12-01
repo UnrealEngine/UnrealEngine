@@ -398,6 +398,11 @@ UDMMaterialComponent* UDynamicMaterialModelDynamic::GetComponentByPath(FDMCompon
 	return nullptr;
 }
 
+const TMap<FName, TObjectPtr<UDMMaterialComponentDynamic>>& UDynamicMaterialModelDynamic::GetComponentMap() const
+{
+	return DynamicComponents;
+}
+
 #if WITH_EDITOR
 UDynamicMaterialModel* UDynamicMaterialModelDynamic::ToEditable(UObject* InOuter)
 {

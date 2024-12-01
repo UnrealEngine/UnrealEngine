@@ -90,6 +90,9 @@ public:
 	/** Finds the component with the given path. */
 	DYNAMICMATERIAL_API UDMMaterialComponent* GetComponentByPath(FDMComponentPath& InPath) const;
 
+	/** Returns the component map. */
+	DYNAMICMATERIAL_API const TMap<FName, TObjectPtr<UDMMaterialComponentDynamic>>& GetComponentMap() const;
+
 #if WITH_EDITOR
 	/** Converts this model dynamic to a new model and returns it. */
 	DYNAMICMATERIAL_API UDynamicMaterialModel* ToEditable(UObject* InOuter);

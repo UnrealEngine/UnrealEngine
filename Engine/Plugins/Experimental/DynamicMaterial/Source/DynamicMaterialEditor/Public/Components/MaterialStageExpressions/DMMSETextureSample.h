@@ -17,15 +17,15 @@ public:
 	UDMMaterialStageExpressionTextureSample();
 
 	UFUNCTION(BlueprintPure, Category = "Material Designer")
-	bool GetUseBaseTexture() const;
+	DYNAMICMATERIALEDITOR_API bool GetUseBaseTexture() const;
 
 	UFUNCTION(BlueprintCallable, Category = "Material Designer")
-	void SetUseBaseTexture(bool bInUseBaseTexture);
+	DYNAMICMATERIALEDITOR_API void SetUseBaseTexture(bool bInUseBaseTexture);
 
 	UFUNCTION(BlueprintCallable, Category = "Material Designer")
-	bool CanUseBaseTexture() const;
+	DYNAMICMATERIALEDITOR_API bool CanUseBaseTexture() const;
 
-	const UDMMaterialStageExpressionTextureSample* GetBaseTextureSample() const;
+	DYNAMICMATERIALEDITOR_API const UDMMaterialStageExpressionTextureSample* GetBaseTextureSample() const;
 
 	//~ Begin UDMMaterialComponent
 	DYNAMICMATERIALEDITOR_API virtual void GenerateExpressions(const TSharedRef<FDMMaterialBuildState>& InBuildState) const override;
