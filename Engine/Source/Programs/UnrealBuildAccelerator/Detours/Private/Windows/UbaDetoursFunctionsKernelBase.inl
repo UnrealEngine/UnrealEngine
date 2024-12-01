@@ -991,7 +991,7 @@ DWORD Detoured_GetFileType(HANDLE hFile)
 	return True_GetFileType(hFile); // Calling NtQueryVolumeInformationFile
 }
 
-BOOL Shared_GetFileAttributesExW(LPCWSTR lpFileName, GET_FILEEX_INFO_LEVELS fInfoLevelId, LPVOID lpFileInformation, LPCWSTR originalName)
+BOOL Shared_GetFileAttributesExW(const tchar* caller, LPCWSTR lpFileName, GET_FILEEX_INFO_LEVELS fInfoLevelId, LPVOID lpFileInformation, LPCWSTR originalName)
 {
 	const wchar_t* fixedFileName = lpFileName;
 	if (StartsWith(fixedFileName, L"\\\\?\\"))
@@ -999,7 +999,7 @@ BOOL Shared_GetFileAttributesExW(LPCWSTR lpFileName, GET_FILEEX_INFO_LEVELS fInf
 
 	if (!CanDetour(fixedFileName))
 	{
-		DEBUG_LOG_TRUE(L"GetFileAttributesExW", L"(%ls)", originalName);
+		DEBUG_LOG_TRUE(L"GetFileAttributesExW", L"(%s) (%s)", caller, originalName);
 		TimerScope ts(g_kernelStats.getFileInfo);
 		return True_GetFileAttributesExW(lpFileName, fInfoLevelId, lpFileInformation);
 	}
@@ -1009,7 +1009,7 @@ BOOL Shared_GetFileAttributesExW(LPCWSTR lpFileName, GET_FILEEX_INFO_LEVELS fInf
 
 	if (!attr.useCache)
 	{
-		DEBUG_LOG_TRUE(L"GetFileAttributesExW", L"(%ls)", originalName);
+		DEBUG_LOG_TRUE(L"GetFileAttributesExW", L"(%s) (%s)", caller, originalName);
 		TimerScope ts(g_kernelStats.getFileInfo);
 		return True_GetFileAttributesExW(realName, fInfoLevelId, lpFileInformation);
 	}
@@ -1018,7 +1018,7 @@ BOOL Shared_GetFileAttributesExW(LPCWSTR lpFileName, GET_FILEEX_INFO_LEVELS fInf
 
 	memcpy(lpFileInformation, &attr.data, sizeof(WIN32_FILE_ATTRIBUTE_DATA));
 
-	DEBUG_LOG_DETOURED(L"GetFileAttributesExW", L"(%ls) -> %u", originalName, attr.exists);
+	DEBUG_LOG_DETOURED(caller, L"(%ls) -> %u", originalName, attr.exists);
 	return attr.exists;
 }
 
@@ -1043,7 +1043,7 @@ BOOL Detoured_GetFileAttributesExW(LPCWSTR lpFileName, GET_FILEEX_INFO_LEVELS fI
 		return FALSE;
 	}
 
-	return Shared_GetFileAttributesExW(fixedName.data, fInfoLevelId, lpFileInformation, lpFileName);
+	return Shared_GetFileAttributesExW(TC("GetFileAttributesExW"), fixedName.data, fInfoLevelId, lpFileInformation, lpFileName);
 }
 
 DWORD Detoured_GetFileAttributesW(LPCWSTR lpFileName)
@@ -1063,7 +1063,7 @@ DWORD Detoured_GetFileAttributesW(LPCWSTR lpFileName)
 	DevirtualizePath(fixedPath);
 
 	WIN32_FILE_ATTRIBUTE_DATA data;
-	if (!Shared_GetFileAttributesExW(fixedPath.data, GetFileExInfoStandard, &data, lpFileName))
+	if (!Shared_GetFileAttributesExW(TC("GetFileAttributesW"), fixedPath.data, GetFileExInfoStandard, &data, lpFileName))
 		return INVALID_FILE_ATTRIBUTES;
 
 	return data.dwFileAttributes;
@@ -1110,7 +1110,7 @@ DWORD Detoured_GetLongPathNameW(LPCWSTR lpszShortPath, LPWSTR lpszLongPath, DWOR
 			StringBuffer<> realName(fixedName);
 			DevirtualizePath(realName);
 			WIN32_FILE_ATTRIBUTE_DATA data;
-			success = Shared_GetFileAttributesExW(realName.data, GetFileExInfoStandard, &data, path);
+			success = Shared_GetFileAttributesExW(TC("GetLongPathNameW"), realName.data, GetFileExInfoStandard, &data, path);
 		}
 
 		DWORD res = 0;
@@ -1186,25 +1186,25 @@ BOOL Detoured_GetVolumePathNameW(LPCWSTR lpszFileName, LPWSTR lpszVolumePathName
 	return res;
 }
 
-DWORD Shared_GetModuleFileNameW(HMODULE hModule, const wchar_t* moduleName, u32 moduleNameLen, LPWSTR lpFilename, DWORD nSize)
+DWORD Shared_GetModuleFileNameW(HMODULE hModule, const StringView& moduleName, LPWSTR lpFilename, DWORD nSize)
 {
-	if (nSize <= moduleNameLen)
+	if (nSize <= moduleName.count)
 	{
 		if (nSize)
 		{
-			memcpy(lpFilename, moduleName, nSize * 2);
+			memcpy(lpFilename, moduleName.data, nSize * 2);
 			lpFilename[nSize - 1] = 0;
 		}
 		SetLastError(ERROR_INSUFFICIENT_BUFFER);
-		DEBUG_LOG_DETOURED(L"GetModuleFileNameW", L"%llu  %u INSUFFICIENT BUFFER (%ls) -> %u", uintptr_t(hModule), nSize, moduleName, moduleNameLen + 1);
+		DEBUG_LOG_DETOURED(L"GetModuleFileNameW", L"%llu  %u INSUFFICIENT BUFFER (%ls) -> %u", uintptr_t(hModule), nSize, moduleName.data, moduleName.count + 1);
 		return nSize;
 	}
 
-	memcpy(lpFilename, moduleName, moduleNameLen * 2);
-	lpFilename[moduleNameLen] = 0;
-	DEBUG_LOG_DETOURED(L"GetModuleFileNameW", L"%llu  %u (%ls) -> %u", uintptr_t(hModule), nSize, lpFilename, moduleNameLen);
+	memcpy(lpFilename, moduleName.data, moduleName.count * 2);
+	lpFilename[moduleName.count] = 0;
+	DEBUG_LOG_DETOURED(L"GetModuleFileNameW", L"%llu  %u (%ls) -> %u", uintptr_t(hModule), nSize, lpFilename, moduleName.count);
 	SetLastError(ERROR_SUCCESS);
-	return moduleNameLen;
+	return moduleName.count;
 }
 
 DWORD Detoured_GetModuleFileNameW(HMODULE hModule, LPWSTR lpFilename, DWORD nSize)
@@ -1213,34 +1213,38 @@ DWORD Detoured_GetModuleFileNameW(HMODULE hModule, LPWSTR lpFilename, DWORD nSiz
 
 	// If null we use the virtual application name
 	if (hModule == NULL)
-		return Shared_GetModuleFileNameW(hModule, g_virtualApplication.data, u32(g_virtualApplication.count), lpFilename, nSize);
+		return Shared_GetModuleFileNameW(hModule, g_virtualApplication, lpFilename, nSize);
 
 	{
 		// Check if there are any stored paths from dynamically loaded dlls
 		SCOPED_READ_LOCK(g_loadedModulesLock, lock);
 		auto findIt = g_loadedModules.find(hModule);
 		if (findIt != g_loadedModules.end())
-			return Shared_GetModuleFileNameW(hModule, findIt->second.c_str(), u32(findIt->second.size()), lpFilename, nSize);
+			return Shared_GetModuleFileNameW(hModule, findIt->second, lpFilename, nSize);
 	}
 
 	if (!g_runningRemote && !IsVfsEnabled())
 		return True_GetModuleFileNameW(hModule, lpFilename, nSize);
 
-	wchar_t moduleName[350];
-	DWORD res = True_GetModuleFileNameW(hModule, moduleName, sizeof_array(moduleName));
+	StringBuffer<512> moduleName;
+	DWORD res = True_GetModuleFileNameW(hModule, moduleName.data, moduleName.capacity);
 	if (res == 0)
 		return res;
 	UBA_ASSERT(GetLastError() != ERROR_INSUFFICIENT_BUFFER);
+	moduleName.count = res;
 
 	// This could be dlls that are loaded early one so might not exist in g_loadedModules
 	// TODO: These could be wrong.. since the files could have been copied from different directories into the remote exedir
-	if (!StartsWith(moduleName, g_exeDir.data))
-		return Shared_GetModuleFileNameW(hModule, moduleName, res, lpFilename, nSize);
+	if (!moduleName.StartsWith(g_exeDir.data))
+	{
+		VirtualizePath(moduleName);
+		return Shared_GetModuleFileNameW(hModule, moduleName, lpFilename, nSize);
+	}
 
 	StringBuffer<350> fileName;
 	fileName.Append(g_virtualApplicationDir);
-	fileName.Append(moduleName + g_exeDir.count);
-	return Shared_GetModuleFileNameW(hModule, fileName.data, u32(fileName.count), lpFilename, nSize);
+	fileName.Append(moduleName.data + g_exeDir.count);
+	return Shared_GetModuleFileNameW(hModule, fileName, lpFilename, nSize);
 }
 
 DWORD Detoured_GetModuleFileNameExW(HANDLE hProcess, HMODULE hModule, LPWSTR lpFilename, DWORD nSize)
@@ -2549,6 +2553,7 @@ HMODULE Recursive_LoadLibraryExW(LPCWSTR lpLibFileName, LPCWSTR originalName, DW
 	{
 		if (originalName[1] == ':')
 		{
+			// TODO: Virtualize!
 			SCOPED_WRITE_LOCK(g_loadedModulesLock, lock);
 			g_loadedModules[res] = originalName;
 		}
@@ -2606,17 +2611,22 @@ HMODULE Detoured_LoadLibraryExW(LPCWSTR lpLibFileName, HANDLE hFile, DWORD dwFla
 	DETOURED_CALL(LoadLibraryExW);
 	DEBUG_LOG_DETOURED(L"LoadLibraryExW", L"(%ls)", lpLibFileName);
 
-
 	if (!g_rules->AllowLoadLibrary(lpLibFileName))
 		return 0;
 
 	if (HMODULE res = Shared_LoadLibrary(lpLibFileName, hFile, dwFlags))
 		return res;
 
-	StringBuffer<> fileName(lpLibFileName);
-	DevirtualizePath(fileName);
+	StringBuffer<> fileName;
+	if (lpLibFileName[1] == ':')
+	{
+		FixPath(fileName, lpLibFileName);
+		DevirtualizePath(fileName);
+	}
+	else
+		fileName.Append(lpLibFileName);
 
-	DEBUG_LOG_TRUE(L"LoadLibraryExW", L"(%ls)", lpLibFileName);
+	DEBUG_LOG_TRUE(L"LoadLibraryExW", L"%ls (%s)", lpLibFileName, fileName.data);
 	return True_LoadLibraryExW(fileName.data, hFile, dwFlags);
 }
 
@@ -2812,6 +2822,7 @@ BOOL Detoured_CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LP
 	if (lpApplicationName && *lpApplicationName)
 	{
 		FixPath(application, lpApplicationName);
+		UBA_ASSERTF(application.count, TC("Invalid application name from application field: %s"), lpApplicationName);
 	}
 	else
 	{
@@ -2821,6 +2832,7 @@ BOOL Detoured_CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LP
 		else
 			temp.Append(originalCmd.data, commandLineWithoutApplication.data - originalCmd.data - 1);
 		FixPath(application, temp.data);
+		UBA_ASSERTF(application.count, TC("Invalid application from command line (name: %s)"), originalCmd.data);
 	}
 	DevirtualizePath(application);
 
@@ -3317,7 +3329,7 @@ DWORD Detoured_GetModuleFileNameExA(HANDLE hProcess, HMODULE hModule, LPSTR lpFi
 			return Shared_GetModuleFileNameA(hModule, findIt->second.c_str(), u32(findIt->second.size()), lpFilename, nSize);
 	}
 
-	if (!g_runningRemote)
+	if (!g_runningRemote && !IsVfsEnabled())
 		return True_GetModuleFileNameA(hModule, lpFilename, nSize);
 
 	wchar_t moduleName[350];

@@ -88,7 +88,7 @@ namespace uba
 
 		bool VirtualizePath(StringBufferBase& inOut, RootsHandle rootsHandle);
 		bool DevirtualizePath(StringBufferBase& inOut, RootsHandle rootsHandle);
-		bool DevirtualizeString(TString& inOut, RootsHandle rootsHandle, const tchar* hint = TC(""));
+		bool DevirtualizeString(TString& inOut, RootsHandle rootsHandle, bool allowPathsWithoutRoot, const tchar* hint = TC(""));
 		bool PopulateLocalToIndexRoots(RootPaths& out, RootsHandle rootsHandle);
 
 		// For testing

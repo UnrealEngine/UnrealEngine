@@ -1634,7 +1634,7 @@ namespace uba
 		return true;
 	}
 
-	bool Session::DevirtualizeString(TString& inOut, RootsHandle rootsHandle, const tchar* hint)
+	bool Session::DevirtualizeString(TString& inOut, RootsHandle rootsHandle, bool allowPathsWithoutRoot, const tchar* hint)
 	{
 		if (!HasVfs(rootsHandle))
 			return true;
@@ -1656,7 +1656,7 @@ namespace uba
 				newSize += path.size() - strLen;
 			};
 
-		if (!rootsEntry->roots.NormalizeString<tchar>(m_logger, inOut.data(), inOut.size(), checkString, false, hint))
+		if (!rootsEntry->roots.NormalizeString<tchar>(m_logger, inOut.data(), inOut.size(), checkString, allowPathsWithoutRoot, hint))
 			return false;
 
 		if (!hasRoot)
@@ -1692,7 +1692,7 @@ namespace uba
 				#endif
 			};
 
-		rootsEntry->roots.NormalizeString<tchar>(m_logger, inOut.data(), inOut.size(), handleString, false, hint);
+		rootsEntry->roots.NormalizeString<tchar>(m_logger, inOut.data(), inOut.size(), handleString, allowPathsWithoutRoot, hint);
 		inOut = std::move(newString);
 
 		return true;

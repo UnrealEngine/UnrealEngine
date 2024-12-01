@@ -61,7 +61,7 @@ namespace uba
 		~PipeReader()
 		{
 			if (!currentString.empty())
-				process.LogLine(false, TString(currentString), logType);
+				process.InternalLogLine(false, TString(currentString), logType);
 		}
 
 		void ReadData(char* buf, u32 readCount)
@@ -79,7 +79,7 @@ namespace uba
 				if (endOfLine > buf && endOfLine[-1] == '\r')
 					--endOfLine;
 				currentString.append(TString(startPos, endOfLine));
-				process.LogLine(false, TString(currentString), logType);
+				process.InternalLogLine(false, TString(currentString), logType);
 				currentString.clear();
 				startPos = newStart;
 			}
@@ -712,9 +712,6 @@ namespace uba
 	{
 		if (IsCancelled())// || m_startInfo.stdoutHandle != INVALID_HANDLE_VALUE)
 			return;
-
-		m_session.DevirtualizeString(line, m_startInfo.rootsHandle, TC("LogLine"));
-
 		if (printInSession)
 			m_session.m_logger.Log(LogEntryType_Warning, line.c_str(), u32(line.size()));
 		if (m_startInfo.logLineFunc)
@@ -971,7 +968,7 @@ namespace uba
 		TString applicationStr = reader.ReadString();
 		TString commandLineWithoutApplication = ReadLongString(reader);
 
-		UBA_ASSERTF(!applicationStr.empty() && (applicationStr[0] != '\"' || applicationStr[1] != '\"'), TC("Application: %s"), applicationStr.c_str());
+		UBA_ASSERTF(!applicationStr.empty() && (applicationStr[0] != '\"' || applicationStr[1] != '\"'), TC("Invalid application name: %s"), applicationStr.c_str());
 
 		StringBuffer<> currentDir;
 		reader.ReadString(currentDir);
@@ -1145,7 +1142,7 @@ namespace uba
 		if (!m_session.LogLine(*this, line.c_str(), entryType))
 			return false;
 
-		LogLine(printInSession, std::move(line), entryType);
+		InternalLogLine(printInSession, std::move(line), entryType);
 		return true;
 	}
 
@@ -2095,6 +2092,12 @@ namespace uba
 
 		return m_nativeProcessExitCode;
 #endif
+	}
+
+	void ProcessImpl::InternalLogLine(bool printInSession, TString&& line, LogEntryType logType)
+	{
+		m_session.DevirtualizeString(line, m_startInfo.rootsHandle, true, TC("LogLine"));
+		LogLine(printInSession, std::move(line), logType);
 	}
 
 #if !PLATFORM_WINDOWS
