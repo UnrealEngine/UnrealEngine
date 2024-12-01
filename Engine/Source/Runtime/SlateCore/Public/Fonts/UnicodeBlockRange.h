@@ -11,7 +11,7 @@
 /** Enumeration of pre-defined Unicode block ranges that can be used to access entries from FUnicodeBlockRange */
 enum class EUnicodeBlockRange : uint16
 {
-#define REGISTER_UNICODE_BLOCK_RANGE(LOWERBOUND, UPPERBOUND, SYMBOLNAME, DISPLAYNAME) SYMBOLNAME,
+#define REGISTER_UNICODE_BLOCK_RANGE(LOWERBOUND, UPPERBOUND, SYMBOLNAME, LOCTEXT_NAMESPACE, LOCTEXT_KEY, LOCTEXT_LITERAL) SYMBOLNAME,
 #include "UnicodeBlockRange.inl"
 #undef REGISTER_UNICODE_BLOCK_RANGE
 };
@@ -34,5 +34,6 @@ struct FUnicodeBlockRange
 	/** Returns the block corresponding to the given enum */
 	static SLATECORE_API FUnicodeBlockRange GetUnicodeBlockRange(const EUnicodeBlockRange InBlockIndex);
 
-	SLATECORE_API FUnicodeBlockRange(EUnicodeBlockRange Index, const FText& DisplayName, int32 Lower, int32 Upper);
+	/** Ctor. Forced to not be inlined to improve compile times */
+	FORCENOINLINE FUnicodeBlockRange(EUnicodeBlockRange Index, const TCHAR* Namespace, const TCHAR* Key, const TCHAR* Literal, int32 Lower, int32 Upper);
 };

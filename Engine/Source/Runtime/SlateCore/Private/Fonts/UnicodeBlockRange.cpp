@@ -5,7 +5,7 @@
 TArrayView<const FUnicodeBlockRange> FUnicodeBlockRange::GetUnicodeBlockRanges()
 {
 	static const FUnicodeBlockRange UnicodeBlockRanges[] = {
-		#define REGISTER_UNICODE_BLOCK_RANGE(LOWERBOUND, UPPERBOUND, SYMBOLNAME, DISPLAYNAME) { EUnicodeBlockRange::SYMBOLNAME, DISPLAYNAME, LOWERBOUND, UPPERBOUND },
+		#define REGISTER_UNICODE_BLOCK_RANGE(LOWERBOUND, UPPERBOUND, SYMBOLNAME, LOCTEXT_NAMESPACE, LOCTEXT_KEY, LOCTEXT_LITERAL) { EUnicodeBlockRange::SYMBOLNAME, TEXT(LOCTEXT_NAMESPACE), TEXT(LOCTEXT_KEY), TEXT(LOCTEXT_LITERAL), LOWERBOUND, UPPERBOUND },
 		#include "Fonts/UnicodeBlockRange.inl"
 		#undef REGISTER_UNICODE_BLOCK_RANGE
 	};
@@ -19,9 +19,9 @@ FUnicodeBlockRange FUnicodeBlockRange::GetUnicodeBlockRange(const EUnicodeBlockR
 	return UnicodeBlockRanges[(int32)InBlockIndex];
 }
 
-FUnicodeBlockRange::FUnicodeBlockRange(EUnicodeBlockRange Index_, const FText& DisplayName_, int32 Lower, int32 Upper)
+FUnicodeBlockRange::FUnicodeBlockRange(EUnicodeBlockRange Index_, const TCHAR* Namespace, const TCHAR* Key, const TCHAR* Literal, int32 Lower, int32 Upper)
 :	Index(Index_)
-,	DisplayName(DisplayName_)
+,	DisplayName(FText::AsLocalizable_Advanced(Namespace, Key, Literal))
 ,	Range(FInt32Range::BoundsType::Inclusive(Lower), FInt32Range::BoundsType::Inclusive(Upper))
 {
 }
