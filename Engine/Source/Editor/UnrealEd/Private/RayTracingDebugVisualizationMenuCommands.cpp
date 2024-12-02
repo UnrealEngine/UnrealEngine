@@ -71,6 +71,10 @@ void FRayTracingDebugVisualizationMenuCommands::BuildCommandMap()
 			Record.Type = FVisualizationType::Performance;
 			break;
 
+		case FRayTracingVisualizationData::FModeType::Material:
+			Record.Type = FVisualizationType::Material;
+			break;
+
 		case FRayTracingVisualizationData::FModeType::Other:
 			Record.Type = FVisualizationType::Other;
 			break;
@@ -99,6 +103,12 @@ void FRayTracingDebugVisualizationMenuCommands::BuildVisualisationSubMenu(FMenuB
 		{
 			Menu.BeginSection("LevelViewportRayTracingVisualizationPerformance", LOCTEXT("RayTracingVisualizationPerformance", "Performance"));
 			Commands.AddCommandTypeToMenu(Menu, FVisualizationType::Performance);
+			Menu.EndSection();
+		}
+
+		{
+			Menu.BeginSection("LevelViewportRayTracingVisualizationMaterial", LOCTEXT("RayTracingVisualizationMaterial", "Material"));
+			Commands.AddCommandTypeToMenu(Menu, FVisualizationType::Material);
 			Menu.EndSection();
 		}
 

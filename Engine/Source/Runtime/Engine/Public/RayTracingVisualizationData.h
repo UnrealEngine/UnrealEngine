@@ -13,6 +13,7 @@ public:
 		Overview,
 		Standard,
 		Performance,
+		Material,
 		Other,
 	};
 
