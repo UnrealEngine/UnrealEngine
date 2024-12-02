@@ -363,7 +363,7 @@ mu::FModelReader::FOperationID FUnrealMutableModelBulkReader::BeginReadBlock(con
 					FString FilePath = ObjectData->BulkFilePrefix;
 #else
 					FString FilePath = FString::Printf(TEXT("%s-%08x.mut"), *ObjectData->BulkFilePrefix, Block->FileId);
-					if (Block->Flags == uint32(mu::ERomFlags::HighRes))
+					if (Block->Flags == uint16(EMutableFileFlags::HighRes))
 					{
 						FilePath += TEXT(".high");
 					}
@@ -499,9 +499,9 @@ FUnrealMutableModelBulkWriterEditor::FUnrealMutableModelBulkWriterEditor(FArchiv
 }
 
 
-void FUnrealMutableModelBulkWriterEditor::OpenWriteFile(uint32 BlockKey)
+void FUnrealMutableModelBulkWriterEditor::OpenWriteFile(uint32 BlockKey, bool bIsStreamable)
 {
-	if (BlockKey == 0) // Model
+	if (!bIsStreamable) // Model
 	{
 		check(MainDataArchive);
 		CurrentWriteFile = MainDataArchive;
@@ -534,18 +534,20 @@ FUnrealMutableModelBulkWriterCook::FUnrealMutableModelBulkWriterCook(FArchive* I
 	MainDataArchive = InMainDataArchive;
 	StreamedData = InStreamedData;
 	CurrentKey = 0;
+	CurrentIsStreamable = false;
 }
 
 
-void FUnrealMutableModelBulkWriterCook::OpenWriteFile(uint32 BlockKey)
+void FUnrealMutableModelBulkWriterCook::OpenWriteFile(uint32 BlockKey, bool bIsStreamable)
 {
 	CurrentKey = BlockKey;
+	CurrentIsStreamable = bIsStreamable;
 }
 
 
 void FUnrealMutableModelBulkWriterCook::Write(const void* pBuffer, uint64 size)
 {
-	if (CurrentKey == 0)
+	if (!CurrentIsStreamable)
 	{
 		MainDataArchive->Serialize(const_cast<void*>(pBuffer), size);
 	}

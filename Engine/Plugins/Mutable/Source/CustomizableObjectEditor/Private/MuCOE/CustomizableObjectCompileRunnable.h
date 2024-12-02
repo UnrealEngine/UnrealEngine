@@ -105,7 +105,7 @@ public:
 
 private:
 
-	void CachePlatfromData();
+	void CachePlatformData();
 
 	void StoreCachedPlatformDataInDDC(bool& bStoredSuccessfully);
 

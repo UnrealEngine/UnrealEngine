@@ -1326,7 +1326,7 @@ namespace mu
 					{
 						const int32 RomIndex = Iter.GetIndex();
 
-						const FRomData& Rom = Program.Roms[RomIndex];
+						const FRomDataRuntime& Rom = Program.Roms[RomIndex];
 						check(Program.IsRomLoaded(RomIndex));
 						check(Rom.ResourceType == (uint32)*Iter);
 

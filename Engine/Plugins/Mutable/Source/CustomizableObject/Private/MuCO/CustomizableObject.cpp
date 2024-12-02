@@ -225,7 +225,7 @@ void UCustomizableObject::PreSave(FObjectPreSaveContext ObjectSaveContext)
 						ByteBulkData.Unlock();
 
 						uint32 BulkDataFlags = BULKDATA_PayloadInSeperateFile | BULKDATA_Force_NOT_InlinePayload;
-						if (File.Flags == uint16(mu::ERomFlags::HighRes))
+						if (File.Flags == uint16(EMutableFileFlags::HighRes))
 						{
 							BulkDataFlags |= BULKDATA_OptionalPayload;
 						}
@@ -1213,12 +1213,13 @@ void UCustomizableObjectPrivate::SaveEmbeddedData(FArchive& Ar)
 
 	if (Model)
 	{	
-		// Serialise the entire model, but unload the streamable data first.
+		if (Ar.IsCooking())
 		{
-			UnrealMutableOutputStream Stream(Ar);
-			mu::FOutputArchive Arch(&Stream);
-			mu::FModel::Serialise(Model.Get(), Arch);
+			Model->GetPrivate()->Program.RomsCompileData.Empty();
 		}
+		UnrealMutableOutputStream Stream(Ar);
+		mu::FOutputArchive Arch(&Stream);
+		mu::FModel::Serialise(Model.Get(), Arch);
 
 		UE_LOG(LogMutable, Verbose, TEXT("Saved embedded data for Customizable Object [%s] now at position %d."), *GetName(), int(Ar.Tell()));
 	}
@@ -2646,15 +2647,14 @@ namespace MutablePrivate
 			DefaultBucket.Categories.Add({ FFileCategoryID(EDataType::Model, mu::DATATYPE::DT_IMAGE, 0), 0, 0, 0 });
 
 			// Add High-res textures to the Optional bucket
-			OptionalBucket.Categories.Add({ FFileCategoryID(EDataType::Model, mu::DATATYPE::DT_IMAGE, (uint16)mu::ERomFlags::HighRes), 0, 0, 0});
+			OptionalBucket.Categories.Add({ FFileCategoryID(EDataType::Model, mu::DATATYPE::DT_IMAGE, uint16(EMutableFileFlags::HighRes)), 0, 0, 0});
 
 			const int32 NumRoms = Model->GetRomCount();
 			for (int32 RomIndex = 0; RomIndex < NumRoms; ++RomIndex)
 			{
-				uint32 BlockId = Model->GetRomId(RomIndex);
 				const uint32 BlockSize = Model->GetRomSize(RomIndex);
-				const uint16 BlockResourceType = Model->GetRomType(RomIndex);
-				const mu::ERomFlags BlockFlags = Model->GetRomFlags(RomIndex);
+				const uint16 BlockResourceType = Model->IsMeshData(RomIndex) ? mu::DATATYPE::DT_MESH : mu::DATATYPE::DT_IMAGE;
+				const EMutableFileFlags BlockFlags = Model->IsRomHighRes(RomIndex) ? EMutableFileFlags::HighRes : EMutableFileFlags::None;
 
 				FFileCategoryID CategoryID = { EDataType::Model, BlockResourceType, uint16(BlockFlags) };
 				TPair<FFileBucket&, FFileCategory&> It = FindOrAddCategory(FileBuckets, DefaultBucket, CategoryID); // Add block to an existing or new category
@@ -2862,27 +2862,30 @@ namespace MutablePrivate
 			return;
 		}
 
-		// TODO: Temp. Remove after unifying generated output files code between editor an package. UE-222777 
-		const uint16 IgnoreMask = bUseRomTypeAndFlagsToFilter ? MAX_uint16 : 0;
-
 		// Root nodes by flags.
-		const int32 NumRoms = Model->GetRomCount();
+		const uint32 NumRoms = Model->GetRomCount();
 		TMap<FFileCategoryID, FClassifyNode> RootNode;
 
 		// Create blocks data.
 		{
-			for (int32 RomIndex = 0; RomIndex < NumRoms; ++RomIndex)
+			for (uint32 RomIndex = 0; RomIndex < NumRoms; ++RomIndex)
 			{
-				uint32 BlockId = Model->GetRomId(RomIndex);
 				uint32 SourceBlockId = Model->GetRomSourceId(RomIndex);
 				const uint32 BlockSize = Model->GetRomSize(RomIndex);
-				const uint16 BlockResourceType = IgnoreMask & Model->GetRomType(RomIndex);
-				const mu::ERomFlags BlockFlags = (mu::ERomFlags)(IgnoreMask & (uint16)Model->GetRomFlags(RomIndex));
+				
+				uint16 BlockResourceType = 0;
+				EMutableFileFlags BlockFlags = EMutableFileFlags::None;
+				// TODO: Temp. Remove after unifying generated output files code between editor an package. UE-222777 
+				if (bUseRomTypeAndFlagsToFilter)
+				{
+					BlockResourceType = Model->IsMeshData(RomIndex) ? mu::DATATYPE::DT_MESH : mu::DATATYPE::DT_IMAGE;
+					BlockFlags = Model->IsRomHighRes(RomIndex) ? EMutableFileFlags::HighRes : EMutableFileFlags::None;
+				}
 
 				FFileCategoryID CurrentCategory = { EDataType::Model, BlockResourceType, uint16(BlockFlags) };
 				FBlock CurrentBlock = 
 				{ 
-					.Id = BlockId, 
+					.Id = RomIndex, 
 					.SourceId = SourceBlockId, 
 					.Size = BlockSize, 
 					.Offset = 0 
@@ -2895,7 +2898,7 @@ namespace MutablePrivate
 		{
 			const TMap<uint32, FRealTimeMorphStreamable>& RealTimeMorphStreamables = ModelStreamableBulkData.RealTimeMorphStreamables;
 
-			const FFileCategoryID RealTimeMorphCategory = { EDataType::RealTimeMorph, (uint16)mu::DATATYPE::DT_NONE, (uint16)mu::ERomFlags::None };
+			const FFileCategoryID RealTimeMorphCategory = { EDataType::RealTimeMorph, (uint16)mu::DATATYPE::DT_NONE, (uint16)EMutableFileFlags::None };
 
 			for (const TPair<uint32, FRealTimeMorphStreamable>& MorphStreamable : RealTimeMorphStreamables)
 			{
@@ -2916,7 +2919,7 @@ namespace MutablePrivate
 		{
 			const TMap<uint32, FClothingStreamable>& ClothingStreamables = ModelStreamableBulkData.ClothingStreamables;
 
-			const FFileCategoryID ClothingCategory = { EDataType::Clothing, (uint16)mu::DATATYPE::DT_NONE, (uint16)mu::ERomFlags::None };
+			const FFileCategoryID ClothingCategory = { EDataType::Clothing, (uint16)mu::DATATYPE::DT_NONE, (uint16)EMutableFileFlags::None };
 
 			for (const TPair<uint32, FClothingStreamable>& ClothStreamable : ClothingStreamables)
 			{
@@ -3481,7 +3484,7 @@ void UCustomizableObjectPrivate::LogMemory()
 			SkeletonsTotal += sizeof(mu::FSkeleton) + Entry->DebugBoneNames.GetAllocatedSize() + Entry->BoneIds.GetAllocatedSize() + Entry->BoneParents.GetAllocatedSize();
 		}
 
-		int32 PhysicsTotal = Program.ConstantSkeletons.GetAllocatedSize();
+		int32 PhysicsTotal = Program.ConstantPhysicsBodies.GetAllocatedSize();
 		for (const TSharedPtr<const mu::FPhysicsBody>& Entry : Program.ConstantPhysicsBodies)
 		{
 			PhysicsTotal += sizeof(mu::FPhysicsBody) + Entry->BoneIds.GetAllocatedSize() + Entry->Bodies.GetAllocatedSize() + Entry->BodiesCustomIds.GetAllocatedSize();
@@ -3597,7 +3600,7 @@ TUniquePtr<IAsyncReadFileHandle> UCustomizableObjectBulk::OpenFileAsyncRead(uint
 	check(IsInGameThread());
 
 	FString FilePath = FString::Printf(TEXT("%s-%08x.mut"), *BulkFilePrefix, FileId);
-	if (Flags == uint32(mu::ERomFlags::HighRes))
+	if (Flags == uint16(EMutableFileFlags::HighRes))
 	{
 		FilePath += TEXT(".high");
 	}
@@ -3640,7 +3643,7 @@ void UCustomizableObjectBulk::CookAdditionalFilesOverride(const TCHAR* PackageFi
 		{
 			FString FileName = CookedBulkFileName + FString::Printf(TEXT("-%08x.mut"), File.Id);
 
-			if (File.Flags == uint32(mu::ERomFlags::HighRes))
+			if (File.Flags == uint16(EMutableFileFlags::HighRes))
 			{
 				// We can do something different here for high-res data.
 				// For example: change the file name. We also need to detect it when generating the file name for loading.

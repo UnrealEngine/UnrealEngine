@@ -136,23 +136,10 @@ namespace mu
 		// Writing interface
 		//-----------------------------------------------------------------------------------------
 
-		//! \brief Open a file for writing data.
-		//!
-		//! Only one file can be open a time for writing. This method is only required when
-		//! writing model data from tools.
-		//! \param strModelName Name of the model where the file to open belongs to. This string's
-		//!         meaning depends on the implementation of the ModelStreamer subclasses. It could
-		//!         be a file path, or a resource identifier, etc. It will be the same for all
-		//!         files in a model.
-		//! \param key key identifying the model data fragment that is requested.
-		//!         This key interpretation depends on the implementation of the ModelStreamer,
-		virtual void OpenWriteFile(uint32 BlockKey) = 0;
+		/** */
+		virtual void OpenWriteFile(uint32 BlockKey, bool bIsStreamable) = 0;
 
-		//! \brief Write a piece of data to the currently open file.
-		//!
-		//! There must be a file open with OpenWriteFile before calling this.
-		//! \param pBuffer pointer to the data that will be written to the file.
-		//! \param size size of the data to write on the file, in bytes.
+		/** */
 		virtual void Write(const void* Buffer, uint64 Size) = 0;
 
 		//! \brief Close the file open for writing in a previous call to OpenWriteFile in this

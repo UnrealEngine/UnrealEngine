@@ -22,7 +22,8 @@
 
 namespace mu
 {
-    MUTABLE_IMPLEMENT_POD_SERIALISABLE(FRomData);
+	MUTABLE_IMPLEMENT_POD_SERIALISABLE(FRomDataRuntime);
+	MUTABLE_IMPLEMENT_POD_SERIALISABLE(FRomDataCompile);
 	MUTABLE_IMPLEMENT_POD_SERIALISABLE(FImageLODRange);
 	MUTABLE_IMPLEMENT_POD_SERIALISABLE(FConstantResourceIndex);
 	MUTABLE_IMPLEMENT_POD_VECTOR_SERIALISABLE(FConstantResourceIndex);
@@ -148,8 +149,8 @@ namespace mu
 		for (TPair<uint32, TSharedPtr<const FImage>>& Entry: Program.ConstantImageLODsStreamed )
 		{
 			int32 RomIndex = Entry.Key;
-			const FRomData& RomData = Program.Roms[RomIndex];
-			check(RomData.ResourceType == DT_IMAGE);
+			const FRomDataRuntime& RomData = Program.Roms[RomIndex];
+			check(RomData.ResourceType == uint32(ERomDataType::Image));
 
 			// Serialize to memory, to find out final size of this rom
 			MemStream.Reset();
@@ -157,7 +158,7 @@ namespace mu
 			FImage::Serialise(Entry.Value.Get(), MemoryArch);
 			check(RomData.Size == MemStream.GetBufferSize());
 
-			streamer.OpenWriteFile(RomData.Id);
+			streamer.OpenWriteFile(RomIndex, true);
 			streamer.Write(MemStream.GetBuffer(), MemStream.GetBufferSize());
 			streamer.CloseWriteFile();
 
@@ -177,8 +178,8 @@ namespace mu
 		for (TPair<uint32, TSharedPtr<const FMesh>>& ResData : Program.ConstantMeshesStreamed)
 		{
 			int32 RomIndex = ResData.Key;
-			const FRomData& RomData = Program.Roms[RomIndex];
-			check(RomData.ResourceType == DT_MESH);
+			const FRomDataRuntime& RomData = Program.Roms[RomIndex];
+			check(RomData.ResourceType == uint32(ERomDataType::Mesh));
 
 			// Serialize to memory, to find out final size of this rom
 			MemStream.Reset();
@@ -186,7 +187,7 @@ namespace mu
 			FMesh::Serialise(ResData.Value.Get(), MemoryArch);
 			check(RomData.Size == MemStream.GetBufferSize());
 
-			streamer.OpenWriteFile(RomData.Id);
+			streamer.OpenWriteFile(RomIndex, true);
 			streamer.Write(MemStream.GetBuffer(), MemStream.GetBufferSize());
 			streamer.CloseWriteFile();
 
@@ -204,7 +205,7 @@ namespace mu
 
 		// Store the main data of the model
 		{
-			streamer.OpenWriteFile(0);
+			streamer.OpenWriteFile(0, false);
 			FOutputModelStream stream(&streamer);
 			FOutputArchive arch(&stream);
 
@@ -385,31 +386,26 @@ namespace mu
     	return m_pD->Program.Roms.Num();
     }
 
-
-    uint32 FModel::GetRomId(int32 Index) const
-    {
-    	return m_pD->Program.Roms[Index].Id;
-    }
-
+#if WITH_EDITOR
 	uint32 FModel::GetRomSourceId(int32 Index) const
 	{
-		return m_pD->Program.Roms[Index].SourceId;
+		return m_pD->Program.RomsCompileData[Index].SourceId;
 	}
-
+#endif
 
     uint32 FModel::GetRomSize(int32 Index) const
     {
     	return m_pD->Program.Roms[Index].Size;
     }
 
-	uint16 FModel::GetRomType(int32 Index) const
+	bool FModel::IsMeshData(int32 Index) const
 	{
-		return m_pD->Program.Roms[Index].ResourceType;
+		return m_pD->Program.Roms[Index].ResourceType==uint32(ERomDataType::Mesh);
 	}
 
-	ERomFlags FModel::GetRomFlags(int32 Index) const
+	bool FModel::IsRomHighRes(int32 Index) const
 	{
-		return m_pD->Program.Roms[Index].Flags;
+		return m_pD->Program.Roms[Index].IsHighRes==1;
 	}
 
 

@@ -361,7 +361,7 @@ uint32 FCustomizableObjectSaveDDRunnable::Run()
 
 	if (Model)
 	{
-		CachePlatfromData();
+		CachePlatformData();
 
 		bool bStoredSuccessfully = false;
 
@@ -395,9 +395,9 @@ const ITargetPlatform* FCustomizableObjectSaveDDRunnable::GetTargetPlatform() co
 }
 
 
-void FCustomizableObjectSaveDDRunnable::CachePlatfromData()
+void FCustomizableObjectSaveDDRunnable::CachePlatformData()
 {
-	MUTABLE_CPUPROFILER_SCOPE(CachePlatfromData);
+	MUTABLE_CPUPROFILER_SCOPE(CachePlatformData);
 
 	if (!Model || !ModelStreamables)
 	{
@@ -405,7 +405,7 @@ void FCustomizableObjectSaveDDRunnable::CachePlatfromData()
 		return;
 	}
 
-	// Cache ModelStreamalbes
+	// Cache ModelStreamables
 	{
 		PlatformData.ModelStreamables = ModelStreamables;
 

@@ -36,30 +36,42 @@ namespace mu
 	MUTABLE_DEFINE_POD_SERIALISABLE(FConstantResourceIndex);
 	MUTABLE_DEFINE_POD_VECTOR_SERIALISABLE(FConstantResourceIndex);
 
-    //! Data stored for a rom even if it is not loaded
-    struct FRomData
+	/** This is encoded with minimal bits. Make sure to review all uses if extended. */
+	enum class ERomDataType : uint32
+	{
+		Image = 0,
+		Mesh  = 1
+	};
+
+    /** Data stored for a rom even if it is not loaded.
+	* This struct is size-sensitive since there may be many roms and it is always loaded in memory when a CO is.
+	*/
+    struct FRomDataRuntime
     {
-		// TODO: Remove. Use Rom index instead to find the file
-        //! This is used to identify a ROM file. It is usually a hash from its data.
-        uint32 Id=0; 
-
-		uint32 SourceId=0;
-
 		//! Size of the rom
-		uint32 Size=0;
+		uint32 Size : 30;
 
-		//! Index of the resource in its type-specific array (one of DATATYPE values)
-		uint16 ResourceType=0;
+		/** Index of the resource in its type-specific array. See ERomDataType. */
+		uint32 ResourceType : 1;
 
 		/** Properties of the rom data. */
-		ERomFlags Flags = ERomFlags::None;
+		uint32 IsHighRes : 1;
 
-		// TODO: Store the offset here and delete the FModelStreamableBlock map
+		// TODO: Store the offset here and delete the FModelStreamableBlock map?
 		//! Offset in file
-		// uint64 Offset = 0;
+		// uint32 Offset = 0;
     };
 
-    MUTABLE_DEFINE_POD_SERIALISABLE(FRomData);
+	/** Not critical to keep this size, but it is memory-usage sensitive. */
+	static_assert(sizeof(FRomDataRuntime) == 4);
+	MUTABLE_DEFINE_POD_SERIALISABLE(FRomDataRuntime);
+
+	struct FRomDataCompile
+	{
+		/** ID used to identify the origin of this data and used for grouping. */
+		uint32 SourceId;
+	};
+	MUTABLE_DEFINE_POD_SERIALISABLE(FRomDataCompile);
 
     //!
     template<typename DATA>
@@ -232,8 +244,11 @@ namespace mu
         //!
 		TArray<FState> States;
 
-		//! Data for every rom.
-		TArray<FRomData> Roms;
+		/** Data for every rom required in-game. */
+		TArray<FRomDataRuntime> Roms;
+
+		/** Data for every rom required at compile-time. It is empty in cooked data. */
+		TArray<FRomDataCompile> RomsCompileData;
 	
 		/** Loaded roms worth tracking (only images and meshes for now). Stores the rom's data type.*/
 		TSparseArray<uint8> LoadedMemTrackedRoms;
@@ -317,6 +332,7 @@ namespace mu
             arch << ByteCode;
             arch << States;
 			arch << Roms;
+			arch << RomsCompileData;
 			arch << ConstantImageLODsPermanent;
 			arch << ConstantImageLODIndices;
 			arch << ConstantImages;
@@ -342,6 +358,7 @@ namespace mu
             arch >> ByteCode;
             arch >> States;
 			arch >> Roms;
+			arch >> RomsCompileData;
 			arch >> ConstantImageLODsPermanent;
 			arch >> ConstantImageLODIndices;
 			arch >> ConstantImages;
@@ -371,9 +388,9 @@ namespace mu
 		{
 			switch (Roms[RomIndex].ResourceType)
 			{
-				case DT_IMAGE: 
+				case uint32(ERomDataType::Image):
 					return ConstantImageLODsStreamed.Contains(RomIndex);
-				case DT_MESH: 
+				case uint32(ERomDataType::Mesh):
 					return ConstantMeshesStreamed.Contains(RomIndex);
 				default:
 					check(false);
@@ -398,7 +415,7 @@ namespace mu
 
 			switch (Roms[RomIndex].ResourceType)
 			{
-			case DT_IMAGE:
+			case uint32(ERomDataType::Image):
 			{
 				TSharedPtr<const FImage> Data;
 				ConstantImageLODsStreamed.RemoveAndCopyValue(RomIndex, Data);
@@ -408,7 +425,7 @@ namespace mu
 				}
 				break;
 			}
-			case DT_MESH:
+			case uint32(ERomDataType::Mesh):
 			{
 				TSharedPtr<const FMesh> Data;
 				ConstantMeshesStreamed.RemoveAndCopyValue(RomIndex, Data);
@@ -426,7 +443,7 @@ namespace mu
 
 		FORCEINLINE void SetMeshRomValue(uint32 RomIndex, const TSharedPtr<FMesh>& Value)
 		{
-			check(Roms[RomIndex].ResourceType == DT_MESH);
+			check(Roms[RomIndex].ResourceType == uint32(ERomDataType::Mesh));
 			check(!ConstantMeshesStreamed.Contains(RomIndex));
 
 			LoadedMemTrackedRoms.EmplaceAt(RomIndex, (uint8)Roms[RomIndex].ResourceType);
@@ -435,7 +452,7 @@ namespace mu
 
 		FORCEINLINE void SetImageRomValue(uint32 RomIndex, const TSharedPtr<FImage>& Value)
 		{
-			check(Roms[RomIndex].ResourceType == DT_IMAGE);
+			check(Roms[RomIndex].ResourceType == uint32(ERomDataType::Image));
 			check(!ConstantImageLODsStreamed.Contains(RomIndex));
 
 			LoadedMemTrackedRoms.EmplaceAt(RomIndex, (uint8)Roms[RomIndex].ResourceType);

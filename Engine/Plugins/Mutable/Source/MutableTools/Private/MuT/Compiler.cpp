@@ -512,29 +512,6 @@ namespace mu
 
 
 	//---------------------------------------------------------------------------------------------
-	namespace
-	{
-		inline void EnsureUniqueRomId(TSet<uint32>& UsedIds, uint32& RomId)
-		{
-			while (true)
-			{
-				bool bAlreadyUsed = false;
-				UsedIds.FindOrAdd( RomId, &bAlreadyUsed);
-
-				if (!bAlreadyUsed)
-				{
-					break;
-				}
-
-				// Generate a new Id. It is not going to be stable accross build, which means it may hurt content patching
-				// a little bit, but it shouldn't happen often.
-				RomId++;
-			}
-		}
-	}
-
-
-	//---------------------------------------------------------------------------------------------
 	void Compiler::Private::GenerateRoms(FModel* Model, const FLinkerOptions::FAdditionalData& AdditionalData )
 	{
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
@@ -559,8 +536,11 @@ namespace mu
 		TSet<uint32> UsedIds;
 		UsedIds.Reserve(MaxRomCount);
 
-		TArray<FRomData> RomDatas;
-		RomDatas.SetNumZeroed(FMath::Max(Program.ConstantImageLODsPermanent.Num(), Program.ConstantMeshesPermanent.Num()));
+		int32 MaxResources = FMath::Max(Program.ConstantImageLODsPermanent.Num(), Program.ConstantMeshesPermanent.Num());
+		TArray<FRomDataRuntime> RomDatas;
+		RomDatas.SetNumZeroed(MaxResources);
+		TArray<FRomDataCompile> RomDatasCompile;
+		RomDatasCompile.SetNumZeroed(MaxResources);
 
 		// Images
 		{
@@ -582,21 +562,11 @@ namespace mu
 					FImage::Serialise(Resource.Get(), MemoryArch);
 
 
-					FRomData& RomData = RomDatas[MipIndex];
-					RomData.ResourceType = DT_IMAGE;
-					RomData.Size = SizeStream.GetBufferSize();
-
-					// If the resource uses less memory than the threshold, don't save it in a separate rom.
-					if (RomData.Size <= EmbeddedDataBytesLimit)
-					{
-						return;
-					}
-
-					// RomData.ResourceIndex will be filled below when we split in permanent and streamable
-					// RomData.Flags will be filled below
-
-					uint64 FullHash = CityHash64(reinterpret_cast<const char*>(Resource->GetLODData(0)), Resource->GetLODDataSize(0));
-					RomData.Id = GetTypeHash(FullHash);
+					FRomDataRuntime& RomData = RomDatas[MipIndex];
+					RomData.ResourceType = uint32(ERomDataType::Image);
+					uint32 Size = SizeStream.GetBufferSize();
+					check(Size < uint32(1 << 30));
+					RomData.Size = Size;
 				});
 
 			// Generate the high-res flags for images
@@ -632,8 +602,8 @@ namespace mu
 					// If this mip represents a high-quality mip, flag the rom as such
 					if (IsLODHighRes[MipIndex])
 					{
-						FRomData& RomData = RomDatas[MipIndex];
-						EnumAddFlags(RomData.Flags, ERomFlags::HighRes);
+						FRomDataRuntime& RomData = RomDatas[MipIndex];
+						RomData.IsHighRes = true;
 
 						++NumHighRes;
 						NumHighResBytes += RomData.Size;
@@ -654,7 +624,7 @@ namespace mu
 					{
 						FConstantResourceIndex ResourceIndex = Program.ConstantImageLODIndices[LODRange.FirstIndex + LODRangeIndex];
 						check(!ResourceIndex.Streamable); // Not classified yet
-						RomDatas[ResourceIndex.Index].SourceId = SourceId;
+						RomDatasCompile[ResourceIndex.Index].SourceId = SourceId;
 					}
 				}
 			}
@@ -668,14 +638,11 @@ namespace mu
 
 				for (int32 MipIndex = 0; MipIndex < AllMips.Num(); ++MipIndex)
 				{
-					FRomData& RomData = RomDatas[MipIndex];
+					FRomDataRuntime& RomData = RomDatas[MipIndex];
 					if (RomData.Size > EmbeddedDataBytesLimit)
 					{
 						NumRoms++;
 						NumRomsBytes += RomData.Size;
-
-						// Ensure that the Id is unique
-						EnsureUniqueRomId(UsedIds, RomData.Id);
 
 						uint32 RomIndex = Program.Roms.Num();
 						check(RomIndex < 0x7fffffff);
@@ -684,6 +651,9 @@ namespace mu
 						Program.ConstantImageLODsStreamed.Add(RomIndex, AllMips[MipIndex]);
 
 						Program.Roms.Add(RomData);
+
+						FRomDataCompile& RomDataCompile = RomDatasCompile[MipIndex];
+						Program.RomsCompileData.Add(RomDataCompile);
 					}
 					else
 					{
@@ -725,28 +695,16 @@ namespace mu
 
 					// Serialize to memory, to find out final size of this rom
 					const FMesh* Resource = ResData.Get();
-					int32 ApproximateSize = Resource->GetDataSize();
 
-					FOutputMemoryStream MemStream(ApproximateSize + 64 * 1024);
+					FOutputSizeStream MemStream;
 					FOutputArchive MemoryArch(&MemStream);
 					FMesh::Serialise(ResData.Get(), MemoryArch);
 
-					FRomData& RomData = RomDatas[ResourceIndex];
-					RomData.ResourceType = DT_MESH;
-					RomData.Size = MemStream.GetBufferSize();
-
-					// If the resource uses less memory than the threshold, don't save it in a separate rom.
-					if (RomData.Size <= EmbeddedDataBytesLimit)
-					{
-						return;
-					}
-
-					// RomData.ResourceIndex will be filled below when we split in permanent and streamable
-					// RomData.Flags will be filled below
-
-					// Ensure that the Id is unique
-					uint64 FullHash = CityHash64(reinterpret_cast<const char*>(MemStream.GetBuffer()), MemStream.GetBufferSize());
-					RomData.Id = GetTypeHash(FullHash);
+					FRomDataRuntime& RomData = RomDatas[ResourceIndex];
+					RomData.ResourceType = uint32(ERomDataType::Mesh);
+					uint32 Size = MemStream.GetBufferSize();
+					check(Size < uint32(1 << 30));
+					RomData.Size = Size;
 				});
 		}
 
@@ -756,8 +714,10 @@ namespace mu
 
 			for (int32 MeshIndex = 0; MeshIndex < AllMeshes.Num(); ++MeshIndex)
 			{
-				FRomData& RomData = RomDatas[MeshIndex];
-				RomData.SourceId = AdditionalData.SourceMeshPerConstant[MeshIndex].SourceId;
+				FRomDataRuntime& RomData = RomDatas[MeshIndex];
+
+				FRomDataCompile& RomDataCompile = RomDatasCompile[MeshIndex];
+				RomDataCompile.SourceId = AdditionalData.SourceMeshPerConstant[MeshIndex].SourceId;
 
 				FConstantResourceIndex ResourceIndex;
 
@@ -766,9 +726,6 @@ namespace mu
 					NumRoms++;
 					NumRomsBytes += RomData.Size;
 
-					// Ensure that the Id is unique
-					EnsureUniqueRomId(UsedIds, RomData.Id);
-
 					uint32 RomIndex = Program.Roms.Num();
 					check(RomIndex < 0x7fffffff);
 
@@ -776,6 +733,7 @@ namespace mu
 					Program.ConstantMeshesStreamed.Add(RomIndex, AllMeshes[MeshIndex]);
 
 					Program.Roms.Add(RomData);
+					Program.RomsCompileData.Add(RomDataCompile);
 				}
 				else
 				{

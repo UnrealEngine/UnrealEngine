@@ -129,7 +129,7 @@ public:
 	FUnrealMutableModelBulkWriterEditor(FArchive* InMainDataArchive = nullptr, FArchive* InStreamedDataArchive = nullptr);
 
 	// mu::FModelWriter interface
-	void OpenWriteFile(uint32 BlockKey) override;
+	void OpenWriteFile(uint32 BlockKey, bool bIsStreamable) override;
 	void Write(const void* pBuffer, uint64 size) override;
 	void CloseWriteFile() override;
 
@@ -154,7 +154,7 @@ public:
 	FUnrealMutableModelBulkWriterCook(FArchive* InMainDataArchive = nullptr, MutablePrivate::FModelStreamableData* InStreamedData = nullptr);
 
 	// mu::FModelWriter interface
-	void OpenWriteFile(uint32 BlockKey) override;
+	void OpenWriteFile(uint32 BlockKey, bool bIsStreamable) override;
 	void Write(const void* pBuffer, uint64 size) override;
 	void CloseWriteFile() override;
 
@@ -167,7 +167,7 @@ protected:
 	MutablePrivate::FModelStreamableData* StreamedData = nullptr;
 
 	uint32 CurrentKey = 0;
-
+	bool CurrentIsStreamable = false;
 };
 
 

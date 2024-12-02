@@ -2152,7 +2152,7 @@ namespace mu
 			ReadCompletionEvent.Trigger();
 		};
 		
-		const uint32 RomId = Program.Roms[RomIndex].Id;
+		const uint32 RomId = RomIndex;
 		RomLoadOp.m_streamID = Runner->System->StreamInterface->BeginReadBlock(Runner->Model.Get(), RomId, RomLoadOp.m_streamBuffer.GetData(), RomSize, &Callback);
 		if (RomLoadOp.m_streamID < 0)
 		{
@@ -2388,7 +2388,7 @@ namespace mu
 				ReadCompletionEvent.Trigger();
 			};
 			
-			const uint32 RomId = Program.Roms[RomIndex].Id;
+			const uint32 RomId = RomIndex;
 			RomLoadOp.m_streamID = Runner->System->StreamInterface->BeginReadBlock(Runner->Model.Get(), RomId, RomLoadOp.m_streamBuffer.GetData(), RomSize, &Callback);
 			if (RomLoadOp.m_streamID < 0)
 			{

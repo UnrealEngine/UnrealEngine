@@ -507,6 +507,7 @@ struct CUSTOMIZABLEOBJECT_API FMutableSkinWeightProfileInfo
 };
 
 
+// TODO: Optimize this struct
 USTRUCT()
 struct CUSTOMIZABLEOBJECT_API FMutableStreamableBlock
 {
@@ -753,6 +754,14 @@ struct CUSTOMIZABLEOBJECT_API FMutableStateData
 };
 
 
+/** This is encoded in exact bits so if extended, review its uses everywhere. */
+enum class EMutableFileFlags : uint8
+{
+	None	= 0,
+	HighRes = 1 << 0
+};
+
+
 #if WITH_EDITOR
 namespace MutablePrivate
 {
@@ -799,7 +808,7 @@ namespace MutablePrivate
 		/** Rom ResourceType. */
 		uint16 ResourceType = 0;
 
-		/** Common flags of the data stored in this file. See mu::ERomFlags. */
+		/** Common flags of the data stored in this file. See EMutableFileFlags.*/
 		uint16 Flags = 0;
 
 		/** Id generated from a hash of the file content + offset to avoid collisions. */
@@ -1629,6 +1638,12 @@ public:
 		RestructureConstantImageData,
 
 		RestructureConstantMeshData,
+
+		RestructureRomData,
+
+		RestructureRomDataRemovingRomHash,
+
+		ModifiedRomCompiledDataSerialization,
 
 		// -----<new versions can be added above this line>--------
 		LastCustomizableObjectVersion

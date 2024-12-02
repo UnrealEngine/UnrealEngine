@@ -17,16 +17,6 @@ namespace mu
 	class FSystem;
     class FModelParametersGenerator;
 
-	/** Flags for the model data chunks. */
-	enum class ERomFlags : uint16
-	{
-		/** Standard data. */
-		None = 0,
-
-		/** Bigger mips and mesh lods that are optional in some devices of a platform. */
-		HighRes = 1 << 0,
-	};
-
 
     /** A Model represents a customisable object with any number of parameters.
     * When values are given to the parameters, specific Instances can be built, which hold the
@@ -146,15 +136,15 @@ namespace mu
 
     	int32 GetRomCount() const;
 
-		uint32 GetRomId(int32 Index) const;
-
+#if WITH_EDITOR
 		uint32 GetRomSourceId(int32 Index) const;
+#endif
 
 		uint32 GetRomSize(int32 Index) const;
 
-		uint16 GetRomType(int32 Index) const;
+		bool IsMeshData(int32 Index) const;
 
-		ERomFlags GetRomFlags(int32 Index) const;
+		bool IsRomHighRes(int32 Index) const;
     	
 		//-----------------------------------------------------------------------------------------
 		// Interface pattern

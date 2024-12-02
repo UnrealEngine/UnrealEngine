@@ -865,7 +865,7 @@ void FCustomizableObjectCompiler::CompileInternal(bool bAsync)
 
 			ResourceMeshData.NameResolutionMap = MeshData.Value.NameResolutionMap;
 			ResourceMeshData.Size = DataSizeInBytes;
-			mu::ERomFlags Flags = mu::ERomFlags::None;
+			EMutableFileFlags Flags = EMutableFileFlags::None;
 			ResourceMeshData.Block = FMutableStreamableBlock { uint32(0), uint32(Flags), RealTimeMorphDataOffsetInBytes };
 			ResourceMeshData.SourceId = MeshData.Value.SourceId;
 
@@ -897,7 +897,7 @@ void FCustomizableObjectCompiler::CompileInternal(bool bAsync)
 			ResourceMeshData.ClothingAssetLOD = MeshData.Value.ClothingAssetLOD;
 			ResourceMeshData.PhysicsAssetIndex = MeshData.Value.PhysicsAssetIndex;
 			ResourceMeshData.Size = DataSizeInBytes;
-			mu::ERomFlags Flags = mu::ERomFlags::None;
+			EMutableFileFlags Flags = EMutableFileFlags::None;
 			ResourceMeshData.Block = FMutableStreamableBlock{ uint32(0), uint32(Flags), ClothingDataOffsetInBytes };
 			ResourceMeshData.SourceId = MeshData.Value.SourceId;
 
@@ -1303,10 +1303,13 @@ void FCustomizableObjectCompiler::FinishCompilationTask()
 		uint64 Offset = 0;
 		for (int32 FileIndex = 0; FileIndex < NumStreamingFiles; ++FileIndex)
 		{
-			const uint32 ResourceId = Model->GetRomId(FileIndex);
 			const uint32 ResourceSize = Model->GetRomSize(FileIndex);
-			mu::ERomFlags Flags = bRequiresCookedData ? Model->GetRomFlags(FileIndex) : mu::ERomFlags::None;
-			ModelStreamables.Add(ResourceId, FMutableStreamableBlock{ 0, uint32(Flags), Offset });
+			EMutableFileFlags Flags = EMutableFileFlags::None;
+			if (bRequiresCookedData)
+			{
+				Flags = Model->IsRomHighRes(FileIndex) ? EMutableFileFlags::HighRes : EMutableFileFlags::None;
+			}
+			ModelStreamables.Add(FileIndex, FMutableStreamableBlock{ 0, uint32(Flags), Offset });
 			Offset += ResourceSize;
 		}
 
