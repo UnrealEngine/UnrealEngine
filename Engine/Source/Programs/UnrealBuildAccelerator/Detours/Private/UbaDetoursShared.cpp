@@ -138,8 +138,9 @@ namespace uba
 	}
 	LogScope::LogScope()
 	{
-		if (++t_logScopeCount  == 1)
-			g_logScopeLock.EnterWrite();
+		if (++t_logScopeCount > 1)
+			return;
+		//g_logScopeLock.EnterWrite(); // Deadlocks in a few places
 	}
 	LogScope::~LogScope()
 	{
@@ -147,7 +148,7 @@ namespace uba
 			return;
 		if (t_b_size)
 			Flush();
-		g_logScopeLock.LeaveWrite();
+		//g_logScopeLock.LeaveWrite();
 	}
 	void LogScope::Flush()
 	{

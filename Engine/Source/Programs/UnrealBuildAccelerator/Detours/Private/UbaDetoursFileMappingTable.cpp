@@ -289,6 +289,10 @@ namespace uba
 
 		u32 mappedFileTableSize;
 
+		#if UBA_DEBUG
+		StringBuffer<> virtualName;
+		#endif
+
 		{
 			TimerScope ts(g_stats.getFullFileName);
 			SCOPED_WRITE_LOCK(g_communicationLock, pcs);
@@ -308,16 +312,11 @@ namespace uba
 			if (useVirtualName)
 			{
 				reader.ReadString(tempBuf.Clear());
-				#if UBA_DEBUG
-				DEBUG_LOG_DETOURED(TC("Rpc_GetFullFileName"), TC("%s -> %s"), path, tempBuf.data);
-				#endif
 			}
 			else
 			{
 				#if UBA_DEBUG
-				StringBuffer<> virtualName;
 				reader.ReadString(virtualName);
-				DEBUG_LOG_DETOURED(TC("Rpc_GetFullFileName"), TC("%s -> %s (%s)"), path, tempBuf.data, virtualName.data);
 				#else
 				reader.SkipString();
 				#endif
@@ -325,6 +324,13 @@ namespace uba
 			mappedFileTableSize = reader.ReadU32();
 			DEBUG_LOG_PIPE(TC("GetFileName"), TC("(%ls)"), tempBuf);
 		}
+
+		#if UBA_DEBUG
+		if (useVirtualName)
+		{ DEBUG_LOG_DETOURED(TC("Rpc_GetFullFileName"), TC("%s -> %s"), path, tempBuf.data); }
+		else
+		{ DEBUG_LOG_DETOURED(TC("Rpc_GetFullFileName"), TC("%s -> %s (%s)"), path, tempBuf.data, virtualName.data); }
+		#endif
 
 		g_mappedFileTable.Parse(mappedFileTableSize);
 		path = tempBuf.data;

@@ -177,7 +177,7 @@ namespace uba
 			return g_rules->ShouldDecompressFiles(fileName);
 		}
 
-		bool IsDecompressed(const StringKey& fileNameKey, const StringView& fileName, FileInfo& info)
+		bool IsDecompressed(const StringKey& fileNameKey, const StringView& fileName, const StringView& realFileName, FileInfo& info)
 		{
 			if (!m_isEnabled || m_isParsing)
 				return false;
@@ -200,8 +200,8 @@ namespace uba
 			DEBUG_LOG_TRUE(L"DecompressingFile", L"(%s)", fileName.data);
 			{
 				SuppressDetourScope _;
-				preload.handle = CreateFileW(fileName.data, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
-				UBA_ASSERTF(preload.handle != INVALID_HANDLE_VALUE, TC("Failed to open %s for read"), fileName.data);
+				preload.handle = CreateFileW(realFileName.data, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+				UBA_ASSERTF(preload.handle != INVALID_HANDLE_VALUE, TC("Failed to open %s for read"), realFileName.data);
 				if (preload.handle == INVALID_HANDLE_VALUE)
 				{
 					preload.event.Set();

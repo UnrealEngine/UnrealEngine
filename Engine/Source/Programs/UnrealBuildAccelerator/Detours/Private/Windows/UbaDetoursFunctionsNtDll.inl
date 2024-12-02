@@ -1182,14 +1182,14 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 		return STATUS_SUCCESS;
 	}
 
-	const wchar_t* tempFileName = lpFileName;
-	if (tempFileName[0] == '#')
-		tempFileName = fileName.data;
+	StringView tempFileName;
+	if (lpFileName[0] == '#')
+		tempFileName = fileName;
 	else
-		tempFileName = info.name;
+		tempFileName = ToView(info.name);
 
 
-	if (g_fileDecompressor.IsDecompressed(fileNameKey, fileName, info))
+	if (g_fileDecompressor.IsDecompressed(fileNameKey, fileName, tempFileName, info))
 	{
 		*hFileHandle = CreateFileHandle();
 		TrackFileInput();
@@ -1227,7 +1227,7 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 	}
 	if (!canDetour)
 	{
-		DEBUG_LOG_TRUE(funcName, L"%ls %llu NODETOUR (%ls) -> %ls", isWriteStr, uintptr_t(*hFileHandle), tempFileName, ToString(res).data);
+		DEBUG_LOG_TRUE(funcName, L"%ls %llu NODETOUR (%ls) -> %ls", isWriteStr, uintptr_t(*hFileHandle), tempFileName.data, ToString(res).data);
 		return res;
 	}
 
@@ -1235,7 +1235,7 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 
 	UBA_ASSERT(info.originalName);
 	*hFileHandle = CreateFileHandle(*hFileHandle);
-	DEBUG_LOG_TRUE(funcName, L"%ls %llu (%ls)%s -> %ls", isWriteStr, uintptr_t(*hFileHandle), tempFileName, isDeleteOnClose ? TC(" DeleteOnClose") : TC(""), ToString(res).data);
+	DEBUG_LOG_TRUE(funcName, L"%ls %llu (%ls)%s -> %ls", isWriteStr, uintptr_t(*hFileHandle), tempFileName.data, isDeleteOnClose ? TC(" DeleteOnClose") : TC(""), ToString(res).data);
 	return res;
 }
 
