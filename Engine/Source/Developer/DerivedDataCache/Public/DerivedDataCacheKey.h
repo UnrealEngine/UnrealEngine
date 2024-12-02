@@ -147,6 +147,8 @@ inline TStringBuilderBase<CharType>& operator<<(TStringBuilderBase<CharType>& Bu
 	return Builder << Key.Bucket << CharType('/') << Key.Hash;
 }
 
+UE_API void SerializeForLog(FCbWriter& Writer, const FCacheKey& Key);
+
 UE_API FCbWriter& operator<<(FCbWriter& Writer, const FCacheKey& Key);
 UE_API bool LoadFromCompactBinary(FCbFieldView Field, FCacheKey& OutKey);
 

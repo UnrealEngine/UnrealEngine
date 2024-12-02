@@ -225,6 +225,11 @@ FCbWriter& operator<<(FCbWriter& Writer, const FCacheKey& Key)
 	return Writer;
 }
 
+void SerializeForLog(FCbWriter& Writer, const FCacheKey& Key)
+{
+	Writer.AddString(WriteToString<96>(Key));
+}
+
 bool LoadFromCompactBinary(const FCbFieldView Field, FCacheKey& OutKey)
 {
 	bool bOk = Field.IsObject();
