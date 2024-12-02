@@ -2739,7 +2739,7 @@ bool FInstancedPropertyBag::Serialize(FArchive& Ar)
 				Ar.Seek(Ar.Tell() + SerialSize);
 			}
 		}
-		else if (Ar.IsSaving())
+		else if (Ar.IsSaving() || Ar.IsObjectReferenceCollector() || Ar.IsCountingMemory())
 		{
 			check(BagStruct);
 			
