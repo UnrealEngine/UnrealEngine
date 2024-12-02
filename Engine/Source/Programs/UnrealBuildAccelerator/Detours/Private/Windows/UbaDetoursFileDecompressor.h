@@ -230,6 +230,18 @@ namespace uba
 			return true;
 		}
 
+		void ReturnMemory(FileInfo& fi)
+		{
+			DEBUG_LOG_DETOURED(L"ReturnMemory", L"%s", fi.originalName);
+			SCOPED_WRITE_LOCK(g_mappedFileTable.m_memLookupLock, lock);
+			auto res = g_mappedFileTable.m_memLookup.erase(fi.fileMapMem);
+			UBA_ASSERT(res);
+			lock.Leave();
+			//VirtualFree(fi.fileMapMem, 0, MEM_RELEASE);
+			_aligned_free(fi.fileMapMem);
+			fi.fileMapMem = nullptr;
+		}
+
 		struct Preload;
 
 		u64 GetAlignment(const StringView& fileName)
@@ -375,7 +387,7 @@ namespace uba
 				{
 					SCOPED_WRITE_LOCK(g_mappedFileTable.m_memLookupLock, lock3);
 					auto insres = g_mappedFileTable.m_memLookup.try_emplace(destMem);
-					UBA_ASSERT(insres.second);
+					UBA_ASSERTF(insres.second, TC("Failed to add memory 0x%llx for %s"), u64(destMem), info.originalName);
 					insres.first->second = 1;
 				}
 

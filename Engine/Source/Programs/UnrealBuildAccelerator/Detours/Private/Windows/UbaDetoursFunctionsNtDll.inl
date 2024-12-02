@@ -1471,12 +1471,7 @@ NTSTATUS NTAPI Detoured_NtClose(HANDLE handle)
 
 	// TODO: Can't free here..... Might still be open with CreateFileMapping or MapViewOfFile
 	if (fo->wasUsed && fi.freeFileMapOnClose)
-	{
-		DEBUG_LOG_DETOURED(L"VirtualFree", L"%llu (%ls) -> %ls", uintptr_t(handle), HandleToName(handle), ToString(res).data);
-		//VirtualFree(fi.fileMapMem, 0, MEM_RELEASE);
-		_aligned_free(fi.fileMapMem);
-		fi.fileMapMem = nullptr;
-	}
+		g_fileDecompressor.ReturnMemory(fi);
 
 	DEBUG_LOG_DETOURED(L"NtClose", L"%llu (%ls) -> %ls", uintptr_t(handle), HandleToName(handle), ToString(res).data);
 
