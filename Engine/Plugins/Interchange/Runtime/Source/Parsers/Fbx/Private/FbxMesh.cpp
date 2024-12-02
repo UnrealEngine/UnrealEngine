@@ -1992,13 +1992,14 @@ void FFbxMesh::AddAllMeshes(FbxScene* SDKScene, FbxGeometryConverter* SDKGeometr
 	} // for GeometryCount
 }
 
-bool FFbxMesh::GetGlobalJointBindPoseTransform(FFbxParser* Parser, FbxScene* SDKScene, FbxNode* Joint, FbxAMatrix& GlobalBindPoseJointMatrix, TMap<FString, FMatrix>& MeshIdToGlobalBindPoseReferenceMap, bool& bBadBindPoseMessageDisplay)
+bool FFbxMesh::GetGlobalJointBindPoseTransform(FFbxParser* Parser, FbxScene* SDKScene, FbxNode* Joint, FbxAMatrix& GlobalBindPoseJointMatrix, TMap<FString, FMatrix>& MeshIdToGlobalBindPoseJointMap, TMap<FString, FMatrix>& MeshIdToGlobalBindPoseReferenceMap, bool& bBadBindPoseMessageDisplay)
 {
 	FbxManager* SDKManager = SDKScene->GetFbxManager();
 	//First look for Cluster and then look in the bind pose if no cluster was found
 
 	//Search all skeletalmesh(FbxGeometry with valid deformer) using this joint and see if there is a valid FbxCluster
 	//containing a TransformLinkMatrix for this joint
+	bool bGlobalBindPoseJointMatrixSet = false;
 	const int32 GeometryCount = SDKScene->GetGeometryCount();
 	for (int32 GeometryIndex = 0; GeometryIndex < GeometryCount; ++GeometryIndex)
 	{
@@ -2033,11 +2034,18 @@ bool FFbxMesh::GetGlobalJointBindPoseTransform(FFbxParser* Parser, FbxScene* SDK
 					uint64 ClusterId = Cluster->GetUniqueID();
 					uint64 MeshId = Geometry->GetUniqueID();
 
-					Cluster->GetTransformLinkMatrix(GlobalBindPoseJointMatrix);
+					FbxAMatrix GlobalBindPoseJointMatrixPerGeo;
+					Cluster->GetTransformLinkMatrix(GlobalBindPoseJointMatrixPerGeo);
+					MeshIdToGlobalBindPoseJointMap.Add(MeshUniqueID, FFbxConvert::ConvertMatrix<FMatrix>(GlobalBindPoseJointMatrixPerGeo));
+					if (!bGlobalBindPoseJointMatrixSet)
+					{
+						//We use the first geo bind pose
+						GlobalBindPoseJointMatrix = GlobalBindPoseJointMatrixPerGeo;
+						bGlobalBindPoseJointMatrixSet = true;
+					}
 
 					FbxAMatrix GlobalBindPoseReferenceMatrix;
 					Cluster->GetTransformMatrix(GlobalBindPoseReferenceMatrix);
-					
 					MeshIdToGlobalBindPoseReferenceMap.Add(MeshUniqueID, FFbxConvert::ConvertMatrix<FMatrix>(GlobalBindPoseReferenceMatrix));
 
 					//Presumes only 1 cluster per geometry that matches criteria:
