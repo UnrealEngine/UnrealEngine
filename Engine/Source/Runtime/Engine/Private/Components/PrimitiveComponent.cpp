@@ -2324,7 +2324,7 @@ void UPrimitiveComponent::ResetCustomPrimitiveData()
 }
 
 /** Attempt to set the primitive data and return true if successful */
-bool SetPrimitiveData(FCustomPrimitiveData& PrimitiveData, int32 DataIndex, const TArray<float>& Values)
+bool SetPrimitiveData(FCustomPrimitiveData& PrimitiveData, int32 DataIndex, TConstArrayView<float> Values)
 {
 	// Can only set data on valid indices and only if there's actually any data to set
 	if (DataIndex >= 0 && DataIndex < FCustomPrimitiveData::NumCustomPrimitiveDataFloats && Values.Num() > 0)
@@ -2353,7 +2353,7 @@ bool SetPrimitiveData(FCustomPrimitiveData& PrimitiveData, int32 DataIndex, cons
 	return false;
 }
 
-void UPrimitiveComponent::SetCustomPrimitiveDataInternal(int32 DataIndex, const TArray<float>& Values)
+void UPrimitiveComponent::SetCustomPrimitiveDataInternal(int32 DataIndex, TConstArrayView<float> Values)
 {
 	if (SetPrimitiveData(CustomPrimitiveDataInternal, DataIndex, Values))
 	{
@@ -2365,7 +2365,7 @@ void UPrimitiveComponent::SetCustomPrimitiveDataInternal(int32 DataIndex, const 
 	}
 }
 
-void UPrimitiveComponent::SetDefaultCustomPrimitiveData(int32 DataIndex, const TArray<float>& Values)
+void UPrimitiveComponent::SetDefaultCustomPrimitiveData(int32 DataIndex, TConstArrayView<float> Values)
 {
 	if (SetPrimitiveData(CustomPrimitiveData, DataIndex, Values))
 	{
@@ -2445,6 +2445,11 @@ void UPrimitiveComponent::SetCustomPrimitiveDataVector2(int32 DataIndex, FVector
 	SetCustomPrimitiveDataInternal(DataIndex, {ValueFlt.X, ValueFlt.Y});
 }
 
+void UPrimitiveComponent::SetCustomPrimitiveDataVector2f(int32 DataIndex, FVector2f Value)
+{
+	SetCustomPrimitiveDataInternal(DataIndex, { Value.X, Value.Y });
+}
+
 void UPrimitiveComponent::SetCustomPrimitiveDataVector3(int32 DataIndex, FVector Value)
 {
 	// LWC_TODO: precision loss
@@ -2452,11 +2457,31 @@ void UPrimitiveComponent::SetCustomPrimitiveDataVector3(int32 DataIndex, FVector
 	SetCustomPrimitiveDataInternal(DataIndex, {ValueFlt.X, ValueFlt.Y, ValueFlt.Z});
 }
 
+void UPrimitiveComponent::SetCustomPrimitiveDataVector3f(int32 DataIndex, FVector3f Value)
+{
+	SetCustomPrimitiveDataInternal(DataIndex, { Value.X, Value.Y, Value.Z });
+}
+
 void UPrimitiveComponent::SetCustomPrimitiveDataVector4(int32 DataIndex, FVector4 Value)
 {
 	// LWC_TODO: precision loss
 	FVector4f ValueFlt(Value);
 	SetCustomPrimitiveDataInternal(DataIndex, {ValueFlt.X, ValueFlt.Y, ValueFlt.Z, ValueFlt.W});
+}
+
+void UPrimitiveComponent::SetCustomPrimitiveDataVector4f(int32 DataIndex, FVector4f Value)
+{
+	SetCustomPrimitiveDataInternal(DataIndex, { Value.X, Value.Y, Value.Z, Value.W });
+}
+
+void UPrimitiveComponent::SetCustomPrimitiveDataFloatArray(int32 DataIndex, const TArray<float>& Values)
+{
+	SetCustomPrimitiveDataInternal(DataIndex, MakeConstArrayView(Values.GetData(), Values.Num()));
+}
+
+void UPrimitiveComponent::SetCustomPrimitiveDataFloatArray(int32 DataIndex, TConstArrayView<float> Values)
+{
+	SetCustomPrimitiveDataInternal(DataIndex, Values);
 }
 
 void UPrimitiveComponent::SetScalarParameterForDefaultCustomPrimitiveData(FName ParameterName, float Value)
@@ -2492,16 +2517,41 @@ void UPrimitiveComponent::SetDefaultCustomPrimitiveDataVector2(int32 DataIndex, 
 	SetDefaultCustomPrimitiveData(DataIndex, { ValueFlt.X, ValueFlt.Y });
 }
 
+void UPrimitiveComponent::SetDefaultCustomPrimitiveDataVector2f(int32 DataIndex, FVector2f Value)
+{
+	SetDefaultCustomPrimitiveData(DataIndex, { Value.X, Value.Y });
+}
+
 void UPrimitiveComponent::SetDefaultCustomPrimitiveDataVector3(int32 DataIndex, FVector Value)
 {
 	FVector3f ValueFlt(Value);
 	SetDefaultCustomPrimitiveData(DataIndex, { ValueFlt.X, ValueFlt.Y, ValueFlt.Z });
 }
 
+void UPrimitiveComponent::SetDefaultCustomPrimitiveDataVector3f(int32 DataIndex, FVector3f Value)
+{
+	SetDefaultCustomPrimitiveData(DataIndex, { Value.X, Value.Y, Value.Z });
+}
+
 void UPrimitiveComponent::SetDefaultCustomPrimitiveDataVector4(int32 DataIndex, FVector4 Value)
 {
 	FVector4f ValueFlt(Value);
 	SetDefaultCustomPrimitiveData(DataIndex, { ValueFlt.X, ValueFlt.Y, ValueFlt.Z, ValueFlt.W });
+}
+
+void UPrimitiveComponent::SetDefaultCustomPrimitiveDataVector4f(int32 DataIndex, FVector4f Value)
+{
+	SetDefaultCustomPrimitiveData(DataIndex, { Value.X, Value.Y, Value.Z, Value.W });
+}
+
+void UPrimitiveComponent::SetDefaultCustomPrimitiveDataFloatArray(int32 DataIndex, const TArray<float>& Values)
+{
+	SetDefaultCustomPrimitiveData(DataIndex, MakeConstArrayView(Values.GetData(), Values.Num()));
+}
+
+void UPrimitiveComponent::SetDefaultCustomPrimitiveDataFloatArray(int32 DataIndex, TConstArrayView<float> Values)
+{
+	SetDefaultCustomPrimitiveData(DataIndex, Values);
 }
 
 UMaterialInterface* UPrimitiveComponent::GetMaterialFromCollisionFaceIndex(int32 FaceIndex, int32& SectionIndex) const

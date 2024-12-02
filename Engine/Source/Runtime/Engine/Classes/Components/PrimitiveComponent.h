@@ -1134,13 +1134,29 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Rendering|Material")
 	ENGINE_API void SetCustomPrimitiveDataVector2(int32 DataIndex, FVector2D Value);
 
+	/** Set custom primitive data, two floats at once, from index DataIndex to index DataIndex + 1. This sets the run-time data only, so it doesn't serialize. */
+	ENGINE_API void SetCustomPrimitiveDataVector2f(int32 DataIndex, FVector2f Value);
+
 	/** Set custom primitive data, three floats at once, from index DataIndex to index DataIndex + 2. This sets the run-time data only, so it doesn't serialize. */
 	UFUNCTION(BlueprintCallable, Category="Rendering|Material")
 	ENGINE_API void SetCustomPrimitiveDataVector3(int32 DataIndex, FVector Value);
 
+	/** Set custom primitive data, three floats at once, from index DataIndex to index DataIndex + 2. This sets the run-time data only, so it doesn't serialize. */
+	ENGINE_API void SetCustomPrimitiveDataVector3f(int32 DataIndex, FVector3f Value);
+
 	/** Set custom primitive data, four floats at once, from index DataIndex to index DataIndex + 3. This sets the run-time data only, so it doesn't serialize. */
 	UFUNCTION(BlueprintCallable, Category="Rendering|Material")
 	ENGINE_API void SetCustomPrimitiveDataVector4(int32 DataIndex, FVector4 Value);
+
+	/** Set custom primitive data, four floats at once, from index DataIndex to index DataIndex + 3. This sets the run-time data only, so it doesn't serialize. */
+	ENGINE_API void SetCustomPrimitiveDataVector4f(int32 DataIndex, FVector4f Value);
+
+	/** Set custom primitive data, an array of floats at once, from index DataIndex to index DataIndex + Values.Num(). This sets the run-time data only, so it doesn't serialize. */
+	UFUNCTION(BlueprintCallable, Category="Rendering|Material")
+	ENGINE_API void SetCustomPrimitiveDataFloatArray(int32 DataIndex, const TArray<float>& Values);
+
+	/** Set custom primitive data, an array of floats at once, from index DataIndex to index DataIndex + Values.Num(). This sets the run-time data only, so it doesn't serialize. */
+	ENGINE_API void SetCustomPrimitiveDataFloatArray(int32 DataIndex, TConstArrayView<float> Values);
 
 	/** 
 	 * Get the custom primitive data for this primitive component.
@@ -1175,13 +1191,29 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Rendering|Material")
 	ENGINE_API void SetDefaultCustomPrimitiveDataVector2(int32 DataIndex, FVector2D Value);
 
+	/** Set default custom primitive data, two floats at once, from index DataIndex to index DataIndex + 1, and marks the render state dirty */
+	ENGINE_API void SetDefaultCustomPrimitiveDataVector2f(int32 DataIndex, FVector2f Value);
+
 	/** Set default custom primitive data, three floats at once, from index DataIndex to index DataIndex + 2, and marks the render state dirty */
 	UFUNCTION(BlueprintCallable, Category = "Rendering|Material")
 	ENGINE_API void SetDefaultCustomPrimitiveDataVector3(int32 DataIndex, FVector Value);
 
+	/** Set default custom primitive data, three floats at once, from index DataIndex to index DataIndex + 2, and marks the render state dirty */
+	ENGINE_API void SetDefaultCustomPrimitiveDataVector3f(int32 DataIndex, FVector3f Value);
+
 	/** Set default custom primitive data, four floats at once, from index DataIndex to index DataIndex + 3, and marks the render state dirty */
 	UFUNCTION(BlueprintCallable, Category = "Rendering|Material")
 	ENGINE_API void SetDefaultCustomPrimitiveDataVector4(int32 DataIndex, FVector4 Value);
+
+	/** Set default custom primitive data, four floats at once, from index DataIndex to index DataIndex + 3, and marks the render state dirty */
+	ENGINE_API void SetDefaultCustomPrimitiveDataVector4f(int32 DataIndex, FVector4f Value);
+
+	/** Set default custom primitive data, an array floats at once, from index DataIndex to index DataIndex + Values.Num(), and marks the render state dirty */
+	UFUNCTION(BlueprintCallable, Category="Rendering|Material")
+	ENGINE_API void SetDefaultCustomPrimitiveDataFloatArray(int32 DataIndex, const TArray<float>& Values);
+
+	/** Set default custom primitive data, an array floats at once, from index DataIndex to index DataIndex + Values.Num(), and marks the render state dirty */
+	ENGINE_API void SetDefaultCustomPrimitiveDataFloatArray(int32 DataIndex, TConstArrayView<float> Values);
 
 	/**
 	 * Get the default custom primitive data for this primitive component.
@@ -1198,10 +1230,10 @@ public:
 protected:
 
 	/** Insert an array of floats into the CustomPrimitiveData, starting at the given index */
-	ENGINE_API void SetCustomPrimitiveDataInternal(int32 DataIndex, const TArray<float>& Values);
+	ENGINE_API void SetCustomPrimitiveDataInternal(int32 DataIndex, TConstArrayView<float> Values);
 
 	/** Insert an array of floats into the CustomPrimitiveData defaults, starting at the given index */
-	ENGINE_API void SetDefaultCustomPrimitiveData(int32 DataIndex, const TArray<float>& Values);
+	ENGINE_API void SetDefaultCustomPrimitiveData(int32 DataIndex, TConstArrayView<float> Values);
 
 	/** Set of components that this component is currently overlapping. */
 	TArray<FOverlapInfo> OverlappingComponents;
