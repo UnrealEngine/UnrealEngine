@@ -140,9 +140,6 @@ class Device(QtCore.QObject):
                 self_instance.widget.on_address_changed(new_address)
 
         self.setting_address.signal_setting_changed.connect(on_address_changed_weak)
-        self.setting_address.signal_setting_overridden.connect(
-            lambda _, old_address, override, address_changed=on_address_changed_weak:
-                on_address_changed_weak(old_address,override))
 
         self.disable_override_style_on_device_only_settings()
 
@@ -246,7 +243,7 @@ class Device(QtCore.QObject):
 
     @address.setter
     def address(self, value: str):
-        self.setting_address.override_value(self.name, value)
+        self.setting_address.update_value(value)
 
     @property
     def status(self):
