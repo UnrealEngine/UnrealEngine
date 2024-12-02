@@ -12,6 +12,8 @@
 #include "PerforceSourceControlState.h"
 #include "SourceControlInitSettings.h"
 
+#include "HAL/CriticalSection.h"
+
 class FPerforceConnection;
 class FPerforceSourceControlCommand;
 
@@ -195,7 +197,10 @@ private:
 
 	/** State cache */
 	TMap<FString, TSharedRef<class FPerforceSourceControlState, ESPMode::ThreadSafe> > StateCache;
+	mutable FRWLock StateCacheLock;
+
 	TMap<FPerforceSourceControlChangelist, TSharedRef<class FPerforceSourceControlChangelistState, ESPMode::ThreadSafe> > ChangelistsStateCache;
+	mutable FRWLock ChangelistsStateCacheLock;
 
 	/** Queue for commands given by the main thread */
 	TArray <FPerforceSourceControlCommand* > CommandQueue;
