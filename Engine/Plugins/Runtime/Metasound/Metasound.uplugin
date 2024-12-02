@@ -61,6 +61,10 @@
 			"Enabled": true
 		},
 		{
+			"Name": "ContentBrowserAssetDataSource",
+			"Enabled":  true
+		},
+		{
 			"Name": "WaveTable",
 			"Enabled": true
 		}

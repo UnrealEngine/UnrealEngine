@@ -4,6 +4,7 @@
 #include "MetasoundFrontendDocument.h"
 #include "MetasoundFrontendRegistryKey.h"
 #include "MetasoundVertex.h"
+#include "UObject/Package.h"
 #include "UObject/SoftObjectPath.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
@@ -147,6 +148,18 @@ namespace Metasound::Frontend
 		};
 
 #if WITH_EDITORONLY_DATA
+		struct FVersionDocumentResults
+		{
+			TArray<UPackage*> VersionedPackages;
+			TArray<UPackage*> UnversionedPackages;
+
+			// Returns whether or not documents were found and loaded/attempted to version
+			bool DocumentsFoundInPackages() const
+			{
+				return !VersionedPackages.IsEmpty() || !UnversionedPackages.IsEmpty();
+			}
+		};
+
 		// Adds missing assets using the provided asset's local reference class cache. Used
 		// to prime system from asset attempting to register prior to asset scan being complete.
 		// Returns true if references were added, false if it they are already found.
@@ -228,6 +241,13 @@ namespace Metasound::Frontend
 
 		// Updates the given MetaSound's asset record with the new name and optionally reregisters it with the Frontend Node Class Registry.
 		virtual void RenameAsset(const FAssetData& InAssetData, const FString& InOldObjectPath) = 0;
+
+#if WITH_EDITORONLY_DATA
+		// Versions all MetaSound documents found recursively within the given folder paths. Populates the provided array with MetaSound
+		// packages whose document versions were out-of-date and consequently updated. Returns true if MetaSounds were found in the given
+		// directories, false if not.
+		virtual FVersionDocumentResults VersionDocumentsInFolders(const TArray<FString>& FolderPaths) const = 0;
+#endif // WITH_EDITORONLY_DATA
 
 		// Waits until all async load requests related to this asset are complete.
  		virtual void WaitUntilAsyncLoadReferencedAssetsComplete(FMetasoundAssetBase& InAssetBase) = 0;
