@@ -22,6 +22,12 @@ UE_TRACE_CHANNEL_DEFINE(MemAllocChannel, "Memory allocations", true)
 void MemoryTrace_InitTags(FMalloc*);
 void MemoryTrace_EnableTracePump();
 
+#if PLATFORM_IOS || PLATFORM_MAC
+void MemoryTrace_InitMemoryProbe();
+#else
+void MemoryTrace_InitMemoryProbe() {}
+#endif
+
 ////////////////////////////////////////////////////////////////////////////////
 namespace
 {
@@ -332,6 +338,10 @@ static EMemoryTraceInit MemoryTrace_ShouldEnable(int32 ArgC, const ArgCharType* 
 					{
 						Mode |= EMemoryTraceInit::Tags;
 					}
+					else if (Channel.Equals("probing", ESearchCase::IgnoreCase))
+					{
+						Mode |= EMemoryTraceInit::Probing;
+					}
 					else if (Channel.Left(6).Equals("memory", ESearchCase::IgnoreCase))
 					{
 						if (Channel.Equals("memory", ESearchCase::IgnoreCase))
@@ -385,6 +395,10 @@ FMalloc* MemoryTrace_CreateInternal(FMalloc* InMalloc, EMemoryTraceInit Mode)
 	if (EnumHasAnyFlags(Mode, EMemoryTraceInit::Callstacks))
 	{
 		CallstackTrace_Create(&GTraceMalloc);
+	}
+	if (EnumHasAnyFlags(Mode, EMemoryTraceInit::Probing))
+	{
+		MemoryTrace_InitMemoryProbe();
 	}
 
 	static FUndestructed<FMallocWrapper> SMallocWrapper;

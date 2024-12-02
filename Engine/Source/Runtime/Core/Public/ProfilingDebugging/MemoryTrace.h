@@ -78,7 +78,8 @@ enum class EMemoryTraceInit : uint8
 	AllocEvents		= 1 << 0,
 	Callstacks		= 1 << 1,
 	Tags			= 1 << 2,
-	Full			= AllocEvents|Callstacks|Tags,
+	Probing			= 1 << 3,
+	Full			= AllocEvents|Callstacks|Tags|Probing,
 	Light			= AllocEvents|Tags,
 };
 
