@@ -64,7 +64,7 @@ FStructTracker::FStructTracker(const FBaseStructGetter& InBaseStructGetter)
 {
 }
 
-FStructTracker::FStructTracker(const UStruct* InBaseType, const FTypeVerification& InTypeVerification)
+FStructTracker::FStructTracker(const UStruct* InBaseType, const FTypeValidation& InTypeVerification)
 	: TypeVerification(InTypeVerification 
 		? InTypeVerification
 		: [this](const UStruct* Struct)

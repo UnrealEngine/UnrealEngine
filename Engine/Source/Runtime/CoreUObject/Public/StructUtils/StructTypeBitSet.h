@@ -271,7 +271,7 @@ static_assert(sizeof(FBitSetContainer) == sizeof(FConstBitSetContainer), "FBitSe
 struct COREUOBJECT_API FStructTracker
 {
 	using FBaseStructGetter = TFunction<UStruct*()>;
-	using FTypeVerification = TFunction<bool(const UStruct*)>;
+	using FTypeValidation = TFunction<bool(const UStruct*)>;
 
 	/** 
 	 * The input parameter is a function that fetches the UStruct representing the base class for all the stored structs.
@@ -280,7 +280,7 @@ struct COREUOBJECT_API FStructTracker
 	 * in the same module.
 	 */
 	explicit FStructTracker(const FBaseStructGetter& InBaseStructGetter);
-	explicit FStructTracker(const UStruct* InBaseType, const FTypeVerification& InTypeVerification = FTypeVerification());
+	explicit FStructTracker(const UStruct* InBaseType, const FTypeValidation& InTypeVerification = FTypeValidation());
 	~FStructTracker();
 
 	UE_NONCOPYABLE(FStructTracker);
@@ -377,7 +377,7 @@ protected:
 	/** Function to retrieve the base UStruct */
 	const FBaseStructGetter BaseStructGetter;
 	/** Function to perform additional type verification */
-	const FTypeVerification TypeVerification;
+	const FTypeValidation TypeVerification;
 
 private:
 	mutable const UStruct* BaseType;
