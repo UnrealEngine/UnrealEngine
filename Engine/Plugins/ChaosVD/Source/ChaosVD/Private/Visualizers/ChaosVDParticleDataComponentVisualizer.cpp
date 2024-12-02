@@ -3,7 +3,6 @@
 #include "Visualizers/ChaosVDParticleDataComponentVisualizer.h"
 
 #include "Actors/ChaosVDSolverInfoActor.h"
-#include "ChaosVDParticleActor.h"
 #include "ChaosVDScene.h"
 #include "ChaosVDSettingsManager.h"
 #include "ChaosVDTabsIDs.h"
@@ -150,6 +149,7 @@ void FChaosVDParticleDataComponentVisualizer::DrawVisualization(const UActorComp
 	VisualizationContext.bShowDebugText = VisualizationSettings->bShowDebugText;
 	VisualizationContext.DebugDrawSettings = VisualizationSettings;
 	VisualizationContext.SolverDataSelectionObject = CVDScene->GetSolverDataSelectionObject().Pin();
+
 	
 
 	if (!VisualizationContext.IsVisualizationFlagEnabled(EChaosVDParticleDataVisualizationFlags::EnableDraw))
@@ -160,7 +160,7 @@ void FChaosVDParticleDataComponentVisualizer::DrawVisualization(const UActorComp
 	if (VisualizationContext.IsVisualizationFlagEnabled(EChaosVDParticleDataVisualizationFlags::DrawDataOnlyForSelectedParticle))
 	{
 		VisualizationContext.bIsSelectedData = true;
-		SolverDataActor->VisitSelectedParticleData([this, PDI, View, &VisualizationContext, Component](const TSharedPtr<const FChaosVDParticleDataWrapper>& InParticleDataViewer)
+		ParticleDataComponent->VisitSelectedParticleData([this, PDI, View, &VisualizationContext, Component](const TSharedPtr<const FChaosVDParticleDataWrapper>& InParticleDataViewer)
 		{
 			DrawVisualizationForParticleData(Component, PDI, View, VisualizationContext, InParticleDataViewer);
 
@@ -169,9 +169,17 @@ void FChaosVDParticleDataComponentVisualizer::DrawVisualization(const UActorComp
 	}
 	else
 	{
-		SolverDataActor->VisitAllParticleData([this, PDI, View, &VisualizationContext, Component, SolverDataActor](const TSharedPtr<const FChaosVDParticleDataWrapper>& InParticleDataViewer)
+		int32 SelectedParticleID = INDEX_NONE;
+
+		FChaosVDSceneParticle* SelectedParticle = ParticleDataComponent->GetSelectedParticle();
+		if (TSharedPtr<const FChaosVDParticleDataWrapper> SelectedParticleData = SelectedParticle ? SelectedParticle->GetParticleData() : nullptr)
 		{
-			VisualizationContext.bIsSelectedData = InParticleDataViewer && SolverDataActor->IsParticleSelectedByID(InParticleDataViewer->ParticleIndex);
+			SelectedParticleID = SelectedParticleData->ParticleIndex;
+		}
+
+		ParticleDataComponent->VisitAllParticleData([this, PDI, View, &VisualizationContext, Component, SelectedParticleID](const TSharedPtr<const FChaosVDParticleDataWrapper>& InParticleDataViewer)
+		{
+			VisualizationContext.bIsSelectedData = InParticleDataViewer && InParticleDataViewer->ParticleIndex == SelectedParticleID;
 			DrawVisualizationForParticleData(Component, PDI, View, VisualizationContext, InParticleDataViewer);
 
 			// If we reach the debug draw limit for this frame, there is no need to continue processing particles
@@ -202,7 +210,12 @@ bool FChaosVDParticleDataComponentVisualizer::SelectVisualizedData(const HChaosV
 
 	if (TSharedPtr<const FChaosVDParticleDataWrapper> ParticleDataViewer = VisProxy.DataSelectionHandle ?  VisProxy.DataSelectionHandle->GetDataAsShared<const FChaosVDParticleDataWrapper>() : nullptr)
 	{
-		bHandled = SolverDataActor->SelectParticleByID(ParticleDataViewer->ParticleIndex);
+		using namespace Chaos::VD::TypedElementDataUtil;
+		if (TSharedPtr<FChaosVDSceneParticle> ParticleInstance = SolverDataActor->GetParticleInstance(ParticleDataViewer->ParticleIndex))
+		{
+			InCVDScene->SetSelected(AcquireTypedElementHandleForStruct(ParticleInstance.Get(), true));
+			bHandled = true;
+		}
 	}
 
 	return bHandled;
@@ -301,7 +314,7 @@ void FChaosVDParticleDataComponentVisualizer::DrawVisualizationForParticleData(c
 			{
 				if (const TSharedPtr<FChaosVDScene> ScenePtr = InVisualizationContext.CVDScene.Pin())
 				{
-					if (AChaosVDParticleActor* SiblingParticle = ScenePtr->GetParticleActor(InVisualizationContext.SolverID, ConnectivityEdge.SiblingParticleID))
+					if (TSharedPtr<FChaosVDSceneParticle> SiblingParticle = ScenePtr->GetParticleInstance(InVisualizationContext.SolverID, ConnectivityEdge.SiblingParticleID))
 					{
 						if (TSharedPtr<const FChaosVDParticleDataWrapper> SiblingParticleData = SiblingParticle->GetParticleData())
 						{

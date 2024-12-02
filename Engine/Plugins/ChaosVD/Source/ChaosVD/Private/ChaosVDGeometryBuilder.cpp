@@ -320,14 +320,15 @@ void FChaosVDGeometryBuilder::DeInitialize()
 	MeshComponentsWaitingForMaterial.Reset();
 	MeshComponentsWaitingForGeometry.Reset();
 	StaticMeshCacheMap.Reset();
+	SourceGeometryCache.Reset();
 
 	bInitialized = false;
 }
 
-void FChaosVDGeometryBuilder::CreateMeshesFromImplicitObject(const Chaos::FImplicitObject* InImplicitObject, AActor* Owner, TArray<TSharedPtr<FChaosVDExtractedGeometryDataHandle>>& OutMeshDataHandles,int32 AvailableShapeDataNum , const int32 DesiredLODCount, const Chaos::FRigidTransform3& InTransform, const int32 MeshIndex)
+void FChaosVDGeometryBuilder::CreateMeshesFromImplicitObject(const Chaos::FImplicitObject* InImplicitObject, TArray<TSharedPtr<FChaosVDExtractedGeometryDataHandle>>& OutMeshDataHandles,int32 AvailableShapeDataNum , const int32 DesiredLODCount, const Chaos::FRigidTransform3& InTransform, const int32 MeshIndex)
 {
 	// To start set the leaf and the root to the same ptr. If the object is an union, in the subsequent recursive call the leaf will be set correctly
-	CreateMeshesFromImplicit_Internal(InImplicitObject, InImplicitObject, Owner, OutMeshDataHandles, DesiredLODCount, InTransform, MeshIndex, AvailableShapeDataNum);
+	CreateMeshesFromImplicit_Internal(InImplicitObject, InImplicitObject, OutMeshDataHandles, DesiredLODCount, InTransform, MeshIndex, AvailableShapeDataNum);
 }
 
 void FChaosVDGeometryBuilder::AddReferencedObjects(FReferenceCollector& Collector)
@@ -338,8 +339,6 @@ void FChaosVDGeometryBuilder::AddReferencedObjects(FReferenceCollector& Collecto
 
 bool FChaosVDGeometryBuilder::DoesImplicitContainType(const Chaos::FImplicitObject* InImplicitObject, const Chaos::EImplicitObjectType ImplicitTypeToCheck)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(FChaosVDGeometryBuilder::DoesImplicitContainType);
-
 	using namespace Chaos;
 	
 	if (!InImplicitObject)
@@ -383,7 +382,7 @@ bool FChaosVDGeometryBuilder::HasNegativeScale(const Chaos::FRigidTransform3& In
 	return ScaleSignVector.X * ScaleSignVector.Y * ScaleSignVector.Z < 0;
 }
 
-void FChaosVDGeometryBuilder::CreateMeshesFromImplicit_Internal(const Chaos::FImplicitObject* InRootImplicitObject, const Chaos::FImplicitObject* InLeafImplicitObject, AActor* Owner, TArray<TSharedPtr<FChaosVDExtractedGeometryDataHandle>>& OutMeshDataHandles, const int32 DesiredLODCount, const Chaos::FRigidTransform3& InTransform, const int32 ParentShapeInstanceIndex, int32 AvailableShapeDataNum)
+void FChaosVDGeometryBuilder::CreateMeshesFromImplicit_Internal(const Chaos::FImplicitObject* InRootImplicitObject, const Chaos::FImplicitObject* InLeafImplicitObject, TArray<TSharedPtr<FChaosVDExtractedGeometryDataHandle>>& OutMeshDataHandles, const int32 DesiredLODCount, const Chaos::FRigidTransform3& InTransform, const int32 ParentShapeInstanceIndex, int32 AvailableShapeDataNum)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FChaosVDGeometryBuilder::CreateMeshesFromImplicit_Internal);
 
@@ -421,7 +420,7 @@ void FChaosVDGeometryBuilder::CreateMeshesFromImplicit_Internal(const Chaos::FIm
 					}
 				}
 
-				CreateMeshesFromImplicit_Internal(InRootImplicitObject, UnionImplicit.GetReference(), Owner, OutMeshDataHandles, DesiredLODCount, InTransform, CurrentShapeInstanceIndex, AvailableShapeDataNum);	
+				CreateMeshesFromImplicit_Internal(InRootImplicitObject, UnionImplicit.GetReference(), OutMeshDataHandles, DesiredLODCount, InTransform, CurrentShapeInstanceIndex, AvailableShapeDataNum);	
 			}
 		}
 
@@ -433,7 +432,7 @@ void FChaosVDGeometryBuilder::CreateMeshesFromImplicit_Internal(const Chaos::FIm
 		if (const TImplicitObjectTransformed<FReal, 3>* Transformed = InLeafImplicitObject->template GetObject<TImplicitObjectTransformed<FReal, 3>>())
 		{
 			// For transformed objects, the Instance index is the same so we pass it in without changing it
-			CreateMeshesFromImplicit_Internal(InRootImplicitObject, Transformed->GetTransformedObject(), Owner, OutMeshDataHandles, DesiredLODCount, Transformed->GetTransform(), ParentShapeInstanceIndex, AvailableShapeDataNum);
+			CreateMeshesFromImplicit_Internal(InRootImplicitObject, Transformed->GetTransformedObject(), OutMeshDataHandles, DesiredLODCount, Transformed->GetTransform(), ParentShapeInstanceIndex, AvailableShapeDataNum);
 		}
 		
 		return;
@@ -448,7 +447,6 @@ void FChaosVDGeometryBuilder::CreateMeshesFromImplicit_Internal(const Chaos::FIm
 		OutMeshDataHandles.Add(MeshDataHandle);
 	}
 }
-
 
 bool FChaosVDGeometryBuilder::HasGeometryInCache(uint32 GeometryKey)
 {
@@ -577,6 +575,47 @@ void FChaosVDGeometryBuilder::SetMeshComponentMaterial(IChaosVDGeometryComponent
 	{
 		AsMeshComponent->SetMaterial(0, Material);
 	}
+}
+
+void FChaosVDGeometryBuilder::HandleNewGeometryData(const Chaos::FConstImplicitObjectPtr& Geometry, const uint32 GeometryID)
+{
+	if (!Geometry)
+	{
+		return;
+	}
+
+	// We use implicit object hashes to tie them to generated static meshes.
+	// Calculating the hash each time we need to create a static mesh for it is too expensive
+	// So we do it here on load as this happens on the Trace Analysis thread.
+	// We intentionally do this with the inner objects as that is what we use to generate meshes
+
+	//TODO: At some point this will slow down too much the trace analysis thread, affecting live debugging and loading times
+	// If we reach that point we should implement a background tasks that primes the hash cache instead
+	
+	Geometry->VisitObjects([this](const Chaos::FImplicitObject* Implicit, const Chaos::FRigidTransform3& Transform, const int32 RootObjectIndex, const int32 ObjectIndex, const int32 LeafObjectIndex)
+	{
+		auto CacheImplicitObjectHashIfNeeded = [this](const Chaos::FImplicitObject* ImplicitObject)
+		{
+			if (!ImplicitObject)
+			{
+				return;
+			}
+
+			if (!SourceGeometryCache.HasGeometryInHashCache(ImplicitObject))
+			{
+				SourceGeometryCache.CacheImplicitObjectHash(ImplicitObject, ImplicitObject->GetTypeHash());
+			}
+		};
+
+		CacheImplicitObjectHashIfNeeded(Implicit);
+	
+		if (ImplicitObjectNeedsUnpacking(Implicit))
+		{
+			Chaos::FRigidTransform3 ExtractedTransform;
+			CacheImplicitObjectHashIfNeeded(UnpackImplicitObject(Implicit, ExtractedTransform));
+		}
+		return true;
+	});
 }
 
 void FChaosVDGeometryBuilder::DestroyMeshComponent(UMeshComponent* MeshComponent)
@@ -830,19 +869,17 @@ void FChaosVDGeometryBuilder::AdjustedTransformForImplicit(const Chaos::FImplici
 
 TSharedPtr<FChaosVDExtractedGeometryDataHandle> FChaosVDGeometryBuilder::ExtractGeometryDataForImplicit(const Chaos::FImplicitObject* InImplicitObject, const Chaos::FRigidTransform3& InTransform)
 {
-	const uint32 ImplicitObjectHash = InImplicitObject->GetTypeHash();
-
 	Chaos::FRigidTransform3 ExtractedTransform = InTransform;
 	const bool bNeedsUnpack = ImplicitObjectNeedsUnpacking(InImplicitObject);
 	if (const Chaos::FImplicitObject* ImplicitObjectToProcess = bNeedsUnpack ? UnpackImplicitObject(InImplicitObject, ExtractedTransform) : InImplicitObject)
 	{
 		TSharedPtr<FChaosVDExtractedGeometryDataHandle> MeshDataHandle = MakeShared<FChaosVDExtractedGeometryDataHandle>();
 
-		const uint32 GeometryKey = ImplicitObjectToProcess->GetTypeHash();		
+		const uint32 GeometryKey = SourceGeometryCache.GetAndCacheGeometryHash(ImplicitObjectToProcess);		
 		MeshDataHandle->SetGeometryKey(GeometryKey);
 
 		// For the Component data key, we need the hash of the implicit as it is (packed) because we will need to match it when looking for shape data
-		MeshDataHandle->SetDataComponentKey(bNeedsUnpack ? ImplicitObjectHash : GeometryKey);
+		MeshDataHandle->SetDataComponentKey(bNeedsUnpack ? SourceGeometryCache.GetAndCacheGeometryHash(InImplicitObject) : GeometryKey);
 
 		AdjustedTransformForImplicit(ImplicitObjectToProcess, ExtractedTransform);
 		MeshDataHandle->SetTransform(ExtractedTransform);

@@ -10,4 +10,6 @@ UCLASS()
 class CHAOSVD_API UChaosVDSolverJointConstraintDataComponent : public UChaosVDConstraintDataComponent
 {
 	GENERATED_BODY()
+
+	virtual void UpdateFromNewSolverStageData(const FChaosVDSolverFrameData& InSolverFrameData, const FChaosVDFrameStageData& InSolverFrameStageData) override;
 };

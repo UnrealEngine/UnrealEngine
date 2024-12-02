@@ -2,6 +2,7 @@
 
 #include "Components/ChaosVDSolverCollisionDataComponent.h"
 
+#include "ChaosVDRecording.h"
 #include "DataWrappers/ChaosVDCollisionDataWrappers.h"
 
 UChaosVDSolverCollisionDataComponent::UChaosVDSolverCollisionDataComponent()
@@ -32,6 +33,14 @@ void UChaosVDSolverCollisionDataComponent::UpdateCollisionData(const TArray<TSha
 			Chaos::VisualDebugger::Utils::AddDataDataToParticleIDMap<FChaosVDConstraintByParticleMap, FChaosVDConstraint*>(ConstraintsByParticleID0, &Constraint, Constraint.Particle0Index);
 			Chaos::VisualDebugger::Utils::AddDataDataToParticleIDMap<FChaosVDConstraintByParticleMap, FChaosVDConstraint*>(ConstraintsByParticleID1, &Constraint, Constraint.Particle1Index);
 		}
+	}
+}
+
+void UChaosVDSolverCollisionDataComponent::UpdateFromNewSolverStageData(const FChaosVDSolverFrameData& InSolverFrameData, const FChaosVDFrameStageData& InSolverFrameStageData)
+{
+	if (EnumHasAnyFlags(InSolverFrameStageData.StageFlags, EChaosVDSolverStageFlags::ExplicitStage))
+	{
+		UpdateCollisionData(InSolverFrameStageData.RecordedMidPhases);
 	}
 }
 

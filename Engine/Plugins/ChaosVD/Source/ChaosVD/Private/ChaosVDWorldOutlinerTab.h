@@ -37,4 +37,6 @@ private:
 	void CreateWorldOutlinerWidget();
 
 	TSharedPtr<ISceneOutliner> SceneOutlinerWidget;
+
+	FTSTicker::FDelegateHandle DeferredOutlinerUpdateHandle;
 };

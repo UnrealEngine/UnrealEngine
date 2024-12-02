@@ -7,106 +7,78 @@
 #include "ChaosVDScene.h"
 #include "ChaosVDSceneSelectionObserver.h"
 #include "SceneOutlinerGutter.h"
+#include "TedsOutlinerMode.h"
 #include "Containers/Map.h"
 #include "Templates/SharedPointer.h"
 
 class FChaosVDPlaybackController;
 class FChaosVDScene;
 
-/** Outliner Gutter used to override the behaviour of the visibility widget in the Scene outliner  */
-class FChaosVDSceneOutlinerGutter final : public FSceneOutlinerGutter
+/** Functor which can be used to get actors from a selection including component parents */
+struct FChaosVDParticleOutlinerSelector
 {
-public:
-	explicit FChaosVDSceneOutlinerGutter(ISceneOutliner& Outliner)
-		: FSceneOutlinerGutter(Outliner)
+	FChaosVDParticleOutlinerSelector()
 	{
 	}
 
-	virtual const TSharedRef<SWidget> ConstructRowWidget(FSceneOutlinerTreeItemRef TreeItem, const STableRow<FSceneOutlinerTreeItemPtr>& Row) override;
-	
-	FText GetVisibilityTooltip(TWeakPtr<ISceneOutlinerTreeItem> WeakTreeItem) const;
-
-	bool IsEnabled(TWeakPtr<ISceneOutlinerTreeItem> WeakTreeItem) const;
+	bool operator()(const TWeakPtr<ISceneOutlinerTreeItem>& Item, FChaosVDSceneParticle*& ParticlePtrOut) const;
 };
 
-/** Scene outliner Actor Tree Item used to override the behaviour of the visibility changes for CVD Actors in the Scene outliner  */
-class FChaosVDActorTreeItem final : public FActorTreeItem
+struct FChaosVDActorOutlinerSelector
 {
-public:
-	
-	FChaosVDActorTreeItem(AActor* InActor) : FActorTreeItem(InActor)
+	FChaosVDActorOutlinerSelector()
 	{
-		UpdateDisplayString();
 	}
 
-	FChaosVDActorTreeItem(const FSceneOutlinerTreeItemType& TypeIn, AActor* InActor)
-		: FActorTreeItem(TypeIn, InActor)
-	{
-		UpdateDisplayString();
-	}
-
-	virtual bool GetVisibility() const override;
-
-	virtual void OnVisibilityChanged(const bool bNewVisibility) override;
-
-	static const FSceneOutlinerTreeItemType Type;
-
-	virtual void UpdateDisplayString() override;
+	bool operator()(const TWeakPtr<ISceneOutlinerTreeItem>& Item, AActor*& ActorPtrOut) const;
 };
 
-/** Actor Hierarchy used to override the what Tree items will be used for actors in CVD's Scene outliner  */
-class FChaosVDOutlinerHierarchy final : public FActorHierarchy
-{
-public:
-
-	static TUniquePtr<FChaosVDOutlinerHierarchy> Create(ISceneOutlinerMode* Mode, const TWeakObjectPtr<UWorld>& World);
-
-protected:
-
-	FChaosVDOutlinerHierarchy(ISceneOutlinerMode* Mode, const TWeakObjectPtr<UWorld>& Worlds)
-	: FActorHierarchy(Mode, Worlds)
-	{
-	}
-	virtual FSceneOutlinerTreeItemPtr CreateItemForActor(AActor* InActor, bool bForce) const override;
-};
 
 /**
  * Scene outliner mode used to represent a CVD (Chaos Visual Debugger) world
  * It has a more limited view compared to the normal outliner, hiding features we don't support,
  * and it is integrated with the CVD local selection system
  */
-class FChaosVDWorldOutlinerMode : public FActorMode, public FChaosVDSceneSelectionObserver, public FTSTickerObjectBase
+class FChaosVDWorldOutlinerMode : public UE::Editor::Outliner::FTedsOutlinerMode, public FChaosVDSceneSelectionObserver
 {
 public:
 
-	FChaosVDWorldOutlinerMode(const FActorModeParams& InModeParams, TWeakPtr<FChaosVDScene> InScene, TWeakPtr<FChaosVDPlaybackController> InPlaybackController);
+	FChaosVDWorldOutlinerMode(const UE::Editor::Outliner::FTedsOutlinerParams& InModeParams, TWeakPtr<FChaosVDScene> InScene, TWeakPtr<FChaosVDPlaybackController> InPlaybackController);
 
 	virtual ~FChaosVDWorldOutlinerMode() override;
 
 	virtual void OnItemSelectionChanged(FSceneOutlinerTreeItemPtr Item, ESelectInfo::Type SelectionType, const FSceneOutlinerItemSelection& Selection) override;
 	virtual void OnItemDoubleClick(FSceneOutlinerTreeItemPtr Item) override;
-	void ProcessPendingHierarchyEvents();
-
 
 	virtual void CreateViewContent(FMenuBuilder& MenuBuilder) override
 	{
 		// Intentionally not implemented, as we don't support the built in menu to switch worlds
 	}
 
-	virtual bool ShouldShowFolders() const override { return true;}
-
-	virtual bool Tick(float DeltaTime) override;
-
-	virtual TUniquePtr<ISceneOutlinerHierarchy> CreateHierarchy() override;
+	virtual bool ShouldShowFolders() const override
+	{
+		return true;
+	}
 
 	virtual bool CanInteract(const ISceneOutlinerTreeItem& Item) const override;
 	virtual bool CanPopulate() const override;
 
-private:
 
-	void EnqueueAndCombineHierarchyEvent(const FSceneOutlinerTreeItemID& ItemID, const FSceneOutlinerHierarchyChangedData& EnventToProcess);
-	void HandleActorLabelChanged(AChaosVDParticleActor* ChangedActor);
-	void HandleActorActiveStateChanged(AChaosVDParticleActor* ChangedActor);
+	virtual ESelectionMode::Type GetSelectionMode() const override
+	{
+		return ESelectionMode::Single;
+	}
+	virtual bool CanSupportDragAndDrop() const override
+	{
+		return false;
+	}
+
+	virtual TSharedPtr<SWidget> CreateContextMenu() override
+	{
+		return SNullWidget::NullWidget;
+	}
+
+private:
 
 	virtual void HandlePostSelectionChange(const UTypedElementSelectionSet* ChangesSelectionSet) override;
 

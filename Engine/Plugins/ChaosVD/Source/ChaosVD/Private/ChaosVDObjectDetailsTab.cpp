@@ -3,22 +3,23 @@
 #include "ChaosVDObjectDetailsTab.h"
 
 #include "ChaosVDCollisionDataDetailsTab.h"
-#include "ChaosVDParticleActor.h"
 #include "ChaosVDScene.h"
 #include "ChaosVDStyle.h"
 #include "ChaosVDTabsIDs.h"
 #include "Editor.h"
+#include "Elements/Actor/ActorElementData.h"
 #include "Elements/Framework/TypedElementSelectionSet.h"
+#include "Elements/Framework/EngineElementsLibrary.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
+#include "TEDS/ChaosVDSelectionInterface.h"
+#include "TEDS/ChaosVDStructTypedElementData.h"
 #include "Templates/SharedPointer.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/SChaosVDCollisionDataInspector.h"
 #include "Widgets/SChaosVDDetailsView.h"
 #include "Widgets/SChaosVDMainTab.h"
-#include "Widgets/SToolTip.h"
-#include "Widgets/Text/STextBlock.h"
 
 #define LOCTEXT_NAMESPACE "ChaosVisualDebugger"
 
@@ -29,7 +30,6 @@ void FChaosVDObjectDetailsTab::AddUnsupportedStruct(const UStruct* Struct)
 
 TSharedRef<SDockTab> FChaosVDObjectDetailsTab::HandleTabSpawnRequest(const FSpawnTabArgs& Args)
 {
-
 	TSharedRef<SDockTab> DetailsPanelTab =
 	SNew(SDockTab)
 	.TabRole(ETabRole::MajorTab)
@@ -54,16 +54,7 @@ TSharedRef<SDockTab> FChaosVDObjectDetailsTab::HandleTabSpawnRequest(const FSpaw
 		{
 			DetailsPanelTab->SetContent
 			(
-				SNew(SVerticalBox)
-				+SVerticalBox::Slot()
-				[
-					SAssignNew(DetailsPanelView, SChaosVDDetailsView, MainTabPtr.ToSharedRef())
-				]
-				+SVerticalBox::Slot()
-				.AutoHeight()
-				[
-					GenerateShowCollisionDataButton().ToSharedRef()
-				]
+				SAssignNew(DetailsPanelView, SChaosVDDetailsView, MainTabPtr.ToSharedRef())
 			);
 
 			// If we closed the tab and opened it again with an object already selected, try to restore the selected object view
@@ -76,7 +67,6 @@ TSharedRef<SDockTab> FChaosVDObjectDetailsTab::HandleTabSpawnRequest(const FSpaw
 		{
 			DetailsPanelTab->SetContent(GenerateErrorWidget());
 		}
-
 	}
 	else
 	{
@@ -128,8 +118,29 @@ void FChaosVDObjectDetailsTab::HandleActorsSelection(TArrayView<AActor*> Selecte
 void FChaosVDObjectDetailsTab::HandlePostSelectionChange(const UTypedElementSelectionSet* ChangedSelectionSet)
 {
 	TArray<AActor*> SelectedActors = ChangedSelectionSet->GetSelectedObjects<AActor>();
+	if (SelectedActors.Num() > 0)
+	{
+		HandleActorsSelection(SelectedActors);
+		return;
+	}
 
-	HandleActorsSelection(SelectedActors);
+	constexpr int32 MaxElements = 1;
+	TArray<FTypedElementHandle, TInlineAllocator<MaxElements>> SelectedParticlesHandles;
+	ChangedSelectionSet->GetSelectedElementHandles(SelectedParticlesHandles, UChaosVDSelectionInterface::StaticClass());
+
+	if (SelectedParticlesHandles.Num() > 0)
+	{
+		// We don't support multi selection yet
+		ensure(SelectedParticlesHandles.Num() == MaxElements);
+
+		using namespace Chaos::VD::TypedElementDataUtil;
+	
+		DetailsPanelView->SetSelectedStruct(GetStructOnScopeDataFromTypedElementHandle(SelectedParticlesHandles[0]));
+		return;
+	}
+
+	DetailsPanelView->SetSelectedObject(nullptr);
+	DetailsPanelView->SetSelectedStruct(nullptr);
 }
 
 void FChaosVDObjectDetailsTab::HandleSolverDataSelectionChange(const TSharedPtr<FChaosVDSolverDataSelectionHandle>& SelectionHandle)
@@ -149,92 +160,6 @@ void FChaosVDObjectDetailsTab::HandleSolverDataSelectionChange(const TSharedPtr<
 bool FChaosVDObjectDetailsTab::IsSupportedStruct(const TWeakObjectPtr<const UStruct>& InWeakStructPtr)
 {
 	return !UnsupportedStructs.Contains(InWeakStructPtr);
-}
-
-EVisibility FChaosVDObjectDetailsTab::GetCollisionDataButtonVisibility() const
-{
-	EVisibility DesiredVisibility = EVisibility::Collapsed;
-	if (CurrentSelectedObject.IsValid())
-	{
-		if (Cast<IChaosVDCollisionDataProviderInterface>(CurrentSelectedObject))
-		{
-			DesiredVisibility = EVisibility::Visible;
-		}
-	}
-	return DesiredVisibility;
-}
-
-bool FChaosVDObjectDetailsTab::GetCollisionDataButtonEnabled() const
-{
-	if (IChaosVDCollisionDataProviderInterface* CollisionDataProvider = Cast<IChaosVDCollisionDataProviderInterface>(CurrentSelectedObject.Get()))
-	{
-		return CollisionDataProvider->HasCollisionData();
-	}
-
-	return false;
-}
-
-TSharedPtr<SWidget> FChaosVDObjectDetailsTab::GenerateShowCollisionDataButton()
-{
-	TSharedPtr<SWidget> ShowCollisionButton = SNew(SHorizontalBox)
-	.Visibility_Raw(this, &FChaosVDObjectDetailsTab::GetCollisionDataButtonVisibility)
-	+SHorizontalBox::Slot()
-	.VAlign(VAlign_Center)
-	.HAlign(HAlign_Center)
-	.Padding(12.0f, 7.0f, 12.0f, 7.0f)
-	.FillWidth(1.0f)
-	[
-		SNew(SButton)
-		.ToolTip(SNew(SToolTip).Text(LOCTEXT("OpenCollisionDataDesc", "Click here to open the collision data for this particle on the collision data inspector.")))
-		.IsEnabled_Raw(this, &FChaosVDObjectDetailsTab::GetCollisionDataButtonEnabled)
-		.ContentPadding(FMargin(0, 5.f, 0, 4.f))
-		.OnClicked_Raw(this, &FChaosVDObjectDetailsTab::ShowCollisionDataForSelectedObject)
-		.Content()
-		[
-			SNew(SHorizontalBox)
-			+SHorizontalBox::Slot()
-			.Padding(FMargin(3, 0, 0, 0))
-			.VAlign(VAlign_Center)
-			.AutoWidth()
-			[
-				SNew(STextBlock)
-				.TextStyle(FAppStyle::Get(), "SmallButtonText")
-				.Text(LOCTEXT("ShowCollisionDataOnInspector","Show Collison Data in Inspector"))
-			]
-		]
-	];
-
-	return ShowCollisionButton;
-}
-
-FReply FChaosVDObjectDetailsTab::ShowCollisionDataForSelectedObject()
-{
-	IChaosVDCollisionDataProviderInterface* CollisionDataProvider = Cast<IChaosVDCollisionDataProviderInterface>(CurrentSelectedObject.Get());
-	if (!CollisionDataProvider)
-	{
-		return FReply::Handled();
-	}
-	
-	TSharedPtr<SChaosVDMainTab> OwningTabPtr = OwningTabWidget.Pin();
-	if (!OwningTabPtr.IsValid())
-	{
-		return FReply::Handled();
-	}
-
-	if (const TSharedPtr<FChaosVDCollisionDataDetailsTab> CollisionDataTab = OwningTabPtr->GetTabSpawnerInstance<FChaosVDCollisionDataDetailsTab>(FChaosVDTabID::CollisionDataDetails).Pin())
-	{
-		if (const TSharedPtr<FTabManager> TabManager = OwningTabPtr->GetTabManager())
-		{
-			TabManager->TryInvokeTab(FChaosVDTabID::CollisionDataDetails);
-
-			if (const TSharedPtr<SChaosVDCollisionDataInspector> CollisionInspector = CollisionDataTab->GetCollisionInspectorInstance().Pin())
-			{
-				CollisionInspector->SetCollisionDataProviderObjectToInspect(CollisionDataProvider);
-			}
-		}
-	}
-	
-	return FReply::Handled();
 }
 
 #undef LOCTEXT_NAMESPACE

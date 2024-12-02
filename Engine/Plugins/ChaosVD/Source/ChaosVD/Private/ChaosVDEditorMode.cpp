@@ -2,7 +2,7 @@
 
 #include "ChaosVDEditorMode.h"
 
-#include "ChaosVDParticleActor.h"
+#include "Actors/ChaosVDSolverInfoActor.h"
 #include "EditorModeManager.h"
 #include "EditorViewportClient.h"
 #include "Elements/Actor/ActorElementEditorViewportInteractionCustomization.h"
@@ -32,7 +32,6 @@ AActor* FChaosVDEdModeWidgetHelper::GetCurrentSelectedActor() const
 	if (USelection* CurrentSelection = Owner->GetSelectedActors())
 	{
 		ensureMsgf(CurrentSelection->Num() < 2, TEXT("CVD does not support multi selection yet"));
-
 		return CurrentSelection->GetTop<AActor>();
 	}
 
@@ -75,8 +74,8 @@ bool FChaosVDEdModeWidgetHelper::UsesTransformWidget() const
 {
 	if (const AActor* SelectedActor = GetCurrentSelectedActor())
 	{
-		// Particle Actors cannot be moved
-		return !SelectedActor->IsA(AChaosVDParticleActor::StaticClass());
+		// CVD Data Actors cannot be moved
+		return !SelectedActor->IsA(AChaosVDSolverInfoActor::StaticClass());
 	}
 
 	return false;

@@ -9,8 +9,18 @@
 #include "Modules/ModuleManager.h"
 #include "SceneOutlinerModule.h"
 #include "SceneOutlinerPublicTypes.h"
+#include "TedsOutlinerImpl.h"
+#include "TedsOutlinerItem.h"
+#include "Compatibility/SceneOutlinerTedsBridge.h"
+
+#include "Elements/Columns/TypedElementCompatibilityColumns.h"
+#include "Elements/Columns/TypedElementLabelColumns.h"
+#include "Elements/Columns/TypedElementVisibilityColumns.h"
+#include "Elements/Common/EditorDataStorageFeatures.h"
+#include "Elements/Framework/TypedElementRegistry.h"
+#include "TEDS/ChaosVDParentDataStorageFactory.h"
 #include "Widgets/Docking/SDockTab.h"
-#include "Engine/World.h"
+#include "TEDS/ChaosVDParticleEditorDataFactory.h"
 #include "Widgets/SChaosVDMainTab.h"
 
 #define LOCTEXT_NAMESPACE "ChaosVisualDebugger"
@@ -23,33 +33,107 @@ void FChaosVDWorldOutlinerTab::CreateWorldOutlinerWidget()
 		PlaybackController = MainTabPtr->GetChaosVDEngineInstance()->GetPlaybackController();
 	}
 
-	FSceneOutlinerInitializationOptions InitOptions;
-	InitOptions.bShowTransient = true;
+	using namespace UE::Editor::DataStorage::Queries;
+	using namespace UE::Editor::Outliner;
 
-	InitOptions.OutlinerIdentifier = TEXT("ChaosVDOutliner");
+	FQueryDescription OutlinerQueryDescription =
+		Select()
+			.ReadOnly<FTypedElementLabelColumn>()
+		.Where()
+			.Any<FChaosVDObjectDataTag, FTypedElementActorTag>()
+			.All<FTypedElementFromCVDWorldTag>()
+		.Compile();
+
+	FSceneOutlinerInitializationOptions InitOptions;
+	InitOptions.bShowHeaderRow = true;
 	InitOptions.FilterBarOptions.bHasFilterBar = true;
 	InitOptions.FilterBarOptions.bUseSharedSettings = false;
+	InitOptions.bShowTransient = true;
+	InitOptions.OutlinerIdentifier = "CVDTEDSOutliner";
 
-	InitOptions.UseDefaultColumns();
-	InitOptions.ColumnMap.Add(FSceneOutlinerBuiltInColumnTypes::Gutter(), FSceneOutlinerColumnInfo(ESceneOutlinerColumnVisibility::Visible, 0, FCreateSceneOutlinerColumn(), true, TOptional<float>(), FSceneOutlinerBuiltInColumnTypes::Gutter_Localized()));
-	InitOptions.ColumnMap.Add(FSceneOutlinerBuiltInColumnTypes::ActorInfo(), FSceneOutlinerColumnInfo(ESceneOutlinerColumnVisibility::Visible, 20, FCreateSceneOutlinerColumn(), true, TOptional<float>(), FSceneOutlinerBuiltInColumnTypes::ActorInfo_Localized()));
-	InitOptions.ColumnMap.Add(FChaosVDSceneOutlinerGutter::GetID(), FSceneOutlinerColumnInfo(ESceneOutlinerColumnVisibility::Visible, 0, FCreateSceneOutlinerColumn::CreateLambda([](ISceneOutliner& InSceneOutliner) { return MakeShareable(new FChaosVDSceneOutlinerGutter(InSceneOutliner)); })));
-		
-	FCreateSceneOutlinerMode ModeFactory = FCreateSceneOutlinerMode::CreateLambda([this, PlaybackController](SSceneOutliner* Outliner)
+	FTedsOutlinerParams Params(nullptr);
+	Params.QueryDescription = OutlinerQueryDescription;
+	Params.bUseDefaultTedsFilters = false;
+	Params.bShowRowHandleColumn = false;
+
+	const FTedsOutlinerHierarchyData::FGetParentRowHandle RowHandleGetter = FTedsOutlinerHierarchyData::FGetParentRowHandle::CreateLambda([](void* InColumnData)
 	{
-		FActorModeParams ModeParams(Outliner);
-		ModeParams.SpecifiedWorldToDisplay = GetChaosVDWorld();
-		ModeParams.bHideEmptyFolders = true;
-		ModeParams.bCanInteractWithSelectableActorsOnly = false;
+		if(const FTableRowParentColumn* ParentColumn = static_cast<FTableRowParentColumn *>(InColumnData))
+		{
+			return ParentColumn->Parent;
+		}
+
+		return InvalidRowHandle;
+	});
+
+	const FTedsOutlinerHierarchyData::FGetChildrenRowsHandles ChildrenRowHandlesGetter = FTedsOutlinerHierarchyData::FGetChildrenRowsHandles::CreateLambda([](void* InColumnData)
+	{
+		if (FChaosVDTableRowParentColumn* ParentColumn = static_cast<FChaosVDTableRowParentColumn *>(InColumnData))
+		{
+			ParentColumn->Children.Reset(ParentColumn->ChildrenSet.Num());
+			for (RowHandle Handle : ParentColumn->ChildrenSet)
+			{
+				ParentColumn->Children.Emplace(Handle);
+			}
+			return TArrayView<RowHandle>(ParentColumn->Children);
+		}
+
+		return TArrayView<RowHandle>();
+	});
+
+	const FTedsOutlinerHierarchyData::FSetParentRowHandle RowHandleSetter = FTedsOutlinerHierarchyData::FSetParentRowHandle::CreateLambda([](void* InColumnData,
+		RowHandle InRowHandle)
+		{
+			if (FChaosVDTableRowParentColumn* ParentColumn = static_cast<FChaosVDTableRowParentColumn*>(InColumnData))
+			{
+				ParentColumn->ParentObject = InRowHandle;
+			}
+		});
+		
+	Params.HierarchyData = FTedsOutlinerHierarchyData(FChaosVDTableRowParentColumn::StaticStruct(), RowHandleGetter, RowHandleSetter, ChildrenRowHandlesGetter);
+
+	Params.SelectionSetOverride = FName("CVDSelection");
+
+	InitOptions.ModeFactory = FCreateSceneOutlinerMode::CreateLambda([this, PlaybackController, &Params, &InitOptions](SSceneOutliner* Outliner)
+	{
+		Params.SceneOutliner = Outliner;
 
 		// The mode is deleted by the Outliner when it is destroyed 
-		return new FChaosVDWorldOutlinerMode(ModeParams, GetChaosVDScene(), PlaybackController);
+		return new FChaosVDWorldOutlinerMode(Params, GetChaosVDScene(), PlaybackController);
 	});
-	InitOptions.ModeFactory = ModeFactory;
-	
-	const FSceneOutlinerModule& SceneOutlinerModule = FModuleManager::Get().LoadModuleChecked<FSceneOutlinerModule>("SceneOutliner");
 
-	SceneOutlinerWidget = SceneOutlinerModule.CreateSceneOutliner(InitOptions);
+	InitOptions.ColumnMap.Add(FSceneOutlinerBuiltInColumnTypes::Label(), FSceneOutlinerColumnInfo(ESceneOutlinerColumnVisibility::Visible, 10));
+	
+	TSharedRef<ISceneOutliner> TedsOutliner = SNew(SSceneOutliner, InitOptions);
+
+	using namespace UE::Editor::DataStorage;
+	IEditorDataStorageProvider* Storage = GetMutableDataStorageFeature<IEditorDataStorageProvider>(StorageFeatureName);
+
+	static QueryHandle ColumnQuery = Storage->RegisterQuery(
+	Select()
+		.ReadOnly<FVisibleInEditorColumn>()
+	.Compile());
+
+	FSceneOutlinerTedsQueryBinder::GetInstance().RegisterTreeItemIDDealiaser(TedsOutliner, FTreeItemIDDealiaser::CreateLambda([](RowHandle RowHandle)
+	{
+		return FSceneOutlinerTreeItemID(RowHandle);
+	}));
+
+	FSceneOutlinerTedsQueryBinder::GetInstance().AssignQuery(ColumnQuery, TedsOutliner, Params.CellWidgetPurposes);
+	
+	SceneOutlinerWidget = TedsOutliner;
+
+	// TODO: There is an issue where the actors created with CVD's world, do not appear until the outliner does a new query (by searching something for example)
+	// It seems to be a timing issue with TEDS. For now, lest just hack it by rebuilding the outliner in next tick. There should only be ~5 actors.
+	DeferredOutlinerUpdateHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([WeakOutliner = SceneOutlinerWidget.ToWeakPtr()](float DeltaTime)
+	{
+		if (TSharedPtr<ISceneOutliner> OutlinerPtr = WeakOutliner.Pin())
+		{
+			OutlinerPtr->FullRefresh();
+		}
+
+		return false;
+	}));
 }
 
 TSharedRef<SDockTab> FChaosVDWorldOutlinerTab::HandleTabSpawnRequest(const FSpawnTabArgs& Args)
@@ -76,6 +160,9 @@ TSharedRef<SDockTab> FChaosVDWorldOutlinerTab::HandleTabSpawnRequest(const FSpaw
 
 void FChaosVDWorldOutlinerTab::HandleTabClosed(TSharedRef<SDockTab> InTabClosed)
 {
+	FTSTicker::GetCoreTicker().RemoveTicker(DeferredOutlinerUpdateHandle);
+	DeferredOutlinerUpdateHandle = FTSTicker::FDelegateHandle();
+
 	FChaosVDTabSpawnerBase::HandleTabClosed(InTabClosed);
 
 	SceneOutlinerWidget.Reset();

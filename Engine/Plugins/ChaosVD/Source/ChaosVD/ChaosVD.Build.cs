@@ -9,7 +9,7 @@ public class ChaosVD : ModuleRules
 		PublicDependencyModuleNames.AddRange(
 			new string[]
 			{
-				"Core",
+				"Core"
 			});
 
 		PrivateDependencyModuleNames.AddRange(
@@ -19,7 +19,7 @@ public class ChaosVD : ModuleRules
 				"CoreUObject",
 				"Engine",
 				"RenderCore",
-				"ChaosVDRuntime", 
+				"ChaosVDRuntime",
 				"TraceServices",
 				"ChaosVDData",
 				"DesktopPlatform",
@@ -49,7 +49,8 @@ public class ChaosVD : ModuleRules
 				"SubobjectDataInterface",
 				"PropertyEditor",
 				"CommonMenuExtensions", 
-				"EditorWidgets"
+				"EditorWidgets", 
+				"TedsOutliner",
 			}
 			);
 

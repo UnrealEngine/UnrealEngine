@@ -254,12 +254,12 @@ void FChaosVDJointConstraintsDataComponentVisualizer::DrawJointConstraint(const 
 	TSharedPtr<const FChaosVDParticleDataWrapper> ParticleData0 = nullptr;
 	TSharedPtr<const FChaosVDParticleDataWrapper> ParticleData1 = nullptr;
 
-	if (AChaosVDParticleActor* Particle0 = VisualizationContext.SolverInfoActor->GetParticleActor(InJointConstraintData.ParticleParIndexes[0]))
+	if (TSharedPtr<FChaosVDSceneParticle> Particle0 = VisualizationContext.SolverInfoActor->GetParticleInstance(InJointConstraintData.ParticleParIndexes[0]))
 	{
 		ParticleData0 = Particle0->GetParticleData();
 	}
 
-	if (AChaosVDParticleActor* Particle1 = VisualizationContext.SolverInfoActor->GetParticleActor(InJointConstraintData.ParticleParIndexes[1]))
+	if (TSharedPtr<FChaosVDSceneParticle> Particle1 = VisualizationContext.SolverInfoActor->GetParticleInstance(InJointConstraintData.ParticleParIndexes[1]))
 	{
 		ParticleData1 = Particle1->GetParticleData();
 	}

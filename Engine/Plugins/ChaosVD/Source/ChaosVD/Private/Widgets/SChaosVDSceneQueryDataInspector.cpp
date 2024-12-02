@@ -3,7 +3,6 @@
 #include "Widgets/SChaosVDSceneQueryDataInspector.h"
 
 #include "ChaosVDModule.h"
-#include "ChaosVDParticleActor.h"
 #include "ChaosVDScene.h"
 #include "EditorModeManager.h"
 #include "EditorViewportClient.h"
@@ -440,19 +439,19 @@ FReply SChaosVDSceneQueryDataInspector::SelectParticleForCurrentQueryData() cons
 		return FReply::Handled();
 	}
 
-	if (AChaosVDParticleActor* ParticleActor = ScenePtr->GetParticleActor(QueryDataBeingInspected->WorldSolverID, QueryDataBeingInspected->SQVisitData[QueryDataBeingInspected->CurrentVisitIndex].ParticleIndex))
+	if (TSharedPtr<FChaosVDSceneParticle> ParticleActor = ScenePtr->GetParticleInstance(QueryDataBeingInspected->WorldSolverID, QueryDataBeingInspected->SQVisitData[QueryDataBeingInspected->CurrentVisitIndex].ParticleIndex))
 	{
 		const int32 ShapeInstanceIndexToSelect = QueryDataBeingInspected->SQVisitData[QueryDataBeingInspected->CurrentVisitIndex].ShapeIndex;
 
 		// TODO : This will not work properly when the visited shape was a Union within a union
 		// CVD currently doesn't support multi selection, so we can't easily select all mesh instances that represent a union within a union
 		// We need to revisit this when multi selection support is added. Jira for tracking UE-212733
-		const TConstArrayView<TSharedPtr<FChaosVDMeshDataInstanceHandle>> AvailableMeshInstances = ParticleActor->GetMeshInstances();
-		for (const TSharedPtr<FChaosVDMeshDataInstanceHandle>& MeshInstance : AvailableMeshInstances)
+		const TConstArrayView<TSharedRef<FChaosVDMeshDataInstanceHandle>> AvailableMeshInstances = ParticleActor->GetMeshInstances();
+		for (const TSharedRef<FChaosVDMeshDataInstanceHandle>& MeshInstance : AvailableMeshInstances)
 		{
 			if (MeshInstance->GetState().ImplicitObjectInfo.ShapeInstanceIndex == ShapeInstanceIndexToSelect)
 			{
-				Chaos::VisualDebugger::SelectParticleWithGeometryInstance(ScenePtr.ToSharedRef(), ParticleActor, MeshInstance);
+				Chaos::VisualDebugger::SelectParticleWithGeometryInstance(ScenePtr.ToSharedRef(), ParticleActor.Get(), MeshInstance);
 				break;
 			}
 		}
@@ -564,12 +563,12 @@ void SChaosVDSceneQueryDataInspector::HandleSubQueryNameSelected(TSharedPtr<FNam
 
 void SChaosVDSceneQueryDataInspector::ClearInspector()
 {
-	if (SceneQueryDataDetailsView)
+	if (SceneQueryDataDetailsView && SceneQueryDataDetailsView->GetStructureProvider())
 	{
 		SceneQueryDataDetailsView->SetStructureData(nullptr);
 	}
 
-	if (SceneQueryHitDataDetailsView)
+	if (SceneQueryHitDataDetailsView && SceneQueryHitDataDetailsView->GetStructureProvider())
 	{
 		SceneQueryHitDataDetailsView->SetStructureData(nullptr);
 	}

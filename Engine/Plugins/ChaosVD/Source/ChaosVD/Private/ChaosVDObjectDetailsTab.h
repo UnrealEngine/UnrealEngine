@@ -43,13 +43,6 @@ protected:
 
 	bool IsSupportedStruct(const TWeakObjectPtr<const UStruct>& InWeakStructPtr);
 
-	EVisibility GetCollisionDataButtonVisibility() const;
-	bool GetCollisionDataButtonEnabled() const;
-
-	TSharedPtr<SWidget> GenerateShowCollisionDataButton();
-
-	FReply ShowCollisionDataForSelectedObject();
-
 	FDelegateHandle SelectionDelegateHandle;
 	TSharedPtr<SChaosVDDetailsView> DetailsPanelView;
 	TWeakObjectPtr<UObject> CurrentSelectedObject = nullptr;

@@ -2,7 +2,6 @@
 
 #include "Widgets/SChaosVDDetailsView.h"
 
-#include "ChaosVDParticleActor.h"
 #include "PropertyEditorModule.h"
 #include "Widgets/SChaosVDMainTab.h"
 

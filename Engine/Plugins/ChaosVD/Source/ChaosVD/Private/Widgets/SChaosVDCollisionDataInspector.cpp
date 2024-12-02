@@ -2,7 +2,7 @@
 
 #include "Widgets/SChaosVDCollisionDataInspector.h"
 
-#include "ChaosVDParticleActor.h"
+
 #include "ChaosVDScene.h"
 #include "IStructureDetailsView.h"
 #include "Modules/ModuleManager.h"
@@ -16,11 +16,11 @@
 
 #define LOCTEXT_NAMESPACE "ChaosVisualDebugger"
 
-void SChaosVDCollisionDataInspector::SetCollisionDataProviderObjectToInspect(IChaosVDCollisionDataProviderInterface* CollisionDataProvider)
+void SChaosVDCollisionDataInspector::SetCollisionDataListToInspect(TConstArrayView<TSharedPtr<FChaosVDParticlePairMidPhase>> CollisionDataList)
 {
 	ClearInspector();
 
-	if (CollisionDataProvider == nullptr)
+	if (CollisionDataList.IsEmpty())
 	{
 		return;
 	}
@@ -39,9 +39,8 @@ void SChaosVDCollisionDataInspector::SetCollisionDataProviderObjectToInspect(ICh
 	}
 
 	TArray<TSharedPtr<FName>> NewCollisionDataEntriesNameList;
-	TConstArrayView<TSharedPtr<FChaosVDParticlePairMidPhase>> FoundCollisionData = CollisionDataProvider->GetCollisionData();
 
-	for (const TSharedPtr<FChaosVDParticlePairMidPhase>& CollisionData : FoundCollisionData)
+	for (const TSharedPtr<FChaosVDParticlePairMidPhase>& CollisionData : CollisionDataList)
 	{
 		TSharedPtr<FChaosVDSolverDataSelectionHandle> SelectionHandle = SolverDataSelectionObject->MakeSelectionHandle(CollisionData);
 		if (TSharedPtr<FName> CollisionDataEntryName = GenerateNameForCollisionDataItem(SelectionHandle))
@@ -110,8 +109,11 @@ void SChaosVDCollisionDataInspector::ClearInspector()
 	CurrentSelectedName = nullptr;
 
 	bIsUpToDate = true;
-	
-	SecondaryCollisionDataDetailsPanel->SetStructureData(nullptr);
+
+	if (SecondaryCollisionDataDetailsPanel->GetStructureProvider())
+	{
+		SecondaryCollisionDataDetailsPanel->SetStructureData(nullptr);
+	}
 
 	SChaosVDConstraintDataInspector::ClearInspector();
 }
@@ -151,7 +153,7 @@ FText SChaosVDCollisionDataInspector::GetParticleName(EChaosVDParticlePairIndex 
 
 	if (const TSharedPtr<FChaosVDScene> ScenePtr = SceneWeakPtr.Pin())
 	{
-		if (AChaosVDParticleActor* ParticleActor = ScenePtr->GetParticleActor(OutSolverID, OutParticleID))
+		if (TSharedPtr<FChaosVDSceneParticle> ParticleActor = ScenePtr->GetParticleInstance(OutSolverID, OutParticleID))
 		{
 			if (TSharedPtr<const FChaosVDParticleDataWrapper> ParticleData = ParticleActor->GetParticleData())
 			{

@@ -40,6 +40,18 @@ void AChaosVDDataContainerBaseActor::UpdateFromNewSolverFrameData(const FChaosVD
 	}
 }
 
+void AChaosVDDataContainerBaseActor::UpdateFromNewSolverStageData(const FChaosVDSolverFrameData& InSolverFrameData, const FChaosVDFrameStageData& InSolverFrameStageData)
+{
+	TInlineComponentArray<UChaosVDSolverDataComponent*> SolverDataComponents(this);
+	for (UChaosVDSolverDataComponent* Component : SolverDataComponents)
+	{
+		if (Component)
+		{
+			Component->UpdateFromNewSolverStageData(InSolverFrameData, InSolverFrameStageData);
+		}
+	}
+}
+
 void AChaosVDDataContainerBaseActor::Destroyed()
 {
 	TInlineComponentArray<UChaosVDSolverDataComponent*> SolverDataComponents(this);
@@ -66,6 +78,20 @@ void AChaosVDDataContainerBaseActor::PostActorCreated()
 	});
 
 	FChaosVDExtensionsManager::Get().OnExtensionRegistered().AddUObject(this, &AChaosVDDataContainerBaseActor::HandlePostInitializationExtensionRegistered);
+}
+
+void AChaosVDDataContainerBaseActor::SetIsTemporarilyHiddenInEditor(bool bIsHidden)
+{
+	TInlineComponentArray<UChaosVDSolverDataComponent*> SolverDataComponents(this);
+	for (UChaosVDSolverDataComponent* Component : SolverDataComponents)
+	{
+		if (Component)
+		{
+			Component->SetVisibility(!bIsHidden);
+		}
+	}
+
+	Super::SetIsTemporarilyHiddenInEditor(bIsHidden);
 }
 
 void AChaosVDDataContainerBaseActor::HandlePostInitializationExtensionRegistered(const TSharedRef<FChaosVDExtension>& NewExtension)
@@ -95,6 +121,18 @@ void AChaosVDDataContainerBaseActor::SetSolverID(int32 InSolverID)
 		if (Component)
 		{
 			Component->SetSolverID(InSolverID);
+		}
+	}
+}
+
+void AChaosVDDataContainerBaseActor::UpdateVisibility(bool bIsVisible)
+{
+	TInlineComponentArray<UChaosVDSolverDataComponent*> SolverDataComponents(this);
+	for (UChaosVDSolverDataComponent* Component : SolverDataComponents)
+	{
+		if (Component)
+		{
+			Component->SetVisibility(bIsVisible);
 		}
 	}
 }

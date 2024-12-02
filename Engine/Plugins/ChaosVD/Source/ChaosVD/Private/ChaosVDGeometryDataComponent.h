@@ -16,6 +16,9 @@
 
 #include "ChaosVDGeometryDataComponent.generated.h"
 
+class UChaosVDParticleVisualizationSettings;
+class UChaosVDParticleVisualizationColorSettings;
+struct FChaosVDSceneParticle;
 class FChaosVDGeometryBuilder;
 class FChaosVDScene;
 class IChaosVDGeometryComponent;
@@ -131,7 +134,7 @@ struct FChaosVDMeshDataInstanceState
 class FChaosVDMeshDataInstanceHandle : public TSharedFromThis<FChaosVDMeshDataInstanceHandle>
 {
 public:
-	explicit FChaosVDMeshDataInstanceHandle(int32 InInstanceIndex, UMeshComponent* InMeshComponent, int32 InParticleID, int32 InSolverID);
+	explicit FChaosVDMeshDataInstanceHandle(int32 InInstanceIndex, UMeshComponent* InMeshComponent, int32 InParticleID, int32 InSolverID, const TSharedRef<FChaosVDExtractedGeometryDataHandle>& InSourceGeometryHandle);
 
 	/** Returns the Particle ID of the particle owning this mesh instance */
 	int32 GetOwningParticleID() const { return InstanceState.OwningParticleID; }
@@ -147,11 +150,8 @@ public:
 	/** Returns the world transform of the mesh instance this handle represents */
 	const FTransform& GetWorldTransform() const { return InstanceState.CurrentWorldTransform; }
 
-	/** Sets the Geometry Handle used to create the mesh instance this handle represents */
-	void SetGeometryHandle(const TSharedPtr<FChaosVDExtractedGeometryDataHandle>& InHandle);
-
 	/** Returns the geometry handle used to create the mesh instance this handle represents */
-	const TSharedPtr<FChaosVDExtractedGeometryDataHandle>& GetGeometryHandle() const { return ExtractedGeometryHandle; }
+	const TSharedRef<FChaosVDExtractedGeometryDataHandle>& GetGeometryHandle() const { return ExtractedGeometryHandle; }
 
 	/** Applies to the provided color to the mesh instance this handle represents */
 	void SetInstanceColor(const FLinearColor& NewColor);
@@ -195,13 +195,6 @@ public:
 
 	FChaosVDMeshDataInstanceState& GetState() { return InstanceState; }
 
-	friend uint32 GetTypeHash(const FChaosVDMeshDataInstanceHandle& Handle)
-	{
-		const uint32 GeometryHandleHash = Handle.ExtractedGeometryHandle ? GetTypeHash(Handle.ExtractedGeometryHandle->GetGeometryKey()) : 0;
-		const uint32 MeshComponentHandleHash = HashCombine(HashCombine(Handle.GetOwningParticleID(), Handle.GetMeshInstanceIndex()), static_cast<uint32>(Handle.GetMeshComponentType()));
-		return HashCombine(GeometryHandleHash, MeshComponentHandleHash);
-	}
-
 	/** Used only for debugging purposes - It will be set to true if we received new Shape Instance data but the Shape Index for the implicit object we represent is not valid */
 	bool bFailedToUpdateShapeInstanceData = false; 
 
@@ -215,7 +208,7 @@ private:
 
 	FChaosVDMeshDataInstanceState InstanceState;
 
-	TSharedPtr<FChaosVDExtractedGeometryDataHandle> ExtractedGeometryHandle;
+	TSharedRef<FChaosVDExtractedGeometryDataHandle> ExtractedGeometryHandle;
 
 	TWeakPtr<FChaosVDGeometryBuilder> GeometryBuilderInstance = nullptr;
 
@@ -266,7 +259,7 @@ public:
 	 * @param SolverID Solver ID of the particle owning this geometry
 	 * @return CVD Mesh instance handle that provides access to this component and specific instance, allowing manipulation of it
 	 */
-	virtual TSharedPtr<FChaosVDMeshDataInstanceHandle> AddMeshInstance(const FTransform InstanceTransform, bool bIsWorldSpace, const TSharedPtr<FChaosVDExtractedGeometryDataHandle>& InGeometryHandle, int32 ParticleID, int32 SolverID) PURE_VIRTUAL(IChaosVDGeometryDataComponent::AddMeshInstance, return nullptr;);
+	virtual TSharedPtr<FChaosVDMeshDataInstanceHandle> AddMeshInstance(const FTransform InstanceTransform, bool bIsWorldSpace, const TSharedRef<FChaosVDExtractedGeometryDataHandle>& InGeometryHandle, int32 ParticleID, int32 SolverID) PURE_VIRTUAL(IChaosVDGeometryDataComponent::AddMeshInstance, return nullptr;);
 
 	/**
 	 * Adds a new instance to this mesh component, but using an existing Mesh Data Handle instead of creating a new one
@@ -277,7 +270,7 @@ public:
 	 * @param ParticleID Particle ID owning this geometry
 	 * @param SolverID Solver ID of the particle owning this geometry
 	 */
-	virtual void AddMeshInstanceForHandle(TSharedPtr<FChaosVDMeshDataInstanceHandle> MeshDataHandle, const FTransform InstanceTransform, bool bIsWorldSpace, const TSharedPtr<FChaosVDExtractedGeometryDataHandle>& InGeometryHandle, int32 ParticleID, int32 SolverID) PURE_VIRTUAL(IChaosVDGeometryDataComponent::AddMeshInstanceForHandle);
+	virtual void AddMeshInstanceForHandle(TSharedPtr<FChaosVDMeshDataInstanceHandle> MeshDataHandle, const FTransform InstanceTransform, bool bIsWorldSpace, const TSharedRef<FChaosVDExtractedGeometryDataHandle>& InGeometryHandle, int32 ParticleID, int32 SolverID) PURE_VIRTUAL(IChaosVDGeometryDataComponent::AddMeshInstanceForHandle);
 
 	/**
 	 * Removes the instance the provided handle represents
@@ -348,6 +341,12 @@ public:
 private:
 	/** Returns the color that needs to be used to present the provided particle data based on its state and current selected options */
 	static FLinearColor GetGeometryParticleColor(const TSharedPtr<FChaosVDExtractedGeometryDataHandle>& InGeometryHandle, const FChaosVDParticleDataWrapper& InParticleData, bool bIsServer);
+
+	static const UChaosVDParticleVisualizationColorSettings* GetParticleColorSettings();
+	static const UChaosVDParticleVisualizationSettings* GetParticleVisualizationSettings();
+
+	static TObjectPtr<UChaosVDParticleVisualizationColorSettings> CachedParticleColorSettings;
+	static TObjectPtr<UChaosVDParticleVisualizationSettings> CachedParticleVisualizationSettings;
 };
 
 
@@ -365,26 +364,7 @@ EChaosVDMaterialType FChaosVDGeometryComponentUtils::GetMaterialTypeForComponent
 	}
 }
 
-UINTERFACE()
-class UChaosVDGeometryOwnerInterface : public UInterface
-{
-	GENERATED_BODY()
-};
-
-/**
- * Interface with for any CVD object that owns and handles Geometry generated from recorded data.
- */
-class IChaosVDGeometryOwnerInterface
-{
-	GENERATED_BODY()
-public:
-	virtual void SetSelectedMeshInstance(const TWeakPtr<FChaosVDMeshDataInstanceHandle>& InMeshInstanceToSelect) PURE_VIRTUAL(IChaosVDGeometryOwnerInterface::SetSelectedMeshInstance);
-	virtual TWeakPtr<FChaosVDMeshDataInstanceHandle> GetSelectedMeshInstance() const PURE_VIRTUAL(IChaosVDGeometryOwnerInterface::GetSelectedMeshInstance, return nullptr;);
-	virtual TConstArrayView<TSharedPtr<FChaosVDMeshDataInstanceHandle>> GetMeshInstances() const PURE_VIRTUAL(IChaosVDGeometryOwnerInterface::GetMeshInstances, return TConstArrayView<TSharedPtr<FChaosVDMeshDataInstanceHandle>>(););
-	virtual void HandleNewGeometryLoaded(uint32 GeometryID, const Chaos::FConstImplicitObjectPtr& InGeometryData) PURE_VIRTUAL(IChaosVDGeometryOwnerInterface::HandleGeometryUpdated);
-};
-
 namespace Chaos::VisualDebugger
 {
-	void SelectParticleWithGeometryInstance(const TSharedRef<FChaosVDScene>& InScene, IChaosVDGeometryOwnerInterface* GeometryOwner, const TSharedPtr<FChaosVDMeshDataInstanceHandle>& InMeshDataHandle);
+	void SelectParticleWithGeometryInstance(const TSharedRef<FChaosVDScene>& InScene, FChaosVDSceneParticle* Particle, const TSharedPtr<FChaosVDMeshDataInstanceHandle>& InMeshDataHandle);
 }

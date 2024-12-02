@@ -5,23 +5,20 @@
 #include "Actors/ChaosVDSolverInfoActor.h"
 #include "ChaosVDGeometryBuilder.h"
 #include "ChaosVDModule.h"
-#include "ChaosVDParticleActor.h"
+#include "ChaosVDSceneParticle.h"
 #include "Chaos/ImplicitObject.h"
 #include "ChaosVDRecording.h"
 #include "ChaosVDSelectionCustomization.h"
 #include "ChaosVDSettingsManager.h"
 #include "ChaosVDSkySphereInterface.h"
+#include "EngineUtils.h"
 #include "Components/ChaosVDSceneQueryDataComponent.h"
-#include "Components/ChaosVDSolverCharacterGroundConstraintDataComponent.h"
 #include "Components/ChaosVDSolverCollisionDataComponent.h"
-#include "Components/ChaosVDSolverJointConstraintDataComponent.h"
-#include "DataWrappers/ChaosVDParticleDataWrapper.h"
 #include "Engine/DirectionalLight.h"
 #include "Engine/Engine.h"
 #include "Engine/Level.h"
 #include "Engine/StreamableManager.h"
 #include "Engine/World.h"
-#include "Elements/Actor/ActorElementData.h"
 #include "Elements/Framework/EngineElementsLibrary.h"
 #include "Elements/Framework/TypedElementSelectionSet.h"
 #include "Materials/Material.h"
@@ -31,22 +28,19 @@
 #include "Settings/ChaosVDCoreSettings.h"
 #include "UObject/Package.h"
 #include "Actors/ChaosVDGeometryContainer.h"
-#include "Components/LightComponent.h"
+#include "Elements/Columns/TypedElementMiscColumns.h"
+#include "Elements/Common/EditorDataStorageFeatures.h"
+#include "Elements/Framework/TypedElementRegistry.h"
 #include "Engine/PostProcessVolume.h"
 #include "Engine/TextureCube.h"
+#include "TEDS/ChaosVDParticleEditorDataFactory.h"
+#include "TEDS/ChaosVDStructTypedElementData.h"
 
 #define LOCTEXT_NAMESPACE "ChaosVisualDebugger"
 
 FChaosVDScene::FChaosVDScene() = default;
 
 FChaosVDScene::~FChaosVDScene() = default;
-
-namespace ChaosVDSceneUIOptions
-{
-	constexpr float DelayToShowProgressDialogThreshold = 1.0f;
-	constexpr bool bShowCancelButton = false;
-	constexpr bool bAllowInPIE = false;
-}
 
 namespace Chaos::VisualDebugger::Cvars
 {
@@ -88,7 +82,6 @@ void FChaosVDScene::Initialize()
 	bIsInitialized = true;
 }
 
-
 void FChaosVDScene::PerformGarbageCollection()
 {
 	FScopedSlowTask CollectingGarbageSlowTask(1, LOCTEXT("CollectingGarbageDataMessage", "Collecting Garbage ..."));
@@ -98,7 +91,6 @@ void FChaosVDScene::PerformGarbageCollection()
 
 	CollectingGarbageSlowTask.EnterProgressFrame();
 }
-
 
 void FChaosVDScene::DeInitialize()
 {
@@ -143,7 +135,7 @@ void FChaosVDScene::AddReferencedObjects(FReferenceCollector& Collector)
 	Collector.AddStableReferenceArray(&AvailableDataContainerActors);
 }
 
-void FChaosVDScene::UpdateFromRecordedStepData(const int32 SolverID, const FChaosVDFrameStageData& InRecordedStepData, const FChaosVDSolverFrameData& InFrameData)
+void FChaosVDScene::UpdateFromRecordedSolverStageData(const int32 SolverID, const FChaosVDFrameStageData& InRecordedStepData, const FChaosVDSolverFrameData& InFrameData)
 {
 	AChaosVDSolverInfoActor* SolverSceneData = nullptr;
 	if (AChaosVDSolverInfoActor** SolverSceneDataPtrPtr = SolverDataContainerBySolverID.Find(SolverID))
@@ -161,133 +153,45 @@ void FChaosVDScene::UpdateFromRecordedStepData(const int32 SolverID, const FChao
 	}
 
 	SolverSceneData->SetSimulationTransform(InFrameData.SimulationTransform);
-	
-	TSet<int32> ParticlesIDsInRecordedStepData;
-	ParticlesIDsInRecordedStepData.Reserve(InRecordedStepData.RecordedParticlesData.Num());
-	
-	{
-		constexpr float AmountOfWork = 1.0f;
-		const float PercentagePerElement = 1.0f / static_cast<float>(InRecordedStepData.RecordedParticlesData.Num());
 
-		const FText ProgressBarTitle = FText::Format(FTextFormat(LOCTEXT("ProcessingParticleData", "Processing Particle Data for {0} Solver with ID {1} ...")), FText::FromName(SolverSceneData->GetSolverName()), FText::AsNumber(SolverID));
-		FScopedSlowTask UpdatingSceneSlowTask(AmountOfWork, ProgressBarTitle);
-		UpdatingSceneSlowTask.MakeDialogDelayed(ChaosVDSceneUIOptions::DelayToShowProgressDialogThreshold, ChaosVDSceneUIOptions::bShowCancelButton, ChaosVDSceneUIOptions::bAllowInPIE);
-	
-		// Go over existing Particle VD Instances and update them or create them if needed 
-		for (const TSharedPtr<FChaosVDParticleDataWrapper>& Particle : InRecordedStepData.RecordedParticlesData)
-		{
-			const int32 ParticleVDInstanceID = GetIDForRecordedParticleData(Particle);
-			ParticlesIDsInRecordedStepData.Add(ParticleVDInstanceID);
+	SolverSceneData->UpdateFromNewSolverStageData(InFrameData, InRecordedStepData);
 
-			if (InRecordedStepData.ParticlesDestroyedIDs.Contains(ParticleVDInstanceID))
-			{
-				// Do not process the particle if it was destroyed in the same step
-				continue;
-			}
-
-			if (AChaosVDParticleActor* ExistingParticleVDInstancePtr = SolverSceneData->GetParticleActor(ParticleVDInstanceID))
-			{
-				// We have new data for this particle, so re-activate the existing actor
-				if (!ExistingParticleVDInstancePtr->IsActive())
-				{
-					ExistingParticleVDInstancePtr->SetIsActive(true);
-				}
-
-				ExistingParticleVDInstancePtr->UpdateFromRecordedParticleData(Particle, InFrameData.SimulationTransform);
-			}
-			else
-			{
-				if (AChaosVDParticleActor* NewParticleVDInstance = SpawnParticleFromRecordedData(Particle, InFrameData))
-				{
-					// TODO: Precalculate the max num of entries we would see in the loaded file, and use that number to pre-allocate this map
-					SolverSceneData->RegisterParticleActor(ParticleVDInstanceID, NewParticleVDInstance);
-				}
-				else
-				{
-					//TODO: Handle this error
-					ensure(false);
-				}
-			}
-			
-			UpdatingSceneSlowTask.EnterProgressFrame(PercentagePerElement);
-		}
-	}
-
-	// Currently only explicitly recorded stages (no autogenerated) have valid constraint data
-	if (EnumHasAnyFlags(InRecordedStepData.StageFlags, EChaosVDSolverStageFlags::ExplicitStage))
-	{
-		UpdateParticlesCollisionData(InRecordedStepData, SolverID);
-
-		UpdateJointConstraintsData(InRecordedStepData, SolverID);
-	}
-
-	const TMap<int32, TObjectPtr<AChaosVDParticleActor>>& AllSolverParticlesByID = SolverSceneData->GetAllParticleActorsByIDMap();
-
-	for (const TPair<int32, TObjectPtr<AChaosVDParticleActor>>& ParticleActorWithID : AllSolverParticlesByID)
-	{
-		// If we are playing back a keyframe, the scene should only contain what it is in the recorded data
-		const bool bShouldDestroyParticleAnyway = InFrameData.bIsKeyFrame && EnumHasAnyFlags(InRecordedStepData.StageFlags, EChaosVDSolverStageFlags::ExplicitStage) && !ParticlesIDsInRecordedStepData.Contains(ParticleActorWithID.Key);
-		
-		if (bShouldDestroyParticleAnyway || InFrameData.ParticlesDestroyedIDs.Contains(ParticleActorWithID.Key))
-		{
-			// In large maps moving at high speed (like when moving on a vehicle), level streaming adds/removes hundreds of actors (and therefore particles) constantly.
-			// Destroying particle actors is expensive, specially if we need to spawn them again sooner as we will need to rebuild-them.
-			// So, we deactivate them instead.
-
-			// TODO: We need an actor pool system, so we can keep memory under control as well.
-			if (AChaosVDParticleActor* ActorToDeactivate = ToRawPtr(ParticleActorWithID.Value))
-			{
-				if (IsObjectSelected(ActorToDeactivate))
-				{
-					ClearSelectionAndNotify();
-				}
-
-				ActorToDeactivate->SetIsActive(false);
-			}
-
-		}
-	}
-	
 	OnSceneUpdated().Broadcast();
 }
 
-void FChaosVDScene::UpdateParticlesCollisionData(const FChaosVDFrameStageData& InRecordedStepData, int32 SolverID)
+void FChaosVDScene::AddFromCVDWorldTagToActor(AActor* Actor)
 {
-	if (AChaosVDSolverInfoActor* SolverDataInfoContainer = SolverDataContainerBySolverID.FindChecked(SolverID))
+	using namespace UE::Editor::DataStorage;
+	// Add a selection column in TEDS
+	if (const IEditorDataStorageCompatibilityProvider* Compatibility = GetDataStorageFeature<IEditorDataStorageCompatibilityProvider>(CompatibilityFeatureName))
 	{
-		if (UChaosVDSolverCollisionDataComponent* CollisionDataContainer = SolverDataInfoContainer->GetCollisionDataComponent())
+		RowHandle Row = Compatibility->FindRowWithCompatibleObject(Actor);
+		if (Row != InvalidRowHandle)
 		{
-			CollisionDataContainer->UpdateCollisionData(InRecordedStepData.RecordedMidPhases);
-		}
-	}
-}
-
-void FChaosVDScene::UpdateJointConstraintsData(const FChaosVDFrameStageData& InRecordedStepData, int32 SolverID)
-{
-	if (AChaosVDSolverInfoActor* SolverDataInfoContainer = SolverDataContainerBySolverID.FindChecked(SolverID))
-	{
-		if (UChaosVDSolverJointConstraintDataComponent* JointsDataContainer = SolverDataInfoContainer->GetJointsDataComponent())
-		{
-			JointsDataContainer->UpdateConstraintData(InRecordedStepData.RecordedJointConstraints);
-		}
-	}
-}
-
-void FChaosVDScene::HandleNewGeometryData(const Chaos::FConstImplicitObjectPtr& GeometryData, const uint32 GeometryID)
-{
-	if (TArray<IChaosVDGeometryOwnerInterface*>* ObjectsWaitingPtr = ObjectsWaitingForGeometry.Find(GeometryID))
-	{
-		TArray<IChaosVDGeometryOwnerInterface*>& ObjectsWaitingRef = *ObjectsWaitingPtr;
-		for (IChaosVDGeometryOwnerInterface* ObjectWaiting : ObjectsWaitingRef)
-		{
-			if (ObjectWaiting)
+			if (IEditorDataStorageProvider* DataStorage = GetMutableDataStorageFeature<IEditorDataStorageProvider>(StorageFeatureName))
 			{
-				ObjectWaiting->HandleNewGeometryLoaded(GeometryID, GeometryData);
+				DataStorage->AddColumn<FTypedElementFromCVDWorldTag>(Row);
+				DataStorage->AddColumn<FTypedElementSyncFromWorldTag>(Row);
 			}
 		}
+	}
+}
 
-		// Keep the array allocated in case another particle needs to go to the waiting list
-		ObjectsWaitingRef.Reset();
+void FChaosVDScene::SetLoadedRecording(const TSharedPtr<FChaosVDRecording>& NewRecordingInstance)
+{
+	if (LoadedRecording != NewRecordingInstance)
+	{
+		if (LoadedRecording)
+		{
+			NewRecordingInstance->OnGeometryDataLoaded().RemoveAll(GeometryGenerator.Get());
+		}
+
+		LoadedRecording = NewRecordingInstance;
+
+		if (GeometryGenerator)
+		{
+			LoadedRecording->OnGeometryDataLoaded().AddSP(GeometryGenerator.ToSharedRef(), &FChaosVDGeometryBuilder::HandleNewGeometryData);
+		}
 	}
 }
 
@@ -309,14 +213,15 @@ AChaosVDSolverInfoActor* FChaosVDScene::GetOrCreateSolverInfoActor(int32 SolverI
 	const FName FolderPath = *FString::Format(TEXT("Solver {0} | ID {1}"), Args);
 
 	SolverDataInfo->SetFolderPath(FolderPath);
-
-	SolverDataInfo->SetSolverID(SolverID);
 	SolverDataInfo->SetSolverName(SolverName);
-	SolverDataInfo->SetScene(AsWeak());
 	SolverDataInfo->SetIsServer(bIsServer);
+	SolverDataInfo->SetSolverID(SolverID);
+	SolverDataInfo->SetScene(AsWeak());
 
 	SolverDataContainerBySolverID.Add(SolverID, SolverDataInfo);
 	AvailableDataContainerActors.Add(SolverDataInfo);
+
+	AddFromCVDWorldTagToActor(SolverDataInfo);
 
 	SolverInfoActorCreatedDelegate.Broadcast(SolverDataInfo);
 
@@ -389,21 +294,22 @@ void FChaosVDScene::HandleEnterNewGameFrame(int32 FrameNumber, const TArray<int3
 	{
 		GameFrameDataContainer->UpdateFromNewGameFrameData(InNewGameFrameData);
 	}
+
+	bPendingUpdateRequest = true;
 }
 
 void FChaosVDScene::HandleEnterNewSolverFrame(int32 FrameNumber, const FChaosVDSolverFrameData& InFrameData)
 {
 	if (AChaosVDSolverInfoActor** SolverDataInfoContainerPtrPtr = SolverDataContainerBySolverID.Find(InFrameData.SolverID))
 	{
-		UChaosVDSolverCharacterGroundConstraintDataComponent* DataContainer = SolverDataInfoContainerPtrPtr ? (*SolverDataInfoContainerPtrPtr)->GetCharacterGroundConstraintDataComponent() : nullptr;
-
-		// TODO: Some times when playback is stopped, we might not have all the solver info actors ready when we go to the first frame
-		// This should not happen. For now I am making a change to avoid the crash and ensure. I created UE-217610 to find the issue and prepare a proper fix
-		if (ensure(DataContainer))
+		AChaosVDSolverInfoActor* SolverDataInfoContainerPtr = *SolverDataInfoContainerPtrPtr;
+		if (SolverDataInfoContainerPtrPtr)
 		{
-			DataContainer->UpdateConstraintData(InFrameData.RecordedCharacterGroundConstraints);
+			SolverDataInfoContainerPtr->UpdateFromNewSolverFrameData(InFrameData);
 		}
 	}
+
+	bPendingUpdateRequest = true;
 }
 
 void FChaosVDScene::CleanUpScene(EChaosVDSceneCleanUpOptions Options)
@@ -457,6 +363,8 @@ void FChaosVDScene::CleanUpScene(EChaosVDSceneCleanUpOptions Options)
 	{
 		PerformGarbageCollection();
 	}
+
+	Chaos::VD::TypedElementDataUtil::CleanUpTypedElementStore();
 }
 
 Chaos::FConstImplicitObjectPtr FChaosVDScene::GetUpdatedGeometry(int32 GeometryID) const
@@ -476,21 +384,11 @@ Chaos::FConstImplicitObjectPtr FChaosVDScene::GetUpdatedGeometry(int32 GeometryI
 	return nullptr;
 }
 
-void FChaosVDScene::AddObjectWaitingForGeometry(uint32 GeometryID, IChaosVDGeometryOwnerInterface* ObjectWaitingForGeometry)
-{
-	if (!ObjectWaitingForGeometry)
-	{
-		return;
-	}
-
-	ObjectsWaitingForGeometry.FindOrAdd(GeometryID).Add(ObjectWaitingForGeometry);
-}
-
-AChaosVDParticleActor* FChaosVDScene::GetParticleActor(int32 SolverID, int32 ParticleID)
+TSharedPtr<FChaosVDSceneParticle> FChaosVDScene::GetParticleInstance(int32 SolverID, int32 ParticleID)
 {
 	if (AChaosVDSolverInfoActor** SolverDataInfo = SolverDataContainerBySolverID.Find(SolverID))
 	{
-		return (*SolverDataInfo)->GetParticleActor(ParticleID);
+		return (*SolverDataInfo)->GetParticleInstance(ParticleID);
 	}
 
 	return nullptr;
@@ -506,49 +404,7 @@ AChaosVDSolverInfoActor* FChaosVDScene::GetSolverInfoActor(int32 SolverID)
 	return nullptr;
 }
 
-bool FChaosVDScene::IsSolverForServer(int32 SolverID) const
-{
-	if (const AChaosVDSolverInfoActor* const * PSolverDataInfo = SolverDataContainerBySolverID.Find(SolverID))
-	{
-		const AChaosVDSolverInfoActor* SolverDataInfo = *PSolverDataInfo;
-		return SolverDataInfo->GetIsServer();
-	}
-
-	return false;
-}
-
-AChaosVDParticleActor* FChaosVDScene::SpawnParticleFromRecordedData(const TSharedPtr<FChaosVDParticleDataWrapper>& InParticleData, const FChaosVDSolverFrameData& InFrameData)
-{
-	using namespace Chaos;
-
-	if (!InParticleData.IsValid())
-	{
-		return nullptr;
-	}
-
-	if (AChaosVDParticleActor* NewActor = PhysicsVDWorld->SpawnActor<AChaosVDParticleActor>())
-	{
-		NewActor->SetIsActive(true);
-		NewActor->SetScene(AsShared());
-		NewActor->SetIsServerParticle(IsSolverForServer(InParticleData->SolverID));
-		NewActor->UpdateFromRecordedParticleData(InParticleData, InFrameData.SimulationTransform);
-
-		// CVD's Outliner mode will update the label based on the particle data without needing to go trough all the code that Set Actor lable goes trough
-		// which can take +0.1 sec per actor
-		ParticleLabelUpdateDelegate.Broadcast(NewActor);
-
-		return NewActor;
-	}
-
-	return nullptr;
-}
-
-int32 FChaosVDScene::GetIDForRecordedParticleData(const TSharedPtr<FChaosVDParticleDataWrapper>& InParticleData) const
-{
-	return InParticleData ? InParticleData->ParticleIndex : INDEX_NONE;
-}
-
-void FChaosVDScene::CreateBaseLights(UWorld* TargetWorld) const
+void FChaosVDScene::CreateBaseLights(UWorld* TargetWorld)
 {
 	if (!TargetWorld)
 	{
@@ -595,6 +451,9 @@ void FChaosVDScene::CreateBaseLights(UWorld* TargetWorld) const
 						AsStaticMeshComponent->WireframeColorOverride = FColor::Black;
 					}
 				}
+
+				AddFromCVDWorldTagToActor(SkySphere);
+				AddFromCVDWorldTagToActor(DirectionalLightActor);
 			}
 		}
 	}
@@ -622,6 +481,8 @@ void FChaosVDScene::CreatePostProcessingVolumes(UWorld* TargetWorld)
 			}
 			
 			PostProcessingVolume->MarkComponentsRenderStateDirty();
+
+			AddFromCVDWorldTagToActor(PostProcessingVolume);
 		}
 	}
 }
@@ -700,30 +561,33 @@ void FChaosVDScene::UpdateSelectionProxiesForActors(TArrayView<AActor*> Selected
 	}
 }
 
+FName FChaosVDScene::GetTEDSSelectionSetName()
+{
+	return TEDSSelectionSetName;
+}
+
 void FChaosVDScene::HandleDeSelectElement(const TTypedElement<ITypedElementSelectionInterface>& InElementSelectionHandle, FTypedElementListRef InSelectionSet, const FTypedElementSelectionOptions& InSelectionOptions)
 {
-	if (AActor* DeselectedActor = ActorElementDataUtil::GetActorFromHandle(InElementSelectionHandle))
+	using namespace Chaos::VD::TypedElementDataUtil;
+	if (FChaosVDSceneParticle* Particle = GetStructDataFromTypedElementHandle<FChaosVDSceneParticle>(InElementSelectionHandle))
 	{
-		if (IChaosVDSelectableObject* SelectionAwareActor = Cast<IChaosVDSelectableObject>(DeselectedActor))
+		if (Particle)
 		{
-			SelectionAwareActor->HandleDeSelected();
+			Particle->HandleDeSelected();
 		}
 	}
-
-	// TODO: Add support for Component and Object Selection Events - This will be needed when we move away from using actors to represent particles
 }
 
 void FChaosVDScene::HandleSelectElement(const TTypedElement<ITypedElementSelectionInterface>& InElementSelectionHandle, FTypedElementListRef InSelectionSet, const FTypedElementSelectionOptions& InSelectionOptions)
 {
-	if (AActor* SelectedActor = ActorElementDataUtil::GetActorFromHandle(InElementSelectionHandle))
+	using namespace Chaos::VD::TypedElementDataUtil;
+	if (FChaosVDSceneParticle* Particle = GetStructDataFromTypedElementHandle<FChaosVDSceneParticle>(InElementSelectionHandle))
 	{
-		if (IChaosVDSelectableObject* SelectionAwareActor = Cast<IChaosVDSelectableObject>(SelectedActor))
+		if (Particle)
 		{
-			SelectionAwareActor->HandleSelected();
+			Particle->HandleSelected();
 		}
 	}
-
-	// TODO: Add support for Component and Object Selection Events - This will be needed when we move away from using actors to represent particles
 }
 
 void FChaosVDScene::ClearSelectionAndNotify()
@@ -737,12 +601,35 @@ void FChaosVDScene::ClearSelectionAndNotify()
 	SelectionSet->NotifyPendingChanges();
 }
 
+void FChaosVDScene::RequestUpdate()
+{
+	bPendingUpdateRequest = true;
+}
+
+bool FChaosVDScene::Tick(float DeltaTime)
+{
+	if (bPendingUpdateRequest)
+	{
+		OnSceneUpdated().Broadcast();
+        bPendingUpdateRequest = false;
+	}
+
+	return true;
+}
+
 void FChaosVDScene::InitializeSelectionSets()
 {
 	SelectionSet = NewObject<UTypedElementSelectionSet>(GetTransientPackage(), NAME_None, RF_Transactional);
+
+	TEDSSelectionSetName = FName(FString::Printf(TEXT("CVDSelectionSet%p"), SelectionSet.Get()));
+	SelectionSet->SetNameForTedsIntegration(TEDSSelectionSetName);
+
 	SelectionSet->AddToRoot();
 
+	using namespace Chaos::VD::TypedElementDataUtil;
+
 	SelectionSet->RegisterInterfaceCustomizationByTypeName(NAME_Actor, MakeUnique<FChaosVDSelectionCustomization>(AsShared()));
+	SelectionSet->RegisterInterfaceCustomizationByTypeName(NAME_CVD_StructDataElement, MakeUnique<FChaosVDSelectionCustomization>(AsShared()));
 	SelectionSet->RegisterInterfaceCustomizationByTypeName(NAME_Components, MakeUnique<FChaosVDSelectionCustomization>(AsShared()));
 	SelectionSet->RegisterInterfaceCustomizationByTypeName(NAME_Object, MakeUnique<FChaosVDSelectionCustomization>(AsShared()));
 
@@ -806,6 +693,27 @@ void FChaosVDScene::SetSelectedObject(UObject* SelectedObject)
 	SelectionSet->NotifyPendingChanges();
 }
 
+void FChaosVDScene::SetSelected(const FTypedElementHandle& InElementHandle)
+{
+	if (!SelectionSet)
+	{
+		return;
+	}
+
+	if (SelectionSet->IsElementSelected(InElementHandle, FTypedElementIsSelectedOptions()))
+	{
+		// Already selected, nothing to do here
+		return;
+	}
+
+	SelectionSet->ClearSelection(FTypedElementSelectionOptions());
+
+	TArray<FTypedElementHandle> NewEditorSelection = { InElementHandle };
+
+	SelectionSet->SetSelection(NewEditorSelection, FTypedElementSelectionOptions());
+	SelectionSet->NotifyPendingChanges();
+}
+
 bool FChaosVDScene::IsObjectSelected(const UObject* Object)
 {
 	if (!SelectionSet)
@@ -818,7 +726,12 @@ bool FChaosVDScene::IsObjectSelected(const UObject* Object)
 		return false;
 	}
 
-	return SelectionSet->IsElementSelected(GetSelectionHandleForObject(Object), FTypedElementIsSelectedOptions());;
+	return SelectionSet->IsElementSelected(GetSelectionHandleForObject(Object), FTypedElementIsSelectedOptions());
+}
+
+bool FChaosVDScene::IsSelected(const FTypedElementHandle& InElementHandle) const
+{
+	return SelectionSet->IsElementSelected(InElementHandle, FTypedElementIsSelectedOptions());
 }
 
 #undef LOCTEXT_NAMESPACE

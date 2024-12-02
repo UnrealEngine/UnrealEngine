@@ -15,6 +15,7 @@ public:
 	virtual USelection* GetSelectedActors() const override;
 	virtual USelection* GetSelectedObjects() const override;
 	virtual USelection* GetSelectedComponents() const override;
+	virtual UTypedElementSelectionSet* GetEditorSelectionSet() const override;
 	virtual UWorld* GetWorld() const override;
 
 	/** Returns the Chaos Visual Debugger Scene */

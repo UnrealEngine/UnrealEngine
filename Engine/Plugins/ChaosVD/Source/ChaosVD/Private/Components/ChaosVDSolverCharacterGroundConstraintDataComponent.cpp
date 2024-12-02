@@ -3,9 +3,11 @@
 #include "Components/ChaosVDSolverCharacterGroundConstraintDataComponent.h"
 
 #include "ChaosVDCharacterGroundConstraintDataProviderInterface.h"
+#include "ChaosVDParticleDataComponent.h"
 #include "ChaosVDScene.h"
 #include "ChaosVDSettingsManager.h"
 #include "Selection.h"
+#include "Actors/ChaosVDSolverInfoActor.h"
 #include "Settings/ChaosVDCharacterConstraintsVisualizationSettings.h"
 
 void UChaosVDSolverCharacterGroundConstraintDataComponent::HandleSceneUpdated()
@@ -16,7 +18,6 @@ void UChaosVDSolverCharacterGroundConstraintDataComponent::HandleSceneUpdated()
 		{
 			return;
 		}
-
 	}
 
 	const TSharedPtr<FChaosVDScene> ScenePtr = SceneWeakPtr.Pin();
@@ -24,9 +25,15 @@ void UChaosVDSolverCharacterGroundConstraintDataComponent::HandleSceneUpdated()
 	{
 		return;
 	}
-	
-	USelection* ActorSelection = ScenePtr->GetActorSelectionObject();
-	if (!ActorSelection)
+
+	AChaosVDSolverInfoActor* OwnerSolverData = Cast<AChaosVDSolverInfoActor>(GetOwner());
+	if (!OwnerSolverData)
+	{
+		return;
+	}
+
+	UChaosVDParticleDataComponent* ParticleDataComponent = OwnerSolverData->GetParticleDataComponent();
+	if (!ParticleDataComponent)
 	{
 		return;
 	}
@@ -37,16 +44,13 @@ void UChaosVDSolverCharacterGroundConstraintDataComponent::HandleSceneUpdated()
 		return;
 	}
 
-	if (ActorSelection->Num() > 0)
+	if (FChaosVDSceneParticle* ParticleInstance = ParticleDataComponent->GetSelectedParticle())
 	{
-		if (IChaosVDCharacterGroundConstraintDataProviderInterface* DataProvider = Cast<IChaosVDCharacterGroundConstraintDataProviderInterface>(ActorSelection->GetSelectedObject(0)))
+		if (ParticleInstance->HasCharacterGroundConstraintData())
 		{
-			if (DataProvider->HasCharacterGroundConstraintData())
-			{
-				TArray<TSharedPtr<FChaosVDCharacterGroundConstraint>> FoundConstraintData;
-				DataProvider->GetCharacterGroundConstraintData(FoundConstraintData);
-				SolverDataSelection->SelectData(SolverDataSelection->MakeSelectionHandle(FoundConstraintData[0]));
-			}
+			TArray<TSharedPtr<FChaosVDCharacterGroundConstraint>> FoundConstraintData;
+			ParticleInstance->GetCharacterGroundConstraintData(FoundConstraintData);
+			SolverDataSelection->SelectData(SolverDataSelection->MakeSelectionHandle(FoundConstraintData[0]));
 		}
 	}
 }
@@ -76,3 +80,9 @@ void UChaosVDSolverCharacterGroundConstraintDataComponent::SetScene(const TWeakP
 	
 	ScenePtr->OnSceneUpdated().AddUObject(this, &UChaosVDSolverCharacterGroundConstraintDataComponent::HandleSceneUpdated);
 }
+
+void UChaosVDSolverCharacterGroundConstraintDataComponent::UpdateFromSolverFrameData(const FChaosVDSolverFrameData& InSolverFrameData)
+{
+	UpdateConstraintData(InSolverFrameData.RecordedCharacterGroundConstraints);
+}
+

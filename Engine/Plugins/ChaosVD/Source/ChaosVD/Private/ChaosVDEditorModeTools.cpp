@@ -47,6 +47,16 @@ USelection* FChaosVDEditorModeTools::GetSelectedComponents() const
 	return nullptr;
 }
 
+UTypedElementSelectionSet* FChaosVDEditorModeTools::GetEditorSelectionSet() const
+{
+	if (const TSharedPtr<FChaosVDScene> SceneSharedPtr = ScenePtr.Pin())
+	{
+		return SceneSharedPtr->GetElementSelectionSet();
+	}
+	
+	return nullptr;
+}
+
 UWorld* FChaosVDEditorModeTools::GetWorld() const
 {
 	if (const TSharedPtr<FChaosVDScene> SceneSharedPtr = ScenePtr.Pin())

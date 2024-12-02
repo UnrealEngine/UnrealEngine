@@ -413,9 +413,6 @@ protected:
 	/** Add the provided track info update to the queue. The update will be broadcast in the game thread */
 	void EnqueueTrackInfoUpdate(const TSharedRef<const FChaosVDTrackInfo>& InTrackInfo, FGuid InstigatorID);
 
-	/** Add the provided Geometry info data to the queue. The update will be broadcast in the game thread */
-	void EnqueueGeometryDataUpdate(const Chaos::FConstImplicitObjectPtr& NewGeometry, const uint32 GeometryID);
-
 	void PlaySolverStageData(int32 TrackID, const TSharedRef<FChaosVDScene>& InSceneToControlSharedPtr, const FChaosVDSolverFrameData& InSolverFrameData, int32 StageIndex);
 
 	template <typename TVisitorCallback>
@@ -448,9 +445,6 @@ protected:
 
 	/** Queue with a copy of all Track Info Updates that needs to be done in the Game thread */
 	TQueue<FChaosVDQueuedTrackInfoUpdate, EQueueMode::Mpsc> TrackInfoUpdateGTQueue;
-
-	/** Queue with a all the new geometry data that needs to be processed in the Game thread */
-	TQueue<FChaosVDGeometryDataUpdate, EQueueMode::Mpsc> GeometryDataUpdateGTQueue;
 
 	bool bPlayedFirstFrame = false;
 

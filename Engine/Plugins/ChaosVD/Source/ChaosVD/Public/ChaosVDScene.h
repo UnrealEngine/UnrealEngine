@@ -7,7 +7,9 @@
 #include "Components/ChaosVDSolverDataComponent.h"
 #include "Containers/UnrealString.h"
 #include "Containers/Map.h"
+#include "Containers/Ticker.h"
 #include "Elements/Framework/TypedElementListFwd.h"
+#include "Elements/Framework/TypedElementSelectionSet.h"
 #include "Elements/Interfaces/TypedElementAssetDataInterface.h"
 #include "UObject/GCObject.h"
 #include "UObject/ObjectMacros.h"
@@ -25,7 +27,6 @@ class AChaosVDSolverInfoActor;
 class AChaosVDSceneCollisionContainer;
 class UChaosVDCoreSettings;
 class FChaosVDGeometryBuilder;
-class AChaosVDParticleActor;
 class FReferenceCollector;
 class UChaosVDSceneQueryDataComponent;
 class UObject;
@@ -34,12 +35,13 @@ class USelection;
 class UTypedElementSelectionSet;
 class UWorld;
 
+struct FChaosVDSceneParticle;
+
 struct FTypedElementHandle;
 
 typedef TMap<int32, AChaosVDSolverInfoActor*> FChaosVDSolverInfoByIDMap;
 
 DECLARE_MULTICAST_DELEGATE(FChaosVDSceneUpdatedDelegate)
-DECLARE_MULTICAST_DELEGATE_OneParam(FChaosVDActorUpdatedDelegate, AChaosVDParticleActor*)
 DECLARE_MULTICAST_DELEGATE_OneParam(FChaosVDOnObjectSelectedDelegate, UObject*)
 DECLARE_MULTICAST_DELEGATE_OneParam(FChaosVDFocusRequestDelegate, FBox)
 DECLARE_MULTICAST_DELEGATE_OneParam(FChaosVDSolverInfoActorCreatedDelegate, AChaosVDSolverInfoActor*)
@@ -57,9 +59,10 @@ enum class EChaosVDSceneCleanUpOptions
 ENUM_CLASS_FLAGS(EChaosVDSceneCleanUpOptions)
 
 /** Recreates a UWorld from a recorded Chaos VD Frame */
-class FChaosVDScene : public FGCObject , public TSharedFromThis<FChaosVDScene>
+class FChaosVDScene : public FGCObject , public TSharedFromThis<FChaosVDScene>, public FTSTickerObjectBase
 {
 public:
+
 	FChaosVDScene();
 	virtual ~FChaosVDScene() override;
 
@@ -78,18 +81,8 @@ public:
 		return SceneUpdatedDelegate;
 	}
 
-	/** Updates, Adds and Remove actors to match the provided Step Data */
-	void UpdateFromRecordedStepData(const int32 SolverID, const FChaosVDFrameStageData& InRecordedStepData, const FChaosVDSolverFrameData& InFrameData);
-
-	void UpdateParticlesCollisionData(const FChaosVDFrameStageData& InRecordedStepData, int32 SolverID);
-	void UpdateJointConstraintsData(const FChaosVDFrameStageData& InRecordedStepData, int32 SolverID);
-
-	/**
-	 * Handles new geometry being loaded and available in the current CVD Recording instance
-	 * @param Geometry Ptr to the new loaded geometry
-	 * @param GeometryID ID of the geometry
-	 */
-	void HandleNewGeometryData(const Chaos::FConstImplicitObjectPtr& Geometry, const uint32 GeometryID);
+	/** Updates, Adds and Remove actors to match the provided Solver Stage Data */
+	void UpdateFromRecordedSolverStageData(const int32 SolverID, const FChaosVDFrameStageData& InRecordedStepData, const FChaosVDSolverFrameData& InFrameData);
 
 	/**
 	 * Handles the Playback switching to a new Game Thread Frame
@@ -136,18 +129,16 @@ public:
 	 * @param GeometryID ID of the geometry
 	 */
 	CHAOSVD_API Chaos::FConstImplicitObjectPtr GetUpdatedGeometry(int32 GeometryID) const;
-
-	/** Adds an object to the queue to be notified when a geometry for the provided ID is generated and ready to use
-	 * @param GeometryID ID of the geometry
-	 * @param ObjectWaitingForGeometry ID of the geometry
-	 */
-	void AddObjectWaitingForGeometry(uint32 GeometryID, IChaosVDGeometryOwnerInterface* ObjectWaitingForGeometry);
 	
 	/** Adds an object to the selection set if it was not selected already, making it selected in practice */
 	void SetSelectedObject(UObject* SelectedObject);
+	void SetSelected(const FTypedElementHandle& InElementHandle);
 
 	/** Evaluates an object and returns true if it is selected */
 	bool IsObjectSelected(const UObject* Object);
+
+	/** Evaluates an object and returns true if it is selected */
+	bool IsSelected(const FTypedElementHandle& InElementHandle) const;
 
 	/** Returns a ptr to the current selection set object */
 	UTypedElementSelectionSet* GetElementSelectionSet() const
@@ -180,7 +171,7 @@ public:
 	 * @param SolverID ID of the solver owning the Particle
 	 * @param ParticleID ID of the particle
 	 */
-	AChaosVDParticleActor* GetParticleActor(int32 SolverID, int32 ParticleID);
+	TSharedPtr<FChaosVDSceneParticle> GetParticleInstance(int32 SolverID, int32 ParticleID);
 
 	/** Returns a const reference for all Solver Data info actor currently available */
 	const FChaosVDSolverInfoByIDMap& GetSolverInfoActorsMap()
@@ -192,19 +183,6 @@ public:
 	 * @param SolverID ID of the solver
 	 */
 	AChaosVDSolverInfoActor* GetSolverInfoActor(int32 SolverID);
-
-	/** Is the specified solver from a Server or a Client? (note: currently inferred from the solver name) */
-	bool IsSolverForServer(int32 Solver) const;
-
-	FChaosVDActorUpdatedDelegate& OnActorActiveStateChanged()
-	{
-		return ParticleActorUpdateDelegate;
-	}
-
-	FChaosVDActorUpdatedDelegate& OnActorLabelChanged()
-	{
-		return ParticleLabelUpdateDelegate;
-	}
 
 	/** Event called when a solver info actor is created */
 	FChaosVDSolverInfoActorCreatedDelegate& OnSolverInfoActorCreated()
@@ -233,18 +211,26 @@ public:
 		return AvailableDataContainerActors;
 	}
 
-	
 	TSharedPtr<FChaosVDRecording> GetLoadedRecording() const
 	{
 		return LoadedRecording;
 	}
 
+	FName GetTEDSSelectionSetName();
+
+	void ClearSelectionAndNotify();
+
+	void RequestUpdate();
+
+	virtual bool Tick(float DeltaTime) override;
+
 private:
+
+	void AddFromCVDWorldTagToActor(AActor* Actor);
+
+	FName TEDSSelectionSetName;
 	
-	void SetLoadedRecording(const TSharedPtr<FChaosVDRecording>& NewRecordingInstance)
-	{
-		LoadedRecording = NewRecordingInstance;
-	}
+	void SetLoadedRecording(const TSharedPtr<FChaosVDRecording>& NewRecordingInstance);
 	
 	TSharedPtr<FChaosVDRecording> LoadedRecording;
 	
@@ -260,13 +246,7 @@ private:
 
 	void PerformGarbageCollection();
 
-	/** Creates an ChaosVDParticle actor for the Provided recorded Particle Data */
-	AChaosVDParticleActor* SpawnParticleFromRecordedData(const TSharedPtr<FChaosVDParticleDataWrapper>& InParticleData, const FChaosVDSolverFrameData& InFrameData);
-
-	/** Returns the ID used to track this recorded particle data */
-	int32 GetIDForRecordedParticleData(const TSharedPtr<FChaosVDParticleDataWrapper>& InParticleData) const;
-
-	void CreateBaseLights(UWorld* TargetWorld) const;
+	void CreateBaseLights(UWorld* TargetWorld);
 
 	void CreatePostProcessingVolumes(UWorld* TargetWorld);
 
@@ -289,8 +269,6 @@ private:
 
 	void HandleDeSelectElement(const TTypedElement<ITypedElementSelectionInterface>& InElementSelectionHandle, FTypedElementListRef InSelectionSet, const FTypedElementSelectionOptions& InSelectionOptions);
 	void HandleSelectElement(const TTypedElement<ITypedElementSelectionInterface>& InElementSelectionHandle, FTypedElementListRef InSelectionSet, const FTypedElementSelectionOptions& InSelectionOptions);
-
-	void ClearSelectionAndNotify();
 
 	void InitializeSelectionSets();
 	void DeInitializeSelectionSets();
@@ -329,23 +307,21 @@ private:
 
 	bool bIsInitialized = false;
 
-	FChaosVDActorUpdatedDelegate ParticleActorUpdateDelegate;
-	FChaosVDActorUpdatedDelegate ParticleLabelUpdateDelegate;
-
 	FDelegateHandle ActorDestroyedHandle;
 
 	FChaosVDSolverInfoActorCreatedDelegate SolverInfoActorCreatedDelegate;
 
 	FChaosVDSolverVisibilityChangedDelegate SolverVisibilityChangedDelegate;
-
-	TMap<uint32, TArray<IChaosVDGeometryOwnerInterface*>> ObjectsWaitingForGeometry;
 	
 	TSharedPtr<FChaosVDSolverDataSelection> SolverDataSelectionObject;
 
 	TArray<TObjectPtr<AChaosVDDataContainerBaseActor>> AvailableDataContainerActors;
+
+	bool bPendingUpdateRequest = false;
 
 	friend class FChaosVDGeometryBuilder;
 	friend class FChaosVDSelectionCustomization;
 	friend class FChaosVDPlaybackViewportClient;
 	friend class FChaosVDPlaybackController;
 };
+

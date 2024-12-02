@@ -67,7 +67,7 @@ public:
 	 *	@param MeshIndex Index of the current component being processed. This is useful when this method is called recursively
 	 *	@param InTransform to apply to the generated components/geometry
 	 */
-	void CreateMeshesFromImplicitObject(const Chaos::FImplicitObject* InImplicitObject, AActor* Owner, TArray<TSharedPtr<FChaosVDExtractedGeometryDataHandle>>& OutMeshDataHandles, int32 AvailableShapeDataNum = 0, const int32 DesiredLODCount = 0, const Chaos::FRigidTransform3& InTransform = Chaos::FRigidTransform3(), const int32 MeshIndex = 0);
+	void CreateMeshesFromImplicitObject(const Chaos::FImplicitObject* InImplicitObject, TArray<TSharedPtr<FChaosVDExtractedGeometryDataHandle>>& OutMeshDataHandles, int32 AvailableShapeDataNum = 0, const int32 DesiredLODCount = 0, const Chaos::FRigidTransform3& InTransform = Chaos::FRigidTransform3(), const int32 MeshIndex = 0);
 
 	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 	virtual FString GetReferencerName() const override
@@ -91,7 +91,7 @@ public:
 
 private:
 	
-	void CreateMeshesFromImplicit_Internal(const Chaos::FImplicitObject* InRootImplicitObject,const Chaos::FImplicitObject* InLeafImplicitObject, AActor* Owner, TArray<TSharedPtr<FChaosVDExtractedGeometryDataHandle>>& OutMeshDataHandles, const int32 DesiredLODCount = 0, const Chaos::FRigidTransform3& InTransform = Chaos::FRigidTransform3(), const int32 ParentShapeInstanceIndex = 0, int32 AvailableShapeDataNum = 0);
+	void CreateMeshesFromImplicit_Internal(const Chaos::FImplicitObject* InRootImplicitObject,const Chaos::FImplicitObject* InLeafImplicitObject, TArray<TSharedPtr<FChaosVDExtractedGeometryDataHandle>>& OutMeshDataHandles, const int32 DesiredLODCount = 0, const Chaos::FRigidTransform3& InTransform = Chaos::FRigidTransform3(), const int32 ParentShapeInstanceIndex = 0, int32 AvailableShapeDataNum = 0);
 	
 public:
 	/**
@@ -128,6 +128,9 @@ private:
 	void SetMeshComponentMaterial(IChaosVDGeometryComponent* GeometryComponent);
 
 public:
+
+	void HandleNewGeometryData(const Chaos::FConstImplicitObjectPtr& Geometry, const uint32 GeometryID);
+
 	/**
 	 * Finds or creates a Mesh component for the geometry data handle provided, and add a new instance of that geometry to it
 	 * @param InOwningParticleData Particle data from which the implicit object is from
@@ -311,6 +314,69 @@ private:
 	TWeakPtr<FChaosVDScene> SceneWeakPtr;
 
 	bool bInitialized = false;
+
+	struct FSourceGeometryHashCache
+	{
+		/** Returns the hash for the provided implicit object and caches it if it is the first time we see it.
+		 * @param ImplicitObject Implicit Object from which get the hash from
+		 */
+		[[nodiscard]] uint32 GetAndCacheGeometryHash(const Chaos::FImplicitObject* ImplicitObject)
+		{
+			if (!ImplicitObject)
+			{
+				return 0;
+			}
+
+			{
+				FReadScopeLock ReadLock(CacheLock);
+				if (uint32* FoundHash = CachedGeometryHashes.Find(ImplicitObject))
+				{
+					return *FoundHash;
+				}
+			}
+			
+			const uint32 GeometryHash = ImplicitObject->GetTypeHash();
+			CacheImplicitObjectHash(ImplicitObject, GeometryHash);
+
+			return GeometryHash;
+		}
+
+		/** Returns true if we have the hash for the provided implicit object in cache
+		 * @param ImplicitObject Implicit Object to cache
+		 */
+		bool HasGeometryInHashCache(const Chaos::FImplicitObject* ImplicitObject)
+		{
+			FReadScopeLock ReadLock(CacheLock);
+			return CachedGeometryHashes.Contains(ImplicitObject);
+		}
+
+		/** Caches the provided hash linking it to the provided implicit object
+		 * @param ImplicitObject Implicit Object from which the has was calculated from
+		 * @param Hash Hash from the Implicit Object
+		 */
+		void CacheImplicitObjectHash(const Chaos::FImplicitObject* ImplicitObject, uint32 Hash)
+		{
+			if (!ImplicitObject)
+			{
+				return;
+			}
+	
+			FWriteScopeLock WriteLock(CacheLock);
+			CachedGeometryHashes.Add(ImplicitObject, Hash);
+		}
+
+		/** Clears the hash cache */
+		void Reset()
+		{
+			FWriteScopeLock WriteLock(CacheLock);
+			CachedGeometryHashes.Reset();
+		}
+
+		FRWLock CacheLock;
+		TMap<const void*, uint32> CachedGeometryHashes;
+	};
+
+	FSourceGeometryHashCache SourceGeometryCache;
 	
 	friend class FChaosVDGeometryGenerationTask;
 };
@@ -457,7 +523,7 @@ TSharedPtr<FChaosVDMeshDataInstanceHandle> FChaosVDGeometryBuilder::CreateMeshDa
 	{
 		constexpr bool bIsWorldSpace = true;
 		const FTransform OwningParticleTransform(InOwningParticleData.ParticlePositionRotation.MR, InOwningParticleData.ParticlePositionRotation.MX);
-		MeshComponentHandle = CVDGeometryComponent->AddMeshInstance(OwningParticleTransform, bIsWorldSpace, InExtractedGeometryDataHandle, InOwningParticleData.ParticleIndex, InOwningParticleData.SolverID);
+		MeshComponentHandle = CVDGeometryComponent->AddMeshInstance(OwningParticleTransform, bIsWorldSpace, InExtractedGeometryDataHandle.ToSharedRef(), InOwningParticleData.ParticleIndex, InOwningParticleData.SolverID);
 		
 		MeshComponentHandle->SetGeometryBuilder(AsWeak());
 	}
@@ -473,13 +539,6 @@ void FChaosVDGeometryBuilder::UpdateMeshDataInstance(TSharedPtr<FChaosVDMeshData
 	if (!HandleToUpdate.IsValid())
 	{
 		UE_LOG(LogChaosVDEditor, Error, TEXT("[%s] Failed To Update Mesh Data Handle | Mesh Data Handle is invalid. "), ANSI_TO_TCHAR(__FUNCTION__));
-		return;
-	}
-	
-	TSharedPtr<FChaosVDExtractedGeometryDataHandle> ExtractedGeometryDataHandle = HandleToUpdate->GetGeometryHandle();
-	if (!ExtractedGeometryDataHandle.IsValid())
-	{
-		UE_LOG(LogChaosVDEditor, Error, TEXT("[%s] Failed To Update Mesh Data Handle | Geometry Data Handle is invalid. "), ANSI_TO_TCHAR(__FUNCTION__));
 		return;
 	}
 

@@ -81,8 +81,6 @@ bool FChaosVDPlaybackController::LoadChaosVDRecordingFromTraceSession(const FCha
 	LoadedRecording->SetIsLive(InSessionDescriptor.bIsLiveSession);
 
 	HandleCurrentRecordingUpdated();
-
-	LoadedRecording->OnGeometryDataLoaded().AddRaw(this, &FChaosVDPlaybackController::EnqueueGeometryDataUpdate);
 	
 	if (TSharedPtr<FChaosVDScene> ScenePtr = SceneToControl.Pin())
 	{
@@ -179,16 +177,11 @@ void FChaosVDPlaybackController::EnqueueTrackInfoUpdate(const TSharedRef<const F
 	TrackInfoUpdateGTQueue.Enqueue(InfoUpdate);
 }
 
-void FChaosVDPlaybackController::EnqueueGeometryDataUpdate(const Chaos::FConstImplicitObjectPtr& NewGeometry, const uint32 GeometryID)
-{	
-	GeometryDataUpdateGTQueue.Enqueue({NewGeometry, GeometryID });
-}
-
 void FChaosVDPlaybackController::PlaySolverStageData(int32 TrackID, const TSharedRef<FChaosVDScene>& InSceneToControlSharedPtr, const FChaosVDSolverFrameData& InSolverFrameData, int32 StageIndex)
 {
 	if (InSolverFrameData.SolverSteps.IsValidIndex(StageIndex))
 	{
-		InSceneToControlSharedPtr->UpdateFromRecordedStepData(TrackID, InSolverFrameData.SolverSteps[StageIndex], InSolverFrameData);
+		InSceneToControlSharedPtr->UpdateFromRecordedSolverStageData(TrackID, InSolverFrameData.SolverSteps[StageIndex], InSolverFrameData);
 	}
 	else
 	{
@@ -708,18 +701,6 @@ void FChaosVDPlaybackController::GetAvailableTrackInfosAtTrackFrame_AssumesLocke
 bool FChaosVDPlaybackController::Tick(float DeltaTime)
 {
 	TickPlayback(DeltaTime);
-
-	if (!GeometryDataUpdateGTQueue.IsEmpty())
-	{
-		FChaosVDGeometryDataUpdate GeometryDataUpdate;
-		while (GeometryDataUpdateGTQueue.Dequeue(GeometryDataUpdate))
-		{
-			if (const TSharedPtr<FChaosVDScene> ScenePtr = SceneToControl.Pin())
-			{
-				ScenePtr->HandleNewGeometryData(GeometryDataUpdate.NewGeometry, GeometryDataUpdate.GeometryID);
-			}
-		}
-	}
 
 	const TWeakPtr<FChaosVDPlaybackController> ThisWeakPtr = DoesSharedInstanceExist() ? AsWeak() : nullptr;
 	if (!ThisWeakPtr.IsValid())

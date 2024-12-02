@@ -5,14 +5,15 @@
 #include "Visualizers/ChaosVDComponentVisualizerBase.h"
 #include "ComponentVisualizer.h"
 #include "HAL/Platform.h"
-#include "IChaosVDParticleVisualizationDataProvider.h"
 #include "Settings/ChaosVDParticleVisualizationSettings.h"
 #include "Templates/SharedPointer.h"
 
 class FChaosVDGeometryBuilder;
-struct FChaosParticleDataDebugDrawSettings;
-
 class UChaosVDParticleVisualizationDebugDrawSettings;
+
+struct FChaosParticleDataDebugDrawSettings;
+struct FChaosVDParticleDataWrapper;
+
 
 struct FChaosVDParticleDataVisualizationContext : public FChaosVDVisualizationContext
 {

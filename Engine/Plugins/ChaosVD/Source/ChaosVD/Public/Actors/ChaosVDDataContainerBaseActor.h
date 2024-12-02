@@ -5,6 +5,7 @@
 #include "GameFramework/Actor.h"
 #include "ChaosVDDataContainerBaseActor.generated.h"
 
+struct FChaosVDFrameStageData;
 class FChaosVDExtension;
 class FChaosVDScene;
 
@@ -25,6 +26,8 @@ public:
 
 	virtual void UpdateFromNewSolverFrameData(const FChaosVDSolverFrameData& InSolverFrameData);
 
+	virtual void UpdateFromNewSolverStageData(const FChaosVDSolverFrameData& InSolverFrameData, const FChaosVDFrameStageData& InSolverFrameStageData);
+
 	virtual void Destroyed() override;
 
 	virtual void SetScene(TWeakPtr<FChaosVDScene> InScene)
@@ -34,10 +37,17 @@ public:
 	
 	void SetSolverID(int32 InSolverID);
 
+	int32 GetSolverID() const
+	{
+		return SolverDataID;
+	}
+
 	virtual const FTransform& GetSimulationTransform() const
 	{
 		return FTransform::Identity;
 	}
+
+	virtual void UpdateVisibility(bool bIsVisible);
 
 	virtual bool IsVisible() const
 	{
@@ -50,6 +60,10 @@ public:
 	{
 		return SceneWeakPtr;
 	}
+	
+#if WITH_EDITOR
+	void SetIsTemporarilyHiddenInEditor(bool bIsHidden) override;
+#endif
 	
 protected:
 

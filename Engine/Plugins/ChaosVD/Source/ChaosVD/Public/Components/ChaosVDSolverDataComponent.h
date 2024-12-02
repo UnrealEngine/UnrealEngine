@@ -5,6 +5,7 @@
 #include "Components/ActorComponent.h"
 #include "ChaosVDSolverDataComponent.generated.h"
 
+struct FChaosVDFrameStageData;
 struct FChaosVDSolverFrameData;
 class FChaosVDScene;
 struct FChaosVDGameFrameData;
@@ -20,14 +21,27 @@ public:
 	virtual void SetScene(const TWeakPtr<FChaosVDScene>& InSceneWeakPtr);
 
 	virtual void UpdateFromNewGameFrameData(const FChaosVDGameFrameData& InGameFrameData) {}
+	virtual void UpdateFromNewSolverStageData(const FChaosVDSolverFrameData& InSolverFrameData, const FChaosVDFrameStageData& InSolverFrameStageData) {}
 	virtual void UpdateFromSolverFrameData(const FChaosVDSolverFrameData& InSolverFrameData) {}
+
+	bool IsVisible() const
+	{
+		return bIsVisible;
+	}
+
+	virtual void SetVisibility(bool bNewIsVisible);
 	
-	void SetSolverID(int32 InSolverID) { SolverID = InSolverID; }
+	void SetSolverID(int32 InSolverID)
+	{
+		SolverID = InSolverID;
+	}
 
 protected:
 
 	TWeakPtr<FChaosVDScene> SceneWeakPtr;
 
 	int32 SolverID = INDEX_NONE;
+
+	bool bIsVisible = true;
 };
 

@@ -161,7 +161,7 @@ void FChaosVDCharacterGroundConstraintDataComponentVisualizer::DrawConstraint(co
 
 	TSharedPtr<const FChaosVDParticleDataWrapper> CharacterParticleData = nullptr;
 
-	if (AChaosVDParticleActor* CharacterParticle = VisualizationContext.SolverInfoActor->GetParticleActor(InConstraintData.CharacterParticleIndex))
+	if (TSharedPtr<FChaosVDSceneParticle> CharacterParticle = VisualizationContext.SolverInfoActor->GetParticleInstance(InConstraintData.CharacterParticleIndex))
 	{
 		CharacterParticleData = CharacterParticle->GetParticleData();
 	}

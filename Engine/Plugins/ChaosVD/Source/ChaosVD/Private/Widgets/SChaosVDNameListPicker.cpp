@@ -68,10 +68,15 @@ void SChaosVDNameListPicker::Construct(const FArguments& InArgs)
 
 void SChaosVDNameListPicker::UpdateNameList(TArray<TSharedPtr<FName>>&& NewNameList)
 {
+	if (NewNameList.IsEmpty() && CachedNameList.IsEmpty())
+	{
+		return;
+	}
+
 	// TODO: It might be worth to check is the array is different before doing this, but it might be more expensive
 	CachedNameList = MoveTemp(NewNameList);
 
-	if(!HasElements())
+	if (!HasElements())
 	{
 		CurrentSelectedName = nullptr;
 	}

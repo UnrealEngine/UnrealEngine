@@ -6,7 +6,6 @@
 #include "Widgets/SCompoundWidget.h"
 
 struct FChaosVDSolverDataSelectionHandle;
-class AChaosVDParticleActor;
 class FChaosVDScene;
 class IStructureDetailsView;
 class IChaosVDCollisionDataProviderInterface;
@@ -19,7 +18,7 @@ class SChaosVDCollisionDataInspector : public SChaosVDConstraintDataInspector
 {
 public:
 
-	void SetCollisionDataProviderObjectToInspect(IChaosVDCollisionDataProviderInterface* CollisionDataProvider);
+	void SetCollisionDataListToInspect(TConstArrayView<TSharedPtr<FChaosVDParticlePairMidPhase>> CollisionDataList);
 
 	virtual void SetConstraintDataToInspect(const TSharedPtr<FChaosVDSolverDataSelectionHandle>& InDataSelectionHandle) override;
 
@@ -57,4 +56,5 @@ protected:
 	TSharedPtr<FName> CurrentSelectedName;
 
 	TSharedPtr<IStructureDetailsView> SecondaryCollisionDataDetailsPanel;
+	
 };

@@ -51,6 +51,9 @@ struct FChaosVDFrameStageData
 	TMap<int32, TArray<TSharedPtr<FChaosVDParticlePairMidPhase>>> RecordedMidPhasesByParticleID;
 	TSet<int32> ParticlesDestroyedIDs;
 
+	// Used for de-duplication during trace analysis
+	TMap<int32, int32> CurrentRecordedParticlesIndexes;
+
 	EChaosVDSolverStageFlags StageFlags = EChaosVDSolverStageFlags::None;
 };
 

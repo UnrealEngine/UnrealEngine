@@ -69562,7 +69562,9 @@
     <File Name="Engine/Plugins/ChaosVD/Resources/Prev_16x.png" Hash="8b7a61946d51b473b313403cdd07849a786231e8" />
     <File Name="Engine/Plugins/ChaosVD/Resources/RecordLiveSession.png" Hash="140fcbf83ec99dc486c92fee85f252518828db5a" />
     <File Name="Engine/Plugins/ChaosVD/Resources/RecordToFile.png" Hash="343f37e9601bc9df81acd62bcf811618c6e472a0" />
+    <File Name="Engine/Plugins/ChaosVD/Resources/RigidBodyIcon_16x.png" Hash="d20de2103a2d2553e14c1c03410df5d4dd369b81" />
     <File Name="Engine/Plugins/ChaosVD/Resources/Session_20.svg" Hash="0efa83662a4be065126dc1def10b31d8a35aed3d" />
+    <File Name="Engine/Plugins/ChaosVD/Resources/SolverIcon_16x.png" Hash="ebdbdd15a469f13041b7a2aac118f787cb3c4068" />
     <File Name="Engine/Plugins/ChaosVD/Resources/Stop_16x.png" Hash="84d6b379ad0bb3d7cdebc79583d4ef040540d283" />
     <File Name="Engine/Plugins/ChaosVD/Resources/Unlinked.svg" Hash="c5a7f52ca2ccde2bba7e06398fc80bd90814ab68" />
     <File Name="Engine/Plugins/ChaosVD/Resources/WorldOutliner.svg" Hash="5c9868a86fdfa823c34686ef27a524c32abfa495" />

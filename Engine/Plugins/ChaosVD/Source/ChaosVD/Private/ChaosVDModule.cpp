@@ -4,7 +4,7 @@
 
 #include "ChaosVDCommands.h"
 #include "ChaosVDEngine.h"
-#include "ChaosVDParticleActorCustomization.h"
+#include "ChaosVDSceneParticleCustomization.h"
 #include "ChaosVDSettingsManager.h"
 #include "ChaosVDStyle.h"
 #include "ChaosVDTabsIDs.h"

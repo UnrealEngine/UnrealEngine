@@ -2,7 +2,6 @@
 
 #include "ChaosVDSolverCollisionDataComponentVisualizer.h"
 
-#include "ChaosVDParticleActor.h"
 #include "ChaosVDScene.h"
 #include "ChaosVDSettingsManager.h"
 #include "ChaosVDTabsIDs.h"
@@ -14,6 +13,7 @@
 #include "ToolMenus.h"
 #include "ToolMenuEntry.h"
 #include "ToolMenuSection.h"
+#include "Components/ChaosVDParticleDataComponent.h"
 #include "Visualizers/ChaosVDDebugDrawUtils.h"
 #include "Widgets/SChaosVDCollisionDataInspector.h"
 #include "Widgets/SChaosVDViewportToolbar.h"
@@ -59,8 +59,14 @@ void FChaosVDSolverCollisionDataComponentVisualizer::DrawVisualization(const UAc
 		return;
 	}
 
-	const AChaosVDSolverInfoActor* SolverInfoContainer = Cast<AChaosVDSolverInfoActor>(CollisionDataComponent->GetOwner());
+	AChaosVDSolverInfoActor* SolverInfoContainer = Cast<AChaosVDSolverInfoActor>(CollisionDataComponent->GetOwner());
 	if (!SolverInfoContainer)
+	{
+		return;
+	}
+
+	UChaosVDParticleDataComponent* ParticleDataComponent = SolverInfoContainer->GetParticleDataComponent();
+	if (!ParticleDataComponent)
 	{
 		return;
 	}
@@ -91,18 +97,17 @@ void FChaosVDSolverCollisionDataComponentVisualizer::DrawVisualization(const UAc
 	}
 	else
 	{
-		const TArray<int32>& SelectedParticlesIDs = SolverInfoContainer->GetSelectedParticlesIDs();
-
-		for (const int32 SelectedParticleID : SelectedParticlesIDs)
+		ParticleDataComponent->VisitSelectedParticleData([this, PDI, View, &VisualizationContext, CollisionDataComponent](const TSharedPtr<const FChaosVDParticleDataWrapper>& InParticleDataViewer)
 		{
-			if (const TArray<TSharedPtr<FChaosVDParticlePairMidPhase>>* ParticleMidPhases = CollisionDataComponent->GetMidPhasesForParticle(SelectedParticleID, EChaosVDParticlePairSlot::Any))
+			if (const TArray<TSharedPtr<FChaosVDParticlePairMidPhase>>* ParticleMidPhases = CollisionDataComponent->GetMidPhasesForParticle(InParticleDataViewer->ParticleIndex, EChaosVDParticlePairSlot::Any))
 			{
 				for (const TSharedPtr<FChaosVDParticlePairMidPhase>& MidPhase : *ParticleMidPhases)
 				{
-					DrawMidPhaseData(Component, MidPhase, VisualizationContext, View, PDI);
+					DrawMidPhaseData(CollisionDataComponent, MidPhase, VisualizationContext, View, PDI);
 				}
 			}
-		}
+			return true;
+		});
 	}
 }
 
@@ -127,7 +132,7 @@ void FChaosVDSolverCollisionDataComponentVisualizer::DrawMidPhaseData(const UAct
 	
 	if (MidPhase.IsValid())
 	{
-		AChaosVDParticleActor* ParticleActor = ScenePtr->GetParticleActor(VisualizationContext.SolverID, MidPhase->Particle0Idx);
+		TSharedPtr<FChaosVDSceneParticle> ParticleActor = ScenePtr->GetParticleInstance(VisualizationContext.SolverID, MidPhase->Particle0Idx);
 		if (!ParticleActor)
 		{
 			return;
@@ -180,8 +185,8 @@ void FChaosVDSolverCollisionDataComponentVisualizer::DrawMidPhaseData(const UAct
 
 				const bool bPruned = ManifoldPoint.bDisabled;
 
-				AChaosVDParticleActor* CVDParticleActor1 = ScenePtr->GetParticleActor(VisualizationContext.SolverID, Constraint.Particle1Index);
-				AChaosVDParticleActor* CVDParticleActor0 = ScenePtr->GetParticleActor(VisualizationContext.SolverID, Constraint.Particle0Index);
+				TSharedPtr<FChaosVDSceneParticle> CVDParticleActor1 = ScenePtr->GetParticleInstance(VisualizationContext.SolverID, Constraint.Particle1Index);
+				TSharedPtr<FChaosVDSceneParticle> CVDParticleActor0 = ScenePtr->GetParticleInstance(VisualizationContext.SolverID, Constraint.Particle0Index);
 				if (CVDParticleActor1 == nullptr || CVDParticleActor0 == nullptr)
 				{
 					continue;

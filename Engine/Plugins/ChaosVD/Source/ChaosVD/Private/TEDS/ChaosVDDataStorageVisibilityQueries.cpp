@@ -1,0 +1,103 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "ChaosVDDataStorageVisibilityQueries.h"
+
+#include "ChaosVDParticleEditorDataFactory.h"
+#include "ChaosVDSceneParticle.h"
+#include "Elements/Columns/TypedElementCompatibilityColumns.h"
+#include "Elements/Columns/TypedElementMiscColumns.h"
+#include "Elements/Columns/TypedElementTypeInfoColumns.h"
+#include "Elements/Columns/TypedElementVisibilityColumns.h"
+#include "Elements/Common/TypedElementQueryTypes.h"
+#include "Elements/Framework/TypedElementQueryBuilder.h"
+
+
+struct FTypedElementScriptStructTypeInfoColumn;
+
+
+void UChaosVDDataStorageVisibilityQueries::RegisterQueries(IEditorDataStorageProvider& DataStorage)
+{
+	Super::RegisterQueries(DataStorage);
+	
+	RegisterParticleAddVisibilityColumn(DataStorage);
+	RegisterParticleVisibilityToColumnQuery(DataStorage);
+	RegisterVisibilityColumnToParticleQuery(DataStorage);
+}
+
+void UChaosVDDataStorageVisibilityQueries::RegisterParticleAddVisibilityColumn(IEditorDataStorageProvider& DataStorage) const
+{
+	using namespace UE::Editor::DataStorage::Queries;
+
+	DataStorage.RegisterQuery(
+		Select(
+			TEXT("Particle Visibility Object to New Column"),
+			FProcessor(EQueryTickPhase::FrameEnd, DataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncExternalToDataStorage)).SetExecutionMode(EExecutionMode::GameThread),
+			[](IQueryContext& Context, RowHandle Row, const FTypedElementExternalObjectColumn& RawObject, const FTypedElementScriptStructTypeInfoColumn& TypeInfo)
+			{
+				if (RawObject.Object && TypeInfo.TypeInfo == FChaosVDSceneParticle::StaticStruct())
+				{
+					FChaosVDSceneParticle* Particle = static_cast<FChaosVDSceneParticle*>(RawObject.Object);
+					
+					Context.AddColumn(Row, FVisibleInEditorColumn{ .bIsVisibleInEditor = Particle->IsVisible() });
+				}
+			})
+		.Where()
+			.All<FChaosVDObjectDataTag, FTypedElementSyncFromWorldTag>()
+			.None<FVisibleInEditorColumn>()
+		.Compile()
+	);
+}
+
+void UChaosVDDataStorageVisibilityQueries::RegisterParticleVisibilityToColumnQuery(IEditorDataStorageProvider& DataStorage) const
+{
+	using namespace UE::Editor::DataStorage::Queries;
+
+	DataStorage.RegisterQuery(
+		Select(
+			TEXT("Particle Visibility Object to Column"),
+			FProcessor(EQueryTickPhase::FrameEnd, DataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncExternalToDataStorage)).SetExecutionMode(EExecutionMode::GameThread),
+			[](IQueryContext& Context, RowHandle Row, const FTypedElementExternalObjectColumn& RawObject, const FTypedElementScriptStructTypeInfoColumn& TypeInfo, FVisibleInEditorColumn& VisibilityColumn)
+			{
+				if (RawObject.Object && TypeInfo.TypeInfo == FChaosVDSceneParticle::StaticStruct())
+				{
+					FChaosVDSceneParticle* Particle = static_cast<FChaosVDSceneParticle*>(RawObject.Object);
+					
+					VisibilityColumn.bIsVisibleInEditor = Particle->IsVisible();
+				}
+			})
+		.Where()
+			.All<FChaosVDObjectDataTag, FTypedElementSyncFromWorldTag>()
+		.Compile()
+	);
+}
+
+void UChaosVDDataStorageVisibilityQueries::RegisterVisibilityColumnToParticleQuery(IEditorDataStorageProvider& DataStorage) const
+{
+	using namespace UE::Editor::DataStorage::Queries;
+
+	DataStorage.RegisterQuery(
+		Select(
+			TEXT("Particle Visibility Column to Object"),
+			FProcessor(EQueryTickPhase::FrameEnd, DataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncDataStorageToExternal)).SetExecutionMode(EExecutionMode::GameThread),
+			[](IQueryContext& Context, RowHandle Row, const FTypedElementExternalObjectColumn& RawObject, const FTypedElementScriptStructTypeInfoColumn& TypeInfo, const FVisibleInEditorColumn& VisibilityColumn)
+			{
+				if (RawObject.Object && TypeInfo.TypeInfo == FChaosVDSceneParticle::StaticStruct())
+				{
+					FChaosVDSceneParticle* Particle = static_cast<FChaosVDSceneParticle*>(RawObject.Object);
+
+					if (VisibilityColumn.bIsVisibleInEditor)
+					{
+						Particle->RemoveHiddenFlag(EChaosVDHideParticleFlags::HiddenBySceneOutliner);
+					}
+					else
+					{
+						Particle->AddHiddenFlag(EChaosVDHideParticleFlags::HiddenBySceneOutliner);
+					}
+					Particle->UpdateGeometryComponentsVisibility();
+				}
+			})
+		.Where()
+			.All<FChaosVDObjectDataTag, FTypedElementSyncBackToWorldTag>()
+		.Compile()
+	);
+}

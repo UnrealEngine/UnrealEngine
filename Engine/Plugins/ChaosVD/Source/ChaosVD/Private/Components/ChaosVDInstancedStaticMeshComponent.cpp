@@ -31,10 +31,12 @@ void UChaosVDInstancedStaticMeshComponent::UpdateInstanceVisibility(const TShare
 	}
 
 	constexpr bool bIsWorldSpaceTransform = true;
-	constexpr bool bMarkRenderDirty = true;
+	constexpr bool bMarkRenderDirty = false;
 	constexpr bool bTeleport = true;
 
 	UpdateInstanceTransform(InstanceIndex, Transform, bIsWorldSpaceTransform, bMarkRenderDirty, bTeleport);
+
+	bHadTransformsUpdate = true;
 }
 
 void UChaosVDInstancedStaticMeshComponent::SetIsSelected(const TSharedPtr<FChaosVDMeshDataInstanceHandle>& InInstanceHandle, bool bIsSelected)
@@ -117,10 +119,12 @@ void UChaosVDInstancedStaticMeshComponent::UpdateInstanceWorldTransform(const TS
 	}
 
 	constexpr bool bIsWorldSpaceTransform = true;
-	constexpr bool bMarkRenderDirty = true;
+	constexpr bool bMarkRenderDirty = false;
 	constexpr bool bTeleport = true;
 
 	UpdateInstanceTransform(InstanceIndex, NewTransform, bIsWorldSpaceTransform, bMarkRenderDirty, bTeleport);
+
+	bHadTransformsUpdate = true;
 }
 
 TArrayView<TSharedPtr<FChaosVDMeshDataInstanceHandle>> UChaosVDInstancedStaticMeshComponent::GetMeshDataInstanceHandles()
@@ -186,7 +190,7 @@ void UChaosVDInstancedStaticMeshComponent::OnDisposed()
 		UnregisterComponent();
 	}
 
-	if (AActor* Owner =GetOwner())
+	if (AActor* Owner = GetOwner())
 	{
 		Owner->RemoveOwnedComponent(this);
 	}
@@ -209,14 +213,13 @@ bool UChaosVDInstancedStaticMeshComponent::UpdateGeometryKey(const uint32 NewHan
 	return true;
 }
 
-TSharedPtr<FChaosVDMeshDataInstanceHandle> UChaosVDInstancedStaticMeshComponent::AddMeshInstance(const FTransform InstanceTransform, bool bIsWorldSpace, const TSharedPtr<FChaosVDExtractedGeometryDataHandle>& InGeometryHandle, int32 ParticleID, int32 SolverID)
+TSharedPtr<FChaosVDMeshDataInstanceHandle> UChaosVDInstancedStaticMeshComponent::AddMeshInstance(const FTransform InstanceTransform, bool bIsWorldSpace, const TSharedRef<FChaosVDExtractedGeometryDataHandle>& InGeometryHandle, int32 ParticleID, int32 SolverID)
 {
 	int32 InstanceIndex = AddInstance(InstanceTransform, bIsWorldSpace);
 
 	check(InstanceIndex != INDEX_NONE);
 
-	const TSharedPtr<FChaosVDMeshDataInstanceHandle> InstanceHandle = MakeShared<FChaosVDMeshDataInstanceHandle>(InstanceIndex, this, ParticleID, SolverID);
-	InstanceHandle->SetGeometryHandle(InGeometryHandle);
+	const TSharedPtr<FChaosVDMeshDataInstanceHandle> InstanceHandle = MakeShared<FChaosVDMeshDataInstanceHandle>(InstanceIndex, this, ParticleID, SolverID, InGeometryHandle);
 
 	const uint32 NewHandleGeometryKey = InGeometryHandle->GetGeometryKey();
 
@@ -230,7 +233,7 @@ TSharedPtr<FChaosVDMeshDataInstanceHandle> UChaosVDInstancedStaticMeshComponent:
 	return InstanceHandle;
 }
 
-void UChaosVDInstancedStaticMeshComponent::AddMeshInstanceForHandle(TSharedPtr<FChaosVDMeshDataInstanceHandle> MeshDataHandle, const FTransform InstanceTransform, bool bIsWorldSpace, const TSharedPtr<FChaosVDExtractedGeometryDataHandle>& InGeometryHandle, int32 ParticleID, int32 SolverID)
+void UChaosVDInstancedStaticMeshComponent::AddMeshInstanceForHandle(TSharedPtr<FChaosVDMeshDataInstanceHandle> MeshDataHandle, const FTransform InstanceTransform, bool bIsWorldSpace, const TSharedRef<FChaosVDExtractedGeometryDataHandle>& InGeometryHandle, int32 ParticleID, int32 SolverID)
 {
 	const int32 InstanceIndex = AddInstance(InstanceTransform, bIsWorldSpace);
 
@@ -311,6 +314,17 @@ bool UChaosVDInstancedStaticMeshComponent::Modify(bool bAlwaysMarkDirty)
 bool UChaosVDInstancedStaticMeshComponent::IsNavigationRelevant() const
 {
 	return false;
+}
+
+void UChaosVDInstancedStaticMeshComponent::TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
+{
+	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+
+	if (bHadTransformsUpdate)
+	{
+		MarkRenderStateDirty();
+		bHadTransformsUpdate = false;
+	}
 }
 
 uint32 UChaosVDInstancedStaticMeshComponent::GetGeometryKey() const

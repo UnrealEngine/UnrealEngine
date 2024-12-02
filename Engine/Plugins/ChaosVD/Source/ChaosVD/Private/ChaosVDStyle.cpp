@@ -73,6 +73,9 @@ TSharedRef< FSlateStyleSet > FChaosVDStyle::Create()
 	Style->Set("LinkedIcon", new IMAGE_BRUSH_SVG(TEXT("Linked"), Icon16x16));
 	Style->Set("UnLinkedIcon", new IMAGE_BRUSH_SVG(TEXT("UnLinked"), Icon16x16));
 
+	Style->Set("RigidBodyIcon", new IMAGE_BRUSH(TEXT("RigidBodyIcon_16x"), Icon16x16));
+	Style->Set("SolverIcon", new IMAGE_BRUSH(TEXT("SolverIcon_16x"), Icon16x16));
+
 	return Style;
 }
 

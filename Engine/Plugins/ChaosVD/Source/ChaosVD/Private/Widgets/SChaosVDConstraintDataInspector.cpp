@@ -9,6 +9,7 @@
 #include "Actors/ChaosVDSolverInfoActor.h"
 #include "Widgets/SChaosVDWarningMessageBox.h"
 #include "Modules/ModuleManager.h"
+#include "TEDS/ChaosVDStructTypedElementData.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SScrollBox.h"
@@ -291,7 +292,12 @@ void SChaosVDConstraintDataInspector::HandleSceneUpdated()
 void SChaosVDConstraintDataInspector::ClearInspector()
 {
 	DataBeingInspectedCopy = nullptr;
-	MainDataDetailsView->SetStructureData(nullptr);
+
+	if (MainDataDetailsView->GetStructureProvider())
+	{
+		MainDataDetailsView->SetStructureData(nullptr);
+	}
+	
 	CurrentDataSelectionHandle = MakeShared<FChaosVDSolverDataSelectionHandle>();
 }
 
@@ -299,7 +305,7 @@ FText SChaosVDConstraintDataInspector::GetParticleName_Internal(int32 SolverID, 
 {
 	if (const TSharedPtr<FChaosVDScene> ScenePtr = SceneWeakPtr.Pin())
 	{
-		if (AChaosVDParticleActor* ParticleActor = ScenePtr->GetParticleActor(SolverID, ParticleID))
+		if (TSharedPtr<FChaosVDSceneParticle> ParticleActor = ScenePtr->GetParticleInstance(SolverID, ParticleID))
 		{
 			if (TSharedPtr<const FChaosVDParticleDataWrapper> ParticleData = ParticleActor->GetParticleData())
 			{
@@ -315,9 +321,10 @@ void SChaosVDConstraintDataInspector::SelectParticle(int32 SolverID, int32 Parti
 {
 	if (const TSharedPtr<FChaosVDScene> ScenePtr = SceneWeakPtr.Pin())
 	{
-		if (AChaosVDParticleActor* ParticleActor = ScenePtr->GetParticleActor(SolverID, ParticleID))
+		if (TSharedPtr<FChaosVDSceneParticle> ParticleActor = ScenePtr->GetParticleInstance(SolverID, ParticleID))
 		{
-			ScenePtr->SetSelectedObject(ParticleActor);
+			using namespace Chaos::VD::TypedElementDataUtil;
+			ScenePtr->SetSelected(AcquireTypedElementHandleForStruct(ParticleActor.Get(), true));
 		}
 	}
 }

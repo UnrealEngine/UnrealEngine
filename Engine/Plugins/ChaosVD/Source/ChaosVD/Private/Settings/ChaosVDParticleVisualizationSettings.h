@@ -292,8 +292,6 @@ public:
 	static void SetGeometryVisualizationFlags(EChaosVDGeometryVisibilityFlags Flags);
 	static EChaosVDGeometryVisibilityFlags GetGeometryVisualizationFlags();
 
-private:
-
 	/** Set of flags to enable/disable visibility of specific types of geometry/particles */
 	UPROPERTY(config, meta = (Bitmask, BitmaskEnum = "/Script/ChaosVD.EChaosVDGeometryVisibilityFlags"))
 	uint32 GeometryVisibilityFlags = static_cast<uint32>(EChaosVDGeometryVisibilityFlags::Simulated | EChaosVDGeometryVisibilityFlags::Simple | EChaosVDGeometryVisibilityFlags::ShowHeightfields | EChaosVDGeometryVisibilityFlags::Complex | EChaosVDGeometryVisibilityFlags::Query);
