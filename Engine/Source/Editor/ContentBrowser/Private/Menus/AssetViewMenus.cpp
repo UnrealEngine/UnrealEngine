@@ -64,10 +64,14 @@ using namespace UE::Editor::ContentBrowser;
 
 FDelayedAutoRegisterHelper SAssetView::AssetViewOptionsMenuRegistration(
 	EDelayedRegisterRunPhase::EndOfEngineInit,
-	[]
+	[](const EDelayedRegisterRunPhase InPhase)
 	{
 		static const FName AssetViewOptionsMenuName("ContentBrowser.AssetViewOptions");
-		if (!ensureAlways(!UToolMenus::Get()->IsMenuRegistered(AssetViewOptionsMenuName)))
+		if (InPhase == EDelayedRegisterRunPhase::LiveCodingReload)
+		{
+			UToolMenus::Get()->RemoveMenu(AssetViewOptionsMenuName);
+		}
+		else if (!ensureAlways(!UToolMenus::Get()->IsMenuRegistered(AssetViewOptionsMenuName)))
 		{
 			return;
 		}
@@ -177,7 +181,7 @@ FDelayedAutoRegisterHelper SAssetView::AssetViewOptionsMenuRegistration(
 						// Filter Bar Section
 						if (TSharedPtr<SFilterList> FilterBarPinned = AssetView->FilterBar.Pin())
 						{
-							FToolMenuSection& Section = InMenu->AddSection("FilterBar", LOCTEXT("FilterBarHeading", "Filter Display"));
+							FToolMenuSection& Section = InMenu->FindOrAddSection("FilterBar", LOCTEXT("FilterBarHeading", "Filter Display"));
 
 							Section.AddMenuEntry(
 								"VerticalLayout",
@@ -230,7 +234,7 @@ FDelayedAutoRegisterHelper SAssetView::AssetViewOptionsMenuRegistration(
 
 						auto CreateThumbnailSizeSubMenu = [AssetView](UToolMenu* SubMenu)
 						{
-							FToolMenuSection& SizeSection = SubMenu->AddSection("ThumbnailSizes");
+							FToolMenuSection& SizeSection = SubMenu->FindOrAddSection("ThumbnailSizes");
 
 							for (int32 EnumValue = static_cast<int32>(EThumbnailSize::Tiny); EnumValue < static_cast<int32>(EThumbnailSize::MAX); ++EnumValue)
 							{
@@ -469,7 +473,7 @@ FDelayedAutoRegisterHelper SAssetView::AssetViewOptionsMenuRegistration(
 						if (AssetView->GetColumnViewVisibility() == EVisibility::Visible)
 						{
 							{
-								FToolMenuSection& Section = InMenu->AddSection("AssetColumns", LOCTEXT("ToggleColumnsHeading", "Columns"));
+								FToolMenuSection& Section = InMenu->FindOrAddSection("AssetColumns", LOCTEXT("ToggleColumnsHeading", "Columns"));
 
 								Section.AddMenuEntry(
 									"ResetColumns",
@@ -503,11 +507,12 @@ FDelayedAutoRegisterHelper SAssetView::AssetViewOptionsMenuRegistration(
 
 			ContentBrowserMenuUtils::AddFiltersToMenu(InMenu, OwningContentBrowserName, FilterParams);
 		}));
-	});
+	},
+	true);
 
 FDelayedAutoRegisterHelper SAssetView::ToolBarMenuExtensionRegistration(
 	EDelayedRegisterRunPhase::EndOfEngineInit,
-	[]
+	[](const EDelayedRegisterRunPhase InPhase)
 	{
 		// @todo: Remove when old style is removed, all extensions are for the new style so early-out if it's not enabled
 		if (!IsNewStyleEnabled())
@@ -576,17 +581,17 @@ FDelayedAutoRegisterHelper SAssetView::ToolBarMenuExtensionRegistration(
 					}
 				}));
 		}
-	});
+	},
+	true);
 
 FDelayedAutoRegisterHelper SAssetView::NavigationBarMenuExtensionRegistration(
 	EDelayedRegisterRunPhase::EndOfEngineInit,
-	[]
+	[](const EDelayedRegisterRunPhase InPhase)
 	{
 		static const FName NavigationBarName("ContentBrowser.NavigationBar");
 		if (UToolMenu* NavigationBarMenu = UToolMenus::Get()->ExtendMenu(NavigationBarName))
 		{
 			FToolMenuSection& AssetCountSection = NavigationBarMenu->FindOrAddSection("AssetCount");
-			AssetCountSection.InsertPosition = FToolMenuInsert(NAME_None, EToolMenuInsertType::Last);
 			AssetCountSection.Alignment = EToolMenuSectionAlign::Last;
 
 			static bool bIsNewStyleEnabled = UE::Editor::ContentBrowser::IsNewStyleEnabled();
@@ -594,7 +599,7 @@ FDelayedAutoRegisterHelper SAssetView::NavigationBarMenuExtensionRegistration(
 			if (bIsNewStyleEnabled)
 			{
 				AssetCountSection.AddDynamicEntry(
-					"AssetCount",
+					NAME_None,
 					FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)
 					{
 						if (const UContentBrowserToolbarMenuContext* Context = InSection.FindContext<UContentBrowserToolbarMenuContext>())
@@ -620,6 +625,7 @@ FDelayedAutoRegisterHelper SAssetView::NavigationBarMenuExtensionRegistration(
 					}));
 			}
 		}
-	});
+	},
+	true);
 
 #undef LOCTEXT_NAMESPACE
