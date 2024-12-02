@@ -6618,6 +6618,13 @@ void FSlateApplication::ProcessMotionDetectedEvent( const FMotionEvent& MotionEv
 	FSlateDebugging::FScopeProcessInputEvent Scope(ESlateDebuggingInputEvent::MotionDetected, MotionEvent);
 #endif
 
+	const int32 UserIndex = MotionEvent.GetUserIndex();
+	const FPlatformUserId PlatUserId = FGenericPlatformMisc::GetPlatformUserForUserIndex(MotionEvent.GetUserIndex());
+	if (!ensure(PlatUserId.IsValid()))
+	{
+		return;
+	}
+
 	if (GSlateInputMotionFiresUserInteractionEvents)
 	{
 		SetLastUserInteractionTime(this->GetCurrentTime());
