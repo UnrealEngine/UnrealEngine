@@ -35,10 +35,10 @@ enum class EStateDiffType : uint8
 struct FStateSoftPath
 {
 	FStateSoftPath() = default;
-	explicit FStateSoftPath(gsl::not_null<const UStateTreeState*> InState);
+	explicit FStateSoftPath(TNotNull<const UStateTreeState*> InState);
 
-	UStateTreeState* ResolvePath(gsl::not_null<const UStateTree*> StateTree) const;
-	UStateTreeState* ResolvePath(gsl::not_null<const UStateTreeEditorData*> EditorData) const;
+	UStateTreeState* ResolvePath(TNotNull<const UStateTree*> StateTree) const;
+	UStateTreeState* ResolvePath(TNotNull<const UStateTreeEditorData*> EditorData) const;
 	FString ToDisplayName(bool Short = false) const;
 
 	/**

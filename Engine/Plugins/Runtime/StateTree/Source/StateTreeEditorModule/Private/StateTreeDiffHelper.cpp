@@ -32,7 +32,7 @@ FStateSoftPath::FChainElement::FChainElement(const UStateTreeState* State)
 	}
 }
 
-FStateSoftPath::FStateSoftPath(gsl::not_null<const UStateTreeState*> InState)
+FStateSoftPath::FStateSoftPath(TNotNull<const UStateTreeState*> InState)
 {
 	int32 ChainCount = 1;
 	const UStateTreeState* CurState = InState;
@@ -68,7 +68,7 @@ FString FStateSoftPath::ToDisplayName(bool Short) const
 	return Ret;
 }
 
-UStateTreeState* FStateSoftPath::ResolvePath(gsl::not_null<const UStateTree*> StateTree) const
+UStateTreeState* FStateSoftPath::ResolvePath(TNotNull<const UStateTree*> StateTree) const
 {
 	if (StateChain.Num() == 0)
 	{
@@ -78,7 +78,7 @@ UStateTreeState* FStateSoftPath::ResolvePath(gsl::not_null<const UStateTree*> St
 
 }
 
-UStateTreeState* FStateSoftPath::ResolvePath(gsl::not_null<const UStateTreeEditorData*> EditorData) const
+UStateTreeState* FStateSoftPath::ResolvePath(TNotNull<const UStateTreeEditorData*> EditorData) const
 {
 	if (StateChain.Num() == 0)
 	{

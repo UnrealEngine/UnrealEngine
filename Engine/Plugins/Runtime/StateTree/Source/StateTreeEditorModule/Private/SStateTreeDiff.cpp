@@ -197,7 +197,7 @@ void SDiffWidget::HandleAssetEditorRequestClose(UObject* Asset, const EAssetEdit
 	}
 }
 
-TSharedRef<SDiffWidget> SDiffWidget::CreateDiffWindow(const FText WindowTitle, gsl::not_null<const UStateTree*> OldStateTree, gsl::not_null<const UStateTree*> NewStateTree, const FRevisionInfo& OldRevision, const FRevisionInfo& NewRevision)
+TSharedRef<SDiffWidget> SDiffWidget::CreateDiffWindow(const FText WindowTitle, TNotNull<const UStateTree*> OldStateTree, TNotNull<const UStateTree*> NewStateTree, const FRevisionInfo& OldRevision, const FRevisionInfo& NewRevision)
 {
 	// sometimes we're comparing different revisions of one single asset (other
 	// times we're comparing two completely separate assets altogether)
@@ -231,21 +231,20 @@ TSharedRef<SDiffWidget> SDiffWidget::CreateDiffWindow(const FText WindowTitle, g
 	return StateTreeDiff;
 }
 
-TSharedRef<SDiffWidget> SDiffWidget::CreateDiffWindow(gsl::not_null<const UStateTree*> OldStateTree, gsl::not_null<const UStateTree*> NewStateTree,
+TSharedRef<SDiffWidget> SDiffWidget::CreateDiffWindow(TNotNull<const UStateTree*> OldStateTree, TNotNull<const UStateTree*> NewStateTree,
 	const FRevisionInfo& OldRevision, const FRevisionInfo& NewRevision, const UClass* StateTreeClass)
 {
-	check(OldStateTree || NewStateTree);
-
 	// sometimes we're comparing different revisions of one single asset (other
 	// times we're comparing two completely separate assets altogether)
-	const bool bIsSingleAsset = !OldStateTree || !NewStateTree || (NewStateTree->GetName() == OldStateTree->GetName());
+	//@TODO use pathname instead of asset name.
+	const bool bIsSingleAsset = NewStateTree->GetFName() == OldStateTree->GetFName();
 
 	FText WindowTitle = FText::Format(LOCTEXT("NamelessStateTreeDiff", "{0} Diff (experimental)"), StateTreeClass->GetDisplayNameText());
 	// if we're diffing one asset against itself
 	if (bIsSingleAsset)
 	{
 		// identify the assumed single asset in the window's title
-		const FString STName = NewStateTree ? NewStateTree->GetName() : OldStateTree->GetName();
+		const FString STName = NewStateTree->GetName();
 		WindowTitle = FText::Format(LOCTEXT("NamedStateTreeDiff", "{0} - {1} Diff (experimental)"), FText::FromString(STName), StateTreeClass->GetDisplayNameText());
 	}
 

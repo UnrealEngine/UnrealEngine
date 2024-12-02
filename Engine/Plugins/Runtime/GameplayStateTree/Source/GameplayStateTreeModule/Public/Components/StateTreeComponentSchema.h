@@ -46,19 +46,19 @@ protected:
 	struct FContextDataSetter
 	{
 	public:
-		FContextDataSetter(gsl::not_null<const UBrainComponent*> BrainComponent, FStateTreeExecutionContext& Context);
+		FContextDataSetter(TNotNull<const UBrainComponent*> BrainComponent, FStateTreeExecutionContext& Context);
 
-		gsl::not_null<const UBrainComponent*> GetComponent() const
+		TNotNull<const UBrainComponent*> GetComponent() const
 		{
 			return BrainComponent;
 		}
-		gsl::not_null<const UStateTree*> GetStateTree() const;
-		gsl::not_null<const UStateTreeComponentSchema*> GetSchema() const;
+		TNotNull<const UStateTree*> GetStateTree() const;
+		TNotNull<const UStateTreeComponentSchema*> GetSchema() const;
 
 		bool SetContextDataByName(FName Name, FStateTreeDataView DataView);
 
 	private:
-		gsl::not_null<const UBrainComponent*> BrainComponent;
+		TNotNull<const UBrainComponent*> BrainComponent;
 		FStateTreeExecutionContext& ExecutionContext;
 	};
 	virtual void SetContextData(FContextDataSetter& ContextDataSetter, bool bLogErrors) const;

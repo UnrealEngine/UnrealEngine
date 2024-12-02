@@ -96,7 +96,7 @@ void UStateTreeComponentSchema::PostEditChangeChainProperty(FPropertyChangedChai
 }
 #endif
 
-UStateTreeComponentSchema::FContextDataSetter::FContextDataSetter(gsl::not_null<const UBrainComponent*> InBrainComponent, FStateTreeExecutionContext& InContext)
+UStateTreeComponentSchema::FContextDataSetter::FContextDataSetter(TNotNull<const UBrainComponent*> InBrainComponent, FStateTreeExecutionContext& InContext)
 	: BrainComponent(InBrainComponent)
 	, ExecutionContext(InContext)
 {}
@@ -106,12 +106,12 @@ bool UStateTreeComponentSchema::FContextDataSetter::SetContextDataByName(FName N
 	return ExecutionContext.IsValid() ? ExecutionContext.SetContextDataByName(Name, DataView) : false;
 }
 
-gsl::not_null<const UStateTree*> UStateTreeComponentSchema::FContextDataSetter::GetStateTree() const
+TNotNull<const UStateTree*> UStateTreeComponentSchema::FContextDataSetter::GetStateTree() const
 {
 	return ExecutionContext.GetStateTree();
 }
 
-gsl::not_null<const UStateTreeComponentSchema*> UStateTreeComponentSchema::FContextDataSetter::GetSchema() const
+TNotNull<const UStateTreeComponentSchema*> UStateTreeComponentSchema::FContextDataSetter::GetSchema() const
 {
 	return Cast<UStateTreeComponentSchema>(ExecutionContext.GetStateTree()->GetSchema());
 }

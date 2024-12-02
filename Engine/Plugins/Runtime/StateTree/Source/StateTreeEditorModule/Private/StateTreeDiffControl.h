@@ -62,7 +62,7 @@ protected:
 	static FText RightRevision;
 	static TSharedRef<SWidget> GenerateSingleEntryWidget(FSingleDiffEntry DiffEntry, FText ObjectName);
 
-	TSharedRef<SStateTreeView> InsertObject(gsl::not_null<const UStateTree*> StateTree);
+	TSharedRef<SStateTreeView> InsertObject(TNotNull<const UStateTree*> StateTree);
 
 	void OnSelectDiffEntry(const FSingleDiffEntry StateDiff);
 

@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreFwd.h"
+#include "Misc/NotNull.h"
 #include "UObject/Object.h"
 #include "UObject/UObjectAnnotation.h"
 
@@ -51,7 +52,7 @@ public:
 	 * as it renames and changes outers which makes impossible to retrieve it during the process.
 	 * @param Object top cache its archetype
 	 * @param Archetype to use as a cache, if null it will use GetArchetype on the owner of the specified object */
-	void CacheArchetype(gsl::not_null<const UObject*> Object, UObject* Archetype = nullptr)
+	void CacheArchetype(TNotNull<const UObject*> Object, UObject* Archetype = nullptr)
 	{
 		FCacheArchetype Annotation = ObjectCachedArchetypeAnnotations.GetAnnotation(Object);
 		if (Annotation.CachedArchetype == nullptr)
@@ -61,7 +62,7 @@ public:
 		}
 	}
 
-	void ResetCacheArchetype(gsl::not_null<const UObject*> Object)
+	void ResetCacheArchetype(TNotNull<const UObject*> Object)
 	{
 		ObjectCachedArchetypeAnnotations.RemoveAnnotation(Object);
 	}
@@ -69,7 +70,7 @@ public:
 	/**
 	 * Gets the archetype that was cached when the CacheArchetype method was called
 	 * @return the cached Archetype if any */
-	UObject* GetCachedArchetype(gsl::not_null<const UObject*> Object)
+	UObject* GetCachedArchetype(TNotNull<const UObject*> Object)
 	{
 		return ObjectCachedArchetypeAnnotations.GetAnnotation(Object).CachedArchetype;
 	}

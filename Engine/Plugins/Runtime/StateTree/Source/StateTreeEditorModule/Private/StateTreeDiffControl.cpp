@@ -91,7 +91,7 @@ FDiffControl::~FDiffControl()
 {
 }
 
-TSharedRef<SStateTreeView> FDiffControl::InsertObject(gsl::not_null<const UStateTree*> StateTree)
+TSharedRef<SStateTreeView> FDiffControl::InsertObject(TNotNull<const UStateTree*> StateTree)
 {
 	const FDiffWidgets DiffWidgets(StateTree);
 	TSharedRef<SStateTreeView> TreeView = DiffWidgets.GetStateTreeWidget();
