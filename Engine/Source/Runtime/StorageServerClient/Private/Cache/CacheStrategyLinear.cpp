@@ -83,6 +83,35 @@ namespace StorageServer
 		}
 	}
 
+	void FCacheStrategyLinear::ApplyLatestServerChunkInfo(const TArray<FLatestServerChunkInfo>& ServerChunkInfoArray)
+	{
+		// update the journal
+		TArray<FIoChunkId> InvalidatedChunks = Journal->ApplyLatestServerChunkInfo(ServerChunkInfoArray);
+
+		// invalidate affected items
+		if (CurrentSize > 0)
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(FCacheStrategyLinear::Invalidate);
+
+			for (const FIoChunkId& ChunkId : InvalidatedChunks)
+			{
+				Journal->IterateCacheEntriesForChunkId(ChunkId, [this](const FCacheEntry& CacheEntry)
+				{
+					CurrentInvalidSize += CacheEntry.StorageSize;
+				});
+
+				if (CurrentInvalidSize >= AbandonAtInvalidSize)
+				{
+					SetCounters();
+					InvalidateAll();
+					return;
+				}
+			}
+
+			SetCounters();
+		}
+	}
+
 	bool FCacheStrategyLinear::ReadChunk(const FIoChunkId& RequestChunkId, const uint64 RequestOffset, const uint64 RequestSize, TOptional<FIoBuffer> OptDestination, FIoBuffer& OutBuffer, EStorageServerContentType& OutContentType)
 	{
 		FCacheEntry Entry = {};

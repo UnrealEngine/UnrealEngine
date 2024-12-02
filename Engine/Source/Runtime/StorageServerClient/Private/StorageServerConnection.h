@@ -11,6 +11,7 @@
 #include "Templates/SharedPointer.h"
 #include "SocketTypes.h"
 #include "HAL/PlatformTime.h"
+#include "HAL/Runnable.h"
 #include "StorageServerHttpClient.h"
 #include "IStorageServerPlatformFile.h"
 #include "Cache/CacheStrategy.h"
@@ -83,7 +84,7 @@ private:
 	TSharedPtr<FInternetAddr> StringToInternetAddr(const FString Address, const int32 Port);
 	bool HandshakeRequest();
 	void SetupCacheStrategy();
-	void RefreshCacheEntries();
+	bool FinalizeSetupCacheStrategy();
 	void BuildReadChunkRequestUrl(FAnsiStringBuilderBase& Builder, const FIoChunkId& ChunkId, const uint64 Offset, const uint64 Size);
 	static TIoStatusOr<FIoBuffer> ReadChunkRequestProcessHttpResult(
 		IStorageServerHttpClient::FResult ResultTuple,
@@ -94,6 +95,25 @@ private:
 	);
 	static uint64 GetCompressedOffset(const FCompressedBuffer& Buffer, uint64 RawOffset);
 	void AddTimingInstance(const double Duration, const uint64 Bytes);
+
+	class FAsyncQueryLatestServerChunkInfo : public FRunnable
+	{
+	public:
+		FAsyncQueryLatestServerChunkInfo(FStorageServerConnection& InOwner);
+		virtual ~FAsyncQueryLatestServerChunkInfo();
+		
+		bool IsFinished() const;
+		TArray<StorageServer::FLatestServerChunkInfo> GetResults();
+		
+	private:
+		virtual uint32 Run() override;
+
+		FStorageServerConnection& Owner;
+		class FEvent* IsCompleted;
+		TArray<StorageServer::FLatestServerChunkInfo> Results;
+
+	};
+	TSharedPtr<FAsyncQueryLatestServerChunkInfo, ESPMode::ThreadSafe> AsyncQueryLatestServerChunkInfo;
 };
 
 #endif

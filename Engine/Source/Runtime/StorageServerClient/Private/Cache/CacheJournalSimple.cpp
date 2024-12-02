@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CacheJournalSimple.h"
 
@@ -16,6 +16,8 @@ namespace StorageServer
 {
 	FCacheJournalSimple::FCacheJournalSimple(const TCHAR* InFileName, const uint64 InFlushAtWriteCount)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FCacheJournalSimple::Initialize);
+
 		FileName = InFileName;
 		FlushAtWriteCount = InFlushAtWriteCount;
 		CurrentWriteCount = 0;
@@ -144,6 +146,37 @@ namespace StorageServer
 		ChunkInfos.Add(ChunkId, NewChunkInfo);
 		bDirty = true;
 		return true;
+	}
+
+	TArray<FIoChunkId> FCacheJournalSimple::ApplyLatestServerChunkInfo(const TArray<FLatestServerChunkInfo>& ServerChunkInfoArray)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FCacheJournalSimple::ApplyLatestServerChunkInfo);
+
+		TArray<FIoChunkId> InvalidatedChunks;
+		for (const FLatestServerChunkInfo& ServerChunkInfo : ServerChunkInfoArray)
+		{
+			FScopeLock Lock(&DataLock);
+			FCacheChunkInfo* ChunkInfo = ChunkInfos.Find(ServerChunkInfo.ChunkId);
+			if (ChunkInfo)
+			{
+				FModHash PreviousHash = ChunkInfo->ModHash;
+				const bool bHashesMatch = ChunkInfo->SetChunkInfo(&ServerChunkInfo.ModHash, &ServerChunkInfo.RawSize, nullptr);
+				if (!bHashesMatch)
+				{
+					TRACE_COUNTER_INCREMENT(ZenJournalSimpleInvalidated);
+					InvalidatedChunks.Add(ServerChunkInfo.ChunkId);
+				}
+			}
+			else
+			{
+				FCacheChunkInfo NewChunkInfo = {};
+				NewChunkInfo.SetChunkInfo(&ServerChunkInfo.ModHash, &ServerChunkInfo.RawSize, nullptr);
+				ChunkInfos.Add(ServerChunkInfo.ChunkId, NewChunkInfo);
+				bDirty = true;
+			}
+		}
+
+		return MoveTemp(InvalidatedChunks);
 	}
 
 	bool FCacheJournalSimple::TryGetChunkInfo(const FIoChunkId& ChunkId, FCacheChunkInfo& OutChunkInfo)

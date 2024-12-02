@@ -21,6 +21,8 @@
 #include "BuiltInHttpClient/BuiltInHttpClientFSocket.h"
 #include "BuiltInHttpClient/BuiltInHttpClientPlatformSocket.h"
 #include "HAL/PlatformMath.h"
+#include "HAL/RunnableThread.h"
+#include "HAL/Event.h"
 
 #include "Cache/CacheJournalSimple.h"
 #include "Cache/CacheStorageBlocking.h"
@@ -211,8 +213,10 @@ int64 FStorageServerConnection::ChunkSizeRequest(const FIoChunkId& ChunkId)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FStorageServerConnection::ChunkSizeRequest);
 
+	bool bCacheAvailable = FinalizeSetupCacheStrategy();
+
 	int64 ChunkSize = 0;
-	if (CacheStrategy.IsValid() && CacheStrategy->TryGetChunkSize(ChunkId, ChunkSize))
+	if (bCacheAvailable && CacheStrategy.IsValid() && CacheStrategy->TryGetChunkSize(ChunkId, ChunkSize))
 	{
 		return ChunkSize;
 	}
@@ -260,6 +264,8 @@ TIoStatusOr<FIoBuffer> FStorageServerConnection::ReadChunkRequest(
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FStorageServerConnection::ReadChunkRequest);
 
+	bool bCacheAvailable = FinalizeSetupCacheStrategy();
+
 	const double StartTime = FPlatformTime::Seconds();
 
 	IStorageServerHttpClient::FResult ResultTuple;
@@ -268,7 +274,7 @@ TIoStatusOr<FIoBuffer> FStorageServerConnection::ReadChunkRequest(
 	FIoBuffer CacheChunkBuffer;
 	EStorageServerContentType CacheContentType;
 	// TODO is there a way to pass destination directly?
-	if (CacheStrategy.IsValid() && CacheStrategy->ReadChunk(ChunkId, Offset, Size, TOptional<FIoBuffer>(), CacheChunkBuffer, CacheContentType))
+	if (bCacheAvailable && CacheStrategy.IsValid() && CacheStrategy->ReadChunk(ChunkId, Offset, Size, TOptional<FIoBuffer>(), CacheChunkBuffer, CacheContentType))
 	{
 		bWasCached = true;
 		ZenCacheHit(CacheChunkBuffer.GetSize());
@@ -589,6 +595,8 @@ void FStorageServerConnection::SetupCacheStrategy()
 		return;
 	}
 
+	AsyncQueryLatestServerChunkInfo = MakeShared<FAsyncQueryLatestServerChunkInfo>(*this);
+
 	FString DevStoragePath;
 #if defined(STORAGE_SERVER_PLATFORM_CACHE_ROOT_DIR)
 	DevStoragePath = STORAGE_SERVER_PLATFORM_CACHE_ROOT_DIR;
@@ -605,26 +613,80 @@ void FStorageServerConnection::SetupCacheStrategy()
 	TUniquePtr<StorageServer::ICacheJournal> Journal = MakeUnique<StorageServer::FCacheJournalSimple>(*(DevStoragePath / TEXT("ZenCache.db")), FlushEveryNEntries);
 	TUniquePtr<StorageServer::ICacheStorage> Storage = MakeUnique<StorageServer::FCacheStorageBlocking>(*(DevStoragePath / TEXT("ZenCache.storage")), Size);
 	CacheStrategy = MakeUnique<StorageServer::FCacheStrategyLinear>(MoveTemp(Journal), MoveTemp(Storage), AbandonSize, FlushInterval, bShouldInvalidate);
-
-	RefreshCacheEntries();
 }
 #endif // !HAS_STORAGE_SERVER_PLATFORM_CACHE_STRATEGY
 
-void FStorageServerConnection::RefreshCacheEntries()
+bool FStorageServerConnection::FinalizeSetupCacheStrategy()
+{
+	if (!CacheStrategy.IsValid())
+	{
+		return false;
+	}
+
+	// we can read from the cache if the asyncronous initialization has completed
+	if (!AsyncQueryLatestServerChunkInfo.IsValid())
+	{
+		return true;
+	}
+
+	// don't try to read from the cache until we've got the latest chunk hashes from the server 
+	// this will cause files to be read from the server instead of the cache but all early files are
+	// fairly small and it is the only way to guarantee they are up to date
+	if (!AsyncQueryLatestServerChunkInfo->IsFinished())
+	{
+		return false;
+	}
+
+	// the server chunk info will have been updated by the async init thread.
+	// if there is a platform-specific implementation of SetupCacheStrategy that defers cache creation, the expectation is that it will be handled there
+	AsyncQueryLatestServerChunkInfo.Reset();	
+	return true;
+}
+
+FStorageServerConnection::FAsyncQueryLatestServerChunkInfo::FAsyncQueryLatestServerChunkInfo(FStorageServerConnection& InOwner)
+	: Owner(InOwner)
+	, IsCompleted(FPlatformProcess::GetSynchEventFromPool(true))
+{
+	if (FRunnableThread::Create( this, TEXT("StorageServerCacheEntriesInit"), 0, EThreadPriority::TPri_Normal) == nullptr)
+	{
+		IsCompleted->Trigger();
+	}
+}
+
+FStorageServerConnection::FAsyncQueryLatestServerChunkInfo::~FAsyncQueryLatestServerChunkInfo()
+{
+	IsCompleted->Wait();
+	FPlatformProcess::ReturnSynchEventToPool(IsCompleted);
+}
+
+TArray<StorageServer::FLatestServerChunkInfo> FStorageServerConnection::FAsyncQueryLatestServerChunkInfo::GetResults()
+{
+	IsCompleted->Wait();
+	return MoveTemp(Results);
+}
+bool FStorageServerConnection::FAsyncQueryLatestServerChunkInfo::IsFinished() const
+{
+	return IsCompleted->Wait(0);
+}
+
+uint32 FStorageServerConnection::FAsyncQueryLatestServerChunkInfo::Run()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(StorageServerRefreshCacheEntries);
 
-	if (!CacheStrategy.IsValid())
+	// TODO replace with a new zen server endpoint when it will become available
+	Owner.ChunkInfosRequest([&](FIoChunkId ChunkId, FIoHash RawHash, int64 RawSize)
 	{
-		return;
+		Results.Emplace(StorageServer::FLatestServerChunkInfo{ChunkId, RawHash, RawSize}); // using RawHash as a subtitute for ModHash.
+	});
+
+	if (Owner.CacheStrategy.IsValid())
+	{
+		Owner.CacheStrategy->ApplyLatestServerChunkInfo(Results);
+		Results.Reset();
 	}
 
-	// TODO replace with a new zen server endpoint when it will become available
-	// TODO make it async
-	ChunkInfosRequest([&](FIoChunkId Id, FIoHash RawHash, int64 RawSize)
-	{
-		CacheStrategy->SetChunkInfo(Id, RawHash, RawSize); // using RawHash as a subtitute for ModHash.
-	});
+	IsCompleted->Trigger();
+	return 0;
 }
 
 void FStorageServerConnection::BuildReadChunkRequestUrl(FAnsiStringBuilderBase& Builder, const FIoChunkId& ChunkId, const uint64 Offset, const uint64 Size)

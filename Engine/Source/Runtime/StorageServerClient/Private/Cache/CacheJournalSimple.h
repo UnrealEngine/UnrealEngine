@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -55,6 +55,10 @@ namespace StorageServer
 		) override;
 		virtual void IterateCacheEntries(
 			TFunctionRef<void(const FIoChunkId& ChunkId, const FCacheEntry& Entry)> Callback
+		) override;
+
+		virtual TArray<FIoChunkId> ApplyLatestServerChunkInfo(
+			const TArray<FLatestServerChunkInfo>& ServerChunkInfoArray 
 		) override;
 		
 	private:

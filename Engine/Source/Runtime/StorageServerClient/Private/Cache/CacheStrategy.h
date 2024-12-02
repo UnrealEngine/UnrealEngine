@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -101,6 +101,16 @@ namespace StorageServer
 		{
 			Journal->Flush();
 			Storage->Flush();
+		}
+
+		virtual void ApplyLatestServerChunkInfo(const TArray<FLatestServerChunkInfo>& ServerChunkInfoArray)
+		{
+			// naive implementation - specializations can likely do better
+			TArray<FIoChunkId> InvalidatedChunks = Journal->ApplyLatestServerChunkInfo(ServerChunkInfoArray);
+			for (const FIoChunkId& ChunkId : InvalidatedChunks)
+			{
+				Invalidate(ChunkId);
+			}
 		}
 
 	protected:

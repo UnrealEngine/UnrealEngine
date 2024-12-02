@@ -1,10 +1,11 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
 #include "IO/IoChunkId.h"
 #include "IO/IoHash.h"
 #include "Templates/Function.h"
+#include "Containers/Array.h"
 #include "Math/Interval.h"
 #include "StorageServerHttpClient.h"
 
@@ -15,6 +16,13 @@ namespace StorageServer
 	// Opaque identifier that changes when content of chunk changes,
 	// right now is implemented via ChunkId RawHash as a stop gap solution
 	typedef FIoHash FModHash;
+
+	struct FLatestServerChunkInfo
+	{
+		FIoChunkId ChunkId;
+		FModHash ModHash;
+		int64 RawSize;
+	};
 
 	struct FCacheChunkInfo
 	{
@@ -146,6 +154,12 @@ namespace StorageServer
 		// Not safe to invoke other journal methods from the callback.
 		virtual void IterateCacheEntries(
 			TFunctionRef<void(const FIoChunkId& ChunkId, const FCacheEntry& Entry)> Callback
+		) = 0;
+
+		// Updates a group of chunk infos based on the latest from the server. Expected to be used during initialization
+		// Returns all invalidated chunk Ids
+		virtual TArray<FIoChunkId> ApplyLatestServerChunkInfo( 
+			const TArray<FLatestServerChunkInfo>& ServerChunkInfoArray 
 		) = 0;
 	};
 }
