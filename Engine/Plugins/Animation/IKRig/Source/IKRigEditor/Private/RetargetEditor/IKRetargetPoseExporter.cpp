@@ -568,7 +568,7 @@ FReply FIKRetargetPoseExporter::OnImportPoseFromSequence()
 	FIKRetargetPose& ImportedRetargetPose = ControllerPtr->AssetController->GetRetargetPoses(SourceOrTarget)[NewPose];
 	
 	// get all imported bone transforms and record them in the retarget pose
-	FReferenceSkeleton& RefSkeleton = Mesh->GetRefSkeleton();
+	const FReferenceSkeleton& RefSkeleton = Mesh->GetRefSkeleton();
 	const TArray<FTransform>& RefPose = RefSkeleton.GetRefBonePose();
 	int32 NumBones = RefSkeleton.GetNum();
 	const FName RootBoneName = ControllerPtr->AssetController->GetRetargetRootBone(ControllerPtr->GetSourceOrTarget());

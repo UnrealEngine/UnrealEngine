@@ -318,6 +318,16 @@ struct IKRIG_API FRetargetGlobalSettings
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = RetargetPhases)
 	bool bEnablePost = true;
 
+	/** When true, will copy all the source bone transforms with matching names to use as a base pose. This can be useful for partial retargeting.
+	 * NOTE: no retargeting is applied to the bone transforms, they are assumed to be fully compatible between source/target skeletons.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = RetargetPhases)
+	bool bCopyBasePose = false;
+
+	/** Filters the bones to copy when using "Copy Base Pose". If specified, will only copy all children of the specified bone (inclusive).*/
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = RetargetPhases, meta = (EditCondition = "bCopyBasePose"))
+	FName CopyBasePoseRoot = NAME_None;
+
 	/** Range 0.01 to +inf. Default 1. Scales the incoming source pose. Affects entire skeleton and all IK goals.*/
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Scale, meta = (ClampMin = "0.01", UIMin = "0.01", UIMax = "10.0"))
 	float SourceScaleFactor = 1.0f;

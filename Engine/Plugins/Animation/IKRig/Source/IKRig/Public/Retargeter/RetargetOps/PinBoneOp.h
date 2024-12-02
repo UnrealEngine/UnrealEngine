@@ -153,8 +153,8 @@ public:
 	FText Message;
 
 private:
-	USkeleton* SourceSkeletonAsset;
-	USkeleton* TargetSkeletonAsset;
+	const USkeleton* SourceSkeletonAsset;
+	const USkeleton* TargetSkeletonAsset;
 #endif
 
 private:

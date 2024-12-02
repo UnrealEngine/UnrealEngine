@@ -506,7 +506,7 @@ void FRetargetAutoPoseGenerator::GetRefPoseVerticesAndWeights(
 	OutPositions.Reset();
 	
 	const FRetargetSkeleton& Skeleton = Processor->GetSkeleton(SourceOrTarget);
-	USkeletalMesh* Mesh = Skeleton.SkeletalMesh;
+	const USkeletalMesh* Mesh = Skeleton.SkeletalMesh;
 	constexpr int32 LODIndex = 0;
 	const FMeshDescription *MeshDescription = Mesh->GetMeshDescription(LODIndex);
 	if (!MeshDescription || MeshDescription->IsEmpty())

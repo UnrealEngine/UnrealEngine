@@ -11,7 +11,8 @@
 class FPrimitiveDrawInterface;
 class USkeletalMeshComponent;
 
-// Editor node for IKRig 
+// Facilitates runtime retargeting of an input pose using a user-specified IK Retargeter asset
+// Supports input poses from the animation graph, or from other skeletal mesh components
 UCLASS()
 class IKRIGDEVELOPER_API UAnimGraphNode_RetargetPoseFromMesh : public UAnimGraphNode_Base
 {

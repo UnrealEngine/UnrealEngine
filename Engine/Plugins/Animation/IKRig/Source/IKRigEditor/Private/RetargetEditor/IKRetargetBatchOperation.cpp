@@ -391,7 +391,7 @@ void UIKRetargetBatchOperation::ConvertAnimation(
 		TargetSeqController.NotifyPopulated(); // must set bIsPopulated=true otherwise "UpdateWithSkeleton" will early out
 		// this removes all bone tracks and reinitializes the FKControlRig to use the new skeleton.
 		// NOTE: we do NOT ResetModel() because we want to keep curves and attributes from the source
-		TargetSeqController.UpdateWithSkeleton(TargetSkeleton.SkeletalMesh->GetSkeleton(), bShouldTransact);
+		TargetSeqController.UpdateWithSkeleton(const_cast<USkeleton*>(TargetSkeleton.SkeletalMesh->GetSkeleton()), bShouldTransact);
 
 		// number of frames in this animation
 		const int32 NumFrames = SourceSequence->GetNumberOfSampledKeys();
@@ -406,7 +406,7 @@ void UIKRetargetBatchOperation::ConvertAnimation(
 
 		// ensure we evaluate the source animation using the skeletal mesh proportions that were evaluated in the viewport
 		FAnimPoseEvaluationOptions EvaluationOptions = FAnimPoseEvaluationOptions();
-		EvaluationOptions.OptionalSkeletalMesh = SourceSkeleton.SkeletalMesh;
+		EvaluationOptions.OptionalSkeletalMesh = const_cast<USkeletalMesh*>(SourceSkeleton.SkeletalMesh);
 		// ensure WYSIWYG with editor by ensuring the same root motion is applied to the pose, not to the component
 		EvaluationOptions.bExtractRootMotion = false;
 		EvaluationOptions.bIncorporateRootMotionIntoPose = true;

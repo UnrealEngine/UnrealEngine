@@ -15,6 +15,11 @@ void UAnimGraphNode_RetargetPoseFromMesh::Draw(FPrimitiveDrawInterface* PDI, USk
 
 FText UAnimGraphNode_RetargetPoseFromMesh::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
+	if (Node.RetargetFrom == ERetargetSourceMode::SourcePosePin)
+	{
+		return LOCTEXT("AnimGraphNode_IKRetargeter_Title_FromInput", "Retarget Input Pose");
+	}
+	
 	return LOCTEXT("AnimGraphNode_IKRetargeter_Title", "Retarget Pose From Mesh");
 }
 
@@ -31,6 +36,18 @@ FEditorModeID UAnimGraphNode_RetargetPoseFromMesh::GetEditorMode() const
 void UAnimGraphNode_RetargetPoseFromMesh::CustomizePinData(UEdGraphPin* Pin, FName SourcePropertyName, int32 ArrayIndex) const
 {
 	Super::CustomizePinData(Pin, SourcePropertyName, ArrayIndex);
+
+	if (Pin->PinName == GET_MEMBER_NAME_STRING_CHECKED(FAnimNode_RetargetPoseFromMesh, SourceMeshComponent))
+	{
+		Pin->bHidden = Node.RetargetFrom != ERetargetSourceMode::CustomSkeletalMeshComponent;
+	}
+
+	if (Pin->PinName == GET_MEMBER_NAME_STRING_CHECKED(FAnimNode_RetargetPoseFromMesh, Source))
+	{
+		const bool bCopyingFromOtherComponent = Node.RetargetFrom != ERetargetSourceMode::SourcePosePin;
+		Pin->bHidden = bCopyingFromOtherComponent;
+		Pin->bNotConnectable = bCopyingFromOtherComponent;
+	}
 }
 
 UObject* UAnimGraphNode_RetargetPoseFromMesh::GetJumpTargetForDoubleClick() const
@@ -41,7 +58,7 @@ UObject* UAnimGraphNode_RetargetPoseFromMesh::GetJumpTargetForDoubleClick() cons
 void UAnimGraphNode_RetargetPoseFromMesh::PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent)
 {
 	const FName PropertyName = (PropertyChangedEvent.Property ? PropertyChangedEvent.Property->GetFName() : NAME_None);
-	if ((PropertyName == GET_MEMBER_NAME_STRING_CHECKED(FAnimNode_RetargetPoseFromMesh, bUseAttachedParent)))
+	if ((PropertyName == GET_MEMBER_NAME_STRING_CHECKED(FAnimNode_RetargetPoseFromMesh, RetargetFrom)))
 	{
 		ReconstructNode();
 	}
@@ -52,13 +69,13 @@ void UAnimGraphNode_RetargetPoseFromMesh::ValidateAnimNodeDuringCompilation(USke
 	Super::ValidateAnimNodeDuringCompilation(ForSkeleton, MessageLog);
 
 	// validate source mesh component is not null
-	if (!Node.bUseAttachedParent)
+	if (Node.RetargetFrom == ERetargetSourceMode::CustomSkeletalMeshComponent)
 	{
 		const bool bIsLinked = IsPinExposedAndLinked(GET_MEMBER_NAME_STRING_CHECKED(FAnimNode_RetargetPoseFromMesh, SourceMeshComponent));
 		const bool bIsBound = IsPinExposedAndBound(GET_MEMBER_NAME_STRING_CHECKED(FAnimNode_RetargetPoseFromMesh, SourceMeshComponent));
 		if (!(bIsLinked || bIsBound))
 		{
-			MessageLog.Error(TEXT("@@ is missing a Source Skeletal Mesh Component reference."), this);
+			MessageLog.Error(TEXT("@@ requires a source Skeletal Mesh Component to be plugged in."), this);
 			return;
 		}
 	}
@@ -79,14 +96,14 @@ void UAnimGraphNode_RetargetPoseFromMesh::ValidateAnimNodeDuringCompilation(USke
 	const UIKRigDefinition* SourceIKRig = Node.IKRetargeterAsset->GetIKRig(ERetargetSourceOrTarget::Source);
 	if (!SourceIKRig)
 	{
-		MessageLog.Warning(TEXT("@@ has IK Retargeter that is missing a source IK Rig asset."), this);
+		MessageLog.Warning(TEXT("@@ has an IK Retargeter that is missing a source IK Rig asset."), this);
 	}
 
 	// validate TARGET IK Rig asset has been assigned
 	const UIKRigDefinition* TargetIKRig = Node.IKRetargeterAsset->GetIKRig(ERetargetSourceOrTarget::Target);
 	if (!TargetIKRig)
 	{
-		MessageLog.Warning(TEXT("@@ has IK Retargeter that is missing a target IK Rig asset."), this);
+		MessageLog.Warning(TEXT("@@ has an IK Retargeter that is missing a target IK Rig asset."), this);
 	}
 
 	if (!(SourceIKRig && TargetIKRig))

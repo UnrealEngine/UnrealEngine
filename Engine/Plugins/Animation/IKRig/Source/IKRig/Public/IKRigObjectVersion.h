@@ -24,6 +24,9 @@ struct IKRIG_API FIKRigObjectVersion
 		// Pin Bone "Maintain Offset" converted from bool to enum
 		PinBoneTypeAndOffsetsUpgraded,
 
+		// we switched "Use Attach Parent" from a bool to an enum on retarget pose from mesh node
+		UseAttachedParentDeprecated,
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1

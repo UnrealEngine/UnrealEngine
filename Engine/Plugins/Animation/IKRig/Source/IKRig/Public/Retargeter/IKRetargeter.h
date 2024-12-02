@@ -261,7 +261,7 @@ public:
 	// get current version of the data (to compare against running processor instances)
 	int32 GetVersion() const { return Version; };
 	// do this after any edit that would require running instance to reinitialize
-	void IncrementVersion() { ++Version; };
+	void IncrementVersion() const { ++Version; };
 
 	// BLUEPRINT GETTERS 
 
@@ -384,7 +384,7 @@ private:
 	
 	// incremented by any edits that require re-initialization
 	UPROPERTY(Transient)
-	int32 Version = INDEX_NONE;
+	mutable int32 Version = INDEX_NONE;
 
 	// The rig to copy animation FROM.
 	UPROPERTY(EditAnywhere, Category = Source)

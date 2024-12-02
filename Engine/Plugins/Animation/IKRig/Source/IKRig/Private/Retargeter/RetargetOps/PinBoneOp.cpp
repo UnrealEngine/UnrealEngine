@@ -249,12 +249,14 @@ USkeleton* UPinBoneOp::GetSkeleton(bool& bInvalidSkeletonIsError, const IPropert
 		FName PropertyName = PropertyHandle->GetProperty()->GetFName();
 		if (PropertyName == GET_MEMBER_NAME_CHECKED(FPinBoneData, BoneToCopyTo))
 		{
-			return RunningInstance->PinTo == ERetargetSourceOrTarget::Source ? RunningInstance->TargetSkeletonAsset : RunningInstance->SourceSkeletonAsset;
+			const USkeleton* Skeleton = RunningInstance->PinTo == ERetargetSourceOrTarget::Source ? RunningInstance->TargetSkeletonAsset : RunningInstance->SourceSkeletonAsset;
+			return const_cast<USkeleton*>(Skeleton);
 		}
 
 		if (PropertyName == GET_MEMBER_NAME_CHECKED(FPinBoneData, BoneToCopyFrom))
 		{
-			return RunningInstance->PinTo == ERetargetSourceOrTarget::Target ? RunningInstance->TargetSkeletonAsset : RunningInstance->SourceSkeletonAsset;
+			const USkeleton* Skeleton = RunningInstance->PinTo == ERetargetSourceOrTarget::Target ? RunningInstance->TargetSkeletonAsset : RunningInstance->SourceSkeletonAsset;
+			return const_cast<USkeleton*>(Skeleton);
 		}
 	}
 #endif

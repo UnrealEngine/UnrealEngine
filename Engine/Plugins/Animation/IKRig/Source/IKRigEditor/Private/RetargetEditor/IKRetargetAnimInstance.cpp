@@ -159,10 +159,10 @@ UIKRetargetProcessor* UIKRetargetAnimInstance::GetRetargetProcessor()
 	return RetargetNode.GetRetargetProcessor();
 }
 
-void UIKRetargetAnimInstance::ForceInitializeProcessor(const TObjectPtr<USkeletalMeshComponent> TargetComponent)
+void UIKRetargetAnimInstance::ForceInitializeProcessor(USkeletalMeshComponent* TargetComponent)
 {
 	RetargetNode.IKRetargeterAsset->IncrementVersion();
-	RetargetNode.InitializeRetargetProcessor(TargetComponent);
+	RetargetNode.TryInitializeProcessor(TargetComponent);
 }
 
 FAnimInstanceProxy* UIKRetargetAnimInstance::CreateAnimInstanceProxy()

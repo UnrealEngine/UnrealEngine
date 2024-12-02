@@ -13,7 +13,6 @@
 
 #include "Engine/SkeletalMesh.h"
 #include "Kismet/KismetMathLibrary.h"
-#include "UObject/UnrealTypePrivate.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(IKRetargetProcessor)
 
@@ -23,7 +22,7 @@
 #define RETARGETSKELETON_INVALID_BRANCH_INDEX -2
 
 void FRetargetSkeleton::Initialize(
-	USkeletalMesh* InSkeletalMesh,
+	const USkeletalMesh* InSkeletalMesh,
 	const TArray<FBoneChain>& BoneChains,
 	const FName InRetargetPoseName,
 	const FIKRetargetPose* RetargetPose,
@@ -92,7 +91,7 @@ void FRetargetSkeleton::GenerateRetargetPose(
 	// copy local pose to global
 	RetargetGlobalPose = RetargetLocalPose;
 	// convert to global space
-	UpdateGlobalTransformsBelowBone(-1, RetargetLocalPose, RetargetGlobalPose);
+	UpdateGlobalTransformsBelowBone(INDEX_NONE, RetargetLocalPose, RetargetGlobalPose);
 
 	// strip scale (done AFTER generating global pose so that scales are baked into translation)
 	for (int32 BoneIndex=0; BoneIndex<BoneNames.Num(); ++BoneIndex)
@@ -133,7 +132,7 @@ void FRetargetSkeleton::GenerateRetargetPose(
 	}
 
 	// update global transforms based on local pose modified by the retarget pose offsets
-	UpdateGlobalTransformsBelowBone(-1, RetargetLocalPose, RetargetGlobalPose);
+	UpdateGlobalTransformsBelowBone(INDEX_NONE, RetargetLocalPose, RetargetGlobalPose);
 
 	// scale the retarget pose
 	if (!FMath::IsNearlyEqual(ScaleFactor, 1.0f))
@@ -145,7 +144,7 @@ void FRetargetSkeleton::GenerateRetargetPose(
 		}
 
 		// update the local transforms
-		UpdateLocalTransformsBelowBone(-1, RetargetLocalPose, RetargetGlobalPose);
+		UpdateLocalTransformsBelowBone(INDEX_NONE, RetargetLocalPose, RetargetGlobalPose);
 	}
 }
 
@@ -315,7 +314,7 @@ void FRetargetSkeleton::GetChildrenIndicesRecursive(const int32 BoneIndex, TArra
 	}
 }
 
-bool FRetargetSkeleton::IsParentOfChild(const int32 PotentialParentIndex, const int32 ChildBoneIndex) const
+bool FRetargetSkeleton::IsParentOf(const int32 PotentialParentIndex, const int32 ChildBoneIndex) const
 {
 	int32 ParentIndex = GetParentIndex(ChildBoneIndex);
 	while (ParentIndex != INDEX_NONE)
@@ -342,7 +341,7 @@ int32 FRetargetSkeleton::GetParentIndex(const int32 BoneIndex) const
 }
 
 void FTargetSkeleton::Initialize(
-	USkeletalMesh* InSkeletalMesh,
+	const USkeletalMesh* InSkeletalMesh,
 	const TArray<FBoneChain>& BoneChains,
 	const FName InRetargetPoseName,
 	const FIKRetargetPose* RetargetPose,
@@ -358,6 +357,9 @@ void FTargetSkeleton::Initialize(
 	// these flags are actually set later in init phase when bone chains are mapped together
 	IsBoneRetargeted.Init(false, BoneNames.Num());
 
+	// initialize pose for base local pose (may be overridden by pose copier, but uses retarget pose by default)
+	InputLocalPose = RetargetLocalPose;
+	
 	// initialize storage for output pose (the result of the retargeting)
 	OutputGlobalPose = RetargetGlobalPose;
 }
@@ -369,7 +371,7 @@ void FTargetSkeleton::Reset()
 	IsBoneRetargeted.Reset();
 }
 
-void FTargetSkeleton::UpdateGlobalTransformsAllNonRetargetedBones(TArray<FTransform>& InOutGlobalPose)
+void FTargetSkeleton::UpdateGlobalTransformsAllNonRetargetedBones(const TArray<FTransform>& LocalPose, TArray<FTransform>& InOutGlobalPose)
 {
 	check(IsBoneRetargeted.Num() == InOutGlobalPose.Num());
 	
@@ -377,7 +379,7 @@ void FTargetSkeleton::UpdateGlobalTransformsAllNonRetargetedBones(TArray<FTransf
 	{
 		if (!IsBoneRetargeted[BoneIndex])
 		{
-			UpdateGlobalTransformOfSingleBone(BoneIndex, RetargetLocalPose, InOutGlobalPose);
+			UpdateGlobalTransformOfSingleBone(BoneIndex, LocalPose, InOutGlobalPose);
 		}
 	}
 }
@@ -1149,7 +1151,7 @@ void FChainDecoderFK::UpdateIntermediateParents(
 {
 	for (const int32& ParentIndex : IntermediateParentIndices)
 	{
-		TargetSkeleton.UpdateGlobalTransformOfSingleBone(ParentIndex, TargetSkeleton.RetargetLocalPose, InOutGlobalPose);
+		TargetSkeleton.UpdateGlobalTransformOfSingleBone(ParentIndex, TargetSkeleton.InputLocalPose, InOutGlobalPose);
 	}
 }
 
@@ -1507,6 +1509,59 @@ bool FRetargetChainPairIK::Initialize(
 	return true;
 }
 
+void FBasePoseCopier::CopyPoseFromSource(
+		const FName InRootBoneToCopy,
+		const FRetargetSkeleton& InSourceSkeleton,
+		const FRetargetSkeleton& InTargetSkeleton,
+		TArray<FTransform>& InOutSourcePose,
+		TArray<FTransform>& OutTargetPose)
+{
+	// check if we need to rebuild the cached bone mapping
+	if (SourceToTargetBoneIndexMap.IsEmpty() || InRootBoneToCopy != RootBoneToCopy)
+	{
+		// update the mapping from source-to-target bones (by name)
+		SourceToTargetBoneIndexMap.Reset();
+		RootBoneToCopy = InRootBoneToCopy;
+		RootBoneToCopyIndex = RootBoneToCopy == NAME_None ? INDEX_NONE : InSourceSkeleton.FindBoneIndexByName(RootBoneToCopy);
+		for (int32 SourceBoneIndex=0; SourceBoneIndex<InSourceSkeleton.BoneNames.Num(); ++SourceBoneIndex)
+		{
+			// filter out bones above the RootBoneToCopy
+			if (RootBoneToCopyIndex != INDEX_NONE &&
+				SourceBoneIndex != RootBoneToCopyIndex &&
+				!InSourceSkeleton.IsParentOf(RootBoneToCopyIndex, SourceBoneIndex))
+			{
+				continue;
+			}
+		
+			// filter out bones not in the target skeleton
+			const int32 TargetBoneIndex = InTargetSkeleton.FindBoneIndexByName(InTargetSkeleton.BoneNames[SourceBoneIndex]);
+			if (TargetBoneIndex == INDEX_NONE)
+			{
+				continue;
+			}
+		
+			// store map of source/target bones in common
+			SourceToTargetBoneIndexMap.Emplace(SourceBoneIndex, TargetBoneIndex);
+		}
+	}
+
+	// copy source bones directly to the target (no retargeting)
+	for (const TPair<int32, int32>& Pair : SourceToTargetBoneIndexMap)
+	{
+		OutTargetPose[Pair.Key] = InOutSourcePose[Pair.Value];
+	}
+
+	// reset source bones above the RootBoneToCopy to retarget pose
+	if (InRootBoneToCopy != NAME_None)
+	{
+		InOutSourcePose = InSourceSkeleton.RetargetGlobalPose;
+		for (const TPair<int32, int32>& Pair : SourceToTargetBoneIndexMap)
+		{
+			InOutSourcePose[Pair.Value] = OutTargetPose[Pair.Key];
+		}
+	}
+}
+
 bool FRootRetargeter::InitializeSource(
 	const FName SourceRootBoneName,
 	const FRetargetSkeleton& SourceSkeleton,
@@ -1815,9 +1870,9 @@ UIKRetargetProcessor::UIKRetargetProcessor()
 }
 
 void UIKRetargetProcessor::Initialize(
-		USkeletalMesh* SourceSkeletalMesh,
-		USkeletalMesh* TargetSkeletalMesh,
-		UIKRetargeter* InRetargeterAsset,
+		const USkeletalMesh* SourceSkeletalMesh,
+		const USkeletalMesh* TargetSkeletalMesh,
+		const UIKRetargeter* InRetargeterAsset,
 		const FRetargetProfile& Settings,
 		const bool bSuppressWarnings)
 {
@@ -2267,15 +2322,15 @@ TArray<FTransform>&  UIKRetargetProcessor::RunRetargeter(
 		}
 	}
 	
-	// start from retarget pose
-	TargetSkeleton.OutputGlobalPose = TargetSkeleton.RetargetGlobalPose;
+	// generate the pose to start retargeting from
+	GenerateBasePoses(InSourceGlobalPose);
 
 	// ROOT retargeting
 	if (GlobalSettings.bEnableRoot && bRootsInitialized)
 	{
 		RunRootRetarget(InSourceGlobalPose, TargetSkeleton.OutputGlobalPose);
 		// update global transforms below root
-		TargetSkeleton.UpdateGlobalTransformsBelowBone(RootRetargeter.Target.BoneIndex, TargetSkeleton.RetargetLocalPose, TargetSkeleton.OutputGlobalPose);
+		TargetSkeleton.UpdateGlobalTransformsBelowBone(RootRetargeter.Target.BoneIndex, TargetSkeleton.InputLocalPose, TargetSkeleton.OutputGlobalPose);
 	}
 	
 	// FK CHAIN retargeting
@@ -2283,7 +2338,7 @@ TArray<FTransform>&  UIKRetargetProcessor::RunRetargeter(
 	{
 		RunFKRetarget(InSourceGlobalPose, TargetSkeleton.OutputGlobalPose);
 		// update all the bones that are not controlled by FK chains or root
-		TargetSkeleton.UpdateGlobalTransformsAllNonRetargetedBones(TargetSkeleton.OutputGlobalPose);
+		TargetSkeleton.UpdateGlobalTransformsAllNonRetargetedBones(TargetSkeleton.InputLocalPose,TargetSkeleton.OutputGlobalPose);
 	}
 	
 	// IK CHAIN retargeting
@@ -2305,6 +2360,29 @@ TArray<FTransform>&  UIKRetargetProcessor::RunRetargeter(
 	}
 
 	return TargetSkeleton.OutputGlobalPose;
+}
+
+void UIKRetargetProcessor::GenerateBasePoses(TArray<FTransform>& InSourceGlobalPose)
+{
+	// start from the retarget pose
+	TargetSkeleton.OutputGlobalPose = TargetSkeleton.RetargetGlobalPose;
+	TargetSkeleton.InputLocalPose = TargetSkeleton.RetargetLocalPose;
+
+	// partially override with input pose
+	if (GlobalSettings.bCopyBasePose)
+	{
+		// do a straight copy of bone transforms from the source (no retargeting!)
+		BasePoseCopier.CopyPoseFromSource(
+			GlobalSettings.CopyBasePoseRoot,
+			SourceSkeleton,
+			TargetSkeleton,
+			InSourceGlobalPose,
+			TargetSkeleton.OutputGlobalPose);
+		
+		// update input local pose (used when updating intermediate bones)
+		const int32 ParentOfCopyRootIndex = TargetSkeleton.GetParentIndex(BasePoseCopier.GetIndexOfRootBoneToCopy());
+		TargetSkeleton.UpdateLocalTransformsBelowBone(ParentOfCopyRootIndex, TargetSkeleton.InputLocalPose, TargetSkeleton.OutputGlobalPose );
+	}
 }
 
 void UIKRetargetProcessor::RunRootRetarget(
@@ -2615,9 +2693,9 @@ void UIKRetargetProcessor::ResetPlanting()
 }
 
 bool UIKRetargetProcessor::WasInitializedWithTheseAssets(
-	const TObjectPtr<USkeletalMesh> InSourceMesh,
-	const TObjectPtr<USkeletalMesh> InTargetMesh,
-	const TObjectPtr<UIKRetargeter> InRetargetAsset)
+	const USkeletalMesh* InSourceMesh,
+	const USkeletalMesh* InTargetMesh,
+	const UIKRetargeter* InRetargetAsset) const
 {
 	// not initialized at all
 	if (!IsInitialized())

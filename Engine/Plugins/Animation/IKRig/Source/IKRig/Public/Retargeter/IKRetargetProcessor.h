@@ -35,11 +35,11 @@ struct IKRIG_API FRetargetSkeleton
 	int32 RetargetPoseVersion;				// the version of the retarget pose this was initialized with (transient)
 	float RetargetPoseScale;				// the scale of the retarget pose this was initialized with (transient)
 	
-	USkeletalMesh* SkeletalMesh;			// the skeletal mesh this was initialized with
+	const USkeletalMesh* SkeletalMesh;		// the skeletal mesh this was initialized with
 	TArray<FName> ChainThatContainsBone;	// record which chain is actually controlling each bone
 
 	void Initialize(
-		USkeletalMesh* InSkeletalMesh,
+		const USkeletalMesh* InSkeletalMesh,
 		const TArray<FBoneChain>& BoneChains,
 		const FName InRetargetPoseName,
 		const FIKRetargetPose* RetargetPose,
@@ -88,7 +88,7 @@ struct IKRIG_API FRetargetSkeleton
 
 	void GetChildrenIndicesRecursive(const int32 BoneIndex, TArray<int32>& OutChildren) const;
 	
-	bool IsParentOfChild(const int32 PotentialParentIndex, const int32 ChildBoneIndex) const;
+	bool IsParentOf(const int32 PotentialParentIndex, const int32 ChildBoneIndex) const;
 
 private:
 	
@@ -100,12 +100,13 @@ private:
 struct FTargetSkeleton : public FRetargetSkeleton
 {
 	TArray<FTransform> OutputGlobalPose;
+	TArray<FTransform> InputLocalPose;
 	// true for bones that are in a target chain that is ALSO mapped to a source chain
 	// ie, bones that are actually posed based on a mapped source chain
 	TArray<bool> IsBoneRetargeted;
 
 	void Initialize(
-		USkeletalMesh* InSkeletalMesh,
+		const USkeletalMesh* InSkeletalMesh,
 		const TArray<FBoneChain>& BoneChains,
 		const FName InRetargetPoseName,
 		const FIKRetargetPose* RetargetPose,
@@ -115,7 +116,7 @@ struct FTargetSkeleton : public FRetargetSkeleton
 
 	void SetBoneIsRetargeted(const int32 BoneIndex, const bool IsRetargeted);
 
-	void UpdateGlobalTransformsAllNonRetargetedBones(TArray<FTransform>& InOutGlobalPose);
+	void UpdateGlobalTransformsAllNonRetargetedBones(const TArray<FTransform>& LocalPose, TArray<FTransform>& InOutGlobalPose);
 };
 
 /** resolving an FBoneChain to an actual skeleton, used to validate compatibility and get all chain indices */
@@ -487,6 +488,28 @@ enum class ERetargetBoneSpace : uint8
 	Local
 };
 
+// the system to do a straight copy of bone transform with matching names (does not do any retargeting!)
+struct FBasePoseCopier
+{
+	void CopyPoseFromSource(
+		const FName InRootBoneToCopy,
+		const FRetargetSkeleton& InSourceSkeleton,
+		const FRetargetSkeleton& InTargetSkeleton,
+		TArray<FTransform>& InOutSourcePose,
+		TArray<FTransform>& OutTargetPose);
+
+	int32 GetIndexOfRootBoneToCopy() const { return RootBoneToCopyIndex; };
+
+private:
+	
+	// mapping from source bones to target bone indices
+	// NOTE: this map will only contain bones with the same name in both skeletons that are below the RootBoneToCopy (if specified)
+	TArray< TPair<int32, int32> > SourceToTargetBoneIndexMap;
+	// the bone to start copying from (includes all children recursive)
+	FName RootBoneToCopy = NAME_None;
+	int32 RootBoneToCopyIndex = INDEX_NONE;
+};
+
 /** The runtime processor that converts an input pose from a source skeleton into an output pose on a target skeleton.
  * To use:
  * 1. Initialize a processor with a Source/Target skeletal mesh and a UIKRetargeter asset.
@@ -511,9 +534,9 @@ public:
 	* @warning - Initialization does a lot of validation and can fail for many reasons. Check bIsLoadedAndValid afterwards.
 	*/
 	void Initialize(
-		USkeletalMesh *SourceSkeleton,
-		USkeletalMesh *TargetSkeleton,
-		UIKRetargeter* InRetargeterAsset,
+		const USkeletalMesh *SourceSkeleton,
+		const USkeletalMesh *TargetSkeleton,
+		const UIKRetargeter* InRetargeterAsset,
 		const FRetargetProfile& Settings,
 		const bool bSuppressWarnings=false);
 
@@ -522,14 +545,14 @@ public:
 	* @param InSourceGlobalPose -  is the source mesh input pose in Component/Global space
 	* @param SpeedValuesFromCurves - the speed of each curve used by speed planting (blended in anim graph)
 	* @param DeltaTime -  time since last tick in seconds (used by speed planting)
-	* @param Settings -  the retarget profile to use for this update
+	* @param Profile -  the retarget profile to use for this update
 	* @return The retargeted Component/Global space pose for the target skeleton
 	*/
 	TArray<FTransform>& RunRetargeter(
 		TArray<FTransform>& InSourceGlobalPose,
 		const TMap<FName, float>& SpeedValuesFromCurves,
 		const float DeltaTime,
-		const FRetargetProfile& Settings);
+		const FRetargetProfile& Profile);
 	
 	/** Apply the settings stored in the IKRig asset. */
 	void CopyIKRigSettingsFromAsset();
@@ -549,9 +572,9 @@ public:
 
 	/** Get whether this processor was initialized with these skeletal meshes and retarget asset*/
 	bool WasInitializedWithTheseAssets(
-		const TObjectPtr<USkeletalMesh> InSourceMesh,
-		const TObjectPtr<USkeletalMesh> InTargetMesh,
-		const TObjectPtr<UIKRetargeter> InRetargetAsset);
+		const USkeletalMesh* InSourceMesh,
+		const USkeletalMesh* InTargetMesh,
+		const UIKRetargeter* InRetargetAsset) const;
 
 	/** Get the currently running IK Rig processor for the target */
 	UIKRigProcessor* GetTargetIKRigProcessor() const { return IKRigProcessor; };
@@ -622,7 +645,7 @@ private:
 	bool bIKRigInitialized = false;
 
 	/** The source asset this processor was initialized with. */
-	UIKRetargeter* RetargeterAsset = nullptr;
+	const UIKRetargeter* RetargeterAsset = nullptr;
 
 	/** The internal data structures used to represent the SOURCE skeleton / pose during retargeter.*/
 	FRetargetSkeleton SourceSkeleton;
@@ -642,6 +665,9 @@ private:
 
 	/** The Source/Target pair of Root Bones retargeted with scaled translation */
 	FRootRetargeter RootRetargeter;
+
+	/** The system to do a straight copy of source-to-target bone transforms based on name */
+	FBasePoseCopier BasePoseCopier;
 
 	/** The currently used global settings (driven either by source asset or a profile) */
 	FRetargetGlobalSettings GlobalSettings;
@@ -668,6 +694,9 @@ private:
 
 	// Initialize the retarget op stack
 	bool InitializeOpStack(const TArray<TObjectPtr<URetargetOpBase>>& OpStackFromAsset);
+
+	/** Internal retarget phase that does simple bone-to-bone copying from source*/
+	void GenerateBasePoses(TArray<FTransform>& InSourceGlobalPose);
 	
 	/** Internal retarget phase for the root. */
 	void RunRootRetarget(const TArray<FTransform>& InGlobalTransforms, TArray<FTransform>& OutGlobalTransforms);
