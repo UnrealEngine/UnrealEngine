@@ -45,6 +45,7 @@ import com.tonyodev.fetch2.Request;
 import com.tonyodev.fetch2.exception.FetchException;
 import static com.tonyodev.fetch2.util.FetchUtils.canRetryDownload;
 
+import java.util.Locale;
 import java.util.concurrent.TimeUnit;
 
 import android.app.Activity;
@@ -798,6 +799,15 @@ public class UEDownloadWorker extends UEWorker implements DownloadProgressListen
 		if (!bReceivedResult && !bForceStopped)
 		{
 			UpdateNotification(100, false);
+
+			if (bDidAllRequestsSucceed)
+			{
+				Context context = getApplicationContext();
+				SharedPreferences preferences = context.getSharedPreferences("UEDownloadWorker", Context.MODE_PRIVATE);
+				SharedPreferences.Editor editor = preferences.edit();
+				editor.putString("AllDownloadsCompletedTime", String.format(Locale.getDefault(), "%f", System.currentTimeMillis() / 1000.0f));
+				editor.commit();
+			}
 		
 			nativeAndroidBackgroundDownloadOnAllComplete(bDidAllRequestsSucceed);
 		
