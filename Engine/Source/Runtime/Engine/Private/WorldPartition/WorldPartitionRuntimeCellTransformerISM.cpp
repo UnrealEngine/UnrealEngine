@@ -72,7 +72,7 @@ void UWorldPartitionRuntimeCellTransformerISM::Transform(ULevel* InLevel)
 				if (!StaticMeshComponent->IsEditorOnly() && StaticMeshComponent->IsVisible() && (StaticMeshComponent->Mobility == EComponentMobility::Static))
 				{
 					FISMComponentDescriptor ISMComponentDescriptor;
-					ISMComponentDescriptor.InitFrom(StaticMeshComponent, false);
+					ISMComponentDescriptor.InitFrom(StaticMeshComponent);
 					ISMComponentBatchers.FindOrAdd(ISMComponentDescriptor).ActorComponents.FindOrAdd(&Actor).Add(StaticMeshComponent);
 				}
 			});
