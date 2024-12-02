@@ -800,13 +800,6 @@ private:
 		const class FLumenFrontLayerTranslucencyGBufferParameters* FrontLayerReflectionGBuffer,
 		ERDGPassFlags ComputePassFlags);
 
-	bool RenderLumenRayTracedTranslucency(
-		FRDGBuilder& GraphBuilder,
-		FViewInfo& View,
-		FSceneTextures& SceneTextures,
-		FLumenSceneFrameTemporaries& LumenFrameTemporaries,
-		const FFrontLayerTranslucencyData& FrontLayerTranslucencyData);
-
 	void RenderLumenFrontLayerTranslucencyReflections(
 		FRDGBuilder& GraphBuilder,
 		FViewInfo& View,
@@ -1165,7 +1158,6 @@ private:
 	void PrepareLumenHardwareRayTracingScreenProbeGather(const FViewInfo& View, TArray<FRHIRayTracingShader*>& OutRayGenShaders);
 	void PrepareLumenHardwareRayTracingRadianceCache(const FViewInfo& View, TArray<FRHIRayTracingShader*>& OutRayGenShaders);
 	void PrepareLumenHardwareRayTracingReflections(const FViewInfo& View, TArray<FRHIRayTracingShader*>& OutRayGenShaders);
-	void PrepareLumenHardwareRayTracingTranslucency(const FViewInfo& View, TArray<FRHIRayTracingShader*>& OutRayGenShaders);
 	void PrepareLumenHardwareRayTracingReSTIR(const FViewInfo& View, TArray<FRHIRayTracingShader*>& OutRayGenShaders);
 	void PrepareLumenHardwareRayTracingVisualize(const FViewInfo& View, TArray<FRHIRayTracingShader*>& OutRayGenShaders);
 	static void PrepareMegaLightsHardwareRayTracing(const FViewInfo& View, TArray<FRHIRayTracingShader*>& OutRayGenShaders);

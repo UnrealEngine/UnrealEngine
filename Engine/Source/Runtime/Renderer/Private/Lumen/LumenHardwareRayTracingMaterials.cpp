@@ -18,7 +18,6 @@
 #include "Lumen/LumenHardwareRayTracingCommon.h"
 #include "Nanite/NaniteRayTracing.h"
 #include "Lumen/LumenReflections.h"
-#include "Lumen/LumenRayTracedTranslucency.h"
 
 static TAutoConsoleVariable<float> CVarLumenHardwareRayTracingSkipBackFaceHitDistance(
 	TEXT("r.Lumen.HardwareRayTracing.SkipBackFaceHitDistance"),
@@ -122,7 +121,7 @@ void FDeferredShadingSceneRenderer::SetupLumenHardwareRayTracingUniformBuffer(FV
 	FLumenHardwareRayTracingUniformBufferParameters LumenHardwareRayTracingUniformBufferParameters;
 	LumenHardwareRayTracingUniformBufferParameters.SkipBackFaceHitDistance	= CVarLumenHardwareRayTracingSkipBackFaceHitDistance.GetValueOnRenderThread();
 	LumenHardwareRayTracingUniformBufferParameters.SkipTwoSidedHitDistance	= CVarLumenHardwareRayTracingSkipTwoSidedHitDistance.GetValueOnRenderThread();
-	LumenHardwareRayTracingUniformBufferParameters.SkipTranslucent			= LumenReflections::UseTranslucentRayTracing(View) || LumenRayTracedTranslucency::IsEnabled(View) ? 0.0f : 1.0f;	
+	LumenHardwareRayTracingUniformBufferParameters.SkipTranslucent			= LumenReflections::UseTranslucentRayTracing(View) ? 0.0f : 1.0f;	
 	LumenHardwareRayTracingUniformBufferParameters.DiffuseColorBoost		= 1.0f / FMath::Max(View.FinalPostProcessSettings.LumenDiffuseColorBoost, 1.0f);
 	View.LumenHardwareRayTracingUniformBuffer = TUniformBufferRef<FLumenHardwareRayTracingUniformBufferParameters>::CreateUniformBufferImmediate(LumenHardwareRayTracingUniformBufferParameters, UniformBuffer_SingleFrame);
 }

@@ -26,7 +26,6 @@
 #include "DataDrivenShaderPlatformInfo.h"
 #include "StaticMeshBatch.h"
 #include "LumenReflections.h"
-#include "LumenRayTracedTranslucency.h"
 #include "LumenRadiosity.h"
 #include "StereoRendering.h"
 
@@ -1659,7 +1658,6 @@ void FDeferredShadingSceneRenderer::BeginUpdateLumenSceneTasks(FRDGBuilder& Grap
 			MaxCardUpdateDistanceFromCamera = FMath::Max(MaxCardUpdateDistanceFromCamera, LumenScene::GetCardMaxDistance(View));
 			LumenSceneDetail = FMath::Max(LumenSceneDetail, FMath::Clamp<float>(View.FinalPostProcessSettings.LumenSceneDetail, .125f, 8.0f));
 			bAddTranslucentToCache |= LumenReflections::UseTranslucentRayTracing(View) && LumenReflections::UseHitLighting(View, GetViewPipelineState(View).DiffuseIndirectMethod);
-			bAddTranslucentToCache |= LumenRayTracedTranslucency::IsEnabled(View);
 		}
 
 		// Add streaming view origins, only if there are futher apart than existing origins

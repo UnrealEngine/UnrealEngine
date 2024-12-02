@@ -310,16 +310,7 @@ void GetMaterialPayload(
 	Payload.Radiance += EmissiveLuminance;
 	Payload.TranslatedWorldPos = DFFastToTranslatedWorld(MaterialParameters.AbsoluteWorldPosition, ResolvedView.PreViewTranslation);
 
-#if MATERIALBLENDING_ANY_TRANSLUCENT && REFRACTION_USE_INDEX_OF_REFRACTION
-	#if REFRACTION_ROOT_NODE_OVERRIDES_DEFAULT
-	Payload.IorOverride = max(GetMaterialRefractionIOR(GetMaterialRefraction(PixelMaterialInputs)), 0);
-	#else
-	// IOR will be derived from specular color
-	Payload.IorOverride = -1.0f;
-	#endif
-#else
-	Payload.IorOverride = 0;
-#endif
+	// SUBSTRATE_TODO Payload.Ior when available (accounting for REFRACTION_USE_INDEX_OF_REFRACTION and REFRACTION_ROOT_NODE_OVERRIDES_DEFAULT)
 
 	// Opacity
 	Payload.Opacity = TotalCoverage;
@@ -647,13 +638,6 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(MaterialCHS,
 	{
 		PackedPayload.SetSceneInstanceIndex(GetInstanceUserData());
 		PackedPayload.SetGeometryNormal(GeoNormal);
-	#if SUBSTRATE_ENABLED
-		// RayCone isn't used by Lumen hit-lighting. Reuse Width to pass IOR back to RGS
-		FRayCone IorOverride_Unused;
-		IorOverride_Unused.Width = Payload.IorOverride;
-		IorOverride_Unused.SpreadAngle = 0;
-		PackedPayload.SetRayCone(IorOverride_Unused);
-	#endif
 	}
 
 #if MATERIAL_VIRTUALTEXTURE_FEEDBACK

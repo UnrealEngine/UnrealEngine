@@ -13,7 +13,6 @@
 #include "VolumetricRenderTarget.h"
 #include "VariableRateShadingImageManager.h"
 #include "Lumen/LumenTranslucencyVolumeLighting.h"
-#include "Lumen/LumenRayTracedTranslucency.h"
 #include "VirtualShadowMaps/VirtualShadowMapArray.h"
 #include "Substrate/Substrate.h"
 #include "HairStrands/HairStrandsUtils.h"
@@ -183,7 +182,7 @@ EMeshPass::Type TranslucencyPassToMeshPass(ETranslucencyPass::Type TranslucencyP
 
 ETranslucencyView GetTranslucencyView(const FViewInfo& View)
 {
-	if (ShouldRenderRayTracingTranslucency(View) || LumenRayTracedTranslucency::IsEnabled(View))
+	if (ShouldRenderRayTracingTranslucency(View))
 	{
 		return ETranslucencyView::RayTracing;
 	}

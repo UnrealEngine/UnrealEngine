@@ -564,7 +564,6 @@ struct FMaterialClosestHitPayload : FMinimalPayload
 	// float FMinimalPay	// float FMinimalPayload::HitT
 	FRayCone RayCone;
 	float3 Radiance;
-	float IorOverride; // If >= 0, the material overridden IOR value
 	float3 WorldNormal; // Top Layer Normal
 	float Opacity;
 	float3 TransmittancePreCoverage;

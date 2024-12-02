@@ -202,7 +202,7 @@ FRayTracedLightingContext CreateRayTracedLightingContext(
 	Context.bHitLightingSkylight = false;
 	Context.bUseReflectionCaptures = false;
 	Context.HitLightingShadowMaxTraceDistance = 0.0f;
-
+	
 	return Context;
 }
 
@@ -239,8 +239,6 @@ struct FRayTracedLightingResult
 	bool bHitTwoSided;
 	float TraceHitDistance;
 
-	float3 BackgroundVisibility;
-
 	bool bIsRadianceCompleted; // Is radiance computation completed or do we need a fallback shading pass
 	float3 Radiance;
 
@@ -260,7 +258,6 @@ FRayTracedLightingResult CreateRayTracedLightingResult()
 	Result.bIsFarField = false;
 	Result.bHitTwoSided = false;
 	Result.TraceHitDistance = 0;
-	Result.BackgroundVisibility = 1;
 	Result.bIsRadianceCompleted = true;
 	Result.Radiance = 0;
 	Result.GeometryWorldNormal = 0.0f;
@@ -662,7 +659,6 @@ struct FLumenHitLightingMaterial
 	float3 ApproxFullyRoughSpecularColor;
 
 	float3 RefractedThroughputPreCoverage;
-	float Ior;
 };
 
 FLumenHitLightingMaterial GetLumenHitLightingMaterial(FPackedMaterialClosestHitPayload PackedPayload, FRayDesc Ray)
@@ -715,10 +711,7 @@ FLumenHitLightingMaterial GetLumenHitLightingMaterial(FPackedMaterialClosestHitP
 		SpecularColor = PackedPayload.GetSpecularColor();
 
 		LumenMaterial.TopLayerRoughness = PackedPayload.GetRoughness();
-
-		// TopLayerSpecularColor is SpecularWeight when Substrate is enabled and SpecularWeight seems equivalent to EnvBRDF(SpecularColor, Roughness, NoV)
-		float NoV = saturate(dot(-Ray.Direction, Payload.GetWorldNormal()));
-		LumenMaterial.TopLayerSpecularColor = EnvBRDF(SpecularColor, LumenMaterial.TopLayerRoughness, NoV);
+		LumenMaterial.TopLayerSpecularColor = PackedPayload.GetSpecularColor();
 
 		const uint ShadingModelID = PackedPayload.GetShadingModelID();
 		if (ShadingModelID == SHADINGMODELID_TWOSIDED_FOLIAGE || ShadingModelID == SHADINGMODELID_SUBSURFACE)
@@ -732,107 +725,12 @@ FLumenHitLightingMaterial GetLumenHitLightingMaterial(FPackedMaterialClosestHitP
 	LumenMaterial.DiffuseColor = ApplyDiffuseColorBoost(DiffuseAndSubsurfaceColor, DiffuseColorBoost);
 #if SUBSTRATE_ENABLED
 	LumenMaterial.ApproxFullyRoughSpecularColor = SpecularColor; // Match behavior in LumenCardPixelShader.usf
-
-	LumenMaterial.Ior = PackedPayload.GetRayCone().Width;
-	if (LumenMaterial.Ior < 0.0f)
-	{
-		LumenMaterial.Ior = DielectricF0RGBToIor(SpecularColor);
-	}
 #else
 	EnvBRDFApproxFullyRough(LumenMaterial.ApproxFullyRoughSpecularColor, SpecularColor);
-	LumenMaterial.Ior = PackedPayload.GetIor();
 #endif // SUBSTRATE_ENABLED
 	LumenMaterial.ApproxFullyRoughDiffuseColor = LumenMaterial.DiffuseColor + LumenMaterial.ApproxFullyRoughSpecularColor;
 
 	return LumenMaterial;
-}
-
-float3 CalculateLightingAtHit(
-	RaytracingAccelerationStructure TLAS,
-	FRayDesc Ray,
-	FRayTracedLightingContext Context,
-	RandomSequence RandSequence,
-	FLumenHitLightingMaterial LumenMaterial,
-	float NextReflectionRayAlpha,
-	inout FPackedMaterialClosestHitPayload Payload)
-{
-	float3 Radiance = 0;
-	float3 RayHitTranslatedWorldPosition = Ray.Origin + Ray.Direction * Payload.HitT;
-
-	if (Context.bHitLightingDirectLighting)
-	{
-		Radiance += CalculateDirectLighting(TLAS, Ray, Context, Payload, RandSequence, RayHitTranslatedWorldPosition, Payload.GetWorldNormal());
-	}
-	
-	if (Context.bHitLightingSkylight)
-	{
-		// Add diffuse part
-		Radiance += LumenMaterial.DiffuseColor * Payload.GetIndirectIrradiance();
-
-		// Add specular part
-		if (Context.bUseReflectionCaptures)
-		{
-			if (1.0f - NextReflectionRayAlpha > 0.0f)
-			{
-				const bool bSkyLightAffectReflection = ShouldSkyLightAffectReflection();
-				float3 R = reflect(Ray.Direction, Payload.GetWorldNormal());
-				const float NoV = saturate(dot(-Ray.Direction, Payload.GetWorldNormal()));
-				const float RoughnessSq = LumenMaterial.TopLayerRoughness * LumenMaterial.TopLayerRoughness;
-				const float SpecularOcclusion = GetSpecularOcclusion(NoV, RoughnessSq, 1.0);
-				Radiance += LumenMaterial.TopLayerSpecularColor * SpecularOcclusion * (1.0f - NextReflectionRayAlpha) *
-					CompositeReflectionCapturesAndSkylightTWS(
-						1.0, // CompositeAlpha
-						RayHitTranslatedWorldPosition,
-						R,
-						LumenMaterial.TopLayerRoughness,
-						0.0, // IndirectIrradiance,
-						1.0, // IndirectSpecularOcclusion
-						0.0, // ExtraIndirectSpecular
-						ForwardLightStruct.NumReflectionCaptures,
-						0, // ReflectionCapturesStartIndex
-						0,
-						bSkyLightAffectReflection);
-			}
-		}
-		else
-		{
-			// SUBSTRATE_TODO: this path is not supported yet, as PackedPayload does not have space for indirect irradiance
-			Radiance += LumenMaterial.ApproxFullyRoughSpecularColor * (1.0f - NextReflectionRayAlpha) * Payload.GetIndirectIrradiance();
-		}
-	}
-	else
-	{
-		float3 RayHitGeometryWorldNormal = Payload.GetGeometryNormal();
-
-		// Reverse surface cache lookup normal to match non hit lighting path (usually surface cache is only valid on front faces)
-		if (Payload.IsTwoSided() && !Payload.IsFrontFace())
-		{
-			RayHitGeometryWorldNormal = -RayHitGeometryWorldNormal;
-		}
-
-		FSurfaceCacheSample SurfaceCacheSample = CalculateSurfaceCacheLighting(
-			Ray,
-			Context,
-			RayHitTranslatedWorldPosition,
-			RayHitGeometryWorldNormal,
-			Payload.HitT,
-			Payload.GetSceneInstanceIndex());
-
-		if (!Context.bHitLightingDirectLighting && !Context.bHitLightingSkylight)
-		{
-			Radiance += Diffuse_Lambert(LumenMaterial.ApproxFullyRoughDiffuseColor) * (SurfaceCacheSample.DirectLighting + SurfaceCacheSample.IndirectLighting);
-		}
-		else
-		{
-			// Add diffuse part
-			Radiance += Diffuse_Lambert(LumenMaterial.DiffuseColor) * SurfaceCacheSample.IndirectLighting;
-
-			// Add rough specular part
-			Radiance += Diffuse_Lambert(LumenMaterial.ApproxFullyRoughSpecularColor) * (1.0f - NextReflectionRayAlpha) * SurfaceCacheSample.IndirectLighting;
-		}
-	}
-
-	return Radiance;
 }
 
 /**
@@ -948,13 +846,94 @@ FRayTracedLightingResult TraceAndCalculateRayTracedLighting(
 				// Accumulate roughness in order to terminate recursive rays earlier on rough surfaces
 				ReflectionPathRoughness = 1.0f - (1.0f - ReflectionPathRoughness) * (1.0f - LumenMaterial.TopLayerRoughness);
 
-				// Blend between rough reflections approximation and a single reflection ray
-				if ((Context.bHitLightingDirectLighting || Context.bHitLightingSkylight) && ReflectionBounceIndex + 1 < Context.MaxReflectionBounces)
+				if (Context.bHitLightingDirectLighting)
 				{
-					NextReflectionRayAlpha = LumenCombineReflectionsAlpha(ReflectionPathRoughness, /*bHasBackfaceDiffuse*/ false);
+					Radiance += CalculateDirectLighting(TLAS, Ray, Context, Payload, RandSequence, RayHitTranslatedWorldPosition, Payload.GetWorldNormal());
 				}
+	
+				if (Context.bHitLightingSkylight)
+				{
+					#if RECURSIVE_REFLECTION_TRACES
+					// Blend between rough reflections approximation and a single reflection ray
+					if (ReflectionBounceIndex + 1 < Context.MaxReflectionBounces)
+					{
+						NextReflectionRayAlpha = LumenCombineReflectionsAlpha(ReflectionPathRoughness, /*bHasBackfaceDiffuse*/ false);
+					}
+					#endif
 
-				Radiance += CalculateLightingAtHit(TLAS, Ray, Context, RandSequence, LumenMaterial, NextReflectionRayAlpha, Payload);
+					// Add diffuse part
+					Radiance += LumenMaterial.DiffuseColor * Payload.GetIndirectIrradiance();
+
+					// Add specular part
+					if (Context.bUseReflectionCaptures)
+					{
+						if (1.0f - NextReflectionRayAlpha > 0.0f)
+						{
+							const bool bSkyLightAffectReflection = ShouldSkyLightAffectReflection();
+							float3 R = reflect(Ray.Direction, Payload.GetWorldNormal());
+							const float NoV = saturate(dot(-Ray.Direction, Payload.GetWorldNormal()));
+							const float RoughnessSq = LumenMaterial.TopLayerRoughness * LumenMaterial.TopLayerRoughness;
+							const float SpecularOcclusion = GetSpecularOcclusion(NoV, RoughnessSq, 1.0);
+							Radiance += EnvBRDF(LumenMaterial.TopLayerSpecularColor, LumenMaterial.TopLayerRoughness, NoV) * SpecularOcclusion * (1.0f - NextReflectionRayAlpha) *
+								CompositeReflectionCapturesAndSkylightTWS(
+									1.0, // CompositeAlpha
+									RayHitTranslatedWorldPosition,
+									R,
+									LumenMaterial.TopLayerRoughness,
+									0.0, // IndirectIrradiance,
+									1.0, // IndirectSpecularOcclusion
+									0.0, // ExtraIndirectSpecular
+									ForwardLightStruct.NumReflectionCaptures,
+									0, // ReflectionCapturesStartIndex
+									0,
+									bSkyLightAffectReflection);
+						}
+					}
+					else
+					{
+						// SUBSTRATE_TODO: this path is not supported yet, as PackedPayload does not have space for indirect irradiance
+						Radiance += LumenMaterial.ApproxFullyRoughSpecularColor * (1.0f - NextReflectionRayAlpha) * Payload.GetIndirectIrradiance();
+					}
+				}
+				else
+				{
+					float3 RayHitGeometryWorldNormal = Payload.GetGeometryNormal();
+
+					// Reverse surface cache lookup normal to match non hit lighting path (usually surface cache is only valid on front faces)
+					if (Payload.IsTwoSided() && !Payload.IsFrontFace())
+					{
+						RayHitGeometryWorldNormal = -RayHitGeometryWorldNormal;
+					}
+
+					FSurfaceCacheSample SurfaceCacheSample = CalculateSurfaceCacheLighting(
+						Ray,
+						Context,
+						RayHitTranslatedWorldPosition,
+						RayHitGeometryWorldNormal,
+						Payload.HitT,
+						Payload.GetSceneInstanceIndex());
+
+					if (!Context.bHitLightingDirectLighting && !Context.bHitLightingSkylight)
+					{
+						Radiance += Diffuse_Lambert(LumenMaterial.ApproxFullyRoughDiffuseColor) * (SurfaceCacheSample.DirectLighting + SurfaceCacheSample.IndirectLighting);
+					}
+					else
+					{
+						#if RECURSIVE_REFLECTION_TRACES
+						// Blend between rough reflections approximation and a single reflection ray
+						if (ReflectionBounceIndex + 1 < Context.MaxReflectionBounces)
+						{
+							NextReflectionRayAlpha = LumenCombineReflectionsAlpha(ReflectionPathRoughness, /*bHasBackfaceDiffuse*/ false);
+						}
+						#endif
+
+						// Add diffuse part
+						Radiance += Diffuse_Lambert(LumenMaterial.DiffuseColor) * SurfaceCacheSample.IndirectLighting;
+
+						// Add rough specular part
+						Radiance += Diffuse_Lambert(LumenMaterial.ApproxFullyRoughSpecularColor) * (1.0f - NextReflectionRayAlpha) * SurfaceCacheSample.IndirectLighting;
+					}
+				}
 
 				Result.Radiance += SurfaceCoverage * RefractionPathThroughput * ReflectionPathThroughput * Radiance;
 
@@ -984,7 +963,8 @@ FRayTracedLightingResult TraceAndCalculateRayTracedLighting(
 				if (NextReflectionRayAlpha > 0.0f)
 				{
 					// Fresnel
-					ReflectionPathThroughput *= SurfaceCoverage * LumenMaterial.TopLayerSpecularColor;
+					const float NoV = saturate(dot(-Ray.Direction, Payload.GetWorldNormal()));
+					ReflectionPathThroughput *= SurfaceCoverage * EnvBRDF(LumenMaterial.TopLayerSpecularColor, LumenMaterial.TopLayerRoughness, NoV);
 
 					float3 ReflectedRayOrigin = Ray.Origin + Ray.Direction * Payload.HitT + 0.05f * Payload.GetGeometryNormal();
 				

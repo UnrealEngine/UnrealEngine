@@ -9,7 +9,6 @@
 #endif
 
 Texture2DArray<float4> SpecularLightingAndSecondMomentTexture;
-Texture2DArray<float3> BackgroundVisibilityTexture;
 Texture2DArray<UNORM float> NumFramesAccumulatedTexture;
 RWTexture2DArray<float4> RWSpecularIndirectAccumulated;
 
@@ -157,22 +156,6 @@ void LumenReflectionDenoiserSpatialCS(
 		}
 		#endif
 
-		float4 FinalLighting = float4(DenoiserSpaceToRGB(SpecularLighting), 1.0f);
-
-	#if COMPOSITE_SCENE_COLOR
-		float3 BackgroundVisibility = BackgroundVisibilityTexture.Load(int4(Coord.SvPositionFlatten, 0));
-		float4 SceneColorSample = SceneTexturesStruct.SceneColorTexture.Load(int3(Coord.SvPosition, 0));
-
-		FinalLighting.rgb = SceneColorSample.rgb * BackgroundVisibility + FinalLighting.rgb;
-		FinalLighting.a = SceneColorSample.a * dot(BackgroundVisibility, 1.0f / 3.0f);
-	#endif
-		RWSpecularIndirectAccumulated[Coord.SvPositionFlatten] = FinalLighting;
+		RWSpecularIndirectAccumulated[Coord.SvPositionFlatten] = float4(DenoiserSpaceToRGB(SpecularLighting), 1.0f);
 	}
-#if COMPOSITE_SCENE_COLOR
-	else
-	{
-		float4 SceneColorSample = SceneTexturesStruct.SceneColorTexture.Load(int3(Coord.SvPosition, 0));
-		RWSpecularIndirectAccumulated[Coord.SvPositionFlatten] = SceneColorSample;
-	}
-#endif
 }
