@@ -663,6 +663,7 @@ bool FDeferredShadingSceneRenderer::SetupRayTracingPipelineStatesAndSBT(FRDGBuil
 						PrepareLumenHardwareRayTracingShortRangeAO(View, RayGenShaders);
 						PrepareLumenHardwareRayTracingRadianceCache(View, RayGenShaders);
 						PrepareLumenHardwareRayTracingReflections(View, RayGenShaders);
+						PrepareHardwareRayTracingTranslucency(View, RayGenShaders);
 						PrepareLumenHardwareRayTracingReSTIR(View, RayGenShaders);
 						PrepareLumenHardwareRayTracingVisualize(View, RayGenShaders);
 					}
@@ -3118,16 +3119,35 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder)
 			// Raytracing doesn't need the distortion effect.
 			const bool bShouldRenderDistortion = TranslucencyViewsToRender != ETranslucencyView::RayTracing && ShouldRenderDistortion();
 
+			// Lumen/VSM translucent front layer
+			FFrontLayerTranslucencyData FrontLayerTranslucencyData = RenderFrontLayerTranslucency(GraphBuilder, Views, SceneTextures, false /*VSM page marking*/);
+
 #if RHI_RAYTRACING
 			if (EnumHasAnyFlags(TranslucencyViewsToRender, ETranslucencyView::RayTracing))
 			{
-				RenderRayTracingTranslucency(GraphBuilder, SceneTextures.Color);
+				bool bRenderedRayTracedTranslucency = false;
+
+				for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
+				{
+					FViewInfo& View = Views[ViewIndex];
+
+					bRenderedRayTracedTranslucency |= RenderRayTracedTranslucency(
+						GraphBuilder,
+						View,
+						SceneTextures,
+						LumenFrameTemporaries,
+						FrontLayerTranslucencyData);
+				}
+
+				if (!bRenderedRayTracedTranslucency)
+				{
+					RenderRayTracingTranslucency(GraphBuilder, SceneTextures.Color);
+				}
+
 				EnumRemoveFlags(TranslucencyViewsToRender, ETranslucencyView::RayTracing);
 			}
 #endif
 
-			// Lumen/VSM translucent front layer
-			FFrontLayerTranslucencyData FrontLayerTranslucencyData = RenderFrontLayerTranslucency(GraphBuilder, Views, SceneTextures, false /*VSM page marking*/);
 			for (FViewInfo& View : Views)
 			{
 				if (GetViewPipelineState(View).ReflectionsMethod == EReflectionsMethod::Lumen)

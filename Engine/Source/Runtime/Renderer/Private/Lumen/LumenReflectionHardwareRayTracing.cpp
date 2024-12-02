@@ -11,6 +11,7 @@
 #include "SceneTextureParameters.h"
 #include "IndirectLightRendering.h"
 #include "LumenReflections.h"
+#include "RayTracedTranslucency.h"
 #include "HairStrands/HairStrandsData.h"
 #include "RenderUtils.h"
 #include "LumenHardwareRayTracingCommon.h"
@@ -641,6 +642,228 @@ void RenderLumenHardwareRayTracingReflections(
 			DispatchRayGenOrComputeShader(GraphBuilder, SceneTextures, SceneTextureParameters, Scene, View, TracingParameters, ReflectionTracingParameters, ReflectionTileParameters, CompactedTraceParameters, RadianceCacheParameters,
 				PermutationVector, DiffuseIndirectMethod, RayCount, bApplySkyLight, bIsHitLightingForceEnabled, bUseRadianceCache, bUseInline, bSampleSceneColorAtHit, bNeedTraceHairVoxel, ComputePassFlags);
 		}
+	}
+#endif
+}
+
+#if RHI_RAYTRACING
+
+class FRayTracedTranslucencyHardwareRayTracing : public FLumenHardwareRayTracingShaderBase
+{
+	DECLARE_LUMEN_RAYTRACING_SHADER(FRayTracedTranslucencyHardwareRayTracing)
+
+	using FPermutationDomain = TShaderPermutationDomain<FLumenHardwareRayTracingShaderBase::FBasePermutationDomain>;
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenHardwareRayTracingShaderBase::FSharedParameters, SharedParameters)
+		RDG_BUFFER_ACCESS(HardwareRayTracingIndirectArgs, ERHIAccess::IndirectArgs | ERHIAccess::SRVCompute)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, CompactedTraceTexelAllocator)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, CompactedTraceTexelData)
+
+		SHADER_PARAMETER(uint32, HitLightingShadowMode)
+		SHADER_PARAMETER(uint32, HitLightingDirectLighting)
+		SHADER_PARAMETER(uint32, HitLightingSkylight)
+		SHADER_PARAMETER(uint32, UseReflectionCaptures)
+		
+		SHADER_PARAMETER(float, SecondaryPathStartBias)
+		SHADER_PARAMETER(float, SecondaryPathStartNormalBias)
+
+		SHADER_PARAMETER(int32, MaxPrimaryHitEvents)
+		SHADER_PARAMETER(int32, MaxSecondaryHitEvents)
+
+		// Reflection-specific includes (includes output targets)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenReflectionTracingParameters, ReflectionTracingParameters)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenReflectionTileParameters, ReflectionTileParameters)
+		SHADER_PARAMETER_STRUCT_INCLUDE(LumenRadianceCache::FRadianceCacheInterpolationParameters, RadianceCacheParameters)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FVirtualVoxelParameters, HairStrandsVoxel)
+	END_SHADER_PARAMETER_STRUCT()
+
+	static FPermutationDomain RemapPermutation(FPermutationDomain PermutationVector)
+	{
+		return PermutationVector;
+	}
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters, Lumen::ERayTracingShaderDispatchType ShaderDispatchType)
+	{
+		FPermutationDomain PermutationVector(Parameters.PermutationId);
+		if (RemapPermutation(PermutationVector) != PermutationVector)
+		{
+			return false;
+		}
+
+		if (ShaderDispatchType == Lumen::ERayTracingShaderDispatchType::Inline)
+		{
+			return false;
+		}
+
+		return DoesPlatformSupportLumenGI(Parameters.Platform)
+			&& FLumenHardwareRayTracingShaderBase::ShouldCompilePermutation(Parameters, ShaderDispatchType);
+	}
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, Lumen::ERayTracingShaderDispatchType ShaderDispatchType, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FLumenHardwareRayTracingShaderBase::ModifyCompilationEnvironment(Parameters, ShaderDispatchType, Lumen::ESurfaceCacheSampling::HighResPages, OutEnvironment);
+	}
+
+	static ERayTracingPayloadType GetRayTracingPayloadType(const int32 PermutationId)
+	{
+		return ERayTracingPayloadType::RayTracingMaterial;
+	}
+};
+
+IMPLEMENT_LUMEN_RAYGEN_RAYTRACING_SHADER(FRayTracedTranslucencyHardwareRayTracing)
+
+IMPLEMENT_GLOBAL_SHADER(FRayTracedTranslucencyHardwareRayTracingRGS, "/Engine/Private/Lumen/RayTracedTranslucency.usf", "RayTracedTranslucencyHardwareRayTracingRGS", SF_RayGen);
+
+void FDeferredShadingSceneRenderer::PrepareHardwareRayTracingTranslucency(const FViewInfo& View, TArray<FRHIRayTracingShader*>& OutRayGenShaders)
+{
+	if (RayTracedTranslucency::IsEnabled(View))
+	{
+		FRayTracedTranslucencyHardwareRayTracingRGS::FPermutationDomain PermutationVector;
+		PermutationVector = FRayTracedTranslucencyHardwareRayTracingRGS::RemapPermutation(PermutationVector);
+		auto RayGenerationShader = View.ShaderMap->GetShader<FRayTracedTranslucencyHardwareRayTracingRGS>(PermutationVector);
+		OutRayGenShaders.Add(RayGenerationShader.GetRayTracingShader());
+	}
+}
+
+namespace RayTracedTranslucency
+{
+	void DispatchRayGenOrComputeShader(
+		FRDGBuilder& GraphBuilder,
+		const FSceneTextures& SceneTextures,
+		const FSceneTextureParameters& SceneTextureParameters,
+		const FScene* Scene,
+		const FViewInfo& View,
+		const FLumenCardTracingParameters& TracingParameters,
+		const FLumenReflectionTracingParameters& ReflectionTracingParameters,
+		const FLumenReflectionTileParameters& ReflectionTileParameters,
+		const FCompactedReflectionTraceParameters& CompactedTraceParameters,
+		const LumenRadianceCache::FRadianceCacheInterpolationParameters& RadianceCacheParameters,
+		const FRayTracedTranslucencyHardwareRayTracingRGS::FPermutationDomain& PermutationVector,
+		EDiffuseIndirectMethod DiffuseIndirectMethod,
+		uint32 RayCount,
+		bool bUseRadianceCache,
+		bool bSampleSceneColorAtHit,
+		bool bNeedTraceHairVoxel,
+		ERDGPassFlags ComputePassFlags)
+	{
+		FRDGBufferRef CompactedTraceTexelAllocator = CompactedTraceParameters.CompactedTraceTexelAllocator->Desc.Buffer;
+		FRDGBufferRef CompactedTraceTexelData = CompactedTraceParameters.CompactedTraceTexelData->Desc.Buffer;
+
+		FRDGBufferRef HardwareRayTracingIndirectArgsBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>(1), TEXT("Lumen.RTTranslucency.CompactTracingIndirectArgs"));
+		FIntPoint OutputThreadGroupSize = FRayTracedTranslucencyHardwareRayTracingRGS::GetThreadGroupSize();
+		DispatchLumenReflectionHardwareRayTracingIndirectArgs(GraphBuilder, View, HardwareRayTracingIndirectArgsBuffer, CompactedTraceTexelAllocator, OutputThreadGroupSize, ComputePassFlags);
+
+		FRayTracedTranslucencyHardwareRayTracingRGS::FParameters* Parameters = GraphBuilder.AllocParameters<FRayTracedTranslucencyHardwareRayTracingRGS::FParameters>();
+		{
+			SetLumenHardwareRayTracingSharedParameters(
+				GraphBuilder,
+				SceneTextureParameters,
+				View,
+				TracingParameters,
+				&Parameters->SharedParameters);
+
+			Parameters->HardwareRayTracingIndirectArgs = HardwareRayTracingIndirectArgsBuffer;
+			Parameters->CompactedTraceTexelAllocator = GraphBuilder.CreateSRV(CompactedTraceTexelAllocator, PF_R32_UINT);
+			Parameters->CompactedTraceTexelData = GraphBuilder.CreateSRV(CompactedTraceTexelData, PF_R32_UINT);
+
+			Parameters->HitLightingShadowMode = LumenHardwareRayTracing::GetHitLightingShadowMode();
+			Parameters->HitLightingDirectLighting = LumenHardwareRayTracing::UseHitLightingDirectLighting() ? 1 : 0;
+			Parameters->HitLightingSkylight = LumenHardwareRayTracing::UseHitLightingSkylight(DiffuseIndirectMethod) ? 1 : 0;
+			Parameters->UseReflectionCaptures = LumenHardwareRayTracing::UseReflectionCapturesForHitLighting();
+
+			Parameters->SecondaryPathStartBias = FMath::Max(CVarLumenReflectionsHardwareRayTracingBias.GetValueOnRenderThread(), 0.f);
+			Parameters->SecondaryPathStartNormalBias = FMath::Max(CVarLumenReflectionsHardwareRayTracingNormalBias.GetValueOnRenderThread(), 0.f);
+
+			Parameters->MaxPrimaryHitEvents = RayTracedTranslucency::GetMaxPrimaryHitEvents(View);
+			Parameters->MaxSecondaryHitEvents = RayTracedTranslucency::GetMaxSecondaryHitEvents(View);
+
+			// Reflection-specific
+			Parameters->ReflectionTracingParameters = ReflectionTracingParameters;
+			Parameters->ReflectionTileParameters = ReflectionTileParameters;
+			Parameters->RadianceCacheParameters = RadianceCacheParameters;
+
+			if (bNeedTraceHairVoxel)
+			{
+				Parameters->HairStrandsVoxel = HairStrands::BindHairStrandsVoxelUniformParameters(View);
+			}
+		}
+
+		FRayTracedTranslucencyHardwareRayTracingRGS::AddLumenRayTracingDispatchIndirect(
+			GraphBuilder,
+			RDG_EVENT_NAME("RayTracedTranslucencyHardwareRayTracingRGS"),
+			View,
+			PermutationVector,
+			Parameters,
+			Parameters->HardwareRayTracingIndirectArgs,
+			/*IndirectArgsOffset*/ 0,
+			/*bUseMinimalPayload*/ false,
+			ComputePassFlags);
+	}
+}
+
+#endif // RHI_RAYTRACING
+
+void RenderHardwareRayTracingTranslucency(
+	FRDGBuilder& GraphBuilder,
+	const FSceneTextures& SceneTextures,
+	const FSceneTextureParameters& SceneTextureParameters,
+	const FScene* Scene,
+	const FViewInfo& View,
+	const FLumenCardTracingParameters& TracingParameters,
+	const FLumenReflectionTracingParameters& ReflectionTracingParameters,
+	const FLumenReflectionTileParameters& ReflectionTileParameters,
+	float MaxTraceDistance,
+	EDiffuseIndirectMethod DiffuseIndirectMethod,
+	ERDGPassFlags ComputePassFlags
+)
+{
+#if RHI_RAYTRACING
+	const bool bNeedTraceHairVoxel = false;
+	const bool bUseRadianceCache = false;
+	const bool bSampleSceneColorAtHit = false;
+
+	const LumenRadianceCache::FRadianceCacheInterpolationParameters RadianceCacheParameters;
+
+	checkf(ComputePassFlags != ERDGPassFlags::AsyncCompute, TEXT("Async Lumen HWRT is only supported for inline ray tracing"));
+
+	const FIntPoint BufferSize = ReflectionTracingParameters.ReflectionTracingBufferSize;
+	const int32 RayCount = BufferSize.X * BufferSize.Y;
+
+	FCompactedReflectionTraceParameters CompactedTraceParameters = LumenReflections::CompactTraces(
+		GraphBuilder,
+		View,
+		TracingParameters,
+		ReflectionTracingParameters,
+		ReflectionTileParameters,
+		/*bCullByDistanceFromCamera*/ false,
+		/*CompactionTracingEndDistanceFromCamera*/ 0.0f,
+		MaxTraceDistance,
+		ComputePassFlags);
+
+	// Trace with hit-lighting
+	{
+		FRayTracedTranslucencyHardwareRayTracingRGS::FPermutationDomain PermutationVector;
+		PermutationVector = FRayTracedTranslucencyHardwareRayTracingRGS::RemapPermutation(PermutationVector);
+
+		RayTracedTranslucency::DispatchRayGenOrComputeShader(
+			GraphBuilder,
+			SceneTextures,
+			SceneTextureParameters,
+			Scene,
+			View,
+			TracingParameters,
+			ReflectionTracingParameters,
+			ReflectionTileParameters,
+			CompactedTraceParameters,
+			RadianceCacheParameters,
+			PermutationVector,
+			DiffuseIndirectMethod,
+			RayCount,
+			bUseRadianceCache,
+			bSampleSceneColorAtHit,
+			bNeedTraceHairVoxel,
+			ComputePassFlags);
 	}
 #endif
 }

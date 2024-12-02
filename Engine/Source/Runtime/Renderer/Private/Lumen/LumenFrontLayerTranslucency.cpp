@@ -12,6 +12,7 @@
 #include "PixelShaderUtils.h"
 #include "Lumen/LumenSceneData.h"
 #include "Lumen/LumenTracingUtils.h"
+#include "Lumen/RayTracedTranslucency.h"
 
 // Whether to enable Front Layer Translucency reflections from scalability
 int32 GLumenFrontLayerTranslucencyReflectionsEnabled = 0;
@@ -175,19 +176,22 @@ bool CanMaterialRenderInLumenFrontLayerTranslucencyGBufferPass(
 {
 	const FSceneView* View = ViewFamily.Views[0];
 	check(View);
+	checkSlow(View->bIsViewInfo);
 
-	return ShouldRenderLumenReflections(*View) && Lumen::ShouldRenderInFrontLayerTranslucencyGBufferPass(PrimitiveSceneProxy.ShouldRenderInMainPass(), Material);
+	return (ShouldRenderLumenReflections(*View) || RayTracedTranslucency::IsEnabled(*(const FViewInfo*)View))
+		&& Lumen::ShouldRenderInFrontLayerTranslucencyGBufferPass(PrimitiveSceneProxy.ShouldRenderInMainPass(), Material);
 }
 
 void FLumenFrontLayerTranslucencyGBufferMeshProcessor::AddMeshBatch(const FMeshBatch& RESTRICT MeshBatch, uint64 BatchElementMask, const FPrimitiveSceneProxy* RESTRICT PrimitiveSceneProxy, int32 StaticMeshId)
 {
 	LLM_SCOPE_BYTAG(Lumen);
+	checkSlow(!ViewIfDynamicMeshCommand || ViewIfDynamicMeshCommand->bIsViewInfo);
 
 	if (MeshBatch.bUseForMaterial 
 		&& PrimitiveSceneProxy
 		&& ViewIfDynamicMeshCommand
 		//@todo - this filter should be done at a higher level
-		&& ShouldRenderLumenReflections(*ViewIfDynamicMeshCommand))
+		&& (ShouldRenderLumenReflections(*ViewIfDynamicMeshCommand) || RayTracedTranslucency::IsEnabled(*(const FViewInfo*)ViewIfDynamicMeshCommand)))
 	{
 		const FMaterialRenderProxy* MaterialRenderProxy = MeshBatch.MaterialRenderProxy;
 		while (MaterialRenderProxy)
@@ -413,7 +417,10 @@ void RenderFrontLayerTranslucencyGBuffer(
 
 bool FDeferredShadingSceneRenderer::IsLumenFrontLayerTranslucencyEnabled(const FViewInfo& View) const
 { 
-	return View.bTranslucentSurfaceLighting && GetViewPipelineState(View).ReflectionsMethod == EReflectionsMethod::Lumen && Lumen::UseLumenFrontLayerTranslucencyReflections(View);
+	return View.bTranslucentSurfaceLighting
+		&& ((GetViewPipelineState(View).ReflectionsMethod == EReflectionsMethod::Lumen
+		&& Lumen::UseLumenFrontLayerTranslucencyReflections(View))
+		|| RayTracedTranslucency::IsEnabled(View));
 }
 
 bool IsLumenFrontLayerHistoryValid(const FViewInfo& View)
@@ -525,7 +532,9 @@ void FDeferredShadingSceneRenderer::RenderLumenFrontLayerTranslucencyReflections
 	FLumenSceneFrameTemporaries& LumenFrameTemporaries, 
 	const FFrontLayerTranslucencyData& FrontLayerTranslucencyData)
 {
-	if (Lumen::UseLumenFrontLayerTranslucencyReflections(View) && View.bTranslucentSurfaceLighting)
+	if (View.bTranslucentSurfaceLighting
+		&& Lumen::UseLumenFrontLayerTranslucencyReflections(View)
+		&& !RayTracedTranslucency::IsEnabled(View))
 	{
 		check(FrontLayerTranslucencyData.IsValid());
 
