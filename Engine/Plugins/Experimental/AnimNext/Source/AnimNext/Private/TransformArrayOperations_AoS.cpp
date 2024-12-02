@@ -8,9 +8,19 @@ namespace UE::AnimNext
 	void SetIdentity(const FTransformArrayAoSView& Dest, bool bIsAdditive)
 	{
 		const int32 NumTransforms = Dest.Num();
+		SetIdentity(Dest, bIsAdditive, /*StartIndex=*/0, NumTransforms);
+	}
+
+	void SetIdentity(const FTransformArrayAoSView& Dest, bool bIsAdditive, int32 StartIndex, int32 NumTransformsToSet)
+	{
 		const FTransform Identity = bIsAdditive ? TransformAdditiveIdentity : FTransform::Identity;
 
-		for (int32 TransformIndex = 0; TransformIndex < NumTransforms; ++TransformIndex)
+		const int EndIndex = StartIndex + NumTransformsToSet;
+		check((StartIndex + NumTransformsToSet) <= Dest.Num());
+		check(StartIndex >= 0 && StartIndex <= Dest.Num());
+		check(EndIndex <= Dest.Num());
+
+		for (int32 TransformIndex = StartIndex; TransformIndex < EndIndex; ++TransformIndex)
 		{
 			Dest[TransformIndex] = Identity;
 		}

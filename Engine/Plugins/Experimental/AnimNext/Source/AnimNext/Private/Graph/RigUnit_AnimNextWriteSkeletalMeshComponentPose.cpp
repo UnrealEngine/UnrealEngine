@@ -47,8 +47,29 @@ FRigUnit_AnimNextWriteSkeletalMeshComponentPose_Execute()
 
 	FMemMark MemMark(FMemStack::Get());
 
+	const int32 SkeletalMeshComponentLODLevel = SkeletalMeshComponent->GetPredictedLODLevel();
+	const int32 PoseLODLevel = Pose.LODPose.LODLevel;
+
 	TArray<FTransform, TMemStackAllocator<>> LocalSpaceTransforms;
-	LocalSpaceTransforms.SetNumUninitialized(SkeletalMesh->GetRefSkeleton().GetNum());
+
+	const FReferenceSkeleton& RefSkeleton = SkeletalMesh->GetRefSkeleton();
+	LocalSpaceTransforms.SetNumUninitialized(RefSkeleton.GetNum());
+
+	// Did we evaluate animation with lower quality than the visual mesh?
+	if (SkeletalMeshComponentLODLevel < PoseLODLevel)
+	{
+		// The given pose is missing transforms that the visual representation needs, initialize these with the reference pose.
+
+		const TArrayView<const FBoneIndexType> PoseBoneToMeshBoneIndexMap = RefPose.GetLODBoneIndexToMeshBoneIndexMap(SkeletalMeshComponentLODLevel);
+		const int32 NumPoseBones = Pose.LODPose.LocalTransforms.Num();
+		const int32 NumSkeletalMeshBones = PoseBoneToMeshBoneIndexMap.Num();
+
+		for (int32 PoseBoneIndex = NumPoseBones; PoseBoneIndex < NumSkeletalMeshBones; ++PoseBoneIndex)
+		{
+			const int32 MeshBoneIndex = PoseBoneToMeshBoneIndexMap[PoseBoneIndex];
+			LocalSpaceTransforms[MeshBoneIndex] = RefSkeleton.GetRefBonePose()[MeshBoneIndex];
+		}
+	}
 
 	// Map LOD pose into local-space scratch buffer
 	FGenerationTools::RemapPose(Pose.LODPose, LocalSpaceTransforms);
@@ -62,6 +83,6 @@ FRigUnit_AnimNextWriteSkeletalMeshComponentPose_Execute()
 	UE::Anim::FSkinnedMeshComponentExtensions::CompleteAndDispatch(
 		SkeletalMeshComponent,
 		RefPose.GetMeshBoneIndexToParentMeshBoneIndexMap(),
-		RefPose.GetLODBoneIndexToMeshBoneIndexMap(Pose.LODPose.LODLevel),
+		RefPose.GetLODBoneIndexToMeshBoneIndexMap(SkeletalMeshComponentLODLevel), // Based on the LOD level of the skeletal mesh component
 		LocalSpaceTransforms);
 }

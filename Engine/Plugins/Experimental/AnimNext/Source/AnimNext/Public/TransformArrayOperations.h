@@ -9,7 +9,9 @@ namespace UE::AnimNext
 {
 	// Sets the identity (regular or additive) over the whole destination array
 	ANIMNEXT_API void SetIdentity(const FTransformArrayAoSView& Dest, bool bIsAdditive);
+	ANIMNEXT_API void SetIdentity(const FTransformArrayAoSView& Dest, bool bIsAdditive, int32 StartIndex, int32 NumTransformsToSet);
 	ANIMNEXT_API void SetIdentity(const FTransformArraySoAView& Dest, bool bIsAdditive);
+	ANIMNEXT_API void SetIdentity(const FTransformArraySoAView& Dest, bool bIsAdditive, int32 StartIndex, int32 NumTransformsToSet);
 
 	// Copies the specified number of transforms from a source into a destination starting at the specified start index
 	// If NumToCopy is -1, we copy until the end

@@ -11,6 +11,12 @@ DEFINE_STAT(STAT_AnimNext_BlendAccumulate_SoA);
 
 namespace UE::AnimNext
 {
+	void SetIdentity(const FTransformArraySoAView& Dest, bool bIsAdditive)
+	{
+		const int32 NumTransforms = Dest.Num();
+		SetIdentity(Dest, bIsAdditive, /*StartIndex=*/0, NumTransforms);
+	}
+
 	// A couple of performance notes:
 	//    * Types all use doubles
 	//    * Because we split transforms into 3 arrays, we pay 3x the range checks
@@ -41,9 +47,13 @@ namespace UE::AnimNext
 	//      The idea being to keep loops smaller to maximize overlap of instructions while waiting for long
 	//      latency instructions (cache miss in first batch, sqrt, div, etc).
 
-	void SetIdentity(const FTransformArraySoAView& Dest, bool bIsAdditive)
+	void SetIdentity(const FTransformArraySoAView& Dest, bool bIsAdditive, int32 StartIndex, int32 NumTransformsToSet)
 	{
-		const int32 NumTransforms = Dest.Num();
+		const int EndIndex = StartIndex + NumTransformsToSet;
+
+		check((StartIndex + NumTransformsToSet) <= Dest.Num());
+		check(StartIndex >= 0 && StartIndex <= Dest.Num());
+		check(EndIndex <= Dest.Num());
 
 		const FTransform& Identity = bIsAdditive ? TransformAdditiveIdentity : FTransform::Identity;
 
@@ -51,7 +61,7 @@ namespace UE::AnimNext
 		const FQuat IdentityRotation = Identity.GetRotation();
 		const FVector IdentityScale3D = Identity.GetScale3D();
 
-		for (int32 TransformIndex = 0; TransformIndex < NumTransforms; ++TransformIndex)
+		for (int32 TransformIndex = StartIndex; TransformIndex < EndIndex; ++TransformIndex)
 		{
 			Dest.Translations[TransformIndex] = IdentityTranslation;
 			Dest.Rotations[TransformIndex] = IdentityRotation;
@@ -66,7 +76,7 @@ namespace UE::AnimNext
 		const int32 NumTransforms = Dest.Num();
 		const int32 EndIndex = NumToCopy >= 0 ? (StartIndex + NumToCopy) : NumTransforms;
 
-		check(Source.Num() >= NumTransforms);
+		check((StartIndex + NumToCopy) <= NumTransforms);
 		check(StartIndex >= 0 && StartIndex <= NumTransforms);
 		check(EndIndex <= NumTransforms);
 
