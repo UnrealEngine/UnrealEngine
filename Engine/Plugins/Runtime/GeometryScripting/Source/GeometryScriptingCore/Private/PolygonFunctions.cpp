@@ -130,7 +130,7 @@ double UGeometryScriptLibrary_SimplePolygonFunctions::GetPolygonArcLength(FGeome
 {
 	if (Polygon.Vertices.IsValid() && !Polygon.Vertices->IsEmpty())
 	{
-		UE::Geometry::CurveUtil::ArcLength<double, FVector2D>(*Polygon.Vertices, true);
+		return UE::Geometry::CurveUtil::ArcLength<double, FVector2D>(*Polygon.Vertices, true);
 	}
 	return 0.0;
 }
@@ -139,7 +139,7 @@ double UGeometryScriptLibrary_SimplePolygonFunctions::GetPolygonArea(FGeometrySc
 {
 	if (Polygon.Vertices.IsValid() && !Polygon.Vertices->IsEmpty())
 	{
-		UE::Geometry::CurveUtil::SignedArea2<double, FVector2D>(*Polygon.Vertices);
+		return UE::Geometry::CurveUtil::SignedArea2<double, FVector2D>(*Polygon.Vertices);
 	}
 	return 0.0;
 }
