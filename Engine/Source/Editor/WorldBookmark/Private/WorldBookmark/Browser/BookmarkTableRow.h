@@ -7,6 +7,8 @@
 #include "WorldBookmark/Browser/BookmarkTreeItem.h"
 #include "WorldBookmark/Browser/CommonTableRow.h"
 
+class UWorldBookmark;
+
 namespace UE::WorldBookmark::Browser
 {
 
@@ -21,12 +23,16 @@ public:
 	TSharedRef<SWidget> GenerateLabelForListView();
 
 	FText GetLastAccessedText() const;
+	EVisibility GetLastAccessedTextVisibility() const;
+
 	FText GetWorldNameText() const;
 
 	FLinearColor GetCategoryColor() const;
 	FText GetCategoryText() const;
 
 	FSlateColor GetIconColor() const;
+
+	UWorldBookmark* GetBookmark() const;
 };
 
 }
