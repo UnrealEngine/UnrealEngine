@@ -601,8 +601,19 @@ namespace HordeServer.Notifications.Sinks
 		#region Job step complete
 
 		/// <inheritdoc/>
-		public async Task NotifyJobStepCompleteAsync(IEnumerable<IUser> usersToNotify, IJob job, IJobStepBatch batch, IJobStep step, INode node, List<ILogEventData> jobStepEventData, CancellationToken cancellationToken)
+		public Task NotifyJobStepAbortedAsync(IEnumerable<IUser>? usersToNotify, IJob job, IJobStepBatch batch, IJobStep step, INode node, List<ILogEventData> jobStepEventData, CancellationToken cancellationToken)
+			=> Task.CompletedTask;
+
+
+		/// <inheritdoc/>
+		public async Task NotifyJobStepCompleteAsync(IEnumerable<IUser>? usersToNotify, IJob job, IJobStepBatch batch, IJobStep step, INode node, List<ILogEventData> jobStepEventData, CancellationToken cancellationToken)
 		{
+			// The Slack notification requires the list of user's to notify to be non-null
+			if (usersToNotify is null)
+			{
+				return;
+			}
+
 			if (step.Error == JobStepError.TimedOut)
 			{
 				if (_settings.JobNotificationChannel != null)

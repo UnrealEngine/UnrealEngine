@@ -165,6 +165,7 @@ namespace HordeServer.Notifications
 			_backgroundTask = new BackgroundTask(ExecuteAsync);
 
 			issueService.OnIssueUpdated += NotifyIssueUpdated;
+			jobService.OnJobAborted += NotifyJobAborted;
 			jobService.OnJobStepComplete += NotifyJobStepComplete;
 			jobService.OnJobScheduled += NotifyJobScheduled;
 			jobService.OnLabelUpdate += NotifyLabelUpdate;
@@ -193,6 +194,7 @@ namespace HordeServer.Notifications
 		public async ValueTask DisposeAsync()
 		{
 			_issueService.OnIssueUpdated -= NotifyIssueUpdated;
+			_jobService.OnJobAborted -= NotifyJobAborted;
 			_jobService.OnJobStepComplete -= NotifyJobStepComplete;
 			_jobService.OnJobScheduled += NotifyJobScheduled;
 			_jobService.OnLabelUpdate -= NotifyLabelUpdate;
@@ -232,6 +234,18 @@ namespace HordeServer.Notifications
 			}
 
 			return trigger.Subscriptions.FirstOrDefault(x => x.UserId == userId.Value);
+		}
+
+		/// <inheritdoc/>
+		public void NotifyJobAborted(IJob job, IGraph graph)
+		{
+			// Enqueue job complete notifications if needed
+			if (job.GetState() == JobState.Complete && job.AbortedByUserId is not null)
+			{
+				_logger.LogInformation("Queuing job notifications for {JobId}", job.Id);
+				EnqueueTask(ctx => SendJobNotificationsAsync(job, graph, ctx));
+				EnqueueTask(ctx => RecordJobCompleteMetricsAsync(job, ctx));
+			}
 		}
 
 		/// <inheritdoc/>
@@ -662,33 +676,6 @@ namespace HordeServer.Notifications
 				}
 			}
 
-			if (usersToNotify.Count == 0)
-			{
-				_logger.LogInformation("No users to notify for step {JobId}:{BatchId}:{StepId}", job.Id, batchId, stepId);
-				return;
-			}
-
-			if (step.LogId == null)
-			{
-				_logger.LogError("Step does not have a log file");
-				return;
-			}
-
-			ILog? log = await _logCollection.GetAsync(step.LogId.Value, cancellationToken);
-			if (log == null)
-			{
-				_logger.LogError("Step does not have a log file");
-				return;
-			}
-
-			List<ILogAnchor> jobStepEvents = await log.GetAnchorsAsync(cancellationToken: cancellationToken);
-			List<ILogEventData> jobStepEventData = new List<ILogEventData>();
-			foreach (ILogAnchor logEvent in jobStepEvents)
-			{
-				ILogEventData eventData = await logEvent.GetDataAsync(cancellationToken);
-				jobStepEventData.Add(eventData);
-			}
-
 			List<IUser> filteredUsersToNotify = new List<IUser>();
 			foreach (IUser slackUser in usersToNotify)
 			{
@@ -702,9 +689,94 @@ namespace HordeServer.Notifications
 				filteredUsersToNotify.Add(slackUser);
 			}
 
-			EnqueueTasks((sink, ctx) => sink.NotifyJobStepCompleteAsync(filteredUsersToNotify, job, batch, step, node, jobStepEventData, ctx));
+			// Fetch our event data which is mandatory for a completed step, but optional for canceled steps
+			ILog? log = null;
+			List<ILogEventData> jobStepEventData = new List<ILogEventData>();
+			if (step.LogId is not null)
+			{
+				log = await _logCollection.GetAsync(step.LogId.Value, cancellationToken);
+				if (log is not null)
+				{
+					List<ILogAnchor> jobStepEvents = await log.GetAnchorsAsync(cancellationToken: cancellationToken);
+					foreach (ILogAnchor logEvent in jobStepEvents)
+					{
+						ILogEventData eventData = await logEvent.GetDataAsync(cancellationToken);
+						jobStepEventData.Add(eventData);
+					}
+				}
+			}
+
+			// Treat a canceled job step separately from a completed step as we may have different logic for each
+			if (step.State == JobStepState.Aborted)
+			{
+				if (filteredUsersToNotify.Count == 0)
+				{
+					_logger.LogInformation("No users to notify for step {JobId}:{BatchId}:{StepId}", job.Id, batchId, stepId);
+				}
+				else
+				{
+					EnqueueTasks((sink, ctx) => sink.NotifyJobStepAbortedAsync(filteredUsersToNotify, job, batch, step, node, jobStepEventData, ctx));
+				}
+
+				if (job.PreflightCommitId is null)
+				{
+					EnqueueTasks((sink, ctx) => sink.NotifyJobStepAbortedAsync(null, job, batch, step, node, jobStepEventData, ctx));
+				}
+			}
+			else
+			{
+				if (step.LogId == null)
+				{
+					_logger.LogError("Step does not have a log file");
+					return;
+				}
+
+				if (log == null)
+				{
+					_logger.LogError("Step does not have a log file");
+					return;
+				}
+
+				if (filteredUsersToNotify.Count == 0)
+				{
+					_logger.LogInformation("No users to notify for step {JobId}:{BatchId}:{StepId}", job.Id, batchId, stepId);
+				}
+				else
+				{
+					EnqueueTasks((sink, ctx) => sink.NotifyJobStepCompleteAsync(filteredUsersToNotify, job, batch, step, node, jobStepEventData, ctx));
+				}
+
+				if (job.PreflightCommitId is null)
+				{
+					EnqueueTasks((sink, ctx) => sink.NotifyJobStepCompleteAsync(null, job, batch, step, node, jobStepEventData, ctx));
+				}
+			}
 
 			_logger.LogDebug("Finished sending notifications for step {JobId}:{BatchId}:{StepId}", job.Id, batchId, stepId);
+		}
+
+		private async Task<List<ILogEventData>?> FetchLogEventsAsync(IJobStep step, CancellationToken cancellationToken)
+		{
+			if (step.LogId is null)
+			{
+				return null;
+			}
+
+			ILog? log = await _logCollection.GetAsync(step.LogId.Value, cancellationToken);
+			if (log is null)
+			{
+				return null;
+			}
+
+			List<ILogAnchor> jobStepEvents = await log.GetAnchorsAsync(cancellationToken: cancellationToken);
+			List<ILogEventData> jobStepEventData = new List<ILogEventData>();
+			foreach (ILogAnchor logEvent in jobStepEvents)
+			{
+				ILogEventData eventData = await logEvent.GetDataAsync(cancellationToken);
+				jobStepEventData.Add(eventData);
+			}
+
+			return jobStepEventData;
 		}
 
 		private async Task SendAllLabelNotificationsAsync(IJob job, IReadOnlyList<(LabelState State, LabelOutcome Outcome)> oldLabelStates, IReadOnlyList<(LabelState, LabelOutcome)> newLabelStates, CancellationToken cancellationToken)

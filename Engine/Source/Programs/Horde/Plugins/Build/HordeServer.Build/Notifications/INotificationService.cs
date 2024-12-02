@@ -113,6 +113,13 @@ namespace HordeServer.Notifications
 		Task<INotificationSubscription?> GetSubscriptionsAsync(NotificationTriggerId triggerId, ClaimsPrincipal user, CancellationToken cancellationToken);
 
 		/// <summary>
+		/// Notify all subscribers that a job has been cancelled
+		/// </summary>
+		/// <param name="job">The job that has finished</param>
+		/// <param name="graph">Graph for the job</param>
+		void NotifyJobAborted(IJob job, IGraph graph);
+
+		/// <summary>
 		/// Notify all subscribers that a job step has finished
 		/// </summary>
 		/// <param name="job">The job containing the step that has finished</param>

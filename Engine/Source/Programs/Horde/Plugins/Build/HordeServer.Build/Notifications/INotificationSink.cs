@@ -49,9 +49,9 @@ namespace HordeServer.Notifications
 		Task NotifyJobCompleteAsync(IUser user, IJob job, IGraph graph, LabelOutcome outcome, CancellationToken cancellationToken);
 
 		/// <summary>
-		/// Send notifications that a job step has completed
+		/// Send notifications that a job step has been canceled
 		/// </summary>
-		/// <param name="usersToNotify">Users to notify</param>
+		/// <param name="usersToNotify">Optional list of users to notify</param>
 		/// <param name="job">The job containing the step</param>
 		/// <param name="batch">Unique id of the batch</param>
 		/// <param name="step">The step id</param>
@@ -59,7 +59,20 @@ namespace HordeServer.Notifications
 		/// <param name="jobStepEventData"></param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		/// <returns>Async task</returns>
-		Task NotifyJobStepCompleteAsync(IEnumerable<IUser> usersToNotify, IJob job, IJobStepBatch batch, IJobStep step, INode node, List<ILogEventData> jobStepEventData, CancellationToken cancellationToken);
+		Task NotifyJobStepAbortedAsync(IEnumerable<IUser>? usersToNotify, IJob job, IJobStepBatch batch, IJobStep step, INode node, List<ILogEventData> jobStepEventData, CancellationToken cancellationToken);
+
+		/// <summary>
+		/// Send notifications that a job step has completed
+		/// </summary>
+		/// <param name="usersToNotify">Optional list of users to notify</param>
+		/// <param name="job">The job containing the step</param>
+		/// <param name="batch">Unique id of the batch</param>
+		/// <param name="step">The step id</param>
+		/// <param name="node">Corresponding node for the step</param>
+		/// <param name="jobStepEventData"></param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		/// <returns>Async task</returns>
+		Task NotifyJobStepCompleteAsync(IEnumerable<IUser>? usersToNotify, IJob job, IJobStepBatch batch, IJobStep step, INode node, List<ILogEventData> jobStepEventData, CancellationToken cancellationToken);
 
 		/// <summary>
 		/// Send notifications that a job step has completed

@@ -97,6 +97,16 @@ namespace HordeServer.Jobs
 		public event LabelUpdateEvent? OnLabelUpdate;
 
 		/// <summary>
+		/// Delegate for job aborted events
+		/// </summary>
+		public delegate void JobAbortedEvent(IJob job, IGraph graph);
+
+		/// <summary>
+		/// Event triggered when a job has been aborted
+		/// </summary>
+		public event JobAbortedEvent? OnJobAborted;
+
+		/// <summary>
 		/// Delegate for job step complete events
 		/// </summary>
 		public delegate void JobStepCompleteEvent(IJob job, IGraph graph, JobStepBatchId batchId, JobStepId stepId);
@@ -370,6 +380,14 @@ namespace HordeServer.Jobs
 							await CancelLeaseAsync(batch.AgentId.Value, batch.LeaseId.Value, cancellationToken);
 						}
 					}
+
+					// Notify subscribers that the job has been canceled
+					if (newJob.GetState() == JobState.Complete && abortedByUserId is not null)
+					{
+						using TelemetrySpan _ = _tracer.StartActiveSpan($"{nameof(JobService)}.{nameof(UpdateJobAsync)}.NotifySubscribers");
+						OnJobAborted?.Invoke(newJob, graph);
+					}
+
 					return newJob;
 				}
 			}
@@ -939,9 +957,19 @@ namespace HordeServer.Jobs
 				updateSpan.SetAttribute("BatchId", batchId.ToString());
 				updateSpan.SetAttribute("StepId", stepId.ToString());
 
-				if (oldState != newState || oldOutcome != newOutcome)
+				// Get the current state after updating the step
+				// To minimize impact we only want to perform this if newAbortRequested has been set
+				JobStepState updatedState = newState;
+				JobStepOutcome updatedOutcome = newOutcome;
+				IJobStep? step;
+				if (newAbortRequested.HasValue && newAbortRequested.Value && job.TryGetStep(batchId, stepId, out step))
 				{
-					_logger.LogInformation("Transitioned job {JobId}, batch {BatchId}, step {StepId} from {OldState} to {NewState}", job.Id, batchId, stepId, oldState, newState);
+					updatedState = step.State;
+					updatedOutcome = step.Outcome;
+				}
+				if (oldState != updatedState || oldOutcome != updatedOutcome)
+				{
+					_logger.LogInformation("Transitioned job {JobId}, batch {BatchId}, step {StepId} from {OldState} to {NewState}", job.Id, batchId, stepId, oldState, updatedState);
 
 					// Send any updates for modified badges
 					if (oldLabelStates != null)
@@ -953,7 +981,7 @@ namespace HordeServer.Jobs
 					}
 
 					// Submit the change if auto-submit is enabled
-					if (job.PreflightCommitId != null && newState == JobStepState.Completed)
+					if (job.PreflightCommitId != null && updatedState == JobStepState.Completed)
 					{
 						(JobStepState state, JobStepOutcome outcome) = job.GetTargetState();
 						if (state == JobStepState.Completed)
@@ -975,10 +1003,10 @@ namespace HordeServer.Jobs
 					}
 
 					// Update the jobstep ref if it completed
-					if (newState == JobStepState.Running || newState == JobStepState.Completed || newState == JobStepState.Aborted)
+					if (updatedState == JobStepState.Running || updatedState == JobStepState.Completed || updatedState == JobStepState.Aborted)
 					{
 						using TelemetrySpan _ = _tracer.StartActiveSpan($"{nameof(JobService)}.{nameof(TryUpdateStepAsync)}.UpdateJobStepRef");
-						if (job.TryGetBatch(batchId, out IJobStepBatch? batch) && batch.TryGetStep(stepId, out IJobStep? step) && step.StartTimeUtc != null)
+						if (job.TryGetBatch(batchId, out IJobStepBatch? batch) && batch.TryGetStep(stepId, out step) && step.StartTimeUtc != null)
 						{
 							await _jobStepRefs.UpdateAsync(job, batch, step, graph);
 							await _bisectTasks.UpdateAsync(job, batch, step, graph, cancellationToken: cancellationToken);
@@ -986,14 +1014,14 @@ namespace HordeServer.Jobs
 					}
 
 					// Notify subscribers
-					if (newState == JobStepState.Completed)
+					if (updatedState == JobStepState.Completed || updatedState == JobStepState.Aborted)
 					{
 						using TelemetrySpan _ = _tracer.StartActiveSpan($"{nameof(JobService)}.{nameof(TryUpdateStepAsync)}.NotifySubscribers");
 						OnJobStepComplete?.Invoke(job, graph, batchId, stepId);
 					}
 
 					// Create any downstream jobs
-					if (newState == JobStepState.Completed && newOutcome != JobStepOutcome.Failure)
+					if (updatedState == JobStepState.Completed && updatedOutcome != JobStepOutcome.Failure)
 					{
 						using TelemetrySpan _ = _tracer.StartActiveSpan($"{nameof(JobService)}.{nameof(TryUpdateStepAsync)}.CreateDownstreamJobs");
 						for (int idx = 0; idx < job.ChainedJobs.Count; idx++)
