@@ -201,13 +201,12 @@ void SerializeAttributeSet(FArchive& Ar, FDynamicMesh3* Mesh, const FCompactMaps
 {
 	bool bHasAttributes = Mesh->Attributes() != nullptr;
 	Ar << bHasAttributes;
+	if (Ar.IsLoading())
+	{
+		bHasAttributes ? Mesh->EnableAttributes() : Mesh->DiscardAttributes();
+	}
 	if (bHasAttributes)
 	{
-		if (Ar.IsLoading())
-		{
-			Mesh->EnableAttributes();
-		}
-
 		Mesh->Attributes()->Serialize(Ar, CompactMaps, Options.bUseCompression);
 	}
 }
