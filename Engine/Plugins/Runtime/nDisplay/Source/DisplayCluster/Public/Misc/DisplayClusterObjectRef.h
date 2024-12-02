@@ -64,6 +64,14 @@ public:
 		if (!ActorPtr.IsValid())
 		{
 			ActorPtr.Reset();
+
+			// Do not do anything after the exit request.
+			if (IsEngineExitRequested())
+			{
+				return nullptr;
+			}
+
+			// Reload the current world and actor class if necessary.
 			if (UpdateWorldPtr() && UpdateActorClassPtr())
 			{
 				// Find actor object
