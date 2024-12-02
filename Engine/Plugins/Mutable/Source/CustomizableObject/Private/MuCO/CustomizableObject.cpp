@@ -685,6 +685,10 @@ void FModelResources::Serialize(FObjectAndNameAsStringProxyArchive& MemoryWriter
 
 	SerializeStreamedResources(MemoryWriter, StreamedResourceData);
 
+	UExtensionData* ExtensionData = NewObject<UExtensionData>();
+	ExtensionData->CopyFrom(*this);
+	ExtensionData->Serialize(MemoryWriter);
+	
 	int32 NumReferencedMaterials = Materials.Num();
 	MemoryWriter << NumReferencedMaterials;
 
@@ -814,6 +818,10 @@ bool FModelResources::Unserialize(FObjectAndNameAsStringProxyArchive& MemoryRead
 	MemoryReader << ReferenceSkeletalMeshesData;
 
 	UnserializeStreamedResources(MemoryReader, &Outer, StreamedResourceData, bIsCooking);
+
+	UExtensionData* ExtensionData = NewObject<UExtensionData>();
+	ExtensionData->Serialize(MemoryReader);
+	ExtensionData->MoveTo(*this);
 
 	// Initialize resources. 
 	for (FMutableRefSkeletalMeshData& ReferenceSkeletalMeshData : ReferenceSkeletalMeshesData)
@@ -2251,6 +2259,20 @@ void UModelStreamableData::Serialize(FArchive& Ar)
 }
 
 
+void UExtensionData::CopyFrom(const FModelResources& ModelResources)
+{
+	AlwaysLoadedExtensionData = ModelResources.AlwaysLoadedExtensionData;
+	StreamedExtensionData = ModelResources.StreamedExtensionData;
+}
+
+
+void UExtensionData::MoveTo(FModelResources& ModelResources)
+{
+	ModelResources.AlwaysLoadedExtensionData = MoveTemp(AlwaysLoadedExtensionData);
+	ModelResources.StreamedExtensionData = MoveTemp(StreamedExtensionData);
+}
+
+
 void UCustomizableObjectPrivate::SetModel(const TSharedPtr<mu::FModel, ESPMode::ThreadSafe>& Model, const FGuid Id)
 {
 	if (MutableModel == Model
@@ -2326,6 +2348,13 @@ TSharedPtr<FModelStreamableBulkData> UCustomizableObjectPrivate::GetModelStreama
 }
 
 
+FModelResources& UCustomizableObjectPrivate::GetModelResources()
+{
+	const UCustomizableObjectPrivate* ConstThis = this;
+	return *const_cast<FModelResources*>(&ConstThis->GetModelResources());
+}
+
+
 const FModelResources& UCustomizableObjectPrivate::GetModelResources() const
 {
 #if WITH_EDITORONLY_DATA
@@ -2394,31 +2423,7 @@ TArray<FProfileParameterDat>& UCustomizableObjectPrivate::GetInstancePropertiesP
 }
 #endif
 
-
-TArray<FCustomizableObjectResourceData>& UCustomizableObjectPrivate::GetAlwaysLoadedExtensionData()
-{
-	return GetPublic()->AlwaysLoadedExtensionData;
-}
-
-const TArray<FCustomizableObjectResourceData>& UCustomizableObjectPrivate::GetAlwaysLoadedExtensionData() const
-{
-	return GetPublic()->AlwaysLoadedExtensionData;
-}
-
-
-TArray<FCustomizableObjectStreamedResourceData>& UCustomizableObjectPrivate::GetStreamedExtensionData()
-{
-	return GetPublic()->StreamedExtensionData;
-}
-
-
-const TArray<FCustomizableObjectStreamedResourceData>& UCustomizableObjectPrivate::GetStreamedExtensionData() const
-{
-	return GetPublic()->StreamedExtensionData;
-}
-
-
-const FCustomizableObjectResourceData* UCustomizableObjectPrivate::LoadStreamedResource(int32 ResourceIndex)
+const FCustomizableObjectResourceData* UCustomizableObjectPrivate::GetLoadedStreamedResource(int32 ResourceIndex)
 {
 #if WITH_EDITORONLY_DATA
 	FModelResources& LocalModelResources = ModelResourcesEditor;

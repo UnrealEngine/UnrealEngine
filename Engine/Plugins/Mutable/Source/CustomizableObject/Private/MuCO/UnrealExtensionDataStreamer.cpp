@@ -174,7 +174,9 @@ TSharedPtr<FStreamableHandle> FUnrealExtensionDataStreamer::StartLoadOnGameThrea
 		return nullptr;
 	}
 
-	if (!Object->GetPrivate()->GetStreamedExtensionData().IsValidIndex(LoadHandle->Data->Index))
+	FModelResources& ModelResources = Object->GetPrivate()->GetModelResources();
+	
+	if (!ModelResources.StreamedExtensionData.IsValidIndex(LoadHandle->Data->Index))
 	{
 		// The compiled data appears to be out of sync with the CO's properties
 
@@ -185,7 +187,7 @@ TSharedPtr<FStreamableHandle> FUnrealExtensionDataStreamer::StartLoadOnGameThrea
 		return nullptr;
 	}
 
-	FCustomizableObjectStreamedResourceData& StreamedData = Object->GetPrivate()->GetStreamedExtensionData()[LoadHandle->Data->Index];
+	FCustomizableObjectStreamedResourceData& StreamedData = ModelResources.StreamedExtensionData[LoadHandle->Data->Index];
 	if (StreamedData.IsLoaded())
 	{
 		// Already loaded
@@ -242,7 +244,9 @@ void FUnrealExtensionDataStreamer::NotifyLoadCompleted(
 	check(IsInGameThread());
 	check(Object);
 
-	if (!Object->GetPrivate()->GetStreamedExtensionData().IsValidIndex(LoadHandle->Data->Index))
+	FModelResources& ModelResources = Object->GetPrivate()->GetModelResources();
+
+	if (!ModelResources.StreamedExtensionData.IsValidIndex(LoadHandle->Data->Index))
 	{
 		// The compiled data appears to be out of sync with the CO's properties
 
@@ -253,7 +257,7 @@ void FUnrealExtensionDataStreamer::NotifyLoadCompleted(
 		return;
 	}
 
-	FCustomizableObjectStreamedResourceData& StreamedData = Object->GetPrivate()->GetStreamedExtensionData()[LoadHandle->Data->Index];
+	FCustomizableObjectStreamedResourceData& StreamedData = ModelResources.StreamedExtensionData[LoadHandle->Data->Index];
 
 	// The object could have been loaded by another request, in which case we can skip updating
 	// the StreamedData.

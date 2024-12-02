@@ -279,16 +279,6 @@ public:
 	UPROPERTY(EditAnywhere, Category = CustomizableObject, meta = (DisplayName = "LOD Settings"))
 	FMutableLODSettings LODSettings;
 	
-private:
-	// mu::FExtensionData::Index is an index into this array when mu::ExtensionData::Origin is ConstantAlwaysLoaded
-	UPROPERTY()
-	TArray<FCustomizableObjectResourceData> AlwaysLoadedExtensionData;
-
-	// mu::FExtensionData::Index is an index into this array when mu::ExtensionData::Origin is ConstantStreamed
-	UPROPERTY()
-	TArray<FCustomizableObjectStreamedResourceData> StreamedExtensionData;
-
-public:
 	/** Use the SkeletalMesh of reference as a placeholder until the custom mesh is ready to use.
 	  * Note: If disabled, a null mesh will be used to replace the discarded mesh due to 'ReplaceDiscardedWithReferenceMesh' being enabled. */
 	UPROPERTY(EditAnywhere, Category = CustomizableObject)

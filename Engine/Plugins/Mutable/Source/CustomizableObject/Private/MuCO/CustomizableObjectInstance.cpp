@@ -2174,18 +2174,16 @@ bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomiz
 			{
 				case mu::FExtensionData::EOrigin::ConstantAlwaysLoaded:
 				{
-					check(CustomizableObject->GetPrivate()->GetAlwaysLoadedExtensionData().IsValidIndex(ExtensionOutput.Data->Index));
-					ReferencedExtensionData = &CustomizableObject->GetPrivate()->GetAlwaysLoadedExtensionData()[ExtensionOutput.Data->Index];
+					check(ModelResources.AlwaysLoadedExtensionData.IsValidIndex(ExtensionOutput.Data->Index));
+					ReferencedExtensionData = &ModelResources.AlwaysLoadedExtensionData[ExtensionOutput.Data->Index];
 				}
 				break;
 
 				case mu::FExtensionData::EOrigin::ConstantStreamed:
 				{
-					check(CustomizableObject->GetPrivate()->GetStreamedExtensionData().IsValidIndex(ExtensionOutput.Data->Index));
+					check(ModelResources.StreamedExtensionData.IsValidIndex(ExtensionOutput.Data->Index));
 
-					const FCustomizableObjectStreamedResourceData& StreamedData =
-						CustomizableObject->GetPrivate()->GetStreamedExtensionData()[ExtensionOutput.Data->Index];
-
+					const FCustomizableObjectStreamedResourceData& StreamedData = ModelResources.StreamedExtensionData[ExtensionOutput.Data->Index];
 					if (!StreamedData.IsLoaded())
 					{
 						// The data should have been loaded as part of executing the CO program.
@@ -6013,7 +6011,7 @@ void UCustomizableInstancePrivate::AdditionalAssetsAsyncLoaded()
 	{
 		for (int32 ResourceIndex : ComponentData.StreamedResourceIndex)
 		{
-			const FCustomizableObjectResourceData* ResourceData = CustomizableObjectPrivate->LoadStreamedResource(ResourceIndex);
+			const FCustomizableObjectResourceData* ResourceData = CustomizableObjectPrivate->GetLoadedStreamedResource(ResourceIndex);
 			if (!ResourceData)
 			{
 				check(false); // Invalid resource index?

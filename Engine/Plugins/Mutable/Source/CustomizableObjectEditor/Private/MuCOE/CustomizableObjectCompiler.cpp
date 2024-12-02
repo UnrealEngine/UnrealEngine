@@ -958,9 +958,9 @@ void FCustomizableObjectCompiler::CompileInternal(bool bAsync)
 
 		ModelResources.bCompiledWithHDTextureCompression = GenerationContext.Options.TextureCompression == ECustomizableObjectTextureCompression::HighQuality;
 
-		CurrentObject->GetPrivate()->GetAlwaysLoadedExtensionData() = MoveTemp(GenerationContext.AlwaysLoadedExtensionData);
+		ModelResources.AlwaysLoadedExtensionData = MoveTemp(GenerationContext.AlwaysLoadedExtensionData);
 
-		CurrentObject->GetPrivate()->GetStreamedExtensionData().Empty(GenerationContext.StreamedExtensionData.Num());
+		ModelResources.StreamedExtensionData.Empty(GenerationContext.StreamedExtensionData.Num());
 		for (const TPair<FName, UCustomizableObjectResourceDataContainer*>& Pair : GenerationContext.StreamedExtensionData)
 		{
 			const FName& ContainerName = Pair.Key;
@@ -977,7 +977,7 @@ void FCustomizableObjectCompiler::CompileInternal(bool bAsync)
 			
 			NewContainer->Data = Container->Data;
 			
-			CurrentObject->GetPrivate()->GetStreamedExtensionData().Emplace(NewContainer);
+			ModelResources.StreamedExtensionData.Emplace(NewContainer);
 		}
 
 #if WITH_EDITORONLY_DATA

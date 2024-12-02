@@ -1029,6 +1029,26 @@ struct FMutableParamNameSet
 };
 
 
+/** Wrapper to Mutable Extensions data.
+  * Only used when serializing extensions data. Required to use Unreal's serialization system, which allows serializing optional data. */
+UCLASS()
+class UExtensionData : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	void CopyFrom(const FModelResources& ModelResources);
+	
+	void MoveTo(FModelResources& ModelResources);
+	
+	UPROPERTY()
+	TArray<FCustomizableObjectResourceData> AlwaysLoadedExtensionData;
+
+	UPROPERTY()
+	TArray<FCustomizableObjectStreamedResourceData> StreamedExtensionData;
+};
+
+
 /** Struct containing all UE resources derived from a CO compilation. These resources will be embedded in the CO at cook time but not in the editor.
   * Editor compilations will serialize this struct to disk using the Serialize methods. Ensure new fields are serialized, too.
   * Variables and settings that should not change until the CO is re-compiled should be stored here. */
@@ -1168,6 +1188,14 @@ struct FModelResources
 	UPROPERTY()
 	TArray<FCustomizableObjectStreamedResourceData> StreamedResourceData;
 
+	// mu::FExtensionData::Index is an index into this array when mu::ExtensionData::Origin is ConstantAlwaysLoaded
+	UPROPERTY()
+	TArray<FCustomizableObjectResourceData> AlwaysLoadedExtensionData;
+
+	// mu::FExtensionData::Index is an index into this array when mu::ExtensionData::Origin is ConstantStreamed
+	UPROPERTY()
+	TArray<FCustomizableObjectStreamedResourceData> StreamedExtensionData;
+	
 	/** Max number of LODs in the compiled Model. */
 	UPROPERTY()
 	uint8 NumLODs = 0;
@@ -1327,6 +1355,7 @@ public:
 	const TSharedPtr<mu::FModel, ESPMode::ThreadSafe>& GetModel();
 	const TSharedPtr<const mu::FModel, ESPMode::ThreadSafe> GetModel() const;
 
+	FModelResources& GetModelResources();
 	const FModelResources& GetModelResources() const;
 
 #if WITH_EDITORONLY_DATA
@@ -1442,13 +1471,7 @@ public:
 	TArray<FProfileParameterDat>& GetInstancePropertiesProfiles();
 #endif
 	
-	TArray<FCustomizableObjectResourceData>& GetAlwaysLoadedExtensionData();
-	const TArray<FCustomizableObjectResourceData>& GetAlwaysLoadedExtensionData() const;
-
-	TArray<FCustomizableObjectStreamedResourceData>& GetStreamedExtensionData();
-	const TArray<FCustomizableObjectStreamedResourceData>& GetStreamedExtensionData() const;
-
-	const FCustomizableObjectResourceData* LoadStreamedResource(int32 ResourceIndex);
+	const FCustomizableObjectResourceData* GetLoadedStreamedResource(int32 ResourceIndex);
 	void UnloadStreamedResource(int32 ResourceIndex);
 
 #if WITH_EDITORONLY_DATA
@@ -1644,6 +1667,8 @@ public:
 		RestructureRomDataRemovingRomHash,
 
 		ModifiedRomCompiledDataSerialization,
+
+		ModelResourcesExtensionData,
 
 		// -----<new versions can be added above this line>--------
 		LastCustomizableObjectVersion
