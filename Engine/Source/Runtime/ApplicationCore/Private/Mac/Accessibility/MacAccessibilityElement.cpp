@@ -155,9 +155,9 @@
 					}
 				} // switch WidgetType
 				self.accessibilityRole = _AccessibilityRole;
-			}, NSDefaultRunLoopMode, false);
+			}, false);
 		} // if widget valid
-	}, @[NSDefaultRunLoopMode], false);
+	}, false);
 	
 	return self;
 }
@@ -207,9 +207,9 @@
 				Self.Help = TempHelp;
 				Self.Value = TempValue;
 				Self.LastCachedStringTime = FPlatformTime::Seconds();
-			}, NSDefaultRunLoopMode, false);
+			}, false);
 		} // if widget valid
-	}, @[ NSDefaultRunLoopMode ], false);
+	}, false);
 }
 
 - (void)ExposeToVoiceOver:(bool)bShouldExpose;
@@ -269,7 +269,7 @@
 				// Voiceover only recognizes 1 user, the primary accessible user.
 				Widget->SetUserFocus(FGenericAccessibleUserRegistry::GetPrimaryUserIndex());
 			}
-		}, @[ NSDefaultRunLoopMode, UnrealIMEEventMode, UnrealShowEventMode, UnrealResizeEventMode, UnrealFullscreenEventMode], false); // GameThreadCall
+		}, false, @[ NSDefaultRunLoopMode, UnrealIMEEventMode, UnrealShowEventMode, UnrealResizeEventMode, UnrealFullscreenEventMode]); // GameThreadCall
 	}
 	[super setAccessibilityFocused:InIsFocused];
 }
@@ -432,11 +432,11 @@
 					MainThreadCall(^{
 						FMacAccessibilityElement* Self = [[FMacAccessibilityManager AccessibilityManager] GetAccessibilityElement:TempId];
 						NSAccessibilityPostNotification(Self, NSAccessibilityValueChangedNotification);
-					}, NSDefaultRunLoopMode, false);
+					}, false);
 				}
 			}
 		} // if widget valid and enabled
-	}, @[ NSDefaultRunLoopMode, UnrealIMEEventMode, UnrealShowEventMode, UnrealResizeEventMode, UnrealFullscreenEventMode], false); // GameThreadCall
+	}, false, @[ NSDefaultRunLoopMode, UnrealIMEEventMode, UnrealShowEventMode, UnrealResizeEventMode, UnrealFullscreenEventMode]); // GameThreadCall
 	return YES;
 }
 
@@ -461,10 +461,10 @@
 				MainThreadCall(^{
 					FMacAccessibilityElement* Self = [[FMacAccessibilityManager AccessibilityManager] GetAccessibilityElement:TempId];
 					NSAccessibilityPostNotification(Self, NSAccessibilityValueChangedNotification);
-				}, NSDefaultRunLoopMode, false);
+				}, false);
 			}
 		} // widget valid
-	}, @[ NSDefaultRunLoopMode ], false);
+	}, false);
 	return YES;
 }
 
@@ -489,10 +489,10 @@
 				MainThreadCall(^{
 					FMacAccessibilityElement* Self = [[FMacAccessibilityManager AccessibilityManager] GetAccessibilityElement:TempId];
 					NSAccessibilityPostNotification(Self, NSAccessibilityValueChangedNotification);
-				}, NSDefaultRunLoopMode, false);
+				}, false);
 			}
 		} // widget valid
-	}, @[ NSDefaultRunLoopMode ], false);
+	}, false);
 	return YES;
 }
 

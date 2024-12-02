@@ -2738,7 +2738,7 @@ void FCEFWebBrowserWindow::ProcessPendingNavigation()
 		{
 			MainThreadCall(^{
 				MainFrame->LoadURL(Url);
-			}, NSDefaultRunLoopMode, true);
+			});
 		}
 #else
 		MainFrame->LoadURL(Url);

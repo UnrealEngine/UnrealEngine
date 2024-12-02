@@ -215,7 +215,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			check(0);
 		}
-	}, UnrealShowEventMode, true);
+	}, true, UnrealShowEventMode);
 }
 
 FCocoaWindow* FMacWindow::GetWindowHandle() const
@@ -251,7 +251,7 @@ void FMacWindow::MoveWindowTo( int32 X, int32 Y )
 		SCOPED_AUTORELEASE_POOL;
 		const FVector2D Point = FMacApplication::ConvertSlatePositionToCocoa(X, Y);
 		[WindowHandle setFrameOrigin:NSMakePoint(Point.X, Point.Y - [WindowHandle openGLFrame].size.height + 1)];
-	}, UnrealResizeEventMode, true);
+	}, true, UnrealResizeEventMode);
 }
 
 void FMacWindow::BringToFront( bool bForce )
@@ -268,7 +268,7 @@ void FMacWindow::BringToFront( bool bForce )
 		MainThreadCall(^{
 			SCOPED_AUTORELEASE_POOL;
 			[WindowHandleCopy orderFrontAndMakeMain:bOrderAndKey andKey:bOrderAndKey];
-		}, UnrealShowEventMode, true);
+		}, true, UnrealShowEventMode);
 
 		MacApplication->OnWindowOrderedFront(SharedThis(this));
 	}
@@ -286,7 +286,7 @@ void FMacWindow::Destroy()
 			SCOPED_AUTORELEASE_POOL;
 			[WindowHandleCopy setAlphaValue:0.0f];
 			[WindowHandleCopy setBackgroundColor:[NSColor clearColor]];
-		}, UnrealShowEventMode, false);
+		}, false);
 
 		MacApplication->OnWindowDestroyed(SharedThis(this));
 		WindowHandle = nullptr;
@@ -298,7 +298,7 @@ void FMacWindow::Minimize()
 	MainThreadCall(^{
 		SCOPED_AUTORELEASE_POOL;
 		[WindowHandle miniaturize:nil];
-	}, UnrealResizeEventMode, true);
+	}, true, UnrealResizeEventMode);
 }
 
 void FMacWindow::Maximize()
@@ -310,7 +310,7 @@ void FMacWindow::Maximize()
 			WindowHandle->bZoomed = true;
 			[WindowHandle zoom:nil];
 		}
-	}, UnrealResizeEventMode, true);
+	}, true, UnrealResizeEventMode);
 }
 
 void FMacWindow::Restore()
@@ -325,7 +325,7 @@ void FMacWindow::Restore()
 		{
 			[WindowHandle zoom:nil];
 		}
-	}, UnrealResizeEventMode, true);
+	}, true, UnrealResizeEventMode);
 
 	WindowHandle->bZoomed = WindowHandle.zoomed;
 }
@@ -362,7 +362,7 @@ void FMacWindow::Show()
 		MainThreadCall(^{
 			SCOPED_AUTORELEASE_POOL;
 			[WindowHandleCopy orderFrontAndMakeMain:bShouldActivate andKey:bShouldActivate];
-		}, UnrealShowEventMode, true);
+		}, true, UnrealShowEventMode);
 
 		bIsVisible = true;
 	}
@@ -377,7 +377,7 @@ void FMacWindow::Hide()
 		MainThreadCall(^{
 			SCOPED_AUTORELEASE_POOL;
 			[WindowHandle orderOut:nil];
-		}, UnrealCloseEventMode, true);
+		}, true, UnrealCloseEventMode);
 	}
 }
 
@@ -450,7 +450,7 @@ void FMacWindow::SetOpacity( const float InOpacity )
 		SCOPED_AUTORELEASE_POOL;
         CachedOpacity = InOpacity;
 		[WindowHandle setAlphaValue:InOpacity];
-	}, UnrealNilEventMode, true);
+	}, true, UnrealNilEventMode);
 }
 
 bool FMacWindow::IsPointInWindow( int32 X, int32 Y ) const
@@ -528,7 +528,7 @@ void FMacWindow::SetText(const TCHAR* const Text)
 			}
 			CFRelease( CFName );
 		}
-	}, UnrealNilEventMode, true);
+	}, true, UnrealNilEventMode);
 }
 
 bool FMacWindow::IsRegularWindow() const
@@ -570,7 +570,7 @@ void FMacWindow::SetNativeWindowButtonsVisibility(bool bVisible)
 		{
 			MaximizeButton.hidden = bHidden;
 		}
-	}, NSDefaultRunLoopMode, false);
+	}, false);
 }
 
 void FMacWindow::OnDisplayReconfiguration(CGDirectDisplayID Display, CGDisplayChangeSummaryFlags Flags)
@@ -621,7 +621,7 @@ void FMacWindow::ApplySizeAndModeChanges(int32 X, int32 Y, int32 Width, int32 He
 			{
 				CGDisplayFade(FadeReservationToken, 0.3f, kCGDisplayBlendNormal, kCGDisplayBlendSolidColor, 0, 0, 0, true);
 			}
-		}, UnrealResizeEventMode, true);
+		}, true, UnrealResizeEventMode);
 	}
 
 	if (WindowMode == EWindowMode::Windowed || WindowMode == EWindowMode::WindowedFullscreen)
@@ -630,7 +630,7 @@ void FMacWindow::ApplySizeAndModeChanges(int32 X, int32 Y, int32 Width, int32 He
 		{
 			MainThreadCall(^{
 				CGDisplaySetDisplayMode(WindowedModeSavedState.CapturedDisplayID, WindowedModeSavedState.DesktopDisplayMode, nullptr);
-			}, UnrealResizeEventMode, true);
+			}, true, UnrealResizeEventMode);
 
 			CGDisplayModeRelease(WindowedModeSavedState.DesktopDisplayMode);
 			WindowedModeSavedState.DesktopDisplayMode = nullptr;
@@ -676,7 +676,7 @@ void FMacWindow::ApplySizeAndModeChanges(int32 X, int32 Y, int32 Width, int32 He
 					{
 						[WindowHandle setContentAspectRatio:NSMakeSize((float)Width / (float)Height, 1.0f)];
 					}
-				}, UnrealResizeEventMode, true);
+				}, true, UnrealResizeEventMode);
 			}
 		}
 	}
@@ -699,7 +699,7 @@ void FMacWindow::ApplySizeAndModeChanges(int32 X, int32 Y, int32 Width, int32 He
 			CGDisplayModeRef DisplayMode = FPlatformApplicationMisc::GetSupportedDisplayMode(WindowedModeSavedState.CapturedDisplayID, Width, Height);
 			MainThreadCall(^{
 				CGDisplaySetDisplayMode(WindowedModeSavedState.CapturedDisplayID, DisplayMode, nullptr);
-			}, UnrealResizeEventMode, true);
+			}, true, UnrealResizeEventMode);
 
 			UpdateFullScreenState(bIsFullScreen != bWantsFullScreen);
 
@@ -717,7 +717,7 @@ void FMacWindow::ApplySizeAndModeChanges(int32 X, int32 Y, int32 Width, int32 He
 		MainThreadCall(^{
 			CGDisplayFade(FadeReservationToken, 0.5, kCGDisplayBlendNormal, kCGDisplayBlendSolidColor, 0, 0, 0, false);
 			CGReleaseDisplayFadeReservation(FadeReservationToken);
-		}, UnrealResizeEventMode, false);
+		}, false);
 	}
 }
 
@@ -750,7 +750,7 @@ void FMacWindow::UpdateFullScreenState(bool bToggleFullScreen)
 			[WindowHandle setLevel:WindowedModeSavedState.WindowLevel];
 			[NSApp setPresentationOptions:NSApplicationPresentationDefault];
 		}
-	}, UnrealFullscreenEventMode, true);
+	}, true, UnrealFullscreenEventMode);
 
 	// If we toggle fullscreen, ensure that the window has transitioned BEFORE leaving this function.
 	// This prevents problems with failure to correctly update mouse locks and rendering contexts due to bad event ordering.

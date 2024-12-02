@@ -24,23 +24,65 @@ CORE_API extern NSString* UnrealIMEEventMode; /* Process only input method event
 - (void)main; // Override that sets the variable backing +[NSRunLoop gameRunLoop], do not override in a subclass.
 @end
 
-CORE_API void MainThreadCall(dispatch_block_t Block, NSString* WaitMode = NSDefaultRunLoopMode, bool const bWait = true);
+/**
+ * Schedule a block to be executed on MainThread.
+ * @param Block - The block to execute on MainThread, example: ^{ UE_LOG(LogMac, Log, TEXT("Hello MainThread"); }
+ * @param bWait - Wether or not to wait until the block is executed.
+ * @param WaitMode - The mode we are allowed to execute while waiting. (Only use when bWait = true)
+ * 
+ * Avoid being too restrictive on the WaitMode or you could cause a deadlock by preventing further progress.
+ */
+CORE_API void MainThreadCall(dispatch_block_t Block, bool const bWait = true, NSString* WaitMode = NSDefaultRunLoopMode);
 
+UE_DEPRECATED(5.6, "Use the alternative with inverted last parameters")
+CORE_API inline void MainThreadCall(dispatch_block_t Block, NSString* WaitMode, bool const bWait = true)
+{
+	MainThreadCall(Block, bWait, WaitMode);
+}
+
+/**
+ * Schedule a block to be executed on MainThread with a return value.
+ * @param Block - The block to execute on MainThread, example: ^{ return 5; }
+ * @param WaitMode - The mode we are allowed to execute while waiting.
+ * 
+ * Avoid being too restrictive on the WaitMode or you could cause a deadlock by preventing further progress.
+ */
 template<typename ReturnType>
 ReturnType MainThreadReturn(ReturnType (^Block)(void), NSString* WaitMode = NSDefaultRunLoopMode)
 {
 	__block ReturnType ReturnValue;
-	MainThreadCall(^{ ReturnValue = Block(); }, WaitMode, true);
+	MainThreadCall(^{ ReturnValue = Block(); }, true, WaitMode);
 	return ReturnValue;
 }
 
-CORE_API void GameThreadCall(dispatch_block_t Block, NSArray* SendModes = @[ NSDefaultRunLoopMode ], bool const bWait = true);
+/**
+ * Schedule a block to be executed on GameThread
+ * @param Block - The block to execute on GameThread, example: ^{ UE_LOG(LogMac, Log, TEXT("Hello GameThread"); }
+ * @param bWait - Wether or not to wait until the block is executed.
+ * @param SendModes - The modes for the block we are scheduling, this is use to specify who can execute the scheduled block.
+ * 
+ * Be careful to make sure that GameThread will be processing at least one of the modes or you could end up causing a deadlock by preventing further progress.
+ */
+CORE_API void GameThreadCall(dispatch_block_t Block, bool const bWait = true, NSArray* SendModes = @[ NSDefaultRunLoopMode ]);
 
+UE_DEPRECATED(5.6, "Use the alternative with inverted last parameters")
+CORE_API inline void GameThreadCall(dispatch_block_t Block, NSArray* SendModes, bool const bWait = true)
+{
+	GameThreadCall(Block, bWait, SendModes);
+}
+
+/**
+ * Schedule a block to be executed on GameThread with a return value.
+ * @param Block - The block to execute on GameThread, example: ^{ return 5; }
+ * @param SendModes - The modes for the block we are scheduling, this is use to specify who can execute the scheduled block.
+ * 
+ * Be careful to make sure that GameThread will be processing at least one of the modes or you could end up causing a deadlock by preventing further progress.
+ */
 template<typename ReturnType>
 ReturnType GameThreadReturn(ReturnType (^Block)(void), NSArray* SendModes = @[ NSDefaultRunLoopMode ])
 {
 	__block ReturnType ReturnValue;
-	GameThreadCall(^{ ReturnValue = Block(); }, SendModes, true);
+	GameThreadCall(^{ ReturnValue = Block(); }, true, SendModes);
 	return ReturnValue;
 }
 

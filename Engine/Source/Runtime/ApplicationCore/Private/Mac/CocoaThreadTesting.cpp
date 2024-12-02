@@ -15,7 +15,7 @@ void RecursiveThreadCall(int Depth, bool bFromGameThread, int MaxDepth)
 			// Test other thread call
 			MainThreadCall(^{
 				RecursiveThreadCall(Depth + 1, false, MaxDepth);
-			}, UnrealNilEventMode);
+			}, true, UnrealNilEventMode);
 			
 			// Test current thread call
 			GameThreadCall(^{});

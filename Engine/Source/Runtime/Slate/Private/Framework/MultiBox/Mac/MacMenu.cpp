@@ -101,7 +101,7 @@ static FCriticalSection GMacMenuEntryBlockCS;;
 	
 	GameThreadCall(^{
 		FSlateApplication::Get().ClearKeyboardFocus( EFocusCause::WindowActivate );
-	}, @[ NSDefaultRunLoopMode ], false);
+	}, false);
 
 }
 
@@ -341,7 +341,7 @@ void FSlateMacMenu::CleanupOnShutdown()
 				Block.Reset();
 			}
 			GMacMenuEntryBlockDeletionQueue.Empty();
-		}, @[ NSDefaultRunLoopMode ], true);
+		});
 	}
 }
 
@@ -437,7 +437,7 @@ void FSlateMacMenu::PostInitStartup()
             [WindowMenu addItem:[NSMenuItem separatorItem]];
             [WindowMenu addItem:BringAllToFrontItem];
             [WindowMenu addItem:[NSMenuItem separatorItem]];
-        }, NSDefaultRunLoopMode, false);
+        }, false);
 	}
 }
 
@@ -612,7 +612,7 @@ void FSlateMacMenu::UpdateWithMultiBox(const TSharedPtr< FMultiBox > MultiBox)
 		}
 
 		FPlatformApplicationMisc::bChachedMacMenuStateNeedsUpdate = true;
-	}, NSDefaultRunLoopMode, false);
+	}, false);
 	// Now we destroy all the menu blocks in the game thread to ensure ~SWidget() is only called in Game Thread
 	GameThreadCall(^{
 		FScopeLock MacMenuEntryBlockLock(&GMacMenuEntryBlockCS);
@@ -621,7 +621,7 @@ void FSlateMacMenu::UpdateWithMultiBox(const TSharedPtr< FMultiBox > MultiBox)
 			Block.Reset();
 		}
 		GMacMenuEntryBlockDeletionQueue.Empty();
-	}, @[NSDefaultRunLoopMode], false);
+	}, false);
 }
 
 void FSlateMacMenu::UpdateMenu(FMacMenu* Menu)
@@ -914,7 +914,7 @@ void FSlateMacMenu::ExecuteMenuItemAction(const TSharedRef< const class FMenuEnt
 				(*MenuBlock)->GetDirectActions().Execute();
 			}
 			delete MenuBlock;
-		}, @[ NSDefaultRunLoopMode ], false);
+		}, false);
 	}
 }
 

@@ -306,7 +306,7 @@ void FMacPlatformSplash::Show()
 				[GSplashScreenImage release];
 				GSplashScreenImage = NULL;
 			}
-		}, NSDefaultRunLoopMode, true);
+		});
 
 		FMacPlatformApplicationMisc::PumpMessages(true);
 	}
@@ -325,7 +325,7 @@ void FMacPlatformSplash::Hide()
 
 			[GSplashScreenImage release];
 			GSplashScreenImage = NULL;
-		}, NSDefaultRunLoopMode, true);
+		});
 
 		FMacPlatformApplicationMisc::PumpMessages(true);
 	}

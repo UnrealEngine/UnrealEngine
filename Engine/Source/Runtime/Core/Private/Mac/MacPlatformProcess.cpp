@@ -1218,7 +1218,7 @@ bool FMacPlatformProcess::LaunchFileInDefaultExternalApplication( const TCHAR* F
 
 void FMacPlatformProcess::ExploreFolder( const TCHAR* FilePath )
 {
-    extern void MainThreadCall(dispatch_block_t Block, NSString* WaitMode, bool const bWait);
+    extern void MainThreadCall(dispatch_block_t Block, bool const bWait, NSString* WaitMode);
 
 	SCOPED_AUTORELEASE_POOL;
 	__block CFStringRef CFFilePath = FPlatformString::TCHARToCFString( FilePath );
@@ -1238,7 +1238,7 @@ void FMacPlatformProcess::ExploreFolder( const TCHAR* FilePath )
 		}
 	}
 	CFRelease( CFFilePath );
-    }, NSDefaultRunLoopMode, false);
+    }, false, nullptr);
 }
 
 void FMacPlatformProcess::ClosePipe( void* ReadPipe, void* WritePipe )

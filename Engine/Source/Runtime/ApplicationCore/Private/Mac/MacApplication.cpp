@@ -170,7 +170,7 @@ FMacApplication::FMacApplication()
 		CacheKeyboardInputSource();
 
 		WindowUnderCursor = [FindSlateWindowUnderCursor() retain];
-	}, NSDefaultRunLoopMode, true);
+	});
 
 #if WITH_EDITOR
 	NSMutableArray* MultiTouchDevices = (__bridge NSMutableArray*)MTDeviceCreateList();
@@ -260,7 +260,7 @@ FMacApplication::~FMacApplication()
 		}
 		
 		[WindowUnderCursor release];
-	}, NSDefaultRunLoopMode, true);
+	});
 
 	if (TextInputMethodSystem.IsValid())
 	{
@@ -298,7 +298,7 @@ void FMacApplication::SetAccessibleMessageHandler(const TSharedRef<FGenericAcces
 		{
 			OnVoiceoverEnabled();
 		}
-	}, NSDefaultRunLoopMode, false);
+	}, false);
 }
 #endif
 
@@ -600,7 +600,7 @@ void FMacApplication::DeferEvent(NSObject* Object)
 						{
 							OnWindowDidResize(Window.ToSharedRef());
 						}
-					}, @[ NSDefaultRunLoopMode, UnrealResizeEventMode, UnrealShowEventMode, UnrealFullscreenEventMode ], true);
+					}, true, @[ NSDefaultRunLoopMode, UnrealResizeEventMode, UnrealShowEventMode, UnrealFullscreenEventMode ]);
 				}
 				return;
 			}
@@ -894,7 +894,7 @@ void FMacApplication::ResendEvent(NSEvent* Event)
 	MainThreadCall(^{
 		NSEvent* Wrapper = [NSEvent otherEventWithType:NSEventTypeApplicationDefined location:[Event locationInWindow] modifierFlags:[Event modifierFlags] timestamp:[Event timestamp] windowNumber:[Event windowNumber] context:nil subtype:RESET_EVENT_SUBTYPE data1:(NSInteger)Event data2:0];
 		[NSApp sendEvent:Wrapper];
-	}, NSDefaultRunLoopMode, true);
+	});
 }
 
 void FMacApplication::ProcessMouseMovedEvent(const FDeferredMacEvent& Event, TSharedPtr<FMacWindow> EventWindow)
@@ -909,7 +909,7 @@ void FMacApplication::ProcessMouseMovedEvent(const FDeferredMacEvent& Event, TSh
 		MainThreadCall(^{
 			[WindowHandle setMovable:IsMovable];
 			[WindowHandle setMovableByWindowBackground:IsMouseOverTitleBar];
-		}, NSDefaultRunLoopMode, false);
+		}, false);
 	}
 
 	FMacCursor* MacCursor = (FMacCursor*)Cursor.Get();
@@ -1037,11 +1037,11 @@ void FMacApplication::ProcessMouseDownEvent(const FDeferredMacEvent& Event, TSha
 				FCocoaWindow* WindowHandle = EventWindow->GetWindowHandle();
 				if (bShouldMinimize)
 				{
-					MainThreadCall(^{ [WindowHandle performMiniaturize:nil]; }, NSDefaultRunLoopMode, true);
+					MainThreadCall(^{ [WindowHandle performMiniaturize:nil]; });
 				}
 				else
 				{
-					MainThreadCall(^{ [WindowHandle zoom:nil]; }, NSDefaultRunLoopMode, true);
+					MainThreadCall(^{ [WindowHandle zoom:nil]; });
 				}
 			}
 			else
@@ -1172,7 +1172,7 @@ void FMacApplication::ProcessKeyDownEvent(const FDeferredMacEvent& Event, TShare
 		if (MainMenu)
 		{
 			NSEvent* NativeEvent = Event.Event;
-			MainThreadCall(^{ [MainMenu highlightKeyEquivalent:NativeEvent]; }, NSDefaultRunLoopMode, false);
+			MainThreadCall(^{ [MainMenu highlightKeyEquivalent:NativeEvent]; }, false);
 		}
 	}
 	else
@@ -1297,7 +1297,7 @@ bool FMacApplication::OnWindowDestroyed(TSharedRef<FMacWindow> DestroyedWindow)
 		//This is to clear the FMacAccessibilityElement* that represents the cocoa window in the FCocoaAccessibilityView.
 		// Before the FCocoaAccessibilityView is deallocated, it could be a danling pointer and accessibility calls from VoiceOVer will cause a crash
 		[WindowHandle ClearAccessibilityView];
-	}, NSDefaultRunLoopMode, false);
+	}, false);
 #endif
 	
 	{
@@ -1366,7 +1366,7 @@ bool FMacApplication::OnWindowDestroyed(TSharedRef<FMacWindow> DestroyedWindow)
 			{
 				GameThreadCall(^{
 					OnWindowActivationChanged(WindowToActivate.ToSharedRef(), EWindowActivation::Activate);
-				}, @[ NSDefaultRunLoopMode, UnrealResizeEventMode, UnrealShowEventMode, UnrealFullscreenEventMode, UnrealCloseEventMode ], true);
+				}, true, @[ NSDefaultRunLoopMode, UnrealResizeEventMode, UnrealShowEventMode, UnrealFullscreenEventMode, UnrealCloseEventMode ]);
 			}
 		}
 	}
@@ -1420,7 +1420,7 @@ void FMacApplication::OnWindowOrderedFront(TSharedRef<FMacWindow> Window)
 			{
 				[CocoaWindow UpdateAccessibilityView:WindowId];
 			}
-		}, NSDefaultRunLoopMode, false);
+		}, false);
 	}
 #endif
 
@@ -1515,7 +1515,7 @@ void FMacApplication::OnApplicationDidBecomeActive()
 		// For non-editor clients, record if the active window is in focus
 		FGenericCrashContext::SetEngineData(TEXT("Platform.AppHasFocus"), TEXT("true"));
 #endif
-	}, @[ NSDefaultRunLoopMode ], false);
+	}, false);
 	
 	// Call out to update isOnActiveSpace per FCocoaWindow when the app becomes active.  Works round unrespostive crash reporter on Catalina
 	// First call to isOnActiveSpace in OnActiveSpaceDidChange() during crash reporter startup returns false on Catalina but true on BigSur.
@@ -1575,7 +1575,7 @@ void FMacApplication::OnApplicationWillResignActive()
 		// For non-editor clients, record if the active window is in focus
 		FGenericCrashContext::SetEngineData(TEXT("Platform.AppHasFocus"), TEXT("false"));
 #endif
-	}, @[ NSDefaultRunLoopMode ], false);
+	}, false);
 }
 
 void FMacApplication::OnWindowsReordered()
@@ -1646,7 +1646,7 @@ void FMacApplication::OnCursorLock()
 					SCOPED_AUTORELEASE_POOL;
 					[NativeWindow setMinSize:NSMakeSize(NativeWindow.frame.size.width, NativeWindow.frame.size.height)];
 					[NativeWindow setMaxSize:NSMakeSize(NativeWindow.frame.size.width, NativeWindow.frame.size.height)];
-				}, NSDefaultRunLoopMode, false);
+				}, false);
 			}
 			else
 			{
@@ -1660,7 +1660,7 @@ void FMacApplication::OnCursorLock()
 						SCOPED_AUTORELEASE_POOL;
 						[NativeWindow setMinSize:MinSize];
 						[NativeWindow setMaxSize:MaxSize];
-					}, NSDefaultRunLoopMode, false);
+					}, false);
 				}
 			}
 		}
@@ -1808,7 +1808,7 @@ void FMacApplication::UpdateScreensArray()
 		{
 			GAllScreens.Add(MakeShareable(new FMacScreen(Screen)));
 		}
-	}, NSDefaultRunLoopMode, true);
+	});
 
 	FScopeLock Lock(&GAllScreensMutex);
 
@@ -2205,7 +2205,7 @@ void FMacApplication::CloseQueuedWindows()
 				[Window close];
 				[Window release];
 			}
-		}, UnrealCloseEventMode, true);
+		}, true, UnrealCloseEventMode);
 	}
 }
 
@@ -2225,7 +2225,7 @@ void FMacApplication::InvalidateTextLayouts()
 				}
 			}
 
-		}, UnrealIMEEventMode, true);
+		}, true, UnrealIMEEventMode);
 
 		WindowsRequiringTextInvalidation.Empty();
 	}
@@ -2394,21 +2394,19 @@ void FMacApplication::OnAccessibleEventRaised(const FAccessibleEventArgs& Args)
 					{
 						[[FMacAccessibilityManager AccessibilityManager] RemoveAccessibilitySubtree:Id];
 					}
-					
-
 				}
 				// LayoutChanged is to indicate things like "a widget became visible or hidden" while
 				// ScreenChanged is for large-scale UI changes. It can potentially take an NSString to read
 				// to the user when this happens, if we choose to support that.
 				//@TODO: Posting a notification with user info to the NSApp doesn't seem to do anything. Find out wy.
-			}, NSDefaultRunLoopMode, false);
+			}, false);
 			break;
 		}
 		case EAccessibleEvent::WidgetRemoved:
 		{
 			MainThreadCall(^{
 				[[FMacAccessibilityManager AccessibilityManager] RemoveAccessibilityElement:Id];
-			}, NSDefaultRunLoopMode, false);
+			}, false);
 			break;
 		}
 		case EAccessibleEvent::Notification:
@@ -2423,7 +2421,7 @@ void FMacApplication::OnAccessibleEventRaised(const FAccessibleEventArgs& Args)
 					NSAccessibilityPostNotificationWithUserInfo(NSApp.mainWindow, NSAccessibilityAnnouncementRequestedNotification, AnnouncementInfo);
 					AccessibilityAnnouncementDelayTimer = Nil;
 				}];
-			}, NSDefaultRunLoopMode, false);
+			}, false);
 			break;
 		}
 	}
@@ -2465,8 +2463,8 @@ void FMacApplication::OnVoiceoverEnabled()
 			{
 				AccessibilityCacheTimer = [NSTimer scheduledTimerWithTimeInterval:0.25f target:[FMacAccessibilityManager AccessibilityManager] selector:@selector(UpdateAllCachedProperties) userInfo:nil repeats:YES];
 			}
-		}, NSDefaultRunLoopMode, false);
-	}, @[ NSDefaultRunLoopMode ], false);
+		}, false);
+	}, false);
 }
 
 void FMacApplication::OnVoiceoverDisabled()
@@ -2495,7 +2493,7 @@ void FMacApplication::OnVoiceoverDisabled()
 		[[FMacAccessibilityManager AccessibilityManager] Clear];
 		//This releases the accessibility element referenced by the app, deallocating it
 		NSApp.accessibilityApplicationFocusedUIElement = Nil;
-	}, NSDefaultRunLoopMode, false);
+	}, false);
 }
 
 #endif

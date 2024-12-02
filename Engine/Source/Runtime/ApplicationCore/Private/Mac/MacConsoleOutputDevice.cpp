@@ -110,7 +110,7 @@ void FMacConsoleOutputDevice::CreateConsole()
 		}
 		
 		SetDefaultTextColor();
-	}, UnrealNilEventMode, true);
+	}, true, UnrealNilEventMode);
 }
 
 void FMacConsoleOutputDevice::DestroyConsole()
@@ -137,7 +137,7 @@ void FMacConsoleOutputDevice::DestroyConsole()
 			
 			[ConsoleWindow close];
 			TextViewTextColor = NULL;
-		}, UnrealNilEventMode, true);
+		}, true, UnrealNilEventMode);
 	}
 }
 
@@ -216,7 +216,7 @@ void FMacConsoleOutputDevice::Serialize( const TCHAR* Data, ELogVerbosity::Type 
 						[Colors release];
 						[AttributeKeys release];
 						OutstandingTasks--;
-					}, NSDefaultRunLoopMode, false);
+					}, false);
 				}
 			}
 			else
@@ -232,7 +232,7 @@ void FMacConsoleOutputDevice::Serialize( const TCHAR* Data, ELogVerbosity::Type 
 					[TextView scrollRangeToVisible:NSMakeRange([[TextView string] length], 0)];
 					[AttributedString release];
 					OutstandingTasks--;
-				}, NSDefaultRunLoopMode, false);
+				}, false);
 				
 				if(!MacApplication)
 				{
@@ -279,7 +279,7 @@ void FMacConsoleOutputDevice::SetDefaultTextColor()
 		[Colors release];
 		[AttributeKeys release];
 		OutstandingTasks--;
-	}, NSDefaultRunLoopMode, false);
+	}, false);
 }
 
 @implementation FMacConsoleWindow

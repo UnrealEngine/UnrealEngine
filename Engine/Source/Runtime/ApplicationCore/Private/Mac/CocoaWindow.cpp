@@ -137,7 +137,7 @@ NSString* NSPerformDragOperation = @"NSPerformDragOperation";
 	{
 		MainThreadCall(^{
 			[super setAlphaValue:WindowAlpha];
-		}, UnrealShowEventMode, false);
+		}, false);
 	}
 }
 
@@ -148,7 +148,7 @@ NSString* NSPerformDragOperation = @"NSPerformDragOperation";
 		bRenderInitialized = true;
 		MainThreadCall(^{
 			[super setAlphaValue:Opacity];
-		}, UnrealShowEventMode, false);
+		}, false);
 	}
 }
 
@@ -168,7 +168,7 @@ NSString* NSPerformDragOperation = @"NSPerformDragOperation";
 				MacApplication->CloseWindow(Window.ToSharedRef());
 			}
 		}
-	}, @[ NSDefaultRunLoopMode ], false);
+	}, false);
 }
 
 - (void)performZoom:(id)Sender
@@ -295,7 +295,7 @@ NSString* NSPerformDragOperation = @"NSPerformDragOperation";
 					MacApplication->OnWindowActivationChanged(Window.ToSharedRef(), EWindowActivation::Activate);
 				}
 			}
-		}, @[ NSDefaultRunLoopMode, UnrealResizeEventMode, UnrealShowEventMode, UnrealFullscreenEventMode, UnrealCloseEventMode ], true);
+		}, true, @[ NSDefaultRunLoopMode, UnrealResizeEventMode, UnrealShowEventMode, UnrealFullscreenEventMode, UnrealCloseEventMode ]);
 	}
 }
 
@@ -316,7 +316,7 @@ NSString* NSPerformDragOperation = @"NSPerformDragOperation";
 					MacApplication->OnWindowActivationChanged(Window.ToSharedRef(), EWindowActivation::Deactivate);
 				}
 			}
-		}, @[ NSDefaultRunLoopMode, UnrealResizeEventMode, UnrealShowEventMode, UnrealFullscreenEventMode, UnrealCloseEventMode ], true);
+		}, true, @[ NSDefaultRunLoopMode, UnrealResizeEventMode, UnrealShowEventMode, UnrealFullscreenEventMode, UnrealCloseEventMode ]);
 	}
 }
 
@@ -429,7 +429,7 @@ NSString* NSPerformDragOperation = @"NSPerformDragOperation";
 					MacApplication->OnWindowDidResize(Window.ToSharedRef(), false);
 				}
 			}
-		}, @[ NSDefaultRunLoopMode ], false);
+		}, false);
 	}
 
 	GameThreadCall(^{
@@ -441,7 +441,7 @@ NSString* NSPerformDragOperation = @"NSPerformDragOperation";
 				MacApplication->OnWindowChangedScreen(Window.ToSharedRef());
 			}
 		}
-	}, @[ NSDefaultRunLoopMode ], false);
+	}, false);
 }
 
 - (void)windowDidChangeBackingProperties:(NSNotification *)notification
@@ -481,7 +481,7 @@ NSString* NSPerformDragOperation = @"NSPerformDragOperation";
 					MacApplication->OnWindowWillResize(Window.ToSharedRef());
 				}
 			}
-		}, @[ NSDefaultRunLoopMode, UnrealResizeEventMode, UnrealShowEventMode, UnrealFullscreenEventMode ], true);
+		}, true, @[ NSDefaultRunLoopMode, UnrealResizeEventMode, UnrealShowEventMode, UnrealFullscreenEventMode ]);
 	}
 	return frameSize;
 }

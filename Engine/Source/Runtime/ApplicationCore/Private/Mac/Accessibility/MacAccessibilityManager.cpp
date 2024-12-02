@@ -224,10 +224,10 @@ static void DumpAccessibilityStatsForwarder()
 					//@TODO: Updating the label, help and value of ALL elements is suboptimal...but it works
 					//Tested with EngineTest in Debug Editor in the Editor with ~650 elements and still fairly responsive
 					[Element CacheStrings];
-				}, NSDefaultRunLoopMode, true);
+				});
 			} // if Widget valid
 		} // for Ids loop
-	}, @[ NSDefaultRunLoopMode, UnrealIMEEventMode, UnrealShowEventMode, UnrealResizeEventMode, UnrealFullscreenEventMode, UnrealNilEventMode ], true);
+	}, true, @[ NSDefaultRunLoopMode, UnrealIMEEventMode, UnrealShowEventMode, UnrealResizeEventMode, UnrealFullscreenEventMode, UnrealNilEventMode ]);
 }
 
 #if !UE_BUILD_SHIPPING

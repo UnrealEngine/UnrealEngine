@@ -197,7 +197,7 @@ static int32 MacOSVersionCompare(const NSOperatingSystemVersion& VersionA, const
 				GEngine->DeferredCommands.Add(TEXT("EXIT"));
 			}
 		}
-	}, @[ NSDefaultRunLoopMode ], false);
+	}, false);
 }
 
 - (IBAction)showAboutWindow:(id)Sender
@@ -208,7 +208,7 @@ static int32 MacOSVersionCompare(const NSOperatingSystemVersion& VersionA, const
 		{
 			FModuleManager::GetModuleChecked<IMainFrameModule>(TEXT("MainFrame")).ShowAboutWindow();
 		}
-	}, @[ NSDefaultRunLoopMode ], false);
+	}, false);
 #else
 	[NSApp orderFrontStandardAboutPanel:Sender];
 #endif
@@ -222,7 +222,7 @@ static int32 MacOSVersionCompare(const NSOperatingSystemVersion& VersionA, const
 		{
 			FModuleManager::LoadModuleChecked<ISettingsModule>("Settings").ShowViewer(FName("Editor"), FName("General"), FName("Appearance"));
 		}
-	}, @[ NSDefaultRunLoopMode ], false);
+	}, false);
 }
 #endif
 

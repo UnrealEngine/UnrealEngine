@@ -134,7 +134,7 @@ FMetalViewport::FMetalViewport(FMetalDevice& InDevice, void* WindowHandle, uint3
 
 		[Window setContentView:View];
 		[[Window standardWindowButton:NSWindowCloseButton] setAction:@selector(performClose:)];
-	}, NSDefaultRunLoopMode, true);
+	});
 #endif
 	Resize(InSizeX, InSizeY, bInIsFullscreen, Format);
 	
@@ -237,7 +237,7 @@ void FMetalViewport::Resize(uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen
 			MetalLayer.wantsExtendedDynamicRangeContent = bUseHDR;
 		}
 		
-	}, NSDefaultRunLoopMode, true);
+	});
 #else
 	// A note on HDR in iOS
 	// Setting the pixel format to one of the Apple XR formats is all you need.
@@ -554,7 +554,7 @@ void FMetalViewport::Present(FMetalCommandQueue& CommandQueue, bool bLockToVsync
 							MainThreadCall(^{
 								FCocoaWindow* Window = (FCocoaWindow*)[theView window];
 								[Window startRendering];
-							}, NSDefaultRunLoopMode, false);
+							}, false);
 #endif
 						};
 						

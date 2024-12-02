@@ -270,7 +270,7 @@ void FMacPlatformApplicationMisc::PreInit()
 					[AlertPanel runModal];
 					[AlertPanel release];
 					exit(1);
-				}, NSDefaultRunLoopMode, true);
+				});
 			}
 		}
 	}
@@ -322,7 +322,7 @@ void FMacPlatformApplicationMisc::TearDown()
 		MainThreadCall(^{
 			[[NSProcessInfo processInfo] endActivity:CommandletActivity];
 			[CommandletActivity release];
-		}, NSDefaultRunLoopMode, false);
+		}, false);
 		CommandletActivity = nil;
 	}
 }
@@ -499,7 +499,7 @@ void FMacPlatformApplicationMisc::PumpMessages(bool bFromMainLoop)
 					UpdateApplicationMenu();
 					UpdateWindowMenu();
 					UpdateCocoaWindows();
-				}, NSDefaultRunLoopMode, false);
+				}, false);
 
 				UpdateCachedMacMenuStateCb();
 				
@@ -554,7 +554,7 @@ void FMacPlatformApplicationMisc::ActivateApplication()
 {
 	MainThreadCall(^{
 		[NSApp activateIgnoringOtherApps:YES];
-	}, NSDefaultRunLoopMode, false);
+	}, false);
 }
 
 void FMacPlatformApplicationMisc::UpdateApplicationMenu()

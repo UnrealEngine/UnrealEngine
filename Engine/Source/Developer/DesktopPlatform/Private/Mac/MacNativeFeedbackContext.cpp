@@ -268,7 +268,7 @@ FMacNativeFeedbackContext::FMacNativeFeedbackContext()
 {
 	MainThreadCall(^{
 		WindowController = [[FMacNativeFeedbackContextWindowController alloc] init];
-	}, UnrealNilEventMode, true);
+	}, true, UnrealNilEventMode);
 	SetDefaultTextColor();
 }
 
@@ -281,7 +281,7 @@ FMacNativeFeedbackContext::~FMacNativeFeedbackContext()
 	
 	MainThreadCall(^{
 		[WindowController release];
-	}, UnrealNilEventMode, true);
+	}, true, UnrealNilEventMode);
 }
 
 void FMacNativeFeedbackContext::Serialize(const TCHAR* Data, ELogVerbosity::Type Verbosity, const FName& Category)
@@ -362,7 +362,7 @@ void FMacNativeFeedbackContext::SerializeToWindow(const TCHAR* Data, ELogVerbosi
 						[Colors release];
 						[AttributeKeys release];
 						OutstandingTasks--;
-					}, NSDefaultRunLoopMode, false);
+					}, false);
 				}
 			}
 			else
@@ -382,7 +382,7 @@ void FMacNativeFeedbackContext::SerializeToWindow(const TCHAR* Data, ELogVerbosi
 					[AttributedString release];
 					CFRelease(CocoaText);
 					OutstandingTasks--;
-				}, NSDefaultRunLoopMode, false);
+				}, false);
 
 				if(!MacApplication)
 				{
@@ -505,5 +505,5 @@ void FMacNativeFeedbackContext::SetDefaultTextColor()
 		[Colors release];
 		[AttributeKeys release];
 		OutstandingTasks--;
-	}, NSDefaultRunLoopMode, false);
+	}, false);
 }

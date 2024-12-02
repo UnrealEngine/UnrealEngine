@@ -382,13 +382,13 @@ FCocoaRunLoopSource* FCocoaRunLoopSource::GameRunLoopSource = nullptr;
 		MainThreadCall(^{
 			[NSApp replyToApplicationShouldTerminate:YES];
 			[[NSProcessInfo processInfo] enableSuddenTermination];
-		}, NSDefaultRunLoopMode, false);
+		}, false);
 	}
 	else
 	{
 		MainThreadCall(^{
 			[[NSProcessInfo processInfo] enableSuddenTermination];
-		}, NSDefaultRunLoopMode, false);
+		}, false);
 	}
 	
 	// And now it is time to die.
@@ -447,7 +447,7 @@ static void PerformBlockOnThread(FCocoaRunLoopSource& ThreadSource, dispatch_blo
 	}
 }
 
-void MainThreadCall(dispatch_block_t Block, NSString* WaitMode, bool const bWait)
+void MainThreadCall(dispatch_block_t Block, bool const bWait, NSString* WaitMode)
 {
 	if ( [NSThread mainThread] != [NSThread currentThread] )
 	{
@@ -460,7 +460,7 @@ void MainThreadCall(dispatch_block_t Block, NSString* WaitMode, bool const bWait
 	}
 }
 
-void GameThreadCall(dispatch_block_t Block, NSArray* SendModes, bool const bWait)
+void GameThreadCall(dispatch_block_t Block, bool const bWait, NSArray* SendModes)
 {
 	if ( [NSThread gameThread] != [NSThread currentThread] )
 	{

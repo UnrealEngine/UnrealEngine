@@ -44,7 +44,7 @@ void FSlateOpenGLViewport::SwapBuffers()
 	[(FCocoaWindow*)[RenderingContext.View window] startRendering];
 	MainThreadCall(^{
 		[RenderingContext.View setNeedsDisplay:YES];
-	}, NSDefaultRunLoopMode, false);
+	}, false);
 	glBindFramebuffer(GL_FRAMEBUFFER, ((FSlateCocoaView*)RenderingContext.View)->Framebuffer);
 	UnlockGLContext(RenderingContext.Context);
 }

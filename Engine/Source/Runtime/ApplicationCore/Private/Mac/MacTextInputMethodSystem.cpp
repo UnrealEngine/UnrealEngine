@@ -69,7 +69,7 @@ namespace
 					FCocoaTextView* TextView = (FCocoaTextView*)[CocoaWindow openGLView];
 					[[TextView inputContext] invalidateCharacterCoordinates];
 				}
-			}, UnrealIMEEventMode, true);
+			}, true, UnrealIMEEventMode);
 		}
 	}
 	
@@ -85,7 +85,7 @@ namespace
 					FCocoaTextView* TextView = (FCocoaTextView*)[CocoaWindow openGLView];
 					[[TextView inputContext] invalidateCharacterCoordinates];
 				}
-			}, UnrealIMEEventMode, true);
+			}, true, UnrealIMEEventMode);
 		}
 	}
 	
@@ -102,7 +102,7 @@ namespace
 					[[TextView inputContext] discardMarkedText];
 					[TextView unmarkText];
 				}
-			}, UnrealIMEEventMode, true);
+			}, true, UnrealIMEEventMode);
 		}
 	}
 }

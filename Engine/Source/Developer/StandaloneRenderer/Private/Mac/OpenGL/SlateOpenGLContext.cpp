@@ -188,7 +188,7 @@ void FSlateOpenGLContext::Initialize(void* InWindow, const FSlateOpenGLContext* 
 			[Window setContentView:View];
 
 			[[Window standardWindowButton:NSWindowCloseButton] setAction:@selector(performClose:)];
-		}, NSDefaultRunLoopMode, true);
+		});
 
 		View.layer.magnificationFilter = kCAFilterNearest;
 		View.layer.minificationFilter = kCAFilterNearest;

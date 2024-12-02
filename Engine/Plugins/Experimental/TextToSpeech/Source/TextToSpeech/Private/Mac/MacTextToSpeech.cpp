@@ -51,7 +51,7 @@ if (finishedSpeaking && _OwningTextToSpeechId != FTextToSpeechBase::InvalidTextT
 		{
 			TTSPtr->Pin()->OnTextToSpeechFinishSpeaking_GameThread();
 		}
-	}, @[ NSDefaultRunLoopMode ], false);
+	}, false);
 }
 }
 
@@ -181,7 +181,7 @@ void FMacTextToSpeech::OnActivated()
 		SpeechSynthesizerDelegate = [[FSpeechSynthesizerDelegate alloc] initWithTextToSpeechId:IdCopy];
 		checkf(SpeechSynthesizerDelegate, TEXT("Failed to create Mac speech synthesizer delegate"));
 		SpeechSynthesizer.delegate = SpeechSynthesizerDelegate;
-	}, NSDefaultRunLoopMode, true);
+	});
 
 	Volume = SpeechSynthesizer.volume;
 	Rate = RateWPMToRate(SpeechSynthesizer.rate);
@@ -197,7 +197,7 @@ void FMacTextToSpeech::OnDeactivated()
 		[SpeechSynthesizerDelegate release];
 		checkf(SpeechSynthesizer, TEXT("Deactivating Mac TTS with null speech synthesizer. Speech synthesizer must be valid throughout the lifetime of the object."));
 		[SpeechSynthesizer release];
-	}, NSDefaultRunLoopMode, true);
+	});
 	UE_LOG(LogTextToSpeech, Verbose, TEXT("Mac TTS deactivated."));
 }
 
