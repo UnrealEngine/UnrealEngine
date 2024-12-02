@@ -160,6 +160,7 @@ private:
 
 	mutable TMap<FString, UE::DatasmithInterchange::AnimUtils::FAnimationPayloadDesc> AnimationPayLoadMapping;
 
+	mutable FRWLock StaticMeshDataNodeLock;
 	mutable TObjectPtr<UDatasmithInterchangeStaticMeshDataNode> StaticMeshDataNode;
 	mutable EAsyncExecution AsyncMode = EAsyncExecution::TaskGraph;
 };

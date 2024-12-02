@@ -1006,6 +1006,8 @@ bool UInterchangeDatasmithTranslator::GetMeshDescription(const TSharedPtr<IDatas
 		{
 			if (UDatasmithParametricSurfaceData* ParametricSurfaceData = Cast<UDatasmithParametricSurfaceData>(AdditionalData))
 			{
+				FWriteScopeLock ReconnectionScopeLock(StaticMeshDataNodeLock);
+
 				const FString MeshNodeUid = NodeUtils::MeshPrefix + MeshElement->GetName();
 				StaticMeshDataNode->AdditionalDataMap.Add(MeshNodeUid, ParametricSurfaceData);
 				break;
