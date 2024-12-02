@@ -3,5 +3,5 @@
 
 	<!-- These are options for Automated Perf Testing that can - and often should - be overriden in a given project -->
 	<Option Name="MapSequenceComboNames" DefaultValue="" Description="+ separated list of names, referencing the names of Map/Sequence combos defined in Automated Perf Test Project Settings" />
-
+	<Option Name="ReplayName" DefaultValue="" Description="Name of replay to run when running Automated Perf Test Replay" />
 </BuildGraph>

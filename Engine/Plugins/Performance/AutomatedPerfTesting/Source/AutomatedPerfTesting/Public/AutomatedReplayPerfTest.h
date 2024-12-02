@@ -8,7 +8,11 @@
 #include "Engine/DeveloperSettings.h"
 #include "CoreMinimal.h"
 #include "AutomatedPerfTestControllerBase.h"
+#include "Net/Core/Connection/NetResult.h"
+#include "Net/ReplayResult.h"
+
 #include "AutomatedReplayPerfTest.generated.h"
+
 
 UCLASS(BlueprintType, Config = Engine, DefaultConfig, DisplayName = "Automated Performance Testing | Replay")
 class AUTOMATEDPERFTESTING_API UAutomatedReplayPerfTestProjectSettings : public UDeveloperSettings
@@ -54,6 +58,7 @@ protected:
 	virtual void UnbindAllDelegates() override;
 
 	void OnReplayComplete(UWorld* World);
+	void OnReplayFailure(UWorld* World, const UE::Net::TNetResult<EReplayResult>& Error);
 
 private:
 	FString ReplayName;

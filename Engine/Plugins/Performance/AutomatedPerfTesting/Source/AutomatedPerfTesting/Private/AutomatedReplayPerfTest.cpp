@@ -6,6 +6,7 @@
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
 #include "Misc/CommandLine.h"
+#include "Misc/Paths.h"
 #include "Net/UnrealNetwork.h"
 #include "GameFramework/GameModeBase.h"
 
@@ -41,9 +42,10 @@ void UAutomatedReplayPerfTest::SetupTest()
 
 		Super::SetupTest();
 
-		// Register delegate to be called when replay playback 
-		// is complete. 
+		// Register delegates to be called when replay playback is 
+		// complete or if there is a failure for some reason.
 		FNetworkReplayDelegates::OnReplayPlaybackComplete.AddUObject(this, &ThisClass::OnReplayComplete);
+		FNetworkReplayDelegates::OnReplayPlaybackFailure.AddUObject(this, &ThisClass::OnReplayFailure);
 
 		UE_LOG(LogAutomatedPerfTest, Log, TEXT("Starting Replay Perf Test"));
 		RunTest();
@@ -96,9 +98,10 @@ void UAutomatedReplayPerfTest::OnInit()
 	FParse::Value(FCommandLine::Get(), TEXT("AutomatedPerfTest.ReplayPerfTest.ReplayName="), CmdReplayName);
 	ReplayName = CmdReplayName.IsEmpty() ? Settings->ReplayName : CmdReplayName; // Command Line takes precedence
 
-	if (ReplayName.IsEmpty())
+	bool bReplayExists = FPaths::FileExists(ReplayName);
+	if (ReplayName.IsEmpty() || !bReplayExists)
 	{
-		UE_LOG(LogAutomatedPerfTest, Error, TEXT("Replay name required!"));
+		UE_LOG(LogAutomatedPerfTest, Error, TEXT("Replay not found:%s"), *ReplayName);
 		EndAutomatedPerfTest(1);
 	}
 
@@ -108,6 +111,7 @@ void UAutomatedReplayPerfTest::OnInit()
 void UAutomatedReplayPerfTest::UnbindAllDelegates()
 {
 	FNetworkReplayDelegates::OnReplayPlaybackComplete.RemoveAll(this);
+	FNetworkReplayDelegates::OnReplayPlaybackFailure.RemoveAll(this);
 	Super::UnbindAllDelegates();
 }
 
@@ -115,10 +119,15 @@ void UAutomatedReplayPerfTest::OnReplayComplete(UWorld* World)
 {
 	// We manually ensure we tear down and exit here the moment replay
 	// playback is completed, otherwise it requires user input to exit. 
-	// Also, if Replay is called with `ExitAfterReplay` it requests an 
-	// exit on its own, which ends up skipping all the clean up work.
-	// This avoids that as well. 
-	constexpr bool bDelayedExitAfterTeardown = false; 
+	constexpr bool bDelayedExitAfterTeardown = true; 
 	TeardownTest(bDelayedExitAfterTeardown);
-	Exit();
+}
+
+void UAutomatedReplayPerfTest::OnReplayFailure(UWorld* World, const UE::Net::TNetResult<EReplayResult>& Error)
+{
+	UE_LOG(LogAutomatedPerfTest, Error, TEXT("Replay playback error: %s"), *Error.GetErrorContext());
+
+	// End replay run with failure error code. 
+	constexpr int32 ErrorCode = 1;
+	EndAutomatedPerfTest(ErrorCode);
 }

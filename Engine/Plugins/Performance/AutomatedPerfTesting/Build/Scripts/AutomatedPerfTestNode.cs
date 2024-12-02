@@ -747,7 +747,7 @@ namespace AutomatedPerfTest
 		{
 			TConfigClass Config = base.GetConfiguration();
 
-			Config.DataSourceName = Config.GetDataSourceName(Context.BuildInfo.ProjectName, "Replay");
+			Config.DataSourceName = Config.GetDataSourceName(Context.BuildInfo.ProjectName, "ReplayRun");
 
 			// extend the role(s) that we initialized in the base class
 			if (Config.GetRequiredRoles(UnrealTargetRole.Client).Any())

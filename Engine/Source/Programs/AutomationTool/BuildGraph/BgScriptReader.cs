@@ -2157,7 +2157,11 @@ namespace AutomationTool
 		protected string[] ReadListAttribute(BgScriptElement element, string name, char separator = ';')
 		{
 			string value = ReadAttribute(element, name);
-			return value.Split(new char[] { separator }).Select(x => x.Trim()).Where(x => x.Length > 0).ToArray();
+
+			// The main assumption here is that if there are separators within quotes
+			// in the string, we want to ignore those and only split with the separators
+			// outside quotes. 
+			return SplitIgnoreSeparatorInQuotes(value, separator);
 		}
 
 		/// <summary>
@@ -2170,6 +2174,56 @@ namespace AutomationTool
 		{
 			string[] pairs = ReadListAttribute(element, name);
 			return ParseAnnotations(element, pairs);
+		}
+
+		/// <summary>
+		/// Split string with given separator into a list of strings while ignoring any 
+		/// separators within quotes
+		/// </summary>
+		/// <param name="value"></param>
+		/// <param name="separator"></param>
+		/// <returns>
+		/// An array of strings split by given separator while ignoring
+		/// separators within quotes (if present).
+		/// For example, if <br /> 
+		/// <code> separator='+' </code> and 
+		/// <code> value = "Path=\"D:\\Path+A\\To\\Dir\"+Path=\\"D:\\Path+B\\To\\Dir\"" </code> 
+		/// This will return the following list of strings <br />
+		/// <code>
+		/// [ 
+		/// "Path=\"D:\\Path+A\\To\\Dir\"",
+		/// "Path=\"D:\\Path+B\\To\\Dir\"" 
+		/// ] 
+		/// </code>
+		/// While ensuring the strings are not split by the separator chars within the quotes. 
+		/// </returns>
+		private static string[] SplitIgnoreSeparatorInQuotes(string value, char separator = ';')
+		{
+			const char EscapeValue = (char)127; 
+			StringBuilder stringBuilder = new StringBuilder(value);
+
+			// Find quote strings within given string and replace separator chars if present with escape value.
+			// The final resulting string can be easily split using the given separator.
+			for (int idx = value.IndexOf('\"', StringComparison.Ordinal); idx != -1; idx = value.IndexOf('\"', idx + 1))
+			{
+				int endIdx = value.ToString().IndexOf('\"', idx + 1);
+				if (endIdx == -1)
+				{
+					break;
+				}
+
+				stringBuilder = stringBuilder.Replace(separator, EscapeValue, idx + 1, endIdx - (idx + 1)); 
+				idx = endIdx;
+			}
+
+			value = stringBuilder.ToString();
+
+			// Once we have split the string using the separator, ensure we replace 
+			// the escape values.
+			return value.Split(new char[] { separator })
+				.Select(x => x.Replace(EscapeValue, separator).Trim())
+				.Where(x => x.Length > 0)
+				.ToArray();
 		}
 
 		/// <summary>

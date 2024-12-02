@@ -75,6 +75,15 @@
 	<!-- Setup -->
 	<!-- =============================================================================== -->
 
+	<!-- Configure specific AutomatedPerfTest runs -->
+	<Include Script="../../../../Engine/Plugins/Performance/AutomatedPerfTesting/Build/Inc/AutomatedPerfTestProjectSettings.xml" />
+	<Do If="'$(ReplayName)' == ''">
+		<Property Name="ReplayName" Value="$(RootDir)/Samples/Games/Lyra/Build/Replays/LyraSample.replay" />
+	</Do>
+
+	<!-- Common Setting Overrides -->
+	<Property Name="GauntletSettingsFile" Value="$(RootDir)/Samples/Games/Lyra/Build/GauntletSettings.xml" />
+
 	<!-- This will declare an aggregate called BuildAndTest Lyra -->
 	<Include Script="../../../../Engine/Build/Graph/Tasks/BuildAndTestProject.xml" />
 

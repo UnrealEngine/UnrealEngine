@@ -1,0 +1,15 @@
+<?xml version='1.0' ?>
+<BuildGraph xmlns="http://www.epicgames.com/BuildGraph" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.epicgames.com/BuildGraph ../../Schema.xsd" >
+	<!-- How long to give Gauntlet before a test is considered timed out (some tests will time out earlier if they detect inactivity)-->
+	<Option Name="GauntletTimeout" DefaultValue="2400" Description="Max running time of a test in Gauntlet"/>
+	<!-- Device option overrides -->
+	<Option Name="GauntletDevicePool" DefaultValue="" Description="Gauntlet Device Pool to use to run target platform tests"/>
+	<Option Name="AlternateDevicePoolPlatforms" DefaultValue="" Description="Platforms that need to use the Alternate Gauntlet Device Pool"/>
+	<!-- We're passing the buildversion in here as getting the build name within Gauntlet is currently unreliable as it's based on the -build param which can vary per platform. -->
+	<!-- Using BuildNamePath specifically as we want the preflight suffix if it exists. -->
+	<Property Name="ExtraGauntletCommonArgs" Value="-resX=1920 -resY=1080 -windowed -BuildName=$(BuildNamePath)" />
+	<!-- Common AutoTestPerf Gauntlet settings -->
+	<Include Script="$(RootDir)/Engine/Plugins/Performance/AutomatedPerfTesting/Build/Inc/AutomatedPerfTestCommonSettings.xml" />
+	<!-- Common Gauntlet settings -->
+	<Include Script="$(RootDir)/Engine/Build/Graph/Tasks/Inc/GauntletSettings.xml" />
+</BuildGraph>
