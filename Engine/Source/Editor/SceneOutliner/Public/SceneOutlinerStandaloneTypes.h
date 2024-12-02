@@ -34,7 +34,7 @@ FORCEINLINE uint32 GetTypeHash(FFolderKey Key)
 struct FSceneOutlinerTreeItemID
 {
 public:
-	using FUniqueID = uint32;
+	using FUniqueID = uint64;
 
 	enum class EType : uint8 { Object, Folder, UniqueID, Guid, Null };
 
