@@ -74,6 +74,7 @@ public class Landscape : ModuleRules
 				new string[] {
 					"UnrealEd",
 					"MaterialUtilities",
+					"MeshUtilities",
 				}
 			);
 		}

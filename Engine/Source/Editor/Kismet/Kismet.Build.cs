@@ -76,11 +76,13 @@ public class Kismet : ModuleRules
 
 		// Circular references that need to be cleaned up
 		CircularlyReferencedDependentModules.AddRange(
-			new string[] {
+			[
 				"BlueprintGraph",
 				"UMGEditor",
-				"Merge"
-            }
-        ); 
+				"Merge",
+				"KismetCompiler",
+				"SubobjectEditor",
+			]
+		); 
 	}
 }

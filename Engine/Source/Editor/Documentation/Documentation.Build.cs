@@ -37,7 +37,11 @@ namespace UnrealBuildTool.Rules
 				}
 			);
 
-			CircularlyReferencedDependentModules.Add("SourceControl");
+			CircularlyReferencedDependentModules.AddRange(
+				[
+					"ContentBrowser",
+					"SourceControl",
+				]);
 
 			DynamicallyLoadedModuleNames.AddRange(
 				new string[]

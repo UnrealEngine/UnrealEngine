@@ -234,12 +234,16 @@ public class Engine : ModuleRules
 			);
 		}
 
-		CircularlyReferencedDependentModules.Add("GameplayTags");
-		CircularlyReferencedDependentModules.Add("Landscape");
-		CircularlyReferencedDependentModules.Add("UMG");
-		CircularlyReferencedDependentModules.Add("MaterialShaderQualitySettings");
-		CircularlyReferencedDependentModules.Add("CinematicCamera");
-		CircularlyReferencedDependentModules.Add("AudioMixer");
+		CircularlyReferencedDependentModules.AddRange(
+			[
+				"GameplayTags",
+				"Landscape",
+				"UMG",
+				"MaterialShaderQualitySettings",
+				"CinematicCamera",
+				"AudioMixer",
+				"MaterialUtilities",
+			]);
 		
 
 		if (Target.bCompileAgainstEditor)

@@ -68,5 +68,11 @@ public class UMGEditor : ModuleRules
 				"WorkspaceMenuStructure"
 			}
 			);
+
+		// Circular references that need to be cleaned up
+		CircularlyReferencedDependentModules.AddRange(
+		   [
+				"Blutility",
+		   ]);
 	}
 }
