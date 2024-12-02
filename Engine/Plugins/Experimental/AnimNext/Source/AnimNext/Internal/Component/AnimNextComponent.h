@@ -60,6 +60,7 @@ public:
 	/**
 	 * Module variable value getters.
 	 * Numeric types (bool, (u)int32, (u)int64, float, double) support type conversion.
+	 * Struct & Object types will be const, if you need to modify them use SetVariable[Struct, Object]Ref
 	 * @param    Name     The name of the variable to get
 	 * @return            The variable value on success, None otherwise
 	 */
@@ -68,15 +69,15 @@ public:
 	ANIMNEXT_API TOptional<int32> GetVariableInt32(const FName Name) const;
 	ANIMNEXT_API TOptional<uint32> GetVariableUInt32(const FName Name) const;
 	ANIMNEXT_API TOptional<int64> GetVariableInt64(const FName Name) const;
-	ANIMNEXT_API TOptional<uint64> GetVariableUInt64(const FName Name) const;
+	ANIMNEXT_API TOptional<uint64> GetVariableUInt64(const FName Name) const; 
 	ANIMNEXT_API TOptional<float> GetVariableFloat(const FName Name) const;
 	ANIMNEXT_API TOptional<double> GetVariableDouble(const FName Name) const;
 	ANIMNEXT_API TOptional<FName> GetVariableName(const FName Name) const;
 	ANIMNEXT_API TOptional<FString> GetVariableString(const FName Name) const;
 	ANIMNEXT_API TOptional<uint8> GetVariableEnum(const FName Name, const UEnum* RequestedEnum) const;
-	ANIMNEXT_API TOptional<FStructView> GetVariableStruct(const FName Name, const UScriptStruct* RequestedStruct = nullptr) const;
-	ANIMNEXT_API TOptional<UObject*> GetVariableObject(const FName Name, const UClass* RequestedClass = nullptr) const;
-	ANIMNEXT_API TOptional<UClass*> GetVariableClass(const FName Name) const;
+	ANIMNEXT_API TOptional<FConstStructView> GetVariableStruct(const FName Name, const UScriptStruct* RequestedStruct = nullptr) const;
+	ANIMNEXT_API TOptional<const UObject*> GetVariableObject(const FName Name, const UClass* RequestedClass = nullptr) const;
+	ANIMNEXT_API TOptional<const UClass*> GetVariableClass(const FName Name) const;
 	ANIMNEXT_API TOptional<FSoftObjectPath> GetVariableSoftPath(const FName Name) const;
 
 	/** @return enum value of specified type. */
@@ -95,40 +96,40 @@ public:
 
 	/** @return struct reference of specified type. */
 	template <typename T>
-	TOptional<T*> GetVariableStruct(const FName Name) const
+	TOptional<const T*> GetVariableStruct(const FName Name) const
 	{
-		TOptional<FStructView> Result = GetVariableStruct(Name, TBaseStructure<T>::Get());
+		TOptional<FConstStructView> Result = GetVariableStruct(Name, TBaseStructure<T>::Get());
 		if (!Result.IsSet())
 		{
-			return TOptional<T*>();
+			return TOptional<const T*>();
 		}
-		if (T* ValuePtr = Result.GetValue().GetPtr<T>())
+		if (const T* ValuePtr = Result.GetValue().GetPtr<const T>())
 		{
-			return TOptional<T*>(ValuePtr);
+			return TOptional<const T*>(ValuePtr);
 		}
-		return TOptional<T*>();
+		return TOptional<const T*>();
 	}
 
 	/** @return object pointer value of specified type. */
 	template <typename T>
-	TOptional<T*> GetVariableObject(const FName Name) const
+	TOptional<const T*> GetVariableObject(const FName Name) const
 	{
 		static_assert(TIsDerivedFrom<T, UObject>::Value, "Should only call this with object types");
 
-		TOptional<UObject*> Result = GetVariableObject(Name, T::StaticClass());
+		TOptional<const UObject*> Result = GetVariableObject(Name, T::StaticClass());
 		if (!Result.IsSet())
 		{
-			return TOptional<T*>();
+			return TOptional<const T*>();
 		}
 		if (Result.GetValue() == nullptr)
 		{
-			return TOptional<T*>(nullptr);
+			return TOptional<const T*>(nullptr);
 		}
-		if (T* Object = Cast<T>(Result.GetValue()))
+		if (const T* Object = Cast<const T>(Result.GetValue()))
 		{
-			return TOptional<T*>(Object);
+			return TOptional<const T*>(Object);
 		}
-		return TOptional<T*>();
+		return TOptional<const T*>();
 	}
 
 	/**
@@ -149,9 +150,12 @@ public:
 	ANIMNEXT_API bool SetVariableString(const FName Name, const FString& InValue);
 	ANIMNEXT_API bool SetVariableEnum(const FName Name, const uint8 InValue, const UEnum* Enum);
 	ANIMNEXT_API bool SetVariableStruct(const FName Name, FConstStructView InValue);
+	ANIMNEXT_API bool SetVariableStructRef(const FName Name, TFunctionRef<void(FStructView)> InStructRefSetter, const UScriptStruct* RequestedStruct = nullptr);
 	ANIMNEXT_API bool SetVariableObject(const FName Name, UObject* InValue);
+	ANIMNEXT_API bool SetVariableObjectRef(const FName Name, TFunctionRef<void(UObject*)> InObjectRefSetter, const UClass* RequestedClass = nullptr);
 	ANIMNEXT_API bool SetVariableClass(const FName Name, UClass* InValue);
 	ANIMNEXT_API bool SetVariableSoftPath(const FName Name, const FSoftObjectPath& InValue);
+	ANIMNEXT_API bool SetVariableArrayRef(const FName Name, TFunctionRef<void(FPropertyBagArrayRef&)> InArrayRefSetter);
 
 	/** Sets enum variable with specified type. */
 	template <typename T>
