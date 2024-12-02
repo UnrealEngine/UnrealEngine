@@ -114,7 +114,10 @@ void UNavWalkingMode::OnGenerateMove(const FMoverTickStartData& StartState, cons
 void UNavWalkingMode::OnSimulationTick(const FSimulationTickParams& Params, FMoverTickEndData& OutputState)
 {
 	const UMoverComponent* MoverComp = Cast<UMoverComponent>(GetMoverComponent());
-	ensureMsgf(MoverComp, TEXT("Nav Walking Mode couldn't find a valid MoverComponent!"));
+	if (!ensureMsgf(MoverComp, TEXT("Nav Walking Mode couldn't find a valid MoverComponent!")))
+	{
+		return;
+	}
 	
 	const FMoverTickStartData& StartState = Params.StartState;
 	USceneComponent* UpdatedComponent = Params.MovingComps.UpdatedComponent.Get();
@@ -218,9 +221,10 @@ void UNavWalkingMode::OnSimulationTick(const FSimulationTickParams& Params, FMov
 		const bool bHasNavigationData = FindNavFloor(AdjustedDest, DestNavLocation);
 		if (!bHasNavigationData)
 		{
+			// Can't find nav mesh, so fall back to normal walking mode and let it process the intended movement
 			OutputState.MovementEndState.NextModeName = DefaultModeNames::Walking;
 			OutputState.MovementEndState.RemainingMs = Params.TimeStep.StepMs;
-			MoveRecord.SetDeltaSeconds((Params.TimeStep.StepMs - OutputState.MovementEndState.RemainingMs) * 0.001f);
+			MoveRecord.SetDeltaSeconds(0.0f);
 			
 			CaptureFinalState(UpdatedComponent, true, CurrentFloor, MoveRecord, OutputSyncState);
 			return;
@@ -250,9 +254,10 @@ void UNavWalkingMode::OnSimulationTick(const FSimulationTickParams& Params, FMov
 	}
 	else
 	{
+		// Can't find nav destination, so revert to a different mode and let it process the intended movement
 		OutputState.MovementEndState.NextModeName = CommonLegacySettings->AirMovementModeName;
 		OutputState.MovementEndState.RemainingMs = Params.TimeStep.StepMs;
-		MoveRecord.SetDeltaSeconds((Params.TimeStep.StepMs - OutputState.MovementEndState.RemainingMs) * 0.001f);
+		MoveRecord.SetDeltaSeconds(0.0f);
 	}
 
 	CaptureFinalState(UpdatedComponent, true, CurrentFloor, MoveRecord, OutputSyncState);

@@ -133,17 +133,13 @@ void UWalkingMode::OnSimulationTick(const FSimulationTickParams& Params, FMoverT
 
 	const FVector OrigMoveDelta = ProposedMove.LinearVelocity * DeltaSeconds;
 
-	TObjectPtr<AActor> OwnerActor = UpdatedComponent->GetOwner();
-	check(OwnerActor);
-	TObjectPtr<USkeletalMeshComponent> OwnerSkeletalMesh = OwnerActor->FindComponentByClass<USkeletalMeshComponent>();
-
 	FMovementRecord MoveRecord;
 	MoveRecord.SetDeltaSeconds(DeltaSeconds);
 
 	FFloorCheckResult CurrentFloor;
 	UMoverBlackboard* SimBlackboard = MoverComp->GetSimBlackboard_Mutable();
 
-	FVector UpDirection = MoverComp->GetUpDirection();
+	const FVector UpDirection = MoverComp->GetUpDirection();
 	FMovingComponentSet MovingComponents(MoverComp);
 	
 	// If we don't have cached floor information, we need to search for it again
@@ -176,7 +172,6 @@ void UWalkingMode::OnSimulationTick(const FSimulationTickParams& Params, FMoverT
 	bool bDidAttemptMovement = false;
 
 	float PercentTimeAppliedSoFar = MoveHitResult.Time;
-	bool bWasFirstMoveBlocked = false;
 
 	if (!CurMoveDelta.IsNearlyZero() || bIsOrientationChanging)
 	{
@@ -189,12 +184,10 @@ void UWalkingMode::OnSimulationTick(const FSimulationTickParams& Params, FMoverT
 		{
 			// We started by being stuck in geometry and need to resolve it first
 			// TODO: try to resolve starting stuck in geometry
-			bWasFirstMoveBlocked = true;
 		}
 		else if (MoveHitResult.IsValidBlockingHit())
 		{
 			// We impacted something (possibly a ramp, possibly a barrier)
-			bWasFirstMoveBlocked = true;
 			PercentTimeAppliedSoFar = MoveHitResult.Time;		
 
 			// Check if the blockage is a walkable ramp rising in front of us
@@ -203,7 +196,7 @@ void UWalkingMode::OnSimulationTick(const FSimulationTickParams& Params, FMoverT
 			{
 				// It's a walkable ramp, so cut up the move and attempt to move the remainder of it along the ramp's surface, possibly generating another hit
 				const float PercentTimeRemaining = 1.f - PercentTimeAppliedSoFar;
-				CurMoveDelta = UGroundMovementUtils::ComputeDeflectedMoveOntoRamp(CurMoveDelta * PercentTimeRemaining, MoverComp->GetUpDirection(), MoveHitResult, CommonLegacySettings->MaxWalkSlopeCosine, CurrentFloor.bLineTrace);
+				CurMoveDelta = UGroundMovementUtils::ComputeDeflectedMoveOntoRamp(CurMoveDelta * PercentTimeRemaining, UpDirection, MoveHitResult, CommonLegacySettings->MaxWalkSlopeCosine, CurrentFloor.bLineTrace);
 				UMovementUtils::TrySafeMoveUpdatedComponent(Params.MovingComps, CurMoveDelta, TargetOrientQuat, true, MoveHitResult, ETeleportType::None, MoveRecord);
 				LastMoveSeconds = PercentTimeRemaining * LastMoveSeconds;
 

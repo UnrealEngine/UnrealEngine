@@ -37,7 +37,6 @@ void UFallingMode::OnGenerateMove(const FMoverTickStartData& StartState, const F
 	const FCharacterDefaultInputs* CharacterInputs = StartState.InputCmd.InputCollection.FindDataByType<FCharacterDefaultInputs>();
 	const FMoverDefaultSyncState* StartingSyncState = StartState.SyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
 	check(StartingSyncState);
-	UMoverComponent* MoverComponent = GetMoverComponent();
 
 	const float DeltaSeconds = TimeStep.StepMs * 0.001f;
 
@@ -96,7 +95,7 @@ void UFallingMode::OnGenerateMove(const FMoverTickStartData& StartState, const F
 		Params.Deceleration = OverTerminalSpeedFallingDeceleration;
 	}
 	
-	UMoverBlackboard* SimBlackboard = MoverComponent->GetSimBlackboard_Mutable();
+	UMoverBlackboard* SimBlackboard = MoverComp->GetSimBlackboard_Mutable();
 	FFloorCheckResult LastFloorResult;
 	// limit our moveinput based on the floor we're on
 	if (SimBlackboard && SimBlackboard->TryGet(CommonBlackboard::LastFloorResult, LastFloorResult))
@@ -114,7 +113,7 @@ void UFallingMode::OnGenerateMove(const FMoverTickStartData& StartState, const F
 	}
 	
 	OutProposedMove = UAirMovementUtils::ComputeControlledFreeMove(Params);
-	const FVector VelocityWithGravity = StartVelocity + UMovementUtils::ComputeVelocityFromGravity(MoverComponent->GetGravityAcceleration(), DeltaSeconds);
+	const FVector VelocityWithGravity = StartVelocity + UMovementUtils::ComputeVelocityFromGravity(MoverComp->GetGravityAcceleration(), DeltaSeconds);
 
 	//  If we are going faster than TerminalVerticalVelocity apply VerticalFallingDeceleration otherwise reset Z velocity to before we applied deceleration 
 	if (VelocityWithGravity.GetAbs().Dot(UpDirection) > TerminalVerticalSpeed)
@@ -183,9 +182,6 @@ void UFallingMode::OnSimulationTick(const FSimulationTickParams& Params, FMoverT
 	const FQuat TargetOrientQuat = TargetOrient.Quaternion();
 
 	UMovementUtils::TrySafeMoveUpdatedComponent(Params.MovingComps, MoveDelta, TargetOrientQuat, true, Hit, ETeleportType::None, MoveRecord);
-
-	// Compute final velocity based on how long we actually go until we get a hit.
-	FVector NewFallingVelocity = StartingFallingVelocity + (ProposedMove.LinearVelocity * Hit.Time * MoveDelta);
 
 	FFloorCheckResult LandingFloor;
 
