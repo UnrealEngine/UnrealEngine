@@ -1088,6 +1088,20 @@ void SOutlinerView::OnExpansionChanged(TWeakViewModelPtr<IOutlinerExtension> InW
 			SetItemExpansion(Child, true);
 		}
 	}
+
+	// Also, expand/collapse any selected items if this item is selected
+	TArray<TWeakViewModelPtr<IOutlinerExtension>> WeakSelectedItems = GetSelectedItems();
+	if (WeakSelectedItems.Contains(InWeakItem))
+	{
+		for (TWeakViewModelPtr<IOutlinerExtension> WeakItem : WeakSelectedItems)
+		{
+			TViewModelPtr<IOutlinerExtension> Item = WeakItem.Pin();
+			if (Item && Item != InWeakItem)
+			{
+				SetItemExpansion(Item, bIsExpanded);
+			}
+		}
+	}
 }
 
 void SOutlinerView::SetItemExpansionRecursive(TWeakViewModelPtr<IOutlinerExtension> InItem, bool bIsExpanded)
