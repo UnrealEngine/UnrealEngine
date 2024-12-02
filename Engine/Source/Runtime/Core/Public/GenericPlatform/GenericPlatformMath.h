@@ -937,17 +937,47 @@ struct FGenericPlatformMath
 	}
 
 	/** Returns higher value in a generic way */
-	template< class T > 
-	static constexpr FORCEINLINE T Max( const T A, const T B )
+	template <typename T> 
+	static constexpr FORCEINLINE T Max(T A, T B)
 	{
+		// Even though this should be covered by the variadic, we still need this overload because of the many instances of
+		// FMath::Max<T>(a, b) with an explicit template parameter, which needs to continue to be supported.
+
 		return (B < A) ? A : B;
+	}
+	template <
+		typename T, typename... OtherTypes
+		UE_REQUIRES((std::is_same_v<T, OtherTypes> && ...))
+	>
+	static constexpr FORCEINLINE T Max(T A, OtherTypes... Others)
+	{
+		if constexpr (sizeof...(OtherTypes) > 0)
+		{
+			A = FGenericPlatformMath::Max(A, FGenericPlatformMath::Max(Others...));
+		}
+		return A;
 	}
 
 	/** Returns lower value in a generic way */
-	template< class T > 
-	static constexpr FORCEINLINE T Min( const T A, const T B )
+	template <typename T> 
+	static constexpr FORCEINLINE T Min(T A, T B)
 	{
+		// Even though this should be covered by the variadic, we still need this overload because of the many instances of
+		// FMath::Min<T>(a, b) with an explicit template parameter, which needs to continue to be supported.
+
 		return (A < B) ? A : B;
+	}
+	template <
+		typename T, typename... OtherTypes
+		UE_REQUIRES((std::is_same_v<T, OtherTypes> && ...))
+	>
+	static constexpr FORCEINLINE T Min(T A, OtherTypes... Others)
+	{
+		if constexpr (sizeof...(OtherTypes) > 0)
+		{
+			A = FGenericPlatformMath::Min(A, FGenericPlatformMath::Min(Others...));
+		}
+		return A;
 	}
 
 	// Allow mixing of float types to promote to highest precision type

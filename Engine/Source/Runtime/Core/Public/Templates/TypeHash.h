@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreTypes.h"
-#include "Templates/IsEnum.h"
+#include "Templates/Requires.h"
 #include "Misc/Crc.h"
 
 #include <stdint.h>
@@ -33,7 +33,7 @@ namespace UE
  * This function cannot change for backward compatibility reasons.
  * You may want to choose HashCombineFast for a better in-memory hash combining function.
  */
-[[nodiscard]] inline uint32 HashCombine(uint32 A, uint32 C)
+[[nodiscard]] inline constexpr uint32 HashCombine(uint32 A, uint32 C)
 {
 	uint32 B = 0x9e3779b9;
 	A += B;
@@ -50,6 +50,18 @@ namespace UE
 
 	return C;
 }
+template <
+	typename... Types
+	UE_REQUIRES((std::is_convertible_v<Types, uint32> && ...))
+>
+[[nodiscard]] FORCEINLINE constexpr uint32 HashCombine(uint32 A, Types... Vals)
+{
+	if constexpr (sizeof...(Types) > 0)
+	{
+		A = HashCombine(A, HashCombine((uint32)Vals...));
+	}
+	return A;
+}
 
 /**
  * Combines two hash values to get a third.
@@ -59,9 +71,21 @@ namespace UE
  *           combined hash values which don't leave the running process,
  *           e.g. GetTypeHash() overloads.
  */
-[[nodiscard]] inline uint32 HashCombineFast(uint32 A, uint32 B)
+[[nodiscard]] inline constexpr uint32 HashCombineFast(uint32 A, uint32 B)
 {
 	return A ^ (B + 0x9e3779b9 + (A << 6) + (A >> 2));
+}
+template <
+	typename... Types
+	UE_REQUIRES((std::is_convertible_v<Types, uint32> && ...))
+>
+[[nodiscard]] FORCEINLINE constexpr uint32 HashCombineFast(uint32 A, Types... Vals)
+{
+	if constexpr (sizeof...(Types) > 0)
+	{
+		A = HashCombineFast(A, HashCombineFast((uint32)Vals...));
+	}
+	return A;
 }
 
 [[nodiscard]] inline uint32 PointerHash(const void* Key)
@@ -189,3 +213,7 @@ template <typename T>
 // Use this when inside type that has GetTypeHash() (no in-parameters) implemented. It makes GetTypeHash dispatch in global namespace
 template <typename T>
 [[nodiscard]] FORCEINLINE uint32 GetTypeHashHelper(const T& V) { return static_cast<uint32>(GetTypeHash(V)); }
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
+#include "Templates/IsEnum.h"
+#endif
