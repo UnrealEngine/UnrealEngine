@@ -31,6 +31,8 @@ struct FMovieSceneStringChannel : public FMovieSceneChannel
 {
 	GENERATED_BODY()
 
+	typedef FString CurveValueType;
+
 	FMovieSceneStringChannel()
 		: DefaultValue(), bHasDefaultValue(false)
 	{}

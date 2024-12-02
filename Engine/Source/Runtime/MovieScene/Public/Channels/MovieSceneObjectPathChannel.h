@@ -71,6 +71,8 @@ struct FMovieSceneObjectPathChannel : public FMovieSceneChannel
 {
 	GENERATED_BODY()
 
+	typedef FMovieSceneObjectPathChannelKeyValue CurveValueType;
+
 	/** Default constructor */
 	FMovieSceneObjectPathChannel()
 		: PropertyClass(nullptr)
@@ -146,6 +148,11 @@ public:
 		DefaultValue = InDefaultValue;
 	}
 
+	FORCEINLINE void SetDefault(FMovieSceneObjectPathChannelKeyValue InDefaultValue)
+	{
+		DefaultValue = InDefaultValue;
+	}
+
 	/**
 	 * Get this channel's default value that will be used when no keys are present
 	 *
@@ -193,3 +200,11 @@ struct TMovieSceneChannelTraits<FMovieSceneObjectPathChannel> : TMovieSceneChann
 
 #endif
 };
+
+inline bool EvaluateChannel(const FMovieSceneObjectPathChannel* InChannel, FFrameTime InTime, FMovieSceneObjectPathChannelKeyValue& OutValue)
+{
+	UObject* Value = nullptr;
+	bool bSuccess = InChannel->Evaluate(InTime, Value);
+	OutValue = FMovieSceneObjectPathChannelKeyValue(Value);
+	return bSuccess;
+}

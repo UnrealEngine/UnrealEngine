@@ -63,6 +63,8 @@ struct FMovieSceneCameraShakeSourceTriggerChannel : public FMovieSceneChannel
 {
 	GENERATED_BODY()
 
+	typedef FMovieSceneCameraShakeSourceTrigger CurveValueType;
+
 	FORCEINLINE TMovieSceneChannelData<FMovieSceneCameraShakeSourceTrigger> GetData()
 	{
 		return TMovieSceneChannelData<FMovieSceneCameraShakeSourceTrigger>(&KeyTimes, &KeyValues, this, &KeyHandles);

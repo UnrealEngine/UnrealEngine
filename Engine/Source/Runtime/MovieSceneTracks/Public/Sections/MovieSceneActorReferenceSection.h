@@ -73,6 +73,8 @@ struct FMovieSceneActorReferenceData : public FMovieSceneChannel
 {
 	GENERATED_BODY()
 
+	typedef FMovieSceneActorReferenceKey CurveValueType;
+
 	FMovieSceneActorReferenceData()
 		: DefaultValue()
 	{}

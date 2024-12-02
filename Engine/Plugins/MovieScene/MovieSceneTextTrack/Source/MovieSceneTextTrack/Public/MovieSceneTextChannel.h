@@ -21,6 +21,8 @@ struct MOVIESCENETEXTTRACK_API FMovieSceneTextChannel : public FMovieSceneChanne
 {
 	GENERATED_BODY()
 
+	typedef FText CurveValueType;
+
 #if WITH_EDITOR
 	void SetPackage(UPackage* InPackage);
 

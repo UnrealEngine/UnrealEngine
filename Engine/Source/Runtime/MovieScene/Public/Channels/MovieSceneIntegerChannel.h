@@ -33,6 +33,8 @@ struct FMovieSceneIntegerChannel : public FMovieSceneChannel
 {
 	GENERATED_BODY()
 
+	typedef int32 CurveValueType;
+
 	FMovieSceneIntegerChannel()
 		: PreInfinityExtrap(RCCE_Constant)
 		, PostInfinityExtrap(RCCE_Constant)

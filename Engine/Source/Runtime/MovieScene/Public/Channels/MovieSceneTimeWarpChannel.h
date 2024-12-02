@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Channels/MovieSceneChannelTraits.h"
 #include "Channels/MovieSceneDoubleChannel.h"
 
 #include "MovieSceneTimeWarpChannel.generated.h"
@@ -59,3 +60,8 @@ inline void AssignValue(FMovieSceneTimeWarpChannel* InChannel, FKeyHandle InKeyH
 {
 	AssignValue(static_cast<FMovieSceneDoubleChannel*>(InChannel), InKeyHandle, InValue);
 }
+template<>
+struct TMovieSceneChannelTraits<FMovieSceneTimeWarpChannel> : TMovieSceneChannelTraitsBase<FMovieSceneTimeWarpChannel>
+{
+	enum { SupportsDefaults = false };
+};

@@ -26,6 +26,8 @@ struct FMovieSceneEventChannel : public FMovieSceneChannel
 {
 	GENERATED_BODY()
 
+	typedef FMovieSceneEvent CurveValueType;
+
 	/**
 	 * Access a mutable interface for this channel's data
 	 *
