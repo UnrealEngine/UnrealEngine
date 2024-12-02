@@ -44,7 +44,7 @@ DETOURED_FUNCTIONS_MEMORY_NON_WINE
 #include "UbaDetoursPayload.h"
 #include "UbaApplicationRules.h"
 #include "UbaDetoursShared.h"
-#include "UbaDetoursObjFilesPreloader.h"
+#include "UbaDetoursFileDecompressor.h"
 
 #include "Shlwapi.h"
 #include <detours/detours.h>
