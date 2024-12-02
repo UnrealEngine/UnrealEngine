@@ -75,6 +75,25 @@ void UChaosVDDataStorageVisibilityQueries::RegisterVisibilityColumnToParticleQue
 {
 	using namespace UE::Editor::DataStorage::Queries;
 
+	struct FSetParticleVisibilityCommand
+	{
+		void operator()()
+		{
+			if (bIsVisible)
+			{
+				Particle->RemoveHiddenFlag(EChaosVDHideParticleFlags::HiddenBySceneOutliner);
+			}
+			else
+			{
+				Particle->AddHiddenFlag(EChaosVDHideParticleFlags::HiddenBySceneOutliner);
+			}
+			Particle->UpdateGeometryComponentsVisibility();
+			
+		}
+		FChaosVDSceneParticle* Particle;
+		bool bIsVisible;
+	};
+
 	DataStorage.RegisterQuery(
 		Select(
 			TEXT("Particle Visibility Column to Object"),
@@ -85,15 +104,13 @@ void UChaosVDDataStorageVisibilityQueries::RegisterVisibilityColumnToParticleQue
 				{
 					FChaosVDSceneParticle* Particle = static_cast<FChaosVDSceneParticle*>(RawObject.Object);
 
-					if (VisibilityColumn.bIsVisibleInEditor)
-					{
-						Particle->RemoveHiddenFlag(EChaosVDHideParticleFlags::HiddenBySceneOutliner);
-					}
-					else
-					{
-						Particle->AddHiddenFlag(EChaosVDHideParticleFlags::HiddenBySceneOutliner);
-					}
-					Particle->UpdateGeometryComponentsVisibility();
+					Context.PushCommand(FSetParticleVisibilityCommand
+												{
+													.Particle = Particle,
+													.bIsVisible = VisibilityColumn.bIsVisibleInEditor
+												});
+
+					
 				}
 			})
 		.Where()

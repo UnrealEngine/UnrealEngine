@@ -43,6 +43,10 @@
 #include "Algo/RemoveIf.h"
 #include "Misc/DataValidation.h"
 #include "DeletedObjectPlaceholder.h"
+#include "Elements/Columns/TypedElementMiscColumns.h"
+#include "Elements/Common/EditorDataStorageFeatures.h"
+#include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
+#include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 
 #define LOCTEXT_NAMESPACE "ErrorChecking"
 
@@ -983,6 +987,21 @@ void AActor::SetIsTemporarilyHiddenInEditor( bool bIsHidden )
 	{
 		bHiddenEdTemporary = bIsHidden;
 		MarkComponentsRenderStateDirty();
+
+		// When updating the visibility we need to add the sync tag to the row in TEDS to ensure the visibility is synced in TEDS properly
+		using namespace UE::Editor::DataStorage;
+		IEditorDataStorageProvider* Storage = GetMutableDataStorageFeature<IEditorDataStorageProvider>(StorageFeatureName);
+		IEditorDataStorageCompatibilityProvider* StorageCompatibility = GetMutableDataStorageFeature<IEditorDataStorageCompatibilityProvider>(CompatibilityFeatureName);
+
+		if (Storage && StorageCompatibility)
+		{
+			RowHandle ActorRow = StorageCompatibility->FindRowWithCompatibleObject(this);
+
+			if (Storage->IsRowAvailable(ActorRow))
+			{
+				Storage->AddColumn<FTypedElementSyncFromWorldTag>(ActorRow);
+			}
+		}
 	}
 }
 

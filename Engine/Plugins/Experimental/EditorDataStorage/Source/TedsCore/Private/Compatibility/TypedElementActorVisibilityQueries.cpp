@@ -62,6 +62,21 @@ void UActorVisibilityDataStorageFactory::RegisterVisibilityColumnToActorQuery(IE
 {
 	using namespace UE::Editor::DataStorage::Queries;
 
+	struct FSetActorVisibilityCommand
+	{
+		void operator()()
+		{
+			TStrongObjectPtr<AActor> PinnedActor = Actor.Pin();
+			if (PinnedActor)
+			{
+				PinnedActor->SetIsTemporarilyHiddenInEditor(!bIsVisible);
+			}
+			
+		}
+		TWeakObjectPtr<AActor> Actor;
+		bool bIsVisible;
+	};
+	
 	DataStorage.RegisterQuery(
 		Select(
 			TEXT("Actor Visibility Column to Object"),
@@ -70,7 +85,11 @@ void UActorVisibilityDataStorageFactory::RegisterVisibilityColumnToActorQuery(IE
 			{
 				if (AActor* ActorInstance = Cast<AActor>(Object.Object); ActorInstance != nullptr)
 				{
-					ActorInstance->SetIsTemporarilyHiddenInEditor(!VisibilityColumn.bIsVisibleInEditor);
+					Context.PushCommand(FSetActorVisibilityCommand
+							{
+								.Actor = ActorInstance,
+								.bIsVisible = VisibilityColumn.bIsVisibleInEditor
+							});
 				}
 			})
 		.Where()
