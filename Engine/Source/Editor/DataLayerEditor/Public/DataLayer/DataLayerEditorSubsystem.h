@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "ActorEditorContextState.h"
 #include "Containers/Array.h"
 #include "Containers/Set.h"
 #include "CoreMinimal.h"
@@ -70,6 +71,19 @@ struct DATALAYEREDITOR_API FDataLayerCreationParameters
 };
 
 UCLASS()
+class UActorEditorContextDataLayerState : public UActorEditorContextClientState
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY(VisibleAnywhere, Category="Data Layers")
+	TObjectPtr<const UExternalDataLayerAsset> ExternalDataLayerAsset;
+	
+	UPROPERTY(VisibleAnywhere, Category="Data Layers")
+	TArray<TSoftObjectPtr<const UDataLayerAsset>> DataLayerAssets;
+};
+
+UCLASS()
 class DATALAYEREDITOR_API UDataLayerEditorSubsystem final : public UEditorSubsystem, public IActorEditorContextClient, public FTickableGameObject
 {
 	GENERATED_BODY()
@@ -111,6 +125,8 @@ public:
 
 	//~ Begin IActorEditorContextClient interface
 	virtual void OnExecuteActorEditorContextAction(UWorld* InWorld, const EActorEditorContextAction& InType, AActor* InActor = nullptr) override;
+	virtual void CaptureActorEditorContextState(UWorld* InWorld, UActorEditorContextStateCollection* InStateCollection) const override;
+	virtual void RestoreActorEditorContextState(UWorld* InWorld, const UActorEditorContextStateCollection* InStateCollection) override;
 	virtual bool GetActorEditorContextDisplayInfo(UWorld* InWorld, FActorEditorContextClientDisplayInfo& OutDiplayInfo) const override;
 	virtual bool CanResetContext(UWorld* InWorld) const override { return true; };
 	virtual TSharedRef<SWidget> GetActorEditorContextWidget(UWorld* InWorld) const override;

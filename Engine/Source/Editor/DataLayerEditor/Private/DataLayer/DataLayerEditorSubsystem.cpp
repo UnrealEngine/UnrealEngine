@@ -649,7 +649,79 @@ void UDataLayerEditorSubsystem::OnExecuteActorEditorContextAction(UWorld* InWorl
 			break;
 		}
 	}
-}	
+}
+
+void UDataLayerEditorSubsystem::CaptureActorEditorContextState(UWorld* InWorld, UActorEditorContextStateCollection* InStateCollection) const
+{
+	UActorEditorContextDataLayerState* State = nullptr;
+
+	if (UDataLayerManager* DataLayerManager = UDataLayerManager::GetDataLayerManager(InWorld))
+	{
+		for (UDataLayerInstance* DataLayerInstance : DataLayerManager->GetActorEditorContextDataLayers())
+		{
+			if (const UDataLayerAsset* DataLayerAsset = DataLayerInstance->GetAsset())
+			{
+				if (State == nullptr)
+				{
+					State = NewObject<UActorEditorContextDataLayerState>(InStateCollection);
+				}
+
+				if (const UExternalDataLayerAsset* ExternalDataLayerAsset = Cast<UExternalDataLayerAsset>(DataLayerAsset))
+				{
+					State->ExternalDataLayerAsset = ExternalDataLayerAsset;
+				}
+				else
+				{
+					State->DataLayerAssets.Add(DataLayerAsset);
+				}
+			}
+		}
+	}
+
+	if (State)
+	{
+		InStateCollection->AddState(State);
+	}
+}
+
+void UDataLayerEditorSubsystem::RestoreActorEditorContextState(UWorld* InWorld, const UActorEditorContextStateCollection* InStateCollection)
+{
+	if (UDataLayerManager* DataLayerManager = UDataLayerManager::GetDataLayerManager(InWorld))
+	{
+		TSet<UDataLayerInstance*> CurrentDataLayers(DataLayerManager->GetActorEditorContextDataLayers());
+		TSet<const UDataLayerInstance*> DataLayersToRestore;
+
+		if (const UActorEditorContextDataLayerState* State = InStateCollection->GetState<UActorEditorContextDataLayerState>())
+		{
+			for (const TSoftObjectPtr<const UDataLayerAsset>& DLAsset : State->DataLayerAssets)
+			{
+				const UDataLayerInstance* DataLayerInstance = DataLayerManager->GetDataLayerInstanceFromAssetName(FName(DLAsset.ToString()));
+				if (DataLayerInstance && DataLayerInstance->CanBeInActorEditorContext())
+				{
+					DataLayersToRestore.Add(DataLayerInstance);
+				}
+			}
+		}
+
+		// Add DL instances not in current context
+		for (const UDataLayerInstance* DataLayerInstance : DataLayersToRestore)
+		{
+			if (!CurrentDataLayers.Contains(DataLayerInstance))
+			{
+				AddToActorEditorContext(const_cast<UDataLayerInstance*>(DataLayerInstance));
+			}
+		}
+
+		// Remove DL instances currently in the context but not in the state we are restoring
+		for (UDataLayerInstance* DataLayerInstance : CurrentDataLayers)
+		{
+			if (!DataLayersToRestore.Contains(DataLayerInstance))
+			{
+				RemoveFromActorEditorContext(DataLayerInstance);
+			}
+		}
+	}
+}
 
 bool UDataLayerEditorSubsystem::GetActorEditorContextDisplayInfo(UWorld* InWorld, FActorEditorContextClientDisplayInfo& OutDiplayInfo) const
 {

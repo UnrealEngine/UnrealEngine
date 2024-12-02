@@ -606,6 +606,33 @@ void FActorFolders::OnExecuteActorEditorContextAction(UWorld* InWorld, const EAc
 	}
 }
 
+void FActorFolders::CaptureActorEditorContextState(UWorld* InWorld, UActorEditorContextStateCollection* InStateCollection) const
+{
+	const FFolder Folder = GetActorEditorContextFolder(*InWorld);
+	if (!Folder.IsNone())
+	{
+		UActorEditorContextActorFolderState* State = NewObject<UActorEditorContextActorFolderState>(InStateCollection);
+		State->FolderPath = Folder.GetPath();
+		InStateCollection->AddState(State);
+	}
+}
+
+void FActorFolders::RestoreActorEditorContextState(UWorld* InWorld, const UActorEditorContextStateCollection* InStateCollection)
+{
+	FFolder Folder = FFolder::GetWorldRootFolder(InWorld);
+
+	if (const UActorEditorContextActorFolderState* State = InStateCollection->GetState<UActorEditorContextActorFolderState>())
+	{
+		FFolder StateFolder(Folder.GetRootObject(), State->FolderPath);
+		if (ContainsFolder(*InWorld, StateFolder))
+		{
+			Folder = StateFolder;
+		}
+	}
+	
+	SetActorEditorContextFolder(*InWorld, Folder);
+}
+
 bool FActorFolders::GetActorEditorContextDisplayInfo(UWorld* InWorld, FActorEditorContextClientDisplayInfo& OutDiplayInfo) const
 {
 	const FFolder Folder = GetActorEditorContextFolder(*InWorld);

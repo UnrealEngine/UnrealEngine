@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Subsystems/ActorEditorContextSubsystem.h"
+#include "ActorEditorContextState.h"
 #include "Editor/UnrealEdEngine.h"
 #include "GameFramework/Actor.h"
 #include "IActorEditorContextClient.h"
@@ -191,6 +192,36 @@ void UActorEditorContextSubsystem::InitializeContextFromActor(AActor* Actor)
 		Client->OnExecuteActorEditorContextAction(World, EActorEditorContextAction::InitializeContextFromActor, Actor);
 	}
 	ActorEditorContextSubsystemChanged.Broadcast();
+}
+
+void UActorEditorContextSubsystem::CaptureContext(UActorEditorContextStateCollection* InStateCollection)
+{
+	UWorld* World = GetWorld();
+	if (Clients.IsEmpty() || !World || !InStateCollection)
+	{
+		return;
+	}
+
+	InStateCollection->Reset();
+
+	for (IActorEditorContextClient* Client : Clients)
+	{
+		Client->CaptureActorEditorContextState(World, InStateCollection);
+	}
+}
+
+void UActorEditorContextSubsystem::RestoreContext(const UActorEditorContextStateCollection* InStateCollection) const
+{
+	UWorld* World = GetWorld();
+	if (Clients.IsEmpty() || !World || !InStateCollection)
+	{
+		return;
+	}
+
+	for (IActorEditorContextClient* Client : Clients)
+	{
+		Client->RestoreActorEditorContextState(World, InStateCollection);
+	}
 }
 
 TArray<IActorEditorContextClient*> UActorEditorContextSubsystem::GetDisplayableClients() const

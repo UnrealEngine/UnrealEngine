@@ -1,13 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "ActorEditorContextState.h"
 #include "CoreMinimal.h"
+#include "EditorSubsystem.h"
+#include "IActorEditorContextClient.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/Object.h"
-#include "EditorSubsystem.h"
 #include "WorldPartition/ContentBundle/ContentBundleEditorSubsystemInterface.h"
-#include "IActorEditorContextClient.h"
-
 #include "ContentBundleEditorSubsystem.generated.h"
 
 class FContentBundleEditor;
@@ -40,6 +40,16 @@ private:
 };
 
 UCLASS()
+class UActorEditorContextContentBundleState : public UActorEditorContextClientState
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY(VisibleAnywhere, Category = "Content Bundle")
+	FGuid ContentBundleGuid;
+};
+
+UCLASS()
 class UContentBundleEditingSubmodule : public UContentBundleEditorSubsystemModule, public IActorEditorContextClient
 {
 	GENERATED_BODY()
@@ -49,6 +59,8 @@ class UContentBundleEditingSubmodule : public UContentBundleEditorSubsystemModul
 public:
 	//~ Begin IActorEditorContextClient interface
 	virtual void OnExecuteActorEditorContextAction(UWorld* InWorld, const EActorEditorContextAction& InType, AActor* InActor = nullptr) override;
+	virtual void CaptureActorEditorContextState(UWorld* InWorld, UActorEditorContextStateCollection* InStateCollection) const override;
+	virtual void RestoreActorEditorContextState(UWorld* InWorld, const UActorEditorContextStateCollection* InStateCollection) override;
 	virtual bool GetActorEditorContextDisplayInfo(UWorld* InWorld, FActorEditorContextClientDisplayInfo& OutDiplayInfo) const override;
 	virtual bool CanResetContext(UWorld* InWorld) const override { return true; }
 	virtual TSharedRef<SWidget> GetActorEditorContextWidget(UWorld* InWorld) const override;

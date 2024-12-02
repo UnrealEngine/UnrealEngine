@@ -9,6 +9,7 @@
 
 struct IActorEditorContextClient;
 class AActor;
+class UActorEditorContextStateCollection;
 
 DECLARE_MULTICAST_DELEGATE(FOnActorEditorContextSubsystemChanged);
 
@@ -34,6 +35,8 @@ public:
 	UNREALED_API void PushContext(bool bDuplicateContext = false);
 	UNREALED_API void PopContext();
 	UNREALED_API void InitializeContextFromActor(AActor* Actor);
+	UNREALED_API void CaptureContext(UActorEditorContextStateCollection* InStateCollection);
+	UNREALED_API void RestoreContext(const UActorEditorContextStateCollection* InStateCollection) const;
 	UNREALED_API TArray<IActorEditorContextClient*> GetDisplayableClients() const;
 	FOnActorEditorContextSubsystemChanged& OnActorEditorContextSubsystemChanged() { return ActorEditorContextSubsystemChanged; }
 

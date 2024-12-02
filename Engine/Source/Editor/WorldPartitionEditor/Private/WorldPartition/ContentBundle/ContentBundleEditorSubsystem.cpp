@@ -19,6 +19,7 @@
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Editor.h"
+#include "ActorEditorContextState.h"
 
 #define LOCTEXT_NAMESPACE "ContentBundle"
 
@@ -149,6 +150,35 @@ void UContentBundleEditingSubmodule::OnExecuteActorEditorContextAction(UWorld* I
 			}
 		}
 		break;
+	}
+}
+
+void UContentBundleEditingSubmodule::CaptureActorEditorContextState(UWorld* InWorld, UActorEditorContextStateCollection* InStateCollection) const
+{
+	if (EditingContentBundleGuid.IsValid())
+	{
+		UActorEditorContextContentBundleState* State = NewObject<UActorEditorContextContentBundleState>(InStateCollection);
+		State->ContentBundleGuid = EditingContentBundleGuid;
+		InStateCollection->AddState(State);
+	}
+}
+
+void UContentBundleEditingSubmodule::RestoreActorEditorContextState(UWorld* InWorld, const UActorEditorContextStateCollection* InStateCollection)
+{
+	TSharedPtr<FContentBundleEditor> ContentBundleToActivate;
+
+	if (const UActorEditorContextContentBundleState* State = InStateCollection->GetState<UActorEditorContextContentBundleState>())
+	{
+		ContentBundleToActivate = GetEditorContentBundle(State->ContentBundleGuid);
+	}
+
+	if (ContentBundleToActivate.IsValid())
+	{
+		ActivateContentBundleEditing(ContentBundleToActivate);
+	}
+	else
+	{
+		DeactivateCurrentContentBundleEditing();
 	}
 }
 

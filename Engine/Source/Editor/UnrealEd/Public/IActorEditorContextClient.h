@@ -13,6 +13,7 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FOnActorEditorContextClientChanged, struct I
 
 class UWorld;
 class AActor;
+class UActorEditorContextStateCollection;
 
 struct FActorEditorContextClientDisplayInfo
 {
@@ -34,6 +35,8 @@ enum class EActorEditorContextAction
 struct IActorEditorContextClient
 {
 	virtual void OnExecuteActorEditorContextAction(UWorld* InWorld, const EActorEditorContextAction& InType, AActor* InActor = nullptr) = 0;
+	virtual void CaptureActorEditorContextState(UWorld* InWorld, UActorEditorContextStateCollection* InStateCollection) const = 0;
+	virtual void RestoreActorEditorContextState(UWorld* InWorld, const UActorEditorContextStateCollection* InStateCollection) = 0;
 	virtual bool GetActorEditorContextDisplayInfo(UWorld* InWorld, FActorEditorContextClientDisplayInfo& OutDiplayInfo) const = 0;
 	virtual bool CanResetContext(UWorld* InWorld) const = 0;
 	virtual TSharedRef<SWidget> GetActorEditorContextWidget(UWorld* InWorld) const = 0;
