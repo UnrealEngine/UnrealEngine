@@ -164,6 +164,8 @@ protected:
 	friend struct FRigBaseElement;
 	friend class URigHierarchy;
 	friend class URigHierarchyController;
+	friend class UControlRigTestData;
+	friend struct FControlRigTestDataFrame;
 };
 
 USTRUCT()

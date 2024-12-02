@@ -46,6 +46,14 @@ bool FControlRigTestDataFrame::Store(UControlRig* InControlRig, bool bInitial)
 		Variables.Add(VariableData);
 	}
 
+	MetadataMap = InControlRig->GetHierarchy()->CopyMetadata();
+	TArray<uint8> UncompressedBytes;
+	FMemoryWriter ArchiveWriter(UncompressedBytes);
+	ArchiveWriter.UsingCustomVersion(FControlRigObjectVersion::GUID);
+
+	ArchiveWriter << MetadataMap;
+	Metadata = UncompressedBytes;
+
 	return true;
 }
 
@@ -70,8 +78,10 @@ bool FControlRigTestDataFrame::Restore(UControlRig* InControlRig, bool bInitial)
 	}
 
 	Hierarchy->SetPose(Pose, bInitial ? ERigTransformType::InitialLocal : ERigTransformType::CurrentLocal);
+	bool bSuccess = RestoreVariables(InControlRig);
+	bSuccess &= RestoreMetadata(InControlRig);
 
-	return RestoreVariables(InControlRig);
+	return bSuccess;
 }
 
 bool FControlRigTestDataFrame::RestoreVariables(UControlRig* InControlRig) const
@@ -147,12 +157,70 @@ bool FControlRigTestDataFrame::RestoreVariables(UControlRig* InControlRig) const
 	return true;
 }
 
+bool FControlRigTestDataFrame::RestoreMetadata(UControlRig* InControlRig) const
+{
+	bool bSuccess = true;
+
+	if (MetadataMap.IsEmpty())
+	{
+		if (Metadata.IsEmpty())
+		{
+			bTestMetadata = false;
+		}
+		else
+		{
+			FMemoryReader ArchiveReader(Metadata);
+			ArchiveReader.SetCustomVersions(ArchiveCustomVersions);
+			ArchiveReader << MetadataMap;
+		}
+	}
+
+	if (bTestMetadata)
+	{
+		bSuccess &= InControlRig->GetHierarchy()->SetMetadata(MetadataMap);
+	}
+		
+	return bSuccess;
+}
+
+void UControlRigTestData::BeginDestroy()
+{
+	UObject::BeginDestroy();
+
+	TArray<FControlRigTestDataFrame> Frames;
+	Frames.Add(Initial);
+	Frames.Append(InputFrames);
+	Frames.Append(OutputFrames);
+
+	for (FControlRigTestDataFrame& Frame : Frames)
+	{
+		for (TPair<FRigElementKey, URigHierarchy::FMetadataStorage>& Pair : Frame.MetadataMap)
+		{
+			Pair.Value.Reset();
+		}
+		Frame.MetadataMap.Reset();
+	}
+}
+
 void UControlRigTestData::Serialize(FArchive& Ar)
 {
-	Ar.UsingCustomVersion(FControlRigObjectVersion::GUID);	
+	Ar.UsingCustomVersion(FControlRigObjectVersion::GUID);
 	UObject::Serialize(Ar);
 	LastFrameIndex = INDEX_NONE;
 
+	Initial.ArchiveCustomVersions = Ar.GetCustomVersions();
+	Initial.bTestMetadata = !Initial.Metadata.IsEmpty();
+	for (int32 IO=0; IO<2; IO++)
+	{
+		TArray<FControlRigTestDataFrame>& Frames = (IO == 0) ? InputFrames : OutputFrames;
+		for (FControlRigTestDataFrame& Frame : Frames)
+		{
+			Frame.ArchiveCustomVersions = Ar.GetCustomVersions();
+			Frame.bTestMetadata = !Frame.Metadata.IsEmpty();
+		}
+	}
+	
+	
 	// If pose is older than RigPoseWithParentKey, set the active parent of all poses to invalid key
 	if (GetLinkerCustomVersion(FControlRigObjectVersion::GUID) < FControlRigObjectVersion::RigPoseWithParentKey)
 	{
@@ -260,17 +328,12 @@ bool UControlRigTestData::Record(UControlRig* InControlRig, double InRecordingDu
 	DesiredRecordingDuration = InRecordingDuration;
 	TimeAtStartOfRecording = FPlatformTime::Seconds();
 
-	// if this is the first frame
-	if(InputFrames.IsEmpty())
-	{
-		InControlRig->RequestInit();
-		PreConstructionHandle = InControlRig->OnPreConstruction_AnyThread().AddLambda(
-			[this](UControlRig* InControlRig, const FName& InEventName)
-			{
-				Initial.Store(InControlRig, true);
-			}
-		);
-	}
+	PreConstructionHandle = InControlRig->OnPreConstruction_AnyThread().AddLambda(
+		[this](UControlRig* InControlRig, const FName& InEventName)
+		{
+			Initial.Store(InControlRig, true);
+		}
+	);
 
 	PreEventHandle = InControlRig->OnPreExecuted_AnyThread().AddLambda(
 		[this](URigVMHost* InRigVMHost, const FName& InEventName)
@@ -299,7 +362,7 @@ bool UControlRigTestData::Record(UControlRig* InControlRig, double InRecordingDu
 			// the results in the rig are the same during a recording and replay.
 			Frame.RestoreVariables(ControlRig);
 			
-			InputFrames.Add(Frame);
+			InputFrames.Add(MoveTemp(Frame));
 		}
 	);
 
@@ -324,7 +387,7 @@ bool UControlRigTestData::Record(UControlRig* InControlRig, double InRecordingDu
 			
 			FControlRigTestDataFrame Frame;
 			Frame.Store(ControlRig);
-			OutputFrames.Add(Frame);
+			OutputFrames.Add(MoveTemp(Frame));
 			LastFrameIndex = INDEX_NONE;
 			(void)MarkPackageDirty();
 
@@ -339,6 +402,12 @@ bool UControlRigTestData::Record(UControlRig* InControlRig, double InRecordingDu
 			}
 		}
 	);
+
+	// if this is the first frame
+	if (InputFrames.IsEmpty())
+	{
+		InControlRig->RequestInit();
+	}
 
 	return true;
 }
@@ -364,7 +433,6 @@ bool UControlRigTestData::SetupReplay(UControlRig* InControlRig, bool bGroundTru
 	// reset the control rig's absolute time
 	InControlRig->SetAbsoluteAndDeltaTime(InputFrames[0].AbsoluteTime, InputFrames[0].DeltaTime);
 	
-	InControlRig->RequestInit();
 	PreConstructionHandle = InControlRig->OnPreConstruction_AnyThread().AddLambda(
 		[this](UControlRig* InControlRig, const FName& InEventName)
 		{
@@ -420,7 +488,62 @@ bool UControlRigTestData::SetupReplay(UControlRig* InControlRig, bool bGroundTru
 			
 			const FRigPose CurrentPose = ControlRig->GetHierarchy()->GetPose();
 
-			const FControlRigTestDataFrame& Frame = OutputFrames[LastFrameIndex];
+			const int32 FrameIndex = GetFrameIndexForTime(ControlRig->GetAbsoluteTime(), false);
+			const FControlRigTestDataFrame& Frame = OutputFrames[FrameIndex];
+
+			if (Frame.bTestMetadata)
+			{
+				const TMap<FRigElementKey, URigHierarchy::FMetadataStorage>& ExpectedMetadata = Frame.MetadataMap;
+			   URigHierarchy* Hierarchy = ControlRig->GetHierarchy();
+#if WITH_EDITOR
+			   FRigVMLog* Log = ControlRig->GetLog();
+			   if (Log)
+			   {
+				   Hierarchy->ForEach([ExpectedMetadata, Hierarchy, Log, FrameIndex](const FRigBaseElement* Element)
+				   {
+					   TArray<FName> MetadataNames = Hierarchy->GetMetadataNames(Element->GetKey());
+					   const URigHierarchy::FMetadataStorage* ExpectedElementMetadata = ExpectedMetadata.Find(Element->GetKey());
+					   if (ExpectedElementMetadata)
+					   {
+						   if (ExpectedElementMetadata->MetadataMap.Num() != MetadataNames.Num())
+						   {
+							   const FString Message = FString::Printf(TEXT("Metadata mismatch in element %s: number of metadata elements does not match"), *Element->GetKey().ToString());
+							   Log->Report(EMessageSeverity::Error, TEXT("TestData"), FrameIndex, Message);
+						   }
+						   for(TTuple<FName, FRigBaseMetadata*> Pair : ExpectedElementMetadata->MetadataMap)
+						   {
+							   if(FRigBaseMetadata* Value = Hierarchy->FindMetadataForElement(Element, Pair.Key, Pair.Value->GetType()))
+							   {
+								   const FProperty* Property = Value->GetValueProperty();
+								   check(Value->IsValid());
+								   check(Pair.Value->IsValid());
+								   if(!Property->Identical(Value->GetValueData(), Pair.Value->GetValueData()))
+								   {
+									   FString Expected, Received;
+									   Property->ExportText_Direct(Expected, Pair.Value->GetValueData(), nullptr, nullptr, PPF_None, nullptr);
+									   Property->ExportText_Direct(Received, Value->GetValueData(), nullptr, nullptr, PPF_None, nullptr);
+									   const FString Message = FString::Printf(TEXT("Metadata mismatch in element %s: property %s expected %s, but found %s"), *Element->GetKey().ToString(), *Pair.Key.ToString(), *Expected, *Received);
+									   Log->Report(EMessageSeverity::Error, TEXT("TestData"), FrameIndex, Message);
+								   }
+							   }
+							   else
+							   {
+								   const FString Message = FString::Printf(TEXT("Metadata mismatch in element %s: property %s expected, but was not found"), *Element->GetKey().ToString(), *Pair.Key.ToString());
+								   Log->Report(EMessageSeverity::Error, TEXT("TestData"), FrameIndex, Message);
+							   }
+						   }
+					   }
+					   else if (Hierarchy->HasMetadata(Element))
+					   {
+						   const FString Message = FString::Printf(TEXT("Metadata mismatch in element %s: number of metadata elements does not match"), *Element->GetKey().ToString());
+						   Log->Report(EMessageSeverity::Error, TEXT("TestData"), FrameIndex, Message);
+					   }
+					   return true;
+				   });
+			   }
+#endif
+			}
+			
 			if(bIsApplyingOutputs)
 			{
 				Frame.Restore(ControlRig, false);
@@ -451,6 +574,8 @@ bool UControlRigTestData::SetupReplay(UControlRig* InControlRig, bool bGroundTru
 			}
 		}
 	);
+
+	InControlRig->RequestInit();
 
 	ReplayControlRig = InControlRig;
 	return true;

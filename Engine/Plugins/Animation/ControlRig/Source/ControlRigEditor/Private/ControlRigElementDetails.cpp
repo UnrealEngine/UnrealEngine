@@ -27,6 +27,7 @@
 #include "StructViewerModule.h"
 #include "Widgets/SRigVMGraphPinEnumPicker.h"
 #include "IStructureDataProvider.h"
+#include "Editor/ControlRigEditor.h"
 
 #define LOCTEXT_NAMESPACE "ControlRigElementDetails"
 
@@ -1094,7 +1095,12 @@ void FRigBaseElementDetails::PendingDelete()
 	{
 		for (const FPerElementInfo& Info : PerElementInfos)
 		{
-			if (URigHierarchy* Hierarchy = Info.IsValid() ? Info.GetHierarchy() : nullptr)
+			// We do not check Info.IsValid here, because even if the element
+			// doesn't exist anymore in the hierarchy, we still want to detach the
+			// metadata handle from the hierarchy
+
+			
+			if (URigHierarchy* Hierarchy = Info.GetHierarchy())
 			{
 				if (Hierarchy->OnMetadataChanged().Remove(MetadataHandle))
 				{
@@ -1703,7 +1709,30 @@ void FRigBaseElementDetails::CustomizeMetadata(IDetailLayoutBuilder& DetailBuild
 		{
 			return;
 		}
-			
+
+		if (UControlRigBlueprint* Blueprint = PerElementInfos[0].GetBlueprint())
+		{
+			UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
+			if (IAssetEditorInstance* EditorInstance = AssetEditorSubsystem->FindEditorForAsset(Blueprint, false))
+			{
+				if (FControlRigEditor* Editor = static_cast<FControlRigEditor*>(EditorInstance))
+				{
+					if (Editor->GetTestAssetPlaybackMode() != EControlRigTestDataPlaybackMode::Live)
+					{
+						Hierarchy->OnMetadataChanged().Remove(MetadataHandle);
+						MetadataHandle.Reset();
+						return;
+					}
+				}
+			}
+		}
+
+		if (MetadataHandle.IsValid())
+		{
+			Hierarchy->OnMetadataChanged().Remove(MetadataHandle);
+			MetadataHandle.Reset();
+		}
+
 		TWeakPtr<IPropertyUtilities> WeakPropertyUtilities =  DetailBuilder.GetPropertyUtilities().ToWeakPtr();
 		MetadataHandle = Hierarchy->OnMetadataChanged().AddLambda([this, WeakPropertyUtilities](const FRigElementKey& InKey, const FName&)
 		{

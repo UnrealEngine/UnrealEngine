@@ -1686,7 +1686,7 @@ TArray<FName> URigHierarchy::GetMetadataNames(FRigElementKey InItem) const
 	TArray<FName> Names;
 	if (const FRigBaseElement* Element = Find(InItem))
 	{
-		if (Element->MetadataStorageIndex != INDEX_NONE)
+		if (ElementMetadata.IsValidIndex(Element->MetadataStorageIndex))
 		{
 			ElementMetadata[Element->MetadataStorageIndex].MetadataMap.GetKeys(Names);
 		}
@@ -7025,6 +7025,57 @@ void URigHierarchy::PropagateMetadata(const FRigBaseElement* InElement, const FN
 #endif
 }
 
+TMap<FRigElementKey, URigHierarchy::FMetadataStorage> URigHierarchy::CopyMetadata() const
+{
+	TMap<FRigElementKey, FMetadataStorage> ElementMetadataToSave;
+	for (const FRigBaseElement* Element: Elements)
+	{
+		if (ElementMetadata.IsValidIndex(Element->MetadataStorageIndex))
+		{
+			const FMetadataStorage& SourceStorage = ElementMetadata[Element->MetadataStorageIndex];
+			FMetadataStorage& TargetStorage = ElementMetadataToSave.FindOrAdd(Element->Key);
+			for (const TPair<FName, FRigBaseMetadata*>& Pair : SourceStorage.MetadataMap)
+			{
+				FRigBaseMetadata* NewValue = FRigBaseMetadata::MakeMetadata(Pair.Key, Pair.Value->GetType());
+				Pair.Value->GetValueProperty()->CopyCompleteValue(NewValue->GetValueData(), Pair.Value->GetValueData());
+				TargetStorage.MetadataMap.Add(Pair.Key, NewValue);
+			}
+		}
+	}
+	return ElementMetadataToSave;
+}
+
+bool URigHierarchy::SetMetadata(const TMap<FRigElementKey, URigHierarchy::FMetadataStorage>& InMetadata)
+{
+	bool bResult = true;
+	{
+		TGuardValue<FRigHierarchyMetadataChangedDelegate> MetadataChangedDelegateGuard(MetadataChangedDelegate, FRigHierarchyMetadataChangedDelegate());
+		RemoveAllMetadata();
+	
+		for (const TPair<FRigElementKey, FMetadataStorage>& Entry: InMetadata)
+		{
+			if (FRigBaseElement* Element = Find(Entry.Key))
+			{
+				for (const TTuple<FName, FRigBaseMetadata*>& MetadataElement : Entry.Value.MetadataMap)
+				{
+					if (FRigBaseMetadata* TargetMetadata = GetMetadataForElement(Element, MetadataElement.Key, MetadataElement.Value->Type, false))
+					{
+						TargetMetadata->GetValueProperty()->CopyCompleteValue(TargetMetadata->GetValueData(), MetadataElement.Value->GetValueData());
+					}
+				}
+			}
+			else
+			{
+				bResult = false;
+			}
+		}
+	}
+
+	OnMetadataChanged(FRigElementKey(ERigElementType::All), NAME_None);
+
+	return bResult;
+}
+
 void URigHierarchy::OnMetadataChanged(const FRigElementKey& InKey, const FName& InName)
 {
 	MetadataVersion++;
@@ -7142,6 +7193,10 @@ const FRigBaseMetadata* URigHierarchy::FindMetadataForElement(const FRigBaseElem
 	return const_cast<URigHierarchy*>(this)->FindMetadataForElement(InElement, InName, InType);
 }
 
+bool URigHierarchy::HasMetadata(const FRigBaseElement* InElement) const
+{
+	return ElementMetadata.IsValidIndex(InElement->MetadataStorageIndex) && !ElementMetadata[InElement->MetadataStorageIndex].MetadataMap.IsEmpty();
+}
 
 bool URigHierarchy::RemoveMetadataForElement(FRigBaseElement* InElement, const FName& InName)
 {
@@ -7208,6 +7263,24 @@ bool URigHierarchy::RemoveAllMetadataForElement(FRigBaseElement* InElement)
 	}
 	
 	return true; 
+}
+
+bool URigHierarchy::RemoveAllMetadata()
+{
+	bool bSuccess = true;
+
+	{
+		TGuardValue<FRigHierarchyMetadataChangedDelegate> MetadataChangedDelegateGuard(MetadataChangedDelegate, FRigHierarchyMetadataChangedDelegate());
+		ForEach([this, &bSuccess](FRigBaseElement* Element)
+		{
+			bSuccess &= RemoveAllMetadataForElement(Element);
+			return true;
+		});
+	}
+
+	OnMetadataChanged(FRigElementKey(ERigElementType::All), NAME_None);
+	
+	return bSuccess;
 }
 
 

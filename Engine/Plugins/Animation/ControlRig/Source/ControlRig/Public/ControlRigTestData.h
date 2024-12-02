@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Rigs/RigHierarchy.h"
 #include "Rigs/RigHierarchyPose.h"
 
 #include "ControlRigTestData.generated.h"
@@ -43,11 +44,13 @@ struct CONTROLRIG_API FControlRigTestDataFrame
 		DeltaTime = 0.0;
 		Variables.Reset();
 		Pose.Reset();
+		bTestMetadata = true;
 	}
 
 	bool Store(UControlRig* InControlRig, bool bInitial = false);
 	bool Restore(UControlRig* InControlRig, bool bInitial = false) const;
 	bool RestoreVariables(UControlRig* InControlRig) const;
+	bool RestoreMetadata(UControlRig* InControlRig) const;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "ControlRigTestDataFrame")
 	double AbsoluteTime;
@@ -60,6 +63,13 @@ struct CONTROLRIG_API FControlRigTestDataFrame
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "ControlRigTestDataFrame")
 	FRigPose Pose;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "ControlRigTestDataFrame")
+	TArray<uint8> Metadata;
+
+	FCustomVersionContainer ArchiveCustomVersions;
+	mutable TMap<FRigElementKey, URigHierarchy::FMetadataStorage> MetadataMap;
+	mutable bool bTestMetadata;
 };
 
 UENUM()
@@ -85,6 +95,8 @@ public:
 		, TimeAtStartOfRecording(0.0)
 		, bIsApplyingOutputs(false)
 	{}
+
+	virtual void BeginDestroy() override;
 
 	virtual void Serialize(FArchive& Ar) override;
 

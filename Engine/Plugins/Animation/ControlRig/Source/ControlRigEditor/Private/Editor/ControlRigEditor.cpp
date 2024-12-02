@@ -668,6 +668,15 @@ void FControlRigEditor::ToggleTestData()
 	}
 }
 
+EControlRigTestDataPlaybackMode FControlRigEditor::GetTestAssetPlaybackMode() const
+{
+	if (TestDataStrongPtr.IsValid())
+	{
+		return TestDataStrongPtr->GetPlaybackMode();
+	}
+	return EControlRigTestDataPlaybackMode::Live;
+}
+
 void FControlRigEditor::FillToolbar(FToolBarBuilder& ToolbarBuilder, bool bEndSection)
 {
 	FRigVMEditor::FillToolbar(ToolbarBuilder, false);

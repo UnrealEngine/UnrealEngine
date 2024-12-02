@@ -1170,6 +1170,20 @@ bool UControlRig::Execute(const FName& InEventName)
 		}
 	}
 
+	if(!bIsEventInQueue || bIsEventLastInQueue) 
+	{
+		DeltaTime = 0.f;
+	}
+
+	if (ExecutedEvent.IsBound())
+	{
+		if (!IsAdditive() || InEventName != FRigUnit_InverseExecution::EventName)
+		{
+			FControlRigBracketScope BracketScope(ExecuteBracket);
+			ExecutedEvent.Broadcast(this, InEventName);
+		}
+	}
+
 #if WITH_EDITOR
 
 	// for the last event in the queue - clear the log message queue
@@ -1202,20 +1216,6 @@ bool UControlRig::Execute(const FName& InEventName)
 		}
 	}
 #endif
-
-	if(!bIsEventInQueue || bIsEventLastInQueue) 
-	{
-		DeltaTime = 0.f;
-	}
-
-	if (ExecutedEvent.IsBound())
-	{
-		if (!IsAdditive() || InEventName != FRigUnit_InverseExecution::EventName)
-		{
-			FControlRigBracketScope BracketScope(ExecuteBracket);
-			ExecutedEvent.Broadcast(this, InEventName);
-		}
-	}
 
 	// close remaining undo brackets from hierarchy
 	while(ControlUndoBracketIndex > 0)

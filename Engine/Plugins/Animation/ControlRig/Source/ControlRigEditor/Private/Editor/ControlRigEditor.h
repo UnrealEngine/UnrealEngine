@@ -301,6 +301,9 @@ private:
 	bool RecordTestData(double InRecordingDuration);
 	void ToggleTestData();
 
+public:
+	EControlRigTestDataPlaybackMode GetTestAssetPlaybackMode() const;
+
 protected:
 
 	/** Persona toolkit used to support skeletal mesh preview */

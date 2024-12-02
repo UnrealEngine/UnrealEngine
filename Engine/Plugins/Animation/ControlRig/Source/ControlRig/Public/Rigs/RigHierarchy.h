@@ -4461,6 +4461,8 @@ private:
 			return Ar;
 		}
 	};
+	friend class UControlRigTestData;
+	friend struct FControlRigTestDataFrame;
 
 	// Managed lookup from Element Key to Index
 	TMap<FRigElementKey, int32> ElementIndexLookup;
@@ -4981,6 +4983,10 @@ public:
 	
 	void PropagateMetadata(const FRigElementKey& InKey, const FName& InName, bool bNotify = true);
 	void PropagateMetadata(const FRigBaseElement* InElement, const FName& InName, bool bNotify = true);
+
+
+	TMap<FRigElementKey, URigHierarchy::FMetadataStorage> CopyMetadata() const;
+	bool SetMetadata(const TMap<FRigElementKey, URigHierarchy::FMetadataStorage>& InMetadata);
 	
 private:
 	
@@ -4998,12 +5004,17 @@ private:
 	    */ 
 	FRigBaseMetadata* FindMetadataForElement(const FRigBaseElement* InElement, const FName& InName, ERigMetadataType InType);
 	const FRigBaseMetadata* FindMetadataForElement(const FRigBaseElement* InElement, const FName& InName, ERigMetadataType InType) const;
+
+	/** Attempts to find if the element has any metadata.
+		*/ 
+	bool HasMetadata(const FRigBaseElement* InElement) const;
 	
 	/** Removes the named meta data for the given element, regardless of type. If the element doesn't exist, or it doesn't have any
 	    metadata of the given name, this function does nothing and returns \c false.
 		*/
 	bool RemoveMetadataForElement(FRigBaseElement* InElement, const FName& InName);
 	bool RemoveAllMetadataForElement(FRigBaseElement* InElement);
+	bool RemoveAllMetadata();
 	
 	void CopyAllMetadataFromElement(FRigBaseElement* InTargetElement, const FRigBaseElement* InSourceElement);
 	
