@@ -29,6 +29,7 @@ namespace EEndPlayReason { enum Type : int; }
 
 class UCurveFloat;
 class UDaySequence;
+class UDaySequenceCameraModifierManager;
 class UDaySequenceCollectionAsset;
 class UDaySequenceConditionTag;
 class UDaySequencePlayer;
@@ -274,6 +275,11 @@ public:
 
 	void RegisterStaticTimeContributor(const UE::DaySequence::FStaticTimeContributor& NewContributor) const;
 	void UnregisterStaticTimeContributor(const UObject* InUserObject) const;
+	
+	void RegisterBindingResolveFunction(FMovieSceneSequenceID SequenceID, FGuid Guid, TFunction<bool(TArray<UObject*, TInlineAllocator<1>>&)> InFunction);
+	void UnregisterBindingResolveFunction(FMovieSceneSequenceID SequenceID, FGuid Guid = FGuid());
+
+	UDaySequenceCameraModifierManager* GetCameraModifierManager() { return CameraModifierManager; }
 	
 	UDaySequence* GetRootSequence() const;
 
@@ -530,6 +536,9 @@ protected:
 	
 	TSharedPtr<UE::DaySequence::FStaticTimeManager> StaticTimeManager;
 
+	UPROPERTY(Transient)
+	TObjectPtr<UDaySequenceCameraModifierManager> CameraModifierManager;
+	
 #if WITH_EDITORONLY_DATA
 	/**
 	 * Blueprint exposed delegate invoked when the TimeOfDayPreview property
@@ -578,6 +587,8 @@ protected:
 #endif
 
 	TArray<UMovieSceneSubSection*> SubSections;
+	
+	TMap<FMovieSceneSequenceID, TMap<FGuid, TFunction<bool(TArray<UObject*, TInlineAllocator<1>>&)>>> BindingResolveFunctions;
 	
 	UPROPERTY(Transient)
 	TMap<TSubclassOf<UDaySequenceConditionTag>, TObjectPtr<UDaySequenceConditionTag>> TrackConditionMap;

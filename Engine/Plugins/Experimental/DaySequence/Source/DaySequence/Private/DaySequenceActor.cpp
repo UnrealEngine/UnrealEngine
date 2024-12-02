@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DaySequenceActor.h"
+#include "DaySequenceCameraModifier.h"
 #include "DaySequenceCollectionAsset.h"
 #include "DaySequence.h"
 #include "DaySequenceModule.h"
@@ -124,6 +125,7 @@ ADaySequenceActor::ADaySequenceActor(const FObjectInitializer& Init)
 	// SequencePlayer must be a default sub object for it to be replicated correctly
 	SequencePlayer = Init.CreateDefaultSubobject<UDaySequencePlayer>(this, "AnimationPlayer", true);
 	BindingOverrides = Init.CreateDefaultSubobject<UMovieSceneBindingOverrides>(this, "BindingOverrides");
+	CameraModifierManager = Init.CreateDefaultSubobject<UDaySequenceCameraModifierManager>(this, "CameraModifierManager");
 
 	bAlwaysRelevant = true;
 	bReplicates = true;
@@ -200,6 +202,13 @@ void ADaySequenceActor::Tick(float DeltaTime)
 	{
 		Player->Tick(DeltaTime);
 	}
+
+#if WITH_EDITOR
+	if (CameraModifierManager)
+	{
+		CameraModifierManager->UpdateEditorPreview();
+	}
+#endif
 }
 
 bool ADaySequenceActor::ShouldTickIfViewportsOnly() const
@@ -369,6 +378,14 @@ void ADaySequenceActor::Destroyed()
 
 bool ADaySequenceActor::RetrieveBindingOverrides(const FGuid& InBindingId, FMovieSceneSequenceID InSequenceID, TArray<UObject*, TInlineAllocator<1>>& OutObjects) const
 {
+	if (const TMap<FGuid, TFunction<bool(TArray<UObject*, TInlineAllocator<1>>&)>>* Entry = BindingResolveFunctions.Find(InSequenceID))
+	{
+		if (const TFunction<bool(TArray<UObject*, TInlineAllocator<1>>&)>* ResolveFunc = Entry->Find(InBindingId))
+		{
+			return (*ResolveFunc)(OutObjects);
+		}
+	}
+	
 	// todo: make this an ensureMsgf? This is null when duping a DSA BP.
 	if (BindingOverrides)
 	{
@@ -457,6 +474,11 @@ void ADaySequenceActor::PostEditChangeProperty(FPropertyChangedEvent& PropertyCh
 		ReinitializeActor();
 	}
 
+	if (CameraModifierManager)
+	{
+		CameraModifierManager->ResetEditorPreview();
+	}
+	
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 }
 
@@ -603,6 +625,8 @@ void ADaySequenceActor::InitializeRootSequence()
 		{
 			if (!Section.Value)
 			{
+				BindingResolveFunctions.Remove(Section.Key->GetSequenceID());
+				
 #if WITH_EDITOR
 				OnSubSectionRemovedEvent.Broadcast(Section.Key);
 #endif
@@ -619,10 +643,12 @@ void ADaySequenceActor::InitializeRootSequence()
 	}
 	else
 	{
+		BindingResolveFunctions.Empty();
 		InitializeDaySequences();
 		OnPostInitializeDaySequences.Broadcast(nullptr);
 	}
 #else
+	BindingResolveFunctions.Empty();
 	InitializeDaySequences();
 	OnPostInitializeDaySequences.Broadcast(nullptr);
 #endif
@@ -1279,6 +1305,31 @@ void ADaySequenceActor::UnregisterStaticTimeContributor(const UObject* InUserObj
 	}
 	
 	StaticTimeManager->RemoveStaticTimeContributor(InUserObject);
+}
+
+void ADaySequenceActor::RegisterBindingResolveFunction(FMovieSceneSequenceID SequenceID, FGuid Guid, TFunction<bool(TArray<UObject*, TInlineAllocator<1>>&)> InFunction)
+{
+	UnregisterBindingResolveFunction(SequenceID, Guid);
+
+	BindingResolveFunctions.FindOrAdd(SequenceID).FindOrAdd(Guid) = InFunction;
+}
+
+void ADaySequenceActor::UnregisterBindingResolveFunction(FMovieSceneSequenceID SequenceID, FGuid Guid)
+{
+	if (auto* SubsequenceResolveFunctions = BindingResolveFunctions.Find(SequenceID))
+	{
+		if (Guid.IsValid())
+		{
+			SubsequenceResolveFunctions->Remove(Guid);
+		}
+
+		// If no more functions associated with this sequence ID or no binding guid was specified, just remove the entry for this sequence.
+		if (SubsequenceResolveFunctions->Num() == 0 || !Guid.IsValid())
+		{
+			SubsequenceResolveFunctions = nullptr;	// we are invalidating this ptr
+			BindingResolveFunctions.Remove(SequenceID);
+		}
+	}
 }
 
 void ADaySequenceActor::Play()

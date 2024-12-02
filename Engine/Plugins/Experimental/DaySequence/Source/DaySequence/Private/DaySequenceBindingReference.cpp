@@ -54,7 +54,13 @@ FDaySequenceBindingReference::FDaySequenceBindingReference(UObject* InObject, UO
 
 FDaySequenceBindingReference FDaySequenceBindingReference::DefaultRootBinding()
 {
+	return SpecializedBinding(EDaySequenceBindingReferenceSpecialization::Root);
+}
+
+FDaySequenceBindingReference FDaySequenceBindingReference::SpecializedBinding(EDaySequenceBindingReferenceSpecialization Specialization)
+{
 	FDaySequenceBindingReference Default;
+	Default.Specialization = Specialization;
 	return Default;
 }
 
@@ -68,12 +74,24 @@ UObject* FDaySequenceBindingReference::Resolve(UObject* InContext) const
 	// Context must always be an AActor - either the ADaySequenceActor playing back, or a parent actor (for component bindings)
 	check(InContext->IsA<AActor>());
 
-	// Empty binding is used to quickly identify the global Day Sequence Actor binding
+	// This branch is where specialized bindings are resolved (or where resolution is deferred).
 	if (ExternalObjectPath.IsNull() && ObjectPath.Len() == 0)
 	{
-		ADaySequenceActor* DaySequenceActor = Cast<ADaySequenceActor>(InContext);
-		ensureMsgf(DaySequenceActor, TEXT("Failed to locate the currently playing back day sequence actor - was InContext provided incorrectly?"));
-		return DaySequenceActor;
+		switch(Specialization)
+		{
+		case EDaySequenceBindingReferenceSpecialization::None:	// legacy path here, new references should never be None if the object paths are empty.
+		case EDaySequenceBindingReferenceSpecialization::Root:
+		{
+			ADaySequenceActor* DaySequenceActor = Cast<ADaySequenceActor>(InContext);
+			ensureMsgf(DaySequenceActor, TEXT("Failed to locate the currently playing back day sequence actor - was InContext provided incorrectly?"));
+			return DaySequenceActor;
+		}
+
+		// resolution handled elsewhere, not enough info
+		default:
+		case EDaySequenceBindingReferenceSpecialization::CameraModifier:
+			return nullptr;
+		}
 	}
 
 	if (!ExternalObjectPath.IsNull())
@@ -125,6 +143,12 @@ void FDaySequenceBindingReference::PerformLegacyFixup()
 		ObjectPath.Empty();
 		ExternalObjectPath.Reset();
 	}
+
+	// Fixup the specialization of empty bindings that have no specialization. This is the case for Root DSA bindings created before the specialization system.
+	if (ExternalObjectPath.IsNull() && ObjectPath.Len() == 0 && Specialization == EDaySequenceBindingReferenceSpecialization::None)
+	{
+		Specialization = EDaySequenceBindingReferenceSpecialization::Root;
+	}
 }
 #endif
 
@@ -147,13 +171,33 @@ void FDaySequenceBindingReferences::AddBinding(const FGuid& ObjectId, UObject* I
 
 void FDaySequenceBindingReferences::AddDefaultBinding(const FGuid& ObjectId)
 {
-	BindingIdToReferences.FindOrAdd(ObjectId).References.Emplace(FDaySequenceBindingReference::DefaultRootBinding());
+	AddSpecializedBinding(ObjectId, EDaySequenceBindingReferenceSpecialization::Root);
+}
+
+void FDaySequenceBindingReferences::AddSpecializedBinding(const FGuid& ObjectId, EDaySequenceBindingReferenceSpecialization Specialization)
+{
+	BindingIdToReferences.FindOrAdd(ObjectId).References.Emplace(FDaySequenceBindingReference::SpecializedBinding(Specialization));
+	SpecializedReferenceToGuid.FindOrAdd(Specialization) = ObjectId;
+	GuidToSpecializedReference.FindOrAdd(ObjectId) = Specialization;
+}
+
+FGuid FDaySequenceBindingReferences::FindSpecializedBinding(EDaySequenceBindingReferenceSpecialization Specialization) const
+{
+	const FGuid* BindingGuid = SpecializedReferenceToGuid.Find(Specialization);
+	return BindingGuid ? *BindingGuid : FGuid();
 }
 
 void FDaySequenceBindingReferences::RemoveBinding(const FGuid& ObjectId)
 {
 	BindingIdToReferences.Remove(ObjectId);
 	AnimSequenceInstances.Remove(ObjectId);
+
+	// If this Guid is a specialized binding, we need to remove our tracking info.
+	if (const EDaySequenceBindingReferenceSpecialization* Specialization = GuidToSpecializedReference.Find(ObjectId))
+	{
+		SpecializedReferenceToGuid.Remove(*Specialization);
+		GuidToSpecializedReference.Remove(ObjectId);	// warning: Specialization is probably a bad ptr after this removal.
+	}
 }
 
 void FDaySequenceBindingReferences::RemoveObjects(const FGuid& ObjectId, const TArray<UObject*>& InObjects, UObject* InContext)
@@ -243,7 +287,16 @@ void FDaySequenceBindingReferences::PerformLegacyFixup()
 	{
 		for (FDaySequenceBindingReference& Reference : Pair.Value.References)
 		{
+			const EDaySequenceBindingReferenceSpecialization PreFixupSpecialization = Reference.GetSpecialization();
 			Reference.PerformLegacyFixup();
+			const EDaySequenceBindingReferenceSpecialization PostFixupSpecialization = Reference.GetSpecialization();
+
+			// Make sure we track already created bindings that are fixed up to be specialized (this is the case for old Root DSA bindings).
+			if (PreFixupSpecialization == EDaySequenceBindingReferenceSpecialization::None && PreFixupSpecialization != PostFixupSpecialization)
+			{
+				SpecializedReferenceToGuid.FindOrAdd(PostFixupSpecialization) = Pair.Key;
+				GuidToSpecializedReference.FindOrAdd(Pair.Key) = PostFixupSpecialization;
+			}
 		}
 	}
 }

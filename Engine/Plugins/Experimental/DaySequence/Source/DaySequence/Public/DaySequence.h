@@ -31,6 +31,9 @@ public:
 
 	void AddDefaultBinding(const FGuid& PossessableGuid);
 
+	void AddSpecializedBinding(EDaySequenceBindingReferenceSpecialization Specialization);
+	FGuid GetSpecializedBinding(EDaySequenceBindingReferenceSpecialization Specialization) const;
+
 	// UMovieSceneSequence interface
 	virtual void BindPossessableObject(const FGuid& ObjectId, UObject& PossessedObject, UObject* Context) override;
 	virtual bool CanPossessObject(UObject& Object, UObject* InPlaybackContext) const override;

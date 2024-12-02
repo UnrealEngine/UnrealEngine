@@ -9,6 +9,7 @@
 #include "DaySequenceActorPreview.h"
 #include "DaySequenceEditorActorBinding.h"
 #include "DaySequenceEditorActorSpawner.h"
+#include "DaySequenceEditorSpecializedBinding.h"
 #include "DaySequenceSubsystem.h"
 #include "DaySequenceConditionSetCustomization.h"
 #include "DaySequenceTimeDetailsCustomization.h"
@@ -91,6 +92,7 @@ public:
 	void OnOpenDaySequenceActor() const;
 	bool CanOpenDaySequenceActor() const;
 	static TSharedRef<ISequencerEditorObjectBinding> OnCreateActorBinding(TSharedRef<ISequencer> InSequencer);
+	static TSharedRef<ISequencerEditorObjectBinding> OnCreateSpecializedBinding(TSharedRef<ISequencer> InSequencer);
 	
 	TSharedPtr<FPropertySection> RegisterPropertySection(FPropertyEditorModule& PropertyModule, FName ClassName, FName SectionName, FText DisplayName);
 	void RegisterModulePropertySections();
@@ -133,6 +135,8 @@ private:
 	FPostSelectDaySequenceActor OnPostSelectDaySequenceActorDelegate;
 
 	FDelegateHandle ActorBindingDelegateHandle;
+
+	FDelegateHandle SpecializedBindingDelegateHandle;
 
 	FDelegateHandle EditorActorSpawnerDelegateHandle;
 
@@ -725,6 +729,8 @@ void FDaySequenceEditorModule::RegisterEditorObjectBindings()
 {
 	ISequencerModule& SequencerModule = FModuleManager::LoadModuleChecked<ISequencerModule>("Sequencer");
 	ActorBindingDelegateHandle = SequencerModule.RegisterEditorObjectBinding(FOnCreateEditorObjectBinding::CreateStatic(&FDaySequenceEditorModule::OnCreateActorBinding));
+	SpecializedBindingDelegateHandle = SequencerModule.RegisterEditorObjectBinding(FOnCreateEditorObjectBinding::CreateStatic(&FDaySequenceEditorModule::OnCreateSpecializedBinding));
+
 }
 
 /** Unregisters sequencer editor object bindings */
@@ -734,6 +740,7 @@ void FDaySequenceEditorModule::DeregisterEditorObjectBindings()
 	if (SequencerModule)
 	{
 		SequencerModule->UnRegisterEditorObjectBinding(ActorBindingDelegateHandle);
+		SequencerModule->UnRegisterEditorObjectBinding(SpecializedBindingDelegateHandle);
 	}
 }
 
@@ -756,6 +763,11 @@ void FDaySequenceEditorModule::DeregisterEditorActorSpawner()
 TSharedRef<ISequencerEditorObjectBinding> FDaySequenceEditorModule::OnCreateActorBinding(TSharedRef<ISequencer> InSequencer)
 {
 	return MakeShareable(new FDaySequenceEditorActorBinding(InSequencer));
+}
+
+TSharedRef<ISequencerEditorObjectBinding> FDaySequenceEditorModule::OnCreateSpecializedBinding(TSharedRef<ISequencer> InSequencer)
+{
+	return MakeShareable(new FDaySequenceEditorSpecializedBinding(InSequencer));
 }
 
 void FDaySequenceEditorModule::RegisterSequenceEditor()

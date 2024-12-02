@@ -8,13 +8,22 @@
 
 #include "Components/BoxComponent.h"
 #include "Engine/World.h"
-#include "GameDelegates.h"
 #include "GameFramework/Pawn.h"
-#include "TimerManager.h"
 #include "Net/UnrealNetwork.h"
+
+namespace UE::DaySequence
+{
+	static TAutoConsoleVariable<bool> CVarModifierVolumeEnableSplitscreenSupport(
+	TEXT("DaySequence.ModifierVolume.EnableSplitscreenSupport"),
+	true,
+	TEXT("When true, Day Sequence Modifier Volumes attempt to initialize transient modifier components for all local players."),
+	ECVF_Default
+	);
+}
 
 ADaySequenceModifierVolume::ADaySequenceModifierVolume(const FObjectInitializer& Init)
 : Super(Init)
+, bEnableSplitscreenSupport(false)
 {
 	PrimaryActorTick.bCanEverTick = true;
 	
@@ -31,34 +40,18 @@ ADaySequenceModifierVolume::ADaySequenceModifierVolume(const FObjectInitializer&
 	DaySequenceModifier->AddVolumeShapeComponent(DefaultBoxReference);
 }
 
-void ADaySequenceModifierVolume::SetBlendTarget(APlayerController* InPC)
-{
-	if (!IsValid(InPC) || InPC == CurrentBlendTarget)
-	{
-		return;
-	}
-
-	CurrentBlendTarget = InPC;
-
-	DaySequenceModifier->SetBlendTarget(InPC);
-}
-
 void ADaySequenceModifierVolume::BeginPlay()	
 {
 	Super::BeginPlay();
 
 	Initialize();
+}
 
-	if (const UWorld* World = GetWorld(); World && World->IsPlayingReplay())
-	{
-		ReplayScrubbedHandle = FNetworkReplayDelegates::OnReplayScrubComplete.AddWeakLambda(this, [this](const UWorld* InWorld)
-		{
-			if (InWorld == GetWorld())
-			{
-				DaySequenceActorSetup();
-			}
-		});
-	}
+void ADaySequenceModifierVolume::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	Deinitialize();
+	
+	Super::EndPlay(EndPlayReason);
 }
 
 void ADaySequenceModifierVolume::OnConstruction(const FTransform& Transform)
@@ -82,75 +75,77 @@ void ADaySequenceModifierVolume::Initialize()
 		return;
 	}
 
-#if WITH_EDITOR
-	const UWorld* World = GetWorld();
-	if (World && World->WorldType == EWorldType::Editor)
-	{
-		DaySequenceActor = nullptr;
-		if (IsValid(DaySequenceModifier))
-		{
-			DaySequenceModifier->UnbindFromDaySequenceActor();
-		}
-	}
-#endif
-
-	DaySequenceActorSetup();
-}
-
-void ADaySequenceModifierVolume::PlayerControllerSetup()
-{
-#if WITH_EDITOR
-	UWorld* World = GetWorld();
-	if (World && World->WorldType != EWorldType::Editor)
-	{
-#endif
-	CachePlayerController();
-#if WITH_EDITOR
-	}
-#endif
-}
-
-void ADaySequenceModifierVolume::CachePlayerController()
-{
 	if (const UWorld* World = GetWorld())
 	{
-		for (FConstPlayerControllerIterator Iterator = World->GetPlayerControllerIterator(); Iterator; ++Iterator)
+#if WITH_EDITOR
+		if (World->WorldType == EWorldType::Editor)
 		{
-			if (APlayerController* PlayerController = Iterator->Get())
+			DaySequenceActor = nullptr;
+			if (IsValid(DaySequenceModifier))
 			{
-				if (PlayerController->IsLocalPlayerController())
-				{
-					CachedPlayerController = PlayerController;
-					break;
-				}
+				DaySequenceModifier->UnbindFromDaySequenceActor();
 			}
 		}
-	}
+#endif
 
-	// If no local player controller found, queue this function for next tick.
-	if (!IsValid(CachedPlayerController))
-	{
-		QueuePlayerControllerQuery();
-	}
-	else
-	{
-		SetBlendTarget(CachedPlayerController);
+		DaySequenceActorSetup();
+		
+		if (World->IsGameWorld())
+		{
+			auto HandleNewPlayerController = [this](APlayerController* PlayerController)
+			{
+				if (PlayerController->IsLocalController())
+				{
+					CreatePlayer(PlayerController);
+				}
+			};
+
+			// Create players that exist initially. We may not find anything here, but the actor spawned handler below should handle anything we miss.
+			for (FConstPlayerControllerIterator Iterator = World->GetPlayerControllerIterator(); Iterator; ++Iterator)
+			{
+				if (APlayerController* PlayerController = Iterator->Get())
+				{
+					HandleNewPlayerController(PlayerController);
+				}
+			}
+
+			ActorSpawnedHandle = World->AddOnActorSpawnedHandler(FOnActorSpawned::FDelegate::CreateWeakLambda(this, [HandleNewPlayerController](AActor* SpawnedActor)
+			{
+				if (APlayerController* PlayerController = Cast<APlayerController>(SpawnedActor))
+				{
+					HandleNewPlayerController(PlayerController);
+				}
+			}));
+		}
+
+		if (World->IsPlayingReplay())
+		{
+			ReplayScrubbedHandle = FNetworkReplayDelegates::OnReplayScrubComplete.AddWeakLambda(this, [this](const UWorld* InWorld)
+			{
+				if (InWorld == GetWorld())
+				{
+					DaySequenceActorSetup();
+				}
+			});
+		}
 	}
 }
 
-void ADaySequenceModifierVolume::QueuePlayerControllerQuery()
+void ADaySequenceModifierVolume::Deinitialize()
 {
-	if (!IsValid(this))
-	{
-		return;
-	}
-
 	if (const UWorld* World = GetWorld())
 	{
-		World->GetTimerManager().SetTimerForNextTick([this]()
+		if (ActorSpawnedHandle.IsValid())
 		{
-			CachePlayerController();
-		});
+			World->RemoveOnActorSpawnedHandler(ActorSpawnedHandle);
+			ActorSpawnedHandle.Reset();
+		}
+		
+		if (ReplayScrubbedHandle.IsValid())
+		{
+			FNetworkReplayDelegates::OnReplayScrubComplete.Remove(ReplayScrubbedHandle);
+			ReplayScrubbedHandle.Reset();
+		}
 	}
 }
 
@@ -162,7 +157,17 @@ void ADaySequenceModifierVolume::DaySequenceActorSetup()
 
 void ADaySequenceModifierVolume::BindToDaySequenceActor()
 {
-	bool bNewActorSet = false;
+	auto RebindAllModifiers = [this]()
+	{
+		DaySequenceModifier->BindToDaySequenceActor(DaySequenceActor);
+		for (auto AdditionalPlayerIterator = AdditionalPlayers.CreateIterator(); AdditionalPlayerIterator; ++AdditionalPlayerIterator)
+		{
+			UDaySequenceModifierComponent* ModifierComponent = AdditionalPlayerIterator->Value;
+			ModifierComponent->BindToDaySequenceActor(DaySequenceActor);
+		}
+
+		OnDaySequenceActorBound(DaySequenceActor);
+	};
 	
 	if (const UWorld* World = GetWorld())
 	{
@@ -173,19 +178,10 @@ void ADaySequenceModifierVolume::BindToDaySequenceActor()
 				if (NewActor != DaySequenceActor)
 				{
 					DaySequenceActor = NewActor;
-					bNewActorSet = true;
+					RebindAllModifiers();
 				}
 			}
 		}
-	}
-	
-	if (bNewActorSet)
-	{
-		DaySequenceModifier->BindToDaySequenceActor(DaySequenceActor);
-
-		PlayerControllerSetup();
-
-		OnDaySequenceActorBound(DaySequenceActor);
 	}
 }
 
@@ -205,4 +201,49 @@ void ADaySequenceModifierVolume::SetupDaySequenceSubsystemCallbacks()
 			}
 		}
 	}
+}
+
+void ADaySequenceModifierVolume::CreatePlayer(APlayerController* InPC)
+{
+	if (CachedPlayerController == InPC || AdditionalPlayers.Find(InPC))
+	{
+		return;
+	}
+
+	UDaySequenceModifierComponent* PlayerModifier;
+	
+	if (CachedPlayerController == nullptr)
+	{
+		CachedPlayerController = InPC;
+		PlayerModifier = DaySequenceModifier;
+	}
+	else if (IsSplitscreenSupported())
+	{
+        PlayerModifier = DuplicateObject<UDaySequenceModifierComponent>(DaySequenceModifier, this, TEXT("AdditionalPlayerModifier"));
+		AdditionalPlayers.FindOrAdd(InPC) = PlayerModifier;
+	}
+	else
+	{
+		// If CachedPlayerController is not null (points to the first local player) and we don't support splitscreen, just bail out.
+		return;
+	}
+
+	if (ensureMsgf(PlayerModifier, TEXT("PlayerModifier is nullptr!")))
+	{
+		if (!PlayerModifier->IsRegistered())
+		{
+			// This happens for duplicated modifiers.
+			PlayerModifier->RegisterComponent();
+			PlayerModifier->AttachToComponent(RootComponent, FAttachmentTransformRules::KeepRelativeTransform);
+			PlayerModifier->SetBias(DaySequenceModifier->GetBias() + AdditionalPlayers.Num());
+		}
+
+		PlayerModifier->SetBlendTarget(InPC);
+		PlayerModifier->BindToDaySequenceActor(DaySequenceActor);
+	}
+}
+
+bool ADaySequenceModifierVolume::IsSplitscreenSupported() const
+{
+	return bEnableSplitscreenSupport && UE::DaySequence::CVarModifierVolumeEnableSplitscreenSupport.GetValueOnAnyThread();
 }

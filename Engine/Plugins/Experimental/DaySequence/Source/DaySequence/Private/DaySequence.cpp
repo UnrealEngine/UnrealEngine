@@ -5,6 +5,7 @@
 #include "DaySequencePlayer.h"
 #include "DaySequenceTrack.h"
 #include "DaySequenceModule.h"
+#include "DaySequenceCameraModifier.h"
 
 #include "Animation/AnimInstance.h"
 #include "Components/ActorComponent.h"
@@ -35,6 +36,8 @@
 #include "UObject/AssetRegistryTagsContext.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DaySequence)
+
+#define LOCTEXT_NAMESPACE "DaySequence"
 
 #if WITH_EDITOR
 UDaySequence::FPostDuplicateEvent UDaySequence::PostDuplicateEvent;
@@ -105,6 +108,69 @@ void UDaySequence::Initialize(EObjectFlags Flags)
 void UDaySequence::AddDefaultBinding(const FGuid& PossessableGuid)
 {
 	BindingReferences.AddDefaultBinding(PossessableGuid);
+}
+
+void UDaySequence::AddSpecializedBinding(EDaySequenceBindingReferenceSpecialization Specialization)
+{
+	if (Specialization == EDaySequenceBindingReferenceSpecialization::None)
+	{
+		return;
+	}
+
+	auto GetBindingName = [Specialization]() -> FString
+	{
+		static const FString RootBindingName = LOCTEXT("RootBindingName", "Root Day Sequence Actor").ToString();
+		static const FString CameraModifierBindingName = LOCTEXT("CameraModifierBindingName", "Day Sequence Camera Modifier").ToString();
+		
+		switch (Specialization)
+		{
+		case EDaySequenceBindingReferenceSpecialization::Root:
+			return RootBindingName;
+			
+		case EDaySequenceBindingReferenceSpecialization::CameraModifier:
+			return CameraModifierBindingName;
+			
+		case EDaySequenceBindingReferenceSpecialization::None:
+		default:
+			ensureMsgf(true, TEXT("Invalid specialization provided, assuming Root specialization!"));
+			return RootBindingName;
+		}
+	};
+	
+	auto GetClass = [Specialization]() -> UClass*
+	{
+		switch (Specialization)
+		{
+		case EDaySequenceBindingReferenceSpecialization::Root:
+			return ADaySequenceActor::StaticClass();
+			
+		case EDaySequenceBindingReferenceSpecialization::CameraModifier:
+			return UDaySequenceCameraModifier::StaticClass();
+			
+		case EDaySequenceBindingReferenceSpecialization::None:
+		default:
+			ensureMsgf(true, TEXT("Invalid specialization provided, assuming Root specialization!"));
+			return ADaySequenceActor::StaticClass();
+		}
+	};
+	
+	// only 1 allowed
+	if (BindingReferences.FindSpecializedBinding(Specialization).IsValid())
+	{
+		return;
+	}
+	
+	// Add a default binding
+	FMovieScenePossessable Possessable(GetBindingName(), GetClass());
+	FMovieSceneBinding     Binding(Possessable.GetGuid(), GetBindingName());
+
+	BindingReferences.AddSpecializedBinding(Possessable.GetGuid(), Specialization);
+	MovieScene->AddPossessable(Possessable, Binding);
+}
+
+FGuid UDaySequence::GetSpecializedBinding(EDaySequenceBindingReferenceSpecialization Specialization) const
+{
+	return BindingReferences.FindSpecializedBinding(Specialization);
 }
 
 UObject* UDaySequence::MakeSpawnableTemplateFromInstance(UObject& InSourceObject, FName ObjectName)
@@ -624,3 +690,5 @@ const TArray<UAssetUserData*>* UDaySequence::GetAssetUserDataArray() const
 {
 	return &ToRawPtrTArrayUnsafe(AssetUserData);
 }
+
+#undef LOCTEXT_NAMESPACE

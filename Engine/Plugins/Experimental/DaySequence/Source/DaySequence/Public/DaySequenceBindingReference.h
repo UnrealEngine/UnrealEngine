@@ -5,6 +5,14 @@
 #include "Misc/Guid.h"
 #include "DaySequenceBindingReference.generated.h"
 
+UENUM()
+enum class EDaySequenceBindingReferenceSpecialization
+{
+	None,						// An unspecialized binding. Resolution is determined by ExternalObjectPath and ObjectPath given some context.
+	Root,						// An empty binding with this specialization will always resolve to the Root Day Sequence Actor.
+	CameraModifier,				// An empty binding with this specialization will attempt to resolve to a camera modifier associated with a modifier's blend target.
+};
+
 /**
  * An external reference to a DaySequence object, resolvable through an arbitrary context.
  * 
@@ -33,6 +41,11 @@ struct FDaySequenceBindingReference
 	DAYSEQUENCE_API static FDaySequenceBindingReference DefaultRootBinding();
 
 	/**
+	 * Construct a new binding that always resolves based on specialization type. This is highly context specific.
+	 */
+	DAYSEQUENCE_API static FDaySequenceBindingReference SpecializedBinding(EDaySequenceBindingReferenceSpecialization Specialization);
+	
+	/**
 	 * Resolve this reference within the specified context
 	 *
 	 * @param InContext		The context to resolve the binding within. Either a UWorld, ULevel (when playing in an instanced level) or an AActor where this binding relates to an actor component
@@ -45,6 +58,8 @@ struct FDaySequenceBindingReference
 	 */
 	DAYSEQUENCE_API bool operator==(const FDaySequenceBindingReference& Other) const;
 
+	DAYSEQUENCE_API EDaySequenceBindingReferenceSpecialization GetSpecialization() const { return Specialization; }
+	
 #if WITH_EDITORONLY_DATA
 
 	/**
@@ -63,6 +78,10 @@ private:
 	UPROPERTY()
 	FString ObjectPath;
 
+	/** Used when object path data is empty. Generally used for context-specific dynamic bindings. */
+	UPROPERTY()
+	EDaySequenceBindingReferenceSpecialization Specialization = EDaySequenceBindingReferenceSpecialization::None;
+	
 #if WITH_EDITORONLY_DATA
 	/** The class of the object path. */
 	UPROPERTY()
@@ -131,12 +150,30 @@ struct FDaySequenceBindingReferences
 	void AddBinding(const FGuid& ObjectId, UObject* InObject, UObject* InContext);
 
 	/**
-	 * Adds a default binding that always resolves to the day sequence actor
+	 * Adds a default binding that always resolves to the day sequence actor.
+	 * Prefer using AddSpecializedBinding with the Root specialization.
 	 *
 	 * @param ObjectId	The ID to associate the object with
 	 */
 	void AddDefaultBinding(const FGuid& ObjectId);
 
+	/**
+	 * Adds a specialized binding. 
+	 *
+	 * @param ObjectId	The ID to associate the object with
+	 * @param Specialization The type of specialized binding to create
+	 */
+	void AddSpecializedBinding(const FGuid& ObjectId, EDaySequenceBindingReferenceSpecialization Specialization);
+
+	/**
+	 * Finds a specialized binding. 
+	 *
+	 * @param Specialization The type of specialized binding to find.
+	 * @return Specialization The Guid of the found specialized binding, or a default constructed FGuid if not found.
+	 */
+	
+	FGuid FindSpecializedBinding(EDaySequenceBindingReferenceSpecialization Specialization) const;
+	
 	/**
 	 * Resolve a binding for the specified ID using a given context
 	 *
@@ -179,4 +216,9 @@ private:
 	/** A set of object binding IDs that relate to anim sequence instances (must be a child of USkeletalMeshComponent) */
 	UPROPERTY()
 	TSet<FGuid> AnimSequenceInstances;
+
+	UPROPERTY()
+	TMap<EDaySequenceBindingReferenceSpecialization, FGuid> SpecializedReferenceToGuid;
+	UPROPERTY()
+	TMap<FGuid, EDaySequenceBindingReferenceSpecialization> GuidToSpecializedReference;
 };

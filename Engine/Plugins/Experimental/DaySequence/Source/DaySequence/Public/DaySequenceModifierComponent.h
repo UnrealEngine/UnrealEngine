@@ -176,6 +176,9 @@ public:
 	DAYSEQUENCE_API void SetDayNightCycle(EDayNightCycleMode NewMode);
 	DAYSEQUENCE_API EDayNightCycleMode GetDayNightCycle() const;
 
+	DAYSEQUENCE_API void SetBias(int32 NewBias);
+	DAYSEQUENCE_API int32 GetBias() const;
+	
 	DAYSEQUENCE_API void SetDayNightCycleTime(float Time);
 	DAYSEQUENCE_API float GetDayNightCycleTime() const;
 	
@@ -251,7 +254,7 @@ protected:
 	TArray<FComponentReference> VolumeShapeComponents;
 
 	/** The actor to use for distance-based volume blend calculations */
-	UPROPERTY(Transient)
+	UPROPERTY(Transient, DuplicateTransient)
 	TWeakObjectPtr<APlayerController> WeakBlendTarget;
 
 	/** The user provided Day Sequence. */
@@ -270,7 +273,7 @@ protected:
 	TObjectPtr<UDaySequenceModifierEasingFunction> EasingFunction;
 	
 	/** User-defined bias. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="Day Sequence", meta=(EditCondition="!bIgnoreBias"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Setter, Getter, Category="Day Sequence", meta=(EditCondition="!bIgnoreBias"))
 	int32 Bias;
 
 	/** The time to use for the day/night cycle. */

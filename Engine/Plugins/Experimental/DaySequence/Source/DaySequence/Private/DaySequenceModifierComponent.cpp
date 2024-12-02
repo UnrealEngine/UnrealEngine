@@ -3,15 +3,18 @@
 #include "DaySequenceModifierComponent.h"
 
 #include "DaySequence.h"
+#include "DaySequenceCameraModifier.h"
 #include "DaySequenceCollectionAsset.h"
 #include "DaySequenceModule.h"
 #include "DaySequencePlayer.h"
 #include "DaySequenceStaticTime.h"
+#include "DaySequenceSubsystem.h"
 #include "DaySequenceTrack.h"
 
 #include "MovieScene.h"
 #include "MovieSceneSection.h"
 #include "MovieSceneTrack.h"
+#include "Camera/CameraModifier.h"
 #include "Components/BoxComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SphereComponent.h"
@@ -404,12 +407,21 @@ void UDaySequenceModifierComponent::RemoveSubSequenceTrack()
 		}
 	};
 	
-	for (const TWeakObjectPtr<UMovieSceneSubSection> SubSection : SubSections)
+	for (const TWeakObjectPtr<UMovieSceneSubSection> WeakSubSection : SubSections)
 	{
+		const UMovieSceneSubSection* SubSection = WeakSubSection.Get();
+		
 #if WITH_EDITOR
-		ADaySequenceActor::OnSubSectionRemovedEvent.Broadcast(SubSection.Get());
+		ADaySequenceActor::OnSubSectionRemovedEvent.Broadcast(SubSection);
 #endif
-		RemoveSubTrack(SubSection.Get());
+
+		// When we untrack a subsection, we need to remove any associated resolve functions.
+		if (TargetActor && SubSection)
+		{
+			TargetActor->UnregisterBindingResolveFunction(SubSection->GetSequenceID());
+		}
+		
+		RemoveSubTrack(SubSection);
 	}
 	SubSections.Empty();
 
@@ -759,6 +771,23 @@ UMovieSceneSubSection* UDaySequenceModifierComponent::InitializeDaySequence(cons
 		SubSections.Add(SubSection);
 	}
 
+	if (Entry.Sequence)
+	{
+		if (const FGuid CameraModifierBindingGuid = Entry.Sequence->GetSpecializedBinding(EDaySequenceBindingReferenceSpecialization::CameraModifier); CameraModifierBindingGuid.IsValid())
+		{
+			TargetActor->RegisterBindingResolveFunction(SubSection->GetSequenceID(), CameraModifierBindingGuid, [this](TArray<UObject*, TInlineAllocator<1>>& InOutObjects) -> bool
+			{
+				if (TargetActor)
+				{
+					UObject* CameraModifier = TargetActor->GetCameraModifierManager()->GetCameraModifier(WeakBlendTarget.Get());
+					InOutObjects.Add(CameraModifier);
+				}
+						
+				return false; // don't allow default lookup
+			});
+		}
+	}
+	
 	const TFunction<void(void)> SetSubTrackMuteStateConditional = [this, SubSection, Conditions = Entry.Conditions.Conditions]()
 	{
 		if (!IsValid(this) || !IsValid(SubSection))
@@ -892,6 +921,15 @@ void UDaySequenceModifierComponent::SetDayNightCycle(EDayNightCycleMode NewMode)
 EDayNightCycleMode UDaySequenceModifierComponent::GetDayNightCycle() const
 {
 	return DayNightCycle;
+}
+
+void UDaySequenceModifierComponent::SetBias(int32 NewBias)
+{
+	Bias = NewBias;
+}
+int32 UDaySequenceModifierComponent::GetBias() const
+{
+	return Bias;
 }
 
 void UDaySequenceModifierComponent::SetDayNightCycleTime(float Time)
