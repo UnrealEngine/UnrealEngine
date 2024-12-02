@@ -596,11 +596,9 @@ uint32 FMallocBinnedCommonBase::BinnedTlsSlot = FPlatformTLS::InvalidTlsSlot;
 		TEXT("MallocBinned.EnableCSVStats"),
 		GMallocBinnedEnableCSVStats,
 		TEXT("Whether or not to enable extended CSV stats with fragmentation stats (disabled by default)."));
-#endif
 
 void FMallocBinnedCommonBase::GetAllocatorStatsInternal(FGenericMemoryStats& OutStats, int64 TotalAllocatedSmallPoolMemory)
 {
-#if UE_MBC_ALLOCATOR_STATS
 	const int64 LocalAllocatedOSSmallPoolMemory = AllocatedOSSmallPoolMemory.load(std::memory_order_relaxed);
 	const int64 LocalAllocatedLargePoolMemory = AllocatedLargePoolMemory.load(std::memory_order_relaxed);
 	const int64 LocalAllocatedLargePoolMemoryWAlignment = AllocatedLargePoolMemoryWAlignment.load(std::memory_order_relaxed);
@@ -615,9 +613,9 @@ void FMallocBinnedCommonBase::GetAllocatorStatsInternal(FGenericMemoryStats& Out
 
 	OutStats.Add(TEXT("TotalAllocated"), TotalAllocated);
 	OutStats.Add(TEXT("TotalOSAllocated"), TotalOSAllocated);
-#endif
 
 	FMalloc::GetAllocatorStats(OutStats);
 }
+#endif	//~UE_MBC_ALLOCATOR_STATS
 
 PRAGMA_RESTORE_UNSAFE_TYPECAST_WARNINGS

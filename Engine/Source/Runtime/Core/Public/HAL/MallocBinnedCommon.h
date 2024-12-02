@@ -390,6 +390,8 @@ protected:
 
 	static CORE_API uint32 BinnedTlsSlot;
 
+	std::atomic<uint64> MemoryTrimEpoch{ 0 };
+
 #if UE_MBC_ALLOCATOR_STATS
 	static std::atomic<int64> TLSMemory;
 	static std::atomic<int64> ConsolidatedMemory;
@@ -400,17 +402,15 @@ protected:
 
 	static int64 PoolInfoMemory;
 	static int64 HashMemory;
-#endif
 
-	std::atomic<uint64> MemoryTrimEpoch{ 0 };
+	void GetAllocatorStatsInternal(FGenericMemoryStats& OutStats, int64 TotalAllocatedSmallPoolMemory);
+#endif
 
 	static CA_NO_RETURN void OutOfMemory(uint64 Size, uint32 Alignment = 0)
 	{
 		// this is expected not to return
 		FPlatformMemory::OnOutOfMemory(Size, Alignment);
 	}
-
-	void GetAllocatorStatsInternal(FGenericMemoryStats& OutStats, int64 TotalAllocatedSmallPoolMemory);
 };
 
 template <class AllocType, int NumSmallPools, int MaxSmallPoolSize>
@@ -457,7 +457,9 @@ class TMallocBinnedCommon : public FMallocBinnedCommonBase
 public:
 	CORE_API virtual void GetAllocatorStats(FGenericMemoryStats& OutStats) override
 	{
+#if UE_MBC_ALLOCATOR_STATS
 		GetAllocatorStatsInternal(OutStats, GetTotalAllocatedSmallPoolMemory());
+#endif
 	}
 
 protected:
