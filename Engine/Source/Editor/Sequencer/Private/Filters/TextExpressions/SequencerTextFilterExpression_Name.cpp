@@ -39,30 +39,11 @@ bool FSequencerTextFilterExpression_Name::TestComplexExpression(const FName& InK
 		return true;
 	}
 
-	if (WeakTrackObject.IsValid())
-	{
-		if (TextFilterUtils::TestComplexExpression(WeakTrackObject->GetName(), InValue, InComparisonOperation, InTextComparisonMode))
-		{
-			return true;
-		}
-
-		UMovieSceneNameableTrack* const NameableTrack = Cast<UMovieSceneNameableTrack>(WeakTrackObject);
-		if (IsValid(NameableTrack))
-		{
-			const FString DisplayName = NameableTrack->GetDisplayName().ToString();
-			if (TextFilterUtils::TestComplexExpression(DisplayName, InValue, InComparisonOperation, InTextComparisonMode))
-			{
-				return true;
-			}
-		}
-	}
-
 	if (const TViewModelPtr<IOutlinerExtension> OutlinerExtension = FilterItem.ImplicitCast())
 	{
-		if (TextFilterUtils::TestComplexExpression(OutlinerExtension->GetLabel().ToString(), InValue, InComparisonOperation, InTextComparisonMode))
-		{
-			return true;
-		}
+		const FString Label = OutlinerExtension->GetLabel().ToString();
+		const bool bPassed = TextFilterUtils::TestComplexExpression(Label, InValue, InComparisonOperation, InTextComparisonMode);
+		return bPassed;
 	}
 
 	return false;

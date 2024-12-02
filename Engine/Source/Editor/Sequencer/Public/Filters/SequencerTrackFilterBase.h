@@ -183,32 +183,27 @@ public:
 	{
 		FSequencerFilterData& FilterData = FilterInterface.GetFilterData();
 
-		const UMovieSceneTrack* const TrackObject = FilterData.ResolveMovieSceneTrackObject(InItem);
-		if (IsValid(TrackObject) && TrackObject->IsA(InComponentType::StaticClass()))
+		UObject* const BoundObject = FilterData.ResolveTrackBoundObject(GetSequencer(), InItem);
+		if (!IsValid(BoundObject))
+		{
+			return false;
+		}
+
+		if (BoundObject->IsA(InComponentType::StaticClass()))
 		{
 			return true;
 		}
 
-		const TWeakObjectPtr<> BoundObject = FilterData.ResolveTrackBoundObject(GetSequencer(), InItem);
-		if (BoundObject.IsValid() && BoundObject->IsA(InComponentType::StaticClass()))
+		if (BoundObject->IsA(AActor::StaticClass()))
 		{
-			return true;
-		}
-
-		const AActor* const Actor = Cast<const AActor>(BoundObject.Get());
-		if (IsValid(Actor) && Actor->FindComponentByClass(InComponentType::StaticClass()))
-		{
-			return true;
+			const AActor* const Actor = CastChecked<const AActor>(BoundObject);
+			if (Actor->FindComponentByClass(InComponentType::StaticClass()))
+			{
+				return true;
+			}
 		}
 
 		return false;
 	}
 	//~ End IFilter
-
-	//~ Begin FSequencerTrackFilter
-	TSubclassOf<UMovieSceneTrack> GetTrackClass() const override
-	{
-		return InComponentType::StaticClass();
-	}
-	//~ End FSequencerTrackFilter
 };
