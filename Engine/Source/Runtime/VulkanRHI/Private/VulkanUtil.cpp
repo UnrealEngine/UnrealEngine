@@ -216,6 +216,7 @@ void FVulkanGPUTiming::DiscardExpiredQueries(bool bNeedSpace)
 			FVulkanTimingQueryPool::FCmdBufferFence& QuerySyncPoint = Pool->TimestampListHandles[QueryIndex];
 			if ((QuerySyncPoint.FenceCounter >= QuerySyncPoint.CmdBuffer->GetFenceSignaledCounter()) && QuerySyncPoint.CmdBuffer->IsSubmitted())
 			{
+				FVulkanDynamicRHI::Get().WaitForCmdBuffer(QuerySyncPoint.CmdBuffer, 0.0f);
 				if (QuerySyncPoint.FenceCounter < QuerySyncPoint.CmdBuffer->GetFenceSignaledCounter())
 				{
 					QueryExpired = CanBeDiscarded(QueryIndex);
