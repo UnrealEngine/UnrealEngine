@@ -171,7 +171,9 @@ public:
 	static bool ExportLevelSequenceFBX(const FSequencerExportFBXParams& InParams);
 	
 	/*
-	 * Export Passed in Binding as an Anim Seqquence.
+	 * Export Passed in Binding as an Anim Sequence. Note use this when you want to export without an open Level Sequence in Sequencer, and
+	 * know that all spawnables that may be dynamically created and destroyed will be valid. If the spawnable won't be fully created and you have
+	 * an open Sequencer use UControlRigSequencerEditorLibrary::ExportAnimSequenceFromSequencer instead.
 	 *
 	 * @InWorld World to export
 	 * @InSequence Sequence to export

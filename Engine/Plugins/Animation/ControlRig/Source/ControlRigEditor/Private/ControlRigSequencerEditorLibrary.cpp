@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ControlRigSequencerEditorLibrary.h"
+#include "Animation/AnimSequence.h"
 #include "LevelSequence.h"
 #include "Sequencer/MovieSceneControlRigParameterTrack.h"
 #include "Sequencer/MovieSceneControlRigParameterSection.h"
@@ -27,7 +28,6 @@
 #include "ISequencer.h"
 #include "Tools/ControlRigTweener.h"
 #include "LevelSequencePlayer.h"
-#include "LevelSequence.h"
 #include "LevelSequenceActor.h"
 #include "Logging/LogMacros.h"
 #include "Units/Execution/RigUnit_InverseExecution.h"
@@ -49,6 +49,7 @@
 #include "Sections/MovieSceneConstrainedSection.h"
 #include "BakingAnimationKeySettings.h"
 #include "EditMode/ControlRigEditMode.h"
+#include "SequencerTools.h"
 #include "Sequencer/AnimLayers/AnimLayers.h"
 
 
@@ -1133,6 +1134,81 @@ bool UControlRigSequencerEditorLibrary::SmartReduce(FSmartReduceParams& ReducePa
 	return false;
 }
 
+bool UControlRigSequencerEditorLibrary::ExportAnimSequenceFromSequencer(UAnimSequence* AnimSequence, UAnimSeqExportOption* ExportOptions, const FMovieSceneBindingProxy& Binding, bool bCreateLink)
+{
+	//get level sequence if one exists...
+	TWeakPtr<ISequencer> WeakSequencer = GetSequencerFromAsset();
+	if (WeakSequencer.IsValid() == false)
+	{
+		UE_LOG(LogControlRig, Error, TEXT("UControlRigSequencerEditorLibrary::ExportAnimSequenceFromSequencer: No open level sequence"));
+		return false;
+	}
+	const TSharedPtr<ISequencer> ParentSequencer = WeakSequencer.Pin();
+
+	UMovieSceneSequence* MovieSceneSequence = ParentSequencer->GetFocusedMovieSceneSequence();
+	if (MovieSceneSequence == nullptr)
+	{
+		UE_LOG(LogControlRig, Error, TEXT("UControlRigSequencerEditorLibrary::ExportAnimSequenceFromSequencer: No valid UMovieSceneSequence"));
+		return false;
+	}
+	ULevelSequence* Sequence = Cast<ULevelSequence>(MovieSceneSequence);
+	if (Sequence == nullptr)
+	{
+		UE_LOG(LogControlRig, Error, TEXT("UControlRigSequencerEditorLibrary::ExportAnimSequenceFromSequencer: No valid ULevelSequence"));
+		return false;
+	}
+	UMovieScene* MovieScene = Sequence->GetMovieScene();
+	if (Binding.Sequence != Sequence || !AnimSequence)
+	{
+		return false;
+	}
+
+	bool bResult = false;
+
+	IMovieScenePlayer* Player = ParentSequencer.Get();
+	FMovieSceneSequenceIDRef Template = ParentSequencer->GetFocusedTemplateID();
+	TArrayView<TWeakObjectPtr<>>  Result = Player->FindBoundObjects(Binding.BindingID, Template);
+
+	if (Result.Num() > 0 && Result[0].IsValid())
+	{
+		UObject* BoundObject = Result[0].Get();
+		USkeleton* Skeleton = nullptr;
+		USkeletalMeshComponent* SkeletalMeshComp = nullptr;
+		AcquireSkeletonAndSkelMeshCompFromObject(BoundObject, &Skeleton, &SkeletalMeshComp);
+
+		if (SkeletalMeshComp && SkeletalMeshComp->GetSkeletalMeshAsset() && SkeletalMeshComp->GetSkeletalMeshAsset()->GetSkeleton())
+		{
+			AnimSequence->SetSkeleton(SkeletalMeshComp->GetSkeletalMeshAsset()->GetSkeleton());
+
+			UMovieSceneSequence* RootMovieSceneSequence = ParentSequencer->GetRootMovieSceneSequence();
+			FMovieSceneSequenceTransform RootToLocalTransform = ParentSequencer->GetFocusedMovieSceneSequenceTransform();
+			FAnimExportSequenceParameters AESQ;
+			AESQ.Player = Player;
+			AESQ.RootToLocalTransform = RootToLocalTransform;
+			AESQ.MovieSceneSequence = Sequence;
+			AESQ.RootMovieSceneSequence = RootMovieSceneSequence;
+			bResult = MovieSceneToolHelpers::ExportToAnimSequence(AnimSequence, ExportOptions, AESQ, SkeletalMeshComp);
+		}
+		else
+		{
+			UE_LOG(LogTemp, Warning, TEXT("UControlRigSequencerEditorLibrary::ExportAnimSequenceFromSequencer: No skeletal mesh on skel mesh found in Sequencer"));
+		}
+	}
+	else
+	{
+		UE_LOG(LogTemp, Warning, TEXT("UControlRigSequencerEditorLibrary::ExportAnimSequenceFromSequencer: No skel mesh found in Sequencer"));
+	}
+
+	//the recording will have sequencer evaluating the last frame, force an evaluation so it re-evaluates at the current frame.
+	WeakSequencer.Pin()->ForceEvaluate();
+
+	//create the link to the anim sequence
+	if (bResult && bCreateLink)
+	{
+		return USequencerToolsFunctionLibrary::LinkAnimSequence(Sequence, AnimSequence, ExportOptions, Binding);
+	}
+	return bResult;
+}
 
 bool UControlRigSequencerEditorLibrary::BakeToControlRig(UWorld* World, ULevelSequence* LevelSequence, UClass* InClass, UAnimSeqExportOption* ExportOptions, bool bReduceKeys, float Tolerance,
 	const FMovieSceneBindingProxy& Binding, bool bResetControls)

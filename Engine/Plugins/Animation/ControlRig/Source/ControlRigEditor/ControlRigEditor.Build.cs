@@ -72,6 +72,7 @@ namespace UnrealBuildTool.Rules
 					"AnimationEditor",
 					"MessageLog",
                     "SequencerScripting",
+					"SequencerScriptingEditor",
 					"PropertyAccessEditor",
 					"KismetWidgets",
 					"PythonScriptPlugin",

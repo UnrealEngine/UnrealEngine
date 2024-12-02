@@ -113,6 +113,20 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig")
 	static TArray<UMovieSceneTrack*> FindOrCreateControlRigComponentTrack(UWorld* World, ULevelSequence* LevelSequence, const FMovieSceneBindingProxy& InBinding);
 	
+	/*
+	 * Export Passed in Binding as an Anim Sequence, using open Level Sequence in Sequencer. Use this instead of 
+	 * USequencerToolsFunctionLibrary::ExportAnimSequence when you may be exporting an anim sequence from a Spawnable that can't be created dynamically 
+	 * in a closed system.
+	 *
+	 * @AnimSequence The AnimSequence to save into.
+	 * @ExportOption The export options for the sequence.
+	 * @InBinding Binding to export that has a skelmesh component on it
+	 * @InAnimSequenceFilename File to create
+	 * @bCreateLink If true will create a link between the animation sequence and the level sequence
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Animation")
+	static bool ExportAnimSequenceFromSequencer(UAnimSequence* AnimSequence, UAnimSeqExportOption* ExportOption, const FMovieSceneBindingProxy& Binding, bool bCreateLink);
+
 	/**
 	* Load anim sequence into this control rig section
 	* @param MovieSceneSection The MovieSceneSectionto load into
