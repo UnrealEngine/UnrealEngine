@@ -1203,9 +1203,10 @@ bool FPCGActorAndComponentMapping::IsActorTracked(const AActor* InActor) const
 
 	TSet<FName> EmptySet;
 
-	auto Matching = [InActor, &EmptySet](const TPair<FPCGSelectionKey, TSet<UPCGComponent*>>& It) -> bool
+	FSoftObjectPath ActorPath(InActor);
+	auto Matching = [InActor, &ActorPath, &EmptySet](const TPair<FPCGSelectionKey, TSet<UPCGComponent*>>& It) -> bool
 	{
-		return It.Key.IsMatching(InActor, EmptySet, It.Value, nullptr);
+		return It.Key.IsMatching(InActor, ActorPath, EmptySet, It.Value, nullptr);
 	};
 
 	return Algo::AnyOf(CulledTrackedKeysToComponentsMap, Matching) || Algo::AnyOf(AlwaysTrackedKeysToComponentsMap, Matching);
@@ -1798,11 +1799,12 @@ void FPCGActorAndComponentMapping::OnObjectChanged(UObject* InObject, const FAct
 		RemovedTags = InPreviousData->Get<1>().Difference(TSet<FName>(Actor->Tags));
 	}
 
-	auto Gather = [InObject, &RemovedTags, &MatchedKeys](TMap<FPCGSelectionKey, TSet<UPCGComponent*>> InMap, TSet<UPCGComponent*>& OutSet)
+	FSoftObjectPath ObjectPath(InObject);
+	auto Gather = [InObject, &ObjectPath, &RemovedTags, &MatchedKeys](TMap<FPCGSelectionKey, TSet<UPCGComponent*>> InMap, TSet<UPCGComponent*>& OutSet)
 	{
 		for (auto& It : InMap)
 		{
-			if (It.Key.IsMatching(InObject, RemovedTags, It.Value, &OutSet))
+			if (It.Key.IsMatching(InObject, ObjectPath, RemovedTags, It.Value, &OutSet))
 			{
 				MatchedKeys.Add(It.Key);
 			}
@@ -2142,6 +2144,9 @@ void FPCGActorAndComponentMapping::OnPCGGraphStartsGenerating(UPCGComponent* InC
 
 	auto IsKeyTrackingPCGData = [](const FPCGSelectionKey& InKey) { return InKey.OptionalExtraDependency && InKey.OptionalExtraDependency->IsChildOf(UPCGComponent::StaticClass()); };
 
+	AActor* Actor = InComponent->GetOwner();
+	FSoftObjectPath ActorPath(Actor);
+
 	for (TPair<FPCGSelectionKey, TSet<UPCGComponent*>>& It : CulledTrackedKeysToComponentsMap)
 	{
 		if (!IsKeyTrackingPCGData(It.Key))
@@ -2150,7 +2155,7 @@ void FPCGActorAndComponentMapping::OnPCGGraphStartsGenerating(UPCGComponent* InC
 		}
 
 		TSet<UPCGComponent*> TempTrackedComponents;
-		It.Key.IsMatching(InComponent->GetOwner(), RemovedTags, It.Value, &TempTrackedComponents);
+		It.Key.IsMatching(Actor, ActorPath, RemovedTags, It.Value, &TempTrackedComponents);
 
 		// Removing all components that aren't intersecting with it, since it won't contribute to refresh
 		for (UPCGComponent* TrackedComponent : TempTrackedComponents)
@@ -2169,7 +2174,7 @@ void FPCGActorAndComponentMapping::OnPCGGraphStartsGenerating(UPCGComponent* InC
 			continue;
 		}
 
-		It.Key.IsMatching(InComponent->GetOwner(), RemovedTags, It.Value, &TrackedComponents);
+		It.Key.IsMatching(Actor, ActorPath, RemovedTags, It.Value, &TrackedComponents);
 	}
 
 	for (UPCGComponent* Component : TrackedComponents)
@@ -2181,7 +2186,7 @@ void FPCGActorAndComponentMapping::OnPCGGraphStartsGenerating(UPCGComponent* InC
 		}
 
 		// If the tracked component is currently ignoring the refresh from InComponent, don't add to the dependencies
-		if (Component->IsIgnoringChangeOrigin(InComponent->GetOwner()))
+		if (Component->IsIgnoringChangeOrigin(Actor))
 		{
 			continue;
 		}

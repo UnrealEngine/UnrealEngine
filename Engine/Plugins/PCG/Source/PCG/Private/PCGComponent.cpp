@@ -2830,11 +2830,12 @@ bool UPCGComponent::IsObjectTracked(const UObject* InObject, bool& bOutIsCulled)
 		return true;
 	}
 
-	auto CheckMap = [this, &InObject, &bOutIsCulled](const FPCGSelectionKeyToSettingsMap& InMap) -> bool
+	FSoftObjectPath ObjectPath(InObject);
+	auto CheckMap = [this, &InObject, &ObjectPath, &bOutIsCulled](const FPCGSelectionKeyToSettingsMap& InMap) -> bool
 	{
 		for (const auto& It : InMap)
 		{
-			bool bFound = It.Key.IsMatching(InObject, this);
+			bool bFound = It.Key.IsMatching(InObject, ObjectPath, this);
 
 			if (bFound)
 			{

@@ -413,7 +413,7 @@ bool FPCGDataFromActorElement::ExecuteInternal(FPCGContext* InContext) const
 					{
 						if (AActor* Actor = Component->GetOwner())
 						{
-							if (Key.IsMatching(Actor, Component))
+							if (Key.IsMatching(Actor, FSoftObjectPath(Actor), Component))
 							{
 								Context->FoundActors.AddUnique(Actor);
 							}
@@ -426,7 +426,7 @@ bool FPCGDataFromActorElement::ExecuteInternal(FPCGContext* InContext) const
 					{
 						if (AActor* Actor = Component->GetOwner())
 						{
-							if (Key.IsMatching(Actor, Component))
+							if (Key.IsMatching(Actor, FSoftObjectPath(Actor), Component))
 							{
 								Context->FoundActors.AddUnique(Actor);
 							}

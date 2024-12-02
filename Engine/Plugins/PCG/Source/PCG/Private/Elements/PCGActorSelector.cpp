@@ -316,7 +316,7 @@ void FPCGSelectionKey::SetExtraDependency(const UClass* InExtraDependency)
 	OptionalExtraDependency = InExtraDependency;
 }
 
-bool FPCGSelectionKey::IsMatching(const UObject* InObject, const UPCGComponent* InComponent) const
+bool FPCGSelectionKey::IsMatching(const UObject* InObject, const FSoftObjectPath& InObjectPath, const UPCGComponent* InComponent) const
 {
 	if (!InObject)
 	{
@@ -353,13 +353,13 @@ bool FPCGSelectionKey::IsMatching(const UObject* InObject, const UPCGComponent* 
 	case EPCGActorSelection::ByClass:
 		return InObject && InObject->GetClass()->IsChildOf(SelectionClass);
 	case EPCGActorSelection::ByPath:
-		return FSoftObjectPath(InObject) == ObjectPath;
+		return InObjectPath == ObjectPath;
 	default:
 		return false;
 	}
 }
 
-bool FPCGSelectionKey::IsMatching(const UObject* InObject, const TSet<FName>& InRemovedTags, const TSet<UPCGComponent*>& InComponents, TSet<UPCGComponent*>* OptionalMatchedComponents) const
+bool FPCGSelectionKey::IsMatching(const UObject* InObject, const FSoftObjectPath& InObjectPath, const TSet<FName>& InRemovedTags, const TSet<UPCGComponent*>& InComponents, TSet<UPCGComponent*>* OptionalMatchedComponents) const
 {
 	if (!InObject)
 	{
@@ -434,7 +434,7 @@ bool FPCGSelectionKey::IsMatching(const UObject* InObject, const TSet<FName>& In
 		bIsMatched = InObject->IsA(SelectionClass);
 		break;
 	case EPCGActorSelection::ByPath:
-		bIsMatched = FSoftObjectPath(InObject) == ObjectPath;
+		bIsMatched = InObjectPath == ObjectPath;
 		break;
 	default:
 		bIsMatched = false;
