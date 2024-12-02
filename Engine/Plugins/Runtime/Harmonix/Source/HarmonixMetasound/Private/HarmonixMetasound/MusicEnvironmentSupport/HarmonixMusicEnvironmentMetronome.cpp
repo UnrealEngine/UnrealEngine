@@ -37,7 +37,7 @@ void UHarmonixMusicEnvironmentMetronome::Tick(float DeltaSecs)
 
 void UHarmonixMusicEnvironmentMetronome::Start(double FromSeconds)
 {
-	UE_LOG(LogMIDI, Log, TEXT("UHarmonixMusicEnvironmentMetronome: Starting Metronome at %f seconds"), FromSeconds);
+	UE_LOG(LogMIDI, Verbose, TEXT("UHarmonixMusicEnvironmentMetronome: Starting Metronome at %f seconds"), FromSeconds);
 	FAudioParameter SeekTargetMs(TEXT("SeekTarget"), static_cast<float>(FromSeconds * 1000.0f));
 	AudioComponent->Activate();
 	AudioComponent->SetParameter(MoveTemp(SeekTargetMs));
@@ -51,7 +51,7 @@ void UHarmonixMusicEnvironmentMetronome::Seek(double ToSeconds)
 
 void UHarmonixMusicEnvironmentMetronome::Stop()
 {
-	UE_LOG(LogMIDI, Log, TEXT("UHarmonixMusicEnvironmentMetronome: Stopping Metronome"));
+	UE_LOG(LogMIDI, Verbose, TEXT("UHarmonixMusicEnvironmentMetronome: Stopping Metronome"));
 	AudioComponent->SetTriggerParameter(TEXT("StopMetronome"));
 	MusicClockComponent->Stop();
 	AudioComponent->Deactivate();
