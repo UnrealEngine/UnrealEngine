@@ -248,20 +248,10 @@ void USoundBase::PostLoad()
 		ConcurrencyOverrides.ResolutionRule = MaxConcurrentResolutionRule_DEPRECATED;
 	}
 
-	if (AudioPropertiesSheet && AudioPropertiesSheet->HasAnyFlags(RF_WasLoaded))
+	if (AudioPropertiesSheet)
 	{
+		AudioPropertiesSheet->ConditionalPostLoad();
 		BindToPropertySheetChanges();
-	}
-	else
-	{
-		FCoreUObjectDelegates::OnAssetLoaded.AddWeakLambda(this, [this](UObject* LoadedObject)
-			{
-				if (LoadedObject == AudioPropertiesSheet)
-				{
-					BindToPropertySheetChanges();
-					FCoreUObjectDelegates::OnAssetLoaded.RemoveAll(this);
-				}
-			});
 	}
 }
 #endif // WITH_EDITORONLY_DATA
