@@ -12,6 +12,7 @@
 #include "Misc/ScopeLock.h"
 #include "Templates/AlignmentTemplates.h"
 #include "Logging/LogMacros.h"
+#include "ProfilingDebugging/CsvProfiler.h"
 
 
 // A project can define it's own UE_MBC_MAX_LISTED_SMALL_POOL_SIZE and UE_MBC_NUM_LISTED_SMALL_POOLS to reduce runtime memory usage
@@ -84,8 +85,19 @@
 #	define UE_MBC_ALLOCATOR_STATS (!UE_BUILD_SHIPPING || WITH_EDITOR)
 #endif
 
+#if UE_MBC_ALLOCATOR_STATS
+#	define UE_MBC_UPDATE_STATS(x) x
+	extern CORE_API int32 GMallocBinnedEnableCSVStats;
+#else
+#	define UE_MBC_UPDATE_STATS(x)
+#endif
+
+CSV_DECLARE_CATEGORY_EXTERN(MallocBinned);
+
 extern CORE_API float GMallocBinnedFlushThreadCacheMaxWaitTime;
 extern CORE_API int32 GMallocBinnedFlushRegisteredThreadCachesOnOneThread;
+
+struct FGenericMemoryStats;
 
 
 class FBitTree
@@ -381,7 +393,10 @@ protected:
 #if UE_MBC_ALLOCATOR_STATS
 	static std::atomic<int64> TLSMemory;
 	static std::atomic<int64> ConsolidatedMemory;
-	static std::atomic<int64> AllocatedSmallPoolMemory;
+	static std::atomic<int64> AllocatedSmallPoolMemory;				// requested small pool memory allocations
+	static std::atomic<int64> AllocatedOSSmallPoolMemory;			// total small pool memory allocated by the os, always larger than AllocatedSmallPoolMemory
+	static std::atomic<int64> AllocatedLargePoolMemory;				// memory requests to the OS which don't fit in the small pool
+	static std::atomic<int64> AllocatedLargePoolMemoryWAlignment;	// when we allocate at OS level we need to align to a size
 
 	static int64 PoolInfoMemory;
 	static int64 HashMemory;
@@ -394,6 +409,8 @@ protected:
 		// this is expected not to return
 		FPlatformMemory::OnOutOfMemory(Size, Alignment);
 	}
+
+	void GetAllocatorStatsInternal(FGenericMemoryStats& OutStats, int64 TotalAllocatedSmallPoolMemory);
 };
 
 template <class AllocType, int NumSmallPools, int MaxSmallPoolSize>
@@ -437,6 +454,12 @@ class TMallocBinnedCommon : public FMallocBinnedCommonBase
 		}
 	};
 
+public:
+	CORE_API virtual void GetAllocatorStats(FGenericMemoryStats& OutStats) override
+	{
+		GetAllocatorStatsInternal(OutStats, GetTotalAllocatedSmallPoolMemory());
+	}
+
 protected:
 	struct FPerThreadFreeBlockLists
 	{
@@ -464,9 +487,8 @@ protected:
 			{
 				const int64 TLSSize = Align(sizeof(FPerThreadFreeBlockLists), AllocType::OsAllocationGranularity);
 				ThreadSingleton = new (AllocType::AllocateMetaDataMemory(TLSSize)) FPerThreadFreeBlockLists();
-#if UE_MBC_ALLOCATOR_STATS
-				TLSMemory.fetch_add(TLSSize, std::memory_order_relaxed);
-#endif
+				UE_MBC_UPDATE_STATS(TLSMemory.fetch_add(TLSSize, std::memory_order_relaxed));
+
 				verify(ThreadSingleton);
 				ThreadSingleton->bLockedByOwnerThread = true;
 				ThreadSingleton->Lock();
@@ -502,9 +524,8 @@ protected:
 			if (ThreadSingleton)
 			{
 				const int64 TLSSize = Align(sizeof(FPerThreadFreeBlockLists), AllocType::OsAllocationGranularity);
-#if UE_MBC_ALLOCATOR_STATS
-				TLSMemory.fetch_sub(TLSSize, std::memory_order_relaxed);
-#endif
+				UE_MBC_UPDATE_STATS(TLSMemory.fetch_sub(TLSSize, std::memory_order_relaxed));
+
 				UnregisterThreadFreeBlockLists(ThreadSingleton);
 				ThreadSingleton->bLockedByOwnerThread = false;
 				ThreadSingleton->Unlock();
@@ -605,9 +626,8 @@ protected:
 					const uint64 PoolArraySize = NumPools * sizeof(PoolInfo);
 
 					void* Result = Allocator.AllocateMetaDataMemory(PoolArraySize);
-#if UE_MBC_ALLOCATOR_STATS
-					PoolInfoMemory += PoolArraySize;
-#endif
+					UE_MBC_UPDATE_STATS(PoolInfoMemory += PoolArraySize);
+
 					if (!Result)
 					{
 						FScopeUnlock TempUnlock(&Allocator.ExternalAllocMutex);
@@ -648,9 +668,7 @@ protected:
 			if (!Allocator.HashBucketFreeList)
 			{
 				Allocator.HashBucketFreeList = (FPoolHashBucket*)Allocator.AllocateMetaDataMemory(AllocType::OsAllocationGranularity);
-#if UE_MBC_ALLOCATOR_STATS
-				HashMemory += AllocType::OsAllocationGranularity;
-#endif
+				UE_MBC_UPDATE_STATS(HashMemory += AllocType::OsAllocationGranularity);
 
 				for (UPTRINT i = 0, n = AllocType::OsAllocationGranularity / sizeof(FPoolHashBucket); i < n; ++i)
 				{
@@ -897,14 +915,60 @@ protected:
 	}
 #endif
 
+	void UpdateStatsCommon(const AllocType& Alloc)
+	{
+#if UE_MBC_ALLOCATOR_STATS && CSV_PROFILER_STATS 
+		if (!GMallocBinnedEnableCSVStats && !FCsvProfiler::Get()->IsCategoryEnabled(CSV_CATEGORY_INDEX(MallocBinned)))
+		{
+			return;
+		}
+
+		FCsvProfiler::Get()->EnableCategoryByIndex(CSV_CATEGORY_INDEX(MallocBinned), true);
+
+		static bool bFirstTime = true;
+		static FName FragmentationsStats[NumSmallPools];
+		static FName WasteStats[NumSmallPools];
+		static FName TotalMemStats[NumSmallPools];
+
+		for (int32 i = 0; i < NumSmallPools; i++)
+		{
+			if (bFirstTime)
+			{
+				TCHAR Name[64];
+				FCString::Sprintf(Name, TEXT("FragmentationBin%d"), Alloc.PoolIndexToBinSize(i));
+				FragmentationsStats[i] = FName(Name);
+
+				FCString::Sprintf(Name, TEXT("WasteBin%d"), Alloc.PoolIndexToBinSize(i));
+				WasteStats[i] = FName(Name);
+
+				FCString::Sprintf(Name, TEXT("TotalMemBin%d"), Alloc.PoolIndexToBinSize(i));
+				TotalMemStats[i] = FName(Name);
+			}
+
+			const float Fragmentation = 1.0f - (float)Alloc.SmallPoolTables[i].TotalUsedBins / (float)Alloc.SmallPoolTables[i].TotalAllocatedBins;
+			FCsvProfiler::RecordCustomStat(FragmentationsStats[i], CSV_CATEGORY_INDEX(MallocBinned), int(Fragmentation * 100.0f), ECsvCustomStatOp::Set);
+
+			const float TotalMem = (float)Alloc.SmallPoolTables[i].TotalAllocatedMem / 1024.0f / 1024.0f;
+			FCsvProfiler::RecordCustomStat(TotalMemStats[i], CSV_CATEGORY_INDEX(MallocBinned), TotalMem, ECsvCustomStatOp::Set);
+
+			FCsvProfiler::RecordCustomStat(WasteStats[i], CSV_CATEGORY_INDEX(MallocBinned), TotalMem * Fragmentation, ECsvCustomStatOp::Set);
+		}
+
+		CSV_CUSTOM_STAT(MallocBinned, RequestedSmallPoolMemoryMB,		(float)GetTotalAllocatedSmallPoolMemory() / (1024.0f * 1024.0f), ECsvCustomStatOp::Set);
+		CSV_CUSTOM_STAT(MallocBinned, TotalAllocatedSmallPoolMemoryMB,   (float)AllocatedOSSmallPoolMemory.load(std::memory_order_relaxed) / (1024.0f * 1024.0f), ECsvCustomStatOp::Set);
+		CSV_CUSTOM_STAT(MallocBinned, RequestedLargeAllocsMemoryMB,		(float)AllocatedLargePoolMemory.load(std::memory_order_relaxed) / (1024.0f * 1024.0f), ECsvCustomStatOp::Set);
+		CSV_CUSTOM_STAT(MallocBinned, TotalAllocatedLargeAllocsMemoryMB, (float)AllocatedLargePoolMemoryWAlignment.load(std::memory_order_relaxed) / (1024.0f * 1024.0f), ECsvCustomStatOp::Set);
+
+		bFirstTime = false;
+#endif
+	}
+
 	void AllocateHashBuckets()
 	{
 		const uint64 MaxHashBuckets = PtrToPoolMapping.GetMaxHashBuckets();
 		const uint64 HashAllocSize = Align(MaxHashBuckets * sizeof(FPoolHashBucket), OsAllocationGranularity);
 		HashBuckets = (FPoolHashBucket*)AllocType::AllocateMetaDataMemory(HashAllocSize);
-#if UE_MBC_ALLOCATOR_STATS
-		HashMemory += HashAllocSize;
-#endif
+		UE_MBC_UPDATE_STATS(HashMemory += HashAllocSize);
 		verify(HashBuckets);
 
 		DefaultConstructItems<FPoolHashBucket>(HashBuckets, MaxHashBuckets);
@@ -926,8 +990,6 @@ private:
 		//NOALLOC_SCOPE_CYCLE_COUNTER(STAT_FMallocBinned_UnregisterThreadFreeBlockLists);
 		FScopeLock Lock(&GetFreeBlockListsRegistrationMutex());
 		GetRegisteredFreeBlockLists().Remove(FreeBlockLists);
-#if UE_MBC_ALLOCATOR_STATS
-		ConsolidatedMemory.fetch_add(FreeBlockLists->AllocatedMemory, std::memory_order_relaxed);
-#endif
+		UE_MBC_UPDATE_STATS(ConsolidatedMemory.fetch_add(FreeBlockLists->AllocatedMemory, std::memory_order_relaxed));
 	}
 };

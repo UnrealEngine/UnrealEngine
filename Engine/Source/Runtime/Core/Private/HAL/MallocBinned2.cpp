@@ -5,7 +5,6 @@
 #include "GenericPlatform/GenericPlatformProcess.h"
 #include "Stats/Stats.h"
 #include "HAL/IConsoleManager.h"
-#include "HAL/MemoryMisc.h"
 #include "HAL/PlatformMisc.h"
 #include "Misc/App.h"
 #include "Misc/CoreDelegates.h"
@@ -34,11 +33,6 @@ PRAGMA_DISABLE_UNSAFE_TYPECAST_WARNINGS
 namespace
 {
 #if UE_MB2_ALLOCATOR_STATS
-	std::atomic<int64> AllocatedOSSmallPoolMemory(0);
-
-	std::atomic<int64> AllocatedLargePoolMemory(0); // memory requests to the OS which don't fit in the small pool
-	std::atomic<int64> AllocatedLargePoolMemoryWAlignment(0); // when we allocate at OS level we need to align to a size
-
 	int64 Binned2HashMemory = 0;
 #endif
 
@@ -281,6 +275,8 @@ struct FMallocBinned2::Private
 				Free->PoolIndex = InPoolIndex;
 				NodePool->FirstFreeBlock = Free;
 
+				UE_MBC_UPDATE_STATS(--Table.TotalUsedBins);
+
 				// Free this pool.
 				check(NodePool->Taken >= 1);
 				if (--NodePool->Taken == 0)
@@ -294,7 +290,16 @@ struct FMallocBinned2::Private
 						FScopeLock InnerLock(&Allocator.ExternalAllocMutex);
 						Allocator.CachedOSPageAllocator.Free(BasePtrOfNode, GMB2PageSize);
 					}
+
 #if UE_MB2_ALLOCATOR_STATS
+					int NumBinsInBlock = GMB2PageSize / InBinSize;
+					if (NumBinsInBlock * InBinSize + sizeof(FFreeBlock) > GMB2PageSize)
+					{
+						NumBinsInBlock--;
+					}
+
+					Table.TotalAllocatedBins -= NumBinsInBlock;
+					Table.TotalAllocatedMem -= GMB2PageSize;
 					AllocatedOSSmallPoolMemory.fetch_sub((int64)GMB2PageSize, std::memory_order_relaxed);
 #endif
 				}
@@ -350,7 +355,7 @@ void FMallocBinned2::FPoolList::LinkToFront(FPoolInfo* Pool)
 	Pool->Link(Front);
 }
 
-FMallocBinned2::FPoolInfo& FMallocBinned2::FPoolList::PushNewPoolToFront(FMallocBinned2& Allocator, uint32 InBinSize, uint32 InPoolIndex)
+FMallocBinned2::FPoolInfo& FMallocBinned2::FPoolList::PushNewPoolToFront(FMallocBinned2& Allocator, FPoolTable& Table, uint32 InPoolIndex)
 {
 	LLM_PLATFORM_SCOPE(ELLMTag::FMalloc);
 
@@ -365,14 +370,16 @@ FMallocBinned2::FPoolInfo& FMallocBinned2::FPoolList::PushNewPoolToFront(FMalloc
 	}
 
 #if !UE_USE_VERYLARGEPAGEALLOCATOR || !UE_MB2_BOOKKEEPING_AT_THE_END_OF_LARGEBLOCK
-	FFreeBlock* Free = new (FreePtr) FFreeBlock(GMB2PageSize, InBinSize, InPoolIndex, Allocator.CurrentCanary);
+	FFreeBlock* Free = new (FreePtr) FFreeBlock(GMB2PageSize, Table.BinSize, InPoolIndex, Allocator.CurrentCanary);
 	check(IsAligned(Free, GMB2PageSize));
 #else
 	FFreeBlock* FreeBlockPtr = GetPoolHeaderFromPointer(FreePtr);
-	FFreeBlock* Free = new (FreeBlockPtr) FFreeBlock(GMB2PageSize, InBinSize, InPoolIndex, Allocator.CurrentCanary);
+	FFreeBlock* Free = new (FreeBlockPtr) FFreeBlock(GMB2PageSize, Table.BinSize, InPoolIndex, Allocator.CurrentCanary);
 #endif
 
 #if UE_MB2_ALLOCATOR_STATS
+	Table.TotalAllocatedBins += Free->NumFreeBins;
+	Table.TotalAllocatedMem += GMB2PageSize;
 	AllocatedOSSmallPoolMemory.fetch_add((int64)GMB2PageSize, std::memory_order_relaxed);
 #endif
 
@@ -572,11 +579,12 @@ void* FMallocBinned2::MallocExternalSmall(SIZE_T Size, uint32 Alignment)
 	}
 	else
 	{
-		Pool = &Table.ActivePools.PushNewPoolToFront(*this, Table.BinSize, PoolIndex);
+		Pool = &Table.ActivePools.PushNewPoolToFront(*this, Table, PoolIndex);
 	}
 
 	void* Result = Pool->AllocateBin();
 #if UE_MB2_ALLOCATOR_STATS
+	++Table.TotalUsedBins;
 	AllocatedSmallPoolMemory.fetch_add(Table.BinSize, std::memory_order_relaxed);
 #endif
 
@@ -592,6 +600,7 @@ void* FMallocBinned2::MallocExternalSmall(SIZE_T Size, uint32 Alignment)
 					break;
 				}
 				Result = Pool->AllocateBin();
+				UE_MBC_UPDATE_STATS(++Table.TotalUsedBins);
 			}
 		}
 	}
@@ -742,9 +751,7 @@ void* FMallocBinned2::ReallocExternal(void* Ptr, SIZE_T NewSize, uint32 Alignmen
 	checkf(Alignment <= GMB2PageSize, TEXT("Invalid Realloc alignment: '%u' is greater than the page size '%u'"), Alignment, GMB2PageSize);
 	checkf(IsSupportedSize(NewSize), TEXT("Invalid Realloc size: '%" SIZE_T_FMT "'"), NewSize);
 
-#if UE_MB2_ALLOCATOR_STATS
-	AllocatedLargePoolMemory.fetch_add((int64)NewSize - (int64)PoolOSRequestedBytes, std::memory_order_relaxed);
-#endif
+	UE_MBC_UPDATE_STATS(AllocatedLargePoolMemory.fetch_add((int64)NewSize - (int64)PoolOSRequestedBytes, std::memory_order_relaxed));
 
 	Pool->SetOSAllocationSizes(NewSize, PoolOsBytes);
 
@@ -778,9 +785,7 @@ void FMallocBinned2::FreeExternal(void* Ptr)
 			BundlesToRecycle = Lists->RecycleFullBundle(PoolIndex, Private::GGlobalRecycler);
 			const bool bPushed = Lists->Free(Ptr, PoolIndex, BinSize);
 			check(bPushed);
-#if UE_MB2_ALLOCATOR_STATS
-			Lists->AllocatedMemory -= BinSize;
-#endif
+			UE_MBC_UPDATE_STATS(Lists->AllocatedMemory -= BinSize);
 		}
 		else
 		{
@@ -901,29 +906,6 @@ void FMallocBinned2::CanaryFail(const FFreeBlock* Block) const
 #endif
 }
 
-void FMallocBinned2::GetAllocatorStats( FGenericMemoryStats& OutStats )
-{
-#if UE_MB2_ALLOCATOR_STATS
-	const int64  TotalAllocatedSmallPoolMemory           = GetTotalAllocatedSmallPoolMemory();
-	const int64  LocalAllocatedOSSmallPoolMemory         = AllocatedOSSmallPoolMemory.load(std::memory_order_relaxed);
-	const int64  LocalAllocatedLargePoolMemory           = AllocatedLargePoolMemory.load(std::memory_order_relaxed);
-	const int64  LocalAllocatedLargePoolMemoryWAlignment = AllocatedLargePoolMemoryWAlignment.load(std::memory_order_relaxed);
-
-	OutStats.Add(TEXT("AllocatedSmallPoolMemory"), TotalAllocatedSmallPoolMemory);
-	OutStats.Add(TEXT("AllocatedOSSmallPoolMemory"), LocalAllocatedOSSmallPoolMemory);
-	OutStats.Add(TEXT("AllocatedLargePoolMemory"), LocalAllocatedLargePoolMemory);
-	OutStats.Add(TEXT("AllocatedLargePoolMemoryWAlignment"), LocalAllocatedLargePoolMemoryWAlignment);
-
-	const uint64 TotalAllocated = TotalAllocatedSmallPoolMemory + LocalAllocatedLargePoolMemory;
-	const uint64 TotalOSAllocated = LocalAllocatedOSSmallPoolMemory + LocalAllocatedLargePoolMemoryWAlignment + CachedOSPageAllocator.GetCachedFreeTotal();
-
-	OutStats.Add(TEXT("TotalAllocated"), TotalAllocated);
-	OutStats.Add(TEXT("TotalOSAllocated"), TotalOSAllocated);
-#endif
-
-	FMalloc::GetAllocatorStats(OutStats);
-}
-
 void FMallocBinned2::DumpAllocatorStats(class FOutputDevice& Ar)
 {
 #if UE_MB2_ALLOCATOR_STATS
@@ -975,6 +957,7 @@ void FMallocBinned2::UpdateStats()
 	CSV_CUSTOM_STAT(FMemory, AllocatorCachedSlackMB, (int32)(CachedOSPageAllocator.GetCachedFreeTotal() / (1024 * 1024)), ECsvCustomStatOp::Set);
 	CSV_CUSTOM_STAT(FMemory, AllocatorImmediatelyFreeableCachedSlackMB, (int32)(CachedOSPageAllocator.GetCachedImmediatelyFreeable() / (1024 * 1024)), ECsvCustomStatOp::Set);
 
+	UpdateStatsCommon(*this);
 	CachedOSPageAllocator.UpdateStats();
 	FScopedVirtualMallocTimer::UpdateStats();
 }

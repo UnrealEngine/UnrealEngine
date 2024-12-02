@@ -15,7 +15,6 @@
 #include "Misc/Fork.h"
 #include "Templates/Atomic.h"
 
-struct FGenericMemoryStats;
 
 #define UE_MB2_MAX_CACHED_OS_FREES (64)
 #if PLATFORM_64BITS
@@ -81,6 +80,8 @@ class FMallocBinned2 : public TMallocBinnedCommon<FMallocBinned2, UE_MB2_SMALL_P
 	struct FFreeBlock;
 
 public:
+	struct FPoolTable;
+
 	struct FPoolInfo
 	{
 		enum class ECanary : uint16
@@ -187,7 +188,7 @@ private:
 
 		void LinkToFront(FPoolInfo* Pool);
 
-		FPoolInfo& PushNewPoolToFront(FMallocBinned2& Allocator, uint32 InBytes, uint32 InPoolIndex);
+		FPoolInfo& PushNewPoolToFront(FMallocBinned2& Allocator, FPoolTable& Table, uint32 InPoolIndex);
 
 		void ValidateActivePools() const;
 		void ValidateExhaustedPools() const;
@@ -196,12 +197,19 @@ private:
 		FPoolInfo* Front = nullptr;
 	};
 
+public:
 	/** Pool table. */
 	struct FPoolTable
 	{
 		FPoolList ActivePools;
 		FPoolList ExhaustedPools;
-		uint32    BinSize = 0;
+		uint32 BinSize = 0;
+
+#if UE_MB2_ALLOCATOR_STATS
+		uint32 TotalUsedBins = 0;			// Used to calculated load factor, i.e.: 
+		uint32 TotalAllocatedBins = 0;		// used bins divided by total bins number in all allocated blocks
+		uint32 TotalAllocatedMem = 0;
+#endif
 
 		FCriticalSection Mutex;
 
@@ -211,6 +219,7 @@ private:
 	// Pool tables for different pool sizes
 	FPoolTable SmallPoolTables[UE_MB2_SMALL_POOL_COUNT];
 
+private:
 #if BINNED2_FORK_SUPPORT
 	EBlockCanary CurrentCanary = EBlockCanary::PreFork; // The value of the canary for pages we have allocated this side of the fork 
 	EBlockCanary OldCanary = EBlockCanary::PreFork;		// If we have forked, the value canary of old pages we should avoid touching 
@@ -417,9 +426,7 @@ public:
 						{
 							const bool bDidPush = Lists->Free(Ptr, PoolIndex, BinSize);
 							checkSlow(bDidPush);
-#if UE_MB2_ALLOCATOR_STATS
-							Lists->AllocatedMemory -= BinSize;
-#endif
+							UE_MBC_UPDATE_STATS(Lists->AllocatedMemory -= BinSize);
 						}
 
 						return Result;
@@ -469,9 +476,7 @@ public:
 				// If canary is invalid we will assert in FreeExternal. Otherwise it's the pre-fork canary and we will turn this free into a no-op.
 				if (BasePtr->CanaryAndForkState == CurrentCanary && Lists->Free(Ptr, BasePtr->PoolIndex, BinSize))
 				{
-#if UE_MB2_ALLOCATOR_STATS
-					Lists->AllocatedMemory -= BinSize;
-#endif
+					UE_MBC_UPDATE_STATS(Lists->AllocatedMemory -= BinSize);
 					return;
 				}
 			}
@@ -541,7 +546,6 @@ public:
 		}
 	}
 
-	CORE_API virtual void GetAllocatorStats( FGenericMemoryStats& out_Stats ) override;
 	/** Dumps current allocator stats to the log. */
 	CORE_API virtual void DumpAllocatorStats(class FOutputDevice& Ar) override;
 	

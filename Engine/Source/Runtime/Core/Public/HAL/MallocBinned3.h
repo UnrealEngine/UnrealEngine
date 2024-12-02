@@ -17,7 +17,6 @@
 #include "Templates/AlignmentTemplates.h"
 #include "Templates/Atomic.h"
 
-struct FGenericMemoryStats;
 
 #define UE_MB3_USE_CACHED_PAGE_ALLOCATOR_FOR_LARGE_ALLOCS (0)
 
@@ -123,7 +122,6 @@ public:
 		uint32 CommitSize;						// Number of bytes committed by the OS
 	};
 
-private:
 	// Forward declarations
 	struct FPoolInfoSmall;
 	struct FPoolTable;
@@ -133,24 +131,30 @@ private:
 	struct FPoolTable
 	{
 		uint32 BinSize;						// Bin size, i.e. 16, 32, 64 etc bytes. Pretty redundant and can be computed
-		//uint32 BlockSize;					// Size of a block. A block contains N bins in a way to minimize tail memory waste
-		uint32 NumMemoryPagesPerBlock;		// Num memory pages needed to allocate one block. 
+		uint32 BlockSize;					// Size of a block. A block contains N bins in a way to minimize tail memory waste
+		uint32 NumMemoryPagesPerBlock;		// Num memory pages needed to allocate one block.
+		uint32 NumEverUsedBlocks = 0;
 
 		FBitTree BlocksAllocatedBits;		// A bit per per block, one indicates a committed block
 		FBitTree BlocksExhaustedBits;		// One here means that the block is completely full
 
-		uint32 NumEverUsedBlocks;
 		FPoolInfoSmall** PoolInfos;			// Book keeping info about every allocated area for this bin's pool
 
-		uint64 UnusedAreaOffsetLow;			// High watermark for allocated vm memory for this pool
+		uint64 UnusedAreaOffsetLow = 0;		// High watermark for allocated vm memory for this pool
+
+#if UE_MB3_ALLOCATOR_STATS
+		uint32 TotalUsedBins = 0;			// Used to calculated load factor, i.e.: 
+		uint32 TotalAllocatedBins = 0;		// used bins divided by total bins number in all allocated blocks
+		uint32 TotalAllocatedMem = 0;
+#endif
 
 		FCriticalSection Mutex;
 
 #if UE_M3_ALLOCATOR_PER_BIN_STATS
 		// these are "head end" stats, above the TLS cache
-		std::atomic<int64> TotalRequestedAllocSize;
-		std::atomic<int64> TotalAllocCount;
-		std::atomic<int64> TotalFreeCount;
+		std::atomic<int64> TotalRequestedAllocSize = 0;
+		std::atomic<int64> TotalAllocCount = 0;
+		std::atomic<int64> TotalFreeCount = 0;
 
 		FORCEINLINE void HeadEndAlloc(SIZE_T Size)
 		{
@@ -175,6 +179,7 @@ private:
 	// Pool tables for different pool sizes
 	FPoolTable SmallPoolTables[UE_MB3_SMALL_POOL_COUNT];
 
+private:
 	uint32 SmallPoolInfosPerPlatformPage;
 
 #if !BINNED3_USE_SEPARATE_VM_PER_POOL
@@ -437,15 +442,17 @@ public:
 	CORE_API virtual bool ValidateHeap() override;
 	CORE_API virtual void Trim(bool bTrimThreadCaches) override;
 	CORE_API virtual const TCHAR* GetDescriptiveName() override;
+	/** Dumps current allocator stats to the log. */
+	CORE_API virtual void DumpAllocatorStats(class FOutputDevice& Ar) override;
+	CORE_API virtual void UpdateStats() override
+	{
+		UpdateStatsCommon(*this);
+	}
 	// End FMalloc interface.
 
 	CORE_API void* MallocExternal(SIZE_T Size, uint32 Alignment);
 	CORE_API void* ReallocExternal(void* Ptr, SIZE_T NewSize, uint32 Alignment);
 	CORE_API void FreeExternal(void *Ptr, uint64 PoolIndex);
-
-	CORE_API virtual void GetAllocatorStats( FGenericMemoryStats& out_Stats ) override;
-	/** Dumps current allocator stats to the log. */
-	CORE_API virtual void DumpAllocatorStats(class FOutputDevice& Ar) override;
 	
 	// +1 enables PoolIndexToBinSize(~0u / -1) dummy access that helps avoid PoolIndex == 0 branching in Realloc(),
 	// see ((!PoolIndex) | (NewSize > PoolIndexToBinSize(static_cast<uint32>(PoolIndex - 1)))

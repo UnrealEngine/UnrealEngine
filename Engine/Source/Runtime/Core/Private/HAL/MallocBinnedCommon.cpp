@@ -5,11 +5,15 @@
 #include "Containers/ArrayView.h"
 #include "Misc/AssertionMacros.h"
 #include "Math/NumericLimits.h"
+#include "HAL/MemoryMisc.h"
 #include "HAL/IConsoleManager.h"
 #include "Templates/AlignmentTemplates.h"
 #include "Templates/UnrealTemplate.h"
+#include "ProfilingDebugging/CsvProfiler.h"
 
 PRAGMA_DISABLE_UNSAFE_TYPECAST_WARNINGS
+
+CSV_DEFINE_CATEGORY(MallocBinned, false);
 
 // Bin sizes are based around getting the maximum amount of allocations per block, with as little alignment waste as possible.
 // Bin sizes should be close to even divisors of the system page size, and well distributed.
@@ -532,7 +536,7 @@ int32 GMallocBinnedFlushRegisteredThreadCachesOnOneThread = 1;
 static FAutoConsoleVariableRef GMallocBinnedFlushRegisteredThreadCachesOnOneThreadCVar(
 	TEXT("MallocBinned.FlushRegisteredThreadCachesOnOneThread"),
 	GMallocBinnedFlushRegisteredThreadCachesOnOneThread,
-	TEXT("Wether or not to attempt to flush registered thread caches on one thread (enabled by default)."));
+	TEXT("Whether or not to attempt to flush registered thread caches on one thread (enabled by default)."));
 
 #if UE_MBC_ALLOW_RUNTIME_TWEAKING
 
@@ -578,10 +582,42 @@ uint32 FMallocBinnedCommonBase::BinnedTlsSlot = FPlatformTLS::InvalidTlsSlot;
 	std::atomic<int64> FMallocBinnedCommonBase::TLSMemory(0);
 	std::atomic<int64> FMallocBinnedCommonBase::ConsolidatedMemory(0);
 
-	std::atomic<int64> FMallocBinnedCommonBase::AllocatedSmallPoolMemory(0); // memory that's requested to be allocated by the game
+	std::atomic<int64> FMallocBinnedCommonBase::AllocatedSmallPoolMemory(0);
+	std::atomic<int64> FMallocBinnedCommonBase::AllocatedOSSmallPoolMemory(0);
+
+	std::atomic<int64> FMallocBinnedCommonBase::AllocatedLargePoolMemory(0);
+	std::atomic<int64> FMallocBinnedCommonBase::AllocatedLargePoolMemoryWAlignment(0);
 
 	int64 FMallocBinnedCommonBase::PoolInfoMemory = 0;
 	int64 FMallocBinnedCommonBase::HashMemory = 0;
+
+	int32 GMallocBinnedEnableCSVStats = 0;
+	static FAutoConsoleVariableRef GMallocBinnedEnableCSVStatsCVar(
+		TEXT("MallocBinned.EnableCSVStats"),
+		GMallocBinnedEnableCSVStats,
+		TEXT("Whether or not to enable extended CSV stats with fragmentation stats (disabled by default)."));
 #endif
+
+void FMallocBinnedCommonBase::GetAllocatorStatsInternal(FGenericMemoryStats& OutStats, int64 TotalAllocatedSmallPoolMemory)
+{
+#if UE_MBC_ALLOCATOR_STATS
+	const int64 LocalAllocatedOSSmallPoolMemory = AllocatedOSSmallPoolMemory.load(std::memory_order_relaxed);
+	const int64 LocalAllocatedLargePoolMemory = AllocatedLargePoolMemory.load(std::memory_order_relaxed);
+	const int64 LocalAllocatedLargePoolMemoryWAlignment = AllocatedLargePoolMemoryWAlignment.load(std::memory_order_relaxed);
+
+	OutStats.Add(TEXT("AllocatedSmallPoolMemory"), TotalAllocatedSmallPoolMemory);
+	OutStats.Add(TEXT("AllocatedOSSmallPoolMemory"), LocalAllocatedOSSmallPoolMemory);
+	OutStats.Add(TEXT("AllocatedLargePoolMemory"), LocalAllocatedLargePoolMemory);
+	OutStats.Add(TEXT("AllocatedLargePoolMemoryWAlignment"), LocalAllocatedLargePoolMemoryWAlignment);
+
+	const uint64 TotalAllocated = TotalAllocatedSmallPoolMemory + LocalAllocatedLargePoolMemory;
+	const uint64 TotalOSAllocated = LocalAllocatedOSSmallPoolMemory + LocalAllocatedLargePoolMemoryWAlignment + GetTotalFreeCachedMemorySize();
+
+	OutStats.Add(TEXT("TotalAllocated"), TotalAllocated);
+	OutStats.Add(TEXT("TotalOSAllocated"), TotalOSAllocated);
+#endif
+
+	FMalloc::GetAllocatorStats(OutStats);
+}
 
 PRAGMA_RESTORE_UNSAFE_TYPECAST_WARNINGS
