@@ -1585,7 +1585,8 @@ void FDeferredShadingSceneRenderer::RenderMegaLights(FRDGBuilder& GraphBuilder, 
 
 			for (const int32 TileType : ShadingTileTypes)
 			{
-				if (!View.bLightGridHasTexturedLights && IsTexturedLightTileType((MegaLights::ETileType)TileType))
+
+				if (!View.bLightGridHasRectLights && IsRectLightTileType((MegaLights::ETileType)TileType))
 				{
 					continue;
 				}
