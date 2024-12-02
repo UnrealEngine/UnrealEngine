@@ -269,6 +269,10 @@ void SCollectionView::Construct( const FArguments& InArgs )
 	UpdateCollectionItems();
 }
 
+bool SCollectionView::IsEmpty() const
+{
+	return AvailableCollections.IsEmpty();
+}
 
 void SCollectionView::HandleCollectionCreated( const FCollectionNameType& Collection )
 {
@@ -951,6 +955,31 @@ void SCollectionView::MakeAddCollectionMenu(TSharedRef<SWidget> MenuParent)
 		FSlateApplication::Get().GetCursorPos(),
 		FPopupTransitionEffect( FPopupTransitionEffect::TopMenu )
 		);
+}
+
+FVector2D SCollectionView::GetScrollDistance()
+{
+	if (!CollectionTreePtr.IsValid())
+	{
+		return FVector2D::ZeroVector;
+	}
+
+	return CollectionTreePtr->GetScrollDistance();
+}
+
+FVector2D SCollectionView::GetScrollDistanceRemaining()
+{
+	if (!CollectionTreePtr.IsValid())
+	{
+		return FVector2D::ZeroVector;
+	}
+
+	return CollectionTreePtr->GetScrollDistanceRemaining();
+}
+
+TSharedRef<SWidget> SCollectionView::GetScrollWidget()
+{
+	return SharedThis(this);
 }
 
 void SCollectionView::CreateCollectionItem( ECollectionShareType::Type CollectionType, ECollectionStorageMode::Type StorageMode, const FCreateCollectionPayload& InCreationPayload )

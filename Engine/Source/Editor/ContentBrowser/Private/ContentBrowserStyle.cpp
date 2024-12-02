@@ -74,6 +74,21 @@ namespace UE::ContentBrowser::Private
 
 		Set("ContentBrowser.DefaultFolderColor", FStyleColors::AccentFolder);
 
+		if (Editor::ContentBrowser::IsNewStyleEnabled())
+		{
+			Set("ContentBrowser.AssetTreeHeaderBrush", new FSlateColorBrush(FStyleColors::Header));
+			Set("ContentBrowser.AssetTreeBodyBrush", new FSlateColorBrush(FStyleColors::Header));
+		}
+		else
+		{
+			Set("ContentBrowser.AssetTreeHeaderBrush", new FSlateColorBrush(FStyleColors::Header));
+			Set("ContentBrowser.AssetTreeBodyBrush", new FSlateColorBrush(FStyleColors::Recessed));
+		}
+
+		FExpandableAreaStyle AssetTreeExpandableAreaStyle = FStarshipCoreStyle::GetCoreStyle().GetWidgetStyle<FExpandableAreaStyle>("ExpandableArea");
+
+		Set("ContentBrowser.AssetTreeExpandableArea", AssetTreeExpandableAreaStyle);
+
 		// Asset list view
 		Set("ContentBrowser.AssetListViewNameFont", DEFAULT_FONT("Regular", 12));
 		Set("ContentBrowser.AssetListViewNameFontDirty", DEFAULT_FONT("Bold", 12));
@@ -308,12 +323,20 @@ namespace UE::ContentBrowser::Private
 		Set("ContentBrowser.SaveAllCurrentFolder", new IMAGE_BRUSH_SVG("Starship/Common/SaveCurrent", CoreStyleConstants::Icon16x16));
 		Set("ContentBrowser.ResaveAllCurrentFolder", new IMAGE_BRUSH_SVG("Starship/Common/SaveCurrent", CoreStyleConstants::Icon16x16));
 
+		const FSplitterStyle ContentBrowserSplitterStyle =
+			FSplitterStyle()
+			.SetHandleNormalBrush(FSlateColorBrush(FStyleColors::Transparent))
+			.SetHandleHighlightBrush(FSlateColorBrush(FStyleColors::Transparent));
+
+		Set("ContentBrowser.Splitter", ContentBrowserSplitterStyle);
+
 		FToolBarStyle ContentBrowserToolBarStyle = FStarshipCoreStyle::GetCoreStyle().GetWidgetStyle<FToolBarStyle>("SlimToolBar");
 
 		ContentBrowserToolBarStyle.SetSeparatorBrush(FSlateNoResource());
 		ContentBrowserToolBarStyle.SetSeparatorPadding(FMargin(4.0f, 0.0f));
 		if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
 		{
+			ContentBrowserToolBarStyle.SetAllowWrapButton(false); // Never show the wrap button, just clip
 			ContentBrowserToolBarStyle.SetIconSize(FVector2D(16.0f, 16.0f));
 			ContentBrowserToolBarStyle.SetBackgroundPadding(FMargin(4.0f, 2.0f, 4.0f, 2.0f));
 		}

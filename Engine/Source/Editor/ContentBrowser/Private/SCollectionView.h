@@ -50,7 +50,9 @@ struct FSlateBrush;
 /**
  * The list view of collections.
  */
-class SCollectionView : public SCompoundWidget
+class SCollectionView
+	: public SCompoundWidget
+	, public IScrollableWidget
 {
 	friend class FCollectionContextMenu;
 public:
@@ -92,6 +94,9 @@ public:
 	/** Constructs this widget with InArgs */
 	void Construct( const FArguments& InArgs );
 
+	/** Returns true if there are no collections being presented in this widget. */
+	virtual bool IsEmpty() const;
+
 	/** Selects the specified collections */
 	void SetSelectedCollections(const TArray<FCollectionNameType>& CollectionsToSelect, const bool bEnsureVisible = true);
 
@@ -129,6 +134,12 @@ public:
 	/** Creates the menu for the add collection button */
 	FReply OnAddCollectionClicked();
 	void MakeAddCollectionMenu(TSharedRef<SWidget> MenuParent);
+
+	//~ Begin IScrollableWidget
+	virtual FVector2D GetScrollDistance() override;
+	virtual FVector2D GetScrollDistanceRemaining() override;
+	virtual TSharedRef<SWidget> GetScrollWidget() override;
+	//~ End IScrollableWidget
 
 private:
 

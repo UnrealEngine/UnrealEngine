@@ -29,6 +29,13 @@
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/ParentWidgetSwitcher.h"
 
+namespace UE::Editor::ContentBrowser::Private
+{
+	class SContentBrowserSourceTree;
+	class FContentBrowserSourceTreeEntry;
+	class SContentBrowserSourceTreeArea;
+}
+
 class FContentBrowserItemDataTemporaryContext;
 class FContentBrowserItemDataUpdate;
 class FExtender;
@@ -689,6 +696,8 @@ private:
 	/** The sources search for collections*/
 	TSharedPtr<FSourcesSearch> CollectionSearch;
 
+	TSharedPtr<UE::Editor::ContentBrowser::Private::SContentBrowserSourceTree> SourceTreePtr;
+
 	/** The asset tree widget */
 	TSharedPtr<SPathView> PathViewPtr;
 
@@ -726,22 +735,13 @@ private:
 	TSharedPtr<SComboButton> PathPickerButton;
 
 	/** Favorites area widget */
-	TSharedPtr<SExpandableArea> FavoritesArea;
-
-	/** Toggle button for showing/hiding favorites search area */
-	TSharedPtr<SSearchToggleButton> FavoritesSearchToggleButton;
+	TSharedPtr<UE::Editor::ContentBrowser::Private::SContentBrowserSourceTreeArea> FavoritesArea;
 
 	/** Path area widget */
-	TSharedPtr<SExpandableArea> PathArea;
-
-	/** Toggle button for showing/hiding path search area */
-	TSharedPtr<SSearchToggleButton> PathSearchToggleButton;
+	TSharedPtr<UE::Editor::ContentBrowser::Private::SContentBrowserSourceTreeArea> PathArea;
 
 	/** Collection area widget */
-	TSharedPtr<SExpandableArea> CollectionArea;
-
-	/** Toggle button for showing/hiding collection search area */
-	TSharedPtr<SSearchToggleButton> CollectionSearchToggleButton;
+	TSharedPtr<UE::Editor::ContentBrowser::Private::SContentBrowserSourceTreeArea> CollectionArea;
 
 	/** Index of the active sources widget */
 	int32 ActiveSourcesWidgetIndex = 0;

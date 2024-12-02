@@ -1223,6 +1223,11 @@ FReply SPathView::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyE
 	return FReply::Unhandled();
 }
 
+bool SPathView::IsEmpty() const
+{
+	return TreeViewPtr->GetRootItems().IsEmpty();
+}
+
 void SPathView::PopulatePathViewFiltersMenu(UToolMenu* Menu)
 {
 	{
@@ -1647,6 +1652,31 @@ EContentBrowserItemAttributeFilter SPathView::GetContentBrowserItemAttributeFilt
 			| (bDisplayPluginContent || bForceShowPluginContent ? EContentBrowserItemAttributeFilter::IncludePlugins : EContentBrowserItemAttributeFilter::IncludeNone)
 			| (bDisplayDevelopersContent && bCanShowDevelopersFolder ? EContentBrowserItemAttributeFilter::IncludeDeveloper : EContentBrowserItemAttributeFilter::IncludeNone)
 			| (bDisplayL10NContent ? EContentBrowserItemAttributeFilter::IncludeLocalized : EContentBrowserItemAttributeFilter::IncludeNone);
+}
+
+FVector2D SPathView::GetScrollDistance()
+{
+	if (!TreeViewPtr.IsValid())
+	{
+		return FVector2D::ZeroVector;
+	}
+
+	return TreeViewPtr->GetScrollDistance();
+}
+
+FVector2D SPathView::GetScrollDistanceRemaining()
+{
+	if (!TreeViewPtr.IsValid())
+	{
+		return FVector2D::ZeroVector;
+	}
+
+	return TreeViewPtr->GetScrollDistanceRemaining();
+}
+
+TSharedRef<SWidget> SPathView::GetScrollWidget()
+{
+	return SharedThis(this);
 }
 
 bool SPathView::InternalPathPassesBlockLists(const FStringView InInternalPath, const int32 InAlreadyCheckedDepth) const

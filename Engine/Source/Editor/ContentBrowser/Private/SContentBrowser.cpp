@@ -153,6 +153,7 @@
 #include "Widgets/Navigation/SBreadcrumbTrail.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Widgets/SBoxPanel.h"
+#include "Widgets/SContentBrowserSourceTree.h"
 #include "Widgets/SNullWidget.h"
 #include "Widgets/SWidget.h"
 #include "Widgets/Text/STextBlock.h"
@@ -170,6 +171,8 @@ namespace ContentBrowserSourcesWidgetSwitcherIndex
 	static constexpr int32 PathView = 0;
 	static constexpr int32 CollectionsView = 1;
 }
+
+using namespace UE::Editor::ContentBrowser::Private;
 
 namespace ContentBrowser
 {
@@ -532,8 +535,31 @@ void SContentBrowser::Construct( const FArguments& InArgs, const FName& InInstan
 	{
 		constexpr float ToolBarVerticalPadding = 4.0f; // ToolBar total height should be 36.0f
 		constexpr float PanelInsetPadding = 2.0f;
+		constexpr float SourceTreeSectionPadding = 2.0f;
 
 		const TSharedRef<SWidget> AssetView = CreateAssetView(Config);
+
+		CreateFavoritesView(Config);
+		CreatePathView(Config);
+		CreateDockedCollectionsView(Config);
+
+		{
+			SAssignNew(SourceTreePtr, SContentBrowserSourceTree)
+
+			+ SContentBrowserSourceTree::Slot()
+			.AreaWidget(FavoritesArea)
+			.Size(0.2f)
+			.Visibility(this, &SContentBrowser::GetFavoriteFolderVisibility)
+
+			+ SContentBrowserSourceTree::Slot()
+			.AreaWidget(PathArea)
+			.Size(0.8f)
+
+			+ SContentBrowserSourceTree::Slot()
+			.AreaWidget(CollectionArea)
+			.Size(0.4f)
+			.Visibility(this, &SContentBrowser::GetDockedCollectionsVisibility);
+		}
 
 		NavigationToolBarWidget = CreateNavigationToolBar(Config);
 
@@ -561,18 +587,18 @@ void SContentBrowser::Construct( const FArguments& InArgs, const FName& InInstan
 				// Tree + Assets + Navigation Bar
 				+ SHorizontalBox::Slot()
 				.FillWidth(1.0f)
-				.Padding(FMargin(PanelInsetPadding, 0.0f, 0.0f, 0.0f))
+				.Padding(FMargin(0.0f))
 				[
 					SNew(SVerticalBox)
 
 					// Assets/tree
 					+ SVerticalBox::Slot()
 					.FillHeight(1.0f)
-					.Padding(FMargin(0.0f, 0.0f, 0.0f, PanelInsetPadding))
+					.Padding(FMargin(0.0f))
 					[
 						// The tree/assets splitter
 						SAssignNew(PathAssetSplitterPtr, SSplitter)
-						.PhysicalSplitterHandleSize(2.0f)
+						.PhysicalSplitterHandleSize(PanelInsetPadding)
 
 						// Sources View
 						+ SSplitter::Slot()
@@ -586,8 +612,8 @@ void SContentBrowser::Construct( const FArguments& InArgs, const FName& InInstan
 							.WidthOverride(this, &SContentBrowser::GetPathViewBoxWidthOverride)
 							[
 								SNew(SBorder)
-								.Padding(FMargin(0))
-								.BorderImage(FAppStyle::GetBrush("Brushes.Recessed"))
+								.Padding(SourceTreeSectionPadding)
+								.BorderImage(FAppStyle::GetBrush("Brushes.Panel"))
 								[
 									// Note: If adding more widgets here, fix ContentBrowserSourcesWidgetSwitcherIndex and the code that uses it!
 									SAssignNew(SourcesWidgetSwitcher, SWidgetSwitcher)
@@ -595,50 +621,15 @@ void SContentBrowser::Construct( const FArguments& InArgs, const FName& InInstan
 									// Paths View
 									+ SWidgetSwitcher::Slot()
 									[
-										SAssignNew(PathFavoriteSplitterPtr, SSplitter)
-										.Clipping(EWidgetClipping::ClipToBounds)
-										.PhysicalSplitterHandleSize(2.0f)
-										.HitDetectionSplitterHandleSize(8.0f)
-										.Orientation(EOrientation::Orient_Vertical)
-										.MinimumSlotHeight(26.0f)
-										.Visibility(this, &SContentBrowser::GetSourcesViewVisibility)
-										+ SSplitter::Slot()
-										.SizeRule(TAttribute<SSplitter::ESizeRule>(this, &SContentBrowser::GetFavoritesAreaSizeRule))
-										.MinSize(TAttribute<float>(this, &SContentBrowser::GetFavoritesAreaMinSize))
-										.Value(0.2f)
+										// Panel background, seen between items
+										SNew(SBorder)
+										.BorderImage(FAppStyle::GetBrush("WhiteBrush"))
+										.BorderBackgroundColor(FStyleColors::Panel)
+										.HAlign(HAlign_Fill)
+										.VAlign(VAlign_Fill)
+										.Padding(0.0f)
 										[
-											SNew(SBorder)
-											.BorderImage(FAppStyle::Get().GetBrush("Brushes.Header"))
-											.Padding(0.0f, 2.0f, 0.0f, 0.0f)
-											[
-												CreateFavoritesView(Config)
-											]
-										]
-
-										+ SSplitter::Slot()
-										.SizeRule(TAttribute<SSplitter::ESizeRule>(this, &SContentBrowser::GetPathAreaSizeRule))
-										.MinSize(29.0f)
-										.Value(0.8f)
-										[
-											SNew(SBorder)
-											.BorderImage(FAppStyle::Get().GetBrush("Brushes.Header"))
-											.Padding(0.0f, 2.0f, 0.0f, 0.0f)
-											[
-												CreatePathView(Config)
-											]
-										]
-
-										+ SSplitter::Slot()
-										.SizeRule(TAttribute<SSplitter::ESizeRule>(this, &SContentBrowser::GetCollectionsAreaSizeRule))
-										.MinSize(TAttribute<float>(this, &SContentBrowser::GetCollectionsAreaMinSize))
-										.Value(0.4f)
-										[
-											SNew(SBorder)
-											.BorderImage(FAppStyle::Get().GetBrush("Brushes.Header"))
-											.Padding(0.0f, 2.0f, 0.0f, 0.0f)
-											[
-												CreateDockedCollectionsView(Config)
-											]
+											SourceTreePtr.ToSharedRef()
 										]
 									]
 
@@ -1565,11 +1556,6 @@ TSharedRef<SWidget> SContentBrowser::CreateAssetView(const FContentBrowserConfig
 
 void SContentBrowser::SetFavoritesExpanded(bool bExpanded)
 {
-	if (!bExpanded)
-	{
-		FavoritesSearchToggleButton->SetExpanded(false); 
-	}
-
 	if (FContentBrowserInstanceConfig* EditorConfig = GetMutableInstanceConfig())
 	{
 		EditorConfig->bFavoritesExpanded = bExpanded;
@@ -1579,79 +1565,39 @@ void SContentBrowser::SetFavoritesExpanded(bool bExpanded)
 
 TSharedRef<SWidget> SContentBrowser::CreateFavoritesView(const FContentBrowserConfig* Config)
 {
-	// clang-format off
-	TSharedRef<SExpandableArea> FavoritesViewWidget = 
-		SAssignNew(FavoritesArea, SExpandableArea)
-		.BorderImage(FAppStyle::Get().GetBrush("Brushes.Header"))
-		.BodyBorderImage(FAppStyle::Get().GetBrush("Brushes.Recessed"))
-		.HeaderPadding(FMargin(4.0f, 0.0f))
-		.Visibility(this, &SContentBrowser::GetFavoriteFolderVisibility)
-		.Padding(0.f)
-		.AllowAnimatedTransition(false)
-		.OnAreaExpansionChanged(this, &SContentBrowser::SetFavoritesExpanded)
-		.HeaderContent()
-		[
-			SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot()
-			.VAlign(VAlign_Center)
-			[
-				SNew(STextBlock)
-				.Text(LOCTEXT("Favorites", "Favorites"))
-				.TextStyle(FAppStyle::Get(), "ButtonText")
-				.Font(FAppStyle::Get().GetFontStyle("NormalFontBold"))
-			]
-			+SHorizontalBox::Slot()
-			.VAlign(VAlign_Center)
-			.HAlign(HAlign_Right)
-			.AutoWidth()
-			.Padding(4.0f, 0.0f)
-			[
-				SAssignNew(FavoritesSearchToggleButton, SSearchToggleButton, FavoritesSearch->GetWidget())
-				.OnSearchBoxShown_Lambda([this]() { FavoritesArea->SetExpanded(true); })
-			]
-		]
-		.BodyContent()
-		[
-			SNew(SVerticalBox)
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			[
-				// Should blend in visually with the header but technically acts like part of the body
-				SNew(SBorder)
-				.BorderImage(FAppStyle::Get().GetBrush("Brushes.Header"))
-				.Padding(FMargin(4.0f, 2.0f))
-				[
-					FavoritesSearch->GetWidget()
-				]
-			]
-			+ SVerticalBox::Slot()
-			[
-				SAssignNew(FavoritePathViewPtr, SFavoritePathView)
-				.OnItemSelectionChanged(this, &SContentBrowser::OnItemSelectionChanged, EContentBrowserViewContext::FavoriteView)
-				.OnGetItemContextMenu(this, &SContentBrowser::GetItemContextMenu, EContentBrowserViewContext::FavoriteView)
-				.FocusSearchBoxWhenOpened(false)
-				.ShowTreeTitle(false)
-				.ShowSeparator(false)
-				.AllowClassesFolder(true)
-				.CanShowDevelopersFolder(true)
-				.OwningContentBrowserName(InstanceName)
-				.AddMetaData<FTagMetaData>(FTagMetaData(TEXT("ContentBrowserFavorites")))
-				.ExternalSearch(FavoritesSearch)
-			]
-		];
-	// clang-format on
-	
+	SAssignNew(FavoritePathViewPtr, SFavoritePathView)
+		.OnItemSelectionChanged(this, &SContentBrowser::OnItemSelectionChanged, EContentBrowserViewContext::FavoriteView)
+		.OnGetItemContextMenu(this, &SContentBrowser::GetItemContextMenu, EContentBrowserViewContext::FavoriteView)
+		.FocusSearchBoxWhenOpened(false)
+		.ShowTreeTitle(false)
+		.ShowSeparator(false)
+		.AllowClassesFolder(true)
+		.CanShowDevelopersFolder(true)
+		.OwningContentBrowserName(InstanceName)
+		.AddMetaData<FTagMetaData>(FTagMetaData(TEXT("ContentBrowserFavorites")))
+		.ExternalSearch(FavoritesSearch);
+
+	TSharedRef<UE::Editor::ContentBrowser::Private::SContentBrowserSourceTreeArea> ViewWidget =
+		SAssignNew(
+			FavoritesArea,
+			UE::Editor::ContentBrowser::Private::SContentBrowserSourceTreeArea,
+			"Favorites",
+			FavoritesSearch,
+			FavoritePathViewPtr.ToSharedRef())
+			.Label(LOCTEXT("Favorites", "Favorites"))
+			.OnExpansionChanged(this, &SContentBrowser::SetFavoritesExpanded)
+			.IsEmpty_Lambda([PathView = FavoritePathViewPtr]
+			{
+				return PathView->IsEmpty();
+			})
+			.EmptyBodyLabel(LOCTEXT("FavoritesEmpty", "Right click a folder to add it to your favorites."));
+
 	FavoritePathViewPtr->SetOnFolderFavoriteAdd(SFavoritePathView::FOnFolderFavoriteAdd::CreateSP(this, &SContentBrowser::AddFolderFavorite));
-	return FavoritesViewWidget; 
+	return ViewWidget;
 }
 
 void SContentBrowser::SetPathViewExpanded(bool bExpanded)
 {
-	if (!bExpanded)
-	{
-		PathSearchToggleButton->SetExpanded(false);
-	}
-
 	if (FContentBrowserInstanceConfig* EditorConfig = GetMutableInstanceConfig())
 	{
 		EditorConfig->PathView.bExpanded = bExpanded;
@@ -1661,96 +1607,46 @@ void SContentBrowser::SetPathViewExpanded(bool bExpanded)
 
 TSharedRef<SWidget> SContentBrowser::CreatePathView(const FContentBrowserConfig* Config)
 {
-	// clang-format off
-	return
-		SAssignNew(PathArea, SExpandableArea)
-		.BorderImage(FAppStyle::Get().GetBrush("Brushes.Header"))
-		.BodyBorderImage(FAppStyle::Get().GetBrush("Brushes.Recessed"))
-		.HeaderPadding(FMargin(4.0f, 0.0f))
-		.Padding(0.f)
-		.AllowAnimatedTransition(false)
-		.OnAreaExpansionChanged(this, &SContentBrowser::SetPathViewExpanded)
-		.HeaderContent()
-		[
-			SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot()
-			.VAlign(VAlign_Center)
-			[
-				SNew(STextBlock)
-				.Text(FText::FromString(FApp::GetProjectName()))
-				.TextStyle(FAppStyle::Get(), "ButtonText")
-				.Font(FAppStyle::Get().GetFontStyle("NormalFontBold"))
-			]
-			+SHorizontalBox::Slot()
-			.VAlign(VAlign_Center)
-			.HAlign(HAlign_Right)
-			.AutoWidth()
-			.Padding(4.0f, 0.0f)
-			[
-				SAssignNew(PathSearchToggleButton, SSearchToggleButton, SourcesSearch->GetWidget())
-				.OnSearchBoxShown_Lambda([this]() { PathArea->SetExpanded(true); })
-			]
-		]
-		.BodyContent()
-		[
-			SNew(SVerticalBox)
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			[
-				// Should blend in visually with the header but technically acts like part of the body
-				SNew(SBorder)
-				.BorderImage(FAppStyle::Get().GetBrush("Brushes.Header"))
-				.Padding(FMargin(4.0f, 2.0f))
-				[
-					SourcesSearch->GetWidget()
-				]
-			]
-			+ SVerticalBox::Slot()
-			[
-				SNew(SBorder)
-				.BorderImage(FAppStyle::Get().GetBrush("Brushes.Recessed"))
-				[
-					SAssignNew(PathViewPtr, SPathView)
-					.OnItemSelectionChanged(this, &SContentBrowser::OnItemSelectionChanged, EContentBrowserViewContext::PathView)
-					.OnGetItemContextMenu(this, &SContentBrowser::GetItemContextMenu, EContentBrowserViewContext::PathView)
-					.FocusSearchBoxWhenOpened(false)
-					.ShowTreeTitle(false)
-					.ShowSeparator(false)
-				   	.ShowRedirectors_Lambda([this]() { return ContentBrowserUtils::ShouldShowRedirectors(FilterListPtr); })
-					.AddMetaData<FTagMetaData>(FTagMetaData(TEXT("ContentBrowserSources")))
-					.ExternalSearch(SourcesSearch)
-					.PluginPathFilters(PluginPathFilters)
-					.OwningContentBrowserName(InstanceName)
-					.AllowClassesFolder(Config != nullptr ? Config->bCanShowClasses : true)
-					.CanShowDevelopersFolder(Config != nullptr ? Config->bCanShowDevelopersFolder : true)
-				]
-			]
-		];
-	// clang-format on
+	SAssignNew(PathViewPtr, SPathView)
+		.OnItemSelectionChanged(this, &SContentBrowser::OnItemSelectionChanged, EContentBrowserViewContext::PathView)
+		.OnGetItemContextMenu(this, &SContentBrowser::GetItemContextMenu, EContentBrowserViewContext::PathView)
+		.FocusSearchBoxWhenOpened(false)
+		.ShowTreeTitle(false)
+		.ShowSeparator(false)
+		.ShowRedirectors_Lambda([this]() { return ContentBrowserUtils::ShouldShowRedirectors(FilterListPtr); })
+		.AddMetaData<FTagMetaData>(FTagMetaData(TEXT("ContentBrowserSources")))
+		.ExternalSearch(SourcesSearch)
+		.PluginPathFilters(PluginPathFilters)
+		.OwningContentBrowserName(InstanceName)
+		.AllowClassesFolder(Config != nullptr ? Config->bCanShowClasses : true)
+		.CanShowDevelopersFolder(Config != nullptr ? Config->bCanShowDevelopersFolder : true);
+
+	TSharedRef<UE::Editor::ContentBrowser::Private::SContentBrowserSourceTreeArea> ViewWidget =
+		SAssignNew(
+			PathArea,
+			UE::Editor::ContentBrowser::Private::SContentBrowserSourceTreeArea,
+			"Path",
+			SourcesSearch,
+			PathViewPtr.ToSharedRef())
+			.Label(FText::FromString(FApp::GetProjectName()))
+			.OnExpansionChanged(this, &SContentBrowser::SetPathViewExpanded);
+
+	return ViewWidget;
 }
 
 TSharedRef<SWidget> SContentBrowser::CreateDockedCollectionsView(const FContentBrowserConfig* Config)
 {
-	return
-		SAssignNew(CollectionArea, SExpandableArea)
-		.BorderImage(FAppStyle::Get().GetBrush("Brushes.Header"))
-		.BodyBorderImage(FAppStyle::Get().GetBrush("Brushes.Recessed"))
-		.HeaderPadding(FMargin(4.0f, 0.0f))
-		.Padding(0.f)
-		.Visibility(this, &SContentBrowser::GetDockedCollectionsVisibility)
-		.AllowAnimatedTransition(false)
-		.OnAreaExpansionChanged_Lambda([this](bool bIsExpanded) { if (!bIsExpanded) CollectionSearchToggleButton->SetExpanded(false); })
+	return SAssignNew(
+		CollectionArea,
+		UE::Editor::ContentBrowser::Private::SContentBrowserSourceTreeArea,
+		"Collection",
+		CollectionSearch,
+		CollectionViewPtr.ToSharedRef())
+		.Label(LOCTEXT("CollectionsTitle", "Collections"))
 		.HeaderContent()
 		[
 			SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot()
-			.VAlign(VAlign_Center)
-			[
-				SNew(STextBlock)
-				.Text(LOCTEXT("CollectionsTitle", "Collections"))
-				.TextStyle(FAppStyle::Get(), "ButtonText")
-				.Font(FAppStyle::Get().GetFontStyle("NormalFontBold"))
-			]
+
 			+ SHorizontalBox::Slot()
 			.VAlign(VAlign_Center)
 			.HAlign(HAlign_Right)
@@ -1768,39 +1664,12 @@ TSharedRef<SWidget> SContentBrowser::CreateDockedCollectionsView(const FContentB
 					.ColorAndOpacity(FSlateColor::UseForeground())
 				]
 			]
-			+ SHorizontalBox::Slot()
-			.VAlign(VAlign_Center)
-			.HAlign(HAlign_Right)
-			.AutoWidth()
-			.Padding(4.0f, 0.0f)
-			[
-				SAssignNew(CollectionSearchToggleButton, SSearchToggleButton, CollectionSearch->GetWidget())
-				.OnSearchBoxShown_Lambda([this]() { CollectionArea->SetExpanded(true); })
-			]
 		]
-		.BodyContent()
-		[
-			SNew(SVerticalBox)
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			[
-				// Should blend in visually with the header but technically acts like part of the body
-				SNew(SBorder)
-				.BorderImage(FAppStyle::Get().GetBrush("Brushes.Header"))
-				.Padding(FMargin(4.0f, 2.0f))
-				[
-					CollectionSearch->GetWidget()
-				]
-			]
-			+ SVerticalBox::Slot()
-			[
-				SNew(SBorder)
-				.BorderImage(FAppStyle::Get().GetBrush("Brushes.Recessed"))
-				[
-					CollectionViewPtr.ToSharedRef()
-				]
-			]
-		];
+		.IsEmpty_Lambda([PathView = CollectionViewPtr]
+		{
+			return PathView->IsEmpty();
+		})
+		.EmptyBodyLabel(LOCTEXT("CollectionsEmpty", "Click the <img src=\"Icons.PlusCircle\"/> in the section header to create a collection."));
 }
 
 TSharedRef<SWidget> SContentBrowser::CreateDrawerDockButton(const FContentBrowserConfig* Config)
@@ -1887,26 +1756,29 @@ void SContentBrowser::ExtendViewOptionsMenu(const FContentBrowserConfig* Config)
 						}
 					}
 
-					if (bShowSourcesView)
+					if (!UE::Editor::ContentBrowser::IsNewStyleEnabled())
 					{
-						FToolMenuSection& Section = InMenu->FindOrAddSection(UE::Editor::ContentBrowser::IsNewStyleEnabled() ? "Show" : "View");
-						Section.AddMenuEntry(
-							"ToggleSources",
-							UE::Editor::ContentBrowser::IsNewStyleEnabled()
-							? LOCTEXT("ToggleSourcesView_NewStyle", "Sources Panel")
-							: LOCTEXT("ToggleSourcesView", "Show Sources Panel"),
-							LOCTEXT("ToggleSourcesView_Tooltip", "Show or hide the sources panel"),
-							TAttribute<FSlateIcon>(),
-							FUIAction(
-								FExecuteAction::CreateLambda([ContentBrowser = Context->OwningContentBrowser]() { ContentBrowser.Pin()->SourcesViewExpandClicked(); }),
-								FCanExecuteAction(),
-								FIsActionChecked::CreateLambda([ContentBrowser = Context->OwningContentBrowser]() { return ContentBrowser.Pin()->bSourcesViewExpanded; })),
-							EUserInterfaceActionType::ToggleButton
-						)
-						.InsertPosition =
-							UE::Editor::ContentBrowser::IsNewStyleEnabled()
-							? FToolMenuInsert(NAME_None, EToolMenuInsertType::First)
-							: FToolMenuInsert();
+						if (bShowSourcesView)
+						{
+							FToolMenuSection& Section = InMenu->FindOrAddSection(UE::Editor::ContentBrowser::IsNewStyleEnabled() ? "Show" : "View");
+							Section.AddMenuEntry(
+								"ToggleSources",
+								UE::Editor::ContentBrowser::IsNewStyleEnabled()
+								? LOCTEXT("ToggleSourcesView_NewStyle", "Sources Panel")
+								: LOCTEXT("ToggleSourcesView", "Show Sources Panel"),
+								LOCTEXT("ToggleSourcesView_Tooltip", "Show or hide the sources panel"),
+								TAttribute<FSlateIcon>(),
+								FUIAction(
+									FExecuteAction::CreateLambda([ContentBrowser = Context->OwningContentBrowser]() { ContentBrowser.Pin()->SourcesViewExpandClicked(); }),
+									FCanExecuteAction(),
+									FIsActionChecked::CreateLambda([ContentBrowser = Context->OwningContentBrowser]() { return ContentBrowser.Pin()->bSourcesViewExpanded; })),
+								EUserInterfaceActionType::ToggleButton
+							)
+							.InsertPosition =
+								UE::Editor::ContentBrowser::IsNewStyleEnabled()
+								? FToolMenuInsert(NAME_None, EToolMenuInsertType::First)
+								: FToolMenuInsert();
+						}
 					}
 				}
 			}
@@ -1916,7 +1788,7 @@ void SContentBrowser::ExtendViewOptionsMenu(const FContentBrowserConfig* Config)
 
 SSplitter::ESizeRule SContentBrowser::GetFavoritesAreaSizeRule() const
 {
-	// Make sure the area is expanded and visible 
+	// Make sure the area is expanded and visible
 	return FavoritesArea->IsExpanded() && GetFavoriteFolderVisibility() == EVisibility::Visible ? SSplitter::ESizeRule::FractionOfParent : SSplitter::ESizeRule::SizeToContent;
 }
 
@@ -1927,7 +1799,7 @@ SSplitter::ESizeRule SContentBrowser::GetPathAreaSizeRule() const
 
 SSplitter::ESizeRule SContentBrowser::GetCollectionsAreaSizeRule() const
 {
-	// Make sure the area is expanded and visible 
+	// Make sure the area is expanded and visible
 	return CollectionArea->IsExpanded() && GetDockedCollectionsVisibility() == EVisibility::Visible ? SSplitter::ESizeRule::FractionOfParent : SSplitter::ESizeRule::SizeToContent;
 }
 
@@ -1953,12 +1825,22 @@ FOptionalSize SContentBrowser::GetFilterViewBoxWidthOverride() const
 
 float SContentBrowser::GetFavoritesAreaMinSize() const
 {
-	return GetFavoriteFolderVisibility() == EVisibility::Visible ? 29.0f : 0.0f;
+	static const float SourceTreeHeaderHeightMin =
+		UE::Editor::ContentBrowser::IsNewStyleEnabled()
+		? 36.0f
+		: 26.0f + 3.0f;
+
+	return GetFavoriteFolderVisibility() == EVisibility::Visible ? SourceTreeHeaderHeightMin : 0.0f;
 }
 
 float SContentBrowser::GetCollectionsAreaMinSize() const
 {
-	return GetDockedCollectionsVisibility() == EVisibility::Visible ? 29.0f : 0.0f;
+	static const float SourceTreeHeaderHeightMin =
+		UE::Editor::ContentBrowser::IsNewStyleEnabled()
+		? 36.0f
+		: 26.0f + 3.0f;
+
+	return GetDockedCollectionsVisibility() == EVisibility::Visible ? SourceTreeHeaderHeightMin : 0.0f;
 }
 
 FText SContentBrowser::GetHighlightedText() const
@@ -2366,13 +2248,9 @@ void SContentBrowser::SaveSettings() const
 	GConfig->SetBool(*SettingsIniSection, *(SettingsString + TEXT(".SourcesExpanded")), bSourcesViewExpanded, GEditorPerProjectIni);
 	GConfig->SetBool(*SettingsIniSection, *(SettingsString + TEXT(".IsLocked")), bIsLocked, GEditorPerProjectIni);
 
-	GConfig->SetBool(*SettingsIniSection, *(SettingsString + TEXT(".FavoritesAreaExpanded")), FavoritesArea->IsExpanded(), GEditorPerProjectIni);
-	GConfig->SetBool(*SettingsIniSection, *(SettingsString + TEXT(".PathAreaExpanded")), PathArea->IsExpanded(), GEditorPerProjectIni);
-	GConfig->SetBool(*SettingsIniSection, *(SettingsString + TEXT(".CollectionAreaExpanded")), CollectionArea->IsExpanded(), GEditorPerProjectIni);
-
-	GConfig->SetBool(*SettingsIniSection, *(SettingsString + TEXT(".FavoritesSearchAreaExpanded")), FavoritesSearchToggleButton->IsExpanded(), GEditorPerProjectIni);
-	GConfig->SetBool(*SettingsIniSection, *(SettingsString + TEXT(".PathSearchAreaExpanded")), PathSearchToggleButton->IsExpanded(), GEditorPerProjectIni);
-	GConfig->SetBool(*SettingsIniSection, *(SettingsString + TEXT(".CollectionSearchAreaExpanded")), CollectionSearchToggleButton->IsExpanded(), GEditorPerProjectIni);
+	FavoritesArea->SaveSettings(InstanceName);
+	PathArea->SaveSettings(InstanceName);
+	CollectionArea->SaveSettings(InstanceName);
 
 	for(int32 SlotIndex = 0; SlotIndex < PathAssetSplitterPtr->GetChildren()->Num(); SlotIndex++)
 	{
@@ -2391,12 +2269,18 @@ void SContentBrowser::SaveSettings() const
 		}
 	}
 
-	for (int32 SlotIndex = 0; SlotIndex < PathFavoriteSplitterPtr->GetChildren()->Num(); SlotIndex++)
+	if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
 	{
-		float SplitterSize = PathFavoriteSplitterPtr->SlotAt(SlotIndex).GetSizeValue();
-		GConfig->SetFloat(*SettingsIniSection, *(SettingsString + FString::Printf(TEXT(".FavoriteSplitter.SlotSize%d"), SlotIndex)), SplitterSize, GEditorPerProjectIni);
+		SourceTreePtr->SaveSettings(InstanceName);
 	}
-
+	else
+	{
+		for (int32 SlotIndex = 0; SlotIndex < PathFavoriteSplitterPtr->GetChildren()->Num(); SlotIndex++)
+		{
+			float SplitterSize = PathFavoriteSplitterPtr->SlotAt(SlotIndex).GetSizeValue();
+			GConfig->SetFloat(*SettingsIniSection, *(SettingsString + FString::Printf(TEXT(".FavoriteSplitter.SlotSize%d"), SlotIndex)), SplitterSize, GEditorPerProjectIni);
+		}
+	}
 
 	// Save all our data using the settings string as a key in the user settings ini
 	FilterListPtr->SaveSettings(GEditorPerProjectIni, SettingsIniSection, SettingsString);
@@ -2515,29 +2399,9 @@ void SContentBrowser::LoadSettings(const FName& InInstanceName)
 	bIsLocked = false;
 	GConfig->GetBool(*SettingsIniSection, *(SettingsString + TEXT(".IsLocked")), bIsLocked, GEditorPerProjectIni);
 
-	bool bFavoritesAreaExpanded = false;
-	GConfig->GetBool(*SettingsIniSection, *(SettingsString + TEXT(".FavoritesAreaExpanded")), bFavoritesAreaExpanded, GEditorPerProjectIni);
-	FavoritesArea->SetExpanded(bFavoritesAreaExpanded);
-
-	bool bPathAreaExpanded = true;
-	GConfig->GetBool(*SettingsIniSection, *(SettingsString + TEXT(".PathAreaExpanded")), bPathAreaExpanded, GEditorPerProjectIni);
-	PathArea->SetExpanded(bPathAreaExpanded);
-
-	bool bCollectionAreaExpanded = false;
-	GConfig->GetBool(*SettingsIniSection, *(SettingsString + TEXT(".CollectionAreaExpanded")), bCollectionAreaExpanded, GEditorPerProjectIni);
-	CollectionArea->SetExpanded(bCollectionAreaExpanded);
-
-	bool bFavoritesSearchAreaExpanded = false;
-	GConfig->GetBool(*SettingsIniSection, *(SettingsString + TEXT(".FavoritesSearchAreaExpanded")), bFavoritesSearchAreaExpanded, GEditorPerProjectIni);
-	FavoritesSearchToggleButton->SetExpanded(bFavoritesSearchAreaExpanded);
-
-	bool bPathSearchAreaExpanded = false;
-	GConfig->GetBool(*SettingsIniSection, *(SettingsString + TEXT(".PathSearchAreaExpanded")), bPathSearchAreaExpanded, GEditorPerProjectIni);
-	PathSearchToggleButton->SetExpanded(bPathSearchAreaExpanded);
-
-	bool bCollectionSearchAreaExpanded = false;
-	GConfig->GetBool(*SettingsIniSection, *(SettingsString + TEXT(".CollectionSearchAreaExpanded")), bCollectionSearchAreaExpanded, GEditorPerProjectIni);
-	CollectionSearchToggleButton->SetExpanded(bCollectionSearchAreaExpanded);
+	FavoritesArea->LoadSettings(InInstanceName);
+	PathArea->LoadSettings(InInstanceName);
+	CollectionArea->LoadSettings(InInstanceName);
 
 	for(int32 SlotIndex = 0; SlotIndex < PathAssetSplitterPtr->GetChildren()->Num(); SlotIndex++)
 	{
@@ -2558,11 +2422,18 @@ void SContentBrowser::LoadSettings(const FName& InInstanceName)
 		}
 	}
 
-	for (int32 SlotIndex = 0; SlotIndex < PathFavoriteSplitterPtr->GetChildren()->Num(); SlotIndex++)
+	if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
 	{
-		float SplitterSize = PathFavoriteSplitterPtr->SlotAt(SlotIndex).GetSizeValue();
-		GConfig->GetFloat(*SettingsIniSection, *(SettingsString + FString::Printf(TEXT(".FavoriteSplitter.SlotSize%d"), SlotIndex)), SplitterSize, GEditorPerProjectIni);
-		PathFavoriteSplitterPtr->SlotAt(SlotIndex).SetSizeValue(SplitterSize);
+		SourceTreePtr->LoadSettings(InstanceName);
+	}
+	else
+	{
+		for (int32 SlotIndex = 0; SlotIndex < PathFavoriteSplitterPtr->GetChildren()->Num(); SlotIndex++)
+		{
+			float SplitterSize = PathFavoriteSplitterPtr->SlotAt(SlotIndex).GetSizeValue();
+			GConfig->GetFloat(*SettingsIniSection, *(SettingsString + FString::Printf(TEXT(".FavoriteSplitter.SlotSize%d"), SlotIndex)), SplitterSize, GEditorPerProjectIni);
+			PathFavoriteSplitterPtr->SlotAt(SlotIndex).SetSizeValue(SplitterSize);
+		}
 	}
 
 	// Save all our data using the settings string as a key in the user settings ini

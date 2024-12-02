@@ -61,7 +61,9 @@ struct FContentBrowserInstanceConfig;
 /**
  * The tree view of folders which contain content.
  */
-class SPathView : public SCompoundWidget
+class SPathView
+	: public SCompoundWidget
+	, public IScrollableWidget
 {
 	using Super = SCompoundWidget;
 
@@ -172,6 +174,9 @@ public:
 	/** Process the Commands of the PathView */
 	virtual FReply OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent ) override;
 
+	/** Returns true if there are no items being presented in this widget. */
+	virtual bool IsEmpty() const;
+
 	/** Selects the closest matches to the supplied paths in the tree. "/" delimited */
 	void SetSelectedPaths(const TArray<FName>& Paths);
 
@@ -280,6 +285,12 @@ public:
 
 	/** Get current item attribute filter enum */
 	EContentBrowserItemAttributeFilter GetContentBrowserItemAttributeFilter() const;
+
+	//~ Begin IScrollableWidget
+	virtual FVector2D GetScrollDistance() override;
+	virtual FVector2D GetScrollDistanceRemaining() override;
+	virtual TSharedRef<SWidget> GetScrollWidget() override;
+	//~ End IScrollableWidget
 
 protected:
 	/** Expands all parents of the specified item */
