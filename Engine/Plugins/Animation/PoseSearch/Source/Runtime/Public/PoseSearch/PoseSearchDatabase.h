@@ -63,6 +63,8 @@ struct POSESEARCH_API FPoseSearchDatabaseAnimationAssetBase
 #if WITH_EDITOR
 	virtual int32 GetFrameAtTime(float Time) const;
 	virtual bool IsSkeletonCompatible(TObjectPtr<const UPoseSearchSchema> InSchema) const;
+	// Experimental, this feature might be removed without warning, not for production use
+	virtual USkeletalMesh* GetPreviewMeshForRole(const UE::PoseSearch::FRole& Role) const;
 #endif // WITH_EDITOR
 
 #if WITH_EDITORONLY_DATA
@@ -337,7 +339,7 @@ template<> struct TStructOpsTypeTraits<FPoseSearchDatabaseAnimMontage> : public 
 	enum { WithIdenticalViaEquality = true };
 };
 
-USTRUCT(BlueprintType, Category = "Animation|Pose Search")
+USTRUCT(Experimental, BlueprintType, Category = "Animation|Pose Search")
 struct POSESEARCH_API FPoseSearchDatabaseMultiAnimAsset : public FPoseSearchDatabaseAnimationAssetBase
 {
 	GENERATED_BODY()
@@ -358,6 +360,10 @@ struct POSESEARCH_API FPoseSearchDatabaseMultiAnimAsset : public FPoseSearchData
 	virtual bool IsRootMotionEnabled() const override;
 	virtual FFloatInterval GetSamplingRange() const override { return SamplingRange; }
 #endif // WITH_EDITORONLY_DATA
+
+#if WITH_EDITOR
+	USkeletalMesh* GetPreviewMeshForRole(const UE::PoseSearch::FRole& Role) const;
+#endif // WITH_EDITOR
 
 	virtual UObject* GetAnimationAsset() const override;
 	virtual float GetPlayLength() const override;
@@ -443,7 +449,7 @@ public:
 
 	// If null, the default preview mesh for the skeleton will be used. Otherwise, this will be used in preview scenes.
 	// @todo: Move this to be a setting in the Pose Search Database editor. 
-	UPROPERTY(EditAnywhere, Category = "Preview")
+	UPROPERTY(EditAnywhere, Category = "Preview", meta = (ExcludeFromHash))
 	TObjectPtr<USkeletalMesh> PreviewMesh = nullptr;
 #endif // WITH_EDITORONLY_DATA
 

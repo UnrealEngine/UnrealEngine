@@ -80,8 +80,17 @@ bool FDatabasePreviewActor::SpawnPreviewActor(UWorld* World, const UPoseSearchDa
 	Mesh->PreviewInstance = AnimInstance;
 	AnimInstance->InitializeAnimation();
 
-	USkeletalMesh* DatabasePreviewMesh = PoseSearchDatabase->PreviewMesh;
-	Mesh->SetSkeletalMesh(DatabasePreviewMesh ? DatabasePreviewMesh : Skeleton->GetPreviewMesh(true));
+	USkeletalMesh* PreviewMesh = DatabaseAnimationAsset->GetPreviewMeshForRole(Role);
+	if (!PreviewMesh)
+	{
+		PreviewMesh = PoseSearchDatabase->PreviewMesh;
+		if (!PreviewMesh)
+		{
+			PreviewMesh = Skeleton->GetPreviewMesh(true);
+		}
+	}
+	
+	Mesh->SetSkeletalMesh(PreviewMesh);
 	Mesh->EnablePreview(true, PreviewAsset);
 		
 	AnimInstance->SetAnimationAsset(PreviewAsset, IndexAsset.IsLooping(), 0.f);
@@ -161,7 +170,7 @@ void FDatabasePreviewActor::UpdatePreviewActor(const UPoseSearchDatabase* PoseSe
 	const FSearchIndex& SearchIndex = PoseSearchDatabase->GetSearchIndex();
 
 	UAnimPreviewInstance* AnimInstance = GetAnimPreviewInstanceInternal();
-	if (!AnimInstance || IndexAssetIndex >= SearchIndex.Assets.Num())
+	if (!AnimInstance || !SearchIndex.Assets.IsValidIndex(IndexAssetIndex))
 	{
 		return;
 	}
@@ -172,8 +181,34 @@ void FDatabasePreviewActor::UpdatePreviewActor(const UPoseSearchDatabase* PoseSe
 		return;
 	}
 
-	CurrentTime = 0.f;
+	UDebugSkelMeshComponent* Mesh = GetDebugSkelMeshComponent();
+	if (!Mesh)
+	{
+		return;
+	}
+
 	const FSearchIndexAsset& IndexAsset = SearchIndex.Assets[IndexAssetIndex];
+	const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAsset = PoseSearchDatabase->GetDatabaseAnimationAsset<FPoseSearchDatabaseAnimationAssetBase>(IndexAsset.GetSourceAssetIdx());
+
+	USkeletalMesh* PreviewMesh = DatabaseAnimationAsset->GetPreviewMeshForRole(ActorRole);
+	if (!PreviewMesh)
+	{
+		PreviewMesh = PoseSearchDatabase->PreviewMesh;
+		if (!PreviewMesh)
+		{
+			if (USkeleton* Skeleton = PoseSearchDatabase->Schema->GetSkeleton(ActorRole))
+			{
+				PreviewMesh = Skeleton->GetPreviewMesh(true);
+			}
+		}
+	}
+
+	if (Mesh->GetSkeletalMeshAsset() != PreviewMesh)
+	{
+		Mesh->SetSkeletalMesh(PreviewMesh);
+	}	
+
+	CurrentTime = 0.f;
 	float CurrentPlayTime = PlayTime + IndexAsset.GetFirstSampleTime(PoseSearchDatabase->Schema->SampleRate) + PlayTimeOffset;
 	FAnimationRuntime::AdvanceTime(false, CurrentPlayTime, CurrentTime, IndexAsset.GetLastSampleTime(PoseSearchDatabase->Schema->SampleRate));
 			 
@@ -424,6 +459,15 @@ const UDebugSkelMeshComponent* FDatabasePreviewActor::GetDebugSkelMeshComponent(
 	return nullptr;
 }
 
+UDebugSkelMeshComponent* FDatabasePreviewActor::GetDebugSkelMeshComponent()
+{
+	if (ActorPtr != nullptr)
+	{
+		return Cast<UDebugSkelMeshComponent>(ActorPtr->GetRootComponent());
+	}
+	return nullptr;
+}
+
 const UAnimPreviewInstance* FDatabasePreviewActor::GetAnimPreviewInstance() const
 {
 	if (const UDebugSkelMeshComponent* Mesh = GetDebugSkelMeshComponent())
@@ -523,17 +567,14 @@ void FDatabaseViewModel::Tick(float DeltaSeconds)
 		const UPoseSearchDatabase* Database = GetPoseSearchDatabase();
 		if (EAsyncBuildIndexResult::Success == FAsyncPoseSearchDatabasesManagement::RequestAsyncBuildIndex(Database, ERequestAsyncBuildFlag::ContinueRequest))
 		{
-			if (!FMath::IsNearlyZero(DeltaPlayTime))
-			{
-				PlayTime += DeltaPlayTime;
-				PlayTime = FMath::Clamp(PlayTime, MinPreviewPlayLength, MaxPreviewPlayLength);
+			PlayTime += DeltaPlayTime;
+			PlayTime = FMath::Clamp(PlayTime, MinPreviewPlayLength, MaxPreviewPlayLength);
 
-				for (TArray<FDatabasePreviewActor>& PreviewActorGroup : PreviewActors)
+			for (TArray<FDatabasePreviewActor>& PreviewActorGroup : PreviewActors)
+			{
+				for (FDatabasePreviewActor& PreviewActor : PreviewActorGroup)
 				{
-					for (FDatabasePreviewActor& PreviewActor : PreviewActorGroup)
-					{
-						PreviewActor.UpdatePreviewActor(Database, PlayTime, bQuantizeAnimationToPoseData);
-					}
+					PreviewActor.UpdatePreviewActor(Database, PlayTime, bQuantizeAnimationToPoseData);
 				}
 			}
 
@@ -993,23 +1034,18 @@ float FDatabaseViewModel::GetPlayTime() const
 
 void FDatabaseViewModel::SetPlayTime(float NewPlayTime, bool bInTickPlayTime)
 {
-	NewPlayTime = FMath::Clamp(NewPlayTime, MinPreviewPlayLength, MaxPreviewPlayLength);
+	PlayTime = FMath::Clamp(NewPlayTime, MinPreviewPlayLength, MaxPreviewPlayLength);
 	DeltaTimeMultiplier = bInTickPlayTime ? DeltaTimeMultiplier : 0.f;
 
-	if (!FMath::IsNearlyEqual(PlayTime, NewPlayTime))
+	if (const UPoseSearchDatabase* Database = GetPoseSearchDatabase())
 	{
-		PlayTime = NewPlayTime;
-		
-		if (const UPoseSearchDatabase* Database = GetPoseSearchDatabase())
+		if (EAsyncBuildIndexResult::Success == FAsyncPoseSearchDatabasesManagement::RequestAsyncBuildIndex(Database, ERequestAsyncBuildFlag::ContinueRequest))
 		{
-			if (EAsyncBuildIndexResult::Success == FAsyncPoseSearchDatabasesManagement::RequestAsyncBuildIndex(Database, ERequestAsyncBuildFlag::ContinueRequest))
+			for (TArray<FDatabasePreviewActor>& PreviewActorGroup : PreviewActors)
 			{
-				for (TArray<FDatabasePreviewActor>& PreviewActorGroup : PreviewActors)
+				for (FDatabasePreviewActor& PreviewActor : PreviewActorGroup)
 				{
-					for (FDatabasePreviewActor& PreviewActor : PreviewActorGroup)
-					{
-						PreviewActor.UpdatePreviewActor(Database, PlayTime, bQuantizeAnimationToPoseData);
-					}
+					PreviewActor.UpdatePreviewActor(Database, PlayTime, bQuantizeAnimationToPoseData);
 				}
 			}
 		}

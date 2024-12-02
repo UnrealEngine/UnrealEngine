@@ -7,6 +7,7 @@
 #include "MultiAnimAsset.generated.h"
 
 class UAnimationAsset;
+class USkeletalMesh;
 
 // UObject defining tuples of UAnimationAsset(s) with associated Role(s) and relative transforms from a shared reference system via GetOrigin
 UCLASS(Abstract, Experimental, BlueprintType, Category = "Animation")
@@ -21,6 +22,7 @@ public:
 
 #if WITH_EDITOR
 	[[nodiscard]] virtual int32 GetFrameAtTime(float Time) const PURE_VIRTUAL(UMultiAnimAsset::GetFrameAtTime, return 0;);
+	[[nodiscard]] virtual USkeletalMesh* GetPreviewMesh(const FName& Role) const PURE_VIRTUAL(UMultiAnimAsset::GetPreviewMesh, return nullptr;);
 #endif // WITH_EDITOR
 
 	[[nodiscard]] virtual int32 GetNumRoles() const PURE_VIRTUAL(UMultiAnimAsset::GetNumRoles, return 0;);

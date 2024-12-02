@@ -38,6 +38,7 @@ namespace UE::PoseSearch
 
 		void Destroy();
 
+		UDebugSkelMeshComponent* GetDebugSkelMeshComponent();
 		const UDebugSkelMeshComponent* GetDebugSkelMeshComponent() const;
 		const UAnimPreviewInstance* GetAnimPreviewInstance() const;
 		const FAnimationAssetSampler& GetSampler() const { return Sampler; }

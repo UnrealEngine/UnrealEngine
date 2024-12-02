@@ -279,6 +279,12 @@ bool FPoseSearchDatabaseAnimationAssetBase::IsSkeletonCompatible(TObjectPtr<cons
 	
 	return false;
 }
+
+USkeletalMesh* FPoseSearchDatabaseAnimationAssetBase::GetPreviewMeshForRole(const UE::PoseSearch::FRole& Role) const
+{
+	return nullptr;
+}
+
 #endif // WITH_EDITOR
 
 #if WITH_EDITORONLY_DATA
@@ -527,6 +533,13 @@ bool FPoseSearchDatabaseAnimMontage::IsRootMotionEnabled() const
 
 //////////////////////////////////////////////////////////////////////////
 // FPoseSearchDatabaseMultiAnimAsset
+#if WITH_EDITOR
+USkeletalMesh* FPoseSearchDatabaseMultiAnimAsset::GetPreviewMeshForRole(const UE::PoseSearch::FRole& Role) const
+{
+	return MultiAnimAsset ? MultiAnimAsset->GetPreviewMesh(Role) : nullptr;
+}
+#endif // WITH_EDITOR
+
 UObject* FPoseSearchDatabaseMultiAnimAsset::GetAnimationAsset() const
 {
 	return MultiAnimAsset.Get();

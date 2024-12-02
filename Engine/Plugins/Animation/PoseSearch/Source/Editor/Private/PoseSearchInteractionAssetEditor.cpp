@@ -63,7 +63,12 @@ bool FInteractionAssetPreviewActor::SpawnPreviewActor(UWorld* World, const UPose
 		AnimInstance->InitializeAnimation();
 
 		USkeleton* Skeleton = PreviewAsset->GetSkeleton();
-		Mesh->SetSkeletalMesh(Skeleton->GetPreviewMesh(true));
+		USkeletalMesh* PreviewMesh = InteractionAsset->GetPreviewMesh(Role);
+		if (!PreviewMesh)
+		{
+			PreviewMesh = Skeleton->GetPreviewMesh(true);
+		}
+		Mesh->SetSkeletalMesh(PreviewMesh);
 		Mesh->EnablePreview(true, PreviewAsset);
 
 		AnimInstance->SetAnimationAsset(PreviewAsset, InteractionAsset->IsLooping(), 0.f);
@@ -119,6 +124,18 @@ void FInteractionAssetPreviewActor::UpdatePreviewActor(const UPoseSearchInteract
 			{
 				if (UDebugSkelMeshComponent* Mesh = Cast<UDebugSkelMeshComponent>(ActorPtr->GetRootComponent()))
 				{
+					USkeleton* Skeleton = PreviewAsset->GetSkeleton();
+					USkeletalMesh* PreviewMesh = InteractionAsset->GetPreviewMesh(GetRole());
+					if (!PreviewMesh)
+					{
+						PreviewMesh = Skeleton->GetPreviewMesh(true);
+					}
+
+					if (Mesh->GetSkeletalMeshAsset() != PreviewMesh)
+					{
+						Mesh->SetSkeletalMesh(PreviewMesh);
+					}					
+
 					if (UAnimPreviewInstance* AnimInstance = Mesh->PreviewInstance.Get())
 					{
 						bool bPreviewAssetChanged = false;

@@ -117,7 +117,7 @@ bool FKeyBuilder::ShouldSkipProperty(const FProperty* InProperty) const
 		#endif
 		return true;
 	}
-	
+		
 	if (InProperty->HasMetaData(IgnoreForMemberInitializationTestName))
 	{
 		#if UE_POSE_SEARCH_DERIVED_DATA_LOGGING

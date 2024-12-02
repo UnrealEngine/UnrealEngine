@@ -256,6 +256,20 @@ FTransform UPoseSearchInteractionAsset::GetDebugWarpOrigin(const UE::PoseSearch:
 	}
 	return FTransform::Identity;
 }
+
+USkeletalMesh* UPoseSearchInteractionAsset::GetPreviewMesh(const UE::PoseSearch::FRole& Role) const
+{
+	for (int32 ItemIndex = 0; ItemIndex < Items.Num(); ++ItemIndex)
+	{
+		const FPoseSearchInteractionAssetItem& Item = Items[ItemIndex];
+		if (Item.Role == Role)
+		{
+			return Item.PreviewMesh.Get();
+		}
+	}
+	return nullptr;
+}
+
 #endif // WITH_EDITOR
 
 void UPoseSearchInteractionAsset::CalculateWarpTransforms(float Time, const TArrayView<const FTransform> ActorRootBoneTransforms, TArrayView<FTransform> FullAlignedActorRootBoneTransforms) const

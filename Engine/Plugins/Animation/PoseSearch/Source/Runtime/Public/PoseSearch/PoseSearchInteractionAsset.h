@@ -35,6 +35,12 @@ struct POSESEARCH_API FPoseSearchInteractionAssetItem
 	// offset from the origin
 	UPROPERTY(EditAnywhere, Category = "Settings")
 	FTransform Origin = FTransform::Identity;
+
+#if WITH_EDITORONLY_DATA
+	// If null, the default preview mesh for the skeleton will be used. Otherwise, this will be used in preview scenes.
+	UPROPERTY(EditAnywhere, Category = "Preview", meta = (ExcludeFromHash))
+	TObjectPtr<USkeletalMesh> PreviewMesh = nullptr;
+#endif // WITH_EDITORONLY_DATA
 };
 
 UCLASS(Experimental, BlueprintType, Category = "Animation|Pose Search")
@@ -77,12 +83,13 @@ public:
 	virtual int32 GetNumRoles() const override { return Items.Num(); }
 	virtual UE::PoseSearch::FRole GetRole(int32 RoleIndex) const override { return Items[RoleIndex].Role; }
 	
-	virtual UAnimationAsset* GetAnimationAsset(const FName /*UE::PoseSearch::FRole*/& Role) const override;
+	virtual UAnimationAsset* GetAnimationAsset(const UE::PoseSearch::FRole& Role) const override;
 
 	virtual FTransform GetOrigin(const UE::PoseSearch::FRole& Role) const override;
 
 #if WITH_EDITOR
 	FTransform GetDebugWarpOrigin(const UE::PoseSearch::FRole& Role, bool bComposeWithDebugWarpOffset) const;
+	virtual USkeletalMesh* GetPreviewMesh(const UE::PoseSearch::FRole& Role) const override;
 #endif // WITH_EDITOR
 
 	virtual void CalculateWarpTransforms(float Time, const TArrayView<const FTransform> ActorRootBoneTransforms, TArrayView<FTransform> FullAlignedActorRootBoneTransforms) const override;
