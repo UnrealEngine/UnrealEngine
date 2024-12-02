@@ -7,6 +7,7 @@
 
 RWTexture2DArray<float3> RWResolvedSpecular;
 RWTexture2DArray<float4> RWSpecularAndSecondMoment;
+RWTexture2D<float4> RWFinalRadiance;
 
 /**
  * Clear tiles which won't be processed, so that temporal and spatial denoising passes don't pickup uninitialized values.
@@ -25,5 +26,9 @@ void LumenReflectionDenoiserClearCS(
 	{
 		RWResolvedSpecular[Coord.SvPositionFlatten] = INVALID_LIGHTING;
 		RWSpecularAndSecondMoment[Coord.SvPositionFlatten] = float4(INVALID_LIGHTING, 0.0f);
+
+	#if CLEAR_FINAL_RADIANCE_TO_SCENE_COLOR
+		RWFinalRadiance[Coord.SvPosition] = SceneTexturesStruct.SceneColorTexture.Load(int3(Coord.SvPosition, 0));
+	#endif
 	}
 }

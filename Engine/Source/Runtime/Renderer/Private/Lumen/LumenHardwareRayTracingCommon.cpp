@@ -8,6 +8,7 @@
 #include "ShaderParameterStruct.h"
 #include "ComponentRecreateRenderStateContext.h"
 #include "LumenReflections.h"
+#include "LumenRayTracedTranslucency.h"
 #include "LumenScreenProbeGather.h"
 #include "LumenRadianceCache.h"
 #include "LumenVisualize.h"
@@ -194,7 +195,8 @@ bool Lumen::IsUsingRayTracingLightingGrid(const FSceneViewFamily& ViewFamily, co
 		&& (LumenReflections::UseHitLighting(View, DiffuseIndirectMethod)
 			|| LumenVisualize::UseHitLighting(View, DiffuseIndirectMethod)
 			|| LumenScreenProbeGather::UseHitLighting(View, DiffuseIndirectMethod)
-			|| LumenRadianceCache::UseHitLighting(View, DiffuseIndirectMethod)))
+			|| LumenRadianceCache::UseHitLighting(View, DiffuseIndirectMethod)
+			|| LumenRayTracedTranslucency::IsEnabled(View)))
 	{
 		return true;
 	}
@@ -207,6 +209,11 @@ void LumenHardwareRayTracing::SetRayTracingSceneOptions(const FViewInfo& View, E
 	if (ReflectionsMethod == EReflectionsMethod::Lumen
 		&& LumenReflections::UseHitLighting(View, DiffuseIndirectMethod) 
 		&& LumenReflections::UseTranslucentRayTracing(View))
+	{
+		SceneOptions.bTranslucentGeometry = true;
+	}
+
+	if (LumenRayTracedTranslucency::IsEnabled(View))
 	{
 		SceneOptions.bTranslucentGeometry = true;
 	}

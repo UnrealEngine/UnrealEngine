@@ -9,7 +9,9 @@
 #include "ReflectionEnvironment.h"
 #include "DistanceFieldAmbientOcclusion.h"
 #include "LumenReflections.h"
+#include "LumenRayTracedTranslucency.h"
 #include "HairStrands/HairStrandsData.h"
+#include "LumenHardwareRayTracingCommon.h"
 #include "LumenTracingUtils.h"
 #include "ShaderPrintParameters.h"
 
@@ -171,6 +173,25 @@ static TAutoConsoleVariable<int32> CVarLumenReflectionsHardwareRayTracingTranslu
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<int32> CVarRayTracedTranslucencyAllowed(
+	TEXT("r.RayTracedTranslucency.Allowed"),
+	0,
+	TEXT("Runtime switch for ray traced translucency. Requires Hardware Ray Tracing with Hit Lighting.\n")
+	TEXT("Enabling this will disable r.RayTracing.Translucency and translucency front layer reflection."),
+	ECVF_Scalability | ECVF_RenderThreadSafe);
+
+static TAutoConsoleVariable<int32> CVarRayTracedTranslucencyMaxPrimaryHitEvents(
+	TEXT("r.RayTracedTranslucency.MaxPrimaryHitEvents"),
+	4,
+	TEXT("Maximum number of hit events allowed on primary ray paths."),
+	ECVF_Scalability | ECVF_RenderThreadSafe);
+
+static TAutoConsoleVariable<int32> CVarRayTracedTranslucencyMaxSecondaryHitEvents(
+	TEXT("r.RayTracedTranslucency.MaxSecondaryHitEvents"),
+	2,
+	TEXT("Maximum number of hit events allowed on secondary ray paths."),
+	ECVF_Scalability | ECVF_RenderThreadSafe);
+
 bool LumenReflections::UseScreenTraces(const FViewInfo& View)
 {
 	return GLumenReflectionScreenTraces != 0 && View.Family->EngineShowFlags.LumenScreenTraces && View.FinalPostProcessSettings.LumenReflectionsScreenTraces;
@@ -210,6 +231,37 @@ uint32 LumenReflections::GetMaxRefractionBounces(const FViewInfo& View)
 		LumenMaxRefractionBounces = View.FinalPostProcessSettings.LumenMaxRefractionBounces;
 	}
 	return FMath::Clamp(1 + LumenMaxRefractionBounces, 1, 64);	// we add one to account for the first loop in the shader that is mandatory to at least get reflection.
+}
+
+bool LumenRayTracedTranslucency::IsEnabled(const FViewInfo& View)
+{
+	return CVarRayTracedTranslucencyAllowed.GetValueOnRenderThread() != 0
+		&& View.Family->EngineShowFlags.Translucency
+		&& View.AntiAliasingMethod != AAM_MSAA
+		&& LumenHardwareRayTracing::IsRayGenSupported()
+		&& Lumen::UseHardwareRayTracing(*View.Family);
+}
+
+uint32 LumenRayTracedTranslucency::GetMaxPrimaryHitEvents(const FViewInfo& View)
+{
+	const int32 MaxBounces = CVarRayTracedTranslucencyMaxPrimaryHitEvents.GetValueOnRenderThread();
+	// TODO: PPV
+	//if (MaxBounces <= 0)
+	//{
+	//	MaxBounces = View.FinalPostProcessSettings.LumenMaxReflectionBounces;
+	//}
+	return FMath::Clamp(MaxBounces, 1, 64);
+}
+
+uint32 LumenRayTracedTranslucency::GetMaxSecondaryHitEvents(const FViewInfo& View)
+{
+	const int32 MaxBounces = CVarRayTracedTranslucencyMaxSecondaryHitEvents.GetValueOnRenderThread();
+	// TODO: PPV
+	//if (MaxBounces <= 0)
+	//{
+	//	MaxBounces = View.FinalPostProcessSettings.LumenMaxRefractionBounces;
+	//}
+	return FMath::Clamp(MaxBounces, 0, 64);
 }
 
 class FReflectionClearTracesCS : public FGlobalShader
@@ -1204,4 +1256,59 @@ void TraceReflections(
 			PassParameters,
 			FIntVector(1, 1, 1));
 	}
+}
+
+void TraceTranslucency(
+	FRDGBuilder& GraphBuilder,
+	const FScene* Scene,
+	const FViewInfo& View,
+	const FLumenSceneFrameTemporaries& FrameTemporaries,
+	const FSceneTextures& SceneTextures,
+	const FLumenReflectionTracingParameters& ReflectionTracingParameters,
+	const FLumenReflectionTileParameters& ReflectionTileParameters,
+	EDiffuseIndirectMethod DiffuseIndirectMethod,
+	ERDGPassFlags ComputePassFlags)
+{
+	{
+		FReflectionClearTracesCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FReflectionClearTracesCS::FParameters>();
+		PassParameters->ReflectionTracingParameters = ReflectionTracingParameters;
+		PassParameters->ReflectionTileParameters = ReflectionTileParameters;
+		PassParameters->Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
+
+		FReflectionClearTracesCS::FPermutationDomain PermutationVector;
+		PermutationVector.Set<FReflectionClearTracesCS::FCleatTraceMaterialId>(false);
+		auto ComputeShader = View.ShaderMap->GetShader<FReflectionClearTracesCS>(PermutationVector);
+
+		FComputeShaderUtils::AddPass(
+			GraphBuilder,
+			RDG_EVENT_NAME("ClearTraces"),
+			ComputePassFlags,
+			ComputeShader,
+			PassParameters,
+			ReflectionTileParameters.TracingIndirectArgs,
+			0);
+	}
+
+	FLumenCardTracingParameters TracingParameters;
+	GetLumenCardTracingParameters(GraphBuilder, View, *Scene->GetLumenSceneData(View), FrameTemporaries, LumenReflections::UseSurfaceCacheFeedback(), TracingParameters);
+
+	FLumenIndirectTracingParameters IndirectTracingParameters;
+	SetupIndirectTracingParametersForReflections(View, IndirectTracingParameters);
+
+	const FSceneTextureParameters& SceneTextureParameters = GetSceneTextureParameters(GraphBuilder, SceneTextures);
+
+	RenderLumenHardwareRayTracingTranslucency(
+		GraphBuilder,
+		SceneTextures,
+		SceneTextureParameters,
+		Scene,
+		View,
+		TracingParameters,
+		ReflectionTracingParameters,
+		ReflectionTileParameters,
+		IndirectTracingParameters.MaxTraceDistance,
+		DiffuseIndirectMethod,
+		ComputePassFlags);
+
+	// TODO: Visualizing traces
 }

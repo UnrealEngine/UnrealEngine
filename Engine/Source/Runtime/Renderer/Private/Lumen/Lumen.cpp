@@ -8,6 +8,7 @@
 #include "SceneProxies/SkyLightSceneProxy.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "LumenSceneData.h"
+#include "LumenRayTracedTranslucency.h"
 #include "RenderUtils.h"
 
 static TAutoConsoleVariable<int32> CVarLumenSupported(
@@ -125,6 +126,11 @@ namespace Lumen
 		}
 
 		if ((bLumenGI || bLumenReflections) && Lumen::ShouldRenderRadiosityHardwareRayTracing(*View.Family))
+		{
+			return true;
+		}
+
+		if (LumenRayTracedTranslucency::IsEnabled(View))
 		{
 			return true;
 		}
