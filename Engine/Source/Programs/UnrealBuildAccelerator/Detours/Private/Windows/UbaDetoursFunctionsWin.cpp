@@ -227,7 +227,7 @@ ReaderWriterLock g_loadedModulesLock;
 UnorderedMap<HMODULE, TString> g_loadedModules;
 u64 g_memoryFileIndexCounter = ~u64(0) - 1000000; // I really hope this will not collide with anything
 
-ObjFilesPreloader g_objFilesPreloader;
+FileDecompressor g_fileDecompressor;
 
 
 struct SuppressCreateFileDetourScope
@@ -981,12 +981,12 @@ void Init(const DetoursPayload& payload, u64 startTime)
 	g_stats.attach.count = 1;
 
 	if (payload.storeObjFilesCompressed && g_rules->ShouldDecompressFiles(StringView()))
-		g_objFilesPreloader.Start(cmdLine);
+		g_fileDecompressor.Start(cmdLine);
 }
 
 void Deinit(u64 startTime)
 {
-	g_objFilesPreloader.Stop();
+	g_fileDecompressor.Stop();
 
 	if (g_isRunningWine) // mt.exe etc fails if detaching is not done during shutdown
 	{

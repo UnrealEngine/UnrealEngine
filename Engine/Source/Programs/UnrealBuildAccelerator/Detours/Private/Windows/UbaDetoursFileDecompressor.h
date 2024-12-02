@@ -52,7 +52,7 @@ namespace uba
 		return size;
 	}
 
-	class ObjFilesPreloader
+	class FileDecompressor
 	{
 	public:
 		void ParseRsp(const StringView& rspFile)
@@ -156,7 +156,7 @@ namespace uba
 			m_isParsing = false;
 
 			if (!m_preloadedObjFiles.empty())
-				m_threadHandle = CreateThread(NULL, 0, [](LPVOID p) -> DWORD { ((ObjFilesPreloader*)p)->ThreadPreload(); return 0; }, this, 0, NULL);
+				m_threadHandle = CreateThread(NULL, 0, [](LPVOID p) -> DWORD { ((FileDecompressor*)p)->ThreadPreload(); return 0; }, this, 0, NULL);
 		}
 
 		void Stop()
@@ -306,7 +306,7 @@ namespace uba
 			for (u32 i=0;i!=sizeof_array(m_helperThreadHandles); ++i)
 				m_helperThreadHandles[i] = CreateThread(NULL, 0, [](LPVOID p) -> DWORD
 					{
-						auto& pl = *(ObjFilesPreloader*)p;
+						auto& pl = *(FileDecompressor*)p;
 						pl.DecompressWork(pl.m_it, pl.m_totalMem, pl.m_totalMemOffset, false);
 						return 0;
 					}, this, 0, NULL);

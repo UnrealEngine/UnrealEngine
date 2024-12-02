@@ -763,7 +763,7 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 	fileNameLower.MakeLower();
 	StringKey fileNameKey = ToStringKey(fileNameLower);
 
-	bool wasPreload = g_objFilesPreloader.Wait(fileNameKey); // Wait for on-going preload if existing
+	bool wasPreload = g_fileDecompressor.Wait(fileNameKey); // Wait for on-going preload if existing
 
 
 	if (createFileName)// && (keepInMemory || canDetour))
@@ -819,7 +819,7 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 
 				bool isWriteAttributes = (DesiredAccess & FILE_WRITE_ATTRIBUTES) != 0;
 
-				if (allowEarlyOut && !useContent && !isWriteAttributes && !wasPreload && !g_objFilesPreloader.CouldBeCompressedFile(fileName))
+				if (allowEarlyOut && !useContent && !isWriteAttributes && !wasPreload && !g_fileDecompressor.CouldBeCompressedFile(fileName))
 				{
 					auto dh = new DetouredHandle(HandleType_File);
 					dh->fileObject = new FileObject();
@@ -1189,7 +1189,7 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 		tempFileName = info.name;
 
 
-	if (g_objFilesPreloader.IsDecompressed(fileNameKey, fileName, info))
+	if (g_fileDecompressor.IsDecompressed(fileNameKey, fileName, info))
 	{
 		*hFileHandle = CreateFileHandle();
 		TrackFileInput();
