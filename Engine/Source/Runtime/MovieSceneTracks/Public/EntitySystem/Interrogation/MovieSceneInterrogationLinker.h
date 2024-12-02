@@ -14,6 +14,7 @@
 #include "EntitySystem/MovieSceneEntitySystemLinkerExtension.h"
 
 #include "EntitySystem/Interrogation/MovieSceneInterrogationExtension.h"
+#include "Evaluation/MovieSceneSequenceHierarchy.h"
 
 struct FGuid;
 struct FMovieSceneBinding;
@@ -242,6 +243,8 @@ public:
 	 */
 	MOVIESCENETRACKS_API void QueryWorldSpaceTransforms(UMovieSceneEntitySystemLinker* Linker, const TBitArray<>& ChannelsToQuery, TSparseArray<TArray<FTransform>>& OutTransformsByChannel) const;
 
+	MOVIESCENETRACKS_API void QueryTransformOrigins(UMovieSceneEntitySystemLinker* Linker, const FMovieSceneSequenceHierarchy* Hierarchy, TArray<FTransform>& OutTransformOrigins, TArray<FMovieSceneSequenceID>& SubsequenceHierarchy, const UObject* InstanceData) const;
+	
 private:
 
 	/** Query implementation functions */
@@ -305,8 +308,9 @@ public:
 	 *
 	 * @param Track      The track to import
 	 * @param InChannel  The channel to import this track onto. FInterrogationChannel::Default() can be used if this interrogator is only being used for a single output.
-	 */
-	MOVIESCENETRACKS_API void ImportTrack(UMovieSceneTrack* Track, FInterrogationChannel InChannel);
+	 * @param SequenceID The SequenceID of the subsequence if importing one.
+	*/
+	MOVIESCENETRACKS_API void ImportTrack(UMovieSceneTrack* Track, FInterrogationChannel InChannel, FMovieSceneSequenceID SequenceID = MovieSceneSequenceID::Invalid);
 
 
 	/**
@@ -317,8 +321,9 @@ public:
 	 * @param Track            The track to import
 	 * @param ObjectBindingID  The binding ID for the object binding that this track resides within
 	 * @param InChannel        The channel to import this track onto. FInterrogationChannel::Default() can be used if this interrogator is only being used for a single output.
+	 * @param SequenceID	   The SequenceID of the subsequence if importing one.
 	 */
-	MOVIESCENETRACKS_API void ImportTrack(UMovieSceneTrack* Track, const FGuid& ObjectBindingID, FInterrogationChannel InChannel);
+	MOVIESCENETRACKS_API void ImportTrack(UMovieSceneTrack* Track, const FGuid& ObjectBindingID, FInterrogationChannel InChannel, FMovieSceneSequenceID SequenceID = MovieSceneSequenceID::Invalid);
 
 
 	/**
@@ -564,11 +569,35 @@ public:
 		PropertyDefinition.Handler->RebuildOperational(PropertyDefinition, PropertyComposites, ValueEntityIDs, Linker, OutValues);
 	}
 
+
+	/**
+	 * Query the transform origin of a subsection based on the imported hiearchy
+	 *
+	 * @param OutTransformOrigins	The interrogated transforms for the currently focused sequence.
+	 * @param SubsequenceHierarchy	The currently focused sequence hierarchy
+	 * @param InstanceData			The object that contains the origin overrides for the world context object of the root sequence.
+	 * 
+	 */
+	void QueryTransformOrigins(TArray<FTransform>& OutTransformOrigins, TArray<FMovieSceneSequenceID>& SubsequenceHierarchy, const UObject* InstanceData) const
+	{
+		Channels.QueryTransformOrigins(Linker, Hierarchy, OutTransformOrigins, SubsequenceHierarchy, InstanceData);
+	}
+
 public:
 
 	const FSparseInterrogationChannelInfo& GetSparseChannelInfo() const override
 	{
 		return Channels.GetSparseChannelInfo();
+	}
+
+	virtual const FMovieSceneSequenceHierarchy* GetHierarchy() const override
+	{
+		return Hierarchy;
+	}
+
+	void SetHierarchy(FMovieSceneSequenceHierarchy* InHierarchy)
+	{
+		Hierarchy = InHierarchy;
 	}
 
 private:
@@ -609,11 +638,15 @@ protected:
 	/** Initial value cache */
 	TSharedPtr<FInitialValueCache> InitialValueCache;
 
+	/** SubSection Hiearchy, for interrogating subsequence data e.g. subsequence transform origins */
+	FMovieSceneSequenceHierarchy* Hierarchy;
+
 	/** Array of shared extra metadata on entities */
 	struct FExtraMetaData
 	{
 		UE::MovieScene::FInterrogationInstance InterrogationInstance;
 		UE::MovieScene::FInterrogationChannel InterrogationChannel;
+		FMovieSceneSequenceID InterrogationSequenceID;
 	};
 	TSparseArray<FExtraMetaData> ExtraMetaData;
 };

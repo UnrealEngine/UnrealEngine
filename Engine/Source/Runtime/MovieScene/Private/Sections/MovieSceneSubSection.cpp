@@ -19,6 +19,7 @@
 #include "EntitySystem/MovieSceneInstanceRegistry.h"
 #include "EntitySystem/IMovieSceneEntityProvider.h"
 #include "Channels/MovieSceneChannelProxy.h"
+#include "EntitySystem/Interrogation/MovieSceneInterrogationLinker.h"
 #include "Tracks/MovieSceneTimeWarpTrack.h"
 #include "Sections/MovieSceneSectionTimingParameters.h"
 #include "Variants/MovieSceneTimeWarpGetter.h"
@@ -739,8 +740,26 @@ void UMovieSceneSubSection::BuildDefaultSubSectionComponents(UMovieSceneEntitySy
 
 	const bool bHasEasing = Easing.GetEaseInDuration() > 0 || Easing.GetEaseOutDuration() > 0;
 
-	const FSubSequencePath PathToRoot = EntityLinker->GetInstanceRegistry()->GetInstance(Params.Sequence.InstanceHandle).GetSubSequencePath();
-	FMovieSceneSequenceID ResolvedSequenceID = PathToRoot.ResolveChildSequenceID(this->GetSequenceID());
+
+	// When interrogating, the sequence ID is known, and set directly, so default to using this value.
+	FMovieSceneSequenceID ResolvedSequenceID = MovieSceneSequenceID::Invalid;
+	
+	const TEntitySystemLinkerExtensionID<IInterrogationExtension> ID = IInterrogationExtension::GetExtensionID();
+	
+	const IInterrogationExtension* Interrogation = EntityLinker->FindExtension<IInterrogationExtension>(ID);
+
+	if (Interrogation)
+	{
+		const FMovieSceneSequenceHierarchy* Hierarchy = Interrogation->GetHierarchy();
+		const FSubSequencePath PathToRoot = FSubSequencePath(Params.Sequence.SequenceID, Hierarchy);
+		ResolvedSequenceID = PathToRoot.ResolveChildSequenceID(this->GetSequenceID());
+	}
+	// During normal evaluation (i.e. not interrogating) the instance registry will have its instance populated, and the sequence ID can be resolved this way.
+	else if (EntityLinker->GetInstanceRegistry()->IsHandleValid(Params.Sequence.InstanceHandle))
+	{
+		const FSubSequencePath PathToRoot = EntityLinker->GetInstanceRegistry()->GetInstance(Params.Sequence.InstanceHandle).GetSubSequencePath();
+		ResolvedSequenceID = PathToRoot.ResolveChildSequenceID(this->GetSequenceID());
+	}
 
 	EMovieSceneTransformChannel Channels = OriginOverrideMask.GetChannels();
 

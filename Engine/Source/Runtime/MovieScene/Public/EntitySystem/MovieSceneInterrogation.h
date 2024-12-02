@@ -10,6 +10,8 @@
 #include "EntitySystem/MovieScenePropertyBinding.h"
 #include "EntitySystem/MovieSceneEntitySystemLinkerExtension.h"
 
+struct FMovieSceneSequenceHierarchy;
+
 namespace UE::MovieScene
 {
 
@@ -68,6 +70,8 @@ public:
 	MOVIESCENE_API static TEntitySystemLinkerExtensionID<IInterrogationExtension> GetExtensionID();
 
 	virtual const FSparseInterrogationChannelInfo& GetSparseChannelInfo() const = 0;
+
+	MOVIESCENE_API virtual const FMovieSceneSequenceHierarchy* GetHierarchy() const = 0;
 
 protected:
 

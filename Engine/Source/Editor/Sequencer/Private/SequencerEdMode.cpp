@@ -48,6 +48,7 @@
 #include "Editor/UnrealEdEngine.h"
 #include "TextureResource.h"
 #include "EditorModeManager.h"
+#include "IMovieScenePlaybackClient.h"
 #include "Components/PrimitiveComponent.h"
 #include "SequencerSelectabilityTool.h"
 
@@ -107,10 +108,27 @@ struct FTrackTransforms
 
 		FInterrogationChannel Channel = Interrogator.ImportTransformHierarchy(SceneComponent, Sequencer, Sequencer->GetFocusedTemplateID());
 
-		if (TrajectoryKeys.Num() > 0)
+		TArray<FMovieSceneSequenceID> SubsequenceHierarchy = Sequencer->GetSubSequenceHierarchy();
+		
+		const FMovieSceneRootEvaluationTemplateInstance& RootInstance = Sequencer->GetEvaluationTemplate();
+		const FMovieSceneSequenceHierarchy* Hierarchy = RootInstance.GetCompiledDataManager()->FindHierarchy(RootInstance.GetCompiledDataID());
+
+		if (Hierarchy)
 		{
-			Times.Add(TrajectoryKeys[0].Time);
-			Interrogator.AddInterrogation(TrajectoryKeys[0].Time);
+			Interrogator.SetHierarchy(const_cast<FMovieSceneSequenceHierarchy*>(Hierarchy));
+
+			FMovieSceneSequenceID OwningSequenceID = MovieSceneSequenceID::Root;
+			for (const FMovieSceneSequenceID SubSequenceID : SubsequenceHierarchy)
+			{
+				if (const UMovieSceneSubSection* SubSection = Sequencer->FindSubSection(SubSequenceID))
+				{
+					if (UMovieSceneTrack* SubTrack = Cast<UMovieSceneTrack>(SubSection->GetOuter()))
+					{
+						Interrogator.ImportTrack(SubTrack, FInterrogationChannel::FromIndex(SubSection->GetRowIndex()), OwningSequenceID);
+					}
+				}
+				OwningSequenceID = SubSequenceID;
+			}
 		}
 
 		const int32 NumTrajectoryKeys = TrajectoryKeys.Num();
@@ -145,8 +163,23 @@ struct FTrackTransforms
 			}
 		}
 
+		TArray<FTransform> OriginTransforms;
+
+		// Get the Instance Data override from the world context object.
+		const IMovieScenePlaybackClient*  Client = Sequencer->GetPlaybackClient();
+		const UObject* InstanceData = Client ? Client->GetInstanceData() : nullptr;
+
 		Interrogator.Update();
 		Interrogator.QueryWorldSpaceTransforms(Channel, Transforms);
+		Interrogator.QueryTransformOrigins(OriginTransforms, SubsequenceHierarchy, InstanceData);
+
+		for (int32 Index = 0; Index < Times.Num(); ++Index)
+		{
+			if (Transforms.IsValidIndex(Index))
+			{
+				Transforms[Index] *= OriginTransforms[Index];
+			}
+		}
 
 		check(Transforms.Num() == Times.Num());
 		Interrogator.Reset();
