@@ -126,6 +126,7 @@ public:
 	void CacheCameraOverscan(int32 InCameraIndex, float InCameraOverscan);
 
 	/** Outputs a warning message regarding animated overscan to the MRQ log if one has not already been output  */
+	UE_DEPRECATED(5.6, "WarnAboutAnimatedOverscan is no longer used; animated overscan is supported in 5.6")
 	void WarnAboutAnimatedOverscan(float InInitialOverscan);
 	
 #if WITH_EDITOR

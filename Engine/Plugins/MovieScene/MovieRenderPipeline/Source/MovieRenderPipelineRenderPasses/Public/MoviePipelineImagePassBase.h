@@ -102,6 +102,7 @@ public:
 protected:
 
 	// UMoviePipelineRenderPass API
+	virtual void OnFrameStartImpl() override;
 	virtual void GatherOutputPassesImpl(TArray<FMoviePipelinePassIdentifier>& ExpectedRenderPasses) override;
 	virtual void SetupImpl(const MoviePipeline::FMoviePipelineRenderPassInitSettings& InPassInitSettings) override;
 	virtual void RenderSample_GameThreadImpl(const FMoviePipelineRenderPassMetrics& InSampleState) override;
@@ -184,11 +185,17 @@ struct MOVIERENDERPIPELINERENDERPASSES_API FAccumulatorPool : public TSharedFrom
 		FGraphEventRef TaskPrereq;
 	};
 
+	virtual ~FAccumulatorPool() = default;
+	
 	TArray<TSharedPtr<FAccumulatorInstance, ESPMode::ThreadSafe>> Accumulators;
 	FCriticalSection CriticalSection;
 
 
 	TSharedPtr<FAccumulatorPool::FAccumulatorInstance, ESPMode::ThreadSafe> BlockAndGetAccumulator_GameThread(int32 InFrameNumber, const FMoviePipelinePassIdentifier& InPassIdentifier);
+
+protected:
+	virtual TSharedPtr<FAccumulatorInstance, ESPMode::ThreadSafe> CreateNewAccumulatorInstance() { return nullptr; }
+	virtual FName GetPoolName() const { return NAME_None; }
 };
 
 template<typename AccumulatorType>
@@ -204,6 +211,18 @@ struct TAccumulatorPool : FAccumulatorPool
 			Accumulators.Add(MakeShared<FAccumulatorInstance, ESPMode::ThreadSafe>(Accumulator));
 		}
 
+	}
+
+protected:
+	virtual TSharedPtr<FAccumulatorInstance, ESPMode::ThreadSafe> CreateNewAccumulatorInstance() override
+	{
+		TSharedPtr<MoviePipeline::IMoviePipelineOverlappedAccumulator, ESPMode::ThreadSafe> Accumulator = MakeShared<AccumulatorType, ESPMode::ThreadSafe>();
+		return MakeShared<FAccumulatorInstance, ESPMode::ThreadSafe>(Accumulator);
+	}
+
+	virtual FName GetPoolName() const override
+	{
+		return AccumulatorType::GetName();
 	}
 };
 

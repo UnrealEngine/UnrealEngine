@@ -226,6 +226,12 @@ void UMovieGraphDefaultRenderer::Render(const FMovieGraphTimeStepData& InTimeSte
 	// the render thread uses it.
 	FlushAsyncEngineSystems(InTimeStepData.EvaluatedConfig);
 
+	// Empty the camera overscan cache at the start of each frame
+	if (InTimeStepData.bIsFirstTemporalSampleForFrame)
+	{
+		CameraOverscanCache.Empty();
+	}
+	
 	// Housekeeping: Clean up any tasks that were completed since the last frame. This lets us have a 
 	// better idea of how much work we're concurrently doing. 
 	{
@@ -247,6 +253,37 @@ void UMovieGraphDefaultRenderer::Render(const FMovieGraphTimeStepData& InTimeSte
 		}
 	}
 
+	// Clean up and shutdown any stale surface queues. This is necessary for anything that changes resolution between frames, such as animated overscan.
+	// The surface queue pool is keyed off of resolution, so if every frame has a new resolution, a new surface queue is created, and subsequently,
+	// only one surface is ever added to the queue (that for the frame that needed that resolution of surface queue). However, when a surface queue isn't full
+	// it can't properly mark surfaces as complete and ready for readback because surface queues natively track "staleness" by how far from the current surface in the queue
+	// a previously queued surface is. So, in order to prevent the surface queue from growing too large, and to force surfaces to complete their readback,
+	// we track the last frame the queue was used on, and if it has been enough frames, we clean it up, forcing any surfaces to read back. This staleness amount
+	// should give any queued surfaces enough frames to complete rendering so that they can be read back by the time Shutdown is called
+	{
+		for (auto Iter = PooledSurfaceQueues.CreateIterator(); Iter; ++Iter)
+		{
+			if (Iter->Value->IsStale())
+			{
+				Iter->Value->Shutdown();
+				Iter.RemoveCurrent();
+			}
+		}
+	}
+
+	// Clean up any stale view render targets
+	{
+		for (auto Iter = PooledViewRenderTargets.CreateIterator(); Iter; ++Iter)
+		{
+			const UE::MovieGraph::DefaultRenderer::FMovieGraphImagePreviewPoolState& State = PooledViewRenderTargetStates[Iter->Key];
+			if (State.IsStale())
+			{
+				PooledViewRenderTargetStates.Remove(Iter->Key);
+				Iter.RemoveCurrent();
+			}
+		}
+	}
+	
 	// Hide the progress widget before we render anything. This allows widget captures to not include the progress bar.
 	GetOwningGraph()->SetPreviewWidgetVisible(false);
 
@@ -487,7 +524,7 @@ void UMovieGraphDefaultRenderer::WarnAboutAnimatedOverscan(float InInitialOversc
 		UE_LOG(
 			LogMovieRenderPipeline,
 			Warning,
-			TEXT("Detected animated Camera Overscan value on shot %s for camera %s. MRG does not support changing resolution between frames, and a resolution computed from the initial overscan (%f) will be used instead. Overscan can be affected by both the Overscan camera property or distortion parameters on the Lens component"),
+			TEXT("Overscan on camera %s changed since start of frame in shot %s, using cached overscan value of %f instead"),
 			*CurrentShot->OuterName,
 			*CurrentShot->InnerName,
 			InInitialOverscan);
@@ -504,12 +541,14 @@ UTextureRenderTarget2D* UMovieGraphDefaultRenderer::GetOrCreateViewRenderTarget(
 
 	if (const TObjectPtr<UTextureRenderTarget2D>* ExistingViewRenderTarget = PooledViewRenderTargets.Find(CombinedParams))
 	{
+		PooledViewRenderTargetStates[CombinedParams].UpdateLastUsedFrame();
 		return *ExistingViewRenderTarget;
 	}
 
 	const TObjectPtr<UTextureRenderTarget2D> NewViewRenderTarget = CreateViewRenderTarget(InInitParams);
 	PooledViewRenderTargets.Emplace(CombinedParams, NewViewRenderTarget);
-
+	PooledViewRenderTargetStates.Emplace(CombinedParams, UE::MovieGraph::DefaultRenderer::FMovieGraphImagePreviewPoolState());
+	
 	return NewViewRenderTarget.Get();
 }
 
@@ -529,6 +568,7 @@ FMoviePipelineSurfaceQueuePtr UMovieGraphDefaultRenderer::GetOrCreateSurfaceQueu
 {
 	if (const FMoviePipelineSurfaceQueuePtr* ExistingSurfaceQueue = PooledSurfaceQueues.Find(InInitParams))
 	{
+		(*ExistingSurfaceQueue)->UpdateLastUsedFrame();
 		return *ExistingSurfaceQueue;
 	}
 
@@ -556,10 +596,13 @@ TArray<FMovieGraphImagePreviewData> UMovieGraphDefaultRenderer::GetPreviewData()
 { 
 	TArray<FMovieGraphImagePreviewData> Results;
 
+	uint64 MostRecentFrame = 0;
+	
 	TSet<FString> CameraNamesInUse;
 	for (const TPair<UE::MovieGraph::DefaultRenderer::FMovieGraphImagePreviewDataPoolParams, TObjectPtr<UTextureRenderTarget2D>>& RenderTarget : PooledViewRenderTargets)
 	{
 		CameraNamesInUse.Add(RenderTarget.Key.Identifier.CameraName);
+		MostRecentFrame = FMath::Max(PooledViewRenderTargetStates[RenderTarget.Key].LastUsedFrame, MostRecentFrame);
 	}
 
 	for (const TPair<UE::MovieGraph::DefaultRenderer::FMovieGraphImagePreviewDataPoolParams, TObjectPtr<UTextureRenderTarget2D>>& RenderTarget : PooledViewRenderTargets)
@@ -571,11 +614,17 @@ TArray<FMovieGraphImagePreviewData> UMovieGraphDefaultRenderer::GetPreviewData()
 		{
 			continue;
 		}
-		
-		FMovieGraphImagePreviewData& Data = Results.AddDefaulted_GetRef();
-		Data.Identifier = RenderTarget.Key.Identifier;
-		Data.Texture = RenderTarget.Value.Get();
-		Data.bMultipleCameraNames = CameraNamesInUse.Num() > 1;
+
+		// In cases of changing resolution between frames (e.g animated overscan) the render target pool will have a render target for each resolution, but
+		// that render target may be for a past frame. So filter out any render targets that aren't from the most recent frame
+		const UE::MovieGraph::DefaultRenderer::FMovieGraphImagePreviewPoolState RenderTargetState = PooledViewRenderTargetStates[RenderTarget.Key];
+		if (RenderTargetState.LastUsedFrame == MostRecentFrame)
+		{
+			FMovieGraphImagePreviewData& Data = Results.AddDefaulted_GetRef();
+			Data.Identifier = RenderTarget.Key.Identifier;
+			Data.Texture = RenderTarget.Value.Get();
+			Data.bMultipleCameraNames = CameraNamesInUse.Num() > 1;
+		}
 	}
 
 	return Results;

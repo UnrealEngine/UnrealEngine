@@ -90,6 +90,13 @@ public:
 
 	void BlockUntilAnyAvailable();
 	void Shutdown();
+
+	/** Updates the stored last used frame to be the current frame */
+	void UpdateLastUsedFrame();
+
+	/** Returns true if the amount of frames between the current frame and the last used frame is greater than a specific threshold */
+	bool IsStale() const;
+	
 private:
 	struct FResolveSurface
 	{
@@ -115,4 +122,7 @@ private:
 	
 	/** How many frames do we wait before we resolve a frame? */
 	int32 FrameResolveLatency;
+
+	/** The last frame this surface was used. Surfaces that haven't been used for a certain number of frames are cleaned up */
+	uint64 LastUsedFrame;
 };

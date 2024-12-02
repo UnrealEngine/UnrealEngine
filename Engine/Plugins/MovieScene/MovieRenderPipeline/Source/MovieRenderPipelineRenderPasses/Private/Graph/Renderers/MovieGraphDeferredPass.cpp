@@ -223,10 +223,17 @@ void FMovieGraphDeferredPass::Render(const FMovieGraphTraversalContext& InFrameT
 		}
 		else
 		{
-			// Current overscan is different from originally cached value, indicating an animated overscan value, so output a warning message
-			if (CameraInfo.ViewInfo.GetOverscan() != CameraOverscan)
+			// Current overscan is different from originally cached value, indicating overscan changed since start of frame, so output a warning message
+			if (CameraInfo.ViewInfo.GetOverscan() != CameraOverscan && InTimeData.bIsFirstTemporalSampleForFrame)
 			{
-				GetRenderer()->WarnAboutAnimatedOverscan(CameraOverscan);
+				UE_LOG(
+					LogMovieRenderPipeline,
+					Warning,
+					TEXT("Overscan on camera %s changed since start of frame %d in shot %s, scaling resolution by cached overscan value of %f instead to keep frame resolution consistent"),
+					*InFrameTraversalContext.RenderDataIdentifier.CameraName,
+					InTimeData.ShotOutputFrameNumber,
+					*InFrameTraversalContext.Shot->OuterName,
+					CameraOverscan);
 			}
 		}
 

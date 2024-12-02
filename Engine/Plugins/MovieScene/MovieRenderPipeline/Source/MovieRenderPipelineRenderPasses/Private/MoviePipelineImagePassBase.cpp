@@ -155,10 +155,11 @@ TWeakObjectPtr<UTextureRenderTarget2D> UMoviePipelineImagePassBase::CreateViewRe
 	NewTarget->InitCustomFormat(InSize.X, InSize.Y, EPixelFormat::PF_FloatRGBA, false);
 	NewTarget->AddToRoot();
 
-	if (GetPipeline()->GetPreviewTexture() == nullptr)
-	{
-		GetPipeline()->SetPreviewTexture(NewTarget.Get());
-	}
+	// Always update the preview texture to the new texture, so that in cases where resolution is changing between frames (e.g. animated overscan)
+	// the preview texture continues to be for the most recent frame.
+	// TODO: Multi-camera support - As there is only one preview texture, and there is no way to distinguish which camera we are creating the texture for,
+	// we can't be sure that the newest preview texture is for the same camera as previous frames.
+	GetPipeline()->SetPreviewTexture(NewTarget.Get());
 
 	return NewTarget;
 }
@@ -402,6 +403,27 @@ void UMoviePipelineImagePassBase::SetupViewForViewModeOverride(FSceneView* View)
 	UE::MovieRenderPipeline::UpdateSceneViewForShowFlags(View);
 }
 
+void UMoviePipelineImagePassBase::OnFrameStartImpl()
+{
+	Super::OnFrameStartImpl();
+
+	// Clean up and shutdown any stale surface queues. This is necessary for anything that changes resolution between frames, such as animated overscan.
+	// The surface queue pool is keyed off of resolution, so if every frame has a new resolution, a new surface queue is created, and subsequently,
+	// only one surface is ever added to the queue (that for the frame that needed that resolution of surface queue). However, when a surface queue isn't full
+	// it can't properly mark surfaces as complete and ready for readback because surface queues natively track "staleness" by how far from the current surface in the queue
+	// a previously queued surface is. So, in order to prevent the surface queue from growing too large, and to force surfaces to complete their readback,
+	// we track the last frame the queue was used on, and if it has been enough frames, we clean it up, forcing any surfaces to read back. This staleness amount
+	// should give any queued surfaces enough frames to complete rendering so that they can be read back by the time Shutdown is called
+	for (auto Iter = SurfaceQueues.CreateIterator(); Iter; ++Iter)
+	{
+		if (Iter->Value->IsStale())
+		{
+			Iter->Value->Shutdown();
+			Iter.RemoveCurrent();
+		}
+	}
+}
+
 void UMoviePipelineImagePassBase::GatherOutputPassesImpl(TArray<FMoviePipelinePassIdentifier>& ExpectedRenderPasses)
 {
 	Super::GatherOutputPassesImpl(ExpectedRenderPasses);
@@ -444,11 +466,19 @@ FSceneView* UMoviePipelineImagePassBase::GetSceneViewForSampleState(FSceneViewFa
 	}
 	else
 	{
-		// Check for animated overscan, and warn if animated overscan was detected
 		const float CachedOverscan = GetPipeline()->GetCachedCameraOverscan(InOutSampleState.OutputState.CameraIndex);
-		if (CameraInfo.ViewInfo.GetOverscan() != CachedOverscan)
+		
+		// Current overscan is different from originally cached value, indicating overscan changed since start of frame, so output a warning message
+		if (CameraInfo.ViewInfo.GetOverscan() != CachedOverscan && InOutSampleState.OutputState.IsFirstTemporalSample())
 		{
-			GetPipeline()->WarnAboutAnimatedOverscan(CachedOverscan);
+			UE_LOG(
+				LogMovieRenderPipeline,
+				Warning,
+				TEXT("Overscan on camera %s changed since start of frame %d in shot %s, scaling resolution by cached overscan value of %f instead to keep frame resolution consistent"),
+				*InOutSampleState.OutputState.CameraName,
+				InOutSampleState.OutputState.ShotOutputFrameNumber,
+				*InOutSampleState.OutputState.ShotName,
+				CachedOverscan);
 		}
 
 		// Update the sample state with this camera's overscan instead of the config overscan it is filled with initially
@@ -718,6 +748,22 @@ TSharedPtr<FAccumulatorPool::FAccumulatorInstance, ESPMode::ThreadSafe> FAccumul
 					AvailableIndex = Index;
 					break;
 				}
+			}
+		}
+
+		// If a free accumulator wasn't found, try creating a new one
+		if (AvailableIndex == INDEX_NONE)
+		{
+			if (TSharedPtr<FAccumulatorInstance, ESPMode::ThreadSafe> NewAccumulatorInstance = CreateNewAccumulatorInstance())
+			{
+				NewAccumulatorInstance->ActiveFrameNumber = InFrameNumber;
+				NewAccumulatorInstance->ActivePassIdentifier = InPassIdentifier;
+				NewAccumulatorInstance->bIsActive = true;
+				NewAccumulatorInstance->TaskPrereq = nullptr;
+			
+				AvailableIndex = Accumulators.Num();
+				Accumulators.Add(NewAccumulatorInstance);
+				UE_LOG(LogMovieRenderPipeline, Log, TEXT("Allocated a Accumulator for Pool %s, New Pool Count: %d"), *GetPoolName().ToString(), Accumulators.Num());
 			}
 		}
 	}

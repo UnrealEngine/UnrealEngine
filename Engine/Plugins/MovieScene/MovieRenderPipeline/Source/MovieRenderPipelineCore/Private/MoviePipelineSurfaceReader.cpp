@@ -265,6 +265,8 @@ FMoviePipelineSurfaceQueue::FMoviePipelineSurfaceQueue(FIntPoint InSurfaceSize, 
 	}
 
 	FrameResolveLatency = 1;
+
+	UpdateLastUsedFrame();
 }
 
 FMoviePipelineSurfaceQueue::~FMoviePipelineSurfaceQueue()
@@ -316,6 +318,17 @@ void FMoviePipelineSurfaceQueue::Shutdown()
 		// These should now all be available.
 		ensureMsgf(ResolveSurface.Surface->IsAvailable(), TEXT("Flushed rendering commands but surface reader didn't perform the readback on a surface!"));
 	}
+}
+
+void FMoviePipelineSurfaceQueue::UpdateLastUsedFrame()
+{
+	LastUsedFrame = GFrameCounter;
+}
+
+bool FMoviePipelineSurfaceQueue::IsStale() const
+{
+	constexpr int32 StaleThreshold = 3;
+	return GFrameCounter - LastUsedFrame > StaleThreshold;
 }
 
 void FMoviePipelineSurfaceQueue::OnRenderTargetReady_RenderThread(const FTextureRHIRef InRenderTarget, TSharedRef<FImagePixelDataPayload, ESPMode::ThreadSafe> InFramePayload, TUniqueFunction<void(TUniquePtr<FImagePixelData>&&)>&& InFunctionCallback)

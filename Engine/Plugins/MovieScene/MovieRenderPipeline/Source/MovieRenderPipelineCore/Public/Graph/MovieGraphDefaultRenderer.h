@@ -137,6 +137,31 @@ namespace UE::MovieGraph::DefaultRenderer
 		}
 	};
 
+	/** State object to keep track of the state of image render targets in the image render target pool */
+	struct FMovieGraphImagePreviewPoolState
+	{
+		FMovieGraphImagePreviewPoolState()
+		{
+			UpdateLastUsedFrame();
+		}
+		
+		/** The last frame that the render target was used */
+		uint64 LastUsedFrame;
+
+		/** Updates the last used frame to the current frame counter */
+		void UpdateLastUsedFrame()
+		{
+			LastUsedFrame = GFrameCounter;
+		}
+
+		/** Compares the last used frame to the current frame counter and returns true of the difference is larger than the specified threshold */
+		bool IsStale() const
+		{
+			constexpr int32 StaleThreshold = 3;
+			return GFrameCounter - LastUsedFrame > StaleThreshold;
+		}
+	};
+	
 	struct FSurfaceAccumulatorPool : public TSharedFromThis<FSurfaceAccumulatorPool>
 	{
 		struct FInstance
@@ -289,6 +314,7 @@ public:
 	float GetCameraOverscan(int32 InCameraIndex);
 
 	/** Outputs a warning message regarding animated overscan to the MRQ log if one has not already been output  */
+	UE_DEPRECATED(5.6, "WarnAboutAnimatedOverscan is no longer used; animated overscan is supported in 5.6")
 	void WarnAboutAnimatedOverscan(float InInitialOverscan);
 	
 public:
@@ -340,6 +366,9 @@ protected:
 	*/
 	TMap<UE::MovieGraph::DefaultRenderer::FMovieGraphImagePreviewDataPoolParams, TObjectPtr<UTextureRenderTarget2D>> PooledViewRenderTargets;
 
+	/** States for the render targets stored in PooledViewRenderTargets */
+	TMap<UE::MovieGraph::DefaultRenderer::FMovieGraphImagePreviewDataPoolParams, UE::MovieGraph::DefaultRenderer::FMovieGraphImagePreviewPoolState> PooledViewRenderTargetStates;
+	
 	/*
 	* This is a list of Surfaces that we can copy our render target to immediately after
 	* it is drawn to. This is read back to the CPU a frame later (to avoid blocking the

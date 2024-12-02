@@ -27,6 +27,12 @@ public:
 		TeardownImpl();
 	}
 
+	/** Called at the start of a new frame to allow the render pass to perform any pre-frame operations */
+	void OnFrameStart()
+	{
+		OnFrameStartImpl();
+	}
+	
 	/** An array of identifiers for the output buffers expected as a result of this render pass. */
 	void GatherOutputPasses(TArray<FMoviePipelinePassIdentifier>& ExpectedRenderPasses)
 	{
@@ -57,6 +63,7 @@ protected:
 	virtual void SetupImpl(const MoviePipeline::FMoviePipelineRenderPassInitSettings& InPassInitSettings) {}
 	virtual void WaitUntilTasksComplete() {}
 	virtual void TeardownImpl() {}
+	virtual void OnFrameStartImpl() {}
 	virtual void GatherOutputPassesImpl(TArray<FMoviePipelinePassIdentifier>& ExpectedRenderPasses) {}
 	virtual void RenderSample_GameThreadImpl(const FMoviePipelineRenderPassMetrics& InSampleState) {}
 	virtual bool IsAlphaInTonemapperRequiredImpl() const { return false; }

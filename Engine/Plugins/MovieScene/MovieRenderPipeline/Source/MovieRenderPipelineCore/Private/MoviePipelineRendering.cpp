@@ -167,6 +167,11 @@ void UMoviePipeline::RenderFrame()
 	// Send any output frames that have been completed since the last render.
 	ProcessOutstandingFinishedFrames();
 
+	if (CachedOutputState.IsFirstTemporalSample())
+	{
+		CameraOverscanCache.Empty();
+	}
+	
 	FMoviePipelineCameraCutInfo& CurrentCameraCut = ActiveShotList[CurrentShotIndex]->ShotInfo;
 	APlayerController* LocalPlayerController = GetWorld()->GetFirstPlayerController();
 
@@ -207,9 +212,26 @@ void UMoviePipeline::RenderFrame()
 	check(HighResSettings);
 	check(OutputSettings);
 
-	// TODO: Not much support here for multi-camera, so simply get the player controller camera and use its overscan value
-	// Use the cache to get the overscan value for resolution scaling so that it doesn't vary between frames
-	const float CameraOverscan  = CameraOverscanCache[INDEX_NONE];
+	float CameraOverscan = 0.0f;
+	if (!CameraOverscanCache.Contains(INDEX_NONE))
+	{
+		// If the cache does not contain a default overscan (likely because it has been cleared as the start of a new frame),
+		// cache the default camera overscan at INDEX_NONE to ensure anything that doesn't have multi-camera support still has an overscan value to utilize
+		// TODO: Not much support here for multi-camera, so simply get the player controller camera and use its overscan value
+		if (UCameraComponent* BoundCamera = MovieSceneHelpers::CameraComponentFromRuntimeObject(LocalPlayerController->PlayerCameraManager->GetViewTarget()))
+		{
+			FMinimalViewInfo CameraViewInfo;
+			BoundCamera->GetCameraView(GetWorld()->GetDeltaSeconds(), CameraViewInfo);
+			CameraOverscan = CameraViewInfo.GetOverscan();
+		}
+		
+		CameraOverscanCache.Add(INDEX_NONE, CameraOverscan);
+	}
+	else
+	{
+		// Use the cache to get the overscan value for resolution scaling so that it doesn't vary between subsamples
+		CameraOverscan = CameraOverscanCache[INDEX_NONE];
+	}
 	
 	FIntPoint TileCount = FIntPoint(HighResSettings->TileCount, HighResSettings->TileCount);
 	FIntPoint OriginalTileCount = TileCount;
@@ -291,6 +313,11 @@ void UMoviePipeline::RenderFrame()
 	// Reset our flag for this frame.
 	bHasRenderedFirstViewThisFrame = false;
 
+	for (UMoviePipelineRenderPass* RenderPass : InputBuffers)
+	{
+		RenderPass->OnFrameStart();
+	}
+	
 	// If this is the first sample for a new frame, we want to notify the output builder that it should expect data to accumulate for this frame.
 	if (CachedOutputState.IsFirstTemporalSample())
 	{
