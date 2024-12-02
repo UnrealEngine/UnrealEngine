@@ -66,7 +66,7 @@ enum ECOInstanceFlags
 	UsedByComponent					= 1 << 5,	// If any components are using this instance, they will set flag every frame
 	UsedByComponentInPlay			= 1 << 6,	// If any components are using this instance in play, they will set flag every frame
 	UsedByPlayerOrNearIt			= 1 << 7,	// The instance is used by the player or is near the player, used to give more priority to its updates
-	DiscardedByNumInstancesLimit	= 1 << 8,	// The instance is descarded because we exceeded the limit of instances generated 
+	DiscardedByNumInstancesLimit	= 1 << 8,	// The instance is discarded because we exceeded the limit of instances generated 
 
 	// Types of updates
 	PendingLODsUpdate				= 1 << 9,	// Used to queue an update due to a change in LODs required by the instance
@@ -227,7 +227,7 @@ public:
 	// \TODO: Create a key based on a struct instead of generating strings dynamically.
 	UPROPERTY(Transient)
 	TMap<FString, TWeakObjectPtr<UTexture2D>> TextureReuseCache;
-	
+
 	UE::Tasks::FTaskEvent AssetAsyncLoadCompletionEvent = UE::Tasks::FTaskEvent(TEXT(""));
 
 	// Only used in LiveUpdateMode to reuse core instances between updates and their temp data to speed up updates, but spend way more memory
@@ -310,7 +310,7 @@ private:
 	// 
 	FCustomizableInstanceComponentData* GetComponentData(FCustomizableObjectComponentIndex ObjectComponentIndex);
 	const FCustomizableInstanceComponentData* GetComponentData(FCustomizableObjectComponentIndex ObjectComponentIndex) const;
-
+	
 	//
 	USkeleton* MergeSkeletons(UCustomizableObject& CustomizableObject, const FMutableRefSkeletalMeshData& RefSkeletalMeshData, FCustomizableObjectComponentIndex ObjectComponentIndex, bool& bOutCreatedNewSkeleton);
 
@@ -341,7 +341,7 @@ public:
 	int32 GetState() const;
 
 	void SetState(int32 InState);
-	
+
 	FCustomizableObjectInstanceDescriptor& GetDescriptor() const;
 
 	void SetDescriptor(const FCustomizableObjectInstanceDescriptor& InDescriptor);

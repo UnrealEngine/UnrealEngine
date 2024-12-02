@@ -23,9 +23,6 @@
 
 #if WITH_EDITOR
 #include "LevelEditorViewport.h"
-#else
-#include "Camera/CameraComponent.h"
-#include "PrimitiveDrawingUtils.h"
 #endif
 
 static TAutoConsoleVariable<int32> CVarNumGeneratedInstancesLimit(
@@ -253,16 +250,16 @@ void UCustomizableInstanceLODManagement::UpdateInstanceDistsAndLODs(FMutableInst
 			for (int32 i = 0; i < NumGeneratedInstancesLimitLODs && i < SortedInstances.Num(); ++i)
 			{
 				const UCustomizableObject* CO = SortedInstances[i]->GetCustomizableObject();
-				int32 NumObjectComponents = CO ? CO->GetComponentCount() : 0;
-				RequestedLODs.Init(MAX_uint16, NumObjectComponents);
+				const int32 NumObjectComponents = CO ? CO->GetComponentCount() : 0;
+				RequestedLODs.Init(0, NumObjectComponents);
 
 				if (!bAlreadyReachedFixedLOD && SortedInstances[i]->GetMinSquareDistToPlayer() < DistanceForFixedLODSquared)
 				{
-					SortedInstances[i]->SetRequestedLODs(0, 0, RequestedLODs, InOutRequestedUpdates);
+					SortedInstances[i]->SetRequestedLODs(0, INDEX_NONE, RequestedLODs, InOutRequestedUpdates);
 				}
 				else
 				{
-					SortedInstances[i]->SetRequestedLODs(2, 0, RequestedLODs, InOutRequestedUpdates);
+					SortedInstances[i]->SetRequestedLODs(MAX_int32, INDEX_NONE, RequestedLODs, InOutRequestedUpdates);
 					bAlreadyReachedFixedLOD = true;
 				}
 			}
@@ -270,16 +267,16 @@ void UCustomizableInstanceLODManagement::UpdateInstanceDistsAndLODs(FMutableInst
 			for (int32 i = NumGeneratedInstancesLimitLODs; i < NumGeneratedInstancesLimitLODs + NumGeneratedInstancesLimitLOD1 && i < SortedInstances.Num(); ++i)
 			{
 				const UCustomizableObject* CO = SortedInstances[i]->GetCustomizableObject();
-				int32 NumObjectComponents = CO ? CO->GetComponentCount() : 0;
-				RequestedLODs.Init(MAX_uint16, NumObjectComponents);
+				const int32 NumObjectComponents = CO ? CO->GetComponentCount() : 0;
+				RequestedLODs.Init(0, NumObjectComponents);
 
 				if (!bAlreadyReachedFixedLOD && SortedInstances[i]->GetMinSquareDistToPlayer() < DistanceForFixedLODSquared)
 				{
-					SortedInstances[i]->SetRequestedLODs(1, 0, RequestedLODs, InOutRequestedUpdates);
+					SortedInstances[i]->SetRequestedLODs(1, INDEX_NONE, RequestedLODs, InOutRequestedUpdates);
 				}
 				else
 				{
-					SortedInstances[i]->SetRequestedLODs(2, 0, RequestedLODs, InOutRequestedUpdates);
+					SortedInstances[i]->SetRequestedLODs(MAX_int32, INDEX_NONE, RequestedLODs, InOutRequestedUpdates);
 					bAlreadyReachedFixedLOD = true;
 				}
 			}
@@ -287,9 +284,9 @@ void UCustomizableInstanceLODManagement::UpdateInstanceDistsAndLODs(FMutableInst
 			for (int32 i = NumGeneratedInstancesLimitLODs + NumGeneratedInstancesLimitLOD1; i < NumGeneratedInstancesLimitLODs + NumGeneratedInstancesLimitLOD1 + NumGeneratedInstancesLimitLOD2 && i < SortedInstances.Num(); ++i)
 			{
 				const UCustomizableObject* CO = SortedInstances[i]->GetCustomizableObject();
-				int32 NumObjectComponents = CO ? CO->GetComponentCount() : 0;
-				RequestedLODs.Init(MAX_uint16, NumObjectComponents);
-				SortedInstances[i]->SetRequestedLODs(2, 0, RequestedLODs, InOutRequestedUpdates);
+				const int32 NumObjectComponents = CO ? CO->GetComponentCount() : 0;
+				RequestedLODs.Init(0, NumObjectComponents);
+				SortedInstances[i]->SetRequestedLODs(2, INDEX_NONE, RequestedLODs, InOutRequestedUpdates);
 			}
 
 			for (int32 i = NumGeneratedInstancesLimitLODs + NumGeneratedInstancesLimitLOD1 + NumGeneratedInstancesLimitLOD2; i < SortedInstances.Num(); ++i)
@@ -303,9 +300,9 @@ void UCustomizableInstanceLODManagement::UpdateInstanceDistsAndLODs(FMutableInst
 			for (int32 i = 0; i < SortedInstances.Num(); ++i)
 			{
 				const UCustomizableObject* CO = SortedInstances[i]->GetCustomizableObject();
-				int32 NumObjectComponents = CO ? CO->GetComponentCount() : 0;
-				RequestedLODs.Init(MAX_uint16, NumObjectComponents);
-				SortedInstances[i]->SetRequestedLODs(2, 0, RequestedLODs, InOutRequestedUpdates);
+				const int32 NumObjectComponents = CO ? CO->GetComponentCount() : 0;
+				RequestedLODs.Init(0, NumObjectComponents);
+				SortedInstances[i]->SetRequestedLODs(0, INDEX_NONE, RequestedLODs, InOutRequestedUpdates);
 			}
 		}
 	}
