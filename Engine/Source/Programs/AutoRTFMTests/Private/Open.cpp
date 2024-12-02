@@ -307,7 +307,7 @@ TEST_CASE("Open.Collision")
 
         SECTION("Transact(Open(RecordOpenWriteNoMemoryValidation()), Open(Assign)) <large>")
         {
-            FLargeStruct LargeStruct;
+            FLargeStruct LargeStruct{};
             AutoRTFM::Transact([&]
             {
                 AutoRTFM::Open([&]
@@ -644,7 +644,7 @@ TEST_CASE("Open.Collision")
 
     SECTION("Transact(Open(RecordOpenWriteNoMemoryValidation()), Open(RecordOpenWrite()), Open(Assign)) <large>")
     {
-        FLargeStruct LargeStruct;
+        FLargeStruct LargeStruct{};
         AutoRTFM::Transact([&]
         {
             AutoRTFM::Open([&]
