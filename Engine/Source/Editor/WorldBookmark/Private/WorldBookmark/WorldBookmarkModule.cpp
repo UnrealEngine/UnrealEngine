@@ -4,17 +4,23 @@
 #include "WorldBookmark/WorldBookmark.h"
 #include "WorldBookmark/WorldBookmarkCommands.h"
 #include "WorldBookmark/WorldBookmarkDetailsCustomization.h"
+#include "WorldBookmark/WorldBookmarkEditorSettings.h"
 #include "WorldBookmark/WorldBookmarkStyle.h"
 #include "WorldBookmark/Browser/SWorldBookmarkBrowser.h"
 
 #include "AssetRegistry/IAssetRegistry.h"
 #include "AssetRegistry/AssetData.h"
+#include "EditorState/EditorStateSubsystem.h"
+#include "EditorState/WorldEditorState.h"
+#include "Framework/Notifications/NotificationManager.h"
+#include "GameFramework/WorldSettings.h"
 #include "LevelEditor.h"
 #include "Misc/MessageDialog.h"
 #include "Modules/ModuleManager.h"
 #include "ObjectTools.h"
 #include "PropertyEditorModule.h"
 #include "Widgets/Docking/SDockTab.h"
+#include "Widgets/Notifications/SNotificationList.h"
 #include "WorkspaceMenuStructure.h"
 #include "WorkspaceMenuStructureModule.h"
 
@@ -42,6 +48,12 @@ void FWorldBookmarkModule::StartupModule()
 		PropertyModule.RegisterCustomPropertyTypeLayout(FWorldBookmarkCategory::StaticStruct()->GetFName(), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FWorldBookmarkCategoryCustomization::MakeInstance));
 
 		OnAddExtraObjectsToDeleteDelegateHandle = FEditorDelegates::OnAddExtraObjectsToDelete.AddRaw(this, &FWorldBookmarkModule::OnAddExtraObjectsToDelete);
+
+		// Listen for map change events
+		OnMapChangedHandle = LevelEditorModule.OnMapChanged().AddRaw(this, &FWorldBookmarkModule::OnMapChanged);
+
+		// Validate level default bookmark changes
+		OnDefaultBookmarkChangedHandle = AWorldSettings::OnDefaultBookmarkChanged.AddRaw(this, &FWorldBookmarkModule::OnDefaultBookmarkChanged);
 	}
 }
 
@@ -57,6 +69,8 @@ void FWorldBookmarkModule::ShutdownModule()
 			{
 				TabManager->UnregisterTabSpawner(WorldBookmarkBrowserTabId);
 			}
+
+			LevelEditorModule->OnMapChanged().Remove(OnMapChangedHandle);
 		}		
 
 		if (FPropertyEditorModule* PropertyModule = FModuleManager::GetModulePtr<FPropertyEditorModule>("PropertyEditor"))
@@ -72,7 +86,10 @@ void FWorldBookmarkModule::ShutdownModule()
 			}
 		}
 
+		AWorldSettings::OnDefaultBookmarkChanged.Remove(OnDefaultBookmarkChangedHandle);
+
 		ClassesToUnregisterOnShutdown.Empty();
+		StructsToUnregisterOnShutdown.Empty();
 
 		FEditorDelegates::OnAddExtraObjectsToDelete.Remove(OnAddExtraObjectsToDeleteDelegateHandle);
 	}
@@ -171,6 +188,77 @@ void FWorldBookmarkModule::OnAddExtraObjectsToDelete(const TArray<UObject*>& InO
 			}
 		}
 	}
+}
+
+void FWorldBookmarkModule::OnMapChanged(UWorld* InWorld, EMapChangeType InMapChangeType)
+{
+	if (InMapChangeType != EMapChangeType::LoadMap)
+	{
+		return;
+	}
+
+	// Load the default bookmark if the user has that option enabled
+	const UWorldBookmarkEditorPerProjectUserSettings* Settings = GetDefault<UWorldBookmarkEditorPerProjectUserSettings>();
+	if (Settings->bEnableDefaultBookmarks)
+	{
+		// Skip loading the default bookmark if the map change was actually caused by loading a bookmark
+		if (!UEditorStateSubsystem::Get()->IsRestoringEditorState())
+		{
+			if (IsDefaultBookmarkValid(InWorld->GetWorldSettings()))
+			{
+				// At this point, make sure we are really dealing with a World Bookmark. Otherwise, do nothing.
+				if (UWorldBookmark* WorldBookmark = Cast<UWorldBookmark>(InWorld->GetWorldSettings()->GetDefaultBookmark()))
+				{
+					WorldBookmark->Load();
+				}
+			}
+			else
+			{					
+				ShowInvalidDefaultBookmarkNotification(LOCTEXT("DefaultBookmarkIncorrectWorld_OnMapChanged", "Default bookmark not applied"));
+			}
+		}
+	}
+}
+
+void FWorldBookmarkModule::OnDefaultBookmarkChanged(AWorldSettings* InWorldSettings)
+{
+	if (!IsDefaultBookmarkValid(InWorldSettings))
+	{
+		ShowInvalidDefaultBookmarkNotification(LOCTEXT("DefaultBookmarkIncorrectWorld_OnDefaultBookmarkChanged", "Invalid default bookmark"));
+		InWorldSettings->SetDefaultBookmark(nullptr);
+	}
+}
+
+bool FWorldBookmarkModule::IsDefaultBookmarkValid(const AWorldSettings* InWorldSettings) const
+{
+	UWorldBookmark* WorldBookmark = InWorldSettings ? Cast<UWorldBookmark>(InWorldSettings->GetDefaultBookmark()) : nullptr;
+	if (!WorldBookmark)
+	{
+		return true; // Not specifying any bookmark (or, possibly, another type of bookmark) is valid
+	}
+
+	// Validate that the world bookmark's world is our actual world
+	TSoftObjectPtr<UWorld> BookmarkWorld = WorldBookmark->GetEditorState<UWorldEditorState>()->GetStateWorld();
+	return BookmarkWorld == InWorldSettings->GetWorld();
+}
+
+void FWorldBookmarkModule::ShowInvalidDefaultBookmarkNotification(const FText& InNotificationTitle) const
+{
+	// Show toast.
+	FNotificationInfo Info(InNotificationTitle);
+	Info.SubText = LOCTEXT("DefaultBookmarkIncorrectWorld_NotificationSubText", "The default bookmark is referencing another world");
+	Info.ExpireDuration = 5.0f;
+	Info.bFireAndForget = true;
+	Info.Image = FCoreStyle::Get().GetBrush(TEXT("MessageLog.Warning"));
+	Info.HyperlinkText = LOCTEXT("DefaultBookmarkIncorrectWorld_ShowWorldSettings", "Show World Settings");
+	Info.Hyperlink = FSimpleDelegate::CreateLambda([=]()
+	{
+		// Open the World Settings tab
+		FLevelEditorModule& LevelEditorModule = FModuleManager::LoadModuleChecked<FLevelEditorModule>("LevelEditor");
+		LevelEditorModule.GetLevelEditorTabManager()->TryInvokeTab(FName("WorldSettingsTab"));
+	});
+
+	FSlateNotificationManager::Get().AddNotification(Info);
 }
 
 #undef LOCTEXT_NAMESPACE

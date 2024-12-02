@@ -5,6 +5,7 @@
 #include "Delegates/IDelegateInstance.h"
 #include "Modules/ModuleInterface.h"
 #include "Templates/SharedPointer.h"
+#include "UnrealEdMisc.h"
 
 class FSpawnTabArgs;
 class FTabManager;
@@ -33,8 +34,15 @@ private:
 	TSharedRef<SWidget> CreateWorldBookmarkBrowser();
 
 	void OnAddExtraObjectsToDelete(const TArray<UObject*>& InObjectsToDelete, TSet<UObject*>& OutSecondaryObjects);
+	void OnMapChanged(UWorld* InWorld, EMapChangeType InMapChangeType);
+	void OnDefaultBookmarkChanged(AWorldSettings* InWorldSettings);
+
+	bool IsDefaultBookmarkValid(const AWorldSettings* InWorldSettings) const;
+	void ShowInvalidDefaultBookmarkNotification(const FText& InNotificationTitle) const;
 
 	FDelegateHandle OnAddExtraObjectsToDeleteDelegateHandle;
+	FDelegateHandle OnMapChangedHandle;
+	FDelegateHandle OnDefaultBookmarkChangedHandle;
 
 	TArray<FName> ClassesToUnregisterOnShutdown;
 	TArray<FName> StructsToUnregisterOnShutdown;

@@ -62,7 +62,12 @@ public:
 	 * @param InState		Collection of states to restore.
 	 */
 	UNREALED_API void RestoreEditorState(const FEditorStateCollection& InState, const TArray<TSubclassOf<UEditorState>>& InEditorStateTypeFilter);
-	
+
+	/**
+	 * Returns true if the subsystem is currently restoring an editor state.
+	 */
+	UNREALED_API bool IsRestoringEditorState() const;
+		
 private:
 	UNREALED_API void RegisterEditorStateType(TSubclassOf<UEditorState> InEditorStateType);
 	UNREALED_API void UnregisterEditorStateType(TSubclassOf<UEditorState> InEditorStateType);
@@ -70,4 +75,6 @@ private:
 	void OutputOperationResult(const UEditorState* InState, bool bRestore, const UEditorState::FOperationResult& InOperationResult) const;
 
 	TArray<TSubclassOf<UEditorState>> RegisteredEditorStateTypes;
+
+	bool bIsRestoringEditorState = false;
 };

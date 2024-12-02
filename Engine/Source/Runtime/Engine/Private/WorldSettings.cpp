@@ -51,6 +51,7 @@ ENGINE_API float GNewWorldToMetersScale = 0.0f;
 #if WITH_EDITOR
 AWorldSettings::FOnBookmarkClassChanged AWorldSettings::OnBookmarkClassChanged;
 AWorldSettings::FOnNumberOfBookmarksChanged AWorldSettings::OnNumberOfBoomarksChanged;
+AWorldSettings::FOnDefaultBookmarkChanged AWorldSettings::OnDefaultBookmarkChanged;
 
 namespace WorldSettingsUtils
 {
@@ -901,6 +902,10 @@ void AWorldSettings::InternalPostPropertyChanged(FName PropertyName)
 	{
 		UpdateBookmarkClass();
 	}
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(AWorldSettings, DefaultBookmark))
+	{
+		OnDefaultBookmarkChanged.Broadcast(this);
+	}
 
 	if (GetWorld() != nullptr && GetWorld()->PersistentLevel && GetWorld()->PersistentLevel->GetWorldSettings() == this)
 	{
@@ -1038,6 +1043,20 @@ void AWorldSettings::ClearAllBookmarks()
 		}
 	}
 }
+
+#if WITH_EDITOR
+
+UBookmarkBase* AWorldSettings::GetDefaultBookmark() const
+{
+	return DefaultBookmark;
+}
+
+void AWorldSettings::SetDefaultBookmark(UBookmarkBase* InDefaultBookmark)
+{
+	DefaultBookmark = InDefaultBookmark;
+}
+
+#endif
 
 void AWorldSettings::AdjustNumberOfBookmarks()
 {

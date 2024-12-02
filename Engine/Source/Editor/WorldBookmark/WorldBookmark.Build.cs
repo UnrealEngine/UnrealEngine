@@ -15,6 +15,7 @@ public class WorldBookmark : ModuleRules
 				"ContentBrowserData",
 				"Core",
 				"CoreUObject",
+				"DeveloperSettings",
 				"EditorSubsystem",
 				"EditorConfig",
 				"Engine",

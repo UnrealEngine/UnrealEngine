@@ -899,6 +899,12 @@ private:
 	UPROPERTY()
 	TSubclassOf<class UBookmarkBase> LastBookmarkClass;
 
+#if WITH_EDITORONLY_DATA
+	// Bookmark that will be applied when the level is loaded in the editor.
+	UPROPERTY(EditAnywhere, Category=Bookmark)
+	TObjectPtr<class UBookmarkBase> DefaultBookmark;
+#endif 
+
 public:
 	ENGINE_API virtual FSoftClassPath GetAISystemClassName() const;
 
@@ -913,6 +919,9 @@ public:
 
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnNumberOfBookmarksChanged, AWorldSettings*);
 	static ENGINE_API FOnNumberOfBookmarksChanged OnNumberOfBoomarksChanged;
+
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnDefaultBookmarkChanged, AWorldSettings*);
+	static ENGINE_API FOnDefaultBookmarkChanged OnDefaultBookmarkChanged;
 #endif
 
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnNaniteSettingsChanged, AWorldSettings*);
@@ -981,6 +990,18 @@ public:
 	 * Clears all references to current bookmarks.
 	 */
 	ENGINE_API void ClearAllBookmarks();
+
+#if WITH_EDITOR
+	/**
+	 * Get the bookmark that will be applied when the map is opened in the editor.
+	 */
+	ENGINE_API class UBookmarkBase* GetDefaultBookmark() const;
+
+	/**
+	 * Set the bookmark that will be applied when the map is opened in the editor.
+	 */
+	ENGINE_API void SetDefaultBookmark(class UBookmarkBase* InDefaultBookmark);
+#endif
 
 #if WITH_EDITORONLY_DATA
 private: //DEPRECATED

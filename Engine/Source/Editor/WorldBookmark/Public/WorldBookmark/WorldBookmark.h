@@ -5,6 +5,7 @@
 #include "UObject/Interface.h"
 #include "UObject/ObjectSaveContext.h"
 #include "EditorState/EditorStateCollection.h"
+#include "Engine/BookmarkBase.h"
 #include "WorldBookmark.generated.h"
 
 /**
@@ -28,7 +29,7 @@ struct FWorldBookmarkCategory
  * World Bookmarks are assets that stores the state of the editor world.
  */
 UCLASS(MinimalAPI, Config = UserWorldBookmarks, PerObjectConfig)
-class UWorldBookmark : public UObject
+class UWorldBookmark : public UBookmarkBase
 {
 	GENERATED_UCLASS_BODY()
 

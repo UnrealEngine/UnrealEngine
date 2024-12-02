@@ -147,6 +147,10 @@ void UEditorStateSubsystem::RestoreEditorState(const FEditorStateCollection& InS
 
 void UEditorStateSubsystem::RestoreEditorState(const FEditorStateCollection& InState, const TArray<TSubclassOf<UEditorState>>& InEditorStateTypeFilter)
 {
+	check(!bIsRestoringEditorState);
+
+	TGuardValue<bool> RestoringEditorState(bIsRestoringEditorState, true);
+
 	UE_LOG(LogEditorState, Log, TEXT("Restoring editor state..."));
 
 	InState.ForEachState([this](const UEditorState* StateToRestore, bool bRestoredDependencies)
@@ -165,6 +169,11 @@ void UEditorStateSubsystem::RestoreEditorState(const FEditorStateCollection& InS
 	}, InEditorStateTypeFilter);
 
 	UE_LOG(LogEditorState, Log, TEXT("Restored editor state... DONE"));
+}
+
+bool UEditorStateSubsystem::IsRestoringEditorState() const
+{
+	return bIsRestoringEditorState;
 }
 
 #undef LOCTEXT_NAMESPACE
