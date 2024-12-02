@@ -52,6 +52,18 @@ void SDataflowOutputPin::Construct(const FArguments& InArgs, UEdGraphPin* InPin)
 // SDataflowEdNode
 //
 
+const FSlateBrush* SDataflowEdNode::GetPinButtonImage() const
+{
+	if (DataflowGraphNode && DataflowGraphNode->ShouldWireframeRenderNode())
+	{
+		return FAppStyle::Get().GetBrush("Icons.Pinned");
+	}
+	else
+	{
+		return FAppStyle::Get().GetBrush("Icons.Unpinned");
+	}
+}
+
 void SDataflowEdNode::Construct(const FArguments& InArgs, UDataflowEdNode* InNode)
 {
 	GraphNode = InNode;
@@ -59,50 +71,6 @@ void SDataflowEdNode::Construct(const FArguments& InArgs, UDataflowEdNode* InNod
 	DataflowInterface = InArgs._DataflowInterface;
 
 	UpdateGraphNode();
-
-	
-	const FSlateBrush* DisabledSwitchBrush = FDataflowEditorStyle::Get().GetBrush(TEXT("Dataflow.Render.Disabled"));
-	const FSlateBrush* EnabledSwitchBrush = FDataflowEditorStyle::Get().GetBrush(TEXT("Dataflow.Render.Enabled"));
-
-	//
-	// Render
-	//
-	CheckBoxStyle = FCheckBoxStyle()
-		.SetCheckBoxType(ESlateCheckBoxType::CheckBox)
-		.SetUncheckedImage(*DisabledSwitchBrush)
-		.SetUncheckedHoveredImage(*DisabledSwitchBrush)
-		.SetUncheckedPressedImage(*DisabledSwitchBrush)
-		.SetCheckedImage(*EnabledSwitchBrush)
-		.SetCheckedHoveredImage(*EnabledSwitchBrush)
-		.SetCheckedPressedImage(*EnabledSwitchBrush)
-		.SetPadding(FMargin(0, 0, 0, 1));
-	
-	RenderCheckBoxWidget = SNew(SCheckBox)
-		.Style(&CheckBoxStyle)
-		.IsChecked_Lambda([this]()-> ECheckBoxState
-			{
-				if (DataflowGraphNode && DataflowGraphNode->ShouldWireframeRenderNode())
-				{
-					return ECheckBoxState::Checked;
-				}
-				return ECheckBoxState::Unchecked;
-			})
-		.OnCheckStateChanged_Lambda([this](const ECheckBoxState NewState)
-			{
-				if (DataflowGraphNode)
-				{
-					const bool bShouldWireframeRenderNode = (NewState == ECheckBoxState::Checked);
-					DataflowGraphNode->SetShouldWireframeRenderNode(bShouldWireframeRenderNode);
-				}
-			})
-		.IsEnabled_Lambda([this]()->bool
-			{
-				if (DataflowGraphNode)
-				{
-					return DataflowGraphNode->CanEnableWireframeRenderNode();
-				}
-				return false;
-			});
 
 	//
 	// Freeze
@@ -194,19 +162,56 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 TSharedRef<SWidget> SDataflowEdNode::CreateTitleRightWidget()
 {
-	// Reserve space for the overlay
-	float RightMargin = 0.f;
-	if (DataflowGraphNode && DataflowGraphNode->GetDataflowNode())
+	RenderCheckBoxWidget = SNew(SCheckBox)
+		.Style(FAppStyle::Get(), "ToggleButtonCheckbox")
+		.IsChecked_Lambda([this]()-> ECheckBoxState
+			{
+				if (DataflowGraphNode && DataflowGraphNode->ShouldWireframeRenderNode())
+				{
+					return ECheckBoxState::Checked;
+				}
+				return ECheckBoxState::Unchecked;
+			})
+		.OnCheckStateChanged_Lambda([this](const ECheckBoxState NewState)
+			{
+				if (DataflowGraphNode)
+				{
+					const bool bShouldWireframeRenderNode = (NewState == ECheckBoxState::Checked);
+					DataflowGraphNode->SetShouldWireframeRenderNode(bShouldWireframeRenderNode);
+					DataflowInterface->OnRenderToggleChanged();
+				}
+			})
+				.IsEnabled_Lambda([this]()->bool
+					{
+						if (DataflowGraphNode)
+						{
+							return DataflowGraphNode->CanEnableWireframeRenderNode();
+						}
+						return false;
+					})
+				.Padding(2.0f)
+				.HAlign(HAlign_Center)
+				[
+					SNew(SImage)
+						.ColorAndOpacity(FSlateColor::UseForeground())
+						.Image(this, &SDataflowEdNode::GetPinButtonImage)
+				];
+
+	const bool bHasRenderingCheckBox = (
+		DataflowInterface->NodesHaveToggleWidget() && 
+		DataflowGraphNode->GetDataflowNode()->GetRenderParameters().Num()
+		);
+
+	if (bHasRenderingCheckBox)
 	{
-		if (DataflowInterface->NodesHaveToggleWidget() && DataflowGraphNode->GetDataflowNode()->GetRenderParameters().Num())
-		{
-			RightMargin += 20.f;
-		}
+		return SNew(SBox)
+			.HAlign(HAlign_Fill)
+			.Padding(0.0f, 2.0f, 0.0f, 2.0f)
+			[
+				RenderCheckBoxWidget.ToSharedRef()
+			];
 	}
-	return SNew(SHorizontalBox)
-		+ SHorizontalBox::Slot()
-		.HAlign(HAlign_Fill)
-		.Padding(FMargin(0.f, 0.f, RightMargin, 0.f));
+	return SNullWidget::NullWidget;
 }
 
 TArray<FOverlayWidgetInfo> SDataflowEdNode::GetOverlayWidgets(bool bSelected, const FVector2D& WidgetSize) const
@@ -215,17 +220,6 @@ TArray<FOverlayWidgetInfo> SDataflowEdNode::GetOverlayWidgets(bool bSelected, co
 
 	if (DataflowGraphNode && DataflowGraphNode->GetDataflowNode())
 	{
-		float ImageOffsetX = 0.f;
-		if (DataflowInterface->NodesHaveToggleWidget() && DataflowGraphNode->GetDataflowNode()->GetRenderParameters().Num())
-		{
-			const FVector2D RenderBoxImageSize = RenderCheckBoxWidget->GetDesiredSize();
-			ImageOffsetX += RenderBoxImageSize.X;
-			FOverlayWidgetInfo RenderBoxInfo;
-			RenderBoxInfo.OverlayOffset = FVector2D(WidgetSize.X - ImageOffsetX - 6.f, 6.f);
-			RenderBoxInfo.Widget = RenderCheckBoxWidget;
-			Widgets.Add(RenderBoxInfo);
-		}
-
 		if (DataflowInterface->NodesHaveFreezeWidget())
 		{
 			static const FVector2D FreezeImageOverhang(10.f);  // The icon must slightly overhang to make space for the lower output pins

@@ -182,6 +182,13 @@ TSharedPtr<UE::Dataflow::FContext> SDataflowGraphEditor::GetDataflowContext() co
 	return TSharedPtr<UE::Dataflow::FContext>();
 }
 
+void SDataflowGraphEditor::OnRenderToggleChanged() const
+{
+	// need to refresh the UI by refreshing the selection
+	FGraphPanelSelectionSet SelectionSet = GetSelectedNodes();
+	GetGraphPanel()->SelectionManager.SetSelectionSet(SelectionSet);
+}
+
 void SDataflowGraphEditor::EvaluateNode()
 {
 	UE_LOG(LogChaosDataflow, VeryVerbose, TEXT("SDataflowGraphEditor::EvaluateNode(): Nodes [%s]"),

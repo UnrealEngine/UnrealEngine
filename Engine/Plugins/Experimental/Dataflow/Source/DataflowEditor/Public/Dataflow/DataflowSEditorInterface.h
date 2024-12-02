@@ -29,6 +29,10 @@ public:
 		return true;
 	}
 
+	virtual void OnRenderToggleChanged() const
+	{
+	}
+
 protected:
 	FDataflowSEditorInterface() = default;
 };

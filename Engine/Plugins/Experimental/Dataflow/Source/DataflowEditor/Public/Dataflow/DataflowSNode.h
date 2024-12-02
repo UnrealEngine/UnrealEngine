@@ -79,6 +79,8 @@ private:
 	/** Checks whether Add pin button should currently be visible */
 	virtual EVisibility IsAddPinButtonVisible() const;
 
+	const FSlateBrush* GetPinButtonImage() const;
+
 	virtual TSharedPtr<SGraphPin> CreatePinWidget(UEdGraphPin* Pin) const override;
 	virtual TSharedRef<SWidget> CreateTitleRightWidget() override;
 
