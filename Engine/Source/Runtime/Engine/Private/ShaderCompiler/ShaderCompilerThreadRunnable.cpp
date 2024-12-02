@@ -576,7 +576,7 @@ void FShaderCompileThreadRunnable::WriteNewTasks()
 			{
 				FScopeLock Locker(&ArchiveLock);
 				static int ArchivedTransferFileNum = 0;
-				FString JobCacheDir = ShaderCompiler::IsJobCacheEnabled() ? TEXT("JobCache") : TEXT("NoJobCache");
+				FString JobCacheDir = TEXT("JobCache");
 				FString ArchiveDir = FPaths::ProjectSavedDir() / TEXT("ArchivedWorkerInputs") / JobCacheDir;
 				FString ArchiveName = FString::Printf(TEXT("Input-%d"), ArchivedTransferFileNum++);
 				FString ArchivePath = ArchiveDir / ArchiveName;

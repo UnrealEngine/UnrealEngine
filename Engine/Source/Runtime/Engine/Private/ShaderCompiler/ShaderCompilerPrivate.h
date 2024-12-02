@@ -51,7 +51,6 @@ namespace ShaderCompilerCookStats
 namespace ShaderCompiler
 {
 	FString GetTargetPlatformName(const ITargetPlatform* TargetPlatform);
-	bool IsJobCacheEnabled();
 	bool IsJobCacheDebugValidateEnabled();
 	bool IsRemoteCompilingAllowed();
 	bool IsDumpShaderDebugInfoAlwaysEnabled();
