@@ -18,36 +18,47 @@
 
 class FArchive;
 
-// Helper macros
-// In the trait class declaration, this macro declares the Super alias and base functions we override
-// We use use FNV1A32 to hash entire TraitName, including 'F' part (Currently must be manually done). 
-#define DECLARE_ANIM_TRAIT(TraitName, TraitNameHash, SuperTraitName) \
+#define ANIM_NEXT_IMPL_DECLARE_ANIM_TRAIT_BASIC(TraitName, TraitNameHash, SuperTraitName) \
 	using TraitSuper = SuperTraitName; \
 	/* FTrait impl */ \
 	static constexpr UE::AnimNext::FTraitUID TraitUID = UE::AnimNext::FTraitUID(TraitNameHash, TEXT(#TraitName)); \
 	virtual UE::AnimNext::FTraitUID GetTraitUID() const override { return TraitUID; } \
 	virtual FString GetTraitName() const override { return TEXT(#TraitName); } \
+	static_assert(std::is_base_of<FAnimNextTraitSharedData, FSharedData>::value, "Trait shared data must derive from FAnimNextTraitSharedData"); \
+	static_assert(std::is_base_of<UE::AnimNext::FTraitInstanceData, FInstanceData>::value, "Trait instance data must derive from FTraitInstanceData");
+
+#define ANIM_NEXT_IMPL_DECLARE_ANIM_TRAIT_INSTANCING_SUPPORT() \
 	static const UE::AnimNext::FTraitMemoryLayout TraitMemoryDescription; \
 	virtual UE::AnimNext::FTraitMemoryLayout GetTraitMemoryDescription() const override { return TraitMemoryDescription; } \
 	virtual UScriptStruct* GetTraitSharedDataStruct() const override { return FSharedData::StaticStruct(); } \
 	virtual void ConstructTraitInstance(const UE::AnimNext::FExecutionContext& Context, const UE::AnimNext::FTraitBinding& Binding) const override; \
-	virtual void DestructTraitInstance(const UE::AnimNext::FExecutionContext& Context, const UE::AnimNext::FTraitBinding& Binding) const override; \
+	virtual void DestructTraitInstance(const UE::AnimNext::FExecutionContext& Context, const UE::AnimNext::FTraitBinding& Binding) const override;
+
+#define ANIM_NEXT_IMPL_DECLARE_ANIM_TRAIT_INTERFACE_SUPPORT() \
 	virtual const UE::AnimNext::ITraitInterface* GetTraitInterface(UE::AnimNext::FTraitInterfaceUID InterfaceUID) const override; \
-	virtual TConstArrayView<FTraitInterfaceUID> GetTraitInterfaces() const override; \
-	virtual TConstArrayView<FTraitInterfaceUID> GetTraitRequiredInterfaces() const override; \
+	virtual TConstArrayView<UE::AnimNext::FTraitInterfaceUID> GetTraitInterfaces() const override; \
+	virtual TConstArrayView<UE::AnimNext::FTraitInterfaceUID> GetTraitRequiredInterfaces() const override;
+
+#define ANIM_NEXT_IMPL_DECLARE_ANIM_TRAIT_EVENT_SUPPORT() \
 	virtual UE::AnimNext::ETraitStackPropagation OnTraitEvent(UE::AnimNext::FExecutionContext& Context, UE::AnimNext::FTraitBinding& Binding, FAnimNextTraitEvent& Event) const override; \
-	virtual TConstArrayView<FTraitEventUID> GetTraitEvents() const override; \
+	virtual TConstArrayView<UE::AnimNext::FTraitEventUID> GetTraitEvents() const override;
+
+#define ANIM_NEXT_IMPL_DECLARE_ANIM_TRAIT_LATENT_PROPERTY_SUPPORT() \
 	virtual uint32 GetNumLatentTraitProperties() const override { return -FSharedData::GetLatentPropertyIndex(~(size_t)0); } \
-	virtual FTraitLatentPropertyMemoryLayout GetLatentPropertyMemoryLayout(FName PropertyName, uint32 PropertyIndex) const override; \
-	static_assert(std::is_base_of<FAnimNextTraitSharedData, FSharedData>::value, "Trait shared data must derive from FAnimNextTraitSharedData"); \
-	static_assert(std::is_base_of<FTraitInstanceData, FInstanceData>::value, "Trait instance data must derive from FTraitInstanceData");
+	virtual UE::AnimNext::FTraitLatentPropertyMemoryLayout GetLatentPropertyMemoryLayout(const FAnimNextTraitSharedData& SharedData, FName PropertyName, uint32 PropertyIndex) const override;
+
+// Helper macros
+// In the trait class declaration, this macro declares the Super alias and base functions we override
+// We use use FNV1A32 to hash entire TraitName, including 'F' part (Currently must be manually done). 
+#define DECLARE_ANIM_TRAIT(TraitName, TraitNameHash, SuperTraitName) \
+	ANIM_NEXT_IMPL_DECLARE_ANIM_TRAIT_BASIC(TraitName, TraitNameHash, SuperTraitName) \
+	ANIM_NEXT_IMPL_DECLARE_ANIM_TRAIT_INSTANCING_SUPPORT() \
+	ANIM_NEXT_IMPL_DECLARE_ANIM_TRAIT_INTERFACE_SUPPORT() \
+	ANIM_NEXT_IMPL_DECLARE_ANIM_TRAIT_EVENT_SUPPORT() \
+	ANIM_NEXT_IMPL_DECLARE_ANIM_TRAIT_LATENT_PROPERTY_SUPPORT()
 
 #define DECLARE_ABSTRACT_ANIM_TRAIT(TraitName, TraitNameHash, SuperTraitName) \
-	using TraitSuper = SuperTraitName; \
-	/* FTrait impl */ \
-	static constexpr UE::AnimNext::FTraitUID TraitUID = UE::AnimNext::FTraitUID(TraitNameHash, TEXT(#TraitName)); \
-	virtual UE::AnimNext::FTraitUID GetTraitUID() const override { return TraitUID; } \
-	virtual FString GetTraitName() const override { return TEXT(#TraitName); }
+	ANIM_NEXT_IMPL_DECLARE_ANIM_TRAIT_BASIC(TraitName, TraitNameHash, SuperTraitName)
 
 // In the trait cpp, these three macros implement the base functionality
 // 
@@ -63,12 +74,6 @@ class FArchive;
 #define ANIM_NEXT_IMPL_DEFINE_ANIM_TRAIT(TraitName) \
 	const UE::AnimNext::FTraitMemoryLayout TraitName::TraitMemoryDescription = \
 		UE::AnimNext::FTraitMemoryLayout{ sizeof(TraitName), alignof(TraitName), sizeof(TraitName::FSharedData), alignof(TraitName::FSharedData), sizeof(TraitName::FInstanceData), alignof(TraitName::FInstanceData) }; \
-	FTraitLatentPropertyMemoryLayout TraitName::GetLatentPropertyMemoryLayout(FName PropertyName, uint32 PropertyIndex) const \
-	{ \
-		/* Thread safe cache initialization */ \
-		static TArray<FTraitLatentPropertyMemoryLayout> CachedLatentPropertyMemoryLayouts = [this](){ TArray<FTraitLatentPropertyMemoryLayout> Result; Result.SetNum(GetNumLatentTraitProperties()); return Result; }(); \
-		return GetLatentPropertyMemoryLayoutImpl(PropertyName, PropertyIndex, CachedLatentPropertyMemoryLayouts); \
-	} \
 	void TraitName::ConstructTraitInstance(const UE::AnimNext::FExecutionContext& Context, const UE::AnimNext::FTraitBinding& Binding) const \
 	{ \
 		/* Construct the base struct first */ \
@@ -85,6 +90,15 @@ class FArchive;
 		Data->Destruct(Context, Binding); \
 		FSharedData::DestructLatentProperties(Binding); \
 		Data->~FInstanceData(); \
+	}
+
+// Implements GetLatentPropertyMemoryLayout()
+#define ANIM_NEXT_IMPL_DEFINE_ANIM_TRAIT_GET_LATENT_PROPERTY_MEMORY_LAYOUT(TraitName) \
+	UE::AnimNext::FTraitLatentPropertyMemoryLayout TraitName::GetLatentPropertyMemoryLayout(const FAnimNextTraitSharedData& SharedData, FName PropertyName, uint32 PropertyIndex) const \
+	{ \
+		/* Thread safe cache initialization */ \
+		static TArray<UE::AnimNext::FTraitLatentPropertyMemoryLayout> CachedLatentPropertyMemoryLayouts = [this](){ TArray<UE::AnimNext::FTraitLatentPropertyMemoryLayout> Result; Result.SetNum(GetNumLatentTraitProperties()); return Result; }(); \
+		return GetLatentPropertyMemoryLayoutImpl(PropertyName, PropertyIndex, CachedLatentPropertyMemoryLayouts); \
 	}
 
 // Helper that handles the GetTraitInterface() details for each interface specified by the generator macro
@@ -208,6 +222,7 @@ namespace UE::AnimNext::Private
   */
 #define GENERATE_ANIM_TRAIT_IMPLEMENTATION(TraitName, InterfaceEnumeratorMacro, RequiredInterfaceEnumeratorMacro, EventEnumeratorMacro) \
 	ANIM_NEXT_IMPL_DEFINE_ANIM_TRAIT(TraitName) \
+	ANIM_NEXT_IMPL_DEFINE_ANIM_TRAIT_GET_LATENT_PROPERTY_MEMORY_LAYOUT(TraitName) \
 	ANIM_NEXT_IMPL_DEFINE_ANIM_TRAIT_GET_INTERFACE(TraitName, InterfaceEnumeratorMacro) \
 	ANIM_NEXT_IMPL_DEFINE_ANIM_TRAIT_GET_INTERFACES(TraitName, InterfaceEnumeratorMacro) \
 	ANIM_NEXT_IMPL_DEFINE_ANIM_TRAIT_GET_REQUIRED_INTERFACES(TraitName, RequiredInterfaceEnumeratorMacro) \
@@ -373,7 +388,7 @@ namespace UE::AnimNext
 		virtual uint32 GetNumLatentTraitProperties() const { return 0; }
 
 		// Returns the memory layout of the specified latent property
-		virtual FTraitLatentPropertyMemoryLayout GetLatentPropertyMemoryLayout(FName PropertyName, uint32 PropertyIndex) const { return FTraitLatentPropertyMemoryLayout(); }
+		virtual FTraitLatentPropertyMemoryLayout GetLatentPropertyMemoryLayout(const FAnimNextTraitSharedData& SharedData, FName PropertyName, uint32 PropertyIndex) const { return FTraitLatentPropertyMemoryLayout(); }
 
 		// Called to serialize trait shared data
 		virtual void SerializeTraitSharedData(FArchive& Ar, FAnimNextTraitSharedData& SharedData) const;

@@ -203,7 +203,7 @@ namespace UE::AnimNext
 
 			TArray<FLatentPropertyMetadata> LatentProperties = Trait->GetLatentPropertyHandles(IsFilterEditorOnly(), GetTraitLatentPropertyIndexAt);
 
-			int32 NumLatentProperties = LatentProperties.Num();
+			uint32 NumLatentProperties = LatentProperties.Num();
 			*this << NumLatentProperties;
 
 			for (FLatentPropertyMetadata& Metadata : LatentProperties)

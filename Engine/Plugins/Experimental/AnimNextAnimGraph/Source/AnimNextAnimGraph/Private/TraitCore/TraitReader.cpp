@@ -130,9 +130,11 @@ namespace UE::AnimNext
 			{
 				const FTraitTemplate& TraitTemplate = TraitTemplates[TraitIndex];
 
-				int32 NumLatentProperties = 0;
+				uint32 NumLatentProperties = 0;
 				*this << NumLatentProperties;
-				check(NumLatentProperties == TraitTemplate.GetNumLatentPropreties());
+
+				// We allow traits to reserve more latent property handles than they might need
+				check(NumLatentProperties <= TraitTemplate.GetNumLatentPropreties());
 
 				const uint32 BaseTraitIndex = TraitIndex - TraitTemplate.GetTraitIndex();
 				const FTraitTemplate& BaseTraitTemplate = TraitTemplates[BaseTraitIndex];
@@ -140,6 +142,7 @@ namespace UE::AnimNext
 				// Latent header is looked up using the base trait
 				FLatentPropertiesHeader& LatentHeader = BaseTraitTemplate.GetTraitLatentPropertiesHeader(*NodeDesc);
 				FLatentPropertyHandle* LatentHandles = TraitTemplate.GetTraitLatentPropertyHandles(*NodeDesc);
+				const FAnimNextTraitSharedData* SharedData = TraitTemplate.GetTraitDescription(*NodeDesc);
 
 				// If we are a base trait, reset our header
 				if (TraitTemplate.GetMode() == ETraitMode::Base)
@@ -159,7 +162,7 @@ namespace UE::AnimNext
 				const FTraitRegistryHandle TraitHandle = TraitTemplate.GetRegistryHandle();
 				const FTrait* Trait = TraitRegistry.Find(TraitHandle);
 
-				for (int32 LatentPropertyIndex = 0; LatentPropertyIndex < NumLatentProperties; ++LatentPropertyIndex)
+				for (uint32 LatentPropertyIndex = 0; LatentPropertyIndex < NumLatentProperties; ++LatentPropertyIndex)
 				{
 					FLatentPropertyMetadata Metadata;
 					*this << Metadata;
@@ -170,10 +173,10 @@ namespace UE::AnimNext
 
 					if (Trait != nullptr)
 					{
-						// If this property is valid, setup out binding for it
+						// If this property is valid, setup our binding for it
 						if (Metadata.RigVMIndex != MAX_uint16)
 						{
-							const FTraitLatentPropertyMemoryLayout PropertyMemoryLayout = Trait->GetLatentPropertyMemoryLayout(Metadata.Name, LatentPropertyIndex);
+							const FTraitLatentPropertyMemoryLayout PropertyMemoryLayout = Trait->GetLatentPropertyMemoryLayout(*SharedData, Metadata.Name, LatentPropertyIndex);
 
 							// Align our property
 							LatentPropertyOffset = Align(LatentPropertyOffset, PropertyMemoryLayout.Alignment);
