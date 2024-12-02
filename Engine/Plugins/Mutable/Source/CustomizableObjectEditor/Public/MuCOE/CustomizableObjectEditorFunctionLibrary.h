@@ -54,7 +54,7 @@ struct FNewCustomizableObjectParameters
  * be exposed to cook as well.
  */
 UCLASS()
-class UCustomizableObjectEditorFunctionLibrary : public UBlueprintFunctionLibrary
+class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectEditorFunctionLibrary : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 
