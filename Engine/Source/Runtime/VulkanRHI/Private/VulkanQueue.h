@@ -13,6 +13,7 @@ class FVulkanDevice;
 class FVulkanCommandBuffer;
 class FVulkanCommandListContext;
 class FVulkanLayoutManager;
+class FVulkanPayload;
 
 namespace VulkanRHI
 {
@@ -23,7 +24,7 @@ namespace VulkanRHI
 class FVulkanQueue
 {
 public:
-	FVulkanQueue(FVulkanDevice* InDevice, uint32 InFamilyIndex);
+	FVulkanQueue(FVulkanDevice& InDevice, uint32 InFamilyIndex);
 	~FVulkanQueue();
 
 	inline uint32 GetFamilyIndex() const
@@ -34,13 +35,6 @@ public:
 	inline uint32 GetQueueIndex() const
 	{
 		return QueueIndex;
-	}
-
-	void Submit(FVulkanCommandBuffer* CmdBuffer, uint32 NumSignalSemaphores = 0, VkSemaphore* SignalSemaphores = nullptr);
-
-	inline void Submit(FVulkanCommandBuffer* CmdBuffer, VkSemaphore SignalSemaphore)
-	{
-		Submit(CmdBuffer, 1, &SignalSemaphore);
 	}
 
 	inline VkQueue GetHandle() const
@@ -55,11 +49,6 @@ public:
 		OutFenceCounter = LastSubmittedCmdBufferFenceCounter;
 	}
 
-	inline uint64 GetSubmitCount() const
-	{
-		return SubmitCounter;
-	}
-
 	inline VkPipelineStageFlags GetSupportedStageBits() const
 	{
 		return SupportedStages;
@@ -72,17 +61,46 @@ public:
 
 	void NotifyDeletedImage(VkImage Image);
 
+	uint64 GetLastSubmittedTimelineSemaphoreValue()
+	{
+		return NextTimelineSemaphoreValue - 1;
+	}
+
+	uint64 GetCompletedTimelineSemaphoreValue()
+	{
+		return CompletedTimelineSemaphoreValue;
+	}
+
+	void EnqueuePayload(FVulkanPayload* InPayload)
+	{
+		PendingSubmission.Enqueue(InPayload);
+	}
+
+	int32 SubmitQueuedPayloads(TSet<VkSemaphore>& SignaledSemas);
+	int32 ProcessInterruptQueue(uint64 Timeout, uint64 UpToValue = 0);
+
 private:
+	void SubmitPayloads(TArrayView<FVulkanPayload*> Payloads, TSet<VkSemaphore>& InOutSignaledSemas);
+	void Submit(TArrayView<VkSubmitInfo> InSubmitInfos, VulkanRHI::FFence* Fence);
+
 	VkQueue Queue;
 	uint32 FamilyIndex;
 	uint32 QueueIndex;
-	FVulkanDevice* Device;
+	FVulkanDevice& Device;
+
+	const bool bUseTimelineSemaphores;
+	VulkanRHI::FSemaphore* TimelineSempahore = nullptr;
+	uint64 NextTimelineSemaphoreValue = 2;
+	uint64 CompletedTimelineSemaphoreValue = 1;
 
 	mutable FCriticalSection CS;
 	FVulkanCommandBuffer* LastSubmittedCmdBuffer;
 	uint64 LastSubmittedCmdBufferFenceCounter;
 	uint64 SubmitCounter;
 	VkPipelineStageFlags SupportedStages;
+
+	TQueue<FVulkanPayload*, EQueueMode::Mpsc> PendingSubmission;
+	TQueue<FVulkanPayload*, EQueueMode::Spsc> PendingInterrupt;
 
 	// Last known layouts submitted on this queue, used for defrag
 	FVulkanLayoutManager LayoutManager;

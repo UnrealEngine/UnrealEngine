@@ -17,7 +17,6 @@
 #include "RHICoreShader.h"
 #include "RHIUniformBufferUtilities.h"
 
-
 // make sure what the hardware expects matches what we give it for indirect arguments
 static_assert(sizeof(FRHIDrawIndirectParameters) == sizeof(VkDrawIndirectCommand), "FRHIDrawIndirectParameters size is wrong.");
 static_assert(STRUCT_OFFSET(FRHIDrawIndirectParameters, VertexCountPerInstance) == STRUCT_OFFSET(VkDrawIndirectCommand, vertexCount), "Wrong offset of FRHIDrawIndirectParameters::VertexCountPerInstance.");
@@ -873,26 +872,6 @@ void FVulkanCommandListContext::RHISetDepthBounds(float MinDepth, float MaxDepth
 	VulkanRHI::vkCmdSetDepthBounds(CommandBuffer.GetHandle(), MinDepth, MaxDepth);
 }
 
-void FVulkanCommandListContext::RequestSubmitCurrentCommands()
-{
-	if (Device.GetComputeQueue() == &Queue)
-	{
-		bSubmitAtNextSafePoint = true;
-		SafePointSubmit();
-	}
-	else
-	{
-		ensure(IsImmediate());
-		bSubmitAtNextSafePoint = true;
-	}
-}
-
-void FVulkanCommandListContext::InternalSubmitActiveCmdBuffer()
-{
-	SubmitActiveCmdBuffer();
-	PrepareForNewActiveCommandBuffer();
-}
-
 void FVulkanCommandListContext::RHICopyToStagingBuffer(FRHIBuffer* SourceBufferRHI, FRHIStagingBuffer* StagingBufferRHI, uint32 Offset, uint32 NumBytes)
 {
 	FVulkanCommandBuffer& CommandBuffer = GetCommandBuffer();
@@ -932,108 +911,11 @@ void FVulkanCommandListContext::RHIWriteGPUFence(FRHIGPUFence* FenceRHI)
 	Fence->FenceSignaledCounter = CmdBuffer->GetFenceSignaledCounter();
 }
 
-
-
-
-struct FVulkanPlatformCommandList : public IRHIPlatformCommandList
-{
-	FVulkanCommandListContext* CmdContext = nullptr;
-	FVulkanUploadContext* UploadContext = nullptr;
-};
-
-template<>
-struct TVulkanResourceTraits<IRHIPlatformCommandList>
-{
-	typedef FVulkanPlatformCommandList TConcreteType;
-};
-
 IRHIComputeContext* FVulkanDynamicRHI::RHIGetCommandContext(ERHIPipeline Pipeline, FRHIGPUMask GPUMask)
 {
 	// @todo: RHI command list refactor - fix async compute
 	checkf(Pipeline == ERHIPipeline::Graphics, TEXT("Async compute command contexts not currently implemented."));
 
 	FVulkanCommandListContext* CmdContext = Device->AcquireDeferredContext();
-
-	FVulkanCommandBuffer* CmdBuffer = CmdContext->GetActiveCmdBuffer();
-	if (!CmdBuffer)
-	{
-		CmdContext->PrepareForNewActiveCommandBuffer();
-		CmdBuffer = CmdContext->GetActiveCmdBuffer();
-	}
-	else if (CmdBuffer->IsSubmitted())
-	{
-		CmdContext->PrepareForNewActiveCommandBuffer();
-		CmdBuffer = CmdContext->GetActiveCmdBuffer();
-	}
-	if (!CmdBuffer->HasBegun())
-	{
-		CmdBuffer->Begin();
-	}
-
 	return CmdContext;
-}
-
-void FVulkanDynamicRHI::RHIFinalizeContext(FRHIFinalizeContextArgs&& Args, TRHIPipelineArray<IRHIPlatformCommandList*>& Output)
-{
-	for (IRHIComputeContext* Context : Args.Contexts)
-	{
-		FVulkanPlatformCommandList* PlatformCmdList = new FVulkanPlatformCommandList();
-		PlatformCmdList->CmdContext = static_cast<FVulkanCommandListContext*>(Context);
-		Output[Context->GetPipeline()] = PlatformCmdList;
-	}
-
-	// :todo-jn: Temporarily just place it before the graphic pipeline
-	if (Args.UploadContext)
-	{
-		if (Output[ERHIPipeline::Graphics] == nullptr)
-		{
-			Output[ERHIPipeline::Graphics] = new FVulkanPlatformCommandList();
-		}
-		FVulkanUploadContext* UploadContext = static_cast<FVulkanUploadContext*>(Args.UploadContext);
-		ResourceCast(Output[ERHIPipeline::Graphics])->UploadContext = UploadContext;
-		Args.UploadContext = nullptr;
-	}
-}
-
-void FVulkanDynamicRHI::RHISubmitCommandLists(FRHISubmitCommandListsArgs&& Args)
-{
-	// Submit all the upload context up front
-	for (IRHIPlatformCommandList* Ptr : Args.CommandLists)
-	{
-		FVulkanPlatformCommandList* PlatformCmdList = ResourceCast(Ptr);
-		if (FVulkanUploadContext* UploadContext = PlatformCmdList->UploadContext)
-		{
-			UploadContext->SubmitActiveCmdBuffer();
-			UploadContext->RefreshFenceStatus();
-			FVulkanUploadContext::Pool.Push(UploadContext);
-			PlatformCmdList->UploadContext = nullptr;
-		}
-	}
-
-	for (IRHIPlatformCommandList* Ptr : Args.CommandLists)
-	{
-		FVulkanPlatformCommandList* PlatformCmdList = ResourceCast(Ptr);
-
-		FVulkanCommandListContext* CurrentContext = PlatformCmdList->CmdContext;
-		if (CurrentContext->IsImmediate())
-		{
-			CurrentContext->RequestSubmitCurrentCommands();
-			FVulkanCommandBuffer* CmdBuffer = CurrentContext->GetActiveCmdBuffer();
-			if (CmdBuffer && CmdBuffer->HasBegun() && CmdBuffer->IsOutsideRenderPass())
-			{
-				CurrentContext->SafePointSubmit();
-			}
-			CurrentContext->RefreshFenceStatus();
-		}
-		else
-		{
-			FVulkanCommandBuffer* CmdBuffer = CurrentContext->GetActiveCmdBuffer();
-			check(!CmdBuffer->IsInsideRenderPass());
-			CurrentContext->SubmitActiveCmdBuffer();
-
-			Device->ReleaseDeferredContext(CurrentContext);
-		}
-
-		delete PlatformCmdList;
-	}
 }

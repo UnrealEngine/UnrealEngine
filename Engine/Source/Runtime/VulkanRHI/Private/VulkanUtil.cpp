@@ -216,7 +216,6 @@ void FVulkanGPUTiming::DiscardExpiredQueries(bool bNeedSpace)
 			FVulkanTimingQueryPool::FCmdBufferFence& QuerySyncPoint = Pool->TimestampListHandles[QueryIndex];
 			if ((QuerySyncPoint.FenceCounter >= QuerySyncPoint.CmdBuffer->GetFenceSignaledCounter()) && QuerySyncPoint.CmdBuffer->IsSubmitted())
 			{
-				QuerySyncPoint.CmdBuffer->GetOwner()->RefreshFenceStatus();
 				if (QuerySyncPoint.FenceCounter < QuerySyncPoint.CmdBuffer->GetFenceSignaledCounter())
 				{
 					QueryExpired = CanBeDiscarded(QueryIndex);
@@ -369,17 +368,17 @@ uint64 FVulkanGPUTiming::GetTiming(bool bGetCurrentResultsAndBlock)
 					if (bWaitForEnd || bWaitForStart)
 					{
 						// Need to submit the open command lists.
-						Device->SubmitCommandsAndFlushGPU();
+						Device->SubmitCommandsAndFlushGPU();  // :todo-jn: deprecated
 					}
 
 					// CPU wait for query results to be ready.
 					if (bWaitForStart && StartQuerySyncPoint.FenceCounter >= StartQuerySyncPoint.CmdBuffer->GetFenceSignaledCounter())
 					{
-						Context->WaitForCmdBuffer(StartQuerySyncPoint.CmdBuffer);
+						FVulkanDynamicRHI::Get().WaitForCmdBuffer(StartQuerySyncPoint.CmdBuffer);
 					}
 					if (bWaitForEnd && EndQuerySyncPoint.FenceCounter >= EndQuerySyncPoint.CmdBuffer->GetFenceSignaledCounter())
 					{
-						Context->WaitForCmdBuffer(EndQuerySyncPoint.CmdBuffer);
+						FVulkanDynamicRHI::Get().WaitForCmdBuffer(EndQuerySyncPoint.CmdBuffer);
 					}
 				}
 
@@ -768,7 +767,7 @@ void FVulkanGPUFence::Wait(FRHICommandListImmediate& RHICmdList, FRHIGPUMask GPU
 {
 	if (!Poll())
 	{
-		FVulkanDynamicRHI::Get().GetDevice()->GetImmediateContext().WaitForCmdBuffer(CmdBuffer);
+		FVulkanDynamicRHI::Get().WaitForCmdBuffer(CmdBuffer);
 	}
 }
 

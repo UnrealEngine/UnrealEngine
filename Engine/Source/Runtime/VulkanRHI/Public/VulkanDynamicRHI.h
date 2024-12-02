@@ -14,9 +14,10 @@ class FVulkanDevice;
 class FVulkanQueue;
 class FVulkanUniformBuffer;
 class FVulkanViewport;
+class FVulkanPayload;
 class IHeadMountedDisplayVulkanExtensions;
 struct FRHITransientHeapAllocation;
-
+struct FVulkanPlatformCommandList;
 struct FOptionalVulkanInstanceExtensions
 {
 	union
@@ -274,11 +275,17 @@ public:
 public:
 	static void SavePipelineCache();
 
-private:
-	void PooledUniformBuffersBeginFrame();
-	void ReleasePooledUniformBuffers();
+	void WaitForCmdBuffer(FVulkanCommandBuffer* CmdBuffer, float TimeInSecondsToWait=30.0f);
 
 protected:
+	bool ProcessSubmissionQueue();
+	void ProcessInterruptQueue(uint64 Timeout);
+
+	FCriticalSection SubmissionCS;
+	FCriticalSection InterruptCS;
+	TQueue<FVulkanPlatformCommandList*, EQueueMode::Mpsc> PendingPayloadsForSubmission;
+	TSet<VkSemaphore> SignaledSemaphores;
+
 	uint32 ApiVersion = 0;
 	VkInstance Instance;
 	TArray<const ANSICHAR*> InstanceExtensions;

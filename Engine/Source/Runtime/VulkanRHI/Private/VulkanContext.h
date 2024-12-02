@@ -9,6 +9,7 @@
 #include "VulkanResources.h"
 #include "VulkanRHIPrivate.h"
 #include "VulkanGPUProfiler.h"
+#include "VulkanSubmission.h"
 
 class FVulkanDevice;
 class FVulkanDynamicRHI;
@@ -21,54 +22,90 @@ class FVulkanSwapChain;
 
 class FVulkanContextCommon
 {
+	// Phases are used to track where we are at in filling the current payload.
+	// Phases always move forward in the order declared here, never backwards.
+	// Always use GetPayload(EPhase) to fetch the payload for the phase you want,
+	// it will take care of creating a new payload when necessary.
+	enum class EPhase
+	{
+		Wait,
+		Execute,
+		Signal
+	};
+
 public:
 	FVulkanContextCommon(FVulkanDevice& InDevice, FVulkanQueue& InQueue);
 	virtual ~FVulkanContextCommon();
 
+	FVulkanPayload& GetPayload(EPhase Phase)
+	{
+		if (Payloads.Num() == 0 || Phase < CurrentPhase)
+		{
+			NewPayload();
+		}
+
+		CurrentPhase = Phase;
+		return *Payloads.Last();
+	}
+
+	// NOTE: This call is getting phased out, use GetCommandBuffer()
 	FVulkanCommandBuffer* GetActiveCmdBuffer()
 	{
-		return ActiveCmdBuffer;
+		return &GetCommandBuffer();
 	}
 
 	FVulkanCommandBuffer& GetCommandBuffer()
 	{
-		FVulkanCommandBuffer* CommandBuffer = GetActiveCmdBuffer();
-		check(CommandBuffer);
-		return *CommandBuffer;
+		FVulkanPayload& Payload = GetPayload(EPhase::Execute);
+		checkSlow(Payload.SignalSemaphores.Num() == 0);
+
+		if (Payload.CommandBuffers.Num() == 0)
+		{
+			Payload.CommandBuffers.Add(PrepareNewCommandBuffer());
+		}
+
+		return *Payload.CommandBuffers.Last();
 	}
 
-	bool HasPendingActiveCmdBuffer() const
+	void AddWaitSemaphore(VkPipelineStageFlags InWaitFlags, VulkanRHI::FSemaphore* InWaitSemaphore)
 	{
-		return ActiveCmdBuffer != nullptr;
+		AddWaitSemaphores(InWaitFlags, MakeArrayView<VulkanRHI::FSemaphore*>(&InWaitSemaphore, 1));
 	}
-
-	void SubmitActiveCmdBuffer(TArrayView<VulkanRHI::FSemaphore*> SignalSemaphores);
-
-	void SubmitActiveCmdBuffer()
+	void AddWaitSemaphores(VkPipelineStageFlags InWaitFlags, TArrayView<VulkanRHI::FSemaphore*> InWaitSemaphores)
 	{
-		SubmitActiveCmdBuffer(MakeArrayView<VulkanRHI::FSemaphore*>(nullptr, 0));
+		if (InWaitSemaphores.Num())
+		{
+			FVulkanPayload& Payload = GetPayload(EPhase::Wait);
+			checkSlow((Payload.CommandBuffers.Num() == 0) && (Payload.SignalSemaphores.Num() == 0));
+
+			Payload.WaitFlags.Reserve(Payload.WaitFlags.Num() + InWaitSemaphores.Num());
+			for (int32 Index = 0; Index < InWaitSemaphores.Num(); ++Index)
+			{
+				InWaitSemaphores[Index]->AddRef();
+				Payload.WaitFlags.Add(InWaitFlags);
+			}
+			Payload.WaitSemaphores.Append(InWaitSemaphores);
+		}
 	}
 
-	void SubmitActiveCmdBuffer(VulkanRHI::FSemaphore* SignalSemaphore)
+	void AddSignalSemaphore(VulkanRHI::FSemaphore* InSignalSemaphore)
 	{
-		SubmitActiveCmdBuffer(MakeArrayView<VulkanRHI::FSemaphore*>(&SignalSemaphore, 1));
+		AddSignalSemaphores(MakeArrayView<VulkanRHI::FSemaphore*>(&InSignalSemaphore, 1));
+	}
+	void AddSignalSemaphores(TArrayView<VulkanRHI::FSemaphore*> InSignalSemaphores)
+	{
+		if (InSignalSemaphores.Num())
+		{
+			FVulkanPayload& Payload = GetPayload(EPhase::Signal);
+			Payload.SignalSemaphores.Append(InSignalSemaphores);
+		}
 	}
 
-	/** Regular SACB() expects not-ended and would rotate the command buffer immediately, but Present has a special logic */
-	void SubmitActiveCmdBufferFromPresent(VulkanRHI::FSemaphore* SignalSemaphore = nullptr);
-
-	void WaitForCmdBuffer(FVulkanCommandBuffer* CmdBuffer, float TimeInSecondsToWait = 10.0f);
+	// Complete recording of the current command list set, and appends the resulting
+	// payloads to the given array. Resets the context so new commands can be recorded.
+	virtual void Finalize(TArray<FVulkanPayload*>& OutPayloads);
 
 	void AddQueryPoolForReset(VkQueryPool Pool, uint32 Size);
-	void FlushResetQueryPools();
-
-	// Update the fences of all cmd buffers except SkipCmdBuffer
-	void RefreshFenceStatus(FVulkanCommandBuffer* SkipCmdBuffer = nullptr)
-	{
-		Pool.RefreshFenceStatus(SkipCmdBuffer);
-	}
-
-	void PrepareForNewActiveCommandBuffer();
 
 	VkCommandPool GetHandle() const
 	{
@@ -81,13 +118,10 @@ public:
 
 	void FreeUnusedCmdBuffers(bool bTrimMemory);
 
+	void SubmitActiveCmdBuffer(FVulkanDynamicRHI* DynamicRHI);
+
 	void NotifyDeletedImage(VkImage Image)
 	{
-		if (ActiveCmdBuffer)
-		{
-			ActiveCmdBuffer->GetLayoutManager().NotifyDeletedImage(Image);
-		}
-
 		Queue.NotifyDeletedImage(Image);
 	}
 
@@ -105,6 +139,10 @@ protected:
 	uint64 FrameCounter = 0;
 
 private:
+	FVulkanCommandBuffer* PrepareNewCommandBuffer();
+	FVulkanPayload* FlushResetQueryPools();
+	void NewPayload();
+
 	FVulkanCommandBufferPool Pool;
 	struct FQueryPoolReset
 	{
@@ -113,10 +151,9 @@ private:
 	};
 	TArray<FQueryPoolReset> PoolResets;
 
-	FVulkanCommandBuffer* ActiveCmdBuffer = nullptr;
+	TArray<FVulkanPayload*> Payloads;
 
-	// Holds semaphores associated with the recent upload cmdbuf(s) - waiting to be added to the next graphics cmdbuf as WaitSemaphores.
-	TArray<VulkanRHI::FSemaphore*> RenderingCompletedSemaphores;
+	EPhase CurrentPhase = EPhase::Wait;
 };
 
 
@@ -279,15 +316,16 @@ public:
 		// Nothing to do
 	}
 
-	void EndRenderQueryInternal(FVulkanCommandBuffer* CmdBuffer, FVulkanRenderQuery* Query);
-
 	void ReleasePendingState();
+
+	void SubmitActiveCmdBuffer()
+	{
+		FVulkanContextCommon::SubmitActiveCmdBuffer(RHI);
+	}
 
 protected:
 	FVulkanDynamicRHI* RHI;
 	FVulkanCommandListContext* Immediate;
-	bool bSubmitAtNextSafePoint;
-	bool bUniformBufferUploadRenderPassDirty = true;
 
 	void BeginOcclusionQueryBatch(FVulkanCommandBuffer* CmdBuffer, uint32 NumQueriesInBatch);
 	void EndOcclusionQueryBatch(FVulkanCommandBuffer* CmdBuffer);
@@ -313,8 +351,6 @@ protected:
 	// Bit array to track which uniform buffers have changed since the last draw call.
 	uint16 DirtyUniformBuffers[SF_NumStandardFrequencies] = {};
 
-	void RequestSubmitCurrentCommands();
-
 	void InternalClearMRT(FVulkanCommandBuffer& CommandBuffer, bool bClearColor, int32 NumClearColors, const FLinearColor* ColorArray, bool bClearDepth, float Depth, bool bClearStencil, uint32 Stencil);
 
 public:
@@ -327,20 +363,6 @@ public:
 
 private:
 	void RHIClearMRT(bool bClearColor, int32 NumClearColors, const FLinearColor* ColorArray, bool bClearDepth, float Depth, bool bClearStencil, uint32 Stencil);
-
-	inline bool SafePointSubmit()
-	{
-		if (bSubmitAtNextSafePoint)
-		{
-			InternalSubmitActiveCmdBuffer();
-			bSubmitAtNextSafePoint = false;
-			return true;
-		}
-
-		return false;
-	}
-
-	void InternalSubmitActiveCmdBuffer();
 
 	friend class FVulkanDevice;
 	friend class FVulkanDynamicRHI;
@@ -360,8 +382,6 @@ private:
 	void ApplyStaticUniformBuffers(TRHIShader* Shader);
 
 	TArray<FRHIUniformBuffer*> GlobalUniformBuffers;
-
-	friend struct FVulkanCommandContextContainer;
 };
 
 class FVulkanCommandListContextImmediate : public FVulkanCommandListContext
@@ -390,6 +410,13 @@ public:
 	static TLockFreePointerListUnordered<FVulkanUploadContext, PLATFORM_CACHE_LINE_SIZE> Pool;
 	static void DestroyPool();
 };
+
+template<>
+struct TVulkanResourceTraits<IRHIUploadContext>
+{
+	typedef FVulkanUploadContext TConcreteType;
+};
+
 
 struct FVulkanContextArray : public TRHIPipelineArray<FVulkanCommandListContext*>
 {

@@ -7,6 +7,7 @@
 #include "VulkanRHIPrivate.h"
 #include "VulkanDevice.h"
 #include "VulkanPendingState.h"
+#include "DynamicRHI.h"
 
 int32 GVulkanTempBlockSize = 4 * 1024 * 1024;
 static FAutoConsoleVariableRef GCVarVulkanTempBlockSize(
@@ -18,30 +19,50 @@ static FAutoConsoleVariableRef GCVarVulkanTempBlockSize(
 
 
 
-
 FVulkanContextCommon::FVulkanContextCommon(FVulkanDevice& InDevice, FVulkanQueue& InQueue)
 	: Device(InDevice)
 	, Queue(InQueue)
 	, Pool(InDevice, *this)
 {
 	Pool.Create(Queue.GetFamilyIndex());
-
-	ActiveCmdBuffer = Pool.Create(false);
-	ActiveCmdBuffer->InitializeTimings(this);
-	ActiveCmdBuffer->Begin();
 }
 
 FVulkanContextCommon::~FVulkanContextCommon()
 {
 }
 
-void FVulkanContextCommon::WaitForCmdBuffer(FVulkanCommandBuffer* CmdBuffer, float TimeInSecondsToWait)
+void FVulkanContextCommon::NewPayload()
 {
-	FScopeLock ScopeLock(&Pool.CS);
-	check(CmdBuffer->IsSubmitted());
-	bool bSuccess = Device.GetFenceManager().WaitForFence(CmdBuffer->Fence, (uint64)(TimeInSecondsToWait * 1e9));
-	check(bSuccess);
-	CmdBuffer->RefreshFenceStatus();
+	Payloads.Add(new FVulkanPayload(Queue));
+	CurrentPhase = EPhase::Wait;
+}
+
+// Complete recording of the current command list set, and appends the resulting
+// payloads to the given array. Resets the context so new commands can be recorded.
+void FVulkanContextCommon::Finalize(TArray<FVulkanPayload*>& OutPayloads)
+{
+	if (FVulkanPayload* ResetPayload = FlushResetQueryPools())
+	{
+		OutPayloads.Add(ResetPayload);
+	}
+
+	for (FVulkanPayload* Payload : Payloads)
+	{
+		for (FVulkanCommandBuffer* CommandBuffer : Payload->CommandBuffers)
+		{
+			checkSlow(!CommandBuffer->IsSubmitted() && CommandBuffer->HasBegun());
+
+			if (!CommandBuffer->IsOutsideRenderPass())
+			{
+				UE_LOG(LogVulkanRHI, Warning, TEXT("Forcing EndRenderPass() for submission"));
+				CommandBuffer->EndRenderPass();
+			}
+
+			CommandBuffer->End();
+		}
+	}
+
+	OutPayloads.Append(MoveTemp(Payloads));
 }
 
 void FVulkanContextCommon::AddQueryPoolForReset(VkQueryPool QueryPool, uint32 Size)
@@ -51,86 +72,36 @@ void FVulkanContextCommon::AddQueryPoolForReset(VkQueryPool QueryPool, uint32 Si
 	PoolResets.Add(QPR);
 }
 
-void FVulkanContextCommon::FlushResetQueryPools()
+FVulkanPayload* FVulkanContextCommon::FlushResetQueryPools()
 {
 	FScopeLock ScopeLock(&Pool.CS);
 	if (PoolResets.Num())
 	{
-		FVulkanCommandBuffer* PoolResetCommandBuffer = nullptr;
-		for (int32 Index = 0; Index < Pool.CmdBuffers.Num(); ++Index)
-		{
-			FVulkanCommandBuffer* CmdBuffer = Pool.CmdBuffers[Index];
-			CmdBuffer->RefreshFenceStatus();
-#if VULKAN_USE_DIFFERENT_POOL_CMDBUFFERS
-			if (!CmdBuffer->bIsUploadOnly)
-#endif
-			{
-				if (CmdBuffer->State == FVulkanCommandBuffer::EState::ReadyForBegin)
-				{
-					PoolResetCommandBuffer = CmdBuffer;
-				}
-			}
-		}
-		if (!PoolResetCommandBuffer)
-		{
-			PoolResetCommandBuffer = Pool.Create(false);
-		}
-		PoolResetCommandBuffer->Begin();
-
-		VkCommandBuffer CommandBuffer = PoolResetCommandBuffer->GetHandle();
+		FVulkanCommandBuffer* PoolResetCommandBuffer = PrepareNewCommandBuffer();
+		const VkCommandBuffer CommandBufferHandle = PoolResetCommandBuffer->GetHandle();
 		for (FQueryPoolReset& QPR : PoolResets)
 		{
-			VulkanRHI::vkCmdResetQueryPool(CommandBuffer, QPR.Pool, 0, QPR.Size);
+			VulkanRHI::vkCmdResetQueryPool(CommandBufferHandle, QPR.Pool, 0, QPR.Size);
 		}
 		PoolResetCommandBuffer->End();
-		Queue.Submit(PoolResetCommandBuffer);
+
+		FVulkanPayload* ResetPayload = new FVulkanPayload(Queue);
+		ResetPayload->CommandBuffers.Add(PoolResetCommandBuffer);
 		PoolResets.Empty();
+		return ResetPayload;
 	}
+	return nullptr;
 }
 
-void FVulkanContextCommon::SubmitActiveCmdBuffer(TArrayView<VulkanRHI::FSemaphore*> SignalSemaphores)
+// :todo-jn: deprecated, on its way to being removed.  Should not be called, bypasses potential UploadContext which could mess up ordering.
+void FVulkanContextCommon::SubmitActiveCmdBuffer(FVulkanDynamicRHI* DynamicRHI)
 {
-	FScopeLock ScopeLock(&Pool.CS);
-	FlushResetQueryPools();
-	check(ActiveCmdBuffer);
+	FVulkanPlatformCommandList* FinalizedPayloads = new FVulkanPlatformCommandList;
+	Finalize(*FinalizedPayloads);
 
-	TArray<VkSemaphore, FConcurrentLinearArrayAllocator> SemaphoreHandles;
-	SemaphoreHandles.Reserve(SignalSemaphores.Num() + 1);
-	for (VulkanRHI::FSemaphore* Semaphore : SignalSemaphores)
-	{
-		SemaphoreHandles.Add(Semaphore->GetHandle());
-	}
-
-	if (!ActiveCmdBuffer->IsSubmitted() && ActiveCmdBuffer->HasBegun())
-	{
-		if (!ActiveCmdBuffer->IsOutsideRenderPass())
-		{
-			UE_LOG(LogVulkanRHI, Warning, TEXT("Forcing EndRenderPass() for submission"));
-			ActiveCmdBuffer->EndRenderPass();
-		}
-
-		VulkanRHI::DebugHeavyWeightBarrier(ActiveCmdBuffer->GetHandle(), 8);
-
-		ActiveCmdBuffer->End();
-
-		Queue.Submit(ActiveCmdBuffer, SemaphoreHandles.Num(), SemaphoreHandles.GetData());
-
-		ActiveCmdBuffer->SubmittedTime = FPlatformTime::Seconds();
-	}
-
-	ActiveCmdBuffer = nullptr;
-}
-
-void FVulkanContextCommon::SubmitActiveCmdBufferFromPresent(VulkanRHI::FSemaphore* SignalSemaphore)
-{
-	if (SignalSemaphore)
-	{
-		Queue.Submit(ActiveCmdBuffer, SignalSemaphore->GetHandle());
-	}
-	else
-	{
-		Queue.Submit(ActiveCmdBuffer);
-	}
+	FDynamicRHI::FRHISubmitCommandListsArgs Args;
+	Args.CommandLists.Add(FinalizedPayloads);
+	DynamicRHI->RHISubmitCommandLists(MoveTemp(Args));
 }
 
 #if VULKAN_DELETE_STALE_CMDBUFFERS
@@ -170,48 +141,37 @@ void FVulkanContextCommon::FreeUnusedCmdBuffers(bool bTrimMemory)
 #endif
 }
 
-void FVulkanContextCommon::PrepareForNewActiveCommandBuffer()
+FVulkanCommandBuffer* FVulkanContextCommon::PrepareNewCommandBuffer()
 {
 	FScopeLock ScopeLock(&Pool.CS);
+
+	FVulkanCommandBuffer* NewCommandBuffer = nullptr;
 
 	for (int32 Index = 0; Index < Pool.CmdBuffers.Num(); ++Index)
 	{
 		FVulkanCommandBuffer* CmdBuffer = Pool.CmdBuffers[Index];
-		CmdBuffer->RefreshFenceStatus();
-#if VULKAN_USE_DIFFERENT_POOL_CMDBUFFERS
-		if (!CmdBuffer->bIsUploadOnly)
-#endif
+		if (CmdBuffer->State == FVulkanCommandBuffer::EState::ReadyForBegin || CmdBuffer->State == FVulkanCommandBuffer::EState::NeedReset)
 		{
-			if (CmdBuffer->State == FVulkanCommandBuffer::EState::ReadyForBegin || CmdBuffer->State == FVulkanCommandBuffer::EState::NeedReset)
-			{
-				ActiveCmdBuffer = CmdBuffer;
-				ActiveCmdBuffer->Begin();
-				return;
-			}
-			else
-			{
-				check(CmdBuffer->State == FVulkanCommandBuffer::EState::Submitted);
-			}
+			NewCommandBuffer = CmdBuffer;
+			NewCommandBuffer->Begin();
+			return NewCommandBuffer;
+		}
+		else
+		{
+			check(CmdBuffer->State == FVulkanCommandBuffer::EState::Submitted);
 		}
 	}
 
 	// All cmd buffers are being executed still
-	ActiveCmdBuffer = Pool.Create(false);
-	ActiveCmdBuffer->Begin();
+	NewCommandBuffer = Pool.Create();
+	NewCommandBuffer->Begin();
+	return NewCommandBuffer;
 }
 
 #if (RHI_NEW_GPU_PROFILER == 0)
 uint32 FVulkanContextCommon::CalculateGPUTime()
 {
 	uint32 Time = 0;
-	for (int32 Index = 0; Index < Pool.CmdBuffers.Num(); ++Index)
-	{
-		FVulkanCommandBuffer* CmdBuffer = Pool.CmdBuffers[Index];
-		if (CmdBuffer->HasValidTiming())
-		{
-			Time += CmdBuffer->Timing->GetTiming(false);
-		}
-	}
 	return Time;
 }
 #endif // (RHI_NEW_GPU_PROFILER == 0)
@@ -221,7 +181,6 @@ FVulkanCommandListContext::FVulkanCommandListContext(FVulkanDynamicRHI* InRHI, F
 	: FVulkanContextCommon(InDevice, InQueue)
 	, RHI(InRHI)
 	, Immediate(InImmediate)
-	, bSubmitAtNextSafePoint(false)
 #if (RHI_NEW_GPU_PROFILER == 0)
 	, GpuProfiler(this, &InDevice)
 #endif
@@ -239,7 +198,6 @@ FVulkanCommandListContext::FVulkanCommandListContext(FVulkanDynamicRHI* InRHI, F
 		// Flush the cmd buffer immediately to ensure a valid
 		// 'Last submitted' cmd buffer exists at frame 0.
 		SubmitActiveCmdBuffer();
-		PrepareForNewActiveCommandBuffer();
 	}
 
 	// Create Pending state, contains pipeline states such as current shader and etc..
@@ -314,11 +272,7 @@ FVulkanUploadContext::~FVulkanUploadContext()
 IRHIUploadContext* FVulkanDynamicRHI::RHIGetUploadContext()
 {
 	FVulkanUploadContext* Context = FVulkanUploadContext::Pool.Pop();
-	if (Context)
-	{
-		Context->PrepareForNewActiveCommandBuffer();
-	}
-	else
+	if (!Context)
 	{
 		// :todo-jn: locked to graphics queue for now
 		Context = new FVulkanUploadContext(*Device, *Device->GetGraphicsQueue());

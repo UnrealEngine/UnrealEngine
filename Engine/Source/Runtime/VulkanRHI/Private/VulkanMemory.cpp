@@ -4431,7 +4431,7 @@ namespace VulkanRHI
 		if (CmdBuffer)
 		{
 			FPendingItemsPerCmdBuffer* ItemsForCmdBuffer = FindOrAdd(CmdBuffer);
-			FPendingItemsPerCmdBuffer::FPendingItems* ItemsForFence = ItemsForCmdBuffer->FindOrAddItemsForFence(CmdBuffer->GetFenceSignaledCounterA());
+			FPendingItemsPerCmdBuffer::FPendingItems* ItemsForFence = ItemsForCmdBuffer->FindOrAddItemsForFence(CmdBuffer->GetFenceSignaledCounter());
 			check(StagingBuffer);
 			ItemsForFence->Resources.Add(StagingBuffer);
 		}
@@ -4523,7 +4523,7 @@ namespace VulkanRHI
 			for (int32 FenceIndex = EntriesPerCmdBuffer.PendingItems.Num() - 1; FenceIndex >= 0; --FenceIndex)
 			{
 				FPendingItemsPerCmdBuffer::FPendingItems& PendingItems = EntriesPerCmdBuffer.PendingItems[FenceIndex];
-				if (bImmediately || PendingItems.FenceCounter < EntriesPerCmdBuffer.CmdBuffer->GetFenceSignaledCounterB())
+				if (bImmediately || PendingItems.FenceCounter < EntriesPerCmdBuffer.CmdBuffer->GetFenceSignaledCounter())
 				{
 					for (int32 ResourceIndex = 0; ResourceIndex < PendingItems.Resources.Num(); ++ResourceIndex)
 					{
@@ -4828,7 +4828,7 @@ namespace VulkanRHI
 			// #todo-rco: Had to add this check, we were getting null CmdBuffers on the first frame, or before first frame maybe
 			if (bDeleteImmediately ||
 				(GVulkanRHIDeletionFrameNumber > Entry->FrameNumber + NUM_FRAMES_TO_WAIT_FOR_RESOURCE_DELETE &&
-					(Entry->CmdBuffer == nullptr || Entry->FenceCounter < Entry->CmdBuffer->GetFenceSignaledCounterC()))
+					(Entry->CmdBuffer == nullptr || Entry->FenceCounter < Entry->CmdBuffer->GetFenceSignaledCounter()))
 				)
 			{
 				switch (Entry->StructureType)
@@ -5111,31 +5111,73 @@ namespace VulkanRHI
 
 
 
-	FSemaphore::FSemaphore(FVulkanDevice& InDevice) :
-		Device(InDevice),
-		SemaphoreHandle(VK_NULL_HANDLE),
-		bExternallyOwned(false)
+	FSemaphore::FSemaphore(FVulkanDevice& InDevice, EVulkanSemaphoreFlags InFlags)
+		: Device(InDevice)
+		, SemaphoreHandle(VK_NULL_HANDLE)
+		, Flags(InFlags)
 	{
 		// Create semaphore
 		VkSemaphoreCreateInfo CreateInfo;
 		ZeroVulkanStruct(CreateInfo, VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO);
+
+		VkSemaphoreTypeCreateInfo TypeCreateInfo;
+		if (IsTimeline())
+		{
+			checkf(InDevice.GetOptionalExtensions().HasKHRTimelineSemaphore, TEXT("Trying to create timeline semaphore without device support!"));
+			ZeroVulkanStruct(TypeCreateInfo, VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO);
+			TypeCreateInfo.semaphoreType = VK_SEMAPHORE_TYPE_TIMELINE;
+			TypeCreateInfo.initialValue = 0;
+			CreateInfo.pNext = &TypeCreateInfo;
+		}
+
 		VERIFYVULKANRESULT(VulkanRHI::vkCreateSemaphore(Device.GetInstanceHandle(), &CreateInfo, VULKAN_CPU_ALLOCATOR, &SemaphoreHandle));
 	}
 
-	FSemaphore::FSemaphore(FVulkanDevice& InDevice, const VkSemaphore& InExternalSemaphore) :
-		Device(InDevice),
-		SemaphoreHandle(InExternalSemaphore),
-		bExternallyOwned(true)
+	FSemaphore::FSemaphore(FVulkanDevice& InDevice, const VkSemaphore& InExternalSemaphore)
+		: Device(InDevice)
+		, SemaphoreHandle(InExternalSemaphore)
+		, Flags(EVulkanSemaphoreFlags::ExternallySignaled)
 	{}
 
 	FSemaphore::~FSemaphore()
 	{
 		check(SemaphoreHandle != VK_NULL_HANDLE);
-		if (!bExternallyOwned)
+		if (!IsExternallyOwned())
 		{
 			Device.GetDeferredDeletionQueue().EnqueueResource(VulkanRHI::FDeferredDeletionQueue2::EType::Semaphore, SemaphoreHandle);
 		}
 		SemaphoreHandle = VK_NULL_HANDLE;
+	}
+
+	bool FSemaphore::WaitForTimelineSemaphoreValue(uint64 Value, uint64 Timeout)
+	{
+		checkf(IsTimeline(), TEXT("WaitForTimelineSemaphoreValue not available!  Semaphore was not created with EVulkanSemaphoreFlags::Timeline."));
+		checkSlow(SemaphoreHandle != VK_NULL_HANDLE);
+		VkSemaphoreWaitInfo WaitInfo;
+		ZeroVulkanStruct(WaitInfo, VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO);
+		WaitInfo.semaphoreCount = 1;
+		WaitInfo.pSemaphores = &SemaphoreHandle;
+		WaitInfo.pValues = (uint64_t*)&Value;
+		const VkResult Result = VulkanRHI::vkWaitSemaphoresKHR(Device.GetInstanceHandle(), &WaitInfo, Timeout);
+		switch (Result)
+		{
+		case VK_SUCCESS:
+			return true;
+		case VK_TIMEOUT:
+			break;
+		default:
+			VERIFYVULKANRESULT(Result);
+			break;
+		}
+		return false;
+	}
+
+	uint64 FSemaphore::GetTimelineSemaphoreValue()
+	{
+		checkf(IsTimeline(), TEXT("GetTimelineSemaphoreValue not available!  Semaphore was not created with EVulkanSemaphoreFlags::Timeline."));
+		uint64 Value = 0;
+		VERIFYVULKANRESULT(VulkanRHI::vkGetSemaphoreCounterValueKHR(Device.GetInstanceHandle(), SemaphoreHandle, (uint64_t*)&Value));
+		return Value;
 	}
 }
 

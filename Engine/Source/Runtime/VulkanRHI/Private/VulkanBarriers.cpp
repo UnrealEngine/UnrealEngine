@@ -1555,8 +1555,7 @@ void FVulkanCommandListContext::RHIBeginTransitions(TArrayView<const FRHITransit
 	TArray<VulkanRHI::FSemaphore*> SignalSemaphores = ExtractTransitionSemaphores(Transitions);
 	if (SignalSemaphores.Num() > 0)
 	{
-		SubmitActiveCmdBuffer(SignalSemaphores);
-		PrepareForNewActiveCommandBuffer();
+		AddSignalSemaphores(SignalSemaphores);
 	}
 }
 
@@ -1566,14 +1565,7 @@ void FVulkanCommandListContext::RHIEndTransitions(TArrayView<const FRHITransitio
 	TArray<VulkanRHI::FSemaphore*> WaitSemaphores = ExtractTransitionSemaphores(Transitions, CurrentPipeline);
 	if (WaitSemaphores.Num() > 0)
 	{
-		if (HasPendingActiveCmdBuffer())
-		{
-			SubmitActiveCmdBuffer();
-			PrepareForNewActiveCommandBuffer();
-		}
-
-		FVulkanCommandBuffer& CmdBuffer = GetCommandBuffer();
-		CmdBuffer.AddWaitSemaphore(VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, WaitSemaphores);
+		AddWaitSemaphores(VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, WaitSemaphores);
 	}
 
 	if (Device.SupportsParallelRendering())

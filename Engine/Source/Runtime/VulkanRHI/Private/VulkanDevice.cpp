@@ -320,7 +320,7 @@ void FVulkanDevice::CreateDevice(TArray<const ANSICHAR*>& DeviceLayers, FVulkanD
 		const VkQueueFamilyProperties& CurrProps = QueueFamilyProps[FamilyIndex];
 
 		bool bIsValidQueue = false;
-		if ((CurrProps.queueFlags & VK_QUEUE_GRAPHICS_BIT) == VK_QUEUE_GRAPHICS_BIT)
+		if (VKHasAllFlags(CurrProps.queueFlags, VK_QUEUE_GRAPHICS_BIT))
 		{
 			if (GfxQueueFamilyIndex == -1)
 			{
@@ -333,7 +333,7 @@ void FVulkanDevice::CreateDevice(TArray<const ANSICHAR*>& DeviceLayers, FVulkanD
 			}
 		}
 
-		if ((CurrProps.queueFlags & VK_QUEUE_COMPUTE_BIT) == VK_QUEUE_COMPUTE_BIT)
+		if (VKHasAllFlags(CurrProps.queueFlags, VK_QUEUE_COMPUTE_BIT))
 		{
 			if (ComputeQueueFamilyIndex == -1 &&
 				(GRHIAllowAsyncComputeCvar.GetValueOnAnyThread() != 0 || GAllowPresentOnComputeQueue.GetValueOnAnyThread() != 0) && GfxQueueFamilyIndex != FamilyIndex)
@@ -342,11 +342,11 @@ void FVulkanDevice::CreateDevice(TArray<const ANSICHAR*>& DeviceLayers, FVulkanD
 				bIsValidQueue = true;
 			}
 		}
-
-		if ((CurrProps.queueFlags & VK_QUEUE_TRANSFER_BIT) == VK_QUEUE_TRANSFER_BIT)
+		
+		if (VKHasAllFlags(CurrProps.queueFlags, VK_QUEUE_TRANSFER_BIT))
 		{
 			// Prefer a non-gfx transfer queue
-			if (TransferQueueFamilyIndex == -1 && (CurrProps.queueFlags & VK_QUEUE_GRAPHICS_BIT) != VK_QUEUE_GRAPHICS_BIT && (CurrProps.queueFlags & VK_QUEUE_COMPUTE_BIT) != VK_QUEUE_COMPUTE_BIT)
+			if (TransferQueueFamilyIndex == -1 && !VKHasAnyFlags(CurrProps.queueFlags, VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT))
 			{
 				TransferQueueFamilyIndex = FamilyIndex;
 				bIsValidQueue = true;
@@ -399,7 +399,7 @@ void FVulkanDevice::CreateDevice(TArray<const ANSICHAR*>& DeviceLayers, FVulkanD
 	FVulkanPlatform::NotifyFoundDeviceLayersAndExtensions(Gpu, DeviceLayers, DeviceExtensions);
 
 	// Create Graphics Queue, here we submit command buffers for execution
-	GfxQueue = new FVulkanQueue(this, GfxQueueFamilyIndex);
+	GfxQueue = new FVulkanQueue(*this, GfxQueueFamilyIndex);
 	if (ComputeQueueFamilyIndex == -1)
 	{
 		// If we didn't find a dedicated Queue, use the default one
@@ -413,13 +413,13 @@ void FVulkanDevice::CreateDevice(TArray<const ANSICHAR*>& DeviceLayers, FVulkanD
 			bAsyncComputeQueue = true;
 		}
 	}
-	ComputeQueue = new FVulkanQueue(this, ComputeQueueFamilyIndex);
+	ComputeQueue = new FVulkanQueue(*this, ComputeQueueFamilyIndex);
 	if (TransferQueueFamilyIndex == -1)
 	{
 		// If we didn't find a dedicated Queue, use the default one
 		TransferQueueFamilyIndex = ComputeQueueFamilyIndex;
 	}
-	TransferQueue = new FVulkanQueue(this, TransferQueueFamilyIndex);
+	TransferQueue = new FVulkanQueue(*this, TransferQueueFamilyIndex);
 
 	uint64 NumBits = QueueFamilyProps[GfxQueueFamilyIndex].timestampValidBits;
 	if (NumBits > 0)
@@ -1529,8 +1529,11 @@ void FVulkanDevice::Destroy()
 	MemoryManager.Deinit();
 
 	delete TransferQueue;
+	TransferQueue = nullptr;
 	delete ComputeQueue;
+	ComputeQueue = nullptr;
 	delete GfxQueue;
+	GfxQueue = nullptr;
 
 	FenceManager.Deinit();
 	DeviceMemoryManager.Deinit();
@@ -1543,9 +1546,6 @@ void FVulkanDevice::Destroy()
 void FVulkanDevice::WaitUntilIdle()
 {
 	VERIFYVULKANRESULT(VulkanRHI::vkDeviceWaitIdle(Device));
-
-	//#todo-rco: Loop through all contexts!
-	GetImmediateContext().RefreshFenceStatus();
 }
 
 const VkComponentMapping& FVulkanDevice::GetFormatComponentMapping(EPixelFormat UEFormat) const
@@ -1570,11 +1570,7 @@ void FVulkanDevice::NotifyDeletedImage(VkImage Image, bool bRenderTarget)
 
 void FVulkanDevice::SubmitCommands(FVulkanCommandListContext* Context)
 {
-	if (Context->HasPendingActiveCmdBuffer())
-	{
-		Context->SubmitActiveCmdBuffer();
-	}
-	Context->PrepareForNewActiveCommandBuffer();
+	Context->SubmitActiveCmdBuffer();
 }
 
 void FVulkanDevice::SubmitCommandsAndFlushGPU()
@@ -1695,3 +1691,10 @@ FGPUTimingCalibrationTimestamp FVulkanDevice::GetCalibrationTimestamp()
 	return CalibrationTimestamp;
 }
 #endif // (RHI_NEW_GPU_PROFILER == 0)
+
+void FVulkanDevice::ForEachQueue(TFunctionRef<void(FVulkanQueue&)> Callback)
+{
+	Callback(*GfxQueue);
+	Callback(*ComputeQueue);
+	Callback(*TransferQueue);
+}

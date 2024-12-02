@@ -20,28 +20,12 @@ static FAutoConsoleVariableRef CVarVulkanUseSingleQueue(
 	ECVF_Default
 );
 
-int32 GVulkanProfileCmdBuffers = 0;
-static FAutoConsoleVariableRef CVarVulkanProfileCmdBuffers(
-	TEXT("r.Vulkan.ProfileCmdBuffers"),
-	GVulkanProfileCmdBuffers,
-	TEXT("Insert GPU timing queries in every cmd buffer\n"),
-	ECVF_Default
-);
-
-int32 GVulkanUseCmdBufferTimingForGPUTime = 0;
-static FAutoConsoleVariableRef CVarVulkanUseCmdBufferTimingForGPUTime(
-	TEXT("r.Vulkan.UseCmdBufferTimingForGPUTime"),
-	GVulkanUseCmdBufferTimingForGPUTime,
-	TEXT("Use the profile command buffers for GPU time\n"),
-	ECVF_Default
-);
-
 #define CMD_BUFFER_TIME_TO_WAIT_BEFORE_DELETING		10
 
 const uint32 GNumberOfFramesBeforeDeletingDescriptorPool = 300;
 extern int32 GVulkanAutoCorrectUnknownLayouts;
 
-FVulkanCommandBuffer::FVulkanCommandBuffer(FVulkanDevice& InDevice, FVulkanCommandBufferPool* InCommandBufferPool, bool bInIsUploadOnly)
+FVulkanCommandBuffer::FVulkanCommandBuffer(FVulkanDevice& InDevice, FVulkanCommandBufferPool* InCommandBufferPool)
 	: CurrentStencilRef(0)
 	, State(EState::NotAllocated)
 	, bNeedsDynamicStateSet(1)
@@ -49,16 +33,9 @@ FVulkanCommandBuffer::FVulkanCommandBuffer(FVulkanDevice& InDevice, FVulkanComma
 	, bHasViewport(0)
 	, bHasScissor(0)
 	, bHasStencilRef(0)
-	, bIsUploadOnly(bInIsUploadOnly ? 1 : 0)
 	, Device(InDevice)
 	, CommandBufferHandle(VK_NULL_HANDLE)
-	, Fence(nullptr)
-	, FenceSignaledCounter(0)
-	, SubmittedFenceCounter(0)
 	, CommandBufferPool(InCommandBufferPool)
-#if (RHI_NEW_GPU_PROFILER == 0)
-	, Timing(nullptr)
-#endif
 	, LastValidTiming(0)
 	, LayoutManager(InDevice.SupportsParallelRendering() && !GVulkanAutoCorrectUnknownLayouts,
 		&InCommandBufferPool->GetContext().Queue.GetLayoutManager())
@@ -67,8 +44,6 @@ FVulkanCommandBuffer::FVulkanCommandBuffer(FVulkanDevice& InDevice, FVulkanComma
 		FScopeLock ScopeLock(CommandBufferPool->GetCS());
 		AllocMemory();
 	}
-
-	Fence = Device.GetFenceManager().AllocateFence();
 }
 
 void FVulkanCommandBuffer::AllocMemory()
@@ -98,32 +73,10 @@ void FVulkanCommandBuffer::AllocMemory()
 
 FVulkanCommandBuffer::~FVulkanCommandBuffer()
 {
-	VulkanRHI::FFenceManager& FenceManager = Device.GetFenceManager();
-	if (State == EState::Submitted)
-	{
-		// Wait 33ms
-		uint64 WaitForCmdBufferInNanoSeconds = 33 * 1000 * 1000LL;
-		FenceManager.WaitAndReleaseFence(Fence, WaitForCmdBufferInNanoSeconds);
-	}
-	else
-	{
-		// Just free the fence, CmdBuffer was not submitted
-		FenceManager.ReleaseFence(Fence);
-	}
-
 	if (State != EState::NotAllocated)
 	{
 		FreeMemory();
 	}
-
-#if (RHI_NEW_GPU_PROFILER == 0)
-	if (Timing)
-	{
-		Timing->Release();
-		delete Timing;
-		Timing = nullptr;
-	}
-#endif
 }
 
 void FVulkanCommandBuffer::FreeMemory()
@@ -194,17 +147,6 @@ void FVulkanCommandBuffer::End()
 {
 	checkf(IsOutsideRenderPass(), TEXT("Can't End as we're inside a render pass! CmdBuffer 0x%p State=%d"), CommandBufferHandle, (int32)State);
 
-#if (RHI_NEW_GPU_PROFILER == 0)
-	if (GVulkanProfileCmdBuffers || GVulkanUseCmdBufferTimingForGPUTime)
-	{
-		if (Timing)
-		{
-			Timing->EndTiming(this);
-			LastValidTiming = FenceSignaledCounter;
-		}
-	}
-#endif
-
 	for (PendingQuery& Query : PendingTimestampQueries)
 	{
 		const uint64 Index = Query.Index;
@@ -225,38 +167,6 @@ void FVulkanCommandBuffer::End()
 
 	VERIFYVULKANRESULT(VulkanRHI::vkEndCommandBuffer(GetHandle()));
 	State = EState::HasEnded;
-}
-
-void FVulkanCommandBuffer::InitializeTimings(FVulkanContextCommon* InContext)
-{
-#if (RHI_NEW_GPU_PROFILER == 0)
-	if ((GVulkanProfileCmdBuffers || GVulkanUseCmdBufferTimingForGPUTime) && !Timing)
-	{
-		if (InContext)
-		{
-			Timing = new FVulkanGPUTiming(InContext, &Device);
-
-			// Upload cb's can be submitted multiple times in a single frame, so we use an expanded pool to catch timings
-			// Any overflow will wrap
-			const uint32 PoolSize = bIsUploadOnly ? 256 : 32;
-			Timing->Initialize(PoolSize);
-		}
-	}
-#endif
-}
-
-void FVulkanCommandBuffer::AddWaitSemaphore(VkPipelineStageFlags InWaitFlags, TArrayView<VulkanRHI::FSemaphore*> InWaitSemaphores)
-{
-	WaitFlags.Reserve(WaitFlags.Num() + InWaitSemaphores.Num());
-
-	for (VulkanRHI::FSemaphore* Sema : InWaitSemaphores)
-	{
-		WaitFlags.Add(InWaitFlags);
-		Sema->AddRef();
-		check(!WaitSemaphores.Contains(Sema));
-	}
-
-	WaitSemaphores.Append(InWaitSemaphores);
 }
 
 void FVulkanCommandBuffer::Begin()
@@ -280,19 +190,9 @@ void FVulkanCommandBuffer::Begin()
 
 	VERIFYVULKANRESULT(VulkanRHI::vkBeginCommandBuffer(CommandBufferHandle, &CmdBufBeginInfo));
 
-	if (GVulkanProfileCmdBuffers || GVulkanUseCmdBufferTimingForGPUTime)
-	{
-		InitializeTimings(&CommandBufferPool->GetContext());
-#if (RHI_NEW_GPU_PROFILER == 0)
-		if (Timing)
-		{
-			Timing->StartTiming(this);
-		}
-#endif
-	}
 	check(!CurrentDescriptorPoolSetContainer);
 
-	if (!bIsUploadOnly && Device.SupportsBindless())
+	if (Device.SupportsBindless())
 	{
 		FVulkanBindlessDescriptorManager* BindlessDescriptorManager = Device.GetBindlessDescriptorManager();
 		FVulkanQueue& Queue = GetOwner()->GetContext().Queue;
@@ -335,55 +235,35 @@ bool FVulkanCommandBuffer::AcquirePoolSetAndDescriptorsIfNeeded(const class FVul
 	return false;
 }
 
-void FVulkanCommandBuffer::RefreshFenceStatus()
+void FVulkanCommandBuffer::ResetFenceStatus()
 {
 	if (State == EState::Submitted)
 	{
-		VulkanRHI::FFenceManager* FenceMgr = Fence->GetOwner();
-		if (FenceMgr->IsFenceSignaled(Fence))
+		bHasPipeline = false;
+		bHasViewport = false;
+		bHasScissor = false;
+		bHasStencilRef = false;
+
+		CurrentViewports.Empty();
+		CurrentScissors.Empty();
+		CurrentStencilRef = 0;
+
+		++FenceSignaledCounter;
+
+		if (CurrentDescriptorPoolSetContainer)
 		{
-			bHasPipeline = false;
-			bHasViewport = false;
-			bHasScissor = false;
-			bHasStencilRef = false;
-
-			for (VulkanRHI::FSemaphore* Semaphore : SubmittedWaitSemaphores)
-			{
-				Semaphore->Release();
-			}
-			SubmittedWaitSemaphores.Reset();
-
-			CurrentViewports.Empty();
-			CurrentScissors.Empty();
-			CurrentStencilRef = 0;
-#if VULKAN_REUSE_FENCES
-			Fence->GetOwner()->ResetFence(Fence);
-#else
-			VulkanRHI::FFence* PrevFence = Fence;
-			Fence = FenceMgr->AllocateFence();
-			FenceMgr->ReleaseFence(PrevFence);
-#endif
-			++FenceSignaledCounter;
-
-			if (CurrentDescriptorPoolSetContainer)
-			{
-				//#todo-rco: Reset here?
-				TypedDescriptorPoolSets.Reset();
-				Device.GetDescriptorPoolsManager().ReleasePoolSet(*CurrentDescriptorPoolSetContainer);
-				CurrentDescriptorPoolSetContainer = nullptr;
-			}
-			else
-			{
-				check(TypedDescriptorPoolSets.Num() == 0);
-			}
-
-			// Change state at the end to be safe
-			State = EState::NeedReset;
+			//#todo-rco: Reset here?
+			TypedDescriptorPoolSets.Reset();
+			Device.GetDescriptorPoolsManager().ReleasePoolSet(*CurrentDescriptorPoolSetContainer);
+			CurrentDescriptorPoolSetContainer = nullptr;
 		}
-	}
-	else
-	{
-		check(!Fence->IsSignaled());
+		else
+		{
+			check(TypedDescriptorPoolSets.Num() == 0);
+		}
+
+		// Change state at the end to be safe
+		State = EState::NeedReset;
 	}
 }
 
@@ -467,38 +347,20 @@ void FVulkanCommandBufferPool::FreeUnusedCmdBuffers(FVulkanQueue* InQueue, bool 
 #endif
 }
 
-FVulkanCommandBuffer* FVulkanCommandBufferPool::Create(bool bIsUploadOnly)
+FVulkanCommandBuffer* FVulkanCommandBufferPool::Create()
 {
 	// Assumes we are inside a lock for the pool
-	for (int32 Index = FreeCmdBuffers.Num() - 1; Index >= 0; --Index)
+	if (FreeCmdBuffers.Num())
 	{
-		FVulkanCommandBuffer* CmdBuffer = FreeCmdBuffers[Index];
-#if VULKAN_USE_DIFFERENT_POOL_CMDBUFFERS
-		if (CmdBuffer->bIsUploadOnly == bIsUploadOnly)
-#endif
-		{
-			FreeCmdBuffers.RemoveAtSwap(Index);
-			CmdBuffer->AllocMemory();
-			CmdBuffers.Add(CmdBuffer);
-			return CmdBuffer;
-		}
+		FVulkanCommandBuffer* CmdBuffer = FreeCmdBuffers[0];
+		FreeCmdBuffers.RemoveAtSwap(0);
+		CmdBuffer->AllocMemory();
+		CmdBuffers.Add(CmdBuffer);
+		return CmdBuffer;
 	}
 
-	FVulkanCommandBuffer* CmdBuffer = new FVulkanCommandBuffer(Device, this, bIsUploadOnly);
+	FVulkanCommandBuffer* CmdBuffer = new FVulkanCommandBuffer(Device, this);
 	CmdBuffers.Add(CmdBuffer);
 	check(CmdBuffer);
 	return CmdBuffer;
-}
-
-void FVulkanCommandBufferPool::RefreshFenceStatus(FVulkanCommandBuffer* SkipCmdBuffer)
-{
-	FScopeLock ScopeLock(&CS);
-	for (int32 Index = 0; Index < CmdBuffers.Num(); ++Index)
-	{
-		FVulkanCommandBuffer* CmdBuffer = CmdBuffers[Index];
-		if (CmdBuffer != SkipCmdBuffer)
-		{
-			CmdBuffer->RefreshFenceStatus();
-		}
-	}
 }

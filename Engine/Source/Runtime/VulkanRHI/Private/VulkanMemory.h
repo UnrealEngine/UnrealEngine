@@ -1163,28 +1163,55 @@ namespace VulkanRHI
 		FRWLock RWLock;
 	};
 
+	enum class EVulkanSemaphoreFlags : uint8
+	{
+		None = 0,
+
+		// Will not delete handle on destruction
+		ExternallyOwned    = 1 << 1,    
+
+		// Inform submission pipeline that the signal will not come from a payload (acquired image semaphore for example)
+		ExternallySignaled = 1 << 2,
+
+		// Create a timeline semaphore (must be supported)
+		Timeline           = 1 << 3
+	};
+	ENUM_CLASS_FLAGS(EVulkanSemaphoreFlags);
 
 	class VULKANRHI_API FSemaphore : public FRefCount
 	{
 	public:
-		FSemaphore(FVulkanDevice& InDevice);
+		FSemaphore(FVulkanDevice& InDevice, EVulkanSemaphoreFlags InFlags=EVulkanSemaphoreFlags::None);
 		FSemaphore(FVulkanDevice& InDevice, const VkSemaphore& InExternalSemaphore);
 		virtual ~FSemaphore();
 
-		inline VkSemaphore GetHandle() const
+		VkSemaphore GetHandle() const
 		{
 			return SemaphoreHandle;
 		}
 
-		inline bool IsExternallyOwned() const
+		bool IsExternallyOwned() const
 		{
-			return bExternallyOwned;
+			return EnumHasAnyFlags(Flags, EVulkanSemaphoreFlags::ExternallyOwned);
 		}
+
+		bool IsExternallySignaled() const
+		{
+			return EnumHasAnyFlags(Flags, EVulkanSemaphoreFlags::ExternallySignaled);
+		}
+
+		bool IsTimeline() const
+		{
+			return EnumHasAnyFlags(Flags, EVulkanSemaphoreFlags::Timeline);
+		}
+
+		uint64 GetTimelineSemaphoreValue();
+		bool WaitForTimelineSemaphoreValue(uint64 Value, uint64 Timeout);
 
 	private:
 		FVulkanDevice& Device;
 		VkSemaphore SemaphoreHandle;
-		bool bExternallyOwned;
+		const EVulkanSemaphoreFlags Flags;
 	};
 }
 

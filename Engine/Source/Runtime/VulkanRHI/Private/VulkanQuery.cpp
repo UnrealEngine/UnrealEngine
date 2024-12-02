@@ -393,18 +393,7 @@ void FVulkanCommandListContext::ReadAndCalculateGPUFrameTime()
 
 	if (GSupportsTimestampRenderQueries && FrameTiming)
 	{
-		uint64 Delta = 0;
-		
-		// If we support profile command buffers then use this timing for GPU
-		if (GVulkanUseCmdBufferTimingForGPUTime)
-		{
-			Delta = CalculateGPUTime();
-		}
-		else
-		{
-			Delta = FrameTiming->GetTiming(false);
-		}
-
+		const uint64 Delta = FrameTiming->GetTiming(false);
 		if (Delta > 0)
 		{
 			const double SecondsPerCycle = FPlatformTime::GetSecondsPerCycle();
@@ -542,7 +531,7 @@ bool FVulkanDynamicRHI::RHIGetRenderQueryResult(FRHIRenderQuery* QueryRHI, uint6
 					// CPU wait for query results to be ready.
 					if (bWaitForStart && StartQuerySyncPoint.FenceCounter == StartQuerySyncPoint.CmdBuffer->GetFenceSignaledCounter())
 					{
-						Device->GetImmediateContext().WaitForCmdBuffer(StartQuerySyncPoint.CmdBuffer);
+						WaitForCmdBuffer(StartQuerySyncPoint.CmdBuffer);
 					}
 				}
 

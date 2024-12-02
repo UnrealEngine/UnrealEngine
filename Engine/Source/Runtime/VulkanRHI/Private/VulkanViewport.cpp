@@ -91,7 +91,7 @@ void FVulkanBackBuffer::AcquireBackBufferImage(FVulkanCommandListContext& Contex
 			LayoutMgr.SetFullLayout(Image, CustomLayout);
 
 			// Wait for semaphore signal before writing to backbuffer image
-			CommandBuffer.AddWaitSemaphore(VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, Viewport->AcquiredSemaphore);
+			Context.AddWaitSemaphore(VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, Viewport->AcquiredSemaphore);
 		}
 		else
 		{
@@ -289,7 +289,7 @@ void FVulkanViewport::WaitForFrameEventCompletion()
 				if (!GWaitForIdleOnSubmit)
 				{
 					// The wait has already happened if GWaitForIdleOnSubmit is set
-					LastFrameCommandBuffer->GetOwner()->GetContext().WaitForCmdBuffer(LastFrameCommandBuffer);
+					FVulkanDynamicRHI::Get().WaitForCmdBuffer(LastFrameCommandBuffer);
 				}
 			}
 		}
@@ -1021,79 +1021,82 @@ inline static void CopyImageToBackBuffer(FVulkanCommandListContext& Context, FVu
 	}
 }
 
-bool FVulkanViewport::Present(FVulkanCommandListContext& Context, FVulkanCommandBuffer* CmdBuffer, FVulkanQueue* Queue, FVulkanQueue* PresentQueue, bool bLockToVsync)
+bool FVulkanViewport::Present(FVulkanCommandListContext& Context, FVulkanQueue* Queue, FVulkanQueue* PresentQueue, bool bLockToVsync)
 {
 	check(Context.IsImmediate());
 
 	FPlatformAtomics::AtomicStore(&LockToVsync, bLockToVsync ? 1 : 0);
 	bool bFailedToDelayAcquireBackbuffer = false;
 
-	//Transition back buffer to presentable and submit that command
-	check(CmdBuffer->IsOutsideRenderPass());
-
-	if (SupportsStandardSwapchain())
 	{
-		if (GVulkanDelayAcquireImage == EDelayAcquireImageType::DelayAcquire && RenderingBackBuffer)
+		FVulkanCommandBuffer& CommandBuffer = Context.GetCommandBuffer();
+
+		//Transition back buffer to presentable and submit that command
+		check(CommandBuffer.IsOutsideRenderPass());
+
+		if (SupportsStandardSwapchain())
 		{
-			SCOPE_CYCLE_COUNTER(STAT_VulkanAcquireBackBuffer);
-			// swapchain can go out of date, do not crash at this point
-			if (LIKELY(TryAcquireImageIndex()))
+			if (GVulkanDelayAcquireImage == EDelayAcquireImageType::DelayAcquire && RenderingBackBuffer)
 			{
-				uint32 WindowSizeX = FMath::Min(SizeX, SwapChain->InternalWidth);
-				uint32 WindowSizeY = FMath::Min(SizeY, SwapChain->InternalHeight);
-
-				CopyImageToBackBuffer(Context, CmdBuffer, *RenderingBackBuffer.GetReference(), *BackBufferImages[AcquiredImageIndex].GetReference(), SizeX, SizeY, WindowSizeX, WindowSizeY, SwapChain->GetCachedSurfaceTransform());
-			}
-			else
-			{
-				bFailedToDelayAcquireBackbuffer = true;
-			}
-		}
-		else
-		{
-			if (AcquiredImageIndex != -1)
-			{
-				check(RHIBackBuffer != nullptr && RHIBackBuffer->Image == BackBufferImages[AcquiredImageIndex]->Image);
-
-				FVulkanLayoutManager& LayoutManager = CmdBuffer->GetLayoutManager();
-				const FVulkanImageLayout* TrackedLayout = LayoutManager.GetFullLayout(BackBufferImages[AcquiredImageIndex]->Image);
-
-				// One of the rare cases we'll let parallel rendering check the tracking (legacy path already checked as a fallback)
-				if (!TrackedLayout && Device->SupportsParallelRendering())
+				SCOPE_CYCLE_COUNTER(STAT_VulkanAcquireBackBuffer);
+				// swapchain can go out of date, do not crash at this point
+				if (LIKELY(TryAcquireImageIndex()))
 				{
-					TrackedLayout = Context.Queue.GetLayoutManager().GetFullLayout(BackBufferImages[AcquiredImageIndex]->Image);
+					uint32 WindowSizeX = FMath::Min(SizeX, SwapChain->InternalWidth);
+					uint32 WindowSizeY = FMath::Min(SizeY, SwapChain->InternalHeight);
+
+					CopyImageToBackBuffer(Context, &CommandBuffer, *RenderingBackBuffer.GetReference(), *BackBufferImages[AcquiredImageIndex].GetReference(), SizeX, SizeY, WindowSizeX, WindowSizeY, SwapChain->GetCachedSurfaceTransform());
 				}
-
-				VkImageLayout LastLayout = TrackedLayout ? TrackedLayout->MainLayout : VK_IMAGE_LAYOUT_UNDEFINED;
-				VulkanSetImageLayout(CmdBuffer, BackBufferImages[AcquiredImageIndex]->Image, LastLayout, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, FVulkanPipelineBarrier::MakeSubresourceRange(VK_IMAGE_ASPECT_COLOR_BIT));
-
-				const FVulkanImageLayout UndefinedLayout(VK_IMAGE_LAYOUT_UNDEFINED, 1, 1, VK_IMAGE_ASPECT_COLOR_BIT);
-				LayoutManager.SetFullLayout(BackBufferImages[AcquiredImageIndex]->Image, UndefinedLayout);
+				else
+				{
+					bFailedToDelayAcquireBackbuffer = true;
+				}
 			}
 			else
 			{
-				// When we have failed to acquire backbuffer image we fallback to using 'dummy' backbuffer
-				check(RHIBackBuffer != nullptr && RHIBackBuffer->Image == RenderingBackBuffer->Image);
+				if (AcquiredImageIndex != -1)
+				{
+					check(RHIBackBuffer != nullptr && RHIBackBuffer->Image == BackBufferImages[AcquiredImageIndex]->Image);
+
+					FVulkanLayoutManager& LayoutManager = CommandBuffer.GetLayoutManager();
+					const FVulkanImageLayout* TrackedLayout = LayoutManager.GetFullLayout(BackBufferImages[AcquiredImageIndex]->Image);
+
+					// One of the rare cases we'll let parallel rendering check the tracking (legacy path already checked as a fallback)
+					if (!TrackedLayout && Device->SupportsParallelRendering())
+					{
+						TrackedLayout = Context.Queue.GetLayoutManager().GetFullLayout(BackBufferImages[AcquiredImageIndex]->Image);
+					}
+
+					VkImageLayout LastLayout = TrackedLayout ? TrackedLayout->MainLayout : VK_IMAGE_LAYOUT_UNDEFINED;
+					VulkanSetImageLayout(&CommandBuffer, BackBufferImages[AcquiredImageIndex]->Image, LastLayout, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, FVulkanPipelineBarrier::MakeSubresourceRange(VK_IMAGE_ASPECT_COLOR_BIT));
+
+					const FVulkanImageLayout UndefinedLayout(VK_IMAGE_LAYOUT_UNDEFINED, 1, 1, VK_IMAGE_ASPECT_COLOR_BIT);
+					LayoutManager.SetFullLayout(BackBufferImages[AcquiredImageIndex]->Image, UndefinedLayout);
+				}
+				else
+				{
+					// When we have failed to acquire backbuffer image we fallback to using 'dummy' backbuffer
+					check(RHIBackBuffer != nullptr && RHIBackBuffer->Image == RenderingBackBuffer->Image);
+				}
 			}
 		}
 	}
 
-	CmdBuffer->End();
-
-	Context.FlushResetQueryPools();
-	checkf(Context.GetActiveCmdBuffer() == CmdBuffer, TEXT("Present() is submitting something else than the active command buffer"));
 	if (SupportsStandardSwapchain())
 	{
 		if (LIKELY(!bFailedToDelayAcquireBackbuffer))
 		{
 			if (GVulkanDelayAcquireImage == EDelayAcquireImageType::DelayAcquire)
 			{
-				CmdBuffer->AddWaitSemaphore(VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, AcquiredSemaphore);
+				Context.AddWaitSemaphore(VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, AcquiredSemaphore);
 			}
 			
-			VulkanRHI::FSemaphore* SignalSemaphore = (AcquiredImageIndex >= 0 ? RenderingDoneSemaphores[AcquiredImageIndex] : nullptr);
-			// submit through the CommandBufferManager as it will add the proper semaphore
-			Context.SubmitActiveCmdBufferFromPresent(SignalSemaphore);
+			if (AcquiredImageIndex >= 0)
+			{
+				Context.AddSignalSemaphore(RenderingDoneSemaphores[AcquiredImageIndex]);
+			}
+
+			Context.SubmitActiveCmdBuffer();  // :todo-jn: deprecated
 		}
 		else
 		{
@@ -1103,11 +1106,11 @@ bool FVulkanViewport::Present(FVulkanCommandListContext& Context, FVulkanCommand
 			UE_LOG(LogVulkanRHI, Log, TEXT("AcquireNextImage() failed due to the outdated swapchain, not even attempting to present."));
 
 			// cannot just throw out this command buffer (needs to be submitted or other checks fail)
-			Queue->Submit(CmdBuffer);
+			Context.SubmitActiveCmdBuffer();  // :todo-jn: deprecated
 			RecreateSwapchain(Context, WindowHandle);
 
 			// Swapchain creation pushes some commands - flush the command buffers now to begin with a fresh state
-			Device->SubmitCommandsAndFlushGPU();
+			Device->SubmitCommandsAndFlushGPU();  // :todo-jn: deprecated
 			Device->WaitUntilIdle();
 
 			// early exit
@@ -1117,11 +1120,8 @@ bool FVulkanViewport::Present(FVulkanCommandListContext& Context, FVulkanCommand
 	else
 	{
 		// Submit active command buffer if not supporting standard swapchain (e.g. XR devices).
-		Context.SubmitActiveCmdBufferFromPresent(nullptr);
+		Context.SubmitActiveCmdBuffer();  // :todo-jn: deprecated
 	}
-
-	//Flush all commands
-	//check(0);
 
 	//#todo-rco: Proper SyncInterval bLockToVsync ? RHIConsoleVariables::SyncInterval : 0
 	int32 SyncInterval = 0;
@@ -1180,12 +1180,6 @@ bool FVulkanViewport::Present(FVulkanCommandListContext& Context, FVulkanCommand
 	//	GInputLatencyTimer.DeltaTime = EndTime - GInputLatencyTimer.StartTime;
 	//	GInputLatencyTimer.RenderThreadTrigger = false;
 	//}
-
-	// PrepareForNewActiveCommandBuffer might be called by swapchain re-creation routine. Skip prepare if we already have an open active buffer.
-	if (Context.GetActiveCmdBuffer() && !Context.GetActiveCmdBuffer()->HasBegun())
-	{
-		Context.PrepareForNewActiveCommandBuffer();
-	}
 
 	AcquiredImageIndex = -1;
 

@@ -58,6 +58,7 @@ struct FOptionalVulkanDeviceExtensions
 			uint64 HasEXTMeshShader : 1;
 			uint64 HasEXTToolingInfo : 1;
 			uint64 HasEXTImageCompressionControl : 1;
+			uint64 HasKHRTimelineSemaphore : 1;
 
 			// Vendor specific
 			uint64 HasAMDBufferMarker : 1;
@@ -308,6 +309,8 @@ public:
 	{
 		return PresentQueue;
 	}
+
+	void ForEachQueue(TFunctionRef<void(FVulkanQueue&)> Callback);
 
 	inline VkPhysicalDevice GetPhysicalHandle() const
 	{

@@ -268,9 +268,9 @@ void FVulkanDynamicRHI::RHIMapStagingSurface(FRHITexture* TextureRHI, FRHIGPUFen
 	}
 	else
 	{
-		if(GVulkanFlushOnMapStaging)
+		if (GVulkanFlushOnMapStaging)
 		{
-			FRHICommandListExecutor::GetImmediateCommandList().ImmediateFlush(EImmediateFlushType::FlushRHIThread);
+			FRHICommandListImmediate::Get().ImmediateFlush(EImmediateFlushType::FlushRHIThread);
 			Device->WaitUntilIdle();
 		}
 	}
@@ -548,7 +548,6 @@ bool FVulkanCommandListContext::IsSwapchainImage(FRHITexture* InTexture) const
 
 void FVulkanCommandListContext::RHIBeginRenderPass(const FRHIRenderPassInfo& InInfo, const TCHAR* InName)
 {
-	SafePointSubmit();
 	FVulkanCommandBuffer* CmdBuffer = GetActiveCmdBuffer();
 
 	RenderPassInfo = InInfo;
