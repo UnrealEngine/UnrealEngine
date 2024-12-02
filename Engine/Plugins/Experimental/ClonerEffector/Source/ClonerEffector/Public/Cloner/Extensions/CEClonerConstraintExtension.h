@@ -128,6 +128,42 @@ public:
 		return TextureThreshold;
 	}
 
+	UFUNCTION(BlueprintCallable, Category="Cloner")
+	CLONEREFFECTOR_API void SetTextureOffset(const FVector2D& InOffset);
+
+	UFUNCTION(BlueprintPure, Category="Cloner")
+	FVector2D GetTextureOffset() const
+	{
+		return TextureOffset;
+	}
+
+	UFUNCTION(BlueprintCallable, Category="Cloner")
+	CLONEREFFECTOR_API void SetTextureRotation(float InRotation);
+
+	UFUNCTION(BlueprintPure, Category="Cloner")
+	float GetTextureRotation() const
+	{
+		return TextureRotation;
+	}
+	
+	UFUNCTION(BlueprintCallable, Category="Cloner")
+	CLONEREFFECTOR_API void SetTextureScale(const FVector2D& InScale);
+
+	UFUNCTION(BlueprintPure, Category="Cloner")
+	FVector2D GetTextureScale() const
+	{
+		return TextureScale;
+	}
+	
+	UFUNCTION(BlueprintCallable, Category="Cloner")
+	CLONEREFFECTOR_API void SetTextureClamp(bool bInClamp);
+
+	UFUNCTION(BlueprintPure, Category="Cloner")
+	bool GetTextureClamp() const
+	{
+		return bTextureClamp;
+	}
+
 protected:
 	//~ Begin UObject
 #if WITH_EDITOR
@@ -181,6 +217,18 @@ protected:
 
 	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Constraint", meta=(EditCondition="Constraint == ECEClonerGridConstraint::Texture", EditConditionHides))
 	float TextureThreshold = 0.f;
+
+	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Constraint", meta=(EditCondition="Constraint == ECEClonerGridConstraint::Texture", EditConditionHides))
+	FVector2D TextureOffset = FVector2D::ZeroVector;
+	
+	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Constraint", meta=(EditCondition="Constraint == ECEClonerGridConstraint::Texture", EditConditionHides))
+	float TextureRotation = 0.f;
+	
+	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Constraint", meta=(MotionDesignVectorWidget, AllowPreserveRatio="XY", EditCondition="Constraint == ECEClonerGridConstraint::Texture", EditConditionHides))
+	FVector2D TextureScale = FVector2D(1.0);
+
+	UPROPERTY(EditInstanceOnly, Setter="SetTextureClamp", Getter="GetTextureClamp", Category="Constraint", meta=(EditCondition="Constraint == ECEClonerGridConstraint::Texture", EditConditionHides))
+	bool bTextureClamp = false;
 
 private:
 #if WITH_EDITOR

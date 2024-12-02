@@ -26,6 +26,8 @@ enum class ECEClonerLayoutAssetVersion : uint8
 	CancelEffector,
 	/** Procedural pattern effect added */
 	ProceduralEffector,
+	/** Texture constraint improved */
+	TextureConstraint,
 	LatestVersionPlusOne,
 	LatestVersion = LatestVersionPlusOne - 1
 };

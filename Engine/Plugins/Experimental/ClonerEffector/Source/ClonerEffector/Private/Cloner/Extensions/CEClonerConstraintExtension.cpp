@@ -139,6 +139,50 @@ void UCEClonerConstraintExtension::SetTextureThreshold(float InThreshold)
 	MarkExtensionDirty();
 }
 
+void UCEClonerConstraintExtension::SetTextureOffset(const FVector2D& InOffset)
+{
+	if (TextureOffset.Equals(InOffset))
+	{
+		return;
+	}
+
+	TextureOffset = InOffset;
+	MarkExtensionDirty();
+}
+
+void UCEClonerConstraintExtension::SetTextureRotation(float InRotation)
+{
+	if (FMath::IsNearlyEqual(TextureRotation, InRotation))
+	{
+		return;
+	}
+
+	TextureRotation = InRotation;
+	MarkExtensionDirty();
+}
+
+void UCEClonerConstraintExtension::SetTextureScale(const FVector2D& InScale)
+{
+	if (TextureScale.Equals(InScale))
+	{
+		return;
+	}
+
+	TextureScale = InScale;
+	MarkExtensionDirty();
+}
+
+void UCEClonerConstraintExtension::SetTextureClamp(bool bInClamp)
+{
+	if (bTextureClamp == bInClamp)
+	{
+		return;
+	}
+
+	bTextureClamp = bInClamp;
+	MarkExtensionDirty();
+}
+
 #if WITH_EDITOR
 const TCEPropertyChangeDispatcher<UCEClonerConstraintExtension> UCEClonerConstraintExtension::PropertyChangeDispatcher =
 {
@@ -154,6 +198,10 @@ const TCEPropertyChangeDispatcher<UCEClonerConstraintExtension> UCEClonerConstra
 	{ GET_MEMBER_NAME_CHECKED(UCEClonerConstraintExtension, TexturePlane), &UCEClonerConstraintExtension::OnExtensionPropertyChanged },
 	{ GET_MEMBER_NAME_CHECKED(UCEClonerConstraintExtension, TextureCompareMode), &UCEClonerConstraintExtension::OnExtensionPropertyChanged },
 	{ GET_MEMBER_NAME_CHECKED(UCEClonerConstraintExtension, TextureThreshold), &UCEClonerConstraintExtension::OnExtensionPropertyChanged },
+	{ GET_MEMBER_NAME_CHECKED(UCEClonerConstraintExtension, TextureOffset), &UCEClonerConstraintExtension::OnExtensionPropertyChanged },
+	{ GET_MEMBER_NAME_CHECKED(UCEClonerConstraintExtension, TextureRotation), &UCEClonerConstraintExtension::OnExtensionPropertyChanged },
+	{ GET_MEMBER_NAME_CHECKED(UCEClonerConstraintExtension, TextureScale), &UCEClonerConstraintExtension::OnExtensionPropertyChanged },
+	{ GET_MEMBER_NAME_CHECKED(UCEClonerConstraintExtension, bTextureClamp), &UCEClonerConstraintExtension::OnExtensionPropertyChanged },
 };
 
 void UCEClonerConstraintExtension::PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent)
@@ -201,9 +249,16 @@ void UCEClonerConstraintExtension::OnExtensionParametersChanged(UCEClonerCompone
 
 	static const FNiagaraVariable ConstraintTextureCompareModeVar(FNiagaraTypeDefinition(StaticEnum<ECEClonerCompareMode>()), TEXT("ConstraintTextureCompareMode"));
 	ExposedParameters.SetParameterValue<int32>(static_cast<int32>(TextureCompareMode), ConstraintTextureCompareModeVar);
+	
+	InComponent->SetFloatParameter(TEXT("ConstraintTextureThreshold"), FMath::Max(0, TextureThreshold));
 
-	// To avoid resaving system asset and overwriting 5.6 version, use typo name in 5.5 
-	InComponent->SetFloatParameter(TEXT("ContraintTextureThreshold"), FMath::Max(0, TextureThreshold));
+	InComponent->SetVariableVec2(TEXT("ConstraintTextureOffset"), TextureOffset);
+
+	InComponent->SetFloatParameter(TEXT("ConstraintTextureRotation"), TextureRotation);
+
+	InComponent->SetVariableVec2(TEXT("ConstraintTextureScale"), TextureScale);
+
+	InComponent->SetVariableBool(TEXT("ConstraintTextureClamp"), bTextureClamp);
 }
 
 bool UCEClonerConstraintExtension::IsLayoutSupported(const UCEClonerLayoutBase* InLayout) const
