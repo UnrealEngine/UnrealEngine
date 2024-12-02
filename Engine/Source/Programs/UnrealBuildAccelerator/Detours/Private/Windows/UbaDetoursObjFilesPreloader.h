@@ -119,6 +119,8 @@ namespace uba
 
 			HANDLE fileHandle = CreateFileW(fileFull.data, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
 			UBA_ASSERTF(fileHandle != INVALID_HANDLE_VALUE, TC("Failed to open %s for read"), fileFull.data);
+			if (fileHandle == INVALID_HANDLE_VALUE)
+				return;
 
 			StringKey fileNameKey = ToStringKey(fileFull.MakeLower());
 			auto insres = m_preloadedObjFiles.try_emplace(fileNameKey);
@@ -142,7 +144,16 @@ namespace uba
 		{
 			Oodle_SetUsageWarnings(Oodle_UsageWarnings_Disabled);
 
+			m_isEnabled = true;
+
+			if (true)
+				return;
+
+			TimerScope ts(g_stats.preparseObjFiles);
+
+			m_isParsing = true;
 			ParseArguments(cmdLine, [&](const tchar* arg, u32 argLen) { HandleLine(StringView(arg, argLen)); });
+			m_isParsing = false;
 
 			if (!m_preloadedObjFiles.empty())
 				m_threadHandle = CreateThread(NULL, 0, [](LPVOID p) -> DWORD { ((ObjFilesPreloader*)p)->ThreadPreload(); return 0; }, this, 0, NULL);
@@ -159,53 +170,125 @@ namespace uba
 				CloseHandle(m_helperThreadHandles[i]);
 		}
 
+		bool CouldBeCompressedFile(const StringView& fileName)
+		{
+			if (!m_isEnabled)
+				return false;
+			return g_rules->ShouldDecompressFiles(fileName);
+		}
+
+		bool IsDecompressed(const StringKey& fileNameKey, const StringView& fileName, FileInfo& info)
+		{
+			if (!m_isEnabled || m_isParsing)
+				return false;
+
+			if (!g_rules->ShouldDecompressFiles(fileName))
+				return false;
+
+			SCOPED_WRITE_LOCK(m_preloadedObjFilesLock, lock);
+			auto insres = m_preloadedObjFiles.try_emplace(fileNameKey);
+			Preload& preload = insres.first->second;
+			if (!insres.second)
+			{
+				lock.Leave();
+				TimerScope ts(g_stats.waitDecompress);
+				preload.event.IsSet();
+				UBA_ASSERT(preload.fileInfo->fileMapMem || !preload.fileInfo->freeFileMapOnClose);
+				return preload.objMem != nullptr;
+			}
+
+			DEBUG_LOG_TRUE(L"DecompressingFile", L"(%s)", fileName.data);
+			{
+				SuppressDetourScope _;
+				preload.handle = CreateFileW(fileName.data, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+				UBA_ASSERTF(preload.handle != INVALID_HANDLE_VALUE, TC("Failed to open %s for read"), fileName.data);
+				if (preload.handle == INVALID_HANDLE_VALUE)
+				{
+					preload.event.Set();
+					return false;
+				}
+			}
+
+			TimerScope ts(g_stats.waitDecompress);
+
+			preload.fileInfo = &info;
+			preload.event.Create(true);
+			u64 memoryNeeded = PreparePreload(preload, 0);
+			if (!memoryNeeded)
+			{
+				preload.event.Set();
+				return false;
+			}
+			u64 memoryOffset = 0;
+
+			//u64 alignedMem = AlignUp(memoryNeeded, 64*1024);
+			//DWORD allocationType = MEM_RESERVE | MEM_COMMIT;
+			//u8* memory = (u8*)VirtualAlloc(NULL, alignedMem, allocationType, PAGE_READWRITE);
+			u8* memory = (u8*)_aligned_malloc(memoryNeeded, GetAlignment(fileName));
+			Preload* it = &preload;
+			DecompressWork(it, memory, memoryOffset, true);
+			return true;
+		}
+
+		struct Preload;
+
+		u64 GetAlignment(const StringView& fileName)
+		{
+			if (fileName.EndsWith(TC(".h.obj"))) // TODO: Copied this from UbaSession align code
+				return 4 * 1024;
+			return 1;
+		}
+
+		u64 PreparePreload(Preload& preload, u64 totalMemSize)
+		{
+			HANDLE objFileHandle = preload.handle;
+			LARGE_INTEGER objFileSize;
+			BOOL res = GetFileSizeEx(objFileHandle, &objFileSize);
+			UBA_ASSERT(res);(void)res;
+			if (objFileSize.QuadPart < sizeof(CompressedObjFileHeader))
+			{
+				CloseHandle(objFileHandle);
+				preload.event.Set();
+				return totalMemSize;
+			}
+
+			HANDLE objFileMappingHandle = CreateFileMappingW(objFileHandle, NULL, PAGE_READONLY, objFileSize.HighPart, objFileSize.LowPart, NULL);
+			CloseHandle(objFileHandle);
+			UBA_ASSERT(objFileMappingHandle);
+			if (!objFileMappingHandle)
+				return totalMemSize;
+			preload.handle = NULL;
+			u8* objMem = (u8*)MapViewOfFile(objFileMappingHandle, FILE_MAP_READ, 0, 0, objFileSize.QuadPart);
+			UBA_ASSERT(objMem);
+			CloseHandle(objFileMappingHandle);
+			if (!objMem)
+				return totalMemSize;
+			if (!((CompressedObjFileHeader*)objMem)->IsValid())
+			{
+				UnmapViewOfFile(objMem);
+				// Ok, this is backwards.. but it could be that the file on server's disk is compressed..
+				// but it is decompressed in client's cas.. in that case dir table has the size of the compressed file.. 
+				// and since detoured code will provide decompressed file it also needs to provide decompressed size
+				preload.fileInfo->size = objFileSize.QuadPart;
+				preload.event.Set();
+				return totalMemSize;
+			}
+			preload.objMem = objMem;
+			preload.objCompressedSize = objFileSize.QuadPart;
+			preload.objDecompressedSize = *(u64*)(preload.objMem + sizeof(CompressedObjFileHeader));
+			preload.objReadOffset = 8 + sizeof(CompressedObjFileHeader);
+			preload.objWriteOffset = 0;
+			preload.objLeft = preload.objDecompressedSize;
+
+			totalMemSize = AlignUp(totalMemSize, GetAlignment(ToView(preload.fileInfo->originalName)));
+			return totalMemSize + preload.objDecompressedSize;
+		}
+
 		void ThreadPreload()
 		{
 			u64 totalMemSize = 0;
 			for (Preload* preloadPtr=m_it; preloadPtr; preloadPtr = preloadPtr->next)
-			{
-				Preload& preload = *preloadPtr;
-				HANDLE objFileHandle = preload.handle;
-				if (!objFileHandle)
-					continue;
-
-				LARGE_INTEGER objFileSize;
-				BOOL res = GetFileSizeEx(objFileHandle, &objFileSize);
-				UBA_ASSERT(res);(void)res;
-				if (objFileSize.QuadPart < sizeof(CompressedObjFileHeader))
-					continue;
-
-				HANDLE objFileMappingHandle = CreateFileMappingW(objFileHandle, NULL, PAGE_READONLY, objFileSize.HighPart, objFileSize.LowPart, NULL);
-				UBA_ASSERT(objFileMappingHandle);
-				if (!objFileMappingHandle)
-					continue;
-				CloseHandle(objFileHandle);
-				preload.handle = NULL;
-				preload.objMem = (u8*)MapViewOfFile(objFileMappingHandle, FILE_MAP_READ, 0, 0, objFileSize.QuadPart);
-				UBA_ASSERT(preload.objMem);
-				if (!preload.objMem)
-					continue;
-				if (!((CompressedObjFileHeader*)preload.objMem)->IsValid())
-				{
-					// Ok, this is backwards.. but it could be that the file on server's disk is compressed..
-					// but it is decompressed in client's cas.. in that case dir table has the size of the compressed file.. 
-					// and since detoured code will provide decompressed file it also needs to provide decompressed size
-					preload.fileInfo->size = objFileSize.QuadPart;
-					preload.event.Set();
-					continue;
-				}
-				preload.objCompressedSize = objFileSize.QuadPart;
-				preload.objDecompressedSize = *(u64*)(preload.objMem + sizeof(CompressedObjFileHeader));
-				preload.objReadOffset = 8 + sizeof(CompressedObjFileHeader);
-				preload.objWriteOffset = 0;
-				preload.objLeft = preload.objDecompressedSize;
-				CloseHandle(objFileMappingHandle);
-
-				if (ToView(preload.fileInfo->originalName).EndsWith(TC(".h.obj"))) // TODO: Copied this from UbaSession align code
-					totalMemSize = AlignUp(totalMemSize, 4 * 1024);
-
-				totalMemSize += preload.objDecompressedSize;
-			}
+				totalMemSize = PreparePreload(*preloadPtr, totalMemSize);
 
 			u64 alignedMem = AlignUp(totalMemSize, 64*1024);
 			DWORD allocationType = MEM_RESERVE | MEM_COMMIT;
@@ -221,11 +304,16 @@ namespace uba
 			m_totalMem = (u8*)VirtualAlloc(NULL, alignedMem, allocationType, PAGE_READWRITE);
 
 			for (u32 i=0;i!=sizeof_array(m_helperThreadHandles); ++i)
-				m_helperThreadHandles[i] = CreateThread(NULL, 0, [](LPVOID p) -> DWORD { ((ObjFilesPreloader*)p)->ThreadHelper(); return 0; }, this, 0, NULL);
-			ThreadHelper();
+				m_helperThreadHandles[i] = CreateThread(NULL, 0, [](LPVOID p) -> DWORD
+					{
+						auto& pl = *(ObjFilesPreloader*)p;
+						pl.DecompressWork(pl.m_it, pl.m_totalMem, pl.m_totalMemOffset, false);
+						return 0;
+					}, this, 0, NULL);
+			DecompressWork(m_it, m_totalMem, m_totalMemOffset, false);
 		}
 
-		void ThreadHelper()
+		void DecompressWork(Preload*& it, u8* totalMem, u64& totalMemOffset, bool allowFreeOnClose)
 		{
 			OO_SINTa decoredMemSize = OodleLZDecoder_MemorySizeNeeded(OodleLZ_Compressor_Kraken);
 			void* decoderMem = malloc(decoredMemSize);
@@ -234,12 +322,12 @@ namespace uba
 			while (true)
 			{
 				SCOPED_WRITE_LOCK(m_threadLock, lock);
-				if (!m_it)
+				if (!it)
 					break;
-				Preload& preload = *m_it;
+				Preload& preload = *it;
 				if (preload.objReadOffset == preload.objCompressedSize)
 				{
-					m_it = m_it->next;
+					it = it->next;
 					continue;
 				}
 
@@ -247,11 +335,9 @@ namespace uba
 
 				if (preload.objWriteOffset == 0)
 				{
-					if (ToView(info.originalName).EndsWith(TC(".h.obj"))) // TODO: Copied this from UbaSession align code
-						m_totalMemOffset = AlignUp(m_totalMemOffset, 4 * 1024);
-
-					info.fileMapMem = m_totalMem + m_totalMemOffset;
-					m_totalMemOffset += preload.objDecompressedSize;
+					totalMemOffset = AlignUp(totalMemOffset, GetAlignment(ToView(info.originalName)));
+					info.fileMapMem = totalMem + totalMemOffset;
+					totalMemOffset += preload.objDecompressedSize;
 				}
 
 				BinaryReader reader(preload.objMem, preload.objReadOffset, preload.objCompressedSize);
@@ -281,7 +367,8 @@ namespace uba
 				info.memoryFile = nullptr;
 				info.name = L":";
 				info.isFileMap = true;
-				info.fileMapMemEnd = info.fileMapMem + info.size;
+				info.freeFileMapOnClose = allowFreeOnClose;
+				info.fileMapMemSize = info.size;
 				info.trueFileMapHandle = nullptr;
 				info.trueFileMapOffset = 0;
 
@@ -300,9 +387,12 @@ namespace uba
 
 		bool Wait(const StringKey& key)
 		{
+			SCOPED_READ_LOCK(m_preloadedObjFilesLock, lock);
 			auto findIt = m_preloadedObjFiles.find(key);
 			if (findIt == m_preloadedObjFiles.end())
 				return false;
+			lock.Leave();
+
 			Preload& preload = findIt->second;
 			TimerScope ts(g_stats.waitDecompress);
 			preload.event.IsSet();
@@ -333,6 +423,9 @@ namespace uba
 		u8* m_totalMem = nullptr;
 		u64 m_totalMemOffset = 0;
 
+		ReaderWriterLock m_preloadedObjFilesLock;
 		ReaderWriterLock m_threadLock;
+		bool m_isParsing = false;
+		bool m_isEnabled = false;
 	};
 }

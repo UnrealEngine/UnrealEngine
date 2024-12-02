@@ -60,6 +60,7 @@ namespace uba
 	thread_local char t_b[LogBufSize];
 	thread_local u32 t_b_size;
 	thread_local u32 t_logScopeCount;
+	ReaderWriterLock g_logScopeLock;
 
 	void GetPrefixExtra(StringBufferBase& out)
 	{
@@ -137,13 +138,16 @@ namespace uba
 	}
 	LogScope::LogScope()
 	{
-		++t_logScopeCount;
+		if (++t_logScopeCount  == 1)
+			g_logScopeLock.EnterWrite();
 	}
 	LogScope::~LogScope()
 	{
-		--t_logScopeCount;
-		if (!t_logScopeCount && t_b_size)
+		if (--t_logScopeCount)
+			return;
+		if (t_b_size)
 			Flush();
+		g_logScopeLock.LeaveWrite();
 	}
 	void LogScope::Flush()
 	{

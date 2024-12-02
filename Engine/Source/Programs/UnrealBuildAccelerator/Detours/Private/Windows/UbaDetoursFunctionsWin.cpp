@@ -415,6 +415,7 @@ bool EnsureMapped(DetouredHandle& handle, DWORD dwFileOffsetHigh = 0, DWORD dwFi
 	}
 	else
 	{
+		UBA_ASSERT(!info.freeFileMapOnClose);
 		TimerScope ts(g_kernelStats.mapViewOfFile);
 		info.fileMapMem = (u8*)True_MapViewOfFileEx(info.trueFileMapHandle, info.fileMapViewDesiredAccess, 0, 0, numberOfBytesToMap, baseAddress);
 	}
@@ -425,7 +426,7 @@ bool EnsureMapped(DetouredHandle& handle, DWORD dwFileOffsetHigh = 0, DWORD dwFi
 		return false;
 	}
 	info.fileMapMem += (offset - alignedOffsetStart);
-	info.fileMapMemEnd = info.fileMapMem + info.size;
+	info.fileMapMemSize = info.size;
 
 	DEBUG_LOG_TRUE(L"INTERNAL MapViewOfFileEx", L"(%ls) (size: %llu) (%ls) -> 0x%llx", info.name, numberOfBytesToMap, info.originalName, uintptr_t(info.fileMapMem));
 	return true;
@@ -980,10 +981,7 @@ void Init(const DetoursPayload& payload, u64 startTime)
 	g_stats.attach.count = 1;
 
 	if (payload.storeObjFilesCompressed && g_rules->ShouldDecompressFiles(StringView()))
-	{
-		TimerScope ts(g_stats.preparseObjFiles);
 		g_objFilesPreloader.Start(cmdLine);
-	}
 }
 
 void Deinit(u64 startTime)

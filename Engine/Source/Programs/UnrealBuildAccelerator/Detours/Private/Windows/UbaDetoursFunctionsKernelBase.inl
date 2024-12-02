@@ -158,10 +158,12 @@ BOOL Detoured_DuplicateHandle(HANDLE hSourceProcessHandle, HANDLE hSourceHandle,
 	if (hSourceHandle == PseudoHandle || !isDetouredHandle(hSourceHandle))
 	{
 		auto res = True_DuplicateHandle(hSourceProcessHandle, hSourceHandle, hTargetProcessHandle, lpTargetHandle, dwDesiredAccess, bInheritHandle, dwOptions);
-		DEBUG_LOG_TRUE(L"DuplicateHandle", L"%llu %llu -> %ls", uintptr_t(hSourceHandle), lpTargetHandle ? uintptr_t(*lpTargetHandle) : 0ull, ToString(res));
+		DEBUG_LOG_TRUE(L"DuplicateHandle", L"%llu to %llu -> %ls", uintptr_t(hSourceHandle), lpTargetHandle ? uintptr_t(*lpTargetHandle) : 0ull, ToString(res));
 		return res;
 	}
 
+	UBA_ASSERT(hSourceProcessHandle == hTargetProcessHandle);
+	UBA_ASSERT(!(dwOptions & DUPLICATE_CLOSE_SOURCE));
 	auto& dh = asDetouredHandle(hSourceHandle);
 
 	HANDLE trueHandle = dh.trueHandle;
@@ -183,7 +185,7 @@ BOOL Detoured_DuplicateHandle(HANDLE hSourceProcessHandle, HANDLE hSourceHandle,
 		InterlockedIncrement(&fo->refCount);
 	}
 	*lpTargetHandle = makeDetouredHandle(newDh);
-	DEBUG_LOG_TRUE(L"DuplicateHandle", L"%llu %llu -> %ls", uintptr_t(hSourceHandle), uintptr_t(*lpTargetHandle), ToString(res));
+	DEBUG_LOG_DETOURED(L"DuplicateHandle", L"%llu to %llu -> %ls", uintptr_t(hSourceHandle), uintptr_t(*lpTargetHandle), ToString(res));
 	return res;
 }
 
@@ -370,7 +372,11 @@ BOOL Detoured_ReadFile(HANDLE hFile, LPVOID lpBuffer, DWORD nNumberOfBytesToRead
 			return TRUE;
 		}
 
-		FileInfo& fi = *dh.fileObject->fileInfo;
+		auto& fo = *dh.fileObject;
+		fo.wasUsed = true;
+
+		FileInfo& fi = *fo.fileInfo;
+
 		if (fi.isFileMap || fi.memoryFile)
 		{
 			// TODO: Handle lpOverlapped - If a read happen and there is 0 left it should return 0 with SetLastError(ERROR_HANDLE_EOF)
@@ -382,7 +388,7 @@ BOOL Detoured_ReadFile(HANDLE hFile, LPVOID lpBuffer, DWORD nNumberOfBytesToRead
 			UBA_ASSERT(fi.fileMapMem || !fi.memoryFile->isThrowAway);
 
 			u8* mem = fi.fileMapMem ? fi.fileMapMem : fi.memoryFile->baseAddress;
-			u64 size = fi.fileMapMem ? fi.fileMapMemEnd - mem : fi.memoryFile->writtenSize;
+			u64 size = fi.fileMapMem ? fi.fileMapMemSize : fi.memoryFile->writtenSize;
 			UBA_ASSERTF(dh.pos <= size, L"Filepointer is higher than size of file (pointer: %llu, size: %llu) (%ls)", dh.pos, size, HandleToName(hFile));
 			u64 leftToRead = size - dh.pos;
 			if (nNumberOfBytesToRead > leftToRead)
@@ -819,7 +825,7 @@ DWORD Detoured_SetFilePointer(HANDLE hFile, LONG lDistanceToMove, PLONG lpDistan
 				else
 				{
 					//UBA_ASSERT(fi.fileMapMemEnd);
-					size = fi.size;// fileMapMemEnd - fi.fileMapMem;
+					size = fi.size;// fi.fileMapMemSize;
 				}
 				dh.pos = Max(0ll, (LONGLONG)size + liDistanceToMove.QuadPart);
 			}
@@ -866,7 +872,7 @@ DWORD Detoured_SetFilePointerEx(HANDLE hFile, LARGE_INTEGER liDistanceToMove, PL
 				if (fi.memoryFile)
 					size = fi.memoryFile->writtenSize;
 				else if (fi.fileMapMem)
-					size = fi.fileMapMemEnd - fi.fileMapMem;
+					size = fi.fileMapMemSize;
 				else
 					size = fi.size;
 				dh.pos = Max(0ll, (LONGLONG)size + liDistanceToMove.QuadPart);
@@ -2176,7 +2182,11 @@ HANDLE Detoured_CreateFileMappingW(HANDLE hFile, LPSECURITY_ATTRIBUTES lpFileMap
 	if (isDetouredHandle(hFile))
 	{
 		auto& dh = asDetouredHandle(hFile);
-		FileInfo& fi = *dh.fileObject->fileInfo;
+
+		FileObject& fo = *dh.fileObject;
+		fo.wasUsed = true;
+
+		FileInfo& fi = *fo.fileInfo;
 		if (fi.memoryFile || fi.isFileMap)
 		{
 			auto mdh = new DetouredHandle(HandleType_FileMapping);
@@ -2200,7 +2210,7 @@ HANDLE Detoured_CreateFileMappingW(HANDLE hFile, LPSECURITY_ATTRIBUTES lpFileMap
 			}
 			InterlockedIncrement(&dh.fileObject->refCount);
 			HANDLE res = makeDetouredHandle(mdh);
-			DEBUG_LOG_DETOURED(L"CreateFileMappingW", L"(%ls) %llu %llu (%ls) -> Success", (fi.memoryFile ? L"MEMORYFILE" : L"FILEMAP"), uintptr_t(res), uintptr_t(hFile), HandleToName(hFile));
+			DEBUG_LOG_DETOURED(L"CreateFileMappingW", L"(%ls) File %llu %ls -> %llu", (fi.memoryFile ? L"MEMORYFILE" : L"FILEMAP"), uintptr_t(hFile), HandleToName(hFile), uintptr_t(res));
 			SetLastError(ERROR_SUCCESS);
 			return res;
 		}
@@ -2212,7 +2222,7 @@ HANDLE Detoured_CreateFileMappingW(HANDLE hFile, LPSECURITY_ATTRIBUTES lpFileMap
 	HANDLE mappingHandle = True_CreateFileMappingW(trueHandle, lpFileMappingAttributes, flProtect, dwMaximumSizeHigh, dwMaximumSizeLow, lpName);
 	if (!mappingHandle)
 	{
-		DEBUG_LOG_TRUE(L"CreateFileMappingW", L"%llu  (File %llu) (%ls) -> Error", uintptr_t(mappingHandle), uintptr_t(hFile), HandleToName(hFile));
+		DEBUG_LOG_TRUE(L"CreateFileMappingW", L"File %llu (%s) -> Error", uintptr_t(hFile), HandleToName(hFile));
 		return NULL;
 	}
 
@@ -2224,7 +2234,7 @@ HANDLE Detoured_CreateFileMappingW(HANDLE hFile, LPSECURITY_ATTRIBUTES lpFileMap
 		detouredHandle->trueHandle = mappingHandle;
 		mappingHandle = makeDetouredHandle(detouredHandle);
 	}
-	DEBUG_LOG_TRUE(L"CreateFileMappingW", L"%llu  (File %llu, Size: %llu) (%ls) -> %llu", uintptr_t(mappingHandle), uintptr_t(hFile), ToLargeInteger(dwMaximumSizeHigh, dwMaximumSizeLow).QuadPart, HandleToName(hFile), u64(mappingHandle));
+	DEBUG_LOG_TRUE(L"CreateFileMappingW", L"File %llu, Size: %llu (%s) -> %llu", uintptr_t(hFile), ToLargeInteger(dwMaximumSizeHigh, dwMaximumSizeLow).QuadPart, HandleToName(hFile), u64(mappingHandle));
 	return mappingHandle;
 }
 
@@ -2270,7 +2280,6 @@ LPVOID Detoured_MapViewOfFileEx(HANDLE hFileMappingObject, DWORD dwDesiredAccess
 		{
 			u64 offset = ToLargeInteger(dwFileOffsetHigh, dwFileOffsetLow).QuadPart;
 
-			DEBUG_LOG_DETOURED(L"MapViewOfFileEx", L"(%ls)", HandleToName(hFileMappingObject));
 			FileInfo& fi = *dh.fileObject->fileInfo;
 			if (fi.fileMapMem && lpBaseAddress && lpBaseAddress != fi.fileMapMem) // This scenario happens with pch files in msvc cl.exe
 			{
@@ -2292,7 +2301,7 @@ LPVOID Detoured_MapViewOfFileEx(HANDLE hFileMappingObject, DWORD dwDesiredAccess
 				//			UBA_ASSERT(false);
 				//		}
 				//		fi.fileMapMem = (u8*)res;
-				//		fi.fileMapMemEnd = fi.fileMapMem + dwNumberOfBytesToMap;
+				//		fi.fileMapMemSize = dwNumberOfBytesToMap;
 				//		g_mappedFileTable.m_memLookup[res + offset] = 1;
 				//	}
 				//	res += offset;
@@ -2317,7 +2326,7 @@ LPVOID Detoured_MapViewOfFileEx(HANDLE hFileMappingObject, DWORD dwDesiredAccess
 					} while (counter <= 10);
 				}
 
-				DEBUG_LOG_TRUE(L"INTERNAL MapViewOfFileEx", L"New FileObject for different base address (%ls)", HandleToName(hFileMappingObject));
+				DEBUG_LOG_TRUE(L"MapViewOfFileEx", L"(INTERNAL) New FileObject for different base address %llu (%s) -> 0x%llx", uintptr_t(hFileMappingObject), HandleToName(hFileMappingObject), uintptr_t(res));
 				return res;
 			}
 			else if (!fi.fileMapMem)
@@ -2334,6 +2343,8 @@ LPVOID Detoured_MapViewOfFileEx(HANDLE hFileMappingObject, DWORD dwDesiredAccess
 
 			if (fi.memoryFile && (dwDesiredAccess & FILE_MAP_WRITE)) // We assume changes will happen
 				fi.memoryFile->isReported = false;
+
+			DEBUG_LOG_DETOURED(L"MapViewOfFileEx", L"%llu (%s) -> 0x%llx", uintptr_t(hFileMappingObject), HandleToName(hFileMappingObject), u64(mem));
 
 			SCOPED_WRITE_LOCK(g_mappedFileTable.m_memLookupLock, lock);
 			++g_mappedFileTable.m_memLookup[mem];

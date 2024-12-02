@@ -17,6 +17,11 @@ namespace uba
 		u32 desiredAccess = 0;
 		bool deleteOnClose = false;
 		bool ownsFileInfo = false;
+
+		// Is set to true once content of file has been accessed (ReadFile or MapViewOfFile)
+		bool wasUsed = false;
+
+
 		TString newName;
 	};
 	extern BlockAllocator<FileObject> g_fileObjectAllocator;

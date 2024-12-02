@@ -819,7 +819,7 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 
 				bool isWriteAttributes = (DesiredAccess & FILE_WRITE_ATTRIBUTES) != 0;
 
-				if (allowEarlyOut && !useContent && !isWriteAttributes && !wasPreload)
+				if (allowEarlyOut && !useContent && !isWriteAttributes && !wasPreload && !g_objFilesPreloader.CouldBeCompressedFile(fileName))
 				{
 					auto dh = new DetouredHandle(HandleType_File);
 					dh->fileObject = new FileObject();
@@ -1013,6 +1013,19 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 			}
 		};
 
+	auto CreateFileHandle = [&](HANDLE th = INVALID_HANDLE_VALUE)
+		{
+			auto fo = new FileObject();
+			fo->desiredAccess = DesiredAccess;
+			fo->closeId = closeId;
+			fo->fileInfo = &info;
+			fo->deleteOnClose = isDeleteOnClose;
+			auto dh = new DetouredHandle(HandleType_File, th);
+			dh->dirTableOffset = dirTableOffset;
+			dh->fileObject = fo;
+			return makeDetouredHandle(dh);
+		};
+
 	if (lpFileName[0] == '$')
 	{
 		lookupLock.Leave();
@@ -1026,14 +1039,8 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 		MemoryFile& mf = g_emptyMemoryFile;
 		info.memoryFile = &mf;
 
-		DetouredHandle* dh = new DetouredHandle(HandleType_File);
-		dh->dirTableOffset = dirTableOffset;
-		dh->fileObject = new FileObject();
-		dh->fileObject->desiredAccess = DesiredAccess;
-		dh->fileObject->closeId = closeId;
-		dh->fileObject->fileInfo = &info;
 		UBA_ASSERT(!isDeleteOnClose);
-		*hFileHandle = makeDetouredHandle(dh);
+		*hFileHandle = CreateFileHandle();
 
 		TrackFileInput();
 
@@ -1065,15 +1072,9 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 
 		lookupLock.Leave();
 
-		DetouredHandle* dh = new DetouredHandle(HandleType_File);
 		UBA_ASSERT(info.size != InvalidValue);
-		dh->dirTableOffset = dirTableOffset;
-		dh->fileObject = new FileObject();
-		dh->fileObject->desiredAccess = DesiredAccess;
-		dh->fileObject->closeId = closeId;
-		dh->fileObject->fileInfo = &info;
 		UBA_ASSERT(!isDeleteOnClose);
-		*hFileHandle = makeDetouredHandle(dh);
+		*hFileHandle = CreateFileHandle();
 
 		TrackFileInput();
 
@@ -1164,15 +1165,7 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 
 		lookupLock.Leave();
 
-		auto fileObject = new FileObject();
-		DetouredHandle* dh = new DetouredHandle(HandleType_File);
-		dh->fileObject = fileObject;
-		dh->dirTableOffset = dirTableOffset;
-		dh->fileObject->desiredAccess = DesiredAccess;
-		dh->fileObject->closeId = closeId;
-		dh->fileObject->fileInfo = &info;
-		dh->fileObject->deleteOnClose = isDeleteOnClose;
-		*hFileHandle = makeDetouredHandle(dh);
+		*hFileHandle = CreateFileHandle();
 
 		TrackFileInput();
 
@@ -1184,16 +1177,7 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 
 	if (lpFileName[0] == ':')
 	{
-		auto fileObject = new FileObject();
-		DetouredHandle* dh = new DetouredHandle(HandleType_File);
-		dh->fileObject = fileObject;
-		dh->dirTableOffset = dirTableOffset;
-		dh->fileObject->desiredAccess = DesiredAccess;
-		dh->fileObject->closeId = closeId;
-		dh->fileObject->fileInfo = &info;
-		dh->fileObject->deleteOnClose = isDeleteOnClose;
-		*hFileHandle = makeDetouredHandle(dh);
-
+		*hFileHandle = CreateFileHandle();
 		DEBUG_LOG_DETOURED(funcName, L"(PRELOAD)%ls %llu (%ls) (%ls) -> Success", isWriteStr, uintptr_t(*hFileHandle), lpFileName, (fileName.data != lpFileName ? fileName.data : L""));
 		return STATUS_SUCCESS;
 	}
@@ -1203,6 +1187,15 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 		tempFileName = fileName.data;
 	else
 		tempFileName = info.name;
+
+
+	if (g_objFilesPreloader.IsDecompressed(fileNameKey, fileName, info))
+	{
+		*hFileHandle = CreateFileHandle();
+		TrackFileInput();
+		DEBUG_LOG_DETOURED(funcName, L"(DECOMPRESSED)%ls %llu (%ls) (%ls) -> Success", isWriteStr, uintptr_t(*hFileHandle), lpFileName, (fileName.data != lpFileName ? fileName.data : L""));
+		return STATUS_SUCCESS;
+	}
 
 	StringBuffer<> temp;
 	temp.Append(L"\\??\\");
@@ -1241,15 +1234,7 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 	TrackFileInput();
 
 	UBA_ASSERT(info.originalName);
-	auto dh = new DetouredHandle(HandleType_File);
-	dh->trueHandle = *hFileHandle;
-	dh->dirTableOffset = dirTableOffset;
-	dh->fileObject = new FileObject();
-	dh->fileObject->desiredAccess = DesiredAccess;
-	dh->fileObject->closeId = closeId;
-	dh->fileObject->fileInfo = &info;
-	dh->fileObject->deleteOnClose = isDeleteOnClose;
-	*hFileHandle = makeDetouredHandle(dh);
+	*hFileHandle = CreateFileHandle(*hFileHandle);
 	DEBUG_LOG_TRUE(funcName, L"%ls %llu (%ls)%s -> %ls", isWriteStr, uintptr_t(*hFileHandle), tempFileName, isDeleteOnClose ? TC(" DeleteOnClose") : TC(""), ToString(res).data);
 	return res;
 }
@@ -1482,6 +1467,15 @@ NTSTATUS NTAPI Detoured_NtClose(HANDLE handle)
 	{
 		// TODO: Update g_mappedFileTable.m_lookup?
 		//UBA_ASSERTF(fo->newName.empty(), L"Got close of file that was renamed but had no closeId. Old: %ls New: %ls", fi.originalName, fo->newName.c_str());
+	}
+
+	// TODO: Can't free here..... Might still be open with CreateFileMapping or MapViewOfFile
+	if (fo->wasUsed && fi.freeFileMapOnClose)
+	{
+		DEBUG_LOG_DETOURED(L"VirtualFree", L"%llu (%ls) -> %ls", uintptr_t(handle), HandleToName(handle), ToString(res).data);
+		//VirtualFree(fi.fileMapMem, 0, MEM_RELEASE);
+		_aligned_free(fi.fileMapMem);
+		fi.fileMapMem = nullptr;
 	}
 
 	DEBUG_LOG_DETOURED(L"NtClose", L"%llu (%ls) -> %ls", uintptr_t(handle), HandleToName(handle), ToString(res).data);

@@ -265,7 +265,7 @@ namespace uba
 
 		virtual bool StoreFileCompressed(const StringView& fileName) const
 		{
-			return fileName.EndsWith(TC(".obj")) || fileName.EndsWith(TC(".o"));
+			return (fileName.EndsWith(TC(".obj")) || fileName.EndsWith(TC(".o"))) && !fileName.Contains(TC("pch."));;
 		}
 
 		virtual bool ShouldExtractSymbols(const StringView& fileName) const

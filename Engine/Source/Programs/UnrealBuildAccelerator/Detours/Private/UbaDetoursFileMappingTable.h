@@ -12,24 +12,49 @@ namespace uba
 
 	struct FileInfo
 	{
+		// Size of file. Can be different than what Directory table says (For example for decompressed obj files)
 		u64 size = InvalidValue;
-		bool tracked = false;
+
+		// Key of fixed up file name
 		StringKey fileNameKey;
+
+		// "Real" name of file. Can also be ids/handles to memory buffers etc
 		const tchar* name = nullptr;
+
+		// Original name of file as the detoured process sees it
 		const tchar* originalName = nullptr;
 
-		u32 lastDesiredAccess = 0;
-
+		// If file is a memory file, this is set. Memory files are writable and can be shared between process hierarchies
+		// If this is set, isFileMap is false.
 		MemoryFile* memoryFile = nullptr;
+
+		// Holds previous file open access flags. Is used to figure out if file open is the first write
+		u32 lastDesiredAccess = 0;
 
 		// This is the Filemap handle and mapped view that represents the File HANDLE.
 		// It can be used for other mappings too but doesnt' have to.
 		bool isFileMap = false;
-		bool deleted = false; // Only used by remote builds since directory table might not contain local temporary files
+
+		// If this is true, fileMapMem will be deleted when
+		bool freeFileMapOnClose = false;
+
+		// Only used by remote builds since directory table might not contain local temporary files
+		bool deleted = false;
+
+		// Is set to true once file has been tracked to prevent tracking same file multiple times
+		bool tracked = false;
+
+		// File mapping handle coming from session process (Set in NtCreateFile)
 		void* trueFileMapHandle = 0;
+
+		// Offset into trueFileMapHandle
 		u64 trueFileMapOffset = 0;
+
+		// If file mapping is resolved, then this points to the memory. Is also used for compressed obj files
 		u8* fileMapMem = nullptr;
-		u8* fileMapMemEnd = nullptr;
+
+		// Size of fileMapMem
+		u64 fileMapMemSize = 0;
 
 		#if PLATFORM_WINDOWS
 		u32 fileMapDesiredAccess = PAGE_READONLY;
