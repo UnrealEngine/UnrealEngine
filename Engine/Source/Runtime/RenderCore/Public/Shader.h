@@ -524,6 +524,9 @@ public:
 #if WITH_EDITORONLY_DATA
 	struct FShaderEditorOnlyDataEntry
 	{
+		static uint64 GetDebugDataHash(TConstArrayView<uint8> PlatformDebugData);
+	
+		uint64 PlatformDebugDataHash = 0u; // Used only to ensure the copy of debug data saved is stable for determinism's sake; does not need to be serialized.
 		TArray<uint8> PlatformDebugData;
 
 		/** This field contains a debug string stored in a ShaderSymbols.info file when using r.Shaders.SymbolInfo=1
@@ -542,7 +545,12 @@ public:
 
 		friend FArchive& operator<<(FArchive& Ar, FShaderEditorOnlyDataEntry& Entry)
 		{
-			return Ar << Entry.PlatformDebugData << Entry.DebugInfo << Entry.CompilerWarnings << Entry.ShaderStatistics;
+			Ar << Entry.PlatformDebugData << Entry.DebugInfo << Entry.CompilerWarnings << Entry.ShaderStatistics;
+			if (Ar.IsLoading())
+			{
+				Entry.PlatformDebugDataHash = GetDebugDataHash(Entry.PlatformDebugData);
+			}
+			return Ar;
 		}
 	};
 #endif // WITH_EDITORONLY_DATA
@@ -574,7 +582,7 @@ public:
 
 #if WITH_EDITORONLY_DATA
 	void AddEditorOnlyData(int32 Index, const FString& DebugName, TConstArrayView<uint8> InPlatformDebugData, TConstArrayView<FShaderCompilerError> InCompilerWarnings, const TArray<FGenericShaderStat>& ShaderStatistics, const FString& DebugInfo = FString());
-	void UpdateEditorOnlyData(int32 Index, const FString& DebugName, TConstArrayView<FShaderCompilerError> InCompilerWarnings, const FString& DebugInfo);
+	void UpdateEditorOnlyData(int32 Index, const FString& DebugName, TConstArrayView<uint8> InPlatformDebugData, TConstArrayView<FShaderCompilerError> InCompilerWarnings, const FString& DebugInfo);
 
 	RENDERCORE_API void LogShaderCompilerWarnings();
 #endif

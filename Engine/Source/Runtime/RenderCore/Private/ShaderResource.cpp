@@ -242,6 +242,13 @@ int32 FShaderMapResourceCode::FindShaderIndex(const FSHAHash& InHash) const
 	return Algo::BinarySearch(ShaderHashes, InHash);
 }
 
+#if WITH_EDITORONLY_DATA
+uint64 FShaderMapResourceCode::FShaderEditorOnlyDataEntry::GetDebugDataHash(TConstArrayView<uint8> InPlatformDebugData)
+{
+	return CityHash64(reinterpret_cast<const char*>(InPlatformDebugData.GetData()), InPlatformDebugData.Num());
+}
+#endif
+
 void FShaderMapResourceCode::AddShaderCompilerOutput(const FShaderCompilerOutput& Output, const FString& DebugName, FString DebugInfo)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FShaderMapResourceCode::AddShaderCode);
@@ -265,7 +272,7 @@ void FShaderMapResourceCode::AddShaderCompilerOutput(const FShaderCompilerOutput
 		// Output.Errors contains warnings in the case any exist (no errors since if there were the job would have failed)
 		// We append the warnings and deduplicate other data like DebugInfo for any additional jobs which resulted in the
 		// same bytecode for the sake of determinism in the results saved to DDC. 
-		UpdateEditorOnlyData(Index, DebugName, Output.Errors, DebugInfo);
+		UpdateEditorOnlyData(Index, DebugName, Output.PlatformDebugData, Output.Errors, DebugInfo);
 		ValidateShaderStatisticsEditorOnlyData(Index, Output.ShaderStatistics);
 	}
 #endif
@@ -275,16 +282,18 @@ void FShaderMapResourceCode::AddShaderCompilerOutput(const FShaderCompilerOutput
 void FShaderMapResourceCode::AddEditorOnlyData(int32 Index, const FString& DebugName, TConstArrayView<uint8> InPlatformDebugData, TConstArrayView<FShaderCompilerError> InCompilerWarnings, const TArray<FGenericShaderStat>& ShaderStatistics, const FString& DebugInfo)
 {
 	FShaderEditorOnlyDataEntry& Entry = ShaderEditorOnlyDataEntries.InsertDefaulted_GetRef(Index);
+
 	Entry.PlatformDebugData = InPlatformDebugData;
+	Entry.PlatformDebugDataHash = Entry.GetDebugDataHash(InPlatformDebugData);
 
 	// This should be a newly created shader entry.
 	check(Entry.ShaderStatistics.Num() == 0);
 	Entry.ShaderStatistics = ShaderStatistics;
 
-	UpdateEditorOnlyData(Index, DebugName, InCompilerWarnings, DebugInfo);
+	UpdateEditorOnlyData(Index, DebugName, InPlatformDebugData, InCompilerWarnings, DebugInfo);
 }
 
-void FShaderMapResourceCode::UpdateEditorOnlyData(int32 Index, const FString& DebugName, TConstArrayView<FShaderCompilerError> InCompilerWarnings, const FString& DebugInfo)
+void FShaderMapResourceCode::UpdateEditorOnlyData(int32 Index, const FString& DebugName, TConstArrayView<uint8> InPlatformDebugData, TConstArrayView<FShaderCompilerError> InCompilerWarnings, const FString& DebugInfo)
 {
 	FShaderEditorOnlyDataEntry& Entry = ShaderEditorOnlyDataEntries[Index];
 
@@ -292,6 +301,15 @@ void FShaderMapResourceCode::UpdateEditorOnlyData(int32 Index, const FString& De
 	if (!DebugInfo.IsEmpty() && (Entry.DebugInfo.IsEmpty() || (DebugInfo < Entry.DebugInfo)))
 	{
 		Entry.DebugInfo = DebugInfo;
+	}
+
+	// As above, keep only a single copy of the platform debug data, it doesn't matter which, but use the one with the smallest
+	// hash to ensure DDC data is deterministic
+	uint64 InPlatformDebugDataHash = Entry.GetDebugDataHash(InPlatformDebugData);
+	if (InPlatformDebugDataHash < Entry.PlatformDebugDataHash)
+	{
+		Entry.PlatformDebugDataHash = InPlatformDebugDataHash;
+		Entry.PlatformDebugData = InPlatformDebugData;
 	}
 
 	for (const FShaderCompilerError& Warning : InCompilerWarnings)
