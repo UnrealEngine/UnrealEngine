@@ -6,6 +6,17 @@
 #include "GameFramework/Controller.h"
 #include "MoverComponent.h"
 
+namespace MoverStandaloneBackendCVars
+{ 
+	// Whether to allow movement simulation ticks on any thread
+	static int32 RunMovementSimOnAnyThread = 0;
+	FAutoConsoleVariableRef CVarMoverStandaloneRunSimOnAnyThread(
+		TEXT("mover.standalone.RunMovementSimOnAnyThread"),
+		RunMovementSimOnAnyThread,
+		TEXT("Whether to allow Mover simulation ticks to run on any thread. Requires use of threadsafe movement modes that do not modify scene components.\n")
+		TEXT("0: Game thread only, 1: Any thread"),
+		ECVF_Default);
+}
 
 UMoverStandaloneLiaisonComponent::UMoverStandaloneLiaisonComponent(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -23,6 +34,7 @@ UMoverStandaloneLiaisonComponent::UMoverStandaloneLiaisonComponent(const FObject
 	SimulateMovementTickFunction.bStartWithTickEnabled = true;
 	SimulateMovementTickFunction.SetTickFunctionEnable(true);
 	SimulateMovementTickFunction.TickGroup = TG_PrePhysics;
+	SimulateMovementTickFunction.bRunOnAnyThread = MoverStandaloneBackendCVars::RunMovementSimOnAnyThread;
 
 	ApplyStateTickFunction.bCanEverTick = true;
 	ApplyStateTickFunction.bStartWithTickEnabled = true;
