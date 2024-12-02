@@ -80,6 +80,14 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Experimental|Filter")
 	float MaxPositionDistanceSquared = 0.f;
 
+	// Experimental, this feature might be removed without warning, not for production use
+	// UPoseSearchFeatureChannel_Position represents / calculates the position (displacement) of Bone relative to OriginBone
+	// if bNormalizeDisplacement is true, the displacement will be normalized. if zero it'll stay zero, so it'll be like matching the 
+	// direction towards the position is pointing at. useful to match "trajectory points" when the velocity is not consistent between 
+	// query and database poses. Look at the debug lines to have an idea what it'd match
+	UPROPERTY(EditAnywhere, Category = "Experimental|Settings")
+	bool bNormalizeDisplacement = false;
+
 #if WITH_EDITORONLY_DATA
 	// if set, all the channels of the same class with the same cardinality, and the same NormalizationGroup, will be normalized together.
 	// for example in a locomotion database of a character holding a weapon, containing non mirrorable animations, you'd still want to normalize together 
