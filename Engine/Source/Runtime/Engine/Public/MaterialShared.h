@@ -850,7 +850,8 @@ public:
 			IsSceneTextureUsed(PPI_ShadingModelID) ||
 			IsSceneTextureUsed(PPI_StoredBaseColor) ||
 			IsSceneTextureUsed(PPI_StoredSpecular) ||
-			IsSceneTextureUsed(PPI_Velocity);
+			IsSceneTextureUsed(PPI_Velocity) ||
+			IsSceneTextureUsed(PPI_IsFirstPerson);
 	}
 
 	/** true if the material uses the SceneDepth lookup */

@@ -38,6 +38,7 @@ struct FSubstrateGBuffer
 	float3 StoredSpecular;
 	float3 WorldTangent;
 	float  Anisotropy;
+	bool   bIsFirstPerson;
 };
 
 FSubstrateGBuffer SubstratePublic_GetSubstrateGBufferFromFirstBSDF(uint2 PixelCoord)
@@ -74,6 +75,7 @@ FSubstrateGBuffer SubstratePublic_GetSubstrateGBufferFromFirstBSDF(uint2 PixelCo
 		SGBuffer.StoredSpecular		= SubstrateGetBSDFSpecular(BSDF).rrr;
 		SGBuffer.WorldTangent		= SubstrateGetWorldTangent(SubstratePixelHeader, BSDF, SubstrateAddressing);
 		SGBuffer.Anisotropy			= SubstrateGetBSDFAnisotropy(BSDF);
+		SGBuffer.bIsFirstPerson		= SubstratePixelHeader.IsFirstPerson();
 
 		SGBuffer.Opacity			= 0.0f;
 		if (SubstrateSubSurfaceHeaderGetSSSType(SSSHeader) != SSS_TYPE_INVALID)

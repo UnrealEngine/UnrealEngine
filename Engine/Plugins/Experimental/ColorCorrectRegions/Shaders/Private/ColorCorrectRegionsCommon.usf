@@ -71,6 +71,7 @@ SamplerState PostProcessInput_BilinearSampler;
 #define PPI_Velocity 28
 #define PPI_WorldTangent 29
 #define PPI_Anisotropy 30
+#define PPI_IsFirstPerson 31
 
 //////////////////////////////////////////////////////////////////////////
 
@@ -367,6 +368,8 @@ float4 SceneTextureLookup(float2 UV, int SceneTextureIndex, bool bFiltered)
 		return float4(ScreenSpaceData.GBuffer.WorldTangent, 0);
 	case PPI_Anisotropy:
 		return ScreenSpaceData.GBuffer.Anisotropy;
+	case PPI_IsFirstPerson:
+		return IsFirstPerson(ScreenSpaceData.GBuffer) ? 1.0f : 0.0f;
 #endif
 	default:
 		return float4(0, 0, 0, 0);

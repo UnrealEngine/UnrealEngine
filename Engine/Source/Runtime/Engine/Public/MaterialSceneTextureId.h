@@ -73,6 +73,8 @@ enum ESceneTextureId : int
 	PPI_WorldTangent UMETA(DisplayName = "WorldTangent"),
 	/** Material anisotropy, single channel (GBuffer) */
 	PPI_Anisotropy UMETA(DisplayName = "Anisotropy"),
+	/** Whether the pixel is marked as belonging to an opaque first person primitive, single channel (GBuffer) */
+	PPI_IsFirstPerson UMETA(DisplayName = "IsFirstPerson"),
 
 	/** Used internally for user scene texture inputs.  Later remapped to PPI_PostProcessInput0-6 in the shader via procedurally generated defines. */
 	PPI_UserSceneTexture0 = 32 UMETA(Hidden),
