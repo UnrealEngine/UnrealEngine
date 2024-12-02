@@ -5,7 +5,7 @@
 #include "EditorState/WorldEditorState.h"
 #include "ActorEditorContextEditorState.generated.h"
 
-class AActor;
+class UActorEditorContextStateCollection;
 
 UCLASS(MinimalAPI)
 class UActorEditorContextEditorState : public UWorldDependantEditorState
@@ -21,15 +21,10 @@ protected:
 	virtual FOperationResult RestoreState() const override;
 	//~ End UEditorState Interface
 
-	//~ Begin UObject Interface
-	virtual void PostInitProperties() override;
-	virtual void PostDuplicate(bool bDuplicateForPIE) override;
-	//~ End UObject Interface
+	// Editor context state object, will be used to restore context when loading the bookmark.
+	UPROPERTY(VisibleAnywhere, Category = ActorEditorContext, Instanced, meta=(ShowOnlyInnerProperties, DisplayName="Context"))
+	TObjectPtr<UActorEditorContextStateCollection> ActorEditorContextStateCollection;
 
-	// Actor used to store the editor context, will be used to restore context when loading the bookmark.
-	UPROPERTY(DuplicateTransient)
-	TObjectPtr<AActor> ActorEditorContext;
-
-	UPROPERTY(EditAnywhere, Category = ActorEditorContext)
+	UPROPERTY(EditAnywhere, Category = ActorEditorContext, meta=(DisplayName="Apply Context on Load"))
 	bool bApplyActorEditorContextOnLoad;
 };
