@@ -248,7 +248,7 @@ namespace UnrealBuildTool
 			foreach (UEBuildModule DependencyModule in AllDependencyModules)
 			{
 				// Don't follow circular back-references!
-				if (!CurrentBuildModule.HasCircularDependencyOn(DependencyModule.Name))
+				if (!CurrentBuildModule.HasCircularDependencyOn(DependencyModule))
 				{
 					if (IgnoreReferencedModules.Add(DependencyModule))
 					{

@@ -46,6 +46,11 @@ namespace EpicGames.Core
 		public static EventId RulesAssembly { get; } = new EventId(102);
 
 		/// <summary>
+		/// Validation messages
+		/// </summary>
+		public static EventId Validation { get; } = new EventId(103);
+
+		/// <summary>
 		/// UHT compiler message
 		/// </summary>
 		public static EventId UHT { get; } = new EventId(110);
