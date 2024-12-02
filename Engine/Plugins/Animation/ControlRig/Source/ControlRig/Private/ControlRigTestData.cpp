@@ -488,7 +488,7 @@ bool UControlRigTestData::SetupReplay(UControlRig* InControlRig, bool bGroundTru
 			
 			const FRigPose CurrentPose = ControlRig->GetHierarchy()->GetPose();
 
-			const int32 FrameIndex = GetFrameIndexForTime(ControlRig->GetAbsoluteTime(), false);
+			const int32 FrameIndex = LastFrameIndex; 
 			const FControlRigTestDataFrame& Frame = OutputFrames[FrameIndex];
 
 			if (Frame.bTestMetadata)

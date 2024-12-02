@@ -624,16 +624,14 @@ bool FControlRigEditor::RecordTestData(double InRecordingDuration)
 		return false;
 	}
 	
-	if(!TestDataStrongPtr.IsValid())
-	{
-		// create a new test asset
-		static const FString Folder = TEXT("/Game/Animation/ControlRig/NoCook/");
-		const FString DesiredPackagePath =  FString::Printf(TEXT("%s/%s_TestData"), *Folder, *GetControlRigBlueprint()->GetName());
+	
+	// create a new test asset
+	static const FString Folder = TEXT("/Game/Animation/ControlRig/NoCook/");
+	const FString DesiredPackagePath =  FString::Printf(TEXT("%s/%s_TestData"), *Folder, *GetControlRigBlueprint()->GetName());
 
-		if(UControlRigTestData* TestData = UControlRigTestData::CreateNewAsset(DesiredPackagePath, GetControlRigBlueprint()->GetPathName()))
-		{
-			SetTestAssetPath(TestData->GetPathName());
-		}
+	if(UControlRigTestData* TestData = UControlRigTestData::CreateNewAsset(DesiredPackagePath, GetControlRigBlueprint()->GetPathName()))
+	{
+		SetTestAssetPath(TestData->GetPathName());
 	}
 	
 	if(UControlRigTestData* TestData = TestDataStrongPtr.Get())
