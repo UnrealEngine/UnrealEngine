@@ -148,19 +148,13 @@ namespace UE
 				UInterchangeSourceNode* SourceNode = UInterchangeSourceNode::FindOrCreateUniqueInstance(&NodeContainer);
 				SourceNode->SetCustomAxisConversionInverseTransform(AxisConversionInverseTransform);
 
-				//Store the fbx frame rate and timeline
+				//Store the fbx frame rate
 				{
 					FrameRate = FbxTime::GetFrameRate(SDKScene->GetGlobalSettings().GetTimeMode());
 					FileDetails.FrameRate = FString::Printf(TEXT("%.2f"), FrameRate);
 					SourceNode->SetCustomSourceFrameRateNumerator(FrameRate);
 					constexpr double Denominator = 1.0;
 					SourceNode->SetCustomSourceFrameRateDenominator(Denominator);
-
-					//Timeline time span
-					FbxTimeSpan TimelineTimeSpan(FBXSDK_TIME_INFINITE, FBXSDK_TIME_MINUS_INFINITE);
-					SDKScene->GetGlobalSettings().GetTimelineDefaultTimeSpan(TimelineTimeSpan);
-					SourceNode->SetCustomSourceTimelineStart(TimelineTimeSpan.GetStart().GetSecondDouble());
-					SourceNode->SetCustomSourceTimelineEnd(TimelineTimeSpan.GetStop().GetSecondDouble());
 				}
 
 				// Temporary 5.5.2: fbx legacy has a special way to bake the skeletal mesh that do not fit the interchange standard

@@ -659,7 +659,8 @@ void UInterchangeGenericAnimationPipeline::CreateAnimSequenceFactoryNode(UInterc
 		//Some format don't fill the animation range data we fall back on the trackNode
 		if (AnimationRange == EInterchangeAnimationRange::Timeline)
 		{
-			bTimeRangeIsValid = (SourceNode && SourceNode->GetCustomSourceTimelineStart(StartTime) && SourceNode->GetCustomSourceTimelineEnd(StopTime));
+			//Temporary 5.5.2: This should be replace by an API in UInterchangeSkeletalAnimationTrackNode after the hotfix is done
+			bTimeRangeIsValid = TrackNode.GetDoubleAttribute(TEXT("SourceTimelineAnimationStartTime"), StartTime) && TrackNode.GetDoubleAttribute(TEXT("SourceTimelineAnimationStopTime"), StopTime);
 		}
 		else if (AnimationRange == EInterchangeAnimationRange::SetRange)
 		{
