@@ -35,8 +35,7 @@ FDisplayClusterConfiguratorViewCluster::FDisplayClusterConfiguratorViewCluster(c
 
 void FDisplayClusterConfiguratorViewCluster::PostUndo(bool bSuccess)
 {
-	ClearSelection();
-	ViewTree->Refresh();
+	ToolkitPtr.Pin()->ClusterChanged();
 }
 
 TSharedRef<SWidget> FDisplayClusterConfiguratorViewCluster::CreateWidget()
