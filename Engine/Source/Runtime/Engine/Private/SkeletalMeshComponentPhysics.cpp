@@ -197,7 +197,11 @@ UBodySetup* USkeletalMeshComponent::GetBodySetup()
 
 bool USkeletalMeshComponent::CanEditSimulatePhysics()
 {
+#if WITH_EDITOR
+	return (GetSkinnedAsset() != nullptr) && !GetSkinnedAsset()->IsCompiling() && (GetPhysicsAsset() != nullptr);
+#else
 	return GetPhysicsAsset() != nullptr;
+#endif
 }
 
 void USkeletalMeshComponent::SetSimulatePhysics(bool bSimulate)
