@@ -5223,6 +5223,8 @@ void FSceneRenderer::RenderThreadEnd(FRHICommandListImmediate& RHICmdList)
 
 void FSceneRenderer::RenderThreadBegin(FRHICommandListImmediate& RHICmdList, TConstArrayView<FSceneRenderer*> SceneRenderers)
 {
+	LLM_SCOPE(ELLMTag::SceneRender);
+
 	CleanUp(RHICmdList);
 
 	// Initialize "AllFamilyViews" and "AllFamilies" array in each scene renderer.  Initialize array in first SceneRenderer, then copy to remaining.
@@ -5271,6 +5273,8 @@ static FSceneRenderCleanUpState GSceneRenderCleanUpState;
 
 void FSceneRenderer::RenderThreadEnd(FRHICommandListImmediate& RHICmdList, TConstArrayView<FSceneRenderer*> SceneRenderers)
 {
+	LLM_SCOPE(ELLMTag::SceneRender);
+
 	// We need to sync async uniform expression cache updates since we're about to start deleting material proxies.
 	FUniformExpressionCacheAsyncUpdateScope::WaitForTask();
 

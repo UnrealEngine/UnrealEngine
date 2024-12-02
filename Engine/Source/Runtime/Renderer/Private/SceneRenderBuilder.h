@@ -12,10 +12,7 @@ class FScene;
 class FSceneRenderBuilder final : public ISceneRenderBuilder
 {
 public:
-	FSceneRenderBuilder(FScene* InScene)
-		: Scene(InScene)
-	{}
-
+	FSceneRenderBuilder(FSceneInterface* InScene);
 	FSceneRenderBuilder(const FSceneRenderBuilder&) = delete;
 	FSceneRenderBuilder& operator=(const FSceneRenderBuilder&) = delete;
 

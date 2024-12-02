@@ -7270,11 +7270,7 @@ FSceneViewStateInterface* FRendererModule::AllocateViewState(ERHIFeatureLevel::T
 
 TUniquePtr<ISceneRenderBuilder> FRendererModule::CreateSceneRenderBuilder(FSceneInterface* SceneInterface)
 {
-	check(SceneInterface);
-	FScene* Scene = SceneInterface->GetRenderScene();
-	check(Scene);
-
-	return MakeUnique<FSceneRenderBuilder>(Scene);
+	return MakeUnique<FSceneRenderBuilder>(SceneInterface);
 }
 
 void FRendererModule::InvalidatePathTracedOutput()
