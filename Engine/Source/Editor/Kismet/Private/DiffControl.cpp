@@ -417,9 +417,12 @@ void FDetailsDiffControl::EnableComments(TWeakPtr<STreeView<TSharedPtr<FBlueprin
 
 TSharedRef<IDetailsView> FDetailsDiffControl::InsertObject(const UObject* Object, bool bScrollbarOnLeft, int32 Index)
 {
-	FDetailsDiff DetailsDiff(Object, FDetailsDiff::FOnDisplayedPropertiesChanged(), bScrollbarOnLeft);
+	FDetailsDiff DetailsDiff(Object, bScrollbarOnLeft);
 	const TSharedRef<IDetailsView> DetailsView = DetailsDiff.DetailsWidget();
 	DetailsView->UpdatePropertyAllowList(PropertyAllowList);
+	// hook details view so we can recalculate diffs if/when a customization
+	// triggers a refresh:
+	DetailsView->SetOnDisplayedPropertiesChanged( ::FOnDisplayedPropertiesChanged::CreateRaw(this, &FDetailsDiffControl::HandlePropertiesChanged) );
 
 	if (Index == INDEX_NONE)
 	{
@@ -505,6 +508,28 @@ TArray<FVector2f> FDetailsDiffControl::GetLinkedScrollRate(TSharedRef<IDetailsVi
 {
 	const UObject* LeftObject = LeftDetailsView->GetSelectedObjects()[0].Get();
 	return PropertyTreeDifferences[LeftObject].Right->GenerateScrollSyncRate();
+}
+
+void FDetailsDiffControl::HandlePropertiesChanged()
+{
+	// Set up interaction with left panel
+	if(ObjectDisplayOrder.Num() != 2)
+	{
+		return;
+	}
+
+	const UObject* Object = ObjectDisplayOrder[0];
+	const UObject* OtherObject = ObjectDisplayOrder[1];
+
+	if(!Object || !OtherObject)
+	{
+		return; // should have any FAsyncDetailViewDiff to refresh
+	}
+
+	const TSharedRef<IDetailsView> DetailsView = GetDetailsWidget(Object);
+	const TSharedRef<IDetailsView> OtherDetailsView = GetDetailsWidget(OtherObject);
+	PropertyTreeDifferences[OtherObject].Left = MakeShared<FAsyncDetailViewDiff>(DetailsView, OtherDetailsView);
+	PropertyTreeDifferences[Object].Right = PropertyTreeDifferences[OtherObject].Left;
 }
 
 

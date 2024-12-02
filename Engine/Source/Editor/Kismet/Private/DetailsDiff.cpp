@@ -29,15 +29,20 @@ class UObject;
 
 #define LOCTEXT_NAMESPACE "DetailsDif"
 
-FDetailsDiff::FDetailsDiff(const UObject* InObject, FOnDisplayedPropertiesChanged InOnDisplayedPropertiesChanged, bool bScrollbarOnLeft )
-	: OnDisplayedPropertiesChanged( InOnDisplayedPropertiesChanged )
-	, DisplayedObject( InObject )
+FDetailsDiff::FDetailsDiff(const UObject* InObject, bool bScrollbarOnLeft )
+	: DisplayedObject( InObject )
 {
 	ScrollBar = SNew(SLinkableScrollBar);
 	DetailsView = CreateDetailsView(InObject, ScrollBar, bScrollbarOnLeft);
-	DetailsView->SetOnDisplayedPropertiesChanged( ::FOnDisplayedPropertiesChanged::CreateRaw(this, &FDetailsDiff::HandlePropertiesChanged) );
 	DisplayedProperties = DetailsView->GetPropertiesInOrderDisplayed();
 }
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+FDetailsDiff::FDetailsDiff( const UObject* InObject, FDetailsDiff::FOnDisplayedPropertiesChanged InOnDisplayedPropertiesChanged, bool bScrollbarOnLeft )
+	: FDetailsDiff(InObject, bScrollbarOnLeft)
+{
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 class DOBPDetailsCustomization : public IDetailCustomization
 {
@@ -185,11 +190,6 @@ TSharedRef<IDetailsView> FDetailsDiff::CreateDetailsView(const UObject* InObject
 	return DetailsView;
 }
 
-FDetailsDiff::~FDetailsDiff()
-{
-	DetailsView->SetOnDisplayedPropertiesChanged(::FOnDisplayedPropertiesChanged());
-}
-
 void FDetailsDiff::HighlightProperty(const FPropertySoftPath& PropertyName)
 {
 	// resolve the property soft path:
@@ -200,15 +200,6 @@ void FDetailsDiff::HighlightProperty(const FPropertySoftPath& PropertyName)
 TSharedRef< IDetailsView > FDetailsDiff::DetailsWidget() const
 {
 	return DetailsView.ToSharedRef();
-}
-
-void FDetailsDiff::HandlePropertiesChanged()
-{
-	if( OnDisplayedPropertiesChanged.IsBound() )
-	{
-		DisplayedProperties = DetailsView->GetPropertiesInOrderDisplayed();
-		OnDisplayedPropertiesChanged.Execute();
-	}
 }
 
 TArray<FPropertySoftPath> FDetailsDiff::GetDisplayedProperties() const

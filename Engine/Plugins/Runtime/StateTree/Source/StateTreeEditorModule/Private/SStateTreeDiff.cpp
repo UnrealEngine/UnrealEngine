@@ -341,12 +341,12 @@ void SDiffWidget::HandleStateDiffEntryFocused(const FSingleDiffEntry& StateDiff)
 		const TSharedPtr<SBox> RightWidget = SNew(SBox);
 		if (OldState)
 		{
-			const FDetailsDiff DetailsDiff(OldState, FDetailsDiff::FOnDisplayedPropertiesChanged(), true);
+			const FDetailsDiff DetailsDiff(OldState, true);
 			LeftWidget->SetContent(DetailsDiff.DetailsWidget());
 		}
 		if (NewState)
 		{
-			const FDetailsDiff DetailsDiff(NewState, FDetailsDiff::FOnDisplayedPropertiesChanged(), false);
+			const FDetailsDiff DetailsDiff(NewState, false);
 			RightWidget->SetContent(DetailsDiff.DetailsWidget());
 		}
 		// And displayed in a way that resembles the details diff view

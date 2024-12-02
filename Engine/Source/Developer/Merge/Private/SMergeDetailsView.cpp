@@ -22,19 +22,19 @@ void SMergeDetailsView::Construct(const FArguments InArgs
 	// EMergeParticipant::Remote
 	{
 		DetailsViews.Add(
-			FDetailsDiff(RemoteCDO, FDetailsDiff::FOnDisplayedPropertiesChanged() )
+			FDetailsDiff(RemoteCDO )
 		);
 	}
 	// EMergeParticipant::Base
 	{
 		DetailsViews.Add(
-			FDetailsDiff(BaseCDO, FDetailsDiff::FOnDisplayedPropertiesChanged())
+			FDetailsDiff(BaseCDO)
 		);
 	}
 	// EMergeParticipant::Local
 	{
 		DetailsViews.Add(
-			FDetailsDiff(LocalCDO, FDetailsDiff::FOnDisplayedPropertiesChanged())
+			FDetailsDiff(LocalCDO)
 		);
 	}
 	

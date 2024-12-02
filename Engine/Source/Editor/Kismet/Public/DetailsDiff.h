@@ -18,10 +18,15 @@ class UObject;
 class KISMET_API FDetailsDiff
 {
 public:
-	DECLARE_DELEGATE( FOnDisplayedPropertiesChanged );
+	FDetailsDiff( const UObject* InObject, bool bScrollbarOnLeft = false );	
 
+	UE_DEPRECATED(5.6, "FOnDisplayedPropertiesChanged removed, interact with IDetailsView directly")
+	DECLARE_DELEGATE( FOnDisplayedPropertiesChanged );
+	
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(5.6, "InOnDisplayedPropertiesChanged, interact with IDetailsView directly")
 	FDetailsDiff( const UObject* InObject, FOnDisplayedPropertiesChanged InOnDisplayedPropertiesChanged, bool bScrollbarOnLeft = false );
-	~FDetailsDiff();
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/** Attempt to highlight the property with the given path, may not always succeed */
 	void HighlightProperty( const FPropertySoftPath& PropertyName );
@@ -44,10 +49,6 @@ public:
 	static TSharedRef<IDetailsView> CreateDetailsView(const UObject* InObject, TSharedPtr<SScrollBar> ExternalScrollbar = nullptr, bool bScrollbarOnLeft = false);
 
 private:
-	void HandlePropertiesChanged();
-
-	FOnDisplayedPropertiesChanged OnDisplayedPropertiesChanged;
-
 	TArray< FPropertyPath > DisplayedProperties;
 	const UObject* DisplayedObject;
 
