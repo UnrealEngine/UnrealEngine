@@ -243,6 +243,9 @@ struct FTSRPassConfig
 	float ShadingRejectionFlickeringPeriod = 2.0f;
 	float ShadingRejectionFlickeringMaxParallaxVelocity = 10.0f;
 
+	bool  ThinGeometryDetectionEnable = false;
+	float ThinGeometryErrorMultiplier = 200.0f;
+
 	// Spatial antialiasing
 	int32 RejectionAntiAliasingQuality = 3;
 

@@ -302,6 +302,19 @@ TAutoConsoleVariable<float> CVarTSRWeightClampingPixelSpeed(
 	TEXT("(Default = 1.0f)."),
 	ECVF_RenderThreadSafe);
 
+TAutoConsoleVariable<int32> CVarTSRThinGeometryDetection(
+	TEXT("r.TSR.ThinGeometryDetection"), 0,
+	TEXT("Define if we should perform another pass to detect thin geometies (sub-pixel in frame buffer) either due to sampling algorithm before TSR or the geometry being too thin. ")
+	TEXT("When enabled thin geometry pixels will under-reject if current pixel misses.")
+	TEXT("(Default = 1)."),
+	ECVF_RenderThreadSafe);
+
+TAutoConsoleVariable<float> CVarTSRThinGeometryDetectionErrorMultiplier(
+	TEXT("r.TSR.ThinGeometryDetection.ErrorMultiplier"), 200.0,
+	TEXT("Define the depth difference multiplier between neighbors will be used to detect thin geometry. The larger the upscaler, the smaller the multiplier should be for temporal stability. ")
+	TEXT("(Default = 200)."),
+	ECVF_RenderThreadSafe);
+
 #if !UE_BUILD_OPTIMIZED_SHOWFLAGS
 
 TAutoConsoleVariable<int32> CVarTSRVisualize(
@@ -324,7 +337,8 @@ TAutoConsoleVariable<int32> CVarTSRVisualize(
 	TEXT(" 11: Mask where the reprojection field is anti-aliased from the depth buffer in green (handy to tune r.TSR.ReprojectionField.AntiAliasPixelSpeed);\n")
 	TEXT(" 12: Mask where the pixel's jacobian is null in the reprojection field in orange;\n")
 	TEXT(" 13: Mask where the pixel's jacobian has reached its encoding limit in the reprojection field in red;\n")
-	TEXT(" 14: Mask where the reprojected history is upscaled (in red) or downscaled (in green) by the reprojection field's jacobian (for instance due to getting closer or further away from camera respectively, or an object is getting scaled dynamicaly);\n"),
+	TEXT(" 14: Mask where the reprojected history is upscaled (in red) or downscaled (in green) by the reprojection field's jacobian (for instance due to getting closer or further away from camera respectively, or an object is getting scaled dynamicaly);\n")
+	TEXT(" 15: Mask where thin geometry is detected by depth and luma difference (in red);\n"),
 	ECVF_RenderThreadSafe);
 
 #endif
@@ -814,6 +828,7 @@ class FTSRRejectShadingCS : public FTSRConvolutionNetworkShader
 		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D, ResurrectedHistoryGuideMetadataTexture)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, DecimateMaskTexture)
 		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D, IsMovingMaskTexture)
+		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D, ThinGeometryTexture)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, ClosestDepthTexture)
 
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray, HistoryGuideOutput)
@@ -884,6 +899,73 @@ class FTSRRejectShadingCS : public FTSRConvolutionNetworkShader
 	{
 		// FTSRRejectShadingCS takes up to 40s on average
 		return EShaderCompileJobPriority::ExtraHigh;
+	}
+}; // class FTSRRejectShadingCS
+
+class FTSRDetectThinGeometryCS : public FTSRConvolutionNetworkShader
+{
+	DECLARE_GLOBAL_SHADER(FTSRDetectThinGeometryCS);
+	SHADER_USE_PARAMETER_STRUCT(FTSRDetectThinGeometryCS, FTSRConvolutionNetworkShader);
+
+	using FPermutationDomain = TShaderPermutationDomain<
+		FTSRConvolutionNetworkShader::FPermutationDomain>;
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_STRUCT_INCLUDE(FTSRCommonParameters, CommonParameters)
+
+		SHADER_PARAMETER(int32, TileOverscan)
+		SHADER_PARAMETER(int32, ThinGeometryTextureIndex)
+		SHADER_PARAMETER(float, ErrorMultiplier)
+
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SceneDepthTexture)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray, R8Output)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D, DebugOutput)
+	END_SHADER_PARAMETER_STRUCT()
+
+	static FPermutationDomain RemapPermutation(FPermutationDomain PermutationVector)
+	{
+		// Remap redondant convolution permutations.
+		PermutationVector.Set<FTSRConvolutionNetworkShader::FPermutationDomain>(
+			FTSRConvolutionNetworkShader::RemapPermutation(PermutationVector.Get<FTSRConvolutionNetworkShader::FPermutationDomain>()));
+
+		return PermutationVector;
+	}
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		FPermutationDomain PermutationVector(Parameters.PermutationId);
+		if (PermutationVector != RemapPermutation(PermutationVector))
+		{
+			return false;
+		}
+
+		if (!FTSRConvolutionNetworkShader::ShouldCompilePermutation(Parameters, PermutationVector.Get<FTSRConvolutionNetworkShader::FPermutationDomain>()))
+		{
+			return false;
+		}
+
+		return true;
+	}
+
+	static EShaderPermutationPrecacheRequest ShouldPrecachePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		FPermutationDomain PermutationVector(Parameters.PermutationId);
+		return FTSRConvolutionNetworkShader::ShouldPrecachePermutation(Parameters, PermutationVector.Get<FTSRConvolutionNetworkShader::FPermutationDomain>());
+	}
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FPermutationDomain PermutationVector(Parameters.PermutationId);
+
+		FTSRConvolutionNetworkShader::ModifyCompilationEnvironment(
+			Parameters,
+			PermutationVector.Get<FTSRConvolutionNetworkShader::FPermutationDomain>(),
+			OutEnvironment);
+	}
+
+	static EShaderCompileJobPriority GetOverrideJobPriority()
+	{
+		return EShaderCompileJobPriority::High;
 	}
 }; // class FTSRRejectShadingCS
 
@@ -1145,6 +1227,7 @@ class FTSRVisualizeCS : public FTSRShader
 		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D, ReprojectionJacobianTexture)
 		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D, ReprojectionVectorTexture)
 		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D, IsMovingMaskTexture)
+		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D, ThinGeometryTexture)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, DecimateMaskTexture)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, HistoryRejectionTexture)
 		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D, MoireHistoryTexture)
@@ -1160,6 +1243,7 @@ class FTSRVisualizeCS : public FTSRShader
 IMPLEMENT_GLOBAL_SHADER(FTSRMeasureFlickeringLumaCS, "/Engine/Private/TemporalSuperResolution/TSRMeasureFlickeringLuma.usf", "MainCS", SF_Compute);
 IMPLEMENT_GLOBAL_SHADER(FTSRClearPrevTexturesCS,     "/Engine/Private/TemporalSuperResolution/TSRClearPrevTextures.usf",     "MainCS", SF_Compute);
 IMPLEMENT_GLOBAL_SHADER(FTSRDilateVelocityCS,        "/Engine/Private/TemporalSuperResolution/TSRDilateVelocity.usf",        "MainCS", SF_Compute);
+IMPLEMENT_GLOBAL_SHADER(FTSRDetectThinGeometryCS,	 "/Engine/Private/TemporalSuperResolution/TSRDetectThinGeometry.usf",	 "MainCS", SF_Compute);
 IMPLEMENT_GLOBAL_SHADER(FTSRDecimateHistoryCS,       "/Engine/Private/TemporalSuperResolution/TSRDecimateHistory.usf",       "MainCS", SF_Compute);
 IMPLEMENT_GLOBAL_SHADER(FTSRRejectShadingCS,         "/Engine/Private/TemporalSuperResolution/TSRRejectShading.usf",         "MainCS", SF_Compute);
 IMPLEMENT_GLOBAL_SHADER(FTSRSpatialAntiAliasingCS,   "/Engine/Private/TemporalSuperResolution/TSRSpatialAntiAliasing.usf",   "MainCS", SF_Compute);
@@ -1429,6 +1513,9 @@ FTSRPassConfig GetTSRMainPassConfig(const FViewInfo& View)
 	PassConfig.ShadingRejectionFlickeringFrameRateCap = CVarTSRFlickeringFrameRateCap.GetValueOnRenderThread();
 	PassConfig.ShadingRejectionFlickeringPeriod = CVarTSRFlickeringPeriod.GetValueOnRenderThread();
 	PassConfig.ShadingRejectionFlickeringMaxParallaxVelocity = CVarTSRFlickeringMaxParralaxVelocity.GetValueOnRenderThread();
+
+	PassConfig.ThinGeometryDetectionEnable =  static_cast<bool>(CVarTSRThinGeometryDetection.GetValueOnRenderThread());
+	PassConfig.ThinGeometryErrorMultiplier = CVarTSRThinGeometryDetectionErrorMultiplier.GetValueOnRenderThread();
 
 	PassConfig.RejectionAntiAliasingQuality = CVarTSRRejectionAntiAliasingQuality.GetValueOnRenderThread();
 
@@ -1955,8 +2042,11 @@ FDefaultTemporalUpscaler::FOutputs AddTemporalSuperResolutionPasses(
 	FRDGTextureRef ClosestDepthTexture;
 	FRDGTextureSRVRef DilateMaskTexture;
 	FRDGTextureSRVRef DepthErrorTexture;
+	FRDGTextureSRVRef ThinGeometryTexture = nullptr;
 	FRDGTextureSRVRef IsMovingMaskTexture = nullptr;
+	FRDGTextureRef R8OutputTexture = nullptr;
 	FVelocityFlattenTextures VelocityFlattenTextures;
+	int32 ThinGeometryTextureIndex = 2;
 	{
 		const bool bOutputIsMovingTexture = FlickeringFramePeriod > 0.0f;
 
@@ -1979,14 +2069,13 @@ FDefaultTemporalUpscaler::FOutputs AddTemporalSuperResolutionPasses(
 			ClosestDepthTexture = GraphBuilder.CreateTexture(Desc, TEXT("TSR.ClosestDepthTexture"));
 		}
 
-		FRDGTextureRef R8OutputTexture;
 		{
 			FRDGTextureDesc Desc = FRDGTextureDesc::Create2DArray(
 				InputExtent,
 				PF_R8_UINT,
 				FClearValueBinding::None,
 				/* InFlags = */ TexCreate_ShaderResource | TexCreate_UAV,
-				/* ArraySize = */ bOutputIsMovingTexture ? 3 : 2);
+				/* ArraySize = */ bOutputIsMovingTexture ? 4 : 3);
 
 			R8OutputTexture = GraphBuilder.CreateTexture(Desc, TEXT("TSR.DilateR8"));
 			DilateMaskTexture = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::CreateForSlice(R8OutputTexture, 0));
@@ -1994,6 +2083,12 @@ FDefaultTemporalUpscaler::FOutputs AddTemporalSuperResolutionPasses(
 			if (bOutputIsMovingTexture)
 			{
 				IsMovingMaskTexture = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::CreateForSlice(R8OutputTexture, 2));
+				ThinGeometryTexture = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::CreateForSlice(R8OutputTexture, 3));
+				ThinGeometryTextureIndex = 3;
+			}
+			else
+			{
+				ThinGeometryTexture = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::CreateForSlice(R8OutputTexture, 2));
 			}
 		}
 
@@ -2103,6 +2198,49 @@ FDefaultTemporalUpscaler::FOutputs AddTemporalSuperResolutionPasses(
 			ComputeShader,
 			PassParameters,
 			FComputeShaderUtils::GetGroupCount(InputRect.Size(), TileSize));
+	}
+
+	//Create the thin geometry mask to avoid over rejection
+	if(PassConfig.ThinGeometryDetectionEnable)
+	{
+		FTSRConvolutionNetworkShader::FPermutationDomain ConvolutionNetworkPermutationVector;
+		ConvolutionNetworkPermutationVector.Set<FTSRConvolutionNetworkShader::FWaveSizeOps>(SelectWaveSize(View.GetShaderPlatform(), { 16, 32, 64 }));
+		ConvolutionNetworkPermutationVector.Set<FTSRShader::F16BitVALUDim>(bUse16BitVALU);
+		ConvolutionNetworkPermutationVector.Set<FTSRShader::FAlphaChannelDim>(bSupportsAlpha);
+
+		FTSRDetectThinGeometryCS::FPermutationDomain PermutationVector;
+		PermutationVector.Set<FTSRConvolutionNetworkShader::FPermutationDomain>(ConvolutionNetworkPermutationVector);
+		PermutationVector = FTSRDetectThinGeometryCS::RemapPermutation(PermutationVector);
+
+		const int32 GroupTileSize = 32;
+		const int32 TileOverscan = FMath::Clamp(CVarTSRShadingTileOverscan.GetValueOnRenderThread(), 3, GroupTileSize / 2 - 1);
+		const int32 TileSize = GroupTileSize - 2 * TileOverscan;
+
+		FTSRDetectThinGeometryCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FTSRDetectThinGeometryCS::FParameters>();
+		PassParameters->CommonParameters = CommonParameters;
+		PassParameters->TileOverscan = TileOverscan;
+		PassParameters->ThinGeometryTextureIndex = ThinGeometryTextureIndex;
+		PassParameters->ErrorMultiplier = PassConfig.ThinGeometryErrorMultiplier;
+		PassParameters->SceneDepthTexture = PassInputs.SceneDepth.Texture;
+		PassParameters->R8Output = GraphBuilder.CreateUAV(R8OutputTexture);
+		PassParameters->DebugOutput = CreateDebugUAV(InputExtent, TEXT("Debug.TSR.DetectThinGeometry"));
+
+		TShaderMapRef<FTSRDetectThinGeometryCS> ComputeShader(View.ShaderMap, PermutationVector);
+		FComputeShaderUtils::AddPass(
+			GraphBuilder,
+			RDG_EVENT_NAME("TSR DetectThinGeometry(#%d TileSize=%d PaddingCostMultiplier=%1.1f WaveSize=%d VALU=%s%s) %dx%d",
+				PermutationVector.ToDimensionValueId(),
+				TileSize,
+				FMath::Pow(float(GroupTileSize) / float(TileSize), 2),
+				int32(PermutationVector.Get<FTSRConvolutionNetworkShader::FPermutationDomain>().Get<FTSRDetectThinGeometryCS::FWaveSizeOps>()),
+				PermutationVector.Get<FTSRConvolutionNetworkShader::FPermutationDomain>().Get<FTSRShader::F16BitVALUDim>() ? TEXT("16bit") : TEXT("32bit"),
+				PermutationVector.Get<FTSRConvolutionNetworkShader::FPermutationDomain>().Get<FTSRShader::FAlphaChannelDim>() ? TEXT(" AlphaChannel") : TEXT(""),
+				InputRect.Width(), InputRect.Height()),
+			AsyncComputePasses >= 2 ? ERDGPassFlags::AsyncCompute : ERDGPassFlags::Compute,
+			ComputeShader,
+			PassParameters,
+			FComputeShaderUtils::GetGroupCount(InputRect.Size(), TileSize));
+
 	}
 
 	// Decimate input to flicker at same frequency as input.
@@ -2366,6 +2504,7 @@ FDefaultTemporalUpscaler::FOutputs AddTemporalSuperResolutionPasses(
 		}
 		PassParameters->DecimateMaskTexture = DecimateMaskTexture;
 		PassParameters->IsMovingMaskTexture = IsMovingMaskTexture ? IsMovingMaskTexture : GraphBuilder.CreateSRV(FRDGTextureSRVDesc(BlackUintDummy));
+		PassParameters->ThinGeometryTexture = PassConfig.ThinGeometryDetectionEnable ? ThinGeometryTexture : GraphBuilder.CreateSRV(FRDGTextureSRVDesc(BlackUintDummy));
 		PassParameters->ClosestDepthTexture = ClosestDepthTexture;
 
 		// Outputs
@@ -2862,6 +3001,7 @@ FDefaultTemporalUpscaler::FOutputs AddTemporalSuperResolutionPasses(
 			ReprojectionFieldNullJacobian = 12,
 			ReprojectionFieldClampedJacobian = 13,
 			ReprojectionFieldDilatedJacobian = 14,
+			ThinGeometry = 15,
 			MAX,
 		};
 
@@ -2881,6 +3021,7 @@ FDefaultTemporalUpscaler::FOutputs AddTemporalSuperResolutionPasses(
 			TEXT("ReprojectionFieldNullJacobian"),
 			TEXT("ReprojectionFieldClampedJacobian"),
 			TEXT("ReprojectionFieldDilatedJacobian"),
+			TEXT("ThinGeometry")
 		};
 		static_assert(UE_ARRAY_COUNT(kVisualizationName) == int32(EVisualizeId::MAX), "kVisualizationName doesn't match EVisualizeId");
 
@@ -2954,6 +3095,7 @@ FDefaultTemporalUpscaler::FOutputs AddTemporalSuperResolutionPasses(
 			PassParameters->ReprojectionJacobianTexture = ReprojectionJacobianTexture ? ReprojectionJacobianTexture : GraphBuilder.CreateSRV(FRDGTextureSRVDesc(BlackUintDummy));
 			PassParameters->ReprojectionVectorTexture = ReprojectionVectorTexture;
 			PassParameters->IsMovingMaskTexture = IsMovingMaskTexture ? IsMovingMaskTexture : GraphBuilder.CreateSRV(FRDGTextureSRVDesc(BlackUintDummy));
+			PassParameters->ThinGeometryTexture = PassConfig.ThinGeometryDetectionEnable ? ThinGeometryTexture : GraphBuilder.CreateSRV(FRDGTextureSRVDesc(BlackUintDummy));
 			PassParameters->DecimateMaskTexture = DecimateMaskTexture;
 			PassParameters->HistoryRejectionTexture = HistoryRejectionTexture;
 			PassParameters->MoireHistoryTexture = MoireHistoryTexture ? MoireHistoryTexture : GraphBuilder.CreateSRV(FRDGTextureSRVDesc(BlackDummy));

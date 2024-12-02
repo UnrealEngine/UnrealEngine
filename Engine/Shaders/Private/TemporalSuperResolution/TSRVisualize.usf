@@ -56,6 +56,7 @@ Texture2D<uint>      ReprojectionBoundaryTexture;
 Texture2D<uint>      ReprojectionJacobianTexture;
 Texture2D<uint>      ReprojectionVectorTexture;
 Texture2D<tsr_ushort> IsMovingMaskTexture;
+Texture2D<tsr_ushort> ThinGeometryTexture;
 Texture2D<tsr_half2> DecimateMaskTexture;
 Texture2D<tsr_half4> HistoryRejectionTexture;
 Texture2D<tsr_half4> MoireHistoryTexture;
@@ -198,6 +199,17 @@ tsr_half3 DisplayHistorySampleCount(FContext Ctx)
 #else
 	return SampleTSROutputGray(Ctx) * lerp(kRed, kGreen, saturate(Validity));
 #endif
+}
+
+tsr_half3 DisplayThinGeometry(FContext Ctx)
+{
+	tsr_half ThinGeometryType = saturate(tsr_half(ThinGeometryTexture[Ctx.InputPixelPos] * rcp(255.0f)));
+	ThinGeometryType = (View.FrameNumber % 240) > 120 ? ThinGeometryType : tsr_half(0);
+	tsr_half3 Color = kRed;
+	Color = lerp(kWhite,    Color, saturate((ThinGeometryType - 0.0) * 2.0));
+	Color = select(bCameraCut == 0, Color, kPink);
+
+	return SampleTSROutputColor(Ctx) * Color * tsr_half(View.PreExposure);   
 }
 
 tsr_half3 DisplayHistoryRejection(FContext Ctx)
@@ -554,6 +566,10 @@ void MainCS(
 	else if (VisualizeId == 14)
 	{
 		OutputColor = DisplayReprojectionFieldDilatedJacobian(Ctx);
+	}
+	else if (VisualizeId == 15)
+	{
+		OutputColor = DisplayThinGeometry(Ctx);
 	}
 
 	{

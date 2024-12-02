@@ -57,6 +57,7 @@ Texture2D<tsr_half4> ReprojectedHistoryMoireTexture;
 #endif
 Texture2D<tsr_half2> DecimateMaskTexture;
 Texture2D<tsr_ushort> IsMovingMaskTexture;
+Texture2D<tsr_ushort> ThinGeometryTexture;
 Texture2D<float2> ClosestDepthTexture;
 
 RWTexture2DArray<tsr_half4> HistoryGuideOutput;
@@ -115,6 +116,19 @@ tsr_short2 ComputeElementOutputPixelPos(const uint ElementIndex)
 		GGroupThreadIndex,
 		ElementIndex);
 }
+
+void FetchThinGeometryEdge(
+	tsr_tensor_short2 PixelPos,
+	out tsr_tensor_half IsThinGeometryEdge)
+{
+	UNROLL_N(SIMD_SIZE)
+	for (uint ElementIndex = 0; ElementIndex < SIMD_SIZE; ElementIndex++)
+	{
+		tsr_short2 ClampedFetchPixelPos = PixelPos.GetElement(ElementIndex);
+		
+		IsThinGeometryEdge.SetElement(ElementIndex, tsr_half(ThinGeometryTexture[ClampedFetchPixelPos]) * rcp(tsr_half(255.0)));
+	}
+} // FetchMoireInput()
 
 void FetchDecimateMask(
 	tsr_tensor_short2 PixelPos,
@@ -704,6 +718,15 @@ void MainCS(
 		RejectionClampBlend = select(bResurrectHistory, ResurrectionRejectionClampBlend, RejectionClampBlend);
 	} // if (bComputeResurrection)
 	#endif // CONFIG_HISTORY_RESURRECTION
+	
+	PLATFORM_SPECIFIC_ISOLATE
+	{
+		tsr_tensor_short2 PixelPos = ComputePixelPos();
+		tsr_tensor_half IsThinGeometryEdge;
+		FetchThinGeometryEdge(PixelPos, IsThinGeometryEdge);
+		RejectionBlendFinal = lerp(RejectionBlendFinal, tsr_tensor_half::Const(tsr_half(1.0)), IsThinGeometryEdge);
+		RejectionClampBlend = lerp(RejectionClampBlend, tsr_tensor_half::Const(tsr_half(1.0)), IsThinGeometryEdge);
+	}
 	
 	// Update the guide for next frame.
 	tsr_tensor_halfC FinalGuide;

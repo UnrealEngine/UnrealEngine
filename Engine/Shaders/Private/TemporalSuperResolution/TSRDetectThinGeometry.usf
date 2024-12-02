@@ -1,0 +1,299 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+
+//------------------------------------------------------- INCLUDES
+#include "TSRColorSpace.ush"
+#include "TSRDepthVelocityAnalysis.ush"
+#include "TSRConvolutionNetworkPass.ush"
+
+//------------------------------------------------------- CONFIG
+
+#define DEBUG_ARRAY_SIZE 8
+
+#define DEBUG_DISABLE_PADDING 0
+
+#define DEBUG_DIGESTABLE 0
+
+#define EDGE_HORIZONTAL_VERTICAL 1
+#define EDGE_HORIZONTAL_VERTICAL_DIAGNAL 2
+
+#define EDGE_TYPE EDGE_HORIZONTAL_VERTICAL_DIAGNAL
+
+//------------------------------------------------------- CONSTANTS
+
+#if CONFIG_LDS_DESPILL
+	static const uint kDespillInput = LDS_DESPILL_THREAD_COUNT * LDS_DESPILL_OFFSET * 0;
+	static const uint kDespillHistory = LDS_DESPILL_THREAD_COUNT * LDS_DESPILL_OFFSET * 1;
+#endif
+
+//------------------------------------------------------- PARAMETERS
+
+int TileOverscan;
+int ThinGeometryTextureIndex;
+float ErrorMultiplier;
+
+Texture2D<float> SceneDepthTexture;
+RWTexture2DArray<uint> R8Output;
+
+//------------------------------------------------------- GLOBALS
+static uint2 GGroupId = 0;
+
+//------------------------------------------------------- DEBUG
+
+static tsr_tensor_half4 Debug[DEBUG_ARRAY_SIZE];
+
+//------------------------------------------------------- INPUT FETCHES
+
+tsr_short2 ComputeElementPixelPos(const uint ElementIndex)
+{
+	tsr_short2 ClampedFetchPixelPos = ComputeElementInputPixelPos(
+		/* LaneStride = */ uint2(LANE_STRIDE_X, LANE_STRIDE_Y),
+		TileOverscan,
+		InputInfo_ViewportMin,
+		InputInfo_ViewportMax,
+		GGroupId,
+		GGroupThreadIndex,
+		ElementIndex);
+
+	return ClampedFetchPixelPos;
+}
+
+tsr_tensor_short2 ComputePixelPos()
+{
+	tsr_tensor_short2 PixelPos;
+
+	UNROLL_N(SIMD_SIZE)
+	for (uint ElementIndex = 0; ElementIndex < SIMD_SIZE; ElementIndex++)
+	{
+		PixelPos.SetElement(ElementIndex, ComputeElementPixelPos(ElementIndex));
+	}
+
+	return PixelPos;
+}
+
+tsr_short2 ComputeElementOutputPixelPos(const uint ElementIndex)
+{
+	return ComputeElementOutputPixelPos(
+		/* LaneStride = */ uint2(LANE_STRIDE_X, LANE_STRIDE_Y),
+		TileOverscan,
+		InputInfo_ViewportMin,
+		InputInfo_ViewportMax,
+		GGroupId,
+		GGroupThreadIndex,
+		ElementIndex);
+}
+
+void FetchInput(
+	tsr_tensor_short2 PixelPos,
+	out tsr_tensor_half SceneDepth,
+	out tsr_tensor_half DeviceZThinGeometryDetectionError)
+{
+	tsr_tensor_half LumaAbsDelta;
+
+	UNROLL_N(SIMD_SIZE)
+	for (uint ElementIndex = 0; ElementIndex < SIMD_SIZE; ElementIndex++)
+	{
+		tsr_short2 ClampedFetchPixelPos = PixelPos.GetElement(ElementIndex);
+
+		float Depth = SceneDepthTexture[ClampedFetchPixelPos];
+		float DeviceZError = ComputePixelDeviceZError(Depth);
+
+		SceneDepth.SetElement(ElementIndex, tsr_half(Depth));
+		DeviceZThinGeometryDetectionError.SetElement(ElementIndex, tsr_half(ErrorMultiplier * DeviceZError));
+	}
+
+	//Debug[0].SetComponent(1, LumaAbsDelta);
+
+} // FetchInput
+
+
+//------------------------------------------------------- FUNCTIONS
+
+// Horizontal thin edge detection.
+// 0 0 0
+// x x x
+// 0 0 0
+
+CALL_SITE_DEBUGLOC
+template<
+typename ScalarType, uint VectorSize, uint LaneStrideX, uint LaneStrideY>
+TLaneVector2D<ScalarType, VectorSize, LaneStrideX, LaneStrideY> HorizontalThinEdge3x3(
+	TLaneVector2D<ScalarType, VectorSize, LaneStrideX, LaneStrideY> Center,
+	TLaneVector2D<ScalarType, VectorSize, LaneStrideX, LaneStrideY> EdgeThreshold)
+{
+
+	TLaneVector2D<ScalarType, VectorSize, LaneStrideX, LaneStrideY> Top;
+	TLaneVector2D<ScalarType, VectorSize, LaneStrideX, LaneStrideY> Down;
+	
+	const TLaneVector2D<ScalarType, VectorSize, LaneStrideX, LaneStrideY> One = TLaneVector2D<ScalarType, VectorSize, LaneStrideX, LaneStrideY>::Const(1.0);
+	const TLaneVector2D<ScalarType, VectorSize, LaneStrideX, LaneStrideY> Zero = TLaneVector2D<ScalarType, VectorSize, LaneStrideX, LaneStrideY>::Const(0);
+	
+
+	AccessNeighborTexels1x3(Center, Top, Down);
+	TLaneVector2D<ScalarType, VectorSize, LaneStrideX, LaneStrideY> TopThinEdge = select(Center - Top > EdgeThreshold, One, Zero);
+	TLaneVector2D<ScalarType, VectorSize, LaneStrideX, LaneStrideY> DownThinEdge = select(Center - Down > EdgeThreshold, One,Zero);
+	
+	TLaneVector2D<ScalarType, VectorSize, LaneStrideX, LaneStrideY> PotentialThinGeometryEdge = TopThinEdge + DownThinEdge;
+	
+
+	TLaneVector2D<ScalarType, VectorSize, LaneStrideX, LaneStrideY> Left;
+	TLaneVector2D<ScalarType, VectorSize, LaneStrideX, LaneStrideY> Right;
+	AccessNeighborTexels3x1(PotentialThinGeometryEdge, Left, Right);
+#if EDGE_TYPE == EDGE_HORIZONTAL_VERTICAL
+	const TLaneVector2D<ScalarType, VectorSize, LaneStrideX, LaneStrideY> Five = TLaneVector2D<ScalarType, VectorSize, LaneStrideX, LaneStrideY>::Const(5.0);
+	TLaneVector2D<ScalarType, VectorSize, LaneStrideX, LaneStrideY>  ThinGeometryEdge = saturate(Left + Right + PotentialThinGeometryEdge - Five);
+#elif EDGE_TYPE == EDGE_HORIZONTAL_VERTICAL_DIAGNAL
+	TLaneVector2D<ScalarType, VectorSize, LaneStrideX, LaneStrideY> LeftRightSum =  Left + Right;
+	LeftRightSum = LeftRightSum * saturate(PotentialThinGeometryEdge - One); // Center pixel should be edge
+
+	const TLaneVector2D<ScalarType, VectorSize, LaneStrideX, LaneStrideY> Two = TLaneVector2D<ScalarType, VectorSize, LaneStrideX, LaneStrideY>::Const(2.0);
+	TLaneVector2D<ScalarType, VectorSize, LaneStrideX, LaneStrideY>  ThinGeometryEdge = saturate((LeftRightSum - Two) * rcp(Two)); // At most one side being edge
+#elif
+#error EDGE_TYPE not implemented
+#endif
+
+	return ThinGeometryEdge;
+}
+
+// Vertical thin edge detection.
+// 0 x 0
+// 0 x 0
+// 0 x 0
+
+CALL_SITE_DEBUGLOC
+template<
+	typename ScalarType, uint VectorSize, uint LaneStrideX, uint LaneStrideY>
+TLaneVector2D<ScalarType, VectorSize, LaneStrideX, LaneStrideY> VerticalThinEdge3x3(
+	TLaneVector2D<ScalarType, VectorSize, LaneStrideX, LaneStrideY> Center,
+	TLaneVector2D<ScalarType, VectorSize, LaneStrideX, LaneStrideY> EdgeThreshold)
+{
+
+	const TLaneVector2D<ScalarType, VectorSize, LaneStrideX, LaneStrideY> One = TLaneVector2D<ScalarType, VectorSize, LaneStrideX, LaneStrideY>::Const(1.0);
+	const TLaneVector2D<ScalarType, VectorSize, LaneStrideX, LaneStrideY> Zero = TLaneVector2D<ScalarType, VectorSize, LaneStrideX, LaneStrideY>::Const(0);
+
+	TLaneVector2D<ScalarType, VectorSize, LaneStrideX, LaneStrideY> Left;
+	TLaneVector2D<ScalarType, VectorSize, LaneStrideX, LaneStrideY> Right;
+	AccessNeighborTexels3x1(Center, Left, Right);
+	TLaneVector2D<ScalarType, VectorSize, LaneStrideX, LaneStrideY> LeftThinEdge  = select(Center -  Left > EdgeThreshold, One, Zero);
+	TLaneVector2D<ScalarType, VectorSize, LaneStrideX, LaneStrideY> RightThinEdge = select(Center - Right > EdgeThreshold, One, Zero);
+	TLaneVector2D<ScalarType, VectorSize, LaneStrideX, LaneStrideY> PotentialThinGeometryEdge = LeftThinEdge + RightThinEdge;
+
+
+	TLaneVector2D<ScalarType, VectorSize, LaneStrideX, LaneStrideY> Top;
+	TLaneVector2D<ScalarType, VectorSize, LaneStrideX, LaneStrideY> Bottom;
+	AccessNeighborTexels1x3(PotentialThinGeometryEdge, Top, Bottom);
+#if EDGE_TYPE == EDGE_HORIZONTAL_VERTICAL
+	const TLaneVector2D<ScalarType, VectorSize, LaneStrideX, LaneStrideY> Five = TLaneVector2D<ScalarType, VectorSize, LaneStrideX, LaneStrideY>::Const(5.0);
+	TLaneVector2D<ScalarType, VectorSize, LaneStrideX, LaneStrideY>  ThinGeometryEdge = saturate(Top + Bottom + PotentialThinGeometryEdge - Five);
+#elif EDGE_TYPE == EDGE_HORIZONTAL_VERTICAL_DIAGNAL
+	TLaneVector2D<ScalarType, VectorSize, LaneStrideX, LaneStrideY> TopBottomSum =  Top + Bottom;
+	TopBottomSum = TopBottomSum * saturate(PotentialThinGeometryEdge - One); // Center pixel should be edge
+
+	const TLaneVector2D<ScalarType, VectorSize, LaneStrideX, LaneStrideY> Two = TLaneVector2D<ScalarType, VectorSize, LaneStrideX, LaneStrideY>::Const(2.0);
+	TLaneVector2D<ScalarType, VectorSize, LaneStrideX, LaneStrideY>  ThinGeometryEdge = saturate((TopBottomSum - Two) * rcp(Two)); // At most one side not being edge
+#elif
+#error EDGE_TYPE not implemented
+#endif
+
+	return ThinGeometryEdge;
+}
+
+//------------------------------------------------------- ENTRY POINT
+
+#if COMPILER_SUPPORTS_WAVE_SIZE && DIM_WAVE_SIZE > 0
+WAVESIZE(DIM_WAVE_SIZE)
+#endif
+[numthreads(LANE_COUNT * WAVE_COUNT, 1, 1)]
+void MainCS(
+	uint2 GroupId : SV_GroupID,
+	uint GroupThreadIndex : SV_GroupIndex)
+{
+	GGroupId = GroupId;
+	GGroupThreadIndex = GroupThreadIndex;
+
+	#if DEBUG_OUTPUT
+	{
+		UNROLL_N(DEBUG_ARRAY_SIZE)
+		for (uint DebugId = 0; DebugId < DEBUG_ARRAY_SIZE; DebugId++)
+		{
+			Debug[DebugId].SetAllElements(0.0);
+		}
+	}
+	#endif
+
+
+	tsr_tensor_short2 PixelPos = ComputePixelPos();
+	tsr_tensor_half DeviceZ;
+	tsr_tensor_half DeviceZThinGeometryDetectionError;
+	FetchInput(PixelPos,
+		DeviceZ, DeviceZThinGeometryDetectionError);
+	
+	//Debug[0].SetComponent(0, DeviceZ);
+	//Debug[0].SetComponent(1, DeviceZThinGeometryDetectionError);
+	
+	tsr_tensor_half ThinGeometryEdge = tsr_tensor_half::Const(0.0);
+
+	{
+		ThinGeometryEdge = HorizontalThinEdge3x3(DeviceZ, DeviceZThinGeometryDetectionError);
+		ThinGeometryEdge = ThinGeometryEdge + VerticalThinEdge3x3(DeviceZ, DeviceZThinGeometryDetectionError);
+		//Debug[0].SetComponent(2, tsr_tensor_half(ThinGeometryEdge));
+	}
+
+	{
+		//dilate the edge with (0.8,1,0.8), such that, dilated edges has 0.8 for direct neighbor, 0.64 for diagnal, 1 for consecutive neighbors.
+		// This value are used to boost the weight with
+		// lerp(blend, 1.0, thinedgeblend)
+		ThinGeometryEdge = saturate(WeightedAvg3x3(ThinGeometryEdge, float3(0.8, 1.0, 0.8)));
+		//Debug[0].SetComponent(3, tsr_tensor_half(ThinGeometryEdge));
+	}
+
+	// Output the thin geometry mask
+	UNROLL_N(SIMD_SIZE)
+	for(uint ElementIndex = 0; ElementIndex < SIMD_SIZE; ElementIndex++)
+	{
+		const tsr_short2 LaneSimdPixelOffset = GetElementPixelOffsetInTile(LANE_STRIDE_X, LANE_STRIDE_Y, GGroupThreadIndex, ElementIndex);
+		const tsr_short2 OutputPixelPos = ComputeElementOutputPixelPos(ElementIndex);
+		
+		tsr_half ThinGeometryFlag = ThinGeometryEdge.GetElement(ElementIndex);
+		R8Output[uint3(OutputPixelPos,ThinGeometryTextureIndex)] = uint(ThinGeometryFlag * tsr_half(255.0));
+	}
+	
+	#if DEBUG_OUTPUT
+	{
+		// Mark the top left corner of the tile for debugging purposes.
+		#if DEBUG_DISABLE_PADDING == 2
+		if (GGroupThreadIndex == 0)
+		{
+			UNROLL_N(DEBUG_ARRAY_SIZE)
+			for (uint DebugId = 0; DebugId < DEBUG_ARRAY_SIZE; DebugId++)
+			{
+				Debug[DebugId].SetElement(/* ElementIndex = */ 0, 1.0);
+			}
+		}
+		#endif // DEBUG_DISABLE_PADDING == 2
+	
+		UNROLL_N(SIMD_SIZE)
+		for (uint ElementIndex = 0; ElementIndex < SIMD_SIZE; ElementIndex++)
+		{
+			const tsr_short2 OutputPixelPos = ComputeElementOutputPixelPos(
+				/* LaneStride = */ uint2(LANE_STRIDE_X, LANE_STRIDE_Y),
+				TileOverscan,
+				InputInfo_ViewportMin,
+				InputInfo_ViewportMax,
+				GGroupId,
+				GGroupThreadIndex,
+				ElementIndex,
+				/* OutputDataOffset = */ int2(0, 0),
+				/* OutputResDivisor = */ 1,
+				/* bDebugDisablePadding = */ DEBUG_DISABLE_PADDING != 0);
+
+			UNROLL_N(DEBUG_ARRAY_SIZE)
+			for (uint DebugId = 0; DebugId < DEBUG_ARRAY_SIZE; DebugId++)
+			{
+				DebugOutput[tsr_short3(OutputPixelPos, DebugId)] = float4(Debug[DebugId].GetElement(ElementIndex));
+			}
+		}
+	}
+	#endif // DEBUG_OUTPUT
+	
+}
