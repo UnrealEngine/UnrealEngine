@@ -8,6 +8,7 @@
 #include "ChaosClothAsset/ClothSimulationNodeDetailExtender.h"
 #include "ChaosClothAsset/ClothEditorCommands.h"
 #include "ChaosClothAsset/ClothEditorMode.h"
+#include "ChaosClothAsset/ClothEditorOptions.h"
 #include "ChaosClothAsset/ClothEditorStyle.h"
 #include "Modules/ModuleManager.h"
 #include "EditorModeRegistry.h"
@@ -103,10 +104,29 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		Dataflow::FDataflowConstructionVisualizationRegistry::GetInstance().RegisterVisualization(MakeUnique<FClothDataflowConstructionVisualization>());
 		Dataflow::FDataflowSimulationVisualizationRegistry::GetInstance().RegisterVisualization(MakeUnique<FClothDataflowSimulationVisualization>());
 		Dataflow::FDataflowNodeDetailExtensionRegistry::GetInstance().RegisterExtension(MakeUnique<FClothSimulationNodeDetailExtender>());
+
+		if (IConsoleVariable* const Var = IConsoleManager::Get().FindConsoleVariable(TEXT("p.ChaosCloth.EnableDataflowEditor")))	// declared in AssetDefinition_ClothAsset.cpp
+		{
+			if (UChaosClothEditorOptions* const Options = UChaosClothEditorOptions::StaticClass()->GetDefaultObject<UChaosClothEditorOptions>())
+			{
+				Var->Set(Options->bClothAssetsOpenInDataflowEditor);
+
+				OnCVarChangedDelegateHandle = Var->OnChangedDelegate().AddLambda([Options](IConsoleVariable* Variable)
+				{
+					Options->bClothAssetsOpenInDataflowEditor = Variable->GetBool();
+					Options->SaveConfig();
+				});
+			}
+		}
 	}
 
 	void FChaosClothAssetEditorModule::ShutdownModule()
 	{
+		if (IConsoleVariable* const Var = IConsoleManager::Get().FindConsoleVariable(TEXT("p.ChaosCloth.EnableDataflowEditor")))
+		{
+			Var->OnChangedDelegate().Remove(OnCVarChangedDelegateHandle);
+		}
+
 		Dataflow::FDataflowNodeDetailExtensionRegistry::GetInstance().DeregisterExtension(FClothSimulationNodeDetailExtender::Name);
 		Dataflow::FDataflowConstructionVisualizationRegistry::GetInstance().DeregisterVisualization(FClothDataflowConstructionVisualization::Name);
 		Dataflow::FDataflowSimulationVisualizationRegistry::GetInstance().DeregisterVisualization(FClothDataflowSimulationVisualization::Name);
