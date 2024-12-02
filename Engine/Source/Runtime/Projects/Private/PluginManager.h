@@ -86,6 +86,11 @@ public:
 
 	virtual bool IsEnabledByDefault(bool bAllowEnginePluginsEnabledByDefault) const override;
 
+	virtual bool IsMounted() const override
+	{
+		return bIsMounted;
+	}
+
 	virtual bool IsHidden() const override
 	{
 		return Descriptor.bIsHidden;
@@ -143,7 +148,6 @@ public:
 	virtual const TSharedPtr<FJsonObject>& GetDescriptorJson() override;
 #endif // WITH_EDITOR
 
-	bool IsMounted() const { return bIsMounted; }
 	void SetIsMounted(bool bInIsMounted) { bIsMounted = bInIsMounted; }
 };
 

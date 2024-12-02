@@ -182,6 +182,13 @@ public:
 	virtual bool IsEnabledByDefault(bool bAllowEnginePluginsEnabledByDefault) const = 0;
 
 	/**
+	 * Determines if the plugin is mounted.
+	 *
+	 * @return True if the plugin is currently mounted.
+	 */
+	virtual bool IsMounted() const = 0;
+
+	/**
 	 * Determines if the plugin is should be displayed in-editor for the user to enable/disable freely.
 	 *
 	 * @return True if the plugin should be hidden.
