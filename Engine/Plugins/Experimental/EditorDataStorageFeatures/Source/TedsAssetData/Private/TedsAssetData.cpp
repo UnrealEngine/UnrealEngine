@@ -5,6 +5,8 @@
 #include "TedsAssetDataColumns.h"
 
 #include "AssetRegistry/IAssetRegistry.h"
+#include "AssetViewTypes.h"
+#include "AssetViewUtils.h"
 #include "Async/ParallelFor.h"
 #include "Containers/Array.h"
 #include "Containers/ChunkedArray.h"
@@ -160,6 +162,21 @@ void PopulatePathDataTableRow(FPopulatePathRowArgs&& InPopulatePathRowArgs, IEdi
 		}
 	}
 
+	if (AssetViewUtils::IsDevelopersFolder(InPopulatePathRowArgs.AssetRegistryPath.ToString()))
+	{
+		Database.GetColumn<FFolderTypeColumn_Experimental>(InRowHandle)->FolderType = EFolderType::Developer;
+	}
+	else if (AssetViewUtils::IsPluginFolder(InPopulatePathRowArgs.AssetRegistryPath.ToString()))
+	{
+		Database.GetColumn<FFolderTypeColumn_Experimental>(InRowHandle)->FolderType = EFolderType::PluginRoot;
+	}
+	// TODO: Missing CPP Folders, need further change and conversion from the old CBClassDataSource (see FNativeClassHierarchy)
+	// TODO: Missing Virtual Folders, need further change and conversion from the old CBAssetDataCore (see GetItemAttribute)
+	else
+	{
+		Database.GetColumn<FFolderTypeColumn_Experimental>(InRowHandle)->FolderType = EFolderType::Normal;
+	}
+
 	Database.GetColumn<FAssetPathColumn_Experimental>(InRowHandle)->Path = InPopulatePathRowArgs.AssetRegistryPath;
 	Database.GetColumn<FNameColumn>(InRowHandle)->Name = InPopulatePathRowArgs.AssetName;
 }
@@ -190,7 +207,7 @@ FTedsAssetData::FTedsAssetData(IEditorDataStorageProvider& InDatabase)
 	PathsTable = Database.FindTable(FName(TEXT("Editor_AssetRegistryPathsTable")));
 	if (PathsTable == InvalidTableHandle)
 	{
-		PathsTable = Database.RegisterTable<FFolderTag, FAssetPathColumn_Experimental, FNameColumn, FUpdatedPathTag, FSlateColorColumn, FChildrenAssetPathColumn_Experimental, FParentAssetPathColumn_Experimental, FAssetsInPathColumn_Experimental>(FName(TEXT("Editor_AssetRegistryPathsTable")));
+		PathsTable = Database.RegisterTable<FFolderTag, FFolderTypeColumn_Experimental, FAssetPathColumn_Experimental, FNameColumn, FUpdatedPathTag, FSlateColorColumn, FChildrenAssetPathColumn_Experimental, FParentAssetPathColumn_Experimental, FAssetsInPathColumn_Experimental>(FName(TEXT("Editor_AssetRegistryPathsTable")));
 	}
 
 	AssetsDataTable = Database.FindTable(FName(TEXT("Editor_AssetRegistryAssetDataTable")));

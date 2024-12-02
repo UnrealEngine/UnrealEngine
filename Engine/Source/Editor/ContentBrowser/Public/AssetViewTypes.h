@@ -18,6 +18,17 @@ class FString;
 class FText;
 struct FAssetViewCustomColumn;
 
+enum class EFolderType : uint8
+{
+	Normal,
+	CustomVirtual, // No corresponding on-disk path, used for organization in the content browser
+	PluginRoot,    // Root content folder of a plugin
+	Code,
+	Developer,
+};
+
+ENUM_CLASS_FLAGS(EFolderType)
+
 /** An item (folder or file) displayed in the asset view */
 class FAssetViewItem
 {

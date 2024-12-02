@@ -5,6 +5,7 @@
 #include "TedsAssetDataStructs.h"
 
 #include "AssetRegistry/AssetData.h"
+#include "AssetViewTypes.h" 
 #include "Containers/UnrealString.h"
 #include "Containers/VersePath.h"
 #include "Elements/Common/TypedElementCommonTypes.h"
@@ -46,6 +47,14 @@ struct FAssetsInPathColumn_Experimental : public FEditorDataStorageColumn
 	GENERATED_BODY()
 	
 	TSet<UE::Editor::DataStorage::RowHandle> AssetsRow;
+};
+
+USTRUCT()
+struct FFolderTypeColumn_Experimental : public FEditorDataStorageColumn
+{
+	GENERATED_BODY()
+	
+	EFolderType FolderType;
 };
 
 USTRUCT()
@@ -95,7 +104,7 @@ struct FPublicAssetTag final : public FEditorDataStorageTag
 };
 
 // Column to store the type of an asset
-USTRUCT(meta = (DisplayName = "Type Path"))
+USTRUCT(meta = (DisplayName = "Type"))
 struct FAssetClassColumn final : public FEditorDataStorageColumn
 {
 	GENERATED_BODY()

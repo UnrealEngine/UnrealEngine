@@ -19,6 +19,7 @@ public class TedsAssetData : ModuleRules
 			PrivateDependencyModuleNames.AddRange(
 				new string[]
 				{
+					"AssetTools",
 					"AssetDefinition",
 					"AssetRegistry",
 					"ContentBrowserData",
@@ -32,13 +33,13 @@ public class TedsAssetData : ModuleRules
 					"UnrealEd",
 					"UnrealEd",
 					"AssetDefinition",
-					"ContentBrowser"
 				});
 
 			PublicDependencyModuleNames.AddRange(
 				new string[]
 				{
 					"Projects",
+					"ContentBrowser"
 				});
 
 		}

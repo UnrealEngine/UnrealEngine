@@ -6,6 +6,7 @@
 #include "Internationalization/Text.h"
 #include "TedsAssetDataColumns.h"
 #include "UObject/ObjectMacros.h"
+#include "Widgets/Layout/SBox.h"
 #include "Widgets/Text/STextBlock.h"
 
 void UDiskSizeWidgetFactory::RegisterWidgetConstructors(IEditorDataStorageProvider& DataStorage,
@@ -25,11 +26,16 @@ TSharedPtr<SWidget> FDiskSizeWidgetConstructor::CreateWidget(IEditorDataStorageP
 	const UE::Editor::DataStorage::FMetaDataView& Arguments)
 {
 	UE::Editor::DataStorage::FAttributeBinder Binder(TargetRow, DataStorage);
-	
-	return SNew(STextBlock)
-			.Text(Binder.BindData(&FDiskSizeColumn::DiskSize, [](int64 DiskSize)
-				{
-					return FText::AsMemory(DiskSize);
-				}));
-			
+
+	static const FMargin ColumnItemPadding(5, 0, 5, 0);
+
+	return SNew(SBox)
+			.Padding(ColumnItemPadding)
+			[
+				SNew(STextBlock)
+				.Text(Binder.BindData(&FDiskSizeColumn::DiskSize, [](int64 DiskSize)
+					{
+						return FText::AsMemory(DiskSize);
+					}))
+			];
 }

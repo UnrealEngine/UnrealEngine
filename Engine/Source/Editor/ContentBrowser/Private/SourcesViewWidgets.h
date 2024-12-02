@@ -3,6 +3,7 @@
 #pragma once
 
 #include "AssetTagItemTypes.h"
+#include "AssetViewTypes.h"
 #include "Delegates/Delegate.h"
 #include "Framework/SlateDelegates.h"
 #include "HAL/Platform.h"
@@ -103,15 +104,6 @@ private:
 	TSharedRef<SWidget> GenerateStateIcons();
 	
 private:
-	enum class EFolderType : uint8
-	{
-		Normal,
-		CustomVirtual, // No corresponding on-disk path, used for organization in the content browser
-		PluginRoot,    // Root content folder of a plugin
-		Code,
-		Developer,
-	};
-
 	/** The data for this item */
 	TWeakPtr<FTreeItem> TreeItem;
 
