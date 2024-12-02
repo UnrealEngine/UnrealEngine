@@ -236,8 +236,10 @@
 	EnumMacro(PFN_vkGetPhysicalDeviceToolPropertiesEXT, vkGetPhysicalDeviceToolPropertiesEXT) \
 	EnumMacro(PFN_vkGetImageSubresourceLayout2EXT, vkGetImageSubresourceLayout2EXT) \
 	EnumMacro(PFN_vkGetImageSubresourceLayout2KHR, vkGetImageSubresourceLayout2KHR) \
-	EnumMacro(PFN_vkGetSemaphoreCounterValue, vkGetSemaphoreCounterValue) \
-	EnumMacro(PFN_vkWaitSemaphores, vkWaitSemaphores)
+	EnumMacro(PFN_vkGetSemaphoreCounterValue, vkGetSemaphoreCounterValueKHR) \
+	EnumMacro(PFN_vkWaitSemaphores, vkWaitSemaphoresKHR) \
+	EnumMacro(PFN_vkSignalSemaphore, vkSignalSemaphoreKHR)
+
 
 
 
