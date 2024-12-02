@@ -17,11 +17,12 @@ int32 FSequencerNumericTypeInterface::GetRelevancyScore(const ISequencer& Sequen
 		// Don't use non-duration intents for duration properties and visa-versa
 		if ((Intent == ENumericIntent::Duration) == bIsDurationProperty)
 		{
-			return 0;
+			return 100;
 		}
 	}
 
-	return Intent == ENumericIntent::Position ? 0 : MIN_int32;
+	// By default, prefer position type interfaces.
+	return Intent == ENumericIntent::Position ? 10 : 0;
 }
 
 } // namespace UE::Sequencer
