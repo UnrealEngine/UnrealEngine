@@ -1247,7 +1247,7 @@ void FSlateRHIRenderer::DrawWindows_Private(FSlateDrawBuffer& WindowDrawBuffer)
 			AppViewportSceneFormat = Viewport->GetSceneTargetFormat();
 			AppViewportExtentMax = AppViewportExtentMax.ComponentMax(ViewportExtent);
 
-			if (GIsEditor && ViewportScaleUI < 0.0f)
+			if (ViewportScaleUI < 0.0f)
 			{
 				ViewportScaleUI = GetDefault<UUserInterfaceSettings>()->GetDPIScaleBasedOnSize(ViewportExtent);
 			}
