@@ -162,6 +162,15 @@ public:
 	FKeyHandle AddOrUpdateKey(FFrameNumber Time, const FGuid& ObjectBindingID, ISequencer& InSequencer);
 
 	/**
+	 * Delete the specified keys. If all keys are removed, the current value at that time will be set as the default value for the channel
+	 * 
+	 * @param Channel               The channel to remove the keys from
+	 * @param InHandles             The key handles to delete
+	 * @param InTime                The time at which to evaluate for the default value if there are no keys remaining
+	 */
+	void DeleteKeys(TArrayView<const FKeyHandle> InHandles, FFrameNumber InTime);
+
+	/**
 	 * Duplicate the key represented by the specified handle
 	 *
 	 * @param InKeyHandle     A handle to the key to duplicate

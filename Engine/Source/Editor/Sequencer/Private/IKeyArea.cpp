@@ -113,6 +113,17 @@ FKeyHandle IKeyArea::AddOrUpdateKey(FFrameNumber Time, const FGuid& ObjectBindin
 	return FKeyHandle();
 }
 
+void IKeyArea::DeleteKeys(TArrayView<const FKeyHandle> InHandles, FFrameNumber InTime)
+{
+	ISequencerChannelInterface* EditorInterface = FindChannelEditorInterface();
+	FMovieSceneChannel* Channel = ChannelHandle.Get();
+
+	if (Channel)
+	{
+		EditorInterface->DeleteKeys_Raw(Channel, InHandles, InTime);
+	}
+}
+
 FKeyHandle IKeyArea::DuplicateKey(FKeyHandle InKeyHandle) const
 {
 	FKeyHandle NewHandle = FKeyHandle::Invalid();

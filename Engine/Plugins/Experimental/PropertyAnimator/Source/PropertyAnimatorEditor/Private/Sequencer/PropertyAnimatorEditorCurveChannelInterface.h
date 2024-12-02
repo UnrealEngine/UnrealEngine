@@ -23,6 +23,7 @@ struct TPropertyAnimatorEditorCurveChannelInterface : ISequencerChannelInterface
 
 	//~ Begin ISequencerChannelInterface
 	virtual FKeyHandle AddOrUpdateKey_Raw(FMovieSceneChannel*, UMovieSceneSection*, const void*, FFrameNumber, ISequencer&, const FGuid&, FTrackInstancePropertyBindings*) const override { return FKeyHandle::Invalid(); }
+	virtual void DeleteKeys_Raw(FMovieSceneChannel*, TConstArrayView<FKeyHandle>, FFrameNumber) const override {}
 	virtual void CopyKeys_Raw(FMovieSceneChannel*, const UMovieSceneSection*, FName, FMovieSceneClipboardBuilder&, TConstArrayView<FKeyHandle>) const override {}
 	virtual void PasteKeys_Raw(FMovieSceneChannel*, UMovieSceneSection*, const FMovieSceneClipboardKeyTrack&, const FMovieSceneClipboardEnvironment&, const FSequencerPasteEnvironment&, TArray<FKeyHandle>&) const override {}
 	virtual TSharedPtr<FStructOnScope> GetKeyStruct_Raw(FMovieSceneChannelHandle, FKeyHandle) const override { return nullptr; }

@@ -86,6 +86,10 @@ struct TPerlinNoiseChannelInterface : ISequencerChannelInterface
 		return FKeyHandle::Invalid();
 	}
 
+	virtual void DeleteKeys_Raw(FMovieSceneChannel* Channel, TArrayView<const FKeyHandle> InHandles, FFrameNumber InTime) const override
+	{
+	}
+
 	virtual void CopyKeys_Raw(FMovieSceneChannel* Channel, const UMovieSceneSection* Section, FName KeyAreaName, FMovieSceneClipboardBuilder& ClipboardBuilder, TArrayView<const FKeyHandle> KeyMask) const override
 	{
 	}

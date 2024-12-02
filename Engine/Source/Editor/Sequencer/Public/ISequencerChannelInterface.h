@@ -98,6 +98,15 @@ struct ISequencerChannelInterface
 	virtual FKeyHandle AddOrUpdateKey_Raw(FMovieSceneChannel* Channel, UMovieSceneSection* SectionToKey, const void* ExtendedEditorData, FFrameNumber InTime, ISequencer& InSequencer, const FGuid& ObjectBindingID, FTrackInstancePropertyBindings* PropertyBindings) const = 0;
 
 	/**
+	 * Delete the specified keys. If all keys are removed, the current value at that time will be set as the default value for the channel
+	 * 
+	 * @param Channel               The channel to remove the keys from
+	 * @param InHandles             The key handles to delete
+	 * @param InTime                The time at which to evaluate for the default value if there are no keys remaining
+	 */ 
+	virtual void DeleteKeys_Raw(FMovieSceneChannel* Channel, TArrayView<const FKeyHandle> InHandles, FFrameNumber InTime) const = 0;
+
+	/**
 	 * Copy all the keys specified in KeyMask to the specified clipboard
 	 *
 	 * @param Channel               The channel to copy from

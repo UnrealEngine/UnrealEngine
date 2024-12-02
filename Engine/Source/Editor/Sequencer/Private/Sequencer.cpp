@@ -1891,6 +1891,8 @@ void FSequencer::DeleteSections(const TSet<UMovieSceneSection*>& Sections)
 
 void FSequencer::DeleteSelectedKeys()
 {
+	using namespace UE::Sequencer;
+
 	FScopedTransaction DeleteKeysTransaction( NSLOCTEXT("Sequencer", "DeleteSelectedKeys_Transaction", "Delete Selected Keys") );
 	bool bAnythingRemoved = false;
 
@@ -1904,29 +1906,42 @@ void FSequencer::DeleteSelectedKeys()
 			continue;
 		}
 
-		FMovieSceneChannel* Channel = ChannelInfo.Channel.Get();
-		if (Channel)
+		if (ChannelInfo.KeyHandles.Num() == 0)
 		{
-			UObject* Owner = nullptr;
-			const FMovieSceneChannelMetaData* ChannelMetaData = ChannelInfo.Channel.GetMetaData();
-			if (ChannelMetaData)
-			{
-				Owner = ChannelMetaData->WeakOwningObject.Get();
-			}
-			if (!Owner)
-			{
-				Owner = ChannelInfo.OwningSection;
-			}
-
-			if (!ModifiedObjects.Contains(Owner))
-			{
-				Owner->Modify();
-				ModifiedObjects.Add(ChannelInfo.OwningSection);
-			}
-
-			Channel->DeleteKeys(ChannelInfo.KeyHandles);
-			bAnythingRemoved = true;
+			continue;
 		}
+
+		TSharedPtr<FChannelModel> Channel = ViewModel->GetSelection()->KeySelection.GetModelForKey(ChannelInfo.KeyHandles[0]);
+		if (!Channel)
+		{
+			continue;
+		}
+
+		TSharedPtr<IKeyArea> KeyArea = Channel->GetKeyArea();
+		if (!KeyArea)
+		{
+			continue;
+		}
+
+		UObject* Owner = nullptr;
+		const FMovieSceneChannelMetaData* ChannelMetaData = ChannelInfo.Channel.GetMetaData();
+		if (ChannelMetaData)
+		{
+			Owner = ChannelMetaData->WeakOwningObject.Get();
+		}
+		if (!Owner)
+		{
+			Owner = ChannelInfo.OwningSection;
+		}
+
+		if (!ModifiedObjects.Contains(Owner))
+		{
+			Owner->Modify();
+			ModifiedObjects.Add(ChannelInfo.OwningSection);
+		}
+
+		KeyArea->DeleteKeys(ChannelInfo.KeyHandles, GetLocalTime().Time.FloorToFrame());
+		bAnythingRemoved = true;
 	}
 
 	if (bAnythingRemoved)
