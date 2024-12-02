@@ -55,7 +55,6 @@
 #include "SortHelper.h"
 #include "Interfaces/IMainFrameModule.h"
 #include "SCommonEditorViewportToolbarBase.h"
-#include "SActionableMessageViewportWidget.h"
 #include "Engine/SceneCapture.h"
 #include "ViewportToolbar/LevelEditorSubmenus.h"
 #include "ViewportToolbar/LevelViewportContext.h"
@@ -314,22 +313,6 @@ void SLevelViewportToolBar::Construct( const FArguments& InArgs )
 						.Image("EditorViewportToolBar.RestoreFromImmersive.Normal")
 						.ToolTipText(LOCTEXT("RestoreFromImmersive_ToolTip", "Restore from Immersive"))
 					]
-				]
-			]
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			.Padding(0.f, 8.f, 10.f, 0.f)
-			.VAlign(VAlign_Center)
-			.HAlign(HAlign_Right)
-			[
-				SNew(SBorder)
-				.BorderImage(FAppStyle::Get().GetBrush("ActionableMessage.Border"))
-				[
-					SAssignNew(ActionableMessageViewportWidget, SActionableMessageViewportWidget)
-					.Visibility_Lambda([this]()
-					{
-						return ActionableMessageViewportWidget->GetVisibility();
-					})
 				]
 			]
 		]

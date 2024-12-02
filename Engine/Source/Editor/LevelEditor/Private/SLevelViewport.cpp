@@ -103,6 +103,7 @@
 #include "EditorViewportTabContent.h"
 #include "EditorViewportCommands.h"
 #include "FunctionalUIScreenshotTest.h"
+#include "SActionableMessageViewportWidget.h"
 #include "SkeletalRenderPublic.h"
 #include "ViewportToolbar/LevelEditorSubmenus.h"
 #include "ViewportToolbar/LevelViewportContext.h"
@@ -375,6 +376,47 @@ void SLevelViewport::ConstructViewportOverlayContent()
 
 		++SlotIndex;
 #endif
+
+	// Add widget to show viewport warnings from the ActionableMessageSubsystem.
+	{
+		TAttribute<FMargin> Padding = TAttribute<FMargin>::CreateLambda(
+			[]()
+			{
+				const float TopPadding = UE::UnrealEd::ShowOldViewportToolbars() ? 37.0f : 8.0f;
+				return FMargin(0.f, TopPadding, 10.f, 0.f);
+			}
+		);
+
+		// clang-format off
+		ViewportOverlay->AddSlot(SlotIndex)
+		.Padding(Padding)
+		.VAlign(VAlign_Top)
+		.HAlign(HAlign_Right)
+		[
+			SNew(SBorder)
+			.BorderImage(FAppStyle::Get().GetBrush("ActionableMessage.Border"))
+			[
+				SAssignNew(ActionableMessageViewportWidget, SActionableMessageViewportWidget)
+				.Visibility_Lambda(
+					[this]()
+					{
+						if (!ShouldShowFullToolbar())
+						{
+							return EVisibility::Collapsed;
+						}
+						
+						if (GetToolBarVisibility() == EVisibility::Collapsed)
+						{
+							return EVisibility::Collapsed;
+						}
+
+						return ActionableMessageViewportWidget->GetVisibility();
+					}
+				)
+			]
+		];
+		// clang-format on
+	}
 
 	ViewportOverlay->AddSlot( SlotIndex )
 	.HAlign(HAlign_Right)

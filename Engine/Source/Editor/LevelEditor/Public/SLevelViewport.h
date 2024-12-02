@@ -26,6 +26,7 @@ class FLevelViewportLayout;
 class FSceneViewport;
 class FUICommandList;
 class ILevelEditor;
+class SActionableMessageViewportWidget;
 class SActorPreview;
 class SCaptureRegionWidget;
 class SGameLayerManager;
@@ -969,6 +970,9 @@ private:
 	static bool bInViewportMenuEnabled;
 
 	TSharedPtr<SWorldPartitionViewportWidget> WorldPartitionViewportWidget;
+
+	/** Viewport widget for warning messages */
+	TSharedPtr<SActionableMessageViewportWidget> ActionableMessageViewportWidget;
 
 protected:
 	void LockActorInternal(AActor* NewActorToLock);
