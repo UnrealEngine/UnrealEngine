@@ -48,9 +48,13 @@ struct FAvailabilitiesMap : protected TMap<TWeakObjectPtr<const UObject>, FInter
 		FInteractionAvailabilities& AnimContextAvailabilities = FindOrAdd(AnimContext);
 		for (const FPoseSearchInteractionAvailability& Availability : Availabilities)
 		{
-			if (Availability.Database)
+			if (Availability.Database || Availability.IsTagValid())
 			{
 				AnimContextAvailabilities.Emplace(Availability, PoseHistoryName, HistoryCollector);
+			}
+			else
+			{
+				UE_LOG(LogPoseSearch, Warning, TEXT("FAvailabilitiesMap::AddAvailabilities trying adding an invalid Availability for AnimContext %s!"), *AnimContext->GetName());
 			}
 		}
 	}
@@ -58,6 +62,7 @@ struct FAvailabilitiesMap : protected TMap<TWeakObjectPtr<const UObject>, FInter
 
 struct FAnimContextInfos;
 struct FInteractionSearchContextGroup;
+struct FTagToDatabases;
 
 } // namespace UE::PoseSearch
 
@@ -155,7 +160,7 @@ private:
 	bool IsThereAnyAvailability() const;
 	void AddAvailabilities(const TArrayView<const FPoseSearchInteractionAvailability> Availabilities, const UObject* AnimContext, FName PoseHistoryName, const FAnimNode_PoseSearchHistoryCollector_Base* HistoryCollector);
 	void ResetAvailabilities();
-	void GenerateAnimContextInfos(UE::PoseSearch::FAnimContextInfos& AnimContextInfos) const;
+	void GenerateAnimContextInfosAndTagToDatabases(UE::PoseSearch::FAnimContextInfos& AnimContextInfos, UE::PoseSearch::FTagToDatabases& TagToDatabases) const;
 	void GenerateSearchContexts(UE::PoseSearch::FInteractionSearchContexts& SearchContexts) const;
 
 	// @todo: use a thread local storage data structure to make publishing availabilities lockless to avoid the need of AvailabilitiesMapMutex

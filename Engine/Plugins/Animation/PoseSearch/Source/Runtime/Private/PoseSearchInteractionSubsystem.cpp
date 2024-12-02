@@ -152,6 +152,9 @@ struct FAnimContextInfo
 };
 struct FAnimContextInfos : TArray<FAnimContextInfo, TMemStackAllocator<>> {};
 
+typedef TArray<const UPoseSearchDatabase*, TInlineAllocator<32, TMemStackAllocator<>>> FDatabasesPerTag;
+struct FTagToDatabases : TMap<FName, FDatabasesPerTag, TInlineSetAllocator<8, TMemStackSetAllocator<>>> {};
+
 template <typename EvaluateCombinationType>
 static void GeneratePermutationsRecursive(int32 DataCardinality, int32 DataIndex, TArrayView<int32> Combination, int32 CombinationIndex, EvaluateCombinationType EvaluateCombination)
 {
@@ -179,6 +182,8 @@ static void GeneratePermutations(int32 DataCardinality, int32 CombinationCardina
 static void GenerateInteractionSearchContextGroups(const FInteractionSearchContexts& SearchContexts, FInteractionSearchContextGroups& SearchContextGroups)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_UPoseSearchInteractionSubsystem_GenerateInteractionSearchContextGroups);
+
+	check(SearchContextGroups.IsEmpty());
 
 	for (int32 SearchContextIndex = 0; SearchContextIndex < SearchContexts.Num(); ++SearchContextIndex)
 	{
@@ -490,7 +495,7 @@ void UPoseSearchInteractionSubsystem::ResetAvailabilities()
 	AvailabilitiesMap.Reset();
 }
 
-void UPoseSearchInteractionSubsystem::GenerateAnimContextInfos(UE::PoseSearch::FAnimContextInfos& AnimContextInfos) const
+void UPoseSearchInteractionSubsystem::GenerateAnimContextInfosAndTagToDatabases(UE::PoseSearch::FAnimContextInfos& AnimContextInfos, UE::PoseSearch::FTagToDatabases& TagToDatabases) const
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_UPoseSearchInteractionSubsystem_GenerateAnimContextInfos);
 
@@ -498,6 +503,7 @@ void UPoseSearchInteractionSubsystem::GenerateAnimContextInfos(UE::PoseSearch::F
 
 	const UWorld* SubsystemWorld = GetWorld();
 	check(SubsystemWorld);
+	check(AnimContextInfos.IsEmpty() && TagToDatabases.IsEmpty());
 
 	// collecting and sorting all the AnimContext(s) from the AvailabilitiesMap in AnimContextsWithAvailabilities, to have a stable and deterministic island creation
 	typedef TPair<const UObject*, const FInteractionAvailabilities*> FAnimContextWithAvailabilities;
@@ -508,19 +514,63 @@ void UPoseSearchInteractionSubsystem::GenerateAnimContextInfos(UE::PoseSearch::F
 		const UObject* AnimContext = Iter->Key.Get();
 		if (!AnimContext)
 		{
-			UE_LOG(LogPoseSearch, Log, TEXT("UPoseSearchInteractionSubsystem::GenerateAnimContextInfos null anim context. The associated character got removed from the world"));
+			UE_LOG(LogPoseSearch, Log, TEXT("UPoseSearchInteractionSubsystem::GenerateAnimContextInfosAndTagToDatabaseMap null anim context. The associated character got removed from the world"));
 		}
 		else if (!AnimContext->GetWorld())
 		{
-			UE_LOG(LogPoseSearch, Error, TEXT("UPoseSearchInteractionSubsystem::GenerateAnimContextInfos AnimContext %s is not in a world!"), *AnimContext->GetName());
+			UE_LOG(LogPoseSearch, Error, TEXT("UPoseSearchInteractionSubsystem::GenerateAnimContextInfosAndTagToDatabaseMap AnimContext %s is not in a world!"), *AnimContext->GetName());
 		}
 		else if (SubsystemWorld != AnimContext->GetWorld())
 		{
-			UE_LOG(LogPoseSearch, Error, TEXT("UPoseSearchInteractionSubsystem::GenerateAnimContextInfos AnimContext %s is from World %s, and supposed to be in World @s!"), *AnimContext->GetName(), *AnimContext->GetWorld()->GetName(), *SubsystemWorld->GetName());
+			UE_LOG(LogPoseSearch, Error, TEXT("UPoseSearchInteractionSubsystem::GenerateAnimContextInfosAndTagToDatabaseMap AnimContext %s is from World %s, and supposed to be in World @s!"), *AnimContext->GetName(), *AnimContext->GetWorld()->GetName(), *SubsystemWorld->GetName());
 		}
 		else
 		{
-			AnimContextsWithAvailabilities.Add({ AnimContext, &Iter->Value });
+			bool bContinueEvaluatingAnimContext = !Iter->Value.IsEmpty();
+			if (bContinueEvaluatingAnimContext)
+			{
+				// adding AnimContext to AnimContextsWithAvailabilities only if at least one availability has a valid database or has a valid tag
+				for (const FInteractionAvailability& InteractionAvailability : Iter->Value)
+				{
+					if (const UPoseSearchDatabase* Database = InteractionAvailability.Database.Get())
+					{
+						if (!Database->Schema)
+						{
+							UE_LOG(LogPoseSearch, Error, TEXT("UPoseSearchInteractionSubsystem::GenerateAnimContextInfosAndTagToDatabaseMap null Schema for Database %s. Dropping ALL availabilities for AnimContext %s"), *Database->GetName(), *AnimContext->GetName());
+							bContinueEvaluatingAnimContext = false;
+							break;
+						}
+					}
+				}
+			}
+
+			if (bContinueEvaluatingAnimContext)
+			{
+				bool bAnyValidAvailability = false;
+
+				for (const FInteractionAvailability& InteractionAvailability : Iter->Value)
+				{
+					const bool bIsTagValid = InteractionAvailability.IsTagValid();
+					if (const UPoseSearchDatabase* Database = InteractionAvailability.Database.Get())
+					{
+						check(Database->Schema);
+						bAnyValidAvailability = true;
+						if (bIsTagValid)
+						{
+							TagToDatabases.FindOrAdd(InteractionAvailability.Tag).AddUnique(InteractionAvailability.Database);
+						}
+					}
+					else if (bIsTagValid)
+					{
+						bAnyValidAvailability = true;
+					}
+				}
+			
+				if (bAnyValidAvailability)
+				{
+					AnimContextsWithAvailabilities.Add({ AnimContext, &Iter->Value });
+				}
+			}
 		}
 	}
 
@@ -575,16 +625,18 @@ void UPoseSearchInteractionSubsystem::GenerateSearchContexts(UE::PoseSearch::FIn
 
 	using namespace UE::PoseSearch;
 
+	check(SearchContexts.IsEmpty());
+
 	struct FRoledAnimContextInfo
 	{
-		FRoledAnimContextInfo(const FAnimContextInfo* InAnimContextInfo, const FRole InRole, const FAnimNode_PoseSearchHistoryCollector_Base* InHistoryCollector, const UPoseSearchDatabase* InDatabase, float InMaxDistanceSquared = 0.f)
-			: AnimContextInfo(InAnimContextInfo)
+		FRoledAnimContextInfo(const FAnimContextInfo& InAnimContextInfo, const FRole InRole, const FAnimNode_PoseSearchHistoryCollector_Base& InHistoryCollector, const UPoseSearchDatabase& InDatabase, float InMaxDistanceSquared)
+			: AnimContextInfo(&InAnimContextInfo)
 			, Role(InRole)
-			, HistoryCollector(InHistoryCollector)
-			, Database(InDatabase)
+			, HistoryCollector(&InHistoryCollector)
+			, Database(&InDatabase)
 			, MaxDistanceSquared(InMaxDistanceSquared)
 		{
-			check(InAnimContextInfo && InHistoryCollector && InDatabase && MaxDistanceSquared > UE_SMALL_NUMBER);
+			check(MaxDistanceSquared > UE_SMALL_NUMBER);
 		}
 
 		bool operator==(const FRoledAnimContextInfo& Other) const = default;
@@ -595,7 +647,36 @@ void UPoseSearchInteractionSubsystem::GenerateSearchContexts(UE::PoseSearch::FIn
 		const UPoseSearchDatabase* Database;
 		float MaxDistanceSquared = 0.f;
 	};
-	typedef TArray<FRoledAnimContextInfo, TInlineAllocator<PreallocatedRolesNum, TMemStackAllocator<>>> FRoledAnimContextInfos;
+	struct FRoledAnimContextInfos : TArray<FRoledAnimContextInfo, TInlineAllocator<PreallocatedRolesNum, TMemStackAllocator<>>>
+	{
+		void AddRoledAnimContextInfos(const FAnimContextInfo& AnimContextInfo, const TArray<FName>& RolesFilter, const FAnimNode_PoseSearchHistoryCollector_Base& HistoryCollector, const UPoseSearchDatabase& Database, float MaxDistanceSquared)
+		{
+			const UPoseSearchSchema* Schema = Database.Schema;
+			check(Schema);
+			if (RolesFilter.IsEmpty())
+			{
+				// adding ALL the possible roles from the database:
+				for (const FPoseSearchRoledSkeleton& RoledSkeleton : Schema->GetRoledSkeletons())
+				{
+					AddUnique(FRoledAnimContextInfo(AnimContextInfo, RoledSkeleton.Role, HistoryCollector, Database, MaxDistanceSquared));
+				}
+			}
+			else
+			{
+				for (const FRole& Role : RolesFilter)
+				{
+					if (Schema->GetRoledSkeleton(Role))
+					{
+						AddUnique(FRoledAnimContextInfo(AnimContextInfo, Role, HistoryCollector, Database, MaxDistanceSquared));
+					}
+					else
+					{
+						UE_LOG(LogPoseSearch, Warning, TEXT("UPoseSearchInteractionSubsystem::GenerateSearchContexts unsupported Role %s for Database %s"), *Role.ToString(), *Database.GetName());
+					}
+				}
+			}
+		}
+	};
 
 	// visits the FAnimContextInfos recursively to identify groups of nearby AnimContextInfo(s), relying on FAnimContextInfo::NearbyAnimContextInfos information.
 	// it calls OnNewAnimAnimContextInfoFound on every new FAnimContextInfo found/visited, and OnDoneGroupingAnimContexts once reaches the end of the current group AnimContext(s).
@@ -646,14 +727,16 @@ void UPoseSearchInteractionSubsystem::GenerateSearchContexts(UE::PoseSearch::FIn
 
 	// caching AnimContext(s) locations, max broad phase radiuses (squared) and collect relations of possible interactions between AnimContext(s)
 	// (stored in FAnimContextInfo::NearbyAnimContextInfos::Index) as fast broad phase evaluation refined later on during FInteractionSearchContexts generation
+	// and generating a mapping between availabilities Tag(s) to availabilities published databases
 	FAnimContextInfos AnimContextInfos;
-	GenerateAnimContextInfos(AnimContextInfos);
+	FTagToDatabases TagToDatabases;
+	GenerateAnimContextInfosAndTagToDatabases(AnimContextInfos, TagToDatabases);
 
 	TMap<const UPoseSearchDatabase*, FRoledAnimContextInfos, TInlineSetAllocator<PreallocatedSearchesNum, TMemStackSetAllocator<>>> DatabaseToRoledAnimContextInfos;
 	// visiting ALL the AnimContexts in AnimContextInfos and relying on the cached information to refine potential interactions
 	FAnimContextInfoVisitor AnimContextInfoVisitor(AnimContextInfos,
 		// OnNewAnimContextFound: called when the FAnimContextInfoVisitor finds a new AnimContext that can be grouped in the current group of possibly interacting AnimContext(s)
-		[&DatabaseToRoledAnimContextInfos](const FAnimContextInfo& AnimContextInfo)
+		[&TagToDatabases, &DatabaseToRoledAnimContextInfos](const FAnimContextInfo& AnimContextInfo)
 		{
 			// analyzing all the Availability(s) associated with this AnimContext and eventually generate the associated FRoledAnimContextInfos,
 			// inserted in a per database sorted data structure (DatabaseToRoledAnimContextInfos)
@@ -663,51 +746,46 @@ void UPoseSearchInteractionSubsystem::GenerateSearchContexts(UE::PoseSearch::FIn
 				if (Availability.BroadPhaseRadius <= UE_SMALL_NUMBER)
 				{
 					UE_LOG(LogPoseSearch, Log, TEXT("UPoseSearchInteractionSubsystem::GenerateSearchContexts too small Availability.BroadPhaseRadius. Character will not interact with anything within such small radius!"));
-					continue;
 				}
-
-				if (!Availability.Database)
+				else if (const FAnimNode_PoseSearchHistoryCollector_Base* HistoryCollector = Availability.GetHistoryCollector(AnimContextInfo.AnimContext))
 				{
-					UE_LOG(LogPoseSearch, Log, TEXT("UPoseSearchInteractionSubsystem::GenerateSearchContexts null Availability.Database"));
-					continue;
-				}
-
-				if (!Availability.Database->Schema)
-				{
-					UE_LOG(LogPoseSearch, Error, TEXT("UPoseSearchInteractionSubsystem::GenerateSearchContexts null Schema for Database %s"), *Availability.Database->GetName());
-					continue;
-				}
-
-				const FAnimNode_PoseSearchHistoryCollector_Base* HistoryCollector = Availability.GetHistoryCollector(AnimContextInfo.AnimContext);
-				if (!HistoryCollector)
-				{
-					UE_LOG(LogPoseSearch, Error, TEXT("UPoseSearchInteractionSubsystem::GenerateSearchContexts couldn't find PoseHistory %s for AnimContext %s"), *Availability.GetPoseHistoryName(), *AnimContextInfo.AnimContext->GetName());
-					continue;
-				}
-
-				FRoledAnimContextInfos& RoledAnimContextInfos = DatabaseToRoledAnimContextInfos.FindOrAdd(Availability.Database);
-				const float MaxDistanceSquared = Availability.BroadPhaseRadius * Availability.BroadPhaseRadius;
-				if (Availability.RolesFilter.IsEmpty())
-				{
-					// adding ALL the possible roles from the database:
-					for (const FPoseSearchRoledSkeleton& RoledSkeleton : Availability.Database->Schema->GetRoledSkeletons())
+					if (const UPoseSearchDatabase* Database = Availability.Database.Get())
 					{
-						RoledAnimContextInfos.AddUnique(FRoledAnimContextInfo(&AnimContextInfo, RoledSkeleton.Role, HistoryCollector, Availability.Database, MaxDistanceSquared));
+						check(Database->Schema);
+						FRoledAnimContextInfos& RoledAnimContextInfos = DatabaseToRoledAnimContextInfos.FindOrAdd(Database);
+						const float MaxDistanceSquared = Availability.BroadPhaseRadius * Availability.BroadPhaseRadius;
+						RoledAnimContextInfos.AddRoledAnimContextInfos(AnimContextInfo, Availability.RolesFilter, *HistoryCollector, *Database, MaxDistanceSquared);
+					}
+					else if (Availability.IsTagValid())
+					{
+						// since Database is null, but this availability has a valid Tag, we're looking for valid databases by Availability.Tag
+						if (const FDatabasesPerTag* DatabasesPerTag = TagToDatabases.Find(Availability.Tag))
+						{
+							check(!DatabasesPerTag->IsEmpty());
+							const float MaxDistanceSquared = Availability.BroadPhaseRadius * Availability.BroadPhaseRadius;
+							for (const UPoseSearchDatabase* DatabaseFromTag : *DatabasesPerTag)
+							{
+								check(DatabaseFromTag && DatabaseFromTag->Schema);
+								FRoledAnimContextInfos& RoledAnimContextInfos = DatabaseToRoledAnimContextInfos.FindOrAdd(DatabaseFromTag);
+								RoledAnimContextInfos.AddRoledAnimContextInfos(AnimContextInfo, Availability.RolesFilter, *HistoryCollector, *DatabaseFromTag, MaxDistanceSquared);
+							}
+						}
+						else
+						{
+							//@todo: should we add a verbose LOG here? not sure since it'd be very spammy...
+							
+							// this is a valid condition we shouldn't log: for example when the "main character" is loaded and publishing availabilities with a valid tag and null database,
+							// looking for other NPC / seconday characters to interact with, but they are not present of didn't publish any availability
+						}
+					}
+					else
+					{
+						UE_LOG(LogPoseSearch, Log, TEXT("UPoseSearchInteractionSubsystem::GenerateSearchContexts null Availability.Database (with invalid Availability.Tag)"));
 					}
 				}
 				else
 				{
-					for (const FRole& Role : Availability.RolesFilter)
-					{
-						if (Availability.Database->Schema->GetRoledSkeleton(Role))
-						{
-							RoledAnimContextInfos.AddUnique(FRoledAnimContextInfo(&AnimContextInfo, Role, HistoryCollector, Availability.Database, MaxDistanceSquared));
-						}
-						else
-						{
-							UE_LOG(LogPoseSearch, Warning, TEXT("UPoseSearchInteractionSubsystem::GenerateSearchContexts unsupported Role %s for Database %s"), *Role.ToString(), *Availability.Database->GetName());
-						}
-					}
+					UE_LOG(LogPoseSearch, Error, TEXT("UPoseSearchInteractionSubsystem::GenerateSearchContexts couldn't find PoseHistory %s for AnimContext %s"), *Availability.GetPoseHistoryName(), *AnimContextInfo.AnimContext->GetName());
 				}
 			}
 		},
@@ -736,6 +814,7 @@ void UPoseSearchInteractionSubsystem::GenerateSearchContexts(UE::PoseSearch::FIn
 			for (const TPair<const UPoseSearchDatabase*, FRoledAnimContextInfos>& DatabaseToRoledAnimContextInfosPair : DatabaseToRoledAnimContextInfos)
 			{
 				const UPoseSearchDatabase* Database = DatabaseToRoledAnimContextInfosPair.Key;
+				check(Database->Schema);
 				const TArray<FPoseSearchRoledSkeleton>& RoledSkeletons = Database->Schema->GetRoledSkeletons();
 				const int32 CombinationCardinality = RoledSkeletons.Num();
 				const FRoledAnimContextInfos& RoledAnimContextInfos = DatabaseToRoledAnimContextInfosPair.Value;
@@ -905,8 +984,8 @@ void UPoseSearchInteractionSubsystem::Query_AnyThread(const TArrayView<const FPo
 
 			for (const FPoseSearchInteractionAvailability& Availability : Availabilities)
 			{
-				if (Availability.Database == Result.SelectedDatabase &&
-					(Availability.RolesFilter.IsEmpty() || Availability.RolesFilter.Contains(Result.Role)))
+				const bool bIsDatabaseValidates = (Availability.IsTagValid() && !Availability.Database) || (Availability.Database == Result.SelectedDatabase);
+				if (bIsDatabaseValidates &&	(Availability.RolesFilter.IsEmpty() || Availability.RolesFilter.Contains(Result.Role)))
 				{
 					bResultValidated = true;
 					break;
