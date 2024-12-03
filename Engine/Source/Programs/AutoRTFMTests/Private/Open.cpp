@@ -16,6 +16,17 @@ UE_AUTORTFM_ALWAYS_OPEN static void AssignIntPointer(int* Pointer, int Value)
     *Pointer = Value;
 }
 
+using FnPtr = void (*)(int* Pointer);
+
+UE_AUTORTFM_ALWAYS_OPEN static FnPtr GetFunctionPointer()
+{
+	auto FnPtr = +[](int* Pointer)
+	{
+		*Pointer = 42;
+	};
+	return FnPtr;
+}
+
 }
 
 TEST_CASE("Open")
@@ -113,6 +124,45 @@ TEST_CASE("Open.Atomics")
             AutoRTFM::Open([&] { REQUIRE(bDidRun); });
         }));
     REQUIRE(bDidRun);
+}
+
+TEST_CASE("Open.FunctionPtrFromAlwaysOpenFunction")
+{
+	FnPtr Func = GetFunctionPointer();
+
+	int Value = 0;
+
+	SECTION("Commit")
+	{
+		AutoRTFM::Commit([&]
+		{
+			Func(&Value);
+			REQUIRE(Value == 42);
+		});
+		REQUIRE(Value == 42);
+	}
+
+	SECTION("Abort")
+	{
+		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+		{
+			Func(&Value);
+			REQUIRE(Value == 42);
+			AutoRTFM::AbortTransaction();
+		});
+		REQUIRE(Result == AutoRTFM::ETransactionResult::AbortedByRequest);
+		REQUIRE(Value == 0);
+	}
+
+	SECTION("Open")
+	{
+		AutoRTFM::Open([&]
+		{
+			Func(&Value);
+			REQUIRE(Value == 42);
+		});
+		REQUIRE(Value == 42);
+	}
 }
 
 TEST_CASE("Open.ReturnValue")
