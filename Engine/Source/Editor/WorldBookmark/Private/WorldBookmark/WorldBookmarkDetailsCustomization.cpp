@@ -2,6 +2,7 @@
 
 #include "WorldBookmark/WorldBookmarkDetailsCustomization.h"
 #include "WorldBookmark/WorldBookmark.h"
+#include "WorldBookmark/WorldBookmarkEditorSettings.h"
 
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/IAssetRegistry.h"
@@ -13,6 +14,7 @@
 #include "IDetailChildrenBuilder.h"
 #include "IStructureDetailsView.h"
 #include "PropertyHandle.h"
+#include "ScopedTransaction.h"
 #include "SPrimaryButton.h"
 #include "Widgets/Colors/SColorBlock.h"
 #include "Widgets/Input/SComboBox.h"
@@ -21,15 +23,21 @@
 
 #define LOCTEXT_NAMESPACE "WorldBookmarkDetailsCustomization"
 
+static const FName NAME_NewCategory("New Category...");
+
 FWorldBookmarkDetailsCustomization::FWorldBookmarkDetailsCustomization()
 	: CachedDetailBuilder()
 {
 	GEditor->RegisterForUndo(this);
+
+	OnWorldBookmarkEditorSettingsChangedHandle = UWorldBookmarkEditorSettings::OnSettingsChanged().AddRaw(this, &FWorldBookmarkDetailsCustomization::OnWorldBookmarkSettingsChanged);
 }
 
 FWorldBookmarkDetailsCustomization::~FWorldBookmarkDetailsCustomization()
 {
 	GEditor->UnregisterForUndo(this);
+
+	UWorldBookmarkEditorSettings::OnSettingsChanged().Remove(OnWorldBookmarkEditorSettingsChangedHandle);
 }
 
 TSharedRef<IDetailCustomization> FWorldBookmarkDetailsCustomization::MakeInstance()
@@ -48,13 +56,59 @@ void FWorldBookmarkDetailsCustomization::CustomizeDetails(IDetailLayoutBuilder& 
 		return;
 	}
 
-	UWorldBookmark* WorldBookmark = Cast<UWorldBookmark>(ObjectsBeingCustomized[0].Get());
+	WorldBookmark = Cast<UWorldBookmark>(ObjectsBeingCustomized[0].Get());
 	if (WorldBookmark == nullptr)
 	{
 		return;
 	}
 
-	// Sort categories alphabetically
+	RefreshBookmarkCategoriesList();
+
+	// Customize the FGuid property
+	TSharedRef<IPropertyHandle> GuidPropertyHandle = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UWorldBookmark, CategoryGuid));
+	IDetailPropertyRow* GuidPropertyRow = DetailBuilder.EditDefaultProperty(GuidPropertyHandle);
+	
+	GuidPropertyRow->CustomWidget()
+		.NameContent()
+		[
+			GuidPropertyHandle->CreatePropertyNameWidget() // Use the default name widget
+		]
+		.ValueContent()
+		.MinDesiredWidth(200)
+		[
+			SAssignNew(CategoriesComboBox, SComboBox<TSharedPtr<FWorldBookmarkCategory>>)
+				.OptionsSource(&KnownCategories)
+				.OnGenerateWidget(this, &FWorldBookmarkDetailsCustomization::MakeCategoryComboWidget)
+				.OnSelectionChanged(this, &FWorldBookmarkDetailsCustomization::OnCategoryChanged)
+				[
+					SNew(SHorizontalBox)
+
+						+ SHorizontalBox::Slot()
+						.MaxWidth(20)
+						[
+							SNew(SBox)
+								.Visibility(this, &FWorldBookmarkDetailsCustomization::GetCategoryColorVisibility)
+								.Padding(0, 0, 4, 0)
+								[
+									SNew(SColorBlock)
+										.Color(this, &FWorldBookmarkDetailsCustomization::GetCategoryColor)
+										.CornerRadius(FVector4(4.0f, 4.0f, 4.0f, 4.0f))
+										.Size(FVector2D(20, 16))
+								]
+						]
+
+						+ SHorizontalBox::Slot()
+						.VAlign(VAlign_Center)
+						.AutoWidth()
+						[
+							SNew(STextBlock)
+								.Text(this, &FWorldBookmarkDetailsCustomization::GetCategoryText)
+								.Font(IDetailLayoutBuilder::GetDetailFont())
+						]
+				]
+		];
+
+	// Sort state categories alphabetically
 	TArray<UEditorState*> SortedEditorStateObjects = WorldBookmark->EditorState.GetStates();
 	SortedEditorStateObjects.Sort([](UEditorState& A, UEditorState& B)
 	{
@@ -68,11 +122,41 @@ void FWorldBookmarkDetailsCustomization::CustomizeDetails(IDetailLayoutBuilder& 
 	}
 }
 
+void FWorldBookmarkDetailsCustomization::OnWorldBookmarkSettingsChanged(UObject* InSettingsObj, FPropertyChangedEvent& InEvent)
+{
+	RefreshCustomDetail();
+}
+
 void FWorldBookmarkDetailsCustomization::RefreshCustomDetail()
 {
 	if (CachedDetailBuilder)
 	{
+		RefreshBookmarkCategoriesList();
+
 		CachedDetailBuilder->ForceRefreshDetails();
+	}
+}
+
+void FWorldBookmarkDetailsCustomization::RefreshBookmarkCategoriesList()
+{
+	KnownCategories.Reset();
+
+	// Add "None"
+	KnownCategories.Emplace(MakeShared<FWorldBookmarkCategory>(FWorldBookmarkCategory{ NAME_None, FColor::Black }));
+	
+	// Add categories found in the project's settings
+	for (const FWorldBookmarkCategory& Category : UWorldBookmarkEditorSettings::GetCategories())
+	{
+		KnownCategories.Emplace(MakeShared<FWorldBookmarkCategory>(Category));
+	}
+
+	// Add "New Category..."
+	KnownCategories.Emplace(MakeShared<FWorldBookmarkCategory>(FWorldBookmarkCategory{ NAME_NewCategory, FColor::Black }));
+
+	// Refresh the combo box
+	if (CategoriesComboBox)
+	{
+		CategoriesComboBox->RefreshOptions();
 	}
 }
 
@@ -88,153 +172,22 @@ void FWorldBookmarkDetailsCustomization::PostRedo(bool bSuccess)
 	RefreshCustomDetail();
 }
 
-TSharedRef<IPropertyTypeCustomization> FWorldBookmarkCategoryCustomization::MakeInstance()
+FLinearColor FWorldBookmarkDetailsCustomization::GetCategoryColor() const
 {
-	return MakeShareable(new FWorldBookmarkCategoryCustomization);
+	return WorldBookmark->GetBookmarkCategory().Color;
 }
 
-
-const FName FWorldBookmarkCategoryCustomization::NAME_NewCategory("New Category...");
-
-FWorldBookmarkCategoryCustomization::FWorldBookmarkCategoryCustomization()
-{	
-	IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
-	TArray<FAssetData> AssetsData;
-	const bool bSearchSubClasses = true;
-	AssetRegistry.GetAssetsByClass(UWorldBookmark::StaticClass()->GetClassPathName(), AssetsData, bSearchSubClasses);
-		
-	// Add default "categories" to the list of items that will be shown in the Category combo box
-	AddCategory(FWorldBookmarkCategory{ NAME_None, FColor::Black });
-	AddCategory(FWorldBookmarkCategory{ NAME_NewCategory, FColor::Black });
-
-	for (const FAssetData& AssetData : AssetsData)
-	{
-		FWorldBookmarkCategory Category = UWorldBookmark::GetCategoryFromAssetData(AssetData);
-		AddCategory(Category);
-	}
-
-	SortCategories();
-}
-
-void FWorldBookmarkCategoryCustomization::AddCategory(const FWorldBookmarkCategory& InCategory)
+EVisibility FWorldBookmarkDetailsCustomization::GetCategoryColorVisibility() const
 {
-	bool bFoundExistingCategory = KnownCategories.ContainsByPredicate([&InCategory](const TSharedPtr<FWorldBookmarkCategory>& ExistingCategory)
-	{
-		return ExistingCategory->Name == InCategory.Name;
-	});
-
-	if (!bFoundExistingCategory)
-	{
-		KnownCategories.Emplace(MakeShared<FWorldBookmarkCategory>(InCategory));
-	}
+	return WorldBookmark->GetBookmarkCategory().Name.IsNone() ? EVisibility::Collapsed : EVisibility::Visible;
 }
 
-void FWorldBookmarkCategoryCustomization::SortCategories()
+FText FWorldBookmarkDetailsCustomization::GetCategoryText() const
 {
-	KnownCategories.Sort([](const TSharedPtr<FWorldBookmarkCategory>& LHS, const TSharedPtr<FWorldBookmarkCategory>& RHS)
-	{
-		if (LHS->Name == NAME_None || RHS->Name == NAME_None)
-		{
-			return LHS->Name == NAME_None;
-		}
-
-		if (LHS->Name == NAME_NewCategory || RHS->Name == NAME_NewCategory)
-		{
-			return LHS->Name == NAME_NewCategory;
-		}
-
-		return LHS->Name.LexicalLess(RHS->Name);
-	});
+	return FText::FromName(WorldBookmark->GetBookmarkCategory().Name);
 }
 
-void FWorldBookmarkCategoryCustomization::CustomizeHeader(TSharedRef<IPropertyHandle> InStructPropertyHandle, FDetailWidgetRow& InHeaderRow, IPropertyTypeCustomizationUtils& InCustomizationUtils)
-{
-	StructPropertyHandle = InStructPropertyHandle.ToSharedPtr();
-
-	TArray<void*> RawData;
-	InStructPropertyHandle->AccessRawData(RawData);
-	FWorldBookmarkCategory* CurrentCategory = reinterpret_cast<FWorldBookmarkCategory*>(RawData[0]);
-
-	TSharedPtr<FWorldBookmarkCategory>* CurrentCategoryPtr = KnownCategories.FindByPredicate([CurrentCategory](const TSharedPtr<FWorldBookmarkCategory>& Item)
-	{
-		return Item->Name == CurrentCategory->Name;
-	});
-
-	// Create the collapsed view with Name and Color
-	InHeaderRow.NameContent()
-		[
-			StructPropertyHandle->CreatePropertyNameWidget()
-		]
-		.ValueContent()
-		.MinDesiredWidth(200.0f)
-		[
-			SNew(SComboBox<TSharedPtr<FWorldBookmarkCategory>>)
-				.OptionsSource(&KnownCategories)
-				.OnGenerateWidget(this, &FWorldBookmarkCategoryCustomization::MakeCategoryComboWidget)
-				.OnSelectionChanged(this, &FWorldBookmarkCategoryCustomization::OnCategoryChanged)
-				.InitiallySelectedItem(CurrentCategoryPtr ? *CurrentCategoryPtr : TSharedPtr<FWorldBookmarkCategory>())
-				[
-					SNew(SHorizontalBox)
-
-					+ SHorizontalBox::Slot()
-					.MaxWidth(20)
-					[
-						SNew(SBox)
-						.Visibility(this, &FWorldBookmarkCategoryCustomization::GetSelectedCategoryColorVisibility)
-						.Padding(0, 0, 4, 0)						
-						[
-							SNew(SColorBlock)
-							.Color(this, &FWorldBookmarkCategoryCustomization::GetSelectedCategoryColor)
-							.CornerRadius(FVector4(4.0f, 4.0f, 4.0f, 4.0f))
-							.Size(FVector2D(20, 16))
-						]
-					]
-
-					+ SHorizontalBox::Slot()
-					.VAlign(VAlign_Center)
-					.AutoWidth()
-					[
-						SNew(STextBlock)
-						.Text(this, &FWorldBookmarkCategoryCustomization::GetSelectedCategoryText)
-					]
-				]
-		];
-}
-
-FLinearColor FWorldBookmarkCategoryCustomization::GetSelectedCategoryColor() const
-{
-	TArray<void*> RawData;
-	StructPropertyHandle->AccessRawData(RawData);
-
-	bool bShouldAssign = true;
-	FWorldBookmarkCategory* WorldBookmarkCategory = reinterpret_cast<FWorldBookmarkCategory*>(RawData[0]);
-	return WorldBookmarkCategory->Color;
-}
-
-EVisibility FWorldBookmarkCategoryCustomization::GetSelectedCategoryColorVisibility() const
-{
-	TArray<void*> RawData;
-	StructPropertyHandle->AccessRawData(RawData);
-
-	bool bShouldAssign = true;
-	FWorldBookmarkCategory* WorldBookmarkCategory = reinterpret_cast<FWorldBookmarkCategory*>(RawData[0]);
-
-	const bool bShowColorBlock = (WorldBookmarkCategory->Name != NAME_None) && (WorldBookmarkCategory->Name != NAME_NewCategory);
-	return bShowColorBlock ? EVisibility::Visible : EVisibility::Collapsed;
-}
-
-FText FWorldBookmarkCategoryCustomization::GetSelectedCategoryText() const
-{
-	TArray<void*> RawData;
-	StructPropertyHandle->AccessRawData(RawData);
-
-	bool bShouldAssign = true;
-	FWorldBookmarkCategory* WorldBookmarkCategory = reinterpret_cast<FWorldBookmarkCategory*>(RawData[0]);
-
-	return FText::FromName(WorldBookmarkCategory->Name);
-}
-
-TSharedRef<SWidget> FWorldBookmarkCategoryCustomization::MakeCategoryComboWidget(TSharedPtr<FWorldBookmarkCategory> InItem)
+TSharedRef<SWidget> FWorldBookmarkDetailsCustomization::MakeCategoryComboWidget(TSharedPtr<FWorldBookmarkCategory> InItem)
 {
 	TSharedRef<SHorizontalBox> ItemWidget = SNew(SHorizontalBox);
 
@@ -242,56 +195,62 @@ TSharedRef<SWidget> FWorldBookmarkCategoryCustomization::MakeCategoryComboWidget
 	if (bShowColorBlock)
 	{
 		ItemWidget->AddSlot()
-		.MaxWidth(16)
-		[
-			SNew(SColorBlock)
-				.Color(InItem->Color)
-				.CornerRadius(FVector4(4.0f, 4.0f, 4.0f, 4.0f))
-		];
+			.MaxWidth(16)
+			[
+				SNew(SColorBlock)
+					.Color(InItem->Color)
+					.CornerRadius(FVector4(4.0f, 4.0f, 4.0f, 4.0f))
+			];
 	}
 
 	ItemWidget->AddSlot()
-	.VAlign(VAlign_Center)
-	.AutoWidth()
-	.Padding(bShowColorBlock ? 4 : 0, 0, 0, 0)
-	[
-		SNew(STextBlock)
-			.Text(FText::FromName(InItem->Name))
-	];
+		.VAlign(VAlign_Center)
+		.AutoWidth()
+		.Padding(bShowColorBlock ? 4 : 0, 0, 0, 0)
+		[
+			SNew(STextBlock)
+				.Text(FText::FromName(InItem->Name))
+				.Font(IDetailLayoutBuilder::GetDetailFont())
+		];
 
 	return ItemWidget;
 }
 
-void FWorldBookmarkCategoryCustomization::OnCategoryChanged(TSharedPtr<FWorldBookmarkCategory> NewSelection, ESelectInfo::Type SelectInfo)
+void FWorldBookmarkDetailsCustomization::OnCategoryChanged(TSharedPtr<FWorldBookmarkCategory> NewSelection, ESelectInfo::Type SelectInfo)
 {
 	if (NewSelection.IsValid())
 	{
-		TArray<void*> RawData;
-		StructPropertyHandle->AccessRawData(RawData);
+		FScopedTransaction Transaction(LOCTEXT("ChangeBookmarkCategory", "Change Bookmark Category"));
 
 		bool bShouldAssign = true;
-		FWorldBookmarkCategory* WorldBookmarkCategory = reinterpret_cast<FWorldBookmarkCategory*>(RawData[0]);
 		FWorldBookmarkCategory CategoryToAssign = *NewSelection;
 
 		if (CategoryToAssign.Name == NAME_NewCategory)
 		{
-			bShouldAssign = CreateNewCategory(CategoryToAssign);
-			if (bShouldAssign)
+			bool bCreatedNewCategory = CreateNewCategory(CategoryToAssign);
+			if (bCreatedNewCategory)
 			{
-				AddCategory(CategoryToAssign);
+				UWorldBookmarkEditorSettings::AddCategory(CategoryToAssign);
 			}
+			bShouldAssign = bCreatedNewCategory;
 		}
 
-		if (bShouldAssign)
+		if (bShouldAssign && WorldBookmark->CategoryGuid != CategoryToAssign.Guid)
+		{			
+			WorldBookmark->Modify();
+			WorldBookmark->CategoryGuid = CategoryToAssign.Guid;
+
+			TSharedRef<IPropertyHandle> GuidPropertyHandle = CachedDetailBuilder->GetProperty(GET_MEMBER_NAME_CHECKED(UWorldBookmark, CategoryGuid));
+			GuidPropertyHandle->NotifyPostChange(EPropertyChangeType::ValueSet);
+		}
+		else
 		{
-			StructPropertyHandle->NotifyPreChange();
-			*WorldBookmarkCategory = CategoryToAssign;
-			StructPropertyHandle->NotifyPostChange(EPropertyChangeType::ValueSet);
+			Transaction.Cancel();
 		}
 	}
 }
 
-bool FWorldBookmarkCategoryCustomization::CreateNewCategory(FWorldBookmarkCategory& OutNewCategory)
+bool FWorldBookmarkDetailsCustomization::CreateNewCategory(FWorldBookmarkCategory& OutNewCategory)
 {
 	FPropertyEditorModule& PropertyEditorModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
 
@@ -307,15 +266,14 @@ bool FWorldBookmarkCategoryCustomization::CreateNewCategory(FWorldBookmarkCatego
 	ViewArgs.bShowObjectLabel = false;
 
 	FWorldBookmarkCategory NewCategoryTemplate;
-	NewCategoryTemplate.Color = FColor::White;
-	TSharedPtr<TStructOnScope<FWorldBookmarkCategory>> Settings;
-	Settings = MakeShared<TStructOnScope<FWorldBookmarkCategory>>();
-	Settings->InitializeAs<FWorldBookmarkCategory>(NewCategoryTemplate);
+	TSharedPtr<TStructOnScope<FWorldBookmarkCategory>> NewCategory;
+	NewCategory = MakeShared<TStructOnScope<FWorldBookmarkCategory>>();
+	NewCategory->InitializeAs<FWorldBookmarkCategory>(NewCategoryTemplate);
 
 	TSharedPtr<IStructureDetailsView> DetailsView = PropertyEditorModule.CreateStructureDetailView(ViewArgs, StructureViewArgs, TSharedPtr<FStructOnScope>());
 
 	// Set provided objects on SDetailsView
-	DetailsView->SetStructureData(Settings);
+	DetailsView->SetStructureData(NewCategory);
 
 	bool bCreatedNewCategory = false;
 
@@ -372,20 +330,83 @@ bool FWorldBookmarkCategoryCustomization::CreateNewCategory(FWorldBookmarkCatego
 	);
 
 	GEditor->EditorAddModalWindow(Window);
-	
+
 	if (bCreatedNewCategory)
 	{
-		OutNewCategory.Name = Settings->Get()->Name;
-		OutNewCategory.Color = Settings->Get()->Color;
+		const bool bValidCategoryName = NewCategory->Get()->Name.ToString().ToLower() != FName(NAME_None).ToString().ToLower() &&
+				                        NewCategory->Get()->Name.ToString().ToLower() != NAME_NewCategory.ToString().ToLower();
+		bCreatedNewCategory = bValidCategoryName;
+		if (bCreatedNewCategory)
+		{
+			OutNewCategory = FWorldBookmarkCategory(NewCategory->Get()->Name, NewCategory->Get()->Color);
+		}		
 	}
-
-	bCreatedNewCategory = OutNewCategory.Name != NAME_None && OutNewCategory.Name.ToString().ToLower() != "none";
+	
 	return bCreatedNewCategory;
 }
 
-void FWorldBookmarkCategoryCustomization::CustomizeChildren(TSharedRef<IPropertyHandle> InStructPropertyHandle, IDetailChildrenBuilder& ChildBuilder, IPropertyTypeCustomizationUtils& CustomizationUtils)
+TSharedRef<IPropertyTypeCustomization> FWorldBookmarkCategoryCustomization::MakeInstance()
 {
-	// Do not allow the row to be expanded (never show the category color & name as individual rows)
+	return MakeShareable(new FWorldBookmarkCategoryCustomization);
+}
+
+void FWorldBookmarkCategoryCustomization::CustomizeHeader(TSharedRef<IPropertyHandle> InStructPropertyHandle, FDetailWidgetRow& InHeaderRow, IPropertyTypeCustomizationUtils& InCustomizationUtils)
+{
+	CachedStructPropertyHandle = InStructPropertyHandle;
+
+	// Create the collapsed view with Name and Color
+	InHeaderRow.NameContent()
+	[
+		InStructPropertyHandle->CreatePropertyNameWidget()
+	]
+	.ValueContent()
+	.MinDesiredWidth(200.0f)
+	[
+		SNew(SHorizontalBox)
+			
+		+ SHorizontalBox::Slot()
+		.VAlign(VAlign_Center)
+		.MaxWidth(20)
+		[
+			SNew(SBox)
+			.Padding(0, 0, 4, 0)						
+			[
+				SNew(SColorBlock)
+				.Color_Lambda([this]() { return GetEditedCategory().Color; })
+				.CornerRadius(FVector4(4.0f, 4.0f, 4.0f, 4.0f))
+				.Size(FVector2D(16, 16))
+			]
+		]
+
+		+ SHorizontalBox::Slot()
+		.VAlign(VAlign_Center)
+		.AutoWidth()
+		[
+			SNew(STextBlock)
+			.Text_Lambda([this]() { return FText::FromName(GetEditedCategory().Name); })
+			.Font(IDetailLayoutBuilder::GetDetailFont())
+		]
+	];
+}
+
+const FWorldBookmarkCategory& FWorldBookmarkCategoryCustomization::GetEditedCategory() const
+{
+	TArray<void*> RawData;
+	CachedStructPropertyHandle->AccessRawData(RawData);
+	FWorldBookmarkCategory* CurrentCategory = reinterpret_cast<FWorldBookmarkCategory*>(RawData[0]);
+	return CurrentCategory ? *CurrentCategory : FWorldBookmarkCategory::None;
+}
+
+// Default behavior, add all children properties
+void FWorldBookmarkCategoryCustomization::CustomizeChildren(TSharedRef<IPropertyHandle> StructPropertyHandle, IDetailChildrenBuilder& ChildBuilder, IPropertyTypeCustomizationUtils& CustomizationUtils)
+{
+	uint32 NumChildren;
+	StructPropertyHandle->GetNumChildren(NumChildren);
+
+	for (uint32 ChildIndex = 0; ChildIndex < NumChildren; ++ChildIndex)
+	{
+		ChildBuilder.AddProperty(StructPropertyHandle->GetChildHandle(ChildIndex).ToSharedRef());
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

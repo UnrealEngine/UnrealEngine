@@ -13,6 +13,7 @@
 #include "ScopedTransaction.h"
 #include "UObject/AssetRegistryTagsContext.h"
 #include "Widgets/Notifications/SNotificationList.h"
+#include "WorldBookmark/WorldBookmarkEditorSettings.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(WorldBookmark)
 
@@ -94,19 +95,6 @@ FSoftObjectPath UWorldBookmark::GetWorldFromAssetData(const FAssetData& InAssetD
 	return WorldPath;
 }
 
-FWorldBookmarkCategory UWorldBookmark::GetCategoryFromAssetData(const FAssetData& InAssetData)
-{
-	FWorldBookmarkCategory Category;
-
-	FString CategoryImportText;
-	if (InAssetData.GetTagValue(GetCategoryAssetTag(), CategoryImportText))
-	{
-		FWorldBookmarkCategory::StaticStruct()->ImportText(*CategoryImportText, &Category, nullptr, PPF_None, GLog, FWorldBookmarkCategory::StaticStruct()->GetName());
-	}
-
-	return Category;
-}
-
 void UWorldBookmark::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 {
 	Super::GetAssetRegistryTags(Context);
@@ -120,13 +108,6 @@ void UWorldBookmark::GetAssetRegistryTags(FAssetRegistryTagsContext Context) con
 			UAssetRegistryHelpers::FixupRedirectedAssetPath(WorldPath);
 
 			Context.AddTag(FAssetRegistryTag(GetWorldNameAssetTag(), WorldPath.ToString(), FAssetRegistryTag::TT_Hidden));
-		}
-
-		if (!Category.Name.IsNone())
-		{
-			FString CategoryExportText;
-			FWorldBookmarkCategory::StaticStruct()->ExportText(CategoryExportText, &Category, nullptr, nullptr, PPF_None, nullptr);
-			Context.AddTag(FAssetRegistryTag(GetCategoryAssetTag(), CategoryExportText, FAssetRegistryTag::TT_Hidden));
 		}
 	}
 }
@@ -311,7 +292,21 @@ void UWorldBookmark::SetUserLastLoadedTimeStampUTC(const FDateTime& InLastLoaded
 
 const FWorldBookmarkCategory& UWorldBookmark::GetBookmarkCategory() const
 {
-	return Category;
+	return UWorldBookmarkEditorSettings::GetCategory(CategoryGuid);
+}
+
+const FWorldBookmarkCategory FWorldBookmarkCategory::None = FWorldBookmarkCategory(NAME_None, FColor::Black);
+
+FWorldBookmarkCategory::FWorldBookmarkCategory()
+	: FWorldBookmarkCategory(TEXT("New Category"), FColor::MakeRandomColor())
+{
+}
+
+FWorldBookmarkCategory::FWorldBookmarkCategory(FName InName, FColor InColor)
+	: Name(InName)
+	, Color(InColor)
+	, Guid(InName == NAME_None ? FGuid() : FGuid::NewGuid())
+{
 }
 
 bool FWorldBookmarkCategory::operator<(const FWorldBookmarkCategory& Other) const

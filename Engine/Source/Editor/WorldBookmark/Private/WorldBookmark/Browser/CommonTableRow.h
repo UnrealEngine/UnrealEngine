@@ -220,7 +220,7 @@ TSharedRef<SWidget> CreateTreeLabelWidget(TSharedRef<TTableRow> TableRow)
 					SNew(SImage)
 					.Image_Lambda([TableRow] { return TableRow->GetIcon(); })
 					.ToolTipText(TableRow->GetTooltipText())
-					.ColorAndOpacity(TableRow->GetIconColor())
+					.ColorAndOpacity_Lambda([TableRow] { return TableRow->GetIconColor(); })
 				]
 			]
 

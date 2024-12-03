@@ -16,13 +16,21 @@ struct FWorldBookmarkCategory
 {
 	GENERATED_BODY()
 
+	static const FWorldBookmarkCategory None;
+
+	FWorldBookmarkCategory();
+	FWorldBookmarkCategory(FName InName, FColor InColor);
+
 	bool operator<(const FWorldBookmarkCategory& Other) const;
 
 	UPROPERTY(EditAnywhere, Category=Category)
 	FName Name;
 
-	UPROPERTY(EditAnywhere, Category=Category, Meta=(HideAlphaChannel))
+	UPROPERTY(EditAnywhere, Category=Category, Meta=(HideAlphaChannel, DontUpdateWhileEditing))
 	FColor Color;
+
+    UPROPERTY()
+	FGuid Guid;
 };
 
 /**
@@ -78,9 +86,6 @@ class UWorldBookmark : public UBookmarkBase
 	/** Get the world associated with a bookmark's asset data. */
 	static FSoftObjectPath GetWorldFromAssetData(const FAssetData& InAssetData);
 
-	/** Get the bookmark category associated with a bookmark's asset data. */
-	static FWorldBookmarkCategory GetCategoryFromAssetData(const FAssetData& InAssetData);
-
 	template <typename TEditorStateType>
 	typename TEnableIf<TIsDerivedFrom<TEditorStateType, UEditorState>::IsDerived, bool>::Type HasEditorState() const
 	{
@@ -110,8 +115,8 @@ private:
 	UPROPERTY()
 	FEditorStateCollection EditorState;
 
-	UPROPERTY(EditAnywhere, Category=Category)
-	FWorldBookmarkCategory Category;
+	UPROPERTY(EditAnywhere, Category=Category, meta=(DisplayName="Category"))
+	FGuid CategoryGuid;
 
 	// BookmarkGuid is our key to fetch the user settings for this bookmark in the Bookmarks.ini config file.
 	// It will remain unique even if redirectors are created for the world or the bookmark itself.
