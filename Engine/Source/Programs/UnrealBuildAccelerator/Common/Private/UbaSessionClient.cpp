@@ -1058,6 +1058,8 @@ namespace uba
 			if (m_directoryTableError)
 				return false;
 
+			EnsureDirectoryTableMemory();
+
 			if (toRead == 0)
 			{
 				// We wrote to lastWriteEnd and now we got an empty message where readPos is the same..

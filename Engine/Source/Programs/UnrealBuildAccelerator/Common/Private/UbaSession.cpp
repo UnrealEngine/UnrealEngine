@@ -332,6 +332,7 @@ namespace uba
 		u32 tableOffset;
 
 		SCOPED_WRITE_LOCK(dirTable.m_memoryLock, memoryLock);
+		EnsureDirectoryTableMemory();
 		u32 writePos = dirTable.m_memorySize;
 		BinaryWriter tableWriter(m_directoryTableMem + dirTable.m_memorySize);
 
@@ -359,7 +360,6 @@ namespace uba
 		u32 filesOffset = writePos + u32(tableWriter.GetPosition());
 		tableWriter.WriteBytes(memoryBlock.data(), written);
 		dirTable.m_memorySize += u32(tableWriter.GetPosition());
-		CheckDirectoryTableOverflow(dirTable);
 		
 		memoryLock.Leave();
 
@@ -857,6 +857,7 @@ namespace uba
 
 
 		SCOPED_WRITE_LOCK(dirTable.m_memoryLock, memoryLock);
+		EnsureDirectoryTableMemory();
 		u8* startPos = m_directoryTableMem + dirTable.m_memorySize;
 		BinaryWriter writer(startPos);
 		writer.Write7BitEncoded(written); // Storage size
@@ -865,7 +866,6 @@ namespace uba
 		writer.WriteBytes(temp, written);
 		dir.tableOffset = dirTable.m_memorySize + tableOffset;
 		dirTable.m_memorySize += u32(writer.GetPosition());
-		CheckDirectoryTableOverflow(dirTable);
 		return true;
 	}
 
@@ -933,6 +933,7 @@ namespace uba
 		#endif
 
 		SCOPED_WRITE_LOCK(dirTable.m_memoryLock, memoryLock);
+		EnsureDirectoryTableMemory();
 		u8* startPos = m_directoryTableMem + dirTable.m_memorySize;
 		BinaryWriter writer(startPos);
 		writer.Write7BitEncoded(written); // Storage size
@@ -940,7 +941,6 @@ namespace uba
 		writer.WriteBytes(temp, written);
 		dir.tableOffset = dirTable.m_memorySize + tableOffset;
 		dirTable.m_memorySize += u32(writer.GetPosition());
-		CheckDirectoryTableOverflow(dirTable);
 		return dirTable.m_memorySize;
 	}
 
@@ -957,13 +957,6 @@ namespace uba
 		else
 			UBA_ASSERT(memcmp(entry.memory.data(), rootsData, rootsDataSize) == 0);
 		return WithVfs(rootsHandle, !entry.locals.empty());
-	}
-
-	void Session::CheckDirectoryTableOverflow(DirectoryTable& dirTable)
-	{
-		if (dirTable.m_memorySize < DirTableMemSize - 1024*1024)
-			return;
-		static bool called = m_logger.Error(TC("Directory table overflow. DirTableMemSize need to be increased (Size: %llu)"), dirTable.m_memorySize);
 	}
 
 	bool Session::CopyImports(Vector<BinaryModule>& out, const tchar* library, tchar* applicationDir, tchar* applicationDirEnd, UnorderedSet<TString>& handledImports, const char* const* loaderPaths)
@@ -1152,7 +1145,7 @@ namespace uba
 		m_fileMappingTableMem = MapViewOfFile(m_logger, m_fileMappingTableHandle, FILE_MAP_WRITE, 0, FileMappingTableMemSize);
 		UBA_ASSERT(m_fileMappingTableMem);
 
-		m_directoryTableHandle = uba::CreateMemoryMappingW(m_logger, PAGE_READWRITE, DirTableMemSize, nullptr, TC("DirMappings"));
+		m_directoryTableHandle = uba::CreateMemoryMappingW(m_logger, PAGE_READWRITE|SEC_RESERVE, DirTableMemSize, nullptr, TC("DirMappings"));
 		UBA_ASSERT(m_directoryTableHandle.IsValid());
 		m_directoryTableMem = MapViewOfFile(m_logger, m_directoryTableHandle, FILE_MAP_WRITE, 0, DirTableMemSize);
 		UBA_ASSERT(m_directoryTableMem);
@@ -2872,6 +2865,24 @@ namespace uba
 		return true;
 	}
 
+	void Session::EnsureDirectoryTableMemory()
+	{
+		auto& dirTable = m_directoryTable;
+		u64 needed = dirTable.m_memorySize + 512*1024;
+		if (needed < m_directoryTableMemCommitted)
+			return;
+
+		if (dirTable.m_memorySize + 1024*1024 > DirTableMemSize)
+		{
+			static bool called = m_logger.Error(TC("Directory table overflow. DirTableMemSize need to be increased (Size: %llu)"), dirTable.m_memorySize);
+		}
+
+		u8* address = m_directoryTableMem + m_directoryTableMemCommitted;
+		u64 toCommit = 1024*1024;
+		if (!MapViewCommit(address, toCommit))
+			m_logger.Error(TC("Failed to commit memory for directory table (Committed: %llu) (%s)"), m_directoryTableMemCommitted, LastErrorToText().data);
+		m_directoryTableMemCommitted += toCommit;
+	}
 
 	void Session::GetSystemInfo(StringBufferBase& out)
 	{

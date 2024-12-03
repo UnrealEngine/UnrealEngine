@@ -130,7 +130,6 @@ namespace uba
 
 		bool RegisterCreateFileForWrite(StringKey fileNameKey, const StringView& fileName, bool registerRealFile, u64 fileSize = 0, u64 lastWriteTime = 0, bool invalidateStorage = true);
 		u32 RegisterDeleteFile(StringKey fileNameKey, const StringView& fileName);
-		void CheckDirectoryTableOverflow(DirectoryTable& dirTable);
 
 		virtual bool PrepareProcess(ProcessStartInfoHolder& startInfo, bool isChild, StringBufferBase& outRealApplication, const tchar*& outRealWorkingDir);
 		virtual void* GetProcessEnvironmentVariables();
@@ -170,6 +169,7 @@ namespace uba
 		void WriteDirectoryEntriesRecursive(const StringKey& dirKey, StringView dirPath, u32& outTableOffset);
 		bool CopyImports(Vector<BinaryModule>& out, const tchar* library, tchar* applicationDir, tchar* applicationDirEnd, UnorderedSet<TString>& handledImports, const char* const* loaderPaths);
 		bool CreateProcessJobObject();
+		void EnsureDirectoryTableMemory();
 		void GetSystemInfo(StringBufferBase& out);
 		bool GetMemoryInfo(u64& outAvailable, u64& outTotal);
 		void WriteSummary(BinaryWriter& writer, const Function<void(Logger& logger)>& summaryFunc);
@@ -224,6 +224,7 @@ namespace uba
 
 		FileMappingHandle m_directoryTableHandle;
 		u8* m_directoryTableMem;
+		u64 m_directoryTableMemCommitted = 0;
 		DirectoryTable m_directoryTable;
 	
 		FileMappingHandle m_fileMappingTableHandle;
