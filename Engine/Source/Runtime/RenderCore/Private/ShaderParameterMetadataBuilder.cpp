@@ -171,6 +171,93 @@ void FShaderParametersMetadataBuilder::AddRDGBufferUAV(
 	NextMemberOffset += SHADER_PARAMETER_POINTER_ALIGNMENT;
 }
 
+void FShaderParametersMetadataBuilder::AddTexture(
+	const TCHAR* Name,
+	const TCHAR* ShaderType,
+	EShaderPrecisionModifier::Type Precision)
+{
+	NextMemberOffset = Align(NextMemberOffset, SHADER_PARAMETER_POINTER_ALIGNMENT);
+
+	Members.Emplace(
+		Name,
+		ShaderType,
+		__LINE__,
+		NextMemberOffset,
+		UBMT_TEXTURE,
+		Precision,
+		TShaderResourceParameterTypeInfo<FRHITexture*>::NumRows,
+		TShaderResourceParameterTypeInfo<FRHITexture*>::NumColumns,
+		TShaderResourceParameterTypeInfo<FRHITexture*>::NumElements,
+		TShaderResourceParameterTypeInfo<FRHITexture*>::GetStructMetadata()
+	);
+
+	NextMemberOffset += SHADER_PARAMETER_POINTER_ALIGNMENT;
+}
+
+void FShaderParametersMetadataBuilder::AddRDGTexture(
+	const TCHAR* Name,
+	const TCHAR* ShaderType,
+	EShaderPrecisionModifier::Type Precision /* = EShaderPrecisionModifier::Float */
+)
+{
+	NextMemberOffset = Align(NextMemberOffset, SHADER_PARAMETER_POINTER_ALIGNMENT);
+
+	Members.Emplace(
+		Name,
+		ShaderType,
+		__LINE__,
+		NextMemberOffset,
+		UBMT_RDG_TEXTURE,
+		Precision,
+		TShaderResourceParameterTypeInfo<FRDGTexture*>::NumRows,
+		TShaderResourceParameterTypeInfo<FRDGTexture*>::NumColumns,
+		TShaderResourceParameterTypeInfo<FRDGTexture*>::NumElements,
+		TShaderResourceParameterTypeInfo<FRDGTexture*>::GetStructMetadata()
+	);
+
+	NextMemberOffset += SHADER_PARAMETER_POINTER_ALIGNMENT;
+}
+
+void FShaderParametersMetadataBuilder::AddSampler(const TCHAR* Name, const TCHAR* ShaderType, EShaderPrecisionModifier::Type Precision)
+{
+	NextMemberOffset = Align(NextMemberOffset, SHADER_PARAMETER_POINTER_ALIGNMENT);
+
+	Members.Emplace(
+		Name,
+		ShaderType,
+		__LINE__,
+		NextMemberOffset,
+		UBMT_SAMPLER,
+		Precision,
+		TShaderResourceParameterTypeInfo<FRHISamplerState*>::NumRows,
+		TShaderResourceParameterTypeInfo<FRHISamplerState*>::NumColumns,
+		TShaderResourceParameterTypeInfo<FRHISamplerState*>::NumElements,
+		TShaderResourceParameterTypeInfo<FRHISamplerState*>::GetStructMetadata()
+	);
+
+	NextMemberOffset += SHADER_PARAMETER_POINTER_ALIGNMENT;
+}
+
+void FShaderParametersMetadataBuilder::AddRenderTargetBindingSlots(const TCHAR* Name, const TCHAR* ShaderType, EShaderPrecisionModifier::Type Precision)
+{
+	NextMemberOffset = Align(NextMemberOffset, FRenderTargetBindingSlots::FTypeInfo::Alignment);
+
+	Members.Emplace(
+		Name,
+		ShaderType,
+		__LINE__,
+		NextMemberOffset,
+		UBMT_RENDER_TARGET_BINDING_SLOTS,
+		Precision,
+		FRenderTargetBindingSlots::FTypeInfo::NumRows,
+		FRenderTargetBindingSlots::FTypeInfo::NumColumns,
+		FRenderTargetBindingSlots::FTypeInfo::NumElements,
+		FRenderTargetBindingSlots::FTypeInfo::GetStructMetadata()
+	);
+
+	NextMemberOffset += sizeof(FRenderTargetBindingSlots::FTypeInfo::TAlignedType);
+}
+
 FShaderParametersMetadata* FShaderParametersMetadataBuilder::Build(
 	FShaderParametersMetadata::EUseCase UseCase,
 	const TCHAR* ShaderParameterName
