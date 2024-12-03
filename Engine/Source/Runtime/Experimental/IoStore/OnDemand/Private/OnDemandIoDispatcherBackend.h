@@ -13,6 +13,7 @@ namespace UE::IoStore
 {
 
 class FOnDemandIoStore;
+class IAnalyticsRecording;
 struct FOnDemandStreamingCacheUsage;
 
 struct FDistributedEndpointUrl
@@ -82,6 +83,7 @@ public:
 	virtual bool IsEnabled() const = 0;
 	virtual void AbandonCache() = 0;
 	virtual void ReportAnalytics(TArray<FAnalyticsEventAttribute>& OutAnalyticsArray) const = 0;
+	virtual TUniquePtr<IAnalyticsRecording> StartAnalyticsRecording() const = 0;
 	virtual FOnDemandStreamingCacheUsage GetCacheUsage() const = 0;
 };
 

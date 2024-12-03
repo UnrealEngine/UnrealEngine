@@ -476,6 +476,20 @@ private:
 	std::atomic<bool> bCanceled{ false };
 };
 
+/** Interface  for recording analytics over a given time period */
+class IAnalyticsRecording
+{
+public:
+	IAnalyticsRecording() = default;
+	virtual ~IAnalyticsRecording() = default;
+
+	/** Writes the current value of the analytics to the output array */
+	virtual void Report(TArray<FAnalyticsEventAttribute>& OutAnalyticsArray) const = 0;
+	
+	/** Calling this will stop recording. Any calls to ::Report after this point will return the same data */
+	virtual void StopRecording() = 0;
+};
+
 class FIoStoreOnDemandModule
 	: public IModuleInterface
 {
@@ -498,7 +512,17 @@ public:
 	UE_API bool IsEnabled() const;
 	UE_API void AbandonCache();
 
+	/**
+	 * Reports the statistics for the current OnDemandBackend. It will record any events that have occurred from the last time that this was called.
+	 * This is a legacy method, prefer using StartAnalyticsRecording instead.
+	 */
 	UE_API void ReportAnalytics(TArray<FAnalyticsEventAttribute>& OutAnalyticsArray) const;
+	
+	/** 
+	 * Create a new analytics interface for the current OnDemandBackend, can be used to record statistics for a set period of time.
+	 * This can return a nullptr if the analytics system is not enabled.
+	 */
+	UE_API TUniquePtr<IAnalyticsRecording> StartAnalyticsRecording() const;
 
 	UE_API void Mount(FOnDemandMountArgs&& Args, FOnDemandMountCompleted&& OnCompleted);
 	UE_API FIoStatus Unmount(FStringView MountId);

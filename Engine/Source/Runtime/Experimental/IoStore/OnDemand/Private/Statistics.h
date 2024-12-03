@@ -20,6 +20,9 @@ LLM_DECLARE_TAG(Ias);
 namespace UE::IoStore
 {
 
+class IAnalyticsRecording;
+struct FAvailableEndPoints;
+
 #if IAS_WITH_STATISTICS
 #	define IAS_STATISTICS_IMPL(...) ;
 #else
@@ -38,6 +41,8 @@ public:
 	void ReportGeneralAnalytics(TArray<FAnalyticsEventAttribute>& OutAnalyticsArray) const IAS_STATISTICS_IMPL()
 	/** Report analytics for the current endpoint */
 	void ReportEndPointAnalytics(TArray<FAnalyticsEventAttribute>& OutAnalyticsArray) const IAS_STATISTICS_IMPL()
+
+	TUniquePtr<IAnalyticsRecording> StartAnalyticsRecording(const FAvailableEndPoints& AvailableEndPoints) const IAS_STATISTICS_IMPL(TUniquePtr<IAnalyticsRecording>())
 
 	void OnIoRequestEnqueue() IAS_STATISTICS_IMPL()
 	void OnIoRequestComplete(uint64 Size, uint64 DurationMs) IAS_STATISTICS_IMPL()

@@ -1335,6 +1335,18 @@ void FIoStoreOnDemandModule::ReportAnalytics(TArray<FAnalyticsEventAttribute>& O
 	}
 }
 
+TUniquePtr<IAnalyticsRecording> FIoStoreOnDemandModule::StartAnalyticsRecording() const
+{
+	if (HttpIoDispatcherBackend.IsValid())
+	{
+		return HttpIoDispatcherBackend->StartAnalyticsRecording();
+	}
+	else
+	{
+		return TUniquePtr<IAnalyticsRecording>();
+	}
+}
+
 void FIoStoreOnDemandModule::Mount(FOnDemandMountArgs&& Args, FOnDemandMountCompleted&& OnCompleted)
 {
 	if (IoStore.IsValid() == false)

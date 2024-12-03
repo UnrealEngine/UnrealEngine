@@ -4,12 +4,14 @@
 
 #include "Algo/MaxElement.h"
 #include "AnalyticsEventAttribute.h"
+#include "AvailableEndPoints.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformTime.h"
 #include "IO/IoStoreOnDemand.h"
 #include "Internationalization/Internationalization.h"
 #include "Math/UnrealMathUtility.h"
 #include "Misc/CoreDelegates.h"
+#include "Templates/Requires.h"
 
 LLM_DEFINE_TAG(Ias);
 
@@ -197,7 +199,7 @@ public:
 		}
 		else
 		{
-			IntTotals.Add(FString(Name), 0);
+			IntTotals.Add(FString(Name), Value);
 			return Value;
 		}
 	}
@@ -297,21 +299,46 @@ FIncrementalVariance	GHttpAvgDuration; // Duration of the http requests, in mill
 
 static const uint64 DurationBuckets[] = { 30, 150, 400, 1000 }; // Time boundaries (in ms) for each bucket
 
-int32 FindDurationBucket(uint64 DurationMs)
+// P1907R1 is not yet implemented in some of our compilers so FTrackedValue will not work on subobjects
+// so we need each bucket to be it's own variable rather than an array.
+uint32 GHttpDurationBucket0 = 0;
+uint32 GHttpDurationBucket1 = 0;
+uint32 GHttpDurationBucket2 = 0;
+uint32 GHttpDurationBucket3 = 0;
+uint32 GHttpDurationBucket4 = 0;
+
+uint32* GHttpDurationBuckets[] =
+{
+	&GHttpDurationBucket0,
+	&GHttpDurationBucket1,
+	&GHttpDurationBucket2,
+	&GHttpDurationBucket3,
+	&GHttpDurationBucket4
+};
+
+void IncrementDurationBucket(uint64 DurationMs)
 {
 	const uint32 NumBoundries = UE_ARRAY_COUNT(DurationBuckets);
 	for (int32 Index = 0; Index < NumBoundries; ++Index)
 	{
 		if (DurationMs <= DurationBuckets[Index])
 		{
-			return Index;
+			(*GHttpDurationBuckets[Index])++;
+			return;
 		}
 	}
 
-	return NumBoundries;
+	(*GHttpDurationBuckets[NumBoundries])++;
 }
 
-uint32 GHttpDurationBuckets[UE_ARRAY_COUNT(DurationBuckets) +1] = { 0 };
+void ResetDurationBuckets()
+{
+	const uint32 NumBuckets = UE_ARRAY_COUNT(DurationBuckets) + 1;
+	for (int32 Index = 0; Index < NumBuckets; ++Index)
+	{
+		(*GHttpDurationBuckets[Index]) = 0;
+	}
+}
 
 ////////////////////////////////////////////////////////////////////////////////
 // CSV STATS
@@ -517,16 +544,16 @@ void FOnDemandIoBackendStats::ReportEndPointAnalytics(TArray<FAnalyticsEventAttr
 
 			,TRACK_DELTA("IasDecodeErrors", GIoDecodeErrorCount.Get())
 
-			,TEXT("IasHttpDuration0"), GHttpDurationBuckets[0]
-			,TEXT("IasHttpDuration1"), GHttpDurationBuckets[1]
-			,TEXT("IasHttpDuration2"), GHttpDurationBuckets[2]
-			,TEXT("IasHttpDuration3"), GHttpDurationBuckets[3]
-			,TEXT("IasHttpDuration4"), GHttpDurationBuckets[4]
+			,TEXT("IasHttpDuration0"), GHttpDurationBucket0
+			,TEXT("IasHttpDuration1"), GHttpDurationBucket1
+			,TEXT("IasHttpDuration2"), GHttpDurationBucket2
+			,TEXT("IasHttpDuration3"), GHttpDurationBucket3
+			,TEXT("IasHttpDuration4"), GHttpDurationBucket4
 		);
 
 		// These values we can just reset as they are only being used with analytics
 		GHttpAvgDuration.Reset();
-		FMemory::Memzero(GHttpDurationBuckets);
+		ResetDurationBuckets();
 	}
 
 	if (GIasReportCacheAnalyticsEnabled)
@@ -554,6 +581,212 @@ void FOnDemandIoBackendStats::ReportEndPointAnalytics(TArray<FAnalyticsEventAttr
 	}
 
 #undef TRACK_DELTA
+}
+
+
+class FAnalyticsRecording : public IAnalyticsRecording
+{
+public:
+	FAnalyticsRecording() = delete;
+	FAnalyticsRecording(const FAvailableEndPoints& InAvailableEndPoints, FBackendStatus& InBackendStatus)
+		: AvailableEndPoints(InAvailableEndPoints)
+		, BackendStatus(InBackendStatus)
+	{
+
+	}
+
+	virtual ~FAnalyticsRecording() = default;
+
+private:
+
+	void StopRecording() override
+	{
+		if (!bRecording)
+		{
+			return;
+		}
+	
+		Http.ErrorCount.Stop();
+		Http.RetryCount.Stop();
+		Http.GetCount.Stop();
+		Http.DownloadedBytes.Stop();
+
+		Http.DurationBuckets0.Stop();
+		Http.DurationBuckets1.Stop();
+		Http.DurationBuckets2.Stop();
+		Http.DurationBuckets3.Stop();
+		Http.DurationBuckets4.Stop();
+
+		Io.DecodeErrors.Stop();
+
+		Cache.ErrorCount.Stop();
+		Cache.GetCount.Stop();
+		Cache.PutCount.Stop();
+
+		Cache.WrittenBytes.Stop();
+		Cache.ReadBytes.Stop();
+		Cache.RejectBytes.Stop();
+
+		bRecording = false;
+	}
+
+	void Report(TArray<FAnalyticsEventAttribute>& OutAnalyticsArray) const override
+	{
+		FString CdnUrl = AvailableEndPoints.GetCurrent();
+
+		// Strip the prefix from the url as some analytics systems may have trouble dealing with it
+		if (!CdnUrl.RemoveFromStart(TEXT("http://")))
+		{
+			CdnUrl.RemoveFromStart(TEXT("https://"));
+		}
+
+		AppendAnalyticsEventAttributeArray(OutAnalyticsArray
+			, TEXT("IasCdnUrl"), MoveTemp(CdnUrl)
+			, TEXT("IasHttpHasEverConnected"), GHttpConnectCount.Get() > 0 // Report if the system has ever actually managed to make a connection
+		);
+
+		if (GIasReportHttpAnalyticsEnabled)
+		{
+			AppendAnalyticsEventAttributeArray(OutAnalyticsArray
+				, TEXT("IasHttpErrorCount"), Http.ErrorCount.GetValue()
+				, TEXT("IasHttpRetryCount"), Http.RetryCount.GetValue()
+				, TEXT("IasHttpGetCount"), Http.GetCount.GetValue()
+				, TEXT("IasHttpDownloadedBytes"), Http.DownloadedBytes.GetValue()
+				, TEXT("IasHttpDurationMeanAvg"), GHttpAvgDuration.GetMean()		// TODO: Reconsider
+				, TEXT("IasHttpDurationStdDev"), GHttpAvgDuration.GetDeviation()	// TODO: Reconsider
+
+				, TEXT("IasHttpDuration0"), Http.DurationBuckets0.GetValue()
+				, TEXT("IasHttpDuration1"), Http.DurationBuckets1.GetValue()
+				, TEXT("IasHttpDuration2"), Http.DurationBuckets2.GetValue()
+				, TEXT("IasHttpDuration3"), Http.DurationBuckets3.GetValue()
+				, TEXT("IasHttpDuration4"), Http.DurationBuckets4.GetValue()
+			);
+		}
+
+		AppendAnalyticsEventAttributeArray(OutAnalyticsArray
+			, TEXT("IasDecodeErrors"), GIoDecodeErrorCount.Get()
+		);
+
+		if (GIasReportCacheAnalyticsEnabled)
+		{
+			const float CacheUsagePercent = GCacheMaxBytes > 0 ? 100.f * (float(GCacheCachedBytes.Get()) / float(GCacheMaxBytes)) : 0.f;
+
+			AppendAnalyticsEventAttributeArray(OutAnalyticsArray
+
+				, TEXT("IasCacheEnabled"), this->BackendStatus.IsCacheEnabled()
+				, TEXT("IasCacheMaxBytes"), GCacheMaxBytes
+				, TEXT("IasCacheCachedBytes"), GCacheCachedBytes.Get()
+				, TEXT("IasCacheUsagePercent"), CacheUsagePercent
+
+				, TEXT("IasCacheErrorCount"), Cache.ErrorCount.GetValue()
+				, TEXT("IasCacheGetCount"), Cache.GetCount.GetValue()
+				, TEXT("IasCachePutCount"), Cache.PutCount.GetValue()
+
+				, TEXT("IasCacheWriteBytes"), Cache.WrittenBytes.GetValue()
+				, TEXT("IasCacheReadBytes"), Cache.ReadBytes.GetValue()
+				, TEXT("IasCacheRejectBytes"), Cache.RejectBytes.GetValue()
+			);
+		}
+	}
+
+private:
+
+	/** This wrapper class allows us to treat raw integer types and FCounter types  as the same thing */
+	//template<typename CounterType, CounterType& Counter, int32 INDEX = -1>
+	template<typename CounterType, const CounterType& Counter, int32 INDEX = -1>
+	struct FTrackedValue
+	{
+		FTrackedValue()
+		{
+			Value = GetCurrentValue();
+		}
+
+		void Stop()
+		{
+			Value = GetCurrentValue() - Value;
+			bRecording = false;
+		}
+
+		int64 GetValue() const
+		{
+			if (bRecording)
+			{
+				return GetCurrentValue() - Value;
+			}
+			else
+			{
+				return Value;
+			}
+		}
+
+	private:
+
+		template <
+			typename U = CounterType
+			UE_REQUIRES(!std::is_integral_v<U>)
+		>
+		int64 GetCurrentValue() const
+		{
+			return Counter.Get();
+		}
+
+		template <
+			typename U = CounterType
+			UE_REQUIRES(std::is_integral_v<U>)
+		>
+		int64 GetCurrentValue() const
+		{
+			return Counter;
+		}
+
+		int64 Value;
+		bool bRecording = true;
+	};
+
+	/** Http Stats */
+	struct FHttpStats
+	{
+		FTrackedValue<FCounterInt, GHttpErrorCount>			ErrorCount;
+		FTrackedValue<FCounterInt, GHttpRetryCount>			RetryCount;
+		FTrackedValue<FCounterInt, GHttpGetCount>			GetCount;
+		FTrackedValue<FCounterInt, GHttpDownloadedBytes>	DownloadedBytes;
+
+		FTrackedValue<uint32, GHttpDurationBucket0>			DurationBuckets0;
+		FTrackedValue<uint32, GHttpDurationBucket1>			DurationBuckets1;
+		FTrackedValue<uint32, GHttpDurationBucket2>			DurationBuckets2;
+		FTrackedValue<uint32, GHttpDurationBucket3>			DurationBuckets3;
+		FTrackedValue<uint32, GHttpDurationBucket4>			DurationBuckets4;
+	} Http;
+
+	/** Io Stats */
+	struct FIoStats
+	{
+		FTrackedValue<FCounterAtomicInt, GIoDecodeErrorCount> DecodeErrors;
+	} Io;
+
+	/** Cache Stats */
+	struct FCacheStats
+	{
+		FTrackedValue<FCounterAtomicInt, GCacheErrorCount>		ErrorCount;
+		FTrackedValue<FCounterAtomicInt, GCacheGetCount>		GetCount;
+		FTrackedValue<FCounterAtomicInt, GCachePutCount>		PutCount;
+
+		FTrackedValue<FCounterAtomicInt, GCacheWrittenBytes>	WrittenBytes;
+		FTrackedValue<FCounterAtomicInt, GCacheReadBytes>		ReadBytes;
+		FTrackedValue<FCounterAtomicInt, GCacheRejectBytes>		RejectBytes;
+	} Cache;
+
+	const FAvailableEndPoints& AvailableEndPoints;
+	const FBackendStatus& BackendStatus;
+
+	bool bRecording = true;
+};
+
+TUniquePtr<IAnalyticsRecording> FOnDemandIoBackendStats::StartAnalyticsRecording(const FAvailableEndPoints& AvailableEndPoints) const
+{
+	TUniquePtr<FAnalyticsRecording> Recording = MakeUnique<FAnalyticsRecording>(AvailableEndPoints, BackendStatus);
+
+	return Recording;
 }
 
 void FOnDemandIoBackendStats::OnIoRequestEnqueue()
@@ -691,7 +924,7 @@ void FOnDemandIoBackendStats::OnHttpGet(uint64 SizeBytes, uint64 DurationMs)
 
 	GHttpAvgDuration.Increment(static_cast<double>(DurationMs));
 
-	GHttpDurationBuckets[FindDurationBucket(DurationMs)]++;
+	IncrementDurationBucket(DurationMs);
 }
 
 void FOnDemandIoBackendStats::OnHttpCancel()

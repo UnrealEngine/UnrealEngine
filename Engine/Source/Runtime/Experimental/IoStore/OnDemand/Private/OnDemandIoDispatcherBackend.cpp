@@ -3,6 +3,7 @@
 #include "OnDemandIoDispatcherBackend.h"
 
 #include "AnalyticsEventAttribute.h"
+#include "AvailableEndPoints.h"
 #include "Containers/BitArray.h"
 #include "Containers/StringView.h"
 #include "DistributionEndpoints.h"
@@ -715,15 +716,6 @@ class FOnDemandIoBackend final
 	using FIoRequestQueue = TThreadSafeIntrusiveQueue<FIoRequestImpl>;
 	using FChunkRequestQueue = TThreadSafeIntrusiveQueue<FChunkRequest>;
 
-	struct FAvailableEps
-	{
-		bool HasCurrent() const { return Current != INDEX_NONE; }
-		const FString& GetCurrent() const { return Urls[Current]; }
-
-		int32 Current = INDEX_NONE;
-		TArray<FString> Urls;
-	};
-
 	struct FBackendData
 	{
 		static void Attach(FIoRequestImpl* Request, const FIoHash& ChunkKey)
@@ -904,7 +896,10 @@ public:
 	virtual void SetEnabled(bool bEnabled) override;
 	virtual bool IsEnabled() const override;
 	virtual void AbandonCache() override;
+	
 	virtual void ReportAnalytics(TArray<FAnalyticsEventAttribute>& OutAnalyticsArray) const override;
+	virtual TUniquePtr<IAnalyticsRecording> StartAnalyticsRecording() const override;
+	
 	virtual FOnDemandStreamingCacheUsage GetCacheUsage() const override;
 
 	// Runnable
@@ -937,7 +932,7 @@ private:
 	TArray<FChunkRequest*> PendingCacheGets;
 	FBackendStatus BackendStatus; 
 	FOnDemandIoBackendStats Stats;
-	FAvailableEps AvailableEps;
+	FAvailableEndPoints AvailableEps;
 	FDistributedEndpointUrl DistributionUrl;
 	FEventRef DistributedEndpointEvent;
 
@@ -1494,6 +1489,16 @@ void FOnDemandIoBackend::ReportAnalytics(TArray<FAnalyticsEventAttribute>& OutAn
 
 		Stats.ReportEndPointAnalytics(OutAnalyticsArray);
 	}
+}
+
+TUniquePtr<IAnalyticsRecording> FOnDemandIoBackend::StartAnalyticsRecording() const
+{
+	if (GIasReportAnalyticsEnabled)
+	{
+		return Stats.StartAnalyticsRecording(AvailableEps);
+	}
+
+	return TUniquePtr<IAnalyticsRecording>();
 }
 
 FOnDemandStreamingCacheUsage FOnDemandIoBackend::GetCacheUsage() const
