@@ -42,7 +42,7 @@ float3 GetWorldPositionFromPixelPos(uint2 PixelPos)
 	const float2 ScreenPosition = SvPositionToScreenPosition(float4(PixelPos, 0.5f, 1)).xy;
 	const float DeviceZ = SampleDeviceZFromSceneTextures(BufferUV);
 	const float SceneDepth = ConvertFromDeviceZ(DeviceZ);
-	const float3 WorldPosition = mul(float4(ScreenPosition * SceneDepth, SceneDepth, 1), PrimaryView.ScreenToTranslatedWorld).xyz;
+	const float3 WorldPosition = mul(float4(GetScreenPositionForProjectionType(ScreenPosition, SceneDepth), SceneDepth, 1), PrimaryView.ScreenToTranslatedWorld).xyz;
 	return WorldPosition;
 }
 
@@ -51,7 +51,7 @@ void MaterialPrintInfoCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 {
 	const uint2 PixelPos = (float2(GetCursorPosition()) * View.ViewResolutionFraction);
 	const float3 WorldPosition = GetWorldPositionFromPixelPos(PixelPos);
-	const float3 V = -normalize(WorldPosition - PrimaryView.TranslatedWorldCameraOrigin);
+	const float3 V = -GetCameraVectorFromTranslatedWorldPosition(WorldPosition);
 
 	FShaderPrintContext Context = InitShaderPrintContext(true, uint2(50, 50));
 
@@ -133,7 +133,7 @@ void VisualizeMaterialPS(
 	float DeviceZ = SampleDeviceZFromSceneTextures(BufferUV);
 	float SceneDepth = ConvertFromDeviceZ(DeviceZ);
 	const float3 WorldPosition = mul(float4(ScreenMaterialPosition * SceneDepth, SceneDepth, 1), PrimaryView.ScreenToTranslatedWorld).xyz;
-	const float3 V = -normalize(WorldPosition - PrimaryView.TranslatedWorldCameraOrigin);
+	const float3 V = -GetCameraVectorFromTranslatedWorldPosition(WorldPosition);
 
 	FSubstrateAddressing SubstrateAddressing = GetSubstratePixelDataByteOffset(PixelPosDynRes, uint2(View.BufferSizeAndInvSize.xy), Substrate.MaxBytesPerPixel);
 	const uint FootPrint_Start = SubstrateAddressing.ReadBytes;

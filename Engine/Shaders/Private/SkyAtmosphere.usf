@@ -162,14 +162,6 @@ float4 GetScreenTranslatedWorldPos(float4 SVPos, float DeviceZ)
 	return float4(SvPositionToTranslatedWorld(float4(SVPos.xy, DeviceZ, 1.0)), 1.0);
 }
 
-float3 GetScreenWorldDir(in float4 SVPos)
-{
-	float2 ScreenPosition = SvPositionToScreenPosition(SVPos).xy;
-	const float Depth = 1000000.0f;
-	float4 TranslatedWorldPos = mul(float4(GetScreenPositionForProjectionType(ScreenPosition, Depth), Depth, 1), View.ScreenToTranslatedWorld);
-	return GetCameraVectorFromTranslatedWorldPosition(TranslatedWorldPos.xyz);
-}
-
 // This is the world position of the camera. It is also force to be at the top of the virutal planet surface. 
 // This is to always see the sky even when the camera is buried into the virtual planet.
 float3 GetCameraTranslatedWorldPos()

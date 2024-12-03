@@ -167,14 +167,6 @@ bool Slabs(float3 P0, float3 P1, float3 RayOrigin, float3 InvRaydir, out float O
 	return MaxTMin <= MinTMax;
 }
 
-float3 GetScreenWorldDir(in float4 SVPos)
-{
-	float2 ScreenPosition = SvPositionToScreenPosition(SVPos).xy;
-	const float Depth = 1000000.0f;
-	float4 WorldPos = mul(float4(ScreenPosition * Depth, Depth, 1), View.ScreenToTranslatedWorld);
-	return normalize(WorldPos.xyz - View.TranslatedWorldCameraOrigin);
-}
-
 float GetEta12()
 {
 	const float AirIOR = 1.0f;

@@ -1096,24 +1096,50 @@ static FSubstrateTileParameter InternalSetTileParameters(FRDGBuilder* GraphBuild
 	return Out;
 }
 
-FSubstrateTilePassVS::FParameters SetTileParameters(
-	const FViewInfo& View,
-	const ESubstrateTileType TileType,
-	EPrimitiveType& PrimitiveType)
+static FSubstrateTilePassVS::FParameters SetTileParametersCommon(FRDGBuilder* GraphBuilder,
+		const FViewInfo& View, 
+		const ESubstrateTileType TileType, 
+		EPrimitiveType& PrimitiveType)
 {
-	FSubstrateTileParameter Temp = InternalSetTileParameters(nullptr, View, TileType);
+	FSubstrateTileParameter Temp = InternalSetTileParameters(GraphBuilder, View, TileType);
 	PrimitiveType = GRHISupportsRectTopology ? PT_RectList : PT_TriangleList;
 
 	FSubstrateTilePassVS::FParameters Out;
 	Out.OutputViewMinRect = FVector2f(View.CachedViewUniformShaderParameters->ViewRectMin.X, View.CachedViewUniformShaderParameters->ViewRectMin.Y);
 	Out.OutputViewSizeAndInvSize = View.CachedViewUniformShaderParameters->ViewSizeAndInvSize;
 	Out.OutputBufferSizeAndInvSize = View.CachedViewUniformShaderParameters->BufferSizeAndInvSize;
-	Out.ViewScreenToTranslatedWorld = View.CachedViewUniformShaderParameters->ScreenToTranslatedWorld;
+
+	if (View.IsPerspectiveProjection())
+	{
+		Out.ViewScreenToTranslatedWorld = View.CachedViewUniformShaderParameters->ScreenToTranslatedWorld;
+	}
+	else
+	{
+		/**
+		* This forces the calculation for orthographic cameras to use the hard coded screen depth == 1 to resolve the view 
+		* without having to introduce a new shader parameter.
+		* For now this is fine but this should be changed to use ScreenVectorFromScreenRect, matching other passes, once the whole view buffer 
+		* is being passed to shader params. Note: will not be compatible with reverse Z if the hard coded behaviour is altered.
+		*/
+		FMatrix44f OrthoMatrix(EForceInit::ForceInitToZero);
+		OrthoMatrix.SetAxis(2, View.CachedViewUniformShaderParameters->ViewForward);
+		Out.ViewScreenToTranslatedWorld = OrthoMatrix;
+	}
+
 	Out.TileListBuffer = Temp.TileListBuffer;
 	Out.TileListBufferOffset = Temp.TileListBufferOffset;
 	Out.TileEncoding = Temp.TileEncoding;
 	Out.TileIndirectBuffer = Temp.TileIndirectBuffer;
 	return Out;
+}
+
+
+FSubstrateTilePassVS::FParameters SetTileParameters(
+	const FViewInfo& View,
+	const ESubstrateTileType TileType,
+	EPrimitiveType& PrimitiveType)
+{
+	return SetTileParametersCommon(nullptr, View, TileType, PrimitiveType);
 }
 
 FSubstrateTilePassVS::FParameters SetTileParameters(
@@ -1122,19 +1148,7 @@ FSubstrateTilePassVS::FParameters SetTileParameters(
 	const ESubstrateTileType TileType,
 	EPrimitiveType& PrimitiveType)
 {
-	FSubstrateTileParameter Temp = InternalSetTileParameters(&GraphBuilder, View, TileType);
-	PrimitiveType = GRHISupportsRectTopology ? PT_RectList : PT_TriangleList;
-
-	FSubstrateTilePassVS::FParameters Out;
-	Out.OutputViewMinRect = FVector2f(View.CachedViewUniformShaderParameters->ViewRectMin.X, View.CachedViewUniformShaderParameters->ViewRectMin.Y);
-	Out.OutputViewSizeAndInvSize = View.CachedViewUniformShaderParameters->ViewSizeAndInvSize;
-	Out.OutputBufferSizeAndInvSize = View.CachedViewUniformShaderParameters->BufferSizeAndInvSize;
-	Out.ViewScreenToTranslatedWorld = View.CachedViewUniformShaderParameters->ScreenToTranslatedWorld;
-	Out.TileListBuffer = Temp.TileListBuffer;
-	Out.TileListBufferOffset = Temp.TileListBufferOffset;
-	Out.TileEncoding = Temp.TileEncoding;
-	Out.TileIndirectBuffer = Temp.TileIndirectBuffer;
-	return Out;
+	return SetTileParametersCommon(&GraphBuilder, View, TileType, PrimitiveType);
 }
 
 FSubstrateTileParameter SetTileParameters(FRDGBuilder& GraphBuilder, const FViewInfo& View, const ESubstrateTileType TileType)
