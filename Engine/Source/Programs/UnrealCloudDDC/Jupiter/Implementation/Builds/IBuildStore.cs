@@ -23,14 +23,16 @@ public interface IBuildStore
 
 public class BuildMetadata
 {
-	public BuildMetadata(CbObjectId buildId, CbObject metadata)
+	public BuildMetadata(CbObjectId buildId, CbObject metadata, bool isFinalized)
 	{
 		BuildId = buildId;
 		Metadata = metadata;
+		IsFinalized = isFinalized;
 	}
 
 	public CbObjectId BuildId { get; set; }
 	public CbObject Metadata { get; set; } = null!;
+	public bool IsFinalized { get; set; }
 }
 
 public class BuildRecord

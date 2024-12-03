@@ -316,6 +316,11 @@ namespace Jupiter.Controllers
 			bool partialResult = false;
 			await foreach (BuildMetadata build in _buildStore.ListBuildsAsync(ns, bucket))
 			{
+				if (!build.IsFinalized)
+				{
+					// we ignore non-finalized builds
+					continue;
+				}
 				count++;
 				if (count < searchRequest.Options.Skip)
 				{

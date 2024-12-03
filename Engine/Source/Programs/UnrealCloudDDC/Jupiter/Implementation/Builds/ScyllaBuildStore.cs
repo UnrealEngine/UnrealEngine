@@ -183,7 +183,7 @@ public class ScyllaBuildEntry
 	public bool IsFinalized { get; set; }
 	public BuildMetadata ToBuildMetadata()
 	{
-		return new BuildMetadata(new CbObjectId(BuildId), new CbObject(BuildObject));
+		return new BuildMetadata(new CbObjectId(BuildId), new CbObject(BuildObject), IsFinalized);
 	}
 }
 

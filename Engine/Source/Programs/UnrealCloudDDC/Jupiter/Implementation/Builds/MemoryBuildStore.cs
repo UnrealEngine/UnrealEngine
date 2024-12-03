@@ -67,7 +67,7 @@ public class MemoryBuildStore : IBuildStore
 				continue;
 			}
 
-			yield return new BuildMetadata(build.BuildId, build.BuildObject);
+			yield return new BuildMetadata(build.BuildId, build.BuildObject, build.IsFinalized);
 		}
 	}
 
