@@ -363,7 +363,7 @@ void FSceneRenderProcessor::Execute()
 				}
 
 				// The final graph builder is responsible for flushing resources.
-				if (!RenderNode.GetNext())
+				if (&Renderer == Renderers.Last())
 				{
 					GraphBuilder.SetFlushResourcesRHI();
 				}
