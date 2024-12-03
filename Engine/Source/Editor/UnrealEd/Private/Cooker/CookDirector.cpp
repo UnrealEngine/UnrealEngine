@@ -788,7 +788,11 @@ void FCookDirector::DisplayRemainingPackages() const
 FString FCookDirector::GetDisplayName(const FWorkerId& WorkerId, int32 PreferredWidth) const
 {
 	FString Result;
-	if (WorkerId.IsLocal())
+	if (WorkerId.IsInvalid())
+	{
+		Result = TEXTVIEW("None");
+	}
+	else if (WorkerId.IsLocal())
 	{
 		Result = TEXTVIEW("Local");
 	}
