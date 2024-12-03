@@ -2809,6 +2809,230 @@ TSharedRef<FGameFeaturePluginPredownloadHandle> UGameFeaturesSubsystem::Predownl
 	return Context;
 }
 
+FGameFeaturePluginStreamedAssetsRef::FGameFeaturePluginStreamedAssetsRef(FStringView DebugName)
+	: ContentHandle(UE::IoStore::FOnDemandContentHandle::Create(DebugName))
+{
+}
+
+FString FGameFeaturePluginStreamedAssetsRef::GetDebugName() const
+{
+	return LexToString(ContentHandle);
+}
+
+void FGameFeaturePluginStreamedAssetsRef::Release()
+{
+	ContentHandle.Reset();
+}
+
+bool FGameFeaturePluginStreamedAssetsRef::IsValid() const
+{
+	return ContentHandle.IsValid();
+}
+
+struct FGameFeatureAssetStreamContext : public FGameFeaturePluginAssetStreamHandle
+{
+	const FStringView ErrorNamespace = TEXTVIEW("GameFeaturePlugin.AssetStream.");
+	FGameFeaturePluginStreamedAssetsRef AssetRef;
+	TUniqueFunction<void(const UE::GameFeatures::FResult&)> OnComplete;
+	TUniqueFunction<void(float)> OnProgress;
+	UE::GameFeatures::FResult Result = MakeValue();
+	float Progress = 0.0f;
+	bool bIsComplete = false;
+	UE::IoStore::FOnDemandCancellationToken CancellationToken;
+
+	FGameFeatureAssetStreamContext(FGameFeaturePluginStreamedAssetsRef&& InAssetRef)
+		: AssetRef(MoveTemp(InAssetRef))
+	{}
+
+	virtual bool IsComplete() const override
+	{
+		return bIsComplete;
+	}
+
+	virtual const UE::GameFeatures::FResult& GetResult() const override
+	{
+		return Result;
+	}
+
+	virtual float GetProgress() const override
+	{
+		return Progress;
+	}
+
+	virtual void Cancel() override
+	{
+		CancellationToken.Cancel();
+	}
+
+	virtual FGameFeaturePluginStreamedAssetsRef GetAssetsRef() const override
+	{
+		return AssetRef;
+	}
+
+	void SetComplete()
+	{
+		bIsComplete = true;
+		if (OnComplete)
+		{
+			OnComplete(Result);
+		}
+	}
+
+	void SetComplete(UE::GameFeatures::FResult&& InResult)
+	{
+		Result = MoveTemp(InResult);
+		bIsComplete = true;
+		if (OnComplete)
+		{
+			OnComplete(Result);
+		}
+	}
+
+	void SetCompleteCanceled()
+	{
+		Result = MakeError(FString::Printf(TEXT("%.*s%s"),
+			ErrorNamespace.Len(), ErrorNamespace.GetData(),
+			TEXT("Canceled")));
+		bIsComplete = true;
+		if (OnComplete)
+		{
+			OnComplete(Result);
+		}
+	}
+
+	void Start(TArrayView<FName> AssetPackageNames)
+	{
+		if (CancellationToken.IsCanceled())
+		{
+			SetCompleteCanceled();
+			return;
+		}
+
+		UGameFeaturesSubsystem& GFPSubSys = UGameFeaturesSubsystem::Get();
+
+		TSet<FStringView> MountPoints;
+
+		// Find mount points
+		FNameBuilder PackageNameBuilder;
+		for (FName PackageName : AssetPackageNames)
+		{
+			PackageName.ToString(PackageNameBuilder);
+			const FStringView MountPoint = FPathViews::GetMountPointNameFromPath(PackageNameBuilder);
+			MountPoints.Add(MountPoint);
+		}
+
+		// Verify that the we can stream from these GFPs
+		for (FStringView MountPoint : MountPoints)
+		{
+			FString PluginURL;
+			if (!GFPSubSys.GetPluginURLByName(MountPoint, PluginURL))
+			{
+				UE_LOGFMT(LogGameFeatures, Error, "{MountPoint} is unknown", ("MountPoint", MountPoint));
+				UE::GameFeatures::FResult ErrorResult = MakeError(FString::Printf(TEXT("%.*s%s"),
+					ErrorNamespace.Len(), ErrorNamespace.GetData(), TEXT("Unknown_Mount_Point")));
+				SetComplete(MoveTemp(ErrorResult));
+				return;
+			}
+
+			const UGameFeaturePluginStateMachine* Machine = GFPSubSys.FindGameFeaturePluginStateMachine(PluginURL);
+			if (!Machine)
+			{
+				UE_LOGFMT(LogGameFeatures, Error, "Could not find a GFP with mount point {MountPoint}", ("MountPoint", MountPoint));
+				UE::GameFeatures::FResult ErrorResult = MakeError(FString::Printf(TEXT("%.*s%s"),
+					ErrorNamespace.Len(), ErrorNamespace.GetData(), TEXT("Unknown_GFP_Mount_Point")));
+				SetComplete(MoveTemp(ErrorResult));
+				return;
+			}
+
+			// Check installed and not moving to a state less than installed
+			if (Machine->GetCurrentState() >= EGameFeaturePluginState::Installed &&
+				Machine->GetDestination() > EGameFeaturePluginState::StatusKnown)
+			{
+				UE_LOGFMT(LogGameFeatures, Error, "Invalid GFP state for {MountPoint}", ("MountPoint", MountPoint));
+				UE::GameFeatures::FResult ErrorResult = MakeError(FString::Printf(TEXT("%.*s%s"),
+					ErrorNamespace.Len(), ErrorNamespace.GetData(), TEXT("GFP_Not_Ready")));
+				SetComplete(MoveTemp(ErrorResult));
+				return;
+			}
+		}
+
+		// Install the packages
+		UE::IoStore::FIoStoreOnDemandModule* IoStoreOnDemandModule = FModuleManager::Get().GetModulePtr<UE::IoStore::FIoStoreOnDemandModule>(TEXT("IoStoreOnDemand"));
+		if (!IoStoreOnDemandModule)
+		{
+			UE::GameFeatures::FResult ErrorResult = MakeError(FString::Printf(TEXT("%.*s%s"),
+				ErrorNamespace.Len(), ErrorNamespace.GetData(), TEXT("IoStoreOnDemand.ModuleNotFound")));
+			SetComplete(MoveTemp(ErrorResult));
+			return;
+		}
+
+		if (!AssetRef.IsValid())
+		{
+			UE::GameFeatures::FResult ErrorResult = MakeError(FString::Printf(TEXT("%.*s%s"),
+				ErrorNamespace.Len(), ErrorNamespace.GetData(), TEXT("Invalid_AssetRef")));
+			SetComplete(MoveTemp(ErrorResult));
+			return;
+		}
+
+		UE::IoStore::FOnDemandInstallArgs InstallArgs;
+		InstallArgs.Options |= UE::IoStore::EOnDemandInstallOptions::CallbackOnGameThread;
+		InstallArgs.ContentHandle = AssetRef.ContentHandle;
+
+		InstallArgs.PackageIds.Reserve(AssetPackageNames.Num());
+		Algo::Transform(AssetPackageNames, InstallArgs.PackageIds, &FPackageId::FromName);
+
+		IoStoreOnDemandModule->Install(MoveTemp(InstallArgs),
+			[Context = SharedThis(this)](const UE::IoStore::FOnDemandInstallResult& OnDemandInstallResult)
+			{
+				Context->OnInstallComplete(OnDemandInstallResult);
+			},
+			[Context = SharedThis(this)](const UE::IoStore::FOnDemandInstallProgress& InProgress)
+			{
+				Context->OnInstallProgress(InProgress);
+			},
+			&CancellationToken);
+	}
+
+	void OnInstallComplete(const UE::IoStore::FOnDemandInstallResult& OnDemandInstallResult)
+	{
+		if (!OnDemandInstallResult.Status.IsOk())
+		{
+			const FString StatusString = OnDemandInstallResult.Status.ToString();
+			FString ErrorCode = GetIoErrorText(OnDemandInstallResult.Status.GetErrorCode());
+			ErrorCode.ReplaceCharInline(TEXT(' '), TEXT('_'), ESearchCase::CaseSensitive);
+
+			UE::GameFeatures::FResult ErrorResult(MakeError(
+				FString::Printf(TEXT("%.*s%s.%s"),
+					ErrorNamespace.Len(), ErrorNamespace.GetData(), TEXT("IoStoreOnDemand.OnComplete"), *ErrorCode)),
+				FText::AsCultureInvariant(StatusString));
+			SetComplete(MoveTemp(ErrorResult));
+			return;
+		}
+
+		SetComplete();
+	}
+
+	void OnInstallProgress(const UE::IoStore::FOnDemandInstallProgress& InProgress)
+	{
+		Progress = InProgress.GetRelativeProgress();
+		if (OnProgress)
+		{
+			OnProgress(Progress);
+		}
+	}
+};
+
+TSharedRef<FGameFeaturePluginAssetStreamHandle> UGameFeaturesSubsystem::DownloadStreamedAssets(FGameFeaturePluginStreamedAssetsRef AssetRef, TArrayView<FName> AssetPackageNames,
+	TUniqueFunction<void(const UE::GameFeatures::FResult&)> OnComplete /*= nullptr*/, TUniqueFunction<void(float)> OnProgress /*= nullptr*/)
+{
+	TSharedRef<FGameFeatureAssetStreamContext> Context = MakeShared<FGameFeatureAssetStreamContext>(MoveTemp(AssetRef));
+	Context->OnComplete = MoveTemp(OnComplete);
+	Context->OnProgress = MoveTemp(OnProgress);
+	Context->Start(AssetPackageNames);
+
+	return Context;
+}
+
 UGameFeaturePluginStateMachine* UGameFeaturesSubsystem::FindGameFeaturePluginStateMachine(const FString& PluginURL) const
 {
 	FGameFeaturePluginIdentifier FindPluginIdentifier(PluginURL);

@@ -5,6 +5,7 @@
 #include "Containers/Union.h"
 #include "Engine/Engine.h"
 #include "GameFeatureTypesFwd.h"
+#include "IO/IoStoreOnDemand.h"
 
 #include "GameFeaturesSubsystem.generated.h"
 
@@ -260,13 +261,40 @@ struct FBuiltInGameFeaturePluginBehaviorOptions
 	bool bLogErrorOnForcedDependencyCreation = false;
 };
 
-struct FGameFeaturePluginPredownloadHandle : public TSharedFromThis<FGameFeaturePluginPredownloadHandle>
+struct FGameFeaturePluginAsyncHandle : public TSharedFromThis<FGameFeaturePluginAsyncHandle>
 {
-	virtual ~FGameFeaturePluginPredownloadHandle() {}
+	virtual ~FGameFeaturePluginAsyncHandle() {}
 	virtual bool IsComplete() const = 0;
 	virtual const UE::GameFeatures::FResult& GetResult() const = 0;
 	virtual float GetProgress() const = 0;
 	virtual void Cancel() = 0;
+};
+
+/** Handle to track a GFP predownload */
+struct FGameFeaturePluginPredownloadHandle : public FGameFeaturePluginAsyncHandle
+{
+};
+
+/** Referencer to hold individual asset downloads in local cache */
+struct FGameFeaturePluginStreamedAssetsRef
+{
+	explicit FGameFeaturePluginStreamedAssetsRef(FStringView DebugName);
+
+	FString GetDebugName() const;
+
+	void Release();
+	bool IsValid() const;
+	operator bool() const { return IsValid(); }
+
+private:
+	UE::IoStore::FOnDemandContentHandle ContentHandle;
+	friend struct FGameFeatureAssetStreamContext;
+};
+
+/** Handle to track downloads of individual assets */
+struct FGameFeaturePluginAssetStreamHandle : public FGameFeaturePluginAsyncHandle
+{
+	virtual FGameFeaturePluginStreamedAssetsRef GetAssetsRef() const = 0;
 };
 
 /** Struct used to transform a GameFeaturePlugin URL into something that can uniquely identify the GameFeaturePlugin
@@ -650,8 +678,17 @@ public:
 	 * Pre-install any required game feature data, which can be useful for larger payloads. 
 	 * This does not instantiate any GFP although it is safe to do so before this finishes. 
 	*/
-	TSharedRef<FGameFeaturePluginPredownloadHandle> PredownloadGameFeaturePlugins(TConstArrayView<FString> PluginURLs, TUniqueFunction<void(const UE::GameFeatures::FResult&)> OnComplete = nullptr, TUniqueFunction<void(float)> OnProgress = nullptr);
+	TSharedRef<FGameFeaturePluginPredownloadHandle> PredownloadGameFeaturePlugins(TConstArrayView<FString> PluginURLs, 
+		TUniqueFunction<void(const UE::GameFeatures::FResult&)> OnComplete = nullptr, TUniqueFunction<void(float)> OnProgress = nullptr);
 	friend struct FGameFeaturePluginPredownloadContext;
+
+	/**
+	 * Download streamed assets from installed GFPs. The assets cannot be loaded unless the plugin is also mounted.
+	 * Assets are gauranteed to be available as long as AssetRef is valid.
+	 */
+	TSharedRef<FGameFeaturePluginAssetStreamHandle> DownloadStreamedAssets(FGameFeaturePluginStreamedAssetsRef AssetRef, TArrayView<FName> AssetPackageNames,
+		TUniqueFunction<void(const UE::GameFeatures::FResult&)> OnComplete = nullptr, TUniqueFunction<void(float)> OnProgress = nullptr);
+	friend struct FGameFeatureAssetStreamContext;
 
 	/** Determine the initial feature state for a built-in plugin */
 	static EBuiltInAutoState DetermineBuiltInInitialFeatureState(TSharedPtr<FJsonObject> Descriptor, const FString& ErrorContext);

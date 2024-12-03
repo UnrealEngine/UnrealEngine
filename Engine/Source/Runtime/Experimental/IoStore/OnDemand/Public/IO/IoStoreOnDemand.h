@@ -354,27 +354,40 @@ struct FOnDemandInstallProgress
 	uint64 CurrentInstallSize = 0;
 
 
-	FORCEINLINE uint64 GetTotalDownloadSize() const
+	uint64 GetTotalDownloadSize() const
 	{
 		return TotalInstallSize;
 	}
 
-	FORCEINLINE uint64 GetAlreadyDownloadedSize() const
+	uint64 GetAlreadyDownloadedSize() const
 	{
 		return CurrentInstallSize;
 	}
 
-	FORCEINLINE float GetProgress() const 
+	float GetRelativeProgress() const 
 	{
-		return float(GetTotalDownloadSize()) / float(GetAlreadyDownloadedSize());
+		const double Progress = (TotalInstallSize > 0) ?
+			FMath::Clamp(double(CurrentInstallSize) / double(TotalInstallSize), 0.0, 1.0) :
+			0;
+
+		return float(Progress);
 	}
 
-	FORCEINLINE uint64 GetCachedSize() const 
+	float GetAbsoluteProgress() const
 	{
-		return TotalContentSize - TotalInstallSize;
+		const double Progress = (TotalContentSize > 0) ?
+			FMath::Clamp(double(GetCachedSize()) / double(TotalContentSize), 0.0, 1.0) :
+			0;
+
+		return float(Progress);
 	}
 
-	FORCEINLINE uint64 GetTotalSize() const
+	uint64 GetCachedSize() const 
+	{
+		return TotalContentSize - TotalInstallSize + CurrentInstallSize;
+	}
+
+	uint64 GetTotalSize() const
 	{
 		return TotalContentSize;
 	}

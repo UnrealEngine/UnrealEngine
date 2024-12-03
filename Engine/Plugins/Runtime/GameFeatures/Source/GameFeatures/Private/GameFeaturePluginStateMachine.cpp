@@ -2784,9 +2784,7 @@ struct FGameFeaturePluginState_AssetDependencyStreaming : public FGameFeaturePlu
 						return;
 					}
 
-					const double RequestProgress = (Progress.TotalInstallSize > 0) ?
-						FMath::Clamp(double(Progress.CurrentInstallSize) / Progress.TotalInstallSize, 0.0, 1.0) :
-						0;
+					const double RequestProgress = Progress.GetRelativeProgress();
 
 					FIoStoreOnDemandProgress* MyProgress = Algo::FindBy(
 						LambdaOnDemandContext->Progress, InstallBundle, &FIoStoreOnDemandProgress::InstallBundle);
