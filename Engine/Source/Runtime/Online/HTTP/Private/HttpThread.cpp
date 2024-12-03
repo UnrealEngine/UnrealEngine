@@ -371,8 +371,11 @@ void FHttpThreadBase::FinishRequestsFromHttpThreadWithCallbacks(TArray<FHttpRequ
 
 			if (Request->GetDelegateThreadPolicy() == EHttpRequestDelegateThreadPolicy::CompleteOnHttpThread)
 			{
+				FHttpManager& HttpManager = FHttpModule::Get().GetHttpManager();
+				HttpManager.MarkCurrentThreadCompletingRequest(true);
 				Request->FinishRequest();
-				FHttpModule::Get().GetHttpManager().BroadcastHttpRequestCompleted(Request->AsShared());
+				HttpManager.BroadcastHttpRequestCompleted(Request->AsShared());
+				HttpManager.MarkCurrentThreadCompletingRequest(false);
 			}
 
 			CompletedThreadedRequests.Enqueue(Request);
