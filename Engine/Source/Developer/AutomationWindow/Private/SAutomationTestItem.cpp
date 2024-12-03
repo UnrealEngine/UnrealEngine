@@ -1076,7 +1076,15 @@ const FSlateBrush* SAutomationTestItem::ItemChildrenStatus_StatusImage(const int
 	if ((TotalComplete > 0) && (CompleteState.TotalEnabled > 0) && TotalComplete == CompleteState.TotalEnabled) {
 		if (TotalComplete == CompleteState.NumEnabledTestsPassed)
 		{
-			ImageToUse = FAutomationWindowStyle::Get().GetBrush("Automation.Success");
+			// If there were ANY warnings in the results
+			if (CompleteState.NumEnabledTestsWarnings > 0 || CompleteState.NumDisabledTestsWarnings > 0)
+			{
+				ImageToUse = FAutomationWindowStyle::Get().GetBrush("Automation.Warning");
+			}
+			else
+			{
+				ImageToUse = FAutomationWindowStyle::Get().GetBrush("Automation.Success");
+			}
 		}
 		else if (CompleteState.NumEnabledTestsFailed)
 		{
