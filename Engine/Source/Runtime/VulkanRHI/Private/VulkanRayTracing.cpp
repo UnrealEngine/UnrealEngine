@@ -26,6 +26,13 @@ static FAutoConsoleVariableRef CVarVulkanRayTracingMaxBatchedCompaction(
 	ECVF_ReadOnly
 );
 
+static int32 GVulkanRayTracingCompactionMinPrimitiveCount = 128;
+static FAutoConsoleVariableRef CVarVulkanRayTracingCompactionMinPrimitiveCount(
+	TEXT("r.Vulkan.RayTracing.Compaction.MinPrimitiveCount"),
+	GVulkanRayTracingCompactionMinPrimitiveCount,
+	TEXT("Sets the minimum primitive count threshold below which geometry skips the compaction. (default = 128)\n")
+);
+
 static int32 GVulkanRayTracingAllowDeferredOperation = 0;
 static FAutoConsoleVariableRef CVarVulkanRayTracingAllowDeferredOperation(
 	TEXT("r.Vulkan.RayTracing.AllowDeferredOperation"),
@@ -185,7 +192,7 @@ static ERayTracingAccelerationStructureFlags GetRayTracingAccelerationStructureB
 		EnumAddFlags(BuildFlags, ERayTracingAccelerationStructureFlags::AllowUpdate);
 	}
 
-	if (!Initializer.bFastBuild && !Initializer.bAllowUpdate && Initializer.bAllowCompaction && GVulkanRayTracingAllowCompaction)
+	if (!Initializer.bFastBuild && !Initializer.bAllowUpdate && Initializer.bAllowCompaction && GVulkanRayTracingAllowCompaction && (uint32(GVulkanRayTracingCompactionMinPrimitiveCount) < Initializer.TotalPrimitiveCount))
 	{
 		EnumAddFlags(BuildFlags, ERayTracingAccelerationStructureFlags::AllowCompaction);
 	}

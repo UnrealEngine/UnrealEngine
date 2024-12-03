@@ -64,6 +64,13 @@ static FAutoConsoleVariableRef CVarD3D12RayTracingMaxBatchedCompaction(
 	ECVF_ReadOnly
 );
 
+static int32 GD3D12RayTracingCompactionMinPrimitiveCount = 128;
+static FAutoConsoleVariableRef CVarD3D12RayTracingCompactionMinPrimitiveCount(
+	TEXT("r.D3D12.RayTracing.Compaction.MinPrimitiveCount"),
+	GD3D12RayTracingCompactionMinPrimitiveCount,
+	TEXT("Sets the minimum primitive count threshold below which geometry skips the compaction. (default = 128)\n")
+);
+
 static int32 GRayTracingSpecializeStateObjects = 0;
 static FAutoConsoleVariableRef CVarRayTracingSpecializeStateObjects(
 	TEXT("r.D3D12.RayTracing.SpecializeStateObjects"),
@@ -3043,7 +3050,7 @@ static ERayTracingAccelerationStructureFlags GetRayTracingAccelerationStructureB
 		EnumAddFlags(BuildFlags, ERayTracingAccelerationStructureFlags::AllowUpdate);
 	}
 
-	if (!Initializer.bFastBuild && !Initializer.bAllowUpdate && Initializer.bAllowCompaction && GD3D12RayTracingAllowCompaction)
+	if (!Initializer.bFastBuild && !Initializer.bAllowUpdate && Initializer.bAllowCompaction && GD3D12RayTracingAllowCompaction && (uint32(GD3D12RayTracingCompactionMinPrimitiveCount) < Initializer.TotalPrimitiveCount))
 	{
 		EnumAddFlags(BuildFlags, ERayTracingAccelerationStructureFlags::AllowCompaction);
 	}
