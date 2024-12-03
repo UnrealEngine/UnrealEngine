@@ -1058,7 +1058,7 @@ namespace uba
 			if (m_directoryTableError)
 				return false;
 
-			EnsureDirectoryTableMemory();
+			EnsureDirectoryTableMemory(readPos + toRead);
 
 			if (toRead == 0)
 			{
