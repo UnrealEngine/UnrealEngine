@@ -13,13 +13,13 @@
 // for the issue of uLangCore not depending on UE core, which is where
 // the AutoRTFM runtime currently resides (#jira SOL-5747)
 #if UE_AUTORTFM
-extern "C" void autortfm_open(void (*work)(void* arg), void* arg);
+extern "C" void autortfm_open(void (*work)(void* arg), void* arg, const void* return_address);
 extern "C" bool autortfm_is_transactional(void);
 extern "C" bool autortfm_is_closed(void);
 extern "C" void autortfm_push_on_abort_handler(const void* key, void (*work)(void* arg), void* arg);
 extern "C" void autortfm_pop_on_abort_handler(const void* key);
 #else
-inline void autortfm_open(void (*work)(void* arg), void* arg) { work(arg); }
+inline void autortfm_open(void (*work)(void* arg), void* arg, const void*) { work(arg); }
 inline bool autortfm_is_transactional(void) { return false; }
 inline bool autortfm_is_closed(void) { return false; }
 inline void autortfm_push_on_abort_handler(const void* key, void (*work)(void* arg), void* arg) { }
@@ -116,7 +116,7 @@ uint32_t ReadFloatingPointStateAutoRTFMSafe()
     uint32_t State = 0;
 
     // #jira SOL-5747 - make this an AutoRTFM::Open instead.
-    autortfm_open([](void* Arg) { *reinterpret_cast<uint32_t*>(Arg) = ReadFloatingPointState(); }, &State);
+    autortfm_open([](void* Arg) { *reinterpret_cast<uint32_t*>(Arg) = ReadFloatingPointState(); }, &State, nullptr);
 
     return State;
 }
@@ -142,7 +142,7 @@ CFloatStateSaveRestore::CFloatStateSaveRestore()
     _SavedState = ReadFloatingPointStateAutoRTFMSafe();
 
     // #jira SOL-5747 - make this an AutoRTFM::Open instead.
-    autortfm_open([](void*) { WriteFloatingPointState(DesiredFloatingPointState); }, nullptr);
+    autortfm_open([](void*) { WriteFloatingPointState(DesiredFloatingPointState); }, nullptr, nullptr);
 
     // #jira SOL-5747 - remove this when AutoRTFM::PushOnAbortHandler is used below.
     if (autortfm_is_closed())
@@ -156,7 +156,7 @@ CFloatStateSaveRestore::CFloatStateSaveRestore()
 CFloatStateSaveRestore::~CFloatStateSaveRestore()
 {
     // #jira SOL-5747 - make this an AutoRTFM::Open instead.
-    autortfm_open([](void* Arg) { WriteFloatingPointState(*reinterpret_cast<uint32_t*>(Arg)); }, &_SavedState);
+    autortfm_open([](void* Arg) { WriteFloatingPointState(*reinterpret_cast<uint32_t*>(Arg)); }, &_SavedState, nullptr);
 
     // #jira SOL-5747 - remove this when AutoRTFM::PopOnAbortHandler is used below.
     if (autortfm_is_closed())

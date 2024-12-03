@@ -155,7 +155,7 @@ TEST_CASE("API.autortfm_open")
     autortfm_open([](void* const Arg)
     {
         *static_cast<int* const>(Arg) = 42;
-    }, &Answer);
+    }, &Answer, nullptr);
 
     REQUIRE(42 == Answer);
 
@@ -165,7 +165,7 @@ TEST_CASE("API.autortfm_open")
         autortfm_open([](void* const Arg)
         {
             *static_cast<int* const>(Arg) *= 2;
-        }, &Answer);
+        }, &Answer, nullptr);
 
         AutoRTFM::AbortTransaction();
     }));

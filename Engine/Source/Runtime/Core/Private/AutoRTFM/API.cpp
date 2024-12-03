@@ -315,18 +315,18 @@ AUTORTFM_CORE_API autortfm_result RTFM_autortfm_transact(void (*UninstrumentedWo
 	return static_cast<autortfm_result>(Context->Transact(InstrumentedWork, Arg));
 }
 
-UE_AUTORTFM_FORCEINLINE autortfm_result TransactThenOpenImpl(void (*UninstrumentedWork)(void*), void* Arg)
+UE_AUTORTFM_FORCEINLINE autortfm_result TransactThenOpenImpl(void (*UninstrumentedWork)(void*), void* Arg, const void* ReturnAddress)
 {
 	return static_cast<autortfm_result>(
 		AutoRTFM::Transact([&]
 		{
-			autortfm_open(UninstrumentedWork, Arg);
+			autortfm_open(UninstrumentedWork, Arg, ReturnAddress);
 		}));
 }
 
-AUTORTFM_CORE_API autortfm_result RTFM_autortfm_transact_then_open(void (*UninstrumentedWork)(void*), void (*InstrumentedWork)(void*), void* Arg)
+AUTORTFM_CORE_API autortfm_result RTFM_autortfm_transact_then_open(void (*UninstrumentedWork)(void*), void (*InstrumentedWork)(void*), void* Arg, const void* ReturnAddress)
 {
-	return TransactThenOpenImpl(UninstrumentedWork, Arg);
+	return TransactThenOpenImpl(UninstrumentedWork, Arg, ReturnAddress);
 }
 
 AUTORTFM_CORE_API void RTFM_autortfm_commit(void (*UninstrumentedWork)(void*), void (*InstrumentedWork)(void*), void* Arg)
@@ -401,7 +401,7 @@ extern "C" UE_AUTORTFM_NOAUTORTFM UE_AUTORTFM_API void autortfm_pre_open(autortf
 			= MemoryValidationLevel == autortfm_memory_validation_level_default
 			? ForTheRuntime::GetMemoryValidationLevel()
 			: static_cast<AutoRTFM::EMemoryValidationLevel>(MemoryValidationLevel);
-		Transaction->SetOpenActive(Level);
+		Transaction->SetOpenActive(Level, PLATFORM_RETURN_ADDRESS());
 	}
 }
 
@@ -426,7 +426,7 @@ extern "C" UE_AUTORTFM_NOAUTORTFM UE_AUTORTFM_API void autortfm_post_static_loca
 	FContext::Get()->LeavingStaticLocalInitializer();
 }
 
-AUTORTFM_CORE_API void RTFM_autortfm_open(autortfm_memory_validation_level MemoryValidationLevel, void (*Work)(void*), void* Arg)
+AUTORTFM_CORE_API void RTFM_autortfm_open(autortfm_memory_validation_level MemoryValidationLevel, void (*Work)(void*), void* Arg, const void* ReturnAddress)
 {
 	FTransaction* Transaction = FContext::Get()->GetCurrentTransaction();
 	if (Transaction)
@@ -435,7 +435,7 @@ AUTORTFM_CORE_API void RTFM_autortfm_open(autortfm_memory_validation_level Memor
 			= MemoryValidationLevel == autortfm_memory_validation_level_default
 			? ForTheRuntime::GetMemoryValidationLevel()
 			: static_cast<AutoRTFM::EMemoryValidationLevel>(MemoryValidationLevel);
-		Transaction->SetOpenActive(Level);
+		Transaction->SetOpenActive(Level, ReturnAddress);
 	}
 
 	Work(Arg);
@@ -608,10 +608,10 @@ extern "C" autortfm_result autortfm_transact_then_open(void (*UninstrumentedWork
 {
 	if (autortfm_is_closed())
 	{
-		return RTFM_autortfm_transact_then_open(UninstrumentedWork, InstrumentedWork, Arg);
+		return RTFM_autortfm_transact_then_open(UninstrumentedWork, InstrumentedWork, Arg, PLATFORM_RETURN_ADDRESS());
 	}
 
-	return TransactThenOpenImpl(UninstrumentedWork, Arg);
+	return TransactThenOpenImpl(UninstrumentedWork, Arg, PLATFORM_RETURN_ADDRESS());
 }
 
 extern "C" void autortfm_commit(void (*UninstrumentedWork)(void*), void (*InstrumentedWork)(void*), void* Arg)
@@ -717,21 +717,21 @@ extern "C" UE_AUTORTFM_NOAUTORTFM bool autortfm_current_nest_throw()
 	return true;
 }
 
-extern "C" void autortfm_open_explicit_validation(autortfm_memory_validation_level ValidationLevel, void (*Work)(void*), void* Arg)
+extern "C" void autortfm_open_explicit_validation(autortfm_memory_validation_level ValidationLevel, void (*Work)(void*), void* Arg, const void* ReturnAddress)
 {
 	if (autortfm_is_closed())
 	{
-		return RTFM_autortfm_open(ValidationLevel, Work, Arg);
+		return RTFM_autortfm_open(ValidationLevel, Work, Arg, ReturnAddress);
 	}
 
 	Work(Arg);
 }
 
-extern "C" void autortfm_open(void (*Work)(void*), void* Arg)
+extern "C" void autortfm_open(void (*Work)(void*), void* Arg, const void* ReturnAddress)
 {
 	if (autortfm_is_closed())
 	{
-		return RTFM_autortfm_open(autortfm_memory_validation_level_default, Work, Arg);
+		return RTFM_autortfm_open(autortfm_memory_validation_level_default, Work, Arg, ReturnAddress);
 	}
 
 	Work(Arg);

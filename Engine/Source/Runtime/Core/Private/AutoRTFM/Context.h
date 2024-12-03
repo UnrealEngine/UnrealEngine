@@ -6,6 +6,7 @@
 #include "ContextStatus.h"
 #include "HAL/PlatformTLS.h"
 #include "StackRange.h"
+#include "OpenHashThrottler.h"
 
 namespace AutoRTFM
 {
@@ -85,6 +86,8 @@ public:
 	// See FTransaction::ShouldRecordWrite()
 	inline const void* GetClosedStackAddress() const { return ClosedStackAddress; }
 
+	inline FOpenHashThrottler& GetTransactionHashProfiler() { return OpenHashThrottler; }
+
     void DumpState() const;
 
     static void InitializeGlobalData();
@@ -161,6 +164,11 @@ private:
 	uint32 CurrentThreadId{ FPlatformTLS::InvalidTlsSlot };
 	uint32 StackLocalInitializerDepth = 0;
 	TFunction<void()> CascadingRetryTransactionWork;
+	FOpenHashThrottler OpenHashThrottler{
+		/* LogInterval            */ 5,   // Log every 5 seconds spent hashing.
+		/* AdjustThrottleInterval */ 0.1, // Adjust probabilities every 100ms spent hashing.
+		/* TargetFractionHashing  */ 0.1  // At most we want to spent 10% of the time hashing.
+	};
 };
 
 } // namespace AutoRTFM

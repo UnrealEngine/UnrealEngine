@@ -259,15 +259,15 @@ static UE_AUTORTFM_FORCEINLINE void autortfm_abort_if_closed(void) { }
 #endif
 
 #if UE_AUTORTFM_ENABLED
-UE_AUTORTFM_API void autortfm_open(void (*work)(void* arg), void* arg);
+UE_AUTORTFM_API void autortfm_open(void (*work)(void* arg), void* arg, const void* return_address);
 #else
-static UE_AUTORTFM_FORCEINLINE void autortfm_open(void (*work)(void* arg), void* arg) { work(arg); }
+static UE_AUTORTFM_FORCEINLINE void autortfm_open(void (*work)(void* arg), void* arg, const void* /* return_address */) { work(arg); }
 #endif
 
 #if UE_AUTORTFM_ENABLED
-UE_AUTORTFM_API void autortfm_open_explicit_validation(autortfm_memory_validation_level, void (*work)(void* arg), void* arg);
+UE_AUTORTFM_API void autortfm_open_explicit_validation(autortfm_memory_validation_level, void (*work)(void* arg), void* arg, const void* return_address);
 #else
-static UE_AUTORTFM_FORCEINLINE void autortfm_open_explicit_validation(autortfm_memory_validation_level, void (*work)(void* arg), void* arg) { work(arg); }
+static UE_AUTORTFM_FORCEINLINE void autortfm_open_explicit_validation(autortfm_memory_validation_level, void (*work)(void* arg), void* arg, const void* /* return_address */) { work(arg); }
 #endif
 
 #if UE_AUTORTFM_ENABLED
@@ -772,14 +772,15 @@ static UE_AUTORTFM_FORCEINLINE ReturnType Open(const FunctorType& Functor)
 
 			if constexpr (VALIDATION_LEVEL == EMemoryValidationLevel::Default)
 			{
-				autortfm_open(&FCallHelper::Call, const_cast<void*>(static_cast<const void*>(&Functor)));
+				autortfm_open(&FCallHelper::Call, const_cast<void*>(static_cast<const void*>(&Functor)), PLATFORM_RETURN_ADDRESS());
 			}
 			else
 			{
 				autortfm_open_explicit_validation(
 					static_cast<autortfm_memory_validation_level>(VALIDATION_LEVEL),
 					&FCallHelper::Call,
-					const_cast<void*>(static_cast<const void*>(&Functor)));
+					const_cast<void*>(static_cast<const void*>(&Functor)),
+					PLATFORM_RETURN_ADDRESS());
 			}
 		}
 		else
@@ -798,14 +799,15 @@ static UE_AUTORTFM_FORCEINLINE ReturnType Open(const FunctorType& Functor)
 			FCallHelper Helper{Functor};
 			if constexpr (VALIDATION_LEVEL == EMemoryValidationLevel::Default)
 			{
-				autortfm_open(&FCallHelper::Call, reinterpret_cast<void*>(&Helper));
+				autortfm_open(&FCallHelper::Call, reinterpret_cast<void*>(&Helper), PLATFORM_RETURN_ADDRESS());
 			}
 			else
 			{
 				autortfm_open_explicit_validation(
 					static_cast<autortfm_memory_validation_level>(VALIDATION_LEVEL),
 					&FCallHelper::Call,
-					reinterpret_cast<void*>(&Helper));
+					reinterpret_cast<void*>(&Helper),
+					PLATFORM_RETURN_ADDRESS());
 			}
 			return Helper.ReturnValue;
 		}

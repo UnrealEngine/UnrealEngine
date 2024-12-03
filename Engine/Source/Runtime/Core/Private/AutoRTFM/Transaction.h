@@ -112,7 +112,7 @@ public:
     void DidAllocate(void* LogicalAddress, size_t Size);
     void DidFree(void* LogicalAddress);
 
-    void SetOpenActive(EMemoryValidationLevel MemoryValidationLevel);
+    void SetOpenActive(EMemoryValidationLevel MemoryValidationLevel, const void* ReturnAddress);
     void SetClosedActive();
     void SetOpenInactive();
     void SetClosedInactive();
@@ -138,6 +138,7 @@ public:
     bool IsDone() const { return CurrentState == EState::Done; }
 
     EMemoryValidationLevel MemoryValidationLevel() const { return CurrentMemoryValidationLevel; }
+    const void* OpenReturnAddress() const { return CurrentOpenReturnAddress; }
 
     // The stack range represents all stack memory inside the transaction scope
     inline FStackRange GetStackRange() const { return StackRange; }
@@ -146,7 +147,7 @@ public:
     inline bool IsOnStack(const void* LogicalAddress) const;
 
 private:
-    using TWriteHash = uint64;
+    using FWriteHash = uint64;
 
     void Undo();
 
@@ -165,7 +166,7 @@ private:
     // Returns a hash of all the memory written during this transaction and all parent transactions.
     // Can be used to ensure that no transaction written memory is modified during an open.
     // NumWriteEntries is the number of write entries to hash before stopping.
-    TWriteHash CalculateNestedWriteHash(size_t NumWriteEntries) const;
+    FWriteHash CalculateNestedWriteHash(size_t NumWriteEntries) const;
 
     void CollectStats() const;
 
@@ -205,9 +206,10 @@ private:
     FIntervalTree NewMemoryTracker;
     FWriteLog WriteLog;
     TStatStorage<uint64_t> StatDepth = 1;
-    TWriteHash RecordedWriteHash = 0;
+    FWriteHash RecordedWriteHash = 0;
     size_t NumWriteLogsHashed = 0;
     EMemoryValidationLevel CurrentMemoryValidationLevel = EMemoryValidationLevel::Disabled;
+    const void* CurrentOpenReturnAddress = nullptr;
     EState CurrentState{EState::Uninitialized};
     FStackRange StackRange;
     bool bIsStackScoped = false;

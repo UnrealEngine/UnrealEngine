@@ -231,6 +231,7 @@ EContextStatus FContext::CallClosedNest(void (*ClosedFunction)(void* Arg), void*
 	ASSERT(Transaction != nullptr);
 	ASSERT(FTransaction::EState::OpenActive == Transaction->State());
 	EMemoryValidationLevel PreviousValidationLevel = Transaction->MemoryValidationLevel();
+	const void* PreviousOpenReturnAddress = Transaction->OpenReturnAddress();
 	Transaction->SetClosedActive();
 
 	PushCallNest(new FCallNest(this));
@@ -241,7 +242,7 @@ EContextStatus FContext::CallClosedNest(void (*ClosedFunction)(void* Arg), void*
 
 	if (Transaction == CurrentTransaction && Transaction->IsClosedActive())  // Transaction may have been aborted.
 	{
-		Transaction->SetOpenActive(PreviousValidationLevel);
+		Transaction->SetOpenActive(PreviousValidationLevel, PreviousOpenReturnAddress);
 	}
 
 	return GetStatus();
@@ -291,7 +292,7 @@ FTransaction* FContext::PushTransaction(
 	}
 	else
 	{
-		NewTransaction->SetOpenActive(MemoryValidationLevel);
+		NewTransaction->SetOpenActive(MemoryValidationLevel, /* ReturnAddress */ nullptr);
 	}
 
 	CurrentTransaction = NewTransaction;

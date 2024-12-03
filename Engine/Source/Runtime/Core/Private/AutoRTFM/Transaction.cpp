@@ -294,14 +294,25 @@ bool FTransaction::AttemptToCommitOuterNest()
     return true;
 }
 
-void FTransaction::SetOpenActive(EMemoryValidationLevel NewMemoryValidationLevel)
+void FTransaction::SetOpenActive(EMemoryValidationLevel NewMemoryValidationLevel, const void* ReturnAddress)
 {
 	CurrentMemoryValidationLevel = NewMemoryValidationLevel;
+	CurrentOpenReturnAddress = ReturnAddress;
+
+	if (CurrentMemoryValidationLevel != EMemoryValidationLevel::Disabled)
+	{
+		if (!Context->GetTransactionHashProfiler().ShouldHashFor(ReturnAddress))
+		{
+			CurrentMemoryValidationLevel = EMemoryValidationLevel::Disabled;
+		}
+	}
+
 	if (CurrentMemoryValidationLevel == EMemoryValidationLevel::Disabled)
 	{
 		// TODO: Validate if open -> open with different validation levels.
 		RecordedWriteHash = 0;
 		NumWriteLogsHashed = 0;
+		CurrentOpenReturnAddress = nullptr;
 	}
 	SetState<EState::OpenActive>();
 }
@@ -428,8 +439,8 @@ void FTransaction::DebugBreakIfMemoryValidationFails()
 {
 	if (CurrentMemoryValidationLevel != EMemoryValidationLevel::Disabled)
 	{
-		TWriteHash OldHash = RecordedWriteHash;
-		TWriteHash NewHash = CalculateNestedWriteHash(NumWriteLogsHashed);
+		FWriteHash OldHash = RecordedWriteHash;
+		FWriteHash NewHash = CalculateNestedWriteHash(NumWriteLogsHashed);
 		if (OldHash != NewHash)
 		{
 			UE_LOG(LogAutoRTFM, Warning, TEXT("DebugBreakIfInvalidMemoryHash() detected a change in hash"));
@@ -446,8 +457,8 @@ void FTransaction::RecordWriteHash()
 
 void FTransaction::ValidateWriteHash() const
 {
-	TWriteHash OldHash = RecordedWriteHash;
-	TWriteHash NewHash = CalculateNestedWriteHash(NumWriteLogsHashed);
+	FWriteHash OldHash = RecordedWriteHash;
+	FWriteHash NewHash = CalculateNestedWriteHash(NumWriteLogsHashed);
 
 	static constexpr TCHAR Message[] =
 		TEXT("Memory modified in a transaction was also modified in an call to AutoRTFM::Open(). ")
@@ -472,14 +483,16 @@ void FTransaction::ValidateWriteHash() const
 	}
 }
 
-FTransaction::TWriteHash FTransaction::CalculateNestedWriteHash(size_t NumWriteEntries) const
+FTransaction::FWriteHash FTransaction::CalculateNestedWriteHash(size_t NumWriteEntries) const
 {
 	FXxHash64Builder Hasher;
 	if (nullptr != Parent)
 	{
-		TWriteHash ParentHash = Parent->CalculateNestedWriteHash(Parent->WriteLog.Num());
+		FWriteHash ParentHash = Parent->CalculateNestedWriteHash(Parent->WriteLog.Num());
 		Hasher.Update(&ParentHash, sizeof(ParentHash));
 	}
+
+	FOpenHashThrottler::FHashScope Profile(Context->GetTransactionHashProfiler(), CurrentOpenReturnAddress, WriteLog);
 
 	size_t WriteIndex = 0;
 
@@ -547,7 +560,7 @@ FTransaction::TWriteHash FTransaction::CalculateNestedWriteHash(size_t NumWriteE
 	Hasher.Update(&SmallValue, sizeof(SmallValue));
 
 	auto Hash = Hasher.Finalize().Hash;
-	static_assert(std::is_same_v<decltype(Hash), TWriteHash>, "TWriteHash type mismatch");
+	static_assert(std::is_same_v<decltype(Hash), FWriteHash>, "FWriteHash type mismatch");
 	return Hash;
 }
 
