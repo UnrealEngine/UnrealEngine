@@ -9,11 +9,6 @@
 
 #if SHADER_TILE_VS
 
-float2 OutputViewMinRect;
-float4 OutputViewSizeAndInvSize;
-float4 OutputBufferSizeAndInvSize;
-float4x4 ViewScreenToTranslatedWorld;
-
 Buffer<uint> TileListBuffer;
 uint		 TileListBufferOffset;
 uint		 TileEncoding;
@@ -41,11 +36,11 @@ void SubstrateTilePassVS(
 	TileVertex.x += InVertexId == 1 || InVertexId == 2 || InVertexId == 4 ? SUBSTRATE_TILE_SIZE : 0;
 	TileVertex.y += InVertexId == 2 || InVertexId == 4 || InVertexId == 5 ? SUBSTRATE_TILE_SIZE : 0;
 
-	OutPosition = float4(float2(TileVertex) * OutputViewSizeAndInvSize.zw * float2(2.0f, -2.0f) + float2(-1.0, 1.0f), 0.5f, 1.0f);
+	OutPosition = float4(float2(TileVertex) * View.ViewSizeAndInvSize.zw * float2(2.0f, -2.0f) + float2(-1.0, 1.0f), 0.5f, 1.0f);
 
 #if PERMUTATION_ENABLE_TEXCOORD_SCREENVECTOR
-	OutTexCoord = (TileVertex + OutputViewMinRect.xy) * OutputBufferSizeAndInvSize.zw;
-	OutScreenVector = mul(float4(OutPosition.xy, 1, 0), ViewScreenToTranslatedWorld).xyz;
+	OutTexCoord = (TileVertex + View.ViewRectMin.xy) * View.BufferSizeAndInvSize.zw;
+	OutScreenVector = ScreenVectorFromScreenRect(float4(OutPosition.xy, 1, 0));
 #endif
 
 #if PERMUTATION_ENABLE_DEBUG

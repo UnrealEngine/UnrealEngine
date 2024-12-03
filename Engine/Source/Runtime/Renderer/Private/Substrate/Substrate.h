@@ -11,6 +11,7 @@
 #include "GBufferInfo.h"
 #include "RendererUtils.h"
 #include "ShaderParameterStruct.h"
+#include "SceneView.h"
 
 // Forward declarations.
 class FScene;
@@ -269,13 +270,7 @@ class FSubstrateTilePassVS : public FGlobalShader
 	using FPermutationDomain = TShaderPermutationDomain<FEnableDebug, FEnableTexCoordScreenVector>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		// It would be possible to use the ViewUniformBuffer instead of copying the data here, 
-		// but we would have to make sure the view UB is added to all passes using this parameter structure.
-		// We should not add it here to now have duplicated input UB.
-		SHADER_PARAMETER(FVector2f, OutputViewMinRect)
-		SHADER_PARAMETER(FVector4f, OutputViewSizeAndInvSize)
-		SHADER_PARAMETER(FVector4f, OutputBufferSizeAndInvSize)
-		SHADER_PARAMETER(FMatrix44f, ViewScreenToTranslatedWorld)
+		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, TileListBuffer)
 		SHADER_PARAMETER(uint32, TileListBufferOffset)
 		SHADER_PARAMETER(uint32, TileEncoding)

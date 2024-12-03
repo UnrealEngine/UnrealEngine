@@ -1105,27 +1105,7 @@ static FSubstrateTilePassVS::FParameters SetTileParametersCommon(FRDGBuilder* Gr
 	PrimitiveType = GRHISupportsRectTopology ? PT_RectList : PT_TriangleList;
 
 	FSubstrateTilePassVS::FParameters Out;
-	Out.OutputViewMinRect = FVector2f(View.CachedViewUniformShaderParameters->ViewRectMin.X, View.CachedViewUniformShaderParameters->ViewRectMin.Y);
-	Out.OutputViewSizeAndInvSize = View.CachedViewUniformShaderParameters->ViewSizeAndInvSize;
-	Out.OutputBufferSizeAndInvSize = View.CachedViewUniformShaderParameters->BufferSizeAndInvSize;
-
-	if (View.IsPerspectiveProjection())
-	{
-		Out.ViewScreenToTranslatedWorld = View.CachedViewUniformShaderParameters->ScreenToTranslatedWorld;
-	}
-	else
-	{
-		/**
-		* This forces the calculation for orthographic cameras to use the hard coded screen depth == 1 to resolve the view 
-		* without having to introduce a new shader parameter.
-		* For now this is fine but this should be changed to use ScreenVectorFromScreenRect, matching other passes, once the whole view buffer 
-		* is being passed to shader params. Note: will not be compatible with reverse Z if the hard coded behaviour is altered.
-		*/
-		FMatrix44f OrthoMatrix(EForceInit::ForceInitToZero);
-		OrthoMatrix.SetAxis(2, View.CachedViewUniformShaderParameters->ViewForward);
-		Out.ViewScreenToTranslatedWorld = OrthoMatrix;
-	}
-
+	Out.View = View.ViewUniformBuffer;
 	Out.TileListBuffer = Temp.TileListBuffer;
 	Out.TileListBufferOffset = Temp.TileListBufferOffset;
 	Out.TileEncoding = Temp.TileEncoding;
