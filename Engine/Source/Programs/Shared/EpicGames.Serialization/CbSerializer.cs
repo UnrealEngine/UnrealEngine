@@ -245,6 +245,8 @@ namespace EpicGames.Serialization
 					{
 						ReadJsonField(prop.Value, prop.Name, writer);
 					}
+
+					writer.EndObject();
 					break;
 				}
 				case JsonValueKind.Array:
@@ -262,6 +264,8 @@ namespace EpicGames.Serialization
 					{
 						ReadJsonField(prop, null, writer);
 					}
+
+					writer.EndArray();
 					break;
 				}
 				case JsonValueKind.Null:

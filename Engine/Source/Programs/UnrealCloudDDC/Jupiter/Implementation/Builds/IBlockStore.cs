@@ -19,7 +19,7 @@ namespace Jupiter.Implementation
 	{
 		public List<string> MissingFields { get; init; }
 
-		public RequiredFieldMissingException(List<string> missingFields)
+		public RequiredFieldMissingException(List<string> missingFields) : base($"The following required fields were missing: {string.Join(",", missingFields)}")
 		{
 			MissingFields = missingFields;
 		}

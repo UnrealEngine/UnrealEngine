@@ -2738,7 +2738,11 @@ namespace EpicGames.Serialization
 		/// <returns></returns>
 		public static bool TryParse(string text, out CbObjectId objectId)
 		{
-			byte[] bytes = StringUtils.ParseHexString(text);
+			if (!StringUtils.TryParseHexString(text, out byte[]? bytes))
+			{
+				objectId = CbObjectId.Zero;
+				return false;
+			}
 			if (bytes.Length != 12)
 			{
 				objectId = CbObjectId.Zero;
