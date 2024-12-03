@@ -3334,7 +3334,8 @@ bool FConfigBranch::AddDynamicLayerStringToHierarchy(const FString& Filename, co
 					FConfigSection NewSection;
 					// copy just the SectionMap parts
 					(FConfigSectionMap&)NewSection = (const FConfigSectionMap&)Pair.Value;
-					CVarTracker->CVarEntriesPerBranchPerTag.FindOrAdd(Tag).Add(IniName, NewSection);
+					FConfigSection& SectionEntry = CVarTracker->CVarEntriesPerBranchPerTag.FindOrAdd(Tag).FindOrAdd(IniName);
+					SectionEntry.Append(NewSection);
 				}
 			}
 		}

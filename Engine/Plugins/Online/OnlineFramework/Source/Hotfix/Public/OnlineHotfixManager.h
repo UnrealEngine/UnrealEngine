@@ -197,7 +197,7 @@ protected:
 	/** Our passed-in World */
 	TWeakObjectPtr<UWorld> OwnerWorld;
 	/** Loaded hotfix contents that were not mapped to any known branch, but might be loaded later */
-	TMap<FName, FString> DynamicHotfixContents;
+	TMap<FName, TArray<TPair<FString, FString>>> DynamicHotfixContents;
 
 	virtual void Init();
 	virtual void Cleanup();

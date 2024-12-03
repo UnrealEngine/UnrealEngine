@@ -297,6 +297,8 @@ void UOnlineHotfixManager::StartHotfixProcess()
 {
 	UE_LOG(LogHotfixManager, Log, TEXT("Starting Hotfix Process"));
 
+	DynamicHotfixContents.Empty();
+
 	// Patching the editor this way seems like a bad idea
 	const bool bShouldHotfix = ShouldPerformHotfix();
 	if (!bShouldHotfix)
@@ -1010,8 +1012,12 @@ bool UOnlineHotfixManager::HotfixIniFile(const FString& FileName, const FString&
 			}
 			else
 			{
-				UE_LOG(LogHotfixManager, Log, TEXT("Storing ini data for pending hotfix file %s"), *FileName);
-				DynamicHotfixContents.Add(*FileName, IniData);
+				const FString HotfixTag = GetStrippedConfigFileName(FileName).Replace(TEXT(".ini"), TEXT(""));
+
+				UE_LOG(LogHotfixManager, Log, TEXT("Storing ini data for pending hotfix %s (%s)"), *FileName, *HotfixTag);
+
+				TArray<TPair<FString, FString>>& HotfixesForTag = DynamicHotfixContents.FindOrAdd(*HotfixTag);
+				HotfixesForTag.Add(TPair<FString, FString>(FileName, IniData));
 			}
 		});
 		
@@ -1989,31 +1995,21 @@ void UOnlineHotfixManager::StopTrackingInvalidHotfixedAssets()
 
 void UOnlineHotfixManager::HotfixDynamicBranch(const FName& Tag, const FName& Branch, class FConfigModificationTracker* ModificationTracker)
 {
-	FConfigBranch* BranchToHotfix = GConfig->FindBranch(Branch, FString());
-	if (BranchToHotfix)
+	const FString HotfixBaseName = Tag.ToString() + Branch.ToString();
+	const TArray<TPair<FString, FString>>* HotfixesForTag = DynamicHotfixContents.Find(*HotfixBaseName);
+
+	if (HotfixesForTag)
 	{
-		// Check in dynamic hotfix contents that we can find a given ini file and apply it as a dynamic layer
-		const auto TryApplyHotfix = [&](const FString Prefix)
+		for (const TPair<FString, FString>& HotfixFilenameAndContents : *HotfixesForTag)
 		{
-			const FString HotfixFileName = Prefix + Tag.ToString() + Branch.ToString() + TEXT(".ini");
-			const FString* IniContents = DynamicHotfixContents.Find(*HotfixFileName);
+			UE_LOG(LogHotfixManager, Log, TEXT("HotfixDynamicBranch: applying hotfix %s for tag %s on branch %s"), *HotfixFilenameAndContents.Key, *Tag.ToString(), *Branch.ToString());
 
-			if (IniContents)
+			FConfigBranch* BranchToHotfix = GConfig->FindBranch(Branch, FString());
+			if (BranchToHotfix && !BranchToHotfix->AddDynamicLayerStringToHierarchy(HotfixFilenameAndContents.Key, HotfixFilenameAndContents.Value, Tag, DynamicLayerPriority::Hotfix, ModificationTracker))
 			{
-				UE_LOG(LogHotfixManager, Log, TEXT("HotfixDynamicBranch: applying hotfix %s for tag %s on branch %s"), *HotfixFileName, *Tag.ToString(), *Branch.ToString());
-				if (!BranchToHotfix->AddDynamicLayerStringToHierarchy(HotfixFileName, *IniContents, Tag, DynamicLayerPriority::Hotfix, ModificationTracker))
-				{
-					UE_LOG(LogHotfixManager, Warning, TEXT("HotfixDynamicBranch: failed to apply hotfix"));
-				}
+				UE_LOG(LogHotfixManager, Warning, TEXT("HotfixDynamicBranch: failed to apply hotfix"));
 			}
-		};
-
-		const FString PlatformName = FPlatformProperties::IniPlatformName();
-
-		// Valid hotfix filenames: $Plugin$Branch.ini, Default$Plugin$Branch.ini, $Platform$PluginBranch.ini
-		TryApplyHotfix(FString());
-		TryApplyHotfix("Default");
-		TryApplyHotfix(PlatformName);
+		}
 	}
 }
 

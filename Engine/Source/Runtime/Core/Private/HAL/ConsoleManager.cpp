@@ -940,7 +940,6 @@ public:
 					{
 						bUnsetSomething = true;
 						It.RemoveCurrent();
-						break;
 					}
 				}
 
