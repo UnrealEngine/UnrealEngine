@@ -62,6 +62,7 @@ public:
 		checkf(Processor, TEXT("Expecting a valid processor to execute"));
 
 		PROCESSOR_TASK_LOG(TEXT("+--+ Task %s started on %u"), *Processor->GetProcessorName(), FPlatformTLS::GetCurrentThreadId());
+		CSV_SCOPED_TIMING_STAT_EXCLUSIVE(MassProcessorTask);
 		SCOPE_CYCLE_COUNTER(STAT_Mass_DoTask);
 		SCOPE_CYCLE_COUNTER(STAT_Mass_Total);
 
