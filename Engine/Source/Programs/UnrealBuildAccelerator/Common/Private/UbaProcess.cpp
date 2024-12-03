@@ -978,7 +978,7 @@ namespace uba
 		#endif
 
 		TString applicationStr = reader.ReadString();
-		TString commandLineWithoutApplication = ReadLongString(reader);
+		TString commandLineWithoutApplication = reader.ReadLongString();
 
 		UBA_ASSERTF(!applicationStr.empty() && (applicationStr[0] != '\"' || applicationStr[1] != '\"'), TC("Invalid application name: %s"), applicationStr.c_str());
 

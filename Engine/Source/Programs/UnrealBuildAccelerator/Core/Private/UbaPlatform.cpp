@@ -2,6 +2,7 @@
 
 #include "UbaPlatform.h"
 #include "UbaProcessStats.h"
+#include <oodle2.h>
 
 #if PLATFORM_WINDOWS
 #include <conio.h>
@@ -592,4 +593,41 @@ namespace uba
 		#endif
 	}
 #endif
+
+	void BinaryWriter::WriteLongString(const StringView& str, u32 threshold)
+	{
+		if (str.count < threshold)
+		{
+			WriteBool(true);
+			WriteString(str);
+			return;
+		}
+			
+		WriteBool(false);
+		u32 uncompressedSize = str.count * sizeof(tchar);
+		u64 needed = (u64)OodleLZ_GetCompressedBufferSizeNeeded(OodleLZ_Compressor_Kraken, uncompressedSize);
+		Vector<u8> mem;
+		mem.resize(needed);
+		u64 compressedSize = OodleLZ_Compress(OodleLZ_Compressor_Kraken, str.data, (OO_SINTa)uncompressedSize, mem.data(), OodleLZ_CompressionLevel_Normal);
+		UBA_ASSERT(compressedSize != OODLELZ_FAILED);
+		Write7BitEncoded(str.count);
+		Write7BitEncoded(compressedSize);
+		WriteBytes(mem.data(), compressedSize);
+	}
+
+	TString BinaryReader::ReadLongString()
+	{
+		if (ReadBool())
+			return ReadString();
+
+		u64 stringLength = Read7BitEncoded();
+		u64 uncompressedSize = stringLength * sizeof(tchar);
+		u64 compressedSize = Read7BitEncoded();
+		TString str;
+		str.resize(stringLength);
+		OO_SINTa decompLen = OodleLZ_Decompress(GetPositionData(), (OO_SINTa)compressedSize, str.data(), (OO_SINTa)uncompressedSize);
+		UBA_ASSERT(decompLen == (OO_SINTa)uncompressedSize);(void)decompLen;
+		Skip(compressedSize);
+		return str;
+	}
 }

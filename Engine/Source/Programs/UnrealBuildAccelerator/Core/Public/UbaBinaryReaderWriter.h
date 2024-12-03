@@ -29,6 +29,8 @@ namespace uba
 		template<typename CharType>
 		inline void WriteUtf8String(const CharType* str, u64 len);
 
+		void WriteLongString(const StringView& str, u32 threshold = 10000);
+
 		inline u8* AllocWrite(u64 bytes);
 		inline u64 GetPosition() const { return u64(m_pos - m_begin); }
 		inline u64 GetCapacityLeft() const { return u64(m_end - m_pos); }
@@ -69,6 +71,7 @@ namespace uba
 		inline bool ReadBool() { return ReadByte() != 0; }
 		inline u64 Read7BitEncoded();
 		template<typename CharType> inline CharType ReadUtf8Char();
+		TString ReadLongString();
 		inline u32 PeekU32();
 		inline u64 PeekU64();
 		inline void Skip(u64 size) { m_pos += size; }
