@@ -1470,6 +1470,12 @@ const TArray<FTargetInfo>& FDesktopPlatformBase::GetTargetsForProject(const FStr
 	Arguments += FString::Printf(TEXT(" -Output=\"%s\""), *IFileManager::Get().ConvertToAbsolutePathForExternalAppForRead(*InfoFileName));
 	Arguments += TEXT(" -IncludeAllTargets");
 
+	const bool bIncludeParentAssembly = GConfig->GetBoolOrDefault(TEXT("/Script/BuildSettings.BuildSettings"), TEXT("bIncludeParentAssembly"), true, GEngineIni);
+	if (!bIncludeParentAssembly)
+	{
+		Arguments += TEXT(" -DontIncludeParentAssembly");
+	}
+
 	// Run UBT to update the list of targets. Try to run it without building first.
 	FString Output;
 	int32 ReturnCode = 0;

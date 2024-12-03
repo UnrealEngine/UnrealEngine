@@ -35,6 +35,13 @@ namespace UnrealBuildTool
 		bool bIncludeAllTargets = false;
 
 		/// <summary>
+		/// Write all targets from parent assemblies (useful for EngineRules which can be chained)
+		/// </summary>
+		[CommandLine("-IncludeParentAssembly", Value ="true")]
+		[CommandLine("-DontIncludeParentAssembly", Value = "false")]
+		bool bIncludeParentAssembly = true;
+
+		/// <summary>
 		/// Execute the mode
 		/// </summary>
 		/// <param name="Arguments">Command line arguments</param>
@@ -67,7 +74,7 @@ namespace UnrealBuildTool
 			}
 
 			// Write information about these targets
-			WriteTargetInfo(ProjectFile, Assembly, OutputFile, Arguments, Logger, bIncludeAllTargets, bIncludeParentAssembly: true);
+			WriteTargetInfo(ProjectFile, Assembly, OutputFile, Arguments, Logger, bIncludeAllTargets, bIncludeParentAssembly);
 			Logger.LogInformation("Written {OutputFile}", OutputFile);
 			return Task.FromResult(0);
 		}
