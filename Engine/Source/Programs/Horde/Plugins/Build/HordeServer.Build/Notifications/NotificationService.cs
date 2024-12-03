@@ -755,30 +755,6 @@ namespace HordeServer.Notifications
 			_logger.LogDebug("Finished sending notifications for step {JobId}:{BatchId}:{StepId}", job.Id, batchId, stepId);
 		}
 
-		private async Task<List<ILogEventData>?> FetchLogEventsAsync(IJobStep step, CancellationToken cancellationToken)
-		{
-			if (step.LogId is null)
-			{
-				return null;
-			}
-
-			ILog? log = await _logCollection.GetAsync(step.LogId.Value, cancellationToken);
-			if (log is null)
-			{
-				return null;
-			}
-
-			List<ILogAnchor> jobStepEvents = await log.GetAnchorsAsync(cancellationToken: cancellationToken);
-			List<ILogEventData> jobStepEventData = new List<ILogEventData>();
-			foreach (ILogAnchor logEvent in jobStepEvents)
-			{
-				ILogEventData eventData = await logEvent.GetDataAsync(cancellationToken);
-				jobStepEventData.Add(eventData);
-			}
-
-			return jobStepEventData;
-		}
-
 		private async Task SendAllLabelNotificationsAsync(IJob job, IReadOnlyList<(LabelState State, LabelOutcome Outcome)> oldLabelStates, IReadOnlyList<(LabelState, LabelOutcome)> newLabelStates, CancellationToken cancellationToken)
 		{
 			IGraph? graph = await _graphCollection.GetAsync(job.GraphHash, cancellationToken);

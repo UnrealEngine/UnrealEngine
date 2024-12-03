@@ -219,7 +219,7 @@ namespace HordeServer.Notifications.Sinks
 			List<JobNotificationStateDocument>? jobNotificationStates = await GetJobNotificationStatesAsync(job.Id, cancellationToken);
 			if (jobNotificationStates is null)
 			{
-				_logger.LogError("No job notifications found for job id '{JobId}'.", job.Id);
+				_logger.LogInformation("No job notifications found for job id '{JobId}'.", job.Id);
 				return;
 			}
 
@@ -327,7 +327,7 @@ namespace HordeServer.Notifications.Sinks
 		{
 			SlackConfig currentConfig = _experimentalConfig.CurrentValue.Slack;
 
-			List<JobNotificationConfig>? configs = currentConfig.GetNotificationConfigs(job.Name, job.TemplateId, job.StreamId);
+			List<JobNotificationConfig>? configs = currentConfig.GetNotificationConfigs(job.TemplateId, job.StreamId);
 			if (configs is null || !configs.Any())
 			{
 				// Log that there is nothing to do here
@@ -394,7 +394,7 @@ namespace HordeServer.Notifications.Sinks
 			List<JobNotificationStateDocument>? jobNotificationStates = await GetJobNotificationStatesAsync(job.Id, cancellationToken);
 			if (jobNotificationStates is null)
 			{
-				_logger.LogError("No job notifications found for job id '{JobId}'.", job.Id);
+				_logger.LogWarning("No job notifications found for job id '{JobId}' even though job step '{StepId}' was updated.", job.Id, step.Id);
 				return;
 			}
 
@@ -659,7 +659,7 @@ namespace HordeServer.Notifications.Sinks
 			if (states.Count != 1)
 			{
 				// Log error that multiple were found and could cause issues
-				_logger.LogError("Found {Count} records when fetching for {JobId}:{TemplateId}:{Recipient}. Using first record which could cause issues.", states.Count, jobId, templateId, recipient);
+				_logger.LogWarning("Found {Count} records when fetching for {JobId}:{TemplateId}:{Recipient}. Using first record which could cause issues.", states.Count, jobId, templateId, recipient);
 			}
 
 			return states[0];
@@ -715,7 +715,7 @@ namespace HordeServer.Notifications.Sinks
 			}
 			else
 			{
-				_logger.LogInformation("Updatedmessage {StateId} (jobId: {JobId}, templateId: {TemplateId}, recipient: {Recipient}, jobStepId: {JobStepId}, group: {Group}, platform: {Platform}, badge: {Badge}, messageId: {MessageId})", state.Id, state.JobId, state.TemplateId, state.Recipient, state.JobStepId, state.Group, state.TargetPlatform, state.Badge, state.MessageId);
+				_logger.LogInformation("Updated message {StateId} (jobId: {JobId}, templateId: {TemplateId}, recipient: {Recipient}, jobStepId: {JobStepId}, group: {Group}, platform: {Platform}, badge: {Badge}, messageId: {MessageId})", state.Id, state.JobId, state.TemplateId, state.Recipient, state.JobStepId, state.Group, state.TargetPlatform, state.Badge, state.MessageId);
 			}
 
 			return (state, state.Id == newId);
@@ -783,7 +783,6 @@ namespace HordeServer.Notifications.Sinks
 
 		async Task SendSetupFailedSlackMessageAsync(IJob job, IJobStep step, string branch, List<LogData> jobStepEventData, List<JobNotificationConfig> jobNotificationConfigs, CancellationToken cancellationToken = default)
 		{
-			DividerBlock divider = new DividerBlock();
 			SlackMessage message = new SlackMessage();
 
 			string jobUrlLink = new Uri($"{_serverInfo.DashboardUrl}job/{job.Id}").ToString();
@@ -817,7 +816,7 @@ namespace HordeServer.Notifications.Sinks
 						channel = userInfo.Id;
 					}
 
-					_ = await _slackClient.PostMessageAsync(recipient, message, cancellationToken);
+					_ = await _slackClient.PostMessageAsync(channel, message, cancellationToken);
 				}
 			}
 
@@ -840,7 +839,7 @@ namespace HordeServer.Notifications.Sinks
 			SlackMessage? message = await GenerateSlackSummaryMessageAsync(job, branch, hordeJobURL, templateId, recipient, abortedByUserName, cancellationToken);
 			if (message is null)
 			{
-				_logger.LogError("Unable to generate Job summary notification for job '{JobId}'", job.Id);
+				_logger.LogWarning("Unable to generate Job summary notification for job '{JobId}' for the template '{TemplateId}'", job.Id, templateId);
 				return;
 			}
 
@@ -926,7 +925,7 @@ namespace HordeServer.Notifications.Sinks
 					JobNotificationStateDocument? jobNotificationState = await GetJobNotificationStateAsync(jobId, jobStepNotificationState.TemplateId, jobStepNotificationState.Recipient, cancellationToken);
 					if (jobNotificationState is null)
 					{
-						_logger.LogError("No message id found for job '{JobId}' with template '{TemplateId}' for thread to be posted.", jobId, jobStepNotificationState.TemplateId);
+						_logger.LogInformation("No message id found for job '{JobId}' with template '{TemplateId}' for thread to be posted.", jobId, jobStepNotificationState.TemplateId);
 						continue;
 					}
 					threadMessageId = await SendSlackThreadMessageAsync(jobNotificationState.MessageId, jobStepNotificationState, threadMessage, cancellationToken);

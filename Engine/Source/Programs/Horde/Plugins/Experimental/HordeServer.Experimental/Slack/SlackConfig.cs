@@ -12,6 +12,9 @@ namespace HordeServer
 	/// </summary>
 	public class SlackConfig : IPluginConfig
 	{
+		/// <summary>
+		/// List of configurations for sending out job summary notifications
+		/// </summary>
 		public List<JobNotificationConfig> JobNotifications { get; set; } = new List<JobNotificationConfig>();
 	
 		private Lookup<string, JobNotificationConfig>? _notificationLookup = null;
@@ -22,7 +25,13 @@ namespace HordeServer
 			_notificationLookup = (Lookup<string, JobNotificationConfig>)JobNotifications.ToLookup(item => $"{item.Template.ToString()}");
 		}
 	
-		public List<JobNotificationConfig>? GetNotificationConfigs(string jobName, TemplateId templateId, StreamId streamId)
+		/// <summary>
+		/// Fetches available job summary configurations from the criteria specified
+		/// </summary>
+		/// <param name="templateId">Identifier of the template for the specified job</param>
+		/// <param name="streamId">Identifier of the stream for the specified job</param>
+		/// <returns>List of <see cref="JobNotificationConfig"/> or null if no configurations for the criteria have been found</returns>
+		public List<JobNotificationConfig>? GetNotificationConfigs(TemplateId templateId, StreamId streamId)
 		{
 			if (_notificationLookup is null)
 			{
@@ -50,15 +59,48 @@ namespace HordeServer
 		}
 	}
 	
+	/// <summary>
+	/// Configuration for the job notification
+	/// </summary>
 	public class JobNotificationConfig
 	{
+		/// <summary>
+		/// Whether or not the current configuration is enabled
+		/// </summary>
 		public bool Enabled { get; set; } = false;
+
+		/// <summary>
+		/// Identifier of the template this notification applies to
+		/// </summary>
 		public TemplateId Template { get; set; }
+
+		/// <summary>
+		/// Regex pattern of the platforms this notification will include
+		/// </summary>
 		public string PlatformPattern { get; set; } = String.Empty;
+
+		/// <summary>
+		/// List of formats to be applied for this notification
+		/// </summary>
 		public List<NotificationFormatConfig> NotificationFormats { get; set; } = new List<NotificationFormatConfig>();
+
+		/// <summary>
+		/// List of Slack channel or user identifiers the notification will be sent to
+		/// </summary>
 		public List<string> Channels { get; set; } = new List<string>();
+
+		/// <summary>
+		/// List of streams this notification will be used for
+		/// </summary>
 		public List<StreamId> Streams { get; set; } = new List<StreamId>();
 
+		/// <summary>
+		/// Gets the group and platform information of the corresponding step within the list of notification formats
+		/// </summary>
+		/// <param name="stepName">Name of the job step to test against</param>
+		/// <param name="group">Name of the notification group the job step belongs to or null if not found</param>
+		/// <param name="platform">Name of the platform associated with the job step or null if not found</param>
+		/// <returns>True if the job step is to be included in the notification or false otherwise</returns>
 		public bool GetStepDetails(string stepName, out string? group, out string? platform)
 		{
 			group = null;
@@ -86,10 +128,24 @@ namespace HordeServer
 		}
 	}
 
+	/// <summary>
+	/// Configuration for the format of the notification group
+	/// </summary>
 	public class NotificationFormatConfig
 	{
+		/// <summary>
+		/// Name of the group
+		/// </summary>
 		public string Group { get; set; } = String.Empty;
+
+		/// <summary>
+		/// Regex pattern to determine if a job step belongs within the group
+		/// </summary>
 		public string StepPattern { get; set; } = String.Empty;
+
+		/// <summary>
+		/// Optional regex pattern to override the <see cref="JobNotificationConfig.PlatformPattern"/>
+		/// </summary>
 		public string? AlternativePlatformPattern { get; set; }
 	}
 }

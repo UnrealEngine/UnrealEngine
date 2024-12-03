@@ -9,6 +9,9 @@ namespace HordeServer
 	/// </summary>
 	public class ExperimentalConfig : IPluginConfig
 	{
+		/// <summary>
+		/// Configuration for sending experimental Job Summary Slack notifications
+		/// </summary>
 		public SlackConfig Slack { get; set; } = new SlackConfig();
 
 		/// <inheritdoc/>
