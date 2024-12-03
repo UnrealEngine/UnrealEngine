@@ -376,6 +376,9 @@ struct FUE5MainStreamObjectVersion
 		// Added support for InstanceDataManagerSerialization and changed format for the instances to FTransform3f
 		AnimBankInstanceDataSerializationV2,
 	
+		// Added new material compilation validation for runtime virtual textures
+		RuntimeVirtualTextureMaterialValidation,
+		
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1

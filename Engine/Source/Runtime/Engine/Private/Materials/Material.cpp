@@ -1100,6 +1100,9 @@ void UMaterial::SetInitialValues()
 	bAllowDevelopmentShaderCompile = true;
 	bIsMaterialEditorStatsMaterial = false;
 
+	bRelaxRuntimeVirtualTextureRestrictions = false;
+	bRelaxRuntimeVirtualTextureRestrictionsForOldContent = false;
+
 	RefractionMethod = RM_None;
 	RefractionCoverageMode = RCM_CoverageAccountedFor;
 	PixelDepthOffsetMode = PDOM_AlongCameraVector;
@@ -2330,6 +2333,16 @@ void UMaterial::GetShaderTags(TArray<FName>& OutShaderTags) const
 	}
 
 	OutShaderTags.Append(CachedExpressionData->EditorOnlyData->ShaderTags);
+}
+
+EMaterialTranslateValidationFlags UMaterial::GetMaterialTranslateValidationFlags() const
+{
+	EMaterialTranslateValidationFlags Flags = EMaterialTranslateValidationFlags::None;
+	if (!bRelaxRuntimeVirtualTextureRestrictions && !bRelaxRuntimeVirtualTextureRestrictionsForOldContent)
+	{
+		Flags |= EMaterialTranslateValidationFlags::Strict_RuntimeVirtualTexture;
+	}
+	return Flags;
 }
 #endif
 
@@ -4322,6 +4335,9 @@ void UMaterial::PostLoad()
 		ensure(!EditorOnly->ExpressionCollection.ExpressionExecEnd);
 		EditorOnly->ExpressionCollection.ExpressionExecEnd = MoveTemp(ExpressionExecEnd_DEPRECATED);
 	}
+
+	// Can't use new material compilation validations on existing materials.
+	bRelaxRuntimeVirtualTextureRestrictionsForOldContent = (UE5MainVer < FUE5MainStreamObjectVersion::RuntimeVirtualTextureMaterialValidation);
 
 #endif // WITH_EDITORONLY_DATA
 

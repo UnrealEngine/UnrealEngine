@@ -7309,6 +7309,11 @@ int32 FHLSLMaterialTranslator::TextureSample(
 				, VirtualTextureIndex, VirtualTextureIndex);
 		}
 
+		const bool bIsStrictValidation = EnumHasAnyFlags(Material->GetMaterialTranslateValidationFlags(), EMaterialTranslateValidationFlags::Strict_RuntimeVirtualTexture);
+		if (bIsStrictValidation && bIsInRuntimeVirtualTextureOutput)
+		{
+			return Errorf(TEXT("Virtual Texture samples are not allowed during Runtime Virtual Texture Output."));
+		}
 		if (MaterialProperty == MP_Normal)
 		{
 			bUsesVirtualTextureSampleForNormalProperty = true;
@@ -11541,6 +11546,11 @@ int32 FHLSLMaterialTranslator::PixelNormalWS()
 	if(MaterialProperty == MP_Normal)
 	{
 		return Errorf(TEXT("Invalid node PixelNormalWS used for Normal input."));
+	}
+	const bool bIsStrictValidation = EnumHasAnyFlags(Material->GetMaterialTranslateValidationFlags(), EMaterialTranslateValidationFlags::Strict_RuntimeVirtualTexture);
+	if (bIsStrictValidation && bIsInRuntimeVirtualTextureOutput && bUsesVirtualTextureSampleForNormalProperty)
+	{
+		return Errorf(TEXT("PixelNormalWS samples Virtual Textures and so is not allowed during Runtime Virtual Texture Output."));
 	}
 	if (ShaderFrequency != SF_Vertex)
 	{

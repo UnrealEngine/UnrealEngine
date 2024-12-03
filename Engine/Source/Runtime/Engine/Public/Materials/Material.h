@@ -25,6 +25,7 @@
 #include "Material.generated.h"
 
 enum EMaterialDomain : int;
+enum class EMaterialTranslateValidationFlags : uint32;
 class ITargetPlatform;
 class UMaterialExpressionComment;
 class UPhysicalMaterial;
@@ -1002,6 +1003,16 @@ public:
 	/** true if this is a special material used for stats by the material editor. */
 	UPROPERTY(transient, duplicatetransient)
 	uint8 bIsMaterialEditorStatsMaterial : 1;
+
+	/** 
+	 * Relax restrictions on Runtime Virtual Texture output compilation.
+	 * Normally we give a compilation error whenever a Runtime Virtual Texture Output reads from a Virtual Texture. 
+	 * This is because there is no feedback from Runtime Virtual Texture Output passes and no guarantee that Virtual Textures will be ready.
+	 * If allowed then Runtime Virtual Texture pages can contain stale low resolution data that is not evicted until the pages are flushed.
+	 */
+	UPROPERTY(EditAnywhere, Category = VirtualTexture)
+	uint8 bRelaxRuntimeVirtualTextureRestrictions : 1;
+	uint8 bRelaxRuntimeVirtualTextureRestrictionsForOldContent : 1;
 	
 	/** Where the node is inserted in the (post processing) graph, only used if domain is PostProcess */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=PostProcessMaterial, meta=(DisplayName = "Blendable Location"))
@@ -1937,9 +1948,10 @@ public:
 	ENGINE_API void SetRenderTracePhysicalMaterialOutputs(TArrayView<TObjectPtr<UPhysicalMaterial>> PhysicalMaterials);
 
 #if WITH_EDITOR
-	/*
-	*/
-	ENGINE_API void GetShaderTags(TArray<FName>& OutShaderTags) const ;
+	/** Get collection of shader tags from this material's expressions. */
+	ENGINE_API void GetShaderTags(TArray<FName>& OutShaderTags) const;
+	/** Get user flags on the material that influence translation validation errors. */
+	ENGINE_API EMaterialTranslateValidationFlags GetMaterialTranslateValidationFlags() const;
 #endif
 
 private:

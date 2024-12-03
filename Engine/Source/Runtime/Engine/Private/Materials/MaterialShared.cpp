@@ -2371,6 +2371,11 @@ void FMaterialResource::GetShaderTags(TArray<FName>& OutShaderTags) const
 	OutShaderTags.Append(CachedExpressionData.EditorOnlyData->ShaderTags);
 }
 
+EMaterialTranslateValidationFlags FMaterialResource::GetMaterialTranslateValidationFlags() const
+{
+	return Material->GetMaterialTranslateValidationFlags();
+}
+
 void FMaterialResource::NotifyCompilationFinished()
 {
 	UMaterial::NotifyCompilationFinished(MaterialInstance ? (UMaterialInterface*)MaterialInstance : (UMaterialInterface*)Material);

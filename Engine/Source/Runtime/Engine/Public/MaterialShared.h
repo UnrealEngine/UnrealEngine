@@ -1806,7 +1806,13 @@ private:
 	friend class UE::Cook::FODSCClientData;
 };
 
-
+/** Flags that define the behavior of material translation validation. */
+enum class EMaterialTranslateValidationFlags : uint32
+{
+	None = 0,
+	Strict_RuntimeVirtualTexture = 1 << 0,
+};
+ENUM_CLASS_FLAGS(EMaterialTranslateValidationFlags)
 
 /** 
  * Enum that contains entries for the ways that material properties need to be compiled.
@@ -2284,6 +2290,7 @@ public:
 	virtual int32 GetNeuralProfileId() const { return INDEX_NONE; }
 	virtual bool IsVariableRateShadingAllowed() const { return true; }
 	virtual void GetShaderTags(TArray<FName>& OutShaderTags) const {};
+	virtual EMaterialTranslateValidationFlags GetMaterialTranslateValidationFlags() const { return EMaterialTranslateValidationFlags::None; }
 
 	/**
 	 * Should shaders compiled for this material be saved to disk?
@@ -3067,6 +3074,7 @@ public:
 
 #if WITH_EDITOR
 	ENGINE_API void GetShaderTags(TArray<FName>& OutShaderTags) const override;
+	ENGINE_API EMaterialTranslateValidationFlags GetMaterialTranslateValidationFlags() const override;
 	ENGINE_API virtual void NotifyCompilationFinished() override;
 	/** Allows to associate the shader resources with the asset for load order. */
 	ENGINE_API virtual FName GetAssetPath() const override;
