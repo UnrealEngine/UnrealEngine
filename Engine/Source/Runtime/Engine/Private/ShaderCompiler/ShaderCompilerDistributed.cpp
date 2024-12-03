@@ -191,6 +191,19 @@ void FShaderCompileDistributedThreadRunnable_Interface::DispatchShaderCompileJob
 	TaskCommandData.ExtraCommandArgs = FString::Printf(TEXT("%s%s"), *FCommandLine::GetSubprocessCommandline(), GIsBuildMachine ? TEXT(" -buildmachine") : TEXT(""));
 	TaskCommandData.Dependencies = GetDependencyFilesForJobs(JobsToSerialize);
 
+	// Register any debug info paths that may be written to as additional output folders
+	// Without this remote tasks can incorrectly report that the debug info paths do not exist
+	for (const FShaderCommonCompileJobPtr& Job : JobsToSerialize)
+	{
+		Job->ForEachSingleShaderJob([&TaskCommandData](FShaderCompileJob& SingleJob)
+			{
+				if (SingleJob.Input.DumpDebugInfoEnabled())
+				{
+					TaskCommandData.AdditionalOutputFolders.Add(SingleJob.Input.DumpDebugInfoPath);
+				};
+			});
+	}
+
 	if (DistributedShaderCompilerVariables::GDistributedJobDescriptionLevel > 0)
 	{
 		TaskCommandData.Description = BuildCompactTaskDescription(JobsToSerialize);

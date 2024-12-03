@@ -30,7 +30,7 @@ typedef TSharedPtr<TArray<ANSICHAR>, ESPMode::ThreadSafe> FShaderSharedAnsiStrin
 // this is for the protocol, not the data, bump if FShaderCompilerInput/FShaderPreprocessOutput serialization, SerializeWorkerInput or ProcessInputFromArchive changes.
 inline const int32 ShaderCompileWorkerInputVersion = 29;
 // this is for the protocol, not the data, bump if FShaderCompilerOutput or WriteToOutputArchive changes.
-inline const int32 ShaderCompileWorkerOutputVersion = 26;
+inline const int32 ShaderCompileWorkerOutputVersion = 27;
 // this is for the protocol, not the data.
 inline const int32 ShaderCompileWorkerSingleJobHeader = 'S';
 // this is for the protocol, not the data.
@@ -38,7 +38,7 @@ inline const int32 ShaderCompileWorkerPipelineJobHeader = 'P';
 
 // Modify this to invalidate _just_ the cache/DDC entries for individual shaders (will not cause shadermaps to rebuild if they are not otherwise out-of-date).
 // This should be bumped for changes to the FShaderCompilerOutput data structure (in addition to ShaderCompileWorkerOutputVersion)
-inline static const FGuid UE_SHADER_CACHE_VERSION = FGuid("5E33C861-2B87-4B58-A4B4-741C3E064881");
+inline static const FGuid UE_SHADER_CACHE_VERSION = FGuid("902C35E9-5B0A-460C-96FF-C988651E9B50");
 
 namespace UE::ShaderCompiler
 {
@@ -553,7 +553,6 @@ struct FShaderCompilerOutput
 	,	PreprocessTime(0.0)
 	,	bSucceeded(false)
 	,	bSupportsQueryingUsedAttributes(false)
-	,	bSerializeModifiedSource(false)
 	,	bSerializingForCache(false)
 	{
 	}
@@ -572,13 +571,14 @@ struct FShaderCompilerOutput
 	double PreprocessTime;
 	bool bSucceeded;
 	bool bSupportsQueryingUsedAttributes;
+	UE_DEPRECATED(5.6, "bSerializeModifiedSource is no longer used")
 	bool bSerializeModifiedSource;
 	bool bSerializingForCache;
 	TArray<FString> UsedAttributes;
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	// Explicitly-defaulted copy/move ctors & assignment operators are needed temporarily due to deprecation
-	// of PragmaDirectives field. These can be removed once the deprecation window for said field ends.
+	// of PragmaDirectives and bSerializeModifiedSource fields. These can be removed once the deprecation window for said fields ends.
 	FShaderCompilerOutput(FShaderCompilerOutput&&) = default;
 	FShaderCompilerOutput(const FShaderCompilerOutput&) = default;
 	FShaderCompilerOutput& operator=(FShaderCompilerOutput&&) = default;
@@ -658,12 +658,8 @@ struct FShaderCompilerOutput
 		Ar << Output.NumInstructions;
 		Ar << Output.NumTextureSamplers;
 		Ar << Output.bSucceeded;
-		Ar << Output.bSerializeModifiedSource;
-		if (Output.bSerializeModifiedSource)
-		{
-			Ar << Output.ModifiedShaderSource;
-			Ar << Output.ModifiedEntryPointName;
-		}
+		Ar << Output.ModifiedShaderSource;
+		Ar << Output.ModifiedEntryPointName;
 		Ar << Output.PlatformDebugData;
 		Ar << Output.ShaderStatistics;
 

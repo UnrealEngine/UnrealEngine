@@ -28,6 +28,7 @@ struct FTaskCommandData
 	FString Description; // Optional string describing the task. Shows up in UBA trace files for each job.
 	uint32 DispatcherPID = 0;
 	TArray<FString> Dependencies;
+	TArray<FString> AdditionalOutputFolders; // Optional additional folder(s) which task may write artifacts to
 };
 
 struct FTask

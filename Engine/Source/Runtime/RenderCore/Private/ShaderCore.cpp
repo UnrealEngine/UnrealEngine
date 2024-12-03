@@ -1680,6 +1680,14 @@ public:
 		Job.Output.Target = Job.Input.Target;
 		// also set the job input hash on the output struct for validation purposes
 		Job.Output.ValidateInputHash = Job.Input.Hash;
+
+		// clear out the modified source/entry point fields if they aren't needed to avoid the data transfer/ddc overhead
+		if (!Job.Input.NeedsOriginalShaderSource())
+		{
+			Job.Output.ModifiedShaderSource.Empty();
+			Job.Output.ModifiedEntryPointName.Empty();
+		}
+
 		if (Job.Output.bSucceeded)
 		{
 			Job.Output.GenerateOutputHash();
@@ -1728,7 +1736,7 @@ bool PreprocessShader(FShaderCommonCompileJob* Job)
 				FString Error = FString::Printf(
 					TEXT("Preprocessing %s stage skipped due to earlier stage preprocessing failure."),
 					GetShaderFrequencyString(StageJob->Input.Target.GetFrequency()));
-				StageJob->Output.Errors.Add(FShaderCompilerError(*Error));
+				StageJob->Output.Errors.Add(FShaderCompilerError(MoveTemp(Error)));
 			}
 		}
 		return !bAnyFailed;
@@ -4108,11 +4116,6 @@ void FShaderCompileJob::AppendDebugName(FStringBuilderBase& OutName) const
 
 void FShaderCompileJob::SerializeWorkerOutput(FArchive& Ar)
 {
-	// Only serialize the modified source/entry point if either:
-	// (a) this job requires debug output (since this is done in the cooker process the modified source is needed outside of SCW)
-	// or (b) the "extract shader source" setting is enabled (i.e. something upstream explicitly wants the final source passed to the compiler).
-	Output.bSerializeModifiedSource = Input.DumpDebugInfoEnabled() || Input.ExtraSettings.bExtractShaderSource;
-
 	Ar << Output;
 
 	bool bSecondaryOutput = SecondaryOutput.IsValid();
