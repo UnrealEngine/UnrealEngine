@@ -35,27 +35,17 @@ bool UInterchangeActorFactoryNode::GetCustomGlobalTransform(FTransform& Attribut
 
 bool UInterchangeActorFactoryNode::SetCustomGlobalTransform(const FTransform& AttributeValue, bool bAddApplyDelegate)
 {
-	IMPLEMENT_NODE_ATTRIBUTE_SETTER_WITH_CUSTOM_DELEGATE_WITH_CUSTOM_CLASS(
-		UInterchangeActorFactoryNode,
-		GlobalTransform,
-		FTransform,
-		USceneComponent
-	);
+	IMPLEMENT_NODE_ATTRIBUTE_SETTER_WITH_CUSTOM_DELEGATE_WITH_CUSTOM_CLASS(UInterchangeActorFactoryNode, GlobalTransform, FTransform, USceneComponent);
 }
 
 bool UInterchangeActorFactoryNode::GetCustomLocalTransform(FTransform& AttributeValue) const
 {
-	IMPLEMENT_NODE_ATTRIBUTE_GETTER(GlobalTransform, FTransform);
+	IMPLEMENT_NODE_ATTRIBUTE_GETTER(LocalTransform, FTransform);
 }
 
 bool UInterchangeActorFactoryNode::SetCustomLocalTransform(const FTransform& AttributeValue, bool bAddApplyDelegate)
 {
-	IMPLEMENT_NODE_ATTRIBUTE_SETTER_WITH_CUSTOM_DELEGATE_WITH_CUSTOM_CLASS(
-		UInterchangeActorFactoryNode,
-		GlobalTransform,
-		FTransform,
-		USceneComponent
-	);
+	IMPLEMENT_NODE_ATTRIBUTE_SETTER_WITH_CUSTOM_DELEGATE_WITH_CUSTOM_CLASS(UInterchangeActorFactoryNode, LocalTransform, FTransform, USceneComponent);
 }
 
 bool UInterchangeActorFactoryNode::GetCustomComponentVisibility(bool& AttributeValue) const
@@ -78,18 +68,28 @@ bool UInterchangeActorFactoryNode::SetCustomActorVisibility(bool AttributeValue,
 	IMPLEMENT_NODE_ATTRIBUTE_SETTER_WITH_CUSTOM_DELEGATE_WITH_CUSTOM_CLASS(UInterchangeActorFactoryNode, ActorVisibility, bool, USceneComponent);
 }
 
+bool UInterchangeActorFactoryNode::GetCustomActorClassName(FString& AttributeValue) const
+{
+	IMPLEMENT_NODE_ATTRIBUTE_GETTER(ActorClassName, FString);
+}
+
+bool UInterchangeActorFactoryNode::SetCustomActorClassName(const FString& AttributeValue)
+{
+	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(ActorClassName, FString);
+}
+
+bool UInterchangeActorFactoryNode::GetCustomMobility(uint8& AttributeValue) const
+{
+	IMPLEMENT_NODE_ATTRIBUTE_GETTER(Mobility, uint8);
+}
+
+bool UInterchangeActorFactoryNode::SetCustomMobility(const uint8& AttributeValue, bool bAddApplyDelegate)
+{
+	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(Mobility, uint8);
+}
+
 bool UInterchangeActorFactoryNode::ApplyCustomGlobalTransformToAsset(UObject* Asset) const
 {
-	FTransform LocalTransform;
-	if (GetCustomLocalTransform(LocalTransform))
-	{
-		if (USceneComponent* Component = Cast<USceneComponent>(Asset))
-		{
-			Component->SetRelativeTransform(LocalTransform);
-			return true;
-		}
-	}
-
 	FTransform GlobalTransform;
 	if (GetCustomGlobalTransform(GlobalTransform))
 	{
@@ -107,10 +107,34 @@ bool UInterchangeActorFactoryNode::FillCustomGlobalTransformFromAsset(UObject* A
 {
 	if (const USceneComponent* Component = Cast<USceneComponent>(Asset))
 	{
-		FTransform LocalTransform = Component->GetRelativeTransform();
 		FTransform GlobalTransform = Component->GetComponentToWorld();
+		return SetCustomGlobalTransform(GlobalTransform, false);
+	}
 
-		return this->SetCustomLocalTransform(LocalTransform, false) || this->SetCustomGlobalTransform(GlobalTransform, false);
+	return false;
+}
+
+bool UInterchangeActorFactoryNode::ApplyCustomLocalTransformToAsset(UObject* Asset) const
+{
+	FTransform LocalTransform;
+	if (GetCustomLocalTransform(LocalTransform))
+	{
+		if (USceneComponent* Component = Cast<USceneComponent>(Asset))
+		{
+			Component->SetRelativeTransform(LocalTransform);
+			return true;
+		}
+	}
+
+	return false;
+}
+
+bool UInterchangeActorFactoryNode::FillCustomLocalTransformFromAsset(UObject* Asset)
+{
+	if (const USceneComponent* Component = Cast<USceneComponent>(Asset))
+	{
+		FTransform LocalTransform = Component->GetRelativeTransform();
+		return this->SetCustomLocalTransform(LocalTransform, false);
 	}
 
 	return false;
@@ -205,27 +229,10 @@ void UInterchangeActorFactoryNode::CopyWithObject(const UInterchangeFactoryBaseN
 
 	if (const UInterchangeActorFactoryNode* ActorFactoryNode = Cast<UInterchangeActorFactoryNode>(SourceNode))
 	{
-		COPY_NODE_DELEGATES_WITH_CUSTOM_DELEGATE(
-			ActorFactoryNode,
-			UInterchangeActorFactoryNode,
-			GlobalTransform,
-			FTransform,
-			USceneComponent::StaticClass()
-		)
-		COPY_NODE_DELEGATES_WITH_CUSTOM_DELEGATE(
-			ActorFactoryNode,
-			UInterchangeActorFactoryNode,
-			ComponentVisibility,
-			bool,
-			USceneComponent::StaticClass()
-		)
-		COPY_NODE_DELEGATES_WITH_CUSTOM_DELEGATE(
-			ActorFactoryNode,
-			UInterchangeActorFactoryNode,
-			ActorVisibility,
-			bool,
-			USceneComponent::StaticClass()
-		)
+		COPY_NODE_DELEGATES_WITH_CUSTOM_DELEGATE(ActorFactoryNode, UInterchangeActorFactoryNode, GlobalTransform, FTransform, USceneComponent::StaticClass())
+		COPY_NODE_DELEGATES_WITH_CUSTOM_DELEGATE(ActorFactoryNode, UInterchangeActorFactoryNode, LocalTransform, FTransform, USceneComponent::StaticClass())
+		COPY_NODE_DELEGATES_WITH_CUSTOM_DELEGATE(ActorFactoryNode, UInterchangeActorFactoryNode, ComponentVisibility, bool, USceneComponent::StaticClass())
+		COPY_NODE_DELEGATES_WITH_CUSTOM_DELEGATE(ActorFactoryNode, UInterchangeActorFactoryNode, ActorVisibility, bool, USceneComponent::StaticClass())
 	}
 }
 

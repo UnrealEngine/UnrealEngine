@@ -41,28 +41,16 @@ public:
 	bool SetCustomActorVisibility(bool AttributeValue, bool bAddApplyDelegate = true);
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | ActorFactory")
-	bool GetCustomActorClassName(FString& AttributeValue) const
-	{
-		IMPLEMENT_NODE_ATTRIBUTE_GETTER(ActorClassName, FString);
-	}
+	bool GetCustomActorClassName(FString& AttributeValue) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | ActorFactory")
-	bool SetCustomActorClassName(const FString& AttributeValue)
-	{
-		IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(ActorClassName, FString);
-	}
+	bool SetCustomActorClassName(const FString& AttributeValue);
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | ActorFactory")
-	bool GetCustomMobility(uint8& AttributeValue) const
-	{
-		IMPLEMENT_NODE_ATTRIBUTE_GETTER(Mobility, uint8);
-	}
+	bool GetCustomMobility(uint8& AttributeValue) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | ActorFactory")
-	bool SetCustomMobility(const uint8& AttributeValue, bool bAddApplyDelegate = true)
-	{
-		IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(Mobility, uint8);
-	}
+	bool SetCustomMobility(const uint8& AttributeValue, bool bAddApplyDelegate = true);
 
 	virtual void CopyWithObject(const UInterchangeFactoryBaseNode* SourceNode, UObject* Object) override;
 
@@ -101,6 +89,9 @@ private:
 
 	bool ApplyCustomComponentVisibilityToAsset(UObject* Asset) const;
 	bool FillCustomComponentVisibilityFromAsset(UObject* Asset);
+
+	bool ApplyCustomLocalTransformToAsset(UObject* Asset) const;
+	bool FillCustomLocalTransformFromAsset(UObject* Asset);
 
 	bool ApplyCustomActorVisibilityToAsset(UObject* Asset) const;
 	bool FillCustomActorVisibilityFromAsset(UObject* Asset);
