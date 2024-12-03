@@ -494,7 +494,7 @@ static bool CheckDescendantsAreAlsoCulledForTarget(USceneComponent const* SceneC
 		}
 		else
 		{
-			UE_LOG(LogSceneComponent, Display, TEXT("Scene component %s will eot be culled"), *GetPathNameSafe(ChildSceneComponent));
+			UE_LOG(LogSceneComponent, Display, TEXT("Scene component %s will be culled"), *GetPathNameSafe(ChildSceneComponent));
 		}
 	}
 
