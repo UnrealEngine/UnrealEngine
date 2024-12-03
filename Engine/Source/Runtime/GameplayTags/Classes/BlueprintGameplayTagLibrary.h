@@ -282,7 +282,7 @@ class UBlueprintGameplayTagLibrary : public UBlueprintFunctionLibrary
 	 *
 	 * @param TagContainer	The tag container to get the debug string from.
 	 */
-	UFUNCTION(BlueprintPure, Category = "GameplayTags", meta = (BlueprintThreadSafe))
+	UFUNCTION(BlueprintPure, Category = "GameplayTags", meta = (BlueprintThreadSafe, BlueprintAutocast))
 	static GAMEPLAYTAGS_API FString GetDebugStringFromGameplayTagContainer(const FGameplayTagContainer& TagContainer);
 
 	/**
@@ -290,7 +290,7 @@ class UBlueprintGameplayTagLibrary : public UBlueprintFunctionLibrary
 	 *
 	 * @param GameplayTag	The tag to get the debug string from.
 	 */
-	UFUNCTION(BlueprintPure, Category = "GameplayTags", meta = (BlueprintThreadSafe))
+	UFUNCTION(BlueprintPure, Category = "GameplayTags", meta = (BlueprintThreadSafe, BlueprintAutocast))
 	static GAMEPLAYTAGS_API FString GetDebugStringFromGameplayTag(FGameplayTag GameplayTag);
 
 };

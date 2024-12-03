@@ -154,7 +154,7 @@ class UKismetInputLibrary : public UBlueprintFunctionLibrary
 	/**
 	 * Returns the display name of the key.
 	 */
-	UFUNCTION(BlueprintPure, meta = (DisplayName = "Get Key Display Name"), Category="Input|Key")
+	UFUNCTION(BlueprintPure, meta = (DisplayName = "Get Key Display Name", BlueprintAutocast), Category="Input|Key")
 	static ENGINE_API FText Key_GetDisplayName(const FKey& Key, bool bLongDisplayName = true);
 
 	/**
