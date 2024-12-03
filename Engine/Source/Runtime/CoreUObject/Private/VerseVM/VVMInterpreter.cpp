@@ -14,6 +14,7 @@
 #include "VerseVM/Inline/VVMIntInline.h"
 #include "VerseVM/Inline/VVMMapInline.h"
 #include "VerseVM/Inline/VVMMutableArrayInline.h"
+#include "VerseVM/Inline/VVMNativeConstructorWrapperInline.h"
 #include "VerseVM/Inline/VVMScopeInline.h"
 #include "VerseVM/Inline/VVMUniqueStringInline.h"
 #include "VerseVM/Inline/VVMValueInline.h"
@@ -107,6 +108,90 @@ namespace Verse
 // before it has a concretely defined value. However, if we define a value in a bytecode slot before it's
 // used, we can elide the allocation of the VPlaceholder altogether.
 
+/*
+  # Object archetype construction semantics
+  ## Basic terminology
+
+  A class **constructor** contains the bytecode of its body (including field initializers, `block`s, `let`s, etc.).  A
+  **constructor** represents a similar thing for the body of constructor functions. These are also referred to as **body
+  worker functions**.
+
+  An **archetype** is a data structure that just represents the fields that can be initialized by a constructor/body
+  worker function, along with storing the type of each field. We use this for determining the shape of an object and
+  which fields' data will live in the object versus living in the shape; this tells us how to allocate the memory for
+  said object.
+
+
+  ## Constructors, delegating constructors, and side effects
+
+  Constructors can forward to other constructors (this is also referred to as a _delegating constructor_).
+  The semantics here are illustrated in the following examples:
+
+  A basic example:
+
+  ```
+  c1 := class { A:int = 1 }
+
+  MakeC1_1<constructor>():= c1:
+	  block{SideEffectB()}
+	  A := 3 # This doesn't unify because `MakeC1` already initializes `A`
+	  block{SideEffectC()}}
+
+  MakeC1<constructor>():= c1:
+	  A := 2
+	  block{SideEffectA()}
+	  MakeC1_1<constructor>() # This is to a call of `c1`, which executes as per-normal.
+
+  O:= MakeC1()
+  O.A = 2
+  # The order of the side effects are as indicated by the function names in lexicographical order.
+  ```
+  The side effects execute in the order `SideEffectA`, then `SideEffectB`, and then finally `SideEffectC`.
+
+  However, in the case of a delegating constructor to a base class, the semantics are slightly different. In such a
+  case, before the call to the delegating constructor, the current class's body is run first, along with any side
+  effects that it produces, _then_ the call to the delegating constructor is made. The following example illustrates:
+
+  ```
+  c1 := class { A:int = 1 }
+  c2 := class(c1):
+	  block {SideEffectB()}
+	  A<override>:int = 2 # This is what actually initializes `A`
+	  block {SideEffectC()}
+
+  MakeC1_1<constructor>():= c1:
+	  block{SideEffectE()}
+	  A := 3
+	  block{SideEffectF()}}
+
+  MakeC1<constructor>():= c1:
+	  A := 4
+	  block{SideEffectD()}
+	  MakeC1_1<constructor>() # This is to a call of `c1`, which executes as per-normal.
+
+  MakeC2<constructor>():= c2:
+	  block{SideEffectA()}
+	  # Before `MakeC1` is called, we call `c2`'s constructor.
+	  # Note that we skip calling `c1`'s constructor from `c2`'s constructor in this case.
+	  MakeC1<constructor>()
+
+  O:= MakeC2()
+  O.A = 2
+  # The order of the side effects are as indicated by the function names in lexicographical order.
+  ```
+
+  Similarly, the side effects here execute in the order `SideEffectA`, then `SideEffectB`, then `SideEffectC`, and so on.
+
+  In order to implement these semantics correctly, we keep track of fields that we've already initialized using the
+  `CreateField` instruction, relying on the invariant that an uninitialized `VValue` represents an uninitialized field.
+
+  In the archetypes, we set them to either point to the delegating archetype representing the nested constructor,
+  or, if none exists, we set it to the class body constructor (since an archetype may not initialize all fields in the class).
+  The base class body archetype will, naturally, point to nothing. When we construct a new object, we walk the archetype
+  linked list and determine the entries that will be initialized in the object/shape, which is how we determine the emergent
+  type to create/vend for the object.
+ */
+
 // This is used as a special PC to get the interpreter to break out of its loop.
 FOpErr StopInterpreterSentry;
 // This is used as a special PC to get the interpreter to throw a runtime error from the watchdog.
@@ -198,17 +283,27 @@ static void UnboxArguments(FAllocationContext Context, uint32 NumParams, uint32 
 }
 
 template <typename ReturnSlotType, typename ArgFunction, typename NamedArgFunction>
-static VFrame& MakeFrameForCallee(FRunningContext Context, FOp* CallerPC, VFrame* CallerFrame, ReturnSlotType ReturnSlot, VFunction& Function, uint32 NumArgs, TArrayView<TWriteBarrier<VUniqueString>>* NamedArgs, ArgFunction GetArg, NamedArgFunction GetNamedArg)
+static VFrame& MakeFrameForCallee(
+	FRunningContext Context,
+	FOp* CallerPC,
+	VFrame* CallerFrame,
+	ReturnSlotType ReturnSlot,
+	VProcedure& Procedure,
+	TWriteBarrier<VValue> Self,
+	TWriteBarrier<VScope> Scope,
+	const uint32 NumArgs,
+	TArrayView<TWriteBarrier<VUniqueString>>* NamedArgs,
+	ArgFunction GetArg,
+	NamedArgFunction GetNamedArg)
 {
-	VProcedure& Procedure = Function.GetProcedure();
 	VFrame& Frame = VFrame::New(Context, CallerPC, CallerFrame, ReturnSlot, Procedure);
 
 	check(FRegisterIndex::PARAMETER_START + Procedure.NumPositionalParameters + Procedure.NumNamedParameters <= Procedure.NumRegisters);
 
-	Frame.Registers[FRegisterIndex::SELF].Set(Context, Function.Self.Get());
-	if (VScope* LexicalScope = Function.ParentScope.Get())
+	Frame.Registers[FRegisterIndex::SELF].Set(Context, Self.Get());
+	if (Scope)
 	{
-		Frame.Registers[FRegisterIndex::SCOPE].Set(Context, *LexicalScope);
+		Frame.Registers[FRegisterIndex::SCOPE].Set(Context, *Scope.Get());
 	}
 
 	UnboxArguments(
@@ -420,7 +515,14 @@ class FInterpreter
 		}
 		else
 		{
-			String += Operand->ToString(Context, EValueStringFormat::CellsWithAddresses);
+			if (Operand)
+			{
+				String += Operand->ToString(Context, EValueStringFormat::CellsWithAddresses);
+			}
+			else
+			{
+				String += "(NULL)";
+			}
 		}
 	}
 
@@ -1564,7 +1666,7 @@ class FInterpreter
 			VValue Self;
 			if constexpr (std::is_same_v<OpType, FOpCallWithSelf>)
 			{
-				V_DIE_IF(NativeFunction->HasSelf());
+				V_DIE_IF(NativeFunction->HasSelf()); // Since we are passing `Self` explicitly, this shouldn't have been previously-bound
 				Self = GetOperand(Op.Self);
 			}
 			else
@@ -1774,16 +1876,27 @@ class FInterpreter
 		}
 
 		bool bNativeRepresentation = Op.bNativeBound || Attrs.Num() > 0 || InheritedClasses.ContainsByPredicate([](VClass* Class) { return Class->IsNativeRepresentation(); });
-		VClass& NewClass = VClass::New(
-			Context, Op.Package.Get(), Op.RelativePath.Get(), Op.ClassName.Get(),
-			AttrIndicesValue, AttrsValue, ImportStruct, Op.bNativeBound, bNativeRepresentation,
-			Op.ClassKind, InheritedClasses, *Op.Constructor);
-		if (ImportStruct)
-		{
-			GlobalProgram->AddImport(Context, NewClass);
-		}
 
-		DEF(Op.Dest, NewClass);
+		// We're doing this because the placeholder during codegen time isn't yet concrete.
+		REQUIRE_CONCRETE(Op.Archetype->NextArchetype.Get(Context));
+		VClass& NewClass = VClass::New(
+			Context,
+			Op.Package.Get(),
+			Op.RelativePath.Get(),
+			Op.ClassName.Get(),
+			AttrIndicesValue,
+			AttrsValue,
+			ImportStruct,
+			Op.bNativeBound,
+			bNativeRepresentation,
+			Op.ClassKind,
+			InheritedClasses,
+			*Op.Archetype,
+			*Op.ConstructorBody);
+
+		DEF(Op.ClassDest, NewClass);
+		DEF(Op.ArchetypeDest, NewClass.GetArchetype());
+		DEF(Op.ConstructorDest, NewClass.GetConstructor());
 		return {FOpResult::Return};
 	}
 
@@ -1798,13 +1911,11 @@ class FInterpreter
 		{
 			return {FOpResult::Return};
 		}
-
-		// TODO: Require concrete attribute values.
-
 		// Require concrete field types.
-		for (uint32 Index = 0; Index < Class.GetConstructor().NumEntries; ++Index)
+		const uint32 NumArchetypeEntries = Class.GetArchetype().NumEntries;
+		for (uint32 Index = 0; Index < NumArchetypeEntries; ++Index)
 		{
-			VConstructor::VEntry& Entry = Class.GetConstructor().Entries[Index];
+			VArchetype::VEntry& Entry = Class.GetArchetype().Entries[Index];
 			if (VPropertyType* FieldType = Entry.Type.Get())
 			{
 				FOpResult Result = RequireTypeConcrete(*FieldType);
@@ -1812,6 +1923,16 @@ class FInterpreter
 				{
 					return Result;
 				}
+			}
+		}
+
+		if (Class.Attributes)
+		{
+			const uint32 NumAttributes = Class.Attributes->Num();
+			for (uint32 Index = 0; Index < NumAttributes; ++Index)
+			{
+				VValue AttributeValue = Class.Attributes->GetValue(Index);
+				REQUIRE_CONCRETE(AttributeValue);
 			}
 		}
 
@@ -1863,46 +1984,48 @@ class FInterpreter
 	}
 
 	template <typename OpType>
-	FOpResult NewObjectImpl(OpType& Op, VClass& Class, VValue& NewObject, TArray<VFunction*>& Initializers)
+	FOpResult NewObjectImpl(OpType& Op)
 	{
-		auto Values = GetOperands(Op.Values);
-		const uint32 NumFields = Op.Fields->Num();
-		const uint32 NumValues = Values.Num();
+		VValue ArchetypeOperand = GetOperand(Op.Archetype);
+		REQUIRE_CONCRETE(ArchetypeOperand);
+		VArchetype& Archetype = ArchetypeOperand.StaticCast<VArchetype>();
 
-		V_DIE_UNLESS(NumFields == NumValues);
+		// This should have been set previously when the `VClass` constructor was run.
+		REQUIRE_CONCRETE(Archetype.Class.Get(Context));
+		VClass& ObjectClass = Archetype.Class.Get(Context).StaticCast<VClass>();
 
-		TArray<VValue> ArchetypeValues;
-		ArchetypeValues.Reserve(NumValues);
-		for (uint32 Index = 0; Index < NumValues; ++Index)
-		{
-			VValue CurrentValue = GetOperand(Values[Index]);
-			REQUIRE_CONCRETE(CurrentValue);
-			ArchetypeValues.Add(CurrentValue);
-		}
-		VUniqueStringSet& ArchetypeFields = *Op.Fields.Get();
+		// TODO: (yiliang.siew) We also need the delegating archetype to be concrete here, but we'll get
+		// into a suspension loop if we do so because the class isn't yet concrete.
+		REQUIRE_CONCRETE(Archetype.NextArchetype.Get(Context));
 
 		// UObject/VNativeStruct or VObject?
-		bool bNativeRepresentation = Class.IsNativeRepresentation();
-		if (!bNativeRepresentation && !Class.IsStruct())
+		bool bNativeRepresentation = ObjectClass.IsNativeRepresentation();
+		if (!bNativeRepresentation && !ObjectClass.IsStruct())
 		{
+			// Debugging functionality. This lets us test that both paths work as expected and not just with the smaller
+			// subset of code that uses native Verse interop.
 			const float UObjectProbability = CVarUObjectProbability.GetValueOnAnyThread();
 			bNativeRepresentation = UObjectProbability > 0.0f && (UObjectProbability > RandomUObjectProbability.FRand());
 		}
+
+		// In the non-native case, the `VObject` isn't actually wrapped, but the bytecode assumes it is and
+		// `UnwrapNativeConstructorWrapper` internally just no-ops in that case.
+		VValue NewObject;
 		if (bNativeRepresentation)
 		{
-			if (!Class.IsStruct())
+			if (!ObjectClass.IsStruct())
 			{
 				if (!verse::CanAllocateUObjects())
 				{
-					RAISE_RUNTIME_ERROR_FORMAT(Context, ERuntimeDiagnostic::ErrRuntime_MemoryLimitExceeded, TEXT("Ran out of memory for allocating `UObject`s while attempting to construct a Verse object of type %s!"), *Class.GetBaseName().AsString());
+					RAISE_RUNTIME_ERROR_FORMAT(Context, ERuntimeDiagnostic::ErrRuntime_MemoryLimitExceeded, TEXT("Ran out of memory for allocating `UObject`s while attempting to construct a Verse object of type %s!"), *ObjectClass.GetBaseName().AsString());
 					return {FOpResult::Error};
 				}
 
-				NewObject = Class.NewUObject(Context, ArchetypeFields, ArchetypeValues, Initializers);
+				NewObject = ObjectClass.NewUObject(Context); // `NewUObject` wraps the newly-allocated `UObject` in a `VNativeConstructorWrapper` internally and returns it.
 			}
 			else
 			{
-				FOpResult Result = Class.NewNativeStruct(Context, ArchetypeFields, ArchetypeValues, Initializers);
+				FOpResult Result = ObjectClass.NewNativeStruct(Context);
 				OP_RESULT_HELPER(Result);
 
 				NewObject = Result.Value;
@@ -1910,9 +2033,8 @@ class FInterpreter
 		}
 		else
 		{
-			NewObject = Class.NewVObject(Context, ArchetypeFields, ArchetypeValues, Initializers);
+			NewObject = ObjectClass.NewVObject(Context, Archetype);
 		}
-
 		DEF(Op.Dest, NewObject);
 
 		return {FOpResult::Return};
@@ -1924,7 +2046,15 @@ class FInterpreter
 		VValue ObjectOperand = GetOperand(Op.Object);
 		REQUIRE_CONCRETE(ObjectOperand);
 
-		if (ObjectOperand.IsCell())
+		VUniqueString& FieldName = *Op.Name.Get();
+		VValue FieldValue;
+		// NOTE: (yiliang.siew) We handle both the case where the native operand may be wrapped or not.
+		// It would be wrapped if we tried to load a field during construction. (i.e. in a `block` of a constructor.)
+		if (VNativeConstructorWrapper* ObjectWrapper = ObjectOperand.DynamicCast<VNativeConstructorWrapper>(); ObjectWrapper)
+		{
+			ObjectOperand = ObjectWrapper->WrappedObject();
+		}
+		if (VObject* Object = ObjectOperand.DynamicCast<VObject>(); Object) // Handles both `VValueObject`s and `VNativeStruct`s.
 		{
 			VCell& Cell = ObjectOperand.AsCell();
 
@@ -1959,10 +2089,8 @@ class FInterpreter
 				}
 			}
 
-			VUniqueString& FieldName = *Op.Name.Get();
-			VObject& Object = Cell.StaticCast<VObject>();
 			FCacheCase CacheCase;
-			VValue FieldValue = Object.LoadField(Context, FieldName, &CacheCase);
+			FieldValue = Object->LoadField(Context, FieldName, &CacheCase);
 
 			if constexpr (std::is_same_v<OpType, FOpLoadField>)
 			{
@@ -1999,10 +2127,15 @@ class FInterpreter
 			DEF(Op.Dest, FieldValue);
 			return {FOpResult::Return};
 		}
-
-		VUniqueString& FieldName = *Op.Name.Get();
-		UObject* UeObject = ObjectOperand.ExtractUObject();
-		VValue FieldValue = UVerseClass::LoadField(Context, UeObject, FieldName);
+		else if (UObject* UEObject = ObjectOperand.ExtractUObject())
+		{
+			FieldValue = UVerseClass::LoadField(Context, UEObject, FieldName);
+		}
+		else
+		{
+			V_DIE("Unsupported operand to a `LoadField` operation when loading: %s!", *FieldName.AsString());
+		}
+		V_DIE_UNLESS(FieldValue);
 		DEF(Op.Dest, FieldValue);
 		return {FOpResult::Return};
 	}
@@ -2020,21 +2153,25 @@ class FInterpreter
 
 		// Currently, we only allow object instances (of classes) to be referred to by `Self`.
 		V_DIE_UNLESS(SelfOperand.IsCellOfType<VValueObject>() || SelfOperand.IsUObject());
-		if (VValueObject* OperandValueObject = SelfOperand.DynamicCast<VValueObject>())
+		if (VValueObject* SelfValueObject = SelfOperand.DynamicCast<VValueObject>())
 		{
-			V_DIE_IF(OperandValueObject->IsStruct()); // Structs don't support inheritance or methods.
+			V_DIE_IF(SelfValueObject->IsStruct()); // Structs don't support inheritance or methods.
 		}
 
 		// NOTE: (yiliang.siew) We need to allocate a new function here for now in order to support passing methods around
 		// as first-class values, since the method for each caller can't just be shared as the function from the
 		// shape/constructor.
 		VScope& Scope = ScopeOperand.StaticCast<VScope>();
-		// NOTE: (yiliang.siew) For now, the scope can only store a superclass. In the future when scopes can handle the
-		// captures for lambdas, this will have to be updated.
 		V_DIE_UNLESS(Scope.SuperClass);
-		VFunction* FunctionWithSelf = Scope.SuperClass->GetConstructor().LoadFunction(Context, FieldName, SelfOperand);
-		V_DIE_UNLESS(FunctionWithSelf);
 
+		VFunction* FunctionWithSelf = nullptr;
+		VArchetype* CurrentArchetype = &Scope.SuperClass->GetArchetype();
+		while (CurrentArchetype && !FunctionWithSelf)
+		{
+			FunctionWithSelf = CurrentArchetype->LoadFunction(Context, FieldName, SelfOperand);
+			CurrentArchetype = CurrentArchetype->NextArchetype.Get(Context).DynamicCast<VArchetype>();
+		}
+		V_DIE_UNLESS(FunctionWithSelf);
 		DEF(Op.Dest, *FunctionWithSelf);
 
 		return {FOpResult::Return};
@@ -2050,7 +2187,30 @@ class FInterpreter
 		VUniqueString& FieldName = *Op.Name.Get();
 
 		bool bSucceeded = false;
-		if (VObject* Object = ObjectOperand.DynamicCast<VObject>())
+
+		VValue UnwrappedObject;
+		if (VNativeConstructorWrapper* Wrapper = ObjectOperand.DynamicCast<VNativeConstructorWrapper>())
+		{
+			VValue WrappedObject = Wrapper->WrappedObject();
+			if (UObject* UEObject = WrappedObject.ExtractUObject())
+			{
+				UnwrappedObject = UEObject;
+			}
+			else if (VNativeStruct* NativeStruct = WrappedObject.DynamicCast<VNativeStruct>())
+			{
+				UnwrappedObject = *NativeStruct;
+			}
+			else
+			{
+				V_DIE("Currently, only wrapped `UObject`s and `VNativeStruct`s are supported for native objects!");
+			}
+		}
+		else
+		{
+			UnwrappedObject = ObjectOperand;
+		}
+
+		if (VObject* Object = UnwrappedObject.DynamicCast<VObject>())
 		{
 			const VEmergentType* EmergentType = Object->GetEmergentType();
 			VShape* Shape = EmergentType->Shape.Get();
@@ -2060,12 +2220,20 @@ class FInterpreter
 			switch (Field->Type)
 			{
 				case EFieldType::Offset:
+					checkSlow(Object->IsA<VValueObject>()); // Offset fields should only exist on non-native objects
 					bSucceeded = Def(Object->GetFieldData(*EmergentType->CppClassInfo)[Field->Index], ValueOperand);
 					break;
 
+				case EFieldType::Constant:
+					bSucceeded = Def(Field->Value.Get(), ValueOperand);
+					break;
+
 				// NOTE: VNativeRef::Set only makes sense here because UnifyField is only used for initialization.
+				// These cases should only exist for when the object is a `VNativeStruct`, since how we wrap objects is
+				// enforced by convention.
 				case EFieldType::FProperty:
 				{
+					checkSlow(Object->IsA<VNativeStruct>());
 					FOpResult Result = VNativeRef::Set<false>(Context, nullptr, Object->GetData(*EmergentType->CppClassInfo), Field->UProperty, ValueOperand);
 					OP_RESULT_HELPER(Result);
 					bSucceeded = true;
@@ -2073,50 +2241,48 @@ class FInterpreter
 				}
 				case EFieldType::FPropertyVar:
 				{
+					checkSlow(Object->IsA<VNativeStruct>());
 					FOpResult Result = VNativeRef::Set<false>(Context, nullptr, Object->GetData(*EmergentType->CppClassInfo), Field->UProperty, ValueOperand.StaticCast<VVar>().Get(Context));
 					OP_RESULT_HELPER(Result);
 					bSucceeded = true;
 					break;
 				}
-
 				case EFieldType::FVerseProperty:
+					checkSlow(Object->IsA<VNativeStruct>());
 					bSucceeded = Def(*Field->UProperty->ContainerPtrToValuePtr<VRestValue>(Object->GetData(*EmergentType->CppClassInfo)), ValueOperand);
-					break;
-				case EFieldType::Constant:
-					bSucceeded = Def(Field->Value.Get(), ValueOperand);
 					break;
 				default:
 					V_DIE("Field: %s has an unsupported type; cannot unify!", *Op.Name.Get()->AsString());
 					break;
 			}
 		}
-		else if (UObject* UeObject = ObjectOperand.ExtractUObject())
+		else if (UnwrappedObject.IsUObject())
 		{
-			UVerseClass* Class = CastChecked<UVerseClass>(UeObject->GetClass());
+			UObject* UEObject = UnwrappedObject.ExtractUObject();
+			UVerseClass* Class = CastChecked<UVerseClass>(UEObject->GetClass());
 			VShape* Shape = Class->Shape.Get();
-			V_DIE_UNLESS(Shape != nullptr);
+			V_DIE_UNLESS(Shape);
 			const VShape::VEntry* Field = Shape->GetField(FieldName);
-			V_DIE_UNLESS(Field != nullptr);
+			V_DIE_UNLESS(Field);
 			switch (Field->Type)
 			{
 				// NOTE: VNativeRef::Set only makes sense here because UnifyField is only used for initialization.
 				case EFieldType::FProperty:
 				{
-					FOpResult Result = VNativeRef::Set<false>(Context, nullptr, UeObject, Field->UProperty, ValueOperand);
+					FOpResult Result = VNativeRef::Set<false>(Context, nullptr, UEObject, Field->UProperty, ValueOperand);
 					OP_RESULT_HELPER(Result);
 					bSucceeded = true;
 					break;
 				}
 				case EFieldType::FPropertyVar:
 				{
-					FOpResult Result = VNativeRef::Set<false>(Context, nullptr, UeObject, Field->UProperty, ValueOperand.StaticCast<VVar>().Get(Context));
+					FOpResult Result = VNativeRef::Set<false>(Context, nullptr, UEObject, Field->UProperty, ValueOperand.StaticCast<VVar>().Get(Context));
 					OP_RESULT_HELPER(Result);
 					bSucceeded = true;
 					break;
 				}
-
 				case EFieldType::FVerseProperty:
-					bSucceeded = Def(*Field->UProperty->ContainerPtrToValuePtr<VRestValue>(UeObject), ValueOperand);
+					bSucceeded = Def(*Field->UProperty->ContainerPtrToValuePtr<VRestValue>(UEObject), ValueOperand);
 					break;
 				case EFieldType::Constant:
 					bSucceeded = Def(Field->Value.Get(), ValueOperand);
@@ -2128,7 +2294,7 @@ class FInterpreter
 		}
 		else
 		{
-			V_DIE("Unsupported operand to a `UnifyField` operation!");
+			V_DIE("Unsupported operand to a `UnifyField` operation when attempting to unify %s!", *FieldName.AsString());
 		}
 
 		return bSucceeded ? FOpResult{FOpResult::Return} : FOpResult{FOpResult::Fail};
@@ -2176,7 +2342,7 @@ class FInterpreter
 	template <typename OpType>
 	FOpResult SetFieldImpl(OpType& Op)
 	{
-		const VValue ObjectOperand = GetOperand(Op.Object);
+		VValue ObjectOperand = GetOperand(Op.Object);
 		REQUIRE_CONCRETE(ObjectOperand);
 		VValue Value = GetOperand(Op.Value);
 		VUniqueString& FieldName = *Op.Name.Get();
@@ -2184,31 +2350,35 @@ class FInterpreter
 		// This is only used for setting into a deeply mutable struct.
 		// However, this code should just work for setting fields var
 		// fields in a class when we stop boxing those fields in a VVar.
-
-		bool bSucceeded = false;
-		if (VObject* Object = ObjectOperand.DynamicCast<VObject>())
+		if (VNativeConstructorWrapper* WrappedObject = ObjectOperand.DynamicCast<VNativeConstructorWrapper>(); WrappedObject)
+		{
+			ObjectOperand = WrappedObject->WrappedObject();
+		}
+		if (VObject* Object = ObjectOperand.DynamicCast<VObject>(); Object)
 		{
 			const VEmergentType* EmergentType = Object->GetEmergentType();
 			VShape* Shape = EmergentType->Shape.Get();
 			const VShape::VEntry* Field = Shape->GetField(FieldName);
-			switch (Field->Type)
+			if (Field->Type == EFieldType::Offset)
 			{
-				case EFieldType::Offset:
-					Object->GetFieldData(*EmergentType->CppClassInfo)[Field->Index].SetTransactionally(Context, Value);
-					break;
-				case EFieldType::FProperty:
+				Object->GetFieldData(*EmergentType->CppClassInfo)[Field->Index].SetTransactionally(Context, Value);
+			}
+			else
+			{
+				VNativeStruct& NativeStruct = ObjectOperand.StaticCast<VNativeStruct>();
+				if (Field->Type == EFieldType::FProperty)
 				{
-					FOpResult Result = VNativeRef::Set<true>(Context, Object->DynamicCast<VNativeStruct>(), Object->GetData(*EmergentType->CppClassInfo), Field->UProperty, Value);
+					FOpResult Result = VNativeRef::Set<true>(Context, &NativeStruct, NativeStruct.GetData(*EmergentType->CppClassInfo), Field->UProperty, Value);
 					OP_RESULT_HELPER(Result);
-					break;
 				}
-				case EFieldType::FVerseProperty:
+				else if (Field->Type == EFieldType::FVerseProperty)
+				{
 					Field->UProperty->ContainerPtrToValuePtr<VRestValue>(Object->GetData(*EmergentType->CppClassInfo))->SetTransactionally(Context, Value);
-					break;
-				case EFieldType::FPropertyVar:
-				default:
+				}
+				else
+				{
 					V_DIE("Field %s has an unsupported type; cannot set!", *FieldName.AsString());
-					break;
+				}
 			}
 		}
 		else if (ObjectOperand.IsUObject())
@@ -2220,6 +2390,111 @@ class FInterpreter
 		{
 			V_DIE("Unsupported operand to a `SetField` operation!");
 		}
+
+		return FOpResult{FOpResult::Return};
+	}
+
+	template <typename OpType>
+	FOpResult CreateFieldImpl(OpType& Op)
+	{
+		/*
+		  This helps implements the archetype map for constructors.
+		  It returns `true`/`false` depending on whether the field requested has already been initialized in
+		  prior bytecode so that future initializers being run do not attempt to unify the field to any other value.
+
+		  Additionally, if the field is also as constant in the object's shape, this function also returns `true`,
+		  since that means that an initializer doesn't need to run to store the data in the object.
+
+		  It looks weird, but `JumpIfInitialized` checks whether or not the value is initialized, So we return a null
+		  `VValue` when we mean "initialize the field" and `GlobalFalse` to mean "don't initialize the field".
+
+		  For native objects, we would have previously wrapped them in a `VNativeConstructorWrapper` object that stores
+		  a pointer to the object, along with a map of the fields that have already been initialized on it (since native
+		  objects may store their values directly on the `UObject` itself and thus there is no `VValue`'s initialization
+		  state to check against), so we just flip the bit in that map when we encounter it.
+		 */
+		const VValue ObjectOperand = GetOperand(Op.Object);
+		REQUIRE_CONCRETE(ObjectOperand);
+		VUniqueString& FieldName = *Op.Name.Get();
+		V_DIE_IF_MSG(FieldName.AsStringView().IsEmpty(), "`CreateField` was called with an empty field name!");
+		if (VNativeConstructorWrapper* WrappedObject = ObjectOperand.DynamicCast<VNativeConstructorWrapper>(); WrappedObject)
+		{
+			if (WrappedObject->IsConstantField(FieldName))
+			{
+				DEF(Op.Dest, GlobalFalse());
+			}
+			else if (WrappedObject->CreateField(Context, FieldName))
+			{
+				DEF(Op.Dest, VValue());
+			}
+			else
+			{
+				DEF(Op.Dest, GlobalFalse());
+			}
+		}
+		else if (VNativeStruct* NativeStruct = ObjectOperand.DynamicCast<VNativeStruct>(); NativeStruct)
+		{
+			V_DIE("Native objects should have been previously wrapped in a `VNativeConstructorWrapper` object before calling `CreateField`!");
+		}
+		else if (UObject* UEObject = ObjectOperand.ExtractUObject(); UEObject)
+		{
+			V_DIE("Native objects should have been previously in a `VNativeConstructorWrapper` object before calling `CreateField`!");
+		}
+		else if (VObject* Object = ObjectOperand.DynamicCast<VObject>(); Object)
+		{
+			V_DIE_UNLESS(Object->GetEmergentType() && Object->GetEmergentType()->Shape);
+			const VShape::VEntry* Entry = Object->GetEmergentType()->Shape->GetField(FieldName);
+			V_DIE_UNLESS(Entry);
+			if (Entry->Type == EFieldType::Constant)
+			{
+				DEF(Op.Dest, GlobalFalse());
+			}
+
+			else if (VValueObject* ValueObject = ObjectOperand.DynamicCast<VValueObject>(); ValueObject)
+			{
+				// TODO: (yiliang.siew) In the future if we decide to implement emergent type transitions,
+				// this will also need to transition the emergent type at this point for the object.
+				const bool bFieldCreated = ValueObject->CreateField(FieldName);
+				DEF(Op.Dest, bFieldCreated ? VValue() : GlobalFalse());
+			}
+			else
+			{
+				DEF(Op.Dest, GlobalFalse());
+			}
+		}
+		else
+		{
+			V_DIE("Unsupported object operand to a `CreateField` operation!");
+		}
+
+		return FOpResult{FOpResult::Return};
+	}
+
+	template <typename OpType>
+	FOpResult UnwrapNativeConstructorWrapperImpl(OpType& Op)
+	{
+		// Unwrap the native object and return it, while throwing away the wrapper object.
+		const VValue ObjectOperand = GetOperand(Op.Object);
+		REQUIRE_CONCRETE(ObjectOperand);
+
+		if (VNativeConstructorWrapper* Wrapper = ObjectOperand.DynamicCast<VNativeConstructorWrapper>(); Wrapper)
+		{
+			DEF(Op.Dest, Wrapper->WrappedObject());
+		}
+		else if (VObject* VerseObject = ObjectOperand.DynamicCast<VObject>(); VerseObject)
+		{
+			DEF(Op.Dest, *VerseObject);
+		}
+		else if (UObject* UEObject = ObjectOperand.ExtractUObject(); UEObject)
+		{
+			DEF(Op.Dest, UEObject);
+		}
+		else
+		{
+			V_DIE("The `UnwrapNativeConstructorWrapper` opcode only wrapped/unwrapped objects; unrecognized operand type indicates a problem in the codegen!");
+		}
+		// The wrapper object should naturally get GC'ed after this in the next cycle, since it's only referenced when
+		// we first create the native object.
 
 		return FOpResult{FOpResult::Return};
 	}
@@ -2593,6 +2868,8 @@ class FInterpreter
 				OP_IMPL_THREAD_EFFECTS(VarGet)
 				OP_IMPL_THREAD_EFFECTS(VarSet)
 				OP_IMPL_THREAD_EFFECTS(SetField)
+				OP(CreateField)
+				OP(UnwrapNativeConstructorWrapper)
 				OP_IMPL_THREAD_EFFECTS(CallSet)
 
 				OP(NewOption)
@@ -2629,6 +2906,13 @@ class FInterpreter
 
 					RAISE_RUNTIME_ERROR_CODE(Context, ERuntimeDiagnostic::ErrRuntime_Internal);
 					return FOpResult::Error;
+				}
+				END_OP_CASE()
+
+				BEGIN_OP_CASE(Tracepoint)
+				{
+					VUniqueString& Name = *Op.Name.Get();
+					UE_LOG(LogVerseVM, Display, TEXT("Hit tracepoint: %s"), *Name.AsString());
 				}
 				END_OP_CASE()
 
@@ -2930,39 +3214,23 @@ class FInterpreter
 					{
 						VRestValue* ReturnSlot = MakeReturnSlot(Op);
 						TArrayView<FValueOperand> Arguments = GetOperands(Op.Arguments);
-						VFrame& NewFrame = MakeFrameForCallee(
-							Context, NextPC, State.Frame, ReturnSlot, *Function, Arguments.Num(), nullptr,
-							[&](uint32 Arg) {
-								return GetOperand(Arguments[Arg]);
-							},
-							[](uint32 NamedArg) -> VValue { VERSE_UNREACHABLE(); });
-						UpdateExecutionState(Function->GetProcedure().GetOpsBegin(), &NewFrame);
-					}
-					else
-					{
-						OP_IMPL_HELPER(CallImpl, Callee, Task, EffectToken.Get(Context));
-					}
-				}
-				END_OP_CASE()
-
-				BEGIN_OP_CASE(CallNamed)
-				{
-					VValue Callee = GetOperand(Op.Callee);
-					REQUIRE_CONCRETE(Callee);
-
-					if (VFunction* Function = Callee.DynamicCast<VFunction>())
-					{
-						VRestValue* ReturnSlot = &State.Frame->Registers[Op.Dest.Index];
-						TArrayView<FValueOperand> Arguments = GetOperands(Op.Arguments);
 						TArrayView<TWriteBarrier<VUniqueString>> NamedArguments = GetOperands(Op.NamedArguments);
-						TArrayView<FValueOperand> NamedArgumentVals = GetOperands(Op.NamedArgumentVals);
+						TArrayView<FValueOperand> NamedArgumentValues = GetOperands(Op.NamedArgumentValues);
 						VFrame& NewFrame = MakeFrameForCallee(
-							Context, NextPC, State.Frame, ReturnSlot, *Function, Arguments.Num(), &NamedArguments,
+							Context,
+							NextPC,
+							State.Frame,
+							ReturnSlot,
+							*Function->Procedure,
+							Function->Self,
+							Function->ParentScope,
+							Arguments.Num(),
+							&NamedArguments,
 							[&](uint32 Arg) {
 								return GetOperand(Arguments[Arg]);
 							},
 							[&](uint32 NamedArg) {
-								return GetOperand(NamedArgumentVals[NamedArg]);
+								return GetOperand(NamedArgumentValues[NamedArg]);
 							});
 						UpdateExecutionState(Function->GetProcedure().GetOpsBegin(), &NewFrame);
 					}
@@ -2973,13 +3241,53 @@ class FInterpreter
 				}
 				END_OP_CASE()
 
-				BEGIN_OP_CASE(CallWithSelf)
+				BEGIN_OP_CASE(CallWithSelf) // non-suspension version
 				{
+					// TODO: (yiliang.siew) Find a way to share the code between the suspension/non-suspension version.
 					VValue Callee = GetOperand(Op.Callee);
 					REQUIRE_CONCRETE(Callee);
-					OP_IMPL_HELPER(CallImpl, Callee, Task, EffectToken.Get(Context));
+
+					VValue Self = GetOperand(Op.Self);
+					REQUIRE_CONCRETE(Self);
+
+					V_DIE_UNLESS(Callee.IsCell());
+					V_DIE_IF_MSG(Callee.IsCellOfType<VProcedure>(), "`CallWithSelf` should be passed a `VFunction`-without-`Self` set, not a `VProcedure`! This indicates an issue with the codegen.");
+					if (VFunction* Function = Callee.DynamicCast<VFunction>(); Function)
+					{
+						checkSlow(!Function->HasSelf());
+						VRestValue* ReturnSlot = &State.Frame->Registers[Op.Dest.Index];
+						TArrayView<FValueOperand> Arguments = GetOperands(Op.Arguments);
+						TArrayView<TWriteBarrier<VUniqueString>> NamedArguments = GetOperands(Op.NamedArguments);
+						TArrayView<FValueOperand> NamedArgumentValues = GetOperands(Op.NamedArgumentValues);
+						VFrame& NewFrame = MakeFrameForCallee(
+							Context,
+							NextPC,
+							State.Frame,
+							ReturnSlot,
+							Function->GetProcedure(),
+							{Context, Self},
+							Function->ParentScope,
+							Arguments.Num(),
+							&NamedArguments,
+							[&](uint32 Arg) {
+								return GetOperand(Arguments[Arg]);
+							},
+							[&](uint32 NamedArg) {
+								return GetOperand(NamedArgumentValues[NamedArg]);
+							});
+						UpdateExecutionState(Function->GetProcedure().GetOpsBegin(), &NewFrame);
+					}
+					else if (VNativeFunction* NativeFunction = Callee.DynamicCast<VNativeFunction>(); NativeFunction)
+					{
+						// `Self` binding is handled internally within `CallImpl`.
+						OP_IMPL_HELPER(CallImpl, Callee, Task, EffectToken.Get(Context));
+					}
+					else
+					{
+						V_DIE("Unsupported callee operand type: %s passed to `CallWithSelf`!", *Callee.AsCell().GetEmergentType()->Type->DebugName());
+					}
 				}
-				END_OP_CASE()
+				END_OP_CASE() // CallWithSelf
 
 				BEGIN_OP_CASE(Return)
 				{
@@ -3012,30 +3320,7 @@ class FInterpreter
 				}
 				END_OP_CASE()
 
-				BEGIN_OP_CASE(NewObject)
-				{
-					VValue ClassOperand = GetOperand(Op.Class);
-					REQUIRE_CONCRETE(ClassOperand);
-					VClass& Class = ClassOperand.StaticCast<VClass>();
-
-					VValue Object;
-					TArray<VFunction*> Initializers;
-					OP_IMPL_HELPER(NewObjectImpl, Class, Object, Initializers);
-
-					// Push initializers onto the stack in reverse order to run them in forward order.
-					while (Initializers.Num() > 0)
-					{
-						VFunction* Function = Initializers.Pop();
-						Function = &Function->Bind(Context, Object);
-						VRestValue* ReturnSlot = nullptr;
-						VFrame& NewFrame = MakeFrameForCallee(
-							Context, NextPC, State.Frame, ReturnSlot, *Function, 0, nullptr,
-							[](uint32 Arg) -> VValue { VERSE_UNREACHABLE(); },
-							[](uint32 NamedArg) -> VValue { VERSE_UNREACHABLE(); });
-						UpdateExecutionState(Function->Procedure.Get()->GetOpsBegin(), &NewFrame);
-					}
-				}
-				END_OP_CASE()
+				OP(NewObject) // non-suspension
 
 				BEGIN_OP_CASE(Reset)
 				{
@@ -3170,6 +3455,8 @@ class FInterpreter
 						OP_IMPL_THREAD_EFFECTS(VarGet)
 						OP_IMPL_THREAD_EFFECTS(VarSet)
 						OP_IMPL_THREAD_EFFECTS(SetField)
+						OP(CreateField)
+						OP(UnwrapNativeConstructorWrapper)
 						OP_IMPL_THREAD_EFFECTS(CallSet)
 
 						OP(Length)
@@ -3201,12 +3488,24 @@ class FInterpreter
 								VFrame* CallerFrame = nullptr;
 								VValue ReturnSlot = MakeReturnSlot(Op);
 								TArrayView<TWriteBarrier<VValue>> Arguments = GetOperands(Op.Arguments);
+								TArrayView<TWriteBarrier<VUniqueString>> NamedArguments(Op.NamedArguments);
+								TArrayView<TWriteBarrier<VValue>> NamedArgumentValues = GetOperands(Op.NamedArgumentValues);
 								VFrame& NewFrame = MakeFrameForCallee(
-									Context, CallerPC, CallerFrame, ReturnSlot, *Function, Arguments.Num(), nullptr,
+									Context,
+									CallerPC,
+									CallerFrame,
+									ReturnSlot,
+									*Function->Procedure,
+									Function->Self,
+									Function->ParentScope,
+									Arguments.Num(),
+									&NamedArguments,
 									[&](uint32 Arg) {
 										return GetOperand(Arguments[Arg]);
 									},
-									[](uint32 NamedArg) -> VValue { VERSE_UNREACHABLE(); });
+									[&](uint32 NamedArg) {
+										return GetOperand(NamedArgumentValues[NamedArg]);
+									});
 								NewFrame.ReturnSlot.EffectToken.Set(Context, GetOperand(Op.ReturnEffectToken));
 								VFailureContext& FailureContext = *BytecodeSuspension.FailureContext;
 								VTask& TaskContext = *BytecodeSuspension.Task;
@@ -3243,25 +3542,41 @@ class FInterpreter
 						}
 						END_OP_CASE()
 
-						BEGIN_OP_CASE(CallNamed)
+						BEGIN_OP_CASE(CallWithSelf) // suspension version
 						{
 							VValue Callee = GetOperand(Op.Callee);
 							REQUIRE_CONCRETE(Callee);
+
+							VValue Self = GetOperand(Op.Self);
+							REQUIRE_CONCRETE(Self);
+
+							V_DIE_IF_MSG(Callee.IsCellOfType<VProcedure>(), "`CallWithSelf` should be passed a `VFunction`-without-`Self` set, not a `VProcedure`! This indicates an issue with the codegen.");
 							if (VFunction* Function = Callee.DynamicCast<VFunction>())
 							{
+								checkSlow(!Function->HasSelf());
 								FOp* CallerPC = nullptr;
 								VFrame* CallerFrame = nullptr;
 								VValue ReturnSlot = MakeReturnSlot(Op);
 								TArrayView<TWriteBarrier<VValue>> Arguments = GetOperands(Op.Arguments);
 								TArrayView<TWriteBarrier<VUniqueString>> NamedArguments(Op.NamedArguments);
-								TArrayView<TWriteBarrier<VValue>> NamedArgumentVals = GetOperands(Op.NamedArgumentVals);
+								TArrayView<TWriteBarrier<VValue>> NamedArgumentValues = GetOperands(Op.NamedArgumentValues);
 								VFrame& NewFrame = MakeFrameForCallee(
-									Context, CallerPC, CallerFrame, ReturnSlot, *Function, Arguments.Num(), &NamedArguments,
+									Context,
+									CallerPC,
+									CallerFrame,
+									ReturnSlot,
+									Function->GetProcedure(),
+									{Context, Self},
+									// TODO: (yiliang.siew) `(super:)` can't be referenced in a constructor yet, but when it can,
+									// this can't just be an empty scope. It'll need the class's scope that contains `(super:)`
+									/* Scope*/ {},
+									Arguments.Num(),
+									&NamedArguments,
 									[&](uint32 Arg) {
 										return GetOperand(Arguments[Arg]);
 									},
 									[&](uint32 NamedArg) {
-										return GetOperand(NamedArgumentVals[NamedArg]);
+										return GetOperand(NamedArgumentValues[NamedArg]);
 									});
 								NewFrame.ReturnSlot.EffectToken.Set(Context, GetOperand(Op.ReturnEffectToken));
 								VFailureContext& FailureContext = *BytecodeSuspension.FailureContext;
@@ -3279,40 +3594,32 @@ class FInterpreter
 								}
 								V_DIE_UNLESS(Result == FOpResult::Return);
 							}
+							else if (VNativeFunction* NativeFunction = Callee.DynamicCast<VNativeFunction>(); NativeFunction)
+							{
+								// `Self` binding is handled internally within `CallImpl`.
+								FOpResult Result = CallImpl(Op, Callee, BytecodeSuspension.Task.Get(), GetOperand(Op.EffectToken));
+								switch (Result.Kind)
+								{
+									case FOpResult::Return:
+									case FOpResult::Yield:
+										DEF(Op.ReturnEffectToken, GetOperand(Op.EffectToken));
+										break;
+
+									case FOpResult::Block:
+									case FOpResult::Fail:
+									case FOpResult::Error:
+										break;
+								}
+								OP_RESULT_HELPER(Result);
+							}
 							else
 							{
-								OP_IMPL_HELPER(CallImpl, Callee, BytecodeSuspension.Task.Get(), GetOperand(Op.EffectToken));
-								DEF(Op.ReturnEffectToken, GetOperand(Op.EffectToken));
+								V_DIE("Unsupported operand passed to `CallWithSelf`!");
 							}
 						}
-						END_OP_CASE()
+						END_OP_CASE() // CallWithSelf
 
-						BEGIN_OP_CASE(CallWithSelf)
-						{
-							VValue Callee = GetOperand(Op.Callee);
-							REQUIRE_CONCRETE(Callee);
-							FOpResult Result = CallImpl(Op, Callee, BytecodeSuspension.Task.Get(), GetOperand(Op.EffectToken));
-							switch (Result.Kind)
-							{
-								case FOpResult::Return:
-								case FOpResult::Yield:
-									DEF(Op.ReturnEffectToken, GetOperand(Op.EffectToken));
-									break;
-
-								case FOpResult::Block:
-								case FOpResult::Fail:
-								case FOpResult::Error:
-									break;
-							}
-							OP_RESULT_HELPER(Result);
-						}
-						END_OP_CASE()
-
-						BEGIN_OP_CASE(NewObject)
-						{
-							V_DIE("Unblocked NewObject is unimplemented");
-						}
-						END_OP_CASE()
+						OP(NewObject) // suspension
 
 						default:
 							V_DIE("Invalid opcode: %u", static_cast<FOpcodeInt>(State.PC->Opcode));
@@ -3410,7 +3717,7 @@ public:
 			NamedArgsView = &NamedArgsViewStorage;
 		}
 		VFrame& Frame = MakeFrameForCallee(
-			Context, CallerPC, CallerFrame, &ReturnSlot, Function, Arguments.Num(), NamedArgsView,
+			Context, CallerPC, CallerFrame, &ReturnSlot, *Function.Procedure, Function.Self, Function.ParentScope, Arguments.Num(), NamedArgsView,
 			[&](uint32 Arg) {
 				return Arguments[Arg];
 			},
@@ -3470,7 +3777,15 @@ public:
 				NamedArgsView = &NamedArgsViewStorage;
 			}
 			VFrame& Frame = MakeFrameForCallee(
-				Context, CallerSpec.PC, CallerSpec.Frame, CallerSpec.ReturnSlot, *Callee, Arguments.Num(), NamedArgsView,
+				Context,
+				CallerSpec.PC,
+				CallerSpec.Frame,
+				CallerSpec.ReturnSlot,
+				*Callee->Procedure,
+				Callee->Self,
+				Callee->ParentScope,
+				Arguments.Num(),
+				NamedArgsView,
 				[&](uint32 Arg) {
 					return Arguments[Arg];
 				},

@@ -29,7 +29,7 @@ struct VFunction : VHeapValue
 	/// so we can differentiate between when we should bind `Self` lazily at runtime for calls to methods.
 	TWriteBarrier<VValue> Self;
 
-	/// The lexical scope that this function is allocated with. For now, this represents the superclass if specified in the scope.
+	/// The lexical scope that this function is allocated with. This includes all lexical captures, including `(super:)`.
 	TWriteBarrier<VScope> ParentScope;
 
 	COREUOBJECT_API FOpResult Invoke(FRunningContext Context, VValue Argument, TWriteBarrier<VUniqueString>* NamedArg = nullptr);
@@ -41,6 +41,8 @@ struct VFunction : VHeapValue
 		return *new (Context.AllocateFastCell(sizeof(VFunction))) VFunction(Context, Procedure, Self, nullptr);
 	}
 
+	/// Use this when you're constructing a function where you passing captures to it for its lexical scope - i.e. a
+	/// method that binds `Self` lazily at runtime, but captures `(super:)` in its current scope.
 	static VFunction& NewUnbound(FAllocationContext Context, VProcedure& Procedure, VScope& InScope)
 	{
 		return *new (Context.AllocateFastCell(sizeof(VFunction))) VFunction(Context, Procedure, VValue(), &InScope);

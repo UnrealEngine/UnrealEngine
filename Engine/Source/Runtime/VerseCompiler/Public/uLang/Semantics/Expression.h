@@ -1474,7 +1474,7 @@ private:
     // Callee subexpression - The function to call.
     TSPtr<CExpressionBase> _Callee;
 
-    // Argument - possible a tuple of expressions, included named expressions
+    // Argument - possibly a tuple of expressions, included named expressions
     TSPtr<CExpressionBase> _Argument;
     
     // More often than not, the function type could be inferred from _Callee, but in the case of generics,

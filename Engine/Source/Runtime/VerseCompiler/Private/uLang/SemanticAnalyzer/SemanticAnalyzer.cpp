@@ -7362,13 +7362,13 @@ private:
         // Peek at the VST attributes to determine pieces important to the signature.
         ULANG_ASSERTF(ElementAnalysis.InvocationAst, "Expected an invocation in the element of a function definition");
 
-        bool bConstructor = static_cast<bool>(GetBuiltInAttributeHack(
+        const bool bMarkedAsConstructor = static_cast<bool>(GetBuiltInAttributeHack(
             *ElementAnalysis.IdentifierAst,
             _Program->_constructorClass,
             true));
 
         SEffectSet DefaultEffects;
-        if (bConstructor || DefinitionAst.ValueDomain())
+        if (bMarkedAsConstructor || DefinitionAst.ValueDomain())
         {
             DefaultEffects = EffectSets::FunctionDefault;
         }
@@ -7496,7 +7496,7 @@ private:
 
         //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
         // Queue up job that processes the qualifier, parameters, and return type
-        EnqueueDeferredTask(Deferred_Type, [this, bConstructor, Effects, Function, FunctionDefinitionAst, ElementAnalysis, ExprCtx]
+        EnqueueDeferredTask(Deferred_Type, [this, bMarkedAsConstructor, Effects, Function, FunctionDefinitionAst, ElementAnalysis, ExprCtx]
         {
             TGuardValue<const CFunction*> CurrentFunctionGuard(_Context._Function, Function);
             TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, &Function->_EnclosingScope);
@@ -7517,7 +7517,7 @@ private:
             const CExprInvocation& DefinitionInvocation = *ElementAnalysis.InvocationAst;
             ULANG_ASSERTF(Function->GetDefinitions().Num() == 0, "Expected function parameters to start at ordinal 0");
 
-            SParamsInfo ParamsInfo(Function, bConstructor);
+            SParamsInfo ParamsInfo(Function, bMarkedAsConstructor);
             AddParamDefinitionsFromExpression(ParamsInfo, *DefinitionInvocation.GetArgument(), ExprCtx);
 
             const CTypeBase* NegativeParamType;
@@ -7784,7 +7784,7 @@ private:
         {
             //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
             // Queue up job that processes the routine body
-            auto ProcessFunctionBody = [this, Context = _Context, Function, FunctionDefinitionAst, bConstructor, ExprCtx]
+            auto ProcessFunctionBody = [this, Context = _Context, Function, FunctionDefinitionAst, bMarkedAsConstructor, ExprCtx]
             {
                 TGuardValue<SContext> ContextGuard(_Context, Context);
                 TGuardValue<const CFunction*> CurrentFunctionGuard(_Context._Function, Function);
@@ -7804,7 +7804,7 @@ private:
                     Function->GetAstNode()->SetValue(Move(NewValueAst.AsRef()));
                 }
 
-                if (bConstructor)
+                if (bMarkedAsConstructor)
                 {
                     ValidateConstructorFunctionBody(*Function);
                 }
@@ -7828,7 +7828,7 @@ private:
                 // type must return a `type` type.  Such functions are primarily
                 // useful as parametric types and are expected to have complete
                 // type information by the end of `Deferred_Type`.
-                EnqueueDeferredTask(bConstructor? Deferred_OpenFunctionBodyExpressions : Deferred_ClosedFunctionBodyExpressions, [this, Function, FunctionDefinitionAst]
+                EnqueueDeferredTask(bMarkedAsConstructor? Deferred_OpenFunctionBodyExpressions : Deferred_ClosedFunctionBodyExpressions, [this, Function, FunctionDefinitionAst]
                 {
                     int32_t FunctionIndex = Function->Index();
                     SFunctionVertex& FunctionVertex = GetFunctionVertex(FunctionIndex);

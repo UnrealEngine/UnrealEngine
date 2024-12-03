@@ -135,10 +135,10 @@ TOptional<CSymbol> CSymbolTable::Add(const CUTF8StringView & Text, bool bIsGener
 CSymbol CSymbolTable::AddChecked(const CUTF8StringView& Text, bool bIsGenerated)
 {
     const CSymbolTable::SEntry* Symbol = FindOrAddInternal(Text, bIsGenerated);
-    ULANG_ASSERTF(Symbol != nullptr, "Identifier is to long.");
+    ULANG_ASSERTF(Symbol != nullptr, "Identifier is too long.");
     return CSymbol(Symbol);
 }
- 
+
 void CSymbolTable::ReAdd(CSymbol & Symbol)
 {
     if (Symbol._Entry != &CSymbolTable::_EntryNull)
@@ -147,4 +147,4 @@ void CSymbolTable::ReAdd(CSymbol & Symbol)
     }
 }
 
-};
+} // namespace uLang

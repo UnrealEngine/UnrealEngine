@@ -55,7 +55,7 @@ void Debugger::ForEachStackFrame(FRunningContext Context, const FOp& PC, VFrame&
 		}
 		TArray<TTuple<TWriteBarrier<VUniqueString>, VValue>> Registers;
 		VValue SelfValue = I->Registers[FRegisterIndex::SELF].Get(Context);
-		if (IsFalse(SelfValue))
+		if (IsFalse(SelfValue) || SelfValue.IsUninitialized())
 		{
 			Registers.Reserve(I->Procedure->NumRegisterNames);
 		}

@@ -39,7 +39,7 @@ void VTask::BindStruct(FAllocationContext Context, VClass& TaskClass)
 	Verse::VNativeFunction::SetThunk(VerseNativePackage, VerseScopePath, "Await", &VTask::AwaitImpl);
 	Verse::VNativeFunction::SetThunk(VerseNativePackage, VerseScopePath, "Cancel", &VTask::CancelImpl);
 
-	VEmergentType& NewEmergentType = TaskClass.GetOrCreateEmergentTypeForArchetype(Context, VUniqueStringSet::New(Context, {}), &VTask::StaticCppClassInfo);
+	VEmergentType& NewEmergentType = TaskClass.GetOrCreateEmergentTypeForVObject(Context, &VTask::StaticCppClassInfo, TaskClass.GetArchetype());
 	VTask::EmergentType.Set(Context, &NewEmergentType);
 }
 

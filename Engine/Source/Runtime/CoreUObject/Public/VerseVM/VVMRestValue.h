@@ -47,6 +47,10 @@ struct VRestValue
 
 	COREUOBJECT_API VValue Get(FAllocationContext Context);
 	COREUOBJECT_API VValue GetSlow(FAllocationContext Context);
+	inline bool IsUninitialized() const
+	{
+		return Value.Get().IsUninitialized();
+	}
 
 	bool operator==(const VRestValue& Other) const;
 
@@ -68,16 +72,16 @@ struct VRestValue
 	friend uint32 GetTypeHash(VRestValue RestValue);
 
 private:
+	VRestValue() = default;
 	TWriteBarrier<VValue> Value;
 
-	// TODO: This default constructor is here just to appease VFrame and VArray.
-	// It would be nice to find a way to omit it entirely.
-	VRestValue() = default;
-
-	friend struct VValue;
-	friend struct VFrame;
 	friend struct VArray;
+	friend struct VFrame;
 	friend struct VObject;
+	friend struct VValue;
+	friend struct VValueObject;
+	friend struct VArchetype;
+	friend struct VNativeConstructorWrapper;
 };
 } // namespace Verse
 #endif // WITH_VERSE_VM

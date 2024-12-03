@@ -14,7 +14,7 @@ namespace uLang
 // CFunction Methods
 //=======================================================================================
 
-CFunction::CFunction(int32_t Index, const CSymbol& FunctionName, CScope& EnclosingScope)
+CFunction::CFunction(const int32_t Index, const CSymbol& FunctionName, CScope& EnclosingScope)
     : CDefinition(StaticDefinitionKind, EnclosingScope, FunctionName)
     , CLogicalScope(CScope::EKind::Function, &EnclosingScope, EnclosingScope.GetProgram())
     , _Index(Index)
@@ -225,6 +225,11 @@ bool CFunction::IsNative() const
     return HasAttributeClass(GetProgram()._nativeClass, GetProgram());
 }
 
+bool CFunction::IsConstructor() const
+{
+    return HasAttributeClass(GetProgram()._constructorClass, GetProgram());
+}
+
 // CDefinition interface.
 void CFunction::SetAstNode(CExprFunctionDefinition* AstNode)
 {
@@ -243,4 +248,5 @@ CExprFunctionDefinition* CFunction::GetIrNode(bool bForce) const
 {
     return static_cast<CExprFunctionDefinition*>(CDefinition::GetIrNode(bForce));
 }
+
 }  // namespace uLang

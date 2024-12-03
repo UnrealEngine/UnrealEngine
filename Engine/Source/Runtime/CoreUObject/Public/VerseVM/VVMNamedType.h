@@ -57,6 +57,8 @@ protected:
 
 	/// An associated UClass/UScriptStruct/UEnum allows this VNamedType to create UObject/VNativeStruct/FEnumProperty instances
 	TWriteBarrier<VValue> AssociatedUEType;
+
+	friend class FInterpreter;
 };
 } // namespace Verse
 #endif // WITH_VERSE_VM

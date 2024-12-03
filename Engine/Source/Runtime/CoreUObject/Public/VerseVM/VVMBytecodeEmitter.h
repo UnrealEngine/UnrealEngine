@@ -195,6 +195,9 @@ struct FOpEmitter
 		return Offset;
 	}
 
+	inline uint32 GetNumPositionalParameters() const { return NumPositionalParameters; }
+	inline uint32 GetNumNamedParameters() const { return NumNamedParameters; }
+
 	TArray<FNamedParam> NamedParameters;
 
 private:
@@ -295,7 +298,7 @@ private:
 		// Store the offset of this jump for fixup once we know the location of all labels.
 		const size_t LabelOffsetOffset = BitCast<uint8*>(&LabelOffset) - OpBytes.GetData();
 		check(LabelOffsetOffset <= UINT32_MAX);
-		LabelOffsetOffsets.Add(LabelOffsetOffset);
+		LabelOffsetOffsets.Add(static_cast<uint32>(LabelOffsetOffset));
 	}
 
 	void RegisterLabelRelocation(TOperandRange<FLabelOffset>& InLabelOffsets)

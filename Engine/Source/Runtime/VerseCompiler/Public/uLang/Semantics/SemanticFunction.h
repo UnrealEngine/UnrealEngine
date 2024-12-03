@@ -86,7 +86,7 @@ public:
 
     const CFunctionType* _NegativeType = nullptr;
 
-    CFunction(int32_t Index, const CSymbol& FunctionName, CScope& EnclosingScope);
+    CFunction(const int32_t Index, const CSymbol& FunctionName, CScope& EnclosingScope);
 
     int32_t Index() const;
 
@@ -176,6 +176,8 @@ public:
 
     bool HasImplementation() const;
     bool IsNative() const;
+
+    bool IsConstructor() const;
 
     // CDefinition interface.
     void SetPrototypeDefinition(const CFunction& PrototypeDefinition) { CDefinition::SetPrototypeDefinition(PrototypeDefinition); }

@@ -668,9 +668,13 @@ namespace UnrealBuildTool
 								{
 									S.Append($", Op.{Arg.Name}.Get()");
 								}
-								else
+								else if (Arg.Arity == Arity.Fixed)
 								{
 									S.Append($", *Op.{Arg.Name}");
+								}
+								else
+								{
+									S.Append($", Op.{Arg.Name}.Get()");
 								}
 							}
 							else
@@ -797,6 +801,8 @@ namespace UnrealBuildTool
 			}
 
 			Inst("Err");
+			Inst("Tracepoint")
+				.Arg("Name", Role.Immediate, Arity.Fixed, "VUniqueString");  // Essentially a no-op but allows for inserting debug markers in the bytecode.
 
 			Inst("Move")
 				.Arg("Dest", Role.UnifyDef)
@@ -807,9 +813,11 @@ namespace UnrealBuildTool
 
 			Inst("Jump")
 				.Jump("JumpOffset");
+
 			Inst("JumpIfInitialized")
 				.Arg("Source", Role.Use)
 				.Jump("JumpOffset");
+
 			Inst("Switch")
 				.Arg("Which", Role.Use)
 				.Jump("JumpOffsets", Arity.Variadic);
@@ -843,16 +851,8 @@ namespace UnrealBuildTool
 				.Arg("Dest", Role.UnifyDef)
 				.Arg("Callee", Role.Use)
 				.Arg("Arguments", Role.Use, Arity.Variadic)
-				.CapturesEffectToken()
-				.CreatesNewReturnEffectToken()
-				.Suspends();
-
-			Inst("CallNamed")
-				.Arg("Dest", Role.UnifyDef)
-				.Arg("Callee", Role.Use)
-				.Arg("Arguments", Role.Use, Arity.Variadic)
 				.Arg("NamedArguments", Role.Immediate, Arity.Variadic, "VUniqueString")
-				.Arg("NamedArgumentVals", Role.Use, Arity.Variadic)
+				.Arg("NamedArgumentValues", Role.Use, Arity.Variadic)
 				.CapturesEffectToken()
 				.CreatesNewReturnEffectToken()
 				.Suspends();
@@ -862,6 +862,8 @@ namespace UnrealBuildTool
 				.Arg("Callee", Role.Use)
 				.Arg("Self", Role.Use)
 				.Arg("Arguments", Role.Use, Arity.Variadic)
+				.Arg("NamedArguments", Role.Immediate, Arity.Variadic, "VUniqueString")
+				.Arg("NamedArgumentValues", Role.Use, Arity.Variadic)
 				.CapturesEffectToken()
 				.CreatesNewReturnEffectToken()
 				.Suspends();
@@ -960,17 +962,24 @@ namespace UnrealBuildTool
 				.Suspends();
 
 			Inst("NewClass")
-				.Arg("Dest", Role.UnifyDef)
+				// This is what the newly-created class will unify to.
+				.Arg("ClassDest", Role.UnifyDef)
+				// This gets unified once the class finishes construction and clones the archetype with the new functions that are bound to new scopes.
+				.Arg("ArchetypeDest", Role.UnifyDef)
+				// This is the placeholder for the `VFunction` that contains the bytecode initializing the class fields.
+				.Arg("ConstructorDest", Role.UnifyDef)
 				.Arg("Package", Role.Immediate, Arity.Fixed, "VPackage")
 				.Arg("RelativePath", Role.Immediate, Arity.Fixed, "VArray")
 				.Arg("ClassName", Role.Immediate, Arity.Fixed, "VArray")
 				.Arg("AttributeIndices", Role.Immediate, Arity.Variadic, "VValue")
 				.Arg("Attributes", Role.Use, Arity.Variadic)
 				.Arg("ImportStruct", Role.Immediate, Arity.Optional, "VValue")
+				.Arg("Inherited", Role.Use, Arity.Variadic)
+				.Arg("Archetype", Role.Immediate, Arity.Fixed, "VArchetype")
+				// This is the `VProcedure` that actually contains the bytecode for creating/initializing the class fields.
+				.Arg("ConstructorBody", Role.Immediate, Arity.Optional, "VProcedure")
 				.Const("bNativeBound", "bool")
 				.Const("ClassKind", "VClass::EKind")
-				.Arg("Inherited", Role.Use, Arity.Variadic)
-				.Arg("Constructor", Role.Immediate, Arity.Fixed, "VConstructor")
 				.Suspends();
 
 			Inst("BindNativeClass")
@@ -979,9 +988,7 @@ namespace UnrealBuildTool
 
 			Inst("NewObject")
 				.Arg("Dest", Role.UnifyDef)
-				.Arg("Class", Role.Use)
-				.Arg("Fields", Role.Immediate, Arity.Fixed, "VUniqueStringSet")
-				.Arg("Values", Role.Use, Arity.Variadic)
+				.Arg("Archetype", Role.Use)
 				.Suspends();
 
 			Inst("BeginProfileBlock")
@@ -1030,6 +1037,19 @@ namespace UnrealBuildTool
 				.Arg("Name", Role.Immediate, Arity.Fixed, "VUniqueString")
 				.Arg("Value", Role.Use)
 				.CapturesEffectToken()
+				.Suspends();
+
+			// This creates a field on an object if it does not exist, but does nothing if it has already been initialized prior.
+			// It returns the result of whether the field was successfully added, or skipped.
+			Inst("CreateField")
+				.Arg("Dest", Role.UnifyDef)
+				.Arg("Object", Role.Use)
+				.Arg("Name", Role.Immediate, Arity.Fixed, "VUniqueString")
+				.Suspends();
+
+			Inst("UnwrapNativeConstructorWrapper")
+				.Arg("Dest", Role.UnifyDef)
+				.Arg("Object", Role.Use)
 				.Suspends();
 
 			string[] ComparisonOps =

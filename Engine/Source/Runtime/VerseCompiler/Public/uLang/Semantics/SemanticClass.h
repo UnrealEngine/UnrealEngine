@@ -199,11 +199,14 @@ public:
     CAttributable _EffectAttributable;
     TOptional<SAccessLevel> _ConstructorAccessLevel;
 
-    CClassDefinition(const CSymbol& ClassName, CScope& EnclosingScope, CClass* Superclass = nullptr, TArray<CInterface*>&& SuperInterfaces = {}, EStructOrClass StructOrClass = EStructOrClass::Class)
+    CClassDefinition(const CSymbol& ClassName,
+                 CScope& EnclosingScope,
+                 CClass* Superclass = nullptr,
+                 TArray<CInterface*>&& SuperInterfaces = {},
+                 EStructOrClass StructOrClass = EStructOrClass::Class)
         : CDefinition(StaticDefinitionKind, EnclosingScope, ClassName)
         , CClass(this, EnclosingScope, Superclass, Move(SuperInterfaces), StructOrClass)
-    {
-    }
+    {}
 
     using CAttributable::HasAttributeClass;
     using CAttributable::AddAttribute;

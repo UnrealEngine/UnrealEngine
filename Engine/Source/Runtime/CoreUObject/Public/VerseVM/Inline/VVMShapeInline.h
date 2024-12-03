@@ -121,7 +121,7 @@ inline uint32 GetTypeHash(const VShape::VEntry& Field)
 inline uint32 GetTypeHash(const VShape& Shape)
 {
 	uint32 Hash = 0;
-	for (auto It : Shape.Fields)
+	for (const auto& It : Shape.Fields)
 	{
 		Hash = HashCombineFast(Hash, GetTypeHash(It.Key));
 		Hash = HashCombineFast(Hash, GetTypeHash(It.Value));

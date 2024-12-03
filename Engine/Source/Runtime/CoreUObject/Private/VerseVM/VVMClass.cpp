@@ -11,6 +11,7 @@
 #include "VerseVM/Inline/VVMAbstractVisitorInline.h"
 #include "VerseVM/Inline/VVMClassInline.h"
 #include "VerseVM/Inline/VVMMarkStackVisitorInline.h"
+#include "VerseVM/Inline/VVMNativeConstructorWrapperInline.h"
 #include "VerseVM/Inline/VVMNativeStructInline.h"
 #include "VerseVM/Inline/VVMObjectInline.h"
 #include "VerseVM/Inline/VVMScopeInline.h"
@@ -33,7 +34,7 @@
 namespace Verse
 {
 
-bool VConstructor::VEntry::IsMethod() const
+bool VArchetype::VEntry::IsMethod() const
 {
 	VValue EntryValue = Value.Get();
 	if (VFunction* EntryFunction = EntryValue.DynamicCast<VFunction>())
@@ -47,27 +48,29 @@ bool VConstructor::VEntry::IsMethod() const
 	return false;
 }
 
-DEFINE_DERIVED_VCPPCLASSINFO(VConstructor);
-TGlobalTrivialEmergentTypePtr<&VConstructor::StaticCppClassInfo> VConstructor::GlobalTrivialEmergentType;
+DEFINE_DERIVED_VCPPCLASSINFO(VArchetype);
+TGlobalTrivialEmergentTypePtr<&VArchetype::StaticCppClassInfo> VArchetype::GlobalTrivialEmergentType;
 
-void VConstructor::SerializeImpl(VConstructor*& This, FAllocationContext Context, FAbstractVisitor& Visitor)
+void VArchetype::SerializeImpl(VArchetype*& This, FAllocationContext Context, FAbstractVisitor& Visitor)
 {
 	if (Visitor.IsLoading())
 	{
 		uint64 ScratchNumEntries = 0;
 		Visitor.BeginArray(TEXT("Entries"), ScratchNumEntries);
-		This = &VConstructor::NewUninitialized(Context, (uint32)ScratchNumEntries);
+		This = &VArchetype::NewUninitialized(Context, (uint32)ScratchNumEntries);
 		for (uint32 Index = 0; Index < This->NumEntries; ++Index)
 		{
 			Visitor.VisitObject(TEXT(""), [This, &Visitor, Index] {
+				uint8 ScratchFlags = static_cast<uint8>(This->Entries[Index].Flags);
 				Visitor.Visit(This->Entries[Index].Name, TEXT("Name"));
-				Visitor.Visit(This->Entries[Index].bNative, TEXT("Native"));
 				Visitor.Visit(This->Entries[Index].Type, TEXT("Type"));
 				Visitor.Visit(This->Entries[Index].Value, TEXT("Value"));
-				Visitor.Visit(This->Entries[Index].bDynamic, TEXT("Dynamic"));
+				Visitor.Visit(ScratchFlags, TEXT("Flags"));
 			});
 		}
 		Visitor.EndArray();
+		Visitor.Visit(This->NextArchetype, TEXT("NextArchetype"));
+		Visitor.Visit(This->Class, TEXT("Class"));
 	}
 	else
 	{
@@ -76,7 +79,7 @@ void VConstructor::SerializeImpl(VConstructor*& This, FAllocationContext Context
 }
 
 template <typename TVisitor>
-void VConstructor::VisitReferencesImpl(TVisitor& Visitor)
+void VArchetype::VisitReferencesImpl(TVisitor& Visitor)
 {
 	if constexpr (TVisitor::bIsAbstractVisitor)
 	{
@@ -85,27 +88,33 @@ void VConstructor::VisitReferencesImpl(TVisitor& Visitor)
 		for (uint32 Index = 0; Index < NumEntries; ++Index)
 		{
 			Visitor.VisitObject(TEXT(""), [this, &Visitor, Index] {
+				uint8 ScratchFlags = static_cast<uint8>(Entries[Index].Flags);
 				Visitor.Visit(Entries[Index].Name, TEXT("Name"));
-				Visitor.Visit(Entries[Index].bNative, TEXT("Native"));
 				Visitor.Visit(Entries[Index].Type, TEXT("Type"));
 				Visitor.Visit(Entries[Index].Value, TEXT("Value"));
-				Visitor.Visit(Entries[Index].bDynamic, TEXT("Dynamic"));
+				Visitor.Visit(ScratchFlags, TEXT("Flags"));
 			});
 		}
 		Visitor.EndArray();
+		Visitor.Visit(NextArchetype, TEXT("NextArchetype"));
+		Visitor.Visit(Class, TEXT("Class"));
 	}
 	else
 	{
 		for (uint32 Index = 0; Index < NumEntries; ++Index)
 		{
+			uint8 ScratchFlags = static_cast<uint8>(Entries[Index].Flags);
 			Visitor.Visit(Entries[Index].Name, TEXT("Name"));
 			Visitor.Visit(Entries[Index].Type, TEXT("Type"));
 			Visitor.Visit(Entries[Index].Value, TEXT("Value"));
+			Visitor.Visit(ScratchFlags, TEXT("Flags"));
 		}
+		Visitor.Visit(NextArchetype, TEXT("NextArchetype"));
+		Visitor.Visit(Class, TEXT("Class"));
 	}
 }
 
-void VConstructor::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth)
+void VArchetype::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth)
 {
 	if (IsCellFormat(Format))
 	{
@@ -117,14 +126,18 @@ void VConstructor::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocati
 			Entry.Name->AppendToString(Builder, Context, Format, RecursionDepth + 1);
 			Builder << UTF8TEXT(" : Entry(Value: ");
 			Entry.Value.Get().AppendToString(Builder, Context, Format, RecursionDepth + 1);
-			Builder << UTF8TEXT(", Dynamic: ");
-			Builder << (Entry.bDynamic ? UTF8TEXT("true") : UTF8TEXT("false"));
+			Builder << UTF8TEXT(", IsConstant: ");
+			Builder << (Entry.IsConstant() ? UTF8TEXT("true") : UTF8TEXT("false"));
+			Builder << UTF8TEXT(", HasDefaultValueExpression: ");
+			Builder << (Entry.HasDefaultValueExpression() ? UTF8TEXT("true") : UTF8TEXT("false"));
+			Builder << UTF8TEXT(", IsNative: ");
+			Builder << (Entry.IsNative() ? UTF8TEXT("true") : UTF8TEXT("false"));
 			Builder << UTF8TEXT("))\n");
 		}
 	}
 }
 
-VFunction* VConstructor::LoadFunction(FAllocationContext Context, VUniqueString& FieldName, VValue SelfObject)
+VFunction* VArchetype::LoadFunction(FAllocationContext Context, VUniqueString& FieldName, VValue SelfObject)
 {
 	// TODO: (yiliang.siew) This should probably be improved with inline caching or a hashtable instead for constructors
 	// with lots of entries.
@@ -137,7 +150,7 @@ VFunction* VConstructor::LoadFunction(FAllocationContext Context, VUniqueString&
 		}
 		if (VFunction* Procedure = Entries[Index].Value.Get().DynamicCast<VFunction>(); Procedure && !Procedure->HasSelf())
 		{
-			// At this point (super:)/scope should already be filled in.
+			// At this point `(super:)`/captures for the scope should already be filled in.
 			VFunction& NewFunction = Procedure->Bind(Context, SelfObject);
 			return &NewFunction;
 		}
@@ -152,6 +165,7 @@ template <typename TVisitor>
 void VClass::VisitReferencesImpl(TVisitor& Visitor)
 {
 	Visitor.VisitClass(GetBaseName().AsStringView(), [this, &Visitor] {
+		Visitor.Visit(Archetype, TEXT("Archetype"));
 		Visitor.Visit(Constructor, TEXT("Constructor"));
 
 		// Mark the inherited classes to ensure that they don't get swept during GC since we want to keep their information
@@ -174,71 +188,116 @@ void VClass::VisitReferencesImpl(TVisitor& Visitor)
 	});
 }
 
-VClass::VClass(FAllocationContext Context, VPackage* InPackage, VArray* InPath, VArray* InClassName, VArray* InAttributeIndices, VArray* InAttributes, UStruct* InImportStruct, bool bInNativeBound, bool bInNativeRepresentation, EKind InKind, const TArray<VClass*>& InInherited, VConstructor& InConstructor)
-	: VNamedType(Context, &GlobalTrivialEmergentType.Get(Context), InPackage, InPath, InClassName, InAttributeIndices, InAttributes, InImportStruct, bInNativeBound)
+VClass::VClass(
+	FAllocationContext Context,
+	VPackage* InPackageScope,
+	VArray* InPath,
+	VArray* InClassName,
+	VArray* InAttributeIndices,
+	VArray* InAttributes,
+	UStruct* InImportStruct,
+	const bool bInNativeBound,
+	const bool bInNativeRepresentation,
+	const EKind InKind,
+	const TArray<VClass*>& InInherited,
+	VArchetype& InArchetype,
+	VProcedure& InConstructor)
+	: VNamedType(
+		Context,
+		&GlobalTrivialEmergentType.Get(Context),
+		InPackageScope,
+		InPath,
+		InClassName,
+		InAttributeIndices,
+		InAttributes,
+		InImportStruct,
+		bInNativeBound)
 	, bNativeRepresentation(bInNativeRepresentation)
 	, Kind(InKind)
 	, NumInherited(InInherited.Num())
 {
 	checkSlow(!IsNativeBound() || IsNativeRepresentation());
+	/*
+	  We stuff the `(super:)` information into the constant functions for this class pointing directly to the
+	  superclass, since that is the same for all instances. We're doing it here since this is the first occurrence where
+	  the function entries first gets associated with the class by virtue of the constructor being passed
+	  here. Additionally, we only run this for the entries of the current constructor being passed in since the base
+	  classes don't need to have their entries updated. (They should be updated when they themselves are being
+	  constructed.)
 
-	// NOTE: (yiliang.siew) If a class has no base class, we still want to set the scope accordingly for lambda captures,
-	// which may capture other variables but not necessitate having a superclass.
-	// We only need to create one scope, since all methods of this class should share the same one.
-	VScope& NewFunctionScope = VScope::New(Context, nullptr);
-	for (VClass* CurrentInheritedType : InInherited)
-	{
-		// NOTE: (yiliang.siew) We're not interested in structs/interfaces, since they can't have methods anyway.
-		if (CurrentInheritedType->GetKind() == VClass::EKind::Class)
-		{
-			NewFunctionScope.SuperClass.Set(Context, CurrentInheritedType);
-			// `(super:)` only refers to the first superclass in the inheritance hierarchy - `(super:)` can't be chained.
-			break;
-		}
-	}
+	  For every entry in the archetype that is a procedure, it's only when we create the `VClass` at runtime that we know
+	  the superclass. We therefore create a single `VScope` object for each class that contains its superclass information
+	  (if any), and rebind each procedure in the class's archetype into a function that points to said scope; thus we only
+	  need to allocate a single scope per-class that is shared between all the methods of the class.
 
-	// We flatten the entries here from the base class and all its superclasses - the values of the base class's entries
-	// stomp that of its immediate superclass and so on.
-	TSet<VUniqueString*> Fields;
-	Fields.Reserve(InConstructor.NumEntries);
-	TArray<VConstructor::VEntry> Entries;
-	Entries.Reserve(InConstructor.NumEntries);
-	Extend(Fields, Entries, InConstructor);
+	  If we get a procedure, we wrap it in a function that can store the given scope - we differentiate between _actual_
+	  functions that are in entries (e.g. if a field points to a free function, for example), whose scopes we _don't_
+	  want to modify (since they already presumably capture whatever their lexical scope is outside of the fact that
+	  this class field is pointing to said function.)
 
-	// NOTE: (yiliang.siew) We stuff the `(super:)` information into the constant functions for this class pointing
-	// directly to the superclass, since that is the same for all instances. We're doing it here since this is the first
-	// occurrence where the function entries first gets associated with the class by virtue of the constructor being
-	// passed here. Additionally, we only run this for the entries of the current constructor being passed in since
-	// the base classes don't need to have their entries updated. (They should be updated when they themselves are
-	// being constructed.)
-	for (VConstructor::VEntry& CurrentEntry : Entries)
-	{
-		// If we get a procedure, we wrap it in a function that can store the given scope - we differentiate
-		// between _actual_ functions that are in entries (e.g. if a field points to a free function, for example),
-		// whose scopes we _don't_ want to modify (since they already presumably capture whatever their lexical scope is
-		// outside of the fact that this class field is pointing to said function.)
-		if (VProcedure* CurrentProcedure = CurrentEntry.Value.Get().DynamicCast<VProcedure>())
-		{
-			// The constructor being passed in shouldn't be responsible for filling in the `(super:)` since
-			// it doesn't know what class it's creating it for - it's here, when we construct the class that we know that.
-			VFunction& NewFunction = VFunction::NewUnbound(Context, *CurrentProcedure, NewFunctionScope);
-			CurrentEntry.Value.Set(Context, NewFunction);
-		}
-	}
+	  The constructor being passed in shouldn't be responsible for filling in the `(super:)` since it doesn't know what
+	  class it's creating it for - it's only here, when we construct the class, that we know.
 
-	// Now add the entries for the superclasses, which don't need the scopes (containing `(super:)`) updated.
-	for (int32 Index = 0; Index < InInherited.Num(); ++Index)
-	{
-		V_DIE_IF(Index != 0 && InInherited[Index]->Kind == EKind::Class);
-		Extend(Fields, Entries, *InInherited[Index]->Constructor.Get());
-	}
-	Constructor.Set(Context, VConstructor::New(Context, Entries));
+	  The reason we do all this on a copy of the constructor being passed in, and not the constructor itself, is because
+	  the constructor that's passed in is the "template" constructor for this class, and we want to be able to re-use it
+	  in the future for other things (such as parametric classes that will also need to have their own constructor with
+	  potentially same fields with different entry types).
+	*/
 
 	for (uint32 Index = 0; Index < NumInherited; ++Index)
 	{
 		new (&Inherited[Index]) TWriteBarrier<VClass>(Context, InInherited[Index]);
 	}
 
+	VScope* ClassScope = nullptr;
+	Archetype.Set(Context, VArchetype::NewUninitialized(Context, InArchetype.NumEntries));
+
+	// NOTE: (yiliang.siew) We're not interested in structs/interfaces, since they can't have methods anyway.
+	if (NumInherited > 0 && Inherited[0]->GetKind() == VClass::EKind::Class)
+	{
+		// `(super:)` only refers to the first superclass in the inheritance hierarchy - `(super:)` can't be chained.
+		// There are no captures here because anything that the class can capture right now (e.g. module-level variables)
+		// are going to be available in the frame.
+		ClassScope = &VScope::New(Context, Inherited[0].Get());
+
+		// Also point the current class's delegating archetype to point to the superclass's archetype,
+		// since after we finish construction of this class, we should be continuing with the immediate superclass.
+		Archetype->NextArchetype.Set(Context, *Inherited[0].Get()->Archetype.Get());
+	}
+
+	// Even for a base class, we still want to set the scope accordingly for lambda captures, which may capture other
+	// variables but not necessitate having a superclass. We'll still just create the scope for now for consistency.
+	// A proper scope with the actual capture slots will be made in `NewObject` when it actually runs.
+	if (!ClassScope)
+	{
+		ClassScope = &VScope::New(Context);
+	}
+	V_DIE_UNLESS(ClassScope);
+
+	// NOTE: (yiliang.siew) We mark the constructor with a backpointer to the current class it was used to construct with
+	// since we need this information in constructor functions.
+	Archetype->Class.Set(Context, *this);
+
+	for (uint32 Index = 0; Index < InArchetype.NumEntries; ++Index)
+	{
+		new (&Archetype->Entries[Index]) VArchetype::VEntry(InArchetype.Entries[Index]); // Copy the entry over from the template archetype to the current class.
+		VArchetype::VEntry& CurrentEntry = Archetype->Entries[Index];
+		// We put `VProcedure`s in the constructors for methods during codegen time.
+		// Unless it's a native function, in which case the full `VNativeFunction` is put in the constructor entry.
+		if (VProcedure* CurrentProcedure = CurrentEntry.Value.Get().DynamicCast<VProcedure>())
+		{
+			VFunction& NewFunctionWithSuper = VFunction::NewUnbound(Context, *CurrentProcedure, *ClassScope);
+			CurrentEntry.Value.Set(Context, NewFunctionWithSuper);
+		}
+	}
+
+	// For the class body procedure itself, we also need to wrap it with a scope that contains `(super:)` since class fields
+	// can also reference the superclass.
+	VFunction& NewConstructorFunctionWithSuper = VFunction::NewUnbound(Context, InConstructor, *ClassScope);
+	Constructor.Set(Context, NewConstructorFunctionWithSuper);
+
+	// If we have an `@import_as` class we need to give the class a shape at this point since `CreateUEType` will not be called
+	// in that case.
 	if (InImportStruct != nullptr)
 	{
 		bool bIsUHTVerseClass = false;
@@ -253,7 +312,7 @@ VClass::VClass(FAllocationContext Context, VPackage* InPackage, VArray* InPath, 
 
 		if (bIsUHTVerseClass)
 		{
-			CreateShapeForUStruct(Context, [this, InImportStruct](VConstructor::VEntry& Entry, int32 Index) {
+			CreateShapeForUStruct(Context, [this, InImportStruct](const VArchetype::VEntry& Entry, const int32 Index) {
 				FString PropName = Entry.Name.Get()->AsString();
 				FName UePropName = Verse::Names::VersePropToUEFName(PropName, PropName);
 				FProperty* FieldProperty = InImportStruct->FindPropertyByName(UePropName);
@@ -265,30 +324,11 @@ VClass::VClass(FAllocationContext Context, VPackage* InPackage, VArray* InPath, 
 	}
 }
 
-void VClass::Extend(TSet<VUniqueString*>& Fields, TArray<VConstructor::VEntry>& Entries, const VConstructor& Base)
-{
-	for (uint32 Index = 0; Index < Base.NumEntries; ++Index)
-	{
-		const VConstructor::VEntry& Entry = Base.Entries[Index];
-		if (VUniqueString* FieldName = Entry.Name.Get())
-		{
-			bool bIsAlreadyInSet;
-			Fields.FindOrAdd(FieldName, &bIsAlreadyInSet);
-			if (bIsAlreadyInSet)
-			{
-				continue;
-			}
-		}
-		Entries.Add(Entry);
-	}
-}
-
-VValueObject& VClass::NewVObject(FAllocationContext Context, VUniqueStringSet& ArchetypeFields, const TArray<VValue>& ArchetypeValues, TArray<VFunction*>& OutInitializers)
+VValueObject& VClass::NewVObject(FAllocationContext Context, VArchetype& InArchetype)
 {
 	V_DIE_IF(IsNativeRepresentation());
 
-	// Combine the class and archetype to determine which fields will live in the object.
-	VEmergentType& NewEmergentType = GetOrCreateEmergentTypeForArchetype(Context, ArchetypeFields, &VValueObject::StaticCppClassInfo);
+	VEmergentType& NewEmergentType = GetOrCreateEmergentTypeForVObject(Context, &VValueObject::StaticCppClassInfo, InArchetype);
 	VValueObject* NewObject = &VValueObject::NewUninitialized(Context, NewEmergentType);
 
 	if (Kind == EKind::Struct)
@@ -296,55 +336,30 @@ VValueObject& VClass::NewVObject(FAllocationContext Context, VUniqueStringSet& A
 		NewObject->SetIsStruct();
 	}
 
-	// Initialize fields from the archetype.
-	// NOTE: This assumes that the order of values matches the IDs of the field set.
-	for (auto It = ArchetypeFields.begin(); It != ArchetypeFields.end(); ++It)
-	{
-		FOpResult FieldResult = NewObject->SetField(Context, *It->Get(), ArchetypeValues[It.GetId().AsInteger()]);
-		V_DIE_UNLESS(FieldResult.Kind == FOpResult::Return);
-	}
-
-	// Build the sequence of VProcedures to finish object construction.
-	GatherInitializers(ArchetypeFields, OutInitializers);
-
 	return *NewObject;
 }
 
-FOpResult VClass::NewNativeStruct(FAllocationContext Context, VUniqueStringSet& ArchetypeFields, const TArray<VValue>& ArchetypeValues, TArray<VFunction*>& OutInitializers)
+FOpResult VClass::NewNativeStruct(FAllocationContext Context)
 {
 	V_DIE_UNLESS(IsNativeStruct());
 
-	VEmergentType& NewEmergentType = *GetUETypeChecked<UVerseStruct>()->EmergentType;
-	VNativeStruct* NewObject = &VNativeStruct::NewUninitialized(Context, NewEmergentType);
-	FOpResult Result = InitInstance(Context, *NewEmergentType.Shape, NewObject->GetData(*NewEmergentType.CppClassInfo));
+	VEmergentType& ExistingEmergentType = *GetUETypeChecked<UVerseStruct>()->EmergentType;
+	VNativeStruct* NewObject = &VNativeStruct::NewUninitialized(Context, ExistingEmergentType);
+	FOpResult Result = InitInstance(Context, *ExistingEmergentType.Shape, NewObject->GetData(*ExistingEmergentType.CppClassInfo));
 	if (Result.Kind != FOpResult::Return)
 	{
 		return Result;
 	}
 
-	// Initialize fields from the archetype.
-	// NOTE: This assumes that the order of values matches the IDs of the field set.
-	for (auto It = ArchetypeFields.begin(); It != ArchetypeFields.end(); ++It)
-	{
-		FOpResult FieldResult = NewObject->SetField(Context, *It->Get(), ArchetypeValues[It.GetId().AsInteger()]);
-		if (FieldResult.Kind != FOpResult::Return)
-		{
-			return FieldResult;
-		}
-	}
-
-	// Build the sequence of VProcedures to finish object construction.
-	GatherInitializers(ArchetypeFields, OutInitializers);
-
-	V_RETURN(*NewObject);
+	VNativeConstructorWrapper& ObjectWrapper = VNativeConstructorWrapper::New(Context, *NewObject);
+	V_RETURN(ObjectWrapper);
 }
 
-UObject* VClass::NewUObject(FAllocationContext Context, VUniqueStringSet& ArchetypeFields, const TArray<VValue>& ArchetypeValues, TArray<VFunction*>& OutInitializers)
+VNativeConstructorWrapper& VClass::NewUObject(FAllocationContext Context)
 {
 	V_DIE_IF(IsStruct());
 
 	UVerseClass* ObjectUClass = GetOrCreateUEType<UVerseClass>(Context);
-
 	FStaticConstructObjectParameters Parameters(ObjectUClass);
 	// Note: Object will get a default name based on class name
 	// TODO: Migrate FSolarisInstantiationScope functionality here to determine Outer and SetFlags
@@ -352,103 +367,120 @@ UObject* VClass::NewUObject(FAllocationContext Context, VUniqueStringSet& Archet
 	Parameters.Outer = GetTransientPackage();
 	Parameters.SetFlags = RF_NoFlags;
 	UObject* NewObject = StaticConstructObject_Internal(Parameters);
+	V_DIE_UNLESS(NewObject);
+	VNativeConstructorWrapper& WrappedObject = VNativeConstructorWrapper::New(Context, *NewObject);
 
-	for (auto It = ArchetypeFields.begin(); It != ArchetypeFields.end(); ++It)
-	{
-		const VShape::VEntry* Field = ObjectUClass->Shape->GetField(*It->Get());
-		V_DIE_UNLESS(Field);
-		VValue Value = ArchetypeValues[It.GetId().AsInteger()];
-		switch (Field->Type)
-		{
-			case EFieldType::FProperty:
-				VNativeRef::Set<false>(Context, nullptr, NewObject, Field->UProperty, Value);
-				break;
-			case EFieldType::FPropertyVar:
-				VNativeRef::Set<false>(Context, nullptr, NewObject, Field->UProperty, Value.StaticCast<VVar>().Get(Context));
-				break;
-			case EFieldType::FVerseProperty:
-				Field->UProperty->ContainerPtrToValuePtr<VRestValue>(NewObject)->Set(Context, Value);
-				break;
-			default:
-				V_DIE("Unexpected field type");
-				break;
-		}
-	}
-
-	// Build the sequence of VProcedures to finish object construction.
-	GatherInitializers(ArchetypeFields, OutInitializers);
-
-	return NewObject;
+	return WrappedObject;
 }
 
-void VClass::GatherInitializers(VUniqueStringSet& ArchetypeFields, TArray<VFunction*>& OutInitializers)
+void VClass::WalkArchetypeFields(
+	FAllocationContext Context,
+	VArchetype& InArchetype,
+	const bool bConstructBases,
+	TFunction<void(const VArchetype::VEntry&, VUniqueString&, const uint32)> FieldCallbackProc)
 {
-	// Build the sequence of VProcedures to finish object construction.
-	V_DIE_UNLESS(OutInitializers.IsEmpty());
-	OutInitializers.Reserve(Constructor->NumEntries);
-	for (uint32 Index = 0; Index < Constructor->NumEntries; ++Index)
+	/*
+	  This function walks the entries of the given archetype recursively and helps to figure out the final shape for the
+	  object to be allocated. The reason we track the object-only fields is so that we can calculate a hash for the emergent
+	  type that distinguishes between different archetype instantiations that may override a field's default value (thus
+	  demoting the data to be stored in the object instead of the shape).
+
+	  It accounts for both actual class archetypes, and ones for constructor functions - those that represent the
+	  initializers within a body of said function.
+
+	  We can identify if we are currently walking a archetype that represents a class body, because of the backpointer
+	  each archetype has to its class, along with each class also having a pointer to its archetype - we check that
+	  the archetype points to a class that again points to said archetype for the former case.
+
+	  In the case of a constructor function with no nested constructor function calls, the delegating archetype is set
+	  to the class archetype that the constructor function is creating an instance of. This is because it needs to
+	  finish initialization of the fields in the class since the class body itself may initialize fields that the
+	  constructor function does not.
+
+	  In the case of a constructor function that has a nested constructor call, but the nested constructor call returns
+	  the same class type, the delegating archetype of the current archetype is set to that nested archetype as
+	  per-normal, since _that_ archetype will be of the case mentioned directly prior.
+
+	  In the case of a constructor function that has a nested constructor call that returns a superclass type, the
+	  delegating archetype will be set to the delegating constructor function's archetype - however, as we iterate
+	  over it here, we first walk the _current_ class body's archetype first. This follows the object archetype
+	  construction semantics.
+
+	  The `bShouldConstructBases` flag essentially acts as a check to help implement that fact that we're going to call
+	  the current subclass's body constructor first to finish initializing the fields that the subclass would normally,
+	  but we don't want it to also call the base class body constructor as part of its procedure since that would be
+	  handled by the delegating constructor of the base class type. (Each class body procedure takes an argument for
+	  this as well, which is done in the code generator.)
+
+	  For a subclass's archetype - the delegating archetype should be set to the base class's archetype.
+	  For a base class's archetype - there is no next constructor to be called, and thus we can finish walking at this point.
+	 */
+	for (uint32 Index = 0; Index < InArchetype.NumEntries; ++Index)
 	{
-		VConstructor::VEntry& Entry = Constructor->Entries[Index];
+		const VArchetype::VEntry& Entry = InArchetype.Entries[Index];
+		VUniqueString* FieldName = Entry.Name.Get();
+		V_DIE_UNLESS(FieldName);
+		FieldCallbackProc(Entry, *FieldName, Index);
+	}
 
-		// Skip fields which were already initialized by the archetype.
-		if (const VUniqueString* Field = Entry.Name.Get())
+	if (VArchetype* NextArchetype = InArchetype.NextArchetype.Get(Context).Follow().DynamicCast<VArchetype>(); NextArchetype)
+	{
+		VClass& NextArchetypeClass = NextArchetype->Class.Get(Context).Follow().StaticCast<VClass>();
+		VClass& InArchetypeClass = InArchetype.Class.Get(Context).Follow().StaticCast<VClass>();
+		const bool bIsNextArchetypeClassArchetype = &NextArchetypeClass.GetArchetype() == NextArchetype; // "Is the next archetype the class archetype itself?"
+		if (!bIsNextArchetypeClassArchetype
+			&& &NextArchetypeClass != &InArchetypeClass /* "Is the next archetype an archetype of a base class? If so, finish construction of the current class first."  */)
 		{
-			FSetElementId ElementId = ArchetypeFields.FindId(Field->AsStringView());
-			if (ArchetypeFields.IsValidId(ElementId))
-			{
-				continue;
-			}
+			WalkArchetypeFields(Context, InArchetypeClass.GetArchetype(), /*bConstructBases*/ false, FieldCallbackProc);
 		}
-
-		// Record procedures for default initializers and blocks.
-		if (VFunction* Initializer = Entry.Initializer())
+		if (bConstructBases) // If the delegating constructor _is_ a class body, only call it if we actually want to construct bases.
 		{
-			OutInitializers.Add(Initializer);
+			WalkArchetypeFields(Context, *NextArchetype, /*bConstructBases*/ true, FieldCallbackProc);
 		}
 	}
 }
 
-VEmergentType& VClass::GetOrCreateEmergentTypeForArchetype(FAllocationContext Context, VUniqueStringSet& ArchetypeFieldNames, VCppClassInfo* CppClassInfo)
+VEmergentType& VClass::GetOrCreateEmergentTypeForVObject(FAllocationContext Context, VCppClassInfo* CppClassInfo, VArchetype& InArchetype)
 {
-	// Limit archetype instantiation to VObject-derived types for now
-	V_DIE_UNLESS(!IsNativeStruct());
+	V_DIE_IF_MSG(IsNativeRepresentation(), "This code path for archetype instantiation should only be executed for non-native Verse objects!");
 
-	// Note: We can look up the emergent type without locking our Mutex since this thread is the only one mutating the hash table
 	// TODO: This in the future shouldn't even require a hash table lookup when we introduce inline caching for this.
-	const uint32 ArcheTypeHash = GetTypeHash(ArchetypeFieldNames);
-	if (TWriteBarrier<VEmergentType>* ExistingEmergentType = EmergentTypesCache.FindByHash(ArcheTypeHash, ArchetypeFieldNames))
+	TSet<VUniqueString*> ObjectFields;
+	ObjectFields.Reserve(InArchetype.NumEntries);
+	VShape::FieldsMap ShapeFields;
+	ShapeFields.Reserve(InArchetype.NumEntries);
+	WalkArchetypeFields(
+		Context,
+		InArchetype,
+		/*bConstructBases*/ true,
+		[&ShapeFields, &ObjectFields, &Context](const VArchetype::VEntry& Entry, VUniqueString& FieldName, const uint32) {
+			// e.g. for `c := class { var X:int = 0}`, `X`'s data is stored in the object, not the shape.
+			if (!Entry.IsConstant())
+			{
+				const VShape::VEntry& ExistingEntry = ShapeFields.FindOrAdd({Context, FieldName}, VShape::VEntry::Offset());
+				// If it already was added as a constant field, don't add it to the fields that would live on the object.
+				if (ExistingEntry.Type != EFieldType::Constant)
+				{
+					ObjectFields.FindOrAdd(&FieldName);
+				}
+			}
+			else
+			{
+				ShapeFields.FindOrAdd({Context, FieldName}, VShape::VEntry::Constant(Context, Entry.Value.Get()));
+			}
+		});
+
+	// At this point, we have all the fields and their types, so we can now create an emergent type representing it.
+	VUniqueStringSet& ObjectFieldNames = VUniqueStringSet::New(Context, ObjectFields);
+	const uint32 ArcheTypeHash = GetSetVUniqueStringTypeHash(ObjectFields);
+	// Note: We can look up the emergent type without locking our Mutex since this thread is the only one mutating the hash table
+	if (TWriteBarrier<VEmergentType>* ExistingEmergentType = EmergentTypesCache.FindByHash(ArcheTypeHash, ObjectFieldNames))
 	{
 		return *ExistingEmergentType->Get();
 	}
 
-	// Build a combined map of all fields from the archetype, this class, and superclasses.
-	// Earlier fields (from the archetype and subclasses) override later fields via `FindOrAdd`.
-	VShape::FieldsMap Fields;
-	for (const TWriteBarrier<VUniqueString>& Field : ArchetypeFieldNames)
-	{
-		// Always store fields from the archetype in the object.
-		Fields.Add({Context, Field.Get()}, VShape::VEntry::Offset());
-	}
-	for (uint32 Index = 0; Index < Constructor->NumEntries; ++Index)
-	{
-		VConstructor::VEntry& Entry = Constructor->Entries[Index];
-		if (VUniqueString* FieldName = Entry.Name.Get())
-		{
-			if (Entry.bDynamic)
-			{
-				// Store dynamically-initialized and uninitialized fields in the object.
-				Fields.FindOrAdd({Context, FieldName}, VShape::VEntry::Offset());
-			}
-			else
-			{
-				// Store constant-initialized fields in the shape.
-				Fields.FindOrAdd({Context, FieldName}, VShape::VEntry::Constant(Context, Entry.Value.Get()));
-			}
-		}
-	}
-
 	// Compute the shape by interning the set of fields.
-	VShape* NewShape = VShape::New(Context, MoveTemp(Fields));
+	VShape* NewShape = VShape::New(Context, MoveTemp(ShapeFields));
 	VEmergentType* NewEmergentType = VEmergentType::New(Context, NewShape, this, CppClassInfo);
 	V_DIE_IF(NewEmergentType == nullptr);
 
@@ -457,7 +489,7 @@ VEmergentType& VClass::GetOrCreateEmergentTypeForArchetype(FAllocationContext Co
 
 	// This new type will then be kept alive in the cache to re-vend if ever the exact same set of fields are used for
 	// archetype instantiation of a different object.
-	EmergentTypesCache.AddByHash(ArcheTypeHash, {Context, ArchetypeFieldNames}, {Context, *NewEmergentType});
+	EmergentTypesCache.AddByHash(ArcheTypeHash, {Context, ObjectFieldNames}, {Context, *NewEmergentType});
 
 	return *NewEmergentType;
 }
@@ -489,7 +521,7 @@ VEmergentType& VClass::GetOrCreateEmergentTypeForImportedNativeStruct(FAllocatio
 	return *NewEmergentType;
 }
 
-void VClass::CreateShapeForUStruct(Verse::FAllocationContext Context, TFunction<FProperty*(VConstructor::VEntry&, int32)>&& CreateProperty)
+void VClass::CreateShapeForUStruct(Verse::FAllocationContext Context, TFunction<FProperty*(const VArchetype::VEntry&, const uint32)>&& CreateProperty)
 {
 	UStruct* UeClassOrStruct = GetUETypeChecked<UStruct>(); // will fail if not set, must be set
 
@@ -502,24 +534,26 @@ void VClass::CreateShapeForUStruct(Verse::FAllocationContext Context, TFunction<
 		}
 	}
 
-	VShape::FieldsMap Fields;
-	for (uint32 Index = 0; Index < Constructor->NumEntries; ++Index)
-	{
-		VConstructor::VEntry& Entry = Constructor->Entries[Index];
-		if (VUniqueString* FieldName = Entry.Name.Get())
-		{
+	VShape::FieldsMap ShapeFields;
+	ShapeFields.Reserve(Archetype->NumEntries);
+
+	WalkArchetypeFields(
+		Context,
+		*Archetype.Get(),
+		/*bConstructBases*/ true,
+		[&ShapeFields, this, &SuperShape, &Context, &CreateProperty](const VArchetype::VEntry& Entry, VUniqueString& FieldName, const uint32 Index) {
 			// UObjects store data fields as properties in the object, and methods in the function map.
-			if (Entry.bDynamic || !Entry.IsMethod())
+			if (!Entry.IsConstant() || !Entry.IsMethod())
 			{
-				// Dynamic fields are not allowed in interfaces
+				// Dynamic fields are not allowed in interfaces.
 				V_DIE_UNLESS(GetKind() != VClass::EKind::Interface);
 
-				const VShape::VEntry* SuperEntry = SuperShape ? SuperShape->GetField(*FieldName) : nullptr;
+				const VShape::VEntry* SuperEntry = SuperShape ? SuperShape->GetField(FieldName) : nullptr;
 				if (SuperEntry)
 				{
 					// If the super shape has it, recycle the same property
 					checkSlow(SuperEntry->IsProperty());
-					Fields.Add({Context, FieldName}, *SuperEntry);
+					ShapeFields.FindOrAdd({Context, FieldName}, *SuperEntry);
 				}
 				else
 				{
@@ -527,24 +561,21 @@ void VClass::CreateShapeForUStruct(Verse::FAllocationContext Context, TFunction<
 					ensure(FieldProperty != nullptr);
 					if (Entry.Type->PropertyType == Verse::EPropertyType::Pointer)
 					{
-						Fields.Add({Context, FieldName}, VShape::VEntry::PropertyVar(FieldProperty));
+						ShapeFields.FindOrAdd({Context, FieldName}, VShape::VEntry::PropertyVar(FieldProperty));
 					}
 					else
 					{
-						Fields.Add({Context, FieldName}, VShape::VEntry::Property(FieldProperty));
+						ShapeFields.FindOrAdd({Context, FieldName}, VShape::VEntry::Property(FieldProperty));
 					}
 				}
 			}
 			else
 			{
 				// TODO: Create a UFunction wrapping Entry.Value and add it to the UClass FuncMap
-
-				Fields.Add({Context, FieldName}, VShape::VEntry::Constant(Context, Entry.Value.Get()));
+				ShapeFields.FindOrAdd({Context, FieldName}, VShape::VEntry::Constant(Context, Entry.Value.Get()));
 			}
-		}
-	}
-	VShape* Shape = VShape::New(Context, MoveTemp(Fields));
-
+		});
+	VShape* Shape = VShape::New(Context, MoveTemp(ShapeFields));
 	if (UVerseClass* UeClass = Cast<UVerseClass>(UeClassOrStruct))
 	{
 		UeClass->Shape.Set(Context, *Shape);
@@ -704,32 +735,44 @@ UStruct* VClass::CreateUEType(FAllocationContext Context)
 #endif
 
 	TArray<TPair<int32, FAttributeElement>> AttributeElements;
-	AttributeElements.Reserve(Constructor->NumEntries);
+	AttributeElements.Reserve(Archetype->NumEntries);
 
 	AttributeElements.Emplace(0, FAttributeElement(UeClassOrStruct));
 
 	// Populate shape and class members
-	CreateShapeForUStruct(Context, [this, Environment, &Context, UeClassOrStruct, &AttributeElements](VConstructor::VEntry& Entry, int32 Index) {
-		// Create the property
-		bool bHasAttributes = AttributeIndices && AttributeIndices->GetValue(1 + Index + 0).AsInt32() < AttributeIndices->GetValue(1 + Index + 1).AsInt32();
-		FProperty* FieldProperty = Environment->CreateProperty(Context, Package.Get(), UeClassOrStruct, Entry.Name.Get()->AsStringView(), Entry.Type.Get(), Entry.bNative || bHasAttributes);
+	CreateShapeForUStruct(
+		Context,
+		[this,
+			Environment,
+			&Context,
+			UeClassOrStruct,
+			&AttributeElements](const VArchetype::VEntry& Entry, const int32 Index) {
+			// Create the property
+			bool bHasAttributes = AttributeIndices && AttributeIndices->GetValue(1 + Index + 0).AsInt32() < AttributeIndices->GetValue(1 + Index + 1).AsInt32();
+			FProperty* FieldProperty = Environment->CreateProperty(
+				Context,
+				Package.Get(),
+				UeClassOrStruct,
+				Entry.Name.Get()->AsStringView(),
+				Entry.Type.Get(),
+				Entry.IsNative() || bHasAttributes);
 
-		// If needed update the property flags prior to finalizing the UClass
-		if (Entry.bDynamic && !Entry.Value.Get())
-		{
-			// For the editor: This property has no default and therefore must be specified
-			FieldProperty->PropertyFlags |= EPropertyFlags::CPF_RequiredParm;
-		}
+			// If needed update the property flags prior to finalizing the UClass
+			if (!Entry.HasDefaultValueExpression())
+			{
+				// For the editor: This property has no default and therefore must be specified
+				FieldProperty->PropertyFlags |= EPropertyFlags::CPF_RequiredParm;
+			}
 
-		AttributeElements.Emplace(1 + Index, FAttributeElement(FieldProperty));
+			AttributeElements.Emplace(1 + Index, FAttributeElement(FieldProperty));
 
-		// Link the newly created property to the property list
-		FField::FLinkedListBuilder PropertyListBuilder(&UeClassOrStruct->ChildProperties);
-		PropertyListBuilder.MoveToEnd();
-		PropertyListBuilder.AppendNoTerminate(*FieldProperty);
+			// Link the newly created property to the property list
+			FField::FLinkedListBuilder PropertyListBuilder(&UeClassOrStruct->ChildProperties);
+			PropertyListBuilder.MoveToEnd();
+			PropertyListBuilder.AppendNoTerminate(*FieldProperty);
 
-		return FieldProperty;
-	});
+			return FieldProperty;
+		});
 
 	// Finalize class/struct
 
@@ -761,10 +804,15 @@ UStruct* VClass::CreateUEType(FAllocationContext Context)
 			int32 End = AttributeIndices->GetValue(Element.Key + 1).AsInt32();
 			for (VValue AttributeValue : TArrayView<VValue>(AttributeValues + Begin, End - Begin))
 			{
-				Element.Value.Apply(Context, AttributeValue, Errors);
+				Element.Value.Apply(Context, AttributeValue.Follow(), Errors);
 			}
 		}
-		V_DIE_UNLESS(Errors.IsEmpty());
+		FStringBuilderBase ErrorMessages;
+		for (const FString& Error : Errors)
+		{
+			ErrorMessages.Append(Error);
+		}
+		V_DIE_UNLESS_MSG(Errors.IsEmpty(), "%s", ErrorMessages.ToString());
 	}
 
 	if (UeClass)
@@ -788,14 +836,15 @@ UStruct* VClass::CreateUEType(FAllocationContext Context)
 
 FOpResult VClass::InitInstance(FAllocationContext Context, VShape& Shape, void* Data) const
 {
-	for (uint32 Index = 0; Index < Constructor->NumEntries; ++Index)
+	for (uint32 Index = 0; Index < Archetype->NumEntries; ++Index)
 	{
-		VConstructor::VEntry& Entry = Constructor->Entries[Index];
+		VArchetype::VEntry& Entry = Archetype->Entries[Index];
 		if (const VUniqueString* FieldName = Entry.Name.Get())
 		{
 			// NOTE: (yiliang.siew) Methods which are already-bound (i.e. with `Self` initialized) are stored in the object,
 			// while unbound methods/functions stay in the shape (since they don't change).
-			if (!Entry.bDynamic && !Entry.IsMethod())
+			// If the entry has a default value initializer for it, this is where we set it in the object that's being created.
+			if (Entry.IsConstant() && !Entry.IsMethod())
 			{
 				FOpResult Result = VObject::SetField(Context, Shape, *FieldName, Data, Entry.Value.Get());
 				if (Result.Kind != FOpResult::Return)

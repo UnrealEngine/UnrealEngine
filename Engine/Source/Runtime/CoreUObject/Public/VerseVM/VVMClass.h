@@ -28,6 +28,8 @@ struct VNativeStruct;
 struct VProcedure;
 struct VPackage;
 struct VFunction;
+struct VScope;
+struct VNativeConstructorWrapper;
 
 /// This provides a custom comparison that allows us to do pointer-based compares of each unique string set, rather than hash-based comparisons.
 struct FEmergentTypesCacheKeyFuncs : TDefaultMapKeyFuncs<TWriteBarrier<VUniqueStringSet>, TWriteBarrier<VEmergentType>, /*bInAllowDuplicateKeys*/ false>
@@ -39,82 +41,98 @@ public:
 	static uint32 GetKeyHash(const VUniqueStringSet& Key);
 };
 
-/// A sequence of fields and blocks in a class body.
-/// May represent either a single class, or the flattened combination of a subclass and its superclasses.
-struct VConstructor : VCell
+enum class EArchetypeEntryFlags : uint8
+{
+	None = 0,
+	/// If the entry in the archetype represents a native field.
+	Native = 1 << 0,
+	/// If the entry in the archetype will be default-initialized by an expression.
+	HasDefaultValueExpression = 1 << 1
+};
+ENUM_CLASS_FLAGS(EArchetypeEntryFlags)
+
+/// Represents the sequence of fields in a class body, a constructor function or an archetype instantiation.
+struct VArchetype : VCell
 {
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VCell);
 	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
 
 	struct VEntry
 	{
-		/// When non-null, the name of this field. When null, this entry represents a block.
-		TWriteBarrier<VUniqueString> Name;
+		static VEntry Constant(FAllocationContext Context, const FUtf8StringView InField, const bool bInNative, VPropertyType* InPropertyType, VValue InValue);
+		static VEntry Constant(FAllocationContext Context, VUniqueString& InField, const bool bInNative, VPropertyType* InPropertyType, VValue InValue);
+		static VEntry Field(FAllocationContext Context, VUniqueString& InField, const bool bInNative, VPropertyType* InType = nullptr);
+		static VEntry FieldWithDefaultValueExpression(FAllocationContext Context, VUniqueString& InField, const bool bInNative, VPropertyType* InType = nullptr);
 
-		/// If the entry represents something defined in C++.
-		bool bNative;
+		COREUOBJECT_API bool IsConstant() const;
+		COREUOBJECT_API bool IsNative() const;
+		COREUOBJECT_API bool HasDefaultValueExpression() const;
+
+		/// Checks if the entry refers to a method that is unbound (i.e. has no `Self`).
+		COREUOBJECT_API bool IsMethod() const;
+
+		TWriteBarrier<VUniqueString> Name;
 
 		/// For data members, the declared type.
 		/// TODO: Can we just use VType for this?
 		TWriteBarrier<VPropertyType> Type;
 
-		/// When `bDynamic` is `true`, `Value` should be a `VFunction` for a default initializer or block, or nothing for an
-		/// uninitialized field. Otherwise, `Value` should be a constant `VValue` representing a default field value.
-		/// (This may be a `VFunction` without the `Self` member for methods, since they bind `Self` lazily).
+		/*
+		  `Value` should be one of the following:
+
+		  - An uninitialized `VValue`, for a field initializer (regardless of whether or not the field is actually uninitialized).
+
+		  - A constant `VValue` representing a default field value. (This may be a `VFunction` without the `Self` member
+			for methods, since they will bind `Self` lazily).
+		 */
 		TWriteBarrier<VValue> Value;
-		bool bDynamic;
-
-		static VEntry Constant(FAllocationContext Context, FUtf8StringView InField, bool bInNative, VPropertyType* InPropertyType, VValue InValue);
-		static VEntry Constant(FAllocationContext Context, VUniqueString& InField, bool bInNative, VPropertyType* InPropertyType, VValue InValue);
-		static VEntry Field(FAllocationContext Context, VUniqueString& InField, bool bInNative, VPropertyType* InType = nullptr);
-		static VEntry FieldInitializer(FAllocationContext Context, FUtf8StringView InField, bool bInNative, VPropertyType* InPropertyType, VProcedure& InCode);
-		static VEntry FieldInitializer(FAllocationContext Context, VUniqueString& InField, bool bInNative, VPropertyType* InPropertyType, VProcedure& InCode);
-		static VEntry Block(FAllocationContext Context, VProcedure& Code);
-
-		/// Checks if the entry refers to a method that is unbound (i.e. has no `Self`), or if the entry is referring to a function at all.
-		COREUOBJECT_API bool IsMethod() const;
-
-		VFunction* Initializer() const;
+		EArchetypeEntryFlags Flags;
 	};
 
+	/*
+	  This only gets initialized at the time of calling `NewClass` at runtime, since that's when the class definition is
+	  actually concrete and we don't know it beforehand when creating the archetype with the entries for the class.
+	  This is a placeholder since it might not yet be concrete until the module top-level procedures have finished executing.
+	 */
+	VRestValue Class;
+
+	/*
+	  For an archetype of a class, this represents (if any) the superclass archetype, or for a base class, this will be
+	  set to an uninitialized `VRestValue`.
+
+	  For a constructor function's archetype, if specified, this represents the archetype for a nested constructor call
+	  within the body of an existing constructor function.
+
+	  Currently, in Verse, archetype instantiation may have no more than one constructor invocation.
+
+	  This is also a placeholder since it might not yet be concrete until the module top-level procedures have finished executing.
+	 */
+	VRestValue NextArchetype;
+
+	/// The number of entries in this constructor object.
 	const uint32 NumEntries;
 	VEntry Entries[];
 
-	static VConstructor& New(FAllocationContext Context, const TArray<VEntry>& InEntries)
-	{
-		size_t NumBytes = offsetof(VConstructor, Entries) + InEntries.Num() * sizeof(Entries[0]);
-		return *new (Context.AllocateFastCell(NumBytes)) VConstructor(Context, InEntries);
-	}
+	static VArchetype& New(FAllocationContext Context, const TArray<VEntry>& InEntries);
 
 	COREUOBJECT_API void AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth);
 
-	static void SerializeImpl(VConstructor*& This, FAllocationContext Context, FAbstractVisitor& Visitor);
+	static void SerializeImpl(VArchetype*& This, FAllocationContext Context, FAbstractVisitor& Visitor);
 
 	/// This loads the method that matches the given name. If it does not exist, returns `nullptr`.
 	COREUOBJECT_API VFunction* LoadFunction(FAllocationContext Context, VUniqueString& FieldName, VValue SelfObject);
 
 private:
-	static VConstructor& NewUninitialized(FAllocationContext Context, uint32 InNumEntries)
+	static VArchetype& NewUninitialized(FAllocationContext Context, const uint32 InNumEntries)
 	{
-		size_t NumBytes = offsetof(VConstructor, Entries) + InNumEntries * sizeof(Entries[0]);
-		return *new (Context.AllocateFastCell(NumBytes)) VConstructor(Context, InNumEntries);
+		size_t NumBytes = offsetof(VArchetype, Entries) + InNumEntries * sizeof(Entries[0]);
+		return *new (Context.AllocateFastCell(NumBytes)) VArchetype(Context, InNumEntries);
 	}
 
-	VConstructor(FAllocationContext Context, const TArray<VEntry>& InEntries)
-		: VCell(Context, &GlobalTrivialEmergentType.Get(Context))
-		, NumEntries(InEntries.Num())
-	{
-		for (uint32 Index = 0; Index < NumEntries; ++Index)
-		{
-			new (&Entries[Index]) VEntry(InEntries[Index]);
-		}
-	}
+	VArchetype(FAllocationContext Context, const TArray<VEntry>& InEntries);
+	VArchetype(FAllocationContext Context, const uint32 InNumEntries);
 
-	VConstructor(FAllocationContext Context, uint32 InNumEntries)
-		: VCell(Context, &GlobalTrivialEmergentType.Get(Context))
-		, NumEntries(InNumEntries)
-	{
-	}
+	friend struct VClass;
 };
 
 struct VClass : VNamedType
@@ -133,59 +151,93 @@ struct VClass : VNamedType
 	bool IsNativeRepresentation() const { return bNativeRepresentation; }
 	bool IsStruct() const { return GetKind() == EKind::Struct; }
 	bool IsNativeStruct() const { return IsNativeRepresentation() && IsStruct(); }
+	bool IsInterface() const { return GetKind() == EKind::Interface; }
 
 	// Fetches the class name from the full class name
 	COREUOBJECT_API FUtf8StringView ExtractClassName() const;
 
-	/// Allocate a new VValueObject. Also returns a sequence of VProcedures to invoke to finish the object's construction.
-	/// `ArchetypeValues` should match the order of IDs in `ArchetypeFields`.
-	COREUOBJECT_API VValueObject& NewVObject(FAllocationContext Context, VUniqueStringSet& ArchetypeFields, const TArray<VValue>& ArchetypeValues, TArray<VFunction*>& OutInitializers);
+	/// Allocates a new `VValueObject` that has enough space to accomodate the entries in the archetype.
+	COREUOBJECT_API VValueObject& NewVObject(FAllocationContext Context, VArchetype& InArchetype);
 
-	FOpResult NewNativeStruct(FAllocationContext Context, VUniqueStringSet& ArchetypeFields, const TArray<VValue>& ArchetypeValues, TArray<VFunction*>& OutInitializers);
+	FOpResult NewNativeStruct(FAllocationContext Context);
 
 	/// Allocate a new VNativeStruct and move an existing struct into it
 	template <class CppStructType>
 	VNativeStruct& NewNativeStruct(FAllocationContext Context, CppStructType&& Struct);
 
-	/// Allocate a new UObject. Also returns a sequence of VProcedures to invoke to finish the object's construction.
-	/// `ArchetypeValues` should match the order of IDs in `ArchetypeFields`.
-	COREUOBJECT_API UObject* NewUObject(FAllocationContext Context, VUniqueStringSet& ArchetypeFields, const TArray<VValue>& ArchetypeValues, TArray<VFunction*>& OutInitializers);
+	/// Allocate a new `UObject`. This is returned wrapped in a data structure that allows us to know which fields
+	/// for it have already been initialized.
+	COREUOBJECT_API VNativeConstructorWrapper& NewUObject(FAllocationContext Context);
 
-private:
-	// Helper to find initializer procedures after archetype fields have been set on an object
-	void GatherInitializers(VUniqueStringSet& ArchetypeFields, TArray<VFunction*>& OutInitializers);
-
-public:
-	/// Vends an emergent type based on requested fields to override in the class archetype instantiation.
-	COREUOBJECT_API VEmergentType& GetOrCreateEmergentTypeForArchetype(FAllocationContext Context, VUniqueStringSet& ArchetypeFieldNames, VCppClassInfo* CppClassInfo);
+	COREUOBJECT_API VEmergentType& GetOrCreateEmergentTypeForVObject(FAllocationContext Context, VCppClassInfo* CppClassInfo, VArchetype& InArchetype);
 	VEmergentType& GetOrCreateEmergentTypeForNativeStruct(FAllocationContext Context);
 
 	template <class SubTypeOfUStruct>
 	SubTypeOfUStruct* GetOrCreateUEType(FAllocationContext Context);
 
-	/// Returns the constructor for the class.
-	COREUOBJECT_API VConstructor& GetConstructor() const;
+	/// Returns the constructor for the class - this is the "unflattened" constructor that can contain nested calls to other
+	/// constructor functions within its entries.
+	COREUOBJECT_API VArchetype& GetArchetype() const;
+
+	COREUOBJECT_API VFunction& GetConstructor() const;
 
 	/**
-	 * Creates a new class.
-	 *
-	 * @param Package       Containing package.
-	 * @param RelativePath  Path within containing package.
-	 * @param ClassName     Unqualified name.
-	 * @param ImportStruct  The Unreal class/struct that is being reflected by this Verse VM type.
-	 * @param bNativeBound  True if this represents a <native> class (i.e. defined in C++).
-	 * @param bNativeRepresentation True if this class requires a UObject-based representation.
-	 * @param Kind          Class, Struct or Interface.
-	 * @param Inherited     An array of base classes, in order of inheritance.
-	 * @param Constructor   The sequence of fields and blocks in the class body.
+	   Creates a new class.
+
+	   @param InPackageScope         Containing package or null.
+	 * @param InRelativePath  Path within containing package.
+	 * @param InClassName     Unqualified name.
+	   @param InAttributeIndices
+	   @param InAttributes
+	   @param InImportStruct           The Unreal class/struct that is being reflected by this Verse VM type.
+	   @param bNativeBound
+	   @param bNativeRepresentation       `true` if this represents a native class (i.e. defined in C++).
+	   @param InKind                   Class, Struct or Interface.
+	   @param InInherited              An array of base classes, in order of inheritance.
+	   @param InArchetype              The sequence of fields and blocks in the class body.
+	   @param InConstructor            The class body's bytecode that initializes its fields.
 	 */
-	static VClass& New(FAllocationContext Context, VPackage* Package, VArray* RelativePath, VArray* ClassName, VArray* AttributeIndices, VArray* Attributes, UStruct* ImportStruct, bool bNativeBound, bool bNativeRepresentation, EKind Kind, const TArray<VClass*>& Inherited, VConstructor& Constructor);
+	static VClass& New(
+		FAllocationContext Context,
+		VPackage* InPackageScope,
+		VArray* InRelativePath,
+		VArray* InClassName,
+		VArray* InAttributeIndices,
+		VArray* InAttributes,
+		UStruct* InImportStruct,
+		const bool bNativeBound,
+		const bool bNativeRepresentation,
+		const EKind InKind,
+		const TArray<VClass*>& InInherited,
+		VArchetype& InArchetype,
+		VProcedure& InConstructor);
 
 private:
-	COREUOBJECT_API VClass(FAllocationContext Context, VPackage* InRelativePackage, VArray* InPath, VArray* InClassName, VArray* InAttributeIndices, VArray* InAttributes, UStruct* InImportStruct, bool bInNativeBound, bool bInNativeRepresentation, EKind InKind, const TArray<VClass*>& InInherited, VConstructor& InConstructor);
+	COREUOBJECT_API VClass(
+		FAllocationContext Context,
+		VPackage* InPackageScope,
+		VArray* InRelativePath,
+		VArray* InClassName,
+		VArray* InAttributeIndices,
+		VArray* InAttributes,
+		UStruct* InImportStruct,
+		const bool bInNativeBound,
+		const bool bInNativeRepresentation,
+		const EKind InKind,
+		const TArray<VClass*>& InInherited,
+		VArchetype& InArchetype,
+		VProcedure& InConstructor);
 
 	/// Append to `Entries` those elements of `Base` which are not already overridden, indicated by `Fields`.
-	COREUOBJECT_API static void Extend(TSet<VUniqueString*>& Fields, TArray<VConstructor::VEntry>& Entries, const VConstructor& Base);
+	COREUOBJECT_API static void Extend(TSet<VUniqueString*>& Fields, TArray<VArchetype::VEntry>& Entries, const VArchetype& Base);
+
+	/// Walks a given archetype's entries recursively (through delegating archetypes, if any) and allows for a callback
+	/// procedure to process each entry.
+	void WalkArchetypeFields(
+		FAllocationContext Context,
+		VArchetype& InArchetype,
+		const bool bConstructBases,
+		TFunction<void(const VArchetype::VEntry&, VUniqueString&, const uint32)> FieldCallbackProc);
 
 	/// Creates an associated UClass or UScriptStruct for this VClass
 	COREUOBJECT_API UStruct* CreateUEType(FAllocationContext Context);
@@ -197,7 +249,7 @@ private:
 
 	COREUOBJECT_API bool SubsumesImpl(FAllocationContext, VValue);
 
-	void CreateShapeForUStruct(Verse::FAllocationContext Context, TFunction<FProperty*(VConstructor::VEntry&, int32)>&& CreateProperty);
+	void CreateShapeForUStruct(Verse::FAllocationContext Context, TFunction<FProperty*(const VArchetype::VEntry&, const uint32)>&& CreateProperty);
 	void ValidateShape();
 
 	bool bNativeRepresentation;
@@ -207,15 +259,22 @@ private:
 	// Super classes and interfaces. The single superclass is always first.
 	uint32 NumInherited;
 
-	/// The combined sequence of initializers and blocks in this class and its superclasses, in execution order.
-	/// Actual object construction may further override some elements of this sequence.
-	TWriteBarrier<VConstructor> Constructor;
+	/// Represents the fields in the class. May contain entries that point to other delegating archetypes (if this is a
+	/// subclass).
+	TWriteBarrier<VArchetype> Archetype;
+
+	/// This is the body function (wrapped with `(super:)`) that contains the bytecode which handles initialization of
+	/// the class fields.
+	TWriteBarrier<VFunction> Constructor;
 
 	// TODO: (yiliang.siew) This should be a weak map when we can support it in the GC. https://jira.it.epicgames.com/browse/SOL-5312
 	/// This is a cache that allows for fast vending of emergent types based on the fields being overridden.
 	TMap<TWriteBarrier<VUniqueStringSet>, TWriteBarrier<VEmergentType>, FDefaultSetAllocator, FEmergentTypesCacheKeyFuncs> EmergentTypesCache;
 
+	/// The in-order list of superclasses that this class inherits from.
 	TWriteBarrier<VClass> Inherited[];
+
+	friend class FInterpreter;
 };
 
 template <class SubTypeOfUStruct>

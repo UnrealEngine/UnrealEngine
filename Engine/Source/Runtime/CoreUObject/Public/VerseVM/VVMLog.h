@@ -18,7 +18,8 @@ COREUOBJECT_API DECLARE_LOG_CATEGORY_EXTERN(LogVerseGC, Log, All);
 	}                                                           \
 	while (false)
 
-#define V_DIE_IF(Expression) UE_CLOG(Expression, LogVerseVM, Fatal, TEXT("Unexpected condition: " #Expression))
-#define V_DIE_UNLESS(Expression) UE_CLOG(!(Expression), LogVerseVM, Fatal, TEXT("Assertion failed: " #Expression))
-
+#define V_DIE_IF_MSG(Condition, Format, ...) UE_CLOG(Condition, LogVerseVM, Fatal, TEXT(Format), ##__VA_ARGS__)
+#define V_DIE_IF(Condition) V_DIE_IF_MSG(Condition, "Unexpected condition: %s", TEXT(#Condition))
+#define V_DIE_UNLESS_MSG(Condition, Format, ...) UE_CLOG(!(Condition), LogVerseVM, Fatal, TEXT(Format), ##__VA_ARGS__)
+#define V_DIE_UNLESS(Condition) V_DIE_UNLESS_MSG(Condition, "Assertion failed: %s", TEXT(#Condition))
 #endif // WITH_VERSE_VM
