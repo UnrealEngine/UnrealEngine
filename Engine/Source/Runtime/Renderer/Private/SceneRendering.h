@@ -1285,6 +1285,7 @@ public:
 	TStaticArray<FParallelMeshDrawCommandPass, EMeshPass::Num> ParallelMeshDrawCommandPasses;
 	
 #if RHI_RAYTRACING 
+	FRayTracingShaderBindingDataOneFrameArray DirtyPersistentRayTracingShaderBindings;
 	FRayTracingShaderBindingDataOneFrameArray VisibleRayTracingShaderBindings;
 	FDynamicRayTracingMeshCommandStorage DynamicRayTracingMeshCommandStorage;
 	TSet<FRDGBuffer*> DynamicRayTracingRDGBuffers;

@@ -816,7 +816,7 @@ void FDeferredShadingSceneRenderer::SetupMaterialRaytracingHitGroupBindings(FRDG
 
 	// material hit groups
 	{
-		const uint32 NumTotalDirtyBindings = View.VisibleRayTracingShaderBindings.Num();
+		const uint32 NumTotalDirtyBindings = View.DirtyPersistentRayTracingShaderBindings.Num();
 		const uint32 TargetBindingsPerTask = 1024;
 		const uint32 NumTasks = FMath::Max(1u, FMath::DivideAndRoundUp(NumTotalDirtyBindings, TargetBindingsPerTask));
 		const uint32 BindingsPerTask = FMath::DivideAndRoundUp(NumTotalDirtyBindings, NumTasks); // Evenly divide commands between tasks (avoiding potential short last task)
@@ -827,7 +827,7 @@ void FDeferredShadingSceneRenderer::SetupMaterialRaytracingHitGroupBindings(FRDG
 		for (uint32 TaskIndex = 0; TaskIndex < NumTasks; ++TaskIndex)
 		{
 			const uint32 FirstTaskBindingIndex = TaskIndex * BindingsPerTask;
-			const FRayTracingShaderBindingData* DirtyShaderBindings = View.VisibleRayTracingShaderBindings.GetData() + FirstTaskBindingIndex;
+			const FRayTracingShaderBindingData* DirtyShaderBindings = View.DirtyPersistentRayTracingShaderBindings.GetData() + FirstTaskBindingIndex;
 			const uint32 NumBindings = FMath::Min(BindingsPerTask, NumTotalDirtyBindings - FirstTaskBindingIndex);
 
 			FRayTracingLocalShaderBindingWriter* BindingWriter = new FRayTracingLocalShaderBindingWriter();

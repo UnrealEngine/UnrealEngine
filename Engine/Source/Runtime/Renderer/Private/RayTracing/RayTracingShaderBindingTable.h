@@ -86,16 +86,57 @@ private:
 	FRayTracingCachedMeshCommandFlags Flags;
 };
 
+using FRayTracingPersistentShaderBindingTableID = uint32;
+
 /**
 * Shader binding table use for raytracing
 */
 class FRayTracingShaderBindingTable
 {
 public:
-		
+			
 	RENDERER_API FRayTracingShaderBindingTable();
 	RENDERER_API ~FRayTracingShaderBindingTable();
-	 
+	
+	/**
+	 * Retrive the current SBT version - needed to collect the current dirty shader bindings for all the persistent SBTs
+	 */
+	RENDERER_API FRayTracingShaderBindingDataOneFrameArray GetDirtyBindings(const FRayTracingShaderBindingDataOneFrameArray& VisibleBindings, bool bForceAllDirty);
+
+	/**
+	 * Allocate persistent SBT ID - can be used to retrieve the rhi object during rendering
+	 */	
+	RENDERER_API FRayTracingPersistentShaderBindingTableID AllocatePersistentSBTID(FRHICommandListBase& RHICmdList);
+	
+	/**
+	 * Release previously allocated persistent SBT ID
+	 */	
+	void ReleasePersistentSBT(FRayTracingPersistentShaderBindingTableID PersistentSBTID)
+	{
+		// Just release the RHI object so the slot can be reused for the next persistent SBT
+		PersistentSBTs[PersistentSBTID] = nullptr;
+	}
+		
+	/**
+	 * Get the persistent allocated RHI object
+	 */	
+	FRHIShaderBindingTable* GetPersistentSBT(FRayTracingPersistentShaderBindingTableID PersistentSBTID)
+	{
+		return PersistentSBTs[PersistentSBTID];
+	}
+
+	/**
+	 * Get the persistent SBT RHI shader binding table for rendering and might recreate the RHI object if needed (will mark all currently cached bindings as dirty in all persistent SBTs on recreate)
+	 */	
+	RENDERER_API void CheckPersistentRHI(
+		FRHICommandListBase& RHICmdList, 
+		ERayTracingShaderBindingTableLifetime Lifetime,
+		ERayTracingShaderBindingMode ShaderBindingMode, 
+		ERayTracingHitGroupIndexingMode HitGroupIndexingMode, 
+		uint32 NumMissShaderSlots, 
+		uint32 NumCallableShaderSlots, 
+		uint32 MaxLocalBindingDataSize);
+		 
 	/**
 	 * Allocate RHI shader binding table which can contain all static allocations and all current dynamic allocations - transient single frame SBT
 	 */
@@ -145,6 +186,11 @@ public:
 	{
 		bStaticAllocationsLocked = false;
 	}
+	
+	/**
+	 * Flush all pending persistent allocation to clear to cached persistent SBTs
+	 */	
+	void FlushAllocationsToClear(FRHICommandList& RHICmdList);
 
 private:
 	/**
@@ -156,6 +202,11 @@ private:
 	 * Allocate single static range of records for the given SegmentCount for all layers in the AllocatedLayersMask
 	 */
 	RENDERER_API FRayTracingSBTAllocation* AllocateStaticRangeInternal(ERayTracingSceneLayerMask AllocatedLayers, uint32 SegmentCount, const FRHIRayTracingGeometry* Geometry, FRayTracingCachedMeshCommandFlags Flags);
+
+	/**
+	 * Mark all records used by the SBTAllocation as dirty again
+	 */
+	void MarkDirty(FRayTracingSBTAllocation* SBTAllocation);
 
 	struct FAllocationKey
 	{
@@ -178,7 +229,7 @@ private:
 			return HashCombine(GetTypeHash(Key.Geometry), GetTypeHash(Key.Flags));
 		}
 	};
-
+	
 	struct FRefCountedAllocation
 	{
 		FRayTracingSBTAllocation* Allocation;
@@ -186,9 +237,14 @@ private:
 	};
 	
 	uint32 NumShaderSlotsPerGeometrySegment = 0;						 //< Number of slots per geometry segment (engine wide fixed)
-	bool bStaticAllocationsLocked = false;								 //< Static allocations are not allowed when this bool is set (used for validation)
+
+	FRayTracingShaderBindingTableInitializer PersistentSBTInitializer;	 //< Shared initializer used for all persistent SBTs - so they can all be versioned together
+	TArray<FShaderBindingTableRHIRef> PersistentSBTs;					 //< All currently allocated persistent SBTs (FRayTracingPersistentShaderBindingTableID contains index into this array so can be sparse)
+	TBitArray<> ValidPersistentRecords;									 //< BitArray containing which bits are valid in the cached persistent SBTs (used to build the dirty set)
+	TArray<FRayTracingSBTAllocation*> PersistentAllocationsToClear;		 //< Persistent SBT allocations about which the cached persistent SBTs need to be notified (clear internal cached record data)
 
 	FCriticalSection StaticAllocationCS;								 //< Critical section used to access all static allocation data
+	bool bStaticAllocationsLocked = false;								 //< Static allocations are not allowed when this bool is set (used for validation)
 	FSpanAllocator StaticRangeAllocator;								 //< Range allocator to find free static record ranges
 	TMap<FAllocationKey, FRefCountedAllocation> TrackedAllocationMap;	 //< All static allocation with refcount tracking
 	
@@ -198,7 +254,9 @@ private:
 	uint32 TotalStaticAllocationCount = 0;								 //< Total amount of static allocations (without deduplications)
 	uint32 AllocatedStaticSegmentCount = 0;								 //< Total amount of allocated static segments (with deduplication)
 		
+	uint32 MaxNumDynamicGeometrySegments = 0;							 //< Maximum number of allocated dynamic segments required (peek number)
 	uint32 NumDynamicGeometrySegments = 0;								 //< Current number of allocated dynamic segments
+	uint32 StartDynamicRangeOffset = 0;								 	 //< Start SBT record offset for the first dynamic allocation
 	uint32 CurrentDynamicRangeOffset = 0;								 //< Current working SBT record offset for the next dynamic allocation
 };
 

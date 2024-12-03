@@ -3184,6 +3184,8 @@ public:
 	
 	/** SBT object to be used with hardware ray tracing */
 	FRayTracingShaderBindingTable RayTracingSBT;
+	FRayTracingPersistentShaderBindingTableID MaterialRayTracingSBTID = INDEX_NONE;
+	FRayTracingPersistentShaderBindingTableID LumenRayTracingSBTID = INDEX_NONE;
 #endif // RHI_RAYTRACING
 
 	/** Distance field object scene data. */

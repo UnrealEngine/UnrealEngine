@@ -622,7 +622,11 @@ bool FDeferredShadingSceneRenderer::SetupRayTracingPipelineStatesAndSBT(FRDGBuil
 	}
 
 	const bool bIsPathTracing = ViewFamily.EngineShowFlags.PathTracing;
-	
+
+	// Get the max required local binding data size - SBTs are versioned together so using single initializer for now
+	uint32 MaxLocalBindingDataSize = 0;
+	ERayTracingShaderBindingMode ShaderBindingMode = ERayTracingShaderBindingMode::Disabled;
+
 	if (GRHISupportsRayTracingShaders)
 	{
 		// #dxr_todo: UE-72565: refactor ray tracing effects to not be member functions of DeferredShadingRenderer. 
@@ -677,11 +681,21 @@ bool FDeferredShadingSceneRenderer::SetupRayTracingPipelineStatesAndSBT(FRDGBuil
 		if (RayGenShaders.Num())
 		{
 			// Create RTPSO and kick off high-level material parameter binding tasks which will be consumed during RDG execution in BindRayTracingMaterialPipeline()			
-			uint32 MaxLocalBindingDataSize = 0;
 			CreateMaterialRayTracingMaterialPipeline(GraphBuilder, ReferenceView, RayGenShaders, MaxLocalBindingDataSize, bOutIsUsingFallbackRTPSO);
 			
-			const FRayTracingScene& RayTracingScene = Scene->RayTracingScene;
-			ReferenceView.RayTracingSBT = Scene->RayTracingSBT.AllocateTransientRHI(GraphBuilder.RHICmdList, ERayTracingShaderBindingMode::RTPSO, ERayTracingHitGroupIndexingMode::Allow, RayTracingScene.NumMissShaderSlots, RayTracingScene.NumCallableShaderSlots, MaxLocalBindingDataSize);
+			// Need RTPSO
+			EnumAddFlags(ShaderBindingMode, ERayTracingShaderBindingMode::RTPSO);
+
+			// Allocate, or check if the persistent SBT RHI is still valid
+			if (Scene->MaterialRayTracingSBTID == INDEX_NONE)
+			{
+				Scene->MaterialRayTracingSBTID = Scene->RayTracingSBT.AllocatePersistentSBTID(GraphBuilder.RHICmdList);
+			}
+		}
+		else if (Scene->MaterialRayTracingSBTID != INDEX_NONE)
+		{
+			Scene->RayTracingSBT.ReleasePersistentSBT(Scene->MaterialRayTracingSBTID);
+			Scene->MaterialRayTracingSBTID = INDEX_NONE;
 		}
 	}
 
@@ -714,23 +728,50 @@ bool FDeferredShadingSceneRenderer::SetupRayTracingPipelineStatesAndSBT(FRDGBuil
 
 			DeduplicateRayGenerationShaders(LumenHardwareRayTracingRayGenShaders);
 		}
-		
-		uint32 MaxLocalBindingDataSize = 0;
-		ERayTracingShaderBindingMode ShaderBindingMode = (bAnyLumenHardwareInlineRayTracingPassEnabled && GRHIGlobals.RayTracing.RequiresInlineRayTracingSBT) ? 
+
+		ERayTracingShaderBindingMode LumenShaderBindingMode = (bAnyLumenHardwareInlineRayTracingPassEnabled && GRHIGlobals.RayTracing.RequiresInlineRayTracingSBT) ? 
 			ERayTracingShaderBindingMode::Inline : ERayTracingShaderBindingMode::Disabled;
 
 		if (LumenHardwareRayTracingRayGenShaders.Num())
 		{
 			CreateLumenHardwareRayTracingMaterialPipeline(GraphBuilder, ReferenceView, LumenHardwareRayTracingRayGenShaders, MaxLocalBindingDataSize);
-			EnumAddFlags(ShaderBindingMode, ERayTracingShaderBindingMode::RTPSO);
+			EnumAddFlags(LumenShaderBindingMode, ERayTracingShaderBindingMode::RTPSO);
 		}
 
-		if (ShaderBindingMode != ERayTracingShaderBindingMode::Disabled)
+		if (LumenShaderBindingMode != ERayTracingShaderBindingMode::Disabled)
 		{
-			// Allocate the SBT if using hit shaders or the RHI requires an SBT for inline raytracing
-			const FRayTracingScene& RayTracingScene = Scene->RayTracingScene;
-			ReferenceView.LumenHardwareRayTracingSBT = Scene->RayTracingSBT.AllocateTransientRHI(GraphBuilder.RHICmdList, ShaderBindingMode, ERayTracingHitGroupIndexingMode::Allow, RayTracingScene.NumMissShaderSlots, RayTracingScene.NumCallableShaderSlots, MaxLocalBindingDataSize);
+			// Allocate, or check if the persistent SBT RHI is still valid
+			if (Scene->LumenRayTracingSBTID == INDEX_NONE)
+			{
+				Scene->LumenRayTracingSBTID = Scene->RayTracingSBT.AllocatePersistentSBTID(GraphBuilder.RHICmdList);
+			}
 		}
+		else if (Scene->LumenRayTracingSBTID != INDEX_NONE)
+		{
+			Scene->RayTracingSBT.ReleasePersistentSBT(Scene->LumenRayTracingSBTID);
+			Scene->LumenRayTracingSBTID = INDEX_NONE;
+		}
+
+		// Merge with shared binding mode
+		EnumAddFlags(ShaderBindingMode, LumenShaderBindingMode);
+	}
+
+	if (ShaderBindingMode != ERayTracingShaderBindingMode::Disabled)
+	{
+		// Path tracer doesn't support persistent SBT yet because it doesn't use the shader binding layout yet
+		ERayTracingShaderBindingTableLifetime SBTLifetime = bIsPathTracing ? ERayTracingShaderBindingTableLifetime::Transient : ERayTracingShaderBindingTableLifetime::Persistent;
+		const FRayTracingScene& RayTracingScene = Scene->RayTracingScene;
+		Scene->RayTracingSBT.CheckPersistentRHI(
+			GraphBuilder.RHICmdList,
+			SBTLifetime,
+			ShaderBindingMode,
+			ERayTracingHitGroupIndexingMode::Allow,
+			RayTracingScene.NumMissShaderSlots,
+			RayTracingScene.NumCallableShaderSlots,
+			MaxLocalBindingDataSize);
+
+		ReferenceView.RayTracingSBT = Scene->MaterialRayTracingSBTID != INDEX_NONE ? Scene->RayTracingSBT.GetPersistentSBT(Scene->MaterialRayTracingSBTID) : nullptr;
+		ReferenceView.LumenHardwareRayTracingSBT = Scene->LumenRayTracingSBTID != INDEX_NONE ? Scene->RayTracingSBT.GetPersistentSBT(Scene->LumenRayTracingSBTID) : nullptr;
 	}
 
 	// Initialize common resources used for lighting in ray tracing effects
@@ -900,6 +941,16 @@ void FDeferredShadingSceneRenderer::SetupRayTracingRenderingData(FRDGBuilder& Gr
 
 	bool bIsUsingFallbackRTPSO = false;
 	SetupRayTracingPipelineStatesAndSBT(GraphBuilder, bAnyLumenHardwareInlineRayTracingPassEnabled, bIsUsingFallbackRTPSO);
+	
+	// Build the dirty persistent shader bindings from the visible shader bindings (SBT version is updated after the PSO and SBTs have been created)
+	// Inline lumen buffer bindings don't use the dirty bindings yet - so don't need to build it here (uses the visible binding set)
+	bool bRequireBindingsUpdate = ReferenceView.RayTracingSBT || ReferenceView.LumenHardwareRayTracingSBT;
+	if (bRequireBindingsUpdate)
+	{
+		// If fallback RTPSO then mark all bindings as dirty because they need to bound again when final RTPSO is ready (Shader identifier could have changed)
+		bool bForceAllDirty = bIsUsingFallbackRTPSO;
+		ReferenceView.DirtyPersistentRayTracingShaderBindings = Scene->RayTracingSBT.GetDirtyBindings(ReferenceView.VisibleRayTracingShaderBindings, bForceAllDirty);
+	}
 
 	// Prepare the local ray tracing shader binding data to update on RHI timeline for Material, Lumen and InlineLumen
 	if (ReferenceView.RayTracingSBT)
@@ -962,6 +1013,8 @@ void FDeferredShadingSceneRenderer::SetupRayTracingRenderingData(FRDGBuilder& Gr
 
 		check(ReferenceView.RayTracingMaterialPipeline || ReferenceView.RayTracingMaterialBindings.Num() == 0);
 
+		Scene->RayTracingSBT.FlushAllocationsToClear(RHICmdList);
+
 		if (ReferenceView.RayTracingMaterialPipeline && (ReferenceView.RayTracingMaterialBindings.Num() || ReferenceView.RayTracingCallableBindings.Num()))
 		{
 			BindMaterialRayTracingHitGroupBindings(RHICmdList, ReferenceView);
@@ -979,8 +1032,8 @@ void FDeferredShadingSceneRenderer::SetupRayTracingRenderingData(FRDGBuilder& Gr
 
 				BindLightFunctionShaders(RHICmdList, Scene, RayTracingLightFunctionMap, ReferenceView);
 			}
-
-			RHICmdList.CommitShaderBindingTable(ReferenceView.RayTracingSBT);
+			
+			RHICmdList.CommitShaderBindingTable(ReferenceView.RayTracingSBT);			
 		}
 
 		if (!bIsPathTracing)

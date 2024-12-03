@@ -1495,7 +1495,7 @@ namespace RayTracing
 					{
 						const FRayTracingMeshCommand& MeshCommand = Scene.CachedRayTracingMeshCommands[CommandIndex];
 
-						ERayTracingLocalShaderBindingType BindingType = ERayTracingLocalShaderBindingType::Transient;
+						ERayTracingLocalShaderBindingType BindingType = MeshCommand.bCanBeCached ? ERayTracingLocalShaderBindingType::Persistent : ERayTracingLocalShaderBindingType::Transient;
 
 						if (bNeedMainInstance)
 						{
@@ -1611,7 +1611,7 @@ namespace RayTracing
 					for (int32 CommandIndex : RTLODData.CachedMeshCommandIndices)
 					{
 						const FRayTracingMeshCommand& MeshCommand = Scene.CachedRayTracingMeshCommands[CommandIndex];
-						ERayTracingLocalShaderBindingType BindingType = ERayTracingLocalShaderBindingType::Transient;
+						ERayTracingLocalShaderBindingType BindingType = MeshCommand.bCanBeCached ? ERayTracingLocalShaderBindingType::Persistent : ERayTracingLocalShaderBindingType::Transient;
 
 						if (bNeedMainInstance)
 						{
