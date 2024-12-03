@@ -103,6 +103,21 @@ namespace uba
 		}
 	}
 
+	bool GetCrossArchitectureDir(Logger& logger, StringBufferBase& dir, bool reportError)
+	{
+		// UBT has the path win-x64/native or win-arm64/native
+		bool isUbtPath = dir.EndsWith(TC("native"));
+		if (isUbtPath)
+			dir.Resize(dir.count - 7); // Remove native and slash
+		const tchar* archPath[2] = { TC("x64"), TC("arm64") };
+		if (!dir.EndsWith(archPath[IsArm]))
+			return reportError ? logger.Error(TC("Module dir is not under supported folder (%s) to be able to run cross architecutres, can't figure out matching x64/arm64 folder"), dir.data) : false;
+		dir.Resize(dir.count - TStrlen(archPath[IsArm])).Append(archPath[!IsArm]);
+		if (isUbtPath)
+			dir.Append(PathSeparator).Append(TC("native"));
+		return true;
+	}
+
 	SessionServer::SessionServer(const SessionServerCreateInfo& info, const u8* environment, u32 environmentSize)
 	:	Session(info, TC("UbaSessionServer"), false, &info.server)
 	,	m_server(info.server)
@@ -181,14 +196,21 @@ namespace uba
 			UBA_ASSERT(false);
 			return;
 		}
+		u32 dirLength = detoursFile.count;(void)dirLength;
+
 		detoursFile.Append(PathSeparator).Append(UBA_DETOURS_LIBRARY);
 		
 		#if PLATFORM_WINDOWS
 		char temp[1024];
-		sprintf_s(temp, sizeof_array(temp), "%ls", detoursFile.data);
-		m_detoursLibrary = temp;
+		detoursFile.Parse(temp, sizeof_array(temp));
+		m_detoursLibrary[IsArm] = temp;
+		if (GetCrossArchitectureDir(m_logger, detoursFile.Resize(dirLength), false))
+		{
+			detoursFile.Append(PathSeparator).Append(UBA_DETOURS_LIBRARY).Parse(temp, sizeof_array(temp));
+			m_detoursLibrary[!IsArm] = temp;
+		}
 		#else
-		m_detoursLibrary = detoursFile.data;
+		m_detoursLibrary[IsArm] = detoursFile.data;
 		#endif
 
 		if (!Create(info))
@@ -630,55 +652,51 @@ namespace uba
 		CasKey clientAgentKey = reader.ReadCasKey();
 		CasKey clientDetoursKey = reader.ReadCasKey();
 
-		CasKey& detoursBinaryKey = m_detoursBinaryKey[isClientArm];
+		CasKey detoursBinaryKey[2];
 		CasKey& agentBinaryKey = m_agentBinaryKey[isClientArm];
 
 		bool binAsVersion = clientAgentKey != CasKeyZero;
 		{
 			SCOPED_WRITE_LOCK(m_binKeysLock, lock);
-			if (detoursBinaryKey == CasKeyZero || (binAsVersion && agentBinaryKey == CasKeyZero))
+
+			detoursBinaryKey[0] = m_detoursBinaryKey[0];
+			detoursBinaryKey[1] = m_detoursBinaryKey[1];
+
+			StringBuffer<> detoursLib;
+			bool deferCreation = true;
+			bool fileIsCompressed = false;
+
+			// Handle x64 for both architectures and arm64 only for arm64 clients
+			for (u32 i=0; i!=(isClientArm ? 2u : 1u); ++i)
 			{
-				StringBuffer<> dir;
-				if (!GetDirectoryOfCurrentModule(m_logger, dir))
+				if (detoursBinaryKey[i] != CasKeyZero)
+					continue;
+				detoursLib.Clear().Append(m_detoursLibrary[i].c_str());
+				if (!m_storage.StoreCasFile(detoursBinaryKey[i], detoursLib.data, CasKeyZero, deferCreation, fileIsCompressed) || detoursBinaryKey[i] == CasKeyZero)
+					return m_logger.Error(TC("Failed to create cas for %s"), detoursLib.data);
+				m_detoursBinaryKey[i] = detoursBinaryKey[i];
+			}
+
+			if (binAsVersion && agentBinaryKey == CasKeyZero)
+			{
+				StringBuffer<> agentDir;
+				if (!GetDirectoryOfCurrentModule(m_logger, agentDir))
 					return false;
-		
 				if (IsArm != isClientArm)
+					if (!GetCrossArchitectureDir(m_logger, agentDir, true))
+						return false;
+				UBA_ASSERT(IsWindows);
+				agentDir.Append(PathSeparator).Append(UBA_AGENT_EXECUTABLE);
+				if (!m_storage.StoreCasFile(agentBinaryKey, agentDir.data, CasKeyZero, deferCreation, fileIsCompressed) || agentBinaryKey == CasKeyZero)
 				{
-					// UBT has the path win-x64/native or win-arm64/native
-					bool isUbtPath = dir.EndsWith(TC("native"));
-					if (isUbtPath)
-						dir.Resize(dir.count - 7); // Remove native and slash
-
-					const tchar* archPath[2] = { TC("x64"), TC("arm64") };
-					if (!dir.EndsWith(archPath[IsArm]))
-						return m_logger.Error(TC("Module dir is not under supported folder (%s) to be able to run cross architecutres, can't figure out matching x64/arm64 folder"), dir.data);
-					dir.Resize(dir.count - TStrlen(archPath[IsArm])).Append(archPath[isClientArm]);
-
-					if (isUbtPath)
-						dir.Append(PathSeparator).Append(TC("native"));
+					// This is hacky but uba binary is not copied by ubt anymore.
+					StringBuffer<> dir2;
+					if (!GetAlternativeUbaPath(m_logger, dir2, agentDir, IsWindows && isClientArm))
+						return false;
+					dir2.Append(UBA_AGENT_EXECUTABLE);
+					if (!m_storage.StoreCasFile(agentBinaryKey, dir2.data, CasKeyZero, deferCreation, fileIsCompressed) || agentBinaryKey == CasKeyZero)
+						return m_logger.Error(TC("Failed to create cas for %s"), dir2.data);
 				}
-
-				u64 dirCount = dir.count;
-				bool deferCreation = true;
-				bool fileIsCompressed = false;
-				if (binAsVersion && agentBinaryKey == CasKeyZero)
-				{
-					UBA_ASSERT(IsWindows);
-					dir.Append(PathSeparator).Append(UBA_AGENT_EXECUTABLE);
-					if (!m_storage.StoreCasFile(agentBinaryKey, dir.data, CasKeyZero, deferCreation, fileIsCompressed) || agentBinaryKey == CasKeyZero)
-					{
-						// This is hacky but uba binary is not copied by ubt anymore.
-						StringBuffer<> dir2;
-						if (!GetAlternativeUbaPath(m_logger, dir2, dir, IsWindows && isClientArm))
-							return false;
-						dir2.Append(UBA_AGENT_EXECUTABLE);
-						if (!m_storage.StoreCasFile(agentBinaryKey, dir2.data, CasKeyZero, deferCreation, fileIsCompressed) || agentBinaryKey == CasKeyZero)
-							return m_logger.Error(TC("Failed to create cas for %s"), dir2.data);
-					}
-				}
-				dir.Resize(dirCount).Append(PathSeparator).Append(UBA_DETOURS_LIBRARY);
-				if (!m_storage.StoreCasFile(detoursBinaryKey, dir.data, CasKeyZero, deferCreation, fileIsCompressed) || detoursBinaryKey == CasKeyZero)
-					return m_logger.Error(TC("Failed to create cas for %s"), dir.data);
 			}
 		}
 
@@ -701,7 +719,9 @@ namespace uba
 		{
 			writer.WriteString(disconnectResponse);
 			writer.WriteCasKey(agentBinaryKey);
-			writer.WriteCasKey(detoursBinaryKey);
+			writer.WriteCasKey(detoursBinaryKey[0]);
+			if (isClientArm)
+				writer.WriteCasKey(detoursBinaryKey[1]);
 			return true;
 		}
 
@@ -728,7 +748,9 @@ namespace uba
 		if (!InitializeNameToHashTable())
 			return false;
 
-		writer.WriteCasKey(detoursBinaryKey);
+		writer.WriteCasKey(m_detoursBinaryKey[0]);
+		if (isClientArm)
+			writer.WriteCasKey(m_detoursBinaryKey[1]);
 		writer.WriteBool(m_resetCas);
 		writer.WriteU32(sessionId);
 		writer.WriteU32(m_uiLanguage);
@@ -2268,9 +2290,16 @@ namespace uba
 	bool SessionServer::HandleGetSymbols(const ConnectionInfo& connectionInfo, BinaryReader& reader, BinaryWriter& writer)
 	{
 		u32 processId = reader.ReadU32();
+		bool isClientArm = reader.ReadBool();
 		ProcessHandle h(GetProcess(processId));
 		if (!h.IsValid())
 			return m_logger.Error(TC("Failed to find process for id %u when receiving update environment message"), processId);
+
+		if (IsArm != isClientArm)
+		{
+			writer.WriteString(TC("Can't resolve callstack on cross architectures"));
+			return true;
+		}
 
 		GetSymbols(*h.m_process, reader, writer);
 		return true;

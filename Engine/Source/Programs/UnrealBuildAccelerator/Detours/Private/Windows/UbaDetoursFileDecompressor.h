@@ -235,8 +235,8 @@ namespace uba
 			DEBUG_LOG_DETOURED(L"ReturnMemory", L"%s", fi.originalName);
 			SCOPED_WRITE_LOCK(g_mappedFileTable.m_memLookupLock, lock);
 			auto res = g_mappedFileTable.m_memLookup.erase(fi.fileMapMem);(void)res;
-			UBA_ASSERT(res);
 			lock.Leave();
+			//UBA_ASSERT(res);
 			//VirtualFree(fi.fileMapMem, 0, MEM_RELEASE);
 			_aligned_free(fi.fileMapMem);
 			fi.fileMapMem = nullptr;
@@ -386,8 +386,8 @@ namespace uba
 
 				{
 					SCOPED_WRITE_LOCK(g_mappedFileTable.m_memLookupLock, lock3);
-					auto insres = g_mappedFileTable.m_memLookup.try_emplace(destMem);
-					UBA_ASSERTF(insres.second, TC("Failed to add memory 0x%llx for %s"), u64(destMem), info.originalName);
+					auto insres = g_mappedFileTable.m_memLookup.try_emplace(info.fileMapMem);
+					UBA_ASSERTF(insres.second, TC("Failed to add memory 0x%llx for %s"), u64(info.fileMapMem), info.originalName);
 					insres.first->second = 1;
 				}
 

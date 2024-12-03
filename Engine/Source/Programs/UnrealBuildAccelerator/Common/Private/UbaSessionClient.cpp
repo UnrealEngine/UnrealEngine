@@ -1219,34 +1219,47 @@ namespace uba
 			return;
 		}
 
-		CasKey detoursBinaryKey = reader.ReadCasKey();
+		CasKey detoursBinaryKey[2];
+		detoursBinaryKey[0] = reader.ReadCasKey();
+		if (IsArm)
+			detoursBinaryKey[1] = reader.ReadCasKey();
 
-		StringBuffer<> detoursFile;
+		StringBuffer<> detoursFile[2];
+
 		if (m_downloadDetoursLib)
 		{
+			for (u32 i=0; i!=IsArm+1; ++i)
 			{
-				TimerScope s(m_stats.storageRetrieve);
-				Storage::RetrieveResult result;
-				if (!m_storage.RetrieveCasFile(result, AsCompressed(detoursBinaryKey, false), UBA_DETOURS_LIBRARY))
+				{
+					TimerScope s(m_stats.storageRetrieve);
+					Storage::RetrieveResult result;
+					if (!m_storage.RetrieveCasFile(result, AsCompressed(detoursBinaryKey[i], false), UBA_DETOURS_LIBRARY))
+						return;
+				}
+				StringKey key;
+				key.a = i;
+				KeyToString dir(key);
+
+				if (!WriteBinFile(detoursFile[i], UBA_DETOURS_LIBRARY, detoursBinaryKey[i], dir, DefaultAttributes()))
 					return;
 			}
-			KeyToString dir(StringKeyZero);
-			if (!WriteBinFile(detoursFile, UBA_DETOURS_LIBRARY, detoursBinaryKey, dir, DefaultAttributes()))
-				return;
 		}
 		else
 		{
-			GetDirectoryOfCurrentModule(m_logger, detoursFile);
-			detoursFile.EnsureEndsWithSlash().Append(UBA_DETOURS_LIBRARY);
+			GetDirectoryOfCurrentModule(m_logger, detoursFile[IsArm]);
+			detoursFile[IsArm].EnsureEndsWithSlash().Append(UBA_DETOURS_LIBRARY);
 		}
 
-		#if PLATFORM_WINDOWS
-		char dll[1024];
-		sprintf_s(dll, sizeof(dll), "%ls", detoursFile.data);
-		m_detoursLibrary = dll;
-		#else
-		m_detoursLibrary = detoursFile.data;
-		#endif
+		for (u32 i=0; i!=IsArm+1; ++i)
+		{
+			#if PLATFORM_WINDOWS
+			char dll[1024];
+			detoursFile[i].Parse(dll, sizeof_array(dll));
+			m_detoursLibrary[i] = dll;
+			#else
+			m_detoursLibrary[i] = detoursFile[i].data;
+			#endif
+		}
 
 		bool resetCas = reader.ReadBool();
 		if (resetCas)
@@ -2127,6 +2140,7 @@ namespace uba
 		StackBinaryWriter<SendMaxSize> msgWriter;
 		NetworkMessage msg(m_client, ServiceId, SessionMessageType_GetSymbols, msgWriter);
 		msgWriter.WriteU32(process.GetId());
+		msgWriter.WriteBool(IsArm);
 		msgWriter.WriteBytes(reader.GetPositionData(), reader.GetLeft());
 
 		BinaryReader responseReader(writer.GetData(), 0, writer.GetCapacityLeft());

@@ -1008,8 +1008,8 @@ namespace uba
 		auto& process = *(ProcessImpl*)h.m_process;
 		process.m_echoOn = m_echoOn;
 
-		const char* detoursLib = m_session.m_detoursLibrary.c_str();
-		u32 detoursLibLen = u32(m_session.m_detoursLibrary.size());
+		const char* detoursLib = m_session.m_detoursLibrary[IsArm].c_str();
+		u32 detoursLibLen = u32(m_session.m_detoursLibrary[IsArm].size());
 
 		writer.WriteU32(childProcessId);
 		writer.WriteU32(info.rules->index);
@@ -1436,7 +1436,7 @@ namespace uba
 
 		if (!m_parentProcess)
 		{
-			const char* detoursLib = m_session.m_detoursLibrary.c_str();
+			const char* detoursLib = m_session.m_detoursLibrary[IsArm].c_str();
 			if (!*detoursLib)
 				detoursLib = UBA_DETOURS_LIBRARY_ANSI;
 
@@ -1828,7 +1828,7 @@ namespace uba
 
 			if (m_detourEnabled)
 			{
-				const char* detoursLib = m_session.m_detoursLibrary.c_str();
+				const char* detoursLib = m_session.m_detoursLibrary[IsArm].c_str();
 				if (*detoursLib)
 				{
 #if PLATFORM_LINUX

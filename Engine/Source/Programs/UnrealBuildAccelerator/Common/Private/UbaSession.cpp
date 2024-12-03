@@ -2752,7 +2752,7 @@ namespace uba
 		StringBuffer<256> detoursLibPath;
 		StringBuffer<256> alternativeLibPath;
 
-		detoursLibPath.Append(m_detoursLibrary.c_str()).Resize(detoursLibPath.Last(PathSeparator) - detoursLibPath.data);
+		detoursLibPath.Append(m_detoursLibrary[IsArm].c_str()).Resize(detoursLibPath.Last(PathSeparator) - detoursLibPath.data);
 		GetAlternativeUbaPath(m_logger, alternativeLibPath, detoursLibPath, IsArm);
 
 		StringView searchPaths[3] = { detoursLibPath, alternativeLibPath, {} };

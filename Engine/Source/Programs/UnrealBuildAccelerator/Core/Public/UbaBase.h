@@ -31,7 +31,7 @@ namespace uba
 	#define PERCENT_HS "%s"
 	#endif
 
-	#if defined(_M_ARM64)
+	#if PLATFORM_WINDOWS && defined(_M_ARM64) // For now we only care about windows arm..
 	constexpr bool IsArm = true;
 	#else
 	constexpr bool IsArm = false;

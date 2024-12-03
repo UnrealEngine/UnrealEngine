@@ -243,7 +243,7 @@ namespace uba
 		Atomic<u64> m_fileIndexCounter = 8000000000;
 
 		FileMappingAllocator m_processCommunicationAllocator;
-		std::string m_detoursLibrary;
+		std::string m_detoursLibrary[2]; // x64 and arm64
 
 		ReaderWriterLock m_processStatsLock;
 		ProcessStats m_processStats;
