@@ -204,7 +204,7 @@ void SDefaultGraphActionWidget::Construct(const FArguments& InArgs, const FCreat
 			SNew(STextBlock)
 			.Font(FCoreStyle::GetDefaultFontStyle("Regular", 9))
 			.Text(InCreateData->Action->GetMenuDescription())
-			.HighlightText(InArgs._HighlightText)
+			.HighlightText(InArgs._HighlightText.IsSet() ? InArgs._HighlightText : InCreateData->HighlightText)
 		]
 	];
 }
