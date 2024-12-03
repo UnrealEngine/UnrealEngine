@@ -668,8 +668,8 @@ TSharedRef<SWidget> SNiagaraBakerWidget::MakeSettingsMenu()
 	);
 
 	MenuBuilder.AddMenuEntry(
-		LOCTEXT("ShowNiagaraOnly", "Preview Looped Output"),
-		LOCTEXT("ShowNiagaraOnlyTooltip", "Renders only the Niagara System when enabled."),
+		LOCTEXT("ShowLoopedOutput", "Preview Looped Output"),
+		LOCTEXT("ShowLoopedOutputTooltip", "Renders only the Niagara System when enabled."),
 		FSlateIcon(),
 		FUIAction(
 			FExecuteAction::CreateSP(ViewModel, &FNiagaraBakerViewModel::TogglePreviewLoopedOutput),
