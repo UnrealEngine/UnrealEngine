@@ -709,7 +709,7 @@ TSharedRef<SWidget> CreateKeyEditor(const TMovieSceneChannelHandle<FMovieSceneAc
 		ISequencer* Sequencer = KeyEditor.GetSequencer();
 		TArray<USceneComponent*> ComponentsWithSockets;
 		AActor* Actor = nullptr;
-		for (TWeakObjectPtr<> WeakObject : ActorKey.Object.ResolveBoundObjects(MovieSceneSequenceID::Root, *Sequencer))
+		for (TWeakObjectPtr<> WeakObject : ActorKey.Object.ResolveBoundObjects(Sequencer->GetFocusedTemplateID(), *Sequencer))
 		{
 			Actor = Cast<AActor>(WeakObject.Get());
 			if (Actor)
