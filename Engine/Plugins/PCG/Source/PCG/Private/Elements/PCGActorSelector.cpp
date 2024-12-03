@@ -316,6 +316,12 @@ void FPCGSelectionKey::SetExtraDependency(const UClass* InExtraDependency)
 	OptionalExtraDependency = InExtraDependency;
 }
 
+// DEPRECATED 5.6
+bool FPCGSelectionKey::IsMatching(const UObject* InObject, const UPCGComponent* InComponent) const
+{
+	return IsMatching(InObject, FSoftObjectPath(InObject), InComponent);
+}
+
 bool FPCGSelectionKey::IsMatching(const UObject* InObject, const FSoftObjectPath& InObjectPath, const UPCGComponent* InComponent) const
 {
 	if (!InObject)
@@ -357,6 +363,12 @@ bool FPCGSelectionKey::IsMatching(const UObject* InObject, const FSoftObjectPath
 	default:
 		return false;
 	}
+}
+
+// DEPRECATED 5.6
+bool FPCGSelectionKey::IsMatching(const UObject* InObject, const TSet<FName>& InRemovedTags, const TSet<UPCGComponent*>& InComponents, TSet<UPCGComponent*>* OptionalMatchedComponents) const
+{
+	return IsMatching(InObject, FSoftObjectPath(InObject), InRemovedTags, InComponents, OptionalMatchedComponents);
 }
 
 bool FPCGSelectionKey::IsMatching(const UObject* InObject, const FSoftObjectPath& InObjectPath, const TSet<FName>& InRemovedTags, const TSet<UPCGComponent*>& InComponents, TSet<UPCGComponent*>* OptionalMatchedComponents) const

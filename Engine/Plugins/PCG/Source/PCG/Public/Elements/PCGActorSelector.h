@@ -103,6 +103,12 @@ struct PCG_API FPCGSelectionKey
 	// If it should track a specific object dependency instead of an actor. For example, GetActorData with GetPCGComponent data.
 	UPROPERTY()
 	TObjectPtr<const UClass> OptionalExtraDependency = nullptr;
+
+	// Deprecated methods
+	UE_DEPRECATED(5.6, "Replaced by the version with a soft object path.")
+	bool IsMatching(const UObject* InObject, const UPCGComponent* InComponent) const;
+	UE_DEPRECATED(5.6, "Replaced by the version with a soft object path.")
+	bool IsMatching(const UObject* InObject, const TSet<FName>& InRemovedTags, const TSet<UPCGComponent*>& InComponents, TSet<UPCGComponent*>* OptionalMatchedComponents = nullptr) const;
 };
 
 PCG_API FArchive& operator<<(FArchive& Ar, FPCGSelectionKey& Key);
