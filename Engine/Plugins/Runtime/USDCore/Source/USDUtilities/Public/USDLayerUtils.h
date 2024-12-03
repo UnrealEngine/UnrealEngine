@@ -97,6 +97,20 @@ namespace UsdUtils
 	 */
 	USDUTILITIES_API FString MakePathRelativeToProjectDir(const FString& Path);
 
+	/**
+	 * If InFilePathIntoUSDZArchive is a path to something inside an USDZ file, like "C:/MyFiles/scene.usdz[0/texture.png]",
+	 * this will put "C:/MyFiles/scene.usdz" on OutUSDZFilePath, and "0/texture.png" on OutInnerAssetPath and return true.
+	 * Returns false when it can't split the provided path in that way.
+	 */
+	USDUTILITIES_API bool SplitUSDZAssetPath(const FString& InFilePathIntoUSDZArchive, FString& OutUSDZFilePath, FString& OutInnerAssetPath);
+
+	/**
+	 * If InUSDZFilePath points at an actual USDZ file, this will decompress the archive and put its contents inside InOutputDir,
+	 * returning true if succeeding. In that case, if OutDecompressedRootLayer is not nullptr, this function will also set it to
+	 * contain the path to the root layer of the decompressed USDZ archive
+	 */
+	USDUTILITIES_API bool DecompressUSDZFile(const FString& InUSDZFilePath, const FString& InOutputDir, FString* OutDecompressedRootLayer = nullptr);
+
 	/** Creates a new layer with a default prim */
 	USDUTILITIES_API TUsdStore<pxr::SdfLayerRefPtr> CreateNewLayer(
 		TUsdStore<pxr::UsdStageRefPtr> UsdStage,

@@ -15,6 +15,7 @@
 #include "UsdWrappers/UsdStage.h"
 
 #include "Framework/Application/SlateApplication.h"
+#include "HAL/FileManager.h"
 #include "Misc/Paths.h"
 
 #if WITH_EDITOR
@@ -33,6 +34,7 @@
 #include "pxr/usd/usd/modelAPI.h"
 #include "pxr/usd/usd/primCompositionQuery.h"
 #include "pxr/usd/usd/stage.h"
+#include "pxr/usd/usd/zipFile.h"
 #include "pxr/usd/usdGeom/xform.h"
 #include "pxr/usd/usdUtils/flattenLayerStack.h"
 #include "USDIncludesEnd.h"
@@ -321,6 +323,117 @@ FString UsdUtils::MakePathRelativeToProjectDir(const FString& Path)
 	}
 
 	return PathConverted;
+}
+
+bool UsdUtils::SplitUSDZAssetPath(const FString& InFilePathIntoUSDZArchive, FString& OutUSDZFilePath, FString& OutInnerAssetPath)
+{
+	// We need at least an opening and closing bracket
+	if (InFilePathIntoUSDZArchive.Len() < 3)
+	{
+		return false;
+	}
+
+	const int32 OpenBracketPos = InFilePathIntoUSDZArchive.Find(TEXT("["), ESearchCase::IgnoreCase, ESearchDir::FromEnd);
+	const int32 CloseBracketPos = InFilePathIntoUSDZArchive.Find(TEXT("]"), ESearchCase::IgnoreCase, ESearchDir::FromEnd);
+	if (OpenBracketPos != INDEX_NONE &&								 //
+		CloseBracketPos == InFilePathIntoUSDZArchive.Len() - 1 &&	 //
+		CloseBracketPos > OpenBracketPos - 1)
+	{
+		// Should be like "C:/MyFiles/scene.usdz"
+		OutUSDZFilePath = InFilePathIntoUSDZArchive.Left(OpenBracketPos);
+
+		// Should be like "0/texture.png"
+		OutInnerAssetPath = InFilePathIntoUSDZArchive.Mid(OpenBracketPos + 1, CloseBracketPos - OpenBracketPos - 1);
+
+		return true;
+	}
+
+	return false;
+}
+
+bool UsdUtils::DecompressUSDZFile(const FString& InUSDZFilePath, const FString& InOutputDir, FString* OutDecompressedRootLayer)
+{
+	if (!IFileManager::Get().FileExists(*InUSDZFilePath))
+	{
+		return false;
+	}
+
+	// Ensure directory exists
+	const bool bTree = true;
+	if (!IFileManager::Get().MakeDirectory(*InOutputDir, bTree))
+	{
+		return false;
+	}
+
+	FScopedUsdAllocs Allocs;
+
+	bool bTraversedFirstFile = false;
+
+	pxr::UsdZipFile File = pxr::UsdZipFile::Open(UnrealToUsd::ConvertString(*InUSDZFilePath).Get());
+	for (pxr::UsdZipFile::Iterator Iter = File.begin(), End = File.end(); Iter != End; ++Iter)
+	{
+		const pxr::UsdZipFile::FileInfo Info = Iter.GetFileInfo();
+		const std::string InnerFilePath = *Iter;
+		const FString UEInnerFilePath = UsdToUnreal::ConvertString(InnerFilePath);
+		const char* FileStart = Iter.GetFile();
+		const std::size_t InnerFileSizeBytes = Info.size;
+		const FString TargetFilePath = FPaths::Combine(InOutputDir, UEInnerFilePath);
+
+		// According to USDZ spec (https://openusd.org/release/spec_usdz.html),
+		// the very first file in the archive should be a native USD file, which will be the root layer.
+		if (!bTraversedFirstFile && OutDecompressedRootLayer != nullptr)
+		{
+			bTraversedFirstFile = true;
+
+			const bool bIncludeDot = false;
+			FString Extension = FPaths::GetExtension(UEInnerFilePath, bIncludeDot).ToLower();
+			if (Extension.StartsWith(TEXT("usd")))
+			{
+				*OutDecompressedRootLayer = TargetFilePath;
+			}
+			else
+			{
+				UE_LOG(
+					LogUsd,
+					Warning,
+					TEXT("Failed to decompress %s: First file '%s' should always be an USD file!"),
+					*InUSDZFilePath,
+					*UEInnerFilePath
+				);
+				return false;
+			}
+		}
+
+		// Check for these, but it's very unlikely they differ from these values as USD never uses
+		// compression/encryption, and Usd_UsdzResolver::OpenAsset also just errors out if it runs into these
+		if (Info.compressionMethod != 0)
+		{
+			UE_LOG(LogUsd, Warning, TEXT("Cannot open %s in %s: Compressed files are not supported!"), *UEInnerFilePath, *InUSDZFilePath);
+			continue;
+		}
+		if (Info.encrypted)
+		{
+			UE_LOG(LogUsd, Warning, TEXT("Cannot open %s in %s: Encrypted files are not supported!"), *UEInnerFilePath, *InUSDZFilePath);
+			continue;
+		}
+
+		// Create any nested folder (usually a folder named "0")
+		if (!IFileManager::Get().MakeDirectory(*FPaths::GetPath(TargetFilePath), bTree))
+		{
+			continue;
+		}
+
+		TUniquePtr<FArchive> Ar{IFileManager::Get().CreateFileWriter(*TargetFilePath)};
+		if (!Ar)
+		{
+			continue;
+		}
+
+		Ar->Serialize((void*)FileStart, InnerFileSizeBytes);
+		Ar->Close();
+	}
+
+	return true;
 }
 
 TUsdStore<pxr::SdfLayerRefPtr> UsdUtils::CreateNewLayer(

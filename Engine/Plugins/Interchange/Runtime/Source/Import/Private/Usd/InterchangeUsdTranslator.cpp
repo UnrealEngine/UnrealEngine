@@ -6,6 +6,7 @@
 #include "Usd/InterchangeUsdDefinitions.h"
 #include "USDConversionUtils.h"
 #include "USDGeomMeshConversion.h"
+#include "USDLayerUtils.h"
 #include "USDLightConversion.h"
 #include "USDLog.h"
 #include "USDObjectUtils.h"
@@ -176,10 +177,26 @@ namespace UE::InterchangeUsdTranslator::Private
 			bool bIterateShaderGraphs = false
 		);
 
+		/**
+		 * If we're not translating a decompressed USD root, returns TexturePathOnDisk.
+		 * If we are translating a decompressed USD root, returns the path to the USDZ file itself.
+		 *
+		 * The intent here is that in the USDZ case the texture filepath will point at a temp file on disk, that we may dispose
+		 * of later after importing. In order to allow reimporting the texture at a later time, we'll just put the USDZ path
+		 * itself as it's source path, and tweak the USD translator to know what to do with this
+		 */
+		FString GetTextureSourcePath(const FString& TexturePathOnDisk);
+
+		/** If we decompressed a USDZ file to a temp folder this will delete everything from that folder */
+		void CleanUpDecompressedUSDZFolder();
+
 	public:
 		// We have to keep a stage reference so that we can parse the payloads after Translate() complete.
 		// ReleaseSource() clears this member, once translation is complete.
 		UE::FUsdStage UsdStage;
+
+		FString USDZFilePath;
+		FString DecompressedUSDZRoot;
 
 #if USE_USD_SDK
 		// On UInterchangeUSDTranslator::Translate we set this up based on our TranslatorSettings, and then
@@ -975,6 +992,56 @@ namespace UE::InterchangeUsdTranslator::Private
 		{
 			MaterialNode->AddBooleanAttribute(UE::Interchange::USD::NeedsVTParentIdentifier, true);
 		}
+	}
+
+	FString UInterchangeUSDTranslatorImpl::GetTextureSourcePath(const FString& TexturePathOnDisk)
+	{
+		if (!USDZFilePath.IsEmpty())
+		{
+			return USDZFilePath;
+		}
+		else
+		{
+			return TexturePathOnDisk;
+		}
+	}
+
+	void UInterchangeUSDTranslatorImpl::CleanUpDecompressedUSDZFolder()
+	{
+		if (!DecompressedUSDZRoot.IsEmpty())
+		{
+			const bool bRequireExists = false;
+			const bool bTree = true;
+			IFileManager::Get().DeleteDirectory(*FPaths::GetPath(DecompressedUSDZRoot), bRequireExists, bTree);
+		}
+
+		USDZFilePath.Reset();
+		DecompressedUSDZRoot.Reset();
+	}
+
+	bool DecompressUSDZFileToTempFolder(const FString& InUSDZFilePath, FString& OutDecompressedUSDZRoot)
+	{
+		const bool bIncludeDot = false;
+		FString Extension = FPaths::GetExtension(InUSDZFilePath, bIncludeDot).ToLower();
+		if (Extension == TEXT("usdz"))
+		{
+			const FString Prefix = FPaths::GetBaseFilename(InUSDZFilePath);
+			const FString EmptyExtension = TEXT("");
+			const FString TempFolder = FPaths::CreateTempFilename(FPlatformProcess::UserTempDir(), *Prefix, *EmptyExtension);
+			FString DecompressedRoot;
+			const bool bSuccess = UsdUtils::DecompressUSDZFile(InUSDZFilePath, TempFolder, &DecompressedRoot);
+			if (bSuccess && !DecompressedRoot.IsEmpty())
+			{
+				OutDecompressedUSDZRoot = DecompressedRoot;
+				return true;
+			}
+			else
+			{
+				UE_LOG(LogUsd, Warning, TEXT("Failed to decompress USDZ file '%s': Textures may not be handled correctly."), *InUSDZFilePath);
+			}
+		}
+
+		return false;
 	}
 
 	void AddDisplayColorMaterialInstanceNodeIfNeeded(UInterchangeBaseNodeContainer& NodeContainer, const FString& DisplayColorDesc)
@@ -2521,6 +2588,19 @@ bool UInterchangeUSDTranslator::Translate(UInterchangeBaseNodeContainer& NodeCon
 		return false;
 	}
 
+	// If we're provided a USDZ path, for now we will decompress it into a temp dir and redirect our paths.
+	//
+	// This is mainly because the texture factories must receive a simple file path in order to produce the
+	// their payloads. It's not practical to make them handle USDZ files, and it's not yet possible
+	// to provide them with raw binary buffers directly either
+	if (FString DecompressedUSDZRoot; DecompressUSDZFileToTempFolder(FilePath, DecompressedUSDZRoot))
+	{
+		ImplPtr->USDZFilePath = FilePath;
+		ImplPtr->DecompressedUSDZRoot = DecompressedUSDZRoot;
+
+		FilePath = DecompressedUSDZRoot;
+	}
+
 	// Import should always feel like it's directly from disk, so we ignore already loaded layers and stage cache
 	const bool bUseStageCache = false;
 	const bool bForceReloadLayersFromDisk = true;
@@ -2586,6 +2666,17 @@ void UInterchangeUSDTranslator::ReleaseSource()
 		TranslatorSettings->ClearFlags(RF_Standalone);
 		TranslatorSettings = nullptr;
 	}
+}
+
+void UInterchangeUSDTranslator::ImportFinish()
+{
+	UE::InterchangeUsdTranslator::Private::UInterchangeUSDTranslatorImpl* ImplPtr = Impl.Get();
+	if (!ImplPtr)
+	{
+		return;
+	}
+
+	ImplPtr->CleanUpDecompressedUSDZFolder();
 }
 
 UInterchangeTranslatorSettings* UInterchangeUSDTranslator::GetSettings() const
@@ -2707,7 +2798,8 @@ namespace UE::InterchangeUsdTranslator::Private
 	TOptional<UE::Interchange::FImportImage> GetMaterialXTexturePayloadData(
 		const FString& PayloadKey,
 		TOptional<FString>& AlternateTexturePath,
-		const UInterchangeTranslatorBase* Translator
+		const UInterchangeTranslatorBase* Translator,
+		UInterchangeUSDTranslatorImpl& Impl
 	)
 	{
 		FString Filename = PayloadKey;
@@ -2739,7 +2831,7 @@ namespace UE::InterchangeUsdTranslator::Private
 
 		SourceTranslator->SetResultsContainer(Translator->Results);
 
-		AlternateTexturePath = Filename;
+		AlternateTexturePath = Impl.GetTextureSourcePath(Filename);
 
 		TOptional<UE::Interchange::FImportImage> TexturePayloadData = TextureTranslator->GetTexturePayloadData(PayloadKey, AlternateTexturePath);
 
@@ -2761,6 +2853,12 @@ TOptional<UE::Interchange::FImportImage> UInterchangeUSDTranslator::GetTexturePa
 
 	TOptional<UE::Interchange::FImportImage> TexturePayloadData;
 
+	UInterchangeUSDTranslatorImpl* ImplPtr = Impl.Get();
+	if (!ImplPtr)
+	{
+		return TexturePayloadData;
+	}
+
 #if USE_USD_SDK
 	FString FilePath;
 	TextureGroup TextureGroup;
@@ -2772,7 +2870,7 @@ TOptional<UE::Interchange::FImportImage> UInterchangeUSDTranslator::GetTexturePa
 		const IInterchangeTexturePayloadInterface* TextureTranslator = ScopedTranslator.GetPayLoadInterface<IInterchangeTexturePayloadInterface>();
 		if (TextureTranslator)
 		{
-			AlternateTexturePath = FilePath;
+			AlternateTexturePath = ImplPtr->GetTextureSourcePath(FilePath);
 
 			// The texture translators don't use the payload key, and read the texture directly from the SourceData's file path
 			const FString UnusedPayloadKey = {};
@@ -2806,11 +2904,11 @@ TOptional<UE::Interchange::FImportImage> UInterchangeUSDTranslator::GetTexturePa
 		}
 	}
 
-	// if we couldn't find a texture in either the USD Translator nor the Translators, then it's most likely coming from reading an mtlx in memory,
+	// If we couldn't find a texture in either the USD Translator nor the Translators, then it's most likely coming from reading an mtlx in memory,
 	// copying the behavior from InterchangeMaterialXTranslator
 	if (!TexturePayloadData.IsSet())
 	{
-		TexturePayloadData = GetMaterialXTexturePayloadData(PayloadKey, AlternateTexturePath, this);
+		TexturePayloadData = GetMaterialXTexturePayloadData(PayloadKey, AlternateTexturePath, this, *ImplPtr);
 	}
 
 	return TexturePayloadData;
@@ -2823,6 +2921,12 @@ TOptional<UE::Interchange::FImportBlockedImage> UInterchangeUSDTranslator::GetBl
 {
 	using namespace UE::InterchangeUsdTranslator::Private;
 
+	UInterchangeUSDTranslatorImpl* ImplPtr = Impl.Get();
+	if (!ImplPtr)
+	{
+		return {};
+	}
+
 	UE::Interchange::FImportBlockedImage BlockData;
 
 #if USE_USD_SDK
@@ -2834,7 +2938,7 @@ TOptional<UE::Interchange::FImportBlockedImage> UInterchangeUSDTranslator::GetBl
 		return {};
 	}
 
-	AlternateTexturePath = FilePath;
+	AlternateTexturePath = ImplPtr->GetTextureSourcePath(FilePath);
 
 	// Collect all the UDIM tile filepaths similar to this current tile. If we've been asked to translate
 	// a blocked texture then we must have some

@@ -197,31 +197,17 @@ namespace UE::UsdShadeConversion::Private
 	// return true
 	bool IsInsideUsdzArchive(const FString& ResolvedTexturePath, FString& OutExtensionNoDot)
 	{
-		// We need at least an opening and closing bracket
-		if (ResolvedTexturePath.Len() < 3)
+		FString USDZFilePath;
+		FString InnerAssetPath;
+		const bool bSplit = UsdUtils::SplitUSDZAssetPath(ResolvedTexturePath, USDZFilePath, InnerAssetPath);
+		if (!bSplit)
 		{
 			return false;
 		}
 
-		int32 OpenBracketPos = ResolvedTexturePath.Find(TEXT("["), ESearchCase::IgnoreCase, ESearchDir::FromEnd);
-		int32 CloseBracketPos = ResolvedTexturePath.Find(TEXT("]"), ESearchCase::IgnoreCase, ESearchDir::FromEnd);
-		if (OpenBracketPos != INDEX_NONE && CloseBracketPos != INDEX_NONE && CloseBracketPos > OpenBracketPos - 1)
-		{
-			// Should be like "C:/MyFiles/scene.usdz"
-			FString UsdzFilePath = ResolvedTexturePath.Left(OpenBracketPos);
-
-			// Should be like "0/texture.png"
-			FString TextureInUsdzPath = ResolvedTexturePath.Mid(OpenBracketPos + 1, CloseBracketPos - OpenBracketPos - 1);
-
-			if (FPaths::GetExtension(UsdzFilePath).ToLower() == TEXT("usdz"))
-			{
-				// Should be something like "png"
-				OutExtensionNoDot = FPaths::GetExtension(TextureInUsdzPath);
-				return true;
-			}
-		}
-
-		return false;
+		// Should be something like "png"
+		OutExtensionNoDot = FPaths::GetExtension(InnerAssetPath);
+		return true;
 	}
 
 	TUsdStore<std::shared_ptr<const char>> ReadTextureBufferFromUsdzArchive(const FString& ResolvedTexturePath, uint64& OutBufferSize)
