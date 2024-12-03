@@ -19,7 +19,7 @@ namespace UE::Chaos::ClothGenerator
 		virtual void PostConstructor() override;
 
         using FClothSimulationProxy::Tick;
-        using FClothSimulationProxy::FillSimulationContext;
+        using FClothSimulationProxy::PreProcess_Internal;
         using FClothSimulationProxy::InitializeConfigs;
         using FClothSimulationProxy::WriteSimulationData;
     };

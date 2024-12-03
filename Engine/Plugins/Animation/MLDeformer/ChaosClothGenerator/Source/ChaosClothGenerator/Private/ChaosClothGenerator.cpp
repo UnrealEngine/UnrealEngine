@@ -870,7 +870,7 @@ namespace UE::Chaos::ClothGenerator
 		const TArray<FTransform> Transforms = GetBoneTransforms(TaskComponent, AnimFrame);
 		TaskComponent.Pose(Transforms);
 		TaskComponent.ForceNextUpdateTeleportAndReset();
-		DataGenerationProxy.FillSimulationContext(TimeStep);
+		DataGenerationProxy.PreProcess_Internal(TimeStep);
 		DataGenerationProxy.InitializeConfigs();
 		bool bCancelled = false;
 		for (int32 Step = 0; Step < NumSteps; ++Step)
@@ -888,7 +888,7 @@ namespace UE::Chaos::ClothGenerator
 				if (Step == 0 && NumSteps > 1)
 				{
 					TaskComponent.ResetTeleportMode();
-					DataGenerationProxy.FillSimulationContext(TimeStep);	
+					DataGenerationProxy.PreProcess_Internal(TimeStep);
 				}
 	
 				if (SaveType == ESaveType::EveryStep)

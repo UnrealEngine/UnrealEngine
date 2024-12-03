@@ -260,6 +260,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		constexpr Softs::FSolverReal NoAdvanceDt = 0.f;
 		ClothSimulationContext->Fill(ClothComponent, NoAdvanceDt, MaxDeltaTime);
 		Solver->Update((Softs::FSolverReal)ClothSimulationContext->DeltaTime);
+		bIsInitialized = true;
 	}
 
 	bool FClothSimulationProxy::SetupSimulationData(float DeltaTime)
@@ -286,11 +287,20 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			CompleteInitialization_GameThread();
 		}
 
+		PreProcess_Internal(DeltaTime);
+	}
+
+	void FClothSimulationProxy::PreProcess_Internal(float DeltaTime)
+	{
+		check(bIsInitialized);
+
 		bIsPreProcessed = true;
 
 		// Fill a new context, note the context is also needed when the simulation is suspended or playing back the cache
 		constexpr bool bIsInitializationFalse = false;
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		FillSimulationContext(DeltaTime, bIsInitializationFalse);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		// Check whether the solver should be enabled for caching purpose
 		const bool bShouldEnableSolver = ShouldEnableSolver(Solver->GetEnableSolver());  // Note: needs to be called after filling the context

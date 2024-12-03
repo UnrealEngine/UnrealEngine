@@ -105,7 +105,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		UE_DEPRECATED(5.6, "Use PreProcess_GameThread, PreSimulate_GameThread, PostSimulate_GameThread, and PostProcess_GameThread instead.")
 		bool SetupSimulationData(float DeltaTime);
 		void InitializeConfigs();
+
+		UE_DEPRECATED(5.6, "This method will be made private. Use PreProcess_Internal instead.")
 		void FillSimulationContext(float DeltaTime, bool bIsInitialization = false);
+
+		void PreProcess_Internal(float DeltaTime);
 
 	private:
 
@@ -193,6 +197,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		// Whether the proxy has been running the simulation, for internal use only
 		bool bIsSimulating;
+
+		// Whether the proxy has finished initialization, for internal use only
+		bool bIsInitialized = false;
 
 		// Whether the proxy was initialized when Tick_GameThread/PreProcess_GameThread was called, for internal use only
 		bool bIsPreProcessed = false;
