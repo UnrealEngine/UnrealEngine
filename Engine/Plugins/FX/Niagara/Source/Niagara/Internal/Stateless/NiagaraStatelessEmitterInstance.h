@@ -112,6 +112,7 @@ private:
 	uint32										bEmitterEnabled_GT : 1 = true;
 	uint32										bEmitterEnabled_CNC : 1 = true;
 	uint32										bSpawnInfosDirty : 1 = false;
+	uint32										bNeedsEmitterStateInit : 1 = false;
 
 	int32										RandomSeed = 0;
 	FRandomStream								RandomStream;

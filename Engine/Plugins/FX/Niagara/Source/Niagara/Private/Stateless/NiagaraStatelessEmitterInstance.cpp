@@ -128,8 +128,7 @@ void FNiagaraStatelessEmitterInstance::Init(int32 InEmitterIndex)
 
 	GPUDataBufferInterfaces = RenderThreadDataPtr.Get();
 
-	InitEmitterState();
-	InitSpawnInfos(0.0f);
+	bNeedsEmitterStateInit = true;
 }
 
 void FNiagaraStatelessEmitterInstance::ResetSimulation(bool bKillExisting)
@@ -165,8 +164,7 @@ void FNiagaraStatelessEmitterInstance::ResetSimulation(bool bKillExisting)
 	Age = 0.0f;
 	bEmitterEnabled_CNC = bEmitterEnabled_GT;
 
-	InitEmitterState();
-	InitSpawnInfos(0.0f);
+	bNeedsEmitterStateInit = true;
 
 	InternalExecutionState = ENiagaraExecutionState::Active;
 	ExecutionState = InternalExecutionState;
@@ -272,6 +270,13 @@ bool FNiagaraStatelessEmitterInstance::ShouldTick() const
 
 void FNiagaraStatelessEmitterInstance::Tick(float DeltaSeconds)
 {
+	if ( bNeedsEmitterStateInit )
+	{
+		bNeedsEmitterStateInit = false;
+		InitEmitterState();
+		InitSpawnInfos(0.0f);
+	}
+
 	Age += DeltaSeconds;
 
 	TickSpawnInfos();
@@ -283,7 +288,6 @@ void FNiagaraStatelessEmitterInstance::Tick(float DeltaSeconds)
 void FNiagaraStatelessEmitterInstance::InitEmitterState()
 {
 	using namespace NiagaraStatelessEmitterInstancePrivate;
-
 
 	const FNiagaraEmitterStateData& EmitterState = EmitterData->EmitterState;
 	LoopCount			= 0;
