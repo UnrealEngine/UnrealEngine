@@ -297,6 +297,11 @@ namespace uba
 		Logger* m_debugLogger = nullptr;
 		#endif
 
+		#if PLATFORM_WINDOWS && defined(_M_ARM64)
+		ReaderWriterLock m_isX64ApplicationLock;
+		UnorderedMap<TString, bool> m_isX64Application;
+		#endif
+
 		friend class ProcessImpl;
 	};
 

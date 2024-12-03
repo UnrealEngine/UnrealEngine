@@ -559,7 +559,7 @@ BOOLEAN Detoured_RtlFreeHeap(PVOID HeapHandle, ULONG Flags, PVOID BaseAddress)
 NTSTATUS Detoured_RtlAnsiStringToUnicodeString(PUNICODE_STRING DestinationString, PCANSI_STRING SourceString, BOOLEAN AllocateDestinationString)
 {
 #if UBA_USE_MIMALLOC
-	if (AllocateDestinationString)
+	if (AllocateDestinationString && g_useMiMalloc)
 	{
 		DestinationString->MaximumLength = SourceString->MaximumLength * 2;
 		DestinationString->Buffer = (wchar_t*)mi_malloc(DestinationString->MaximumLength);
@@ -573,7 +573,7 @@ NTSTATUS Detoured_RtlAnsiStringToUnicodeString(PUNICODE_STRING DestinationString
 NTSTATUS Detoured_RtlUnicodeStringToAnsiString(PANSI_STRING DestinationString, PCUNICODE_STRING SourceString, BOOLEAN AllocateDestinationString)
 {
 #if UBA_USE_MIMALLOC
-	if (AllocateDestinationString)
+	if (AllocateDestinationString && g_useMiMalloc)
 	{
 		DestinationString->MaximumLength = SourceString->MaximumLength / 2;
 		DestinationString->Buffer = (char*)mi_malloc(DestinationString->MaximumLength);
