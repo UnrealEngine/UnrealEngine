@@ -24,6 +24,15 @@ BXDF_ENERGY_TYPE BXDF_ENERGY_SUFFIX(GetF0F90)(float3 InF0)
 #endif
 }
 
+float GetEnergyLuminance(BXDF_ENERGY_TYPE InE)
+{
+#if IS_BXDF_ENERGY_TYPE_ACHROMATIC
+	return InE;
+#else
+	return Luminance(InE);
+#endif
+}
+
 struct BXDF_ENERGY_SUFFIX(FBxDFEnergyTerms)
 {
 	BXDF_ENERGY_TYPE W; // overall weight to scale the lobe BxDF by to ensure energy conservation
@@ -116,9 +125,9 @@ float ComputeEnergyPreservation(BXDF_ENERGY_SUFFIX(FBxDFEnergyTerms) EnergyTerms
 {
 #if USE_ENERGY_CONSERVATION > 0
 #if USE_DEVELOPMENT_SHADERS
-	return View.bShadingEnergyPreservation ? (1 - Luminance(EnergyTerms.E)) : 1.0f;
+	return View.bShadingEnergyPreservation ? (1 - GetEnergyLuminance(EnergyTerms.E)) : 1.0f;
 #else
-	return 1 - Luminance(EnergyTerms.E);
+	return 1 - GetEnergyLuminance(EnergyTerms.E);
 #endif
 #else
 	return 1.0f;

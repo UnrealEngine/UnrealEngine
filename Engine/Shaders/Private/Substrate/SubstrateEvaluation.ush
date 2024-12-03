@@ -784,7 +784,7 @@ FSubstrateEvaluateResult SubstrateEvaluateBSDFCommon(FSubstrateBSDFContext BSDFC
 				if (Settings.bRoughDiffuseEnabled && BSDF_GETSSSTYPE(BSDFContext.BSDF) != SSS_TYPE_SIMPLEVOLUME)
 				{
 					const float ChanF0 = 0.04;
-					FBxDFEnergyTerms EnergyTerms = ComputeGGXSpecEnergyTerms(SafeRoughness, BSDFContext.Context.NoV, ChanF0, 1.0f);
+					FBxDFEnergyTermsA EnergyTerms = ComputeGGXSpecEnergyTermsA(SafeRoughness, BSDFContext.Context.NoV, ChanF0, 1.0f);
 					const float SpecularTransmitionChanF0ToMaterialF0 = DirectionalAlbedo_SpecularTransmission / max(SUBSTRATE_EPSILON, ComputeEnergyPreservation(EnergyTerms));
 					DirectionalAlbedo_SpecularTransmission = SpecularTransmitionChanF0ToMaterialF0;
 				}
