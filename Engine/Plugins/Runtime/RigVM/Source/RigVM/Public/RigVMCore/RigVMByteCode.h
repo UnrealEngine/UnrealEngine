@@ -1294,6 +1294,11 @@ public:
 	// returns a list of operands at a given byte code index
 	FRigVMOperandArray GetOperandsAt(int32 InByteCodeIndex, int32 InArgumentCount) const
 	{
+		if (InArgumentCount == 0)
+		{
+			return {};
+		}
+		
 		checkSlow(InByteCodeIndex >= 0 && InByteCodeIndex <= ByteCode.Num() - sizeof(FRigVMOperand) * InArgumentCount);
 		return FRigVMOperandArray(&GetOpAt<FRigVMOperand>(InByteCodeIndex), InArgumentCount);
 	}
