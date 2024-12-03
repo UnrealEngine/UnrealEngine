@@ -21,7 +21,7 @@ void FVisualizeTexture::ParseCommands(const TCHAR* Cmd, FOutputDevice &Ar)
 	ECommand Command = ECommand::Unknown;
 	int32 ViewId = 0;
 	FString ViewName;
-	FString ResourceName;
+	FString RDGResourceName;
 	TOptional<uint32> ResourceVersion;
 	TOptional<FWildcardString> ResourceListWildCard;
 	{
@@ -82,23 +82,23 @@ void FVisualizeTexture::ParseCommands(const TCHAR* Cmd, FOutputDevice &Ar)
 
 			if (*AfterAt == TCHAR('@'))
 			{
-				ResourceName = FirstParameter.Left(AfterAt - *FirstParameter);
+				RDGResourceName = FirstParameter.Left(AfterAt - *FirstParameter);
 				ResourceVersion = FCString::Atoi(AfterAt + 1);
 			}
 			else
 			{
-				ResourceName = FirstParameter;
+				RDGResourceName = FirstParameter;
 			}
 
-			if (ResourceName.Contains(TEXT("*")))
+			if (RDGResourceName.Contains(TEXT("*")))
 			{
-				ResourceListWildCard = FWildcardString(ResourceName);
+				ResourceListWildCard = FWildcardString(RDGResourceName);
 				Command = ECommand::DisplayResourceList;
 			}
 			else
 			{
 				Command = ECommand::VisualizeResource;
-				Visualize(ResourceName, ResourceVersion);
+				Visualize(RDGResourceName, ResourceVersion);
 			}
 		}
 	}
@@ -119,7 +119,7 @@ void FVisualizeTexture::ParseCommands(const TCHAR* Cmd, FOutputDevice &Ar)
 	else if (Command == ECommand::VisualizeResource)
 	{
 		Config = {};
-		Visualize(ResourceName, ResourceVersion);
+		Visualize(RDGResourceName, ResourceVersion);
 		for (;;)
 		{
 			FString Parameter = FParse::Token(Cmd, 0);

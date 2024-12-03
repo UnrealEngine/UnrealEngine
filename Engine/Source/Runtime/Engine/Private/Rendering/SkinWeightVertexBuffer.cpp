@@ -612,8 +612,16 @@ void FSkinWeightDataVertexBuffer::CopyDataFromBuffer(const uint8* InSkinWeightDa
 FSkinWeightVertexBuffer
 -----------------------------------------------------------------------------*/
 
+namespace SkeletalMeshResourceNames
+{
+	static const FName DataVertexBufferName(TEXT("FSkinWeightVertexBuffer.DataVertexBuffer"));
+	static const FName LookupVertexBufferName(TEXT("FSkinWeightVertexBuffer.LookupVertexBuffer"));
+} // SkeletalMeshResourceNames
+
 FSkinWeightVertexBuffer::FSkinWeightVertexBuffer()
 {
+	DataVertexBuffer.SetResourceName(SkeletalMeshResourceNames::DataVertexBufferName);
+	LookupVertexBuffer.SetResourceName(SkeletalMeshResourceNames::LookupVertexBufferName);
 }
 
 FSkinWeightVertexBuffer::FSkinWeightVertexBuffer(const FSkinWeightVertexBuffer& Other)

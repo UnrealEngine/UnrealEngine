@@ -529,12 +529,12 @@ void FTextureRenderTarget2DResource::InitRHI(FRHICommandListBase& RHICmdList)
 	{
 		const static FLazyName ClassName(TEXT("FTextureRenderTarget2DResource"));
 
-		FString ResourceName = Owner->GetName();
+		FString RHIResourceName = Owner->GetName();
 		ETextureCreateFlags TexCreateFlags = GetCreateFlags();
 		const int32 NumSamples = GetNumFromRenderTargetSampleCount(Owner->GetSampleCount());
 
 		FRHITextureCreateDesc Desc =
-			FRHITextureCreateDesc::Create2D(*ResourceName)
+			FRHITextureCreateDesc::Create2D(*RHIResourceName)
 			.SetExtent(TargetSizeX, TargetSizeY)
 			.SetFormat(Format)
 			.SetNumMips(TargetNumMips)

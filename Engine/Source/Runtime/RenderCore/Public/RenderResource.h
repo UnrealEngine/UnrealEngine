@@ -130,6 +130,22 @@ public:
 #endif
 	}
 
+	void SetResourceName(FName InResourceName)
+	{
+#if RHI_ENABLE_RESOURCE_INFO
+		ResourceName = InResourceName;
+#endif
+	}
+
+	FName GetResourceName() const
+	{
+#if RHI_ENABLE_RESOURCE_INFO
+		return ResourceName;
+#else
+		return NAME_None;
+#endif
+	}
+
 protected:
 	// This is used during mobile editor preview refactor, this will eventually be replaced with a parameter to InitRHI() etc..
 	void SetFeatureLevel(const FStaticFeatureLevel InFeatureLevel) { FeatureLevel = (ERHIFeatureLevel::Type)InFeatureLevel; }
@@ -181,6 +197,7 @@ private:
 
 #if RHI_ENABLE_RESOURCE_INFO
 	FName OwnerName;
+	FName ResourceName;
 #endif
 
 	int32 ListIndex;

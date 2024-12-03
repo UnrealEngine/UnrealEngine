@@ -297,7 +297,7 @@ void FSkeletalMeshLODRenderData::InitResources(bool bNeedsVertexColors, int32 LO
 
 	VertexAttributeBuffers.InitResources();
 	
-	BeginInitResource(OwnerName, &HalfEdgeBuffer, &UE::RenderCommandPipe::SkeletalMesh);	
+	BeginInitResource(OwnerName, &HalfEdgeBuffer, &UE::RenderCommandPipe::SkeletalMesh);
 
 #if RHI_RAYTRACING
 	if (IsRayTracingAllowed())
@@ -726,6 +726,18 @@ private:
 	int64 Size;
 };
 
+namespace SkeletalMeshResourceNames
+{
+	static const FName MultiSizeIndexContainerName(TEXT("FSkeletalMeshLODRenderData.MultiSizeIndexContainer"));
+	static const FName StaticPositionVertexBufferName(TEXT("FSkeletalMeshLODRenderData.StaticVertexBuffers.PositionVertexBuffer"));
+	static const FName StaticMeshVertexBufferName(TEXT("FSkeletalMeshLODRenderData.StaticVertexBuffers.StaticMeshVertexBuffer"));
+	static const FName StaticColorVertexBufferName(TEXT("FSkeletalMeshLODRenderData.StaticVertexBuffers.ColorVertexBuffer"));
+	static const FName ClothVertexBufferName(TEXT("FSkeletalMeshLODRenderData.ClothVertexBuffer"));
+	static const FName SourceRayTracingGeometryName(TEXT("FSkeletalMeshLODRenderData.SourceRayTracingGeometry"));
+	static const FName MorphTargetVertexInfoBuffersName(TEXT("FSkeletalMeshLODRenderData.MorphTargetVertexInfoBuffers"));
+	static const FName HalfEdgeBufferName(TEXT("FSkeletalMeshLODRenderData.HalfEdgeBuffer"));
+} // SkeletalMeshResourceNames
+
 void FSkeletalMeshLODRenderData::SerializeStreamedData(FArchive& Ar, USkinnedAsset* Owner, int32 LODIdx, uint8 ClassDataStripFlags, bool bNeedsCPUAccess, bool bForceKeepCPUResources)
 {
 	Ar.UsingCustomVersion(FUE5PrivateFrostyStreamObjectVersion::GUID);
@@ -738,6 +750,7 @@ void FSkeletalMeshLODRenderData::SerializeStreamedData(FArchive& Ar, USkinnedAss
 	//Ar << RenderSections;
 
 	MultiSizeIndexContainer.Serialize(Ar, bNeedsCPUAccess);
+	MultiSizeIndexContainer.GetIndexBuffer()->SetResourceName(SkeletalMeshResourceNames::MultiSizeIndexContainerName);
 
 	if (Ar.IsLoading())
 	{
@@ -745,12 +758,15 @@ void FSkeletalMeshLODRenderData::SerializeStreamedData(FArchive& Ar, USkinnedAss
 	}
 
 	StaticVertexBuffers.PositionVertexBuffer.Serialize(Ar, bNeedsCPUAccess);
+	StaticVertexBuffers.PositionVertexBuffer.SetResourceName(SkeletalMeshResourceNames::StaticPositionVertexBufferName);
 	StaticVertexBuffers.StaticMeshVertexBuffer.Serialize(Ar, bNeedsCPUAccess);
+	StaticVertexBuffers.StaticMeshVertexBuffer.SetResourceName(SkeletalMeshResourceNames::StaticMeshVertexBufferName);
 	Ar << SkinWeightVertexBuffer;
 
 	if (Owner && Owner->GetHasVertexColors())
 	{
 		StaticVertexBuffers.ColorVertexBuffer.Serialize(Ar, bForceKeepCPUResources);
+		StaticVertexBuffers.ColorVertexBuffer.SetResourceName(SkeletalMeshResourceNames::StaticColorVertexBufferName);
 	}
 
 	if (Ar.IsLoading() && Ar.CustomVer(FUE5ReleaseStreamObjectVersion::GUID) < FUE5ReleaseStreamObjectVersion::RemovingTessellation && !StripFlags.IsClassDataStripped(CDSF_AdjacencyData_DEPRECATED))
@@ -762,6 +778,7 @@ void FSkeletalMeshLODRenderData::SerializeStreamedData(FArchive& Ar, USkinnedAss
 	if (HasClothData())
 	{
 		Ar << ClothVertexBuffer;
+		ClothVertexBuffer.SetResourceName(SkeletalMeshResourceNames::ClothVertexBufferName);
 	}
 
 	Ar << SkinWeightProfilesData;
@@ -772,6 +789,7 @@ void FSkeletalMeshLODRenderData::SerializeStreamedData(FArchive& Ar, USkinnedAss
 		Owner->SetSkinWeightProfilesData(LODIdx, SkinWeightProfilesData);
 	}
 	Ar << SourceRayTracingGeometry.RawData;
+	SourceRayTracingGeometry.SetResourceName(SkeletalMeshResourceNames::SourceRayTracingGeometryName);
 
 	// Determine if morph target data should be cooked out for this platform
 	EShaderPlatform MorphTargetShaderPlatform = GMaxRHIShaderPlatform;
@@ -840,6 +858,7 @@ void FSkeletalMeshLODRenderData::SerializeStreamedData(FArchive& Ar, USkinnedAss
 #endif
 			{
 				Ar << MorphTargetVertexInfoBuffers;
+				MorphTargetVertexInfoBuffers.SetResourceName(SkeletalMeshResourceNames::MorphTargetVertexInfoBuffersName);
 
 #if DO_CHECK
 				const FSkeletalMeshLODInfo* SkeletalMeshLODInfo = Owner->GetLODInfo(LODIdx);
@@ -868,6 +887,7 @@ void FSkeletalMeshLODRenderData::SerializeStreamedData(FArchive& Ar, USkinnedAss
 		if (!MeshDeformerStripFlags.IsClassDataStripped(MeshDeformerStripFlag))
 		{
 			Ar << HalfEdgeBuffer;
+			HalfEdgeBuffer.SetResourceName(SkeletalMeshResourceNames::HalfEdgeBufferName);
 		}
 	}
 	

@@ -117,6 +117,10 @@ int32 FSkeletalMeshVertexAttributeRenderData::GetResourceSize() const
 	return Size;
 }
 
+namespace SkeletalMeshResourceNames
+{
+	static const FName SkeletalMeshAttributeVertexBufferName(TEXT("FSkeletalMeshVertexAttributeRenderData.FSkeletalMeshAttributeVertexBuffer"));
+} // SkeletalMeshResourceNames
 
 void FSkeletalMeshVertexAttributeRenderData::Serialize(FArchive& Ar)
 {
@@ -132,6 +136,7 @@ void FSkeletalMeshVertexAttributeRenderData::Serialize(FArchive& Ar)
 			FSkeletalMeshAttributeVertexBuffer* Buffer = new FSkeletalMeshAttributeVertexBuffer;
 			Buffer->Serialize(Ar);
 			Buffers.Add(Name, Buffer);
+			Buffer->SetResourceName(SkeletalMeshResourceNames::SkeletalMeshAttributeVertexBufferName);
 		}
 	}
 	else
