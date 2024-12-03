@@ -561,13 +561,23 @@ bool FConfigContext::PerformLoad()
 		return true;
 	}
 	
-	// generate the whole standard ini hierarchy
-	AddStaticLayersToHierarchy(nullptr);
+	if (!bIsFixingUpAfterBinaryConfig)
+	{
+		// generate the whole standard ini hierarchy
+		AddStaticLayersToHierarchy(nullptr);
+	}
 
 	// now generate and make sure it's up to date (using IniName as a Base for an ini filename)
 	// @todo This bNeedsWrite afaict is always true even if it loaded a completely valid generated/final .ini, and the write below will
 	// just write out the exact same thing it read in!
 	bool bGeneratedFile = GenerateDestIniFile();
+
+	// we are done here!
+	if (bIsFixingUpAfterBinaryConfig)
+	{
+		return true;
+	}
+
 
 	FinalFile.Name = FName(*BaseIniName);
 	FinalFile.PlatformName = Platform;
@@ -1074,17 +1084,20 @@ bool FConfigContext::LoadIniFileHierarchy()
  */
 bool FConfigContext::GenerateDestIniFile()
 {
-	// reset the file to empty
-	Branch->InMemoryFile.Cleanup();
-	Branch->CombinedStaticLayers.Cleanup();
-	Branch->SavedLayer.Empty();
-	Branch->CommandLineOverrides.Empty();
-	Branch->StaticLayers.Empty();
-	Branch->DynamicLayers.Empty();
-	Branch->FinalCombinedLayers.Empty();
+	if (!bIsFixingUpAfterBinaryConfig)
+	{
+		// reset the file to empty
+		Branch->InMemoryFile.Cleanup();
+		Branch->CombinedStaticLayers.Cleanup();
+		Branch->SavedLayer.Empty();
+		Branch->CommandLineOverrides.Empty();
+		Branch->StaticLayers.Empty();
+		Branch->DynamicLayers.Empty();
+		Branch->FinalCombinedLayers.Empty();
 
-	// read the static files into the branch
-	LoadIniFileHierarchy();
+		// read the static files into the branch
+		LoadIniFileHierarchy();
+	}
 	
 #if !IS_PROGRAM
 	// Don't try to load any generated files from disk in cooked builds. We will always use the re-generated INIs.

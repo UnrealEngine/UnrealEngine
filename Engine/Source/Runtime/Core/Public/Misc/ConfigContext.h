@@ -152,6 +152,20 @@ public:
 	}
 
 	/**
+	 * Create a context to read only the saved/generated file (eg. <Project>/Saved/Windows/Input.ini) and commandline options after loading
+	 * a binary config, that was of course made without saved files and commandline options
+	 */
+	static FConfigContext FixupBranchAfterBinaryConfig()
+	{
+		FConfigContext Context(GConfig, true, FString());
+		Context.bIsFixingUpAfterBinaryConfig = true;
+		Context.bForceReload = true;
+		return Context;
+	}
+
+
+
+	/**
 	 * Call to make before attempting parallel config init
 	 */
 	static CORE_API void EnsureRequiredGlobalPathsHaveBeenInitialized();
@@ -235,6 +249,7 @@ public:
 	// GameFeaturePlugins have WindowsFooGame.ini, not WindowsGame.ini
 	bool bIncludeTagNameInBranchName = false;
 	bool bIsMakingBinaryConfig = false;
+	bool bIsFixingUpAfterBinaryConfig = false;
 
 	DynamicLayerPriority PluginModificationPriority;
 

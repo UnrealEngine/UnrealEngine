@@ -5633,18 +5633,15 @@ bool FConfigCacheIni::CreateGConfigFromSaved(const TCHAR* Filename)
 
 	// fix up some things that weren't saved out
 	GConfig->Type = EConfigCacheType::DiskBacked;
+
+	// read in any needed generated/saved ini files (using the logic in FConfigContext to determine if it's needed to be loaded)
+	// and apply commandline overrides
+	FConfigContext Context = FConfigContext::FixupBranchAfterBinaryConfig();
 	for (FConfigBranch& Branch : GConfig->KnownFiles.Branches)
 	{
-		Branch.IniPath = FConfigCacheIni::GetDestIniFilename(*Branch.IniName.ToString(), nullptr, *FPaths::GeneratedConfigDir());
-
-#if ALLOW_INI_OVERRIDE_FROM_COMMANDLINE
-		// process any commandline overrides
-		FConfigFile::OverrideFromCommandline(&Branch.CommandLineOverrides, Branch.IniName.ToString());
-		// and push it into the current values
-		Branch.InMemoryFile.ApplyFile(&Branch.CommandLineOverrides);
-#endif
+		Context.Load(*Branch.IniName.ToString(), /*out*/ Branch.IniPath);
 	}
-	
+
 	MemoryReader << ExtraData.Data;
 
 	// now let the delegates pull their data out, after GConfig is set up
@@ -5764,7 +5761,7 @@ void FConfigCacheIni::InitializeConfigSystem()
 	
 	InitializeConfigRemap();
 	
-#if PLATFORM_SUPPORTS_BINARYCONFIG && PRELOAD_BINARY_CONFIG && !WITH_EDITOR && !WITH_SERVER_CODE
+#if PLATFORM_SUPPORTS_BINARYCONFIG && PRELOAD_BINARY_CONFIG && !WITH_EDITOR && WITH_CLIENT_CODE
 	// attempt to load from staged binary config data
 	const bool bCommandLineRequestsTextConfig = FParse::Param(FCommandLine::Get(), TEXT("textconfig")) // Explicitly requesting textconfig
 #if ALLOW_INI_OVERRIDE_FROM_COMMANDLINE
@@ -5774,11 +5771,7 @@ void FConfigCacheIni::InitializeConfigSystem()
 	if (!bCommandLineRequestsTextConfig &&
 		FConfigCacheIni::CreateGConfigFromSaved(nullptr))
 	{
-		FConfigContext Context = FConfigContext::ForceReloadIntoGConfig();
-		// Force reload GameUserSettings because they may be saved to disk on consoles/similar platforms
-		// So the safest thing to do is to re-read the file after binary configs load.
-		Context.Load(TEXT("GameUserSettings"), GGameUserSettingsIni);
-
+		FConfigContext Context = FConfigContext::ReadIntoGConfig();
 		LoadRemainingConfigFiles(Context);
 	}
 	else
