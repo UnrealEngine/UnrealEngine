@@ -15,13 +15,6 @@
 
 class USkeleton;
 
-TAutoConsoleVariable<int32> CVarMutableInitSkinWightProfileData(
-	TEXT("mutable.InitSkinWeightProfileData"),
-	2,
-	TEXT("0 - Do not initialize SkinWeightProfilesData buffer by default")
-	TEXT("1 - Initialize on streamable SkeletalMeshes")
-	TEXT("2 - Initialize on all generated SkeletalMeshes"));
-
 namespace UnrealConversionUtils
 {
 	// Hidden functions only used internally to aid other functions
@@ -473,18 +466,6 @@ namespace UnrealConversionUtils
 	}
 
 
-	void InitSkinWeightProfilesData(FSkeletalMeshLODRenderData& LODResource, bool bIsStreamableMesh)
-	{
-		const int32 InitProfileDataMode = CVarMutableInitSkinWightProfileData.GetValueOnAnyThread();
-		const bool bInitSkinWeightProfilesData = (InitProfileDataMode == 1 && bIsStreamableMesh) || InitProfileDataMode == 2;
-
-		if (bInitSkinWeightProfilesData)
-		{
-			LODResource.SkinWeightProfilesData.Init(&LODResource.SkinWeightVertexBuffer);
-		}
-	}
-
-
 	struct FAuxMutableSkinWeightVertexKey
 	{
 		FAuxMutableSkinWeightVertexKey(const uint8* InKey, uint8 InKeySize, uint32 InHash)
@@ -510,89 +491,115 @@ namespace UnrealConversionUtils
 	
 	void CopyMutableSkinWeightProfilesBuffers(
 		FSkeletalMeshLODRenderData& LODResource,
-		const FName ProfileName,
-		const mu::FMeshBufferSet& MutableMeshVertexBuffers,
-		const int32 BoneIndexBuffer)
+		USkeletalMesh& SkeletalMesh,
+		int32 LODIndex,
+		const mu::FMesh* InMutableMesh,
+		const TArray<TPair<uint32, FName>>& ActiveSkinWeightProfiles)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(CopyMutableSkinWeightProfilesBuffers);
 
-		// Basic Buffer override settings
-		FRuntimeSkinWeightProfileData& Override = LODResource.SkinWeightProfilesData.AddOverrideData(ProfileName);
-
 		const uint8 NumInfluences = LODResource.GetVertexBufferMaxBoneInfluences();
-		Override.NumWeightsPerVertex = NumInfluences;
-
 		const bool b16BitBoneIndices = LODResource.DoesVertexBufferUse16BitBoneIndex();
-		Override.b16BitBoneIndices = b16BitBoneIndices;
-		const int32 BoneIndexSize = b16BitBoneIndices ? 2 : 1;
 
-		// BoneWeights channel info
-		mu::EMeshBufferFormat Format;
-		int32 MutableNumInfluences;
-		int32 Offset;
-		MutableMeshVertexBuffers.GetChannel(BoneIndexBuffer, 2, nullptr, nullptr, &Format, &MutableNumInfluences, &Offset);
+		const int32 BoneIndexTypeByteSize = LODResource.SkinWeightVertexBuffer.GetBoneIndexByteSize();
+		const uint8 BoneIndicesDataSize = NumInfluences * BoneIndexTypeByteSize;
 
-		const uint8 MutBoneIndexSize = Format == mu::EMeshBufferFormat::UInt16 ? 2 : 1;
-		const uint8 MutBoneIndicesSize = Offset - sizeof(int32);
-		const uint8 MutBoneWeightsSize = MutableNumInfluences;
-		const uint8 MutBoneWeightVertexSize = MutBoneIndicesSize + MutBoneWeightsSize;
-
-		check(BoneIndexSize == MutBoneIndexSize);
-
-		const int32 ElementCount = MutableMeshVertexBuffers.GetElementCount();
-		Override.BoneIDs.Reserve(ElementCount * MutBoneIndicesSize);
-		Override.BoneWeights.Reserve(ElementCount * NumInfluences);
-		Override.VertexIndexToInfluenceOffset.Reserve(ElementCount);
+		const int32 BoneWeightTypeByteSize = LODResource.SkinWeightVertexBuffer.GetBoneWeightByteSize();
+		const uint8 BoneWeightsDataSize = NumInfluences * BoneWeightTypeByteSize;
 
 		TMap<FAuxMutableSkinWeightVertexKey, int32> HashToUniqueWeightIndexMap;
-		HashToUniqueWeightIndexMap.Reserve(ElementCount);
-		int32 UniqueWeightsCount = 0;
 
-		const uint8* SkinWeightsBuffer = reinterpret_cast<const uint8*>(MutableMeshVertexBuffers.GetBufferData(BoneIndexBuffer));
-		for (int32 ElementIndex = 0; ElementIndex < ElementCount; ++ElementIndex)
+		const mu::FMeshBufferSet& MutableMeshVertexBuffers = InMutableMesh->GetVertexBuffers();
+		for (const TPair<uint32, FName>& Profile : ActiveSkinWeightProfiles)
 		{
-			uint32 ElementHash;
-			FMemory::Memcpy(&ElementHash, SkinWeightsBuffer, sizeof(int32));
-			SkinWeightsBuffer += sizeof(int32);
+			int32 BufferIndex, ChannelIndex;
+			mu::EMeshBufferFormat Format;
+			int32 MutNumInfluences;
 
-			if (ElementHash > 0)
+			MutableMeshVertexBuffers.FindChannel(mu::EMeshBufferSemantic::AltSkinWeight, Profile.Key, &BufferIndex, &ChannelIndex);
+			
+			if (BufferIndex == INDEX_NONE)
 			{
-				if (int32* OverrideIndex = HashToUniqueWeightIndexMap.Find({ SkinWeightsBuffer, MutBoneWeightVertexSize, ElementHash }))
+				continue;
+			}
+
+			// Basic Buffer override settings
+			FRuntimeSkinWeightProfileData& Override = LODResource.SkinWeightProfilesData.AddOverrideData(Profile.Value);
+			Override.NumWeightsPerVertex = NumInfluences;
+			Override.b16BitBoneIndices = b16BitBoneIndices;
+
+			// BoneIndices channel info
+			MutableMeshVertexBuffers.GetChannel(BufferIndex, 1, nullptr, nullptr, &Format, &MutNumInfluences, nullptr);
+			const uint8 MutBoneIndexTypeByteSize = Format == mu::EMeshBufferFormat::UInt16 ? 2 : 1;
+			const uint8 MutBoneIndicesDataSize = MutBoneIndexTypeByteSize * MutNumInfluences;
+			check(BoneIndexTypeByteSize == MutBoneIndexTypeByteSize);
+
+			// BoneWeights channel info
+			MutableMeshVertexBuffers.GetChannel(BufferIndex, 2, nullptr, nullptr, &Format, &MutNumInfluences, nullptr);
+			const uint8 MutBoneWeightTypeByteSize = Format == mu::EMeshBufferFormat::NUInt16 ? 2 : 1;
+			const uint8 MutBoneWeightsDataSize = MutBoneWeightTypeByteSize * MutNumInfluences;
+			check(BoneWeightTypeByteSize == MutBoneWeightTypeByteSize);
+
+			const uint8 MutSkinWeightVertexSize = MutBoneIndicesDataSize + MutBoneWeightsDataSize;
+
+			const int32 ElementCount = MutableMeshVertexBuffers.GetElementCount();
+			Override.BoneIDs.Reserve(ElementCount * BoneIndicesDataSize);
+			Override.BoneWeights.Reserve(ElementCount * BoneWeightsDataSize);
+			Override.VertexIndexToInfluenceOffset.Reserve(ElementCount);
+
+			HashToUniqueWeightIndexMap.Empty(ElementCount);
+			int32 UniqueWeightsCount = 0;
+
+			const uint8* SkinWeightsBuffer = reinterpret_cast<const uint8*>(MutableMeshVertexBuffers.GetBufferData(BufferIndex));
+			for (int32 ElementIndex = 0; ElementIndex < ElementCount; ++ElementIndex)
+			{
+				uint32 ElementHash;
+				FMemory::Memcpy(&ElementHash, SkinWeightsBuffer, sizeof(int32));
+				SkinWeightsBuffer += sizeof(int32);
+
+				if (ElementHash > 0)
 				{
-					Override.VertexIndexToInfluenceOffset.Add(ElementIndex, *OverrideIndex);
-					SkinWeightsBuffer += MutBoneWeightVertexSize;
+					if (int32* OverrideIndex = HashToUniqueWeightIndexMap.Find({ SkinWeightsBuffer, MutSkinWeightVertexSize, ElementHash }))
+					{
+						Override.VertexIndexToInfluenceOffset.Add(ElementIndex, *OverrideIndex);
+						SkinWeightsBuffer += MutSkinWeightVertexSize;
+					}
+					else
+					{
+						Override.VertexIndexToInfluenceOffset.Add(ElementIndex, UniqueWeightsCount);
+						HashToUniqueWeightIndexMap.Add({ SkinWeightsBuffer, MutSkinWeightVertexSize, ElementHash }, UniqueWeightsCount);
+
+						Override.BoneIDs.SetNumUninitialized((UniqueWeightsCount + 1) * BoneIndicesDataSize, EAllowShrinking::No);
+						FMemory::Memcpy(&Override.BoneIDs[UniqueWeightsCount * BoneIndicesDataSize], SkinWeightsBuffer, BoneIndicesDataSize);
+						SkinWeightsBuffer += MutBoneIndicesDataSize;
+
+						Override.BoneWeights.SetNumUninitialized((UniqueWeightsCount + 1) * BoneWeightsDataSize, EAllowShrinking::No);
+						FMemory::Memcpy(&Override.BoneWeights[UniqueWeightsCount * BoneWeightsDataSize], SkinWeightsBuffer, BoneWeightsDataSize);
+						SkinWeightsBuffer += MutBoneWeightsDataSize;
+						++UniqueWeightsCount;
+					}
 				}
 				else
 				{
-					Override.VertexIndexToInfluenceOffset.Add(ElementIndex, UniqueWeightsCount);
-					HashToUniqueWeightIndexMap.Add({ SkinWeightsBuffer, MutBoneWeightVertexSize, ElementHash }, UniqueWeightsCount);
-
-					Override.BoneIDs.SetNumUninitialized((UniqueWeightsCount + 1) * MutBoneIndicesSize, EAllowShrinking::No);
-					FMemory::Memcpy(&Override.BoneIDs[UniqueWeightsCount * MutBoneIndicesSize], SkinWeightsBuffer, MutBoneIndicesSize);
-					SkinWeightsBuffer += MutBoneIndicesSize;
-
-					Override.BoneWeights.SetNumUninitialized((UniqueWeightsCount + 1) * MutBoneWeightsSize, EAllowShrinking::No);
-					FMemory::Memcpy(&Override.BoneWeights[UniqueWeightsCount * MutBoneWeightsSize], SkinWeightsBuffer, MutBoneWeightsSize);
-					SkinWeightsBuffer += MutBoneWeightsSize;
-					++UniqueWeightsCount;
+					SkinWeightsBuffer += MutSkinWeightVertexSize;
 				}
 			}
-			else
-			{
-				SkinWeightsBuffer += MutBoneWeightVertexSize;
-			}
+
+			Override.BoneIDs.Shrink();
+			Override.BoneWeights.Shrink();
+			Override.VertexIndexToInfluenceOffset.Shrink();
 		}
 
-		Override.BoneIDs.Shrink();
-		Override.BoneWeights.Shrink();
-		Override.VertexIndexToInfluenceOffset.Shrink();
+		LODResource.SkinWeightProfilesData.Init(&LODResource.SkinWeightVertexBuffer);
+		SkeletalMesh.SetSkinWeightProfilesData(LODIndex, LODResource.SkinWeightProfilesData);
 	}
 
 	
 	 void CopySkeletalMeshLODRenderData(
 		 FSkeletalMeshLODRenderData& LODResource,
 		 FSkeletalMeshLODRenderData& SourceLODResource,
-		 const USkeletalMesh& SkeletalMesh,
+		 USkeletalMesh& SkeletalMesh,
+		 int32 LODIndex,
 		 const bool bAllowCPUAccess
 	 )
 	 {
@@ -687,6 +694,9 @@ namespace UnrealConversionUtils
 				 
 				 DestProfile = *SourceProfile;
 			 }
+
+			 LODResource.SkinWeightProfilesData.Init(&LODResource.SkinWeightVertexBuffer);
+			 SkeletalMesh.SetSkinWeightProfilesData(LODIndex, LODResource.SkinWeightProfilesData);
 		 }
 
 		 // Copying Indices

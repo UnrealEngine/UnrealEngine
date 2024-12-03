@@ -10,6 +10,8 @@
 #include "MuCO/CustomizableObjectInstancePrivate.h"
 #include "MuCO/CustomizableObjectMeshUpdate.h"
 
+#include "Animation/SkinWeightProfile.h"
+
 FName GenerateUniqueNameFromCOInstance(const UCustomizableObjectInstance& Instance)
 {
 	FString BaseName = FString("MutableSkMesh-") + Instance.GetCustomizableObject()->GetName();
@@ -20,31 +22,46 @@ FName GenerateUniqueNameFromCOInstance(const UCustomizableObjectInstance& Instan
 }
 
 
-UCustomizableObjectSkeletalMesh* UCustomizableObjectSkeletalMesh::CreateSkeletalMesh(const TSharedRef<FUpdateContextPrivate>& OperationData, 
-	const UCustomizableObjectInstance& Instance, UCustomizableObject& CustomizableObject, const int32 FirstLOD, const int32 LODCount)
+UCustomizableObjectSkeletalMesh* UCustomizableObjectSkeletalMesh::CreateSkeletalMesh(const UCustomizableObjectInstance& Instance)
 {
 	FName SkeletalMeshName = GenerateUniqueNameFromCOInstance(Instance);
 	UCustomizableObjectSkeletalMesh* OutSkeletalMesh = NewObject<UCustomizableObjectSkeletalMesh>(GetTransientPackage(), SkeletalMeshName, RF_Transient);
 	
+	return OutSkeletalMesh;
+}
+
+
+void UCustomizableObjectSkeletalMesh::InitMutableStreamingData(const TSharedRef<FUpdateContextPrivate>& InOperationData, UCustomizableObject& CustomizableObject, const int32 FirstLOD, const int32 LODCount)
+{
 	// Debug info
-	OutSkeletalMesh->CustomizableObjectPathName = GetNameSafe(&CustomizableObject);
-	OutSkeletalMesh->InstancePathName = Instance.GetName();
+	CustomizableObjectPathName = GetNameSafe(&CustomizableObject);
 
 	// Init properties
-	OutSkeletalMesh->Model = CustomizableObject.GetPrivate()->GetModel();
+	Model = CustomizableObject.GetPrivate()->GetModel();
 
-	OutSkeletalMesh->Parameters = OperationData->Parameters;
-	OutSkeletalMesh->State = OperationData->GetCapturedDescriptor().GetState();
-	
-	OutSkeletalMesh->MeshIDs.Init(MAX_uint64, MAX_MESH_LOD_COUNT);
-	
-	for (int32 LODIndex = OperationData->FirstLODAvailable; LODIndex < LODCount; ++LODIndex)
+	Parameters = InOperationData->Parameters;
+	State = InOperationData->GetCapturedDescriptor().GetState();
+
+	MeshIDs.Init(MAX_uint64, MAX_MESH_LOD_COUNT);
+
+	for (int32 LODIndex = InOperationData->FirstLODAvailable; LODIndex < LODCount; ++LODIndex)
 	{
-		const FInstanceUpdateData::FLOD& LOD = OperationData->InstanceUpdateData.LODs[FirstLOD + LODIndex];
-		OutSkeletalMesh->MeshIDs[LODIndex] = LOD.MeshID;
+		const FInstanceUpdateData::FLOD& LOD = InOperationData->InstanceUpdateData.LODs[FirstLOD + LODIndex];
+		MeshIDs[LODIndex] = LOD.MeshID;
 	}
 
-	return OutSkeletalMesh;
+	const FModelResources& ModelResources = CustomizableObject.GetPrivate()->GetModelResources();
+
+	for (const FSkinWeightProfileInfo& SkinWeightProfile : GetSkinWeightProfiles())
+	{
+		const FMutableSkinWeightProfileInfo* ProfileInfo = ModelResources.SkinWeightProfilesInfo.FindByPredicate(
+			[&SkinWeightProfile](const FMutableSkinWeightProfileInfo& P) { return P.Name == SkinWeightProfile.Name; });
+
+		if (ensure(ProfileInfo))
+		{
+			SkinWeightProfileIDs.Add({ ProfileInfo->NameId, ProfileInfo->Name });
+		}
+	}
 }
 
 

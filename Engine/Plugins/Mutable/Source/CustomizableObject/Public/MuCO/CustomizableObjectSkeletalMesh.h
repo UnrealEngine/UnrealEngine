@@ -17,6 +17,7 @@ namespace mu
 
 class UCustomizableObjectInstance;
 class UCustomizableObject;
+class UCustomizableInstancePrivate;
 class FUpdateContextPrivate;
 
 class FCustomizableObjectMeshStreamIn;
@@ -33,25 +34,20 @@ class CUSTOMIZABLEOBJECT_API UCustomizableObjectSkeletalMesh : public USkeletalM
 	GENERATED_BODY()
 
 	friend FCustomizableObjectMeshStreamIn;
+	friend UCustomizableInstancePrivate;
 
-public: // Public Methods
+private:
 
-	static UCustomizableObjectSkeletalMesh* CreateSkeletalMesh(const TSharedRef<FUpdateContextPrivate>& InOperationData, 
-		const UCustomizableObjectInstance& InInstance, UCustomizableObject& CustomizableObject, 
+	static UCustomizableObjectSkeletalMesh* CreateSkeletalMesh(const UCustomizableObjectInstance& InInstance);
+
+	void InitMutableStreamingData(const TSharedRef<FUpdateContextPrivate>& InOperationData, UCustomizableObject& CustomizableObject,
 		const int32 FirstLOD, const int32 LODCount);
-
-private: // Private Methods
 
 	//~ Begin UStreamableRenderAsset Interface.
 	virtual bool StreamIn(int32 NewMipCount, bool bHighPrio) override;
 	//~ End UStreamableRenderAsset Interface.
 
-
-public: // Public Variables
-
-private: // Private Variables
 	FString CustomizableObjectPathName;
-	FString InstancePathName;
 
 	TSharedPtr<mu::FModel, ESPMode::ThreadSafe> Model;
 	
@@ -61,5 +57,6 @@ private: // Private Variables
 
 	/** Mesh IDs per LOD */
 	TArray<mu::FResourceID> MeshIDs;
+	TArray<TPair<uint32, FName>> SkinWeightProfileIDs;
 
 };

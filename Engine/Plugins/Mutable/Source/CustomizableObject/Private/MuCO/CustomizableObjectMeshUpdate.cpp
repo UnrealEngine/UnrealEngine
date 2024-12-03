@@ -255,7 +255,7 @@ void FCustomizableObjectMeshStreamIn::ConvertMesh(const FContext& Context)
 
 	check(!TaskSynchronization.GetValue());
 
-	const USkeletalMesh* Mesh = Context.Mesh;
+	const UCustomizableObjectSkeletalMesh* Mesh = Cast<UCustomizableObjectSkeletalMesh>(Context.Mesh);
 	FSkeletalMeshRenderData* RenderData = Context.RenderData;
 	if (IsCancelled() || !Mesh || !RenderData)
 	{
@@ -280,15 +280,16 @@ void FCustomizableObjectMeshStreamIn::ConvertMesh(const FContext& Context)
 			return;
 		}
 
+		const bool bNeedsCPUAccess = Mesh->GetResourceForRendering()->RequiresCPUSkinning(GMaxRHIFeatureLevel) || Mesh->NeedCPUData(LODIndex);
+
 		FSkeletalMeshLODRenderData& LODResource = *Context.LODResourcesView[LODIndex];
-		UnrealConversionUtils::CopyMutableVertexBuffers(LODResource, MutableMesh.Get(), true);
+		UnrealConversionUtils::CopyMutableVertexBuffers(LODResource, MutableMesh.Get(), bNeedsCPUAccess);
 		UnrealConversionUtils::CopyMutableIndexBuffers(LODResource, MutableMesh.Get());
+		UnrealConversionUtils::CopyMutableSkinWeightProfilesBuffers(LODResource, *const_cast<UCustomizableObjectSkeletalMesh*>(Mesh), LODIndex, MutableMesh.Get(), Mesh->SkinWeightProfileIDs);
 
 		// TODO PERE: Implement missing buffers
-		// SkinWeightProfilesData
 		// MorphTargets (MorphTargetVertexInfoBuffers)
 		// Clothing (ClothVertexBuffer)
-		UnrealConversionUtils::InitSkinWeightProfilesData(LODResource, true /* bIsStreamableMesh */);
 
 		UnrealConversionUtils::UpdateSkeletalMeshLODRenderDataBuffersSize(LODResource);
 	}

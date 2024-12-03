@@ -61,7 +61,7 @@ namespace UnrealConversionUtils
 
 	/** Performs a copy of the data found on the vertex buffers on the mutable mesh to the buffers of the skeletal mesh
 	 * @param LODResource - LODRenderData to update
-	 * @param InMutableMesh - Mutable mesh to be used as reference for the section data update on the Skeletal Mesh
+	 * @param InMutableMesh - Mutable mesh to be used as reference for the vertex data update on the Skeletal Mesh
 	 * @param bAllowCPUAccess - Keeps this LODs data on the CPU so it can be used for things such as sampling in FX.
 	 */
 	CUSTOMIZABLEOBJECT_API void CopyMutableVertexBuffers(
@@ -91,42 +91,35 @@ namespace UnrealConversionUtils
 	
 
 	/**
-	 *Initializes the LODResource's SkinWeightProfilesData buffer.
-	 * @param LODResource - LODRenderData to be updated.
-	 * @param bIsStreamableMesh - If StreamMeshLODs is enabled for the outer SkeletalMesh.
-	 */
-	void InitSkinWeightProfilesData(
-		FSkeletalMeshLODRenderData& LODResource,
-		bool bIsStreamableMesh
-	);
-
-
-	/**
 	 *Performs a copy of the data found on the index buffers on the mutable mesh to the buffers of the skeletal mesh
 	 * @param LODResource - LODRenderData to be updated.
-	 * @param InProfileName - Name of the profile to generate.
-	 * @param InMutableMeshVertexBuffers - The mutable buffers to be reading data from
-	 * @param InBoneIndexBuffer - The buffer containing the indices for the bones.
-	 * @return True if the operation could be performed successfully,	 false if not.
+	 * @param Owner - Outer mesh of the LODResource. 
+	 * @param LODIndex - LOD Index of the LODResource.
+	 * @param InMutableMesh - Mutable mesh to be used to initialize the SkinWeightProfilesBuffers.
+	 * @param InActiveProfiles - Profiles to initialize. Values are ProfileID and ProfileName.
 	 */
 	CUSTOMIZABLEOBJECT_API void CopyMutableSkinWeightProfilesBuffers(
 		FSkeletalMeshLODRenderData& LODResource,
-		const FName InProfileName,
-		const mu::FMeshBufferSet& InMutableMeshVertexBuffers,
-		const int32 InBoneIndexBuffer);
+		USkeletalMesh& Owner,
+		int32 LODIndex,
+		const mu::FMesh* InMutableMesh,
+		const TArray<TPair<uint32, FName>>& InActiveProfiles
+		);
 
 
 	/**
 	 *Performs a copy of the render data of a specific Skeletal Mesh LOD to another Skeletal Mesh
 	 * @param LODResource - LODRenderData to copy to.
 	 * @param SourceLODResource - LODRenderData to copy from.
-	 * @param SkeletalMesh - Owner of both LODResource and SourceLODResource. 
+	 * @param Owner - Outer mesh of the LODResource and SourceLODResource. 
+	 * @param LODIndex - LOD Index to copy to.
 	 * @param bAllowCPUAccess - Keeps this LODs data on the CPU so it can be used for things such as sampling in FX.
 	 */
 	CUSTOMIZABLEOBJECT_API void CopySkeletalMeshLODRenderData(
 		FSkeletalMeshLODRenderData& LODResource,
 		FSkeletalMeshLODRenderData& SourceLODResource,
-		const USkeletalMesh& SkeletalMesh,
+		USkeletalMesh& Owner,
+		int32 LODIndex,
 		const bool bAllowCPUAccess
 	);
 

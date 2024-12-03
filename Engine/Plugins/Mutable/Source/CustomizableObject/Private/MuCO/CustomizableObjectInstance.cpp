@@ -2349,7 +2349,7 @@ bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomiz
 
 		if (OperationData->bStreamMeshLODs)
 		{
-			SkeletalMesh = UCustomizableObjectSkeletalMesh::CreateSkeletalMesh(OperationData, *Public, *CustomizableObject, Component->FirstLOD, Component->LODCount);
+			SkeletalMesh = UCustomizableObjectSkeletalMesh::CreateSkeletalMesh(*Public);
 		}
 		else
 		{
@@ -2471,6 +2471,11 @@ bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomiz
 			{
 				CustomizableObject->GetPrivate()->MeshCache.Add(*MeshId, SkeletalMesh);
 			}
+		}
+
+		if (UCustomizableObjectSkeletalMesh* StreamableMesh = Cast<UCustomizableObjectSkeletalMesh>(SkeletalMesh))
+		{
+			StreamableMesh->InitMutableStreamingData(OperationData, *CustomizableObject, Component->FirstLOD, Component->LODCount);
 		}
 	}
 
@@ -5185,7 +5190,45 @@ bool UCustomizableInstancePrivate::BuildOrCopyRenderData(const TSharedRef<FUpdat
 			LOD.FirstBoneMap,
 			MeshSurfacesMetadata);
 
-		UnrealConversionUtils::InitSkinWeightProfilesData(LODResource, OperationData->bStreamMeshLODs);
+		// Set SkinWeightProfiles
+		LODResource.SkinWeightProfilesData.Init(&LODResource.SkinWeightVertexBuffer);
+		
+		// Active SkinWeightProfiles ID and Name
+		TArray<TPair<uint32, FName>> ActiveSkinWeightProfiles;
+		
+		const mu::FMeshBufferSet& MutableMeshVertexBuffers = LOD.Mesh->GetVertexBuffers();
+		const int32 NumBuffers = MutableMeshVertexBuffers.GetBufferCount();
+
+		for (int32 BufferIndex = 0; BufferIndex < NumBuffers; ++BufferIndex)
+		{
+			mu::EMeshBufferSemantic Semantic;
+			int32 SemanticIndex;
+			MutableMeshVertexBuffers.GetChannel(BufferIndex, 0, &Semantic, &SemanticIndex, nullptr, nullptr, nullptr);
+
+			if (Semantic != mu::EMeshBufferSemantic::AltSkinWeight)
+			{
+				continue;
+			}
+
+			const FMutableSkinWeightProfileInfo* ProfileInfo = ModelResources.SkinWeightProfilesInfo.FindByPredicate(
+				[&SemanticIndex](const FMutableSkinWeightProfileInfo& P) { return P.NameId == SemanticIndex; });
+
+			if (ensure(ProfileInfo))
+			{
+				const FSkinWeightProfileInfo* ExistingProfile = SkeletalMesh->GetSkinWeightProfiles().FindByPredicate(
+					[&ProfileInfo](const FSkinWeightProfileInfo& P) { return P.Name == ProfileInfo->Name; });
+
+				if (!ExistingProfile)
+				{
+					SkeletalMesh->AddSkinWeightProfile({ ProfileInfo->Name, ProfileInfo->DefaultProfile, ProfileInfo->DefaultProfileFromLODIndex });
+				}
+
+				ActiveSkinWeightProfiles.Add({ ProfileInfo->NameId, ProfileInfo->Name });
+
+				LODResource.SkinWeightProfilesData.AddOverrideData(ProfileInfo->Name);
+
+			}
+		}
 
 		if (LODResource.bStreamedDataInlined) // Non-streamable LOD
 		{
@@ -5203,57 +5246,12 @@ bool UCustomizableInstancePrivate::BuildOrCopyRenderData(const TSharedRef<FUpdat
 			}
 
 			// Copy SkinWeightProfiles
-			if (!ModelResources.SkinWeightProfilesInfo.IsEmpty())
-			{
-				const mu::FMeshBufferSet& MutableMeshVertexBuffers = LOD.Mesh->GetVertexBuffers();
-
-				bool bHasSkinWeightProfiles = false;
-			
-				const int32 NumBuffers = MutableMeshVertexBuffers.GetBufferCount();
-				for (int32 BufferIndex = 0; BufferIndex < NumBuffers; ++BufferIndex)
-				{
-					// Skin Weight Profiles have 3 channels
-					if (MutableMeshVertexBuffers.GetBufferChannelCount(BufferIndex) != 3)
-					{
-						continue;
-					}
-
-					mu::EMeshBufferSemantic Semantic;
-					int32 SemanticIndex;
-					MutableMeshVertexBuffers.GetChannel(BufferIndex, 0, &Semantic, &SemanticIndex, nullptr, nullptr, nullptr);
-
-					if (Semantic != mu::EMeshBufferSemantic::AltSkinWeight)
-					{
-						continue;
-					}
-
-					const FMutableSkinWeightProfileInfo* ProfileInfo = ModelResources.SkinWeightProfilesInfo.FindByPredicate(
-							[&SemanticIndex](const FMutableSkinWeightProfileInfo& P) { return P.NameId == SemanticIndex; });
-
-					if (ensure(ProfileInfo))
-					{
-						if (!bHasSkinWeightProfiles)
-						{
-							LODResource.SkinWeightProfilesData.Init(&LODResource.SkinWeightVertexBuffer);
-							bHasSkinWeightProfiles = true;
-						}
-						
-						const FSkinWeightProfileInfo* ExistingProfile = SkeletalMesh->GetSkinWeightProfiles().FindByPredicate(
-							[&ProfileInfo](const FSkinWeightProfileInfo& P) { return P.Name == ProfileInfo->Name; });
-
-						if (!ExistingProfile)
-						{
-							SkeletalMesh->AddSkinWeightProfile({ ProfileInfo->Name, ProfileInfo->DefaultProfile, ProfileInfo->DefaultProfileFromLODIndex });
-						}
-
-						UnrealConversionUtils::CopyMutableSkinWeightProfilesBuffers(
-							LODResource,
-							ProfileInfo->Name,
-							MutableMeshVertexBuffers,
-							BufferIndex);
-					}
-				}
-			}
+			UnrealConversionUtils::CopyMutableSkinWeightProfilesBuffers(
+				LODResource,
+				*SkeletalMesh,
+				LODIndex,
+				LOD.Mesh.Get(),
+				ActiveSkinWeightProfiles);
 		}
 		else // Streamable LOD. 
 		{
@@ -5265,8 +5263,6 @@ bool UCustomizableInstancePrivate::BuildOrCopyRenderData(const TSharedRef<FUpdat
 
 			// Init IndexBuffers for streaming
 			UnrealConversionUtils::InitIndexBuffersWithDummyData(LODResource, LOD.Mesh.Get());
-
-			// SkinWeightProfilesInfo Not supported yet
 		}
 
 		if (LODResource.StaticVertexBuffers.ColorVertexBuffer.GetNumVertices())
@@ -5305,6 +5301,7 @@ bool UCustomizableInstancePrivate::BuildOrCopyRenderData(const TSharedRef<FUpdat
 			LODResource,
 			SourceLODResource,
 			*SkeletalMesh,
+			LODIndex,
 			SkeletalMesh->GetLODInfo(LODIndex)->bAllowCPUAccess
 		);
 	}
