@@ -55,6 +55,9 @@
 #include "UnrealEngine.h"
 #include "ColorManagement/ColorSpace.h"
 
+#include "SceneTexturesConfig.h"
+#include "PSOPrecacheMaterial.h"
+
 #if WITH_EDITOR
 #include "Serialization/ArchiveSavePackageDataBuffer.h"
 #include "UObject/UObjectGlobals.h"
@@ -4723,7 +4726,7 @@ void VerifyGlobalShaders(EShaderPlatform Platform, bool bLoadedFromCacheFile, co
 	VerifyGlobalShaders(Platform, nullptr, bLoadedFromCacheFile, OutdatedShaderTypes, OutdatedShaderPipelineTypes);
 }
 
-void PrecacheComputePipelineStatesForGlobalShaders(EShaderPlatform Platform, const ITargetPlatform* TargetPlatform)
+void PrecacheComputePipelineStatesForGlobalShaders(ERHIFeatureLevel::Type FeatureLevel, const ITargetPlatform* TargetPlatform)
 {
 	static IConsoleVariable* PrecacheGlobalShadersCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.PSOPrecache.GlobalShaders"));
 	if (PrecacheGlobalShadersCVar == nullptr || PrecacheGlobalShadersCVar->GetInt() == 0)
@@ -4742,7 +4745,8 @@ void PrecacheComputePipelineStatesForGlobalShaders(EShaderPlatform Platform, con
 	LayoutParams.InitializeForPlatform(TargetPlatform);
 	EShaderPermutationFlags PermutationFlags = GetShaderPermutationFlags(LayoutParams);
 
-	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(Platform);
+	EShaderPlatform ShaderPlatform = GetFeatureLevelShaderPlatform(FeatureLevel);
+	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(ShaderPlatform);
 	
 	int32 PrecacheGlobalShaders = PrecacheGlobalShadersCVar->GetInt();
 
@@ -4759,8 +4763,8 @@ void PrecacheComputePipelineStatesForGlobalShaders(EShaderPlatform Platform, con
 		int32 ShaderPermutationPerGlobalShaderType = 0;
 		for (int32 PermutationId = 0; PermutationId < GlobalShaderType->GetPermutationCount(); PermutationId++)
 		{
-			if (GlobalShaderType->ShouldCompilePermutation(Platform, PermutationId, PermutationFlags) &&
-				GlobalShaderType->ShouldPrecachePermutation(Platform, PermutationId, PermutationFlags) == EShaderPermutationPrecacheRequest::Precached)
+			if (GlobalShaderType->ShouldCompilePermutation(ShaderPlatform, PermutationId, PermutationFlags) &&
+				GlobalShaderType->ShouldPrecachePermutation(ShaderPlatform, PermutationId, PermutationFlags) == EShaderPermutationPrecacheRequest::Precached)
 			{
 				TShaderRef<FShader> GlobalShader = GlobalShaderMap->GetShader(GlobalShaderType, PermutationId);
 				if (GlobalShader.IsValid())
@@ -4811,6 +4815,27 @@ void PrecacheComputePipelineStatesForGlobalShaders(EShaderPlatform Platform, con
 			}
 		}
 	}
+		
+	// Collect all global graphics PSOs
+	FSceneTexturesConfigInitSettings SceneTexturesConfigInitSettings;
+	SceneTexturesConfigInitSettings.FeatureLevel = FeatureLevel;
+
+	FSceneTexturesConfig SceneTexturesConfig;
+	SceneTexturesConfig.Init(SceneTexturesConfigInitSettings);
+	
+	FPSOPrecacheDataArray GlobalPSOInitializers;
+	GlobalPSOInitializers.Reserve(1024);
+	
+	for (int32 Index = 0; Index < FGlobalPSOCollectorManager::GetPSOCollectorCount(); ++Index)
+	{
+		GlobalPSOCollectorFunction CollectFunction = FGlobalPSOCollectorManager::GetCollectFunction(Index);
+		if (CollectFunction)
+		{
+			CollectFunction(SceneTexturesConfig, Index, GlobalPSOInitializers);
+		}
+	}
+
+	RequestPrecachePSOs(EPSOPrecacheType::Global, GlobalPSOInitializers);
 }
 
 #include "Misc/PreLoadFile.h"

@@ -52,6 +52,7 @@ extern ENGINE_API void LogPSOMissInfo(
 	const FMaterial* Material,
 	const FVertexFactoryType* VFType,
 	const FPrimitiveSceneProxy* PrimitiveSceneProxy,
+	EPSOPrecacheType PSOPrecacheType,
 	int32 PSOCollectorIndex,
 	uint64 ShadersOnlyPSOInitializerHash);
 
@@ -69,7 +70,8 @@ extern ENGINE_API void LogPSOMissInfo(
  */
 namespace PSOCollectorStats
 {
-	enum class EPSOPrecacheValidationMode : uint8 {
+	enum class EPSOPrecacheValidationMode : uint8 
+	{
 		Disabled = 0,
 		Lightweight = 1,
 		Full = 2
@@ -109,6 +111,12 @@ namespace PSOCollectorStats
 		const FMaterialRenderProxy* Material,
 		int32 PSOCollectorIndex);
 
+	/**
+	 * Check if the global graphics PSO is precached and if not output information on what state is missing
+	 */
+	extern ENGINE_API void CheckGlobalGraphicsPipelineStateInCache(
+		const FGraphicsPipelineStateInitializer& Initializer, int32 GlobalPSOCollectorIndex);
+
 	/*
 	 * Update the CSV stats	
 	 */
@@ -147,12 +155,19 @@ namespace PSOCollectorStats
 
 		ENGINE_API void Empty();
 
-		ENGINE_API void UpdateStats(int32 PSOCollectorIndex, const FVertexFactoryType* VFType);
-
+		ENGINE_API void UpdateStats(EPSOPrecacheType PrecacheType, int32 PSOCollectorIndex, const FVertexFactoryType* VFType);
+		
 	private:
-		bool ShouldRecordFullStats(int32 PSOCollectorIndex, const FVertexFactoryType* VFType) const
+		bool ShouldRecordFullStats(EPSOPrecacheType PrecacheType, int32 PSOCollectorIndex, const FVertexFactoryType* VFType) const
 		{
-			return IsFullPrecachingValidationEnabled() && ((PSOCollectorIndex != INDEX_NONE && PSOCollectorIndex < FPSOCollectorCreateManager::MaxPSOCollectorCount) || VFType != nullptr);
+			if (PrecacheType == EPSOPrecacheType::MeshPass)
+			{
+				return IsFullPrecachingValidationEnabled() && ((PSOCollectorIndex != INDEX_NONE && PSOCollectorIndex < FPSOCollectorCreateManager::MaxPSOCollectorCount) || VFType != nullptr);
+			}
+			else
+			{
+				return IsFullPrecachingValidationEnabled() && PSOCollectorIndex != INDEX_NONE && PSOCollectorIndex < FGlobalPSOCollectorManager::MaxPSOCollectorCount;
+			}
 		}
 
 		volatile int64 Count;
@@ -166,6 +181,8 @@ namespace PSOCollectorStats
 		uint32 PerMeshPassCount[FPSOCollectorCreateManager::MaxPSOCollectorCount];
 		uint32 UntrackedMeshPassCount;
 		VertexFactoryCountTableType PerVertexFactoryCount;
+		uint32 PerGlobalTypeCount[FGlobalPSOCollectorManager::MaxPSOCollectorCount];
+		uint32 UntrackedGlobalTypeCount;
 	};
 
 	/**
@@ -216,7 +233,7 @@ namespace PSOCollectorStats
 		const FPrecacheStats& GetStats() const { return Stats; }
 
 		template <typename TPrecacheState>
-		bool AddStateToCache(const TPrecacheState& PrecacheState, uint64 HashFn(const TPrecacheState&), const FMaterial* Material, int32 PSOCollectorIndex, const FVertexFactoryType* VertexFactoryType)
+		bool AddStateToCache(EPSOPrecacheType PrecacheType, const TPrecacheState& PrecacheState, uint64 HashFn(const TPrecacheState&), const FMaterial* Material, int32 PSOCollectorIndex, const FVertexFactoryType* VertexFactoryType)
 		{
 			if (!IsPrecachingValidationEnabled())
 			{
@@ -246,14 +263,14 @@ namespace PSOCollectorStats
 
 			if (bUpdateStats)
 			{
-				Stats.PrecacheData.UpdateStats(PSOCollectorIndex, VertexFactoryType);
+				Stats.PrecacheData.UpdateStats(PrecacheType, PSOCollectorIndex, VertexFactoryType);
 			}
 
 			return bUpdateStats;
 		}
 
 		template <typename TPrecacheState>
-		bool CheckStateInCache(const TPrecacheState& PrecacheState, uint64 HashFn(const TPrecacheState&), int32 PSOCollectorIndex, const FVertexFactoryType* VertexFactoryType, EPSOPrecacheResult& InOutPrecacheResult)
+		bool CheckStateInCache(EPSOPrecacheType PrecacheType, const TPrecacheState& PrecacheState, uint64 HashFn(const TPrecacheState&), int32 PSOCollectorIndex, const FVertexFactoryType* VertexFactoryType, EPSOPrecacheResult& InOutPrecacheResult)
 		{
 			if (!IsPrecachingValidationEnabled())
 			{
@@ -262,10 +279,10 @@ namespace PSOCollectorStats
 			}
 
 			uint64 PrecacheStateHash = HashFn(PrecacheState);
-			return CheckStateInCacheByHash(PrecacheStateHash, PSOCollectorIndex, VertexFactoryType, InOutPrecacheResult);
+			return CheckStateInCacheByHash(PrecacheType, PrecacheStateHash, PSOCollectorIndex, VertexFactoryType, InOutPrecacheResult);
 		}
 
-		bool CheckStateInCacheByHash(const uint64 PrecacheStateHash, int32 PSOCollectorIndex, const FVertexFactoryType* VertexFactoryType, EPSOPrecacheResult& InOutPrecacheResult)
+		bool CheckStateInCacheByHash(EPSOPrecacheType PrecacheType, const uint64 PrecacheStateHash, int32 PSOCollectorIndex, const FVertexFactoryType* VertexFactoryType, EPSOPrecacheResult& InOutPrecacheResult)
 		{
 			if (!IsPrecachingValidationEnabled())
 			{
@@ -273,8 +290,8 @@ namespace PSOCollectorStats
 				return false;
 			}
 
-			bool bTracked = IsStateTracked(PSOCollectorIndex, VertexFactoryType);
-			return UpdatePrecacheStats(PrecacheStateHash, PSOCollectorIndex, VertexFactoryType, bTracked, InOutPrecacheResult);
+			bool bTracked = IsStateTracked(PrecacheType, PSOCollectorIndex, VertexFactoryType);
+			return UpdatePrecacheStats(PrecacheType, PrecacheStateHash, PSOCollectorIndex, VertexFactoryType, bTracked, InOutPrecacheResult);
 		}
 
 		ENGINE_API bool IsPrecached(uint64 PrecacheStateHash);
@@ -282,11 +299,11 @@ namespace PSOCollectorStats
 		bool GetPrecacheData(uint64 PrecacheStateHash, FString& OutMaterialName, int32& OutPSOCollectorIndex, const FVertexFactoryType*& OutVertexFactoryType);
 #endif
 
-		static ENGINE_API bool IsStateTracked(int32 PSOCollectorIndex, const FVertexFactoryType* VertexFactoryType);
+		static ENGINE_API bool IsStateTracked(EPSOPrecacheType PrecacheType, int32 PSOCollectorIndex, const FVertexFactoryType* VertexFactoryType);
 
 	private:
 
-		ENGINE_API bool UpdatePrecacheStats(uint64 PrecacheHash, int32 PSOCollectorIndex, const FVertexFactoryType* VertexFactoryType, bool bTracked, EPSOPrecacheResult& InOutPrecacheResult);
+		ENGINE_API bool UpdatePrecacheStats(EPSOPrecacheType PrecacheType, uint64 PrecacheHash, int32 PSOCollectorIndex, const FVertexFactoryType* VertexFactoryType, bool bTracked, EPSOPrecacheResult& InOutPrecacheResult);
 
 		FPrecacheStats Stats;
 

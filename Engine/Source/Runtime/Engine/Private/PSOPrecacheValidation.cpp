@@ -165,12 +165,14 @@ void PSOCollectorStats::FPrecacheUsageData::Empty()
 		FScopeLock Lock(&StatsLock);
 
 		FMemory::Memzero(PerMeshPassCount, FPSOCollectorCreateManager::MaxPSOCollectorCount * sizeof(uint32));
-		UntrackedMeshPassCount = 0;
+		UntrackedMeshPassCount = 0;		
 		PerVertexFactoryCount.Empty();
+		FMemory::Memzero(PerGlobalTypeCount, FGlobalPSOCollectorManager::MaxPSOCollectorCount * sizeof(uint32));
+		UntrackedGlobalTypeCount = 0;
 	}
 }
 
-void PSOCollectorStats::FPrecacheUsageData::UpdateStats(int32 PSOCollectorIndex, const FVertexFactoryType* VFType)
+void PSOCollectorStats::FPrecacheUsageData::UpdateStats(EPSOPrecacheType PrecacheType, int32 PSOCollectorIndex, const FVertexFactoryType* VFType)
 {
 	if (!StatFName.IsNone())
 	{
@@ -179,28 +181,42 @@ void PSOCollectorStats::FPrecacheUsageData::UpdateStats(int32 PSOCollectorIndex,
 
 	FPlatformAtomics::InterlockedIncrement(&Count);
 
-	if (ShouldRecordFullStats(PSOCollectorIndex, VFType))
+	if (ShouldRecordFullStats(PrecacheType, PSOCollectorIndex, VFType))
 	{
 		FScopeLock Lock(&StatsLock);
 
-		if (PSOCollectorIndex != INDEX_NONE && PSOCollectorIndex < FPSOCollectorCreateManager::MaxPSOCollectorCount)
+		if (PrecacheType == EPSOPrecacheType::MeshPass)
 		{
-			PerMeshPassCount[PSOCollectorIndex]++;
+			if (PSOCollectorIndex != INDEX_NONE && PSOCollectorIndex < FPSOCollectorCreateManager::MaxPSOCollectorCount)
+			{
+				PerMeshPassCount[PSOCollectorIndex]++;
+			}
+			else
+			{
+				UntrackedMeshPassCount++;
+			}
+
+			if (VFType != nullptr)
+			{
+				uint32* Value = PerVertexFactoryCount.FindOrAdd(VFType, 0);
+				(*Value)++;
+			}
 		}
 		else
 		{
-			UntrackedMeshPassCount++;
-		}
-
-		if (VFType != nullptr)
-		{
-			uint32* Value = PerVertexFactoryCount.FindOrAdd(VFType, 0);
-			(*Value)++;
+			if (PSOCollectorIndex != INDEX_NONE && PSOCollectorIndex < FGlobalPSOCollectorManager::MaxPSOCollectorCount)
+			{
+				PerGlobalTypeCount[PSOCollectorIndex]++;
+			}
+			else
+			{
+				UntrackedGlobalTypeCount++;
+			}
 		}
 	}
 }
 
-bool PSOCollectorStats::FPrecacheStatsCollector::IsStateTracked(int32 PSOCollectorIndex, const FVertexFactoryType* VertexFactoryType) 
+bool PSOCollectorStats::FPrecacheStatsCollector::IsStateTracked(EPSOPrecacheType PrecacheType, int32 PSOCollectorIndex, const FVertexFactoryType* VertexFactoryType) 
 {
 #if UE_BUILD_SHIPPING || UE_BUILD_TEST
 	// mark everything tracked in shipping and test because collected index and VF type might be missing from MDCs at draw time so can't be validated
@@ -208,17 +224,24 @@ bool PSOCollectorStats::FPrecacheStatsCollector::IsStateTracked(int32 PSOCollect
 	return true;
 #else
 	bool bTracked = PSOCollectorIndex != INDEX_NONE;
-	if (PSOCollectorIndex != INDEX_NONE && PSOCollectorIndex < FPSOCollectorCreateManager::MaxPSOCollectorCount) 
+	if (PrecacheType == EPSOPrecacheType::MeshPass)
 	{
-		const EShadingPath ShadingPath = GetFeatureLevelShadingPath(GMaxRHIFeatureLevel);
-		bool bCollectPSOs = FPSOCollectorCreateManager::GetCreateFunction(ShadingPath, PSOCollectorIndex) != nullptr;
-		bTracked = bCollectPSOs && (VertexFactoryType == nullptr || VertexFactoryType->SupportsPSOPrecaching());
+		if (PSOCollectorIndex != INDEX_NONE && PSOCollectorIndex < FPSOCollectorCreateManager::MaxPSOCollectorCount)
+		{
+			const EShadingPath ShadingPath = GetFeatureLevelShadingPath(GMaxRHIFeatureLevel);
+			bool bCollectPSOs = FPSOCollectorCreateManager::GetCreateFunction(ShadingPath, PSOCollectorIndex) != nullptr;
+			bTracked = bCollectPSOs && (VertexFactoryType == nullptr || VertexFactoryType->SupportsPSOPrecaching());
+		}
+	}
+	else
+	{
+		bTracked = bTracked && PSOCollectorIndex < FGlobalPSOCollectorManager::MaxPSOCollectorCount;
 	}
 	return bTracked;
 #endif
 }
 
-bool PSOCollectorStats::FPrecacheStatsCollector::UpdatePrecacheStats(uint64 PrecacheHash, int32 PSOCollectorIndex, const FVertexFactoryType* VertexFactoryType, bool bTracked, EPSOPrecacheResult& InOutPrecacheResult)
+bool PSOCollectorStats::FPrecacheStatsCollector::UpdatePrecacheStats(EPSOPrecacheType PrecacheType, uint64 PrecacheHash, int32 PSOCollectorIndex, const FVertexFactoryType* VertexFactoryType, bool bTracked, EPSOPrecacheResult& InOutPrecacheResult)
 {
 	EPSOPrecacheResult OutResult = EPSOPrecacheResult::Unknown;
 
@@ -239,26 +262,26 @@ bool PSOCollectorStats::FPrecacheStatsCollector::UpdatePrecacheStats(uint64 Prec
 
 	if (bUpdateStats)
 	{
-		Stats.UsageData.UpdateStats(PSOCollectorIndex, VertexFactoryType);
+		Stats.UsageData.UpdateStats(PrecacheType, PSOCollectorIndex, VertexFactoryType);
 
 		if (!bTracked)
 		{
-			Stats.UntrackedData.UpdateStats(PSOCollectorIndex, VertexFactoryType);
+			Stats.UntrackedData.UpdateStats(PrecacheType, PSOCollectorIndex, VertexFactoryType);
 			OutResult = EPSOPrecacheResult::Untracked;
 		}
 		else if (!bWasPrecached)
 		{
-			Stats.MissData.UpdateStats(PSOCollectorIndex, VertexFactoryType);
+			Stats.MissData.UpdateStats(PrecacheType, PSOCollectorIndex, VertexFactoryType);
 			OutResult = EPSOPrecacheResult::Missed;
 		}
 		else if (InOutPrecacheResult == EPSOPrecacheResult::Active)
 		{
-			Stats.TooLateData.UpdateStats(PSOCollectorIndex, VertexFactoryType);
+			Stats.TooLateData.UpdateStats(PrecacheType, PSOCollectorIndex, VertexFactoryType);
 			OutResult = EPSOPrecacheResult::TooLate;
 		}
 		else
 		{
-			Stats.HitData.UpdateStats(PSOCollectorIndex, VertexFactoryType);
+			Stats.HitData.UpdateStats(PrecacheType, PSOCollectorIndex, VertexFactoryType);
 			OutResult = EPSOPrecacheResult::Complete;
 		}
 	}
@@ -357,7 +380,7 @@ void PSOCollectorStats::CheckFullPipelineStateInCache(
 		PrecacheStateHash = PSOCollectorStats::GetPSOPrecacheHash(Initializer);
 	}
 	
-	bool bStatUpdated = PSOCollectorStats::GetFullPSOPrecacheStatsCollector().CheckStateInCacheByHash(PrecacheStateHash, PSOCollectorIndex, VFType, PSOPrecacheResult);
+	bool bStatUpdated = PSOCollectorStats::GetFullPSOPrecacheStatsCollector().CheckStateInCacheByHash(EPSOPrecacheType::MeshPass, PrecacheStateHash, PSOCollectorIndex, VFType, PSOPrecacheResult);
 	if (IsFullPrecachingValidationEnabled() && bStatUpdated && (PSOPrecacheResult == EPSOPrecacheResult::Missed || PSOPrecacheResult == EPSOPrecacheResult::TooLate))
 	{
 		// only report here if it's not missing with minimal PSO initializer
@@ -365,7 +388,7 @@ void PSOCollectorStats::CheckFullPipelineStateInCache(
 		if (bMinimalPSOPrecached)
 		{
 			const FMaterial* Material = MaterialRenderProxy ? MaterialRenderProxy->GetMaterialNoFallback(GMaxRHIFeatureLevel) : nullptr;
-			LogPSOMissInfo(Initializer, EPSOPrecacheMissType::FullPSO, PSOPrecacheResult, Material, VFType, PrimitiveSceneProxy, PSOCollectorIndex, 0);
+			LogPSOMissInfo(Initializer, EPSOPrecacheMissType::FullPSO, PSOPrecacheResult, Material, VFType, PrimitiveSceneProxy, EPSOPrecacheType::MeshPass, PSOCollectorIndex, 0);
 		}
 	}
 
@@ -381,7 +404,7 @@ void PSOCollectorStats::CheckComputePipelineStateInCache(
 	const FMaterialRenderProxy* MaterialRenderProxy,
 	int32 PSOCollectorIndex)
 {
-	bool bStatsUpdated = PSOCollectorStats::GetFullPSOPrecacheStatsCollector().CheckStateInCache(ComputeShader, PSOCollectorStats::GetPSOPrecacheHash, PSOCollectorIndex, nullptr, PSOPrecacheResult);
+	bool bStatsUpdated = PSOCollectorStats::GetFullPSOPrecacheStatsCollector().CheckStateInCache(EPSOPrecacheType::MeshPass, ComputeShader, PSOCollectorStats::GetPSOPrecacheHash, PSOCollectorIndex, nullptr, PSOPrecacheResult);
 	if (IsFullPrecachingValidationEnabled() && bStatsUpdated && PSOPrecacheResult == EPSOPrecacheResult::Missed)
 	{
 		const FMaterial* Material = MaterialRenderProxy ? MaterialRenderProxy->GetMaterialNoFallback(GMaxRHIFeatureLevel) : nullptr;
@@ -389,6 +412,29 @@ void PSOCollectorStats::CheckComputePipelineStateInCache(
 	}
 
 	if (bStatsUpdated)
+	{
+		UpdateCSVStats(PSOPrecacheResult);
+	}
+}
+
+void PSOCollectorStats::CheckGlobalGraphicsPipelineStateInCache(
+	const FGraphicsPipelineStateInitializer& Initializer, int32 GlobalPSOCollectorIndex)
+{
+	// Assume no state hash has been computed yet for global graphics PSOs
+	check(Initializer.StatePrecachePSOHash == 0);
+	
+	FGraphicsPipelineStateInitializer LocalInitializer = Initializer;
+	LocalInitializer.StatePrecachePSOHash = RHIComputeStatePrecachePSOHash(LocalInitializer);
+	EPSOPrecacheResult PSOPrecacheResult = PipelineStateCache::CheckPipelineStateInCache(LocalInitializer);
+	uint64 PrecacheStateHash = PSOCollectorStats::GetPSOPrecacheHash(LocalInitializer);
+	
+	bool bStatUpdated = PSOCollectorStats::GetFullPSOPrecacheStatsCollector().CheckStateInCacheByHash(EPSOPrecacheType::Global, PrecacheStateHash, GlobalPSOCollectorIndex, nullptr, PSOPrecacheResult);
+	if (IsFullPrecachingValidationEnabled() && bStatUpdated && (PSOPrecacheResult == EPSOPrecacheResult::Missed || PSOPrecacheResult == EPSOPrecacheResult::TooLate))
+	{
+		LogPSOMissInfo(Initializer, EPSOPrecacheMissType::FullPSO, PSOPrecacheResult, nullptr, nullptr, nullptr, EPSOPrecacheType::Global, GlobalPSOCollectorIndex, 0);
+	}
+
+	if (bStatUpdated)
 	{
 		UpdateCSVStats(PSOPrecacheResult);
 	}
@@ -448,6 +494,7 @@ static void LogGeneralPSOMissInfo(
 	const FMaterial* Material,
 	const FVertexFactoryType* VFType,
 	const FPrimitiveSceneProxy* PrimitiveSceneProxy,
+	EPSOPrecacheType PSOPrecacheType, 
 	int32 PSOCollectorIndex,
 	EPSOPrecacheMissType MissType,
 	EPSOPrecacheResult PrecacheResult,
@@ -461,7 +508,14 @@ static void LogGeneralPSOMissInfo(
 #if MESH_DRAW_COMMAND_STATS
 	StringBuilder.Appendf(TEXT("\n\tMDCStatsCategory:\t\t%s"), PrimitiveSceneProxy ? *PrimitiveSceneProxy->GetMeshDrawCommandStatsCategory().ToString() : TEXT("Unknown"));
 #endif // MESH_DRAW_COMMAND_STATS
-	StringBuilder.Appendf(TEXT("\n\tPassName:\t\t\t\t%s"), FPSOCollectorCreateManager::GetName(GetFeatureLevelShadingPath(GMaxRHIFeatureLevel), PSOCollectorIndex));
+	if (PSOPrecacheType == EPSOPrecacheType::MeshPass)
+	{
+		StringBuilder.Appendf(TEXT("\n\tMeshPassName:\t\t\t%s"), FPSOCollectorCreateManager::GetName(GetFeatureLevelShadingPath(GMaxRHIFeatureLevel), PSOCollectorIndex));
+	}
+	else
+	{
+		StringBuilder.Appendf(TEXT("\n\tGlobalTypeName:\t\t\t%s"), FGlobalPSOCollectorManager::GetName(PSOCollectorIndex));
+	}
 	StringBuilder.Appendf(TEXT("\n\tShader Hashes:"));
 	const auto LogShaderInfo = [&](const TCHAR* ShaderTypeName, FRHIShader* RHIShader)
 		{
@@ -907,11 +961,12 @@ void LogPSOMissInfo(
 	const FMaterial* Material,
 	const FVertexFactoryType* VFType,
 	const FPrimitiveSceneProxy* PrimitiveSceneProxy,
+	EPSOPrecacheType PSOPrecacheType, 
 	int32 PSOCollectorIndex,
 	uint64 ShadersOnlyPSOInitializerHash)
 {
 	PSOMissStringBuilder StringBuilder;
-	LogGeneralPSOMissInfo(GraphicsPSOInitializer, Material, VFType, PrimitiveSceneProxy, PSOCollectorIndex, MissType, Result, StringBuilder);
+	LogGeneralPSOMissInfo(GraphicsPSOInitializer, Material, VFType, PrimitiveSceneProxy, PSOPrecacheType, PSOCollectorIndex, MissType, Result, StringBuilder);
 
 #if PSO_PRECACHING_TRACKING
 	if (Result == EPSOPrecacheResult::Untracked)
@@ -922,7 +977,7 @@ void LogPSOMissInfo(
 		{
 			StringBuilder << TEXT("\n\t\t- VertexFactory doesn't support PSO precaching.");
 		}
-		if (!PSOCollectorStats::FPrecacheStatsCollector::IsStateTracked(PSOCollectorIndex, nullptr))
+		if (!PSOCollectorStats::FPrecacheStatsCollector::IsStateTracked(PSOPrecacheType, PSOCollectorIndex, nullptr))
 		{
 			StringBuilder << TEXT("\n\t\t- MeshPassProcessor doesn't support PSO precaching.");
 		}
