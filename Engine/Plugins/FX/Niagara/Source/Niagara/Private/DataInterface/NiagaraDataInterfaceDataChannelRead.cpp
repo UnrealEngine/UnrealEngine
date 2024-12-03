@@ -482,7 +482,7 @@ bool FNDIDataChannelReadInstanceData::Tick(UNiagaraDataInterfaceDataChannelRead*
 		if (DataChannelPtr)
 		{
 			bool bNDCDataIsValid = DataChannelData && DataChannelData->IsLayoutValid(DataChannelPtr);
-			if(bNDCDataIsValid == false || Interface->bUpdateSourceDataEveryTick)
+			if(!bIsInit && (bNDCDataIsValid == false || Interface->bUpdateSourceDataEveryTick))
 			{
 				//TODO: Automatically modify tick group if we have DIs that require current frame info?
 				FNiagaraDataChannelSearchParameters SearchParams(Instance->GetAttachComponent());
