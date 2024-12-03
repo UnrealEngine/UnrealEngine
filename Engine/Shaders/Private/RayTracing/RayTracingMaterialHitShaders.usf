@@ -18,6 +18,14 @@
 #define SUBSTRATE_USES_FORCED_COMPLEXITY 0
 #endif
 
+// Force simplified RT shader to not use complex special path
+#if SUBSTRATE_USE_FULLYSIMPLIFIED_MATERIAL
+#ifdef SUBSTRATE_COMPLEXSPECIALPATH
+#undef SUBSTRATE_COMPLEXSPECIALPATH
+#endif
+#define SUBSTRATE_COMPLEXSPECIALPATH 0
+#endif
+
 #include "/Engine/Private/Common.ush"
 #include "RayTracingCommon.ush"
 #include "RayTracingHitGroupCommon.ush"

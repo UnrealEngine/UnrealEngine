@@ -27,6 +27,10 @@
 #include "/Engine/Private/Substrate/SubstrateSubsurface.ush"
 #include "../SpecularProfileCommon.ush"
 
+#if SUBSTRATE_USE_FULLYSIMPLIFIED_MATERIAL
+#define SUBSTRATE_CLAMPED_CLOSURE_COUNT 1
+#endif
+
 // DXC has issue with unrolling certain part of the code. To address temporarly the warning-as-error issues, 
 // we redefine the unroll function and fall back to loop on DXC
 // To remove this, one must test PC + DX12 + RayTracing and make sure raytracing shaders compile.
@@ -37,6 +41,12 @@
 #else
 #define SUBSTRATE_UNROLL UNROLL
 #define SUBSTRATE_UNROLL_N(X) UNROLL_N(X)
+#endif
+
+#if SUBSTRATE_CLAMPED_CLOSURE_COUNT == 1
+	#define Substrate_for_unroll(X,Y,Z) X; if(Y)
+#else
+	#define Substrate_for_unroll(X,Y,Z) SUBSTRATE_UNROLL_N(SUBSTRATE_CLAMPED_CLOSURE_COUNT) for(X;Y;Z)
 #endif
 
 #define SUBSTRATE_COMPILER_SUPPORTS_STRUCT_FORWARD_DECLARATION (!COMPILER_FXC)
@@ -109,6 +119,10 @@
 #endif
 
 #define SUBSTRATE_COMPLEXPATH (!SUBSTRATE_FASTPATH && !SUBSTRATE_SINGLEPATH)
+
+#ifndef SUBSTRATE_COMPLEXSPECIALPATH
+#define SUBSTRATE_COMPLEXSPECIALPATH 0
+#endif
 
 // SUBSTRATE_COMPLEXSPECIALPATH is defined by the material or lighting shaders as they see fit.
 // However, this should only be done for SUBSTRATE_COMPLEXPATH path.
@@ -504,12 +518,17 @@ struct FSubstrateBSDF
 
 ///////////////////////////////////////////////////////////////////////////////
 // Slab BSDF members
-#define SLAB_COMPLEX_PATH_MASK (TO_OFFSET_BITMASK(BSDF_BIT_COUNT_ANISOTROPY, BSDF_BIT_OFFSET_ANISOTROPY)| \
-								TO_OFFSET_BITMASK(BSDF_BIT_COUNT_SSSTYPE,    BSDF_BIT_OFFSET_SSSTYPE)	| \
+
+#define SLAB_SINGLE_PATH_MASK  (TO_OFFSET_BITMASK(BSDF_BIT_COUNT_SSSTYPE,    BSDF_BIT_OFFSET_SSSTYPE)	| \
 								TO_OFFSET_BITMASK(BSDF_BIT_COUNT_HAZINESS,   BSDF_BIT_OFFSET_HAZINESS)	| \
 								TO_OFFSET_BITMASK(BSDF_BIT_COUNT_F90,        BSDF_BIT_OFFSET_F90)		| \
 								TO_OFFSET_BITMASK(BSDF_BIT_COUNT_HASFUZZ,    BSDF_BIT_OFFSET_HASFUZZ)	| \
 								TO_OFFSET_BITMASK(BSDF_BIT_COUNT_ISTHIN,     BSDF_BIT_OFFSET_ISTHIN))
+
+#define SLAB_COMPLEX_PATH_MASK (TO_OFFSET_BITMASK(BSDF_BIT_COUNT_ANISOTROPY,       BSDF_BIT_OFFSET_ANISOTROPY) | \
+								(SUBSTRATE_SPECPROFILE_ENABLED ? TO_OFFSET_BITMASK(BSDF_BIT_COUNT_HASSPECPROFILE,   BSDF_BIT_OFFSET_HASSPECPROFILE) : 0u))
+
+#define SLAB_COMPLEX_SPECIAL_PATH_MASK ((SUBSTRATE_GLINTS_ENABLED ? TO_OFFSET_BITMASK(BSDF_BIT_COUNT_HASGLINT, BSDF_BIT_OFFSET_HASGLINT) : 0u))
 
 #define SLAB_DIFFUSEALBEDO(X)			X.VGPRs[0].xyz
 #define SLAB_ROUGHNESS(X)				X.VGPRs[0].w
@@ -610,7 +629,11 @@ uint   SubstratePackNormal24(in float3 Normal);
 float3 SubstrateUnpackNormal24(uint PackedNormal);
 uint   SubstratePackNormal22(in float3 Normal);
 float3 SubstrateUnpackNormal22(uint PackedNormal);
-bool   IsSubstrateSlabFastPathCompatible(in FSubstrateBSDF BSDF);
+
+bool   IsSubstrateSlabCompatible_SimplePath(in FSubstrateBSDF BSDF);
+bool   IsSubstrateSlabCompatible_SinglePath(in FSubstrateBSDF BSDF);
+bool   IsSubstrateSlabCompatible_ComplexPath(in FSubstrateBSDF BSDF);
+bool   IsSubstrateSlabCompatible_ComplexSpecialPath(in FSubstrateBSDF BSDF);
 
 ///////////////////////////////////////////////////////////////////////////////
 // Haziness
@@ -1138,8 +1161,7 @@ void SubstratePackOutSubstrateTree(
 	OutCoordY = 1;
 
 	SubstrateTree.BSDFCount = min(SubstrateTree.BSDFCount, SUBSTRATE_CLAMPED_CLOSURE_COUNT);
-	SUBSTRATE_UNROLL_N(SUBSTRATE_CLAMPED_CLOSURE_COUNT)
-	for(int i=0; i< SubstrateTree.BSDFCount; ++i)
+	Substrate_for_unroll(int i=0, i< SubstrateTree.BSDFCount, ++i)
 	{
 		WRITE_UINT(SubstrateTree.BSDFs[i].State);
 		WRITE_INT(SubstrateTree.BSDFs[i].OperatorIndex);
@@ -1400,8 +1422,8 @@ FSubstrateData InternalGetSubstrateSlabBSDF(
 		ThicknessCm = SUBSTRATE_SIMPLEVOLUME_THICKNESS_CM;
 	}
 
-	const bool bHasGlint = GlintValue < 1.0f;
-	const uint bHasHaziness = (((Haziness.Roughness != Roughness || bHasGlint)  && Haziness.Weight > 0.0f) || Haziness.bSimpleClearCoat) ? 1 : 0;
+	const bool bHasGlint = SUBSTRATE_COMPLEXSPECIALPATH && GlintValue < 1.0f;
+	const uint bHasHaziness = (((Haziness.Roughness != Roughness || bHasGlint) && Haziness.Weight > 0.0f) || Haziness.bSimpleClearCoat) ? 1 : 0;
 	const uint bHasAnisotropy = Anisotropy != 0 ? 1 : 0;
 	const uint bHasFuzz = FuzzAmount > 0.0f ? 1 : 0;
 	if (!SUBSTRATE_FASTPATH && bHasAnisotropy)
@@ -3896,9 +3918,25 @@ FSubstratePixelHeader UnpackSubstrateHeaderIn(FSubstrateMaterialContainer Substr
 	return Out;
 }
 
-bool IsSubstrateSlabFastPathCompatible(in FSubstrateBSDF BSDF)
+bool IsSubstrateSlabCompatible_SimplePath(in FSubstrateBSDF BSDF)
 {
-	return (BSDF.State & SLAB_COMPLEX_PATH_MASK) == 0;
+	//return (BSDF.State & SLAB_NOT_SINGLE_PATH_MASK) == 0;
+	return (BSDF.State & (SLAB_SINGLE_PATH_MASK | SLAB_COMPLEX_PATH_MASK | SLAB_COMPLEX_SPECIAL_PATH_MASK)) == 0;
+}
+
+bool IsSubstrateSlabCompatible_SinglePath(in FSubstrateBSDF BSDF)
+{
+	return (BSDF.State & (SLAB_COMPLEX_PATH_MASK | SLAB_COMPLEX_SPECIAL_PATH_MASK)) == 0;
+}
+
+bool IsSubstrateSlabCompatible_ComplexPath(in FSubstrateBSDF BSDF)
+{
+	return (BSDF.State & (SLAB_COMPLEX_SPECIAL_PATH_MASK)) == 0;
+}
+
+bool IsSubstrateSlabCompatible_ComplexSpecialPath(in FSubstrateBSDF BSDF)
+{
+	return true;
 }
 
 void FSubstrateBSDF::UnpackFastPathSlabBSDF(uint2 PackedData01)

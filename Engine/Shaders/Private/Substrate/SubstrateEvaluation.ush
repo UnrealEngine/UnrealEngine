@@ -60,6 +60,10 @@
 #define SUBSTRATE_DIFFUSE_COLOR_BOOST 0
 #endif
 
+#ifndef SUBSTRATE_FORCE_SINGLE_CLOSURE
+#define SUBSTRATE_FORCE_SINGLE_CLOSURE 0
+#endif
+
 ///////////////////////////////////////////////////////////////////////////////
 // Substrate Macros for reducing permutation boiler plate
 // 
@@ -70,7 +74,7 @@
 //		FSubstrateBSDF BSDF = UnpackSubstrateBSDF(MaterialBuffer, SubstrateAddressing, SubstratePixelHeader);
 //		...
 // }
-#if SUBSTRATE_FASTPATH == 0 && SUBSTRATE_SINGLEPATH == 0
+#if (SUBSTRATE_FASTPATH == 0 && SUBSTRATE_SINGLEPATH == 0 && SUBSTRATE_FORCE_SINGLE_CLOSURE == 0)
 	#if COMPILER_FXC
 		#define Substrate_for(X,Y,Z) [loop] for(X;Y;Z)
 	#else
