@@ -22,6 +22,7 @@ public class HarmonixDspEditor : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
 				"ContentBrowser",
+				"CurveEditor",
 				"Engine",
 				"EditorWidgets",
 				"EditorScriptingUtilities",

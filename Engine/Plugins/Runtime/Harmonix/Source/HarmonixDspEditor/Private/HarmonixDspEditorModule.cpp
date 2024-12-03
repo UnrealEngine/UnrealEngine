@@ -9,6 +9,7 @@
 
 #include "PropertyEditorModule.h"
 #include "AssetDefinitions/AssetDefinition_FusionPatch.h"
+#include "Customization/AdsrSettingsDetailCustomization.h"
 #include "Customization/TypedParameterCustomization.h"
 #include "Customization/PitchShifterNameCustomization.h"
 #include "Customization/PitchShifterConfigCustomization.h"
@@ -18,7 +19,6 @@
 #include "Customization/FusionPatchSettingsDetailCustomization.h"
 #include "HarmonixDsp/FusionSampler/FusionPatch.h"
 #include "ToolMenus.h"
-#include "Customization/FusionPatchImportOptionsCustomization.h"
 
 #define LOCTEXT_NAMESPACE "HarmonixDspEditor"
 
@@ -28,6 +28,7 @@ void FHarmonixDspEditorModule::StartupModule()
 {
 	// Register property customizations
 	FPropertyEditorModule& PropertyEditorModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
+	PropertyEditorModule.RegisterCustomPropertyTypeLayout("AdsrSettings", FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FAdsrSettingsDetailsCustomization::MakeInstance));
 	PropertyEditorModule.RegisterCustomPropertyTypeLayout("TypedParameter", FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FTypedParameterCustomization::MakeInstance));
 	PropertyEditorModule.RegisterCustomPropertyTypeLayout("PitchShifterName", FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FPitchShifterNameCustomization::MakeInstance));
 	PropertyEditorModule.RegisterCustomPropertyTypeLayout("PannerDetails", FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FPannerDetailsCustomization::MakeInstance));
@@ -48,6 +49,7 @@ void FHarmonixDspEditorModule::ShutdownModule()
 	PropertyEditorModule.UnregisterCustomPropertyTypeLayout("PannerDetails");
 	PropertyEditorModule.UnregisterCustomPropertyTypeLayout("PitchShifterName");
 	PropertyEditorModule.UnregisterCustomPropertyTypeLayout("TypedParameter");
+	PropertyEditorModule.UnregisterCustomPropertyTypeLayout("AdsrSettings");
 }
 
 void FHarmonixDspEditorModule::RegisterMenus()
