@@ -181,7 +181,7 @@ FDelayedAutoRegisterHelper SAssetView::AssetViewOptionsMenuRegistration(
 						// Filter Bar Section
 						if (TSharedPtr<SFilterList> FilterBarPinned = AssetView->FilterBar.Pin())
 						{
-							FToolMenuSection& Section = InMenu->FindOrAddSection("FilterBar", LOCTEXT("FilterBarHeading", "Filter Display"));
+							FToolMenuSection& Section = InMenu->FindOrAddSection("FilterBar", LOCTEXT("FilterBarHeading", "Filter Display"), FToolMenuInsert("AssetViewType", EToolMenuInsertType::After));;
 
 							Section.AddMenuEntry(
 								"VerticalLayout",
@@ -299,7 +299,8 @@ FDelayedAutoRegisterHelper SAssetView::AssetViewOptionsMenuRegistration(
 					{
 						FToolMenuSection& Section = InMenu->FindOrAddSection(
 							IsNewStyleEnabled() ? "Show" : "View",
-							IsNewStyleEnabled() ? LOCTEXT("ShowHeading", "Show") : LOCTEXT("ViewHeading", "View"));
+							IsNewStyleEnabled() ? LOCTEXT("ShowHeading", "Show") : LOCTEXT("ViewHeading", "View"),
+							FToolMenuInsert("AssetThumbnails", EToolMenuInsertType::After));
 
 						const FText ShowFoldersLabel = IsNewStyleEnabled() ? LOCTEXT("ShowFoldersOption_NewStyle", "Folders") :LOCTEXT("ShowFoldersOption", "Show Folders");
 						SetEntryOrder(
@@ -390,7 +391,10 @@ FDelayedAutoRegisterHelper SAssetView::AssetViewOptionsMenuRegistration(
 
 					// Content Section
 					{
-						FToolMenuSection& Section = InMenu->FindOrAddSection("Content", IsNewStyleEnabled() ? FText::GetEmpty() : LOCTEXT("ContentHeading", "Content"));
+						FToolMenuSection& Section = InMenu->FindOrAddSection(
+							"Content",
+							IsNewStyleEnabled() ? FText::GetEmpty() : LOCTEXT("ContentHeading", "Content"),
+							FToolMenuInsert(IsNewStyleEnabled() ? "Show" : "View", EToolMenuInsertType::After));
 
 						if (IsNewStyleEnabled())
 						{
@@ -398,7 +402,7 @@ FDelayedAutoRegisterHelper SAssetView::AssetViewOptionsMenuRegistration(
 						}
 
 						const FText ShowAllFolderLabel = IsNewStyleEnabled() ?  LOCTEXT("ShowAllFolderOption_NewStyle", "All Folder") : LOCTEXT("ShowAllFolderOption", "Show All Folder");
-						FToolMenuSection& ShowAllFolderSection = IsNewStyleEnabled() ? Section : InMenu->FindOrAddSection("View");
+						FToolMenuSection& ShowAllFolderSection = IsNewStyleEnabled() ? Section : InMenu->FindOrAddSection("View", { }, FToolMenuInsert("Content", EToolMenuInsertType::After));
 						SetEntryOrder(
 							ShowAllFolderSection.AddMenuEntry(
 								"ShowAllFolder",
@@ -417,7 +421,7 @@ FDelayedAutoRegisterHelper SAssetView::AssetViewOptionsMenuRegistration(
 
 					// Search Section
 					{
-						FToolMenuSection& Section = InMenu->FindOrAddSection("Search", LOCTEXT("SearchHeading", "Search"));
+						FToolMenuSection& Section = InMenu->FindOrAddSection("Search", LOCTEXT("SearchHeading", "Search"), FToolMenuInsert("Content", EToolMenuInsertType::After));
 						Section.AddMenuEntry(
 							"IncludeClassName",
 							LOCTEXT("IncludeClassNameOption", "Search Asset Class Names"),
@@ -463,7 +467,7 @@ FDelayedAutoRegisterHelper SAssetView::AssetViewOptionsMenuRegistration(
 						// Manage Section
 						{
 							// @note: This section is used elsewhere - @see: SContentBrowser::ExtendViewOptionsMenu
-							FToolMenuSection& Section = InMenu->FindOrAddSection("Manage", LOCTEXT("ManageHeading", "Manage"));
+							FToolMenuSection& Section = InMenu->FindOrAddSection("Manage", LOCTEXT("ManageHeading", "Manage"), FToolMenuInsert("Search", EToolMenuInsertType::After));
 						}
 					}
 
@@ -473,7 +477,7 @@ FDelayedAutoRegisterHelper SAssetView::AssetViewOptionsMenuRegistration(
 						if (AssetView->GetColumnViewVisibility() == EVisibility::Visible)
 						{
 							{
-								FToolMenuSection& Section = InMenu->FindOrAddSection("AssetColumns", LOCTEXT("ToggleColumnsHeading", "Columns"));
+								FToolMenuSection& Section = InMenu->FindOrAddSection("AssetColumns", LOCTEXT("ToggleColumnsHeading", "Columns"), FToolMenuInsert("Search", EToolMenuInsertType::After));
 
 								Section.AddMenuEntry(
 									"ResetColumns",
@@ -591,7 +595,7 @@ FDelayedAutoRegisterHelper SAssetView::NavigationBarMenuExtensionRegistration(
 		static const FName NavigationBarName("ContentBrowser.NavigationBar");
 		if (UToolMenu* NavigationBarMenu = UToolMenus::Get()->ExtendMenu(NavigationBarName))
 		{
-			FToolMenuSection& AssetCountSection = NavigationBarMenu->FindOrAddSection("AssetCount");
+			FToolMenuSection& AssetCountSection = NavigationBarMenu->FindOrAddSection("AssetCount", { }, FToolMenuInsert("History", EToolMenuInsertType::Last));
 			AssetCountSection.Alignment = EToolMenuSectionAlign::Last;
 
 			static bool bIsNewStyleEnabled = UE::Editor::ContentBrowser::IsNewStyleEnabled();

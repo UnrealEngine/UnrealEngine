@@ -80,7 +80,7 @@ FDelayedAutoRegisterHelper SContentBrowser::NavigationBarMenuRegistration(
 				}
 			}));
 
-		ToolBar->FindOrAddSection("Path")
+		ToolBar->FindOrAddSection("Path", { }, FToolMenuInsert("History", EToolMenuInsertType::After))
 		.AddDynamicEntry(NAME_None, FNewToolMenuSectionDelegate::CreateLambda(
 			[](FToolMenuSection& InSection)
 			{
@@ -279,7 +279,7 @@ FDelayedAutoRegisterHelper SContentBrowser::ToolBarMenuRegistration(
 				}
 			}));
 
-		ToolBar->FindOrAddSection("Save")
+		ToolBar->FindOrAddSection("Save", { }, FToolMenuInsert("New", EToolMenuInsertType::After))
 		.AddDynamicEntry(NAME_None,
 			FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)
 			{
@@ -349,7 +349,7 @@ FDelayedAutoRegisterHelper SContentBrowser::ToolBarMenuRegistration(
 
 		if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
 		{
-			ToolBar->FindOrAddSection("Filter")
+			ToolBar->FindOrAddSection("Filter", { }, FToolMenuInsert("Save", EToolMenuInsertType::After))
 			.AddDynamicEntry(NAME_None, FNewToolMenuSectionDelegate::CreateLambda(
 				[](FToolMenuSection& InSection)
 				{
@@ -385,7 +385,7 @@ FDelayedAutoRegisterHelper SContentBrowser::ToolBarMenuRegistration(
 					}
 				}));
 
-			ToolBar->FindOrAddSection("Search")
+			ToolBar->FindOrAddSection("Search", { }, FToolMenuInsert("Filter", EToolMenuInsertType::After))
 			.AddDynamicEntry(NAME_None, FNewToolMenuSectionDelegate::CreateLambda(
 				[](FToolMenuSection& InSection)
 				{
@@ -419,7 +419,7 @@ FDelayedAutoRegisterHelper SContentBrowser::ToolBarMenuRegistration(
 					}
 				}));
 
-			FToolMenuSection& SettingsSection = ToolBar->FindOrAddSection("Settings");
+			FToolMenuSection& SettingsSection = ToolBar->FindOrAddSection("Settings", { }, FToolMenuInsert("Search", EToolMenuInsertType::After));
 			SettingsSection.Alignment = EToolMenuSectionAlign::Last;
 
 			SettingsSection.AddDynamicEntry(NAME_None,

@@ -3653,7 +3653,7 @@ void UContentBrowserAssetDataSource::PopulateContentBrowserToolBar(UToolMenu* In
 
 	Section.AddSeparator(NAME_None);
 
-	Section.AddEntry(
+	FToolMenuEntry& ImportEntry = Section.AddEntry(
 		FToolMenuEntry::InitWidget(
 			"Import",
 			ImportButton.ToSharedRef(),
@@ -3661,7 +3661,8 @@ void UContentBrowserAssetDataSource::PopulateContentBrowserToolBar(UToolMenu* In
 			true,
 			false
 		));
-	
+
+	ImportEntry.InsertPosition.Position = EToolMenuInsertType::Last;
 }
 
 void UContentBrowserAssetDataSource::PopulateAssetFolderContextMenu(UToolMenu* InMenu)
