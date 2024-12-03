@@ -60,6 +60,8 @@ public:
 	 */
 	virtual void ExecuteRebuildGeneratedMeshIfPending();
 
+	virtual bool WantsRebuild();
+
 
 protected:
 	/**
@@ -115,6 +117,11 @@ protected:
 	// indicates that this Actor is registered with the UEditorGeometryGenerationSubsystem, which 
 	// is where the mesh rebuilds are executed
 	bool bIsRegisteredWithGenerationManager = false;
+
+private:
+	// flag set during a rebuild -- used to help detect/avoid recursive rebuilds
+	bool bIsCurrentlyRebuilding = false;
+protected:
 
 	virtual void RegisterWithGenerationManager();
 	virtual void UnregisterWithGenerationManager();

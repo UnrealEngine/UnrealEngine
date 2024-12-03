@@ -10,12 +10,18 @@
 void UEditorGeometryGenerationManager::Tick(float DeltaTime)
 {
 	// rebuild all valid generated actors, if necessary
+	// note: we have a separate to-rebuild array in case the process of the rebuild modifies the ActiveGeneratedActors array
+	TArray<AGeneratedDynamicMeshActor*> ToRebuild;
 	for (AGeneratedDynamicMeshActor* Actor : ActiveGeneratedActors)
 	{
-		if (Actor->IsValidLowLevel() && IsValid(Actor) && !Actor->IsUnreachable() && Actor->GetLevel() != nullptr)
+		if (Actor->IsValidLowLevel() && IsValid(Actor) && !Actor->IsUnreachable() && Actor->GetLevel() != nullptr && Actor->WantsRebuild())
 		{
-			Actor->ExecuteRebuildGeneratedMeshIfPending();
+			ToRebuild.Add(Actor);
 		}
+	}
+	for (AGeneratedDynamicMeshActor* Actor : ToRebuild)
+	{
+		Actor->ExecuteRebuildGeneratedMeshIfPending();
 	}
 }
 

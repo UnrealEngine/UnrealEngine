@@ -168,14 +168,24 @@ void AGeneratedDynamicMeshActor::UnregisterWithGenerationManager()
 	}
 }
 
-
-void AGeneratedDynamicMeshActor::ExecuteRebuildGeneratedMeshIfPending()
+bool AGeneratedDynamicMeshActor::WantsRebuild()
 {
 	if (bFrozen)
 	{
-		return;
+		return false;
 	}
 	if (bGeneratedMeshRebuildPending == false)
+	{
+		return false;
+	}
+
+	return true;
+}
+
+
+void AGeneratedDynamicMeshActor::ExecuteRebuildGeneratedMeshIfPending()
+{
+	if (!WantsRebuild())
 	{
 		return;
 	}
@@ -185,6 +195,16 @@ void AGeneratedDynamicMeshActor::ExecuteRebuildGeneratedMeshIfPending()
 	{
 		return;
 	}
+
+	if (!ensure(!bIsCurrentlyRebuilding))
+	{
+		return;
+	}
+	bIsCurrentlyRebuilding = true;
+	ON_SCOPE_EXIT
+	{
+		bIsCurrentlyRebuilding = false;
+	};
 
 	// Automatically defer collision updates during generated mesh rebuild. If we do not do this, then
 	// each mesh change will result in collision being rebuilt, which is very expensive !!
@@ -231,7 +251,8 @@ void AGeneratedDynamicMeshActor::RebuildGeneratedMesh(UDynamicMesh* TargetMesh)
 
 void AGeneratedDynamicMeshActor::MarkForMeshRebuild(bool bImmediate, bool bImmediateEvenIfFrozen)
 {
-	if (bImmediate)
+	// note we ignore the immediate rebuild flag if we're already rebuilding
+	if (bImmediate && !bIsCurrentlyRebuilding)
 	{
 		bool bRestoreFrozenState = bFrozen;
 		if (bImmediateEvenIfFrozen && bFrozen)
