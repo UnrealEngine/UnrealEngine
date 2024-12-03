@@ -4293,7 +4293,6 @@ private:
         });
     }
 
-
     void ValidatePersistableClass(const CClass& Class, const CAstNode& AstNode)
     {
         if (Class._Superclass)
@@ -11964,6 +11963,15 @@ private:
                     EDiagnostic::ErrSemantic_IncompatibleArgument,
                     CUTF8String("Dynamic cast must be to a type, instead got: %s.", NegativeType->AsCode().AsCString()));
                 return nullptr;
+            }
+
+            // Unwrap CTypeVariables
+            if (const CTypeVariable* ContextTypeVariable = PositiveType->GetNormalType().AsNullable<CTypeVariable>())
+            {
+                if (const CTypeType* ContextTypeType = ContextTypeVariable->GetType()->GetNormalType().AsNullable<CTypeType>())
+                {
+                    PositiveType = ContextTypeType->PositiveType();
+                }
             }
 
             const CNormalType& PositiveNormalType = PositiveType->GetNormalType();
