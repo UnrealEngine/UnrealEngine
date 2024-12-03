@@ -104,7 +104,7 @@ FToolMenuEntry UE::StaticMeshEditor::CreateLODSubmenu()
 						}
 					);
 
-					InDynamicSection.AddSubMenu(
+					FToolMenuEntry& Entry = InDynamicSection.AddSubMenu(
 						"LOD",
 						Label,
 						FText(),
@@ -115,12 +115,12 @@ FToolMenuEntry UE::StaticMeshEditor::CreateLODSubmenu()
 							}
 						)
 					);
+					Entry.InsertPosition.Position = EToolMenuInsertType::Last;
+					Entry.ToolBarData.ResizeParams.ClippingPriority = 800;
 				}
 			}
 		)
 	);
-	Entry.InsertPosition.Position = EToolMenuInsertType::Last;
-	Entry.ToolBarData.ResizeParams.ClippingPriority = 800;
 	return Entry;
 }
 
