@@ -18,8 +18,6 @@ class FParametricTypeIndexer;
 struct FWriteIds;
 struct IStructBindIds;
 
-enum class ESchemaFormat { StableNames, InMemoryNames };
-
 class FWriter
 {
 public:

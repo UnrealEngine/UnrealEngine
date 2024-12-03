@@ -164,4 +164,16 @@ FStructSchemaId	FIdIndexerBase::IndexStruct(FTypeId Type)
 	return { IntCastChecked<uint32>(Structs.Add(Type).AsInteger()) };
 }
 
+FTypeId FIdIndexerBase::Resolve(FEnumSchemaId Id) const
+{
+	check(Id.Idx < uint32(Enums.Num()));
+	return Enums.Get(FSetElementId::FromInteger(Id.Idx));
+}
+
+FTypeId FIdIndexerBase::Resolve(FStructSchemaId Id) const
+{
+	check(Id.Idx < uint32(Structs.Num()));
+	return Structs.Get(FSetElementId::FromInteger(Id.Idx));
+}
+
 } // namespace PlainProps

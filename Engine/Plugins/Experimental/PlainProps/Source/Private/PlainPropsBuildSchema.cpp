@@ -49,11 +49,12 @@ static FString PrintMemberSchema(const FDebugIds& Debug, FMemberSchema Schema)
 
 struct FStructSchemaBuilder
 {
-	FStructSchemaBuilder(const FStructDeclaration& InDecl, FSchemasBuilder& InSchemas);
+	FStructSchemaBuilder(FStructSchemaId InId, const FStructDeclaration& InDecl, FSchemasBuilder& InSchemas);
 
 	const FStructDeclaration&					Declaration;
 	FSchemasBuilder&							AllSchemas;
 	uint16										MinMembers = 0xFFFF;
+	FStructSchemaId								Id;
 	FOptionalMemberId*							MemberOrder = nullptr;
 	FMemberSchema*								NotedSchemas = nullptr;
 	TBitArray<>									NotedMembers;
@@ -77,40 +78,41 @@ struct FEnumSchemaBuilder
 
 //////////////////////////////////////////////////////////////////////////
 
-FSchemasBuilder::FSchemasBuilder(const FDeclarations& Types, const IStructBindIds& InBindIds, FScratchAllocator& InScratch)
-: FSchemasBuilder(Types.GetStructs(), Types.GetEnums(), InBindIds, Types.GetDebug(), InScratch)
+FSchemasBuilder::FSchemasBuilder(const FDeclarations& Types, const IStructBindIds& InBindIds, FScratchAllocator& InScratch, ESchemaFormat InFormat)
+: FSchemasBuilder(Types.GetStructs(), Types.GetEnums(), InBindIds, Types.GetDebug(), InScratch, InFormat)
 {}
 
-FSchemasBuilder::FSchemasBuilder(FStructDeclarations InStructs, FEnumDeclarations InEnums, const IStructBindIds& InBindIds, const FDebugIds& InDebug, FScratchAllocator& InScratch)
+FSchemasBuilder::FSchemasBuilder(FStructDeclarations InStructs, FEnumDeclarations InEnums, const IStructBindIds& InBindIds, const FDebugIds& InDebug, FScratchAllocator& InScratch, ESchemaFormat InFormat)
 : DeclaredStructs(InStructs)
 , DeclaredEnums(InEnums)
 , BindIds(InBindIds)
+, Format(InFormat)
 , Scratch(InScratch)
 , Debug(InDebug)
-{
-	StructIndices.Init(INDEX_NONE, InStructs.Num());
-	EnumIndices.Init(INDEX_NONE, InEnums.Num());
-}
+{}
 
 FSchemasBuilder::~FSchemasBuilder() {}
 
-template<class T, typename ...Ts>
-FORCEINLINE T& GetOrEmplace(int32& Index, TPagedArray<T, 4096>& Things, Ts&&... EmplaceArgs)
+template<class IdType, class BuilderType, typename ...Ts>
+FORCEINLINE BuilderType& GetOrEmplace(TSet<IdType>& Indexer, IdType Id, TPagedArray<BuilderType, 4096>& Builders, Ts&&... EmplaceArgs)
 {
-	if (Index == INDEX_NONE)
+	FSetElementId Idx = Indexer.FindId(Id);
+	if (Idx.IsValidId())
 	{
-		Index = Things.Num();
-		Things.Emplace(Forward<Ts>(EmplaceArgs)...);
+		return Builders[Idx.AsInteger()];
 	}
 
-	return Things[Index];
+	Idx = Indexer.Emplace(Id);
+	check(Idx.AsInteger() == Builders.Num());
+	Builders.Emplace(Forward<Ts>(EmplaceArgs)...);
+	return Builders.Last();
 }
 	
 FORCEINLINE FEnumSchemaBuilder&	FSchemasBuilder::NoteEnum(FEnumSchemaId Id)
 {
 	checkf(!bBuilt, TEXT("Noted new members after building"));
 	checkf(Id.Idx < uint32(DeclaredEnums.Num()) && DeclaredEnums[Id.Idx], TEXT("Undeclared enum '%s' noted"), *Debug.Print(Id));
-	return GetOrEmplace(EnumIndices[Id.Idx], Enums, *DeclaredEnums[Id.Idx], Id);
+	return GetOrEmplace(EnumIndices, Id, Enums, *DeclaredEnums[Id.Idx], Id);
 }
 
 FORCEINLINE FStructSchemaBuilder& FSchemasBuilder::NoteStruct(FStructSchemaId BindId)
@@ -121,7 +123,8 @@ FORCEINLINE FStructSchemaBuilder& FSchemasBuilder::NoteStruct(FStructSchemaId Bi
 							? BindId : BindIds.GetDeclId(BindId);
 
 	checkf(DeclId.Idx < uint32(DeclaredStructs.Num()) && DeclaredStructs[DeclId.Idx], TEXT("Undeclared struct '%s' noted"), *Debug.Print(DeclId));
-	return GetOrEmplace(StructIndices[DeclId.Idx], Structs, *DeclaredStructs[DeclId.Idx], *this);
+	FStructSchemaId NoteId = (Format == ESchemaFormat::StableNames) ? DeclId : BindId;
+	return GetOrEmplace(StructIndices, NoteId, Structs, NoteId, *DeclaredStructs[DeclId.Idx], *this);
 }
 
 void FSchemasBuilder::NoteStructAndMembers(FStructSchemaId BindId, const FBuiltStruct& Struct)
@@ -158,17 +161,18 @@ void FSchemasBuilder::NoteInheritanceChains()
 	{
 		for (FOptionalStructSchemaId Super = Structs[Idx].Declaration.Super; Super; Super = DeclaredStructs[Super.Get().Idx]->Super)
 		{
-			uint32 SuperIdx = Super.Get().Idx;
-			GetOrEmplace(StructIndices[SuperIdx], Structs, *DeclaredStructs[SuperIdx], *this);
+			FStructSchemaId Id = Super.Get();
+			GetOrEmplace(StructIndices, Id, Structs, Super.Get(), *DeclaredStructs[Id.Idx], *this);
 		}
 	}
 }
 
 //////////////////////////////////////////////////////////////////////////
 
-FStructSchemaBuilder::FStructSchemaBuilder(const FStructDeclaration& Decl, FSchemasBuilder& Schemas)
+FStructSchemaBuilder::FStructSchemaBuilder(FStructSchemaId InId, const FStructDeclaration& Decl, FSchemasBuilder& Schemas)
 : Declaration(Decl)
 , AllSchemas(Schemas)
+, Id(InId)
 , NotedMembers(false, Declaration.NumMembers + int32(!!Declaration.Super))
 {
 	if (int32 Num = NotedMembers.Num())
@@ -350,7 +354,8 @@ void FStructSchemaBuilder::NoteRangeRecursively(ERangeSizeType NumType, TConstAr
 
 FBuiltStructSchema FStructSchemaBuilder::Build() const
 {
-	FBuiltStructSchema Out = { Declaration.Type, Declaration.Id, Declaration.Super, /* dense */ true };
+	FTypeId Type = Id == Declaration.Id ? Declaration.Type : AllSchemas.GetDebug().Resolve(Id);
+	FBuiltStructSchema Out = { Type, Id, Declaration.Super, /* dense */ true };
 	
 	if (int32 Num = NotedMembers.CountSetBits())
 	{
@@ -446,6 +451,20 @@ void FEnumSchemaBuilder::NoteEmpty(ELeafWidth Width)
 {
 	check(NotedWidth == NullOpt || NotedWidth == Width);
 	NotedWidth = Width;
+}
+
+//////////////////////////////////////////////////////////////////////////
+
+TArray<FStructSchemaId>	ExtractRuntimeIds(const FBuiltSchemas& In)
+{
+	TArray<FStructSchemaId>	Out;
+	Out.SetNumUninitialized(In.Structs.Num());
+	const FBuiltStructSchema* InIt = In.Structs.GetData();
+	for (FStructSchemaId& Id : Out)
+	{
+		Id = (*InIt++).Id;
+	}
+	return Out;
 }
 
 } // namespace PlainProps

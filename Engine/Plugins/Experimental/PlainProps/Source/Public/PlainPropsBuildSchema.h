@@ -6,6 +6,7 @@
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "Containers/PagedArray.h"
+#include "Containers/Set.h"
 
 namespace PlainProps
 {
@@ -46,8 +47,8 @@ public:
 	using FStructDeclarations = TConstArrayView<TUniquePtr<FStructDeclaration>>;
 	using FEnumDeclarations = TConstArrayView<TUniquePtr<FEnumDeclaration>>;
 
-	PLAINPROPS_API FSchemasBuilder(const FDeclarations& Declarations, const IStructBindIds& BindIds, FScratchAllocator& Scratch);
-	PLAINPROPS_API FSchemasBuilder(FStructDeclarations InStructs, FEnumDeclarations InEnums, const IStructBindIds& BindIds, const FDebugIds& InDebug, FScratchAllocator& Scratch);
+	PLAINPROPS_API FSchemasBuilder(const FDeclarations& Declarations, const IStructBindIds& BindIds, FScratchAllocator& Scratch, ESchemaFormat InFormat);
+	PLAINPROPS_API FSchemasBuilder(FStructDeclarations InStructs, FEnumDeclarations InEnums, const IStructBindIds& BindIds, const FDebugIds& InDebug, FScratchAllocator& Scratch, ESchemaFormat InFormat);
 	PLAINPROPS_API ~FSchemasBuilder();
 
 	PLAINPROPS_API FEnumSchemaBuilder&			NoteEnum(FEnumSchemaId Id);
@@ -61,9 +62,10 @@ public:
 private:
 	FStructDeclarations							DeclaredStructs;
 	FEnumDeclarations							DeclaredEnums;
-	TArray<int32>								StructIndices;
-	TArray<int32>								EnumIndices;
+	TSet<FStructSchemaId>						StructIndices;
+	TSet<FEnumSchemaId>							EnumIndices;
 	const IStructBindIds&						BindIds;
+	ESchemaFormat								Format;
 	TPagedArray<FStructSchemaBuilder, 4096>		Structs;		// TPagedArray for stable references
 	TPagedArray<FEnumSchemaBuilder, 4096>		Enums;			// TPagedArray for stable references
 	FScratchAllocator&							Scratch;
@@ -72,5 +74,8 @@ private:
 
 	void										NoteInheritanceChains();
 };
+
+// Extract runtime ids to side-channel for loading to avoid reindexing with IndexRuntimeIds()
+[[nodiscard]] PLAINPROPS_API TArray<FStructSchemaId> ExtractRuntimeIds(const FBuiltSchemas& In);
 
 } // namespace PlainProps

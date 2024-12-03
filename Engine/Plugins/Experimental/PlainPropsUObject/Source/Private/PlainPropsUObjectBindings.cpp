@@ -383,7 +383,10 @@ inline void DeclareMembers(FMemberArray& Out, const UStruct* Struct)
 {
 	for (FProperty* It = Struct->PropertyLink; It && It->GetOwner<UStruct>() == Struct; It = It->PropertyLinkNext)
 	{
-		Out.Add(GUE.Names.NameMember(It->GetFName()));
+		if (ShouldBind(It))
+		{
+			Out.Add(GUE.Names.NameMember(It->GetFName()));
+		}
 	}
 }
 
@@ -454,7 +457,7 @@ void FFieldPathBinding::Load(FFieldPath& Dst, FStructLoadView Src, ECustomLoadMe
 {
 	FMemberLoader Members(Src);
 	Dst.Reset(); // ClearCachedField() more optimal
-	LoadStruct(&(Dst.*GFieldPathPath), Members.GrabStruct());
+	LoadNames(Dst.*GFieldPathPath, Members.GrabRange().AsStructs());
 	LoadStruct(&(Dst.*GFieldPathOwner), Members.GrabStruct());
 }
 
@@ -743,12 +746,13 @@ struct FInterfaceBinding final : ICustomBinding
 	
 	void Save(FMemberBuilder& Dst, const FScriptInterface& Src, const FSaveContext& Ctx) const
 	{
-		Dst.AddStruct(GUE.Members.Object, GUE.Structs.ObjectPtr, SaveStruct(Src.GetObject(), GUE.Structs.ObjectPtr, Ctx));
+		const TObjectPtr<UObject>& ObjectRef = const_cast<FScriptInterface&>(Src).GetObjectRef();
+		Dst.AddStruct(GUE.Members.Object, GUE.Structs.ObjectPtr, SaveStruct(&ObjectRef, GUE.Structs.ObjectPtr, Ctx));
 	}
 
 	void Load(FScriptInterface& Dst, FStructLoadView Src) const
 	{
-		LoadStruct(Dst.GetObjectRef(), FMemberLoader(Src).GrabStruct());
+		LoadSoleStruct(&Dst.GetObjectRef(), Src);
 		UObject* Object = Dst.GetObject();
 		Dst.SetInterface(Object ? Object->GetInterfaceAddress(InterfaceClass) : nullptr);
 	}
@@ -2974,7 +2978,7 @@ static void InitBatchedProperties()
 
 struct FMemoryPropertyBatch
 {
-	TArray<FText> Texts;
+	TArray<FText> Texts; // Tricky to serialize intrusively
 
 	static void Save(FMemberBuilder& Out, FName In, const FSaveContext&)
 	{
@@ -3133,15 +3137,21 @@ struct TCustomPropertyBindings
 	TCustomPropertyBinding<FLazyObjectPtr, BatchType>	LazyObjectPtr;
 };
 
-template<class PropertyBatchType>
-class TBatchSaver
+struct FMemoryBatch
+{
+	TArray64<uint8>				Data;
+	TArray<FStructSchemaId>		RuntimeIds; // To avoid reindexing schema FTypeId
+	FMemoryPropertyBatch		Properties; // Contains FTexts referenced from Data
+};
+
+static constexpr uint32 Magics[] = { 0xFEEDF00D, 0xABCD1234, 0xDADADAAA, 0x99887766, 0xF0F1F2F3 };
+
+class FBatchSaver
 {
 public:
-	TBatchSaver(int32 NumReserve)
-	: FlatBindings(SavedProperties, GUE.Customs)
-	, DeltaBindings(SavedProperties, GUE.DeltaCustoms)
-	, FlatCtx{GUE.Types, GUE.Schemas, FlatBindings.Overlay, Scratch, nullptr}
-	, DeltaCtx{GUE.Types, GUE.Schemas, DeltaBindings.Overlay, Scratch, &GUE.Defaults}
+	FBatchSaver(FCustomBindings& Flat, FCustomBindings& Delta, int32 NumReserve)
+	: FlatCtx{GUE.Types, GUE.Schemas, Flat, Scratch, nullptr}
+	, DeltaCtx{GUE.Types, GUE.Schemas, Delta, Scratch, &GUE.Defaults}
 	{
 		SavedObjects.Reserve(NumReserve);
 	}
@@ -3155,32 +3165,23 @@ public:
 		SavedObjects.Emplace(Id, bFlat ? SaveStruct(Object, Id, FlatCtx) : SaveStructDelta(Object, CDO, Id, DeltaCtx));
 	}
 
-	TArray64<uint8>	Write() const
+	TArray64<uint8>	Write(TArray<FStructSchemaId>& OutRuntimeIds) const
 	{
 		// Build partial schemas
 		const FStructBindIds BindIds(GUE.DeltaCustoms, GUE.Schemas);
-		FSchemasBuilder SchemaBuilders(GUE.Types, BindIds, Scratch);
+		FSchemasBuilder SchemaBuilders(GUE.Types, BindIds, Scratch, ESchemaFormat::InMemoryNames);
 		for (const IdBuiltStructPair& Object : SavedObjects)
 		{
 			SchemaBuilders.NoteStructAndMembers(Object.Key, *Object.Value);
 		}
-		FBuiltSchemas Schemas = SchemaBuilders.Build(); 
+		FBuiltSchemas Schemas = SchemaBuilders.Build();
 
-		// Filter out declared but unused names and ids
-		FWriter Writer(GUE.Names, BindIds, Schemas, ESchemaFormat::InMemoryNames);
-		TArray<FName> UsedNames;
-		UsedNames.Reserve(Writer.GetUsedNames().Num());
-		for (FNameId Name : Writer.GetUsedNames())
-		{
-			UsedNames.Add(GUE.Names.ResolveName(Name));
-		}
-	
-		// Write ids. Just copying in-memory FNames, a stable format might use SaveNameBatch().
-		TArray64<uint8> Out;
-		WriteInt(Out, Magics[0]);
-		WriteNumAndArray(Out, TArrayView<const FName, int32>(UsedNames));
+		// Save schema ids on the side
+		OutRuntimeIds = ExtractRuntimeIds(Schemas);
 
 		// Write schemas
+		FWriter Writer(GUE.Names, BindIds, Schemas, ESchemaFormat::InMemoryNames);
+		TArray64<uint8> Out;
 		WriteInt(Out, Magics[1]);
 		WriteAlignmentPadding<uint32>(Out);
 		TArray64<uint8> Tmp;
@@ -3208,14 +3209,9 @@ public:
 
 private:
 	using IdBuiltStructPair = TPair<FStructSchemaId, FBuiltStruct*>;
-	using FPropertyBindings = TCustomPropertyBindings<PropertyBatchType>;
-	static constexpr uint32 Magics[] = { 0xFEEDF00D, 0xABCD1234, 0xDADADAAA, 0x99887766, 0xF0F1F2F3 };
 
 	TArray<IdBuiltStructPair>	SavedObjects;
-	PropertyBatchType			SavedProperties;
 	mutable FScratchAllocator	Scratch;
-	FPropertyBindings			FlatBindings;
-	FPropertyBindings			DeltaBindings;	
 	FSaveContext				FlatCtx;
 	FSaveContext				DeltaCtx;
 
@@ -3225,7 +3221,64 @@ private:
 		WriteInt(Out, IntCastChecked<uint32>(Items.Num()));
 		WriteArray(Out, Items);
 	}
+};
 
+class FMemoryBatchLoader
+{
+public:
+	FMemoryBatchLoader(const FCustomBindings& Customs, FMemoryView Data, TConstArrayView<FStructSchemaId> RuntimeIds)
+	{
+		//// Read ids
+		
+		// Read and mount schemas
+		FByteReader It(Data);
+		check(It.Grab<uint32>() == Magics[1]);
+		It.SkipAlignmentPadding<uint32>();
+		uint32 SchemasSize = It.Grab<uint32>();
+		const FSchemaBatch* SavedSchemas = ValidateSchemas(It.GrabSlice(SchemasSize));
+		check(It.Grab<uint32>() == Magics[2]);
+		
+		FReadBatchId Batch = MountReadSchemas(SavedSchemas);
+
+		// Read objects
+		TSet<FStructSchemaId> SchemaIds;
+		SchemaIds.Reserve(NumStructSchemas(Batch));
+ 		while (uint64 NumBytes = It.GrabVarIntU())
+		{	
+			FByteReader ObjIt(It.GrabSlice(NumBytes));
+			check(ObjIt.Grab<uint32>() == Magics[3]);
+			FStructSchemaId Id = { ObjIt.Grab<uint32>() };
+			Objects.Add({ { Id, Batch }, ObjIt });
+			SchemaIds.Add(Id);
+		}
+		
+		check(It.Grab<uint32>() == Magics[4]);
+		check(!Objects.IsEmpty());
+
+		// Finally create load plans
+		Plans = CreateLoadPlans(Batch, GUE.Types, Customs, GUE.Schemas, RuntimeIds, ESchemaFormat::InMemoryNames);
+	}
+
+	~FMemoryBatchLoader()
+	{
+		check(LoadIdx == Objects.Num()); // Test should load all saved objects
+		Plans.Reset();
+		const FSchemaBatch* LoadSchemas = UnmountReadSchemas(Objects[0].Schema.Batch);
+		DestroyTranslatedSchemas(LoadSchemas);
+	}
+
+	void Load(UObject* Dst)
+	{
+		FStructView In = Objects[LoadIdx];
+		LoadStruct(Dst, In.Values, In.Schema.Id, *Plans);
+		++LoadIdx;
+	}
+
+private:
+	FLoadBatchPtr				Plans;
+	TArray<FStructView>			Objects;
+	int32						LoadIdx = 0;
+	
 	template<typename T>
 	static TConstArrayView<T> GrabNumAndArray(/* in-out */ FByteReader& It)
 	{
@@ -3234,19 +3287,57 @@ private:
 	}
 };
 
+struct FInstance
+{
+	UObject* Original;
+	UObject* PP;
+	UObject* TPS;
+};
 
 static void Roundtrip()
 {
-	TArray64<uint8> Data;
+	TArray<FInstance> Instances;
+	for (TObjectIterator<UObject> It; It; ++It)
 	{
-		TBatchSaver<FMemoryPropertyBatch> Batch(GUObjectArray.GetObjectArrayNum());
-		for (TObjectIterator<UObject> It; It; ++It)
+		UObject* Object = *It;
+		if (ShouldBind(Object->GetClass()))
 		{
-			Batch.Save(*It);
+			Instances.Add({*It});
 		}
-		Data = Batch.Write();
+	}
+	FName PP_N("PP", 1);
+	for (FInstance& Instance : Instances)
+	{
+		//todo: duplicate CDO somehow
+		UObject* O = Instance.Original;
+		PP_N.SetNumber(1 + &Instance - Instances.GetData());
+		Instance.PP = StaticAllocateObject(O->GetClass(), O->GetOuter(), PP_N, O->GetFlags());
+	}
+	FName TPS_N("TPS", 1);
+	for (FInstance& Instance : Instances)
+	{
+		UObject* O = Instance.Original;
+		TPS_N.SetNumber(1 + &Instance - Instances.GetData());
+		Instance.TPS = StaticAllocateObject(O->GetClass(), O->GetOuter(), TPS_N, O->GetFlags());
 	}
 
+	FMemoryBatch Doc;
+	TCustomPropertyBindings<FMemoryPropertyBatch> FlatBindings(Doc.Properties, GUE.Customs);
+	TCustomPropertyBindings<FMemoryPropertyBatch> DeltaBindings(Doc.Properties, GUE.DeltaCustoms);
+	{
+		FBatchSaver Batch(FlatBindings.Overlay, DeltaBindings.Overlay, GUObjectArray.GetObjectArrayNum());
+		for (const FInstance& Instance : Instances)
+		{
+			Batch.Save(Instance.Original);
+		}
+		Doc.Data = Batch.Write(/* out */ Doc.RuntimeIds);
+	}
+
+	FMemoryBatchLoader Batch(DeltaBindings.Overlay, MakeMemoryView(Doc.Data), Doc.RuntimeIds);
+	for (const FInstance& Instance : Instances)
+	{
+		Batch.Load(Instance.PP);
+	}
 }
 
 static void TestBindings()

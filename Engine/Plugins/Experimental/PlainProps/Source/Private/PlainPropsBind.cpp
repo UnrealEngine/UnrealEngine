@@ -442,7 +442,7 @@ FStructSchemaId FStructBindIds::GetDeclId(FStructSchemaId BindId) const
 
 //////////////////////////////////////////////////////////////////////////
 
-TArray<FStructSchemaId> IndexInMemoryNames(const FSchemaBatch& Schemas, FIdIndexerBase& Indexer)
+TArray<FStructSchemaId> IndexRuntimeIds(const FSchemaBatch& Schemas, FIdIndexerBase& Indexer)
 {
 	const uint8* Base = reinterpret_cast<const uint8*>(&Schemas);
 	const uint32* Offsets = Schemas.SchemaOffsets;

@@ -266,6 +266,8 @@ FWriteIds::FWriteIds(const FIdIndexerBase& Ids, const IStructBindIds& InBindIds,
 			KeptParameter = Remap(KeptParameter);
 		}
 	}
+
+	check(HasStableNames() == (Format == ESchemaFormat::StableNames));
 }
 
 FStructSchemaId

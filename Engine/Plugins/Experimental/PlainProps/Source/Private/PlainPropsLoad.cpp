@@ -210,6 +210,13 @@ private:
 	}
 };
 
+struct FLoadIdBinderDummy
+{
+	static constexpr FStructSchemaId	BindLoadId(FStructSchemaId ReadId, FStructSchemaId BindId) { return ReadId; }
+	static constexpr int32				NumMappings() { return 0; }
+	static inline FLoadIdMapping		GetMapping(int32 Idx) { unimplemented(); return {}; }
+};
+
 ////////////////////////////////////////////////////////////////////////////
 
 struct FLoadBatch
@@ -249,7 +256,8 @@ static void CopyMemberBinding(FLeafMemberBinding Binding, /* in-out */ const FSc
 
 // TODO: Make all below free functions FLoadPlanner member functions and make LoadIds a member variable
 
-static void CopyMemberBinding(FStructMemberBinding Binding, /* in-out */ const FSchemaId*& InnerSchemaIt, FLoadIdBinder& LoadIds, FMemberBinder& Out)
+template<class LoadIdBinder>
+void CopyMemberBinding(FStructMemberBinding Binding, /* in-out */ const FSchemaId*& InnerSchemaIt, LoadIdBinder& LoadIds, FMemberBinder& Out)
 {
 	FStructSchemaId LoadId = LoadIds.BindLoadId(static_cast<FStructSchemaId>(*InnerSchemaIt), Binding.Id);
 	Out.AddMember(FMemberBindType(Binding.Type), static_cast<uint32>(Binding.Offset));
@@ -257,7 +265,8 @@ static void CopyMemberBinding(FStructMemberBinding Binding, /* in-out */ const F
 	++InnerSchemaIt;
 }
 
-static void CopyMemberBinding(FRangeMemberBinding Binding, /* in-out */ const FSchemaId*& InnerSchemaIt, FLoadIdBinder& LoadIds, FMemberBinder& Out)
+template<class LoadIdBinder>
+void CopyMemberBinding(FRangeMemberBinding Binding, /* in-out */ const FSchemaId*& InnerSchemaIt, LoadIdBinder& LoadIds, FMemberBinder& Out)
 {
 	FMemberBindType InnermostType = Binding.InnerTypes[Binding.NumRanges - 1];
 	Out.AddRange(MakeArrayView(Binding.RangeBindings, Binding.NumRanges), InnermostType, static_cast<uint32>(Binding.Offset));
@@ -273,7 +282,8 @@ static void CopyMemberBinding(FRangeMemberBinding Binding, /* in-out */ const FS
 	}
 }
 
-static void CopyMemberBinding(/* in-out */ FMemberVisitor& BindIt, /* in-out */ const FSchemaId*& InnerSchemaIt, FLoadIdBinder& LoadIds, FMemberBinder& Out)
+template<class LoadIdBinder>
+void CopyMemberBinding(/* in-out */ FMemberVisitor& BindIt, /* in-out */ const FSchemaId*& InnerSchemaIt, LoadIdBinder& LoadIds, FMemberBinder& Out)
 {
 	switch (BindIt.PeekKind())
 	{
@@ -284,7 +294,8 @@ static void CopyMemberBinding(/* in-out */ FMemberVisitor& BindIt, /* in-out */ 
 	}
 }
 
-static void CreateSubsetBindingWithoutEnumIds(const FStructSchema& From, const FSchemaBinding& To, TConstArrayView<FMemberId> ToNames, uint16 NumEnums, FLoadIdBinder& LoadIds, SubsetByteArray& Out)
+template<class LoadIdBinder>
+static void CreateSubsetBindingWithoutEnumIds(const FStructSchema& From, const FSchemaBinding& To, TConstArrayView<FMemberId> ToNames, uint16 NumEnums, LoadIdBinder& LoadIds, SubsetByteArray& Out)
 {
 	check(To.NumMembers == ToNames.Num());
 	check(To.NumMembers >= From.NumMembers);
@@ -293,14 +304,15 @@ static void CreateSubsetBindingWithoutEnumIds(const FStructSchema& From, const F
 	int32 OutPos = Out.Num();
 	
 	// Allocate and init header 
-	FSchemaBinding Header = { To.DeclId, From.NumMembers, From.NumInnerSchemas - NumEnums, From.NumRangeTypes };
+	bool bSkipSuperSchema = From.Inheritance == ESuper::Unused;
+	FSchemaBinding Header = { To.DeclId, From.NumMembers, From.NumInnerSchemas - NumEnums - bSkipSuperSchema, From.NumRangeTypes };
 	Out.AddUninitialized(Header.CalculateSize());
 	FSchemaBinding* Schema = new (&Out[OutPos]) FSchemaBinding {Header};
 	
 	// Copy subset of member bindings
 	FMemberVisitor ToIt(To);
 	FMemberBinder Footer(*Schema);
-	const FSchemaId* InnerSchemaIt = From.GetInnerSchemas();
+	const FSchemaId* InnerSchemaIt = From.GetInnerSchemas() + bSkipSuperSchema;
 	for (FMemberId FromName : From.GetMemberNames())
 	{
 		while (FromName != ToNames[ToIt.GetIndex()])
@@ -313,7 +325,8 @@ static void CreateSubsetBindingWithoutEnumIds(const FStructSchema& From, const F
 	check(InnerSchemaIt == From.GetInnerSchemas() + From.NumInnerSchemas);
 }
 
-static void CloneBindingWithReplacedStructIds(const FSchemaId* FromIds, const FSchemaBinding& To, FLoadIdBinder& LoadIds, SubsetByteArray& Out)
+template<class LoadIdBinder>
+static void CloneBindingWithReplacedStructIds(const FSchemaId* FromIds, const FSchemaBinding& To, LoadIdBinder& LoadIds, SubsetByteArray& Out)
 {
 	check(IsAligned(Out.Num(), alignof(FSchemaBinding)));
 
@@ -333,7 +346,8 @@ static void CloneBindingWithReplacedStructIds(const FSchemaId* FromIds, const FS
 	}
 }
 
-[[nodiscard]] static FLoadStructPlan MakeSchemaLoadPlan(const FStructSchema& From, const FSchemaBinding& To, TConstArrayView<FMemberId> ToMemberIds, TConstArrayView<FStructSchemaId> ToStructIds, FLoadIdBinder& LoadIds, SubsetByteArray& OutSubsetSchemas)
+template<class LoadIdBinder>
+[[nodiscard]] static FLoadStructPlan MakeSchemaLoadPlan(const FStructSchema& From, const FSchemaBinding& To, TConstArrayView<FMemberId> ToMemberIds, TConstArrayView<FStructSchemaId> ToStructIds, LoadIdBinder& LoadIds, SubsetByteArray& OutSubsetSchemas)
 {
 	uint16 NumEnums = CountEnums(From);
 	if (From.NumMembers < To.NumMembers || NumEnums || HasDifferentSupers(From, To, ToStructIds))
@@ -363,22 +377,29 @@ static void CloneBindingWithReplacedStructIds(const FSchemaId* FromIds, const FS
 	return NullOpt;
 }
 
-[[nodiscard]] static FLoadStructPlan MakeLoadPlan(const FStructSchema& From, const FSchemaBinding& To, TConstArrayView<FMemberId> ToMemberIds, TConstArrayView<FStructSchemaId> ToStructIds, FLoadIdBinder& LoadIds, SubsetByteArray& OutSubsetSchemas)
+template<class LoadIdBinder>
+[[nodiscard]] static FLoadStructPlan MakeLoadPlan(const FStructSchema& From, const FSchemaBinding& To, TConstArrayView<FMemberId> ToMemberIds, TConstArrayView<FStructSchemaId> ToStructIds, LoadIdBinder& LoadIds, SubsetByteArray& OutSubsetSchemas)
 {
 	TOptional<FLoadStructMemcpy> Memcpy = TryMakeMemcpyPlan(From, To, ToMemberIds);
 	return Memcpy ? FLoadStructPlan(Memcpy.GetValue()) : MakeSchemaLoadPlan(From, To, ToMemberIds, ToStructIds, LoadIds, OutSubsetSchemas);
 }
 
-struct FMissingBinding : ICustomBinding
+struct FLoadBindingBase : ICustomBinding
 {
-	FMissingBinding(const TCHAR* InType) : Type(InType) {}
-	const TCHAR* Type;
-	virtual void SaveCustom(FMemberBuilder& Dst, const void* Src, const void* Default, const FSaveContext& Ctx) override { checkf(false, TEXT("Can't save %s"), Type); }
-	virtual void LoadCustom(void* Dst, FStructLoadView Src, ECustomLoadMethod Method) const override { checkf(false, TEXT("Can't load %s"), Type); }
-	virtual bool DiffCustom(const void* StructA, const void* StructB) const override { checkf(false, TEXT("Can't diff %s"), Type); return false; }
+	virtual void SaveCustom(FMemberBuilder& Dst, const void* Src, const void* Default, const FSaveContext& Ctx) override final { unimplemented(); }
+	virtual bool DiffCustom(const void*, const void*) const override final { unimplemented(); return false; }
 };
-static FMissingBinding GMemberlessBinding(TEXT("memberless struct binding"));
-static FMissingBinding GUnboundBinding{TEXT("type-erased/lowered struct binding")};
+struct FTypeErasedLoadBinding final : FLoadBindingBase
+{
+	virtual void LoadCustom(void* Dst, FStructLoadView Src, ECustomLoadMethod) const override { checkf(false, TEXT("Can't load type-erased/lowered struct binding with load id %d"), Src.Schema.LoadId.Idx); }
+};
+static FTypeErasedLoadBinding GLoadTypeErasedError;
+struct FNoopLoadBinding final : FLoadBindingBase
+{
+	virtual void LoadCustom(void* Dst, FStructLoadView Src, ECustomLoadMethod Method) const override {}
+};
+static FNoopLoadBinding GLoadNoop;
+
 
 template<class T>
 static TOptional<TConstArrayView<T>> GetContiguousSubset(TConstArrayView<T> View, const TBitArray<>& Keep)
@@ -424,7 +445,7 @@ struct FLoadPlanner
 	SubsetByteArray									SubsetSchemaData;
 	TSet<FStructSchemaId>							UnboundSaveIds;
 	
-	FLoadBatchPtr CreatePlans()
+	FLoadBatchPtr CreatePlans(ESchemaFormat Format)
 	{
 		check(NumStructSchemas(ReadId) == RuntimeIds.Num());
 
@@ -432,6 +453,22 @@ struct FLoadPlanner
 		const uint32 NumPlans = RuntimeIds.Num();
 		Plans.SetNumUninitialized(NumPlans);
 		SubsetSchemaSizes.SetNumUninitialized(NumPlans);
+
+		if (Format == ESchemaFormat::InMemoryNames)
+		{
+			FLoadIdBinderDummy LoadIds;
+			for (uint32 Idx = 0; Idx < NumPlans; ++Idx)
+			{
+				FLoadIdMapping Mapping;
+				Mapping.ReadId = { Idx };
+				Mapping.LoadId = { Idx };
+				Mapping.BindId = RuntimeIds[Idx];
+				CreatePlan(Mapping, LoadIds);
+			}
+
+			return CreateBatch(LoadIds);
+		}
+	
 		FLoadIdBinder LoadIds(RuntimeIds);
 		for (uint32 Idx = 0; Idx < NumPlans; ++Idx)
 		{
@@ -472,7 +509,8 @@ struct FLoadPlanner
 	}
 private:
 
-	FLoadBatchPtr CreateBatch(const FLoadIdBinder& LoadIds)
+	template<typename LoadIdBinder>
+	FLoadBatchPtr CreateBatch(const LoadIdBinder& LoadIds)
 	{
 		const uint32 NumPlans = Plans.Num();
 		const uint32 NumMappings = LoadIds.NumMappings();
@@ -529,7 +567,8 @@ private:
 		return FLoadBatchPtr(Out);
 	}
 
-	void CreatePlan(FLoadIdMapping Mapping, FLoadIdBinder& LoadIds)
+	template<class LoadIdBinder>
+	void CreatePlan(FLoadIdMapping Mapping, LoadIdBinder& LoadIds)
 	{
 		int32 SubsetSchemaOffset = SubsetSchemaData.Num();	
 		Plans[Mapping.LoadId.Idx] = CreatePlanInner(Mapping, LoadIds);
@@ -647,12 +686,20 @@ private:
 		return TmpSubset;
 	}
 
-	FLoadStructPlan CreatePlanInner(FLoadIdMapping Mapping, FLoadIdBinder& LoadIds)
+	template<class LoadIdBinder>
+	FLoadStructPlan CreatePlanInner(FLoadIdMapping Mapping, LoadIdBinder& LoadIds)
 	{
 		const FStructSchema& From = ResolveStructSchema(ReadId, Mapping.ReadId);
 		
 		TConstArrayView<FInnerStruct> LoweredInners;
-		if (const ICustomBinding* Custom = Customs.FindStruct(Mapping.BindId, /* out */ LoweredInners))
+		if constexpr (std::is_same_v<LoadIdBinder, FLoadIdBinderDummy>)
+		{
+			if (const ICustomBinding* Custom = Customs.FindStruct(Mapping.BindId))
+			{
+				return FLoadStructPlan(*Custom);
+			}
+		}
+		else if (const ICustomBinding* Custom = Customs.FindStruct(Mapping.BindId, /* out */ LoweredInners))
 		{
 			TArray<FInnerStruct, TInlineAllocator<8>> TmpSubset;
 			TConstArrayView<FInnerStruct> LoweredMembers = GetLoweredMembers(LoweredInners, From.GetMemberNames(), /* out */ TmpSubset);
@@ -676,20 +723,16 @@ private:
 			
 			// Type-erased structs
 			UnboundSaveIds.Add(Mapping.ReadId);
-			return FLoadStructPlan(GUnboundBinding);
+			return FLoadStructPlan(GLoadTypeErasedError);
 		}
 
-//		checkf(!From.Type.Scope && From.Type.Name.NumParameters == 2, TEXT("Unexpected bind id typename '%s' saved as '%s'. Only range-bound template parameters are memberless. "
-//				"They're always anonymous two-parameter types and uninstantiable as structs, bound via MakeAnonymousParametricType(). "),
-//				*Declarations.GetDebug().Print(From.Type),
-//				*Declarations.GetDebug().Print(Mapping.SaveId));
-		return FLoadStructPlan(GMemberlessBinding);
+		return FLoadStructPlan(GLoadNoop);
 	}
 };
 
-FLoadBatchPtr CreateLoadPlans(FReadBatchId ReadId, const FDeclarations& Declarations, const FCustomBindings& Customs, const FSchemaBindings& Schemas, TConstArrayView<FStructSchemaId> RuntimeIds)
+FLoadBatchPtr CreateLoadPlans(FReadBatchId ReadId, const FDeclarations& Declarations, const FCustomBindings& Customs, const FSchemaBindings& Schemas, TConstArrayView<FStructSchemaId> RuntimeIds, ESchemaFormat Format)
 {
-	return FLoadPlanner{ReadId, Declarations, Customs, Schemas, RuntimeIds}.CreatePlans();
+	return FLoadPlanner{ReadId, Declarations, Customs, Schemas, RuntimeIds}.CreatePlans(Format);
 }
 
 
@@ -925,11 +968,15 @@ private:
 		// Make code changes in FMemberReader::SkipMissingSparseMembers() too
 		while (bSparse && MemberIdx < Types.Num() && BitIt.GrabNext(ByteIt))
 		{
-			FMemberBindType Type = Types[MemberIdx];
-			FMemberBindType InnermostType = Type.IsRange() ? GrabInnerRanges(Type.AsRange()).InnerTypes.Last() : Type;
-			if (InnermostType.IsStruct())
+			FMemberBindType Type = Types[MemberIdx];		
+			EMemberKind Kind = Type.GetKind();
+			if (Kind == EMemberKind::Struct)
 			{
-				(void)GrabInnerStruct(InnermostType.AsStruct());
+				(void)GrabInnerStruct(Type.AsStruct());
+			}
+			else if (Kind == EMemberKind::Range)
+			{
+				(void)GrabInnerRanges(Type.AsRange());
 			}
 			++MemberIdx;
 		}
@@ -1000,6 +1047,7 @@ private:
 void LoadStruct(void* Dst, FByteReader Src, FStructSchemaId LoadId, const FLoadBatch& Batch)
 {
 	FLoadStructPlan Plan = Batch[LoadId];
+	
 	if (Plan.IsSchema())
 	{
 		if (Plan.IsSparseSchema())

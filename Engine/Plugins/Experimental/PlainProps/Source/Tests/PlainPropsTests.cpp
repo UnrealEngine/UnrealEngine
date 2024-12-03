@@ -211,7 +211,7 @@ void FTestBatchBuilder::AddObject(FStructSchemaId Schema, FMemberBuilder&& Membe
 TArray64<uint8> FTestBatchBuilder::Write()
 {
 	// Build partial schemas
-	FSchemasBuilder SchemaBuilders(Declarations, *this, Scratch);
+	FSchemasBuilder SchemaBuilders(Declarations, *this, Scratch, ESchemaFormat::StableNames);
 	for (const TPair<FStructSchemaId, FBuiltStruct*>& Object : Objects)
 	{
 		SchemaBuilders.NoteStructAndMembers(Object.Key, *Object.Value);

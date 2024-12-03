@@ -1103,8 +1103,8 @@ void BindNativeStruct(FSchemaBindings& Out, FStructSchemaId BindId, FStructSchem
 
 //////////////////////////////////////////////////////////////////////////
 
-// Save -> load struct ids for ESchemaFormat::InMemoryNames
-[[nodiscard]] PLAINPROPS_API TArray<FStructSchemaId> IndexInMemoryNames(const FSchemaBatch& Schemas,  FIdIndexerBase& Indexer);
+// Save -> load struct ids for ESchemaFormat::InMemoryNames, alternative to side-channel with ExtractRuntimeIds()
+[[nodiscard]] PLAINPROPS_API TArray<FStructSchemaId> IndexRuntimeIds(const FSchemaBatch& Schemas,  FIdIndexerBase& Indexer);
 
 // Save -> load ids for ESchemaFormat::StableNames
 struct FIdBinding
@@ -1137,8 +1137,8 @@ struct FIdBinding
 
 struct FIdTranslatorBase
 {
-	static uint32 CalculateTranslationSize(int32 NumSavedNames, const FSchemaBatch& Batch);
-	static FIdBinding TranslateIds(FMutableMemoryView To, FIdIndexerBase& Indexer, TConstArrayView<FNameId> TranslatedNames, const FSchemaBatch& From);
+	PLAINPROPS_API static uint32 CalculateTranslationSize(int32 NumSavedNames, const FSchemaBatch& Batch);
+	PLAINPROPS_API static FIdBinding TranslateIds(FMutableMemoryView To, FIdIndexerBase& Indexer, TConstArrayView<FNameId> TranslatedNames, const FSchemaBatch& From);
 };
 
 // Maps saved ids -> runtime load ids for ESchemaFormat::StableNames
@@ -1151,7 +1151,7 @@ struct FIdTranslator : FIdTranslatorBase
 		
 		// Translate names
 		TArrayView<FNameId> NewNames(reinterpret_cast<FNameId*>(&Allocator[0]), SavedNames.Num());
-		FNameId* NameIt = &NewNames[0];
+		FNameId* NameIt = NewNames.GetData();
 		for (const NameType& SavedName : SavedNames)
 		{
 			(*NameIt++) = Indexer.MakeName(SavedName);
@@ -1165,7 +1165,7 @@ struct FIdTranslator : FIdTranslatorBase
 	TArray<uint8, TInlineAllocator<1024>>	Allocator;
 };
 
-FSchemaBatch*			CreateTranslatedSchemas(const FSchemaBatch& Schemas, FIdBinding NewIds);
-void					DestroyTranslatedSchemas(const FSchemaBatch* Schemas);
+PLAINPROPS_API FSchemaBatch*	CreateTranslatedSchemas(const FSchemaBatch& Schemas, FIdBinding NewIds);
+PLAINPROPS_API void				DestroyTranslatedSchemas(const FSchemaBatch* Schemas);
 
 } // namespace PlainProps
