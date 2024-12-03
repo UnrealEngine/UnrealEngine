@@ -1845,7 +1845,7 @@ namespace uba
 
 					if (reader.GetLeft())
 					{
-						if (process.isRemote || m_traceView.version >= 36)
+						if (process.isRemote || m_traceView.version < 35)
 							sessionStats.Read(reader, m_traceView.version);
 						storageStats.Read(reader, m_traceView.version);
 						kernelStats.Read(reader, m_traceView.version);
@@ -2839,7 +2839,7 @@ namespace uba
 			processStats.Read(reader, m_traceView.version);
 			if (reader.GetLeft())
 			{
-				if (process.isRemote || m_traceView.version >= 36)
+				if (process.isRemote || m_traceView.version < 35)
 					sessionStats.Read(reader, m_traceView.version);
 				storageStats.Read(reader, m_traceView.version);
 				kernelStats.Read(reader, m_traceView.version);
