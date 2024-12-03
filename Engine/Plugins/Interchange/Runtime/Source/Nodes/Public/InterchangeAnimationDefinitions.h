@@ -49,7 +49,7 @@ enum class EInterchangePropertyTracks : int32
 	TranslucencySortDistanceOffset,
 	VisibleInRayTracing,
 	VisibleInSceneCaptureOnly,
-	Visibility, // This visibility property is set on the Actor
+	ActorHiddenInGame, // This visibility property is set on the Actor
 
 	/** Light Properties */
 	LightAffectGlobalIllumination,
@@ -317,7 +317,7 @@ enum class EInterchangePropertyTracks : int32
 	CameraUseFieldOfViewForLOD,
 
 	/** Common Mesh Properties */
-	MeshOverlayMaterialMaxDrawDistance, 
+	MeshOverlayMaterialMaxDrawDistance,
 
 	/** Skinned Mesh Properties */
 	SkinnedMeshCapsuleIndirectShadowMinVisibility,
@@ -344,6 +344,7 @@ enum class EInterchangePropertyTracks : int32
 	StaticMesh,
 
 	None = -1 UMETA(hidden),
+	Visibility UE_DEPRECATED(5.6, "Renamed to 'ActorHiddenInGame'") = ActorHiddenInGame UMETA(hidden)
 };
 
 namespace UE

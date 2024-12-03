@@ -138,7 +138,7 @@ namespace UE::DatasmithInterchange::AnimUtils
 		const FString ActorNodeUid = NodeUtils::GetActorUid(VisibilityAnimation.GetName());
 		TrackNode->SetCustomActorDependencyUid(ActorNodeUid);
 
-		TrackNode->SetCustomPropertyTrack(EInterchangePropertyTracks::Visibility);
+		TrackNode->SetCustomPropertyTrack(EInterchangePropertyTracks::ActorHiddenInGame);
 		TrackNode->SetCustomAnimationPayloadKey(TrackNode->GetUniqueID(), EInterchangeAnimationPayLoadType::STEPCURVE);
 
 		LevelSequenceNode->AddCustomAnimationTrackUid(TrackNode->GetUniqueID());

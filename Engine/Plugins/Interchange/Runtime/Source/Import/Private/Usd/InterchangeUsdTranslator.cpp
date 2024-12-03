@@ -109,7 +109,7 @@ namespace UE::InterchangeUsdTranslator::Private
 	// clang-format off
 	const static TMap<FName, EInterchangePropertyTracks> PropertyNameToTrackType = {
 		// Common properties
-		{UnrealIdentifiers::HiddenInGamePropertyName, 			EInterchangePropertyTracks::Visibility}, // Binding visibility to the actor works better for cameras
+		{UnrealIdentifiers::HiddenInGamePropertyName, 			EInterchangePropertyTracks::ActorHiddenInGame}, // Binding visibility to the actor works better for cameras
 
 		// Camera properties
 		// TODO: Need to add support for SensorHorizontalOffset and SensorVerticalOffset, once Interchange supports those

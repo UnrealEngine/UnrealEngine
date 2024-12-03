@@ -289,6 +289,26 @@ bool UInterchangeSceneNode::SetCustomPivotNodeTransform(const FTransform& Attrib
 	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(PivotNodeTransform, FTransform);
 }
 
+bool UInterchangeSceneNode::GetCustomComponentVisibility(bool& AttributeValue) const
+{
+	IMPLEMENT_NODE_ATTRIBUTE_GETTER(ComponentVisibility, bool);
+}
+
+bool UInterchangeSceneNode::SetCustomComponentVisibility(bool AttributeValue)
+{
+	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(ComponentVisibility, bool);
+}
+
+bool UInterchangeSceneNode::GetCustomActorVisibility(bool& AttributeValue) const
+{
+	IMPLEMENT_NODE_ATTRIBUTE_GETTER(ActorVisibility, bool);
+}
+
+bool UInterchangeSceneNode::SetCustomActorVisibility(bool AttributeValue)
+{
+	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(ActorVisibility, bool);
+}
+
 bool UInterchangeSceneNode::GetCustomAssetInstanceUid(FString& AttributeValue) const
 {
 	IMPLEMENT_NODE_ATTRIBUTE_GETTER(AssetInstanceUid, FString);

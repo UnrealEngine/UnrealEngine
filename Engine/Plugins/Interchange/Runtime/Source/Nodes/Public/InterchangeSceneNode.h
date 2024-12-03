@@ -135,12 +135,28 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Scene")
 	bool SetCustomPivotNodeTransform(const FTransform& AttributeValue);
 
+	/** Gets whether components spawned from this node should be visible */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Scene")
+	bool GetCustomComponentVisibility(bool& bOutIsVisible) const;
+
+	/** Sets whether components spawned from this node should be visible */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Scene")
+	bool SetCustomComponentVisibility(bool bInIsVisible);
+
+	/** Gets whether actors spawned from this node should be visible */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Scene")
+	bool GetCustomActorVisibility(bool& bOutIsVisible) const;
+
+	/** Sets whether actors spawned from this node should be visible */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Scene")
+	bool SetCustomActorVisibility(bool bInIsVisible);
+
 	/***********************************************************************************************
 	* Skeleton bind bone API Begin
-	* 
+	*
 	* Bind pose transform is the transform of the joint when the binding with the mesh was done.
 	* This attribute should be set only if this scene node represent a joint.
-	* 
+	*
 	* Time-zero transform is the transform of the node at time zero.
 	* Pipelines often have the option to evaluate the joint at time zero to create the bind pose.
 	* Time-zero bind pose is also used if the translator did not find any bind pose, or if we import
@@ -270,18 +286,22 @@ private:
 
 	//Scene node default local transforms.
 	const UE::Interchange::FAttributeKey Macro_CustomLocalTransformKey = UE::Interchange::FAttributeKey(TEXT("LocalTransform"));
-	
+
 	//Scene node Local bind pose transforms (the specialize type should be set to joint)
 	const UE::Interchange::FAttributeKey Macro_CustomBindPoseLocalTransformKey = UE::Interchange::FAttributeKey(TEXT("BindPoseLocalTransform"));
-	
+
 	//Scene node local transforms at time zero. This attribute is important for rigid mesh import or if the translator did not fill the bind pose.
 	const UE::Interchange::FAttributeKey Macro_CustomTimeZeroLocalTransformKey = UE::Interchange::FAttributeKey(TEXT("TimeZeroLocalTransform"));
-	
+
 	//A scene node can have a transform apply to the mesh it reference.
 	const UE::Interchange::FAttributeKey Macro_CustomGeometricTransformKey = UE::Interchange::FAttributeKey(TEXT("GeometricTransform"));
 
 	//A scene node can have a pivot transform apply to the mesh it reference (use this pivot only if you are not baking the vertices of the mesh).
 	const UE::Interchange::FAttributeKey Macro_CustomPivotNodeTransformKey = UE::Interchange::FAttributeKey(TEXT("PivotNodeTransform"));
+
+	//A scene node can be invisible, but still be imported. We have two of these to match how you can separately animate actor and component visibility
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(ComponentVisibility);
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(ActorVisibility);
 
 	//A scene node can reference an asset. Asset can be Mesh, Light, camera...
 	const UE::Interchange::FAttributeKey Macro_CustomAssetInstanceUidKey = UE::Interchange::FAttributeKey(TEXT("AssetInstanceUid"));

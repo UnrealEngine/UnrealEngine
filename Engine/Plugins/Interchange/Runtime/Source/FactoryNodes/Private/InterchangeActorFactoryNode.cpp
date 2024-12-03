@@ -35,7 +35,12 @@ bool UInterchangeActorFactoryNode::GetCustomGlobalTransform(FTransform& Attribut
 
 bool UInterchangeActorFactoryNode::SetCustomGlobalTransform(const FTransform& AttributeValue, bool bAddApplyDelegate)
 {
-	IMPLEMENT_NODE_ATTRIBUTE_SETTER_WITH_CUSTOM_DELEGATE_WITH_CUSTOM_CLASS(UInterchangeActorFactoryNode, GlobalTransform, FTransform, USceneComponent);
+	IMPLEMENT_NODE_ATTRIBUTE_SETTER_WITH_CUSTOM_DELEGATE_WITH_CUSTOM_CLASS(
+		UInterchangeActorFactoryNode,
+		GlobalTransform,
+		FTransform,
+		USceneComponent
+	);
 }
 
 bool UInterchangeActorFactoryNode::GetCustomLocalTransform(FTransform& AttributeValue) const
@@ -45,7 +50,32 @@ bool UInterchangeActorFactoryNode::GetCustomLocalTransform(FTransform& Attribute
 
 bool UInterchangeActorFactoryNode::SetCustomLocalTransform(const FTransform& AttributeValue, bool bAddApplyDelegate)
 {
-	IMPLEMENT_NODE_ATTRIBUTE_SETTER_WITH_CUSTOM_DELEGATE_WITH_CUSTOM_CLASS(UInterchangeActorFactoryNode, GlobalTransform, FTransform, USceneComponent);
+	IMPLEMENT_NODE_ATTRIBUTE_SETTER_WITH_CUSTOM_DELEGATE_WITH_CUSTOM_CLASS(
+		UInterchangeActorFactoryNode,
+		GlobalTransform,
+		FTransform,
+		USceneComponent
+	);
+}
+
+bool UInterchangeActorFactoryNode::GetCustomComponentVisibility(bool& AttributeValue) const
+{
+	IMPLEMENT_NODE_ATTRIBUTE_GETTER(ComponentVisibility, bool);
+}
+
+bool UInterchangeActorFactoryNode::SetCustomComponentVisibility(bool AttributeValue, bool bAddApplyDelegate)
+{
+	IMPLEMENT_NODE_ATTRIBUTE_SETTER_WITH_CUSTOM_DELEGATE_WITH_CUSTOM_CLASS(UInterchangeActorFactoryNode, ComponentVisibility, bool, USceneComponent);
+}
+
+bool UInterchangeActorFactoryNode::GetCustomActorVisibility(bool& AttributeValue) const
+{
+	IMPLEMENT_NODE_ATTRIBUTE_GETTER(ActorVisibility, bool);
+}
+
+bool UInterchangeActorFactoryNode::SetCustomActorVisibility(bool AttributeValue, bool bAddApplyDelegate)
+{
+	IMPLEMENT_NODE_ATTRIBUTE_SETTER_WITH_CUSTOM_DELEGATE_WITH_CUSTOM_CLASS(UInterchangeActorFactoryNode, ActorVisibility, bool, USceneComponent);
 }
 
 bool UInterchangeActorFactoryNode::ApplyCustomGlobalTransformToAsset(UObject* Asset) const
@@ -86,13 +116,116 @@ bool UInterchangeActorFactoryNode::FillCustomGlobalTransformFromAsset(UObject* A
 	return false;
 }
 
+bool UInterchangeActorFactoryNode::ApplyCustomComponentVisibilityToAsset(UObject* Asset) const
+{
+	bool bVisible = true;
+	if (GetCustomComponentVisibility(bVisible))
+	{
+		if (USceneComponent* Component = Cast<USceneComponent>(Asset))
+		{
+			Component->SetVisibility(bVisible);
+			return true;
+		}
+	}
+
+	return false;
+}
+
+bool UInterchangeActorFactoryNode::FillCustomComponentVisibilityFromAsset(UObject* Asset)
+{
+	if (const USceneComponent* Component = Cast<USceneComponent>(Asset))
+	{
+		const bool bVisible = Component->GetVisibleFlag();
+		const bool bAddApplyDelegate = false;
+		return SetCustomComponentVisibility(bVisible, bAddApplyDelegate);
+	}
+
+	return false;
+}
+
+bool UInterchangeActorFactoryNode::ApplyCustomActorVisibilityToAsset(UObject* Asset) const
+{
+	bool bVisible = true;
+	if (GetCustomActorVisibility(bVisible))
+	{
+		AActor* Actor = nullptr;
+		if (USceneComponent* Component = Cast<USceneComponent>(Asset))
+		{
+			Actor = Component->GetOwner();
+		}
+		else
+		{
+			Actor = Cast<AActor>(Asset);
+		}
+
+		if (Actor)
+		{
+			Actor->SetActorHiddenInGame(!bVisible);
+#if WITH_EDITOR
+			// This also hides the actor on the editor viewport
+			Actor->SetIsTemporarilyHiddenInEditor(!bVisible);
+#endif	  // WITH_EDITOR
+			return true;
+		}
+	}
+
+	return false;
+}
+
+bool UInterchangeActorFactoryNode::FillCustomActorVisibilityFromAsset(UObject* Asset)
+{
+	AActor* Actor = nullptr;
+	if (USceneComponent* Component = Cast<USceneComponent>(Asset))
+	{
+		Actor = Component->GetOwner();
+	}
+	else
+	{
+		Actor = Cast<AActor>(Asset);
+	}
+
+	if (Actor)
+	{
+#if WITH_EDITOR
+		const bool bVisible = !Actor->IsHiddenEd() && !Actor->IsHidden();
+#else
+		const bool bVisible = !Actor->IsHidden();
+#endif	  // WITH_EDITOR
+
+		const bool bAddApplyDelegate = false;
+		return SetCustomActorVisibility(bVisible, bAddApplyDelegate);
+	}
+
+	return false;
+}
+
 void UInterchangeActorFactoryNode::CopyWithObject(const UInterchangeFactoryBaseNode* SourceNode, UObject* Object)
 {
 	Super::CopyWithObject(SourceNode, Object);
 
 	if (const UInterchangeActorFactoryNode* ActorFactoryNode = Cast<UInterchangeActorFactoryNode>(SourceNode))
 	{
-		COPY_NODE_DELEGATES_WITH_CUSTOM_DELEGATE(ActorFactoryNode, UInterchangeActorFactoryNode, GlobalTransform, FTransform, USceneComponent::StaticClass())
+		COPY_NODE_DELEGATES_WITH_CUSTOM_DELEGATE(
+			ActorFactoryNode,
+			UInterchangeActorFactoryNode,
+			GlobalTransform,
+			FTransform,
+			USceneComponent::StaticClass()
+		)
+		COPY_NODE_DELEGATES_WITH_CUSTOM_DELEGATE(
+			ActorFactoryNode,
+			UInterchangeActorFactoryNode,
+			ComponentVisibility,
+			bool,
+			USceneComponent::StaticClass()
+		)
+		COPY_NODE_DELEGATES_WITH_CUSTOM_DELEGATE(
+			ActorFactoryNode,
+			UInterchangeActorFactoryNode,
+			ActorVisibility,
+			bool,
+			USceneComponent::StaticClass()
+		)
 	}
 }
 
@@ -158,5 +291,6 @@ void UInterchangeActorFactoryNode::OnRestoreAllCustomAttributeDelegates()
 {
 	REFILL_CUSTOM_ATTRIBUTE_APPLY_DELEGATE(GlobalTransform, FTransform)
 	REFILL_CUSTOM_ATTRIBUTE_APPLY_DELEGATE(LocalTransform, FTransform)
+	REFILL_CUSTOM_ATTRIBUTE_APPLY_DELEGATE(ComponentVisibility, bool)
+	REFILL_CUSTOM_ATTRIBUTE_APPLY_DELEGATE(ActorVisibility, bool)
 }
-

@@ -29,6 +29,18 @@ public:
 	bool SetCustomLocalTransform(const FTransform& AttributeValue, bool bAddApplyDelegate = true);
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | ActorFactory")
+	bool GetCustomComponentVisibility(bool& AttributeValue) const;
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | ActorFactory")
+	bool SetCustomComponentVisibility(bool AttributeValue, bool bAddApplyDelegate = true);
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | ActorFactory")
+	bool GetCustomActorVisibility(bool& AttributeValue) const;
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | ActorFactory")
+	bool SetCustomActorVisibility(bool AttributeValue, bool bAddApplyDelegate = true);
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | ActorFactory")
 	bool GetCustomActorClassName(FString& AttributeValue) const
 	{
 		IMPLEMENT_NODE_ATTRIBUTE_GETTER(ActorClassName, FString);
@@ -87,10 +99,18 @@ private:
 	bool ApplyCustomGlobalTransformToAsset(UObject* Asset) const;
 	bool FillCustomGlobalTransformFromAsset(UObject* Asset);
 
-	const UE::Interchange::FAttributeKey Macro_CustomGlobalTransformKey = UE::Interchange::FAttributeKey(TEXT("GlobalTransform"));
-	const UE::Interchange::FAttributeKey Macro_CustomLocalTransformKey = UE::Interchange::FAttributeKey(TEXT("LocalTransform"));
-	const UE::Interchange::FAttributeKey Macro_CustomActorClassNameKey = UE::Interchange::FAttributeKey(TEXT("ActorClassName"));
-	const UE::Interchange::FAttributeKey Macro_CustomMobilityKey = UE::Interchange::FAttributeKey(TEXT("Mobility"));
+	bool ApplyCustomComponentVisibilityToAsset(UObject* Asset) const;
+	bool FillCustomComponentVisibilityFromAsset(UObject* Asset);
+
+	bool ApplyCustomActorVisibilityToAsset(UObject* Asset) const;
+	bool FillCustomActorVisibilityFromAsset(UObject* Asset);
+
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(GlobalTransform);
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(LocalTransform);
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(ComponentVisibility);
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(ActorVisibility);
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(ActorClassName);
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(Mobility);
 
 	//A scene node can be part of multiple Layers.
 	UE::Interchange::TArrayAttributeHelper<FString> LayerNames;

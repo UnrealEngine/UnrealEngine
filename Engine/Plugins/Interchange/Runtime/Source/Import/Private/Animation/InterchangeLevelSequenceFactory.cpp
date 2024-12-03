@@ -603,7 +603,7 @@ namespace UE::Interchange::Private
 		UE::Interchange::FAnimationPayloadData* PayloadData = &PayloadDataArray[0];
 
 		FGuid ObjectBinding;
-		if(PropertyTrack == EInterchangePropertyTracks::Visibility)
+		if(PropertyTrack == EInterchangePropertyTracks::ActorHiddenInGame)
 		{
 			ObjectBinding = BindActorToLevelSequence(Actor);
 		}

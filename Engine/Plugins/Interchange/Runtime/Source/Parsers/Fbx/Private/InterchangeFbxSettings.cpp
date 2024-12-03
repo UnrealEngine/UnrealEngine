@@ -8,7 +8,7 @@ UInterchangeFbxSettings::UInterchangeFbxSettings()
 	{
 		PredefinedPropertyTracks =
 		{
-			{ TEXT("bHidden"), {EInterchangePropertyTracks::Visibility} },
+			{ TEXT("bHidden"), {EInterchangePropertyTracks::ActorHiddenInGame} },
 			{ TEXT("bAutoActivate"), {EInterchangePropertyTracks::AutoActivate} },
 
 			{ TEXT("Intensity"), { EInterchangePropertyTracks::LightIntensity}	},
