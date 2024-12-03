@@ -134,7 +134,7 @@ namespace UE::OSC
 			return *(TNumericType*)(Temp) = InValue;
 #endif // !PLATFORM_LITTLE_ENDIAN
 
-			Write(Temp, 4);
+			Write(Temp, NumBytes);
 		}
 
 		/** Read data from stream into a provided buffer. */
