@@ -5879,7 +5879,7 @@ void FRenderer::DrawGeometry(
 	RDG_EVENT_SCOPE(GraphBuilder, "Nanite::DrawGeometry");
 
 	// Use multiview path unless we know for sure it's a single CPU-provided view
-	bMultiView = InViewDrawRanges || (NumViews != 1);
+	bMultiView = (NumViews != 1);
 
 	check(!Nanite::GStreamingManager.IsAsyncUpdateInProgress());
 	// It is not possible to drive rendering from both an explicit list and instance culling at the same time.

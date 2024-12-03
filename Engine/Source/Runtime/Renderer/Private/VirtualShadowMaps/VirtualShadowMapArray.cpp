@@ -3239,7 +3239,7 @@ void FVirtualShadowMapArray::RenderVirtualShadowMapsNanite(
 			VisibilityQuery,
 			CompactedViews,
 			ViewDrawRanges,
-			true,		// VSM pass is always "multiview"
+			0,			// GPU provided view counts (multiview)
 			SceneInstanceCullingQueries[Index],
 			nullptr		// OptionalInstanceDraws
 		);
