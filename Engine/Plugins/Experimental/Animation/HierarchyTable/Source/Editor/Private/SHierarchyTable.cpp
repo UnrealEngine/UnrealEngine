@@ -3,11 +3,13 @@
 #include "SHierarchyTable.h"
 
 #include "HierarchyTableEditorModule.h"
-#include "Modules/ModuleManager.h"
+#include "Framework/Commands/GenericCommands.h"
 #include "HierarchyTable.h"
-#include "Widgets/Views/STreeView.h"
-#include "SHierarchyTableRow.h"
 #include "IHierarchyTableColumn.h"
+#include "Modules/ModuleManager.h"
+#include "ScopedTransaction.h"
+#include "SHierarchyTableRow.h"
+#include "Widgets/Views/STreeView.h"
 
 #define LOCTEXT_NAMESPACE "SHierarchyTable"
 
@@ -110,7 +112,11 @@ void SHierarchyTable::TreeView_OnItemScrolledIntoView(TSharedPtr<FTreeItem> InIt
 
 TSharedRef<ITableRow> SHierarchyTable::TreeView_GenerateItemRow(TSharedPtr<SHierarchyTable::FTreeItem> Item, const TSharedRef<STableViewBase>& OwnerTable)
 {
-	return SNew(SHierarchyTableRow, OwnerTable, SharedThis(this), Item);
+	return SNew(SHierarchyTableRow, OwnerTable, SharedThis(this), Item)
+		.OnRenamed_Lambda([this, Item](const FName NewName)
+			{
+				return TableHandler->RenameEntry(Item->Index, NewName);
+			});
 }
 
 TSharedPtr<SWidget> SHierarchyTable::TreeView_HandleContextMenuOpening()
@@ -123,6 +129,52 @@ TSharedPtr<SWidget> SHierarchyTable::TreeView_HandleContextMenuOpening()
 	if (SelectedItems.Num() > 0)
 	{
 		TableHandler->ExtendContextMenu(MenuBuilder, *this);
+
+		MenuBuilder.AddMenuSeparator();
+
+		MenuBuilder.AddMenuEntry(
+			LOCTEXT("RenameEntry_Label", "Rename"),
+			LOCTEXT("RenameEntry_Tooltip", "Rename the selected entry"),
+			FGenericCommands::Get().Rename->GetIcon(),
+			FUIAction(
+				FExecuteAction::CreateLambda([this, SelectedItems]()
+					{
+						const FScopedTransaction Transaction(LOCTEXT("RenameEntry_Transaction", "Rename Entry"));
+						HierarchyTable->Modify();
+
+						SelectedItems[0]->OnRenameRequested.ExecuteIfBound();
+					}
+				),
+				FCanExecuteAction::CreateLambda([this, SelectedItems]()
+					{
+						return TableHandler->CanRenameEntry(SelectedItems[0]->Index);
+					}
+				)
+			));
+
+		MenuBuilder.AddMenuEntry(
+			LOCTEXT("RemoveEntry_Label", "Remove"),
+			LOCTEXT("RemoveEntry_Tooltip", "Remove the selected entry"),
+			FGenericCommands::Get().Delete->GetIcon(),
+			FUIAction(
+				FExecuteAction::CreateLambda([this, SelectedItems]()
+					{
+						const FScopedTransaction Transaction(LOCTEXT("RemoveEntry_Transaction", "Remove Entry"));
+						HierarchyTable->Modify();
+
+						const bool bSuccess = TableHandler->RemoveEntry(SelectedItems[0]->Index);
+						if (ensure(bSuccess))
+						{
+							RegenerateTreeViewItems();
+						}
+					}
+				),
+				FCanExecuteAction::CreateLambda([this, SelectedItems]()
+					{
+						return TableHandler->CanRemoveEntry(SelectedItems[0]->Index);
+					}
+				)
+			));
 	}
 
 	return MenuBuilder.MakeWidget();
@@ -203,6 +255,16 @@ void SHierarchyTable::RegenerateTreeViewItems()
 			}
 		}
 	}
+}
+
+void SHierarchyTable::PostUndo(bool bSuccess)
+{
+	RegenerateTreeViewItems();
+}
+
+void SHierarchyTable::PostRedo(bool bSuccess)
+{
+	RegenerateTreeViewItems();
 }
 
 #undef LOCTEXT_NAMESPACE

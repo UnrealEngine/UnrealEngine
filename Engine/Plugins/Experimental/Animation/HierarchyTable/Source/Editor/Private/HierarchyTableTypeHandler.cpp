@@ -18,3 +18,35 @@ FSlateColor UHierarchyTable_TableTypeHandler::GetEntryIconColor(const int32 Entr
 {
 	return FSlateColor::UseForeground();
 }
+
+bool UHierarchyTable_TableTypeHandler::RenameEntry(const int32 EntryIndex, const FName NewName)
+{
+	if (!ensure(CanRenameEntry(EntryIndex)))
+	{
+		return false;
+	}
+
+	if (HierarchyTable->HasIdentifier(NewName))
+	{
+		return false;
+	}
+
+	if (FHierarchyTableEntryData* const Entry = HierarchyTable->GetMutableTableEntry(EntryIndex))
+	{
+		Entry->Identifier = NewName;
+	}
+
+	return true;
+}
+
+bool UHierarchyTable_TableTypeHandler::RemoveEntry(const int32 EntryIndex)
+{
+	if (!ensure(CanRemoveEntry(EntryIndex)))
+	{
+		return false;
+	}
+
+	HierarchyTable->RemoveEntry(EntryIndex);
+
+	return true;
+}

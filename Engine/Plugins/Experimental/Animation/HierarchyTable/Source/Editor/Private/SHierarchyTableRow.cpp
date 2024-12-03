@@ -52,7 +52,7 @@ void SHierarchyTableRow::OnCommitRename(const FText& InText, ETextCommit::Type C
 
 	if (OnRenamed.IsBound())
 	{
-		const bool bSuccess = OnRenamed.Execute(OldName, NewName);
+		const bool bSuccess = OnRenamed.Execute(NewName);
 		if (bSuccess)
 		{
 			TreeItem->Name = NewName;
@@ -88,6 +88,24 @@ TSharedRef<SWidget> SHierarchyTableRow::GenerateWidgetForColumn(const FName& Col
 					.Text_Lambda([this]()
 						{
 							return FText::FromName(TreeItem->Name);
+						})
+					.OnVerifyTextChanged_Lambda([this](const FText& InNewText, FText& OutErrorMessage) -> bool
+						{
+							if (InNewText.IsEmpty())
+							{
+								OutErrorMessage = LOCTEXT("AttributeNameEmpty", "Name can't be empty.");
+								return false;
+							}
+
+							const FName CurrentName = HierarchyTableWidget->HierarchyTable->GetTableEntry(TreeItem->Index)->Identifier;
+
+							if (HierarchyTableWidget->HierarchyTable->HasIdentifier(FName(InNewText.ToString())) && !InNewText.EqualTo(FText::FromName(CurrentName)))
+							{
+								OutErrorMessage = LOCTEXT("AttributeNameExists", "Name already exists in the hierarchy.");
+								return false;
+							}
+
+							return true;
 						})
 					.OnTextCommitted(this, &SHierarchyTableRow::OnCommitRename)
 			];

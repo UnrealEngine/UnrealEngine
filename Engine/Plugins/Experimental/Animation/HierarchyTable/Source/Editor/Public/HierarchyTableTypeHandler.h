@@ -38,6 +38,12 @@ public:
 
 	virtual void ConstructHierarchy() {};
 
+	virtual bool CanRenameEntry(const int32 EntryIndex) const { return false; }
+	virtual bool RenameEntry(const int32 EntryIndex, const FName NewName);
+
+	virtual bool CanRemoveEntry(const int32 EntryIndex) const { return false; }
+	virtual bool RemoveEntry(const int32 EntryIndex);
+
 protected:
 	TObjectPtr<UHierarchyTable> HierarchyTable;
 };

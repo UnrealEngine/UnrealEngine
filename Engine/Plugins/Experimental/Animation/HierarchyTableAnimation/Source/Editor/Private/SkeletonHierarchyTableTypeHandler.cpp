@@ -138,34 +138,50 @@ void UHierarchyTable_TableTypeHandler_Skeleton::ExtendContextMenu(FMenuBuilder& 
 			})
 	);
 
-	MenuBuilder.AddMenuEntry(
+	MenuBuilder.AddSubMenu(
 		LOCTEXT("AddAttribute_Label", "Add Attribute"),
-		LOCTEXT("AddAttribute_Tooltip", "Add a new attribute entry parented to this entry"),
-		FSlateIcon(),
-		FUIAction(
-			FExecuteAction::CreateLambda([this, SelectedIndex, &HierarchyTableView]()
+		LOCTEXT("AddAttribut_Tooltip", "Add a new attribute entry parented to this entry"),
+		FNewMenuDelegate::CreateLambda([this, SelectedIndex, &HierarchyTableView, &PersonaModule, TableMetadata](FMenuBuilder& InSubMenuBuilder)
+			{
+				InSubMenuBuilder.BeginSection(NAME_None, LOCTEXT("NewAttributeSection", "New Attribute"));
 				{
-					AddAttribute(SelectedIndex, "Test");
-					HierarchyTableView.RegenerateHierarchy();
-				}
-			)
-		));
+					InSubMenuBuilder.AddWidget(
+						SNew(SBox)
+						.Padding(FMargin(8.0f, 0.0f))
+						[
+							SNew(SEditableTextBox)
+								.Text(LOCTEXT("NewAttributeDefault", "NewAttribute"))
+								.OnTextCommitted_Lambda([this, SelectedIndex, &HierarchyTableView](const FText& InText, ETextCommit::Type InTextCommit)
+									{
+										if (InTextCommit == ETextCommit::OnEnter)
+										{
+											const int32 ParentIndex = SelectedIndex == INDEX_NONE ? 0 : SelectedIndex;
+											AddAttribute(ParentIndex, FName(InText.ToString()));
+											HierarchyTableView.RegenerateHierarchy();
+										}
+									})
+								.OnVerifyTextChanged_Lambda([this](const FText& InNewText, FText& OutErrorMessage) -> bool
+									{
+										if (InNewText.IsEmpty())
+										{
+											OutErrorMessage = LOCTEXT("RenameEmpty", "Name can't be empty.");
+											return false;
+										}
 
-	if (EntryMetadata.EntryType == ESkeletonHierarchyTable_TablePayloadEntryType::Curve || EntryMetadata.EntryType == ESkeletonHierarchyTable_TablePayloadEntryType::Attribute)
-	{
-		MenuBuilder.AddMenuEntry(
-			LOCTEXT("RemoveEntry_Label", "Remove Entry"),
-			LOCTEXT("RemoveEntry_Tooltip", "Remove the selected entry"),
-			FSlateIcon(),
-			FUIAction(
-				FExecuteAction::CreateLambda([this, SelectedIndex, &HierarchyTableView]()
-					{
-						RemoveCurve(SelectedIndex);
-						HierarchyTableView.RegenerateHierarchy();
-					}
-				)
-			));
-	}
+										if (HierarchyTable->HasIdentifier(FName(InNewText.ToString())))
+										{
+											OutErrorMessage = LOCTEXT("RenameExists", "Name already exists in the hierarchy.");
+											return false;
+										}
+
+										return true;
+									})
+						],
+						FText::GetEmpty(), true);
+				}
+				InSubMenuBuilder.EndSection();
+			})
+	);
 }
 
 void UHierarchyTable_TableTypeHandler_Skeleton::ConstructHierarchy()
@@ -276,6 +292,32 @@ void UHierarchyTable_TableTypeHandler_Skeleton::AddAttribute(const int32 ParentI
 	}
 
 	HierarchyTable->AddEntry(NewEntry);
+}
+
+bool UHierarchyTable_TableTypeHandler_Skeleton::CanRenameEntry(const int32 EntryIndex) const
+{
+	if (const FHierarchyTableEntryData* const Entry = HierarchyTable->GetTableEntry(EntryIndex))
+	{
+		const FHierarchyTable_TablePayloadType_Skeleton& EntryMetadata = Entry->GetMetadata<FHierarchyTable_TablePayloadType_Skeleton>();
+		const ESkeletonHierarchyTable_TablePayloadEntryType EntryType = EntryMetadata.EntryType;
+
+		return EntryType == ESkeletonHierarchyTable_TablePayloadEntryType::Curve || EntryType == ESkeletonHierarchyTable_TablePayloadEntryType::Attribute;
+	}
+
+	return false;
+}
+
+bool UHierarchyTable_TableTypeHandler_Skeleton::CanRemoveEntry(const int32 EntryIndex) const
+{
+	if (const FHierarchyTableEntryData* const Entry = HierarchyTable->GetTableEntry(EntryIndex))
+	{
+		const FHierarchyTable_TablePayloadType_Skeleton& EntryMetadata = Entry->GetMetadata<FHierarchyTable_TablePayloadType_Skeleton>();
+		const ESkeletonHierarchyTable_TablePayloadEntryType EntryType = EntryMetadata.EntryType;
+
+		return EntryType == ESkeletonHierarchyTable_TablePayloadEntryType::Curve || EntryType == ESkeletonHierarchyTable_TablePayloadEntryType::Attribute;
+	}
+
+	return false;
 }
 
 #undef LOCTEXT_NAMESPACE

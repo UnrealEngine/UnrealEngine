@@ -11,7 +11,7 @@
 class SHierarchyTableRow : public SMultiColumnTableRow<TSharedPtr<SHierarchyTable::FTreeItem>>
 {
 public:
-	DECLARE_DELEGATE_RetVal_TwoParams(bool /* Success */, FOnRenamed, FName /* Old Name */, FName /* New Name */);
+	DECLARE_DELEGATE_RetVal_OneParam(bool /* Success */, FOnRenamed, FName /* New Name */);
 	DECLARE_DELEGATE_TwoParams(FOnReparented, FName /* Attribute Name */, FName /* New Parent Name */);
 
 	SLATE_BEGIN_ARGS(SHierarchyTableRow) {}

@@ -7,13 +7,14 @@
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Views/STableViewBase.h"
 #include "Widgets/Views/STreeView.h"
+#include "EditorUndoClient.h"
 
 class ITableRow;
 class SHierarchyTableRow;
 class UHierarchyTable;
 class UHierarchyTable_TableTypeHandler;
 
-class SHierarchyTable : public SCompoundWidget, public IHierarchyTable
+class SHierarchyTable : public SCompoundWidget, public IHierarchyTable, public FSelfRegisteringEditorUndoClient
 {
 public:
 	friend SHierarchyTableRow;
@@ -42,6 +43,10 @@ public:
 	// IHierarchyTable
 	int32 GetSelectedEntryIndex() const override;
 	void RegenerateHierarchy() override;
+
+	// FSelfRegisteringEditorUndoClient
+	void PostUndo(bool bSuccess) override;
+	void PostRedo(bool bSuccess) override;
 
 private:
 	void TreeView_HandleGetChildren(TSharedPtr<FTreeItem> InItem, TArray<TSharedPtr<FTreeItem>>& OutChildren) const;

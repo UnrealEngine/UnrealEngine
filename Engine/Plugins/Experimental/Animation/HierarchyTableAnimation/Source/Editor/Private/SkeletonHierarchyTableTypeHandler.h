@@ -24,6 +24,10 @@ public:
 
 	virtual FSlateColor GetEntryIconColor(const int32 EntryIndex) const override;
 
+	virtual bool CanRenameEntry(const int32 EntryIndex) const override;
+
+	virtual bool CanRemoveEntry(const int32 EntryIndex) const override;
+
 private:
 	void AddCurve(const int32 ParentIndex, const FName Identifier) const;
 	void RemoveCurve(const int32 Index) const;
