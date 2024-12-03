@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Misc/NamePermissionList.h"
+#include "PermissionDelegate.h"
 #include "Templates/SubclassOf.h"
 #include "UObject/Object.h"
 
@@ -32,7 +33,7 @@ protected:
 	 * 
 	 * Note: The list ID is to be defined internally by the derived type.
 	 */ 
-	FNamePermissionList& GetNamePermissionList(FName ListId);
+	FNamePermissionList& GetNamePermissionList(FName ListId) const;
 
 	/**
 	 * Derived types can use this method to access a specific allow/deny
@@ -40,16 +41,38 @@ protected:
 	 *
 	 * Note: The list ID is to be defined internally by the derived type.
 	 */
-	FPathPermissionList& GetPathPermissionList(FName ListId);
+	FPathPermissionList& GetPathPermissionList(FName ListId) const;
+
+	/**
+	 * Derived types can use this method to access a custom permission
+	 * callback with a specific delegate ID.
+	 * 
+	 * Note: Delegate ID is to be defined internally by the derived type.
+	 */
+	template<typename DelegateType>
+	TPermissionDelegate<DelegateType>& GetPermissionDelegate(FName DelegateId) const
+	{
+		TSharedRef<IPermissionDelegate>* DelegatePtr = PermissionDelegates.Find(DelegateId);
+		if (!DelegatePtr)
+		{
+			DelegatePtr = &PermissionDelegates.Add(DelegateId, MakeShared<TPermissionDelegate<DelegateType>>(DelegateId));
+		}
+		
+		return *StaticCastSharedRef<TPermissionDelegate<DelegateType>>(*DelegatePtr);
+	}
 
 private:
 	/** Allow/deny lists for names. Map keys are internal to derived types. */
 	typedef TMap<FName, FNamePermissionList> FNamePermissionLists;
-	FNamePermissionLists NamePermissionLists;
+	mutable FNamePermissionLists NamePermissionLists;
 
 	/** Allow/deny lists for paths. Map keys are internal to derived types. */
 	typedef TMap<FName, FPathPermissionList> FPathPermissionLists;
-	FPathPermissionLists PathPermissionLists;
+	mutable FPathPermissionLists PathPermissionLists;
+
+	/** Added permission delegates. Map keys are internal to derived types. */
+	typedef TMap<FName, TSharedRef<IPermissionDelegate>> FPermissionDelegates;
+	mutable FPermissionDelegates PermissionDelegates;
 };
 
 /**

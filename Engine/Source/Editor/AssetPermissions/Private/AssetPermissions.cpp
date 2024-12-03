@@ -20,15 +20,23 @@ bool UAssetPermissions::HasFiltering() const
 		}
 	}
 
+	for (FPermissionDelegates::TConstIterator It(PermissionDelegates); It; ++It)
+	{
+		if ((*It->Value).HasFiltering())
+		{
+			return true;
+		}
+	}
+
 	return false;
 }
 
-FNamePermissionList& UAssetPermissions::GetNamePermissionList(FName ListId)
+FNamePermissionList& UAssetPermissions::GetNamePermissionList(FName ListId) const
 {
 	return NamePermissionLists.FindOrAdd(ListId);
 }
 
-FPathPermissionList& UAssetPermissions::GetPathPermissionList(FName ListId)
+FPathPermissionList& UAssetPermissions::GetPathPermissionList(FName ListId) const
 {
 	return PathPermissionLists.FindOrAdd(ListId);
 }
