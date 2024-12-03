@@ -100,6 +100,20 @@ void UEnhancedInputLocalPlayerSubsystem::ControlMappingsRebuiltThisFrame()
 	ControlMappingsRebuiltDelegate.Broadcast();
 }
 
+void UEnhancedInputLocalPlayerSubsystem::AddMappingContext(const UInputMappingContext* MappingContext, int32 Priority, const FModifyContextOptions& Options)
+{
+	IEnhancedInputSubsystemInterface::AddMappingContext(MappingContext, Priority, Options);
+	
+	OnMappingContextAdded.Broadcast(MappingContext);
+}
+
+void UEnhancedInputLocalPlayerSubsystem::RemoveMappingContext(const UInputMappingContext* MappingContext, const FModifyContextOptions& Options)
+{
+	IEnhancedInputSubsystemInterface::RemoveMappingContext(MappingContext, Options);
+	
+	OnMappingContextRemoved.Broadcast(MappingContext);
+}
+
 // **************************************************************************************************
 // *
 // * UEnhancedInputWorldSubsystem

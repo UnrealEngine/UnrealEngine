@@ -261,4 +261,7 @@ public:
 
 	// The source action that this instance is created from
 	const UInputAction* GetSourceAction() const { return SourceAction; }
+
+	void AddInputTrigger(UInputTrigger* InputTrigger) { Triggers.Add(InputTrigger); }
+	void RemoveInputTrigger(UInputTrigger* InputTrigger) { Triggers.Remove(InputTrigger); }
 };

@@ -151,6 +151,10 @@ protected:
 	/** Array of data that represents what keys should be consumed if an enhanced input action is in a specific triggered state */
 	UPROPERTY()
 	TMap<TObjectPtr<const UInputAction>, FKeyConsumptionOptions> KeyConsumptionData;
+	
+	/** Tracked action values. Queryable. */
+	UPROPERTY(Transient)
+	mutable TMap<TObjectPtr<const UInputAction>, FInputActionInstance> ActionInstanceData;
 
 private:
 
@@ -207,10 +211,6 @@ private:
 
 	// Number of active binds by key
 	TMap<FKey, int32> EnhancedKeyBinds;
-
-	/** Tracked action values. Queryable. */
-	UPROPERTY(Transient)
-	mutable TMap<TObjectPtr<const UInputAction>, FInputActionInstance> ActionInstanceData;
 
 	/** Actions which had actuated events at the last call to ProcessInputStack (held/pressed/released) */
 	TSet<TObjectPtr<const UInputAction>> ActionsWithEventsThisTick;

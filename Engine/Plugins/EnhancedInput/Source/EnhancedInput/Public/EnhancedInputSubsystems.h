@@ -32,6 +32,8 @@ public:
 	virtual UEnhancedInputUserSettings* GetUserSettings() const override;
 	virtual void InitalizeUserSettings() override;
 	virtual void ControlMappingsRebuiltThisFrame() override;
+	virtual void AddMappingContext(const UInputMappingContext* MappingContext, int32 Priority, const FModifyContextOptions& Options = FModifyContextOptions()) override;
+	virtual void RemoveMappingContext(const UInputMappingContext* MappingContext, const FModifyContextOptions& Options = FModifyContextOptions()) override;
 protected:
 	virtual TMap<TObjectPtr<const UInputAction>, FInjectedInput>& GetContinuouslyInjectedInputs() override { return ContinuouslyInjectedInputs; }
 	// End IEnhancedInputSubsystemInterface
@@ -46,12 +48,32 @@ public:
 
 	/** A delegate that will be called when control mappings have been rebuilt this frame. */
 	DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnControlMappingsRebuilt);
+	DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnMappingContextAdded, const UInputMappingContext*, MappingContext);
+	DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnMappingContextRemoved, const UInputMappingContext*, MappingContext);
 
 	/**
 	 * Blueprint Event that is called at the end of any frame that Control Mappings have been rebuilt.
 	 */
 	UPROPERTY(BlueprintAssignable, DisplayName=OnControlMappingsRebuilt, Category = "Input")
 	FOnControlMappingsRebuilt ControlMappingsRebuiltDelegate;
+
+	/*
+	* A callback fired when a mapping context is added (AddMappingContext is called on this subsystem)
+	* 
+	* Note:  This does not make any gaurantee that the control mappings will have been rebuilt. 
+	* If you need that, then listen to the ControlMappingsRebuiltDelegate instead.
+	*/
+	UPROPERTY(BlueprintAssignable, Category = "Input")
+	FOnMappingContextAdded OnMappingContextAdded;
+
+	/*
+	* A callback fired when a mapping context is removed (RemoveMappingContext is called on this subsystem)
+	* 
+	* Note:  This does not make any gaurantee that the control mappings will have been rebuilt. 
+	* If you need that, then listen to the ControlMappingsRebuiltDelegate instead.
+	*/
+	UPROPERTY(BlueprintAssignable, Category = "Input")
+	FOnMappingContextRemoved OnMappingContextRemoved;
 
 protected:
     	
