@@ -3995,7 +3995,7 @@ int32 ALandscapeProxy::FRawMeshExportParams::GetNumUVChannelsNeeded() const
 	{
 		for (const FUVConfiguration& ComponentUVConfiguration : *ComponentsUVConfiguration)
 		{
-			FMath::Max(Result, ComponentUVConfiguration.GetNumUVChannelsNeeded());
+			Result = FMath::Max(Result, ComponentUVConfiguration.GetNumUVChannelsNeeded());
 		}
 	}
 	return Result;
