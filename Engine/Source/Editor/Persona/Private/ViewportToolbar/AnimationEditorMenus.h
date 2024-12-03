@@ -34,7 +34,7 @@ FToolMenuEntry CreateTurnTableMenu();
 void FillTurnTableSubmenu(UToolMenu* InMenu);
 TSharedRef<SWidget> GenerateTurnTableMenu(const TWeakPtr<SAnimationEditorViewportTabBody>& InAnimEditorViewportTab);
 
-void AddSceneElementsSection(UToolMenu* InMenu, bool bInShowAudioEntries = false, bool bInShowTimecodeEntries = false);
+void AddSceneElementsSection(UToolMenu* InMenu);
 
 FToolMenuEntry CreateLODSubmenu();
 FText GetLODMenuLabel(const TWeakPtr<SAnimationEditorViewportTabBody>& InAnimEditorViewportTab);

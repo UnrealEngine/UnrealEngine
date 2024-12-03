@@ -617,7 +617,7 @@ void UE::AnimationEditor::FillTurnTableSubmenu(UToolMenu* InMenu)
 	}
 }
 
-void UE::AnimationEditor::AddSceneElementsSection(UToolMenu* InMenu, bool bInShowAudioEntries, bool bInShowTimecodeEntries)
+void UE::AnimationEditor::AddSceneElementsSection(UToolMenu* InMenu)
 {
 	if (!InMenu)
 	{
@@ -845,43 +845,35 @@ void UE::AnimationEditor::AddSceneElementsSection(UToolMenu* InMenu, bool bInSho
 		)
 	);
 
-	if (bInShowAudioEntries)
-	{
-		Section.AddSubMenu(
-			TEXT("AudioSubMenu"),
-			LOCTEXT("CharacterMenu_AudioSubMenu", "Audio"),
-			LOCTEXT("CharacterMenu_AudioSubMenuToolTip", "Audio options"),
-			FNewToolMenuDelegate::CreateLambda(
-				[](UToolMenu* InSubMenu)
-				{
-					FToolMenuSection& Section =
-						InSubMenu->AddSection("AnimViewportAudio", LOCTEXT("CharacterMenu_Audio", "Audio"));
-					Section.AddMenuEntry(FAnimViewportShowCommands::Get().MuteAudio);
-					Section.AddMenuEntry(FAnimViewportShowCommands::Get().UseAudioAttenuation);
-				}
-			)
-		);
-	}
-
-	if (bInShowTimecodeEntries)
-	{
-		Section.AddDynamicEntry(
-			"Timecode",
-			FNewToolMenuSectionDelegate::CreateLambda(
-				[](FToolMenuSection& InSection)
-				{
-					InSection.AddSubMenu(
-						TEXT("TimecodeSubMenu"),
-						LOCTEXT("CharacterMenu_TimecodeSubMenu", "Timecode"),
-						LOCTEXT("CharacterMenu_TimecodeSubMenuToolTip", "Timecode options"),
-						FNewToolMenuChoice(
-							FNewToolMenuDelegate::CreateStatic(&UE::AnimationEditor::Private::FillCharacterTimecodeMenu)
-						)
-					);
-				}
-			)
-		);
-	}
+	Section.AddSubMenu(
+		TEXT("AudioSubMenu"),
+		LOCTEXT("CharacterMenu_AudioSubMenu", "Audio"),
+		LOCTEXT("CharacterMenu_AudioSubMenuToolTip", "Audio options"),
+		FNewToolMenuDelegate::CreateLambda(
+			[](UToolMenu* InSubMenu)
+			{
+				FToolMenuSection& Section =
+					InSubMenu->AddSection("AnimViewportAudio", LOCTEXT("CharacterMenu_Audio", "Audio"));
+				Section.AddMenuEntry(FAnimViewportShowCommands::Get().MuteAudio);
+				Section.AddMenuEntry(FAnimViewportShowCommands::Get().UseAudioAttenuation);
+			}
+		)
+	);
+	Section.AddDynamicEntry(
+		"Timecode",
+		FNewToolMenuSectionDelegate::CreateLambda(
+			[](FToolMenuSection& InSection)
+			{
+				InSection.AddSubMenu(
+					TEXT("TimecodeSubMenu"),
+					LOCTEXT("CharacterMenu_TimecodeSubMenu", "Timecode"),
+					LOCTEXT("CharacterMenu_TimecodeSubMenuToolTip", "Timecode options"),
+					FNewToolMenuChoice(FNewToolMenuDelegate::CreateStatic(&UE::AnimationEditor::Private::FillCharacterTimecodeMenu
+					))
+				);
+			}
+		)
+	);
 
 	Section.Blocks.Sort(
 		[](const FToolMenuEntry& A, const FToolMenuEntry& B)
