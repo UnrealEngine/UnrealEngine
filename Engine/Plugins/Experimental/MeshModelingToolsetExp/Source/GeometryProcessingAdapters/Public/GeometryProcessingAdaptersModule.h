@@ -8,7 +8,6 @@
 namespace UE::Geometry
 {
 	class FApproximateActorsImpl;
-	class FCombineMeshInstancesImpl;
 	class FMeshAutoUVImpl;
 }
 
@@ -23,6 +22,5 @@ public:
 	
 protected:
 	TSharedPtr<UE::Geometry::FApproximateActorsImpl> ApproximateActors;
-	TSharedPtr<UE::Geometry::FCombineMeshInstancesImpl> CombineMeshInstances;
 	TSharedPtr<UE::Geometry::FMeshAutoUVImpl> MeshAutoUV;
 };

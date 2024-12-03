@@ -4,7 +4,6 @@
 #include "Features/IModularFeatures.h"
 
 #include "GeometryProcessing/ApproximateActorsImpl.h"
-#include "GeometryProcessing/CombineMeshInstancesImpl.h"
 #include "GeometryProcessing/MeshAutoUVImpl.h"
 
 #define LOCTEXT_NAMESPACE "FGeometryProcessingAdaptersModule"
@@ -19,12 +18,6 @@ void FGeometryProcessingAdaptersModule::StartupModule()
 	if (ApproximateActors.IsValid())
 	{
 		IModularFeatures::Get().RegisterModularFeature(IGeometryProcessing_ApproximateActors::GetModularFeatureName(), ApproximateActors.Get());
-	}
-	
-	CombineMeshInstances = MakeShared<FCombineMeshInstancesImpl>();
-	if (CombineMeshInstances.IsValid())
-	{
-		IModularFeatures::Get().RegisterModularFeature(IGeometryProcessing_CombineMeshInstances::GetModularFeatureName(), CombineMeshInstances.Get());
 	}
 
 	MeshAutoUV = MakeShared<FMeshAutoUVImpl>();
@@ -43,12 +36,6 @@ void FGeometryProcessingAdaptersModule::ShutdownModule()
 	{
 		IModularFeatures::Get().UnregisterModularFeature(IGeometryProcessing_ApproximateActors::GetModularFeatureName(), ApproximateActors.Get());
 		ApproximateActors = nullptr;
-	}
-	
-	if ( CombineMeshInstances.IsValid() )
-	{
-		IModularFeatures::Get().UnregisterModularFeature(IGeometryProcessing_CombineMeshInstances::GetModularFeatureName(), CombineMeshInstances.Get());
-		CombineMeshInstances = nullptr;
 	}
 
 	if (MeshAutoUV.IsValid())

@@ -28,11 +28,6 @@ public:
 	virtual IGeometryProcessing_ApproximateActors* GetApproximateActorsImplementation() override;
 
 	/**
-	 * @return implementation of IGeometryProcessing_CombineMeshInstances, if available, or nullptr (result is cached internally)
-	 */
-	virtual IGeometryProcessing_CombineMeshInstances* GetCombineMeshInstancesImplementation() override;
-
-	/**
 	 * @return implementation of IGeometryProcessing_MeshAutoUV, if available, or nullptr (result is cached internally)
 	 */
 	virtual IGeometryProcessing_MeshAutoUV* GetMeshAutoUVImplementation() override;

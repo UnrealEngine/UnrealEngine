@@ -31,11 +31,6 @@ public:
 	virtual IGeometryProcessing_ApproximateActors* GetApproximateActorsImplementation() = 0;
 
 	/**
-	 * @return implementation of IGeometryProcessing_CombineMeshInstances, if available, or nullptr (result is cached internally)
-	 */
-	virtual IGeometryProcessing_CombineMeshInstances* GetCombineMeshInstancesImplementation() = 0;
-
-	/**
 	 * @return implementation of IGeometryProcessing_MeshAutoUV, if available, or nullptr (result is cached internally)
 	 */
 	virtual IGeometryProcessing_MeshAutoUV* GetMeshAutoUVImplementation() = 0;

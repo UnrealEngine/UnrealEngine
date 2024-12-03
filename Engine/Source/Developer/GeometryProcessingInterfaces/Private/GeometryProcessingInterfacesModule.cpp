@@ -6,7 +6,6 @@
 #include "Modules/ModuleManager.h"
 
 #include "GeometryProcessingInterfaces/ApproximateActors.h"
-#include "GeometryProcessingInterfaces/CombineMeshInstances.h"
 #include "GeometryProcessingInterfaces/MeshAutoUV.h"
 
 
@@ -44,14 +43,6 @@ IGeometryProcessing_ApproximateActors* FGeometryProcessingInterfacesModule::GetA
 		ApproximateActors = GetModularFeatureImplementation<IGeometryProcessing_ApproximateActors>();
 	}
 	return ApproximateActors;
-}
-IGeometryProcessing_CombineMeshInstances* FGeometryProcessingInterfacesModule::GetCombineMeshInstancesImplementation()
-{
-	if (CombineMeshInstances == nullptr)
-	{
-		CombineMeshInstances = GetModularFeatureImplementation<IGeometryProcessing_CombineMeshInstances>();
-	}
-	return CombineMeshInstances;
 }
 
 IGeometryProcessing_MeshAutoUV* FGeometryProcessingInterfacesModule::GetMeshAutoUVImplementation()
