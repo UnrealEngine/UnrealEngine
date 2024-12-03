@@ -109,7 +109,7 @@ uint LoadBufferInternal_{DataInterfaceName}(uint Address)
 
 void StoreBufferInternal_{DataInterfaceName}(uint Address, uint Value)
 {
-	return {DataInterfaceName}_DataCollectionBuffer.Store(Address, Value);
+	{DataInterfaceName}_DataCollectionBuffer.Store(Address, Value);
 }
 
 uint GetFirstElementAddressInternal_{DataInterfaceName}(uint InDataIndex, int InAttributeId)

@@ -44,7 +44,7 @@ void UPCGDebugDataInterface::GetHLSL(FString& OutHLSL, FString const& InDataInte
 			"\n{\n"
 			"	if (Index >= 0 && Index < {0})\n"
 			"	{\n"
-			"		return {1}_DebugBuffer.Store(Index * 4, Value);\n"
+			"		{1}_DebugBuffer.Store(Index * 4, asuint(Value));\n"
 			"	}\n"
 			"}\n"),
 			{ DebugBufferSizeFloats, *InDataInterfaceName })
