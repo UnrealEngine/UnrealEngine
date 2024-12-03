@@ -705,7 +705,9 @@ private:
 	void Execute(FRHIComputeCommandList& RHICmdList) override
 	{
 #if !USE_NULL_RHI
-		QUICK_SCOPE_CYCLE_COUNTER(STAT_FRDGPass_Execute);
+		DECLARE_CYCLE_STAT_WITH_FLAGS(TEXT("FRDGPass Execute"), STAT_FRDGPass_Execute, STATGROUP_RHI, EStatFlags::Verbose);
+
+		SCOPE_CYCLE_COUNTER(STAT_FRDGPass_Execute);
 		RHICmdList.SetStaticUniformBuffers(ParameterStruct.GetStaticUniformBuffers());
 		ExecuteLambdaFunc(static_cast<typename ExecuteLambdaTraits::TRHICommandList&>(RHICmdList));
 #else
