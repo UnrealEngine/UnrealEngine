@@ -366,7 +366,7 @@ namespace uba
 			out.Write7BitEncoded(rec->size);
 			out.WriteString(rec->name);
 		}
-		return false;
+		return true;
 #endif
 	}
 
