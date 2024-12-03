@@ -14,13 +14,16 @@ void FHierarchyTableAnimationEditorModule::StartupModule()
 {
 	FHierarchyTableEditorModule& HierarchyTableModule = FModuleManager::LoadModuleChecked<FHierarchyTableEditorModule>("HierarchyTableEditor");
 	
+	BuiltinTableTypes.Add(FHierarchyTable_TableType_Skeleton::StaticStruct());
 	HierarchyTableModule.RegisterTableType(FHierarchyTable_TableType_Skeleton::StaticStruct(), UHierarchyTable_TableTypeHandler_Skeleton::StaticClass());
 
+	BuiltinElementTypes.Add(FHierarchyTable_ElementType_Mask::StaticStruct());
 	HierarchyTableModule.RegisterElementTypeEditorColumns(FHierarchyTable_ElementType_Mask::StaticStruct(),
 		{
 			MakeShared<FHierarchyTableColumn_Mask>(),
 		});
 
+	BuiltinElementTypes.Add(FHierarchyTable_ElementType_Time::StaticStruct());
 	HierarchyTableModule.RegisterElementTypeEditorColumns(FHierarchyTable_ElementType_Time::StaticStruct(),
 		{
 			MakeShared<FHierarchyTableColumn_TimeProfile_StartTime>(),
@@ -35,9 +38,22 @@ void FHierarchyTableAnimationEditorModule::ShutdownModule()
 	if (FModuleManager::Get().IsModuleLoaded("HierarchyTableEditor"))
 	{
 		FHierarchyTableEditorModule& HierarchyTableModule = FModuleManager::GetModuleChecked<FHierarchyTableEditorModule>("HierarchyTableEditor");
-		HierarchyTableModule.UnregisterTableType(FHierarchyTable_TableType_Skeleton::StaticStruct());
-		HierarchyTableModule.UnregisterElementTypeEditorColumns(FHierarchyTable_ElementType_Mask::StaticStruct());
-		HierarchyTableModule.UnregisterElementTypeEditorColumns(FHierarchyTable_ElementType_Time::StaticStruct());
+
+		for (TWeakObjectPtr<UScriptStruct> WeakPtr : BuiltinTableTypes)
+		{
+			if (const UScriptStruct* StructPtr = WeakPtr.Get())
+			{
+				HierarchyTableModule.UnregisterTableType(StructPtr);
+			}
+		}
+
+		for (TWeakObjectPtr<UScriptStruct> WeakPtr : BuiltinElementTypes)
+		{
+			if (const UScriptStruct* StructPtr = WeakPtr.Get())
+			{
+				HierarchyTableModule.UnregisterElementTypeEditorColumns(StructPtr);
+			}
+		}
 	}
 }
 

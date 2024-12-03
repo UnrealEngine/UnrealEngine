@@ -6,6 +6,7 @@
 #include "HierarchyTableType.h"
 #include "Modules/ModuleInterface.h"
 #include "HierarchyTable.h"
+#include "UObject/ObjectKey.h"
 
 struct IHierarchyTableColumn;
 
@@ -31,7 +32,9 @@ public:
 	TArray<TSharedPtr<IHierarchyTableColumn>> GetElementTypeEditorColumns(const TObjectPtr<const UHierarchyTable> HierarchyTable);
 
 private:
-	TMap<const UScriptStruct*, const UClass*> TableHandlers;
+	TArray<TWeakObjectPtr<UScriptStruct>> BuiltinTableTypes;
 
-	TMap<TObjectPtr<const UScriptStruct>, TArray<TSharedPtr<IHierarchyTableColumn>>> EditorColumns;
+	TMap<TObjectKey<UScriptStruct>, const UClass*> TableHandlers;
+
+	TMap<TObjectKey<UScriptStruct>, TArray<TSharedPtr<IHierarchyTableColumn>>> EditorColumns;
 };

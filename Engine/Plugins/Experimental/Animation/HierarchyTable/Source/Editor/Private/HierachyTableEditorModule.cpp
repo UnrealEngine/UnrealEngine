@@ -7,12 +7,19 @@
 
 void FHierarchyTableEditorModule::StartupModule()
 {
+	BuiltinTableTypes.Add(FHierarchyTable_TableType_Default::StaticStruct());
 	RegisterTableType(FHierarchyTable_TableType_Default::StaticStruct(), UHierarchyTable_TableTypeHandler_Default::StaticClass());
 }
 
 void FHierarchyTableEditorModule::ShutdownModule()
 {
-	UnregisterTableType(FHierarchyTable_TableType_Default::StaticStruct());
+	for (TWeakObjectPtr<UScriptStruct> WeakPtr : BuiltinTableTypes)
+	{
+		if (const UScriptStruct* StructPtr = WeakPtr.Get())
+		{
+			UnregisterTableType(StructPtr);
+		}
+	}
 }
 
 void FHierarchyTableEditorModule::RegisterTableType(const UScriptStruct* TableType, const UClass* Handler)
