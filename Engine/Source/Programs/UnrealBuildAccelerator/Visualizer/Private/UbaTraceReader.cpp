@@ -543,7 +543,12 @@ namespace uba
 
 			TString breadcrumbs;
 			if (out.version >= 35)
-				breadcrumbs = reader.ReadString();
+			{
+				if (out.version < 38)
+					breadcrumbs = reader.ReadString();
+				else
+					breadcrumbs = reader.ReadLongString();
+			}
 
 			if (out.version < 15)
 			{
@@ -672,7 +677,12 @@ namespace uba
 
 			TString breadcrumbs;
 			if (out.version >= 35)
-				breadcrumbs = reader.ReadString();
+			{
+				if (out.version < 38)
+					breadcrumbs = reader.ReadString();
+				else
+					breadcrumbs = reader.ReadLongString();
+			}
 
 			process.exitCode = 0u;
 			process.stop = time;
@@ -1038,7 +1048,11 @@ namespace uba
 		case TraceType_ProcessBreadcrumbs:
 		{
 			u32 processId = reader.ReadU32();
-			TString breadcrumbs = reader.ReadString();
+			TString breadcrumbs;
+			if (out.version < 38)
+				breadcrumbs = reader.ReadString();
+			else
+				breadcrumbs = reader.ReadLongString();
 			bool deleteOld = reader.ReadBool();
 
 			for (auto& session : out.sessions)

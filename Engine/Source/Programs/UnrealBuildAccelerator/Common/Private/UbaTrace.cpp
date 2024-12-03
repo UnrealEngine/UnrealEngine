@@ -68,6 +68,7 @@ namespace uba
 
 		if (!m_memoryBegin)
 		{
+			m_logger.Warning(TC("Failed to map view of trace mapping (%s)"), LastErrorToText().data);
 			CloseFileMapping(m_logger, m_memoryHandle, TC("Trace"));
 			m_memoryHandle = {};
 			return false;
@@ -253,7 +254,7 @@ namespace uba
 		writer.WriteU32(sessionId);
 		writer.WriteU32(processId);
 		writer.WriteString(description);
-		writer.WriteString(breadcrumbs);
+		writer.WriteLongString(breadcrumbs, 20);
 	}
 
 	void Trace::ProcessEnvironmentUpdated(u32 processId, const StringView& reason, const u8* data, u64 dataSize, const StringView& breadcrumbs)
@@ -262,7 +263,7 @@ namespace uba
 		writer.WriteU32(processId);
 		writer.WriteString(reason);
 		writer.WriteBytes(data, dataSize);
-		writer.WriteString(breadcrumbs);
+		writer.WriteLongString(breadcrumbs, 20);
 	}
 
 	void Trace::ProcessExited(u32 processId, u32 exitCode, const u8* data, u64 dataSize, const Vector<ProcessLogLine>& logLines)
@@ -296,7 +297,7 @@ namespace uba
 	{
 		BEGIN_TRACE_ENTRY(ProcessBreadcrumbs);
 		writer.WriteU32(processId);
-		writer.WriteString(breadcrumbs);
+		writer.WriteLongString(breadcrumbs, 20);
 		writer.WriteBool(deleteOld);
 	}
 
