@@ -132,6 +132,7 @@ bool FBlueprintSupport::IsDeferredCDOInitializationDisabled()
 }
 
 static FFlushReinstancingQueueFPtr FlushReinstancingQueueFPtr = nullptr;
+static FFlushCompilationQueueFPtr FlushCompilationQueueFPtr = nullptr;
 static FClassReparentingFPtr ClassReparentingFPtr = nullptr;
 
 void FBlueprintSupport::FlushReinstancingQueue()
@@ -139,6 +140,14 @@ void FBlueprintSupport::FlushReinstancingQueue()
 	if(FlushReinstancingQueueFPtr)
 	{
 		(*FlushReinstancingQueueFPtr)();
+	}
+}
+
+void FBlueprintSupport::FlushCompilationQueue(FUObjectSerializeContext* InLoadContext)
+{
+	if (FlushCompilationQueueFPtr)
+	{
+		(*FlushCompilationQueueFPtr)(InLoadContext);
 	}
 }
 
@@ -153,6 +162,11 @@ void FBlueprintSupport::ReparentHierarchies(const TMap<UClass*, UClass*>& OldCla
 void FBlueprintSupport::SetFlushReinstancingQueueFPtr(FFlushReinstancingQueueFPtr Ptr)
 {
 	FlushReinstancingQueueFPtr = Ptr;
+}
+
+void FBlueprintSupport::SetFlushCompilationQueueFPtr(FFlushCompilationQueueFPtr Ptr)
+{
+	FlushCompilationQueueFPtr = Ptr;
 }
 
 void FBlueprintSupport::SetClassReparentingFPtr(FClassReparentingFPtr Ptr)

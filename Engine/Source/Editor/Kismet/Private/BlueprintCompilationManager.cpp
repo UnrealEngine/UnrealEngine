@@ -186,6 +186,7 @@ struct FBlueprintCompilationManagerImpl : public FGCObject
 
 // free function that we use to cross a module boundary (from CoreUObject to here)
 void FlushReinstancingQueueImplWrapper();
+void FlushCompilationQueueImplWrapper(FUObjectSerializeContext* InLoadContext);
 void MoveSkelCDOAside(UClass* Class, TMap<UClass*, UClass*>& OldToNewMap);
 void ReparentHierarchiesWrapper(const TMap<UClass*, UClass*>& OldToNewMap)
 {
@@ -195,13 +196,15 @@ void ReparentHierarchiesWrapper(const TMap<UClass*, UClass*>& OldToNewMap)
 FBlueprintCompilationManagerImpl::FBlueprintCompilationManagerImpl()
 {
 	FBlueprintSupport::SetFlushReinstancingQueueFPtr(&FlushReinstancingQueueImplWrapper);
+	FBlueprintSupport::SetFlushCompilationQueueFPtr(&FlushCompilationQueueImplWrapper);
 	FBlueprintSupport::SetClassReparentingFPtr(&ReparentHierarchiesWrapper);
 	bGeneratedClassLayoutReady = true;
 }
 
 FBlueprintCompilationManagerImpl::~FBlueprintCompilationManagerImpl() 
 { 
-	FBlueprintSupport::SetFlushReinstancingQueueFPtr(nullptr); 
+	FBlueprintSupport::SetFlushReinstancingQueueFPtr(nullptr);
+	FBlueprintSupport::SetFlushCompilationQueueFPtr(nullptr);
 	FBlueprintSupport::SetClassReparentingFPtr(nullptr);
 }
 
@@ -3820,6 +3823,11 @@ FBlueprintCompilationManagerImpl* BPCMImpl = nullptr;
 void FlushReinstancingQueueImplWrapper()
 {
 	BPCMImpl->FlushReinstancingQueueImpl();
+}
+
+void FlushCompilationQueueImplWrapper(FUObjectSerializeContext* InLoadContext)
+{
+	FBlueprintCompilationManager::FlushCompilationQueue(InLoadContext);
 }
 
 // Recursive function to move CDOs aside to immutable versions of classes

@@ -73,6 +73,7 @@ struct FBlueprintWarningDeclaration
 };
 
 typedef void (*FFlushReinstancingQueueFPtr)();
+typedef void (*FFlushCompilationQueueFPtr)(FUObjectSerializeContext*);
 typedef void (*FClassReparentingFPtr)(const TMap<UClass*, UClass*>&);
 
 /** 
@@ -101,7 +102,10 @@ struct FBlueprintSupport
 
 	/** Checks for any old instances and reinstances them: */
 	static void FlushReinstancingQueue();
+	/** Flushes all queued compilation requests */
+	static void FlushCompilationQueue(FUObjectSerializeContext* InLoadContext = nullptr);
 	COREUOBJECT_API static void SetFlushReinstancingQueueFPtr(FFlushReinstancingQueueFPtr Ptr);	
+	COREUOBJECT_API static void SetFlushCompilationQueueFPtr(FFlushCompilationQueueFPtr Ptr);
 
 	COREUOBJECT_API static void ReparentHierarchies(const TMap<UClass*, UClass*>& OldClassToNewClass);
 	COREUOBJECT_API static void SetClassReparentingFPtr(FClassReparentingFPtr Ptr);
