@@ -22,9 +22,6 @@ public:
 	typedef FManagedArrayCollection DataType;
 
 	UPROPERTY(EditAnywhere, Category = "Dataflow")
-		float Radius = 40.f;
-
-	UPROPERTY(EditAnywhere, Category = "Dataflow")
 		FTransform Transform;
 
 	UPROPERTY(EditAnywhere, Category = "Dataflow")

@@ -8,6 +8,7 @@
 #include "GeometryCollection/Facades/CollectionKinematicBindingFacade.h"
 #include "GeometryCollection/Facades/CollectionVertexBoneWeightsFacade.h"
 #include "GeometryCollection/GeometryCollectionAlgo.h"
+#include "GeometryCollection/Facades/CollectionTransformFacade.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosFleshKinematicSkeletonConstraintNode)
 
@@ -48,6 +49,8 @@ void FKinematicSkeletonConstraintDataflowNode::Evaluate(UE::Dataflow::FContext& 
 				}
 				return Skip;
 			};
+			GeometryCollection::Facades::FCollectionTransformFacade TransformFacade(*InCollection);
+			const TMap<FString, int32> BoneNameMap = TransformFacade.BoneNameIndexMap();
 
 			for (int32 b = 0; b < Skeleton->GetReferenceSkeleton().GetNum(); ++b)
 			{
@@ -102,9 +105,10 @@ void FKinematicSkeletonConstraintDataflowNode::Evaluate(UE::Dataflow::FContext& 
 							//get local coords of bound verts
 							typedef GeometryCollection::Facades::FKinematicBindingFacade FKinematics;
 							FKinematics Kinematics(*InCollection.Get()); Kinematics.DefineSchema();
-							if (Kinematics.IsValid())
+							FString ParentBoneName = Skeleton->GetReferenceSkeleton().GetBoneName(ParentIndex).ToString();
+							if (Kinematics.IsValid() && BoneNameMap.Contains(ParentBoneName))
 							{
-								FKinematics::FBindingKey Binding = Kinematics.SetBoneBindings(ParentIndex, BoundVerts, BoundWeights);
+								FKinematics::FBindingKey Binding = Kinematics.SetBoneBindings(BoneNameMap[ParentBoneName], BoundVerts, BoundWeights);
 								TManagedArray<TArray<FVector3f>>& LocalPos = InCollection->AddAttribute<TArray<FVector3f>>("LocalPosition", Binding.GroupName);
 								Kinematics.AddKinematicBinding(Binding);
 								auto DoubleVert = [](FVector3f V) { return FVector3d(V.X, V.Y, V.Z); };
