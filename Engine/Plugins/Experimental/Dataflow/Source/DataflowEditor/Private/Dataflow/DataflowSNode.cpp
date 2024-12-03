@@ -199,6 +199,7 @@ TSharedRef<SWidget> SDataflowEdNode::CreateTitleRightWidget()
 
 	const bool bHasRenderingCheckBox = (
 		DataflowInterface->NodesHaveToggleWidget() && 
+		DataflowGraphNode->GetDataflowNode() &&
 		DataflowGraphNode->GetDataflowNode()->GetRenderParameters().Num()
 		);
 
