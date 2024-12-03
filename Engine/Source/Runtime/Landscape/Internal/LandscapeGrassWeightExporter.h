@@ -13,6 +13,11 @@ class FTextureRenderTarget2DResource;
 class UTextureRenderTarget2D;
 using FRDGTextureRef = FRDGTexture*;
 
+namespace UE::Landscape
+{
+	LANDSCAPE_API bool CanRenderGrassMap(ULandscapeComponent* Component);
+}
+
 // Hacky base class to avoid 8 bytes of padding after the vtable
 class FLandscapeGrassWeightExporter_RenderThread_FixLayout
 {

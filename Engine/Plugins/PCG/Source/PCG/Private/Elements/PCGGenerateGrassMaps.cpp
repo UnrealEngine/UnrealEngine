@@ -134,13 +134,6 @@ bool FPCGGenerateGrassMapsElement::ExecuteInternal(FPCGContext* InContext) const
 		const UPCGComponent* SourceComponent = Context->SourceComponent.IsValid() ? Context->SourceComponent.Get() : nullptr;
 		check(SourceComponent);
 
-		// TODO: Remove when grass map generation has been enabled in game worlds.
-		if (SourceComponent->GetWorld() && SourceComponent->GetWorld()->IsGameWorld())
-		{
-			UE_LOG(LogPCG, Warning, TEXT("Grass map generation is temporarily editor-only and disabled in game worlds."));
-			return true;
-		}
-
 		const FBox ComponentBounds = SourceComponent->GetGridBounds();
 
 		for (TSoftObjectPtr<ALandscapeProxy> LandscapeProxyPtr : LandscapeData->Landscapes)
@@ -249,7 +242,7 @@ bool FPCGGenerateGrassMapsElement::ExecuteInternal(FPCGContext* InContext) const
 				return true;
 			}
 
-			bAllReady &= LandscapeComponent->CanRenderGrassMap();
+			bAllReady &= UE::Landscape::CanRenderGrassMap(LandscapeComponent);
 		}
 
 		if (!bAllReady)
