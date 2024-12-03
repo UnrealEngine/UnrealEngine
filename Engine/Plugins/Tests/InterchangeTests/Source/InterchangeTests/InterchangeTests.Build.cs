@@ -31,6 +31,7 @@ namespace UnrealBuildTool.Rules
 					"MeshDescription",
 					"MovieScene",
 					"StaticMeshDescription",
+					"SkeletalMeshDescription",
 					"UnrealEd",
 					"VariantManagerContent"
 				}

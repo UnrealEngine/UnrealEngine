@@ -67,6 +67,14 @@ public:
 	UFUNCTION(Exec)
 	static FInterchangeTestFunctionResult CheckVertexIndexNormal(USkeletalMesh* Mesh, int32 LodIndex, int32 VertexIndex, const FVector& ExpectedVertexNormal);
 
+	/** Check whether the mesh has the expected number of morph targets */
+	UFUNCTION(Exec)
+	static FInterchangeTestFunctionResult CheckMorphTargetCount(USkeletalMesh* Mesh, int32 ExpectedNumberOfMorphTargets);
+
+	/** Check whether the imported morph target name is as expected */
+	UFUNCTION(Exec)
+	static FInterchangeTestFunctionResult CheckMorphTargetName(USkeletalMesh* Mesh, int32 MorphTargetIndex, const FString& ExpectedMorphTargetName);
+
 	/** Check whether the mesh has the expected number of bones */
 	UFUNCTION(Exec)
 	static FInterchangeTestFunctionResult CheckBoneCount(USkeletalMesh* Mesh, int32 ExpectedNumberOfBones);

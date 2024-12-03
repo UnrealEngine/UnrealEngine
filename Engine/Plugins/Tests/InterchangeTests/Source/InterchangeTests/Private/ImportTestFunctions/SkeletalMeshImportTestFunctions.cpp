@@ -6,11 +6,13 @@
 #include "Engine/SkeletalMesh.h"
 #include "Engine/SkinnedAssetCommon.h"
 #include "ImportTestFunctions/ImportTestFunctionsBase.h"
-#include "Rendering/SkeletalMeshModel.h"
 #include "InterchangeTestFunction.h"
-#include "Rendering/SkeletalMeshRenderData.h"
 #include "Materials/MaterialInterface.h"
+#include "Rendering/SkeletalMeshModel.h"
+#include "Rendering/SkeletalMeshRenderData.h"
 #include "Rendering/SkeletalMeshLODModel.h"
+#include "Rendering/SkeletalMeshLODImporterData.h"
+#include "SkeletalMeshAttributes.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SkeletalMeshImportTestFunctions)
 
@@ -324,7 +326,7 @@ FInterchangeTestFunctionResult USkeletalMeshImportTestFunctions::CheckVertexInde
 			}
 			else
 			{
-				FVector VertexPosition = FVector(Mesh->GetResourceForRendering()->LODRenderData[LodIndex].StaticVertexBuffers.PositionVertexBuffer.VertexPosition(VertexIndex));
+				const FVector VertexPosition = FVector(Mesh->GetResourceForRendering()->LODRenderData[LodIndex].StaticVertexBuffers.PositionVertexBuffer.VertexPosition(VertexIndex));
 				if (!VertexPosition.Equals(ExpectedVertexPosition, UE_DOUBLE_KINDA_SMALL_NUMBER))
 				{
 					Result.AddError(FString::Printf(TEXT("For LOD %d vertex index %d, expected position %s, imported %s."), LodIndex, VertexIndex, *ExpectedVertexPosition.ToString(), *VertexPosition.ToString()));
@@ -370,6 +372,57 @@ FInterchangeTestFunctionResult USkeletalMeshImportTestFunctions::CheckVertexInde
 	else
 	{
 		Result.AddError(FString::Printf(TEXT("No valid render data for this skeletalmesh %s."), *Mesh->GetName()));
+	}
+
+	return Result;
+}
+
+FInterchangeTestFunctionResult USkeletalMeshImportTestFunctions::CheckMorphTargetCount(USkeletalMesh* Mesh, int32 ExpectedNumberOfMorphTargets)
+{
+	FInterchangeTestFunctionResult Result;
+	constexpr int32 LODIndex0 = 0;
+	FMeshDescription* LOD0MeshDescription = Mesh->GetMeshDescription(LODIndex0);
+	if (LOD0MeshDescription == nullptr)
+	{
+		Result.AddError(FString::Printf(TEXT("could not retrieve LOD 0 for skeletalmesh %s"), *Mesh->GetName()));
+	}
+	else 
+	{
+		FSkeletalMeshConstAttributes SkelMeshAttributes(*LOD0MeshDescription);
+		if (SkelMeshAttributes.GetMorphTargetNames().Num() != ExpectedNumberOfMorphTargets)
+		{
+			Result.AddError(FString::Printf(TEXT("found %d Morph Targets for this skeletalmesh %s - but expected %d Morph Targets"), SkelMeshAttributes.GetMorphTargetNames().Num(), *Mesh->GetName(), ExpectedNumberOfMorphTargets));
+		}
+	}
+
+	return Result;
+}
+
+FInterchangeTestFunctionResult USkeletalMeshImportTestFunctions::CheckMorphTargetName(USkeletalMesh* Mesh, int32 MorphTargetIndex, const FString& ExpectedMorphTargetName)
+{
+	FInterchangeTestFunctionResult Result;
+	constexpr int32 LODIndex0 = 0;
+	FMeshDescription* LOD0MeshDescription = Mesh->GetMeshDescription(LODIndex0);
+	if (LOD0MeshDescription == nullptr)
+	{
+		Result.AddError(FString::Printf(TEXT("could not retrieve LOD 0 for skeletalmesh %s"), *Mesh->GetName()));
+	}
+	else
+	{
+		FSkeletalMeshConstAttributes SkelMeshAttributes(*LOD0MeshDescription);
+		
+		if (MorphTargetIndex < 0 || MorphTargetIndex >= SkelMeshAttributes.GetMorphTargetNames().Num())
+		{
+			Result.AddError(FString::Printf(TEXT("imported skeletalmesh %s doesn't have Morph Target at index %d"), *Mesh->GetName(), MorphTargetIndex));
+		}
+		else
+		{	
+			const FString MorphTargetNameString = SkelMeshAttributes.GetMorphTargetNames()[MorphTargetIndex].ToString();
+			if (!MorphTargetNameString.Equals(ExpectedMorphTargetName))
+			{
+				Result.AddError(FString::Printf(TEXT("morph target at index %d has name %s - but expected %s"), MorphTargetIndex, *MorphTargetNameString, *ExpectedMorphTargetName));
+			}
+		}
 	}
 
 	return Result;
