@@ -310,6 +310,14 @@ FDetailsDiffControl::FDetailsDiffControl(const UObject* InOldObject, const UObje
 	}
 }
 
+FDetailsDiffControl::~FDetailsDiffControl()
+{
+	for(const TPair<const UObject*, FDetailsDiff>& Pair : DetailsDiffs)
+	{
+		Pair.Value.DetailsWidget()->SetOnDisplayedPropertiesChanged(FOnDisplayedPropertiesChanged());
+	}
+}
+
 void FDetailsDiffControl::Tick()
 {
 	for (auto& [Object, PropertyTreeDiffs] : PropertyTreeDifferences)
@@ -422,7 +430,7 @@ TSharedRef<IDetailsView> FDetailsDiffControl::InsertObject(const UObject* Object
 	DetailsView->UpdatePropertyAllowList(PropertyAllowList);
 	// hook details view so we can recalculate diffs if/when a customization
 	// triggers a refresh:
-	DetailsView->SetOnDisplayedPropertiesChanged( ::FOnDisplayedPropertiesChanged::CreateSP(AsShared(), &FDetailsDiffControl::HandlePropertiesChanged) );
+	DetailsView->SetOnDisplayedPropertiesChanged( ::FOnDisplayedPropertiesChanged::CreateRaw(this, &FDetailsDiffControl::HandlePropertiesChanged) );
 
 	if (Index == INDEX_NONE)
 	{

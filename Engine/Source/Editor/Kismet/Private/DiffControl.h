@@ -98,6 +98,7 @@ class KISMET_API FDetailsDiffControl : public TSharedFromThis<FDetailsDiffContro
 {
 public:
 	FDetailsDiffControl(const UObject* InOldObject, const UObject* InNewObject, FOnDiffEntryFocused InSelectionCallback, bool bPopulateOutTreeEntries);
+	~FDetailsDiffControl();
 
 	virtual void Tick() override;
 	
@@ -126,6 +127,11 @@ protected:
 	TArray<FVector2f> GetLinkedScrollRate(TSharedRef<IDetailsView> LeftDetailsView, TSharedRef<IDetailsView> RightDetailsView) const;
 private:
 	void HandlePropertiesChanged();
+
+	FDetailsDiffControl& operator=(const FDetailsDiffControl&) = delete;
+	FDetailsDiffControl( const FDetailsDiffControl& ) = delete;
+	FDetailsDiffControl& operator=(FDetailsDiffControl&&) = delete;
+	FDetailsDiffControl( FDetailsDiffControl&& ) = delete;
 protected:
 
 	FOnDiffEntryFocused SelectionCallback;
