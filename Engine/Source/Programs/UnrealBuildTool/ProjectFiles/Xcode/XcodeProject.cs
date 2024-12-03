@@ -1859,8 +1859,11 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 				DeploymentTarget = MacToolChainSettings.MinMacDeploymentVersion(UnrealData.TargetRules.Type);
 				BundleIdentifier = bIsEditor ? "com.epicgames.UnrealEditor" : UnrealData.BundleIdentifier;
 
-				// @todo: get a version for  games, like IOS has
-				MarketingVersion = MacToolChain.LoadEngineDisplayVersion();
+				PlatformIni.TryGetValue($"/Script/MacRuntimeSettings.MacRuntimeSettings", "VersionInfo", out MarketingVersion);
+				if (String.IsNullOrEmpty(MarketingVersion))
+				{
+					MarketingVersion = MacToolChain.LoadEngineDisplayVersion();
+				}
 			}
 			else
 			{
