@@ -35,6 +35,10 @@ public:
 	/** Temporal denoiser asset data used to create a NNE Denoiser (Currently not used and therefore "hidden") */
 	TSoftObjectPtr<UNNEDenoiserTemporalAsset> TemporalDenoiserAsset;
 
+	/** Override the maximum tile size defined per asset, but be aware not to set it lower than the assets minimum tile size (This can reduce GPU memory usage for GPU and RDG backed denoisers). */
+	UPROPERTY(Config, EditAnywhere, Category = "NNE Denoiser", meta = (DisplayName = "Maximum tile size override", ToolTip = "Override the maximum tile size given by the asset.\nSpecial values:\n   -1 = Do not override"))
+	int32 MaximumTileSizeOverride = -1;
+
 private:
 	/** Runtime type used to run the NNE Denoiser model. Backed by the console variable 'NNEDenoiser.Runtime.Type'. */
 	UPROPERTY(Config, EditAnywhere, Category = "NNE Denoiser", meta = (DisplayName = "Runtime Type", ToolTip = "Select a Runtime type", ConsoleVariable = "NNEDenoiser.Runtime.Type"))

@@ -35,6 +35,7 @@ class FViewExtension final : public FSceneViewExtensionBase
 		FString RuntimeName;
 		FString AssetName;
 		FString TemporalAssetName;
+		uint32 MaximumTileSizeOverride;
 	};
 
 } // namespace UE::NNEDenoiser::Private

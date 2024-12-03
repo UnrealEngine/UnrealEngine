@@ -260,7 +260,7 @@ FParameters GetParametersValidated(const AssetType& DenoiserAsset)
 }
 
 template<class AssetType, class InputMappingType, class OutputMappingType>
-TUniquePtr<FGenericDenoiser> CreateNNEDenoiserFromAsset(const FString& AssetName, EDenoiserRuntimeType RuntimeType, const FString& RuntimeNameOverride)
+TUniquePtr<FGenericDenoiser> CreateNNEDenoiserFromAsset(const FString& AssetName, EDenoiserRuntimeType RuntimeType, const FString& RuntimeNameOverride, int32 MaximumTileSizeOverride)
 {
 	if (AssetName.IsEmpty())
 	{
@@ -317,6 +317,25 @@ TUniquePtr<FGenericDenoiser> CreateNNEDenoiserFromAsset(const FString& AssetName
 
 	FParameters Parameters = GetParametersValidated(*DenoiserAsset);
 
+	if (MaximumTileSizeOverride > -1)
+	{
+		if (MaximumTileSizeOverride < Parameters.TilingConfig.MaxSize)
+		{
+			if (MaximumTileSizeOverride < Parameters.TilingConfig.MinSize)
+			{
+				UE_LOG(LogNNEDenoiser, Display, TEXT("Maximum tile size override %d smaller than minimum tile size %d supported by asset!"), MaximumTileSizeOverride, Parameters.TilingConfig.MinSize);
+			}
+
+			int32 NewMaxSize = FMath::Clamp(MaximumTileSizeOverride, Parameters.TilingConfig.MinSize, Parameters.TilingConfig.MaxSize);
+			if (NewMaxSize < Parameters.TilingConfig.MaxSize)
+			{
+				UE_LOG(LogNNEDenoiser, Log, TEXT("Applied maximum tile size override %d to assets maximum tile size %d."), NewMaxSize, Parameters.TilingConfig.MaxSize);
+
+				Parameters.TilingConfig.MaxSize = NewMaxSize;
+			}
+		}
+	}
+
 	return CreateNNEDenoiser(
 		*ModelData,
 		RuntimeType,
@@ -357,6 +376,7 @@ void FViewExtension::BeginRenderViewFamily(FSceneViewFamily& InViewFamily)
 	bNeedsUpdate |= CVarNNEDenoiserRuntimeName.GetValueOnGameThread() != RuntimeName;
 	bNeedsUpdate |= GetDenoiserAssetNameFromCVarAndSettings(Settings) != AssetName;
 	bNeedsUpdate |= GetDenoiserTemporalAssetNameFromCVarAndSettings(Settings) != TemporalAssetName;
+	bNeedsUpdate |= Settings->MaximumTileSizeOverride != MaximumTileSizeOverride;
 
 	if (!bNeedsUpdate)
 	{
@@ -375,10 +395,11 @@ void FViewExtension::BeginRenderViewFamily(FSceneViewFamily& InViewFamily)
 	RuntimeName = CVarNNEDenoiserRuntimeName.GetValueOnGameThread();
 	AssetName = GetDenoiserAssetNameFromCVarAndSettings(Settings);
 	TemporalAssetName = GetDenoiserTemporalAssetNameFromCVarAndSettings(Settings);
+	MaximumTileSizeOverride = Settings->MaximumTileSizeOverride;
 
 	// UE_LOG(LogNNEDenoiser, Log, TEXT("Create denoiser from asset %s..."), *AssetName);
 
-	TUniquePtr<FGenericDenoiser> Denoiser = CreateNNEDenoiserFromAsset<UNNEDenoiserAsset, FNNEDenoiserInputMappingData, FNNEDenoiserOutputMappingData>(AssetName, RuntimeType, RuntimeName);
+	TUniquePtr<FGenericDenoiser> Denoiser = CreateNNEDenoiserFromAsset<UNNEDenoiserAsset, FNNEDenoiserInputMappingData, FNNEDenoiserOutputMappingData>(AssetName, RuntimeType, RuntimeName, MaximumTileSizeOverride);
 	if (Denoiser.IsValid())
 	{
 		UE_LOG(LogNNEDenoiser, Log, TEXT("Create denoiser from asset %s..."), *AssetName);
@@ -390,7 +411,7 @@ void FViewExtension::BeginRenderViewFamily(FSceneViewFamily& InViewFamily)
 		UE_LOG(LogNNEDenoiser, Error, TEXT("Could not create denoiser from asset %d!"), *AssetName);
 	}
 
-	TUniquePtr<FGenericDenoiser> TemporalDenoiser = CreateNNEDenoiserFromAsset<UNNEDenoiserTemporalAsset, FNNEDenoiserTemporalInputMappingData, FNNEDenoiserTemporalOutputMappingData>(TemporalAssetName, RuntimeType, RuntimeName);
+	TUniquePtr<FGenericDenoiser> TemporalDenoiser = CreateNNEDenoiserFromAsset<UNNEDenoiserTemporalAsset, FNNEDenoiserTemporalInputMappingData, FNNEDenoiserTemporalOutputMappingData>(TemporalAssetName, RuntimeType, RuntimeName, MaximumTileSizeOverride);
 	if (TemporalDenoiser.IsValid())
 	{
 		UE_LOG(LogNNEDenoiser, Log, TEXT("Create temporal denoiser from asset %s..."), *TemporalAssetName);
