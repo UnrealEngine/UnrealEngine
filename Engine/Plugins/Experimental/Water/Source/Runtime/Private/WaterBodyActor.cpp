@@ -549,7 +549,6 @@ void AWaterBody::DeprecateData()
 		FMemory::Memcpy((void*)&WaterHeightmapSettings_DEPRECATED.MemberName, (void*)&TerrainCarvingSettings_DEPRECATED.MemberName, sizeof(WaterHeightmapSettings_DEPRECATED.MemberName));
 
 		COPY_SIMILAR_SETTINGS(BlendMode);
-		WaterHeightmapSettings_DEPRECATED.bInvertShape = TerrainCarvingSettings_DEPRECATED.bInvertShape;
 		COPY_SIMILAR_SETTINGS(FalloffSettings);
 		COPY_SIMILAR_SETTINGS(Effects.Blurring);
 		COPY_SIMILAR_SETTINGS(Effects.CurlNoise);

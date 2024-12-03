@@ -6,7 +6,6 @@
 
 FWaterBodyHeightmapSettings::FWaterBodyHeightmapSettings()
 	: BlendMode(EWaterBrushBlendType::AlphaBlend)
-	, bInvertShape(false)
 {
 }
 

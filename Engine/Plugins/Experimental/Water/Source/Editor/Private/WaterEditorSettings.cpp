@@ -131,7 +131,6 @@ FWaterBodyIslandDefaults::FWaterBodyIslandDefaults()
 	BrushDefaults.CurveSettings.CurveRampWidth = 1024.0f;
 
 	BrushDefaults.HeightmapSettings.BlendMode = EWaterBrushBlendType::AlphaBlend;
-	BrushDefaults.HeightmapSettings.bInvertShape = false;
 	BrushDefaults.HeightmapSettings.FalloffSettings.FalloffMode = EWaterBrushFalloffMode::Angle;
 	BrushDefaults.HeightmapSettings.FalloffSettings.FalloffAngle = 45.0f;
 	BrushDefaults.HeightmapSettings.FalloffSettings.FalloffWidth = 1024.0f;
