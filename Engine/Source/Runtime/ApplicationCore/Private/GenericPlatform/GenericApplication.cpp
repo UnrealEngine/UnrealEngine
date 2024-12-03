@@ -143,7 +143,11 @@ float FDisplayMetrics::GetDebugTitleSafeZoneRatio()
 
 bool FDisplayMetrics::TryGetTitleSafeZoneOverwrite(FVector4& InOutTitleSafePaddingSize)
 {
+#if PLATFORM_MAC
+	if (CVarEnableSafeZoneOverrides.GetValueOnAnyThread())
+#else
 	if (CVarEnableSafeZoneOverrides.GetValueOnGameThread())
+#endif
 	{
 		InOutTitleSafePaddingSize.X = (float)PrimaryDisplayWidth * (1.0f - CVarSafeZoneRatioLeft.GetValueOnGameThread()) * 0.5f;
 		InOutTitleSafePaddingSize.Y = (float)PrimaryDisplayHeight * (1.0f - CVarSafeZoneRatioTop.GetValueOnGameThread()) * 0.5f;
