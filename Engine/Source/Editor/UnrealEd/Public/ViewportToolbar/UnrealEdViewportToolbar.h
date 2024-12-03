@@ -196,6 +196,7 @@ UNREALED_API FOnViewportClientCamSpeedScalarChanged& OnViewportClientCamSpeedSca
 UNREALED_API void CreateCameraSpeedMenu(UToolMenu* InMenu);
 
 UNREALED_API void ConstructScreenPercentageMenu(UToolMenu* InMenu);
+UNREALED_API FToolMenuEntry CreateScreenPercentageSubmenu();
 
 UNREALED_API FToolMenuEntry CreateScalabilitySubmenu();
 

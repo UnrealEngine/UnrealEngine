@@ -503,11 +503,7 @@ void SLevelViewportToolBar::FillOptionsMenu(UToolMenu* Menu)
 				Section.AddEntry(UE::LevelEditor::CreateFarViewPlaneMenu(Viewport));
 			}
 
-			Section.AddSubMenu(
-				"ScreenPercentageSubMenu",
-				LOCTEXT("ScreenPercentageSubMenu", "Screen Percentage"),
-				LOCTEXT("ScreenPercentageSubMenu_ToolTip", "Customize the viewport's screen percentage"),
-				FNewToolMenuDelegate::CreateStatic(&UE::UnrealEd::ConstructScreenPercentageMenu));
+			Section.AddEntry(UE::UnrealEd::CreateScreenPercentageSubmenu());
 		}
 
 		{

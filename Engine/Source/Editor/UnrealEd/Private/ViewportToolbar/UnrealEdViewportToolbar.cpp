@@ -3107,6 +3107,25 @@ void ConstructScreenPercentageMenu(UToolMenu* InMenu)
 	}
 }
 
+FToolMenuEntry CreateScreenPercentageSubmenu()
+{
+	FToolMenuEntry Entry = FToolMenuEntry::InitSubMenu(
+		"ScreenPercentage",
+		LOCTEXT("ScreenPercentageSubMenu", "Screen Percentage"),
+		LOCTEXT("ScreenPercentageSubMenu_ToolTip", "Customize the viewport's screen percentage"),
+		FNewToolMenuDelegate::CreateLambda(
+			[](UToolMenu* InMenu) -> void
+			{
+				ConstructScreenPercentageMenu(InMenu);
+			}
+		),
+		false,
+		FSlateIcon(FAppStyle::GetAppStyleSetName(), "AssetEditor.ScreenPercentage")
+	);
+
+	return Entry;
+}
+
 FToolMenuEntry CreateScalabilitySubmenu()
 {
 	return FToolMenuEntry::InitDynamicEntry(
@@ -3185,12 +3204,7 @@ FToolMenuEntry CreatePerformanceAndScalabilitySubmenu()
 					UnnamedSection.AddEntry(CreateRemoveRealtimeOverrideEntry(Context->Viewport));
 				}
 
-				UnnamedSection.AddSubMenu(
-					"ScreenPercentage",
-					LOCTEXT("ScreenPercentageSubMenu", "Screen Percentage"),
-					LOCTEXT("ScreenPercentageSubMenu_ToolTip", "Customize the viewport's screen percentage"),
-					FNewToolMenuDelegate::CreateStatic(&ConstructScreenPercentageMenu)
-				);
+				Submenu->AddMenuEntry("ScreenPercentageSubmenu", CreateScreenPercentageSubmenu());
 			}
 		)
 	);

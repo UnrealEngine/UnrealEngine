@@ -1790,25 +1790,7 @@ FToolMenuEntry CreatePerformanceAndScalabilitySubmenu()
 
 					PerformanceAndScalabilitySection.AddEntry(CreateMaterialQualityLevelSubmenu());
 
-					PerformanceAndScalabilitySection.AddSubMenu(
-						"ScreenPercentageSubMenu",
-						LOCTEXT("ScreenPercentageSubMenu", "Screen Percentage"),
-						LOCTEXT("ScreenPercentageSubMenu_ToolTip", "Customize the viewport's screen percentage"),
-						FNewToolMenuDelegate::CreateLambda(
-							[](UToolMenu* ScreenPercentageSubMenu)
-							{
-								ScreenPercentageSubMenu->AddDynamicSection(
-									NAME_None,
-									FNewToolMenuDelegate::CreateLambda(
-										[](UToolMenu* InMenu) -> void
-										{
-											UE::UnrealEd::ConstructScreenPercentageMenu(InMenu);
-										}
-									)
-								);
-							}
-						)
-					);
+					PerformanceAndScalabilitySection.AddEntry(UE::UnrealEd::CreateScreenPercentageSubmenu());
 				}
 			}
 		)

@@ -54,18 +54,7 @@ void AddScreenPercentageMenu(FMenuBuilder& InMenuBuilder, const FEditorViewportC
 			UToolMenus::Get()->RegisterMenu(OldScreenPercentageMenuName, NAME_None, EMultiBoxType::Menu, false);
 
 		FToolMenuSection& UnnamedSection = Menu->FindOrAddSection(NAME_None);
-
-		UnnamedSection.AddSubMenu(
-			"ScreenPercentage",
-			LOCTEXT("ScreenPercentageSubMenu", "Screen Percentage"),
-			LOCTEXT("ScreenPercentageSubMenu_ToolTip", "Customize the viewport's screen percentage"),
-			FNewToolMenuDelegate::CreateLambda(
-				[](UToolMenu* Submenu) -> void
-				{
-					UE::UnrealEd::ConstructScreenPercentageMenu(Submenu);
-				}
-			)
-		);
+		UnnamedSection.AddEntry(CreateScreenPercentageSubmenu());
 	}
 
 	FToolMenuContext MenuContext;
