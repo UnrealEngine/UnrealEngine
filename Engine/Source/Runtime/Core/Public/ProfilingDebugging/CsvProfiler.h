@@ -510,7 +510,7 @@ private:
 
 	void FinalizeCsvFile();
 
-	float ProcessStatData();
+	float ProcessStatData(uint32* OutNumStatEntriesProcessed = nullptr);
 
 	void BeginCaptureInternal(const FCsvCaptureCommand& CurrentCommand);
 
