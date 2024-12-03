@@ -389,7 +389,7 @@ void SGeometryCollectionOutliner::RegenerateHeader()
 		HeaderRowWidget->AddColumn(
 			SHeaderRow::Column(SGeometryCollectionOutlinerColumnID::Volume)
 			.DefaultLabel(LOCTEXT("GCOutliner_Column_Volume", "Size"))
-			.DefaultTooltip(LOCTEXT("GCOutliner_Column_Volume_ToolTip", "Side length of the bounding cube (in cm)"))
+			.DefaultTooltip(LOCTEXT("GCOutliner_Column_Volume_ToolTip", "Cube root of bone volume (in cm)"))
 			.HAlignHeader(EHorizontalAlignment::HAlign_Center)
 			.FillWidth(CustomFillWidth)
 		);
