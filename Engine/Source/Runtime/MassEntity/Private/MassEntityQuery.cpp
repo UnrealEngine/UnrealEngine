@@ -602,7 +602,7 @@ void FMassEntityQuery::SortArchetypes(const int32 FirstNewArchetypeIndex)
 		MaxRangeSize = 0;
 		for (; RangesProcessed < RangesThisIteration; ++RangesProcessed)
 		{
-			const TTuple<int32, int32>& Range = Ranges[RangesProcessed];
+			const TTuple<int32, int32> Range = Ranges[RangesProcessed];
 			const int32 RangeLength = Range.Get<1>() - Range.Get<0>();
 			MakeArrayView(&OrderedArchetypeIndices[Range.Get<0>()], RangeLength)
 				.Sort([Step, &GroupIDs, Sorter = GroupSortingSteps[Step].Predicate](const int32 A, const int32 B)
