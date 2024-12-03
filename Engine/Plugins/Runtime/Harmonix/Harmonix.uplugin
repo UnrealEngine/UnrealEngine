@@ -74,6 +74,10 @@
 	],
 	"Plugins": [
 		{
+			"Name": "MusicEnvironment",
+			"Enabled": true
+		},
+		{
 			"Name": "Metasound",
 			"Enabled": true
 		},
