@@ -228,6 +228,7 @@ namespace uba
 		table.GetValueAsBool(storeObjFilesCompressed, TC("StoreObjFilesCompressed"));
 		table.GetValueAsBool(allowLocalDetour, TC("AllowLocalDetour"));
 		table.GetValueAsBool(extractObjFilesSymbols, TC("ExtractObjFilesSymbols"));
+		table.GetValueAsU32(traceReserveSizeMb, TC("TraceReserveSizeMb"));
 	}
 
 	void Session::AddEnvironmentVariableNoLock(const tchar* key, const tchar* value)
@@ -1188,7 +1189,7 @@ namespace uba
 		}
 
 		if (!traceName.IsEmpty())
-			StartTrace(IsWindows ? traceName.data : nullptr); // non-windows named shared memory not implemented (only needed for UbaVisualizer which you can't run on linux either way)
+			StartTrace(IsWindows ? traceName.data : nullptr, info.traceReserveSizeMb); // non-windows named shared memory not implemented (only needed for UbaVisualizer which you can't run on linux either way)
 
 		#if PLATFORM_WINDOWS
 		if (info.launchVisualizer)
@@ -1835,14 +1836,18 @@ namespace uba
 		stats.Print(m_logger);
 	}
 
-	void Session::StartTrace(const tchar* traceName)
+	void Session::StartTrace(const tchar* traceName, u32 traceReserveSizeMb)
 	{
 		if (traceName)
 			LoggerWithWriter(m_logger.m_writer).Info(TC("---- Starting trace: %s ----"), traceName);
 		else
 			LoggerWithWriter(m_logger.m_writer).Info(TC("---- Starting trace ----"));
 
-		if (!m_trace.StartWrite(traceName, m_detailedTrace ? 512*1024*1024 : 128*1024*1024))
+		u64 traceReserveSize = u64(traceReserveSizeMb)*1024*1024;
+		if (m_detailedTrace)
+			traceReserveSize *= 2;
+
+		if (!m_trace.StartWrite(traceName, traceReserveSize))
 			return;
 
 		tchar buf[256];

@@ -105,7 +105,7 @@ namespace uba
 		void ProcessExited(ProcessImpl& process, u64 executionTime);
 		void FlushDeadProcesses();
 		void PrintProcessStats(ProcessStats& stats, const tchar* logName);
-		void StartTrace(const tchar* traceName);
+		void StartTrace(const tchar* traceName, u32 traceReserveSizeMb);
 		bool StopTrace(const tchar* writeFile);
 		void StopTraceThread();
 		u32 GetFileMappingSize();

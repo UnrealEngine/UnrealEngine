@@ -1280,7 +1280,7 @@ namespace uba
 			{
 				m_client.SetWorkTracker(&m_trace);
 			}
-			StartTrace(nullptr);
+			StartTrace(nullptr, 256);
 		}
 
 		BuildEnvironmentVariables(reader);
