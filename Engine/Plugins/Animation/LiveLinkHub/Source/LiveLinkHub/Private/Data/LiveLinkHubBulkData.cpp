@@ -4,15 +4,14 @@
 
 #include "LiveLinkHubLog.h"
 
-#include "Serialization/BufferArchive.h"
-#include "Serialization/MemoryReader.h"
+#include "Serialization/LargeMemoryReader.h"
 
-FLiveLinkHubBulkData::FScopedBulkDataMemoryReader::FScopedBulkDataMemoryReader(const int64 InOffset, const int32 InBytesToRead, FLiveLinkHubBulkData* InBulkData)
+FLiveLinkHubBulkData::FScopedBulkDataMemoryReader::FScopedBulkDataMemoryReader(const int64 InOffset, const int64 InBytesToRead, FLiveLinkHubBulkData* InBulkData)
 {
 	Memory.SetNumUninitialized(InBytesToRead);
 
 	LocalBulkDataOffset = InBulkData->ReadBulkDataImpl(InOffset, InBytesToRead, Memory.GetData());
-	MemoryReader = MakeUnique<FMemoryReader>(Memory, true);
+	MemoryReader = MakeUnique<FLargeMemoryReader>(Memory.GetData(), InBytesToRead);
 }
 
 FLiveLinkHubBulkData::~FLiveLinkHubBulkData()

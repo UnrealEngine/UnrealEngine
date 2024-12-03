@@ -5,7 +5,7 @@
 #include "Serialization/BulkData.h"
 
 class FBufferArchive;
-class FMemoryReader;
+class FLargeMemoryReader;
 class IAsyncReadFileHandle;
 
 /** Bulk data for live link hub, automatically tracking the current offset of the bulk data. */
@@ -19,19 +19,19 @@ public:
 	class FScopedBulkDataMemoryReader
 	{
 	public:
-		FScopedBulkDataMemoryReader(const int64 InOffset, const int32 InBytesToRead, FLiveLinkHubBulkData* InBulkData);
+		FScopedBulkDataMemoryReader(const int64 InOffset, const int64 InBytesToRead, FLiveLinkHubBulkData* InBulkData);
 
 		/** Retrieve the memory reader. */
-		FMemoryReader& GetMemoryReader() const { return *MemoryReader; }
+		FLargeMemoryReader& GetMemoryReader() const { return *MemoryReader; }
 		
 		/** Retrieve the bulk data offset after having read the bulk data into memory. */
 		int64 GetBulkDataOffset() const { return LocalBulkDataOffset; }
 		
 	private:
 		/** The memory reader for reading out memory storage. */
-		TUniquePtr<FMemoryReader> MemoryReader;
+		TUniquePtr<FLargeMemoryReader> MemoryReader;
 		/** The memory storage for loading the bulk data. */
-		TArray<uint8> Memory;
+		TArray64<uint8> Memory;
 		/** The bulk data offset after reading the data into memory. */
 		int64 LocalBulkDataOffset = 0;
 	};
