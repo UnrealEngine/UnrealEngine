@@ -3705,6 +3705,11 @@ int32 UCustomizableObjectSystem::TickInternal(const bool bBlocking)
 	for ( TArray<TObjectPtr<UCustomizableObject>>::TIterator It = GetPrivate()->ObjectsPendingLoad.CreateIterator(); It; ++It )
 	{
 		UCustomizableObject* CO = (*It);
+		if (!CO)
+		{
+			It.RemoveCurrent();
+			continue;
+		}
 
 		bool bReady = true;
 
