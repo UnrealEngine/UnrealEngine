@@ -53,7 +53,7 @@ void UTG_Expression_ArraySplit::Evaluate(FTG_EvaluationContext* InContext)
 	{
 		Sliced.SetNum(SlicedCount);
 		for (int i = 0; i < SlicedCount; i++)
-			Sliced.Set(i + StartIndex, Input.GetArray()[StartIndex + i]);
+			Sliced.Set(i, Input.GetArray()[StartIndex + i]);
 	}
 	else
 	{
