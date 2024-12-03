@@ -1264,6 +1264,12 @@ namespace Jupiter.FunctionalTests.Builds
 				// not found result because we haven't actually submitted this build
 				Assert.AreEqual(HttpStatusCode.NotFound, result.StatusCode);
 			}
+
+			// fetch build in a namespace that uses a wildcard for its scope
+			{
+				using HttpResponseMessage result = await _httpClient!.GetAsync(new Uri($"api/v2/builds/test-builds-wildcard/{BucketId}/{buildId}", UriKind.Relative));
+				Assert.AreEqual(HttpStatusCode.NotFound, result.StatusCode);
+			}
 		}
 
 		private static CbObject GetBlockBuildObject()

@@ -316,7 +316,17 @@ public class AclScopeEntry
 
 		foreach (string value in Values)
 		{
-			bool matches = value.Equals(expectedScopeValue, StringComparison.OrdinalIgnoreCase);
+			bool matches;
+			if (string.Equals(value, "*", StringComparison.OrdinalIgnoreCase))
+			{
+				logger.LogDebug("Scope value \"{Scope}\" matched wildcard value \"{Value}\" in policy {Name}.", expectedScopeValue, value, policyName);
+				matches = true;
+			}
+			else
+			{
+				matches = value.Equals(expectedScopeValue, StringComparison.OrdinalIgnoreCase);
+
+			}
 
 			if (Not && matches)
 			{
