@@ -3,6 +3,7 @@
 #include "Usd/InterchangeUsdTranslator.h"
 
 #include "UnrealUSDWrapper.h"
+#include "Usd/InterchangeUsdDefinitions.h"
 #include "USDConversionUtils.h"
 #include "USDGeomMeshConversion.h"
 #include "USDLightConversion.h"
@@ -615,130 +616,6 @@ namespace UE::InterchangeUsdTranslator::Private
 		NodeContainer.AddNode(Node);
 	}
 
-	// We use this visitor to set UsdToUnreal::FParameterValue TVariant values onto UInterchangeMaterialInstanceNodes
-	struct FParameterValueVisitor
-	{
-		FParameterValueVisitor(
-			const UE::FUsdPrim& InPrim,
-			UInterchangeBaseNodeContainer& InNodeContainer,
-			UInterchangeMaterialInstanceNode& InMaterialNode,
-			const TMap<FString, int32>& InPrimvarToUVIndex
-		)
-			: Prim(InPrim)
-			, NodeContainer(InNodeContainer)
-			, MaterialNode(InMaterialNode)
-			, PrimvarToUVIndex(InPrimvarToUVIndex)
-		{
-		}
-
-		void operator()(const float Value) const
-		{
-			MaterialNode.AddScalarParameterValue(*ParameterName, Value);
-
-			// Disable the texture input since we have a direct value
-			MaterialNode.AddScalarParameterValue(*FString::Printf(TEXT("Use%sTexture"), **ParameterName), 0.0f);
-		}
-
-		void operator()(const FVector& Value) const
-		{
-			MaterialNode.AddVectorParameterValue(*ParameterName, FLinearColor{Value});
-
-			// Disable the texture input since we have a direct value
-			MaterialNode.AddScalarParameterValue(*FString::Printf(TEXT("Use%sTexture"), **ParameterName), 0.0f);
-		}
-
-		void operator()(const UsdToUnreal::FTextureParameterValue& Value) const
-		{
-			// Emit texture node itself (this is the main place where this happens)
-			// Note that the node name isn't just the texture path, as we may have multiple material users of this texture
-			// with different settings, and so we need separate translated nodes for each material and parameter
-			FString TextureUid = FString::Printf(TEXT("Texture:%s:%s"), *Prim.GetPrimPath().GetString(), **ParameterName);
-			AddTextureNode(Prim, TextureUid, Value, NodeContainer);
-
-			// Actual texture assignment
-			MaterialNode.AddTextureParameterValue(*FString::Printf(TEXT("%sTexture"), **ParameterName), TextureUid);
-			MaterialNode.AddScalarParameterValue(*FString::Printf(TEXT("Use%sTexture"), **ParameterName), 1.0f);
-
-			// UV transform
-			FLinearColor ScaleAndTranslation = FLinearColor{
-				Value.UVScale.GetVector()[0],
-				Value.UVScale.GetVector()[1],
-				Value.UVTranslation[0],
-				Value.UVTranslation[1]
-			};
-			MaterialNode.AddVectorParameterValue(*FString::Printf(TEXT("%sScaleTranslation"), **ParameterName), ScaleAndTranslation);
-			MaterialNode.AddScalarParameterValue(*FString::Printf(TEXT("%sRotation"), **ParameterName), Value.UVRotation);
-
-			// UV index
-			if (const int32* FoundIndex = PrimvarToUVIndex.Find(Value.Primvar))
-			{
-				MaterialNode.AddScalarParameterValue(*FString::Printf(TEXT("%sUVIndex"), **ParameterName), *FoundIndex);
-			}
-			else
-			{
-				UE_LOG(
-					LogUsd,
-					Warning,
-					TEXT("Failed to find primvar '%s' when setting material parameter '%s' on material '%s'. Available primvars and UV "
-						 "indices: %s.%s"),
-					*Value.Primvar,
-					**ParameterName,
-					*Prim.GetPrimPath().GetString(),
-					*UsdUtils::StringifyMap(PrimvarToUVIndex),
-					Value.Primvar.IsEmpty()
-						? TEXT(
-							  " Is your UsdUVTexture Shader missing the 'inputs:st' attribute? (It specifies which UV set to sample the texture with)"
-						  )
-						: TEXT("")
-				);
-			}
-
-			// Component mask (which channel of the texture to use)
-			FLinearColor ComponentMask = FLinearColor::Black;
-			switch (Value.OutputIndex)
-			{
-				case 0:	   // RGB
-					ComponentMask = FLinearColor{1.f, 1.f, 1.f, 0.f};
-					break;
-				case 1:	   // R
-					ComponentMask = FLinearColor{1.f, 0.f, 0.f, 0.f};
-					break;
-				case 2:	   // G
-					ComponentMask = FLinearColor{0.f, 1.f, 0.f, 0.f};
-					break;
-				case 3:	   // B
-					ComponentMask = FLinearColor{0.f, 0.f, 1.f, 0.f};
-					break;
-				case 4:	   // A
-					ComponentMask = FLinearColor{0.f, 0.f, 0.f, 1.f};
-					break;
-			}
-			MaterialNode.AddVectorParameterValue(*FString::Printf(TEXT("%sTextureComponent"), **ParameterName), ComponentMask);
-		}
-
-		void operator()(const UsdToUnreal::FPrimvarReaderParameterValue& Value) const
-		{
-			MaterialNode.AddVectorParameterValue(*ParameterName, FLinearColor{Value.FallbackValue});
-
-			if (Value.PrimvarName == TEXT("displayColor"))
-			{
-				MaterialNode.AddScalarParameterValue(TEXT("UseVertexColorForBaseColor"), 1.0f);
-			}
-		}
-
-		void operator()(const bool Value) const
-		{
-			MaterialNode.AddScalarParameterValue(*ParameterName, static_cast<float>(Value));
-		}
-
-	public:
-		const UE::FUsdPrim& Prim;
-		UInterchangeBaseNodeContainer& NodeContainer;
-		UInterchangeMaterialInstanceNode& MaterialNode;
-		const TMap<FString, int32>& PrimvarToUVIndex;
-		const FString* ParameterName = nullptr;
-	};
-
 	void UInterchangeUSDTranslatorImpl::SetMaterialSlotDependencies(
 		const FString& MaterialPrimName,
 		const FString& MaterialUid,
@@ -856,6 +733,160 @@ namespace UE::InterchangeUsdTranslator::Private
 		return false;
 	}
 
+	// We use this visitor to set UsdToUnreal::FParameterValue TVariant values onto UInterchangeShaderGraphNode.
+	//
+	// For now we only set attributes meant to be parsed as material instance parameters.
+	// If/whenever we want to support generating full material shader graphs from USD, we likely don't want to just fill out inputs
+	// into a rigid material function structures based on the shading model like the GLTF translator does, as USD materials can have
+	// custom shader graphs themselves. We'd either need to truly generate arbitrary interchange shader graphs here to be useful, or
+	// to delegate this work to MaterialX somehow (c.f. MaterialX materials baked into USD shader graphs)
+	struct FMaterialInstanceParameterValueVisitor
+	{
+		FMaterialInstanceParameterValueVisitor(
+			const UE::FUsdPrim& InPrim,
+			UInterchangeBaseNodeContainer& InNodeContainer,
+			UInterchangeShaderGraphNode& InMaterialNode,
+			const TMap<FString, int32>& InPrimvarToUVIndex
+		)
+			: Prim(InPrim)
+			, NodeContainer(InNodeContainer)
+			, MaterialNode(InMaterialNode)
+			, PrimvarToUVIndex(InPrimvarToUVIndex)
+		{
+		}
+
+		static FString MakeInstanceParameterName(const FString& InParameterName)
+		{
+			return UE::Interchange::USD::AttributeIdentifierPrefix + InParameterName;
+		}
+
+		void EnableTextureForChannel(bool bEnable) const
+		{
+			MaterialNode.AddFloatAttribute(	   //
+				MakeInstanceParameterName(FString::Printf(TEXT("Use%sTexture"), **BaseParameterName)),
+				bEnable ? 1.0f : 0.0f
+			);
+		}
+
+		void operator()(const float Value) const
+		{
+			MaterialNode.AddFloatAttribute(MakeInstanceParameterName(*BaseParameterName), Value);
+			EnableTextureForChannel(false);
+		}
+
+		void operator()(const FVector& Value) const
+		{
+			MaterialNode.AddLinearColorAttribute(MakeInstanceParameterName(*BaseParameterName), FLinearColor{Value});
+			EnableTextureForChannel(false);
+		}
+
+		void operator()(const UsdToUnreal::FTextureParameterValue& Value) const
+		{
+			// Emit texture node itself (this is the main place where this happens)
+			// Note that the node name isn't just the texture path, as we may have multiple material users of this texture
+			// with different settings, and so we need separate translated nodes for each material and parameter
+			const FString TextureUid = FString::Printf(TEXT("Texture:%s:%s"), *Prim.GetPrimPath().GetString(), **BaseParameterName);
+			AddTextureNode(Prim, TextureUid, Value, NodeContainer);
+
+			// Actual texture assignment
+			MaterialNode.AddStringAttribute(	//
+				MakeInstanceParameterName(FString::Printf(TEXT("%sTexture"), **BaseParameterName)),
+				TextureUid
+			);
+			EnableTextureForChannel(true);
+
+			// UV transform
+			FLinearColor ScaleAndTranslation = FLinearColor{
+				Value.UVScale.GetVector()[0],
+				Value.UVScale.GetVector()[1],
+				Value.UVTranslation[0],
+				Value.UVTranslation[1]
+			};
+			MaterialNode.AddLinearColorAttribute(
+				MakeInstanceParameterName(FString::Printf(TEXT("%sScaleTranslation"), **BaseParameterName)),
+				ScaleAndTranslation
+			);
+			MaterialNode.AddFloatAttribute(	   //
+				MakeInstanceParameterName(FString::Printf(TEXT("%sRotation"), **BaseParameterName)),
+				Value.UVRotation
+			);
+
+			// UV index
+			if (const int32* FoundIndex = PrimvarToUVIndex.Find(Value.Primvar))
+			{
+				MaterialNode.AddFloatAttribute(	   //
+					MakeInstanceParameterName(FString::Printf(TEXT("%sUVIndex"), **BaseParameterName)),
+					*FoundIndex
+				);
+			}
+			else
+			{
+				UE_LOG(
+					LogUsd,
+					Warning,
+					TEXT("Failed to find primvar '%s' when setting material parameter '%s' on material '%s'. Available primvars and UV "
+						 "indices: %s.%s"),
+					*Value.Primvar,
+					**BaseParameterName,
+					*Prim.GetPrimPath().GetString(),
+					*UsdUtils::StringifyMap(PrimvarToUVIndex),
+					Value.Primvar.IsEmpty()
+						? TEXT(
+							  " Is your UsdUVTexture Shader missing the 'inputs:st' attribute? (It specifies which UV set to sample the texture with)"
+						  )
+						: TEXT("")
+				);
+			}
+
+			// Component mask (which channel of the texture to use)
+			FLinearColor ComponentMask = FLinearColor::Black;
+			switch (Value.OutputIndex)
+			{
+				case 0:	   // RGB
+					ComponentMask = FLinearColor{1.f, 1.f, 1.f, 0.f};
+					break;
+				case 1:	   // R
+					ComponentMask = FLinearColor{1.f, 0.f, 0.f, 0.f};
+					break;
+				case 2:	   // G
+					ComponentMask = FLinearColor{0.f, 1.f, 0.f, 0.f};
+					break;
+				case 3:	   // B
+					ComponentMask = FLinearColor{0.f, 0.f, 1.f, 0.f};
+					break;
+				case 4:	   // A
+					ComponentMask = FLinearColor{0.f, 0.f, 0.f, 1.f};
+					break;
+			}
+			MaterialNode.AddLinearColorAttribute(
+				MakeInstanceParameterName(FString::Printf(TEXT("%sTextureComponent"), **BaseParameterName)),
+				ComponentMask
+			);
+		}
+
+		void operator()(const UsdToUnreal::FPrimvarReaderParameterValue& Value) const
+		{
+			MaterialNode.AddLinearColorAttribute(MakeInstanceParameterName(*BaseParameterName), FLinearColor{Value.FallbackValue});
+
+			if (Value.PrimvarName == TEXT("displayColor"))
+			{
+				MaterialNode.AddFloatAttribute(MakeInstanceParameterName(TEXT("UseVertexColorForBaseColor")), 1.0f);
+			}
+		}
+
+		void operator()(const bool Value) const
+		{
+			MaterialNode.AddBooleanAttribute(MakeInstanceParameterName(*BaseParameterName), static_cast<float>(Value));
+		}
+
+	public:
+		const UE::FUsdPrim& Prim;
+		UInterchangeBaseNodeContainer& NodeContainer;
+		UInterchangeShaderGraphNode& MaterialNode;
+		const TMap<FString, int32>& PrimvarToUVIndex;
+		const FString* BaseParameterName = nullptr;
+	};
+
 	void UInterchangeUSDTranslatorImpl::AddMaterialNode(
 		const UE::FUsdPrim& Prim,
 		UInterchangeUsdTranslatorSettings* TranslatorSettings,
@@ -867,7 +898,7 @@ namespace UE::InterchangeUsdTranslator::Private
 		FString MaterialPrimName(Prim.GetName().ToString());
 
 		// Check if Node already exist with this ID
-		if (const UInterchangeMaterialInstanceNode* Node = Cast<UInterchangeMaterialInstanceNode>(NodeContainer.GetNode(MaterialUid)))
+		if (const UInterchangeShaderGraphNode* Node = Cast<UInterchangeShaderGraphNode>(NodeContainer.GetNode(MaterialUid)))
 		{
 			return;
 		}
@@ -894,9 +925,10 @@ namespace UE::InterchangeUsdTranslator::Private
 			RenderContext = UnrealIdentifiers::UniversalRenderContext;
 		}
 
-		UInterchangeMaterialInstanceNode* MaterialNode = NewObject<UInterchangeMaterialInstanceNode>(&NodeContainer);
+		UInterchangeShaderGraphNode* MaterialNode = NewObject<UInterchangeShaderGraphNode>(&NodeContainer);
 		MaterialNode->InitializeNode(MaterialUid, MaterialPrimName, EInterchangeNodeContainerType::TranslatedAsset);
 		MaterialNode->SetAssetName(MaterialPrimName);
+		MaterialNode->AddBooleanAttribute(UE::Interchange::USD::ParseMaterialIdentifier, true);
 		NodeContainer.AddNode(MaterialNode);
 
 		// Set the material instance node to the correct mesh nodes
@@ -907,46 +939,42 @@ namespace UE::InterchangeUsdTranslator::Private
 		const bool bSuccess = UsdToUnreal::ConvertMaterial(Prim, MaterialData, *RenderContext.ToString());
 
 		// Set all the parameter values to the interchange node
-		bool bHasUDIMTexture = false;
-		FParameterValueVisitor Visitor{Prim, NodeContainer, *MaterialNode, MaterialData.PrimvarToUVIndex};
+		bool bNeedsVTParent = false;
+		FMaterialInstanceParameterValueVisitor Visitor{Prim, NodeContainer, *MaterialNode, MaterialData.PrimvarToUVIndex};
 		for (TPair<FString, UsdToUnreal::FParameterValue>& Pair : MaterialData.Parameters)
 		{
-			Visitor.ParameterName = &Pair.Key;
+			Visitor.BaseParameterName = &Pair.Key;
 			Visit(Visitor, Pair.Value);
 
 			// Also simultaneously check if any of these parameters wants to be an UDIM texture so that we can use the VT reference material later
-			if (!bHasUDIMTexture)
+			if (!bNeedsVTParent)
 			{
 				if (UsdToUnreal::FTextureParameterValue* TextureParameter = Pair.Value.TryGet<UsdToUnreal::FTextureParameterValue>())
 				{
 					if (TextureParameter->bIsUDIM)
 					{
-						bHasUDIMTexture = true;
+						bNeedsVTParent = true;
 					}
 				}
 			}
 		}
 
-		// Find and set the right reference material
+		// Find and set the relevant info so that we can pick the reference material on the pipeline
 		//
 		// TODO: Proper VT texture support (we'd need to know the texture resolution at this point, and we haven't parsed them yet...).
 		// The way it currently works on Interchange is that the factory will create a VT or nonVT version of the texture to match the
 		// material parameter slot. Since we'll currently never set the VT reference material, it essentially means it will always
 		// downgrade our VT textures to non-VT.
-		// The only exception is how we upgrade the reference material to VT in case we have any UDIM textures, as those are trivial to
-		// check for (we don't have to actually load the textures to do it)
-		EUsdReferenceMaterialProperties Properties = EUsdReferenceMaterialProperties::None;
+		// The only exception is how we upgrade the reference material to VT in case we have any UDIM textures a few lines above,
+		// as those are trivial to check for (we don't have to actually load the textures to do it)
 		if (UsdUtils::IsMaterialTranslucent(MaterialData))
 		{
-			Properties |= EUsdReferenceMaterialProperties::Translucent;
+			MaterialNode->SetCustomBlendMode(EBlendMode::BLEND_Translucent);
 		}
-		if (bHasUDIMTexture)
+		if (bNeedsVTParent)
 		{
-			Properties |= EUsdReferenceMaterialProperties::VT;
+			MaterialNode->AddBooleanAttribute(UE::Interchange::USD::NeedsVTParentIdentifier, true);
 		}
-
-		FSoftObjectPath ReferenceMaterial = UsdUnreal::MaterialUtils::GetReferencePreviewSurfaceMaterial(Properties);
-		MaterialNode->SetCustomParent(ReferenceMaterial.ToString());
 	}
 
 	void AddDisplayColorMaterialInstanceNodeIfNeeded(UInterchangeBaseNodeContainer& NodeContainer, const FString& DisplayColorDesc)
@@ -956,7 +984,7 @@ namespace UE::InterchangeUsdTranslator::Private
 		FString NodeUid = MaterialPrefix + DisplayColorDesc;
 
 		// We'll treat the DisplayColorDesc (something like "!DisplayColor_1_0") as the material instance UID here
-		const UInterchangeMaterialInstanceNode* Node = Cast<UInterchangeMaterialInstanceNode>(NodeContainer.GetNode(DisplayColorDesc));
+		const UInterchangeShaderGraphNode* Node = Cast<UInterchangeShaderGraphNode>(NodeContainer.GetNode(DisplayColorDesc));
 		if (Node)
 		{
 			return;
@@ -970,18 +998,12 @@ namespace UE::InterchangeUsdTranslator::Private
 		}
 		FString NodeName = ParsedMat->ToPrettyString();
 
-		const FSoftObjectPath* ReferenceMaterialPath = GetReferenceMaterialPath(ParsedMat.GetValue());
-		if (!ReferenceMaterialPath)
-		{
-			return;
-		}
-
-		// Not needed
-		const FString ParentNodeUid;
-		UInterchangeMaterialInstanceNode* NewNode = UInterchangeMaterialInstanceNode::Create(&NodeContainer, DisplayColorDesc, ParentNodeUid);
+		UInterchangeShaderGraphNode* NewNode = NewObject<UInterchangeShaderGraphNode>(&NodeContainer);
 		NewNode->InitializeNode(NodeUid, NodeName, EInterchangeNodeContainerType::TranslatedAsset);
+		NewNode->AddBooleanAttribute(UE::Interchange::USD::ParseMaterialIdentifier, true);
+		NewNode->AddStringAttribute(*UE::Interchange::USD::DisplayColorDescIdentifier, DisplayColorDesc);
 
-		NewNode->SetCustomParent(ReferenceMaterialPath->GetAssetPathString());
+		NodeContainer.AddNode(NewNode);
 	}
 
 	void AddLightNode(const UE::FUsdPrim& Prim, UInterchangeBaseNodeContainer& NodeContainer)
@@ -1808,14 +1830,6 @@ namespace UE::InterchangeUsdTranslator::Private
 		FTraversalInfo Info
 	)
 	{
-		// Ignore prim subtrees from disabled purposes
-		// TODO: Move this to the pipeline and filter only the factory nodes
-		EUsdPurpose PrimPurpose = IUsdPrim::GetPurpose(Prim);
-		if (!EnumHasAllFlags(TranslatorImpl.CachedMeshConversionOptions.PurposesToLoad, PrimPurpose))
-		{
-			return;
-		}
-
 		FString SceneNodeUid = Prim.GetPrimPath().GetString();
 		FString DisplayLabel(Prim.GetName().ToString());
 
@@ -1846,18 +1860,32 @@ namespace UE::InterchangeUsdTranslator::Private
 		}
 
 		// Only prims that require rendering (and have a renderable parent) get a scene node.
-		// This includes Xforms but also Scopes, which are not Xformable
+		// This includes Xforms but also Scopes, which are not Xformable.
+		//
+		// We add a scene node for the pseudoroot in order to make tree traversal easier on the pipeline,
+		// but the pipeline will strip the pseudoroot node as it's final step
+		const bool bIsImageable = Prim.IsA(TEXT("Imageable"));
+		const bool bNeedsSceneNode = Prim.IsPseudoRoot() || (bIsImageable && (Info.ParentNode || Prim.GetParent().IsPseudoRoot()));
+
 		UInterchangeSceneNode* SceneNode = nullptr;
-		if (Prim.IsA(TEXT("Imageable")) && (Info.ParentNode || Prim.GetParent().IsPseudoRoot()))
+		if (bNeedsSceneNode)
 		{
 			SceneNode = NewObject<UInterchangeSceneNode>(&NodeContainer);
 			SceneNode->InitializeNode(SceneNodeUid, DisplayLabel, EInterchangeNodeContainerType::TranslatedScene);
 			NodeContainer.AddNode(SceneNode);
 
+			// Store our purpose here to be filtered on the pipeline
+			const EUsdPurpose PrimPurpose = IUsdPrim::GetPurpose(Prim);
+			if (PrimPurpose != EUsdPurpose::Default)
+			{
+				SceneNode->AddInt32Attribute(UE::Interchange::USD::GeometryPurposeIdentifier, (int32)PrimPurpose);
+			}
+
 			// If we're an Xformable, get our transform
 			FTransform Transform = FTransform::Identity;
 			bool bResetTransformStack = false;
-			if (UsdToUnreal::ConvertXformable(
+			if (bIsImageable
+				&& UsdToUnreal::ConvertXformable(
 					Prim.GetStage(),
 					UE::FUsdTyped(Prim),
 					Transform,
@@ -1888,22 +1916,27 @@ namespace UE::InterchangeUsdTranslator::Private
 			}
 
 			// Add animation tracks
-			AddPropertyAnimationNodes(Prim, TranslatorImpl, NodeContainer);
-			if (UsdUtils::HasAnimatedTransform(Prim))
+			if (bIsImageable)
 			{
-				AddTransformAnimationNode(Prim, TranslatorImpl, NodeContainer);
+				AddPropertyAnimationNodes(Prim, TranslatorImpl, NodeContainer);
+				if (UsdUtils::HasAnimatedTransform(Prim))
+				{
+					AddTransformAnimationNode(Prim, TranslatorImpl, NodeContainer);
+				}
 			}
 		}
 
-		// Note: This has the effect of effectively shutting down the generation of scene nodes
-		// below any prim that is not a least an Imageable, as we check for a valid parent before
-		// generating one
-		Info.ParentNode = SceneNode;
-
 		// Recurse into child prims
-		for (const FUsdPrim& ChildPrim : Prim.GetChildren())
 		{
-			Traverse(ChildPrim, TranslatorImpl, NodeContainer, TranslatorSettings, Info);
+			// Note: This has the effect of effectively shutting down the generation of scene nodes
+			// below any prim that is not a least an Imageable, as we check for a valid parent before
+			// generating one
+			Info.ParentNode = SceneNode;
+
+			for (const FUsdPrim& ChildPrim : Prim.GetChildren())
+			{
+				Traverse(ChildPrim, TranslatorImpl, NodeContainer, TranslatorSettings, Info);
+			}
 		}
 	}
 
@@ -2512,7 +2545,9 @@ bool UInterchangeUSDTranslator::Translate(UInterchangeBaseNodeContainer& NodeCon
 
 	// Cache these so we don't have to keep converting these tokens over and over during translation
 	FUsdMeshConversionOptions& MeshOptions = ImplPtr->CachedMeshConversionOptions;
-	MeshOptions.PurposesToLoad = (EUsdPurpose)Settings->GeometryPurpose;
+
+	// We filter for this on the pipeline now
+	MeshOptions.PurposesToLoad = EUsdPurpose::Default | EUsdPurpose::Proxy | EUsdPurpose::Render | EUsdPurpose::Guide;
 
 	// TODO: Change FUsdMeshConversionOptions to not hold USD types directly, so we don't have to the conversion below everywhere.
 	// We can't use UsdToUnreal::ConvertToken() here because it returns a TUsdStore, and the template instantiation created in this module doesn't
@@ -2527,10 +2562,7 @@ bool UInterchangeUSDTranslator::Translate(UInterchangeBaseNodeContainer& NodeCon
 
 	// Traverse stage and emit translated nodes
 	FTraversalInfo Info;
-	for (const FUsdPrim& Prim : ImplPtr->UsdStage.GetPseudoRoot().GetChildren())
-	{
-		Traverse(Prim, *ImplPtr, NodeContainer, TranslatorSettings, Info);
-	}
+	Traverse(ImplPtr->UsdStage.GetPseudoRoot(), *ImplPtr, NodeContainer, TranslatorSettings, Info);
 
 	return true;
 #else
