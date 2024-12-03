@@ -32,6 +32,8 @@ namespace UE::PixelStreaming
 			return nullptr;
 		}
 
+		void SetSourceStreamId(uint32 InStreamId) { StreamId = InStreamId; }
+
 	protected:
 		TSharedPtr<FPixelCaptureCapturerMultiFormat> FrameCapturer;
 		uint32 StreamId;

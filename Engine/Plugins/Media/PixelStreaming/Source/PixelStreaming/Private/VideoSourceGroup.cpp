@@ -55,12 +55,12 @@ namespace UE::PixelStreaming
 		bCoupleFramerate = Couple;
 	}
 
-	rtc::scoped_refptr<webrtc::VideoTrackSourceInterface> FVideoSourceGroup::CreateVideoSource(const TFunction<bool()>& InShouldGenerateFramesCheck)
+	rtc::scoped_refptr<webrtc::VideoTrackSourceInterface> FVideoSourceGroup::CreateVideoSource(bool bInRequireUniqueId, const TFunction<bool()>& InShouldGenerateFramesCheck)
 	{
 #if WEBRTC_5414
-		rtc::scoped_refptr<FVideoSource> NewVideoSource = rtc::scoped_refptr<FVideoSource>(new FVideoSource(VideoInput, InShouldGenerateFramesCheck));
+		rtc::scoped_refptr<FVideoSource> NewVideoSource = rtc::scoped_refptr<FVideoSource>(new FVideoSource(bInRequireUniqueId, VideoInput, InShouldGenerateFramesCheck));
 #else
-		rtc::scoped_refptr<FVideoSource> NewVideoSource = new FVideoSource(VideoInput, InShouldGenerateFramesCheck);
+		rtc::scoped_refptr<FVideoSource> NewVideoSource = new FVideoSource(InStreamId, VideoInput, InShouldGenerateFramesCheck);
 #endif
 		{
 			FScopeLock Lock(&CriticalSection);

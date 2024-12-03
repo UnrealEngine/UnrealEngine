@@ -99,3 +99,8 @@ FString FPixelStreamingVideoInput::ToString()
 {
 	return TEXT("a Video Input");
 }
+
+uint32 FPixelStreamingVideoInput::GetUniqueStreamId()
+{
+	return NextStreamId++;
+}

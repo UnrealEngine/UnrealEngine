@@ -8,6 +8,12 @@
 #include "PixelStreamingWebRTCIncludes.h"
 #include "PixelCaptureBufferFormat.h"
 
+// Forward declaration
+namespace UE::PixelStreaming
+{
+	class FVideoSource;
+}
+
 /**
  * The input of the Pixel Streaming system. Frames enter the system when OnFrame is called.
  * The input buffers might need to be converted/adapted to suit the selected video encoder.
@@ -69,7 +75,12 @@ private:
 	void CreateFrameCapturer();
 	void OnCaptureComplete();
 
+	static uint32 GetUniqueStreamId();
+
 	// video inputs need a unique stream id so we can properly divide hardware encoders between inputs
 	uint32 StreamId = 0;
 	static uint32 NextStreamId;
+
+	// FVideoSource needs to set unique StreamId
+	friend class UE::PixelStreaming::FVideoSource;
 };

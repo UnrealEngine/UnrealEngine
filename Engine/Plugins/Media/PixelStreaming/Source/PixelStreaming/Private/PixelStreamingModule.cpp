@@ -334,7 +334,8 @@ namespace UE::PixelStreaming
 
 	rtc::scoped_refptr<webrtc::VideoTrackSourceInterface> FPixelStreamingModule::CreateExternalVideoSource()
 	{
-		return ExternalVideoSourceGroup->CreateVideoSource([]() { return true; });
+		// New Video source will not work with stream sharing as bInRequireUniqueId is set to true
+		return ExternalVideoSourceGroup->CreateVideoSource(true, []() { return true; });
 	}
 
 	void FPixelStreamingModule::ReleaseExternalVideoSource(const webrtc::VideoTrackSourceInterface* InVideoSource)
