@@ -259,7 +259,8 @@ FTextureResource* UTexture::GetResource()
 }
 
 UTexture::UTexture(FVTableHelper& Helper)
-	: TextureReference(*new FTextureReference())
+	: Super(Helper)
+	, TextureReference(*new FTextureReference())
 {
 }
 
