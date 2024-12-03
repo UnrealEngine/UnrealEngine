@@ -106,6 +106,13 @@ private:
 	 */
 	void CloseComboButton();
 
+	/**
+	 * Updates CachedFirstOuterActor, CachedComponent, and CachedPropertyAccess
+	 * @param bResetValueIfInvalid If true and the resulting component doesn't match the filters, do
+	 *  a SetValue call to reset the reference to null.
+	 */
+	void UpdateCachedValues(bool bResetValueIfInvalid);
+
 private:
 	/** The property handle we are customizing */
 	TSharedPtr<IPropertyHandle> PropertyHandle;

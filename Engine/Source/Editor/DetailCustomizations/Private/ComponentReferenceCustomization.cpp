@@ -92,22 +92,7 @@ void FComponentReferenceCustomization::CustomizeHeader(TSharedRef<IPropertyHandl
 
 		InPropertyHandle->SetOnPropertyValueChanged(FSimpleDelegate::CreateSP(this, &FComponentReferenceCustomization::OnPropertyValueChanged));
 
-		// set cached values
-		{
-			CachedComponent.Reset();
-			CachedFirstOuterActor = GetFirstOuterActor();
-
-			FComponentReference TmpComponentReference;
-			CachedPropertyAccess = GetValue(TmpComponentReference);
-			if (CachedPropertyAccess == FPropertyAccess::Success)
-			{
-				CachedComponent = TmpComponentReference.GetComponent(CachedFirstOuterActor.Get());
-				if (!IsComponentReferenceValid(TmpComponentReference))
-				{
-					CachedComponent.Reset();
-				}
-			}
-		}
+		UpdateCachedValues(/*bResetValueIfInvalid*/ false);
 
 		HeaderRow.NameContent()
 		[
@@ -508,21 +493,37 @@ bool FComponentReferenceCustomization::IsComponentReferenceValid(const FComponen
 
 void FComponentReferenceCustomization::OnPropertyValueChanged()
 {
+	UpdateCachedValues(/*bResetValueIfInvalid*/ true);
+}
+
+void FComponentReferenceCustomization::UpdateCachedValues(bool bResetValueIfInvalid)
+{
 	CachedComponent.Reset();
 	CachedFirstOuterActor = GetFirstOuterActor();
 
 	FComponentReference TmpComponentReference;
 	CachedPropertyAccess = GetValue(TmpComponentReference);
-	if (CachedPropertyAccess == FPropertyAccess::Success)
+	if (CachedPropertyAccess != FPropertyAccess::Success)
 	{
-		CachedComponent = TmpComponentReference.GetComponent(CachedFirstOuterActor.Get());
-		if (!IsComponentReferenceValid(TmpComponentReference))
+		return;
+	}
+
+	// If the reference is null, we don't want to update CachedComponent (the further code would
+	//  otherwise try to set it to the root component of our actor)
+	if (TmpComponentReference.PathToComponent.IsEmpty()
+		&& TmpComponentReference.ComponentProperty == NAME_None
+		&& TmpComponentReference.OverrideComponent.IsExplicitlyNull())
+	{
+		return;
+	}
+
+	CachedComponent = TmpComponentReference.GetComponent(CachedFirstOuterActor.Get());
+	if (!IsComponentReferenceValid(TmpComponentReference))
+	{
+		CachedComponent.Reset();
+		if (bResetValueIfInvalid && !(TmpComponentReference == FComponentReference()))
 		{
-			CachedComponent.Reset();
-			if (!(TmpComponentReference == FComponentReference()))
-			{
-				SetValue(FComponentReference());
-			}
+			SetValue(FComponentReference());
 		}
 	}
 }
