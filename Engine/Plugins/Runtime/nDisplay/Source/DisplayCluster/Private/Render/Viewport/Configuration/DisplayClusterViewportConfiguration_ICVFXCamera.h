@@ -31,6 +31,15 @@ public:
 	/** Gets a ICVFX camera settings. */
 	const FDisplayClusterConfigurationICVFX_CameraSettings& GetCameraSettings() const;
 
+	/** Gets the name of the ICVFX camera. */
+	FString GetCameraUniqueId() const;
+
+	// Performance: Rnder CK only when it is in use.
+	bool EnableChromakeyRendering() const;
+
+	// Performance: If all chromakey sources have a ‘FrameColor’ value for all viewports on the current cluster node, we can skip rendering the InnerFrustum
+	bool EnableInnerFrustumRendering() const;
+
 protected:
 	/** Creating a inner camera viewport for the ICVFX rendering stack. */
 	bool CreateAndSetupInnerCameraViewport();
@@ -59,8 +68,21 @@ public:
 	// The inner camera chromakey viewport ref
 	TSharedPtr<FDisplayClusterViewport, ESPMode::ThreadSafe> ChromakeyViewport;
 
+	struct FTargetViewport
+	{
+		FTargetViewport(const TSharedRef<FDisplayClusterViewport, ESPMode::ThreadSafe>& InViewport)
+			: Viewport(InViewport)
+		{ }
+
+		// The reference to the viewport
+		const TSharedRef<FDisplayClusterViewport, ESPMode::ThreadSafe> Viewport;
+
+		// The camera chromakey type from this viewport.
+		EDisplayClusterShaderParametersICVFX_ChromakeySource ChromakeySource = EDisplayClusterShaderParametersICVFX_ChromakeySource::Disabled;
+	};
+
 	// List of OuterViewports for this camera
-	TArray<TSharedPtr<FDisplayClusterViewport, ESPMode::ThreadSafe>> VisibleTargets;
+	TArray<FTargetViewport> TargetViewports;
 
 private:
 	FDisplayClusterViewportConfiguration& Configuration;

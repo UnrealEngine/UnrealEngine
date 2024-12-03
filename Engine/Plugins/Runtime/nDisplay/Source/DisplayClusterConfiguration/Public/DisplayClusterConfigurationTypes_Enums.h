@@ -58,6 +58,13 @@ enum class EDisplayClusterConfigurationICVFX_ChromakeyType : uint8
 
 	/** Only actors specified in the custom chromakey actor list are rendered as chromakey */
 	CustomChromakey    UMETA(DisplayName = "Custom Chromakey"),
+
+	/**
+	* Disable chromakey.
+	* This value can be overridden by the viewport ICVFX settings,
+	* by changing the ‘Override Chromakey Type’ property.
+	*/
+	Disabled            UMETA(DisplayName = "Disabled"),
 };
 
 /** Indicates the source of the chromakey settings when an ICVFX camera's inner frustum is rendered as chromakey */
@@ -124,6 +131,23 @@ enum class EDisplayClusterConfigurationICVFX_OverrideLightcardRenderMode : uint8
 
 	/** Always render the In-Camera frame under lightcards for this viewport. */
 	Under   UMETA(DisplayName = "Lightcard Under Frustum"),
+};
+
+/** Override the chromakey type for the viewport. */
+UENUM()
+enum class EDisplayClusterConfigurationICVFX_OverrideChromakeyType : uint8
+{
+	// Use the chromakey type from ICVFX camera
+	Default    UMETA(DisplayName = "Default"),
+
+	// The entire inner frustum is rendered as chromakey for this viewport
+	InnerFrustum       UMETA(DisplayName = "Inner Frustum"),
+
+	/** Only actors specified in the custom chromakey actor list are rendered as chromakey */
+	CustomChromakey    UMETA(DisplayName = "Custom Chromakey"),
+
+	// Disable chromakey
+	Disabled UMETA(DisplayName = "Disabled Chromakey"),
 };
 
 UENUM()

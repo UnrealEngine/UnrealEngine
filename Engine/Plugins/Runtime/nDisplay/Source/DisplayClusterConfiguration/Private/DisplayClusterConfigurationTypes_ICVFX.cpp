@@ -296,43 +296,37 @@ EDisplayClusterShaderParametersICVFX_CameraOverlappingRenderMode FDisplayCluster
 ///////////////////////////////////////////////////////////////////////////////////////
 EDisplayClusterShaderParametersICVFX_ChromakeySource FDisplayClusterConfigurationICVFX_ChromakeySettings::GetChromakeyType(const FDisplayClusterConfigurationICVFX_StageSettings& InStageSettings) const
 {
-	if (!bEnable)
+	if (bEnable)
 	{
-		return EDisplayClusterShaderParametersICVFX_ChromakeySource::Disabled;
+		switch (ChromakeyType)
+		{
+		case EDisplayClusterConfigurationICVFX_ChromakeyType::InnerFrustum:
+			return EDisplayClusterShaderParametersICVFX_ChromakeySource::FrameColor;
+
+		case EDisplayClusterConfigurationICVFX_ChromakeyType::CustomChromakey:
+			return EDisplayClusterShaderParametersICVFX_ChromakeySource::ChromakeyLayers;
+
+		case EDisplayClusterConfigurationICVFX_ChromakeyType::Disabled:
+			return EDisplayClusterShaderParametersICVFX_ChromakeySource::Default;
+
+		default:
+			break;
+		}
 	}
 
-	switch (ChromakeyType)
-	{
-	case EDisplayClusterConfigurationICVFX_ChromakeyType::CustomChromakey:
-		return EDisplayClusterShaderParametersICVFX_ChromakeySource::ChromakeyLayers;
-
-	default:
-		break;
-	}
-
-	return EDisplayClusterShaderParametersICVFX_ChromakeySource::FrameColor;
+	return EDisplayClusterShaderParametersICVFX_ChromakeySource::Disabled;
 }
 
 FDisplayClusterConfigurationICVFX_ChromakeyRenderSettings* FDisplayClusterConfigurationICVFX_ChromakeySettings::GetWritableChromakeyRenderSettings(const FDisplayClusterConfigurationICVFX_StageSettings& InStageSettings)
 {
 	// Note: Here we can add an override of the CK rendering settings from StageSetings
-	if (GetChromakeyType(InStageSettings) == EDisplayClusterShaderParametersICVFX_ChromakeySource::ChromakeyLayers)
-	{
-		return &ChromakeyRenderTexture;
-	}
-
-	return nullptr;
+	return &ChromakeyRenderTexture;
 }
 
 const FDisplayClusterConfigurationICVFX_ChromakeyRenderSettings* FDisplayClusterConfigurationICVFX_ChromakeySettings::GetChromakeyRenderSettings(const FDisplayClusterConfigurationICVFX_StageSettings& InStageSettings) const
 {
 	// Note: Here we can add an override of the CK rendering settings from StageSetings
-	if (GetChromakeyType(InStageSettings) == EDisplayClusterShaderParametersICVFX_ChromakeySource::ChromakeyLayers)
-	{
-		return &ChromakeyRenderTexture;
-	}
-
-	return nullptr;
+	return &ChromakeyRenderTexture;
 }
 
 const FLinearColor& FDisplayClusterConfigurationICVFX_ChromakeySettings::GetChromakeyColor(const FDisplayClusterConfigurationICVFX_StageSettings& InStageSettings) const

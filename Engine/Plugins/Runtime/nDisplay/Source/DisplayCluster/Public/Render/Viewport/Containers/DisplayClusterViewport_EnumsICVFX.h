@@ -7,7 +7,7 @@
 /**
  * Runtime configuration from DCRA.
  */
-enum class EDisplayClusterViewportICVFXFlags : uint8
+enum class EDisplayClusterViewportICVFXFlags : uint16
 {
 	None = 0,
 
@@ -37,6 +37,9 @@ enum class EDisplayClusterViewportICVFXFlags : uint8
 
 	// Mask that get only flags that define the light card render mode.
 	LightcardRenderModeMask = LightcardAlwaysUnder | LightcardAlwaysOver | LightcardUseStageSettings,
+
+	/** The order in which the ICVFX cameras are composited over is reversed. Useful for time-multiplexed displays. */
+	ReverseCameraPriority = 1 << 8,
 };
 ENUM_CLASS_FLAGS(EDisplayClusterViewportICVFXFlags);
 

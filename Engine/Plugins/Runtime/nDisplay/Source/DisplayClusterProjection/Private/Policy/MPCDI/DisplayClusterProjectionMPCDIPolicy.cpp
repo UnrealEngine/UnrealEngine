@@ -84,7 +84,7 @@ IDisplayClusterWarpPolicy* FDisplayClusterProjectionMPCDIPolicy::GetWarpPolicy_R
 	return WarpPolicyInterface_Proxy.Get();
 }
 
-bool FDisplayClusterProjectionMPCDIPolicy::ShouldSupportICVFX(IDisplayClusterViewport* InViewport) const
+bool FDisplayClusterProjectionMPCDIPolicy::ShouldSupportICVFX(const IDisplayClusterViewport* InViewport) const
 {
 	check(IsInGameThread());
 	check(InViewport);
@@ -109,18 +109,16 @@ void FDisplayClusterProjectionMPCDIPolicy::UpdateProxyData(IDisplayClusterViewpo
 	check(InViewport);
 
 	ENQUEUE_RENDER_COMMAND(DisplayClusterProjectionMPCDIPolicy_UpdateProxyData)(
-		[ProjectionPolicy = InViewport->GetProjectionPolicy(), WarpBlendInterfacePtr = WarpBlendInterface, WarPolicyInterfacePtr = WarpPolicyInterface, Contexts = WarpBlendContexts](FRHICommandListImmediate& RHICmdList)
+		[
+			This = SharedThis(this),
+			WarpBlendInterfacePtr = WarpBlendInterface,
+			WarPolicyInterfacePtr = WarpPolicyInterface,
+			Contexts = WarpBlendContexts
+		](FRHICommandListImmediate& RHICmdList)
 	{
-		if (ProjectionPolicy.IsValid())
-		{
-			FDisplayClusterProjectionMPCDIPolicy* MPCDIPolicy = static_cast<FDisplayClusterProjectionMPCDIPolicy*>(ProjectionPolicy.Get());
-			if (MPCDIPolicy)
-			{
-				MPCDIPolicy->WarpBlendInterface_Proxy = WarpBlendInterfacePtr;
-				MPCDIPolicy->WarpPolicyInterface_Proxy = WarPolicyInterfacePtr;
-				MPCDIPolicy->WarpBlendContexts_Proxy = Contexts;
-			}
-		}
+		This->WarpBlendInterface_Proxy = WarpBlendInterfacePtr;
+		This->WarpPolicyInterface_Proxy = WarPolicyInterfacePtr;
+		This->WarpBlendContexts_Proxy = Contexts;
 	});
 }
 
@@ -320,7 +318,12 @@ bool FDisplayClusterProjectionMPCDIPolicy::IsFrustumRotatedToFitContextSize(IDis
 	return false;
 }
 
-bool FDisplayClusterProjectionMPCDIPolicy::IsWarpBlendSupported()
+bool FDisplayClusterProjectionMPCDIPolicy::IsWarpBlendSupported(const IDisplayClusterViewport* InViewport) const
+{
+	return true;
+}
+
+bool FDisplayClusterProjectionMPCDIPolicy::IsWarpBlendSupported_RenderThread(const IDisplayClusterViewportProxy* InViewportProxy) const
 {
 	return true;
 }

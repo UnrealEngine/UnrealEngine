@@ -168,7 +168,7 @@ bool FDisplayClusterRenderFrameSettings::ShouldUseOutputFrameTargetableResources
 		break;
 	}
 
-	return bShouldUseOutputTargetableResources;
+	return bShouldUseOutputFrameTargetableResources;
 }
 
 bool FDisplayClusterRenderFrameSettings::ShouldUseStereoRenderingOnMonoscopicDisplay() const

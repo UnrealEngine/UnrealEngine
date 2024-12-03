@@ -76,6 +76,7 @@ private:
 	void CreateEasyBlendPolicy(UDisplayClusterBlueprint* Blueprint);
 	void CreateManualPolicy(UDisplayClusterBlueprint* Blueprint);
 	void CreateMPCDIPolicy(UDisplayClusterBlueprint* Blueprint);
+	void CreateReferencePolicy(UDisplayClusterBlueprint* Blueprint);
 
 private:
 	/** All custom parameters for the selected policy. */

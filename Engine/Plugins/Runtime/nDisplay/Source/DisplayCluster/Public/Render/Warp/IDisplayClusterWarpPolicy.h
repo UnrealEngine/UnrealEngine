@@ -43,7 +43,7 @@ public:
 	 * 
 	 * @return - true if this warp policy supports ICVFX
 	 */
-	virtual bool ShouldSupportICVFX(IDisplayClusterViewport* InViewport) const
+	virtual bool ShouldSupportICVFX(const IDisplayClusterViewport* InViewport) const
 	{
 		return false;
 	}

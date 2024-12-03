@@ -43,7 +43,7 @@ struct FDisplayClusterRenderFrameSettings
 	bool bShouldUseFullSizeFrameTargetableResource = false;
 
 	// Create output resources only for visible viewports. This will save GPU memory space.
-	bool bShouldUseOutputTargetableResources = false;
+	bool bShouldUseOutputFrameTargetableResources = false;
 
 
 	// Multiply all viewports RTT size's for whole cluster by this value

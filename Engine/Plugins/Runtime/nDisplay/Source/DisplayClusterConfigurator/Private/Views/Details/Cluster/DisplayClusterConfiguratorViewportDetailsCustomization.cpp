@@ -42,11 +42,7 @@ void FDisplayClusterConfiguratorViewportDetailsCustomization::CustomizeDetails(I
 	}
 	check(ConfigurationViewportPtr != nullptr);
 
-	const bool bDisplayICVFX =
-			ConfigurationViewportPtr->ProjectionPolicy.Type.Equals(DisplayClusterProjectionStrings::projection::Mesh, ESearchCase::IgnoreCase)
-		||  ConfigurationViewportPtr->ProjectionPolicy.Type.Equals(DisplayClusterProjectionStrings::projection::MPCDI, ESearchCase::IgnoreCase);
-
-	if (!bDisplayICVFX)
+	if (!ConfigurationViewportPtr->ProjectionPolicy.ShouldDisplayICVFXCategory())
 	{
 		IDetailCategoryBuilder& Category = InLayoutBuilder.EditCategory(DisplayClusterConfigurationStrings::categories::InCameraVFXCategory);
 		Category.SetCategoryVisibility(false);

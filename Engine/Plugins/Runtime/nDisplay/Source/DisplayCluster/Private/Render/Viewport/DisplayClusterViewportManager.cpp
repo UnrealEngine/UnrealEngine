@@ -461,13 +461,13 @@ bool FDisplayClusterViewportManager::ShouldUseFullSizeFrameTargetableResource() 
 	return false;
 }
 
-bool FDisplayClusterViewportManager::ShouldUseOutputTargetableResources() const
+bool FDisplayClusterViewportManager::ShouldUseOutputFrameTargetableResources() const
 {
 	check(IsInGameThread());
 
 	for (const TSharedPtr<FDisplayClusterViewport, ESPMode::ThreadSafe>& Viewport : ImplGetCurrentRenderFrameViewports())
 	{
-		if (Viewport.IsValid() && Viewport->ShouldUseOutputTargetableResources())
+		if (Viewport.IsValid() && Viewport->IsResourceUsed(EDisplayClusterViewportResource::OutputFrameTargetableResources))
 		{
 			return true;
 		}
@@ -487,7 +487,7 @@ bool FDisplayClusterViewportManager::ShouldUseAdditionalFrameTargetableResource(
 
 	for (const TSharedPtr<FDisplayClusterViewport, ESPMode::ThreadSafe>& Viewport : ImplGetCurrentRenderFrameViewports())
 	{
-		if (Viewport.IsValid() && Viewport->ShouldUseAdditionalFrameTargetableResource())
+		if (Viewport.IsValid() && Viewport->IsResourceUsed(EDisplayClusterViewportResource::AdditionalFrameTargetableResources))
 		{
 			return true;
 		}

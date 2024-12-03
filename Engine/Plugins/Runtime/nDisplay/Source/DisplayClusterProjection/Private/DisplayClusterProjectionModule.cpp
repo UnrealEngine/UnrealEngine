@@ -6,11 +6,12 @@
 #include "DisplayClusterProjectionStrings.h"
 
 #include "Policy/Camera/DisplayClusterProjectionCameraPolicyFactory.h"
-#include "Policy/EasyBlend/DisplayClusterProjectionEasyBlendPolicyFactory.h"
 #include "Policy/Domeprojection/DisplayClusterProjectionDomeprojectionPolicyFactory.h"
+#include "Policy/EasyBlend/DisplayClusterProjectionEasyBlendPolicyFactory.h"
 #include "Policy/Link/DisplayClusterProjectionLinkPolicyFactory.h"
 #include "Policy/Manual/DisplayClusterProjectionManualPolicyFactory.h"
 #include "Policy/MPCDI/DisplayClusterProjectionMPCDIPolicyFactory.h"
+#include "Policy/Reference/DisplayClusterProjectionReferencePolicyFactory.h"
 #include "Policy/Simple/DisplayClusterProjectionSimplePolicyFactory.h"
 #include "Policy/VIOSO/DisplayClusterProjectionVIOSOPolicyFactory.h"
 
@@ -49,6 +50,10 @@ FDisplayClusterProjectionModule::FDisplayClusterProjectionModule()
 	// Link projection
 	Factory = MakeShared<FDisplayClusterProjectionLinkPolicyFactory>();
 	ProjectionPolicyFactories.Emplace(DisplayClusterProjectionStrings::projection::Link, Factory);
+
+	// Reference projection
+	Factory = MakeShared<FDisplayClusterProjectionReferencePolicyFactory>();
+	ProjectionPolicyFactories.Emplace(DisplayClusterProjectionStrings::projection::Reference, Factory);
 
 	// Manual projection
 	Factory = MakeShared<FDisplayClusterProjectionManualPolicyFactory>();

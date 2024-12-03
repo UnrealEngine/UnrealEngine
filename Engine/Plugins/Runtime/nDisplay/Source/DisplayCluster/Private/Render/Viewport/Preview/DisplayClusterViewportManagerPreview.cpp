@@ -249,7 +249,7 @@ const TArray<TSharedPtr<FDisplayClusterViewportPreview, ESPMode::ThreadSafe>> FD
 	{
 		for (const TSharedPtr<FDisplayClusterViewport, ESPMode::ThreadSafe>& ViewportIt : ViewportManager->ImplGetEntireClusterViewports())
 		{
-			if (ViewportIt.IsValid() && ViewportIt->ShouldUseOutputTargetableResources())
+			if (ViewportIt.IsValid() && ViewportIt->IsResourceUsed(EDisplayClusterViewportResource::OutputPreviewTargetableResources))
 			{
 				OutViewports.Add(ViewportIt->ViewportPreview);
 			}

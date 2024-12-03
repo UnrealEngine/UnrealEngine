@@ -18,7 +18,8 @@ enum class EDisplayClusterShaderParametersICVFX_ChromakeySource : uint8
 	// Render specified layer from scene
 	ChromakeyLayers,
 
-	Unknown,
+	// Use default value.
+	Default,
 };
 
 /**

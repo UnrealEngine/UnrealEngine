@@ -82,6 +82,11 @@ namespace DisplayClusterProjectionStrings
 			static constexpr const TCHAR* Native    = TEXT("native");
 		}
 
+		namespace reference
+		{
+			static constexpr const TCHAR* ViewportId = TEXT("viewport");
+		}
+
 		namespace mesh
 		{
 			static constexpr const TCHAR* Component        = TEXT("mesh_component");
@@ -171,6 +176,7 @@ namespace DisplayClusterProjectionStrings
 		static constexpr const TCHAR* Manual         = TEXT("manual");
 		static constexpr const TCHAR* Mesh           = TEXT("mesh");
 		static constexpr const TCHAR* MPCDI          = TEXT("mpcdi");
+		static constexpr const TCHAR* Reference      = TEXT("reference");
 		static constexpr const TCHAR* Simple         = TEXT("simple");
 		static constexpr const TCHAR* VIOSO          = TEXT("vioso");
 	}

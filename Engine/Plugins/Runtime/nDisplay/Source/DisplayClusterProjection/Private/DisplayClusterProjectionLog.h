@@ -13,3 +13,4 @@ DECLARE_LOG_CATEGORY_EXTERN(LogDisplayClusterProjectionMesh,           Log, All)
 DECLARE_LOG_CATEGORY_EXTERN(LogDisplayClusterProjectionMPCDI,          Log, All);
 DECLARE_LOG_CATEGORY_EXTERN(LogDisplayClusterProjectionSimple,         Log, All);
 DECLARE_LOG_CATEGORY_EXTERN(LogDisplayClusterProjectionVIOSO,          Log, All);
+DECLARE_LOG_CATEGORY_EXTERN(LogDisplayClusterProjectionReference,      Log, All);

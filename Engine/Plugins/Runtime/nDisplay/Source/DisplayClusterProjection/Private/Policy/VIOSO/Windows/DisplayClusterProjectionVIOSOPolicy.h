@@ -25,16 +25,18 @@ public:
 	virtual bool CalculateView(IDisplayClusterViewport* InViewport, const uint32 InContextNum, FVector& InOutViewLocation, FRotator& InOutViewRotation, const FVector& ViewOffset, const float WorldToMeters, const float NCP, const float FCP) override;
 	virtual bool GetProjectionMatrix(IDisplayClusterViewport* InViewport, const uint32 InContextNum, FMatrix& OutPrjMatrix) override;
 
-	virtual bool IsWarpBlendSupported() override;
+	virtual bool IsWarpBlendSupported(const IDisplayClusterViewport* InViewport) const override;
+	virtual bool IsWarpBlendSupported_RenderThread(const IDisplayClusterViewportProxy* InViewportProxy) const override;
+
 	virtual void ApplyWarpBlend_RenderThread(FRHICommandListImmediate& RHICmdList, const IDisplayClusterViewportProxy* InViewportProxy) override;
 
 	// Request additional targetable resources for domeprojection  external warpblend
-	virtual bool ShouldUseAdditionalTargetableResource() const override
+	virtual bool ShouldUseAdditionalTargetableResource(const IDisplayClusterViewport* InViewport) const override
 	{
 		return true;
 	}
 
-	virtual bool ShouldUseSourceTextureWithMips() const override
+	virtual bool ShouldUseSourceTextureWithMips(const IDisplayClusterViewport* InViewport) const override
 	{
 		return true;
 	}

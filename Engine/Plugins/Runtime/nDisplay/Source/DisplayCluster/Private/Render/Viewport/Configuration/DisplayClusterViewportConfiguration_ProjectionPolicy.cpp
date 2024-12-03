@@ -172,7 +172,10 @@ bool FDisplayClusterViewportConfiguration_ProjectionPolicy::UpdateCameraPolicy_I
 			if (FDisplayClusterViewport* ExistCameraViewport = FDisplayClusterViewportConfigurationHelpers_ICVFX::FindCameraViewport(Configuration, *SceneCameraComp))
 			{
 				// Re-use camera RTT, and support OCIO:
-				const EDisplayClusterViewportOverrideMode ViewportOverrideMode = DstViewport.IsOpenColorIOEquals(*ExistCameraViewport) ? EDisplayClusterViewportOverrideMode::All : EDisplayClusterViewportOverrideMode::InernalRTT;
+				const EDisplayClusterViewportOverrideMode ViewportOverrideMode =
+					DstViewport.IsOpenColorIOEquals(*ExistCameraViewport)
+					? EDisplayClusterViewportOverrideMode::All
+					: EDisplayClusterViewportOverrideMode::InternalRTT;
 
 				// Gain direct access to internal settings of the viewport:
 				FDisplayClusterViewport_RenderSettings& InOutRenderSettings = DstViewport.GetRenderSettingsImpl();

@@ -208,9 +208,14 @@ const FString& FDisplayClusterProjectionEasyBlendPolicy::GetType() const
 	return Type;
 }
 
-bool FDisplayClusterProjectionEasyBlendPolicy::IsWarpBlendSupported()
+bool FDisplayClusterProjectionEasyBlendPolicy::IsWarpBlendSupported(const IDisplayClusterViewport* InViewport) const
 {
-	return PolicyViewData.IsValid() || PolicyViewDataProxy.IsValid();
+	return PolicyViewData.IsValid();
+}
+
+bool FDisplayClusterProjectionEasyBlendPolicy::IsWarpBlendSupported_RenderThread(const IDisplayClusterViewportProxy* InViewportProxy) const
+{
+	return PolicyViewDataProxy.IsValid();
 }
 
 void FDisplayClusterProjectionEasyBlendPolicy::ApplyWarpBlend_RenderThread(FRHICommandListImmediate& RHICmdList, const IDisplayClusterViewportProxy* InViewportProxy)

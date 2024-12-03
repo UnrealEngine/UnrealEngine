@@ -155,6 +155,16 @@ FDisplayClusterViewportProxyData* FDisplayClusterViewport::CreateViewportProxyDa
 	return OutViewportProxyData;
 }
 
+bool FDisplayClusterViewport::UseSameOCIO(const IDisplayClusterViewport* InViewportPtr) const
+{
+	if (const FDisplayClusterViewport* InViewport = static_cast<const FDisplayClusterViewport*>(InViewportPtr))
+	{
+		return IsOpenColorIOEquals(*InViewport);
+	}
+
+	return false;
+}
+
 void FDisplayClusterViewport::BeginNewFrame(const FIntPoint& InRenderFrameSize)
 {
 	check(IsInGameThread());
@@ -536,7 +546,7 @@ bool FDisplayClusterViewport::UpdateFrameContexts(const uint32 InStereoViewIndex
 	if (PostRenderSettings.GenerateMips.IsEnabled())
 	{
 		//Check if current projection policy supports this feature
-		if (!ProjectionPolicy.IsValid() || !ProjectionPolicy->ShouldUseSourceTextureWithMips())
+		if (!ProjectionPolicy.IsValid() || !ProjectionPolicy->ShouldUseSourceTextureWithMips(this))
 		{
 			// Don't create unused mips texture
 			PostRenderSettings.GenerateMips.Reset();
@@ -754,32 +764,37 @@ bool FDisplayClusterViewport::UpdateFrameContexts(const uint32 InStereoViewIndex
 	}
 
 	// Reserve for resources
-	if (ShouldUseRenderTargetResource())
+	if (IsResourceUsed(EDisplayClusterViewportResource::RenderTargets))
 	{
 		Resources[EDisplayClusterViewportResource::RenderTargets].AddZeroed(FrameTargetsAmount);
 	}
 
-	if (ShouldUseInternalResources())
+	if (IsResourceUsed(EDisplayClusterViewportResource::InputShaderResources))
 	{
 		Resources[EDisplayClusterViewportResource::InputShaderResources].AddZeroed(FrameTargetsAmount);
+	}
 
-		if (ShouldUseAdditionalTargetableResource())
-		{
-			Resources[EDisplayClusterViewportResource::AdditionalTargetableResources].AddZeroed(FrameTargetsAmount);
-		}
-
+	if (IsResourceUsed(EDisplayClusterViewportResource::MipsShaderResources))
+	{
 		// Setup Mips resources:
 		for (FDisplayClusterViewport_Context& ContextIt : Contexts)
 		{
 			ContextIt.NumMips = FDisplayClusterViewportHelpers::GetMaxTextureNumMips(InFrameSettings, PostRenderSettings.GenerateMips.GetRequiredNumMips(ContextIt.ContextSize));
 			if (ContextIt.NumMips > 1)
 			{
-				Resources[EDisplayClusterViewportResource::MipsShaderResources].AddZeroed(1);
+				Resources[EDisplayClusterViewportResource::MipsShaderResources].AddZeroed(FrameTargetsAmount);
+				break;
 			}
 		}
 	}
 
-	if (InFrameSettings.IsPreviewRendering() && ShouldUseOutputTargetableResources())
+	// The AdditionalTargetableResource is used as a warpblend output
+	if (IsResourceUsed(EDisplayClusterViewportResource::AdditionalTargetableResources))
+	{
+		Resources[EDisplayClusterViewportResource::AdditionalTargetableResources].AddZeroed(FrameTargetsAmount);
+	}
+
+	if (InFrameSettings.IsPreviewRendering() && IsResourceUsed(EDisplayClusterViewportResource::OutputPreviewTargetableResources))
 	{
 		// reserve preview texture resource for all visible viewports
 		Resources[EDisplayClusterViewportResource::OutputPreviewTargetableResources].AddZeroed(FrameTargetsAmount);

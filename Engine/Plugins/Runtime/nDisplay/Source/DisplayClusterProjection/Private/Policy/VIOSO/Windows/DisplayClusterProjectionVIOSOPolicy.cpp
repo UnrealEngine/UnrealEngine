@@ -144,7 +144,12 @@ bool FDisplayClusterProjectionVIOSOPolicy::GetProjectionMatrix(IDisplayClusterVi
 	return true;
 }
 
-bool FDisplayClusterProjectionVIOSOPolicy::IsWarpBlendSupported()
+bool FDisplayClusterProjectionVIOSOPolicy::IsWarpBlendSupported(const IDisplayClusterViewport* InViewport) const
+{
+	return true;
+}
+
+bool FDisplayClusterProjectionVIOSOPolicy::IsWarpBlendSupported_RenderThread(const IDisplayClusterViewportProxy* InViewportProxy) const
 {
 	return true;
 }

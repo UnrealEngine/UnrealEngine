@@ -157,7 +157,12 @@ bool FDisplayClusterProjectionDomeprojectionPolicyBase::GetProjectionMatrix(IDis
 	return ViewAdapter->GetProjectionMatrix(InViewport, InContextNum, DomeprojectionChannel, OutPrjMatrix);
 }
 
-bool FDisplayClusterProjectionDomeprojectionPolicyBase::IsWarpBlendSupported()
+bool FDisplayClusterProjectionDomeprojectionPolicyBase::IsWarpBlendSupported(const IDisplayClusterViewport* InViewport) const
+{
+	return true;
+}
+
+bool FDisplayClusterProjectionDomeprojectionPolicyBase::IsWarpBlendSupported_RenderThread(const IDisplayClusterViewportProxy* InViewportProxy) const
 {
 	return true;
 }

@@ -25,6 +25,12 @@
 
 struct FDisplayClusterConfigurationICVFX_StageSettings;
 
+/**
+* Unique ICVFX customisation for each viewport.
+* 
+* Must be processed in UDisplayClusterConfigurationViewport::GetViewportICVFXFlags().
+* This will result in some EDisplayClusterViewportICVFXFlags being raised.
+*/
 USTRUCT(BlueprintType)
 struct DISPLAYCLUSTERCONFIGURATION_API FDisplayClusterConfigurationViewport_ICVFX
 {
@@ -45,6 +51,8 @@ public:
 		return EDisplayClusterViewportICVFXFlags::None;
 	}
 
+	EDisplayClusterConfigurationICVFX_OverrideChromakeyType GetOverrideChromakeyType(const FString& CameraId) const;
+
 public:
 	/** Enable in-camera VFX for this Viewport (works only with supported Projection Policies) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "In Camera VFX")
@@ -61,6 +69,14 @@ public:
 	/** Use unique lightcard mode for this viewport */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "In Camera VFX")
 	EDisplayClusterConfigurationICVFX_OverrideLightcardRenderMode LightcardRenderMode = EDisplayClusterConfigurationICVFX_OverrideLightcardRenderMode::Default;
+
+	/** Use unique chromakey type for this viewport */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "In Camera VFX")
+	EDisplayClusterConfigurationICVFX_OverrideChromakeyType OverrideChromakeyType = EDisplayClusterConfigurationICVFX_OverrideChromakeyType::Default;
+
+	/** Determines the chromakey override per-camera in this viewport.  */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "In Camera VFX")
+	TMap<FString, EDisplayClusterConfigurationICVFX_OverrideChromakeyType> PerCameraOverrideChromakeyType;
 
 	/** The order in which the ICVFX cameras are composited over is reversed. Useful for time-multiplexed displays. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "In Camera VFX")
@@ -167,6 +183,12 @@ public:
 
 	/** Get ICVFX settings flags for viewport*/
 	EDisplayClusterViewportICVFXFlags GetViewportICVFXFlags(const FDisplayClusterConfigurationICVFX_StageSettings& InStageSettings) const;
+
+	/** Returns the chromakey type for this viewport used by the specified ICVFX camera. */
+	EDisplayClusterShaderParametersICVFX_ChromakeySource GetViewportChromakeyType(
+		const FDisplayClusterConfigurationICVFX_StageSettings& InStageSettings,
+		const FString& InCameraId,
+		const struct FDisplayClusterConfigurationICVFX_CameraSettings& InCameraSettings) const;
 
 #if WITH_EDITOR
 	/** Enable the preview texture. Only should be called by the object managing the preview texture state. */

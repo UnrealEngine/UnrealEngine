@@ -171,7 +171,7 @@ bool FDisplayClusterViewportProxy::ShouldApplyWarpBlend_RenderThread() const
 	}
 
 	// Ask current projection policy if it's warp&blend compatible
-	return ProjectionPolicy.IsValid() && ProjectionPolicy->IsWarpBlendSupported();
+	return ProjectionPolicy.IsValid() && ProjectionPolicy->IsWarpBlendSupported_RenderThread(this);
 }
 
 bool FDisplayClusterViewportProxy::ShouldOverrideViewportResource(const EDisplayClusterViewportResourceType InExtResourceType) const
@@ -197,7 +197,22 @@ bool FDisplayClusterViewportProxy::ShouldOverrideViewportResource(const EDisplay
 		}
 		break;
 
-		case EDisplayClusterViewportOverrideMode::InernalRTT:
+		case EDisplayClusterViewportOverrideMode::InternalViewportResources:
+		{
+			switch (GetResourceType_RenderThread(InExtResourceType))
+			{
+			case EDisplayClusterViewportResourceType::InternalRenderTargetResource:
+			case EDisplayClusterViewportResourceType::InputShaderResource:
+			case EDisplayClusterViewportResourceType::MipsShaderResource:
+				return true;
+
+			default:
+				break;
+			}
+		}
+		break;
+
+		case EDisplayClusterViewportOverrideMode::InternalRTT:
 		{
 			switch (GetResourceType_RenderThread(InExtResourceType))
 			{

@@ -83,6 +83,14 @@ public:
 	{ }
 
 	/**
+	 * Called after the base configuration is completed, but before the ICVFX
+	 *
+	 * @param InViewport - a owner viewport
+	 */
+	virtual void PostUpdateBaseConfiguration(IDisplayClusterViewport* InViewport) const
+	{ }
+
+	/**
 	 * Called before FDisplayClusterViewport::UpdateFrameContexts()
 	 * From this function, the policy can override any viewport settings (custom overscan, etc).
 	 * 
@@ -124,7 +132,7 @@ public:
 	}
 
 	// Handle request for additional render targetable resource inside viewport api for projection policy
-	virtual bool ShouldUseAdditionalTargetableResource() const
+	virtual bool ShouldUseAdditionalTargetableResource(const IDisplayClusterViewport* InViewport) const
 	{ 
 		return false; 
 	}
@@ -135,7 +143,7 @@ public:
 	*
 	* @return - true, if mip-texture is supported by the policy implementation
 	*/
-	virtual bool ShouldUseSourceTextureWithMips() const
+	virtual bool ShouldUseSourceTextureWithMips(const IDisplayClusterViewport* InViewport) const
 	{
 		return false;
 	}
@@ -144,7 +152,7 @@ public:
 	 * 
 	 * @param InViewport - a owner viewport
 	 */
-	virtual bool ShouldSupportICVFX(IDisplayClusterViewport* InViewport) const
+	virtual bool ShouldSupportICVFX(const IDisplayClusterViewport* InViewport) const
 	{
 		return false;
 	}
@@ -230,7 +238,18 @@ public:
 	*
 	* @return - True if warp&blend operations are supported by the policy implementation
 	*/
-	virtual bool IsWarpBlendSupported()
+	virtual bool IsWarpBlendSupported(const IDisplayClusterViewport* InViewport) const
+	{
+		return false;
+	}
+
+	/**
+	* Returns if a policy provides warp&blend feature
+	* (
+	*
+	* @return - True if warp&blend operations are supported by the policy implementation
+	*/
+	virtual bool IsWarpBlendSupported_RenderThread(const IDisplayClusterViewportProxy* InViewportProxy) const
 	{
 		return false;
 	}
@@ -263,7 +282,8 @@ public:
 	}
 
 	/**
-	* Initializing the projection policy logic for the current frame before applying warp blending. Called if IsWarpBlendSupported() returns true
+	* Initializing the projection policy logic for the current frame before applying warp blending.
+	* Have to be called only if IsWarpBlendSupported_RenderThread() returns true
 	*
 	* @param RHICmdList      - RHI commands
 	* @param InViewportProxy - viewport proxy
@@ -273,7 +293,8 @@ public:
 	{ }
 
 	/**
-	* Performs warp&blend. Called if IsWarpBlendSupported() returns true
+	* Performs Warp and Blend on the rendering thread
+	* Have to be called only if IsWarpBlendSupported_RenderThread() returns true
 	*
 	* @param RHICmdList      - RHI commands
 	* @param InViewportProxy - viewport proxy
@@ -283,7 +304,8 @@ public:
 	{ }
 
 	/**
-	* Completing the projection policy logic for the current frame after applying warp blending. Called if IsWarpBlendSupported() returns true
+	* Completing the projection policy logic for the current frame after applying warp blending.
+	* Have to be called only if IsWarpBlendSupported_RenderThread() returns true
 	*
 	* @param ViewIdx      - Index of view that is being processed for this viewport
 	* @param RHICmdList   - RHI commands
@@ -404,7 +426,7 @@ public:
 
 	// This policy can support ICVFX rendering
 	UE_DEPRECATED(5.3, "This function has been deprecated. Please use 'ShouldSupportICVFX(IDisplayClusterViewport*)'.")
-		virtual bool ShouldSupportICVFX() const
+	virtual bool ShouldSupportICVFX() const
 	{
 		return false;
 	}
@@ -421,4 +443,35 @@ public:
 	{
 		return false;
 	}
+
+	/**
+	* Returns if a policy provides warp&blend feature
+	*
+	* @return - True if warp&blend operations are supported by the policy implementation
+	*/
+	UE_DEPRECATED(5.6, "This function has been deprecated. Please use 'IsWarpBlendSupported(IDisplayClusterViewport*) or IsWarpBlendSupported_RenderThread(IDisplayClusterViewportProxy*)'.")
+	virtual bool IsWarpBlendSupported()
+	{
+		return false;
+	}
+
+	// Handle request for additional render targetable resource inside viewport api for projection policy
+	UE_DEPRECATED(5.6, "This function has been deprecated. Please use 'ShouldUseAdditionalTargetableResource(IDisplayClusterViewport*).")
+	virtual bool ShouldUseAdditionalTargetableResource() const
+	{
+		return false;
+	}
+
+	/**
+	* Returns true if the policy supports input mip-textures.
+	* Use a mip texture for smoother deformation on curved surfaces.
+	*
+	* @return - true, if mip-texture is supported by the policy implementation
+	*/
+	UE_DEPRECATED(5.6, "This function has been deprecated. Please use 'ShouldUseSourceTextureWithMips(IDisplayClusterViewport*).")
+	virtual bool ShouldUseSourceTextureWithMips() const
+	{
+		return false;
+	}
+
 };

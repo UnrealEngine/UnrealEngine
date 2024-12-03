@@ -161,6 +161,8 @@ public:
 		return CustomPostProcessSettings;
 	}
 
+	virtual bool UseSameOCIO(const IDisplayClusterViewport* InViewportPtr) const override;
+
 	// Setup scene view for rendering specified Context
 	virtual void SetupSceneView(uint32 ContextNum, class UWorld* World, class FSceneViewFamily& InViewFamily, FSceneView& InView) const override;
 
@@ -173,12 +175,7 @@ public:
 
 
 	// Get from logic request for additional targetable resource
-	bool ShouldUseAdditionalTargetableResource() const;
-	bool ShouldUseAdditionalFrameTargetableResource() const;
 	bool ShouldUseFullSizeFrameTargetableResource() const;
-	
-	// Return true if this viewport requires to use any of output resources (OutputPreviewTargetableResources or OutputFrameTargetableResources)
-	bool ShouldUseOutputTargetableResources() const;
 
 	void SetViewportBufferRatio(const float InBufferRatio);
 
@@ -336,11 +333,8 @@ public:
 	/** Returns true if per-view Lumen scene is enabled. */
 	bool ShouldUseLumenPerView() const;
 
-	/** Returns true if this viewport should use the RTT. */
-	bool ShouldUseRenderTargetResource() const;
-
-	/** Returns true if this viewport should use internal resources such as Input, Mips, Additional. */
-	bool ShouldUseInternalResources() const;
+	/** Returns true if this viewport should use this type of resource. */
+	bool IsResourceUsed(const EDisplayClusterViewportResource InResourceType) const;
 
 	/** Start a new frame with the specified size. The associated objects and geometries will be updated accordingly. */
 	void BeginNewFrame(const FIntPoint& InRenderFrameSize);
@@ -422,6 +416,11 @@ private:
 	float GetClusterRenderTargetRatioMult(const FDisplayClusterRenderFrameSettings& InFrameSettings) const;
 	FIntPoint GetDesiredContextSize(const FIntPoint& InSize, const FDisplayClusterRenderFrameSettings& InFrameSettings) const;
 	float GetCustomBufferRatio(const FDisplayClusterRenderFrameSettings& InFrameSettings) const;
+
+	/** Returns true if this viewport should use this type of resource.
+	* This is function can be used only by the IsResourceUsed();
+	*/
+	bool IsResourceUsedImpl(const EDisplayClusterViewportResource InResourceType) const;
 
 public:
 	// Configuration of the current cluster node

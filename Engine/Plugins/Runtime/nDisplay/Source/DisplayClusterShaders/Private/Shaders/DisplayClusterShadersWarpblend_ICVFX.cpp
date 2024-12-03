@@ -768,7 +768,7 @@ public:
 	EDisplayClusterShaderParametersICVFX_ChromakeySource GetCameraOverlapParameters(FIcvfxRenderPassData& RenderPassData)
 	{
 		int32 OverlapCameraNum = 0;
-		EDisplayClusterShaderParametersICVFX_ChromakeySource OutChromakeySource = EDisplayClusterShaderParametersICVFX_ChromakeySource::Unknown;
+		EDisplayClusterShaderParametersICVFX_ChromakeySource OutChromakeySource = EDisplayClusterShaderParametersICVFX_ChromakeySource::Default;
 
 		if (EnumHasAnyFlags(RenderState, EIcvfxPassRenderState::EnableInnerFrustumChromakeyOverlap))
 		{
@@ -859,11 +859,30 @@ public:
 		}
 		
 		const FDisplayClusterShaderParameters_ICVFX::FCameraSettings& Camera = ICVFXParameters.Cameras[ActiveCameraIndex];
-		
-		switch (InChromakeySource == EDisplayClusterShaderParametersICVFX_ChromakeySource::Unknown ? Camera.ChromakeySource : InChromakeySource)
+
+		EDisplayClusterShaderParametersICVFX_ChromakeySource ChromakeySource = Camera.ChromakeySource;
+
+		// Override by overlap
+		if (InChromakeySource != EDisplayClusterShaderParametersICVFX_ChromakeySource::Default)
+		{
+			ChromakeySource = InChromakeySource;
+		};
+
+
+		switch (ChromakeySource)
 		{
 		case EDisplayClusterShaderParametersICVFX_ChromakeySource::ChromakeyLayers:
 		{
+			// Protection against invalid parameter combinations
+			if (RenderPassData.PSParameters.InnerCameraTexture == nullptr || Camera.Chromakey.Texture == nullptr)
+			{
+				// There is no InCamera texture and no frame colour, we have nothing to render.
+				// Disable this camera, wrong combination
+				RenderPassData.PSPermutationVector.Set<IcvfxShaderPermutation::FIcvfxShaderInnerCamera>(false);
+
+				return false;
+			}
+
 			RenderPassData.PSParameters.ChromakeyColor = Camera.ChromakeyColor;
 			RenderPassData.PSParameters.ChromakeyCameraTexture = Camera.Chromakey.Texture;
 			RenderPassData.PSParameters.ChromakeyCameraSampler = TStaticSamplerState<SF_Trilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
@@ -889,9 +908,20 @@ public:
 			return true;
 		}
 
+		case EDisplayClusterShaderParametersICVFX_ChromakeySource::Default:
+			// By default chromakey is disabled
 		case EDisplayClusterShaderParametersICVFX_ChromakeySource::Disabled:
 		default:
 			break;
+		}
+
+		// Protection against invalid parameter combinations
+		if (RenderPassData.PSParameters.InnerCameraTexture == nullptr)
+		{
+			// Disable this camera, wrong combination
+			RenderPassData.PSPermutationVector.Set<IcvfxShaderPermutation::FIcvfxShaderInnerCamera>(false);
+
+			return false;
 		}
 
 		return false;
@@ -968,7 +998,8 @@ public:
 
 			if (GetCameraParameters(RenderPassData))
 			{
-				const EDisplayClusterShaderParametersICVFX_ChromakeySource ChromakeySourceOverride = GetCameraOverlapParameters(RenderPassData);
+				// Overlap is first priority
+				EDisplayClusterShaderParametersICVFX_ChromakeySource ChromakeySourceOverride = GetCameraOverlapParameters(RenderPassData);
 
 				// Chromakey inside cam:
 				if (GetCameraChromakeyParameters(RenderPassData, ChromakeySourceOverride))

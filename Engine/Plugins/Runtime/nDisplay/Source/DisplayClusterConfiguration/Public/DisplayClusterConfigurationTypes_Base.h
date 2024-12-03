@@ -173,6 +173,11 @@ struct DISPLAYCLUSTERCONFIGURATION_API FDisplayClusterConfigurationProjection
 
 public:
 	FDisplayClusterConfigurationProjection();
+
+	/**
+	* The ICVFX properties of the viewport will only be displayed in the UI if this function returns true.
+	*/
+	bool ShouldDisplayICVFXCategory() const;
 };
 
 USTRUCT(Blueprintable)

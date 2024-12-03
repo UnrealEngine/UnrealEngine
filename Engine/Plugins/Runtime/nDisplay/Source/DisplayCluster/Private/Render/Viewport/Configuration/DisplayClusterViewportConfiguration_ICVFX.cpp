@@ -168,6 +168,7 @@ void FDisplayClusterViewportConfiguration_ICVFX::Update()
 		}
 	}
 
+
 	for (const TSharedPtr<FDisplayClusterViewport, ESPMode::ThreadSafe>& TargetIt : TargetViewports)
 	{
 		if (TargetIt.IsValid())
@@ -175,13 +176,8 @@ void FDisplayClusterViewportConfiguration_ICVFX::Update()
 			// Gain direct access to internal settings of the viewport:
 			FDisplayClusterViewport_RenderSettingsICVFX& InOutRenderSettingsICVFX = TargetIt->GetRenderSettingsICVFXImpl();
 
-			// Reverse camera order when the option is set in the viewport.
-			const UDisplayClusterConfigurationViewport* ViewportConfig = TargetIt->GetViewportConfigurationData();
-			ensureMsgf(ViewportConfig, TEXT("Viewport '%s' did not have a config set"), *TargetIt->ViewportId);
-			const bool bReverseCameraPriority = ViewportConfig ? ViewportConfig->ICVFX.bReverseCameraPriority : false;
-
 			// Sort cameras by render order for each target
-			InOutRenderSettingsICVFX.ICVFX.SortCamerasRenderOrder(bReverseCameraPriority);
+			InOutRenderSettingsICVFX.ICVFX.SortCamerasRenderOrder(EnumHasAnyFlags(InOutRenderSettingsICVFX.Flags, EDisplayClusterViewportICVFXFlags::ReverseCameraPriority));
 
 			// Setup incamera overlap mode
 			InOutRenderSettingsICVFX.ICVFX.CameraOverlappingRenderMode = StageSettings->GetCameraOverlappingRenderMode();
@@ -333,8 +329,10 @@ void FDisplayClusterViewportConfiguration_ICVFX::GetAndUpdateStageCameras(const 
 	// Allocate and assign camera resources
 	if (ImplGetStageCameras())
 	{
+		const FDisplayClusterConfigurationICVFX_StageSettings* StageSettings = Configuration.GetStageSettings();
+
 		// Collect visible targets for cameras:
-		if (InTargetViewports)
+		if (InTargetViewports && StageSettings)
 		{
 			for (const TSharedPtr<FDisplayClusterViewport, ESPMode::ThreadSafe>& TargetIt : *InTargetViewports)
 			{
@@ -342,14 +340,24 @@ void FDisplayClusterViewportConfiguration_ICVFX::GetAndUpdateStageCameras(const 
 				if (TargetIt.IsValid() && !EnumHasAnyFlags(TargetIt->GetRenderSettingsICVFX().Flags, EDisplayClusterViewportICVFXFlags::DisableCamera))
 				{
 					// Add this target to all cameras visible on it
-					for (FDisplayClusterViewportConfiguration_ICVFXCamera& CameraIt : StageCameras)
+					for (FDisplayClusterViewportConfiguration_ICVFXCamera& StageCameraIt : StageCameras)
 					{
-						const bool bCameraProjectionVisible  = CameraIt.IsCameraProjectionVisibleOnViewport(TargetIt.Get());
-						const bool bIsCameraHiddenOnViewport = CameraIt.GetCameraSettings().HiddenICVFXViewports.ItemNames.Contains(TargetIt->GetId());
+						const bool bCameraProjectionVisible  = StageCameraIt.IsCameraProjectionVisibleOnViewport(TargetIt.Get());
+						const bool bIsCameraHiddenOnViewport = StageCameraIt.GetCameraSettings().HiddenICVFXViewports.ItemNames.Contains(TargetIt->GetId());
 						
 						if (bCameraProjectionVisible && !bIsCameraHiddenOnViewport)
 						{
-							CameraIt.VisibleTargets.Add(TargetIt);
+							// This ICVXF camera is visible in this viewport.
+							FDisplayClusterViewportConfiguration_ICVFXCamera::FTargetViewport TargetViewport(TargetIt.ToSharedRef());
+
+							// Update per-viewport chromakey for this ICVFX camera
+							if (const UDisplayClusterConfigurationViewport* ViewportCfg = TargetIt->GetViewportConfigurationData())
+							{
+								TargetViewport.ChromakeySource =
+									ViewportCfg->GetViewportChromakeyType(*StageSettings, StageCameraIt.GetCameraUniqueId(), StageCameraIt.GetCameraSettings());
+							}
+
+							StageCameraIt.TargetViewports.Add(TargetViewport);
 						}
 					}
 				}
@@ -368,7 +376,7 @@ void FDisplayClusterViewportConfiguration_ICVFX::GetAndUpdateStageCameras(const 
 				MediaSettings.HasAnyMediaInputAssigned(ClusterNodeId, MediaSettings.SplitType) ||
 				MediaSettings.HasAnyMediaOutputAssigned(ClusterNodeId, MediaSettings.SplitType));
 
-			if (InTargetViewports == nullptr || CameraIt.VisibleTargets.Num() > 0 || (bIsRunningCluster && bCameraHasMedia))
+			if (InTargetViewports == nullptr || !CameraIt.TargetViewports.IsEmpty() || (bIsRunningCluster && bCameraHasMedia))
 			{
 				CameraIt.Update();
 			}

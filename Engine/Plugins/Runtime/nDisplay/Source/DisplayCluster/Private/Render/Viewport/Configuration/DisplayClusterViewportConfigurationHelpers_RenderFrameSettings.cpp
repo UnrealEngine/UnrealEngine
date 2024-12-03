@@ -199,7 +199,7 @@ void FDisplayClusterViewportConfigurationHelpers_RenderFrameSettings::PostUpdate
 		FDisplayClusterRenderFrameSettings NewRenderFrameSettings = InOutConfiguration.GetRenderFrameSettings();
 
 		// Update global flags that control viewport resources
-		NewRenderFrameSettings.bShouldUseOutputTargetableResources = ViewportManager->ShouldUseOutputTargetableResources();
+		NewRenderFrameSettings.bShouldUseOutputFrameTargetableResources = ViewportManager->ShouldUseOutputFrameTargetableResources();
 		NewRenderFrameSettings.bShouldUseAdditionalFrameTargetableResource = ViewportManager->ShouldUseAdditionalFrameTargetableResource();
 		NewRenderFrameSettings.bShouldUseFullSizeFrameTargetableResource = ViewportManager->ShouldUseFullSizeFrameTargetableResource();
 

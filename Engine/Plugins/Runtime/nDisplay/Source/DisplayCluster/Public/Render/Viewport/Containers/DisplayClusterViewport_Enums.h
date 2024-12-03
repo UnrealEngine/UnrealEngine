@@ -114,7 +114,11 @@ enum class EDisplayClusterViewportOverrideMode : uint8
 
 	// Override internalRTT from the other viewport (Don't render this viewport; Don't create RTT resource)
 	// Useful for custom PP on the same InRTT. (OCIO per-viewport\node)
-	InernalRTT,
+	InternalRTT,
+
+	// Overrides only internal viewport resources
+	// The output RTT is not overridden and must use rendering.
+	InternalViewportResources,
 
 	// Override all - clone viewport (Dont render; Don't create resources;)
 	All

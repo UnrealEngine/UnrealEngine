@@ -102,6 +102,12 @@ void FDisplayClusterViewportConfiguration_ViewportManager::ImplUpdateViewports()
 		ViewportData.CreateOrUpdateViewportInstance(Configuration);
 	}
 
+	// Post update viewports for current rendering frame
+	for (FDisplayClusterViewportConfiguration_Viewport& ViewportData : CurrentFrameViewports)
+	{
+		ViewportData.PostUpdateViewportInstance(Configuration);
+	}
+
 	// Clear viewports warp policies for entire cluster
 	for (const TSharedPtr<FDisplayClusterViewport, ESPMode::ThreadSafe>& Viewport : ViewportManager->ImplGetEntireClusterViewports())
 	{

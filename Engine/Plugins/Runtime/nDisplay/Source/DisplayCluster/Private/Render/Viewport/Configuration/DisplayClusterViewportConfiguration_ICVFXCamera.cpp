@@ -76,6 +76,9 @@ void FDisplayClusterViewportConfiguration_ICVFXCamera::Update()
 	{
 		if (CameraViewport.IsValid())
 		{
+			// Performance: Do not render InnerFrustum if it is not visible.
+			CameraViewport->GetRenderSettingsImpl().bSkipRendering = !EnableInnerFrustumRendering();
+
 			ADisplayClusterRootActor* SceneRootActor = CameraViewport->Configuration->GetRootActor(EDisplayClusterRootActorType::Scene);
 			ADisplayClusterRootActor* ConfigurationRootActor = CameraViewport->Configuration->GetRootActor(EDisplayClusterRootActorType::Configuration);
 			const FDisplayClusterConfigurationICVFX_StageSettings* StageSettings = CameraViewport->Configuration->GetStageSettings();
@@ -95,15 +98,13 @@ void FDisplayClusterViewportConfiguration_ICVFXCamera::Update()
 				ShaderParametersCameraSettings.RenderOrder = (CameraRenderOrder < 0) ? CameraSettings.RenderSettings.RenderOrder : CameraRenderOrder;
 
 				// Add this camera data to all visible targets:
-				for (TSharedPtr<FDisplayClusterViewport, ESPMode::ThreadSafe>& ViewportIt : VisibleTargets)
+				for (const FTargetViewport& TargetViewportIt : TargetViewports)
 				{
-					if (ViewportIt.IsValid())
-					{
-						// Gain direct access to internal settings of the viewport:
-						FDisplayClusterViewport_RenderSettingsICVFX& InOutRenderSettingsICVFX = ViewportIt->GetRenderSettingsICVFXImpl();
+					// Per-viewport CK
+					ShaderParametersCameraSettings.ChromakeySource = TargetViewportIt.ChromakeySource;
 
-						InOutRenderSettingsICVFX.ICVFX.Cameras.Add(ShaderParametersCameraSettings);
-					}
+					// Gain direct access to internal settings of the viewport:
+					TargetViewportIt.Viewport->GetRenderSettingsICVFXImpl().ICVFX.Cameras.Add(ShaderParametersCameraSettings);
 				}
 			}
 		}
@@ -153,6 +154,40 @@ const FDisplayClusterConfigurationICVFX_CameraSettings& FDisplayClusterViewportC
 	return ConfigurationCameraComponent.GetCameraSettingsICVFX();
 }
 
+FString FDisplayClusterViewportConfiguration_ICVFXCamera::GetCameraUniqueId() const
+{
+	return CameraComponent.GetCameraUniqueId();
+}
+
+bool FDisplayClusterViewportConfiguration_ICVFXCamera::EnableChromakeyRendering() const
+{
+	// Performance: Rnder CK only when it is in use.
+	for (const FTargetViewport& TargetViewportIt : TargetViewports)
+	{
+		if (TargetViewportIt.ChromakeySource == EDisplayClusterShaderParametersICVFX_ChromakeySource::ChromakeyLayers)
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+bool FDisplayClusterViewportConfiguration_ICVFXCamera::EnableInnerFrustumRendering() const
+{
+	// Performance: If all chromakey sources have a ‘FrameColor’ value for all viewports on the current cluster node,
+	// we can skip rendering the InnerFrustum
+	for (const FTargetViewport& TargetViewportIt : TargetViewports)
+	{
+		if (TargetViewportIt.ChromakeySource != EDisplayClusterShaderParametersICVFX_ChromakeySource::FrameColor)
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
 bool FDisplayClusterViewportConfiguration_ICVFXCamera::ImplCreateChromakeyViewport()
 {
 	check(CameraViewport.IsValid());
@@ -190,7 +225,7 @@ bool FDisplayClusterViewportConfiguration_ICVFXCamera::CreateAndSetupInnerCamera
 	// Try create chromakey render on demand
 	if (const FDisplayClusterConfigurationICVFX_ChromakeyRenderSettings* ChromakeyRenderSettings = GetCameraSettings().Chromakey.GetChromakeyRenderSettings(*StageSettings))
 	{
-		if (ChromakeyRenderSettings->ShouldUseChromakeyViewport(*StageSettings))
+		if (ChromakeyRenderSettings->ShouldUseChromakeyViewport(*StageSettings) && EnableChromakeyRendering())
 		{
 			ImplCreateChromakeyViewport();
 		}
@@ -200,26 +235,20 @@ bool FDisplayClusterViewportConfiguration_ICVFXCamera::CreateAndSetupInnerCamera
 	const FString ChromakeyViewportId(ChromakeyViewport.IsValid() ? ChromakeyViewport->GetId() : TEXT(""));
 
 	// Assign this chromakey to all supported targets
-	for (const TSharedPtr<FDisplayClusterViewport, ESPMode::ThreadSafe>& OuterViewportIt : VisibleTargets)
+	for (const FTargetViewport& TargetViewportIt : TargetViewports)
 	{
-		if (OuterViewportIt.IsValid())
-		{
-			const bool bEnableChromakey = !EnumHasAnyFlags(OuterViewportIt->GetRenderSettingsICVFX().Flags, EDisplayClusterViewportICVFXFlags::DisableChromakey);
-			const bool bEnableChromakeyMarkers = !EnumHasAnyFlags(OuterViewportIt->GetRenderSettingsICVFX().Flags, EDisplayClusterViewportICVFXFlags::DisableChromakeyMarkers);
+		const bool bEnableChromakey = TargetViewportIt.ChromakeySource != EDisplayClusterShaderParametersICVFX_ChromakeySource::Disabled;
+		const bool bEnableChromakeyMarkers = bEnableChromakey && !EnumHasAnyFlags(TargetViewportIt.Viewport->GetRenderSettingsICVFX().Flags, EDisplayClusterViewportICVFXFlags::DisableChromakeyMarkers);
 
-			// Gain direct access to internal settings of the viewport:
-			FDisplayClusterViewport_RenderSettingsICVFX& InOutOuterViewportRenderSettingsICVFX = OuterViewportIt->GetRenderSettingsICVFXImpl();
-			FDisplayClusterShaderParameters_ICVFX::FCameraSettings& DstCameraData = InOutOuterViewportRenderSettingsICVFX.ICVFX.Cameras.Last();
+		// Gain direct access to internal settings of the viewport:
+		FDisplayClusterViewport_RenderSettingsICVFX& InOutOuterViewportRenderSettingsICVFX = TargetViewportIt.Viewport->GetRenderSettingsICVFXImpl();
+		FDisplayClusterShaderParameters_ICVFX::FCameraSettings& DstCameraData = InOutOuterViewportRenderSettingsICVFX.ICVFX.Cameras.Last();
 
-			if (bEnableChromakey)
-			{
-				// Setup chromakey with markers
-				FDisplayClusterViewportConfigurationHelpers_ICVFX::UpdateCameraSettings_Chromakey(DstCameraData, *StageSettings, GetCameraSettings(), bEnableChromakeyMarkers, ChromakeyViewportId);
-			}
+		// Setup chromakey with markers
+		FDisplayClusterViewportConfigurationHelpers_ICVFX::UpdateCameraSettings_Chromakey(DstCameraData, *StageSettings, GetCameraSettings(), bEnableChromakey, bEnableChromakeyMarkers, ChromakeyViewportId);
 
-			// Setup overlap chromakey with markers
-			FDisplayClusterViewportConfigurationHelpers_ICVFX::UpdateCameraSettings_OverlapChromakey(DstCameraData, *StageSettings, GetCameraSettings(), bEnableChromakeyMarkers);
-		}
+		// Setup overlap chromakey with markers
+		FDisplayClusterViewportConfigurationHelpers_ICVFX::UpdateCameraSettings_OverlapChromakey(DstCameraData, *StageSettings, GetCameraSettings(), bEnableChromakeyMarkers);
 	}
 
 	return true;

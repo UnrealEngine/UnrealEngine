@@ -392,6 +392,13 @@ void FDisplayClusterConfiguratorProjectionCustomization::BuildParametersForPolic
 		CreateEasyBlendPolicy(Blueprint);
 	}
 	/*
+	 * Reference
+	 */
+	else if (PolicyLower == DisplayClusterProjectionStrings::projection::Reference)
+	{
+		CreateReferencePolicy(Blueprint);
+	}
+	/*
 	 * Manual
 	 */
 	else if (PolicyLower == DisplayClusterProjectionStrings::projection::Manual)
@@ -615,6 +622,15 @@ void FDisplayClusterConfiguratorProjectionCustomization::CreateEasyBlendPolicy(U
 	CustomPolicyParameters.Add(MakeShared<FPolicyParameterInfoBool>(
 		"Enable Preview",
 		DisplayClusterProjectionStrings::cfg::mpcdi::EnablePreview,
+		Blueprint,
+		ConfigurationViewports));
+}
+
+void FDisplayClusterConfiguratorProjectionCustomization::CreateReferencePolicy(UDisplayClusterBlueprint* Blueprint)
+{
+	CustomPolicyParameters.Add(MakeShared<FPolicyParameterInfoText>(
+		"Source Viewport",
+		DisplayClusterProjectionStrings::cfg::reference::ViewportId,
 		Blueprint,
 		ConfigurationViewports));
 }

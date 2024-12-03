@@ -172,6 +172,7 @@ const TSet<FString> UDisplayClusterConfigurationData::ProjectionPolicies =
 	TEXT("DomeProjection"),
 	TEXT("VIOSO"),
 	TEXT("Manual"),
+	TEXT("Reference"),
 };
 
 #endif
@@ -179,6 +180,13 @@ const TSet<FString> UDisplayClusterConfigurationData::ProjectionPolicies =
 FDisplayClusterConfigurationProjection::FDisplayClusterConfigurationProjection()
 {
 	Type = TEXT("simple");
+}
+
+bool FDisplayClusterConfigurationProjection::ShouldDisplayICVFXCategory() const
+{
+	return Type.Equals(DisplayClusterProjectionStrings::projection::Mesh, ESearchCase::IgnoreCase)
+		|| Type.Equals(DisplayClusterProjectionStrings::projection::MPCDI, ESearchCase::IgnoreCase)
+		|| Type.Equals(DisplayClusterProjectionStrings::projection::Reference, ESearchCase::IgnoreCase);
 }
 
 constexpr float UDisplayClusterConfigurationViewport::ViewportMinimumSize = 1.0f;

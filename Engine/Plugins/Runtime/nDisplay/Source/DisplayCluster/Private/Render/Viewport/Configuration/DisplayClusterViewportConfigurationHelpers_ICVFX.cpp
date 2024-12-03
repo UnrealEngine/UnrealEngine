@@ -291,8 +291,10 @@ void FDisplayClusterViewportConfigurationHelpers_ICVFX::PreviewReuseInnerFrustum
 			if (ViewportIt.IsValid() && ViewportIt != InCameraViewport.AsShared() && ViewportIt->GetClusterNodeId() != InCameraViewport.GetClusterNodeId()
 				&& FDisplayClusterViewportConfigurationHelpers_Postprocess::IsInnerFrustumViewportSettingsEqual(*ViewportIt, InCameraViewport, InCameraSettings))
 			{
-				EDisplayClusterViewportOverrideMode ViewportOverrideMode = ViewportIt->IsOpenColorIOEquals(InCameraViewport) ?
-					EDisplayClusterViewportOverrideMode::All : EDisplayClusterViewportOverrideMode::InernalRTT;
+				const EDisplayClusterViewportOverrideMode ViewportOverrideMode =
+					ViewportIt->IsOpenColorIOEquals(InCameraViewport)
+					? EDisplayClusterViewportOverrideMode::All
+					: EDisplayClusterViewportOverrideMode::InternalRTT;
 
 				// Gain direct access to internal resources of the viewport:
 				FDisplayClusterViewport_RenderSettings& InOutRenderSettings = InCameraViewport.GetRenderSettingsImpl();
@@ -319,8 +321,10 @@ void FDisplayClusterViewportConfigurationHelpers_ICVFX::PreviewReuseChromakeyVie
 			if (ViewportIt.IsValid() && ViewportIt != InChromakeyViewport.AsShared() && ViewportIt->GetClusterNodeId() != InChromakeyViewport.GetClusterNodeId())
 			{
 				// Chromakey support OCIO
-				EDisplayClusterViewportOverrideMode ViewportOverrideMode = ViewportIt->IsOpenColorIOEquals(InChromakeyViewport) ?
-					EDisplayClusterViewportOverrideMode::All : EDisplayClusterViewportOverrideMode::InernalRTT;
+				const EDisplayClusterViewportOverrideMode ViewportOverrideMode = 
+					ViewportIt->IsOpenColorIOEquals(InChromakeyViewport)
+					? EDisplayClusterViewportOverrideMode::All
+					: EDisplayClusterViewportOverrideMode::InternalRTT;
 
 				// Gain direct access to internal resources of the viewport:
 				FDisplayClusterViewport_RenderSettings& InOutRenderSettings = InChromakeyViewport.GetRenderSettingsImpl();
@@ -484,12 +488,6 @@ void FDisplayClusterViewportConfigurationHelpers_ICVFX::UpdateCameraViewportSett
 	// incamera textrure used as overlay
 	InOutRenderSettings.bVisible = false;
 
-	// use framecolor instead of viewport rendering
-	if (InCameraSettings.Chromakey.GetChromakeyType(*StageSettings) == EDisplayClusterShaderParametersICVFX_ChromakeySource::FrameColor)
-	{
-		InOutRenderSettings.bSkipRendering = true;
-	}
-
 	// Update camera viewport projection policy settings
 	UpdateCameraProjectionSettingsICVFX(*DstViewport.Configuration, InCameraComponent, InCameraSettings, DstViewport.GetProjectionPolicy());
 
@@ -570,8 +568,23 @@ void FDisplayClusterViewportConfigurationHelpers_ICVFX::UpdateChromakeyViewportS
 
 		DstViewport.UpdateConfiguration_OverlayRenderSettings(InChromakeyRenderSettings->AdvancedRenderSettings);
 
-		// Resize chromakey RTT
-		const FIntPoint ChromakeyTextureSize = InOutRenderSettings.Rect.Size() * InChromakeyRenderSettings->ChromakeySizeMult;
+		// Use the size of the ICVFX camera viewport as a base value, then multiply it by ChromakeySizeMult.
+		const FIntPoint ChromakeyTextureSize = InOutCameraViewportRenderSettings.Rect.Size() * InChromakeyRenderSettings->ChromakeySizeMult;
+
+		// Check that the size of the CK viewport is zero and show the log message once
+		if (ChromakeyTextureSize.GetMin() <= 0)
+		{
+			if (DstViewport.CanShowLogMsgOnce(EDisplayClusterViewportShowLogMsgOnce::ChromakeyViewportHasZeroSize))
+			{
+				UE_LOG(LogDisplayClusterViewport, Error, TEXT("ICVFX Chromakey Viewport '%s': Has zero size. (ChromakeySizeMult=%.2f)"), *DstViewport.GetId(), InChromakeyRenderSettings->ChromakeySizeMult);
+			}
+			else
+			{
+				DstViewport.ResetShowLogMsgOnce(EDisplayClusterViewportShowLogMsgOnce::ChromakeyViewportHasZeroSize);
+			}
+		}
+
+		// Check the obtained value to be valid and use as the chromakey RTT size.
 		InOutRenderSettings.Rect = FDisplayClusterViewportHelpers::GetValidViewportRect(FIntRect(FIntPoint(0, 0), ChromakeyTextureSize), DstViewport.GetId(), TEXT("Configuration custom chromakey Frame Size"));
 
 		// Debug: override the texture of the target viewport from this chromakeyRTT
@@ -592,13 +605,18 @@ void FDisplayClusterViewportConfigurationHelpers_ICVFX::UpdateChromakeyViewportS
 	InOutRenderSettings.AssignParentViewport(InCameraViewport.GetId(), InOutCameraViewportRenderSettings);
 }
 
-void FDisplayClusterViewportConfigurationHelpers_ICVFX::UpdateCameraSettings_Chromakey(FDisplayClusterShaderParameters_ICVFX::FCameraSettings& InOutCameraSettings, const FDisplayClusterConfigurationICVFX_StageSettings& InStageSettings, const FDisplayClusterConfigurationICVFX_CameraSettings& InCameraSettings, bool bEnableChromakeyMarkers, const FString& InChromakeyViewportId)
+void FDisplayClusterViewportConfigurationHelpers_ICVFX::UpdateCameraSettings_Chromakey(FDisplayClusterShaderParameters_ICVFX::FCameraSettings& InOutCameraSettings,
+	const FDisplayClusterConfigurationICVFX_StageSettings& InStageSettings,
+	const FDisplayClusterConfigurationICVFX_CameraSettings& InCameraSettings,
+	const bool bEnableChromakey,
+	const bool bEnableChromakeyMarkers,
+	const FString& InChromakeyViewportId)
 {
 	// Set chromakey color
 	InOutCameraSettings.ChromakeyColor = InCameraSettings.Chromakey.GetChromakeyColor(InStageSettings);
 
 	// Set chromakey source
-	switch (InOutCameraSettings.ChromakeySource = InCameraSettings.Chromakey.GetChromakeyType(InStageSettings))
+	switch (InOutCameraSettings.ChromakeySource)
 	{
 	case EDisplayClusterShaderParametersICVFX_ChromakeySource::ChromakeyLayers:
 		if (InChromakeyViewportId.IsEmpty())
@@ -723,8 +741,16 @@ void FDisplayClusterViewportConfigurationHelpers_ICVFX::UpdateLightcardViewportS
 		DstViewport.UpdateConfiguration_OverlayRenderSettings(InRenderSettings.AdvancedRenderSettings);
 	}
 
+	FString ParentViewportId = BaseViewport.GetId();
+	if (!BaseViewport.GetRenderSettings().GetViewportOverrideId().IsEmpty())
+	{
+		// If the base viewport is already overridden (e.g. by the 'Reference' projection policy),
+		// use it as the parent viewport.
+		ParentViewportId = BaseViewport.GetRenderSettings().GetViewportOverrideId();
+	}
+
 	// Attach to parent viewport
-	InOutRenderSettings.AssignParentViewport(BaseViewport.GetId(), BaseViewport.GetRenderSettings());
+	InOutRenderSettings.AssignParentViewport(ParentViewportId, BaseViewport.GetRenderSettings());
 
 	if (EnumHasAnyFlags(DstViewport.GetRenderSettingsICVFX().RuntimeFlags, EDisplayClusterViewportRuntimeICVFXFlags::Lightcard))
 	{

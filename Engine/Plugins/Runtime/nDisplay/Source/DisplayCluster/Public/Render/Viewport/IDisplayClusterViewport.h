@@ -60,6 +60,9 @@ public:
 	/** Get post-render settings. */
 	virtual const FDisplayClusterViewport_PostRenderSettings&  GetPostRenderSettings() const = 0;
 
+	/** Returns true if both viewports use the same OCIO. */
+	virtual bool UseSameOCIO(const IDisplayClusterViewport* InViewport) const = 0;
+
 	/** Calculate projection matrices for viewport context
 	 * (also created overscan matrices, etc)
 	 * 

@@ -288,29 +288,11 @@ bool FDisplayClusterViewport::CanSplitIntoTiles() const
 	return true;
 }
 
-bool FDisplayClusterViewport::ShouldUseRenderTargetResource() const
+bool FDisplayClusterViewport::IsResourceUsedImpl(const EDisplayClusterViewportResource InResourceType) const
 {
 	if (RenderSettings.bSkipRendering)
 	{
-		// When rendering is skipped, the RTT resources are not used.
-		// For example this feature is used when the ICVFX camera uses full-frame chromakey colour,
-		// thereby eliminating the ICVFX camera's viewport rendering resources for optimization.
-		return false;
-	}
-
-	if (IsExternalRendering())
-	{
-		return false;
-	}
-
-	return true;
-}
-
-bool FDisplayClusterViewport::ShouldUseInternalResources() const
-{
-	if (RenderSettings.bSkipRendering)
-	{
-		// When rendering is skipped, internal resources are not used.
+		// When rendering is skipped, the resources isn't used
 		// For example this feature is used when the ICVFX camera uses full-frame chromakey colour,
 		// thereby eliminating the ICVFX camera's viewport rendering resources for optimization.
 		return false;
@@ -320,70 +302,121 @@ bool FDisplayClusterViewport::ShouldUseInternalResources() const
 	{
 		// The tiled viewport does not use internal resources.
 		// Since rendering results are copied between RTTs.
-		return false;
+		if (InResourceType != EDisplayClusterViewportResource::RenderTargets)
+		{
+			return false;
+		}
 	}
 
+	if (InResourceType == EDisplayClusterViewportResource::RenderTargets)
+	{
+		// When external rendering is used, this means that the RTT is a reference, not a texture.
+		if (IsExternalRendering())
+		{
+			return false;
+		}
+	}
 
 	if (RenderSettings.IsViewportOverridden())
 	{
 		switch (RenderSettings.GetViewportOverrideMode())
 		{
+		// Override all resources
 		case EDisplayClusterViewportOverrideMode::All:
+			switch (InResourceType)
+			{
+			case EDisplayClusterViewportResource::RenderTargets:
+			case EDisplayClusterViewportResource::InputShaderResources:
+			case EDisplayClusterViewportResource::MipsShaderResources:
+			case EDisplayClusterViewportResource::AdditionalTargetableResources:
+				return false;
+
+			default:
+				break;
+			}
+			break;
+
+		// Override all internal resources except the texture for warpblend
+		case EDisplayClusterViewportOverrideMode::InternalViewportResources:
+			switch (InResourceType)
+			{
+			case EDisplayClusterViewportResource::RenderTargets:
+			case EDisplayClusterViewportResource::InputShaderResources:
+			case EDisplayClusterViewportResource::MipsShaderResources:
+				return false;
+
+			default:
+				break;
+			}
+			break;
+
+		case EDisplayClusterViewportOverrideMode::InternalRTT:
 			// When all resources in a viewport are overridden from another viewport.
-			return false;
+			if (InResourceType == EDisplayClusterViewportResource::RenderTargets)
+			{
+				return false;
+			}
+			break;
 
 		default:
 			break;
 		}
 	}
 
-	return true;
-}
-
-bool FDisplayClusterViewport::ShouldUseAdditionalTargetableResource() const
-{
-	check(IsInGameThread());
-
-	// PostRender Blur require additional RTT for shader
-	if (PostRenderSettings.PostprocessBlur.IsEnabled())
+	// These are exceptions to the rules, for each case we must return true or false:
+	switch (InResourceType)
 	{
-		return true;
-	}
-
-	// Supoport projection policy additional resource
-	if (ProjectionPolicy.IsValid() && ProjectionPolicy->ShouldUseAdditionalTargetableResource())
-	{
-		return true;
-	}
-
-	return false;
-}
-
-bool FDisplayClusterViewport::ShouldUseOutputTargetableResources() const
-{
-	// Do not create output RTTs for internal viewport
-	if (IsInternalViewport())
-	{
-		return false;
-	}
-
-	// Only if this viewport is enabled and visible on the final frame.
-	return RenderSettings.bEnable && RenderSettings.bVisible;
-}
-
-bool FDisplayClusterViewport::ShouldUseAdditionalFrameTargetableResource() const
-{
-	if (ShouldUseOutputTargetableResources())
-	{
-		// OutputFrameTargetableResources must be used for AdditionalFrameTargetableResource
-		if (ViewportRemap.IsUsed())
+	case EDisplayClusterViewportResource::AdditionalTargetableResources:
+		// PostRender Blur require additional RTT for shader
+		if (PostRenderSettings.PostprocessBlur.IsEnabled())
 		{
 			return true;
 		}
+
+		// Supoport projection policy additional resource
+		if (ProjectionPolicy.IsValid() && ProjectionPolicy->ShouldUseAdditionalTargetableResource(this))
+		{
+			return true;
+		}
+
+		return false;
+
+		// Return true if this viewport requires to use any of output resources (OutputPreviewTargetableResources or OutputFrameTargetableResources)
+	case EDisplayClusterViewportResource::OutputPreviewTargetableResources:
+	case EDisplayClusterViewportResource::OutputFrameTargetableResources:
+		// Only if this viewport is enabled and visible on the final frame.
+		return RenderSettings.bEnable && RenderSettings.bVisible;
+
+	default:
+		break;
 	}
 
-	return false;
+	return true;
 }
+
+bool FDisplayClusterViewport::IsResourceUsed(const EDisplayClusterViewportResource InResourceType) const
+{
+	switch (InResourceType)
+	{
+	case EDisplayClusterViewportResource::AdditionalFrameTargetableResources:
+		// OutputFrameTargetableResources must be used for AdditionalFrameTargetableResource
+		if (IsResourceUsedImpl(EDisplayClusterViewportResource::OutputFrameTargetableResources))
+		{
+			// viewport remap requires AdditionalFrameTargetableResources.
+			// should be reviewed in the future.
+			if (ViewportRemap.IsUsed())
+			{
+				return true;
+			}
+		}
+		return false;
+
+	default:
+		break;
+	}
+
+	return IsResourceUsedImpl(InResourceType);
+};
 
 bool FDisplayClusterViewport::ShouldUseFullSizeFrameTargetableResource() const
 {

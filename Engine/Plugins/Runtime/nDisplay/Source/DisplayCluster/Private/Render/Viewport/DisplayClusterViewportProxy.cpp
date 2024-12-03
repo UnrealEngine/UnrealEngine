@@ -113,10 +113,8 @@ bool FDisplayClusterViewportProxy::GetResources_RenderThread(const EDisplayClust
 
 const FDisplayClusterViewportProxy& FDisplayClusterViewportProxy::GetRenderingViewportProxy() const
 {
-	switch (RenderSettings.GetViewportOverrideMode())
+	if(RenderSettings.GetViewportOverrideMode() != EDisplayClusterViewportOverrideMode::None)
 	{
-	case EDisplayClusterViewportOverrideMode::All:
-	case EDisplayClusterViewportOverrideMode::InernalRTT:
 		if (FDisplayClusterViewportManagerProxy* ViewportManagerProxy = ConfigurationProxy->GetViewportManagerProxyImpl())
 		{
 			if (FDisplayClusterViewportProxy const* OverrideViewportProxy = ViewportManagerProxy->ImplFindViewportProxy_RenderThread(RenderSettings.GetViewportOverrideId()))
@@ -124,10 +122,7 @@ const FDisplayClusterViewportProxy& FDisplayClusterViewportProxy::GetRenderingVi
 				return *OverrideViewportProxy;
 			}
 		}
-
-		break;
 	}
-
 	return *this;
 }
 
@@ -283,10 +278,15 @@ void FDisplayClusterViewportProxy::UpdateDeferredResources(FRHICommandListImmedi
 		return;
 	}
 
-	if (RenderSettings.GetViewportOverrideMode() == EDisplayClusterViewportOverrideMode::All)
+	switch (RenderSettings.GetViewportOverrideMode())
 	{
+		case EDisplayClusterViewportOverrideMode::All:
+		case EDisplayClusterViewportOverrideMode::InternalViewportResources:
 		// Disable deferred update for clone viewports
 		return;
+
+		default:
+			break;
 	}
 
 	const FDisplayClusterViewportProxy& SourceViewportProxy = GetRenderingViewportProxy();

@@ -27,7 +27,7 @@ namespace UE::TextureShare::PostProcess_FrameProxy
 		const TSharedPtr<IDisplayClusterProjectionPolicy, ESPMode::ThreadSafe>& PrjPolicy = ViewportProxy->GetProjectionPolicy_RenderThread();
 
 		// Projection policy must support warp blend op
-		return PrjPolicy.IsValid() && PrjPolicy->IsWarpBlendSupported();
+		return PrjPolicy.IsValid() && PrjPolicy->IsWarpBlendSupported_RenderThread(ViewportProxy);
 	}
 
 	static float GetFrameTargetsGamma(const IDisplayClusterViewportManagerProxy* InViewportManagerProxy)
@@ -55,14 +55,10 @@ void FTextureSharePostprocess::ShareViewport_RenderThread(FRHICommandListImmedia
 				EDisplayClusterViewportResourceType ResourceType = InResourceType;
 				if (bAfterWarpBlend && ShouldApplyWarpBlend(ViewportProxyIt.Get()))
 				{
-					const TSharedPtr<IDisplayClusterProjectionPolicy, ESPMode::ThreadSafe>& PrjPolicy = ViewportProxyIt->GetProjectionPolicy_RenderThread();
-					if (PrjPolicy->ShouldUseAdditionalTargetableResource())
+					TArray<FRHITexture*> Resources;
+					if (ViewportProxyIt->GetResources_RenderThread(EDisplayClusterViewportResourceType::AdditionalTargetableResource, Resources) && Resources.Num())
 					{
-						TArray<FRHITexture*> Resources;
-						if (ViewportProxyIt->GetResources_RenderThread(EDisplayClusterViewportResourceType::AdditionalTargetableResource, Resources) && Resources.Num())
-						{
-							ResourceType = EDisplayClusterViewportResourceType::AdditionalTargetableResource;
-						}
+						ResourceType = EDisplayClusterViewportResourceType::AdditionalTargetableResource;
 					}
 				}
 

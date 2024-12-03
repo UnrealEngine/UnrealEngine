@@ -185,9 +185,8 @@ public:
 	TSharedPtr<class FDisplayClusterViewportManagerViewExtension, ESPMode::ThreadSafe> GetViewportManagerViewExtension() const
 	{ return ViewportManagerViewExtension; }
 
-	/** Returns true if any of the viewports are visible and should use the output RTT resources. */
-	bool ShouldUseOutputTargetableResources() const;
-
+	/** Returns true if at least one of the viewports are visible on the frame RTT. */
+	bool ShouldUseOutputFrameTargetableResources() const;
 	bool ShouldUseAdditionalFrameTargetableResource() const;
 	bool ShouldUseFullSizeFrameTargetableResource() const;
 

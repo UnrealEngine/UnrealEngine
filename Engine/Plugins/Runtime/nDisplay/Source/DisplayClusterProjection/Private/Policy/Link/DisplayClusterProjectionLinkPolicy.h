@@ -28,7 +28,7 @@ public:
 	virtual bool GetProjectionMatrix(IDisplayClusterViewport* InViewport, const uint32 InContextNum, FMatrix& OutPrjMatrix) override;
 	virtual void SetupProjectionViewPoint(IDisplayClusterViewport* InViewport, const float InDeltaTime, FMinimalViewInfo& InOutViewInfo, float* OutCustomNearClippingPlane = nullptr) override;
 
-	virtual bool ShouldUseSourceTextureWithMips() const override
+	virtual bool ShouldUseSourceTextureWithMips(const IDisplayClusterViewport* InViewport) const override
 	{
 		return true;
 	}

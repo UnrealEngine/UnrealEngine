@@ -5,6 +5,7 @@
 #include "Policy/DisplayClusterProjectionPolicyBase.h"
 #include "Containers/DisplayClusterWarpContext.h"
 #include "IDisplayClusterWarpBlend.h"
+#include "Templates/SharedPointer.h"
 
 class UMeshComponent;
 
@@ -14,6 +15,7 @@ class UMeshComponent;
  */
 class FDisplayClusterProjectionMPCDIPolicy
 	: public FDisplayClusterProjectionPolicyBase
+	, public TSharedFromThis<FDisplayClusterProjectionMPCDIPolicy, ESPMode::ThreadSafe>
 {
 public:
 	FDisplayClusterProjectionMPCDIPolicy(const FString& ProjectionPolicyId, const FDisplayClusterConfigurationProjection* InConfigurationProjectionPolicy);
@@ -21,7 +23,7 @@ public:
 
 public:
 	// This policy can support ICVFX rendering
-	virtual bool ShouldSupportICVFX(IDisplayClusterViewport* InViewport) const override;
+	virtual bool ShouldSupportICVFX(const IDisplayClusterViewport* InViewport) const override;
 
 public:
 	//~Begin IDisplayClusterProjectionPolicy
@@ -34,19 +36,22 @@ public:
 	virtual bool GetProjectionMatrix(IDisplayClusterViewport* InViewport, const uint32 InContextNum, FMatrix& OutPrjMatrix) override;
 
 	virtual bool IsFrustumRotatedToFitContextSize(IDisplayClusterViewport* InViewport, const uint32 InContextNum) override;
-	virtual bool IsWarpBlendSupported() override;
+
+	virtual bool IsWarpBlendSupported(const IDisplayClusterViewport* InViewport) const override;
+	virtual bool IsWarpBlendSupported_RenderThread(const IDisplayClusterViewportProxy* InViewportProxy) const override;
+
 	virtual void ApplyWarpBlend_RenderThread(FRHICommandListImmediate& RHICmdList, const IDisplayClusterViewportProxy* InViewportProxy) override;
 
 	virtual bool GetWarpBlendInterface(TSharedPtr<class IDisplayClusterWarpBlend, ESPMode::ThreadSafe>& OutWarpBlendInterface) const override;
 	virtual bool GetWarpBlendInterface_RenderThread(TSharedPtr<class IDisplayClusterWarpBlend, ESPMode::ThreadSafe>& OutWarpBlendInterfaceProxy) const override;
 
-	virtual bool ShouldUseSourceTextureWithMips() const override
+	virtual bool ShouldUseSourceTextureWithMips(const IDisplayClusterViewport* InViewport) const override
 	{
 		// Support input texture with mips
 		return true;
 	}
 
-	virtual bool ShouldUseAdditionalTargetableResource() const override
+	virtual bool ShouldUseAdditionalTargetableResource(const IDisplayClusterViewport* InViewport) const override
 	{
 		// Request additional targetable resources for warp&blend output
 		return true;

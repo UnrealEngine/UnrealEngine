@@ -12,3 +12,4 @@ DEFINE_LOG_CATEGORY(LogDisplayClusterProjectionMesh);
 DEFINE_LOG_CATEGORY(LogDisplayClusterProjectionMPCDI);
 DEFINE_LOG_CATEGORY(LogDisplayClusterProjectionSimple);
 DEFINE_LOG_CATEGORY(LogDisplayClusterProjectionVIOSO);
+DEFINE_LOG_CATEGORY(LogDisplayClusterProjectionReference);

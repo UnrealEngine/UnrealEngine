@@ -29,5 +29,7 @@ enum class EDisplayClusterViewportShowLogMsgOnce : uint16
 	GetViewPointCameraComponent_HasAssignedViewPoint = 1 << 10,
 	GetViewPointCameraComponent_NotFound = 1 << 11,
 	GetViewPointCameraComponent = GetViewPointCameraComponent_NoRootActorFound | GetViewPointCameraComponent_NotFound,
+
+	ChromakeyViewportHasZeroSize = 1 << 15,
 };
 ENUM_CLASS_FLAGS(EDisplayClusterViewportShowLogMsgOnce);

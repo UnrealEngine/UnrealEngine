@@ -29,6 +29,9 @@ struct FDisplayClusterViewportConfiguration_Viewport
 	 */
 	void CreateOrUpdateViewportInstance(FDisplayClusterViewportConfiguration& InOutConfiguration);
 
+	/** Post update viewport. */
+	void PostUpdateViewportInstance(FDisplayClusterViewportConfiguration& InOutConfiguration);
+
 	/**
 	 * Update exists viewport runtime settings from configuration
 	 */

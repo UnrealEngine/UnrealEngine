@@ -31,7 +31,7 @@ public:
 
 	virtual void UpdatePostProcessSettings(IDisplayClusterViewport* InViewport) override;
 
-	virtual bool ShouldUseSourceTextureWithMips() const override
+	virtual bool ShouldUseSourceTextureWithMips(const IDisplayClusterViewport* InViewport) const override
 	{
 		return true;
 	}

@@ -67,6 +67,62 @@ EDisplayClusterViewportICVFXFlags UDisplayClusterConfigurationViewport::GetViewp
 		break;
 	}
 
+	// Reverse camera order when the option is set in the viewport.
+	if (ICVFX.bReverseCameraPriority)
+	{
+		EnumAddFlags(OutFlags, EDisplayClusterViewportICVFXFlags::ReverseCameraPriority);
+	}
 
 	return OutFlags;
+}
+
+EDisplayClusterShaderParametersICVFX_ChromakeySource UDisplayClusterConfigurationViewport::GetViewportChromakeyType(
+	const FDisplayClusterConfigurationICVFX_StageSettings& InStageSettings,
+	const FString& InCameraId,
+	const struct FDisplayClusterConfigurationICVFX_CameraSettings& InCameraSettings) const
+{
+	// Get ICVFX camera settings:
+	const EDisplayClusterShaderParametersICVFX_ChromakeySource CameraChromakeySource = InCameraSettings.Chromakey.GetChromakeyType(InStageSettings);
+
+	const EDisplayClusterViewportICVFXFlags ICVFXFlags = GetViewportICVFXFlags(InStageSettings);
+	const EDisplayClusterConfigurationICVFX_OverrideChromakeyType OverrideChromakeySource = ICVFX.GetOverrideChromakeyType(InCameraId);
+
+	if (CameraChromakeySource == EDisplayClusterShaderParametersICVFX_ChromakeySource::Disabled
+	|| OverrideChromakeySource == EDisplayClusterConfigurationICVFX_OverrideChromakeyType::Disabled
+	|| EnumHasAnyFlags(ICVFXFlags, EDisplayClusterViewportICVFXFlags::DisableCamera | EDisplayClusterViewportICVFXFlags::DisableChromakey)
+	)
+	{
+		return EDisplayClusterShaderParametersICVFX_ChromakeySource::Disabled;
+	}
+
+	// Override chromakey from viewport
+	switch (OverrideChromakeySource)
+	{
+		case EDisplayClusterConfigurationICVFX_OverrideChromakeyType::InnerFrustum:
+			return EDisplayClusterShaderParametersICVFX_ChromakeySource::FrameColor;
+
+		case EDisplayClusterConfigurationICVFX_OverrideChromakeyType::CustomChromakey:
+			return EDisplayClusterShaderParametersICVFX_ChromakeySource::ChromakeyLayers;
+
+		default:
+			break;
+	}
+
+	// Default By default CK is disabled.
+	if(CameraChromakeySource == EDisplayClusterShaderParametersICVFX_ChromakeySource::Default)
+	{
+		return EDisplayClusterShaderParametersICVFX_ChromakeySource::Disabled;
+	}
+
+	return CameraChromakeySource;
+}
+
+EDisplayClusterConfigurationICVFX_OverrideChromakeyType FDisplayClusterConfigurationViewport_ICVFX::GetOverrideChromakeyType(const FString& CameraId) const
+{
+	if (const EDisplayClusterConfigurationICVFX_OverrideChromakeyType* OverrideChromakeyTypePtr = PerCameraOverrideChromakeyType.Find(CameraId))
+	{
+		return *OverrideChromakeyTypePtr;
+	}
+
+	return OverrideChromakeyType;
 }

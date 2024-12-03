@@ -53,6 +53,15 @@ void FDisplayClusterViewportConfiguration_Viewport::CreateOrUpdateViewportInstan
 	InOutConfiguration.SetClusterNodeId(CurrentClusterNodeId);
 }
 
+void FDisplayClusterViewportConfiguration_Viewport::PostUpdateViewportInstance(FDisplayClusterViewportConfiguration& InOutConfiguration)
+{
+	// Call the post-update event for the projection policy
+	if (Viewport.IsValid() && Viewport->GetProjectionPolicy().IsValid())
+	{
+		Viewport->GetProjectionPolicy()->PostUpdateBaseConfiguration(Viewport.Get());
+	}
+}
+
 bool FDisplayClusterViewportConfiguration_Viewport::UpdateViewportConfiguration(FDisplayClusterViewport& DstViewport, const UDisplayClusterConfigurationViewport& ConfigurationViewport)
 {
 	check(IsInGameThread());
