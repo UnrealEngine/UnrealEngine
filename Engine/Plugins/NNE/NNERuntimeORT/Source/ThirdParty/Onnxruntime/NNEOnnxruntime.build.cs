@@ -52,7 +52,12 @@ public class NNEOnnxruntime : ModuleRules
 		PublicDefinitions.Add("UE_ORT_USE_INLINE_NAMESPACE = 1");
 		PublicDefinitions.Add("UE_ORT_INLINE_NAMESPACE_NAME = Ort011701");
 
-		if (Target.Type != TargetType.Editor)
+		if (Target.Type == TargetType.Editor)
+		{
+			bEnableExceptions = true;
+			bDisableAutoRTFMInstrumentation = true;
+		}
+		else
 		{
 			PublicDefinitions.Add("ORT_NO_EXCEPTIONS");
 		}

@@ -52,6 +52,9 @@ namespace UnrealBuildTool.Rules
 
 			if (Target.bBuildEditor)
 			{
+				bEnableExceptions = true;
+				bDisableAutoRTFMInstrumentation = true;
+
 				PrivateDependencyModuleNames.AddRange(
 					new string[]
 					{

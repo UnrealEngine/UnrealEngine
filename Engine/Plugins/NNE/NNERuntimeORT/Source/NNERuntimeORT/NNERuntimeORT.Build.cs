@@ -33,5 +33,11 @@ public class NNERuntimeORT : ModuleRules
 				"DX12"
 			});
 		}
+
+		if (Target.bBuildEditor)
+		{
+			bEnableExceptions = true;
+			bDisableAutoRTFMInstrumentation = true;
+		}
 	}
 }

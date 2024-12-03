@@ -12,6 +12,9 @@ public class UnrealEd : ModuleRules
 			throw new BuildException("Unable to instantiate UnrealEd module for non-editor targets.");
 		}
 
+		bEnableExceptions = true;
+		bDisableAutoRTFMInstrumentation = true;
+
 		PrivatePCHHeaderFile = "Private/UnrealEdPrivatePCH.h";
 		SharedPCHHeaderFile = "Public/UnrealEdSharedPCH.h";
 
