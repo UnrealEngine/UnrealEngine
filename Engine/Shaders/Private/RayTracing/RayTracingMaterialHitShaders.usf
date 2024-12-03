@@ -234,11 +234,11 @@ void GetMaterialPayload(
 	FMaterialPixelParameters MaterialParameters,
 	FVertexFactoryInterpolantsVSToPS Interpolants,
 	bool bIsEnableSkyLightContribution,
+	float Dither,
 	inout FMaterialClosestHitPayload Payload)
 #if SUBSTRATE_ENABLED
 {
   #if MATERIAL_IS_SUBSTRATE
-	const float Dither = 0.5f;
 	float3 EmissiveLuminance = 0.0f;
 	float TotalCoverage = 1.f;
 	float3 TransmittancePreCoverage = 0.0f;
@@ -545,9 +545,13 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(MaterialCHS,
 	FMaterialPixelParameters MaterialParameters = GetMaterialPixelParameters(Interpolants, SvPosition);
 #endif
 
+	float Dither = 0.5f;
 	bool bIsLumenPayload = PackedPayload.IsLumenPayload();
 	if (bIsLumenPayload)
 	{
+		// GetRandom() must be called before SetSceneInstanceIndex because they share the same storage
+		Dither = PackedPayload.GetRandom();
+
 		PackedPayload.SetGeometryNormal(GeoNormal);
 		PackedPayload.SetSceneInstanceIndex(GetInstanceUserData());
 	}
@@ -622,7 +626,7 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(MaterialCHS,
 #endif
 
 	// Fill payload with material data
-	GetMaterialPayload(PixelMaterialInputs, MaterialParameters, Interpolants, PackedPayload.IsEnableSkyLightContribution(), Payload); 
+	GetMaterialPayload(PixelMaterialInputs, MaterialParameters, Interpolants, PackedPayload.IsEnableSkyLightContribution(), Dither, Payload); 
 
 	// After we have gathered the material info, check to see if we are a holdout to see if we need to overwrite the shaded result
 #if MATERIALBLENDING_ALPHAHOLDOUT

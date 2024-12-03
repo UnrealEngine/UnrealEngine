@@ -110,6 +110,7 @@ RAY_TRACING_ENTRY_RAYGEN_OR_INLINE(HardwareRayTraceLightSamples)
 			Payload.SetLumenPayload();
 			Payload.SetIgnoreTranslucentMaterials();
 			Payload.SetMinimalPayloadMode();
+			Payload.SetRandom(0.5f); // Is an actual random number needed?
 
 			uint RayFlags = RAY_FLAG_SKIP_CLOSEST_HIT_SHADER;
 			RayFlags |= LightingContext.CullingMode;

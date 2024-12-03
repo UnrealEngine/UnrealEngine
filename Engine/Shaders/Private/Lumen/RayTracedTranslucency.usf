@@ -175,6 +175,8 @@ FRayTracedLightingResult TraceRayLighting_Internal(
 
 			FPackedMaterialClosestHitPayload Payload = (FPackedMaterialClosestHitPayload)0;
 			Payload.SetLumenPayload();
+			// Used for stochastic quantization when Substrate is enabled
+			Payload.SetRandom(RandomSequence_GenerateSample1D(RandSequence));
 
 			if (!IsPrimaryRay(SecondaryPathIndex))
 			{
@@ -214,7 +216,7 @@ FRayTracedLightingResult TraceRayLighting_Internal(
 
 				float3 Radiance = CalculateLightingAtHit(TLAS, Ray, Context, RandSequence, LumenMaterial, NextReflectionRayAlpha, Payload);
 				Radiance += Payload.GetRadiance(); // Emissive
-				
+
 				Result.Radiance += SurfaceCoverage * SecondaryPathThroughput * Radiance;
 
 				bool bHitTranslucent = Payload.GetBlendingMode() != RAY_TRACING_BLEND_MODE_OPAQUE;

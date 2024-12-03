@@ -883,6 +883,7 @@ FRayTracedLightingResult TraceAndCalculateRayTracedLighting(
 			FPackedMaterialClosestHitPayload Payload = (FPackedMaterialClosestHitPayload)0;
 			Payload.SetLumenPayload();
 			Payload.SetIndirectLightingRay();
+			Payload.SetRandom(0.5f); // Is an actual random number needed?
 
 		#if RECURSIVE_REFRACTION_TRACES
 			Context.InstanceMask |= RAY_TRACING_MASK_TRANSLUCENT;

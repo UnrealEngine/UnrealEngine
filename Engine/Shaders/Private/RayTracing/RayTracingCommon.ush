@@ -679,6 +679,9 @@ struct FPackedMaterialClosestHitPayload : FMinimalPayload
 	// Member function for (IsLumenPayload() == 1)
 	void SetSceneInstanceIndex(uint In)		{ SceneInstanceIndex = In; }
 	int GetSceneInstanceIndex()				{ return SceneInstanceIndex; }
+	// SceneInstanceIndex is not used in hit group shaders so reuse it to pass a random number
+	void SetRandom(float E)					{ SetSceneInstanceIndex(asuint(E)); }
+	float GetRandom()						{ return asfloat(GetSceneInstanceIndex()); }
 
 	// (Placeholder) Accessors used by the legacy refleciton API
 #if SUBSTRATE_LEGACY_REFLECTION_API
@@ -945,6 +948,10 @@ struct FPackedMaterialClosestHitPayload : FMinimalPayload
 	}
 
 	int GetSceneInstanceIndex() { return WorldTangentAndAnisotropy[1]; }
+
+	// SceneInstanceIndex is not used in hit group shaders so reuse it to pass a random number
+	void SetRandom(float E)					{ SetSceneInstanceIndex(asuint(E)); }
+	float GetRandom()						{ return asfloat(GetSceneInstanceIndex()); }
 };
 
 FPackedMaterialClosestHitPayload PackRayTracingPayload(FMaterialClosestHitPayload Input, in FRayCone RayCone)
