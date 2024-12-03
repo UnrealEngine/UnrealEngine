@@ -7,6 +7,7 @@
 #include "Engine/World.h"
 #include "MassCommandBuffer.h"
 #include "MassExecutionContext.h"
+#include "ProfilingDebugging/CsvProfiler.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassProcessor)
 
