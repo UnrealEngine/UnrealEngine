@@ -358,12 +358,12 @@ void FVREditorModeManager::HandleAssetFilesLoaded()
 {
 	IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(AssetRegistryConstants::ModuleName).Get();
 	AssetRegistry.OnFilesLoaded().RemoveAll(this);
-	AssetRegistry.OnAssetAdded().AddRaw(this, &FVREditorModeManager::HandleAssetAddedOrRemoved);
-	AssetRegistry.OnAssetRemoved().AddRaw(this, &FVREditorModeManager::HandleAssetAddedOrRemoved);
+	AssetRegistry.OnAssetsAdded().AddRaw(this, &FVREditorModeManager::HandleAssetAddedOrRemoved);
+	AssetRegistry.OnAssetsRemoved().AddRaw(this, &FVREditorModeManager::HandleAssetAddedOrRemoved);
 	UpdateCachedModeClassPaths();
 }
 
-void FVREditorModeManager::HandleAssetAddedOrRemoved(const FAssetData& NewAssetData)
+void FVREditorModeManager::HandleAssetAddedOrRemoved(TConstArrayView<FAssetData> NewAssetData)
 {
 	UpdateCachedModeClassPaths();
 }

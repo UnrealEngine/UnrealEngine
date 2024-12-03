@@ -87,7 +87,7 @@ private:
 	TSet<FTopLevelAssetPath> CachedModeClassPaths;
 
 	void HandleAssetFilesLoaded();
-	void HandleAssetAddedOrRemoved(const FAssetData& NewAssetData);
+	void HandleAssetAddedOrRemoved(TConstArrayView<FAssetData> NewAssetData);
 
 	/** Broadcasts when VR mode is started */
 	FOnVREditingModeEnter OnVREditingModeEnterHandle;
