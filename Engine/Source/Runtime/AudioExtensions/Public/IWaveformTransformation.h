@@ -49,6 +49,47 @@ namespace Audio
 	using FTransformationPtr = TUniquePtr<Audio::IWaveTransformation>;
 }
 
+// Struct defining a cue point in a sound wave asset
+USTRUCT(BlueprintType)
+struct FSoundWaveCuePoint
+{
+	GENERATED_USTRUCT_BODY()
+
+	// Unique identifier for the wave cue point
+	UPROPERTY(Category = Info, VisibleAnywhere, BlueprintReadOnly)
+	int32 CuePointID = 0;
+
+	// The label for the cue point
+	UPROPERTY(Category = Info, VisibleAnywhere, BlueprintReadOnly)
+	FString Label;
+
+	// The frame position of the cue point
+	UPROPERTY(Category = Info, VisibleAnywhere, BlueprintReadOnly)
+	int32 FramePosition = 0;
+
+	// The frame length of the cue point (non-zero if it's a region)
+	UPROPERTY(Category = Info, VisibleAnywhere, BlueprintReadOnly)
+	int32 FrameLength = 0;
+
+	bool IsLoopRegion() const { return bIsLoopRegion; }
+
+#if WITH_EDITORONLY_DATA
+	void ScaleFrameValues(float Factor)
+	{
+		FramePosition = FMath::FloorToInt((float)FramePosition * Factor);
+		FrameLength = FMath::FloorToInt((float)FrameLength * Factor);
+	}
+#endif // WITH_EDITORONLY_DATA
+
+	friend class USoundFactory;
+	friend class USoundWave;
+private:
+	// intentionally kept private.
+	// only USoundFactory should modify this value on import
+	UPROPERTY(Category = Info, VisibleAnywhere)
+	bool bIsLoopRegion = false;
+};
+
 // Information about the the wave file we are transforming for Transformation UObjects
 struct FWaveTransformUObjectConfiguration
 {
@@ -56,6 +97,7 @@ struct FWaveTransformUObjectConfiguration
 	float SampleRate = 0;
 	float StartTime = 0.f; 
 	float EndTime = -1.f; 
+	TArray<FSoundWaveCuePoint> WaveCues; // List of cues parsed from the wave file
 };
 
 // Base class to hold editor configurable properties for an arbitrary transformation of audio waveform data
