@@ -43,6 +43,12 @@ enum EMaterialExposedViewProperty : int
 	MEVP_ResolutionFraction UMETA(DisplayName = "ScreenPercentage / 100"),
 	/** Post process volume user flags, useful for varying the behavior of a material per view */
 	MEVP_PostVolumeUserFlags UMETA(DisplayName = "Post Process Volume User Flags"),
+	/** Horizontal and vertical first person field of view angles in radian */
+	MEVP_FirstPersonFieldOfView UMETA(DisplayName = "First Person Field Of View"),
+	/** Tan(FirstPersonFieldOfView * 0.5) */
+	MEVP_FirstPersonTanHalfFieldOfView UMETA(DisplayName = "Tan(0.5 * First Person Field Of View)"),
+	/** Scaling factor applied to first person primitives to keep them from intersecting with the scene. */
+	MEVP_FirstPersonScale UMETA(DisplayName = "First Person Scale"),
 
 	MEVP_MAX,
 };

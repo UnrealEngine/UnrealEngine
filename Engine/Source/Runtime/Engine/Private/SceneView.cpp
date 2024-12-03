@@ -727,7 +727,9 @@ void FViewMatrices::Init(const FMinimalInitializer& Initializer)
 		Initializer.ConstrainedViewRect.Size().Y * 0.5f * ProjectionScale.Y
 	);
 
-	if (Initializer.FirstPersonParams.bUseParameters)
+	FirstPersonParams = Initializer.FirstPersonParams;
+
+	if (FirstPersonParams.bUseParameters)
 	{
 		// The projection matrix uses 1/tan(HalfFOV) on the X and Y components in view space, so in order to cancel out the existing FOV and achieve a different first person FOV, we do
 		//		(1 / tan(HalfFirstPersonFOV)) / (1 / tan(HalfFOV)) 
@@ -736,8 +738,8 @@ void FViewMatrices::Init(const FMinimalInitializer& Initializer)
 		// This correction factor should be independent of the actual aspect ratio used on the original projection matrix. As the FOV correction needs to be done in view space, we can conveniently
 		// also use this opportunity to scale down the first person geometry towards the camera. The geometry takes up the same solid angle from the perspective of the camera and therefore appears the
 		// same size while taking up a smaller range in the depth buffer, reducing the likelihood of intersections with the scene.
-		const float FOVCorrectionFactor = Initializer.FirstPersonParams.FOVCorrectionFactor;
-		FirstPersonTransform = TranslatedViewMatrix * FScaleMatrix(FVector(FOVCorrectionFactor, FOVCorrectionFactor, 1.0f) * Initializer.FirstPersonParams.Scale) * InvTranslatedViewMatrix;
+		const float FOVCorrectionFactor = FirstPersonParams.FOVCorrectionFactor;
+		FirstPersonTransform = TranslatedViewMatrix * FScaleMatrix(FVector(FOVCorrectionFactor, FOVCorrectionFactor, 1.0f) * FirstPersonParams.Scale) * InvTranslatedViewMatrix;
 	}
 }
 
@@ -2555,6 +2557,8 @@ void SetupViewRectUniformBufferParameters(
 		FVector4f TanAndInvTanFOV = InViewMatrices.GetTanAndInvTanHalfFOV();
 		ViewUniformShaderParameters.TanAndInvTanHalfFOV = TanAndInvTanFOV;
 		ViewUniformShaderParameters.PrevTanAndInvTanHalfFOV = InPrevViewMatrices.GetTanAndInvTanHalfFOV();
+		ViewUniformShaderParameters.FirstPersonTanAndInvTanHalfFOV = InViewMatrices.GetFirstPersonTanAndInvTanHalfFOV();
+		ViewUniformShaderParameters.PrevTanAndInvTanHalfFOV = InPrevViewMatrices.GetFirstPersonTanAndInvTanHalfFOV();
 
 		if (InViewMatrices.IsPerspectiveProjection())
 		{
@@ -2690,6 +2694,10 @@ void SetupCommonViewUniformBufferParameters(
 
 	ViewUniformShaderParameters.FieldOfViewWideAngles = FVector2f(2.f * InViewMatrices.ComputeHalfFieldOfViewPerAxis());	// LWC_TODO: Precision loss
 	ViewUniformShaderParameters.PrevFieldOfViewWideAngles = FVector2f(2.f * InPrevViewMatrices.ComputeHalfFieldOfViewPerAxis());	// LWC_TODO: Precision loss
+	ViewUniformShaderParameters.FirstPersonFieldOfViewWideAngles = FVector2f(2.f * InViewMatrices.GetFirstPersonHalfFieldOfViewPerAxis());
+	ViewUniformShaderParameters.PrevFirstPersonFieldOfViewWideAngles = FVector2f(2.f * InPrevViewMatrices.GetFirstPersonHalfFieldOfViewPerAxis());
+	ViewUniformShaderParameters.FirstPersonScale = InViewMatrices.GetFirstPersonScale();
+	ViewUniformShaderParameters.PrevFirstPersonScale = InPrevViewMatrices.GetFirstPersonScale();
 	ViewUniformShaderParameters.DiffuseOverrideParameter = LocalDiffuseOverrideParameter;
 	ViewUniformShaderParameters.SpecularOverrideParameter = Inputs.SpecularOverrideParameter;
 	ViewUniformShaderParameters.NormalOverrideParameter = Inputs.NormalOverrideParameter;

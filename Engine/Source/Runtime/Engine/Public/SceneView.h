@@ -399,6 +399,9 @@ private:
 	/** Depth test scaling; differs between perspective and orthographic  */
 	float PerProjectionDepthThicknessScale;
 
+	/** Parameters controlling the rendering (FOV and scale) of first person primitives. */
+	FFirstPersonParameters FirstPersonParams;
+
 	//
 	// World = TranslatedWorld - PreViewTranslation
 	// TranslatedWorld = World + PreViewTranslation
@@ -489,6 +492,11 @@ public:
 	inline const FMatrix& GetFirstPersonTransform() const
 	{
 		return FirstPersonTransform;
+	}
+
+	inline float GetFirstPersonScale() const
+	{
+		return FirstPersonParams.bUseParameters ? FirstPersonParams.Scale : 1.0f;
 	}
 
 	inline const FVector& GetPreViewTranslation() const
@@ -696,6 +704,36 @@ public:
 		return FVector2f::ZeroVector;
 	}
 
+	// @return in radians (horizontal,vertical)
+	FVector2f GetFirstPersonHalfFieldOfViewPerAxis() const
+	{
+		if (IsPerspectiveProjection())
+		{
+			const FVector4f FirstPersonTandAndInvTanHalfFOV = GetFirstPersonTanAndInvTanHalfFOV();
+			const FVector2f FirstPersonHalfFOV = FVector2f(FMath::Atan(FirstPersonTandAndInvTanHalfFOV.X), FMath::Atan(FirstPersonTandAndInvTanHalfFOV.Y));
+			return FirstPersonHalfFOV;
+		}
+		return FVector2f::Zero();
+	}
+
+	FVector4f GetFirstPersonTanAndInvTanHalfFOV() const
+	{
+		// No concept of FOV for orthographic projection so only return perspective related values or 1.0f
+		if (IsPerspectiveProjection())
+		{
+			const FVector4f SceneTanAndInvTanHalfFOV = GetTanAndInvTanHalfFOV();
+			const float FOVCorrectionFactor = FirstPersonParams.bUseParameters ? FirstPersonParams.FOVCorrectionFactor : 1.0f;
+			// FOVCorrectionFactor = SceneTanHalfFOV / FirstPersonTanHalfFov -> FirstPersonTanHalfFov = SceneTanHalfFOV / FOVCorrectionFactor
+			const FVector4f FirstPersonTanAndInvTanHalfFOV = FVector4f(
+				SceneTanAndInvTanHalfFOV.X / FOVCorrectionFactor,
+				SceneTanAndInvTanHalfFOV.Y / FOVCorrectionFactor,
+				SceneTanAndInvTanHalfFOV.Z * FOVCorrectionFactor,
+				SceneTanAndInvTanHalfFOV.W * FOVCorrectionFactor);
+			return FirstPersonTanAndInvTanHalfFOV;
+		}
+		return FVector4f(1.0f, 1.0f, 1.0f, 1.0f);
+	}
+
 private:
 	inline void RecomputeDerivedMatrices()
 	{
@@ -853,6 +891,8 @@ enum ETranslucencyVolumeCascade
 	VIEW_UNIFORM_BUFFER_MEMBER_PER_VIEW(FVector4f, GlobalClippingPlane) \
 	VIEW_UNIFORM_BUFFER_MEMBER_PER_VIEW(FVector2f, FieldOfViewWideAngles) \
 	VIEW_UNIFORM_BUFFER_MEMBER_PER_VIEW(FVector2f, PrevFieldOfViewWideAngles) \
+	VIEW_UNIFORM_BUFFER_MEMBER_PER_VIEW(FVector2f, FirstPersonFieldOfViewWideAngles) \
+	VIEW_UNIFORM_BUFFER_MEMBER_PER_VIEW(FVector2f, PrevFirstPersonFieldOfViewWideAngles) \
 	VIEW_UNIFORM_BUFFER_MEMBER_PER_VIEW_EX(FVector4f, ViewRectMin, EShaderPrecisionModifier::Half) \
 	VIEW_UNIFORM_BUFFER_MEMBER(FVector4f, ViewSizeAndInvSize) \
 	VIEW_UNIFORM_BUFFER_MEMBER(FUintVector4, ViewRectMinAndSize) \
@@ -1025,10 +1065,14 @@ enum ETranslucencyVolumeCascade
 	VIEW_UNIFORM_BUFFER_MEMBER(float, SubSurfaceColorAsTransmittanceAtDistanceInMeters) \
 	VIEW_UNIFORM_BUFFER_MEMBER_PER_VIEW(FVector4f, TanAndInvTanHalfFOV) \
 	VIEW_UNIFORM_BUFFER_MEMBER_PER_VIEW(FVector4f, PrevTanAndInvTanHalfFOV) \
+	VIEW_UNIFORM_BUFFER_MEMBER_PER_VIEW(FVector4f, FirstPersonTanAndInvTanHalfFOV) \
+	VIEW_UNIFORM_BUFFER_MEMBER_PER_VIEW(FVector4f, PrevFirstPersonTanAndInvTanHalfFOV) \
 	VIEW_UNIFORM_BUFFER_MEMBER_PER_VIEW(FVector2f, WorldDepthToPixelWorldRadius) \
 	VIEW_UNIFORM_BUFFER_MEMBER_PER_VIEW(FVector4f, ScreenRayLengthMultiplier) \
 	VIEW_UNIFORM_BUFFER_MEMBER_PER_VIEW(FVector4f, GlintLUTParameters0) \
 	VIEW_UNIFORM_BUFFER_MEMBER_PER_VIEW(FVector4f, GlintLUTParameters1) \
+	VIEW_UNIFORM_BUFFER_MEMBER_PER_VIEW(float, FirstPersonScale) \
+	VIEW_UNIFORM_BUFFER_MEMBER_PER_VIEW(float, PrevFirstPersonScale) \
 	VIEW_UNIFORM_BUFFER_MEMBER(float, MaterialMaxEmissiveValue) \
 	VIEW_UNIFORM_BUFFER_MEMBER(int32, PostVolumeUserFlags) \
 	VIEW_UNIFORM_BUFFER_MEMBER(FIntVector4, EnvironmentComponentsFlags) \
