@@ -67,23 +67,32 @@ void SPinComboBox::Construct( const FArguments& InArgs )
 		]
 		.MenuContent()
 		[
-			SNew(SVerticalBox)
-			+SVerticalBox::Slot()
-			.MaxHeight(450.0f)
+			SNew(SBorder)
+			.BorderImage(FAppStyle::Get().GetBrush("Brushes.Recessed"))
+			.Padding(0) // No padding here so that the inner box controls matching width with padding
 			[
-				SNew(SBorder)
-				.BorderImage(FAppStyle::GetBrush("Menu.Background"))
-				.Padding( 0 )
+				SNew(SBox)
+				.MaxDesiredHeight(450.0f)
+				.MinDesiredWidth(this, &SPinComboBox::GetMenuDesiredWidth)
+				.Padding(3.0f, 6.0f)
 				[
 					SAssignNew( ComboList, SComboList )
 					.ListItemsSource( &ComboItemList )
-//					.ItemHeight( 22 )
 					.OnGenerateRow( this, &SPinComboBox::OnGenerateComboWidget )
 					.OnSelectionChanged( this, &SPinComboBox::OnSelectionChangedInternal )
 				]
 			]
 		]
 	];
+}
+
+FOptionalSize SPinComboBox::GetMenuDesiredWidth() const
+{
+	if (ComboButton)
+	{
+		return ComboButton->GetDesiredSize().X;
+	}
+	return FOptionalSize(150.0f);
 }
 
 void SPinComboBox::RemoveItemByIndex(int32 InIndexToRemove)
@@ -121,6 +130,7 @@ TSharedRef<ITableRow> SPinComboBox::OnGenerateComboWidget( TSharedPtr<int32> InC
 		[
 			SNew(SBox)
 			.MinDesiredWidth(150.0f)
+			.Padding(8.0f, 3.0f)
 			[
 				SNew(STextBlock)
 				.Text( this, &SPinComboBox::GetRowString, RowIndex )

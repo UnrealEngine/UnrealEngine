@@ -55,7 +55,10 @@ private:
 
 	// Function to create each row of the combo widget
 	TSharedRef<ITableRow> OnGenerateComboWidget( TSharedPtr<int32> InComboIndex, const TSharedRef<STableViewBase>& OwnerTable );
-
+	
+	/** Returns the target width of the enum selection menu. */
+	FOptionalSize GetMenuDesiredWidth() const;
+	
 	FText GetRowString(int32 RowIndex) const
 	{
 		return OnGetDisplayName.Execute(RowIndex);
