@@ -124,7 +124,11 @@ void FNetPropertyConditionManager::PostGarbageCollect()
 
 	for (auto It = PropertyTrackerMap.CreateIterator(); It; ++It)
 	{
-		if (!It.Key().ResolveObjectPtr())
+		if (
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+			!FObjectPtr(It.Key().GetRemoteId()).IsResolved() ||
+#endif
+			!It.Key().ResolveObjectPtr())
 		{
 			if (It.Key() == LastFoundTrackerKey)
 			{
