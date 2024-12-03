@@ -3495,6 +3495,10 @@ void UMaterialInstance::PostLoad()
 		UMaterialInterface::PrecachePSOs(&FLocalVertexFactory::StaticType, PSOPrecacheParams);
 	}
 	//DumpDebugInfo(*GLog);
+
+#if !WITH_EDITOR
+	CacheTexturesSamplingInfo();
+#endif
 }
 
 #if WITH_EDITOR
@@ -5062,6 +5066,18 @@ void UMaterialInstance::PreSave(FObjectPreSaveContext ObjectSaveContext)
 	}
 #endif
 }
+
+#if !WITH_EDITOR
+FTextureSamplingInfo UMaterialInstance::CalculateTexturesSamplingInfo(UTexture* Texture)
+{
+	FTextureSamplingInfo SamplingInfo = Super::CalculateTexturesSamplingInfo(Texture);
+	if (!SamplingInfo.bIsValid && Parent)
+	{
+		return Parent->CalculateTexturesSamplingInfo(Texture);
+	}
+	return SamplingInfo;
+}
+#endif
 
 float UMaterialInstance::GetTextureDensity(FName TextureName, const struct FMeshUVChannelInfo& UVChannelData) const
 {

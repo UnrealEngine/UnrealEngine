@@ -10,6 +10,7 @@ TextureStreamingBuild.cpp : Contains definitions to build texture streaming data
 #include "Engine/Level.h"
 #include "Engine/World.h"
 #include "Components/PrimitiveComponent.h"
+#include "Materials/Material.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/FeedbackContext.h"
 #include "Streaming/TextureStreamingHelpers.h"
@@ -645,68 +646,25 @@ void FStreamingTextureLevelContext::ProcessMaterial(const FBoxSphereBounds& Comp
 {
 	ensure(MaterialData.IsValid());
 
-	TArray<UTexture*> Textures;
-
-#if !WITH_EDITOR
-	// Use pre-built texture streaming data is possible
-	if (CanUseTextureStreamingBuiltData() && (ComponentBuildData || bIsComponentBuildDataValid))
-	{
-		// bIsComponentBuildDataValid can be true, but no streamable textures were found when building texture streaming data
-		if (ComponentBuildData)
-		{
-			for (const FStreamingTextureBuildInfo& BuildInfo : *ComponentBuildData)
-			{
-				if (ensure(LevelStreamingTextures.IsValidIndex(BuildInfo.TextureLevelIndex)))
-				{
-					if (UTexture* Texture = LevelStreamingTextures[BuildInfo.TextureLevelIndex])
-					{
-						check(Texture->LevelIndex != INDEX_NONE);
-						Textures.Add(Texture);
-					}
-				}
-			}
-		}
-	}
-	else
-#endif
-	{
-		MaterialData.Material->GetUsedTextures(Textures, QualityLevel, false, FeatureLevel, false);
-	}
-
-	for (UTexture* Texture : Textures)
+	auto ProcessTexture = [this, &ComponentBounds, &MaterialData, ComponentScaling, &OutStreamingTextures](UTexture* Texture, const FTextureSamplingInfo* TextureSamplingInfo = nullptr)
 	{
 #if WITH_EDITOR
-		bool bIsTextureStreamable = GetTextureIsStreamable(*Texture);
+		if (GetTextureIsStreamable(*Texture))
 #else
-		bool bIsTextureStreamable = Texture->IsStreamable();
+		if (Texture->IsStreamable())
 #endif
-
-		if (!bIsTextureStreamable)
 		{
-			continue;
-		}
-
-		int32* BuildDataIndex = GetBuildDataIndexRef(Texture);
-		if (BuildDataIndex)
-		{
-			if (*BuildDataIndex != INDEX_NONE)
+			float TextureDensity = 0.f;
+#if !WITH_EDITOR
+			if (TextureSamplingInfo)
 			{
-				FStreamingRenderAssetPrimitiveInfo& Info = OutStreamingTextures.AddDefaulted_GetRef();
-				const FStreamingTextureBuildInfo& BuildInfo = (*ComponentBuildData)[*BuildDataIndex];
-
-				Info.RenderAsset = Texture;
-				Info.TexelFactor = BuildInfo.TexelFactor * ComponentScaling;
-				Info.PackedRelativeBox = bUseRelativeBoxes ? BuildInfo.PackedRelativeBox : PackedRelativeBox_Identity;
-				UnpackRelativeBox(ComponentBounds, Info.PackedRelativeBox, Info.Bounds);
-
-				// Indicate that this texture build data has already been processed.
-				// The build data use the merged results of all material so it only needs to be processed once.
-				*BuildDataIndex = INDEX_NONE;
+				TextureDensity = MaterialData.Material->GetTextureDensityWithCache(*TextureSamplingInfo, *MaterialData.UVChannelData);
 			}
-		}
-		else // Otherwise create an entry using the available data.
-		{
-			float TextureDensity = MaterialData.Material->GetTextureDensity(Texture->GetFName(), *MaterialData.UVChannelData);
+			else
+#endif
+			{
+				TextureDensity = MaterialData.Material->GetTextureDensity(Texture->GetFName(), *MaterialData.UVChannelData);
+			}
 
 			if (!TextureDensity)
 			{
@@ -717,14 +675,86 @@ void FStreamingTextureLevelContext::ProcessMaterial(const FBoxSphereBounds& Comp
 			if (TextureDensity)
 			{
 				FStreamingRenderAssetPrimitiveInfo& Info = OutStreamingTextures.AddDefaulted_GetRef();
-
 				Info.RenderAsset = Texture;
 				Info.TexelFactor = TextureDensity * ComponentScaling;
 				Info.PackedRelativeBox = bUseRelativeBoxes ? MaterialData.PackedRelativeBox : PackedRelativeBox_Identity;
 				UnpackRelativeBox(ComponentBounds, Info.PackedRelativeBox, Info.Bounds);
 			}
 		}
+	};
+
+#if !WITH_EDITOR
+	// Use pre-built texture streaming data is possible
+	if (CanUseTextureStreamingBuiltData() && (ComponentBuildData || bIsComponentBuildDataValid))
+	{
+		TArray<UTexture*, TInlineAllocator<64>> StreamableTextures;
+		// bIsComponentBuildDataValid can be true, but no streamable textures were found when building texture streaming data
+		if (ComponentBuildData)
+		{
+			for (const FStreamingTextureBuildInfo& BuildInfo : *ComponentBuildData)
+			{
+				if (ensure(LevelStreamingTextures.IsValidIndex(BuildInfo.TextureLevelIndex)))
+				{
+					if (UTexture* Texture = LevelStreamingTextures[BuildInfo.TextureLevelIndex])
+					{
+						check(Texture->LevelIndex != INDEX_NONE);
+						if (Texture->IsStreamable())
+						{
+							StreamableTextures.Add(Texture);
+						}
+					}
+				}
+			}
+		}
+
+		for (UTexture* Texture : StreamableTextures)
+		{
+			if (int32* BuildDataIndex = GetBuildDataIndexRef(Texture))
+			{
+				if (*BuildDataIndex != INDEX_NONE)
+				{
+					FStreamingRenderAssetPrimitiveInfo& Info = OutStreamingTextures.AddDefaulted_GetRef();
+					const FStreamingTextureBuildInfo& BuildInfo = (*ComponentBuildData)[*BuildDataIndex];
+
+					Info.RenderAsset = Texture;
+					Info.TexelFactor = BuildInfo.TexelFactor * ComponentScaling;
+					Info.PackedRelativeBox = bUseRelativeBoxes ? BuildInfo.PackedRelativeBox : PackedRelativeBox_Identity;
+					UnpackRelativeBox(ComponentBounds, Info.PackedRelativeBox, Info.Bounds);
+
+					// Indicate that this texture build data has already been processed.
+					// The build data use the merged results of all material so it only needs to be processed once.
+					*BuildDataIndex = INDEX_NONE;
+				}
+			}
+			else
+			{
+				// Otherwise create an entry using the available data.
+				ProcessTexture(Texture);
+			}
+		}
 	}
+	else
+	{
+		if (const FMaterialCachedTexturesSamplingInfo* CachedTexturesSamplingInfo = MaterialData.Material->GetCachedTexturesSamplingInfo())
+		{
+			for (const FTextureSamplingInfo& SamplingInfo : CachedTexturesSamplingInfo->TextureSamplingInfos)
+			{
+				ProcessTexture(SamplingInfo.Texture, &SamplingInfo);
+			}
+		}
+		else
+#endif
+		{
+			TArray<UTexture*> Textures;
+			MaterialData.Material->GetUsedTextures(Textures, QualityLevel, false, FeatureLevel, false);
+			for (UTexture* Texture : Textures)
+			{
+				ProcessTexture(Texture);
+			}
+		}
+#if !WITH_EDITOR
+	}
+#endif
 }
 
 void CheckTextureStreamingBuildValidity(UWorld* InWorld)

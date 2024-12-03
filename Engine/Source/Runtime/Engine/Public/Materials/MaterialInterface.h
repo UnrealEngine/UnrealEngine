@@ -8,9 +8,11 @@
 #include "Delegates/Delegate.h"
 #include "MaterialTypes.h"
 #include "Containers/ArrayView.h"
+#include "Containers/StaticArray.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/Object.h"
 #include "Misc/Guid.h"
+#include "Misc/Optional.h"
 #include "Templates/UniquePtr.h"
 #include "Templates/SharedPointer.h"
 #include "Engine/EngineTypes.h"
@@ -25,6 +27,7 @@
 #include "Materials/MaterialRelevance.h"
 #include "MaterialRecursionGuard.h"
 #include "MaterialShaderPrecompileMode.h"
+#include "MeshUVChannelInfo.h"
 #include "RHIFeatureLevel.h"
 #include "PSOPrecache.h"
 #include "StaticParameterSet.h"
@@ -227,6 +230,34 @@ struct FMaterialAnalysisResult
 	bool bRequiresVertexData = false;
 };
 
+USTRUCT()
+struct FTextureSamplingInfo
+{
+	GENERATED_BODY()
+
+	FTextureSamplingInfo(UTexture* InTexture = nullptr)
+		: bIsValid(false)
+		, Texture(InTexture)
+		, ChannelMinSamplingScale(InPlace, UE_MAX_FLT)
+	{}
+
+	bool bIsValid;
+	
+	UPROPERTY()
+	TObjectPtr<UTexture> Texture;
+
+	TStaticArray<float, MAX_TEXCOORDS> ChannelMinSamplingScale;
+};
+
+USTRUCT()
+struct FMaterialCachedTexturesSamplingInfo
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TArray<FTextureSamplingInfo> TextureSamplingInfos;
+};
+
 UCLASS(Optional)
 class UMaterialInterfaceEditorOnlyData : public UObject
 {
@@ -270,6 +301,14 @@ public:
 #endif // WITH_EDITORONLY_DATA
 
 public:
+#if !WITH_EDITOR
+	const FMaterialCachedTexturesSamplingInfo* GetCachedTexturesSamplingInfo() const
+	{
+		return CachedTexturesSamplingInfo.GetPtrOrNull();
+	}
+	virtual FTextureSamplingInfo CalculateTexturesSamplingInfo(UTexture* Texture);
+#endif
+
 	/** SubsurfaceProfile, for Screen Space Subsurface Scattering.. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Material, meta = (DisplayName = "Subsurface Profile"))
 	TObjectPtr<class USubsurfaceProfile> SubsurfaceProfile;
@@ -301,7 +340,6 @@ protected:
 	UPROPERTY(EditAnywhere, Category=Lightmass)
 	struct FLightmassMaterialInterfaceSettings LightmassSettings;
 
-protected:
 #if WITH_EDITORONLY_DATA
 	/** Because of redirector, the texture names need to be resorted at each load in case they changed. */
 	UPROPERTY(transient)
@@ -317,6 +355,15 @@ protected:
 	/** Array of user data stored with the asset */
 	UPROPERTY(EditAnywhere, AdvancedDisplay, Instanced, Category = Material)
 	TArray<TObjectPtr<UAssetUserData>> AssetUserData;
+
+#if !WITH_EDITOR
+	void CacheTexturesSamplingInfo();
+	virtual bool CanCacheTexturesSamplingInfo() const;
+#endif
+
+	/** Pre-cached texture sampling information used for texture streaming (calculated on load) **/
+	UPROPERTY(Transient)
+	TOptional<FMaterialCachedTexturesSamplingInfo> CachedTexturesSamplingInfo;
 
 private:
 	/** Feature levels to force to compile. */
@@ -1174,6 +1221,10 @@ public:
 	* @return						The density, or zero if no data is available for this texture.
 	*/
 	ENGINE_API virtual float GetTextureDensity(FName TextureName, const struct FMeshUVChannelInfo& UVChannelData) const;
+
+#if !WITH_EDITOR
+	ENGINE_API float GetTextureDensityWithCache(const FTextureSamplingInfo& TextureSamplingInfo, const FMeshUVChannelInfo& UVChannelData) const;
+#endif
 
 	ENGINE_API virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
 

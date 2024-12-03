@@ -45,6 +45,7 @@
 #include "UObject/Package.h"
 #include "ShaderCompiler.h"
 #include "Materials/MaterialInsights.h"
+#include "UnrealEngine.h"
 
 #if WITH_EDITOR
 #include "ObjectCacheEventSink.h"
@@ -1847,6 +1848,25 @@ void UMaterialInterface::SetTextureStreamingData(const TArray<FMaterialTextureIn
 	SortTextureStreamingData(true, false);
 }
 
+#if !WITH_EDITOR
+float UMaterialInterface::GetTextureDensityWithCache(const FTextureSamplingInfo& TextureSamplingInfo, const FMeshUVChannelInfo& UVChannelData) const
+{
+	if (TextureSamplingInfo.bIsValid)
+	{
+		check(CachedTexturesSamplingInfo && Algo::FindByPredicate(CachedTexturesSamplingInfo->TextureSamplingInfos, [&TextureSamplingInfo](const FTextureSamplingInfo& Info) { return &Info == &TextureSamplingInfo; }));
+		float TextureDensity = 0;
+		for (int32 Index = 0; Index < MAX_TEXCOORDS; ++Index)
+		{
+			const float SamplingScale = TextureSamplingInfo.ChannelMinSamplingScale[Index];
+			TextureDensity = FMath::Max<float>(UVChannelData.LocalUVDensities[Index] / SamplingScale, TextureDensity);
+		}
+		// Here we behave like GetTextureDensity and make sure to return exactly 0 when nearly zero as the calling code can do a bool conversion with the result
+		return FMath::IsNearlyZero(TextureDensity) ? 0 : TextureDensity;
+	}
+	return 0;
+}
+#endif
+
 float UMaterialInterface::GetTextureDensity(FName TextureName, const FMeshUVChannelInfo& UVChannelData) const
 {
 	ensure(UVChannelData.bInitialized);
@@ -2047,6 +2067,62 @@ bool UMaterialInterface::Rename(const TCHAR* NewName, UObject* NewOuter, ERename
 #endif
 	return bRenamed;
 }
+
+namespace UE::Private
+{
+	bool GEnableTexturesSamplingStreamingCache = false;
+	static FAutoConsoleVariableRef CVarEnableTexturesSamplingStreamingCache(
+		TEXT("r.Streaming.EnableTexturesSamplingStreamingCache"),
+		GEnableTexturesSamplingStreamingCache,
+		TEXT("Enables caching of material texture sampling (only used by texture streaming in a cooked build)."),
+		ECVF_Default);
+}
+
+#if !WITH_EDITOR
+
+bool UMaterialInterface::CanCacheTexturesSamplingInfo() const
+{
+	return UE::Private::GEnableTexturesSamplingStreamingCache;
+}
+
+void UMaterialInterface::CacheTexturesSamplingInfo()
+{
+	if (CanCacheTexturesSamplingInfo())
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(UMaterialInterface::CacheTexturesSamplingInfo);
+
+		TArray<UTexture*> Textures;
+		GetUsedTextures(Textures, GetCachedScalabilityCVars().MaterialQualityLevel, false, GMaxRHIFeatureLevel, false);
+
+		FMaterialCachedTexturesSamplingInfo Cache;
+		for (UTexture* Texture : Textures)
+		{
+			Cache.TextureSamplingInfos.Add(CalculateTexturesSamplingInfo(Texture));
+		}
+
+		check(!CachedTexturesSamplingInfo.IsSet());
+		CachedTexturesSamplingInfo = MoveTemp(Cache);
+	}
+}
+
+FTextureSamplingInfo UMaterialInterface::CalculateTexturesSamplingInfo(UTexture* Texture)
+{
+	FTextureSamplingInfo SamplingInfo(Texture);
+	int32 LowerIndex = INDEX_NONE;
+	int32 UpperIndex = INDEX_NONE;
+	if (FindTextureStreamingDataIndexRange(Texture->GetFName(), LowerIndex, UpperIndex))
+	{
+		for (int32 Index = LowerIndex; Index <= UpperIndex; ++Index)
+		{
+			const FMaterialTextureInfo& Info = TextureStreamingData[Index];
+			SamplingInfo.ChannelMinSamplingScale[Info.UVChannelIndex] = FMath::Min<float>(Info.SamplingScale, SamplingInfo.ChannelMinSamplingScale[Info.UVChannelIndex]);
+			SamplingInfo.bIsValid |= true;
+		}
+	}
+	return SamplingInfo;
+}
+
+#endif
 
 UMaterialInterfaceEditorOnlyData::UMaterialInterfaceEditorOnlyData()
 {

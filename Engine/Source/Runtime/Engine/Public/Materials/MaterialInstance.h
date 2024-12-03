@@ -756,6 +756,9 @@ public:
 
 	ENGINE_API virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
 	ENGINE_API virtual float GetTextureDensity(FName TextureName, const struct FMeshUVChannelInfo& UVChannelData) const override;
+#if !WITH_EDITOR
+	ENGINE_API virtual FTextureSamplingInfo CalculateTexturesSamplingInfo(UTexture* Texture) override;
+#endif
 
 	ENGINE_API bool Equivalent(const UMaterialInstance* CompareTo) const;
 

@@ -99,7 +99,6 @@ void FRenderAssetInstanceState::RemoveBounds(int32 BoundsIndex)
 
 void FRenderAssetInstanceState::AddElement(const UPrimitiveComponent* InComponent, const UStreamableRenderAsset* InAsset, int InBoundsIndex, float InTexelFactor, bool InForceLoad, int32*& ComponentLink)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(FRenderAssetInstanceState::AddElement);
 	check(InComponent && InAsset);
 
 	// Keep Max texel factor up to date.

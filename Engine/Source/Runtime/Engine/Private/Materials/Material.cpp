@@ -4652,6 +4652,9 @@ void UMaterial::PostLoad()
 		UMaterialInterface::PrecachePSOs(&FLocalVertexFactory::StaticType, PSOPrecacheParams);
 	}
 
+#if !WITH_EDITOR
+	CacheTexturesSamplingInfo();
+#endif
 }
 
 #if WITH_EDITORONLY_DATA
