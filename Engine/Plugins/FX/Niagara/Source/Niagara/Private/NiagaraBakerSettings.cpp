@@ -19,6 +19,7 @@ UNiagaraBakerSettings::UNiagaraBakerSettings(const FObjectInitializer& Init)
 	bLockToSimulationFrameRate = false;
 	bPreviewLooping = true;
 	bRenderComponentOnly = true;
+	bPreviewLoopedOutput = true;
 	Outputs.Add(Init.CreateDefaultSubobject<UNiagaraBakerOutputTexture2D>(this, "DefaultOutput"));
 
 	// Fill in default camera settings
@@ -69,7 +70,8 @@ bool UNiagaraBakerSettings::Equals(const UNiagaraBakerSettings& Other) const
 		FramesPerSecond == Other.FramesPerSecond &&
 		FramesPerDimension == Other.FramesPerDimension &&
 		bPreviewLooping == Other.bPreviewLooping &&
-		bRenderComponentOnly == Other.bRenderComponentOnly;
+		bRenderComponentOnly == Other.bRenderComponentOnly && 
+		bPreviewLoopedOutput == Other.bPreviewLoopedOutput;
 }
 
 FVector UNiagaraBakerSettings::GetCameraLocation() const

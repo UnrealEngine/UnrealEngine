@@ -9,7 +9,13 @@ bool UNiagaraBakerOutputSparseVolumeTexture::Equals(const UNiagaraBakerOutput& O
 	const UNiagaraBakerOutputSparseVolumeTexture& Other = *CastChecked<UNiagaraBakerOutputSparseVolumeTexture>(&OtherBase);
 	return
 		Super::Equals(Other) &&
-		SourceBinding.SourceName == Other.SourceBinding.SourceName;
+		SourceBinding.SourceName == Other.SourceBinding.SourceName && 
+		VolumeWorldSpaceSizeBinding == Other.VolumeWorldSpaceSizeBinding &&
+		SparseVolumeTextureAssetPathFormat == Other.SparseVolumeTextureAssetPathFormat &&
+		bEnableLoopedOutput == Other.bEnableLoopedOutput &&
+		LoopedSparseVolumeTextureAssetPathFormat == Other.LoopedSparseVolumeTextureAssetPathFormat &&
+		StartTime == Other.StartTime &&
+		BlendDuration == Other.BlendDuration;
 }
 
 #if WITH_EDITOR

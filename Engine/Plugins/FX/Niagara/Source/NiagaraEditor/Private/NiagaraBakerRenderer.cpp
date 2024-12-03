@@ -690,7 +690,10 @@ void FNiagaraBakerRenderer::RenderSparseVolumeTexture(UTextureRenderTarget2D* Re
 	{
 		SVTPreviewComponent->OverrideMaterials[0]->GetMaterial()->SetSparseVolumeTextureParameterValueEditorOnly("SparseVolumeTexture", SVT);
 	}
-	SVTPreviewComponent->SetFrame(Indices.FrameIndexA);
+	
+	// do mod if we are previewing the looped result and the timeline doesn't line up with the baked number of frames for the looped
+	// sim.  This will at least loop it, but there could be a frame pop when the timeline resets
+	SVTPreviewComponent->SetFrame(Indices.FrameIndexA % SVT->GetNumFrames());
 	
 	// #todo(dmp): apply world scale and pivot to HV actor
 

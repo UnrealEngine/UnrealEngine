@@ -64,6 +64,9 @@ public:
 	bool ShowRenderComponentOnly() const;
 	void ToggleRenderComponentOnly();
 
+	bool PreviewLoopedOutput() const;
+	void TogglePreviewLoopedOutput();
+
 	void SetCameraSettingsIndex(int CamerSettingsIndex);
 	bool IsCameraSettingIndex(int CamerSettingsIndex) const;
 

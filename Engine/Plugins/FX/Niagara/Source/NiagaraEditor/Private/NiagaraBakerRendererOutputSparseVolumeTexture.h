@@ -25,4 +25,5 @@ public:
 protected:
 
 	TObjectPtr<UAnimatedSparseVolumeTexture> SVTAsset = nullptr;	
+	TObjectPtr<UAnimatedSparseVolumeTexture> LoopedSVTAsset = nullptr;
 };

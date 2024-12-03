@@ -32,6 +32,30 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Settings")
 	FString SparseVolumeTextureAssetPathFormat = TEXT("{AssetFolder}/{AssetName}_BakedSVT_{OutputName}");
 
+	/**
+	Enable outputting a seamlessly blended looped SVT sequence
+	*/
+	UPROPERTY(EditAnywhere, Category = "Looping")
+	bool bEnableLoopedOutput = false;
+	
+	/**
+	Path for the looped SVT
+	*/
+	UPROPERTY(EditAnywhere, Category = "Looping", meta = (EditCondition = "bEnableLoopedOutput", EditConditionHides))
+	FString LoopedSparseVolumeTextureAssetPathFormat = TEXT("{AssetFolder}/{AssetName}_Looped_BakedSVT_{OutputName}");
+
+	/**
+	Time in seconds to start the looped output from
+	*/
+	UPROPERTY(EditAnywhere, Category = "Looping", meta = (EditCondition = "bEnableLoopedOutput", EditConditionHides))
+	float StartTime = 4.0f;
+
+	/**
+	Number of seconds to blend the output for
+	*/
+	UPROPERTY(EditAnywhere, Category = "Looping", meta = (EditCondition = "bEnableLoopedOutput", EditConditionHides))
+	float BlendDuration = 2.0f;
+
 	NIAGARA_API virtual bool Equals(const UNiagaraBakerOutput& Other) const override;
 
 #if WITH_EDITOR
