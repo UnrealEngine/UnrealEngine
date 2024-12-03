@@ -15,6 +15,18 @@ void UCEClonerCircleLayout::SetCount(int32 InCount)
 	MarkLayoutDirty();
 }
 
+void UCEClonerCircleLayout::SetRingCount(int32 InCount)
+{
+	InCount = FMath::Max(1, InCount);
+	if (RingCount == InCount)
+	{
+		return;
+	}
+
+	RingCount = InCount;
+	MarkLayoutDirty();
+}
+
 void UCEClonerCircleLayout::SetRadius(float InRadius)
 {
 	if (Radius == InRadius)
@@ -96,6 +108,7 @@ void UCEClonerCircleLayout::SetScale(const FVector& InScale)
 const TCEPropertyChangeDispatcher<UCEClonerCircleLayout> UCEClonerCircleLayout::PropertyChangeDispatcher =
 {
 	{ GET_MEMBER_NAME_CHECKED(UCEClonerCircleLayout, Count), &UCEClonerCircleLayout::OnLayoutPropertyChanged },
+	{ GET_MEMBER_NAME_CHECKED(UCEClonerCircleLayout, RingCount), &UCEClonerCircleLayout::OnLayoutPropertyChanged },
 	{ GET_MEMBER_NAME_CHECKED(UCEClonerCircleLayout, Radius), &UCEClonerCircleLayout::OnLayoutPropertyChanged },
 	{ GET_MEMBER_NAME_CHECKED(UCEClonerCircleLayout, AngleStart), &UCEClonerCircleLayout::OnLayoutPropertyChanged },
 	{ GET_MEMBER_NAME_CHECKED(UCEClonerCircleLayout, AngleRatio), &UCEClonerCircleLayout::OnLayoutPropertyChanged },
@@ -118,6 +131,8 @@ void UCEClonerCircleLayout::OnLayoutParametersChanged(UCEClonerComponent* InComp
 	Super::OnLayoutParametersChanged(InComponent);
 
 	InComponent->SetIntParameter(TEXT("CircleCount"), Count);
+
+	InComponent->SetIntParameter(TEXT("CircleRingCount"), RingCount);
 
 	InComponent->SetFloatParameter(TEXT("CircleRadius"), Radius);
 

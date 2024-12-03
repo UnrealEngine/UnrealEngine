@@ -28,6 +28,8 @@ enum class ECEClonerLayoutAssetVersion : uint8
 	ProceduralEffector,
 	/** Texture constraint improved */
 	TextureConstraint,
+	/** circle ring added */
+	ConcentricCircle,
 	LatestVersionPlusOne,
 	LatestVersion = LatestVersionPlusOne - 1
 };

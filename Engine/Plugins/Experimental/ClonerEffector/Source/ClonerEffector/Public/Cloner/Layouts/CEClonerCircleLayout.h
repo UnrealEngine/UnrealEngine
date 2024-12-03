@@ -32,6 +32,15 @@ public:
 	}
 
 	UFUNCTION(BlueprintCallable, Category="Cloner|Layout|Circle")
+	CLONEREFFECTOR_API void SetRingCount(int32 InCount);
+
+	UFUNCTION(BlueprintPure, Category="Cloner|Layout|Circle")
+	int32 GetRingCount() const
+	{
+		return RingCount;
+	}
+
+	UFUNCTION(BlueprintCallable, Category="Cloner|Layout|Circle")
 	CLONEREFFECTOR_API void SetRadius(float InRadius);
 
 	UFUNCTION(BlueprintPure, Category="Cloner|Layout|Circle")
@@ -107,6 +116,9 @@ protected:
 
 	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Layout")
 	int32 Count = 3 * 3;
+
+	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Layout", meta=(ClampMin="1"))
+	int32 RingCount = 1;
 
 	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Layout")
 	float Radius = 200.f;
