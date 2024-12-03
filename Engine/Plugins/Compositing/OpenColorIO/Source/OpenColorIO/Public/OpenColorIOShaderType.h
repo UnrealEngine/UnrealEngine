@@ -46,18 +46,31 @@ struct FOpenColorIOShaderPermutationParameters : public FGlobalShaderPermutation
 class FOpenColorIOShaderType : public FShaderType
 {
 public:
+	struct FParameters : public FShaderType::FParameters
+	{
+		const FShaderParametersMetadata& ShaderParamMetadata;
+
+		FParameters(
+			const FShaderParametersMetadata& InShaderParamMetadata
+		)
+			: ShaderParamMetadata(InShaderParamMetadata)
+		{
+		}
+	};
+
 	struct CompiledShaderInitializerType : FShaderCompiledShaderInitializerType
 	{
 		const FString DebugDescription;
 
 		CompiledShaderInitializerType(
 			const FShaderType* InType,
+			const FParameters* InParameters,
 			int32 InPermutationId,
 			const FShaderCompilerOutput& CompilerOutput,
 			const FSHAHash& InOCIOShaderMapHash,
 			const FString& InDebugDescription
 			)
-		: FShaderCompiledShaderInitializerType(InType,nullptr,InPermutationId,CompilerOutput, InOCIOShaderMapHash,nullptr,nullptr)
+		: FShaderCompiledShaderInitializerType(InType, InParameters, InPermutationId, CompilerOutput, InOCIOShaderMapHash, nullptr, nullptr)
 		, DebugDescription(InDebugDescription)
 		{}
 	};

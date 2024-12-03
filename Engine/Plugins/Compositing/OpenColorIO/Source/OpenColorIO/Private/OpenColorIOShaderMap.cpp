@@ -163,7 +163,7 @@ void FOpenColorIOShaderType::BeginCompileShader(
 	{
 		return;
 	}
-
+	NewJob->ShaderParameters = MakeShared<const FParameters, ESPMode::ThreadSafe>(*InColorTransform->GetShaderParamMetadata());
 	NewJob->Input.SharedEnvironment = InCompilationEnvironment;
 	NewJob->Input.Target = InTarget;
 	NewJob->Input.ShaderFormat = LegacyShaderPlatformToShaderFormat(InPlatform);
@@ -204,8 +204,16 @@ FShader* FOpenColorIOShaderType::FinishCompileShader(
 {
 	check(InCurrentJob.bSucceeded);
 
-	const int32 PermutationId = 0;
-	FShader* Shader = ConstructCompiled(FOpenColorIOShaderType::CompiledShaderInitializerType(this, PermutationId, InCurrentJob.Output, InShaderMapHash, InDebugDescription));
+	FShader* Shader = ConstructCompiled(
+		FOpenColorIOShaderType::CompiledShaderInitializerType(
+			this,
+			static_cast<const FParameters*>(InCurrentJob.ShaderParameters.Get()),
+			InCurrentJob.Key.PermutationId,
+			InCurrentJob.Output,
+			InShaderMapHash,
+			InDebugDescription
+		)
+	);
 	InCurrentJob.Output.ParameterMap.VerifyBindingsAreComplete(GetName(), InCurrentJob.Output.Target, nullptr);
 
 	return Shader;

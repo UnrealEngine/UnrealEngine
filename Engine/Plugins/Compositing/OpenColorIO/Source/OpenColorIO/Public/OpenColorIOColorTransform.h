@@ -31,7 +31,10 @@ class OPENCOLORIO_API UOpenColorIOColorTransform : public UObject
 public:
 
 	UOpenColorIOColorTransform(const FObjectInitializer& ObjectInitializer);
+	
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	virtual ~UOpenColorIOColorTransform() {};
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 public:
 
@@ -44,6 +47,9 @@ public:
 	/**
 	 * Returns the desired resources required to apply this transform during rendering.
 	 */
+	bool GetRenderResources(ERHIFeatureLevel::Type InFeatureLevel, FOpenColorIOTransformResource*& OutShaderResource, TArray<TWeakObjectPtr<UTexture>>& OutTextureResources) const;
+
+	UE_DEPRECATED(5.6, "This method is deprecated, please use the one with an array of textures instead.")
 	bool GetRenderResources(ERHIFeatureLevel::Type InFeatureLevel, FOpenColorIOTransformResource*& OutShaderResource, TSortedMap<int32, TWeakObjectPtr<UTexture>>& OutTextureResources) const;
 
 	/**
@@ -145,7 +151,11 @@ private:
 	void ProcessTransformForGPU();
 #endif
 
+	/* Release all shader maps. */
 	void FlushResourceShaderMaps();
+
+	/* Create the shader parameter metadata, using our built-in struct and any LUT-associated texture and sampler resources. */
+	TUniquePtr<FShaderParametersMetadata> BuildShaderParamMetadata();
 
 public:
 
@@ -205,9 +215,15 @@ public:
 	EOpenColorIOViewTransformDirection DisplayViewDirection = EOpenColorIOViewTransformDirection::Forward;
 private:
 
-	/** If the color space requires textures, this will contains the data to do the transform */
+#if WITH_EDITORONLY_DATA
+	UE_DEPRECATED(5.6, "Map of textures has been deprecated in favor of an array.")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Map of textures has been deprecated in favor of an array."))
+	TMap<int32, TObjectPtr<UTexture>> Textures_DEPRECATED;
+#endif
+
+	/** If the color space transform requires LUTs, this will contains the texture data to do the transform */
 	UPROPERTY()
-	TMap<int32, TObjectPtr<UTexture>> Textures;
+	TArray<TObjectPtr<UTexture>> LookupTextures;
 
 #if WITH_EDITORONLY_DATA
 	/** Generated transform shader hash. */

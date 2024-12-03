@@ -335,6 +335,9 @@ public:
 	bool CacheShaders(EShaderPlatform InPlatform, const ITargetPlatform* TargetPlatform, bool bApplyCompletedShaderMapForRendering, bool bSynchronous);
 	bool CacheShaders(const FOpenColorIOShaderMapId& InShaderMapId, EShaderPlatform InPlatform, bool bApplyCompletedShaderMapForRendering, bool bSynchronous);
 
+	/** Returns the shader parameter metadata for the generated shader (built-in FOpenColorIOPixelShaderParameters, followed by dynamic textures & samplers). */
+	const FShaderParametersMetadata* GetShaderParamMetadata() const;
+
 	/**
 	 * Should the shader for this color transform with the given platform, shader type and vertex
 	 * factory type combination be compiled
@@ -458,7 +461,8 @@ public:
 		const FString& InShadercode,
 		const FString& InRawConfigHash,
 		const FString& InFriendlyName,
-		const FName& InAssetPath
+		const FName& InAssetPath,
+		TUniquePtr<FShaderParametersMetadata> InShaderParameterMetadata
 	);
 
 	void SetCompileErrors(TArray<FString> &InErrors)
@@ -518,6 +522,11 @@ private:
 	 * During an async compile, this will be NULL and will not contain the actual shader map until compilation is complete.
 	 */
 	TRefCountPtr<FOpenColorIOShaderMap> GameThreadShaderMap;
+
+	/**
+	 * The shader parameter metadata for the generated shader (built-in FOpenColorIOPixelShaderParameters, followed by dynamic textures & samplers).
+	 */
+	TUniquePtr<FShaderParametersMetadata> ShaderParametersMetadata;
 
 	/** 
 	 * Shader map for this FOpenColorIOTransformResource which is accessible by the rendering thread. 

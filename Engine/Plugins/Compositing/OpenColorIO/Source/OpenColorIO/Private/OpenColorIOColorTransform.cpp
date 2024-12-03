@@ -12,6 +12,7 @@
 #include "UObject/UE5MainStreamObjectVersion.h"
 #include "UObject/UObjectIterator.h"
 #include "DataDrivenShaderPlatformInfo.h"
+#include "ShaderParameterMetadataBuilder.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(OpenColorIOColorTransform)
 
@@ -84,9 +85,8 @@ void UOpenColorIOColorTransform::SerializeOpenColorIOShaderMaps(const TMap<const
 
 		for (int32 ResourceIndex = 0; ResourceIndex < NumLoadedResources; ResourceIndex++)
 		{
-			FOpenColorIOTransformResource LoadedResource;
+			FOpenColorIOTransformResource& LoadedResource = OutLoadedResources.AddDefaulted_GetRef();
 			LoadedResource.SerializeShaderMap(Ar);
-			OutLoadedResources.Add(LoadedResource);
 		}
 	}
 }
@@ -217,7 +217,7 @@ void UOpenColorIOColorTransform::CacheResourceShadersForCooking(EShaderPlatform 
 	FOpenColorIOTransformResource* NewResource = new FOpenColorIOTransformResource();
 
 	FName AssetPath = GetOutermost()->GetFName();
-	NewResource->SetupResource((ERHIFeatureLevel::Type)TargetFeatureLevel, InShaderHash, InShaderCode, InRawConfigHash, GetTransformFriendlyName(), AssetPath);
+	NewResource->SetupResource((ERHIFeatureLevel::Type)TargetFeatureLevel, InShaderHash, InShaderCode, InRawConfigHash, GetTransformFriendlyName(), AssetPath, BuildShaderParamMetadata());
 
 	const bool bApplyCompletedShaderMap = false;
 	const bool bIsCooking = true;
@@ -237,7 +237,7 @@ void UOpenColorIOColorTransform::ProcessTransformForGPU()
 		// The resources that were returned earlier using GetRenderResources() and GetRenderPassResources() will also be deleted.
 		// Other plugins store OCIO resources in the FOpenColorIORenderPassResources structure, which uses pointers to FTextureResources
 		// that are used without reference counting. Once deleted in the game thread, they become invalid in the rendering thread.
-		Textures.Reset();
+		LookupTextures.Reset();
 
 		const UOpenColorIOSettings* Settings = GetDefault<UOpenColorIOSettings>();
 		const FOpenColorIOWrapperGPUProcessor GPUProcessor = FOpenColorIOWrapperGPUProcessor(TransformProcessor, Settings->bUseLegacyProcessor);
@@ -252,12 +252,9 @@ void UOpenColorIOColorTransform::ProcessTransformForGPU()
 			const float* TextureValues = 0x0;
 
 			bool bSuccess = GPUProcessor.Get3DTexture(Index, TextureName, EdgeLength, Filter, TextureValues);
-			check(bSuccess);
+			checkf(bSuccess, TEXT("Failed to read OCIO 3D LUT data."));
 
-			TObjectPtr<UTexture> Result = CreateTexture3DLUT(GpuProcessorHash, TextureName, EdgeLength, Filter, TextureValues);
-
-			const int32 SlotIndex = TextureName.GetNumber() - 1; // Rely on FName's index number extraction for convenience
-			Textures.Add(SlotIndex, MoveTemp(Result));
+			LookupTextures.Add(CreateTexture3DLUT(GpuProcessorHash, TextureName, EdgeLength, Filter, TextureValues));
 		}
 
 		// Process 1D luts
@@ -273,13 +270,8 @@ void UOpenColorIOColorTransform::ProcessTransformForGPU()
 			bool bSuccess = GPUProcessor.GetTexture(Index, TextureName, TextureWidth, TextureHeight, Filter, bRedChannelOnly, TextureValues);
 			checkf(bSuccess, TEXT("Failed to read OCIO 1D LUT data."));
 
-			TObjectPtr<UTexture> Result = CreateTexture1DLUT(GpuProcessorHash, TextureName, TextureWidth, TextureHeight, Filter, bRedChannelOnly, TextureValues);
-
-			const int32 SlotIndex = TextureName.GetNumber() - 1; // Rely on FName's index number extraction for convenience
-			Textures.Add(SlotIndex, MoveTemp(Result));
+			LookupTextures.Add(CreateTexture1DLUT(GpuProcessorHash, TextureName, TextureWidth, TextureHeight, Filter, bRedChannelOnly, TextureValues));
 		}
-
-		ensureAlwaysMsgf(Textures.Num() <= (int32)OpenColorIOShader::MaximumTextureSlots, TEXT("Color transform %s exceeds our current limit of %u texture slots. Use the legacy processor instead."), *GetTransformFriendlyName(), OpenColorIOShader::MaximumTextureSlots);
 		
 		// Generate shader code
 		GPUProcessor.GetShader(GeneratedShaderHash, GeneratedShader);
@@ -440,7 +432,7 @@ void UOpenColorIOColorTransform::CacheResourceShadersForRendering(bool /*bRegene
 				RawConfigHash = ConfigurationOwner->GetConfigWrapper()->GetCacheID();
 				AssetPath = GetOutermost()->GetFName();
 #endif // WITH_EDITOR
-				TransformResource->SetupResource(CacheFeatureLevel, ShaderCodeHash, ShaderCode, RawConfigHash, GetTransformFriendlyName(), AssetPath);
+				TransformResource->SetupResource(CacheFeatureLevel, ShaderCodeHash, ShaderCode, RawConfigHash, GetTransformFriendlyName(), AssetPath, BuildShaderParamMetadata());
 
 				const bool bApplyCompletedShaderMap = true;
 
@@ -471,7 +463,7 @@ void UOpenColorIOColorTransform::CacheShadersForResources(EShaderPlatform InShad
 	}
 }
 
-bool UOpenColorIOColorTransform::GetRenderResources(ERHIFeatureLevel::Type InFeatureLevel, FOpenColorIOTransformResource*& OutShaderResource, TSortedMap<int32, TWeakObjectPtr<UTexture>>& OutTextureResources) const
+bool UOpenColorIOColorTransform::GetRenderResources(ERHIFeatureLevel::Type InFeatureLevel, FOpenColorIOTransformResource*& OutShaderResource, TArray<TWeakObjectPtr<UTexture>>& OutTextureResources) const
 {
 	if (!AreRenderResourcesReady())
 	{
@@ -482,15 +474,32 @@ bool UOpenColorIOColorTransform::GetRenderResources(ERHIFeatureLevel::Type InFea
 	
 	if (OutShaderResource)
 	{
-		OutTextureResources.Reserve(Textures.Num());
+		OutTextureResources.Reserve(LookupTextures.Num());
 
-		for (const TPair<int32, TObjectPtr<UTexture>>& Pair : Textures)
+		for (const TObjectPtr<UTexture>& Texture : LookupTextures)
 		{
-			OutTextureResources.Add(Pair.Key, Pair.Value);
+			OutTextureResources.Add(Texture);
 		}
 	}
 	
 	return OutShaderResource != nullptr;
+}
+
+// Deprecated
+bool UOpenColorIOColorTransform::GetRenderResources(ERHIFeatureLevel::Type InFeatureLevel, FOpenColorIOTransformResource*& OutShaderResource, TSortedMap<int32, TWeakObjectPtr<UTexture>>& OutTextureResources) const
+{
+	TArray<TWeakObjectPtr<UTexture>> OutTextureArray;
+	if (GetRenderResources(InFeatureLevel, OutShaderResource, OutTextureArray))
+	{
+		for (int32 Index = 0; Index < OutTextureArray.Num(); Index++)
+		{
+			OutTextureResources.Emplace(Index, OutTextureArray[Index]);
+		}
+
+		return true;
+	}
+
+	return false;
 }
 
 bool UOpenColorIOColorTransform::AreRenderResourcesReady() const
@@ -519,10 +528,8 @@ bool UOpenColorIOColorTransform::AreRenderResourcesReady() const
 	}
 
 	// Textures are optional, depending on the transform.
-	for (const TPair<int32, TObjectPtr<UTexture>>& TexturePair : Textures)
+	for (const TObjectPtr<UTexture>& Texture : LookupTextures)
 	{
-		const TObjectPtr<UTexture>& Texture = TexturePair.Value;
-
 		if (Texture->GetResource() == nullptr)
 		{
 			return false;
@@ -694,9 +701,51 @@ void UOpenColorIOColorTransform::FlushResourceShaderMaps()
 	}
 }
 
+TUniquePtr<FShaderParametersMetadata> UOpenColorIOColorTransform::BuildShaderParamMetadata()
+{
+	// We simply use static allocations for resource names, similar to ComputeFramework::AddParamForType.
+	static TArray<FString> AllTextureResourceNames;
+	static TArray<FString> AllSamplerResourceNames;
+
+	FShaderParametersMetadataBuilder Builder;
+
+	// First, we add our built-in shader paramaters
+	Builder.AddIncludedStruct<FOpenColorIOPixelShaderParameters>();
+
+	// Second, we add the dynamic texture & sampler parameters if present in the transform.
+	// We always add the texture resource followed by its sampler. The same order is at render-time,
+	// in FOpenColorIORendering::AddPass_RenderThread.
+	for (const TObjectPtr<UTexture>& Texture : LookupTextures)
+	{
+		if (IsValid(Texture))
+		{
+			int32 TexureIndex = AllTextureResourceNames.AddUnique(Texture->GetName());
+			int32 SamplerIndex = AllSamplerResourceNames.AddUnique(Texture->GetName() + TEXT("Sampler"));
+
+			Builder.AddTexture(*AllTextureResourceNames[TexureIndex], Texture.IsA(UVolumeTexture::StaticClass()) ? TEXT("TextureCube") : TEXT("Texture2D"));
+			Builder.AddSampler(*AllSamplerResourceNames[SamplerIndex], TEXT("SamplerState"));
+		}
+	}
+
+	return TUniquePtr<FShaderParametersMetadata>(Builder.Build(FShaderParametersMetadata::EUseCase::ShaderParameterStruct, TEXT("")));
+}
+
 void UOpenColorIOColorTransform::PostLoad()
 {
 	Super::PostLoad();
+
+#if WITH_EDITORONLY_DATA
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (!Textures_DEPRECATED.IsEmpty())
+	{
+		for (const TPair<int32, TObjectPtr<UTexture>>& TexturePair : Textures_DEPRECATED)
+		{
+			LookupTextures.Add(TexturePair.Value);
+		}
+		Textures_DEPRECATED.Empty();
+	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+#endif // WITH_EDITORONLY_DATA
 
 	if (FApp::CanEverRender())
 	{

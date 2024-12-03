@@ -72,12 +72,25 @@ bool UOpenColorIOConfiguration::IsTransformReady(const FOpenColorIOColorConversi
 	return false;
 }
 
-bool UOpenColorIOConfiguration::GetRenderResources(ERHIFeatureLevel::Type InFeatureLevel, const FOpenColorIOColorConversionSettings& InSettings, FOpenColorIOTransformResource*& OutShaderResource, TSortedMap<int32, TWeakObjectPtr<UTexture>>& OutTextureResources)
+bool UOpenColorIOConfiguration::GetRenderResources(ERHIFeatureLevel::Type InFeatureLevel, const FOpenColorIOColorConversionSettings& InSettings, FOpenColorIOTransformResource*& OutShaderResource, TArray<TWeakObjectPtr<UTexture>>& OutTextureResources)
 {
 	TObjectPtr<const UOpenColorIOColorTransform> Transform = FindTransform(InSettings);
 	if (IsValid(Transform))
 	{
 		return Transform->GetRenderResources(InFeatureLevel, OutShaderResource, OutTextureResources);
+	}
+
+	return false;
+}
+
+bool UOpenColorIOConfiguration::GetRenderResources(ERHIFeatureLevel::Type InFeatureLevel, const FOpenColorIOColorConversionSettings& InSettings, FOpenColorIOTransformResource*& OutShaderResource, TSortedMap<int32, TWeakObjectPtr<UTexture>>& OutTextureResources)
+{
+	TObjectPtr<const UOpenColorIOColorTransform> Transform = FindTransform(InSettings);
+	if (IsValid(Transform))
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return Transform->GetRenderResources(InFeatureLevel, OutShaderResource, OutTextureResources);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	return false;

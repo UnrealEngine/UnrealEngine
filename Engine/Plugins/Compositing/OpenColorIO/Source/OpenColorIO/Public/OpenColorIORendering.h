@@ -26,7 +26,7 @@ struct OPENCOLORIO_API FOpenColorIORenderPassResources
 	FOpenColorIOTransformResource* ShaderResource = nullptr;
 	
 	/** Collection of LUT textures needed by the shader. */
-	TSortedMap<int32, TWeakObjectPtr<UTexture>> TextureResources = {};
+	TArray<TWeakObjectPtr<UTexture>> TextureResources = {};
 
 	/** Color transform string description. */
 	FString TransformName = FString();
