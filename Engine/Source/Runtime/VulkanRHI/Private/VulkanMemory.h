@@ -1174,7 +1174,10 @@ namespace VulkanRHI
 		ExternallySignaled = 1 << 2,
 
 		// Create a timeline semaphore (must be supported)
-		Timeline           = 1 << 3
+		Timeline           = 1 << 3,
+
+		// Will not be queued for deferred deletion
+		ImmediateDeletion  = 1 << 4
 	};
 	ENUM_CLASS_FLAGS(EVulkanSemaphoreFlags);
 

@@ -4739,7 +4739,7 @@ namespace VulkanRHI
 
 	FDeferredDeletionQueue2::~FDeferredDeletionQueue2()
 	{
-		check(Entries.Num() == 0);
+		checkf(Entries.Num() == 0, TEXT("There are %d entries remaining in the Deferred Deletion Queue!"), Entries.Num());
 	}
 
 	void FDeferredDeletionQueue2::EnqueueGenericResource(EType Type, uint64 Handle)
@@ -5142,7 +5142,11 @@ namespace VulkanRHI
 	FSemaphore::~FSemaphore()
 	{
 		check(SemaphoreHandle != VK_NULL_HANDLE);
-		if (!IsExternallyOwned())
+		if (EnumHasAnyFlags(Flags, EVulkanSemaphoreFlags::ImmediateDeletion))
+		{
+			VulkanRHI::vkDestroySemaphore(Device.GetInstanceHandle(), SemaphoreHandle, VULKAN_CPU_ALLOCATOR);
+		}
+		else if (!IsExternallyOwned())
 		{
 			Device.GetDeferredDeletionQueue().EnqueueResource(VulkanRHI::FDeferredDeletionQueue2::EType::Semaphore, SemaphoreHandle);
 		}

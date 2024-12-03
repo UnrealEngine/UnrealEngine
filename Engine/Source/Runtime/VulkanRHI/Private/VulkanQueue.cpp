@@ -56,7 +56,8 @@ FVulkanQueue::FVulkanQueue(FVulkanDevice& InDevice, uint32 InFamilyIndex)
 
 	if (bUseTimelineSemaphores)
 	{
-		TimelineSempahore = new VulkanRHI::FSemaphore(InDevice, VulkanRHI::EVulkanSemaphoreFlags::Timeline);
+		// Use ImmediateDeletion for the timeline since it's deleted after the deferrered deletion queue
+		TimelineSempahore = new VulkanRHI::FSemaphore(InDevice, VulkanRHI::EVulkanSemaphoreFlags::Timeline | VulkanRHI::EVulkanSemaphoreFlags::ImmediateDeletion);
 		TimelineSempahore->AddRef();
 	}
 }
