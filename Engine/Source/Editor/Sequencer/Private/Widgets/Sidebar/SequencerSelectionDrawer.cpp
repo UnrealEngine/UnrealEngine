@@ -25,6 +25,7 @@
 #include "Styling/AppStyle.h"
 #include "Templates/SharedPointer.h"
 #include "Widgets/Layout/SBorder.h"
+#include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Sidebar/SMarkedFrameDetails.h"
 #include "Widgets/Sidebar/STrackDetails.h"
 
@@ -157,15 +158,19 @@ TSharedRef<SWidget> FSequencerSelectionDrawer::CreateContentWidget()
 		}
 	}
 
-	return SNew(SBorder)
-		.BorderImage(FAppStyle::GetBrush(TEXT("NoBorder")))
-		.Padding(0.f)
+	return SNew(SScrollBox)
+		+ SScrollBox::Slot()
 		[
-			SAssignNew(ContentBox, SVerticalBox)
-			+ SVerticalBox::Slot()
-			.FillHeight(1.f)
+			SNew(SBorder)
+			.BorderImage(FAppStyle::GetBrush(TEXT("NoBorder")))
+			.Padding(0.f)
 			[
-				CreateNoSelectionHintText()
+				SAssignNew(ContentBox, SVerticalBox)
+				+ SVerticalBox::Slot()
+				.FillHeight(1.f)
+				[
+					CreateNoSelectionHintText()
+				]
 			]
 		];
 }

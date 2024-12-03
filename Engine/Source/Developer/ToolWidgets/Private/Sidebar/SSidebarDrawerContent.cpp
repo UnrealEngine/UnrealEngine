@@ -6,7 +6,6 @@
 #include "Sidebar/SidebarDrawer.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Layout/SBox.h"
-#include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Layout/SWrapBox.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
@@ -43,8 +42,7 @@ void SSidebarDrawerContent::Construct(const FArguments& InArgs, const TWeakPtr<F
 		+ SVerticalBox::Slot()
 		.FillHeight(1.f)
 		[
-			SAssignNew(ContentBox, SScrollBox)
-			.Orientation(Orient_Vertical)
+			SAssignNew(ContentBox, SVerticalBox)
 		]
 	];
 
@@ -262,23 +260,19 @@ void SSidebarDrawerContent::AddContentSlot(const TSharedRef<ISidebarDrawerConten
 			InDrawerContent->CreateContentWidget()
 		];
 
+	SVerticalBox::FSlot::FSlotArguments& Slot = ContentBox->AddSlot()
+		.Padding(0.f, 0.f, 0.f, BottomPadding)
+		[
+			ContentWidget
+		];
+
 	if (InFillSize.IsSet())
 	{
-		ContentBox->AddSlot()
-			.FillSize(InFillSize.Get(1.f))
-			.Padding(0.f, 0.f, 0.f, BottomPadding)
-			[
-				ContentWidget
-			];
+		Slot.FillHeight(InFillSize.GetValue());
 	}
 	else
 	{
-		ContentBox->AddSlot()
-			.AutoSize()
-			.Padding(0.f, 0.f, 0.f, BottomPadding)
-			[
-				ContentWidget
-			];
+		Slot.AutoHeight();
 	}
 }
 

@@ -10,7 +10,7 @@
 
 class FSidebarDrawer;
 class ISidebarDrawerContent;
-class SScrollBox;
+class SVerticalBox;
 class SWrapBox;
 
 /** Handles drawer multi-section display */
@@ -44,5 +44,6 @@ private:
 	TWeakPtr<FSidebarDrawer> OwnerDrawerWeak;
 
 	TSharedPtr<SWrapBox> ButtonBox;
-	TSharedPtr<SScrollBox> ContentBox;
+
+	TSharedPtr<SVerticalBox> ContentBox;
 };
