@@ -11,6 +11,7 @@
 #include "Engine/Player.h"
 #include "GameFramework/Pawn.h"
 #include "Materials/MaterialInterface.h"
+#include "ProfilingDebugging/CsvProfiler.h"
 
 UAutomatedMaterialPerfTestProjectSettings::UAutomatedMaterialPerfTestProjectSettings(const FObjectInitializer& Initializer)
 	: Super(Initializer)
@@ -101,6 +102,7 @@ FString UAutomatedMaterialPerfTest::GetTestID()
 
 bool UAutomatedMaterialPerfTest::TryStartCSVProfiler(FString CSVFileName)
 {
+#if CSV_PROFILER
 	if(FCsvProfiler* const CsvProfiler = FCsvProfiler::Get())
 	{
 		if (GetCSVOutputMode() == EAutomatedPerfTestCSVOutputMode::Granular)
@@ -109,7 +111,7 @@ bool UAutomatedMaterialPerfTest::TryStartCSVProfiler(FString CSVFileName)
 		}
 		return Super::TryStartCSVProfiler(CSVFileName);
 	}
-	
+#endif
 	UE_LOG(LogAutomatedPerfTest, Warning, TEXT("CSVProfiler Start requested, but not available."))
 	return false;
 }

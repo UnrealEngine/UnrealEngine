@@ -10,6 +10,7 @@
 #include "MovieSceneSequencePlayer.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/CommandLine.h"
+#include "ProfilingDebugging/CsvProfiler.h"
 
 /*****
  * UAutomatedSequencePerfTestProjectSettings
@@ -189,6 +190,7 @@ void UAutomatedSequencePerfTest::Exit()
 
 bool UAutomatedSequencePerfTest::TryStartCSVProfiler(FString CSVFileName)
 {
+#if CSV_PROFILER
 	if(FCsvProfiler* const CsvProfiler = FCsvProfiler::Get())
 	{
 		if (GetCSVOutputMode() != EAutomatedPerfTestCSVOutputMode::Single)
@@ -201,7 +203,7 @@ bool UAutomatedSequencePerfTest::TryStartCSVProfiler(FString CSVFileName)
 		}
 		return Super::TryStartCSVProfiler(CSVFileName);
 	}
-	
+#endif
 	UE_LOG(LogAutomatedPerfTest, Warning, TEXT("CSVProfiler Start requested, but not available."))
 	return false;
 }
