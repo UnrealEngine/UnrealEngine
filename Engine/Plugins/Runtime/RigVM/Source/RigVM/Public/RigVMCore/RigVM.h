@@ -1114,7 +1114,8 @@ protected:
 
 		~FEntryExecuteGuard()
 		{
-			Stack.Pop();
+			// Don't release memory to avoid churn
+			Stack.Pop(EAllowShrinking::No);
 		}
 	private:
 
