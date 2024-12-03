@@ -179,6 +179,7 @@ FEditorDelegates::FOnViewAssetIdentifiers				FEditorDelegates::OnEditAssetIdenti
 FEditorDelegates::FOnRestartRequested					FEditorDelegates::OnRestartRequested;
 FEditorDelegates::FOnEditorBoot							FEditorDelegates::OnEditorBoot;
 FEditorDelegates::FOnEditorInitialized					FEditorDelegates::OnEditorInitialized;
+FSimpleMulticastDelegate								FEditorDelegates::OnEditorPreExit;
 FEditorDelegates::FOnExternalContentResolved			FEditorDelegates::OnExternalContentResolved;
 
 PRAGMA_ENABLE_DEPRECATION_WARNINGS

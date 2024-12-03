@@ -4320,6 +4320,13 @@ int32 FEngineLoop::PreInitPostStartupScreen(const TCHAR* CmdLine)
 	{
 		if ( GEngine != nullptr )
 		{
+#if WITH_EDITOR
+			if (GIsEditor)
+			{
+				FEditorDelegates::OnEditorPreExit.Broadcast();
+			}
+#endif // WITH_EDITOR
+
 			GEngine->PreExit();
 		}
 		AppPreExit();
@@ -5067,6 +5074,13 @@ void FEngineLoop::Exit()
 
 	if ( GEngine != nullptr )
 	{
+#if WITH_EDITOR
+		if (GIsEditor)
+		{
+			FEditorDelegates::OnEditorPreExit.Broadcast();
+		}
+#endif // WITH_EDITOR
+
 		GEngine->PreExit();
 	}
 

@@ -380,6 +380,8 @@ struct FEditorDelegates
 	static UNREALED_API FOnEditorBoot OnEditorBoot;
 	/** Called when the editor has initialized */
 	static UNREALED_API FOnEditorInitialized OnEditorInitialized;
+	/** Called before the editor exits. This is called before any editor subsystems are deinitialized, and also before FCoreDelegates::OnEnginePreExit */
+	static UNREALED_API FSimpleMulticastDelegate OnEditorPreExit;
 	/** Called when external content gets resolved */
 	static UNREALED_API FOnExternalContentResolved OnExternalContentResolved;
 };
