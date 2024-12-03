@@ -5,7 +5,6 @@
 =============================================================================*/
 
 #include "GeometryCollection/Facades/CollectionPositionTargetFacade.h"
-#include "GeometryCollection/GeometryCollection.h"
 
 namespace GeometryCollection::Facades
 {
@@ -20,13 +19,12 @@ namespace GeometryCollection::Facades
 	const FName FPositionTargetFacade::TargetWeights("TargetWeights");
 	const FName FPositionTargetFacade::SourceWeights("SourceWeights");
 
-	FPositionTargetFacade::FPositionTargetFacade(FManagedArrayCollection& InCollection)
+	FPositionTargetFacade::FPositionTargetFacade(FManagedArrayCollection& InCollection, const FName& InVerticesGroup)
 		: ConstCollection(InCollection)
 		, Collection(&InCollection)
-		, TargetIndexAttribute(InCollection, TargetIndex, GroupName)
-		, SourceIndexAttribute(InCollection, SourceIndex, GroupName)
-		, TargetNameAttribute(InCollection, TargetName, GroupName)
-		, SourceNameAttribute(InCollection, SourceName, GroupName)
+		, VerticesGroup(InVerticesGroup)
+		, TargetIndexAttribute(InCollection, TargetIndex, GroupName, InVerticesGroup)
+		, SourceIndexAttribute(InCollection, SourceIndex, GroupName, InVerticesGroup)
 		, StiffnessAttribute(InCollection, Stiffness, GroupName)
 		, DampingAttribute(InCollection, Damping, GroupName)
 		, TargetWeightsAttribute(InCollection, TargetWeights, GroupName)
@@ -35,13 +33,12 @@ namespace GeometryCollection::Facades
 		DefineSchema();
 	}
 
-	FPositionTargetFacade::FPositionTargetFacade(const FManagedArrayCollection& InCollection)
+	FPositionTargetFacade::FPositionTargetFacade(const FManagedArrayCollection& InCollection, const FName& InVerticesGroup)
 		: ConstCollection(InCollection)
 		, Collection(nullptr)
-		, TargetIndexAttribute(InCollection, TargetIndex, GroupName)
-		, SourceIndexAttribute(InCollection, SourceIndex, GroupName)
-		, TargetNameAttribute(InCollection, TargetName, GroupName)
-		, SourceNameAttribute(InCollection, SourceName, GroupName)
+		, VerticesGroup(InVerticesGroup)
+		, TargetIndexAttribute(InCollection, TargetIndex, GroupName, InVerticesGroup)
+		, SourceIndexAttribute(InCollection, SourceIndex, GroupName, InVerticesGroup)
 		, StiffnessAttribute(InCollection, Stiffness, GroupName)
 		, DampingAttribute(InCollection, Damping, GroupName)
 		, TargetWeightsAttribute(InCollection, TargetWeights, GroupName)
@@ -52,18 +49,16 @@ namespace GeometryCollection::Facades
 
 	bool FPositionTargetFacade::IsValid() const
 	{
-		return TargetIndexAttribute.IsValid() && SourceIndexAttribute.IsValid()
-			&& TargetNameAttribute.IsValid() && SourceNameAttribute.IsValid() && StiffnessAttribute.IsValid()
-			&& DampingAttribute.IsValid() && TargetWeightsAttribute.IsValid() && SourceWeightsAttribute.IsValid();
+		return TargetIndexAttribute.IsValid() && TargetIndexAttribute.GetGroupDependency() ==  VerticesGroup 
+			&& SourceIndexAttribute.IsValid() && SourceIndexAttribute.GetGroupDependency() == VerticesGroup 
+			&& StiffnessAttribute.IsValid() && DampingAttribute.IsValid() && TargetWeightsAttribute.IsValid() && SourceWeightsAttribute.IsValid();
 	}
 
 	void FPositionTargetFacade::DefineSchema()
 	{
 		check(!IsConst());
-		TargetIndexAttribute.Add(ManageArrayAccessor::EPersistencePolicy::MakePersistent, FGeometryCollection::VerticesGroup);
-		SourceIndexAttribute.Add(ManageArrayAccessor::EPersistencePolicy::MakePersistent, FGeometryCollection::VerticesGroup);
-		TargetNameAttribute.Add();
-		SourceNameAttribute.Add();
+		TargetIndexAttribute.Add();
+		SourceIndexAttribute.Add();
 		StiffnessAttribute.Add();
 		DampingAttribute.Add();
 		TargetWeightsAttribute.Add();
@@ -77,28 +72,12 @@ namespace GeometryCollection::Facades
 		if (IsValid())
 		{
 			int32 NewIndex = TargetIndexAttribute.AddElements(1);
-			//TManagedArray<TArray<int32>>& TargetIndex = TargetIndexAttribute.Modify();
 			TargetIndexAttribute.Modify()[NewIndex] = InputData.TargetIndex;
 			SourceIndexAttribute.Modify()[NewIndex] = InputData.SourceIndex;
-			TargetNameAttribute.Modify()[NewIndex] = InputData.TargetName;
-			SourceNameAttribute.Modify()[NewIndex] = InputData.SourceName;
 			StiffnessAttribute.Modify()[NewIndex] = InputData.Stiffness;
 			DampingAttribute.Modify()[NewIndex] = InputData.Damping;
 			TargetWeightsAttribute.Modify()[NewIndex] = InputData.TargetWeights;
 			SourceWeightsAttribute.Modify()[NewIndex] = InputData.SourceWeights;
-			// 
-			// 
-			//TManagedArray<FString>& PositionTargetToGroupLocal = PositionTargetToGroupAttribute.Modify();
-
-			//PositionTarget[NewIndex] = Key.Index;
-			//PositionTargetToGroupLocal[NewIndex] = Key.GroupName.ToString();
-
-			//TManagedArrayAccessor<TArray<int32>> TargetIndexAttribute;
-			//TManagedArrayAccessor<TArray<int32>> SourceIndexAttribute;
-			//TManagedArrayAccessor<FString> TargetNameAttribute;
-			//TManagedArrayAccessor<FString> SourceNameAttribute;
-			//TManagedArrayAccessor<float> StiffnessAttribute;
-			//TManagedArrayAccessor<float> DampingAttribute;
 
 			return NewIndex;
 		}
@@ -118,16 +97,6 @@ namespace GeometryCollection::Facades
 			if (DampingAttribute.Num() > DataIndex && DataIndex > -1)
 			{
 				ReturnData.Damping = DampingAttribute.Get()[DataIndex];
-			}
-
-			if (SourceNameAttribute.Num() > DataIndex && DataIndex > -1)
-			{
-				ReturnData.SourceName = SourceNameAttribute.Get()[DataIndex];
-			}
-
-			if (TargetNameAttribute.Num() > DataIndex && DataIndex > -1)
-			{
-				ReturnData.TargetName = TargetNameAttribute.Get()[DataIndex];
 			}
 
 			if (SourceIndexAttribute.Num() > DataIndex && DataIndex > -1)

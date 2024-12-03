@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "GeometryCollection/ManagedArrayAccessor.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
+#include "GeometryCollection/GeometryCollection.h"
 #include "GeometryCollection/Facades/CollectionSelectionFacade.h"
 
 namespace GeometryCollection::Facades
@@ -15,11 +16,20 @@ namespace GeometryCollection::Facades
 		TArray<int32> SourceIndex;
 		TArray<float> TargetWeights;
 		TArray<float> SourceWeights;
+		UE_DEPRECATED(5.6, "TargetName will be removed and is no longer populated.")
 		FString TargetName;
+		UE_DEPRECATED(5.6, "SourceName will be removed and is no longer populated.")
 		FString SourceName;
 		float Stiffness;
 		float Damping;
 
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		FPositionTargetsData() = default;
+		FPositionTargetsData(const FPositionTargetsData&) = default;
+		FPositionTargetsData(FPositionTargetsData&&) = default;
+		FPositionTargetsData& operator=(const FPositionTargetsData&) = default;
+		FPositionTargetsData& operator=(FPositionTargetsData&&) = default;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	};
 
 	/** Kinematic Facade */
@@ -37,13 +47,19 @@ namespace GeometryCollection::Facades
 		static CHAOS_API const FName SourceIndex;
 		static CHAOS_API const FName Stiffness;
 		static CHAOS_API const FName Damping;
+		UE_DEPRECATED(5.6, "SourceName will be removed.")
 		static CHAOS_API const FName SourceName;
+		UE_DEPRECATED(5.6, "TargetName will be removed.")
 		static CHAOS_API const FName TargetName;
 		static CHAOS_API const FName TargetWeights;
 		static CHAOS_API const FName SourceWeights;
 
-		CHAOS_API FPositionTargetFacade(FManagedArrayCollection& InCollection);
-		CHAOS_API FPositionTargetFacade(const FManagedArrayCollection& InCollection);
+		CHAOS_API FPositionTargetFacade(FManagedArrayCollection& InCollection, const FName& InVerticesGroup = FGeometryCollection::VerticesGroup);
+		CHAOS_API FPositionTargetFacade(const FManagedArrayCollection& InCollection, const FName& InVerticesGroup = FGeometryCollection::VerticesGroup);
+
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		FPositionTargetFacade(FPositionTargetFacade&&) = default;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		/** Create the facade attributes. */
 		CHAOS_API void DefineSchema();
@@ -61,14 +77,13 @@ namespace GeometryCollection::Facades
 		CHAOS_API FPositionTargetsData GetPositionTarget(const int32 DataIndex) const;
 		int32 NumPositionTargets() const { return TargetIndexAttribute.Num(); }
 
-	private:
+	protected:
 		const FManagedArrayCollection& ConstCollection;
 		FManagedArrayCollection* Collection = nullptr;
+		const FName VerticesGroup;
 
 		TManagedArrayAccessor<TArray<int32>> TargetIndexAttribute;
 		TManagedArrayAccessor<TArray<int32>> SourceIndexAttribute;
-		TManagedArrayAccessor<FString> TargetNameAttribute;
-		TManagedArrayAccessor<FString> SourceNameAttribute;
 		TManagedArrayAccessor<float> StiffnessAttribute;
 		TManagedArrayAccessor<float> DampingAttribute;
 		TManagedArrayAccessor<TArray<float>> TargetWeightsAttribute;

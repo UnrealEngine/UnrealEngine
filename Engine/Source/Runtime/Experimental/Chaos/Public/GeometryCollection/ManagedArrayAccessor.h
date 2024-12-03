@@ -19,22 +19,22 @@ template <typename T>
 struct TManagedArrayAccessor
 {
 public:
-	TManagedArrayAccessor(FManagedArrayCollection& InCollection, const FName& InAttributeName, const FName& InAttributeGroup,  const FName& InGroupDependency = NAME_None)
+	TManagedArrayAccessor(FManagedArrayCollection& InCollection, const FName& InAttributeName, const FName& InAttributeGroup, const FName& InDefaultGroupDependency = NAME_None)
 		: ConstCollection(InCollection)
 		, Collection(&InCollection)
 		, Name(InAttributeName)
 		, Group(InAttributeGroup)
-		, GroupDependency(InGroupDependency)
+		, DefaultGroupDependency(InDefaultGroupDependency)
 		, AttributeArray(InCollection.FindAttributeTyped<T>(InAttributeName, InAttributeGroup))
 		, ConstAttributeArray(AttributeArray)
 	{}
 
-	TManagedArrayAccessor(const FManagedArrayCollection& InCollection, const FName& InAttributeName, const FName& InAttributeGroup, const FName& InGroupDependency = NAME_None)
+	TManagedArrayAccessor(const FManagedArrayCollection& InCollection, const FName& InAttributeName, const FName& InAttributeGroup, const FName& InDefaultGroupDependency = NAME_None)
 		: ConstCollection(InCollection)
 		, Collection(nullptr)
 		, Name(InAttributeName)
 		, Group(InAttributeGroup)
-		, GroupDependency(InGroupDependency)
+		, DefaultGroupDependency(InDefaultGroupDependency)
 		, AttributeArray(nullptr)
 		, ConstAttributeArray(InCollection.FindAttributeTyped<T>(InAttributeName, InAttributeGroup))
 	{}
@@ -46,7 +46,7 @@ public:
 
 	FName GetGroup() const { return Group; }
 
-	FName GetGroupDependency() const { return GroupDependency; }
+	FName GetGroupDependency() const { return IsValid() ? ConstCollection.GetDependency(Name, Group) : DefaultGroupDependency; }
 
 	bool IsConst() const { return Collection == nullptr; }
 
@@ -64,6 +64,30 @@ public:
 	{ 
 		check(!IsConst());
 		return Collection->AddElements(NumElements, Group);
+	}
+
+	void RemoveElements(int32 NumElements, int32 Position)
+	{
+		check(!IsConst());
+		return Collection->RemoveElements(Group, NumElements, Position);
+	}
+
+	void SetNumElements(int32 InNumElements)
+	{
+		check(!IsConst());
+		check(InNumElements >= 0);
+		const int32 NumElements = Num();
+		if (const int32 Delta = InNumElements - NumElements)
+		{
+			if (Delta > 0)
+			{
+				Collection->AddElements(Delta, Group);
+			}
+			else
+			{
+				Collection->RemoveElements(Group, -Delta, InNumElements);
+			}
+		}
 	}
 
 	/** array style accessor */
@@ -117,7 +141,7 @@ public:
 			Collection->AddGroup(Group);
 		}
 
-		FName LocalGroupDependency = GroupDependency;
+		FName LocalGroupDependency = DefaultGroupDependency;
 		if (!InGroupDependency.IsNone())
 		{
 			LocalGroupDependency = InGroupDependency;
@@ -184,7 +208,7 @@ private:
 
 	FName Name;
 	FName Group;
-	FName GroupDependency;
+	const FName DefaultGroupDependency; // Will be used by Add if a non-NAME_None group dependency is specified by that method.
 	TManagedArray<T>* AttributeArray;
 	const TManagedArray<T>* ConstAttributeArray;
 };
