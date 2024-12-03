@@ -85,8 +85,8 @@ void SCustomDetailsView::OnFinishedChangingProperties(const FPropertyChangedEven
 	ViewArgs.OnFinishedChangingProperties.Broadcast(InPropertyChangedEvent);
 }
 
-UE::CustomDetailsView::Private::EAllowType SCustomDetailsView::GetAllowType(const TSharedRef<IDetailTreeNode>& InDetailTreeNode, 
-	ECustomDetailsViewNodePropertyFlag InNodePropertyFlags) const
+UE::CustomDetailsView::Private::EAllowType SCustomDetailsView::GetAllowType(const TSharedRef<ICustomDetailsViewItem>& InParentItem, 
+	const TSharedRef<IDetailTreeNode>& InDetailTreeNode, ECustomDetailsViewNodePropertyFlag InNodePropertyFlags) const
 {
 	using namespace UE::CustomDetailsView::Private;
 
@@ -117,7 +117,7 @@ UE::CustomDetailsView::Private::EAllowType SCustomDetailsView::GetAllowType(cons
 			break;
 	}
 
-	const FCustomDetailsViewItemId ItemId = FCustomDetailsViewItemId::MakeFromDetailTreeNode(InDetailTreeNode);
+	const FCustomDetailsViewItemId ItemId = FCustomDetailsViewItemId::MakeFromDetailTreeNode(InDetailTreeNode, &InParentItem->GetItemId());
 
 	if (!bIgnoreFilters && !ViewArgs.ItemAllowList.IsAllowed(ItemId))
 	{
@@ -238,9 +238,9 @@ void SCustomDetailsView::SetStruct(const TSharedPtr<FStructOnScope>& InStruct)
 	RootItem->SetStruct(InStruct);
 }
 
-TSharedPtr<ICustomDetailsViewItem> SCustomDetailsView::GetRootItem() const
+TSharedRef<ICustomDetailsViewItem> SCustomDetailsView::GetRootItem() const
 {
-	return RootItem;
+	return RootItem.ToSharedRef();
 }
 
 TSharedPtr<ICustomDetailsViewItem> SCustomDetailsView::FindItem(const FCustomDetailsViewItemId& InItemId) const
@@ -302,35 +302,36 @@ const UE::CustomDetailsView::FTreeExtensionType& SCustomDetailsView::GetTreeExte
 	return EmptyMap;
 }
 
-TSharedRef<ICustomDetailsViewItem> SCustomDetailsView::CreateDetailTreeItem(TSharedRef<IDetailTreeNode> InDetailTreeNode)
+TSharedRef<ICustomDetailsViewItem> SCustomDetailsView::CreateDetailTreeItem(TSharedRef<ICustomDetailsViewItem> InParent, 
+	TSharedRef<IDetailTreeNode> InDetailTreeNode)
 {
-	TSharedRef<ICustomDetailsViewItem> NewItem = MakeShared<FCustomDetailsViewDetailTreeNodeItem>(SharedThis(this), nullptr, InDetailTreeNode);
+	TSharedRef<ICustomDetailsViewItem> NewItem = MakeShared<FCustomDetailsViewDetailTreeNodeItem>(SharedThis(this), InParent, InDetailTreeNode);
 	NewItem->RefreshItemId();
 
 	return NewItem;
 }
 
-TSharedPtr<ICustomDetailsViewCustomItem> SCustomDetailsView::CreateCustomItem(FName InItemName, const FText& InLabel, const FText& InToolTip)
+TSharedPtr<ICustomDetailsViewCustomItem> SCustomDetailsView::CreateCustomItem(TSharedRef<ICustomDetailsViewItem> InParent, FName InItemName, const FText& InLabel, const FText& InToolTip)
 {
 	if (AddedCustomItems.Contains(InItemName))
 	{
 		return nullptr;
 	}
 
-	TSharedRef<ICustomDetailsViewCustomItem> NewCustomItem = MakeShared<FCustomDetailsViewCustomItem>(SharedThis(this), nullptr, InItemName, InLabel, InToolTip);
+	TSharedRef<ICustomDetailsViewCustomItem> NewCustomItem = MakeShared<FCustomDetailsViewCustomItem>(SharedThis(this), InParent, InItemName, InLabel, InToolTip);
 	AddedCustomItems.Add(InItemName, NewCustomItem->AsItem());
 
 	return NewCustomItem;
 }
 
-TSharedPtr<ICustomDetailsViewCustomCategoryItem> SCustomDetailsView::CreateCustomCategoryItem(FName InItemName, const FText& InLabel, const FText& InToolTip)
+TSharedPtr<ICustomDetailsViewCustomCategoryItem> SCustomDetailsView::CreateCustomCategoryItem(TSharedRef<ICustomDetailsViewItem> InParent, FName InItemName, const FText& InLabel, const FText& InToolTip)
 {
 	if (AddedCustomItems.Contains(InItemName))
 	{
 		return nullptr;
 	}
 
-	TSharedRef<ICustomDetailsViewCustomCategoryItem> NewCustomCategoryItem = MakeShared<FCustomDetailsViewCustomCategoryItem>(SharedThis(this), nullptr, InItemName, InLabel, InToolTip);
+	TSharedRef<ICustomDetailsViewCustomCategoryItem> NewCustomCategoryItem = MakeShared<FCustomDetailsViewCustomCategoryItem>(SharedThis(this), InParent, InItemName, InLabel, InToolTip);
 	NewCustomCategoryItem->AsItem()->RefreshItemId();
 
 	// Auto expand

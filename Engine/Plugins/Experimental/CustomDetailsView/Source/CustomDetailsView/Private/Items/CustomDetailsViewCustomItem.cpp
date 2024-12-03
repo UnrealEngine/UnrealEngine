@@ -40,7 +40,9 @@ void FCustomDetailsViewCustomItem::CreateNameWidget()
 
 void FCustomDetailsViewCustomItem::RefreshItemId()
 {
-	ItemId = FCustomDetailsViewItemId::MakePropertyId(ItemName);
+	TSharedPtr<ICustomDetailsViewItem> Parent = ParentWeak.Pin();
+	check(Parent.IsValid());
+	ItemId = FCustomDetailsViewItemId::MakeCustomId(ItemName, &Parent->GetItemId());
 }
 
 void FCustomDetailsViewCustomItem::SetNodeType(TOptional<EDetailNodeType> InNodeType)

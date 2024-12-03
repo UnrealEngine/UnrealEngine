@@ -117,13 +117,13 @@ TSharedRef<SWidget> SDMMaterialProperties::CreateSlot_Content()
 	Args.OnExpansionStateChanged.AddSP(this, &SDMMaterialProperties::OnExpansionStateChanged);
 
 	TSharedRef<ICustomDetailsView> DetailsView = ICustomDetailsViewModule::Get().CreateCustomDetailsView(Args);
-	FCustomDetailsViewItemId RootId = DetailsView->GetRootItem()->GetItemId();
+	TSharedRef<ICustomDetailsViewItem> RootItem = DetailsView->GetRootItem();
 
-	auto CreateCategory = [&DetailsView, &RootId, MaterialModelBase](FName InName, const FText& InDisplayName)
+	auto CreateCategory = [&DetailsView, &RootItem, MaterialModelBase](FName InName, const FText& InDisplayName)
 		{
-			TSharedRef<ICustomDetailsViewItem> CategoryItem = DetailsView->CreateCustomCategoryItem(InName, InDisplayName)->AsItem();
+			TSharedRef<ICustomDetailsViewItem> CategoryItem = DetailsView->CreateCustomCategoryItem(RootItem, InName, InDisplayName)->AsItem();
 			CategoryItem->RefreshItemId();
-			DetailsView->ExtendTree(RootId, ECustomDetailsTreeInsertPosition::Child, CategoryItem);
+			DetailsView->ExtendTree(RootItem->GetItemId(), ECustomDetailsTreeInsertPosition::Child, CategoryItem);
 
 			bool bExpansionState = true;
 			FDMWidgetStatics::Get().GetExpansionState(MaterialModelBase, InName, bExpansionState);
@@ -260,7 +260,7 @@ void SDMMaterialProperties::AddProperty(const TSharedRef<ICustomDetailsView>& In
 		return;
 	}
 
-	TSharedPtr<ICustomDetailsViewCustomItem> Item = InDetailsView->CreateCustomItem(InProperty->GetClass()->GetFName());
+	TSharedPtr<ICustomDetailsViewCustomItem> Item = InDetailsView->CreateCustomItem(InCategory, InProperty->GetClass()->GetFName());
 
 	if (!Item.IsValid())
 	{
@@ -627,7 +627,7 @@ TSharedRef<SWidget> SDMMaterialProperties::CreateGlobalSlider(UDMMaterialPropert
 
 	FDMPropertyHandle PropertyHandle = FDMWidgetStatics::Get().GetPropertyHandle(this, AlphaObject, UDMMaterialValue::ValueName);
 
-	TSharedRef<ICustomDetailsViewItem> AlphaItem = DetailsView->CreateDetailTreeItem(PropertyHandle.DetailTreeNode.ToSharedRef());
+	TSharedRef<ICustomDetailsViewItem> AlphaItem = DetailsView->CreateDetailTreeItem(DetailsView->GetRootItem(), PropertyHandle.DetailTreeNode.ToSharedRef());
 
 	if (UDMMaterialValue* AlphaValue = Cast<UDMMaterialValue>(AlphaObject))
 	{

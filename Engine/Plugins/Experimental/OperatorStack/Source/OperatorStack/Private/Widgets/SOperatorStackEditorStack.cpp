@@ -225,7 +225,7 @@ TSharedPtr<SWidget> SOperatorStackEditorStack::GenerateHeaderWidget()
 
 	// Custom property in header
 	const TSharedPtr<FCustomDetailsViewItemId> PropertyId = HeaderBuilder.GetProperty();
-	if (CustomizeItem.IsValid() && PropertyId.IsValid() && PropertyId->IsValid())
+	if (CustomizeItem.IsValid() && PropertyId.IsValid())
 	{
 		const FCustomDetailsViewItemId& ItemId = *PropertyId.Get();
 

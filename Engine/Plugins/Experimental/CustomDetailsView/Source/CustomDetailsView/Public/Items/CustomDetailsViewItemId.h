@@ -12,13 +12,16 @@ class FCustomDetailsViewItemId
 public:
 	// This protects it from being taken by other new items added to EDetailNodeType.
 	static constexpr uint32 CustomItemType = static_cast<uint32>(-1);
+	static constexpr uint32 NullItemType = static_cast<uint32>(-2);
 
 	FCustomDetailsViewItemId() = default;
 
-	CUSTOMDETAILSVIEW_API static FCustomDetailsViewItemId MakeCategoryId(FName InCategoryName);
+	CUSTOMDETAILSVIEW_API static FCustomDetailsViewItemId MakeCategoryId(FName InCategoryName, 
+		const FCustomDetailsViewItemId* InParentId = nullptr);
 	CUSTOMDETAILSVIEW_API static FCustomDetailsViewItemId MakePropertyId(FProperty* Property);
 	CUSTOMDETAILSVIEW_API static FCustomDetailsViewItemId MakePropertyId(const TSharedPtr<IPropertyHandle>& InPropertyHandle);
-	CUSTOMDETAILSVIEW_API static FCustomDetailsViewItemId MakePropertyId(FName InItemName);
+	CUSTOMDETAILSVIEW_API static FCustomDetailsViewItemId MakeCustomId(FName InItemName, 
+		const FCustomDetailsViewItemId* InParentId = nullptr);
 
 	template <
 		typename InOwningStructType
@@ -40,7 +43,8 @@ public:
 		}
 	}
 
-	static FCustomDetailsViewItemId MakeFromDetailTreeNode(const TSharedRef<IDetailTreeNode>& InDetailTreeNode);
+	static FCustomDetailsViewItemId MakeFromDetailTreeNode(const TSharedRef<IDetailTreeNode>& InDetailTreeNode, 
+		const FCustomDetailsViewItemId* InParentId = nullptr);
 
 	friend uint32 GetTypeHash(const FCustomDetailsViewItemId& InItemId)
 	{
@@ -59,8 +63,6 @@ public:
 		return !(*this == InOtherItemId);
 	}
 
-	bool IsValid() const { return bHasCachedHash; }
-
 	const FString& GetItemName() const { return ItemName; }
 
 	uint32 GetItemType() const { return ItemType; }
@@ -68,15 +70,15 @@ public:
 	bool IsType(EDetailNodeType InType) const;
 
 private:
+	FCustomDetailsViewItemId(uint32 InItemType, const FString& InItemName, const FCustomDetailsViewItemId* InParentId = nullptr);
+
 	void CalculateTypeHash()
 	{
 		CachedHash = GetTypeHash(ItemName);
 		CachedHash = HashCombine(CachedHash, ItemType);
-		bHasCachedHash = true;
 	}
 
 	FString ItemName;
-	uint32 ItemType     = 0;
-	uint32 CachedHash   = 0;
-	bool bHasCachedHash = false;
+	uint32  ItemType   = NullItemType;
+	uint32  CachedHash = 0;
 };

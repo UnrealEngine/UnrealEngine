@@ -91,6 +91,7 @@ TSharedRef<SWidget> SDMObjectEditorWidgetBase::CreateWidget()
 	Args.bAllowGlobalExtensions = true;
 	Args.bAllowResetToDefault = true;
 	Args.bShowCategories = false;
+	Args.bShowCategories = true;
 	Args.OnExpansionStateChanged.AddSP(this, &SDMObjectEditorWidgetBase::OnExpansionStateChanged);
 
 	TSharedRef<ICustomDetailsView> DetailsView = ICustomDetailsViewModule::Get().CreateCustomDetailsView(Args);
@@ -128,11 +129,11 @@ TSharedRef<SWidget> SDMObjectEditorWidgetBase::CreateWidget()
 
 		if (bHasValidCustomWidget)
 		{
-			AddCustomRow(DetailsView, CategoryItem->GetItemId(), Position, PropertyRow);
+			AddCustomRow(DetailsView, CategoryItem, Position, PropertyRow);
 		}
 		else if (PropertyRow.DetailTreeNode)
 		{
-			AddDetailTreeRow(DetailsView, CategoryItem->GetItemId(), Position, PropertyRow);
+			AddDetailTreeRow(DetailsView, CategoryItem, Position, PropertyRow);
 		}		
 	}
 
@@ -146,7 +147,7 @@ TSharedRef<ICustomDetailsViewItem> SDMObjectEditorWidgetBase::GetDefaultCategory
 {
 	if (!DefaultCategoryItem.IsValid())
 	{
-		DefaultCategoryItem = InDetailsView->CreateCustomCategoryItem(DefaultCategoryName, LOCTEXT("General", "General"))->AsItem();
+		DefaultCategoryItem = InDetailsView->CreateCustomCategoryItem(InDetailsView->GetRootItem(), DefaultCategoryName, LOCTEXT("General", "General"))->AsItem();
 		DefaultCategoryItem->RefreshItemId();
 		InDetailsView->ExtendTree(InRootId, ECustomDetailsTreeInsertPosition::Child, DefaultCategoryItem.ToSharedRef());
 
@@ -200,7 +201,7 @@ TSharedRef<ICustomDetailsViewItem> SDMObjectEditorWidgetBase::GetCategoryForRow(
 		return CategoryItem.ToSharedRef();
 	}
 
-	CategoryItem = InDetailsView->CreateCustomCategoryItem(CategoryName, FText::FromName(CategoryName))->AsItem();
+	CategoryItem = InDetailsView->CreateCustomCategoryItem(InDetailsView->GetRootItem(), CategoryName, FText::FromName(CategoryName))->AsItem();
 	CategoryItem->RefreshItemId();
 	InDetailsView->ExtendTree(InRootId, ECustomDetailsTreeInsertPosition::Child, CategoryItem.ToSharedRef());
 
@@ -218,9 +219,9 @@ TSharedRef<ICustomDetailsViewItem> SDMObjectEditorWidgetBase::GetCategoryForRow(
 }
 
 void SDMObjectEditorWidgetBase::AddDetailTreeRow(const TSharedRef<ICustomDetailsView>& InDetailsView,
-	const FCustomDetailsViewItemId& InParentId, ECustomDetailsTreeInsertPosition InPosition, const FDMPropertyHandle& InPropertyRow)
+	const TSharedRef<ICustomDetailsViewItem>& InParent, ECustomDetailsTreeInsertPosition InPosition, const FDMPropertyHandle& InPropertyRow)
 {
-	TSharedRef<ICustomDetailsViewItem> Item = InDetailsView->CreateDetailTreeItem(InPropertyRow.DetailTreeNode.ToSharedRef());
+	TSharedRef<ICustomDetailsViewItem> Item = InDetailsView->CreateDetailTreeItem(InParent, InPropertyRow.DetailTreeNode.ToSharedRef());
 
 	if (InPropertyRow.NameOverride.IsSet())
 	{
@@ -256,13 +257,14 @@ void SDMObjectEditorWidgetBase::AddDetailTreeRow(const TSharedRef<ICustomDetails
 		Item->SetValueWidgetWidthOverride(InPropertyRow.MaxWidth);
 	}
 
-	InDetailsView->ExtendTree(InParentId, InPosition, Item);
+	InDetailsView->ExtendTree(InParent->GetItemId(), InPosition, Item);
 }
 
 void SDMObjectEditorWidgetBase::AddCustomRow(const TSharedRef<ICustomDetailsView>& InDetailsView, 
-	const FCustomDetailsViewItemId& InParentId, ECustomDetailsTreeInsertPosition InPosition, const FDMPropertyHandle& InPropertyRow)
+	const TSharedRef<ICustomDetailsViewItem>& InParent, ECustomDetailsTreeInsertPosition InPosition, const FDMPropertyHandle& InPropertyRow)
 {
 	TSharedPtr<ICustomDetailsViewCustomItem> Item = InDetailsView->CreateCustomItem(
+		InParent,
 		InPropertyRow.ValueName,
 		InPropertyRow.NameOverride.GetValue(),
 		InPropertyRow.NameToolTipOverride.Get(FText::GetEmpty())
@@ -288,7 +290,7 @@ void SDMObjectEditorWidgetBase::AddCustomRow(const TSharedRef<ICustomDetailsView
 		Item->AsItem()->SetValueWidgetWidthOverride(InPropertyRow.MaxWidth);
 	}
 
-	InDetailsView->ExtendTree(InParentId, InPosition, Item->AsItem());
+	InDetailsView->ExtendTree(InParent->GetItemId(), InPosition, Item->AsItem());
 }
 
 void SDMObjectEditorWidgetBase::OnExpansionStateChanged(const TSharedRef<ICustomDetailsViewItem>& InItem, bool bInExpansionState)

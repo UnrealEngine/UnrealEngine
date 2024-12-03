@@ -38,7 +38,9 @@ void FCustomDetailsViewCustomCategoryItem::CreateNameWidget()
 
 void FCustomDetailsViewCustomCategoryItem::RefreshItemId()
 {
-	ItemId = FCustomDetailsViewItemId::MakeCategoryId(CategoryName);
+	TSharedPtr<ICustomDetailsViewItem> Parent = ParentWeak.Pin();
+	check(Parent.IsValid());
+	ItemId = FCustomDetailsViewItemId::MakeCategoryId(CategoryName, &Parent->GetItemId());
 }
 
 void FCustomDetailsViewCustomCategoryItem::SetLabel(const FText& InLabel)

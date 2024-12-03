@@ -704,7 +704,7 @@ TSharedRef<SWidget> SDMMaterialSlotEditor::CreateSlot_LayerOpacity()
 						TSharedRef<ICustomDetailsView> DetailsView = ICustomDetailsViewModule::Get().CreateCustomDetailsView(Args);
 						FCustomDetailsViewItemId RootId = DetailsView->GetRootItem()->GetItemId();
 
-						LayerOpacityItem = DetailsView->CreateDetailTreeItem(PropertyHandle.DetailTreeNode.ToSharedRef());
+						LayerOpacityItem = DetailsView->CreateDetailTreeItem(DetailsView->GetRootItem(), PropertyHandle.DetailTreeNode.ToSharedRef());
 
 						LayerOpacityItem->SetResetToDefaultOverride(FResetToDefaultOverride::Create(
 							FIsResetToDefaultVisible::CreateUObject(OpacityValue, &UDMMaterialValue::CanResetToDefault),

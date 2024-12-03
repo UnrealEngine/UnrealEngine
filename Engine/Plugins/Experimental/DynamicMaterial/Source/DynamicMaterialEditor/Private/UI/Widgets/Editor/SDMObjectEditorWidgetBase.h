@@ -59,10 +59,10 @@ protected:
 	TSharedRef<ICustomDetailsViewItem> GetCategoryForRow(const TSharedRef<ICustomDetailsView>& InDetailsView, 
 		const FCustomDetailsViewItemId& InRootId, const FDMPropertyHandle& InPropertyRow);
 
-	void AddDetailTreeRow(const TSharedRef<ICustomDetailsView>& InDetailsView, const FCustomDetailsViewItemId& InParentId,
+	void AddDetailTreeRow(const TSharedRef<ICustomDetailsView>& InDetailsView, const TSharedRef<ICustomDetailsViewItem>& InParent,
 		ECustomDetailsTreeInsertPosition InPosition, const FDMPropertyHandle& InPropertyRow);
 
-	void AddCustomRow(const TSharedRef<ICustomDetailsView>& InDetailsView, const FCustomDetailsViewItemId& InParentId, 
+	void AddCustomRow(const TSharedRef<ICustomDetailsView>& InDetailsView, const TSharedRef<ICustomDetailsViewItem>& InParent,
 		ECustomDetailsTreeInsertPosition InPosition, const FDMPropertyHandle& InPropertyRow);
 
 	void OnExpansionStateChanged(const TSharedRef<ICustomDetailsViewItem>& InItem, bool bInExpansionState);

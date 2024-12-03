@@ -43,9 +43,12 @@ FCustomDetailsViewDetailTreeNodeItem::~FCustomDetailsViewDetailTreeNodeItem()
 
 void FCustomDetailsViewDetailTreeNodeItem::RefreshItemId()
 {
+	TSharedPtr<ICustomDetailsViewItem> Parent = ParentWeak.Pin();
+	check(Parent.IsValid());
+
 	if (TSharedPtr<IDetailTreeNode> DetailTreeNode = DetailTreeNodeWeak.Pin())
 	{
-		ItemId = FCustomDetailsViewItemId::MakeFromDetailTreeNode(DetailTreeNode.ToSharedRef());
+		ItemId = FCustomDetailsViewItemId::MakeFromDetailTreeNode(DetailTreeNode.ToSharedRef(), &Parent->GetItemId());
 	}
 	else
 	{
@@ -380,7 +383,7 @@ void FCustomDetailsViewDetailTreeNodeItem::AddChildDetailsTreeNodes(const TShare
 	for (const TSharedRef<IDetailTreeNode>& ChildTreeNode : InNodeChildren)
 	{
 		using namespace UE::CustomDetailsView::Private;
-		const EAllowType AllowType = CustomDetailsView->GetAllowType(ChildTreeNode, InNodeChildPropertyFlag);
+		const EAllowType AllowType = CustomDetailsView->GetAllowType(InParentItem, ChildTreeNode, InNodeChildPropertyFlag);
 
 		// If DisallowSelfAndChildren, this Tree Node Path is completely blocked, continue.
 		if (AllowType == EAllowType::DisallowSelfAndChildren)

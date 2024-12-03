@@ -344,6 +344,7 @@ TSharedRef<SWidget> SDMTextureUVVisualizerPopout::CreatePropertyWidget(UDMMateri
 		if (bHasValidCustomWidget)
 		{
 			TSharedPtr<ICustomDetailsViewCustomItem> Item = DetailsView->CreateCustomItem(
+				DetailsView->GetRootItem(),
 				EditRow.ValueName, 
 				EditRow.NameOverride.GetValue(), 
 				EditRow.NameToolTipOverride.Get(FText::GetEmpty())
@@ -369,7 +370,7 @@ TSharedRef<SWidget> SDMTextureUVVisualizerPopout::CreatePropertyWidget(UDMMateri
 			continue;
 		}
 
-		TSharedRef<ICustomDetailsViewItem> Item = DetailsView->CreateDetailTreeItem(EditRow.DetailTreeNode.ToSharedRef());
+		TSharedRef<ICustomDetailsViewItem> Item = DetailsView->CreateDetailTreeItem(DetailsView->GetRootItem(), EditRow.DetailTreeNode.ToSharedRef());
 
 		if (EditRow.NameOverride.IsSet())
 		{
