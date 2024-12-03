@@ -19,7 +19,7 @@
 #include "Misc/Paths.h"
 #include "ProfilingDebugging/TraceScreenshot.h"
 #include "UnrealClient.h"
-
+#include "UnrealEngine.h"
 
 DEFINE_LOG_CATEGORY(LogAutomatedPerfTest)
 CSV_DEFINE_CATEGORY(AutomatedPerfTest, true);
@@ -97,12 +97,12 @@ UAutomatedPerfTestControllerBase::UAutomatedPerfTestControllerBase(const FObject
     , CSVOutputMode(EAutomatedPerfTestCSVOutputMode::Single)
 {
 	// cache this off once, so that it's consistent throughout a session
-	TestDatetime = FDateTime::Now().ToString(TEXT("%Y%m%d-%H%M%S")); 
+	TestDatetime = FDateTime::Now().ToString(TEXT("%Y%m%d-%H%M%S"));
 }
 
 FString UAutomatedPerfTestControllerBase::GetTestName()
 {
-	return TestName;
+	return TestID;
 }
 
 FString UAutomatedPerfTestControllerBase::GetDeviceProfile()
@@ -187,6 +187,11 @@ bool UAutomatedPerfTestControllerBase::TryStartCSVProfiler(FString CSVFileName)
 		}
 
 		UE_LOG(LogAutomatedPerfTest, Log, TEXT("Attempting to start CSV Profile to file %s"), *CSVFileName);
+
+		CsvProfiler->SetMetadata(TEXT("TestID"), *TestID);
+		CsvProfiler->SetMetadata(TEXT("Datetime"), *TestDatetime);
+		CsvProfiler->SetMetadata(TEXT("ResX"), *FString::FromInt(GSystemResolution.ResX));
+		CsvProfiler->SetMetadata(TEXT("ResY"), *FString::FromInt(GSystemResolution.ResY));
 		
 		CsvProfiler->BeginCapture(-1, FString(), CSVFileName);
 		CsvProfiler->SetDeviceProfileName(GetDeviceProfile());
@@ -490,7 +495,7 @@ void UAutomatedPerfTestControllerBase::OnInit()
 	FParse::Value(FCommandLine::Get(), TEXT("AutomatedPerfTest.TraceChannels="), TraceChannels, false);
 	
 	FParse::Value(FCommandLine::Get(), TEXT("AutomatedPerfTest.DeviceProfileOverride="), DeviceProfileOverride);
-	FParse::Value(FCommandLine::Get(), TEXT("AutomatedPerfTest.TestName="), TestName);
+	FParse::Value(FCommandLine::Get(), TEXT("AutomatedPerfTest.TestID="), TestID);
 	
 	if(FParse::Param(FCommandLine::Get(), TEXT("AutomatedPerfTest.DoInsightsTrace")))
 	{

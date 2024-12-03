@@ -24,6 +24,7 @@ namespace AutomatedPerfTest
 	public abstract class AutomatedPerfTestNode<TConfigClass> : UnrealTestNode<TConfigClass>
 		where TConfigClass : AutomatedPerfTestConfigBase, new()
 	{
+		public string SummaryTable = "default";
 		public AutomatedPerfTestNode(UnrealTestContext InContext) : base(InContext)
 		{
 			// We need to save off the build name as if this is a preflight that suffix will be stripped
@@ -416,7 +417,7 @@ namespace AutomatedPerfTest
 			string SearchPattern = $"{Context.BuildInfo.ProjectName}*";
 			
 			// Produce the detailed report, and update the perf cache
-			CommandUtils.RunAndLog(ToolPath.FullName, $"-csvdir \"{NewestDir}\" -o \"{ReportPath}\" -reportxmlbasedir \"{ReportConfigDir}\" -summaryTableCache \"{ReportCacheDir}\" -searchpattern {SearchPattern} -metadatafilter platform=\"{PlatformNameFilter}\"", out int ErrorCode);
+			CommandUtils.RunAndLog(ToolPath.FullName, $"-csvdir \"{NewestDir}\" -o \"{ReportPath}\" -reportxmlbasedir \"{ReportConfigDir}\" -summaryTable \"{SummaryTable}\" -summaryTableCache \"{ReportCacheDir}\" -searchpattern {SearchPattern} -metadatafilter platform=\"{PlatformNameFilter}\"", out int ErrorCode);
 			if (ErrorCode != 0)
 			{
 				Logger.LogError("PerfReportTool returned error code \"{ErrorCode}\" while generating detailed report.", ErrorCode);
@@ -569,7 +570,7 @@ namespace AutomatedPerfTest
 			Log.Info("AutomatedPerfTestNode<>.GetConfiguration(): Config.DoFPSChart={0}, Config.DoCSVProfiler={1}, Config.DoVideoCapture={2}, Config.DoInsightsTrace={3}, Config.DoLLM={4}", 
 				Config.DoFPSChart, Config.DoCSVProfiler, Config.DoVideoCapture, Config.DoInsightsTrace, Config.DoLLM);
 			
-			ClientRole.CommandLineParams.AddOrAppendParamValue("AutomatedPerfTest.TestName", Config.TestName);
+			ClientRole.CommandLineParams.AddOrAppendParamValue("AutomatedPerfTest.TestID", Config.TestID);
 
 			if (Config.DeviceProfileOverride != String.Empty)
 			{
@@ -602,14 +603,12 @@ namespace AutomatedPerfTest
 				ClientRole.CommandLineParams.Add("csvGpuStats");
 
 				// Add CSV metadata
-				List<string> CsvMetadata = new List<string>
-				{
-					string.Format("testname={0}", Context.BuildInfo.ProjectName),
-					"gauntletTestType=AutomatedPerfTest",
-					string.Format("gauntletSubTest={0}", GetSubtestName(Config)),
-					"testBuildIsPreflight=" + (ReportGenUtils.IsTestingPreflightBuild(OriginalBuildName) ? "1" : "0"),
-					"testBuildVersion=" + OriginalBuildName
-				};
+				List<string> CsvMetadata = new List<string> { };
+				CsvMetadata.Add($"testname={Context.BuildInfo.ProjectName}");
+				CsvMetadata.Add("gauntletTestType=AutomatedPerfTest");
+				CsvMetadata.Add($"gauntletSubTest={GetSubtestName(Config)}");
+				CsvMetadata.Add("testBuildIsPreflight=" + (ReportGenUtils.IsTestingPreflightBuild(OriginalBuildName) ? "1" : "0"));
+				CsvMetadata.Add($"testBuildVersion={OriginalBuildName}");
 
 				if (!string.IsNullOrEmpty(Context.BuildInfo.Branch) && Context.BuildInfo.Changelist != 0)
 				{
@@ -703,6 +702,7 @@ namespace AutomatedPerfTest
 	{
 		public AutomatedSequencePerfTestNode(UnrealTestContext InContext) : base(InContext)
 		{
+			SummaryTable = "sequence";
 		}
 
 		public override TConfigClass GetConfiguration()
@@ -774,6 +774,7 @@ namespace AutomatedPerfTest
 	{
 		public AutomatedStaticCameraPerfTestNode(UnrealTestContext InContext) : base(InContext)
 		{
+			SummaryTable = "staticcamera";
 		}
 
 		public override TConfigClass GetConfiguration()
@@ -813,6 +814,17 @@ namespace AutomatedPerfTest
 		{
 		}
 	}
+	
+	/// <summary>
+	/// "Standard issue" implementation usable for samples that don't need anything more advanced
+	/// </summary>
+	public class StaticCameraTest : AutomatedStaticCameraPerfTestNode<AutomatedStaticCameraPerfTestConfig>
+	{
+		public StaticCameraTest(Gauntlet.UnrealTestContext InContext)
+			: base(InContext)
+		{
+		}
+	}
 
 	/// <summary>
 	/// Implementation of a Gauntlet TestNode for AutomatedPerfTest plugin
@@ -823,6 +835,7 @@ namespace AutomatedPerfTest
 	{
 		public AutomatedMaterialPerfTestNode(UnrealTestContext InContext) : base(InContext)
 		{
+			SummaryTable = "materials";
 		}
 
 		public override TConfigClass GetConfiguration()
@@ -849,6 +862,7 @@ namespace AutomatedPerfTest
 	/// </summary>
 	public class MaterialTest : AutomatedMaterialPerfTestNode<AutomatedMaterialPerfTestConfig>
 	{
+		
 		public MaterialTest(Gauntlet.UnrealTestContext InContext)
 			: base(InContext)
 		{

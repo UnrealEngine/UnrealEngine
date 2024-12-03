@@ -99,6 +99,21 @@ FString UAutomatedMaterialPerfTest::GetTestID()
 	return Super::GetTestID() + "_Materials";
 }
 
+bool UAutomatedMaterialPerfTest::TryStartCSVProfiler(FString CSVFileName)
+{
+	if(FCsvProfiler* const CsvProfiler = FCsvProfiler::Get())
+	{
+		if (GetCSVOutputMode() == EAutomatedPerfTestCSVOutputMode::Granular)
+		{
+			CsvProfiler->SetMetadata(TEXT("Material"), *GetCurrentMaterialRegionName());
+		}
+		return Super::TryStartCSVProfiler(CSVFileName);
+	}
+	
+	UE_LOG(LogAutomatedPerfTest, Warning, TEXT("CSVProfiler Start requested, but not available."))
+	return false;
+}
+
 void UAutomatedMaterialPerfTest::SetUpNextMaterial()
 {
 	CurrentMaterialIndex += 1;

@@ -13,7 +13,7 @@ UAutomatedStaticCameraPerfTestProjectSettings::UAutomatedStaticCameraPerfTestPro
 	, WarmUpTime(5.0)
 	, SoakTime(5.0)
 	, CooldownTime(1.0)
-	, CSVOutputMode(EAutomatedPerfTestCSVOutputMode::Separate)
+	, CSVOutputMode(EAutomatedPerfTestCSVOutputMode::Granular)
 {
 
 }
@@ -94,6 +94,25 @@ void UAutomatedStaticCameraPerfTestBase::RunTest()
 FString UAutomatedStaticCameraPerfTestBase::GetTestID()
 {
 	return Super::GetTestID() + "_StaticCamera_" + GetCurrentMap();
+}
+
+bool UAutomatedStaticCameraPerfTestBase::TryStartCSVProfiler(FString CSVFileName)
+{
+	if(FCsvProfiler* const CsvProfiler = FCsvProfiler::Get())
+	{
+		if (GetCSVOutputMode() != EAutomatedPerfTestCSVOutputMode::Single)
+		{
+			CsvProfiler->SetMetadata(TEXT("MapName"), *CurrentMapName);
+		}
+		if (GetCSVOutputMode() == EAutomatedPerfTestCSVOutputMode::Granular)
+		{
+			CsvProfiler->SetMetadata(TEXT("CameraName"), *GetCurrentCameraRegionName());
+		}
+		return Super::TryStartCSVProfiler(CSVFileName);
+	}
+	
+	UE_LOG(LogAutomatedPerfTest, Warning, TEXT("CSVProfiler Start requested, but not available."))
+	return false;
 }
 
 void UAutomatedStaticCameraPerfTestBase::SetUpNextCamera()

@@ -85,8 +85,8 @@ public:
 	bool TryStartInsightsTrace();
 	bool TryStopInsightsTrace();
 
-	bool TryStartCSVProfiler();
-	bool TryStartCSVProfiler(FString CSVFileName);
+	virtual bool TryStartCSVProfiler();
+	virtual bool TryStartCSVProfiler(FString CSVFileName);
 	bool TryStopCSVProfiler();
 	
 	bool TryStartFPSChart();
@@ -131,7 +131,7 @@ protected:
 private:
 	FString TraceChannels;
 	FString TestDatetime;
-	FString TestName;
+	FString TestID;
 	FString DeviceProfileOverride;
 	bool bRequestsFPSChart;
 	bool bRequestsInsightsTrace;

@@ -85,6 +85,8 @@ public:
 	virtual void RunTest() override;
 
 	virtual FString GetTestID() override;
+
+	virtual bool TryStartCSVProfiler(FString CSVFileName) override;
 	// ~End UAutomatedPerfTestControllerBase Interface
 	
 	UFUNCTION()

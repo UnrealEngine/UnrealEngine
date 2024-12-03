@@ -187,6 +187,25 @@ void UAutomatedSequencePerfTest::Exit()
 	Super::Exit();
 }
 
+bool UAutomatedSequencePerfTest::TryStartCSVProfiler(FString CSVFileName)
+{
+	if(FCsvProfiler* const CsvProfiler = FCsvProfiler::Get())
+	{
+		if (GetCSVOutputMode() != EAutomatedPerfTestCSVOutputMode::Single)
+		{
+			CsvProfiler->SetMetadata(TEXT("MapSequenceComboName"), *CurrentMapSequenceCombo->ComboName.ToString());
+		}
+		if (GetCSVOutputMode() == EAutomatedPerfTestCSVOutputMode::Granular)
+		{
+			CsvProfiler->SetMetadata(TEXT("CameraCut"), *GetCameraCutID());
+		}
+		return Super::TryStartCSVProfiler(CSVFileName);
+	}
+	
+	UE_LOG(LogAutomatedPerfTest, Warning, TEXT("CSVProfiler Start requested, but not available."))
+	return false;
+}
+
 void UAutomatedSequencePerfTest::OnCameraCut(UCameraComponent* CameraComponent)
 {
 	// null check the CurrentCamera so that we can use OnCameraCut to mark the starting camera cut region
@@ -243,7 +262,7 @@ FString UAutomatedSequencePerfTest::GetCameraCutID()
 	if(CurrentCamera != nullptr)
 	{
 		// getting the label of a spawnable camera from Sequencer in a packaged build isn't possible
-		// via this method. TODO: find a more reliable way to return camera cut names that are set in Sequencerj
+		// via this method. TODO: find a more reliable way to return camera cut names that are set in Sequencer
 		//const AActor* Owner = CurrentCamera->GetOwner();
 		//FString CutName = Owner ? Owner->GetActorNameOrLabel() : CurrentCamera->GetName();
 		//return CutName;

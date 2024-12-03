@@ -30,8 +30,8 @@ namespace AutomatedPerfTest
 		/// <summary>
 		/// Name of the test, useful for identifying it later
 		/// </summary>
-		[AutoParamWithNames("AutomatedPerfTest.TestName")]
-		public string TestName = "";
+		[AutoParamWithNames("AutomatedPerfTest.TestID")]
+		public string TestID = "";
 		
 		/// <summary>
 		/// If set, will prepend platform name and use this device profile instead of the default
@@ -40,7 +40,7 @@ namespace AutomatedPerfTest
 		public string DeviceProfileOverride = "";
 		
 		/// <summary>
-		/// Whether to do an Insights trace
+		/// If data from the test should be gathered with Unreal Insights
 		/// </summary>
 		[AutoParamWithNames(false, "AutomatedPerfTest.DoInsightsTrace")]
 		public bool DoInsightsTrace;
@@ -52,13 +52,13 @@ namespace AutomatedPerfTest
 		public string TraceChannels = "default,screenshot,stats";
 		
 		/// <summary>
-		/// If we're running on the build machine
+		/// If data from the test should be gathered with the CSV Profiler
 		/// </summary>
 		[AutoParamWithNames(false, "AutomatedPerfTest.DoCSVProfiler")]
 		public bool DoCSVProfiler;
 		
 		/// <summary>
-		/// If we're running on the build machine
+		/// If data from the test should be gathered with FPS Charts
 		/// </summary>
 		[AutoParamWithNames(false, "AutomatedPerfTest.DoFPSChart")]
 		public bool DoFPSChart;

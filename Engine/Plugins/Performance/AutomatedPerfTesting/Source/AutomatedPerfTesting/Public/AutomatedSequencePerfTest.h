@@ -96,6 +96,8 @@ public:
 	
 	virtual void TeardownTest(bool bExitAfterTeardown = true) override;
 	virtual void Exit() override;
+
+	virtual bool TryStartCSVProfiler(FString CSVFileName) override;
 	// ~End UAutomatedPerfTestControllerBase Interface
 	
 	// This function is called on world change to set up the map for the correct map/sequence combo
