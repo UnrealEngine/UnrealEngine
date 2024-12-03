@@ -9,6 +9,7 @@
 #include "GameFramework/PlayerState.h"
 #include "GameModes/LyraGameState.h"
 #include "Performance/LyraPerformanceStatTypes.h"
+#include "Performance/LatencyMarkerModule.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(LyraPerformanceStatSubsystem)
 
@@ -60,6 +61,29 @@ void FLyraPerformanceStatCache::ProcessFrame(const FFrameData& FrameData)
 				CachedPacketSizeIncoming = (NetConnection->InPacketsPerSecond != 0) ? (NetConnection->InBytesPerSecond / (float)NetConnection->InPacketsPerSecond) : 0.0f;
 				CachedPacketSizeOutgoing = (NetConnection->OutPacketsPerSecond != 0) ? (NetConnection->OutBytesPerSecond / (float)NetConnection->OutPacketsPerSecond) : 0.0f;
 			}
+
+			// Cache the latency data if any are enabled
+			TArray<ILatencyMarkerModule*> LatencyMarkerModules = IModularFeatures::Get().GetModularFeatureImplementations<ILatencyMarkerModule>(ILatencyMarkerModule::GetModularFeatureName());
+			for (ILatencyMarkerModule* LatencyMarkerModule : LatencyMarkerModules)
+			{
+				if (LatencyMarkerModule->GetEnabled())
+				{
+					const float TotalLatencyMs = LatencyMarkerModule->GetTotalLatencyInMs();
+					if (TotalLatencyMs > 0.0f)
+					{
+						CachedTotalLatencyMS = TotalLatencyMs;
+						CachedGameLatencyInMs = LatencyMarkerModule->GetGameLatencyInMs();
+						CachedRenderLatencyInMs = LatencyMarkerModule->GetRenderLatencyInMs();
+
+						// Some more fine grain latency numbers can be found on the marker module if desired
+						//LatencyMarkerModule->GetRenderLatencyInMs()));
+						//LatencyMarkerModule->GetDriverLatencyInMs()));
+						//LatencyMarkerModule->GetOSRenderQueueLatencyInMs()));
+						//LatencyMarkerModule->GetGPURenderLatencyInMs()));
+						break;	
+					}
+				}
+			}
 		}
 	}
 }
@@ -70,7 +94,7 @@ void FLyraPerformanceStatCache::StopCharting()
 
 double FLyraPerformanceStatCache::GetCachedStat(ELyraDisplayablePerformanceStat Stat) const
 {
-	static_assert((int32)ELyraDisplayablePerformanceStat::Count == 15, "Need to update this function to deal with new performance stats");
+	static_assert((int32)ELyraDisplayablePerformanceStat::Count == 18, "Need to update this function to deal with new performance stats");
 	switch (Stat)
 	{
 	case ELyraDisplayablePerformanceStat::ClientFPS:
@@ -103,6 +127,12 @@ double FLyraPerformanceStatCache::GetCachedStat(ELyraDisplayablePerformanceStat 
 		return CachedPacketSizeIncoming;
 	case ELyraDisplayablePerformanceStat::PacketSize_Outgoing:
 		return CachedPacketSizeOutgoing;
+	case ELyraDisplayablePerformanceStat::Latency_Total:
+		return CachedTotalLatencyMS;
+	case ELyraDisplayablePerformanceStat::Latency_Game:
+		return CachedGameLatencyInMs;
+	case ELyraDisplayablePerformanceStat::Latency_Render:
+		return CachedRenderLatencyInMs;
 	}
 
 	return 0.0f;

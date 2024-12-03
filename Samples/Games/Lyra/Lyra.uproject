@@ -362,6 +362,10 @@
 		{
 			"Name": "AutomatedPerfTesting",
 			"Enabled": true
+		},
+		{
+			"Name": "Reflex",
+			"Enabled": true
 		}
 	]
 }

@@ -45,6 +45,9 @@ protected:
 	float CachedPacketRateOutgoing = 0.0f;
 	float CachedPacketSizeIncoming = 0.0f;
 	float CachedPacketSizeOutgoing = 0.0f;
+	float CachedTotalLatencyMS = 0.0f;
+	float CachedGameLatencyInMs = 0.0f;
+	float CachedRenderLatencyInMs = 0.0f;
 };
 
 //////////////////////////////////////////////////////////////////////
