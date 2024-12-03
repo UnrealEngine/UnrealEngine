@@ -324,24 +324,6 @@ public:
 	ENGINE_API virtual bool BatchUpdateInstancesTransforms(int32 StartInstanceIndex, const TArray<FTransform>& NewInstancesTransforms, const TArray<FTransform>& NewInstancesPrevTransforms, bool bWorldSpace = false, bool bMarkRenderStateDirty = false, bool bTeleport = false);
 
 	/**
-	* Lightweight interface to add, remove and update instances.
-	*
-	* @param AddInstanceTransforms				The transforms of the new instances to add.
-	* @param RemoveInstanceIds					The ids of the instances to remove.
-	* @param UpdateInstanceIds					The ids of the new instances to update.
-	* @param UpdateInstanceTransforms			The transforms of the new instances to update.
-	* @param UpdateInstancePreviousTransforms	The transforms of the new instances to update.
-	* @return									True on success
-	*/
-	UE_DEPRECATED(5.4, "Use the new ID-based APIs instead as this enables persistence tracking for incremental updates.")
-	ENGINE_API virtual bool UpdateInstances(
-		const TArray<int32>& UpdateInstanceIds, 
-		const TArray<FTransform>& UpdateInstanceTransforms, 
-		const TArray<FTransform>& UpdateInstancePreviousTransforms,
-		int32 NumCustomFloats,
-		const TArray<float>& CustomFloatData);
-
-	/**
 	* Update the transform for a number of instances.
 	*
 	* @param StartInstanceIndex		The starting index of the instances to update
@@ -563,14 +545,6 @@ public:
 	/** Deselect all instances. */
 	ENGINE_API void ClearInstanceSelection();
 
-	/** Initialize the Per Instance Render Data */
-	UE_DEPRECATED(5.4, "This does not do anything as this has been refactored.")
-	ENGINE_API void InitPerInstanceRenderData(bool InitializeFromCurrentData, FStaticMeshInstanceData* InSharedInstanceBufferData = nullptr, bool InRequireCPUAccess = false);
-
-	/** Transfers ownership of instance render data to a render thread. Instance render data will be released in scene proxy destructor or on render thread task. */
-	UE_DEPRECATED(5.4, "This does not do anything as this has been refactored.")
-	ENGINE_API void ReleasePerInstanceRenderData();
-
 	/** Precache all PSOs which can be used by the component */
 	ENGINE_API virtual void CollectPSOPrecacheData(const FPSOPrecacheParams& BasePrecachePSOParams, FMaterialInterfacePSOPrecacheParamsList& OutParams) override;
 	
@@ -581,22 +555,9 @@ public:
 
 	ENGINE_API void GetInstancesMinMaxScale(FVector& MinScale, FVector& MaxScale) const;
 
-	UE_DEPRECATED(5.4, "This does not do anything as this is controlled by the deferred update system.")
-	ENGINE_API void FlushInstanceUpdateCommands(bool bFlushInstanceUpdateCmdBuffer);
 
 	UE_DEPRECATED(5.4, "This function has been added only for the purposes of moving LWI code outside of the engine. Don't use it, it will be removed soon.")
 	ENGINE_API void OnPostPopulatePerInstanceData() { OnPostLoadPerInstanceData(); }
-
-	UE_DEPRECATED(5.4, "Use the new ID-based APIs instead as this enables persistence tracking for incremental updates.")
-	TArray<int32> PerInstanceIds;
-
-	/** Used to cache a unique identifier for each instance.  These are provided
-	*	by the interface UpdateInstances.  This is a map from unique id to index
-	*	into the PerInstanceSMData array.
-	*/
-	UE_DEPRECATED(5.4, "Use the new ID-based APIs instead as this enables persistence tracking for incremental updates.")
-	TMap<int32, int32> InstanceIdToInstanceIndexMap;
-
 	/** Request to navigation system to update only part of navmesh occupied by specified instance. */
 	ENGINE_API virtual void PartialNavigationUpdate(int32 InstanceIdx);
 
