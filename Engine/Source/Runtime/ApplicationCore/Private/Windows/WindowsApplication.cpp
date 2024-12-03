@@ -1312,6 +1312,14 @@ static void GetMonitorsInfo(TArray<FMonitorInfo>& OutMonitorInfo)
 
 					if (GetSizeForDevID(Info.Name, Info.NativeWidth, Info.NativeHeight, Info.DPI))
 					{
+						// usually expected: 4:3=1.333, 16:9=1.777, 16:10=1.6, multi-monitor-wide: >2
+						bool bIsPortrait = Info.NativeWidth < Info.NativeHeight;
+						// special case to detect specific platform display possibly rotated by the OS but the rotation is not reported in the EDID data
+						if (bIsPortrait && (Info.DisplayRect.Bottom == Info.NativeWidth) && (Info.DisplayRect.Right == Info.NativeHeight))
+						{
+							Swap(Info.NativeWidth, Info.NativeHeight);
+						}
+
 						Info.ID = Monitor.DeviceID;
 						Info.bIsPrimary = (DisplayDevice.StateFlags & DISPLAY_DEVICE_PRIMARY_DEVICE) > 0;
 
