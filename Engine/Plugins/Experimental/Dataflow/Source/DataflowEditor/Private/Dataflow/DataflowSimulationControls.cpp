@@ -163,7 +163,7 @@ namespace UE::Dataflow
 
 			FBoneContainer BoneContainer;
 			BoneContainer.SetUseRAWData(true);
-			BoneContainer.InitializeTo(BoneIndices, UE::Anim::FCurveFilterSettings(), *InSkeletalMesh);
+			BoneContainer.InitializeTo(BoneIndices, UE::Anim::FCurveFilterSettings(), *InSkeletalMesh->GetSkeleton());
 		
 			FCompactPose CompactPose;
 			CompactPose.SetBoneContainer(&BoneContainer);
