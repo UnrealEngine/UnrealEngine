@@ -101,7 +101,6 @@ struct VFailureContext : VCell
 		}
 	}
 
-private:
 	VFailureContext(FAllocationContext Context, VTask* Task, VFailureContext* Parent, VFrame& Frame, VValue IncomingEffectToken, FOp* FailurePC)
 		: VCell(Context, &GlobalTrivialEmergentType.Get(Context))
 		, TIntrusiveTree(Context, Parent)

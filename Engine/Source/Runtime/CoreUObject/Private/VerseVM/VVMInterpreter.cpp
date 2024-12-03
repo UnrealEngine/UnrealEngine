@@ -226,12 +226,16 @@ static VFrame& MakeFrameForCallee(FRunningContext Context, FOp* CallerPC, VFrame
 }
 } // namespace
 
+static constexpr bool DoStats = false;
+static double NumReuses;
+static double TotalNumFailureContexts;
+
 class FInterpreter
 {
 	FRunningContext Context;
 
 	FExecutionState State;
-	VFailureContext* Failure;
+
 	VTask* Task;
 	VRestValue EffectToken{0};
 	/// This represents the current queue that newly-unblocked suspensions get enqueued on.
@@ -244,6 +248,56 @@ class FInterpreter
 
 	FString ExecutionTrace;
 	FExecutionState SavedStateForTracing;
+
+	static constexpr uint32 CachedFailureContextsCapacity = 32;
+	uint32 NumCachedFailureContexts = 0; // This represents how many elements are in CachedFailureContexts.
+	VFailureContext* CachedFailureContexts[CachedFailureContextsCapacity];
+
+	// These fields are in service of the dynamic escape analysis we do of failure contexts.
+	// At a high level, failure contexts escape during leniency and when we call into native.
+	// If a failure context doesn't escape, we cache it for reuse. An unescaped failure context
+	// is put back in the cache if we finish executing inside that failure context or if we fail.
+	uint32 NumUnescapedFailureContexts = 0; // This represents the number of failure contexts at the top of the failure context stack that have not escaped yet.
+	VFailureContext* _FailureContext;
+
+	void PushReusableFailureContext()
+	{
+		checkSlow(NumUnescapedFailureContexts > 0);
+		NumUnescapedFailureContexts -= 1;
+
+		if (NumCachedFailureContexts < CachedFailureContextsCapacity)
+		{
+			CachedFailureContexts[NumCachedFailureContexts] = _FailureContext;
+			++NumCachedFailureContexts;
+		}
+	}
+
+	VFailureContext* PopReusableFailureContext()
+	{
+		if (!NumCachedFailureContexts)
+		{
+			return nullptr;
+		}
+
+		if constexpr (DoStats)
+		{
+			NumReuses += 1.0;
+		}
+
+		--NumCachedFailureContexts;
+		return CachedFailureContexts[NumCachedFailureContexts];
+	}
+
+	void EscapeFailureContext()
+	{
+		NumUnescapedFailureContexts = 0;
+	}
+
+	VFailureContext* FailureContext()
+	{
+		EscapeFailureContext();
+		return _FailureContext;
+	}
 
 	FORCEINLINE VValue GetOperand(FValueOperand Operand)
 	{
@@ -720,26 +774,6 @@ class FInterpreter
 		return FOpResult::Return;
 	}
 
-	FOpResult::EKind Fail(VFailureContext& FailureContext)
-	{
-		V_DIE_IF(FailureContext.bFailed);
-		V_DIE_UNLESS(Task == FailureContext.Task.Get());
-
-		FailureContext.Fail(Context);
-		FailureContext.FinishedExecuting(Context);
-
-		if (LIKELY(!FailureContext.bExecutedEndFailureContextOpcode))
-		{
-			return FOpResult::Return;
-		}
-
-		FOp* StartPC = FailureContext.FailurePC;
-		FOp* EndPC = FailureContext.DonePC;
-		VValue NextEffectToken = FailureContext.IncomingEffectToken.Get();
-
-		return FinishedExecutingFailureContextLeniently(FailureContext, StartPC, EndPC, NextEffectToken);
-	}
-
 	FOpResult::EKind FinishedExecutingSuspensionIn(VFailureContext& FailureContext)
 	{
 		V_DIE_IF(FailureContext.bFailed);
@@ -775,16 +809,80 @@ class FInterpreter
 		return FinishedExecutingFailureContextLeniently(FailureContext, StartPC, EndPC, NextEffectToken);
 	}
 
+	FOpResult::EKind Fail()
+	{
+#if DO_GUARD_SLOW
+		if (NumUnescapedFailureContexts)
+		{
+			V_DIE_IF(_FailureContext->SuspensionCount);
+			V_DIE_IF(_FailureContext->bExecutedEndFailureContextOpcode);
+		}
+#endif
+		// This doesn't escape the failure context.
+		return Fail(*_FailureContext);
+	}
+
+	FOpResult::EKind Fail(VFailureContext& FailureContext)
+	{
+		V_DIE_IF(FailureContext.bFailed);
+		V_DIE_UNLESS(Task == FailureContext.Task.Get());
+
+		FailureContext.Fail(Context);
+		FailureContext.FinishedExecuting(Context);
+
+		if (LIKELY(!FailureContext.bExecutedEndFailureContextOpcode))
+		{
+			return FOpResult::Return;
+		}
+
+		FOp* StartPC = FailureContext.FailurePC;
+		FOp* EndPC = FailureContext.DonePC;
+		VValue NextEffectToken = FailureContext.IncomingEffectToken.Get();
+
+		return FinishedExecutingFailureContextLeniently(FailureContext, StartPC, EndPC, NextEffectToken);
+	}
+
 	// Returns true if unwinding succeeded. False if we are trying to unwind past
 	// the outermost frame of this Interpreter instance.
 	bool UnwindIfNeeded()
 	{
-		if (!Failure->bFailed)
+		if (NumUnescapedFailureContexts)
+		{
+			// When we suspend in a failure context, we escape that failure context.
+			// When we unblock a suspension, we also escape all unescaped failure contexts
+			// at the top of the stack.
+			//
+			// So, if we make it here after encountering failure, it means we could only
+			// have failed in a non-lenient context, so therefore, we could only have failed
+			// at the top-most failure context.
+#if DO_GUARD_SLOW
+			{
+				VFailureContext* FailureContext = _FailureContext->Parent.Get();
+				for (uint32 I = 0; I < NumUnescapedFailureContexts - 1; ++I)
+				{
+					V_DIE_IF(FailureContext->bFailed);
+					FailureContext = FailureContext->Parent.Get();
+				}
+			}
+#endif
+
+			if (_FailureContext->bFailed)
+			{
+				PushReusableFailureContext();
+				State = FExecutionState(_FailureContext->FailurePC, _FailureContext->Frame.Get());
+				EffectToken.Set(Context, _FailureContext->IncomingEffectToken.Get());
+				_FailureContext = _FailureContext->Parent.Get();
+			}
+
+			return true;
+		}
+
+		if (!FailureContext()->bFailed)
 		{
 			return true;
 		}
 
-		VFailureContext* FailedContext = Failure;
+		VFailureContext* FailedContext = FailureContext();
 		while (true)
 		{
 			if (FailedContext == OutermostFailureContext)
@@ -801,7 +899,7 @@ class FInterpreter
 		}
 
 		State = FExecutionState(FailedContext->FailurePC, FailedContext->Frame.Get());
-		Failure = FailedContext->Parent.Get();
+		_FailureContext = FailedContext->Parent.Get();
 		EffectToken.Set(Context, FailedContext->IncomingEffectToken.Get());
 
 		return true;
@@ -820,7 +918,7 @@ class FInterpreter
 	// the outermost frame of this Interpreter instance.
 	bool YieldIfNeeded(FOp* NextPC)
 	{
-		V_DIE_UNLESS(Failure == OutermostFailureContext);
+		V_DIE_UNLESS(FailureContext() == OutermostFailureContext);
 
 		while (true)
 		{
@@ -1488,7 +1586,7 @@ class FInterpreter
 				[](uint32 NamedParam, VValue Value) -> VValue { VERSE_UNREACHABLE(); });
 
 			FNativeCallResult Result{FNativeCallResult::Error};
-			Context.RunInNativeContext(Failure, State.PC, State.Frame, TaskContext, [&] {
+			Context.RunInNativeContext(FailureContext(), State.PC, State.Frame, TaskContext, [&] {
 				Result = (*NativeFunction->Thunk)(Context, Self, Args);
 			});
 			OP_RESULT_HELPER(Result);
@@ -2398,31 +2496,31 @@ class FInterpreter
 	NEXT_OP(false, false); \
 	}
 
-#define ENQUEUE_SUSPENSION(Value)                                                                                                              \
-	VBytecodeSuspension& Suspension = VBytecodeSuspension::New(Context, *Failure, *Task, *State.Frame->Procedure, State.PC, MakeCaptures(Op)); \
-	Value.EnqueueSuspension(Context, Suspension);                                                                                              \
-	++Failure->SuspensionCount;                                                                                                                \
+#define ENQUEUE_SUSPENSION(Value)                                                                                                                       \
+	VBytecodeSuspension& Suspension = VBytecodeSuspension::New(Context, *FailureContext(), *Task, *State.Frame->Procedure, State.PC, MakeCaptures(Op)); \
+	Value.EnqueueSuspension(Context, Suspension);                                                                                                       \
+	++FailureContext()->SuspensionCount;                                                                                                                \
 	NEXT_OP(true, false)
 
-#define FAIL()                              \
-	if (Fail(*Failure) == FOpResult::Error) \
-	{                                       \
-		return FOpResult::Error;            \
-	}                                       \
-	if (!UnwindIfNeeded())                  \
-	{                                       \
-		return FOpResult::Fail;             \
-	}                                       \
-	NextPC = State.PC;                      \
+#define FAIL()                      \
+	if (Fail() == FOpResult::Error) \
+	{                               \
+		return FOpResult::Error;    \
+	}                               \
+	if (!UnwindIfNeeded())          \
+	{                               \
+		return FOpResult::Fail;     \
+	}                               \
+	NextPC = State.PC;              \
 	NEXT_OP(false, true)
 
-#define YIELD()                                   \
-	Suspend(*Failure, *Task, MakeReturnSlot(Op)); \
-	if (!YieldIfNeeded(NextPC))                   \
-	{                                             \
-		return FOpResult::Yield;                  \
-	}                                             \
-	NextPC = State.PC;                            \
+#define YIELD()                                            \
+	Suspend(*FailureContext(), *Task, MakeReturnSlot(Op)); \
+	if (!YieldIfNeeded(NextPC))                            \
+	{                                                      \
+		return FOpResult::Yield;                           \
+	}                                                      \
+	NextPC = State.PC;                                     \
 	NEXT_OP(false, false)
 
 #define RUNTIME_ERROR(Value) return FOpResult::Error
@@ -2569,63 +2667,90 @@ class FInterpreter
 
 				BEGIN_OP_CASE(BeginFailureContext)
 				{
-					Failure = &VFailureContext::New(Context, Task, Failure, *State.Frame, EffectToken.Get(Context), Op.OnFailure.GetLabeledPC());
+					if constexpr (DoStats)
+					{
+						TotalNumFailureContexts += 1.0;
+					}
 
-					if (VValue IncomingEffectToken = EffectToken.Get(Context); IncomingEffectToken.IsPlaceholder())
+					VValue IncomingEffectToken = EffectToken.Get(Context);
+
+					static_assert(std::is_trivially_destructible_v<VFailureContext>);
+					void* Allocation = PopReusableFailureContext();
+					if (!Allocation)
+					{
+						Allocation = FAllocationContext(Context).AllocateFastCell(sizeof(VFailureContext));
+					}
+					_FailureContext = new (Allocation) VFailureContext(Context, Task, _FailureContext, *State.Frame, IncomingEffectToken, Op.OnFailure.GetLabeledPC());
+
+					if (IncomingEffectToken.IsPlaceholder())
 					{
 						BumpEffectEpoch();
-						DoTransactionActionWhenEffectTokenIsConcrete<TransactAction::Start>(*Failure, *Task, IncomingEffectToken, EffectToken.Get(Context));
+						// This purposefully escapes the failure context.
+						DoTransactionActionWhenEffectTokenIsConcrete<TransactAction::Start>(*FailureContext(), *Task, IncomingEffectToken, EffectToken.Get(Context));
 					}
 					else
 					{
-						Failure->Transaction.Start(Context);
+						_FailureContext->Transaction.Start(Context);
+						++NumUnescapedFailureContexts;
 					}
 				}
 				END_OP_CASE()
 
 				BEGIN_OP_CASE(EndFailureContext)
 				{
-					VFailureContext& FailureContext = *Failure;
-					V_DIE_IF(FailureContext.bFailed);   // We shouldn't have failed and still made it here.
-					V_DIE_UNLESS(FailureContext.Frame); // A null Frame indicates an artificial context from task resumption.
+					V_DIE_IF(_FailureContext->bFailed);   // We shouldn't have failed and still made it here.
+					V_DIE_UNLESS(_FailureContext->Frame); // A null Frame indicates an artificial context from task resumption.
 
-					FailureContext.bExecutedEndFailureContextOpcode = true;
-					FailureContext.ThenPC = NextPC;
-					FailureContext.DonePC = Op.Done.GetLabeledPC();
-
-					if (FailureContext.SuspensionCount)
+					if (_FailureContext->SuspensionCount)
 					{
-						if (FailureContext.Parent)
+						// When we suspend inside of a failure context, we escape that failure context.
+						V_DIE_UNLESS(NumUnescapedFailureContexts == 0);
+
+						_FailureContext->bExecutedEndFailureContextOpcode = true;
+						_FailureContext->ThenPC = NextPC;
+						_FailureContext->DonePC = Op.Done.GetLabeledPC();
+
+						if (_FailureContext->Parent)
 						{
-							++FailureContext.Parent->SuspensionCount;
+							++_FailureContext->Parent->SuspensionCount;
 						}
-						FailureContext.BeforeThenEffectToken.Set(Context, EffectToken.Get(Context));
-						EffectToken.Set(Context, FailureContext.DoneEffectToken.Get(Context));
+						_FailureContext->BeforeThenEffectToken.Set(Context, EffectToken.Get(Context));
+						EffectToken.Set(Context, _FailureContext->DoneEffectToken.Get(Context));
 						NextPC = Op.Done.GetLabeledPC();
-						FailureContext.Frame.Set(Context, FailureContext.Frame->CloneWithoutCallerInfo(Context));
+						_FailureContext->Frame.Set(Context, _FailureContext->Frame->CloneWithoutCallerInfo(Context));
 					}
 					else
 					{
-						FailureContext.FinishedExecuting(Context);
+						_FailureContext->FinishedExecuting(Context);
 
 						if (VValue IncomingEffectToken = EffectToken.Get(Context); IncomingEffectToken.IsPlaceholder())
 						{
+							// This is the case where an effect token wasn't concrete when the failure context started.
+							// We shouldn't have created an unescaped failure context to begin with in this case. See
+							// code in BeginFailureContext.
+							checkSlow(NumUnescapedFailureContexts == 0);
 							BumpEffectEpoch();
-							DoTransactionActionWhenEffectTokenIsConcrete<TransactAction::Commit>(FailureContext, *Task, IncomingEffectToken, EffectToken.Get(Context));
+							DoTransactionActionWhenEffectTokenIsConcrete<TransactAction::Commit>(*FailureContext(), *Task, IncomingEffectToken, EffectToken.Get(Context));
 						}
 						else
 						{
-							FailureContext.Transaction.Commit(Context);
+							if (NumUnescapedFailureContexts)
+							{
+								// We didn't escape the current failure context: we didn't suspend and the effect token is concrete.
+								// Therefore, we can put it into our cache for reuse.
+								PushReusableFailureContext();
+							}
+							_FailureContext->Transaction.Commit(Context);
 						}
 					}
 
-					Failure = FailureContext.Parent.Get();
+					_FailureContext = _FailureContext->Parent.Get();
 				}
 				END_OP_CASE()
 
 				BEGIN_OP_CASE(BeginTask)
 				{
-					V_DIE_UNLESS(Failure == OutermostFailureContext);
+					V_DIE_UNLESS(FailureContext() == OutermostFailureContext);
 
 					VTask* Parent = Op.bAttached ? Task : nullptr;
 					Task = &VTask::New(Context, Op.OnYield.GetLabeledPC(), State.Frame, Task, Parent);
@@ -2637,7 +2762,7 @@ class FInterpreter
 				BEGIN_OP_CASE(EndTask)
 				{
 					V_DIE_UNLESS(Task->bRunning);
-					V_DIE_UNLESS(Failure == OutermostFailureContext);
+					V_DIE_UNLESS(FailureContext() == OutermostFailureContext);
 
 					if (Task->Phase == VTask::EPhase::CancelRequested)
 					{
@@ -2998,6 +3123,7 @@ class FInterpreter
 	break
 
 	SuspensionInterpreterLoop:
+		EscapeFailureContext();
 		do
 		{
 			check(!!UnblockedSuspensionQueue);
@@ -3225,12 +3351,12 @@ public:
 	FInterpreter(FRunningContext Context, FExecutionState State, VFailureContext* FailureContext, VTask* Task, VValue IncomingEffectToken, FOp* StartPC = nullptr, FOp* EndPC = nullptr)
 		: Context(Context)
 		, State(State)
-		, Failure(FailureContext)
 		, Task(Task)
 		, OutermostFailureContext(FailureContext)
 		, OutermostTask(Task)
 		, OutermostStartPC(StartPC)
 		, OutermostEndPC(EndPC)
+		, _FailureContext(FailureContext)
 	{
 		V_DIE_UNLESS(OutermostFailureContext);
 		V_DIE_UNLESS(!!OutermostStartPC == !!OutermostEndPC);
@@ -3308,6 +3434,13 @@ public:
 		if (CVarTraceExecution.GetValueOnAnyThread())
 		{
 			UE_LOG(LogVerseVM, Display, TEXT("\n"));
+		}
+
+		if constexpr (DoStats)
+		{
+			UE_LOG(LogVerseVM, Display, TEXT("Num Transactions: %lf"), TotalNumFailureContexts);
+			UE_LOG(LogVerseVM, Display, TEXT("Num Reuses: %lf"), NumReuses);
+			UE_LOG(LogVerseVM, Display, TEXT("Hit rate: %lf"), NumReuses / TotalNumFailureContexts);
 		}
 
 		return {Result, Result == FOpResult::Return ? ReturnSlot.Get(Context) : VValue()};
@@ -3411,7 +3544,7 @@ public:
 		bool bExecute = true;
 		if (!FInterpreter::Def(Context, Task.ResumeSlot, ResumeArgument, Interpreter.UnblockedSuspensionQueue))
 		{
-			Interpreter.Fail(*Interpreter.Failure);
+			Interpreter.Fail(*Interpreter.FailureContext());
 			bExecute = Interpreter.UnwindIfNeeded();
 		}
 
