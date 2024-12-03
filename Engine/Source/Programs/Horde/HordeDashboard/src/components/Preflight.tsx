@@ -79,7 +79,7 @@ export const PreflightRedirector: React.FC = () => {
    }
 
    if (!stream) {
-      setError(`Unable to resolve stream with name ${streamName}`);
+      setError(`Unable to resolve stream with name ${streamName}, please verify that this isn't a virtual stream and that you have access.`);
       return null;
    }
 
