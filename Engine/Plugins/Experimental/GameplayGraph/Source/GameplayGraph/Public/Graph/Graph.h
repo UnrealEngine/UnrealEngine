@@ -107,6 +107,9 @@ public:
 
 	void RemoveBulkVertices(const TArray<FGraphVertexHandle>& InHandles);
 
+	/** Removes an edge between two nodes */
+	void RemoveEdge(const FGraphVertexHandle& VertexHandleA, const FGraphVertexHandle& VertexHandleB);
+
 	/** This should be called immediately after a node and any relevant edges have been added to the graph. */
 	virtual void FinalizeVertex(const FGraphVertexHandle& InHandle);
 

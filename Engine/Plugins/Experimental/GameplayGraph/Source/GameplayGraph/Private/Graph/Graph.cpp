@@ -549,6 +549,11 @@ void UGraph::RemoveBulkVertices(const TArray<FGraphVertexHandle>& InHandles)
 	}
 }
 
+void UGraph::RemoveEdge(const FGraphVertexHandle& VertexHandleA, const FGraphVertexHandle& VertexHandleB)
+{
+	RemoveEdgeInternal(VertexHandleA, VertexHandleB, true);
+}
+
 void UGraph::RemoveEdgeInternal(const FGraphVertexHandle& VertexHandleA, const FGraphVertexHandle& VertexHandleB, bool bHandleIslands)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UGraph::RemoveEdgeInternal);
