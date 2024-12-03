@@ -32,6 +32,64 @@ public class RequestHelper : IRequestHelper
 		_tracer = tracer;
 	}
 
+	public async Task<ActionResult?> HasAccessToScopeAsync(ClaimsPrincipal user, HttpRequest request, AccessScope scope, JupiterAclAction[] aclActions)
+	{
+		using TelemetrySpan _ = _tracer.StartActiveSpan("authorize").SetAttribute("operation.name", "authorize");
+		AuthorizationResult authorizationResult = await _authorizationService.AuthorizeAsync(user, new ScopeAccessRequest
+		{
+			AccessScope = scope,
+			Actions = aclActions
+		}, ScopeAccessRequirement.Name);
+
+		if (!authorizationResult.Succeeded)
+		{
+			return new ForbidResult();
+		}
+
+		NamespaceId? ns = scope.Namespace;
+		// fetch the value of the issuer claim
+		string? issuer = user.FindFirstValue("iss");
+		AuthSchemeEntry? authScheme = _authSettings.CurrentValue.Schemes.Values.FirstOrDefault(entry => entry.JwtAuthority == issuer);
+		if (authScheme != null)
+		{
+			if (authScheme.AllowedNamespaces.Length != 0)
+			{
+				// check if the auth scheme is allowed to grant access to this namespace
+				if (!authScheme.AllowedNamespaces.Contains(ns.ToString(), StringComparer.InvariantCultureIgnoreCase))
+				{
+					// not allowed to grant access to the namespace
+					return new ForbidResult();
+				}
+			}
+		}
+
+		if (!ns.HasValue)
+		{
+			// no namespace set, e.g. it's a global request and these do not allow for per namespace policies
+			return null;
+		}
+
+		bool isPublicNamespace = _namespacePolicyResolver.GetPoliciesForNs(ns.Value).IsPublicNamespace;
+
+		// public namespaces are always accessible
+		if (isPublicNamespace)
+		{
+			return null;
+		}
+
+		// namespace is a restricted namespace, check which port it is being accessed on
+		bool isPublicPort = IsPublicPort(request.HttpContext);
+
+		if (isPublicPort)
+		{
+			// trying to access restricted namespace on a public port, this is not allowed
+			return new ForbidResult();
+		}
+
+		// restricted namespace in corp or internal port, this is okay
+		return null;
+	}
+
 	public async Task<ActionResult?> HasAccessToNamespaceAsync(ClaimsPrincipal user, HttpRequest request, NamespaceId ns, JupiterAclAction[] aclActions)
 	{
 		using TelemetrySpan _ = _tracer.StartActiveSpan("authorize").SetAttribute("operation.name", "authorize");

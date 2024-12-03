@@ -260,6 +260,13 @@ namespace Jupiter
 					policy.Requirements.Add(new GlobalAccessRequirement());
 				});
 
+				
+				options.AddPolicy(ScopeAccessRequirement.Name, policy =>
+				{
+					policy.AuthenticationSchemes = availableSchemes;
+					policy.Requirements.Add(new ScopeAccessRequirement());
+				});
+
 				// A policy that grants any authenticated user access
 				options.AddPolicy("Any", policy =>
 				{
@@ -271,6 +278,7 @@ namespace Jupiter
 			});
 			services.AddSingleton<IAuthorizationHandler, NamespaceAuthorizationHandler>();
 			services.AddSingleton<IAuthorizationHandler, GlobalAuthorizationHandler>();
+			services.AddSingleton<IAuthorizationHandler, ScopeAuthorizationHandler>();
 
 			string otelServiceName = Configuration["OTEL_SERVICE_NAME"] ?? "unreal-cloud-ddc";
 			string? otelServiceVersion = Configuration["OTEL_SERVICE_VERSION"];
@@ -728,6 +736,17 @@ namespace Jupiter
 		/// Remaps name claim from http://schemas.xmlsoap.org/ws/2005/05/identity/claims/name to http://schemas.xmlsoap.org/ws/2005/05/identity/claims/nameidentifier which is required for Okta
 		/// </summary>
 		public bool RemapNameClaim { get; set; } = true;
+
+		/// <summary>
+		/// Setup policies for how access control is managed
+		/// </summary>
+		[System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2227:Collection properties should be read only", Justification = "Used by the configuration system")]
+		public List<AclPolicy> Policies { get; set; } = new List<AclPolicy>();
+
+		/// <summary>
+		/// Set to true to also consider the legacy configuration in the acl fields of this object as well as within the namespace policy for endpoints that support the acl policies
+		/// </summary>
+		public bool UseLegacyConfiguration { get; set; } = false;
 
 		public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
 		{

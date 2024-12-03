@@ -25,7 +25,8 @@ Unreal Cloud DDC can signficantly help teams speed up their cook processes in th
   - [Health Checks](#health-checks)
 - [Authentication](#authentication)
   - [IdentityProvider setup](#identityprovider-setup)
-  - [Namespace access](#namespace-access)
+  - [Namespace access (legacy setup)](#namespace-access-legacy-setup)
+  - [ACL Policies](#acl-policies)
 - [Common Configuration](#common-configuration)
   - [DDC](#ddc)
   - [Oplogs](#oplogs)
@@ -153,7 +154,9 @@ We recommend naming your scheme `Bearer` if its your first and only scheme. You 
 
 The implementation field is usually `JWTBearer` but we do offer a `Okta` if you are using Okta with custom auth servers, for Okta using the org auth server you will need to use `JWTBearer` as well.
 
-## Namespace access
+## Namespace access (legacy setup)
+
+This section refers to the legacy way of setting up access control whithin Cloud DDC which only supports access control for global actions and namespaces (not buckets). Some APIs still use this but its being phased out.
 
 Access to operations within UnrealCloudDDC is controlled using a set of actions:
 ```
@@ -213,6 +216,113 @@ namespace:
 
 If you specify multiple claims in the claims array these are ANDed together thus requiring all the claims. A claim statement like `A=B` requires claim `A` to have value `B` (or contain value `B` in the case of a array).
 You can also specify the `*` claim which grants access for any valid token no matter which claims it has, this is mostly for debug / testing scenarios and shouldnt be used for production data.
+
+## ACL Policies
+This section refers to the new way to setup access control that allows for access control on buckets for the apis that support this.
+
+Access to operations within UnrealCloudDDC is controlled using a set of actions:
+```
+    - ReadObject
+    - WriteObject
+    - DeleteObject
+    - EnumerateBucket
+    - DeleteBucket
+    - DeleteNamespace
+    - ReadTransactionLog
+    - WriteTransactionLog
+    - AdminAction
+```
+
+These can be assigned to an explicit set of namespaces and / or bucket (not all apis support per bucket access control).
+Example configuration that sets transaction log access for users that have access to it, admin access for admins and then per namespace access.
+
+```
+    policies:
+    - claims:
+      - groups=app-ddc-storage-transactionlog-full
+      actions:
+      - ReadTransactionLog
+      - WriteTransactionLog
+      scope:
+        namespaces:
+        - values: "*"
+        buckets:
+        - values: "*"
+
+    - claims:
+      - groups=app-ddc-storage-ue-generic
+      actions:
+      - ReadObject
+      - WriteObject
+      - EnumerateObject
+      scope:
+        namespaces:
+        - values: 
+          - ue.ddc 
+        buckets:
+        - values: ["*"]
+
+    - claims:
+      - groups=app-ddc-storage-admin
+      scopes:
+        namespaces:
+        - values: 
+          - "*"
+        buckets:
+        - values:
+          - "*"
+      actions:
+      - ReadObject
+      - WriteObject
+      - DeleteObject
+      - DeleteBucket
+      - DeleteNamespace
+      - AdminAction
+
+```
+If you specify multiple claims in the claims array these are ANDed together thus requiring all the claims. A claim statement like `A=B` requires claim `A` to have value `B` (or contain value `B` in the case of a array).
+You can also specify the `*` claim which grants access for any valid token no matter which claims it has, this is mostly for debug / testing scenarios and shouldnt be used for production data.
+
+If you specify multiple values under namespace and/or bucket they are ORed (it matches that list of namespaces and buckets).
+Multiple statments under the namespaces and buckets directly are ANDed (all of them have to be satisfied).
+
+You can also use the `match` and `not` values to create more advanced rules that exclude certain patterns and uses regular expressions to extract only a part of the bucket or namespace.
+
+This is an example of an advanced setup for builds that exclude access to certain platforms (in this example linux is considered a secret platform):
+
+```
+    - claims:
+      - groups=app-ddc-storage-ue-generic
+      scopes:
+        namespaces:
+        - values: 
+          - ue.builds
+        buckets:
+        # access to all buckets except the ones that are secret platforms
+        - values: 
+          - "linux"
+          match: .*\..*\.*\.(.*)
+          not: true
+      actions:
+      - ReadObject
+      - WriteObject
+      - EnumerateObject
+
+    - claims:
+      - groups=app-ddc-storage-ue-platform-linux
+      actions:
+      - ReadObject
+      - WriteObject
+      - EnumerateObject
+      scopes:
+        namespaces:
+        - values: 
+          - ue.builds
+        buckets:
+        - values: 
+          - linux
+          match: .*\..*\.*\.(.*)
+```
 
 # Common Configuration
 Unreal Cloud DDC can be used for multiple types of object storage and the configuration for these different kinds can vary a bit. This section will attempt to document some of the use cases and how to configure it.

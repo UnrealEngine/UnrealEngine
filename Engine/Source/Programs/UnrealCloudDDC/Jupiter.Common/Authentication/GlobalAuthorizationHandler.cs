@@ -2,7 +2,6 @@
 
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.Options;
@@ -29,7 +28,7 @@ namespace Jupiter
 		protected override Task HandleRequirementAsync(AuthorizationHandlerContext context, GlobalAccessRequirement requirement,
 			GlobalAccessRequest accessRequest)
 		{
-			if (!accessRequest.Actions.Any())
+			if (accessRequest.Actions.Length == 0)
 			{
 				throw new Exception("At least 1 AclAction has to be specified for the namespace access request");
 			}

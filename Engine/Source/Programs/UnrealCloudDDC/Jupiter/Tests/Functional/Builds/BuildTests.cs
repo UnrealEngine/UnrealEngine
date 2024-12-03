@@ -1238,6 +1238,34 @@ namespace Jupiter.FunctionalTests.Builds
 			}
 		}
 
+		/// <summary>
+		/// verifies that per bucket auth works as expected
+		/// </summary>
+		/// <returns></returns>
+		[TestMethod]
+		public async Task TestBucketAuthAsync()
+		{
+			CbObjectId buildId = CbObjectId.NewObjectId();
+			// fetch build in a namespace we do not have access to
+			{
+				using HttpResponseMessage result = await _httpClient!.GetAsync(new Uri($"api/v2/builds/test-namespace-no-access/{BucketId}/{buildId}", UriKind.Relative));
+				Assert.AreEqual(HttpStatusCode.Forbidden, result.StatusCode);
+			}
+
+			// fetch build in a namespace we have access to but a bucket we do not have access to
+			{
+				using HttpResponseMessage result = await _httpClient!.GetAsync(new Uri($"api/v2/builds/{TestNamespace}/project.type.branch.secret-platform/{buildId}", UriKind.Relative));
+				Assert.AreEqual(HttpStatusCode.Forbidden, result.StatusCode);
+			}
+
+			// fetch build in a namespace we have access and a bucket we have access to
+			{
+				using HttpResponseMessage result = await _httpClient!.GetAsync(new Uri($"api/v2/builds/{TestNamespace}/project.type.branch.platform/{buildId}", UriKind.Relative));
+				// not found result because we haven't actually submitted this build
+				Assert.AreEqual(HttpStatusCode.NotFound, result.StatusCode);
+			}
+		}
+
 		private static CbObject GetBlockBuildObject()
 		{
 			CbWriter writer = new CbWriter();

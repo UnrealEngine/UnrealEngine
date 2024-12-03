@@ -3,10 +3,12 @@
 using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
 using System.Threading.Tasks;
+using EpicGames.Core;
 using EpicGames.Horde.Storage;
 using Jupiter.Common;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace Jupiter.Controllers
@@ -28,9 +30,7 @@ namespace Jupiter.Controllers
 		}
 
 		[HttpGet("{ns}")]
-		public async Task<IActionResult> VerifyAsync(
-			[FromRoute][Required] NamespaceId ns
-			)
+		public async Task<IActionResult> VerifyAsync([FromRoute][Required] NamespaceId ns)
 		{
 			ActionResult? result = await _requestHelper.HasAccessToNamespaceAsync(User, Request, ns, new[] { JupiterAclAction.ReadObject });
 			if (result != null)
@@ -42,9 +42,7 @@ namespace Jupiter.Controllers
 		}
 
 		[HttpGet("{ns}/actions")]
-		public IActionResult Actions(
-			[FromRoute][Required] NamespaceId ns
-		)
+		public IActionResult Actions([FromRoute][Required] NamespaceId ns)
 		{
 			NamespacePolicy policy = _namespacePolicyResolver.GetPoliciesForNs(ns);
 
@@ -61,6 +59,29 @@ namespace Jupiter.Controllers
 			}
 
 			return Ok(new JsonResult(new { Actions = allowedActions }));
+		}
+
+		
+		[HttpGet("{ns}/{bucket}/actions")]
+		public IActionResult Actions([FromRoute][Required] NamespaceId ns, [FromRoute][Required] BucketId bucket)
+		{
+			List<JupiterAclAction> allowedActions = new List<JupiterAclAction>();
+			
+			CaptureLogger captureLogger = new CaptureLogger();
+			bool policiesFound = false;
+			foreach (AclPolicy acl in _authSettings.CurrentValue.Policies)
+			{
+				policiesFound = true;
+				allowedActions.AddRange(acl.Resolve(User, new AccessScope(ns, bucket), captureLogger));
+			}
+
+			if (!policiesFound)
+			{
+				captureLogger.LogWarning("No policies set so no actions generated");
+				return BadRequest(new JsonResult(new { Actions = allowedActions, LogOutput = captureLogger.RenderLines() }));
+			}
+
+			return Ok(new JsonResult(new { Actions = allowedActions , LogOutput = captureLogger.RenderLines()}));
 		}
 	}
 

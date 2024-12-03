@@ -2,7 +2,6 @@
 
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Threading.Tasks;
 using EpicGames.Horde.Storage;
 using Jupiter.Common;
@@ -41,7 +40,7 @@ namespace Jupiter
 
 			try
 			{
-				if (!accessRequest.Actions.Any())
+				if (accessRequest.Actions.Length == 0)
 				{
 					throw new Exception("At least 1 AclAction has to be specified for the namespace access request");
 				}
