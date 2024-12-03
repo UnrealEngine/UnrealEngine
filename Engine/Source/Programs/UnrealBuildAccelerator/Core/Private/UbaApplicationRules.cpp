@@ -542,6 +542,11 @@ namespace uba
 		{
 			return file.Contains(TC(".uba."));
 		}
+
+		virtual bool AllowDetach() const
+		{
+			return true;
+		}
 	};
 
 	class ApplicationRulesUbaObjTool : public ApplicationRules
