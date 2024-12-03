@@ -329,7 +329,7 @@ namespace HordeServer.Telemetry.Metrics
 		}
 
 		/// <inheritdoc/>
-		public async Task<List<IMetric>> FindAsync(TelemetryStoreId telemetryStoreId, MetricId[] metricIds, DateTime? minTime = null, DateTime? maxTime = null, string? group = null, int maxResults = 50, CancellationToken cancellationToken = default)
+		public async Task<List<IMetric>> FindAsync(TelemetryStoreId telemetryStoreId, MetricId[] metricIds, DateTime? minTime = null, DateTime? maxTime = null, string[]? groups = null, bool enumerate = false, int maxResults = 50, CancellationToken cancellationToken = default)
 		{
 			FilterDefinition<MetricDocument> filter = FilterDefinition<MetricDocument>.Empty;
 			filter &= Builders<MetricDocument>.Filter.Eq(x => x.TelemetryStoreId, telemetryStoreId);
@@ -345,48 +345,51 @@ namespace HordeServer.Telemetry.Metrics
 
 			filter &= Builders<MetricDocument>.Filter.In(x => x.MetricId, metricIds);
 
-			if (group != null)
+			if (groups != null)
 			{
-				filter &= Builders<MetricDocument>.Filter.Eq(x => x.Group, group);
+				filter &= Builders<MetricDocument>.Filter.In(x => x.Group, groups);
 			}
 
 			List<MetricDocument> results = await _metrics.Find(filter).SortByDescending(x => x.Time).Limit(maxResults).ToListAsync(cancellationToken);
 
 			HashSet<string> filterGroups = new HashSet<string>();
-			if (_analyticsConfig.CurrentValue.TryGetTelemetryStore(telemetryStoreId, out TelemetryStoreConfig? telemetryStoreConfig))
+			if (!enumerate)
 			{
-				foreach (MetricId metricId in metricIds)
+				if (_analyticsConfig.CurrentValue.TryGetTelemetryStore(telemetryStoreId, out TelemetryStoreConfig? telemetryStoreConfig))
 				{
-					MetricConfig? metricConfig;
-					if (telemetryStoreConfig.TryGetMetric(metricId, out metricConfig))
+					foreach (MetricId metricId in metricIds)
 					{
-						if (metricConfig.TopN > 0 || metricConfig.BottomN > 0)
+						MetricConfig? metricConfig;
+						if (telemetryStoreConfig.TryGetMetric(metricId, out metricConfig))
 						{
-
-							List<string> ordered = results.Where(x => x.MetricId == metricId).GroupBy(x => x.Group, x => x).Select(x => (x.Key, x.Sum(x => x.Value))).OrderByDescending(x => x.Item2).Select(x => x.Item1).ToList();
-
-							if (ordered.Count <= metricConfig.TopN && ordered.Count <= metricConfig.BottomN)
+							if (metricConfig.TopN > 0 || metricConfig.BottomN > 0)
 							{
-								continue;
-							}
 
-							if (metricConfig.TopN > 0)
-							{
-								foreach (string groupName in ordered.TakeLast(ordered.Count - metricConfig.TopN))
+								List<string> ordered = results.Where(x => x.MetricId == metricId).GroupBy(x => x.Group, x => x).Select(x => (x.Key, x.Sum(x => x.Value))).OrderByDescending(x => x.Item2).Select(x => x.Item1).ToList();
+
+								if (ordered.Count <= metricConfig.TopN && ordered.Count <= metricConfig.BottomN)
 								{
-									filterGroups.Add(groupName);
+									continue;
 								}
-							}
-							else
-							{
-								foreach (string groupName in ordered.Take(ordered.Count - metricConfig.BottomN))
+
+								if (metricConfig.TopN > 0)
 								{
-									filterGroups.Add(groupName);
+									foreach (string groupName in ordered.TakeLast(ordered.Count - metricConfig.TopN))
+									{
+										filterGroups.Add(groupName);
+									}
+								}
+								else
+								{
+									foreach (string groupName in ordered.Take(ordered.Count - metricConfig.BottomN))
+									{
+										filterGroups.Add(groupName);
+									}
 								}
 							}
 						}
 					}
-				}				 
+				}
 			}
 
 			return results.Where(x => !filterGroups.Contains(x.Group)).ToList().ConvertAll<MetricDocument, IMetric>(x => x);
