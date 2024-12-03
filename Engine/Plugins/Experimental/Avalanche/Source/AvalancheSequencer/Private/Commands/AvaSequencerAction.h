@@ -26,6 +26,8 @@ public:
 
 	virtual void OnSequencerCreated() {}
 
+	virtual void OnSequencerClosed() {}
+
 protected:
 	/** Utility function to directly retrieve the Sequencer Selection from the Owner Ava Sequencer */
 	TSharedPtr<UE::Sequencer::FSequencerSelection> GetSequencerSelection() const;

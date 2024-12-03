@@ -44,6 +44,8 @@ public:
 
 	void AlignToPlayhead();
 
+	void CloseToolWindow();
+
 private:
 	struct FStaggerLayerBarElement
 	{
@@ -66,6 +68,7 @@ private:
 
 	//~ Begin FAvaSequencerAction
 	virtual void MapAction(const TSharedRef<FUICommandList>& InCommandList) override;
+	virtual void OnSequencerClosed() override;
 	//~ End FAvaSequencerAction
 
 	bool CanExecute() const;

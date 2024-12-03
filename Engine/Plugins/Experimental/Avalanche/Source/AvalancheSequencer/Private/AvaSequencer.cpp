@@ -307,10 +307,16 @@ void FAvaSequencer::EnsureSequencer()
 	Sequencer->GetSelectionChangedObjectGuids().AddSP(this, &FAvaSequencer::OnSequencerSelectionChanged);
 	Sequencer->OnGetIsBindingVisible().BindSP(this, &FAvaSequencer::IsBindingSelected);
 	Sequencer->OnCameraCut().AddSP(this, &FAvaSequencer::OnUpdateCameraCut);
+	Sequencer->OnCloseEvent().AddSP(this, &FAvaSequencer::OnSequencerClosed);
 
 	if (IAvaSequenceProvider* const SequenceProvider = Provider.GetSequenceProvider())
 	{
 		SequenceProvider->OnEditorSequencerCreated(Sequencer);
+
+		for (const TSharedRef<FAvaSequencerAction>& SequencerAction : SequencerActions)
+		{
+			SequencerAction->OnSequencerCreated();
+		}
 	}
 
 	// Create ease curve tool and map commands
@@ -1867,6 +1873,19 @@ void FAvaSequencer::ExtendSidebarMarkedFramesMenu(FMenuBuilder& OutMenuBuilder)
 			const TSharedRef<SWidget> DetailsWidget = SNew(SAvaMarkDetails, Sequence, MarkedFrames[MarkIndex]);
 			OutMenuBuilder.AddWidget(DetailsWidget, FText::GetEmpty(), /*bInNoIndent=*/true);
 		}
+	}
+}
+
+void FAvaSequencer::OnSequencerClosed(const TSharedRef<ISequencer> InSequencer)
+{
+	if (InSequencer != GetSequencer())
+	{
+		return;
+	}
+
+	for (const TSharedRef<FAvaSequencerAction>& SequencerAction : SequencerActions)
+	{
+		SequencerAction->OnSequencerClosed();
 	}
 }
 

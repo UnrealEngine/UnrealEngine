@@ -16,6 +16,7 @@ class FAvaEditorSelection;
 class FAvaSequencerAction;
 class FAvaSequencerCleanView;
 class FAvaSequencerController;
+class FAvaStaggerTool;
 class FExtender;
 class FMenuBuilder;
 class FProperty;
@@ -231,6 +232,8 @@ private:
 
 	void ExtendSidebarSelectionMenu(FMenuBuilder& OutMenuBuilder);
 	void ExtendSidebarMarkedFramesMenu(FMenuBuilder& OutMenuBuilder);
+
+	void OnSequencerClosed(const TSharedRef<ISequencer> InSequencer);
 
 	FOnViewedSequenceChanged OnViewedSequenceChanged;
 

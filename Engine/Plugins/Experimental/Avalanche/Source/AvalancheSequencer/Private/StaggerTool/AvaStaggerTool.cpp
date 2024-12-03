@@ -46,6 +46,7 @@ FAvaStaggerTool::FAvaStaggerTool(FAvaSequencer& InOwner)
 
 FAvaStaggerTool::~FAvaStaggerTool()
 {
+	CloseToolWindow();
 }
 
 TObjectPtr<UAvaSequencerStaggerSettings> FAvaStaggerTool::GetSettings() const
@@ -58,6 +59,11 @@ void FAvaStaggerTool::MapAction(const TSharedRef<FUICommandList>& InCommandList)
 	InCommandList->MapAction(FAvaSequencerCommands::Get().OpenStaggerTool
 		, FExecuteAction::CreateSP(this, &FAvaStaggerTool::Execute)
 		, FCanExecuteAction::CreateSP(this, &FAvaStaggerTool::CanExecute));
+}
+
+void FAvaStaggerTool::OnSequencerClosed()
+{
+	CloseToolWindow();
 }
 
 bool FAvaStaggerTool::CanExecute() const
@@ -115,7 +121,7 @@ void FAvaStaggerTool::BindToSequencerSelectionChange()
 	{
 		if (const TSharedPtr<FSequencerSelection> Selection = ViewModel->GetSelection())
 		{
-			Selection->OnChanged.AddRaw(this, &FAvaStaggerTool::OnSequencerSelectionChanged);
+			Selection->OnChanged.AddSP(this, &FAvaStaggerTool::OnSequencerSelectionChanged);
 		}
 	}
 }
@@ -163,6 +169,16 @@ void FAvaStaggerTool::OnSequencerSelectionChanged()
 	if (Settings->bAutoApply)
 	{
 		OnApply();
+	}
+}
+
+void FAvaStaggerTool::CloseToolWindow()
+{
+	if (ToolWindow.IsValid())
+	{
+		ToolWindow->RequestDestroyWindow();
+		ToolWindow.Reset();
+		ToolWindow = nullptr;
 	}
 }
 
@@ -426,14 +442,28 @@ TArray<TViewModelPtr<FLayerBarModel>> FAvaStaggerTool::GatherAllSelectedLayerBar
 
 		for (const FViewModelPtr& ViewModel : SequencerSelection->Outliner)
 		{
-			if (const TViewModelPtr<ITrackAreaExtension> TrackArea = ViewModel.ImplicitCast())
+			const TViewModelPtr<ITrackAreaExtension> Track = ViewModel.ImplicitCast();
+			if (!Track.IsValid())
 			{
-				for (const FViewModelPtr& TrackAreaModel : TrackArea->GetTopLevelChildTrackAreaModels())
+				continue;
+			}
+
+			for (const FViewModelPtr& TrackAreaModel : Track->GetTopLevelChildTrackAreaModels())
+			{
+				if (const TViewModelPtr<FLayerBarModel> LayerBarModel = TrackAreaModel.ImplicitCast())
 				{
-					if (const TViewModelPtr<FLayerBarModel> LayerBarModel = TrackAreaModel.ImplicitCast())
+					if (!LayerBarModels.Contains(LayerBarModel))
 					{
 						LayerBarModels.Add(LayerBarModel);
 					}
+				}
+			}
+
+			for (const TViewModelPtr<FLayerBarModel>& LayerBarModel : Track->GetTrackAreaModelListAs<FLayerBarModel>())
+			{
+				if (!LayerBarModels.Contains(LayerBarModel))
+				{
+					LayerBarModels.Add(LayerBarModel);
 				}
 			}
 		}
@@ -451,25 +481,23 @@ TArray<TViewModelPtr<FLayerBarModel>> FAvaStaggerTool::GatherAllSelectedLayerBar
 		}
 	}
 
-	// Remove all layer bars that have a descendant that is selected
-	LayerBarModels.RemoveAll([SequencerSelection](const TViewModelPtr<FLayerBarModel>& InLayerBarModel)
+	// Disallow operations on all layer bars that have a descendant that is selected
+	for (const TViewModelPtr<FLayerBarModel>& InLayerBarModel : LayerBarModels)
+	{
+		const TViewModelPtr<IOutlinerExtension> OutlinerExtension = InLayerBarModel->GetLinkedOutlinerItem();
+		if (!OutlinerExtension.IsValid())
 		{
-			const TViewModelPtr<IOutlinerExtension> OutlinerExtension = InLayerBarModel->GetLinkedOutlinerItem();
-			if (!OutlinerExtension.IsValid())
-			{
-				return false;
-			}
+			continue;
+		}
 
-			for (const TViewModelPtr<IOutlinerExtension>& ChildOutlinerExtension : OutlinerExtension.AsModel()->GetDescendantsOfType<IOutlinerExtension>())
+		for (const TViewModelPtr<IOutlinerExtension>& ChildOutlinerExtension : OutlinerExtension.AsModel()->GetDescendantsOfType<IOutlinerExtension>())
+		{
+			if (SequencerSelection->Outliner.IsSelected(ChildOutlinerExtension))
 			{
-				if (SequencerSelection->Outliner.IsSelected(ChildOutlinerExtension))
-				{
-					return true;
-				}
+				return {};
 			}
-
-			return false;
-		});
+		}
+	}
 
 	return LayerBarModels;
 }
