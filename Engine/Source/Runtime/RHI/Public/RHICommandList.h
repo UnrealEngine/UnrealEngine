@@ -259,6 +259,7 @@ enum class ERayTracingLocalShaderBindingType : uint8
 {
 	Persistent,		//< Binding contains persistent data
 	Transient,		//< Binding contains transient data
+	Clear,			//< Clear SBT record data		
 	Validation		//< Binding only used for validating persistently stored data in the SBT
 };
 
