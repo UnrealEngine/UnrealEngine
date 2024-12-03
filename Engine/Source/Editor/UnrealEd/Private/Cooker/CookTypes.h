@@ -772,3 +772,5 @@ FMultiPackageReaderResults GetSaveExportsAndImports(UPackage* Package, UObject* 
 IPackageWriter::ECommitStatus PackageResultToCommitStatus(ESavePackageResult Result);
 
 extern int32 GCookProgressDisplay;
+
+const TCHAR* LexToString(UE::Cook::ECookResult CookResult);

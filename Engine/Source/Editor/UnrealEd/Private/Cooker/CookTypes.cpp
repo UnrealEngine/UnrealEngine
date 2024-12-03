@@ -1119,3 +1119,24 @@ IPackageWriter::ECommitStatus PackageResultToCommitStatus(ESavePackageResult Res
 		return IPackageWriter::ECommitStatus::Error;
 	}
 }
+
+const TCHAR* LexToString(UE::Cook::ECookResult CookResult)
+{
+	using namespace UE::Cook;
+	switch (CookResult)
+	{
+	case ECookResult::NotAttempted:
+		return TEXT("NotAttempted");
+	case ECookResult::Succeeded:
+		return TEXT("Succeeded");
+	case ECookResult::Failed:
+		return TEXT("Failed");
+	case ECookResult::NeverCookPlaceholder:
+		return TEXT("NeverCookPlaceholder");
+	case ECookResult::Invalid:
+		[[fallthrough]];
+	default:
+		return TEXT("Invalid");
+		break;
+	}
+}

@@ -906,6 +906,31 @@ void FCookWorkerServer::SendMessageInLock(const IMPCollectorMessage& Message)
 	}
 }
 
+FString WriteCookStatus(FPackageData& PackageData, TConstArrayView<const ITargetPlatform*> SessionPlatforms)
+{
+	FString Result;
+	Result.Reserve(256);
+	auto BoolToString = [](bool bValue)
+		{
+			return bValue ? TEXT("true") : TEXT("false");
+		};
+	for (const ITargetPlatform* TargetPlatform : SessionPlatforms)
+	{
+		FPackagePlatformData* PlatformData = PackageData.FindPlatformData(TargetPlatform);
+		Result.Appendf(TEXT("[ %s: { Reachable: %s, Cookable: %s, CookResult: %s }, "),
+			*TargetPlatform->PlatformName(), BoolToString(PlatformData && PlatformData->IsReachable()),
+			BoolToString(PlatformData && PlatformData->IsCookable()),
+			(PlatformData ? ::LexToString(PlatformData->GetCookResults()) : TEXT("<NotCooked>")));
+	}
+	if (Result.Len() >= 2)
+	{
+		Result.LeftChopInline(2); // Remove the trailing ", "
+		Result.Append(TEXT(" ]"));
+	}
+
+	return Result;
+}
+
 void FCookWorkerServer::RecordResults(FPackageResultsMessage& Message)
 {
 	check(TickState.TickThread == ECookDirectorThread::SchedulerThread);
@@ -924,8 +949,11 @@ void FCookWorkerServer::RecordResults(FPackageResultsMessage& Message)
 		if (PendingPackages.Remove(PackageData) != 1)
 		{
 			UE_LOG(LogCook, Display,
-				TEXT("CookWorkerServer %d received FPackageResultsMessage for package %s which is not a pending package. Ignoring it."),
-				ProfileId, *Result.GetPackageName().ToString());
+				TEXT("CookWorkerServer %d received FPackageResultsMessage for package %s which is not a pending package. Ignoring it.")
+				TEXT("\n\tState = %s, WorkerId = %s, CookResults = { %s }"),
+				ProfileId, *Result.GetPackageName().ToString(),
+				LexToString(PackageData->GetState()), *Director.GetDisplayName(PackageData->GetWorkerAssignment()),
+				*WriteCookStatus(*PackageData, COTFS.GetSessionPlatforms()));
 			continue;
 		}
 		bRetiredAnyPackages = true;
