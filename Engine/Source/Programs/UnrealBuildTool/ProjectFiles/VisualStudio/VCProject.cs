@@ -2336,7 +2336,14 @@ namespace UnrealBuildTool
 					TargetRules TargetRulesObject;
 					try
 					{
-						TargetRulesObject = Combination.ProjectTarget!.CreateRulesDelegate(Platform, Configuration);
+						if (Combination.Architecture != null)
+						{
+							TargetRulesObject = Combination.ProjectTarget!.CreateRulesDelegateWithArch(Platform, Configuration, (UnrealArch)Combination.Architecture);
+						}
+						else
+						{
+							TargetRulesObject = Combination.ProjectTarget!.CreateRulesDelegate(Platform, Configuration);
+						}
 					}
 					catch (BuildException)
 					{

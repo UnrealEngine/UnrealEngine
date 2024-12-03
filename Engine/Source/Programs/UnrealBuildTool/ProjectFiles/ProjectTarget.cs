@@ -20,6 +20,9 @@ namespace UnrealBuildTool
 		/// Delegate for creating a rules instance for a given platform/configuration
 		public Func<UnrealTargetPlatform, UnrealTargetConfiguration, TargetRules> CreateRulesDelegate;
 
+		/// Delegate for creating a rules instance for a given platform/configuration/architecture
+		public Func<UnrealTargetPlatform, UnrealTargetConfiguration, UnrealArch, TargetRules> CreateRulesDelegateWithArch;
+
 		public string Name => TargetFilePath.GetFileNameWithoutAnyExtensions();
 
 		public override string ToString()
@@ -33,7 +36,8 @@ namespace UnrealBuildTool
 			FileReference? UnrealProjectFilePath,
 			TargetRules? TargetRules,
 			UnrealTargetPlatform[] SupportedPlatforms,
-			Func<UnrealTargetPlatform, UnrealTargetConfiguration, TargetRules> CreateRulesDelegate
+			Func<UnrealTargetPlatform, UnrealTargetConfiguration, TargetRules> CreateRulesDelegate,
+			Func<UnrealTargetPlatform, UnrealTargetConfiguration, UnrealArch, TargetRules> CreateRulesDelegateWithArch
 			)
 			: base(SupportedPlatforms)
 		{
@@ -42,6 +46,7 @@ namespace UnrealBuildTool
 			this.UnrealProjectFilePath = UnrealProjectFilePath;
 			this.TargetRules = TargetRules;
 			this.CreateRulesDelegate = CreateRulesDelegate;
+			this.CreateRulesDelegateWithArch = CreateRulesDelegateWithArch;
 		}
 	}
 }
