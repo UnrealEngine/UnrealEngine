@@ -212,8 +212,14 @@ private:
 	template<typename __StructType, typename __ValueType, EName __BasePropertyName>
 	friend ENGINE_API FArchive& operator<<(FArchive& Ar, FPerQualityLevelProperty<__StructType, __ValueType, __BasePropertyName>& Property);
 
-	/* Store values here during harvesting so they can be restored during PostSave. */
-	QualityLevelProperty::FSavedData<ValueType> SavedValue;
+	/** 
+	* Store values here during harvesting so they can be restored during PostSave. 
+	* Why is this a TPimplPtr<...>. The idea is to only restore the state if it was first saved in SavedValue.
+	* To detect if a value was saved, I simply check if the object was allocated. Using a TUniquePtr<...> would be better
+	* but compilation fails because this class has a compiler generated copy operator and a unique ptr can't be copied. So using
+	* a TPimplPtr is equivalent to using a unique ptr but it can be deep copied and the compiler is happy.
+	*/
+	TPimplPtr<QualityLevelProperty::FSavedData<ValueType>, EPimplPtrMode::DeepCopy> SavedValue;
 #endif
 
 };
