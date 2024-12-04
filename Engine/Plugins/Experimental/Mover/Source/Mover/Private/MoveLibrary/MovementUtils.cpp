@@ -14,6 +14,8 @@
 namespace UE::MoverUtils
 {
 	const double SMALL_MOVE_DISTANCE = 1e-3;
+	const double VERTICAL_SLOPE_NORMAL_MAX_DOT = 0.001f; // Slope is vertical if Abs(UpDirection) <= this threshold. Accounts for precision problems that sometimes angle normals slightly off horizontal for vertical surface.
+
 	const float  VELOCITY_INPUT_NO_ACCELERATION_DIFFERENCE = 1.01f;
 }
 
