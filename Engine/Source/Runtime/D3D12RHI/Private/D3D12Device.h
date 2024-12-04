@@ -212,6 +212,7 @@ public:
 
 	ID3D12Device5*							  GetDevice5();
 	ID3D12Device7*							  GetDevice7();
+	ID3D12Device9*							  GetDevice9();
 
 	FD3D12RayTracingPipelineCache*			  GetRayTracingPipelineCache           () { return RayTracingPipelineCache;            }
 	FD3D12Buffer*							  GetRayTracingDispatchRaysDescBuffer  (ED3D12QueueType QueueType) { return Queues[(uint32)QueueType].RayTracingDispatchRaysDescBuffer; }

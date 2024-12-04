@@ -188,6 +188,11 @@ ID3D12Device7* FD3D12Device::GetDevice7()
 {
 	return GetParentAdapter()->GetD3DDevice7();
 }
+
+ID3D12Device9* FD3D12Device::GetDevice9()
+{
+	return GetParentAdapter()->GetD3DDevice9();
+}
 #endif // D3D12_RHI_RAYTRACING
 
 #if D3D12_SUPPORTS_DXGI_DEBUG
