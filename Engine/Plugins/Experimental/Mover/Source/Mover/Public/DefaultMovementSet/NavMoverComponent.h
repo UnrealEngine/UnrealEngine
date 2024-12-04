@@ -99,8 +99,10 @@ public:
 	
 	/** Returns location of controlled actor - meaning center of collision bounding box */
 	virtual FVector GetLocation() const override;
-	/** Returns location of controlled actor's "feet" meaning center of bottom of collision bounding box */
+	/** Returns location of controlled actor's "feet": the center bottom of its collision bounding box at its current location */
 	virtual FVector GetFeetLocation() const override;
+	/** Returns location of controlled actor's "feet": the center bottom of its collision bounding box, as if it was at a specific location */
+	virtual FVector GetFeetLocationAt(FVector ComponentLocation) const;
 	/** Returns based location of controlled actor */
 	virtual FBasedPosition GetFeetLocationBased() const override;
 

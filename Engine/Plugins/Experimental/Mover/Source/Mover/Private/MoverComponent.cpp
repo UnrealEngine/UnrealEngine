@@ -38,7 +38,7 @@
 namespace MoverComponentCVars
 {
 	static int32 WarnOnPostSimDifference = 0;
-	static FAutoConsoleVariableRef CVarMoverWarnOnPostSimDifference(
+	FAutoConsoleVariableRef CVarMoverWarnOnPostSimDifference(
 		TEXT("mover.debug.WarnOnPostSimDifference"),
 		WarnOnPostSimDifference,
 		TEXT("If != 0, then any differences between the sim sync state and the component locations just after movement simulation will emit warnings.\n")

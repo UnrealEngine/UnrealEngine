@@ -108,6 +108,12 @@ FVector UNavMoverComponent::GetFeetLocation() const
 	return UpdatedComponent ? (UpdatedComponent->GetComponentLocation() - FVector(0,0,UpdatedComponent->Bounds.BoxExtent.Z)) : FNavigationSystem::InvalidLocation;
 }
 
+FVector UNavMoverComponent::GetFeetLocationAt(FVector ComponentLocation) const
+{
+	const USceneComponent* UpdatedComponent = Cast<USceneComponent>(GetUpdatedObject());
+	return UpdatedComponent ? (ComponentLocation - FVector(0, 0, UpdatedComponent->Bounds.BoxExtent.Z)) : FNavigationSystem::InvalidLocation;
+}
+
 FBasedPosition UNavMoverComponent::GetFeetLocationBased() const
 {
 	FBasedPosition BasedPosition(NULL, GetFeetLocation());

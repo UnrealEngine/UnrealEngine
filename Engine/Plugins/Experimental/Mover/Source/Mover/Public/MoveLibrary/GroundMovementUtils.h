@@ -101,4 +101,33 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = Mover)
 	static bool CanStepUpOnHitSurface(const FHitResult& Hit);
+
+public:	
+	// Threadsafe movement queries
+
+	/** Tests a potential movement along a walkable surface. 
+	 * Modifies InOutHit with final movement hit data
+     * Appends to InOutMoveRecord with any movement substeps
+	 * Returns the percent of time applied, with 0.0 meaning no movement would occur. 
+	 */
+	UFUNCTION(BlueprintCallable, Category = Mover)
+	static float TestGroundedMoveAlongHitSurface(const FMovingComponentSet& MovingComps, const FVector& OriginalMoveDelta, const FVector& LocationAtHit, const FQuat& TargetRotation, bool bHandleImpact, float MaxStepHeight, float MaxWalkSlopeCosine, FHitResult& InOutHit, FMovementRecord& InOutMoveRecord);
+
+	/** Tests potential movement of a component up/down to adjust to a walkable floor. Intended for use while performing ground movement. 
+	 * Modifies InOutCurrentFloor to account for adjustments, if any was made
+     * Appends to InOutMoveRecord with any movement substeps
+	 * Returns new location, including any adjustment if it was made
+	 */
+	UFUNCTION(BlueprintCallable, Category = Mover)
+	static FVector TestMoveToAdjustToFloor(const FMovingComponentSet& MovingComps, const FVector& Location, const FQuat& Rotation, float MaxWalkSlopeCosine, FFloorCheckResult& InOutCurrentFloor, FMovementRecord& InOutMoveRecord);
+
+	/** Tests potential up-and-over movement of a component to overcome a blocking obstacle hit, such as moving up steps or slope.
+	 * Sets OutFloorTestResult with final floor info (optional)
+	 * Sets OutFinalLocation with final component location
+     * Appends to InOutMoveRecord with any movement substeps
+	 * Returns whether any movement was possible.
+	 */
+	static bool TestMoveToStepOver(const FMovingComponentSet& MovingComps, const FVector& GravDir, float MaxStepHeight, float MaxWalkSlopeCosine, float FloorSweepDistance, const FVector& MoveDelta, const FQuat& Rotation, const FHitResult& MoveHitResult, const FFloorCheckResult& CurrentFloor, bool bIsFalling, FOptionalFloorCheckResult* OutFloorTestResult, FVector& OutFinalLocation, FMovementRecord& InOutMoveRecord);
+
+
 };

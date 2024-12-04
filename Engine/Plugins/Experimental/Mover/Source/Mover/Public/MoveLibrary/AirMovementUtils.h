@@ -76,4 +76,17 @@ public:
     UFUNCTION(BlueprintCallable, Category=Mover)
     static float TryMoveToFallAlongSurface(const FMovingComponentSet& MovingComps, const FVector& Delta, float PctOfDeltaToMove, const FQuat Rotation, const FVector& Normal, FHitResult& Hit, bool bHandleImpact, float FloorSweepDistance, float MaxWalkSlopeCosine, FFloorCheckResult& OutFloorResult, FMovementRecord& MoveRecord);
 
+public:	
+	// Threadsafe movement queries
+
+	/** Tests potential movement of a component falling/sliding along a surface, while checking for landing on a walkable surface. Intended for use while falling. 
+	 * Modifies InOutHit with final movement hit data
+	 * Sets OutFloorResult with any found walkable surface info
+     * Appends to InOutMoveRecord with any movement substeps
+	 * Returns the percent of time applied, with 0.0 meaning no movement would occur. 
+	 */
+	UFUNCTION(BlueprintCallable, Category = Mover)
+	static float TestFallingMoveAlongHitSurface(const FMovingComponentSet& MovingComps, const FVector& OriginalMoveDelta, const FVector& LocationAtHit, const FQuat& TargetRotation, bool bHandleImpact, float FloorSweepDistance, float MaxWalkSlopeCosine, FHitResult& InOutHit, FFloorCheckResult& OutFloorResult, FMovementRecord& InOutMoveRecord);
+
+
 };
