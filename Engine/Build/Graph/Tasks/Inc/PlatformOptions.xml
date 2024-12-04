@@ -50,12 +50,20 @@
 <Option Name="CookedEditorPlatformsToSkipTests" DefaultValue="" Restrict=".*" Description="List of editor cooked platforms that editor tests won't be run on" />
 <Option Name="PlatformsToSkipTests" DefaultValue="" Restrict=".*" Description="List of platforms that all tests won't be run on. Overrides Editor/TargetPlatformsToSkipTests when non-empty." />
 
-<Macro Name="AddPlatform" Arguments="Platform;IsConsole;IsEnabled" OptionalArguments="IsVirtualized">
+<!-- Packaging isn't supported by Gauntlet yet :( )-->
+<Property Name="PlatformsToSkipPackaging" Value="Win64+Linux" />
+
+<!-- These platforms can't run from loose staged content-->
+<Property Name="PlatformsThatRequirePackaging" Value="Android+IOS" />
+
+<Macro Name="AddPlatform" Arguments="Platform;IsConsole;IsEnabled" OptionalArguments="IsVirtualized;TestWithStageBuildOnly">
 	<Property Name="IsVirtualized" Value="('$(IsVirtualized)' != '' and '$(IsVirtualized)' != 'false')"/>
+	<Property Name="TestWithStageBuildOnly" Value="('$(TestWithStageBuildOnly)' != '' and '$(TestWithStageBuildOnly)' != 'false')"/>
 	<Property Name="AllTargetPlatforms" Value="$(AllTargetPlatforms)+$(Platform)" If="!ContainsItem('$(AllTargetPlatforms)', '$(Platform)', '+')"/>
 	<Property Name="AllConsolePlatforms" Value="$(AllConsolePlatforms)+$(Platform)" If="$(IsConsole) and !ContainsItem('$(AllConsolePlatforms)', '$(Platform)', '+')"/>
 	<Property Name="AllVirtualizedPlatforms" Value="$(AllVirtualizedPlatforms)+$(Platform)" If="$(IsVirtualized) And !ContainsItem('$(AllVirtualizedPlatforms)', '$(Platform)', '+')"/>
 	<Property Name="TargetPlatforms" Value="$(TargetPlatforms)+$(Platform)" If="$(IsEnabled) and !ContainsItem('$(TargetPlatforms)', '$(Platform)', '+')"/>
+	<Property Name="PlatformsToSkipPackaging" Value="$(PlatformsToSkipPackaging)+$(Platform)" If="$(TestWithStageBuildOnly) and !ContainsItem('$(PlatformsToSkipPackaging)', '$(Platform)', '+')"/>
 </Macro>
 	
 <!-- Include any scripts from platform extensions -->
@@ -158,12 +166,6 @@
 		<Property Name="RequiredEditorPlatforms" Value="$(RequiredEditorPlatforms)+$(CookedEditorPlatform)" />
 	</Do>
 </ForEach>
-
-<!-- Packaging isn't supported by Gauntlet yet :( )-->
-<Property Name="PlatformsToSkipPackaging" Value="Win64+Linux" />
-
-<!-- These platforms can't run from loose staged content-->
-<Property Name="PlatformsThatRequirePackaging" Value="Android+IOS" />
 
 <Option Name="WithDebugTargets" DefaultValue="false" Description="Build Debug configurations"/>
 <Option Name="WithDevelopmentTargets" DefaultValue="false" Description="Build Development configurations"/>
