@@ -3870,11 +3870,11 @@ bool UnrealToUsd::ConvertAnimSequence(UAnimSequence* AnimSequence, pxr::UsdPrim&
 		// Blend shape weights
 		for (int32 TimeCode = 0; TimeCode < NumTimeCodes; ++TimeCode)
 		{
-			const float AnimTime = TimeCode / TimeCodesPerSecond;
+			const double AnimTime = TimeCode / TimeCodesPerSecond;
 
 			FBlendedCurve BlendedCurve;
-			const bool bForceUseRawData = true;
-			AnimSequence->EvaluateCurveData(BlendedCurve, AnimTime, bForceUseRawData);
+			constexpr bool bForceUseRawData = true;
+			AnimSequence->EvaluateCurveData(BlendedCurve,  FAnimExtractContext(static_cast<double>(AnimTime)), bForceUseRawData);
 
 			BlendShapeNames.clear();
 			BlendShapeNames.reserve(BlendedCurve.Num());

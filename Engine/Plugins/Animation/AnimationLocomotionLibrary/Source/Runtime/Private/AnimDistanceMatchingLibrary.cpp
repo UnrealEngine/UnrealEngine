@@ -93,11 +93,14 @@ namespace UE::Anim::DistanceMatchingUtility
 				const float SequenceLength = AnimSequence->GetPlayLength();
 				static const float StepTime = 1.f / 30.f;				
 
+				FAnimExtractContext Context;
 				// Traverse the distance curve, accumulating animated distance until the desired distance is reached.
 				while ((AccumulatedDistance < DistanceTraveled) && (bAllowLooping || (NewTime + StepTime < SequenceLength)))
 				{
-					const float CurrentDistance = AnimSequence->EvaluateCurveData(CurveName, NewTime);
-					const float DistanceAfterStep = AnimSequence->EvaluateCurveData(CurveName, NewTime + StepTime);
+					Context.CurrentTime = NewTime;
+					const float CurrentDistance = AnimSequence->EvaluateCurveData(CurveName, Context);
+					Context.CurrentTime = NewTime + StepTime;
+					const float DistanceAfterStep = AnimSequence->EvaluateCurveData(CurveName, Context);
 					const float AnimationDistanceThisStep = DistanceAfterStep - CurrentDistance;
 
 					if (!FMath::IsNearlyZero(AnimationDistanceThisStep))
@@ -244,7 +247,7 @@ FSequencePlayerReference UAnimDistanceMatchingLibrary::SetPlayrateToMatchSpeed(c
 				if (!FMath::IsNearlyZero(AnimLength))
 				{
 					// Calculate the speed as: (distance traveled by the animation) / (length of the animation)
-					const FVector RootMotionTranslation = AnimSequence->ExtractRootMotionFromRange(0.0f, AnimLength).GetTranslation();
+					const FVector RootMotionTranslation = AnimSequence->ExtractRootMotionFromRange(0.0f, AnimLength, FAnimExtractContext()).GetTranslation();
 					const float RootMotionDistance = RootMotionTranslation.Size2D();
 					if (!FMath::IsNearlyZero(RootMotionDistance))
 					{

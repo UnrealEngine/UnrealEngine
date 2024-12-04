@@ -774,7 +774,8 @@ void UBlendSpace::TickAssetPlayer(FAnimTickRecord& Instance, struct FAnimNotifyQ
 						{
 							if (Context.RootMotionMode == ERootMotionMode::RootMotionFromEverything && Sample.Animation->bEnableRootMotion)
 							{
-								Context.RootMotionMovementParams.AccumulateWithBlend(Sample.Animation->ExtractRootMotion(PrevSampleDataTime, DeltaTimePosition, Instance.bLooping), SampleEntry.GetClampedWeight());
+								const FAnimExtractContext ExtractionContext(static_cast<double>(PrevSampleDataTime), true, FDeltaTimeRecord(DeltaTimePosition), Instance.bLooping);
+								Context.RootMotionMovementParams.AccumulateWithBlend(Sample.Animation->ExtractRootMotion(ExtractionContext), SampleEntry.GetClampedWeight());
 							}
 						}
 

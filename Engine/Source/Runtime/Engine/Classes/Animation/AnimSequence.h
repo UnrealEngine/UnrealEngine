@@ -431,11 +431,11 @@ public:
 	virtual EAdditiveAnimationType GetAdditiveAnimType() const override { return AdditiveAnimType; }
 	ENGINE_API virtual int32 GetNumberOfSampledKeys() const override;
 	virtual FFrameRate GetSamplingFrameRate() const override { return PlatformTargetFrameRate.Default; }
-	ENGINE_API virtual void EvaluateCurveData(FBlendedCurve& OutCurve, float CurrentTime, bool bForceUseRawData = false) const override;
+	ENGINE_API virtual void EvaluateCurveData(FBlendedCurve& OutCurve, const FAnimExtractContext& AnimExtractContext, bool bForceUseRawData = false) const override;
 
 	UE_DEPRECATED(5.3, "Please use EvaluateCurveData that takes an FName.")
 	virtual float EvaluateCurveData(SmartName::UID_Type CurveUID, float CurrentTime, bool bForceUseRawData = false) const override { return 0.0f; }
-	ENGINE_API virtual float EvaluateCurveData(FName CurveName, float CurrentTime, bool bForceUseRawData = false) const override;
+	ENGINE_API virtual float EvaluateCurveData(FName CurveName, const FAnimExtractContext& AnimExtractContext, bool bForceUseRawData = false) const override;
 
 	UE_DEPRECATED(5.3, "Please use HasCurveData that takes an FName.")
 	virtual bool HasCurveData(SmartName::UID_Type CurveUID, bool bForceUseRawData) const override { return false; }
@@ -443,14 +443,19 @@ public:
 
 	//~ End UAnimSequenceBase Interface
 
+	UE_DEPRECATED(5.6, "Please use ExtractRootMotion with FAnimExtractContext")
+	virtual FTransform ExtractRootMotion(float StartTime, float DeltaTime, bool bAllowLooping) const override final { PRAGMA_DISABLE_DEPRECATION_WARNINGS return UAnimSequenceBase::ExtractRootMotion(StartTime, DeltaTime, bAllowLooping); PRAGMA_ENABLE_DEPRECATION_WARNINGS }
+	UE_DEPRECATED(5.6, "Please use ExtractRootMotionFromRange with FAnimExtractContext")
+	virtual FTransform ExtractRootMotionFromRange(float StartTrackPosition, float EndTrackPosition) const override final { PRAGMA_DISABLE_DEPRECATION_WARNINGS return UAnimSequenceBase::ExtractRootMotionFromRange(StartTrackPosition, EndTrackPosition); PRAGMA_ENABLE_DEPRECATION_WARNINGS }
+	UE_DEPRECATED(5.6, "Please use ExtractRootTrackTransform with FAnimExtractContext")
+	virtual FTransform ExtractRootTrackTransform(float Time, const FBoneContainer* RequiredBones) const override final { PRAGMA_DISABLE_DEPRECATION_WARNINGS return UAnimSequenceBase::ExtractRootTrackTransform(Time, RequiredBones); PRAGMA_ENABLE_DEPRECATION_WARNINGS }
+	
 	// Extract Root Motion transform from the animation
-	ENGINE_API FTransform ExtractRootMotion(float StartTime, float DeltaTime, bool bAllowLooping) const override final;
-
+	ENGINE_API virtual FTransform ExtractRootMotion(const FAnimExtractContext& ExtractionContext) const override final;
 	// Extract Root Motion transform from a contiguous position range (no looping)
-	ENGINE_API FTransform ExtractRootMotionFromRange(float StartTrackPosition, float EndTrackPosition) const override final;
-
+	ENGINE_API virtual FTransform ExtractRootMotionFromRange(double StartTime, double EndTime, const FAnimExtractContext& ExtractionContext) const override final;
 	// Extract the transform from the root track for the given animation position
-	ENGINE_API FTransform ExtractRootTrackTransform(float Time, const FBoneContainer* RequiredBones) const override final;
+	ENGINE_API virtual FTransform ExtractRootTrackTransform(const FAnimExtractContext& ExtractionContext, const FBoneContainer* RequiredBones) const override final;
 
 	// Begin Transform related functions 
 	ENGINE_API virtual void GetAnimationPose(FAnimationPoseData& OutAnimationPoseData, const FAnimExtractContext& ExtractionContext) const override;
@@ -553,16 +558,18 @@ public:
 	ENGINE_API void GetAdditiveBasePose(FCompactPose& OutPose, FBlendedCurve& OutCurve, const FAnimExtractContext& ExtractionContext) const;
 	ENGINE_API void GetAdditiveBasePose(FAnimationPoseData& OutAnimationPoseData, const FAnimExtractContext& ExtractionContext) const;
 
+	UE_DEPRECATED(5.6, "Please use GetBoneTransform with FAnimExtractContext")
+	void GetBoneTransform(FTransform& OutAtom, FSkeletonPoseBoneIndex BoneIndex, double Time, bool bUseRawData, TOptional<EAnimInterpolationType> InterpolationOverride=TOptional<EAnimInterpolationType>()) const { FAnimExtractContext ExtractionContext(Time); ExtractionContext.InterpolationOverride = InterpolationOverride; return GetBoneTransform(OutAtom, BoneIndex, ExtractionContext, bUseRawData); }
+
 	/**
 	 * Get Bone Transform of the Time given, relative to Parent for the Track Given
 	 *
-	 * @param	OutAtom			[out] Output bone transform.
-	 * @param	TrackIndex		Index of track to interpolate.
-	 * @param	Time			Time on track to interpolate to.
+	 * @param	OutAtom					[out] Output bone transform.
+	 * @param	BoneIndex				Index of bone to evaluate.
+	 * @param	FAnimExtractContext		Extraction context containing time and interpolation info.
 	 * @param	bUseRawData		If true, use raw animation data instead of compressed data.
-	 * @param   InterpolationOverride The optional animation interpolation type to use. If not set, it will use the AnimSequence interpolation type.
 	 */
-	ENGINE_API void GetBoneTransform(FTransform& OutAtom, FSkeletonPoseBoneIndex BoneIndex, double Time, bool bUseRawData, TOptional<EAnimInterpolationType> InterpolationOverride=TOptional<EAnimInterpolationType>()) const;
+	ENGINE_API void GetBoneTransform(FTransform& OutAtom, FSkeletonPoseBoneIndex BoneIndex, const FAnimExtractContext& ExtractionContext, bool bUseRawData) const;
 
 	UE_DEPRECATED(5.1, "Use other GetBoneTransform signature using double and skeleton index")
 	void GetBoneTransform(FTransform& OutAtom, int32 TrackIndex, float Time, bool bUseRawData) const {}
@@ -571,7 +578,7 @@ public:
 	 * Get Bone Transform of the Time given, relative to Parent for the Track Given
 	 *
 	 * @param	OutAtom			[out] Output bone transform.
-	 * @param	TrackIndex		Index of track to interpolate.
+	 * @param	BoneIndex		Index of bone to evaluate.
 	 * @param	DecompContext	Decompression context to use.
 	 * @param	bUseRawData		If true, use raw animation data instead of compressed data.
 	 */

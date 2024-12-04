@@ -261,17 +261,17 @@ FTransform ExtractRootMotionFromAnimationAsset(const UAnimationAsset* Animation,
 	
 	if (const UAnimMontage* Montage = Cast<UAnimMontage>(Animation))
 	{
-		Result = Montage->ExtractRootMotionFromTrackRange(StartPosition, EndPosition);
+		Result = Montage->ExtractRootMotionFromTrackRange(StartPosition, EndPosition, FAnimExtractContext());
 	}
 	else if (const UAnimComposite* AnimComposite = Cast<UAnimComposite>(Animation))
 	{
 		FRootMotionMovementParams RootMotion;
-		AnimComposite->ExtractRootMotionFromTrack(AnimComposite->AnimationTrack, StartPosition, EndPosition, RootMotion);
+		AnimComposite->ExtractRootMotionFromTrack(AnimComposite->AnimationTrack, StartPosition, EndPosition, FAnimExtractContext(), RootMotion);
 		Result = RootMotion.GetRootMotionTransform();
 	}
 	else if (const UAnimSequence* AnimSequence = Cast<UAnimSequence>(Animation))
 	{
-		Result = AnimSequence->ExtractRootMotionFromRange(StartPosition, EndPosition);
+		Result = AnimSequence->ExtractRootMotionFromRange(StartPosition, EndPosition, FAnimExtractContext());
 	}
 
 	if (MirrorDataTable)
@@ -308,18 +308,18 @@ FTransform ExtractRootTransformFromAnimationAsset(const UAnimationAsset* Animati
 			if (const UAnimSequence* AnimSequence = Cast<UAnimSequence>(Segment->GetAnimReference()))
 			{
 				const float AnimSequenceTime = Segment->ConvertTrackPosToAnimPos(Time);
-				Result = AnimSequence->ExtractRootTrackTransform(AnimSequenceTime, nullptr);
+				Result = AnimSequence->ExtractRootTrackTransform(FAnimExtractContext(static_cast<double>(AnimSequenceTime)), nullptr);
 				bUseNormalizedRootMotionScale = AnimSequence->bUseNormalizedRootMotionScale;
 			}	
 		}
 	}
 	else if (const UAnimComposite* AnimComposite = Cast<UAnimComposite>(Animation))
 	{
-		Result = AnimComposite->ExtractRootTrackTransform(Time, nullptr);
+		Result = AnimComposite->ExtractRootTrackTransform(FAnimExtractContext(static_cast<double>(Time)), nullptr);
 	}
 	else if (const UAnimSequence* AnimSequence = Cast<UAnimSequence>(Animation))
 	{
-		Result = AnimSequence->ExtractRootTrackTransform(Time, nullptr);
+		Result = AnimSequence->ExtractRootTrackTransform(FAnimExtractContext(static_cast<double>(Time)), nullptr);
 		bUseNormalizedRootMotionScale = AnimSequence->bUseNormalizedRootMotionScale;
 	}
 

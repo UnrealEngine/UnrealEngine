@@ -1425,7 +1425,7 @@ void ACharacter::SimulatedRootMotionPositionFixup(float DeltaSeconds)
 				if( FMath::Abs(DeltaPosition) > UE_KINDA_SMALL_NUMBER )
 				{
 					// Find Root Motion delta move to get back to where we were on the client.
-					const FTransform LocalRootMotionTransform = ClientMontageInstance->Montage->ExtractRootMotionFromTrackRange(ServerPosition, ClientPosition);
+					const FTransform LocalRootMotionTransform = ClientMontageInstance->Montage->ExtractRootMotionFromTrackRange(ServerPosition, ClientPosition, FAnimExtractContext());
 
 					// Simulate Root Motion for delta move.
 					if( CharacterMovement )

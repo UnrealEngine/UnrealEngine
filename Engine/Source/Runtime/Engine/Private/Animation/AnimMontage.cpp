@@ -915,7 +915,7 @@ bool UAnimMontage::HasRootMotion() const
  * It will break down the range into steps if needed to handle looping animations, or different animations.
  * These steps will be processed sequentially, and output the RootMotion transform in component space.
  */
-FTransform UAnimMontage::ExtractRootMotionFromTrackRange(float StartTrackPosition, float EndTrackPosition) const
+FTransform UAnimMontage::ExtractRootMotionFromTrackRange(float StartTrackPosition, float EndTrackPosition, const FAnimExtractContext& Context) const
 {
 	FRootMotionMovementParams RootMotion;
 
@@ -927,7 +927,7 @@ FTransform UAnimMontage::ExtractRootMotionFromTrackRange(float StartTrackPositio
 		// Get RootMotion pieces from this track.
 		// We can deal with looping animations, or multiple animations. So we break those up into sequential operations.
 		// (Animation, StartFrame, EndFrame) so we can then extract root motion sequentially.
-		ExtractRootMotionFromTrack(SlotAnimTrack, StartTrackPosition, EndTrackPosition, RootMotion);
+		ExtractRootMotionFromTrack(SlotAnimTrack, StartTrackPosition, EndTrackPosition, Context, RootMotion);
 
 	}
 
@@ -2045,7 +2045,7 @@ bool FAnimMontageInstance::SimulateAdvance(float DeltaTime, float& InOutPosition
 		// Extract Root Motion for this time slice, and accumulate it.
 		if (bExtractRootMotion)
 		{
-			OutRootMotionParams.Accumulate(Montage->ExtractRootMotionFromTrackRange(PreviousSubStepPosition, InOutPosition));
+			OutRootMotionParams.Accumulate(Montage->ExtractRootMotionFromTrackRange(PreviousSubStepPosition, InOutPosition, FAnimExtractContext()));
 		}
 
 		// if we reached end of section, and we were not processing a branching point, and no events has messed with out current position..
@@ -2567,7 +2567,7 @@ void FAnimMontageInstance::Advance(float DeltaTime, struct FRootMotionMovementPa
 					// IsRootMotionDisabled() can be changed by AnimNotifyState BranchingPoints while advancing, so it needs to be checked here.
 					if (bExtractRootMotion && AnimInstance.IsValid() && !IsRootMotionDisabled())
 					{
-						const FTransform RootMotion = Montage->ExtractRootMotionFromTrackRange(PreviousSubStepPosition, Position);
+						const FTransform RootMotion = Montage->ExtractRootMotionFromTrackRange(PreviousSubStepPosition, Position, FAnimExtractContext());
 						if (bBlendRootMotion)
 						{
 							// Defer blending in our root motion until after we get our slot weight updated

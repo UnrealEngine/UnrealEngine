@@ -49,7 +49,8 @@ void UDistanceCurveModifier::OnApply_Implementation(UAnimSequence* Animation)
 			const float Time = Step * SampleInterval;
 
 			const bool bAllowLooping = false;
-			const FVector RootMotionTranslation = Animation->ExtractRootMotion(Time, SampleInterval, bAllowLooping).GetTranslation();
+			const FAnimExtractContext Context(static_cast<double>(Time), true, FDeltaTimeRecord(SampleInterval), bAllowLooping);
+			const FVector RootMotionTranslation = Animation->ExtractRootMotion(Context).GetTranslation();
 			const float RootMotionSpeedSq = CalculateMagnitudeSq(RootMotionTranslation, Axis) / SampleInterval;
 
 			if (RootMotionSpeedSq < MinSpeedSq)
@@ -71,7 +72,7 @@ void UDistanceCurveModifier::OnApply_Implementation(UAnimSequence* Animation)
 		// TODO: This works for clips that are broken into starts/stops/pivots, but needs to be rethought for more complex clips.
 		const float ValueSign = (Time < TimeOfMinSpeed) ? -1.0f : 1.0f;
 
-		const FVector RootMotionTranslation = Animation->ExtractRootMotionFromRange(TimeOfMinSpeed, Time).GetTranslation();
+		const FVector RootMotionTranslation = Animation->ExtractRootMotionFromRange(TimeOfMinSpeed, Time, FAnimExtractContext()).GetTranslation();
 		UAnimationBlueprintLibrary::AddFloatCurveKey(Animation, CurveName, Time, ValueSign * CalculateMagnitude(RootMotionTranslation, Axis));
 	}
 }

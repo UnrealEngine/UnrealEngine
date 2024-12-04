@@ -102,7 +102,7 @@ void FAlignmentNotifyInstance::Update(const UAnimSequenceBase* AnimationAsset, f
     					while(PredictionTime < TargetTime)
     					{
     						FVector PrevPosition = PredictedTransform.GetLocation();
-    						PredictedTransform = AnimationAsset->ExtractRootMotion(PredictionTime, TimeStep, false) * PredictedTransform;
+    						PredictedTransform = AnimationAsset->ExtractRootMotion(FAnimExtractContext(static_cast<double>(PredictionTime), true, FDeltaTimeRecord(TimeStep), false)) * PredictedTransform;
     						UE_VLOG_SEGMENT(Output.AnimInstanceProxy->GetAnimInstanceObject(), "Alignment", Display, PrevPosition, PredictedTransform.GetLocation(), AltColor ? FColor::Yellow : FColor::Red, TEXT(""));
     						AltColor = !AltColor;
     						PredictionTime += TimeStep;
@@ -111,7 +111,7 @@ void FAlignmentNotifyInstance::Update(const UAnimSequenceBase* AnimationAsset, f
 #endif
     				
 					const float PredictionDelta = EndTime + PostNotifyTargetTime - CurrentTime ;
-					PredictedRootMotion = AnimationAsset->ExtractRootMotion(CurrentTime, PredictionDelta, false);
+					PredictedRootMotion = AnimationAsset->ExtractRootMotion(FAnimExtractContext(static_cast<double>(CurrentTime), true, FDeltaTimeRecord(PredictionDelta), false));
 					AlignmentTransform = PredictedRootMotion * AlignmentTransform;
 
     				// this predicted transform can be reused for the weight curve, but only if there was no time offset
@@ -132,7 +132,7 @@ void FAlignmentNotifyInstance::Update(const UAnimSequenceBase* AnimationAsset, f
 						{
 							// if we didn't already predict root motion above, or we predicted to a time offset, then compute the root motion to the end of the notify here
 							const float PredictionDelta = EndTime - CurrentTime;
-							PredictedRootMotion = AnimationAsset->ExtractRootMotion(CurrentTime, PredictionDelta, false);
+							PredictedRootMotion = AnimationAsset->ExtractRootMotion(FAnimExtractContext(static_cast<double>(CurrentTime), true, FDeltaTimeRecord(PredictionDelta), false));
 						}
 						
 						const float RootMotionDistanceRemaining = PredictedRootMotion.GetLocation().Length();

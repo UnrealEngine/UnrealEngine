@@ -106,7 +106,8 @@ void FAnimNode_Steering::EvaluateSkeletalControl_AnyThread(FComponentSpacePoseCo
 								}
 								else
 								{
-									PredictedRootMotionTransform = AnimSequence->ExtractRootMotion(CurrentAnimAssetTime, AnimatedTargetTime, true);
+									const FAnimExtractContext Context(static_cast<double>(CurrentAnimAssetTime), true, FDeltaTimeRecord(AnimatedTargetTime), true);
+									PredictedRootMotionTransform = AnimSequence->ExtractRootMotion(Context);
 								}
 
 								FQuat PredictedRootMotionQuat = PredictedRootMotionTransform.GetRotation();

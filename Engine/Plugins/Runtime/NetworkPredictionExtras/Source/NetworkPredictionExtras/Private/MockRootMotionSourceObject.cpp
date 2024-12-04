@@ -158,7 +158,7 @@ FMockRootMotionReturnValue UMockRootMotionSource_Montage::Step(const FMockRootMo
 	}
 
 	// Extract root motion from animation sequence 
-	ReturnValue.DeltaTransform = Montage->ExtractRootMotionFromTrackRange(StartPlayPosition, EndPlayPosition);
+	ReturnValue.DeltaTransform = Montage->ExtractRootMotionFromTrackRange(StartPlayPosition, EndPlayPosition, FAnimExtractContext());
 	ReturnValue.TransformType = FMockRootMotionReturnValue::ETransformType::AnimationRelative;
 
 	//UE_LOG(LogTemp, Warning, TEXT("%.4f: Delta: %s"), EndPosition, *NewTransform.GetTranslation().ToString());

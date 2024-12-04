@@ -139,12 +139,16 @@ public:
 	ENGINE_API virtual void GetAnimNotifiesFromDeltaPositions(const float& PreviousPosition, const float & CurrentPosition, FAnimNotifyContext& NotifyContext) const;
 
 	/** Evaluate curve data to Instance at the time of CurrentTime **/
-	ENGINE_API virtual void EvaluateCurveData(FBlendedCurve& OutCurve, float CurrentTime, bool bForceUseRawData = false) const;
+	UE_DEPRECATED(5.6, "Please use EvaluateCurveData with FAnimExtractContext")
+	virtual void EvaluateCurveData(FBlendedCurve& OutCurve, float CurrentTime, bool bForceUseRawData = false) const { const FAnimExtractContext Context(static_cast<double>(CurrentTime)); EvaluateCurveData(OutCurve, Context, bForceUseRawData); }
+	ENGINE_API virtual void EvaluateCurveData(FBlendedCurve& OutCurve, const FAnimExtractContext& AnimExtractContext, bool bForceUseRawData = false) const;
 
 	UE_DEPRECATED(5.3, "Please use EvaluateCurveData that takes a FName.")
 	virtual float EvaluateCurveData(SmartName::UID_Type CurveUID, float CurrentTime, bool bForceUseRawData = false) const { return 0.0f; }
 	
-	ENGINE_API virtual float EvaluateCurveData(FName CurveName, float CurrentTime, bool bForceUseRawData = false) const;
+	UE_DEPRECATED(5.6, "Please use EvaluateCurveData with FAnimExtractContext")
+	virtual float EvaluateCurveData(FName CurveName, float CurrentTime, bool bForceUseRawData = false) const { const FAnimExtractContext Context(static_cast<double>(CurrentTime)); return EvaluateCurveData(CurveName, Context, bForceUseRawData); }
+	ENGINE_API virtual float EvaluateCurveData(FName CurveName, const FAnimExtractContext& AnimExtractContext, bool bForceUseRawData = false) const;
 	
 	ENGINE_API virtual const FRawCurveTracks& GetCurveData() const;
 	
@@ -221,14 +225,23 @@ public:
 
 	virtual bool HasRootMotion() const { return false; }
 
+	UE_DEPRECATED(5.6, "Please use ExtractRootMotion with FAnimExtractContext")
+	virtual FTransform ExtractRootMotion(float StartTime, float DeltaTime, bool bAllowLooping) const { const FAnimExtractContext Context(static_cast<double>(StartTime), true, FDeltaTimeRecord(DeltaTime), bAllowLooping); return ExtractRootMotion(Context); }
+
 	// Extract Root Motion transform from the animation
-	virtual FTransform ExtractRootMotion(float StartTime, float DeltaTime, bool bAllowLooping) const { return {}; }
+	virtual FTransform ExtractRootMotion(const FAnimExtractContext& ExtractionContext) const { return {}; }
+
+	UE_DEPRECATED(5.6, "Please use ExtractRootMotionFromRange with FAnimExtractContext")
+	virtual FTransform ExtractRootMotionFromRange(float StartTrackPosition, float EndTrackPosition) const { const FAnimExtractContext Context; return ExtractRootMotionFromRange(StartTrackPosition, EndTrackPosition, Context); }
 
 	// Extract Root Motion transform from a contiguous position range (no looping)
-	virtual FTransform ExtractRootMotionFromRange(float StartTrackPosition, float EndTrackPosition) const { return {}; }
+	virtual FTransform ExtractRootMotionFromRange(double StartTime, double EndTime, const FAnimExtractContext& ExtractionContext) const { return {}; }
+
+	UE_DEPRECATED(5.6, "Please use ExtractRootTrackTransform with FAnimExtractContext")
+	virtual FTransform ExtractRootTrackTransform(float Time, const FBoneContainer* RequiredBones) const { const FAnimExtractContext Context(static_cast<double>(Time)); return ExtractRootTrackTransform(Context, RequiredBones); }
 
 	// Extract the transform from the root track for the given animation position
-	virtual FTransform ExtractRootTrackTransform(float Time, const FBoneContainer* RequiredBones) const { return {}; }
+	virtual FTransform ExtractRootTrackTransform(const FAnimExtractContext& ExtractionContext, const FBoneContainer* RequiredBones) const { return {}; }
 
 	ENGINE_API virtual void Serialize(FArchive& Ar) override;
 

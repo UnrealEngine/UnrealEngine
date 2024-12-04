@@ -963,7 +963,7 @@ namespace UE::Chaos::ClothGenerator
 		FAnimationPoseData AnimationPoseData(OutPose, OutCurve, TempAttributes);
 		AnimationSequence->GetAnimationPose(AnimationPoseData, ExtractionContext);
 
-		const FTransform RootTransform = AnimationSequence->ExtractRootTrackTransform(Time, nullptr);
+		const FTransform RootTransform = AnimationSequence->ExtractRootTrackTransform(FAnimExtractContext(Time), nullptr);
 
 		TArray<FTransform> BoneTransforms;
 		BoneTransforms.SetNumZeroed(NumBones);

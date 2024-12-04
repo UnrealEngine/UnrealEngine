@@ -1618,7 +1618,8 @@ void FAnimInstanceProxy::SlotEvaluatePoseWithBlendProfiles(const FName& SlotNode
 			// Add montage curves.
 			FBlendedCurve MontageCurve;
 			MontageCurve.InitFrom(*RequiredBones);
-			Montage->EvaluateCurveData(MontageCurve, EvalState.MontagePosition);
+			const FAnimExtractContext Context(static_cast<double>(EvalState.MontagePosition));
+			Montage->EvaluateCurveData(MontageCurve, Context);
 			NewPose.Curve.Combine(MontageCurve);
 
 			// Capture non-additive poses only in the non-additive pass.
@@ -1959,7 +1960,7 @@ void FAnimInstanceProxy::SlotEvaluatePose(const FName& SlotNodeName, const FAnim
 			// add montage curves 
 			FBlendedCurve MontageCurve;
 			MontageCurve.InitFrom(*RequiredBones);
-			Montage->EvaluateCurveData(MontageCurve, EvalState.MontagePosition);
+			Montage->EvaluateCurveData(MontageCurve, ExtractionContext);
 			NewPose.Curve.Combine(MontageCurve);
 
 #if DEBUG_MONTAGEINSTANCE_WEIGHT

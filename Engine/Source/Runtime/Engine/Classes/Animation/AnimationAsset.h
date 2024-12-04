@@ -103,6 +103,9 @@ public:
 	bool IsPreviousValid() const { return bPreviousIsValid; }
 
 	float Delta = 0.f;
+	
+	FDeltaTimeRecord() = default;
+	explicit FDeltaTimeRecord(float InDeltaTime) : Delta(InDeltaTime), Previous(0.f) {}
 private:
 	float Previous = 0.f;
 	bool  bPreviousIsValid = false; // Will be set to true when Previous has been set

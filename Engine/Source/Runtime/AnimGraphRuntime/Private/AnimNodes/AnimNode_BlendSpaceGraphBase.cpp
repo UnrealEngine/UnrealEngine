@@ -94,7 +94,7 @@ void FAnimNode_BlendSpaceGraphBase::Evaluate_AnyThread(FPoseContext& Output)
 
 	check(BlendSpace != nullptr);
 
-	BlendSpace->GetAnimationPose(BlendSampleDataCache, SamplePoseLinks, {}/** unused parameter **/, Output);
+	BlendSpace->GetAnimationPose(BlendSampleDataCache, SamplePoseLinks, FAnimExtractContext(), Output);
 }
 
 void FAnimNode_BlendSpaceGraphBase::GatherDebugData(FNodeDebugData& DebugData)

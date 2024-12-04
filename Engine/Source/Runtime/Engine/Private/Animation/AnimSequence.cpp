@@ -1319,8 +1319,7 @@ static FAutoConsoleVariableRef CVarForceRawData(
 	ECVF_Cheat);
 #endif // WITH_EDITOR
 
-
-void UAnimSequence::GetBoneTransform(FTransform& OutAtom, FSkeletonPoseBoneIndex BoneIndex, double Time, bool bUseRawData, TOptional<EAnimInterpolationType> InterpolationOverride) const
+void UAnimSequence::GetBoneTransform(FTransform& OutAtom, FSkeletonPoseBoneIndex BoneIndex, const FAnimExtractContext& ExtractionContext, bool bUseRawData) const
 {
 	// If the caller didn't request that raw animation data be used . . .
 	const bool bEvaluateCompressedData =
@@ -1329,11 +1328,11 @@ void UAnimSequence::GetBoneTransform(FTransform& OutAtom, FSkeletonPoseBoneIndex
 #endif 
 		(!bUseRawData || !CanEvaluateRawAnimationData());
 
-	const EAnimInterpolationType InterpolationType = InterpolationOverride.Get(Interpolation);
+	const EAnimInterpolationType InterpolationType = ExtractionContext.InterpolationOverride.Get(Interpolation);
 	if ( bEvaluateCompressedData && IsCompressedDataValid())
 	{
 		FAnimSequenceDecompressionContext DecompContext(PlatformTargetFrameRate.Default, PlatformTargetFrameRate.Default.AsFrameTime(GetPlayLength()).RoundToFrame().Value, InterpolationType, GetRetargetTransformsSourceName(), *CompressedData.CompressedDataStructure, GetSkeleton()->GetRefLocalPoses(), CompressedData.CompressedTrackToSkeletonMapTable, GetSkeleton(), IsValidAdditive(), AdditiveAnimType);
-		DecompContext.Seek(Time);
+		DecompContext.Seek(ExtractionContext.CurrentTime);
 		if (CompressedData.BoneCompressionCodec)
 		{
 			const int32 TrackIndex = CompressedData.GetTrackIndexFromSkeletonIndex(BoneIndex.GetInt());
@@ -1348,12 +1347,12 @@ void UAnimSequence::GetBoneTransform(FTransform& OutAtom, FSkeletonPoseBoneIndex
 #if WITH_EDITOR
 		ValidateModel();
 		const FName BoneName = GetSkeleton()->GetReferenceSkeleton().GetBoneName(BoneIndex.GetInt());
-		OutAtom = DataModelInterface->EvaluateBoneTrackTransform(BoneName, DataModelInterface->GetFrameRate().AsFrameTime(Time), InterpolationType);
+		OutAtom = DataModelInterface->EvaluateBoneTrackTransform(BoneName, DataModelInterface->GetFrameRate().AsFrameTime(ExtractionContext.CurrentTime), InterpolationType);
 
 		const FAnimationCurveIdentifier TransformCurveId(BoneName, ERawCurveTrackTypes::RCT_Transform);
 		if (const FTransformCurve* TransformCurvePtr = DataModelInterface->FindTransformCurve(TransformCurveId))
 		{
-			const FTransform AdditiveTransform = TransformCurvePtr->Evaluate(Time, 1.f);
+			const FTransform AdditiveTransform = TransformCurvePtr->Evaluate(ExtractionContext.CurrentTime, 1.f);
 			const FTransform LocalTransform = OutAtom;
 			OutAtom.SetRotation(LocalTransform.GetRotation() * AdditiveTransform.GetRotation());
 			OutAtom.SetTranslation(LocalTransform.TransformPosition(AdditiveTransform.GetTranslation()));
@@ -1401,11 +1400,12 @@ void UAnimSequence::HandleAssetPlayerTickedInternal(FAnimAssetTickContext &Conte
 
 	if (bEnableRootMotion)
 	{
-		Context.RootMotionMovementParams.Accumulate(ExtractRootMotion(PreviousTime, MoveDelta, Instance.bLooping));
+		const FAnimExtractContext ExtractionContext(static_cast<double>(PreviousTime), true, FDeltaTimeRecord(MoveDelta), Instance.bLooping);
+		Context.RootMotionMovementParams.Accumulate(ExtractRootMotion(ExtractionContext));
 	}
 }
 
-FTransform UAnimSequence::ExtractRootTrackTransform(float Time, const FBoneContainer * RequiredBones) const
+FTransform UAnimSequence::ExtractRootTrackTransform(const FAnimExtractContext& ExtractionContext, const FBoneContainer* RequiredBones) const
 {
 	const int32 RootBoneIndex = 0;
 	const bool bContainsRootBoneTrack = [this, RootBoneIndex]() 
@@ -1443,7 +1443,7 @@ FTransform UAnimSequence::ExtractRootTrackTransform(float Time, const FBoneConta
 	{
 		// if we do have root data, then return root data
 		FTransform RootTransform;
-		GetBoneTransform(RootTransform, FSkeletonPoseBoneIndex(RootBoneIndex), static_cast<double>(Time), 
+		GetBoneTransform(RootTransform, FSkeletonPoseBoneIndex(RootBoneIndex), ExtractionContext, 
 			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			bUseRawDataOnly
 			PRAGMA_ENABLE_DEPRECATION_WARNINGS);
@@ -1475,17 +1475,17 @@ FTransform UAnimSequence::ExtractRootTrackTransform(float Time, const FBoneConta
 	return FTransform::Identity;
 }
 
-FTransform UAnimSequence::ExtractRootMotion(float StartTime, float DeltaTime, bool bAllowLooping) const
+FTransform UAnimSequence::ExtractRootMotion(const FAnimExtractContext& ExtractionContext) const
 {
 	FRootMotionMovementParams RootMotionParams;
 
-	if (DeltaTime != 0.f)
+	if (ExtractionContext.DeltaTimeRecord.Delta != 0.f)
 	{
-		bool const bPlayingBackwards = (DeltaTime < 0.f);
+		const bool bPlayingBackwards = (ExtractionContext.DeltaTimeRecord.Delta < 0.f);
 
-		float PreviousPosition = StartTime;
-		float CurrentPosition = StartTime;
-		float DesiredDeltaMove = DeltaTime;
+		float PreviousPosition = ExtractionContext.CurrentTime;
+		float CurrentPosition = ExtractionContext.CurrentTime;
+		float DesiredDeltaMove = ExtractionContext.DeltaTimeRecord.Delta;
 
 		do
 		{
@@ -1496,10 +1496,10 @@ FTransform UAnimSequence::ExtractRootMotion(float StartTime, float DeltaTime, bo
 			ensureMsgf(bPlayingBackwards ? (CurrentPosition <= PreviousPosition) : (CurrentPosition >= PreviousPosition), TEXT("in Animation %s(Skeleton %s) : bPlayingBackwards(%d), PreviousPosition(%0.2f), Current Position(%0.2f)"),
 				*GetName(), *GetNameSafe(GetSkeleton()), bPlayingBackwards, PreviousPosition, CurrentPosition);
 
-			RootMotionParams.Accumulate(ExtractRootMotionFromRange(PreviousPosition, CurrentPosition));
+			RootMotionParams.Accumulate(ExtractRootMotionFromRange(PreviousPosition, CurrentPosition, ExtractionContext));
 
 			// If we've hit the end of the animation, and we're allowed to loop, keep going.
-			if ((AdvanceType == ETAA_Finished) && bAllowLooping)
+			if ((AdvanceType == ETAA_Finished) && ExtractionContext.bLooping)
 			{
 				const double ActualDeltaMove = (CurrentPosition - PreviousPosition);
 				DesiredDeltaMove -= ActualDeltaMove;
@@ -1517,7 +1517,7 @@ FTransform UAnimSequence::ExtractRootMotion(float StartTime, float DeltaTime, bo
 	return RootMotionParams.GetRootMotionTransform();
 }
 
-FTransform UAnimSequence::ExtractRootMotionFromRange(float StartTrackPosition, float EndTrackPosition) const
+FTransform UAnimSequence::ExtractRootMotionFromRange(double StartTime, double EndTime, const FAnimExtractContext& ExtractionContext) const
 {
 	const FVector DefaultScale(1.f);
 
@@ -1531,8 +1531,11 @@ FTransform UAnimSequence::ExtractRootMotionFromRange(float StartTrackPosition, f
 		}
 	}
 
-	FTransform StartTransform = ExtractRootTrackTransform(StartTrackPosition, nullptr);
-	FTransform EndTransform = ExtractRootTrackTransform(EndTrackPosition, nullptr);
+	FAnimExtractContext Context = ExtractionContext;
+	Context.CurrentTime = StartTime;
+	FTransform StartTransform = ExtractRootTrackTransform(Context, nullptr);
+	Context.CurrentTime = EndTime;
+	FTransform EndTransform = ExtractRootTrackTransform(Context, nullptr);
 
 	// Use old calculation if needed.
 	if (bUseNormalizedRootMotionScale)
@@ -1732,12 +1735,14 @@ void UAnimSequence::GetBonePose(FAnimationPoseData& OutAnimationPoseData, const 
 	const int32 NumTracks = CompressedData.CompressedTrackToSkeletonMapTable.Num();
 #endif 
 	const bool bTreatAnimAsAdditive = (IsValidAdditive() && !bUseRawDataForPoseExtraction); // Raw data is never additive
+	FAnimExtractContext RootMotionContext = ExtractionContext;
+	RootMotionContext.CurrentTime = 0.0;
 	const FRootMotionReset RootMotionReset(bEnableRootMotion, RootMotionRootLock,
 #if WITH_EDITOR
 		!ExtractionContext.bIgnoreRootLock &&
 #endif // WITH_EDITOR
 		bForceRootLock,
-		ExtractRootTrackTransform(0.0f, &RequiredBones), bTreatAnimAsAdditive);
+		ExtractRootTrackTransform(RootMotionContext, &RequiredBones), bTreatAnimAsAdditive);
 
 #if WITH_EDITOR
 	// Evaluate raw (source) curve and bone data
@@ -1774,7 +1779,7 @@ void UAnimSequence::GetBonePose(FAnimationPoseData& OutAnimationPoseData, const 
 		if (!bUseRawDataForPoseExtraction)
 #endif // WITH_EDITOR
 		{
-			EvaluateCurveData(OutAnimationPoseData.GetCurve(), ExtractionContext.CurrentTime, bUseRawDataForPoseExtraction);
+			EvaluateCurveData(OutAnimationPoseData.GetCurve(), ExtractionContext, bUseRawDataForPoseExtraction);
 		}
 	}
 
@@ -2849,7 +2854,7 @@ int32 UAnimSequence::GetNumberOfSampledKeys() const
 #endif
 }
 
-void UAnimSequence::EvaluateCurveData(FBlendedCurve& OutCurve, float CurrentTime, bool bForceUseRawData) const
+void UAnimSequence::EvaluateCurveData(FBlendedCurve& OutCurve, const FAnimExtractContext& AnimExtractContext, bool bForceUseRawData) const
 {
 	SCOPE_CYCLE_COUNTER(STAT_AnimSeq_EvalCurveData);
 	
@@ -2862,19 +2867,19 @@ void UAnimSequence::EvaluateCurveData(FBlendedCurve& OutCurve, float CurrentTime
 	if (CanEvaluateRawAnimationData() && bEvaluateRawData)
 	{
 #if WITH_EDITOR
-		UE::Anim::EvaluateFloatCurvesFromModel(DataModelInterface.GetInterface(), OutCurve, CurrentTime);
+		UE::Anim::EvaluateFloatCurvesFromModel(DataModelInterface.GetInterface(), OutCurve, AnimExtractContext.CurrentTime);
 #else
-		Super::EvaluateCurveData(OutCurve, CurrentTime, bForceUseRawData);
+		Super::EvaluateCurveData(OutCurve, AnimExtractContext, bForceUseRawData);
 #endif
 	}
 	else if(IsCurveCompressedDataValid() && CompressedData.CurveCompressionCodec)
 	{
 		CSV_SCOPED_TIMING_STAT(Animation, EvaluateCurveData);
-		CompressedData.CurveCompressionCodec->DecompressCurves(CompressedData, OutCurve, CurrentTime);
+		CompressedData.CurveCompressionCodec->DecompressCurves(CompressedData, OutCurve, AnimExtractContext.CurrentTime);
 	}
 }
 
-float UAnimSequence::EvaluateCurveData(FName CurveName, float CurrentTime, bool bForceUseRawData) const
+float UAnimSequence::EvaluateCurveData(FName CurveName, const FAnimExtractContext& AnimExtractContext, bool bForceUseRawData) const
 {
 	QUICK_SCOPE_CYCLE_COUNTER(EvaluateCurveDataByName);
 
@@ -2886,11 +2891,11 @@ float UAnimSequence::EvaluateCurveData(FName CurveName, float CurrentTime, bool 
 	check(!bForceUseRawData || CanEvaluateRawAnimationData());
 	if (CanEvaluateRawAnimationData() && bEvaluateRawData)
 	{
-		return Super::EvaluateCurveData(CurveName, CurrentTime, bForceUseRawData);
+		return Super::EvaluateCurveData(CurveName, AnimExtractContext, bForceUseRawData);
 	}
 	else if(IsCurveCompressedDataValid() && CompressedData.CurveCompressionCodec)
 	{
-		return CompressedData.CurveCompressionCodec->DecompressCurve(CompressedData, CurveName, CurrentTime);
+		return CompressedData.CurveCompressionCodec->DecompressCurve(CompressedData, CurveName, AnimExtractContext.CurrentTime);
 	}
 
 	return 0.f;

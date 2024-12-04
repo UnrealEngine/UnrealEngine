@@ -53,12 +53,12 @@ FTransform UContextualAnimUtilities::ExtractRootMotionFromAnimation(const UAnimS
 {
 	if (const UAnimMontage* Anim = Cast<UAnimMontage>(Animation))
 	{
-		return Anim->ExtractRootMotionFromTrackRange(StartTime, EndTime);
+		return Anim->ExtractRootMotionFromTrackRange(StartTime, EndTime, FAnimExtractContext());
 	}
 
 	if (const UAnimSequence* Anim = Cast<UAnimSequence>(Animation))
 	{
-		return Anim->ExtractRootMotionFromRange(StartTime, EndTime);
+		return Anim->ExtractRootMotionFromRange(StartTime, EndTime, FAnimExtractContext());
 	}
 
 	return FTransform::Identity;
@@ -73,13 +73,13 @@ FTransform UContextualAnimUtilities::ExtractRootTransformFromAnimation(const UAn
 			if (const UAnimSequence* AnimSequence = Cast<UAnimSequence>(Segment->GetAnimReference()))
 			{
 				const float AnimSequenceTime = Segment->ConvertTrackPosToAnimPos(Time);
-				return AnimSequence->ExtractRootTrackTransform(AnimSequenceTime, nullptr);
+				return AnimSequence->ExtractRootTrackTransform(FAnimExtractContext(static_cast<double>(AnimSequenceTime)), nullptr);
 			}
 		}
 	}
 	else if (const UAnimSequence* AnimSequence = Cast<UAnimSequence>(Animation))
 	{
-		return AnimSequence->ExtractRootTrackTransform(Time, nullptr);
+		return AnimSequence->ExtractRootTrackTransform(FAnimExtractContext(static_cast<double>(Time)), nullptr);
 	}
 
 	return FTransform::Identity;

@@ -59,7 +59,7 @@ void UAnimComposite::HandleAssetPlayerTickedInternal(FAnimAssetTickContext &Cont
 {
 	Super::HandleAssetPlayerTickedInternal(Context, PreviousTime, MoveDelta, Instance, NotifyQueue);
 
-	ExtractRootMotionFromTrack(AnimationTrack, PreviousTime, PreviousTime + MoveDelta, Context.RootMotionMovementParams);
+	ExtractRootMotionFromTrack(AnimationTrack, PreviousTime, PreviousTime + MoveDelta, FAnimExtractContext(), Context.RootMotionMovementParams);
 }
 
 void UAnimComposite::GetAnimationPose(FAnimationPoseData& OutAnimationPoseData, const FAnimExtractContext& ExtractionContext) const
@@ -70,7 +70,7 @@ void UAnimComposite::GetAnimationPose(FAnimationPoseData& OutAnimationPoseData, 
 
 	FBlendedCurve CompositeCurve;
 	CompositeCurve.InitFrom(OutCurve);
-	EvaluateCurveData(CompositeCurve, ExtractionContext.CurrentTime);
+	EvaluateCurveData(CompositeCurve, ExtractionContext);
 
 	// combine both curve
 	OutCurve.Combine(CompositeCurve);
@@ -98,26 +98,28 @@ bool UAnimComposite::HasRootMotion() const
 	return AnimationTrack.HasRootMotion();
 }
 
-FTransform UAnimComposite::ExtractRootMotion(float StartTime, float DeltaTime, bool bAllowLooping) const
+FTransform UAnimComposite::ExtractRootMotion(const FAnimExtractContext& ExtractionContext) const
 {
-	return ExtractRootMotionFromRange(StartTime, DeltaTime);
+	return ExtractRootMotionFromRange(ExtractionContext.CurrentTime, static_cast<double>(ExtractionContext.DeltaTimeRecord.Delta), ExtractionContext);
 }
 
-FTransform UAnimComposite::ExtractRootMotionFromRange(float StartTrackPosition, float EndTrackPosition) const
+FTransform UAnimComposite::ExtractRootMotionFromRange(double StartTime, double EndTime, const FAnimExtractContext& ExtractionContext) const
 {
 	FRootMotionMovementParams RootMotion;
-	ExtractRootMotionFromTrack(AnimationTrack, StartTrackPosition, EndTrackPosition, RootMotion);
+	ExtractRootMotionFromTrack(AnimationTrack, StartTime, EndTime, ExtractionContext, RootMotion);
 	return RootMotion.GetRootMotionTransform();
 }
 
-FTransform UAnimComposite::ExtractRootTrackTransform(float Time, const FBoneContainer* RequiredBones) const
+FTransform UAnimComposite::ExtractRootTrackTransform(const FAnimExtractContext& ExtractionContext, const FBoneContainer* RequiredBones) const
 {
-	if (const FAnimSegment* AnimSegment = AnimationTrack.GetSegmentAtTime(Time))
+	if (const FAnimSegment* AnimSegment = AnimationTrack.GetSegmentAtTime(ExtractionContext.CurrentTime))
 	{
 		float SegmentTime = 0.0f;
-		if (const UAnimSequenceBase* SequenceBase = AnimSegment->GetAnimationData(Time, SegmentTime))
+		if (const UAnimSequenceBase* SequenceBase = AnimSegment->GetAnimationData(ExtractionContext.CurrentTime, SegmentTime))
 		{
-			return SequenceBase->ExtractRootTrackTransform(SegmentTime, RequiredBones);
+			FAnimExtractContext Context = ExtractionContext;
+			Context.CurrentTime = static_cast<double>(SegmentTime);
+			return SequenceBase->ExtractRootTrackTransform(Context, RequiredBones);
 		}
 	}
 
@@ -125,10 +127,13 @@ FTransform UAnimComposite::ExtractRootTrackTransform(float Time, const FBoneCont
 	if (!AnimationTrack.AnimSegments.IsEmpty())
 	{
 		const int32 LastSegmentIndex = AnimationTrack.AnimSegments.Num() - 1;
-		if (Time > AnimationTrack.AnimSegments[LastSegmentIndex].AnimEndTime)
+		if (ExtractionContext.CurrentTime > AnimationTrack.AnimSegments[LastSegmentIndex].AnimEndTime)
 		{
 			const UAnimSequenceBase* SequenceBase = AnimationTrack.AnimSegments[LastSegmentIndex].GetAnimReference().Get();
-			return SequenceBase->ExtractRootTrackTransform(SequenceBase->GetPlayLength(), RequiredBones);
+
+			FAnimExtractContext Context = ExtractionContext;
+			Context.CurrentTime = static_cast<double>(SequenceBase->GetPlayLength());
+			return SequenceBase->ExtractRootTrackTransform(Context, RequiredBones);
 		}
 	}
 

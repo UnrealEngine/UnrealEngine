@@ -403,7 +403,7 @@ bool FCachedFloatCurve::IsValid(const UAnimSequenceBase* InAnimSequence) const
 
 float FCachedFloatCurve::GetValueAtPosition(const UAnimSequenceBase* InAnimSequence, const float& InPosition) const
 {
-	return InAnimSequence->EvaluateCurveData(CurveName, InPosition);
+	return InAnimSequence->EvaluateCurveData(CurveName, FAnimExtractContext(static_cast<const double>(InPosition)));
 }
 
 const FFloatCurve* FCachedFloatCurve::GetFloatCurve(const UAnimSequenceBase* InAnimSequence) const

@@ -1069,23 +1069,22 @@ void UAnimSequenceBase::RefreshParentAssetData()
 #endif	//WITH_EDITOR
 
 
-/** Add curve data to Instance at the time of CurrentTime **/
-void UAnimSequenceBase::EvaluateCurveData(FBlendedCurve& OutCurve, float CurrentTime, bool bForceUseRawData) const
+void UAnimSequenceBase::EvaluateCurveData(FBlendedCurve& OutCurve, const FAnimExtractContext& AnimExtractContext, bool bForceUseRawData) const
 {
 	CSV_SCOPED_TIMING_STAT(Animation, EvaluateCurveData);
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	RawCurveData.EvaluateCurveData(OutCurve, CurrentTime);
+	RawCurveData.EvaluateCurveData(OutCurve, AnimExtractContext.CurrentTime);
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
-float UAnimSequenceBase::EvaluateCurveData(FName CurveName, float CurrentTime, bool bForceUseRawData) const
+float UAnimSequenceBase::EvaluateCurveData(FName CurveName, const FAnimExtractContext& AnimExtractContext, bool bForceUseRawData) const
 {
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	const FFloatCurve* Curve = (const FFloatCurve*)RawCurveData.GetCurveData(CurveName, ERawCurveTrackTypes::RCT_Float);
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-	return Curve != nullptr ? Curve->Evaluate(CurrentTime) : 0.0f;
+	return Curve != nullptr ? Curve->Evaluate(AnimExtractContext.CurrentTime) : 0.0f;
 }
 
 const FRawCurveTracks& UAnimSequenceBase::GetCurveData() const

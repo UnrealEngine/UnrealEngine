@@ -28,9 +28,10 @@ namespace UE::Anim::MotionExtractorUtility
 		bool bMeetsCriterion = false;
 		for (int32 Step = 0; Step < NumSteps; ++Step)
 		{
-			const float Time = static_cast<float>(Step) * SampleInterval;
-			const bool bAllowLooping = false;
-			const FTransform RootMotion = Animation->ExtractRootMotion(Time, SampleInterval, bAllowLooping);
+			const double Time = static_cast<double>(Step) * SampleInterval;
+			constexpr bool bAllowLooping = false;
+			const FAnimExtractContext Context(Time, true, FDeltaTimeRecord(SampleInterval), bAllowLooping);
+			const FTransform RootMotion = Animation->ExtractRootMotion(Context);
 			const bool bMetCriterion = bMeetsCriterion;
 			bMeetsCriterion = ::Invoke(Pred, RootMotion, SampleInterval);
 

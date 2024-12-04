@@ -65,7 +65,7 @@ static FTransform ExtractRootTransformInternal(const UAnimMontage* AnimMontage, 
 	{
 		if (CurStep.AnimSequence)
 		{
-			AccumulatedRootMotionParams.Accumulate(CurStep.AnimSequence->ExtractRootMotionFromRange(CurStep.StartPosition, CurStep.EndPosition));
+			AccumulatedRootMotionParams.Accumulate(CurStep.AnimSequence->ExtractRootMotionFromRange(CurStep.StartPosition, CurStep.EndPosition, FAnimExtractContext()));
 		}
 	}
 	return AccumulatedRootMotionParams.GetRootMotionTransform();
@@ -177,6 +177,7 @@ static void ProcessRootTransform(const UBlendSpace* BlendSpace, const FVector& B
 
 			// Accumulate root motion after samples have been updated.
 			FRootMotionMovementParams RootMotionMovementParams;
+			FAnimExtractContext ExtractionCtx(0.0, true, {}, bIsLoopable);	
 			for (int32 BlendSampleIndex = 0; BlendSampleIndex < BlendSamplesData.Num(); BlendSampleIndex++)
 			{
 				FBlendSampleData& BlendSample = BlendSamplesData[BlendSampleIndex];
@@ -191,7 +192,9 @@ static void ProcessRootTransform(const UBlendSpace* BlendSpace, const FVector& B
 						DeltaTime += BlendSample.Animation->GetPlayLength();
 					}
 					
-					const FTransform BlendSampleRootMotion = BlendSample.Animation->ExtractRootMotion(PrevSampleTimes[BlendSampleIndex], DeltaTime, bIsLoopable);
+					ExtractionCtx.CurrentTime = PrevSampleTimes[BlendSampleIndex];
+					ExtractionCtx.DeltaTimeRecord.Delta = DeltaTime;
+					const FTransform BlendSampleRootMotion = BlendSample.Animation->ExtractRootMotion(ExtractionCtx);
 					RootMotionMovementParams.AccumulateWithBlend(BlendSampleRootMotion, BlendSample.GetClampedWeight());
 				}
 			}
@@ -524,9 +527,10 @@ FTransform FAnimationAssetSampler::ExtractRootTransform(float Time) const
 	}
 	else if (const UAnimSequenceBase* SequenceBase = Cast<UAnimSequenceBase>(AnimationAssetPtr.Get()))
 	{
+		FAnimExtractContext ExtractionCtx(0.0, true, FDeltaTimeRecord(Time), true);
 		if (IsLoopable())
 		{
-			RootTransform = SequenceBase->ExtractRootMotion(0.0f, Time, true);
+			RootTransform = SequenceBase->ExtractRootMotion(ExtractionCtx);
 		}
 		else
 		{
@@ -538,7 +542,7 @@ FTransform FAnimationAssetSampler::ExtractRootTransform(float Time) const
 			// animation to estimate where the root would be at Time
 			if (ExtrapolationTime < -SMALL_NUMBER)
 			{
-				FTransform SampleToExtrapolate = SequenceBase->ExtractRootMotionFromRange(0.0f, ExtrapolationSampleTime);
+				FTransform SampleToExtrapolate = SequenceBase->ExtractRootMotionFromRange(0.0f, ExtrapolationSampleTime, ExtractionCtx);
 
 				const FTransform ExtrapolatedRootMotion = UE::PoseSearch::ExtrapolateRootMotion(
 					SampleToExtrapolate,
@@ -548,13 +552,13 @@ FTransform FAnimationAssetSampler::ExtractRootTransform(float Time) const
 			}
 			else
 			{
-				RootTransform = SequenceBase->ExtractRootMotionFromRange(0.0f, ClampedTime);
+				RootTransform = SequenceBase->ExtractRootMotionFromRange(0.0f, ClampedTime, ExtractionCtx);
 
 				// If Time is greater than PlayLength, ExtrapolationTime will be a positive number. In this case, we extrapolate
 				// the end of the animation to estimate where the root would be at Time
 				if (ExtrapolationTime > SMALL_NUMBER)
 				{
-					FTransform SampleToExtrapolate = SequenceBase->ExtractRootMotionFromRange(PlayLength - ExtrapolationSampleTime, PlayLength);
+					FTransform SampleToExtrapolate = SequenceBase->ExtractRootMotionFromRange(PlayLength - ExtrapolationSampleTime, PlayLength, ExtractionCtx);
 
 					const FTransform ExtrapolatedRootMotion = UE::PoseSearch::ExtrapolateRootMotion(
 						SampleToExtrapolate,

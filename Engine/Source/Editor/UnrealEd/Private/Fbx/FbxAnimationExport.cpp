@@ -293,7 +293,7 @@ void FFbxExporter::ExportCustomAnimCurvesToFbx(const TMap<FName, FbxAnimCurve*>&
 	
 	auto ExportLambda = [&](float AnimTime, FbxTime ExportTime, bool bLastKey) {
 		FBlendedCurve BlendedCurve;
-		AnimSeq->EvaluateCurveData(BlendedCurve, AnimTime, true);
+		AnimSeq->EvaluateCurveData(BlendedCurve, FAnimExtractContext(static_cast<double>(AnimTime)), true);
 		
 		//Loop over the custom curves and add the actual keys
 		for (auto CustomCurve : CustomCurves)

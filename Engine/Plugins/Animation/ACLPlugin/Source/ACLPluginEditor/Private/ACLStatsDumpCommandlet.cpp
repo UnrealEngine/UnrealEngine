@@ -255,6 +255,7 @@ static void SampleUEClip(const acl::track_array_qvvf& Tracks, USkeleton* UESkele
 	const FReferenceSkeleton& RefSkeleton = UESkeleton->GetReferenceSkeleton();
 	const TArray<FTransform>& RefSkeletonPose = UESkeleton->GetRefLocalPoses();
 
+	const FAnimExtractContext Context(static_cast<double>(SampleTime));
 	const uint32 NumBones = Tracks.get_num_tracks();
 	for (uint32 BoneIndex = 0; BoneIndex < NumBones; ++BoneIndex)
 	{
@@ -269,7 +270,7 @@ static void SampleUEClip(const acl::track_array_qvvf& Tracks, USkeleton* UESkele
 
 			if (UEClip->GetDataModel()->IsValidBoneTrackName(BoneName))
 			{
-				UEClip->GetBoneTransform(BoneTransform, FSkeletonPoseBoneIndex(BoneTreeIndex), double(SampleTime), false, TOptional<EAnimInterpolationType>());
+				UEClip->GetBoneTransform(BoneTransform, FSkeletonPoseBoneIndex(BoneTreeIndex), Context, false);
 			}
 		}
 

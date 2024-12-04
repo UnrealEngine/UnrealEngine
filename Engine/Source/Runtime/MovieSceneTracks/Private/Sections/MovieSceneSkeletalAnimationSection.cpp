@@ -612,7 +612,7 @@ bool UMovieSceneSkeletalAnimationSection::GetRootMotionVelocity(FFrameTime Previ
 		//mz todo need to get the starting value.
 		float PreviousTimeSeconds = static_cast<float>(MapTimeToAnimation(PreviousTime, FrameRate));
 		float CurrentTimeSeconds  = static_cast<float>(MapTimeToAnimation(CurrentTime, FrameRate));
-		OutVelocity = AnimSequence->ExtractRootMotionFromRange(PreviousTimeSeconds, CurrentTimeSeconds);
+		OutVelocity = AnimSequence->ExtractRootMotionFromRange(PreviousTimeSeconds, CurrentTimeSeconds, FAnimExtractContext());
 		return true;
 	}
 	return false;
@@ -695,9 +695,7 @@ int32 UMovieSceneSkeletalAnimationSection::SetBoneIndexForRootMotionCalculations
 						for (int32 Index = 0; Index < NumFrames; ++Index)
 						{
 							const double Pos = FMath::Clamp(AnimSequence->GetSamplingFrameRate().AsSeconds(Index), 0.0, AnimSequence->GetPlayLength());
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-							AnimSequence->GetBoneTransform(Transform, TrackIndex, Pos, false);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
+							AnimSequence->GetBoneTransform(Transform, FSkeletonPoseBoneIndex(BoneTreeIndex), FAnimExtractContext(Pos), false);
 							if (Transform.Equals(FTransform::Identity) == false)
 							{
 								TempRootBoneIndex = BoneTreeIndex;
@@ -724,7 +722,7 @@ FTransform UMovieSceneSkeletalAnimationSection::GetRootMotionStartOffset() const
 	{
 		UMovieScene* MovieScene = GetTypedOuter<UMovieScene>();
 		const double StartSeconds = MovieScene ? (MapTimeToAnimation(FFrameNumber(0), MovieScene->GetTickResolution())): 0.0;
-		return AnimSequence->ExtractRootTrackTransform(StartSeconds, nullptr);
+		return AnimSequence->ExtractRootTrackTransform(FAnimExtractContext(StartSeconds), nullptr);
 	}
 	return FTransform::Identity;;
 }
@@ -762,8 +760,8 @@ bool UMovieSceneSkeletalAnimationSection::GetRootMotionTransform(FAnimationPoseD
 		}
 		else //not set then just use root.
 		{
-			StartBoneTransform = AnimSequence->ExtractRootTrackTransform(StartSeconds, nullptr);
-			InOutParams.OutPoseTransform = AnimSequence->ExtractRootTrackTransform(CurrentTimeSeconds, nullptr);
+			StartBoneTransform = AnimSequence->ExtractRootTrackTransform(FAnimExtractContext(StartSeconds), nullptr);
+			InOutParams.OutPoseTransform = AnimSequence->ExtractRootTrackTransform(FAnimExtractContext(CurrentTimeSeconds), nullptr);
 		}
 		//note though we don't support mesh space addtive just local additive it will still work the same here for the root so 
 		if (!InOutParams.bOutIsAdditive)

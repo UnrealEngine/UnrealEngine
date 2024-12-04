@@ -50,8 +50,9 @@ void UOrientationWarpingModifier::OnApply_Implementation(UAnimSequence* Animatio
 	{
 		const float Time = Step * SampleInterval;
 
-		const bool bAllowLooping = false;
-		const FTransform RootMotion = Animation->ExtractRootMotion(Time, SampleInterval, bAllowLooping);
+		constexpr bool bAllowLooping = false;
+		const FAnimExtractContext Context(static_cast<double>(Time), true, FDeltaTimeRecord(SampleInterval), bAllowLooping);
+		const FTransform RootMotion = Animation->ExtractRootMotion(Context);
 		const FVector RootMotionTranslation = RootMotion.GetTranslation();
 		const FQuat RootMotionRotation = RootMotion.GetRotation();
 

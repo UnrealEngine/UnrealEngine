@@ -242,9 +242,9 @@ namespace UE::AnimNext
 					{
 						auto ExtractRootMotionAttribute = [AnimSequence = PlayAnimPayload->AnimSequence](float StartTime, float DeltaTime, bool bAllowLooping)
 						{
-							// We do not check for lifetimes, assume the sequence is alive during pose list exectuion.
+							// We do not check for lifetimes, assume the sequence is alive during pose list execution.
 							check(AnimSequence->IsValidLowLevel());
-							return AnimSequence->ExtractRootMotion(StartTime, DeltaTime, bAllowLooping);
+							return AnimSequence->ExtractRootMotion(FAnimExtractContext(static_cast<double>(StartTime), true, FDeltaTimeRecord(DeltaTime), bAllowLooping)); 
 						};
 
 						return FOnExtractRootMotionAttribute::CreateLambda(ExtractRootMotionAttribute);

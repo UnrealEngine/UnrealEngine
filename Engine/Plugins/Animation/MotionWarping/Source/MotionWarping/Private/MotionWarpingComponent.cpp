@@ -82,7 +82,7 @@ FTransform UMotionWarpingUtilities::ExtractRootMotionFromAnimation(const UAnimSe
 			{
 				if (CurStep.AnimSequence)
 				{
-					AccumulatedRootMotionParams.Accumulate(CurStep.AnimSequence->ExtractRootMotionFromRange(CurStep.StartPosition, CurStep.EndPosition));
+					AccumulatedRootMotionParams.Accumulate(CurStep.AnimSequence->ExtractRootMotionFromRange(CurStep.StartPosition, CurStep.EndPosition, FAnimExtractContext()));
 				}
 			}
 		}
@@ -92,7 +92,7 @@ FTransform UMotionWarpingUtilities::ExtractRootMotionFromAnimation(const UAnimSe
 
 	if (const UAnimSequence* Anim = Cast<UAnimSequence>(Animation))
 	{
-		return Anim->ExtractRootMotionFromRange(StartTime, EndTime);
+		return Anim->ExtractRootMotionFromRange(StartTime, EndTime, FAnimExtractContext());
 	}
 
 	return FTransform::Identity;
@@ -107,13 +107,13 @@ FTransform UMotionWarpingUtilities::ExtractRootTransformFromAnimation(const UAni
 			if (const UAnimSequence* AnimSequence = Cast<UAnimSequence>(Segment->GetAnimReference()))
 			{
 				const float AnimSequenceTime = Segment->ConvertTrackPosToAnimPos(Time);
-				return AnimSequence->ExtractRootTrackTransform(AnimSequenceTime, nullptr);
+				return AnimSequence->ExtractRootTrackTransform(FAnimExtractContext(static_cast<double>(AnimSequenceTime)), nullptr);
 			}	
 		}
 	}
 	else if (const UAnimSequence* AnimSequence = Cast<UAnimSequence>(Animation))
 	{
-		return AnimSequence->ExtractRootTrackTransform(Time, nullptr);
+		return AnimSequence->ExtractRootTrackTransform(FAnimExtractContext(static_cast<double>(Time)), nullptr);
 	}
 
 	return FTransform::Identity;

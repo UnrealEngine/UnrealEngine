@@ -465,7 +465,7 @@ void UIKRetargetBatchOperation::ConvertAnimation(
 					continue;
 				}
 
-				SpeedCurveValues.Add(SpeedCurveName, SourceSequence->EvaluateCurveData(SpeedCurveName, TimeAtCurrentFrame));
+				SpeedCurveValues.Add(SpeedCurveName, SourceSequence->EvaluateCurveData(SpeedCurveName, FAnimExtractContext(static_cast<double>(TimeAtCurrentFrame))));
 			}
 
 			// get the settings profile

@@ -221,7 +221,7 @@ FTransform UAnimationBlueprintLibrary::ExtractRootTrackTransform(const UAnimSequ
 		return FTransform::Identity;
 	}
 	
-	return AnimationSequenceBase->ExtractRootTrackTransform(Time, nullptr);
+	return AnimationSequenceBase->ExtractRootTrackTransform(FAnimExtractContext(static_cast<double>(Time)), nullptr);
 }
 
 const FRawAnimSequenceTrack& UAnimationBlueprintLibrary::GetRawAnimationTrackByName(const UAnimSequenceBase* AnimationSequenceBase, const FName TrackName)

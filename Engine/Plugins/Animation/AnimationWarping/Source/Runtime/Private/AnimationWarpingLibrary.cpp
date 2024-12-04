@@ -37,7 +37,8 @@ bool UAnimationWarpingLibrary::GetCurveValueFromAnimation(const UAnimSequenceBas
 					float ActualTime = Segment->ConvertTrackPosToAnimPos(Time);
 					ActualTime = FMath::Clamp(ActualTime, Segment->AnimStartTime, Segment->AnimEndTime);
 
-					OutValue = Segment->GetAnimReference()->EvaluateCurveData(CurveName, ActualTime);
+					const FAnimExtractContext Context(static_cast<double>(ActualTime));
+					OutValue = Segment->GetAnimReference()->EvaluateCurveData(CurveName, Context);
 					return true;
 				}
 			}
@@ -45,7 +46,8 @@ bool UAnimationWarpingLibrary::GetCurveValueFromAnimation(const UAnimSequenceBas
 	}
 	else if (Animation && Animation->HasCurveData(CurveName))
 	{
-		OutValue = Animation->EvaluateCurveData(CurveName, Time);
+		const FAnimExtractContext Context(static_cast<double>(Time));
+		OutValue = Animation->EvaluateCurveData(CurveName, Context);
 		return true;
 	}
 
