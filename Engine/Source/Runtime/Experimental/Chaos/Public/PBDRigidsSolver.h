@@ -51,12 +51,8 @@ namespace ChaosTest
 */
 namespace Chaos
 {
-	class FPersistentPhysicsTask;
-	class FChaosArchive;
 	class FCharacterGroundConstraint;
 	class FCharacterGroundConstraintProxy;
-	class FSingleParticleProxy;
-	class FGeometryParticleBuffer;
 	class FClusterUnionPhysicsProxy;
 
 	template <typename T,typename R,int d>
