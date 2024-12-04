@@ -220,16 +220,11 @@ void UPCGEditorGraphNodeBase::GetNodeContextMenuActions(UToolMenu* Menu, class U
 		{
 			if (Settings->IsA<UPCGNamedRerouteDeclarationSettings>())
 			{
-				Section.AddMenuEntry(FPCGEditorCommands::Get().ConvertNamedRerouteToReroute);
 				Section.AddMenuEntry(FPCGEditorCommands::Get().SelectNamedRerouteUsages);
 			}
 			else if (Settings->IsA<UPCGNamedRerouteUsageSettings>())
 			{
 				Section.AddMenuEntry(FPCGEditorCommands::Get().SelectNamedRerouteDeclaration);
-			}
-			else if (Settings->IsA<UPCGRerouteSettings>())
-			{
-				Section.AddMenuEntry(FPCGEditorCommands::Get().ConvertRerouteToNamedReroute);
 			}
 
 			// Operation to convert a node in place into something else, such as a different node.

@@ -95,7 +95,7 @@ private:
 };
 
 /** Converts a single source node into a single compatible target node and rewires edges. */
-class FPCGSingleNodeConverter final : public FPCGConverterBase // TODO: final can be removed when the class becomes public
+class FPCGSingleNodeConverter : public FPCGConverterBase
 {
 public:
 	explicit FPCGSingleNodeConverter(UPCGNode* InNode, TSubclassOf<UPCGSettings> InTargetSettingsClass);
@@ -122,12 +122,75 @@ protected:
 
 	/** The node being converted. */
 	UPCGNode* const SourceNode;
+	/** The node created during the conversion. */
+	UPCGNode* GeneratedNode = nullptr;
 	/** The class of the target node. */
 	const TSubclassOf<UPCGSettings> TargetSettingsClass;
 
 private:
-	/** The node created during the conversion. */
-	UPCGNode* GeneratedNode = nullptr;
 	/** The settings created during the conversion. */
 	UPCGSettings* GeneratedSettings = nullptr;
+};
+
+/**
+ * [EXPERIMENTAL] Converts a single source node into a single compatible target node and rewires edges.
+ * TODO: This class is temporary and will likely be replaced by a non-explicit converter that utilizes a graph building system.
+ */
+class FPCGRerouteDeclarationConverter : public FPCGSingleNodeConverter
+{
+public:
+	explicit FPCGRerouteDeclarationConverter(UPCGNode* InNode, FName InNodeTitle);
+
+	//~Begin FPCGConverterBase interface
+	/** Create the new node and settings. */
+	virtual bool ExecutePrepareData(bool& bOutMarkGraphAsDirty) override;
+	/** Rewire the input and output pins. */
+	virtual bool ExecuteApplyStructural(bool& bOutMarkGraphAsDirty) override;
+	//~Begin FPCGConverterBase interface
+
+private:
+	FName RerouteNodeTitle = NAME_None;
+};
+
+/**
+ * [EXPERIMENTAL] Converts a single reroute node into named reroute pairs--the declaration to the upstream node and one
+ * usage node for every downstream node.
+ * TODO: This class is temporary and will likely be replaced by a non-explicit converter that utilizes a graph building system.
+ */
+class FPCGReroutePairNodeConverter final : public FPCGConverterBase
+{
+public:
+	explicit FPCGReroutePairNodeConverter(UPCGNode* InRerouteNode, FName InNodeTitle);
+
+	//~Begin FPCGConverterBase interface
+	/** The node conversion still has valid references. */
+	virtual bool IsValid() override;
+	//~Begin FPCGConverterBase interface
+
+	/** Finalizes the node conversion. */
+	void Finalize();
+
+	UPCGNode* GetSourceNode() const { return SourceNode; }
+	UPCGNode* GetGeneratedDeclarationNode() const { return GeneratedDeclarationNode; }
+	UPCGSettings* GetGeneratedDeclarationSettings() const { return GeneratedDeclarationSettings; }
+	const TMap<const UPCGNode*, UPCGNode*>& GetDownstreamToUsageNodeMapping() const { return DownstreamToUsageNodeMapping; }
+	const TArray<UPCGSettings*>& GetGeneratedUsageSettings() const { return GeneratedUsageSettings; }
+
+protected:
+	//~Begin FPCGConverterBase interface
+	/** Create the new node and settings. */
+	virtual bool ExecutePrepareData(bool& bOutMarkGraphAsDirty) override;
+	/** Rewire the input and output pins. */
+	virtual bool ExecuteApplyStructural(bool& bOutMarkGraphAsDirty) override;
+	//~Begin FPCGConverterBase interface
+
+	UPCGNode* const SourceNode;
+
+private:
+	UPCGNode* GeneratedDeclarationNode = nullptr;
+	UPCGSettings* GeneratedDeclarationSettings = nullptr;
+
+	FName RerouteNodeTitle = NAME_None;
+	TArray<UPCGSettings*> GeneratedUsageSettings;
+	TMap<const UPCGNode*, UPCGNode*> DownstreamToUsageNodeMapping;
 };

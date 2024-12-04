@@ -191,19 +191,23 @@ FString UPCGEditorGraphNodeNamedRerouteDeclaration::GenerateNodeName(const UPCGN
 
 void UPCGEditorGraphNodeNamedRerouteDeclaration::OnRenameNode(const FString& NewName)
 {
-	const FString ModifiedName = GetCollisionFreeNodeName(NewName);
-	if (CanRenameNode(ModifiedName))
+	check(PCGNode);
+	if (TOptional<FName> ModifiedName = UPCGRerouteSettings::GetCollisionFreeNodeName(PCGNode->GetGraph(), FName(NewName)))
 	{
-		CommitNodeRename(ModifiedName);
-		// Propagate the name change to downstream usage nodes
-		ApplyToUsageNodes([&ModifiedName](UPCGEditorGraphNodeNamedRerouteUsage* RerouteNode)
+		FString NameString = ModifiedName->ToString();
+		if (CanRenameNode(NameString))
 		{
-			RerouteNode->bCanRenameNode = true;
-			RerouteNode->OnRenameNode(ModifiedName);
-			RerouteNode->bCanRenameNode = false;
-		});
+			CommitNodeRename(NameString);
+			// Propagate the name change to downstream usage nodes
+			ApplyToUsageNodes([&NameString](UPCGEditorGraphNodeNamedRerouteUsage* RerouteNode)
+			{
+				RerouteNode->bCanRenameNode = true;
+				RerouteNode->OnRenameNode(NameString);
+				RerouteNode->bCanRenameNode = false;
+			});
 
-		ReconstructNodeOnChange();
+			ReconstructNodeOnChange();
+		}
 	}
 }
 
@@ -231,41 +235,4 @@ void UPCGEditorGraphNodeNamedRerouteDeclaration::FixNodeNameCollision()
 	bCanRenameNode = true;
 	OnRenameNode(BaseName);
 	bCanRenameNode = false;
-}
-
-FString UPCGEditorGraphNodeNamedRerouteDeclaration::GetCollisionFreeNodeName(const FString& BaseName) const
-{
-	// If there is another declaration in the graph with the same name, append a _N to the name here.
-	UPCGEditorGraph* EditorGraph = Cast<UPCGEditorGraph>(GetGraph());
-
-	if (!EditorGraph)
-	{
-		return BaseName;
-	}
-
-	FString TentativeName = BaseName;
-	bool bHasNameCollision = true;
-	int32 NameSuffix = 1;
-
-	while (bHasNameCollision)
-	{
-		bHasNameCollision = false;
-
-		for (const TObjectPtr<UEdGraphNode>& EdGraphNode : EditorGraph->Nodes)
-		{
-			if (EdGraphNode && EdGraphNode != this && EdGraphNode->GetNodeTitle(ENodeTitleType::ListView).ToString() == TentativeName)
-			{
-				bHasNameCollision = true;
-				break;
-			}
-		}
-
-		if (bHasNameCollision)
-		{
-			// Implementation note: since the node title is a display string, we need to craft the tentative name to be "stable" against it, otherwise the comparisons will fail.
-			TentativeName = FString::Printf(TEXT("%s %d"), *BaseName, NameSuffix++);
-		}
-	}
-
-	return TentativeName;
 }

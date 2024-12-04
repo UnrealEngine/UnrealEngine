@@ -36,11 +36,18 @@ public:
 	virtual bool CanUserEditTitle() const override { return false; }
 #endif
 
+	static PCG_API TOptional<FName> GetCollisionFreeNodeName(const UPCGGraph* InGraph, FName BaseName);
+
 protected:
 	virtual TArray<FPCGPinProperties> InputPinProperties() const override;
 	virtual TArray<FPCGPinProperties> OutputPinProperties() const override;
 	virtual FPCGElementPtr CreateElement() const override;
 	virtual bool ComputeOutputPinDataDesc(const UPCGPin* OutputPin, const UPCGDataBinding* Binding, FPCGDataCollectionDesc& OutDesc) const override;
+
+#if WITH_EDITOR
+	virtual TArray<FPCGPreconfiguredInfo> GetConversionInfo() const override;
+#endif // WITH_EDITOR
+	virtual bool ConvertNode(const FPCGPreconfiguredInfo& ConversionInfo) override;
 	//~End UPCGSettings interface
 };
 
@@ -65,6 +72,10 @@ public:
 
 protected:
 	virtual TArray<FPCGPinProperties> OutputPinProperties() const override;
+#if WITH_EDITOR
+	virtual TArray<FPCGPreconfiguredInfo> GetConversionInfo() const override;
+#endif // WITH_EDITOR
+	virtual bool ConvertNode(const FPCGPreconfiguredInfo& ConversionInfo) override;
 
 public:
 #if WITH_EDITOR
@@ -86,6 +97,10 @@ public:
 
 protected:
 	virtual TArray<FPCGPinProperties> InputPinProperties() const override;
+#if WITH_EDITOR
+	virtual TArray<FPCGPreconfiguredInfo> GetConversionInfo() const override { return {}; }
+#endif // WITH_EDITOR
+	virtual bool ConvertNode(const FPCGPreconfiguredInfo& ConversionInfo) override { return false; }
 
 public:
 	/** Very counter-intuitive but reroute nodes are normally culled by other means, if they aren't we want to make sure they log errors. */

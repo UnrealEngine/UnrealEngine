@@ -62,7 +62,6 @@ public:
 
 	FString GenerateNodeName(const UPCGNode* FromNode, FName FromPinName);
 	void FixNodeNameCollision();
-	FString GetCollisionFreeNodeName(const FString& BaseName) const;
 
 protected:
 	virtual FText GetPinFriendlyName(const UPCGPin* InPin) const override;

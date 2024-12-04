@@ -335,6 +335,9 @@ public:
 	/** Returns the node with the given settings in the graph, if any */
 	UPCGNode* FindNodeWithSettings(const UPCGSettingsInterface* InSettings, bool bRecursive = false) const;
 
+	/** Returns the first node that matches the given name in the graph, if any.*/
+	UPCGNode* FindNodeByTitleName(FName NodeTitle, bool bRecursive = false) const;
+
 	const TArray<UPCGNode*>& GetNodes() const { return Nodes; }
 	void AddNode(UPCGNode* InNode);
 	void AddNodes(TArray<UPCGNode*>& InNodes);

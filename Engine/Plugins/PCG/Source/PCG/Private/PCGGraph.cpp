@@ -555,6 +555,35 @@ UPCGNode* UPCGGraph::FindNodeWithSettings(const UPCGSettingsInterface* InSetting
 	return NodeFound;
 }
 
+UPCGNode* UPCGGraph::FindNodeByTitleName(FName NodeTitle, bool bRecursive) const
+{
+	UPCGNode* NodeFound = nullptr;
+
+	auto FindNode = [&NodeFound, NodeTitle](UPCGNode* InNode)
+	{
+		if (InNode && InNode->NodeTitle == NodeTitle)
+		{
+			NodeFound = InNode;
+			return false; // stop execution
+		}
+		else
+		{
+			return true;
+		}
+	};
+
+	if (bRecursive)
+	{
+		ForEachNodeRecursively(FindNode);
+	}
+	else
+	{
+		ForEachNode(FindNode);
+	}
+
+	return NodeFound;
+}
+
 #if WITH_EDITOR
 void UPCGGraph::PreSave(FObjectPreSaveContext ObjectSaveContext)
 {
