@@ -506,6 +506,9 @@ public:
 	/** Returns the URL */
 	const FString& GetPluginURL() const;
 
+	/** Returns protocol medata */
+	const FGameFeatureProtocolMetadata& GetProtocolMetadata() const;
+
 	/** Returns any protocol options */
 	const FGameFeatureProtocolOptions& GetProtocolOptions() const;
 

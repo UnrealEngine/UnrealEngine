@@ -297,6 +297,15 @@ struct FGameFeaturePluginAssetStreamHandle : public FGameFeaturePluginAsyncHandl
 	virtual FGameFeaturePluginStreamedAssetsRef GetAssetsRef() const = 0;
 };
 
+enum class EGameFeatureAssetStreamPriority : int8
+{
+	Lowest = -128,
+	BelowNormal = -1,
+	Normal = 0,
+	AboveNormal = 1,
+	Highest = 127
+};
+
 /** Struct used to transform a GameFeaturePlugin URL into something that can uniquely identify the GameFeaturePlugin
     without including any transient data being passed in through the URL */
 USTRUCT()
@@ -683,11 +692,29 @@ public:
 	friend struct FGameFeaturePluginPredownloadContext;
 
 	/**
+	 * ***************EXPERIMENTAL***************** 
 	 * Download streamed assets from installed GFPs. The assets cannot be loaded unless the plugin is also mounted.
 	 * Assets are gauranteed to be available as long as AssetRef is valid.
 	 */
-	TSharedRef<FGameFeaturePluginAssetStreamHandle> DownloadStreamedAssets(FGameFeaturePluginStreamedAssetsRef AssetRef, TArrayView<FName> AssetPackageNames,
-		TUniqueFunction<void(const UE::GameFeatures::FResult&)> OnComplete = nullptr, TUniqueFunction<void(float)> OnProgress = nullptr);
+	TSharedRef<FGameFeaturePluginAssetStreamHandle> DownloadStreamedAssets(
+		FGameFeaturePluginStreamedAssetsRef AssetRef, 
+		TArrayView<FName> AssetPackageNames,
+		EGameFeatureAssetStreamPriority Priority = EGameFeatureAssetStreamPriority::Normal,
+		TUniqueFunction<void(const UE::GameFeatures::FResult&)> OnComplete = nullptr, 
+		TUniqueFunction<void(float)> OnProgress = nullptr);
+	TSharedRef<FGameFeaturePluginAssetStreamHandle> DownloadStreamedAssetsByTag(
+		FGameFeaturePluginStreamedAssetsRef AssetRef,
+		TArrayView<FString> Tags,
+		EGameFeatureAssetStreamPriority Priority = EGameFeatureAssetStreamPriority::Normal,
+		TUniqueFunction<void(const UE::GameFeatures::FResult&)> OnComplete = nullptr,
+		TUniqueFunction<void(float)> OnProgress = nullptr);
+	TSharedRef<FGameFeaturePluginAssetStreamHandle> DownloadStreamedAssetsByTag(
+		FGameFeaturePluginStreamedAssetsRef AssetRef,
+		TArrayView<FString> PluginURLs,
+		TArrayView<FString> Tags,
+		EGameFeatureAssetStreamPriority Priority = EGameFeatureAssetStreamPriority::Normal,
+		TUniqueFunction<void(const UE::GameFeatures::FResult&)> OnComplete = nullptr,
+		TUniqueFunction<void(float)> OnProgress = nullptr);
 	friend struct FGameFeatureAssetStreamContext;
 
 	/** Determine the initial feature state for a built-in plugin */

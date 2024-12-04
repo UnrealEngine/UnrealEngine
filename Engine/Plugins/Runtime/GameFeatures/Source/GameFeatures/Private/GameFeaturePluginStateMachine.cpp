@@ -2650,7 +2650,7 @@ struct FGameFeaturePluginState_AssetDependencyStreaming : public FGameFeaturePlu
 	struct FIoStoreOnDemandProgress
 	{
 		FName InstallBundle;
-		float Progress = 0.0f;
+		UE::IoStore::FOnDemandInstallProgress Progress;
 	};
 
 	// Required for callback lifetime safety
@@ -2784,16 +2784,17 @@ struct FGameFeaturePluginState_AssetDependencyStreaming : public FGameFeaturePlu
 						return;
 					}
 
-					const double RequestProgress = Progress.GetRelativeProgress();
-
 					FIoStoreOnDemandProgress* MyProgress = Algo::FindBy(
 						LambdaOnDemandContext->Progress, InstallBundle, &FIoStoreOnDemandProgress::InstallBundle);
 					check(MyProgress);
-					MyProgress->Progress = RequestProgress;
+					MyProgress->Progress = Progress;
 
-					const float SumProgress = Algo::TransformAccumulate(
-						LambdaOnDemandContext->Progress, [](const FIoStoreOnDemandProgress& In) { return In.Progress; }, 0.0f);
-					const float OverallProgress = SumProgress / LambdaOnDemandContext->Progress.Num();
+					const UE::IoStore::FOnDemandInstallProgress SumProgress = Algo::TransformAccumulate(
+						LambdaOnDemandContext->Progress,
+						&FIoStoreOnDemandProgress::Progress,
+						UE::IoStore::FOnDemandInstallProgress(),
+						&UE::IoStore::FOnDemandInstallProgress::Combine);
+					const float OverallProgress = SumProgress.GetRelativeProgress();
 
 					StateProperties.OnFeatureStateProgressUpdate.ExecuteIfBound(OverallProgress);
 				},
@@ -3818,6 +3819,11 @@ const FGameFeaturePluginIdentifier& UGameFeaturePluginStateMachine::GetPluginIde
 const FString& UGameFeaturePluginStateMachine::GetPluginURL() const
 {
 	return StateProperties.PluginIdentifier.GetFullPluginURL();
+}
+
+const FGameFeatureProtocolMetadata& UGameFeaturePluginStateMachine::GetProtocolMetadata() const
+{
+	return StateProperties.ProtocolMetadata;
 }
 
 const FGameFeatureProtocolOptions& UGameFeaturePluginStateMachine::GetProtocolOptions() const

@@ -353,6 +353,13 @@ struct FOnDemandInstallProgress
 	/** The size currently installed/downloaded (<= TotalInstallSize). */
 	uint64 CurrentInstallSize = 0;
 
+	FOnDemandInstallProgress& Combine(const FOnDemandInstallProgress& Other)
+	{
+		TotalContentSize += Other.TotalContentSize;
+		TotalInstallSize += Other.TotalInstallSize;
+		CurrentInstallSize += Other.CurrentInstallSize;
+		return *this;
+	}
 
 	uint64 GetTotalDownloadSize() const
 	{
