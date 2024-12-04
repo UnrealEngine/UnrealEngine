@@ -44,8 +44,6 @@ namespace UE::Dataflow
 
 	void GeometryCollectionFracturingNodes()
 	{
-		static const FLinearColor CDefaultNodeBodyTintColor = FLinearColor(0.f, 0.f, 0.f, 0.5f);
-
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FUniformScatterPointsDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FUniformScatterPointsDataflowNode_v2);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FRadialScatterPointsDataflowNode);
@@ -63,9 +61,6 @@ namespace UE::Dataflow
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FVisualizeFractureDataflowNode);
 //		Commented out until we decide how to make generic data setter nodes
 //		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FSetFloatAttributeDataflowNode);
-
-		// GeometryCollection|Fracture
-		DATAFLOW_NODE_REGISTER_CREATION_FACTORY_NODE_COLORS_BY_CATEGORY("GeometryCollection|Fracture", FLinearColor(1.f, 1.f, 0.8f), CDefaultNodeBodyTintColor);
 	}
 }
 
@@ -1182,7 +1177,7 @@ void FVisualizeFractureDataflowNode::Evaluate(UE::Dataflow::FContext& Context, c
 				if (ColoringType == EDataflowVisualizeFractureColoringType::ColorByParent && 
 					InCollection.HasAttribute(FTransformCollection::LevelAttribute, FGeometryCollection::TransformGroup))
 				{
-					FFractureEngineFracturing::SetBoneColorByParent(InCollection, RandomStream, InLevel);
+					FFractureEngineFracturing::SetBoneColorByParent(InCollection, RandomStream, InLevel, RandomColorRangeMin, RandomColorRangeMax);
 				}
 				else if (ColoringType == EDataflowVisualizeFractureColoringType::ColorByLevel &&
 					InCollection.HasAttribute(FTransformCollection::LevelAttribute, FGeometryCollection::TransformGroup))
@@ -1193,7 +1188,7 @@ void FVisualizeFractureDataflowNode::Evaluate(UE::Dataflow::FContext& Context, c
 					InCollection.HasAttribute(FTransformCollection::LevelAttribute, FGeometryCollection::TransformGroup))
 				{
 					// This what the Geometry Tools uses
-					FFractureEngineFracturing::SetBoneColorByCluster(InCollection, RandomStream, InLevel);
+					FFractureEngineFracturing::SetBoneColorByCluster(InCollection, RandomStream, InLevel, RandomColorRangeMin, RandomColorRangeMax);
 				}
 				else if (ColoringType == EDataflowVisualizeFractureColoringType::ColorByLeafLevel &&
 					InCollection.HasAttribute(FTransformCollection::LevelAttribute, FGeometryCollection::TransformGroup))
@@ -1202,7 +1197,7 @@ void FVisualizeFractureDataflowNode::Evaluate(UE::Dataflow::FContext& Context, c
 				}
 				else if (ColoringType == EDataflowVisualizeFractureColoringType::ColorByLeaf)
 				{
-					FFractureEngineFracturing::SetBoneColorByLeaf(InCollection, RandomStream, InLevel);
+					FFractureEngineFracturing::SetBoneColorByLeaf(InCollection, RandomStream, InLevel, RandomColorRangeMin, RandomColorRangeMax);
 				}
 				else if (ColoringType == EDataflowVisualizeFractureColoringType::ColorByAttr)
 				{

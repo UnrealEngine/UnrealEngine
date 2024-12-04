@@ -1373,6 +1373,14 @@ private:
 	EDataflowVisualizeFractureColoringType ColoringType = EDataflowVisualizeFractureColoringType::ColorByLevel;
 
 	/**  */
+	UPROPERTY(EditAnywhere, Category = "Color", meta = (UIMin = "0", ClampMin = "0", UIMax = "255", ClampMax = "255"))
+	int32 RandomColorRangeMin = 40;
+
+	/**  */
+	UPROPERTY(EditAnywhere, Category = "Color", meta = (UIMin = "0", ClampMin = "0", UIMax = "255", ClampMax = "255"))
+	int32 RandomColorRangeMax = 190;
+
+	/**  */
 	UPROPERTY(EditAnywhere, Category = "Color", meta = (EditCondition = "ColoringType == EDataflowVisualizeFractureColoringType::ColorByAttr", EditConditionHides))
 	FString Attribute;
 

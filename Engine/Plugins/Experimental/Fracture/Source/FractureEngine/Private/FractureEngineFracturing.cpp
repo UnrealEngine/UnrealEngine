@@ -12,6 +12,7 @@
 #include "GeometryCollection/Facades/CollectionTransformSelectionFacade.h"
 #include "GeometryCollection/GeometryCollectionClusteringUtility.h"
 #include "FractureEngineMaterials.h"
+#include "Dataflow/DataflowSettings.h"
 
 static void AddAdditionalAttributesIfRequired(FManagedArrayCollection& InOutCollection)
 {
@@ -1361,11 +1362,11 @@ namespace UE::Dataflow::Private
 		}
 	}
 
-	static FLinearColor GetRandomColor(const FRandomStream& InRandomStream)
+	static FLinearColor GetRandomColor(const FRandomStream& InRandomStream, const int32 InColorRangeMin, const int32 InColorRangeMax)
 	{
-		const uint8 R = static_cast<uint8>(InRandomStream.FRandRange(5, 105));
-		const uint8 G = static_cast<uint8>(InRandomStream.FRandRange(5, 105));
-		const uint8 B = static_cast<uint8>(InRandomStream.FRandRange(5, 105));
+		const uint8 R = static_cast<uint8>(InRandomStream.FRandRange(InColorRangeMin, InColorRangeMax));
+		const uint8 G = static_cast<uint8>(InRandomStream.FRandRange(InColorRangeMin, InColorRangeMax));
+		const uint8 B = static_cast<uint8>(InRandomStream.FRandRange(InColorRangeMin, InColorRangeMax));
 
 		return FLinearColor(FColor(R, G, B, 255));
 	}
@@ -1373,22 +1374,20 @@ namespace UE::Dataflow::Private
 
 void FFractureEngineFracturing::InitColors(FManagedArrayCollection& InCollection)
 {
-	//constexpr FLinearColor BoneColor = FLinearColor(0.01, 0.1, 0.1, 1.0);
-	const FLinearColor BoneColor = FLinearColor(FColor(255U, 255U, 255U, 255U));
-	constexpr FLinearColor VertexColor = FLinearColor(1.0, 1.0, 1.0, 1.0);
+	const UDataflowSettings* DataflowSettings = GetDefault<UDataflowSettings>();
 
 	TManagedArray<FLinearColor>& BoneColors = InCollection.ModifyAttribute<FLinearColor>(FGeometryCollection::BoneColorAttribute, FGeometryCollection::TransformGroup);
 	const int32 NumBones = BoneColors.Num();
 	for (int32 BoneIdx = 0; BoneIdx < NumBones; ++BoneIdx)
 	{
-		BoneColors[BoneIdx] = BoneColor;
+		BoneColors[BoneIdx] = DataflowSettings->TransformLevelColors.BlankColor;
 	}
 
 	TManagedArray<FLinearColor>& VertexColors = InCollection.ModifyAttribute<FLinearColor>(FGeometryCollection::ColorAttribute, FGeometryCollection::VerticesGroup);
 	const int32 NumVertices = VertexColors.Num();
 	for (int32 VertexIdx = 0; VertexIdx < NumVertices; ++VertexIdx)
 	{
-		VertexColors[VertexIdx] = VertexColor;
+		VertexColors[VertexIdx] = DataflowSettings->TransformLevelColors.BlankColor;;
 	}
 }
 
@@ -1423,18 +1422,18 @@ void FFractureEngineFracturing::TransferBoneColorToVertexColor(FManagedArrayColl
 void FFractureEngineFracturing::SetBoneColorByParent(
 	FManagedArrayCollection& InCollection,
 	const FRandomStream& InRandomStream,
-	int32 InLevel)
+	int32 InLevel,
+	const int32 InColorRangeMin,
+	const int32 InColorRangeMax)
 {
 	TManagedArray<FLinearColor>& BoneColors = InCollection.ModifyAttribute<FLinearColor>(FGeometryCollection::BoneColorAttribute, FGeometryCollection::TransformGroup);
 	const int32 NumBones = BoneColors.Num();
 	const TManagedArray<int32>& Levels = InCollection.GetAttribute<int32>(FTransformCollection::LevelAttribute, FGeometryCollection::TransformGroup);
 	const TManagedArray<TSet<int32>>& Children = InCollection.GetAttribute<TSet<int32>>(FTransformCollection::ChildrenAttribute, FGeometryCollection::TransformGroup);
 
-	const FLinearColor BlankColor(FColor(255U, 255U, 255U, 255U));
-
 	if (InLevel == 0)
 	{
-		FLinearColor Color = UE::Dataflow::Private::GetRandomColor(InRandomStream);
+		FLinearColor Color = UE::Dataflow::Private::GetRandomColor(InRandomStream, InColorRangeMin, InColorRangeMax);
 
 		for (int32 BoneIdx = 0; BoneIdx < NumBones; ++BoneIdx)
 		{
@@ -1447,7 +1446,7 @@ void FFractureEngineFracturing::SetBoneColorByParent(
 		{
 			if (Levels[BoneIdx] == InLevel - 1)
 			{
-				FLinearColor Color = UE::Dataflow::Private::GetRandomColor(InRandomStream);
+				FLinearColor Color = UE::Dataflow::Private::GetRandomColor(InRandomStream, InColorRangeMin, InColorRangeMax);
 
 				for (int32 ChildBoneIdx : Children[BoneIdx])
 				{
@@ -1460,21 +1459,8 @@ void FFractureEngineFracturing::SetBoneColorByParent(
 
 void FFractureEngineFracturing::SetBoneColorByLevel(FManagedArrayCollection& InCollection, int32 InLevel)
 {
-	const FColor ColorsPerDepth[] =
-	{
-		FColor::Cyan,
-		FColor::Orange,
-		FColor::Emerald,
-		FColor::Yellow,
-		FColor::Purple,
-		FColor::Magenta,
-		FColor::Turquoise,
-		FColor::Emerald,
-		FColor::Silver,
-		FColor::Blue
-	};
-
-	const FLinearColor BlankColor(FColor(255U, 255U, 255U, 255U));
+	const UDataflowSettings* DataflowSettings = GetDefault<UDataflowSettings>();
+	const int32 NumTransformLevelColors = DataflowSettings->TransformLevelColors.LevelColors.Num();
 
 	TManagedArray<FLinearColor>& BoneColors = InCollection.ModifyAttribute<FLinearColor>(FGeometryCollection::BoneColorAttribute, FGeometryCollection::TransformGroup);
 	const int32 NumBones = BoneColors.Num();
@@ -1486,11 +1472,11 @@ void FFractureEngineFracturing::SetBoneColorByLevel(FManagedArrayCollection& InC
 		{
 			if (Levels[BoneIdx] >= InLevel)
 			{
-				BoneColors[BoneIdx] = ColorsPerDepth[InLevel];
+				BoneColors[BoneIdx] = DataflowSettings->TransformLevelColors.LevelColors[InLevel % NumTransformLevelColors];
 			}
 			else
 			{
-				BoneColors[BoneIdx] = BlankColor;
+				BoneColors[BoneIdx] = DataflowSettings->TransformLevelColors.BlankColor;
 			}
 		}
 	}
@@ -1499,20 +1485,22 @@ void FFractureEngineFracturing::SetBoneColorByLevel(FManagedArrayCollection& InC
  void FFractureEngineFracturing::SetBoneColorByCluster(
 	 FManagedArrayCollection& InCollection, 
 	 const FRandomStream& InRandomStream, 
-	 int32 InLevel)
+	 int32 InLevel,
+	 const int32 InColorRangeMin,
+	 const int32 InColorRangeMax)
 {
+	 const UDataflowSettings* DataflowSettings = GetDefault<UDataflowSettings>();
+
 	TArray<FLinearColor> RandomColors;
 
 	FRandomStream Random(1);
 	for (int i = 0; i < 100; i++)
 	{
-		const uint8 R = static_cast<uint8>(Random.FRandRange(5, 105));
-		const uint8 G = static_cast<uint8>(Random.FRandRange(5, 105));
-		const uint8 B = static_cast<uint8>(Random.FRandRange(5, 105));
+		const uint8 R = static_cast<uint8>(Random.FRandRange(InColorRangeMin, InColorRangeMax));
+		const uint8 G = static_cast<uint8>(Random.FRandRange(InColorRangeMin, InColorRangeMax));
+		const uint8 B = static_cast<uint8>(Random.FRandRange(InColorRangeMin, InColorRangeMax));
 		RandomColors.Push(FLinearColor(FColor(R, G, B, 255)));
 	}
-
-	const FLinearColor BlankColor(FColor(255U, 255U, 255U, 255U));
 
 	const TManagedArray<int32>& Parents = InCollection.GetAttribute<int32>("Parent", FGeometryCollection::TransformGroup);
 
@@ -1543,7 +1531,7 @@ void FFractureEngineFracturing::SetBoneColorByLevel(FManagedArrayCollection& InC
 		}
 		else
 		{
-			BoneColor = BlankColor;
+			BoneColor = DataflowSettings->TransformLevelColors.BlankColor;;
 		}
 
 		BoneColors[BoneIndex] = BoneColor;
@@ -1552,21 +1540,8 @@ void FFractureEngineFracturing::SetBoneColorByLevel(FManagedArrayCollection& InC
 
  void FFractureEngineFracturing::SetBoneColorByLeafLevel(FManagedArrayCollection& InCollection, int32 InLevel)
  {
-	 const FColor ColorsPerDepth[] =
-	 {
-		 FColor::Cyan,
-		 FColor::Orange,
-		 FColor::Emerald,
-		 FColor::Yellow,
-		 FColor::Purple,
-		 FColor::Magenta,
-		 FColor::Turquoise,
-		 FColor::Emerald,
-		 FColor::Silver,
-		 FColor::Blue
-	 };
-
-	 const FLinearColor BlankColor(FColor(255U, 255U, 255U, 255U));
+	 const UDataflowSettings* DataflowSettings = GetDefault<UDataflowSettings>();
+	 const int32 NumTransformLevelColors = DataflowSettings->TransformLevelColors.LevelColors.Num();
 
 	 TManagedArray<FLinearColor>& BoneColors = InCollection.ModifyAttribute<FLinearColor>(FGeometryCollection::BoneColorAttribute, FGeometryCollection::TransformGroup);
 	 const int32 NumBones = BoneColors.Num();
@@ -1577,18 +1552,22 @@ void FFractureEngineFracturing::SetBoneColorByLevel(FManagedArrayCollection& InC
 	 {
 		 if (Levels[BoneIdx] >= InLevel)
 		 {
-			 BoneColors[BoneIdx] = Children[BoneIdx].Num() == 0 ? ColorsPerDepth[Levels[BoneIdx]] : FColor::Black;
+			 BoneColors[BoneIdx] = Children[BoneIdx].Num() == 0 ? DataflowSettings->TransformLevelColors.LevelColors[Levels[BoneIdx] % NumTransformLevelColors] : FColor::Black;
 		 }
 		 else
 		 {
-			 BoneColors[BoneIdx] = BlankColor;
+			 BoneColors[BoneIdx] = DataflowSettings->TransformLevelColors.BlankColor;
 		 }
 	 }
  }
 
- void FFractureEngineFracturing::SetBoneColorByLeaf(FManagedArrayCollection& InCollection, const FRandomStream& InRandomStream, int32 InLevel)
+ void FFractureEngineFracturing::SetBoneColorByLeaf(FManagedArrayCollection& InCollection, 
+	 const FRandomStream& InRandomStream, 
+	 int32 InLevel, 
+	 const int32 InColorRangeMin,
+	 const int32 InColorRangeMax)
  {
-	 const FLinearColor BlankColor(FColor(255U, 255U, 255U, 255U));
+	 const UDataflowSettings* DataflowSettings = GetDefault<UDataflowSettings>();
 
 	 TManagedArray<FLinearColor>& BoneColors = InCollection.ModifyAttribute<FLinearColor>(FGeometryCollection::BoneColorAttribute, FGeometryCollection::TransformGroup);
 	 const TManagedArray<int32>& Levels = InCollection.GetAttribute<int32>(FTransformCollection::LevelAttribute, FGeometryCollection::TransformGroup);
@@ -1598,11 +1577,11 @@ void FFractureEngineFracturing::SetBoneColorByLevel(FManagedArrayCollection& InC
 	 {
 		 if (Levels[BoneIdx] >= InLevel)
 		 {
-			 BoneColors[BoneIdx] = UE::Dataflow::Private::GetRandomColor(InRandomStream);
+			 BoneColors[BoneIdx] = UE::Dataflow::Private::GetRandomColor(InRandomStream, InColorRangeMin, InColorRangeMax);
 		 }
 		 else
 		 {
-			 BoneColors[BoneIdx] = BlankColor;
+			 BoneColors[BoneIdx] = DataflowSettings->TransformLevelColors.BlankColor;
 		 }
 	 }
  }

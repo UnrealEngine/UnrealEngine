@@ -772,7 +772,12 @@ private:
 
 #define DATAFLOW_NODE_REGISTER_CREATION_FACTORY_NODE_COLORS_BY_CATEGORY(A, C1, C2)	\
 {																					\
-	::UE::Dataflow::FNodeColorsRegistry::Get().RegisterNodeColors(A, {C1, C2});			\
+	::UE::Dataflow::FNodeColorsRegistry::Get().RegisterNodeColors(A, {C1, C2});		\
+}																					\
+
+#define DATAFLOW_NODE_REGISTER_CREATION_FACTORY_PIN_COLORS_BY_TYPE(A, C)			\
+{																					\
+	::UE::Dataflow::FPinColorRegistry::Get().RegisterPinColor(A, C);				\
 }																					\
 
 }

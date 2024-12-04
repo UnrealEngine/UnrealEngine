@@ -16,14 +16,7 @@ namespace UE::Dataflow
 
 		for (auto& Elem : NodeColorsMap)
 		{
-			if (ColorsMap.Contains(Elem.Key))
-			{
-				ColorsMap[Elem.Key] = Elem.Value;
-			}
-			else
-			{
-				ColorsMap.Add(Elem.Key, Elem.Value);
-			}
+			ColorsMap.FindOrAdd(Elem.Key) = Elem.Value;
 		}
 	}
 
@@ -122,15 +115,84 @@ namespace UE::Dataflow
 	{
 		for (auto& Elem : NodeColorsMap)
 		{
-			if (ColorsMap.Contains(Elem.Key))
+			ColorsMap.FindOrAdd(Elem.Key) = Elem.Value;
+		}
+	}
+
+	/* --------------------------------------------------------------------------------------------------------------- */
+
+	FPinColorRegistry::FPinColorRegistry()
+	{
+		UDataflowSettings* DataflowSettings = GetMutableDefault<UDataflowSettings>();
+		DataflowSettingsChangedDelegateHandle = DataflowSettings->GetOnDataflowSettingsChangedPinColorDelegate().AddRaw(this, &FPinColorRegistry::PinColorChangedInSettings);
+
+		const FPinColorMap PinColorMap = DataflowSettings->GetPinColorMap();
+
+		for (auto& Elem : PinColorMap)
+		{
+			ColorMap.FindOrAdd(Elem.Key) = Elem.Value;
+		}
+	}
+
+	FPinColorRegistry::~FPinColorRegistry()
+	{
+		if (UObjectInitialized())
+		{
+			if (IsClassLoaded<UDataflowSettings>())
 			{
-				ColorsMap[Elem.Key] = Elem.Value;
-			}
-			else
-			{
-				ColorsMap.Add(Elem.Key, Elem.Value);
+				UDataflowSettings* DataflowSettings = GetMutableDefault<UDataflowSettings>();
+				DataflowSettings->GetOnDataflowSettingsChangedDelegate().Remove(DataflowSettingsChangedDelegateHandle);
 			}
 		}
+	}
+
+	FPinColorRegistry& FPinColorRegistry::Get()
+	{
+		return TLazySingleton<FPinColorRegistry>::Get();
+	}
+
+	void FPinColorRegistry::TearDown()
+	{
+		return TLazySingleton<FPinColorRegistry>::TearDown();
+	}
+
+	void FPinColorRegistry::RegisterPinColor(const FName& PinType, const FLinearColor& PinColor)
+	{
+		if (!ColorMap.Contains(PinType))
+		{
+			ColorMap.Add(PinType, PinColor);
+		}
+
+		// Register colors in DataflowSettings
+		GetMutableDefault<UDataflowSettings>()->RegisterPinColor(PinType, PinColor);
+	}
+
+	FLinearColor FPinColorRegistry::GetPinColor(const FName& PinType)
+	{
+		if (ColorMap.Contains(PinType))
+		{
+			return ColorMap[PinType];
+		}
+
+		return FLinearColor(0.f, 0.f, 0.f);
+	}
+
+	void FPinColorRegistry::PinColorChangedInSettings(const FPinColorMap& PinColorMap)
+	{
+		for (auto& Elem : PinColorMap)
+		{
+			ColorMap.FindOrAdd(Elem.Key) = Elem.Value;
+		}
+	}
+
+	bool FPinColorRegistry::IsPinTypeRegistered(const FName& PinType)
+	{
+		if (ColorMap.Contains(PinType))
+		{
+			return true;
+		}
+
+		return false;
 	}
 
 }

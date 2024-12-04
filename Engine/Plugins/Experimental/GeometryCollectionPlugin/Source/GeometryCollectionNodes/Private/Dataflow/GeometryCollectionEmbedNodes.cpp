@@ -11,8 +11,6 @@ namespace UE::Dataflow
 
 	void GeometryCollectionEmbedNodes()
 	{
-		static const FLinearColor CDefaultNodeBodyTintColor = FLinearColor(0.f, 0.f, 0.f, 0.5f);
-
 	}
 }
 

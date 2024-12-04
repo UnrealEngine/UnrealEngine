@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using UnrealBuildTool;
+using UnrealBuildTool.Rules;
 
 public class FractureEditor : ModuleRules
 {
@@ -48,7 +49,8 @@ public class FractureEditor : ModuleRules
 				"DeveloperSettings",
 				"FractureEngine",
 				"ContentBrowserData",
-				"GeometryFramework"
+				"GeometryFramework",
+				"DataflowCore"
 
 				// ... add private dependencies that you statically link with here ...	
 			}

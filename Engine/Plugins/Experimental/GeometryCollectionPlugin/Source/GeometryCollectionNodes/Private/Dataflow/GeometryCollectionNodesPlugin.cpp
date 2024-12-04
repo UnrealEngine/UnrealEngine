@@ -37,6 +37,7 @@
 #include "Dataflow/SetVertexColorFromFloatArrayNode.h"
 #include "Dataflow/SetVertexColorFromVertexIndicesNode.h"
 #include "Dataflow/SetVertexColorFromVertexSelectionNode.h"
+#include "Dataflow/DataflowNodeAndPinTypeColors.h"
 
 #define LOCTEXT_NAMESPACE "DataflowNodes"
 
@@ -80,6 +81,9 @@ void IGeometryCollectionNodesPlugin::StartupModule()
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FSkeletonToCollectionDataflowNode);
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	// Register Dataflow node and PinType colors
+	UE::Dataflow::RegisterGeometryCollectionNodesColors();
 }
 
 void IGeometryCollectionNodesPlugin::ShutdownModule()

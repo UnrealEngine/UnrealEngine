@@ -72,6 +72,7 @@
 #include "GeometryCollection/Facades/CollectionRemoveOnBreakFacade.h"
 #include "GeometryCollection/Facades/CollectionInstancedMeshFacade.h"
 #include "GeometryCollection/GeometryCollectionExternalRenderInterface.h"
+#include "Dataflow/DataflowSettings.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GeometryCollectionComponent)
 
@@ -5658,9 +5659,9 @@ void FScopedColorEdit::UpdateBoneColors()
 	UGeometryCollection* GeometryCollection = GeometryCollectionEdit.GetRestCollection();
 	if(GeometryCollection)
 	{
-		FGeometryCollection* Collection = GeometryCollection->GetGeometryCollection().Get();
+		const UDataflowSettings* DataflowSettings = GetDefault<UDataflowSettings>();
 
-		FLinearColor BlankColor(FColor(80, 80, 80, 50));
+		FGeometryCollection* Collection = GeometryCollection->GetGeometryCollection().Get();
 
 		const TManagedArray<int>& Parents = Collection->Parent;
 		bool HasLevelAttribute = Collection->HasAttribute("Level", FTransformCollection::TransformGroup);
@@ -5701,7 +5702,7 @@ void FScopedColorEdit::UpdateBoneColors()
 					}
 					else
 					{
-						BoneColor = BlankColor;
+						BoneColor = DataflowSettings->TransformLevelColors.BlankColor;
 					}
 				}
 			}

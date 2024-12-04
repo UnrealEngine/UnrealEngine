@@ -22,25 +22,6 @@
 
 #define LOCTEXT_NAMESPACE "DataflowNode"
 
-namespace UE::Dataflow::Private
-{
-	static const FName ManagedArrayCollectionType = FName("FManagedArrayCollection");
-	static const FName FloatType = FName("float");
-	static const FName DoubleType = FName("double");
-	static const FName Int32Type = FName("int32");
-	static const FName BoolType = FName("bool");
-	static const FName StringType = FName("FString");
-	static const FName NameType = FName("FName");
-	static const FName TextType = FName("FText");
-	static const FName VectorType = FName("FVector");
-	static const FName TransformType = FName("FTransform");
-	static const FName RotatorType = FName("FRotator");
-	static const FName ArrayType = FName("TArray");
-	static const FName BoxType = FName("FBox");
-	static const FName SphereType = FName("FSphere");
-	static const FName DataflowAnyTypeType = FName("FDataflowAnyType");
-} // namespace UE::Dataflow::Private
-
 UDataflowSchema::UDataflowSchema()
 {
 }
@@ -305,65 +286,9 @@ FLinearColor UDataflowSchema::GetTypeColor(const FName& Type)
 	const UGraphEditorSettings* Settings = GetDefault<UGraphEditorSettings>();
 	const UDataflowSettings* DataflowSettings = GetDefault<UDataflowSettings>();
 
-	if (Type == UE::Dataflow::Private::ManagedArrayCollectionType)
+	if (::UE::Dataflow::FPinColorRegistry::Get().IsPinTypeRegistered(Type))
 	{
-		return DataflowSettings->ManagedArrayCollectionPinTypeColor;
-	}
-	else if (Type == UE::Dataflow::Private::FloatType)
-	{
-		return Settings->FloatPinTypeColor;
-	}
-	else if (Type == UE::Dataflow::Private::DoubleType)
-	{
-		return Settings->DoublePinTypeColor;
-	}
-	else if (Type == UE::Dataflow::Private::Int32Type)
-	{
-		return Settings->IntPinTypeColor;
-	}
-	else if (Type == UE::Dataflow::Private::BoolType)
-	{
-		return Settings->BooleanPinTypeColor;
-	}
-	else if (Type == UE::Dataflow::Private::StringType)
-	{
-		return Settings->StringPinTypeColor;
-	}
-	else if (Type == UE::Dataflow::Private::NameType)
-	{
-		return Settings->NamePinTypeColor;
-	}
-	else if (Type == UE::Dataflow::Private::TextType)
-	{
-		return Settings->TextPinTypeColor;
-	}
-	else if (Type == UE::Dataflow::Private::VectorType)
-	{
-		return Settings->VectorPinTypeColor;
-	}
-	else if (Type == UE::Dataflow::Private::TransformType)
-	{
-		return Settings->TransformPinTypeColor;
-	}
-	else if (Type == UE::Dataflow::Private::RotatorType)
-	{
-		return Settings->RotatorPinTypeColor;
-	}
-	else if (Type == UE::Dataflow::Private::ArrayType)
-	{
-		return DataflowSettings->ArrayPinTypeColor;
-	}
-	else if (Type == UE::Dataflow::Private::BoxType)
-	{
-		return DataflowSettings->BoxPinTypeColor;
-	}
-	else if (Type == UE::Dataflow::Private::SphereType)
-	{
-		return DataflowSettings->SpherePinTypeColor;
-	}
-	else if (Type == UE::Dataflow::Private::DataflowAnyTypeType)
-	{
-		return DataflowSettings->DataflowAnyTypePinTypeColor;
+		return ::UE::Dataflow::FPinColorRegistry::Get().GetPinColor(Type);
 	}
 
 	return Settings->DefaultPinTypeColor;

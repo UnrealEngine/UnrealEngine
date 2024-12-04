@@ -23,6 +23,7 @@
 #include "GeometryCollection/Facades/CollectionHierarchyFacade.h"
 #include "GeometryCollection/GeometryCollectionSimulationTypes.h"
 #include "PhysicsProxy/GeometryCollectionPhysicsProxy.h"
+#include "Dataflow/DataflowSettings.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SGeometryCollectionOutliner)
 
@@ -104,15 +105,10 @@ void FGeometryCollectionTreeItem::GenerateContextMenu(UToolMenu* Menu, SGeometry
 
 FColor FGeometryCollectionTreeItem::GetColorPerDepth(uint32 Depth)
 {
-	const FColor ColorsPerDepth[] =
-	{
-		FColor::Cyan,
-		FColor::Orange,
-		FColor::Emerald,
-		FColor::Yellow,
-	};
-	const uint32 ColorPerDepthCount = sizeof(ColorsPerDepth) / sizeof(FColor);
-	return ColorsPerDepth[Depth % ColorPerDepthCount];
+	const UDataflowSettings* DataflowSettings = GetDefault<UDataflowSettings>();
+
+	const uint32 ColorPerDepthCount = DataflowSettings->TransformLevelColors.LevelColors.Num();
+	return DataflowSettings->TransformLevelColors.LevelColors[Depth % ColorPerDepthCount].ToFColor(true);
 }
 
 void FGeometryCollectionTreeItemBone::OnDragEnter(FDragDropEvent const& InDragDropEvent)
@@ -189,7 +185,7 @@ FReply FGeometryCollectionTreeItemBone::OnDrop(const FDragDropEvent& DragDropEve
 
 UOutlinerSettings::UOutlinerSettings(const FObjectInitializer& ObjInit)
 	: Super(ObjInit)
-	, ColorByLevel(false)
+	, ColorByLevel(true)
 	, ColumnMode(EOutlinerColumnMode::State)
 {}
 

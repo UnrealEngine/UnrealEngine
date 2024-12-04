@@ -211,7 +211,9 @@ public:
 	static void SetBoneColorByParent(
 		FManagedArrayCollection& InCollection,
 		const FRandomStream& InRandomStream,
-		int32 InLevel);
+		int32 InLevel,
+		const int32 InColorRangeMin = 40,
+		const int32 InColorRangeMax = 190);
 
 	static void SetBoneColorByLevel(
 		FManagedArrayCollection& InCollection, 
@@ -220,7 +222,9 @@ public:
 	static void SetBoneColorByCluster(
 		FManagedArrayCollection& InCollection,
 		const FRandomStream& InRandomStream,
-		int32 InLevel);
+		int32 InLevel,
+		const int32 InColorRangeMin,
+		const int32 InColorRangeMax);
 
 	static void SetBoneColorByLeafLevel(
 		FManagedArrayCollection& InCollection, 
@@ -229,7 +233,9 @@ public:
 	static void SetBoneColorByLeaf(
 		FManagedArrayCollection& InCollection, 
 		const FRandomStream& InRandomStream,
-		int32 InLevel);
+		int32 InLevel,
+		const int32 InColorRangeMin,
+		const int32 InColorRangeMax);
 
 	static void SetBoneColorByAttr(
 		FManagedArrayCollection& InCollection,
