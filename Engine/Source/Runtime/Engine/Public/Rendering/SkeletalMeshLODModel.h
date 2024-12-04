@@ -1,24 +1,20 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
-#include "Animation/SkeletalMeshVertexAttribute.h"
 
 #if WITH_EDITOR
 
-#include "CoreMinimal.h"
-#include "Engine/EngineTypes.h"
-#include "PackedNormal.h"
-#include "Components.h"
-#include "GPUSkinPublicDefs.h"
-#include "BoneIndices.h"
-#include "Serialization/BulkData.h"
-#include "SkeletalMeshTypes.h"
-#include "Rendering/SkeletalMeshLODImporterData.h"
+#include "Animation/SkeletalMeshVertexAttribute.h"
 #include "Animation/SkinWeightProfile.h"
-#include "CoreTypes.h"
 #include "Async/Mutex.h"
 #include "Async/UniqueLock.h"
+#include "BoneIndices.h"
+#include "Components.h"
+#include "GPUSkinPublicDefs.h"
 #include "HAL/CriticalSection.h"
+#include "Rendering/SkeletalMeshLODImporterData.h"
+#include "Serialization/BulkData.h"
+#include "SkeletalMeshTypes.h"
 
 //
 //	FSoftSkinVertex
@@ -419,6 +415,29 @@ public:
 			delete BulkDataReadMutex;
 			BulkDataReadMutex = nullptr;
 		}
+	}
+
+	FSkeletalMeshLODModel(FSkeletalMeshLODModel&& InOther)
+	{
+		Sections = MoveTemp(InOther.Sections);
+		UserSectionsData = MoveTemp(InOther.UserSectionsData);
+		NumVertices = InOther.NumVertices;
+		NumTexCoords = InOther.NumTexCoords;
+		IndexBuffer = MoveTemp(InOther.IndexBuffer);
+		ActiveBoneIndices = MoveTemp(InOther.ActiveBoneIndices);
+		RequiredBones = MoveTemp(InOther.RequiredBones);
+		SkinWeightProfiles = MoveTemp(InOther.SkinWeightProfiles);
+		VertexAttributes = MoveTemp(InOther.VertexAttributes);
+		MeshToImportVertexMap = MoveTemp(InOther.MeshToImportVertexMap);
+		MaxImportVertex = InOther.MaxImportVertex;
+		RawSkeletalMeshBulkDataID = MoveTemp(InOther.RawSkeletalMeshBulkDataID);
+		bIsBuildDataAvailable = InOther.bIsBuildDataAvailable;
+		bIsRawSkeletalMeshBulkDataEmpty = InOther.bIsRawSkeletalMeshBulkDataEmpty;
+		ImportedMeshInfos = MoveTemp(InOther.ImportedMeshInfos);
+		RawPointIndices2 = MoveTemp(InOther.RawPointIndices2);
+		BulkDataReadMutex = InOther.BulkDataReadMutex;
+		InOther.BulkDataReadMutex = nullptr;
+		BuildStringID = InOther.BuildStringID;
 	}
 
 	/*Empty the skeletal mesh LOD model. Empty copy a default constructed FSkeletalMeshLODModel but will not copy the BulkDataReadMutex which will be the same after*/

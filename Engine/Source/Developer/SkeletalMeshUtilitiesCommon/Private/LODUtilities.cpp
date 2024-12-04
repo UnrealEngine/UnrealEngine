@@ -1633,7 +1633,14 @@ void FLODUtilities::ApplyMorphTargetsToLOD(USkeletalMesh* SkeletalMesh, int32 So
 	CreateLODMorphTarget(SkeletalMesh, InlineReductionDataParameter, SourceLOD, DestinationLOD, PerMorphTargetBaseIndexToMorphTargetDelta, BaseMorphIndexToTargetIndexList, TargetVertices, TargetMatchData);
 }
 
-void FLODUtilities::SimplifySkeletalMeshLOD( USkeletalMesh* SkeletalMesh, int32 DesiredLOD, const ITargetPlatform* TargetPlatform, bool bRestoreClothing /*= false*/, FThreadSafeBool* OutNeedsPackageDirtied/*= nullptr*/)
+void FLODUtilities::SimplifySkeletalMeshLOD(
+	USkeletalMesh* SkeletalMesh,
+	int32 DesiredLOD,
+	const ITargetPlatform* TargetPlatform,
+	bool bRestoreClothing, 
+	TArray<FMorphTargetUpdateRequest>& OutMorphRequests,
+	std::atomic<bool>* OutNeedsPackageDirtied
+	)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FLODUtilities::SimplifySkeletalMeshLOD);
 
@@ -1763,11 +1770,11 @@ void FLODUtilities::SimplifySkeletalMeshLOD( USkeletalMesh* SkeletalMesh, int32 
 			//Apply morph to the new LOD. Force it if we reduce the base LOD, base LOD must apply the morph target
 			if (ReductionSettings.bRemapMorphTargets)
 			{
-				ApplyMorphTargetsToLOD(SkeletalMesh, ReductionSettings.BaseLOD, DesiredLOD, InlineReductionDataParameter);
+				OutMorphRequests.Emplace(SkeletalMesh, ReductionSettings.BaseLOD, DesiredLOD, MoveTemp(InlineReductionDataParameter));
 			}
 			else
 			{
-				ClearGeneratedMorphTarget(SkeletalMesh, DesiredLOD);
+				OutMorphRequests.Emplace(SkeletalMesh, DesiredLOD);
 			}
 
 			// Update the vertex attribute information in the LOD info.
@@ -1812,7 +1819,7 @@ void FLODUtilities::SimplifySkeletalMeshLOD( USkeletalMesh* SkeletalMesh, int32 
 	}
 }
 
-void FLODUtilities::SimplifySkeletalMeshLOD(FSkeletalMeshUpdateContext& UpdateContext, int32 DesiredLOD, const ITargetPlatform* TargetPlatform, bool bRestoreClothing /*= false*/, FThreadSafeBool* OutNeedsPackageDirtied/*= nullptr*/)
+void FLODUtilities::SimplifySkeletalMeshLOD(FSkeletalMeshUpdateContext& UpdateContext, int32 DesiredLOD, const ITargetPlatform* TargetPlatform, bool bRestoreClothing /*= false*/, std::atomic<bool>* OutNeedsPackageDirtied/*= nullptr*/)
 {
 	USkeletalMesh* SkeletalMesh = UpdateContext.SkeletalMesh;
 	IMeshReductionModule& ReductionModule = FModuleManager::Get().LoadModuleChecked<IMeshReductionModule>("MeshReductionInterface");
@@ -1820,7 +1827,13 @@ void FLODUtilities::SimplifySkeletalMeshLOD(FSkeletalMeshUpdateContext& UpdateCo
 
 	if (MeshReduction && MeshReduction->IsSupported() && SkeletalMesh)
 	{
-		SimplifySkeletalMeshLOD(SkeletalMesh, DesiredLOD, TargetPlatform, bRestoreClothing, OutNeedsPackageDirtied);
+		TArray<FMorphTargetUpdateRequest> MorphTargetUpdateRequests;
+		SimplifySkeletalMeshLOD(SkeletalMesh, DesiredLOD, TargetPlatform, bRestoreClothing, MorphTargetUpdateRequests, OutNeedsPackageDirtied);
+
+		for (FMorphTargetUpdateRequest& Request: MorphTargetUpdateRequests)
+		{
+			Request.Run();
+		}
 		
 		if (UpdateContext.OnLODChanged.IsBound())
 		{
@@ -3480,7 +3493,7 @@ void FLODUtilities::RegenerateDependentLODs(USkeletalMesh* SkeletalMesh, int32 L
 			}
 
 			//Reduce all dependent LODs
-			FThreadSafeBool bNeedsPackageDirtied(false);
+			std::atomic<bool> bNeedsPackageDirtied{false};
 			
 			//Adjust the InlineReductionCacheDatas before simplifying dependent LODs
 			if (SkeletalMesh->GetImportedModel()->InlineReductionCacheDatas.Num() < LODNumber)
@@ -3493,17 +3506,33 @@ void FLODUtilities::RegenerateDependentLODs(USkeletalMesh* SkeletalMesh, int32 L
 				SkeletalMesh->GetImportedModel()->InlineReductionCacheDatas.SetNum(LODNumber);
 			}
 
+			struct FSimplifyThreadContext
+			{
+				TArray<FMorphTargetUpdateRequest> MorphTargetUpdateRequests;
+			};
+
 			// Reduce LODs in parallel (reduction is multithread safe)
 			const bool bHasAccessToLockedProperties = !FSkinnedAssetAsyncBuildScope::ShouldWaitOnLockedProperties(SkeletalMesh);
-			ParallelFor(DependentLODs.Num(), [&DependentLODs, &SkeletalMesh, &bNeedsPackageDirtied, bHasAccessToLockedProperties, &TargetPlatform](int32 IterationIndex)
+			TArray<FSimplifyThreadContext> SimplifyThreadContexts;
+			ParallelForWithTaskContext(SimplifyThreadContexts, DependentLODs.Num(),
+				[&DependentLODs, &SkeletalMesh, &bNeedsPackageDirtied, bHasAccessToLockedProperties, &TargetPlatform](FSimplifyThreadContext& Context, int32 IterationIndex)
 			{
 				TUniquePtr<FSkinnedAssetAsyncBuildScope> AsyncBuildScope(bHasAccessToLockedProperties ? MakeUnique<FSkinnedAssetAsyncBuildScope>(SkeletalMesh) : nullptr);
 
 				check(DependentLODs.IsValidIndex(IterationIndex));
 				int32 DependentLODIndex = DependentLODs[IterationIndex];
 				check(SkeletalMesh->GetLODInfo(DependentLODIndex)); //We cannot add a LOD when reducing with multi thread, so check we already have one
-				FLODUtilities::SimplifySkeletalMeshLOD(SkeletalMesh, DependentLODIndex, TargetPlatform, false, &bNeedsPackageDirtied);
+				FLODUtilities::SimplifySkeletalMeshLOD(SkeletalMesh, DependentLODIndex, TargetPlatform, false, Context.MorphTargetUpdateRequests, &bNeedsPackageDirtied);
 			});
+
+			// Perform the morph target updates that we cannot do in a separate thread.
+			for (FSimplifyThreadContext& Context: SimplifyThreadContexts)
+			{
+				for (FMorphTargetUpdateRequest& Request: Context.MorphTargetUpdateRequests)
+				{
+					Request.Run();
+				}
+			}
 
 			if (bNeedsPackageDirtied && IsInGameThread())
 			{

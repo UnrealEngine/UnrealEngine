@@ -100,7 +100,7 @@ public:
 	* @param UpdateContext - The skeletal mesh and actor components to operate on.
 	* @param DesiredLOD - The LOD to simplify
 	*/
-	static void SimplifySkeletalMeshLOD(FSkeletalMeshUpdateContext& UpdateContext, int32 DesiredLOD, const class ITargetPlatform* TargetPlatform, bool bRestoreClothing = false, class FThreadSafeBool* OutNeedsPackageDirtied = nullptr);
+	static void SimplifySkeletalMeshLOD(FSkeletalMeshUpdateContext& UpdateContext, int32 DesiredLOD, const class ITargetPlatform* TargetPlatform, bool bRestoreClothing = false, std::atomic<bool>* OutNeedsPackageDirtied = nullptr);
 
 	/**
 	*	Restore the LOD imported model to the last imported data. Call this function if you want to remove the reduce on the base LOD
@@ -326,6 +326,39 @@ private:
 		int32 BoneInfluenceLimit,
 		const class ITargetPlatform* TargetPlatform);
 
+	struct FMorphTargetUpdateRequest
+	{
+		FMorphTargetUpdateRequest() = default;
+		FMorphTargetUpdateRequest(USkeletalMesh* InSkeletalMesh, const int32 InSourceLOD, const int32 InDestinationLOD, FInlineReductionDataParameter&& InReductionData) :
+			SkeletalMesh(InSkeletalMesh),
+			SourceLOD(InSourceLOD),
+			DestinationLOD(InDestinationLOD),
+			ReductionData(MoveTemp(InReductionData))
+		{}
+
+		FMorphTargetUpdateRequest(USkeletalMesh* InSkeletalMesh, const int32 InDestinationLOD) :
+			SkeletalMesh(InSkeletalMesh),
+			DestinationLOD(InDestinationLOD)
+		{}
+		
+		USkeletalMesh* SkeletalMesh = nullptr; 
+		int32 SourceLOD = INDEX_NONE;
+		int32 DestinationLOD = INDEX_NONE;
+		FInlineReductionDataParameter ReductionData;
+
+		void Run() const
+		{
+			if (SourceLOD != INDEX_NONE)
+			{
+				ApplyMorphTargetsToLOD(SkeletalMesh, SourceLOD, DestinationLOD, ReductionData);
+			}
+			else
+			{
+				ClearGeneratedMorphTarget(SkeletalMesh, DestinationLOD);
+			}
+		}
+	};
+
 	/**
 	 *	Simplifies the static mesh based upon various user settings for DesiredLOD
 	 *  This is private function that gets called by SimplifySkeletalMesh
@@ -333,7 +366,14 @@ private:
 	 * @param SkeletalMesh - The skeletal mesh and actor components to operate on.
 	 * @param DesiredLOD - Desired LOD
 	 */
-	static void SimplifySkeletalMeshLOD(USkeletalMesh* SkeletalMesh, int32 DesiredLOD, const class ITargetPlatform* TargetPlatform, bool bRestoreClothing = false, class FThreadSafeBool* OutNeedsPackageDirtied = nullptr);
+	static void SimplifySkeletalMeshLOD(
+		USkeletalMesh* SkeletalMesh, 
+		int32 DesiredLOD, 
+		const ITargetPlatform* TargetPlatform,
+		bool bRestoreClothing, 
+		TArray<FMorphTargetUpdateRequest>& OutMorphRequests,
+		std::atomic<bool>* OutNeedsPackageDirtied = nullptr
+		);
 
 	/**
 	*  Remap the morph targets of the base LOD onto the desired LOD.
