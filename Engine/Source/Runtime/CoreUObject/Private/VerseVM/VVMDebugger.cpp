@@ -3,11 +3,11 @@
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
 #include "VerseVM/VVMDebugger.h"
-
 #include "VerseVM/Inline/VVMValueInline.h"
 #include "VerseVM/VVMBytecodesAndCaptures.h"
 #include "VerseVM/VVMFalse.h"
 #include "VerseVM/VVMFrame.h"
+#include "VerseVM/VVMLog.h"
 
 static Verse::FDebugger* GDebugger = nullptr;
 
@@ -55,7 +55,8 @@ void Debugger::ForEachStackFrame(FRunningContext Context, const FOp& PC, VFrame&
 		}
 		TArray<TTuple<TWriteBarrier<VUniqueString>, VValue>> Registers;
 		VValue SelfValue = I->Registers[FRegisterIndex::SELF].Get(Context);
-		if (IsFalse(SelfValue) || SelfValue.IsUninitialized())
+		V_DIE_IF_MSG(SelfValue.IsUninitialized(), "`Self` should have been bound by now for methods, and set to `GlobalFalse()` for functions. This indicates either a codegen issue, or a failure in `CallWithSelf`!");
+		if (IsFalse(SelfValue))
 		{
 			Registers.Reserve(I->Procedure->NumRegisterNames);
 		}
