@@ -105,6 +105,18 @@ public:
 	FFilePath ShippingSpecificMacEntitlements;
 	
 	/**
+	 * The premade entitlement file used for development IOS builds
+	 */
+	UPROPERTY(EditAnywhere, config, Category="Entitlements", meta = (EditCondition="bUseModernXcode", DisplayName = "IOS: Development Entitlements"))
+	FFilePath PremadeIOSEntitlements;
+	
+	/**
+	 * The premade entitlement file used for shipping IOS builds
+	 */
+	UPROPERTY(EditAnywhere, config, Category="Entitlements", meta = (EditCondition="bUseModernXcode", DisplayName = "IOS: Shipping Entitlements"))
+	FFilePath ShippingSpecificIOSEntitlements;
+	
+	/**
 	 * Enable native Xcode code signing
 	 */
 	UPROPERTY(EditAnywhere, config, Category="Code Signing", meta = (EditCondition="bUseModernXcode"))
