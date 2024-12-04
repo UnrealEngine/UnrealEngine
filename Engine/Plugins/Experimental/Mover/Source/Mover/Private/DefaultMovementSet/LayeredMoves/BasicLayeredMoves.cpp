@@ -229,9 +229,9 @@ void FLayeredMove_JumpTo::NetSerialize(FArchive& Ar)
 
 	Ar << JumpDistance;
 	Ar << JumpHeight;
-	Ar << bUseActorRotation;
+	Ar.SerializeBits(&bUseActorRotation, 1);
 
-	if (bUseActorRotation)
+	if (!bUseActorRotation)
 	{
 		Ar << JumpRotation;
 	}
