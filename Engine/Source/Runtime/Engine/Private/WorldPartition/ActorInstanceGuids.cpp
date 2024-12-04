@@ -112,7 +112,7 @@ FGuid FActorInstanceGuid::GetLevelInstanceGuid(ULevel* Level)
 }
 
 #if WITH_EDITOR
-void FActorInstanceGuid::InitializeFrom(AActor& InActor)
+void FActorInstanceGuid::InitializeFrom(const AActor& InActor)
 {
 	ActorGuid = InActor.GetActorGuid();
 	ActorInstanceGuid = InActor.GetActorInstanceGuid();	
@@ -130,7 +130,7 @@ bool FActorInstanceGuid::IsDefault()
 	return !ActorGuid.IsValid() && !ActorInstanceGuid.IsValid();
 }
 
-FActorInstanceGuid FActorInstanceGuid::GetActorGuids(AActor& InActor)
+FActorInstanceGuid FActorInstanceGuid::GetActorGuids(const AActor& InActor)
 {
 	FActorInstanceGuid Guids;
 
@@ -165,14 +165,14 @@ FActorInstanceGuid FActorInstanceGuid::GetActorGuids(AActor& InActor)
 	return Guids;
 }
 
-FGuid FActorInstanceGuid::GetActorInstanceGuid(AActor& InActor)
+FGuid FActorInstanceGuid::GetActorInstanceGuid(const AActor& InActor)
 {
 	FActorInstanceGuid Guids = GetActorGuids(InActor);
 
 	return Guids.ActorInstanceGuid;
 }
 
-void FActorInstanceGuid::ReleaseActorInstanceGuid(AActor& InActor)
+void FActorInstanceGuid::ReleaseActorInstanceGuid(const AActor& InActor)
 {
 	// Only loaded objects will have those annotations
 	if (InActor.HasAnyFlags(RF_WasLoaded))
