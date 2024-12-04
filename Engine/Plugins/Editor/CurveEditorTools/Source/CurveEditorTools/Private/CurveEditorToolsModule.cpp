@@ -9,6 +9,7 @@
 #include "Tools/CurveEditorRetimeTool.h"
 #include "Tools/CurveEditorMultiScaleTool.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "Tools/Lattice/CurveEditorLatticeTool.h"
 
 #define LOCTEXT_NAMESPACE "CurveEditorToolsModule"
 
@@ -24,6 +25,7 @@ private:
 	static TUniquePtr<ICurveEditorToolExtension> CreateTransformToolExtension(TWeakPtr<FCurveEditor> InCurveEditor);
 	static TUniquePtr<ICurveEditorToolExtension> CreateRetimeToolExtension(TWeakPtr<FCurveEditor> InCurveEditor);
 	static TUniquePtr<ICurveEditorToolExtension> CreateMultiScaleToolExtension(TWeakPtr<FCurveEditor> InCurveEditor);
+	static TUniquePtr<ICurveEditorToolExtension> CreateLatticeToolExtensions(TWeakPtr<FCurveEditor> InCurveEditor);
 
 protected:
 	TSharedRef<FExtender> ExtendCurveEditorToolbarMenu(const TSharedRef<FUICommandList> CommandList);
@@ -34,6 +36,7 @@ private:
 	FDelegateHandle TransformToolHandle;
 	FDelegateHandle RetimeToolHandle;
 	FDelegateHandle MultiScaleToolHandle;
+	FDelegateHandle LatticeToolHandle;
 };
 
 IMPLEMENT_MODULE(FCurveEditorToolsModule, CurveEditorTools)
@@ -51,6 +54,8 @@ void FCurveEditorToolsModule::StartupModule()
 	TransformToolHandle = CurveEditorModule.RegisterToolExtension(FOnCreateCurveEditorToolExtension::CreateStatic(&FCurveEditorToolsModule::CreateTransformToolExtension));
 	RetimeToolHandle = CurveEditorModule.RegisterToolExtension(FOnCreateCurveEditorToolExtension::CreateStatic(&FCurveEditorToolsModule::CreateRetimeToolExtension));
 	MultiScaleToolHandle = CurveEditorModule.RegisterToolExtension(FOnCreateCurveEditorToolExtension::CreateStatic(&FCurveEditorToolsModule::CreateMultiScaleToolExtension));
+	LatticeToolHandle = CurveEditorModule.RegisterToolExtension(FOnCreateCurveEditorToolExtension::CreateStatic(&FCurveEditorToolsModule::CreateLatticeToolExtensions));
+	
 
 	auto ToolbarExtender = ICurveEditorModule::FCurveEditorMenuExtender::CreateRaw(this, &FCurveEditorToolsModule::ExtendCurveEditorToolbarMenu);
 	auto& MenuExtenders = CurveEditorModule.GetAllToolBarMenuExtenders();
@@ -66,6 +71,7 @@ TSharedRef<FExtender> FCurveEditorToolsModule::ExtendCurveEditorToolbarMenu(cons
 			ToolbarBuilder.AddToolBarButton(FCurveEditorToolCommands::Get().ActivateTransformTool);
 			ToolbarBuilder.AddToolBarButton(FCurveEditorToolCommands::Get().ActivateRetimeTool);
 			ToolbarBuilder.AddToolBarButton(FCurveEditorToolCommands::Get().ActivateMultiScaleTool);
+			ToolbarBuilder.AddToolBarButton(FCurveEditorToolCommands::Get().ActivateLatticeTool);
 		}
 
 		static void FillToolbarFraming(FToolBarBuilder& ToolbarBuilder)
@@ -98,7 +104,8 @@ void FCurveEditorToolsModule::ShutdownModule()
 	// Unregister Tool Extensions
 	CurveEditorModule.UnregisterToolExtension(TransformToolHandle);
 	CurveEditorModule.UnregisterToolExtension(RetimeToolHandle);
-	CurveEditorModule.UnregisterEditorExtension(MultiScaleToolHandle);
+	CurveEditorModule.UnregisterToolExtension(MultiScaleToolHandle);
+	CurveEditorModule.UnregisterToolExtension(LatticeToolHandle);
 
 	FCurveEditorToolCommands::Unregister();
 }
@@ -121,6 +128,11 @@ TUniquePtr<ICurveEditorToolExtension> FCurveEditorToolsModule::CreateRetimeToolE
 TUniquePtr<ICurveEditorToolExtension> FCurveEditorToolsModule::CreateMultiScaleToolExtension(TWeakPtr<FCurveEditor> InCurveEditor)
 {
 	return MakeUnique<FCurveEditorMultiScaleTool>(InCurveEditor);
+}
+
+TUniquePtr<ICurveEditorToolExtension> FCurveEditorToolsModule::CreateLatticeToolExtensions(TWeakPtr<FCurveEditor> InCurveEditor)
+{
+	return MakeUnique<UE::CurveEditorTools::FCurveEditorLatticeTool>(InCurveEditor);
 }
 
 #undef LOCTEXT_NAMESPACE

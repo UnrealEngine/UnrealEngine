@@ -30,13 +30,13 @@ struct FCurveSnapMetrics
 	FFrameRate InputSnapRate;
 
 	/** Snap the specified input time to the input snap rate if necessary */
-	FORCEINLINE double SnapInputSeconds(double InputTime)
+	FORCEINLINE double SnapInputSeconds(double InputTime) const
 	{
 		return bSnapInputValues && InputSnapRate.IsValid() ? (InputTime * InputSnapRate).RoundToFrame() / InputSnapRate : InputTime;
 	}
 	
 	/** Snap the specified output value to the output snap interval if necessary */
-	FORCEINLINE double SnapOutput(double OutputValue)
+	FORCEINLINE double SnapOutput(double OutputValue) const
 	{
 		return bSnapOutputValues && !AllGridLines.IsEmpty() ? *Algo::MinElement(AllGridLines,
 			[OutputValue](double Val1, double Val2) { return FMath::Abs(Val1 - OutputValue) < FMath::Abs(Val2 - OutputValue); }

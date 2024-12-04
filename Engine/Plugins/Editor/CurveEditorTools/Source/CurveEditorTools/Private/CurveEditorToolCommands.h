@@ -27,6 +27,7 @@ public:
 	TSharedPtr<FUICommandInfo> ActivateTransformTool;
 	TSharedPtr<FUICommandInfo> ActivateRetimeTool;
 	TSharedPtr<FUICommandInfo> ActivateMultiScaleTool;
+	TSharedPtr<FUICommandInfo> ActivateLatticeTool;
 
 public:
 	virtual void RegisterCommands() override;
