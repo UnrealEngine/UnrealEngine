@@ -910,16 +910,16 @@ void SBlueprintDiff::GenerateDifferencesList()
 		TObjectPtr<UEdGraph> GraphNew;
 	};
 	TMap<FString, FGraphPair> PathToGraphs;
-	for (UEdGraph* Graph : GraphsNew)
-	{
-		FString Path;
-		Graph->GetPathName(PanelNew.Blueprint, Path);
-		PathToGraphs.FindOrAdd(Path).GraphOld = Graph;
-	}
 	for (UEdGraph* Graph : GraphsOld)
 	{
 		FString Path;
 		Graph->GetPathName(PanelOld.Blueprint, Path);
+		PathToGraphs.FindOrAdd(Path).GraphOld = Graph;
+	}
+	for (UEdGraph* Graph : GraphsNew)
+	{
+		FString Path;
+		Graph->GetPathName(PanelNew.Blueprint, Path);
 		PathToGraphs.FindOrAdd(Path).GraphNew = Graph;
 	}
 
