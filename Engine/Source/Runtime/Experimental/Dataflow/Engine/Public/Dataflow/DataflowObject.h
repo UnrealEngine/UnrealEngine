@@ -123,8 +123,7 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Evaluation",meta=(EditConditionHides))
 	EDataflowType Type = EDataflowType::Construction;
 
-	// keep hidden for now until we have a proper UI for it 
-	UPROPERTY(EditAnywhere, Category=Variables)
+	UPROPERTY()
 	FInstancedPropertyBag Variables;
 
 public:
