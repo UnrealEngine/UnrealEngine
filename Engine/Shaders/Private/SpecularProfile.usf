@@ -114,7 +114,7 @@ void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 	const uint ProfileIndex = DispatchThreadId.z;
 	if (all(PixelPos < uint2(Resolution)) && ProfileIndex < ProfileCount)
 	{
-		const float NoV = PixelPos.x / float(Resolution.x-1);
+		const float NoV = (PixelPos.x+0.5f) / float(Resolution.x);
 		const float Roughness = max(PixelPos.y / float(Resolution.y-1), 0.02f);
 		const float SpecularProfileId = ProfileSignBuffer[ProfileIndex] * ProfileIndex; // 	The sign encodes the parameterization (NoV / NoH)
 

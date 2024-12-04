@@ -23,7 +23,7 @@ float3 GetSpecularProfileCoord(float InSpecularProfileId, float NoV, float NoL, 
 {
 	const uint ProfileID = GetSpecularProfileId(InSpecularProfileId);
 	const uint SliceIndex = ProfileID * SUBSTRATE_SPECULAR_PROFILE_ENTRY_COUNT + SUBSTRATE_SPECULAR_PROFILE_ENTRY_LIGHT;
-	return float3(InternalGetSpecularProfileCoord(NoV, NoL, VoH, NoH, InSpecularProfileId), SliceIndex);
+	return float3(InternalGetSpecularProfileCoord(InSpecularProfileId, NoV, NoL, VoH, NoH), SliceIndex);
 }
 
 float3 GetSpecularProfileEnvCoord(float InSpecularProfileId, float NoV, float InRoughness)
