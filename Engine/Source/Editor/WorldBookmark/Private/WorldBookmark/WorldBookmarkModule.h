@@ -36,6 +36,7 @@ private:
 	void OnAddExtraObjectsToDelete(const TArray<UObject*>& InObjectsToDelete, TSet<UObject*>& OutSecondaryObjects);
 	void OnMapChanged(UWorld* InWorld, EMapChangeType InMapChangeType);
 	void OnDefaultBookmarkChanged(AWorldSettings* InWorldSettings);
+	void OnEditorLoadDefaultStartupMap(FCanLoadMap& InOutCanLoadDefaultStartupMap);
 
 	bool IsDefaultBookmarkValid(const AWorldSettings* InWorldSettings) const;
 	void ShowInvalidDefaultBookmarkNotification(const FText& InNotificationTitle) const;
@@ -43,6 +44,7 @@ private:
 	FDelegateHandle OnAddExtraObjectsToDeleteDelegateHandle;
 	FDelegateHandle OnMapChangedHandle;
 	FDelegateHandle OnDefaultBookmarkChangedHandle;
+	FDelegateHandle OnEditorLoadDefaultStartupMapHandle;
 
 	TArray<FName> ClassesToUnregisterOnShutdown;
 	TArray<FName> StructsToUnregisterOnShutdown;

@@ -17,7 +17,7 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(WorldBookmark)
 
-DEFINE_LOG_CATEGORY_STATIC(LogWorldBookmark, All, All);
+DEFINE_LOG_CATEGORY(LogWorldBookmark);
 
 #define LOCTEXT_NAMESPACE "WorldBookmark"
 

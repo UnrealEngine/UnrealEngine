@@ -367,10 +367,16 @@ void FUnrealEdMisc::OnInit()
 		{
 			if (!bMapLoaded && GEditor)
 			{
-				if (GetDefault<UEditorLoadingSavingSettings>()->LoadLevelAtStartup != ELoadLevelAtStartup::None)
+				FCanLoadMap CanLoadDefaultStartupMap;
+				FEditorDelegates::OnEditorLoadDefaultStartupMap.Broadcast(CanLoadDefaultStartupMap);
+
+				if (CanLoadDefaultStartupMap.Get())
 				{
-					FEditorFileUtils::LoadDefaultMapAtStartup();
-					BeginPerformanceSurvey();
+					if (GetDefault<UEditorLoadingSavingSettings>()->LoadLevelAtStartup != ELoadLevelAtStartup::None)
+					{
+						FEditorFileUtils::LoadDefaultMapAtStartup();
+						BeginPerformanceSurvey();
+					}
 				}
 			}
 		}

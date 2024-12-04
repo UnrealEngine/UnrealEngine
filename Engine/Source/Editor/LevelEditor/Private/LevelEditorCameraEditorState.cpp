@@ -52,13 +52,32 @@ UEditorState::FOperationResult ULevelEditorCameraEditorState::CaptureState()
 
 UEditorState::FOperationResult ULevelEditorCameraEditorState::RestoreState() const
 {
-	TSharedPtr<SLevelViewport> LevelViewport = InternalEditorLevelLibrary::GetActiveLevelViewport();
-	if (!LevelViewport.IsValid())
+	FLevelEditorModule& LevelEditorModule = FModuleManager::LoadModuleChecked<FLevelEditorModule>("LevelEditor");
+	if (TSharedPtr<ILevelEditor> FirstLevelEditor = LevelEditorModule.GetFirstLevelEditor())
 	{
-		return FOperationResult(FOperationResult::Failure, LOCTEXT("RestoreStateFailure_NoActiveViewport", "No active viewport"));
+		RestoreCameraState(FirstLevelEditor);
+	}
+	else if (!OnLevelEditorCreatedDelegateHandle.IsValid())
+	{
+		// Camera state will be applied as soon as the level viewport is created
+		OnLevelEditorCreatedDelegateHandle = LevelEditorModule.OnLevelEditorCreated().AddUObject(this, &ULevelEditorCameraEditorState::RestoreCameraState);
 	}
 
-	FLevelEditorViewportClient& LevelViewportClient = LevelViewport->GetLevelViewportClient();
+	return FOperationResult(FOperationResult::Success, FText::Format(LOCTEXT("RestoreStateSuccess", "Location=({0}) Rotation=({1}) FOV={2}"), FText::FromString(CameraLocation.ToString()), FText::FromString(CameraRotation.ToString()), CameraFOVAngle));
+}
+
+void ULevelEditorCameraEditorState::RestoreCameraState(TSharedPtr<ILevelEditor> LevelEditor) const
+{
+	// We want the delegate to be called once, so unregister ourself on the first call.
+	if (OnLevelEditorCreatedDelegateHandle.IsValid())
+	{
+		FLevelEditorModule& LevelEditorModule = FModuleManager::LoadModuleChecked<FLevelEditorModule>("LevelEditor");
+		LevelEditorModule.OnLevelEditorCreated().Remove(OnLevelEditorCreatedDelegateHandle);
+		OnLevelEditorCreatedDelegateHandle.Reset();
+	}
+
+	TSharedPtr<SLevelViewport> ActiveLevelViewport = LevelEditor->GetActiveViewportInterface();
+	FLevelEditorViewportClient& LevelViewportClient = ActiveLevelViewport->GetLevelViewportClient();
 	LevelViewportClient.SetViewLocation(CameraLocation);
 	if (!LevelViewportClient.IsOrtho())
 	{
@@ -70,8 +89,6 @@ UEditorState::FOperationResult ULevelEditorCameraEditorState::RestoreState() con
 	LevelViewportClient.Invalidate();
 
 	FEditorDelegates::OnEditorCameraMoved.Broadcast(CameraLocation, CameraRotation, LevelViewportClient.ViewportType, LevelViewportClient.ViewIndex);
-
-	return FOperationResult(FOperationResult::Success, FText::Format(LOCTEXT("RestoreStateSuccess", "Location=({0}) Rotation=({1}) FOV={2}"), FText::FromString(CameraLocation.ToString()), FText::FromString(CameraRotation.ToString()), CameraFOVAngle));
 }
 
 #undef LOCTEXT_NAMESPACE

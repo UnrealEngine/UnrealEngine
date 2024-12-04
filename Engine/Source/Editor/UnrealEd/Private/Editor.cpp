@@ -178,6 +178,7 @@ FEditorDelegates::FOnViewAssetIdentifiers				FEditorDelegates::OnOpenAssetAudit;
 FEditorDelegates::FOnViewAssetIdentifiers				FEditorDelegates::OnEditAssetIdentifiers;
 FEditorDelegates::FOnRestartRequested					FEditorDelegates::OnRestartRequested;
 FEditorDelegates::FOnEditorBoot							FEditorDelegates::OnEditorBoot;
+FEditorDelegates::FOnEditorLoadDefaultStartupMap		FEditorDelegates::OnEditorLoadDefaultStartupMap;
 FEditorDelegates::FOnEditorInitialized					FEditorDelegates::OnEditorInitialized;
 FSimpleMulticastDelegate								FEditorDelegates::OnEditorPreExit;
 FEditorDelegates::FOnExternalContentResolved			FEditorDelegates::OnExternalContentResolved;

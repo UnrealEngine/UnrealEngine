@@ -47,7 +47,11 @@ void FWorldBookmarkModule::StartupModule()
 		StructsToUnregisterOnShutdown.Add(FWorldBookmarkCategory::StaticStruct()->GetFName());
 		PropertyModule.RegisterCustomPropertyTypeLayout(FWorldBookmarkCategory::StaticStruct()->GetFName(), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FWorldBookmarkCategoryCustomization::MakeInstance));
 
+		// When deleting a world, also delete associated bookmarks
 		OnAddExtraObjectsToDeleteDelegateHandle = FEditorDelegates::OnAddExtraObjectsToDelete.AddRaw(this, &FWorldBookmarkModule::OnAddExtraObjectsToDelete);
+
+		// Override the loading of the default startup map if the user specified a Home Bookmark
+		OnEditorLoadDefaultStartupMapHandle = FEditorDelegates::OnEditorLoadDefaultStartupMap.AddRaw(this, &FWorldBookmarkModule::OnEditorLoadDefaultStartupMap);
 
 		// Listen for map change events
 		OnMapChangedHandle = LevelEditorModule.OnMapChanged().AddRaw(this, &FWorldBookmarkModule::OnMapChanged);
@@ -92,6 +96,7 @@ void FWorldBookmarkModule::ShutdownModule()
 		StructsToUnregisterOnShutdown.Empty();
 
 		FEditorDelegates::OnAddExtraObjectsToDelete.Remove(OnAddExtraObjectsToDeleteDelegateHandle);
+		FEditorDelegates::OnEditorLoadDefaultStartupMap.Remove(OnEditorLoadDefaultStartupMapHandle);
 	}
 }
 
@@ -209,6 +214,7 @@ void FWorldBookmarkModule::OnMapChanged(UWorld* InWorld, EMapChangeType InMapCha
 				// At this point, make sure we are really dealing with a World Bookmark. Otherwise, do nothing.
 				if (UWorldBookmark* WorldBookmark = Cast<UWorldBookmark>(InWorld->GetWorldSettings()->GetDefaultBookmark()))
 				{
+					UE_LOG(LogWorldBookmark, Display, TEXT("Loading default bookmark %s"), *WorldBookmark->GetPathName());
 					WorldBookmark->Load();
 				}
 			}
@@ -259,6 +265,27 @@ void FWorldBookmarkModule::ShowInvalidDefaultBookmarkNotification(const FText& I
 	});
 
 	FSlateNotificationManager::Get().AddNotification(Info);
+}
+
+void FWorldBookmarkModule::OnEditorLoadDefaultStartupMap(FCanLoadMap& InOutCanLoadDefaultStartupMap)
+{
+	const UWorldBookmarkEditorPerProjectUserSettings* Settings = GetDefault<UWorldBookmarkEditorPerProjectUserSettings>();
+	if (Settings->bEnableHomeBookmark)
+	{
+		if (UWorldBookmark* HomeBookmark = Settings->HomeBookmark.LoadSynchronous())
+		{
+			UE_LOG(LogWorldBookmark, Display, TEXT("Loading home bookmark %s"), *Settings->HomeBookmark.ToString());
+			HomeBookmark->Load();
+
+			// If the bookmark world was loaded successfully, prevent the loading of the default startup map.
+			// Verify that the current map now matches the one from the bookmark
+			TSoftObjectPtr<UWorld> BookmarkWorld = HomeBookmark->GetEditorState<UWorldEditorState>()->GetStateWorld();
+			if (GEditor->GetEditorWorldContext().World() == BookmarkWorld)
+			{
+				InOutCanLoadDefaultStartupMap.SetFalse();
+			}
+		}
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

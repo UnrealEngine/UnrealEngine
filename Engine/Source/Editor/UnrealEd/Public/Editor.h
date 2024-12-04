@@ -180,6 +180,8 @@ struct FEditorDelegates
 	DECLARE_DELEGATE_RetVal_OneParam(bool /*bSuccess*/, FOnRestartRequested, const FString& /*ProjectName*/);
 	/** delegate for when the editor has booted */
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnEditorBoot, double Duration);
+	/** delegate for when the editor is about to load the default startup map - allows delegates to cancel the operation */
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnEditorLoadDefaultStartupMap, FCanLoadMap&);
 	/** delegate for when the editor has fully initialized */
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnEditorInitialized, double Duration);
 	/** delegate when external content resolves and can replace placeholder data */
@@ -378,6 +380,8 @@ struct FEditorDelegates
 	static UNREALED_API FOnRestartRequested OnRestartRequested;
 	/** Called when the editor has booted */
 	static UNREALED_API FOnEditorBoot OnEditorBoot;
+	/** Called when the editor is about to load the default startup map */
+	static UNREALED_API FOnEditorLoadDefaultStartupMap OnEditorLoadDefaultStartupMap;
 	/** Called when the editor has initialized */
 	static UNREALED_API FOnEditorInitialized OnEditorInitialized;
 	/** Called before the editor exits. This is called before any editor subsystems are deinitialized, and also before FCoreDelegates::OnEnginePreExit */

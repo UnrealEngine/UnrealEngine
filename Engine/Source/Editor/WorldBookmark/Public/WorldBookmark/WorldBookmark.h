@@ -8,6 +8,8 @@
 #include "Engine/BookmarkBase.h"
 #include "WorldBookmark.generated.h"
 
+DECLARE_LOG_CATEGORY_EXTERN(LogWorldBookmark, Log, All);
+
 /**
  * World Bookmark Category
  */

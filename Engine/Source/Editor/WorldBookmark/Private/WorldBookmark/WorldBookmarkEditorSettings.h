@@ -44,4 +44,12 @@ public:
 	/** When enabled, the default bookmark will be applied when loading a level */
 	UPROPERTY(config, EditAnywhere, Category="Default Level Bookmark")
 	bool bEnableDefaultBookmarks;
+
+	/** When enabled, the home bookmark will be applied when starting the editor without specifying a map */
+	UPROPERTY(config, EditAnywhere, Category = "Home Bookmark")
+	bool bEnableHomeBookmark;
+
+	/** Bookmark to be applied when starting the editor without specifying a map */
+	UPROPERTY(config, EditAnywhere, Category = "Home Bookmark", meta = (EditCondition = "bEnableHomeBookmark"))
+	TSoftObjectPtr<UWorldBookmark> HomeBookmark;
 };

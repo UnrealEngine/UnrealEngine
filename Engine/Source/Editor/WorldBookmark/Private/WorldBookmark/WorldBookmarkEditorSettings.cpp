@@ -74,4 +74,5 @@ const TArray<FWorldBookmarkCategory>& UWorldBookmarkEditorSettings::GetCategorie
 UWorldBookmarkEditorPerProjectUserSettings::UWorldBookmarkEditorPerProjectUserSettings()
 {
 	bEnableDefaultBookmarks = true;
+	bEnableHomeBookmark = true;
 }

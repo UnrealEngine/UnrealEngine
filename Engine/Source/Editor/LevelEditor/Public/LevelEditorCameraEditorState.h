@@ -5,6 +5,7 @@
 #include "EditorState/WorldEditorState.h"
 #include "LevelEditorCameraEditorState.generated.h"
 
+class ILevelEditor;
 class SLevelViewport;
 
 UCLASS(MinimalAPI)
@@ -25,6 +26,8 @@ private:
 	virtual FOperationResult RestoreState() const override;
 	//~ End UEditorState Interface
 
+	void RestoreCameraState(TSharedPtr<ILevelEditor> LevelEditor) const;
+
 private:
 	// Camera position
 	UPROPERTY(EditAnywhere, Category = Camera)
@@ -37,4 +40,6 @@ private:
 	// Camera FOV Angle
 	UPROPERTY(EditAnywhere, Category = Camera)
 	float CameraFOVAngle;
+
+	mutable FDelegateHandle OnLevelEditorCreatedDelegateHandle;
 };
