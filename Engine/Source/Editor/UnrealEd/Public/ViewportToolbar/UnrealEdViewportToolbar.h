@@ -10,6 +10,7 @@
 #include "UnrealWidgetFwd.h"
 
 class FEditorViewportClient;
+class FTabManager;
 class FText;
 class IPreviewProfileController;
 class IPreviewProfileController;
@@ -18,6 +19,7 @@ class UToolMenu;
 enum ELevelViewportType : int;
 enum ERotationGridMode : int;
 struct FNewToolMenuChoice;
+struct FTabId;
 struct FToolMenuEntry;
 
 namespace UE::UnrealEd
@@ -153,6 +155,7 @@ UNREALED_API FToolMenuEntry CreateCameraSubmenu();
 UE_DEPRECATED(5.6, "Use CreateAssetViewerProfileSubmenu() instead.")
 UNREALED_API FToolMenuEntry CreateViewportToolbarAssetViewerProfileSubmenu();
 UNREALED_API FToolMenuEntry CreateAssetViewerProfileSubmenu();
+UNREALED_API void ExtendPreviewSceneSettingsWithTabEntry(FName InAssetViewerProfileSubmenuName);
 
 UNREALED_API void AddExposureSection(UToolMenu* InMenu, const TSharedPtr<SEditorViewport>& EditorViewport);
 UNREALED_API void PopulateCameraMenu(UToolMenu* InMenu);

@@ -2587,6 +2587,45 @@ FToolMenuEntry CreateAssetViewerProfileSubmenu()
 	);
 }
 
+void ExtendPreviewSceneSettingsWithTabEntry(FName InAssetViewerProfileSubmenuName)
+{
+	UToolMenu* const Submenu = UToolMenus::Get()->ExtendMenu(InAssetViewerProfileSubmenuName);
+	if (!Submenu)
+	{
+		return;
+	}
+
+	FToolMenuSection& PreviewMeshSection = Submenu->FindOrAddSection("PreviewSceneTabOpeningSection");
+
+	FToolUIAction UIAction;
+	UIAction.ExecuteAction = FToolMenuExecuteAction::CreateLambda(
+		[](const FToolMenuContext& InContext)
+		{
+			UUnrealEdViewportToolbarContext* Context = Cast<UUnrealEdViewportToolbarContext>(InContext.FindByClass(UUnrealEdViewportToolbarContext::StaticClass()));
+			if (!Context)
+			{
+				return;
+			}
+			if (TSharedPtr<FAssetEditorToolkit> ToolkitPinned = Context->AssetEditorToolkit.Pin())
+			{
+				if (TSharedPtr<FTabManager> TabManager = ToolkitPinned->GetTabManager())
+				{
+					TabManager->TryInvokeTab(Context->PreviewSettingsTabId);
+				}
+			}
+		}
+	);
+
+	PreviewMeshSection.AddEntry(FToolMenuEntry::InitMenuEntry(
+		"OpenPreviewSceneSettingsTab",
+		LOCTEXT("OpenPreviewSceneSettingsTabLabel", "Preview Scene Settings..."),
+		LOCTEXT("OpenPreviewSceneSettingsTabTooltip", "Opens a details tab with Preview Scene Settings."),
+		FSlateIcon(FAppStyle::GetAppStyleSetName(), "ViewportToolbar.PreviewSceneSettings"),
+		UIAction,
+		EUserInterfaceActionType::Button
+	));
+}
+
 void AddExposureSection(UToolMenu* InMenu, const TSharedPtr<SEditorViewport>& EditorViewport)
 {
 	const FEditorViewportCommands& BaseViewportCommands = FEditorViewportCommands::Get();

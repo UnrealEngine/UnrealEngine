@@ -57,22 +57,19 @@
 #include "Widgets/Layout/SScrollBox.h"
 #include "DebugViewModeHelpers.h"
 #include "IContentBrowserSingleton.h"
+#include "MaterialEditorTabs.h"
+#include "MaterialEditorViewportToolbarSections.h"
 #include "Materials/MaterialFunctionMaterialLayer.h"
 #include "Materials/MaterialFunctionMaterialLayerBlend.h"
 #include "VT/RuntimeVirtualTexture.h"
 #include "SparseVolumeTexture/SparseVolumeTexture.h"
 #include "Widgets/Input/SButton.h"
 #include "Subsystems/AssetEditorSubsystem.h"
+#include "ViewportToolbar/UnrealEdViewportToolbar.h"
 
 #define LOCTEXT_NAMESPACE "MaterialInstanceEditor"
 
 DEFINE_LOG_CATEGORY_STATIC(LogMaterialInstanceEditor, Log, All);
-
-const FName FMaterialInstanceEditor::PreviewTabId( TEXT( "MaterialInstanceEditor_Preview" ) );
-const FName FMaterialInstanceEditor::PropertiesTabId( TEXT( "MaterialInstanceEditor_MaterialProperties" ) );
-const FName FMaterialInstanceEditor::LayerPropertiesTabId(TEXT("MaterialInstanceEditor_MaterialLayerProperties"));
-const FName FMaterialInstanceEditor::PreviewSettingsTabId(TEXT("MaterialInstanceEditor_PreviewSettings"));
-const FName FMaterialInstanceEditor::AssetBrowserTabId(TEXT("MaterialInstanceEditor_AssetBrowser"));
 
 //////////////////////////////////////////////////////////////////////////
 // SMaterialTreeWidgetItem
@@ -240,19 +237,19 @@ void FMaterialInstanceEditor::RegisterTabSpawners(const TSharedRef<class FTabMan
 
 	FAssetEditorToolkit::RegisterTabSpawners(InTabManager);
 	
-	InTabManager->RegisterTabSpawner( PreviewTabId, FOnSpawnTab::CreateSP( this, &FMaterialInstanceEditor::SpawnTab_Preview ) )
+	InTabManager->RegisterTabSpawner( FMaterialInstanceEditorTabs::PreviewTabId, FOnSpawnTab::CreateSP( this, &FMaterialInstanceEditor::SpawnTab_Preview ) )
 		.SetDisplayName( LOCTEXT( "ViewportTab", "Viewport" ) )
 		.SetGroup( WorkspaceMenuCategoryRef )
 		.SetIcon( FSlateIcon( FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Viewports" ) );
 	
-	InTabManager->RegisterTabSpawner( PropertiesTabId, FOnSpawnTab::CreateSP( this, &FMaterialInstanceEditor::SpawnTab_Properties ) )
+	InTabManager->RegisterTabSpawner( FMaterialInstanceEditorTabs::PropertiesTabId, FOnSpawnTab::CreateSP( this, &FMaterialInstanceEditor::SpawnTab_Properties ) )
 		.SetDisplayName( LOCTEXT( "PropertiesTab", "Details" ) )
 		.SetGroup( WorkspaceMenuCategoryRef )
 		.SetIcon( FSlateIcon( FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Details" ) );
 
 	if (!bIsFunctionPreviewMaterial)
 	{
-		InTabManager->RegisterTabSpawner(LayerPropertiesTabId, FOnSpawnTab::CreateSP(this, &FMaterialInstanceEditor::SpawnTab_LayerProperties))
+		InTabManager->RegisterTabSpawner(FMaterialInstanceEditorTabs::LayerPropertiesTabId, FOnSpawnTab::CreateSP(this, &FMaterialInstanceEditor::SpawnTab_LayerProperties))
 #if ENABLE_MATERIAL_LAYER_PROTOTYPE		
 			.SetDisplayName(LOCTEXT("MaterialLayersTab", "Material Layers"))
 #else
@@ -263,7 +260,7 @@ void FMaterialInstanceEditor::RegisterTabSpawners(const TSharedRef<class FTabMan
 			.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Layers"));
 	}
 	
-	InTabManager->RegisterTabSpawner(PreviewSettingsTabId, FOnSpawnTab::CreateSP(this, &FMaterialInstanceEditor::SpawnTab_PreviewSettings))
+	InTabManager->RegisterTabSpawner(FMaterialInstanceEditorTabs::PreviewSettingsTabId, FOnSpawnTab::CreateSP(this, &FMaterialInstanceEditor::SpawnTab_PreviewSettings))
 		.SetDisplayName(LOCTEXT("PreviewSceneSettingsTab", "Preview Scene Settings"))
 		.SetGroup(WorkspaceMenuCategoryRef)
 		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Details"));
@@ -283,13 +280,13 @@ void FMaterialInstanceEditor::UnregisterTabSpawners(const TSharedRef<class FTabM
 {
 	FAssetEditorToolkit::UnregisterTabSpawners(InTabManager);
 
-	InTabManager->UnregisterTabSpawner( PreviewTabId );		
-	InTabManager->UnregisterTabSpawner( PropertiesTabId );	
+	InTabManager->UnregisterTabSpawner( FMaterialInstanceEditorTabs::PreviewTabId );
+	InTabManager->UnregisterTabSpawner(FMaterialInstanceEditorTabs:: PropertiesTabId );
 	if (!bIsFunctionPreviewMaterial)
 	{
-		InTabManager->UnregisterTabSpawner(LayerPropertiesTabId);
+		InTabManager->UnregisterTabSpawner(FMaterialInstanceEditorTabs::LayerPropertiesTabId);
 	}
-	InTabManager->UnregisterTabSpawner( PreviewSettingsTabId );
+	InTabManager->UnregisterTabSpawner( FMaterialInstanceEditorTabs::PreviewSettingsTabId );
 #if ENABLE_MATERIAL_LAYER_PROTOTYPE
 	InTabManager->UnregisterTabSpawner( AssetBrowserTabId );
 #endif
@@ -456,13 +453,13 @@ void FMaterialInstanceEditor::InitMaterialInstanceEditor( const EToolkitMode::Ty
 				->Split
 				(
 					FTabManager::NewStack()->SetSizeCoefficient(0.70f)->SetHideTabWell(true)
-					->AddTab(PreviewTabId, ETabState::OpenedTab)
-					->AddTab(PreviewSettingsTabId, ETabState::ClosedTab)
+					->AddTab(FMaterialInstanceEditorTabs::PreviewTabId, ETabState::OpenedTab)
+					->AddTab(FMaterialInstanceEditorTabs::PreviewSettingsTabId, ETabState::ClosedTab)
 				)
 				->Split
 				(
 					FTabManager::NewStack()->SetSizeCoefficient(0.30f)
-					->AddTab(PropertiesTabId, ETabState::OpenedTab)
+					->AddTab(FMaterialInstanceEditorTabs::PropertiesTabId, ETabState::OpenedTab)
 				)
 			)
 		);
@@ -520,15 +517,15 @@ void FMaterialInstanceEditor::InitMaterialInstanceEditor( const EToolkitMode::Ty
 					->Split
 					(
 						FTabManager::NewStack()->SetSizeCoefficient(0.70f)->SetHideTabWell(true)
-						->AddTab(PreviewTabId, ETabState::OpenedTab)
-						->AddTab(PreviewSettingsTabId, ETabState::ClosedTab)
+						->AddTab(FMaterialInstanceEditorTabs::PreviewTabId, ETabState::OpenedTab)
+						->AddTab(FMaterialInstanceEditorTabs::PreviewSettingsTabId, ETabState::ClosedTab)
 					)
 					->Split
 					(
 						FTabManager::NewStack()->SetSizeCoefficient(0.30f)
-						->AddTab(PropertiesTabId, ETabState::OpenedTab)
-						->AddTab(LayerPropertiesTabId, ETabState::OpenedTab)
-						->SetForegroundTab(PropertiesTabId)
+						->AddTab(FMaterialInstanceEditorTabs::PropertiesTabId, ETabState::OpenedTab)
+						->AddTab(FMaterialInstanceEditorTabs::LayerPropertiesTabId, ETabState::OpenedTab)
+						->SetForegroundTab(FMaterialInstanceEditorTabs::PropertiesTabId)
 					)
 				)
 			);
@@ -1054,7 +1051,7 @@ void FMaterialInstanceEditor::RefreshPreviewViewport()
 
 TSharedRef<SDockTab> FMaterialInstanceEditor::SpawnTab_Preview( const FSpawnTabArgs& Args )
 {	
-	check( Args.GetTabId().TabType == PreviewTabId );
+	check( Args.GetTabId().TabType == FMaterialInstanceEditorTabs::PreviewTabId );
 
 	TSharedRef<SDockTab> SpawnedTab = SNew(SDockTab)
 		.Label(LOCTEXT("ViewportTabTitle", "Viewport"))
@@ -1079,7 +1076,7 @@ TSharedRef<SDockTab> FMaterialInstanceEditor::SpawnTab_Preview( const FSpawnTabA
 
 TSharedRef<SDockTab> FMaterialInstanceEditor::SpawnTab_Properties( const FSpawnTabArgs& Args )
 {	
-	check( Args.GetTabId().TabType == PropertiesTabId );
+	check( Args.GetTabId().TabType == FMaterialInstanceEditorTabs::PropertiesTabId );
 
 	TSharedRef<SDockTab> SpawnedTab = SNew(SDockTab)
 		.Label(LOCTEXT("MaterialPropertiesTitle", "Details"))
@@ -1099,7 +1096,7 @@ TSharedRef<SDockTab> FMaterialInstanceEditor::SpawnTab_Properties( const FSpawnT
 
 TSharedRef<SDockTab> FMaterialInstanceEditor::SpawnTab_LayerProperties(const FSpawnTabArgs& Args)
 {
-	check(Args.GetTabId().TabType == LayerPropertiesTabId);
+	check(Args.GetTabId().TabType == FMaterialInstanceEditorTabs::LayerPropertiesTabId);
 
 	TSharedRef<SDockTab> SpawnedTab = SNew(SDockTab)
 		.Label(LOCTEXT("MaterialLayerPropertiesTitle", "Layer Parameters"))
@@ -1121,7 +1118,7 @@ TSharedRef<SDockTab> FMaterialInstanceEditor::SpawnTab_LayerProperties(const FSp
 
 TSharedRef<SDockTab> FMaterialInstanceEditor::SpawnTab_PreviewSettings(const FSpawnTabArgs& Args)
 {
-	check(Args.GetTabId() == PreviewSettingsTabId);
+	check(Args.GetTabId() == FMaterialInstanceEditorTabs::PreviewSettingsTabId);
 
 	TSharedRef<SWidget> InWidget = SNullWidget::NullWidget;
 	if (PreviewVC.IsValid())
@@ -1144,7 +1141,7 @@ TSharedRef<SDockTab> FMaterialInstanceEditor::SpawnTab_PreviewSettings(const FSp
 
 TSharedRef<SDockTab> FMaterialInstanceEditor::SpawnTab_AssetBrowser(const FSpawnTabArgs& Args)
 {
-	check(Args.GetTabId() == AssetBrowserTabId);
+	check(Args.GetTabId() == FMaterialInstanceEditorTabs::AssetBrowserTabId);
 
 	// TSharedRef<SWidget> InWidget = SNullWidget::NullWidget;
 	FContentBrowserModule& ContentBrowserModule = FModuleManager::Get().LoadModuleChecked<FContentBrowserModule>(TEXT("ContentBrowser"));

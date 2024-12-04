@@ -24,3 +24,16 @@ struct FMaterialEditorTabs
 	FMaterialEditorTabs() = delete;
 };
 
+struct FMaterialInstanceEditorTabs
+{
+	/**	The ids for the tabs spawned by this toolkit */
+	static const FName PreviewTabId;
+	static const FName PropertiesTabId;
+	static const FName LayerPropertiesTabId;
+	static const FName PreviewSettingsTabId;
+	static const FName AssetBrowserTabId;
+
+	// Disable default constructor
+	FMaterialInstanceEditorTabs() = delete;
+};
+

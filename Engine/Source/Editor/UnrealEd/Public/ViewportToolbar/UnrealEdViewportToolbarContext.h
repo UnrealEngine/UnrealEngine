@@ -3,11 +3,14 @@
 #pragma once
 
 #include "Engine/EngineBaseTypes.h"
+#include "Framework/Docking/TabManager.h"
 #include "ShowFlags.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/Object.h"
 
 #include "UnrealEdViewportToolbarContext.generated.h"
+
+class FAssetEditorToolkit;
 
 namespace UE::UnrealEd
 {
@@ -51,4 +54,14 @@ public:
 	 * Add flags to this array to remove them from the Show Menu
 	 */
 	TArray<FEngineShowFlags::EShowFlag> ExcludedShowMenuFlags;
+
+	/**
+	 * Can be used to retrieve data e.g. TabManager
+	 */
+	TWeakPtr<FAssetEditorToolkit> AssetEditorToolkit;
+
+	/**
+	 * Identifier for the Preview Settings Tab
+	 */
+	FTabId PreviewSettingsTabId;
 };

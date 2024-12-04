@@ -475,7 +475,8 @@ TSharedRef<SDockTab> FNiagaraSystemToolkitModeBase::SpawnTab_Viewport(const FSpa
 	{
 		Toolkit->Viewport = SNew(SNiagaraSystemViewport, Toolkit->GetSystemViewModel().ToSharedRef())
 			.OnThumbnailCaptured(Toolkit.Get(), &FNiagaraSystemToolkit::OnThumbnailCaptured)
-			.Sequencer(Toolkit->GetSystemViewModel()->GetSequencer());
+			.Sequencer(Toolkit->GetSystemViewModel()->GetSequencer())
+			.AssetEditorToolkit(SystemToolkit);
 	}
 
 	TSharedRef<SDockTab> SpawnedTab =

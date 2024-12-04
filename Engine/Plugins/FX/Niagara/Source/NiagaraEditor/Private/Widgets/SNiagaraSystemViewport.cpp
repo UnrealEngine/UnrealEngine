@@ -36,6 +36,7 @@
 #include "Slate/SceneViewport.h"
 #include "ThumbnailRendering/ThumbnailManager.h"
 #include "ToolMenus.h"
+#include "Toolkits/SystemToolkitModes/NiagaraSystemToolkitModeBase.h"
 #include "ViewportToolbar/UnrealEdViewportToolbar.h"
 #include "ViewModels/NiagaraEmitterHandleViewModel.h"
 #include "ViewModels/NiagaraSystemViewModel.h"
@@ -833,7 +834,8 @@ void SNiagaraSystemViewport::Construct(const FArguments& InArgs, TSharedRef<FNia
 
 	OnThumbnailCapturedDelegate = InArgs._OnThumbnailCaptured;
 	Sequencer = InArgs._Sequencer;
-	
+	AssetEditorToolkit = InArgs._AssetEditorToolkit;
+
 	SEditorViewport::Construct( SEditorViewport::FArguments() );
 
 	Client->EngineShowFlags.SetGrid(Settings->IsShowGridInViewport());
@@ -1279,10 +1281,9 @@ TSharedPtr<SWidget> SNiagaraSystemViewport::BuildViewportToolbar()
 
 			// Add Preview Scene Submenu
 			{
-				UE::NiagaraSystemEditor::ExtendPreviewSceneSettingsSubmenu(
-					"NiagaraSystemEditor.ViewportToolbar.AssetViewerProfile"
-				);
-
+				const FName AssetViewerProfileMenuName = "NiagaraSystemEditor.ViewportToolbar.AssetViewerProfile";
+				UE::NiagaraSystemEditor::ExtendPreviewSceneSettingsSubmenu(AssetViewerProfileMenuName);
+				UE::UnrealEd::ExtendPreviewSceneSettingsWithTabEntry(AssetViewerProfileMenuName);
 				RightSection.AddEntry(UE::UnrealEd::CreateAssetViewerProfileSubmenu());
 			}
 		}
@@ -1296,6 +1297,8 @@ TSharedPtr<SWidget> SNiagaraSystemViewport::BuildViewportToolbar()
 		{
 			UUnrealEdViewportToolbarContext* const ContextObject = NewObject<UUnrealEdViewportToolbarContext>();
 			ContextObject->Viewport = SharedThis(this);
+			ContextObject->AssetEditorToolkit = AssetEditorToolkit;
+			ContextObject->PreviewSettingsTabId = FNiagaraSystemToolkitModeBase::PreviewSettingsTabId;
 
 			// Hook up our toolbar's filter for supported view modes.
 			ContextObject->IsViewModeSupported = UE::UnrealEd::IsViewModeSupportedDelegate::CreateLambda(

@@ -17,6 +17,7 @@
 
 class FNiagaraSystemViewModel;
 class UNiagaraComponent;
+class FAssetEditorToolkit;
 class FNiagaraSystemEditorViewportClient;
 class FNiagaraSystemInstance;
 class UNiagaraEffectType;
@@ -34,6 +35,7 @@ public:
 		SLATE_EVENT(FOnThumbnailCaptured, OnThumbnailCaptured)
 		/** So we can retrieve different data from sequencer to display in the viewport */
 		SLATE_ARGUMENT(TWeakPtr<ISequencer>, Sequencer)
+		SLATE_ARGUMENT(TWeakPtr<FAssetEditorToolkit>, AssetEditorToolkit)
 	SLATE_END_ARGS()
 	
 	void Construct(const FArguments& InArgs, TSharedRef<FNiagaraSystemViewModel> InSystemViewModel);
@@ -125,6 +127,8 @@ private:
 	TWeakPtr<SDockTab> ParentTab;
 
 	TWeakPtr<ISequencer> Sequencer = nullptr;
+
+	TWeakPtr<FAssetEditorToolkit> AssetEditorToolkit = nullptr;
 
 	TWeakPtr<FNiagaraSystemViewModel> SystemViewModel;
 	

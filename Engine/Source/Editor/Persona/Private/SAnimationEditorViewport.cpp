@@ -294,9 +294,9 @@ TSharedPtr<SWidget> SAnimationEditorViewport::BuildViewportToolbar()
 
 			// Add Preview Scene Submenu
 			{
-				UE::AnimationEditor::ExtendPreviewSceneSettingsSubmenu(
-					"AnimationEditor.ViewportToolbar.AssetViewerProfile"
-				);
+				const FName AssetViewerProfileMenuName = "AnimationEditor.ViewportToolbar.AssetViewerProfile";
+				UE::AnimationEditor::ExtendPreviewSceneSettingsSubmenu(AssetViewerProfileMenuName);
+				UE::UnrealEd::ExtendPreviewSceneSettingsWithTabEntry(AssetViewerProfileMenuName);
 
 				RightSection.AddEntry(UE::UnrealEd::CreateAssetViewerProfileSubmenu());
 			}
@@ -328,6 +328,9 @@ TSharedPtr<SWidget> SAnimationEditorViewport::BuildViewportToolbar()
 				UE::UnrealEd::CreateViewportToolbarDefaultContext(SharedThis(this));
 
 			ContextObject->bShowGridToggleInPreviewSceneSettings = true;
+			ContextObject->AssetEditorToolkit = AssetEditorToolkitPtr;
+			ContextObject->PreviewSettingsTabId = FPersonaTabs::AdvancedPreviewSceneSettingsID;
+
 			ViewportToolbarContext.AddObject(ContextObject);
 		}
 

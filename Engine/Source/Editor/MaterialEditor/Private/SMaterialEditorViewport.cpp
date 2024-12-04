@@ -49,6 +49,7 @@
 #include "ViewportToolbar/UnrealEdViewportToolbar.h"
 
 #define LOCTEXT_NAMESPACE "MaterialEditor"
+#include "MaterialEditorTabs.h"
 #include "PreviewProfileController.h"
 #include "UnrealWidget.h"
 
@@ -997,9 +998,9 @@ TSharedPtr<SWidget> SMaterialEditor3DPreviewViewport::BuildViewportToolbar()
 
 			// Add Preview Scene Submenu
 			{
-				UE::MaterialEditor::ExtendPreviewSceneSettingsSubmenu(
-					"MaterialEditor.ViewportToolbar.AssetViewerProfile"
-				);
+				const FName AssetViewerProfileMenuName = "MaterialEditor.ViewportToolbar.AssetViewerProfile";
+				UE::MaterialEditor::ExtendPreviewSceneSettingsSubmenu(AssetViewerProfileMenuName);
+				UE::UnrealEd::ExtendPreviewSceneSettingsWithTabEntry(AssetViewerProfileMenuName);
 
 				RightSection.AddEntry(UE::UnrealEd::CreateAssetViewerProfileSubmenu());
 			}
@@ -1014,6 +1015,20 @@ TSharedPtr<SWidget> SMaterialEditor3DPreviewViewport::BuildViewportToolbar()
 		{
 			UUnrealEdViewportToolbarContext* const ContextObject =
 				UE::UnrealEd::CreateViewportToolbarDefaultContext(SharedThis(this));
+
+			if (TSharedPtr<IMaterialEditor> MaterialEditorPinned = MaterialEditorPtr.Pin())
+			{
+				if (Cast<UMaterial>(MaterialEditorPinned->GetMaterialInterface()))
+				{
+					ContextObject->PreviewSettingsTabId = FMaterialEditorTabs::PreviewSettingsTabId;
+				}
+				else if (Cast<UMaterialInstance>(MaterialEditorPinned->GetMaterialInterface()))
+				{
+					ContextObject->PreviewSettingsTabId = FMaterialInstanceEditorTabs::PreviewSettingsTabId;
+				}
+
+				ContextObject->AssetEditorToolkit = MaterialEditorPinned;
+			}
 
 			ViewportToolbarContext.AddObject(ContextObject);
 		}

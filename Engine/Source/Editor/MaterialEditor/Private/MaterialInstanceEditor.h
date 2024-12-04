@@ -280,13 +280,6 @@ private:
 	UMaterial*					FunctionMaterialProxy; 
 	UMaterialInstanceConstant*	FunctionInstanceProxy; 
 
-	/**	The ids for the tabs spawned by this toolkit */
-	static const FName PreviewTabId;		
-	static const FName PropertiesTabId;	
-	static const FName LayerPropertiesTabId;
-	static const FName PreviewSettingsTabId;
-	static const FName AssetBrowserTabId;
-
 	/** Object used as material statistics manager */
 	TSharedPtr<class FMaterialStats> MaterialStatsManager;
 };

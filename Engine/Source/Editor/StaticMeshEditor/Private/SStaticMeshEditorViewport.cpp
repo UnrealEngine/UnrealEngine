@@ -21,6 +21,7 @@
 #include "SEditorViewportToolBarMenu.h"
 #include "Editor.h"
 #include "PreviewProfileController.h"
+#include "StaticMeshEditor.h"
 #include "StaticMeshEditorViewportToolbarSections.h"
 #include "ToolMenus.h"
 #include "ViewportToolbar/UnrealEdViewportToolbar.h"
@@ -1014,7 +1015,12 @@ TSharedPtr<SWidget> SStaticMeshEditorViewport::BuildViewportToolbar()
 			RightSection.AddEntry(UE::StaticMeshEditor::CreateShowSubmenu());
 			RightSection.AddEntry(UE::StaticMeshEditor::CreateLODSubmenu());
 			RightSection.AddEntry(UE::UnrealEd::CreatePerformanceAndScalabilitySubmenu());
-			RightSection.AddEntry(UE::UnrealEd::CreateAssetViewerProfileSubmenu());
+
+			// Add Preview Scene Submenu
+			{
+				UE::UnrealEd::ExtendPreviewSceneSettingsWithTabEntry("StaticMeshEditor.ViewportToolbar.AssetViewerProfile");
+				RightSection.AddEntry(UE::UnrealEd::CreateAssetViewerProfileSubmenu());
+			}
 		}
 	}
 
@@ -1030,6 +1036,9 @@ TSharedPtr<SWidget> SStaticMeshEditorViewport::BuildViewportToolbar()
 			ContextObject->bShowCoordinateSystemControls = false;
 			ContextObject->bShowGridToggleInPreviewSceneSettings = true;
 			ContextObject->ExcludedShowMenuFlags.AddUnique(FEngineShowFlags::SF_Grid);
+
+			ContextObject->AssetEditorToolkit = StaticMeshEditorPtr;
+			ContextObject->PreviewSettingsTabId = FStaticMeshEditor::PreviewSceneSettingsTabId;
 
 			ViewportToolbarContext.AddObject(ContextObject);
 		}
