@@ -6,16 +6,27 @@
 
 #include "BlueprintDependencies.generated.h"
 
+UENUM()
+enum class EBPDependencyType
+{
+	Asset,
+	Struct,
+	Class
+};
+
 USTRUCT()
-struct FInheritanceDependency
+struct FBlueprintDependency
 {
 	GENERATED_BODY()
 	
 	UPROPERTY()
+	EBPDependencyType DependencyType;
+
+	UPROPERTY()
 	FName PackageName;
 
 	UPROPERTY()
-	FName NativeClassName;
+	FName NativeObjectName;
 
 	UPROPERTY()
 	FString Hash;
@@ -27,7 +38,7 @@ struct FBlueprintDependencies
 	GENERATED_BODY()
 
 	UPROPERTY()
-	TArray<FInheritanceDependency> InheritanceChain;
+	TArray<FBlueprintDependency> BlueprintDependencies;
 };
 
 namespace UE::Private::BlueprintDependencies
