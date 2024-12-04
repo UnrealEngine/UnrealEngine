@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if LC_VERSION == 1
+
 #include "LC_FilesystemTypes.h"
 
 
@@ -18,3 +20,6 @@ namespace Filesystem
 
 	uint64_t GetMemoryMappedFileSizeOnDisk(const MemoryMappedFile* file);
 }
+
+
+#endif // LC_VERSION

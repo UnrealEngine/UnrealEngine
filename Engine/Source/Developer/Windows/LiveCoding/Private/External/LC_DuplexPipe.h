@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if LC_VERSION == 1
+
 // BEGIN EPIC MOD
 #include "CoreTypes.h"
 // END EPIC MOD
@@ -72,3 +74,6 @@ private:
 	void Send(const void* buffer, size_t size) const;
 	bool Read(void* buffer, size_t size) const;
 };
+
+
+#endif // LC_VERSION

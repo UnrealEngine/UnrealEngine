@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if LC_VERSION == 1
+
 // BEGIN EPIC MOD
 #include "LC_Platform.h"
 #include "LC_Foundation_Windows.h"
@@ -41,3 +43,6 @@ private:
 	unsigned int m_length;
 	T m_data[N];
 };
+
+
+#endif // LC_VERSION

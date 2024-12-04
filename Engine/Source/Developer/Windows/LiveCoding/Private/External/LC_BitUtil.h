@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if LC_VERSION == 1
+
 // BEGIN EPIC MOD
 #include "Windows/WindowsHWrapper.h"
 // END EPIC MOD
@@ -35,3 +37,6 @@ namespace bitUtil
 		return index;
 	}
 }
+
+
+#endif // LC_VERSION

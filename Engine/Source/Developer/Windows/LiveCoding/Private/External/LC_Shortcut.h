@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if LC_VERSION == 1
+
 // BEGIN EPIC MOD
 #include "CoreTypes.h"
 #include <string>
@@ -16,3 +18,6 @@ namespace shortcut
 	int GetVirtualKeyCode(int shortcutValue);
 	std::wstring ConvertShortcutToText(int shortcutValue);
 }
+
+
+#endif // LC_VERSION

@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if LC_VERSION == 1
+
 // BEGIN EPIC MOD
 #include "CoreTypes.h"
 #include <string>
@@ -108,3 +110,6 @@ namespace string
 	}
 #endif
 }
+
+
+#endif // LC_VERSION

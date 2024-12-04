@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if LC_VERSION == 1
+
 // BEGIN EPIC MOD
 #include "CoreTypes.h"
 // END EPIC MOD
@@ -169,3 +171,6 @@ namespace pointer
 		return static_cast<T>(As<const char*>(to) - As<const char*>(from));
 	}
 }
+
+
+#endif // LC_VERSION

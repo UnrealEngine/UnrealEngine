@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if LC_VERSION == 1
+
 // BEGIN EPIC MOD
 #include "CoreTypes.h"
 // END EPIC MOD
@@ -17,3 +19,6 @@ namespace syncPoint
 	// Called by the LPP API when user code in a target process wants to enter the sync point
 	void EnterTarget(void);
 }
+
+
+#endif // LC_VERSION

@@ -1,5 +1,7 @@
 // Copyright 2011-2020 Molecular Matters GmbH, all rights reserved.
 
+#if LC_VERSION == 1
+
 // BEGIN EPIC MOD
 //#include PCH_INCLUDE
 // END EPIC MOD
@@ -29,3 +31,6 @@ void Atomic::DecrementConsistent(volatile int32_t* value)
 	LC_MEMORY_FENCE;
 	LC_COMPILER_FENCE;
 }
+
+
+#endif // LC_VERSION

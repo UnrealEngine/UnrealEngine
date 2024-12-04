@@ -1,5 +1,7 @@
 // Copyright 2011-2020 Molecular Matters GmbH, all rights reserved.
 
+#if LC_VERSION == 1
+
 // BEGIN EPIC MOD
 //#include PCH_INCLUDE
 // END EPIC MOD
@@ -54,3 +56,6 @@ void memoryStream::Writer::Write(const void* data, size_t size)
 	memcpy(m_data + m_offset, data, size);
 	m_offset += size;
 }
+
+
+#endif // LC_VERSION

@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if LC_VERSION == 1
+
 // BEGIN EPIC MOD
 #include "CoreTypes.h"
 #include <inttypes.h>
@@ -11,3 +13,6 @@ namespace utcTime
 {
 	uint64_t GetCurrent(void);
 }
+
+
+#endif // LC_VERSION

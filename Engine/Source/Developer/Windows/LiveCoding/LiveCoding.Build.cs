@@ -32,7 +32,9 @@ public class LiveCoding : ModuleRules
             PrivateDefinitions.Add("USE_DEBUG_LIVE_CODING_CONSOLE=0");
         }
 
-        if (Target.Configuration == UnrealTargetConfiguration.Debug)
+		PrivateDefinitions.Add("LC_VERSION=1");
+
+		if (Target.Configuration == UnrealTargetConfiguration.Debug)
         {
         	PrivateDefinitions.Add("LC_DEBUG=1");
         }

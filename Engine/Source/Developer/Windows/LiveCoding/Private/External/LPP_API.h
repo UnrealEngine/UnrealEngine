@@ -2,6 +2,7 @@
 
 #pragma once
 
+#if LC_VERSION == 1
 
 /******************************************************************************/
 /* HOOKS                                                                      */
@@ -494,3 +495,5 @@ LPP_NS_END
 #undef LPP_CALL2
 #undef LPP_CALL3
 #undef LPP_CALL4
+
+#endif // LC_VERSION

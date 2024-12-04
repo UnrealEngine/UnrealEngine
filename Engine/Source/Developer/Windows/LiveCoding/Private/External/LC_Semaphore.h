@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if LC_VERSION == 1
+
 // BEGIN EPIC MOD
 #include "Windows/MinimalWindowsApi.h"
 // END EPIC MOD
@@ -30,3 +32,6 @@ private:
 	Windows::HANDLE m_sema;
 	// END EPIC MOD
 };
+
+
+#endif // LC_VERSION

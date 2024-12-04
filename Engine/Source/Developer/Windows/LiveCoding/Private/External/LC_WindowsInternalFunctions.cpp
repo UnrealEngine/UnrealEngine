@@ -1,6 +1,9 @@
 // Copyright 2011-2020 Molecular Matters GmbH, all rights reserved.
 
 // BEGIN EPIC MOD
+
+#if LC_VERSION == 1
+
 //#include PCH_INCLUDE
 // END EPIC MOD
 #include "LC_WindowsInternalFunctions.h"
@@ -13,3 +16,6 @@ WindowsInternals::Function<decltype(NtWriteVirtualMemory)> WindowsInternals::NtW
 WindowsInternals::Function<decltype(NtQuerySystemInformation)> WindowsInternals::NtQuerySystemInformation("ntdll.dll", "NtQuerySystemInformation");
 WindowsInternals::Function<decltype(NtQueryInformationProcess)> WindowsInternals::NtQueryInformationProcess("ntdll.dll", "NtQueryInformationProcess");
 WindowsInternals::Function<decltype(NtContinue)> WindowsInternals::NtContinue("ntdll.dll", "NtContinue");
+
+
+#endif // LC_VERSION

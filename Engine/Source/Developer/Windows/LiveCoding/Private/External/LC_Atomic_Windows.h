@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if LC_VERSION == 1
+
 // BEGIN EPIC MOD
 #include <cinttypes>
 // END EPIC MOD
@@ -14,3 +16,6 @@ namespace Atomic
 	// Decrements a value atomically, guaranteeing sequential consistency.
 	void DecrementConsistent(volatile int32_t* value);
 }
+
+
+#endif // LC_VERSION

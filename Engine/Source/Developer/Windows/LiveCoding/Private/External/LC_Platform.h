@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if LC_VERSION == 1
+
 // BEGIN EPIC MOD
 #include "CoreTypes.h"
 #include "Misc/AssertionMacros.h"
@@ -44,3 +46,5 @@
 #	define LC_IDENTIFIER(_name)		"_" _name
 #endif
 // END EPIC MOD
+
+#endif // LC_VERSION

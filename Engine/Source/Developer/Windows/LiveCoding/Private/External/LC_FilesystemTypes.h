@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if LC_VERSION == 1
+
 #include "LC_FixedSizeString.h"
 
 
@@ -38,3 +40,6 @@ namespace Filesystem
 
 	typedef FixedSizeString<wchar_t, MAX_PATH> Path;
 }
+
+
+#endif // LC_VERSION

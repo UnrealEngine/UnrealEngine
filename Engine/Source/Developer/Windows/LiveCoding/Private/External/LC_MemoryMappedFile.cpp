@@ -1,5 +1,7 @@
 // Copyright 2011-2020 Molecular Matters GmbH, all rights reserved.
 
+#if LC_VERSION == 1
+
 // BEGIN EPIC MOD
 //#include PCH_INCLUDE
 // BEGIN EPIC MOD
@@ -149,3 +151,6 @@ uint64_t Filesystem::GetMemoryMappedFileSizeOnDisk(const MemoryMappedFile* file)
 
 	return static_cast<uint64_t>(integer.QuadPart);
 }
+
+
+#endif // LC_VERSION

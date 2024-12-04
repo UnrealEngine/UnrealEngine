@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if LC_VERSION == 1
+
 // BEGIN EPIC MOD
 #include "CoreTypes.h"
 // END EPIC MOD
@@ -165,3 +167,6 @@ inline Thread::Handle Thread::CreateFromMemberFunction(const char* threadName, u
 
 	return handle;
 }
+
+
+#endif // LC_VERSION

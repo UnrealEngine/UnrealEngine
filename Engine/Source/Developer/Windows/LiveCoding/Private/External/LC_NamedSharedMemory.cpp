@@ -1,5 +1,7 @@
 // Copyright 2011-2020 Molecular Matters GmbH, all rights reserved.
 
+#if LC_VERSION == 1
+
 // BEGIN EPIC MOD
 //#include PCH_INCLUDE
 // END EPIC MOD
@@ -85,3 +87,6 @@ void Process::WriteNamedSharedMemory(NamedSharedMemory* memory, const void* buff
 {
 	memcpy(memory->memoryView, buffer, size);
 }
+
+
+#endif // LC_VERSION

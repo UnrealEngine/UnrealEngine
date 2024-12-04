@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if LC_VERSION == 1
+
 #include "LC_FilesystemTypes.h"
 #include "LC_StrongTypedef.h"
 
@@ -41,3 +43,6 @@ namespace Process
 
 	static const Handle INVALID_HANDLE = Handle(INVALID_HANDLE_VALUE);
 }
+
+
+#endif // LC_VERSION

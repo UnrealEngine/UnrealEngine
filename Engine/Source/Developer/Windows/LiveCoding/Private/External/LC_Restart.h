@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if LC_VERSION == 1
+
 #include "LPP_API.h"
 
 
@@ -13,3 +15,6 @@ namespace restart
 	int WasRequested(void);
 	void Execute(lpp::RestartBehaviour behaviour, unsigned int exitCode);
 }
+
+
+#endif // LC_VERSION

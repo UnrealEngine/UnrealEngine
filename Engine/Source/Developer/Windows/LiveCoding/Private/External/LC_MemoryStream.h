@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if LC_VERSION == 1
+
 // BEGIN EPIC MOD
 #include "CoreTypes.h"
 #include "LC_Platform.h"
@@ -74,3 +76,6 @@ namespace memoryStream
 		LC_DISABLE_MOVE_ASSIGNMENT(Writer);
 	};
 }
+
+
+#endif // LC_VERSION

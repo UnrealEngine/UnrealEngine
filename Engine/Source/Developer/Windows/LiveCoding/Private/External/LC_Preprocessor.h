@@ -2,6 +2,7 @@
 
 #pragma once
 
+#if LC_VERSION == 1
 
 // joins two tokens, even when the tokens are macros
 #define LC_PP_JOIN_HELPER_HELPER(_0, _1)		_0##_1
@@ -14,3 +15,6 @@
 
 // generates a unique name
 #define LC_PP_UNIQUE_NAME(_name)				LC_PP_JOIN(_name, __COUNTER__)
+
+
+#endif // LC_VERSION

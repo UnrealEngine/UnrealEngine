@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if LC_VERSION == 1
+
 // BEGIN EPIC MOD
 #include "CoreTypes.h"
 // END EPIC MOD
@@ -30,3 +32,6 @@ namespace VirtualMemory
 	// Returns the page size used by the virtual memory system.
 	uint32_t GetPageSize(void);
 }
+
+
+#endif // LC_VERSION

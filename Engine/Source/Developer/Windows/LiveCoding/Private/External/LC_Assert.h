@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if LC_VERSION == 1
+
 // BEGIN EPIC MOD
 #include "LC_Platform.h"
 #include "LC_Debugger_Windows.h"
@@ -16,3 +18,6 @@
 #	define LC_BREAKPOINT()						(void)true
 #	define LC_ASSERT(_condition, _msg)			LC_UNUSED(_condition)
 #endif
+
+
+#endif // LC_VERSION

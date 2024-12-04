@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if LC_VERSION == 1
+
 // BEGIN EPIC MOD
 #include "CoreTypes.h"
 //#include "LC_Types.h"
@@ -167,3 +169,6 @@ namespace Process
 	Environment* CreateEnvironmentFromMap(const TMap<FString, FString>& Pairs);
 	// END EPIC MOD
 }
+
+
+#endif // LC_VERSION

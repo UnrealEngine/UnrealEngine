@@ -1,5 +1,7 @@
 // Copyright 2011-2020 Molecular Matters GmbH, all rights reserved.
 
+#if LC_VERSION == 1
+
 // BEGIN EPIC MOD
 //#include PCH_INCLUDE
 // END EPIC MOD
@@ -187,3 +189,6 @@ std::wstring primitiveNames::Restart(Process::Id processId)
 #undef LPP_RESTART_REQUESTED
 #undef LPP_RESTART_PREPARED
 #undef LPP_RESTART
+
+
+#endif // LC_VERSION

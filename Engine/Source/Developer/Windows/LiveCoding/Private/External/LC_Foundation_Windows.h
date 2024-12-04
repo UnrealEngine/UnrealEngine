@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if LC_VERSION == 1
+
 // BEGIN EPIC MOD
 #include "CoreTypes.h"
 #include "Windows/WindowsHWrapper.h"
@@ -28,3 +30,5 @@
 #define LC_COMPILER_FENCE						std::atomic_signal_fence(std::memory_order_acq_rel)
 #define LC_MEMORY_FENCE							std::atomic_thread_fence(std::memory_order_acq_rel)
 // END EPIC MOD
+
+#endif // LC_VERSION

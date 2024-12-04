@@ -1,5 +1,7 @@
 // Copyright 2011-2020 Molecular Matters GmbH, all rights reserved.
 
+#if LC_VERSION == 1
+
 // EPIC BEGIN MOD
 //#include PCH_INCLUDE
 // EPIC END MOD
@@ -403,3 +405,5 @@ LPP_DLL_API(void) LppApplySettingString(const char* settingName, const wchar_t* 
 
 	g_startupThread->ApplySettingString(settingName, value);
 }
+
+#endif // LC_VERSION

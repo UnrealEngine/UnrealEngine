@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if LC_VERSION == 1
+
 // BEGIN EPIC MOD
 #include "Windows/WindowsHWrapper.h"
 // END EPIC MOD
@@ -261,3 +263,5 @@ namespace WindowsInternals
 		PVOID Reserved3;
 	};
 }
+
+#endif // LC_VERSION

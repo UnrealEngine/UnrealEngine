@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if LC_VERSION == 1
+
 #include "LC_WindowsInternals.h"
 // BEGIN EPIC MODS
 #include "LC_Logging.h"
@@ -117,3 +119,6 @@ namespace WindowsInternals
 	extern Function<decltype(NtQueryInformationProcess)> NtQueryInformationProcess;
 	extern Function<decltype(NtContinue)> NtContinue;
 }
+
+
+#endif // LC_VERSION

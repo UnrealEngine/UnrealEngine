@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if LC_VERSION == 1
+
 #include "xxhash.h"
 // BEGIN EPIC MOD
 #include "LC_Platform.h"
@@ -15,3 +17,6 @@ namespace Hashing
 		return XXH32(input, length, seed);
 	}
 }
+
+
+#endif // LC_VERSION

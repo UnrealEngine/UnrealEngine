@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if LC_VERSION == 1
+
 // BEGIN EPIC MOD
 #include "CoreTypes.h"
 // END EPIC MOD
@@ -13,3 +15,6 @@ namespace Debugger
 
 
 #define LC_DEBUGGER_BREAKPOINT() __debugbreak()
+
+
+#endif // LC_VERSION

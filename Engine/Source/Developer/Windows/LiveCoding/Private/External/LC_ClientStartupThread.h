@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if LC_VERSION == 1
+
 // BEGIN EPIC MOD
 #include "CoreTypes.h"
 // END EPIC MOD
@@ -121,3 +123,6 @@ private:
 	// process-wide event that is signaled by the Live++ server when compilation is about to begin
 	Event* m_compilationEvent;
 };
+
+
+#endif // LC_VERSION

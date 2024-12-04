@@ -2,6 +2,7 @@
 
 #pragma once
 
+#if LC_VERSION == 1
 
 struct RunMode
 {
@@ -13,3 +14,6 @@ struct RunMode
 		INVALID
 	};
 };
+
+
+#endif // LC_VERSION

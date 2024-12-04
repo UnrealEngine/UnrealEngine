@@ -1,5 +1,7 @@
 // Copyright 2011-2020 Molecular Matters GmbH, all rights reserved.
 
+#if LC_VERSION == 1
+
 // BEGIN EPIC MOD
 //#include PCH_INCLUDE
 // END EPIC MOD
@@ -123,3 +125,5 @@ FixedSizeString<T, N> FixedSizeString<T, N>::ToUpper(void) const LC_RESTRICT
 }
 
 #endif // LC_FIXEDSIZESTRING_CPP
+
+#endif // LC_VERSION

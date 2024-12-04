@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if LC_VERSION == 1
+
 // BEGIN EPIC MOD
 #include "CoreTypes.h"
 #include "LC_Hook.h"
@@ -370,3 +372,6 @@ namespace commands
 	static const uint32_t COUNT = EnableModulesEx::ID + 1u;
 	// END EPIC MOD
 }
+
+
+#endif // LC_VERSION

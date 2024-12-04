@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if LC_VERSION == 1
+
 // BEGIN EPIC MOD
 #include "CoreTypes.h"
 // END EPIC MOD
@@ -132,3 +134,6 @@ private:
 	CriticalSection m_userCommandQueueCS;
 	Semaphore m_userCommandQueueSema;
 };
+
+
+#endif // LC_VERSION

@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if LC_VERSION == 1
+
 // BEGIN EPIC MOD
 #include "CoreTypes.h"
 // END EPIC MOD
@@ -25,3 +27,6 @@ namespace Thread
 
 	static const Handle INVALID_HANDLE = Handle(INVALID_HANDLE_VALUE);
 }
+
+
+#endif // LC_VERSION

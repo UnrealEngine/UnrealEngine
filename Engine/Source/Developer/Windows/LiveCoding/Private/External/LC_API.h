@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if LC_VERSION == 1
+
 // BEGIN EPIC MOD
 #include <stddef.h>
 #include <stdint.h>
@@ -52,3 +54,6 @@ LPP_DLL_API(void*) LppEnableModulesEx(const wchar_t* moduleNames[], unsigned int
 LPP_DLL_API(void) LppApplySettingBool(const char* settingName, int value);
 LPP_DLL_API(void) LppApplySettingInt(const char* settingName, int value);
 LPP_DLL_API(void) LppApplySettingString(const char* settingName, const wchar_t* value);
+
+
+#endif // LC_VERSION

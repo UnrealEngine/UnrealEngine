@@ -1,5 +1,7 @@
 // Copyright 2011-2020 Molecular Matters GmbH, all rights reserved.
 
+#if LC_VERSION == 1
+
 // BEGIN EPIC MOD
 //#include PCH_INCLUDE
 // END EPIC MOD
@@ -36,3 +38,6 @@ void CriticalSection::Leave(void)
 	Windows::LeaveCriticalSection(&m_cs);
 	// END EPIC MOD
 }
+
+
+#endif // LC_VERSION

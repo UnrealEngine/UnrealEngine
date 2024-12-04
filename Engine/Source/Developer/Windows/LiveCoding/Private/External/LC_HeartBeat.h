@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if LC_VERSION == 1
+
 // BEGIN EPIC MOD
 #include "CoreTypes.h"
 // END EPIC MOD
@@ -31,3 +33,6 @@ private:
 	InterprocessMutex* m_mutex;
 	Process::NamedSharedMemory* m_memory;
 };
+
+
+#endif // LC_VERSION

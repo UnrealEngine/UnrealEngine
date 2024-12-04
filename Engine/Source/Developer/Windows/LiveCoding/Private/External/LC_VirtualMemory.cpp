@@ -1,5 +1,7 @@
 // Copyright 2011-2020 Molecular Matters GmbH, all rights reserved.
 
+#if LC_VERSION == 1
+
 // BEGIN EPIC MOD
 //#include PCH_INCLUDE
 // END EPIC MOD
@@ -61,3 +63,6 @@ uint32_t VirtualMemory::GetPageSize(void)
 	static const uint32_t pageSize = ::GetPageSize();
 	return pageSize;
 }
+
+
+#endif // LC_VERSION

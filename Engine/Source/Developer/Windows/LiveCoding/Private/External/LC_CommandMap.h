@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if LC_VERSION == 1
+
 // BEGIN EPIC MOD
 #include "CoreTypes.h"
 // END EPIC MOD
@@ -47,3 +49,6 @@ public:
 private:
 	Action m_actions[commands::COUNT];
 };
+
+
+#endif // LC_VERSION

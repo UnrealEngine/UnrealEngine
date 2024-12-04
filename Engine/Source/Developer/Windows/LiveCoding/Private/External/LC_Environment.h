@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if LC_VERSION == 1
+
 // BEGIN EPIC MOD
 #include "CoreTypes.h"
 #include <string>
@@ -18,3 +20,6 @@ namespace environment
 	// Gets a variable from the environment of the calling process.
 	std::wstring GetVariable(const wchar_t* variable, const wchar_t* defaultValue);
 }
+
+
+#endif // LC_VERSION

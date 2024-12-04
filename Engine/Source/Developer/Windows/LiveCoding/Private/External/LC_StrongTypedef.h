@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if LC_VERSION == 1
+
 //BEGIN EPIC MOD
 #include <algorithm>
 //END EPIC MOD
@@ -97,3 +99,6 @@ namespace std
 	};
 }
 #endif
+
+
+#endif // LC_VERSION

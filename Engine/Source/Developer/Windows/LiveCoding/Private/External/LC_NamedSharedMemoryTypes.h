@@ -2,9 +2,13 @@
 
 #pragma once
 
+#if LC_VERSION == 1
 
 namespace Process
 {
 	// opaque type
 	struct NamedSharedMemory;
 }
+
+
+#endif // LC_VERSION

@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if LC_VERSION == 1
+
 // BEGIN EPIC MOD
 #include "Windows/WindowsHWrapper.h"
 // END EPIC MOD
@@ -17,3 +19,6 @@ namespace VirtualMemory
 		};
 	};
 }
+
+
+#endif // LC_VERSION

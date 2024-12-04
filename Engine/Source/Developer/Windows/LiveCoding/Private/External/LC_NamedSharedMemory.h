@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if LC_VERSION == 1
+
 // BEGIN EPIC MOD
 #include "Windows/MinimalWindowsApi.h"
 // END EPIC MOD
@@ -47,3 +49,6 @@ namespace Process
 		WriteNamedSharedMemory(memory, &value, sizeof(T));
 	}
 }
+
+
+#endif // LC_VERSION
