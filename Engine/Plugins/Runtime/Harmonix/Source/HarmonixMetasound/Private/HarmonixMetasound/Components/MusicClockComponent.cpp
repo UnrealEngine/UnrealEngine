@@ -609,6 +609,12 @@ const ISongMapEvaluator& UMusicClockComponent::GetSongMaps() const
 	return SongMaps ? *SongMaps : DefaultMaps;
 }
 
+bool UMusicClockComponent::HasValidSongPos() const
+{
+	return State != EMusicClockState::Stopped && LastBroadcastBeat != -1;
+}
+
+
 const FMidiSongPos& UMusicClockComponent::GetSongPos(ECalibratedMusicTimebase Timebase) const
 {
 	EnsureClockIsValidForGameFrame();

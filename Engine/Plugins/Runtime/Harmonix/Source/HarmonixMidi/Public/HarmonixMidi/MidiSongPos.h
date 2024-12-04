@@ -61,7 +61,7 @@ public:
 	// "midi tick system" for advancing song position.
 	void SetByTick(float Tick, const ISongMapEvaluator& Map);
 
-	void Reset()	
+	void Reset()
 	{
 		SecondsFromBarOne = 0.0f;
 		SecondsIncludingCountIn = 0.0f;
@@ -74,6 +74,8 @@ public:
 		BeatType = EMusicalBeatType::Normal;
 		CurrentSongSection = FSongSection();
 	}
+
+	float GetBeatsPerSecond() const { return Tempo / 60.0f; }
 
 	bool IsZero() const	{ return FMath::IsNearlyZero(BeatsIncludingCountIn, UE_KINDA_SMALL_NUMBER); }
 

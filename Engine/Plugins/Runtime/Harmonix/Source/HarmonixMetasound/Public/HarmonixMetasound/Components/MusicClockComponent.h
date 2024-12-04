@@ -210,6 +210,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "MusicClock")
 	float GetDeltaBeat(ECalibratedMusicTimebase Timebase = ECalibratedMusicTimebase::VideoRenderTime) const;
 
+	/** Returns true if Running or Paused and has been ticked at least Once.  If false, all values will be at their defaults */
+	UFUNCTION(BlueprintPure, Category = "MusicClock")
+	bool HasValidSongPos() const;
+
 	// Note: Not const as it might cause the clock to update from its source.
 	UFUNCTION(BlueprintPure, Category = "MusicClock")
 	const FMidiSongPos& GetSongPos(ECalibratedMusicTimebase Timebase = ECalibratedMusicTimebase::VideoRenderTime) const;
