@@ -108,6 +108,8 @@ int2 GetDebugScreenCoord()
 	return DebugScreenCoord;
 }
 
+uint DownsampleFactorMultShift;
+
 FShaderPrintContext InitDebugContext(uint2 ScreenCoord, bool bDownsampled, float2 StartPos)
 {
 	FShaderPrintContext DebugContext;
@@ -212,7 +214,6 @@ FLightSampleRay UnpackLightSampleRay(uint Packed)
 }
 
 uint MegaLightsStateFrameIndex;
-uint DownsampleFactorMultShift;
 
 /** 
  * Returns sample jitter offset in the range [0, DOWNSAMPLE_FACTOR - 1]
