@@ -298,6 +298,8 @@ void UMoverComponent::FinalizeFrame(const FMoverSyncState* SyncState, const FMov
 		CachedLastSimTickTimeStep.ServerFrame = BackendLiaisonComp->GetCurrentSimFrame();
 		bHasValidCachedState = true;
 	}
+
+	OnPostFinalize.Broadcast(*SyncState, *AuxState);
 }
 
 void UMoverComponent::FinalizeSmoothingFrame(const FMoverSyncState* SyncState, const FMoverAuxStateContext* AuxState)

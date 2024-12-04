@@ -337,12 +337,15 @@ void UAsyncNavWalkingMode::SetCollisionForNavWalking(bool bEnable)
 
 void UAsyncNavWalkingMode::OnActivate()
 {
-	// TODO: Need alternative to modifying collision settings
-	//SetCollisionForNavWalking(true);
-
-	if (UMoverBlackboard* SimBlackboard = GetMoverComponent()->GetSimBlackboard_Mutable())
+	if (UMoverComponent* MoverComp = GetMoverComponent())
 	{
-		SimBlackboard->Invalidate(NavWalkingBlackBoard::ProjectedNavMeshHitResult);
+		// TEMP solution for our inability to change collision settings outside of the game thread
+		MoverComp->OnPostFinalize.AddDynamic(this, &UAsyncNavWalkingMode::PostFinalizeSetCollisionForNavWalking);
+
+		if (UMoverBlackboard* SimBlackboard = MoverComp->GetSimBlackboard_Mutable())
+		{
+			SimBlackboard->Invalidate(NavWalkingBlackBoard::ProjectedNavMeshHitResult);
+		}
 	}
 
 	NavMeshProjectionTimer = (NavMeshProjectionInterval > 0.f) ? FMath::FRandRange(-NavMeshProjectionInterval, 0.f) : 0.f;
@@ -350,7 +353,10 @@ void UAsyncNavWalkingMode::OnActivate()
 
 void UAsyncNavWalkingMode::OnDeactivate()
 {
-	// TODO: Need alternative to modifying collision settings
+	if (UMoverComponent* MoverComp = GetMoverComponent())
+	{
+		MoverComp->OnPostFinalize.AddDynamic(this, &UAsyncNavWalkingMode::PostFinalizeRestoreOriginalCollision);
+	}
 }
 
 const INavigationDataInterface* UAsyncNavWalkingMode::GetNavData() const
@@ -617,3 +623,22 @@ FRelativeBaseInfo UAsyncNavWalkingMode::UpdateFloorAndBaseInfo(const FFloorCheck
 }
 
 
+void UAsyncNavWalkingMode::PostFinalizeSetCollisionForNavWalking(const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState)
+{
+	SetCollisionForNavWalking(true);
+
+	if (UMoverComponent* MoverComp = GetMoverComponent())
+	{
+		MoverComp->OnPostFinalize.RemoveDynamic(this, &UAsyncNavWalkingMode::PostFinalizeSetCollisionForNavWalking);
+	}
+}
+
+void UAsyncNavWalkingMode::PostFinalizeRestoreOriginalCollision(const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState)
+{
+	SetCollisionForNavWalking(false);
+
+	if (UMoverComponent* MoverComp = GetMoverComponent())
+	{
+		MoverComp->OnPostFinalize.RemoveDynamic(this, &UAsyncNavWalkingMode::PostFinalizeRestoreOriginalCollision);
+	}
+}

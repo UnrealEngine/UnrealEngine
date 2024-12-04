@@ -132,4 +132,12 @@ protected:
  	// Collision responses saved at the activation of this mode, to be restored as upon deactivation if the CDO can't be used
  	ECollisionResponse CollideVsWorldStatic = ECollisionResponse::ECR_Block;
  	ECollisionResponse CollideVsWorldDynamic = ECollisionResponse::ECR_Block;
+
+private:
+	// Game thread event callbacks used for manipulating collision on the actor when entering/exiting this mode
+	UFUNCTION()
+	void PostFinalizeSetCollisionForNavWalking(const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState);
+	UFUNCTION()
+	void PostFinalizeRestoreOriginalCollision(const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState);
+	
 };
