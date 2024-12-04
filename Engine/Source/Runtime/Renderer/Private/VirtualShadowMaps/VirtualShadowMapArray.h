@@ -40,6 +40,18 @@ namespace Nanite
 	struct FRasterResults;
 }
 
+
+// Generally only one pass, but we collect this to handle exceptional cases
+struct FNaniteVirtualShadowMapRenderPass
+{
+	FSceneInstanceCullingQuery *SceneInstanceCullingQuery = nullptr;
+	TArray<FProjectedShadowInfo*, SceneRenderingAllocator> Shadows;
+	uint32 TotalPrimaryViews = 0u;
+	uint32 MaxNumMips = 0u;
+	uint32 MaxCullingViews = 0u;
+	Nanite::FPackedViewArray* VirtualShadowMapViews = nullptr;
+};
+
 inline bool IsSinglePageVirtualShadowMap(int32 VirtualShadowMapId)
 {
 	return VirtualShadowMapId < int32(VSM_MAX_SINGLE_PAGE_SHADOW_MAPS);
@@ -361,8 +373,7 @@ public:
 		FSceneRenderer& SceneRenderer,
 		bool bUpdateNaniteStreaming,
 		const FNaniteVisibilityQuery* VisibilityQuery,
-		TConstArrayView<Nanite::FPackedViewArray*> VirtualShadowMapViewsBatches,
-		TConstArrayView<FSceneInstanceCullingQuery*> SceneInstanceCullingQueries);
+		TConstArrayView<FNaniteVirtualShadowMapRenderPass> VirtualShadowMapPasses);
 
 	/**
 	 * Draw Non-Nanite geometry into the VSMs.

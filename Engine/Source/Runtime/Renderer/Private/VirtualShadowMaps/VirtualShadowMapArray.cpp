@@ -3112,8 +3112,7 @@ void FVirtualShadowMapArray::RenderVirtualShadowMapsNanite(
 	FSceneRenderer& SceneRenderer,
 	bool bUpdateNaniteStreaming,
 	const FNaniteVisibilityQuery* VisibilityQuery,
-	TConstArrayView<Nanite::FPackedViewArray*> VirtualShadowMapViewsBatches,
-	TConstArrayView<FSceneInstanceCullingQuery*> SceneInstanceCullingQueries)
+	TConstArrayView<FNaniteVirtualShadowMapRenderPass> VirtualShadowMapPasses)
 {
 	bool bCsvLogEnabled = IsCsvLogEnabled();
 
@@ -3151,21 +3150,18 @@ void FVirtualShadowMapArray::RenderVirtualShadowMapsNanite(
 	// TODO: Stats probably doesn't work correctly with multiple passes
 	static FString VirtualFilterName = TEXT("VirtualShadowMaps");
 
-	// Parallel arrays
-	check(VirtualShadowMapViewsBatches.Num() == SceneInstanceCullingQueries.Num());
-
-	for (int32 Index = 0; Index < VirtualShadowMapViewsBatches.Num(); ++Index)
+	for (int32 Index = 0; Index < VirtualShadowMapPasses.Num(); ++Index)
 	{
-		const Nanite::FPackedViewArray* RenderViews = VirtualShadowMapViewsBatches[Index];
-		FSceneInstanceCullingQuery* SceneInstanceCullingQuery = SceneInstanceCullingQueries[Index];
+		const FNaniteVirtualShadowMapRenderPass& NaniteRenderPass = VirtualShadowMapPasses[Index];
+		const Nanite::FPackedViewArray* RenderViews = NaniteRenderPass.VirtualShadowMapViews;
+		FSceneInstanceCullingQuery* SceneInstanceCullingQuery = NaniteRenderPass.SceneInstanceCullingQuery;
+
 		INC_DWORD_STAT_BY(STAT_VSMNaniteViewsPrimary, RenderViews->NumViews);
 
-		// Compact the views to remove needless (empty) mip views - need to do on GPU as that is where we know what mips have pages
-		// It also generates views for any mips that need them, thus we must do a fairly conservative allocation for the worst case
+		// It generates views for any mips that need them and compact away primary views where no views are used.
 		// TODO: Nanite however can only ever access up to NANITE_MAX_VIEWS_PER_CULL_RASTERIZE_PASS in a given pass, so we could clamp this
 		// to that value, just need to detect overflow in the compaction shader and stop writing.
-		const uint32 MaxOutputViews = FMath::RoundUpToPowerOfTwo(RenderViews->NumViews * FVirtualShadowMap::MaxMipLevels);
-		FRDGBufferRef CompactedViews = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(Nanite::FPackedView), MaxOutputViews), TEXT("Shadow.Virtual.CompactedViews"));
+		FRDGBufferRef CompactedViews = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(Nanite::FPackedView), NaniteRenderPass.MaxCullingViews), TEXT("Shadow.Virtual.CompactedViews"));
 
 		const int32 NumViewDrawRanges = SceneInstanceCullingQuery->GetViewDrawGroups().Num();
 		FRDGBufferRef ViewDrawRanges = CreateStructuredBuffer(GraphBuilder, TEXT("Shadow.ViewDrawRanges"), SceneInstanceCullingQuery->GetViewDrawGroups());
@@ -3240,7 +3236,7 @@ void FVirtualShadowMapArray::RenderVirtualShadowMapsNanite(
 			CompactedViews,
 			ViewDrawRanges,
 			0,			// GPU provided view counts (multiview)
-			SceneInstanceCullingQueries[Index],
+			SceneInstanceCullingQuery,
 			nullptr		// OptionalInstanceDraws
 		);
 

@@ -149,7 +149,7 @@ private:
 		const FVirtualShadowMapArray& VirtualShadowMapArray,
 		TConstArrayView<FViewInfo> Views,
 		float ShadowsLODScaleFactor,
-		FNaniteRenderPass& InOutRenderPass);
+		FNaniteVirtualShadowMapRenderPass& InOutRenderPass);
 
 	struct FLocalLightShadowFrameSetup
 	{
@@ -175,7 +175,7 @@ private:
 	FShadowScene& ShadowScene;
 	FVirtualShadowMapArray& VirtualShadowMapArray;
 
-	TArray<FNaniteRenderPass, SceneRenderingAllocator> NaniteRenderPasses;
+	TArray<FNaniteVirtualShadowMapRenderPass, SceneRenderingAllocator> NaniteRenderPasses;
 
 	FNaniteVisibilityQuery* NaniteVisibilityQuery = nullptr;
 	TArray<FViewData, SceneRenderingAllocator> ViewDatas;
