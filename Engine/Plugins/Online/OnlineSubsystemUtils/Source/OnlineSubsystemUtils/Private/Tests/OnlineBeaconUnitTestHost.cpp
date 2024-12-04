@@ -22,22 +22,22 @@ bool AOnlineBeaconUnitTestHost::StartVerifyAuthentication(const FUniqueNetId& Pl
 		return false;
 	}
 
-	if (!TestConfig->Auth.Method3.bEnabled)
+	if (!TestConfig->Auth.bEnabled)
 	{
 		return Super::StartVerifyAuthentication(PlayerId, LoginOptions, AuthenticationToken, OnComplete);
 	}
 
-	if (TestConfig->Auth.Method3.bDelayDelegate)
+	if (TestConfig->Auth.bDelayDelegate)
 	{
 		return BeaconUnitTest::SetTimerForNextFrame(GetWorld(), GFrameCounter, [this, OnComplete]()
 		{
 			const BeaconUnitTest::FTestConfig* TestConfig = BeaconUnitTest::FTestPrerequisites::GetActiveTestConfig();
-			OnComplete.ExecuteIfBound(TestConfig ? TestConfig->Auth.Method3.Result : FOnlineError());
+			OnComplete.ExecuteIfBound(TestConfig ? TestConfig->Auth.Result : FOnlineError());
 		});
 	}
 	else
 	{
-		OnComplete.ExecuteIfBound(TestConfig->Auth.Method3.Result);
+		OnComplete.ExecuteIfBound(TestConfig->Auth.Result);
 		return true;
 	}
 }

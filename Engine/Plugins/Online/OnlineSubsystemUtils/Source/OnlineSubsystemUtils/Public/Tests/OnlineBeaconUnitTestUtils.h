@@ -179,27 +179,6 @@ namespace BeaconUnitTest
 
 		struct FAuth
 		{
-			struct FMethod1
-			{
-				bool bEnabled = false;
-				bool bDelayDelegate = false;
-				FOnlineError Result;
-			};
-
-			struct FMethod2
-			{
-				bool bEnabled = false;
-				bool bDelayDelegate = false;
-				FOnlineError Result;
-			};
-
-			struct FMethod3
-			{
-				bool bEnabled = false;
-				bool bDelayDelegate = false;
-				FOnlineError Result;
-			};
-
 			struct FVerify
 			{
 				bool bEnabled = false;
@@ -207,9 +186,8 @@ namespace BeaconUnitTest
 			};
 
 			bool bEnabled = false;
-			FMethod1 Method1;
-			FMethod2 Method2;
-			FMethod3 Method3;
+			bool bDelayDelegate = false;
+			FOnlineError Result;
 			FVerify Verify;
 		};
 
