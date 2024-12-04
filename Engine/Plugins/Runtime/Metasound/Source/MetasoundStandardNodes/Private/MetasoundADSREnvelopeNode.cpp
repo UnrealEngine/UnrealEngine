@@ -160,6 +160,12 @@ namespace Metasound
 					if (InState.CurrentSampleIndex == InState.AttackSampleCount)
 					{
 						OutOnDecayFrames.Add(0);
+
+						// Decay stage is skipped
+						if (InState.DecaySampleCount == 0)
+						{
+							OutOnSustainFrames.Add(0);
+						}
 					}
 				}
 				// We are in decay
@@ -274,6 +280,12 @@ namespace Metasound
 					if (InState.CurrentSampleIndex == InState.AttackSampleCount)
 					{
 						OutOnDecayFrames.Add(EndAttackFrame);
+
+						// Decay Stage is Skipped
+						if (InState.DecaySampleCount == 0)
+						{
+							OutOnSustainFrames.Add(EndAttackFrame);
+						}
 					}
 				}
 
