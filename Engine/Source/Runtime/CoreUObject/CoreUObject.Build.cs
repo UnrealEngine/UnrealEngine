@@ -5,21 +5,6 @@ using UnrealBuildTool;
 
 public class CoreUObject : ModuleRules
 {
-	public static void AddVerseVMDependencies(ModuleRules Rules, ReadOnlyTargetRules Target)
-	{
-		// If using the new VM either by default or directly, then add in a dependency to 
-		// the core VerseVM which contains special compile flags not compatible with CoreUObject
-		if (Target.bUseVerseVM)
-		{
-			Rules.PublicDependencyModuleNames.AddRange(
-				new string[]
-				{
-					"libpas",
-				}
-			);
-		}
-	}
-
 	public CoreUObject(ReadOnlyTargetRules Target) : base(Target)
 	{
 		// Autogenerate headers for our bytecode.
@@ -45,6 +30,8 @@ public class CoreUObject : ModuleRules
 			}
 		);
 
+		SetupVerse();
+
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
@@ -52,8 +39,6 @@ public class CoreUObject : ModuleRules
 				"Json",
 			}
 		);
-
-		AddVerseVMDependencies(this, Target);
 
 		if (Target.bBuildWithEditorOnlyData || Target.Type == TargetType.Server)
 		{

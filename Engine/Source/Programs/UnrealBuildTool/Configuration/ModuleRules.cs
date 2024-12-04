@@ -1455,12 +1455,12 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// If this module has associated Verse code, this is the Verse root path of it
 		/// </summary>
-		public string? VersePath { get; set; }
+		public string? VersePath { get; private set; }
 
 		/// <summary>
 		/// Visibility of Verse code in this module's Source/Verse folder
 		/// </summary>
-		public VerseScope VerseScope { get; set; } = VerseScope.PublicUser;
+		public VerseScope VerseScope { get; private set; } = VerseScope.PublicUser;
 
 		/// <summary>
 		/// Whether this module qualifies included headers from other modules relative to the root of their 'Public' folder. This reduces the number
@@ -1600,6 +1600,34 @@ namespace UnrealBuildTool
 				PrivateIncludePathModuleNames.AddRange(moduleNames);
 				DynamicallyLoadedModuleNames.AddRange(moduleNames);
 			}
+		}
+
+		/// <summary>
+		/// Make sure the necessary linker dependencies are set for compiling code using VerseVM
+		/// </summary>
+		public void SetupVerse()
+		{
+			if (Target.bUseVerseVM)
+			{
+				PublicDependencyModuleNames.AddRange(
+					new string[]
+					{
+						"libpas",
+						"CorePreciseFP",
+					}
+				);
+			}
+		}
+
+		/// <summary>
+		/// Setup this module for Verse
+		/// </summary>
+		public void SetupVerse(string versePath, VerseScope verseScope)
+		{
+			VersePath = versePath;
+			VerseScope = verseScope;
+
+			SetupVerse();
 		}
 
 		/// <summary>
