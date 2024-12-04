@@ -550,7 +550,8 @@ UE::Cook::FCookDependency UE::Private::BlueprintDependencies::RecordCookDependen
 {
 	if(!BP->ParentClass || 
 		!BP->GeneratedClass ||
-		!BP->GeneratedClass->IsChildOf(UObject::StaticClass()) )
+		!BP->GeneratedClass->IsChildOf(UObject::StaticClass())  ||
+		!FBlueprintEditorUtils::IsDataOnlyBlueprint(BP))
 	{
 		// blueprints without classes - malformed or some
 		// kind of utility blueprint, ignore them
