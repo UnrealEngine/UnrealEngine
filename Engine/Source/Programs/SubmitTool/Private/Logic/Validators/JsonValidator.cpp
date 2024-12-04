@@ -44,8 +44,8 @@ bool FJsonValidator::Validate(const FString& InCLDescription, const TArray<FSour
 				}
 
 				TSharedRef<TJsonReader<>> JsonReader = TJsonReaderFactory<>::Create(JSON);
-				TSharedPtr<FJsonObject> JsonObject;
-				if (!FJsonSerializer::Deserialize(JsonReader, JsonObject) || !JsonObject.IsValid())
+				TSharedPtr<FJsonValue> JsonValue;
+				if (!FJsonSerializer::Deserialize(JsonReader, JsonValue) || !JsonValue.IsValid())
 				{
 					const FString& Error = JsonReader->GetErrorMessage();
 					LogFailure(FString::Printf(TEXT("[%s] %s is an invalid JSON file: %s"), *GetValidatorName(), *Filename, *Error));
