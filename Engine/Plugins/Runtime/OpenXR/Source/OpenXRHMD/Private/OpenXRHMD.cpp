@@ -1430,21 +1430,6 @@ void FOpenXRHMD::SetupViewFamily(FSceneViewFamily& InViewFamily)
 	InViewFamily.EngineShowFlags.HMDDistortion = false;
 	InViewFamily.EngineShowFlags.StereoRendering = IsStereoEnabled();
 
-	// For now we are enabling the invert alpha pass with a cvar.
-	// However it seems likely that we might know we are providing alpha to openxr, and that
-	// the current runtime does not support unreal's inverted alpha and set this based on that.
-	if (InViewFamily.Scene)
-	{
-		EShaderPlatform Platform = InViewFamily.Scene->GetShaderPlatform();
-		static FShaderPlatformCachedIniValue<bool> AlphaInvertPassIniValue(TEXT("r.AlphaInvertPass"));
-		InViewFamily.EngineShowFlags.AlphaInvert = AlphaInvertPassIniValue.Get(Platform);
-	}
-	else
-	{
-		static auto CVarAlphaInvertPassLocal = IConsoleManager::Get().FindConsoleVariable(TEXT("r.AlphaInvertPass"));
-		InViewFamily.EngineShowFlags.AlphaInvert = (CVarAlphaInvertPassLocal != nullptr) && CVarAlphaInvertPassLocal->GetBool();
-	}
-
 	FPipelinedFrameStateAccessorReadOnly LockedPipelineState = (const_cast<const FOpenXRHMD*>(this))->GetPipelinedFrameStateForThread();
 	const FPipelinedFrameState& FrameState = LockedPipelineState.GetFrameState();
 	if (FrameState.Views.Num() > 2)
