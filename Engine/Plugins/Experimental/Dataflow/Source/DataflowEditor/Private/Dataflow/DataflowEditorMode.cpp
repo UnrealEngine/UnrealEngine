@@ -252,8 +252,12 @@ void UDataflowEditorMode::AddNode(FName NewNodeType)
 bool UDataflowEditorMode::CanAddNode(FName NewNodeType) const
 {
 	const UEdGraphNode* const CurrentlySelectedNode = GetSingleSelectedNodeWithOutputType(FManagedArrayCollection::StaticType());
-	const bool bToolActive = GetToolManager()->HasActiveTool(EToolSide::Left);
-	return CurrentlySelectedNode && !bToolActive;
+	if (CurrentlySelectedNode)
+	{
+		const bool bToolActive = GetToolManager()->HasActiveTool(EToolSide::Left);
+		return !bToolActive;
+	}
+	return false;
 }
 
 void UDataflowEditorMode::RegisterTools()
