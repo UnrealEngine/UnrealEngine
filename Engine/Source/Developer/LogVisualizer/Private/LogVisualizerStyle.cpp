@@ -76,7 +76,7 @@ TSharedRef< FSlateStyleSet > FLogVisualizerStyle::Create()
 		//Style.Set("NoBorder", FAppStyle::Get().GetBrush("NoBorder"));
 		Style.Set("NoBorder", new FSlateNoResource());
 		Style.Set("ToolBar.Button.Normal", new FSlateNoResource());
-		Style.Set("ToolBar.Button.Hovered", new BOX_BRUSH("Common/RoundedSelection_16x", 4.0f / 16.0f, FLinearColor(0.728f, 0.364f, 0.003f)));
+		Style.Set("ToolBar.Button.Hovered", new BOX_BRUSH("Common/RoundedSelection_16x", 4.0f / 16.0f, FLinearColor(0.1f, 0.1f, 0.1f)));
 
 	}
 	{

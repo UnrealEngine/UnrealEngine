@@ -129,8 +129,9 @@ private:
 	/** Handler to determine the color of the checkbox text when it is hovered */
 	FSlateColor GetFilterNameColorAndOpacity() const
 	{
-		const float DimFactor = 0.75f;
-		return IsChecked() == ECheckBoxState::Checked ? (IsHovered() ? ColorCategory * DimFactor : ColorCategory) : (IsHovered() ? FLinearColor::White : FLinearColor::White * DimFactor);
+		const float DimFactor = 0.875f;
+		constexpr FLinearColor UncheckedColor(0.35f, 0.35f, 0.35f);
+		return IsChecked() == ECheckBoxState::Checked ? (IsHovered() ? ColorCategory * DimFactor : ColorCategory) : (IsHovered() ? UncheckedColor : UncheckedColor * DimFactor);
 	}
 
 	FSlateColor GetBorderBackgroundColor() const

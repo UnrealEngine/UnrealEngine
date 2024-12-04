@@ -343,7 +343,7 @@ void SVisualLogger::Construct(const FArguments& InArgs, const TSharedRef<SDockTa
 				ISettingsModule* SettingsModule = FModuleManager::GetModulePtr<ISettingsModule>("Settings");
 				if (SettingsModule != nullptr)
 				{
-					SettingsModule->ShowViewer("Editor", "General", "VisualLogger");
+					SettingsModule->ShowViewer("Editor", "Advanced", "VisualLogger");
 				}
 			}
 		)),

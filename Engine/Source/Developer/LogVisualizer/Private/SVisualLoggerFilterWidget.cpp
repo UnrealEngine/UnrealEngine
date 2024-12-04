@@ -51,6 +51,8 @@ void SVisualLoggerFilterWidget::Construct(const FArguments& InArgs)
 					SNew(STextBlock)
 					.ColorAndOpacity(this, &SVisualLoggerFilterWidget::GetFilterNameColorAndOpacity)
 					.Text(this, &SVisualLoggerFilterWidget::GetCaptionString)
+					.ShadowColorAndOpacity(FLinearColor::Black)
+					.ShadowOffset(FVector2D(1.0f, 1.0f))
 				]
 			]
 		];

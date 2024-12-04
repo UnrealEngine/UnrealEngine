@@ -427,12 +427,12 @@ void SVisualLoggerFilters::OnItemsSelectionChanged(const FVisualLoggerDBRow& Cha
 	for (int32 Index = 0; Index < Filters.Num(); ++Index)
 	{
 		SVisualLoggerFilterWidget& Filter = Filters[Index].Get();
-		Filter.SetBorderBackgroundColor(FLinearColor(0.2f, 0.2f, 0.2f, 0.2f));
+		Filter.SetBorderBackgroundColor(FLinearColor(0.2f, 0.2f, 0.2f, 0.1f));
 		for (const FVisualLoggerCategoryVerbosityPair& Category : Categories)
 		{
 			if (Filter.GetFilterName() == Category.CategoryName)
 			{
-				Filter.SetBorderBackgroundColor(FLinearColor(0.3f, 0.3f, 0.3f, 0.8f));
+				Filter.SetBorderBackgroundColor(FLinearColor(0.2f, 0.2f, 0.2f, 0.45f));
 			}
 		}
 	}

@@ -21,7 +21,7 @@ FColor FLogVisualizerColorPalette[] = {
 	FColor(0xff8fbc8f), // darkseagreen
 	FColor(0xff48d1cc), // mediumturquoise
 	FColor(0xffffa500), // orange
-	FColor(0xff6a5acd), // slateblue
+	FColor(0xff1e90ff), // dodgerblue
 	FColor(0xffffff00), // yellow
 	FColor(0xffdeb887), // burlywood
 	FColor(0xff00ff00), // lime
@@ -30,7 +30,6 @@ FColor FLogVisualizerColorPalette[] = {
 	FColor(0xff00bfff), // deepskyblue
 	FColor(0xffadff2f), // greenyellow
 	FColor(0xffff00ff), // fuchsia
-	FColor(0xff1e90ff), // dodgerblue
 	FColor(0xfff0e68c), // khaki
 	FColor(0xffdda0dd), // plum
 	FColor(0xff90ee90), // lightgreen
@@ -49,6 +48,7 @@ FColor FLogVisualizerColorPalette[] = {
 	FColor(0xffb03060), // maroon3
 	FColor(0xff8b4513), // saddlebrown
 	FColor(0xff228b22), // forestgreen
+	FColor(0xff6a5acd), // slateblue
 	FColor(0xff808000), // olive
 	FColor(0xff3cb371), // mediumseagreen
 	FColor(0xffb8860b), // darkgoldenrod
