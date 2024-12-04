@@ -45,6 +45,8 @@ public class AutoRTFMEngineTestsTarget : TargetRules
 		// Load time profiling brings object construction to a crawl.
 		GlobalDefinitions.Add("LOADTIMEPROFILERTRACE_ENABLED=0");
 
+		GlobalDefinitions.Add("UNIX_PLATFORM_FILE_SPEEDUP_FILE_OPERATIONS=1");
+
 		if (!bGenerateProjectFiles)
 		{
 			bUseAutoRTFMCompiler = true;
