@@ -148,6 +148,13 @@ public:
 		return const_cast<TVariant*>(this)->template Get<U>();
 	}
 
+	/** Get a reference to the held value if set, otherwise the DefaultValue */
+	template <typename U>
+	const U& Get(const TIdentity_T<U>& DefaultValue UE_LIFETIMEBOUND) const UE_LIFETIMEBOUND
+	{
+		return IsType<U>() ? Get<U>() : DefaultValue;
+	}
+
 	/** Get a pointer to the held value if the held type is the same as the one specified */
 	template <typename U>
 	U* TryGet()
