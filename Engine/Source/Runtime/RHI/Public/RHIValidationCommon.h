@@ -296,7 +296,6 @@ namespace RHIValidation
 
 		FTransientState(ERHIAccess InitialAccess)
 			: bTransient(InitialAccess == ERHIAccess::Discard)
-			, Status((InitialAccess == ERHIAccess::Discard) ? EStatus::Discarded : EStatus::None)
 		{}
 
 		void* AcquireBacktrace = nullptr;
