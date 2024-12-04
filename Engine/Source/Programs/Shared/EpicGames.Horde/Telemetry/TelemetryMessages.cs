@@ -35,7 +35,7 @@ namespace EpicGames.Horde.Telemetry
 	}
 
 	/// <summary>
-	/// 
+	/// Telemetry metrics query request
 	/// </summary>
 	public class GetTelemetryMetricsRequest
 	{
