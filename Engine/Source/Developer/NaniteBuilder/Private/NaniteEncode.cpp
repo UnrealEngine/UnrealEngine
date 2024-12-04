@@ -4321,19 +4321,6 @@ class FStripifier
 			if( Node2 != INVALID_NODE ) { OppositeCorner[ i * 3 + 2 ] = EdgeNodes[ Node2 ].Corner; Node2 = EdgeNodes[ Node2 ].NextNode; }
 			else { OppositeCorner[ i * 3 + 2 ] = INVALID_CORNER; }
 		}
-
-		// Generate vertex to triangle masks
-		for( uint32 i = 0; i < NumTriangles; i++ )
-		{
-			uint32 i0 = Cluster.Indexes[ i * 3 + 0 ];
-			uint32 i1 = Cluster.Indexes[ i * 3 + 1 ];
-			uint32 i2 = Cluster.Indexes[ i * 3 + 2 ];
-			check( i0 != i1 && i1 != i2 && i2 != i0 );
-
-			VertexToTriangleMasks[ i0 ][ i >> 5 ] |= 1 << ( i & 31 );
-			VertexToTriangleMasks[ i1 ][ i >> 5 ] |= 1 << ( i & 31 );
-			VertexToTriangleMasks[ i2 ][ i >> 5 ] |= 1 << ( i & 31 );
-		}
 	}
 
 public:
