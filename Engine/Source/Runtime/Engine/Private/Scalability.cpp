@@ -12,6 +12,8 @@
 #include "Interfaces/IProjectManager.h"
 
 #if WITH_EDITOR
+#include "DeviceProfiles/DeviceProfile.h"
+#include "DeviceProfiles/DeviceProfileManager.h"
 #endif
 
 Scalability::FOnScalabilitySettingsChanged Scalability::OnScalabilitySettingsChanged;
@@ -360,7 +362,8 @@ FString PlatformScalabilityIniFilename;
 TMap<IConsoleVariable*, FString> PlatformScalabilityCVarBackup;
 TSet<const IConsoleVariable*> PlatformScalabilityCVarAllowList;
 TSet<const IConsoleVariable*> PlatformScalabilityCVarDenyList;
-TMap<EShaderPlatform, Scalability::FQualityLevels> PreviewShaderPlatformToCachedQualityLevels;
+TMap<TTuple<EShaderPlatform, FName>, Scalability::FQualityLevels> PreviewShaderPlatformToCachedQualityLevels;
+TMap<TTuple<EShaderPlatform, FName>, Scalability::FQualityLevels> DefaultPreviewShaderPlatformToCachedQualityLevels;
 
 void UndoPlatformScalability()
 {
@@ -441,14 +444,38 @@ static void SetGroupQualityLevel(const TCHAR* InGroupName, int32 InQualityLevel,
 }
 
 #if WITH_EDITOR
-void ApplyCachedQualityLevelForShaderPlatform(const EShaderPlatform& ShaderPlatform)
+void ApplyCachedQualityLevels()
 {
 	if (ScalabilityShaderPlatform != EShaderPlatform::SP_NumPlatforms)
 	{
-		if (Scalability::FQualityLevels* CachedQualityLevel = PreviewShaderPlatformToCachedQualityLevels.Find(ScalabilityShaderPlatform))
+		UDeviceProfileManager& DeviceProfileManager = UDeviceProfileManager::Get();
+		const UDeviceProfile* PreviewDeviceProfile = DeviceProfileManager.GetPreviewDeviceProfile();
+		if (PreviewDeviceProfile)
 		{
-			Scalability::SetQualityLevels(*CachedQualityLevel);
-			Scalability::SaveState(GEditorSettingsIni);
+			TTuple<EShaderPlatform, FName> PreviewShaderPlatformKey = MakeTuple(ScalabilityShaderPlatform, PreviewDeviceProfile->GetFName());
+
+			DefaultPreviewShaderPlatformToCachedQualityLevels.FindOrAdd(PreviewShaderPlatformKey) = Scalability::GetQualityLevels();
+			if (Scalability::FQualityLevels* CachedQualityLevel = PreviewShaderPlatformToCachedQualityLevels.Find(PreviewShaderPlatformKey))
+			{
+				Scalability::SetQualityLevels(*CachedQualityLevel);
+				Scalability::SaveState(GEditorSettingsIni);
+			}
+		}
+	}
+}
+
+void ResetQualityLevelsToDefault()
+{
+	if (ScalabilityShaderPlatform != EShaderPlatform::SP_NumPlatforms)
+	{
+		UDeviceProfileManager& DeviceProfileManager = UDeviceProfileManager::Get();
+		const UDeviceProfile* PreviewDeviceProfile = DeviceProfileManager.GetPreviewDeviceProfile();
+		if (PreviewDeviceProfile)
+		{
+			if (Scalability::FQualityLevels* DefaultQualityLevels = DefaultPreviewShaderPlatformToCachedQualityLevels.Find(MakeTuple(ScalabilityShaderPlatform, PreviewDeviceProfile->GetFName())))
+			{
+				SetQualityLevels(*DefaultQualityLevels, false);
+			}
 		}
 	}
 }
@@ -915,7 +942,12 @@ void SetQualityLevels(const FQualityLevels& QualityLevels, bool bForce/* = false
 #if WITH_EDITOR
 	if (ScalabilityShaderPlatform != EShaderPlatform::SP_NumPlatforms)
 	{
-		PreviewShaderPlatformToCachedQualityLevels.FindOrAdd(ScalabilityShaderPlatform) = ClampedLevels;
+		UDeviceProfileManager& DeviceProfileManager = UDeviceProfileManager::Get();
+		const UDeviceProfile* PreviewDeviceProfile = DeviceProfileManager.GetPreviewDeviceProfile();
+		if (PreviewDeviceProfile)
+		{
+			PreviewShaderPlatformToCachedQualityLevels.FindOrAdd(MakeTuple(ScalabilityShaderPlatform, PreviewDeviceProfile->GetFName())) = ClampedLevels;
+		}
 	}
 	bScalabilityShaderPlatformHasBeenChanged = false;
 #endif

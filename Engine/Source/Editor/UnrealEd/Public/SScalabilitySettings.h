@@ -63,12 +63,18 @@ private:
 
 	// Makes the auto benchmark button
 	TSharedRef<SWidget> MakeAutoButtonWidget();
+	
+	// Makes the default button
+	TSharedRef<SWidget> MakeDefaultButtonWidget();
 
 	// Callback for when a quality level header button is pressed
 	FReply OnHeaderClicked(int32 InQualityLevel, Scalability::EQualityLevelBehavior Behavior);
 
 	// Callback for auto benchmark button
 	FReply OnAutoClicked();
+	
+	// Callback for default button
+	FReply OnDefaultClicked();
 
 	// Create a gridslot for the group quality level with all the required formatting
 	SGridPanel::FSlot::FSlotArguments MakeGridSlot(int32 InCol, int32 InRow, int32 InColSpan = 1, int32 InRowSpan = 1);
