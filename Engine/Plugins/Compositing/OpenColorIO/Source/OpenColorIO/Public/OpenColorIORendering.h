@@ -115,6 +115,6 @@ public:
 	*/
 	static void PrepareView(FSceneViewFamily& InViewFamily, FSceneView& InView);
 	
-	/** */
+	UE_DEPRECATED(5.6, "This constant is deprecated, please use UTextureRenderTarget::GetDefaultDisplayGamma() instead.")
 	static float DefaultDisplayGamma;
 };

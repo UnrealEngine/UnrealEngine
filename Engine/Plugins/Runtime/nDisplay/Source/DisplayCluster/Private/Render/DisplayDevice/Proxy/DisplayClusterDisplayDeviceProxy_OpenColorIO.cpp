@@ -8,12 +8,13 @@
 #include "ScreenPass.h"
 #include "CommonRenderResources.h"
 #include "PostProcess/PostProcessMaterialInputs.h"
+#include "Engine/TextureRenderTarget.h"
 
 namespace UE::DisplayCluster
 {
 	static inline float GetDisplayGamma(const FDisplayClusterViewport_Context& InViewportContext)
 	{
-		const float DefaultDisplayGamma = FOpenColorIORendering::DefaultDisplayGamma;
+		const float DefaultDisplayGamma = UTextureRenderTarget::GetDefaultDisplayGamma();
 		const float EngineDisplayGamma = InViewportContext.RenderThreadData.EngineDisplayGamma;
 
 		// There is a special case where post processing and tonemapper are disabled. In this case tonemapper applies a static display Inverse of Gamma which defaults to 2.2.

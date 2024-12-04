@@ -15,6 +15,7 @@
 #include "ScreenPass.h"
 #include "CommonRenderResources.h"
 #include "PostProcess/PostProcessMaterialInputs.h"
+#include "Engine/TextureRenderTarget.h"
 
 //////////////////////////////////////////////////////////////////////////
 // FDisplayClusterViewport_OpenColorIO
@@ -51,7 +52,7 @@ bool FDisplayClusterViewport_OpenColorIO::IsConversionSettingsEqual(const FOpenC
 
 float FDisplayClusterViewport_OpenColorIO::GetDisplayGamma(const FDisplayClusterViewport_Context& InViewportContext) const
 {
-	const float DefaultDisplayGamma = FOpenColorIORendering::DefaultDisplayGamma;
+	const float DefaultDisplayGamma = UTextureRenderTarget::GetDefaultDisplayGamma();
 	const float EngineDisplayGamma = InViewportContext.RenderThreadData.EngineDisplayGamma;
 
 	// There is a special case where post processing and tonemapper are disabled. In this case tonemapper applies a static display Inverse of Gamma which defaults to 2.2.

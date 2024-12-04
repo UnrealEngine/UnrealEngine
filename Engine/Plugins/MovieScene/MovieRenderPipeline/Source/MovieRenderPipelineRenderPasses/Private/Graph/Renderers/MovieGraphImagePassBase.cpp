@@ -9,7 +9,7 @@
 #include "MoviePipelineSurfaceReader.h"
 #include "CanvasTypes.h"
 #include "MovieRenderOverlappedImage.h"
-#include "OpenColorIORendering.h"
+#include "Engine/TextureRenderTarget.h"
 #include "Engine/RendererSettings.h"
 #include "UnrealClient.h"
 #include "SceneViewExtensionContext.h"
@@ -93,7 +93,7 @@ DefaultRenderer::FRenderTargetInitParams FMovieGraphImagePassBase::GetRenderTarg
 	// OCIO: Since this is a manually created Render target we don't need Gamma to be applied.
 	// We use this render target to render to via a display extension that utilizes Display Gamma
 	// which has a default value of 2.2 (DefaultDisplayGamma), therefore we need to set Gamma on this render target to 2.2 to cancel out any unwanted effects.
-	InitParams.TargetGamma = FOpenColorIORendering::DefaultDisplayGamma;
+	InitParams.TargetGamma = UTextureRenderTarget::GetDefaultDisplayGamma();
 	InitParams.PixelFormat = PF_FloatRGBA;
 
 	return InitParams;

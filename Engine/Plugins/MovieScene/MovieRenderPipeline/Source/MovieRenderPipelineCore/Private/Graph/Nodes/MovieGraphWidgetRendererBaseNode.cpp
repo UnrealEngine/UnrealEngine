@@ -2,6 +2,7 @@
 
 #include "Graph/Nodes/MovieGraphWidgetRendererBaseNode.h"
 
+#include "Engine/TextureRenderTarget.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Graph/MovieGraphBlueprintLibrary.h"
@@ -9,7 +10,6 @@
 #include "Graph/MovieGraphDefaultRenderer.h"
 #include "Graph/MovieGraphPipeline.h"
 #include "MovieRenderPipelineCoreModule.h"
-#include "OpenColorIORendering.h"
 #include "Slate/WidgetRenderer.h"
 #include "Styling/AppStyle.h"
 #include "TextureResource.h"
@@ -134,7 +134,7 @@ void UMovieGraphWidgetRendererBaseNode::FMovieGraphWidgetPass::Render(const FMov
 	// Create the render target the widget will be rendered into
 	UE::MovieGraph::DefaultRenderer::FRenderTargetInitParams RenderTargetInitParams;
 	RenderTargetInitParams.Size = OutputResolution;
-	RenderTargetInitParams.TargetGamma = FOpenColorIORendering::DefaultDisplayGamma;
+	RenderTargetInitParams.TargetGamma = UTextureRenderTarget::GetDefaultDisplayGamma();
 	RenderTargetInitParams.PixelFormat = PF_B8G8R8A8;
 	UTextureRenderTarget2D* RenderTarget = Renderer->GetOrCreateViewRenderTarget(RenderTargetInitParams, RenderDataIdentifier);
 

@@ -84,7 +84,7 @@ class UTextureRenderTarget : public UTexture
 
 	// UTextureRenderTarget default display gamma if none is set
 	//	returns hard-coded 2.2
-	static float GetDefaultDisplayGamma();
+	ENGINE_API static float GetDefaultDisplayGamma();
 
 	// get the variant of ReadPixels call that should be used
 	//	either BGRA8,RGBA32F,or RGBA16F

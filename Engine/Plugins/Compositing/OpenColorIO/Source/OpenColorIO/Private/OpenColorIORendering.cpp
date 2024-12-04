@@ -3,6 +3,7 @@
 #include "OpenColorIORendering.h"
 
 #include "Engine/RendererSettings.h"
+#include "Engine/TextureRenderTarget.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Engine/World.h"
 #include "EngineModule.h"
@@ -151,9 +152,10 @@ void FOpenColorIORendering::AddPass_RenderThread(
 	EOpenColorIOTransformAlpha TransformAlpha) 
 {
 	const float EngineDisplayGamma = View.Family->RenderTarget->GetDisplayGamma();
+	const float DefaultDisplayGammaRT = UTextureRenderTarget::GetDefaultDisplayGamma();
 	// There is a special case where post processing and tonemapper are disabled. In this case tonemapper applies a static display Inverse of Gamma which defaults to 2.2.
 	// In the case when Both PostProcessing and ToneMapper are disabled we apply gamma manually. In every other case we apply inverse gamma before applying OCIO.
-	float DisplayGamma = (View.Family->EngineShowFlags.Tonemapper == 0) || (View.Family->EngineShowFlags.PostProcessing == 0) ? DefaultDisplayGamma : DefaultDisplayGamma / EngineDisplayGamma;
+	float DisplayGamma = (View.Family->EngineShowFlags.Tonemapper == 0) || (View.Family->EngineShowFlags.PostProcessing == 0) ? DefaultDisplayGammaRT : DefaultDisplayGammaRT / EngineDisplayGamma;
 
 	FOpenColorIORendering::AddPass_RenderThread(
 		GraphBuilder,

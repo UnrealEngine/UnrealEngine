@@ -17,6 +17,7 @@
 #include "EngineModule.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/RendererSettings.h"
+#include "Engine/TextureRenderTarget.h"
 #include "MovieRenderOverlappedImage.h"
 #include "ImageUtils.h"
 #include "SceneManagement.h"
@@ -149,7 +150,7 @@ TWeakObjectPtr<UTextureRenderTarget2D> UMoviePipelineImagePassBase::CreateViewRe
 	// OCIO: Since this is a manually created Render target we don't need Gamma to be applied.
 	// We use this render target to render to via a display extension that utilizes Display Gamma
 	// which has a default value of 2.2 (DefaultDisplayGamma), therefore we need to set Gamma on this render target to 2.2 to cancel out any unwanted effects.
-	NewTarget->TargetGamma = FOpenColorIORendering::DefaultDisplayGamma;
+	NewTarget->TargetGamma = UTextureRenderTarget::GetDefaultDisplayGamma();
 
 	// Initialize to the tile size (not final size) and use a 16 bit back buffer to avoid precision issues when accumulating later
 	NewTarget->InitCustomFormat(InSize.X, InSize.Y, EPixelFormat::PF_FloatRGBA, false);
