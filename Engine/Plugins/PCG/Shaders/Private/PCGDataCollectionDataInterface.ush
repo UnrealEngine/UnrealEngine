@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 // Buffer format (sizes in bytes):
-
+//
 // -- START HEADER --
 // PackedExecutionFlagAndNumData (4)
 // For each data:
@@ -12,13 +12,11 @@
 //     PackedIdAndStride (4)
 //     AttributeElementStartAddress (4)
 // -- END HEADER --
-//
-//   For all present attributes across all data:
+// For each data:
+//   For each present attribute:
 //     <Packed element data> (element count * stride)
 
 #include "/Engine/Private/Quaternion.ush"
-
-RWByteAddressBuffer {DataInterfaceName}_DataCollectionBuffer;
 
 // TODO: These defines could be code-gen'd to stay in sync with our PCGComputeConstants, see UComputeDataInterface::GetDefines()
 #define POINT_POSITION_ID 0
@@ -45,6 +43,11 @@ RWByteAddressBuffer {DataInterfaceName}_DataCollectionBuffer;
 #define MAX_NUM_ATTRS 128
 #define NUM_RESERVED_ATTRS 32
 
+RWByteAddressBuffer {DataInterfaceName}_DataCollectionBuffer;
+
+RWStructuredBuffer<uint> {DataInterfaceName}_ElementCountersBuffer;
+uint {DataInterfaceName}_ElementCountersPresent;
+
 // #################### HEADER READERS ##########################
 
 uint GetNumData_{DataInterfaceName}()
@@ -61,6 +64,19 @@ uint GetNumElements_{DataInterfaceName}(uint InDataIndex)
 		/*TypeId*/4 + /*Attribute Count*/4;
 
 	return {DataInterfaceName}_DataCollectionBuffer.Load(ReadAddress);
+}
+
+int AddToElementCounterInternal_{DataInterfaceName}(uint InDataIndex, uint InElementCount)
+{
+	if ({DataInterfaceName}_ElementCountersPresent == 0)
+	{
+		return -1;
+	}
+
+	uint ValueBefore;
+	InterlockedAdd({DataInterfaceName}_ElementCountersBuffer[InDataIndex], InElementCount, ValueBefore);
+
+	return (int)ValueBefore;
 }
 
 bool GetThreadData_{DataInterfaceName}(uint InThreadIndex, out uint OutDataIndex, out uint OutElementIndex)

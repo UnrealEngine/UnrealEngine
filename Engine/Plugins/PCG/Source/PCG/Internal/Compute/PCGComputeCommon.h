@@ -113,4 +113,7 @@ namespace PCGComputeHelpers
 	bool IsBufferSizeTooLarge(uint64 InBufferSizeBytes, bool bInLogError = true);
 
 	bool ComputeDataDescription(const UPCGData* InData, const UPCGDataBinding* InBinding, FPCGDataDesc& OutDescription);
+
+	int32 GetAttributeIdFromMetadataAttributeIndex(int32 InAttributeIndex);
+	int32 GetMetadataAttributeIndexFromAttributeId(int32 InAttributeId);
 }

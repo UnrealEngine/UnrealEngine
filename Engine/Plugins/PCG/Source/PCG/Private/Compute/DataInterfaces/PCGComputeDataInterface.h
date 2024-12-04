@@ -7,6 +7,8 @@
 
 #include "PCGComputeDataInterface.generated.h"
 
+class UPCGDataBinding;
+
 UCLASS(Abstract, ClassGroup = (Procedural))
 class UPCGComputeDataInterface : public UComputeDataInterface
 {
@@ -45,5 +47,5 @@ class UPCGComputeDataProvider : public UComputeDataProvider
 	GENERATED_BODY()
 
 public:
-	virtual bool PrepareForExecute_GameThread() { return true; }
+	virtual bool PrepareForExecute_GameThread(const UPCGDataBinding* InBinding) { return true; }
 };

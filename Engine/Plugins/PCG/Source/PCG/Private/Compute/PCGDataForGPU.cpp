@@ -656,17 +656,25 @@ uint32 GetTypeHash(const FPCGKernelAttributeKey& In)
 
 int32 FPCGKernelAttributeTable::GetAttributeId(const FPCGKernelAttributeKey& InAttribute) const
 {
-	return AttributeTable.IndexOfByKey(InAttribute) + PCGComputeConstants::NUM_RESERVED_ATTRS;
+	const int TableIndex = AttributeTable.IndexOfByKey(InAttribute);
+	if (ensureMsgf(TableIndex >= 0, TEXT("Missing attribute '%s', has this attribute been declared using GetKernelAttributeKeys()?"), *InAttribute.Name.ToString()))
+	{
+		return PCGComputeHelpers::GetAttributeIdFromMetadataAttributeIndex(TableIndex);
+	}
+	else
+	{
+		return INDEX_NONE;
+	}
 }
 
 int32 FPCGKernelAttributeTable::GetAttributeId(FName InName, EPCGKernelAttributeType InType) const
 {
-	return AttributeTable.IndexOfByKey(FPCGKernelAttributeKey(InName, InType)) + PCGComputeConstants::NUM_RESERVED_ATTRS;
+	return GetAttributeId(FPCGKernelAttributeKey(InName, InType));
 }
 
-void FPCGKernelAttributeTable::AddAttribute(FName InName, EPCGKernelAttributeType InType)
+int32 FPCGKernelAttributeTable::AddAttribute(FName InName, EPCGKernelAttributeType InType)
 {
-	AttributeTable.AddUnique(FPCGKernelAttributeKey(InName, InType));
+	return AttributeTable.AddUnique(FPCGKernelAttributeKey(InName, InType));
 }
 
 #if PCG_KERNEL_LOGGING_ENABLED
@@ -690,6 +698,11 @@ void FPCGKernelAttributeDesc::AddUniqueStringKeys(const TArray<int32>& InOtherSt
 	{
 		UniqueStringKeys.AddUnique(OtherStringKey);
 	}
+}
+
+void FPCGKernelAttributeDesc::SetStringKeys(const TArrayView<int32>& InStringKeys)
+{
+	UniqueStringKeys = InStringKeys;
 }
 
 bool FPCGKernelAttributeDesc::operator==(const FPCGKernelAttributeDesc& Other) const
@@ -742,6 +755,33 @@ bool FPCGDataDesc::ContainsAttribute(FName InAttributeName) const
 	{
 		return AttributeDesc.Name == InAttributeName;
 	});
+}
+
+void FPCGDataDesc::AddAttribute(FPCGKernelAttributeKey InAttribute, const UPCGDataBinding* InBinding, const TArray<int32>* InOptionalUniqueStringKeys)
+{
+	const int32 AttributeId = InBinding->GetAttributeId(InAttribute);
+	if (AttributeId == INDEX_NONE)
+	{
+		return;
+	}
+
+	bool bAttributeFound = false;
+
+	for (FPCGKernelAttributeDesc& AttributeDesc : AttributeDescs)
+	{
+		if (AttributeDesc.Name == InAttribute.Name)
+		{
+			ensureMsgf(!bAttributeFound, TEXT("Attribute '%s' encountered multiple times in a single data."), *AttributeDesc.Name.ToString());
+			bAttributeFound = true;
+
+			AttributeDesc.Type = InAttribute.Type;
+		}
+	}
+
+	if (!bAttributeFound)
+	{
+		AttributeDescs.Emplace(AttributeId, InAttribute.Type, InAttribute.Name, InOptionalUniqueStringKeys);
+	}
 }
 
 void FPCGDataDesc::InitializeAttributeDescs(const UPCGData* InData, const UPCGDataBinding* InBinding)
@@ -878,7 +918,7 @@ void FPCGDataDesc::InitializeAttributeDescs(const UPCGData* InData, const UPCGDa
 
 			if (AttributeId != INDEX_NONE)
 			{
-				AttributeDescs.Emplace(AttributeId, AttributeType, AttributeName, MoveTemp(UniqueStringKeys));
+				AttributeDescs.Emplace(AttributeId, AttributeType, AttributeName, &UniqueStringKeys);
 			}
 		}
 	}
@@ -1268,7 +1308,13 @@ EPCGUnpackDataCollectionResult FPCGDataCollectionDesc::UnpackDataCollection(FPCG
 
 		const uint32 TypeId =        DataAsUint[DataHeaderAddress + 0];
 		const uint32 NumAttributes = DataAsUint[DataHeaderAddress + 1];
-		const uint32 NumElements =   DataAsUint[DataHeaderAddress + 2];
+		
+		uint32 NumElements = DataAsUint[DataHeaderAddress + 2];
+		// Use tighter/more refined element count if we have one:
+		if (DataDescs[DataIndex].ElementCount >= 0)
+		{
+			NumElements = FMath::Min(NumElements, static_cast<uint32>(DataDescs[DataIndex].ElementCount));
+		}
 
 		const FPCGDataDesc& DataDesc = DataDescs[DataIndex];
 		const TArray<FPCGKernelAttributeDesc>& AttributeDescs = DataDesc.AttributeDescs;
@@ -1588,32 +1634,29 @@ bool FPCGDataCollectionDesc::ContainsAttributeOnAnyData(FName InAttributeName) c
 	});
 }
 
-void FPCGDataCollectionDesc::AddAttributeToAllData(FPCGKernelAttributeKey InAttribute, const UPCGDataBinding* InBinding, TArray<int32>* InOptionalUniqueStringKeys)
+void FPCGDataCollectionDesc::AddAttributeToAllData(FPCGKernelAttributeKey InAttribute, const UPCGDataBinding* InBinding, const TArray<int32>* InOptionalUniqueStringKeys)
 {
-	const int32 AttributeId = InBinding->GetAttributeId(InAttribute);
-	if (AttributeId == INDEX_NONE)
-	{
-		return;
-	}
-
 	for (FPCGDataDesc& DataDesc : DataDescs)
 	{
-		bool bAttributeFound = false;
+		DataDesc.AddAttribute(InAttribute, InBinding, InOptionalUniqueStringKeys);
+	}
+}
 
-		for (FPCGKernelAttributeDesc& AttributeDesc : DataDesc.AttributeDescs)
+void FPCGDataCollectionDesc::GetUniqueStringKeyValues(int32 InAttributeId, TArray<int32>& OutUniqueStringKeys) const
+{
+	for (const FPCGDataDesc& DataDesc : DataDescs)
+	{
+		for (const FPCGKernelAttributeDesc& AttributeDesc : DataDesc.AttributeDescs)
 		{
-			if (AttributeDesc.Name == InAttribute.Name)
+			if (AttributeDesc.Index == InAttributeId)
 			{
-				ensureMsgf(!bAttributeFound, TEXT("Attribute '%s' encountered multiple times in a single data."), *AttributeDesc.Name.ToString());
-				bAttributeFound = true;
+				for (int32 StringKey : AttributeDesc.GetUniqueStringKeys())
+				{
+					OutUniqueStringKeys.AddUnique(StringKey);
+				}
 
-				AttributeDesc.Type = InAttribute.Type;
+				break;
 			}
-		}
-
-		if (!bAttributeFound)
-		{
-			DataDesc.AttributeDescs.Emplace(AttributeId, InAttribute.Type, InAttribute.Name, InOptionalUniqueStringKeys ? *InOptionalUniqueStringKeys : TArray<int32>());
 		}
 	}
 }
@@ -1721,6 +1764,21 @@ bool FPCGProxyForGPUDataCollection::GetCPUData(FPCGContext* InContext, int32 InD
 
 	OutData = ReadbackData.IsValidIndex(InDataIndex) ? ReadbackData[InDataIndex].Get() : nullptr;
 	return true;
+}
+
+void FPCGProxyForGPUDataCollection::UpdateElementCountsFromReadback(const TArray<uint32>& InElementCounts)
+{
+	uint32 DataCounter = 0;
+
+	if (!ensure(Description.DataDescs.Num() == InElementCounts.Num()))
+	{
+		return;
+	}
+
+	for (FPCGDataDesc& DataDesc : Description.DataDescs)
+	{
+		DataDesc.ElementCount = InElementCounts[DataCounter++];
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -33,12 +33,16 @@ public:
 	TCHAR const* GetShaderVirtualPath() const override; // TODO probably easier to just inline rather than external source?
 	void GetShaderHash(FString& InOutKey) const override;
 	void GetHLSL(FString& OutHLSL, FString const& InDataInterfaceName) const override;
+	// This data interface only uses the CF readback functionality for the element counters.
+	bool GetRequiresReadback() const override { return bExposeElementCounters; }
 	UComputeDataProvider* CreateDataProvider(TObjectPtr<UObject> InBinding, uint64 InInputMask, uint64 InOutputMask) const override;
 	//~ End UComputeDataInterface Interface
 
 	void SetProducerSettings(const UPCGSettings* InProducerSettings) { ProducerSettings = InProducerSettings; }
 
 	void SetRequiresExport(bool bInRequiresExport) { bRequiresExport = bInRequiresExport; }
+
+	void SetExposeElementCounters(bool bInExposeElementCounters) { bExposeElementCounters = bInExposeElementCounters; }
 
 protected:
 	/** Settings of node that produces this data, normally the upstream node. */
@@ -48,6 +52,9 @@ protected:
 	/** Whether this data is passed to downstream tasks outside of this compute graph. */
 	UPROPERTY()
 	bool bRequiresExport = false;
+
+	UPROPERTY()
+	bool bExposeElementCounters = false;
 
 	static TCHAR const* TemplateFilePath;
 };
@@ -69,6 +76,9 @@ public:
 	DECLARE_EVENT(UPCGDataCollectionDataProvider, FOnDataExported);
 	FOnDataExported& OnDataExported_GameThread() { return OnDataExported; }
 
+	DECLARE_EVENT(UPCGDataCollectionDataProvider, FOnCountersReadBack);
+	FOnCountersReadBack& OnCountersReadBack_GameThread() { return OnCountersReadBack; }
+
 public:
 	/** Settings of node that produces this data, normally the upstream node. */
 	UPROPERTY()
@@ -82,6 +92,9 @@ public:
 	EPCGExportMode ExportMode = EPCGExportMode::NoExport;
 
 	UPROPERTY()
+	bool bExposeElementCounters = false;
+
+	UPROPERTY()
 	FName OutputPinLabel;
 
 	UPROPERTY()
@@ -89,27 +102,46 @@ public:
 
 private:
 	FOnDataExported OnDataExported;
+
+	FOnCountersReadBack OnCountersReadBack;
+
+	std::atomic<bool> bReadbackComplete = false;
+
+	TArray<uint32> ReadbackCounters;
 };
 
 class FPCGDataCollectionDataProviderProxy : public FComputeDataProviderRenderProxy
 {
 public:
-	FPCGDataCollectionDataProviderProxy(TWeakObjectPtr<UPCGDataCollectionDataProvider> InDataProvider, const FPCGDataCollectionDesc& InPinDesc, EPCGExportMode InExportMode, FName InOutputPinLabel, FName InOutputPinLabelAlias);
+	FPCGDataCollectionDataProviderProxy(
+		TWeakObjectPtr<UPCGDataCollectionDataProvider> InDataProvider,
+		const FPCGDataCollectionDesc& InPinDesc,
+		EPCGExportMode InExportMode,
+		bool bInExposeElementCounters,
+		FName InOutputPinLabel,
+		FName InOutputPinLabelAlias);
 
 	//~ Begin FComputeDataProviderRenderProxy Interface
 	bool IsValid(FValidationData const& InValidationData) const override;
 	void GatherDispatchData(FDispatchData const& InDispatchData) override;
 	void AllocateResources(FRDGBuilder& GraphBuilder, FAllocationData const& InAllocationData) override;
+	void GetReadbackData(TArray<FReadbackData>& OutReadbackData) const override;
 	//~ End FComputeDataProviderRenderProxy Interface
 
 #if WITH_EDITOR
 	void SetBufferName(const FString& InBufferName);
+	void SetCountersBufferName(const FString& InCountersBufferName);
 #endif
+
+public:
+	FReadbackCallback AsyncReadbackCallback_RenderThread;
 
 protected:
 	uint32 SizeBytes = 0;
 
 	EPCGExportMode ExportMode = EPCGExportMode::NoExport;
+
+	bool bExposeElementCounters = false;
 
 	using FParameters = FPCGDataCollectionDataInterfaceParameters;
 
@@ -117,6 +149,9 @@ protected:
 
 	FRDGBufferRef Buffer = nullptr;
 	FRDGBufferUAVRef BufferUAV = nullptr;
+
+	FRDGBufferRef Counters = nullptr;
+	FRDGBufferUAVRef CountersUAV = nullptr;
 
 	// Weak pointer useful for passing back buffer handles. Do not access this directly from the render thread.
 	TWeakObjectPtr<UPCGDataCollectionDataProvider> DataProviderWeakPtr;
@@ -126,5 +161,6 @@ protected:
 
 #if WITH_EDITOR
 	FString BufferName;
+	FString CountersBufferName;
 #endif
 };

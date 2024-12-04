@@ -50,8 +50,13 @@ public:
 	/** Returns a description of this data. Does not trigger a GPU->CPU readback. */
 	bool GetDescription(FPCGDataDesc& OutDescription) const;
 
+	/** Apply the given per-data element counts to the data description. */
+	void UpdateElementCountsFromReadback(const TArray<uint32>& InElementCounts);
+
+	TSharedPtr<const FPCGProxyForGPUDataCollection> GetGPUInfo() const;
+
 protected:
-	TSharedPtr<FPCGProxyForGPUDataCollection> GetGPUInfoValidated() const;
+	TSharedPtr<FPCGProxyForGPUDataCollection> GetGPUInfoMutable() const;
 
 protected:
 	UPROPERTY()

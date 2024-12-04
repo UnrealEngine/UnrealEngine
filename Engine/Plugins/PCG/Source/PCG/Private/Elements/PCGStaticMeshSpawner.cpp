@@ -126,10 +126,10 @@ bool UPCGStaticMeshSpawnerSettings::ComputeOutputPinDataDesc(const UPCGPin* Outp
 	// Add output attribute (selected mesh).
 	{
 		// Create unique value keys for the output string.
-		TArray<int32> UniqueStringKeys;
-
 		if (UPCGMeshSelectorWeighted* SelectorWeighted = Cast<UPCGMeshSelectorWeighted>(MeshSelectorParameters))
 		{
+			TArray<int32> UniqueStringKeys;
+
 			// Weighted selection - add explicit strings from settings.
 			for (const FPCGMeshSelectorWeightedEntry& Entry : SelectorWeighted->MeshEntries)
 			{
@@ -140,24 +140,28 @@ bool UPCGStaticMeshSpawnerSettings::ComputeOutputPinDataDesc(const UPCGPin* Outp
 					UniqueStringKeys.AddUnique(StringIndex);
 				}
 			}
+
+			OutputPinDesc.AddAttributeToAllData(FPCGKernelAttributeKey(OutAttributeName, EPCGKernelAttributeType::StringKey), Binding, &UniqueStringKeys);
 		}
 		else if (UPCGMeshSelectorByAttribute* SelectorByAttribute = Cast<UPCGMeshSelectorByAttribute>(MeshSelectorParameters))
 		{
 			// By-attribute selection - pass on strings from input attribute.
 			if (SelectorByAttribute->AttributeName != NAME_None)
 			{
-				for (const FPCGDataDesc& InputDataDesc : InputPinDesc.DataDescs)
+				for (FPCGDataDesc& DataDesc : OutputPinDesc.DataDescs)
 				{
-					for (const FPCGKernelAttributeDesc& InputAttrDesc : InputDataDesc.AttributeDescs)
+					const TArray<int32>* StringKeys = nullptr;
+
+					for (const FPCGKernelAttributeDesc& AttrDesc : DataDesc.AttributeDescs)
 					{
-						if (InputAttrDesc.Name == SelectorByAttribute->AttributeName)
+						if (AttrDesc.Name == SelectorByAttribute->AttributeName)
 						{
-							for (int32 InputStringKey : InputAttrDesc.GetUniqueStringKeys())
-							{
-								UniqueStringKeys.AddUnique(InputStringKey);
-							}
+							StringKeys = &AttrDesc.GetUniqueStringKeys();
+							break;
 						}
 					}
+
+					DataDesc.AddAttribute(FPCGKernelAttributeKey(OutAttributeName, EPCGKernelAttributeType::StringKey), Binding, StringKeys);
 				}
 			}
 		}
@@ -165,8 +169,6 @@ bool UPCGStaticMeshSpawnerSettings::ComputeOutputPinDataDesc(const UPCGPin* Outp
 		{
 			UE_LOG(LogPCG, Warning, TEXT("Mesh selector not supported by GPU Static Mesh Spawner: %s"), *MeshSelectorParameters->GetName());
 		}
-
-		OutputPinDesc.AddAttributeToAllData(FPCGKernelAttributeKey(OutAttributeName, EPCGKernelAttributeType::StringKey), Binding, &UniqueStringKeys);
 	}
 
 	OutDesc = OutputPinDesc;

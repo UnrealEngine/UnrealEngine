@@ -91,8 +91,6 @@ FComputeDataProviderRenderProxy* UPCGDebugDataProvider::GetRenderProxy()
 		{
 			UE_LOG(LogPCG, Warning, TEXT("\t%d:\t%f"), Index, DataAsFloat[Index]);
 		}
-
-		DataProvider->bOperationComplete = true;
 	};
 
 	return new FPCGDebugDataProviderProxy(DebugBufferSizeFloats, ProcessReadbackData_RenderThread);

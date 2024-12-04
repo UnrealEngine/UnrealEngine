@@ -19,7 +19,7 @@ class PCG_API UPCGDebugDataInterface : public UComputeDataInterface
 
 public:
 	//~ Begin UComputeDataInterface Interface
-	TCHAR const* GetClassName() const override { return TEXT("KernelDebug"); }
+	TCHAR const* GetClassName() const override { return TEXT("PCGKernelDebug"); }
 	void GetSupportedOutputs(TArray<FShaderFunctionDefinition>& OutFunctions) const override;
 	void GetShaderParameters(TCHAR const* UID, FShaderParametersMetadataBuilder& InOutBuilder, FShaderParametersMetadataAllocations& InOutAllocations) const override;
 	void GetShaderHash(FString& InOutKey) const override;
@@ -46,7 +46,6 @@ public:
 	//~ End UComputeDataProvider Interface
 
 	uint32 DebugBufferSizeFloats = 0;
-	std::atomic<bool> bOperationComplete = false;
 };
 
 class FPCGDebugDataProviderProxy : public FComputeDataProviderRenderProxy

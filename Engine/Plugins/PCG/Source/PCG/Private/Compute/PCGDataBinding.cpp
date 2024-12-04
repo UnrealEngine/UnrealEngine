@@ -35,6 +35,37 @@ void UPCGDataBinding::Initialize(
 #endif
 }
 
+bool UPCGDataBinding::GetOutputPinDataDesc_GameThread(FName InProducerPinLabel, const UPCGSettings* InProducerSettings, FPCGDataCollectionDesc& OutDescription) const
+{
+	check(InProducerSettings);
+	const UPCGNode* Node = CastChecked<UPCGNode>(InProducerSettings->GetOuter());
+
+	return GetOutputPinDataDesc_GameThread(Node->GetOutputPin(InProducerPinLabel), InProducerSettings, OutDescription);
+}
+
+bool UPCGDataBinding::GetOutputPinDataDesc_GameThread(const UPCGPin* InProducerPin, const UPCGSettings* InProducerSettings, FPCGDataCollectionDesc& OutDescription) const
+{
+	ensure(IsInGameThread());
+
+	if (const FPCGDataCollectionDesc* FoundDescription = OutputPinDataDescriptionCache.Find(InProducerPin))
+	{
+		OutDescription = *FoundDescription;
+		return true;
+	}
+
+	FPCGDataCollectionDesc Description;
+	if (InProducerSettings->ComputeOutputPinDataDesc(InProducerPin, this, Description))
+	{
+		OutputPinDataDescriptionCache.Add(InProducerPin, Description);
+		OutDescription = MoveTemp(Description);
+		return true;
+	}
+	else
+	{
+		return false;
+	}
+}
+
 bool UPCGDataBinding::ComputeCPUOutputPinDataDesc(const UPCGPin* OutputPin, FPCGDataCollectionDesc& OutDesc) const
 {
 	check(OutputPin);
@@ -93,34 +124,22 @@ void UPCGDataBinding::ReceiveDataFromGPU_GameThread(
 	}
 }
 
-bool UPCGDataBinding::GetOutputPinDataDesc_GameThread(FName InProducerPinLabel, const UPCGSettings* InProducerSettings, FPCGDataCollectionDesc& OutDescription) const
+void UPCGDataBinding::ReceiveElementCountsFromGPU_GameThread(FName InPinLabel, const TArray<uint32>& InCounters)
 {
-	check(InProducerSettings);
-	const UPCGNode* Node = CastChecked<UPCGNode>(InProducerSettings->GetOuter());
-
-	return GetOutputPinDataDesc_GameThread(Node->GetOutputPin(InProducerPinLabel), InProducerSettings, OutDescription);
+	PinToElementCounts.FindOrAdd(InPinLabel) = InCounters;
 }
 
-bool UPCGDataBinding::GetOutputPinDataDesc_GameThread(const UPCGPin* InProducerPin, const UPCGSettings* InProducerSettings, FPCGDataCollectionDesc& OutDescription) const
+void UPCGDataBinding::ApplyElementCounts_GameThread()
 {
-	ensure(IsInGameThread());
-
-	if (const FPCGDataCollectionDesc* FoundDescription = OutputPinDataDescriptionCache.Find(InProducerPin))
+	for (FPCGTaggedData& Output : OutputDataCollection.TaggedData)
 	{
-		OutDescription = *FoundDescription;
-		return true;
-	}
-
-	FPCGDataCollectionDesc Description;
-	if (InProducerSettings->ComputeOutputPinDataDesc(InProducerPin, this, Description))
-	{
-		OutputPinDataDescriptionCache.Add(InProducerPin, Description);
-		OutDescription = MoveTemp(Description);
-		return true;
-	}
-	else
-	{
-		return false;
+		if (const TArray<uint32>* FoundElementCounts = PinToElementCounts.Find(Output.Pin))
+		{
+			if (UPCGProxyForGPUData* Data = const_cast<UPCGProxyForGPUData*>(Cast<UPCGProxyForGPUData>(Output.Data)))
+			{
+				Data->UpdateElementCountsFromReadback(*FoundElementCounts);
+			}
+		}
 	}
 }
 
@@ -163,22 +182,45 @@ void UPCGDataBinding::AddInputDataAttributesToTable(const FPCGDataCollection& In
 {
 	for (const FPCGTaggedData& Data : InComputeGraphElementInputData.TaggedData)
 	{
-		const UPCGMetadata* Metadata = Data.Data ? Data.Data->ConstMetadata() : nullptr;
-		if (!Metadata)
+		if (const UPCGProxyForGPUData* Proxy = Cast<UPCGProxyForGPUData>(Data.Data))
 		{
-			continue;
+			FPCGDataDesc SourceDesc;
+			if (Proxy->GetDescription(SourceDesc))
+			{
+				for (FPCGKernelAttributeDesc& SourceAttrDesc : SourceDesc.AttributeDescs)
+				{
+					// Convert from absolute ID to index into metadata attributes.
+					const int32 SourceAttributeTableIndex = PCGComputeHelpers::GetMetadataAttributeIndexFromAttributeId(SourceAttrDesc.Index);
+
+					// Negative index means the attribute is a property rather than metadata.
+					if (SourceAttributeTableIndex < 0)
+					{
+						continue;
+					}
+
+					const int32 ExistingAttributeId = AttributeTable.AddAttribute(SourceAttrDesc.Name, SourceAttrDesc.Type);
+
+					if (ExistingAttributeId != SourceAttributeTableIndex)
+					{
+						AttributeIdRemap.Add(FSourceBufferAndAttributeIndex(Proxy->GetGPUInfo(), SourceAttributeTableIndex), ExistingAttributeId);
+					}
+				}
+			}
+
 		}
-
-		TArray<FName> AttributeNames;
-		TArray<EPCGMetadataTypes> AttributeTypes;
-		Metadata->GetAttributes(AttributeNames, AttributeTypes);
-
-		for (int Index = 0; Index < AttributeNames.Num(); ++Index)
+		else if (const UPCGMetadata* Metadata = Data.Data ? Data.Data->ConstMetadata() : nullptr)
 		{
-			const FName AttributeName = AttributeNames[Index];
-			const EPCGKernelAttributeType AttributeType = PCGDataForGPUHelpers::GetAttributeTypeFromMetadataType(AttributeTypes[Index]);
+			TArray<FName> AttributeNames;
+			TArray<EPCGMetadataTypes> AttributeTypes;
+			Metadata->GetAttributes(AttributeNames, AttributeTypes);
 
-			AttributeTable.AddAttribute(AttributeName, AttributeType);
+			for (int Index = 0; Index < AttributeNames.Num(); ++Index)
+			{
+				const FName AttributeName = AttributeNames[Index];
+				const EPCGKernelAttributeType AttributeType = PCGDataForGPUHelpers::GetAttributeTypeFromMetadataType(AttributeTypes[Index]);
+
+				AttributeTable.AddAttribute(AttributeName, AttributeType);
+			}
 		}
 	}
 }
@@ -196,6 +238,19 @@ void UPCGDataBinding::BuildStringTable()
 
 	for (const FPCGTaggedData& Data : InputDataCollection.TaggedData)
 	{
+		if (const UPCGProxyForGPUData* Proxy = Cast<UPCGProxyForGPUData>(Data.Data))
+		{
+			if (TSharedPtr<const FPCGProxyForGPUDataCollection> GPUInfo = Proxy->GetGPUInfo())
+			{
+				for (const FString& String : GPUInfo->GetStringTable())
+				{
+					StringTable.AddUnique(String);
+				}
+
+				continue;
+			}
+		}
+
 		const UPCGMetadata* Metadata = Data.Data ? Data.Data->ConstMetadata() : nullptr;
 		if (!Metadata)
 		{

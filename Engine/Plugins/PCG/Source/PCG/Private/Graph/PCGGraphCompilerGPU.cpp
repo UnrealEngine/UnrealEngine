@@ -62,18 +62,22 @@ void FPCGGraphCompilerGPU::LabelConnectedGPUNodeIslands(
 			}
 		}
 
-		if (const TArray<FPCGTaskId>* Successors = InTaskSuccessors.Find(InTaskId))
+		const UPCGSettings* Settings = InCompiledTasks[InTaskId].Node ? InCompiledTasks[InTaskId].Node->GetSettings() : nullptr;
+		if (!Settings || !Settings->SplitGraphAtOutput())
 		{
-			for (FPCGTaskId Successor : *Successors)
+			if (const TArray<FPCGTaskId>* Successors = InTaskSuccessors.Find(InTaskId))
 			{
-				if (Successor == InTraversedFromTaskId)
+				for (FPCGTaskId Successor : *Successors)
 				{
-					continue;
-				}
+					if (Successor == InTraversedFromTaskId)
+					{
+						continue;
+					}
 
-				if (OutIslandIDs[Successor] == 0 && InGPUCompatibleTaskIds.Contains(Successor))
-				{
-					RecursiveCall(Successor, InIslandID, InTaskId, RecursiveCall);
+					if (OutIslandIDs[Successor] == 0 && InGPUCompatibleTaskIds.Contains(Successor))
+					{
+						RecursiveCall(Successor, InIslandID, InTaskId, RecursiveCall);
+					}
 				}
 			}
 		}
@@ -523,7 +527,7 @@ void FPCGGraphCompilerGPU::BuildComputeGraphTask(
 	uint32 InGridSize,
 	uint32 InComputeGraphIndex,
 	const TSet<FPCGTaskId>& InCollapsedTasks,
-	const TSet<FPCGTaskId>& InAllGPUCompatibleTasks,
+	const TArray<FPCGTaskId>& InComputeElementTasks,
 	const FTaskToSuccessors& InTaskSuccessors,
 	TArray<FPCGGraphTask>& InOutCompiledTasks,
 	const FOriginalToVirtualPin& InOriginalToVirtualPin,
@@ -556,9 +560,9 @@ void FPCGGraphCompilerGPU::BuildComputeGraphTask(
 
 		FPinToDataInterface OutputPinDataInterfaces;
 
-		CreateDataInterfaces(InOutContext, InOutCompiledTasks, InCollapsedTasks, InAllGPUCompatibleTasks, InTaskSuccessors, InOriginalToVirtualPin, ComputeGraph, OutputPinDataInterfaces);
+		CreateDataInterfaces(InOutContext, InOutCompiledTasks, InCollapsedTasks, InComputeElementTasks, InTaskSuccessors, InOriginalToVirtualPin, ComputeGraph, OutputPinDataInterfaces);
 
-		CompileComputeGraph(InOutContext, InOutCompiledTasks, InCollapsedTasks, InAllGPUCompatibleTasks, InTaskSuccessors, InOriginalToVirtualPin, OutputPinDataInterfaces, ComputeGraph);
+		CompileComputeGraph(InOutContext, InOutCompiledTasks, InCollapsedTasks, InComputeElementTasks, InTaskSuccessors, InOriginalToVirtualPin, OutputPinDataInterfaces, ComputeGraph);
 
 		// Remove empty strings (at execution time empty string is placed in table slot 0).
 		// NOTE: This can scramble order but order is not important at this stage (key values created at execution time in data binding).
@@ -593,7 +597,7 @@ void FPCGGraphCompilerGPU::CreateDataInterfaces(
 	FPCGGPUCompilationContext& InOutContext,
 	const TArray<FPCGGraphTask>& InCompiledTasks,
 	const TSet<FPCGTaskId>& InCollapsedTasks,
-	const TSet<FPCGTaskId>& InAllGPUCompatibleTasks,
+	const TArray<FPCGTaskId>& InComputeElementTasks,
 	const FTaskToSuccessors& InTaskSuccessors,
 	const FOriginalToVirtualPin& InOriginalToVirtualPin,
 	UPCGComputeGraph* InOutComputeGraph,
@@ -603,20 +607,20 @@ void FPCGGraphCompilerGPU::CreateDataInterfaces(
 
 	// Create data interfaces which allow kernels to read or write data. Each data interface is associated with a node output pin.
 	// For CPU->GPU edges, an upload data interface is created. For GPU->CPU edges, a readback data interface is created.
-	auto CreateDataInterface = [&InOutContext, &InCollapsedTasks, &InCompiledTasks, InOutComputeGraph](FPCGTaskId InTaskId, bool bRequiresExport, const FPCGPinProperties& InOutputPinProperties) -> UPCGComputeDataInterface*
+	auto CreateDataInterface = [&InOutContext, &InCollapsedTasks, &InCompiledTasks, InOutComputeGraph](FPCGTaskId InProducerTaskId, bool bRequiresExport, const FPCGPinProperties& InOutputPinProperties) -> UPCGComputeDataInterface*
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(CreateDataInterface);
 
-		const bool bUpstreamIsGPUTask = InCollapsedTasks.Contains(InTaskId);
+		const bool bUpstreamIsGPUTask = InCollapsedTasks.Contains(InProducerTaskId);
 
 		EPCGDataType PinType = InOutputPinProperties.AllowedTypes;
 
 		// Dynamically typed pins could have a different type
-		const UPCGSettings* Settings = InCompiledTasks[InTaskId].Node ? InCompiledTasks[InTaskId].Node->GetSettings() : nullptr;
-		const UPCGPin* Pin = InCompiledTasks[InTaskId].Node ? InCompiledTasks[InTaskId].Node->GetOutputPin(InOutputPinProperties.Label) : nullptr;
-		if (Settings && Pin)
+		const UPCGSettings* ProducerSettings = InCompiledTasks[InProducerTaskId].Node ? InCompiledTasks[InProducerTaskId].Node->GetSettings() : nullptr;
+		const UPCGPin* ProducerPin = InCompiledTasks[InProducerTaskId].Node ? InCompiledTasks[InProducerTaskId].Node->GetOutputPin(InOutputPinProperties.Label) : nullptr;
+		if (ProducerSettings && ProducerPin)
 		{
-			PinType = Settings->GetCurrentPinTypes(Pin);
+			PinType = ProducerSettings->GetCurrentPinTypes(ProducerPin);
 		}
 
 		UPCGComputeDataInterface* DataInterface = nullptr;
@@ -640,8 +644,9 @@ void FPCGGraphCompilerGPU::CreateDataInterfaces(
 			}
 
 			check(DataInterfacePCGData);
-			DataInterfacePCGData->SetProducerSettings(InCompiledTasks[InTaskId].Node ? InCompiledTasks[InTaskId].Node->GetSettings() : nullptr);
+			DataInterfacePCGData->SetProducerSettings(ProducerSettings);
 			DataInterfacePCGData->SetRequiresExport(bRequiresExport);
+			DataInterfacePCGData->SetExposeElementCounters(ProducerSettings && ProducerPin && ProducerSettings->DoesOutputPinRequireElementCounters(ProducerPin));
 
 			DataInterface = DataInterfacePCGData;
 			break;
@@ -662,7 +667,7 @@ void FPCGGraphCompilerGPU::CreateDataInterfaces(
 		{
 			UE_LOG(LogPCG, Error, TEXT("Unsupported connected upstream pin '%s' on node '%s' with type %s. Consider adding a conversion to a supported type such as Point."),
 				*InOutputPinProperties.Label.ToString(),
-				InCompiledTasks[InTaskId].Node ? *InCompiledTasks[InTaskId].Node->GetNodeTitle(EPCGNodeTitleType::ListView).ToString() : TEXT("MISSING"),
+				InCompiledTasks[InProducerTaskId].Node ? *InCompiledTasks[InProducerTaskId].Node->GetNodeTitle(EPCGNodeTitleType::ListView).ToString() : TEXT("MISSING"),
 				StaticEnum<EPCGDataType>() ? *StaticEnum<EPCGDataType>()->GetNameStringByValue(static_cast<int64>(PinType)) : TEXT("MISSING")
 			);
 			break;
@@ -760,7 +765,7 @@ void FPCGGraphCompilerGPU::CreateDataInterfaces(
 		for (const FPCGGraphTaskInput& Input : InCompiledTasks[TaskId].Inputs)
 		{
 			// Never wire directly to the GPU-compatible tasks, these are collapsed into compute graphs (and will be culled in a next step).
-			if (InAllGPUCompatibleTasks.Contains(Input.TaskId))
+			if (InCollapsedTasks.Contains(Input.TaskId) || InComputeElementTasks.Contains(Input.TaskId))
 			{
 				continue;
 			}
@@ -816,7 +821,7 @@ void FPCGGraphCompilerGPU::CompileComputeGraph(
 	FPCGGPUCompilationContext& InOutContext,
 	const TArray<FPCGGraphTask>& InCompiledTasks,
 	const TSet<FPCGTaskId>& InCollapsedTasks,
-	const TSet<FPCGTaskId>& InAllGPUCompatibleTasks,
+	const TArray<FPCGTaskId>& InComputeElementTasks,
 	const FTaskToSuccessors& InTaskSuccessors,
 	const FOriginalToVirtualPin& InOriginalToVirtualPin,
 	const FPinToDataInterface& InOutputPinToDataInterface,
@@ -907,7 +912,7 @@ void FPCGGraphCompilerGPU::CompileComputeGraph(
 			// Currently the new compute graph tasks are wired into the graph in parallel to each GPU node task. The GPU node tasks
 			// will be culled at the end, leaving only the compute graphs. Only create DIs for tasks within this compute graph (in InCollapsedTasks),
 			// or for tasks that will not be culled (not in InAllGPUCompatibleTasks).
-			const bool bValidInput = InCollapsedTasks.Contains(Input.TaskId) || !InAllGPUCompatibleTasks.Contains(Input.TaskId);
+			const bool bValidInput = InCollapsedTasks.Contains(Input.TaskId) || !InComputeElementTasks.Contains(Input.TaskId);
 			if (!bValidInput)
 			{
 				continue;
@@ -1292,6 +1297,8 @@ void FPCGGraphCompilerGPU::CreateGPUNodes(FPCGGraphCompiler& InOutCompiler, UPCG
 			OutputCPUPinToVirtualPin[ComputeGraphIndex]);
 	}
 
+	TArray<FPCGTaskId> ComputeElementTasks;
+
 	// Build each compute graph.
 	for (uint32 ComputeGraphIndex = 0; ComputeGraphIndex < NumComputeGraphs; ++ComputeGraphIndex)
 	{
@@ -1305,6 +1312,7 @@ void FPCGGraphCompilerGPU::CreateGPUNodes(FPCGGraphCompiler& InOutCompiler, UPCG
 
 		// Add a new compute graph task. The original GPU tasks will then be culled later below.
 		const FPCGTaskId ComputeGraphTaskId = InOutCompiledTasks.Num();
+		ComputeElementTasks.Add(ComputeGraphTaskId);
 		FPCGGraphTask& ComputeGraphTask = InOutCompiledTasks.Emplace_GetRef();
 		ComputeGraphTask.NodeId = ComputeGraphTaskId;
 
@@ -1332,7 +1340,7 @@ void FPCGGraphCompilerGPU::CreateGPUNodes(FPCGGraphCompiler& InOutCompiler, UPCG
 			InGridSize,
 			ComputeGraphIndex,
 			NodeSubsetToConvertToCFGraph,
-			GPUCompatibleTaskIds,
+			ComputeElementTasks,
 			TaskSuccessors,
 			InOutCompiledTasks,
 			OriginalToVirtualPin[ComputeGraphIndex],

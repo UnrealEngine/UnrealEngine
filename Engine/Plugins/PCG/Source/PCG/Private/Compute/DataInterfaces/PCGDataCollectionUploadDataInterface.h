@@ -34,7 +34,7 @@ public:
 	//~ End UComputeDataProvider Interface
 
 	//~ Begin UPCGComputeDataProvider Interface
-	virtual bool PrepareForExecute_GameThread() override;
+	virtual bool PrepareForExecute_GameThread(const UPCGDataBinding* InBinding) override;
 	//~ End UPCGComputeDataProvider Interface
 
 	TArray<FName> DownstreamInputPinLabels;
@@ -52,7 +52,8 @@ public:
 		const TArray<FName>& InDownstreamInputPinLabels,
 		FName InOutputPinLabel,
 		FName InOutputPinLabelAlias,
-		EPCGExportMode InExportMode);
+		EPCGExportMode InExportMode,
+		bool bInExposeElementCounters);
 
 	//~ Begin FComputeDataProviderRenderProxy Interface
 	void AllocateResources(FRDGBuilder& GraphBuilder, FAllocationData const& InAllocationData) override;

@@ -81,7 +81,8 @@ struct FPCGKernelAttributeTable
 
 	int32 GetAttributeId(FName InName, EPCGKernelAttributeType InType) const;
 
-	void AddAttribute(FName InName, EPCGKernelAttributeType InType);
+	/** Adds an attribute of given name and type. Returns added attribute ID. */
+	int32 AddAttribute(FName InName, EPCGKernelAttributeType InType);
 
 #if PCG_KERNEL_LOGGING_ENABLED
 	void DebugLog();
@@ -107,22 +108,28 @@ public:
 	{
 	}
 
-	explicit FPCGKernelAttributeDesc(int32 InIndex, EPCGKernelAttributeType InType, FName InName, TArray<int32>&& InUniqueStringKeys)
+	explicit FPCGKernelAttributeDesc(int32 InIndex, EPCGKernelAttributeType InType, FName InName, const TArray<int32>* InUniqueStringKeys)
 		: Index(InIndex)
 		, Type(InType)
 		, Name(InName)
-		, UniqueStringKeys(MoveTemp(InUniqueStringKeys))
 	{
+		if (InUniqueStringKeys)
+		{
+			UniqueStringKeys = *InUniqueStringKeys;
+		}
 	}
 
 	const TArray<int32>& GetUniqueStringKeys() const { return UniqueStringKeys; }
 
 	void AddUniqueStringKeys(const TArray<int32>& InOtherStringKeys);
 
+	void SetStringKeys(const TArrayView<int32>& InStringKeys);
+
 	bool operator==(const FPCGKernelAttributeDesc& Other) const;
 
 public:
 	// Attribute Id
+	// TODO: Rename to Id to disambiguate absolute attribute Id from index into metadata attribute table.
 	int32 Index = INDEX_NONE;
 
 	EPCGKernelAttributeType Type = EPCGKernelAttributeType::Float;
@@ -147,6 +154,8 @@ public:
 	bool HasMetadataAttributes() const;
 
 	bool ContainsAttribute(FName InAttributeName) const;
+
+	void AddAttribute(FPCGKernelAttributeKey InAttribute, const UPCGDataBinding* InBinding, const TArray<int32>* InOptionalUniqueStringKeys = nullptr);
 
 public:
 	EPCGDataType Type = EPCGDataType::Point;
@@ -196,7 +205,9 @@ struct FPCGDataCollectionDesc
 	bool ContainsAttributeOnAnyData(FName InAttributeName) const;
 
 	/** Makes attribute present on all data. If data has existing attribute with same name then the given type will be applied. */
-	void AddAttributeToAllData(FPCGKernelAttributeKey InAttribute, const UPCGDataBinding* InBinding, TArray<int32>* InOptionalUniqueStringKeys = nullptr);
+	void AddAttributeToAllData(FPCGKernelAttributeKey InAttribute, const UPCGDataBinding* InBinding, const TArray<int32>* InOptionalUniqueStringKeys = nullptr);
+
+	void GetUniqueStringKeyValues(int32 InAttributeId, TArray<int32>& OutUniqueStringKeys) const;
 
 	/** Description of each data in this data collection. */
 	TArray<FPCGDataDesc> DataDescs;
@@ -213,7 +224,13 @@ public:
 
 	const TRefCountPtr<FRDGPooledBuffer>& GetBuffer() const { return Buffer; }
 
+	uint32 GetBufferSizeBytes() const { return BufferSizeBytes; }
+
 	const FPCGDataCollectionDesc& GetDescription() const { return Description; }
+
+	void UpdateElementCountsFromReadback(const TArray<uint32>& InElementCounts);
+
+	const TArray<FString>& GetStringTable() const { return StringTable; }
 
 protected:
 	/** Persistent GPU buffer that can be read back. Buffer will be freed when this ref count is 0. */

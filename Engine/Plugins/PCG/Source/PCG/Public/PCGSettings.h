@@ -543,6 +543,11 @@ public:
 	*/
 	virtual bool ComputeOutputPinDataDesc(const UPCGPin* OutputPin, const UPCGDataBinding* InBinding, FPCGDataCollectionDesc& OutDesc) const;
 
+	/** [EXPERIMENTAL] Whether the output pin should have a buffer of counters attached, useful for compaction and other counting requirements.
+	* Note: This API function is subject to change without deprecation.
+	*/
+	virtual bool DoesOutputPinRequireElementCounters(const UPCGPin* OutputPin) const { return false; }
+
 #if WITH_EDITOR
 	/** [EXPERIMENTAL] Create additional input data interfaces to marshal any required input data.
 	* Note: This API function is subject to change without deprecation.
@@ -554,6 +559,11 @@ public:
 	*/
 	virtual void CreateAdditionalOutputDataInterfaces(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<TObjectPtr<UComputeDataInterface>>& OutDataInterfaces) const {}
 	virtual void CreateAdditionalOutputDataInterfaces(TArray<TObjectPtr<UComputeDataInterface>>& OutDataInterfaces) const {}
+
+	/** [EXPERIMENTAL] Whether compute graphs should be split at the output of this node. Useful for reading back runtime statistics or diagnostic info before continuing.
+	* Note: This API function is subject to change without deprecation.
+	*/
+	virtual bool SplitGraphAtOutput() const { return false; }
 
 	/** [EXPERIMENTAL] Whether to display GPU execution option in node settings UI. 
 	* Note: This API function is subject to change without deprecation.

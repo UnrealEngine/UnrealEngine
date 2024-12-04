@@ -16,6 +16,7 @@
 #include "InstanceDataSceneProxy.h"
 #include "PrimitiveSceneInfo.h"
 #include "PrimitiveSceneProxy.h"
+#include "RenderCaptureInterface.h"
 #include "RendererUtils.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
@@ -36,6 +37,19 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGInstanceDataInterface)
 
 #define PCG_INSTANCE_DATA_LOGGING 0
+
+namespace PCGInstanceDataInterface
+{
+#if !UE_BUILD_SHIPPING
+	static int32 TriggerGPUCaptureDispatchIndex = 0;
+	static FAutoConsoleVariableRef CVarTriggerGPUCaptureDispatchIndex(
+		TEXT("pcg.GPU.Instancing.TriggerSceneWriterGPUCaptureDispatchIndex"),
+		TriggerGPUCaptureDispatchIndex,
+		TEXT("Index of the next dispatch to capture. I.e. if set to 2, will ignore one dispatch and then trigger a capture on the next one."),
+		ECVF_RenderThreadSafe
+	);
+#endif // !UE_BUILD_SHIPPING
+}
 
 void UPCGInstanceDataInterface::GetSupportedOutputs(TArray<FShaderFunctionDefinition>& OutFunctions) const
 {
@@ -250,13 +264,24 @@ void FPCGInstanceDataProviderProxy::PostGraphDispatch(FRDGBuilder& GraphBuilder)
 
 		const int32 NumInstancesAllocatedInGPUScene = PrimitiveSceneProxy->GetInstanceDataHeader().NumInstances;
 
+#if UE_BUILD_SHIPPING
+		const bool bTriggerCapture = false;
+#else
+		const bool bTriggerCapture = (PCGInstanceDataInterface::TriggerGPUCaptureDispatchIndex == 1);
+		PCGInstanceDataInterface::TriggerGPUCaptureDispatchIndex = FMath::Max(PCGInstanceDataInterface::TriggerGPUCaptureDispatchIndex - 1, 0);
+#endif // UE_BUILD_SHIPPING
+
 		// Post graph dispatch, the instance data will have been populated. Enqueue a scene update to write the instance data into the scene.
 		// Will get executed on same frame and in same builder.
 		SceneComputeUpdatesBB->SceneComputeUpdates->EnqueueUpdate(SceneInfo,
-			FGPUSceneWriteDelegate::CreateLambda([PrimitiveIndex, NumInstancesAllocatedInGPUScene, CumulativeInstanceCount, InstanceDataSRV=InstanceDataSRV, InstanceCustomFloatDataSRV=InstanceCustomFloatDataSRV, WriteCountersSRV=WriteCountersSRV](FRDGBuilder& GraphBuilder, const FGPUSceneWriteDelegateParams& Params)
+			FGPUSceneWriteDelegate::CreateLambda([PrimitiveIndex, NumInstancesAllocatedInGPUScene, CumulativeInstanceCount, InstanceDataSRV=InstanceDataSRV, InstanceCustomFloatDataSRV=InstanceCustomFloatDataSRV, WriteCountersSRV=WriteCountersSRV, bTriggerCapture](FRDGBuilder& GraphBuilder, const FGPUSceneWriteDelegateParams& Params)
 			{
 				RDG_EVENT_SCOPE(GraphBuilder, "SceneComputeUpdateInterface->EnqueueUpdate");
 				check(Params.PersistentPrimitiveId != (uint32)INDEX_NONE);
+
+#if !UE_BUILD_SHIPPING
+				RenderCaptureInterface::FScopedCapture RenderCapture(bTriggerCapture, GraphBuilder, TEXT("SceneComputeUpdateInterface->EnqueueUpdate"));
+#endif // !UE_BUILD_SHIPPING
 
 				// Write instances
 				FPCGSceneWriterCS::FParameters* Parameters = GraphBuilder.AllocParameters<FPCGSceneWriterCS::FParameters>();

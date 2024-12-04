@@ -6,8 +6,9 @@
 #include "PCGContext.h"
 #include "PCGParamData.h"
 #include "PCGSubsystem.h"
-#include "Compute/Data/PCGProxyForGPUData.h"
+#include "Compute/PCGDataBinding.h"
 #include "Compute/PCGPinPropertiesGPU.h"
+#include "Compute/Data/PCGProxyForGPUData.h"
 #include "Data/PCGPointData.h"
 
 #include "DynamicRHI.h"
@@ -160,7 +161,7 @@ namespace PCGComputeHelpers
 							ClampedDataIndex = 0;
 						}
 
-						const FPCGDataDesc& InputDataDesc = InputDesc.DataDescs.IsValidIndex(ClampedDataIndex) ? InputDesc.DataDescs[DataIndex] : FPCGDataDesc(EPCGDataType::Any, 0);
+						const FPCGDataDesc& InputDataDesc = InputDesc.DataDescs.IsValidIndex(ClampedDataIndex) ? InputDesc.DataDescs[ClampedDataIndex] : FPCGDataDesc(EPCGDataType::Any, 0);
 
 						if (Props.ElementCountMode == EPCGElementCountMode::FromInputData)
 						{
@@ -332,12 +333,45 @@ namespace PCGComputeHelpers
 	{
 		if (const UPCGProxyForGPUData* Proxy = Cast<UPCGProxyForGPUData>(InData))
 		{
-			return Proxy->GetDescription(OutDescription);
+			if (!Proxy->GetDescription(OutDescription))
+			{
+				return false;
+			}
+
+			if (TSharedPtr<const FPCGProxyForGPUDataCollection> DataGPU = Proxy->GetGPUInfo())
+			{
+				for (FPCGKernelAttributeDesc& AttrDesc : OutDescription.AttributeDescs)
+				{
+					const int32 Index = PCGComputeHelpers::GetMetadataAttributeIndexFromAttributeId(AttrDesc.Index);
+					if (Index == INDEX_NONE)
+					{
+						continue;
+					}
+
+					if (const int32* AttributeIndex = InBinding->GetAttributeIdRemap().Find(UPCGDataBinding::FSourceBufferAndAttributeIndex(DataGPU, Index)))
+					{
+						const int32 NewId = PCGComputeHelpers::GetAttributeIdFromMetadataAttributeIndex(*AttributeIndex);
+						//UE_LOG(LogPCG, Warning, TEXT("Remapped attribute '%s' ID: %d -> %d"), *AttrDesc.Name.ToString(), AttrDesc.Index, NewId);
+						AttrDesc.Index = NewId;
+					}
+				}
+			}
 		}
 		else
 		{
 			OutDescription = FPCGDataDesc(InData, InBinding);
-			return true;
 		}
+
+		return true;
+	}
+
+	int32 GetAttributeIdFromMetadataAttributeIndex(int32 InAttributeIndex)
+	{
+		return InAttributeIndex >= 0 ? (InAttributeIndex + PCGComputeConstants::NUM_RESERVED_ATTRS) : INDEX_NONE;
+	}
+
+	int32 GetMetadataAttributeIndexFromAttributeId(int32 InAttributeId)
+	{
+		return InAttributeId >= PCGComputeConstants::NUM_RESERVED_ATTRS ? (InAttributeId - PCGComputeConstants::NUM_RESERVED_ATTRS) : INDEX_NONE;
 	}
 }

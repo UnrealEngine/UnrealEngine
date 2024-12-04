@@ -20,7 +20,7 @@ void UPCGProxyForGPUData::AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const
 
 EPCGDataType UPCGProxyForGPUData::GetUnderlyingDataType() const
 {
-	if (TSharedPtr<FPCGProxyForGPUDataCollection> DataCollectionGPU = GetGPUInfoValidated())
+	if (TSharedPtr<const FPCGProxyForGPUDataCollection> DataCollectionGPU = GetGPUInfo())
 	{
 		return DataCollectionGPU->GetDescription().DataDescs[DataIndexInCollection].Type;
 	}
@@ -35,7 +35,7 @@ TSharedPtr<const FPCGProxyForGPUDataCollection> UPCGProxyForGPUData::GetInputDat
 
 int UPCGProxyForGPUData::GetElementCount() const
 {
-	if (TSharedPtr<FPCGProxyForGPUDataCollection> DataCollectionGPU = GetGPUInfoValidated())
+	if (TSharedPtr<const FPCGProxyForGPUDataCollection> DataCollectionGPU = GetGPUInfo())
 	{
 		return DataCollectionGPU->GetDescription().DataDescs[DataIndexInCollection].ElementCount;
 	}
@@ -45,7 +45,7 @@ int UPCGProxyForGPUData::GetElementCount() const
 
 bool UPCGProxyForGPUData::GetDescription(FPCGDataDesc& OutDescription) const
 {
-	if (TSharedPtr<FPCGProxyForGPUDataCollection> DataCollectionGPU = GetGPUInfoValidated())
+	if (TSharedPtr<const FPCGProxyForGPUDataCollection> DataCollectionGPU = GetGPUInfo())
 	{
 		OutDescription = DataCollectionGPU->GetDescription().DataDescs[DataIndexInCollection];
 		return true;
@@ -54,9 +54,17 @@ bool UPCGProxyForGPUData::GetDescription(FPCGDataDesc& OutDescription) const
 	return false;
 }
 
+void UPCGProxyForGPUData::UpdateElementCountsFromReadback(const TArray<uint32>& InElementCounts)
+{
+	if (TSharedPtr<FPCGProxyForGPUDataCollection> GPUInfo = GetGPUInfoMutable())
+	{
+		GPUInfo->UpdateElementCountsFromReadback(InElementCounts);
+	}
+}
+
 UPCGProxyForGPUData::FReadbackResult UPCGProxyForGPUData::GetCPUData(FPCGContext* InContext) const
 {
-	TSharedPtr<FPCGProxyForGPUDataCollection> DataOnGPU = GetGPUInfoValidated();
+	TSharedPtr<FPCGProxyForGPUDataCollection> DataOnGPU = GetGPUInfoMutable();
 	if (!DataOnGPU)
 	{
 		UE_LOG(LogPCG, Error, TEXT("Data collection lost!"));
@@ -73,7 +81,12 @@ UPCGProxyForGPUData::FReadbackResult UPCGProxyForGPUData::GetCPUData(FPCGContext
 	return FReadbackResult{ .bComplete = true, .Data = ResultData };
 }
 
-TSharedPtr<FPCGProxyForGPUDataCollection> UPCGProxyForGPUData::GetGPUInfoValidated() const
+TSharedPtr<const FPCGProxyForGPUDataCollection> UPCGProxyForGPUData::GetGPUInfo() const
+{
+	return GetGPUInfoMutable();
+}
+
+TSharedPtr<FPCGProxyForGPUDataCollection> UPCGProxyForGPUData::GetGPUInfoMutable() const
 {
 	if (!DataCollectionOnGPU)
 	{

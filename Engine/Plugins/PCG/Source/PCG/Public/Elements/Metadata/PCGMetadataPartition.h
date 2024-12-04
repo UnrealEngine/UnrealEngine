@@ -18,9 +18,17 @@ public:
 	//~End UObject interface
 
 	//~Begin UPCGSettings interface
+	virtual bool IsKernelValid(FPCGContext* InContext = nullptr, bool bQuiet = true) const;
+	virtual FString GetCookedKernelSource(const FPCGKernelAttributeTable& InAttributeStaticTable) const override;
+	virtual void GetKernelAttributeKeys(TArray<FPCGKernelAttributeKey>& OutKeys) const override;
+	virtual int ComputeKernelThreadCount(const UPCGDataBinding* Binding) const override;
+	virtual bool ComputeOutputPinDataDesc(const UPCGPin* OutputPin, const UPCGDataBinding* Binding, FPCGDataCollectionDesc& OutDesc) const override;
+	virtual bool DoesOutputPinRequireElementCounters(const UPCGPin* OutputPin) const override { return true; }
 #if WITH_EDITOR
+	virtual bool SplitGraphAtOutput() const { return true; }
+	virtual void CreateAdditionalInputDataInterfaces(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<TObjectPtr<UComputeDataInterface>>& OutDataInterfaces) const override;
+	virtual bool DisplayExecuteOnGPUSetting() const override { return true; }
 	virtual void ApplyDeprecation(UPCGNode* InOutNode) override;
-
 	virtual FName GetDefaultNodeName() const override { return FName(TEXT("AttributePartition")); }
 	virtual FText GetDefaultNodeTitle() const override { return NSLOCTEXT("PCGMetadataPartitionSettings", "NodeTitle", "Attribute Partition"); }
 	virtual EPCGSettingsType GetType() const override { return EPCGSettingsType::Metadata; }
@@ -49,7 +57,7 @@ public:
 	bool bTokenizeOnWhiteSpace = false;
 
 	/** Assign an index partition as an extra attribute. */
-	UPROPERTY(EditAnywhere, Category = Settings, meta = (PCG_Overridable))
+	UPROPERTY(EditAnywhere, DisplayName = "Output Partition Index", Category = Settings, meta = (PCG_Overridable))
 	bool bAssignIndexPartition = false;
 
 	/** If we assign an index, we can also not partition (and only assign the partition index to the original data). */

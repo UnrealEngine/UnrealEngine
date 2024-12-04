@@ -43,6 +43,8 @@ public:
 	* back to main thread, upon which a reference is taken to the buffer and the provider is removed from this set to signal completion.
 	*/
 	TSet<TObjectPtr<UComputeDataProvider>> ProvidersWithBufferExports;
+
+	TSet<TObjectPtr<UComputeDataProvider>> ProvidersWithReadbacks;
 };
 
 /** Executes a CF graph. Created by the compiler when collapsing GPU nodes rather than by a settings/node. */

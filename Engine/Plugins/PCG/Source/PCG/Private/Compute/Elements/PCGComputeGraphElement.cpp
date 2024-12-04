@@ -113,9 +113,12 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 		});
 	};
 
-	// 7. Execution is complete when graph was enqueued/dispatched, and any exports are prepared.
-	if (Context->bGraphEnqueued && Context->ProvidersWithBufferExports.IsEmpty())
+	// 7. Execution is complete when graph was enqueued/dispatched and all exports and readbacks are complete.
+	if (Context->bGraphEnqueued && Context->ProvidersWithBufferExports.IsEmpty() && Context->ProvidersWithReadbacks.IsEmpty())
 	{
+		// Apply any read back element counts to the final data description.
+		Context->DataBinding->ApplyElementCounts_GameThread();
+
 #if WITH_EDITOR
 		// Call both to start all required readbacks.
 		const bool bDebugDrawDone = ExecuteDebugDraw(Context);
@@ -152,7 +155,7 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 	{
 		// Likely we need a frame to pass in order to make progress.
 		SleepUntilNextFrame(Context);
-		return true;
+		return false;
 	}
 
 	// 4. Initialize and parse incoming data for data sizes, attributes, etc that will drive buffer allocations and dispatch thread counts.
@@ -190,16 +193,20 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 		for (UComputeDataProvider* ComputeDataProvider : Context->ComputeGraphInstance.GetDataProviders())
 		{
 			UPCGDataCollectionDataProvider* DataProvider = Cast<UPCGDataCollectionDataProvider>(ComputeDataProvider);
+			if (!DataProvider)
+			{
+				continue;
+			}
 
-			const bool bDataProviderDebugged = DataProvider && DataProvider->ProducerSettings && DataProvider->ProducerSettings->bDebug;
+			const bool bDataProviderDebugged = DataProvider->ProducerSettings && DataProvider->ProducerSettings->bDebug;
 
-			if (DataProvider && (DataProvider->IsExportRequired() || bDataProviderDebugged))
+			if (DataProvider->IsExportRequired() || bDataProviderDebugged)
 			{
 				Context->ProvidersWithBufferExports.Add(DataProvider);
 
 				TWeakObjectPtr<UPCGDataCollectionDataProvider> DataProviderWeak = DataProvider;
 
-				DataProvider->OnDataExported_GameThread().AddLambda([ContextHandle = Context->GetOrCreateHandle(), DataProviderWeak]()
+				DataProvider->OnDataExported_GameThread().AddLambda([ContextHandle=Context->GetOrCreateHandle(), DataProviderWeak]()
 				{
 					check(IsInGameThread());
 
@@ -217,6 +224,34 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 					ContextPtr->ProvidersWithBufferExports.Remove(DataProvider);
 
 					if (ContextPtr->ProvidersWithBufferExports.IsEmpty())
+					{
+						ContextPtr->bIsPaused = false;
+					}
+				});
+			}
+
+			if (DataProvider->bExposeElementCounters)
+			{
+				Context->ProvidersWithReadbacks.Add(DataProvider);
+
+				TWeakObjectPtr<UPCGDataCollectionDataProvider> DataProviderWeak = DataProvider;
+
+				DataProvider->OnCountersReadBack_GameThread().AddLambda([ContextHandle=Context->GetOrCreateHandle(), DataProviderWeak]()
+				{
+					check(IsInGameThread());
+
+					TSharedPtr<FPCGContextHandle> SharedHandle = ContextHandle.Pin();
+					FPCGComputeGraphContext* ContextPtr = static_cast<FPCGComputeGraphContext*>(SharedHandle ? SharedHandle->GetContext() : nullptr);
+					UPCGDataCollectionDataProvider* DataProvider = DataProviderWeak.Get();
+					if (!DataProvider || !ContextPtr)
+					{
+						return;
+					}
+
+					ensure(ContextPtr->ProvidersWithReadbacks.Contains(DataProvider));
+					ContextPtr->ProvidersWithReadbacks.Remove(DataProvider);
+
+					if (ContextPtr->ProvidersWithReadbacks.IsEmpty())
 					{
 						ContextPtr->bIsPaused = false;
 					}
@@ -273,7 +308,7 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 		{
 			if (UPCGComputeDataProvider* DataProvider = Cast<UPCGComputeDataProvider>(ComputeDataProvider))
 			{
-				if (!DataProvider->PrepareForExecute_GameThread())
+				if (!DataProvider->PrepareForExecute_GameThread(Context->DataBinding.Get()))
 				{
 					bAllReady = false;
 				}
@@ -382,8 +417,8 @@ bool FPCGComputeGraphElement::SetupProceduralISMComponents(FPCGContext* InContex
 
 		const FPCGDataCollectionDesc InputDataDesc = PCGDataForGPUHelpers::ComputeInputPinDataDesc(SpawnerSettings, PCGPinConstants::DefaultInputLabel, InBinding);
 
-		const uint32 InputPointCount = InputDataDesc.ComputeDataElementCount(EPCGDataType::Point);
-		if (InputPointCount == 0)
+		const uint32 TotalInputPointCount = InputDataDesc.ComputeDataElementCount(EPCGDataType::Point);
+		if (TotalInputPointCount == 0)
 		{
 			continue;
 		}
@@ -430,28 +465,43 @@ bool FPCGComputeGraphElement::SetupProceduralISMComponents(FPCGContext* InContex
 		{
 			const FName SelectorName = SelectorByAttribute->AttributeName;
 
-			// Compute how many unique incoming values we will receive.
-			TSet<int32> UniqueStringKeys;
+			// Compute how many instances we expect for each mesh.
+			TMap<int32, uint32> StringKeyToInstanceCount;
 
 			for (const FPCGDataDesc& Desc : InputDataDesc.DataDescs)
 			{
+				if (Desc.ElementCount <= 0)
+				{
+					continue;
+				}
+
 				for (const FPCGKernelAttributeDesc& AttributeDesc : Desc.AttributeDescs)
 				{
 					if (AttributeDesc.Name == SelectorName)
 					{
-						if (AttributeDesc.Type != EPCGKernelAttributeType::StringKey)
+						if (AttributeDesc.Type == EPCGKernelAttributeType::StringKey)
+						{
+							ensure(SelectorAttributeId == INDEX_NONE || SelectorAttributeId == AttributeDesc.Index);
+							SelectorAttributeId = AttributeDesc.Index;
+
+							for (int32 AttributeStringKeyValue : AttributeDesc.GetUniqueStringKeys())
+							{
+								if (AttributeStringKeyValue > 0)
+								{
+									StringKeyToInstanceCount.FindOrAdd(AttributeStringKeyValue, 0) += Desc.ElementCount;
+								}
+							}
+
+							// We could early out but we currently continue looping to generate the below warning for mismatched types.
+						}
+						else
 						{
 							// Currently only a single type per attribute name is supported (the name/type in the attribute table). It's possible to wire a graph
 							// for which an attribute is present with multiple types. Warn if this is encountered.
 							PCG_KERNEL_VALIDATION_WARN(Context, SpawnerSettings, /*bQuiet=*/false, FText::Format(
 								LOCTEXT("MeshSelectorAttributeNotUsable", "Attribute '{0}' not usable for mesh selection, only attributes of type String Key are supported."),
 								FText::FromName(SelectorName)));
-
-							continue;
 						}
-
-						SelectorAttributeId = AttributeDesc.Index;
-						UniqueStringKeys.Append(AttributeDesc.GetUniqueStringKeys());
 					}
 				}
 			}
@@ -465,14 +515,14 @@ bool FPCGComputeGraphElement::SetupProceduralISMComponents(FPCGContext* InContex
 				continue;
 			}
 
-			for (int32 StringKey : UniqueStringKeys)
+			for (const TPair<int32, uint32>& StringKeyAndInstanceCount : StringKeyToInstanceCount)
 			{
-				if (!ensure(InBinding->GetStringTable().IsValidIndex(StringKey)))
+				if (!ensure(InBinding->GetStringTable().IsValidIndex(StringKeyAndInstanceCount.Key)))
 				{
 					continue;
 				}
 
-				const FString& MeshPathString = InBinding->GetStringTable()[StringKey];
+				const FString& MeshPathString = InBinding->GetStringTable()[StringKeyAndInstanceCount.Key];
 				if (MeshPathString.IsEmpty())
 				{
 					continue;
@@ -497,12 +547,12 @@ bool FPCGComputeGraphElement::SetupProceduralISMComponents(FPCGContext* InContex
 
 				FPCGProceduralISMComponentDescriptor Descriptor;
 				Descriptor = SelectorByAttribute->TemplateDescriptor;
-				Descriptor.NumInstances = InputPointCount;
+				Descriptor.NumInstances = StringKeyAndInstanceCount.Value;
 				Descriptor.LocalBounds = LocalBounds;
 				Descriptor.NumCustomFloats = CustomFloatCount;
 				Descriptor.StaticMesh = StaticMesh;
 
-				PrimitiveStringKeys.Emplace(StringKey);
+				PrimitiveStringKeys.Add(StringKeyAndInstanceCount.Key);
 				ComponentsToCreate.Add(MoveTemp(Descriptor));
 
 				if (SpawnerSettings->bApplyMeshBoundsToPoints)
@@ -565,24 +615,24 @@ bool FPCGComputeGraphElement::SetupProceduralISMComponents(FPCGContext* InContex
 					Descriptor.NumCustomFloats = CustomFloatCount;
 					Descriptor.StaticMesh = StaticMesh;
 
-					uint32 InstanceCount = FMath::CeilToInt(InputPointCount * Weight);
+					uint32 InstanceCount = FMath::CeilToInt(TotalInputPointCount * Weight);
 
 					if (SelectorWeighted->MeshEntries.Num() > 1)
 					{
 						// Since we'll be selecting meshes based on random draws using the point random seeds which we don't have on CPU,
 						// we may pick more or less than the expected number of instances for each mesh. Use binomial variance to calculate
 						// the overallocation that gives 99.7% confidence (3 sigma).
-						const double Variance = double(InputPointCount) * Weight * (1.0f - Weight);
+						const double Variance = double(TotalInputPointCount) * Weight * (1.0f - Weight);
 						const double Sigma = FMath::Sqrt(Variance);
 						const uint32 AdditionalAllocation = FMath::CeilToInt(3.0f * Sigma);
 
 						// Useful for debugging instance counts.
-						//UE_LOG(LogPCG, Warning, TEXT("Over allocation, N = %d, P = %.2f, NP = %d, 3sig = %f, Extra = %d (%.2f%%), Calculated = %d, Final = %d"), InputPointCount, Weight, InstanceCount, float(3.0f * Sigma), AdditionalAllocation, float(AdditionalAllocation) / InputPointCount, InstanceCount + AdditionalAllocation, FMath::Min(InstanceCount + AdditionalAllocation, InputPointCount));
+						//UE_LOG(LogPCG, Warning, TEXT("Over allocation, N = %d, P = %.2f, NP = %d, 3sig = %f, Extra = %d (%.2f%%), Calculated = %d, Final = %d"), TotalInputPointCount, Weight, InstanceCount, float(3.0f * Sigma), AdditionalAllocation, float(AdditionalAllocation) / TotalInputPointCount, InstanceCount + AdditionalAllocation, FMath::Min(InstanceCount + AdditionalAllocation, TotalInputPointCount));
 
 						InstanceCount += AdditionalAllocation;
 					}
 
-					Descriptor.NumInstances = FMath::Min(InstanceCount, InputPointCount);
+					Descriptor.NumInstances = FMath::Min(InstanceCount, TotalInputPointCount);
 
 					ComponentsToCreate.Add(MoveTemp(Descriptor));
 
@@ -647,7 +697,7 @@ bool FPCGComputeGraphElement::SetupProceduralISMComponents(FPCGContext* InContex
 		}
 
 		// Useful for debugging instance counts.
-		//UE_LOG(LogPCG, Log, TEXT("Input points %d, total instance count %d (+ %.2f%%)"), InputPointCount, Primitives.NumInstancesAllPrimitives, (float(Primitives.NumInstancesAllPrimitives - InputPointCount) / InputPointCount) * 100.0f);
+		//UE_LOG(LogPCG, Log, TEXT("Input points %d, total instance count %d (+ %.2f%%)"), TotalInputPointCount, Primitives.NumInstancesAllPrimitives, (float(Primitives.NumInstancesAllPrimitives - TotalInputPointCount) / TotalInputPointCount) * 100.0f);
 	}
 
 	return bAnyComponentsSetup;
@@ -805,9 +855,9 @@ bool FPCGComputeGraphElement::StoreDataForInspection(FPCGComputeGraphContext* In
 	for (TPair<const UPCGSettings*, FPCGDataCollection>& SettingsAndData : SettingsToDataCollection)
 	{
 		// Required by inspection code.
-		SettingsAndData.Get<1>().ComputeCrcs(/*bFullDataCrc=*/false);
+		SettingsAndData.Value.ComputeCrcs(/*bFullDataCrc=*/false);
 
-		const UPCGNode* Node = Cast<UPCGNode>(SettingsAndData.Get<0>()->GetOuter());
+		const UPCGNode* Node = Cast<UPCGNode>(SettingsAndData.Key->GetOuter());
 
 		// TODO: Input data not yet supported.
 		InContext->SourceComponent->StoreInspectionData(InContext->Stack, Node, /*InTimer=*/nullptr, /*InInputData=*/{}, SettingsAndData.Get<1>(), /*bUsedCache*/false);
