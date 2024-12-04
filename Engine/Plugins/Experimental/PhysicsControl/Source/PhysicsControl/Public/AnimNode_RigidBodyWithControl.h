@@ -486,14 +486,16 @@ private:
 	void InitSimulationSpace(const FTransform& ComponentToWorld, const FTransform& BoneToComponent);
 
 	// Calculate simulation space transform, velocity etc to pass into the solver
-	void CalculateSimulationSpace(
-		ESimulationSpace         Space,
-		const FTransform&        ComponentToWorld,
-		const FTransform&        BoneToComponent,
-		const float              Dt,
+	void CalculateSimulationSpaceMotion(
+		ESimulationSpace Space,
+		const FTransform& SpaceTransform,
+		const FTransform& ComponentToWorld,
+		const float Dt,
 		const FSimSpaceSettings& Settings,
-		FSimulationSpaceData&    OutSimulationSpaceData
-	);
+		FVector& SpaceLinearVel,
+		FVector& SpaceAngularVel,
+		FVector& SpaceLinearAcc,
+		FVector& SpaceAngularAcc);
 
 	// Returns true if constraint transforms in the physics asset should be modified to match the current skeleton.
 	bool ShouldApplyPhysicsAssetConditioning() const;
@@ -514,7 +516,7 @@ private:
 	void RemoveClothColliderObjects();
 
 	// Update the sim-space transforms of all cloth collider objects.
-	void UpdateClothColliderObjects(const FSimulationSpaceData& SimulationSpaceData);
+	void UpdateClothColliderObjects(const FTransform& SpaceTransform);
 
 	// Gather nearby world objects and add them to the sim
 	void CollectWorldObjects();
@@ -526,7 +528,7 @@ private:
 	void PurgeExpiredWorldObjects();
 
 	// Update sim-space transforms of world objects
-	void UpdateWorldObjects(const FSimulationSpaceData& SimulationSpaceData, const float DeltaSeconds);
+	void UpdateWorldObjects(const FTransform& SpaceTransform, const FVector& LinearVel, const FVector& AngularVel, const float DeltaSeconds);
 
 	// Advances the simulation by a given timestep
 	void RunPhysicsSimulation(float DeltaSeconds, const FVector& SimSpaceGravity);
@@ -679,12 +681,8 @@ private:
 	FVector PreviousComponentLinearVelocity;
 
 	// Used by the world-space to simulation-space motion transfer system in Component- or Bone-Space sims
-	FTransform SimSpacePreviousComponentToWorld;
-	FTransform SimSpacePreviousBoneToComponent;
-	FVector SimSpacePreviousComponentLinearVelocity;
-	FVector SimSpacePreviousComponentAngularVelocity;
-	FVector SimSpacePreviousBoneLinearVelocity;
-	FVector SimSpacePreviousBoneAngularVelocity;
+	FTransform PreviousSimulationSpaceTransform;
+	FTransform PreviousPreviousSimulationSpaceTransform;
 };
 
 #if WITH_EDITORONLY_DATA
