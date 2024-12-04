@@ -56,6 +56,13 @@ TAutoConsoleVariable<int32> CVarPostProcessingDisableMaterials(
 	TEXT(" Allows to disable post process materials. \n"),
 	ECVF_Scalability | ECVF_RenderThreadSafe);
 
+static int32 GPostProcessingMaterialPSOPrecache = 1;
+static FAutoConsoleVariableRef CVarGPostProcessingMaterialPSOPrecache(
+	TEXT("r.PSOPrecache.PostProcessingMaterial"), 
+	GPostProcessingMaterialPSOPrecache, 
+	TEXT("Precache all possible required PSOs for loaded PostProcessing Materials."),
+	ECVF_ReadOnly);
+
 static FName NAME_SceneColor("SceneColor");
 
 static bool IsPostProcessStencilTestAllowed()
@@ -122,7 +129,7 @@ static bool IsMaterialBlendEnabled(const FMaterial* Material)
 {
 	check(Material);
 
-	return Material->GetBlendableOutputAlpha() && CVarPostProcessAllowBlendModes.GetValueOnRenderThread() != 0;
+	return Material->GetBlendableOutputAlpha() && CVarPostProcessAllowBlendModes.GetValueOnAnyThread() != 0;
 }
 
 static FRHIBlendState* GetMaterialBlendState(const FMaterial* Material)
@@ -346,6 +353,34 @@ public:
 	}
 };
 
+static bool GetMaterialShaders(
+	const FMaterial& Material, 
+	bool bManualStencilTest, 
+	bool bNeuralPostProcessPrepass,
+	TShaderRef<FPostProcessMaterialVS>& OutVertexShader,
+	TShaderRef<FPostProcessMaterialPS>& OutPixelShader)
+{
+	FMaterialShaderTypes ShaderTypes;
+
+	FPostProcessMaterialPS::FPermutationDomain PermutationVectorPS;
+	PermutationVectorPS.Set<FPostProcessMaterialPS::FManualStencilTestDim>(bManualStencilTest);
+	PermutationVectorPS.Set<FPostProcessMaterialPS::FNeuralPostProcessPrePass>(bNeuralPostProcessPrepass);
+
+	ShaderTypes.AddShaderType<FPostProcessMaterialVS>();
+	ShaderTypes.AddShaderType<FPostProcessMaterialPS>(PermutationVectorPS.ToDimensionValueId());
+
+	FMaterialShaders Shaders;
+	if (!Material.TryGetShaders(ShaderTypes, nullptr, Shaders))
+	{
+		return false;
+	}
+	
+	Shaders.TryGetVertexShader(OutVertexShader);
+	Shaders.TryGetPixelShader(OutPixelShader);
+
+	return true;
+}
+
 static void GetMaterialInfo(
 	const UMaterialInterface* InMaterialInterface,
 	ERHIFeatureLevel::Type InFeatureLevel,
@@ -367,19 +402,8 @@ static void GetMaterialInfo(
 		Material = MaterialProxy->GetMaterialNoFallback(InFeatureLevel);
 		if (Material && Material->GetMaterialDomain() == MD_PostProcess)
 		{
-			FMaterialShaderTypes ShaderTypes;
-			{
-				const bool bManualStencilTest = Inputs.bManualStencilTest && Material->IsStencilTestEnabled();
-
-				FPostProcessMaterialPS::FPermutationDomain PermutationVectorPS;
-				PermutationVectorPS.Set<FPostProcessMaterialPS::FManualStencilTestDim>(bManualStencilTest);
-				PermutationVectorPS.Set<FPostProcessMaterialPS::FNeuralPostProcessPrePass>(bNeuralPostProcessPrepass);
-
-				ShaderTypes.AddShaderType<FPostProcessMaterialVS>();
-				ShaderTypes.AddShaderType<FPostProcessMaterialPS>(PermutationVectorPS.ToDimensionValueId());
-			}
-
-			if (Material->TryGetShaders(ShaderTypes, nullptr, Shaders))
+			const bool bManualStencilTest = Inputs.bManualStencilTest && Material->IsStencilTestEnabled();
+			if (GetMaterialShaders(*Material, bManualStencilTest, bNeuralPostProcessPrepass, OutVertexShader, OutPixelShader))
 			{
 				break;
 			}
@@ -395,8 +419,6 @@ static void GetMaterialInfo(
 	OutMaterial = Material;
 	OutMaterialProxy = MaterialProxy;
 	OutMaterialShaderMap = MaterialShaderMap;
-	Shaders.TryGetVertexShader(OutVertexShader);
-	Shaders.TryGetPixelShader(OutPixelShader);
 }
 
 TGlobalResource<FPostProcessMaterialVertexDeclaration> GPostProcessMaterialVertexDeclaration;
@@ -1495,3 +1517,100 @@ FScreenPassTexture FPostProcessMaterialInputs::ReturnUntouchedSceneColorForPostP
 		return FScreenPassTexture::CopyFromSlice(GraphBuilder, SceneColorSlice, OverrideOutput);
 	}
 }
+
+static const TCHAR* PostProcessMaterialPSOCollectorName = TEXT("PostProcessMaterialPSOCollector");
+
+class FPostProcessMaterialPSOCollector : public IPSOCollector
+{
+public:
+	FPostProcessMaterialPSOCollector(ERHIFeatureLevel::Type InFeatureLevel) : 
+	IPSOCollector(FPSOCollectorCreateManager::GetIndex(GetFeatureLevelShadingPath(InFeatureLevel), PostProcessMaterialPSOCollectorName)),
+	FeatureLevel(InFeatureLevel)
+	{
+	}
+
+	virtual void CollectPSOInitializers(
+		const FSceneTexturesConfig& SceneTexturesConfig,
+		const FMaterial& Material,
+		const FPSOPrecacheVertexFactoryData& VertexFactoryData,
+		const FPSOPrecacheParams& PreCacheParams,
+		TArray<FPSOPrecacheData>& PSOInitializers
+	) override final;
+
+private:
+
+	ERHIFeatureLevel::Type FeatureLevel;
+};
+
+void FPostProcessMaterialPSOCollector::CollectPSOInitializers(
+	const FSceneTexturesConfig& SceneTexturesConfig,
+	const FMaterial& Material,
+	const FPSOPrecacheVertexFactoryData& VertexFactoryData,
+	const FPSOPrecacheParams& PreCacheParams,
+	TArray<FPSOPrecacheData>& PSOInitializers
+)
+{
+	if (!Material.IsPostProcessMaterial() || GPostProcessingMaterialPSOPrecache == 0)
+	{
+		return;
+	}
+
+	const FMaterialShaderMap* MaterialShaderMap = Material.GetGameThreadShaderMap();	
+	auto AddPSOInitializer = [&](bool bManualStencilTest)
+	{
+		TShaderRef<FPostProcessMaterialVS> VertexShader;
+		TShaderRef<FPostProcessMaterialPS> PixelShader;
+
+		bool bNeuralPostProcessPrepass = false;
+		if (!GetMaterialShaders(Material, bManualStencilTest, bNeuralPostProcessPrepass, VertexShader, PixelShader))
+		{
+			return;
+		}
+		      			
+		FRHIBlendState* DefaultBlendState = FScreenPassPipelineState::FDefaultBlendState::GetRHI();
+		FRHIBlendState* BlendState = IsMaterialBlendEnabled(&Material) ? GetMaterialBlendState(&Material) : DefaultBlendState;
+	
+		FRHIDepthStencilState* DefaultDepthStencilState = FScreenPassPipelineState::FDefaultDepthStencilState::GetRHI();
+		FRHIDepthStencilState* DepthStencilState = bManualStencilTest ? GetMaterialStencilState(&Material) : DefaultDepthStencilState;
+		
+		FGraphicsPipelineStateInitializer GraphicsPSOInit;
+		GraphicsPSOInit.BlendState = BlendState;
+		GraphicsPSOInit.RasterizerState = TStaticRasterizerState<FM_Solid, CM_None>::GetRHI();
+		GraphicsPSOInit.DepthStencilState = DepthStencilState;
+		GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GFilterVertexDeclaration.VertexDeclarationRHI;
+		GraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
+		GraphicsPSOInit.BoundShaderState.PixelShaderRHI = PixelShader.GetPixelShader();
+		GraphicsPSOInit.PrimitiveType = PT_TriangleList;
+			
+		// What render target formats to support?
+		FGraphicsPipelineRenderTargetsInfo RenderTargetsInfo;
+		RenderTargetsInfo.NumSamples = 1;
+		AddRenderTargetInfo(SceneTexturesConfig.ColorFormat, SceneTexturesConfig.ColorCreateFlags, RenderTargetsInfo);
+		
+		GraphicsPSOInit.StatePrecachePSOHash = RHIComputeStatePrecachePSOHash(GraphicsPSOInit);
+		ApplyTargetsInfo(GraphicsPSOInit, RenderTargetsInfo);
+
+		FPSOPrecacheData PSOPrecacheData;
+		PSOPrecacheData.bRequired = true;
+		PSOPrecacheData.Type = FPSOPrecacheData::EType::Graphics;
+		PSOPrecacheData.GraphicsPSOInitializer = GraphicsPSOInit;
+#if PSO_PRECACHING_VALIDATE
+		PSOPrecacheData.PSOCollectorIndex = PSOCollectorIndex;
+		PSOPrecacheData.VertexFactoryType = nullptr;
+#endif // PSO_PRECACHING_VALIDATE
+
+		PSOInitializers.Add(MoveTemp(PSOPrecacheData));
+	};
+	
+	AddPSOInitializer(false /*bManualStencilTest*/);
+	if (Material.IsStencilTestEnabled())
+	{
+		AddPSOInitializer(true /*bManualStencilTest*/);
+	}
+}
+
+IPSOCollector* CreatePostProcessMaterialPSOCollector(ERHIFeatureLevel::Type FeatureLevel)
+{
+	return new FPostProcessMaterialPSOCollector(FeatureLevel);
+}
+FRegisterPSOCollectorCreateFunction RegisterPostProcessMaterialPSOCollector(&CreatePostProcessMaterialPSOCollector, EShadingPath::Deferred, PostProcessMaterialPSOCollectorName);

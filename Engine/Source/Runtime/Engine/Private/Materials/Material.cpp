@@ -4646,7 +4646,7 @@ void UMaterial::PostLoad()
 			PreloadMaterialShaderMap(GetMaterialResource(GMaxRHIFeatureLevel), Unused);
 		}
 	}
-	else if (IsDeferredDecal())
+	else if (IsDeferredDecal() || IsUIMaterial() || (MaterialDomain == MD_LightFunction) || IsPostProcessMaterial())
 	{
 		FPSOPrecacheParams PSOPrecacheParams;
 		UMaterialInterface::PrecachePSOs(&FLocalVertexFactory::StaticType, PSOPrecacheParams);

@@ -14,6 +14,9 @@ class FProjectedShadowInfo;
 
 struct FTranslucencyLightingVolumeTextures
 {
+	/** Retrieve the statically defined pixel format and creation flags used for the translucency light volume textures */
+	static void GetTextureFormatAndCreationFlags(EPixelFormat& OutPixelFormat, ETextureCreateFlags& OutCreationFlags);
+
 	/** Maps view to a texture index, accounting for sharing between some views */
 	int32 GetIndex(const FViewInfo& View, int32 CascadeIndex) const;
 

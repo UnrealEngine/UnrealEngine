@@ -154,6 +154,15 @@ static FAutoConsoleVariableRef CVarTranslucencyLightingVolumeDebug(
 	ECVF_RenderThreadSafe
 );
 
+static int32 GTranslucencyLightingVolumeMaterialPSOPrecache = 1;
+static FAutoConsoleVariableRef CVarGTranslucencyLightingVolumeMaterialPSOPrecache(
+	TEXT("r.PSOPrecache.TranslucencyLightingVolumeMaterial"), 
+	GTranslucencyLightingVolumeMaterialPSOPrecache, 
+	TEXT("Precache all possible required Translucency Lighting Volume PSOs for loaded LightMaterials."),
+	ECVF_ReadOnly);
+
+static const TCHAR* TranslucentLightingMaterialPSOCollectorName = TEXT("TranslucentLightingMaterialPSOCollector");
+
 /** Function returning current translucency lighting volume dimensions. */
 int32 GetTranslucencyLightingVolumeDim()
 {
@@ -878,6 +887,15 @@ public:
 
 IMPLEMENT_GLOBAL_SHADER(FClearTranslucentLightingVolumeCS, "/Engine/Private/TranslucentLightInjectionShaders.usf", "ClearTranslucentLightingVolumeCS", SF_Compute);
 
+void FTranslucencyLightingVolumeTextures::GetTextureFormatAndCreationFlags(EPixelFormat& OutPixelFormat, ETextureCreateFlags& OutCreationFlags)
+{
+	OutPixelFormat = PF_FloatRGBA;
+
+	// TODO: We can skip the and TLV allocations when rendering in forward shading mode
+	OutCreationFlags = TexCreate_ShaderResource | TexCreate_RenderTargetable | TexCreate_ReduceMemoryWithTilingMode | TexCreate_UAV;
+}
+
+
 int32 FTranslucencyLightingVolumeTextures::GetIndex(const FViewInfo& View, int32 CascadeIndex) const
 {
 	// if we only have one view or one stereo pair we can just use primary index
@@ -909,6 +927,10 @@ void FTranslucencyLightingVolumeTextures::Init(FRDGBuilder& GraphBuilder, TArray
 	VolumeDim = GetTranslucencyLightingVolumeDim();
 	const FIntVector TranslucencyLightingVolumeDim(VolumeDim);
 
+	EPixelFormat TranslucencyPixelFormat;
+	ETextureCreateFlags TranslucencyTargetFlags;
+	GetTextureFormatAndCreationFlags(TranslucencyPixelFormat, TranslucencyTargetFlags);
+
 	// calculate the number of textures needed given that for each stereo pair the primary view's textures will be shared between the "eyes"
 	const int32 ViewCount = Views.Num();
 	uint32 NumViewsWithTextures = 0;
@@ -920,9 +942,6 @@ void FTranslucencyLightingVolumeTextures::Init(FRDGBuilder& GraphBuilder, TArray
 	}
 	check(NumViewsWithTextures > 0);
 	{
-		// TODO: We can skip the and TLV allocations when rendering in forward shading mode
-		const ETextureCreateFlags TranslucencyTargetFlags = TexCreate_ShaderResource | TexCreate_RenderTargetable | TexCreate_ReduceMemoryWithTilingMode | TexCreate_UAV;
-
 		Ambient.SetNum(NumViewsWithTextures * TVC_MAX);
 		Directional.SetNum(NumViewsWithTextures * TVC_MAX);
 
@@ -936,7 +955,7 @@ void FTranslucencyLightingVolumeTextures::Init(FRDGBuilder& GraphBuilder, TArray
 				FRDGTextureRef AmbientTexture = GraphBuilder.CreateTexture(
 					FRDGTextureDesc::Create3D(
 						TranslucencyLightingVolumeDim,
-						PF_FloatRGBA,
+						TranslucencyPixelFormat,
 						FClearValueBinding::Transparent,
 						TranslucencyTargetFlags),
 					TEXT("TranslucentVolumeAmbient"));
@@ -944,7 +963,7 @@ void FTranslucencyLightingVolumeTextures::Init(FRDGBuilder& GraphBuilder, TArray
 				FRDGTextureRef DirectionalTexture = GraphBuilder.CreateTexture(
 					FRDGTextureDesc::Create3D(
 						TranslucencyLightingVolumeDim,
-						PF_FloatRGBA,
+						TranslucencyPixelFormat,
 						FClearValueBinding::Transparent,
 						TranslucencyTargetFlags),
 					TEXT("TranslucentVolumeDirectional"));
@@ -1265,6 +1284,37 @@ static FRDGTextureRef GetSkyTransmittanceLutTexture(FRDGBuilder& GraphBuilder, c
 	return TransmittanceLutTexture;
 }
 
+static void SetupPSOStateForVolumeInjection(
+	TShaderMapRef<FWriteToSliceVS> VertexShader,
+	TOptionalShaderMapRef<FWriteToSliceGS> GeometryShader,
+	FRHIPixelShader* PixelShaderRHI,
+	bool bDirectionalLight,
+	FGraphicsPipelineStateInitializer &OutGraphicsPSOInit)
+{
+	OutGraphicsPSOInit.RasterizerState = TStaticRasterizerState<FM_Solid, CM_None>::GetRHI();
+	OutGraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_Always>::GetRHI();
+	OutGraphicsPSOInit.PrimitiveType = PT_TriangleStrip;
+
+	// Accumulate the contribution of multiple lights
+	if (bDirectionalLight)
+	{		
+		// Directional lights write their shadowing into alpha of the ambient texture
+		OutGraphicsPSOInit.BlendState = TStaticBlendState<
+			CW_RGBA, BO_Add, BF_One, BF_One, BO_Add, BF_One, BF_One,
+		CW_RGB, BO_Add, BF_One, BF_One, BO_Add, BF_One, BF_One>::GetRHI();
+	}
+	else
+	{
+		OutGraphicsPSOInit.BlendState = TStaticBlendState<
+			CW_RGB, BO_Add, BF_One, BF_One, BO_Add, BF_Zero, BF_One,
+		CW_RGB, BO_Add, BF_One, BF_One, BO_Add, BF_Zero, BF_One>::GetRHI();
+	}
+
+	OutGraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GScreenVertexDeclaration.VertexDeclarationRHI;
+	OutGraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
+	OutGraphicsPSOInit.BoundShaderState.SetGeometryShader(GeometryShader.GetGeometryShader());
+	OutGraphicsPSOInit.BoundShaderState.PixelShaderRHI = PixelShaderRHI;
+}
 
 static void SetPSOStateForVolumeInjection(
 	TShaderMapRef<FWriteToSliceVS> VertexShader,
@@ -1277,29 +1327,8 @@ static void SetPSOStateForVolumeInjection(
 {
 	RHICmdList.ApplyCachedRenderTargets(OutGraphicsPSOInit);
 
-	OutGraphicsPSOInit.RasterizerState = TStaticRasterizerState<FM_Solid, CM_None>::GetRHI();
-	OutGraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_Always>::GetRHI();
-	OutGraphicsPSOInit.PrimitiveType = PT_TriangleStrip;
+	SetupPSOStateForVolumeInjection(VertexShader, GeometryShader, PixelShaderRHI, bDirectionalLight, OutGraphicsPSOInit);
 
-	// Accumulate the contribution of multiple lights
-	if (bDirectionalLight)
-	{		
-		// Directional lights write their shadowing into alpha of the ambient texture
-		OutGraphicsPSOInit.BlendState = TStaticBlendState<
-			CW_RGBA, BO_Add, BF_One, BF_One, BO_Add, BF_One, BF_One,
-			CW_RGB, BO_Add, BF_One, BF_One, BO_Add, BF_One, BF_One>::GetRHI();
-	}
-	else
-	{
-		OutGraphicsPSOInit.BlendState = TStaticBlendState<
-			CW_RGB, BO_Add, BF_One, BF_One, BO_Add, BF_Zero, BF_One,
-			CW_RGB, BO_Add, BF_One, BF_One, BO_Add, BF_Zero, BF_One>::GetRHI();
-	}
-
-	OutGraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GScreenVertexDeclaration.VertexDeclarationRHI;
-	OutGraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
-	OutGraphicsPSOInit.BoundShaderState.SetGeometryShader(GeometryShader.GetGeometryShader());
-	OutGraphicsPSOInit.BoundShaderState.PixelShaderRHI = PixelShaderRHI;
 	SetGraphicsPipelineState(RHICmdList, OutGraphicsPSOInit, 0);
 
 	const int32 TranslucencyLightingVolumeDim = GetTranslucencyLightingVolumeDim();
@@ -1546,6 +1575,14 @@ void InjectTranslucencyLightingVolume(
 
 					SetPSOStateForVolumeInjection(VertexShader, GeometryShader, PixelShader.GetPixelShader(),
 						VolumeBounds, bDirectionalLight, RHICmdList, GraphicsPSOInit);
+
+#if PSO_PRECACHING_VALIDATE
+					if (PSOCollectorStats::IsFullPrecachingValidationEnabled())
+					{
+						static const int32 MaterialPSOCollectorIndex = FPSOCollectorCreateManager::GetIndex(GetFeatureLevelShadingPath(GMaxRHIFeatureLevel), TranslucentLightingMaterialPSOCollectorName);
+						PSOCollectorStats::CheckFullPipelineStateInCache(GraphicsPSOInit, EPSOPrecacheResult::Unknown, MaterialProxy, nullptr, nullptr, MaterialPSOCollectorIndex);
+					}
+#endif // PSO_PRECACHING_VALIDATE
 
 					SetShaderParametersLegacyPS(RHICmdList, PixelShader, View, InjectionData.LightFunctionMaterialProxy);
 					SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), PassParameters->PS);
@@ -1822,3 +1859,113 @@ void FilterTranslucencyLightingVolume(
 		}
 	}
 }
+
+class FTranslucentLightingMaterialPSOCollector : public IPSOCollector
+{
+public:
+	FTranslucentLightingMaterialPSOCollector(ERHIFeatureLevel::Type InFeatureLevel) : 
+		IPSOCollector(FPSOCollectorCreateManager::GetIndex(GetFeatureLevelShadingPath(InFeatureLevel), TranslucentLightingMaterialPSOCollectorName)),
+	FeatureLevel(InFeatureLevel)
+	{
+	}
+
+	virtual void CollectPSOInitializers(
+		const FSceneTexturesConfig& SceneTexturesConfig,
+		const FMaterial& Material,
+		const FPSOPrecacheVertexFactoryData& VertexFactoryData,
+		const FPSOPrecacheParams& PreCacheParams,
+		TArray<FPSOPrecacheData>& PSOInitializers
+	) override final;
+
+private:
+
+	ERHIFeatureLevel::Type FeatureLevel;
+};
+
+void FTranslucentLightingMaterialPSOCollector::CollectPSOInitializers(
+	const FSceneTexturesConfig& SceneTexturesConfig,
+	const FMaterial& Material,
+	const FPSOPrecacheVertexFactoryData& VertexFactoryData,
+	const FPSOPrecacheParams& PreCacheParams,
+	TArray<FPSOPrecacheData>& PSOInitializers
+)
+{
+	if (!Material.IsLightFunction() || GTranslucencyLightingVolumeMaterialPSOPrecache == 0)
+	{
+		return;
+	}
+
+	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(FeatureLevel);
+	TShaderMapRef<FWriteToSliceVS> VertexShader(GlobalShaderMap);
+	TOptionalShaderMapRef<FWriteToSliceGS> GeometryShader(GlobalShaderMap);
+	const FMaterialShaderMap* MaterialShaderMap = Material.GetGameThreadShaderMap();
+	
+	EPixelFormat TranslucencyPixelFormat;
+	ETextureCreateFlags TranslucencyTargetFlags;
+	FTranslucencyLightingVolumeTextures::GetTextureFormatAndCreationFlags(TranslucencyPixelFormat, TranslucencyTargetFlags);
+
+	auto AddPSOInitializer = [&](bool bDirectionalLight, bool bDynamicShadow, bool bApplyLightFunction, bool bUseVSM, bool bUseAdaptiveVolumetricShadowMap)
+		{
+			FTranslucentLightingInjectPS::FPermutationDomain PermutationVector;
+			PermutationVector.Set< FTranslucentLightingInjectPS::FRadialAttenuation >(!bDirectionalLight);
+			PermutationVector.Set< FTranslucentLightingInjectPS::FDynamicallyShadowed >(bDynamicShadow);
+			PermutationVector.Set< FTranslucentLightingInjectPS::FLightFunction >(bApplyLightFunction);
+			PermutationVector.Set< FTranslucentLightingInjectPS::FVirtualShadowMap >(bUseVSM);
+			PermutationVector.Set< FTranslucentLightingInjectPS::FAdaptiveVolumetricShadowMap >(bUseAdaptiveVolumetricShadowMap);
+
+			auto PixelShader = MaterialShaderMap->GetShader< FTranslucentLightingInjectPS >(PermutationVector);
+			
+			FGraphicsPipelineStateInitializer GraphicsPSOInit;
+			SetupPSOStateForVolumeInjection(VertexShader, GeometryShader, PixelShader.GetPixelShader(), bDirectionalLight, GraphicsPSOInit);
+			
+			// What render target formats to support?
+			FGraphicsPipelineRenderTargetsInfo RenderTargetsInfo;
+			RenderTargetsInfo.NumSamples = 1;
+			AddRenderTargetInfo(TranslucencyPixelFormat, TranslucencyTargetFlags, RenderTargetsInfo);
+			AddRenderTargetInfo(TranslucencyPixelFormat, TranslucencyTargetFlags, RenderTargetsInfo);
+
+			GraphicsPSOInit.StatePrecachePSOHash = RHIComputeStatePrecachePSOHash(GraphicsPSOInit);
+			ApplyTargetsInfo(GraphicsPSOInit, RenderTargetsInfo);
+
+			FPSOPrecacheData PSOPrecacheData;
+			PSOPrecacheData.bRequired = true;
+			PSOPrecacheData.Type = FPSOPrecacheData::EType::Graphics;
+			PSOPrecacheData.GraphicsPSOInitializer = GraphicsPSOInit;
+#if PSO_PRECACHING_VALIDATE
+			PSOPrecacheData.PSOCollectorIndex = PSOCollectorIndex;
+			PSOPrecacheData.VertexFactoryType = nullptr;
+#endif // PSO_PRECACHING_VALIDATE
+
+			PSOInitializers.Add(MoveTemp(PSOPrecacheData));
+		};
+	
+	// Generate PSOs for all possible permutations - we don't have that many light function materials
+	for (int32 DirectionalLightIndex = 0; DirectionalLightIndex < 2; ++DirectionalLightIndex)
+	{
+		bool bDirectionalLight = DirectionalLightIndex > 0;
+		for (int32 DynamicShadowIndex = 0; DynamicShadowIndex < 2; ++DynamicShadowIndex)
+		{
+			bool bDynamicShadow = DynamicShadowIndex > 0;
+			for (int32 ApplyLightFunctionIndex = 0; ApplyLightFunctionIndex < 2; ++ApplyLightFunctionIndex)
+			{
+				bool bApplyLightFunction = ApplyLightFunctionIndex > 0;
+				for (int32 UseVSMIndex = 0; UseVSMIndex < 2; ++UseVSMIndex)
+				{
+					bool bUseVSM = UseVSMIndex > 0;
+					for (int32 UseAdaptiveVolumetricShadowMapIndex = 0; UseAdaptiveVolumetricShadowMapIndex < 2; ++UseAdaptiveVolumetricShadowMapIndex)
+					{
+						bool bUseAdaptiveVolumetricShadowMap = UseAdaptiveVolumetricShadowMapIndex > 0;
+						AddPSOInitializer(bDirectionalLight, bDynamicShadow, bApplyLightFunction, bUseVSM, bUseAdaptiveVolumetricShadowMap);
+					}
+				}
+			}
+		}
+	}
+}
+
+IPSOCollector* CreateTranslucentLightingMaterialPSOCollector(ERHIFeatureLevel::Type FeatureLevel)
+{
+	return new FTranslucentLightingMaterialPSOCollector(FeatureLevel);
+}
+FRegisterPSOCollectorCreateFunction RegisterTranslucentLightingMaterialPSOCollector(&CreateTranslucentLightingMaterialPSOCollector, EShadingPath::Deferred, TranslucentLightingMaterialPSOCollectorName);
+
