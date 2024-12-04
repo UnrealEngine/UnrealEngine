@@ -10,9 +10,9 @@ using Microsoft.Extensions.Logging;
 
 public class EOSSDK : ModuleRules
 {
-	public virtual bool bHasPlatformBaseFile => false;
-	public virtual bool bHasMultiplePlatformSDKBuilds => false;
-	public string KittTargetConfiguration => "shipping";
+	public virtual bool bHasPlatformBaseFile { get { return false; } }
+	public virtual bool bHasMultiplePlatformSDKBuilds { get { return false; } }
+	public string KittTargetConfiguration { get { return "shipping"; } }
 
 	public virtual string EOSSDKPlatformName
 	{
@@ -29,7 +29,13 @@ public class EOSSDK : ModuleRules
 		}
 	}
 
-	public virtual string EOSSDKIdealPlatformSDKVersion => UEBuildPlatformSDK.GetSDKForPlatform(Target.Platform.ToString()).GetInstalledVersion();
+	public virtual string EOSSDKIdealPlatformSDKVersion
+	{
+		get
+		{
+			return UEBuildPlatformSDK.GetSDKForPlatform(Target.Platform.ToString()).GetInstalledVersion();
+		}
+	}
 
 	public virtual string SDKBaseDir
 	{
@@ -55,12 +61,14 @@ public class EOSSDK : ModuleRules
 	{
 		get
 		{
-			if (Target.Platform == UnrealTargetPlatform.IOS)
-			{
+			if(Target.Platform == UnrealTargetPlatform.IOS)
+            {
 				return Path.Combine(SDKBinariesDir, "EOSSDK.framework", "Headers");
 			}
-
-			return Path.Combine(SDKBaseDir, "Include");
+			else
+			{
+				return Path.Combine(SDKBaseDir, "Include");
+			}
 		}
 	}
 
@@ -106,13 +114,19 @@ public class EOSSDK : ModuleRules
 
 	public string SDKBinariesDir => FindPlatformSubDir(Path.Combine(SDKBaseDir, "Bin"));
 
-	public virtual string EngineBinariesDir => Path.Combine(EngineDirectory, "Binaries", Target.Platform.ToString());
+	public virtual string EngineBinariesDir
+	{
+		get
+		{
+			return Path.Combine(EngineDirectory, "Binaries", Target.Platform.ToString());
+		}
+	}
 
 	public virtual string LibraryLinkNameBase
 	{
 		get
 		{
-			if (Target.Platform == UnrealTargetPlatform.Android)
+			if(Target.Platform == UnrealTargetPlatform.Android)
             {
 				return "EOSSDK";
             }
@@ -141,7 +155,7 @@ public class EOSSDK : ModuleRules
 			// Android has one .so per architecture, so just deal with that below.
 			// Other platforms will override this property.
 
-			throw new BuildException("Unsupported platform (LibraryLinkName)");
+			throw new BuildException("Unsupported platform");
 		}
 	}
 
@@ -169,7 +183,7 @@ public class EOSSDK : ModuleRules
 			}
 			// Other platforms will override this property.
 
-			throw new BuildException("Unsupported platform (RuntimeLibraryFileName)");
+			throw new BuildException("Unsupported platform");
 		}
 	}
 
@@ -206,7 +220,7 @@ public class EOSSDK : ModuleRules
 		}
 	}
 	
-	public virtual bool bIncludeKITT => false;
+	public virtual bool bIncludeKITT { get { return false; } }
 
 	public virtual string KittModuleName(string BaseName, string ConfigName)
 	{
@@ -218,13 +232,18 @@ public class EOSSDK : ModuleRules
 		throw new Exception("KITT is not supported on this platform: " + Target.Platform.ToString());
 	}
 
-	public virtual void AddKITTRuntimeDependency(string BaseName, string ConfigName)
+	public virtual void AddKITTRuntimeDependency(string BaseName, string ConfigName, string SubDir = null)
 	{
 		// TODO: Pending further testing in other platforms. Not used by Switch
 		
-		string KittModule = KittModuleName(BaseName, ConfigName) + KittModuleExtension();
-		string KittModuleSource = Path.Combine(SDKBinariesDir, KittModule);
-		string KittModuleTarget = Path.Combine(EngineBinariesDir, KittModule);
+		string CurrentKittModuleName = KittModuleName(BaseName, ConfigName);
+
+		string KittModuleSource = (SubDir != null && SubDir.Length > 0)
+			? Path.Combine(SDKBinariesDir, SubDir, CurrentKittModuleName + KittModuleExtension())
+			: Path.Combine(SDKBinariesDir, CurrentKittModuleName + KittModuleExtension());
+
+		string KittModuleTarget = Path.Combine(EngineBinariesDir, CurrentKittModuleName + KittModuleExtension());
+
 		RuntimeDependencies.Add(KittModuleTarget, KittModuleSource, StagedFileType.NonUFS);
 	}
 
@@ -248,7 +267,7 @@ public class EOSSDK : ModuleRules
 		PublicDefinitions.Add(String.Format("EOSSDK_RUNTIME_LOAD_REQUIRED={0}", bRequiresRuntimeLoad ? 1 : 0));
 		PublicDefinitions.Add(String.Format("EOSSDK_RUNTIME_LIBRARY_NAME=\"{0}\"", RuntimeLibraryFileName));
 
-		if (bHasPlatformBaseFile)
+		if(bHasPlatformBaseFile)
 		{
 			PublicSystemIncludePaths.Add(Path.Combine(SDKIncludesDir, EOSSDKPlatformName));
 			PublicDefinitions.Add(string.Format("EOS_PLATFORM_BASE_FILE_NAME=\"eos_{0}_base.h\"", EOSSDKPlatformName));
@@ -267,7 +286,7 @@ public class EOSSDK : ModuleRules
 				string PluginPath = Utils.MakePathRelativeTo(ModuleDirectory, Target.RelativeEnginePath);
 				AdditionalPropertiesForReceipt.Add("AndroidPlugin", Path.Combine(PluginPath, "EOSSDK_UPL.xml"));
 			}
-		}
+        }
 		else if (Target.Platform == UnrealTargetPlatform.IOS)
 		{
 			if (bEnableLink)
