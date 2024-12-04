@@ -326,9 +326,14 @@ void UUnrealEdEngine::OnEditorElementSelectionChanged(const UTypedElementSelecti
 
 					ComponentVisualizerForSelection.IsEnabledDelegate.Emplace([bIsSelectedComponent = (Comp == SelectedComponent), WeakViz = TWeakPtr<FComponentVisualizer>(Visualizer), Comp]()
 					{
-						if (bIsSelectedComponent || (GetDefault<UEditorPerProjectUserSettings>()->bShowSelectionSubcomponents == true))
+						if (bIsSelectedComponent == true)
 						{
 							return true;
+						}
+
+						if (GetDefault<UEditorPerProjectUserSettings>()->bShowSelectionSubcomponents == false)
+						{
+							return false;
 						}
 
 						bool bShouldShowWithSelection = true;
