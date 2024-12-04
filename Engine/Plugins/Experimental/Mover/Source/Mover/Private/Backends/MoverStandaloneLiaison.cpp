@@ -8,13 +8,25 @@
 
 namespace MoverStandaloneBackendCVars
 { 
+	static void OnRunMovementSimOnAnyThreadChanged(IConsoleVariable* Var)
+	{
+		// Force a refresh of all liaisons when the global 
+		ForEachObjectOfClass(UMoverStandaloneLiaisonComponent::StaticClass(), [&](UObject* AsObj)
+		{
+			if (UMoverStandaloneLiaisonComponent* StandaloneLiaison = CastChecked<UMoverStandaloneLiaisonComponent>(AsObj, ECastCheckedType::NullAllowed))
+			{
+				StandaloneLiaison->SetUseAsyncMovementSimulationTick(StandaloneLiaison->GetUseAsyncMovementSimulationTick());
+			}
+		});
+	}
+
 	// Whether to allow movement simulation ticks on any thread
 	static int32 RunMovementSimOnAnyThread = 0;
 	FAutoConsoleVariableRef CVarMoverStandaloneRunSimOnAnyThread(
 		TEXT("mover.standalone.RunMovementSimOnAnyThread"),
 		RunMovementSimOnAnyThread,
-		TEXT("Whether to allow Mover simulation ticks to run on any thread. Requires use of threadsafe movement modes that do not modify scene components.\n")
-		TEXT("0: Game thread only, 1: Any thread"),
+		TEXT("Whether to allow Mover simulation ticks to run on any thread. Requires use of threadsafe movement modes that do not modify scene components.\nIndividuals must also have their UseAsyncMovementSimulationTick option enabled.\n0: Game thread only, 1: Any thread"),
+		FConsoleVariableDelegate::CreateStatic(&OnRunMovementSimOnAnyThreadChanged),
 		ECVF_Default);
 }
 
@@ -34,7 +46,7 @@ UMoverStandaloneLiaisonComponent::UMoverStandaloneLiaisonComponent(const FObject
 	SimulateMovementTickFunction.bStartWithTickEnabled = true;
 	SimulateMovementTickFunction.SetTickFunctionEnable(true);
 	SimulateMovementTickFunction.TickGroup = TG_PrePhysics;
-	SimulateMovementTickFunction.bRunOnAnyThread = MoverStandaloneBackendCVars::RunMovementSimOnAnyThread;
+	SimulateMovementTickFunction.bRunOnAnyThread = bUseAsyncMovementSimulationTick && MoverStandaloneBackendCVars::RunMovementSimOnAnyThread;
 
 	ApplyStateTickFunction.bCanEverTick = true;
 	ApplyStateTickFunction.bStartWithTickEnabled = true;
@@ -130,6 +142,19 @@ FTickFunction* UMoverStandaloneLiaisonComponent::FindTickFunction(EMoverTickPhas
 
 	return FoundFunction;
 }
+
+
+void UMoverStandaloneLiaisonComponent::SetUseAsyncMovementSimulationTick(bool bUseAsyncMovementSim)
+{
+	bUseAsyncMovementSimulationTick = bUseAsyncMovementSim;
+	SimulateMovementTickFunction.bRunOnAnyThread = bUseAsyncMovementSimulationTick && MoverStandaloneBackendCVars::RunMovementSimOnAnyThread;
+}
+
+bool UMoverStandaloneLiaisonComponent::GetUseAsyncMovementSimulationTick() const
+{
+	return bUseAsyncMovementSimulationTick;
+}
+
 
 void UMoverStandaloneLiaisonComponent::RegisterComponentTickFunctions(bool bRegister)
 {
