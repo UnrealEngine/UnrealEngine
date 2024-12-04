@@ -134,8 +134,8 @@ protected:
 	/** Will the ThreadCountMultiplier value be applied when calculating the dispatch thread count. */
 	bool IsThreadCountMultiplierInUse() const { return KernelType == EPCGKernelType::Custom && DispatchThreadCount != EPCGDispatchThreadCount::Fixed; }
 
-	/** Generate any functions that require code-gen for the shader source. */
-	virtual bool GetGeneratedFunctions(FString* OutFunctions, FText* OutErrorText = nullptr) const;
+	/** Apply any code gen or transformations or expansions to the shader source. */
+	virtual bool ProcessShaderSource(FString* InOutSource, FText* OutErrorText = nullptr) const;
 
 protected:
 	UPROPERTY(EditAnywhere, Category = "Settings")

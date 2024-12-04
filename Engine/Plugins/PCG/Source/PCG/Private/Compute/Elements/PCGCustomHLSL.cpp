@@ -1479,7 +1479,7 @@ bool UPCGCustomHLSLSettings::IsKernelValid(FPCGContext* InContext, bool bQuiet) 
 			return false;
 		}
 
-		if (!GetGeneratedFunctions(/*OutFunctions=*/nullptr, ErrorTextPtr))
+		if (!ProcessShaderSource(/*InOutSource=*/nullptr, ErrorTextPtr))
 		{
 			if (ErrorTextPtr)
 			{
@@ -1721,15 +1721,9 @@ bool UPCGCustomHLSLSettings::AreAllOutputPinsWritten(FText* OutWarningText) cons
 	return true;
 }
 
-bool UPCGCustomHLSLSettings::GetGeneratedFunctions(FString* OutFunctions, FText* OutErrorText) const
+bool UPCGCustomHLSLSettings::ProcessShaderSource(FString* InOutSource, FText* OutErrorText) const
 {
 	TSet<TPair<FString, FString>> PinsRequiringElementCopy;
-
-	// Point processor nodes always copy input to output at the beginning of the kernel.
-	if (KernelType == EPCGKernelType::PointProcessor && GetPointProcessingInputPin() && GetFirstPointOutputPin())
-	{
-		PinsRequiringElementCopy.Emplace({ GetPointProcessingInputPin()->Properties.Label.ToString(), GetFirstPointOutputPin()->Properties.Label.ToString() });
-	}
 
 	const FString Source = ShaderFunctions + TEXT("\n") + ShaderSource;
 
@@ -1782,65 +1776,20 @@ bool UPCGCustomHLSLSettings::GetGeneratedFunctions(FString* OutFunctions, FText*
 		PinsRequiringElementCopy.Emplace({ SourcePinStr, TargetPinStr });
 	}
 
-	if (!OutFunctions)
+	if (!InOutSource)
 	{
 		return true;
 	}
 
-	FString Functions = TEXT("// Generated functions\n");
-
-	for (TPair<FString, FString>& Pair : PinsRequiringElementCopy)
+	// Replace function calls like Out_CopyElementFrom_In(...) with macro PCG_COPY_ALL_ATTRIBUTES_TO_OUTPUT(Out, In, ...).
+	for (const TPair<FString, FString>& SourcePinTargetPin : PinsRequiringElementCopy)
 	{
-		Functions += FString::Format(TEXT(
-			"\n"
-			"// Copy element from pin {0} to pin {1}.\n"
-			"void {1}_CopyElementFrom_{0}(uint {1}_DataIndex, uint {1}_ElementIndex, uint {0}_DataIndex, uint {0}_ElementIndex)\n"
-			"{\n"
-			"    // Copy elements across pins. Loop over all attribute headers, if the address is non-zero, then copy it from pin {0} to pin {1}.\n"
-			"    int NumAttributesRemaining = (int){1}_GetDataNumAttributesInternal({1}_DataIndex);\n"
-			"\n"
-			"    for (int AttributeId = 0; AttributeId < {2}; ++AttributeId)\n"
-			"    {\n"
-			"        const uint {1}_Stride = {1}_GetAttributeStrideInternal({1}_DataIndex, AttributeId);\n"
-			"\n"
-			"        if ({1}_Stride == 0)\n"
-			"        {\n"
-			"            // No output attribute to write to.\n"
-			"            continue;\n"
-			"        }\n"
-			"\n"
-			"        const uint {0}_Stride = {0}_GetAttributeStrideInternal({0}_DataIndex, AttributeId);\n"
-			"        const uint {1}_ElementAddress = {1}_GetElementAddressInternal({1}_DataIndex, {1}_ElementIndex, AttributeId);\n"
-			"\n"
-			"        if ({0}_Stride == {1}_Stride)\n"
-			"        {\n"
-			"            const uint {0}_ElementAddress = {0}_GetElementAddressInternal({0}_DataIndex, {0}_ElementIndex, AttributeId);\n"
-			"\n"
-			"            for (uint Offset = 0; Offset < {1}_Stride; Offset += 4)\n"
-			"            {\n"
-			"                {1}_StoreBufferInternal({1}_ElementAddress + Offset, {0}_LoadBufferInternal({0}_ElementAddress + Offset));\n"
-			"            }\n"
-			"\n"
-			"        }\n"
-			"        else\n"
-			"        {\n"
-			"            for (uint Offset = 0; Offset < {1}_Stride; Offset += 4)\n"
-			"            {\n"
-			"                // Initialize output data (only header part of buffer will be initialized).\n"
-			"                {1}_StoreBufferInternal({1}_ElementAddress + Offset, 0u);\n"
-			"            }\n"
-			"        }\n"
-			"\n"
-			"        if (--NumAttributesRemaining <= 0)\n"
-			"        {\n"
-			"            break; // We can early-out when we've looked at all the possible attributes\n"
-			"        }\n"
-			"    }\n"
-			"}\n"),
-			{ Pair.Key, Pair.Value, PCGComputeConstants::MAX_NUM_ATTRS });
+		InOutSource->ReplaceInline(
+			*FString::Format(TEXT("{1}_CopyElementFrom_{0}("), { SourcePinTargetPin.Key, SourcePinTargetPin.Value }),
+			*FString::Format(TEXT("PCG_COPY_ALL_ATTRIBUTES_TO_OUTPUT({1}, {0}, "), { SourcePinTargetPin.Key, SourcePinTargetPin.Value })
+		);
 	}
 
-	*OutFunctions = Functions;
 	return true;
 }
 
@@ -1849,16 +1798,16 @@ FString UPCGCustomHLSLSettings::GetCookedKernelSource(const FPCGKernelAttributeT
 	const FIntVector GroupSize(PCGComputeConstants::THREAD_GROUP_SIZE, 1, 1);
 
 	FString Source = ShaderSource;
-
-	FString Functions;
-	GetGeneratedFunctions(&Functions);
-	Functions += (TEXT("\n\n// User kernel functions\n") + ShaderFunctions);
+	FString Functions = TEXT("\n\n// User kernel functions\n") + ShaderFunctions;
 
 #if PLATFORM_WINDOWS
 	// Remove old-school stuff.
 	Source.ReplaceInline(TEXT("\r"), TEXT(""));
 	Functions.ReplaceInline(TEXT("\r"), TEXT(""));
 #endif
+
+	ProcessShaderSource(&Source);
+	ProcessShaderSource(&Functions);
 
 	// We inject attribute IDs directly into the source. This is most efficient and saves us passing them into the kernel. However
 	// the trade off is that a shader with a shared source will generate multiple variants if used in different compute graphs with
@@ -1887,6 +1836,7 @@ FString UPCGCustomHLSLSettings::GetCookedKernelSource(const FPCGKernelAttributeT
 		Includes += TEXT("#include \"/Engine/Private/ComputeShaderUtils.ush\"\n");
 		Includes += TEXT("#include \"/Engine/Private/Quaternion.ush\"\n");
 		Includes += TEXT("#include \"/Plugin/PCG/Private/PCGShaderUtils.ush\"\n");
+		Includes += TEXT("#include \"/Plugin/PCG/Private/PCGShaderUtilsInternal.ush\"\n");
 	}
 
 	const FString KernelFunc = FString::Printf(
@@ -1943,7 +1893,7 @@ FString UPCGCustomHLSLSettings::GetCookedKernelSource(const FPCGKernelAttributeT
 			KernelSpecificPreamble += FString::Format(TEXT(
 				"\n"
 				"// Point processor always initializes outputs by copying input data elements.\n"
-				"{1}_CopyElementFrom_{0}({1}_DataIndex, ElementIndex, {0}_DataIndex, ElementIndex);\n"),
+				"PCG_COPY_ALL_ATTRIBUTES_TO_OUTPUT({1}, {0}, {1}_DataIndex, ElementIndex, {0}_DataIndex, ElementIndex);\n"),
 				{ InputPin->Properties.Label.ToString(), OutputPin->Properties.Label.ToString() });
 		}
 	}
