@@ -137,7 +137,7 @@ FMoviePipelineShotRenderTelemetry FMoviePipelineTelemetry::GatherShotRenderTelem
 	FMoviePipelineShotRenderTelemetry Telemetry;
 	Telemetry.bIsGraph = true;
 
-	const FIntPoint Resolution = UMovieGraphBlueprintLibrary::GetEffectiveOutputResolution(InEvaluatedConfig);
+	const FIntPoint Resolution = UMovieGraphBlueprintLibrary::GetOverscannedResolution(InEvaluatedConfig);
 	Telemetry.ResolutionX = Resolution.X;
 	Telemetry.ResolutionY = Resolution.Y;
 
@@ -187,7 +187,7 @@ FMoviePipelineShotRenderTelemetry FMoviePipelineTelemetry::GatherShotRenderTelem
 	Telemetry.bIsGraph = false;
 
 	UMoviePipelinePrimaryConfig* PrimaryConfig = InShot->GetTypedOuter<UMoviePipelineExecutorJob>()->GetConfiguration();
-	const FIntPoint Resolution = UMoviePipelineBlueprintLibrary::GetEffectiveOutputResolution(PrimaryConfig, InShot);
+	const FIntPoint Resolution = UMoviePipelineBlueprintLibrary::GetOverscannedResolution(PrimaryConfig, InShot);
 	Telemetry.ResolutionX = Resolution.X;
 	Telemetry.ResolutionY = Resolution.Y;
 	

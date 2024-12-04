@@ -172,8 +172,9 @@ void FMovieGraphDeferredPass::Render(const FMovieGraphTraversalContext& InFrameT
 
 	// ToDo: When tiling is used, this should be the size of the per-tile backbuffer
 	const float CameraOverscan = GetRenderer()->GetCameraOverscan(LayerData.CameraIndex);
-	FIntPoint AccumulatorResolution = UMovieGraphBlueprintLibrary::GetEffectiveOutputResolution(InTimeData.EvaluatedConfig, CameraOverscan);
-	FIntPoint BackbufferResolution = AccumulatorResolution;
+	FIntPoint OverscannedResolution = UMovieGraphBlueprintLibrary::GetOverscannedResolution(InTimeData.EvaluatedConfig, CameraOverscan);
+	FIntPoint AccumulatorResolution = OverscannedResolution;
+	FIntPoint BackbufferResolution = UMovieGraphBlueprintLibrary::GetBackbufferResolution(InTimeData.EvaluatedConfig, CameraOverscan);
 	
 	DefaultRenderer::FRenderTargetInitParams RenderTargetInitParams = GetRenderTargetInitParams(InTimeData, AccumulatorResolution);
 	UTextureRenderTarget2D* RenderTarget = GraphRenderer->GetOrCreateViewRenderTarget(RenderTargetInitParams, RenderDataIdentifier);
@@ -299,6 +300,7 @@ void FMovieGraphDeferredPass::Render(const FMovieGraphTraversalContext& InFrameT
 			UpdatedTraversalContext.RenderDataIdentifier = RenderDataIdentifier;
 
 			SampleState.TraversalContext = MoveTemp(UpdatedTraversalContext);
+			SampleState.OverscannedResolution = OverscannedResolution;
 			SampleState.BackbufferResolution = BackbufferResolution;
 			SampleState.AccumulatorResolution = AccumulatorResolution;
 			SampleState.bWriteSampleToDisk = bWriteAllSamples;

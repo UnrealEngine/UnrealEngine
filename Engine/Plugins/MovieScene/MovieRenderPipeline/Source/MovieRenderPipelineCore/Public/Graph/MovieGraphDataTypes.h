@@ -388,7 +388,10 @@ namespace UE::MovieGraph
 		/** The traversal context used to read graph values at the time of submission. */
 		FMovieGraphTraversalContext TraversalContext;
 
-		/** The backbuffer resolution of this render resource (ie: the resolution the sample was rendered at). */
+		/** The desired output resolution scaled by any configured overscan */
+		FIntPoint OverscannedResolution;
+		
+		/** The backbuffer resolution of this render resource (ie: the resolution the sample was rendered at). Includes overscan and tiling */
 		FIntPoint BackbufferResolution;
 
 		/** 

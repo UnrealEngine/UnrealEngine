@@ -92,15 +92,10 @@ void UMoviePipeline::SetupRenderingPipelineForShot(UMoviePipelineExecutorShot* I
 	CameraOverscanCache.Add(INDEX_NONE, CameraOverscan);
 	
 	FIntPoint BackbufferTileCount = FIntPoint(HighResSettings->TileCount, HighResSettings->TileCount);
-	FIntPoint OutputResolution = UMoviePipelineBlueprintLibrary::GetEffectiveOutputResolution(GetPipelinePrimaryConfig(), InShot, CameraOverscan);
+	FIntPoint TotalResolution = UMoviePipelineBlueprintLibrary::GetOverscannedResolution(GetPipelinePrimaryConfig(), InShot, CameraOverscan);
 
 	// Figure out how big each sub-region (tile) is.
-	FIntPoint BackbufferResolution = FIntPoint(
-		FMath::CeilToInt((float)OutputResolution.X / (float)HighResSettings->TileCount),
-		FMath::CeilToInt((float)OutputResolution.Y / (float)HighResSettings->TileCount));
-
-	// Then increase each sub-region by the overlap amount.
-	BackbufferResolution = HighResSettings->CalculatePaddedBackbufferSize(BackbufferResolution);
+	FIntPoint BackbufferResolution = UMoviePipelineBlueprintLibrary::GetBackbufferResolution(GetPipelinePrimaryConfig(), InShot, CameraOverscan);
 
 	{
 		int32 MaxResolution = GetMax2DTextureDimension();
@@ -118,9 +113,6 @@ void UMoviePipeline::SetupRenderingPipelineForShot(UMoviePipelineExecutorShot* I
 		}
 	}
 
-	// Note how many tiles we wish to render with.
-	BackbufferTileCount = FIntPoint(HighResSettings->TileCount, HighResSettings->TileCount);
-
 	const ERHIFeatureLevel::Type FeatureLevel = GetWorld()->GetFeatureLevel();
 
 	// Initialize our render pass. This is a copy of the settings to make this less coupled to the Settings UI.
@@ -137,7 +129,7 @@ void UMoviePipeline::SetupRenderingPipelineForShot(UMoviePipelineExecutorShot* I
 		NumOutputPasses++;
 	}
 
-	UE_LOG(LogMovieRenderPipeline, Log, TEXT("Finished setting up rendering for shot. Shot has %d Passes. Total resolution: (%dx%d) Individual tile resolution: (%dx%d). Tile count: (%dx%d)"), NumOutputPasses, OutputResolution.X, OutputResolution.Y, BackbufferResolution.X, BackbufferResolution.Y, BackbufferTileCount.X, BackbufferTileCount.Y);
+	UE_LOG(LogMovieRenderPipeline, Log, TEXT("Finished setting up rendering for shot. Shot has %d Passes. Total resolution: (%dx%d) Individual tile resolution: (%dx%d). Tile count: (%dx%d)"), NumOutputPasses, TotalResolution.X, TotalResolution.Y, BackbufferResolution.X, BackbufferResolution.Y, BackbufferTileCount.X, BackbufferTileCount.Y);
 }
 
 void UMoviePipeline::TeardownRenderingPipelineForShot(UMoviePipelineExecutorShot* InShot)
@@ -235,7 +227,7 @@ void UMoviePipeline::RenderFrame()
 	
 	FIntPoint TileCount = FIntPoint(HighResSettings->TileCount, HighResSettings->TileCount);
 	FIntPoint OriginalTileCount = TileCount;
-	FIntPoint OutputResolution = UMoviePipelineBlueprintLibrary::GetEffectiveOutputResolution(GetPipelinePrimaryConfig(), ActiveShotList[CurrentShotIndex], CameraOverscan);
+	FIntPoint OverscannedResolution = UMoviePipelineBlueprintLibrary::GetOverscannedResolution(GetPipelinePrimaryConfig(), ActiveShotList[CurrentShotIndex], CameraOverscan);
 
 	int32 NumSpatialSamples = AntiAliasingSettings->SpatialSampleCount;
 	int32 NumTemporalSamples = AntiAliasingSettings->TemporalSampleCount;
@@ -479,7 +471,7 @@ void UMoviePipeline::RenderFrame()
 				}
 
 				// Render each output pass
-				FMoviePipelineRenderPassMetrics SampleStateForCurrentResolution = UE::MoviePipeline::GetRenderPassMetrics(GetPipelinePrimaryConfig(), ActiveShotList[CurrentShotIndex], SampleState, OutputResolution);
+				FMoviePipelineRenderPassMetrics SampleStateForCurrentResolution = UE::MoviePipeline::GetRenderPassMetrics(GetPipelinePrimaryConfig(), ActiveShotList[CurrentShotIndex], SampleState, OverscannedResolution);
 				for (UMoviePipelineRenderPass* RenderPass : InputBuffers)
 				{
 					RenderPass->RenderSample_GameThread(SampleStateForCurrentResolution);

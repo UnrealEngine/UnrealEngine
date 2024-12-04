@@ -88,7 +88,7 @@ void UMovieGraphVideoOutputNode::OnReceiveImageDataImpl(UMovieGraphPipeline* InP
 		// Pixel data pointer for the cropped result to ensure it stays in memory while the image write is processed
 		TUniquePtr<FImagePixelData> CroppedPixelData;
 		const bool bIsCropRectValid = !Payload->CropRectangle.IsEmpty();
-		const bool bCanCropResolution = RenderPassData.Value->GetSize() == Payload->BackbufferResolution;
+		const bool bCanCropResolution = RenderPassData.Value->GetSize() == Payload->OverscannedResolution;
 		if (ShouldCropOverscanImpl() && bIsCropRectValid && bCanCropResolution)
 		{
 			switch (RenderPassData.Value->GetType())
@@ -322,7 +322,7 @@ UMovieGraphVideoOutputNode::FMovieGraphCodecWriterWithPromise* UMovieGraphVideoO
 		FIntPoint OutputResolution = InRenderPassData.Value->GetSize();
 		
 		const bool bIsCropRectValid = !Payload->CropRectangle.IsEmpty();
-		const bool bCanCropResolution = InRenderPassData.Value->GetSize() == Payload->BackbufferResolution;
+		const bool bCanCropResolution = InRenderPassData.Value->GetSize() == Payload->OverscannedResolution;
 		if (ShouldCropOverscanImpl() && bIsCropRectValid && bCanCropResolution)
 		{
 			OutputResolution = Payload->CropRectangle.Size();

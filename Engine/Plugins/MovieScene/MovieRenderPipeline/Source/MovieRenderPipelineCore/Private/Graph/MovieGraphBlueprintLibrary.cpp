@@ -367,6 +367,11 @@ int32 UMovieGraphBlueprintLibrary::GetCurrentVersionNumber(const UMovieGraphPipe
 
 FIntPoint UMovieGraphBlueprintLibrary::GetEffectiveOutputResolution(UMovieGraphEvaluatedConfig* InEvaluatedGraph, float DefaultOverscan)
 {
+	return GetOverscannedResolution(InEvaluatedGraph, DefaultOverscan);
+}
+
+FIntPoint UMovieGraphBlueprintLibrary::GetDesiredOutputResolution(UMovieGraphEvaluatedConfig* InEvaluatedGraph)
+{
 	if (!InEvaluatedGraph)
 	{
 		FFrame::KismetExecutionMessage(TEXT("InEvaluatedGraph cannot be null."), ELogVerbosity::Error);
@@ -378,16 +383,6 @@ FIntPoint UMovieGraphBlueprintLibrary::GetEffectiveOutputResolution(UMovieGraphE
 	if (!ensure(OutputSetting))
 	{
 		return FIntPoint();
-	}
-
-	float RescaledOverscan = DefaultOverscan;
-	if (UMovieGraphCameraSettingNode* CameraSetting = InEvaluatedGraph->GetSettingForBranch<UMovieGraphCameraSettingNode>(UMovieGraphNode::GlobalsPinName, bIncludeCDOs))
-	{
-		if (CameraSetting->bOverride_OverscanPercentage)
-		{
-			// The old system used [0-1] range for floats, the new system will use [0-100], so we rescale down before calling through.
-			RescaledOverscan = FMath::Clamp(CameraSetting->OverscanPercentage / 100.f, 0.f, 1.f);
-		}
 	}
 
 	// We need to look at the Project Settings for the latest value for a given profile
@@ -402,7 +397,45 @@ FIntPoint UMovieGraphBlueprintLibrary::GetEffectiveOutputResolution(UMovieGraphE
 		NamedResolution = OutputSetting->OutputResolution;
 	}
 
-	return UMoviePipelineBlueprintLibrary::Utility_GetEffectiveOutputResolution(RescaledOverscan, NamedResolution.Resolution);
+	return NamedResolution.Resolution;
+}
+
+FIntPoint UMovieGraphBlueprintLibrary::GetOverscannedResolution(UMovieGraphEvaluatedConfig* InEvaluatedGraph, float DefaultOverscan)
+{
+	if (!InEvaluatedGraph)
+    {
+    	FFrame::KismetExecutionMessage(TEXT("InEvaluatedGraph cannot be null."), ELogVerbosity::Error);
+    	return FIntPoint();
+    }
+
+	FIntPoint DesiredOutputResolution = GetDesiredOutputResolution(InEvaluatedGraph);
+	
+    constexpr bool bIncludeCDOs = false;
+    float RescaledOverscan = DefaultOverscan;
+    if (UMovieGraphCameraSettingNode* CameraSetting = InEvaluatedGraph->GetSettingForBranch<UMovieGraphCameraSettingNode>(UMovieGraphNode::GlobalsPinName, bIncludeCDOs))
+    {
+    	if (CameraSetting->bOverride_OverscanPercentage)
+    	{
+    		// The old system used [0-1] range for floats, the new system will use [0-100], so we rescale down before calling through.
+    		RescaledOverscan = FMath::Clamp(CameraSetting->OverscanPercentage / 100.f, 0.f, 1.f);
+    	}
+    }
+    
+	return UMoviePipelineBlueprintLibrary::ScaleResolutionByOverscan(RescaledOverscan, DesiredOutputResolution);
+}
+
+FIntPoint UMovieGraphBlueprintLibrary::GetBackbufferResolution(UMovieGraphEvaluatedConfig* InEvaluatedGraph, float DefaultOverscan)
+{
+	if (!InEvaluatedGraph)
+	{
+		FFrame::KismetExecutionMessage(TEXT("InEvaluatedGraph cannot be null."), ELogVerbosity::Error);
+		return FIntPoint();
+	}
+
+	FIntPoint OverscannedResolution = GetOverscannedResolution(InEvaluatedGraph, DefaultOverscan);
+
+	// TODO: When tiling support is added, compute the appropriate backbuffer resolution from OverscannedResolution using tile count and return it
+	return OverscannedResolution;
 }
 
 FIntRect UMovieGraphBlueprintLibrary::GetOverscanCropRectangle(UMovieGraphEvaluatedConfig* InEvaluatedGraph, float DefaultOverscan)
@@ -412,23 +445,15 @@ FIntRect UMovieGraphBlueprintLibrary::GetOverscanCropRectangle(UMovieGraphEvalua
 		FFrame::KismetExecutionMessage(TEXT("InEvaluatedGraph cannot be null."), ELogVerbosity::Error);
 		return FIntRect();
 	}
-	
-	const FIntPoint OverscannedResolution = GetEffectiveOutputResolution(InEvaluatedGraph, DefaultOverscan);
-	
-	constexpr bool bIncludeCDOs = true;
-	const UMovieGraphGlobalOutputSettingNode* OutputSetting = InEvaluatedGraph->GetSettingForBranch<UMovieGraphGlobalOutputSettingNode>(UMovieGraphNode::GlobalsPinName, bIncludeCDOs);
-	if (!ensure(OutputSetting))
-	{
-		return FIntRect();
-	}
 
-	const FIntPoint OutputResolution = OutputSetting->OutputResolution.Resolution;
-	
+	const FIntPoint DesiredOutputResolution = GetDesiredOutputResolution(InEvaluatedGraph);
+	const FIntPoint OverscannedResolution = GetOverscannedResolution(InEvaluatedGraph, DefaultOverscan);
+
 	FIntRect CropRect;
 
 	// Overscan is symmetrical, so this difference is always evenly divisible by 2.
-	CropRect.Min = (OverscannedResolution - OutputResolution) / 2;
-	CropRect.Max = CropRect.Min + OutputResolution;
+	CropRect.Min = (OverscannedResolution - DesiredOutputResolution) / 2;
+	CropRect.Max = CropRect.Min + DesiredOutputResolution;
 
 	return CropRect;
 }

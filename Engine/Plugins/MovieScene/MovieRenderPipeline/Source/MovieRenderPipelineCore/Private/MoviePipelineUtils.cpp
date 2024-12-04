@@ -1242,7 +1242,10 @@ namespace UE
 				OutRenderPassMetrics.ProjectionMatrixJitterAmount = FVector2D((float)(OutRenderPassMetrics.SpatialShiftX) * 2.0f / BackbufferResolution.X, (float)OutRenderPassMetrics.SpatialShiftY * -2.0f / BackbufferResolution.Y);
 
 				OutRenderPassMetrics.BackbufferSize = BackbufferResolution;
+				PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				OutRenderPassMetrics.EffectiveOutputResolution = InEffectiveOutputResolution;
+				PRAGMA_ENABLE_DEPRECATION_WARNINGS
+				OutRenderPassMetrics.OverscannedResolution = InEffectiveOutputResolution;
 
 
 				FIntRect CropRect;

@@ -148,9 +148,26 @@ public:
 	static int32 GetCurrentVersionNumber(const UMoviePipeline* InMoviePipeline);
 	
 	/** In case of Overscan percentage being higher than 0 we render additional pixels. This function returns the resolution with overscan taken into account. */
-	UFUNCTION(BlueprintCallable, Category = "Movie Render Pipeline")
+	UFUNCTION(BlueprintCallable, Category = "Movie Render Pipeline", meta=(DeprecatedFunction, DeprecationMessage = "Use GetOverscannedResolution instead"))
+	UE_DEPRECATED(5.6, "GetEffectiveOutputResolution is deprecated, use GetOverscannedResolution to get the overscanned resolution instead")
 	static FIntPoint GetEffectiveOutputResolution(UMoviePipelinePrimaryConfig* InPrimaryConfig, UMoviePipelineExecutorShot* InPipelineExecutorShot, float DefaultOverscan = 0.0f);
 
+	/** 
+	 * Gets the desired output resolution for the movie render queue as specified by the user. Does not include overscan, tiling, or aspect ratio constraints,
+	 * and is the target resolution that the pipeline will generally output (e.g. when cropping overscan in non-EXR formats). Use GetOverscannedResolution or
+	 * GetBackbufferResolution to get resolutions that factor in overscan and tiling, respectively
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Movie Render Pipeline")
+	static FIntPoint GetDesiredOutputResolution(const UMoviePipelinePrimaryConfig* InPrimaryConfig);
+
+	/** Gets the overscanned resolution, which is the target output resolution scaled by any configured overscan amount */
+	UFUNCTION(BlueprintCallable, Category = "Movie Render Pipeline")
+	static FIntPoint GetOverscannedResolution(const UMoviePipelinePrimaryConfig* InPrimaryConfig, const UMoviePipelineExecutorShot* InPipelineExecutorShot, float InDefaultOverscan = 0.0f);
+	
+	/** Gets the resolution that will be used by the engine when rendering a frame. Includes overscan and tiling */
+	UFUNCTION(BlueprintCallable, Category = "Movie Render Pipeline")
+	static FIntPoint GetBackbufferResolution(const UMoviePipelinePrimaryConfig* InPrimaryConfig, const UMoviePipelineExecutorShot* InPipelineExecutorShot, float InDefaultOverscan = 0.0f);
+	
 	/**
 	 * Gets a rectangle that will crop out any overscan applied to the scene. If there is no overscan, the rectangle returned will match the backbuffer rectangle
 	 * @param InPrimaryConfig			- The pipeline configuration that will provide context for resolving the resolution
@@ -179,8 +196,8 @@ private:
 	// Give the graph BP library access to shared utility methods
 	friend class UMovieGraphBlueprintLibrary;
 
-	/** Get the effective output resolution, taking into account overscan. */
-	static FIntPoint Utility_GetEffectiveOutputResolution(const float OverscanPercentage, const FIntPoint& InOutputResolution);
+	/** Scales the specified resolution by the specified overscan amount, performing appropriate clamping and rounding */
+	static FIntPoint ScaleResolutionByOverscan(const float OverscanPercentage, const FIntPoint& InOutputResolution);
 
 	/** Get the current cine camera in use, or nullptr if there is none. */
 	static UCineCameraComponent* Utility_GetCurrentCineCamera(const UWorld* InWorld);

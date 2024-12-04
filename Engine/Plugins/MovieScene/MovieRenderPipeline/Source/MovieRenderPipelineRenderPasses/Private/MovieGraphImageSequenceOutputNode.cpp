@@ -160,11 +160,9 @@ void UMovieGraphImageSequenceOutputNode::OnReceiveImageDataImpl(UMovieGraphPipel
 		UE::MovieGraph::FMovieGraphSampleState* Payload = RenderData.Value->GetPayload<UE::MovieGraph::FMovieGraphSampleState>();
 
 		// If the overscan isn't cropped from the final image, offset any composites to the top-left of the original frustum
-		// TODO: Would prefer to check against "effective output resolution" (desired resolution scaled by overscan) but MRG does not pass that value down.
-		// This should be addressed in UE-228752
 		FIntPoint CompositeOffset = FIntPoint::ZeroValue;
 		const bool bIsCropRectValid = !Payload->CropRectangle.IsEmpty();
-		const bool bCanCropResolution = RenderData.Value->GetSize() == Payload->BackbufferResolution;
+		const bool bCanCropResolution = RenderData.Value->GetSize() == Payload->OverscannedResolution;
 		if (ShouldCropOverscanImpl() && bIsCropRectValid && bCanCropResolution)
 		{
 			switch (RenderData.Value->GetType())
@@ -311,6 +309,8 @@ void UMovieGraphImageSequenceOutputNode_EXR::UpdateTaskPerLayer(
 		InOutImageTask.Height = Resolution.Y;
 
 		InOutImageTask.OverscanPercentage = Payload->OverscanFraction;
+		InOutImageTask.CropRectangle = Payload->CropRectangle;
+		
 #if WITH_OCIO
 		if (bEnabledOCIO)
 		{

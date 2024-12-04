@@ -44,7 +44,7 @@ public:
 	virtual UE::MoviePipeline::FImagePassCameraViewData GetCameraInfo(FMoviePipelineRenderPassMetrics& InOutSampleState, IViewCalcPayload* OptPayload = nullptr) const override;
 	virtual void BlendPostProcessSettings(FSceneView* InView, FMoviePipelineRenderPassMetrics& InOutSampleState, IViewCalcPayload* OptPayload = nullptr) override;
 
-	virtual FIntPoint GetEffectiveOutputResolutionForCamera(const int32 InCameraIndex) const override;
+	virtual FIntPoint GetOverscannedResolutionForCamera(const int32 InCameraIndex) const override;
 	// ~UMoviePipelineDeferredPassBase
 
 #if WITH_EDITOR

@@ -87,8 +87,11 @@ protected:
 	virtual FString GetCameraNameOverride(const int32 InCameraIndex) const;
 
 	virtual FMoviePipelineRenderPassMetrics GetRenderPassMetricsForCamera(const int32 InCameraIndex, const FMoviePipelineRenderPassMetrics& InSampleState) const;
-	virtual FIntPoint GetEffectiveOutputResolutionForCamera(const int32 InCameraIndex) const;
 
+	UE_DEPRECATED(5.6, "GetEffectiveOutputResolutionForCamera is deprecated. Use GetOverscannedResolutionForCamera instead")
+	virtual FIntPoint GetEffectiveOutputResolutionForCamera(const int32 InCameraIndex) const;
+	virtual FIntPoint GetOverscannedResolutionForCamera(const int32 InCameraIndex) const;
+	
 	bool IsUsingDataLayers() const;
 	int32 GetNumStencilLayers() const;
 	TArray<FString> GetStencilLayerNames() const;

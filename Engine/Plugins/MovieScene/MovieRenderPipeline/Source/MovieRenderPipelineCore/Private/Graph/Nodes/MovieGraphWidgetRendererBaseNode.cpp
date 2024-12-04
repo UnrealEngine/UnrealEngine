@@ -114,6 +114,7 @@ void UMovieGraphWidgetRendererBaseNode::FMovieGraphWidgetPass::Render(const FMov
 	}
 
 	const float CameraOverscan = Renderer->GetCameraOverscan(LayerData.CameraIndex);
+	const FIntPoint OverscannedResolution = UMovieGraphBlueprintLibrary::GetOverscannedResolution(InTimeData.EvaluatedConfig, CameraOverscan);
 	const FIntRect CropRect = UMovieGraphBlueprintLibrary::GetOverscanCropRectangle(InTimeData.EvaluatedConfig, CameraOverscan);
 	
 	// Composited elements should be sized to the original frustum size, as the final image is either cropped to that size, or the composite will be offset
@@ -164,7 +165,7 @@ void UMovieGraphWidgetRendererBaseNode::FMovieGraphWidgetPass::Render(const FMov
 		ENQUEUE_RENDER_COMMAND(WidgetRenderTargetResolveCommand)(
 			[InTimeData, InFrameTraversalContext, RenderTargetInitParams, RenderDataIdentifier = this->RenderDataIdentifier,
 			bComposite = ParentNodeThisFrame->bCompositeOntoFinalImage, CompositingSortOrder = GetCompositingSortOrder(),
-			BackbufferRenderTarget, OutputMerger, OutputResolution](FRHICommandListImmediate& RHICmdList)
+			BackbufferRenderTarget, OutputMerger, OverscannedResolution, CropRect, OutputResolution](FRHICommandListImmediate& RHICmdList)
 			{
 				const FIntRect SourceRect = FIntRect(0, 0, BackbufferRenderTarget->GetSizeXY().X, BackbufferRenderTarget->GetSizeXY().Y);
 
@@ -189,7 +190,9 @@ void UMovieGraphWidgetRendererBaseNode::FMovieGraphWidgetPass::Render(const FMov
 				TSharedRef<UE::MovieGraph::FMovieGraphSampleState> SampleStatePayload =
 					MakeShared<UE::MovieGraph::FMovieGraphSampleState>();
 				SampleStatePayload->TraversalContext = MoveTemp(UpdatedTraversalContext);
+				SampleStatePayload->OverscannedResolution = OverscannedResolution;
 				SampleStatePayload->BackbufferResolution = RenderTargetInitParams.Size;
+				SampleStatePayload->CropRectangle = CropRect;
 				SampleStatePayload->bRequiresAccumulator = false;
 				SampleStatePayload->bFetchFromAccumulator = false;
 				SampleStatePayload->bCompositeOnOtherRenders = bComposite;

@@ -210,7 +210,7 @@ void UMoviePipelineImageSequenceOutputBase::OnReceiveImageDataImpl(FMoviePipelin
 
 		// For now, only passes that were rendered at the overscanned resolution can be cropped using the crop rectangle
 		const bool bIsCropRectValid = !Payload->SampleState.CropRectangle.IsEmpty();
-		const bool bCanCropResolution = RenderPassData.Value->GetSize() == Payload->SampleState.EffectiveOutputResolution;
+		const bool bCanCropResolution = RenderPassData.Value->GetSize() == Payload->SampleState.OverscannedResolution;
 		if (ShouldCropOverscanImpl() && bIsCropRectValid && bCanCropResolution)
 		{
 			switch (RenderPassData.Value->GetType())

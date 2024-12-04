@@ -930,6 +930,16 @@ struct FMoviePipelineFilenameResolveParams
 struct FMoviePipelineRenderPassMetrics
 {
 public:
+	// Manual default constructors to avoid deprecation warnings/errors on EffectiveOutputResolution
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FMoviePipelineRenderPassMetrics() = default;
+	~FMoviePipelineRenderPassMetrics() = default;
+	FMoviePipelineRenderPassMetrics(const FMoviePipelineRenderPassMetrics&) = default;
+	FMoviePipelineRenderPassMetrics(FMoviePipelineRenderPassMetrics&&) = default;
+	FMoviePipelineRenderPassMetrics& operator=(const FMoviePipelineRenderPassMetrics&) = default;
+	FMoviePipelineRenderPassMetrics& operator=(FMoviePipelineRenderPassMetrics&&) = default;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	
 	/** What FrameIndex should the FSceneView use for its internal index. Used to ensure samples have unique TAA/Raytracing/etc. sequences */
 	int32 FrameIndex;
 
@@ -976,8 +986,12 @@ public:
 	FIntPoint BackbufferSize;
 
 	/** Full Output image resolution for this shot. */
+	UE_DEPRECATED(5.6, "EffectiveOutputResolution is deprecated. Use OverscannedResolution instead")
 	FIntPoint EffectiveOutputResolution;
 
+	/** The overscanned resolution, computed by scaling the desired output resolution by any configured overscan */
+	FIntPoint OverscannedResolution;
+	
 	/** How big is an individual tile for this sample? This is the final target size divided by the number of tiles (without padding added) */
 	FIntPoint TileSize;
 

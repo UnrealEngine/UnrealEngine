@@ -130,13 +130,13 @@ bool FEXRImageWriteTask::WriteToDisk()
 		// Data Window specifies how much data is in the actual file, ie: 1920x1080
 		IMATH_NAMESPACE::Box2i DataWindow = IMATH_NAMESPACE::Box2i(IMATH_NAMESPACE::V2i(0,0), IMATH_NAMESPACE::V2i(Width - 1, Height - 1));
 		
-		float BorderRatio = FMath::Clamp((OverscanPercentage / (1.0f + OverscanPercentage)) / 2.0f, 0.0f, 0.5f);
-		int32 OverscanBorderWidth = FMath::RoundToInt(Width * BorderRatio);
-		int32 OverscanBorderHeight = FMath::RoundToInt(Height * BorderRatio);
-
+		const bool bIsCropRectValid = !CropRectangle.IsEmpty() &&
+			CropRectangle.Min.X >= 0 && CropRectangle.Min.Y >= 0 &&
+			CropRectangle.Max.X <= Width && CropRectangle.Max.Y <= Height;
+		
 		// Taking Overscan into account.
-		IMATH_NAMESPACE::V2i TopLeft = IMATH_NAMESPACE::V2i(OverscanBorderWidth, OverscanBorderHeight);
-		IMATH_NAMESPACE::V2i BottomRight = IMATH_NAMESPACE::V2i(Width - OverscanBorderWidth - 1, Height - OverscanBorderHeight - 1);
+		IMATH_NAMESPACE::V2i TopLeft = IMATH_NAMESPACE::V2i(bIsCropRectValid ? CropRectangle.Min.X : 0, bIsCropRectValid ? CropRectangle.Min.Y : 0);
+		IMATH_NAMESPACE::V2i BottomRight = IMATH_NAMESPACE::V2i(bIsCropRectValid ? CropRectangle.Max.X - 1 : Width - 1, bIsCropRectValid ? CropRectangle.Max.Y - 1 : Height - 1);
 
 		// Display Window specifies the total 'visible' area of the output file. 
 		// The Display Window always starts at 0,0, but Data Window can go negative to
@@ -662,6 +662,7 @@ void UMoviePipelineImageSequenceOutput_EXR::OnReceiveImageDataImpl(FMoviePipelin
 				// Only check the main image pass for transparent output since that's generally considered the 'preview'.
 				bRequiresTransparentOutput = Payload->bRequireTransparentOutput;
 				MultiLayerImageTask->OverscanPercentage = Payload->SampleState.OverscanPercentage;
+				MultiLayerImageTask->CropRectangle = Payload->SampleState.CropRectangle;
 			}
 			else
 			{

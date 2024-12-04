@@ -236,7 +236,7 @@ void UMoviePipelineVideoOutputBase::OnReceiveImageDataImpl(FMoviePipelineMergerO
 		// Pixel data pointer for the cropped result to ensure it stays in memory while the image write is processed
 		TUniquePtr<FImagePixelData> CroppedPixelData;
 		const bool bIsCropRectValid = !Payload->SampleState.CropRectangle.IsEmpty();
-		const bool bCanCropResolution = RenderPassData.Value->GetSize() == Payload->SampleState.EffectiveOutputResolution;
+		const bool bCanCropResolution = RenderPassData.Value->GetSize() == Payload->SampleState.OverscannedResolution;
 		if (ShouldCropOverscanImpl() && bIsCropRectValid && bCanCropResolution)
 		{
 			switch (RenderPassData.Value->GetType())

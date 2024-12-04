@@ -67,9 +67,38 @@ public:
 	* @param	DefaultOverscan		- The default overscan to use if there are no camera settings that provide an overscan override value, from 0.0 to 1.0
 	* @return						- The output resolution, taking into account overscan
 	*/
-	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
+	UFUNCTION(BlueprintCallable, Category = "Movie Graph", meta=(DeprecatedFunction, DeprecationMessage = "Use GetOverscannedResolution instead"))
+	UE_DEPRECATED(5.6, "GetEffectiveOutputResolution is deprecated. Use GetOverscannedResolution instead")
 	static FIntPoint GetEffectiveOutputResolution(UMovieGraphEvaluatedConfig* InEvaluatedGraph, float DefaultOverscan = 0.0f);
 
+	/**
+	 * Gets the desired output resolution for the movie render graph as specified by the user. Does not include overscan, tiling, or aspect ratio constraints,
+	 * and is the target resolution that the pipeline will generally output (e.g. when cropping overscan in non-EXR formats). Use GetOverscannedResolution or
+	 * GetBackbufferResolution to get resolutions that factor in overscan and tiling, respectively
+	 * @param	InEvaluatedGraph	- The evaluated graph that will provide context for resolving the resolution
+	 * @return						- The desired output resolution
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
+	static FIntPoint GetDesiredOutputResolution(UMovieGraphEvaluatedConfig* InEvaluatedGraph);
+
+	/**
+	* Gets the desired output resolution scaled by any configured overscan for the movie render graph
+	* @param	InEvaluatedGraph	- The evaluated graph that will provide context for resolving the resolution
+	* @param	DefaultOverscan		- The default overscan to use if there are no camera settings that provide an overscan override value, from 0.0 to 1.0
+	* @return						- The overscan-scaled resolution
+	*/
+	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
+	static FIntPoint GetOverscannedResolution(UMovieGraphEvaluatedConfig* InEvaluatedGraph, float DefaultOverscan = 0.0f);
+
+	/**
+	 * Gets the resolution that frames will actually be rendered at in MRG, which includes factors such as overscan and tiling
+	 * @param	InEvaluatedGraph	- The evaluated graph that will provide context for resolving the resolution
+	 * @param	DefaultOverscan		- The default overscan to use if there are no camera settings that provide an overscan override value, from 0.0 to 1.0
+	 * @return						- The resolution of a rendered frame
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
+	static FIntPoint GetBackbufferResolution(UMovieGraphEvaluatedConfig* InEvaluatedGraph, float DefaultOverscan = 0.0f);
+	
 	/**
 	 * Gets a rectangle that will crop out any overscan applied to the scene. If there is no overscan, the rectangle returned will match the backbuffer rectangle
 	 * @param InEvaluatedGraph		- The evaluated graph that will provide context for resolving the resolution

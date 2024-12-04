@@ -113,6 +113,9 @@ public:
 	/** Overscan info used to create apropriate dataWindow for EXR output. Goes from 0.0 to 1.0. */
 	float OverscanPercentage;
 
+	/** Crop rectangle used to set the displayWindow for EXR output. Used to crop out overscan */
+	FIntRect CropRectangle;
+	
 	/** Color space chromaticity metadata. */
 	TArray<FVector2d> ColorSpaceChromaticities;
 
@@ -121,6 +124,7 @@ public:
 		, Compression(EEXRCompressionFormat::PIZ)
 		, CompressionLevel(45)
 		, OverscanPercentage(0.0f)
+		, CropRectangle(FIntRect())
 	{}
 
 public:

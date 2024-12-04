@@ -87,8 +87,11 @@ void UMoviePipelineDeferredPassBase::PostLoad()
 
 FIntPoint UMoviePipelineDeferredPassBase::GetEffectiveOutputResolutionForCamera(const int32 InCameraIndex) const
 {
-	// Add here the the output resolution for each camera. Now only one size is implemented, obtained from the settings.
+	return GetOverscannedResolutionForCamera(InCameraIndex);
+}
 
+FIntPoint UMoviePipelineDeferredPassBase::GetOverscannedResolutionForCamera(const int32 InCameraIndex) const
+{
 	UMoviePipelinePrimaryConfig* PrimaryConfig = GetPipeline()->GetPipelinePrimaryConfig();
 	UMoviePipelineExecutorShot* CurrentShot = GetPipeline()->GetActiveShotList()[GetPipeline()->GetCurrentShotIndex()];
 
@@ -100,7 +103,7 @@ FIntPoint UMoviePipelineDeferredPassBase::GetEffectiveOutputResolutionForCamera(
 	}
 	else
 	{
-		// Get the camera view info to retrieve the camera's overscan, which is used when the settings to not override the overscan
+		// Get the camera view info to retrieve the camera's overscan, which is used when the settings do not override the overscan
 		FMinimalViewInfo CameraViewInfo;
 
 		if (GetNumCamerasToRender() == 1)
@@ -117,9 +120,7 @@ FIntPoint UMoviePipelineDeferredPassBase::GetEffectiveOutputResolutionForCamera(
 		GetPipeline()->CacheCameraOverscan(InCameraIndex, CameraOverscan);
 	}
 	
-	const FIntPoint OutputResolution = UMoviePipelineBlueprintLibrary::GetEffectiveOutputResolution(PrimaryConfig, CurrentShot, CameraOverscan);
-
-	return OutputResolution;
+	return UMoviePipelineBlueprintLibrary::GetOverscannedResolution(PrimaryConfig, CurrentShot, CameraOverscan);
 }
 
 FMoviePipelineRenderPassMetrics UMoviePipelineDeferredPassBase::GetRenderPassMetricsForCamera(const int32 InCameraIndex, const FMoviePipelineRenderPassMetrics& InSampleState) const
@@ -130,7 +131,7 @@ FMoviePipelineRenderPassMetrics UMoviePipelineDeferredPassBase::GetRenderPassMet
 	check(PrimaryConfig);
 	check(CurrentShot);
 
-	return UE::MoviePipeline::GetRenderPassMetrics(PrimaryConfig, CurrentShot, InSampleState, GetEffectiveOutputResolutionForCamera(InCameraIndex));
+	return UE::MoviePipeline::GetRenderPassMetrics(PrimaryConfig, CurrentShot, InSampleState, GetOverscannedResolutionForCamera(InCameraIndex));
 }
 
 int32 UMoviePipelineDeferredPassBase::GetNumCamerasToRender() const
@@ -225,12 +226,12 @@ void UMoviePipelineDeferredPassBase::SetupImpl(const MoviePipeline::FMoviePipeli
 	int32 TotalNumberOfAccumulators = 0;
 	for (int32 CamIndex = 0; CamIndex < NumCameras; CamIndex++)
 	{
-		const FIntPoint OutputCameraResolution = GetEffectiveOutputResolutionForCamera(CamIndex);
+		const FIntPoint CameraResolution = GetOverscannedResolutionForCamera(CamIndex);
 
 		// Figure out how big each sub-region (tile) is.
 		FIntPoint BackbufferResolution = FIntPoint(
-			FMath::CeilToInt((float)OutputCameraResolution.X / (float)HighResSettings->TileCount),
-			FMath::CeilToInt((float)OutputCameraResolution.Y / (float)HighResSettings->TileCount));
+			FMath::CeilToInt((float)CameraResolution.X / (float)HighResSettings->TileCount),
+			FMath::CeilToInt((float)CameraResolution.Y / (float)HighResSettings->TileCount));
 
 		// Then increase each sub-region by the overlap amount.
 		BackbufferResolution = HighResSettings->CalculatePaddedBackbufferSize(BackbufferResolution);
@@ -923,7 +924,7 @@ void UMoviePipelineDeferredPassBase::PostRendererSubmission(const FMoviePipeline
 		check(OutputSettings);
 		
 		// Taking overscan into account.
-		const FIntPoint FullOutputSize = InSampleState.EffectiveOutputResolution;
+		const FIntPoint FullOutputSize = InSampleState.OverscannedResolution;
 
 		const float OutputSizeAspectRatio = FullOutputSize.X / (float)FullOutputSize.Y;
 		const float CameraAspectRatio = bAllowCameraAspectRatio ? CameraCache.AspectRatio : OutputSizeAspectRatio;
