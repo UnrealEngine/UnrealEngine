@@ -1,5 +1,7 @@
 // Copyright 2011-2020 Molecular Matters GmbH, all rights reserved.
 
+#if LC_VERSION == 1
+
 // BEGIN EPIC MOD
 //#include PCH_INCLUDE
 // END EPIC MOD
@@ -4934,3 +4936,5 @@ bool LiveModule::IsModifiedSource(const wchar_t* sourceFile) const
 	return true;
 }
 // END EPIC MOD
+
+#endif

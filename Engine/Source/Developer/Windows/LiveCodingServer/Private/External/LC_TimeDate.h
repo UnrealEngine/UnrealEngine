@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if LC_VERSION == 1
+
 
 class TimeDate
 {
@@ -32,3 +34,6 @@ private:
 	unsigned char m_second;
 	unsigned short m_milliSecond;
 };
+
+
+#endif

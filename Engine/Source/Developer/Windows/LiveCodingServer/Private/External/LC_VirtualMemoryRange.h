@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if LC_VERSION == 1
+
 // BEGIN EPIC MOD
 #include "CoreTypes.h"
 // END EPIC MOD
@@ -35,3 +37,6 @@ private:
 	types::vector<PageData> m_pageData;
 	CriticalSection m_cs;
 };
+
+
+#endif

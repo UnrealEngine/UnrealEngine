@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if LC_VERSION == 1
+
 // BEGIN EPIC MOD
 #include "CoreTypes.h"
 #include <string>
@@ -16,3 +18,6 @@ namespace compilerOptions
 	bool UsesC7DebugFormat(const char* options);
 	bool UsesMinimalRebuild(const char* options);
 }
+
+
+#endif

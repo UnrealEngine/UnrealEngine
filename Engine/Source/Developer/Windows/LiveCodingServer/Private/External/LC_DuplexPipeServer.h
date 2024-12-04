@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if LC_VERSION == 1
+
 // BEGIN EPIC MOD
 #include "CoreTypes.h"
 // END EPIC MOD
@@ -15,3 +17,6 @@ public:
 	bool WaitForClient(void);
 	void Disconnect(void);
 };
+
+
+#endif

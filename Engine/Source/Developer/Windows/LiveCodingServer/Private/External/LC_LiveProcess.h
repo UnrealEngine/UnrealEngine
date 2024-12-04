@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if LC_VERSION == 1
+
 #include "LC_ProcessTypes.h"
 #include "LC_ThreadTypes.h"
 #include "LC_Executable.h"
@@ -203,3 +205,6 @@ private:
 	LC_DISABLE_ASSIGNMENT(LiveProcess);
 	LC_DISABLE_MOVE_ASSIGNMENT(LiveProcess);
 };
+
+
+#endif

@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if LC_VERSION == 1
+
 // BEGIN EPIC MOD
 #include "CoreTypes.h"
 #include "LC_Types.h"
@@ -177,3 +179,6 @@ private:
 	const wchar_t* m_description;
 	int m_value;
 };
+
+
+#endif

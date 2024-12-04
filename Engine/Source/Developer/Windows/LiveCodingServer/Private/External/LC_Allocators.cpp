@@ -1,5 +1,7 @@
 // Copyright 2011-2020 Molecular Matters GmbH, all rights reserved.
 
+#if LC_VERSION == 1
+
 // BEGIN EPIC MOD
 //#include PCH_INCLUDE
 // END EPIC MOD
@@ -20,3 +22,6 @@ Mallocator g_rawElfAllocator("Raw ELF files", 8u);
 Mallocator g_relocatableFileAllocator("Relocatable files", 8u);
 Mallocator g_executableFileAllocator("Executable files", 8u);
 Mallocator g_tlogFileAllocator("Tlog files", 8u);
+
+
+#endif

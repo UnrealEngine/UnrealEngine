@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if LC_VERSION == 1
+
 // BEGIN EPIC MOD
 #include "CoreTypes.h"
 #include "Windows/MinimalWindowsAPI.h"
@@ -27,3 +29,6 @@ private:
 	Windows::HANDLE m_handle;
 	// END EPIC MOD
 };
+
+
+#endif

@@ -1,5 +1,7 @@
 // Copyright 2011-2020 Molecular Matters GmbH, all rights reserved.
 
+#if LC_VERSION == 1
+
 // BEGIN EPIC MOD
 //#include PCH_INCLUDE
 // END EPIC MOD
@@ -86,3 +88,6 @@ bool CoffCache<T>::Contains(const ImmutableString& coffIdentifier) const
 // explicit template instantiation
 template class CoffCache<coff::CoffDB>;
 template class CoffCache<coff::ExternalSymbolDB>;
+
+
+#endif

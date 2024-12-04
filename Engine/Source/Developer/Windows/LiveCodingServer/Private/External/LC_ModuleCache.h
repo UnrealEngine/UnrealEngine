@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if LC_VERSION == 1
+
 // BEGIN EPIC MOD
 #include "CoreTypes.h"
 // END EPIC MOD
@@ -104,3 +106,6 @@ private:
 	mutable CriticalSection m_cs;
 	types::vector<Data> m_cache;
 };
+
+
+#endif

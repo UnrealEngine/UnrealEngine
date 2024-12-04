@@ -1,5 +1,7 @@
 // Copyright 2011-2020 Molecular Matters GmbH, all rights reserved.
 
+#if LC_VERSION == 1
+
 // BEGIN EPIC MOD
 //#include PCH_INCLUDE
 // END EPC MOD
@@ -30,3 +32,6 @@ std::wstring nameMangling::UndecorateSymbolWide(const char* symbolName, uint16_t
 
 	return string::ToWideString(buffer);
 }
+
+
+#endif

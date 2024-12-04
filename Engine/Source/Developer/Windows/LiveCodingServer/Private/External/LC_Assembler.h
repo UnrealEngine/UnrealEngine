@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if LC_VERSION == 1
+
 // BEGIN EPIC MOD
 #include "CoreTypes.h"
 #include <cinttypes>
@@ -114,3 +116,6 @@ namespace Assembler
 	// Generates an indirect RIP-relative ADD using a 32-bit offset.
 	SizedInstruction<InstructionSize::ADD_RAX_INDIRECT_RIP32> MakeADD32IndirectRIPRelative(int32_t ripOffset);
 }
+
+
+#endif

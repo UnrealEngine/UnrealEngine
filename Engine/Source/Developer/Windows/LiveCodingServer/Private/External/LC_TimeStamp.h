@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if LC_VERSION == 1
+
 // BEGIN EPIC MOD
 #include "LC_Platform.h"
 // END EPIC MOD
@@ -25,3 +27,6 @@ namespace timeStamp
 	// Converts counts returned by Get() into microseconds.
 	double ToMicroSeconds(uint64_t count);
 }
+
+
+#endif

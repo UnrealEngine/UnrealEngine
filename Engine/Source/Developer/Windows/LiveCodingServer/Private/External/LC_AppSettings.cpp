@@ -1,5 +1,7 @@
 // Copyright 2011-2020 Molecular Matters GmbH, all rights reserved.
 
+#if LC_VERSION == 1
+
 // BEGIN EPIC MOD
 //#include PCH_INCLUDE
 // END EPIC MOD
@@ -892,3 +894,6 @@ SettingBool* appSettings::g_ue4EnableNatVisSupport = nullptr;
 
 SettingString* appSettings::g_fastBuildDatabasePath = nullptr;
 SettingString* appSettings::g_fastBuildDllName = nullptr;
+
+
+#endif

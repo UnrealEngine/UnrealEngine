@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if LC_VERSION == 1
+
 // BEGIN EPIC MOD
 #include "CoreTypes.h"
 // END EPIC MOD
@@ -32,3 +34,6 @@ private:
 	Mallocator m_blockAllocator;
 	const char* m_name;
 };
+
+
+#endif

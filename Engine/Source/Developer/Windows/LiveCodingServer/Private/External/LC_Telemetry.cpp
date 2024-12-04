@@ -1,5 +1,7 @@
 // Copyright 2011-2020 Molecular Matters GmbH, all rights reserved.
 
+#if LC_VERSION == 1
+
 // BEGIN EPIC MOD
 //#include PCH_INCLUDE
 // END EPIC MOD
@@ -127,3 +129,6 @@ void telemetry::Accumulator::Print(void)
 // BEGIN EPIC MOD
 #include "Windows/HideWindowsPlatformAtomics.h"
 // END EPIC MOD
+
+
+#endif

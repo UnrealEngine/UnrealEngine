@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if LC_VERSION == 1
+
 // BEGIN EPIC MOD
 #include "CoreTypes.h"
 #include "LC_Coff.h"
@@ -32,3 +34,6 @@ private:
 	typedef types::StringMap<T*> Cache;
 	Cache m_cache;
 };
+
+
+#endif

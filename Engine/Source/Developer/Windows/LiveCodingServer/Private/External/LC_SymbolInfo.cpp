@@ -1,5 +1,7 @@
 // Copyright 2011-2020 Molecular Matters GmbH, all rights reserved.
 
+#if LC_VERSION == 1
+
 // BEGIN EPIC MOD
 //#include PCH_INCLUDE
 // END EPIC MOD
@@ -16,3 +18,6 @@ SymbolInfo::SymbolInfo(const char* const function, const char* const filename, u
 	strcpy_s(m_function, function);
 	strcpy_s(m_filename, filename);
 }
+
+
+#endif

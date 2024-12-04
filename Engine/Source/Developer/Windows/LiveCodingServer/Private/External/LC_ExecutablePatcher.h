@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if LC_VERSION == 1
+
 // BEGIN EPIC MOD
 #include "CoreTypes.h"
 // END EPIC MOD
@@ -43,3 +45,6 @@ public:
 private:
 	uint8_t m_originalCode[INJECTED_CODE_SIZE] = {};
 };
+
+
+#endif

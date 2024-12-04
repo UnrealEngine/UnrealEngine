@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if LC_VERSION == 1
+
 // BEGIN EPIC MOD
 #include "CoreTypes.h"
 #include "LC_Platform.h"
@@ -47,3 +49,6 @@ namespace symbolPatterns
 	extern const char* const UE_REGISTER_PATTERNS[6];
 	// END EPIC MOD
 }
+
+
+#endif

@@ -1,5 +1,7 @@
 // Copyright 2011-2019 Molecular Matters GmbH, all rights reserved.
 
+#if LC_VERSION == 1
+
 // BEGIN EPIC MOD
 //#include PCH_INCLUDE
 // END EPIC MOD
@@ -164,3 +166,6 @@ void scheduler::WaitForTask(TaskBase* task)
 // BEGIN EPIC MODS
 #pragma warning(pop)
 // END EPIC MODS
+
+
+#endif

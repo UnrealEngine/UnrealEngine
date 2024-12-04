@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if LC_VERSION == 1
+
 #include "LC_Types.h"
 #include "LC_ProcessTypes.h"
 #include "LC_ThreadTypes.h"
@@ -51,3 +53,5 @@ namespace visualStudio
 // BEGIN EPIC MOD
 #endif
 // END EPIC MOD
+
+#endif

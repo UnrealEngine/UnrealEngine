@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if LC_VERSION == 1
+
 // BEGIN EPIC MOD
 #include "CoreTypes.h"
 // END EPIC MOD
@@ -61,3 +63,6 @@ extern Mallocator g_rawElfAllocator;
 extern Mallocator g_relocatableFileAllocator;
 extern Mallocator g_executableFileAllocator;
 extern Mallocator g_tlogFileAllocator;
+
+
+#endif

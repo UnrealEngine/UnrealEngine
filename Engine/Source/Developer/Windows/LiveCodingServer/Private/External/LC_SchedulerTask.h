@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if LC_VERSION == 1
+
 // BEGIN EPIC MOD
 #include "CoreTypes.h"
 // END EPIC MOD
@@ -82,3 +84,6 @@ namespace scheduler
 		LC_DISABLE_MOVE_ASSIGNMENT(Task);
 	};
 }
+
+
+#endif

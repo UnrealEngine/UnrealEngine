@@ -18,6 +18,8 @@ public class LiveCodingServer : ModuleRules
 
         if (Target.Platform == UnrealTargetPlatform.Win64)
 		{
+			PrivateDefinitions.Add("LC_VERSION=1");
+
 			PrivateIncludePaths.Add("Developer/Windows/LiveCoding/Private");
 			PrivateIncludePaths.Add("Developer/Windows/LiveCoding/Private/External");
 
@@ -27,6 +29,7 @@ public class LiveCodingServer : ModuleRules
 				throw new System.Exception("Unable to find DIA SDK directory");
 			}
 
+			ExtraRootPath = ("DiaSdkDir", DiaSdkDir);
 			PrivateIncludePaths.Add(Path.Combine(DiaSdkDir, "include"));
 			PublicAdditionalLibraries.Add(Path.Combine(DiaSdkDir, "lib", "amd64", "diaguids.lib"));
 			RuntimeDependencies.Add("$(TargetOutputDir)/msdia140.dll", Path.Combine(DiaSdkDir, "bin", "amd64", "msdia140.dll"));

@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if LC_VERSION == 1
+
 // BEGIN EPIC MOD
 #include "CoreTypes.h"
 #include "LC_Platform.h"
@@ -37,3 +39,6 @@ private:
 	// END EPIC MOD
 	unsigned int m_line;
 };
+
+
+#endif

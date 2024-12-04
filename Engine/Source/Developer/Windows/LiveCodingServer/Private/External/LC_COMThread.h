@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if LC_VERSION == 1
+
 // BEGIN EPIC MOD
 #include <type_traits>
 // END EPIC MOD
@@ -82,3 +84,6 @@ private:
 	Event m_leaveThreadEvent;
 	Thread::Handle m_internalThread;
 };
+
+
+#endif

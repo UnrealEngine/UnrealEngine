@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if LC_VERSION == 1
+
 // BEGIN EPIC MOD
 #include "CoreTypes.h"
 #include "Windows/MinimalWindowsAPI.h"
@@ -30,3 +32,6 @@ private:
 	size_t m_alignment;
 	AllocatorStats m_stats;
 };
+
+
+#endif

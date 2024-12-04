@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if LC_VERSION == 1
+
 // BEGIN EPIC MOD
 #include "CoreTypes.h"
 // END EPIC MOD
@@ -80,3 +82,6 @@ namespace functions
 	bool IsValidRecord(const Record& record);
 	bool IsValidRecord(const LibraryRecord& record);
 }
+
+
+#endif

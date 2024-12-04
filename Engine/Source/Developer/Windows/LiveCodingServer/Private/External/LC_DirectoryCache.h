@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if LC_VERSION == 1
+
 // BEGIN EPIC MOD
 #include "CoreTypes.h"
 #include "LC_Types.h"
@@ -28,3 +30,6 @@ public:
 private:
 	types::unordered_map<std::wstring, Directory*> m_directories;
 };
+
+
+#endif

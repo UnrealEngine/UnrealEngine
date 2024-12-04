@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if LC_VERSION == 1
+
 // BEGIn EPIC MOD
 #include "CoreTypes.h"
 // END EPIC MOD
@@ -83,3 +85,6 @@ private:
 
 	Data m_data;
 };
+
+
+#endif

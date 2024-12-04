@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if LC_VERSION == 1
+
 // BEGIN EPIC MOD
 #include "CoreTypes.h"
 #include <string>
@@ -31,3 +33,6 @@ namespace nameMangling
 	std::string UndecorateSymbol(const char* symbolName, uint16_t flags);
 	std::wstring UndecorateSymbolWide(const char* symbolName, uint16_t flags);
 }
+
+
+#endif

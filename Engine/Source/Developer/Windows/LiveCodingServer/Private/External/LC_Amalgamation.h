@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if LC_VERSION == 1
+
 // BEGIN EPIC MOD
 #include "CoreTypes.h"
 // END EPIC MOD
@@ -47,3 +49,6 @@ namespace amalgamation
 	// deletes a compiland's dependency database from disk
 	void DeleteDatabase(const symbols::ObjPath& objPath);
 }
+
+
+#endif

@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if LC_VERSION == 1
+
 // BEGIN EPIC MOD
 #include "CoreTypes.h"
 // END EPIC MOD
@@ -463,3 +465,6 @@ namespace coff
 	bool IsInterestingSymbol(const ImmutableString& name);
 	bool IsMSVCJustMyCodeSection(const char* sectionName);
 }
+
+
+#endif

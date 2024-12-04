@@ -1,5 +1,7 @@
 // Copyright 2011-2020 Molecular Matters GmbH, all rights reserved.
 
+#if LC_VERSION == 1
+
 // BEGIN EPIC MOD
 //#include PCH_INCLUDE
 // END EPIC MOD
@@ -384,3 +386,5 @@ Windows::HMODULE LiveProcess::GetLazyLoadedModuleBase(const std::wstring& module
 	}
 }
 // END EPIC MOD
+
+#endif

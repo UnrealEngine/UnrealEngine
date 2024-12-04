@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if LC_VERSION == 1
+
 // BEGIN EPIC MOD
 #include "CoreTypes.h"
 #include "LC_Platform.h"
@@ -36,3 +38,6 @@ namespace dia
 		LC_DISABLE_MOVE_ASSIGNMENT(Variant);
 	};
 }
+
+
+#endif

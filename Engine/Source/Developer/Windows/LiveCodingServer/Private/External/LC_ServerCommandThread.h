@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if LC_VERSION == 1
+
 #include "LC_ThreadTypes.h"
 #include "LC_ProcessTypes.h"
 #include "LC_Commands.h"
@@ -205,3 +207,6 @@ private:
 #endif
 // END EPIC MOD
 };
+
+
+#endif

@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if LC_VERSION == 1
+
 // BEGIN EPIC MOD
 #include "CoreTypes.h"
 #include <string>
@@ -14,3 +16,6 @@ namespace uniqueId
 
 	uint32_t Generate(const std::wstring& path);
 }
+
+
+#endif

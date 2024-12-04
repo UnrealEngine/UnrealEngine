@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if LC_VERSION == 1
+
 // BEGIN EPIC MOD
 #include "CoreTypes.h"
 #include "LC_Types.h"
@@ -35,3 +37,6 @@ private:
 	typedef types::unordered_map_with_hash<std::wstring, Data, Hasher> Cache;
 	Cache m_data;
 };
+
+
+#endif

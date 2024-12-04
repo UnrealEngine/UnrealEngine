@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if LC_VERSION == 1
+
 // BEGIN EPIC MOD
 #include "CoreTypes.h"
 // END EPIC MOD
@@ -156,3 +158,6 @@ private:
 	types::StringMap<uint32_t> m_objFileToCompilandId;
 	// END EPIC MOD
 };
+
+
+#endif

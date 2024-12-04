@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if LC_VERSION == 1
+
 // BEGIN EPIC MOD
 #include "CoreTypes.h"
 // END EPIC MOD
@@ -45,3 +47,6 @@ namespace dia
 	uint32_t FindLineNumberByRVA(IDiaSession* session, uint32_t rva);
 	SymbolName FindSourceFileByRVA(IDiaSession* session, uint32_t rva);
 }
+
+
+#endif
