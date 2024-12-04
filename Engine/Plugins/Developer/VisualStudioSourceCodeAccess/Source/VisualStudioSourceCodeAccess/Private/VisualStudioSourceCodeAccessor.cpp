@@ -272,7 +272,7 @@ TArray<FString> RetrieveOpenedVisualStudioSolutionsViaDTE(const TArray<FVisualSt
 								}
 								else
 								{
-									UE_LOG(LogVSAccessor, Warning, TEXT("Visual Studio is open but could not be queried - it may be blocked by a modal operation"));
+									UE_LOG(LogVSAccessor, Log, TEXT("Visual Studio is open but could not be queried - it may still be initializing or blocked by a modal operation"));
 								}
 							}
 							else
@@ -359,7 +359,7 @@ EAccessVisualStudioResult AccessVisualStudioViaDTE(TComPtr<EnvDTE::_DTE>& OutDTE
 								}
 								else
 								{
-									UE_LOG(LogVSAccessor, Warning, TEXT("Visual Studio is open but could not be queried - it may be blocked by a modal operation"));
+									UE_LOG(LogVSAccessor, Log, TEXT("Visual Studio is open but could not be queried - it may still be initializing or blocked by a modal operation"));
 									AccessResult = EAccessVisualStudioResult::VSInstanceIsBlocked;
 								}
 							}
