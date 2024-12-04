@@ -300,11 +300,6 @@ public:
 		return bExtracted;
 	}
 
-	bool IsCulled() const
-	{
-		return ReferenceCount == 0;
-	}
-
 	/** Whether a prior pass added to the graph produced contents for this resource. External resources are not considered produced
 	 *  until used for a write operation. This is a union of all subresources, so any subresource write will set this to true.
 	 */
@@ -603,6 +598,11 @@ public:
 	}
 
 	RENDERCORE_API FRDGTextureSubresourceRange GetSubresourceRangeSRV() const;
+
+	bool IsCulled() const
+	{
+		return ReferenceCount == 0;
+	}
 
 private:
 	RENDERCORE_API FRDGTexture(const TCHAR* InName, const FRDGTextureDesc& InDesc, ERDGTextureFlags InFlags);
@@ -1350,6 +1350,11 @@ public:
 	FORCEINLINE uint32 GetStride() const
 	{
 		return Desc.BytesPerElement;
+	}
+
+	bool IsCulled() const
+	{
+		return ReferenceCount == 0 && PendingCommitSize == 0;
 	}
 
 private:

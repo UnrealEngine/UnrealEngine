@@ -755,6 +755,8 @@ private:
 	void AddLastTextureTransition(FRDGTextureRef Texture);
 	void AddLastBufferTransition(FRDGBufferRef Buffer);
 
+	void AddCulledReservedCommitTransition(FRDGBufferRef Buffer);
+
 	template <typename FilterSubresourceLambdaType>
 	void AddTextureTransition(
 		FRDGTextureRef Texture,

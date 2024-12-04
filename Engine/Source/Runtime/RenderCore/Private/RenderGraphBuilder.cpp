@@ -3843,6 +3843,10 @@ void FRDGBuilder::FinalizeResources()
 					AddLastBufferTransition(Buffer);
 				}
 			}
+			else if (Buffer->PendingCommitSize != 0)
+			{
+				AddCulledReservedCommitTransition(Buffer);
+			}
 
 			if (Buffer->Allocation)
 			{
@@ -4027,6 +4031,28 @@ void FRDGBuilder::AddLastBufferTransition(FRDGBuffer* Buffer)
 	}
 
 	AddBufferTransition(Buffer, Buffer->State, StateAfter);
+}
+
+void FRDGBuilder::AddCulledReservedCommitTransition(FRDGBufferRef Buffer)
+{
+	check(Buffer->HasRHI() && Buffer->bExternal && Buffer->PendingCommitSize > 0);
+	check(Buffer->ReferenceCount == 0);
+
+	const FRDGPassHandle ProloguePassHandle = GetProloguePassHandle();
+	const FRDGPassHandle EpiloguePassHandle = GetEpiloguePassHandle();
+
+	FRDGSubresourceState* StateBefore = AllocSubresource();
+	StateBefore->SetPass(ERHIPipeline::Graphics, IsImmediateMode() ? EpiloguePassHandle : ProloguePassHandle);
+
+	FRDGSubresourceState* StateAfter = AllocSubresource();
+	StateAfter->SetPass(ERHIPipeline::Graphics, EpiloguePassHandle);
+	StateAfter->Access = Buffer->EpilogueAccess;
+	StateAfter->ReservedCommitHandle = AcquireReservedCommitHandle(Buffer);
+
+	EpilogueResourceAccesses.Emplace(Buffer->GetRHI(), StateAfter->Access);
+	Buffer->Allocation = nullptr;
+
+	AddBufferTransition(Buffer, StateBefore, StateAfter);
 }
 
 template <typename FilterSubresourceLambdaType>
