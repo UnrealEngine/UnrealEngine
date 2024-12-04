@@ -488,7 +488,11 @@ namespace HordeServer.Analytics.Tests.Telemetry
 				await sink.FlushAsync(CancellationToken.None);
 				await collection.FlushAsync(CancellationToken.None);
 
-				List<IMetric> metrics = await collection.FindAsync(telemetryStoreConfig.Id, [metricConfig.Id]);
+				List<IMetricMeta> metricMeta = await collection.FindMetaAsync(telemetryStoreConfig.Id, [metricConfig.Id]);
+
+				Assert.AreEqual(1, metricMeta.Count);
+
+				List<IMetric> metrics = await collection.FindAsync(telemetryStoreConfig.Id, [metricConfig.Id], null, null, metricMeta[0].Groups.ToArray());
 				metrics = metrics.OrderBy(x => x.Group).ToList();
 				Assert.AreEqual(3, metrics.Count);
 
@@ -550,7 +554,11 @@ namespace HordeServer.Analytics.Tests.Telemetry
 				await sink.FlushAsync(CancellationToken.None);
 				await collection.FlushAsync(CancellationToken.None);
 
-				List<IMetric> metrics = await collection.FindAsync(telemetryStoreConfig.Id, [metricConfig.Id], new DateTime(2024, 1, 1, 1, 1, 1, DateTimeKind.Utc));
+				List<IMetricMeta> metricMeta = await collection.FindMetaAsync(telemetryStoreConfig.Id, [metricConfig.Id], new DateTime(2024, 1, 1, 1, 1, 1, DateTimeKind.Utc));
+
+				Assert.AreEqual(1, metricMeta.Count);
+
+				List<IMetric> metrics = await collection.FindAsync(telemetryStoreConfig.Id, [metricConfig.Id], new DateTime(2024, 1, 1, 1, 1, 1, DateTimeKind.Utc), null, metricMeta[0].Groups.ToArray());
 				metrics = metrics.OrderBy(x => x.Group).ToList();
 				Assert.AreEqual(3, metrics.Count);
 

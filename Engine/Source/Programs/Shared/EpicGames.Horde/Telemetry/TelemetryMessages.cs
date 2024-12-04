@@ -35,6 +35,37 @@ namespace EpicGames.Horde.Telemetry
 	}
 
 	/// <summary>
+	/// Metrics meta data for query
+	/// </summary>
+	public class GetTelemetryMetricsMetaResponse
+	{
+		/// <summary>
+		/// The corresponding metric id
+		/// </summary>
+		public string MetricId { get; set; } = String.Empty;
+
+		/// <summary>
+		/// Metric grouping information
+		/// </summary>
+		public string GroupBy { get; set; } = String.Empty;
+
+		/// <summary>
+		/// Metrics groups matching the search terms
+		/// </summary>
+		public List<string> Groups { get; set; } = new List<string>();
+
+		/// <summary>
+		/// TopN aggregation
+		/// </summary>
+		public int TopN { get; set; } = 0;
+
+		/// <summary>
+		/// BottomN aggregation
+		/// </summary>
+		public int BottomN { get; set; } = 0;
+	}
+
+	/// <summary>
 	/// Metrics matching a particular query
 	/// </summary>
 	public class GetTelemetryMetricsResponse

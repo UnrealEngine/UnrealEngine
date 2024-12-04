@@ -17,6 +17,33 @@ using TDigestNet;
 
 namespace HordeServer.Telemetry.Metrics
 {
+	class MetricMeta : IMetricMeta
+	{
+		/// <summary>
+		/// Unique identifier for this event
+		/// </summary>
+		public MetricId MetricId { get; set; }
+
+		/// <summary>
+		/// Metric GroupBy
+		/// </summary>
+		public string GroupBy { get; set; } = String.Empty;
+
+		/// <summary>
+		/// Unique groups
+		/// </summary>
+		public List<string> Groups { get; set; } = new List<string>();
+
+		/// <summary>
+		/// TopN aggregation
+		/// </summary>
+		public int TopN { get; set; } = 0;
+
+		/// <summary>
+		/// BottomN aggregation
+		/// </summary>
+		public int BottomN { get; set; } = 0;
+	}
 	class MetricCollection : IMetricCollection, IHostedService, IAsyncDisposable
 	{
 		class MetricDocument : IMetric
@@ -328,8 +355,72 @@ namespace HordeServer.Telemetry.Metrics
 			}
 		}
 
+		class MetricProjection
+		{
+			public string _group = String.Empty;
+			public double _total;
+		}
+
 		/// <inheritdoc/>
-		public async Task<List<IMetric>> FindAsync(TelemetryStoreId telemetryStoreId, MetricId[] metricIds, DateTime? minTime = null, DateTime? maxTime = null, string[]? groups = null, bool enumerate = false, int maxResults = 50, CancellationToken cancellationToken = default)
+		public async Task<List<IMetricMeta>> FindMetaAsync(TelemetryStoreId telemetryStoreId, MetricId[] metricIds, DateTime? minTime = null, DateTime? maxTime = null, int maxResults = 50, CancellationToken cancellationToken = default)
+		{
+			List<IMetricMeta> result = new List<IMetricMeta>();
+
+			if (!_analyticsConfig.CurrentValue.TryGetTelemetryStore(telemetryStoreId, out TelemetryStoreConfig? telemetryStoreConfig))
+			{
+				return result;
+			}
+
+			FilterDefinition<MetricDocument> filter = FilterDefinition<MetricDocument>.Empty;
+			filter &= Builders<MetricDocument>.Filter.Eq(x => x.TelemetryStoreId, telemetryStoreId);
+
+			if (minTime != null)
+			{
+				filter &= Builders<MetricDocument>.Filter.Gte(x => x.Time, minTime.Value);
+			}
+			if (maxTime != null)
+			{
+				filter &= Builders<MetricDocument>.Filter.Lte(x => x.Time, maxTime.Value);
+			}
+
+			for (int i = 0; i < metricIds.Length; i++)
+			{
+				MetricId metricId = metricIds[i];
+				MetricConfig? metricConfig = null;
+
+				if (!telemetryStoreConfig.TryGetMetric(metricId, out metricConfig))
+				{
+					continue;
+				}
+
+				FilterDefinition<MetricDocument> metricFilter = filter & Builders<MetricDocument>.Filter.Eq(x => x.MetricId, metricIds[i]);
+
+				List<string> groups = new List<string>();
+
+				if (metricConfig.TopN > 0)
+				{ 
+					List<MetricProjection> values = await _metrics.Aggregate().Match(metricFilter).Group(x => x.Group, group => new MetricProjection { _group = group.Key, _total = group.Sum(y => y.Value) }).SortByDescending(x => x._total).Limit(metricConfig.TopN).ToListAsync(cancellationToken);
+					groups = values.Select(x => x._group).ToList();
+				}
+				else if (metricConfig.BottomN > 0)
+				{
+
+					List<MetricProjection> values = await _metrics.Aggregate().Match(metricFilter).Group(x => x.Group, group => new MetricProjection { _group = group.Key, _total = group.Sum(y => y.Value) }).SortBy(x => x._total).Limit(metricConfig.BottomN).ToListAsync(cancellationToken);
+					groups = values.Select(x => x._group).ToList();
+				}
+				else
+				{
+					groups = await (await _metrics.DistinctAsync(x => x.Group, metricFilter, cancellationToken: cancellationToken)).ToListAsync(cancellationToken);
+				}
+
+				result.Add(new MetricMeta() { MetricId = metricId, GroupBy = metricConfig!.GroupBy, Groups = groups, TopN = metricConfig.TopN, BottomN = metricConfig.BottomN });
+			}
+
+			return result;
+		}
+
+		/// <inheritdoc/>
+		public async Task<List<IMetric>> FindAsync(TelemetryStoreId telemetryStoreId, MetricId[] metricIds, DateTime? minTime = null, DateTime? maxTime = null, string[]? groups = null, int maxResults = 50, CancellationToken cancellationToken = default)
 		{
 			FilterDefinition<MetricDocument> filter = FilterDefinition<MetricDocument>.Empty;
 			filter &= Builders<MetricDocument>.Filter.Eq(x => x.TelemetryStoreId, telemetryStoreId);
@@ -352,47 +443,7 @@ namespace HordeServer.Telemetry.Metrics
 
 			List<MetricDocument> results = await _metrics.Find(filter).SortByDescending(x => x.Time).Limit(maxResults).ToListAsync(cancellationToken);
 
-			HashSet<string> filterGroups = new HashSet<string>();
-			if (!enumerate)
-			{
-				if (_analyticsConfig.CurrentValue.TryGetTelemetryStore(telemetryStoreId, out TelemetryStoreConfig? telemetryStoreConfig))
-				{
-					foreach (MetricId metricId in metricIds)
-					{
-						MetricConfig? metricConfig;
-						if (telemetryStoreConfig.TryGetMetric(metricId, out metricConfig))
-						{
-							if (metricConfig.TopN > 0 || metricConfig.BottomN > 0)
-							{
-
-								List<string> ordered = results.Where(x => x.MetricId == metricId).GroupBy(x => x.Group, x => x).Select(x => (x.Key, x.Sum(x => x.Value))).OrderByDescending(x => x.Item2).Select(x => x.Item1).ToList();
-
-								if (ordered.Count <= metricConfig.TopN && ordered.Count <= metricConfig.BottomN)
-								{
-									continue;
-								}
-
-								if (metricConfig.TopN > 0)
-								{
-									foreach (string groupName in ordered.TakeLast(ordered.Count - metricConfig.TopN))
-									{
-										filterGroups.Add(groupName);
-									}
-								}
-								else
-								{
-									foreach (string groupName in ordered.Take(ordered.Count - metricConfig.BottomN))
-									{
-										filterGroups.Add(groupName);
-									}
-								}
-							}
-						}
-					}
-				}
-			}
-
-			return results.Where(x => !filterGroups.Contains(x.Group)).ToList().ConvertAll<MetricDocument, IMetric>(x => x);
+			return results.ConvertAll<MetricDocument, IMetric>(x => x);
 		}
 	}
 }

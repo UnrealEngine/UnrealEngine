@@ -115,12 +115,12 @@ namespace HordeServer.Telemetry.Metrics
 		public int Percentile { get; set; } = 95;
 
 		/// <summary>
-		/// 
+		/// TopN aggregation
 		/// </summary>
 		public int TopN { get; set; } = 0;
 
 		/// <summary>
-		/// 
+		/// BottomN aggregation
 		/// </summary>
 		public int BottomN { get; set; } = 0;
 

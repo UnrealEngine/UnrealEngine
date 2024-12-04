@@ -34,4 +34,35 @@ namespace HordeServer.Telemetry.Metrics
 		/// </summary>
 		int Count { get; }
 	}
+
+	/// <summary>
+	/// Interface for metric meta data
+	/// </summary>
+	public interface IMetricMeta
+	{
+		/// <summary>
+		/// Unique identifier for this event
+		/// </summary>
+		MetricId MetricId { get; }
+
+		/// <summary>
+		/// GroupBy for the metric
+		/// </summary>
+		string GroupBy { get; }
+
+		/// <summary>
+		/// Unique groups
+		/// </summary>
+		List<string> Groups { get; }
+
+		/// <summary>
+		/// TopN aggregation
+		/// </summary>
+		public int TopN { get; }
+
+		/// <summary>
+		/// BottomN aggregation
+		/// </summary>
+		public int BottomN { get; }
+	}
 }
