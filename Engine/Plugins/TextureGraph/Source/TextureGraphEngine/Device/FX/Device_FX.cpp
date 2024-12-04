@@ -329,6 +329,8 @@ AsyncDeviceBufferRef Device_FX::DrawTilesToBuffer_Deferred(DeviceBufferRef Buffe
 
 				for (int32 RowId = 0; RowId < Tiles.Rows(); RowId++)
 				{
+					uint32 XOffset = 0;
+
 					for (int32 ColId = 0; ColId < Tiles.Cols(); ColId++)
 					{
 						DeviceBuffer_FX* TileBuffer = static_cast<DeviceBuffer_FX*>(Tiles(RowId, ColId).get());
@@ -344,11 +346,14 @@ AsyncDeviceBufferRef Device_FX::DrawTilesToBuffer_Deferred(DeviceBufferRef Buffe
 						const float SrcTextureWidth = TileTex->GetWidth();
 						const float SrcTextureHeight = TileTex->GetHeight();
 
-				//// This was here but shouldn't be needed if default state is SRV 
-				///		DevRHI.Transition(FRHITransitionInfo(TileResource, ERHIAccess::Unknown, ERHIAccess::SRVGraphics));
+						uint32 X1 = XOffset; ///ColId * SrcTextureWidth;
+						uint32 Y1 = 0; ///RowId * SrcTextureHeight;
 
-						int32 X1 = ColId * SrcTextureWidth;
-						int32 Y1 = RowId * SrcTextureHeight;
+						for (int32 TAIndex = 0; TAIndex < RowId; TAIndex++)
+						{
+							DeviceBuffer_FX* TileAbove = static_cast<DeviceBuffer_FX*>(Tiles(TAIndex, ColId).get());
+							Y1 += TileAbove->Descriptor().Height;
+						}
 
 						DevRHI.SetViewport(X1, Y1, 0, X1 + ViewportWidth, Y1 + ViewportHeight, 0);
 
@@ -365,6 +370,7 @@ AsyncDeviceBufferRef Device_FX::DrawTilesToBuffer_Deferred(DeviceBufferRef Buffe
 							VertexShader,
 							EDRF_Default);
 
+						XOffset += SrcTextureWidth;
 					}
 				}
 			}
