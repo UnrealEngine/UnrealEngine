@@ -173,7 +173,14 @@ public:
 	template<typename T = BaseStructT, typename = std::enable_if_t<std::is_base_of_v<BaseStructT, std::decay_t<T>>>>
 	T* GetPtr() const
 	{
-		return UE::StructUtils::GetStructPtr<T>(ScriptStruct, StructMemory);
+		if constexpr (std::is_same_v<BaseStructT, std::decay_t<T>>)
+		{
+			return ((T*)StructMemory);
+		}
+		else
+		{
+			return UE::StructUtils::GetStructPtr<T>(ScriptStruct, StructMemory);
+		}
 	}
 
 	/** Comparison operators. Note: it does not compare the internal structure itself */
@@ -378,7 +385,14 @@ struct TConstStructView : FConstStructView
 	template<typename T = BaseStructT, typename = std::enable_if_t<std::is_base_of_v<BaseStructT, std::decay_t<T>>>>
 	constexpr const T* GetPtr() const
 	{
-		return UE::StructUtils::GetStructPtr<T>(ScriptStruct, StructMemory);
+		if constexpr (std::is_same_v<BaseStructT, std::decay_t<T>>)
+		{
+			return ((T*)StructMemory);
+		}
+		else
+		{
+			return UE::StructUtils::GetStructPtr<T>(ScriptStruct, StructMemory);
+		}
 	}
 
 	/** Comparison operators. Note: it does not compare the internal structure itself */
