@@ -778,7 +778,7 @@ public:
 	{
 		check(!IsValidRef(BufferType::GetRHI()));
 		FRHIResourceCreateInfo CreateInfo(TEXT("FDynamicBuffer"));
-		BufferType::SetRHI(RHICmdList.CreateBuffer(BufferSize, Stride == 0 ? EBufferUsageFlags::VertexBuffer : EBufferUsageFlags::IndexBuffer, Stride, ERHIAccess::VertexOrIndexBuffer, CreateInfo));
+		BufferType::SetRHI(RHICmdList.CreateBuffer(BufferSize, Stride == 0 ? EBufferUsageFlags::VertexBuffer : EBufferUsageFlags::IndexBuffer, Stride, ERHIAccess::VertexOrIndexBuffer | ERHIAccess::SRVCompute, CreateInfo));
 		MappedBuffer = NULL;
 		AllocatedByteCount = 0;
 	}
