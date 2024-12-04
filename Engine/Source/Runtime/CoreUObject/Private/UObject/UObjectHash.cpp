@@ -869,7 +869,7 @@ UObject* StaticFindObjectFastInternal(const UClass* ObjectClass, const UObject* 
 	{
 		INC_DWORD_STAT(STAT_FindObjectFast);
 
-		check(ObjectPackage != ANY_PACKAGE_DEPRECATED); // this could never have returned anything but nullptr
+		check(!IS_ANY_PACKAGE_DEPRECATED(ObjectPackage)); // this could never have returned anything but nullptr
 
 		// If they specified an outer use that during the hashing
 		FUObjectHashTables& ThreadHash = FUObjectHashTables::Get();
@@ -889,7 +889,7 @@ UObject* StaticFindObjectFastInternal(const UClass* ObjectClass, const UObject* 
 	{
 		INC_DWORD_STAT(STAT_FindObjectFast);
 
-		check(ObjectPackage != ANY_PACKAGE_DEPRECATED); // this could never have returned anything but nullptr
+		check(!IS_ANY_PACKAGE_DEPRECATED(ObjectPackage)); // this could never have returned anything but nullptr
 
 		// If they specified an outer use that during the hashing
 		FUObjectHashTables& ThreadHash = FUObjectHashTables::Get();
