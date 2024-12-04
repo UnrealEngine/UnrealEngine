@@ -25,7 +25,7 @@ class TBaseSPMethodDelegateInstance;
 /**
  * Implements a delegate binding for shared pointer functors, e.g. lambdas.
  */
-template <typename UserClass, ESPMode SPMode, typename FuncType, typename UserPolicy, typename FunctorType, typename... VarTypes>
+template <ESPMode SPMode, typename FuncType, typename UserPolicy, typename FunctorType, typename... VarTypes>
 class TBaseSPLambdaDelegateInstance;
 
 /**
@@ -55,5 +55,5 @@ class TBaseFunctorDelegateInstance;
 /**
  * Implements a weak object delegate binding for C++ functors, e.g. lambdas.
  */
-template <typename UserClass, typename FuncType, typename UserPolicy, typename FunctorType, typename... VarTypes>
+template <typename FuncType, typename UserPolicy, typename FunctorType, typename... VarTypes>
 class TWeakBaseFunctorDelegateInstance;

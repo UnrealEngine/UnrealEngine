@@ -144,7 +144,7 @@ private:
 	template <bool, class, ESPMode, typename, typename, typename...>
 	friend class TBaseSPMethodDelegateInstance;
 
-	template <typename, ESPMode, typename, typename, typename, typename...>
+	template <ESPMode, typename, typename, typename, typename...>
 	friend class TBaseSPLambdaDelegateInstance;
 
 	template <bool, class, typename, typename, typename...>
@@ -159,7 +159,7 @@ private:
 	template <typename, typename, typename, typename...>
 	friend class TBaseFunctorDelegateInstance;
 
-	template <typename, typename, typename, typename, typename...>
+	template <typename, typename, typename, typename...>
 	friend class TWeakBaseFunctorDelegateInstance;
 
 	friend class FWriteLockedDelegateAllocation;
