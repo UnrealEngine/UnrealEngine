@@ -12,6 +12,8 @@
 
 #define LOCTEXT_NAMESPACE "UDataflow"
 
+FDataflowAssetDelegates::FOnVariablesChanged FDataflowAssetDelegates::OnVariablesChanged;
+
 namespace UE::Dataflow::CVars
 {
 	/** Enable the simulation dataflow (for now WIP) */

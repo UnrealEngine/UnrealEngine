@@ -81,6 +81,7 @@ namespace UE::Dataflow::EditAssetUtils
 				if (const UPropertyBag* NewBagStruct = UPropertyBag::GetOrCreateFromDescs(NewPropertyDescs))
 				{
 					DataflowAsset.Variables.MigrateToNewBagStruct(NewBagStruct);
+					FDataflowAssetDelegates::OnVariablesChanged.Broadcast(&DataflowAsset, Variable);
 					return true;
 				}
 			}
@@ -121,6 +122,7 @@ namespace UE::Dataflow::EditAssetUtils
 			{
 				UniqueVariableName = Private::GenerateUniqueVariableName(DataflowAsset, BaseName);
 				DataflowAsset.Variables.AddProperty(UniqueVariableName, EPropertyBagPropertyType::Int32);
+				FDataflowAssetDelegates::OnVariablesChanged.Broadcast(&DataflowAsset, UniqueVariableName);
 				return Private::EChangeResult::Changed;
 			};
 
@@ -138,6 +140,7 @@ namespace UE::Dataflow::EditAssetUtils
 			[&VariableName](UDataflow& DataflowAsset) -> Private::EChangeResult
 			{
 				DataflowAsset.Variables.RemovePropertyByName(VariableName);
+				FDataflowAssetDelegates::OnVariablesChanged.Broadcast(&DataflowAsset, VariableName);
 				return Private::EChangeResult::Changed;
 			};
 
@@ -184,6 +187,7 @@ namespace UE::Dataflow::EditAssetUtils
 					NewDesc.Name = NewVariableName;
 					NewDesc.ID.Invalidate();
 					DataflowAsset.Variables.AddProperties(MakeConstArrayView(&NewDesc, 1));
+					FDataflowAssetDelegates::OnVariablesChanged.Broadcast(&DataflowAsset, NewVariableName);
 					return Private::EChangeResult::Changed;
 				}
 				return Private::EChangeResult::None;
@@ -232,6 +236,7 @@ namespace UE::Dataflow::EditAssetUtils
 						EPropertyBagResult Result = DataflowAsset.Variables.SetValue(VariableName, SourceDesc->CachedProperty, SourcePropertyAddr);
 						if (Result == EPropertyBagResult::Success)
 						{
+							FDataflowAssetDelegates::OnVariablesChanged.Broadcast(&DataflowAsset, VariableName);
 							return Private::EChangeResult::Changed;
 						}
 					}
@@ -295,6 +300,7 @@ namespace UE::Dataflow::EditAssetUtils
 					[&PropertyDesc](UDataflow& DataflowAsset) -> Private::EChangeResult
 					{
 						DataflowAsset.Variables.AddProperties(MakeConstArrayView(&PropertyDesc, 1));
+						FDataflowAssetDelegates::OnVariablesChanged.Broadcast(&DataflowAsset, PropertyDesc.Name);
 						return Private::EChangeResult::Changed;
 					};
 

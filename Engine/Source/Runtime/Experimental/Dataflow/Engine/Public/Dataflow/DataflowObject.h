@@ -16,6 +16,7 @@
 #include "UObject/UObjectGlobals.h"
 
 #include "StructUtils/PropertyBag.h"
+#include "Delegates/DelegateCombinations.h"
 
 #include "DataflowObject.generated.h"
 
@@ -26,6 +27,12 @@ class UDataflowEdNode;
 class UMaterial;
 namespace UE::Dataflow { class FGraph; }
 
+struct FDataflowAssetDelegates
+{
+	/** Callback for object property modifications, called by UObject::PostEditChangeProperty with a single property event */
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnVariablesChanged, const UDataflow*, FName);
+	static DATAFLOWENGINE_API FOnVariablesChanged OnVariablesChanged;
+};
 
 /**
 *	FDataflowAssetEdit
@@ -117,7 +124,7 @@ public:
 	EDataflowType Type = EDataflowType::Construction;
 
 	// keep hidden for now until we have a proper UI for it 
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, Category=Variables)
 	FInstancedPropertyBag Variables;
 
 public:
