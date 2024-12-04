@@ -17,7 +17,7 @@ class FlutterTentacleApi: FlutterPluginApi<TentacleFlutterApi> {
     TentacleHostApiSetup.setUp(binaryMessenger: binaryMessenger, api: self)
     FlutterTentacleApi.instance = self
     
-    bluetooth = TentacleBluetoothController()
+    bluetooth = TentacleBluetoothController(DispatchQueue.main)
     bluetooth.delegate = self
   }
   
