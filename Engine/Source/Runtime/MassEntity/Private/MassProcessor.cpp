@@ -22,8 +22,6 @@ namespace UE::Mass::Debug
 		, TEXT("When enabled will log task graph tasks created while dispatching processors to other threads, along with their dependencies"), ECVF_Cheat);
 }
 
-#define PROCESSOR_LOG(Verbosity, Fmt, ...) UE_VLOG_UELOG(this, LogMass, Verbosity, Fmt, ##__VA_ARGS__)
-
 // change to 1 to enable more detailed processing tasks logging
 #if 0
 #define PROCESSOR_TASK_LOG(Fmt, ...) UE_VLOG_UELOG(this, LogMass, Verbose, Fmt, ##__VA_ARGS__)
@@ -32,7 +30,6 @@ namespace UE::Mass::Debug
 #endif // 0
 
 #else 
-#define PROCESSOR_LOG(...)
 #define PROCESSOR_TASK_LOG(...) 
 #endif // WITH_MASSENTITY_DEBUG
 
@@ -165,6 +162,13 @@ void UMassProcessor::InitializeInternal(UObject&, const TSharedRef<FMassEntityMa
 	// empty in base class
 }
 
+void UMassProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>&)
+{
+	UE_CVLOG_UELOG(OwnedQueries.Num(), this, LogMass, Warning
+		, TEXT("%s has entity queries registered. Make sure to override ConfigureQueries to configure the queries, and do not call the Super implementation")
+		, *GetProcessorName());
+}
+
 void UMassProcessor::SetShouldAutoRegisterWithGlobalList(const bool bAutoRegister)
 {	
 	if (ensureMsgf(HasAnyFlags(RF_ClassDefaultObject), TEXT("Setting bAutoRegisterWithProcessingPhases for non-CDOs has no effect")))
@@ -243,7 +247,7 @@ void UMassProcessor::CallExecute(FMassEntityManager& EntityManager, FMassExecuti
 		}
 		else
 		{
-			PROCESSOR_LOG(VeryVerbose, TEXT("%s Skipping Execute due to subsystem requirements not being met"), *GetProcessorName());
+			UE_VLOG_UELOG(this, LogMass, VeryVerbose, TEXT("%s Skipping Execute due to subsystem requirements not being met"), *GetProcessorName());
 		}
 
 		if (ActivationState == EActivationState::OneShot)

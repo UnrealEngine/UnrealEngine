@@ -149,10 +149,16 @@ public:
 #endif
 	
 protected:
-	/** Called to initialize the processor. Override to perform custom steps. */
+	/** Called to initialize the processor's internal state. Override to perform custom steps. */
 	virtual void InitializeInternal(UObject& Owner, const TSharedRef<FMassEntityManager>& EntityManager);
 
-	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) PURE_VIRTUAL(UMassProcessor::ConfigureQueries);
+	/**
+	 * Called internally during processor's initialization so that child classes configure their owned queries
+	 * with requirements. This function is called before the processor gets considered by Mass dependency
+	 * solver, and the requirement information stored in queries is crucial for that process. 
+	 */
+	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager);
+
 	virtual void PostInitProperties() override;
 	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) PURE_VIRTUAL(UMassProcessor::Execute);
 
@@ -234,7 +240,7 @@ private:
 	// DEPRECATED
 	//-----------------------------------------------------------------------------
 public:
-	UE_DEPRECATED(5.6, "Initialize is deprecated. Override Initialize(UObject&, const TSharedRef<FMassEntityManager>&) instead. If you want to call the function, use CallInitialize.")
+	UE_DEPRECATED(5.6, "Initialize is deprecated. Override InitializeInternal(UObject&, const TSharedRef<FMassEntityManager>&) instead. If you want to call the function, use CallInitialize.")
 	virtual void Initialize(UObject& Owner) final;
 	UE_DEPRECATED(5.6, "This flavor of ConfigureQueries is deprecated. Override ConfigureQueries(const TSharedRef<FMassEntityManager>&) instead.")
 	virtual void ConfigureQueries() final {};
