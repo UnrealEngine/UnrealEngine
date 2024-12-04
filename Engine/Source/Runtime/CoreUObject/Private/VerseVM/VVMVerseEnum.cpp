@@ -10,6 +10,12 @@
 #include "UObject/CookedMetaData.h"
 #endif
 
+UVerseEnum::UVerseEnum(const FObjectInitializer& ObjectInitialzer)
+	: UEnum(ObjectInitialzer)
+	, VerseEnumFlags(EVerseEnumFlags::UHTNative)
+{
+}
+
 void UVerseEnum::Serialize(FArchive& Ar)
 {
 	Super::Serialize(Ar);

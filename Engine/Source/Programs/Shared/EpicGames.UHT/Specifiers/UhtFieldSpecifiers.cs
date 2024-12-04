@@ -20,6 +20,7 @@ namespace EpicGames.UHT.Parsers
 	{
 		[UhtSpecifier(Extends = UhtTableNames.Struct, ValueType = UhtSpecifierValueType.OptionalEqualsKeyValuePairList)]
 		[UhtSpecifier(Extends = UhtTableNames.Class, ValueType = UhtSpecifierValueType.OptionalEqualsKeyValuePairList)]
+		[UhtSpecifier(Extends = UhtTableNames.Enum, ValueType = UhtSpecifierValueType.OptionalEqualsKeyValuePairList)]
 		private static void VerseSpecifier(UhtSpecifierContext specifierContext, List<KeyValuePair<StringView, StringView>> values)
 		{
 			UhtField fieldObj = (UhtField)specifierContext.Type;
@@ -45,28 +46,38 @@ namespace EpicGames.UHT.Parsers
 			// If no name was specified, generate one using the following algorithm FVerseXxYyZz -> xx_yy_zz
 			if (String.IsNullOrEmpty(fieldObj.VerseName))
 			{
-				if (fieldObj.EngineName.StartsWith("Verse", StringComparison.Ordinal))
+				if (fieldObj is UhtEnum)
 				{
-					using BorrowStringBuilder borrowStringBuilder = new BorrowStringBuilder(StringBuilderCache.Small);
-					ReadOnlySpan<char> span = fieldObj.EngineName.AsSpan(5);
-					bool first = true;
-					foreach (char c in span)
+					if (String.IsNullOrEmpty(fieldObj.VerseName))
 					{
-						if (c >= 'A' && c <= 'Z')
-						{
-							if (!first)
-							{
-								borrowStringBuilder.StringBuilder.Append('_');
-							}
-							borrowStringBuilder.StringBuilder.Append(Char.ToLower(c));
-						}
-						else
-						{
-							borrowStringBuilder.StringBuilder.Append(c);
-						}
-						first = false;
+						fieldObj.VerseName = fieldObj.EngineName; // always use the engine name???
 					}
-					fieldObj.VerseName = borrowStringBuilder.StringBuilder.ToString();
+				}
+				else
+				{
+					if (fieldObj.EngineName.StartsWith("Verse", StringComparison.Ordinal))
+					{
+						using BorrowStringBuilder borrowStringBuilder = new BorrowStringBuilder(StringBuilderCache.Small);
+						ReadOnlySpan<char> span = fieldObj.EngineName.AsSpan(5);
+						bool first = true;
+						foreach (char c in span)
+						{
+							if (c >= 'A' && c <= 'Z')
+							{
+								if (!first)
+								{
+									borrowStringBuilder.StringBuilder.Append('_');
+								}
+								borrowStringBuilder.StringBuilder.Append(Char.ToLower(c));
+							}
+							else
+							{
+								borrowStringBuilder.StringBuilder.Append(c);
+							}
+							first = false;
+						}
+						fieldObj.VerseName = borrowStringBuilder.StringBuilder.ToString();
+					}
 				}
 			}
 

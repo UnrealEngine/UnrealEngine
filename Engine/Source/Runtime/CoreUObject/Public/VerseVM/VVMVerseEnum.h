@@ -23,7 +23,8 @@ UENUM()
 enum class EVerseEnumFlags : uint32
 {
 	None = 0x00000000u,
-	NativeBound = 0x00000001u
+	NativeBound = 0x00000001u,
+	UHTNative = 0x00000002u,
 };
 ENUM_CLASS_FLAGS(EVerseEnumFlags)
 
@@ -32,6 +33,8 @@ class COREUOBJECT_API UVerseEnum : public UEnum
 {
 	GENERATED_BODY()
 public:
+	UVerseEnum(const FObjectInitializer& ObjectInitialzer);
+
 	UPROPERTY()
 	EVerseEnumFlags VerseEnumFlags;
 

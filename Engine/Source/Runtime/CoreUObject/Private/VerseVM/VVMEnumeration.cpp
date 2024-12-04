@@ -50,6 +50,17 @@ VEnumeration::VEnumeration(FAllocationContext Context, VPackage* InPackage, VArr
 		V_DIE_UNLESS(Enumerator->GetIntValue() >= 0 && Enumerator->GetIntValue() < int32(NumEnumerators));
 		new (&Enumerators[Enumerator->GetIntValue()]) TWriteBarrier<VEnumerator>(Context, Enumerator);
 	}
+
+	if (InImportEnum != nullptr)
+	{
+		if (UVerseEnum* UeEnum = Cast<UVerseEnum>(InImportEnum))
+		{
+			if (EnumHasAnyFlags(UeEnum->VerseEnumFlags, EVerseEnumFlags::UHTNative))
+			{
+				UeEnum->Enumeration.Set(Context, this);
+			}
+		}
+	}
 }
 
 UEnum* VEnumeration::CreateUEType(FAllocationContext Context)

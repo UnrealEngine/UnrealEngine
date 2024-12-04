@@ -69,6 +69,7 @@
 #include "UObject/Utf8StrProperty.h"
 #include "UObject/FieldPathProperty.h"
 #include "UObject/MetaData.h"
+#include "UObject/UObjectConstructInternal.h"
 #include "HAL/LowLevelMemTracker.h"
 #include "HAL/LowLevelMemStats.h"
 #include "Misc/CoreDelegates.h"
@@ -6549,68 +6550,14 @@ namespace UECodeGen_Private
 
 	void ConstructUEnum(UEnum*& OutEnum, const FEnumParams& Params)
 	{
-		UObject* (*OuterFunc)() = Params.OuterFunc;
-
-		UObject* Outer = OuterFunc ? OuterFunc() : nullptr;
-
-		if (OutEnum)
-		{
-			return;
-		}
-
-		UEnum* NewEnum = new (EC_InternalUseOnlyConstructor, Outer, UTF8_TO_TCHAR(Params.NameUTF8), Params.ObjectFlags) UEnum(FObjectInitializer());
-		OutEnum = NewEnum;
-
-		TArray<TPair<FName, int64>> EnumNames;
-		EnumNames.Reserve(Params.NumEnumerators);
-		for (const FEnumeratorParam* Enumerator = Params.EnumeratorParams, *EnumeratorEnd = Enumerator + Params.NumEnumerators; Enumerator != EnumeratorEnd; ++Enumerator)
-		{
-			EnumNames.Emplace(UTF8_TO_TCHAR(Enumerator->NameUTF8), Enumerator->Value);
-		}
-
-		const bool bAddMaxKeyIfMissing = true;
-		NewEnum->SetEnums(EnumNames, (UEnum::ECppForm)Params.CppForm, Params.EnumFlags, bAddMaxKeyIfMissing);
-		NewEnum->CppType = UTF8_TO_TCHAR(Params.CppTypeUTF8);
-
-		if (Params.DisplayNameFunc)
-		{
-			NewEnum->SetEnumDisplayNameFn(Params.DisplayNameFunc);
-		}
-
-#if WITH_METADATA
-		AddMetaData(NewEnum, Params.MetaDataArray, Params.NumMetaData);
-#endif
-	}
-
-	void FinalizeConstructedUScriptStruct(UScriptStruct* Struct, const FStructParams& Params)
-	{
-		ConstructFProperties(Struct, Params.PropertyArray, Params.NumProperties);
-		Struct->StaticLink();
-#if WITH_METADATA
-		AddMetaData(Struct, Params.MetaDataArray, Params.NumMetaData);
-#endif
+		ConstructUEnumHelper<UEnum>(OutEnum, Params);
 	}
 
 	void ConstructUScriptStruct(UScriptStruct*& OutStruct, const FStructParams& Params)
 	{
-		UObject*                      (*OuterFunc)()     = Params.OuterFunc;
-		UScriptStruct*                (*SuperFunc)()     = Params.SuperFunc;
-		UScriptStruct::ICppStructOps* (*StructOpsFunc)() = (UScriptStruct::ICppStructOps* (*)())Params.StructOpsFunc;
-
-		UObject*                      Outer     = OuterFunc     ? OuterFunc() : nullptr;
-		UScriptStruct*                Super     = SuperFunc     ? SuperFunc() : nullptr;
-		UScriptStruct::ICppStructOps* StructOps = StructOpsFunc ? StructOpsFunc() : nullptr;
-
-		if (OutStruct)
-		{
-			return;
-		}
-
-		UScriptStruct* NewStruct = new(EC_InternalUseOnlyConstructor, Outer, UTF8_TO_TCHAR(Params.NameUTF8), Params.ObjectFlags) UScriptStruct(FObjectInitializer(), Super, StructOps, (EStructFlags)Params.StructFlags, Params.SizeOf, Params.AlignOf);
-		OutStruct = NewStruct;
-
-		FinalizeConstructedUScriptStruct(NewStruct, Params);
+		ConstructUScriptStructHelper<UScriptStruct>(OutStruct, Params);
 	}
+
 	void ConstructUPackage(UPackage*& OutPackage, const FPackageParams& Params)
 	{
 		if (OutPackage)
