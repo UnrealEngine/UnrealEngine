@@ -55,4 +55,10 @@ public:
 
 	/** Experimental fix for interlace field flipping issue. */
 	static TIMEMANAGEMENT_API TAutoConsoleVariable<int32> CVarExperimentalFieldFlipFix;
+
+	/** 
+	 * When using interlace video as a custom time step, enabling this option will force the engine to wait for both fields to be received before ticking. 
+	 */
+	UPROPERTY(EditAnywhere, Category = "Genlock Options")
+	bool bWaitForBothFields = false;
 };

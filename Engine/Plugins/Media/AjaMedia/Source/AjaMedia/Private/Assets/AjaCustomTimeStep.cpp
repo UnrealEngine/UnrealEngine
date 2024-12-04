@@ -393,7 +393,7 @@ FFrameRate UAjaCustomTimeStep::GetSyncRate() const
 {
 	FFrameRate SyncRate = GetFixedFrameRate();
 
-	if (MediaConfiguration.MediaMode.Standard == EMediaIOStandardType::ProgressiveSegmentedFrame)
+	if (MediaConfiguration.MediaMode.Standard == EMediaIOStandardType::ProgressiveSegmentedFrame || bWaitForBothFields)
 	{
 		// If pSF you should get 2 field interrupts.
 		SyncRate.Numerator *= 2;

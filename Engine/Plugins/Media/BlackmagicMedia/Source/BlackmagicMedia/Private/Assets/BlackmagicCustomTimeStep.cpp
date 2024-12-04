@@ -20,7 +20,7 @@ namespace BlackmagicCustomTimeStepHelpers
 	class FInputEventCallback : public BlackmagicDesign::IInputEventCallback
 	{
 	public:
-		FInputEventCallback(UBlackmagicCustomTimeStep* InCustomTimeStep, const BlackmagicDesign::FChannelInfo& InChannelInfo, bool bInEnableOverrunDetection, uint32 InExpectedSyncDelta)
+		FInputEventCallback(UBlackmagicCustomTimeStep* InCustomTimeStep, const BlackmagicDesign::FChannelInfo& InChannelInfo, bool bInEnableOverrunDetection, uint32 InExpectedSyncDelta, bool bInWaitForBothFields)
 			: WeakOwner(InCustomTimeStep)
 			, RefCounter(0)
 			, ChannelInfo(InChannelInfo)
@@ -33,6 +33,7 @@ namespace BlackmagicCustomTimeStepHelpers
 			, PreviousSyncCount(0)
 			, SyncCountDelta(1)
 			, ExpectedSyncCountDelta(InExpectedSyncDelta)
+			, bWaitForBothFields(bInWaitForBothFields)
 		{
 		}
 
@@ -214,7 +215,7 @@ namespace BlackmagicCustomTimeStepHelpers
 		{
 			CurrentSyncCount = FrameNumber;
 
-			if (WaitSyncEvent)
+			if (WaitSyncEvent && !bWaitForBothFields)
 			{
 				WaitSyncEvent->Trigger();
 			}
@@ -242,6 +243,9 @@ namespace BlackmagicCustomTimeStepHelpers
 		uint64 PreviousSyncCount;
 		uint64 SyncCountDelta;
 		uint64 ExpectedSyncCountDelta;
+
+		/** Whether to wait for both fields before triggering the WaitForSync event. */
+		bool bWaitForBothFields = false;
 	};
 }
 
@@ -273,7 +277,7 @@ bool UBlackmagicCustomTimeStep::Initialize(class UEngine* InEngine)
 	BlackmagicDesign::FChannelInfo ChannelInfo;
 	ChannelInfo.DeviceIndex = MediaConfiguration.MediaConnection.Device.DeviceIdentifier;
 
-	InputEventCallback = new BlackmagicCustomTimeStepHelpers::FInputEventCallback(this, ChannelInfo, bEnableOverrunDetection, GetExpectedSyncCountDelta());
+	InputEventCallback = new BlackmagicCustomTimeStepHelpers::FInputEventCallback(this, ChannelInfo, bEnableOverrunDetection, GetExpectedSyncCountDelta(), bWaitForBothFields);
 
 	BlackmagicDesign::FInputChannelOptions ChannelOptions;
 	ChannelOptions.bAutoDetect = bAutoDetectFormat;
