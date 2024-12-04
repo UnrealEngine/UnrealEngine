@@ -2,7 +2,10 @@
 
 #if WITH_TESTS
 
+#include "Containers/ArrayView.h"
+#include "Containers/Set.h"
 #include "Containers/UnrealString.h"
+
 #include "Tests/TestHarnessAdapter.h"
 
 namespace
