@@ -1159,7 +1159,7 @@ public:
 		if (ShaderContent)
 		{
 			const EShaderFrequency Frequency = ShaderContent->GetFrequency();
-			checkSlow(Frequency == SF_WorkGraphRoot || Frequency == SF_WorkGraphComputeNode);
+			checkSlow(IsWorkGraphShaderFrequency(Frequency));
 			RHIShader = static_cast<FRHIWorkGraphShader*>(GetRHIShaderBase(Frequency));
 		}
 		return RHIShader;
