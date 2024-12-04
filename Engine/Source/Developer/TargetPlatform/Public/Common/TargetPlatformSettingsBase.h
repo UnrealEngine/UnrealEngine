@@ -84,6 +84,15 @@ public:
 		return IniPlatformNameValue;
 	}
 
+	virtual bool UsesRayTracing() const override
+	{
+		if (TPlatformProperties::SupportsRayTracing())
+		{
+			return FTargetPlatformSettingsBase::UsesRayTracing();
+		}
+		return false;
+	}
+
 	virtual bool SupportsFeature(ETargetPlatformFeatures Feature) const override
 	{
 		switch (Feature)
