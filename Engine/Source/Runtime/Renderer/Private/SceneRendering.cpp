@@ -4154,11 +4154,7 @@ void FSceneRenderer::OnRenderFinish(FRDGBuilder& GraphBuilder, FRDGTextureRef Vi
 		{
 			static const auto* CVarClipPlane = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.AllowGlobalClipPlane"));
 			
-			const bool bShouldUseClipPlaneForPlanarReflection = (FeatureLevel > ERHIFeatureLevel::ES3_1 && GetMobilePlanarReflectionMode() != EMobilePlanarReflectionMode::MobilePPRExclusive)
-															|| GetMobilePlanarReflectionMode() == EMobilePlanarReflectionMode::Usual;
-			
-			if (CVarClipPlane && CVarClipPlane->GetValueOnRenderThread() == 0
-				&& bShouldUseClipPlaneForPlanarReflection)
+			if (CVarClipPlane && CVarClipPlane->GetValueOnRenderThread() == 0)
 			{
 				bShowGlobalClipPlaneWarning = true;
 			}

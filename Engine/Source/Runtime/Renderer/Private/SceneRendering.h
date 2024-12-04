@@ -1080,9 +1080,6 @@ struct FPreviousViewInfo
 	// Mobile bloom setup eye adaptation surface.
 	TRefCountPtr<IPooledRenderTarget> MobileBloomSetup_EyeAdaptation;
 
-	// Mobile pixel projected reflection textureused for next frame.
-	TRefCountPtr<IPooledRenderTarget> MobilePixelProjectedReflection = nullptr;
-
 	// Mobile ambient occlusion texture used for next frame.
 	TRefCountPtr<IPooledRenderTarget> MobileAmbientOcclusion = nullptr;
 
@@ -2780,8 +2777,6 @@ protected:
 
 	void RenderAmbientOcclusion(FRDGBuilder& GraphBuilder, FRDGTextureRef SceneDepthTexture, FRDGTextureRef AmbientOcclusionTexture);
 
-	void RenderPixelProjectedReflection(FRDGBuilder& GraphBuilder, FRDGTextureRef SceneColorTexture, FRDGTextureRef SceneDepthTexture, FRDGTextureRef PixelProjectedReflectionTexture, const FPlanarReflectionSceneProxy* PlanarReflectionSceneProxy);
-
 	void RenderMobileShadowProjections(FRDGBuilder& GraphBuilder);
 
 	FRenderTargetBindingSlots InitRenderTargetBindings_Deferred(FSceneTextures& SceneTextures, FColorTargets& ColorTargets);
@@ -2802,7 +2797,6 @@ private:
 	bool bKeepDepthContent;
 	bool bModulatedShadowsInUse;
 	bool bShouldRenderCustomDepth;
-	bool bRequiresPixelProjectedPlanarRelfectionPass;
 	bool bRequiresAmbientOcclusionPass;
 	bool bShouldRenderVelocities;
 	bool bShouldRenderHZB;

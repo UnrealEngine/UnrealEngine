@@ -274,7 +274,6 @@ struct FUpdatePlanarReflectionContentsInputs
 	FPlanarReflectionSceneProxy* SceneProxy;
 	FPlanarReflectionRenderTarget* RenderTarget;
 	FPlane MirrorPlane;
-	bool bIsMobilePixelProjectedReflectionEnabled;
 };
 
 static void UpdatePlanarReflectionContents_RenderThread(
@@ -365,13 +364,6 @@ static void UpdatePlanarReflectionContents_RenderThread(
 		Inputs.SceneProxy->RenderTarget = Inputs.RenderTarget;
 	};
 
-	// Generate valid data to update planar reflection uniform buffer but don't actually render the reflection scene when we are using mobile pixel projected reflection.
-	if (Inputs.bIsMobilePixelProjectedReflectionEnabled)
-	{
-		SceneRenderer->PrepareViewRectsForRendering(GraphBuilder.RHICmdList);
-		return;
-	}
-
 	const ERHIFeatureLevel::Type FeatureLevel = SceneRenderer->FeatureLevel;
 
 	// Make sure we render to the same set of GPUs as the main scene renderer.
@@ -451,12 +443,9 @@ void FScene::UpdatePlanarReflectionContents(UPlanarReflectionComponent* CaptureC
 	DesiredPlanarReflectionTextureSize.X = FMath::Clamp(FMath::CeilToInt32(DesiredPlanarReflectionTextureSizeFloat.X), 1, static_cast<int32>(DesiredBufferSize.X));
 	DesiredPlanarReflectionTextureSize.Y = FMath::Clamp(FMath::CeilToInt32(DesiredPlanarReflectionTextureSizeFloat.Y), 1, static_cast<int32>(DesiredBufferSize.Y));
 
-	const bool bIsMobilePixelProjectedReflectionEnabled = IsMobilePixelProjectedReflectionEnabled(GetShaderPlatform());
-
 	const bool bIsRenderTargetValid = CaptureComponent->RenderTarget != nullptr
 								&& CaptureComponent->RenderTarget->GetSizeXY() == DesiredPlanarReflectionTextureSize
-								// The RenderTarget's TextureRHI could be nullptr if it is used for mobile pixel projected reflection.
-								&& (bIsMobilePixelProjectedReflectionEnabled || CaptureComponent->RenderTarget->TextureRHI.IsValid());
+								&& (CaptureComponent->RenderTarget->TextureRHI.IsValid());
 
 	FPlanarReflectionRenderTarget* RenderTargetToRelease = nullptr;
 	FPlanarReflectionRenderTarget* RenderTargetToInit = nullptr;
@@ -471,11 +460,7 @@ void FScene::UpdatePlanarReflectionContents(UPlanarReflectionComponent* CaptureC
 	{
 		CaptureComponent->RenderTarget = new FPlanarReflectionRenderTarget(DesiredPlanarReflectionTextureSize);
 
-		// Don't create the RenderTarget's RHI if it is used for mobile pixel projected reflection
-		if (!bIsMobilePixelProjectedReflectionEnabled)
-		{
-			RenderTargetToInit = CaptureComponent->RenderTarget;
-		}
+		RenderTargetToInit = CaptureComponent->RenderTarget;
 	}
 
 	const FMatrix ComponentTransform = CaptureComponent->GetComponentTransform().ToMatrixWithScale();
@@ -622,7 +607,6 @@ void FScene::UpdatePlanarReflectionContents(UPlanarReflectionComponent* CaptureC
 		, .SceneProxy = CaptureComponent->SceneProxy
 		, .RenderTarget = CaptureComponent->RenderTarget
 		, .MirrorPlane = MirrorPlane
-		, .bIsMobilePixelProjectedReflectionEnabled = bIsMobilePixelProjectedReflectionEnabled
 	};
 
 	FSceneRenderer* SceneRenderer = FSceneRenderer::CreateSceneRenderer(&ViewFamily, nullptr);

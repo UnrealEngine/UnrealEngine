@@ -19,7 +19,6 @@
 #include "SystemTextures.h"
 #include "PostProcess/PostProcessing.h"
 #include "PostProcess/PostProcessAmbientOcclusionMobile.h"
-#include "PostProcess/PostProcessPixelProjectedReflectionMobile.h"
 #include "IHeadMountedDisplayModule.h"
 #include "Substrate/Substrate.h"
 #include "VisualizeTexture.h"
@@ -681,11 +680,6 @@ void FSceneTextures::InitializeViewFamily(FRDGBuilder& GraphBuilder, FViewFamily
 	{
 		// Mobile Screen Space Ambient Occlusion
 		SceneTextures.ScreenSpaceAO = CreateMobileScreenSpaceAOTexture(GraphBuilder, Config);
-
-		if (Config.MobilePixelProjectedReflectionExtent != FIntPoint::ZeroValue)
-		{
-			SceneTextures.PixelProjectedReflection = CreateMobilePixelProjectedReflectionTexture(GraphBuilder, Config.MobilePixelProjectedReflectionExtent);
-		}
 	}
 
 	// Velocity
@@ -921,7 +915,6 @@ TArray<FRDGTextureRef> FSceneTextures::EnumerateSceneTextures() const
 	AddTextureIfNonNull(MobileLocalLightTextureB, Results);
 	AddTextureIfNonNull(ScreenSpaceAO, Results);
 	AddTextureIfNonNull(QuadOverdraw, Results);
-	AddTextureIfNonNull(PixelProjectedReflection, Results);
 #if WITH_EDITOR
 	AddTextureIfNonNull(EditorPrimitiveColor, Results);
 	AddTextureIfNonNull(EditorPrimitiveDepth, Results);

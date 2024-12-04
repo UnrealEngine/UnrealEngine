@@ -205,18 +205,6 @@ ENGINE_API uint32 GetDefaultMSAACount(const FStaticFeatureLevel InFeatureLevel, 
 
 			bool bRHISupportsMSAA = RHISupportsMSAA(ShaderPlatform);
 
-			if (InFeatureLevel == ERHIFeatureLevel::ES3_1)
-			{
-				bool bMobilePixelProjectedReflection = IsUsingMobilePixelProjectedReflection(ShaderPlatform);
-
-				bRendererSupportMSAA = bRHISupportsMSAA && !bMobilePixelProjectedReflection;
-
-				if (!bRendererSupportMSAA)
-				{
-					FailedReason = FString::Printf(TEXT("RHISupportsMSAA %d, MobilePixelProjectedReflection %d"), bRHISupportsMSAA ? 1 : 0, bMobilePixelProjectedReflection ? 1 : 0);
-				}
-			}
-			else
 			{
 				bRendererSupportMSAA = bRHISupportsMSAA;
 

@@ -159,9 +159,6 @@ struct FSceneTexturesConfig
 	// Extent of all full-resolution textures.
 	FIntPoint Extent = FIntPoint::ZeroValue;
 
-	// Extend of the mobile Pixel Projected Reflection texture
-	FIntPoint MobilePixelProjectedReflectionExtent = FIntPoint::ZeroValue;
-
 	// Downsample factors to divide against the full resolution texture extent.
 	uint32 SmallDepthDownsampleFactor = 2;
 

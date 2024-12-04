@@ -17,7 +17,6 @@
 #include "EditorPrimitivesRendering.h"
 
 #include "FramePro/FrameProProfiler.h"
-#include "PostProcess/PostProcessPixelProjectedReflectionMobile.h"
 #include "Engine/SubsurfaceProfile.h"
 #include "Engine/SpecularProfile.h"
 #include "LocalLightSceneProxy.h"
@@ -301,12 +300,7 @@ void SetupMobileBasePassUniformParameters(
 	const FScene* Scene = View.Family->Scene ? View.Family->Scene->GetRenderScene() : nullptr;
 	const FPlanarReflectionSceneProxy* ReflectionSceneProxy = Scene ? Scene->GetForwardPassGlobalPlanarReflection() : nullptr;
 	SetupPlanarReflectionUniformParameters(View, ReflectionSceneProxy, BasePassParameters.PlanarReflection);
-	if (View.PrevViewInfo.MobilePixelProjectedReflection.IsValid())
-	{
-		BasePassParameters.PlanarReflection.PlanarReflectionTexture = View.PrevViewInfo.MobilePixelProjectedReflection->GetRHI();
-		BasePassParameters.PlanarReflection.PlanarReflectionSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
-	}
-	else if (BasePassParameters.PlanarReflection.PlanarReflectionTexture == nullptr)
+	if (BasePassParameters.PlanarReflection.PlanarReflectionTexture == nullptr)
 	{
 		BasePassParameters.PlanarReflection.PlanarReflectionTexture = GBlackTexture->TextureRHI;
 		BasePassParameters.PlanarReflection.PlanarReflectionSampler = GBlackTexture->SamplerStateRHI;

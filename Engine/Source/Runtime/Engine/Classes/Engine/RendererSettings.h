@@ -1418,11 +1418,9 @@ class URendererSettings : public UDeveloperSettings
 		ClampMin = "12", UIMin = "12"))
 		FPerPlatformInt MaxSkinBones;
 	
-	UPROPERTY(config, EditAnywhere, Category = Mobile, meta = (
-		ConsoleVariable = "r.Mobile.PlanarReflectionMode", DisplayName = "Planar Reflection Mode",
-		ToolTip = "The PlanarReflection will work differently on different mode on mobile platform, choose the proper mode as expect. Changing this setting requires restarting the editor.",
-		ConfigRestartRequired = true))
-		TEnumAsByte<EMobilePlanarReflectionMode::Type> MobilePlanarReflectionMode;
+	UE_DEPRECATED(5.6, "MobilePlanarReflectionMode is deprecated. The screen space reflections on mobile is supported and the pixel projected reflection is removed.")
+	UPROPERTY()
+	uint8 MobilePlanarReflectionMode;
 
 	UPROPERTY(config, EditAnywhere, Category = Mobile, meta = (
 		ConsoleVariable = "r.Mobile.ScreenSpaceReflections", DisplayName = "Support Screen Space Reflections on mobile",

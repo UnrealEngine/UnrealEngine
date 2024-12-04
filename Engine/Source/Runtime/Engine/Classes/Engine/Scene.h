@@ -115,34 +115,6 @@ enum class EReflectedAndRefractedRayTracedShadows : uint8
 	Area_shadows	UMETA(DisplayName = "Area Shadows"),
 };
 
-UENUM()
-namespace EMobilePlanarReflectionMode
-{
-	enum Type : int
-	{
-		Usual = 0 UMETA(DisplayName = "Usual", ToolTip = "The PlanarReflection actor works as usual on all platforms."),
-		MobilePPRExclusive = 1 UMETA(DisplayName = "MobilePPR Exclusive", ToolTip = "The PlanarReflection actor is only used for mobile pixel projection reflection, it will not affect PC/Console. MobileMSAA will be disabled as a side effect."),
-		MobilePPR = 2 UMETA(DisplayName = "MobilePPR", ToolTip = "The PlanarReflection actor still works as usual on PC/Console platform and is used for mobile pixel projected reflection on mobile platform. MobileMSAA will be disabled as a side effect."),
-	};
-}
-
-UENUM()
-namespace EMobilePixelProjectedReflectionQuality
-{
-	enum Type : int
-	{
-		Disabled = 0 UMETA(DisplayName = "Disabled", ToolTip = "Disabled."),
-		BestPerformance = 1 UMETA(DisplayName = "Best Performance", ToolTip = "Best performance but may have some artifacts in some view angles."),
-		BetterQuality = 2 UMETA(DisplayName = "Better Quality", ToolTip = "Better quality and reasonable performance and could fix some artifacts, but the PlanarReflection mesh has to render twice."),
-		BestQuality = 3 UMETA(DisplayName = "Best Quality", ToolTip = "Best quality but will be much heavier."),
-	};
-}
-
-ENGINE_API int32 GetMobilePlanarReflectionMode();
-ENGINE_API int32 GetMobilePixelProjectedReflectionQuality();
-ENGINE_API bool IsMobilePixelProjectedReflectionEnabled(EShaderPlatform ShaderPlatform);
-ENGINE_API bool IsUsingMobilePixelProjectedReflection(EShaderPlatform ShaderPlatform);
-
 USTRUCT(BlueprintType)
 struct FColorGradePerRangeSettings
 {
