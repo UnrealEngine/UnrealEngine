@@ -901,9 +901,9 @@ namespace UE
 							FbxTimeSpan AnimStackInterval(FBXSDK_TIME_INFINITE, FBXSDK_TIME_MINUS_INFINITE);
 							AnimStackInterval = CurrentAnimationStack->GetLocalTimeSpan();
 
-							//Temporary 5.5.2: This should be replace by an API in UInterchangeSkeletalAnimationTrackNode after the hotfix is done
-							SkeletalAnimationTrackNode->AddDoubleAttribute(TEXT("SourceTimelineAnimationStartTime"), AnimStackInterval.GetStart().GetSecondDouble());
-							SkeletalAnimationTrackNode->AddDoubleAttribute(TEXT("SourceTimelineAnimationStopTime"), AnimStackInterval.GetStop().GetSecondDouble());
+							//AnimStackInterval represent the animation time line setup in the DCC
+							SkeletalAnimationTrackNode->SetCustomSourceTimelineAnimationStartTime(AnimStackInterval.GetStart().GetSecondDouble());
+							SkeletalAnimationTrackNode->SetCustomSourceTimelineAnimationStopTime(AnimStackInterval.GetStop().GetSecondDouble());
 							return true;
 						}
 

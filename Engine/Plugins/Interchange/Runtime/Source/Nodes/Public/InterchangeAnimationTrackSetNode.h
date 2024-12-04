@@ -517,6 +517,39 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | SkeletalAnimationTrack")
 	bool GetCustomAnimationStopTime(double& StopTime) const;
 
+	/**
+	 * Set the source timeline animation start time. Return false if the attribute could not be set.
+	 * Note: This represent the DCC setup of the time for the animation.
+	 * Optional: if not set CustomAnimationStartTime will be used
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | SkeletalAnimationTrack")
+	bool SetCustomSourceTimelineAnimationStartTime(const double& StartTime);
+
+	/**
+	 * Get the source timeline animation start time. Return false if the attribute is not set.
+	 * Note: This represent the DCC setup of the time for the animation.
+	 * Optional: if not set CustomAnimationStartTime will be used
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | SkeletalAnimationTrack")
+	bool GetCustomSourceTimelineAnimationStartTime(double& StartTime) const;
+	
+	/**
+	 * Set the source timeline animation stop time. Return false if the attribute could not be set.
+	 * Note: This represent the DCC setup of the time for the animation.
+	 * Optional: if not set CustomAnimationStopTime will be used
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | SkeletalAnimationTrack")
+	bool SetCustomSourceTimelineAnimationStopTime(const double& StopTime);
+
+	/**
+	 * Get the source timeline animation stop time. Return false if the attribute is not set.
+	 * Note: This represent the DCC setup of the time for the animation.
+	 * Optional: if not set CustomAnimationStopTime will be used
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | SkeletalAnimationTrack")
+	bool GetCustomSourceTimelineAnimationStopTime(double& StopTime) const;
+
+
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | SkeletalAnimationTrack")
 	void GetSceneNodeAnimationPayloadKeys(TMap<FString, FString>& OutSceneNodeAnimationPayloadKeyUids, TMap<FString, uint8>& OutSceneNodeAnimationPayloadKeyTypes) const;
 
@@ -537,6 +570,8 @@ private:
 	const UE::Interchange::FAttributeKey Macro_CustomAnimationSampleRateKey = UE::Interchange::FAttributeKey(TEXT("AnimationSampleRate"));
 	const UE::Interchange::FAttributeKey Macro_CustomAnimationStartTimeKey = UE::Interchange::FAttributeKey(TEXT("AnimationStartTime"));
 	const UE::Interchange::FAttributeKey Macro_CustomAnimationStopTimeKey = UE::Interchange::FAttributeKey(TEXT("AnimationStopTime"));
+	const UE::Interchange::FAttributeKey Macro_CustomSourceTimelineAnimationStartTimeKey = UE::Interchange::FAttributeKey(TEXT("SourceTimelineAnimationStartTime"));
+	const UE::Interchange::FAttributeKey Macro_CustomSourceTimelineAnimationStopTimeKey = UE::Interchange::FAttributeKey(TEXT("SourceTimelineAnimationStopTime"));
 	
 	UE::Interchange::TMapAttributeHelper<FString, FString>	SceneNodeAnimationPayloadKeyUidMap;
 	UE::Interchange::TMapAttributeHelper<FString, uint8>	SceneNodeAnimationPayloadKeyTypeMap;

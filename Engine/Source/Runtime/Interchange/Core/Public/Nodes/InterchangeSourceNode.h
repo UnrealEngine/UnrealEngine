@@ -69,34 +69,42 @@ public:
 
 	/** Query the start of the source timeline. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Source")
+	UE_DEPRECATED(5.6, "Please, use UInterchangeSkeletalAnimationTrackNode::GetCustomSourceTimelineAnimationStartTime")
 	INTERCHANGECORE_API bool GetCustomSourceTimelineStart(double& AttributeValue) const;
 
 	/** Set the start of the source timeline. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Source")
+	UE_DEPRECATED(5.6, "Please, use UInterchangeSkeletalAnimationTrackNode::SetCustomSourceTimelineAnimationStartTime")
 	INTERCHANGECORE_API bool SetCustomSourceTimelineStart(const double& AttributeValue);
 
 	/** Query the end of the source timeline. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Source")
+	UE_DEPRECATED(5.6, "Please, use UInterchangeSkeletalAnimationTrackNode::GetCustomSourceTimelineAnimationStopTime")
 	INTERCHANGECORE_API bool GetCustomSourceTimelineEnd(double& AttributeValue) const;
 
 	/** Set the end of the source timeline. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Source")
+	UE_DEPRECATED(5.6, "Please, use UInterchangeSkeletalAnimationTrackNode::SetCustomSourceTimelineAnimationStopTime")
 	INTERCHANGECORE_API bool SetCustomSourceTimelineEnd(const double& AttributeValue);
 
 	/** Query the start of the source animated time. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Source")
+	UE_DEPRECATED(5.6, "Please, use UInterchangeSkeletalAnimationTrackNode::GetCustomAnimationStartTime")
 	INTERCHANGECORE_API bool GetCustomAnimatedTimeStart(double& AttributeValue) const;
 
 	/** Set the start of the source animated time. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Source")
+	UE_DEPRECATED(5.6, "Please, use UInterchangeSkeletalAnimationTrackNode::SetCustomAnimationStartTime")
 	INTERCHANGECORE_API bool SetCustomAnimatedTimeStart(const double& AttributeValue);
 
 	/** Query the end of the source animated time. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Source")
+	UE_DEPRECATED(5.6, "Please, use UInterchangeSkeletalAnimationTrackNode::GetCustomAnimationStopTime")
 	INTERCHANGECORE_API bool GetCustomAnimatedTimeEnd(double& AttributeValue) const;
 
 	/** Set the end of the source animated time. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Source")
+	UE_DEPRECATED(5.6, "Please, use UInterchangeSkeletalAnimationTrackNode::SetCustomAnimationStopTime")
 	INTERCHANGECORE_API bool SetCustomAnimatedTimeEnd(const double& AttributeValue);
 
 	/** Query whether to import materials that aren't used. */
@@ -129,6 +137,15 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Source")
 	INTERCHANGECORE_API bool SetCustomAxisConversionInverseTransform(const FTransform& AxisConversionInverseTransform);
 
+
+	/** Does skeletalMesh factory should uses legacy bake transform behavior to create the skeletal mesh. */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Source")
+	INTERCHANGECORE_API bool GetCustomUseLegacySkeletalMeshBakeTransform(bool& AttributeValue) const;
+
+	/** Set the SkeletalMesh factory to uses legacy bake transform behavior to create the skeletalmesh. */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Source")
+	INTERCHANGECORE_API bool SetCustomUseLegacySkeletalMeshBakeTransform(const bool& AttributeValue);
+
 private:
 	const UE::Interchange::FAttributeKey Macro_CustomSourceFrameRateNumeratorKey = UE::Interchange::FAttributeKey(TEXT("SourceFrameRateNumerator"));
 	const UE::Interchange::FAttributeKey Macro_CustomSourceFrameRateDenominatorKey = UE::Interchange::FAttributeKey(TEXT("SourceFrameRateDenominator"));
@@ -138,6 +155,7 @@ private:
 	const UE::Interchange::FAttributeKey Macro_CustomAnimatedTimeEndKey = UE::Interchange::FAttributeKey(TEXT("AnimatedTimeEnd"));
 	const UE::Interchange::FAttributeKey Macro_CustomImportUnusedMaterialKey = UE::Interchange::FAttributeKey(TEXT("ImportUnusedMaterial"));
 	const UE::Interchange::FAttributeKey Macro_CustomAxisConversionInverseTransformKey = UE::Interchange::FAttributeKey(TEXT("AxisConversionInverseTransform"));
+	const UE::Interchange::FAttributeKey Macro_CustomUseLegacySkeletalMeshBakeTransformKey = UE::Interchange::FAttributeKey(TEXT("UseLegacySkeletalMeshBakeTransform"));
 
 	// Extra InformationTo show in the Config Panel.
 	UE::Interchange::TMapAttributeHelper<FString, FString> ExtraInformation; 

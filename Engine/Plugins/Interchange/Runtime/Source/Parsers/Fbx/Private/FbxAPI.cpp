@@ -157,10 +157,10 @@ namespace UE
 					SourceNode->SetCustomSourceFrameRateDenominator(Denominator);
 				}
 
-				// Temporary 5.5.2: fbx legacy has a special way to bake the skeletal mesh that do not fit the interchange standard
+				// Fbx legacy has a special way to bake the skeletal mesh that do not fit the interchange standard
 				// The interchange skeletal mesh factory will read this to use the proper bake transform so it match legacy behavior.
 				// This fix the issue with blender armature bone skip
-				SourceNode->AddBooleanAttribute(TEXT("SkeletalMesh-Bake-UseSceneNodeGlobalTransform"), true);
+				SourceNode->SetCustomUseLegacySkeletalMeshBakeTransform(true);
 
 				// Get the version number of the FBX file format.
 				int32 FileMajor, FileMinor, FileRevision;
