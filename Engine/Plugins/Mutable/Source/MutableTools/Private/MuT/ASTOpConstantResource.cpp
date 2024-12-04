@@ -802,7 +802,7 @@ namespace mu
 			const FMesh* Mesh = static_cast<const FMesh*>(GetValue().Get());
 			if (Mesh)
 			{
-				if (!Mesh->IsClosed())
+				if (Mesh->IsClosed())
 				{
 					Result = EClosedMeshTest::Yes;
 				}

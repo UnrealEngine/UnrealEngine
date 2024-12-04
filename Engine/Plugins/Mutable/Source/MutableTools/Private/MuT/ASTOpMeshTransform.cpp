@@ -91,4 +91,14 @@ namespace mu
 		return {};
 	}
 
+
+	ASTOp::EClosedMeshTest ASTOpMeshTransform::IsClosedMesh(TMap<const ASTOp*, EClosedMeshTest>* Cache) const
+	{
+		if (source)
+		{
+			return source->IsClosedMesh(Cache);
+		}
+		return EClosedMeshTest::Unknown;
+	}
+
 }
