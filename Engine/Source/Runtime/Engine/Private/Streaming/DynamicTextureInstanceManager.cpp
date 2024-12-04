@@ -110,11 +110,12 @@ void FDynamicRenderAssetInstanceManager::IncrementalUpdate(FRemovedRenderAssetAr
 	if (PendingComponents.Num())
 	{
 		const int32 ToProcessComponentCount = PendingComponents.Num();
-		if (FRenderAssetStreamingManager::IsParallelProcessComponentsAllowed(ToProcessComponentCount))
+		int32 MinBatchSize = 1;
+		if (FRenderAssetStreamingManager::IsParallelProcessComponentsAllowed(ToProcessComponentCount, MinBatchSize))
 		{
 			TArray<FRenderAssetInstanceState::FPreAddComponentIgnoreBoundsPayload> Payloads;
 			Payloads.SetNum(ToProcessComponentCount);
-			ParallelFor(TEXT("PreAddComponentsIgnoreBounds"), ToProcessComponentCount, 1, [&](int32 Index)
+			ParallelFor(TEXT("PreAddComponentsIgnoreBounds"), ToProcessComponentCount, MinBatchSize, [&](int32 Index)
 			{
 				FOptionalTaskTagScope Scope(ETaskTag::EParallelGameThread);
 				const UPrimitiveComponent* Component = PendingComponents[Index];

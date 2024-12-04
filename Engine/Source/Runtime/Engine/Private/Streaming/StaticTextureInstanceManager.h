@@ -52,7 +52,7 @@ public:
 	EAddComponentResult Add(const UPrimitiveComponent* Component, FStreamingTextureLevelContext& LevelContext, float MaxAllowedUIDensity) final override;
 
 	/** Add a batch of components streaming data. */
-	EAddComponentResult Add(const TArray<FRenderAssetInstanceState::FPreAddComponentPayload>& Payloads, TArray<EAddComponentResult>& OutResults);
+	EAddComponentResult Add(const TArray<FRenderAssetInstanceState::FPreAddComponentPayload>& Payloads, TFunctionRef<void(const FRenderAssetInstanceState::FPreAddComponentPayload&, EAddComponentResult)> OnAddFailedFunc);
 
 	/** Remove a component, the RemoveTextures is the list of textures not referred anymore. */
 	 void Remove(const UPrimitiveComponent* Component, FRemovedRenderAssetArray* RemovedRenderAssets) final override;

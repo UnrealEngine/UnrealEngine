@@ -83,15 +83,15 @@ void FStaticRenderAssetInstanceManager::Refresh(float Percentage)
 
 bool FStaticRenderAssetInstanceManager::CanAddComponent() const
 {
-	return !!AsyncView;
+	return !AsyncView;
 }
 
-EAddComponentResult FStaticRenderAssetInstanceManager::Add(const TArray<FRenderAssetInstanceState::FPreAddComponentPayload>& Payloads, TArray<EAddComponentResult>& OutResults)
+EAddComponentResult FStaticRenderAssetInstanceManager::Add(const TArray<FRenderAssetInstanceState::FPreAddComponentPayload>& Payloads, TFunctionRef<void(const FRenderAssetInstanceState::FPreAddComponentPayload&, EAddComponentResult)> OnAddFailedFunc)
 {
 	if (!AsyncView)
 	{
 		FRenderAssetInstanceState* State = StateSync.SyncAndGetState();
-		return State->AddComponents(Payloads, OutResults);
+		return State->AddComponents(Payloads, OnAddFailedFunc);
 	}
 	return EAddComponentResult::Fail;
 }

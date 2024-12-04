@@ -181,14 +181,15 @@ void FLevelRenderAssetManager::IncrementalBuild(FDynamicRenderAssetInstanceManag
 
 		const int32 UnprocessedComponentCount = UnprocessedComponents.Num();
 		const int32 ToProcessComponentCount = bForceCompletion ? UnprocessedComponentCount : FMath::Min<int32>(NumStepsLeft, UnprocessedComponentCount);
-		if (FRenderAssetStreamingManager::IsParallelProcessComponentsAllowed(ToProcessComponentCount) && !StaticInstances.CanAddComponent())
+		int32 MinBatchSize = 1;
+		if (FRenderAssetStreamingManager::IsParallelProcessComponentsAllowed(ToProcessComponentCount, MinBatchSize) && StaticInstances.CanAddComponent())
 		{
 			TArray<FRenderAssetInstanceState::FPreAddComponentPayload> Payloads;
 			Payloads.SetNum(ToProcessComponentCount);
 			// Because LevelContext is not thread-safe when ComponentBuildData is valid, we force not to use built data
 			{
 				LevelContext.SetForceNoUseBuiltData(true);
-				ParallelFor(TEXT("PreAddComponents"), ToProcessComponentCount, 1, [&](int32 Index)
+				ParallelFor(TEXT("PreAddComponents"), ToProcessComponentCount, MinBatchSize, [&](int32 Index)
 				{
 					FOptionalTaskTagScope Scope(ETaskTag::EParallelGameThread);
 					const UPrimitiveComponent* Primitive = UnprocessedComponents[UnprocessedComponentCount - Index - 1];
@@ -197,22 +198,20 @@ void FLevelRenderAssetManager::IncrementalBuild(FDynamicRenderAssetInstanceManag
 				LevelContext.SetForceNoUseBuiltData(false);
 			}
 
-			TArray<EAddComponentResult> AddResults;
-			StaticInstances.Add(Payloads, AddResults);
-			for (int32 i=0; i < ToProcessComponentCount; ++i)
+			StaticInstances.Add(Payloads, [this, &DynamicComponentManager, &LevelContext, bLevelIsVisible](const FRenderAssetInstanceState::FPreAddComponentPayload& Payload, EAddComponentResult AddResult)
 			{
-				EAddComponentResult AddResult = AddResults[i];
+				check(AddResult != EAddComponentResult::Success);
 				if (AddResult == EAddComponentResult::Fail && !bLevelIsVisible)
 				{
 					// Retry once the level becomes visible.
-					PendingComponents.Add(Payloads[i].Component);
+					PendingComponents.Add(Payload.Component);
 				}
-				else if (AddResult != EAddComponentResult::Success)
+				else
 				{
 					// Here we also handle the case for Fail_UIDensityConstraint.
-					SetAsDynamic(DynamicComponentManager, LevelContext, Payloads[i].Component);
+					SetAsDynamic(DynamicComponentManager, LevelContext, Payload.Component);
 				}
-			}
+			});
 
 			NumStepsLeft -= ToProcessComponentCount;
 			UnprocessedComponents.SetNum(UnprocessedComponentCount - ToProcessComponentCount, EAllowShrinking::No);
@@ -278,13 +277,39 @@ void FLevelRenderAssetManager::IncrementalBuild(FDynamicRenderAssetInstanceManag
 			NumStepsLeft -= (int64)PendingComponents.Num();
 
 			// Reprocess the components that didn't have valid data.
-			while (PendingComponents.Num())
+			const int32 ToProcessComponentCount = PendingComponents.Num();
+			int32 MinBatchSize = 1;
+			if (FRenderAssetStreamingManager::IsParallelProcessComponentsAllowed(ToProcessComponentCount, MinBatchSize) && StaticInstances.CanAddComponent())
 			{
-				const UPrimitiveComponent* Primitive = PendingComponents.Pop(EAllowShrinking::No);
-
-				if (StaticInstances.Add(Primitive, LevelContext, MaxTextureUVDensity) != EAddComponentResult::Success)
+				TArray<FRenderAssetInstanceState::FPreAddComponentPayload> Payloads;
+				Payloads.SetNum(ToProcessComponentCount);
+				// Because LevelContext is not thread-safe when ComponentBuildData is valid, we force not to use built data
 				{
-					SetAsDynamic(DynamicComponentManager, LevelContext, Primitive);
+					LevelContext.SetForceNoUseBuiltData(true);
+					ParallelFor(TEXT("PreAddComponents"), ToProcessComponentCount, MinBatchSize, [&](int32 Index)
+					{
+						FOptionalTaskTagScope Scope(ETaskTag::EParallelGameThread);
+						FRenderAssetInstanceState::PreAddComponent(PendingComponents[Index], LevelContext, MaxTextureUVDensity, Payloads[Index]);
+					});
+					LevelContext.SetForceNoUseBuiltData(false);
+				}
+
+				StaticInstances.Add(Payloads, [this, &DynamicComponentManager, &LevelContext](const FRenderAssetInstanceState::FPreAddComponentPayload& Payload, EAddComponentResult AddResult)
+				{
+					check(AddResult != EAddComponentResult::Success);
+					SetAsDynamic(DynamicComponentManager, LevelContext, Payload.Component);
+				});
+			}
+			else
+			{
+				while (PendingComponents.Num())
+				{
+					const UPrimitiveComponent* Primitive = PendingComponents.Pop(EAllowShrinking::No);
+
+					if (StaticInstances.Add(Primitive, LevelContext, MaxTextureUVDensity) != EAddComponentResult::Success)
+					{
+						SetAsDynamic(DynamicComponentManager, LevelContext, Primitive);
+					}
 				}
 			}
 

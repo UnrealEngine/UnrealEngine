@@ -106,6 +106,14 @@ namespace UE::Private::RenderAssetStreamingManager
 		TEXT("Whether it is allowed for RenderAssetStreamingManager to process components to add with a ParallelFor to use more cores. ")
 		TEXT("When enabled, texture streaming built data is not used to retrieve the primitive streaming render asset information."),
 		ECVF_Default);
+
+	static int32 GWorkerCountForRenderAssetParallelProcessComponents = 0;
+	static FAutoConsoleVariableRef CVarWorkerCountForRenderAssetParallelProcessComponents(
+		TEXT("r.Streaming.WorkerCountForRenderAssetParallelProcessComponents"),
+		GWorkerCountForRenderAssetParallelProcessComponents,
+		TEXT("Set the max number of workers when r.Streaming.AllowParallelRenderAssetStreamingManagerProcessComponents is enabled. ")
+		TEXT("Only taked into account if value > 0."),
+		ECVF_Default);
 }
 
 bool TrackRenderAsset( const FString& AssetName );
@@ -425,10 +433,12 @@ int64 FRenderAssetStreamingManager::GetPoolSize() const
 	return GTexturePoolSize;
 }
 
-bool FRenderAssetStreamingManager::IsParallelProcessComponentsAllowed(int32 NumComponentsToProcess)
+bool FRenderAssetStreamingManager::IsParallelProcessComponentsAllowed(int32 NumComponentsToProcess, int32& OutParallelForMinBatchSize)
 {
 	static int32 MinComponentsToProcessForParallelProcessing = 8;
-	return UE::Private::RenderAssetStreamingManager::bAllowParallelProcessComponents && FApp::ShouldUseThreadingForPerformance() && (NumComponentsToProcess >= MinComponentsToProcessForParallelProcessing);
+	bool bIsAllowed = UE::Private::RenderAssetStreamingManager::bAllowParallelProcessComponents && FApp::ShouldUseThreadingForPerformance() && (NumComponentsToProcess >= MinComponentsToProcessForParallelProcessing);
+	OutParallelForMinBatchSize = (bIsAllowed && (UE::Private::RenderAssetStreamingManager::GWorkerCountForRenderAssetParallelProcessComponents > 0) && (NumComponentsToProcess > UE::Private::RenderAssetStreamingManager::GWorkerCountForRenderAssetParallelProcessComponents)) ? FMath::DivideAndRoundUp(NumComponentsToProcess, UE::Private::RenderAssetStreamingManager::GWorkerCountForRenderAssetParallelProcessComponents) : 1;
+	return bIsAllowed;
 }
 
 void FRenderAssetStreamingManager::IncrementalUpdate(float Percentage, bool bUpdateDynamicComponents)

@@ -325,15 +325,18 @@ void FRenderAssetInstanceState::AddRenderAssetElements(const UPrimitiveComponent
 	});
 }
 
-EAddComponentResult FRenderAssetInstanceState::AddComponents(const TArray<FRenderAssetInstanceState::FPreAddComponentPayload>& Payloads, TArray<EAddComponentResult>& OutResults)
+EAddComponentResult FRenderAssetInstanceState::AddComponents(const TArray<FRenderAssetInstanceState::FPreAddComponentPayload>& Payloads, TFunctionRef<void(const FRenderAssetInstanceState::FPreAddComponentPayload&, EAddComponentResult)> OnAddFailedFunc)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FRenderAssetInstanceState::AddComponents);
 	checkf(!bIsDynamicInstanceState, TEXT("Error: trying to add component to dynamic instance manager as static"));
 	const int32 PayloadCount = Payloads.Num();
-	OutResults.SetNumUninitialized(PayloadCount);
 	for (int i=0; i<PayloadCount; ++i)
 	{
-		OutResults[i] = AddComponent(Payloads[i]);
+		EAddComponentResult Result = AddComponent(Payloads[i]);
+		if (Result != EAddComponentResult::Success)
+		{
+			OnAddFailedFunc(Payloads[i], Result);
+		}
 	}
 	return EAddComponentResult::Success;
 }
@@ -344,9 +347,10 @@ EAddComponentResult FRenderAssetInstanceState::AddComponent(const FPreAddCompone
 	if (Payload.Result == EAddComponentResult::Success)
 	{
 		int32* ComponentLink = ComponentMap.Find(Payload.Component);
+		const float LastRenderTime = Payload.Component->GetLastRenderTimeOnScreen();
 		for (const FPreAddBounds& Bounds : Payload.Bounds)
 		{
-			const int32 BoundsIndex = AddBounds(Bounds.InfoBounds, Bounds.PackedRelativeBox, Payload.Component, Payload.Component->GetLastRenderTimeOnScreen(), Bounds.RangeOrigin, Bounds.MinDistanceSq, Bounds.MinRangeSq, Bounds.MaxRangeSq);
+			const int32 BoundsIndex = AddBounds(Bounds.InfoBounds, Bounds.PackedRelativeBox, Payload.Component, LastRenderTime, Bounds.RangeOrigin, Bounds.MinDistanceSq, Bounds.MinRangeSq, Bounds.MaxRangeSq);
 			AddRenderAssetElements(Payload.Component, Bounds.RenderAssets, BoundsIndex, ComponentLink);
 			if (Bounds.bIsPacked)
 			{
