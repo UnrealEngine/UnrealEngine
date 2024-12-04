@@ -17,12 +17,16 @@
 
 FTeleportEffect::FTeleportEffect()
 	: TargetLocation(FVector::ZeroVector)
+	, bUseActorRotation(true)
+	, TargetRotation(FRotator::ZeroRotator)
 {
 }
 
 bool FTeleportEffect::ApplyMovementEffect(FApplyMovementEffectParams& ApplyEffectParams, FMoverSyncState& OutputState)
 {
-	if (ApplyEffectParams.UpdatedComponent->GetOwner()->TeleportTo(TargetLocation, ApplyEffectParams.UpdatedComponent->GetComponentRotation()))
+	const FRotator Rotation = bUseActorRotation ? ApplyEffectParams.UpdatedComponent->GetComponentRotation() : TargetRotation;
+	
+	if (ApplyEffectParams.UpdatedComponent->GetOwner()->TeleportTo(TargetLocation, Rotation))
 	{
 		FMoverDefaultSyncState& OutputSyncState = OutputState.SyncStateCollection.FindOrAddMutableDataByType<FMoverDefaultSyncState>();
 		
@@ -58,6 +62,12 @@ void FTeleportEffect::NetSerialize(FArchive& Ar)
 	Super::NetSerialize(Ar);
 
 	Ar << TargetLocation;
+	
+	Ar.SerializeBits(&bUseActorRotation, 1);
+	if (!bUseActorRotation)
+	{
+		Ar << TargetRotation;
+	}
 }
 
 UScriptStruct* FTeleportEffect::GetScriptStruct() const

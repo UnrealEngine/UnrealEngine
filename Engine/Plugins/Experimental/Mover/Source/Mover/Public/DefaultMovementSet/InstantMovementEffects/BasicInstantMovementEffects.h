@@ -6,7 +6,7 @@
 #include "InstantMovementEffect.h"
 #include "BasicInstantMovementEffects.generated.h"
 
-/** Teleport: instantly moves an actor to a new location */
+/** Teleport: instantly moves an actor to a new location and rotation */
 USTRUCT(BlueprintType)
 struct MOVER_API FTeleportEffect : public FInstantMovementEffect
 {
@@ -19,6 +19,14 @@ struct MOVER_API FTeleportEffect : public FInstantMovementEffect
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
 	FVector TargetLocation;
 
+	// Whether this teleport effect should keep the actor's current rotation or use a specified one (TargetRotation)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
+	bool bUseActorRotation;
+	
+	// Actor rotation is set to this value on teleport if bUseActorRotation is false
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover, meta=(EditCondition="bUseActorRotation==false", EditConditionHides))
+	FRotator TargetRotation;
+	
 	virtual bool ApplyMovementEffect(FApplyMovementEffectParams& ApplyEffectParams, FMoverSyncState& OutputState) override;
 
 	virtual FInstantMovementEffect* Clone() const override;
