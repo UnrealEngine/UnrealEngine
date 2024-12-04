@@ -5,7 +5,7 @@ import Flutter
 import WebRTC
 import SpriteKit
 
-@UIApplicationMain
+@main
 @objc class AppDelegate: FlutterAppDelegate {
   var peerConnectionApi: FlutterRtcPeerConnectionApi?
   var dataChannelApi: FlutterRtcDataChannelApi?
