@@ -1065,8 +1065,6 @@ bool FSequencerEdMode::IsViewportSelectionLimited() const
 void FSequencerEdMode::EnableSelectabilityTool(const bool bInEnabled)
 {
 	SelectabilityTool->EnableLimitedSelection(bInEnabled);
-
-	SetCurrentTool(bInEnabled ? SelectabilityTool->GetID() : DefaultTool->GetID());
 }
 
 bool FSequencerEdMode::IsObjectSelectableInViewport(UObject* const InObject) const
