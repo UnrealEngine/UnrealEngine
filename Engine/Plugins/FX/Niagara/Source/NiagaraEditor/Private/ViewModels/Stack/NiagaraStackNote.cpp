@@ -1,6 +1,8 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ViewModels/Stack/NiagaraStackNote.h"
+
+#include "NiagaraEditorSettings.h"
 #include "NiagaraMessages.h"
 #include "ScopedTransaction.h"
 
@@ -33,10 +35,10 @@ void UNiagaraStackNote::ToggleInlineDisplay()
 	FScopedTransaction Transaction(LOCTEXT("ToggleNoteDisplayTransaction", "Toggled Note Display"));
 	GetStackEditorData().Modify();
 
-	FNiagaraStackNoteData UpdatedMessage = GetTargetStackNoteData().GetValue();
-	UpdatedMessage.bInlineNote = !UpdatedMessage.bInlineNote;
+	FNiagaraStackNoteData UpdatedStackNoteData = GetTargetStackNoteData().GetValue();
+	UpdatedStackNoteData.bInlineNote = !UpdatedStackNoteData.bInlineNote;
 
-	OnNoteChangedDelegate.ExecuteIfBound(UpdatedMessage);
+	OnNoteChangedDelegate.ExecuteIfBound(UpdatedStackNoteData);
 }
 
 void UNiagaraStackNote::DeleteTargetStackNote()
@@ -47,6 +49,25 @@ void UNiagaraStackNote::DeleteTargetStackNote()
 	GetStackEditorData().DeleteStackNote(GetTargetStackEntryKey());
 	
 	OnNoteChangedDelegate.ExecuteIfBound(FNiagaraStackNoteData());
+}
+
+void UNiagaraStackNote::UpdateNoteColor(FLinearColor LinearColor)
+{
+	FScopedTransaction Transaction(LOCTEXT("ChangeNoteColorTransaction", "Changed Note Color"));
+	GetStackEditorData().Modify();
+
+	FNiagaraStackNoteData UpdatedStackNoteData = GetTargetStackNoteData().GetValue();
+
+	if(UpdatedStackNoteData.Color != LinearColor)
+	{
+		UpdatedStackNoteData.Color = LinearColor;
+		
+		OnNoteChangedDelegate.ExecuteIfBound(UpdatedStackNoteData);
+	}
+	else
+	{
+		Transaction.Cancel();
+	}
 }
 
 bool UNiagaraStackNote::GetShouldShowInStack() const
@@ -103,6 +124,16 @@ bool UNiagaraStackNote::TestCanPasteWithMessage(const UNiagaraClipboardContent* 
 
 	OutMessage = LOCTEXT("CantPasteNoteTest", "Can not paste into this note. No valid note in clipboard.");
 	return false;
+}
+
+FLinearColor UNiagaraStackNote::GetColor() const
+{
+	if(GetTargetStackNoteData().IsSet())
+	{
+		return GetTargetStackNoteData()->Color.IsAlmostBlack() == false ? GetTargetStackNoteData()->Color : GetDefault<UNiagaraEditorSettings>()->GetDefaultNoteColor();
+	}
+
+	return GetDefault<UNiagaraEditorSettings>()->GetDefaultNoteColor(); 
 }
 
 #undef LOCTEXT_NAMESPACE

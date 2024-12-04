@@ -11,6 +11,8 @@
 #include "ScopedTransaction.h"
 #include "ViewModels/Stack/NiagaraStackEntry.h"
 #include "Widgets/SToolTip.h"
+#include "Widgets/Colors/SColorBlock.h"
+#include "Widgets/Colors/SColorPicker.h"
 
 #define LOCTEXT_NAMESPACE "SNiagaraStackNote"
 
@@ -22,7 +24,8 @@ void SNiagaraStackInlineNote::Construct(const FArguments& InArgs, UNiagaraStackE
 	bInteractable = InArgs._bInteractable;
 
 	TSharedRef<SWidget> ChildWidget = SNew(SImage)
-		.Image(FNiagaraEditorStyle::Get().GetBrush("NiagaraEditor.Message.CustomNote"));
+		.Image(FAppStyle::GetBrush("Icons.Comment"))
+		.ColorAndOpacity(this, &SNiagaraStackInlineNote::GetStackNoteColor);
 
 	if(bInteractable)
 	{
@@ -54,6 +57,16 @@ FReply SNiagaraStackInlineNote::OnClicked() const
 {
 	StackEntry->GetStackNote()->ToggleInlineDisplay();
 	return FReply::Handled();
+}
+
+FSlateColor SNiagaraStackInlineNote::GetStackNoteColor() const
+{
+	if(StackEntry.IsValid() && StackEntry->IsFinalized() == false && StackEntry->GetStackNote())
+	{
+		return StackEntry->GetStackNote()->GetColor();
+	}
+
+	return GetDefault<UNiagaraEditorSettings>()->GetDefaultNoteColor();
 }
 
 void SNiagaraStackInlineNote::OnMouseEnter(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
@@ -96,46 +109,94 @@ void SNiagaraStackNote::Rebuild()
 	}
 	
 	FNiagaraStackNoteData DisplayedStackNote = MatchingStackNote.GetValue();
-	
+
 	ChildSlot
 	[
-		SAssignNew(ExpandableArea, SExpandableArea)
-		.BorderImage(FAppStyle::GetBrush("NoBorder"))
-		.HeaderContent()
+		SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
 		[
-			SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			.Padding(2.f)
+			SNew(SBox)
+			.WidthOverride(16.f)
 			[
-				SNew(SButton)
-				.ButtonStyle(&FAppStyle::GetWidgetStyle<FButtonStyle>("HoverHintOnly"))
-				.OnClicked(this, &SNiagaraStackNote::OnToggleInlineDisplayClicked)
-				.ToolTipText(LOCTEXT("InlineNoteButtonTooltip", "Converts this note to an inline note."))
-				.Content()
+				SNew(SColorBlock)
+				.Color(this, &SNiagaraStackNote::GetStackNoteColor)
+				.OnMouseButtonDown(this, &SNiagaraStackNote::SummonColorPicker)
+			]
+		]
+		+ SHorizontalBox::Slot()
+		[
+			SAssignNew(ExpandableArea, SExpandableArea)
+			.BorderImage(FAppStyle::GetBrush("NoBorder"))
+			.Padding(FMargin(20.f, 2.f, 5.f, 2.f))
+			.HeaderContent()
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.Padding(2.f)
 				[
-					SNew(SBox)
-					.HeightOverride(16.f)
-					.WidthOverride(16.f)
-					.HAlign(HAlign_Center)
-					.VAlign(VAlign_Center)
+					SNew(SButton)
+					.ButtonStyle(&FAppStyle::GetWidgetStyle<FButtonStyle>("HoverHintOnly"))
+					.OnClicked(this, &SNiagaraStackNote::OnToggleInlineDisplayClicked)
+					.ToolTipText(LOCTEXT("InlineNoteButtonTooltip", "Converts this note to an inline note."))
+					.Content()
 					[
-						SNew(SImage)
-						.Image(FNiagaraEditorStyle::Get().GetBrush("NiagaraEditor.Message.CustomNote"))
+						SNew(SBox)
+						.HeightOverride(16.f)
+						.WidthOverride(16.f)
+						.HAlign(HAlign_Center)
+						.VAlign(VAlign_Center)
+						[
+							SNew(SImage)
+							.Image(FAppStyle::GetBrush("Icons.Comment"))
+							.ColorAndOpacity(this, &SNiagaraStackNote::GetSlateStackNoteColor)
+						]
+					]
+				]
+				+ SHorizontalBox::Slot()
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot()
+					[
+						SAssignNew(HeaderText, SInlineEditableTextBlock)
+						.Text(this, &SNiagaraStackNote::GetStackNoteHeader)
+						.OnTextCommitted(this, &SNiagaraStackNote::CommitStackNoteHeaderUpdate)
+						.Style(&FNiagaraEditorStyle::Get().GetWidgetStyle<FInlineEditableTextBlockStyle>("NiagaraEditor.Stack.Note.HeaderEditableText"))
+						.IsSelected(FIsSelected::CreateLambda([]() { return false; }))
+						.AutoWrapNonEditText(true)
+					]
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.HAlign(HAlign_Center)
+					.VAlign(VAlign_Bottom)
+					.Padding(10.f, 2.f)
+					[
+						SNew(SButton)
+						.OnClicked(this, &SNiagaraStackNote::OnEditHeaderButtonClicked)
+						.ButtonStyle(&FAppStyle::GetWidgetStyle<FButtonStyle>("HoverHintOnly"))
+						.Visibility(this, &SNiagaraStackNote::GetEditNoteHeaderButtonVisibility)
+						.ToolTipText(LOCTEXT("EditHeaderButtonTooltip", "Edit the header of this note."))
+						[
+							SNew(SImage)
+							.Image(FAppStyle::GetBrush("Icons.Edit"))
+						]
 					]
 				]
 			]
-			+ SHorizontalBox::Slot()
+			.BodyContent()
 			[
 				SNew(SHorizontalBox)
 				+ SHorizontalBox::Slot()
 				[
-					SAssignNew(HeaderText, SInlineEditableTextBlock)
-					.Text(this, &SNiagaraStackNote::GetStackNoteHeader)
-					.OnTextCommitted(this, &SNiagaraStackNote::CommitStackNoteHeaderUpdate)
-					.Style(&FNiagaraEditorStyle::Get().GetWidgetStyle<FInlineEditableTextBlockStyle>("NiagaraEditor.Stack.Note.HeaderEditableText"))
-					.IsSelected(FIsSelected::CreateLambda([]() { return false; }))
+					SAssignNew(BodyText, SInlineEditableTextBlock)
+					.Text(this, &SNiagaraStackNote::GetStackNoteBody)
+					.OnTextCommitted(this, &SNiagaraStackNote::CommitStackNoteBodyUpdate)
 					.AutoWrapNonEditText(true)
+					.AutoWrapMultilineEditText(true)
+					.MultiLine(true)
+					.ModiferKeyForNewLine(EModifierKey::Shift)
+					.IsSelected(FIsSelected::CreateLambda([]() { return false; }))
 				]
 				+ SHorizontalBox::Slot()
 				.AutoWidth()
@@ -144,10 +205,10 @@ void SNiagaraStackNote::Rebuild()
 				.Padding(10.f, 2.f)
 				[
 					SNew(SButton)
-					.OnClicked(this, &SNiagaraStackNote::OnEditHeaderButtonClicked)
+					.OnClicked(this, &SNiagaraStackNote::OnEditBodyButtonClicked)
 					.ButtonStyle(&FAppStyle::GetWidgetStyle<FButtonStyle>("HoverHintOnly"))
-					.Visibility(this, &SNiagaraStackNote::GetEditNoteHeaderButtonVisibility)
-					.ToolTipText(LOCTEXT("EditHeaderButtonTooltip", "Edit the header of this note."))
+					.Visibility(this, &SNiagaraStackNote::GetEditNoteBodyButtonVisibility)
+					.ToolTipText(LOCTEXT("EditMessageButtonTooltip", "Edit the message of this note."))
 					[
 						SNew(SImage)
 						.Image(FAppStyle::GetBrush("Icons.Edit"))
@@ -155,38 +216,6 @@ void SNiagaraStackNote::Rebuild()
 				]
 			]
 		]
-		.BodyContent()
-		[
-			SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot()
-			[
-				SAssignNew(BodyText, SInlineEditableTextBlock)
-				.Text(this, &SNiagaraStackNote::GetStackNoteBody)
-				.OnTextCommitted(this, &SNiagaraStackNote::CommitStackNoteBodyUpdate)
-				.AutoWrapNonEditText(true)
-				.AutoWrapMultilineEditText(true)
-				.MultiLine(true)
-				.ModiferKeyForNewLine(EModifierKey::Shift)
-				.IsSelected(FIsSelected::CreateLambda([]() { return false; }))
-			]
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			.HAlign(HAlign_Center)
-			.VAlign(VAlign_Bottom)
-			.Padding(10.f, 2.f)
-			[
-				SNew(SButton)
-				.OnClicked(this, &SNiagaraStackNote::OnEditBodyButtonClicked)
-				.ButtonStyle(&FAppStyle::GetWidgetStyle<FButtonStyle>("HoverHintOnly"))
-				.Visibility(this, &SNiagaraStackNote::GetEditNoteBodyButtonVisibility)
-				.ToolTipText(LOCTEXT("EditMessageButtonTooltip", "Edit the message of this note."))
-				[
-					SNew(SImage)
-					.Image(FAppStyle::GetBrush("Icons.Edit"))
-				]
-			]
-		]
-		.Padding(FMargin(20.f, 2.f, 5.f, 2.f))
 	];
 }
 
@@ -197,25 +226,25 @@ void SNiagaraStackNote::FillRowContextMenu(FMenuBuilder& MenuBuilder)
 		MenuBuilder.AddMenuEntry(
 			LOCTEXT("EditTitle", "Edit Title"),
 			LOCTEXT("EditTitleTooltip", "Edit the title of this note."),
-			FSlateIcon(),
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Edit"),
 			FUIAction(FExecuteAction::CreateSP(this, &SNiagaraStackNote::EditHeaderText)));
 
 		MenuBuilder.AddMenuEntry(
 			LOCTEXT("EditBody", "Edit Message"),
 			LOCTEXT("EditMessageTooltip", "Edit the message of this note."),
-			FSlateIcon(),
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Edit"),
 			FUIAction(FExecuteAction::CreateSP(this, &SNiagaraStackNote::EditBodyText)));
 
 		MenuBuilder.AddMenuEntry(
 			LOCTEXT("ToggleInline", "Toggle Inline Display"),
 			LOCTEXT("ToggleInlineTooltip", "Toggle the Inline Display for this note.\nAn inlined note will show up in the row itself, saving on space."),
-			FSlateIcon(),
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Comment"),
 			FUIAction(FExecuteAction::CreateSP(this, &SNiagaraStackNote::ToggleInlineDisplay)));
 
 		MenuBuilder.AddMenuEntry(
 			LOCTEXT("DeleteNote", "Delete Note"),
 			LOCTEXT("DeleteNoteTooltip", "Delete this note."),
-			FSlateIcon(),
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "GenericCommands.Delete"),
 			FUIAction(FExecuteAction::CreateSP(this, &SNiagaraStackNote::DeleteStackNote)));
 	}
 	MenuBuilder.EndSection();
@@ -227,7 +256,7 @@ void SNiagaraStackNote::Tick(const FGeometry& AllottedGeometry, const double InC
 	{
 		if(HeaderText.IsValid())
 		{
-			EditHeaderText();
+			EditBodyText();
 			StackNote->SetIsRenamePending(false);
 		}
 	}
@@ -293,6 +322,16 @@ FText SNiagaraStackNote::GetStackNoteBody() const
 	return GetStackNoteData().GetValue().Message;
 }
 
+FLinearColor SNiagaraStackNote::GetStackNoteColor() const
+{
+	return StackNote->GetColor();
+}
+
+FSlateColor SNiagaraStackNote::GetSlateStackNoteColor() const
+{
+	return GetStackNoteColor();
+}
+
 FReply SNiagaraStackNote::OnToggleInlineDisplayClicked() const
 {
 	ToggleInlineDisplay();
@@ -317,6 +356,39 @@ FReply SNiagaraStackNote::OnEditBodyButtonClicked()
 		return EActiveTimerReturnType::Stop;
 	}));
 	return FReply::Handled();
+}
+
+FReply SNiagaraStackNote::SummonColorPicker(const FGeometry& Geometry, const FPointerEvent& PointerEvent) const
+{	
+	FColorPickerArgs PickerArgs;
+	{
+		PickerArgs.bOnlyRefreshOnOk = true;
+		PickerArgs.DisplayGamma = TAttribute<float>::Create(TAttribute<float>::FGetter::CreateUObject(GEngine, &UEngine::GetDisplayGamma));
+		PickerArgs.OnColorCommitted = FOnLinearColorValueChanged::CreateSP(this, &SNiagaraStackNote::OnColorPickedCommitted);
+		PickerArgs.OnColorPickerCancelled = FOnColorPickerCancelled::CreateSP(this, &SNiagaraStackNote::OnColorPickerCancelled);
+		PickerArgs.OnColorPickerWindowClosed = FOnWindowClosed::CreateSP(this, &SNiagaraStackNote::OnColorPickerClosed);
+		PickerArgs.bUseAlpha = false;
+		PickerArgs.InitialColor = GetStackNoteColor();
+		PickerArgs.bOnlyRefreshOnMouseUp = true;
+		PickerArgs.bOnlyRefreshOnOk = false;
+	}
+	
+	OpenColorPicker(PickerArgs);
+	return FReply::Handled();
+}
+
+void SNiagaraStackNote::OnColorPickedCommitted(FLinearColor LinearColor) const
+{
+	StackNote->UpdateNoteColor(LinearColor);
+}
+
+void SNiagaraStackNote::OnColorPickerCancelled(FLinearColor LinearColor) const
+{
+	StackNote->UpdateNoteColor(LinearColor);
+}
+
+void SNiagaraStackNote::OnColorPickerClosed(const TSharedRef<SWindow>& Window) const
+{
 }
 
 EVisibility SNiagaraStackNote::GetEditNoteHeaderButtonVisibility() const

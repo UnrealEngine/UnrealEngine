@@ -22,7 +22,6 @@ public:
 	static void ReinitializeStyle();
 private:
 	FNiagaraEditorWidgetsStyle();
-	void PreInit();
 	void InitColors();
 	void InitTextStyles();
 	void InitRowStyles();
@@ -40,6 +39,4 @@ private:
 	void InitStackTextStyles();
 
 	static TSharedPtr<FNiagaraEditorWidgetsStyle> NiagaraEditorWidgetsStyle;
-
-	FLinearColor CustomNoteBackgroundColor;
 };

@@ -66,8 +66,7 @@ FNiagaraEditorWidgetsStyle::FNiagaraEditorWidgetsStyle() : FSlateStyleSet("Niaga
 {
 	SetContentRoot(FPaths::EnginePluginsDir() / TEXT("FX/Niagara/Content/Slate"));
 	SetCoreContentRoot(FPaths::EngineContentDir() / TEXT("Editor/Slate"));
-
-	PreInit();
+	
 	InitColors();
 	InitTextStyles();
 	InitRowStyles();
@@ -81,14 +80,8 @@ FNiagaraEditorWidgetsStyle::FNiagaraEditorWidgetsStyle() : FSlateStyleSet("Niaga
 	InitMisc();
 }
 
-void FNiagaraEditorWidgetsStyle::PreInit()
-{
-	CustomNoteBackgroundColor = FLinearColor(FColor(56, 111, 75));
-}
-
 void FNiagaraEditorWidgetsStyle::InitColors()
 {
-	Set("NiagaraEditor.Stack.Item.CustomNoteBackgroundColor", CustomNoteBackgroundColor);
 	Set("NiagaraEditor.Stack.UnknownColor", FLinearColor(1, 0, 1));
 
 	Set("NiagaraEditor.Stack.ForegroundColor", FLinearColor(FColor(220, 220, 220)));
@@ -256,7 +249,6 @@ void FNiagaraEditorWidgetsStyle::InitRowStyles()
 	FLinearColor PanelHoverColor = FStyleColors::Panel.GetSpecifiedColor() + HoverAdd;
 	FLinearColor RecessedHoverColor = FStyleColors::Recessed.GetSpecifiedColor() + HoverAdd;
 	FLinearColor HeaderHoverColor = FStyleColors::Header.GetSpecifiedColor() + HoverAdd;
-	FLinearColor NoteHoverColor = CustomNoteBackgroundColor + HoverAdd;
 	
 	FSlateBoxBrush ScratchPadCategoryBrush = BOX_BRUSH("Icons/CategoryRow", FMargin(2.0f / 8.0f), FLinearColor(FColor(48, 48, 48)));
 	FSlateBoxBrush ScratchPadHoveredCategoryBrush = BOX_BRUSH("Icons/CategoryRow", FMargin(2.0f / 8.0f), FLinearColor(FColor(38, 38, 38)));
@@ -286,18 +278,14 @@ void FNiagaraEditorWidgetsStyle::InitRowStyles()
 		.SetEvenRowBackgroundBrush(FSlateColorBrush(FStyleColors::Recessed))
 		.SetOddRowBackgroundBrush(FSlateColorBrush(FStyleColors::Recessed)));
 
-	Set("NiagaraEditor.Stack.TableViewRow.ItemContentNote", FTableRowStyle(BaseStackTableRowStyle)
-		.SetEvenRowBackgroundHoveredBrush(FSlateColorBrush(NoteHoverColor))
-		.SetOddRowBackgroundHoveredBrush(FSlateColorBrush(NoteHoverColor))
-		.SetEvenRowBackgroundBrush(FSlateColorBrush(CustomNoteBackgroundColor))
-		.SetOddRowBackgroundBrush(FSlateColorBrush(CustomNoteBackgroundColor)));
-
 	Set("NiagaraEditor.Stack.TableViewRow.ItemHeader", FTableRowStyle(NormalTableRowStyle)
 		.SetEvenRowBackgroundHoveredBrush(FSlateColorBrush(HeaderHoverColor))
 		.SetOddRowBackgroundHoveredBrush(FSlateColorBrush(HeaderHoverColor))
 		.SetEvenRowBackgroundBrush(FSlateColorBrush(FStyleColors::Header))
 		.SetOddRowBackgroundBrush(FSlateColorBrush(FStyleColors::Header)));
 
+	Set("NiagaraEditor.Stack.TableViewRow.ItemContentNote", FTableRowStyle(BaseStackTableRowStyle));
+	
 	Set("NiagaraEditor.Stack.TableViewRow.Spacer", FTableRowStyle(NormalTableRowStyle)
 		.SetSelectorFocusedBrush(FSlateNoResource())
 		.SetActiveBrush(FSlateNoResource())

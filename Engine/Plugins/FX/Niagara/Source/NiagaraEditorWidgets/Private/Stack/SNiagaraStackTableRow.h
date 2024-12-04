@@ -76,13 +76,7 @@ private:
 
 	void CollapseChildren();
 	void ExpandChildren();
-
-	void AddStackNote() const;
-	void DeleteStackNote() const;
-	void ToggleStackNoteInlineDisplay() const;
-	void CopyStackNote() const;
-	void PasteStackNote() const;
-
+	
 	EVisibility GetRowVisibility() const;
 
 	EVisibility GetExecutionCategoryIconVisibility() const;

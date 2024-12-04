@@ -14,6 +14,7 @@
 #include "ScopedTransaction.h"
 #include "ViewModels/HierarchyEditor/NiagaraHierarchyViewModelBase.h"
 #include "ViewModels/HierarchyEditor/NiagaraSummaryViewViewModel.h"
+#include "ViewModels/Stack/NiagaraStackClipboardUtilities.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraStackEntry)
 
@@ -816,6 +817,7 @@ void UNiagaraStackEntry::RefreshChildren()
 		{
 			StackNote = NewObject<UNiagaraStackNote>(this);
 			StackNote->Initialize(CreateDefaultChildRequiredData(), GetStackEditorDataKey());
+			StackNote->IndentLevel = GetIndentLevel();
 			StackNote->OnNoteChanged().BindUObject(this, &UNiagaraStackEntry::SetStackNoteData);
 		}
 		
@@ -1189,6 +1191,67 @@ void UNiagaraStackEntry::DeleteStackNoteData()
 		
 		GetStackEditorData().DeleteStackNote(GetStackEditorDataKey());
 		RefreshChildren();
+	}
+}
+
+void UNiagaraStackEntry::AddStackNote()
+{
+	if(SupportsStackNotes())
+	{
+		if(HasStackNoteData() == false)
+		{
+			FScopedTransaction Transaction(LOCTEXT("NewStackNoteAdded", "Added Stack Note"));
+			GetStackEditorData().Modify();
+		
+			FNiagaraStackNoteData NewStackNote;
+			NewStackNote.MessageHeader = LOCTEXT("DefaultStackNoteHeader", "Note");
+			NewStackNote.Message = LOCTEXT("DefaultStackNoteMessage", "Text");
+			NewStackNote.Color = GetDefault<UNiagaraEditorSettings>()->GetDefaultNoteColor();
+
+			GetStackEditorData().AddOrReplaceStackNote(GetStackEditorDataKey(), NewStackNote);
+			RefreshChildren();
+		
+			if(UNiagaraStackNote* Note = GetStackNote())
+			{
+				Note->SetIsRenamePending(true);
+			}
+		}
+	}
+}
+
+void UNiagaraStackEntry::ToggleStackNoteInlineDisplay()
+{
+	if(GetStackNote() != nullptr)
+	{
+		GetStackNote()->ToggleInlineDisplay();
+	}
+}
+
+void UNiagaraStackEntry::CopyStackNote()
+{
+	FNiagaraStackClipboardUtilities::CopyNote(this);
+}
+
+void UNiagaraStackEntry::PasteStackNote()
+{
+	if(SupportsStackNotes())
+	{
+		if(const UNiagaraClipboardContent* ClipboardContent = FNiagaraEditorModule::Get().GetClipboard().GetClipboardContent())
+		{
+			if(ClipboardContent->StackNote.IsValid())
+			{
+				FScopedTransaction Transaction(LOCTEXT("PasteNoteTransaction", "Note pasted"));
+				GetStackEditorData().Modify();
+				
+				SetStackNoteData(ClipboardContent->StackNote);
+
+				// if the note we pasted is not inlined, we expand the stack entry in order to show the note
+				if(GetStackNoteData().bInlineNote == false)
+				{
+					SetIsExpanded(true);
+				}
+			}
+		}
 	}
 }
 

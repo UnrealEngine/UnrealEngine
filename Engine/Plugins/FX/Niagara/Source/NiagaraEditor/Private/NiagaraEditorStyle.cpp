@@ -417,7 +417,6 @@ void FNiagaraEditorStyle::InitIcons()
 	Set("NiagaraEditor.Module.Pin.TypeSelector", new IMAGE_BRUSH("Icons/Scratch", Icon16x16, FLinearColor::Gray));
 	Set("NiagaraEditor.Module.AddPin", new IMAGE_BRUSH("Icons/PlusSymbol_12x", Icon12x12, FLinearColor::Gray));
 	Set("NiagaraEditor.Module.RemovePin", new IMAGE_BRUSH("Icons/MinusSymbol_12x", Icon12x12, FLinearColor::Gray));
-	Set("NiagaraEditor.Message.CustomNote", new IMAGE_BRUSH("Icons/icon_custom_note_16x", Icon16x16));
 	Set("NiagaraEditor.Module.DynamicInput", new IMAGE_BRUSH_SVG("Icons/DynamicInput", Icon16x16));
 	Set("NiagaraEditor.Module.TypeIconPill", new IMAGE_BRUSH_SVG("Icons/TypeIconPill", FVector2D(5.0f, 16.0f)));
 
@@ -561,9 +560,7 @@ void FNiagaraEditorStyle::InitStackWidgets()
 	
 	FTextBlockStyle NoteHeaderStyle;
 	
-	FFontOutlineSettings NoteHeaderOutlineSettings;
-	NoteHeaderOutlineSettings.OutlineSize = 1;
-	NoteHeaderStyle.SetFont(DEFAULT_FONT("Regular", 12.f, NoteHeaderOutlineSettings));
+	NoteHeaderStyle.SetFont(DEFAULT_FONT("Regular", 11.f));
 	NoteHeaderStyle.SetColorAndOpacity(FSlateColor(FStyleColors::White));
 	FInlineEditableTextBlockStyle NoteHeaderInlineEditableStyle;
 	NoteHeaderInlineEditableStyle.SetTextStyle(NoteHeaderStyle);

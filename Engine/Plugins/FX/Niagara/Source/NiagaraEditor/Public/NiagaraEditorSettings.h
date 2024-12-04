@@ -34,24 +34,6 @@ namespace FNiagaraEditorGuids
 	const extern FGuid StaticSwitchNamespaceMetaDataGuid;
 }
 
-USTRUCT()
-struct FNiagaraNewAssetDialogConfig
-{
-	GENERATED_BODY()
-
-	UPROPERTY()
-	int32 SelectedOptionIndex;
-
-	UPROPERTY()
-	FVector2D WindowSize;
-
-	FNiagaraNewAssetDialogConfig()
-	{
-		SelectedOptionIndex = 0;
-		WindowSize = FVector2D(450, 600);
-	}
-};
-
 UENUM()
 enum class ENiagaraCategoryExpandState : uint8
 {
@@ -475,6 +457,8 @@ public:
 
 	NIAGARAEDITOR_API FLinearColor GetSourceColor(EScriptSource Source) const;
 
+	NIAGARAEDITOR_API FLinearColor GetDefaultNoteColor() const;
+
 	NIAGARAEDITOR_API FNiagaraParameterPanelSectionStorage& FindOrAddParameterPanelSectionStorage(FGuid PanelSectionId, bool& bOutAdded);
 
 	DECLARE_DELEGATE_RetVal_OneParam(bool, FOnIsClassAllowed, const UClass* /*InClass*/);
@@ -576,6 +560,9 @@ private:
 
 	UPROPERTY(config, EditAnywhere, Category = "Niagara Colors")
 	FNiagaraActionColors ActionColors;
+
+	UPROPERTY(Config, EditAnywhere, Category ="Niagara Colors")
+	FLinearColor DefaultNoteColor = FLinearColor(FColor(56, 111, 75));
 
 	/** This is built using PlaybackSpeeds, populated whenever it is accessed using GetPlaybackSpeeds() */
 	mutable TOptional<TArray<float>> CachedPlaybackSpeeds;

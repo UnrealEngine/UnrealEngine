@@ -505,6 +505,68 @@ void FNiagaraStackEditorWidgetsUtilities::AddStackSimulationStageGroupContextMen
 	MenuBuilder.EndSection();
 }
 
+bool FNiagaraStackEditorWidgetsUtilities::AddStackNoteContextMenuActions(FMenuBuilder& MenuBuilder, UNiagaraStackEntry& StackEntry)
+{
+	if(StackEntry.SupportsStackNotes())
+	{
+		MenuBuilder.BeginSection("NoteActions", LOCTEXT("NoteActions", "Note Actions"));
+		
+		if(StackEntry.HasStackNoteData() == false)
+		{
+			MenuBuilder.AddMenuEntry(
+			LOCTEXT("AddNote", "Add Note"),
+			LOCTEXT("AddNoteTooltip", "Add a note to this row"),
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Comment"),
+			FUIAction(FExecuteAction::CreateUObject(&StackEntry, &UNiagaraStackEntry::AddStackNote))
+			);
+		}
+		else
+		{				
+			MenuBuilder.AddMenuEntry(
+			LOCTEXT("ToggleInlineNote", "Toggle Inline Note Display"),
+			LOCTEXT("ToggleInlineNoteTooltip", "Toggle the inline display for this row's note.\nAn inlined note will show up in the row itself, saving on space"),
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Comment"),
+			FUIAction(FExecuteAction::CreateUObject(&StackEntry, &UNiagaraStackEntry::ToggleStackNoteInlineDisplay))
+			);
+		
+			MenuBuilder.AddMenuEntry(
+			LOCTEXT("CopyNote", "Copy Note"),
+			LOCTEXT("CopyNoteTooltip", "Copy the note of this row"),
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "GenericCommands.Copy"),
+			FUIAction(FExecuteAction::CreateUObject(&StackEntry, &UNiagaraStackEntry::CopyStackNote))
+			);
+		}
+			
+		if(const UNiagaraClipboardContent* ClipboardContent = FNiagaraEditorModule::Get().GetClipboard().GetClipboardContent())
+		{
+			if(ClipboardContent->StackNote.IsValid())
+			{
+				MenuBuilder.AddMenuEntry(
+				LOCTEXT("PasteNote", "Paste Note"),
+				LOCTEXT("TPasteNoteTooltip", "Paste the note copied in the clipboard"),
+				FSlateIcon(FAppStyle::GetAppStyleSetName(), "GenericCommands.Paste"),
+				FUIAction(FExecuteAction::CreateUObject(&StackEntry, &UNiagaraStackEntry::PasteStackNote))
+				);
+			}
+		}
+
+		if(StackEntry.HasStackNoteData())
+		{
+			MenuBuilder.AddMenuEntry(
+			LOCTEXT("DeleteNote", "Delete Note"),
+			LOCTEXT("DeleteNoteTooltip", "Delete this row's note"),
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "GenericCommands.Delete"),
+			FUIAction(FExecuteAction::CreateUObject(&StackEntry, &UNiagaraStackEntry::DeleteStackNoteData))
+			);
+		}
+
+		MenuBuilder.EndSection();
+		return true;
+	}
+
+	return false;
+}
+
 TSharedRef<FDragDropOperation> FNiagaraStackEditorWidgetsUtilities::ConstructDragDropOperationForStackEntries(const TArray<UNiagaraStackEntry*>& DraggedEntries)
 {
 	TSharedRef<FNiagaraStackEntryDragDropOp> DragDropOp = MakeShared<FNiagaraStackEntryDragDropOp>(DraggedEntries);

@@ -7,6 +7,7 @@
 #include "NiagaraMessages.h"
 #include "NiagaraStackEditorData.h"
 #include "NiagaraStackEntry.h"
+#include "Styling/SlateTypes.h"
 #include "NiagaraStackNote.generated.h"
 
 UCLASS(MinimalAPI)
@@ -24,16 +25,21 @@ public:
 	void RequestEditHeader() const { OnRequestEditHeaderDelegate.ExecuteIfBound(); }
 	NIAGARAEDITOR_API void ToggleInlineDisplay();
 	NIAGARAEDITOR_API void DeleteTargetStackNote();
-	
+	NIAGARAEDITOR_API void UpdateNoteColor(FLinearColor LinearColor);
+
 	FSimpleDelegate& OnRequestEditHeader() { return OnRequestEditHeaderDelegate; }
 
 	/** The delegate for the target stack entry to bind to. Forwards note changes which then need to be set via UNiagaraStackEntry::SetStackNoteData. */
 	FOnNoteChanged& OnNoteChanged() { return OnNoteChangedDelegate; }
 
 	virtual bool GetShouldShowInStack() const override;
+
+	NIAGARAEDITOR_API FLinearColor GetColor() const;
 protected:
 	virtual bool GetShouldShowInOverview() const override { return false; }
 	virtual EStackRowStyle GetStackRowStyle() const override;
+	virtual bool GetCanExpand() const override { return false; }
+	virtual bool KeepExpanderIndentation() const override { return false; }
 	
 	virtual bool SupportsRename() const override { return true; }
 	virtual bool SupportsCopy() const override { return true; }

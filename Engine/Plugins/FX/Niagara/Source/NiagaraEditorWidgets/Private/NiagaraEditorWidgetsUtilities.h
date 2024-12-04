@@ -39,6 +39,8 @@ namespace FNiagaraStackEditorWidgetsUtilities
 
 	void AddStackSimulationStageGroupContextMenuActions(FMenuBuilder& MenuBuilder, UNiagaraStackSimulationStageGroup* SimulationStageGroup, TSharedRef<SWidget> TagetWidget);
 
+	bool AddStackNoteContextMenuActions(FMenuBuilder& MenuBuilder, UNiagaraStackEntry& StackEntry);
+	
 	TSharedRef<FDragDropOperation> ConstructDragDropOperationForStackEntries(const TArray<UNiagaraStackEntry*>& DraggedEntries);
 
 	void HandleDragLeave(const FDragDropEvent& InDragDropEvent);

@@ -26,6 +26,8 @@ public:
 private:
 	FReply OnClicked() const;
 
+	FSlateColor GetStackNoteColor() const;
+
 	virtual void OnMouseEnter(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 private:
 	TWeakObjectPtr<UNiagaraStackEntry> StackEntry;
@@ -44,7 +46,7 @@ public:
 	
 	void Construct(const FArguments& InArgs, UNiagaraStackNote& StackNote);
 	virtual ~SNiagaraStackNote() override;
-	
+
 	void Rebuild();
 
 	void FillRowContextMenu(FMenuBuilder& MenuBuilder);
@@ -64,6 +66,8 @@ private:
 	
 	FText GetStackNoteHeader() const;
 	FText GetStackNoteBody() const;
+	FLinearColor GetStackNoteColor() const;
+	FSlateColor GetSlateStackNoteColor() const;
 
 private:
 	FReply OnToggleInlineDisplayClicked() const;
@@ -71,6 +75,11 @@ private:
 	FReply OnEditHeaderButtonClicked();
 	FReply OnEditBodyButtonClicked();
 	
+	FReply SummonColorPicker(const FGeometry& Geometry, const FPointerEvent& PointerEvent) const;
+	void OnColorPickedCommitted(FLinearColor LinearColor) const;
+	void OnColorPickerCancelled(FLinearColor LinearColor) const;
+	void OnColorPickerClosed(const TSharedRef<SWindow>& Window) const;
+
 	EVisibility GetEditNoteHeaderButtonVisibility() const;
 	EVisibility GetEditNoteBodyButtonVisibility() const;
 

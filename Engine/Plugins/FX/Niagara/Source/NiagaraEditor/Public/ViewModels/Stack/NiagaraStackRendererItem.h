@@ -57,7 +57,7 @@ public:
 	
 	virtual bool SupportsRename() const override { return true; }
 
-	virtual bool SupportsStackNotes() override { return true; }
+	virtual bool SupportsStackNotes() const override { return true; }
 
 	NIAGARAEDITOR_API bool HasBaseRenderer() const;
 

@@ -4747,7 +4747,8 @@ TSharedRef<SToolTip> FNiagaraEditorUtilities::Tooltips::CreateStackNoteTooltip(U
 			.VAlign(VAlign_Center)
 			[
 				SNew(SImage)
-				.Image(FNiagaraEditorStyle::Get().GetBrush("NiagaraEditor.Message.CustomNote"))
+				.Image(FAppStyle::GetBrush("Icons.Comment"))
+				.ColorAndOpacity(StackNote.GetColor())
 			]
 		]
 		+ SHorizontalBox::Slot()

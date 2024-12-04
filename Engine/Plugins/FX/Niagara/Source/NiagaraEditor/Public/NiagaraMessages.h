@@ -268,6 +268,9 @@ struct FNiagaraStackNoteData
 
 	UPROPERTY()
 	FText MessageHeader;
+
+	UPROPERTY()
+	FLinearColor Color = FLinearColor::Black;
 	
 	UPROPERTY()
 	FText Message;

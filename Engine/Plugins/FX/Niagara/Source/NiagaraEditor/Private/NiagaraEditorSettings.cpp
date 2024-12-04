@@ -93,6 +93,11 @@ FLinearColor UNiagaraEditorSettings::GetSourceColor(EScriptSource  Source) const
 	return FLinearColor(1.f,1.f,1.f,0.3);
 }
 
+FLinearColor UNiagaraEditorSettings::GetDefaultNoteColor() const
+{
+	return DefaultNoteColor;
+}
+
 void UNiagaraEditorSettings::SetupNamespaceMetadata()
 {
 	DefaultNamespaceMetadata = FNiagaraNamespaceMetadata({ NAME_None })
