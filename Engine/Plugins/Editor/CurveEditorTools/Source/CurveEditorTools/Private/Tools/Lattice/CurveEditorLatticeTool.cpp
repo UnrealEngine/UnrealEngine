@@ -473,3 +473,5 @@ void FCurveEditorLatticeTool::OnSetControlPoints(TConstArrayView<int32> InContro
 	}
 }
 }
+
+#undef LOCTEXT_NAMESPACE
