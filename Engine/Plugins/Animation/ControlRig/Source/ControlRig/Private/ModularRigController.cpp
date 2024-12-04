@@ -433,6 +433,46 @@ bool UModularRigController::ConnectConnectorToElements(const FRigElementKey& InC
 	return true;
 }
 
+bool UModularRigController::AddTargetToArrayConnector(const FRigElementKey& InConnectorKey, const FRigElementKey& InTargetKey, bool bSetupUndo,
+	bool bAutoResolveOtherConnectors, bool bCheckValidConnection)
+{
+	TArray<FRigElementKey> ExistingTargets = Model->Connections.FindTargetsFromConnector(InConnectorKey);
+	ExistingTargets.Add(InTargetKey);
+	
+	if(bCheckValidConnection)
+	{
+		return ConnectConnectorToElements(InConnectorKey, ExistingTargets, bSetupUndo, bAutoResolveOtherConnectors, bCheckValidConnection);
+	}
+
+	FString ConnectorParentPath, ConnectorName;
+	(void)URigHierarchy::SplitNameSpace(InConnectorKey.Name.ToString(), &ConnectorParentPath, &ConnectorName);
+	const FRigModuleReference* Module = FindModule(ConnectorParentPath);
+	if(Module == nullptr)
+	{
+		return false;
+	}
+
+	FRigElementKeyRedirector::FKeyArray TargetKeyArray;
+	TargetKeyArray.Append(ExistingTargets);
+
+	UBlueprint* Blueprint = Cast<UBlueprint>(GetOuter());
+#if WITH_EDITOR
+	TSharedPtr<FScopedTransaction> TransactionPtr;
+	if (bSetupUndo)
+	{
+		TransactionPtr = MakeShared<FScopedTransaction>(NSLOCTEXT("ModularRigController", "AddTargetToArrayConnector", "Add Target to Array Connector"), !GIsTransacting);
+		Blueprint->Modify();
+	}
+#endif 
+
+	Model->Connections.RemoveConnection(InConnectorKey);
+	Model->Connections.AddConnection(InConnectorKey, TargetKeyArray);
+
+	Notify(EModularRigNotification::ConnectionChanged, Module);
+
+	return true;
+}
+
 bool UModularRigController::DisconnectConnector(const FRigElementKey& InConnectorKey, bool bDisconnectSubModules, bool bSetupUndo)
 {
 	return DisconnectConnector_Internal(InConnectorKey, bDisconnectSubModules, nullptr, bSetupUndo);

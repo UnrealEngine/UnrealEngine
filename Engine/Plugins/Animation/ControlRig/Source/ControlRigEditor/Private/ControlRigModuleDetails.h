@@ -58,7 +58,7 @@ public:
 		const FText& InTitle);
 
 	void OnConfigValueChanged(const FName InVariableName);
-	void OnConnectorTargetChanged(TSharedPtr<FRigTreeElement> Selection, ESelectInfo::Type SelectInfo, const FRigModuleConnector InConnector);
+	void OnConnectorTargetChanged(TSharedPtr<FRigTreeElement> Selection, ESelectInfo::Type SelectInfo, const FRigModuleConnector InConnector, int32 InTargetIndex);
 	
 	struct FPerModuleInfo
 	{
@@ -142,6 +142,8 @@ protected:
 	bool CanRemoveBinding(FName InPropertyName) const;
 	void HandleRemoveBinding(FName InPropertyName) const;
 	void HandleChangeBinding(const FProperty* InProperty, const FString& InNewVariablePath) const;
+	FReply OnAddTargetToArrayConnector(const FString InConnectorName, const TSharedRef<IPropertyUtilities> PropertyUtilities);
+	FReply OnClearTargetsForArrayConnector(const FString InConnectorName, const TSharedRef<IPropertyUtilities> PropertyUtilities);
 
 	TArray<FPerModuleInfo> PerModuleInfos;
 	TMap<FString, TSharedPtr<SSearchableRigHierarchyTreeView>> ConnectionListBox;
@@ -151,3 +153,4 @@ protected:
 	TMap<FString, TSharedPtr<SButton>> SelectElementButton;
 	TMap<FString, TSharedPtr<SButton>> ResetConnectorButton;
 };
+

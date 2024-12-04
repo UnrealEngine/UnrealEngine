@@ -224,6 +224,7 @@ protected:
 	FOnRigTypeChanged OnRigTypeChangedDelegate;
 	
 	bool ResolveConnector(const FRigElementKey& DraggedKey, const FRigElementKey& TargetKey, bool bSetupUndoRedo = true);
+	bool ResolveConnectorToArray(const FRigElementKey& DraggedKey, const TArray<FRigElementKey>& TargetKeys, bool bSetupUndoRedo = true);
 
 	void UpdateConnectionMapFromModel();
 

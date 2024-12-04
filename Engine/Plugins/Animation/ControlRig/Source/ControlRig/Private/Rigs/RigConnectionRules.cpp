@@ -172,7 +172,11 @@ const FRigTransformElement* FRigConnectionRuleInput::ResolveConnector(const FRig
 	{
 		if(!Cache->IsEmpty())
 		{
-			return Cast<FRigTransformElement>(Cache->operator[](0).GetElement());
+			const FCachedRigElement& CachedElement = Cache->operator[](0);
+			if(const_cast<FCachedRigElement&>(CachedElement).UpdateCache(GetHierarchy()))
+			{
+				return Cast<FRigTransformElement>(CachedElement.GetElement());
+			}
 		}
 	}
 

@@ -237,7 +237,7 @@ public:
 		int32 Index = FindConnectionIndex(InConnectorKey);
 		if (ConnectionList.IsValidIndex(Index))
 		{
-			check(ConnectionList[Index].Targets.Num() == 1);
+			check(ConnectionList[Index].Targets.Num() >= 1);
 			return ConnectionList[Index].Targets[0];
 		}
 		static const FRigElementKey EmptyKey;

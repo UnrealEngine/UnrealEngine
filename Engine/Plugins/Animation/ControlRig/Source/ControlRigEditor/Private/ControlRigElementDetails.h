@@ -872,7 +872,7 @@ private:
 
 	TOptional<EConnectorType> GetConnectorType() const;
 	TOptional<bool> GetIsConnectorArray() const;
-	EVisibility GetArrayVisibility() const;
+	bool IsArrayEnabled() const;
 
 	TSharedPtr<IPropertyHandle> ConnectorTypeHandle;
 	TSharedPtr<IPropertyHandle> IsArrayHandle;

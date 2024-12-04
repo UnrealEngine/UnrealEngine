@@ -1145,27 +1145,52 @@ void UControlRigBlueprint::UpdateExposedModuleConnectors() const
 
 bool UControlRigBlueprint::ResolveConnector(const FRigElementKey& DraggedKey, const FRigElementKey& TargetKey, bool bSetupUndoRedo)
 {
+	return ResolveConnectorToArray(DraggedKey, {TargetKey}, bSetupUndoRedo);
+}
+
+bool UControlRigBlueprint::ResolveConnectorToArray(const FRigElementKey& DraggedKey, const TArray<FRigElementKey>& TargetKeys, bool bSetupUndoRedo)
+{
 	FScopedTransaction Transaction(LOCTEXT("ResolveConnector", "Resolve connector"));
 
 	if(bSetupUndoRedo)
 	{
 		Modify();
 	}
-	if(TargetKey.IsValid())
+
+	TArray<FRigElementKey> FilteredKeys = TargetKeys;
+	FilteredKeys.RemoveAll([](const FRigElementKey& Key)
+	{
+		return !Key.IsValid();
+	});
+	
+	if(!FilteredKeys.IsEmpty())
 	{
 		FRigElementKeyCollection& ExistingTargetKeys = ArrayConnectionMap.FindOrAdd(DraggedKey);
-		if(ExistingTargetKeys.Keys.Num() == 1 && ExistingTargetKeys.Keys.Contains(TargetKey))
+
+		if(ExistingTargetKeys.Num() == FilteredKeys.Num())
 		{
-			return false;
+			bool bCompleteMatch = true;
+			for(int32 Index = 0; Index < ExistingTargetKeys.Num(); Index++)
+			{
+				if(ExistingTargetKeys[Index] != FilteredKeys[Index])
+				{
+					bCompleteMatch = false;
+					break;
+				}
+			}
+			if(bCompleteMatch)
+			{
+				return false;
+			}
 		}
-		ExistingTargetKeys.Keys = {TargetKey};
+		ExistingTargetKeys.Keys = FilteredKeys;
 
 		if (IsModularRig())
 		{
 			// Add connection to the model
 			if (UModularRigController* Controller = GetModularRigController())
 			{
-				Controller->ConnectConnectorToElement(DraggedKey, TargetKey, bSetupUndoRedo, ModularRigSettings.bAutoResolve);
+				Controller->ConnectConnectorToElements(DraggedKey, FilteredKeys, bSetupUndoRedo, ModularRigSettings.bAutoResolve);
 			}
 		}
 		else

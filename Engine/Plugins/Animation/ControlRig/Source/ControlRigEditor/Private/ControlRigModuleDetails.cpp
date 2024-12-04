@@ -312,20 +312,65 @@ void FRigModuleInstanceDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBui
 				}
 			}
 		}
+
+		TArray<FRigModuleConnector> Connectors;
+		TArray<TOptional<bool>> IsArrayConnector;
 		if (bDisplayConnectors)
 		{
-			TArray<FRigModuleConnector> Connectors = GetConnectors();
-
+			Connectors = GetConnectors();
+			
 			// sort connectors primary first, then secondary, then optional
 			Algo::SortBy(Connectors, [](const FRigModuleConnector& Connector) -> int32
 			{
 				return Connector.IsPrimary() ? 0 : (Connector.IsOptional() ? 2 : 1);
 			});
+
+			IsArrayConnector.Reserve(Connectors.Num());
 			
 			for(const FRigModuleConnector& Connector : Connectors)
 			{
 				const FText Label = FText::FromString(Connector.Name);
-				TSharedPtr<SVerticalBox> ButtonBox;
+				IsArrayConnector.Emplace();
+				TOptional<bool>& IsArray = IsArrayConnector.Last();
+				
+				TArray<FRigElementResolveResult> Matches;
+				for (int32 ModuleIndex=0; ModuleIndex<PerModuleInfos.Num(); ++ModuleIndex)
+				{
+					const FPerModuleInfo& Info = PerModuleInfos[ModuleIndex];
+					if (const FRigModuleInstance* Module = Info.GetModule())
+					{
+						if (UModularRig* ModularRig = Info.GetModularRig())
+						{
+							if (URigHierarchy* Hierarchy = ModularRig->GetHierarchy())
+							{
+								FString ConnectorPath = FString::Printf(TEXT("%s:%s"), *Info.Path, *Connector.Name);
+								FRigElementKey ConnectorKey(*ConnectorPath, ERigElementType::Connector);
+								if (FRigConnectorElement* ConnectorElement = Cast<FRigConnectorElement>(Hierarchy->Find(ConnectorKey)))
+								{
+									if(ModuleIndex == 0)
+									{
+										IsArray = ConnectorElement->IsArrayConnector();
+									}
+									else if(IsArray.Get(false) != ConnectorElement->IsArrayConnector())
+									{
+										IsArray.Reset();
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+
+		if(bDisplayConnectors)
+		{
+			for(int32 ConnectorIndex = 0; ConnectorIndex < Connectors.Num(); ConnectorIndex++)
+			{
+				const FRigModuleConnector& Connector = Connectors[ConnectorIndex];
+				const FString ConnectorName = Connector.Name;
+				const FText Label = FText::FromString(Connector.Name);
+				bool bIsArrayConnector = IsArrayConnector[ConnectorIndex].Get(false);
 
 				TArray<FRigElementResolveResult> Matches;
 				for (int32 ModuleIndex=0; ModuleIndex<PerModuleInfos.Num(); ++ModuleIndex)
@@ -367,6 +412,7 @@ void FRigModuleInstanceDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBui
 				});
 
 				TArray<FRigElementKey> MatchingKeys;
+				MatchingKeys.Reserve(Matches.Num());
 				for(const FRigElementResolveResult& SingleMatch : Matches)
 				{
 					MatchingKeys.Add(SingleMatch.GetKey());
@@ -375,287 +421,404 @@ void FRigModuleInstanceDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBui
 				{
 					return MatchingKeys.Contains(InTarget);
 				});
-				TreeDelegates.OnGetSelection.BindLambda([this, Connector]() -> TArray<FRigElementKey>
-				{
-					TOptional<FRigElementKey> Target;
-					FRigElementKeyRedirector Redirector = PerModuleInfos[0].GetModularRig()->GetElementKeyRedirector();
-					for (int32 ModuleIndex=0; ModuleIndex<PerModuleInfos.Num(); ++ModuleIndex)
-					{
-						FString ConnectorPath = FString::Printf(TEXT("%s:%s"), *PerModuleInfos[ModuleIndex].Path, *Connector.Name);
-						FRigElementKey ConnectorKey(*ConnectorPath, ERigElementType::Connector);
-						if (const FRigElementKeyRedirector::FKeyArray* Keys = Redirector.FindExternalKey(ConnectorKey))
-						{
-							for(const FRigElementKey& Key : *Keys)
-							{
-								if (!Target.IsSet())
-								{
-									Target = Key;
-								}
-								else if (Target.GetValue() != Key)
-								{
-									Target.GetValue().Name = *ControlRigModuleDetailsMultipleValues.ToString();
-									return {Target.GetValue()};
-								}
-							}
-						}
-						else
-						{
-							return {FRigElementKey(*ControlRigModuleDetailsMultipleValues.ToString(), ERigElementType::None)};
-						}
-					}
-					return {};
-				});
-				TreeDelegates.OnSelectionChanged.BindSP(this, &FRigModuleInstanceDetails::OnConnectorTargetChanged, Connector);
-			
+
 				static const FSlateBrush* PrimaryBrush = FControlRigEditorStyle::Get().GetBrush("ControlRig.ConnectorPrimary");
 				static const FSlateBrush* SecondaryBrush = FControlRigEditorStyle::Get().GetBrush("ControlRig.ConnectorSecondary");
 				static const FSlateBrush* OptionalBrush = FControlRigEditorStyle::Get().GetBrush("ControlRig.ConnectorOptional");
 
 				const FSlateBrush* IconBrush = Connector.IsPrimary() ? PrimaryBrush : (Connector.IsOptional() ? OptionalBrush : SecondaryBrush);
-				TSharedPtr<SSearchableRigHierarchyTreeView>& SearchableTreeView = ConnectionListBox.FindOrAdd(Connector.Name);
 
-				ConnectionsCategory.AddCustomRow(Label)
-					.NameContent()
-					[
-						SNew(SHorizontalBox)
+				TSharedRef<SVerticalBox> ValueContentVerticalBox = SNew(SVerticalBox);
 
-						+SHorizontalBox::Slot()
-						.AutoWidth()
-						.Padding(0.f, 0.f, 4.f, 0.f)
-						.HAlign(HAlign_Left)
-						.VAlign(VAlign_Center)
-						[
-							SNew(SImage)
-							.Image(IconBrush)
-							.ColorAndOpacity(FSlateColor::UseForeground())
-							.DesiredSizeOverride(FVector2D(16, 16))
-						]
-						
-						+SHorizontalBox::Slot()
-						.AutoWidth()
-						.Padding(0.f, 0.f, 0.f, 0.f)
-						.HAlign(HAlign_Left)
-						.VAlign(VAlign_Center)
-						[
-							SNew(STextBlock)
-							.Text(Label)
-							.Font(IDetailLayoutBuilder::GetDetailFont())
-							.IsEnabled(true)
-						]
-					]
-					.ValueContent()
-					[
-						SNew(SHorizontalBox)
-
-						// Combo button
-						+SHorizontalBox::Slot()
-						.AutoWidth()
-						.Padding(0.f, 0.f, 0.f, 0.f)
-						[
-							SNew( SComboButton )
-							.ContentPadding(3)
-							.MenuPlacement(MenuPlacement_BelowAnchor)
-							.OnComboBoxOpened(this, &FRigModuleInstanceDetails::PopulateConnectorTargetList, Connector.Name)
-							.ButtonContent()
-							[
-								// Wrap in configurable box to restrain height/width of menu
-								SNew(SBox)
-								.MinDesiredWidth(150.0f)
-								[
-									SAssignNew(ButtonBox, SVerticalBox)
-								]
-							]
-							.MenuContent()
-							[
-								SNew(SBorder)
-								.Visibility(EVisibility::Visible)
-								.BorderImage(FAppStyle::GetBrush("Menu.Background"))
-								[
-									SAssignNew(SearchableTreeView, SSearchableRigHierarchyTreeView)
-										.RigTreeDelegates(TreeDelegates)
-								]
-							]
-						]
-
-						+SHorizontalBox::Slot()
-						.AutoWidth()
-						.VAlign(VAlign_Center)
-						.Padding(0.f, 0.f, 0.f, 0.f)
-						[
-							SNew(SVerticalBox)
-							+SVerticalBox::Slot()
-							.VAlign(VAlign_Center)
-							.AutoHeight()
-							[
-								// Reset button
-								SNew(SHorizontalBox)
-								+SHorizontalBox::Slot()
-								.AutoWidth()
-								.Padding(0.f, 0.f, 0.f, 0.f)
-								[
-									SAssignNew(ResetConnectorButton.FindOrAdd(Connector.Name), SButton)
-									.ButtonStyle( FAppStyle::Get(), "NoBorder" )
-									.ButtonColorAndOpacity_Lambda([this, Connector]()
-									{
-										const TSharedPtr<SButton>& Button = ResetConnectorButton.FindRef(Connector.Name);
-										return Button.IsValid() && Button->IsHovered()
-											? FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.8))
-											: FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.4));
-									})
-									.OnClicked_Lambda([this, Connector]()
-									{
-										for (FPerModuleInfo& Info : PerModuleInfos)
-										{
-											FString ConnectorPath = FString::Printf(TEXT("%s:%s"), *Info.Path, *Connector.Name);
-											FRigElementKey ConnectorKey(*ConnectorPath, ERigElementType::Connector);
-											Info.GetBlueprint()->GetModularRigController()->DisconnectConnector(ConnectorKey);
-										}
-										return FReply::Handled();
-									})
-									.ContentPadding(1.f)
-									.ToolTipText(NSLOCTEXT("ControlRigModuleDetails", "Reset_Connector", "Reset Connector"))
-									[
-										SNew(SImage)
-										.ColorAndOpacity_Lambda( [this, Connector]()
-										{
-											const TSharedPtr<SButton>& Button = ResetConnectorButton.FindRef(Connector.Name);
-											return Button.IsValid() && Button->IsHovered()
-											? FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.8))
-											: FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.4));
-										})
-										.Image(FSlateIcon(FAppStyle::Get().GetStyleSetName(), "PropertyWindow.DiffersFromDefault").GetIcon())
-									]
-								]
-
-								// Use button
-								+SHorizontalBox::Slot()
-								.AutoWidth()
-								.Padding(0.f, 0.f, 0.f, 0.f)
-								[
-									SAssignNew(UseSelectedButton.FindOrAdd(Connector.Name), SButton)
-									.ButtonStyle( FAppStyle::Get(), "NoBorder" )
-									.ButtonColorAndOpacity_Lambda([this, Connector]()
-									{
-										const TSharedPtr<SButton>& Button = UseSelectedButton.FindRef(Connector.Name);
-										return Button.IsValid() && Button->IsHovered()
-											? FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.8))
-											: FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.4));
-									})
-									.OnClicked_Lambda([this, Connector]()
-									{
-										if (UModularRig* ModularRig = PerModuleInfos[0].GetModularRig())
-										{
-											const TArray<FRigElementKey>& Selected = ModularRig->GetHierarchy()->GetSelectedKeys();
-											if (Selected.Num() > 0)
-											{
-												for (FPerModuleInfo& Info : PerModuleInfos)
-												{
-													FString ConnectorPath = FString::Printf(TEXT("%s:%s"), *Info.Path, *Connector.Name);
-													FRigElementKey ConnectorKey(*ConnectorPath, ERigElementType::Connector);
-													Info.GetBlueprint()->GetModularRigController()->ConnectConnectorToElement(ConnectorKey, Selected[0], true, ModularRig->GetModularRigSettings().bAutoResolve);
-												}
-											}
-										}
-										return FReply::Handled();
-									})
-									.ContentPadding(1.f)
-									.ToolTipText(NSLOCTEXT("ControlRigModuleDetails", "Use_Selected", "Use Selected"))
-									[
-										SNew(SImage)
-										.ColorAndOpacity_Lambda( [this, Connector]()
-										{
-											const TSharedPtr<SButton>& Button = UseSelectedButton.FindRef(Connector.Name);
-											return Button.IsValid() && Button->IsHovered()
-											? FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.8))
-											: FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.4));
-										})
-										.Image(FAppStyle::GetBrush("Icons.CircleArrowLeft"))
-									]
-								]
-
-								// Select in hierarchy button
-								+SHorizontalBox::Slot()
-								.AutoWidth()
-								.Padding(0.f, 0.f, 0.f, 0.f)
-								[
-									SAssignNew(SelectElementButton.FindOrAdd(Connector.Name), SButton)
-									.ButtonStyle( FAppStyle::Get(), "NoBorder" )
-									.ButtonColorAndOpacity_Lambda([this, Connector]()
-									{
-										const TSharedPtr<SButton>& Button = SelectElementButton.FindRef(Connector.Name);
-										return Button.IsValid() && Button->IsHovered()
-											? FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.8))
-											: FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.4));
-									})
-									.OnClicked_Lambda([this, Connector]()
-									{
-										if (UModularRig* ModularRig = PerModuleInfos[0].GetModularRig())
-										{
-											FString ConnectorPath = FString::Printf(TEXT("%s:%s"), *PerModuleInfos[0].Path, *Connector.Name);
-											FRigElementKey ConnectorKey(*ConnectorPath, ERigElementType::Connector);
-											if (const FRigElementKeyRedirector::FKeyArray* TargetKeys = ModularRig->GetElementKeyRedirector().FindExternalKey(ConnectorKey))
-											{
-												TArray<FRigElementKey> KeysToSelect;
-												KeysToSelect.Append(*TargetKeys);
-												ModularRig->GetHierarchy()->GetController()->SetSelection(KeysToSelect, true);
-											}
-										}
-										return FReply::Handled();
-									})
-									.ContentPadding(1.f)
-									.ToolTipText(NSLOCTEXT("ControlRigModuleDetails", "Select_Element", "Select Element"))
-									[
-										SNew(SImage)
-										.ColorAndOpacity_Lambda( [this, Connector]()
-										{
-											const TSharedPtr<SButton>& Button = SelectElementButton.FindRef(Connector.Name);
-											return Button.IsValid() && Button->IsHovered()
-											? FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.8))
-											: FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.4));
-										})
-										.Image(FAppStyle::GetBrush("Icons.Search"))
-									]
-								]
-							]
-						]
-					];
-
-				FRigElementKey CurrentTargetKey;
+				TArray<FRigElementKey> CurrentTargetKeys;
 				if (PerModuleInfos.Num() >= 1)
 				{
-					TOptional<FRigElementKey> TargetKey;
+					TOptional<TArray<FRigElementKey>> TargetKeys;
 					for (int32 ModuleIndex=0; ModuleIndex<PerModuleInfos.Num(); ++ModuleIndex)
 					{
 						FString ConnectorPath = FString::Printf(TEXT("%s:%s"), *PerModuleInfos[ModuleIndex].Path, *Connector.Name);
 						FRigElementKey ConnectorKey(*ConnectorPath, ERigElementType::Connector);
-						if (const FRigElementKeyRedirector::FKeyArray* Keys = PerModuleInfos[ModuleIndex].GetModularRig()->GetElementKeyRedirector().FindExternalKey(ConnectorKey))
+						if(const UControlRigBlueprint* Blueprint = PerModuleInfos[ModuleIndex].GetBlueprint())
 						{
-							for(const FRigElementKey& Key : *Keys)
+							const TArray<FRigElementKey> CurrentTargets = Blueprint->ModularRigModel.Connections.FindTargetsFromConnector(ConnectorKey);
+							if (!TargetKeys.IsSet())
 							{
-								if (!TargetKey.IsSet())
+								TargetKeys = CurrentTargets;
+							}
+							else
+							{
+								const TArray<FRigElementKey>& FlatKeys = TargetKeys.GetValue();
+								if(FlatKeys.Num() != CurrentTargets.Num())
 								{
-									TargetKey = Key;
+									TargetKeys.Reset();
+									break;
 								}
-								else
+
+								for(int32 TargetKeyIndex = 0; TargetKeyIndex < CurrentTargets.Num(); TargetKeyIndex++)
 								{
-									if (TargetKey.GetValue() != Key)
+									if(FlatKeys[TargetKeyIndex] != CurrentTargets[TargetKeyIndex])
 									{
-										CurrentTargetKey.Name = *ControlRigModuleDetailsMultipleValues.ToString();
+										TargetKeys.Reset();
 										break;
 									}
+								}
+
+								if(!TargetKeys.IsSet())
+								{
+									break;
 								}
 							}
 							break;
 						}
 					}
 
-					if(TargetKey.IsSet())
+					if(TargetKeys.IsSet())
 					{
-						CurrentTargetKey = TargetKey.GetValue();
+						CurrentTargetKeys = TargetKeys.GetValue();
 					}
 				}
-				TPair<const FSlateBrush*, FSlateColor> IconAndColor = SRigHierarchyItem::GetBrushForElementType(PerModuleInfos[0].GetModularRig()->GetHierarchy(), CurrentTargetKey);
-				PopulateConnectorCurrentTarget(ButtonBox, IconAndColor.Key, IconAndColor.Value, FText::FromName(CurrentTargetKey.Name));
+
+				if(bIsArrayConnector)
+				{
+					ValueContentVerticalBox->AddSlot()
+					.AutoHeight()
+					.Padding(0)
+					[
+						SNew(SHorizontalBox)
+
+						+SHorizontalBox::Slot()
+						.Padding(2, 4, 0, 4)
+						.AutoWidth()
+						.HAlign(HAlign_Left)
+						.VAlign(VAlign_Center)
+						[
+							SNew(STextBlock)
+							.Font(DetailBuilder.GetDetailFont())
+							.Text(FText::FromString(FString::Printf(TEXT("%d Connected Targets"), CurrentTargetKeys.Num())))
+						]
+
+						+SHorizontalBox::Slot()
+						.Padding(4, 0, 0, 0)
+						.AutoWidth()
+						.HAlign(HAlign_Left)
+						.VAlign(VAlign_Center)
+						[
+							SNew(SButton)
+							.IsEnabled(true)
+							.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+							.ContentPadding(FMargin(1, 0))
+							.OnClicked(this, &FRigModuleInstanceDetails::OnAddTargetToArrayConnector, ConnectorName, DetailBuilder.GetPropertyUtilities())
+							.HAlign(HAlign_Right)
+							.ToolTipText(LOCTEXT("AddTargetToArrayConnectors", "Adds a new target for this array connector"))
+							.VAlign(VAlign_Center)
+							[
+								SNew(SImage)
+								.Image(FAppStyle::Get().GetBrush("Icons.PlusCircle"))
+								.ColorAndOpacity(FSlateColor::UseForeground())
+							]
+						]
+
+						+SHorizontalBox::Slot()
+						.Padding(4, 0, 0, 0)
+						.AutoWidth()
+						.HAlign(HAlign_Left)
+						.VAlign(VAlign_Center)
+						[
+							SNew(SButton)
+							.IsEnabled(true)
+							.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+							.ContentPadding(FMargin(1, 0))
+							.OnClicked(this, &FRigModuleInstanceDetails::OnClearTargetsForArrayConnector, ConnectorName, DetailBuilder.GetPropertyUtilities())
+							.HAlign(HAlign_Right)
+							.ToolTipText(LOCTEXT("ClearTargetsForArrayConnector", "Removes all targets for this array connector"))
+							.VAlign(VAlign_Center)
+							[
+								SNew(SImage)
+								.Image(FAppStyle::Get().GetBrush("Icons.Delete"))
+								.ColorAndOpacity(FSlateColor::UseForeground())
+							]
+						]
+					];
+				}
+
+				for(int32 TargetIndex = 0; TargetIndex < CurrentTargetKeys.Num(); TargetIndex++)
+				{
+					const FString SearchableTreeViewKey = FString::Printf(TEXT("%s_%d"), *Connector.Name, TargetIndex);
+					
+					const FRigElementKey& TargetKey = CurrentTargetKeys[TargetIndex];
+
+					TreeDelegates.OnGetSelection.BindLambda([this, ConnectorName, TargetIndex]() -> TArray<FRigElementKey>
+					{
+						TOptional<FRigElementKey> Target;
+						FRigElementKeyRedirector Redirector = PerModuleInfos[0].GetModularRig()->GetElementKeyRedirector();
+						for (int32 ModuleIndex=0; ModuleIndex<PerModuleInfos.Num(); ++ModuleIndex)
+						{
+							FString ConnectorPath = FString::Printf(TEXT("%s:%s"), *PerModuleInfos[ModuleIndex].Path, *ConnectorName);
+							FRigElementKey ConnectorKey(*ConnectorPath, ERigElementType::Connector);
+							if(const UControlRigBlueprint* Blueprint = PerModuleInfos[ModuleIndex].GetBlueprint())
+							{
+								const TArray<FRigElementKey> CurrentTargets = Blueprint->ModularRigModel.Connections.FindTargetsFromConnector(ConnectorKey);
+								if(CurrentTargets.IsValidIndex(TargetIndex))
+								{
+									if (!Target.IsSet())
+									{
+										Target = CurrentTargets[TargetIndex];
+									}
+									else if (Target.GetValue() != CurrentTargets[TargetIndex])
+									{
+										Target.GetValue().Name = *ControlRigModuleDetailsMultipleValues.ToString();
+										return {Target.GetValue()};
+									}
+								}
+								else if(Target.IsSet())
+								{
+									Target.GetValue().Name = *ControlRigModuleDetailsMultipleValues.ToString();
+									return {Target.GetValue()};
+								}
+							}
+							else
+							{
+								return {FRigElementKey(*ControlRigModuleDetailsMultipleValues.ToString(), ERigElementType::None)};
+							}
+						}
+						return {};
+					});
+								
+					TreeDelegates.OnSelectionChanged.BindSP(this, &FRigModuleInstanceDetails::OnConnectorTargetChanged, Connector, TargetIndex);
+
+					TSharedPtr<SSearchableRigHierarchyTreeView>& SearchableTreeView = ConnectionListBox.FindOrAdd(SearchableTreeViewKey);
+					SearchableTreeView = SNew(SSearchableRigHierarchyTreeView)
+						.RigTreeDelegates(TreeDelegates);
+					
+					TSharedRef<SHorizontalBox> ValueContentHorizontalBox = SNew(SHorizontalBox);
+					ValueContentVerticalBox->AddSlot()
+					.AutoHeight()
+					.Padding(0)
+					[
+						ValueContentHorizontalBox
+					];
+
+					TSharedPtr<SVerticalBox> ButtonBox;
+
+					// Combo button
+					ValueContentHorizontalBox->AddSlot()
+					.AutoWidth()
+					.Padding(0.f, 0.f, 0.f, 0.f)
+					[
+						SNew( SComboButton )
+						.ContentPadding(3)
+						.MenuPlacement(MenuPlacement_BelowAnchor)
+						.OnComboBoxOpened(this, &FRigModuleInstanceDetails::PopulateConnectorTargetList, SearchableTreeViewKey)
+						.ButtonContent()
+						[
+							// Wrap in configurable box to restrain height/width of menu
+							SNew(SBox)
+							.MinDesiredWidth(150.0f)
+							[
+								SAssignNew(ButtonBox, SVerticalBox)
+							]
+						]
+						.MenuContent()
+						[
+							SNew(SBorder)
+							.Visibility(EVisibility::Visible)
+							.BorderImage(FAppStyle::GetBrush("Menu.Background"))
+							[
+								SearchableTreeView.ToSharedRef()
+							]
+						]
+					];
+
+					ValueContentHorizontalBox->AddSlot()
+					.AutoWidth()
+					.VAlign(VAlign_Center)
+					.Padding(0.f, 0.f, 0.f, 0.f)
+					[
+						SNew(SVerticalBox)
+						+SVerticalBox::Slot()
+						.VAlign(VAlign_Center)
+						.AutoHeight()
+						[
+							// Reset button
+							SNew(SHorizontalBox)
+							+SHorizontalBox::Slot()
+							.AutoWidth()
+							.Padding(0.f, 0.f, 0.f, 0.f)
+							[
+								SAssignNew(ResetConnectorButton.FindOrAdd(Connector.Name), SButton)
+								.ButtonStyle( FAppStyle::Get(), "NoBorder" )
+								.ButtonColorAndOpacity_Lambda([this, Connector]()
+								{
+									const TSharedPtr<SButton>& Button = ResetConnectorButton.FindRef(Connector.Name);
+									return Button.IsValid() && Button->IsHovered()
+										? FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.8))
+										: FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.4));
+								})
+								.OnClicked_Lambda([this, Connector]()
+								{
+									for (FPerModuleInfo& Info : PerModuleInfos)
+									{
+										FString ConnectorPath = FString::Printf(TEXT("%s:%s"), *Info.Path, *Connector.Name);
+										FRigElementKey ConnectorKey(*ConnectorPath, ERigElementType::Connector);
+										Info.GetBlueprint()->GetModularRigController()->DisconnectConnector(ConnectorKey);
+									}
+									return FReply::Handled();
+								})
+								.ContentPadding(1.f)
+								.ToolTipText(NSLOCTEXT("ControlRigModuleDetails", "Reset_Connector", "Reset Connector"))
+								[
+									SNew(SImage)
+									.ColorAndOpacity_Lambda( [this, Connector]()
+									{
+										const TSharedPtr<SButton>& Button = ResetConnectorButton.FindRef(Connector.Name);
+										return Button.IsValid() && Button->IsHovered()
+										? FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.8))
+										: FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.4));
+									})
+									.Image(FSlateIcon(FAppStyle::Get().GetStyleSetName(), "PropertyWindow.DiffersFromDefault").GetIcon())
+								]
+							]
+
+							// Use button
+							+SHorizontalBox::Slot()
+							.AutoWidth()
+							.Padding(0.f, 0.f, 0.f, 0.f)
+							[
+								SAssignNew(UseSelectedButton.FindOrAdd(Connector.Name), SButton)
+								.ButtonStyle( FAppStyle::Get(), "NoBorder" )
+								.ButtonColorAndOpacity_Lambda([this, Connector]()
+								{
+									const TSharedPtr<SButton>& Button = UseSelectedButton.FindRef(Connector.Name);
+									return Button.IsValid() && Button->IsHovered()
+										? FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.8))
+										: FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.4));
+								})
+								.OnClicked_Lambda([this, Connector, TargetIndex]()
+								{
+									if (UModularRig* ModularRig = PerModuleInfos[0].GetModularRig())
+									{
+										const TArray<FRigElementKey>& Selected = ModularRig->GetHierarchy()->GetSelectedKeys();
+										if (Selected.Num() > 0)
+										{
+											for (FPerModuleInfo& Info : PerModuleInfos)
+											{
+												FString ConnectorPath = FString::Printf(TEXT("%s:%s"), *Info.Path, *Connector.Name);
+												FRigElementKey ConnectorKey(*ConnectorPath, ERigElementType::Connector);
+
+												TArray<FRigElementKey> Targets = Info.GetBlueprint()->ModularRigModel.Connections.FindTargetsFromConnector(ConnectorKey);
+												if(Targets.IsValidIndex(TargetIndex))
+												{
+													Targets[TargetIndex] = Selected[0];
+												}
+												else
+												{
+													Targets.Add(Selected[0]);
+												}
+												
+												Info.GetBlueprint()->GetModularRigController()->ConnectConnectorToElements(ConnectorKey, Targets, true, ModularRig->GetModularRigSettings().bAutoResolve);
+											}
+										}
+									}
+									return FReply::Handled();
+								})
+								.ContentPadding(1.f)
+								.ToolTipText(NSLOCTEXT("ControlRigModuleDetails", "Use_Selected", "Use Selected"))
+								[
+									SNew(SImage)
+									.ColorAndOpacity_Lambda( [this, Connector]()
+									{
+										const TSharedPtr<SButton>& Button = UseSelectedButton.FindRef(Connector.Name);
+										return Button.IsValid() && Button->IsHovered()
+										? FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.8))
+										: FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.4));
+									})
+									.Image(FAppStyle::GetBrush("Icons.CircleArrowLeft"))
+								]
+							]
+
+							// Select in hierarchy button
+							+SHorizontalBox::Slot()
+							.AutoWidth()
+							.Padding(0.f, 0.f, 0.f, 0.f)
+							[
+								SAssignNew(SelectElementButton.FindOrAdd(Connector.Name), SButton)
+								.ButtonStyle( FAppStyle::Get(), "NoBorder" )
+								.ButtonColorAndOpacity_Lambda([this, Connector]()
+								{
+									const TSharedPtr<SButton>& Button = SelectElementButton.FindRef(Connector.Name);
+									return Button.IsValid() && Button->IsHovered()
+										? FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.8))
+										: FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.4));
+								})
+								.OnClicked_Lambda([this, Connector]()
+								{
+									if (UModularRig* ModularRig = PerModuleInfos[0].GetModularRig())
+									{
+										FString ConnectorPath = FString::Printf(TEXT("%s:%s"), *PerModuleInfos[0].Path, *Connector.Name);
+										FRigElementKey ConnectorKey(*ConnectorPath, ERigElementType::Connector);
+										if (const FRigElementKeyRedirector::FKeyArray* TargetKeys = ModularRig->GetElementKeyRedirector().FindExternalKey(ConnectorKey))
+										{
+											TArray<FRigElementKey> KeysToSelect;
+											KeysToSelect.Append(*TargetKeys);
+											ModularRig->GetHierarchy()->GetController()->SetSelection(KeysToSelect, true);
+										}
+									}
+									return FReply::Handled();
+								})
+								.ContentPadding(1.f)
+								.ToolTipText(NSLOCTEXT("ControlRigModuleDetails", "Select_Element", "Select Element"))
+								[
+									SNew(SImage)
+									.ColorAndOpacity_Lambda( [this, Connector]()
+									{
+										const TSharedPtr<SButton>& Button = SelectElementButton.FindRef(Connector.Name);
+										return Button.IsValid() && Button->IsHovered()
+										? FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.8))
+										: FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.4));
+									})
+									.Image(FAppStyle::GetBrush("Icons.Search"))
+								]
+							]
+						]
+					];
+
+					TPair<const FSlateBrush*, FSlateColor> IconAndColor = SRigHierarchyItem::GetBrushForElementType(PerModuleInfos[0].GetModularRig()->GetHierarchy(), TargetKey);
+					PopulateConnectorCurrentTarget(ButtonBox, IconAndColor.Key, IconAndColor.Value, FText::FromName(TargetKey.Name));
+				}
+
+				ConnectionsCategory.AddCustomRow(Label)
+				.NameContent()
+				[
+					SNew(SHorizontalBox)
+
+					+SHorizontalBox::Slot()
+					.AutoWidth()
+					.Padding(0.f, 0.f, 4.f, 0.f)
+					.HAlign(HAlign_Left)
+					.VAlign(VAlign_Center)
+					[
+						SNew(SImage)
+						.Image(IconBrush)
+						.ColorAndOpacity(FSlateColor::UseForeground())
+						.DesiredSizeOverride(FVector2D(16, 16))
+					]
+									
+					+SHorizontalBox::Slot()
+					.AutoWidth()
+					.Padding(0.f, 0.f, 0.f, 0.f)
+					.HAlign(HAlign_Left)
+					.VAlign(VAlign_Center)
+					[
+						SNew(STextBlock)
+						.Text(Label)
+						.Font(IDetailLayoutBuilder::GetDetailFont())
+						.IsEnabled(true)
+					]
+				]
+				.ValueContent()
+				[
+					ValueContentVerticalBox
+				];
 			}
 		}
 	}
@@ -1128,7 +1291,7 @@ void FRigModuleInstanceDetails::OnConfigValueChanged(const FName InVariableName)
 	}
 }
 
-void FRigModuleInstanceDetails::OnConnectorTargetChanged(TSharedPtr<FRigTreeElement> Selection, ESelectInfo::Type SelectInfo, const FRigModuleConnector InConnector)
+void FRigModuleInstanceDetails::OnConnectorTargetChanged(TSharedPtr<FRigTreeElement> Selection, ESelectInfo::Type SelectInfo, const FRigModuleConnector InConnector, int32 InTargetIndex)
 {
 	if (SelectInfo == ESelectInfo::OnNavigation)
 	{
@@ -1142,10 +1305,32 @@ void FRigModuleInstanceDetails::OnConnectorTargetChanged(TSharedPtr<FRigTreeElem
 		{
 			FString ConnectorPath = FString::Printf(TEXT("%s:%s"), *Info.Path, *InConnector.Name);
 			FRigElementKey ConnectorKey(*ConnectorPath, ERigElementType::Connector);
-			if (Selection.IsValid())
+
+			FRigElementKey ChosenTargetKey;
+			if(Selection.IsValid())
+			{
+				ChosenTargetKey = Selection->Key;
+			}
+			
+			TArray<FRigElementKey> Targets = Info.GetBlueprint()->ModularRigModel.Connections.FindTargetsFromConnector(ConnectorKey);
+			if(Targets.IsValidIndex(InTargetIndex))
+			{
+				Targets[InTargetIndex] = ChosenTargetKey;
+			}
+			else
+			{
+				Targets.Add(ChosenTargetKey);
+			}
+
+			Targets.RemoveAll([](const FRigElementKey& Key) -> bool
+			{
+				return !Key.IsValid();
+			});
+			
+			if (!Targets.IsEmpty())
 			{
 				const FModularRigSettings& Settings = Info.GetModularRig()->GetModularRigSettings();
-				Controller->ConnectConnectorToElement(ConnectorKey, Selection->Key, true, Settings.bAutoResolve);
+				Controller->ConnectConnectorToElements(ConnectorKey, Targets, true, Settings.bAutoResolve);
 			}
 			else
 			{
@@ -1460,5 +1645,45 @@ void FRigModuleInstanceDetails::HandleChangeBinding(const FProperty* InProperty,
 	}
 }
 
+FReply FRigModuleInstanceDetails::OnAddTargetToArrayConnector(const FString InConnectorName, const TSharedRef<IPropertyUtilities> PropertyUtilities)
+{
+	FScopedTransaction Transaction(LOCTEXT("AddTargetToArrayConnector", "Add Target To Array Connector"));
+	for(const FPerModuleInfo& Info : PerModuleInfos)
+	{
+		if (UControlRigBlueprint* Blueprint = Info.GetBlueprint())
+		{
+			if (const FRigModuleInstance* ModuleInstance = Info.GetModule())
+			{
+				UModularRigController* Controller = Blueprint->GetModularRigController();
+				FString ConnectorPath = FString::Printf(TEXT("%s:%s"), *Info.Path, *InConnectorName);
+				FRigElementKey ConnectorKey(*ConnectorPath, ERigElementType::Connector);
+				Controller->AddTargetToArrayConnector(ConnectorKey, FRigElementKey(), true, false, false);
+				Blueprint->RecompileModularRig();
+			}
+		}
+	}
+	PropertyUtilities->RequestForceRefresh();
+	return FReply::Handled();
+}
+
+FReply FRigModuleInstanceDetails::OnClearTargetsForArrayConnector(const FString InConnectorName, const TSharedRef<IPropertyUtilities> PropertyUtilities)
+{
+	FScopedTransaction Transaction(LOCTEXT("ClearTargetsForArrayConnector", "Clear Targets For Array Connector"));
+	for(const FPerModuleInfo& Info : PerModuleInfos)
+	{
+		if (UControlRigBlueprint* Blueprint = Info.GetBlueprint())
+		{
+			if (const FRigModuleInstance* ModuleInstance = Info.GetModule())
+			{
+				UModularRigController* Controller = Blueprint->GetModularRigController();
+				FString ConnectorPath = FString::Printf(TEXT("%s:%s"), *Info.Path, *InConnectorName);
+				FRigElementKey ConnectorKey(*ConnectorPath, ERigElementType::Connector);
+				Controller->DisconnectConnector(ConnectorKey);
+			}
+		}
+	}
+	PropertyUtilities->RequestForceRefresh();
+	return FReply::Handled();
+}
 
 #undef LOCTEXT_NAMESPACE

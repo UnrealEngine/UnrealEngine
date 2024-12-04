@@ -228,9 +228,13 @@ void FRigElementKeyRedirector::Add(const FRigElementKey& InSource, const FKeyArr
 		return;
 	}
 
-	if (IsValid(InTargets))
+	if(!InTargets.IsEmpty())
 	{
-		InternalKeyToExternalKey.Add(InSource, Convert(InTargets, InHierarchy, true));
+		const FCachedKeyArray Cache = Convert(InTargets, InHierarchy, true, true);
+		if(!Cache.IsEmpty())
+		{
+			InternalKeyToExternalKey.Add(InSource, Cache);
+		}
 	}
 	
 	ExternalKeys.Add(InSource, InTargets);
@@ -256,13 +260,16 @@ FRigElementKeyRedirector::FKeyArray FRigElementKeyRedirector::Convert(const TArr
 }
 
 FRigElementKeyRedirector::FCachedKeyArray FRigElementKeyRedirector::Convert(const FKeyArray& InKeys, const URigHierarchy* InHierarchy,
-	bool bForceStoreKey)
+	bool bForceStoreKey, bool bOnlyValidItems)
 {
 	FCachedKeyArray Result;
 	Result.Reserve(InKeys.Num());
 	for(const FRigElementKey& Key : InKeys)
 	{
-		Result.Emplace(Key, InHierarchy, bForceStoreKey);
+		if(!bOnlyValidItems || Key.IsValid())
+		{
+			Result.Emplace(Key, InHierarchy, bForceStoreKey);
+		}
 	}
 	return Result;
 }

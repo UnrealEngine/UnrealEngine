@@ -63,6 +63,50 @@ struct CONTROLRIG_API FRigUnit_ResolveConnector : public FRigUnit_RigModulesBase
 };
 
 /**
+* Returns the resolved item of the connector.
+*/
+USTRUCT(meta=(DisplayName="Get Array Connection", Keywords="Connector,GetResolved,Target,Resolve", Varying))
+struct CONTROLRIG_API FRigUnit_ResolveArrayConnector : public FRigUnit_RigModulesBase
+{
+	GENERATED_BODY()
+
+	FRigUnit_ResolveArrayConnector()
+	{
+		Connector = FRigElementKey(NAME_None, ERigElementType::Connector);
+		SkipSocket = false;
+		bIsConnected = false;
+	}
+
+	RIGVM_METHOD()
+	virtual void Execute() override;
+
+	/*
+	 * The key of the connector to resolve
+	 */
+	UPROPERTY(meta = (Input, ExpandByDefault))
+	FRigElementKey Connector;
+
+	/*
+	 * If the connector is resolved to a socket the node
+	 * will return the socket's direct parent (skipping it).
+	 */
+	UPROPERTY(meta = (Input, ExpandByDefault))
+	bool SkipSocket;
+
+	/*
+	 * The resulting item the connector is resolved to
+	 */
+	UPROPERTY(meta = (Output))
+	TArray<FRigElementKey> Result;
+
+	/*
+	 * Returns true if the connector is resolved to a target.
+	 */
+	UPROPERTY(meta = (Output))
+	bool bIsConnected;
+};
+
+/**
  * Returns the currently used namespace of the module.
  */
 USTRUCT(meta=(DisplayName="Get NameSpace", Keywords="NameSpace", Varying))

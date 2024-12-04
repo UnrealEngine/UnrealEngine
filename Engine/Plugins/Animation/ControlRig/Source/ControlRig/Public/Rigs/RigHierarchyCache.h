@@ -394,14 +394,14 @@ public:
 	FCachedKeyArray* Find(const FRigElementKey& InKey) { return InternalKeyToExternalKey.Find(InKey); }
 	const FRigElementKey* FindReverse(const FRigElementKey& InKey) const;
 	uint32 GetHash() const { return Hash; }
-	
-private:
-
-	void Add(const FRigElementKey& InSource, const FKeyArray& InTargets, const URigHierarchy* InHierarchy);
 
 	static FKeyArray Convert(const FCachedKeyArray& InCachedKeys);
 	static FKeyArray Convert(const TArray<FRigElementKey>& InKeys);
-	static FCachedKeyArray Convert(const FKeyArray& InKeys, const URigHierarchy* InHierarchy, bool bForceStoreKey = false);
+	static FCachedKeyArray Convert(const FKeyArray& InKeys, const URigHierarchy* InHierarchy, bool bForceStoreKey = false, bool bOnlyValidItems = false);
+
+private:
+
+	void Add(const FRigElementKey& InSource, const FKeyArray& InTargets, const URigHierarchy* InHierarchy);
 
 	template<typename T = FKeyArray>
 	static bool IsValid(const T& InKeys)

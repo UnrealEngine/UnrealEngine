@@ -8,25 +8,50 @@
 
 FRigUnit_ResolveConnector_Execute()
 {
-	Result = Connector;
+	TArray<FRigElementKey> ResultArray;
+	FRigUnit_ResolveArrayConnector::StaticExecute(ExecuteContext, Connector, SkipSocket, ResultArray, bIsConnected);
+	if(ResultArray.IsEmpty())
+	{
+		Result = Connector;
+	}
+	else
+	{
+		Result = ResultArray[0];
+	}
+}
+
+FRigUnit_ResolveArrayConnector_Execute()
+{
+	Result = {Connector};
 
 	if (const URigHierarchy* Hierarchy = ExecuteContext.Hierarchy)
 	{
-		if(const FRigBaseElement* ResolvedElement = Hierarchy->Find(Connector))
+		Result = Hierarchy->GetResolvedTargets(Connector);
+		if(SkipSocket && !Result.IsEmpty())
 		{
-			Result = ResolvedElement->GetKey();
-			if(SkipSocket && Result.IsValid() && Result.Type == ERigElementType::Socket)
+			for(FRigElementKey& ResultKey : Result)
 			{
-				const FRigElementKey ParentOfSocket = Hierarchy->GetFirstParent(Result);
-				if(ParentOfSocket.IsValid())
+				if(ResultKey.Type == ERigElementType::Socket)
 				{
-					Result = ParentOfSocket;
+					const FRigElementKey ParentOfSocket = Hierarchy->GetFirstParent(ResultKey);
+					if(ParentOfSocket.IsValid())
+					{
+						ResultKey = ParentOfSocket;
+					}
 				}
 			}
 		}
 	}
 
-	bIsConnected = Result != Connector;
+	bIsConnected = false;
+	if(Result.Num() == 1)
+	{
+		bIsConnected = Result[0] != Connector;
+	}
+	else if(Result.Num() > 1)
+	{
+		bIsConnected = true;
+	}
 }
 
 FRigUnit_GetCurrentNameSpace_Execute()

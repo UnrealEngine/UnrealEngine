@@ -6176,10 +6176,14 @@ void FRigConnectorElementDetails::CustomizeSettings(IDetailLayoutBuilder& Detail
 	}
 
 	IsArrayHandle = SettingsHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FRigConnectorSettings, bIsArray));
-	SettingsCategory
+	IDetailPropertyRow& IsArrayPropertyRow = SettingsCategory
 		.AddProperty(IsArrayHandle)
-		.IsEnabled(!IsAnyConnectorImported())
-		.Visibility(TAttribute<EVisibility>::CreateSP(this, &FRigConnectorElementDetails::GetArrayVisibility));
+		.IsEnabled(IsArrayEnabled());
+
+	if(!IsArrayEnabled())
+	{
+		IsArrayPropertyRow.ToolTip(LOCTEXT("PrimaryConnectorsDontAllowArrayToolTip", "Primary Connectors don't support arrays. Add a secondary connector for that."));
+	}
 
 	if(!bHideRules)
 	{
@@ -6229,10 +6233,14 @@ TOptional<bool> FRigConnectorElementDetails::GetIsConnectorArray() const
 	return Result;
 }
 
-EVisibility FRigConnectorElementDetails::GetArrayVisibility() const
+bool FRigConnectorElementDetails::IsArrayEnabled() const
 {
 	const TOptional<EConnectorType> ConnectorType = GetConnectorType();
-	return ConnectorType.Get(EConnectorType::Primary) == EConnectorType::Primary ? EVisibility::Collapsed : EVisibility::Visible;
+	if(ConnectorType.Get(EConnectorType::Primary) != EConnectorType::Primary)
+	{
+		return !IsAnyConnectorImported();
+	}
+	return false;
 }
 
 void FRigSocketElementDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)

@@ -3014,7 +3014,31 @@ FReply SRigHierarchy::OnAcceptDrop(const FDragDropEvent& DragDropEvent, EItemDro
 		FRigElementKey::StaticStruct()->ImportText(*TagDragDropOp->GetIdentifier(), &DraggedKey, nullptr, EPropertyPortFlags::PPF_None, nullptr, FRigElementKey::StaticStruct()->GetName(), true);
 		if(TargetItem.IsValid())
 		{
-			return ResolveConnector(DraggedKey, TargetItem->Key);
+			TArray<FRigElementKey> TargetsForConnector = {TargetItem->Key};
+			
+			// do we want to add this target to an array connector?
+			if(DragDropEvent.GetModifierKeys().IsShiftDown())
+			{
+				if(const UControlRig* ControlRig = Cast<UControlRig>(ControlRigBeingDebuggedPtr.Get()))
+				{
+					if(URigHierarchy* Hierarchy = ControlRig->GetHierarchy())
+					{
+						if(const FRigConnectorElement* Connector = Hierarchy->Find<FRigConnectorElement>(DraggedKey))
+						{
+							if(Connector->IsArrayConnector())
+							{
+								if(const FRigElementKeyRedirector::FCachedKeyArray* Cache = ControlRigBeingDebuggedPtr->GetElementKeyRedirector().Find(Connector->GetKey()))
+								{
+									TargetsForConnector.Reset();
+									TargetsForConnector.Append(FRigElementKeyRedirector::Convert(*Cache));
+									TargetsForConnector.AddUnique(TargetItem->Key);
+								}
+							}
+						}
+					}
+				}
+			}
+			return ResolveConnectorToArray(DraggedKey, TargetsForConnector);
 		}
 		return ResolveConnector(DraggedKey, FRigElementKey());
 	}
@@ -3759,13 +3783,18 @@ FReply SRigHierarchy::ReparentOrMatchTransform(const TArray<FRigElementKey>& Dra
 
 FReply SRigHierarchy::ResolveConnector(const FRigElementKey& DraggedKey, const FRigElementKey& TargetKey)
 {
+	return ResolveConnectorToArray(DraggedKey, {TargetKey});
+}
+
+FReply SRigHierarchy::ResolveConnectorToArray(const FRigElementKey& DraggedKey, const TArray<FRigElementKey>& TargetKeys)
+{
 	if (UControlRigBlueprint* Blueprint = ControlRigEditor.Pin()->GetControlRigBlueprint())
 	{
 		if (const URigHierarchy* DebuggedHierarchy = GetHierarchy())
 		{
 			if(DebuggedHierarchy->Contains(DraggedKey))
 			{
-				if(Blueprint->ResolveConnector(DraggedKey, TargetKey))
+				if(Blueprint->ResolveConnectorToArray(DraggedKey, TargetKeys))
 				{
 					RefreshTreeView();
 					return FReply::Handled();

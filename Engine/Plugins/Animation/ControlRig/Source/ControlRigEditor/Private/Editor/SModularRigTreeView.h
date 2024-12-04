@@ -161,7 +161,7 @@ public:
 	void PopulateConnectorCurrentTarget(
 		TSharedPtr<SVerticalBox> InListBox, 
 		const FRigElementKey& InConnectorKey,
-		const FRigElementKey& InTargetKey,
+		const TArray<FRigElementKey>& InTargetKeys,
 		const FSlateBrush* InBrush,
 		const FSlateColor& InColor,
 		const FText& InTitle);
