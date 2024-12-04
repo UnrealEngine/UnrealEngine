@@ -39,50 +39,54 @@
 #define LOCTEXT_NAMESPACE "MetaSoundEditor"
 
 
-static bool GetIsPreset(const FSoftObjectPath& InSourcePath)
+namespace Metasound::Editor
 {
-	using namespace Metasound;
-	using namespace Metasound::Editor;
-	using namespace Metasound::Frontend;
-
-	bool bIsPreset = false;
-	// If object in memory, try to resolve but not load
-	if (UObject* Object = InSourcePath.ResolveObject())
+	namespace AssetDefinitionsPrivate
 	{
-		const FMetasoundAssetBase* MetaSoundAsset = IMetasoundUObjectRegistry::Get().GetObjectAsAssetBase(Object);
-		if (MetaSoundAsset)
+		bool GetIsPreset(const FSoftObjectPath& InSourcePath)
 		{
-			bIsPreset = MetaSoundAsset->GetConstDocumentChecked().RootGraph.PresetOptions.bIsPreset;
+			using namespace Frontend;
+
+			bool bIsPreset = false;
+			// If object in memory, try to resolve but not load
+			if (UObject* Object = InSourcePath.ResolveObject())
+			{
+				const FMetasoundAssetBase* MetaSoundAsset = IMetasoundUObjectRegistry::Get().GetObjectAsAssetBase(Object);
+				if (MetaSoundAsset)
+				{
+					bIsPreset = MetaSoundAsset->GetConstDocumentChecked().RootGraph.PresetOptions.bIsPreset;
+				}
+			}
+			// Otherwise, try to pull from asset registry, but avoid load as this call
+			// would then be slow and is called from the ContentBrowser many times
+			else
+			{
+				FAssetData IconAssetData;
+				const FAssetRegistryModule& AssetRegistryModule = FModuleManager::GetModuleChecked<FAssetRegistryModule>("AssetRegistry");
+				UE::AssetRegistry::EExists Exists = AssetRegistryModule.TryGetAssetByObjectPath(InSourcePath, IconAssetData);
+				if (Exists == UE::AssetRegistry::EExists::Exists)
+				{
+					IconAssetData.GetTagValue(AssetTags::IsPreset, bIsPreset);
+				}
+			}
+
+			return bIsPreset;
 		}
-	}
-	// Otherwise, try to pull from asset registry, but avoid load as this call
-	// would then be slow and is called from the ContentBrowser many times
-	else
-	{
-		FAssetData IconAssetData;
-		const FAssetRegistryModule& AssetRegistryModule = FModuleManager::GetModuleChecked<FAssetRegistryModule>("AssetRegistry");
-		UE::AssetRegistry::EExists Exists = AssetRegistryModule.TryGetAssetByObjectPath(InSourcePath, IconAssetData);
-		if (Exists == UE::AssetRegistry::EExists::Exists)
+
+		const FSlateBrush* GetClassBrush(const FAssetData& InAssetData, FName InClassName, bool bIsThumbnail = false)
 		{
-			IconAssetData.GetTagValue(AssetTags::IsPreset, bIsPreset);
+			const bool bIsPreset = GetIsPreset(InAssetData.ToSoftObjectPath());
+			FString BrushName = FString::Printf(TEXT("MetasoundEditor.%s"), *InClassName.ToString());
+			if (bIsPreset)
+			{
+				BrushName += TEXT(".Preset");
+			}
+			BrushName += bIsThumbnail ? TEXT(".Thumbnail") : TEXT(".Icon");
+
+			return &Metasound::Editor::Style::GetSlateBrushSafe(FName(*BrushName));
 		}
-	}
-
-	return bIsPreset;
-}
-
-static const FSlateBrush* GetClassBrush(const FAssetData& InAssetData, FName InClassName, bool bIsThumbnail = false)
-{
-	const bool bIsPreset = GetIsPreset(InAssetData.ToSoftObjectPath());
-	FString BrushName = FString::Printf(TEXT("MetasoundEditor.%s"), *InClassName.ToString());
-	if (bIsPreset)
-	{
-		BrushName += TEXT(".Preset");
-	}
-	BrushName += bIsThumbnail ? TEXT(".Thumbnail") : TEXT(".Icon");
-
-	return &Metasound::Editor::Style::GetSlateBrushSafe(FName(*BrushName));
-}
+	} // namespace AssetDefinitionsPrivate
+} // namespace Metasound::Editor
 
 
 FLinearColor UAssetDefinition_MetaSoundPatch::GetAssetColor() const
@@ -129,13 +133,15 @@ EAssetCommandResult UAssetDefinition_MetaSoundPatch::OpenAssets(const FAssetOpen
 
 const FSlateBrush* UAssetDefinition_MetaSoundPatch::GetThumbnailBrush(const FAssetData& InAssetData, const FName InClassName) const
 {
+	using namespace Metasound::Editor;
 	constexpr bool bIsThumbnail = true;
-	return GetClassBrush(InAssetData, InClassName, bIsThumbnail);
+	return AssetDefinitionsPrivate::GetClassBrush(InAssetData, InClassName, bIsThumbnail);
 }
 
 const FSlateBrush* UAssetDefinition_MetaSoundPatch::GetIconBrush(const FAssetData& InAssetData, const FName InClassName) const
 {
-	return GetClassBrush(InAssetData, InClassName);
+	using namespace Metasound::Editor;
+	return AssetDefinitionsPrivate::GetClassBrush(InAssetData, InClassName);
 }
 
 FLinearColor UAssetDefinition_MetaSoundSource::GetAssetColor() const
@@ -184,13 +190,15 @@ EAssetCommandResult UAssetDefinition_MetaSoundSource::OpenAssets(const FAssetOpe
 
 const FSlateBrush* UAssetDefinition_MetaSoundSource::GetThumbnailBrush(const FAssetData& InAssetData, const FName InClassName) const
 {
+	using namespace Metasound::Editor;
 	constexpr bool bIsThumbnail = true;
-	return GetClassBrush(InAssetData, InClassName, bIsThumbnail);
+	return AssetDefinitionsPrivate::GetClassBrush(InAssetData, InClassName, bIsThumbnail);
 }
 
 const FSlateBrush* UAssetDefinition_MetaSoundSource::GetIconBrush(const FAssetData& InAssetData, const FName InClassName) const
 {
-	return GetClassBrush(InAssetData, InClassName);
+	using namespace Metasound::Editor;
+	return AssetDefinitionsPrivate::GetClassBrush(InAssetData, InClassName);
 }
 
 void UAssetDefinition_MetaSoundSource::ExecutePlaySound(const FToolMenuContext& InContext)
