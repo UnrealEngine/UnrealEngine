@@ -43,6 +43,7 @@ class SNotificationItem;
 class UActorFolder;
 class IWorldPartitionCell;
 class UWorldPartitionRuntimeCell;
+struct FWorldRenameFromRootContext;
 struct FFolder;
 
 #if WITH_EDITOR
@@ -925,7 +926,7 @@ public:
 	virtual void FinishDestroy() override;
 	ENGINE_API virtual UWorld* GetWorld() const override final;
 
-#if	WITH_EDITOR
+#if WITH_EDITOR
 	virtual void PreEditUndo() override;
 	virtual void PostEditUndo() override;	
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
@@ -942,8 +943,11 @@ public:
 
 	void PreSaveFromRoot(FObjectPreSaveRootContext ObjectSaveContext);
 	void PostSaveFromRoot(FObjectPostSaveRootContext ObjectSaveContext);
-	
-#if	WITH_EDITOR
+
+#if WITH_EDITOR
+	void PreRenameFromRoot(const FWorldRenameFromRootContext& RenameContext);
+	void PostRenameFromRoot(const FWorldRenameFromRootContext& RenameContext);
+
 	//~Begin ITextureStreamingContainer Interface.
 	virtual void InitializeTextureStreamingContainer(uint32 InPackedTextureStreamingQualityLevelFeatureLevel) override;
 	virtual uint16 RegisterStreamableTexture(UTexture* InTexture) override;

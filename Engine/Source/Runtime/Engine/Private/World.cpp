@@ -916,10 +916,23 @@ bool UWorld::Rename(const TCHAR* InName, UObject* NewOuter, ERenameFlags Flags)
 		return false;
 	}
 
+	const FWorldRenameFromRootContext PreRenameFromRootContext({ InName, NewOuter, Flags });
+	const FWorldRenameFromRootContext PostRenameFromRootContext({ GetFName(), GetOuter(), Flags });
+
+	if (!bTestRename)
+	{
+		PersistentLevel->PreRenameFromRoot(PreRenameFromRootContext);
+	}
+
 	// Rename the world itself
 	if ( !Super::Rename(InName, NewOuter, Flags) )
 	{
 		return false;
+	}
+
+	if (!bTestRename)
+	{
+		PersistentLevel->PostRenameFromRoot(PostRenameFromRootContext);
 	}
 
 	// We're moving the world to a new package, rename UObjects which are map data but don't have the UWorld in their Outer chain.  There are two cases:

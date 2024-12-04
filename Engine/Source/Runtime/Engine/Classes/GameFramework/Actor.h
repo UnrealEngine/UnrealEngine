@@ -40,6 +40,7 @@ struct FNetViewer;
 struct FNetworkObjectInfo;
 class FActorTransactionAnnotation;
 class FComponentInstanceDataCache;
+struct FWorldRenameFromRootContext;
 class UDEPRECATED_DataLayer;
 class UDataLayerAsset;
 class UExternalDataLayerAsset;
@@ -2411,6 +2412,10 @@ public:
 #endif // WITH_EDITOR
 	//~ End UObject Interface
 
+#if WITH_EDITOR
+	ENGINE_API virtual void PreRenameFromRoot(const FWorldRenameFromRootContext& RenameContext) {}
+	ENGINE_API virtual void PostRenameFromRoot(const FWorldRenameFromRootContext& RenameContext) {}
+#endif
 	ENGINE_API virtual void PreDuplicateFromRoot(FObjectDuplicationParameters& DupParams) {}
 	ENGINE_API virtual void PreSaveFromRoot(FObjectPreSaveRootContext ObjectSaveContext);
 	ENGINE_API virtual void PostSaveFromRoot(FObjectPostSaveRootContext ObjectSaveContext);

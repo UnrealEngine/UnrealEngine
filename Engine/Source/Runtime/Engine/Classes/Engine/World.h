@@ -578,6 +578,18 @@ struct ENGINE_API FWorldAsyncTraceState
 };
 
 #if WITH_EDITOR
+struct ENGINE_API FWorldRenameFromRootContext
+{
+	/** New name for PreRenameFromRoot, old name for PostRenameFromRoot. */
+	FName Name;
+
+	/** New outer for PreRenameFromRoot, old outer for PostRenameFromRoot. */
+	UObject* Outer = nullptr;
+
+	/** Rename flags. */
+	ERenameFlags Flags = REN_None;
+};
+
 /* FAsyncPreRegisterDDCRequest - info about an async DDC request that we're going to wait on before registering components */
 class ENGINE_API FAsyncPreRegisterDDCRequest
 {

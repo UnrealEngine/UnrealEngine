@@ -496,6 +496,30 @@ void ULevel::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collecto
 	Super::AddReferencedObjects( This, Collector );
 }
 
+#if	WITH_EDITOR
+void ULevel::PreRenameFromRoot(const FWorldRenameFromRootContext& RenameContext)
+{
+	for (AActor* Actor : Actors)
+	{
+		if (Actor)
+		{
+			Actor->PreRenameFromRoot(RenameContext);
+		}
+	}
+}
+
+void ULevel::PostRenameFromRoot(const FWorldRenameFromRootContext& RenameContext)
+{
+	for (AActor* Actor : Actors)
+	{
+		if (Actor)
+		{
+			Actor->PostRenameFromRoot(RenameContext);
+		}
+	}
+}
+#endif
+
 void ULevel::PreSaveFromRoot(FObjectPreSaveRootContext ObjectSaveContext)
 {
 	for (AActor* Actor : Actors)
