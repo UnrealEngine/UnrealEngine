@@ -38,6 +38,9 @@ class FHZBBuildPS : public FGlobalShader
 	DECLARE_GLOBAL_SHADER(FHZBBuildPS);
 	SHADER_USE_PARAMETER_STRUCT(FHZBBuildPS, FGlobalShader)
 
+	class FDimUseMipIndex : SHADER_PERMUTATION_BOOL("DIM_USE_MIPINDEX");
+	using FPermutationDomain = TShaderPermutationDomain<FDimUseMipIndex>;
+
 	BEGIN_SHADER_PARAMETER_STRUCT( FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FSharedHZBParameters, Shared)
 		SHADER_PARAMETER(int32, SourceMipIndex)
@@ -257,11 +260,15 @@ void BuildHZB(
 
 			FHZBBuildPS::FParameters* PassParameters = GraphBuilder.AllocParameters<FHZBBuildPS::FParameters>();
 			PassParameters->Shared = ShaderParameters;
-			PassParameters->SourceMipIndex = GRHISupportsTextureViews ? 0 : StartDestMip - 1;
+			PassParameters->SourceMipIndex = GRHISupportsTextureViews ? 0 : FMath::Max(0, StartDestMip - 1);
 			PassParameters->RenderTargets[0] = FRenderTargetBinding(FurthestHZBTexture, ERenderTargetLoadAction::ENoAction, StartDestMip);
 
+			FHZBBuildPS::FPermutationDomain PermutationVector;
+			// Use fallback with sampling specific HZB mip index if RHI does not support texture views (OpenGL)
+			PermutationVector.Set<FHZBBuildPS::FDimUseMipIndex>(GRHISupportsTextureViews ? false : true);
+
 			FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(FeatureLevel);
-			TShaderMapRef<FHZBBuildPS> PixelShader(GlobalShaderMap);
+			TShaderMapRef<FHZBBuildPS> PixelShader(GlobalShaderMap, PermutationVector);
 
 			FPixelShaderUtils::AddFullscreenPass(
 				GraphBuilder,
