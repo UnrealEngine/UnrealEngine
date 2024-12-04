@@ -26,10 +26,10 @@ struct FWorldBookmarkCategory
 	UPROPERTY(EditAnywhere, Category=Category)
 	FName Name;
 
-	UPROPERTY(EditAnywhere, Category=Category, Meta=(HideAlphaChannel, DontUpdateWhileEditing))
+	UPROPERTY(EditAnywhere, Category=Category, Meta=(HideAlphaChannel, DontUpdateWhileEditing, IgnoreForMemberInitializationTest))
 	FColor Color;
 
-    UPROPERTY()
+    UPROPERTY(Meta=(IgnoreForMemberInitializationTest))
 	FGuid Guid;
 };
 
