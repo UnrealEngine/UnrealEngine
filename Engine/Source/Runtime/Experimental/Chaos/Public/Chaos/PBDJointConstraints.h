@@ -397,6 +397,10 @@ namespace Chaos
 		CHAOS_API int32 GetConstraintLevel(int32 ConstraintIndex) const;
 		CHAOS_API int32 GetConstraintColor(int32 ConstraintIndex) const;
 
+		// This will force a re-evaluation of the sorting of constraints - needed if objects switch
+		// between kinematic/dynamic, for example.
+		void MarkJointsDirty() { bJointsDirty = true; }
+
 		// @todo(chaos): functionality no longer supported here (see TPBDJointContainerSolver)
 		UE_DEPRECATED(5.2, "Joint Solver API moved to TPBDJointContainerSolver")
 		void AddBodies(FSolverBodyContainer& SolverBodyContainer) {}

@@ -522,6 +522,9 @@ namespace ImmediatePhysics_Chaos
 		{
 			ActorHandle->SetIsKinematic(bKinematic);
 			Implementation->bActorsDirty = true;
+			// Force constraint sorting to be updated
+			Implementation->Joints.LinearConstraints.MarkJointsDirty();
+			Implementation->Joints.NonLinearConstraints.MarkJointsDirty();
 		}
 	}
 
@@ -532,6 +535,9 @@ namespace ImmediatePhysics_Chaos
 		{
 			ActorHandle->SetEnabled(bEnable);
 			Implementation->bActorsDirty = true;
+			// Force constraint sorting to be updated
+			Implementation->Joints.LinearConstraints.MarkJointsDirty();
+			Implementation->Joints.NonLinearConstraints.MarkJointsDirty();
 		}
 	}
 
