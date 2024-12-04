@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "ChaosFlesh/TetrahedralCollection.h"
-
+#include "GeometryCollection/Facades/CollectionPositionTargetFacade.h"
 
 DEFINE_LOG_CATEGORY_STATIC(FTetrahedralCollectionLogging, Log, All);
 
@@ -300,4 +300,90 @@ void FTetrahedralCollection::ReorderTetrahedralElements(const TArray<int32>& New
 	}
 
 	Super::ReorderElements(TetrahedralGroup, NewTetOrder);
+}
+
+void FTetrahedralCollection::RemoveVertices(const TArray<int32>& SortedVertexIndices)
+{
+	FProcessingParameters Param;
+	Param.bReindexDependentAttibutes = true;
+	Param.bDoValidation = false;
+	Super::RemoveElements(FGeometryCollection::VerticesGroup, SortedVertexIndices, Param);
+	const int32 NumVertices = NumElements(FGeometryCollection::VerticesGroup);
+	const int32 NumFaces = NumElements(FGeometryCollection::FacesGroup);
+	const int32 NumGeometry = NumElements(FGeometryCollection::GeometryGroup);
+	const int32 NumTets = NumElements(FTetrahedralCollection::TetrahedralGroup);
+	const int32 NumTransforms = NumElements(FTetrahedralCollection::TransformGroup);
+
+	// --- Tetrahedral Group --
+	TArray<int32> DeletedTetrahedralElements;
+	TArray<int32> TetrahedralElementsRemap;
+	TetrahedralElementsRemap.Init(INDEX_NONE, NumTets);
+	for (int32 Idx = 0; Idx < NumTets; ++Idx)
+	{
+		bool bKeepTet = true;
+		for (int32 LocalIdx = 0; LocalIdx < 4; ++LocalIdx)
+		{
+			if (Tetrahedron[Idx][LocalIdx] < 0)
+			{
+				bKeepTet = false;
+				DeletedTetrahedralElements.Add(Idx);
+				break;
+			}
+		}
+		if (bKeepTet)
+		{
+			TetrahedralElementsRemap[Idx] = Idx - DeletedTetrahedralElements.Num();
+		}
+	}
+	Super::RemoveElements(TetrahedralGroup, DeletedTetrahedralElements, Param);
+
+	// --- Faces Group --
+	TArray<int32> DeletedFaceElements;
+	for (int32 Idx = 0; Idx < NumFaces; ++Idx)
+	{
+		for (int32 LocalIdx = 0; LocalIdx < 3; ++LocalIdx)
+		{
+			if (Indices[Idx][LocalIdx] < 0)
+			{
+				DeletedFaceElements.Add(Idx);
+				break;
+			}
+		}
+	}
+	Super::RemoveElements(FGeometryCollection::FacesGroup, DeletedFaceElements, Param);
+
+	// --- Transform Group --
+	TArray<int32> DeletedTransformElements;
+	for (int32 Idx = 0; Idx < NumGeometry; ++Idx)
+	{
+		if (VertexCount[Idx] <= 0)
+		{
+			DeletedTransformElements.Add(TransformIndex[Idx]);
+		}
+	}
+	Param.bDoValidation = true; //Validate after the last RemoveElement
+	Super::RemoveElements(FGeometryCollection::TransformGroup, DeletedTransformElements, Param);
+
+	// --- Incident Elements (Tetrahedral Dependency) --
+	InitIncidentElements();
+	/*for (int32 Idx = 0; Idx < NumVertices; Idx++)
+	{
+		TArray<int32> NewIncidentElements;
+		TArray<int32> NewIncidentElementsLocal;
+		for (int32 i = 0; i < IncidentElements[Idx].Num(); ++i)
+		{
+			const int32 NewTetIndex = TetrahedralElementsRemap[IncidentElements[Idx][i]];
+			if (NewTetIndex >= 0)
+			{
+				NewIncidentElements.Add(NewTetIndex);
+				NewIncidentElementsLocal.Add(IncidentElementsLocalIndex[Idx][i]);
+			}
+		}
+		IncidentElements[Idx] = NewIncidentElements;
+		IncidentElementsLocalIndex[Idx] = NewIncidentElementsLocal;
+	}*/
+
+	// --- Position Targets (Vertex dependency)--
+	GeometryCollection::Facades::FPositionTargetFacade PositionTargetFacade(*this);
+	PositionTargetFacade.RemoveInvalidPositionTarget();
 }

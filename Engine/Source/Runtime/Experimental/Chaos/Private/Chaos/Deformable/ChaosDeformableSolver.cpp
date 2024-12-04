@@ -589,7 +589,7 @@ namespace Chaos::Softs
 
 					for (int32 vdx : BoundVerts)
 					{
-						if (!VertexBoneWeightsFacade.IsKinematicVertex(vdx))
+						if (vdx >= 0 && !VertexBoneWeightsFacade.IsKinematicVertex(vdx))
 						{
 							if (!bHavePrintedLog)
 							{

@@ -464,7 +464,7 @@ namespace UE::Private
 			TriangleMesh.Init(SourceElements);
 			Chaos::FTriangleMesh::TSpatialHashType<Chaos::FReal> SpatialHash;
 			TriangleMesh.BuildSpatialHash(ConstComponentSpaceVertices, SpatialHash, SphereRadius);
-			for (int32 TargetIndex = 0; TargetIndex < ConstComponentSpaceVertices.Num(); ++TargetIndex)
+			for (int32 TargetIndex = 0; TargetIndex < ComponentSpaceTargetVertices.Num(); ++TargetIndex)
 			{
 				TArray<Chaos::TTriangleCollisionPoint<Chaos::FReal>> Result;
 				if (TriangleMesh.PointClosestTriangleQuery(SpatialHash, ConstComponentSpaceVertices,

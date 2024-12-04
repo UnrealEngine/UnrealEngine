@@ -124,6 +124,38 @@ namespace GeometryCollection::Facades
 	
 	}
 
-
-
+	int32 FPositionTargetFacade::RemoveInvalidPositionTarget()
+	{
+		check(!IsConst());
+		TArray<int32> InvalidConstraintIndices;
+		if (IsValid())
+		{
+			for (int32 Index = 0; Index < Collection->NumElements(GroupName); ++Index)
+			{
+				bool bDelete = false;
+				for (int32 TargetIdx : TargetIndexAttribute.Get()[Index])
+				{
+					if (TargetIdx < 0)
+					{
+						bDelete = true;
+						InvalidConstraintIndices.Add(Index);
+						break;
+					}
+				}
+				if (!bDelete)
+				{
+					for (int32 SourceIdx : SourceIndexAttribute.Get()[Index])
+					{
+						if (SourceIdx < 0)
+						{
+							InvalidConstraintIndices.Add(Index);
+							break;
+						}
+					}
+				}
+			}
+			Collection->RemoveElements(GroupName, InvalidConstraintIndices);
+		}
+		return InvalidConstraintIndices.Num();
+	}
 }

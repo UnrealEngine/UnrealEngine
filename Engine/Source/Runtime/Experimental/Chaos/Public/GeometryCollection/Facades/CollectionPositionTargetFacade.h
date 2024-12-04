@@ -76,6 +76,9 @@ namespace GeometryCollection::Facades
 		CHAOS_API int32 AddPositionTarget(const FPositionTargetsData& InputData);
 		CHAOS_API FPositionTargetsData GetPositionTarget(const int32 DataIndex) const;
 		int32 NumPositionTargets() const { return TargetIndexAttribute.Num(); }
+		
+		/** Remove position targets with invalid indices*/
+		CHAOS_API int32 RemoveInvalidPositionTarget();
 
 	protected:
 		const FManagedArrayCollection& ConstCollection;

@@ -1469,9 +1469,8 @@ void FGeometrySelectionToVertexSelectionDataflowNode::Evaluate(UE::Dataflow::FCo
 		}
 		else
 		{
-			const FString InGeometryIndices = GetValue<FString>(Context, &GeometryIndices);
 			TArray<FString> Indices;
-			InGeometryIndices.ParseIntoArray(Indices, TEXT(" "), true);
+			GeometryIndices.ParseIntoArray(Indices, TEXT(" "), true);
 			for (FString IndexStr : Indices)
 			{
 				if (IndexStr.IsNumeric())

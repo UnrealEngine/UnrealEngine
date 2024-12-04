@@ -285,7 +285,7 @@ void FTransformCollection::MergeElements(const FName& Group, const TArray<int32>
 				const int32 Index = SortedMergeList[Sdx];
 				if (ensure(0 <= Index && Index < ParentArray.Num()))
 				{
-					const int32 RemapId = MergeRemapIndex[Index];
+					const int32 RemapId = MergeRemapIndex[Sdx];
 					const int32 ParentID = ParentArray[Index];
 					if (ensure(0 <= RemapId && RemapId < ParentArray.Num()))
 					{

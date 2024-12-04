@@ -181,7 +181,7 @@ public:
 	/**
 	* Remove Geometry and update dependent elements
 	*/
-	CHAOS_API virtual void RemoveElements(const FName & Group, const TArray<int32>& DeletionList, FProcessingParameters Params = FProcessingParameters()) override;
+	CHAOS_API virtual void RemoveElements(const FName & Group, const TArray<int32>& SortedDeletionList, FProcessingParameters Params = FProcessingParameters()) override;
 
 	/**
 	* Empty each managed array in each group in order to reset the collection to an initial (empty) state. 

@@ -28,7 +28,7 @@ public:
 	UPROPERTY(meta = (DataflowInput, DisplayName = "InsertionVertexIndices"))
 		TArray<int32> InsertionVertexIndicesIn;
 
-	UPROPERTY(meta = (DataflowInput, DisplayName = "SkeletalMesh"))
+	UPROPERTY(EditAnywhere, Category = "Dataflow", meta = (DataflowInput, DisplayName = "SkeletalMesh"))
 		TObjectPtr<USkeletalMesh> SkeletalMeshIn;
 
 

@@ -81,11 +81,11 @@ public:
 	FManagedArrayCollection Collection;
 
 	/** Transform selection for setting visibility */
-	UPROPERTY(meta = (DataflowInput, DisplayName = "TransformSelection", DataflowIntrinsic))
+	UPROPERTY(meta = (DataflowInput, DataflowIntrinsic))
 	FDataflowTransformSelection TransformSelection;
 
 	/** Face selection for setting visibility */
-	UPROPERTY(meta = (DataflowInput, DisplayName = "TransformSelection", DataflowIntrinsic))
+	UPROPERTY(meta = (DataflowInput, DataflowIntrinsic))
 	FDataflowFaceSelection FaceSelection;
 
 	FSetVisibilityInCollectionDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid())

@@ -152,7 +152,8 @@ namespace Chaos::Softs
 				ComputeNewtonResiduals(Particles, Dt, Write2File);
 			}
 			
-			
+			std::atomic<int32> ParticleFailureCounter(0);
+
 			for (int32 i = 0; i < ParticlesPerColor.Num(); i++)
 			{
 				int32 NumBatch = ParticlesPerColor[i].Num() / CorotatedParams.XPBDCorotatedBatchSize;
@@ -170,7 +171,10 @@ namespace Chaos::Softs
 								if (Particles.InvM(ParticlesPerColor[i][TaskIndex]) != T(0))
 								{
 									int32 ParticleIndex = ParticlesPerColor[i][TaskIndex];
-									ApplySingleParticle(ParticleIndex, Dt, Particles);
+									if (!ApplySingleParticle(ParticleIndex, Dt, Particles))
+									{
+										ParticleFailureCounter.fetch_add(1, std::memory_order_relaxed);
+									}
 								}
 							}
 						}
@@ -196,6 +200,11 @@ namespace Chaos::Softs
 			}
 			
 			CurrentIt ++;
+
+			if (ParticleFailureCounter.load(std::memory_order_relaxed) > 0)
+			{
+				UE_LOG(LogDeformableGaussSeidelMainConstraint, Warning, TEXT("%d Particle(s) are skipped because of too large dx size"), ParticleFailureCounter.load(std::memory_order_relaxed));
+			}
 		}
 
 		void InitStaticColor(const ParticleType& Particles, const TPBDActiveView<FSolverParticles>* InParticleActiveView = nullptr)
@@ -283,7 +292,7 @@ namespace Chaos::Softs
 
 	private:
 
-		void ApplySingleParticle(const int32 p, const T Dt, ParticleType& Particles)
+		bool ApplySingleParticle(const int32 p, const T Dt, ParticleType& Particles)
 		{
 			int32 ConstraintIndex = 0;
 			Chaos::TVector<T, 3> ParticleResidual((T)0.);
@@ -344,9 +353,10 @@ namespace Chaos::Softs
 				}
 				else
 				{
-					UE_LOG(LogDeformableGaussSeidelMainConstraint, Warning, TEXT("Following Particle is skipped because of too large dx size: %d"), p);
+					return false;
 				}
 			}
+			return true;
 		}
 		
 		void InitializeLambdas()

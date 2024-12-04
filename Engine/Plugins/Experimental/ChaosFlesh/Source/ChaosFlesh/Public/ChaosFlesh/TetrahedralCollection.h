@@ -57,6 +57,11 @@ public:
 
 	CHAOSFLESH_API void ReorderTetrahedralElements(const TArray<int32>& NewOrder);
 
+	/**
+	* Remove selected vertices.
+	*/
+	CHAOSFLESH_API void RemoveVertices(const TArray<int32>& SortedVertexIndices);
+
 	/*
 	*  Attribute Groups
 	*/

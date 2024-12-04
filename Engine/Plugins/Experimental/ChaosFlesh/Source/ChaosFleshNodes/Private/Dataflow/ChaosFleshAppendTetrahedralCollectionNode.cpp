@@ -67,3 +67,18 @@ void FAppendTetrahedralCollectionDataflowNode::Evaluate(UE::Dataflow::FContext& 
 		SetValue(Context, MoveTemp(GeometryGroupGuidsLocal2), &GeometryGroupGuidsOut2);
 	}
 }
+
+void FDeleteFleshVerticesDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	if (Out->IsA<FManagedArrayCollection>(&Collection))
+	{
+		TUniquePtr<FFleshCollection> InCollection(GetValue<FManagedArrayCollection>(Context, &Collection).NewCopy<FFleshCollection>());
+		if (IsConnected(&VertexSelection))
+		{
+			const FDataflowVertexSelection& InDataflowVertexSelection = GetValue<FDataflowVertexSelection>(Context, &VertexSelection);
+			TArray<int32> VertexSelected = InDataflowVertexSelection.AsArray();
+			InCollection->RemoveVertices(VertexSelected);
+		}
+		SetValue<const FManagedArrayCollection&>(Context, MoveTemp(*InCollection), &Collection);
+	}
+}
