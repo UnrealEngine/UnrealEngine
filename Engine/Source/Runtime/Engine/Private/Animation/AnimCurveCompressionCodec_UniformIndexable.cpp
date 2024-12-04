@@ -156,6 +156,19 @@ bool UAnimCurveCompressionCodec_UniformIndexable::Compress(const FCompressibleAn
 	return true;
 }
 
+int64 UAnimCurveCompressionCodec_UniformIndexable::EstimateCompressionMemoryUsage(const UAnimSequence& AnimSequence) const
+{
+	const int64 NumCurves = AnimSequence.GetDataModelInterface()->GetFloatCurves().Num();
+	const int64 NumSamples = AnimSequence.GetNumberOfSampledKeys();
+
+	int64 BufferSize = 0;
+	BufferSize += sizeof(int32);	// NumSamples
+	BufferSize += sizeof(float);	// SampleRate
+	BufferSize += sizeof(float) * NumCurves * NumSamples;	// Animated curve samples
+
+	return BufferSize;
+}
+
 void UAnimCurveCompressionCodec_UniformIndexable::PopulateDDCKey(FArchive& Ar)
 {
 	Super::PopulateDDCKey(Ar);

@@ -4,6 +4,8 @@
 
 #include "AnimationUtils.h"
 #include "Animation/AnimBoneCompressionSettings.h"
+#include "Animation/AnimCurveCompressionSettings.h"
+#include "Animation/AnimCurveCompressionCodec.h"
 #include "Experimental/Misc/ExecutionResource.h"
 #include "Animation/AnimationSequenceCompiler.h"
 #include "Animation/AnimCompress.h"
@@ -288,6 +290,7 @@ int64 FAnimationSequenceAsyncCacheTask::GetRequiredMemoryEstimate() const
 
 	if (const UAnimSequence* AnimSequence = WeakAnimSequence.Get())
 	{
+		// Includes bone/curves
 		const int64 AdditiveAnimSize = !AnimSequence->IsValidAdditive() ? 0 : [AnimSequence]()
 			{
 				if (const UAnimSequence* RefPoseSeq = AnimSequence->RefPoseSeq)
@@ -298,6 +301,7 @@ int64 FAnimationSequenceAsyncCacheTask::GetRequiredMemoryEstimate() const
 				return AnimSequence->GetApproxRawSize();
 			}();
 
+		// Includes bone/curves
 		RequiredMemory = AnimSequence->GetApproxRawSize() + AdditiveAnimSize;
 		if (Compression::FAnimationCompressionMemorySummaryScope::ShouldStoreCompressionResults())
 		{
@@ -319,8 +323,26 @@ int64 FAnimationSequenceAsyncCacheTask::GetRequiredMemoryEstimate() const
 						RequiredMemory = -1;
 						break;
 					}
+
 					RequiredMemory += PeakMemoryEstimate;
 				}
+			}
+		}
+
+		// Curve compression occurs after bone compression and thus executes in its shadow (memory peak wise)
+		// but it can still be the case that a sequence has no bone data while having curve data
+		if (const UAnimCurveCompressionSettings* CurveCompressionSettings = AnimSequence->CurveCompressionSettings.Get())
+		{
+			const int64 PeakMemoryEstimate = CurveCompressionSettings->Codec->EstimateCompressionMemoryUsage(*AnimSequence);
+			if (PeakMemoryEstimate < 0)
+			{
+				// Assume the worst and default to the default behavior when no estimate is given.
+				UE_LOG(LogAnimationCompression, Warning, TEXT("Got invalid memory usage estimate from codec %s for %s. This can negatively affect the time compression takes."), *CurveCompressionSettings->Codec->GetFullName(), *AnimSequence->GetFullName());
+				RequiredMemory = -1;
+			}
+			else
+			{
+				RequiredMemory += PeakMemoryEstimate;
 			}
 		}
 	}

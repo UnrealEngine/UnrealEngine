@@ -596,6 +596,16 @@ public:
 	 * @return		The approximate size of raw animation data.
 	 */
 	ENGINE_API int64 GetApproxRawSize() const;
+
+	/**
+	 * @return		The approximate size of raw bone animation data.
+	 */
+	ENGINE_API int64 GetApproxBoneRawSize() const;
+
+	/**
+	 * @return		The approximate size of raw curve animation data.
+	 */
+	ENGINE_API int64 GetApproxCurveRawSize() const;
 #endif // WITH_EDITOR
 
 	/**

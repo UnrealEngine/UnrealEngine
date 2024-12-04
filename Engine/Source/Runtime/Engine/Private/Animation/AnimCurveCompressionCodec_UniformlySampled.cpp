@@ -3,6 +3,7 @@
 #include "Animation/AnimCurveCompressionCodec_UniformlySampled.h"
 #include "Animation/AnimCompressionTypes.h"
 #include "Animation/AnimCurveUtils.h"
+#include "Animation/AnimSequence.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimCurveCompressionCodec_UniformlySampled)
 
@@ -147,6 +148,38 @@ bool UAnimCurveCompressionCodec_UniformlySampled::Compress(const FCompressibleAn
 	OutResult.Codec = this;
 
 	return true;
+}
+
+int64 UAnimCurveCompressionCodec_UniformlySampled::EstimateCompressionMemoryUsage(const UAnimSequence& AnimSequence) const
+{
+	// Same calculation as above
+	int64 NumSamples;
+	if (UseAnimSequenceSampleRate)
+	{
+		NumSamples = AnimSequence.GetNumberOfSampledKeys();
+	}
+	else
+	{
+		NumSamples = FMath::RoundToInt(AnimSequence.GetPlayLength() * SampleRate) + 1;
+	}
+
+	const int64 NumCurves = AnimSequence.GetDataModelInterface()->GetFloatCurves().Num();
+
+	const int64 ConstantBitsetSize = sizeof(uint32) * ((NumCurves + 31) / 32);
+
+	// Assume every curve is animated since they use more memory
+	const int64 NumConstantCurves = 0;
+	const int64 NumAnimatedCurves = NumCurves;
+
+	int64 BufferSize = 0;
+	BufferSize += sizeof(int32);	// NumConstantCurves
+	BufferSize += sizeof(int32);	// NumSamples
+	BufferSize += sizeof(float);	// SampleRate
+	BufferSize += ConstantBitsetSize;								// Constant curve bitset
+	BufferSize += sizeof(float) * NumConstantCurves;				// Constant curve samples
+	BufferSize += sizeof(float) * NumAnimatedCurves * NumSamples;	// Animated curve samples
+
+	return BufferSize;
 }
 
 void UAnimCurveCompressionCodec_UniformlySampled::PopulateDDCKey(FArchive& Ar)

@@ -33,6 +33,7 @@ class UAnimCurveCompressionCodec_ACL : public UAnimCurveCompressionCodec
 	// UAnimCurveCompressionCodec implementation
 	virtual void PopulateDDCKey(FArchive& Ar) override;
 	virtual bool Compress(const FCompressibleAnimData& AnimSeq, FAnimCurveCompressionResult& OutResult) override;
+	virtual int64 EstimateCompressionMemoryUsage(const UAnimSequence& AnimSequence) const override;
 #endif
 
 	// UAnimCurveCompressionCodec implementation

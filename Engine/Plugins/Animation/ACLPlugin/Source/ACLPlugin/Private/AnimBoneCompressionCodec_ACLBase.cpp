@@ -490,7 +490,7 @@ void UAnimBoneCompressionCodec_ACLBase::PopulateDDCKey(const UE::Anim::Compressi
 
 int64 UAnimBoneCompressionCodec_ACLBase::EstimateCompressionMemoryUsage(const UAnimSequence& AnimSequence) const
 {
-	const int64 AnimSeqRawSize = AnimSequence.GetApproxRawSize();
+	const int64 AnimSeqRawSize = AnimSequence.GetApproxBoneRawSize();
 
 	int64 EstimatedMemoryUsage = 0;
 	EstimatedMemoryUsage += AnimSeqRawSize;	// We copy the raw data into the ACL format
@@ -500,7 +500,7 @@ int64 UAnimBoneCompressionCodec_ACLBase::EstimateCompressionMemoryUsage(const UA
 		if (AnimSequence.RefPoseSeq)
 		{
 			// We copy the additive base into the ACL format
-			EstimatedMemoryUsage += AnimSequence.RefPoseSeq->GetApproxRawSize();
+			EstimatedMemoryUsage += AnimSequence.RefPoseSeq->GetApproxBoneRawSize();
 		}
 		else
 		{

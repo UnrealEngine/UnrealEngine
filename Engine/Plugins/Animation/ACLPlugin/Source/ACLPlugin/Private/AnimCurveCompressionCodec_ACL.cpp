@@ -12,6 +12,7 @@
 #include "AnimationCompression.h"
 
 #if WITH_EDITORONLY_DATA
+#include "Animation/AnimSequence.h"
 #include "Animation/MorphTarget.h"
 #include "Engine/SkeletalMesh.h"
 #include "Rendering/SkeletalMeshModel.h"
@@ -270,6 +271,23 @@ bool UAnimCurveCompressionCodec_ACL::Compress(const FCompressibleAnimData& AnimS
 
 	ACLAllocatorImpl.deallocate(CompressedTracks, CompressedDataSize);
 	return true;
+}
+
+int64 UAnimCurveCompressionCodec_ACL::EstimateCompressionMemoryUsage(const UAnimSequence& AnimSequence) const
+{
+	const int64 NumCurves = AnimSequence.GetDataModelInterface()->GetFloatCurves().Num();
+	const int64 NumSamples = AnimSequence.GetNumberOfSampledKeys();
+
+	const int64 RawDataSize = NumCurves * NumSamples;
+
+	int64 EstimatedMemoryUsage = 0;
+	EstimatedMemoryUsage += RawDataSize;	// We copy the raw data into the ACL format
+	EstimatedMemoryUsage *= 2;				// Internally, ACL copies the raw data into a different format than the input because the input is not modified
+	EstimatedMemoryUsage += RawDataSize;	// ACL keeps a mutable copy of the lossy data that it modifies during compression
+	EstimatedMemoryUsage += RawDataSize;	// ACL will allocate the output buffer, assume that it's as large as the raw data
+	EstimatedMemoryUsage += 100 * 1024;		// Reserve 100 KB for internal bookkeeping and other required metadata
+
+	return EstimatedMemoryUsage;
 }
 #endif // WITH_EDITORONLY_DATA
 

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Animation/AnimCurveCompressionCodec.h"
+#include "Animation/AnimSequence.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
 #include "UObject/FortniteReleaseBranchCustomObjectVersion.h"
 #include "UObject/Package.h"
@@ -35,6 +36,16 @@ void UAnimCurveCompressionCodec::Serialize(FArchive& Ar)
 }
 
 #if WITH_EDITORONLY_DATA
+int64 UAnimCurveCompressionCodec::EstimateCompressionMemoryUsage(const UAnimSequence& AnimSequence) const
+{
+#if WITH_EDITOR
+	// This is a conservative estimate that gives a codec enough space to create two raw copies of the input data.
+	return 2 * int64(AnimSequence.GetApproxCurveRawSize());
+#else
+	return -1;
+#endif // WITH_EDITOR
+}
+
 void UAnimCurveCompressionCodec::PopulateDDCKey(FArchive& Ar)
 {
 	// We use the UClass name to compute the DDC key to avoid two codecs with equivalent properties (e.g. none)

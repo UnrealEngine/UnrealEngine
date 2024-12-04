@@ -536,26 +536,44 @@ int64 UAnimSequence::GetUncompressedRawSize() const
 
 int64 UAnimSequence::GetApproxRawSize() const
 {
+	return GetApproxBoneRawSize() + GetApproxCurveRawSize();
+}
+
+int64 UAnimSequence::GetApproxBoneRawSize() const
+{
+	int64 Total = 0;
+
 	if (ShouldDataModelBeValid())
 	{
 		ValidateModel();
 
 		const int64 NumberOfTracks = DataModelInterface->GetNumBoneTracks();
 
-		int64 Total = sizeof(FRawAnimSequenceTrack) * NumberOfTracks;
+		Total = sizeof(FRawAnimSequenceTrack) * NumberOfTracks;
 		Total += int64(DataModelInterface->GetNumberOfKeys()) * sizeof(FVector3f) * NumberOfTracks;
 		Total += int64(DataModelInterface->GetNumberOfKeys()) * sizeof(FQuat4f) * NumberOfTracks;
 		Total += int64(DataModelInterface->GetNumberOfKeys()) * sizeof(FVector3f) * NumberOfTracks;
+	}
+
+	return Total;
+}
+
+int64 UAnimSequence::GetApproxCurveRawSize() const
+{
+	int64 Total = 0;
+
+	if (ShouldDataModelBeValid())
+	{
+		ValidateModel();
 
 		for (const FFloatCurve& Curve : DataModelInterface->GetCurveData().FloatCurves)
 		{
 			Total += sizeof(FFloatCurve);
 			Total += sizeof(FRichCurveKey) * int64(Curve.FloatCurve.Keys.Num());
 		}
-		return Total;
 	}
 
-	return 0;
+	return Total;
 }
 #endif // WITH_EDITOR
 

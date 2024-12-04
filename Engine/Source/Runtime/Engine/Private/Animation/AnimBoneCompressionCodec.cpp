@@ -19,7 +19,7 @@ int64 UAnimBoneCompressionCodec::EstimateCompressionMemoryUsage(const UAnimSeque
 {
 #if WITH_EDITOR
 	// This is a conservative estimate that gives a codec enough space to create two raw copies of the input data.
-	return 2 * AnimSequence.GetApproxRawSize();
+	return 2 * int64(AnimSequence.GetApproxBoneRawSize());
 #else
 	return -1;
 #endif // WITH_EDITOR
