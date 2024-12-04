@@ -510,6 +510,8 @@ class FLumenReflectionResolveCS : public FGlobalShader
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<float3>, RWSpecularIndirect)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<float>, RWSpecularIndirectDepth)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float3>, RWBackgroundVisibility)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray<float3>, TraceBackgroundVisibility)
 		SHADER_PARAMETER(uint32, NumSpatialReconstructionSamples)
 		SHADER_PARAMETER(float, SpatialReconstructionKernelRadius)
 		SHADER_PARAMETER(float, SpatialReconstructionRoughnessScale)
@@ -533,9 +535,10 @@ class FLumenReflectionResolveCS : public FGlobalShader
 
 	class FSpatialReconstruction : SHADER_PERMUTATION_BOOL("USE_SPATIAL_RECONSTRUCTION");
 	class FFrontLayerTranslucency : SHADER_PERMUTATION_BOOL("FRONT_LAYER_TRANSLUCENCY");
+	class FResolveBackgroundVisibility : SHADER_PERMUTATION_BOOL("RESOLVE_BACKGROUND_VISIBILITY");
 	class FDownsampleFactor : SHADER_PERMUTATION_RANGE_INT("DOWNSAMPLE_FACTOR", 1, 2);
 	class FDebugMode : SHADER_PERMUTATION_BOOL("DEBUG_MODE");
-	using FPermutationDomain = TShaderPermutationDomain<FSpatialReconstruction, FFrontLayerTranslucency, FDownsampleFactor, FDebugMode>;
+	using FPermutationDomain = TShaderPermutationDomain<FSpatialReconstruction, FFrontLayerTranslucency, FResolveBackgroundVisibility, FDownsampleFactor, FDebugMode>;
 
 	static EShaderPermutationPrecacheRequest ShouldPrecachePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
@@ -837,10 +840,12 @@ class FLumenReflectionDenoiserClearCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<float3>, RWResolvedSpecular)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<float4>, RWSpecularAndSecondMoment)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, RWFinalRadiance)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float3>, RWBackgroundVisibility)
+		SHADER_PARAMETER(uint32, bClearToSceneColor)
 	END_SHADER_PARAMETER_STRUCT()
 
-	class FClearFinalRadianceToSceneColor : SHADER_PERMUTATION_BOOL("CLEAR_FINAL_RADIANCE_TO_SCENE_COLOR");
-	using FPermutationDomain = TShaderPermutationDomain<FClearFinalRadianceToSceneColor>;
+	class FClearFinalRadianceAndBackgroundVisibility : SHADER_PERMUTATION_BOOL("CLEAR_FINAL_RADIANCE_AND_BACKGROUND_VISIBILITY");
+	using FPermutationDomain = TShaderPermutationDomain<FClearFinalRadianceAndBackgroundVisibility>;
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
@@ -1140,9 +1145,11 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 		PassParameters->RWResolvedSpecular = ResolvedSpecularUAV;
 		PassParameters->RWSpecularAndSecondMoment = GraphBuilder.CreateUAV(SpecularAndSecondMoment);
 		PassParameters->RWFinalRadiance = nullptr;
+		PassParameters->RWBackgroundVisibility = nullptr;
+		PassParameters->bClearToSceneColor = 0;
 
 		FLumenReflectionDenoiserClearCS::FPermutationDomain PermutationVector;
-		PermutationVector.Set<FLumenReflectionDenoiserClearCS::FClearFinalRadianceToSceneColor>(false);
+		PermutationVector.Set<FLumenReflectionDenoiserClearCS::FClearFinalRadianceAndBackgroundVisibility>(false);
 
 		auto ComputeShader = View.ShaderMap->GetShader<FLumenReflectionDenoiserClearCS>(PermutationVector);
 
@@ -1161,6 +1168,8 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 		FLumenReflectionResolveCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FLumenReflectionResolveCS::FParameters>();
 		PassParameters->RWSpecularIndirect = ResolvedSpecularUAV;
 		PassParameters->RWSpecularIndirectDepth = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(ResolvedSpecularIndirectDepth));
+		PassParameters->RWBackgroundVisibility = nullptr;
+		PassParameters->TraceBackgroundVisibility = nullptr;
 		PassParameters->NumSpatialReconstructionSamples = NumReconstructionSamples;
 		PassParameters->SpatialReconstructionKernelRadius = CVarLumenReflectionScreenSpaceReconstructionKernelRadius.GetValueOnRenderThread();
 		PassParameters->SpatialReconstructionRoughnessScale = GLumenReflectionScreenSpaceReconstructionRoughnessScale;
@@ -1188,6 +1197,7 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 		FLumenReflectionResolveCS::FPermutationDomain PermutationVector;
 		PermutationVector.Set<FLumenReflectionResolveCS::FSpatialReconstruction>(bUseSpatialReconstruction);
 		PermutationVector.Set<FLumenReflectionResolveCS::FFrontLayerTranslucency>(FrontLayerReflectionGBuffer != nullptr);
+		PermutationVector.Set<FLumenReflectionResolveCS::FResolveBackgroundVisibility>(false);
 		PermutationVector.Set<FLumenReflectionResolveCS::FDownsampleFactor>(LumenReflectionDownsampleFactor);
 		PermutationVector.Set<FLumenReflectionResolveCS::FDebugMode>(bDebug);
 		auto ComputeShader = View.ShaderMap->GetShader<FLumenReflectionResolveCS>(PermutationVector);
@@ -1382,26 +1392,27 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 
 DECLARE_GPU_STAT(RayTracedTranslucency);
 
-bool FDeferredShadingSceneRenderer::RenderRayTracedTranslucency(
+void FDeferredShadingSceneRenderer::RenderRayTracedTranslucencyView(
 	FRDGBuilder& GraphBuilder,
 	FViewInfo& View,
 	FSceneTextures& SceneTextures,
 	FLumenSceneFrameTemporaries& FrameTemporaries,
-	const FFrontLayerTranslucencyData& FrontLayerTranslucencyData)
+	const FFrontLayerTranslucencyData& FrontLayerTranslucencyData,
+	FRDGTextureRef& InOutFinalRadiance,
+	FRDGTextureRef& InOutBackgroundVisibility)
 {
 	if (!View.bTranslucentSurfaceLighting || !RayTracedTranslucency::IsEnabled(View))
 	{
-		return false;
+		return;
 	}
 
 	check(FrontLayerTranslucencyData.IsValid() && FrontLayerTranslucencyData.SceneDepth->Desc.Extent == SceneTextures.Config.Extent);
 
-	LLM_SCOPE_BYTAG(Lumen);
-	RDG_EVENT_SCOPE_STAT(GraphBuilder, RayTracedTranslucency, "RayTracedTranslucency");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, RayTracedTranslucency);
-
 	const ERDGPassFlags ComputePassFlags = ERDGPassFlags::Compute;
 	const bool bDenoise = true;
+	const bool bCompositeBackToSceneColor = RayTracedTranslucency::UseRayTracedRefraction()
+		|| !ViewFamily.AllowStandardTranslucencySeparated()
+		|| !ShouldRenderDistortion();
 
 	FLumenReflectionTracingParameters ReflectionTracingParameters;
 	{
@@ -1508,9 +1519,9 @@ bool FDeferredShadingSceneRenderer::RenderRayTracedTranslucency(
 	ReflectionTracingParameters.TraceRadiance = GraphBuilder.CreateTexture(TraceRadianceDesc, TEXT("Lumen.RTTranslucency.TraceRadiance"));
 	ReflectionTracingParameters.RWTraceRadiance = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(ReflectionTracingParameters.TraceRadiance));
 
-	FRDGTextureDesc BackgroundVisibilityDesc(FRDGTextureDesc::Create2DArray(ReflectionTracingParameters.ReflectionTracingBufferSize, PF_FloatR11G11B10, FClearValueBinding::White, TexCreate_ShaderResource | TexCreate_UAV, ClosureCount));
-	FRDGTextureRef BackgroundVisibilityTexture = GraphBuilder.CreateTexture(BackgroundVisibilityDesc, TEXT("Lumen.RTTranslucency.BackgroundVisibility"));
-	ReflectionTracingParameters.RWBackgroundVisibility = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(BackgroundVisibilityTexture));
+	FRDGTextureDesc TraceBackgroundVisibilityDesc(FRDGTextureDesc::Create2DArray(ReflectionTracingParameters.ReflectionTracingBufferSize, PF_FloatR11G11B10, FClearValueBinding::White, TexCreate_ShaderResource | TexCreate_UAV, ClosureCount));
+	FRDGTextureRef TraceBackgroundVisibilityTexture = GraphBuilder.CreateTexture(TraceBackgroundVisibilityDesc, TEXT("Lumen.RTTranslucency.TraceBackgroundVisibility"));
+	ReflectionTracingParameters.RWTraceBackgroundVisibility = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(TraceBackgroundVisibilityTexture));
 
 	FRDGTextureDesc TraceHitDesc(FRDGTextureDesc::Create2DArray(ReflectionTracingParameters.ReflectionTracingBufferSize, PF_R16F, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV, ClosureCount));
 	ReflectionTracingParameters.TraceHit = GraphBuilder.CreateTexture(TraceHitDesc, TEXT("Lumen.RTTranslucency.TraceHit"));
@@ -1551,12 +1562,23 @@ bool FDeferredShadingSceneRenderer::RenderRayTracedTranslucency(
 		FRDGTextureDesc::Create2DArray(View.GetSceneTexturesConfig().Extent, PF_FloatRGBA, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV, ClosureCount),
 		TEXT("Lumen.RTTranslucency.SpecularAndSecondMoment"));
 
-	FRDGTextureDesc FinalRandianceDesc = SceneTextures.Color.Target->Desc;
-	FinalRandianceDesc.Flags |= TexCreate_UAV;
-	FRDGTextureRef FinalRadiance = GraphBuilder.CreateTexture(FinalRandianceDesc, TEXT("Lumen.RTTranslucency.FinalRadiance"));
+	if (!InOutFinalRadiance)
+	{
+		FRDGTextureDesc FinalRandianceDesc = SceneTextures.Color.Target->Desc;
+		FinalRandianceDesc.Flags |= TexCreate_UAV;
+		InOutFinalRadiance = GraphBuilder.CreateTexture(FinalRandianceDesc, TEXT("Lumen.RTTranslucency.FinalRadiance"));
+	}
+
+	if (!InOutBackgroundVisibility)
+	{
+		InOutBackgroundVisibility = GraphBuilder.CreateTexture(
+			FRDGTextureDesc::Create2D(EffectiveTextureResolution, PF_FloatR11G11B10, FClearValueBinding::White, TexCreate_ShaderResource | TexCreate_UAV),
+			TEXT("Lumen.RTTranslucency.BackgroundVisibility"));
+	}
 
 	FRDGTextureUAVRef ResolvedSpecularUAV = GraphBuilder.CreateUAV(ResolvedSpecularIndirect, ERDGUnorderedAccessViewFlags::SkipBarrier);
-	FRDGTextureUAVRef FinalRadianceUAV = GraphBuilder.CreateUAV(FinalRadiance, ERDGUnorderedAccessViewFlags::SkipBarrier);
+	FRDGTextureUAVRef FinalRadianceUAV = GraphBuilder.CreateUAV(InOutFinalRadiance, ERDGUnorderedAccessViewFlags::SkipBarrier);
+	FRDGTextureUAVRef BackgroundVisibilityUAV = GraphBuilder.CreateUAV(InOutBackgroundVisibility, ERDGUnorderedAccessViewFlags::SkipBarrier);
 
 	// Clear tiles which won't be processed
 	if (bDenoise)
@@ -1568,9 +1590,11 @@ bool FDeferredShadingSceneRenderer::RenderRayTracedTranslucency(
 		PassParameters->RWResolvedSpecular = ResolvedSpecularUAV;
 		PassParameters->RWSpecularAndSecondMoment = GraphBuilder.CreateUAV(SpecularAndSecondMoment);
 		PassParameters->RWFinalRadiance = FinalRadianceUAV;
+		PassParameters->RWBackgroundVisibility = BackgroundVisibilityUAV;
+		PassParameters->bClearToSceneColor = bCompositeBackToSceneColor;
 
 		FLumenReflectionDenoiserClearCS::FPermutationDomain PermutationVector;
-		PermutationVector.Set<FLumenReflectionDenoiserClearCS::FClearFinalRadianceToSceneColor>(true);
+		PermutationVector.Set<FLumenReflectionDenoiserClearCS::FClearFinalRadianceAndBackgroundVisibility>(true);
 
 		auto ComputeShader = View.ShaderMap->GetShader<FLumenReflectionDenoiserClearCS>(PermutationVector);
 
@@ -1589,6 +1613,8 @@ bool FDeferredShadingSceneRenderer::RenderRayTracedTranslucency(
 		FLumenReflectionResolveCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FLumenReflectionResolveCS::FParameters>();
 		PassParameters->RWSpecularIndirect = ResolvedSpecularUAV;
 		PassParameters->RWSpecularIndirectDepth = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(ResolvedSpecularIndirectDepth));
+		PassParameters->RWBackgroundVisibility = BackgroundVisibilityUAV;
+		PassParameters->TraceBackgroundVisibility = TraceBackgroundVisibilityTexture;
 		PassParameters->NumSpatialReconstructionSamples = NumReconstructionSamples;
 		PassParameters->SpatialReconstructionKernelRadius = CVarLumenReflectionScreenSpaceReconstructionKernelRadius.GetValueOnRenderThread();
 		PassParameters->SpatialReconstructionRoughnessScale = GLumenReflectionScreenSpaceReconstructionRoughnessScale;
@@ -1613,6 +1639,7 @@ bool FDeferredShadingSceneRenderer::RenderRayTracedTranslucency(
 		FLumenReflectionResolveCS::FPermutationDomain PermutationVector;
 		PermutationVector.Set<FLumenReflectionResolveCS::FSpatialReconstruction>(bUseSpatialReconstruction);
 		PermutationVector.Set<FLumenReflectionResolveCS::FFrontLayerTranslucency>(true);
+		PermutationVector.Set<FLumenReflectionResolveCS::FResolveBackgroundVisibility>(true);
 		PermutationVector.Set<FLumenReflectionResolveCS::FDownsampleFactor>(LumenReflectionDownsampleFactor);
 		PermutationVector.Set<FLumenReflectionResolveCS::FDebugMode>(bDebug);
 		auto ComputeShader = View.ShaderMap->GetShader<FLumenReflectionResolveCS>(PermutationVector);
@@ -1733,7 +1760,7 @@ bool FDeferredShadingSceneRenderer::RenderRayTracedTranslucency(
 			PassParameters->DenoiserParameters = DenoiserParameters;
 			PassParameters->RWSpecularIndirectAccumulated = FinalRadianceUAV;
 			PassParameters->SpecularLightingAndSecondMomentTexture = SpecularAndSecondMoment;
-			PassParameters->BackgroundVisibilityTexture = BackgroundVisibilityTexture;
+			PassParameters->BackgroundVisibilityTexture = InOutBackgroundVisibility;
 			PassParameters->NumFramesAccumulatedTexture = NumFramesAccumulated;
 			PassParameters->SpatialFilterDepthWeightScale = GLumenReflectionBilateralFilterDepthWeightScale;
 			PassParameters->SpatialFilterKernelRadius = CVarLumenReflectionBilateralFilterKernelRadius.GetValueOnRenderThread();
@@ -1743,7 +1770,7 @@ bool FDeferredShadingSceneRenderer::RenderRayTracedTranslucency(
 			FLumenReflectionDenoiserSpatialCS::FPermutationDomain PermutationVector;
 			PermutationVector.Set<FLumenReflectionDenoiserSpatialCS::FFrontLayerTranslucency>(true);
 			PermutationVector.Set<FLumenReflectionDenoiserSpatialCS::FSpatialFilter>(bSpatial);
-			PermutationVector.Set<FLumenReflectionDenoiserSpatialCS::FCompositeSceneColor>(true);
+			PermutationVector.Set<FLumenReflectionDenoiserSpatialCS::FCompositeSceneColor>(bCompositeBackToSceneColor);
 			PermutationVector.Set<FLumenReflectionDenoiserSpatialCS::FDebugMode>(bDebug);
 			auto ComputeShader = View.ShaderMap->GetShader<FLumenReflectionDenoiserSpatialCS>(PermutationVector);
 
@@ -1788,13 +1815,63 @@ bool FDeferredShadingSceneRenderer::RenderRayTracedTranslucency(
 				ReflectionState->NumFramesAccumulatedHistory = nullptr;
 			}
 		}
+	}
+}
 
-		// TODO: Separate translucency support?
-		SceneTextures.Color = FinalRadiance;
-		SceneTextures.UniformBuffer = CreateSceneTextureUniformBuffer(GraphBuilder, &SceneTextures, FeatureLevel, SceneTextures.SetupMode);
+bool FDeferredShadingSceneRenderer::RenderRayTracedTranslucency(
+	FRDGBuilder& GraphBuilder,
+	FSceneTextures& SceneTextures,
+	FLumenSceneFrameTemporaries& FrameTemporaries,
+	const FFrontLayerTranslucencyData& FrontLayerTranslucencyData)
+{
+	LLM_SCOPE_BYTAG(Lumen);
+	RDG_GPU_STAT_SCOPE(GraphBuilder, RayTracedTranslucency);
+
+	const bool bUseRayTracedRefraction = RayTracedTranslucency::UseRayTracedRefraction();
+	const bool bRenderDistortion = !bUseRayTracedRefraction && ShouldRenderDistortion();
+	const bool bSceneColorChanged = !bRenderDistortion || !ViewFamily.AllowStandardTranslucencySeparated();
+
+	FRDGTextureRef FinalRadianceTexture = nullptr;
+	FRDGTextureRef BackgroundVisibilityTexture = nullptr;
+	FTranslucencyPassResourcesMap TranslucencyResourceMap(Views.Num());
+
+	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
+	{
+		RDG_EVENT_SCOPE_STAT(GraphBuilder, RayTracedTranslucency, "RayTracedTranslucency View%d", ViewIndex);
+
+		RenderRayTracedTranslucencyView(
+			GraphBuilder,
+			Views[ViewIndex],
+			SceneTextures,
+			FrameTemporaries,
+			FrontLayerTranslucencyData,
+			FinalRadianceTexture,
+			BackgroundVisibilityTexture);
+
+		if (FinalRadianceTexture && BackgroundVisibilityTexture && !bSceneColorChanged && bRenderDistortion)
+		{
+			FTranslucencyPassResources& TranslucencyResources = TranslucencyResourceMap.Get(ViewIndex, ETranslucencyPass::TPT_TranslucencyStandard);
+			TranslucencyResources.ViewRect = Views[ViewIndex].ViewRect;
+			TranslucencyResources.ColorTexture = FinalRadianceTexture;
+			TranslucencyResources.ColorModulateTexture = BackgroundVisibilityTexture;
+		}
 	}
 
-	return true;
+	if (FinalRadianceTexture)
+	{
+		if (bSceneColorChanged)
+		{
+			SceneTextures.Color = FinalRadianceTexture;
+			SceneTextures.UniformBuffer = CreateSceneTextureUniformBuffer(GraphBuilder, &SceneTextures, FeatureLevel, SceneTextures.SetupMode);
+		}
+
+		if (bRenderDistortion)
+		{
+			RenderDistortion(GraphBuilder, SceneTextures.Color.Target, SceneTextures.Depth.Target, SceneTextures.Velocity, TranslucencyResourceMap);
+		}
+	}
+
+	return FinalRadianceTexture != nullptr;
 }
 
 void Lumen::Shutdown()

@@ -652,7 +652,8 @@ class FRayTracedTranslucencyHardwareRayTracing : public FLumenHardwareRayTracing
 {
 	DECLARE_LUMEN_RAYTRACING_SHADER(FRayTracedTranslucencyHardwareRayTracing)
 
-	using FPermutationDomain = TShaderPermutationDomain<FLumenHardwareRayTracingShaderBase::FBasePermutationDomain>;
+	class FUseRayTracedRefraction : SHADER_PERMUTATION_BOOL("USE_RAY_TRACED_REFRACTION");
+	using FPermutationDomain = TShaderPermutationDomain<FLumenHardwareRayTracingShaderBase::FBasePermutationDomain, FUseRayTracedRefraction>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenHardwareRayTracingShaderBase::FSharedParameters, SharedParameters)
@@ -720,6 +721,7 @@ void FDeferredShadingSceneRenderer::PrepareHardwareRayTracingTranslucency(const 
 	if (RayTracedTranslucency::IsEnabled(View))
 	{
 		FRayTracedTranslucencyHardwareRayTracingRGS::FPermutationDomain PermutationVector;
+		PermutationVector.Set<FRayTracedTranslucencyHardwareRayTracingRGS::FUseRayTracedRefraction>(RayTracedTranslucency::UseRayTracedRefraction());
 		PermutationVector = FRayTracedTranslucencyHardwareRayTracingRGS::RemapPermutation(PermutationVector);
 		auto RayGenerationShader = View.ShaderMap->GetShader<FRayTracedTranslucencyHardwareRayTracingRGS>(PermutationVector);
 		OutRayGenShaders.Add(RayGenerationShader.GetRayTracingShader());
@@ -844,6 +846,7 @@ void RenderHardwareRayTracingTranslucency(
 	// Trace with hit-lighting
 	{
 		FRayTracedTranslucencyHardwareRayTracingRGS::FPermutationDomain PermutationVector;
+		PermutationVector.Set<FRayTracedTranslucencyHardwareRayTracingRGS::FUseRayTracedRefraction>(RayTracedTranslucency::UseRayTracedRefraction());
 		PermutationVector = FRayTracedTranslucencyHardwareRayTracingRGS::RemapPermutation(PermutationVector);
 
 		RayTracedTranslucency::DispatchRayGenOrComputeShader(

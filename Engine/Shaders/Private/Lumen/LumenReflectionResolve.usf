@@ -11,6 +11,9 @@
 RWTexture2DArray<float3> RWSpecularIndirect;
 RWTexture2DArray<float> RWSpecularIndirectDepth;
 
+RWTexture2D<float3> RWBackgroundVisibility;
+Texture2DArray<float3> TraceBackgroundVisibility;
+
 float2 ReflectionTracingBufferInvSize;
 Texture2DArray<uint> ResolveTileUsed;
 
@@ -84,6 +87,7 @@ void LumenReflectionResolveCS(
 
 	// Mark invalid values with INVALID_LIGHTING for history accumulation
 	float3 ReflectionLighting = INVALID_LIGHTING;
+	float3 BackgroundVisibility = 1.0f;
 	float MinRayHitT = FLOAT_32_MAX;
 
 	if (NeedRayTracedReflections(Material.TopLayerRoughness, Material))
@@ -101,6 +105,8 @@ void LumenReflectionResolveCS(
 
 			bool bHit;
 			MinRayHitT = DecodeRayDistance(TraceHit[ReflectionScreenCoord_Flatten].x, bHit);
+
+			BackgroundVisibility = TraceBackgroundVisibility[ReflectionScreenCoord_Flatten];
 
 			WeightSum += 1.0f;
 		}
@@ -178,6 +184,8 @@ void LumenReflectionResolveCS(
 
 				bool bHit;
 				MinRayHitT = DecodeRayDistance(TraceHit[ReflectionScreenCoord_Flatten].x, bHit);
+
+				BackgroundVisibility = TraceBackgroundVisibility[ReflectionScreenCoord_Flatten];
 
 				WeightSum += 1.0f;
 			}
@@ -375,4 +383,8 @@ void LumenReflectionResolveCS(
 
 	RWSpecularIndirect[Coord.SvPositionFlatten] = ReflectionLighting;
 	RWSpecularIndirectDepth[Coord.SvPositionFlatten] = MinRayHitT;
+
+#if RESOLVE_BACKGROUND_VISIBILITY
+	RWBackgroundVisibility[Coord.SvPosition] = BackgroundVisibility;
+#endif
 }

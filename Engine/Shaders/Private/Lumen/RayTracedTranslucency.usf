@@ -58,7 +58,7 @@ int MaxPrimaryHitEvents;
 int MaxSecondaryHitEvents;
 
 RWTexture2DArray<float3> RWTraceRadiance;
-RWTexture2DArray<float3> RWBackgroundVisibility;
+RWTexture2DArray<float3> RWTraceBackgroundVisibility;
 RWTexture2DArray<float>  RWTraceHit;
 
 void TraceRayWithPotentialRetrace(
@@ -98,6 +98,7 @@ bool IsPrimaryRay(int SecondaryPathIndex)
 	return SecondaryPathIndex == 0;
 }
 
+#if USE_RAY_TRACED_REFRACTION
 bool IsRayBent(int SecondaryPathIndex, float3 PrimaryPathThroughput)
 {
 	const uint RayBentBitMask = 0x80000000;
@@ -130,6 +131,22 @@ void UpdatePrimaryPathThroughput(float3 NewValue, inout float3 PrimaryPathThroug
 	PrimaryPathThroughput.x = asfloat((asuint(PrimaryPathThroughput.x) & RayBentBitMask) | asuint(NewValue.x));
 	PrimaryPathThroughput.y = asfloat((asuint(PrimaryPathThroughput.y) & RayBentBitMask) | asuint(NewValue.y));
 	PrimaryPathThroughput.z = NewValue.z;
+}
+
+#else // !USE_RAY_TRACED_REFRACTION
+
+bool IsRayBent(int SecondaryPathIndex, float3 PrimaryPathThroughput) { return false; }
+void SetRayBent(bool bValue, int SecondaryPathIndex, inout float3 PrimaryPathThroughput) {}
+void UpdatePrimaryPathThroughput(float3 NewValue, inout float3 PrimaryPathThroughput) { PrimaryPathThroughput = NewValue; }
+
+#endif
+
+FLumenHitLightingMaterial SanitizeLumenMaterial(FLumenHitLightingMaterial LumenMaterial)
+{
+#if !USE_RAY_TRACED_REFRACTION
+	LumenMaterial.Ior = 1.0f;
+#endif
+	return LumenMaterial;
 }
 
 FRayTracedLightingResult TraceRayLighting_Internal(
@@ -203,7 +220,7 @@ FRayTracedLightingResult TraceRayLighting_Internal(
 				float3 RayHitTranslatedWorldPosition = Ray.Origin + Ray.Direction * Payload.HitT;
 				float NextReflectionRayAlpha = 0.0f;
 				float SurfaceCoverage = Payload.GetBlendingMode() == RAY_TRACING_BLEND_MODE_OPAQUE ? 1.f : Payload.GetOpacity();
-				FLumenHitLightingMaterial LumenMaterial = GetLumenHitLightingMaterial(Payload, Ray);
+				FLumenHitLightingMaterial LumenMaterial = SanitizeLumenMaterial(GetLumenHitLightingMaterial(Payload, Ray));
 
 				// Accumulate roughness in order to terminate recursive rays earlier on rough surfaces
 				ReflectionPathRoughness = 1.0f - (1.0f - ReflectionPathRoughness) * (1.0f - LumenMaterial.TopLayerRoughness);
@@ -253,7 +270,7 @@ FRayTracedLightingResult TraceRayLighting_Internal(
 				}
 
 				// Sample GGX half vector if needed
-				if (LumenMaterial.TopLayerRoughness > 0.0f && (bSampleReflection || any(SecondaryPathThroughput > PathThroughputThreshold)))
+				if (LumenMaterial.TopLayerRoughness > 0.0f && (bSampleReflection || (LumenMaterial.Ior > 1.0f && any(SecondaryPathThroughput > PathThroughputThreshold))))
 				{
 					float GGXSamplingBias = 0.1f;
 					float2 E = RandomSequence_GenerateSample2D(RandSequence);
@@ -393,12 +410,14 @@ FRayTracedLightingResult TraceRayLighting_Internal(
 			}
 			else if (Payload.IsHit()) // Hitting one-sided back face
 			{
+				// verify(IsRayBent(SecondaryPathIndex, PrimaryPathThroughput));
+
 				bool bHitTranslucent = Payload.GetBlendingMode() != RAY_TRACING_BLEND_MODE_OPAQUE;
 
 				if (bHitTranslucent)
 				{
 					float3 RayHitTranslatedWorldPosition = Ray.Origin + Ray.Direction * Payload.HitT;
-					FLumenHitLightingMaterial LumenMaterial = GetLumenHitLightingMaterial(Payload, Ray);
+					FLumenHitLightingMaterial LumenMaterial = SanitizeLumenMaterial(GetLumenHitLightingMaterial(Payload, Ray));
 					bool bRefracted = true;
 
 					if (LumenMaterial.Ior > 1.0f)
@@ -425,7 +444,6 @@ FRayTracedLightingResult TraceRayLighting_Internal(
 
 					if (IsPrimaryRay(SecondaryPathIndex))
 					{
-						// verify(IsRayBent(SecondaryPathIndex, PrimaryPathThroughput));
 						PrimaryRayOrigin = Ray.Origin;
 						PrimaryRayDirection = Ray.Direction;
 
@@ -565,7 +583,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(RayTracedTranslucencyHardwareRayTracing)
 		}
 
 		RWTraceRadiance[ReflectionTracingCoord.CoordFlatten] = MakeFinite(Result.Radiance);
-		RWBackgroundVisibility[ReflectionTracingCoord.CoordFlatten] = MakeFinite(Result.BackgroundVisibility);
+		RWTraceBackgroundVisibility[ReflectionTracingCoord.CoordFlatten] = MakeFinite(Result.BackgroundVisibility);
 		RWTraceHit[ReflectionTracingCoord.CoordFlatten] = EncodeRayDistance(Result.TraceHitDistance, Result.bIsHit);
 
 		// TODO: Visualize coherency?

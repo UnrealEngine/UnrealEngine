@@ -26,6 +26,7 @@
 RWTexture2DArray<float>  RWTraceHit;
 RWTexture2DArray<float3> RWTraceRadiance;
 RWTexture2DArray<uint>   RWTraceMaterialId;
+RWTexture2DArray<float3> RWTraceBackgroundVisibility;
 
 #ifdef ReflectionClearTracesCS
 
@@ -44,6 +45,12 @@ void ReflectionClearTracesCS(
 	#if CLEAT_TRACE_MATERIAL_ID
 	{
 		RWTraceMaterialId[ReflectionTracingCoord.CoordFlatten] = PackTraceMaterialId(false, 0);
+	}
+	#endif
+
+	#if CLEAR_BACKGROUND_VISIBILITY
+	{
+		RWTraceBackgroundVisibility[ReflectionTracingCoord.CoordFlatten] = 1.0f;
 	}
 	#endif
 }

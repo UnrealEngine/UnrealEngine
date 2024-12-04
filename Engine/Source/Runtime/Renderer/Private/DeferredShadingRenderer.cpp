@@ -3185,21 +3185,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder)
 #if RHI_RAYTRACING
 			if (EnumHasAnyFlags(TranslucencyViewsToRender, ETranslucencyView::RayTracing))
 			{
-				bool bRenderedRayTracedTranslucency = false;
-
-				for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
-				{
-					FViewInfo& View = Views[ViewIndex];
-
-					bRenderedRayTracedTranslucency |= RenderRayTracedTranslucency(
-						GraphBuilder,
-						View,
-						SceneTextures,
-						LumenFrameTemporaries,
-						FrontLayerTranslucencyData);
-				}
-
-				if (!bRenderedRayTracedTranslucency)
+				if (!RenderRayTracedTranslucency(GraphBuilder, SceneTextures, LumenFrameTemporaries, FrontLayerTranslucencyData))
 				{
 					RenderRayTracingTranslucency(GraphBuilder, SceneTextures.Color);
 				}

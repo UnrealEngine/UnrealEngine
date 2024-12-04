@@ -180,6 +180,12 @@ static TAutoConsoleVariable<int32> CVarRayTracedTranslucencyAllowed(
 	TEXT("Enabling this will disable r.RayTracing.Translucency and translucency front layer reflection."),
 	ECVF_Scalability | ECVF_RenderThreadSafe);
 
+static TAutoConsoleVariable<int32> CVarRayTracedTranslucencyUseRayTracedRefraction(
+	TEXT("r.RayTracedTranslucency.UseRayTracedRefraction"),
+	0,
+	TEXT("Whether to use ray traced refraction which currently doesn't work well with rough refraction or simulate it using a screen space effect."),
+	ECVF_Scalability | ECVF_RenderThreadSafe);
+
 static TAutoConsoleVariable<int32> CVarRayTracedTranslucencyMaxPrimaryHitEvents(
 	TEXT("r.RayTracedTranslucency.MaxPrimaryHitEvents"),
 	4,
@@ -242,6 +248,11 @@ bool RayTracedTranslucency::IsEnabled(const FViewInfo& View)
 		&& Lumen::UseHardwareRayTracing(*View.Family);
 }
 
+bool RayTracedTranslucency::UseRayTracedRefraction()
+{
+	return CVarRayTracedTranslucencyUseRayTracedRefraction.GetValueOnRenderThread() != 0;
+}
+
 uint32 RayTracedTranslucency::GetMaxPrimaryHitEvents(const FViewInfo& View)
 {
 	const int32 MaxBounces = CVarRayTracedTranslucencyMaxPrimaryHitEvents.GetValueOnRenderThread();
@@ -276,10 +287,18 @@ class FReflectionClearTracesCS : public FGlobalShader
 	END_SHADER_PARAMETER_STRUCT()
 
 	class FCleatTraceMaterialId : SHADER_PERMUTATION_BOOL("CLEAT_TRACE_MATERIAL_ID");
-	using FPermutationDomain = TShaderPermutationDomain<FCleatTraceMaterialId>;
+	class FClearBackgroundVisibility : SHADER_PERMUTATION_BOOL("CLEAR_BACKGROUND_VISIBILITY");
+	using FPermutationDomain = TShaderPermutationDomain<FCleatTraceMaterialId, FClearBackgroundVisibility>;
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
+		FPermutationDomain PermutationVector(Parameters.PermutationId);
+
+		if (PermutationVector.Get<FCleatTraceMaterialId>() && PermutationVector.Get<FClearBackgroundVisibility>())
+		{
+			return false;
+		}
+
 		return DoesPlatformSupportLumenGI(Parameters.Platform);
 	}
 
@@ -1005,6 +1024,7 @@ void TraceReflections(
 
 		FReflectionClearTracesCS::FPermutationDomain PermutationVector;
 		PermutationVector.Set<FReflectionClearTracesCS::FCleatTraceMaterialId>(ReflectionTracingParameters.TraceMaterialId != nullptr);
+		PermutationVector.Set<FReflectionClearTracesCS::FClearBackgroundVisibility>(false);
 		auto ComputeShader = View.ShaderMap->GetShader<FReflectionClearTracesCS>(PermutationVector);
 
 		FComputeShaderUtils::AddPass(
@@ -1277,6 +1297,7 @@ void TraceTranslucency(
 
 		FReflectionClearTracesCS::FPermutationDomain PermutationVector;
 		PermutationVector.Set<FReflectionClearTracesCS::FCleatTraceMaterialId>(false);
+		PermutationVector.Set<FReflectionClearTracesCS::FClearBackgroundVisibility>(true);
 		auto ComputeShader = View.ShaderMap->GetShader<FReflectionClearTracesCS>(PermutationVector);
 
 		FComputeShaderUtils::AddPass(

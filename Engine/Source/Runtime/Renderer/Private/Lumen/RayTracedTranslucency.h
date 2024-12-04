@@ -7,6 +7,7 @@
 namespace RayTracedTranslucency
 {
 	bool IsEnabled(const FViewInfo& View);
+	bool UseRayTracedRefraction();
 	uint32 GetMaxPrimaryHitEvents(const FViewInfo& View);
 	uint32 GetMaxSecondaryHitEvents(const FViewInfo& View);
 }

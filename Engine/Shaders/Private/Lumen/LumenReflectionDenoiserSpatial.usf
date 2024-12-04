@@ -168,11 +168,12 @@ void LumenReflectionDenoiserSpatialCS(
 	#endif
 		RWSpecularIndirectAccumulated[Coord.SvPositionFlatten] = FinalLighting;
 	}
-#if COMPOSITE_SCENE_COLOR
 	else
 	{
-		float4 SceneColorSample = SceneTexturesStruct.SceneColorTexture.Load(int3(Coord.SvPosition, 0));
-		RWSpecularIndirectAccumulated[Coord.SvPositionFlatten] = SceneColorSample;
+		float4 ClearValue = float4(0, 0, 0, 1);
+	#if COMPOSITE_SCENE_COLOR
+		ClearValue = SceneTexturesStruct.SceneColorTexture.Load(int3(Coord.SvPosition, 0));
+	#endif
+		RWSpecularIndirectAccumulated[Coord.SvPositionFlatten] = ClearValue;
 	}
-#endif
 }

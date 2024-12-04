@@ -800,11 +800,19 @@ private:
 		const class FLumenFrontLayerTranslucencyGBufferParameters* FrontLayerReflectionGBuffer,
 		ERDGPassFlags ComputePassFlags);
 
-	bool RenderRayTracedTranslucency(
+	void RenderRayTracedTranslucencyView(
 		FRDGBuilder& GraphBuilder,
 		FViewInfo& View,
 		FSceneTextures& SceneTextures,
-		FLumenSceneFrameTemporaries& LumenFrameTemporaries,
+		FLumenSceneFrameTemporaries& FrameTemporaries,
+		const FFrontLayerTranslucencyData& FrontLayerTranslucencyData,
+		FRDGTextureRef& InOutFinalRadiance,
+		FRDGTextureRef& InOutBackgroundVisibility);
+
+	bool RenderRayTracedTranslucency(
+		FRDGBuilder& GraphBuilder,
+		FSceneTextures& SceneTextures,
+		FLumenSceneFrameTemporaries& FrameTemporaries,
 		const FFrontLayerTranslucencyData& FrontLayerTranslucencyData);
 
 	void RenderLumenFrontLayerTranslucencyReflections(
