@@ -616,6 +616,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = MergeSettings, meta = (EditCondition = "MergeType == EFixTinyGeoMergeType::MergeClusters", EditConditionHides))
 	bool bOnlyToConnected = true;
 
+	/** Whether to use the Proximity (as computed by the Proximity node) to determine which bones are connected, and thus can be considered for merging. Otherwise will compute and use a reasonable default connectivity. */
+	UPROPERTY(EditAnywhere, Category = MergeSettings, AdvancedDisplay)
+	bool bUseCollectionProximityForConnections = false;
+
 	/** Options for using the current bone selection */
 	UPROPERTY(EditAnywhere, Category = MergeSettings, meta = (DisplayName = "Bone Selection"))
 	EFixTinyGeoUseBoneSelection UseBoneSelection = EFixTinyGeoUseBoneSelection::NoEffect;

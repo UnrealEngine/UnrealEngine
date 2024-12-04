@@ -239,6 +239,23 @@ struct FGeometryCollectionProximitySpatial
 
 	}
 
+	TArray<TSet<int32>> MoveProximityToArray()
+	{
+		TArray<TSet<int32>> Proximity = MoveTemp(KnownProximity);
+		for (int32 GeoIdx = 0; GeoIdx < Proximity.Num(); ++GeoIdx)
+		{
+			for (const TPair<int32, bool>& PossibleContact : GeoInfo[GeoIdx].CandidateContacts)
+			{
+				if (PossibleContact.Value)
+				{
+					Proximity[GeoIdx].Add(PossibleContact.Key);
+					Proximity[PossibleContact.Key].Add(GeoIdx);
+				}
+			}
+		}
+		return Proximity;
+	}
+
 	bool AreFacesCoPlanar(const FGeometryCollection* Collection, int32 Idx0, int32 Idx1, float ProximityTolerance) const
 	{
 		// Assumes that faces have already been determined to be parallel.
@@ -697,6 +714,13 @@ void FGeometryCollectionProximityUtility::CopyProximityToConnectionGraph(const T
 	}
 }
 
+TArray<TSet<int32>> FGeometryCollectionProximityUtility::ComputePreciseProximity(const FGeometryCollection& Collection)
+{
+	using namespace UE::GeometryCollectionInternal;
+	FGeometryCollectionProximitySpatial Spatial(&Collection, PreciseProximityThreshold);
+	return Spatial.MoveProximityToArray();
+}
+
 void FGeometryCollectionProximityUtility::UpdateProximity(UE::GeometryCollectionConvexUtility::FConvexHulls* OptionalComputedHulls)
 {
 	using namespace UE::GeometryCollectionInternal;
@@ -728,9 +752,6 @@ void FGeometryCollectionProximityUtility::UpdateProximity(UE::GeometryCollection
 	}
 	else
 	{
-		// This threshold not exposed to the user via Properties.DistanceThreshold because it doesn't behave very well if increased to large values --
-		// the computation would become closer to O(n^2), and the results would likely be confusing/inconsistent
-		constexpr float PreciseProximityThreshold = .01f;
 		FGeometryCollectionProximitySpatial Spatial(Collection, PreciseProximityThreshold);
 		Spatial.MoveProximityToCollection(Collection);
 	}

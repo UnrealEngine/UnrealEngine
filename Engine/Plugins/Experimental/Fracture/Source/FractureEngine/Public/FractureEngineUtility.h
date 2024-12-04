@@ -73,7 +73,8 @@ public:
 		const bool InOnlyClusters,
 		const EFixTinyGeoNeighborSelectionMethod InNeighborSelection,
 		const bool InOnlyToConnected,
-		const bool InOnlySameParent);
+		const bool InOnlySameParent,
+		const bool bUseCollectionProximity = true);
 
 	static void RecomputeNormalsInGeometryCollection(FManagedArrayCollection& InOutCollection,
 		FDataflowTransformSelection InTransformSelection,

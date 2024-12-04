@@ -400,6 +400,7 @@ namespace UE
  * @param SmallTransformIndices		Transform indices of pieces that we want to merge
  * @param bUnionJoinedPieces		Try to 'union' the merged pieces, removing internal triangles and connecting the shared cut boundary
  * @param NeighborSelectionMethod	How to choose which neighbor to merge to
+ * @param bUseCollectionProximity	If true, will use the proximity data on the collection to decide which pieces are allowed to merge. Otherwise, a reasonable default proximity will be computed and used.
  */
 int32 PLANARCUT_API MergeBones(
 	FGeometryCollection& Collection,
@@ -408,7 +409,8 @@ int32 PLANARCUT_API MergeBones(
 	double MinVolume,
 	const TArrayView<const int32>& SmallTransformIndices,
 	bool bUnionJoinedPieces,
-	UE::PlanarCut::ENeighborSelectionMethod NeighborSelectionMethod
+	UE::PlanarCut::ENeighborSelectionMethod NeighborSelectionMethod,
+	bool bUseCollectionProximity = true
 );
 
 /**
@@ -421,6 +423,7 @@ int32 PLANARCUT_API MergeBones(
  * @param NeighborSelectionMethod	How to choose which neighbor to merge to
  * @param bOnlyMergeInProximity		Whether to only follow proximity graph, or to fall back to nearest center when for when no proximity links are found
  * @param bOnlySameParent			Whether to only merge nodes that have the same parent in the hierarchy
+ * @param bUseCollectionProximity	If true, will use the proximity data on the collection to decide which pieces are allowed to merge. Otherwise, a reasonable default proximity will be computed and used.
  */
 void PLANARCUT_API MergeClusters(
 	FGeometryCollection& Collection,
@@ -429,7 +432,8 @@ void PLANARCUT_API MergeClusters(
 	const TArrayView<const int32>& SmallTransformIndices,
 	UE::PlanarCut::ENeighborSelectionMethod NeighborSelectionMethod,
 	bool bOnlyMergeInProximity,
-	bool bOnlySameParent
+	bool bOnlySameParent,
+	bool bUseCollectionProximity = true
 );
 
 /**

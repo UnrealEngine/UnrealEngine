@@ -63,6 +63,9 @@ public:
 
 	CHAOS_API void EnumerateNeighbors(const Chaos::Facades::FCollectionHierarchyFacade& Hierarchy, int32 BoneIdx, TFunctionRef<void(int32)> NeighborFunc, bool bIncludeNeighborsInParentLevels = true, bool bFilterDuplicates = true);
 
+	// Method to compute the precise proximity, regardless of the proximity configuration on the collection
+	CHAOS_API static TArray<TSet<int32>> ComputePreciseProximity(const FGeometryCollection& InCollection);
+
 	// Stores stats about the contact between two geometries
 	struct FGeometryContactEdge
 	{
@@ -90,5 +93,9 @@ public:
 
 private:
 	FGeometryCollection* Collection;
+
+	// This threshold not exposed to the user via Properties.DistanceThreshold because it doesn't behave very well if increased to large values --
+	// the computation would become closer to O(n^2), and the results would likely be confusing/inconsistent
+	static constexpr float PreciseProximityThreshold = .01f;
 };
 

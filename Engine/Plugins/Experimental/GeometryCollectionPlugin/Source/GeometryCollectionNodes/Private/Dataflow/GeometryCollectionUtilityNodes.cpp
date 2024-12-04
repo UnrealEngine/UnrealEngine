@@ -645,7 +645,8 @@ void FFixTinyGeoDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FD
 				bOnlyClusters,
 				NeighborSelection,
 				bOnlyToConnected,
-				bOnlySameParent);
+				bOnlySameParent,
+				bUseCollectionProximityForConnections);
 
 			SetValue(Context, MoveTemp(InCollection), &Collection);
 

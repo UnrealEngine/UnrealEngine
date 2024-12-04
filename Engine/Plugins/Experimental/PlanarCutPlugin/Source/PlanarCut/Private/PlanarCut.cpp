@@ -1318,14 +1318,25 @@ int32 MergeBones(
 	double MinVolume,
 	const TArrayView<const int32>& SmallTransformIndices,
 	bool bUnionJoinedPieces,
-	UE::PlanarCut::ENeighborSelectionMethod NeighborSelectionMethod
+	UE::PlanarCut::ENeighborSelectionMethod NeighborSelectionMethod,
+	bool bUseCollectionProximity
 )
 {
 	FTransform CellsToWorld = FTransform::Identity;
 
 	FGeometryCollectionProximityUtility ProximityUtility(&Collection);
-	ProximityUtility.RequireProximity();
-	const TManagedArray<TSet<int32>>& Proximity = Collection.GetAttribute<TSet<int32>>("Proximity", FGeometryCollection::GeometryGroup);
+	TArray<TSet<int32>> LocalProximity;
+	const TArray<TSet<int32>>* UseProximity = nullptr;
+	if (!bUseCollectionProximity)
+	{
+		LocalProximity = ProximityUtility.ComputePreciseProximity(Collection);
+		UseProximity = &LocalProximity;
+	}
+	else
+	{
+		ProximityUtility.RequireProximity();
+		UseProximity = &Collection.GetAttribute<TSet<int32>>("Proximity", FGeometryCollection::GeometryGroup).GetConstArray();
+	}
 
 	// local array so we can populate it with all transforms if input was empty
 	TArray<int32> TransformIndices(TransformIndicesView);
@@ -1488,7 +1499,7 @@ int32 MergeBones(
 			}
 		}
 
-		const TSet<int32>& Prox = Proximity[SmallIdx];
+		const TSet<int32>& Prox = (*UseProximity)[SmallIdx];
 		double BestScore = -FMathd::MaxReal;
 		int32 BestNbrIdx = INDEX_NONE;
 		for (int32 NbrIdx : Prox)
@@ -1697,7 +1708,8 @@ void MergeClusters(
 	const TArrayView<const int32>& SmallTransformIndices,
 	UE::PlanarCut::ENeighborSelectionMethod NeighborSelectionMethod,
 	bool bOnlyMergeInProximity,
-	bool bOnlySameParent
+	bool bOnlySameParent,
+	bool bUseCollectionProximity
 )
 {
 	if (Collection.NumElements(FGeometryCollection::TransformGroup) == 0)
@@ -1707,8 +1719,18 @@ void MergeClusters(
 	}
 
 	FGeometryCollectionProximityUtility ProximityUtility(&Collection);
-	ProximityUtility.RequireProximity();
-	const TManagedArray<TSet<int32>>& Proximity = Collection.GetAttribute<TSet<int32>>("Proximity", FGeometryCollection::GeometryGroup);
+	TArray<TSet<int32>> LocalProximity;
+	const TArray<TSet<int32>>* UseProximity = nullptr;
+	if (!bUseCollectionProximity)
+	{
+		LocalProximity = ProximityUtility.ComputePreciseProximity(Collection);
+		UseProximity = &LocalProximity;
+	}
+	else
+	{
+		ProximityUtility.RequireProximity();
+		UseProximity = &Collection.GetAttribute<TSet<int32>>("Proximity", FGeometryCollection::GeometryGroup).GetConstArray();
+	}
 	const TManagedArray<int32>* Level = Collection.FindAttribute<int32>("Level", FGeometryCollection::TransformGroup);
 	if (!ensure(Level != nullptr))
 	{
@@ -1737,7 +1759,7 @@ void MergeClusters(
 	// only selects rigid or cluster bones
 	// Note we do the traversal each time rather using a pre-computed connection graph because the cluster neighbors will change as we merge clusters
 	// (the Proximity attribute should be stable because it is on the geometry group, not the transform group)
-	auto GetSameLevelNeighbors = [&Collection, &Proximity, &Level, bOnlySameParent](int32 BoneIdx, TSet<int32>& OutNeighbors) -> void
+	auto GetSameLevelNeighbors = [&Collection, &UseProximity, &Level, bOnlySameParent](int32 BoneIdx, TSet<int32>& OutNeighbors) -> void
 	{
 		int32 TargetLevel = (*Level)[BoneIdx];
 		TArray<int32> ToProcess;
@@ -1750,7 +1772,7 @@ void MergeClusters(
 			if (Collection.SimulationType[ProcessIdx] == FGeometryCollection::ESimulationTypes::FST_Rigid
 				&& Collection.TransformToGeometryIndex[ProcessIdx] != INDEX_NONE)
 			{
-				for (int32 NbrGeo : Proximity[Collection.TransformToGeometryIndex[ProcessIdx]])
+				for (int32 NbrGeo : (*UseProximity)[Collection.TransformToGeometryIndex[ProcessIdx]])
 				{
 					// Traverse parents to find a same-level cluster on this neighbor
 					int32 TraverseParent = Collection.TransformIndex[NbrGeo];

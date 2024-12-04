@@ -233,7 +233,8 @@ void FFractureEngineUtility::FixTinyGeo(FManagedArrayCollection& InOutCollection
 	const bool InOnlyClusters,
 	const EFixTinyGeoNeighborSelectionMethod InNeighborSelection,
 	const bool InOnlyToConnected,
-	const bool InOnlySameParent)
+	const bool InOnlySameParent,
+	const bool bUseCollectionProximity)
 {
 	if (TUniquePtr<FGeometryCollection> GeomCollection = TUniquePtr<FGeometryCollection>(InOutCollection.NewCopy<FGeometryCollection>()))
 	{
@@ -262,6 +263,13 @@ void FFractureEngineUtility::FixTinyGeo(FManagedArrayCollection& InOutCollection
 				SelectionMethod = UE::PlanarCut::ENeighborSelectionMethod::NearestCenter;
 			}
 
+			// Make sure we have non-stale proximity data if we will use it
+			if (bUseCollectionProximity)
+			{
+				FGeometryCollectionProximityUtility ProximityUtility(GeomCollection.Get());
+				ProximityUtility.UpdateProximity();
+			}
+
 			if (InMergeType == EFixTinyGeoMergeType::MergeGeometry)
 			{
 				MergeBones(*GeomCollection,
@@ -270,7 +278,8 @@ void FFractureEngineUtility::FixTinyGeo(FManagedArrayCollection& InOutCollection
 					MinVolume,
 					SmallIndices,
 					false, /*bUnionJoinedPieces*/ // Note: Union-ing the pieces is nicer in theory, but can leave cracks and non-manifold garbage
-					SelectionMethod);
+					SelectionMethod,
+					bUseCollectionProximity);
 			}
 			else
 			{
@@ -280,7 +289,8 @@ void FFractureEngineUtility::FixTinyGeo(FManagedArrayCollection& InOutCollection
 					SmallIndices,
 					SelectionMethod,
 					InOnlyToConnected,
-					InOnlySameParent);
+					InOnlySameParent,
+					bUseCollectionProximity);
 			}
 
 			InOutCollection = (const FManagedArrayCollection&)(*GeomCollection);
