@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Rigs/RigHierarchy.h"
 #include "Rigs/RigHierarchyPose.h"
+#include "Logging/TokenizedMessage.h"
 
 #include "ControlRigTestData.generated.h"
 
@@ -90,6 +91,7 @@ public:
 
 	UControlRigTestData()
 		: Tolerance(0.001)
+		, EnableTest(true)
 		, LastFrameIndex(INDEX_NONE)
 		, DesiredRecordingDuration(0.0)
 		, TimeAtStartOfRecording(0.0)
@@ -147,6 +149,16 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "ControlRigTestData")
 	TArray<FName> EventQueue;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "ControlRigTestData", AssetRegistrySearchable)
+	bool EnableTest;
+
+	bool IsTestEnabled() const
+	{
+		return EnableTest;
+	}
+
+	bool PerformTest(UControlRig* InSubject, TFunction<void(EMessageSeverity::Type, const FString&)> InLogFunction) const;
 
 private:
 
