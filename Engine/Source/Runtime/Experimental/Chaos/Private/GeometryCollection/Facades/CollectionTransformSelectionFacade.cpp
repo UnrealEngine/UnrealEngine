@@ -1206,7 +1206,7 @@ namespace GeometryCollection::Facades
 			const int32 NumVertices = ConstCollection.NumElements(FGeometryCollection::VerticesGroup);
 
 			TArray<TArray<int32>> VertexToFaceIndices;
-			VertexToFaceIndices.Reset(NumVertices);
+			VertexToFaceIndices.SetNum(NumVertices);
 
 			const TManagedArray<FIntVector>& Indices = IndicesAttribute.Get();
 
