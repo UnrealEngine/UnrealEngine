@@ -184,12 +184,19 @@ UComputeDataProvider* UPCGDataCollectionUploadDataInterface::CreateDataProvider(
 	Provider->Binding = Binding;
 
 	// Pick the data items from input data collection using any of the compute graph element virtual input pin labels.
-	// TODO: Ideally we could call ProducerSettings->ComputeOutputPinDataDesc() but some settings do not have associated nodes/pins.
 	check(!DownstreamInputPinLabelAliases.IsEmpty());
-	Provider->PinDesc = FPCGDataCollectionDesc::BuildFromInputDataCollectionAndInputPinLabel(
-		Binding->InputDataCollection,
-		DownstreamInputPinLabelAliases[0],
-		Binding);
+
+	if (ProducerSettings && Cast<UPCGNode>(ProducerSettings->GetOuter()))
+	{
+		ensure(Binding->GetOutputPinDataDesc_GameThread(OutputPinLabel, ProducerSettings, Provider->PinDesc));
+	}
+	else
+	{
+		Provider->PinDesc = FPCGDataCollectionDesc::BuildFromInputDataCollectionAndInputPinLabel(
+			Binding->InputDataCollection,
+			DownstreamInputPinLabelAliases[0],
+			Binding);
+	}
 
 	Provider->DownstreamInputPinLabels = DownstreamInputPinLabelAliases;
 

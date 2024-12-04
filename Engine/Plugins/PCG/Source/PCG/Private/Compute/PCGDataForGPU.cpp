@@ -634,7 +634,7 @@ namespace PCGDataForGPUHelpers
 
 			// Add data from connected upstream output pin.
 			FPCGDataCollectionDesc EdgeDesc;
-			if (ensure(UpstreamSettings->ComputeOutputPinDataDesc(UpstreamOutputPin, Binding, EdgeDesc)))
+			if (ensure(Binding->GetOutputPinDataDesc_GameThread(UpstreamOutputPin, UpstreamSettings, EdgeDesc)))
 			{
 				PinDesc.Combine(EdgeDesc);
 			}

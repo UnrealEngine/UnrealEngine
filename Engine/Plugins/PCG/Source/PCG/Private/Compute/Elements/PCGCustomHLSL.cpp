@@ -224,7 +224,7 @@ int UPCGCustomHLSLSettings::GetProcessingElemCountForInputPin(const UPCGPin* Inp
 			check(UpstreamSettings);
 
 			FPCGDataCollectionDesc PinDesc;
-			if (ensure(UpstreamSettings->ComputeOutputPinDataDesc(UpstreamOutputPin, Binding, PinDesc)))
+			if (ensure(Binding->GetOutputPinDataDesc_GameThread(UpstreamOutputPin, UpstreamSettings, PinDesc)))
 			{
 				ProcessingElemCount += PinDesc.ComputeDataElementCount(InputPin->Properties.AllowedTypes);
 			}
@@ -258,7 +258,7 @@ int UPCGCustomHLSLSettings::ComputeKernelThreadCount(const UPCGDataBinding* Bind
 			if (const UPCGPin* OutputPin = GetFirstOutputPin())
 			{
 				FPCGDataCollectionDesc Desc;
-				if (ensure(ComputeOutputPinDataDesc(OutputPin, Binding, Desc)))
+				if (ensure(Binding->GetOutputPinDataDesc_GameThread(OutputPin, this, Desc)))
 				{
 					ThreadCount = Desc.ComputeDataElementCount(EPCGDataType::Any);
 				}
@@ -1535,7 +1535,7 @@ bool UPCGCustomHLSLSettings::AreKernelAttributesValid(FPCGContext* InContext, FT
 			check(OutputPin);
 
 			FPCGDataCollectionDesc PinDesc;
-			if (ensure(ComputeOutputPinDataDesc(OutputPin, DataBinding, PinDesc)))
+			if (ensure(DataBinding->GetOutputPinDataDesc_GameThread(OutputPin, this, PinDesc)))
 			{
 				OutputPinDescs.Add(OutputPin->Properties.Label, PinDesc);
 			}

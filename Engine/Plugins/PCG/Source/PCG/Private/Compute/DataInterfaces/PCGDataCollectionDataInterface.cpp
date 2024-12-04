@@ -431,7 +431,7 @@ UComputeDataProvider* UPCGDataCollectionDataInterface::CreateDataProvider(TObjec
 	UPCGDataBinding* Binding = CastChecked<UPCGDataBinding>(InBinding);
 
 	FPCGDataCollectionDesc PinDataDesc;
-	ensure(ProducerSettings->ComputeOutputPinDataDesc(OutputPinLabel, Binding, PinDataDesc));
+	ensure(Binding->GetOutputPinDataDesc_GameThread(OutputPinLabel, ProducerSettings, PinDataDesc));
 
 	if (PCGComputeHelpers::IsBufferSizeTooLarge(PinDataDesc.ComputePackedSizeBytes()))
 	{

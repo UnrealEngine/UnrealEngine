@@ -114,7 +114,7 @@ int UPCGCopyPointsSettings::ComputeKernelThreadCount(const UPCGDataBinding* Bind
 	int ThreadCount = 0;
 
 	FPCGDataCollectionDesc OutputPinDesc;
-	if (ensure(ComputeOutputPinDataDesc(OutPin, Binding, OutputPinDesc)))
+	if (ensure(Binding->GetOutputPinDataDesc_GameThread(OutPin, this, OutputPinDesc)))
 	{
 		for (const FPCGDataDesc& DataDesc : OutputPinDesc.DataDescs)
 		{
