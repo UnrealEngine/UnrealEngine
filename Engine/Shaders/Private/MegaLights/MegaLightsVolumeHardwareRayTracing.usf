@@ -14,7 +14,6 @@ float RayTracingBias;
 float RayTracingEndBias;
 float RayTracingNormalBias;
 uint VolumeDebugMode;
-uint VolumeDebugSliceIndex;
 float3 VolumeFrameJitterOffset;
 uint MaxTraversalIterations;
 uint MeshSectionVisibilityTest;

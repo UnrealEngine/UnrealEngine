@@ -9,7 +9,6 @@
 #include "MegaLightsVolume.ush"
 #include "../Lumen/LumenReflectionDenoiserCommon.ush"
 
-int VolumeDebugSliceIndex;
 float3 VolumeFrameJitterOffset;
 float VolumeInverseSquaredLightDistanceBiasScale;
 uint3 VolumeSampleViewSize;

@@ -134,7 +134,6 @@ RWTexture3D<uint> RWVolumeLightSamples;
 
 Buffer<uint> CompactedTraceTexelData;
 Buffer<uint> CompactedTraceTexelAllocator;
-uint VolumeDebugSliceIndex;
 
 #ifdef VolumeSoftwareRayTraceLightSamplesCS
 

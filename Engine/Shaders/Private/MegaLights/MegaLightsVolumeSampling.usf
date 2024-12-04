@@ -10,7 +10,6 @@
 #include "MegaLightsRayTracing.ush"
 
 uint VolumeDebugMode;
-int VolumeDebugSliceIndex;
 float3 VolumeFrameJitterOffset;
 uint3 NumSamplesPerVoxel;
 float VolumeMinSampleWeight;
