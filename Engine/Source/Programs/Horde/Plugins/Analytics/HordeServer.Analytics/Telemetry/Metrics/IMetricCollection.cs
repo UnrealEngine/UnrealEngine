@@ -36,8 +36,7 @@ namespace HordeServer.Telemetry.Metrics
 		/// <param name="metricIds">Metrics to search for</param>
 		/// <param name="minTime">Start of the time period to query</param>
 		/// <param name="maxTime">End of the time period to query</param>
-		/// <param name="groups">Grouping keys to filter results</param>
-		/// <param name="enumerate">Whether to enumerate results, avoiding additional filtering</param> 
+		/// <param name="groups">Grouping keys to filter results</param>		
 		/// <param name="maxResults">Maximum number of results to return</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		Task<List<IMetric>> FindAsync(TelemetryStoreId storeId, MetricId[] metricIds, DateTime? minTime = null, DateTime? maxTime = null, string[]? groups = null, int maxResults = 50, CancellationToken cancellationToken = default);
