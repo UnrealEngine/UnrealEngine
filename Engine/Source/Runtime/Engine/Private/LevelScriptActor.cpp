@@ -48,7 +48,9 @@ ALevelScriptActor::ALevelScriptActor(const FObjectInitializer& ObjectInitializer
 
 void ALevelScriptActor::PreInitializeComponents()
 {
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if (UInputDelegateBinding::SupportsInputDelegate(GetClass()) && !InputComponent)
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		// create an InputComponent object so that the level script actor can bind key events
 		InputComponent = NewObject<UInputComponent>(this, UInputSettings::GetDefaultInputComponentClass());

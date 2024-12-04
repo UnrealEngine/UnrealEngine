@@ -489,7 +489,9 @@ void APawn::PawnClientRestart()
 			{
 				SetupPlayerInputComponent(InputComponent);
 				InputComponent->RegisterComponent();
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				if (UInputDelegateBinding::SupportsInputDelegate(GetClass()))
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS	
 				{
 					InputComponent->bBlockInput = bBlockInput;
 					UInputDelegateBinding::BindInputDelegatesWithSubojects(this, InputComponent);

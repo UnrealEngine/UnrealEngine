@@ -45,6 +45,7 @@ class UInputDelegateBinding : public UDynamicBlueprintBinding
 	virtual void BindToInputComponent(UInputComponent* InputComponent, UObject* ObjectToBindTo) const { };
 
 	/** Returns true if the given class supports input binding delegates (i.e. it is a BP generated class) */
+	UE_DEPRECATED(5.6, "SupportsInputDelegate is deprecated. All UClasses will be considered valid for input delegate support.")
 	static ENGINE_API bool SupportsInputDelegate(const UClass* InClass);
 
 	/**

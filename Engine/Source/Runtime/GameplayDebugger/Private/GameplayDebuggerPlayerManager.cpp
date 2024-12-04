@@ -52,7 +52,9 @@ void AGameplayDebuggerPlayerManager::PostInitProperties()
 			InputComponent->RegisterComponent();
 		}
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		if (UInputDelegateBinding::SupportsInputDelegate(GetClass()))
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		{
 			UInputDelegateBinding::BindInputDelegates(GetClass(), InputComponent);
 		}

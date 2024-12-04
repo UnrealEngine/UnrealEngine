@@ -4,6 +4,12 @@
 #include "Engine/BlueprintGeneratedClass.h"
 #include "GameFramework/Actor.h"
 #include "Components/InputComponent.h"
+#include "HAL/IConsoleManager.h"
+
+static bool bAlwaysAllowInputDelegateBindings = true;
+static FAutoConsoleVariableRef CVarAlwaysAllowInputDelegateBindings(TEXT("Input.bAlwaysAllowInputDelegateBindings"),
+	bAlwaysAllowInputDelegateBindings,
+	TEXT("If true then UInputDelegateBinding::SupportsInputDelegate will always return true. Otherwise, only blueprint generated class will support dynamic input delegates"));
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(InputDelegateBinding)
 
@@ -19,14 +25,21 @@ UInputDelegateBinding::UInputDelegateBinding(const FObjectInitializer& ObjectIni
 	}
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 bool UInputDelegateBinding::SupportsInputDelegate(const UClass* InClass)
 {
-	return !!Cast<UBlueprintGeneratedClass>(InClass);
+	// We want to treat every class as supporting input delegate binding no matter what,
+	// because even with a native UClass it can still have blueprint generated subobjects/components
+	// who need to be dynamically bound.
+	return bAlwaysAllowInputDelegateBindings || Cast<UBlueprintGeneratedClass>(InClass);
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void UInputDelegateBinding::BindInputDelegates(const UClass* InClass, UInputComponent* InputComponent, UObject* InObjectToBindTo /* = nullptr */)
 {
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if (InClass && InputComponent && SupportsInputDelegate(InClass))
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		ensureMsgf(InputComponent, TEXT("Attempting to bind input delegates to an invalid Input Component!"));
 		
@@ -57,7 +70,9 @@ void UInputDelegateBinding::BindInputDelegatesWithSubojects(AActor* InActor, UIn
 
 	const UClass* ActorClass = InActor ? InActor->GetClass() : nullptr;
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if (ActorClass && InputComponent && SupportsInputDelegate(ActorClass))
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		// Bind any input delegates on the base actor class
 		UInputDelegateBinding::BindInputDelegates(ActorClass, InputComponent, InputComponent->GetOwner());

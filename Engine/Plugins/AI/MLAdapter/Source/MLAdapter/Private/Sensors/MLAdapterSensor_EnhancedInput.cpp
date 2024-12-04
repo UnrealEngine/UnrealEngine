@@ -97,7 +97,9 @@ void UMLAdapterSensor_EnhancedInput::OnAvatarSet(AActor* Avatar)
 	if (Pawn != nullptr)
 	{
 		UClass* PawnClass = Pawn->GetClass();
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		if (UInputDelegateBinding::SupportsInputDelegate(PawnClass))
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		{
 			InputComponent = NewObject<UEnhancedInputComponent>(Pawn, UInputSettings::GetDefaultInputComponentClass());
 			InputComponent->RegisterComponent();
