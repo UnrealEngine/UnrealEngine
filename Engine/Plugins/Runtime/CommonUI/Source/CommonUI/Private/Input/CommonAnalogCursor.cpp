@@ -70,11 +70,13 @@ void FCommonAnalogCursor::Tick(const float DeltaTime, FSlateApplication& SlateAp
 		RefreshCursorSettings();
 		if (!IsViewportWindowInFocusPath(ActionRouter))
 		{
+			LastCursorTarget.Reset();
 			return;
 		}
 #endif
 		if (bIsAnalogMovementEnabled)
 		{
+			LastCursorTarget.Reset();
 			const FVector2D NewPosition = CalculateTickedCursorPosition(DeltaTime, SlateApp, SlateUser);
 
 			UCommonInputSubsystem& InputSubsystem = ActionRouter.GetInputSubsystem();
@@ -207,6 +209,11 @@ void FCommonAnalogCursor::Tick(const float DeltaTime, FSlateApplication& SlateAp
 				}
 			}
 		}
+	}
+	else
+	{
+		// Since we're not processing cursor target this frame, the cursor position may change externally and therefore invalidate our cache
+		LastCursorTarget.Reset();
 	}
 }
 
