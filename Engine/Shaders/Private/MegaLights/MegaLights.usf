@@ -194,7 +194,7 @@ void TileClassificationCS(
 			RWTileData[DataStride * TileMode + MegaLightsTileIndex] = PackTile(TileCoord);
 
 			#if DEBUG_MODE && !DOWNSAMPLED_CLASSIFICATION
-			if (DebugMode == 2)
+			if (DebugMode == DEBUG_MODE_TILE_CLASSIFICATION)
 			{
 				FShaderPrintContext Ctx = InitShaderPrintContext(true, uint2(50, 50));
 				float4 Color = ColorWhite;

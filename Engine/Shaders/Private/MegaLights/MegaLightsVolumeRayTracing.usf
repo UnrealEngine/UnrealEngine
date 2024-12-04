@@ -152,14 +152,7 @@ void VolumeSoftwareRayTraceLightSamplesCS(
 		const uint3 DownsampledVolumeCoord = SampleCoordToDownsampledVolumeCoord(SampleCoord);
 		const uint3 VolumeCoord = DownsampledVolumeCoordToVolumeCoord(DownsampledVolumeCoord);
 
-		FDebug Debug;
-		#if DEBUG_MODE
-		{
-			int2 DebugScreenCoord = GetDebugScreenCoord();
-			Debug.bActive = all(DownsampledVolumeCoord == int3(DebugScreenCoord >> MegaLightsVolumePixelSizeShift, VolumeDebugSliceIndex) / DOWNSAMPLE_FACTOR);
-			Debug.Context = InitShaderPrintContext(true, float2(0.5, 0.5));
-		}
-		#endif
+		FShaderPrintContext DebugContext = InitVolumeDebugContext(DownsampledVolumeCoord, /*bDownsampled*/ true, float2(0.5, 0.5));
 
 		float SceneDepth;
 		float3 TranslatedWorldPosition = ComputeCellTranslatedWorldPosition(VolumeCoord, VolumeFrameJitterOffset, SceneDepth);
@@ -184,8 +177,7 @@ void VolumeSoftwareRayTraceLightSamplesCS(
 			RWVolumeLightSamples[SampleCoord] = PackLightSample(LightSample);
 		}
 
-		#if DEBUG_MODE
-		if (Debug.bActive && VolumeDebugMode == DEBUG_MODE_VISUALIZE_TRACING)
+		if (DebugContext.bIsActive && VolumeDebugMode == DEBUG_MODE_VISUALIZE_TRACING)
 		{
 			const FLocalLightData LocalLightData = GetLocalLightDataNonStereo(LightSample.LocalLightIndex);
 			const FDeferredLightData LightData = ConvertToDeferredLight(LocalLightData);
@@ -194,9 +186,8 @@ void VolumeSoftwareRayTraceLightSamplesCS(
 			float3 RayEnd = TraceInput.TranslatedWorldRayStart + TraceInput.WorldRayDirection * (bHit ? SDFResult.HitTime : TraceInput.MaxTraceDistance);
 			float4 RayColor = float4(LightData.Color.xyz / Luminance(LightData.Color.xyz), 1.0f);
 
-			AddLineTWS(Debug.Context, RayStart, RayEnd, RayColor);
+			AddLineTWS(DebugContext, RayStart, RayEnd, RayColor);
 		}
-		#endif
 	}
 }
 

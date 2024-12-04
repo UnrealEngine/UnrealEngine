@@ -6,7 +6,7 @@
 #include "../Nanite/NaniteHZBCull.ush"
 
 /** 
- * Returns sample jitter offset in the range [0, DOWNSAMPLE_FACTOR - 1]
+ * Returns sample jitter offset in the range [0, VOLUME_DOWNSAMPLE_FACTOR - 1]
  */
 uint3 GetSampleVoxelCoordJitter(uint3 DownsampledVolumeCoord)
 {
@@ -25,12 +25,12 @@ uint3 GetSampleVoxelCoordJitter(uint3 DownsampledVolumeCoord)
 
 uint3 DownsampledVolumeCoordToVolumeCoord(uint3 DownsampledVolumeCoord)
 {
-	return DownsampledVolumeCoord * DOWNSAMPLE_FACTOR + GetSampleVoxelCoordJitter(DownsampledVolumeCoord);
+	return DownsampledVolumeCoord * VOLUME_DOWNSAMPLE_FACTOR + GetSampleVoxelCoordJitter(DownsampledVolumeCoord);
 }
 
 uint3 VolumeCoordToDownsampledVolumeCoord(uint3 VolumeCoord)
 {
-	return VolumeCoord / DOWNSAMPLE_FACTOR;
+	return VolumeCoord / VOLUME_DOWNSAMPLE_FACTOR;
 }
 
 uint2 VolumeCoordToNoiseCoord(uint3 VolumeCoord)
@@ -172,4 +172,20 @@ bool IsFroxelVisible(uint3 GridCoordinate, float FootprintMargin)
 	}
 
 	return true;
+}
+
+FShaderPrintContext InitVolumeDebugContext(uint3 VolumeCoord, bool bDownsampled, float2 StartPos)
+{
+	FShaderPrintContext DebugContext;
+#if DEBUG_MODE
+	int3 DebugScreenCoord = int3(GetDebugScreenCoord(), VolumeDebugSliceIndex);
+	if (bDownsampled)
+	{
+		DebugScreenCoord = DebugScreenCoord >> DownsampleFactorMultShift;
+	}
+	DebugContext = InitShaderPrintContext(all(VolumeCoord == DebugScreenCoord), StartPos);
+#else
+	DebugContext = InitShaderPrintContext(false, StartPos);
+#endif
+	return DebugContext;
 }

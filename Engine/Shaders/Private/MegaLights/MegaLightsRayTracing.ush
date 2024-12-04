@@ -25,7 +25,7 @@ uint3 SampleCoordToDownsampledVolumeCoord(uint3 SampleCoord)
 uint2 SampleCoordToScreenCoord(uint2 SampleCoord)
 {
 	uint2 DownsampledScreenCoord = SampleCoordToDownsampledScreenCoord(SampleCoord);
-	return DownsampledScreenCoord * DOWNSAMPLE_FACTOR + GetSampleScreenCoordJitter(DownsampledScreenCoord);
+	return (DownsampledScreenCoord << DownsampleFactorMultShift) + GetSampleScreenCoordJitter(DownsampledScreenCoord);
 }
 
 bool GenerateShadowRay(

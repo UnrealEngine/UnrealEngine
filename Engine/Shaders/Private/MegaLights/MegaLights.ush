@@ -3,7 +3,7 @@
 #pragma once
 
 // Change this to force recompilation of all MegaLights shaders
-#pragma message("UESHADERMETADATA_VERSION 6A03D4CD-96F2-41AB-9F63-DD39598785AD")
+#pragma message("UESHADERMETADATA_VERSION 1F5D2928-C5AC-A27C-9099-190D11B86C7F")
 
 #include "/Engine/Shared/MegaLightsDefinitions.h"
 
@@ -52,6 +52,10 @@ bool IsTexturedLightTileType(uint TileType)
 	#define USE_SOURCE_TEXTURE 0
 #endif
 
+#ifndef DEBUG_MODE
+	#define SHADER_PRINT_ALLOW 0
+#endif
+
 #include "../LightGridCommon.ush"
 #define SUPPORT_CONTACT_SHADOWS 0
 #define NON_DIRECTIONAL_DIRECT_LIGHTING 0
@@ -59,22 +63,21 @@ bool IsTexturedLightTileType(uint TileType)
 #include "../SceneData.ush"
 #include "../Hash.ush"
 
-#if DEBUG_MODE
-	#include "../ShaderPrint.ush"
-	#define FontValue FontWhite
-	#define FontSelected FontRed
-	#define FontTitle FontEmerald
-#endif
+#include "../ShaderPrint.ush"
+#define FontValue FontWhite
+#define FontSelected FontRed
+#define FontTitle FontEmerald
 
 #include "../Lumen/LumenPosition.ush"
 #include "../HairStrands/HairStrandsEnvironmentLightingCommon.ush"
 
-#define DEBUG_MODE_VISUALIZE_TRACING  1
-#define DEBUG_MODE_VISUALIZE_SAMPLING 2
+#define DEBUG_MODE_VISUALIZE_TRACING	1
+#define DEBUG_MODE_VISUALIZE_SAMPLING	2
+#define DEBUG_MODE_TILE_CLASSIFICATION	3
 
-#if DEBUG_MODE
 void PrintTileTypeString(inout FShaderPrintContext Context, uint TileType, FFontColor InColor = FontWhite)
 {
+#if DEBUG_MODE
 	switch (TileType)
 	{
 		case TILE_MODE_SIMPLE_SHADING:							Print(Context, TEXT("Simple               "), InColor); break;
@@ -93,16 +96,8 @@ void PrintTileTypeString(inout FShaderPrintContext Context, uint TileType, FFont
 		case TILE_MODE_COMPLEX_SPECIAL_SHADING_RECT_TEXTURED:	Print(Context, TEXT("Complex Sp.Text. Rect"), InColor); break;
 	#endif
 	}
+#endif
 }
-#endif
-
-struct FDebug
-{
-#if DEBUG_MODE
-	bool bActive;
-	FShaderPrintContext Context;
-#endif
-};
 
 uint bOverrideCursorPosition;
 int2 GetDebugScreenCoord()
@@ -111,6 +106,22 @@ int2 GetDebugScreenCoord()
 	const int2 CursorPosition = bOverrideCursorPosition > 0 ? OverrideCursorPosition : View.CursorPosition * View.ViewResolutionFraction;
 	const int2 DebugScreenCoord = CursorPosition.x >= 0 ? View.ViewRectMin.xy + CursorPosition : -1;	
 	return DebugScreenCoord;
+}
+
+FShaderPrintContext InitDebugContext(uint2 ScreenCoord, bool bDownsampled, float2 StartPos)
+{
+	FShaderPrintContext DebugContext;
+#if DEBUG_MODE
+	int2 DebugScreenCoord = GetDebugScreenCoord();
+	if (bDownsampled)
+	{
+		DebugScreenCoord = DebugScreenCoord >> DownsampleFactorMultShift;
+	}
+	DebugContext = InitShaderPrintContext(all(ScreenCoord == DebugScreenCoord), StartPos);
+#else
+	DebugContext = InitShaderPrintContext(false, StartPos);
+#endif
+	return DebugContext;
 }
 
 uint PackTile(uint2 TileCoord)
@@ -201,26 +212,32 @@ FLightSampleRay UnpackLightSampleRay(uint Packed)
 }
 
 uint MegaLightsStateFrameIndex;
+uint DownsampleFactorMultShift;
 
 /** 
  * Returns sample jitter offset in the range [0, DOWNSAMPLE_FACTOR - 1]
  */
 uint2 GetSampleScreenCoordJitter(uint2 DownsampledScreenCoord)
 {
-	uint2 CellIndex = DownsampledScreenCoord % 2;
-	uint LinearIndex = CellIndex.x + CellIndex.y * 2;
-	LinearIndex = (LinearIndex + MegaLightsStateFrameIndex) % 4;
+	uint2 Jitter = 0;
 
-	// 4-rooks sampling pattern
-	uint2 Jitter;
-	Jitter.x = LinearIndex & 0x02 ? 1 : 0;
-	Jitter.y = LinearIndex & 0x01 ? 0 : 1;
+	if (DownsampleFactorMultShift > 0)
+	{
+		uint2 CellIndex = DownsampledScreenCoord % 2;
+		uint LinearIndex = CellIndex.x + CellIndex.y * 2;
+		LinearIndex = (LinearIndex + MegaLightsStateFrameIndex) % 4;
+
+		// 4-rooks sampling pattern
+		Jitter.x = LinearIndex & 0x02 ? 1 : 0;
+		Jitter.y = LinearIndex & 0x01 ? 0 : 1;	
+	}
+
 	return Jitter;
 }
 
 uint2 DownsampledScreenCoordToScreenCoord(uint2 DownsampledScreenCoord)
 {
-	return DownsampledScreenCoord * DOWNSAMPLE_FACTOR + GetSampleScreenCoordJitter(DownsampledScreenCoord);
+	return (DownsampledScreenCoord << DownsampleFactorMultShift) + GetSampleScreenCoordJitter(DownsampledScreenCoord);
 }
 
 float2 DownsampledScreenCoordToScreenUV(uint2 DownsampledScreenCoord)

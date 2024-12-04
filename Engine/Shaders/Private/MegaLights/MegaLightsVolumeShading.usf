@@ -114,38 +114,29 @@ void VolumeShadeLightSamplesCS(
 	uint3 VolumeCoord = DispatchThreadId.xyz;
 	if (all(VolumeCoord < VolumeViewSize))
 	{
-		FDebug Debug;
-		#if DEBUG_MODE
-		{
-			int2 DebugScreenCoord = GetDebugScreenCoord();
-			Debug.bActive = all(VolumeCoord == int3(DebugScreenCoord >> MegaLightsVolumePixelSizeShift, VolumeDebugSliceIndex));
-			Debug.Context = InitShaderPrintContext(true, float2(0.5, 0.05));
-		}
-		#endif
+		FShaderPrintContext DebugContext = InitVolumeDebugContext(VolumeCoord, /*bDownsampled*/ false, float2(0.5, 0.05));
 
 		float SceneDepth = 0.0f;
 		const float3 TranslatedWorldPosition = ComputeCellTranslatedWorldPosition(VolumeCoord, VolumeFrameJitterOffset, SceneDepth);
 		const float3 CameraVector = normalize(TranslatedWorldPosition - View.TranslatedWorldCameraOrigin);
 
-		#if DEBUG_MODE
-		if (Debug.bActive)
+		if (DebugContext.bIsActive)
 		{
-			Print(Debug.Context, TEXT("VolumeShadeLightSamples"));
-			Newline(Debug.Context);
-			Print(Debug.Context, TEXT("Coord: "));
-			Print(Debug.Context, VolumeCoord);
-			Newline(Debug.Context);
-			Print(Debug.Context, TEXT("TileCoord: "));
-			Print(Debug.Context, GroupId.xyz);
-			Newline(Debug.Context);
-			Print(Debug.Context, TEXT("TWS: "));
-			Print(Debug.Context, TranslatedWorldPosition);
-			AddCrossTWS(Debug.Context, TranslatedWorldPosition, 5.0f, float4(0, 0, 1, 1));
+			Print(DebugContext, TEXT("VolumeShadeLightSamples"));
+			Newline(DebugContext);
+			Print(DebugContext, TEXT("Coord: "));
+			Print(DebugContext, VolumeCoord);
+			Newline(DebugContext);
+			Print(DebugContext, TEXT("TileCoord: "));
+			Print(DebugContext, GroupId.xyz);
+			Newline(DebugContext);
+			Print(DebugContext, TEXT("TWS: "));
+			Print(DebugContext, TranslatedWorldPosition);
+			AddCrossTWS(DebugContext, TranslatedWorldPosition, 5.0f, float4(0, 0, 1, 1));
 
-			Newline(Debug.Context);
-			Print(Debug.Context, TEXT("LightId   | Weight    | Lighting"));
+			Newline(DebugContext);
+			Print(DebugContext, TEXT("LightId   | Weight    | Lighting"));
 		}
-		#endif
 
 		float SceneDepth2 = 0.0f;
 		float SceneDepth3 = 0.0f;
@@ -156,7 +147,7 @@ void VolumeShadeLightSamplesCS(
 		float DistanceBiasSqr = max(CellRadius * VolumeInverseSquaredLightDistanceBiasScale, 1);
 		DistanceBiasSqr *= DistanceBiasSqr;
 
-		int3 DownsampledVolumeCoord000 = int3(VolumeCoord - 1) / DOWNSAMPLE_FACTOR;
+		int3 DownsampledVolumeCoord000 = int3(VolumeCoord - 1) / VOLUME_DOWNSAMPLE_FACTOR;
 		int3 VolumeCoordOffset = VolumeCoord - DownsampledVolumeCoord000 * 2;
 		int3 SampleOffset000 = GetSampleVoxelCoordJitter(DownsampledVolumeCoord000 + uint3(0, 0, 0)) + uint3(0, 0, 0) * 2 - VolumeCoordOffset;
 		int3 SampleOffset100 = GetSampleVoxelCoordJitter(DownsampledVolumeCoord000 + uint3(1, 0, 0)) + uint3(1, 0, 0) * 2 - VolumeCoordOffset;
@@ -216,15 +207,13 @@ void VolumeShadeLightSamplesCS(
 					const FLocalLightData LocalLightData = GetLocalLightDataNonStereo(LocalLightIndex);
 					const FDeferredLightData LightData = ConvertToDeferredLight(LocalLightData);
 
-					#if DEBUG_MODE
-					if (Debug.bActive)
+					if (DebugContext.bIsActive)
 					{
-						Newline(Debug.Context);
-						Print(Debug.Context, LocalLightIndex);
-						Print(Debug.Context, SampleWeight);
-						Print(Debug.Context, LightScattering);
+						Newline(DebugContext);
+						Print(DebugContext, LocalLightIndex);
+						Print(DebugContext, SampleWeight);
+						Print(DebugContext, LightScattering);
 					}
-					#endif
 
 					if (SampleWeight > 0.01f)
 					{
@@ -234,14 +223,12 @@ void VolumeShadeLightSamplesCS(
 			}
 		}
 
-		#if DEBUG_MODE
-		if (Debug.bActive)
+		if (DebugContext.bIsActive)
 		{
-			Newline(Debug.Context);
-			Print(Debug.Context, TEXT("Lighting: "));
-			Print(Debug.Context, LightScattering);
+			Newline(DebugContext);
+			Print(DebugContext, TEXT("Lighting: "));
+			Print(DebugContext, LightScattering);
 		}
-		#endif
 
 		RWVolumeResolvedLighting[VolumeCoord] = LightScattering * View.PreExposure;
 	}

@@ -7,6 +7,10 @@
 
 #pragma once
 
+#ifndef SHADER_PRINT_ALLOW
+	#define SHADER_PRINT_ALLOW 1
+#endif
+
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 // Description
 // Shader Print allows to print value & text from shaders. 

@@ -32,7 +32,7 @@ struct FLightSampler
 	float WeightSum;
 };
 
-void SampleLight(float3 TranslatedWorldPosition, float3 CameraVector, float DistanceBiasSqr, float LightVolumetricSoftFadeDistance, uint LocalLightIndex, inout FLightSampler LightSampler, inout FDebug Debug)
+void SampleLight(float3 TranslatedWorldPosition, float3 CameraVector, float DistanceBiasSqr, float LightVolumetricSoftFadeDistance, uint LocalLightIndex, inout FLightSampler LightSampler, inout FShaderPrintContext DebugContext)
 {
 	const FLocalLightData LocalLightData = GetLocalLightDataNonStereo(LocalLightIndex);
 	const FDeferredLightData LightData = ConvertToDeferredLight(LocalLightData);
@@ -42,15 +42,13 @@ void SampleLight(float3 TranslatedWorldPosition, float3 CameraVector, float Dist
 	float3 LightScattering = GetMegaLightsVolumeLighting(TranslatedWorldPosition, CameraVector, DistanceBiasSqr, LightVolumetricSoftFadeDistance, LocalLightData, LightData) * View.PreExposure;
 	float SampleWeight = log2(Luminance(LightScattering) + 1.0f);
 				
-	#if DEBUG_MODE
-	if (Debug.bActive)
+	if (DebugContext.bIsActive)
 	{
-		Newline(Debug.Context);
-		Print(Debug.Context, LocalLightData.Internal.LightSceneId, Select(LocalLightData.Internal.LightSceneId == DebugLightId, FontSelected, FontValue));
-		Print(Debug.Context, LocalLightIndex, Select(LocalLightData.Internal.LightSceneId == DebugLightId, FontSelected, FontValue));
-		Print(Debug.Context, SampleWeight, Select(SampleWeight > VolumeMinSampleWeight, FontWhite, FontGrey));
+		Newline(DebugContext);
+		Print(DebugContext, LocalLightData.Internal.LightSceneId, Select(LocalLightData.Internal.LightSceneId == DebugLightId, FontSelected, FontValue));
+		Print(DebugContext, LocalLightIndex, Select(LocalLightData.Internal.LightSceneId == DebugLightId, FontSelected, FontValue));
+		Print(DebugContext, SampleWeight, Select(SampleWeight > VolumeMinSampleWeight, FontWhite, FontGrey));
 	}
-	#endif
 
 	if (SampleWeight > VolumeMinSampleWeight)
 	{
@@ -88,14 +86,7 @@ void VolumeGenerateLightSamplesCS(
 	const uint3 DownsampledVolumeCoord = DispatchThreadId.xyz;
 	if (all(DownsampledVolumeCoord < DownsampledVolumeViewSize))
 	{
-		FDebug Debug;
-		#if DEBUG_MODE
-		{
-			int2 DebugScreenCoord = GetDebugScreenCoord();
-			Debug.bActive = all(DownsampledVolumeCoord == int3(DebugScreenCoord >> MegaLightsVolumePixelSizeShift, VolumeDebugSliceIndex) / DOWNSAMPLE_FACTOR);
-			Debug.Context = InitShaderPrintContext(true, float2(0.05, 0.05));
-		}
-		#endif
+		FShaderPrintContext DebugContext = InitVolumeDebugContext(DownsampledVolumeCoord, /*bDownsampled*/ true, float2(0.05, 0.05));
 
 		const uint3 VolumeCoord = DownsampledVolumeCoordToVolumeCoord(DownsampledVolumeCoord);
 		const float FroxelFootprintMargin = 3.0f; // Sampling is done at half res, so we need a 3 froxel margin to cover all neighbors during the shading pass
@@ -114,26 +105,24 @@ void VolumeGenerateLightSamplesCS(
 			float DistanceBiasSqr = max(CellRadius * VolumeInverseSquaredLightDistanceBiasScale, 1);
 			DistanceBiasSqr *= DistanceBiasSqr;
 
-			#if DEBUG_MODE
-			if (Debug.bActive)
+			if (DebugContext.bIsActive)
 			{
-				Print(Debug.Context, TEXT("VolumeGenerateLightSamples"));
-				Newline(Debug.Context);
-				Print(Debug.Context, TEXT("Coord: "));
-				Print(Debug.Context, DownsampledVolumeCoord);
-				Newline(Debug.Context);
-				Print(Debug.Context, TEXT("TWS: "));
-				Print(Debug.Context, TranslatedWorldPosition);
-				Newline(Debug.Context);
-				Print(Debug.Context, TEXT("DebugLightId: "));
-				Print(Debug.Context, DebugLightId);
+				Print(DebugContext, TEXT("VolumeGenerateLightSamples"));
+				Newline(DebugContext);
+				Print(DebugContext, TEXT("Coord: "));
+				Print(DebugContext, DownsampledVolumeCoord);
+				Newline(DebugContext);
+				Print(DebugContext, TEXT("TWS: "));
+				Print(DebugContext, TranslatedWorldPosition);
+				Newline(DebugContext);
+				Print(DebugContext, TEXT("DebugLightId: "));
+				Print(DebugContext, DebugLightId);
 
-				AddCrossTWS(Debug.Context, TranslatedWorldPosition, 5.0f, float4(1, 0, 0, 1));
+				AddCrossTWS(DebugContext, TranslatedWorldPosition, 5.0f, float4(1, 0, 0, 1));
 
-				Newline(Debug.Context);
-				Print(Debug.Context, TEXT("LightId | LocalLightId | Weight"));
+				Newline(DebugContext);
+				Print(DebugContext, TEXT("LightId | LocalLightId | Weight"));
 			}
-			#endif
 
 			FLightSampler LightSampler;
 			LightSampler.WeightSum = 0.0f;
@@ -151,17 +140,15 @@ void VolumeGenerateLightSamplesCS(
 				}
 			}
 
-			#if DEBUG_MODE
-			if (Debug.bActive)
+			if (DebugContext.bIsActive)
 			{
-				Newline(Debug.Context);
-				Print(Debug.Context, TEXT("NoiseCoord: "));
-				Newline(Debug.Context);
-				Print(Debug.Context, DownsampledVolumeCoord);
-				Newline(Debug.Context);
-				Print(Debug.Context, VolumeCoordToNoiseCoord(DownsampledVolumeCoord));
+				Newline(DebugContext);
+				Print(DebugContext, TEXT("NoiseCoord: "));
+				Newline(DebugContext);
+				Print(DebugContext, DownsampledVolumeCoord);
+				Newline(DebugContext);
+				Print(DebugContext, VolumeCoordToNoiseCoord(DownsampledVolumeCoord));
 			}
-			#endif
 
 			const uint EyeIndex = 0;
 			const uint GridIndex = ComputeLightGridCellIndex(VolumeCoord.xy * MegaLightsVolumePixelSize, SceneDepth, EyeIndex);
@@ -186,7 +173,7 @@ void VolumeGenerateLightSamplesCS(
 					}
 						
 					++GridLightIndex;
-					SampleLight(TranslatedWorldPosition, CameraVector, DistanceBiasSqr, LightVolumetricSoftFadeDistance, LocalLightIndex, LightSampler, Debug);
+					SampleLight(TranslatedWorldPosition, CameraVector, DistanceBiasSqr, LightVolumetricSoftFadeDistance, LocalLightIndex, LightSampler, DebugContext);
 				}
 			}
 			else
@@ -204,27 +191,26 @@ void VolumeGenerateLightSamplesCS(
 					if (LocalLightIndex == VectorLocalLightIndex)
 					{
 						++GridLightIndex;
-						SampleLight(TranslatedWorldPosition, CameraVector, DistanceBiasSqr, LightVolumetricSoftFadeDistance, LocalLightIndex, LightSampler, Debug);
+						SampleLight(TranslatedWorldPosition, CameraVector, DistanceBiasSqr, LightVolumetricSoftFadeDistance, LocalLightIndex, LightSampler, DebugContext);
 					}
 				}
 			}
 
-			#if DEBUG_MODE
-			if (Debug.bActive)
+			if (DebugContext.bIsActive)
 			{
-				Newline(Debug.Context);
-				Print(Debug.Context, TEXT("Weight sum: "));
-				Print(Debug.Context, LightSampler.WeightSum);
-				Newline(Debug.Context);
-				Print(Debug.Context, TEXT("Selected lights: "));
+				Newline(DebugContext);
+				Print(DebugContext, TEXT("Weight sum: "));
+				Print(DebugContext, LightSampler.WeightSum);
+				Newline(DebugContext);
+				Print(DebugContext, TEXT("Selected lights: "));
 
 				for (uint LightSampleIndex = 0; LightSampleIndex < NUM_SAMPLES_PER_VOXEL_1D; ++LightSampleIndex)
 				{
 					FLightSample LightSample = LightSampler.LightSamples[LightSampleIndex];
 						
-					Newline(Debug.Context);
-					Print(Debug.Context, LightSample.LocalLightIndex); 
-					Print(Debug.Context, LightSample.Weight);
+					Newline(DebugContext);
+					Print(DebugContext, LightSample.LocalLightIndex); 
+					Print(DebugContext, LightSample.Weight);
 
 					if (VolumeDebugMode == DEBUG_MODE_VISUALIZE_SAMPLING)
 					{
@@ -236,11 +222,10 @@ void VolumeGenerateLightSamplesCS(
 						const float2 LightSampleUV = BlueNoiseVec2(VolumeCoordToNoiseCoord(SampleCoord), MegaLightsStateFrameIndex);
 						const FLightSampleTrace LightSampleTrace = GetLightSampleTrace(TranslatedWorldPosition, LightSample.LocalLightIndex, LightSampleUV);
 						float4 RayColor = float4(LightData.Color.xyz / Luminance(LightData.Color.xyz), 1.0f);
-						AddLineTWS(Debug.Context, TranslatedWorldPosition, TranslatedWorldPosition + LightSampleTrace.Direction * LightSampleTrace.Distance, RayColor);
+						AddLineTWS(DebugContext, TranslatedWorldPosition, TranslatedWorldPosition + LightSampleTrace.Direction * LightSampleTrace.Distance, RayColor);
 					}
 				}
 			}
-			#endif
 
 			for (uint LightSampleIndex = 0; LightSampleIndex < NUM_SAMPLES_PER_VOXEL_1D; ++LightSampleIndex)
 			{

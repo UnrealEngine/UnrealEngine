@@ -28,12 +28,12 @@ void VisibleLightHashCS(
 		VisibleLightMaskHash[IndexInHash] = 0;
 	}
 
+	const uint2 VisibleLightHashTileSize = (uint(THREADGROUP_SIZE) >> DownsampleFactorMultShift) * uint2(NUM_SAMPLES_PER_PIXEL_2D_X, NUM_SAMPLES_PER_PIXEL_2D_Y);
 	const uint2 TileCoord = VisibleLightHashViewMinInTiles + GroupId.xy;
-	const uint2 TileSampleCoord = TileCoord * 4 * uint2(NUM_SAMPLES_PER_PIXEL_2D_X, NUM_SAMPLES_PER_PIXEL_2D_Y);
-	const uint2 TileSampleCoordMax = (TileCoord + 1) * 4 * uint2(NUM_SAMPLES_PER_PIXEL_2D_X, NUM_SAMPLES_PER_PIXEL_2D_Y);
-	
-	const uint NumSamplesPerThreadX = DivideAndRoundUp(4 * NUM_SAMPLES_PER_PIXEL_2D_X, THREADGROUP_SIZE);
-	const uint NumSamplesPerThreadY = DivideAndRoundUp(4 * NUM_SAMPLES_PER_PIXEL_2D_Y, THREADGROUP_SIZE);
+	const uint2 TileSampleCoord = TileCoord * VisibleLightHashTileSize;
+	const uint2 TileSampleCoordMax = (TileCoord + 1) * VisibleLightHashTileSize;
+	const uint NumSamplesPerThreadX = DivideAndRoundUp(VisibleLightHashTileSize.x, THREADGROUP_SIZE);
+	const uint NumSamplesPerThreadY = DivideAndRoundUp(VisibleLightHashTileSize.y, THREADGROUP_SIZE);
 
 	for (uint SampleOffsetY = 0; SampleOffsetY < NumSamplesPerThreadY; ++SampleOffsetY)
 	{

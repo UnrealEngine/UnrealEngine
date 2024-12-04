@@ -79,7 +79,7 @@ float3 UnpackSpecular(uint3 V)
 }
 
 // Compute local neighborhood statistics
-void GetNeighborhood(uint2 LocalCoord, float3 DiffuseCenterSample, float3 SpecularCenterSample, inout FNeighborhood DiffuseNeighborhood, inout FNeighborhood SpecularNeighborhood, inout FDebug Debug)
+void GetNeighborhood(uint2 LocalCoord, float3 DiffuseCenterSample, float3 SpecularCenterSample, inout FNeighborhood DiffuseNeighborhood, inout FNeighborhood SpecularNeighborhood, inout FShaderPrintContext DebugContext)
 {
 	DiffuseCenterSample = LumenRGBToYCoCg(DiffuseCenterSample);
 	SpecularCenterSample = LumenRGBToYCoCg(SpecularCenterSample);
@@ -173,12 +173,7 @@ void DenoiserTemporalCS(
 {
 	uint2 ScreenCoord = DispatchThreadId.xy + View.ViewRectMinAndSize.xy;
 
-	FDebug Debug;
-#if DEBUG_MODE
-	int2 DebugScreenCoord = GetDebugScreenCoord();
-	Debug.bActive = all(ScreenCoord == DebugScreenCoord);
-	Debug.Context = InitShaderPrintContext(true, float2(0.55, 0.55));
-#endif
+	FShaderPrintContext DebugContext = InitDebugContext(ScreenCoord, /*bDownsampled*/ false, float2(0.55, 0.55));
 
 	// Load resolved diffuse and specular neighborhood into shared memory
 	for (uint SharedCoordY = GroupThreadId.y; SharedCoordY < SHARED_TILE_SIZE; SharedCoordY += THREADGROUP_SIZE)
@@ -231,22 +226,20 @@ void DenoiserTemporalCS(
 
 		float ShadingConfidence = ShadingConfidenceTexture[ScreenCoord];
 
-		#if DEBUG_MODE
-		if (Debug.bActive)
+		if (DebugContext.bIsActive)
 		{
-			Print(Debug.Context, TEXT("TemporalAccumulation"), FontTitle);
-			Newline(Debug.Context);
-			Print(Debug.Context, TEXT("ScreenCoord         : "));
-			Print(Debug.Context, ScreenCoord.x, FontValue);
-			Print(Debug.Context, ScreenCoord.y, FontValue);
-			Newline(Debug.Context);
-			Print(Debug.Context, TEXT("CenterDiffuse       : "));
-			Print(Debug.Context, DiffuseLighting, FontValue);
-			Newline(Debug.Context);
-			Print(Debug.Context, TEXT("CenterSpecular      : "));
-			Print(Debug.Context, SpecularLighting, FontValue);
+			Print(DebugContext, TEXT("TemporalAccumulation"), FontTitle);
+			Newline(DebugContext);
+			Print(DebugContext, TEXT("ScreenCoord         : "));
+			Print(DebugContext, ScreenCoord.x, FontValue);
+			Print(DebugContext, ScreenCoord.y, FontValue);
+			Newline(DebugContext);
+			Print(DebugContext, TEXT("CenterDiffuse       : "));
+			Print(DebugContext, DiffuseLighting, FontValue);
+			Newline(DebugContext);
+			Print(DebugContext, TEXT("CenterSpecular      : "));
+			Print(DebugContext, SpecularLighting, FontValue);
 		}
-		#endif
 
 		if (IsLightingValid(DiffuseLighting))
 		{
@@ -312,17 +305,15 @@ void DenoiserTemporalCS(
 						HistoryWeights *= ShadingInfoWeights;
 					}
 
-					#if DEBUG_MODE	
-					if (Debug.bActive)
+					if (DebugContext.bIsActive)
 					{
-						Newline(Debug.Context);
-						Print(Debug.Context, TEXT("DepthWeights        : "));
-						Print(Debug.Context, DepthWeights, FontValue);
-						Newline(Debug.Context);
-						Print(Debug.Context, TEXT("HistoryWeights      : "));
-						Print(Debug.Context, HistoryWeights, FontValue);
+						Newline(DebugContext);
+						Print(DebugContext, TEXT("DepthWeights        : "));
+						Print(DebugContext, DepthWeights, FontValue);
+						Newline(DebugContext);
+						Print(DebugContext, TEXT("HistoryWeights      : "));
+						Print(DebugContext, HistoryWeights, FontValue);
 					}
-					#endif
 
 					// Use history only if we found at least one valid sample
 					if (any(HistoryWeights > 0.01f))
@@ -349,7 +340,7 @@ void DenoiserTemporalCS(
 
 						FNeighborhood DiffuseNeighborhood;
 						FNeighborhood SpecularNeighborhood;
-						GetNeighborhood(GroupThreadId.xy, DiffuseLighting, SpecularLighting, DiffuseNeighborhood, SpecularNeighborhood, Debug);
+						GetNeighborhood(GroupThreadId.xy, DiffuseLighting, SpecularLighting, DiffuseNeighborhood, SpecularNeighborhood, DebugContext);
 
 						// Clamp diffuse history
 						float DiffuseConfidence = 1.0f;
@@ -408,35 +399,33 @@ void DenoiserTemporalCS(
 						DiffuseLighting = MakeFinite(DiffuseLighting);
 						SpecularLighting = MakeFinite(SpecularLighting);
 
-						#if DEBUG_MODE
-						if (Debug.bActive)
+						if (DebugContext.bIsActive)
 						{
 							float DiffuseVariance = max(DiffuseSecondMoment - Pow2(Luminance(DiffuseLighting)), 0.0f);
 							float SpecularVariance = max(SpecularSecondMoment - Pow2(Luminance(SpecularLighting)), 0.0f);
 
-							Newline(Debug.Context);
-							Print(Debug.Context, TEXT("NumFramesAccumulated: "));
-							Print(Debug.Context, NumFramesAccumulated, FontValue);
-							Newline(Debug.Context);
-							Print(Debug.Context, TEXT("DiffuseVariance     : "));
-							Print(Debug.Context, DiffuseVariance, FontValue);
-							Newline(Debug.Context);
-							Print(Debug.Context, TEXT("SpecularVariance    : "));
-							Print(Debug.Context, SpecularVariance, FontValue);
-							Newline(Debug.Context);
-							Print(Debug.Context, TEXT("Diffuse             : "));
-							Print(Debug.Context, DiffuseLighting, FontValue);
-							Print(Debug.Context, Luminance(DiffuseLighting), FontValue);
-							Newline(Debug.Context);
-							Print(Debug.Context, TEXT("Specular            : "));
-							Print(Debug.Context, SpecularLighting, FontValue);
-							Print(Debug.Context, Luminance(SpecularLighting), FontValue);
-							Newline(Debug.Context);
-							Print(Debug.Context, TEXT("Confidence          : "));
-							Print(Debug.Context, DiffuseConfidence, FontValue);
-							Print(Debug.Context, SpecularConfidence, FontValue);
+							Newline(DebugContext);
+							Print(DebugContext, TEXT("NumFramesAccumulated: "));
+							Print(DebugContext, NumFramesAccumulated, FontValue);
+							Newline(DebugContext);
+							Print(DebugContext, TEXT("DiffuseVariance     : "));
+							Print(DebugContext, DiffuseVariance, FontValue);
+							Newline(DebugContext);
+							Print(DebugContext, TEXT("SpecularVariance    : "));
+							Print(DebugContext, SpecularVariance, FontValue);
+							Newline(DebugContext);
+							Print(DebugContext, TEXT("Diffuse             : "));
+							Print(DebugContext, DiffuseLighting, FontValue);
+							Print(DebugContext, Luminance(DiffuseLighting), FontValue);
+							Newline(DebugContext);
+							Print(DebugContext, TEXT("Specular            : "));
+							Print(DebugContext, SpecularLighting, FontValue);
+							Print(DebugContext, Luminance(SpecularLighting), FontValue);
+							Newline(DebugContext);
+							Print(DebugContext, TEXT("Confidence          : "));
+							Print(DebugContext, DiffuseConfidence, FontValue);
+							Print(DebugContext, SpecularConfidence, FontValue);
 						}
-						#endif
 					}
 				}
 			}

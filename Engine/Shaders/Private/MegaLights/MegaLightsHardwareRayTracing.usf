@@ -47,11 +47,7 @@ RAY_TRACING_ENTRY_RAYGEN_OR_INLINE(HardwareRayTraceLightSamples)
 		uint2 ScreenCoord = SampleCoordToScreenCoord(SampleCoord);
 		uint2 DownsampledScreenCoord = SampleCoordToDownsampledScreenCoord(SampleCoord);
 
-#if DEBUG_MODE
-		FShaderPrintContext Context = InitShaderPrintContext(true, float2(0.55, 0.45));
-		int2 DebugScreenCoord = GetDebugScreenCoord();
-		bool bDebug = all(DebugScreenCoord / DOWNSAMPLE_FACTOR == DownsampledScreenCoord);
-#endif
+		FShaderPrintContext DebugContext = InitDebugContext(DownsampledScreenCoord, /*bDownsampled*/ true, float2(0.55, 0.45));
 
 		float2 ScreenUV = (ScreenCoord + 0.5f) * View.BufferSizeAndInvSize.zw;
 		float SceneDepth = DownsampledSceneDepth[DownsampledScreenCoord];
@@ -90,13 +86,11 @@ RAY_TRACING_ENTRY_RAYGEN_OR_INLINE(HardwareRayTraceLightSamples)
 		LightingContext.InstanceMask = RAY_TRACING_MASK_OPAQUE_SHADOW;
 		LightingContext.bIsShadowRay = true;
 
-#if DEBUG_MODE
 		// by default bIsShadowRay causes RAY_FLAG_SKIP_CLOSEST_HIT_SHADER to be used, but for visualizations we need CHS to run to get hit data such as HitT
-		if (bDebug && DebugMode == DEBUG_MODE_VISUALIZE_TRACING)
+		if (DebugContext.bIsActive && DebugMode == DEBUG_MODE_VISUALIZE_TRACING)
 		{
 			LightingContext.bForceClosestHitShader = true;
 		}
-#endif
 
 #if SUPPORT_CONTINUATION
 		// Need to evaluate CHS as this pass depends on TraceResult.bAlphaMasked
@@ -143,8 +137,7 @@ RAY_TRACING_ENTRY_RAYGEN_OR_INLINE(HardwareRayTraceLightSamples)
 		}
 		#endif
 
-		#if DEBUG_MODE
-		if (bDebug && DebugMode == DEBUG_MODE_VISUALIZE_TRACING)
+		if (DebugContext.bIsActive && DebugMode == DEBUG_MODE_VISUALIZE_TRACING)
 		{
 			const FLocalLightData LocalLightData = GetLocalLightDataNonStereo(LightSample.LocalLightIndex);
 			const FDeferredLightData LightData = ConvertToDeferredLight(LocalLightData);
@@ -162,10 +155,9 @@ RAY_TRACING_ENTRY_RAYGEN_OR_INLINE(HardwareRayTraceLightSamples)
 				RayColor.xyz = 0.0f;
 			}
 
-			AddLineTWS(Context, RayStart, RayEnd, RayColor);
-			AddCrossTWS(Context, RayEnd, 2.0f, RayColor);
+			AddLineTWS(DebugContext, RayStart, RayEnd, RayColor);
+			AddCrossTWS(DebugContext, RayEnd, 2.0f, RayColor);
 		}
-		#endif
 
 #if SUPPORT_CONTINUATION
 		if (TraceResult.bAlphaMasked)

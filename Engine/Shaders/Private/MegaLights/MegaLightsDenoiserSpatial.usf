@@ -48,11 +48,7 @@ void DenoiserSpatialCS(
 {
 	uint2 ScreenCoord = DispatchThreadId.xy + View.ViewRectMinAndSize.xy;
 
-	#if DEBUG_MODE
-		int2 DebugScreenCoord = GetDebugScreenCoord();
-		bool bDebug = all(ScreenCoord == DebugScreenCoord);
-		FShaderPrintContext Context = InitShaderPrintContext(true, float2(0.55, 0.8));
-	#endif
+	FShaderPrintContext DebugContext = InitDebugContext(ScreenCoord, /*bDownsampled*/ false, float2(0.55, 0.8));
 
 	if (all(ScreenCoord < View.ViewRectMinAndSize.xy + View.ViewRectMinAndSize.zw))
 	{
@@ -170,37 +166,35 @@ void DenoiserSpatialCS(
 			LightAccumulator_AddSplit(LightAccumulator, DiffuseLighting, SpecularLighting, /*ScatterableLight*/ DiffuseLighting, /*CommonMultiplier*/ 1.0f, Material.bNeedsSeparateSubsurfaceLightAccumulation);
 			float4 AccumulatedSceneColor = LightAccumulator_GetResult(LightAccumulator);
 
-			#if DEBUG_MODE
-			if (bDebug)
+			if (DebugContext.bIsActive)
 			{
-				Print(Context, TEXT("Spatial pass"), FontTitle);
-				Newline(Context);
-				Print(Context, TEXT("AccumulatedSceneColor : "));
-				Print(Context, AccumulatedSceneColor, FontValue);
-				Newline(Context);
-				Print(Context, TEXT("CenterSpecLit+2nd Mmt : "));
-				Print(Context, CenterSpecularLightingAndSecondMoment, FontValue);
-				Newline(Context);
-				Print(Context, TEXT("CenterDiffuseStdDev   : "));
-				Print(Context, CenterDiffuseStdDev, FontValue);
-				Newline(Context);
-				Print(Context, TEXT("CenterSpecularStdDev  : "));
-				Print(Context, CenterSpecularStdDev, FontValue);
-				Newline(Context);
-				Print(Context, TEXT("NumFramesAccumulated  : "));
-				Print(Context, NumFramesAccumulated, FontValue);
-				Newline(Context);
-				Print(Context, TEXT("DisocclusionFactor    : "));
-				Print(Context, DisocclusionFactor, FontValue);
-				Newline(Context);
-				Print(Context, TEXT("ShadingConfidence     : "));
-				Print(Context, ShadingConfidence, Select(ShadingConfidence > 0.75f, FontYellow, Select(ShadingConfidence > 0.25f, FontWhite, FontGrey)));
-				Newline(Context);
-				Print(Context, TEXT("Filter                : "));
-				Print(Context, bFilterDiffuse ? 1u : 0u, FontValue);
-				Print(Context, bFilterSpecular ? 1u : 0u, FontValue);
+				Print(DebugContext, TEXT("Spatial pass"), FontTitle);
+				Newline(DebugContext);
+				Print(DebugContext, TEXT("AccumulatedSceneColor : "));
+				Print(DebugContext, AccumulatedSceneColor, FontValue);
+				Newline(DebugContext);
+				Print(DebugContext, TEXT("CenterSpecLit+2nd Mmt : "));
+				Print(DebugContext, CenterSpecularLightingAndSecondMoment, FontValue);
+				Newline(DebugContext);
+				Print(DebugContext, TEXT("CenterDiffuseStdDev   : "));
+				Print(DebugContext, CenterDiffuseStdDev, FontValue);
+				Newline(DebugContext);
+				Print(DebugContext, TEXT("CenterSpecularStdDev  : "));
+				Print(DebugContext, CenterSpecularStdDev, FontValue);
+				Newline(DebugContext);
+				Print(DebugContext, TEXT("NumFramesAccumulated  : "));
+				Print(DebugContext, NumFramesAccumulated, FontValue);
+				Newline(DebugContext);
+				Print(DebugContext, TEXT("DisocclusionFactor    : "));
+				Print(DebugContext, DisocclusionFactor, FontValue);
+				Newline(DebugContext);
+				Print(DebugContext, TEXT("ShadingConfidence     : "));
+				Print(DebugContext, ShadingConfidence, Select(ShadingConfidence > 0.75f, FontYellow, Select(ShadingConfidence > 0.25f, FontWhite, FontGrey)));
+				Newline(DebugContext);
+				Print(DebugContext, TEXT("Filter                : "));
+				Print(DebugContext, bFilterDiffuse ? 1u : 0u, FontValue);
+				Print(DebugContext, bFilterSpecular ? 1u : 0u, FontValue);
 			}
-			#endif
 
 			// Visualize where spatial filter gets applied
 /*

@@ -151,7 +151,7 @@ FShaderPrintConfig InitShaderPrintContextConfig()
 FShaderPrintContext InitShaderPrintContext(bool bActive, float2 InStartPos)
 {
 	FShaderPrintContext Out;
-	Out.bIsActive = bActive;
+	Out.bIsActive = bActive && SHADER_PRINT_ALLOW != 0;
 	Out.StartPos = InStartPos;
 	Out.Pos = InStartPos;
 	Out.Config = InitShaderPrintContextConfig();

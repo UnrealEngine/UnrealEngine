@@ -143,11 +143,7 @@ void ShadeLightSamplesCS(
 
 		if (all(ScreenCoord < View.ViewRectMinAndSize.xy + View.ViewRectMinAndSize.zw))
 		{
-	#if DEBUG_MODE
-			int2 DebugScreenCoord = GetDebugScreenCoord();
-			bool bDebug = all(ScreenCoord == DebugScreenCoord);
-			FShaderPrintContext Context = InitShaderPrintContext(true, float2(0.55, 0.05));
-	#endif
+			FShaderPrintContext DebugContext = InitDebugContext(ScreenCoord, /*bDownsampled*/ false, float2(0.55, 0.05));
 
 			const float2 ScreenUV = (ScreenCoord + 0.5f) * View.BufferSizeAndInvSize.zw;
 			const bool bForceSimpleShading = IsSimpleShadingTileType(TILE_TYPE);
@@ -170,6 +166,7 @@ void ShadeLightSamplesCS(
 				float3 TranslatedWorldPosition = GetTranslatedWorldPositionFromScreenUV(ScreenUV, Material.Depth);
 				float3 CameraVector = normalize(TranslatedWorldPosition - View.TranslatedWorldCameraOrigin);
 
+#if	DOWNSAMPLE_FACTOR == 2
 				// Prepare weights for upsampling
 				float4 DownsampledScreenWeights = 0.0f;
 				{
@@ -236,9 +233,8 @@ void ShadeLightSamplesCS(
 					DownsampledScreenWeights = InterpolationWeights;
 				}
 
-				uint2 StochasticBilinearOffset = 0;
-
 				// Stochastic sample interpolation
+				uint2 StochasticBilinearOffset = 0;
 				{
 					float RandomScalar = BlueNoiseScalar(ScreenCoord, MegaLightsStateFrameIndex);
 					if (RandomScalar < DownsampledScreenWeights.x)
@@ -258,24 +254,29 @@ void ShadeLightSamplesCS(
 						StochasticBilinearOffset = uint2(1, 1);
 					}
 				}
+#endif
 
-				#if DEBUG_MODE
-				if (bDebug)
+				if (DebugContext.bIsActive)
 				{
-					Print(Context, TEXT("ShadeSamples"), FontTitle);
-					Newline(Context);
-					Print(Context, TEXT("ScreenCoord         : "));
-					Print(Context, ScreenCoord, FontValue);
-					Newline(Context);
-					Print(Context, TEXT("DownsampledWeights  : "));
-					Print(Context, DownsampledScreenWeights, FontValue);
-					Newline(Context);
-					Print(Context, TEXT("LightId    | Weight  | Diffuse  | Specular"), FontSilver); 
+					Print(DebugContext, TEXT("ShadeSamples"), FontTitle);
+					Newline(DebugContext);
+					Print(DebugContext, TEXT("ScreenCoord         : "));
+					Print(DebugContext, ScreenCoord, FontValue);
+#if DOWNSAMPLE_FACTOR == 2
+					Newline(DebugContext);
+					Print(DebugContext, TEXT("DownsampledWeights  : "));
+					Print(DebugContext, DownsampledScreenWeights, FontValue);
+#endif
+					Newline(DebugContext);
+					Print(DebugContext, TEXT("LightId    | Weight  | Diffuse  | Specular"), FontSilver); 
 				}
-				#endif
 
+#if DOWNSAMPLE_FACTOR == 2
 				int2 DownsampledScreenCoord = (int2(ScreenCoord) - 1) / DOWNSAMPLE_FACTOR + StochasticBilinearOffset;
 				DownsampledScreenCoord = clamp(DownsampledScreenCoord, int2(DownsampledViewMin), int2(DownsampledViewMin) + int2(DownsampledViewSize) - 1);
+#else
+				uint2 DownsampledScreenCoord = ScreenCoord;
+#endif
 
 				// Load samples into registers
 				uint PackedLightSamples[NUM_SAMPLES_PER_PIXEL_1D];
@@ -329,14 +330,12 @@ void ShadeLightSamplesCS(
 								SampleWeight *= ComputeLightProfileMultiplier(TranslatedWorldPosition, LightData.TranslatedWorldPosition, -LightData.Direction, LightData.Tangent, LightData.IESAtlasIndex);
 							}
 
-							#if DEBUG_MODE
-							if (bDebug)
+							if (DebugContext.bIsActive)
 							{
-								Newline(Context);
-								Print(Context, LocalLightData.Internal.LightSceneId, Select(LocalLightData.Internal.LightSceneId == DebugLightId, FontSelected, FontValue));
-								Print(Context, SampleWeight, FontValue);
+								Newline(DebugContext);
+								Print(DebugContext, LocalLightData.Internal.LightSceneId, Select(LocalLightData.Internal.LightSceneId == DebugLightId, FontSelected, FontValue));
+								Print(DebugContext, SampleWeight, FontValue);
 							}
-							#endif
 
 							if (SampleWeight > 0.0f)
 							{
@@ -354,14 +353,12 @@ void ShadeLightSamplesCS(
 								DiffuseLighting += SplitLighting.DiffuseLighting.xyz * SampleWeight;
 								SpecularLighting += SplitLighting.SpecularLighting.xyz * SampleWeight;
 
-								#if DEBUG_MODE 
-								if (bDebug)
+								if (DebugContext.bIsActive)
 								{
-									Print(Context, SplitLighting.DiffuseLighting.xyz, FontValue);
-									Print(Context, SplitLighting.SpecularLighting.xyz, FontValue);
+									Print(DebugContext, SplitLighting.DiffuseLighting.xyz, FontValue);
+									Print(DebugContext, SplitLighting.SpecularLighting.xyz, FontValue);
 								}
-								#endif
-							}							
+							}				
 						}
 					}
 				}
@@ -376,20 +373,18 @@ void ShadeLightSamplesCS(
 			// Normalize weight by a number of samples taken
 			WeightRatioSum /= float(NUM_SAMPLES_PER_PIXEL_1D * NUM_SAMPLES_PER_PIXEL_1D);
 
-			#if DEBUG_MODE
-			if (bDebug)
+			if (DebugContext.bIsActive)
 			{
-				Newline(Context);
-				Print(Context, TEXT("Diffuse             : ")); 
-				Print(Context, DiffuseLighting, FontValue);
-				Newline(Context);
-				Print(Context, TEXT("Specular            : ")); 
-				Print(Context, SpecularLighting, FontValue);
-				Newline(Context);
-				Print(Context, TEXT("WeightRatioSum      : ")); 
-				Print(Context, WeightRatioSum, FontValue);
+				Newline(DebugContext);
+				Print(DebugContext, TEXT("Diffuse             : ")); 
+				Print(DebugContext, DiffuseLighting, FontValue);
+				Newline(DebugContext);
+				Print(DebugContext, TEXT("Specular            : ")); 
+				Print(DebugContext, SpecularLighting, FontValue);
+				Newline(DebugContext);
+				Print(DebugContext, TEXT("WeightRatioSum      : ")); 
+				Print(DebugContext, WeightRatioSum, FontValue);
 			}
-			#endif
 
 			RWResolvedDiffuseLighting[ScreenCoord] = DiffuseLighting;
 			RWResolvedSpecularLighting[ScreenCoord] = SpecularLighting;
