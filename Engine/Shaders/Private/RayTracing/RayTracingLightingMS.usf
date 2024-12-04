@@ -17,9 +17,6 @@
 #define SUBSTRATE_GLINTS_ALLOWED 0
 #define SUBSTRATE_DIFFUSE_COLOR_BOOST 1
 
-// RT shaders use fully simplified materials, i.e. have a single closure.
-#define SUBSTRATE_FORCE_SINGLE_CLOSURE 1
-
 #ifndef SUPPORT_LIGHT_FUNCTION
 #define SUPPORT_LIGHT_FUNCTION 0
 #endif
