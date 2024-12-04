@@ -25,9 +25,9 @@ FCurveEditorLatticeTool::FCurveEditorLatticeTool(TWeakPtr<FCurveEditor> InCurveE
 		NewObject<UCurveEditorTools_LatticeUndoData>(GetTransientPackage(), UCurveEditorTools_LatticeUndoData::StaticClass(), NAME_None, RF_Transactional)
 	)
 {
-	UndoObject->OnPostEditUndo.AddLambda([this, WeakCurveEditor = WeakCurveEditor]
+	UndoObject->OnPostEditUndo.AddLambda([this, CurveEditor = InCurveEditor]
 	{
-		const TSharedPtr<FCurveEditor> Editor = WeakCurveEditor.Pin();
+		const TSharedPtr<FCurveEditor> Editor = CurveEditor.Pin();
 		if (!Editor)
 		{
 			return;
