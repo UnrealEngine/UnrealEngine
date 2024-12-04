@@ -202,7 +202,7 @@ namespace Harmonix::Dsp::Effects
 
 		Harmonix::Dsp::Modulators::FLfo Lfo;
 		FLfoSettings LfoSettings;
-		float LfoBaseFrequency;
+		float LfoBaseFrequency = UE_SMALL_NUMBER;
 
 		// info for bouncing between speakers
 		// belongs here rather than GainTable.cpp because this is specific to the
