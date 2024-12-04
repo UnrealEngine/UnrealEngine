@@ -68,7 +68,6 @@ protected:
 	void HandleJavaWorkerReconciliation();
 
 	const FString GetFullFileNameForDownloadDescriptionList() const;
-	const FString GetBaseFileNameForDownloadDescriptionListWithAppendedInt(int IntToAppend) const;
 
 	//Handlers for our download progressing in the underlying java implementation so that we can bubble it up to UE code.
 	void Java_OnWorkerStart(FString WorkID, jobject UnderlyingWorker);

@@ -661,39 +661,13 @@ void FAndroidPlatformBackgroundHttpManager::HandleRequestsWaitingOnJavaThreadsaf
 
 const FString FAndroidPlatformBackgroundHttpManager::GetFullFileNameForDownloadDescriptionList() const
 {
-	//We should never really hit this bundle, but worth inserting a cap on how many we check to sanity deletion behavior
-	static const int MAX_NUM_DOWNLOAD_DESC_FILES = 10;
-	
-	//Find the next available filename
-	int AppendedFileNameInt = 0;
-	for (AppendedFileNameInt = 0; AppendedFileNameInt < MAX_NUM_DOWNLOAD_DESC_FILES; ++AppendedFileNameInt)
-	{
-		const FString FileToCheck = GetBaseFileNameForDownloadDescriptionListWithAppendedInt(AppendedFileNameInt);
-		if (!FPaths::FileExists(FileToCheck))
-		{
-			break;
-		}
-	}
-
-	if (!ensureAlwaysMsgf((AppendedFileNameInt < MAX_NUM_DOWNLOAD_DESC_FILES), TEXT("DownloadDescriptionList folder full of files! May lead to cases where we stomp expected .ini files for other workers!")))
-	{
-		static int StompNum = 0;
-		AppendedFileNameInt = (StompNum++ % MAX_NUM_DOWNLOAD_DESC_FILES);
-	}
-	
-	return GetBaseFileNameForDownloadDescriptionListWithAppendedInt(AppendedFileNameInt);;
-}
-
-const FString FAndroidPlatformBackgroundHttpManager::GetBaseFileNameForDownloadDescriptionListWithAppendedInt(int IntToAppend) const
-{
 	static const FString BASE_FILE_NAME = TEXT("DownloadDescriptionListJSON");
 	static const FString FILE_EXTENSION = TEXT(".ini");
 
 	static const FString RootBGTempDir = GetFileHashHelper()->GetTemporaryRootPath();
 	static const FString BGDownloadDescriptionFolder = FPaths::Combine(RootBGTempDir, TEXT("DownloadDescriptionJSONs"));
 
-	FString FileName = FString::Printf(TEXT("%s%d%s"), *BASE_FILE_NAME, IntToAppend, *FILE_EXTENSION);
-	
+	FString FileName = FString::Printf(TEXT("%s%s%s"), *BASE_FILE_NAME, *FGuid::NewGuid().ToString(), *FILE_EXTENSION);
 	return FPaths::Combine(BGDownloadDescriptionFolder, FileName);
 }
 
