@@ -175,9 +175,7 @@ namespace Scalability
 	ENGINE_API void SetQualityLevels(const FQualityLevels& QualityLevels, bool bForce = false);
 
 #if WITH_EDITOR
-	ENGINE_API void ApplyCachedQualityLevels();
-	/** Resets the Quality Levels to what the Device Profile sets */
-	ENGINE_API void ResetQualityLevelsToDefault();
+	ENGINE_API void ApplyCachedQualityLevelForShaderPlatform(const EShaderPlatform& ShaderPlatform);
 #endif
 
 	/** This is the only suggested way to get the current state - don't get CVars directly */
