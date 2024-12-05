@@ -654,8 +654,28 @@ bool ULevelExporterT3D::ExportText( const FExportObjectInnerContext* Context, UO
 	const bool bShowCancelButton = true;
 	SlowTask.MakeDialogDelayed(1.f, bShowCancelButton);
 
+	// Allow for a pre-specified (and pre-sorted) list of level inners
+	TArray<TObjectPtr<AActor>> SpecifiedActors;
+	const TArray<UObject*>* LevelInners = Context->GetObjectInners(Level);
+	if (LevelInners)
+	{
+		SpecifiedActors.Reserve(LevelInners->Num());
+		for (UObject* Inner : *LevelInners)
+		{
+			if (AActor* Actor = Cast<AActor>(Inner))
+			{
+				if (ensureMsgf(Actor->GetLevel() == Level, TEXT("Specified actors must actually be inners of the level!")))
+				{
+					SpecifiedActors.Add(Actor);
+				}
+			}
+		}
+	}
+
 	// loop through all of the actors just in this level
-	for (AActor* Actor : Level->Actors)
+	const TArray<TObjectPtr<AActor>>& Actors = LevelInners ? SpecifiedActors : Level->Actors;
+	
+	for (AActor* Actor : Actors)
 	{
 		if (SlowTask.ShouldCancel())
 		{

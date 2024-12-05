@@ -49,6 +49,8 @@ protected:
 
 	ObjectToInnerMapType				ObjectToInnerMap;
 
+	ENGINE_API void AddObjectToInnerMap(UObject* InObject);
+
 public:
 	/** 
 	 * Get the inner list of an object

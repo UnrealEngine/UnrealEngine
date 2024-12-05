@@ -526,22 +526,7 @@ FExportObjectInnerContext::FExportObjectInnerContext()
 	// For each object . . .
 	for (UObject* InnerObj : TObjectRange<UObject>(RF_ClassDefaultObject, true, EInternalObjectFlags::Garbage))
 	{
-		UObject* OuterObj = InnerObj->GetOuter();
-		if ( OuterObj )
-		{
-			InnerList* Inners = ObjectToInnerMap.Find( OuterObj );
-			if ( Inners )
-			{
-				// Add object to existing inner list.
-				Inners->Add( InnerObj );
-			}
-			else
-			{
-				// Create a new inner list for the outer object.
-				InnerList& InnersForOuterObject = ObjectToInnerMap.Add( OuterObj, InnerList() );
-				InnersForOuterObject.Add( InnerObj );
-			}
-		}
+		AddObjectToInnerMap(InnerObj);
 	}
 }
 
@@ -553,26 +538,30 @@ FExportObjectInnerContext::FExportObjectInnerContext(const TArray<UObject*>& Obj
 	{
 		if (!ObjsToIgnore.Contains(InnerObj))
 		{
-			UObject* OuterObj = InnerObj->GetOuter();
-			if (IsValid(OuterObj))
-			{
-				InnerList* Inners = ObjectToInnerMap.Find(OuterObj);
-				if (Inners)
-				{
-					// Add object to existing inner list.
-					Inners->Add(InnerObj);
-				}
-				else
-				{
-					// Create a new inner list for the outer object.
-					InnerList& InnersForOuterObject = ObjectToInnerMap.Add(OuterObj, InnerList());
-					InnersForOuterObject.Add(InnerObj);
-				}
-			}
+			AddObjectToInnerMap(InnerObj);
 		}
 	}
 }
 
+void FExportObjectInnerContext::AddObjectToInnerMap(UObject* InObject)
+{
+	UObject* OuterObj = InObject->GetOuter();
+	if (IsValid(OuterObj))
+	{
+		InnerList* Inners = ObjectToInnerMap.Find(OuterObj);
+		if (Inners)
+		{
+			// Add object to existing inner list.
+			Inners->Add(InObject);
+		}
+		else
+		{
+			// Create a new inner list for the outer object.
+			InnerList& InnersForOuterObject = ObjectToInnerMap.Add(OuterObj, InnerList());
+			InnersForOuterObject.Add(InObject);
+		}
+	}
+}
 
 bool FExportObjectInnerContext::IsObjectSelected(const UObject* InObj) const
 {
@@ -1389,8 +1378,12 @@ FSelectedActorExportObjectInnerContext::FSelectedActorExportObjectInnerContext(c
 	: FExportObjectInnerContext(false) //call the empty version of the base class
 {
 	// For each selected actor...
-	for (const AActor* Actor : InSelectedActors)
+	for (AActor* Actor : InSelectedActors)
 	{
+		// Explicitly mark each actor as an inner of its outer.
+		// This can be used (e.g. in ULevelExporterT3D`::ExportText()`)
+		// to specify the precise order in which objects will be exported.
+		AddObjectToInnerMap(Actor);
 		AddSelectedActor(Actor);
 	}
 }
@@ -1407,19 +1400,8 @@ void FSelectedActorExportObjectInnerContext::AddSelectedActor(const AActor* InAc
 
 	ForEachObjectWithOuter(InActor, [this](UObject* InnerObj)
 	{
-		UObject* OuterObj = InnerObj->GetOuter();
-		InnerList* Inners = ObjectToInnerMap.Find(OuterObj);
-		if (Inners)
-		{
-			// Add object to existing inner list.
-			Inners->Add(InnerObj);
-		}
-		else
-		{
-			// Create a new inner list for the outer object.
-			InnerList& InnersForOuterObject = ObjectToInnerMap.Add(OuterObj, InnerList());
-			InnersForOuterObject.Add(InnerObj);
-		}
+		AddObjectToInnerMap(InnerObj);
 	}, /** bIncludeNestedObjects */ true, RF_NoFlags, EInternalObjectFlags::Garbage);
 }
+
 #endif
