@@ -468,14 +468,11 @@ public:
 #if RHI_RAYTRACING
 	virtual bool IsRayTracingStaticRelevant() const override
 	{
+		// TODO: support static ray tracing instances when not using WPO
 		return false;
 	}
 
-	ENGINE_API virtual bool HasRayTracingRepresentation() const override;
-
 	ENGINE_API virtual void GetDynamicRayTracingInstances(FRayTracingInstanceCollector& Collector) final override;
-
-	ENGINE_API void SetupRayTracingDynamicInstances(int32 NumDynamicInstances, int32 LODIndex);
 
 #endif
 
@@ -542,6 +539,8 @@ protected:
 	float InstanceLODDistanceScale;
 
 #if RHI_RAYTRACING
+	ENGINE_API void SetupRayTracingDynamicInstances(int32 NumDynamicInstances, int32 LODIndex);
+
 	struct FRayTracingDynamicData
 	{
 		FRayTracingGeometry DynamicGeometry;

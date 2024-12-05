@@ -50,9 +50,6 @@
 #include "InstancedStaticMeshSceneProxyDesc.h"
 #include "InstancedStaticMesh/ISMInstanceDataManager.h"
 
-#if RHI_RAYTRACING
-#endif
-
 #if WITH_EDITOR
 #include "DeviceProfiles/DeviceProfile.h"
 #include "DeviceProfiles/DeviceProfileManager.h"
@@ -1406,10 +1403,6 @@ void FInstancedStaticMeshSceneProxy::SetupProxy(const FInstancedStaticMeshSceneP
 	UserData_DeselectedInstances = UserData_AllInstances;
 	UserData_DeselectedInstances.bRenderSelected = false;
 
-#if RHI_RAYTRACING
-	bSupportRayTracing = IsRayTracingAllowed() && InProxyDesc.GetStaticMesh()->bSupportRayTracing;
-#endif
-
 	const bool bUseGPUScene = UseGPUScene(GetScene().GetShaderPlatform(), GetScene().GetFeatureLevel());
 	
 	const bool bEnableGpuLodSelection = CVarGpuLodSelection.GetValueOnAnyThread() != 0;
@@ -1594,22 +1587,20 @@ FInstanceDataUpdateTaskInfo *FInstancedStaticMeshSceneProxy::GetInstanceDataUpda
 }
 
 #if RHI_RAYTRACING
-bool FInstancedStaticMeshSceneProxy::HasRayTracingRepresentation() const
-{
-	return bSupportRayTracing;
-}
-
 void FInstancedStaticMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceCollector& Collector)
 {
 	if (!CVarRayTracingRenderInstances.GetValueOnRenderThread())
 	{
+		// TODO: Exclude proxy during ray tracing primitive gather instead of doing this early out here.
 		return;
 	}
 
-	if (!bSupportRayTracing)
+#if DO_CHECK
+	if (!ensureMsgf(bSupportRayTracing, TEXT("If proxy doesn't support ray tracing it should've been excluded earlier.")))
 	{
 		return;
 	}
+#endif
 
 	const uint32 InstanceCount = GetInstanceDataHeader().NumInstances;
 
@@ -1617,7 +1608,6 @@ void FInstancedStaticMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingIn
 	{
 		return;
 	}
-
 
 	// TODO: Should only do this if any instance uses static geometry
 	Collector.AddReferencedGeometryGroup(RenderData->RayTracingGeometryGroupHandle);
