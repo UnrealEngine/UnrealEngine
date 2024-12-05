@@ -636,7 +636,8 @@ namespace uba
 			if (!m_storage.StoreCasFileClient(casKey, source.key, source.name.c_str(), source.mappingHandle, 0, source.mappingWritten, destination, keepMappingInMemory, compressed))
 				return false;
 		}
-		UBA_ASSERTF(casKey != CasKeyZero, TC("Failed to store cas file for %s (destination %s)"), source.name.c_str(), destination);
+		if (casKey == CasKeyZero)
+			return m_logger.Error(TC("Failed to store cas on server for local file %s (size %llu destination %s)"), source.name.c_str(), source.mappingWritten, destination);
 	
 		CloseFileMapping(m_logger, source.mappingHandle, source.name.c_str());
 		source.mappingHandle = {};
@@ -659,7 +660,7 @@ namespace uba
 		#endif
 
 		if (!reader.ReadBool())
-			return m_logger.Error(TC("Server failed to receive file %s (%s)"), source.name.c_str(), destination);
+			return m_logger.Error(TC("Server failed to copy cas %s to %s (local source %s)"), CasKeyString(casKey).str, destination, source.name.c_str());
 		return true;
 	}
 

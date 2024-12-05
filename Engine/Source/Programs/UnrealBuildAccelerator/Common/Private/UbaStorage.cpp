@@ -683,7 +683,7 @@ namespace uba
 		return false;
 	}
 
-	bool StorageImpl::DecompressMemoryToMemory(u8* compressedData, u8* writeData, u64 decompressedSize, const tchar* readHint, const tchar* writeHint)
+	bool StorageImpl::DecompressMemoryToMemory(u8* compressedData, u64 compressedSize, u8* writeData, u64 decompressedSize, const tchar* readHint, const tchar* writeHint)
 	{
 		UBA_ASSERTF(compressedData, TC("DecompressMemoryToMemory got readmem nullptr (%s)"), readHint);
 		UBA_ASSERTF(writeData, TC("DecompressMemoryToMemory got writemem nullptr (%s)"), writeHint);
@@ -811,7 +811,7 @@ namespace uba
 				TimerScope ts(stats.decompressToMem);
 				OO_SINTa decompLen = OodleLZ_Decompress(readPos, (OO_SINTa)compressedBlockSize, writePos, (OO_SINTa)decompressedBlockSize); (void)decompLen;
 				if (decompLen != decompressedBlockSize)
-					return m_logger.Error(TC("Expecting to be able to decompress %u to %u bytes at pos %llu but got %llu (%s -> %s)"), compressedBlockSize, decompressedBlockSize, decompressedSize - left, decompLen, readHint, writeHint);
+					return m_logger.Error(TC("Expecting to be able to decompress %u to %u bytes at pos %llu but got %llu. File compressed size: %llu (%s -> %s)"), compressedBlockSize, decompressedBlockSize, decompressedSize - left, decompLen, compressedSize, readHint, writeHint);
 				writePos += decompressedBlockSize;
 				readPos += compressedBlockSize;
 				left -= decompressedBlockSize;
@@ -1617,7 +1617,7 @@ namespace uba
 			for (auto& pair : m_fileTableLookup)
 			{
 				FileEntry& fileEntry = pair.second;
-				SCOPED_READ_LOCK(fileEntry.lock, entryLock);
+				SCOPED_READ_LOCK(fileEntry.lock, entryLock); // TODO: Remove this? tsan complains about it
 				if (fileEntry.casKey == CasKeyZero || fileEntry.lastWritten == 0)
 					continue;
 				writer.WriteStringKey(pair.first);
@@ -1753,14 +1753,14 @@ namespace uba
 							FileAccessor file(m_logger, filePath.c_str());
 							if (!file.OpenMemoryRead())
 								return;
-							if (file.GetSize())
+							if (u64 fileSize = file.GetSize())
 							{
 								u8* mem = file.GetData();
 								u64 decompressedSize = *(u64*)mem;
 								mem += sizeof(u64);
 								u8* dest = new u8[decompressedSize];
 								auto g = MakeGuard([dest]() { delete[] dest; });
-								if (!DecompressMemoryToMemory(mem, dest, decompressedSize, filePath.c_str(), TC("Memory")))
+								if (!DecompressMemoryToMemory(mem, fileSize, dest, decompressedSize, filePath.c_str(), TC("Memory")))
 									return;
 								checkedKey = CalculateCasKey(dest, decompressedSize, true);
 							}
@@ -2546,9 +2546,9 @@ namespace uba
 
 				auto decompressToMemory = [&](u8* destinationMemory)
 					{
-						if (casEntry->mappingHandle.IsValid())
+						if (readData)
 						{
-							if (!DecompressMemoryToMemory(readData, destinationMemory, decompressedSize, casFile.data, destination))
+							if (!DecompressMemoryToMemory(readData, mappedView.size, destinationMemory, decompressedSize, casFile.data, destination))
 								return false;
 						}
 						else
@@ -2889,7 +2889,7 @@ namespace uba
 				return m_logger.Error(TC("Failed to map view of file mapping for %s (%s)"), fileName, LastErrorToText().data);
 			auto udg = MakeGuard([&]() { UnmapViewOfFile(m_logger, fileData, compressedSize, fileName); });
 			
-			if (!DecompressMemoryToMemory(fileData + 8, dest, decompressedSize, fileName, writeHint))
+			if (!DecompressMemoryToMemory(fileData + 8, compressedSize, dest, decompressedSize, fileName, writeHint))
 				return false;
 		}
 		else
