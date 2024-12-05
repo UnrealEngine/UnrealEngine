@@ -1225,9 +1225,6 @@ namespace UnrealBuildTool
 							// sce lib
 							"WinDualShock",
 						});
-
-						// CEF3
-						Target.bCompileCEF3 = false;
 					}
 
 					Target.DisablePlugins.AddRange(new string[]

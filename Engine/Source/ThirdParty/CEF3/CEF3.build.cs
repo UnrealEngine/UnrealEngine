@@ -15,13 +15,21 @@ public class CEF3 : ModuleRules
 		string CEFPlatform = "";
 		bool bUseExperimentalVersion = false;
 
+		string RuntimePlatform = Target.Platform.ToString();
+
 		Type = ModuleType.External;
 		IWYUSupport = IWYUSupport.None;
 
 		if (Target.Platform == UnrealTargetPlatform.Win64)
 		{
+			if (Target.Architecture == UnrealArch.Arm64)
+			{
+				RuntimePlatform = "WinArm64";
+				// WinArm64 is only available with the experimental version
+				bUseExperimentalVersion = true;
+			}
 			CEFVersion = bUseExperimentalVersion ? "128.4.13+ge76af7e+chromium-128.0.6613.138" : "90.6.7+g19ba721+chromium-90.0.4430.212";
-			CEFPlatform = "windows64";
+			CEFPlatform = Target.Architecture == UnrealArch.Arm64 ? "windowsarm64" : "windows64";
 		}
 		else if (Target.Platform == UnrealTargetPlatform.Mac)
 		{
@@ -42,7 +50,12 @@ public class CEF3 : ModuleRules
 			PublicSystemIncludePaths.Add(PlatformPath);
 
 			string LibraryPath = Path.Combine(PlatformPath, "Release");
-			string RuntimePath = Path.Combine(Target.UEThirdPartyBinariesDirectory , "CEF3", Target.Platform.ToString(), bUseExperimentalVersion ? CEFVersion : "");
+			string RuntimePath = Path.Combine(Target.UEThirdPartyBinariesDirectory, "CEF3", RuntimePlatform);
+
+			if (bUseExperimentalVersion)
+			{
+				RuntimePath = Path.Combine(RuntimePath, CEFVersion);
+			}
 
 			PublicDefinitions.Add(System.String.Format("CEF3_USE_EXPERIMENTAL_VERSION={0}", bUseExperimentalVersion ? "1" : "0"));
 

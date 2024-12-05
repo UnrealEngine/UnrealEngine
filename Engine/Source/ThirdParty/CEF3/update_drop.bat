@@ -66,7 +66,7 @@ xcopy /y %DISTRIB_SOURCE_PATH%\Resources\locales %TARGET_BIN_DIR%\Resources\loca
 exit /b 0
 
 :MAIN
-FOR %%a IN (64) DO (
+FOR %%a IN (64, Arm64) DO (
     call :COPY_DISTRIB_SOURCES %~1 %%a %~2 || goto :FAIL
     call :COPY_DISTRIB_BINARIES %~1 %%a %~2 || goto :FAIL
 )
