@@ -363,7 +363,7 @@ void FPreflightService::FetchPreflightInfo(bool bRequeue, const FString& InOAuth
 
 				if(ActiveUnlinkedRequests == 0)
 				{
-					if(OnPreflightDataUpdated.IsBound())
+					if(OnPreflightDataUpdated.IsBound() && HordePreflights.IsValid())
 					{
 						OnPreflightDataUpdated.Broadcast(HordePreflights, UnlinkedHordePreflights);
 					}
@@ -491,7 +491,7 @@ void FPreflightService::FetchUnlinkedPreflight(const FString& InPreflightId, boo
 
 			if(ActiveUnlinkedRequests == 0)
 			{
-				if(OnPreflightDataUpdated.IsBound())
+				if(OnPreflightDataUpdated.IsBound() && HordePreflights.IsValid())
 				{
 					OnPreflightDataUpdated.Broadcast(HordePreflights, UnlinkedHordePreflights);
 				}
