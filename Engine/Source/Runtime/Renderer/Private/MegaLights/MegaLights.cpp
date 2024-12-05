@@ -2010,9 +2010,9 @@ namespace MegaLights
 {
 	bool IsMissingDirectionalLightData(const FSceneViewFamily& ViewFamily)
 	{
-		static auto CVarLightBufferMode = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Forward.LightBuffer.Mode"));
+		static auto LightBufferModeCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Forward.LightBuffer.Mode"));
 		
-		return CVarMegaLightsDirectionalLights.GetValueOnRenderThread() && CVarLightBufferMode->GetInt() == 0;
+		return CVarMegaLightsDirectionalLights.GetValueOnRenderThread() && LightBufferModeCVar->GetInt() == 0;
 	}
 
 	bool HasWarning(const FSceneViewFamily& ViewFamily)
