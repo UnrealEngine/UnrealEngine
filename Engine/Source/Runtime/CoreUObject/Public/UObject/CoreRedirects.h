@@ -476,6 +476,7 @@ private:
 	public:
 		FRedirectTypeMap() = default;
 		FRedirectTypeMap(const FRedirectTypeMap& Other);
+		FRedirectTypeMap& operator=(const FRedirectTypeMap& Other);
 		FRedirectNameMap& FindOrAdd(ECoreRedirectFlags Key);
 		FRedirectNameMap* Find(ECoreRedirectFlags Key);
 		void Empty();
@@ -484,7 +485,6 @@ private:
 		TArray<TPair<ECoreRedirectFlags, FRedirectNameMap>>::RangedForIteratorType end() { return FastIterable.end(); }
 
 		FRedirectTypeMap(const FRedirectTypeMap&& Other) = delete;
-		FRedirectTypeMap& operator=(const FRedirectTypeMap& Other) = delete;
 		FRedirectTypeMap& operator=(const FRedirectTypeMap&& Other) = delete;
 	private:
 		TMap<ECoreRedirectFlags, FRedirectNameMap*> Map;

@@ -3,6 +3,7 @@
 #pragma once
 #include "Containers/Map.h"
 #include "Containers/UnrealString.h"
+#include "Misc/EnumClassFlags.h"
 #include "Misc/TransactionallySafeRWLock.h"
 #include "RedirectionSummary.h"
 #include "UObject/CoreRedirects.h"
@@ -16,6 +17,16 @@
 */
 struct COREUOBJECT_API FCoreRedirectsContext
 {
+	enum class EFlags : uint32
+	{
+		None						= 0,
+		DebugMode					= 1 << 0,	// Enables extra validation and logging
+		ValidateAddedRedirects		= 1 << 1,	// Validates CoreRedirects are well-formed before addition
+		UseRedirectionSummary		= 1 << 2,   // New redirects will be appended to the RedirectionSummary
+
+		Default = ValidateAddedRedirects | UseRedirectionSummary
+	};
+
 	/*
 	* Returns the global context used by FCoreRedirects when no new context has been provided as an override.
 	*/
@@ -39,20 +50,25 @@ struct COREUOBJECT_API FCoreRedirectsContext
 	void InitializeContext();
 
 	/** Creates a context with a debug context name */
-	FCoreRedirectsContext(const FString& ContextName);
+	FCoreRedirectsContext();
 
-	/** Creates a  context with a debug context name, and inherits the state from OtherContext.
-	The state from OtherContext is copied into the new context*/
-	FCoreRedirectsContext(const FString& ContextName, FCoreRedirectsContext& OtherContext);
-
-	/** Describes the context's intended purpose */
-	const FString& GetName() const;
+	/**
+	* Creates a  context with a debug context name, and inherits the state from OtherContext.
+	* The state from OtherContext is copied into the new context
+	*/
+	FCoreRedirectsContext(const FCoreRedirectsContext& OtherContext);
 
 	/** Get whether this has been initialized */
 	const bool IsInitialized() const;
 
 	/** True if we are in debug mode that does extra validation */
 	const bool IsInDebugMode() const;
+
+	/** Gets the flags for the context */
+	EFlags GetFlags() const;
+
+	/** Sets the flags for the context */
+	void SetFlags(EFlags Flags);
 
 	/** True if we have done our initial validation. After initial validation, each change to redirects will validate independently */
 	const bool HasValidated() const;
@@ -66,6 +82,8 @@ struct COREUOBJECT_API FCoreRedirectsContext
 #if WITH_EDITOR
 	FRedirectionSummary& GetRedirectionSummary();
 #endif
+
+	FCoreRedirectsContext& operator=(const FCoreRedirectsContext& Other);
 
 private:
 	friend void FCoreRedirects::ValidateAllRedirects();
@@ -100,9 +118,8 @@ private:
 	friend struct FScopeCoreRedirectsWriteLockedContext;
 
 private:
-	FString Name;
 	std::atomic<bool> bInitialized;
-	std::atomic<bool> bInDebugMode;
+	std::atomic<EFlags> Flags;
 	bool bValidatedOnce;
 	TMap<FName, ECoreRedirectFlags> ConfigKeyMap;
 	FCoreRedirects::FRedirectTypeMap RedirectTypeMap;
@@ -113,6 +130,7 @@ private:
 	FRedirectionSummary RedirectionSummary;
 #endif
 };
+ENUM_CLASS_FLAGS(FCoreRedirectsContext::EFlags);
 
 /**
 * RAII type for swapping the current thread's FCoreRedirects context to a new context. Can optionally
@@ -120,8 +138,8 @@ private:
 */
 struct COREUOBJECT_API FScopeCoreRedirectsContext
 {
-	FScopeCoreRedirectsContext(const FString& Name);
-	FScopeCoreRedirectsContext(const FString& Name, FCoreRedirectsContext& ContextToCopyFrom);
+	FScopeCoreRedirectsContext();
+	FScopeCoreRedirectsContext(FCoreRedirectsContext& ContextToCopyFrom);
 	~FScopeCoreRedirectsContext();
 
 	FCoreRedirectsContext ScopeContext;
@@ -189,11 +207,6 @@ public:
 // Inline implementations
 ///////////////////////////////////////////////////////
 
-inline const FString& FCoreRedirectsContext::GetName() const 
-{
-	return Name;
-}
-
 /** Get whether this has been initialized */
 inline const bool FCoreRedirectsContext::IsInitialized() const
 {
@@ -204,8 +217,20 @@ inline const bool FCoreRedirectsContext::IsInitialized() const
 /** True if we are in debug mode that does extra validation */
 inline const bool FCoreRedirectsContext::IsInDebugMode() const
 {
+	return Flags.load(std::memory_order_relaxed) == EFlags::DebugMode;
+}
+
+/** Gets the flags for the context */
+inline FCoreRedirectsContext::EFlags FCoreRedirectsContext::GetFlags() const
+{
 	// Use an atomic variable rather than take a read lock because we might already be under a read lock
-	return bInDebugMode.load(std::memory_order_relaxed);
+	return Flags.load(std::memory_order_relaxed);
+}
+
+/** Sets the flags for the context */
+inline void FCoreRedirectsContext::SetFlags(FCoreRedirectsContext::EFlags NewFlags)
+{
+	return Flags.store(NewFlags, std::memory_order_relaxed);
 }
 
 /** True if we have done our initial validation. After initial validation, each change to redirects will validate independently */
