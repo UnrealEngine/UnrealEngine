@@ -345,6 +345,7 @@ void FGenericDataDrivenShaderPlatformInfo::ParseDataDrivenShaderInfo(const FConf
 	GET_SECTION_BOOL_HELPER(bSupportsWave64);
 	GET_SECTION_BOOL_HELPER(bSupportsIndependentSamplers);
 	GET_SECTION_BOOL_HELPER(bSupportsWorkGraphs);
+	GET_SECTION_BOOL_HELPER(bSupportsWorkGraphsTier1_1);
 #if WITH_EDITOR
 	GET_SECTION_BOOL_HELPER(bCanUsePreviewPlatformForMaterialValidation);
 #endif

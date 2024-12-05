@@ -128,6 +128,7 @@ class FGenericDataDrivenShaderPlatformInfo
 	uint32 bSupportsWave64 : 1;
 	uint32 bSupportsIndependentSamplers : 1;
 	uint32 bSupportsWorkGraphs : 1;
+	uint32 bSupportsWorkGraphsTier1_1 : 1;
 #if WITH_EDITOR
 	uint32 bCanUsePreviewPlatformForMaterialValidation : 1;
 #endif
@@ -833,6 +834,12 @@ public:
 		return Infos[Platform].bSupportsWorkGraphs;
 	}
 
+	static FORCEINLINE_DEBUGGABLE const bool GetSupportsWorkGraphsTier1_1(const FStaticShaderPlatform Platform)
+	{
+		check(IsValid(Platform));
+		return Infos[Platform].bSupportsWorkGraphsTier1_1;
+	}
+
 #if WITH_EDITOR
 	static FORCEINLINE_DEBUGGABLE const bool CanUseForMaterialValidation(const FStaticShaderPlatform Platform)
 	{
@@ -1242,4 +1249,9 @@ inline bool RHISupportsWaveSize64(const FStaticShaderPlatform Platform)
 inline bool RHISupportsWorkGraphs(const FStaticShaderPlatform Platform)
 {
 	return FDataDrivenShaderPlatformInfo::GetSupportsWorkGraphs(Platform);
+}
+
+inline bool RHISupportsWorkGraphsTier1_1(const FStaticShaderPlatform Platform)
+{
+	return FDataDrivenShaderPlatformInfo::GetSupportsWorkGraphsTier1_1(Platform);
 }

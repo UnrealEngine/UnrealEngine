@@ -1719,11 +1719,12 @@ void FD3D12DynamicRHI::Init()
 
 	GRHISupportsTextureStreaming = true;
 	GRHISupportsFirstInstance = true;
-
 	GRHISupportsShaderRootConstants = true;
-	GRHISupportsShaderBundleDispatch = false; // Shader Bundles only implemented with Work Graphs
-	GRHISupportsShaderBundleWorkGraphDispatch = GRHISupportsShaderWorkGraphsTier1;
-	GRHISupportsShaderBundleParallel = false; // TODO: FD3D12ExplicitDescriptorHeap::UpdateSyncPoint() is not safe for parallel translate due to frame fencing
+
+	GRHIGlobals.ShaderBundles.SupportsDispatch = false; // Shader Bundles only implemented with Work Graphs
+	GRHIGlobals.ShaderBundles.SupportsWorkGraphDispatch = GRHIGlobals.SupportsShaderWorkGraphsTier1;
+	GRHIGlobals.ShaderBundles.SupportsWorkGraphGraphicsDispatch = GRHIGlobals.SupportsShaderWorkGraphsTier1_1;
+	GRHIGlobals.ShaderBundles.SupportsParallel = false; // TODO: FD3D12ExplicitDescriptorHeap::UpdateSyncPoint() is not safe for parallel translate due to frame fencing
 
 	// PC D3D12 support async dispatch rays calls
 	if (GRHIGlobals.RayTracing.Supported)

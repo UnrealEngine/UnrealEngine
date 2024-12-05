@@ -595,6 +595,9 @@ struct FRHIGlobals
 		/** Whether current RHI supports shader bundle dispatch using work graphs. */
 		bool SupportsWorkGraphDispatch = false;
 
+		/** Whether current RHI supports shader bundle graphics dispatch using work graphs. */
+		bool SupportsWorkGraphGraphicsDispatch = false;
+
 		/** Whether current RHI supports shader bundle dispatch and RHI parallel translate. */
 		bool SupportsParallel = false;
 
@@ -609,8 +612,11 @@ struct FRHIGlobals
 	/** true if the RHI supports Mesh and Amplification shaders with tier1 capability */
 	bool SupportsMeshShadersTier1 = false;
 
-	/** Whether current RHI supports work graphs with tier1 capability. */
+	/** Whether current RHI supports work graphs with tier1_0 capability. */
 	bool SupportsShaderWorkGraphsTier1 = false;
+
+	/** Whether current RHI supports work graphs with tier1_1 capability. */
+	bool SupportsShaderWorkGraphsTier1_1 = false;
 
 	/**
 	* True if the RHI supports reading system timer in shaders via GetShaderTimestamp().

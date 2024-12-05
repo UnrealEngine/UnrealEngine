@@ -1109,9 +1109,16 @@ void FD3D12Adapter::InitializeDevices()
 				if (D3D12Caps21.WorkGraphsTier != D3D12_WORK_GRAPHS_TIER_NOT_SUPPORTED)
 				{
 					UE_LOG(LogD3D12RHI, Log, TEXT("Work Graphs are supported"));
-					GRHISupportsShaderWorkGraphsTier1 = true;
+					GRHIGlobals.SupportsShaderWorkGraphsTier1 = true;
 				}
 #endif // D3D12_RHI_WORKGRAPHS
+#if D3D12_RHI_WORKGRAPHS_GRAPHICS
+				if (D3D12Caps21.WorkGraphsTier >= D3D12_WORK_GRAPHS_TIER_1_1)
+				{
+					UE_LOG(LogD3D12RHI, Log, TEXT("Work Graphs Tier 1.1 is supported"));
+					GRHIGlobals.SupportsShaderWorkGraphsTier1_1 = true;
+				}
+#endif // D3D12_RHI_WORKGRAPHS_GRAPHICS
 #endif // D3D12_MAX_FEATURE_OPTIONS
 			}
 #endif // PLATFORM_WINDOWS
