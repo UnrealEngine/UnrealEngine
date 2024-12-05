@@ -285,17 +285,24 @@ bool UPCGWorldRayHitData::SamplePoint(const FTransform& InTransform, const FBox&
 	check(World.IsValid());
 
 	// Todo: consider prebuilding this
-	FCollisionObjectQueryParams ObjectQueryParams(QueryParams.CollisionChannel);
-	FCollisionQueryParams Params; // TODO: apply properties from the settings when/if they exist
-	Params.bTraceComplex = QueryParams.bTraceComplex;
-	Params.bReturnPhysicalMaterial = QueryParams.bGetReferenceToPhysicalMaterial;
-	Params.bReturnFaceIndex = QueryParams.bGetFaceIndex || QueryParams.bGetUVCoords;
+	const FCollisionObjectQueryParams ObjectQueryParams(QueryParams.CollisionChannel);
+	FCollisionQueryParams CollisionQueryParams; // TODO: apply properties from the settings when/if they exist
+	CollisionQueryParams.bTraceComplex = QueryParams.bTraceComplex;
+	CollisionQueryParams.bReturnPhysicalMaterial = QueryParams.bGetReferenceToPhysicalMaterial;
+	CollisionQueryParams.bReturnFaceIndex = QueryParams.bGetFaceIndex || QueryParams.bGetUVCoords;
 
 	FVector RayOrigin = InTransform.GetLocation() - ((InTransform.GetLocation() - QueryParams.RayOrigin) | QueryParams.RayDirection) * QueryParams.RayDirection;
 	FVector RayEnd = RayOrigin + QueryParams.RayDirection * QueryParams.RayLength;
 
 	TArray<FHitResult> Hits;
-	if (World->LineTraceMultiByObjectType(Hits, RayOrigin, RayEnd, ObjectQueryParams, Params))
+	if (World->SweepMultiByObjectType(
+				Hits,
+				RayOrigin,
+				RayEnd,
+				FQuat(CollisionShape.ShapeRotation),
+				ObjectQueryParams,
+				CollisionShape.ToCollisionShape(),
+				CollisionQueryParams))
 	{
 		TOptional<FHitResult> HitResult = PCGWorldQueryHelpers::FilterRayHitResults(&QueryParams, OriginatingComponent, Hits, ActorFilter.GetCachedFilterActors());
 

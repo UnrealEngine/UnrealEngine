@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "PCGCollisionShape.h"
 #include "PCGVolumeData.h"
 #include "PCGSurfaceData.h"
 #include "Helpers/PCGWorldQueryHelpers.h"
@@ -371,6 +372,10 @@ public:
 
 	UPROPERTY()
 	FBox Bounds = FBox(EForceInit::ForceInit);
+
+	/** Parameters for either using a line trace or specifying a collision shape for a sweep. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Data, meta = (ShowOnlyInnerProperties))
+	FPCGCollisionShape CollisionShape;
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Data, meta = (ShowOnlyInnerProperties))
 	FPCGWorldRayHitQueryParams QueryParams;

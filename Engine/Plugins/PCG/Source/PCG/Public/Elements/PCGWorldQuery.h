@@ -3,6 +3,7 @@
 #pragma once
 
 #include "PCGSettings.h"
+#include "Data/PCGCollisionShape.h"
 #include "Data/PCGWorldData.h"
 
 #include "PCGWorldQuery.generated.h"
@@ -71,6 +72,10 @@ protected:
 	//~End UPCGSettings interface
 
 public:
+	/** Parameters for either using a line trace or specifying a collision shape for a sweep. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (ShowOnlyInnerProperties, PCG_Overridable))
+	FPCGCollisionShape CollisionShape;
+
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Data, meta = (PCG_Overridable, ShowOnlyInnerProperties))
 	FPCGWorldRayHitQueryParams QueryParams;
 };
