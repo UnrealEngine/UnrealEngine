@@ -316,7 +316,6 @@ public:
 	virtual TArray<UMetasoundEditorGraphMemberNode*> GetNodes() const override;
 	virtual void SetDescription(const FText& InDescription, bool bPostTransaction) override;
 	virtual void SetMemberName(const FName& InNewName, bool bPostTransaction) override;
-	virtual void SetDisplayName(const FText& InNewName, bool bPostTransaction) override;
 	virtual bool Synchronize() override;
 	virtual void CacheBreadcrumb() override;
 	/* ~End UMetasoundEditorGraphMember interface */
@@ -387,6 +386,8 @@ public:
 	virtual bool IsInterfaceMember(FMetasoundFrontendInterface* OutInterface = nullptr) const override;
 	virtual void ResetToClassDefault() override;
 	virtual void SetDataType(FName InNewType, bool bPostTransaction) override;
+	virtual void SetDescription(const FText& InDescription, bool bPostTransaction) override;
+	virtual void SetDisplayName(const FText& InNewName, bool bPostTransaction) override;
 	virtual void SetMemberName(const FName& InNewName, bool bPostTransaction) override;
 	virtual void SetVertexAccessType(EMetasoundFrontendVertexAccessType InNewAccessType, bool bPostTransaction) override;
 	virtual bool Synchronize() override;
@@ -422,6 +423,8 @@ public:
 	virtual const FText& GetGraphMemberLabel() const override;
 	virtual void ResetToClassDefault() override;
 	virtual void SetDataType(FName InNewType, bool bPostTransaction) override;
+	virtual void SetDescription(const FText& InDescription, bool bPostTransaction) override;
+	virtual void SetDisplayName(const FText& InNewName, bool bPostTransaction) override;
 	virtual void SetVertexAccessType(EMetasoundFrontendVertexAccessType InNewAccessType, bool bPostTransaction) override;
 	virtual bool Synchronize() override;
 	virtual void UpdateFrontendDefaultLiteral(bool bPostTransaction, const FGuid* InPageID = nullptr) override;

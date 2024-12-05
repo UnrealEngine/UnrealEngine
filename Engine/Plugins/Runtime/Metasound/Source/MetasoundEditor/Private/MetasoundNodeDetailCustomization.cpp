@@ -1353,7 +1353,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					return;
 				}
 
-				const FText TransactionLabel = FText::Format(LOCTEXT("RenameGraphMember_Format", "Set MetaSound {0}'s Name"), GraphMember->GetGraphMemberLabel());
+				const FText SetMemberNameTransactionLabelFormat = LOCTEXT("Commit_RenameGraphVertexMemberNameFormat", "Set MetaSound {0} Namespace and Name from '{1}' to '{2}' (DisplayName cleared)");
+				const FText TransactionLabel = FText::Format(SetMemberNameTransactionLabelFormat, GraphMember->GetGraphMemberLabel(), FText::FromName(GraphMember->GetMemberName()), InNewName);
 				const FScopedTransaction Transaction(TransactionLabel);
 
 				constexpr bool bPostTransaction = false;

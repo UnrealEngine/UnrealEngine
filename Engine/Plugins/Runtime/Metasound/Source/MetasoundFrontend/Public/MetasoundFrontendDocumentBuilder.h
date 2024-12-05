@@ -471,6 +471,14 @@ public:
 	bool SetGraphInputDefault(FName InputName, FMetasoundFrontendLiteral InDefaultLiteral, const FGuid* InPageID = nullptr);
 	bool SetGraphInputDefaults(FName InputName, TArray<FMetasoundFrontendClassInputDefault> Defaults);
 
+#if WITH_EDITORONLY_DATA
+	// Sets the graph input's description. Returns true if found and set, false if not.
+	bool SetGraphInputDescription(FName InputName, FText Description);
+
+	// Sets the graph input's display name. Returns true if found and set, false if not.
+	bool SetGraphInputDisplayName(FName InputName, FText DisplayName);
+#endif // WITH_EDITORONLY_DATA
+
 	// Sets whether or not graph input inherits default.  By default, updates only if graph is marked as a preset.
 	// Optionally, if bForceUpdate is set, updates inheritance even if not a preset (primarily for clearing flag
 	// if non-preset has unnecessary data).
@@ -494,6 +502,14 @@ public:
 	// are removed.  Returns true if either DataType was successfully set to new value or if DataType is
 	// already the given DataType.
 	bool SetGraphOutputDataType(FName OutputName, FName DataType);
+
+#if WITH_EDITORONLY_DATA
+	// Sets the graph output's description. Returns true if found and set, false if not.
+	bool SetGraphOutputDescription(FName OutputName, FText Description);
+
+	// Sets the graph input's display name. Returns true if found and set, false if not.
+	bool SetGraphOutputDisplayName(FName OutputName, FText DisplayName);
+#endif // WITH_EDITORONLY_DATA
 
 	// Sets a given graph output's name to a new name. Succeeds if the graph output exists and the new name is set (or is the same as the old name).
 	bool SetGraphOutputName(FName InputName, FName InName);
