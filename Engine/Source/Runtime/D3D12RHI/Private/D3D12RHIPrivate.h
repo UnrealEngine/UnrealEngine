@@ -545,6 +545,11 @@ protected:
 
 	INTCExtensionContext* IntelExtensionContext = nullptr;
 
+	// See r.PSOPrecache.D3D12.DriverCacheAware. The CVar is cached
+	// to prevent hotfixes or config dynamic layers from altering the
+	// value at runtime, which is not supported.
+	bool bDriverCacheAwarePSOPrecaching = false;
+
 	/** A buffer in system memory containing all zeroes of the specified size. */
 	void* ZeroBuffer;
 	uint32 ZeroBufferSize;

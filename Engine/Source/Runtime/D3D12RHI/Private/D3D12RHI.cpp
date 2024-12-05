@@ -42,6 +42,14 @@ TAutoConsoleVariable<int32> CVarD3D12ZeroBufferSizeInMB(
 	ECVF_ReadOnly
 	);
 
+static bool GPSOPrecacheD3D12DriverCacheAware = false;
+static FAutoConsoleVariableRef CVarPSOPrecacheD3D12DriverCacheAware(
+	TEXT("r.PSOPrecache.D3D12.DriverCacheAware"),
+	GPSOPrecacheD3D12DriverCacheAware,
+	TEXT("If enabled, the PSO precaching system will not precache PSOs that the D3D12 graphics driver considers similar for caching, i.e. it will not precache PSOs that while technically different will still result in a driver cache hit.\n")
+	TEXT("This is not implemented for all GPU vendors and can result in performance issues or cache misses if the heuristics the engine uses does not match the graphics driver's behavior that decides whether a PSO is in the cache or not."),
+	ECVF_ReadOnly);
+
 FD3D12DynamicRHI* FD3D12DynamicRHI::SingleD3DRHI = nullptr;
 
 FD3D12WorkaroundFlags GD3D12WorkaroundFlags;
@@ -77,6 +85,8 @@ FD3D12DynamicRHI::FD3D12DynamicRHI(const TArray<TSharedPtr<FD3D12Adapter>>& Chos
 	ZeroBufferSize = 0;
 	ZeroBuffer = nullptr;
 #endif // PLATFORM_WINDOWS
+
+	bDriverCacheAwarePSOPrecaching = GPSOPrecacheD3D12DriverCacheAware;
 
 	GRHIGlobals.SupportsMultiDrawIndirect = true;
 

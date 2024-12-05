@@ -8,14 +8,6 @@
 #include "D3D12RHIPrivate.h"
 #include "RHIUtilities.h"
 
-static int32 GPSOPrecacheD3D12DriverCacheAware = 0;
-static FAutoConsoleVariableRef CVarPSOPrecacheD3D12DriverCacheAware(
-	TEXT("r.PSOPrecache.D3D12.DriverCacheAware"),
-	GPSOPrecacheD3D12DriverCacheAware,
-	TEXT("If enabled, the PSO precaching system will not precache PSOs that the D3D12 graphics driver considers similar for caching, i.e. it will not precache PSOs that while technically different will still result in a driver cache hit.\n")
-	TEXT("This is not implemented for all GPU vendors and can result in performance issues or cache misses if the heuristics the engine uses does not match the graphics driver's behavior that decides whether a PSO is in the cache or not."),
-	ECVF_ReadOnly);
-
 // MSFT: Need to make sure sampler state is thread safe
 // Cache of Sampler States; we store pointers to both as we don't want the TMap to be artificially
 // modifying ref counts if not needed; so we manage that ourselves
@@ -498,7 +490,7 @@ bool FD3D12BlendState::GetInitializer(class FBlendStateInitializerRHI& Init)
 
 uint64 FD3D12DynamicRHI::RHIComputeStatePrecachePSOHash(const FGraphicsPipelineStateInitializer& Initializer)
 {
-	if (GPSOPrecacheD3D12DriverCacheAware)
+	if (bDriverCacheAwarePSOPrecaching)
 	{
 		if (IsRHIDeviceNVIDIA() && GMaxRHIFeatureLevel == ERHIFeatureLevel::SM6)
 		{
@@ -580,7 +572,7 @@ uint64 FD3D12DynamicRHI::RHIComputePrecachePSOHash(const FGraphicsPipelineStateI
 	// When compute precache PSO hash we assume a valid state precache PSO hash is already provided
 	checkf(Initializer.StatePrecachePSOHash != 0, TEXT("Initializer should have a valid state precache PSO hash set when computing the full initializer PSO hash"));
 
-	if (GPSOPrecacheD3D12DriverCacheAware)
+	if (bDriverCacheAwarePSOPrecaching)
 	{
 		if (IsRHIDeviceNVIDIA() && GMaxRHIFeatureLevel == ERHIFeatureLevel::SM6)
 		{
