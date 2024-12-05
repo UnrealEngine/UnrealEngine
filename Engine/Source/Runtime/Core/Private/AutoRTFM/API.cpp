@@ -28,6 +28,8 @@ namespace
 	static constexpr AutoRTFM::EMemoryValidationLevel GDefaultMemoryValidationLevel = AutoRTFM::EMemoryValidationLevel::Disabled;
 
 	int GMemoryValidationLevel = static_cast<int>(GDefaultMemoryValidationLevel);
+	
+	bool GMemoryValidationThrottlingEnabled = true;
 
 	bool GAutoRTFMAssertOnError = true;
 
@@ -69,6 +71,13 @@ namespace
 			return FGenericCrashContext::SetGameData(TEXT("AutoRTFMMemoryValidationLevel"), TEXT("Enabled"));
 		}
 	}
+	
+	void OnAutoRTFMMemoryValidationThrottlingChanged()
+	{
+		const TCHAR* Text = GMemoryValidationThrottlingEnabled ? TEXT("true") : TEXT("false");
+		UE_LOG(LogCore, Log, TEXT("AutoRTFM Memory Validation: %s"), Text);
+		return FGenericCrashContext::SetGameData(TEXT("AutoRTFMMemoryValidationThrottlingEnabled"), Text);
+	}
 }
 
 #if UE_AUTORTFM
@@ -96,6 +105,14 @@ static FAutoConsoleVariableRef CVarAutoRTFMMemoryValidationLevel(
 	ECVF_Default
 );
 
+static FAutoConsoleVariableRef CVarAutoRTFMMemoryValidationThrottlingEnabled(
+	TEXT("AutoRTFMMemoryValidationThrottlingEnabled"),
+	GMemoryValidationThrottlingEnabled,
+	TEXT("Automatically skips memory validation on opens if validation is taking an excessive amount of time"),
+	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable*) { OnAutoRTFMMemoryValidationThrottlingChanged(); }),
+	ECVF_Default
+);
+
 static FAutoConsoleVariableRef CVarAutoRTFMAssertOnError(
 	TEXT("AutoRTFMAssertOnError"),
 	GAutoRTFMAssertOnError,
@@ -108,6 +125,7 @@ static FDelayedAutoRegisterHelper DelayedAutoRegister(EDelayedRegisterRunPhase::
 		OnIsAutoRTFMEnabledChanged();
 		OnAutoRTFMRetryTransactionsChanged();
 		OnAutoRTFMMemoryValidationLevelChanged();
+		OnAutoRTFMMemoryValidationThrottlingChanged();
 	});
 #endif
 
@@ -263,6 +281,22 @@ namespace AutoRTFM
 #endif
 		}
 
+		bool GetMemoryValidationThrottlingEnabled()
+		{
+#if UE_AUTORTFM
+			return GMemoryValidationThrottlingEnabled;
+#else
+			return false;
+#endif
+		}
+
+		void SetMemoryValidationThrottlingEnabled(bool bEnabled)
+		{
+#if UE_AUTORTFM
+			GMemoryValidationThrottlingEnabled = bEnabled;
+#endif
+		}
+	
 		UE_AUTORTFM_ALWAYS_OPEN void DebugBreakIfMemoryValidationFails()
 		{
 #if UE_AUTORTFM

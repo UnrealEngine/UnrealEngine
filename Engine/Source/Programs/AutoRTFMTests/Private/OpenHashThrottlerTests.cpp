@@ -9,8 +9,8 @@ TEST_CASE("OpenHashThrottler")
 	using FSeconds = AutoRTFM::FOpenHashThrottler::FSeconds;
 	
 	AutoRTFM::FOpenHashThrottler Throttler{
-		/* LogInterval            */ 1e10, // Not testing logging
-		/* AdjustThrottleInterval */ 0.1,  // Adjust probabilities every 100ms spent hashing.
+		/* LogInterval            */ 1e10, // Not testing logging.
+		/* AdjustThrottleInterval */ 0.1,  // Adjust probabilities every 100ms.
 		/* TargetFractionHashing  */ 0.1   // At most we want to spent 10% of the time hashing.
 	};
 
@@ -25,8 +25,16 @@ TEST_CASE("OpenHashThrottler")
 	auto Hash = [&](FSeconds DurationNotHashing, FSeconds DurationHashing, const void* OpenReturnAddress)
 	{
 		Time += DurationNotHashing;
-		Throttler.Update(Time, Time + DurationHashing, OpenReturnAddress, WriteLog);
+		Throttler.OnHash(Time, Time + DurationHashing, OpenReturnAddress, WriteLog);
 		Time += DurationHashing;
+	};
+	
+	FSeconds LastUpdate = 0;
+	auto Update = [&](FSeconds Duration = 0)
+	{
+		Time += Duration;
+		Throttler.Update(Time - LastUpdate);
+		LastUpdate = Time;
 	};
 
 	SECTION("Initial state")
@@ -41,6 +49,7 @@ TEST_CASE("OpenHashThrottler")
 		Hash(/* DurationNotHashing */ 0, /* DurationHashing */ 0.01, OpenReturnAddressA);
 		Hash(/* DurationNotHashing */ 0, /* DurationHashing */ 0.01, OpenReturnAddressB);
 		Hash(/* DurationNotHashing */ 0, /* DurationHashing */ 0.01, OpenReturnAddressC);
+		Update();
 		REQUIRE(Throttler.HashProbabilityFor(OpenReturnAddressA) == 1.0);
 		REQUIRE(Throttler.HashProbabilityFor(OpenReturnAddressB) == 1.0);
 		REQUIRE(Throttler.HashProbabilityFor(OpenReturnAddressC) == 1.0);
@@ -54,6 +63,7 @@ TEST_CASE("OpenHashThrottler")
 			Hash(/* DurationNotHashing */ 0.099, /* DurationHashing */ 0.001, OpenReturnAddressA);
 			Hash(/* DurationNotHashing */ 0.099, /* DurationHashing */ 0.001, OpenReturnAddressB);
 			Hash(/* DurationNotHashing */ 0.099, /* DurationHashing */ 0.001, OpenReturnAddressC);
+			Update();
 		}
 		REQUIRE(Throttler.HashProbabilityFor(OpenReturnAddressA) == 1.0);
 		REQUIRE(Throttler.HashProbabilityFor(OpenReturnAddressB) == 1.0);
@@ -68,6 +78,7 @@ TEST_CASE("OpenHashThrottler")
 			Hash(/* DurationNotHashing */ 0.08, /* DurationHashing */ 0.02, OpenReturnAddressA);
 			Hash(/* DurationNotHashing */ 0.08, /* DurationHashing */ 0.02, OpenReturnAddressB);
 			Hash(/* DurationNotHashing */ 0.08, /* DurationHashing */ 0.02, OpenReturnAddressC);
+			Update();
 		}
 		REQUIRE(Throttler.HashProbabilityFor(OpenReturnAddressA) < 1.0);
 		REQUIRE(Throttler.HashProbabilityFor(OpenReturnAddressA) > 0.0);
@@ -86,6 +97,7 @@ TEST_CASE("OpenHashThrottler")
 			Hash(/* DurationNotHashing */ 0.05, /* DurationHashing */ 0.05, OpenReturnAddressA);
 			Hash(/* DurationNotHashing */ 0.05, /* DurationHashing */ 0.03, OpenReturnAddressB);
 			Hash(/* DurationNotHashing */ 0.05, /* DurationHashing */ 0.01, OpenReturnAddressC);
+			Update();
 		}
 		REQUIRE(Throttler.HashProbabilityFor(OpenReturnAddressA) < 1.0);
 		REQUIRE(Throttler.HashProbabilityFor(OpenReturnAddressA) > 0.0);
@@ -103,15 +115,16 @@ TEST_CASE("OpenHashThrottler")
 		{
 			// Hash count ratios:
 			// OpenReturnAddressA:OpenReturnAddressB:OpenReturnAddressC - 5:3:1 
-			Hash(/* DurationNotHashing */ 0.05, /* DurationHashing */ 0.02, OpenReturnAddressA);
-			Hash(/* DurationNotHashing */ 0.05, /* DurationHashing */ 0.02, OpenReturnAddressB);
-			Hash(/* DurationNotHashing */ 0.05, /* DurationHashing */ 0.02, OpenReturnAddressA);
-			Hash(/* DurationNotHashing */ 0.05, /* DurationHashing */ 0.02, OpenReturnAddressC);
-			Hash(/* DurationNotHashing */ 0.05, /* DurationHashing */ 0.02, OpenReturnAddressA);
-			Hash(/* DurationNotHashing */ 0.05, /* DurationHashing */ 0.02, OpenReturnAddressB);
-			Hash(/* DurationNotHashing */ 0.05, /* DurationHashing */ 0.02, OpenReturnAddressA);
-			Hash(/* DurationNotHashing */ 0.05, /* DurationHashing */ 0.02, OpenReturnAddressB);
-			Hash(/* DurationNotHashing */ 0.05, /* DurationHashing */ 0.02, OpenReturnAddressA);
+			Hash(/* DurationNotHashing */ 0.05, /* DurationHashing */ 0.05, OpenReturnAddressA);
+			Hash(/* DurationNotHashing */ 0.05, /* DurationHashing */ 0.05, OpenReturnAddressB);
+			Hash(/* DurationNotHashing */ 0.05, /* DurationHashing */ 0.05, OpenReturnAddressA);
+			Hash(/* DurationNotHashing */ 0.05, /* DurationHashing */ 0.05, OpenReturnAddressC);
+			Hash(/* DurationNotHashing */ 0.05, /* DurationHashing */ 0.05, OpenReturnAddressA);
+			Hash(/* DurationNotHashing */ 0.05, /* DurationHashing */ 0.05, OpenReturnAddressB);
+			Hash(/* DurationNotHashing */ 0.05, /* DurationHashing */ 0.05, OpenReturnAddressA);
+			Hash(/* DurationNotHashing */ 0.05, /* DurationHashing */ 0.05, OpenReturnAddressB);
+			Hash(/* DurationNotHashing */ 0.05, /* DurationHashing */ 0.05, OpenReturnAddressA);
+			Update();
 		}
 		REQUIRE(Throttler.HashProbabilityFor(OpenReturnAddressA) < 1.0);
 		REQUIRE(Throttler.HashProbabilityFor(OpenReturnAddressA) > 0.0);
@@ -129,8 +142,10 @@ TEST_CASE("OpenHashThrottler")
 		for (int I = 0; I < 10; I++)
 		{
 			Hash(/* DurationNotHashing */ 0.05, /* DurationHashing */ 0.02, OpenReturnAddressA);
+			Update();
 		}
 
+		Update();
 		const double ProbabilityA = Throttler.HashProbabilityFor(OpenReturnAddressA);
 		REQUIRE(ProbabilityA < 1.0);
 
@@ -139,6 +154,7 @@ TEST_CASE("OpenHashThrottler")
 		{
 			Hash(/* DurationNotHashing */ 0.05, /* DurationHashing */ 0.01, OpenReturnAddressB);
 			Hash(/* DurationNotHashing */ 0.05, /* DurationHashing */ 0.01, OpenReturnAddressC);
+			Update();
 		}
 		
 		REQUIRE(Throttler.HashProbabilityFor(OpenReturnAddressB) < 1.0);
@@ -151,19 +167,22 @@ TEST_CASE("OpenHashThrottler")
 	{
 		for (int I = 0; I < 100; I++)
 		{
-			Hash(/* DurationNotHashing */ 0.05, /* DurationHashing */ 0.02, OpenReturnAddressA);
-			Hash(/* DurationNotHashing */ 0.05, /* DurationHashing */ 0.02, OpenReturnAddressB);
-			Hash(/* DurationNotHashing */ 0.05, /* DurationHashing */ 0.02, OpenReturnAddressC);
+			Hash(/* DurationNotHashing */ 0.05, /* DurationHashing */ 0.2, OpenReturnAddressA);
+			Hash(/* DurationNotHashing */ 0.05, /* DurationHashing */ 0.2, OpenReturnAddressB);
+			Hash(/* DurationNotHashing */ 0.05, /* DurationHashing */ 0.2, OpenReturnAddressC);
+			Update(1.0);
 		}
+
 		const double ProbabilityA = Throttler.HashProbabilityFor(OpenReturnAddressA);
 		const double ProbabilityB = Throttler.HashProbabilityFor(OpenReturnAddressB);
 		const double ProbabilityC = Throttler.HashProbabilityFor(OpenReturnAddressC);
 
 		for (int I = 0; I < 100; I++)
 		{
-			Hash(/* DurationNotHashing */ 0.05, /* DurationHashing */ 0.01, OpenReturnAddressA);
-			Hash(/* DurationNotHashing */ 0.05, /* DurationHashing */ 0.01, OpenReturnAddressB);
-			Hash(/* DurationNotHashing */ 0.05, /* DurationHashing */ 0.01, OpenReturnAddressC);
+			Hash(/* DurationNotHashing */ 0.05, /* DurationHashing */ 0.1, OpenReturnAddressA);
+			Hash(/* DurationNotHashing */ 0.05, /* DurationHashing */ 0.1, OpenReturnAddressB);
+			Hash(/* DurationNotHashing */ 0.05, /* DurationHashing */ 0.1, OpenReturnAddressC);
+			Update(1.0);
 		}
 
 		REQUIRE(Throttler.HashProbabilityFor(OpenReturnAddressA) > ProbabilityA);
@@ -175,22 +194,25 @@ TEST_CASE("OpenHashThrottler")
 	{
 		for (int I = 0; I < 100; I++)
 		{
-			Hash(/* DurationNotHashing */ 0.01, /* DurationHashing */ 0.01, OpenReturnAddressA);
-			Hash(/* DurationNotHashing */ 0.01, /* DurationHashing */ 0.01, OpenReturnAddressB);
-			Hash(/* DurationNotHashing */ 0.01, /* DurationHashing */ 0.01, OpenReturnAddressC);
-			Hash(/* DurationNotHashing */ 0.01, /* DurationHashing */ 0.01, OpenReturnAddressA);
-			Hash(/* DurationNotHashing */ 0.01, /* DurationHashing */ 0.01, OpenReturnAddressB);
-			Hash(/* DurationNotHashing */ 0.01, /* DurationHashing */ 0.01, OpenReturnAddressC);
+			Hash(/* DurationNotHashing */ 0.01, /* DurationHashing */ 0.1, OpenReturnAddressA);
+			Hash(/* DurationNotHashing */ 0.01, /* DurationHashing */ 0.1, OpenReturnAddressB);
+			Hash(/* DurationNotHashing */ 0.01, /* DurationHashing */ 0.1, OpenReturnAddressC);
+			Hash(/* DurationNotHashing */ 0.01, /* DurationHashing */ 0.1, OpenReturnAddressA);
+			Hash(/* DurationNotHashing */ 0.01, /* DurationHashing */ 0.1, OpenReturnAddressB);
+			Hash(/* DurationNotHashing */ 0.01, /* DurationHashing */ 0.1, OpenReturnAddressC);
+			Update(1.0);
 		}
+
 		const double ProbabilityA = Throttler.HashProbabilityFor(OpenReturnAddressA);
 		const double ProbabilityB = Throttler.HashProbabilityFor(OpenReturnAddressB);
 		const double ProbabilityC = Throttler.HashProbabilityFor(OpenReturnAddressC);
 
 		for (int I = 0; I < 100; I++)
 		{
-			Hash(/* DurationNotHashing */ 0.02, /* DurationHashing */ 0.01, OpenReturnAddressA);
-			Hash(/* DurationNotHashing */ 0.02, /* DurationHashing */ 0.01, OpenReturnAddressB);
-			Hash(/* DurationNotHashing */ 0.02, /* DurationHashing */ 0.01, OpenReturnAddressC);
+			Hash(/* DurationNotHashing */ 0.02, /* DurationHashing */ 0.1, OpenReturnAddressA);
+			Hash(/* DurationNotHashing */ 0.02, /* DurationHashing */ 0.1, OpenReturnAddressB);
+			Hash(/* DurationNotHashing */ 0.02, /* DurationHashing */ 0.1, OpenReturnAddressC);
+			Update(1.0);
 		}
 
 		REQUIRE(Throttler.HashProbabilityFor(OpenReturnAddressA) > ProbabilityA);

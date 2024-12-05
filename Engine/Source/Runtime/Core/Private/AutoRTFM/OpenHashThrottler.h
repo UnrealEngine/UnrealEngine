@@ -63,11 +63,15 @@ public:
 	// * HashStart is the wall-clock time after hashing ended
 	// * OpenReturnAddress is the return address for the call to AutoRTFM::Open(). Used to identify the open.
 	// * WriteLog is the write log that is being hashed. Used only for statistics logging.
-	void Update(FSeconds HashStart, FSeconds HashEnd, const void* OpenReturnAddress, const FWriteLog& WriteLog);
+	void OnHash(FSeconds HashStart, FSeconds HashEnd, const void* OpenReturnAddress, const FWriteLog& WriteLog);
+
+	// Periodically adjusts the probabilities for hashing opens, and prints statistics.
+	// * DeltaTime the time since the last call to Update(), or 0 to calculate using an internal clock.
+	void Update(FSeconds DeltaTime = 0);
 
 private:
-	void UpdateThrottlingData(FSeconds StartTime, FSeconds EndTime, const void* OpenReturnAddress);
-	void UpdateLogStats(FSeconds StartTime, FSeconds EndTime, const void* OpenReturnAddress, const FWriteLog& WriteLog);
+	void UpdateThrottlingData();
+	void UpdateLogStats();
 
 	struct FOpenAddressInfo
 	{
@@ -75,13 +79,15 @@ private:
 		FSeconds TimeSpentHashing = 0;
 		// Throttled probability to hash this open.
 		double Probability = 1;
+		// True if the open address was queried or hashed since last throttling update.
+		bool bActive = true;
 	};
 	
 	// Data used for throttling hashing
 	struct FThrottlingData
 	{
-		// Timestamp since this was last reset.
-		FSeconds Timestamp = 0;
+		// Timestamp since this was last updated.
+		FSeconds TimeSinceLastUpdate = 0;
 		// Total time spent hashing for all opens since last reset.
 		FSeconds TotalTimeSpentHashing = 0;
 		// A map of open return address to open info.
@@ -92,7 +98,7 @@ private:
 	struct FLogStats
 	{
 		// Timestamp since this was last reset.
-		FSeconds Timestamp = 0;
+		FSeconds TimeSinceLastReset = 0;
 		// Total time spent hashing since last reset.
 		FSeconds TimeSpentHashing = 0;
 		// Number of hash calls since last reset.
@@ -101,6 +107,10 @@ private:
 		size_t NumBytesHashed = 0;
 		// Number of write records hashed since last reset.
 		size_t NumWriteRecords = 0;
+		// Number of times ShouldHashFor() return true.
+		size_t NumShouldHashForTrue = 0;
+		// Number of times ShouldHashFor() return false.
+		size_t NumShouldHashForFalse = 0;
 	};
 
 	const FSeconds LogInterval;
@@ -109,6 +119,7 @@ private:
 
 	FThrottlingData ThrottlingData;
 	FLogStats LogStats;
+	FSeconds LastUpdateTimestamp = 0;
 };
 
 } // namespace AutoRTFM

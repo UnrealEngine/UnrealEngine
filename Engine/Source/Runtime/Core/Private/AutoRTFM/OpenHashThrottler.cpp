@@ -20,6 +20,12 @@ FOpenHashThrottler::FHashScope::FHashScope(FOpenHashThrottler& Throttler, const 
 {
 }
 
+FOpenHashThrottler::FHashScope::~FHashScope()
+{
+	const FSeconds EndTime = FPlatformTime::Seconds();
+	Throttler.OnHash(StartTime, EndTime, OpenReturnAddress, WriteLog);
+}
+
 FOpenHashThrottler::FOpenHashThrottler(FSeconds LogInterval, FSeconds AdjustThrottleInterval, FSeconds TargetFractionHashing)
 	: LogInterval(LogInterval)
 	, AdjustThrottleInterval(AdjustThrottleInterval)
@@ -27,22 +33,25 @@ FOpenHashThrottler::FOpenHashThrottler(FSeconds LogInterval, FSeconds AdjustThro
 {
 }
 
-FOpenHashThrottler::FHashScope::~FHashScope()
+void FOpenHashThrottler::OnHash(FSeconds StartTime, FSeconds EndTime, const void* OpenReturnAddress, const FWriteLog& WriteLog)
 {
-	const FSeconds EndTime = FPlatformTime::Seconds();
-	Throttler.Update(StartTime, EndTime, OpenReturnAddress, WriteLog);
-}
+	const FSeconds HashDuration = EndTime - StartTime;
+	FOpenAddressInfo& OpenInfo = ThrottlingData.Opens.FindOrAdd(OpenReturnAddress);
+	OpenInfo.TimeSpentHashing += HashDuration;
+	OpenInfo.bActive = true;
+	ThrottlingData.TotalTimeSpentHashing += HashDuration;
 
-void FOpenHashThrottler::Update(FSeconds StartTime, FSeconds EndTime, const void* OpenReturnAddress, const FWriteLog& WriteLog)
-{
-	UpdateThrottlingData(StartTime, EndTime, OpenReturnAddress);
-	UpdateLogStats(StartTime, EndTime, OpenReturnAddress, WriteLog);
+	LogStats.TimeSpentHashing += HashDuration;
+	LogStats.NumHashCalls++;
+	LogStats.NumBytesHashed += WriteLog.TotalSize();
+	LogStats.NumWriteRecords += WriteLog.Num();
 }
 
 double FOpenHashThrottler::HashProbabilityFor(const void* OpenReturnAddress)
 {
 	if (FOpenAddressInfo* Info = ThrottlingData.Opens.Find(OpenReturnAddress))
 	{
+		Info->bActive = true;
 		return Info->Probability;
 	}
 
@@ -52,93 +61,143 @@ double FOpenHashThrottler::HashProbabilityFor(const void* OpenReturnAddress)
 
 bool FOpenHashThrottler::ShouldHashFor(const void* OpenReturnAddress)
 {
-	return FMath::FRand() < HashProbabilityFor(OpenReturnAddress);
+	if (FMath::FRand() < HashProbabilityFor(OpenReturnAddress))
+	{
+		LogStats.NumShouldHashForTrue++;
+		return true;
+	}
+	LogStats.NumShouldHashForFalse++;
+	return false;
 }
 
-void FOpenHashThrottler::UpdateThrottlingData(FSeconds StartTime, FSeconds EndTime, const void* OpenReturnAddress)
+void FOpenHashThrottler::Update(FSeconds DeltaTime /* = 0 */)
 {
-	const FSeconds HashDuration = EndTime - StartTime;
-	ThrottlingData.Opens.FindOrAdd(OpenReturnAddress).TimeSpentHashing += HashDuration;
-	ThrottlingData.TotalTimeSpentHashing += HashDuration;
-	if (ThrottlingData.TotalTimeSpentHashing < AdjustThrottleInterval)
+	const FSeconds Now = FPlatformTime::Seconds();
+	if (DeltaTime == 0)
 	{
-		return;
+		DeltaTime = (LastUpdateTimestamp > 0) ? (Now - LastUpdateTimestamp) : 0;
 	}
 
-	// Count the number of opens that performed hashing this update.
+	ThrottlingData.TimeSinceLastUpdate += DeltaTime;
+	if (ThrottlingData.TimeSinceLastUpdate >= AdjustThrottleInterval)
+	{
+		UpdateThrottlingData();
+		ThrottlingData.TimeSinceLastUpdate = 0;
+	}
+
+	LogStats.TimeSinceLastReset += DeltaTime;
+	if (LogStats.TimeSinceLastReset >= LogInterval)
+	{
+		UpdateLogStats();
+		LogStats.TimeSinceLastReset = 0;
+	}
+
+	LastUpdateTimestamp = Now;
+}
+
+void FOpenHashThrottler::UpdateThrottlingData()
+{
+	// Count the number of opens that were active and those that performed hashing this update.
+	size_t NumActiveOpens = 0;
 	size_t NumOpensThatHashed = 0;
 	for (auto& It : ThrottlingData.Opens)
 	{
+		if (It.Value.bActive)
+		{
+			NumActiveOpens++;
+		}
 		if (It.Value.TimeSpentHashing > 0)
 		{
 			NumOpensThatHashed++;
 		}
 	}
-	ensure(NumOpensThatHashed > 0); // Otherwise how is ThrottlingData.TotalTimeSpentHashing non zero?
 
-	// Time in seconds since the last update of the throttling data.
-	const FSeconds TimeSinceLastUpdate = EndTime - ThrottlingData.Timestamp;
-	// Fraction of the time since the last update spent hashing.
-	const double TotalFractionHashing = ThrottlingData.TotalTimeSpentHashing / TimeSinceLastUpdate;
+	// Active is a superset of those that hashed.
+	ensure(NumActiveOpens >= NumOpensThatHashed);
+
+	if (NumActiveOpens == 0)
+	{
+		return; // No opens were queried or used this update.
+	}
+
 	// Probability multiplier to reach the target time spent hashing.
-	const double TotalGain = TargetFractionHashing / TotalFractionHashing;
+	const double TotalGain = TargetFractionHashing * ThrottlingData.TimeSinceLastUpdate / ThrottlingData.TotalTimeSpentHashing;
 
-	// Calculate the average amount of time spent hashing for all opens this update.
-	const double AverageOpenTimeHashing = ThrottlingData.TotalTimeSpentHashing / static_cast<double>(NumOpensThatHashed);
+	// Average time spent hashing per open
+	const double AverageTimeSpentHashingPerOpen =
+		ThrottlingData.TotalTimeSpentHashing / static_cast<double>(FMath::Max<size_t>(NumOpensThatHashed, 1));
 
 	// Apply the probability multiplier and normalize the time spent in each open.
 	for (auto& It : ThrottlingData.Opens)
 	{
-		if (It.Value.TimeSpentHashing > 0)
+		if (!It.Value.bActive)
 		{
-			// Calculate the target probability to normalize the time spent in each open, and
-			// to aim for the target total fractional time spent in hashing (TargetFractionHashing).
-			const double TargetProbability = FMath::Clamp(TotalGain * AverageOpenTimeHashing / It.Value.TimeSpentHashing, 0, 1);
-			// Interpolate towards the target probability at 50% per second.
-			const double InterpolationFactor = FMath::Pow(0.5, TimeSinceLastUpdate);
-			It.Value.Probability = FMath::Lerp(TargetProbability, It.Value.Probability, InterpolationFactor);
-			// Reset the TimeSpentHashing for this open.
-			It.Value.TimeSpentHashing = 0;
+			continue;
 		}
+
+		// Calculate the target probability to normalize the time spent in each open, and
+		// to aim for the target total fractional time spent in hashing (TargetFractionHashing).
+
+		// Something non-zero, so we can scale probabilities back up with multiplications.
+		const double MinProbability = 1e-6;
+
+		// The time spent hashing this open this update
+		const FSeconds TimeSpentHashing = It.Value.TimeSpentHashing;
+		
+		// Target probability starts with the current probability
+		double TargetProbability = FMath::Max(It.Value.Probability, MinProbability);
+
+		// Adjust for the relative time spent hashing this open compared to the others.
+		if (TimeSpentHashing > 0)
+		{
+			TargetProbability *= AverageTimeSpentHashingPerOpen / TimeSpentHashing;
+		}
+
+		// If the open was hashed this update, or probabilities are being raised
+		// then adjust by the total gain for all opens.
+		if (TimeSpentHashing > 0 || TotalGain > 1)
+		{
+			TargetProbability *= TotalGain;
+		}
+
+		// Finally clamp between 0..1
+		It.Value.Probability = FMath::Clamp(TargetProbability, 0, 1);
+
+		// Reset the TimeSpentHashing and bActive state for this open.
+		It.Value.TimeSpentHashing = 0;
+		It.Value.bActive = false;
 	}
 
 	ThrottlingData.TotalTimeSpentHashing = 0;
-	ThrottlingData.Timestamp = EndTime;
 }
 
-void FOpenHashThrottler::UpdateLogStats(FSeconds StartTime, FSeconds EndTime, const void* OpenReturnAddress, const FWriteLog& WriteLog)
+void FOpenHashThrottler::UpdateLogStats()
 {
-	const FSeconds HashDuration = EndTime - StartTime;
-	LogStats.TimeSpentHashing += HashDuration;
-	LogStats.NumHashCalls++;
-	LogStats.NumBytesHashed += WriteLog.TotalSize();
-	LogStats.NumWriteRecords += WriteLog.Num();
-	if (LogStats.TimeSpentHashing < LogInterval)
-	{
-		return;
-	}
-
-	const double TimeSinceLastLog = EndTime - LogStats.Timestamp;
+	const double TimeSinceLastLog = LogStats.TimeSinceLastReset;
 	UE_LOG(LogAutoRTFM, Display,
 		TEXT("Transaction Hash Statistics\n")
 		TEXT("-----------------------------\n")
-		/* a */ TEXT("%f / %f seconds spent hashing (%.3f%%)\n")
-		/* b */ TEXT(" * %zu hash calls (avr: %.3f calls/second)\n")
-		/* c */ TEXT(" * %zu bytes hashed (avr: %.3f bytes/call, %.3f bytes/second)\n")
-		/* d */ TEXT(" * %zu write records (avr: %.3f records/call)\n"),
+		/* a */ TEXT("%f / %f seconds spent hashing (%.1f%%, target: %.1f%%)\n")
+		/* b */ TEXT(" * %zu hash calls (avr: %.1f calls/second)\n")
+		/* c */ TEXT(" * %zu / %zu open validations skipped (%.1f%%)\n")
+		/* d */ TEXT(" * %zu bytes hashed (avr: %.1f bytes/call, %.1f bytes/second)\n")
+		/* e */ TEXT(" * %zu write records (avr: %.1f records/call)\n"),
 		/* a.0 */ LogStats.TimeSpentHashing,
 		/* a.1 */ TimeSinceLastLog,
 		/* a.2 */ 100 * LogStats.TimeSpentHashing / TimeSinceLastLog,
+		/* a.3 */ 100 * TargetFractionHashing,
 		/* b.0 */ LogStats.NumHashCalls,
 		/* b.1 */ static_cast<double>(LogStats.NumHashCalls) / TimeSinceLastLog,
-		/* c.0 */ LogStats.NumBytesHashed,
-		/* c.1 */ static_cast<double>(LogStats.NumBytesHashed) / static_cast<double>(LogStats.NumHashCalls),
-		/* c.2 */ static_cast<double>(LogStats.NumBytesHashed) / LogStats.TimeSpentHashing,
-		/* d.0 */ LogStats.NumWriteRecords,
-		/* d.1 */ static_cast<double>(LogStats.NumWriteRecords) / static_cast<double>(LogStats.NumHashCalls));
-	
+		/* c.0 */ LogStats.NumShouldHashForFalse,
+		/* c.1 */ LogStats.NumShouldHashForTrue + LogStats.NumShouldHashForFalse,
+		/* c.2 */ 100 * static_cast<double>(LogStats.NumShouldHashForFalse) / static_cast<double>(LogStats.NumShouldHashForTrue + LogStats.NumShouldHashForFalse),
+		/* d.0 */ LogStats.NumBytesHashed,
+		/* d.1 */ static_cast<double>(LogStats.NumBytesHashed) / static_cast<double>(LogStats.NumHashCalls),
+		/* d.2 */ static_cast<double>(LogStats.NumBytesHashed) / LogStats.TimeSpentHashing,
+		/* e.0 */ LogStats.NumWriteRecords,
+		/* e.1 */ static_cast<double>(LogStats.NumWriteRecords) / static_cast<double>(LogStats.NumHashCalls));
+		
 	LogStats = FLogStats{};
-	LogStats.Timestamp = EndTime;
 }
 
 } // namespace AutoRTFM

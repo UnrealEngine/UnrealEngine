@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #if (defined(__AUTORTFM) && __AUTORTFM)
-#include "Transaction.h"
 
+#include "Transaction.h"
 #include "CallNestInlines.h"
 #include "GlobalData.h"
 #include "HAL/Platform.h"
@@ -299,12 +299,15 @@ void FTransaction::SetOpenActive(EMemoryValidationLevel NewMemoryValidationLevel
 	CurrentMemoryValidationLevel = NewMemoryValidationLevel;
 	CurrentOpenReturnAddress = ReturnAddress;
 
-	if (CurrentMemoryValidationLevel != EMemoryValidationLevel::Disabled)
+	if (CurrentMemoryValidationLevel != EMemoryValidationLevel::Disabled &&
+		AutoRTFM::ForTheRuntime::GetMemoryValidationThrottlingEnabled())
 	{
-		if (!Context->GetTransactionHashProfiler().ShouldHashFor(ReturnAddress))
+		FOpenHashThrottler& Throttler = Context->GetOpenHashThrottler();
+		if (!Throttler.ShouldHashFor(ReturnAddress))
 		{
 			CurrentMemoryValidationLevel = EMemoryValidationLevel::Disabled;
 		}
+		Throttler.Update();
 	}
 
 	if (CurrentMemoryValidationLevel == EMemoryValidationLevel::Disabled)
@@ -440,7 +443,7 @@ void FTransaction::DebugBreakIfMemoryValidationFails()
 	if (CurrentMemoryValidationLevel != EMemoryValidationLevel::Disabled)
 	{
 		FWriteHash OldHash = RecordedWriteHash;
-		FWriteHash NewHash = CalculateNestedWriteHash(NumWriteLogsHashed);
+		FWriteHash NewHash = CalculateNestedWriteHash();
 		if (OldHash != NewHash)
 		{
 			UE_LOG(LogAutoRTFM, Warning, TEXT("DebugBreakIfInvalidMemoryHash() detected a change in hash"));
@@ -452,13 +455,15 @@ void FTransaction::DebugBreakIfMemoryValidationFails()
 void FTransaction::RecordWriteHash()
 {
 	NumWriteLogsHashed = WriteLog.Num();
-	RecordedWriteHash = CalculateNestedWriteHash(NumWriteLogsHashed);
+	RecordedWriteHash = CalculateNestedWriteHash();
+	Context->GetOpenHashThrottler().Update();
 }
 
 void FTransaction::ValidateWriteHash() const
 {
 	FWriteHash OldHash = RecordedWriteHash;
-	FWriteHash NewHash = CalculateNestedWriteHash(NumWriteLogsHashed);
+	FWriteHash NewHash = CalculateNestedWriteHash();
+	Context->GetOpenHashThrottler().Update();
 
 	static constexpr TCHAR Message[] =
 		TEXT("Memory modified in a transaction was also modified in an call to AutoRTFM::Open(). ")
@@ -483,16 +488,20 @@ void FTransaction::ValidateWriteHash() const
 	}
 }
 
-FTransaction::FWriteHash FTransaction::CalculateNestedWriteHash(size_t NumWriteEntries) const
+FTransaction::FWriteHash FTransaction::CalculateNestedWriteHash() const
+{
+	FOpenHashThrottler::FHashScope Profile(Context->GetOpenHashThrottler(), CurrentOpenReturnAddress, WriteLog);
+	return CalculateNestedWriteHashWithLimit(NumWriteLogsHashed);
+}
+
+FTransaction::FWriteHash FTransaction::CalculateNestedWriteHashWithLimit(size_t NumWriteEntries) const
 {
 	FXxHash64Builder Hasher;
 	if (nullptr != Parent)
 	{
-		FWriteHash ParentHash = Parent->CalculateNestedWriteHash(Parent->WriteLog.Num());
+		FWriteHash ParentHash = Parent->CalculateNestedWriteHashWithLimit(Parent->WriteLog.Num());
 		Hasher.Update(&ParentHash, sizeof(ParentHash));
 	}
-
-	FOpenHashThrottler::FHashScope Profile(Context->GetTransactionHashProfiler(), CurrentOpenReturnAddress, WriteLog);
 
 	size_t WriteIndex = 0;
 

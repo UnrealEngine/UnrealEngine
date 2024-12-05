@@ -101,8 +101,9 @@ int RunTests(int ArgC, const char* ArgV[])
 	// AUTORTFM_SCOPED_SET_ENSURE_ON_ABORT_BY_LANGUAGE(false)
 	AutoRTFM::ForTheRuntime::SetEnsureOnAbortByLanguage(true);
 
-	// Unexpected memory validation errors should be full assertions.
+	// Unexpected memory validation errors should be full assertions, without validation throttling.
 	AutoRTFM::ForTheRuntime::SetMemoryValidationLevel(AutoRTFM::EMemoryValidationLevel::Error);
+	AutoRTFM::ForTheRuntime::SetMemoryValidationThrottlingEnabled(false);
 
 	int Result = Session.run();
 

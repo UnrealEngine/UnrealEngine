@@ -165,8 +165,12 @@ private:
 
     // Returns a hash of all the memory written during this transaction and all parent transactions.
     // Can be used to ensure that no transaction written memory is modified during an open.
+    FWriteHash CalculateNestedWriteHash() const;
+    
+    // Returns a hash of all the memory written during this transaction and all parent transactions.
+    // Can be used to ensure that no transaction written memory is modified during an open.
     // NumWriteEntries is the number of write entries to hash before stopping.
-    FWriteHash CalculateNestedWriteHash(size_t NumWriteEntries) const;
+    FWriteHash CalculateNestedWriteHashWithLimit(size_t NumWriteEntries) const;
 
     void CollectStats() const;
 
