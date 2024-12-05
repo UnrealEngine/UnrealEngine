@@ -93,6 +93,7 @@ namespace uba
 
 	bool SetKeepAlive(Logger& logger, SOCKET socket);
 	bool SetBlocking(Logger& logger, SOCKET socket, bool blocking);
+	bool SetTimeout(Logger& logger, SOCKET socket, u32 timeoutMs);
 	bool DisableNagle(Logger& logger, SOCKET socket);
 	bool EnableFastLoopback(Logger& logger, SOCKET socket);
 	bool SendSocket(Logger& logger, SOCKET socket, const void* b, u64 bufferLen);
@@ -752,6 +753,20 @@ namespace uba
 		return true;
 	}
 
+	bool SetTimeout(Logger& logger, SOCKET socket, u32 timeoutMs)
+	{
+		u32 timeoutSeconds = timeoutMs / 1000;
+		timeoutMs = timeoutMs % 1000;
+		struct timeval timeout;
+		timeout.tv_sec = timeoutSeconds;
+		timeout.tv_usec = timeoutMs*1000;
+		if (setsockopt(socket, SOL_SOCKET, SO_SNDTIMEO, (const char*)&timeout, sizeof timeout) == SOCKET_ERROR)
+			return logger.Error(TC("setsockopt SO_SNDTIMEO error: (error: %s)"), LastErrorToText(WSAGetLastError()).data);
+		if (setsockopt(socket, SOL_SOCKET, SO_RCVTIMEO, (const char*)&timeout, sizeof timeout) == SOCKET_ERROR)
+			return logger.Error(TC("setsockopt SO_RCVTIMEO error: (error: %s)"), LastErrorToText(WSAGetLastError()).data);
+		return true;
+	}
+
 	bool EnableFastLoopback(Logger& logger, SOCKET socket)
 	{
 #if 0 // PLATFORM_WINDOWS // Disabled for now because it seems like it is not supported on windows 11
@@ -992,6 +1007,14 @@ namespace uba
 		m_wsaInitDone = true;
 		#endif
 
+		hostent* hostent = gethostbyname(host);
+		if (hostent == NULL)
+			return logger.Error(TC("HttpRequest: gethostbyname error"));
+
+		unsigned long in_addr = inet_addr(inet_ntoa(*(struct in_addr*)*(hostent->h_addr_list)));
+		if (in_addr == INADDR_NONE)
+			return logger.Error(TC("HttpRequest: inet_addr error"));
+
 		protoent* protoent = getprotobyname("tcp");
 		if (protoent == NULL)
 			return logger.Error(TC("HttpRequest: socket error"));
@@ -1001,13 +1024,8 @@ namespace uba
 			return logger.Error(TC("HttpRequest: socket error"));
 		auto socketClose = MakeGuard([sock]() { closesocket(sock); });
 
-		hostent* hostent = gethostbyname(host);
-		if (hostent == NULL)
-			return logger.Error(TC("HttpRequest: gethostbyname error"));
-
-		unsigned long in_addr = inet_addr(inet_ntoa(*(struct in_addr*)*(hostent->h_addr_list)));
-		if (in_addr == INADDR_NONE)
-			return logger.Error(TC("HttpRequest: inet_addr error"));
+		if (m_connectTimeOutMs)
+			SetTimeout(logger, sock, m_connectTimeOutMs);
 
 		sockaddr_in sockaddr_in;
 		sockaddr_in.sin_addr.s_addr = in_addr;
@@ -1018,6 +1036,9 @@ namespace uba
 			return false;// logger.Error(TC("HttpRequest: connect error"));
 
 		socketClose.Cancel();
+
+		if (m_connectTimeOutMs)
+			SetTimeout(logger, sock, 10000); // 10 seconds timeout
 
 		strcpy_s(m_host, sizeof_array(m_host), host);
 		m_socket = sock;
@@ -1086,5 +1107,10 @@ namespace uba
 			return logger.Error(TC("HttpRequest: no body found"));
 		outResponse.Append(bodyStart + 4);
 		return true;
+	}
+
+	void HttpConnection::SetConnectTimeout(u32 timeOutMs)
+	{
+		m_connectTimeOutMs = timeOutMs;
 	}
 }

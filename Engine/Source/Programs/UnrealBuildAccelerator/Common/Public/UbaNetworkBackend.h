@@ -87,6 +87,8 @@ namespace uba
 		~HttpConnection();
 		bool Query(Logger& logger, const char* type, StringBufferBase& outResponse, u32& outStatusCode, const char* host, const char* path, const char* header = "");
 
+		void SetConnectTimeout(u32 timeOutMs);
+
 	private:
 		bool Connect(Logger& logger, const char* host);
 
@@ -97,5 +99,6 @@ namespace uba
 		#else
 		int m_socket;
 		#endif
+		u32 m_connectTimeOutMs = 0;
 	};
 }

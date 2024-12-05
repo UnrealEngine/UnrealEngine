@@ -31,6 +31,7 @@ namespace uba
 				return false;
 
 			HttpConnection http;
+			http.SetConnectTimeout(200);
 
 			u32 statusCode = 0;
 
@@ -81,6 +82,7 @@ namespace uba
 				return false;
 
 			HttpConnection http;
+			http.SetConnectTimeout(200);
 
 			StringBuffer<128> availabilityZone;
 			u32 statusCode = 0;
