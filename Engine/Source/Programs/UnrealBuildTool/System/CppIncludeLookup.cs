@@ -146,10 +146,10 @@ namespace UnrealBuildTool
 			return NameInfoSet.SelectMany(x => x.Files).Select(x => x.File);
 		}
 
-		public void Update(IEnumerable<DirectoryReference> RootDirs)
+		public void Update(IEnumerable<DirectoryReference> RootDirs, IEnumerable<FileItem> AdditionalFiles)
 		{
 			// Find all the source files in the given root directory
-			ConcurrentBag<FileItem> KeepFileItems = new ConcurrentBag<FileItem>();
+			ConcurrentBag<FileItem> KeepFileItems = new ConcurrentBag<FileItem>(AdditionalFiles);
 			using (ThreadPoolWorkQueue Queue = new ThreadPoolWorkQueue())
 			{
 				foreach (DirectoryReference RootDir in RootDirs)
@@ -203,6 +203,10 @@ namespace UnrealBuildTool
 
 		void ScanDependencies(CppIncludeFileInfo FileInfo, HashSet<CppIncludeFileInfo> Files, ThreadPoolWorkQueue Queue)
 		{
+			if (!FileInfo.File.Exists)
+			{
+				return;
+			}
 			// Update names for this file
 			if (FileInfo.IncludedNames == null || FileInfo.File.LastWriteTimeUtc != FileInfo.LastWriteTimeUtc)
 			{
