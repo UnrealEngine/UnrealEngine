@@ -1533,6 +1533,11 @@ bool UMaterialInterface::IsTessellationEnabled() const
 	return false;
 }
 
+bool UMaterialInterface::HasSubstrateRoughnessTracking() const
+{
+	return true;
+}
+
 void UMaterialInterface::SetFeatureLevelToCompile(ERHIFeatureLevel::Type FeatureLevel, bool bShouldCompile)
 {
 	uint32 FeatureLevelBit = (1 << FeatureLevel);

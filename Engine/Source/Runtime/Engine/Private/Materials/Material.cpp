@@ -1096,6 +1096,7 @@ void UMaterial::SetInitialValues()
 	MaterialDecalResponse = MDR_ColorNormalRoughness;
 
 	SubstrateCompilationConfig = FSubstrateCompilationConfig();
+	bSubstrateRoughnessTracking = true;
 
 	bAllowDevelopmentShaderCompile = true;
 	bIsMaterialEditorStatsMaterial = false;
@@ -7386,6 +7387,11 @@ bool UMaterial::ShouldAlwaysEvaluateWorldPositionOffset() const
 bool UMaterial::HasPixelAnimation() const
 {
 	return bHasPixelAnimation;
+}
+
+bool UMaterial::HasSubstrateRoughnessTracking() const
+{
+	return bSubstrateRoughnessTracking;
 }
 
 void UMaterial::SetShadingModel(EMaterialShadingModel NewModel)

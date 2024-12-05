@@ -664,6 +664,12 @@ public:
 	UPROPERTY(duplicatetransient)
 	uint8 bUsedAsSpecialEngineMaterial : 1;
 
+	/**
+	 * This can be used to disable roughness tracking. When this is done, top layers roughness will no longer impact bottom layer roughness.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta = (DisplayName = "Roughness Tracking"), Category = Substrate)
+	uint8 bSubstrateRoughnessTracking : 1;
+
 	/** 
 	 * Indicates that the material and its instances can be used with skeletal meshes.  
 	 * This will result in the shaders required to support skeletal meshes being compiled which will increase shader compile time and memory usage.
@@ -1253,6 +1259,7 @@ public:
 	ENGINE_API virtual bool WritesToRuntimeVirtualTexture() const override;
 	ENGINE_API virtual bool HasMeshPaintTexture() const override;
 	ENGINE_API virtual bool HasCustomPrimitiveData() const override;
+	ENGINE_API virtual bool HasSubstrateRoughnessTracking() const override;
 
 	ENGINE_API virtual FGraphEventArray PrecachePSOs(const FPSOPrecacheVertexFactoryDataList& VertexFactoryDataList, const FPSOPrecacheParams& PreCacheParams, EPSOPrecachePriority Priority, TArray<FMaterialPSOPrecacheRequestID>& OutMaterialPSORequestIDs) override;
 

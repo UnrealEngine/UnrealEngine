@@ -2241,6 +2241,7 @@ public:
 	virtual bool ShouldAlwaysEvaluateWorldPositionOffset() const { return false; }
 	virtual bool ComputeFogPerPixel() const { return false; }
 	virtual bool IsSky() const { return false; }
+	virtual bool HasSubstrateRoughnessTracking() const { return true; }
 	virtual FString GetFriendlyName() const = 0;
 	/** Similar to GetFriendlyName, but but avoids historical behavior of the former, returning the exact asset name for material instances instead of just the material. */
 	virtual FString GetAssetName() const { return GetFriendlyName(); }
@@ -3065,6 +3066,7 @@ public:
 	ENGINE_API virtual uint16 GetPreshaderGap() const override;
 	ENGINE_API virtual UMaterialInterface* GetMaterialInterface() const override;
 	ENGINE_API virtual int32 GetNeuralProfileId() const override;
+	ENGINE_API virtual bool HasSubstrateRoughnessTracking() const override;
 
 	/**
 	 * Should shaders compiled for this material be saved to disk?

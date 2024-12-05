@@ -2307,6 +2307,11 @@ int32 FMaterialResource::GetNeuralProfileId() const
 	return GetMaterialDomain() == MD_PostProcess ? Material->NeuralProfileId : INDEX_NONE;
 }
 
+bool FMaterialResource::HasSubstrateRoughnessTracking() const
+{ 
+	return Material->HasSubstrateRoughnessTracking();
+}
+
 uint32 FMaterialResource::GetStencilCompare() const
 {
 	return GetMaterialDomain() == MD_PostProcess ? uint32(Material->StencilCompare.GetValue()) : 0;

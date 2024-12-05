@@ -4979,6 +4979,11 @@ bool UMaterialInstance::IsTessellationEnabled() const
 	return bEnableTessellation;
 }
 
+bool UMaterialInstance::HasSubstrateRoughnessTracking() const
+{
+	return Parent ? Parent->HasSubstrateRoughnessTracking() : true;
+}
+
 /** Checks to see if an input property should be active, based on the state of the material */
 bool UMaterialInstance::IsPropertyActive(EMaterialProperty InProperty) const
 {

@@ -396,6 +396,7 @@ void FSubstrateTree::UpdateAllBSDFWithBottomUpOperatorVisit_Vertical(
 	// If the BSDF is from the bottom, we reduce its contribution according to the top layer coverage only.
 	CurrentBSDF.TopLayerDataWeight *= bBSDFComesFromTopLayer ? 1.0 : saturate(1.0f - Op.VerticalTop_Coverage);
 
+#if SUBSTRATE_MATERIAL_ROUGHNESS_TRACKING
 	if (!bBSDFComesFromTopLayer)	// Only apply to BSDF from the bottom layer
 	{
 		// We propagate the bottom layer lob up after the top layer top layer simulate the fact that light rays are potentially heavily scattered/refracted by the top layer.
@@ -418,6 +419,7 @@ void FSubstrateTree::UpdateAllBSDFWithBottomUpOperatorVisit_Vertical(
 
 		CurrentBSDF.SubstrateSetBSDFRoughness(SubstrateLobeVarianceToRoughness(RefractedLobe.Sigma));
 	}
+#endif // SUBSTRATE_MATERIAL_ROUGHNESS_TRACKING
 
 #endif // SUBSTRATE_INLINE_SHADING
 }
