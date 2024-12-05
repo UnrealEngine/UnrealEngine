@@ -13,10 +13,15 @@ namespace UE::MIR
 
 enum ETypeKind
 {
-	TK_Poison,
-	TK_Void,
-	TK_Primitive,
-	TK_Object,
+	TypeKind_Poison,
+	TypeKind_Void,
+	TypeKind_Primitive,
+	TypeKind_Object,
+};
+
+enum EObjectKind 
+{
+	ObjectKind_Texture2D,
 };
 
 const TCHAR* TypeKindToString(ETypeKind Kind);
@@ -53,11 +58,14 @@ struct FType
 	// Returns whether this type is a `bool` scalar.
 	bool IsBoolScalar() const;
 
+	// Returns whether this type is of a specific object kind.
+	bool IsObjectOfKind(EObjectKind ObjectKind) const;
+
+	// Returns whether this type is a texture.
+	bool IsTexture() const;
+
 	// Returns this type upcast this type to ArithmeticType if it is one. Otherwise it returns nullptr.
 	FPrimitiveTypePtr AsPrimitive() const;
-
-	//
-	FObjectTypePtr AsObject() const;
 
 	// Returns this type upcast this type to ArithmeticType if it's a scalar. Otherwise it returns nullptr.
 	FPrimitiveTypePtr AsScalar() const;
@@ -70,20 +78,21 @@ struct FType
 
 	// Returns the this type name spelling (e.g. float4x4).
 	FStringView GetSpelling() const;
+	
+	//
+	FObjectTypePtr AsObject() const;
 
 	// Converts this type to a UE::Shader::EValueType.
 	UE::Shader::EValueType ToValueType() const;
-};
-
-struct FPoisonType : FType
-{
 };
 
 // Primitive types of a single scalar.
 // Note: These are listed in precision order. Converting one to the other is then simply performed taking the max EScalarKind.
 enum EScalarKind
 {
-	SK_Bool, SK_Int, SK_Float,
+	ScalarKind_Bool,
+	ScalarKind_Int,
+	ScalarKind_Float,
 };
 
 const TCHAR* ScalarKindToString(EScalarKind Kind);
@@ -116,6 +125,8 @@ struct FPrimitiveType : FType
 
 struct FObjectType : FType
 {
+	EObjectKind ObjectKind;
+
 	static FTypePtr GetTexture2D();
 };
 

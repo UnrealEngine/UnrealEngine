@@ -67,6 +67,10 @@ public:
 	FValue* Input(const FExpressionInput* Input);
 	
 	// Gets and returns the value flowing into input with specified `Input`.
+	// Before returning the value, it checks that its type is of specified `Kind`.
+	FValue* InputOfType(const FExpressionInput* Input, ETypeKind Kind);
+
+	// Gets and returns the value flowing into input with specified `Input`.
 	// Before returning the value, it checks that the value is a constant boolean scalar.
 	bool InputConstantBoolScalar(const FExpressionInput* Input);
 	
@@ -86,9 +90,8 @@ public:
 	// Before returning the value, it checks that it has a primitive type.
 	FValue* InputPrimitive(const FExpressionInput* Input);
 
-	// Gets and returns the value flowing into input with specified `Input`.
-	// Before returning the value, it checks that its type is of specified `Kind`.
-	FValue* InputOfType(const FExpressionInput* Input, ETypeKind Kind);
+	//
+	FValue* InputTexture(const FExpressionInput* Input);
 
 	/* Output */
 	
@@ -120,6 +123,9 @@ public:
 	//
 	void CheckValueIsScalar(const FValue* Value, EScalarKind Kind);
 
+	//
+	void CheckValueIsTexture(const FValue* Value);
+
 	/* Constants */
 
 	FValue* EmitConstantFromShaderValue(const UE::Shader::FValue& InValue);
@@ -145,7 +151,7 @@ public:
 	FValue* EmitSubscript(FValue* Value, int ComponentIndex);
 	FValue* EmitSwizzle(FValue* Value, FSwizzleMask Mask);
 	FValue* EmitTextureObject(UTexture* Texture, EMaterialSamplerType SamplerType);
-	FValue* EmitParameter(FName Name, FMaterialParameterMetadata& Metadata);
+	FValue* EmitParameter(FName Name, FMaterialParameterMetadata& Metadata, EMaterialSamplerType SamplerType = SAMPLERTYPE_Color);
 	FValue* EmitCustomPrimitiveData(uint32 PrimitiveDataIndex);
 
 	/* Instructions */
@@ -154,7 +160,7 @@ public:
 	FValue* EmitOperator(EOperator Operator, FValue* A, FValue* B = nullptr, FValue* C = nullptr);
 	FValue* EmitBranch(FValue* Condition, FValue* True, FValue* False);
 	FValue* EmitConstruct(FTypePtr Type, FValue* Initializer);
-	FValue* EmitTextureSample(UTexture* Texture, FValue* TexCoord, ESamplerSourceMode SamplerSourceMode, ETextureMipValueMode MipValueMode, EMaterialSamplerType SamplerType);
+	FValue* EmitTextureSample(FValue* Texture, FValue* TexCoord, ESamplerSourceMode SamplerSourceMode, ETextureMipValueMode MipValueMode, EMaterialSamplerType SamplerType);
 
 	/* Types */
 

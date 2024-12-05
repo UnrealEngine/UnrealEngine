@@ -302,7 +302,8 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 		{
 			case MIR::VK_Constant: LowerConstant(static_cast<const MIR::FConstant*>(InValue)); break;
 			case MIR::VK_ExternalInput: LowerExternalInput(static_cast<const MIR::FExternalInput*>(InValue)); break;
-			case MIR::VK_UniformParameter: LowerParameter(static_cast<const MIR::FUniformParameter*>(InValue)); break;
+			case MIR::VK_TextureObject: LowerTextureObject(static_cast<const MIR::FTextureObject*>(InValue)); break;
+			case MIR::VK_UniformParameter: LowerUniformParameter(static_cast<const MIR::FUniformParameter*>(InValue)); break;
 			default: UE_MIR_UNREACHABLE();
 		}
 
@@ -334,9 +335,9 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 
 		switch (checkNoEntry->ScalarKind)
 		{
-			case MIR::SK_Bool:  Printer.Buffer.Append(Constant->Boolean ? TEXT("true") : TEXT("false")); break;
-			case MIR::SK_Int:   Printer.Buffer.Appendf(TEXT("%") PRId64, Constant->Integer); break;
-			case MIR::SK_Float: Printer.Buffer.Appendf(TEXT("%.5ff"), Constant->Float); break;
+			case MIR::ScalarKind_Bool:  Printer.Buffer.Append(Constant->Boolean ? TEXT("true") : TEXT("false")); break;
+			case MIR::ScalarKind_Int:   Printer.Buffer.Appendf(TEXT("%") PRId64, Constant->Integer); break;
+			case MIR::ScalarKind_Float: Printer.Buffer.Appendf(TEXT("%.5ff"), Constant->Float); break;
 		}
 	}
 
@@ -365,14 +366,43 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 		}
 	}
 
-	void LowerParameter(const MIR::FUniformParameter* Parameter)
+	void LowerTextureObject(const MIR::FTextureObject* TextureObject)
 	{
-		Printer << TEXT("Material.PreshaderBuffer[") << Parameter->Index << TEXT("].");
-		MIR::FPrimitiveTypePtr PrimitiveType = Parameter->Type->AsPrimitive();
+		LowerTextureReference(TextureObject->Texture->GetMaterialType(), TextureObject->Analysis_UniformParameterIndex);
+	}
+
+	void LowerUniformParameter(const MIR::FUniformParameter* UniformParameter)
+	{
+		if (UniformParameter->Type->IsObjectOfKind(MIR::ObjectKind_Texture2D))
+		{
+			LowerTextureReference(UniformParameter->Metadata.Value.Texture->GetMaterialType(), UniformParameter->Analysis_UniformParameterIndex);
+		}
+		else
+		{
+			LowerPrimitiveUniformParameter(UniformParameter);
+		}
+	}
+
+	void LowerPrimitiveUniformParameter(const MIR::FUniformParameter* UniformParameter)
+	{
+		MIR::FPrimitiveTypePtr PrimitiveType = UniformParameter->Type->AsPrimitive();
+		check(PrimitiveType);
+
+		if (PrimitiveType->ScalarKind == MIR::EScalarKind::ScalarKind_Int)
+		{
+			Printer << "asint(";
+		}
+
+		Printer << TEXT("Material.PreshaderBuffer[") << UniformParameter->Analysis_UniformParameterIndex << TEXT("].");
 		check(PrimitiveType->IsScalar() || PrimitiveType->IsVector()); // no matrices yet
 		
 		static const TCHAR* Suffixes[] = { TEXT("x"), TEXT("xy"), TEXT("xyz"), TEXT("xyzw") };
 		Printer << Suffixes[PrimitiveType->NumRows - 1];
+
+		if (PrimitiveType->ScalarKind != MIR::EScalarKind::ScalarKind_Float)
+		{
+			Printer << ")";
+		}
 	}
 
 	void LowerDimensional(const MIR::FDimensional* Dimensional) 
@@ -488,9 +518,9 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 			Printer << TEXT("(");
 		}
 
-		switch (TextureSample->Texture->GetMaterialType())
+		switch (TextureSample->TextureObject->Type->AsObject()->ObjectKind)
 		{
-			case MCT_Texture2D:
+			case MIR::ObjectKind_Texture2D:
 				Printer << TEXT("Texture2DSample");
 				break;
 
@@ -499,8 +529,8 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 		}
 
 		Printer << BeginArgs
-			<< ListSeparator << LowerTextureReference(TextureSample->Texture->GetMaterialType(), TextureSample->TextureParameterIndex)
-			<< ListSeparator << LowerTextureSamplerReference(TextureSample->SamplerSourceMode, TextureSample->Texture->GetMaterialType(), TextureSample->TextureParameterIndex)
+			<< ListSeparator << LowerValue(TextureSample->TextureObject)
+			<< ListSeparator << LowerTextureSamplerReference(TextureSample->TextureObject, TextureSample->SamplerSourceMode)
 			<< ListSeparator << LowerValue(TextureSample->TexCoordArg)
 			<< EndArgs;
 
@@ -565,12 +595,12 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 		return true;
 	}
 
-	ENoOp LowerTextureSamplerReference(ESamplerSourceMode SamplerSource, EMaterialValueType TextureType, int TextureParameterIndex)
+	ENoOp LowerTextureSamplerReference(MIR::FValue* TextureValue, ESamplerSourceMode SamplerSource)
 	{
 		switch (SamplerSource)
 		{
 		case SSM_FromTextureAsset:
-			LowerTextureReference(TextureType, TextureParameterIndex);
+			LowerValue(TextureValue);
 			Printer << TEXT("Sampler");
 			break;
 
@@ -678,9 +708,9 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 		{
 			switch (ArithmeticType->ScalarKind)
 			{
-				case MIR::SK_Bool:	Printer << TEXT("bool"); break;
-				case MIR::SK_Int: 	Printer << TEXT("int"); break;
-				case MIR::SK_Float:	Printer << TEXT("float"); break;
+				case MIR::ScalarKind_Bool:	Printer << TEXT("bool"); break;
+				case MIR::ScalarKind_Int: 	Printer << TEXT("int"); break;
+				case MIR::ScalarKind_Float:	Printer << TEXT("float"); break;
 			}
 
 			if (ArithmeticType->NumRows > 1)

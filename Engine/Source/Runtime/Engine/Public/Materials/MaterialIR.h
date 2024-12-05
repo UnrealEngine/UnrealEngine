@@ -226,6 +226,9 @@ struct FTextureObject : TValue<VK_TextureObject>
 {
 	UTexture* Texture;
 	EMaterialSamplerType SamplerType;
+
+	/// Index of this parameter in the uniform expression set
+	uint32 Analysis_UniformParameterIndex;
 };
 
 //
@@ -233,8 +236,12 @@ struct FUniformParameter: TValue<VK_UniformParameter>
 {
 	FMaterialParameterInfo Info;
 	FMaterialParameterMetadata Metadata;
-	int Index;
+	EMaterialSamplerType SamplerType;
+
+	/// Index of this parameter in the uniform expression set
+	uint32 Analysis_UniformParameterIndex;
 };
+
 
 /* Instructions */
 
@@ -270,13 +277,13 @@ struct FDimensional : TInstruction<VK_Dimensional>
 {
 	static constexpr int MaxNumComponents = 16;
 
-	// Returns the constant array of component values. 
+	/// Returns the constant array of component values. 
 	TArrayView<FValue* const> GetComponents() const;
 
-	// Returns the mutable array of component values. 
+	/// Returns the mutable array of component values. 
 	TArrayView<FValue*> GetComponents();
 
-	// Returns whether all components are constant.
+	/// Returns whether all components are constant.
 	bool AreComponentsConstant() const;
 };
 
@@ -380,17 +387,14 @@ struct FCast : TInstruction<VK_Cast>
 //
 struct FTextureSample : TInstruction<VK_TextureSample>
 {
+	FValue* TextureObject;
 	FValue* TexCoordArg;
-	// TexCoordDerivatives;
 	FValue* MipValueArg;
 	FValue* AutomaticMipBiasArg;
-	UTexture* Texture;
 	ESamplerSourceMode SamplerSourceMode;
 	ETextureMipValueMode MipValueMode;
 	EMaterialSamplerType SamplerType;
-	
-	/* Analysis Values */
-	int TextureParameterIndex;
+	// TODO: TexCoordDerivatives;
 };
 
 } // namespace UE::MIR

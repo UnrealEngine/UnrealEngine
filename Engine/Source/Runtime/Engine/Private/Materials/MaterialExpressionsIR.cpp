@@ -397,7 +397,7 @@ void UMaterialExpressionAppendVector::Build(MIR::FEmitter& Emitter)
 	check(Dimensions >= 2 && Dimensions <= 4);
 
 	// Construct the output vector type.
-	MIR::FPrimitiveTypePtr ResultType = MIR::FPrimitiveType::GetVector(MIR::SK_Float, Dimensions);
+	MIR::FPrimitiveTypePtr ResultType = MIR::FPrimitiveType::GetVector(MIR::ScalarKind_Float, Dimensions);
 
 	// Set up each output vector component 
 	MIR::FValue* Components[4] = { nullptr, nullptr, nullptr, nullptr };
@@ -619,42 +619,15 @@ void UMaterialExpressionTextureObject::Build(UE::MIR::FEmitter& Emitter)
 	Emitter.Output(0, Emitter.EmitTextureObject(Texture, SamplerType));
 }
 
-static void BuildTextureSampleExpression(UTexture* Texture, UMaterialExpressionTextureSample* Expr, UE::MIR::FEmitter& Emitter)
+static void BuildTextureSampleExpression(MIR::FValue* Texture, UMaterialExpressionTextureSample* Expr, UE::MIR::FEmitter& Emitter)
 {
-	if (MIR::FValue* InputTextureValue = Emitter.TryInput(&Expr->TextureObject))
+	MIR::FValue* TexCoords = Emitter.TryInput(&Expr->Coordinates);
+	if (!TexCoords)
 	{
-		auto InputTextureSampler = InputTextureValue->GetTexture();
-		if (!InputTextureSampler.IsSet())
-		{
-			Emitter.Error(TEXT("Value flowing into texture input is not a texture."));
-			return;
-		}
-
-		if (InputTextureSampler->Get<EMaterialSamplerType>() != SAMPLERTYPE_Color)
-		{
-			Emitter.Error(TEXT("Input texture sampler type must be color."));
-			return;
-		}
-
-		Texture = InputTextureSampler->Get<UTexture*>();
-	}
-	
-	if (!Texture)
-	{
-		Emitter.Error("Unspecified texture.");
-		return;
+		TexCoords = Emitter.EmitExternalInput(MIR::TexCoordIndexToExternalInput(Expr->ConstCoordinate));
 	}
 
-	MIR::FValue* TexCoordsValue = Emitter.TryInput(&Expr->Coordinates);
-	if (!TexCoordsValue)
-	{
-		TexCoordsValue = Emitter.EmitExternalInput(MIR::TexCoordIndexToExternalInput(Expr->ConstCoordinate));
-	}
-
-	UE_MIR_CHECKPOINT();
-
-	MIR::FValue* OutputValue = Emitter.EmitTextureSample(Texture, TexCoordsValue, Expr->SamplerSource, Expr->MipValueMode, Expr->SamplerType);
-	
+	MIR::FValue* OutputValue = Emitter.EmitTextureSample(Texture, TexCoords, Expr->SamplerSource, Expr->MipValueMode, Expr->SamplerType);
 	Emitter.Output(0, Emitter.EmitSwizzle(OutputValue, MIR::FSwizzleMask::XYZ()));
 	Emitter.Output(1, Emitter.EmitSubscript(OutputValue, 0)); 
 	Emitter.Output(2, Emitter.EmitSubscript(OutputValue, 1)); 
@@ -665,26 +638,60 @@ static void BuildTextureSampleExpression(UTexture* Texture, UMaterialExpressionT
 
 void UMaterialExpressionTextureSample::Build(UE::MIR::FEmitter& Emitter)
 {
-	BuildTextureSampleExpression(Texture, this, Emitter);
+	MIR::FValue* TextureValue = Emitter.TryInput(&TextureObject) ? Emitter.InputTexture(&TextureObject) : nullptr;
+	UE_MIR_CHECKPOINT();
+
+	if (!TextureValue)
+	{
+		if (!Texture)
+		{
+			Emitter.Error(TEXT("No texture specified for this expression."));
+			return;
+		}
+
+		TextureValue = Emitter.EmitTextureObject(Texture.Get(), SamplerType);
+	}
+
+	if (TextureValue && TextureValue->GetTexture()->Get<EMaterialSamplerType>() != SAMPLERTYPE_Color)
+	{
+		Emitter.Error(TEXT("Input texture sampler type must be color."));
+		return;
+	}
+
+	BuildTextureSampleExpression(TextureValue, this, Emitter);
+}
+
+static MIR::FValue* BuildTextureObjectParameter(UE::MIR::FEmitter& Emitter, UMaterialExpressionTextureSampleParameter* Expr)
+{
+	FMaterialParameterMetadata Param;
+	if (!Expr->GetParameterValue(Param))
+	{
+		Emitter.Error(TEXT("Failed to get parameter value"));
+		return nullptr;
+	}
+
+	MIR::FValue* ParameterValue = Emitter.EmitParameter(Expr->GetParameterName(), Param, Expr->SamplerType);
+	if (!ParameterValue->Type->IsTexture())
+	{
+		Emitter.Error(TEXT("Parameter is not a texture"));
+		return nullptr;
+	}
+
+	return ParameterValue;
 }
 
 void UMaterialExpressionTextureSampleParameter::Build(UE::MIR::FEmitter& Emitter)
 {
-	FMaterialParameterMetadata Param;
-	if (!GetParameterValue(Param))
-	{
-		Emitter.Error(TEXT("Failed to get parameter value"));
-		return;
-	}
+	MIR::FValue* ParameterValue = BuildTextureObjectParameter(Emitter, this);
+	UE_MIR_CHECKPOINT();
+	BuildTextureSampleExpression(ParameterValue, this, Emitter);
+}
 
-	UTexture* TheTexture = Cast<UTexture>(Param.Value.AsTextureObject());
-	if (!TheTexture)
-	{
-		Emitter.Error(TEXT("Parameter does not have a texture object"));
-		return;
-	}
-
-	BuildTextureSampleExpression(TheTexture, this, Emitter);
+void UMaterialExpressionTextureObjectParameter::Build(UE::MIR::FEmitter& Emitter)
+{
+	MIR::FValue* ParameterValue = BuildTextureObjectParameter(Emitter, this);
+	UE_MIR_CHECKPOINT();
+	Emitter.Output(0, ParameterValue);
 }
 
 void UMaterialExpressionTextureCoordinate::Build(UE::MIR::FEmitter& Emitter)

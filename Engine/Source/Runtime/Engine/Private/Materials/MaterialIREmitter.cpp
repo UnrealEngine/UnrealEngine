@@ -196,7 +196,7 @@ FEmitter& FEmitter::DefaultInputToFloatScalar(const FExpressionInput* InInput, T
 	return *this;
 }
 
-FValue*  FEmitter::TryInput(const FExpressionInput* InInput)
+FValue* FEmitter::TryInput(const FExpressionInput* InInput)
 {
 	FValue* Value = MIR::Internal::GetInputValue(BuilderImpl, InInput);
 	return Value ? Value : nullptr;
@@ -210,6 +210,17 @@ FValue* FEmitter::Input(const FExpressionInput* InInput)
 		Errorf(TEXT("Input '%s' has no input value."), *SlowFindInputName(Expression, InInput).ToString());
 		return MIR::FPoison::Get();
 	}
+	return Value;
+}
+
+FValue* FEmitter::InputOfType(const FExpressionInput* InInput, ETypeKind Kind)
+{
+	FValue* Value = Input(InInput);
+	if (Value->IsPoison())
+	{
+		return Value;
+	}
+	CheckInputTypeIs(InInput, Value, Kind);
 	return Value;
 }
 
@@ -234,14 +245,14 @@ bool FEmitter::InputConstantBoolScalar(const FExpressionInput* InInput)
 FValue* FEmitter::InputBoolScalar(const FExpressionInput* InInput)
 {
 	FValue* Value = Input(InInput);
-	CheckInputIsScalar(InInput, Value, SK_Bool);
+	CheckInputIsScalar(InInput, Value, ScalarKind_Bool);
 	return Value;
 }
 
 FValue* FEmitter::InputFloatScalar(const FExpressionInput* InInput)
 {
 	FValue* Value = Input(InInput);
-	CheckInputIsScalar(InInput, Value, SK_Float);
+	CheckInputIsScalar(InInput, Value, ScalarKind_Float);
 	return Value;
 }
 
@@ -264,18 +275,18 @@ FValue* FEmitter::InputPrimitive(const FExpressionInput* InInput)
 	{
 		return Value;
 	}
-	CheckInputTypeIs(InInput, Value, TK_Primitive);
+	CheckInputTypeIs(InInput, Value, TypeKind_Primitive);
 	return Value;
 }
 
-FValue* FEmitter::InputOfType(const FExpressionInput* InInput, ETypeKind Kind)
+FValue* FEmitter::InputTexture(const FExpressionInput* InInput)
 {
 	FValue* Value = Input(InInput);
 	if (Value->IsPoison())
 	{
 		return Value;
 	}
-	CheckInputTypeIs(InInput, Value, Kind);
+	CheckValueIsTexture(Value);
 	return Value;
 }
 
@@ -293,7 +304,7 @@ FEmitter& FEmitter::Output(const FExpressionOutput* Output, FValue* Value)
 
 bool FEmitter::ToConstantBoolScalar(MIR::FValue* Value)
 {
-	CheckValueIsScalar(Value, SK_Bool);
+	CheckValueIsScalar(Value, ScalarKind_Bool);
 
 	if (!bExpressionHasError)
 	{
@@ -350,6 +361,20 @@ void FEmitter::CheckValueIsScalar(const FValue* Value, EScalarKind Kind)
 	}
 }
 
+void FEmitter::CheckValueIsTexture(const FValue* Value)
+{
+	if (Value->IsPoison())
+	{
+		return;
+	}
+
+	if (!Value->Type->IsTexture())
+	{
+		Errorf(TEXT("Value expected to be a texture. It is %s instead."), Value->Type->GetSpelling().GetData());
+		return;
+	}
+}
+
 FValue* FEmitter::EmitConstantFromShaderValue(const UE::Shader::FValue& InValue)
 {
 	using namespace UE::Shader;
@@ -374,9 +399,9 @@ FValue* FEmitter::EmitConstantScalarZero(EScalarKind Kind)
 {
 	switch (Kind)
 	{
-		case SK_Bool: return EmitConstantFalse();
-		case SK_Int: return EmitConstantIntScalar(0);
-		case SK_Float: return EmitConstantFloatScalar(0.0f);
+		case ScalarKind_Bool: return EmitConstantFalse();
+		case ScalarKind_Int: return EmitConstantIntScalar(0);
+		case ScalarKind_Float: return EmitConstantFloatScalar(0.0f);
 		default: UE_MIR_UNREACHABLE();
 	}
 }
@@ -398,7 +423,7 @@ FValue* FEmitter::EmitConstantBoolScalar(bool InX)
 
 FValue* FEmitter::EmitConstantFloatScalar(TFloat InX)
 {
-	FConstant Scalar = MakePrototype<FConstant>(FPrimitiveType::GetScalar(SK_Float));
+	FConstant Scalar = MakePrototype<FConstant>(FPrimitiveType::GetScalar(ScalarKind_Float));
 	Scalar.Float = InX;
 	return EmitPrototype(this, Scalar);
 }
@@ -429,7 +454,7 @@ FValue* FEmitter::EmitConstantFloat4(const FVector4f& InValue)
 
 FValue* FEmitter::EmitConstantIntScalar(TInteger InX)
 {
-	FConstant Scalar = MakePrototype<FConstant>(FPrimitiveType::GetScalar(SK_Int));
+	FConstant Scalar = MakePrototype<FConstant>(FPrimitiveType::GetScalar(ScalarKind_Int));
 	Scalar.Integer = InX;
 	return EmitPrototype(this, Scalar);
 }
@@ -621,7 +646,7 @@ FValue* FEmitter::EmitTextureObject(UTexture* Texture, EMaterialSamplerType Samp
 	return EmitPrototype(this, Proto);
 }
 
-FValue* FEmitter::EmitParameter(FName Name, FMaterialParameterMetadata& Metadata)
+FValue* FEmitter::EmitParameter(FName Name, FMaterialParameterMetadata& Metadata, EMaterialSamplerType SamplerType)
 {
 	switch (Metadata.Value.Type)
 	{
@@ -657,7 +682,19 @@ FValue* FEmitter::EmitParameter(FName Name, FMaterialParameterMetadata& Metadata
 
 		case EMaterialParameterType::Texture:
 		{
-			return EmitTextureObject(Metadata.Value.Texture, SAMPLERTYPE_Color);
+			if (Metadata.Value.Texture->GetMaterialType() != MCT_Texture2D)
+			{
+				Errorf(TEXT("Unsupported texture type"));
+				return MIR::FPoison::Get();
+			}
+
+			MIR::FUniformParameter Prototype = MakePrototype<MIR::FUniformParameter>(FObjectType::GetTexture2D());
+			Prototype.Info.Name = Name;
+			Prototype.Info.Index = -1;
+			Prototype.Info.Association = GlobalParameter;
+			Prototype.Metadata = Metadata;
+			Prototype.SamplerType = SamplerType;
+			return EmitPrototype(this, Prototype);
 		}
 
 		case EMaterialParameterType::StaticSwitch:
@@ -845,11 +882,11 @@ static FValue* TryFoldOperatorScalar(FEmitter* Emitter, EOperator Op, FValue* A,
 		bool Result;
 		switch (PrimitiveType->ScalarKind)
 		{
-		case SK_Int:
+		case ScalarKind_Int:
 			Result = FoldComparisonOperatorScalar<TInteger>(Op, AConstant->Integer, BConstant->Integer);
 			break;
 
-		case SK_Float:
+		case ScalarKind_Float:
 			Result = FoldComparisonOperatorScalar<TFloat>(Op, AConstant->Float, BConstant->Float);
 			break;
 
@@ -862,13 +899,13 @@ static FValue* TryFoldOperatorScalar(FEmitter* Emitter, EOperator Op, FValue* A,
 	{
 		switch (PrimitiveType->ScalarKind)
 		{
-			case SK_Bool:
+			case ScalarKind_Bool:
 			{
 				bool Result = (bool)FoldScalarBitOperator(Op, AConstant->Boolean, BConstant ? BConstant->Boolean : 0);
 				return Emitter->EmitConstantBoolScalar(Result);
 			}
 
-			case SK_Int:
+			case ScalarKind_Int:
 			{
 				TInteger Result = FoldScalarBitOperator(Op, AConstant->Integer, BConstant ? BConstant->Integer : 0);
 				return Emitter->EmitConstantIntScalar(Result);
@@ -882,13 +919,13 @@ static FValue* TryFoldOperatorScalar(FEmitter* Emitter, EOperator Op, FValue* A,
 	{
 		switch (PrimitiveType->ScalarKind)
 		{
-			case SK_Int:
+			case ScalarKind_Int:
 			{
 				int Result = FoldScalarArithmeticOperator<TInteger>(Op, AConstant->Integer, BConstant ? BConstant->Integer : 0, CConstant ? CConstant->Integer : 0);
 				return Emitter->EmitConstantIntScalar(Result);
 			}
 
-			case SK_Float:
+			case ScalarKind_Float:
 			{
 				TFloat Result = FoldScalarArithmeticOperator<TFloat>(Op, AConstant->Float, BConstant ? BConstant->Float : 0, CConstant ? CConstant->Float : 0);
 				return Emitter->EmitConstantFloatScalar(Result);
@@ -937,7 +974,7 @@ FValue* FEmitter::EmitOperator(EOperator Op, FValue* A, FValue* B, FValue* C)
 	// Determine the result type. If the operator is arithmetic, the result type will be the same
 	// as the arguments type. Otherwise it will have the same number of components but boolean.
 	FPrimitiveTypePtr ResultType = IsComparisonOperator(Op) || IsBitOperator(Op)
-		? FPrimitiveType::Get(SK_Bool, PrimitiveType->NumRows, PrimitiveType->NumColumns)
+		? FPrimitiveType::Get(ScalarKind_Bool, PrimitiveType->NumRows, PrimitiveType->NumColumns)
 		: PrimitiveType;
 
 
@@ -1079,24 +1116,24 @@ static FValue* CastConstant(FEmitter* Emitter, FConstant* Constant, EScalarKind 
 
 	switch (ConstantScalarKind)
 	{
-		case SK_Bool:
-		case SK_Int:
+		case ScalarKind_Bool:
+		case ScalarKind_Int:
 		{
 			switch (TargetKind)
 			{
-				case SK_Bool: UE_MIR_TODO();
-				case SK_Int: return Emitter->EmitConstantIntScalar(Constant->Integer);
-				case SK_Float: return Emitter->EmitConstantFloatScalar((TFloat)Constant->Integer);
+				case ScalarKind_Bool: UE_MIR_TODO();
+				case ScalarKind_Int: return Emitter->EmitConstantIntScalar(Constant->Integer);
+				case ScalarKind_Float: return Emitter->EmitConstantFloatScalar((TFloat)Constant->Integer);
 				default: UE_MIR_UNREACHABLE();
 			}
 		}
 
-		case SK_Float:
+		case ScalarKind_Float:
 		{
 			switch (TargetKind)
 			{
-				case SK_Bool: UE_MIR_TODO();
-				case SK_Int: return Emitter->EmitConstantIntScalar((int)Constant->Float);
+				case ScalarKind_Bool: UE_MIR_TODO();
+				case ScalarKind_Int: return Emitter->EmitConstantIntScalar((int)Constant->Float);
 				default: UE_MIR_UNREACHABLE();
 			}
 		}
@@ -1253,10 +1290,10 @@ FValue* FEmitter::EmitConstruct(FTypePtr Type, FValue* Initializer)
 	return Result;
 }
 
-FValue* FEmitter::EmitTextureSample(UTexture* Texture, FValue* TexCoord, ESamplerSourceMode SamplerSourceMode, ETextureMipValueMode MipValueMode, EMaterialSamplerType SamplerType)
+FValue* FEmitter::EmitTextureSample(FValue* Texture, FValue* TexCoord, ESamplerSourceMode SamplerSourceMode, ETextureMipValueMode MipValueMode, EMaterialSamplerType SamplerType)
 {
 	MIR::FTextureSample Prototype = MakePrototype<MIR::FTextureSample>(FPrimitiveType::GetFloat4());
-	Prototype.Texture = Texture;
+	Prototype.TextureObject = Texture;
 	Prototype.TexCoordArg = TexCoord;
 	Prototype.MipValueArg = nullptr;
 	Prototype.AutomaticMipBiasArg = nullptr;

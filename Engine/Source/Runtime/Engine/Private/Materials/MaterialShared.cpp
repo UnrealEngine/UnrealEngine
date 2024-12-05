@@ -3509,7 +3509,7 @@ bool FMaterial::Translate_New(const FMaterialShaderMapId& InShaderMapId,
 	EmitDebugInfoComment(*GetMaterialInterface()->MaterialInsight, MaterialShaderCode);
 
 	OutMaterialEnvironment->IncludeVirtualPathToContentsMap.Add(TEXT("/Engine/Generated/Material.ush"), MoveTemp(MaterialShaderCode));
-
+	
 	return true;
 }
 

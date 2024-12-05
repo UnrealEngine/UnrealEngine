@@ -16,7 +16,7 @@ const TCHAR* ValueKindToString(EValueKind Kind)
 		case VK_Constant: return TEXT("Constant");
 		case VK_ExternalInput: return TEXT("ExternalInput");
 		case VK_TextureObject: return TEXT("TextureObject");
-		case VK_UniformParameter: return TEXT("Parameter");
+		case VK_UniformParameter: return TEXT("UniformParameter");
 		case VK_Dimensional: return TEXT("Dimensional");
 		case VK_SetMaterialOutput: return TEXT("SetMaterialOutput");
 		case VK_Operator: return TEXT("Operator");
@@ -139,7 +139,7 @@ TArrayView<FValue*> FValue::GetUses()
 		case VK_TextureSample:
 		{
 			auto This = static_cast<FTextureSample*>(this);
-			return { &This->TexCoordArg, 3 };
+			return { &This->TextureObject, 4 };
 		}
 
 		default: UE_MIR_UNREACHABLE();
@@ -214,6 +214,11 @@ TOptional<TPair<UTexture*, EMaterialSamplerType>> FValue::GetTexture()
 	if (auto TextureObject = As<MIR::FTextureObject>())
 	{
 		return FPair{ TextureObject->Texture, TextureObject->SamplerType };
+	}
+	else if (auto UniformParameter = As<MIR::FUniformParameter>())
+	{
+		check(UniformParameter->Metadata.Value.Type == EMaterialParameterType::Texture);
+		return FPair{ UniformParameter->Metadata.Value.Texture, UniformParameter->SamplerType };
 	}
 	return {};
 }

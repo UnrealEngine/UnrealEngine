@@ -33,9 +33,9 @@ static void DumpValueInfo(const MIR::FValue* Value, FString& Out)
 	{
 		switch (Constant->Type->AsPrimitive()->ScalarKind)
 		{
-			case MIR::SK_Bool:	Out.Append(Constant->Boolean ? TEXT("true") : TEXT("false")); break;
-			case MIR::SK_Int:	Out.Appendf(TEXT("%lld"), Constant->Integer); break;
-			case MIR::SK_Float: Out.Appendf(TEXT("%f"), Constant->Float); break;
+			case MIR::ScalarKind_Bool:	Out.Append(Constant->Boolean ? TEXT("true") : TEXT("false")); break;
+			case MIR::ScalarKind_Int:	Out.Appendf(TEXT("%lld"), Constant->Integer); break;
+			case MIR::ScalarKind_Float: Out.Appendf(TEXT("%f"), Constant->Float); break;
 			default: UE_MIR_UNREACHABLE();
 		}
 	}
