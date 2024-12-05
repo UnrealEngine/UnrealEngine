@@ -71,7 +71,7 @@ protected:
 
 	// This should only be called if you already have the required mutexes or know you don't need them.
 	// Returns the slot in the data table where the value was inserted and a boolean indicating if an existing entry was replaced.
-	TPair<uint32, bool> AddWithoutLocking(FAllocationContext Context, uint32 KeyHash, VValue Key, VValue Value, bool bTransactional = false);
+	COREUOBJECT_API TPair<uint32, bool> AddWithoutLocking(FAllocationContext Context, uint32 KeyHash, VValue Key, VValue Value, bool bTransactional = false);
 
 public:
 	uint32 Num() const
@@ -115,7 +115,7 @@ public:
 	}
 	void Add(FAllocationContext Context, VValue Key, VValue Value);
 	void AddTransactionally(FAllocationContext Context, VValue Key, VValue Value);
-	void Reserve(FAllocationContext Context, uint32 InCapacity);
+	COREUOBJECT_API void Reserve(FAllocationContext Context, uint32 InCapacity);
 
 	size_t GetPairTableSizeForCapacity(uint32 InCapacity) const
 	{

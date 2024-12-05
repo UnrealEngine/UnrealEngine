@@ -21,7 +21,8 @@ struct VTaskNativeHook : VCell
 	// If desired, this can point to the hook added after this one
 	TWriteBarrier<VTaskNativeHook> Next;
 
-	void Invoke(FAccessContext Context, VTask* Task) const
+	// The lambda can be mutable, therefore invocation is not const
+	void Invoke(FAccessContext Context, VTask* Task)
 	{
 		Invoker(Context, this, Task);
 	}
@@ -36,7 +37,7 @@ struct VTaskNativeHook : VCell
 	static VTaskNativeHook& New(FAllocationContext Context, FunctorType&& Func);
 
 protected:
-	using InvokerType = void (*)(FAccessContext, const VTaskNativeHook*, VTask*);
+	using InvokerType = void (*)(FAccessContext, VTaskNativeHook*, VTask*);
 	using DestructorType = void (*)(VTaskNativeHook*);
 
 	VTaskNativeHook(FAllocationContext Context, InvokerType InInvoker, DestructorType InDestructor)
@@ -62,8 +63,8 @@ struct TTaskNativeHook : VTaskNativeHook
 	TTaskNativeHook(FAllocationContext Context, FunctorTypeDecayed&& InFunc)
 		: VTaskNativeHook(
 			Context,
-			[](FAccessContext Context, const VTaskNativeHook* This, VTask* Task) {
-				static_cast<const TTaskNativeHook*>(This)->Func(Context, Task);
+			[](FAccessContext Context, VTaskNativeHook* This, VTask* Task) {
+				static_cast<TTaskNativeHook*>(This)->Func(Context, Task);
 			},
 			[](VTaskNativeHook* This) {
 				// Destroy only what's not already contained in the base class

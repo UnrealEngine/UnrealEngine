@@ -242,7 +242,7 @@ private:
 	/// Creates an associated UClass or UScriptStruct for this VClass
 	COREUOBJECT_API UStruct* CreateUEType(FAllocationContext Context);
 
-	VEmergentType& GetOrCreateEmergentTypeForImportedNativeStruct(FAllocationContext Context);
+	COREUOBJECT_API VEmergentType& GetOrCreateEmergentTypeForImportedNativeStruct(FAllocationContext Context);
 
 	/// Initialize an instance using the constructor
 	FOpResult InitInstance(FAllocationContext Context, VShape& Shape, void* Data) const;
