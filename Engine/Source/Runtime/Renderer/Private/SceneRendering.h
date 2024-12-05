@@ -2041,7 +2041,7 @@ public:
 
 		/** Custom render pass that render as part of the main renderer. */
 		FCustomRenderPassBase* CustomRenderPass;
-		/** View family used by custom render pass.  NOT added to AllFamilies.  Required to allow different EngineShowFlags from main renderer ViewFamily. */
+		/** View family used by custom render pass. NOT treated as a linked view. Required to allow different EngineShowFlags from main renderer ViewFamily. */
 		FViewFamilyInfo ViewFamily;
 		/** Views used to render the custom render pass. */
 		TArray<FViewInfo> Views;
@@ -2052,9 +2052,52 @@ public:
 	/** All views include main camera views and custom render pass views. */
 	TArray<FViewInfo*> AllViews;
 
-	/** Views across all view families (may contain additional views if rendering multiple families together). */
-	TArray<const FSceneView*> AllFamilyViews;
-	TArray<const FSceneViewFamily*> AllFamilies;
+	//////////////////////////////////////////////////////////////////////////
+	// Provides access to properties of linked scene renderers.
+
+	struct
+	{
+		FSceneRenderer* Head = nullptr;
+		FSceneRenderer* Next = nullptr;
+	
+	} Link;
+
+	bool IsHeadLink() const { return Link.Head == this; }
+
+	template <typename LambdaType>
+	void EnumerateLinkedViews(LambdaType&& Lambda, const FSceneView* ViewToSkip = nullptr)
+	{
+		for (FSceneRenderer* Renderer = Link.Head; Renderer; Renderer = Renderer->Link.Next)
+		{
+			for (FViewInfo& View : Renderer->Views)
+			{
+				if (ViewToSkip != &View)
+				{
+					if (!Lambda(View))
+					{
+						return;
+					}
+				}
+			}
+		}
+	}
+
+	template <typename LambdaType>
+	void EnumerateLinkedViewFamilies(LambdaType&& Lambda, const FSceneViewFamily* ViewFamilyToSkip = nullptr)
+	{
+		for (FSceneRenderer* Renderer = Link.Head; Renderer; Renderer = Renderer->Link.Next)
+		{
+			if (ViewFamilyToSkip != &Renderer->ViewFamily)
+			{
+				if (!Lambda(Renderer->ViewFamily))
+				{
+					return;
+				}
+			}
+		}
+	}
+
+	//////////////////////////////////////////////////////////////////////////
 
 	/** All the dynamic scaling informations */
 	DynamicRenderScaling::TMap<float> DynamicResolutionFractions;
@@ -2098,13 +2141,6 @@ public:
 	FSceneRenderer(const FSceneViewFamily* InViewFamily, FHitProxyConsumer* HitProxyConsumer);
 	virtual ~FSceneRenderer();
 
-	// Initializes the scene renderer on the render thread.
-	RENDERER_API void RenderThreadBegin(FRHICommandListImmediate& RHICmdList);
-	RENDERER_API void RenderThreadEnd(FRHICommandListImmediate& RHICmdList);
-
-	RENDERER_API static void RenderThreadBegin(FRHICommandListImmediate& RHICmdList, TConstArrayView<FSceneRenderer*> SceneRenderers);
-	RENDERER_API static void RenderThreadEnd(FRHICommandListImmediate& RHICmdList, TConstArrayView<FSceneRenderer*> SceneRenderers);
-
 	// ISceneRenderer interface
 	virtual UE::Renderer::Private::IShadowInvalidatingInstances *GetShadowInvalidatingInstancesInterface(const FSceneView *SceneView) override;
 
@@ -2115,12 +2151,6 @@ public:
 	virtual bool ShouldRenderPrePass() const { return false; }
 	virtual bool ShouldRenderNanite() const { return false; }
 	virtual bool AllowSimpleLights() const;
-
-	/** Creates a scene renderer based on the current feature level. */
-	RENDERER_API static FSceneRenderer* CreateSceneRenderer(const FSceneViewFamily* InViewFamily, FHitProxyConsumer* HitProxyConsumer);
-
-	/** Creates multiple scene renderers based on the current feature level.  All view families must point to the same Scene. */
-	RENDERER_API static void CreateSceneRenderers(TArray<const FSceneViewFamily*>& InOutViewFamilies, FHitProxyConsumer* HitProxyConsumer, bool bAllowSplitScreenDebug, TArray<FSceneRenderer*>& OutSceneRenderers);
 
 	/** Setups FViewInfo::ViewRect according to ViewFamilly's ScreenPercentageInterface. */
 	void PrepareViewRectsForRendering(FRHICommandListImmediate& RHICmdList);
@@ -2164,12 +2194,6 @@ public:
 #if UE_ENABLE_DEBUG_DRAWING
 	static bool ShouldCompositeDebugPrimitivesInPostProcess(const FViewInfo& View);
 #endif
-
-	/** Called to release any deallocations that were deferred until the next render. */
-	static void CleanUp(FRHICommandListImmediate& RHICmdList);
-
-	/** Called to wait for dependent clean up tasks, but CleanUp must still be called later. */
-	static void WaitForCleanUpTasks(FRHICommandListImmediate& RHICmdList);
 
 	/** Apply the ResolutionFraction on ViewSize, taking into account renderer's requirements. */
 	static FIntPoint ApplyResolutionFraction(
@@ -2579,6 +2603,7 @@ private:
 #endif
 
 	friend class FRendererModule;
+	friend class FSceneRenderProcessor;
 };
 
 template <typename LambdaType, typename PrerequisiteTaskCollectionType>

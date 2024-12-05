@@ -5609,9 +5609,8 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 		BlackboardEntry.SceneComputeUpdates->SetScene(nullptr);
 	}
 
-	// Avoid overlapping prior scene render and async RDG execution tasks to simplify things as there are a lot of moving pieces.
-	FSceneRenderer::WaitForCleanUpTasks(GraphBuilder.RHICmdList);
-	FRDGBuilder::WaitForAsyncExecuteTask();
+	// Wait for all outstanding RHI command lists so we can safely modify proxies.
+	GraphBuilder.RHICmdList.ImmediateFlush(EImmediateFlushType::WaitForOutstandingTasksOnly);
 
 	UE::Tasks::FTask UpdateUniformExpressionsTask;
 	FMaterialRenderProxy::UpdateDeferredCachedUniformExpressions(GraphBuilder.RHICmdList, EnumHasAnyFlags(Parameters.AsyncOps, EUpdateAllPrimitiveSceneInfosAsyncOps::CacheMaterialUniformExpressions) ? &UpdateUniformExpressionsTask : nullptr);

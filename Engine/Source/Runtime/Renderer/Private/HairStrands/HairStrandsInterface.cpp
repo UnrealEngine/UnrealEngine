@@ -468,10 +468,14 @@ void UpdateHairStrandsBookmarkParameters(FScene* Scene, TArray<FViewInfo>& Views
 	}
 }
 
-void CreateHairStrandsBookmarkParameters(FScene* Scene, TArray<FViewInfo>& Views, TArray<const FSceneView*>& AllFamilyViews, FHairStrandsBookmarkParameters& Out, bool bComputeVisibleInstances)
+void CreateHairStrandsBookmarkParameters(FScene* Scene, TArray<FViewInfo>& Views, TConstArrayView<FViewInfo*> AllViews, FHairStrandsBookmarkParameters& Out, bool bComputeVisibleInstances)
 {
 	CreateHairStrandsBookmarkParameters(Scene, Views[0], Out, bComputeVisibleInstances);
-	Out.AllViews = AllFamilyViews;
+	Out.AllViews.Reserve(AllViews.Num());
+	for (FViewInfo* View : AllViews)
+	{
+		Out.AllViews.Emplace(View);
+	}
 }
 
 namespace HairStrands

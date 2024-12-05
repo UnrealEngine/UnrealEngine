@@ -4825,7 +4825,7 @@ void FSceneRenderer::PreVisibilityFrameSetup(FRDGBuilder& GraphBuilder)
 		
 		if (Views.Num() > 0 && !ViewFamily.EngineShowFlags.HitProxies)
 		{
-			CreateHairStrandsBookmarkParameters(Scene, Views, AllFamilyViews, Parameters, false /*bComputeVisibleInstances*/);
+			CreateHairStrandsBookmarkParameters(Scene, Views, AllViews, Parameters, false /*bComputeVisibleInstances*/);
 			Parameters.TransientResources = AllocateHairTransientResources(GraphBuilder, Scene);
 			if (Parameters.HasInstances())
 			{
@@ -4861,7 +4861,13 @@ void FSceneRenderer::PreVisibilityFrameSetup(FRDGBuilder& GraphBuilder)
 
 		if (FXSystem && Views.IsValidIndex(0))
 		{
-			FXSystem->PreInitViews(GraphBuilder, Views[0].AllowGPUParticleUpdate() && !ViewFamily.EngineShowFlags.HitProxies, AllFamilies, &ViewFamily);
+			TArray<const FSceneViewFamily*, TInlineAllocator<2>> AllLinkedFamilies;
+			EnumerateLinkedViewFamilies([&] (const FSceneViewFamily& Family)
+			{
+				AllLinkedFamilies.Emplace(&Family);
+				return true;
+			});
+			FXSystem->PreInitViews(GraphBuilder, Views[0].AllowGPUParticleUpdate() && !ViewFamily.EngineShowFlags.HitProxies, AllLinkedFamilies, &ViewFamily);
 		}
 
 		if(bHasHairStrandsBookmarks)

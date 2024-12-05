@@ -783,6 +783,7 @@ void SetupSceneViewExtensionsForSceneCapture(
 }
 
 static FSceneRenderer* CreateSceneRendererForSceneCapture(
+	ISceneRenderBuilder& SceneRenderBuilder,
 	FScene* Scene,
 	USceneCaptureComponent* SceneCaptureComponent,
 	FRenderTarget* RenderTarget,
@@ -949,7 +950,7 @@ static FSceneRenderer* CreateSceneRendererForSceneCapture(
 	// Call SetupViewFamily & SetupView on scene view extensions before renderer creation
 	SetupSceneViewExtensionsForSceneCapture(ViewFamily, Views);
 
-	return FSceneRenderer::CreateSceneRenderer(&ViewFamily, nullptr);
+	return SceneRenderBuilder.CreateSceneRenderer(&ViewFamily);
 }
 
 FSceneCaptureCustomRenderPassUserData FSceneCaptureCustomRenderPassUserData::GDefaultData;
@@ -1228,6 +1229,7 @@ void FScene::UpdateSceneCaptureContents(USceneCaptureComponent2D* CaptureCompone
 		const bool bCameraCut2D = bCopyMainViewTemporalSettings2D ? CaptureComponent->MainViewFamily->Views[0]->bCameraCut : CaptureComponent->bCameraCutThisFrame;
 
 		FSceneRenderer* SceneRenderer = CreateSceneRendererForSceneCapture(
+			SceneRenderBuilder,
 			this, 
 			CaptureComponent, 
 			TextureRenderTarget->GameThread_GetRenderTargetResource(), 
@@ -1322,7 +1324,6 @@ void FScene::UpdateSceneCaptureContents(USceneCaptureComponent2D* CaptureCompone
 		void* CaptureMemorySize = nullptr;
 #endif
 
-		// This needs to happen now as a render command since the resize operation will queue up a deferred resource update.
 		ENQUEUE_RENDER_COMMAND(ResizeSceneCapture)([TextureRenderTargetResource, CaptureSize, bGenerateMips, GameViewportRT] (FRHICommandListImmediate& RHICmdList)
 		{
 			// Resize the render resource if necessary, either to the main viewport size overridden above (see ShouldRenderWithMainViewResolution()),
@@ -1541,10 +1542,24 @@ void FScene::UpdateSceneCaptureContents(USceneCaptureComponentCube* CaptureCompo
 
 				constexpr bool bCameraCut2D = false;
 				constexpr bool bCopyMainViewTemporalSettings2D = false;
-				FSceneRenderer* SceneRenderer = CreateSceneRendererForSceneCapture(this, CaptureComponent,
-					TextureTarget->GameThread_GetRenderTargetResource(), CaptureSize, ViewRotationMatrix,
-					Location, ProjectionMatrix, CaptureComponent->MaxViewDistanceOverride, FOVInDegrees,
-					bCaptureSceneColor, bCameraCut2D, bCopyMainViewTemporalSettings2D, &CaptureComponent->PostProcessSettings, CaptureComponent->PostProcessBlendWeight, CaptureComponent->GetViewOwner(), FaceIndex);
+				FSceneRenderer* SceneRenderer = CreateSceneRendererForSceneCapture(
+					SceneRenderBuilder,
+					this,
+					CaptureComponent,
+					TextureTarget->GameThread_GetRenderTargetResource(),
+					CaptureSize,
+					ViewRotationMatrix,
+					Location,
+					ProjectionMatrix,
+					CaptureComponent->MaxViewDistanceOverride,
+					FOVInDegrees,
+					bCaptureSceneColor,
+					bCameraCut2D,
+					bCopyMainViewTemporalSettings2D,
+					&CaptureComponent->PostProcessSettings,
+					CaptureComponent->PostProcessBlendWeight,
+					CaptureComponent->GetViewOwner(),
+					FaceIndex);
 
 				SceneRenderBuilder.AddRenderer(SceneRenderer, FString::Printf(TEXT("CubeFace[%d]"), FaceIndex),
 					[
@@ -1695,7 +1710,7 @@ void FScene::UpdateSceneCaptureContents(USceneCaptureComponentCube* CaptureCompo
 			// Call SetupViewFamily & SetupView on scene view extensions before renderer creation
 			SetupSceneViewExtensionsForSceneCapture(ViewFamily, Views);
 
-			FSceneRenderer* SceneRenderer = FSceneRenderer::CreateSceneRenderer(&ViewFamily, nullptr);
+			FSceneRenderer* SceneRenderer = SceneRenderBuilder.CreateSceneRenderer(&ViewFamily);
 
 			// Need view state interface to be allocated for Lumen, as it requires persistent data.  This means
 			// "bCaptureEveryFrame" or "bAlwaysPersistRenderingState" must be enabled.

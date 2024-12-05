@@ -782,23 +782,20 @@ bool FDeferredShadingSceneRenderer::SetupRayTracingPipelineStatesAndSBT(FRDGBuil
 	}
 
 	// Initialize common resources used for lighting in ray tracing effects
-	for (int32 ViewIndex = 0; ViewIndex < AllFamilyViews.Num(); ++ViewIndex)
+	EnumerateLinkedViews([&ReferenceView] (FViewInfo& View)
 	{
-		// TODO:  It would make more sense for common ray tracing resources to be in a shared structure, rather than copied into each FViewInfo.
-		//        A goal is to have the FViewInfo structure only be visible to the scene renderer that owns it, to avoid dependencies being created
-		//        that could lead to maintenance issues or interfere with parallelism goals.  For now, this works though...
-		FViewInfo* View = const_cast<FViewInfo*>(static_cast<const FViewInfo*>(AllFamilyViews[ViewIndex]));
-
 		// Send common ray tracing resources from reference view to all others.
-		if (View->bHasAnyRayTracingPass && View != &ReferenceView)
+		if (View.bHasAnyRayTracingPass)
 		{
-			View->RayTracingMaterialPipeline = ReferenceView.RayTracingMaterialPipeline;
-			View->RayTracingSBT = ReferenceView.RayTracingSBT;
+			View.RayTracingMaterialPipeline = ReferenceView.RayTracingMaterialPipeline;
+			View.RayTracingSBT = ReferenceView.RayTracingSBT;
 
-			View->LumenHardwareRayTracingMaterialPipeline = ReferenceView.LumenHardwareRayTracingMaterialPipeline;
-			View->LumenHardwareRayTracingSBT = ReferenceView.LumenHardwareRayTracingSBT;
+			View.LumenHardwareRayTracingMaterialPipeline = ReferenceView.LumenHardwareRayTracingMaterialPipeline;
+			View.LumenHardwareRayTracingSBT = ReferenceView.LumenHardwareRayTracingSBT;
 		}
-	}
+		return true;
+
+	}, &ReferenceView);
 
 	return true;
 }
@@ -925,16 +922,17 @@ void FDeferredShadingSceneRenderer::SetupRayTracingRenderingData(FRDGBuilder& Gr
 	SetupLumenHardwareRayTracingUniformBuffer(ReferenceView);
 
 	// Send ray tracing resources from reference view to all others.
-	for (int32 ViewIndex = 0; ViewIndex < AllFamilyViews.Num(); ++ViewIndex)
+	EnumerateLinkedViews([&ReferenceView] (FViewInfo& View)
 	{
 		// See comment above where we copy "RayTracingSubSurfaceProfileTexture" to each view...
-		FViewInfo* View = const_cast<FViewInfo*>(static_cast<const FViewInfo*>(AllFamilyViews[ViewIndex]));
-		if (View->bHasAnyRayTracingPass && View != &ReferenceView)
+		if (View.bHasAnyRayTracingPass)
 		{
-			View->LumenHardwareRayTracingMaterialPipeline = ReferenceView.LumenHardwareRayTracingMaterialPipeline;
-			View->LumenHardwareRayTracingUniformBuffer = ReferenceView.LumenHardwareRayTracingUniformBuffer;
+			View.LumenHardwareRayTracingMaterialPipeline = ReferenceView.LumenHardwareRayTracingMaterialPipeline;
+			View.LumenHardwareRayTracingUniformBuffer = ReferenceView.LumenHardwareRayTracingUniformBuffer;
 		}
-	}
+		return true;
+
+	}, &ReferenceView);
 	
 	bool bAnyLumenHardwareInlineRayTracingPassEnabled = false;
 	for (const FViewInfo& View : Views)
@@ -1796,7 +1794,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder)
 	if (FXSystem && Views.IsValidIndex(0))
 	{
 		SCOPE_CYCLE_COUNTER(STAT_FDeferredShadingSceneRenderer_FXSystem_PreRender);
-		const bool bAllowGPUParticleUpdate = true;
+		const bool bAllowGPUParticleUpdate = IsHeadLink();
 		FXSystem->PreRender(GraphBuilder, GetSceneViews(), GetSceneUniforms(), bAllowGPUParticleUpdate);
 		if (FGPUSortManager* GPUSortManager = FXSystem->GetGPUSortManager())
 		{
@@ -1967,7 +1965,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder)
 	FHairStrandsBookmarkParameters& HairStrandsBookmarkParameters = *GraphBuilder.AllocObject<FHairStrandsBookmarkParameters>();
 	if (IsHairStrandsEnabled(EHairStrandsShaderType::All, Scene->GetShaderPlatform()) && RendererOutput == ERendererOutput::FinalSceneColor)
 	{
-		CreateHairStrandsBookmarkParameters(Scene, Views, AllFamilyViews, HairStrandsBookmarkParameters);
+		CreateHairStrandsBookmarkParameters(Scene, Views, AllViews, HairStrandsBookmarkParameters);
 		check(Scene->HairStrandsSceneData.TransientResources);
 		HairStrandsBookmarkParameters.TransientResources = Scene->HairStrandsSceneData.TransientResources;
 		RunHairStrandsBookmark(GraphBuilder, EHairStrandsBookmark::ProcessTasks, HairStrandsBookmarkParameters);

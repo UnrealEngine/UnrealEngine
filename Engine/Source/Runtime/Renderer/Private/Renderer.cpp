@@ -48,6 +48,7 @@
 #include "Rendering/RayTracingGeometryManager.h"
 #include "PathTracing.h"
 #include "LightFunctionAtlas.h"
+#include "SceneRenderBuilder.h"
 
 DEFINE_LOG_CATEGORY(LogRenderer);
 
@@ -91,7 +92,7 @@ void FRendererModule::StartupModule()
 			[](FRHICommandListImmediate& RHICmdList)
 		{
 			FRDGBuilder::WaitForAsyncDeleteTask();
-			FSceneRenderer::CleanUp(RHICmdList);
+			FSceneRenderBuilder::WaitForAsyncDeleteTask();
 		});
 	}));
 

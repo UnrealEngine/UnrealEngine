@@ -1186,7 +1186,7 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder)
 		if (IsHairStrandsEnabled(EHairStrandsShaderType::All, Scene->GetShaderPlatform()) && RendererOutput != ERendererOutput::DepthPrepassOnly)
 		{
 			FHairStrandsBookmarkParameters& HairStrandsBookmarkParameters = *GraphBuilder.AllocObject<FHairStrandsBookmarkParameters>();
-			CreateHairStrandsBookmarkParameters(Scene, Views, AllFamilyViews, HairStrandsBookmarkParameters);
+			CreateHairStrandsBookmarkParameters(Scene, Views, AllViews, HairStrandsBookmarkParameters);
 			check(Scene->HairStrandsSceneData.TransientResources);
 			HairStrandsBookmarkParameters.TransientResources = Scene->HairStrandsSceneData.TransientResources;
 

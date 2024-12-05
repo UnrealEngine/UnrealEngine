@@ -609,7 +609,7 @@ void FScene::UpdatePlanarReflectionContents(UPlanarReflectionComponent* CaptureC
 		, .MirrorPlane = MirrorPlane
 	};
 
-	FSceneRenderer* SceneRenderer = FSceneRenderer::CreateSceneRenderer(&ViewFamily, nullptr);
+	FSceneRenderer* SceneRenderer = SceneRenderBuilder.CreateSceneRenderer(&ViewFamily);
 
 	SceneRenderBuilder.AddRenderer(SceneRenderer,
 		[

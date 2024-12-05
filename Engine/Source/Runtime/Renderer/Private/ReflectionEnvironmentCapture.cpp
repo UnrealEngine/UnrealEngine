@@ -1353,7 +1353,7 @@ void CaptureSceneIntoScratchCubemap(
 			Extension->SetupView(ViewFamily, *View);
 		}
 
-		FSceneRenderer* SceneRenderer = FSceneRenderer::CreateSceneRenderer(&ViewFamily, nullptr);
+		FSceneRenderer* SceneRenderer = SceneRenderBuilder.CreateSceneRenderer(&ViewFamily);
 
 		SceneRenderBuilder.AddRenderer(SceneRenderer,
 			[

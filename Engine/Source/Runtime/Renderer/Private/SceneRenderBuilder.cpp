@@ -11,6 +11,315 @@
 #include "SceneViewExtension.h"
 #include "Containers/IntrusiveDoubleLinkedList.h"
 #include "TextureResource.h"
+#include "DeferredShadingRenderer.h"
+#include "FXSystem.h"
+
+//////////////////////////////////////////////////////////////////////////
+
+#if !UE_BUILD_SHIPPING
+
+static TAutoConsoleVariable<int32> CVarSplitScreenDebugEnable(
+	TEXT("r.SplitScreenDebug.Enable"),
+	0,
+	TEXT("Debug feature to replace the main view with a pair of split screen views for testing purposes."),
+	ECVF_Default);
+
+static TAutoConsoleVariable<int32> CVarSplitScreenDebugVertical(
+	TEXT("r.SplitScreenDebug.Vertical"),
+	0,
+	TEXT("Split screen debug use vertical split (two panes vertically stacked).  If false, uses horizontal split (two panes side by side)."),
+	ECVF_Default);
+
+static TAutoConsoleVariable<float> CVarSplitScreenDebugFOVZoom(
+	TEXT("r.SplitScreenDebug.FOVZoom"),
+	1.0f,
+	TEXT("Amount to zoom FOV.  Split screen expands the FOV for the new aspect.  This setting can counteract that expansion."),
+	ECVF_Default);
+
+static TAutoConsoleVariable<float> CVarSplitScreenDebugRotate0(
+	TEXT("r.SplitScreenDebug.Rotate0"),
+	0,
+	TEXT("Rotate first split screen view by this amount.  Values [-1..1] are rotations in view space by fraction of horizontal FOV, outside that range are yaw rotation in degrees."),
+	ECVF_Default);
+
+static TAutoConsoleVariable<float> CVarSplitScreenDebugRotate1(
+	TEXT("r.SplitScreenDebug.Rotate1"),
+	0,
+	TEXT("Rotate second split screen view by this amount.  Values [-1..1] are rotations in view space by fraction of horizontal FOV, outside that range are yaw rotation in degrees."),
+	ECVF_Default);
+
+static TAutoConsoleVariable<int32> CVarSplitScreenDebugOrbit(
+	TEXT("r.SplitScreenDebug.Orbit"),
+	1,
+	TEXT("When rotating by yaw, orbit around camera target actor, to keep third person character visible."),
+	ECVF_Default);
+
+static TAutoConsoleVariable<float> CVarSplitScreenDebugLetterbox(
+	TEXT("r.SplitScreenDebug.Letterbox"),
+	0,
+	TEXT("When non-zero, letterboxes away this percent of screen (rounds up to nearest multiple of 8 pixels, max 50%)."),
+	ECVF_Default);
+
+static TAutoConsoleVariable<int32> CVarSplitScreenDebugLumenScene(
+	TEXT("r.SplitScreenDebug.LumenScene"),
+	1,
+	TEXT("For split screen debugging, allocate a separate Lumen scene for the second view."),
+	ECVF_Default);
+
+static TAutoConsoleVariable<int32> CVarSplitScreenDebugMultiViewFamily(
+	TEXT("r.SplitScreenDebug.MultiViewFamily"),
+	0,
+	TEXT("Uses two renderers with one view each rather than two views."),
+	ECVF_Default);
+
+static bool IsSplitScreenDebugEnabled(TConstArrayView<const FSceneViewFamily*> ViewFamilies)
+{
+	return CVarSplitScreenDebugEnable.GetValueOnGameThread() > 0 && ViewFamilies.Num() == 1 && ViewFamilies[0]->bSplitScreenDebugAllowed && ViewFamilies[0]->Views.Num() == 1;
+}
+
+static void CreateSplitScreenDebugViewFamilies(const FSceneViewFamily& InFamily, TConstArrayView<const FSceneViewFamily*>& OutFamilies, TArray<const FSceneViewFamily*, TFixedAllocator<2>>& OutFamiliesStorage)
+{
+	// We either generate a single family with 2 views, or two families with 1 view each for MGPU
+	int32 NumFamilies;
+	int32 NumViewsPerFamily;
+	if (CVarSplitScreenDebugMultiViewFamily.GetValueOnGameThread())
+	{
+		NumFamilies = 2;
+		NumViewsPerFamily = 1;
+	}
+	else
+	{
+		NumFamilies = 1;
+		NumViewsPerFamily = 2;
+	}
+
+	TArray<FSceneViewFamily*, TFixedAllocator<2>> Families;
+	TArray<const FSceneView**, TFixedAllocator<2>> ViewPointers;
+	TArray<FSceneViewFamily*, TFixedAllocator<2>> ViewParents;
+
+	for (int32 FamilyIndex = 0; FamilyIndex < NumFamilies; FamilyIndex++)
+	{
+		FSceneViewFamily* Family = new FSceneViewFamily(InFamily);
+
+		Families.Add(Family);
+		Family->SetScreenPercentageInterface_Unchecked(InFamily.GetScreenPercentageInterface()->Fork_GameThread(InFamily));
+		Family->Views.SetNumZeroed(NumViewsPerFamily);
+
+		for (int32 ViewIndex = 0; ViewIndex < NumViewsPerFamily; ViewIndex++)
+		{
+			ViewPointers.Add(&Family->Views[ViewIndex]);
+			ViewParents.Add(Family);
+		}
+	}
+
+	FIntRect OriginalViewRect = InFamily.Views[0]->SceneViewInitOptions.ViewRect;
+
+	int32 SplitVertical = CVarSplitScreenDebugVertical.GetValueOnGameThread();
+	float FOVZoom = CVarSplitScreenDebugFOVZoom.GetValueOnGameThread();
+	float FOVScaleX = FOVZoom;
+	float FOVScaleY = FOVZoom;
+
+	float Letterbox = FMath::Clamp(CVarSplitScreenDebugLetterbox.GetValueOnGameThread(), 0.0f, 50.0f);
+	int32 LetterboxPixels;
+
+	if (SplitVertical)
+	{
+		// Double FOV X
+		FOVScaleX *= 0.5f;
+
+		// Convert letterbox from percentage to a multiple of 8 pixels, then reduce FOV by the relative pixel size
+		LetterboxPixels = FMath::CeilToInt((Letterbox / 100.0f) * OriginalViewRect.Size().X * 0.125f) * 8;
+		FOVScaleX = FOVScaleX * OriginalViewRect.Size().X / (OriginalViewRect.Size().X - LetterboxPixels);
+	}
+	else
+	{
+		// Double FOV Y
+		FOVScaleY *= 0.5f;
+
+		// Convert letterbox from percentage to a multiple of 8 pixels, then reduce FOV by the relative pixel size
+		LetterboxPixels = FMath::CeilToInt((Letterbox / 100.0f) * OriginalViewRect.Size().Y * 0.125f) * 8;
+		FOVScaleY = FOVScaleY * OriginalViewRect.Size().Y / (OriginalViewRect.Size().Y - LetterboxPixels);
+	}
+
+	for (int32 ViewIndex = 0; ViewIndex < 2; ViewIndex++)
+	{
+		FSceneViewInitOptions InitOptions = InFamily.Views[0]->SceneViewInitOptions;
+
+		// Adjust projection
+		InitOptions.ProjectionMatrix *= FMatrix(FVector(FOVScaleX, 0.0, 0.0), FVector(0.0, FOVScaleY, 0.0), FVector(0.0, 0.0, 1.0), FVector(0.0, 0.0, 0.0));
+
+		// Adjust view matrix rotation
+		double Rotate = ViewIndex == 0 ? CVarSplitScreenDebugRotate0.GetValueOnGameThread() : CVarSplitScreenDebugRotate1.GetValueOnGameThread();
+		if (Rotate)
+		{
+			if (FMath::Abs(Rotate) <= 1.0)
+			{
+				// Rotation in view space (post multiply) as a fraction of horizontal FOV.  This mode is useful for creating views
+				// that line up exactly along an edge with each other, without needing to do complex FOV calculations.  For example,
+				// setting the left pane to -0.5 and right pane to 0.5 rotates the views away from each other by half the FOV,
+				// producing a matching frustum edge at the middle of the screen (setting the right pane to 1.0 is another example).
+				double FOV = FMath::RadiansToDegrees(FMath::Atan(1.0 / InitOptions.ProjectionMatrix.M[0][0]) * 2.0);
+				Rotate *= FOV;
+
+				InitOptions.ViewRotationMatrix = InitOptions.ViewRotationMatrix * UE::Math::TRotationMatrix<double>::Make(FRotator(Rotate, 0.0, 0.0));
+			}
+			else
+			{
+				// Rotate by degrees in Yaw
+				FMatrix YawRotation = UE::Math::TRotationMatrix<double>::Make(FRotator(0.0, Rotate, 0.0));
+				InitOptions.ViewRotationMatrix = YawRotation * InitOptions.ViewRotationMatrix;
+
+#if !WITH_STATE_STREAM // TODO: Fix. ViewActor does not exist on render side
+				// And optionally orbit the position around the player
+				if (CVarSplitScreenDebugOrbit.GetValueOnGameThread() && InitOptions.ViewActor)
+				{
+					FVector TargetTranslation = InitOptions.ViewActor->GetTransform().GetTranslation();
+					InitOptions.ViewOrigin = YawRotation.GetTransposed().TransformVector(InitOptions.ViewOrigin - TargetTranslation) + TargetTranslation;
+					InitOptions.ViewLocation = InitOptions.ViewOrigin;
+				}
+#endif
+			}
+
+			// Convert adjusted matrix back to a rotation
+			InitOptions.ViewRotation = InitOptions.ViewRotationMatrix.Rotator();
+		}
+		
+		// Make view rectangles half the width / height and adjust opposite dimension for letterbox
+		FIntRect ViewRect = OriginalViewRect;
+		if (SplitVertical)
+		{
+			if (ViewIndex == 0)
+			{
+				ViewRect.Max.Y = (ViewRect.Min.Y + ViewRect.Max.Y) / 2;
+			}
+			else
+			{
+				ViewRect.Min.Y = (ViewRect.Min.Y + ViewRect.Max.Y) / 2;
+			}
+			ViewRect.Min.X += LetterboxPixels / 2;
+			ViewRect.Max.X -= LetterboxPixels / 2;
+		}
+		else
+		{
+			if (ViewIndex == 0)
+			{
+				ViewRect.Max.X = (ViewRect.Min.X + ViewRect.Max.X) / 2;
+			}
+			else
+			{
+				ViewRect.Min.X = (ViewRect.Min.X + ViewRect.Max.X) / 2;
+			}
+			ViewRect.Min.Y += LetterboxPixels / 2;
+			ViewRect.Max.Y -= LetterboxPixels / 2;
+		}
+
+		InitOptions.SetViewRectangle(ViewRect);
+
+		// Set view family to dynamically allocated copy
+		InitOptions.ViewFamily = ViewParents[ViewIndex];
+
+		// Use new static view state for second view
+		if (ViewIndex == 1)
+		{
+			static FSceneViewState* GSecondViewState = nullptr;
+			if (!GSecondViewState)
+			{
+				GSecondViewState = new FSceneViewState(InFamily.GetFeatureLevel(), nullptr);
+			}
+
+			// Propagate this user writable field between FSceneViewState
+			const FSceneViewState* SourceViewState = InFamily.Views[0]->State->GetConcreteViewState();
+			GSecondViewState->SequencerState = SourceViewState->SequencerState;
+
+			// Add or remove optional Lumen scene for second view state
+			if (CVarSplitScreenDebugLumenScene.GetValueOnGameThread())
+			{
+				GSecondViewState->AddLumenSceneData(ViewParents[ViewIndex]->Scene, 1.0f);
+			}
+			else
+			{
+				GSecondViewState->RemoveLumenSceneData(ViewParents[ViewIndex]->Scene);
+			}
+
+			InitOptions.SceneViewStateInterface = GSecondViewState;
+		}
+
+		FSceneView* View = new FSceneView(InitOptions);
+		View->PrimaryViewIndex = NumViewsPerFamily == 1 ? 0 : ViewIndex;
+		View->FinalPostProcessSettings = InFamily.Views[0]->FinalPostProcessSettings;
+
+		*ViewPointers[ViewIndex] = View;
+
+		// Set up second view for multi-GPU
+		if (NumFamilies > 1 && ViewIndex == 1)
+		{
+			FSceneViewFamily* Family = ViewParents[ViewIndex];
+
+			// Prevent the render target from being cleared
+			Family->bAdditionalViewFamily = true;
+
+			if (GNumExplicitGPUsForRendering > 1)
+			{
+				// Enable cross GPU transfers
+				Family->bMultiGPUForkAndJoin = true;
+
+				// Set the view to run on the second GPU
+				View->bOverrideGPUMask = true;
+				View->GPUMask = FRHIGPUMask::FromIndex(ViewIndex);
+			}
+		}
+	}
+
+	// Copy the view families to the const output array
+	for (FSceneViewFamily* Family : Families)
+	{
+		OutFamiliesStorage.Add(Family);
+	}
+	OutFamilies = OutFamiliesStorage;
+}
+
+static void DestroySplitScreenDebugViewFamilies(TConstArrayView<const FSceneViewFamily*> ViewFamilies)
+{
+	for (const FSceneViewFamily* Family : ViewFamilies)
+	{
+		for (int32 ViewIndex = 0; ViewIndex < Family->Views.Num(); ViewIndex++)
+		{
+			delete Family->Views[ViewIndex];
+		}
+		delete Family;
+	}
+}
+
+#endif  // !UE_BUILD_SHIPPING
+
+//////////////////////////////////////////////////////////////////////////
+
+static int32 GSceneRenderCleanUpMode = 1;
+static FAutoConsoleVariableRef CVarSceneRenderCleanUpMode(
+	TEXT("r.SceneRender.CleanUpMode"),
+	GSceneRenderCleanUpMode,
+	TEXT("Controls when to perform clean up of the scene renderer.\n")
+	TEXT(" 0: clean up is performed immediately after render on the render thread.\n")
+	TEXT(" 1: clean up is performed asynchronously in a task. (default)\n"),
+	ECVF_RenderThreadSafe
+);
+
+enum class ESceneRenderCleanUpMode : uint8
+{
+	Immediate,
+	Async
+};
+
+inline ESceneRenderCleanUpMode GetSceneRenderCleanUpMode()
+{
+	if (IsRunningRHIInSeparateThread() && GSceneRenderCleanUpMode == 1)
+	{
+		return ESceneRenderCleanUpMode::Async;
+	}
+	return ESceneRenderCleanUpMode::Immediate;
+}
+
+//////////////////////////////////////////////////////////////////////////
 
 /** This class is responsible for processing a batch of scene renderers. */
 class FSceneRenderProcessor
@@ -161,6 +470,11 @@ public:
 		: Scene(InScene)
 	{}
 
+	TArray<FSceneRenderer*, FConcurrentLinearArrayAllocator> CreateSceneRenderers(
+		TConstArrayView<const FSceneViewFamily*> ViewFamilies,
+		FHitProxyConsumer* HitProxyConsumer,
+		bool bAllowSplitScreenDebug);
+
 	void AddCommand(TUniqueFunction<void()>&& Function)
 	{
 		Ops.Emplace(FOp::FunctionCall(Allocator.Create<TUniqueFunction<void()>>(MoveTemp(Function))));
@@ -172,6 +486,20 @@ public:
 		check(Renderer->Scene == Scene);
 		check(Renderer->ViewFamily.Views.Num() > 0);
 		check(Renderer->ViewFamily.Views[0]);
+
+	#if DO_CHECK
+		bool bFoundRenderer = false;
+		for (int32 Index = 0; Index < RenderersToAdd.Num(); ++Index)
+		{
+			if (RenderersToAdd[Index] == Renderer)
+			{
+				RenderersToAdd.RemoveAtSwap(Index, EAllowShrinking::No);
+				bFoundRenderer = true;
+				break;
+			}
+		}
+		checkf(bFoundRenderer, TEXT("Renderer being added was not created with this scene render builder or is being added twice."));
+	#endif
 
 		FGroupNode* TailGroup = GroupNodes.GetTail();
 
@@ -214,13 +542,31 @@ public:
 		return Allocator;
 	}
 
+	static void WaitForAsyncDeleteTask()
+	{
+		check(IsInRenderingThread());
+		if (AsyncDeleteTask)
+		{
+			AsyncDeleteTask->Wait();
+			AsyncDeleteTask = {};
+		}
+	}
+
 private:
+	static FGraphEventRef AsyncDeleteTask;
+	void Cleanup(FRHICommandListImmediate& RHICmdList, FSceneRenderer* SceneRenderer);
+	FGraphEventRef CleanupTaskEvent;
+
 	FScene* Scene;
 	TArray<FSceneRenderer*, FConcurrentLinearArrayAllocator> Renderers;
 	TIntrusiveDoubleLinkedList<FRenderNode> RenderNodes;
 	TIntrusiveDoubleLinkedList<FGroupNode> GroupNodes;
 	TArray<FOp, FConcurrentLinearArrayAllocator> Ops;
 	FConcurrentLinearBulkObjectAllocator Allocator;
+
+#if DO_CHECK
+	TArray<FSceneRenderer*, FConcurrentLinearArrayAllocator> RenderersToAdd;
+#endif
 
 	struct
 	{
@@ -229,13 +575,173 @@ private:
 		FString FullPath;
 
 	} RenderState;
-	
+
 	bool bInsideGroup : 1 = false;
 };
+
+FGraphEventRef FSceneRenderProcessor::AsyncDeleteTask;
+
+static void CleanupSceneRenderer(FSceneRenderer* Renderer)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(CleanupSceneRenderer);
+
+	for (auto* Pass : Renderer->DispatchedShadowDepthPasses)
+	{
+		Pass->WaitForTasksAndEmpty();
+	}
+
+	for (FViewInfo* View : Renderer->AllViews)
+	{
+		View->WaitForTasks();
+	}
+}
+
+void FSceneRenderProcessor::Cleanup(FRHICommandListImmediate& RHICmdList, FSceneRenderer* Renderer)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(Cleanup);
+
+	// We need to sync async uniform expression cache updates since we're about to start deleting material proxies.
+	FUniformExpressionCacheAsyncUpdateScope::WaitForTask();
+
+	const ESceneRenderCleanUpMode SceneRenderCleanUpMode = GetSceneRenderCleanUpMode();
+
+	if (SceneRenderCleanUpMode == ESceneRenderCleanUpMode::Immediate)
+	{
+		WaitForAsyncDeleteTask(); // This is to handle cases where as switch from async to immediate.
+		RHICmdList.ImmediateFlush(EImmediateFlushType::WaitForOutstandingTasksOnly);
+		CleanupSceneRenderer(Renderer);
+	}
+	else
+	{
+		FGraphEventArray Prereqs;
+		Renderer->GPUSceneDynamicContext.Release();
+
+		// Wait on all setup tasks now to ensure that no additional render commands are enqueued which
+		// might mess with render state, since setup tasks are working with high-level render objects.
+		for (FParallelMeshDrawCommandPass* DispatchedShadowDepthPass : Renderer->DispatchedShadowDepthPasses)
+		{
+			if (DispatchedShadowDepthPass->GetTaskEvent())
+			{
+				Prereqs.Add(DispatchedShadowDepthPass->GetTaskEvent());
+			}
+		}
+
+		for (const FViewInfo& View : Renderer->Views)
+		{
+			for (const FParallelMeshDrawCommandPass& Pass : View.ParallelMeshDrawCommandPasses)
+			{
+				if (Pass.GetTaskEvent())
+				{
+					Prereqs.Add(Pass.GetTaskEvent());
+				}
+			}
+		}
+
+		if (!Prereqs.IsEmpty())
+		{
+			FTaskGraphInterface::Get().WaitUntilTasksComplete(Prereqs, ENamedThreads::GetRenderThread_Local());
+		}
+
+		CleanupTaskEvent->AddPrerequisites(FFunctionGraphTask::CreateAndDispatchWhenReady([Renderer]
+		{
+			CleanupSceneRenderer(Renderer);
+
+		}, TStatId(), &GRHICommandList.WaitOutstandingTasks));
+	}
+
+	GlobalDynamicBuffer::GarbageCollect();
+	GPrimitiveIdVertexBufferPool.DiscardAll();
+	FGraphicsMinimalPipelineStateId::ResetLocalPipelineIdTableSize();
+}
+
+TArray<FSceneRenderer*, FConcurrentLinearArrayAllocator> FSceneRenderProcessor::CreateSceneRenderers(
+	TConstArrayView<const FSceneViewFamily*> ViewFamilies,
+	FHitProxyConsumer* HitProxyConsumer,
+	bool bAllowSplitScreenDebug)
+{
+	if (!ViewFamilies.Num())
+	{
+		return {};
+	}
+
+#if !UE_BUILD_SHIPPING
+	bool bSplitScreenDebug = false;
+	TArray<const FSceneViewFamily*, TFixedAllocator<2>> DebugViewFamilyStorage;
+	if (bAllowSplitScreenDebug && IsSplitScreenDebugEnabled(ViewFamilies))
+	{
+		CreateSplitScreenDebugViewFamilies(*ViewFamilies[0], ViewFamilies, DebugViewFamilyStorage);
+		bSplitScreenDebug = true;
+	}
+#endif
+
+	const FSceneInterface* SceneInterface = ViewFamilies[0]->Scene;
+	check(SceneInterface);
+	check(SceneInterface->GetRenderScene() == Scene);
+
+	const EShadingPath ShadingPath = GetFeatureLevelShadingPath(SceneInterface->GetFeatureLevel());
+
+	TArray<FSceneRenderer*, FConcurrentLinearArrayAllocator> OutRenderers;
+	OutRenderers.Reserve(ViewFamilies.Num());
+
+	for (const FSceneViewFamily* ViewFamily : ViewFamilies)
+	{
+		check(ViewFamily);
+		check(ViewFamily->Scene == SceneInterface);
+
+		if (ShadingPath == EShadingPath::Deferred)
+		{
+			OutRenderers.Add(new FDeferredShadingSceneRenderer(ViewFamily, HitProxyConsumer));
+		}
+		else
+		{
+			check(ShadingPath == EShadingPath::Mobile);
+			OutRenderers.Add(new FMobileSceneRenderer(ViewFamily, HitProxyConsumer));
+		}
+
+		for (auto& ViewExtension : ViewFamily->ViewExtensions)
+		{
+			ViewExtension->PostCreateSceneRenderer(*ViewFamily, OutRenderers.Last());
+		}
+	}
+
+	// Cache the FXSystem for the duration of the scene render
+	// UWorld::CleanupWorldInternal() will mark the system as pending kill on the GameThread and then enqueue a delete command
+	//-TODO: The call to IsPendingKill should no longer be required as we are caching & using within a single render command
+	FFXSystemInterface* FXSystem = nullptr;
+	if (Scene && Scene->FXSystem && !Scene->FXSystem->IsPendingKill())
+	{
+		FXSystem = Scene->FXSystem;
+	}
+
+	for (FSceneRenderer* Renderer : OutRenderers)
+	{
+		Renderer->Link.Head = OutRenderers[0];
+		Renderer->FXSystem  = FXSystem;
+	}
+
+	for (int32 Index = 1; Index < OutRenderers.Num(); ++Index)
+	{
+		OutRenderers[Index - 1]->Link.Next = OutRenderers[Index];
+	}
+
+#if !UE_BUILD_SHIPPING
+	if (bSplitScreenDebug)
+	{
+		DestroySplitScreenDebugViewFamilies(ViewFamilies);
+	}
+#endif
+
+#if DO_CHECK
+	RenderersToAdd.Append(OutRenderers);
+#endif
+
+	return OutRenderers;
+}
 
 void FSceneRenderProcessor::Execute()
 {
 	checkf(!bInsideGroup, TEXT("FSceneRenderBuilder::Execute called within scene render group scope %s. You must end the scope first."), *GroupNodes.GetTail()->Name);
+	checkf(RenderersToAdd.IsEmpty(), TEXT("FSceneRenderBuilder::Execute called but %d renderers were not added."), RenderersToAdd.Num());
 
 #if WITH_GPUDEBUGCRASH
 	if (GRHIGlobals.TriggerGPUCrash != ERequestedGPUCrash::None)
@@ -250,6 +756,8 @@ void FSceneRenderProcessor::Execute()
 	}
 #endif
 
+	CleanupTaskEvent = FGraphEvent::CreateGraphEvent();
+
 	UE::RenderCommandPipe::FSyncScope SyncScope;
 	FUniformExpressionCacheAsyncUpdateScope AsyncUpdateScope;
 	TOptional<UE::RenderCore::DumpGPU::FDumpScope> GpuDumpScope;
@@ -263,14 +771,6 @@ void FSceneRenderProcessor::Execute()
 			Extension->BeginRenderViewFamily(Renderer->ViewFamily);
 		}
 	}
-
-	ENQUEUE_RENDER_COMMAND(SceneRenderBuilder_Begin)([this](FRHICommandListImmediate& RHICmdList)
-	{
-		if (!Renderers.IsEmpty())
-		{
-			FSceneRenderer::RenderThreadBegin(RHICmdList, Renderers);
-		}
-	});
 
 	for (FOp Op : Ops)
 	{
@@ -334,6 +834,7 @@ void FSceneRenderProcessor::Execute()
 				RHI_BREADCRUMB_EVENT_CONDITIONAL(RHICmdList,  RenderNode.Name.IsEmpty(), "SceneRender");
 
 				FSceneRenderer& Renderer = *RenderNode.Renderer;
+				FDeferredUpdateResource::UpdateResources(RHICmdList);
 
 				if (!RenderNode.Name.IsEmpty())
 				{
@@ -369,6 +870,8 @@ void FSceneRenderProcessor::Execute()
 				}
 
 				GraphBuilder.Execute();
+
+				Cleanup(RHICmdList, &Renderer);
 			});
 		}
 		break;
@@ -377,18 +880,41 @@ void FSceneRenderProcessor::Execute()
 
 	ENQUEUE_RENDER_COMMAND(SceneRenderBuilder_End)([this](FRHICommandListImmediate& RHICmdList) mutable
 	{
-		if (!Renderers.IsEmpty())
-		{
-			FSceneRenderer::RenderThreadEnd(RHICmdList, Renderers);
-		}
+		CleanupTaskEvent->AddPrerequisites(AsyncDeleteTask);
+		CleanupTaskEvent->DispatchSubsequents();
 
-		delete this;
+		AsyncDeleteTask = FFunctionGraphTask::CreateAndDispatchWhenReady([this]
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(FSceneRenderProcessor::DeleteSceneRenderers);
+			for (FSceneRenderer* Renderer : Renderers)
+			{
+				delete Renderer;
+			}
+			delete this;
+
+		}, TStatId(), CleanupTaskEvent);
 	});
 
 	// NOTE: 'this' is queued for deletion and is no longer valid!
 }
 
 //////////////////////////////////////////////////////////////////////////////
+
+FSceneRenderer* FSceneRenderBuilder::CreateSceneRenderer(const FSceneViewFamily* ViewFamily)
+{
+	LazyInit();
+	const bool bAllowSplitScreenDebug = false;
+	return Processor->CreateSceneRenderers(MakeArrayView({ ViewFamily }), nullptr, bAllowSplitScreenDebug)[0];
+}
+
+TArray<FSceneRenderer*, FConcurrentLinearArrayAllocator> FSceneRenderBuilder::CreateLinkedSceneRenderers(
+	TConstArrayView<const FSceneViewFamily*> ViewFamilies,
+	FHitProxyConsumer* HitProxyConsumer)
+{
+	LazyInit();
+	const bool bAllowSplitScreenDebug = true;
+	return Processor->CreateSceneRenderers(ViewFamilies, HitProxyConsumer, bAllowSplitScreenDebug);
+}
 
 FSceneRenderBuilder::FSceneRenderBuilder(FSceneInterface* InScene)
 	: Scene(InScene->GetRenderScene())
@@ -468,4 +994,9 @@ FConcurrentLinearBulkObjectAllocator& FSceneRenderBuilder::GetAllocator()
 {
 	LazyInit();
 	return Processor->GetAllocator();
+}
+
+void FSceneRenderBuilder::WaitForAsyncDeleteTask()
+{
+	FSceneRenderProcessor::WaitForAsyncDeleteTask();
 }

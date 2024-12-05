@@ -2385,6 +2385,7 @@ public:
 
 	/** Initialization constructor. */
 	ENGINE_API FSceneViewFamily( const ConstructionValues& CVS );
+	ENGINE_API FSceneViewFamily(const FSceneViewFamily&);
 	ENGINE_API virtual ~FSceneViewFamily();
 
 	ENGINE_API ERHIFeatureLevel::Type GetFeatureLevel() const;
@@ -2436,6 +2437,11 @@ public:
 	{
 		check(InScreenPercentageInterface);
 		checkf(ScreenPercentageInterface == nullptr, TEXT("View family already had a screen percentage interface assigned."));
+		ScreenPercentageInterface = InScreenPercentageInterface;
+	}
+
+	FORCEINLINE void SetScreenPercentageInterface_Unchecked(ISceneViewFamilyScreenPercentage* InScreenPercentageInterface)
+	{
 		ScreenPercentageInterface = InScreenPercentageInterface;
 	}
 
@@ -2541,9 +2547,6 @@ private:
 
 	/** True if this view is the current editing view or the active game view */
 	bool bIsInFocus = true;
-
-	// Only FSceneRenderer can copy a view family.
-	ENGINE_API FSceneViewFamily(const FSceneViewFamily&);
 
 	friend class FSceneRenderer;
 	friend class FViewFamilyInfo;

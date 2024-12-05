@@ -331,7 +331,9 @@ void RenderMeshEdges(FSceneViewFamily& ViewFamily)
 
 	Settings.OnBeforeWireframeRender(CaptureViewFamily);
 
-	FSceneRenderer* SceneRenderer = FSceneRenderer::CreateSceneRenderer(&CaptureViewFamily, nullptr);
+	FSceneRenderBuilder SceneRenderBuilder(ViewFamily.Scene);
+
+	FSceneRenderer* SceneRenderer = SceneRenderBuilder.CreateSceneRenderer(&CaptureViewFamily);
 
 	for (const FSceneViewExtensionRef& Extension : CaptureViewFamily.ViewExtensions)
 	{
@@ -349,8 +351,6 @@ void RenderMeshEdges(FSceneViewFamily& ViewFamily)
 			Extension->SetupView(CaptureViewFamily, ViewInfo);
 		}
 	}
-
-	FSceneRenderBuilder SceneRenderBuilder(SceneRenderer->Scene);
 
 	ON_SCOPE_EXIT
 	{

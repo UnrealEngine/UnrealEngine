@@ -10,6 +10,8 @@ class FRHICommandListImmediate;
 class FRDGBuilder;
 class FSceneRenderer;
 class FSceneInterface;
+class FSceneViewFamily;
+class FHitProxyConsumer;
 
 enum class ESceneRenderGroupFlags : uint8
 {
@@ -48,6 +50,14 @@ public:
 	// Creates an instance of a scene render builder using a specified scene. The scene must be
 	// valid and all scene renderers must reference the same scene instance.
 	static ENGINE_API TUniquePtr<ISceneRenderBuilder> Create(FSceneInterface* SceneInterface);
+
+	/** Creates a scene renderer based on the current feature level. */
+	virtual FSceneRenderer* CreateSceneRenderer(const FSceneViewFamily* ViewFamily) = 0;
+
+	/** Creates a linked set of scene renderers with related view families based on the current feature level. */
+	virtual TArray<FSceneRenderer*, FConcurrentLinearArrayAllocator> CreateLinkedSceneRenderers(
+		TConstArrayView<const FSceneViewFamily*> ViewFamilies,
+		FHitProxyConsumer* HitProxyConsumer) = 0;
 
 	/** Adds a command that executes on the game thread and is pipelined with scene render commands on the render thread.
 	 *  This is useful to process game thread side logic in between scene renders which may insert render commands. Though

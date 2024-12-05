@@ -12,7 +12,7 @@ class FScene;
 class FSceneRenderBuilder final : public ISceneRenderBuilder
 {
 public:
-	FSceneRenderBuilder(FSceneInterface* InScene);
+	RENDERER_API FSceneRenderBuilder(FSceneInterface* InScene);
 	FSceneRenderBuilder(const FSceneRenderBuilder&) = delete;
 	FSceneRenderBuilder& operator=(const FSceneRenderBuilder&) = delete;
 
@@ -30,18 +30,24 @@ public:
 		return *this;
 	}
 
-	~FSceneRenderBuilder() override;
+	RENDERER_API ~FSceneRenderBuilder() override;
 
 	//////////////////////////////////////////////////////////////////////////
 	// ISceneRenderBuilder Overrides
 
-	void AddCommand(TUniqueFunction<void()>&& Function) override;
-	void AddRenderer(FSceneRenderer* Renderer, FString&& Name, FSceneRenderFunction&& Function) override;
+	RENDERER_API FSceneRenderer* CreateSceneRenderer(const FSceneViewFamily* ViewFamily) override;
+	RENDERER_API TArray<FSceneRenderer*, FConcurrentLinearArrayAllocator> CreateLinkedSceneRenderers(
+		TConstArrayView<const FSceneViewFamily*> ViewFamilies,
+		FHitProxyConsumer* HitProxyConsumer) override;
+	RENDERER_API void AddCommand(TUniqueFunction<void()>&& Function) override;
+	RENDERER_API void AddRenderer(FSceneRenderer* Renderer, FString&& Name, FSceneRenderFunction&& Function) override;
 	using ISceneRenderBuilder::AddRenderer;
-	void Execute() override;
-	FConcurrentLinearBulkObjectAllocator& GetAllocator() override;
+	RENDERER_API void Execute() override;
+	RENDERER_API FConcurrentLinearBulkObjectAllocator& GetAllocator() override;
 
 	//////////////////////////////////////////////////////////////////////////
+
+	static void WaitForAsyncDeleteTask();
 
 private:
 	void LazyInit();
