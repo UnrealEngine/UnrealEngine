@@ -873,6 +873,14 @@ void FTextHistory_Base::Serialize(FStructuredArchive::FRecord Record)
 			{
 				Key = FGuid::NewGuid().ToString();
 			}
+
+			// If the ID changed, and this is a persistent archive with a linker (meaning we're saving a package to disk), then apply the updated ID to the in-memory state
+			if (GIsEditor && BaseArchive.IsPersistent() && BaseArchive.GetLinker() && (TextId.GetNamespace() != Namespace || TextId.GetKey() != Key))
+			{
+				TextId = FTextId(Namespace, Key);
+				LocalizedString.Reset();
+				MarkDisplayStringOutOfDate();
+			}
 #endif // WITH_EDITOR
 		}
 
