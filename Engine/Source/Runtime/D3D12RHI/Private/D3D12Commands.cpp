@@ -1660,8 +1660,7 @@ void FD3D12CommandContext::RHIDispatchGraphicsShaderBundle(
 	}
 	else
 	{
-		checkNoEntry(); // Not implemented
-		//DispatchWorkGraphShaderBundle(ShaderBundle, RecordArgBuffer, Dispatches);
+		DispatchWorkGraphShaderBundle(ShaderBundle, RecordArgBuffer, BundleState, SharedBindlessParameters, Dispatches);
 	}
 }
 

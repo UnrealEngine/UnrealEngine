@@ -909,3 +909,13 @@ void FD3D12CommandContext::DispatchWorkGraphShaderBundle(
 
 #endif // D3D12_RHI_WORKGRAPHS
 }
+
+void FD3D12CommandContext::DispatchWorkGraphShaderBundle(
+	FRHIShaderBundle* ShaderBundle, 
+	FRHIBuffer* RecordArgBuffer, 
+	const FRHIShaderBundleGraphicsState& BundleState, 
+	TConstArrayView<FRHIShaderParameterResource> SharedBindlessParameters, 
+	TConstArrayView<FRHIShaderBundleGraphicsDispatch> Dispatches)
+{
+	checkNoEntry(); // Not implemented
+}
