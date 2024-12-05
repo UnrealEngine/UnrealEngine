@@ -548,13 +548,9 @@ void UE::Private::SaveBPCookDepenenciesImpl(FCbWriter& Writer, const FBlueprintD
 
 UE::Cook::FCookDependency UE::Private::BlueprintDependencies::RecordCookDependencies(const UBlueprint* BP)
 {
-	return UE::Cook::FCookDependency::Function(
-		UE_COOK_DEPENDENCY_FUNCTION_CALL(NotCacheable), FCbFieldIterator());
-#if 0
 	if(!BP->ParentClass || 
 		!BP->GeneratedClass ||
-		!BP->GeneratedClass->IsChildOf(UObject::StaticClass())  ||
-		!FBlueprintEditorUtils::IsDataOnlyBlueprint(BP))
+		!BP->GeneratedClass->IsChildOf(UObject::StaticClass()))
 	{
 		// blueprints without classes - malformed or some
 		// kind of utility blueprint, ignore them
@@ -570,5 +566,4 @@ UE::Cook::FCookDependency UE::Private::BlueprintDependencies::RecordCookDependen
 
 	return UE::Cook::FCookDependency::Function(
 		UE_COOK_DEPENDENCY_FUNCTION_CALL(ValidateBPCookDependenciesImpl), Writer.Save());
-#endif
 }
