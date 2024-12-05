@@ -101,9 +101,6 @@ namespace StorageServer
 		uint64 FileSize;
 
 		void Flush(bool bLazy);
-		void BackingIntervals(const uint64 Offset, const uint64 Size,
-			uint32& IndexA, uint64& OffsetA, uint64& SizeA,
-			uint32& IndexB, uint64& OffsetB, uint64& SizeB) const;
 		void BackingReadAt(const uint64 Offset, void* Buffer, const uint64 Size);
 		void BackingWriteAt(const uint64 Offset, const void* Buffer, const uint64 Size);
 	};

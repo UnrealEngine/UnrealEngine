@@ -17,23 +17,22 @@ namespace StorageServer
 	{
 		IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
 
-		BackingFiles.SetNum(FMath::DivideAndRoundUp(FileSizeTmp, MaxCacheFileSize));
-		FileSize = 0;
+		const TArray<TTuple<FString, uint64>> BackingFileNames = GetBackingFileNames(FileNamePrefix, FileSizeTmp);
 
-		const uint64 SizeOfLastFile = FileSizeTmp - MaxCacheFileSize * (BackingFiles.Num() - 1);
+		BackingFiles.SetNum(BackingFileNames.Num());
+		FileSize = 0;
 
 		for (int32 i = 0; i < BackingFiles.Num(); ++i)
 		{
+			const FString& FileName = BackingFileNames[i].Key;
+			const uint64 DesiredFileSize = BackingFileNames[i].Value;
+
 			// TODO check if disk size is exhausted?
-			// TODO use temp location that is available on development platforms
-			FString FileName = FString::Printf(TEXT("%s%u"), FileNamePrefix, i);
 			IFileHandle* BackingFile = PlatformFile.OpenWrite(*FileName, true, true);
 			if (!ensureAlwaysMsgf(BackingFile, TEXT("Can't open storage server backing file '%s'"), *FileName))
 			{
 				return;
 			}
-
-			const uint64 DesiredFileSize = i == BackingFiles.Num() - 1 ? SizeOfLastFile : MaxCacheFileSize;
 
 			if (BackingFile->Size() != DesiredFileSize)
 			{
@@ -153,37 +152,14 @@ namespace StorageServer
 		}, LowLevelTasks::ETaskPriority::BackgroundNormal);
 	}
 
-	void FCacheStorageBlocking::BackingIntervals(const uint64 Offset, const uint64 Size,
-												 uint32& IndexA, uint64& OffsetA, uint64& SizeA,
-												 uint32& IndexB, uint64& OffsetB, uint64& SizeB) const
-	{
-		IndexA = FMath::DivideAndRoundDown(Offset, MaxCacheFileSize);
-		IndexB = FMath::DivideAndRoundDown(Offset + Size - 1, MaxCacheFileSize);
-
-		// we only support writes spanning maximum two backing storage files
-		ensureAlways(IndexA + 1 >= IndexB);
-
-		if (IndexA == IndexB)
-		{
-			OffsetA = Offset - IndexA * MaxCacheFileSize;
-			SizeA = Size;
-			OffsetB = 0;
-			SizeB = 0;
-		}
-		else
-		{
-			OffsetA = Offset - IndexA * MaxCacheFileSize;
-			SizeA = IndexB * MaxCacheFileSize - Offset;
-			OffsetB = 0;
-			SizeB = Size - SizeA;
-		}
-	}
-
 	void FCacheStorageBlocking::BackingReadAt(const uint64 Offset, void* Buffer, const uint64 Size)
 	{
 		uint32 IndexA, IndexB;
 		uint64 OffsetA, SizeA, OffsetB, SizeB;
-		BackingIntervals(Offset, Size, IndexA, OffsetA, SizeA, IndexB, OffsetB, SizeB);
+		if (!GetBackingIntervals(Offset, Size, IndexA, OffsetA, SizeA, IndexB, OffsetB, SizeB))
+		{
+			return;
+		}
 
 		if (SizeA > 0)
 		{
@@ -200,7 +176,10 @@ namespace StorageServer
 	{
 		uint32 IndexA, IndexB;
 		uint64 OffsetA, SizeA, OffsetB, SizeB;
-		BackingIntervals(Offset, Size, IndexA, OffsetA, SizeA, IndexB, OffsetB, SizeB);
+		if (!GetBackingIntervals(Offset, Size, IndexA, OffsetA, SizeA, IndexB, OffsetB, SizeB))
+		{
+			return;
+		}
 
 		FScopeLock ScopeFileWriteLock(&FileWriteLock);
 
