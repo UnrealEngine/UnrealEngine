@@ -2308,11 +2308,11 @@ void *FWindowsPlatformProcess::LoadLibraryWithSearchPaths(const FString& FileNam
 		TArray<FString> ImportFileNames;
 		ResolveMissingImportsRecursive(*FullFileName, SearchPaths, ImportFileNames, VisitedImportNames);
 
+		TArray<TTuple<FString, DWORD>> ImportFailed;
+ 
 		// Load all the missing dependencies first
-		for (int32 Idx = 0; Idx < ImportFileNames.Num(); Idx++)
+		for (const FString& ImportFileName : ImportFileNames)
 		{
-			const FString& ImportFileName = ImportFileNames[Idx];
-			
 			if (!GetModuleHandle(*ImportFileName))
 			{
 				const void* DependencyHandle = [&ImportFileName]() 
@@ -2330,9 +2330,17 @@ void *FWindowsPlatformProcess::LoadLibraryWithSearchPaths(const FString& FileNam
 				}
 				else
 				{
-					UE_LOG(LogWindows, Log, TEXT("Failed to preload '%s' (GetLastError=%d)"), *ImportFileName, GetLastError());
-					LogImportDiagnostics(ImportFileName, SearchPaths);
+					ImportFailed.Add({ImportFileName, GetLastError()});
 				}
+			}
+		}
+
+		for (const auto& Import : ImportFailed)
+		{
+			if (!GetModuleHandle(*Import.Key))
+			{
+				UE_LOG(LogWindows, Log, TEXT("Failed to preload '%s' (GetLastError=%d)"), *Import.Key, Import.Value);
+				LogImportDiagnostics(Import.Key, SearchPaths);
 			}
 		}
 	}
