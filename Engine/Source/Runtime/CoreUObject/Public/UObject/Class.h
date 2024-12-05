@@ -113,11 +113,7 @@ enum class EPropertyObjectReferenceType : uint32;
 COREUOBJECT_API DECLARE_LOG_CATEGORY_EXTERN(LogClass, Log, All);
 COREUOBJECT_API DECLARE_LOG_CATEGORY_EXTERN(LogScriptSerialization, Log, All);
 
-#ifndef USE_UE_LOCK_FOR_UCLASS_FUNCTION_HANDLING
-	#define USE_UE_LOCK_FOR_UCLASS_FUNCTION_HANDLING 0
-#endif
-
-#if USE_UE_LOCK_FOR_UCLASS_FUNCTION_HANDLING
+#if PLATFORM_FORCE_UE_LOCK_USAGE
 	typedef UE::TUniqueLock<UE::FMutex> FUClassFuncScopeReadLock;
 	typedef UE::TUniqueLock<UE::FMutex> FUClassFuncScopeWriteLock;
 	typedef UE::FMutex FUClassFuncLock;

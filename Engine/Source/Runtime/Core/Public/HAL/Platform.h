@@ -626,6 +626,11 @@
 	#define PLATFORM_WRITES_ARE_SLOW 0
 #endif
 
+#ifndef PLATFORM_FORCE_UE_LOCK_USAGE
+	#define PLATFORM_FORCE_UE_LOCK_USAGE 0
+#endif
+
+
 // deprecated, do not use
 #define PLATFORM_HAS_THREADSAFE_RHIGetRenderQueryResult	#
 #define PLATFORM_SUPPORTS_RHI_THREAD #
