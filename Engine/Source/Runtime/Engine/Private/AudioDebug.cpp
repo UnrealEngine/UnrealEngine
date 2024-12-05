@@ -27,6 +27,17 @@
 
 #if ENABLE_AUDIO_DEBUG
 
+namespace Audio
+{
+	ENGINE_API FString ExtraTracingSoundWaveFilterCVar;
+}
+
+static FAutoConsoleVariableRef CVarExtraTracingSoundWaveFilter(
+	TEXT("au.debug.extra_logging_filter"),
+	Audio::ExtraTracingSoundWaveFilterCVar,
+	TEXT("Enable extra logging for any sound wave that has this substring in its name."),
+	ECVF_Default);
+
 // Console variables
 static int32 ActiveSoundVisualizeModeCVar = 1;
 FAutoConsoleVariableRef CVarAudioVisualizeActiveSoundsMode(

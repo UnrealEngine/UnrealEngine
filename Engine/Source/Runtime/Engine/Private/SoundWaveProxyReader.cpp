@@ -3,6 +3,8 @@
 #include "Sound/SoundWaveProxyReader.h"
 
 #include "Audio.h"
+#include "Audio/AudioDebug.h"
+#include "Audio/AudioTimingLog.h"
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "DSP/BufferVectorOperations.h"
@@ -57,6 +59,9 @@ FSoundWaveProxyReader::FSoundWaveProxyReader(FSoundWaveProxyRef InWaveProxy, con
 	NumFramesInWave = WaveProxy->GetNumFrames();
 	DurationInSeconds = WaveProxy->GetDuration();
 	MaxLoopStartTimeInSeconds = FMath::Max(0, DurationInSeconds - MinLoopDurationInSeconds);
+
+	UE_CLOG(Audio::MatchesLogFilter(WaveProxy->GetFName()),LogAudioTiming, Verbose,
+		TEXT("FSoundWaveProxyReader ctor: Name=%s,NumChannels=%d, Rate=%.2f, NumFrames=%d"), *InWaveProxy->GetFName().ToString(), NumChannels, SampleRate, NumFramesInWave);
 
 	// Clamp times
 	Settings.StartTimeInSeconds = FMath::Clamp(Settings.StartTimeInSeconds, 0.f, DurationInSeconds);
@@ -160,6 +165,10 @@ bool FSoundWaveProxyReader::SeekToTime(float InSeconds)
 	{
 		return true;
 	}
+
+	UE_CLOG(Audio::MatchesLogFilter(WaveProxy->GetFName()), LogAudioTiming, Verbose,
+		TEXT("FSoundWaveProxyReader SeekToTime: SeekTime=%.2f, Name=%s, NumChannels=%d, Rate=%.2f, NumFrames=%d"),
+		InSeconds, *WaveProxy->GetFName().ToString(), NumChannels, SampleRate, NumFramesInWave);
 	
 	if (WaveProxy->IsSeekable() && CompressedAudioInfo)
 	{
@@ -197,6 +206,10 @@ bool FSoundWaveProxyReader::SeekToFrame(uint32 InFrameNum)
 	{
 		return true;
 	}
+
+	UE_CLOG(Audio::MatchesLogFilter(WaveProxy->GetFName()), LogAudioTiming, Verbose,
+		TEXT("FSoundWaveProxyReader SeekToFrame: SeekFrame=%u, Name=%s, NumChannels=%d, Rate=%.2f, NumFrames=%d"),
+		InFrameNum, *WaveProxy->GetFName().ToString(), NumChannels, SampleRate, NumFramesInWave);
 
 	if (WaveProxy->IsSeekable() && CompressedAudioInfo)
 	{
@@ -251,6 +264,10 @@ int32 FSoundWaveProxyReader::PopAudio(Audio::FAlignedFloatBuffer& OutBuffer)
 		NumSamplesUnset -= NumSamplesCopiedThisLoop;
 		OutBufferView = OutBufferView.Slice(NumSamplesCopiedThisLoop, NumSamplesUnset);
 
+		UE_CLOG(Audio::MatchesLogFilter(WaveProxy->GetFName()), LogAudioTiming, VeryVerbose,
+				TEXT("FSoundWaveProxyReader PopAudio, NumSamplesCopiedThisLoop=%d, NumSamplesCopied=%d, NumSamplesUnset=%d, Name=%s, NumChannels=%d, Rate=%.2f, NumFrames=%d"),
+						NumSamplesCopiedThisLoop, NumSamplesCopied, NumSamplesUnset,  *WaveProxy->GetFName().ToString(), NumChannels, SampleRate, NumFramesInWave)
+		
 		if (Settings.bIsLooping)
 		{
 			// Seek to loop start if we have used up all our decodable samples or 
@@ -259,6 +276,10 @@ int32 FSoundWaveProxyReader::PopAudio(Audio::FAlignedFloatBuffer& OutBuffer)
 			{
 				if ((!bDecoderCanDecodeMoreData) || (CurrentFrameIndex >= LoopEndFrameIndex))
 				{
+					UE_CLOG(Audio::MatchesLogFilter(WaveProxy->GetFName()), LogAudioTiming, Verbose,
+								TEXT("FSoundWaveProxyReader PopAudio (looping-return to start) (((!bDecoderCanDecodeMoreData) || (CurrentFrameIndex >= LoopEndFrameIndex))), Name=%s, NumChannels=%d, Rate=%.2f, NumFrames=%d"),
+									*WaveProxy->GetFName().ToString(), NumChannels, SampleRate, NumFramesInWave)
+					
 					SeekToTime(Settings.LoopStartTimeInSeconds);
 					bDecoderCanDecodeMoreData = bIsDecoderValid && (EDecodeResult::Fail != DecodeResult);
 				}
@@ -277,6 +298,10 @@ int32 FSoundWaveProxyReader::PopAudio(Audio::FAlignedFloatBuffer& OutBuffer)
 
 		if (bCanProduceMoreAudio && DecoderOutput.Num() == 0)
 		{
+			UE_CLOG(Audio::MatchesLogFilter(WaveProxy->GetFName()),LogAudioTiming, Verbose,
+				TEXT("FSoundWaveProxyReader PopAudio (break-loop, (bCanProduceMoreAudio && DecoderOutput.Num() == 0), Name=%s, NumChannels=%d, Rate=%.2f, NumFrames=%d"),
+					*WaveProxy->GetFName().ToString(), NumChannels, SampleRate, NumFramesInWave);
+			
 			// we can produce more audio, but we were unable to
 			// this is likely due to the streaming data not being available yet
 			// let's early out to avoid a hitch and hope that it's ready on the next read
@@ -284,6 +309,10 @@ int32 FSoundWaveProxyReader::PopAudio(Audio::FAlignedFloatBuffer& OutBuffer)
 		}
 	}
 
+	UE_CLOG(Audio::MatchesLogFilter(WaveProxy->GetFName()), LogAudioTiming, Verbose,
+		TEXT("FSoundWaveProxyReader PopAudio (loop-end), OutBufferView.Num()=%d, NumSamplesCopied=%d, Name=%s, NumChannels=%d, Rate=%.2f, NumFrames=%d"),
+		OutBufferView.Num(), NumSamplesCopied,  *WaveProxy->GetFName().ToString(), NumChannels, SampleRate, NumFramesInWave);
+	
 	// Zero pad any unset samples. 
 	if (OutBufferView.Num() > 0)
 	{

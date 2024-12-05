@@ -12,11 +12,6 @@
 #include "Stats/StatsTrace.h"
 #include "Sound/StreamedAudioChunkSeekTable.h"
 
-#if !UE_BUILD_SHIPPING
-// We need to hit this from the streaming cache to trace.
-/* extern */ FString ExtraTracingSoundWaveFilterCVar;
-#endif
-
 namespace AudioDecompressPrivate
 {
 #ifndef WITH_AUDIO_DECODER_DIAGNOSTICS
@@ -31,13 +26,7 @@ namespace AudioDecompressPrivate
 		TEXT("Keep a reference to next to play chunk" ),
 		ECVF_Default);
 	
-#if !UE_BUILD_SHIPPING
-	static FAutoConsoleVariableRef CVarExtraTracingSoundWaveFilter(
-		TEXT("au.debug.extra_logging_filter"),
-		ExtraTracingSoundWaveFilterCVar,
-		TEXT("Enable extra logging for any sound wave that has this substring in its name."),
-		ECVF_Default);
-#endif
+
 
 #if WITH_AUDIO_DECODER_DIAGNOSTICS
 	
@@ -317,7 +306,7 @@ bool IStreamedCompressedInfo::StreamCompressedData(uint8* Destination, bool bLoo
 
 	SCOPE_CYCLE_COUNTER(STAT_AudioStreamedDecompressTime);
 	
-	UE_LOG(LogAudio, VeryVerbose, TEXT("Streaming compressed data from SoundWave'%s' - Chunk=%d\tCurrentSampleCount=%d\tTrueSampleCount=%d\tNumChunks=%d\tOffset=%d\tChunkSize=%d\tLooping=%s\tLastPCMOffset=%d\tContainsEOF=%s" ), 
+	UE_LOG(LogAudioStreamCaching, VeryVerbose, TEXT("Streaming compressed data from SoundWave'%s' - Chunk=%d\tCurrentSampleCount=%d\tTrueSampleCount=%d\tNumChunks=%d\tOffset=%d\tChunkSize=%d\tLooping=%s\tLastPCMOffset=%d\tContainsEOF=%s" ), 
 		*StreamingSoundWave->GetFName().ToString(), 	
 		CurrentChunkIndex, 
 		CurrentSampleCount, 
@@ -333,9 +322,7 @@ bool IStreamedCompressedInfo::StreamCompressedData(uint8* Destination, bool bLoo
 	// If we have a pending next chunk from seeking, move to it now.
 	if (StreamSeekBlockIndex != INDEX_NONE)
 	{
-#if !UE_BUILD_SHIPPING
-		UE_CLOG(bWantsExtraLogging, LogAudioStreamCaching, Display, TEXT("[%s.%p] - Seek Requesting Block = %d"), *WriteToString<128>(StreamingSoundWave->GetFName()), this, StreamSeekBlockIndex.load(std::memory_order_relaxed));
-#endif
+		UE_CLOG(WantsFilteredLogging(), LogAudioStreamCaching, Display, TEXT("[%s.%p] - Seek Requesting Block = %d"), *WriteToString<128>(StreamingSoundWave->GetFName()), this, StreamSeekBlockIndex.load(std::memory_order_relaxed));
 		uint32 ChunkSize = 0;
 		const uint8* NewlySeekedChunk = GetLoadedChunk(StreamingSoundWave, StreamSeekBlockIndex, ChunkSize);
 		UE_LOG(LogAudio, Log, TEXT("Seek request for (%s): (%s) Chunk=%d (%s), Offset=%d, OffsetInAudioFrames=%u"),
@@ -394,9 +381,8 @@ bool IStreamedCompressedInfo::StreamCompressedData(uint8* Destination, bool bLoo
 							LastPCMOffset = 0;
 							bStoringEndOfFile = false;
 
-#if !UE_BUILD_SHIPPING
-							UE_CLOG(bWantsExtraLogging, LogAudioStreamCaching, Display, TEXT("[%s.%p] - Committing Seek Chunk=%d Size=%u"), *WriteToString<128>(StreamingSoundWave->GetFName()), this, CurrentChunkIndex, ChunkSize);
-#endif
+
+							UE_CLOG(WantsFilteredLogging(), LogAudioStreamCaching, Display, TEXT("[%s.%p] - Committing Seek Chunk=%d Size=%u"), *WriteToString<128>(StreamingSoundWave->GetFName()), this, CurrentChunkIndex, ChunkSize);
 						}
 						else // Seek failed (off the end of the chunk).
 						{
@@ -417,9 +403,7 @@ bool IStreamedCompressedInfo::StreamCompressedData(uint8* Destination, bool bLoo
 	// If next chunk wasn't loaded when last one finished reading, try to get it again now
 	if (SrcBufferData == NULL)
 	{
-#if !UE_BUILD_SHIPPING
-		UE_CLOG(bWantsExtraLogging, LogAudioStreamCaching, Display, TEXT("[%s.%p] - Demand-loading Chunk=%d"), *WriteToString<128>(StreamingSoundWave->GetFName()), this, CurrentChunkIndex);
-#endif
+		UE_CLOG(WantsFilteredLogging(), LogAudioStreamCaching, Display, TEXT("[%s.%p] - Demand-loading Chunk=%d"), *WriteToString<128>(StreamingSoundWave->GetFName()), this, CurrentChunkIndex);
 		uint32 ChunkSize = 0;
 		SrcBufferData = GetLoadedChunk(StreamingSoundWave, CurrentChunkIndex, ChunkSize);
 		if (SrcBufferData)
@@ -513,9 +497,8 @@ bool IStreamedCompressedInfo::StreamCompressedData(uint8* Destination, bool bLoo
 
 		// Decompress the next compression frame of audio (many samples) into the PCM buffer
 		const int32 DecodedFrames = DecompressToPCMBuffer(/*Unused*/ 0);
-#if !UE_BUILD_SHIPPING
-		UE_CLOG(bWantsExtraLogging, LogAudioStreamCaching, Display, TEXT("[%s.%p] - Decoded frames = %d, Chunk = %d @ %u"), *WriteToString<128>(StreamingSoundWave->GetFName()), this, DecodedFrames, CurrentChunkIndex, SrcBufferOffset);
-#endif
+		UE_CLOG(WantsFilteredLogging(), LogAudioStreamCaching, Display, TEXT("[%s.%p] - Decoded frames = %d, Chunk = %d @ %u"), *WriteToString<128>(StreamingSoundWave->GetFName()), this, DecodedFrames, CurrentChunkIndex, SrcBufferOffset);
+
 		if (DecodedFrames < 0)
 		{
 			FXxHash64 Hash = FXxHash64::HashBuffer(SrcBufferData, SrcBufferDataSize);
@@ -542,15 +525,12 @@ bool IStreamedCompressedInfo::StreamCompressedData(uint8* Destination, bool bLoo
 			// Have we reached the end of buffer?
 			if (SrcBufferOffset >= SrcBufferDataSize - SrcBufferPadding)
 			{
-#if !UE_BUILD_SHIPPING
-				UE_CLOG(bWantsExtraLogging, LogAudioStreamCaching, Display, TEXT("[%s.%p] - End Of Buffer %d = %u/%u (pad = %u)"), *WriteToString<128>(StreamingSoundWave->GetFName()), this, CurrentChunkIndex, SrcBufferOffset, SrcBufferDataSize, SrcBufferPadding);
-#endif
+				UE_CLOG(WantsFilteredLogging(), LogAudioStreamCaching, Display, TEXT("[%s.%p] - End Of Buffer %d = %u/%u (pad = %u)"), *WriteToString<128>(StreamingSoundWave->GetFName()), this, CurrentChunkIndex, SrcBufferOffset, SrcBufferDataSize, SrcBufferPadding);
+
 				// Special case for the last chunk of audio
 				if (CurrentChunkIndex == StreamingSoundWave->GetNumChunks() - 1)
 				{
-#if !UE_BUILD_SHIPPING
-						UE_CLOG(bWantsExtraLogging, LogAudioStreamCaching, Display, TEXT("[%s.%p] - Last Chunk Handling LastPCMByteSize = %u"), *WriteToString<128>(StreamingSoundWave->GetFName()), this, LastPCMByteSize);
-#endif
+						UE_CLOG(WantsFilteredLogging(), LogAudioStreamCaching, Display, TEXT("[%s.%p] - Last Chunk Handling LastPCMByteSize = %u"), *WriteToString<128>(StreamingSoundWave->GetFName()), this, LastPCMByteSize);
 
 					// check whether all decoded PCM was written
 					if (LastPCMByteSize == 0)
@@ -741,9 +721,7 @@ const uint8* IStreamedCompressedInfo::GetLoadedChunk(const FSoundWaveProxyPtr& I
 	}
 	else if (ChunkIndex == 0)
 	{
-#if !UE_BUILD_SHIPPING
-		UE_CLOG(bWantsExtraLogging, LogAudioStreamCaching, Display, TEXT("[%s.%p] - GetLoadedChunk(0)"), *WriteToString<128>(InSoundWave->GetFName()), this);
-#endif
+		UE_CLOG(WantsFilteredLogging(), LogAudioStreamCaching, Display, TEXT("[%s.%p] - GetLoadedChunk(0)"), *WriteToString<128>(InSoundWave->GetFName()), this);
 		TArrayView<const uint8> ZerothChunk = FSoundWaveProxy::GetZerothChunk(InSoundWave, true);
 		OutChunkSize = ZerothChunk.Num();
 		return ZerothChunk.GetData();
@@ -753,9 +731,7 @@ const uint8* IStreamedCompressedInfo::GetLoadedChunk(const FSoundWaveProxyPtr& I
 		CurCompressedChunkHandle = IStreamingManager::Get().GetAudioStreamingManager().GetLoadedChunk(InSoundWave, ChunkIndex, false, true);
 		RetainNextChunkInSequence(InSoundWave,ChunkIndex);
 		OutChunkSize = CurCompressedChunkHandle.Num();
-#if !UE_BUILD_SHIPPING
-		UE_CLOG(bWantsExtraLogging, LogAudioStreamCaching, Display, TEXT("[%s.%p] - GetLoadedChunk(%d, %u)"), *WriteToString<128>(InSoundWave->GetFName()), this, ChunkIndex, OutChunkSize);
-#endif
+		UE_CLOG(WantsFilteredLogging(), LogAudioStreamCaching, Display, TEXT("[%s.%p] - GetLoadedChunk(%d, %u)"), *WriteToString<128>(InSoundWave->GetFName()), this, ChunkIndex, OutChunkSize);
 		return CurCompressedChunkHandle.GetData();
 	}
 }
@@ -897,12 +873,9 @@ bool ICompressedAudioInfo::StreamCompressedInfo(USoundWave* Wave, FSoundQualityI
 	}
 
 #if !UE_BUILD_SHIPPING
-	if (ExtraTracingSoundWaveFilterCVar.Len() &&
-		Wave->GetName().Contains(ExtraTracingSoundWaveFilterCVar))
-	{
-		bWantsExtraLogging = true;
-	}
-#endif
+	bWantsFilteredLogging = Audio::MatchesLogFilter(*GetNameSafe(Wave));
+#endif //UE_BUILD_SHIPPING
+	
 	return StreamCompressedInfoInternal(StreamingSoundWave, QualityInfo);
 }
 
@@ -912,12 +885,8 @@ bool ICompressedAudioInfo::StreamCompressedInfo(const FSoundWaveProxyPtr& Wave, 
 	StreamingSoundWave = Wave;
 
 #if !UE_BUILD_SHIPPING
-	if (ExtraTracingSoundWaveFilterCVar.Len() &&
-		Wave->GetFName().ToString().Contains(ExtraTracingSoundWaveFilterCVar))
-	{
-		bWantsExtraLogging = true;
-	}
-#endif
+	bWantsFilteredLogging = Audio::MatchesLogFilter(Wave->GetFName());
+#endif //UE_BUILD_SHIPPING
 
 	return StreamCompressedInfoInternal(StreamingSoundWave, QualityInfo);
 }

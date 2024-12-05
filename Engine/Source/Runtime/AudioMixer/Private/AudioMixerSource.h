@@ -199,3 +199,15 @@ namespace Audio
 		uint32 bPrevAllowedSpatializationSetting : 1;
 	};
 }
+
+inline const TCHAR* LexToString(const Audio::EMixerSourceInitializationState State)
+{
+	switch(State)
+	{
+	case Audio::EMixerSourceInitializationState::Initialized: return TEXT("Initialized");
+	case Audio::EMixerSourceInitializationState::NotInitialized: return TEXT("NotInitialized");
+	case Audio::EMixerSourceInitializationState::Initializing: return TEXT("Initializing");
+	default: break;
+	}
+	return TEXT("Unknown");
+}

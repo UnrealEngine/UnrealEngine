@@ -2,6 +2,7 @@
 
 #include "AudioMixerSourceManager.h"
 
+#include "Audio/AudioTimingLog.h"
 #include "AudioDefines.h"
 #include "AudioMixerSourceBuffer.h"
 #include "AudioMixerDevice.h"
@@ -161,7 +162,7 @@ static FAutoConsoleCommand GModulationSetMaxPitchRange(
 	if (SourceInfos[SourceId].bIsDebugMode)																													\
 	{																																			\
 		FString CustomMessage = FString::Printf(Format, ##__VA_ARGS__);																			\
-		FString LogMessage = FString::Printf(TEXT("<Debug Sound Log> [Id=%d][Name=%s]: %s"), SourceId, *SourceInfos[SourceId].DebugName, *CustomMessage);	\
+		FString LogMessage = FString::Printf(TEXT("<Debug Sound Log> [Id=%d][Name=%s]: %s"), SourceId, *SourceInfos[SourceId].GetDebugName(), *CustomMessage);	\
 		UE_LOG(LogAudioMixer, Log, TEXT("%s"), *LogMessage);																								\
 	}
 
@@ -1357,6 +1358,9 @@ namespace Audio
 			SourceInfo.bIsActive = true;
 
 			SourceInfo.StartTime = StartTime;
+					
+			UE_CLOG(Audio::MatchesLogFilter(*SourceInfo.DebugName), LogAudioTiming, Verbose,
+				TEXT("FMixerSourceManager::Play (render thread), Wave=%s, SourceId=%d"), *SourceInfo.GetDebugName(), SourceId);
 
 			AUDIO_MIXER_DEBUG_LOG(SourceId, TEXT("Is playing"));
 		}, AUDIO_MIXER_THREAD_COMMAND_STRING("Play()"));
@@ -2146,6 +2150,10 @@ namespace Audio
 
 			// Fill array with elements all at once to avoid sequential Add() operation overhead.
 			const int32 NumSamples = NumOutputFrames * SourceInfo.NumInputChannels;
+			
+			UE_CLOG(Audio::MatchesLogFilter(*SourceInfo.GetDebugName()), LogAudioTiming, Verbose,
+				TEXT("ComputeSourceBuffersForIdRange Name=%s, NumOutputFrames=%d, FramesPlayed=%lld, CurrentFrameIndex=%d "),
+					*SourceInfo.GetDebugName(), NumOutputFrames, SourceInfo.NumFramesPlayed, SourceInfo.CurrentFrameIndex);
 			
 			// Initialize both the pre-distance attenuation buffer and the source buffer
 			SourceInfo.PreDistanceAttenuationBuffer.Reset();

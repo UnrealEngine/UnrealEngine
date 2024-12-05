@@ -2,6 +2,7 @@
 
 #include "Sound/SoundWave.h"
 
+#include "Audio/AudioTimingLog.h"
 #include "AudioCompressionSettingsUtils.h"
 #include "AudioDecompress.h"
 #include "AudioDerivedData.h"
@@ -1145,7 +1146,7 @@ void USoundWave::Serialize( FArchive& Ar )
 			if (OwnerBehavior.LoadingBehavior != ESoundWaveLoadingBehavior::Uninitialized)
 			{
 				UE_LOG(LogAudio, VeryVerbose, TEXT("Saving Owners Loading Behavior: %s, %s"), 
-				       EnumToString(OwnerBehavior.LoadingBehavior), *GetFullName());
+					Audio::ShortEnumString(EnumToString(OwnerBehavior.LoadingBehavior)), *GetFullName());
 				
 				Flags |= HasOwnerLoadingBehaviorFlag;
 				Flags |= (uint32)OwnerBehavior.LoadingBehavior << LoadingBehaviorShift;
@@ -2098,7 +2099,18 @@ void USoundWave::PostLoad()
 			// OR we've inlined the first chunk (we do when we're pre-buffering). We don't want these dumped by the stream cache if we can help it.
 			const bool bShouldRetainFirstChunk = bAllowRetaining &&
 				(ActualLoadingBehavior == ESoundWaveLoadingBehavior::RetainOnLoad || bShouldRetainInlinedFirstChunked);
-				
+
+			UE_CLOG(Audio::MatchesLogFilter(*GetName()), LogAudioTiming, Verbose, TEXT("PostLoad: Wave='%s'\tFormat='%s'\tLooping=%s\tChunk1(Retain=%s,Inlined=%s,Size=%lld),LB=%s, NumChunks=%d"), 
+				*GetFName().ToString(),
+				*GetRuntimeFormat().ToString(),
+				ToCStr(LexToString(bLooping)),
+				ToCStr(LexToString(bShouldRetainFirstChunk)),
+				ToCStr(LexToString(bIsFirstChunkInlined)),
+				Chunks.IsValidIndex(1) ? Chunks[1].BulkData.GetElementCount() : 0,	
+				Audio::ShortEnumString(EnumToString(ActualLoadingBehavior)),
+				Chunks.Num()
+			);
+			
 			if (bShouldRetainFirstChunk)
 			{
 				RetainCompressedAudio(false);
@@ -4379,6 +4391,13 @@ void USoundWave::RetainCompressedAudio(bool bForceSync /*= false*/)
 		}
 
 		SoundWaveDataPtr->FirstChunk = IStreamingManager::Get().GetAudioStreamingManager().GetLoadedChunk(Proxy, 1, true);
+		UE_CLOG (Audio::MatchesLogFilter(*GetName()), LogAudioTiming, Verbose, TEXT("RetainCompressedAudio (Sync) on SoundWave: Wave='%s'\tFormat='%s'\tLooping=%s\tChunkSize=%u"), 
+						*SoundWaveDataPtr->GetFName().ToString(),
+						*SoundWaveDataPtr->GetRuntimeFormat().ToString(),
+						ToCStr(LexToString(SoundWaveDataPtr->IsLooping())),
+						SoundWaveDataPtr->FirstChunk.IsValid() ? SoundWaveDataPtr->FirstChunk.Num() : 0
+					);
+
 		UE_CLOG(!(SoundWaveDataPtr->FirstChunk.IsValid()), LogAudio, Display, TEXT("First chunk was invalid after synchronous load in RetainCompressedAudio(). This was likely because the cache was blown. Sound: %s"), *GetFullName());
 	}
 	else
@@ -4393,6 +4412,12 @@ void USoundWave::RetainCompressedAudio(bool bForceSync /*= false*/)
 
 					if (WeakThis.IsValid())
 					{
+						UE_CLOG (Audio::MatchesLogFilter(WeakThis->SoundWaveDataPtr->GetFName()), LogAudioTiming, Verbose, TEXT("Async SetFirstChunk on SoundWave: Wave='%s'\tFormat='%s'\tLooping=%s\tChunkSize=%u"), 
+							*WeakThis->SoundWaveDataPtr->GetFName().ToString(),
+							*WeakThis->SoundWaveDataPtr->GetRuntimeFormat().ToString(),
+							ToCStr(LexToString(WeakThis->SoundWaveDataPtr->IsLooping())),
+							MovedHandle.Num()
+						);
 						WeakThis->SoundWaveDataPtr->FirstChunk = MoveTemp(MovedHandle);
 					}
 				});

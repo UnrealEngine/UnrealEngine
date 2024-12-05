@@ -171,9 +171,17 @@ protected:
 	mutable bool bHasError = false;
 
 #if !UE_BUILD_SHIPPING
-	// If this sound matches a cvar filter for extra logging.
-	bool bWantsExtraLogging = false;
-#endif
+	bool bWantsFilteredLogging = false;
+#endif //UE_BUILD_SHIPPING
+	bool WantsFilteredLogging() const 
+	{
+#if UE_BUILD_SHIPPING
+		return false;
+#else
+		return bWantsFilteredLogging;
+#endif //UE_BUILD_SHIPPING		
+	}
+	
 	FSoundWaveProxyPtr StreamingSoundWave;
 };
 

@@ -53,6 +53,18 @@ enum EDecompressionType : int
 	DTYPE_MAX,
 };
 
+inline const TCHAR* LexToString(const EDecompressionType InType)
+{
+#define CASE_TO_STRING(X) case X: return TEXT(#X);
+	switch(InType)
+	{
+		FOREACH_ENUM_EDECOMPRESSIONTYPE(CASE_TO_STRING);
+		default: break;
+	}
+	return TEXT("Unknown");
+#undef CASE_TO_STRING
+}
+
 /** Precache states */
 enum class ESoundWavePrecacheState
 {

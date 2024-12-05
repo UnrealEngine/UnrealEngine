@@ -305,6 +305,14 @@ private:
 		// with the other extra logging.
 		bool bWantsExtraLogging = false;
 #endif
+		bool WantsFilteredLogging() const
+		{
+#if !UE_BUILD_SHIPPING		
+			return bWantsExtraLogging;
+#else
+			return false;
+#endif //!UE_BUILD_SHIPPING
+		}
 
 		// How many disparate consumers have called GetLoadedChunk.
 		FThreadSafeCounter NumConsumers;

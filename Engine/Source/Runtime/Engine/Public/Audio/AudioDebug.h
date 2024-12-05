@@ -17,6 +17,26 @@ namespace Audio
 		}
 		return InString;
 	}
+	
+	FORCEINLINE bool MatchesLogFilter(const TCHAR* InName)
+	{
+#if UE_BUILD_SHIPPING
+		return false;		// Off for shipping.
+#else
+		extern ENGINE_API FString ExtraTracingSoundWaveFilterCVar;
+		return !ExtraTracingSoundWaveFilterCVar.IsEmpty()	// Trivially reject if we have no filter.
+			&& FCString::Strifind(InName, *ExtraTracingSoundWaveFilterCVar,false);
+#endif // UE_BUILD_SHIPPING
+	}
+	
+	FORCEINLINE bool MatchesLogFilter(const FName& InName)
+	{
+#if UE_BUILD_SHIPPING
+		return false;		// Off for shipping.
+#else 		
+		return MatchesLogFilter(*InName.ToString());
+#endif //		
+	}
 }
 
 #if ENABLE_AUDIO_DEBUG

@@ -593,6 +593,15 @@ namespace Audio
 			uint8 bIsDebugMode : 1;
 			FString DebugName;
 #endif // AUDIO_MIXER_ENABLE_DEBUG_MODE
+			FString GetDebugName() const
+			{
+#if AUDIO_MIXER_ENABLE_DEBUG_MODE
+				return DebugName;
+#else
+				return {};
+#endif //AUDIO_MIXER_ENABLE_DEBUG_MODE
+				
+			}
 		};
 
 		static void ApplyDistanceAttenuation(FSourceInfo& InSourceInfo, int32 NumSamples);
