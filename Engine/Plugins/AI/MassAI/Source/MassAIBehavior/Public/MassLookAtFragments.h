@@ -48,6 +48,8 @@ struct MASSAIBEHAVIOR_API FMassLookAtFragment : public FMassFragment
 	
 	void Reset()
 	{
+		MainTargetLocation = FVector::ZeroVector;
+		GazeTargetLocation = FVector::ZeroVector;
 		Direction = FVector::ForwardVector;
 		GazeDirection = FVector::ForwardVector;
 		TrackedEntity.Reset();
@@ -61,6 +63,14 @@ struct MASSAIBEHAVIOR_API FMassLookAtFragment : public FMassFragment
 		RandomGazePitchVariation = 0;
 		bRandomGazeEntities = false;
 	}
+
+	/** Current look at main target location. */
+	UPROPERTY(Transient)
+	FVector MainTargetLocation = FVector::ZeroVector;
+
+	/** Current gaze target location. */
+	UPROPERTY(Transient)
+	FVector GazeTargetLocation = FVector::ZeroVector;
 
 	/** Current look at direction (with gaze applied). */
 	UPROPERTY(Transient)
