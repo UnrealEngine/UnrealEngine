@@ -46,6 +46,11 @@ UGatherTextCommandletBase::UGatherTextCommandletBase(const FObjectInitializer& O
 	}
 }
 
+void UGatherTextCommandletBase::SetEmbeddedContext(const TSharedPtr<const FGatherTextCommandletEmbeddedContext>& InEmbeddedContext)
+{
+	EmbeddedContext = InEmbeddedContext;
+}
+
 void UGatherTextCommandletBase::Initialize( const TSharedRef< FLocTextHelper >& InGatherManifestHelper, const TSharedPtr< FLocalizationSCC >& InSourceControlInfo )
 {
 	GatherManifestHelper = InGatherManifestHelper;

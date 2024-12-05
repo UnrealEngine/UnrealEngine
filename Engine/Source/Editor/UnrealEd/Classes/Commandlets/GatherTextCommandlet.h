@@ -15,14 +15,17 @@ namespace EOutputJson
 /**
  *	UGatherTextCommandlet: One commandlet to rule them all. This commandlet loads a config file and then calls other localization commandlets. Allows localization system to be easily extendable and flexible. 
  */
-UCLASS()
-class UGatherTextCommandlet : public UGatherTextCommandletBase
+UCLASS(MinimalAPI)
+class UGatherTextCommandlet final : public UGatherTextCommandletBase
 {
     GENERATED_UCLASS_BODY()
 public:
 	//~ Begin UCommandlet Interface
 	virtual int32 Main(const FString& Params) override;
 	//~ End UCommandlet Interface
+
+	/** Internal implementation of Main that can be used to provide additional options when running embedded within another process */
+	UNREALED_API int32 Execute(const FString& Params, const TSharedPtr<const FGatherTextCommandletEmbeddedContext>& InEmbeddedContext);
 
 	int32 ProcessGatherConfig(const FString& GatherTextConfigPath, const TSharedPtr<FLocalizationSCC>& CommandletSourceControlInfo, const TArray<FString>& Tokens, const TArray<FString>& Switches, const TMap<FString, FString>& ParamVals);
 

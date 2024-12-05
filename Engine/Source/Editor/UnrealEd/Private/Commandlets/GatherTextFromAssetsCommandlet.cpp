@@ -8,6 +8,7 @@
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/Paths.h"
 #include "Misc/OutputDeviceHelper.h"
+#include "Misc/ScopedSlowTask.h"
 #include "Misc/FeedbackContext.h"
 #include "UObject/GCObjectScopeGuard.h"
 #include "UObject/EditorObjectVersion.h"
@@ -421,7 +422,7 @@ void UGatherTextFromAssetsCommandlet::PurgeGarbage(const bool bPurgeReferencedPa
 		}
 	}
 
-	CollectGarbage(RF_NoFlags);
+	CollectGarbage(IsRunningCommandlet() ? RF_NoFlags : GARBAGE_COLLECTION_KEEPFLAGS);
 	ObjectsToKeepAlive.Reset();
 
 	// Fully process the shader compilation results when performing a full purge, as it's the only way to reclaim that memory
@@ -778,7 +779,7 @@ void UGatherTextFromAssetsCommandlet::RemoveExistingExternalActors(TArray<FAsset
 }
 
 /** Appends any external actors that also need to be gathered to the InOutAssetDataArray. */
-void UGatherTextFromAssetsCommandlet::DiscoverExternalActors(TArray<FAssetData>& InOutAssetDataArray)
+bool UGatherTextFromAssetsCommandlet::DiscoverExternalActors(TArray<FAssetData>& InOutAssetDataArray)
 {
 	UE_LOG(LogGatherTextFromAssetsCommandlet, Display, TEXT("Discovering external actors to gather..."));
 	const double DiscoveringExternalActorsStartTime = FPlatformTime::Seconds();
@@ -788,11 +789,21 @@ void UGatherTextFromAssetsCommandlet::DiscoverExternalActors(TArray<FAssetData>&
 
 	TArray<FName> ExternalActorPackageNames;
 	{
+		FScopedSlowTask SlowTask(PartitionedWorldPackageNames.Num(), NSLOCTEXT("GatherTextCommandlet", "DiscoverExternalActors", "Discovering External Actors..."));
+
 		FLoadPackageLogOutputRedirector LogOutputRedirector;
 
 		int32 NumPackagesProcessed = 0;
 		for (const FName PartitionedWorldPackageName : PartitionedWorldPackageNames)
 		{
+			SlowTask.EnterProgressFrame();
+
+			if (SlowTask.ShouldCancel() || (EmbeddedContext && EmbeddedContext->ShouldAbort()))
+			{
+				UE_LOG(LogGatherTextFromAssetsCommandlet, Error, TEXT("GatherText aborted!"));
+				return false;
+			}
+
 			FNameBuilder PackageNameStr(PartitionedWorldPackageName);
 
 			const int32 CurrentPackageNum = ++NumPackagesProcessed;
@@ -813,6 +824,10 @@ void UGatherTextFromAssetsCommandlet::DiscoverExternalActors(TArray<FAssetData>&
 
 			// Tick background tasks
 			UE::Private::GatherTextFromAssetsCommandlet::TickBackgroundTasks();
+			if (EmbeddedContext)
+			{
+				EmbeddedContext->RunTick();
+			}
 
 			if (UWorld* World = UWorld::FindWorldInPackage(Package))
 			{
@@ -830,6 +845,7 @@ void UGatherTextFromAssetsCommandlet::DiscoverExternalActors(TArray<FAssetData>&
 				IVS.CreateWorldPartition(true);
 
 				TOptional<FScopedEditorWorld> ScopeEditorWorld;
+				if (!World->IsInitialized())
 				{
 					FLoadPackageLogOutputRedirector::FScopedCapture ScopedCapture(&LogOutputRedirector, *PackageNameStr);
 					ScopeEditorWorld.Emplace(World, IVS); // Initializing FScopedEditorWorld can log warnings, so capture those like we do with loading errors
@@ -871,6 +887,7 @@ void UGatherTextFromAssetsCommandlet::DiscoverExternalActors(TArray<FAssetData>&
 	}
 
 	UE_LOG(LogGatherTextFromAssetsCommandlet, Display, TEXT("Discovering external actors took %.2f seconds."), FPlatformTime::Seconds() - DiscoveringExternalActorsStartTime);
+	return true;
 }
 
 /** Applies the passed in filter to the asset registry. If the filter is empty, the entire asset registry will be returned in InOutAssetDataArray. Else assets that pass the filter will be in InOutAssetDataArray.*/
@@ -1218,7 +1235,7 @@ void UGatherTextFromAssetsCommandlet::MergeInExternalActorsWithStaleOrMissingCac
 }
 
 /** Load the remaining pending packages for gather.*/
-void UGatherTextFromAssetsCommandlet::LoadAndProcessUncachedPackages(TArray<FName>& OutPackagesWithStaleGatherCache)
+bool UGatherTextFromAssetsCommandlet::LoadAndProcessUncachedPackages(TArray<FName>& OutPackagesWithStaleGatherCache)
 {
 	UE_SCOPED_TIMER(TEXT("UGatherTextFromAssetsCommandlet::LoadAndProcessUncachedPackages"), LogGatherTextFromAssetsCommandlet, Display);
 	FLoadPackageLogOutputRedirector LogOutputRedirector;
@@ -1227,6 +1244,8 @@ void UGatherTextFromAssetsCommandlet::LoadAndProcessUncachedPackages(TArray<FNam
 	int32 PackageCount = PackagesPendingGather.Num();
 	int32 NumPackagesFailedLoading = 0;
 	
+	FScopedSlowTask SlowTask(PackageCount, NSLOCTEXT("GatherTextCommandlet", "LoadAndProcessUncachedPackages", "Loading and Gathering Packages..."));
+
 	while (PackagesPendingGather.Num() > 0)
 	{
 		const FPackagePendingGather PackagePendingGather = PackagesPendingGather.Pop(EAllowShrinking::No);
@@ -1235,6 +1254,14 @@ void UGatherTextFromAssetsCommandlet::LoadAndProcessUncachedPackages(TArray<FNam
 		const int32 CurrentPackageNum = ++NumPackagesProcessed;
 		const float PercentageComplete = static_cast<float>(CurrentPackageNum) / static_cast<float>(PackageCount) * 100.0f;
 		UE_LOG(LogGatherTextFromAssetsCommandlet, Display, TEXT("[%6.2f%%] Loading package: '%s'..."), PercentageComplete, *PackageNameStr);
+
+		SlowTask.EnterProgressFrame();
+
+		if (SlowTask.ShouldCancel() || (EmbeddedContext && EmbeddedContext->ShouldAbort()))
+		{
+			UE_LOG(LogGatherTextFromAssetsCommandlet, Error, TEXT("GatherText aborted!"));
+			return false;
+		}
 
 		UPackage* Package = nullptr;
 		{
@@ -1258,6 +1285,10 @@ void UGatherTextFromAssetsCommandlet::LoadAndProcessUncachedPackages(TArray<FNam
 
 		// Tick background tasks
 		UE::Private::GatherTextFromAssetsCommandlet::TickBackgroundTasks();
+		if (EmbeddedContext)
+		{
+			EmbeddedContext->RunTick();
+		}
 
 		// Because packages may not have been resaved after this flagging was implemented, we may have added packages to load that weren't flagged - potential false positives.
 		// The loading process should have reflagged said packages so that only true positives will have this flag.
@@ -1330,6 +1361,7 @@ void UGatherTextFromAssetsCommandlet::LoadAndProcessUncachedPackages(TArray<FNam
 					IVS.CreateWorldPartition(true);
 
 					TOptional<FScopedEditorWorld> ScopeEditorWorld;
+					if (!World->IsInitialized())
 					{
 						FLoadPackageLogOutputRedirector::FScopedCapture ScopedCapture(&LogOutputRedirector, *PackageNameStr);
 						ScopeEditorWorld.Emplace(World, IVS); // Initializing FScopedEditorWorld can log warnings, so capture those like we do with loading errors
@@ -1382,6 +1414,7 @@ void UGatherTextFromAssetsCommandlet::LoadAndProcessUncachedPackages(TArray<FNam
 		}
 	}
 	UE_LOG(LogGatherTextFromAssetsCommandlet, Display, TEXT("Loaded %d packages. %d failed."), NumPackagesProcessed, NumPackagesFailedLoading);
+	return true;
 }
 
 void UGatherTextFromAssetsCommandlet::ReportStaleGatherCache(TArray<FName>& InPackagesWithStaleGatherCache) const
@@ -1476,7 +1509,8 @@ int32 UGatherTextFromAssetsCommandlet::Main(const FString& Params)
 
 	// If the editor has loaded a persistent world then create an empty world prior to starting the asset gather
 	// This avoids any issues when loading and initializing worlds during the gather, as WP needs to re-initialize the world
-	if (GEditor)
+	// Note: We can skip this when running embedded within a normal editor (ie, not a commandlet) as editor worlds are already fully initialized
+	if (IsRunningCommandlet() && GEditor)
 	{
 		if (UWorld* EditorWorld = GEditor->GetEditorWorldContext().World();
 			EditorWorld && !FPackageName::IsTempPackage(FNameBuilder(EditorWorld->GetPackage()->GetFName()).ToView()))
@@ -1517,7 +1551,10 @@ int32 UGatherTextFromAssetsCommandlet::Main(const FString& Params)
 	}
 
 	// Discover the external actors for any worlds that are pending gather
-	DiscoverExternalActors(AssetDataArray);
+	if (!DiscoverExternalActors(AssetDataArray))
+	{
+		return -1;
+	}
 
 	// Collect the basic information about the packages that we're going to gather from
 	TSet<FName> PackageNamesToGather = GetPackageNamesToGather(AssetDataArray);
@@ -1564,7 +1601,10 @@ int32 UGatherTextFromAssetsCommandlet::Main(const FString& Params)
 	}
 
 	TArray<FName> PackagesWithStaleGatherCache;
-	LoadAndProcessUncachedPackages(PackagesWithStaleGatherCache);
+	if (!LoadAndProcessUncachedPackages(PackagesWithStaleGatherCache))
+	{
+		return -1;
+	}
 
 	UE_LOG(LogGatherTextFromAssetsCommandlet, Display, TEXT("Loading packages took %.2f seconds."), FPlatformTime::Seconds() - PackageLoadingStartTime);
 

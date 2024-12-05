@@ -5,6 +5,7 @@
 #include "Misc/App.h"
 #include "Misc/Paths.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/ScopedSlowTask.h"
 #include "HAL/FileManager.h"
 #include "UObject/Class.h"
 #include "UObject/Package.h"
@@ -39,6 +40,13 @@ const FString UGatherTextCommandlet::UsageText
 
 int32 UGatherTextCommandlet::Main( const FString& Params )
 {
+	return Execute(Params, nullptr);
+}
+
+int32 UGatherTextCommandlet::Execute(const FString& Params, const TSharedPtr<const FGatherTextCommandletEmbeddedContext>& InEmbeddedContext)
+{
+	EmbeddedContext = InEmbeddedContext;
+
 	TArray<FString> Tokens;
 	TArray<FString> Switches;
 	TMap<FString, FString> ParamVals;
@@ -129,9 +137,24 @@ int32 UGatherTextCommandlet::Main( const FString& Params )
 		}
 	}
 
+	FScopedSlowTask SlowTask(GatherTextConfigPaths.Num(), (EmbeddedContext && EmbeddedContext->SlowTaskMessageOverride) ? *EmbeddedContext->SlowTaskMessageOverride : NSLOCTEXT("GatherTextCommandlet", "GatherTextTask", "Running Localization Tasks for Targets..."));
+
 	double AllCommandletExecutionStartTime = FPlatformTime::Seconds();
 	for (const FString& GatherTextConfigPath : GatherTextConfigPaths)
 	{
+		SlowTask.EnterProgressFrame();
+
+		if (SlowTask.ShouldCancel() || (EmbeddedContext && EmbeddedContext->ShouldAbort()))
+		{
+			UE_LOG(LogGatherTextCommandlet, Error, TEXT("GatherText aborted!"));
+			return -1;
+		}
+
+		if (EmbeddedContext)
+		{
+			EmbeddedContext->RunTick();
+		}
+
 		const int32 Result = ProcessGatherConfig(GatherTextConfigPath, CommandletSourceControlInfo, Tokens, Switches, ParamVals);
 		if (Result != 0)
 		{
@@ -251,10 +274,25 @@ int32 UGatherTextCommandlet::ProcessGatherConfig(const FString& GatherTextConfig
 		GeneratedParamsAndSwitches += FString::Printf(TEXT(" -%s"), *Switch);
 	}
 
+	FScopedSlowTask SlowTask(StepNames.Num(), NSLOCTEXT("GatherTextCommandlet", "GatherTextSubTask", "Running Localization Tasks..."));
+
 	const bool bRunningInPreview = Switches.Contains(TEXT("Preview"));
 	// Execute each step defined in the config file.
 	for (const FString& StepName : StepNames)
 	{
+		SlowTask.EnterProgressFrame();
+
+		if (SlowTask.ShouldCancel() || (EmbeddedContext && EmbeddedContext->ShouldAbort()))
+		{
+			UE_LOG(LogGatherTextCommandlet, Error, TEXT("GatherText aborted!"));
+			return -1;
+		}
+
+		if (EmbeddedContext)
+		{
+			EmbeddedContext->RunTick();
+		}
+
 		FString CommandletClassName = GConfig->GetStr( *StepName, TEXT("CommandletClass"), GatherTextConfigPath ) + TEXT("Commandlet");
 
 		UClass* CommandletClass = FindFirstObject<UClass>(*CommandletClassName, EFindFirstObjectOptions::None, ELogVerbosity::Warning, TEXT("UGatherTextCommandlet::ProcessGatherConfig"));
@@ -264,9 +302,9 @@ int32 UGatherTextCommandlet::ProcessGatherConfig(const FString& GatherTextConfig
 			continue;
 		}
 
-		UGatherTextCommandletBase* Commandlet = NewObject<UGatherTextCommandletBase>(GetTransientPackage(), CommandletClass);
+		TStrongObjectPtr<UGatherTextCommandletBase> Commandlet(NewObject<UGatherTextCommandletBase>(GetTransientPackage(), CommandletClass));
 		check(Commandlet);
-		FGCObjectScopeGuard CommandletGCGuard(Commandlet);
+		Commandlet->SetEmbeddedContext(EmbeddedContext);
 		Commandlet->Initialize( CommandletGatherManifestHelper, CommandletSourceControlInfo );
 		// As of now, all params and switches (with the exception of config) is passed on to child commandlets
 		// Instead of parsing in child commandlets, we'll just pass the params and switches along to determine if we need to run the child commandlet 

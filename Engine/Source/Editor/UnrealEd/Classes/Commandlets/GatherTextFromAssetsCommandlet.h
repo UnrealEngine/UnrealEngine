@@ -64,7 +64,7 @@ private:
 	void ApplyExcludeExactClassesFilter(const FARFilter& InFilter, TArray<FAssetData>& InOutAssetDataArray) const;
 	void FilterAssetsBasedOnIncludeExcludePaths(TArray<FAssetData>& InOutAssetDataArray) const;
 	
-	void DiscoverExternalActors(TArray<FAssetData>& InOutAssetDataArray);
+	bool DiscoverExternalActors(TArray<FAssetData>& InOutAssetDataArray);
 	void RemoveExistingExternalActors(TArray<FAssetData>& InOutAssetDataArray, TArray<FName>& OutPartitionedWorldPackageNames) const;
 
 	TSet<FName> GetPackageNamesToGather(const TArray<FAssetData>& InAssetDataArray) const;
@@ -72,7 +72,7 @@ private:
 	void ProcessAndRemoveCachedPackages(TMap<FName, TSet<FGuid>>& OutExternalActorsWithStaleOrMissingCaches);
 	void MergeInExternalActorsWithStaleOrMissingCaches(TMap<FName, TSet<FGuid>>& ExternalActorsWithStaleOrMissingCaches);
 
-	void LoadAndProcessUncachedPackages(TArray<FName>& OutPackagesWithStaleGatherCache);
+	bool LoadAndProcessUncachedPackages(TArray<FName>& OutPackagesWithStaleGatherCache);
 
 	void ReportStaleGatherCache(TArray<FName>& InPackagesWithStaleGatherCache) const;
 	/** Determines the loc cache state for a package. This determines whether the package should be fully loaded for gathering.*/
