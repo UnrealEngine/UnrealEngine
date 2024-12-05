@@ -1450,7 +1450,8 @@ void FPixelShaderInOut_MainPS(
 			NDCPosition, GetTranslatedWorldPosition(MaterialParameters), ResolvedView.TranslatedWorldCameraOrigin,
 			TranslucentBasePass.VolumetricCloudColor, TranslucentBasePass.VolumetricCloudColorSampler,
 			TranslucentBasePass.VolumetricCloudDepth, TranslucentBasePass.VolumetricCloudDepthSampler,
-			OneOverPreExposure, Fogging, TranslucentBasePass.SoftBlendingDistanceKm);
+			OneOverPreExposure, Fogging, TranslucentBasePass.SoftBlendingDistanceKm, 
+			TranslucentBasePass.VolumetricCloudColorUVScale, TranslucentBasePass.VolumetricCloudColorUVMax);
 	}
 
 #endif
