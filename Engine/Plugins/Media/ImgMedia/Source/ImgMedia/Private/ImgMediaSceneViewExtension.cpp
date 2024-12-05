@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ImgMediaSceneViewExtension.h"
+#include "ImgMediaPrivate.h"
 #include "DynamicResolutionState.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Widgets/Notifications/SNotificationList.h"
@@ -90,7 +91,33 @@ void FImgMediaSceneViewExtension::CacheViewInfo(FSceneViewFamily& InViewFamily, 
 	Info.Location = View.ViewMatrices.GetViewOrigin();
 	Info.ViewDirection = View.GetViewDirection();
 	Info.ViewProjectionMatrix = View.ViewMatrices.GetViewProjectionMatrix();
-	Info.ViewportRect = View.UnconstrainedViewRect.Scale(ResolutionFraction);
+	
+	// This converts a potential narrowing conversion crash to an error. 
+	// If FIntRect does 32 to 64 bit widening and then checked narrowing from 64 to 32, which could cause a crash
+	// if the value exceedes the 32 bit int limit. 
+	{
+		UE::Math::TIntRect<int64> UnconstrainedViewportRect64(View.UnconstrainedViewRect);
+		UnconstrainedViewportRect64 = UnconstrainedViewportRect64.Scale(ResolutionFraction);
+
+		if (!IntFitsIn<int32>(UnconstrainedViewportRect64.Min.X) ||
+			!IntFitsIn<int32>(UnconstrainedViewportRect64.Min.Y) ||
+			!IntFitsIn<int32>(UnconstrainedViewportRect64.Max.X) ||
+			!IntFitsIn<int32>(UnconstrainedViewportRect64.Max.Y))
+		{
+			UE_LOG(LogImgMedia, Error, TEXT("Scaled Unconstrained viewport is out of bounds. Original Viewport rect: Min: %d x %d, Max: %d x %d, Screen Percentage: %f"), 
+				View.UnconstrainedViewRect.Min.X,
+				View.UnconstrainedViewRect.Min.Y,
+				View.UnconstrainedViewRect.Max.X,
+				View.UnconstrainedViewRect.Max.Y,
+				ResolutionFraction);
+		}
+
+		Info.ViewportRect = FIntRect(
+			FIntPoint((int32)UnconstrainedViewportRect64.Min.X, (int32)UnconstrainedViewportRect64.Min.Y),
+			FIntPoint((int32)UnconstrainedViewportRect64.Max.X, (int32)UnconstrainedViewportRect64.Max.Y)
+		);
+	}
+
 
 	if (FMath::IsNearlyEqual(FieldOfViewMultiplier, 1.0f))
 	{

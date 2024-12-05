@@ -359,7 +359,7 @@ namespace
 			return false;
 		}
 
-		FIntRect Viewport;
+		FIntRect BoundingRectangle;
 
 		float MaxDepth = -BIG_NUMBER;
 		float MinDepth = BIG_NUMBER;
@@ -367,14 +367,14 @@ namespace
 		if (RegionState->Invert)
 		{
 			// In case of Region inversion we would to render the entire screen
-			Viewport = PrimaryViewRect;
+			BoundingRectangle = PrimaryViewRect;
 		}
 		else
 		{
-			GetPixelSpaceBoundingRect(View, RegionState->BoxOrigin, RegionState->BoxExtent, Viewport, MaxDepth, MinDepth);
+			GetPixelSpaceBoundingRect(View, RegionState->BoxOrigin, RegionState->BoxExtent, BoundingRectangle, MaxDepth, MinDepth);
 
 			// Check if CCR is too small to be rendered (less than one pixel on the screen).
-			if (Viewport.Width() == 0 || Viewport.Height() == 0)
+			if (BoundingRectangle.Width() == 0 || BoundingRectangle.Height() == 0)
 			{
 				return false;
 			}
@@ -384,28 +384,37 @@ namespace
 			float MaxBoxExtent = FMath::Abs(RegionState->BoxExtent.GetMax());
 			if (MaxDepth >= 0 && MinDepth < 0)
 			{
-				UpdateMinMaxWithFrustrumAABBIntersection(View, RegionState->BoxOrigin, RegionState->BoxExtent, Viewport, MaxDepth);
+				UpdateMinMaxWithFrustrumAABBIntersection(View, RegionState->BoxOrigin, RegionState->BoxExtent, BoundingRectangle, MaxDepth);
 			}
 
 			FIntRect ConstrainedViewRect = View.UnscaledViewRect;
 
 			// We need to make sure that Bounding Rectangle is offset by the position of the View's Viewport.
-			Viewport.Min -= ConstrainedViewRect.Min;
+			BoundingRectangle.Min -= ConstrainedViewRect.Min;
+			UE::Math::TIntRect<int64> BoundingRectToBeTruncated(BoundingRectangle);
 
-			Viewport = Viewport.Scale(ScreenPercentage);
+			// As of UE5.5 Scale method has non templated 64 bit narrowing conversion check even if FIntRect is 32 bit. 
+			BoundingRectToBeTruncated = BoundingRectToBeTruncated.Scale(ScreenPercentage);
 
-			// Culling all regions that are not within the screen bounds.
-			if ((Viewport.Min.X >= PrimaryViewRect.Width() ||
-				Viewport.Min.Y >= PrimaryViewRect.Height() ||
-				Viewport.Max.X <= 0.0f ||
-				Viewport.Max.Y <= 0.0f ||
+			// Culling all regions that are not within the screen bounds on a 64 bit viewport.
+			if ((BoundingRectToBeTruncated.Min.X >= PrimaryViewRect.Width() ||
+				BoundingRectToBeTruncated.Min.Y >= PrimaryViewRect.Height() ||
+				BoundingRectToBeTruncated.Max.X <= 0.0f ||
+				BoundingRectToBeTruncated.Max.Y <= 0.0f ||
 				MaxDepth < 0.0f))
 			{
 				return false;
 			}
+
+			// Truncate back to 32 bit. At this point CC Actors with bounding rectangles that do not fit the viewport are skipped.
+			BoundingRectangle = FIntRect(
+				FIntPoint((int32)BoundingRectToBeTruncated.Min.X, (int32)BoundingRectToBeTruncated.Min.Y),
+				FIntPoint((int32)BoundingRectToBeTruncated.Max.X, (int32)BoundingRectToBeTruncated.Max.Y)
+				);
+
 			// Clipping is required because as we get closer to the bounding box the bounds
 			// May extend beyond Allowed render target size.
-			Viewport.Clip(PrimaryViewRect);
+			BoundingRectangle.Clip(PrimaryViewRect);
 		}
 
 
@@ -432,7 +441,7 @@ namespace
 			}
 		}
 
-		const FScreenPassTextureViewport RegionViewport(SceneColorRenderTarget.Texture, Viewport);
+		const FScreenPassTextureViewport RegionViewport(SceneColorRenderTarget.Texture, BoundingRectangle);
 
 		FCCRShaderInputParameters* PostProcessMaterialParameters = GraphBuilder.AllocParameters<FCCRShaderInputParameters>();
 		PostProcessMaterialParameters->RenderTargets[0] = BackBufferRenderTarget.GetRenderTargetBinding();
