@@ -96,6 +96,12 @@ public:
 	float BottomContourCaptureOffset = 1000.f;
 
 	UPROPERTY(EditAnywhere, Category = "Collisions")
+	TArray<TObjectPtr<AActor>> DilatedBottomContourActors;
+
+	UPROPERTY(EditAnywhere, Category = "Collisions")
+	TArray<FName> DilatedBottomContourTags;		
+
+	UPROPERTY(EditAnywhere, Category = "Collisions")
 	float BottomContourCollisionDilation = 0.f;
 
 	virtual void PostLoad() override;
@@ -109,6 +115,10 @@ public:
 
 #if WITH_EDITOR
 	void Rebuild();
+
+	void AddActorsToRawArray(const TArray<TObjectPtr<AActor>>& ActorsArray, TArray<AActor*>& BottomContourActorsRawPtr);
+
+	void AddTaggedActorsToArray(TArray<FName>& TagsToUse, TArray<AActor*>& BottomContourActorsRawPtr);
 
 	void Bake();
 
