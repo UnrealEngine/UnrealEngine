@@ -86,7 +86,7 @@ namespace uba
 		return GetWineVersion() != nullptr;
 	}
 
-	bool IsRunningArm64()
+	bool IsRunningArm()
 	{
 		#if PLATFORM_WINDOWS
 		static bool isArm = []()

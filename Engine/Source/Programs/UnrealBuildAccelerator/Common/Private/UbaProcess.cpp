@@ -1450,9 +1450,7 @@ namespace uba
 
 		if (!m_parentProcess)
 		{
-			bool isArmApplication = IsArmBinary;
-#if defined(_M_ARM64)
-			bool isX64Application;
+			if (IsRunningArm())
 			{
 				SCOPED_WRITE_LOCK(m_session.m_isX64ApplicationLock, lock);
 				auto insres = m_session.m_isX64Application.try_emplace(m_realApplication);
@@ -1463,16 +1461,10 @@ namespace uba
 						return UBA_EXIT_CODE(19);
 					insres.first->second = imageInfo.isX64;
 				}
-				isX64Application = insres.first->second;
+				m_isArm = !insres.first->second;
 			}
-			if (isX64Application)
-			{
-				isArmApplication = false;
-				allowCustomAllocator = false;
-			}
-#endif
 
-			const char* detoursLib = m_session.m_detoursLibrary[isArmApplication].c_str();
+			const char* detoursLib = m_session.m_detoursLibrary[m_isArm].c_str();
 			if (!*detoursLib)
 				detoursLib = UBA_DETOURS_LIBRARY_ANSI;
 
@@ -1864,7 +1856,7 @@ namespace uba
 
 			if (m_detourEnabled)
 			{
-				const char* detoursLib = m_session.m_detoursLibrary[IsArm].c_str();
+				const char* detoursLib = m_session.m_detoursLibrary[IsArmBinary].c_str();
 				if (*detoursLib)
 				{
 #if PLATFORM_LINUX

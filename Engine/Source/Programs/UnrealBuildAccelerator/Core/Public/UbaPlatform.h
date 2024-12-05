@@ -89,7 +89,7 @@ namespace uba
 	bool CreateGuid(Guid& out);
 	const char* GetWineVersion();
 	bool IsRunningWine();
-	bool IsRunningArm64();
+	bool IsRunningArm();
 	bool IsEscapePressed();
 	void Sleep(u32 milliseconds);
 	u32 GetUserDefaultUILanguage();
