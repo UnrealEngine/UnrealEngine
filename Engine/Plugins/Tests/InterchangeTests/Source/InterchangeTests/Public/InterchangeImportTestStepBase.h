@@ -34,4 +34,6 @@ public:
 	virtual FString GetContextString() const PURE_VIRTUAL(UInterchangeImportTestStepBase::GetContextString, return {}; );
 
 	bool PerformTests(FInterchangeImportTestData& Data, FAutomationTestExecutionInfo& ExecutionInfo);
+protected:
+	void SaveReloadAssets(FInterchangeImportTestData& Data);
 };

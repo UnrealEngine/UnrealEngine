@@ -3,7 +3,6 @@
 #include "InterchangeImportTestStepReimport.h"
 #include "InterchangeImportTestData.h"
 #include "Misc/PackageName.h"
-#include "UObject/SavePackage.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(InterchangeImportTestStepReimport)
 
@@ -70,61 +69,7 @@ FTestStepResults UInterchangeImportTestStepReimport::FinishStep(FInterchangeImpo
 	// If we need to perform a save and fresh reload of everything we imported, do it here
 	if (bSaveThenReloadImportedAssets)
 	{
-		// First save
-		for (const FAssetData& AssetData : Data.ImportedAssets)
-		{
-			const bool bLoadAsset = false;
-			UObject* AssetObject = AssetData.FastGetAsset(bLoadAsset);
-			UPackage* PackageObject = AssetObject->GetPackage();
-			check(PackageObject);
-
-			AssetObject->MarkPackageDirty();
-
-			FSavePackageArgs SaveArgs;
-			SaveArgs.TopLevelFlags = RF_Standalone;
-			SaveArgs.SaveFlags = SAVE_NoError;
-			UPackage::SavePackage(PackageObject, AssetObject,
-				*FPackageName::LongPackageNameToFilename(AssetData.PackageName.ToString(), FPackageName::GetAssetPackageExtension()),
-				SaveArgs);
-		}
-
-		// Then rename original objects and their packages, and mark as garbage
-		for (const FAssetData& AssetData : Data.ImportedAssets)
-		{
-			const bool bLoadAsset = false;
-			UObject* AssetObject = AssetData.FastGetAsset(bLoadAsset);
-			UPackage* PackageObject = AssetObject->GetPackage();
-			check(PackageObject);
-			check(PackageObject == AssetData.GetPackage());
-
-			// Mark all objects in the package as garbage, and remove the standalone flag, so that GC can remove the package later
-			TArray<UObject*> ObjectsInPackage;
-			GetObjectsWithPackage(PackageObject, ObjectsInPackage, true);
-			for (UObject* ObjectInPackage : ObjectsInPackage)
-			{
-				ObjectInPackage->ClearFlags(RF_Standalone | RF_Public);
-				ObjectInPackage->MarkAsGarbage();
-			}
-
-			// Renaming the original objects avoids having to do a GC sweep here.
-			// Any existing references to them will be retained but irrelevant.
-			// Then the new object can be loaded in their place, as if it were being loaded for the first time.
-			const ERenameFlags RenameFlags = REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty;
-			PackageObject->Rename(*(PackageObject->GetName() + TEXT("_TRASH")), nullptr, RenameFlags);
-			PackageObject->RemoveFromRoot();
-			PackageObject->MarkAsGarbage();
-
-			Data.ResultObjects.Remove(AssetObject);
-		}
-
-		// Now reload
-		for (const FAssetData& AssetData : Data.ImportedAssets)
-		{
-			check(!AssetData.IsAssetLoaded());
-			UObject* AssetObject = AssetData.GetAsset();
-			check(AssetObject);
-			Data.ResultObjects.Add(AssetObject);
-		}
+		SaveReloadAssets(Data);
 	}
 
 	// Run all the tests

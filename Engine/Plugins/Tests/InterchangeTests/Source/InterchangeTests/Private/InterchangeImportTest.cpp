@@ -250,7 +250,11 @@ bool FInterchangeImportTest::RunTest(const FString& Path)
 						// We don't need the Interchange results object any more, as we've already taken everything from it that we need.
 						// If we don't reset it, it will hold on to the trashed versions of the imported assets during GC.
 						Results[PlanIndex] = {};
-
+						//Make sure interchange result are not garbage collected in case we reload some packages
+						if (Data.InterchangeResults)
+						{
+							Data.InterchangeResults->SetFlags(RF_Standalone);
+						}
 						Data.TestPlan->Steps[StepIndex]->FinishStep(Data, ExecutionInfo);
 
 						if (Data.InterchangeResults)
@@ -270,6 +274,7 @@ bool FInterchangeImportTest::RunTest(const FString& Path)
 									break;
 								}
 							}
+							Data.InterchangeResults->ClearFlags(RF_Standalone);
 						}
 
 						// Finished with the interchange results - null it so it will be GC'd later
