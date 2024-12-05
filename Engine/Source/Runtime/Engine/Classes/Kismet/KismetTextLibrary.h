@@ -9,6 +9,8 @@
 #include "Internationalization/PolyglotTextData.h"
 #include "KismetTextLibrary.generated.h"
 
+class FTextProperty;
+
 #if !CPP
 /** This code is only used for meta-data extraction and the main declaration is with FText, be sure to update there as well */
 
@@ -372,6 +374,22 @@ class UKismetTextLibrary : public UBlueprintFunctionLibrary
 	UFUNCTION(BlueprintCallable, CustomThunk, Category="Utilities|Text", meta=(DefaultToSelf="TextOwner"))
 	static ENGINE_API bool EditTextSourceString(UObject* TextOwner, UPARAM(ref) FText& Text, const FString& SourceString);
 	DECLARE_FUNCTION(execEditTextSourceString);
+
+	/**
+	 * Edit the source string of the given text property, akin to what happens when editing a text property in a details panel.
+	 * This will attempt to preserve the existing ID of the text property being edited, or failing that will attempt to build a deterministic ID based on the object and property info.
+	 * 
+	 * @note This is an ADVANCED function that is ONLY safe to be used in environments where the modified text property will be gathered for localization (eg, in the editor, or a game mode that collects text properties to be localized).
+	 * 
+	 * @param TextOwner		The object that owns the given Text to be edited.
+	 * @param PropertyName	The name of the text property to edit. This must be a property that exists on TextOwner.
+	 * @param SourceString	The source string that the edited text property should use.
+	 * 
+	 * @return True if edit was possible, or false if not.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Utilities|Text", meta=(DefaultToSelf="TextOwner"))
+	static ENGINE_API bool EditTextPropertySourceString(UObject* TextOwner, const FName PropertyName, const FString& SourceString);
+	static bool Generic_EditTextPropertySourceString(UObject* TextOwner, const FTextProperty* TextProperty, const FString& SourceString);
 
 	/** Converts a generic value to localized formatted text using the user culture. */
 	UFUNCTION(BlueprintPure, CustomThunk, DisplayName = "To Text", Category = "Utilities|Text", meta = (CustomStructureParam = "Value", BlueprintInternalUseOnly = "true"))
