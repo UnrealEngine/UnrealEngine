@@ -216,6 +216,7 @@
 			
 		<Agent Name="Upload $(TargetName)" Type="Win64">
 			<Property Name="PublishNodeName" Value="$(PreNodeName)Publish Staged $(UploadTargetPlatform)" />
+			<Property Name="PublishNodeName" Value="$(PublishNodeName) (Horde)" If="$(Horde)"/>
 		
 			<!-- Set UploadPlatform since it isn't always the same as the target -->
 			<Property Name="UploadPlatform" Value="$(UploadTargetPlatform)" />
@@ -229,7 +230,14 @@
 				<Property Name="Launch" Value="$(ProjectName)/Binaries/$(UploadTargetPlatform)/$(TargetName)$(ConfigurationSuffix).exe"/>
 
 				<!-- Copy published files to local agent and tag them for upload -->
-				<Copy From="$(NetworkOutputDirectory)/$(UploadPlatform)/Staged/..." To="$(ProjectOutputDirectory)/$(UploadPlatform)/..."  />
+				<Switch>
+					<Case If="$(Horde)">
+						<RetrieveArtifact Name="Staged-$(UploadPlatform)" Type="staged-build" OutputDir="$(ProjectOutputDirectory)/$(UploadPlatform)" />
+					</Case>
+					<Default>
+						<Copy From="$(NetworkOutputDirectory)/$(UploadPlatform)/Staged/..." To="$(ProjectOutputDirectory)/$(UploadPlatform)/..."  />
+					</Default>
+				</Switch>
 				<Tag Files="$(ProjectOutputDirectory)/$(UploadPlatform)/..." Except="*.pdb" With="#MainGameFiles"/>
 				<Tag Files="$(ProjectOutputDirectory)/$(UploadPlatform)/..." Filter="*.pdb" With="#MainGameSymbols"/>
 				<Delete Files="#MainGameSymbols"/>
