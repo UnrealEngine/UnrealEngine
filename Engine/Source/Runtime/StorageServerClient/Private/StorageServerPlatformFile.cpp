@@ -249,14 +249,6 @@ public:
 
 	virtual ~FStorageServerEngineStartupPrecache()
 	{
-		// the worker thread has most likely completed already but no harm in shutting down cleanly
-		bExitImmediately = true;
-		HasWork->Trigger();
-		IsCompleted->Wait();
-
-		FPlatformProcess::ReturnSynchEventToPool(HasWork);
-		FPlatformProcess::ReturnSynchEventToPool(IsCompleted);
-
 #if STORAGE_SERVER_START_CACHE_REPORT
 		UE_CLOG(Cache.Num() > 0, LogStorageServerPlatformFile, Log, TEXT("Engine startup precache size was %llu bytes, %d items. %d items actually retrieved (%d%%). %d cache misses (%d%%)"), CacheSize.load(), Cache.Num(), AccessedChunks.Num(), (AccessedChunks.Num()*100) / Cache.Num(), UncachedChunks.Num(), (UncachedChunks.Num()*100) / (AccessedChunks.Num()+UncachedChunks.Num()) );
 #endif
