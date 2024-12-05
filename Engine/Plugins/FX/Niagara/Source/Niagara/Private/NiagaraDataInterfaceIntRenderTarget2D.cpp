@@ -202,7 +202,6 @@ void UNiagaraDataInterfaceIntRenderTarget2D::GetFunctionsInternal(TArray<FNiagar
 		Sig.Inputs.Add(FNiagaraVariable(FNiagaraTypeDefinition::GetIntDef(), TEXT("PixelX")));
 		Sig.Inputs.Add(FNiagaraVariable(FNiagaraTypeDefinition::GetIntDef(), TEXT("PixelY")));
 		Sig.Outputs.Add(FNiagaraVariable(FNiagaraTypeDefinition::GetIntDef(), TEXT("Value")));
-		Sig.bExperimental = true;
 		Sig.bMemberFunction = true;
 		Sig.bRequiresExecPin = false;
 		Sig.bRequiresContext = false;
@@ -220,7 +219,6 @@ void UNiagaraDataInterfaceIntRenderTarget2D::GetFunctionsInternal(TArray<FNiagar
 		Sig.Inputs.Add(FNiagaraVariable(FNiagaraTypeDefinition::GetIntDef(), TEXT("PixelX")));
 		Sig.Inputs.Add(FNiagaraVariable(FNiagaraTypeDefinition::GetIntDef(), TEXT("PixelY")));
 		Sig.Inputs.Add(FNiagaraVariable(FNiagaraTypeDefinition::GetIntDef(), TEXT("Value")));
-		Sig.bExperimental = true;
 		Sig.bMemberFunction = true;
 		Sig.bRequiresExecPin = true;
 		Sig.bRequiresContext = false;
@@ -240,7 +238,6 @@ void UNiagaraDataInterfaceIntRenderTarget2D::GetFunctionsInternal(TArray<FNiagar
 		Sig.Inputs.Add(FNiagaraVariable(FNiagaraTypeDefinition::GetIntDef(), TEXT("Amount")));
 		Sig.Outputs.Add(FNiagaraVariable(FNiagaraTypeDefinition::GetIntDef(), TEXT("CurrentValue")));
 		Sig.Outputs.Add(FNiagaraVariable(FNiagaraTypeDefinition::GetIntDef(), TEXT("PreviousValue")));
-		Sig.bExperimental = true;
 		Sig.bMemberFunction = true;
 		Sig.bRequiresExecPin = true;
 		Sig.bRequiresContext = false;
@@ -262,7 +259,6 @@ void UNiagaraDataInterfaceIntRenderTarget2D::GetFunctionsInternal(TArray<FNiagar
 		Sig.Inputs.Add(FNiagaraVariable(FNiagaraTypeDefinition::GetIntDef(), TEXT("Value")));
 		Sig.Outputs.Add(FNiagaraVariable(FNiagaraTypeDefinition::GetIntDef(), TEXT("Original Value")));
 		Sig.bHidden = true;
-		Sig.bExperimental = true;
 		Sig.bMemberFunction = true;
 		Sig.bRequiresExecPin = true;
 		Sig.bRequiresContext = false;
@@ -284,7 +280,6 @@ void UNiagaraDataInterfaceIntRenderTarget2D::GetFunctionsInternal(TArray<FNiagar
 		Sig.Inputs.Add(FNiagaraVariable(FNiagaraTypeDefinition::GetIntDef(), TEXT("Value")));
 		Sig.Outputs.Add(FNiagaraVariable(FNiagaraTypeDefinition::GetIntDef(), TEXT("CurrentValue")));
 		Sig.Outputs.Add(FNiagaraVariable(FNiagaraTypeDefinition::GetIntDef(), TEXT("PreviousValue")));
-		Sig.bExperimental = true;
 		Sig.bMemberFunction = true;
 		Sig.bRequiresExecPin = true;
 		Sig.bRequiresContext = false;
@@ -304,7 +299,6 @@ void UNiagaraDataInterfaceIntRenderTarget2D::GetFunctionsInternal(TArray<FNiagar
 		Sig.Inputs.Add(FNiagaraVariable(FNiagaraTypeDefinition::GetIntDef(), TEXT("Value")));
 		Sig.Outputs.Add(FNiagaraVariable(FNiagaraTypeDefinition::GetIntDef(), TEXT("CurrentValue")));
 		Sig.Outputs.Add(FNiagaraVariable(FNiagaraTypeDefinition::GetIntDef(), TEXT("PreviousValue")));
-		Sig.bExperimental = true;
 		Sig.bMemberFunction = true;
 		Sig.bRequiresExecPin = true;
 		Sig.bRequiresContext = false;
@@ -323,7 +317,6 @@ void UNiagaraDataInterfaceIntRenderTarget2D::GetFunctionsInternal(TArray<FNiagar
 		Sig.Inputs.Add(FNiagaraVariable(FNiagaraTypeDefinition(GetClass()), TEXT("RenderTarget")));
 		Sig.Outputs.Add(FNiagaraVariable(FNiagaraTypeDefinition::GetIntDef(), TEXT("Width")));
 		Sig.Outputs.Add(FNiagaraVariable(FNiagaraTypeDefinition::GetIntDef(), TEXT("Height")));
-		Sig.bExperimental = true;
 		Sig.bMemberFunction = true;
 		Sig.bRequiresContext = false;
 		Sig.bSupportsCPU = true;
@@ -339,7 +332,6 @@ void UNiagaraDataInterfaceIntRenderTarget2D::GetFunctionsInternal(TArray<FNiagar
 		Sig.Inputs.Add(FNiagaraVariable(FNiagaraTypeDefinition::GetIntDef(), TEXT("Height")));
 		Sig.Outputs.Add(FNiagaraVariable(FNiagaraTypeDefinition::GetBoolDef(), TEXT("Success")));
 		Sig.ModuleUsageBitmask = EmitterSystemOnlyBitmask;
-		Sig.bExperimental = true;
 		Sig.bMemberFunction = true;
 		Sig.bRequiresContext = false;
 		Sig.bRequiresExecPin = true;
@@ -356,7 +348,6 @@ void UNiagaraDataInterfaceIntRenderTarget2D::GetFunctionsInternal(TArray<FNiagar
 		Sig.Inputs.Add(FNiagaraVariable(FNiagaraTypeDefinition::GetIntDef(), TEXT("Linear")));
 		Sig.Outputs.Add(FNiagaraVariable(FNiagaraTypeDefinition::GetIntDef(), TEXT("PixelX")));
 		Sig.Outputs.Add(FNiagaraVariable(FNiagaraTypeDefinition::GetIntDef(), TEXT("PixelY")));
-		Sig.bExperimental = true;
 		Sig.bMemberFunction = true;
 		Sig.bRequiresContext = false;
 		Sig.bSupportsCPU = false;
@@ -370,7 +361,6 @@ void UNiagaraDataInterfaceIntRenderTarget2D::GetFunctionsInternal(TArray<FNiagar
 		Sig.Inputs.Add(FNiagaraVariable(FNiagaraTypeDefinition(GetClass()), TEXT("RenderTarget")));
 		Sig.Inputs.Add(FNiagaraVariable(FNiagaraTypeDefinition::GetIntDef(), TEXT("Linear")));
 		Sig.Outputs.Add(FNiagaraVariable(FNiagaraTypeDefinition::GetVec2Def(), TEXT("UV")));
-		Sig.bExperimental = true;
 		Sig.bMemberFunction = true;
 		Sig.bRequiresContext = false;
 		Sig.bSupportsCPU = false;
@@ -385,7 +375,6 @@ void UNiagaraDataInterfaceIntRenderTarget2D::GetFunctionsInternal(TArray<FNiagar
 		Sig.Inputs.Add(FNiagaraVariable(FNiagaraTypeDefinition(GetClass()), TEXT("RenderTarget")));
 		Sig.Outputs.Add(FNiagaraVariable(FNiagaraTypeDefinition::GetIntDef(), TEXT("PixelX")));
 		Sig.Outputs.Add(FNiagaraVariable(FNiagaraTypeDefinition::GetIntDef(), TEXT("PixelY")));
-		Sig.bExperimental = true;
 		Sig.bMemberFunction = true;
 		Sig.bRequiresContext = false;
 		Sig.bSupportsCPU = false;
@@ -398,7 +387,6 @@ void UNiagaraDataInterfaceIntRenderTarget2D::GetFunctionsInternal(TArray<FNiagar
 		Sig.Name = NDIIntRenderTarget2DLocal::ExecToUVFunctionName;
 		Sig.Inputs.Add(FNiagaraVariable(FNiagaraTypeDefinition(GetClass()), TEXT("RenderTarget")));
 		Sig.Outputs.Add(FNiagaraVariable(FNiagaraTypeDefinition::GetVec2Def(), TEXT("UV")));
-		Sig.bExperimental = true;
 		Sig.bMemberFunction = true;
 		Sig.bRequiresContext = false;
 		Sig.bSupportsCPU = false;

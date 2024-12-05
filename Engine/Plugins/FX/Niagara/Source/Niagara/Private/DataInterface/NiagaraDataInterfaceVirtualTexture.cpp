@@ -187,7 +187,6 @@ void UNiagaraDataInterfaceVirtualTexture::GetFunctionsInternal(TArray<FNiagaraFu
 		Sig.bRequiresContext = false;
 		Sig.bSupportsCPU = false;
 		Sig.bSupportsGPU = true;
-		Sig.bExperimental = true;
 		Sig.SetFunctionVersion(FNDIFunctionVersion::LatestVersion);
 		Sig.Inputs.Emplace(FNiagaraTypeDefinition(GetClass()), TEXT("Texture"));
 		Sig.Outputs.Emplace(FNiagaraTypeDefinition::GetBoolDef(), TEXT("BaseColorValid"));
@@ -205,7 +204,6 @@ void UNiagaraDataInterfaceVirtualTexture::GetFunctionsInternal(TArray<FNiagaraFu
 		Sig.bRequiresContext = false;		
 		Sig.bSupportsCPU = false;
 		Sig.bSupportsGPU = true;
-		Sig.bExperimental = true;
 		Sig.SetFunctionVersion(FNDIFunctionVersion::LatestVersion);
 		Sig.Inputs.Emplace(FNiagaraTypeDefinition(GetClass()), TEXT("Texture"));
 		Sig.Inputs.Emplace(FNiagaraTypeDefinition::GetPositionDef(), TEXT("WorldPosition"));

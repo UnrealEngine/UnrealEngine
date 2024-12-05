@@ -1491,7 +1491,6 @@ void UNiagaraDataInterfaceLandscape::GetFunctionsInternal(TArray<FNiagaraFunctio
 	{
 		FNiagaraFunctionSignature Sig;
 		Sig.Name = GetBaseColorName;
-		Sig.bExperimental = true;
 		Sig.bMemberFunction = true;
 		Sig.bRequiresContext = false;
 		Sig.bSupportsCPU = false;
@@ -1506,7 +1505,6 @@ void UNiagaraDataInterfaceLandscape::GetFunctionsInternal(TArray<FNiagaraFunctio
 	{
 		FNiagaraFunctionSignature Sig;
 		Sig.Name = GetHeightName;
-		Sig.bExperimental = true;
 		Sig.bMemberFunction = true;
 		Sig.bRequiresContext = false;
 		Sig.bSupportsCPU = false;
@@ -1521,7 +1519,6 @@ void UNiagaraDataInterfaceLandscape::GetFunctionsInternal(TArray<FNiagaraFunctio
 	{
 		FNiagaraFunctionSignature Sig;
 		Sig.Name = GetWorldNormalName;
-		Sig.bExperimental = true;
 		Sig.bMemberFunction = true;
 		Sig.bRequiresContext = false;
 		Sig.bSupportsCPU = false;
@@ -1536,7 +1533,6 @@ void UNiagaraDataInterfaceLandscape::GetFunctionsInternal(TArray<FNiagaraFunctio
 	{
 		FNiagaraFunctionSignature Sig;
 		Sig.Name = GetPhysicalMaterialIndexName;
-		Sig.bExperimental = true;
 		Sig.bMemberFunction = true;
 		Sig.bRequiresContext = false;
 		Sig.bSupportsCPU = false;

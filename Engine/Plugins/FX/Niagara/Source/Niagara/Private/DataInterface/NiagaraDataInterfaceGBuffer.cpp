@@ -160,7 +160,6 @@ void UNiagaraDataInterfaceGBuffer::GetFunctionsInternal(TArray<FNiagaraFunctionS
 		Signature.bMemberFunction = true;
 		Signature.bRequiresContext = false;
 		Signature.bSupportsCPU = false;
-		Signature.bExperimental = true;
 		Signature.MiscUsageBitMask = Attribute.MiscUsageBitMask;
 		Signature.Inputs.Add(FNiagaraVariable(FNiagaraTypeDefinition(GetClass()), TEXT("GBufferInterface")));
 		Signature.Inputs.Add(FNiagaraVariable(FNiagaraTypeDefinition::GetVec2Def(), TEXT("ScreenUV")));
