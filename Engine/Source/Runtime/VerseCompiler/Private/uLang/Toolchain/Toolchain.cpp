@@ -75,8 +75,8 @@ namespace Private_ToolchainImpl
                 {
                     const CUTF8String& MacroName = MacroIdentifier->GetSourceText();
 
-                    const bool bVMExclude = (MacroName == "verse_vm_exclude");
-                    const bool bBPExclude = (MacroName == "bp_vm_exclude");
+                    const bool bVMExclude = (MacroName == "verse_vm_exclude" || MacroName == "verse_vm_expected_exclude");
+                    const bool bBPExclude = (MacroName == "bp_vm_exclude" || MacroName == "bp_vm_expected_exclude");
                     if (bVMExclude || bBPExclude)
                     {
                         // Validate the macro has a single clause containing 1+ children.
