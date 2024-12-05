@@ -178,13 +178,14 @@ void FAnimNode_MotionMatching::UpdateAssetPlayer(const FAnimationUpdateContext& 
 	}
 #endif // ENABLE_ANIM_DEBUG
 
+	const bool bIsRelevantEnough = Context.GetFinalBlendWeight() > FAnimWeight::GetSmallestRelevantWeight();
 	if (DatabasesToSearch.IsEmpty())
 	{
 		Context.LogMessage(
 			EMessageSeverity::Error,
 			LOCTEXT("NoDatabases", "No database assets provided for motion matching."));
 	}
-	else
+	else if (bIsRelevantEnough)
 	{
 		const float DeltaTime = Context.GetDeltaTime();
 
@@ -213,7 +214,7 @@ void FAnimNode_MotionMatching::UpdateAssetPlayer(const FAnimationUpdateContext& 
 		);
 	}
 
-	const bool bJumpToPose = MotionMatchingState.CurrentSearchResult.IsValid() && !MotionMatchingState.CurrentSearchResult.bIsContinuingPoseSearch;
+	const bool bJumpToPose = bIsRelevantEnough && MotionMatchingState.CurrentSearchResult.IsValid() && !MotionMatchingState.CurrentSearchResult.bIsContinuingPoseSearch;
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	MotionMatchingState.bJumpedToPose = bJumpToPose;
@@ -230,8 +231,8 @@ void FAnimNode_MotionMatching::UpdateAssetPlayer(const FAnimationUpdateContext& 
 		{
 			const FPoseSearchDatabaseAnimationAssetBase* DatabaseAsset = CurrentResultDatabase->GetDatabaseAnimationAsset<FPoseSearchDatabaseAnimationAssetBase>(*SearchIndexAsset);
 			check(DatabaseAsset);
-
-			if (UAnimationAsset* AnimationAsset = Cast<UAnimationAsset>(DatabaseAsset->GetAnimationAsset()))
+			
+			if (UAnimationAsset* AnimationAsset = Cast<UAnimationAsset>(DatabaseAsset->GetAnimationAssetForRole(CurrentResultDatabase->Schema->GetDefaultRole())))
 			{
 				// Clear up any sync group info before pushing new asset player (which will have sync info since its the highest weighted).
 				for (FBlendStackAnimPlayer& AnimPlayer : AnimPlayers)

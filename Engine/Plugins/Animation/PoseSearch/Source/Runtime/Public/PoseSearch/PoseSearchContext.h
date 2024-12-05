@@ -179,13 +179,13 @@ struct POSESEARCH_API FSearchContext
 	
 	bool ArePoseHistoriesValid() const;
 	const TArray<const IPoseHistory*, TInlineAllocator<PreallocatedRolesNum, TMemStackAllocator<>>>& GetPoseHistories() const { return PoseHistories; }
-	const IPoseHistory* GetPoseHistory(const FRole& Role) const { return PoseHistories[RoleToIndex[Role]]; }
+	const IPoseHistory* GetPoseHistory(const FRole& Role) const;
 
 	float GetDesiredPermutationTimeOffset() const { return DesiredPermutationTimeOffset; }
 	
 	UE_DEPRECATED(5.6, "Use GetAnimContext instead")
-	const UAnimInstance* GetAnimInstance(const FRole& Role) const { return Cast<UAnimInstance>(AnimContexts[RoleToIndex[Role]]); }
-	const UObject* GetAnimContext(const FRole& Role) const { return AnimContexts[RoleToIndex[Role]]; }
+	const UAnimInstance* GetAnimInstance(const FRole& Role) const;
+	const UObject* GetAnimContext(const FRole& Role) const;
 
 	UE_DEPRECATED(5.6, "Use GetAnimContexts instead")
 	const TArray<const UAnimInstance*, TInlineAllocator<PreallocatedRolesNum, TMemStackAllocator<>>> GetAnimInstances() const 

@@ -18,9 +18,6 @@
 namespace UE::PoseSearch
 {
 
-static int32 GVarPoseSearchInteractionIslandResultPolicy = 1;
-static FAutoConsoleVariableRef CVarPoseSearchInteractionIslandResultPolicy(TEXT("a.PoseSearchInteraction.IslandResultPolicy"), GVarPoseSearchInteractionIslandResultPolicy, TEXT("0: only best result is valid\n1: assign from best to worst result"));
-
 // Utils functions
 ///////////////////////////////////////////////////////////
 static FInteractionSearchResult InitSearchResult(const FSearchResult& SearchResult, const FInteractionSearchContext& SearchContext, int32 SearchIndex)
@@ -148,31 +145,18 @@ static void InitSearchResults(TArray<FInteractionSearchResult>& SearchResults, T
 				return PoseSearchResults[IndexA].PoseCost < PoseSearchResults[IndexB].PoseCost;
 			});
 
-		if (GVarPoseSearchInteractionIslandResultPolicy == 0)
+		// assign from best to worst result
+		FVisitedAnimContexts VisitedAnimContexts;
+		for (int32 SearchIndex : SortedPoseSearchResults)
 		{
-			// only best, valid with the highest cardinality in roles, result is valid
-			const int32 BestSearchIndex = SortedPoseSearchResults[0];
-			if (PoseSearchResults[BestSearchIndex].IsValid())
+			if (IsPoseSearchResultUsable(SearchIndex, PoseSearchResults, SearchContexts, VisitedAnimContexts))
 			{
-				SearchResults.SetNum(1, EAllowShrinking::No);
-				SearchResults[0] = InitSearchResult(PoseSearchResults[BestSearchIndex], SearchContexts[BestSearchIndex], BestSearchIndex);
-			}
-		}
-		else
-		{
-			// assign from best to worst result
-			FVisitedAnimContexts VisitedAnimContexts;
-			for (int32 SearchIndex : SortedPoseSearchResults)
-			{
-				if (IsPoseSearchResultUsable(SearchIndex, PoseSearchResults, SearchContexts, VisitedAnimContexts))
+				SearchResults.Add(InitSearchResult(PoseSearchResults[SearchIndex], SearchContexts[SearchIndex], SearchIndex));
+
+				for (const TWeakObjectPtr<const UObject>& SearchAnimContext : SearchContexts[SearchIndex].AnimContexts)
 				{
-					SearchResults.Add(InitSearchResult(PoseSearchResults[SearchIndex], SearchContexts[SearchIndex], SearchIndex));
-					
-					for (const TWeakObjectPtr<const UObject>& SearchAnimContext : SearchContexts[SearchIndex].AnimContexts)
-					{
-						check(SearchAnimContext.Get());
-						VisitedAnimContexts.Add(SearchAnimContext.Get());
-					}
+					check(SearchAnimContext.Get());
+					VisitedAnimContexts.Add(SearchAnimContext.Get());
 				}
 			}
 		}
@@ -322,7 +306,7 @@ void FInteractionIsland::FPreTickFunction::ExecuteTick(float DeltaTime, enum ELe
 	// generating trajectories before running any of the skeletal mesh component ticks
 	check(Island);
 
-	if (!Island->IsUninjected())
+	if (Island->HasTickDependencies())
 	{
 		CheckInteractionThreadSafety(Island);
 
@@ -375,7 +359,7 @@ void FInteractionIsland::FPostTickFunction::ExecuteTick(float DeltaTime, enum EL
 	check(Island);
 
 #if ENABLE_ANIM_DEBUG
-	if (!Island->IsUninjected())
+	if (Island->HasTickDependencies())
 	{
 		CheckInteractionThreadSafety(Island);
 
@@ -418,7 +402,7 @@ FInteractionIsland::FInteractionIsland(ULevel* Level, UPoseSearchInteractionSubs
 
 FInteractionIsland::~FInteractionIsland()
 {
-	Uninject(false);
+	Uninitialize(false);
 
 	PreTickFunction.UnRegisterTickFunction();
 	PostTickFunction.UnRegisterTickFunction();
@@ -461,7 +445,7 @@ UActorComponent* FInteractionIsland::FindPostTickComponent(const AActor* Actor)
 	return nullptr;
 }
 
-void FInteractionIsland::InjectToActor(const UObject* AnimContext)
+void FInteractionIsland::InjectToActor(const UObject* AnimContext, bool bAddTickDependencies)
 {
 	check(IsInGameThread());
 
@@ -492,7 +476,7 @@ void FInteractionIsland::InjectToActor(const UObject* AnimContext)
 			{
 				if (UActorComponent* PostTickComponent = FindPostTickComponent(Actor))
 				{
-					const bool bIsFirstInjectedActor = IsUninjected();
+					const bool bIsMainActor = PostTickComponents.IsEmpty();
 
 					//	tick order: 
 					//		PreTickComponents (UCharacterMovementComponent, or UCharacterMoverComponent) ->
@@ -507,18 +491,29 @@ void FInteractionIsland::InjectToActor(const UObject* AnimContext)
 					// (so we can remove them later on in a consistent fashion)
 					check(PreTickComponents.Num() == PostTickComponents.Num());
 
-					PreTickFunction.AddPrerequisite(PreTickComponent, PreTickComponent->PrimaryComponentTick);
-
-					if (bIsFirstInjectedActor)
+					if (bAddTickDependencies)
 					{
-						// it should be this island, but it's not a UObject, so we use the InteractionSubsystem
-						PostTickComponent->PrimaryComponentTick.AddPrerequisite(InteractionSubsystem, PreTickFunction);
-						PostTickFunction.AddPrerequisite(PostTickComponent, PostTickComponent->PrimaryComponentTick);
+						PreTickFunction.AddPrerequisite(PreTickComponent, PreTickComponent->PrimaryComponentTick);
+
+						if (bIsMainActor)
+						{
+							// it should be this island, but it's not a UObject, so we use the InteractionSubsystem
+							PostTickComponent->PrimaryComponentTick.AddPrerequisite(InteractionSubsystem, PreTickFunction);
+							PostTickFunction.AddPrerequisite(PostTickComponent, PostTickComponent->PrimaryComponentTick);
+
+							check(!bHasTickDependencies);
+							bHasTickDependencies = bAddTickDependencies;
+						}
+						else
+						{
+							// it should be this island, but it's not a UObject, so we use the InteractionSubsystem
+							PostTickComponent->PrimaryComponentTick.AddPrerequisite(InteractionSubsystem, PostTickFunction);
+							check(bHasTickDependencies);
+						}
 					}
 					else
 					{
-						// it should be this island, but it's not a UObject, so we use the InteractionSubsystem
-						PostTickComponent->PrimaryComponentTick.AddPrerequisite(InteractionSubsystem, PostTickFunction);
+						check(!bHasTickDependencies);
 					}
 				}
 			}
@@ -537,27 +532,25 @@ void FInteractionIsland::AddSearchContext(const FInteractionSearchContext& Searc
 	SearchContexts.Add(SearchContext);
 }
 
-void FInteractionIsland::Uninject(bool bValidateTickDependencies)
+void FInteractionIsland::RemoveTickDependencies(bool bValidateTickDependencies)
 {
 	// Called by UPoseSearchInteractionSubsystem::Tick when there aren't animation jobs flying. No need to FScopeLock Lock(&Mutex);
 	check(IsInGameThread());
 
 	check(PreTickComponents.Num() == PostTickComponents.Num());
 
-	if (IsUninjected())
+	if (!bHasTickDependencies)
 	{
-		check(SearchContexts.IsEmpty() && SearchResults.IsEmpty() && !bSearchPerfomed);
-
 #if ENABLE_ANIM_DEBUG
 		if (bValidateTickDependencies && (bPreTickFunctionExecuted || bPostTickFunctionExecuted))
 		{
 			if (bPreTickFunctionExecuted)
 			{
-				UE_LOG(LogPoseSearch, Error, TEXT("FInteractionIsland::Uninject, unexpected FPreTickFunction::ExecuteTick run!"));
+				UE_LOG(LogPoseSearch, Error, TEXT("FInteractionIsland::RemoveTickDependencies, unexpected FPreTickFunction::ExecuteTick run!"));
 			}
 			else
 			{
-				UE_LOG(LogPoseSearch, Error, TEXT("FInteractionIsland::Uninject, unexpected FPostTickFunction::ExecuteTick run!"));
+				UE_LOG(LogPoseSearch, Error, TEXT("FInteractionIsland::RemoveTickDependencies, unexpected FPostTickFunction::ExecuteTick run!"));
 			}
 				
 			LogTickDependencies();
@@ -571,11 +564,11 @@ void FInteractionIsland::Uninject(bool bValidateTickDependencies)
 		{
 			if (!bPreTickFunctionExecuted)
 			{
-				UE_LOG(LogPoseSearch, Error, TEXT("FInteractionIsland::Uninject, expected FPreTickFunction::ExecuteTick didn't run!"));
+				UE_LOG(LogPoseSearch, Error, TEXT("FInteractionIsland::RemoveTickDependencies, expected FPreTickFunction::ExecuteTick didn't run!"));
 			}
 			else
 			{
-				UE_LOG(LogPoseSearch, Error, TEXT("FInteractionIsland::Uninject, expected FPostTickFunction::ExecuteTick didn't run!"));
+				UE_LOG(LogPoseSearch, Error, TEXT("FInteractionIsland::RemoveTickDependencies, expected FPostTickFunction::ExecuteTick didn't run!"));
 			}
 			
 			LogTickDependencies();
@@ -589,7 +582,6 @@ void FInteractionIsland::Uninject(bool bValidateTickDependencies)
 				PreTickFunction.RemovePrerequisite(PreTickComponent, PreTickComponent->PrimaryComponentTick);
 			}
 		}
-		check(PreTickFunction.GetPrerequisites().IsEmpty());
 
 		bool bMainActor = true;
 		for (TWeakObjectPtr<UActorComponent>& PostTickComponentPtr : PostTickComponents)
@@ -609,14 +601,10 @@ void FInteractionIsland::Uninject(bool bValidateTickDependencies)
 			bMainActor = false;
 		}
 
+		check(PreTickFunction.GetPrerequisites().IsEmpty());
 		check(PostTickFunction.GetPrerequisites().IsEmpty());
 
-		PreTickComponents.Reset();
-		PostTickComponents.Reset();
-
-		SearchContexts.Reset();
-		SearchResults.Reset();
-		bSearchPerfomed = false;
+		bHasTickDependencies = false;
 	}
 
 #if ENABLE_ANIM_DEBUG
@@ -625,15 +613,40 @@ void FInteractionIsland::Uninject(bool bValidateTickDependencies)
 #endif // ENABLE_ANIM_DEBUG
 }
 
-bool FInteractionIsland::IsUninjected() const
+void FInteractionIsland::Uninitialize(bool bValidateTickDependencies)
 {
-	return PostTickComponents.IsEmpty();
+	RemoveTickDependencies(bValidateTickDependencies);
+
+	if (IsInitialized())
+	{
+		PreTickComponents.Reset();
+		PostTickComponents.Reset();
+
+		SearchContexts.Reset();
+		SearchResults.Reset();
+		bSearchPerfomed = false;
+	}
+	else
+	{
+		check(PreTickComponents.IsEmpty() && PostTickComponents.IsEmpty() && SearchContexts.IsEmpty() && SearchResults.IsEmpty() && !bSearchPerfomed);
+	}
+}
+
+bool FInteractionIsland::HasTickDependencies() const
+{
+	return bHasTickDependencies;
+}
+
+bool FInteractionIsland::IsInitialized() const
+{
+	return !SearchContexts.IsEmpty();
 }
 
 const AActor* FInteractionIsland::GetMainActor() const
 {
-	if (!IsUninjected())
+	if (IsInitialized())
 	{
+		check(!PostTickComponents.IsEmpty());
 		if (const UActorComponent* ActorComponent = PostTickComponents[0].Get())
 		{
 			const AActor* MainActor = ActorComponent->GetOwner();

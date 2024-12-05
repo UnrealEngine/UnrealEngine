@@ -52,16 +52,16 @@ struct FAvailabilitiesMap : protected TMap<TWeakObjectPtr<const UObject>, FInter
 			{
 				AnimContextAvailabilities.Emplace(Availability, PoseHistoryName, HistoryCollector);
 			}
-			else
-			{
-				UE_LOG(LogPoseSearch, Warning, TEXT("FAvailabilitiesMap::AddAvailabilities trying adding an invalid Availability for AnimContext %s!"), *AnimContext->GetName());
-			}
+			// @todo: make this Warning less spammy and reenable it
+			//else
+			//{
+			//	UE_LOG(LogPoseSearch, Warning, TEXT("FAvailabilitiesMap::AddAvailabilities trying adding an invalid Availability for AnimContext %s!"), *AnimContext->GetName());
+			//}
 		}
 	}
 };
 
 struct FAnimContextInfos;
-struct FInteractionSearchContextGroup;
 struct FTagToDatabases;
 
 } // namespace UE::PoseSearch
@@ -143,7 +143,7 @@ private:
 
 	void DestroyIsland(int32 Index);
 	void DestroyAllIslands();
-	void RegenerateAllIslands(TConstArrayView<UE::PoseSearch::FInteractionSearchContextGroup> SearchContextGroups, TConstArrayView<UE::PoseSearch::FInteractionSearchContext> SearchContexts);
+	void RegenerateAllIslands(TConstArrayView<UE::PoseSearch::FInteractionSearchContext> SearchContexts);
 
 #if DO_CHECK
 	bool ValidateAllIslands() const;
@@ -153,7 +153,7 @@ private:
 	UE::PoseSearch::FInteractionIsland* FindIsland(const UObject* AnimContext);
 	
 #if ENABLE_DRAW_DEBUG && ENABLE_ANIM_DEBUG
-	void DebugDraw() const;
+	void DebugDrawIslands() const;
 	const UE::PoseSearch::FInteractionAvailabilities* FindAvailabilities(const UObject* AnimContext) const;
 #endif // ENABLE_DRAW_DEBUG && ENABLE_ANIM_DEBUG
 

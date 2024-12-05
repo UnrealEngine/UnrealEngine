@@ -770,6 +770,39 @@ bool FSearchContext::ArePoseHistoriesValid() const
 	return true;
 }
 
+const IPoseHistory* FSearchContext::GetPoseHistory(const FRole& Role) const
+{
+	if (const int32* RoleIndex = RoleToIndex.Find(Role))
+	{
+		return PoseHistories[*RoleIndex];
+	}
+
+	UE_LOG(LogPoseSearch, Error, TEXT("FSearchContext::GetPoseHistory - Role %s could not be found!"), *Role.ToString());
+	return nullptr;
+}
+
+const UAnimInstance* FSearchContext::GetAnimInstance(const FRole& Role) const
+{
+	if (const int32* RoleIndex = RoleToIndex.Find(Role))
+	{
+		return Cast<UAnimInstance>(AnimContexts[*RoleIndex]);
+	}
+
+	UE_LOG(LogPoseSearch, Error, TEXT("FSearchContext::GetAnimInstance - Role %s could not be found!"), *Role.ToString());
+	return nullptr;
+}
+
+const UObject* FSearchContext::GetAnimContext(const FRole& Role) const
+{
+	if (const int32* RoleIndex = RoleToIndex.Find(Role))
+	{
+		return AnimContexts[*RoleIndex];
+	}
+		
+	UE_LOG(LogPoseSearch, Error, TEXT("FSearchContext::GetAnimContext - Role %s could not be found!"), *Role.ToString());
+	return nullptr;
+}
+
 FTransform FSearchContext::GetWorldBoneTransformAtTime(float SampleTime, const FRole& SampleRole, int8 SchemaBoneIdx)
 {
 	// CachedQueries.Last is the query we're building 

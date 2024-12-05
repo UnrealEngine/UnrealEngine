@@ -260,6 +260,39 @@ namespace UE::PoseSearch
 
 		return false;
 	}
+
+	static FRole GetCommonDefaultRole(const TConstArrayView<TObjectPtr<const UPoseSearchDatabase>> Databases)
+	{
+		check(!Databases.IsEmpty());
+
+		FRole Role = DefaultRole;
+		if (const UPoseSearchDatabase* Database = Databases[0].Get())
+		{
+			if (const UPoseSearchSchema* Schema = Database->Schema)
+			{
+				Role = Schema->GetDefaultRole();
+			}
+		}
+
+#if WITH_EDITOR && ENABLE_ANIM_DEBUG 
+		for (int32 DatabaseIndex = 1; DatabaseIndex < Databases.Num(); ++DatabaseIndex)
+		{
+			if (const UPoseSearchDatabase* Database = Databases[DatabaseIndex].Get())
+			{
+				if (const UPoseSearchSchema* Schema = Database->Schema)
+				{
+					if (Role != Schema->GetDefaultRole())
+					{
+						UE_LOG(LogPoseSearch, Error, TEXT("GetCommonDefaultRole - inconsistent Role between provided Databases!"));
+						break;
+					}
+				}
+			}
+		}
+#endif // WITH_EDITOR && ENABLE_ANIM_DEBUG
+
+		return Role;
+	}
 }
 
 //////////////////////////////////////////////////////////////////////////
@@ -622,7 +655,7 @@ void UPoseSearchLibrary::UpdateMotionMatchingState(
 	}
 
 	FSearchContext SearchContext(0.f, &InOutMotionMatchingState.PoseIndicesHistory, InOutMotionMatchingState.CurrentSearchResult, PoseJumpThresholdTime);
-	SearchContext.AddRole(DefaultRole, AnimContext, PoseHistory);
+	SearchContext.AddRole(GetCommonDefaultRole(Databases), AnimContext, PoseHistory);
 
 	const bool bCanAdvance = InOutMotionMatchingState.CurrentSearchResult.CanAdvance(DeltaTime);
 

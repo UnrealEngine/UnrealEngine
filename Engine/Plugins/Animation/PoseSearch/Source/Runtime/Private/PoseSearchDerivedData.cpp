@@ -420,13 +420,6 @@ static bool InitSearchIndexAssets(FSearchIndexBase& SearchIndex, const UPoseSear
 				continue;
 			}
 
-			if (DatabaseAsset->GetNumRoles() != Schema->GetRoledSkeletons().Num())
-			{
-				UE_LOG(LogPoseSearch, Error, TEXT("DatabaseAsset '%s' Roles don't match Schema '%s' Skeletons Roles"), *DatabaseAsset->GetAnimationAsset()->GetName(), *Schema->GetName());
-				bAnyErrors = true;
-				continue;
-			}
-
 			// checking for valid roles in DatabaseMultiAnimAsset against the Schema
 			bool bAreAllRolesSupported = true;
 			for (const FPoseSearchRoledSkeleton& RoledSkeleton : Schema->GetRoledSkeletons())
@@ -1057,11 +1050,6 @@ static bool IndexDatabase(FSearchIndexBase& SearchIndexBase, const UPoseSearchDa
 				TempAssetSamplers.MirrorDataCaches.Emplace(MirrorDataCache);
 				TempBoneContainers.Emplace(RoledBoneContainers[Role]);
 				TempRoleToIndex.Add(Role) = RoleIndex;
-			}
-			else
-			{
-				UE_LOG(LogPoseSearch, Warning, TEXT("Role '%s' from asset '%s' cannot be found in Skeletons of Schema '%s'"), *Role.ToString(), *DatabaseAnimationAssetBase->GetName(), *Schema->GetName());
-				return false;
 			}
 		}
 

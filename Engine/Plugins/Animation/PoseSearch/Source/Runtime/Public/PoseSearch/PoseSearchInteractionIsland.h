@@ -74,17 +74,21 @@ struct FInteractionIsland
 	const TArray<FInteractionSearchContext>& GetSearchContexts() const { return SearchContexts; }
 	const TArray<FInteractionSearchResult>& GetSearchResults() const { return SearchResults; }
 
-	bool IsUninjected() const;
-	void InjectToActor(const UObject* AnimContext);
-	void Uninject(bool bValidateTickDependencies);
-
 	static UActorComponent* FindPreTickComponent(const AActor* Actor);
 	static UActorComponent* FindPostTickComponent(const AActor* Actor);
 
 	const FInteractionSearchResult* FindSearchResult(const FInteractionSearchContext& SearchContext) const;
+
+	bool IsInitialized() const;
 	void AddSearchContext(const FInteractionSearchContext& SearchContext);
+	void Uninitialize(bool bValidateTickDependencies);
+
+	bool HasTickDependencies() const;
+	void InjectToActor(const UObject* AnimContext, bool bAddTickDependencies);
 
 private:
+	void RemoveTickDependencies(bool bValidateTickDependencies);
+
 	bool GetResult_AnyThread(const UObject* AnimContext, FPoseSearchInteractionBlueprintResult& Result);
 	const AActor* GetMainActor() const;
 	bool CanPerformSearch(const UObject* AnimContext) const;
@@ -108,6 +112,7 @@ private:
 		FInteractionIsland* Island = nullptr;
 	};
 	FPostTickFunction PostTickFunction;
+	bool bHasTickDependencies = false;
 
 	// islands don't get deallocated, so this array once warmed up will not hit the allocator and waste cycles
 	TArray<TWeakObjectPtr<UActorComponent>> PreTickComponents;

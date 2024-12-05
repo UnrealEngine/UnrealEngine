@@ -22,15 +22,20 @@ static bool GVarPoseSearchInteractionCacheIslands = true;
 static FAutoConsoleVariableRef CVarPoseSearchInteractionCacheIslands(TEXT("a.PoseSearchInteraction.CacheIslands"), GVarPoseSearchInteractionCacheIslands, TEXT("Cache Pose Search Interaction Islands for future reuse instead of destrying them"));
 #endif // !NO_CVARS
 
-static FVector GetContextLocation(const UObject* AnimContext)
+static const FTransform& GetContextTransform(const UObject* AnimContext)
 {
 	if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(AnimContext))
 	{
-		return AnimInstance->GetSkelMeshComponent()->GetComponentLocation();
+		return AnimInstance->GetSkelMeshComponent()->GetComponentTransform();
 	}
 
 	unimplemented();
-	return FVector::ZeroVector;
+	return FTransform::Identity;
+}
+
+static FVector GetContextLocation(const UObject* AnimContext)
+{
+	return GetContextTransform(AnimContext).GetLocation();
 }
 
 FString FInteractionAvailability::GetPoseHistoryName() const
@@ -57,52 +62,6 @@ const FAnimNode_PoseSearchHistoryCollector_Base* FInteractionAvailability::GetHi
 	unimplemented();
 	return nullptr;
 }
-
-struct FInteractionSearchContextGroup
-{
-	bool Contains(const FInteractionSearchContext& SearchContext) const
-	{
-		for (const TWeakObjectPtr<const UObject>& AnimContext : SearchContext.AnimContexts)
-		{
-			if (AnimContexts.Find(AnimContext.Get()))
-			{
-				return true;
-			}
-		}
-		return false;
-	}
-
-	void Add(const FInteractionSearchContext& SearchContext, int32 SearchContextIndex)
-	{
-		for (const TWeakObjectPtr<const UObject>& AnimContext : SearchContext.AnimContexts)
-		{
-			if (AnimContext.Get())
-			{
-				AnimContexts.Add(AnimContext.Get());
-			}
-		}
-
-		SearchContextsIndices.Add(SearchContextIndex);
-	}
-
-	void Merge(const FInteractionSearchContextGroup& SearchContextGroup)
-	{
-		for (const UObject* AnimContext : SearchContextGroup.AnimContexts)
-		{
-			check(AnimContext);
-			AnimContexts.Add(AnimContext);
-		}
-
-		for (int32 SearchContextsIndex : SearchContextGroup.SearchContextsIndices)
-		{
-			SearchContextsIndices.Add(SearchContextsIndex);
-		}
-	}
-
-	TSet<const UObject*, DefaultKeyFuncs<const UObject*>, TInlineSetAllocator<16, TMemStackSetAllocator<>>> AnimContexts;
-	TArray<int32, TInlineAllocator<16, TMemStackAllocator<>>> SearchContextsIndices;
-};
-typedef TArray<FInteractionSearchContextGroup, TInlineAllocator<PreallocatedSearchesNum, TMemStackAllocator<>>> FInteractionSearchContextGroups;
 
 struct FAnimContextInfo;
 struct FNearbyAnimContextInfo
@@ -178,13 +137,117 @@ static void GeneratePermutations(int32 DataCardinality, int32 CombinationCardina
 	GeneratePermutationsRecursive(DataCardinality, 0, Combination, 0, EvaluateCombination);
 }
 
+} // namespace UE::PoseSearch
 
-static void GenerateInteractionSearchContextGroups(const FInteractionSearchContexts& SearchContexts, FInteractionSearchContextGroups& SearchContextGroups)
+#if UE_POSE_SEARCH_ENABLE_INTERACTION_SUBSYSTEM_CRITICAL_SECTION
+FCriticalSection UPoseSearchInteractionSubsystem::RetrieveSubsystemMutex;
+#endif // UE_POSE_SEARCH_ENABLE_INTERACTION_SUBSYSTEM_CRITICAL_SECTION
+
+UE::PoseSearch::FInteractionIsland& UPoseSearchInteractionSubsystem::CreateIsland()
 {
-	QUICK_SCOPE_CYCLE_COUNTER(STAT_UPoseSearchInteractionSubsystem_GenerateInteractionSearchContextGroups);
+	return *Islands.Add_GetRef(new UE::PoseSearch::FInteractionIsland(ToRawPtr(GetWorld()->PersistentLevel), this));
+}
 
-	check(SearchContextGroups.IsEmpty());
+void UPoseSearchInteractionSubsystem::DestroyIsland(int32 Index)
+{
+	delete Islands[Index];
+	Islands.RemoveAt(Index);
+}
 
+UE::PoseSearch::FInteractionIsland& UPoseSearchInteractionSubsystem::GetAvailableIsland()
+{
+	using namespace UE::PoseSearch;
+
+	for (FInteractionIsland* Island : Islands)
+	{
+		if (!Island->IsInitialized())
+		{
+			return *Island;
+		}
+	}
+
+	return CreateIsland();
+}
+
+void UPoseSearchInteractionSubsystem::DestroyAllIslands()
+{
+	for (int32 IslandIndex = Islands.Num() - 1; IslandIndex >= 0; --IslandIndex)
+	{
+		DestroyIsland(IslandIndex);
+	}
+}
+
+void UPoseSearchInteractionSubsystem::RegenerateAllIslands(TConstArrayView<UE::PoseSearch::FInteractionSearchContext> SearchContexts)
+{
+	QUICK_SCOPE_CYCLE_COUNTER(STAT_UPoseSearchInteractionSubsystem_RegenerateAllIslands);
+
+	using namespace UE::PoseSearch;
+
+	check(IsInGameThread());
+
+#if !NO_CVARS
+	if (!GVarPoseSearchInteractionCacheIslands)
+	{
+		// not caching the islands. Destroy them all!
+		DestroyAllIslands();
+	}
+	else
+#endif // !NO_CVARS
+	{
+		for (FInteractionIsland* Island : Islands)
+		{
+			CheckInteractionThreadSafety(Island);
+			Island->Uninitialize(true);
+		}
+	}
+
+	struct FInteractionSearchContextGroup
+	{
+		bool Contains(const FInteractionSearchContext& SearchContext) const
+		{
+			for (const TWeakObjectPtr<const UObject>& AnimContext : SearchContext.AnimContexts)
+			{
+				if (AnimContexts.Find(AnimContext.Get()))
+				{
+					return true;
+				}
+			}
+			return false;
+		}
+
+		void Add(const FInteractionSearchContext& SearchContext, int32 SearchContextIndex)
+		{
+			for (const TWeakObjectPtr<const UObject>& AnimContext : SearchContext.AnimContexts)
+			{
+				if (AnimContext.Get())
+				{
+					AnimContexts.Add(AnimContext.Get());
+				}
+			}
+
+			SearchContextsIndices.Add(SearchContextIndex);
+		}
+
+		void Merge(const FInteractionSearchContextGroup& SearchContextGroup)
+		{
+			for (const UObject* AnimContext : SearchContextGroup.AnimContexts)
+			{
+				check(AnimContext);
+				AnimContexts.Add(AnimContext);
+			}
+
+			for (int32 SearchContextsIndex : SearchContextGroup.SearchContextsIndices)
+			{
+				SearchContextsIndices.Add(SearchContextsIndex);
+			}
+		}
+
+		TSet<const UObject*, DefaultKeyFuncs<const UObject*>, TInlineSetAllocator<16, TMemStackSetAllocator<>>> AnimContexts;
+		TArray<int32, TInlineAllocator<16, TMemStackAllocator<>>> SearchContextsIndices;
+	};
+
+	// grouping SearchContexts AnimContext(s) in FInteractionSearchContextGroup(s). We'll create as many interaction islands as many groups
+	TArray<FInteractionSearchContextGroup, TInlineAllocator<PreallocatedSearchesNum, TMemStackAllocator<>>> SearchContextGroups;
 	for (int32 SearchContextIndex = 0; SearchContextIndex < SearchContexts.Num(); ++SearchContextIndex)
 	{
 		const FInteractionSearchContext& SearchContext = SearchContexts[SearchContextIndex];
@@ -216,85 +279,29 @@ static void GenerateInteractionSearchContextGroups(const FInteractionSearchConte
 			SearchContextGroups.AddDefaulted_GetRef().Add(SearchContext, SearchContextIndex);
 		}
 	}
-}
 
-} // namespace UE::PoseSearch
-
-#if UE_POSE_SEARCH_ENABLE_INTERACTION_SUBSYSTEM_CRITICAL_SECTION
-FCriticalSection UPoseSearchInteractionSubsystem::RetrieveSubsystemMutex;
-#endif // UE_POSE_SEARCH_ENABLE_INTERACTION_SUBSYSTEM_CRITICAL_SECTION
-
-UE::PoseSearch::FInteractionIsland& UPoseSearchInteractionSubsystem::CreateIsland()
-{
-	return *Islands.Add_GetRef(new UE::PoseSearch::FInteractionIsland(ToRawPtr(GetWorld()->PersistentLevel), this));
-}
-
-void UPoseSearchInteractionSubsystem::DestroyIsland(int32 Index)
-{
-	delete Islands[Index];
-	Islands.RemoveAt(Index);
-}
-
-UE::PoseSearch::FInteractionIsland& UPoseSearchInteractionSubsystem::GetAvailableIsland()
-{
-	using namespace UE::PoseSearch;
-
-	for (FInteractionIsland* Island : Islands)
+	for (FInteractionSearchContextGroup& SearchContextGroup : SearchContextGroups)
 	{
-		if (Island->IsUninjected())
-		{
-			return *Island;
-		}
-	}
-
-	return CreateIsland();
-}
-
-void UPoseSearchInteractionSubsystem::DestroyAllIslands()
-{
-	for (int32 IslandIndex = Islands.Num() - 1; IslandIndex >= 0; --IslandIndex)
-	{
-		DestroyIsland(IslandIndex);
-	}
-}
-
-void UPoseSearchInteractionSubsystem::RegenerateAllIslands(TConstArrayView<UE::PoseSearch::FInteractionSearchContextGroup> SearchContextGroups, TConstArrayView<UE::PoseSearch::FInteractionSearchContext> SearchContexts)
-{
-	QUICK_SCOPE_CYCLE_COUNTER(STAT_UPoseSearchInteractionSubsystem_RegenerateAllIslands);
-
-	using namespace UE::PoseSearch;
-
-	check(IsInGameThread());
-
-#if !NO_CVARS
-	if (!GVarPoseSearchInteractionCacheIslands)
-	{
-		// not caching the islands. Destroy them all!
-		DestroyAllIslands();
-	}
-	else
-#endif // !NO_CVARS
-	{
-		for (FInteractionIsland* Island : Islands)
-		{
-			CheckInteractionThreadSafety(Island);
-			Island->Uninject(true);
-		}
-	}
-
-	for (const FInteractionSearchContextGroup& SearchContextGroup : SearchContextGroups)
-	{
+		// @todo: search for the most suitable island to reuse to avoid having to Uninitialize/RemoveTickDependencies and InjectToActor right away
 		FInteractionIsland& Island = GetAvailableIsland();
 		CheckInteractionThreadSafety(&Island);
 
-		for (const UObject* AnimContext : SearchContextGroup.AnimContexts)
-		{
-			Island.InjectToActor(AnimContext);
-		}
-
+		// initializing the island with its assigned SearchContexts
+		bool bAreTickDependenciesRequired = false;
+		check(Island.GetSearchContexts().IsEmpty());
 		for (int32 SearchContextsIndex : SearchContextGroup.SearchContextsIndices)
 		{
-			Island.AddSearchContext(SearchContexts[SearchContextsIndex]);
+			const FInteractionSearchContext& SearchContext = SearchContexts[SearchContextsIndex];
+			// if there're at least two AnimContext(s) potentially interacting with each other 
+			// (where the search involves 2+ characters) tick dependencies are required to be thread safe
+			bAreTickDependenciesRequired |= SearchContext.AnimContexts.Num() > 1;
+			Island.AddSearchContext(SearchContext);
+		}
+
+		// injecting tick dependencies between island AnimContext
+		for (const UObject* AnimContext : SearchContextGroup.AnimContexts)
+		{
+			Island.InjectToActor(AnimContext, bAreTickDependenciesRequired);
 		}
 	}
 }
@@ -690,7 +697,14 @@ void UPoseSearchInteractionSubsystem::GenerateSearchContexts(UE::PoseSearch::FIn
 		{
 			for (const FAnimContextInfo& AnimContextInfo : AnimContextInfos)
 			{
-				if (!AnimContextInfo.NearbyAnimContextInfos.IsEmpty() && !VisitedAnimContextInfos.Find(&AnimContextInfo))
+				if (AnimContextInfo.NearbyAnimContextInfos.IsEmpty())
+				{
+					check(!VisitedAnimContextInfos.Find(&AnimContextInfo));
+					// no need to add this context to the VisitedAnimContextInfos since it's isolated!
+					OnNewAnimAnimContextInfoFound(AnimContextInfo);
+					OnDoneGroupingAnimContexts();
+				}
+				else if(!VisitedAnimContextInfos.Find(&AnimContextInfo))
 				{
 					// starting the evaluation of a new set of grouped AnimContext(s)
 
@@ -910,7 +924,7 @@ void UPoseSearchInteractionSubsystem::Tick(float DeltaSeconds)
 		bool bAllUninjected = true;
 		for (FInteractionIsland* Island : Islands)
 		{
-			if (!Island->IsUninjected())
+			if (Island->IsInitialized())
 			{
 				bAllUninjected = false;
 			}
@@ -935,15 +949,12 @@ void UPoseSearchInteractionSubsystem::Tick(float DeltaSeconds)
 	// populating the continuing pose properties for the SearchContexts from the current Islands
 	PopulateContinuingProperties(DeltaSeconds, SearchContexts);
 	
-	// generating groups of AnimContext(s) from the SearchContexts to be able to generate islands later on
-	FInteractionSearchContextGroups SearchContextGroups;
-	GenerateInteractionSearchContextGroups(SearchContexts, SearchContextGroups);
-
 #if ENABLE_DRAW_DEBUG && ENABLE_ANIM_DEBUG
-	DebugDraw();
+	// drawing the current frame islands to be consistent with the search, before regenerating the islands with the newly published availabilities
+	DebugDrawIslands();
 #endif // ENABLE_DRAW_DEBUG && ENABLE_ANIM_DEBUG
 
-	RegenerateAllIslands(SearchContextGroups, SearchContexts);
+	RegenerateAllIslands(SearchContexts);
 
 	// clearing up AvailabilitiesMap for the next frame
 	ResetAvailabilities();
@@ -1007,7 +1018,7 @@ void UPoseSearchInteractionSubsystem::Query_AnyThread(const TArrayView<const FPo
 }
 
 #if ENABLE_DRAW_DEBUG && ENABLE_ANIM_DEBUG
-void UPoseSearchInteractionSubsystem::DebugDraw() const
+void UPoseSearchInteractionSubsystem::DebugDrawIslands() const
 {
 	using namespace UE::PoseSearch;
 
@@ -1039,7 +1050,7 @@ void UPoseSearchInteractionSubsystem::DebugDraw() const
 
 	for (const FInteractionIsland* Island : Islands)
 	{
-		if (!Island->IsUninjected())
+		if (Island->IsInitialized())
 		{
 			const FColor& Color = Colors[CurrentColorIndex];
 
@@ -1059,8 +1070,21 @@ void UPoseSearchInteractionSubsystem::DebugDraw() const
 
 							if (MaxBroadPhaseRadius > UE_SMALL_NUMBER)
 							{
-								const FVector Position = GetContextLocation(AnimContext);
-								DrawDebugCircle(GetWorld(), Position, MaxBroadPhaseRadius, 40, Color, false, 0.f, SDPG_Foreground, 0.f, FVector::XAxisVector, FVector::YAxisVector, false);
+								const UWorld* World = GetWorld();
+								const FTransform& Transform = GetContextTransform(AnimContext);
+								DrawDebugCircle(World, Transform.GetLocation(), MaxBroadPhaseRadius, 40, Color, false, 0.f, SDPG_Foreground, 0.f, FVector::XAxisVector, FVector::YAxisVector, false);
+
+								if (!Island->HasTickDependencies())
+								{
+									const FVector ForwardAxisStart = Transform.TransformPosition(FVector::ForwardVector * MaxBroadPhaseRadius);
+									const FVector ForwardAxisEnd = Transform.TransformPosition(FVector::ForwardVector * -MaxBroadPhaseRadius);
+
+									const FVector LeftAxisStart = Transform.TransformPosition(FVector::LeftVector * MaxBroadPhaseRadius);
+									const FVector LeftAxisEnd = Transform.TransformPosition(FVector::LeftVector * -MaxBroadPhaseRadius);
+
+									DrawDebugLine(World, ForwardAxisStart, ForwardAxisEnd, Color, false, 0.f, SDPG_Foreground, 0.f);
+									DrawDebugLine(World, LeftAxisStart, LeftAxisEnd, Color, false, 0.f, SDPG_Foreground, 0.f);
+								}
 							}
 						}
 					}

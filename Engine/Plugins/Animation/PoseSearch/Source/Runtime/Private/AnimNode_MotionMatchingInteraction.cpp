@@ -90,18 +90,15 @@ void FAnimNode_MotionMatchingInteraction::UpdateAssetPlayer(const FAnimationUpda
 			RoledAnimAsset = SingleAnimAsset;
 		}
 
-		if (RoledAnimAsset)
+		if (RoledAnimAsset && (AnimPlayers.IsEmpty() || !CurrentResult.bIsContinuingPoseSearch))
 		{
-			if (AnimPlayers.IsEmpty() || !CurrentResult.bIsContinuingPoseSearch)
-			{
-				const FPoseSearchRoledSkeleton* RoledSkeleton = CurrentResult.SelectedDatabase->Schema->GetRoledSkeleton(CurrentResult.Role);
-				check(RoledSkeleton);
+			const FPoseSearchRoledSkeleton* RoledSkeleton = CurrentResult.SelectedDatabase->Schema->GetRoledSkeleton(CurrentResult.Role);
+			check(RoledSkeleton);
 
-				BlendTo(Context, RoledAnimAsset, CurrentResult.SelectedTime, CurrentResult.bLoop, CurrentResult.bIsMirrored, RoledSkeleton->MirrorDataTable.Get(),
-					BlendTime, BlendProfile, BlendOption, bUseInertialBlend, CurrentResult.BlendParameters, CurrentResult.WantedPlayRate);
+			BlendTo(Context, RoledAnimAsset, CurrentResult.SelectedTime, CurrentResult.bLoop, CurrentResult.bIsMirrored, RoledSkeleton->MirrorDataTable.Get(),
+				BlendTime, BlendProfile, BlendOption, bUseInertialBlend, CurrentResult.BlendParameters, CurrentResult.WantedPlayRate);
 
-				bBlendToExecuted = true;
-			}
+			bBlendToExecuted = true;
 		}
 	}
 	else
@@ -123,8 +120,7 @@ void FAnimNode_MotionMatchingInteraction::UpdateAssetPlayer(const FAnimationUpda
 	}
 #endif // ENABLE_ANIM_DEBUG
 
-	// bypassing FAnimNode_BlendStack::UpdateAssetPlayer, since we overridden its behaviour
-	FAnimNode_BlendStack_Standalone::UpdateAssetPlayer(Context);
+	Super::UpdateAssetPlayer(Context);
 }
 
 void FAnimNode_MotionMatchingInteraction::Evaluate_AnyThread(FPoseContext& Output)
