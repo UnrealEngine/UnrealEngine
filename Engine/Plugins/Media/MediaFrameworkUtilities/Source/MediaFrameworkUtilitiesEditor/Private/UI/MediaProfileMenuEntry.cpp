@@ -46,7 +46,7 @@ struct FMediaProfileMenuEntryImpl
 		UToolMenu* Menu = UToolMenus::Get()->ExtendMenu("LevelEditor.LevelEditorToolBar.User");
 		FToolMenuSection& Section = Menu->FindOrAddSection("MediaProfile");
 
-		auto ButtonTooltipLambda = [this]()
+		auto ButtonTooltipLambda = [this]() -> FText
 		{
 			UMediaProfile* MediaProfile = IMediaProfileManager::Get().GetCurrentMediaProfile();
 			if (MediaProfile == nullptr)
@@ -62,7 +62,7 @@ struct FMediaProfileMenuEntryImpl
 			FMediaProfileCommands::Get().Edit,
 			LOCTEXT("MediaProfile_Label", "Media Profile"),
 			MakeAttributeLambda(ButtonTooltipLambda),
-			FSlateIcon(FMediaFrameworkUtilitiesEditorStyle::GetStyleSetName(), TEXT("ToolbarIcon.MediaProfile"))
+			FSlateIcon(FMediaFrameworkUtilitiesEditorStyle::GetStyleSetName(), TEXT("ToolbarIcon.Edit"))
 		);
 		MediaProfileButtonEntry.SetCommandList(Actions);
 
