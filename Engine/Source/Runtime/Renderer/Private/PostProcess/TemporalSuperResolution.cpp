@@ -794,11 +794,13 @@ class FTSRRejectShadingCS : public FTSRConvolutionNetworkShader
 
 	class FFlickeringDetectionDim : SHADER_PERMUTATION_BOOL("DIM_FLICKERING_DETECTION");
 	class FHistoryResurrectionDim : SHADER_PERMUTATION_BOOL("DIM_HISTORY_RESURRECTION");
+	class FThinGeometryDetectionDim : SHADER_PERMUTATION_BOOL("DIM_THIN_GEOMETRY_DETECTION");
 
 	using FPermutationDomain = TShaderPermutationDomain<
 		FTSRConvolutionNetworkShader::FPermutationDomain,
 		FFlickeringDetectionDim,
-		FHistoryResurrectionDim>;
+		FHistoryResurrectionDim,
+		FThinGeometryDetectionDim>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FTSRCommonParameters, CommonParameters)
@@ -2434,6 +2436,7 @@ FDefaultTemporalUpscaler::FOutputs AddTemporalSuperResolutionPasses(
 		PermutationVector.Set<FTSRConvolutionNetworkShader::FPermutationDomain>(ConvolutionNetworkPermutationVector);
 		PermutationVector.Set<FTSRRejectShadingCS::FFlickeringDetectionDim>(FlickeringFramePeriod > 0.0f);
 		PermutationVector.Set<FTSRRejectShadingCS::FHistoryResurrectionDim>(bCanResurrectHistory);
+		PermutationVector.Set<FTSRRejectShadingCS::FThinGeometryDetectionDim>(PassConfig.ThinGeometryDetectionEnable);
 		PermutationVector = FTSRRejectShadingCS::RemapPermutation(PermutationVector);
 
 		const int32 GroupTileSize = 32;

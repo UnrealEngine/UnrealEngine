@@ -19,6 +19,7 @@
 
 #define CONFIG_HISTORY_RESURRECTION (DIM_HISTORY_RESURRECTION)
 
+#define CONFIG_THIN_GEOMETRY_DETECTION (DIM_THIN_GEOMETRY_DETECTION)
 
 //------------------------------------------------------- CONSTANTS
 
@@ -719,6 +720,7 @@ void MainCS(
 	} // if (bComputeResurrection)
 	#endif // CONFIG_HISTORY_RESURRECTION
 	
+    #if CONFIG_THIN_GEOMETRY_DETECTION
 	PLATFORM_SPECIFIC_ISOLATE
 	{
 		tsr_tensor_short2 PixelPos = ComputePixelPos();
@@ -727,6 +729,7 @@ void MainCS(
 		RejectionBlendFinal = lerp(RejectionBlendFinal, tsr_tensor_half::Const(tsr_half(1.0)), IsThinGeometryEdge);
 		RejectionClampBlend = lerp(RejectionClampBlend, tsr_tensor_half::Const(tsr_half(1.0)), IsThinGeometryEdge);
 	}
+    #endif
 	
 	// Update the guide for next frame.
 	tsr_tensor_halfC FinalGuide;
