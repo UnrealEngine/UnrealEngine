@@ -42,7 +42,7 @@ namespace UnrealBuildBase
 				}
 				else
 				{
-					throw new BuildLogEventException("A conflicting instance of {Mutex} is already running.", mutexName);
+					throw new BuildLogEventException(new CompilationResultException(CompilationResult.ConflictingInstance), "A conflicting instance of {Mutex} is already running.", mutexName);
 				}
 			}
 		}

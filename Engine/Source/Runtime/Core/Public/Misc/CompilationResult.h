@@ -35,6 +35,8 @@ namespace ECompilationResult
 		RulesError = 8,
 		/** Compilation failed due to invalid action graph */
 		ActionGraphInvalid = 9,
+		/** Another instance of UBT was already running */
+		ConflictingInstance = 10,
 		/** Compilation is not supported in the current build */
 		Unsupported,
 		/** Unknown error */

@@ -72,6 +72,11 @@ namespace EpicGames.Core
 		ActionGraphInvalid = 9,
 
 		/// <summary>
+		/// Another instance of UBT was already running
+		/// </summary>
+		ConflictingInstance = 10,
+
+		/// <summary>
 		/// Compilation is not supported in the current build
 		/// </summary>
 		Unsupported,
