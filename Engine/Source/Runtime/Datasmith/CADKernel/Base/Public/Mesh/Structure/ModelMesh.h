@@ -44,6 +44,8 @@ class CADKERNEL_API FModelMesh : public FEntityGeom
 
 public:
 
+	const TArray<TArray<FVector>*>& GetGlobalPointCloud() const { return GlobalPointCloud; };
+
 	int32 GetFaceCount() const
 	{
 		return FaceMeshes.Num();

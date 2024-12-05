@@ -4,6 +4,8 @@
 
 #include "CoreMinimal.h"
 
+#include "TechSoftIncludes.h"
+
 #include "ParametricSurfaceData.generated.h"
 
 namespace UE::CADKernel
@@ -11,17 +13,25 @@ namespace UE::CADKernel
 	class FModel;
 }
 
+namespace UE::Geometry
+{
+	class FDynamicMesh3;
+}
+
 class UStaticMesh;
 struct FMeshDescription;
 
 typedef void A3DRiRepresentationItem;
+typedef void A3DAsmModelFile;
 
 struct FUnitConverter
 {
-	static const double CentimeterToMillimeter;
-	static const double MillimeterToCentimeter;
-	static const double CentimeterToMeter;
-	static const double MillimeterToMeter;
+	static const double CADKERNELENGINE_API CentimeterToMillimeter;
+	static const double CADKERNELENGINE_API MillimeterToCentimeter;
+	static const double CADKERNELENGINE_API CentimeterToMeter;
+	static const double CADKERNELENGINE_API MeterToCentimeter;
+	static const double CADKERNELENGINE_API MillimeterToMeter;
+	static const double CADKERNELENGINE_API MeterToMillimeter;
 };
 
 UENUM()
@@ -103,9 +113,9 @@ struct CADKERNELENGINE_API FCADKernelTessellationSettings
 		, MaxEdgeLength(InMaxEdgeLength)
 		, NormalTolerance(InNormalTolerance)
 		, StitchingTechnique(InStitchingTechnique)
+		, bUseCADKernel(bInUseCADKernel)
 		, GeometricTolerance(InGeometricTolerance)
 		, StitchingTolerance(InStichingTolerance)
-		, bUseCADKernel(bInUseCADKernel)
 	{
 	}
 
@@ -138,7 +148,7 @@ public:
 
 
 	/**
-	 * Stitching technique applied on neighbouring surfaces before tessellation.
+	 * Stitching technique applied on neighboring surfaces before tessellation.
 	 * None : No stitching applied. This is the default.
 	 * Sewing : Connects surfaces which physically share a boundary but not topologically within a set of objects.
 	 *          This technique can modify the structure of the model by removing and adding objects.
@@ -146,6 +156,18 @@ public:
 	 */
 	UPROPERTY(config, EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category = "Geometry & Tessellation Options", meta = (ToolTip = "Stitching technique applied on model before tessellation. Sewing could impact number of objects."))
 	ECADKernelStitchingTechnique StitchingTechnique;
+
+	/**
+	 * Indicates which tessellator to use CADKernel or TechSoft. By default it is CADKernel.
+	 */
+	UPROPERTY(config, EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category = "Geometry & Tessellation Options", meta = (DisplayName = "Use CADKernel", Tooltip = "When true uses CADKernel tessellator. Otherwise, TechSoft's tessellator is used. Default is true.", editCondition = "bWithTechSoft == true"))
+	bool bUseCADKernel = true;
+
+	/**
+	 * Indicates which tessellator to use CADKernel or TechSoft. By default it is CADKernel.
+	 */
+	UPROPERTY(config, EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category = "Geometry & Tessellation Options", meta = (Tooltip = "If true, enables the removal of T-Junctions from the resulting mesh. Default is false."))
+	bool bResolveTJunctions = false;
 
 protected:
 	/**
@@ -165,12 +187,6 @@ protected:
 	double StitchingTolerance = 0.001;
 
 public:
-	/**
-	 * Indicates which tessellator to use CADKernel or TechSoft. By default it is CADKernel.
-	 */
-	UPROPERTY(config, EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category = "Geometry & Tessellation Options", meta = (DisplayName = "Use CADKernel", Tooltip = "When true uses CADKernel tessellator. Otherwise, TechSoft's tessellator is used. Default is true.", editCondition = "bWithTechSoft == true"))
-	bool bUseCADKernel = true;
-	
 	/*
 	 ** Value to convert imported geometrical values to cm which is UE's unit.
 	 ** Default value is 0.1 as CADKernel's and most CAD formats' unit is millimeter.
@@ -179,8 +195,11 @@ public:
 	UPROPERTY()
 	double UnitMultiplier = 0.1;
 
-	UPROPERTY(Transient)
+#ifdef WITH_HOOPS
 	bool bWithTechSoft = true;
+#else
+	bool bWithTechSoft = false;
+#endif
 
 	bool operator == (const FCADKernelTessellationSettings& Other) const
 	{
@@ -214,8 +233,8 @@ public:
 UENUM()
 enum class ECADKernelRetessellationRule : uint8
 {
-	All = 0,
-	SkipDeletedSurfaces,
+	AllFaces = 0,
+	SkipDeletedFaces,
 };
 
 USTRUCT(BlueprintType)
@@ -223,19 +242,20 @@ struct CADKERNELENGINE_API FCADKernelRetessellationSettings : public FCADKernelT
 {
 	GENERATED_BODY()
 
-	FCADKernelRetessellationSettings(double InChordTolerance = 0.2f, double InMaxEdgeLength = 0.0f, double InNormalTolerance = 20.0f, ECADKernelStitchingTechnique InStitchingTechnique = ECADKernelStitchingTechnique::StitchingSew, ECADKernelRetessellationRule InRetessellationRule = ECADKernelRetessellationRule::All)
+	FCADKernelRetessellationSettings(double InChordTolerance = 0.2f, double InMaxEdgeLength = 0.0f, double InNormalTolerance = 20.0f, ECADKernelStitchingTechnique InStitchingTechnique = ECADKernelStitchingTechnique::StitchingSew, ECADKernelRetessellationRule InRetessellationRule = ECADKernelRetessellationRule::AllFaces)
 		: FCADKernelTessellationSettings(InChordTolerance, InMaxEdgeLength, InNormalTolerance, InStitchingTechnique)
 		, RetessellationRule(InRetessellationRule)
 	{
 	}
 
-	FCADKernelRetessellationSettings(const FCADKernelTessellationSettings& TessellationSettings)
+	FCADKernelRetessellationSettings(const FCADKernelTessellationSettings& TessellationSettings, ECADKernelRetessellationRule InRetessellationRule = ECADKernelRetessellationRule::AllFaces)
 		: FCADKernelTessellationSettings(TessellationSettings)
+		, RetessellationRule(InRetessellationRule)
 	{
 	}
 
 	UPROPERTY(config, EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category = "Retessellation Settings", meta = (ToolTip = "Regenerate deleted surfaces during retesselate or ignore them"))
-	ECADKernelRetessellationRule RetessellationRule = ECADKernelRetessellationRule::All;
+	ECADKernelRetessellationRule RetessellationRule = ECADKernelRetessellationRule::AllFaces;
 };
 
 UCLASS(meta = (DisplayName = "CADKernel Parametric Surface Data"))
@@ -248,18 +268,6 @@ public:
 	virtual bool IsValid() { return CADKernelRawData.Num() > 0 || TechSoftRawData.Num() > 0; }
 
 	virtual bool SetFromFile(const TCHAR* FilePath, bool bForTechSoft = false);
-	
-	virtual void SetRawData(const TArray<uint8>& InRawData, bool bForTechSoft = false)
-	{
-		TArray<uint8>& RawData = bForTechSoft ? TechSoftRawData : CADKernelRawData;
-		RawData = InRawData;
-	}
-
-	virtual void SetRawData(TArray<uint8>&& InRawData, bool bForTechSoft = false)
-	{
-		TArray<uint8>& RawData = bForTechSoft ? TechSoftRawData : CADKernelRawData;
-		RawData = MoveTemp(InRawData);
-	}
 
 	void SetModelParameters(const FCADKernelModelParameters& InModelParameters) { ModelParameters = InModelParameters; }
 	const FCADKernelModelParameters& GetModelParameters() const { return ModelParameters; }
@@ -274,7 +282,14 @@ public:
 
 	const TArray<uint8>& GetRawData(bool bForTechSoft = false) const { return bForTechSoft ? TechSoftRawData : CADKernelRawData; }
 	
-	TSharedPtr<UE::CADKernel::FModel> LoadModel();
+	TSharedPtr<UE::CADKernel::FModel> GetModel();
+	A3DRiRepresentationItem* GetRepresentation();
+
+	bool Tessellate(UE::Geometry::FDynamicMesh3& MeshOut);
+	bool Tessellate(FMeshDescription& MeshOut);
+
+	bool Retessellate(const FCADKernelRetessellationSettings& Settings, UE::Geometry::FDynamicMesh3& MeshOut);
+	bool Retessellate(const FCADKernelRetessellationSettings& Settings, FMeshDescription& MeshOut);
 
 protected:
 	virtual void Serialize(FArchive& Ar) override;
@@ -291,5 +306,18 @@ protected:
 
 	TArray<uint8> CADKernelRawData;
 	TArray<uint8> TechSoftRawData;
+
+private:
+	/*
+	 ** The SetRawData is only for internal use to facilitate the transition
+	 ** out of UDatasmithParametricSurfaceData into the new UParametricSurfaceData class
+	 */
+	virtual void SetRawData(const TArray<uint8>& InRawData, bool bForTechSoft = false)
+	{
+		TArray<uint8>& RawData = bForTechSoft ? TechSoftRawData : CADKernelRawData;
+		RawData = InRawData;
+	}
+	friend class UTechSoftParametricSurfaceData;
+	friend class UCADKernelParametricSurfaceData;
 };
 

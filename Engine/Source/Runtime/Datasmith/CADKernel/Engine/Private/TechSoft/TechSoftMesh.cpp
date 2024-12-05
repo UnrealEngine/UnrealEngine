@@ -10,12 +10,613 @@
 namespace UE::CADKernel::TechSoftUtilities
 {
 	using namespace UE::CADKernel;
+	using namespace UE::CADKernel::MeshUtilities;
 
-	class FRepresentationToMeshHelper
+	class FFaceTriangleCollector
+	{
+	private:
+		const A3DUns32* TriangulatedIndexes = nullptr;
+		const TArrayView<FVector>& TessellationNormals;
+		const TArrayView<FVector2d>& TessellationTexCoords;
+		
+		int32 LastVertexIndex = 0;
+		int32 GroupID = INDEX_NONE;
+		uint32 MaterialID = INDEX_NONE;
+		TArray<FVector3f> FaceNormals;
+		TArray<FVector2f> FaceTexCoords;
+		TArray<FMeshWrapperAbstract::FFaceTriangle> FaceTriangles;
+		FVector2d UVScale;
+
+	public:
+		struct FCollectionResult
+		{
+			TArray<FVector3f> Normals;
+			TArray<FVector2f> TexCoords;
+			TArray<FMeshWrapperAbstract::FFaceTriangle> FaceTriangles;
+		};
+
+		FFaceTriangleCollector(const A3DUns32* InTriangulatedIndexes, const TArrayView<FVector>& InNormals, const TArrayView<FVector2d>& InTexCoords)
+			: TriangulatedIndexes(InTriangulatedIndexes)
+			, TessellationNormals(InNormals)
+			, TessellationTexCoords(InTexCoords)
+		{
+		}
+
+		bool CollectTriangles(const A3DTessFaceData& FaceTessData, const A3DTopoFace* TopoFace, int32 InGroupID, FCollectionResult& Result);
+
+		void AddFaceTriangle(const uint32 TriangleCount, uint32& StartIndexInOut);
+		void AddFaceTriangleWithUniqueNormal(const uint32 TriCount, uint32& StartIndexInOut);
+		void AddFaceTriangleWithUniqueNormalAndTexture(const uint32 TriCount, const uint32 TexOffset, uint32& StartIndexInOut);
+		void AddFaceTriangleWithTexture(const uint32 TriCount, const uint32 TexOffset, uint32& StartIndexInOut);
+
+		void AddFaceTriangleFan(const uint32 TriCount, uint32& StartIndexInOut);
+		void AddFaceTriangleFanWithUniqueNormal(const uint32 TriCount, uint32& StartIndexInOut);
+		void AddFaceTriangleFanWithUniqueNormalAndTexture(const uint32 TriCout, const uint32 TexOffset, uint32& StartIndexInOut);
+		void AddFaceTriangleFanWithTexture(const uint32 TriCount, const uint32 TexOffset, uint32& StartIndexInOut);
+
+		void AddFaceTriangleStripe(const uint32 TriCount, uint32& StartIndexInOut);
+		void AddFaceTriangleStripeWithTexture(const uint32 TriCount, const uint32 TexOffset, uint32& StartIndexInOut);
+		void AddFaceTriangleStripeWithUniqueNormal(const uint32 TriCount, uint32& StartIndexInOut);
+		void AddFaceTriangleStripeWithUniqueNormalAndTexture(const uint32 TriCount, const uint32 TexOffset, uint32& StartIndexInOut);
+
+		void AddTriangle(const FArray3i& VertexIndices, const FArray3i& NormalIndices, const FArray3i& TexCoordIndicies)
+		{
+			const int32 NextIndex = FaceNormals.Num();
+			const FArray3i OtherIndices{ NextIndex + 0, NextIndex + 1, NextIndex + 2 };
+
+			const FVector3f Normals[3]{
+				{FVector3f(TessellationNormals[NormalIndices[0]])},
+				{FVector3f(TessellationNormals[NormalIndices[1]])},
+				{FVector3f(TessellationNormals[NormalIndices[2]])},
+			};
+			FaceNormals.Append(Normals, 3);
+
+			const FVector2f TexCoords[3]{
+				{FVector2f(TessellationTexCoords[TexCoordIndicies[0]] * UVScale)},
+				{FVector2f(TessellationTexCoords[TexCoordIndicies[1]] * UVScale)},
+				{FVector2f(TessellationTexCoords[TexCoordIndicies[2]] * UVScale)},
+			};
+			FaceTexCoords.Append(TexCoords, 3);
+
+			FaceTriangles.Emplace(GroupID, MaterialID, VertexIndices, OtherIndices, OtherIndices);
+		}
+	};
+
+	void FFaceTriangleCollector::AddFaceTriangle(const uint32 TriCount, uint32& StartIndexInOut)
+	{
+		FArray3i VertexIndices;
+		FArray3i NormalIndices;
+		FArray3i TexCoordIndices(0, 0, 0);
+
+		// Get Triangles
+		for (uint32 Index = 0; Index < TriCount; ++Index)
+		{
+			NormalIndices[0] = TriangulatedIndexes[StartIndexInOut++];
+			VertexIndices[0] = TriangulatedIndexes[StartIndexInOut++] / 3;
+			NormalIndices[1] = TriangulatedIndexes[StartIndexInOut++];
+			VertexIndices[1] = TriangulatedIndexes[StartIndexInOut++] / 3;
+			NormalIndices[2] = TriangulatedIndexes[StartIndexInOut++];
+			VertexIndices[2] = TriangulatedIndexes[StartIndexInOut++] / 3;
+
+			AddTriangle(VertexIndices, NormalIndices, TexCoordIndices);
+		}
+	}
+
+	void FFaceTriangleCollector::AddFaceTriangleWithUniqueNormal(const uint32 TriCount, uint32& StartIndexInOut)
+	{
+		FArray3i VertexIndices;
+		FArray3i NormalIndices;
+		FArray3i TexCoordIndices(0, 0, 0);
+
+		for (uint32 Index = 0; Index < TriCount; ++Index)
+		{
+			NormalIndices[0] = TriangulatedIndexes[StartIndexInOut++];
+			NormalIndices[1] = NormalIndices[0];
+			NormalIndices[2] = NormalIndices[0];
+
+			VertexIndices[0] = TriangulatedIndexes[StartIndexInOut++] / 3;
+			VertexIndices[1] = TriangulatedIndexes[StartIndexInOut++] / 3;
+			VertexIndices[2] = TriangulatedIndexes[StartIndexInOut++] / 3;
+
+			AddTriangle(VertexIndices, NormalIndices, TexCoordIndices);
+		}
+	}
+
+	void FFaceTriangleCollector::AddFaceTriangleWithUniqueNormalAndTexture(const uint32 TriCount, const uint32 TexOffset, uint32& StartIndexInOut)
+	{
+		FArray3i VertexIndices;
+		FArray3i NormalIndices;
+		FArray3i TexCoordIndices;
+
+		// Get Triangles
+		for (uint32 FArray3i = 0; FArray3i < TriCount; FArray3i++)
+		{
+			NormalIndices[0] = TriangulatedIndexes[StartIndexInOut++];
+			NormalIndices[1] = NormalIndices[0];
+			NormalIndices[2] = NormalIndices[0];
+
+			TexCoordIndices[0] = TriangulatedIndexes[StartIndexInOut];
+			StartIndexInOut += TexOffset;
+			VertexIndices[0] = TriangulatedIndexes[StartIndexInOut++] / 3;
+
+			TexCoordIndices[1] = TriangulatedIndexes[StartIndexInOut];
+			StartIndexInOut += TexOffset;
+			VertexIndices[1] = TriangulatedIndexes[StartIndexInOut++] / 3;
+
+			TexCoordIndices[2] = TriangulatedIndexes[StartIndexInOut];
+			StartIndexInOut += TexOffset;
+			VertexIndices[2] = TriangulatedIndexes[StartIndexInOut++] / 3;
+
+			AddTriangle(VertexIndices, NormalIndices, TexCoordIndices);
+		}
+	}
+
+	void FFaceTriangleCollector::AddFaceTriangleWithTexture(const uint32 TriCount, const uint32 TexOffset, uint32& StartIndexInOut)
+	{
+		FArray3i VertexIndices;
+		FArray3i NormalIndices;
+		FArray3i TexCoordIndices;
+
+		for (uint32 Index = 0; Index < TriCount; ++Index)
+		{
+			NormalIndices[0] = TriangulatedIndexes[StartIndexInOut++];
+			TexCoordIndices[0] = TriangulatedIndexes[StartIndexInOut];
+			StartIndexInOut += TexOffset;
+			VertexIndices[0] = TriangulatedIndexes[StartIndexInOut++] / 3;
+
+			NormalIndices[1] = TriangulatedIndexes[StartIndexInOut++];
+			TexCoordIndices[1] = TriangulatedIndexes[StartIndexInOut];
+			StartIndexInOut += TexOffset;
+			VertexIndices[1] = TriangulatedIndexes[StartIndexInOut++] / 3;
+
+			NormalIndices[2] = TriangulatedIndexes[StartIndexInOut++];
+			TexCoordIndices[2] = TriangulatedIndexes[StartIndexInOut];
+			StartIndexInOut += TexOffset;
+			VertexIndices[2] = TriangulatedIndexes[StartIndexInOut++] / 3;
+
+			AddTriangle(VertexIndices, NormalIndices, TexCoordIndices);
+		}
+	}
+
+	void FFaceTriangleCollector::AddFaceTriangleFan(const uint32 TriCount, uint32& StartIndexInOut)
+	{
+		FArray3i VertexIndices;
+		FArray3i NormalIndices;
+		FArray3i TexCoordIndices(0, 0, 0);
+
+		NormalIndices[0] = TriangulatedIndexes[StartIndexInOut++];
+		VertexIndices[0] = TriangulatedIndexes[StartIndexInOut++] / 3;
+		NormalIndices[1] = TriangulatedIndexes[StartIndexInOut++];
+		VertexIndices[1] = TriangulatedIndexes[StartIndexInOut++] / 3;
+
+		for (uint32 Index = 2; Index < TriCount; ++Index)
+		{
+			NormalIndices[2] = TriangulatedIndexes[StartIndexInOut++];
+			VertexIndices[2] = TriangulatedIndexes[StartIndexInOut++] / 3;
+
+			AddTriangle(VertexIndices, NormalIndices, TexCoordIndices);
+
+			NormalIndices[1] = NormalIndices[2];
+			VertexIndices[1] = VertexIndices[2];
+		}
+	}
+
+	void FFaceTriangleCollector::AddFaceTriangleFanWithUniqueNormal(const uint32 TriCount, uint32& StartIndexInOut)
+	{
+		FArray3i VertexIndices;
+		FArray3i NormalIndices;
+		FArray3i TexCoordIndices(0, 0, 0);
+
+
+		NormalIndices[0] = TriangulatedIndexes[StartIndexInOut++];
+		NormalIndices[1] = NormalIndices[0];
+		NormalIndices[2] = NormalIndices[0];
+
+		VertexIndices[0] = TriangulatedIndexes[StartIndexInOut++] / 3;
+		VertexIndices[1] = TriangulatedIndexes[StartIndexInOut++] / 3;
+
+		// Get Triangles
+		for (uint32 Index = 2; Index < TriCount; ++Index)
+		{
+			VertexIndices[2] = TriangulatedIndexes[StartIndexInOut++] / 3;
+
+			AddTriangle(VertexIndices, NormalIndices, TexCoordIndices);
+
+			VertexIndices[1] = VertexIndices[2];
+		}
+	}
+
+	void FFaceTriangleCollector::AddFaceTriangleFanWithUniqueNormalAndTexture(const uint32 TriCount, const uint32 TexOffset, uint32& StartIndexInOut)
+	{
+		FArray3i VertexIndices;
+		FArray3i NormalIndices;
+		FArray3i TexCoordIndices;
+
+		NormalIndices[0] = TriangulatedIndexes[StartIndexInOut++];
+		NormalIndices[1] = NormalIndices[0];
+		NormalIndices[2] = NormalIndices[0];
+
+		TexCoordIndices[0] = TriangulatedIndexes[StartIndexInOut];
+		StartIndexInOut += TexOffset;
+		VertexIndices[0] = TriangulatedIndexes[StartIndexInOut++] / 3;
+
+		TexCoordIndices[1] = TriangulatedIndexes[StartIndexInOut];
+		StartIndexInOut += TexOffset;
+		VertexIndices[1] = TriangulatedIndexes[StartIndexInOut++] / 3;
+
+		for (uint32 Index = 2; Index < TriCount; ++Index)
+		{
+			TexCoordIndices[2] = TriangulatedIndexes[StartIndexInOut];
+			StartIndexInOut += TexOffset;
+			VertexIndices[2] = TriangulatedIndexes[StartIndexInOut++] / 3;
+
+			AddTriangle(VertexIndices, NormalIndices, TexCoordIndices);
+
+			VertexIndices[1] = VertexIndices[2];
+			TexCoordIndices[1] = TexCoordIndices[2];
+		}
+	}
+
+	void FFaceTriangleCollector::AddFaceTriangleFanWithTexture(const uint32 TriCount, const uint32 TexOffset, uint32& StartIndexInOut)
+	{
+		FArray3i VertexIndices;
+		FArray3i NormalIndices;
+		FArray3i TexCoordIndices;
+
+		NormalIndices[0] = TriangulatedIndexes[StartIndexInOut++];
+		TexCoordIndices[0] = TriangulatedIndexes[StartIndexInOut];
+		StartIndexInOut += TexOffset;
+		VertexIndices[0] = TriangulatedIndexes[StartIndexInOut++] / 3;
+
+		NormalIndices[1] = TriangulatedIndexes[StartIndexInOut++];
+		TexCoordIndices[1] = TriangulatedIndexes[StartIndexInOut];
+		StartIndexInOut += TexOffset;
+		VertexIndices[1] = TriangulatedIndexes[StartIndexInOut++] / 3;
+
+		for (uint32 Index = 2; Index < TriCount; ++Index)
+		{
+			NormalIndices[2] = TriangulatedIndexes[StartIndexInOut++];
+			TexCoordIndices[2] = TriangulatedIndexes[StartIndexInOut];
+			StartIndexInOut += TexOffset;
+			VertexIndices[2] = TriangulatedIndexes[StartIndexInOut++] / 3;
+
+			AddTriangle(VertexIndices, NormalIndices, TexCoordIndices);
+
+			NormalIndices[1] = NormalIndices[2];
+			TexCoordIndices[1] = TexCoordIndices[2];
+			VertexIndices[1] = VertexIndices[2];
+		}
+	}
+
+	void FFaceTriangleCollector::AddFaceTriangleStripe(const uint32 TriCount, uint32& StartIndexInOut)
+	{
+		FArray3i VertexIndices;
+		FArray3i NormalIndices;
+		FArray3i TexCoordIndices;
+
+		NormalIndices[0] = TriangulatedIndexes[StartIndexInOut++];
+		VertexIndices[0] = TriangulatedIndexes[StartIndexInOut++] / 3;
+		NormalIndices[1] = TriangulatedIndexes[StartIndexInOut++];
+		VertexIndices[1] = TriangulatedIndexes[StartIndexInOut++] / 3;
+
+		for (uint32 Index = 2; Index < TriCount; ++Index)
+		{
+			NormalIndices[2] = TriangulatedIndexes[StartIndexInOut++];
+			VertexIndices[2] = TriangulatedIndexes[StartIndexInOut++] / 3;
+
+			AddTriangle(VertexIndices, NormalIndices, TexCoordIndices);
+
+			Index++;
+			if (Index == TriCount)
+			{
+				break;
+			}
+
+			Swap(VertexIndices[1], VertexIndices[2]);
+			Swap(NormalIndices[1], NormalIndices[2]);
+
+			NormalIndices[0] = TriangulatedIndexes[StartIndexInOut++];
+			VertexIndices[0] = TriangulatedIndexes[StartIndexInOut++] / 3;
+
+			AddTriangle(VertexIndices, NormalIndices, TexCoordIndices);
+
+			Swap(VertexIndices[0], VertexIndices[1]);
+			Swap(NormalIndices[0], NormalIndices[1]);
+		}
+	}
+
+	void FFaceTriangleCollector::AddFaceTriangleStripeWithTexture(const uint32 TriCount, const uint32 TexOffset, uint32& StartIndexInOut)
+	{
+		FArray3i VertexIndices;
+		FArray3i NormalIndices;
+		FArray3i TexCoordIndices;
+
+		NormalIndices[0] = TriangulatedIndexes[StartIndexInOut++];
+		TexCoordIndices[0] = TriangulatedIndexes[StartIndexInOut];
+		StartIndexInOut += TexOffset;
+		VertexIndices[0] = TriangulatedIndexes[StartIndexInOut++] / 3;
+		NormalIndices[1] = TriangulatedIndexes[StartIndexInOut++];
+		TexCoordIndices[1] = TriangulatedIndexes[StartIndexInOut];
+		StartIndexInOut += TexOffset;
+		VertexIndices[1] = TriangulatedIndexes[StartIndexInOut++] / 3;
+
+		for (uint32 Index = 2; Index < TriCount; ++Index)
+		{
+			NormalIndices[2] = TriangulatedIndexes[StartIndexInOut++];
+			TexCoordIndices[2] = TriangulatedIndexes[StartIndexInOut];
+			StartIndexInOut += TexOffset;
+			VertexIndices[2] = TriangulatedIndexes[StartIndexInOut++] / 3;
+
+			AddTriangle(VertexIndices, NormalIndices, TexCoordIndices);
+
+			Index++;
+			if (Index == TriCount)
+			{
+				break;
+			}
+
+			Swap(VertexIndices[1], VertexIndices[2]);
+			Swap(NormalIndices[1], NormalIndices[2]);
+			Swap(TexCoordIndices[1], TexCoordIndices[2]);
+
+			NormalIndices[0] = TriangulatedIndexes[StartIndexInOut++];
+			VertexIndices[0] = TriangulatedIndexes[StartIndexInOut++] / 3;
+
+			AddTriangle(VertexIndices, NormalIndices, TexCoordIndices);
+
+			Swap(VertexIndices[0], VertexIndices[1]);
+			Swap(NormalIndices[0], NormalIndices[1]);
+			Swap(TexCoordIndices[0], TexCoordIndices[1]);
+		}
+	}
+
+	void FFaceTriangleCollector::AddFaceTriangleStripeWithUniqueNormal(const uint32 TriCount, uint32& StartIndexInOut)
+	{
+		FArray3i VertexIndices;
+		FArray3i NormalIndices;
+		FArray3i TexCoordIndices;
+
+		NormalIndices[0] = TriangulatedIndexes[StartIndexInOut++];
+		NormalIndices[1] = NormalIndices[0];
+		NormalIndices[2] = NormalIndices[0];
+
+		VertexIndices[0] = TriangulatedIndexes[StartIndexInOut++] / 3;
+		VertexIndices[1] = TriangulatedIndexes[StartIndexInOut++] / 3;
+
+		for (uint32 Index = 2; Index < TriCount; ++Index)
+		{
+			VertexIndices[2] = TriangulatedIndexes[StartIndexInOut++] / 3;
+
+			AddTriangle(VertexIndices, NormalIndices, TexCoordIndices);
+
+			Index++;
+			if (Index == TriCount)
+			{
+				break;
+			}
+
+			Swap(VertexIndices[1], VertexIndices[2]);
+
+			VertexIndices[0] = TriangulatedIndexes[StartIndexInOut++] / 3;
+
+			AddTriangle(VertexIndices, NormalIndices, TexCoordIndices);
+
+			Swap(VertexIndices[0], VertexIndices[1]);
+		}
+	}
+
+	void FFaceTriangleCollector::AddFaceTriangleStripeWithUniqueNormalAndTexture(const uint32 TriCount, const uint32 TexOffset, uint32& StartIndexInOut)
+	{
+		FArray3i VertexIndices;
+		FArray3i NormalIndices;
+		FArray3i TexCoordIndices;
+
+		NormalIndices[0] = TriangulatedIndexes[StartIndexInOut++];
+		NormalIndices[1] = NormalIndices[0];
+		NormalIndices[2] = NormalIndices[0];
+
+		TexCoordIndices[0] = TriangulatedIndexes[StartIndexInOut];
+		StartIndexInOut += TexOffset;
+		VertexIndices[0] = TriangulatedIndexes[StartIndexInOut++] / 3;
+
+		TexCoordIndices[1] = TriangulatedIndexes[StartIndexInOut];
+		StartIndexInOut += TexOffset;
+		VertexIndices[1] = TriangulatedIndexes[StartIndexInOut++] / 3;
+
+		for (uint32 Index = 2; Index < TriCount; ++Index)
+		{
+			TexCoordIndices[2] = TriangulatedIndexes[StartIndexInOut];
+			StartIndexInOut += TexOffset;
+			VertexIndices[2] = TriangulatedIndexes[StartIndexInOut++] / 3;
+
+			AddTriangle(VertexIndices, NormalIndices, TexCoordIndices);
+
+			++Index;
+			if (Index == TriCount)
+			{
+				break;
+			}
+
+			Swap(VertexIndices[1], VertexIndices[2]);
+			Swap(TexCoordIndices[1], TexCoordIndices[2]);
+
+			TexCoordIndices[0] = TriangulatedIndexes[StartIndexInOut];
+			StartIndexInOut += TexOffset;
+			VertexIndices[0] = TriangulatedIndexes[StartIndexInOut++] / 3;
+
+			AddTriangle(VertexIndices, NormalIndices, TexCoordIndices);
+
+			Swap(VertexIndices[0], VertexIndices[1]);
+			Swap(TexCoordIndices[0], TexCoordIndices[1]);
+		}
+	}
+
+	bool FFaceTriangleCollector::CollectTriangles(const A3DTessFaceData& FaceTessData, const A3DTopoFace* TopoFace, int32 InGroupID, FFaceTriangleCollector::FCollectionResult& Result)
+	{
+		FaceNormals.Empty(FaceNormals.Num());
+		FaceTexCoords.Empty(FaceTexCoords.Num());
+		FaceTriangles.Empty(FaceTriangles.Num());
+		UVScale = FVector2d::UnitVector;
+
+		GroupID = InGroupID;
+		MaterialID = 0;
+		if (FaceTessData.m_uiStyleIndexesSize != 0)
+		{
+			// Store the StyleIndex on the MaterialName. It will be processed after tessellation
+			MaterialID = FaceTessData.m_puiStyleIndexes[0];
+		}
+
+		double TextureUnit = 1.;
+		// #cad_import: Where TextureUnit should come from?
+		UVScale = GetUVScale(TopoFace, TextureUnit);
+
+		LastVertexIndex = 0;
+		uint32 FaceSetIndex = 0;
+		bool bMustProcess = true;
+
+		uint32 LastTrianguleIndex = FaceTessData.m_uiStartTriangulated;
+		uint32 UsedEntitiesFlags = FaceTessData.m_usUsedEntitiesFlags;
+		LastVertexIndex = 0;
+
+		if (bMustProcess && UsedEntitiesFlags & kA3DTessFaceDataTriangle)
+		{
+			AddFaceTriangle(FaceTessData.m_puiSizesTriangulated[FaceSetIndex++], LastTrianguleIndex);
+			bMustProcess = FaceTessData.m_uiSizesTriangulatedSize > FaceSetIndex;
+		}
+
+		if (bMustProcess && UsedEntitiesFlags & kA3DTessFaceDataTriangleOneNormal)
+		{
+			AddFaceTriangleWithUniqueNormal(FaceTessData.m_puiSizesTriangulated[FaceSetIndex++], LastTrianguleIndex);
+			bMustProcess = FaceTessData.m_uiSizesTriangulatedSize > FaceSetIndex;
+		}
+
+		if (bMustProcess && UsedEntitiesFlags & kA3DTessFaceDataTriangleTextured)
+		{
+			AddFaceTriangleWithTexture(FaceTessData.m_puiSizesTriangulated[FaceSetIndex++], FaceTessData.m_uiTextureCoordIndexesSize, LastTrianguleIndex);
+			bMustProcess = FaceTessData.m_uiSizesTriangulatedSize > FaceSetIndex;
+		}
+
+		if (bMustProcess && UsedEntitiesFlags & kA3DTessFaceDataTriangleOneNormalTextured)
+		{
+			AddFaceTriangleWithUniqueNormalAndTexture(FaceTessData.m_puiSizesTriangulated[FaceSetIndex++], FaceTessData.m_uiTextureCoordIndexesSize, LastTrianguleIndex);
+			bMustProcess = FaceTessData.m_uiSizesTriangulatedSize > FaceSetIndex;
+		}
+
+		if (bMustProcess && UsedEntitiesFlags & kA3DTessFaceDataTriangleFan)
+		{
+			uint32 FanCount = FaceTessData.m_puiSizesTriangulated[FaceSetIndex++];
+			for (uint32 FanIndex = 0; FanIndex < FanCount; ++FanIndex)
+			{
+				uint32 VertexCount = FaceTessData.m_puiSizesTriangulated[FaceSetIndex++];
+				AddFaceTriangleFan(VertexCount, LastTrianguleIndex);
+			}
+			bMustProcess = FaceTessData.m_uiSizesTriangulatedSize > FaceSetIndex;
+		}
+
+		if (bMustProcess && UsedEntitiesFlags & kA3DTessFaceDataTriangleFanOneNormal)
+		{
+			uint32 FanCount = FaceTessData.m_puiSizesTriangulated[FaceSetIndex++] & kA3DTessFaceDataNormalMask;
+			for (uint32 FanIndex = 0; FanIndex < FanCount; ++FanIndex)
+			{
+				ensure((FaceTessData.m_puiSizesTriangulated[FaceSetIndex] & kA3DTessFaceDataNormalSingle) != 0);
+
+				uint32 VertexCount = FaceTessData.m_puiSizesTriangulated[FaceSetIndex++] & kA3DTessFaceDataNormalMask;
+				AddFaceTriangleFanWithUniqueNormal(VertexCount, LastTrianguleIndex);
+			}
+			bMustProcess = FaceTessData.m_uiSizesTriangulatedSize > FaceSetIndex;
+		}
+
+		if (bMustProcess && UsedEntitiesFlags & kA3DTessFaceDataTriangleFanTextured)
+		{
+			uint32 FanCount = FaceTessData.m_puiSizesTriangulated[FaceSetIndex++];
+			for (uint32 FanIndex = 0; FanIndex < FanCount; ++FanIndex)
+			{
+				uint32 VertexCount = FaceTessData.m_puiSizesTriangulated[FaceSetIndex++];
+				AddFaceTriangleFanWithTexture(VertexCount, FaceTessData.m_uiTextureCoordIndexesSize, LastTrianguleIndex);
+			}
+			bMustProcess = FaceTessData.m_uiSizesTriangulatedSize > FaceSetIndex;
+		}
+
+		if (bMustProcess && UsedEntitiesFlags & kA3DTessFaceDataTriangleFanOneNormalTextured)
+		{
+			uint32 FanCount = FaceTessData.m_puiSizesTriangulated[FaceSetIndex++] & kA3DTessFaceDataNormalMask;
+			for (uint32 FanIndex = 0; FanIndex < FanCount; ++FanIndex)
+			{
+				ensure((FaceTessData.m_puiSizesTriangulated[FaceSetIndex] & kA3DTessFaceDataNormalSingle) != 0);
+
+				uint32 VertexCount = FaceTessData.m_puiSizesTriangulated[FaceSetIndex++] & kA3DTessFaceDataNormalMask;
+				AddFaceTriangleFanWithUniqueNormalAndTexture(VertexCount, FaceTessData.m_uiTextureCoordIndexesSize, LastTrianguleIndex);
+			}
+			bMustProcess = FaceTessData.m_uiSizesTriangulatedSize > FaceSetIndex;
+		}
+
+		if (bMustProcess && UsedEntitiesFlags & kA3DTessFaceDataTriangleStripe)
+		{
+			A3DUns32 StripeSize = FaceTessData.m_puiSizesTriangulated[FaceSetIndex++];
+			for (A3DUns32 StripeIndex = 0; StripeIndex < StripeSize; ++StripeIndex)
+			{
+				A3DUns32 PointCount = FaceTessData.m_puiSizesTriangulated[FaceSetIndex++];
+				AddFaceTriangleStripe(PointCount, LastTrianguleIndex);
+			}
+			bMustProcess = FaceTessData.m_uiSizesTriangulatedSize > FaceSetIndex;
+		}
+
+		if (bMustProcess && UsedEntitiesFlags & kA3DTessFaceDataTriangleStripeOneNormal)
+		{
+			A3DUns32 StripeSize = FaceTessData.m_puiSizesTriangulated[FaceSetIndex++] & kA3DTessFaceDataNormalMask;
+			for (A3DUns32 StripeIndex = 0; StripeIndex < StripeSize; ++StripeIndex)
+			{
+				bool bIsOneNormal = (FaceTessData.m_puiSizesTriangulated[FaceSetIndex] & kA3DTessFaceDataNormalSingle) != 0;
+				A3DUns32 PointCount = FaceTessData.m_puiSizesTriangulated[FaceSetIndex++] & kA3DTessFaceDataNormalMask;
+
+				// Is there only one normal for the entire stripe?
+				if (bIsOneNormal == false)
+				{
+					AddFaceTriangleStripe(PointCount, LastTrianguleIndex);
+					continue;
+				}
+
+				AddFaceTriangleStripeWithUniqueNormal(PointCount, LastTrianguleIndex);
+			}
+			bMustProcess = FaceTessData.m_uiSizesTriangulatedSize > FaceSetIndex;
+		}
+
+		if (bMustProcess && UsedEntitiesFlags & kA3DTessFaceDataTriangleStripeTextured)
+		{
+			A3DUns32 StripeSize = FaceTessData.m_puiSizesTriangulated[FaceSetIndex++];
+			for (A3DUns32 StripeIndex = 0; StripeIndex < StripeSize; ++StripeIndex)
+			{
+				A3DUns32 PointCount = FaceTessData.m_puiSizesTriangulated[FaceSetIndex++];
+				AddFaceTriangleStripeWithTexture(PointCount, FaceTessData.m_uiTextureCoordIndexesSize, LastTrianguleIndex);
+			}
+			bMustProcess = FaceTessData.m_uiSizesTriangulatedSize > FaceSetIndex;
+		}
+
+		if (bMustProcess && UsedEntitiesFlags & kA3DTessFaceDataTriangleStripeOneNormalTextured)
+		{
+			A3DUns32 StripeSize = FaceTessData.m_puiSizesTriangulated[FaceSetIndex++] & kA3DTessFaceDataNormalMask;
+			for (A3DUns32 StripeIndex = 0; StripeIndex < StripeSize; ++StripeIndex)
+			{
+				A3DUns32 PointCount = FaceTessData.m_puiSizesTriangulated[FaceSetIndex++] & kA3DTessFaceDataNormalMask;
+				AddFaceTriangleStripeWithUniqueNormalAndTexture(PointCount, FaceTessData.m_uiTextureCoordIndexesSize, LastTrianguleIndex);
+			}
+			bMustProcess = FaceTessData.m_uiSizesTriangulatedSize > FaceSetIndex;
+		}
+
+		ensure(!bMustProcess);
+
+		Result.Normals = MoveTemp(FaceNormals);
+		Result.TexCoords = MoveTemp(FaceTexCoords);
+		Result.FaceTriangles = MoveTemp(FaceTriangles);
+
+		return true;
+	}
+
+	class FRepresentationConverter
 	{
 	public:
-		FRepresentationToMeshHelper(const A3DRiRepresentationItem* RepresentationItem, MeshUtilities::FMeshWrapperAbstract& InMeshInterface)
-			: MeshInterface(InMeshInterface)
+		FRepresentationConverter(const A3DRiRepresentationItem* RepresentationItem, MeshUtilities::FMeshWrapperAbstract& InMeshWrapper)
+			: MeshWrapper(InMeshWrapper)
 		{
 			TechSoft::TUniqueObject<A3DRiRepresentationItemData> RepresentationItemData(RepresentationItem);
 			if (!RepresentationItemData.IsValid())
@@ -62,58 +663,13 @@ namespace UE::CADKernel::TechSoftUtilities
 		int32 GetTriangleCount(const A3DTessFaceData& FaceTessData);
 		bool ParseTriangles(const TArray<A3DTopoFace*>& BRepFaces);
 
-		void GetUVScale(const A3DTopoFace* TopoFace, FVector2f& UVScale);
-
-		void AddFaceTriangle(const FTriangleContext& Context, const uint32 TriangleCount, uint32& StartIndexInOut);
-		void AddFaceTriangleWithUniqueNormal(const FTriangleContext& Context, const uint32 TriCount, uint32& StartIndexInOut);
-		void AddFaceTriangleWithUniqueNormalAndTexture(const FTriangleContext& Context, const uint32 TriCount, const uint32 TexOffset, uint32& StartIndexInOut);
-		void AddFaceTriangleWithTexture(const FTriangleContext& Context, const uint32 TriCount, const uint32 TexOffset, uint32& StartIndexInOut);
-		
-		void AddFaceTriangleFan(const FTriangleContext& Context, const uint32 TriCount, uint32& StartIndexInOut);
-		void AddFaceTriangleFanWithUniqueNormal(const FTriangleContext& Context, const uint32 TriCount, uint32& StartIndexInOut);
-		void AddFaceTriangleFanWithUniqueNormalAndTexture(const FTriangleContext& Context, const uint32 TriCount, const uint32 TexOffset, uint32& StartIndexInOut);
-		void AddFaceTriangleFanWithTexture(const FTriangleContext& Context, const uint32 TriCount, const uint32 TexOffset, uint32& StartIndexInOut);
-		
-		void AddFaceTriangleStripe(const FTriangleContext& Context, const uint32 TriCount, uint32& StartIndexInOut);
-		void AddFaceTriangleStripeWithTexture(const FTriangleContext& Context, const uint32 TriCount, const uint32 TexOffset, uint32& StartIndexInOut);
-		void AddFaceTriangleStripeWithUniqueNormal(const FTriangleContext& Context, const uint32 TriCount, uint32& StartIndexInOut);
-		void AddFaceTriangleStripeWithUniqueNormalAndTexture(const FTriangleContext& Context, const uint32 TriCount, const uint32 TexOffset, uint32& StartIndexInOut);
-
-		void AddTriangle(const FTriangleContext& Context, const FArray3i& VertexIndices, const FArray3i& NormalIndices, const FArray3i& TexCoordIndicies)
-		{
-			FVector3f Normals[3]{
-				{(float)TessellationNormals[NormalIndices[0]], (float)TessellationNormals[NormalIndices[0] + 1], (float)TessellationNormals[NormalIndices[0] + 2]},
-				{(float)TessellationNormals[NormalIndices[1]], (float)TessellationNormals[NormalIndices[1] + 1], (float)TessellationNormals[NormalIndices[1] + 2]},
-				{(float)TessellationNormals[NormalIndices[2]], (float)TessellationNormals[NormalIndices[2] + 1], (float)TessellationNormals[NormalIndices[2] + 2]},
-			};
-			FVector2f TexCoords[3]{
-				{(float)TessellationTexCoords[TexCoordIndicies[0]] * Context.UVScale[0], (float)TessellationTexCoords[TexCoordIndicies[0] + 1] * Context.UVScale[1]},
-				{(float)TessellationTexCoords[TexCoordIndicies[1]] * Context.UVScale[0], (float)TessellationTexCoords[TexCoordIndicies[1] + 1] * Context.UVScale[1]},
-				{(float)TessellationTexCoords[TexCoordIndicies[2]] * Context.UVScale[0], (float)TessellationTexCoords[TexCoordIndicies[2] + 1] * Context.UVScale[1]},
-			};
-
-			MeshInterface.AddTriangle(Context.GroupID, Context.MaterialID, VertexIndices, {Normals, 3 }, {TexCoords, 3});
-		}
-
 	private:
-		MeshUtilities::FMeshWrapperAbstract& MeshInterface;
+		MeshUtilities::FMeshWrapperAbstract& MeshWrapper;
 		const A3DTess3D* TessellationBase = nullptr;
 		const A3DTopoBrepData* BRepData = nullptr;
-
-		int32 LastVertexIndex = 0;
-		A3DUns32* TriangulatedIndexes = nullptr;
-		double* TessellationNormals = nullptr;
-		double* TessellationTexCoords = nullptr;				/*!< Array of \ref A3DDouble, as texture coordinates. */
 	};
 
-	bool AddRepresentation(A3DRiRepresentationItem* RepresentationItem, MeshUtilities::FMeshWrapperAbstract& MeshInterface)
-	{
-		FRepresentationToMeshHelper Helper(RepresentationItem, MeshInterface);
-
-		return Helper.IsValid() ? Helper.Convert() : false;
-	}
-
-	bool FRepresentationToMeshHelper::CollectBRepFaces(TArray<A3DTopoFace*>& BRepFaces, int32& TriangleCount)
+	bool FRepresentationConverter::CollectBRepFaces(TArray<A3DTopoFace*>& BRepFaces, int32& TriangleCount)
 	{
 		BRepFaces.Empty();
 		TriangleCount = 0;
@@ -191,7 +747,7 @@ namespace UE::CADKernel::TechSoftUtilities
 		return TriangleCount > 0;
 	}
 
-	int32 FRepresentationToMeshHelper::GetTriangleCount(const A3DTessFaceData& FaceTessData)
+	int32 FRepresentationConverter::GetTriangleCount(const A3DTessFaceData& FaceTessData)
 	{
 		constexpr int32 TessellationFaceDataWithTriangle   = 0x2222;
 		constexpr int32 TessellationFaceDataWithFan        = 0x4444;
@@ -236,393 +792,18 @@ namespace UE::CADKernel::TechSoftUtilities
 		return TriangleCount;
 	}
 
-	void FRepresentationToMeshHelper::AddFaceTriangle(const FTriangleContext& Context, const uint32 TriCount, uint32& StartIndexInOut)
-	{
-		FArray3i VertexIndices;
-		FArray3i NormalIndices;
-		FArray3i TexCoordIndices(0, 0, 0); // #cadkernel_check Why no texture coordinates?
-
-		// Get Triangles
-		for (uint32 FArray3i = 0; FArray3i < TriCount; FArray3i++)
-		{
-			NormalIndices[0] = TriangulatedIndexes[StartIndexInOut++];
-			VertexIndices[0] = TriangulatedIndexes[StartIndexInOut++] / 3;
-			NormalIndices[1] = TriangulatedIndexes[StartIndexInOut++];
-			VertexIndices[1] = TriangulatedIndexes[StartIndexInOut++] / 3;
-			NormalIndices[2] = TriangulatedIndexes[StartIndexInOut++];
-			VertexIndices[2] = TriangulatedIndexes[StartIndexInOut++] / 3;
-
-			AddTriangle(Context, VertexIndices, NormalIndices, TexCoordIndices);
-		}
-	}
-
-	void FRepresentationToMeshHelper::AddFaceTriangleWithUniqueNormal(const FTriangleContext& Context, const uint32 TriCount, uint32& StartIndexInOut)
-	{
-		FArray3i VertexIndices;
-		FArray3i NormalIndices;
-		FArray3i TexCoordIndices(0, 0, 0);
-
-		// Get Triangles
-		for (uint32 FArray3i = 0; FArray3i < TriCount; FArray3i++)
-		{
-			NormalIndices[0] = TriangulatedIndexes[StartIndexInOut++];
-			NormalIndices[1] = NormalIndices[0];
-			NormalIndices[2] = NormalIndices[0];
-
-			VertexIndices[0] = TriangulatedIndexes[StartIndexInOut++] / 3;
-			VertexIndices[1] = TriangulatedIndexes[StartIndexInOut++] / 3;
-			VertexIndices[2] = TriangulatedIndexes[StartIndexInOut++] / 3;
-
-			AddTriangle(Context, VertexIndices, NormalIndices, TexCoordIndices);
-		}
-	}
-
-	void FRepresentationToMeshHelper::AddFaceTriangleWithUniqueNormalAndTexture(const FTriangleContext& Context, const uint32 TriCount, const uint32 TexOffset, uint32& StartIndexInOut)
-	{
-		FArray3i VertexIndices;
-		FArray3i NormalIndices;
-		FArray3i TexCoordIndices;
-
-		// Get Triangles
-		for (uint32 FArray3i = 0; FArray3i < TriCount; FArray3i++)
-		{
-			NormalIndices[0] = TriangulatedIndexes[StartIndexInOut++];
-			NormalIndices[1] = NormalIndices[0];
-			NormalIndices[2] = NormalIndices[0];
-
-			TexCoordIndices[0] = TriangulatedIndexes[StartIndexInOut];
-			StartIndexInOut += TexOffset;
-			VertexIndices[0] = TriangulatedIndexes[StartIndexInOut++] / 3;
-
-			TexCoordIndices[1] = TriangulatedIndexes[StartIndexInOut];
-			StartIndexInOut += TexOffset;
-			VertexIndices[1] = TriangulatedIndexes[StartIndexInOut++] / 3;
-
-			TexCoordIndices[2] = TriangulatedIndexes[StartIndexInOut];
-			StartIndexInOut += TexOffset;
-			VertexIndices[2] = TriangulatedIndexes[StartIndexInOut++] / 3;
-
-			AddTriangle(Context, VertexIndices, NormalIndices, TexCoordIndices);
-		}
-	}
-
-	void FRepresentationToMeshHelper::AddFaceTriangleWithTexture(const FTriangleContext& Context, const uint32 TriCount, const uint32 TexOffset, uint32& StartIndexInOut)
-	{
-		FArray3i VertexIndices;
-		FArray3i NormalIndices;
-		FArray3i TexCoordIndices;
-
-		// Get Triangles
-		for (uint32 FArray3i = 0; FArray3i < TriCount; FArray3i++)
-		{
-			NormalIndices[0] = TriangulatedIndexes[StartIndexInOut++];
-			TexCoordIndices[0] = TriangulatedIndexes[StartIndexInOut];
-			StartIndexInOut += TexOffset;
-			VertexIndices[0] = TriangulatedIndexes[StartIndexInOut++] / 3;
-
-			NormalIndices[1] = TriangulatedIndexes[StartIndexInOut++];
-			TexCoordIndices[1] = TriangulatedIndexes[StartIndexInOut];
-			StartIndexInOut += TexOffset;
-			VertexIndices[1] = TriangulatedIndexes[StartIndexInOut++] / 3;
-
-			NormalIndices[2] = TriangulatedIndexes[StartIndexInOut++];
-			TexCoordIndices[2] = TriangulatedIndexes[StartIndexInOut];
-			StartIndexInOut += TexOffset;
-			VertexIndices[2] = TriangulatedIndexes[StartIndexInOut++] / 3;
-
-			AddTriangle(Context, VertexIndices, NormalIndices, TexCoordIndices);
-		}
-	}
-
-	void FRepresentationToMeshHelper::AddFaceTriangleFan(const FTriangleContext& Context, const uint32 TriCount, uint32& StartIndexInOut)
-	{
-		FArray3i VertexIndices;
-		FArray3i NormalIndices;
-		FArray3i TexCoordIndices(0, 0, 0);
-
-		NormalIndices[0] = TriangulatedIndexes[StartIndexInOut++];
-		VertexIndices[0] = TriangulatedIndexes[StartIndexInOut++] / 3;
-		NormalIndices[1] = TriangulatedIndexes[StartIndexInOut++];
-		VertexIndices[1] = TriangulatedIndexes[StartIndexInOut++] / 3;
-
-		for (unsigned long FArray3i = 2; FArray3i < TriCount; FArray3i++)
-		{
-			NormalIndices[2] = TriangulatedIndexes[StartIndexInOut++];
-			VertexIndices[2] = TriangulatedIndexes[StartIndexInOut++] / 3;
-
-			AddTriangle(Context, VertexIndices, NormalIndices, TexCoordIndices);
-
-			NormalIndices[1] = NormalIndices[2];
-			VertexIndices[1] = VertexIndices[2];
-		}
-	}
-	void FRepresentationToMeshHelper::AddFaceTriangleFanWithUniqueNormal(const FTriangleContext& Context, const uint32 TriCount, uint32& StartIndexInOut)
-	{
-		FArray3i VertexIndices;
-		FArray3i NormalIndices;
-		FArray3i TexCoordIndices(0, 0, 0);
-
-
-		NormalIndices[0] = TriangulatedIndexes[StartIndexInOut++];
-		NormalIndices[1] = NormalIndices[0];
-		NormalIndices[2] = NormalIndices[0];
-
-		VertexIndices[0] = TriangulatedIndexes[StartIndexInOut++] / 3;
-		VertexIndices[1] = TriangulatedIndexes[StartIndexInOut++] / 3;
-
-		// Get Triangles
-		for (uint32 FArray3i = 2; FArray3i < TriCount; FArray3i++)
-		{
-			VertexIndices[2] = TriangulatedIndexes[StartIndexInOut++] / 3;
-
-			AddTriangle(Context, VertexIndices, NormalIndices, TexCoordIndices);
-
-			VertexIndices[1] = VertexIndices[2];
-		}
-	}
-
-	void FRepresentationToMeshHelper::AddFaceTriangleFanWithUniqueNormalAndTexture(const FTriangleContext& Context, const uint32 TriCount, const uint32 TexOffset, uint32& StartIndexInOut)
-	{
-		FArray3i VertexIndices;
-		FArray3i NormalIndices;
-		FArray3i TexCoordIndices;
-
-		NormalIndices[0] = TriangulatedIndexes[StartIndexInOut++];
-		NormalIndices[1] = NormalIndices[0];
-		NormalIndices[2] = NormalIndices[0];
-
-		TexCoordIndices[0] = TriangulatedIndexes[StartIndexInOut];
-		StartIndexInOut += TexOffset;
-		VertexIndices[0] = TriangulatedIndexes[StartIndexInOut++] / 3;
-
-		TexCoordIndices[1] = TriangulatedIndexes[StartIndexInOut];
-		StartIndexInOut += TexOffset;
-		VertexIndices[1] = TriangulatedIndexes[StartIndexInOut++] / 3;
-
-		for (uint32 FArray3i = 2; FArray3i < TriCount; FArray3i++)
-		{
-			TexCoordIndices[2] = TriangulatedIndexes[StartIndexInOut];
-			StartIndexInOut += TexOffset;
-			VertexIndices[2] = TriangulatedIndexes[StartIndexInOut++] / 3;
-
-			AddTriangle(Context, VertexIndices, NormalIndices, TexCoordIndices);
-
-			VertexIndices[1] = VertexIndices[2];
-			TexCoordIndices[1] = TexCoordIndices[2];
-		}
-	}
-
-	void FRepresentationToMeshHelper::AddFaceTriangleFanWithTexture(const FTriangleContext& Context, const uint32 TriCount, const uint32 TexOffset, uint32& StartIndexInOut)
-	{
-		FArray3i VertexIndices;
-		FArray3i NormalIndices;
-		FArray3i TexCoordIndices;
-
-		NormalIndices[0] = TriangulatedIndexes[StartIndexInOut++];
-		TexCoordIndices[0] = TriangulatedIndexes[StartIndexInOut];
-		StartIndexInOut += TexOffset;
-		VertexIndices[0] = TriangulatedIndexes[StartIndexInOut++] / 3;
-
-		NormalIndices[1] = TriangulatedIndexes[StartIndexInOut++];
-		TexCoordIndices[1] = TriangulatedIndexes[StartIndexInOut];
-		StartIndexInOut += TexOffset;
-		VertexIndices[1] = TriangulatedIndexes[StartIndexInOut++] / 3;
-
-		for (uint32 FArray3i = 2; FArray3i < TriCount; FArray3i++)
-		{
-			NormalIndices[2] = TriangulatedIndexes[StartIndexInOut++];
-			TexCoordIndices[2] = TriangulatedIndexes[StartIndexInOut];
-			StartIndexInOut += TexOffset;
-			VertexIndices[2] = TriangulatedIndexes[StartIndexInOut++] / 3;
-
-			AddTriangle(Context, VertexIndices, NormalIndices, TexCoordIndices);
-
-			NormalIndices[1] = NormalIndices[2];
-			TexCoordIndices[1] = TexCoordIndices[2];
-			VertexIndices[1] = VertexIndices[2];
-		}
-	}
-
-	void FRepresentationToMeshHelper::AddFaceTriangleStripe(const FTriangleContext& Context, const uint32 TriCount, uint32& StartIndexInOut)
-	{
-		FArray3i VertexIndices;
-		FArray3i NormalIndices;
-		FArray3i TexCoordIndices;
-
-		NormalIndices[0] = TriangulatedIndexes[StartIndexInOut++];
-		VertexIndices[0] = TriangulatedIndexes[StartIndexInOut++] / 3;
-		NormalIndices[1] = TriangulatedIndexes[StartIndexInOut++];
-		VertexIndices[1] = TriangulatedIndexes[StartIndexInOut++] / 3;
-
-		for (unsigned long FArray3i = 2; FArray3i < TriCount; FArray3i++)
-		{
-			NormalIndices[2] = TriangulatedIndexes[StartIndexInOut++];
-			VertexIndices[2] = TriangulatedIndexes[StartIndexInOut++] / 3;
-
-			AddTriangle(Context, VertexIndices, NormalIndices, TexCoordIndices);
-
-			FArray3i++;
-			if (FArray3i == TriCount)
-			{
-				break;
-			}
-
-			Swap(VertexIndices[1], VertexIndices[2]);
-			Swap(NormalIndices[1], NormalIndices[2]);
-
-			NormalIndices[0] = TriangulatedIndexes[StartIndexInOut++];
-			VertexIndices[0] = TriangulatedIndexes[StartIndexInOut++] / 3;
-
-			AddTriangle(Context, VertexIndices, NormalIndices, TexCoordIndices);
-
-			Swap(VertexIndices[0], VertexIndices[1]);
-			Swap(NormalIndices[0], NormalIndices[1]);
-		}
-	}
-
-	void FRepresentationToMeshHelper::AddFaceTriangleStripeWithTexture(const FTriangleContext& Context, const uint32 TriCount, const uint32 TexOffset, uint32& StartIndexInOut)
-	{
-		FArray3i VertexIndices;
-		FArray3i NormalIndices;
-		FArray3i TexCoordIndices;
-
-		NormalIndices[0] = TriangulatedIndexes[StartIndexInOut++];
-		TexCoordIndices[0] = TriangulatedIndexes[StartIndexInOut];
-		StartIndexInOut += TexOffset;
-		VertexIndices[0] = TriangulatedIndexes[StartIndexInOut++] / 3;
-		NormalIndices[1] = TriangulatedIndexes[StartIndexInOut++];
-		TexCoordIndices[1] = TriangulatedIndexes[StartIndexInOut];
-		StartIndexInOut += TexOffset;
-		VertexIndices[1] = TriangulatedIndexes[StartIndexInOut++] / 3;
-
-		for (unsigned long FArray3i = 2; FArray3i < TriCount; FArray3i++)
-		{
-			NormalIndices[2] = TriangulatedIndexes[StartIndexInOut++];
-			TexCoordIndices[2] = TriangulatedIndexes[StartIndexInOut];
-			StartIndexInOut += TexOffset;
-			VertexIndices[2] = TriangulatedIndexes[StartIndexInOut++] / 3;
-
-			AddTriangle(Context, VertexIndices, NormalIndices, TexCoordIndices);
-
-			FArray3i++;
-			if (FArray3i == TriCount)
-			{
-				break;
-			}
-
-			Swap(VertexIndices[1], VertexIndices[2]);
-			Swap(NormalIndices[1], NormalIndices[2]);
-			Swap(TexCoordIndices[1], TexCoordIndices[2]);
-
-			NormalIndices[0] = TriangulatedIndexes[StartIndexInOut++];
-			VertexIndices[0] = TriangulatedIndexes[StartIndexInOut++] / 3;
-
-			AddTriangle(Context, VertexIndices, NormalIndices, TexCoordIndices);
-
-			Swap(VertexIndices[0], VertexIndices[1]);
-			Swap(NormalIndices[0], NormalIndices[1]);
-			Swap(TexCoordIndices[0], TexCoordIndices[1]);
-		}
-	}
-
-	void FRepresentationToMeshHelper::AddFaceTriangleStripeWithUniqueNormal(const FTriangleContext& Context, const uint32 TriCount, uint32& StartIndexInOut)
-	{
-		FArray3i VertexIndices;
-		FArray3i NormalIndices;
-		FArray3i TexCoordIndices;
-
-		NormalIndices[0] = TriangulatedIndexes[StartIndexInOut++];
-		NormalIndices[1] = NormalIndices[0];
-		NormalIndices[2] = NormalIndices[0];
-
-		VertexIndices[0] = TriangulatedIndexes[StartIndexInOut++] / 3;
-		VertexIndices[1] = TriangulatedIndexes[StartIndexInOut++] / 3;
-
-		for (unsigned long FArray3i = 2; FArray3i < TriCount; FArray3i++)
-		{
-			VertexIndices[2] = TriangulatedIndexes[StartIndexInOut++] / 3;
-
-			AddTriangle(Context, VertexIndices, NormalIndices, TexCoordIndices);
-
-			FArray3i++;
-			if (FArray3i == TriCount)
-			{
-				break;
-			}
-
-			Swap(VertexIndices[1], VertexIndices[2]);
-
-			VertexIndices[0] = TriangulatedIndexes[StartIndexInOut++] / 3;
-
-			AddTriangle(Context, VertexIndices, NormalIndices, TexCoordIndices);
-
-			Swap(VertexIndices[0], VertexIndices[1]);
-		}
-	}
-
-	void FRepresentationToMeshHelper::AddFaceTriangleStripeWithUniqueNormalAndTexture(const FTriangleContext& Context, const uint32 TriCount, const uint32 TexOffset, uint32& StartIndexInOut)
-	{
-		FArray3i VertexIndices;
-		FArray3i NormalIndices;
-		FArray3i TexCoordIndices;
-
-		NormalIndices[0] = TriangulatedIndexes[StartIndexInOut++];
-		NormalIndices[1] = NormalIndices[0];
-		NormalIndices[2] = NormalIndices[0];
-
-		TexCoordIndices[0] = TriangulatedIndexes[StartIndexInOut];
-		StartIndexInOut += TexOffset;
-		VertexIndices[0] = TriangulatedIndexes[StartIndexInOut++] / 3;
-
-		TexCoordIndices[1] = TriangulatedIndexes[StartIndexInOut];
-		StartIndexInOut += TexOffset;
-		VertexIndices[1] = TriangulatedIndexes[StartIndexInOut++] / 3;
-
-		for (unsigned long FArray3i = 2; FArray3i < TriCount; FArray3i++)
-		{
-			TexCoordIndices[2] = TriangulatedIndexes[StartIndexInOut];
-			StartIndexInOut += TexOffset;
-			VertexIndices[2] = TriangulatedIndexes[StartIndexInOut++] / 3;
-
-			AddTriangle(Context, VertexIndices, NormalIndices, TexCoordIndices);
-
-			FArray3i++;
-			if (FArray3i == TriCount)
-			{
-				break;
-			}
-
-			Swap(VertexIndices[1], VertexIndices[2]);
-			Swap(TexCoordIndices[1], TexCoordIndices[2]);
-
-			TexCoordIndices[0] = TriangulatedIndexes[StartIndexInOut];
-			StartIndexInOut += TexOffset;
-			VertexIndices[0] = TriangulatedIndexes[StartIndexInOut++] / 3;
-
-			AddTriangle(Context, VertexIndices, NormalIndices, TexCoordIndices);
-
-			Swap(VertexIndices[0], VertexIndices[1]);
-			Swap(TexCoordIndices[0], TexCoordIndices[1]);
-		}
-	}
-
-	void FRepresentationToMeshHelper::GetUVScale(const A3DTopoFace* TopoFace, FVector2f& UVScale)
-	{
-		// #cad_import: Something to solve based on how this is handle in legacy
-		static FVector2f OneVector(1.f, 1.f);
-		UVScale = OneVector;
-	}
-
-
-	bool FRepresentationToMeshHelper::ParseTriangles(const TArray<A3DTopoFace*>& BRepFaces)
+	bool FRepresentationConverter::ParseTriangles(const TArray<A3DTopoFace*>& BRepFaces)
 	{
 		TechSoft::TUniqueObject<A3DTess3DData> TessellationData(TessellationBase);
 
-		TessellationNormals = TessellationData->m_pdNormals;
-		TessellationTexCoords = TessellationData->m_pdTextureCoords;
-		TriangulatedIndexes = TessellationData->m_puiTriangulatedIndexes;
+		ensure((TessellationData->m_uiNormalSize % 3) == 0 && (TessellationData->m_uiTextureCoordSize % 2) == 0);
+		TArrayView<FVector> TriangleNormals((FVector*)TessellationData->m_pdNormals, TessellationData->m_uiNormalSize / 3);
+		TArrayView<FVector2d> TriangleTexCoords((FVector2d*)TessellationData->m_pdTextureCoords, TessellationData->m_uiTextureCoordSize / 2);
 
-		FTriangleContext Context;
+		ensure(TriangleNormals.Num() == TriangleTexCoords.Num());
+
+		FFaceTriangleCollector TriangleCollector(TessellationData->m_puiTriangulatedIndexes, TriangleNormals, TriangleTexCoords);
+		FFaceTriangleCollector::FCollectionResult CollectionResult;
 
 		for (A3DUns32 Index = 0; Index < TessellationData->m_uiFaceTessSize; ++Index)
 		{
@@ -633,156 +814,25 @@ namespace UE::CADKernel::TechSoftUtilities
 				continue;
 			}
 
-			uint32 FaceSetIndex = 0;
-			bool bMustProcess = true;
+			const A3DTopoFace* TopoFace = BRepFaces[Index];
 
-			Context.GroupID = Index;
-			Context.MaterialID = 0;
-			if (FaceTessData.m_uiStyleIndexesSize != 0)
+			TechSoft::TUniqueObject<A3DRootBaseData> RootBaseData(TopoFace);
+			int32 GroupID = RootBaseData.IsValid() ? (int32)RootBaseData->m_uiPersistentId : Index;
+
+			if (MeshWrapper.IsFaceGroupValid(GroupID))
 			{
-				// Store the StyleIndex on the MaterialName. It will be processed after tessellation
-				Context.MaterialID = FaceTessData.m_puiStyleIndexes[0];
+				TriangleCollector.CollectTriangles(FaceTessData, TopoFace, GroupID, CollectionResult);
+
+				MeshWrapper.StartFaceTriangles(0, CollectionResult.Normals, CollectionResult.TexCoords);
+				MeshWrapper.AddFaceTriangles(CollectionResult.FaceTriangles);
+				MeshWrapper.EndFaceTriangles();
 			}
-
-			GetUVScale(BRepFaces[Index], Context.UVScale);
-
-			uint32 UsedEntitiesFlags = FaceTessData.m_usUsedEntitiesFlags;
-
-			uint32 LastTrianguleIndex = FaceTessData.m_uiStartTriangulated;
-			LastVertexIndex = 0;
-
-			if (bMustProcess && UsedEntitiesFlags & kA3DTessFaceDataTriangle)
-			{
-				AddFaceTriangle(Context, FaceTessData.m_puiSizesTriangulated[FaceSetIndex++], LastTrianguleIndex);
-				bMustProcess = FaceTessData.m_uiSizesTriangulatedSize > FaceSetIndex;
-			}
-
-			if (bMustProcess && UsedEntitiesFlags & kA3DTessFaceDataTriangleOneNormal)
-			{
-				AddFaceTriangleWithUniqueNormal(Context, FaceTessData.m_puiSizesTriangulated[FaceSetIndex++], LastTrianguleIndex);
-				bMustProcess = FaceTessData.m_uiSizesTriangulatedSize > FaceSetIndex;
-			}
-
-			if (bMustProcess && UsedEntitiesFlags & kA3DTessFaceDataTriangleTextured)
-			{
-				AddFaceTriangleWithTexture(Context, FaceTessData.m_puiSizesTriangulated[FaceSetIndex++], FaceTessData.m_uiTextureCoordIndexesSize, LastTrianguleIndex);
-				bMustProcess = FaceTessData.m_uiSizesTriangulatedSize > FaceSetIndex;
-			}
-
-			if (bMustProcess && UsedEntitiesFlags & kA3DTessFaceDataTriangleOneNormalTextured)
-			{
-				AddFaceTriangleWithUniqueNormalAndTexture(Context, FaceTessData.m_puiSizesTriangulated[FaceSetIndex++], FaceTessData.m_uiTextureCoordIndexesSize, LastTrianguleIndex);
-				bMustProcess = FaceTessData.m_uiSizesTriangulatedSize > FaceSetIndex;
-			}
-
-			if (bMustProcess && UsedEntitiesFlags & kA3DTessFaceDataTriangleFan)
-			{
-				uint32 FanCount = FaceTessData.m_puiSizesTriangulated[FaceSetIndex++];
-				for (uint32 FanIndex = 0; FanIndex < FanCount; ++FanIndex)
-				{
-					uint32 VertexCount = FaceTessData.m_puiSizesTriangulated[FaceSetIndex++];
-					AddFaceTriangleFan(Context, VertexCount, LastTrianguleIndex);
-				}
-				bMustProcess = FaceTessData.m_uiSizesTriangulatedSize > FaceSetIndex;
-			}
-
-			if (bMustProcess && UsedEntitiesFlags & kA3DTessFaceDataTriangleFanOneNormal)
-			{
-				uint32 FanCount = FaceTessData.m_puiSizesTriangulated[FaceSetIndex++] & kA3DTessFaceDataNormalMask;
-				for (uint32 FanIndex = 0; FanIndex < FanCount; ++FanIndex)
-				{
-					ensure((FaceTessData.m_puiSizesTriangulated[FaceSetIndex] & kA3DTessFaceDataNormalSingle) != 0);
-
-					uint32 VertexCount = FaceTessData.m_puiSizesTriangulated[FaceSetIndex++] & kA3DTessFaceDataNormalMask;
-					AddFaceTriangleFanWithUniqueNormal(Context, VertexCount, LastTrianguleIndex);
-				}
-				bMustProcess = FaceTessData.m_uiSizesTriangulatedSize > FaceSetIndex;
-			}
-
-			if (bMustProcess && UsedEntitiesFlags & kA3DTessFaceDataTriangleFanTextured)
-			{
-				uint32 FanCount = FaceTessData.m_puiSizesTriangulated[FaceSetIndex++];
-				for (uint32 FanIndex = 0; FanIndex < FanCount; ++FanIndex)
-				{
-					uint32 VertexCount = FaceTessData.m_puiSizesTriangulated[FaceSetIndex++];
-					AddFaceTriangleFanWithTexture(Context, VertexCount, FaceTessData.m_uiTextureCoordIndexesSize, LastTrianguleIndex);
-				}
-				bMustProcess = FaceTessData.m_uiSizesTriangulatedSize > FaceSetIndex;
-			}
-
-			if (bMustProcess && UsedEntitiesFlags & kA3DTessFaceDataTriangleFanOneNormalTextured)
-			{
-				uint32 FanCount = FaceTessData.m_puiSizesTriangulated[FaceSetIndex++] & kA3DTessFaceDataNormalMask;
-				for (uint32 FanIndex = 0; FanIndex < FanCount; ++FanIndex)
-				{
-					ensure((FaceTessData.m_puiSizesTriangulated[FaceSetIndex] & kA3DTessFaceDataNormalSingle) != 0);
-
-					uint32 VertexCount = FaceTessData.m_puiSizesTriangulated[FaceSetIndex++] & kA3DTessFaceDataNormalMask;
-					AddFaceTriangleFanWithUniqueNormalAndTexture(Context, VertexCount, FaceTessData.m_uiTextureCoordIndexesSize, LastTrianguleIndex);
-				}
-				bMustProcess = FaceTessData.m_uiSizesTriangulatedSize > FaceSetIndex;
-			}
-
-			if (bMustProcess && UsedEntitiesFlags & kA3DTessFaceDataTriangleStripe)
-			{
-				A3DUns32 StripeSize = FaceTessData.m_puiSizesTriangulated[FaceSetIndex++];
-				for (A3DUns32 StripeIndex = 0; StripeIndex < StripeSize; ++StripeIndex)
-				{
-					A3DUns32 PointCount = FaceTessData.m_puiSizesTriangulated[FaceSetIndex++];
-					AddFaceTriangleStripe(Context, PointCount, LastTrianguleIndex);
-				}
-				bMustProcess = FaceTessData.m_uiSizesTriangulatedSize > FaceSetIndex;
-			}
-
-			if (bMustProcess && UsedEntitiesFlags & kA3DTessFaceDataTriangleStripeOneNormal)
-			{
-				A3DUns32 StripeSize = FaceTessData.m_puiSizesTriangulated[FaceSetIndex++] & kA3DTessFaceDataNormalMask;
-				for (A3DUns32 StripeIndex = 0; StripeIndex < StripeSize; ++StripeIndex)
-				{
-					bool bIsOneNormal = (FaceTessData.m_puiSizesTriangulated[FaceSetIndex] & kA3DTessFaceDataNormalSingle) != 0;
-					A3DUns32 PointCount = FaceTessData.m_puiSizesTriangulated[FaceSetIndex++] & kA3DTessFaceDataNormalMask;
-
-					// Is there only one normal for the entire stripe?
-					if (bIsOneNormal == false)
-					{
-						AddFaceTriangleStripe(Context, PointCount, LastTrianguleIndex);
-						continue;
-					}
-
-					AddFaceTriangleStripeWithUniqueNormal(Context, PointCount, LastTrianguleIndex);
-				}
-				bMustProcess = FaceTessData.m_uiSizesTriangulatedSize > FaceSetIndex;
-			}
-
-			if (bMustProcess && UsedEntitiesFlags & kA3DTessFaceDataTriangleStripeTextured)
-			{
-				A3DUns32 StripeSize = FaceTessData.m_puiSizesTriangulated[FaceSetIndex++];
-				for (A3DUns32 StripeIndex = 0; StripeIndex < StripeSize; ++StripeIndex)
-				{
-					A3DUns32 PointCount = FaceTessData.m_puiSizesTriangulated[FaceSetIndex++];
-					AddFaceTriangleStripeWithTexture(Context, PointCount, FaceTessData.m_uiTextureCoordIndexesSize, LastTrianguleIndex);
-				}
-				bMustProcess = FaceTessData.m_uiSizesTriangulatedSize > FaceSetIndex;
-			}
-
-			if (bMustProcess && UsedEntitiesFlags & kA3DTessFaceDataTriangleStripeOneNormalTextured)
-			{
-				A3DUns32 StripeSize = FaceTessData.m_puiSizesTriangulated[FaceSetIndex++] & kA3DTessFaceDataNormalMask;
-				for (A3DUns32 StripeIndex = 0; StripeIndex < StripeSize; ++StripeIndex)
-				{
-					A3DUns32 PointCount = FaceTessData.m_puiSizesTriangulated[FaceSetIndex++] & kA3DTessFaceDataNormalMask;
-					AddFaceTriangleStripeWithUniqueNormalAndTexture(Context, PointCount, FaceTessData.m_uiTextureCoordIndexesSize, LastTrianguleIndex);
-				}
-				bMustProcess = FaceTessData.m_uiSizesTriangulatedSize > FaceSetIndex;
-			}
-
-			ensure(!bMustProcess);
 		}
 
 		return true;
 	}
 
-	bool FRepresentationToMeshHelper::Convert()
+	bool FRepresentationConverter::Convert()
 	{
 		using namespace UE::CADKernel;
 
@@ -807,7 +857,7 @@ namespace UE::CADKernel::TechSoftUtilities
 			Vertices.Emplace(Coordinates[0], Coordinates[1], Coordinates[2]);
 		}
 
-		if (!MeshInterface.AddNewVertices(MoveTemp(Vertices)))
+		if (!MeshWrapper.AddNewVertices(MoveTemp(Vertices)))
 		{
 			return false;
 		}
@@ -819,9 +869,16 @@ namespace UE::CADKernel::TechSoftUtilities
 			return false;
 		}
 
-		MeshInterface.ReserveNewTriangles(TriangleCount);
+		ParseTriangles(BRepFaces);
 
 		return false;
+	}
+
+	bool AddRepresentation(A3DRiRepresentationItem* RepresentationItem, MeshUtilities::FMeshWrapperAbstract& MeshWrapper)
+	{
+		FRepresentationConverter Converter(RepresentationItem, MeshWrapper);
+
+		return Converter.IsValid() ? Converter.Convert() : false;
 	}
 }
 #endif

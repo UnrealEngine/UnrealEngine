@@ -2,6 +2,10 @@
 
 #include "ParametricSurfaceData.h"
 
+#include "CADKernelEnginePrivate.h"
+#include "MeshUtilities.h"
+#include "TechSoft/TechSoftUtilities.h"
+
 #include "Core/Session.h"
 #include "Topo/Model.h"
 
@@ -11,10 +15,12 @@
 
 #define LOCTEXT_NAMESPACE "ParametricSurfaceData"
 
-const double FUnitConverter::CentimeterToMillimeter = 0.1;
-const double FUnitConverter::MillimeterToCentimeter = 10.;
+const double FUnitConverter::CentimeterToMillimeter = 10.;
+const double FUnitConverter::MillimeterToCentimeter = 0.1;
 const double FUnitConverter::CentimeterToMeter = 0.01;
+const double FUnitConverter::MeterToCentimeter = 100.;
 const double FUnitConverter::MillimeterToMeter = 0.001;
+const double FUnitConverter::MeterToMillimeter = 1000.;
 
 bool UParametricSurfaceData::SetFromFile(const TCHAR* FilePath, bool bForTechSoft)
 {
@@ -49,7 +55,7 @@ void UParametricSurfaceData::Serialize(FArchive& Ar)
 	Ar << TechSoftRawData;
 }
 
-TSharedPtr<UE::CADKernel::FModel> UParametricSurfaceData::LoadModel()
+TSharedPtr<UE::CADKernel::FModel> UParametricSurfaceData::GetModel()
 {
 	using namespace UE::CADKernel;
 
@@ -62,6 +68,39 @@ TSharedPtr<UE::CADKernel::FModel> UParametricSurfaceData::LoadModel()
 	Session->AddDatabase(CADKernelRawData);
 
 	return Session->GetModelAsShared();
+}
+
+A3DRiRepresentationItem* UParametricSurfaceData::GetRepresentation()
+{
+	using namespace UE::CADKernel;
+
+	if (TechSoftRawData.IsEmpty())
+	{
+		return {};
+	}
+
+	return TechSoftUtilities::GetRepresentation(TechSoftRawData);
+}
+
+
+bool UParametricSurfaceData::Tessellate(UE::Geometry::FDynamicMesh3& MeshOut)
+{
+	return UE::CADKernel::Private::Tessellate(*this, MeshOut);
+}
+
+bool UParametricSurfaceData::Tessellate(FMeshDescription& MeshOut)
+{
+	return UE::CADKernel::Private::Tessellate(*this, MeshOut);
+}
+
+bool UParametricSurfaceData::Retessellate(const FCADKernelRetessellationSettings& Settings, UE::Geometry::FDynamicMesh3& MeshOut)
+{
+	return UE::CADKernel::Private::Retessellate(*this, Settings, MeshOut);
+}
+
+bool UParametricSurfaceData::Retessellate(const FCADKernelRetessellationSettings& Settings, FMeshDescription& MeshOut)
+{
+	return UE::CADKernel::Private::Retessellate(*this, Settings, MeshOut);
 }
 
 #undef LOCTEXT_NAMESPACE // "ParametricSurfaceData"

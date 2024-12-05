@@ -31,26 +31,26 @@ namespace UE::CADKernel
 	{
 		FCADKernelModelParameters ModelParams;
 		FCADKernelMeshParameters MeshParams;
-		TSet<int32> FacesToExtract;
+		TSet<int32> FaceGroupsToExtract;
+		bool bResolveTJunctions = false;
 	};
 
 	struct FTessellationContext : public FMeshExtractionContext
 	{
 		FCADKernelTessellationSettings TessellationSettings;
+		FTessellationContext(const FCADKernelModelParameters& ModelParams, const FCADKernelMeshParameters& MeshParams, const FCADKernelRetessellationSettings& Settings);
 	};
 
 	class FCADKernelUtilities
 	{
 	public:
 		static bool CADKERNELENGINE_API Save(TSharedPtr<UE::CADKernel::FModel>& Model, const FString& FilePath);
-		static bool CADKERNELENGINE_API Tessellate(TSharedPtr<UE::CADKernel::FModel>& Model, const FTessellationContext& Context, FMeshDescription& MeshOut);
-		static bool CADKERNELENGINE_API Tessellate(TSharedPtr<UE::CADKernel::FModel>& Model, const FTessellationContext& Context, UE::Geometry::FDynamicMesh3& MeshOut);
-
-		static bool CADKERNELENGINE_API Tessellate(const UParametricSurfaceData& SurfaceData, UE::Geometry::FDynamicMesh3& MeshOut);
-		static bool CADKERNELENGINE_API Tessellate(const UParametricSurfaceData& SurfaceData, const FCADKernelRetessellationSettings& Settings, UE::Geometry::FDynamicMesh3& MeshOut);
-
-		static bool CADKERNELENGINE_API Tessellate(const UParametricSurfaceData& SurfaceData, FMeshDescription& MeshOut);
-		static bool CADKERNELENGINE_API Tessellate(const UParametricSurfaceData& SurfaceData, const FCADKernelRetessellationSettings& Settings, FMeshDescription& MeshOut);
+		static bool CADKERNELENGINE_API Tessellate(UE::CADKernel::FModel& Model, const FTessellationContext& Context, FMeshDescription& MeshOut, bool bEmptyMesh = false);
+		static bool CADKERNELENGINE_API Tessellate(UE::CADKernel::FModel& Model, const FTessellationContext& Context, UE::Geometry::FDynamicMesh3& MeshOut, bool bEmptyMesh = false);
+		
+		/* Note: Meshes are expected to be in their native coordinates system and unit */
+		static void CADKERNELENGINE_API ApplyExtractionContext(const FMeshExtractionContext& Context, FMeshDescription& MeshInOut);
+		static void CADKERNELENGINE_API ApplyExtractionContext(const FMeshExtractionContext& Context, UE::Geometry::FDynamicMesh3& MeshInOut);
 	};
 
 	class FTechSoftLibrary
@@ -63,12 +63,18 @@ namespace UE::CADKernel
 	private:
 		static bool bIsInitialized;
 	};
+
 	class FTechSoftUtilities
 	{
 	public:
+		/*
+		 ** @param FilePath: Absolute path to the prc file to load
+		 ** @param bSewModel: Optional argument to force a stitching of the model
+		 ** @param StitchingTolerance: Optional stitching tolerance in mm
+		 */
 		static CADKERNELENGINE_API bool Save(A3DRiRepresentationItem* Representation, const FString& FilePath);
-		static CADKERNELENGINE_API bool Tessellate(A3DRiRepresentationItem* Representation, const FTessellationContext& Context, FMeshDescription& MeshOut);
-		static CADKERNELENGINE_API bool Tessellate(A3DRiRepresentationItem* Representation, const FTessellationContext& Context, UE::Geometry::FDynamicMesh3& MeshOut);
+		static CADKERNELENGINE_API bool Tessellate(A3DRiRepresentationItem* Representation, const FTessellationContext& Context, FMeshDescription& MeshOut, bool bEmptyMesh = false);
+		static CADKERNELENGINE_API bool Tessellate(A3DRiRepresentationItem* Representation, const FTessellationContext& Context, UE::Geometry::FDynamicMesh3& MeshOut, bool bEmptyMesh = false);
 
 		static CADKERNELENGINE_API TSharedPtr<UE::CADKernel::FModel> TechSoftToCADKernel(A3DRiRepresentationItem* Representation);
 		/* Limitation: Non of the implicit geometry is supported */

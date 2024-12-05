@@ -4,15 +4,13 @@
 
 #include "CADKernelEngine.h"
 
-#include "DynamicMesh/DynamicMesh3.h"
-
 #include "Algo/Reverse.h"
 
 namespace UE::CADKernel::MeshUtilities
 {
 	using namespace UE::CADKernel;
 	using namespace UE::Geometry;
-	
+
 	TSharedPtr<FMeshWrapperAbstract> FMeshWrapperAbstract::MakeWrapper(const FMeshExtractionContext& Context, FDynamicMesh3& Mesh)
 	{
 		return MakeShared<FDynamicMeshWrapper>(Context, Mesh);
@@ -24,20 +22,26 @@ namespace UE::CADKernel::MeshUtilities
 	{
 	}
 
-	bool FDynamicMeshWrapper::AddNewVertices(TArray<FVector>&& VertexArray)
+	void FDynamicMeshWrapper::ClearMesh()
+	{
+		// #cad_import: Clear mesh
+		MeshOut.Clear();
+	}
+
+	bool FDynamicMeshWrapper::AddNewVertices(TArray<FVector>&& InVertexArray)
 	{
 		if (bAreVerticesSet)
 		{
 			return false;
 		}
 
+		TArray<FVector> VertexArray = MoveTemp(InVertexArray);
+
 		VertexIdOffset = VertexMapping.Num();
 
 		const int32 VertexCount = VertexArray.Num();
 		VertexMapping.Reserve(VertexIdOffset + VertexCount);
 		VertIDMap.SetNumUninitialized(VertexIdOffset + VertexCount);
-
-		ConvertVectorArray(Context.ModelParams.ModelCoordSys, VertexArray);
 
 		for (const FVector& Vertex : VertexArray)
 		{
@@ -56,7 +60,7 @@ namespace UE::CADKernel::MeshUtilities
 		VertexIdOffset = VertexMapping.Num();
 		ensure(VertexIdOffset == 0);
 
-		TArray<FVector> Vertices = MoveTemp(InVertices);;
+		TArray<FVector> Vertices = MoveTemp(InVertices);
 		AddNewVertices(MoveTemp(Vertices));
 
 		bAreVerticesSet = true;
@@ -66,8 +70,20 @@ namespace UE::CADKernel::MeshUtilities
 
 	void FDynamicMeshWrapper::FinalizeMesh()
 	{
+		TDynamicVector<FVector3d>& Positions = const_cast<TDynamicVector<FVector3d>&>(MeshOut.GetVerticesBuffer());
+		ConvertVectorArray(Context.ModelParams.ModelCoordSys, Positions);
+
+		if (!FMath::IsNearlyEqual(Context.ModelParams.ModelUnitToCentimeter, 1.f))
+		{
+			for (FVector3d& Position : Positions)
+			{
+				Position *= Context.ModelParams.ModelUnitToCentimeter;
+			}
+		}
+
+		ConvertVectorArray(Context.ModelParams.ModelCoordSys, Normals);
+
 		AddTriangles();
-		AddSymmetry();
 	}
 
 	bool FDynamicMeshWrapper::ReserveNewTriangles(int32 TriangleCount)
@@ -309,6 +325,8 @@ namespace UE::CADKernel::MeshUtilities
 
 			++TriangleDataIter;
 		}
+
+		TriangleDataSet.Empty(0);
 	}
 
 	bool FDynamicMeshWrapper::StartFaceTriangles(int32 TriangleCount, const TArray<FVector3f>& InNormals, const TArray<FVector2f>& InTexCoords)
@@ -318,6 +336,25 @@ namespace UE::CADKernel::MeshUtilities
 		LastNormalIndex = Normals.Num();
 		Normals.Append(InNormals);
 		TexCoords.Append(InTexCoords);
+
+		return true;
+	}
+
+	bool FDynamicMeshWrapper::StartFaceTriangles(const TArrayView<FVector>& InNormals, const TArrayView<FVector2d>& InTexCoords)
+	{
+		LastNormalIndex = Normals.Num();
+
+		const int32 ArraySize = InNormals.Num();
+		ensure(ArraySize == InTexCoords.Num());
+
+		Normals.Reserve(LastNormalIndex + ArraySize);
+		TexCoords.Reserve(LastNormalIndex + ArraySize);
+
+		for (int32 Index = 0; Index < ArraySize; ++Index)
+		{
+			Normals.Emplace(InNormals[Index].X, InNormals[Index].Y, InNormals[Index].Z);
+			TexCoords.Emplace(InTexCoords[Index].X, InTexCoords[Index].Y);
+		}
 
 		return true;
 	}
@@ -426,5 +463,26 @@ namespace UE::CADKernel::MeshUtilities
 
 	void FDynamicMeshWrapper::EndFaceTriangles()
 	{
+	}
+
+	void FDynamicMeshWrapper::RecomputeNullNormal()
+	{
+		// #cad_import: TO DO
+	}
+
+	void FDynamicMeshWrapper::OrientMesh()
+	{
+		// #cad_import: TO DO
+	}
+
+	void FDynamicMeshWrapper::ResolveTJunctions()
+	{
+		// #cad_import: TO DO
+	}
+
+
+	void GetExistingFaceGroups(UE::Geometry::FDynamicMesh3& Mesh, TSet<int32>& FaceGroupsOut)
+	{
+		// #cad_import: TO DO
 	}
 }

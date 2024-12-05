@@ -5,7 +5,9 @@
 #include "CADKernelEngine.h"
 #include "CADKernelEngineLog.h"
 #include "MeshUtilities.h"
+#include "MeshTopologyHelper.h"
 
+#include "Containers/Queue.h"
 #include "MeshDescriptionBuilder.h"
 
 namespace UE::CADKernel::MeshUtilities
@@ -24,6 +26,7 @@ namespace UE::CADKernel::MeshUtilities
 		if (Attributes.IsValid())
 		{
 			VertexPositions = Mesh.GetVertexPositions();
+			VertexInstanceToVertex = Attributes.GetVertexInstanceVertexIndices();
 			VertexInstanceNormals = Attributes.GetVertexInstanceNormals();
 			VertexInstanceTangents = Attributes.GetVertexInstanceTangents();
 			VertexInstanceBinormalSigns = Attributes.GetVertexInstanceBinormalSigns();
@@ -34,6 +37,12 @@ namespace UE::CADKernel::MeshUtilities
 		}
 	}
 
+	void FMeshDescriptionWrapper::ClearMesh()
+	{
+		// # cad_import: Maybe cache the material sections???
+		Mesh.Empty();
+	}
+
 	void FMeshDescriptionWrapper::FinalizeMesh()
 	{
 		if (bIsFinalized)
@@ -41,7 +50,16 @@ namespace UE::CADKernel::MeshUtilities
 			return;
 		}
 
-		AddSymmetry();
+		TArrayView<FVector3f> Positions = VertexPositions.GetRawArray();
+		ConvertVectorArray(Context.ModelParams.ModelCoordSys, Positions);
+
+		if (!FMath::IsNearlyEqual(Context.ModelParams.ModelUnitToCentimeter, 1.f))
+		{
+			for (FVector3f& Position : Positions)
+			{
+				Position *= Context.ModelParams.ModelUnitToCentimeter;
+			}
+		}
 
 		if (Context.MeshParams.bNeedSwapOrientation)
 		{
@@ -63,11 +81,6 @@ namespace UE::CADKernel::MeshUtilities
 
 	void FMeshDescriptionWrapper::AddSymmetry()
 	{
-		if (!Context.MeshParams.bIsSymmetric)
-		{
-			return;
-		}
-
 		FMatrix44f SymmetricMatrix = (FMatrix44f)GetSymmetricMatrix(Context.MeshParams.SymmetricOrigin, Context.MeshParams.SymmetricNormal);
 
 		TMap<FVertexID, FVertexID> VertexMapping;
@@ -214,9 +227,6 @@ namespace UE::CADKernel::MeshUtilities
 		Mesh.ReserveNewVertices(Context.MeshParams.bIsSymmetric ? VertexCount * 2 : VertexCount);
 		VertexIDs.Empty(VertexCount);
 
-		// Make Mesh.VertexPositions and VertexID
-		ConvertVectorArray(Context.ModelParams.ModelCoordSys, InVertices);
-
 		for (const FVector& Vertex : InVertices)
 		{
 			const FVertexID VertexID = Mesh.CreateVertex();
@@ -304,15 +314,45 @@ namespace UE::CADKernel::MeshUtilities
 
 	bool FMeshDescriptionWrapper::StartFaceTriangles(int32 TriangleCount, const TArray<FVector3f>& InNormals, const TArray<FVector2f>& InTexCoords)
 	{
-		ensure(InNormals.Num() == InTexCoords.Num());
+		const int32 ArraySize = InNormals.Num();
+		ensure(ArraySize == InTexCoords.Num());
+
 		Normals = InNormals;
+		for (FVector3f& Normal : Normals)
+		{
+			Normal = Normal.GetSafeNormal();
+		}
+
+		ConvertVectorArray(Context.ModelParams.ModelCoordSys, Normals);
+
 		TexCoords = InTexCoords;
+
+		return true;
+	}
+
+	bool FMeshDescriptionWrapper::StartFaceTriangles(const TArrayView<FVector>& InNormals, const TArrayView<FVector2d>& InTexCoords)
+	{
+		const int32 ArraySize = InNormals.Num();
+		ensure(ArraySize == InTexCoords.Num());
+
+		Normals.Reserve(ArraySize);
+		TexCoords.Reserve(ArraySize);
+
+		for (int32 Index = 0; Index < ArraySize; ++Index)
+		{
+			Normals.Emplace(FVector3f(InNormals[Index].X, InNormals[Index].Y, InNormals[Index].Z).GetSafeNormal());
+			TexCoords.Emplace(InTexCoords[Index].X, InTexCoords[Index].Y);
+		}
+
+		ConvertVectorArray(Context.ModelParams.ModelCoordSys, Normals);
 
 		return true;
 	}
 
 	bool FMeshDescriptionWrapper::AddFaceTriangles(const TArray<FFaceTriangle>& FaceTriangles)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FMeshDescriptionWrapper::AddFaceTriangles);
+
 		const bool bNeedSwapOrientation = Context.MeshParams.bNeedSwapOrientation;
 		const FArray3i& Orientation = bNeedSwapOrientation ? CounterClockwise : Clockwise;
 		
@@ -337,9 +377,9 @@ namespace UE::CADKernel::MeshUtilities
 			VertexInstanceUVs.Set(VertexInstanceIDs[1], 0/*UVChannel*/, FVector2f(TexCoords[FaceTriangle.TexCoords[Orientation[1]]] * ScaleUV));
 			VertexInstanceUVs.Set(VertexInstanceIDs[2], 0/*UVChannel*/, FVector2f(TexCoords[FaceTriangle.TexCoords[Orientation[2]]] * ScaleUV));
 
-			VertexInstanceNormals[VertexInstanceIDs[0]] = FVector3f(Normals[FaceTriangle.Normals[Orientation[0]]]);
-			VertexInstanceNormals[VertexInstanceIDs[1]] = FVector3f(Normals[FaceTriangle.Normals[Orientation[1]]]);
-			VertexInstanceNormals[VertexInstanceIDs[2]] = FVector3f(Normals[FaceTriangle.Normals[Orientation[2]]]);
+			VertexInstanceNormals[VertexInstanceIDs[0]] = Normals[FaceTriangle.Normals[Orientation[0]]];
+			VertexInstanceNormals[VertexInstanceIDs[1]] = Normals[FaceTriangle.Normals[Orientation[1]]];
+			VertexInstanceNormals[VertexInstanceIDs[2]] = Normals[FaceTriangle.Normals[Orientation[2]]];
 
 			// Add the triangle as a polygon to the mesh description
 			PolygonGroupID = GetPolygonGroupID(FaceTriangle.MaterialID);
@@ -353,6 +393,313 @@ namespace UE::CADKernel::MeshUtilities
 	}
 
 	void FMeshDescriptionWrapper::EndFaceTriangles()
+	{
+		Normals.Reset(Normals.Num());
+		TexCoords.Reset(TexCoords.Num());
+	}
+
+	void FMeshDescriptionWrapper::RecomputeNullNormal()
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FMeshDescriptionWrapper::RecomputeNullNormal);
+
+		constexpr float SquareNormalThreshold = UE_KINDA_SMALL_NUMBER * UE_KINDA_SMALL_NUMBER;
+
+		constexpr int32 TriangleIndex[3][3] = { {0,1,2},{1,2,0},{2,0,1} };
+		FVector NewNormal;
+
+		for (FTriangleID Triangle : Mesh.Triangles().GetElementIDs())
+		{
+			TArrayView<const FVertexInstanceID> Vertices = Mesh.GetTriangleVertexInstances(Triangle);
+			for (int32 VertexIndex = 0; VertexIndex < 3; VertexIndex++)
+			{
+				FVector3f& Normal = VertexInstanceNormals[Vertices[VertexIndex]];
+
+				if (Normal.IsNearlyZero(UE_KINDA_SMALL_NUMBER))
+				{
+					NewNormal = FVector::ZeroVector;
+
+					const FVertexInstanceID VertexInstanceID = Vertices[VertexIndex];
+					FVertexID VertexID = Mesh.GetVertexInstanceVertex(VertexInstanceID);
+					const TArrayView<const FTriangleID> VertexConnectedTriangles = Mesh.GetVertexInstanceConnectedTriangleIDs(VertexInstanceID);
+
+					bool bNormalComputed = false;
+
+					// compute the weighted sum of normals of the "partition star" according to the corner angle
+					for (const FTriangleID& TriangleID : VertexConnectedTriangles)
+					{
+						// compute face normal at the vertex
+						TArrayView<const FVertexID> TriangleVertices = Mesh.GetTriangleVertices(TriangleID);
+
+						int32 ApexIndex = 0;
+						for (; ApexIndex < 3; ++ApexIndex)
+						{
+							if (TriangleVertices[ApexIndex] == VertexID)
+							{
+								break;
+							}
+						}
+
+						const FVector Position0 = FVector(VertexPositions[TriangleVertices[TriangleIndex[ApexIndex][0]]]);
+						FVector DPosition1 = FVector(VertexPositions[TriangleVertices[TriangleIndex[ApexIndex][1]]]) - Position0;
+						FVector DPosition2 = FVector(VertexPositions[TriangleVertices[TriangleIndex[ApexIndex][2]]]) - Position0;
+
+						// to avoid numerical issue due to small vector
+						DPosition1.Normalize();
+						DPosition2.Normalize();
+
+						// We have a left-handed coordinate system, but a counter-clockwise winding order
+						// Hence normal calculation has to take the triangle vectors cross product in reverse.
+						FVector TriangleNormal = DPosition2 ^ DPosition1;
+						double SinOfApexAngle = TriangleNormal.Length();
+						double ApexAngle = FMath::Asin(SinOfApexAngle);
+
+						if (TriangleNormal.Normalize(SquareNormalThreshold))
+						{
+							NewNormal += (TriangleNormal * ApexAngle);
+							bNormalComputed = true;
+						}
+					}
+
+					if (bNormalComputed)
+					{
+						if (NewNormal.Normalize(SquareNormalThreshold))
+						{
+							Normal = FVector3f(NewNormal);
+						}
+					}
+					else
+					{
+						// the vertex is a vertex of degenerated triangles, the vertex normal doesn't matter as the triangle is flat, but a non null normal is needed.
+						Normal = FVector3f::UpVector;
+					}
+				}
+			}
+		}
+	}
+
+	void FMeshDescriptionWrapper::OrientMesh()
+	{
+		static const FVector MaxVector(-MAX_flt, -MAX_flt, -MAX_flt);
+		static const FVector MinVector( MAX_flt, MAX_flt, MAX_flt );
+		static const FIntVector UnInitVec( INDEX_NONE, INDEX_NONE, INDEX_NONE );
+
+		FMeshTopologyHelper MeshHelper(Mesh);
+
+		TQueue<FTriangleID> Front;
+		TQueue<FTriangleID> BadOrientationFront;
+
+		FTriangleID AdjacentTriangle;
+		FEdgeID Edge;
+
+		TArrayView < const FVertexInstanceID> Vertices;
+
+		FVector MinCorner;
+		FVector MaxCorner;
+		FIntVector HighestVertex;
+		FIntVector LowestVertex;
+
+		uint32 NbTriangles = Mesh.Triangles().Num();
+
+		TArray<FTriangleID> ConnectedTriangles;
+		ConnectedTriangles.Reserve(NbTriangles);
+
+		for (FTriangleID Triangle : Mesh.Triangles().GetElementIDs())
+		{
+			if (MeshHelper.IsTriangleMarked(Triangle))
+			{
+				continue;
+			}
+
+			MaxCorner = MaxVector;
+			MinCorner = MinVector;
+			HighestVertex = UnInitVec;
+			LowestVertex = UnInitVec;
+
+			MeshHelper.SetTriangleMarked(Triangle);
+
+			MeshHelper.GetTriangleVertexExtremities(Triangle, MinCorner, MaxCorner, HighestVertex, LowestVertex);
+
+			Front.Enqueue(Triangle);
+			ConnectedTriangles.Add(Triangle);
+
+			int32 NbConnectedFaces = 1;
+			int32 NbBorderEdges = 0;
+			int32 NbSurfaceEdges = 0;
+			int32 NbSwappedTriangles = 0;
+			while (!Front.IsEmpty())
+			{
+				while (!Front.IsEmpty())
+				{
+					Front.Dequeue(Triangle);
+
+					TArrayView<const FEdgeID> EdgeSet = Mesh.GetTriangleEdges(Triangle);
+
+					for (int32 IEdge = 0; IEdge < 3; IEdge++)
+					{
+						Edge = EdgeSet[IEdge];
+
+						if (!MeshHelper.IsEdgeOfType(Edge, EElementType::Surface))
+						{
+							NbBorderEdges++;
+							continue;
+						}
+
+						AdjacentTriangle = MeshHelper.GetOtherTriangleAtEdge(Edge, Triangle);
+						if (MeshHelper.IsTriangleMarked(AdjacentTriangle))
+						{
+							continue;
+						}
+
+						NbSurfaceEdges++;
+						NbConnectedFaces++;
+
+						ConnectedTriangles.Add(AdjacentTriangle);
+
+						MeshHelper.SetTriangleMarked(AdjacentTriangle);
+						MeshHelper.GetTriangleVertexExtremities(AdjacentTriangle, MinCorner, MaxCorner, HighestVertex, LowestVertex);
+
+						if (MeshHelper.GetEdgeDirectionInTriangle(Edge, 0) == MeshHelper.GetEdgeDirectionInTriangle(Edge, 1))
+						{
+							MeshHelper.SwapTriangleOrientation(AdjacentTriangle);
+							NbSwappedTriangles++;
+							BadOrientationFront.Enqueue(AdjacentTriangle);
+						}
+						else
+						{
+							Front.Enqueue(AdjacentTriangle);
+						}
+					}
+				}
+
+				while (!BadOrientationFront.IsEmpty())
+				{
+					BadOrientationFront.Dequeue(Triangle);
+
+					TArrayView<const FEdgeID> EdgeSet = Mesh.GetTriangleEdges(Triangle);
+
+					for (int32 IEdge = 0; IEdge < 3; IEdge++)
+					{
+						Edge = EdgeSet[IEdge];
+
+						if (!MeshHelper.IsEdgeOfType(Edge, EElementType::Surface))
+						{
+							NbBorderEdges++;
+							continue;
+						}
+
+						AdjacentTriangle = MeshHelper.GetOtherTriangleAtEdge(Edge, Triangle);
+						if (MeshHelper.IsTriangleMarked(AdjacentTriangle))
+						{
+							continue;
+						}
+
+						NbSurfaceEdges++;
+						NbConnectedFaces++;
+
+						ConnectedTriangles.Add(AdjacentTriangle);
+
+						MeshHelper.SetTriangleMarked(AdjacentTriangle);
+						MeshHelper.GetTriangleVertexExtremities(AdjacentTriangle, MinCorner, MaxCorner, HighestVertex, LowestVertex);
+						if (MeshHelper.GetEdgeDirectionInTriangle(Edge, 0) == MeshHelper.GetEdgeDirectionInTriangle(Edge, 1))
+						{
+							BadOrientationFront.Enqueue(AdjacentTriangle);
+							MeshHelper.SwapTriangleOrientation(AdjacentTriangle);
+							NbSwappedTriangles++;
+						}
+						else
+						{
+							Front.Enqueue(AdjacentTriangle);
+						}
+					}
+				}
+			}
+
+			// Check if the mesh orientation need to be swapped
+			int NbInverted = 0;
+			int NbNotInverted = 0;
+			if (NbBorderEdges == 0 || NbBorderEdges * 20 < NbSurfaceEdges)  // NbBorderEdges * 20 < nbSurfaceEdges => basic rule to define if a mesh is a surface mesh or if the mesh is a volume mesh with gaps 
+			{
+				// case of volume mesh
+				// A vertex can have many normal (one by vertex instance) e.g. the corner of a box that have 3 normal and could be the highest 
+				// vertex of a mesh. At the highest vertex, a folding of the mesh can give a vertex with two opposite normal.
+				// The normal most parallel to the axis is preferred
+				// To avoid mistake, we check for each highest vertex and trust the majority 
+
+				if (HighestVertex[0] != INDEX_NONE)
+				{
+					for (int32 VertexIndex = 0; VertexIndex < 3; VertexIndex++)
+					{
+						if (MeshHelper.IsVertexOfType(HighestVertex[VertexIndex], EElementType::Surface))
+						{
+							FVertexID VertexID = Mesh.GetVertexInstanceVertex(HighestVertex[VertexIndex]);
+							TArrayView<const FVertexInstanceID> CoincidentVertexInstanceIdSet = Mesh.GetVertexVertexInstanceIDs(VertexID);
+							float MaxComponent = 0;
+							for (const FVertexInstanceID VertexInstanceID : CoincidentVertexInstanceIdSet)
+							{
+								FVector Normal = (FVector)VertexInstanceNormals[VertexInstanceID];
+								if (FMath::Abs(MaxComponent) < FMath::Abs(Normal[VertexIndex]))
+								{
+									MaxComponent = Normal[VertexIndex];
+								}
+							}
+
+							if (0 > MaxComponent)
+							{
+								NbInverted++;
+							}
+							else
+							{
+								NbNotInverted++;
+							}
+						}
+
+						if (MeshHelper.IsVertexOfType(LowestVertex[VertexIndex], EElementType::Surface))
+						{
+							FVertexID VertexID = Mesh.GetVertexInstanceVertex(LowestVertex[VertexIndex]);
+							TArrayView<const FVertexInstanceID> CoincidentVertexInstanceIdSet = Mesh.GetVertexVertexInstanceIDs(VertexID);
+							float MaxComponent = 0;
+							for (const FVertexInstanceID VertexInstanceID : CoincidentVertexInstanceIdSet)
+							{
+								FVector Normal = (FVector)Normals[VertexInstanceID];
+								if (FMath::Abs(MaxComponent) < FMath::Abs(Normal[VertexIndex]))
+								{
+									MaxComponent = Normal[VertexIndex];
+								}
+							}
+
+							if (0 < MaxComponent)
+							{
+								NbInverted++;
+							}
+							else
+							{
+								NbNotInverted++;
+							}
+						}
+					}
+				}
+			}
+			else if (NbSwappedTriangles * 2 > NbConnectedFaces)
+			{
+				// case of surface mesh
+				// this means that more triangles of surface shape have been swapped than no swapped, the good orientation has been reversed.
+				// The mesh need to be re swapped
+				NbInverted++;
+			}
+
+			// if needed swap all the mesh
+			if (NbInverted > NbNotInverted)
+			{
+				for (auto Tri : ConnectedTriangles)
+				{
+					MeshHelper.SwapTriangleOrientation(Tri);
+				}
+			}
+			ConnectedTriangles.Empty(NbTriangles);
+		}
+	}
+
+	void FMeshDescriptionWrapper::ResolveTJunctions()
 	{
 	}
 
@@ -380,5 +727,21 @@ namespace UE::CADKernel::MeshUtilities
 	{
 		using namespace ExtendedMeshAttribute;
 		return MeshDescription.PolygonAttributes().GetAttributesRef<int32>(PolyTriGroups);
+	}
+
+	void GetExistingFaceGroups(FMeshDescription& Mesh, TSet<int32>& FaceGroupsOut)
+	{
+		using namespace ExtendedMeshAttribute;
+		TPolygonAttributesRef<int32> ElementToGroups = Mesh.PolygonAttributes().GetAttributesRef<int32>(PolyTriGroups);
+		int32 LastPatchId = -1;
+		for (const FPolygonID TriangleID : Mesh.Polygons().GetElementIDs())
+		{
+			int32 PatchId = ElementToGroups[TriangleID];
+			if (PatchId != LastPatchId)
+			{
+				FaceGroupsOut.Add(PatchId);
+				LastPatchId = PatchId;
+			}
+		}
 	}
 }

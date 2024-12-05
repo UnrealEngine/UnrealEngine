@@ -7,6 +7,7 @@
 
 #ifdef WITH_HOOPS
 
+class FJsonObject;
 struct FCADKernelTessellationSettings;
 
 namespace UE::CADKernel
@@ -20,9 +21,12 @@ namespace UE::CADKernel
 
 	namespace TechSoftUtilities
 	{
-		bool Tessellate(A3DRiRepresentationItem* Representation, const FTessellationContext& Settings, MeshUtilities::FMeshWrapperAbstract& MeshInterface);
+		bool Tessellate(A3DRiRepresentationItem* Representation, const FTessellationContext& Settings, MeshUtilities::FMeshWrapperAbstract& MeshWrapper, bool bEmptyMesh = false);
 		bool TessellateRepresentation(A3DRiRepresentationItem* Representation, const FCADKernelTessellationSettings& Settings);
-		bool AddRepresentation(A3DRiRepresentationItem* Representation, MeshUtilities::FMeshWrapperAbstract& MeshInterface);
+		bool AddRepresentation(A3DRiRepresentationItem* Representation, MeshUtilities::FMeshWrapperAbstract& MeshWrapper);
+		FVector2d GetUVScale(const A3DTopoFace* TopoFace, double TextureUnit);
+		TSharedPtr<FJsonObject> GetJsonObject(A3DAsmProductOccurrence* ProductOcccurence);
+		A3DRiRepresentationItem* GetRepresentation(const TArray<uint8>& TechSoftRawData);
 
 		/*
 		 ** Sew the in coming BReps together

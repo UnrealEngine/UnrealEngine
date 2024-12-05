@@ -9,6 +9,11 @@
 
 #include "MeshUtilities.h"
 
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "Serialization/JsonSerializer.h"
+#include "Serialization/JsonWriter.h"
+
 namespace UE::CADKernel
 {
 	bool FTechSoftUtilities::Save(A3DRiRepresentationItem* Representation, const FString& FilePath)
@@ -21,7 +26,7 @@ namespace UE::CADKernel
 		return false;
 	}
 
-	bool FTechSoftUtilities::Tessellate(A3DRiRepresentationItem* Representation, const FTessellationContext& Context, FMeshDescription& Mesh)
+	bool FTechSoftUtilities::Tessellate(A3DRiRepresentationItem* Representation, const FTessellationContext& Context, FMeshDescription& Mesh, bool bEmptyMesh)
 	{
 		using namespace UE::CADKernel::MeshUtilities;
 
@@ -30,11 +35,11 @@ namespace UE::CADKernel
 			return false;
 		}
 
-		TSharedPtr<FMeshWrapperAbstract> MeshInterface = FMeshWrapperAbstract::MakeWrapper(Context, Mesh);
-		return TechSoftUtilities::Tessellate(Representation, Context, *MeshInterface);
+		TSharedPtr<FMeshWrapperAbstract> MeshWrapper = FMeshWrapperAbstract::MakeWrapper(Context, Mesh);
+		return TechSoftUtilities::Tessellate(Representation, Context, *MeshWrapper, bEmptyMesh);
 	}
 
-	bool FTechSoftUtilities::Tessellate(A3DRiRepresentationItem* Representation, const FTessellationContext& Context, UE::Geometry::FDynamicMesh3& Mesh)
+	bool FTechSoftUtilities::Tessellate(A3DRiRepresentationItem* Representation, const FTessellationContext& Context, UE::Geometry::FDynamicMesh3& Mesh, bool bEmptyMesh)
 	{
 		using namespace UE::CADKernel::MeshUtilities;
 
@@ -43,8 +48,8 @@ namespace UE::CADKernel
 			return false;
 		}
 
-		TSharedPtr<FMeshWrapperAbstract> MeshInterface = FMeshWrapperAbstract::MakeWrapper(Context, Mesh);
-		return TechSoftUtilities::Tessellate(Representation, Context, *MeshInterface);
+		TSharedPtr<FMeshWrapperAbstract> MeshWrapper = FMeshWrapperAbstract::MakeWrapper(Context, Mesh);
+		return TechSoftUtilities::Tessellate(Representation, Context, *MeshWrapper, bEmptyMesh);
 	}
 
 	A3DRiRepresentationItem* FTechSoftUtilities::CreateRIBRep(A3DTopoShell* TopoShellPtr)
@@ -177,7 +182,7 @@ namespace UE::CADKernel
 		return A3DStatus::A3D_NOT_IMPLEMENTED;
 	}
 
-	bool TechSoftUtilities::Tessellate(A3DRiRepresentationItem* Representation, const FTessellationContext& Context, MeshUtilities::FMeshWrapperAbstract& MeshInterface)
+	bool TechSoftUtilities::Tessellate(A3DRiRepresentationItem* Representation, const FTessellationContext& Context, MeshUtilities::FMeshWrapperAbstract& MeshWrapper, bool bEmptyMesh)
 	{
 		if (!FTechSoftLibrary::IsInitialized())
 		{
@@ -192,7 +197,7 @@ namespace UE::CADKernel
 		A3DEntityGetType(Representation, &Type);
 		if (Type == kA3DTypeRiPolyBrepModel)
 		{
-			return AddRepresentation(Representation, MeshInterface);
+			return AddRepresentation(Representation, MeshWrapper);
 		}
 
 		TechSoft::TUniqueObject<A3DRiRepresentationItemData> RepresentationData(Representation);
@@ -215,6 +220,11 @@ namespace UE::CADKernel
 			}
 		}
 
+		if (bEmptyMesh)
+		{
+			MeshWrapper.ClearMesh();
+		}
+
 		if (!NewBReps.IsEmpty())
 		{
 			for (A3DRiBrepModel* BrepModel : NewBReps)
@@ -223,7 +233,7 @@ namespace UE::CADKernel
 				// TechSoft is feeling the required structure according to the data structure asked for
 				if (TessellateRepresentation(BrepModel, TessellationSettings))
 				{
-					AddRepresentation(BrepModel, MeshInterface);
+					AddRepresentation(BrepModel, MeshWrapper);
 				}
 			}
 		}
@@ -231,7 +241,7 @@ namespace UE::CADKernel
 		{
 			if (TessellateRepresentation(Representation, TessellationSettings))
 			{
-				AddRepresentation(Representation, MeshInterface);
+				AddRepresentation(Representation, MeshWrapper);
 			}
 		}
 
@@ -302,6 +312,167 @@ namespace UE::CADKernel
 		}
 
 		return Status == A3DStatus::A3D_SUCCESS ? true : false;
+	}
+
+	FVector2d TechSoftUtilities::GetUVScale(const A3DTopoFace* TopoFace, double TextureUnit)
+	{
+		TechSoft::TUniqueObject<A3DTopoFaceData> TopoFaceData(TopoFace);
+		if (!TopoFaceData.IsValid())
+		{
+			return FVector2d::ZeroVector;
+		}
+
+		TechSoft::TUniqueObject<A3DDomainData> Domain;
+		if (TopoFaceData->m_bHasTrimDomain)
+		{
+			*Domain = TopoFaceData->m_sSurfaceDomain;
+		}
+		else
+		{
+			A3DStatus Status = A3DSurfGetDomain(TopoFaceData->m_pSurface, Domain.GetPtr());
+			if (Status != A3D_SUCCESS)
+			{
+				return FVector2d::UnitVector;
+			}
+		}
+
+		const int32 IsoCurveCount = 7;
+		const double DeltaU = (Domain->m_sMax.m_dX - Domain->m_sMin.m_dX) / (IsoCurveCount - 1.);
+		const double DeltaV = (Domain->m_sMax.m_dY - Domain->m_sMin.m_dY) / (IsoCurveCount - 1.);
+
+		const A3DSurfBase* A3DSurface = TopoFaceData->m_pSurface;
+
+		FVector NodeMatrix[IsoCurveCount * IsoCurveCount];
+
+		TechSoft::TUniqueObject<A3DVector3dData> Point3D;
+		TechSoft::TUniqueObject<A3DVector2dData> CoordinateObj;
+		A3DVector2dData& Coordinate = *CoordinateObj;
+		Coordinate.m_dX = Domain->m_sMin.m_dX;
+		Coordinate.m_dY = Domain->m_sMin.m_dY;
+
+		for (int32 IndexI = 0; IndexI < IsoCurveCount; IndexI++)
+		{
+			for (int32 IndexJ = 0; IndexJ < IsoCurveCount; IndexJ++)
+			{
+				if (A3DSurfEvaluate(A3DSurface, &Coordinate, 0, Point3D.GetPtr()) == A3D_SUCCESS)
+				{
+					NodeMatrix[IndexI * IsoCurveCount + IndexJ].X = Point3D->m_dX;
+					NodeMatrix[IndexI * IsoCurveCount + IndexJ].Y = Point3D->m_dY;
+					NodeMatrix[IndexI * IsoCurveCount + IndexJ].Z = Point3D->m_dZ;
+					Coordinate.m_dY += DeltaV;
+				}
+			}
+			Coordinate.m_dX += DeltaU;
+			Coordinate.m_dY = Domain->m_sMin.m_dY;
+		}
+
+		// Compute length of 7 iso V line
+		double LengthU[IsoCurveCount];
+		double LengthUMax = 0;
+		double LengthUMed = 0;
+
+		for (int32 IndexJ = 0; IndexJ < IsoCurveCount; IndexJ++)
+		{
+			LengthU[IndexJ] = 0;
+			for (int32 IndexI = 0; IndexI < (IsoCurveCount - 1); IndexI++)
+			{
+				LengthU[IndexJ] += FVector::Distance(NodeMatrix[IndexI * IsoCurveCount + IndexJ], NodeMatrix[(IndexI + 1) * IsoCurveCount + IndexJ]);
+			}
+			LengthUMed += LengthU[IndexJ];
+			LengthUMax = FMath::Max(LengthU[IndexJ], LengthUMax);
+		}
+		LengthUMed /= IsoCurveCount;
+		LengthUMed = LengthUMed * 2 / 3 + LengthUMax / 3;
+
+		// Compute length of 7 iso U line
+		double LengthV[IsoCurveCount];
+		double LengthVMax = 0;
+		double LengthVMed = 0;
+
+		for (int32 IndexI = 0; IndexI < IsoCurveCount; IndexI++)
+		{
+			LengthV[IndexI] = 0;
+			for (int32 IndexJ = 0; IndexJ < (IsoCurveCount - 1); IndexJ++)
+			{
+				LengthV[IndexI] += FVector::Distance(NodeMatrix[IndexI * IsoCurveCount + IndexJ], NodeMatrix[IndexI * IsoCurveCount + IndexJ + 1]);
+			}
+			LengthVMed += LengthV[IndexI];
+			LengthVMax = FMath::Max(LengthV[IndexI], LengthVMax);
+		}
+		LengthVMed /= IsoCurveCount;
+		LengthVMed = LengthVMed * 2 / 3 + LengthVMax / 3;
+
+		// Texture unit is meter, Coord unit from TechSoft is mm, so TextureScale = 0.001 to convert mm into m
+		// #cad_import: Verify assumption above and where TextureUnit can come from
+		constexpr double TextureScale = 0.01;
+
+		return {
+			TextureUnit* TextureScale* LengthUMed / (Domain->m_sMax.m_dX - Domain->m_sMin.m_dX),
+			TextureUnit* TextureScale* LengthVMed / (Domain->m_sMax.m_dY - Domain->m_sMin.m_dY)
+		};
+	}
+
+	TSharedPtr<FJsonObject> TechSoftUtilities::GetJsonObject(A3DAsmProductOccurrence* ProductOcccurence)
+	{
+		TechSoft::TUniqueObject<A3DRootBaseData> RootBaseData(ProductOcccurence);
+
+		if (RootBaseData.IsValid() && RootBaseData->m_uiSize > 0)
+		{
+			TechSoft::TUniqueObject<A3DMiscAttributeData> AttributeData(RootBaseData->m_ppAttributes[0]);
+			if (AttributeData->m_uiSize > 0 && AttributeData->m_asSingleAttributesData[0].m_eType == kA3DModellerAttributeTypeString)
+			{
+				FString JsonString = UTF8_TO_TCHAR(AttributeData->m_asSingleAttributesData[0].m_pcData);
+
+				TSharedRef<TJsonReader<>> JsonReader = TJsonReaderFactory<>::Create(JsonString);
+				TSharedPtr<FJsonObject> JsonObject;
+
+				if (FJsonSerializer::Deserialize(JsonReader, JsonObject))
+				{
+					return JsonObject;
+				}
+			}
+		}
+
+		return {};
+	}
+
+	A3DRiRepresentationItem* TechSoftUtilities::GetRepresentation(const TArray<uint8>& TechSoftRawData)
+	{
+		const FString CachePath = FPaths::Combine(FPaths::ProjectIntermediateDir(), TEXT("Retessellate"));
+		IFileManager::Get().MakeDirectory(*CachePath, true);
+
+		FString ResourceFile = FPaths::CreateTempFilename(*CachePath, TEXT(""), TEXT(".prc"));
+		FPaths::ConvertRelativePathToFull(ResourceFile);
+
+		FFileHelper::SaveArrayToFile(TechSoftRawData, *ResourceFile);
+
+		A3DRWParamsPrcReadHelper* ReadHelper = nullptr;
+
+		A3DAsmModelFile* ModelFile = nullptr;
+		if (A3DAsmModelFileLoadFromPrcFile(TCHAR_TO_UTF8(*ResourceFile), &ReadHelper, &ModelFile) != A3DStatus::A3D_SUCCESS)
+		{
+			return nullptr;
+		}
+
+		TechSoft::TUniqueObject<A3DAsmModelFileData> ModelFileData(ModelFile);
+		if (!ModelFileData.IsValid() || ModelFileData->m_uiPOccurrencesSize != 1)
+		{
+			return nullptr;
+		}
+
+		TechSoft::TUniqueObject<A3DAsmProductOccurrenceData> OccurenceData(ModelFileData->m_ppPOccurrences[0]);
+		if (!OccurenceData.IsValid() || !OccurenceData->m_pPart)
+		{
+			return nullptr;
+		}
+
+		TechSoft::TUniqueObject<A3DAsmPartDefinitionData> PartDefinitionData(OccurenceData->m_pPart);
+		if (!PartDefinitionData.IsValid() || PartDefinitionData->m_uiRepItemsSize == 0)
+		{
+			return nullptr;
+		}
+
+		return PartDefinitionData->m_ppRepItems[0];
 	}
 }
 #else

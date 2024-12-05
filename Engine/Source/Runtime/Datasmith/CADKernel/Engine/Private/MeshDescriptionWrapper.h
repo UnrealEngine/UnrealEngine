@@ -43,13 +43,13 @@ namespace UE::CADKernel::MeshUtilities
 	public:
 		FMeshDescriptionWrapper(const FMeshExtractionContext& InContext, FMeshDescription& InMesh);
 
-		~FMeshDescriptionWrapper() { FinalizeMesh(); }
-
+		virtual void ClearMesh() override;
 		virtual bool ReserveNewTriangles(int32 AdditionalTriangleCount) override;
 		virtual bool SetVertices(TArray<FVector>&& Vertices) override;
 		virtual bool AddNewVertices(TArray<FVector>&& Vertices) override;
 		virtual bool AddTriangle(int32 GroupID, uint32 MaterialID, const FArray3i& VertexIndices, const TArrayView<FVector3f>& Normals, const TArrayView<FVector2f>& TexCoords) override;
 		virtual bool StartFaceTriangles(int32 TriangleCount, const TArray<FVector3f>& Normals, const TArray<FVector2f>& TexCoords) override;
+		virtual bool StartFaceTriangles(const TArrayView<FVector>& Normals, const TArrayView<FVector2d>& TexCoords) override;
 		virtual bool AddFaceTriangles(const TArray<FFaceTriangle>& FaceTriangles) override;
 		virtual bool AddFaceTriangle(const FFaceTriangle& FaceTriangle) override
 		{
@@ -58,6 +58,10 @@ namespace UE::CADKernel::MeshUtilities
 		virtual void EndFaceTriangles() override;
 
 		virtual void FinalizeMesh() override;
+		virtual void AddSymmetry() override;
+		virtual void RecomputeNullNormal() override;
+		virtual void OrientMesh() override;
+		virtual void ResolveTJunctions() override;
 
 	private:
 		template<typename VertexType>
@@ -126,12 +130,12 @@ namespace UE::CADKernel::MeshUtilities
 		}
 
 		bool GetVertexInstances(const FArray3i& Vertices, FVertexInstanceID3& VertexInstances);
-		void AddSymmetry();
 
 	private:
 		int32 VertexIndexOffset = 0;
 		FCADKernelStaticMeshAttributes Attributes;
 		TVertexAttributesRef<FVector3f> VertexPositions;
+		TVertexInstanceAttributesRef<FVertexID> VertexInstanceToVertex;
 		TVertexInstanceAttributesRef<FVector3f> VertexInstanceNormals;
 		TVertexInstanceAttributesRef<FVector3f> VertexInstanceTangents;
 		TVertexInstanceAttributesRef<float> VertexInstanceBinormalSigns;

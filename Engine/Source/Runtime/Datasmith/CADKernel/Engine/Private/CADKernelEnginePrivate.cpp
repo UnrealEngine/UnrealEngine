@@ -62,29 +62,8 @@ namespace UE::CADKernel::Private
 		}
 	}
 
-	bool TessellateWithCADKernel(const TArray<uint8>& RawData, const FTessellationContext& Context, FDynamicMesh3& Mesh)
+	bool Tessellate(FModel& Model, const FTessellationContext& Context, FMeshWrapperAbstract& MeshWrapper, bool bEmptyMesh)
 	{
-		TSharedPtr<FMeshWrapperAbstract> MeshWrapper = FMeshWrapperAbstract::MakeWrapper(Context, Mesh);
-		return Tessellate(RawData, Context, *MeshWrapper);
-	}
-
-	bool TessellateWithCADKernel(const TArray<uint8>& RawData, const FTessellationContext& Context, FMeshDescription& Mesh)
-	{
-		TSharedPtr<FMeshWrapperAbstract> MeshWrapper = FMeshWrapperAbstract::MakeWrapper(Context, Mesh);
-		return Tessellate(RawData, Context, *MeshWrapper);
-	}
-	
-	bool Tessellate(const TArray<uint8>& RawData, const UE::CADKernel::FTessellationContext& Context, FMeshWrapperAbstract& MeshWrapper)
-	{
-		TSharedRef<FSession> Session = MakeShared<FSession>(Context.TessellationSettings.GetGeometricTolerance(true));
-		Session->AddDatabase(RawData);
-
-		FModel& Model = Session->GetModel();
-		if (Model.GetBodies().IsEmpty())
-		{
-			return false;
-		}
-
 		// Tessellate the model
 		TSharedRef<FModelMesh> ModelMesh = FEntity::MakeShared<FModelMesh>();
 
@@ -92,11 +71,15 @@ namespace UE::CADKernel::Private
 		FMesher Mesher(*ModelMesh, GeometriTolerance, false/*bActivateThinZoneMeshing*/);
 
 		DefineMeshCriteria(*ModelMesh, Context.TessellationSettings);
+		// #cad_import: FMesher::MeshEntity should take a const FModel&
 		Mesher.MeshEntity(Model);
 
-		// #cad_import: Extract mesh data from FModelMesh using MeshWrapper
+		if (bEmptyMesh)
+		{
+			MeshWrapper.ClearMesh();
+		}
 
-		return true;
+		return AddModelMesh(*ModelMesh, MeshWrapper);
 	}
 
 	bool GetFaceTrimmingCurves(const FModel& Model, const FTopologicalFace& Face, TArray<TArray<TArray<FVector>>>& CurvesOut)
