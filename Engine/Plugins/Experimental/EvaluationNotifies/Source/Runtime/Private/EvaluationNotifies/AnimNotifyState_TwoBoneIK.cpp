@@ -42,7 +42,7 @@ static FAutoConsoleVariableRef CVarEnableTwoBoneIKNotify(
 	g_bEnableTwoBoneIKNotify,
 	TEXT("Enable Two BoneIK Notify"));
 
-void FTwoBoneIKNotifyInstance::Update(const UAnimSequenceBase* AnimationAsset, float CurrentTime, float DeltaTime, 
+void FTwoBoneIKNotifyInstance::Update(const UAnimSequenceBase* AnimationAsset, float CurrentTime, float DeltaTime, bool bIsMirrored, const UMirrorDataTable* MirrorDataTable,
                                    FTransform& InRootBoneTransform, const TMap<FName, FTransform>& NamedTransforms, FComponentSpacePoseContext& Output, TArray<FBoneTransform>& OutBoneTransforms)
 {
 	if (!g_bEnableTwoBoneIKNotify)

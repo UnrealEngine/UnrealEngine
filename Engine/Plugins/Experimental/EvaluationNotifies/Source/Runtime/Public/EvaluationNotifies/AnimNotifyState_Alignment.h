@@ -8,22 +8,62 @@
 UENUM()
 enum class EAlignmentWeightCurveType
 {
-	FromRootMotion,
+	FromRootMotionTranslation,
+	FromRootMotionRotation,
 	Linear,
 	EaseIn,
 	EaseOut,
-	EaseInOut
+	EaseInOut,
+	Instant,
+	DoNotWarp,
 };
 
-UENUM()
-enum class EAlignmentPredictionMode
+USTRUCT()
+struct FAlignmentWarpCurve
 {
-	// Root Motion data from the AnimSequence will be used to predict the animated target transform, 
-	RootMotion,
-	// A Bone in the AnimSequence has been animated to represent the target transform
-	AlignBone,
-	// Warping will be applied every frame without considering the future movement in the AnimSequence
-	None,
+	GENERATED_BODY()
+	
+	// Type of curve to interpolate using
+	UPROPERTY(EditAnywhere, Category = Properties)
+	EAlignmentWeightCurveType CurveType = EAlignmentWeightCurveType::FromRootMotionTranslation;
+
+	// Time to start warping, as a ratio of the duration of the Notify
+	UPROPERTY(EditAnywhere, Category = "Properties", meta = (UIMin = "0.0", UIMax = "1.0", SliderExponent = "1.0"))
+	float StartRatio = 0.f;
+
+	// Time to complete warping, as a ratio of the duration of the Notify
+	UPROPERTY(EditAnywhere, Category = "Properties", meta = (UIMin = "0.0", UIMax = "1.0", SliderExponent = "1.0"))
+	float EndRatio = 1.f;
+};
+
+USTRUCT()
+struct FAlignmentSteeringSettings
+{
+	GENERATED_BODY()
+
+	// Enable smoothing of the steering target orientation, to avoid instant orientation changes
+	UPROPERTY(EditAnywhere, Category=Properties)
+	bool bEnableSmoothing = true;
+
+	// Sprint stiffness for smoothing
+	UPROPERTY(EditAnywhere, Category=Propeties, meta = (EditCondition=bEnableSmoothing))
+	float SmoothStiffness = 300;
+
+	// Spring damping factor for smoothing
+	UPROPERTY(EditAnywhere, Category=Properties, meta = (EditCondition=bEnableSmoothing))
+	float SmoothDamping = 1;
+	
+	// When the warped movement direction differs from the animated movement direction by more than this threshold, steering will be disabled.
+	UPROPERTY(EditAnywhere, Category = Properties)
+	float AngleThreshold = 135;
+};
+
+struct AnimTrajectoryData
+{
+	FTransform TargetTransform;
+	TArray<FTransform> Trajectory;
+	TArray<float> TranslationCurve;
+	TArray<float> RotationCurve;
 };
 
 UCLASS(BlueprintType, DisplayName="Alignment")
@@ -32,32 +72,35 @@ class UNotifyState_Alignment : public UAnimNotifyState
 	GENERATED_BODY()
 	
 	public:
+
+	UPROPERTY(EditAnywhere, Category = Blending)
+	FAlignmentWarpCurve TranslationWarpingCurve;
 	
-	// Curve used to control the rate at which we blend into alignment
-	UPROPERTY(EditAnywhere, Category = Properties)
-	EAlignmentWeightCurveType WeightCurve = EAlignmentWeightCurveType::FromRootMotion;
+	UPROPERTY(EditAnywhere, Category = Blending)
+	FAlignmentWarpCurve RotationWarpingCurve = { };
 	
 	// Named transform to align to
-    UPROPERTY(EditAnywhere, Category = Properties)
+    UPROPERTY(EditAnywhere, Category = TargetTransform)
     FName TransformName;
 
 	// Offset from Root (or AlignBone) to Align to the target transform
-	UPROPERTY(EditAnywhere, Category = Properties)
+	UPROPERTY(EditAnywhere, Category = TargetTransform)
 	FTransform AlignOffset;
 
-	// Method for predicting how the animation will move the character relative to the alignment target
-	UPROPERTY(EditAnywhere, Category = Properties)
-	EAlignmentPredictionMode PredictionMode;
-
-	// Time in seconds after the end of the NotifyState when the root should be in alignment with the target (warping will happen over the notify duration, non-warped root motion will complete the alignment)
-	UPROPERTY(EditAnywhere, Category = Properties, meta = (EditCondition = "PredictionMode == EAlignmentPredictionMode::RootMotion"))
-	float PostNotifyTargetTime = 0.f;
-
-	// Bone to Align to target transform
-	UPROPERTY(EditAnywhere, Category = Properties, meta = (EditCondition = "PredictionMode == EAlignmentPredictionMode::AlignBone"))
+	// Optional bone to Align to target transform
+	UPROPERTY(EditAnywhere, Category = TargetTransform)
 	FBoneReference AlignBone;
+		
+	// // a Dynamic Target might move and so warping needs to be updated every frame
+	// UPROPERTY(EditAnywhere, Category = TargetTransform)
+	// bool bDynamicTarget;
 
+	// Steering will rotate the character based on the difference between the animated movement direction and the warped movement direction, to keep the character facing their direction of movement
+	UPROPERTY(EditAnywhere, Category = Steering)
+	bool bEnableSteering = false;
 	
+	UPROPERTY(EditAnywhere, Category = Steering, meta=(EditCondition=bEnableSteering))
+	FAlignmentSteeringSettings SteeringSettings;
 };
 
 USTRUCT()
@@ -66,15 +109,20 @@ struct FAlignmentNotifyInstance : public FEvaluationNotifyInstance
 	GENERATED_BODY()
 
 	virtual void Start(const UAnimSequenceBase* AnimationAsset) override;
-	virtual void Update(const UAnimSequenceBase* AnimationAsset, float CurrentTime, float DeltaTime,
+	virtual void Update(const UAnimSequenceBase* AnimationAsset, float CurrentTime, float DeltaTime, bool bIsMirrored, const UMirrorDataTable* MirrorDataTable,
 		FTransform& RootBoneTransform, const TMap<FName, FTransform>& NamedTransforms, FComponentSpacePoseContext& Output, TArray<FBoneTransform>& OutBoneTransforms) override;
 	
+	float GetWeight(float CurrentTime, const FAlignmentWarpCurve& WarpCurve) const;
 	
-	float GetWeightThisFrame(float CurrentTime, float DeltaTime);
-
-	float PreviousCurveWeight = 0.0;
 	FBoneReference AlignBone;
-	float PostNotifyTargetTime = 0.f;
-	EAlignmentPredictionMode PredictionMode;
-	EAlignmentWeightCurveType WeightCurve;
+	bool bFirstFrame = true;
+
+	FTransform StartingRootTransform;
+	FTransform TargetTransform;
+	
+	FQuat FilteredSteeringTarget = FQuat::Identity;
+	FQuaternionSpringState TargetSmoothingState;
+
+	TArray<FTransform> WarpedTrajectory;
+	AnimTrajectoryData AnimTrajectoryData;
 };

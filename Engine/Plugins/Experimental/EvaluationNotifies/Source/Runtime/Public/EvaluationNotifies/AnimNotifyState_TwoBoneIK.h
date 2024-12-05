@@ -94,7 +94,7 @@ struct FTwoBoneIKNotifyInstance : public FEvaluationNotifyInstance
 	GENERATED_BODY()
 
 	virtual void Start(const UAnimSequenceBase* AnimationAsset) override;
-	virtual void Update(const UAnimSequenceBase* AnimationAsset, float CurrentTime, float DeltaTime,
+	virtual void Update(const UAnimSequenceBase* AnimationAsset, float CurrentTime, float DeltaTime, bool bIsMirrored, const UMirrorDataTable* MirrorDataTable,
 		FTransform& RootBoneTransform, const TMap<FName, FTransform>& NamedTransforms, FComponentSpacePoseContext& Output, TArray<FBoneTransform>& OutBoneTransforms) override;
 
 	FBoneReference IKBone;

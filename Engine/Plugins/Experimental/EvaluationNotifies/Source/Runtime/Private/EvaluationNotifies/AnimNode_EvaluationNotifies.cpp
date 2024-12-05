@@ -110,7 +110,7 @@ void FAnimNode_EvaluationNotifies::EvaluateSkeletalControl_AnyThread(FComponentS
 					Tag.Start(CurrentSequence);
 				}
 
-				Tag.Update(CurrentSequence, CurrentAnimAssetTime, DeltaSeconds, RootBoneTransform, NamedTransforms, Output, OutBoneTransforms);
+				Tag.Update(CurrentSequence, CurrentAnimAssetTime, DeltaSeconds, CurrentAnimAssetMirrored, MirrorDataTable, RootBoneTransform, NamedTransforms, Output, OutBoneTransforms);
 			}
 			else
 			{

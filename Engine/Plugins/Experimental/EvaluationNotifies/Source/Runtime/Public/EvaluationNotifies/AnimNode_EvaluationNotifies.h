@@ -19,7 +19,7 @@ struct FEvaluationNotifyInstance
 	GENERATED_BODY()
 	
 	virtual void Start(const UAnimSequenceBase* AnimationAsset) {}
-	virtual void Update(const UAnimSequenceBase* AnimationAsset, float CurrentTime, float DeltaTime,
+	virtual void Update(const UAnimSequenceBase* AnimationAsset, float CurrentTime, float DeltaTime, bool bIsMirrored, const UMirrorDataTable* MirrorDataTable,
 		FTransform& RootBoneTransform, const TMap<FName, FTransform>& NamedTransforms, FComponentSpacePoseContext& Output, TArray<FBoneTransform>& OutBoneTransforms) {}
 	virtual void End() {}
 
@@ -44,6 +44,14 @@ struct EVALUATIONNOTIFIESRUNTIME_API FAnimNode_EvaluationNotifies : public FAnim
 	// Current playback time in seconds of the CurrentAnimAsset
 	UPROPERTY(EditAnywhere, Transient, BlueprintReadWrite, Category=Evaluation, meta=(PinShownByDefault))
 	float CurrentAnimAssetTime = 0.f;
+	
+	// Is the current anim asset mirrored
+	UPROPERTY(EditAnywhere, Transient, BlueprintReadWrite, Category=Evaluation, meta=(PinShownByDefault))
+	bool CurrentAnimAssetMirrored = false;
+	
+	// If bMirrored is set, MirrorDataTable will be used for mirroring the CurrentAnimAsset during prediction
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Evaluation, meta = (PinShownByDefault))
+	TObjectPtr<UMirrorDataTable> MirrorDataTable;
 	
 	// Current playback time in seconds of the CurrentAnimAsset
 	UPROPERTY(EditAnywhere, Transient, BlueprintReadWrite, Category=Evaluation, meta=(PinShownByDefault))
