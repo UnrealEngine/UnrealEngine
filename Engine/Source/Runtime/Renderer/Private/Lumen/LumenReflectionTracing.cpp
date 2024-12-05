@@ -186,6 +186,12 @@ static TAutoConsoleVariable<int32> CVarRayTracedTranslucencyUseRayTracedRefracti
 	TEXT("Whether to use ray traced refraction which currently doesn't work well with rough refraction or simulate it using a screen space effect."),
 	ECVF_Scalability | ECVF_RenderThreadSafe);
 
+static TAutoConsoleVariable<float> CVarRayTracedTranslucencyPathThroughputThreshold(
+	TEXT("r.RayTracedTranslucency.PathThroughputThreshold"),
+	0.001f,
+	TEXT("Path throughput threshold below which a path will be terminated."),
+	ECVF_Scalability | ECVF_RenderThreadSafe);
+
 static TAutoConsoleVariable<int32> CVarRayTracedTranslucencyMaxPrimaryHitEvents(
 	TEXT("r.RayTracedTranslucency.MaxPrimaryHitEvents"),
 	4,
@@ -251,6 +257,11 @@ bool RayTracedTranslucency::IsEnabled(const FViewInfo& View)
 bool RayTracedTranslucency::UseRayTracedRefraction()
 {
 	return CVarRayTracedTranslucencyUseRayTracedRefraction.GetValueOnRenderThread() != 0;
+}
+
+float RayTracedTranslucency::GetPathThroughputThreshold()
+{
+	return CVarRayTracedTranslucencyPathThroughputThreshold.GetValueOnRenderThread();
 }
 
 uint32 RayTracedTranslucency::GetMaxPrimaryHitEvents(const FViewInfo& View)

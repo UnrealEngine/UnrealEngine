@@ -53,6 +53,7 @@ uint MeshSectionVisibilityTest;
 
 float SecondaryPathStartBias;
 float SecondaryPathStartNormalBias;
+float PathThroughputThreshold;
 
 int MaxPrimaryHitEvents;
 int MaxSecondaryHitEvents;
@@ -161,7 +162,6 @@ FRayTracedLightingResult TraceRayLighting_Internal(
 	Result.TraceHitDistance = 0;
 
 	const bool bSkipCountingTranslucentBackfaceHit = true;
-	const float PathThroughputThreshold = 0.01f;
 
 	float3 PrimaryPathThroughput = 1.0f;
 	float3 PrimaryRayOrigin = Ray.Origin;

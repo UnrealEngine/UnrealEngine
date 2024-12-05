@@ -668,6 +668,7 @@ class FRayTracedTranslucencyHardwareRayTracing : public FLumenHardwareRayTracing
 		
 		SHADER_PARAMETER(float, SecondaryPathStartBias)
 		SHADER_PARAMETER(float, SecondaryPathStartNormalBias)
+		SHADER_PARAMETER(float, PathThroughputThreshold)
 
 		SHADER_PARAMETER(int32, MaxPrimaryHitEvents)
 		SHADER_PARAMETER(int32, MaxSecondaryHitEvents)
@@ -776,6 +777,7 @@ namespace RayTracedTranslucency
 
 			Parameters->SecondaryPathStartBias = FMath::Max(CVarLumenReflectionsHardwareRayTracingBias.GetValueOnRenderThread(), 0.f);
 			Parameters->SecondaryPathStartNormalBias = FMath::Max(CVarLumenReflectionsHardwareRayTracingNormalBias.GetValueOnRenderThread(), 0.f);
+			Parameters->PathThroughputThreshold = RayTracedTranslucency::GetPathThroughputThreshold();
 
 			Parameters->MaxPrimaryHitEvents = RayTracedTranslucency::GetMaxPrimaryHitEvents(View);
 			Parameters->MaxSecondaryHitEvents = RayTracedTranslucency::GetMaxSecondaryHitEvents(View);
