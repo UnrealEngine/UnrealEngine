@@ -1135,16 +1135,22 @@ void FDataflowEditorToolkit::EvaluateNode(const FDataflowNode* Node, const FData
 {
 	UE_LOG(LogChaosDataflow, VeryVerbose, TEXT("FDataflowEditorToolkit::EvaluateNode(): Node [%s], Output [%s]"), Node ? *Node->GetName().ToString() : TEXT("nullptr"), Output ? *Output->GetName().ToString() : TEXT("nullptr"));
 
-	const bool bIsInPIEOrSimulate = GEditor->PlayWorld || GEditor->bIsSimulatingInEditor;
-	if (!bIsInPIEOrSimulate)  // TODO: make this test optional for some toolkit
+	const IConsoleVariable* const ConsoleVar = IConsoleManager::Get().FindConsoleVariable(TEXT("p.Dataflow.EnableGraphEval"));
+	const bool bDataflowEnableGraphEval = ConsoleVar ? ConsoleVar->GetBool() : true;
+
+	if (bDataflowEnableGraphEval)
 	{
-		if (const TObjectPtr<UDataflowBaseContent>& EditorContent = GetEditorContent())
+		const bool bIsInPIEOrSimulate = GEditor->PlayWorld || GEditor->bIsSimulatingInEditor;
+		if (!bIsInPIEOrSimulate)  // TODO: make this test optional for some toolkit
 		{
-			if (EditorContent->GetDataflowAsset())
+			if (const TObjectPtr<UDataflowBaseContent>& EditorContent = GetEditorContent())
 			{
-				// If Node is null, the terminal node with the given name will be used instead
-				FDataflowEditorCommands::EvaluateNode(*EditorContent->GetDataflowContext().Get(), InOutTimestamp, EditorContent->GetDataflowAsset(),
-					Node, Output, EditorContent->GetDataflowTerminal(), EditorContent->GetTerminalAsset());
+				if (EditorContent->GetDataflowAsset())
+				{
+					// If Node is null, the terminal node with the given name will be used instead
+					FDataflowEditorCommands::EvaluateNode(*EditorContent->GetDataflowContext().Get(), InOutTimestamp, EditorContent->GetDataflowAsset(),
+						Node, Output, EditorContent->GetDataflowTerminal(), EditorContent->GetTerminalAsset());
+				}
 			}
 		}
 	}

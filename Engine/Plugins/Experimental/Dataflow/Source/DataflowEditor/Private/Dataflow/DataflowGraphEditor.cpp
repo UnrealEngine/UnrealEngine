@@ -168,6 +168,35 @@ void SDataflowGraphEditor::Construct(const FArguments& InArgs, UObject* InAssetO
 	SGraphEditor::Construct(Arguments);
 
 	SetNodeFactory( MakeShared<FDataflowGraphNodeFactory>(this) );
+
+	InitGraphEditorMessageBar();
+
+	// Take the existing graph panel widget and add it to a new SOverlay so we can place the message bar over top of it
+	if (ChildSlot.Num() > 0)
+	{
+		TSharedRef<SWidget> ChildWidget = ChildSlot.GetChildAt(0);
+
+		this->ChildSlot
+		[
+			SNew(SOverlay)
+				+ SOverlay::Slot()
+				[
+					ChildWidget
+				]
+				+ SOverlay::Slot()
+				[
+					MessageBar.ToSharedRef()
+				]
+		];
+	}
+}
+
+SDataflowGraphEditor::~SDataflowGraphEditor()
+{
+	if (IConsoleVariable* const ConsoleVar = IConsoleManager::Get().FindConsoleVariable(TEXT("p.Dataflow.EnableGraphEval")))
+	{
+		ConsoleVar->OnChangedDelegate().Remove(CVarChangedDelegateHandle);
+	}
 }
 
 TSharedPtr<UE::Dataflow::FContext> SDataflowGraphEditor::GetDataflowContext() const
@@ -210,7 +239,7 @@ void SDataflowGraphEditor::EvaluateNode()
 			{
 				if (const TSharedPtr<FDataflowNode> DataflowNode = DataflowGraph->FindBaseNode(EdNode->GetDataflowNodeGuid()))
 				{
-					if (DataflowNode->bActive)
+					if (DataflowNode->IsActive())
 					{
 						DataflowNode->Invalidate();  // Force evaluation
 
@@ -748,6 +777,71 @@ void SDataflowGraphEditor::PasteSelectedNodes()
 
 		FDataflowEditorCommands::PasteNodes(Graph, DataflowGraphEditor);
 	}
+}
+
+void SDataflowGraphEditor::InitGraphEditorMessageBar()
+{
+	SAssignNew(MessageBar, SHorizontalBox)
+		+ SHorizontalBox::Slot()
+		.HAlign(HAlign_Center)
+		.VAlign(VAlign_Bottom)
+		.FillWidth(1.0f)
+		.Padding(FMargin(0.0f, 0.0f, 0.f, 15.f))
+		[
+			SNew(SBorder)
+				.BorderImage(FCoreStyle::Get().GetBrush(TEXT("BlackBrush")))
+				.BorderBackgroundColor(FLinearColor::Red)
+				.Padding(FMargin(20.f, 5.0f, 20.f, 5.0f))
+				[
+					SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot()
+						.VAlign(VAlign_Center)
+						.Padding(FMargin(0.f, 0.f, 0.f, 0.f))
+						.FillWidth(1.0f)
+						[
+							SNew(STextBlock)
+								.Text(this, &SDataflowGraphEditor::GetGraphEditorOverlayText)
+								.Font(FCoreStyle::GetDefaultFontStyle("Bold", 14))
+						]
+				]
+		];
+
+	auto UpdateGraphForEvalEnabled = [this](bool bGraphEvalEnabled)
+	{
+		SetColorAndOpacity(bGraphEvalEnabled ? FLinearColor::White : FLinearColor(1.0f, 1.0f, 1.0f, 0.85f));
+
+		if (EdGraphObj)
+		{
+			for (UEdGraphNode* const Node : EdGraphObj->Nodes)
+			{
+				Node->SetForceDisplayAsDisabled(!bGraphEvalEnabled);
+			}
+		}
+
+		if (MessageBar)
+		{
+			MessageBar->SetVisibility(bGraphEvalEnabled ? EVisibility::Collapsed : EVisibility::SelfHitTestInvisible);
+		}
+		MessageBarText = bGraphEvalEnabled ? LOCTEXT("DataflowGraphEditorOverlayTextRunning", "") : LOCTEXT("DataflowGraphEditorOverlayTextPaused", "GRAPH EVALUATION PAUSED");
+	};
+
+	IConsoleVariable* const ConsoleVar = IConsoleManager::Get().FindConsoleVariable(TEXT("p.Dataflow.EnableGraphEval"));
+	const bool bDataflowEnableGraphEval = ConsoleVar ? ConsoleVar->GetBool() : true;
+	UpdateGraphForEvalEnabled(bDataflowEnableGraphEval);
+
+	if (ConsoleVar)
+	{
+		CVarChangedDelegateHandle = ConsoleVar->OnChangedDelegate().AddLambda([this, UpdateGraphForEvalEnabled](IConsoleVariable* Var)
+		{
+			const bool bEvalEnabled = Var->GetBool();
+			UpdateGraphForEvalEnabled(bEvalEnabled);
+		});
+	}
+}
+
+FText SDataflowGraphEditor::GetGraphEditorOverlayText() const
+{
+	return MessageBarText;
 }
 
 #undef LOCTEXT_NAMESPACE

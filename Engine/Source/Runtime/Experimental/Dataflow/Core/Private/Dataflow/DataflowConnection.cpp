@@ -54,7 +54,7 @@ void FDataflowConnection::InitFromType()
 
 bool FDataflowConnection::IsOwningNodeEnabled() const
 {
-	return (OwningNode && OwningNode->bActive);
+	return (OwningNode && OwningNode->IsActive());
 }
 
 FGuid FDataflowConnection::GetOwningNodeGuid() const

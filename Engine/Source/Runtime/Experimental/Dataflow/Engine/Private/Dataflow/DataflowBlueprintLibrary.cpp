@@ -20,7 +20,7 @@ void UDataflowBlueprintLibrary::EvaluateTerminalNodeByName(UDataflow* Dataflow, 
 				//       Therefore the Evaluate method has to be called for whichever value of bActive.
 				//       This however isn't the case of SetAssetValue() for which the active state needs to be checked before the call.
 				TerminalNode->Evaluate(Context);
-				if (TerminalNode->bActive && ResultAsset)
+				if (TerminalNode->IsActive() && ResultAsset)
 				{
 					UE_LOG(LogChaosDataflow, Verbose, TEXT("FDataflowTerminalNode::SetAssetValue(): TerminalNode [%s], Asset [%s]"), *TerminalNodeName.ToString(), *ResultAsset->GetName());
 					TerminalNode->SetAssetValue(ResultAsset, Context);

@@ -54,6 +54,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(5.5, "Will be made private in 5.7, use Get/Set methods instead.")
 	TMap< int, FDataflowOutput* > Outputs;
 
+	UE_DEPRECATED(5.6, "Will be made private in 5.8, use IsActive function instead.")
 	UPROPERTY(EditAnywhere, Category = "Dataflow")
 	bool bActive = true;
 
@@ -341,6 +342,22 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		return FrozenProperties;
 	}
+
+	/**
+	 * Gets the property name for bActive. This exists so the property can be made private later.
+	 */
+	static const FName GetActivePropertyName()
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return GET_MEMBER_NAME_CHECKED(FDataflowNode, bActive);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+
+	/** 
+	 * If bCheckFlagOnly is false, this function returns true if both the bActive property and the CVAR p.Dataflow.EnableGraphEval are true
+	 * If bCheckFlagOnly is true, this function returns true if the bActive property is true
+	 */
+	DATAFLOWCORE_API bool IsActive(bool bCheckFlagOnly = false) const;
 
 	/**
 	*   GetValue(...)

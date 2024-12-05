@@ -61,6 +61,8 @@ public:
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnNodeDeletedMulticast, const FGraphPanelSelectionSet&)
 	FOnNodeDeletedMulticast OnNodeDeletedMulticast;
 
+	virtual ~SDataflowGraphEditor();
+
 	// SWidget overrides
 	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 	virtual FReply OnKeyUp(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
@@ -170,6 +172,12 @@ private:
 
 	bool GetPinVisibility(SGraphEditor::EPinVisibility InVisibility) const;
 
+	/** Create a widget to display an overlaid message in the graph editor panel */
+	void InitGraphEditorMessageBar();
+
+	/** Text for overlay message in graph editor panel */
+	FText GetGraphEditorOverlayText() const;
+
 	FDataflowEditorCommands::FOnDragDropEventCallback OnDragDropEventCallback;
 	FDataflowEditorCommands::FGraphEvaluationCallback EvaluateGraphCallback;
 
@@ -199,5 +207,9 @@ private:
 	bool RightControlKeyDown = false;
 	bool LeftAltKeyDown = false;
 	bool RightAltKeyDown = false;
+
+	FDelegateHandle CVarChangedDelegateHandle;
+	TSharedPtr<SWidget> MessageBar;
+	FText MessageBarText;
 };
 

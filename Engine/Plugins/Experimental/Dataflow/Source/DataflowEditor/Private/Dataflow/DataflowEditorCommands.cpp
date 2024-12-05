@@ -182,7 +182,7 @@ const FDataflowNode* FDataflowEditorCommands::EvaluateNode(UE::Dataflow::FContex
 
 		if (const FDataflowTerminalNode* const TerminalNode = Node->AsType<const FDataflowTerminalNode>())
 		{
-			if (TerminalNode->bActive && Asset)
+			if (TerminalNode->IsActive() && Asset)
 			{
 				UE_LOG(LogChaosDataflow, Verbose, TEXT("FDataflowTerminalNode::SetAssetValue(): TerminalNode [%s], Asset [%s]"), *TerminalNode->GetName().ToString(), *Asset->GetName());
 				TerminalNode->SetAssetValue(Asset, Context);
@@ -337,12 +337,13 @@ void FDataflowEditorCommands::OnPropertyValueChanged(UDataflow* OutDataflow, TSh
 					if (TSharedPtr<FDataflowNode> DataflowNode = Node->GetDataflowNode())
 					{
 						// Active state update
-						if (InPropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(FDataflowNode, bActive))
+						if (InPropertyChangedEvent.GetPropertyName() == FDataflowNode::GetActivePropertyName())
 						{
 							// Reflect the active state on the drawing of the node
-							if (DataflowNode->bActive != Node->IsNodeEnabled())
+							constexpr bool bCheckIsActiveFlagOnly = true;
+							if (DataflowNode->IsActive(bCheckIsActiveFlagOnly) != Node->IsNodeEnabled())
 							{
-								Node->SetEnabledState(DataflowNode->bActive ? ENodeEnabledState::Enabled : ENodeEnabledState::Disabled);
+								Node->SetEnabledState(DataflowNode->IsActive(bCheckIsActiveFlagOnly) ? ENodeEnabledState::Enabled : ENodeEnabledState::Disabled);
 							}
 						}
 						// Invalidate the node and reset the editor timestamp

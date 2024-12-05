@@ -22,6 +22,10 @@ const FLinearColor FDataflowNode::DefaultNodeBodyTintColor = FLinearColor(0.f, 0
 
 const FName FDataflowAnyType::TypeName = TEXT("FDataflowAnyType");
 
+bool bDataflowEnableGraphEval = true;
+FAutoConsoleVariableRef CVARDataflowEnableGraphEval(TEXT("p.Dataflow.EnableGraphEval"), bDataflowEnableGraphEval,
+	TEXT("Enable automatic graph evaluation in the Dataflow Editor. [def:true]"));
+
 namespace UE::Dataflow::Private
 {
 static uint32 GetArrayElementOffsetFromReference(const FArrayProperty* const ArrayProperty, const UE::Dataflow::FConnectionReference& Reference)
@@ -617,6 +621,13 @@ void FDataflowNode::Unfreeze(UE::Dataflow::FContext& Context)
 	bIsFrozen = false;
 
 	Invalidate();
+}
+
+bool FDataflowNode::IsActive(bool bCheckFlagOnly) const
+{
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	return bActive && (bCheckFlagOnly || bDataflowEnableGraphEval);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 void FDataflowNode::Invalidate(const UE::Dataflow::FTimestamp& InModifiedTimestamp)
