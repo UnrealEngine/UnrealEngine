@@ -21,6 +21,7 @@ class FReferenceCollector;
 class SCompositeFontEditor;
 class SDockTab;
 class SEditableTextBox;
+class SGridPanel;
 class SVerticalBox;
 class UFontFace;
 struct FPropertyChangedEvent;
@@ -121,6 +122,9 @@ private:
 	/** Preview widgets */
 	TSharedPtr<STextBlock> PreviewTextBlocks[2][7];
 
+	/** Preview grid panel */
+	TSharedPtr<SGridPanel> PreviewTextGridPanel;
+
 	/** Preview note text */
 	TSharedPtr<STextBlock> PreviewNoteTextBlock;
 
@@ -138,5 +142,5 @@ private:
 	void UpdatePreviewFonts();
 	void UpdatePreviewVisibility();
 	void ApplyPreviewFontSize();
-
+	float GetPreviewTextPadding() const;
 };
