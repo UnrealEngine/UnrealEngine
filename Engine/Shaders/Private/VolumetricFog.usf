@@ -828,13 +828,15 @@ void LightScatteringCS(
 		const bool	 bHasDirectionalLight		= MobileHasDirectionalLight > 0;
 		const float3 InDirectionalLightColor	= MobileDirectionalLightColor;	// DirectionalLightVolumetricScatteringIntensity is baked in MobileDirectionalLightColor
 		const float3 InDirectionalLightDirection= MobileDirectionalLightDirection;
+		const bool   bEvaluateDirectionalLight	= true;
 	#else
 		const bool	 bHasDirectionalLight		= ForwardLightStruct.HasDirectionalLight;
 		const float3 InDirectionalLightColor	= ForwardLightStruct.DirectionalLightColor * ForwardLightStruct.DirectionalLightVolumetricScatteringIntensity;
 		const float3 InDirectionalLightDirection= ForwardLightStruct.DirectionalLightDirection;
+		const bool   bEvaluateDirectionalLight	= !USE_MEGA_LIGHTS || !ForwardLightStruct.DirectionalLightHandledByMegaLights;
 	#endif
 		BRANCH
-		if (bHasDirectionalLight)
+		if (bHasDirectionalLight && bEvaluateDirectionalLight)
 		{
 			float ShadowFactor = 1;
 			

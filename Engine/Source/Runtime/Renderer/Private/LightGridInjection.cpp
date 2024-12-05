@@ -792,6 +792,7 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 		int32 SimpleLightsEnd = 0;
 		int32 ClusteredSupportedEnd = 0;
 		int32 MegaLightsSupportedStart = 0;
+		int32 DirectionalMegaLightsSupportedStart = 0;
 
 		bool bHasRectLights = false;
 		bool bHasTexturedLights = false;
@@ -852,6 +853,7 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 			const TArray<FSortedLightSceneInfo, SceneRenderingAllocator>& SortedLights = SortedLightSet.SortedLights;
 			ClusteredSupportedEnd = SimpleLightsEnd;
 			MegaLightsSupportedStart = MAX_int32;
+			DirectionalMegaLightsSupportedStart = MAX_int32;
 			// Next add all the other lights, track the end index for clustered supporting lights
 			for (int32 SortedIndex = SimpleLightsEnd; SortedIndex < SortedLights.Num(); ++SortedIndex)
 			{
@@ -899,6 +901,15 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 						if (SortedLightInfo.SortKey.Fields.LightType != LightType_Directional) // only local lights go into the grid
 						{
 							IndirectionIndices.Add(IndexInBuffer);
+						}
+						else
+						{
+							uint32 DirectionalLightIndex = DirectionalLightIndices.Add(IndexInBuffer);
+							
+							if (SortedLightInfo.SortKey.Fields.bHandledByMegaLights && DirectionalMegaLightsSupportedStart == MAX_int32)
+							{
+								DirectionalMegaLightsSupportedStart = DirectionalLightIndex;
+							}
 						}
 
 						const float LightFade = GetLightFadeFactor(View, LightProxy);
@@ -1022,6 +1033,7 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 							ForwardLightUniformParameters->DirectionalLightVSM = INDEX_NONE;
 							ForwardLightUniformParameters->LightFunctionAtlasLightIndex = LightParameters.LightFunctionAtlasLightIndex;
 							ForwardLightUniformParameters->bAffectsTranslucentLighting = LightParameters.bAffectsTranslucentLighting;
+							ForwardLightUniformParameters->DirectionalLightHandledByMegaLights = SortedLightInfo.SortKey.Fields.bHandledByMegaLights;
 
 							const FVector2D FadeParams = LightProxy->GetDirectionalLightDistanceFadeParameters(View.GetFeatureLevel(), LightSceneInfo->IsPrecomputedLightingValid(), View.MaxShadowCascades);
 
@@ -1133,6 +1145,7 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 		ForwardLightUniformParameters->LightGridPixelSizeShift = FMath::FloorLog2(GLightGridPixelSize);
 		ForwardLightUniformParameters->SimpleLightsEndIndex = SimpleLightsEnd;
 		ForwardLightUniformParameters->ClusteredDeferredSupportedEndIndex = ClusteredSupportedEnd;
+		ForwardLightUniformParameters->DirectionalMegaLightsSupportedStartIndex = DirectionalMegaLightsSupportedStart;
 		ForwardLightUniformParameters->DirectLightingShowFlag = ViewFamily.EngineShowFlags.DirectLighting ? 1 : 0;
 
 		// Clamp far plane to something reasonable

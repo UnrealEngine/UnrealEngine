@@ -83,8 +83,8 @@ RAY_TRACING_ENTRY_RAYGEN_OR_INLINE(VolumeHardwareRayTraceLightSamples)
 
 		if (DebugContext.bIsActive && VolumeDebugMode == DEBUG_MODE_VISUALIZE_TRACING)
 		{
-			const FLocalLightData LocalLightData = GetLocalLightDataNonStereo(LightSample.LocalLightIndex);
-			const FDeferredLightData LightData = ConvertToDeferredLight(LocalLightData);
+			const FForwardLightData ForwardLightData = GetForwardLightDataNonStereo(LightSample.LocalLightIndex);
+			const FDeferredLightData LightData = ConvertToDeferredLight(ForwardLightData);
 
 			float3 RayStart = Ray.Origin + Ray.Direction * Ray.TMin;
 			float3 RayEnd = Ray.Origin + Ray.Direction * (TraceResult.bHit ? TraceResult.HitT : Ray.TMax);

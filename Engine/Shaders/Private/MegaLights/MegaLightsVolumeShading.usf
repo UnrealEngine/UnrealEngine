@@ -203,8 +203,8 @@ void VolumeShadeLightSamplesCS(
 					AccumulateLightSample(PackedLightSamples0, LocalLightIndex, 0.5f, NextLocalLightIndex, SampleWeight);
 					AccumulateLightSample(PackedLightSamples1, LocalLightIndex, 0.5f, NextLocalLightIndex, SampleWeight);
 
-					const FLocalLightData LocalLightData = GetLocalLightDataNonStereo(LocalLightIndex);
-					const FDeferredLightData LightData = ConvertToDeferredLight(LocalLightData);
+					const FForwardLightData ForwardLightData = GetForwardLightDataNonStereo(LocalLightIndex);
+					const FDeferredLightData LightData = ConvertToDeferredLight(ForwardLightData);
 
 					if (DebugContext.bIsActive)
 					{
@@ -216,7 +216,8 @@ void VolumeShadeLightSamplesCS(
 
 					if (SampleWeight > 0.01f)
 					{
-						LightScattering += GetMegaLightsVolumeLighting(TranslatedWorldPosition, CameraVector, DistanceBiasSqr, LightVolumetricSoftFadeDistance, LocalLightData, LightData) * SampleWeight;
+						const float VolumetricScatteringIntensity = UnpackVolumetricScatteringIntensity(ForwardLightData);
+						LightScattering += GetMegaLightsVolumeLighting(TranslatedWorldPosition, CameraVector, DistanceBiasSqr, LightVolumetricSoftFadeDistance, LightData, VolumetricScatteringIntensity) * SampleWeight;
 					}
 				}
 			}

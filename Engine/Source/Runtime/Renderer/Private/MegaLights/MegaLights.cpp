@@ -277,6 +277,13 @@ static TAutoConsoleVariable<int32> CVarMegaLightsVolumeDebugSliceIndex(
 	TEXT("Which volume slice to visualize."),
 	ECVF_RenderThreadSafe);
 
+static TAutoConsoleVariable<int32> CVarMegaLightsDirectionalLights(
+	TEXT("r.MegaLights.DirectionalLights"),
+	0,
+	TEXT("Whether to support directional lights."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
 // Rendering project setting
 int32 GMegaLightsDefaultShadowMethod = 0;
 FAutoConsoleVariableRef CMegaLightsDefaultShadowMethod(
@@ -344,7 +351,7 @@ namespace MegaLights
 
 	EMegaLightsMode GetMegaLightsMode(const FSceneViewFamily& ViewFamily, uint8 LightType, bool bLightAllowsMegaLights, TEnumAsByte<EMegaLightsShadowMethod::Type> ShadowMethod)
 	{
-		if (LightType != LightType_Directional 
+		if ((LightType != LightType_Directional || CVarMegaLightsDirectionalLights.GetValueOnRenderThread())
 			&& IsEnabled(ViewFamily) 
 			&& bLightAllowsMegaLights)
 		{
@@ -2001,9 +2008,16 @@ void FDeferredShadingSceneRenderer::RenderMegaLights(FRDGBuilder& GraphBuilder, 
 
 namespace MegaLights
 {
+	bool IsMissingDirectionalLightData(const FSceneViewFamily& ViewFamily)
+	{
+		static auto CVarLightBufferMode = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Forward.LightBuffer.Mode"));
+		
+		return CVarMegaLightsDirectionalLights.GetValueOnRenderThread() && CVarLightBufferMode->GetInt() == 0;
+	}
+
 	bool HasWarning(const FSceneViewFamily& ViewFamily)
 	{
-		return IsRequested(ViewFamily) && !HasRequiredTracingData(ViewFamily);
+		return IsRequested(ViewFamily) && (!HasRequiredTracingData(ViewFamily) || IsMissingDirectionalLightData(ViewFamily));
 	}
 
 	void WriteWarnings(const FSceneViewFamily& ViewFamily, FScreenMessageWriter& Writer)
@@ -2013,42 +2027,51 @@ namespace MegaLights
 			return;
 		}
 
-		static const FText MainMessage = NSLOCTEXT("Renderer", "MegaLightsCantDisplay", "MegaLights is enabled, but has no ray tracing data and won't operate correctly.");
-		Writer.DrawLine(MainMessage);
+		if (!HasRequiredTracingData(ViewFamily))
+		{
+			static const FText MainMessage = NSLOCTEXT("Renderer", "MegaLightsCantDisplay", "MegaLights is enabled, but has no ray tracing data and won't operate correctly.");
+			Writer.DrawLine(MainMessage);
 
 #if RHI_RAYTRACING
-		if (!IsRayTracingAllowed())
-		{
-			static const FText Message = NSLOCTEXT("Renderer", "MegaLightsCantDisplayDueToHWRTNotAllowed", "- Hardware Ray Tracing is not allowed. Check log for more info.");
-			Writer.DrawLine(Message);
-		}
-		else if (!IsRayTracingEnabled())
-		{
-			static const FText Message = NSLOCTEXT("Renderer", "MegaLightsCantDisplayDueToHWRTDisabled", "- Enable 'r.RayTracing.Enable'.");
-			Writer.DrawLine(Message);
-		}
+			if (!IsRayTracingAllowed())
+			{
+				static const FText Message = NSLOCTEXT("Renderer", "MegaLightsCantDisplayDueToHWRTNotAllowed", "- Hardware Ray Tracing is not allowed. Check log for more info.");
+				Writer.DrawLine(Message);
+			}
+			else if (!IsRayTracingEnabled())
+			{
+				static const FText Message = NSLOCTEXT("Renderer", "MegaLightsCantDisplayDueToHWRTDisabled", "- Enable 'r.RayTracing.Enable'.");
+				Writer.DrawLine(Message);
+			}
 
-		static auto CVarMegaLightsHardwareRayTracing = IConsoleManager::Get().FindConsoleVariable(TEXT("r.MegaLights.HardwareRayTracing"));
-		if (CVarMegaLightsHardwareRayTracing->GetInt() == 0)
-		{
-			static const FText Message = NSLOCTEXT("Renderer", "MegaLightsCantDisplayDueToCvar", "- Enable 'r.MegaLights.HardwareRayTracing'.");
-			Writer.DrawLine(Message);
-		}
+			static auto CVarMegaLightsHardwareRayTracing = IConsoleManager::Get().FindConsoleVariable(TEXT("r.MegaLights.HardwareRayTracing"));
+			if (CVarMegaLightsHardwareRayTracing->GetInt() == 0)
+			{
+				static const FText Message = NSLOCTEXT("Renderer", "MegaLightsCantDisplayDueToCvar", "- Enable 'r.MegaLights.HardwareRayTracing'.");
+				Writer.DrawLine(Message);
+			}
 
-		if (!(ViewFamily.Views.Num() == 1 || (ViewFamily.Views.Num() == 2 && IStereoRendering::IsStereoEyeView(*ViewFamily.Views[0]))))
-		{
-			static const FText Message = NSLOCTEXT("Renderer", "MegaLightsCantDisplayDueToMultipleViews", "- Multiple views are not supported.");
-			Writer.DrawLine(Message);
-		}
+			if (!(ViewFamily.Views.Num() == 1 || (ViewFamily.Views.Num() == 2 && IStereoRendering::IsStereoEyeView(*ViewFamily.Views[0]))))
+			{
+				static const FText Message = NSLOCTEXT("Renderer", "MegaLightsCantDisplayDueToMultipleViews", "- Multiple views are not supported.");
+				Writer.DrawLine(Message);
+			}
 
-		if (!ViewFamily.Views[0]->IsRayTracingAllowedForView())
-		{
-			static const FText Message = NSLOCTEXT("Renderer", "MegaLightsCantDisplayDueToView", "- Ray Tracing not allowed on the View.");
-			Writer.DrawLine(Message);
-		}
+			if (!ViewFamily.Views[0]->IsRayTracingAllowedForView())
+			{
+				static const FText Message = NSLOCTEXT("Renderer", "MegaLightsCantDisplayDueToView", "- Ray Tracing not allowed on the View.");
+				Writer.DrawLine(Message);
+			}
 #else
-		static const FText Message = NSLOCTEXT("Renderer", "MegaLightsCantDisplayDueToBuild", "- Unreal Engine was built without Hardware Ray Tracing support.");
-		Writer.DrawLine(Message);
+			static const FText Message = NSLOCTEXT("Renderer", "MegaLightsCantDisplayDueToBuild", "- Unreal Engine was built without Hardware Ray Tracing support.");
+			Writer.DrawLine(Message);
 #endif
+		}
+
+		if (IsMissingDirectionalLightData(ViewFamily))
+		{
+			static const FText MainMessage = NSLOCTEXT("Renderer", "MegaLightsCantDisplayDirectionalLights", "MegaLights requires r.Forward.LightBuffer.Mode > 0 when using r.MegaLights.DirectionalLights=1.");
+			Writer.DrawLine(MainMessage);
+		}
 	}
 }

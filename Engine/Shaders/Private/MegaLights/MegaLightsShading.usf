@@ -300,10 +300,10 @@ void ShadeLightSamplesCS(
 						float SampleWeight = 0.0f;
 						AccumulateLightSample(PackedLightSamples, LocalLightIndex, NextLocalLightIndex, SampleWeight, WeightRatioSum);
 
-						const FLocalLightData LocalLightData = GetLocalLightDataNonStereo(LocalLightIndex);
-						FDeferredLightData LightData = ConvertToDeferredLight(LocalLightData);
+						const FForwardLightData ForwardLightData = GetForwardLightDataNonStereo(LocalLightIndex);
+						FDeferredLightData LightData = ConvertToDeferredLight(ForwardLightData);
 
-						if ((LightingChannelMask & UnpackLightingChannelMask(LocalLightData)) != 0)
+						if ((LightingChannelMask & UnpackLightingChannelMask(ForwardLightData)) != 0)
 						{
 							if (UseLightFunctionAtlas == 0)
 							{
@@ -333,7 +333,7 @@ void ShadeLightSamplesCS(
 							if (DebugContext.bIsActive)
 							{
 								Newline(DebugContext);
-								Print(DebugContext, LocalLightData.Internal.LightSceneId, Select(LocalLightData.Internal.LightSceneId == DebugLightId, FontSelected, FontValue));
+								Print(DebugContext, ForwardLightData.LightSceneId, Select(ForwardLightData.LightSceneId == DebugLightId, FontSelected, FontValue));
 								Print(DebugContext, SampleWeight, FontValue);
 							}
 

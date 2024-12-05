@@ -35,13 +35,13 @@ void VirtualShadowMapTraceLightSamplesCS(
 		FLightSample LightSample = UnpackLightSample(RWLightSamples[SampleCoord]);
 
 		// Get VSM from LocalLightIndex
-		const FLocalLightData LocalLightData = GetLocalLightDataNonStereo(LightSample.LocalLightIndex);
-		const int VirtualShadowMapId = LocalLightData.Internal.VirtualShadowMapId;
+		const FForwardLightData ForwardLightData = GetForwardLightDataNonStereo(LightSample.LocalLightIndex);
+		const int VirtualShadowMapId = ForwardLightData.VirtualShadowMapId;
 
 		// Should we select for this separately in the tile classification instead?
 		if (VirtualShadowMapId != INDEX_NONE)
 		{
-			const FDeferredLightData LightData = ConvertToDeferredLight(LocalLightData);
+			const FDeferredLightData LightData = ConvertToDeferredLight(ForwardLightData);
 
 			uint2 ScreenCoord = SampleCoordToScreenCoord(SampleCoord);
 			uint2 DownsampledScreenCoord = SampleCoordToDownsampledScreenCoord(SampleCoord);
@@ -93,7 +93,7 @@ void VirtualShadowMapTraceLightSamplesCS(
 			}
 
 #else
-			FLightShaderParameters LightParameters = ConvertFromLocal(LocalLightData);
+			FLightShaderParameters LightParameters = ConvertFromForward(ForwardLightData);
 
 			FSMRTTraceSettings Settings = GetSMRTTraceSettingsLocal();
 			Settings.RayCount = 1;

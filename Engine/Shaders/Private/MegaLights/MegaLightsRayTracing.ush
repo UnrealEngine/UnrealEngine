@@ -5,6 +5,7 @@
 #include "../RayTracing/RayTracingCapsuleLight.ush"
 #include "../RayTracing/RayTracingSphereLight.ush"
 #include "../RayTracing/RayTracingRectLight.ush"
+#include "../RayTracing/RayTracingDirectionalLight.ush"
 
 uint2 NumSamplesPerPixelDivideShift;
 
@@ -32,6 +33,7 @@ bool GenerateShadowRay(
 	FLightShaderParameters LightParameters,
 	bool bSpotLight,
 	bool bRectLight,
+	bool bDirLight,
 	float3 TranslatedWorldPosition,
 	float3 WorldNormal,
 	float2 RandSample,
@@ -52,6 +54,19 @@ bool GenerateShadowRay(
 			/* out */ RayTMin,
 			/* out */ RayTMax,
 			/* out */ RayPdf);
+	}
+	else if (bDirLight)
+	{
+		GenerateDirectionalLightOcclusionRay(
+			LightParameters,
+			TranslatedWorldPosition, WorldNormal,
+			RandSample,
+			/* out */ RayOrigin,
+			/* out */ RayDirection,
+			/* out */ RayTMin,
+			/* out */ RayTMax);
+
+		return true;
 	}
 	else
 	{
@@ -97,8 +112,8 @@ FLightSampleTrace GetLightSampleTrace(float3 TranslatedWorldPosition, uint Local
 
 	if (LocalLightIndex != MAX_LOCAL_LIGHT_INDEX)
 	{
-		const FLocalLightData LocalLightData = GetLocalLightDataNonStereo(LocalLightIndex);
-		const FDeferredLightData LightData = ConvertToDeferredLight(LocalLightData);
+		const FForwardLightData ForwardLightData = GetForwardLightDataNonStereo(LocalLightIndex);
+		const FDeferredLightData LightData = ConvertToDeferredLight(ForwardLightData);
 		const FLightShaderParameters LightParameters = ConvertToLightShaderParameters(LightData);
 
 		float3 Unused;
@@ -108,6 +123,7 @@ FLightSampleTrace GetLightSampleTrace(float3 TranslatedWorldPosition, uint Local
 			LightParameters,
 			LightData.bSpotLight,
 			LightData.bRectLight,
+			!LightData.bRadialLight,
 			TranslatedWorldPosition,
 			float3(0, 0, 0),
 			LightSampleUV,

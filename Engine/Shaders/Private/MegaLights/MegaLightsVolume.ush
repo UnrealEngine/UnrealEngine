@@ -76,12 +76,11 @@ float3 GetMegaLightsVolumeLighting(
 	float3 CameraVector,
 	float DistanceBiasSqr,
 	float LightVolumetricSoftFadeDistance,
-	FLocalLightData LocalLightData,
-	FDeferredLightData LightData)
+	FDeferredLightData LightData,
+	float VolumetricScatteringIntensity)
 {
 	float3 LightScattering = 0.0f;
 
-	const float VolumetricScatteringIntensity = UnpackVolumetricScatteringIntensity(LocalLightData);
 	if (VolumetricScatteringIntensity > 0.0f)
 	{
 		const bool bSoftFadeEnabled = LightSoftFading > 0;

@@ -31,21 +31,26 @@ struct FLightSampler
 	float WeightSum;
 };
 
-void SampleLight(float3 TranslatedWorldPosition, float3 CameraVector, float DistanceBiasSqr, float LightVolumetricSoftFadeDistance, uint LocalLightIndex, inout FLightSampler LightSampler, inout FShaderPrintContext DebugContext)
-{
-	const FLocalLightData LocalLightData = GetLocalLightDataNonStereo(LocalLightIndex);
-	const FDeferredLightData LightData = ConvertToDeferredLight(LocalLightData);
-
-	checkSlow(LocalLightData.bMegaLightsSupported);
-		
-	float3 LightScattering = GetMegaLightsVolumeLighting(TranslatedWorldPosition, CameraVector, DistanceBiasSqr, LightVolumetricSoftFadeDistance, LocalLightData, LightData) * View.PreExposure;
+void SampleLight(
+	float3 TranslatedWorldPosition,
+	float3 CameraVector,
+	float DistanceBiasSqr,
+	float LightVolumetricSoftFadeDistance,
+	uint ForwardLightIndex,
+	uint LightSceneId,
+	FDeferredLightData LightData,
+	float VolumetricScatteringIntensity,
+	inout FLightSampler LightSampler,
+    inout FShaderPrintContext DebugContext)
+{		
+	float3 LightScattering = GetMegaLightsVolumeLighting(TranslatedWorldPosition, CameraVector, DistanceBiasSqr, LightVolumetricSoftFadeDistance, LightData, VolumetricScatteringIntensity) * View.PreExposure;
 	float SampleWeight = log2(Luminance(LightScattering) + 1.0f);
 				
 	if (DebugContext.bIsActive)
 	{
 		Newline(DebugContext);
-		Print(DebugContext, LocalLightData.Internal.LightSceneId, Select(LocalLightData.Internal.LightSceneId == DebugLightId, FontSelected, FontValue));
-		Print(DebugContext, LocalLightIndex, Select(LocalLightData.Internal.LightSceneId == DebugLightId, FontSelected, FontValue));
+		Print(DebugContext, LightSceneId, Select(LightSceneId == DebugLightId, FontSelected, FontValue));
+		Print(DebugContext, ForwardLightIndex, Select(LightSceneId == DebugLightId, FontSelected, FontValue));
 		Print(DebugContext, SampleWeight, Select(SampleWeight > VolumeMinSampleWeight, FontWhite, FontGrey));
 	}
 
@@ -64,13 +69,40 @@ void SampleLight(float3 TranslatedWorldPosition, float3 CameraVector, float Dist
 			{
 				// Select this sample
 				LightSampler.LightIndexRandom[LightSampleIndex] = (LightSampler.LightIndexRandom[LightSampleIndex] - Tau) / (1.0f - Tau);
-				LightSampler.LightSamples[LightSampleIndex].LocalLightIndex = LocalLightIndex;
+				LightSampler.LightSamples[LightSampleIndex].LocalLightIndex = ForwardLightIndex;
 				LightSampler.LightSamples[LightSampleIndex].Weight = SampleWeight;
 			}
 
 			LightSampler.LightIndexRandom[LightSampleIndex] = clamp(LightSampler.LightIndexRandom[LightSampleIndex], 0, 0.9999f);
 		}
 	}
+}
+
+void SampleLight(float3 TranslatedWorldPosition, float3 CameraVector, float DistanceBiasSqr, float LightVolumetricSoftFadeDistance, uint LocalLightIndex, inout FLightSampler LightSampler, inout FShaderPrintContext DebugContext)
+{
+	const FLocalLightData LocalLightData = GetLocalLightDataNonStereo(LocalLightIndex);
+	checkSlow(LocalLightData.Internal.bMegaLightsSupported);
+
+	const FDeferredLightData LightData = ConvertToDeferredLight(LocalLightData);
+
+	const float VolumetricScatteringIntensity = UnpackVolumetricScatteringIntensity(LocalLightData.Internal);
+
+	SampleLight(TranslatedWorldPosition, CameraVector, DistanceBiasSqr, LightVolumetricSoftFadeDistance, LocalLightIndex, LocalLightData.Internal.LightSceneId, LightData, VolumetricScatteringIntensity, LightSampler, DebugContext);
+}
+
+void SampleDirectionalLight(uint DirectionalLightIndex, float3 TranslatedWorldPosition, float3 CameraVector, float DistanceBiasSqr, float LightVolumetricSoftFadeDistance, inout FLightSampler LightSampler, inout FShaderPrintContext DebugContext)
+{
+	uint LightIndex = ForwardLightStruct.DirectionalLightIndices[DirectionalLightIndex];
+	FForwardLightData ForwardLightData = GetForwardLightDataNonStereo(LightIndex);
+	checkSlow(ForwardLightData.bMegaLightsSupported);
+
+	FDeferredLightData LightData = ConvertToDeferredLight(ForwardLightData);
+	LightData.bRadialLight = false;
+	LightData.bInverseSquared = false;
+
+	const float VolumetricScatteringIntensity = UnpackVolumetricScatteringIntensity(ForwardLightData);
+
+	SampleLight(TranslatedWorldPosition, CameraVector, DistanceBiasSqr, LightVolumetricSoftFadeDistance, LightIndex, ForwardLightData.LightSceneId, LightData, VolumetricScatteringIntensity, LightSampler, DebugContext);
 }
 
 /**
@@ -195,6 +227,12 @@ void VolumeGenerateLightSamplesCS(
 				}
 			}
 
+			// sample directional lights
+			for (uint Index = ForwardLightStruct.DirectionalMegaLightsSupportedStartIndex; Index < ForwardLightStruct.NumDirectionalLights; ++Index)
+			{
+				SampleDirectionalLight(Index, TranslatedWorldPosition, CameraVector, DistanceBiasSqr, LightVolumetricSoftFadeDistance, LightSampler, DebugContext);
+			}
+
 			if (DebugContext.bIsActive)
 			{
 				Newline(DebugContext);
@@ -215,8 +253,8 @@ void VolumeGenerateLightSamplesCS(
 					{
 						const uint3 SampleCoord = GetSampleCoord(DownsampledVolumeCoord, LightSampleIndex);
 
-						const FLocalLightData LocalLightData = GetLocalLightDataNonStereo(LightSample.LocalLightIndex);
-						const FDeferredLightData LightData = ConvertToDeferredLight(LocalLightData);
+						const FForwardLightData ForwardLightData = GetForwardLightDataNonStereo(LightSample.LocalLightIndex);
+						const FDeferredLightData LightData = ConvertToDeferredLight(ForwardLightData);
 
 						const float2 LightSampleUV = BlueNoiseVec2(VolumeCoordToNoiseCoord(SampleCoord), MegaLightsStateFrameIndex);
 						const FLightSampleTrace LightSampleTrace = GetLightSampleTrace(TranslatedWorldPosition, LightSample.LocalLightIndex, LightSampleUV);
@@ -232,8 +270,8 @@ void VolumeGenerateLightSamplesCS(
 
 				if (LightSample.LocalLightIndex != MAX_LOCAL_LIGHT_INDEX)
 				{
-					const FLocalLightData LocalLightData = GetLocalLightDataNonStereo(LightSample.LocalLightIndex);
-					const bool bCastShadows = UnpackCastShadow(LocalLightData);
+					const FForwardLightData ForwardLightData = GetForwardLightDataNonStereo(LightSample.LocalLightIndex);
+					const bool bCastShadows = UnpackCastShadow(ForwardLightData);
 
 					// Temporarily reuse bGuidedAsPartiallyVisibleLight as bCompleted until we don't implement guiding for volumes
 					LightSample.bGuidedAsPartiallyVisibleLight = bCastShadows ? false : true;
