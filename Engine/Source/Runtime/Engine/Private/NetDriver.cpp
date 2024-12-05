@@ -2067,9 +2067,19 @@ void UNetDriver::EnableExecuteRPCFunctions(bool bEnable)
 	bExecuteRPCFunctions = bEnable;
 }
 
-bool UNetDriver::IsExecuteRPCFunctionsEnabled()
+bool UNetDriver::IsExecuteRPCFunctionsEnabled() const
 {
 	return bExecuteRPCFunctions;
+}
+
+void UNetDriver::ReplicateAutonomousAsSimulated(bool bEnabled)
+{
+	bReplicatingAutonomousAsSimulated = bEnabled;
+}
+
+bool UNetDriver::IsReplicatingAutonomousAsSimulated() const
+{
+	return bReplicatingAutonomousAsSimulated;
 }
 
 ENetMode UNetDriver::GetNetMode() const

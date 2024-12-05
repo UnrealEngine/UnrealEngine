@@ -6809,6 +6809,11 @@ void UWorld::NotifyControlMessage(UNetConnection* Connection, uint8 MessageType,
 						break;
 					}
 
+					if (InURL.HasOption(TEXT("AutonomousAsSimulated")))
+					{
+						NetDriver->ReplicateAutonomousAsSimulated(true);
+					}
+
 					int32 SplitscreenCount = FMath::Min(Connection->Children.Num() + 1, 255);
 
 					// Don't allow clients to specify this value

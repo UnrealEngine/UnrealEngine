@@ -91,6 +91,10 @@ void UProxyListenerNotify::NotifyControlMessage(UNetConnection* ProxyConnection,
 		NewController->SetPlayer(NewPlayer);
 		ProxyNetDriver->GetWorld()->GetGameInstance()->AddLocalPlayer(NewPlayer, UserId);
 
+		// The player's primary game server is currently chosen as the first game server in the list
+		// of registered game servers.
+		bool bIsPrimaryGameServer = (ProxyNetDriver->ProxyConnectionToPrimaryPlayer.Find(ProxyConnection) == nullptr);
+
 		UNetConnection* GameServerConnection = GameServerConnectionState->NetDriver->ServerConnection;
 		const bool bIsFirstGameServerConnection = (GameServerConnection == nullptr);
 		if (bIsFirstGameServerConnection)
@@ -98,6 +102,13 @@ void UProxyListenerNotify::NotifyControlMessage(UNetConnection* ProxyConnection,
 			const int32 GameServerPort = GameServerConnectionState->Port;
 			FString URLStr = FString::Format(TEXT("127.0.0.1:{0}"), { GameServerPort });
 			FURL URL(nullptr, *URLStr, TRAVEL_Absolute);
+
+			URL.AddOption(TEXT("AutonomousAsSimulated"));
+
+			if (!bIsPrimaryGameServer)
+			{
+				URL.AddOption(TEXT("SpectatorOnly=1"));
+			}
 
 			// Start the connection flow to the game server.
 			GameServerConnectionState->GameServerNotify = NewObject<UGameServerNotify>();
@@ -118,7 +129,7 @@ void UProxyListenerNotify::NotifyControlMessage(UNetConnection* ProxyConnection,
 					
 			// Register a delegate callback when a new connection is successfully established with the game server
 			// to bind the connection to the game server to the proxy connection using a common player controller.
-			GameServerConnection->GetOnConnectionOpened().AddUObject(ProxyNetDriver, &UProxyNetDriver::BindConnections);
+			GameServerConnection->GetOnConnectionOpened().AddUObject(ProxyNetDriver, &UProxyNetDriver::ConnectionHandshakeComplete);
 
 			UE_LOG(LogNetProxy, Log, TEXT("Connecting to game server: %s:%s -> %s (controller=%s player=%s"), 
 				   *ProxyConnection->GetName(),
@@ -128,17 +139,37 @@ void UProxyListenerNotify::NotifyControlMessage(UNetConnection* ProxyConnection,
 				   *NewPlayer->GetName());
 		}
 		else
-		{					
-			// Send a split screen join request on the existing connection to the game server.
-			TArray<FString> Options;
-			NewPlayer->SendSplitJoin(Options, GameServerConnectionState->NetDriver);
+		{
+			FGameServerSplitJoinRequest Request;
+			Request.Player = NewPlayer;
+			Request.bIsPrimaryGameServer = bIsPrimaryGameServer;
 
-			UE_LOG(LogNetProxy, Log, TEXT("Connecting (multiplexed) to game server: %s:%s -> %s (controller=%s player=%s"), 
-				   *ProxyConnection->GetName(),
-				   *ProxyConnection->GetDriver()->GetName(), 
-				   *GameServerConnection->GetDriver()->GetName(),
-				   *NewController->GetName(),
-				   *NewPlayer->GetName());
+			// ULocalPlayer::SendSplitJoin() can only be called when the parent connection has been successfully opened. If 
+			// the parent connection is not open yet, this player will be queued up and processed when the parent connection
+			// has been opened (see UMultiProxyServer::ConnectionHandshakeComplete()).
+			if (GameServerConnectionState->NetDriver->ServerConnection->GetConnectionState() == USOCK_Open)
+			{
+				GameServerConnectionState->PendingSplitJoinRequests.Add(Request);
+				ProxyNetDriver->FlushSplitJoinRequests(GameServerConnectionState);
+
+				UE_LOG(LogNetProxy, Log, TEXT("Connecting (multiplexed) to game server: %s:%s -> %s (controller=%s player=%s"), 
+					   *ProxyConnection->GetName(),
+					   *ProxyConnection->GetDriver()->GetName(), 
+					   *GameServerConnection->GetDriver()->GetName(),
+					   *NewController->GetName(),
+					   *NewPlayer->GetName());
+			}
+			else
+			{
+				GameServerConnectionState->PendingSplitJoinRequests.Add(Request);
+	
+				UE_LOG(LogNetProxy, Log, TEXT("Queuing up connection (multiplexed) to game server: %s:%s -> %s (controller=%s player=%s"), 
+					   *ProxyConnection->GetName(),
+					   *ProxyConnection->GetDriver()->GetName(), 
+					   *GameServerConnection->GetDriver()->GetName(),
+					   *NewController->GetName(),
+					   *NewPlayer->GetName());
+			}
 		}
 
 		const int32 NewPlayerIndex = GameServerConnectionState->Players.Num();
@@ -149,9 +180,7 @@ void UProxyListenerNotify::NotifyControlMessage(UNetConnection* ProxyConnection,
 		Key.PlayerIndex = NewPlayerIndex;
 		ProxyNetDriver->GameToProxyConnection.Add(Key, ProxyConnection);
 
-		// The player's primary game server is currently chosen as the first game server in the list
-		// of registered game servers.
-		if (ProxyNetDriver->ProxyConnectionToPrimaryPlayer.Find(ProxyConnection) == nullptr)
+		if (bIsPrimaryGameServer)
 		{
 			ProxyConnection->PlayerController = NewController;
 			ProxyConnection->OwningActor = NewController;
@@ -392,9 +421,9 @@ void UProxyNetDriver::PrepareGameServerConnection(UNetConnection* GameServerConn
 	});
 }
 
-void UProxyNetDriver::BindConnections(UNetConnection* ChildGameServerConnection,
-									  APlayerController* PlayerController,
-									  UNetConnection* ParentGameServerConnection)
+void UProxyNetDriver::ConnectionHandshakeComplete(UNetConnection* ChildGameServerConnection,
+												  APlayerController* PlayerController,
+												  UNetConnection* ParentGameServerConnection)
 {
 	const int32 PlayerIndex = PlayerController->NetPlayerIndex;
 	FGameServerAndPlayerIndex Key; 
@@ -449,4 +478,52 @@ void UProxyNetDriver::BindConnections(UNetConnection* ChildGameServerConnection,
 			GameToProxyConnection.Add(NewKey, ProxyConnection);
 		}
 	}
+
+	// If this was a parent connection send any join requests for any pending multiplexed connections.
+	if (ChildGameServerConnection == ParentGameServerConnection)
+	{
+		FGameServerConnectionState* CurrGameServerConnectionState = nullptr;
+		for (FGameServerConnectionState& GameServerConnectionState : GameServerConnections)
+		{
+			if (GameServerConnectionState.NetDriver->ServerConnection == ParentGameServerConnection)
+			{
+				CurrGameServerConnectionState = &GameServerConnectionState;
+				break;
+			}
+		}
+
+		if (ensure(CurrGameServerConnectionState))
+		{
+			FlushSplitJoinRequests(CurrGameServerConnectionState);
+		}
+	}
+}
+
+void UProxyNetDriver::FlushSplitJoinRequests(FGameServerConnectionState* GameServerConnectionState)
+{
+	if (GameServerConnectionState->NetDriver->ServerConnection->GetConnectionState() != EConnectionState::USOCK_Open)
+	{
+		UE_LOG(LogNetProxy, Error, TEXT("Flushing split join requests on %s without the parent connection being opened."), 
+			   *GameServerConnectionState->NetDriver->GetName());
+
+		return;
+	}
+
+	for (FGameServerSplitJoinRequest& Request : GameServerConnectionState->PendingSplitJoinRequests)
+	{
+		TArray<FString> Options;
+
+		if (!Request.bIsPrimaryGameServer)
+		{
+			Options.Add(TEXT("SpectatorOnly=1"));
+		}
+
+		Request.Player->SendSplitJoin(Options, GameServerConnectionState->NetDriver);
+
+		UE_LOG(LogNetProxy, Log, TEXT("Sending queued connection (multiplexed) request to game server: %s (player=%s"),
+			   *GameServerConnectionState->NetDriver->GetName(),
+			   *Request.Player->GetName());
+	}
+
+	GameServerConnectionState->PendingSplitJoinRequests.Reset();
 }

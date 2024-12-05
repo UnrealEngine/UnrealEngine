@@ -1438,11 +1438,16 @@ public:
 
 	/** Enable/disable the execution of received RPC functions. */
 	ENGINE_API void EnableExecuteRPCFunctions(bool bEnable);
-	ENGINE_API bool IsExecuteRPCFunctionsEnabled();
+	ENGINE_API bool IsExecuteRPCFunctionsEnabled() const;
+
+	/** Treat actors with ROLE_AutonomousProxy as ROLE_SimulatedProxy when replicating state (applies to all client connections). */
+	ENGINE_API void ReplicateAutonomousAsSimulated(bool bEnabled);
+	ENGINE_API bool IsReplicatingAutonomousAsSimulated() const;
 
 private:
 
 	bool bExecuteRPCFunctions = true;
+	bool bReplicatingAutonomousAsSimulated = false;
 
 public:
 

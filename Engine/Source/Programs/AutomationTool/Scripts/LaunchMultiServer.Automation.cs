@@ -248,9 +248,20 @@ namespace AutomationTool
 						}
 						else if (ClientValue == "proxy")
 						{
+							int ClientCount = 1;
+							if (ParseParam("proxyclientcount"))
+							{
+								string ClientCountStr = ParseParamValue("proxyclientcount", null);
+								Int32.TryParse(ClientCountStr, out ClientCount);
+							}
+
 							Logger.LogInformation("Starting proxy server connected to MultiServer instances");
 							StartProcessesForServerInfos(UniqueServerInfos, ProcessLaunchType.ProxyServer, "");
-							StartProcessesForServerInfos(UniqueServerInfos, ProcessLaunchType.ProxyClient, "");
+
+							for (int i = 0; i < ClientCount; i++)
+							{
+								StartProcessesForServerInfos(UniqueServerInfos, ProcessLaunchType.ProxyClient, "");
+							}
 						}
 					}
 				}

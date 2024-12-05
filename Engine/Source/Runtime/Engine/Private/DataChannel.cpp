@@ -3742,6 +3742,12 @@ int64 UActorChannel::ReplicateActor()
 	FScopedRoleDowngrade ScopedRoleDowngrade( Actor, RepFlags );
 
 	RepFlags.bNetSimulated	= (Actor->GetRemoteRole() == ROLE_SimulatedProxy);
+
+	if (Actor->GetRemoteRole() == ROLE_AutonomousProxy && Connection->GetDriver()->IsReplicatingAutonomousAsSimulated())
+	{
+		RepFlags.bNetSimulated = true;
+	}
+
 	RepFlags.bRepPhysics	= Actor->GetReplicatedMovement().bRepPhysics;
 	RepFlags.bReplay		= bReplay;
 	RepFlags.bClientReplay	= ActorWorld->IsRecordingClientReplay();

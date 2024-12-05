@@ -6,6 +6,17 @@
 #include "IpNetDriver.h"
 #include "MultiServerProxy.generated.h"
 
+USTRUCT()
+struct FGameServerSplitJoinRequest
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TObjectPtr<class ULocalPlayer> Player;
+
+	bool bIsPrimaryGameServer;
+};
+
 /**
  * All of the state associated with a proxy server connection to a backend game server.
  */ 
@@ -24,6 +35,9 @@ struct FGameServerConnectionState
 
 	UPROPERTY()
 	TObjectPtr<UGameServerNotify> GameServerNotify;
+
+	UPROPERTY()
+	TArray<FGameServerSplitJoinRequest> PendingSplitJoinRequests;
 };
 
 USTRUCT()
@@ -190,10 +204,13 @@ private:
 	/** Perform common configuration of a connection to a game server. */
 	void PrepareGameServerConnection(UNetConnection* GameServerConnection);
 
-	/** Associate a proxy connection and game server connection. */
-	void BindConnections(UNetConnection* ChildGameServerConnection,
-						 APlayerController* PlayerController,
-						 UNetConnection* ParentGameServerConnection);
+	/** Called when a game server connection has been established. */
+	void ConnectionHandshakeComplete(UNetConnection* ChildGameServerConnection,
+									 APlayerController* PlayerController,
+									 UNetConnection* ParentGameServerConnection);
+
+	/** Send any split join requests that have been queued up to the game server. */
+	void FlushSplitJoinRequests(FGameServerConnectionState* GameServerConnectionState);
 
 	/** Map a game server and player controller index to a proxy connection. */
 	UPROPERTY()
