@@ -238,7 +238,10 @@ public:
 
 	const FD3D12RootSignature* GetRootSignature(const FBoundShaderStateInput& BoundShaderState);
 	const FD3D12RootSignature* GetRootSignature(const class FD3D12ComputeShader* Shader);
+	
 	const FD3D12RootSignature* GetRootSignature(const class FD3D12WorkGraphShader* Shader);
+	const FD3D12RootSignature* GetGlobalWorkGraphRootSignature(const FRHIShaderBindingLayout& ShaderBindingLayout);
+	const FD3D12RootSignature* GetWorkGraphGraphicsRootSignature(const FBoundShaderStateInput& BoundShaderState);
 
 	const FD3D12RootSignature* GetLocalRootSignature(const class FD3D12RayTracingShader* Shader);
 	const FD3D12RootSignature* GetGlobalRayTracingRootSignature(const FRHIShaderBindingLayout& ShaderBindingLayout);

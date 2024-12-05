@@ -896,11 +896,11 @@ public:
 		}
 		else
 		{
-		LocalRootSignatureDesc.Version = D3D_ROOT_SIGNATURE_VERSION_1_0;
-		LocalRootSignatureDesc.Desc_1_0.Flags |= D3D12_ROOT_SIGNATURE_FLAG_LOCAL_ROOT_SIGNATURE;
+			LocalRootSignatureDesc.Version = D3D_ROOT_SIGNATURE_VERSION_1_0;
+			LocalRootSignatureDesc.Desc_1_0.Flags |= D3D12_ROOT_SIGNATURE_FLAG_LOCAL_ROOT_SIGNATURE;
 		}
 		
-		DefaultLocalRootSignature.Init(LocalRootSignatureDesc);
+		DefaultLocalRootSignature.Init(LocalRootSignatureDesc, RS_RayTracingLocal);
 	}
 
 	~FD3D12RayTracingPipelineCache()

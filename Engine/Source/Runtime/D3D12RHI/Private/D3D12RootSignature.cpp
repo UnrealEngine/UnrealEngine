@@ -111,6 +111,53 @@ FORCEINLINE D3D12_ROOT_SIGNATURE_FLAGS GetD3D12RootSignatureDenyFlag(EShaderVisi
 	};
 }
 
+static bool IsLocalRootSignature(ERootSignatureType InRootSignatureType)
+{
+	switch (InRootSignatureType)
+	{
+	case RS_RayTracingLocal:
+	case RS_WorkGraphLocalCompute:
+	case RS_WorkGraphLocalRaster:
+		return true;
+	default:
+		return false;
+	}
+}
+
+static uint32 GetBindingSpace(ERootSignatureType InRootSignatureType, bool bInIsPixelShader)
+{
+	switch (InRootSignatureType)
+	{
+	case RS_RayTracingGlobal:
+		return UE_HLSL_SPACE_RAY_TRACING_GLOBAL;
+	case RS_RayTracingLocal:
+		return UE_HLSL_SPACE_RAY_TRACING_LOCAL;
+	case RS_WorkGraphGlobal:
+		return UE_HLSL_SPACE_WORK_GRAPH_GLOBAL;
+	case RS_WorkGraphLocalCompute:
+		return UE_HLSL_SPACE_WORK_GRAPH_LOCAL;
+	case RS_WorkGraphLocalRaster:
+		// We use separate binding spaces for the mesh and pixel stages.
+		// If we add support for work graph vertex shaders then we will need to add a new binding space for the additional stage.
+		return bInIsPixelShader ? UE_HLSL_SPACE_WORK_GRAPH_LOCAL_PIXEL : UE_HLSL_SPACE_WORK_GRAPH_LOCAL;
+	default:
+		break;
+	}
+
+	// Default binding space for D3D 11 & 12 shaders
+	return UE_HLSL_SPACE_DEFAULT;
+}
+
+static uint32 GetBindingSpace(ERootSignatureType InRootSignatureType, EShaderVisibility InVisibility)
+{
+	return GetBindingSpace(InRootSignatureType, InVisibility == SV_Pixel);
+}
+
+static uint32 GetBindingSpace(ERootSignatureType InRootSignatureType, EShaderFrequency InFrequency)
+{
+	return GetBindingSpace(InRootSignatureType, InFrequency == SF_Pixel);
+}
+
 
 FD3D12RootSignatureDesc::FD3D12RootSignatureDesc(const FD3D12QuantizedBoundShaderState& QBSS, const D3D12_RESOURCE_BINDING_TIER ResourceBindingTier)
 	: RootParametersSize(0)
@@ -149,27 +196,13 @@ FD3D12RootSignatureDesc::FD3D12RootSignatureDesc(const FD3D12QuantizedBoundShade
 
 	const D3D12_ROOT_DESCRIPTOR_FLAGS CBVRootDescriptorFlags = D3D12_ROOT_DESCRIPTOR_FLAG_DATA_STATIC;	// We always set the data in an upload heap before calling Set*RootConstantBufferView.
 
-	uint32 BindingSpace = 0; // Default binding space for D3D 11 & 12 shaders
-
 	const bool bUseShaderDiagnosticBuffer = D3D12_ALLOW_SHADER_DIAGNOSTIC_BUFFER
 		&& QBSS.bUseDiagnosticBuffer
-		&& QBSS.RootSignatureType != RS_RayTracingLocal
-		&& QBSS.RootSignatureType != RS_WorkGraphLocal;
-
-	if (QBSS.RootSignatureType == RS_WorkGraphLocal)
-	{
-		BindingSpace = UE_HLSL_SPACE_WORK_GRAPH_LOCAL;
-	}
-	else if (QBSS.RootSignatureType == RS_WorkGraphGlobal)
-	{
-		BindingSpace = UE_HLSL_SPACE_WORK_GRAPH_GLOBAL;
-	}
+		&& !IsLocalRootSignature(QBSS.RootSignatureType);
 
 #if D3D12_RHI_RAYTRACING
 	if (QBSS.RootSignatureType == RS_RayTracingLocal)
 	{
-		BindingSpace = UE_HLSL_SPACE_RAY_TRACING_LOCAL;
-
 		// Add standard root parameters for hit groups, as per FD3D12HitGroupSystemParameters declaration in D3D12Util.h 
 		// and RayTracingHitGroupCommon.ush (Non-Bindless) and D3DCommon.ush (Bindless):
 		//          FHitGroupSystemRootConstants:
@@ -231,13 +264,9 @@ FD3D12RootSignatureDesc::FD3D12RootSignatureDesc(const FD3D12QuantizedBoundShade
 			}
 		}	
 	}
-	else if (QBSS.RootSignatureType == RS_RayTracingGlobal)
-	{
-		BindingSpace = UE_HLSL_SPACE_RAY_TRACING_GLOBAL;
-	}
 #endif //D3D12_RHI_RAYTRACING
 
-	const uint32 RootDescriptorTableCost = QBSS.RootSignatureType == RS_RayTracingLocal || QBSS.RootSignatureType == RS_WorkGraphLocal ? RootDescriptorTableCostLocal : RootDescriptorTableCostGlobal;
+	const uint32 RootDescriptorTableCost = IsLocalRootSignature(QBSS.RootSignatureType) ? RootDescriptorTableCostLocal : RootDescriptorTableCostGlobal;
 
 	// For each root parameter type...
 	for (uint32 RootParameterTypeIndex = 0; RootParameterTypeIndex < UE_ARRAY_COUNT(RootParameterTypePriorityOrder); RootParameterTypeIndex++)
@@ -247,8 +276,11 @@ FD3D12RootSignatureDesc::FD3D12RootSignatureDesc(const FD3D12QuantizedBoundShade
 		// ... and each shader stage visibility ...
 		for (uint32 ShaderVisibilityIndex = 0; ShaderVisibilityIndex < UE_ARRAY_COUNT(ShaderVisibilityPriorityOrder); ShaderVisibilityIndex++)
 		{
-			const EShaderVisibility Visibility = ShaderVisibilityPriorityOrder[ShaderVisibilityIndex];
-			const FShaderRegisterCounts& Shader = QBSS.RegisterCounts[Visibility];
+			const EShaderVisibility StageVisibility = ShaderVisibilityPriorityOrder[ShaderVisibilityIndex];
+			const FShaderRegisterCounts& Shader = QBSS.RegisterCounts[StageVisibility];
+			// Work graphs must use SV_All and we use the per frequency binding space instead.
+			const EShaderVisibility Visibility = QBSS.RootSignatureType == RS_WorkGraphLocalRaster ? SV_All : StageVisibility;
+			const uint32 BindingSpace = GetBindingSpace(QBSS.RootSignatureType, StageVisibility);
 
 			switch (RootParameterType)
 			{
@@ -265,7 +297,7 @@ FD3D12RootSignatureDesc::FD3D12RootSignatureDesc(const FD3D12QuantizedBoundShade
 
 				if (Shader.ConstantBufferCount > MAX_ROOT_CBVS)
 				{
-					checkf(QBSS.RootSignatureType != RS_RayTracingLocal && QBSS.RootSignatureType != RS_WorkGraphLocal, TEXT("CBV descriptor tables are not implemented for local root signatures"));
+					checkf(!IsLocalRootSignature(QBSS.RootSignatureType), TEXT("CBV descriptor tables are not implemented for local root signatures"));
 
 					// Use a descriptor table for the 'excess' CBVs
 					check(RootParameterCount < MaxRootParameters);
@@ -327,11 +359,11 @@ FD3D12RootSignatureDesc::FD3D12RootSignatureDesc(const FD3D12QuantizedBoundShade
 	}
 
 #if D3D12_RHI_RAYTRACING
-	if (QBSS.RootSignatureType == RS_RayTracingLocal || QBSS.RootSignatureType == RS_WorkGraphLocal)
+	if (IsLocalRootSignature(QBSS.RootSignatureType))
 	{
 		Flags = D3D12_ROOT_SIGNATURE_FLAG_LOCAL_ROOT_SIGNATURE;
 	}
-	else if(QBSS.RootSignatureType == RS_RayTracingGlobal || QBSS.RootSignatureType == RS_WorkGraphGlobal)
+	else if(QBSS.RootSignatureType == RS_RayTracingGlobal)
 	{
 		Flags |= FD3D12_ROOT_SIGNATURE_FLAG_GLOBAL_ROOT_SIGNATURE;
 	}
@@ -434,7 +466,7 @@ FD3D12RootSignatureDesc::FD3D12RootSignatureDesc(const FD3D12QuantizedBoundShade
 #endif
 
 #if D3D12_RHI_RAYTRACING
-	if (QBSS.RootSignatureType == RS_RayTracingLocal || QBSS.RootSignatureType == RS_WorkGraphLocal)
+	if (IsLocalRootSignature(QBSS.RootSignatureType))
 	{
 		// Local root signatures don't need to provide static samplers as they are provided by global RS already.
 		// Providing static sampler bindings in global and local RS simultaneously is invalid due to overlapping register ranges.
@@ -454,14 +486,13 @@ FD3D12RootSignatureDesc::FD3D12RootSignatureDesc(const FD3D12QuantizedBoundShade
 			RootDesc.Init_1_1(RootParameterCount, TableSlots, 0, nullptr, Flags);
 		}
 	}
-
 }
 
 void FD3D12RootSignature::InitStaticGraphicsRootSignature(EShaderBindingLayoutFlags InFlags)
 {
 	D3D12ShaderUtils::FBinaryRootSignatureCreator Creator;
 	D3D12ShaderUtils::CreateGfxRootSignature(Creator, InFlags);
-	Init(Creator.Finalize());
+	Init(Creator.Finalize(), RS_Raster);
 
 	for (int32 ParameterSlot = 0; ParameterSlot < Creator.Parameters.Num(); ++ParameterSlot)
 	{
@@ -487,7 +518,7 @@ void FD3D12RootSignature::InitStaticComputeRootSignatureDesc(EShaderBindingLayou
 {
 	D3D12ShaderUtils::FBinaryRootSignatureCreator Creator;
 	D3D12ShaderUtils::CreateComputeRootSignature(Creator, InFlags);
-	Init(Creator.Finalize());
+	Init(Creator.Finalize(), RS_Raster);
 
 	for (int32 ParameterSlot = 0; ParameterSlot < Creator.Parameters.Num(); ++ParameterSlot)
 	{
@@ -514,14 +545,14 @@ void FD3D12RootSignature::InitStaticRayTracingGlobalRootSignatureDesc(EShaderBin
 {
 	D3D12ShaderUtils::FBinaryRootSignatureCreator Creator;
 	D3D12ShaderUtils::CreateRayTracingSignature(Creator, false, FD3D12_ROOT_SIGNATURE_FLAG_GLOBAL_ROOT_SIGNATURE, InFlags);
-	Init(Creator.Finalize(), UE_HLSL_SPACE_RAY_TRACING_GLOBAL);
+	Init(Creator.Finalize(), RS_RayTracingGlobal);
 }
 
 void FD3D12RootSignature::InitStaticRayTracingLocalRootSignatureDesc(EShaderBindingLayoutFlags InFlags)
 {
 	D3D12ShaderUtils::FBinaryRootSignatureCreator Creator;
 	D3D12ShaderUtils::CreateRayTracingSignature(Creator, true, D3D12_ROOT_SIGNATURE_FLAG_LOCAL_ROOT_SIGNATURE, InFlags);
-	Init(Creator.Finalize(), UE_HLSL_SPACE_RAY_TRACING_LOCAL);
+	Init(Creator.Finalize(), RS_RayTracingLocal);
 }
 #endif // D3D12_RHI_RAYTRACING
 
@@ -537,29 +568,10 @@ void FD3D12RootSignature::Init(const FD3D12QuantizedBoundShaderState& InQBSS)
 	StaticShaderBindingCount = Desc.GetStaticShaderBindingCount();
 	DiagnosticBufferSlot = Desc.GetDiagnosticBufferSlot();
 
-	uint32 BindingSpace = 0; // Default binding space for D3D 11 & 12 shaders
-
-	if (InQBSS.RootSignatureType == RS_WorkGraphLocal)
-	{
-		BindingSpace = UE_HLSL_SPACE_WORK_GRAPH_LOCAL;
-	}
-	else if (InQBSS.RootSignatureType == RS_WorkGraphGlobal)
-	{
-		BindingSpace = UE_HLSL_SPACE_WORK_GRAPH_GLOBAL;
-	}
-	else if (InQBSS.RootSignatureType == RS_RayTracingGlobal)
-	{
-		BindingSpace = UE_HLSL_SPACE_RAY_TRACING_GLOBAL;
-	}
-	else if (InQBSS.RootSignatureType == RS_RayTracingLocal)
-	{
-		BindingSpace = UE_HLSL_SPACE_RAY_TRACING_LOCAL;
-	}
-
-	Init(Desc.GetDesc(), BindingSpace);
+	Init(Desc.GetDesc(), InQBSS.RootSignatureType);
 }
 
-void FD3D12RootSignature::Init(const D3D12_VERSIONED_ROOT_SIGNATURE_DESC& InDesc, uint32 BindingSpace)
+void FD3D12RootSignature::Init(const D3D12_VERSIONED_ROOT_SIGNATURE_DESC& InDesc, ERootSignatureType InRootSignatureType)
 {
 	ID3D12Device* Device = GetParentAdapter()->GetD3DDevice();
 	
@@ -579,20 +591,20 @@ void FD3D12RootSignature::Init(const D3D12_VERSIONED_ROOT_SIGNATURE_DESC& InDesc
 		RootSignatureBlob->GetBufferSize(),
 		IID_PPV_ARGS(RootSignature.GetInitReference())));
 
-	AnalyzeSignature(InDesc, BindingSpace);
+	AnalyzeSignature(InDesc, InRootSignatureType);
 	// TODO: Analyze vendor extension space?
 }
 
-void FD3D12RootSignature::AnalyzeSignature(const D3D12_VERSIONED_ROOT_SIGNATURE_DESC& Desc, uint32 BindingSpace)
+void FD3D12RootSignature::AnalyzeSignature(const D3D12_VERSIONED_ROOT_SIGNATURE_DESC& Desc, ERootSignatureType InRootSignatureType)
 {
 	switch (Desc.Version)
 	{
 	case D3D_ROOT_SIGNATURE_VERSION_1_0:
-		InternalAnalyzeSignature(Desc.Desc_1_0, BindingSpace);
+		InternalAnalyzeSignature(Desc.Desc_1_0, InRootSignatureType);
 		break;
 
 	case D3D_ROOT_SIGNATURE_VERSION_1_1:
-		InternalAnalyzeSignature(Desc.Desc_1_1, BindingSpace);
+		InternalAnalyzeSignature(Desc.Desc_1_1, InRootSignatureType);
 		break;
 
 	default:
@@ -602,7 +614,7 @@ void FD3D12RootSignature::AnalyzeSignature(const D3D12_VERSIONED_ROOT_SIGNATURE_
 }
 
 template<typename RootSignatureDescType>
-void FD3D12RootSignature::InternalAnalyzeSignature(const RootSignatureDescType& Desc, uint32 BindingSpace)
+void FD3D12RootSignature::InternalAnalyzeSignature(const RootSignatureDescType& Desc, ERootSignatureType InRootSignatureType)
 {
 	// Reset members to default values.
 	{
@@ -666,17 +678,23 @@ void FD3D12RootSignature::InternalAnalyzeSignature(const RootSignatureDescType& 
 			break;
 		}
 
-		if (ParameterBindingSpace != BindingSpace)
-		{
-			// Only consider parameters in the requested binding space.
-			continue;
-		}
-
 		EShaderFrequency CurrentVisibleSF = SF_NumFrequencies;
 		switch (CurrentParameter.ShaderVisibility)
 		{
 		case D3D12_SHADER_VISIBILITY_ALL:
-			CurrentVisibleSF = SF_NumFrequencies;
+			if (InRootSignatureType == RS_WorkGraphLocalRaster)
+			{
+				// Handle work graph graphics node case where shader visibility will be SV_All.
+				// We need to use the stored parameter binding space to determine which stage this is.
+				if (ParameterBindingSpace == UE_HLSL_SPACE_WORK_GRAPH_LOCAL)
+				{
+					CurrentVisibleSF = SF_Mesh;
+				}
+				else if (ParameterBindingSpace == UE_HLSL_SPACE_WORK_GRAPH_LOCAL_PIXEL)
+				{
+					CurrentVisibleSF = SF_Pixel;
+				}
+			}
 			break;
 
 		case D3D12_SHADER_VISIBILITY_VERTEX:
@@ -701,6 +719,13 @@ void FD3D12RootSignature::InternalAnalyzeSignature(const RootSignatureDescType& 
 		default:
 			check(false);
 			break;
+		}
+
+		const uint32 BindingSpace = GetBindingSpace(InRootSignatureType, CurrentVisibleSF);
+		if (BindingSpace != ParameterBindingSpace)
+		{
+			// Only consider parameters in the requested binding space.
+			continue;
 		}
 
 		// Determine shader stage visibility.

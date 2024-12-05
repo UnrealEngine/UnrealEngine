@@ -95,7 +95,7 @@ public:
 	}
 
 	void Init(const FD3D12QuantizedBoundShaderState& InQBSS);
-	void Init(const D3D12_VERSIONED_ROOT_SIGNATURE_DESC& InDesc, uint32 BindingSpace = 0);
+	void Init(const D3D12_VERSIONED_ROOT_SIGNATURE_DESC& InDesc, ERootSignatureType InRootSignatureType);
 
 	void InitStaticGraphicsRootSignature(EShaderBindingLayoutFlags InFlags);
 	void InitStaticComputeRootSignatureDesc(EShaderBindingLayoutFlags InFlags);
@@ -224,10 +224,10 @@ public:
 	inline int8 GetDiagnosticBufferSlot() const { return DiagnosticBufferSlot; }
 
 private:
-	void AnalyzeSignature(const D3D12_VERSIONED_ROOT_SIGNATURE_DESC& Desc, uint32 BindingSpace);
+	void AnalyzeSignature(const D3D12_VERSIONED_ROOT_SIGNATURE_DESC& Desc, ERootSignatureType InRootSignatureType);
 
 	template<typename RootSignatureDescType>
-	void InternalAnalyzeSignature(const RootSignatureDescType& Desc, uint32 BindingSpace);
+	void InternalAnalyzeSignature(const RootSignatureDescType& Desc, ERootSignatureType InRootSignatureType);
 
 	inline bool HasVisibility(const D3D12_SHADER_VISIBILITY& ParameterVisibility, const D3D12_SHADER_VISIBILITY& Visibility) const
 	{

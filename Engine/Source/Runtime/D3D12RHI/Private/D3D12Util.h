@@ -68,13 +68,14 @@ enum EShaderVisibility
 	SV_ShaderVisibilityCount
 };
 
-enum ERTRootSignatureType
+enum ERootSignatureType
 {
 	RS_Raster,
 	RS_RayTracingGlobal,
 	RS_RayTracingLocal,
 	RS_WorkGraphGlobal,
-	RS_WorkGraphLocal,
+	RS_WorkGraphLocalCompute,
+	RS_WorkGraphLocalRaster,
 };
 
 struct FShaderRegisterCounts
@@ -106,7 +107,7 @@ struct FD3D12QuantizedBoundShaderState
 {
 	FRHIShaderBindingLayout ShaderBindingLayout;
 	TStaticArray<FShaderRegisterCounts, SV_ShaderVisibilityCount> RegisterCounts;
-	ERTRootSignatureType RootSignatureType = RS_Raster;
+	ERootSignatureType RootSignatureType = RS_Raster;
 	union
 	{
 		struct

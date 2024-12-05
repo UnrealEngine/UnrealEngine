@@ -16,6 +16,9 @@
 #define UE_HLSL_REGISTER(InType, InIndex, InSpace) register(UE_REG_CONCATENATE(InType, InIndex), UE_REG_CONCATENATE(space, InSpace))
 #endif
 
+// Default binding space
+#define UE_HLSL_SPACE_DEFAULT 0
+
 // Default register space for hit group (closest hit, any hit, intersection) shader resources
 #define UE_HLSL_SPACE_RAY_TRACING_LOCAL 0
 
@@ -25,11 +28,15 @@
 // Register space for "system" parameters (index buffer, vertex buffer, fetch parameters)
 #define UE_HLSL_SPACE_RAY_TRACING_SYSTEM 2
 
-// Default register space for local node shader resources
-#define UE_HLSL_SPACE_WORK_GRAPH_LOCAL 0
+// Register space for for resources referenced by a work graph pixel shader local root signature
+// Needs to match the default binding space since we don't specialize work graph pixel shader compilation
+#define UE_HLSL_SPACE_WORK_GRAPH_LOCAL_PIXEL UE_HLSL_SPACE_DEFAULT
 
-// Register space for global work graph shared shader resources
+// Register space for for resources referenced by a global work graph root signature
 #define UE_HLSL_SPACE_WORK_GRAPH_GLOBAL 1
+
+// Register space for resources referenced by a work graph compute or mesh shader local root signature
+#define UE_HLSL_SPACE_WORK_GRAPH_LOCAL 2
 
 // Register space for shader root constants (4xu32)
 #define UE_HLSL_SPACE_SHADER_ROOT_CONSTANTS 3
