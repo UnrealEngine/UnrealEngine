@@ -3,10 +3,22 @@
 #include "AudioMotorModelComponent.h"
 #include "IAudioMotorSimOutput.h"
 #include "IAudioMotorSim.h"
+#include "HAL/IConsoleManager.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Math/Color.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AudioMotorModelComponent)
+
+namespace AudioMotorModelComponentCVars
+{
+	FString DebugPrintMotorModel = TEXT("0");
+	FAutoConsoleVariableRef CVarDebugPrintMotorModel(
+		TEXT("Fort.VehicleAudio.DebugMotorModel"),
+		DebugPrintMotorModel,
+		TEXT("Prints the motor model component data.\n0: Disable, 1: Enable, or substring to filter"),
+		ECVF_Default);
+}
+
 
 namespace AudioMotorModelComponentPrivate	
 {
@@ -44,6 +56,13 @@ namespace AudioMotorModelComponentPrivate
 		constexpr bool bPrintToLog = false;
 		constexpr float TimeToDisplay = 0.f;
 
+		const FString AudioMotorModelComponentDebugValue = AudioMotorModelComponentCVars::DebugPrintMotorModel;
+	
+		if(!AudioMotorModelComponentDebugValue.IsEmpty() && !Message.Contains(AudioMotorModelComponentDebugValue))
+		{
+			return;
+		}
+
 		FName DebugKey = FName(FString::Printf(TEXT("%s_%s"), *ContextObjectName, *ParamNameAsString));
 		
 		UKismetSystemLibrary::PrintString(
@@ -65,6 +84,13 @@ namespace AudioMotorModelComponentPrivate
 		const UObject* Owner = WorldContextObject ? WorldContextObject->GetOuter() : WorldContextObject;
 		const FString ContextObjectName = Owner ? Owner->GetName() : TEXT("");
 		FString StringToPrint = FString::Printf(TEXT("[%s] %s"), *ContextObjectName, *Message);
+
+		const FString AudioMotorModelComponentDebugValue = AudioMotorModelComponentCVars::DebugPrintMotorModel;
+		
+		if(!AudioMotorModelComponentDebugValue.IsEmpty() && !StringToPrint.Contains(AudioMotorModelComponentDebugValue))
+		{
+			return;
+		}
     	
     	UKismetSystemLibrary::PrintString(
     		WorldContextObject,
@@ -96,6 +122,17 @@ void UAudioMotorModelComponent::Update(const FAudioMotorSimInputContext& Input)
 			Component->Update(CachedInputContext, CachedRuntimeContext);
 		}
 	}
+	
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+
+	const FString& AudioMotorModelComponentDebugValue = AudioMotorModelComponentCVars::DebugPrintMotorModel;
+	
+	if(AudioMotorModelComponentDebugValue != TEXT("0") && AudioMotorModelComponentDebugValue.ToLower() != TEXT("false"))
+	{
+		DebugPrintInputContext();
+		DebugPrintRuntimeInfo();
+	}
+#endif
 }
 	
 void UAudioMotorModelComponent::Reset()
