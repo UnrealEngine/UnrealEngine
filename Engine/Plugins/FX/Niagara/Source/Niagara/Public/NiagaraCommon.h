@@ -48,6 +48,9 @@ using FNiagaraShaderMapRef = TRefCountPtr<FNiagaraShaderMap>;
 
 #define NIAGARA_SYSTEM_CAPTURE (!UE_BUILD_SHIPPING || WITH_EDITORONLY_DATA)
 
+#define NIAGARA_VERBOSE_LOGGING_ENABLED (!NO_LOGGING && !UE_BUILD_SHIPPING)
+
+
 #ifndef NIAGARA_COMPUTEDEBUG_ENABLED
 	#define NIAGARA_COMPUTEDEBUG_ENABLED WITH_EDITOR
 #endif
@@ -1524,10 +1527,10 @@ namespace FNiagaraUtilities
 	}
 
 	// When enabled log more information for the end user
-#if NO_LOGGING
-	inline bool LogVerboseWarnings() { return false; }
-#else
+#if NIAGARA_VERBOSE_LOGGING_ENABLED
 	bool LogVerboseWarnings();
+#else
+	constexpr bool LogVerboseWarnings() { return false; }
 #endif
 
 	// Whether GPU particles are currently allowed. Could change depending on config and runtime switches.

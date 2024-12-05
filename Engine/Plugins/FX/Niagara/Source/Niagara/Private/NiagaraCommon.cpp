@@ -937,7 +937,7 @@ void FNiagaraMaterialAttributeBinding::CacheValues(const UNiagaraEmitter* InEmit
 
 //////////////////////////////////////////////////////////////////////////
 
-#if !NO_LOGGING
+#if NIAGARA_VERBOSE_LOGGING_ENABLED
 bool FNiagaraUtilities::LogVerboseWarnings()
 {
 	return GNiagaraLogVerboseWarnings != 0;
