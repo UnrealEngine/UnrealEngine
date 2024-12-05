@@ -418,22 +418,27 @@ public:
 				const FLumenPrimitiveGroup& PrimitiveGroup = PrimitiveGroups[PrimitiveGroupIndex];
 
 				// Rough card min resolution test
-				float CardMaxDistanceSq = MaxDistanceFromCamera * MaxDistanceFromCamera;
 				float DistanceSquared = FLT_MAX; // LWC_TODO
 
-				for (FVector ViewOrigin : ViewOrigins)
+				for (const FVector& ViewOrigin : ViewOrigins)
 				{
 					DistanceSquared = FMath::Min(DistanceSquared, ComputeSquaredDistanceFromBoxToPoint(FVector(PrimitiveGroup.WorldSpaceBoundingBox.Min), FVector(PrimitiveGroup.WorldSpaceBoundingBox.Max), ViewOrigin)); // LWC_TODO
 				}
-				
+
 				const float MaxCardExtent = PrimitiveGroup.WorldSpaceBoundingBox.GetExtent().GetMax();
-				float MaxCardResolution = (TexelDensityScale * MaxCardExtent) / FMath::Sqrt(FMath::Max(DistanceSquared, 1.0f)) + 0.01f;
+				float CardMaxDistanceSq;
+				float MaxCardResolution;
 
 				// Far field cards have constant resolution over entire range
 				if (PrimitiveGroup.bFarField)
 				{
 					CardMaxDistanceSq = FarFieldCardMaxDistanceSq;
 					MaxCardResolution = MaxCardExtent * FarFieldCardTexelDensity;
+				}
+				else
+				{
+					CardMaxDistanceSq = MaxDistanceFromCamera * MaxDistanceFromCamera;
+					MaxCardResolution = (TexelDensityScale * MaxCardExtent) / FMath::Sqrt(FMath::Max(DistanceSquared, 1.0f)) + 0.01f;
 				}
 
 				if (DistanceSquared <= CardMaxDistanceSq && MaxCardResolution >= (PrimitiveGroup.bEmissiveLightSource ? 1.0f : MinCardResolution) && (PrimitiveGroup.bOpaqueOrMasked || bAddTranslucentToCache))
@@ -518,6 +523,7 @@ public:
 		QUICK_SCOPE_CYCLE_COUNTER(LumenSurfaceCacheUpdateMeshCardsTask)
 
 		const int32 LastLumenMeshCardsIndex = FMath::Min(FirstMeshCardsIndex + NumMeshCardsPerPacket, LumenMeshCards.Num());
+		const int32 CardMaxResolution = GetCardMaxResolution();
 
 		for (int32 MeshCardsIndex = FirstMeshCardsIndex; MeshCardsIndex < LastLumenMeshCardsIndex; ++MeshCardsIndex)
 		{
@@ -525,21 +531,23 @@ public:
 			{
 				const FLumenMeshCards& MeshCardsInstance = LumenMeshCards[MeshCardsIndex];
 
+				const int32 MinCardResolutionForMeshCards = MeshCardsInstance.bEmissiveLightSource ? 1 : MinCardResolution;
+
 				for (uint32 CardIndex = MeshCardsInstance.FirstCardIndex; CardIndex < MeshCardsInstance.FirstCardIndex + MeshCardsInstance.NumCards; ++CardIndex)
 				{
 					const FLumenCard& LumenCard = LumenCards[CardIndex];
 
-					float CardMaxDistance = MaxDistanceFromCamera;
 					float ViewerDistance = FLT_MAX; // LWC_TODO
 
-					for (FVector ViewOrigin : ViewOrigins)
+					for (const FVector& ViewOrigin : ViewOrigins)
 					{
 						ViewerDistance = FMath::Min(ViewerDistance, FMath::Max(FMath::Sqrt(LumenCard.WorldOBB.ComputeSquaredDistanceToPoint(ViewOrigin)), 100.0f));
 					}
 
 					// Compute resolution based on its largest extent
 					float MaxExtent = FMath::Max(LumenCard.WorldOBB.Extent.X, LumenCard.WorldOBB.Extent.Y);
-					float MaxProjectedSize = FMath::Min(TexelDensityScale * MaxExtent * LumenCard.ResolutionScale / ViewerDistance, GLumenSceneCardMaxTexelDensity * MaxExtent);
+					float CardMaxDistance;
+					float MaxProjectedSize;
 
 					// Far field cards have constant resolution over entire range
 					if (MeshCardsInstance.bFarField)
@@ -547,14 +555,18 @@ public:
 						CardMaxDistance = FarFieldCardMaxDistance;
 						MaxProjectedSize = FarFieldCardTexelDensity * MaxExtent * LumenCard.ResolutionScale;
 					}
+					else
+					{
+						CardMaxDistance = MaxDistanceFromCamera;
+						MaxProjectedSize = FMath::Min(TexelDensityScale * MaxExtent * LumenCard.ResolutionScale / ViewerDistance, GLumenSceneCardMaxTexelDensity * MaxExtent);
+					}
 
 					if (GLumenSceneCardFixedDebugResolution > 0)
 					{
 						MaxProjectedSize = GLumenSceneCardFixedDebugResolution;
 					}
 
-					const int32 MinCardResolutionForMeshCards = MeshCardsInstance.bEmissiveLightSource ? 1 : MinCardResolution;
-					const int32 MaxSnappedRes = FMath::RoundUpToPowerOfTwo(FMath::Min(FMath::TruncToInt(MaxProjectedSize), GetCardMaxResolution()));
+					const int32 MaxSnappedRes = FMath::RoundUpToPowerOfTwo(FMath::Min(FMath::TruncToInt(MaxProjectedSize), CardMaxResolution));
 					const bool bVisible = ViewerDistance < CardMaxDistance && MaxSnappedRes >= MinCardResolutionForMeshCards;
 					const int32 ResLevel = FMath::FloorLog2(FMath::Max<uint32>(MaxSnappedRes, Lumen::MinCardResolution));
 
