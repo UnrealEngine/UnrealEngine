@@ -69,7 +69,12 @@ bool FPCGPrintElement::ExecuteInternal(FPCGContext* Context) const
 	const UPCGPrintElementSettings* Settings = Context->GetInputSettings<UPCGPrintElementSettings>();
 	check(Settings);
 
-	if (!Settings->bEnablePrint)
+	if (!Settings->bEnablePrint
+		|| (Settings->Verbosity == EPCGPrintVerbosity::NoLogging
+#if WITH_EDITOR
+			&& !Settings->bPrintToScreen
+#endif // WITH_EDITOR
+		))
 	{
 		return true;
 	}
@@ -140,6 +145,8 @@ bool FPCGPrintElement::ExecuteInternal(FPCGContext* Context) const
 			break;
 		case EPCGPrintVerbosity::Display:
 			PCGE_LOG_C(Display, LogOnly, Context, FText::FromString(FinalString));
+			break;
+		case EPCGPrintVerbosity::NoLogging:
 			break;
 		default:
 			PCGLog::LogErrorOnGraph(LOCTEXT("InvalidVerbosity", "Invalid verbosity selected. Please use Log, Display, Warning, or Error. See EPCGPrintVerbosity for more details."), Context);

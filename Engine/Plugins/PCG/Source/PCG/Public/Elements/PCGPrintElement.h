@@ -11,9 +11,10 @@
 
 #include "PCGPrintElement.generated.h"
 
-UENUM()
+UENUM(BlueprintType)
 enum class EPCGPrintVerbosity : uint8
 {
+	NoLogging = ELogVerbosity::NoLogging, // 0
 	Log = ELogVerbosity::Log,
 	Warning = ELogVerbosity::Warning,
 	Error = ELogVerbosity::Error,
