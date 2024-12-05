@@ -32,16 +32,17 @@ namespace uba
 		WriteCallstackInfo(writer, 2, context);
 
 		static auto& sb = *new StringBuffer<16*1024>();
-		WriteAssertInfo(sb.Clear(), text, file, line, expr);
+		WriteAssertInfo(sb.Clear(), text, file, line, expr, context);
 
 		StringView searchPaths[3];
 		StringBuffer<512> currentModuleDir;
 		LoggerWithWriter logger(g_nullLogWriter);
 		GetDirectoryOfCurrentModule(logger, currentModuleDir);
-		searchPaths[0] = currentModuleDir;
 		StringBuffer<512> alternativePath;
+		u32 searchPathIndex = 0;
 		if (GetAlternativeUbaPath(logger, alternativePath, currentModuleDir, IsWindows && IsArm))
-			searchPaths[1] = alternativePath;
+			searchPaths[searchPathIndex++] = alternativePath;
+		searchPaths[searchPathIndex] = currentModuleDir;
 
 		tchar executable[512] = { 0 };
 		#if !PLATFORM_WINDOWS
@@ -514,10 +515,13 @@ namespace uba
 			mod.handled = false;
 		}
 
-		if (entries.empty())
-			return;
+		out.Append(TC("\n CALLSTACK")).Append(isRunningWine ? TC(" (Wine)") : TC("")).Append(':');
 
-		out.Appendf(TC("\n CALLSTACK%s:"), isRunningWine ? TC(" (Wine)") : TC(""));
+		if (entries.empty())
+		{
+			out.Appendf(TC("\n   <No entries available>"));
+			return;
+		}
 
 #if PLATFORM_WINDOWS
 		static u64 processHandleCounter = 45234523;
@@ -617,13 +621,14 @@ namespace uba
 			{
 				if (mod.name.empty())
 					mod.name = executable;
-				StringBuffer<256> buf(mod.name);
-				if (auto lastSlash = buf.Last(PathSeparator))
-					buf.Resize(lastSlash - buf.data);
+				StringBuffer<128> name(mod.name);
+				if (auto lastSlash = name.Last(PathSeparator))
+					name.Clear().Append(lastSlash + 1);
 				for (auto it=searchPaths; it->count; ++it)
 				{
 					struct stat attr;
-					buf.Clear().Append(*it).EnsureEndsWithSlash().Append(mod.name);
+					StringBuffer<512> buf;
+					buf.Clear().Append(*it).EnsureEndsWithSlash().Append(name);
 					if (stat(buf.data, &attr) == -1)
 						continue;
 					mod.name = buf.data;

@@ -2729,7 +2729,7 @@ namespace uba
 		static CriticalSection cs;
 		ScopedCriticalSection scs(cs);
 		static auto& sb =  *new StringBuffer<8*1024>;
-		WriteAssertInfo(sb, text, file, line, expr);
+		WriteAssertInfo(sb, text, file, line, expr, context);
 		Rpc_ResolveCallstack(sb, 3, context);
 		Rpc_WriteLog(sb.data, sb.count, true, true);
 

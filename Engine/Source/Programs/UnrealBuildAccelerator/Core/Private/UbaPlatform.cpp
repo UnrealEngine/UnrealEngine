@@ -142,13 +142,21 @@ namespace uba
 		#endif
 	}
 
-	void WriteAssertInfo(StringBufferBase& out, const tchar* text, const char* file, u32 line, const char* expr)
+	void WriteAssertInfo(StringBufferBase& out, const tchar* text, const char* file, u32 line, const char* expr, void* context)
 	{
+		int signal = 0;
+		#if !PLATFORM_WINDOWS
+		if (context)
+			signal = *(int*)context;
+		#endif
+
 		out.Append(TC("ASSERT: ")).Append(*text ? text : TC("Unknown"));
 		if (!*text && expr && *expr && strcmp(expr, "false") != 0)
 			out.Appendf(TC("\n EXPR: ")).Append(expr);
 		if (file && *file)
 			out.Append(TC("\n LOCATION: ")).Append(file).Append(':').AppendValue(line);
+		if (signal)
+			out.Append(TC("\n SIGNAL: ")).AppendValue(signal);
 	}
 
 	#if defined(_M_ARM64)
@@ -334,9 +342,17 @@ namespace uba
 		Vector<ModuleRec*> usedModules;
 
 		if (contextPtr) // Use this to know if we come from a signal
-			skipCallstack +=2;
+			skipCallstack += 2;
 
-		out.Write7BitEncoded(nptrs < skipCallstack ? 0 : nptrs - skipCallstack);
+		if (nptrs <= skipCallstack)
+		{
+			if (!nptrs)
+				skipCallstack = 0;
+			else
+				skipCallstack = nptrs - 1;
+		}
+
+		out.Write7BitEncoded(nptrs - skipCallstack);
 
 		for (int i = skipCallstack; i < nptrs; ++i)
 		{
@@ -551,7 +567,11 @@ namespace uba
 		SIGSEGV,
 		//SIGTERM 
 	};
-	static void segfault_sigaction(int signal) { uba::UbaAssert("Segmentation fault", "", 0, "", true, -1, &signal); }
+	static void segfault_sigaction(int signal)
+	{
+		const char* desc = signal == SIGSEGV ? "ERROR: Segmentation fault" : "ERROR: Unhandled signal";
+		uba::UbaAssert(desc, "", 0, "", true, -1, &signal);
+	}
 #endif
 
 	void AddExceptionHandler()
