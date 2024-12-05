@@ -21,7 +21,7 @@ namespace UE::Audio::Insights
 		virtual FText GetDisplayName() const override;
 		virtual FSlateIcon GetIcon() const override;
 		virtual EDefaultDashboardTabStack GetDefaultTabStack() const override;
-		virtual TSharedRef<SWidget> MakeWidget() override;
+		virtual TSharedRef<SWidget> MakeWidget(TSharedRef<SDockTab> OwnerTab) override;
 
 		DECLARE_MULTICAST_DELEGATE_TwoParams(FOnSubmixAssetChecked, const bool /*bIsChecked*/, TWeakObjectPtr<USoundSubmix> /*SoundSubmix*/);
 		inline static FOnSubmixAssetChecked OnSubmixAssetChecked;

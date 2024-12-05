@@ -220,13 +220,14 @@ namespace UE::Audio::Insights
 
 			DashboardTabManager->RegisterTabSpawner(FactoryName, FOnSpawnTab::CreateLambda([this, Factory](const FSpawnTabArgs& Args)
 			{
-				TSharedPtr<SWidget> DashboardView = Factory->MakeWidget();
-				return SNew(SDockTab)
+				TSharedRef<SDockTab> DockTab = SNew(SDockTab)
 					.Clipping(EWidgetClipping::ClipToBounds)
-					.Label(Factory->GetDisplayName())
-					[
-						DashboardView->AsShared()
-					];
+					.Label(Factory->GetDisplayName());
+
+				TSharedRef<SWidget> DashboardView = Factory->MakeWidget(DockTab);
+				DockTab->SetContent(DashboardView);
+
+				return DockTab;
 			}))
 			.SetDisplayName(Factory->GetDisplayName())
 			.SetGroup(DashboardWorkspace->AsShared())

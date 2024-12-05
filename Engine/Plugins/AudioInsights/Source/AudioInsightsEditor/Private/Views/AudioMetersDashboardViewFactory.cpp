@@ -34,7 +34,7 @@ namespace UE::Audio::Insights
 		return FSlateStyle::Get().CreateIcon("AudioInsights.Icon.Submix");
 	}
 
-	TSharedRef<SWidget> FAudioMetersDashboardViewFactory::MakeWidget()
+	TSharedRef<SWidget> FAudioMetersDashboardViewFactory::MakeWidget(TSharedRef<SDockTab> OwnerTab)
 	{
 		if (!OnSubmixAssetCheckedHandle.IsValid())
 		{

@@ -971,9 +971,10 @@ namespace UE::Audio::Insights
 
 	TSharedRef<SDockTab> FMixerSourceDashboardViewFactory::CreateMixerSourcesTab(const FSpawnTabArgs& Args)
 	{
-		return SNew(SDockTab)
-			.Clipping(EWidgetClipping::ClipToBounds)
-			[
+		TSharedRef<SDockTab> DockTab = SNew(SDockTab)
+			.Clipping(EWidgetClipping::ClipToBounds);
+
+		DockTab->SetContent(
 				SNew(SVerticalBox)
 				+SVerticalBox::Slot()
 				.AutoHeight()
@@ -1003,9 +1004,11 @@ namespace UE::Audio::Insights
 				+ SVerticalBox::Slot()
 				.HAlign(HAlign_Fill)
 				[
-					FTraceTableDashboardViewFactory::MakeWidget()
+					FTraceTableDashboardViewFactory::MakeWidget(DockTab)
 				]
-			];
+			);
+
+		return DockTab;
 	}
 
 	TSharedRef<SDockTab> FMixerSourceDashboardViewFactory::CreatePlotsTab(const FSpawnTabArgs& Args)
@@ -1099,7 +1102,7 @@ namespace UE::Audio::Insights
 			);
 	}
 
-	TSharedRef<SWidget> FMixerSourceDashboardViewFactory::MakeWidget()
+	TSharedRef<SWidget> FMixerSourceDashboardViewFactory::MakeWidget(TSharedRef<SDockTab> OwnerTab)
 	{
 		using namespace MixerSourcePrivate;
 
@@ -1123,8 +1126,7 @@ namespace UE::Audio::Insights
 
 		PlotsWidget = MakePlotsWidget();
 
-		const TSharedRef<SDockTab> DockTab = SNew(SDockTab);
-		MixerSourcesTabManager = FGlobalTabmanager::Get()->NewTabManager(DockTab);
+		MixerSourcesTabManager = FGlobalTabmanager::Get()->NewTabManager(OwnerTab);
 
 #if WITH_EDITOR
 		MixerSourcesTabManager->SetOnPersistLayout(FTabManager::FOnPersistLayout::CreateStatic([](const TSharedRef<FTabManager::FLayout>& InLayout)
@@ -1136,7 +1138,7 @@ namespace UE::Audio::Insights
 		}));
 #endif // WITH_EDITOR
 
-		DockTab->SetOnTabClosed(SDockTab::FOnTabClosedCallback::CreateLambda([this](TSharedRef<SDockTab> TabClosed)
+		OwnerTab->SetOnTabClosed(SDockTab::FOnTabClosedCallback::CreateLambda([this](TSharedRef<SDockTab> TabClosed)
 		{
 			UnregisterTabSpawners();
 

@@ -54,7 +54,7 @@ namespace UE::Audio::Insights
 		return FSlateStyle::Get().CreateIcon("AudioInsights.Icon.Log");
 	}
 
-	TSharedRef<SWidget> FLogDashboardViewFactory::MakeWidget()
+	TSharedRef<SWidget> FLogDashboardViewFactory::MakeWidget(TSharedRef<SDockTab> OwnerTab)
 	{
 		using namespace LogDashboardViewFactoryPrivate;
 

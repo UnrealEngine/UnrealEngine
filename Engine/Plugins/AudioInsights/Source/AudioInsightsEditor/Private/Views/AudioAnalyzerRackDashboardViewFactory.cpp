@@ -35,7 +35,7 @@ namespace UE::Audio::Insights
 		return FSlateStyle::Get().CreateIcon("AudioInsights.Icon");
 	}
 
-	TSharedRef<SWidget> FAudioAnalyzerRackDashboardViewFactory::MakeWidget()
+	TSharedRef<SWidget> FAudioAnalyzerRackDashboardViewFactory::MakeWidget(TSharedRef<SDockTab> OwnerTab)
 	{
 		// Create SubmixAudioAnalyzerRack (use MainSubmix as default)
 		if (TWeakObjectPtr<UAudioSettings> AudioSettings = GetMutableDefault<UAudioSettings>();
@@ -58,7 +58,7 @@ namespace UE::Audio::Insights
 				.Color(FSlateStyle::Get().GetColor("AudioInsights.Analyzers.BackgroundColor"));
 		}
 
-		return SubmixAudioAnalyzerRack->MakeWidget();
+		return SubmixAudioAnalyzerRack->MakeWidget(OwnerTab);
 	}
 
 	void FAudioAnalyzerRackDashboardViewFactory::HandleOnActiveAudioDeviceChanged()

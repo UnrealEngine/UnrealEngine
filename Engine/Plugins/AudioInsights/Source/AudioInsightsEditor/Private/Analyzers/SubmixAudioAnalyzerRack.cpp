@@ -97,9 +97,9 @@ namespace UE::Audio::Insights
 		CleanupAudioAnalyzerRack();
 	}
 
-	TSharedRef<SWidget> FSubmixAudioAnalyzerRack::MakeWidget()
+	TSharedRef<SWidget> FSubmixAudioAnalyzerRack::MakeWidget(TSharedRef<SDockTab> InOwnerTab)
 	{
-		return AudioAnalyzerRack->CreateWidget(SNew(SDockTab));
+		return AudioAnalyzerRack->CreateWidget(InOwnerTab);
 	}
 
 	void FSubmixAudioAnalyzerRack::RebuildAudioAnalyzerRack(TWeakObjectPtr<USoundSubmix> InSoundSubmix)

@@ -135,11 +135,11 @@ namespace UE::Audio::Insights
 		return EDefaultDashboardTabStack::Analysis;
 	}
 
-	TSharedRef<SWidget> FAudioBusesDashboardViewFactory::MakeWidget()
+	TSharedRef<SWidget> FAudioBusesDashboardViewFactory::MakeWidget(TSharedRef<SDockTab> OwnerTab)
 	{
 		if (!DashboardWidget.IsValid())
 		{
-			DashboardWidget = FTraceTableDashboardViewFactory::MakeWidget();
+			DashboardWidget = FTraceTableDashboardViewFactory::MakeWidget(OwnerTab);
 
 			if (FilteredEntriesListView.IsValid())
 			{

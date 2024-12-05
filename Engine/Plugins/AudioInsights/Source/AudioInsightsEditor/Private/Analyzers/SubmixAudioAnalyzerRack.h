@@ -6,6 +6,7 @@
 
 namespace AudioWidgets { class FAudioAnalyzerRack; }
 
+class SDockTab;
 class SWidget;
 class USoundSubmix;
 
@@ -17,7 +18,7 @@ namespace UE::Audio::Insights
 		FSubmixAudioAnalyzerRack(TWeakObjectPtr<USoundSubmix> InSoundSubmix);
 		virtual ~FSubmixAudioAnalyzerRack();
 
-		TSharedRef<SWidget> MakeWidget();
+		TSharedRef<SWidget> MakeWidget(TSharedRef<SDockTab> InOwnerTab);
 
 		void RebuildAudioAnalyzerRack(TWeakObjectPtr<USoundSubmix> InSoundSubmix);
 
