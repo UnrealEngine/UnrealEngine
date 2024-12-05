@@ -66,6 +66,9 @@ public class AutoRTFMTestsTarget : TargetRules
 
 		GlobalDefinitions.Add("UNIX_PLATFORM_FILE_SPEEDUP_FILE_OPERATIONS=1");
 
+		// Disable crashreporter to improve startup time.
+		GlobalDefinitions.Add("NOINITCRASHREPORTER=1");
+
 		// For testing insights, this sets `UE_TRACE_ENABLED`.
 		bEnableTrace = true;
 	}
