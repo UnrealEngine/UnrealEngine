@@ -86,8 +86,8 @@ FD3D12Texture* GetSwapChainSurface(FD3D12Device* Parent, EPixelFormat PixelForma
 	BackBufferDesc.bBackBuffer = true;
 
 	FString Name = FString::Printf(TEXT("BackBuffer%d"), BackBufferIndex);
-
-	ETextureCreateFlags SwapchainTextureCreateFlags = ETextureCreateFlags::RenderTargetable;
+	
+	ETextureCreateFlags SwapchainTextureCreateFlags = ETextureCreateFlags::RenderTargetable | ETextureCreateFlags::Presentable | ETextureCreateFlags::ResolveTargetable;
 #if D3D12RHI_SUPPORTS_UAV_BACKBUFFER
 	SwapchainTextureCreateFlags |= ETextureCreateFlags::UAV;
 #endif
@@ -133,9 +133,9 @@ FD3D12Texture* GetSwapChainSurface(FD3D12Device* Parent, EPixelFormat PixelForma
 				&NewTexture->ResourceLocation,
 				NewTexture,
 				PixelFormat,
-				TexCreate_RenderTargetable |  TexCreate_ShaderResource,
-				D3D12_RESOURCE_STATE_PRESENT,
-				TEXT("SwapChainSurface"));
+				TexCreate_RenderTargetable |  TexCreate_ShaderResource | TexCreate_Presentable,
+				InitialState,
+				*Name);
 		}
 
 		// active stereoscopy initialization
@@ -534,27 +534,6 @@ bool FD3D12Viewport::Present(FD3D12CommandContextBase& ContextBase, bool bLockTo
 
 		// Those are not necessarily the swap chain back buffer in case of multi-gpu
 		FD3D12Texture* DeviceBackBuffer = Context.RetrieveObject<FD3D12Texture, FRHITexture>(GetBackBuffer_RHIThread());
-
-		Context.TransitionResource(
-			DeviceBackBuffer->GetShaderResourceView()->GetResource(),
-			D3D12_RESOURCE_STATE_TBD,
-			D3D12_RESOURCE_STATE_PRESENT,
-			0
-		);
-
-#if D3D12RHI_USE_SDR_BACKBUFFER
-		if (CurrentBackBuffer_RHIThread->TextureSDR)
-		{
-			FD3D12Texture* DeviceSDRBackBuffer = Context.RetrieveObject<FD3D12Texture, FRHITexture>(GetSDRBackBuffer_RHIThread());
-
-			Context.TransitionResource(
-				DeviceSDRBackBuffer->GetShaderResourceView()->GetResource(),
-				D3D12_RESOURCE_STATE_TBD,
-				D3D12_RESOURCE_STATE_PRESENT,
-				0
-			);
-		}
-#endif
 
 		Context.FlushResourceBarriers();
 

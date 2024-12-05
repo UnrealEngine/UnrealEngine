@@ -172,9 +172,8 @@ void EnumerateTextureAccess(FRDGParameterStruct PassParameters, ERDGPassFlags Pa
 
 				if (ResolveTexture && ResolveTexture != Texture)
 				{
-					// Resolve targets must use the RTV|ResolveDst flag combination when the resolve is performed through the render
-					// pass. The ResolveDst flag must be used alone only when the resolve is performed using RHICopyToResolveTarget.
-					AccessFunction(nullptr, ResolveTexture, ERHIAccess::RTV | ERHIAccess::ResolveDst, RenderTargetAccess, Range);
+					// RTV|ResolveDst is not a valid state for the platform RHI, use directly ERHIAccess::ResolveDst
+					AccessFunction(nullptr, ResolveTexture, ERHIAccess::ResolveDst, RenderTargetAccess, Range);
 				}
 			});
 
@@ -2677,6 +2676,95 @@ void FRDGBuilder::SubmitBufferUploads(FRHICommandListBase& RHICmdListUpload, UE:
 		AllocateUploadBuffersTask->Trigger();
 	}
 
+	if ( (RHICmdListUpload.NeedsExtraTransitions() && RHICmdListUpload.NeedTransitionsPatching()) && UploadedBuffers.Num() > 1)
+	{
+		SCOPED_NAMED_EVENT_TEXT("Upload_Multiple", FColor::Magenta);
+		
+		// This is here because we are explicitly batching a series of transition for all the buffers and we don't the individual extra transitions in Lock/Unlock
+		bool PrevCmdListAllowState = RHICmdListUpload.SetAllowExtraTransition(false);
+		
+		TSet<FRHIBuffer*, DefaultKeyFuncs<void*>, FConcurrentLinearSetAllocator> BuffersSet;
+		TArray<FRHITransitionInfo, FConcurrentLinearArrayAllocator> CopyDestTransitionInfo;
+		TArray<FRHITransitionInfo, FConcurrentLinearArrayAllocator> RevertTransitionInfo;
+		
+		BuffersSet.Reserve(UploadedBuffers.Num());
+		CopyDestTransitionInfo.Reserve(UploadedBuffers.Num());
+		RevertTransitionInfo.Reserve(UploadedBuffers.Num());
+		const EResourceLockMode LockMode = RLM_WriteOnly;
+		
+		// Lock all buffers, copy the data and create the transitions info
+		for (FUploadedBuffer& UploadedBuffer : UploadedBuffers)
+		{
+			FRDGBuffer* Buffer = UploadedBuffer.Buffer;
+
+			if (UploadedBuffer.DataFillCallback)
+			{
+				FRHIBuffer* RHIBuffer = Buffer->GetRHIUnchecked();
+				const uint32 DataSize = Buffer->Desc.GetSize();
+				void* DestPtr = RHICmdListUpload.LockBuffer(RHIBuffer, 0, DataSize, LockMode);
+				static_assert((LockMode == RLM_WriteOnly), "Transitions optimized only for RLM_WriteOnly");
+
+				UploadedBuffer.DataFillCallback(DestPtr, DataSize);
+
+				if (BuffersSet.Contains(RHIBuffer) == false)
+				{
+					BuffersSet.Add(RHIBuffer);
+					CopyDestTransitionInfo.Push(FRHITransitionInfo(RHIBuffer, ERHIAccess::Unknown, ERHIAccess::CopyDest, EResourceTransitionFlags::IgnoreAfterState));
+					RevertTransitionInfo.Push(FRHITransitionInfo(RHIBuffer, ERHIAccess::CopyDest, ERHIAccess::Unknown, EResourceTransitionFlags::IgnoreAfterState));
+				}
+			}
+			else
+			{
+				if (UploadedBuffer.bUseDataCallbacks)
+				{
+					UploadedBuffer.Data = UploadedBuffer.DataCallback();
+					UploadedBuffer.DataSize = UploadedBuffer.DataSizeCallback();
+				}
+
+				if (UploadedBuffer.Data && UploadedBuffer.DataSize)
+				{
+					FRHIBuffer* RHIBuffer = Buffer->GetRHIUnchecked();
+					check(UploadedBuffer.DataSize <= Buffer->Desc.GetSize());
+					void* DestPtr = RHICmdListUpload.LockBuffer(RHIBuffer, 0, UploadedBuffer.DataSize, LockMode);
+					static_assert((LockMode == RLM_WriteOnly), "Transitions optimized only for RLM_WriteOnly");
+
+					FMemory::Memcpy(DestPtr, UploadedBuffer.Data, UploadedBuffer.DataSize);
+
+					if (BuffersSet.Contains(RHIBuffer) == false)
+					{
+						BuffersSet.Add(RHIBuffer);
+						CopyDestTransitionInfo.Push(FRHITransitionInfo(RHIBuffer, ERHIAccess::Unknown, ERHIAccess::CopyDest, EResourceTransitionFlags::IgnoreAfterState));
+						RevertTransitionInfo.Push(FRHITransitionInfo(RHIBuffer, ERHIAccess::CopyDest, ERHIAccess::Unknown, EResourceTransitionFlags::IgnoreAfterState));
+					}
+				}
+			}
+		}
+
+		// Issue all COPY_DEST buffer transitions together
+		RHICmdListUpload.TransitionInternal(CopyDestTransitionInfo, ERHITransitionCreateFlags::AllowDuringRenderPass);
+
+		// Unlock all buffers
+		for (FUploadedBuffer& UploadedBuffer : UploadedBuffers)
+		{
+			FRDGBuffer* Buffer = UploadedBuffer.Buffer;
+
+			if (UploadedBuffer.DataFillCallback || (UploadedBuffer.Data && UploadedBuffer.DataSize))
+			{
+				RHICmdListUpload.UnlockBuffer(Buffer->GetRHIUnchecked());
+			}
+		}
+		
+		// Issue all Revert buffer transitions together
+		RHICmdListUpload.TransitionInternal(RevertTransitionInfo, ERHITransitionCreateFlags::AllowDuringRenderPass);
+
+		BuffersSet.Reset();
+		CopyDestTransitionInfo.Reset();
+		RevertTransitionInfo.Reset();
+
+		// Set the cmdlist state to the original state
+		RHICmdListUpload.SetAllowExtraTransition(PrevCmdListAllowState);
+	}
+	else
 	{
 		SCOPED_NAMED_EVENT_TEXT("Upload", FColor::Magenta);
 

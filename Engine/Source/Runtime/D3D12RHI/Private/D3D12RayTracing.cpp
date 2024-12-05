@@ -748,7 +748,7 @@ FD3D12RayTracingCompactionRequestHandler::FD3D12RayTracingCompactionRequestHandl
 	ID3D12ResourceAllocator* ResourceAllocator = nullptr;
 	bool bHasInitialData = false;
 	PostBuildInfoBuffer = GetParentDevice()->GetParentAdapter()->CreateRHIBuffer(PostBuildInfoBufferDesc, 8,
-		FRHIBufferDesc(PostBuildInfoBufferDesc.Width, 0, BUF_UnorderedAccess | BUF_SourceCopy), ED3D12ResourceStateMode::MultiState, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, bHasInitialData, GPUMask, ResourceAllocator, TEXT("PostBuildInfoBuffer"));
+		FRHIBufferDesc(PostBuildInfoBufferDesc.Width, 0, BUF_UnorderedAccess | BUF_SourceCopy), ED3D12ResourceStateMode::MultiState, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, bHasInitialData, GPUMask, ResourceAllocator, TEXT("PostBuildInfoBuffer"), ERHIAccess::UAVMask);
 	SetName(PostBuildInfoBuffer->GetResource(), TEXT("PostBuildInfoBuffer"));
 
 	PostBuildInfoStagingBuffer = RHICreateStagingBuffer();
@@ -852,7 +852,8 @@ void FD3D12RayTracingCompactionRequestHandler::Update(FD3D12CommandContext& Cont
 		PostBuildInfoDesc.DestBuffer = PostBuildInfoBuffer->ResourceLocation.GetGPUVirtualAddress();
 		PostBuildInfoDesc.InfoType = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_POSTBUILD_INFO_COMPACTED_SIZE;
 
-		Context.TransitionResource(PostBuildInfoBuffer->GetResource(), D3D12_RESOURCE_STATE_TBD, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, 0);
+		//PostBuildInfoBuffer enters in D3D12_RESOURCE_STATE_UNORDERED_ACCESS
+		//Context.TransitionResource(PostBuildInfoBuffer->GetResource(), D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, 0);
 
 		// Force UAV barrier to make sure all previous builds ops are finished
 		Context.AddUAVBarrier();
@@ -862,10 +863,11 @@ void FD3D12RayTracingCompactionRequestHandler::Update(FD3D12CommandContext& Cont
 		Context.RayTracingCommandList()->EmitRaytracingAccelerationStructurePostbuildInfo(&PostBuildInfoDesc, ActiveBLASGPUAddresses.Num(), ActiveBLASGPUAddresses.GetData());
 
 		// Transition to copy source and perform the copy to readback
-		Context.TransitionResource(PostBuildInfoBuffer.GetReference()->GetResource(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COPY_SOURCE, 0);
+		Context.TransitionResource(PostBuildInfoBuffer->GetResource(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COPY_SOURCE, 0);
 		Context.FlushResourceBarriers();
 
 		Context.RHICopyToStagingBuffer(PostBuildInfoBuffer, PostBuildInfoStagingBuffer, 0, sizeof(uint64) * ActiveBLASGPUAddresses.Num());
+		Context.TransitionResource(PostBuildInfoBuffer->GetResource(), D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, 0);
 
 		// Update the sync point
 		PostBuildInfoBufferReadbackSyncPoint = Context.GetContextSyncPoint();
@@ -1670,7 +1672,7 @@ public:
 		ID3D12ResourceAllocator* ResourceAllocator = nullptr;
 		Buffer = Adapter->CreateRHIBuffer(
 			BufferDesc, BufferDesc.Alignment, FRHIBufferDesc(BufferDesc.Width, 0, BUF_Static), ED3D12ResourceStateMode::MultiState,
-			D3D12_RESOURCE_STATE_COPY_DEST, bHasInitialData, GPUMask, ResourceAllocator, TEXT("Shader binding table"));
+			D3D12_RESOURCE_STATE_COPY_DEST, bHasInitialData, GPUMask, ResourceAllocator, TEXT("Shader binding table"), ERHIAccess::CopyDest);
 
 		// Use copy queue for uploading the data
 		Context.BatchedSyncPoints.ToWait.Emplace(Buffer->UploadResourceDataViaCopyQueue(&Data));
@@ -2275,18 +2277,6 @@ public:
 		}
 	}
 
-	void TransitionResources(FD3D12CommandContext& CommandContext) const
-	{	
-		for (FD3D12ShaderResourceView* SRV : WorkerData[0].TransitionSRVs)
-		{
-			CommandContext.TransitionResource(SRV, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
-		}
-
-		for (FD3D12UnorderedAccessView* UAV : WorkerData[0].TransitionUAVs)
-		{
-			CommandContext.TransitionResource(UAV, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
-		}
-	}
 
 	struct alignas(PLATFORM_CACHE_LINE_SIZE) FWorkerThreadData
 	{
@@ -3334,7 +3324,7 @@ static TRefCountPtr<FD3D12Buffer> CreateRayTracingBuffer(FD3D12Adapter* Adapter,
 			BufferDesc, D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BYTE_ALIGNMENT,
 			FRHIBufferDesc(BufferDesc.Width, 0, BUF_AccelerationStructure),
 			ED3D12ResourceStateMode::SingleState, D3D12_RESOURCE_STATE_RAYTRACING_ACCELERATION_STRUCTURE, bHasInitialData,
-			GPUMask, ResourceAllocator, *DebugNameString);
+			GPUMask, ResourceAllocator, *DebugNameString, ERHIAccess::BVHWrite);
 	}
 	else if (Type == ERayTracingBufferType::Scratch)
 	{
@@ -3345,7 +3335,7 @@ static TRefCountPtr<FD3D12Buffer> CreateRayTracingBuffer(FD3D12Adapter* Adapter,
 			BufferDesc, D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BYTE_ALIGNMENT,
 			FRHIBufferDesc(BufferDesc.Width, 0, BUF_UnorderedAccess),
 			ED3D12ResourceStateMode::Default, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, bHasInitialData,
-			GPUMask, ResourceAllocator, *DebugNameString);
+			GPUMask, ResourceAllocator, *DebugNameString, ERHIAccess::BVHWrite);
 
 		// Elevates the scratch buffer heap priority, which may help performance / stability in low memory conditions 
 		// (Acceleration structure already boosted from allocation side)
@@ -3816,39 +3806,6 @@ bool FD3D12RayTracingGeometry::BuffersValid(uint32 GPUIndex) const
 	}
 
 	return true;
-}
-
-void FD3D12RayTracingGeometry::TransitionBuffers(FD3D12CommandContext& CommandContext)
-{
-	// Transition vertex and index resources..
-	if (Initializer.IndexBuffer)
-	{
-		FD3D12Buffer* IndexBuffer = CommandContext.RetrieveObject<FD3D12Buffer>(Initializer.IndexBuffer.GetReference());
-		if (IndexBuffer->GetResource()->RequiresResourceStateTracking())
-		{
-			CommandContext.TransitionResource(
-				IndexBuffer->GetResource(),
-				D3D12_RESOURCE_STATE_TBD,
-				D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,
-				0
-			);
-		}
-	}
-
-	for (const FRayTracingGeometrySegment& Segment : Initializer.Segments)
-	{
-		const FBufferRHIRef& RHIVertexBuffer = Segment.VertexBuffer;
-		FD3D12Buffer* VertexBuffer = CommandContext.RetrieveObject<FD3D12Buffer>(RHIVertexBuffer.GetReference());
-		if (VertexBuffer->GetResource()->RequiresResourceStateTracking())
-		{
-			CommandContext.TransitionResource(
-				VertexBuffer->GetResource(),
-				D3D12_RESOURCE_STATE_TBD,
-				D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,
-				0
-			);
-		}
-	}
 }
 
 void FD3D12RayTracingGeometry::UpdateResidency(FD3D12CommandContext& CommandContext)
@@ -4357,12 +4314,6 @@ void BuildAccelerationStructure(FD3D12CommandContext& CommandContext,
 	CommandContext.UpdateResidency(ScratchBuffer->GetResource());
 
 	// Enqueue transition to UAV/SRV
-	CommandContext.TransitionResource(
-		InstanceBuffer->GetResource(),
-		D3D12_RESOURCE_STATE_TBD,
-		D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,
-		0
-	);
 
 	if (ShouldRunRayTracingGPUValidation())
 	{
@@ -4550,27 +4501,6 @@ void FD3D12CommandContext::RHIBuildAccelerationStructures(const TArrayView<const
 				Geometry->Initializer.Segments[i].VertexBufferStride      = P.Segments[i].VertexBufferStride;
 				Geometry->Initializer.Segments[i].VertexBufferOffset      = P.Segments[i].VertexBufferOffset;
 			}
-		}
-	}
-
-	// Transition all VBs and IBs to readable state
-
-	for (const FRayTracingGeometryBuildParams& P : Params)
-	{
-		FD3D12RayTracingGeometry* Geometry = FD3D12DynamicRHI::ResourceCast(P.Geometry.GetReference());
-		Geometry->TransitionBuffers(*this);
-	}
-
-	{
-		FD3D12Buffer* ScratchBuffer = FD3D12DynamicRHI::ResourceCast(ScratchBufferRange.Buffer, GetGPUIndex());
-		if (ScratchBuffer->GetResource()->RequiresResourceStateTracking())
-		{
-			TransitionResource(
-				ScratchBuffer->GetResource(),
-				D3D12_RESOURCE_STATE_TBD,
-				D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
-				0
-			);
 		}
 	}
 
@@ -4811,16 +4741,6 @@ struct FD3D12RayTracingGlobalResourceBinder
 	void AddReferencedUniformBuffer(uint32 BaseSlotIndex, uint32 DescriptorIndex, FD3D12UniformBuffer* UniformBuffer)
 	{
 		CommandContext.UpdateResidency(UniformBuffer->ResourceLocation.GetResource());
-	}
-
-	void AddResourceTransition(FD3D12ShaderResourceView* SRV)
-	{
-		CommandContext.TransitionResource(SRV, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
-	}
-
-	void AddResourceTransition(FD3D12UnorderedAccessView* UAV)
-	{
-		CommandContext.TransitionResource(UAV, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
 	}
 
 	void AddRayTracingSceneReference(FD3D12RayTracingScene* D3D12RayTracingScene)
@@ -5080,7 +5000,6 @@ static bool SetRayTracingShaderResources(
 			}
 
 			Binder.AddReferencedShaderResource(UAV->GetShaderResource());
-			Binder.AddResourceTransition(UAV);
 		}
 
 		void SetSRV(FRHIShaderResourceView* RHISRV, uint8 Index)
@@ -5099,7 +5018,6 @@ static bool SetRayTracingShaderResources(
 			}
 
 			Binder.AddReferencedShaderResource(SRV->GetShaderResource());
-			Binder.AddResourceTransition(SRV);
 
 			FD3D12RayTracingScene* ReferencedRayTracingScene = SRV->GetRayTracingScene();
 			if (ReferencedRayTracingScene)
@@ -5128,7 +5046,6 @@ static bool SetRayTracingShaderResources(
 			}
 
 			Binder.AddReferencedTexture(RHITexture);
-			Binder.AddResourceTransition(SRV);
 		}
 
 		void SetResourceCollection(FRHIResourceCollection* ResourceCollection, uint8 Index)
@@ -5150,7 +5067,6 @@ static bool SetRayTracingShaderResources(
 			BoundSRVMask |= 1ull << Index;
 
 			Binder.AddReferencedShaderResource(SRV->GetShaderResource());
-			Binder.AddResourceTransition(SRV);
 		}
 
 		void SetSampler(FRHISamplerState* RHISampler, uint8 Index)
@@ -5454,8 +5370,8 @@ static void DispatchRays(FD3D12CommandContext& CommandContext,
 		DispatchRaysDescBuffer = Device->GetRayTracingDispatchRaysDescBuffer(QueueType);
 		FD3D12Resource* DispatchRaysDescBufferResource = DispatchRaysDescBuffer->GetResource();
 
-		CommandContext.TransitionResource(DispatchRaysDescBufferResource, D3D12_RESOURCE_STATE_TBD, D3D12_RESOURCE_STATE_COPY_DEST, 0);
-		CommandContext.TransitionResource(ArgumentBuffer->GetResource(), D3D12_RESOURCE_STATE_TBD, D3D12_RESOURCE_STATE_COPY_SOURCE, 0);
+		CommandContext.TransitionResource(DispatchRaysDescBufferResource, D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT, D3D12_RESOURCE_STATE_COPY_DEST, 0);
+		CommandContext.TransitionResource(ArgumentBuffer->GetResource(), D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE|D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT, D3D12_RESOURCE_STATE_COPY_SOURCE, 0);
 		CommandContext.FlushResourceBarriers();
 
 		// Compute the allocation & copy sizes
@@ -5493,6 +5409,12 @@ static void DispatchRays(FD3D12CommandContext& CommandContext,
 			DispatchRaysDescBufferResource,
 			D3D12_RESOURCE_STATE_COPY_DEST,
 			D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT,
+			0
+		);
+
+		CommandContext.TransitionResource(ArgumentBuffer->GetResource(), 
+			D3D12_RESOURCE_STATE_COPY_SOURCE,
+			D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT, 
 			0
 		);
 
@@ -5569,11 +5491,6 @@ static void DispatchRays(FD3D12CommandContext& CommandContext,
 
 	if (bResourcesBound)
 	{
-		if (OptShaderTable)
-		{
-			OptShaderTable->TransitionResources(CommandContext);
-		}
-
 		CommandContext.FlushResourceBarriers();
 
 		ID3D12StateObject* RayTracingStateObject = nullptr;

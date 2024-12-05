@@ -53,6 +53,7 @@ class FD3D12Resource;
 
 void SetName(ID3D12Object* const Object, const TCHAR* const Name);
 void SetName(FD3D12Resource* const Resource, const TCHAR* const Name);
+FString GetD312ObjectName(ID3D12Object* const Object);
 
 enum EShaderVisibility
 {
@@ -254,7 +255,7 @@ private:
 
 void LogExecuteCommandLists(uint32 NumCommandLists, ID3D12CommandList *const *ppCommandLists);
 FString ConvertToResourceStateString(uint32 ResourceState);
-void LogResourceBarriers(TConstArrayView<D3D12_RESOURCE_BARRIER> Barriers, ID3D12CommandList *const pCommandList);
+void LogResourceBarriers(TConstArrayView<D3D12_RESOURCE_BARRIER> Barriers, ID3D12CommandList *const pCommandList, const FString& ResourceName);
 
 // Custom resource states
 // To Be Determined (TBD) means we need to fill out a resource barrier before the command list is executed.
@@ -271,68 +272,9 @@ static bool IsDirectQueueExclusiveD3D12State(D3D12_RESOURCE_STATES InState)
 	return EnumHasAnyFlags(InState, D3D12_RESOURCE_STATE_RENDER_TARGET | D3D12_RESOURCE_STATE_DEPTH_WRITE | D3D12_RESOURCE_STATE_DEPTH_READ | D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
 }
 
-D3D12_RESOURCE_STATES GetD3D12ResourceState(ERHIAccess InRHIAccess, ED3D12QueueType QueueType);
+class FD3D12Texture;
 
-//==================================================================================================================================
-// CResourceState
-// Tracking of per-resource or per-subresource state
-//==================================================================================================================================
-class CResourceState
-{
-public:
-	void Initialize(uint32 SubresourceCount);
-
-	bool AreAllSubresourcesSame() const;
-	bool CheckResourceState(D3D12_RESOURCE_STATES State) const;
-	bool CheckResourceStateInitalized() const;
-	D3D12_RESOURCE_STATES GetSubresourceState(uint32 SubresourceIndex) const;
-	bool CheckAllSubresourceSame();
-	void SetResourceState(D3D12_RESOURCE_STATES State);
-	void SetSubresourceState(uint32 SubresourceIndex, D3D12_RESOURCE_STATES State);
-
-	D3D12_RESOURCE_STATES GetUAVHiddenResourceState() const
-	{
-		return static_cast<D3D12_RESOURCE_STATES>(UAVHiddenResourceState);
-	}
-
-	void SetUAVHiddenResourceState(D3D12_RESOURCE_STATES InUAVHiddenResourceState)
-	{
-		// The hidden state can never include UAV
-		check(InUAVHiddenResourceState == D3D12_RESOURCE_STATE_TBD || !EnumHasAnyFlags(InUAVHiddenResourceState, D3D12_RESOURCE_STATE_UNORDERED_ACCESS));
-		check((InUAVHiddenResourceState & (1 << 31)) == 0);
-
-		UAVHiddenResourceState = (uint32)InUAVHiddenResourceState;
-	}
-
-	void SetHasInternalTransition()
-	{
-		bHasInternalTransition = 1;
-	}
-	bool HasInternalTransition() const
-	{
-		return bHasInternalTransition != 0;
-	}
-
-private:
-	// Only used if m_AllSubresourcesSame is 1.
-	// Bits defining the state of the full resource, bits are from D3D12_RESOURCE_STATES
-	uint32 m_ResourceState : 31;
-
-	// Set to 1 if m_ResourceState is valid.  In this case, all subresources have the same state
-	// Set to 0 if m_SubresourceState is valid.  In this case, each subresources may have a different state (or may be unknown)
-	uint32 m_AllSubresourcesSame : 1;
-
-	// Special resource state to track previous state before resource transitioned to UAV when the resource
-	// has a UAV aliasing resource so correct previous state can be found (only single state allowed)
-	uint32 UAVHiddenResourceState : 31;
-
-	// Was the resource used for another transition than the pending transition
-	uint32 bHasInternalTransition : 1;
-
-	// Only used if m_AllSubresourcesSame is 0.
-	// The state of each subresources.  Bits are from D3D12_RESOURCE_STATES.
-	TArray<D3D12_RESOURCE_STATES, TInlineAllocator<4>> m_SubresourceState;
-};
+D3D12_RESOURCE_STATES GetD3D12ResourceState(ERHIAccess InRHIAccess, ED3D12QueueType QueueType, FD3D12Texture* InRHID3D12Texture);
 
 /**
  * The base class of threadsafe reference counted objects.
@@ -638,10 +580,10 @@ static void Get4KTileShape(D3D12_TILE_SHAPE* pTileShape, DXGI_FORMAT DXGIFormat,
 
 #if ASSERT_RESOURCE_STATES
 class FD3D12View;
-class FD3D12ViewSubset;
+struct FD3D12ViewSubset;
 
-template <class TView>
-bool AssertResourceState(ID3D12CommandList* pCommandList, FD3D12View* pView, const D3D12_RESOURCE_STATES& State);
+// template <class TView>
+// bool AssertResourceState(ID3D12CommandList* pCommandList, FD3D12View* pView, const D3D12_RESOURCE_STATES& State);
 
 bool AssertResourceState(ID3D12CommandList* pCommandList, FD3D12Resource* pResource, const D3D12_RESOURCE_STATES& State, uint32 Subresource);
 bool AssertResourceState(ID3D12CommandList* pCommandList, FD3D12Resource* pResource, const D3D12_RESOURCE_STATES& State, const FD3D12ViewSubset& ViewSubset);
@@ -743,3 +685,50 @@ public:
 	FD3D12ScopeNoLock(FCriticalSection* CritSec) { /* Do Nothing! */ }
 	~FD3D12ScopeNoLock() { /* Do Nothing! */ }
 };
+
+
+FORCEINLINE_DEBUGGABLE bool CheckResourceStateCompatibility(D3D12_RESOURCE_STATES State, D3D12_RESOURCE_FLAGS Flags, FString& IncompatibilityReason)
+{
+	// Check for ALLOW_RENDER_TARGET compatibility
+	if (State & D3D12_RESOURCE_STATE_RENDER_TARGET)
+	{
+		if (!(Flags & D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET))
+		{
+			IncompatibilityReason.Append(TEXT("D3D12_RESOURCE_STATE_RENDER_TARGET requires D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET.\n"));
+			return false;
+		}
+	}
+
+	// Check for ALLOW_DEPTH_STENCIL compatibility
+	if (State & D3D12_RESOURCE_STATE_DEPTH_WRITE || State & D3D12_RESOURCE_STATE_DEPTH_READ)
+	{
+		if (!(Flags & D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL))
+		{
+			IncompatibilityReason.Append(TEXT("D3D12_RESOURCE_STATE_DEPTH_WRITE or D3D12_RESOURCE_STATE_DEPTH_READ requires D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL.\n"));
+			return false;
+		}
+	}
+
+	// Check for ALLOW_UNORDERED_ACCESS compatibility
+	if (State & D3D12_RESOURCE_STATE_UNORDERED_ACCESS)
+	{
+		if (!(Flags & D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS))
+		{
+			IncompatibilityReason.Append(TEXT("D3D12_RESOURCE_STATE_UNORDERED_ACCESS requires D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS.\n"));
+			return false;
+		}
+	}
+
+	// Check for DENY_SHADER_RESOURCE incompatibility
+	if (State & (D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE))
+	{
+		if (Flags & D3D12_RESOURCE_FLAG_DENY_SHADER_RESOURCE)
+		{
+			IncompatibilityReason.Append(TEXT("D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE or D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE cannot be used with D3D12_RESOURCE_FLAG_DENY_SHADER_RESOURCE.\n"));
+			return false;
+		}
+	}
+
+	return true;
+}
+

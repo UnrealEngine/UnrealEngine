@@ -232,6 +232,7 @@ void FD3D12Viewport::ConditionalResetSwapChain(bool bIgnoreFocus)
 	}
 }
 
+#if D3D12RHI_USE_DUMMY_BACKBUFFER
 /**
 * Create the dummy back buffer textures - They don't have actual D3D resource but are used to always reference the current back buffer index on the RHI thread
 */
@@ -250,6 +251,7 @@ FD3D12Texture* FD3D12Viewport::CreateDummyBackBufferTextures(FD3D12Adapter* InAd
 		});
 	return Result;
 }
+#endif
 
 void FD3D12Viewport::ResizeInternal()
 {
@@ -324,7 +326,6 @@ void FD3D12Viewport::ResizeInternal()
 	// Create dummy back buffer which always reference to the actual RHI thread back buffer - can't be bound directly to D3D12
 	DummyBackBuffer_RenderThread = CreateDummyBackBufferTextures(Adapter, PixelFormat, SizeX, SizeY);
 #else
-	static_assert(false, "D3D12RHI_USE_DUMMY_BACKBUFFER==0 has not been tested for viewports");
 	SetBackBufferIndex_RenderThread(0);
 #endif
 }

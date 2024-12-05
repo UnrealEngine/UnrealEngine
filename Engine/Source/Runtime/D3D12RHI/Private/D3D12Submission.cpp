@@ -396,7 +396,6 @@ FD3D12DynamicRHI::FProcessResult FD3D12DynamicRHI::ProcessSubmissionQueue()
 		{
 			while (true)
 			{
-				TArray<FD3D12Queue*, TInlineAllocator<GD3D12MaxNumQueues>> QueuesWithPayloads;
 				{
 					FD3D12Payload* Payload = CurrentQueue.PendingSubmission.Peek();
 					if (!Payload)
@@ -433,7 +432,6 @@ FD3D12DynamicRHI::FProcessResult FD3D12DynamicRHI::ProcessSubmissionQueue()
 
 					check(!CurrentQueue.PayloadToSubmit);
 					CurrentQueue.PayloadToSubmit = Payload;
-					QueuesWithPayloads.Add(&CurrentQueue);
 					Result.Status |= EQueueStatus::Processed;
 					bKickInterruptThread = true;
 
@@ -491,51 +489,11 @@ FD3D12DynamicRHI::FProcessResult FD3D12DynamicRHI::ProcessSubmissionQueue()
 					for (int32 Index = 0; Index < Payload->CommandListsToExecute.Num(); Index++)
 					{
 						FD3D12CommandList* CurrentCommandList = Payload->CommandListsToExecute[Index];
-						TArray<FD3D12CommandList*, TInlineAllocator<2>> BarrierCommandLists;
-						GenerateBarrierCommandListAndUpdateState(CurrentCommandList, BarrierCommandLists);
-
-						for (FD3D12CommandList* BarrierCommandList : BarrierCommandLists)
-						{
-							FD3D12Queue& BarrierQueue = BarrierCommandList->Device->GetQueue(BarrierCommandList->QueueType);
-
-							if (&BarrierQueue == &CurrentQueue)
-							{
-								// Barrier command list will run on the current queue.
-								// Insert it immediately before the corresponding command list that generated it.
-								check(BarrierQueue.PayloadToSubmit);
-								BarrierQueue.PayloadToSubmit->CommandListsToExecute.Insert(BarrierCommandList, Index++);
-							}
-							else
-							{
-								// Barrier command list will run on a different queue.
-								if (!BarrierQueue.PayloadToSubmit)
-								{
-									BarrierQueue.PayloadToSubmit = new FD3D12Payload(BarrierQueue);
-									QueuesWithPayloads.Add(&BarrierQueue);
-								}
-								
-								BarrierQueue.PayloadToSubmit->CommandListsToExecute.Add(BarrierCommandList);
-							}
-
-							// Append the barrier cmdlist begin/end timestamps to the other queue.
-							AccumulateQueries(BarrierCommandList);
-						}
-
 						AccumulateQueries(CurrentCommandList);
 					}
 				}
 
-				// Queues with work to submit other than the current one (CurrentQueue) are performing barrier operations.
-				// Submit this work first, followed by a fence signal + enqueued wait.
-				for (FD3D12Queue* OtherQueue : QueuesWithPayloads)
-				{
-					if (OtherQueue != &CurrentQueue)
-					{
-						uint64 ValueSignaled = OtherQueue->FinalizePayload(true, PayloadsToHandDown);
-						CurrentQueue.PayloadToSubmit->AddQueueFenceWait(OtherQueue->Fence, ValueSignaled);
-					}
-					FlushPayloads(FD3D12Queue::MaxBatchedPayloads);
-				}
+				FlushPayloads(FD3D12Queue::MaxBatchedPayloads);
 
 				// Now submit the original payload
 				CurrentQueue.FinalizePayload(false, PayloadsToHandDown);
@@ -552,164 +510,6 @@ FD3D12DynamicRHI::FProcessResult FD3D12DynamicRHI::ProcessSubmissionQueue()
 	}
 
 	return Result;
-}
-
-void FD3D12DynamicRHI::GenerateBarrierCommandListAndUpdateState(FD3D12CommandList* SourceCommandList, TArray<FD3D12CommandList*, TInlineAllocator<2>>& OutBarrierCommandLists)
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(GenerateBarrierCommandListAndUpdateState);
-
-	FD3D12ResourceBarrierBatcher Batcher;
-	FD3D12ResourceBarrierBatcher BatcherForGraphicsToAsync;
-
-#if ENABLE_RESIDENCY_MANAGEMENT
-	TArray<FD3D12Resource*> ResourcesToMakeResident;
-	ResourcesToMakeResident.Reserve(SourceCommandList->State.PendingResourceBarriers.Num());
-#endif // ENABLE_RESIDENCY_MANAGEMENT
-
-	bool bHasGraphicStates = false;
-	for (const FD3D12PendingResourceBarrier& PRB : SourceCommandList->State.PendingResourceBarriers)
-	{
-		// Should only be doing this for the few resources that need state tracking
-		check(PRB.Resource->RequiresResourceStateTracking());
-
-		CResourceState& ResourceState = PRB.Resource->GetResourceState_OnResource();
-
-		const D3D12_RESOURCE_STATES Before = ResourceState.GetSubresourceState(PRB.SubResource);
-		const D3D12_RESOURCE_STATES After = PRB.State;
-
-		// We shouldn't have any TBD / CORRUPT states here
-		check(Before != D3D12_RESOURCE_STATE_TBD && Before != D3D12_RESOURCE_STATE_CORRUPT);
-		check(After  != D3D12_RESOURCE_STATE_TBD && After  != D3D12_RESOURCE_STATE_CORRUPT);
-
-		if (Before != After)
-		{
-			FD3D12ResourceBarrierBatcher* CurrentBatcher = &Batcher;
-
-			if (SourceCommandList->QueueType != ED3D12QueueType::Direct)
-			{
-				check(!IsDirectQueueExclusiveD3D12State(After));
-				if (IsDirectQueueExclusiveD3D12State(Before))
-				{
-					// If we are transitioning to a subset of the already set state on the resource (SRV_MASK -> SRV_COMPUTE for example)
-					// and there are no other transitions done on this resource in the command list then this transition can be ignored
-					// (otherwise a transition from SRV_COMPUTE as before state might already be recorded in the command list)
-					CResourceState& ResourceState_OnCommandList = SourceCommandList->GetResourceState_OnCommandList(PRB.Resource);
-					if (ResourceState_OnCommandList.HasInternalTransition() || !EnumHasAllFlags(Before, After))
-					{
-						CurrentBatcher = &BatcherForGraphicsToAsync;
-					}
-					else
-					{
-						// should be the same final state as well
-						check(After == ResourceState_OnCommandList.GetSubresourceState(PRB.SubResource));
-						
-						// Force the original state again if we're skipping this transition
-						ResourceState_OnCommandList.SetSubresourceState(PRB.SubResource, Before);
-						continue;
-					}
-				}
-			}
-
-			if (PRB.Resource->IsBackBuffer() && EnumHasAnyFlags(After, BackBufferBarrierWriteTransitionTargets))
-			{
-				CurrentBatcher->AddTransition(PRB.Resource, Before, After, PRB.SubResource);
-			}
-			// Special case for UAV access resources transitioning from UAV (then they need to transition from the cache hidden state instead)
-			else if (PRB.Resource->GetUAVAccessResource() && EnumHasAnyFlags(Before | After, D3D12_RESOURCE_STATE_UNORDERED_ACCESS))
-			{
-				// After state should never be UAV here
-				check(!EnumHasAnyFlags(After, D3D12_RESOURCE_STATE_UNORDERED_ACCESS));
-					
-				// Add the aliasing barrier
-				CurrentBatcher->AddAliasingBarrier(PRB.Resource->GetUAVAccessResource(), PRB.Resource->GetResource());
-
-				D3D12_RESOURCE_STATES UAVState = ResourceState.GetUAVHiddenResourceState();
-				check(UAVState != D3D12_RESOURCE_STATE_TBD && !EnumHasAnyFlags(UAVState, D3D12_RESOURCE_STATE_UNORDERED_ACCESS));
-				if (UAVState != After)
-				{
-					CurrentBatcher->AddTransition(PRB.Resource, UAVState, After, PRB.SubResource);
-				}
-			}
-			else
-			{
-				CurrentBatcher->AddTransition(PRB.Resource, Before, After, PRB.SubResource);
-			}
-		}
-
-	#if ENABLE_RESIDENCY_MANAGEMENT
-		ResourcesToMakeResident.Add(PRB.Resource);
-	#endif // ENABLE_RESIDENCY_MANAGEMENT
-	}
-
-	// Update the tracked resource states with the final states from the command list
-	for (auto const& [Resource, CommandListState] : SourceCommandList->State.TrackedResourceState)
-	{
-		CResourceState& ResourceState = Resource->GetResourceState_OnResource();
-		if (CommandListState.AreAllSubresourcesSame())
-		{
-			D3D12_RESOURCE_STATES State = CommandListState.GetSubresourceState(0);
-			if (State != D3D12_RESOURCE_STATE_TBD)
-			{
-				ResourceState.SetResourceState(State);
-			}
-
-			D3D12_RESOURCE_STATES UAVHiddenState = CommandListState.GetUAVHiddenResourceState();
-			if (UAVHiddenState != D3D12_RESOURCE_STATE_TBD)
-			{
-				check(Resource->GetUAVAccessResource());
-				ResourceState.SetUAVHiddenResourceState(UAVHiddenState);
-			}
-		}
-		else
-		{
-			for (uint32 Subresource = 0; Subresource < Resource->GetSubresourceCount(); ++Subresource)
-			{
-				D3D12_RESOURCE_STATES State = CommandListState.GetSubresourceState(Subresource);
-				if (State != D3D12_RESOURCE_STATE_TBD)
-				{
-					ResourceState.SetSubresourceState(Subresource, State);
-				}
-			}
-		}
-	}
-
-	const auto CreateBarrierCommandList = [&] (FD3D12Queue& Queue, FD3D12ResourceBarrierBatcher& Batcher)
-	{
-		// This command list requires a separate barrier command list to fix up tracked resource states.
-		TRACE_CPUPROFILER_EVENT_SCOPE(GetResourceBarrierCommandList);
-
-		// Get an allocator if we don't have one
-		if (!Queue.BarrierAllocator)
-		{
-			Queue.BarrierAllocator = Queue.Device->ObtainCommandAllocator(Queue.QueueType);
-		}
-
-		// Get a new command list
-		FD3D12CommandList* BarrierCommandList = Queue.Device->ObtainCommandList(Queue.BarrierAllocator, &Queue.BarrierTimestamps, nullptr);
-
-	#if ENABLE_RESIDENCY_MANAGEMENT
-		for (FD3D12Resource* Resource : ResourcesToMakeResident)
-		{
-			BarrierCommandList->UpdateResidency(Resource);
-		}
-	#endif // ENABLE_RESIDENCY_MANAGEMENT
-
-		Batcher.FlushIntoCommandList(*BarrierCommandList, Queue.BarrierTimestamps);
-		BarrierCommandList->Close();
-		return BarrierCommandList;
-	};
-
-	if (Batcher.Num() > 0)
-	{
-		FD3D12Queue& Queue = SourceCommandList->Device->GetQueue(SourceCommandList->QueueType);
-		OutBarrierCommandLists.Emplace(CreateBarrierCommandList(Queue, Batcher));
-	}
-	
-	if (BatcherForGraphicsToAsync.Num() > 0)
-	{
-		FD3D12Queue& Queue = SourceCommandList->Device->GetQueue(ED3D12QueueType::Direct);
-		OutBarrierCommandLists.Emplace(CreateBarrierCommandList(Queue, BatcherForGraphicsToAsync));
-	}
 }
 
 uint64 FD3D12Queue::FinalizePayload(bool bRequiresSignal, FPayloadArray& PayloadsToHandDown)

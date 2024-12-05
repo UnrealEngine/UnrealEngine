@@ -1724,7 +1724,7 @@ struct FRHITextureDesc
 	uint16 GetSubresourceCount() const
 	{
 		uint16 NumFaces = ((Dimension == ETextureDimension::TextureCube) || (Dimension == ETextureDimension::TextureCubeArray)) ? 6 : 1;
-		uint16 NumPlanes = IsStencilFormat(Format) ? 2 : 1;
+		uint16 NumPlanes = (IsStencilFormat(Format) || Format == PF_D24) ? 2 : 1;
 
 		return (ArraySize * (NumMips * NumFaces) * NumPlanes);
 	}

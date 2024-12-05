@@ -204,7 +204,7 @@ private:
 #endif
 
 	const FD3D12ResourceDesc Desc;
-	CResourceState ResourceState;
+	D3D12_RESOURCE_STATES InitialResourceState{ D3D12_RESOURCE_STATE_TBD };
 	D3D12_RESOURCE_STATES DefaultResourceState{ D3D12_RESOURCE_STATE_TBD };
 	D3D12_RESOURCE_STATES ReadableState{ D3D12_RESOURCE_STATE_CORRUPT };
 	D3D12_RESOURCE_STATES WritableState{ D3D12_RESOURCE_STATE_CORRUPT };
@@ -218,10 +218,11 @@ private:
 	int32 NumMapCalls = 0;
 	uint16 SubresourceCount{};
 	uint8 PlaneCount;
-	bool bRequiresResourceStateTracking : 1;
-	bool bRequiresResidencyTracking : 1;
-	bool bDepthStencil : 1;
-	bool bDeferDelete : 1;
+	bool bRequiresResourceStateTracking : 1;	//1st bit 
+	bool bRequiresResidencyTracking : 1;		//2nd bit
+	bool bDepthStencil : 1;						//3rd bit
+	bool bDeferDelete : 1;						//4th bit
+	bool bReconcileInitialState : 1;			//5th bit
 
 #if UE_BUILD_DEBUG
 	static int64 TotalResourceCount;
@@ -313,13 +314,7 @@ public:
 	uint16 GetArraySize() const { return (Desc.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE3D) ? 1 : Desc.DepthOrArraySize; }
 	uint8 GetPlaneCount() const { return PlaneCount; }
 	uint16 GetSubresourceCount() const { return SubresourceCount; }
-	CResourceState& GetResourceState_OnResource()
-	{
-		check(bRequiresResourceStateTracking);
-		// This state is used as the resource's "global" state between command lists. It's only needed for resources that
-		// require state tracking.
-		return ResourceState;
-	}
+	D3D12_RESOURCE_STATES GetInitialResourceState() const { return InitialResourceState; }
 	D3D12_RESOURCE_STATES GetDefaultResourceState() const { check(!bRequiresResourceStateTracking); return DefaultResourceState; }
 	D3D12_RESOURCE_STATES GetWritableState() const { return WritableState; }
 	D3D12_RESOURCE_STATES GetReadableState() const { return ReadableState; }
@@ -346,7 +341,10 @@ public:
 	{
 		return DebugName;
 	}
-	
+
+	inline bool NeedInitialStateReconcile() { return bReconcileInitialState; }
+	inline void SetInitalStateReconcile(bool NewValue) { bReconcileInitialState = NewValue; }
+
 	void DoNotDeferDelete()
 	{
 		bDeferDelete = false;
@@ -441,7 +439,7 @@ public:
 			// state then when a transition is required (will transition via scoped push/pop to requested state)
 			if (!bSRVOnly && InResourceState != ERHIAccess::Unknown && InResourceState != ERHIAccess::Discard)
 			{
-				return GetD3D12ResourceState(InResourceState, ED3D12QueueType::Direct);
+				return GetD3D12ResourceState(InResourceState, ED3D12QueueType::Direct, nullptr);
 			}
 			else
 			{
@@ -525,9 +523,7 @@ private:
 			check(InDefaultState != D3D12_RESOURCE_STATE_RAYTRACING_ACCELERATION_STRUCTURE && InInitialState != D3D12_RESOURCE_STATE_RAYTRACING_ACCELERATION_STRUCTURE);
 #endif // D3D12_RHI_RAYTRACING
 
-			// Only a few resources (~1%) actually need resource state tracking
-			ResourceState.Initialize(SubresourceCount);
-			ResourceState.SetResourceState(InInitialState);
+			InitialResourceState = InInitialState;
 		}
 	}
 
@@ -643,6 +639,7 @@ class FD3D12BaseShaderResource;
 // A very light-weight and cache friendly way of accessing a GPU resource
 class FD3D12ResourceLocation : public FRHIPoolResource, public FD3D12DeviceChild, public FNoncopyable
 {
+	friend class FD3D12PoolAllocator;
 public:
 	enum class ResourceLocationType : uint8
 	{
@@ -711,7 +708,7 @@ public:
 	FD3D12PoolAllocatorPrivateData&    GetPoolAllocatorPrivateData   ()       { return AllocatorData.PoolAllocatorPrivateData;               }
 
 	// Pool allocation specific functions
-	bool OnAllocationMoved(FD3D12ContextArray const& Contexts, FRHIPoolAllocationData* InNewData);
+	bool OnAllocationMoved(FD3D12ContextArray const& Contexts, FRHIPoolAllocationData* InNewData, D3D12_RESOURCE_STATES& OutCreateState);
 	void UnlockPoolData();
 
 	bool IsValid() const { return Type != ResourceLocationType::eUndefined; }

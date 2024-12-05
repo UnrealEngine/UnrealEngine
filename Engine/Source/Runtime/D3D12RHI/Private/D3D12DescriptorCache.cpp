@@ -215,18 +215,6 @@ void FD3D12DescriptorCache::SetVertexBuffers(FD3D12VertexBufferCache& Cache)
 		if (Cache.CurrentVertexBufferResources[i])
 		{
 			Context.UpdateResidency(Cache.Resources[i]);
-
-			FD3D12Resource* Resource = Cache.CurrentVertexBufferResources[i]->GetResource();
-			if (Resource && Resource->RequiresResourceStateTracking())
-			{
-				check(Resource->GetSubresourceCount() == 1);
-				Context.TransitionResource(
-					Resource,
-					D3D12_RESOURCE_STATE_TBD,
-					D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER,
-					D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES
-				);
-			}
 		}
 	}
 }
@@ -261,7 +249,6 @@ D3D12_GPU_DESCRIPTOR_HANDLE FD3D12DescriptorCache::BuildUAVTable(EShaderFrequenc
 		{
 			SrcDescriptors[SlotIndex] = UAVs[SlotIndex]->GetOfflineCpuHandle();
 
-			Context.TransitionResource(UAVs[SlotIndex], D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
 			Context.UpdateResidency(Cache.Resources[ShaderStage][SlotIndex]);
 		}
 	}
@@ -320,8 +307,6 @@ void FD3D12DescriptorCache::SetRenderTargets(FD3D12RenderTargetView** RenderTarg
 	{
 		if (RenderTargetViewArray[i] != NULL)
 		{
-			Context.TransitionResource(RenderTargetViewArray[i], D3D12_RESOURCE_STATE_RENDER_TARGET);
-
 			RTVDescriptors[i] = RenderTargetViewArray[i]->GetOfflineCpuHandle();
 			Context.UpdateResidency(RenderTargetViewArray[i]->GetResource());
 		}
@@ -333,8 +318,6 @@ void FD3D12DescriptorCache::SetRenderTargets(FD3D12RenderTargetView** RenderTarg
 
 	if (DepthStencilTarget != nullptr)
 	{
-		Context.TransitionResource(DepthStencilTarget);
-
 		const D3D12_CPU_DESCRIPTOR_HANDLE DSVDescriptor = DepthStencilTarget->GetOfflineCpuHandle();
 		Context.GraphicsCommandList()->OMSetRenderTargets(Count, RTVDescriptors, 0, &DSVDescriptor);
 		Context.UpdateResidency(DepthStencilTarget->GetResource());
@@ -455,24 +438,6 @@ void FD3D12DescriptorCache::SetSamplerTable(EShaderFrequency ShaderStage, const 
 #endif
 }
 
-static D3D12_RESOURCE_STATES GetBindingResourceState(FD3D12CommandContext& Context, EShaderFrequency ShaderStage, FD3D12ShaderResourceView* SRV)
-{
-	D3D12_RESOURCE_STATES State = (ShaderStage == SF_Compute)
-		? D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE
-		: D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
-
-	if (SRV->GetResource()->IsDepthStencilResource())
-	{
-		State |= D3D12_RESOURCE_STATE_DEPTH_READ;
-	}
-	else if (SRV->GetSkipFastClearFinalize())
-	{
-		State |= Context.SkipFastClearEliminateState;
-	}
-
-	return State;
-}
-
 D3D12_GPU_DESCRIPTOR_HANDLE FD3D12DescriptorCache::BuildSRVTable(EShaderFrequency ShaderStage, const FD3D12RootSignature* RootSignature, FD3D12ShaderResourceViewCache& Cache, const SRVSlotMask& SlotsNeededMask, uint32 SlotsNeeded, uint32& HeapSlot)
 {
 	SRVSlotMask& CurrentDirtySlotMask = Cache.DirtySlotMask[ShaderStage];
@@ -497,9 +462,6 @@ D3D12_GPU_DESCRIPTOR_HANDLE FD3D12DescriptorCache::BuildSRVTable(EShaderFrequenc
 		{
 			SrcDescriptors[SlotIndex] = SRV->GetOfflineCpuHandle();
 
-			const D3D12_RESOURCE_STATES State = GetBindingResourceState(Context, ShaderStage, SRV);
-
-			Context.TransitionResource(SRV, State & ValidResourceStates);
 			Context.UpdateResidency(Cache.Resources[ShaderStage][SlotIndex]);
 
 #if RHI_RAYTRACING
@@ -560,8 +522,6 @@ void FD3D12DescriptorCache::PrepareBindlessViews(EShaderFrequency ShaderStage, T
 	{
 		if (ensure(SRV))
 		{
-			const D3D12_RESOURCE_STATES State = GetBindingResourceState(Context, ShaderStage, SRV);
-			Context.TransitionResource(SRV, State & ValidResourceStates);
 			Context.UpdateResidency(SRV->GetResource());
 		}
 	}
@@ -570,7 +530,6 @@ void FD3D12DescriptorCache::PrepareBindlessViews(EShaderFrequency ShaderStage, T
 	{
 		if (ensure(UAV))
 		{
-			Context.TransitionResource(UAV, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
 			Context.UpdateResidency(UAV->GetResource());
 		}
 	}

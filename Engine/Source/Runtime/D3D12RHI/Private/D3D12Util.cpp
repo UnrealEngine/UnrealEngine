@@ -86,6 +86,26 @@ void SetName(FD3D12Resource* const Resource, const TCHAR* const Name)
 #endif
 }
 
+FString GetD312ObjectName(ID3D12Object* const Object)
+{
+#if NAME_OBJECTS
+	if (Object == nullptr)
+		return FString("Unknown Resource");
+
+	TCHAR OutName[128];
+	UINT size = 128;
+	HRESULT hr = Object->GetPrivateData(WKPDID_D3DDebugObjectNameW, &size, OutName);
+	check(size <= 128);
+
+	if (hr != S_OK)
+		return FString("Unknown Resource");
+	
+	return FString(OutName);
+#else
+	return FString();
+#endif
+}
+
 static FString GetD3D12DeviceHungErrorString(HRESULT ErrorCode)
 {
 	FString ErrorCodeText;
@@ -1510,13 +1530,14 @@ FString ConvertToResourceStateString(uint32 ResourceState)
 	return ResourceStateString;
 }
 
-void LogResourceBarriers(TConstArrayView<D3D12_RESOURCE_BARRIER> Barriers, ID3D12CommandList* const pCommandList)
+void LogResourceBarriers(TConstArrayView<D3D12_RESOURCE_BARRIER> Barriers, ID3D12CommandList* const pCommandList, const FString& ResourceName)
 {
 	// Configure what resource barriers are logged.
-	const bool bLogAll = false;
+	const bool bLogAll = true;
 	const bool bLogTransitionDepth = true;
 	const bool bLogTransitionRenderTarget = true;
 	const bool bLogTransitionUAV = true;
+	const bool bCheckResourceName = ResourceName.IsEmpty() ? false : true;
 
 	// Create the state bit mask to indicate what barriers should be logged.
 	uint32 ShouldLogMask = bLogAll ? static_cast<uint32>(-1) : 0;
@@ -1548,21 +1569,41 @@ void LogResourceBarriers(TConstArrayView<D3D12_RESOURCE_BARRIER> Barriers, ID3D1
 
 			if (bShouldLog)
 			{
-				UE_LOG(LogD3D12RHI, Log, TEXT("*** BARRIER (CmdList: %016llX) %u/%u: %016llX (Sub: %u), %s -> %s"), pCommandList, i + 1, Barriers.Num(),
-					currentBarrier.Transition.pResource,
-					currentBarrier.Transition.Subresource,
-					*StateBefore,
-					*StateAfter);
+				const FString BarrierResourceName = GetD312ObjectName(currentBarrier.Transition.pResource);
+
+				if ((bCheckResourceName == false) || (BarrierResourceName == ResourceName))
+				{
+					UE_LOG(LogD3D12RHI, Log, TEXT("*** BARRIER (CmdList: %016llX) %u/%u: %s %016llX (Sub: %u), %s -> %s"), pCommandList, i + 1, Barriers.Num(),
+						*BarrierResourceName,
+						currentBarrier.Transition.pResource,
+						currentBarrier.Transition.Subresource,
+						*StateBefore,
+						*StateAfter);
+				}
 			}
 			break;
 		}
 
 		case D3D12_RESOURCE_BARRIER_TYPE_UAV:
-			UE_LOG(LogD3D12RHI, Log, TEXT("*** BARRIER (CmdList: %016llX) %u/%u: UAV Barrier"), pCommandList, i + 1, Barriers.Num());
+			{
+				const FString BarrierResourceName = GetD312ObjectName(currentBarrier.UAV.pResource);
+				if ((bCheckResourceName == false) || (BarrierResourceName == ResourceName))
+				{
+					UE_LOG(LogD3D12RHI, Log, TEXT("*** BARRIER (CmdList: %016llX) %u/%u: UAV Barrier %s"), pCommandList, i + 1, Barriers.Num(), *BarrierResourceName);
+				}
+			}
 			break;
 
 		case D3D12_RESOURCE_BARRIER_TYPE_ALIASING:
-			UE_LOG(LogD3D12RHI, Log, TEXT("*** BARRIER (CmdList: %016llX) %u/%u: Aliasing Barrier, %016llX -> %016llX"), pCommandList, i + 1, Barriers.Num(), currentBarrier.Aliasing.pResourceBefore, currentBarrier.Aliasing.pResourceAfter);
+			{
+				const FString BarrierResourceNameBefore = GetD312ObjectName(currentBarrier.Aliasing.pResourceBefore);
+				const FString BarrierResourceNameAfter = GetD312ObjectName(currentBarrier.Aliasing.pResourceAfter);
+				
+				if ((bCheckResourceName == false) || (BarrierResourceNameBefore == ResourceName) || (BarrierResourceNameAfter == ResourceName))
+				{
+					UE_LOG(LogD3D12RHI, Log, TEXT("*** BARRIER (CmdList: %016llX) %u/%u: Aliasing Barrier, %016llX %s -> %016llX %s"), pCommandList, i + 1, Barriers.Num(), currentBarrier.Aliasing.pResourceBefore, *BarrierResourceNameBefore, currentBarrier.Aliasing.pResourceAfter, *BarrierResourceNameAfter);
+				}
+			}
 			break;
 
 		default:
@@ -1573,26 +1614,41 @@ void LogResourceBarriers(TConstArrayView<D3D12_RESOURCE_BARRIER> Barriers, ID3D1
 }
 
 
-D3D12_RESOURCE_STATES GetD3D12ResourceState(ERHIAccess InRHIAccess, ED3D12QueueType QueueType)
+D3D12_RESOURCE_STATES GetD3D12ResourceState(ERHIAccess InRHIAccess, ED3D12QueueType QueueType, FD3D12Texture* InRHID3D12Texture)
 {
 	// Add switch for common states (should cover all writeable states)
 	switch (InRHIAccess)
 	{
-	// all single write states
+		// all single write states
 	case ERHIAccess::RTV:					return D3D12_RESOURCE_STATE_RENDER_TARGET;
-	case ERHIAccess::UAVMask:		
-	case ERHIAccess::UAVCompute:	
+	case ERHIAccess::UAVMask:
+	case ERHIAccess::UAVCompute:
 	case ERHIAccess::UAVGraphics:			return D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
 	case ERHIAccess::DSVWrite:				return D3D12_RESOURCE_STATE_DEPTH_WRITE;
 	case ERHIAccess::CopyDest:				return D3D12_RESOURCE_STATE_COPY_DEST;
 	case ERHIAccess::ResolveDst:			return D3D12_RESOURCE_STATE_RESOLVE_DEST;
 	case ERHIAccess::Present:				return D3D12_RESOURCE_STATE_PRESENT;
 
-	// Generic read for mask read states
-	case ERHIAccess::ReadOnlyMask:	
+		// Generic read for mask read states
+	case ERHIAccess::ReadOnlyMask:
 	case ERHIAccess::ReadOnlyExclusiveMask:	return D3D12_RESOURCE_STATE_GENERIC_READ;
 	default:
 	{
+		D3D12_RESOURCE_STATES ExtraReadState = D3D12_RESOURCE_STATES(0);
+
+		if (InRHID3D12Texture)
+		{
+// 			if (InRHID3D12Texture->GetResource()->IsDepthStencilResource())
+// 			{
+// 				ExtraReadState |= D3D12_RESOURCE_STATE_DEPTH_READ;
+// 			}
+			 
+			if (InRHID3D12Texture->SkipsFastClearFinalize())
+			{
+				ExtraReadState |= FD3D12CommandContext::SkipFastClearEliminateState;
+			}
+		}
+
 		// Special case for DSV read & write (Depth write allows depth read as well in D3D)
 		if (InRHIAccess == ERHIAccess(ERHIAccess::DSVRead | ERHIAccess::DSVWrite))
 		{
@@ -1609,11 +1665,11 @@ D3D12_RESOURCE_STATES GetD3D12ResourceState(ERHIAccess InRHIAccess, ED3D12QueueT
 			// Translate the requested after state to a D3D state
 			if (EnumHasAnyFlags(InRHIAccess, ERHIAccess::SRVGraphics) && QueueType == ED3D12QueueType::Direct)
 			{
-				State |= D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
+				State |= D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE | ExtraReadState;
 			}
 			if (EnumHasAnyFlags(InRHIAccess, ERHIAccess::SRVCompute))
 			{
-				State |= D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
+				State |= D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE | ExtraReadState;
 			}
 			if (EnumHasAnyFlags(InRHIAccess, ERHIAccess::VertexOrIndexBuffer))
 			{
@@ -1635,12 +1691,16 @@ D3D12_RESOURCE_STATES GetD3D12ResourceState(ERHIAccess InRHIAccess, ED3D12QueueT
 			{
 				State |= D3D12_RESOURCE_STATE_DEPTH_READ;
 			}
-#if PLATFORM_SUPPORTS_VARIABLE_RATE_SHADING
-			if (EnumHasAnyFlags(InRHIAccess, ERHIAccess::ShadingRateSource) && GRHISupportsAttachmentVariableRateShading)
+			if (EnumHasAnyFlags(InRHIAccess, ERHIAccess::ShadingRateSource))
 			{
+				if (GRHISupportsAttachmentVariableRateShading == false)
+				{
+					UE_LOG(LogD3D12RHI, Error, TEXT("Resource state is D3D12_RESOURCE_STATE_SHADING_RATE_SOURCE but RHI does not support VRS."));
+				}
+#if PLATFORM_SUPPORTS_VARIABLE_RATE_SHADING
 				State |= D3D12_RESOURCE_STATE_SHADING_RATE_SOURCE;
-			}
 #endif
+			}
 
 			// Should have at least one valid state
 			check(State != D3D12_RESOURCE_STATE_COMMON);
@@ -1651,177 +1711,21 @@ D3D12_RESOURCE_STATES GetD3D12ResourceState(ERHIAccess InRHIAccess, ED3D12QueueT
 	}
 }
 
-//==================================================================================================================================
-// CResourceState
-// Tracking of per-resource or per-subresource state
-//==================================================================================================================================
-//----------------------------------------------------------------------------------------------------------------------------------
-void CResourceState::Initialize(uint32 SubresourceCount)
-{
-	check(0 == m_SubresourceState.Num());
-
-	// Allocate space for per-subresource tracking structures
-	check(SubresourceCount > 0);
-	m_SubresourceState.SetNumUninitialized(SubresourceCount);
-	check(m_SubresourceState.Num() == SubresourceCount);
-
-	// No internal transition yet
-	bHasInternalTransition = 0;
-
-	// All subresources start out in an unknown state
-	SetResourceState(D3D12_RESOURCE_STATE_TBD);
-
-	// Unknown hidden resource state
-	SetUAVHiddenResourceState(D3D12_RESOURCE_STATE_TBD);
-}
-
-//----------------------------------------------------------------------------------------------------------------------------------
-bool CResourceState::AreAllSubresourcesSame() const
-{
-	return m_AllSubresourcesSame && (m_ResourceState != D3D12_RESOURCE_STATE_TBD);
-}
-
-//----------------------------------------------------------------------------------------------------------------------------------
-bool CResourceState::CheckResourceState(D3D12_RESOURCE_STATES State) const
-{
-	if (m_AllSubresourcesSame)
-	{
-		return State == m_ResourceState;
-	}
-	else
-	{
-		// All subresources must be individually checked
-		const uint32 numSubresourceStates = m_SubresourceState.Num();
-		for (uint32 i = 0; i < numSubresourceStates; i++)
-		{
-			if (m_SubresourceState[i] != State)
-			{
-				return false;
-			}
-		}
-
-		return true;
-	}
-}
-
-//----------------------------------------------------------------------------------------------------------------------------------
-bool CResourceState::CheckResourceStateInitalized() const
-{
-	return m_SubresourceState.Num() > 0;
-}
-
-//----------------------------------------------------------------------------------------------------------------------------------
-D3D12_RESOURCE_STATES CResourceState::GetSubresourceState(uint32 SubresourceIndex) const
-{
-	if (m_AllSubresourcesSame)
-	{
-		return static_cast<D3D12_RESOURCE_STATES>(m_ResourceState);
-	}
-	else
-	{
-		check(SubresourceIndex < static_cast<uint32>(m_SubresourceState.Num()));
-		return m_SubresourceState[SubresourceIndex];
-	}
-}
-
-//----------------------------------------------------------------------------------------------------------------------------------
-
-bool CResourceState::CheckAllSubresourceSame()
-{
-	// already marked same?
-	if (m_AllSubresourcesSame)
-	{
-		return true;
-	}
-	else
-	{
-		D3D12_RESOURCE_STATES State = m_SubresourceState[0];
-
-		// All subresources must be individually checked
-		const uint32 numSubresourceStates = m_SubresourceState.Num();
-		for (uint32 i = 1; i < numSubresourceStates; i++)
-		{
-			if (m_SubresourceState[i] != State)
-			{
-				return false;
-			}
-		}
-
-		SetResourceState(State);
-
-		return true;
-	}
-}
-
-//----------------------------------------------------------------------------------------------------------------------------------
-void CResourceState::SetResourceState(D3D12_RESOURCE_STATES State)
-{
-	m_AllSubresourcesSame = 1;
-
-	// m_ResourceState is restricted to 31 bits.  Ensure State can be properly represented.
-	check((State & (1 << 31)) == 0);
-
-	m_ResourceState = *reinterpret_cast<uint32*>(&State);
-
-	// State is now tracked per-resource, so m_SubresourceState should not be read.
-#if UE_BUILD_DEBUG
-	const uint32 numSubresourceStates = m_SubresourceState.Num();
-	for (uint32 i = 0; i < numSubresourceStates; i++)
-	{
-		m_SubresourceState[i] = D3D12_RESOURCE_STATE_CORRUPT;
-	}
-#endif
-}
-
-//----------------------------------------------------------------------------------------------------------------------------------
-void CResourceState::SetSubresourceState(uint32 SubresourceIndex, D3D12_RESOURCE_STATES State)
-{
-	// If setting all subresources, or the resource only has a single subresource, set the per-resource state
-	if (SubresourceIndex == D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES ||
-		m_SubresourceState.Num() == 1)
-	{
-		SetResourceState(State);
-	}
-	else
-	{
-		check(SubresourceIndex < static_cast<uint32>(m_SubresourceState.Num()));
-
-		// If state was previously tracked on a per-resource level, then transition to per-subresource tracking
-		if (m_AllSubresourcesSame)
-		{
-			const uint32 numSubresourceStates = m_SubresourceState.Num();
-			for (uint32 i = 0; i < numSubresourceStates; i++)
-			{
-				m_SubresourceState[i] = static_cast<D3D12_RESOURCE_STATES>(m_ResourceState);
-			}
-
-			m_AllSubresourcesSame = 0;
-
-			// State is now tracked per-subresource, so m_ResourceState should not be read.
-#if UE_BUILD_DEBUG
-			m_ResourceState = D3D12_RESOURCE_STATE_CORRUPT;
-#endif
-		}
-
-		m_SubresourceState[SubresourceIndex] = State;
-	}
-}
-
 #if ASSERT_RESOURCE_STATES
 // Forward declarations are required for the template functions
-template bool AssertResourceState(ID3D12CommandList* pCommandList, FD3D12View* pView, const D3D12_RESOURCE_STATES& State);
-
-bool AssertResourceState(ID3D12CommandList* pCommandList, FD3D12View* pView, const D3D12_RESOURCE_STATES& State)
-{
-	// Check the view
-	if (!pView)
-	{
-		// No need to check null views
-		return true;
-	}
-
-	return AssertResourceState(pCommandList, pView->GetResource(), State, pView->GetViewSubresourceSubset());
-}
+// template bool AssertResourceState(ID3D12CommandList* pCommandList, FD3D12View* pView, const D3D12_RESOURCE_STATES& State);
+// 
+// bool AssertResourceState(ID3D12CommandList* pCommandList, FD3D12View* pView, const D3D12_RESOURCE_STATES& State)
+// {
+// 	// Check the view
+// 	if (!pView)
+// 	{
+// 		// No need to check null views
+// 		return true;
+// 	}
+// 
+// 	return AssertResourceState(pCommandList, pView->GetResource(), State, pView->GetViewSubresourceSubset());
+// }
 
 bool AssertResourceState(ID3D12CommandList* pCommandList, FD3D12Resource* pResource, const D3D12_RESOURCE_STATES& State, uint32 Subresource)
 {

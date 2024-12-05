@@ -2283,17 +2283,18 @@ void FRHICommandListBase::TrackResourceState(TArrayView<const FRHITransition*> T
 			}
 	
 			// Some RHI will not transition to initial state on After = Discard when running on the Async queue
+			bool bDiscardOnAsync = false;
 			if (NeedsExtraTransitions())
 			{
 				if ((TransitionInfo->AccessAfter == ERHIAccess::Discard)
 					&& ((TransitionCreateInfoData->SrcPipelines == ERHIPipeline::AsyncCompute) || (TransitionCreateInfoData->SrcPipelines == ERHIPipeline::All))
 					&& (TransitionCreateInfoData->DstPipelines == ERHIPipeline::AsyncCompute))
 				{
-					TransitionInfo->Flags |= EResourceTransitionFlags::IgnoreAfterState;
+					bDiscardOnAsync = true;
 				}
 			}
-
-			const bool bNeedUpdateAfterState = (!((EnumHasAnyFlags(TransitionInfo->Flags, EResourceTransitionFlags::IgnoreAfterState)) || (TransitionInfo->AccessAfter == ERHIAccess::Unknown)));
+			const bool bShouldSkipAfterState = ((EnumHasAnyFlags(TransitionInfo->Flags, EResourceTransitionFlags::IgnoreAfterState)) || (TransitionInfo->AccessAfter == ERHIAccess::Unknown));
+			const bool bNeedUpdateAfterState = (bShouldSkipAfterState == false) && (bDiscardOnAsync == false);
 
 			if (bNeedUpdateAfterState)
 			{

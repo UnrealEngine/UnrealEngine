@@ -98,10 +98,6 @@ private:
 	FD3D12ResidencySet* const ResidencySet;
 
 public:
-	// Get the state of a resource on this command lists.
-	// This is only used for resources that require state tracking.
-	CResourceState& GetResourceState_OnCommandList(FD3D12Resource* pResource);
-
 	// Indicate that a resource must be made resident before execution on GPU.
 	// Either immediately adds residency handle for this resource to the residency set
 	// or defers it until submission time (residency handles may not be known until then).
@@ -287,12 +283,6 @@ private:
 
 		// The allocator currently assigned to this command list.
 		FD3D12CommandAllocator* CommandAllocator;
-
-		// Array of resources whose state needs to be synced between submits.
-		TArray<FD3D12PendingResourceBarrier> PendingResourceBarriers;
-
-		// A map of all D3D resources, and their states, that were state transitioned with tracking.
-		TMap<FD3D12Resource*, CResourceState> TrackedResourceState;
 
 #if DEBUG_RESOURCE_STATES
 		// Tracks all the resources barriers being issued on this command list in order

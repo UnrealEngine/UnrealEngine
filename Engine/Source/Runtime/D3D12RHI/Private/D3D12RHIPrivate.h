@@ -224,8 +224,6 @@ private:
 	FProcessResult ProcessSubmissionQueue();
 	FProcessResult ProcessInterruptQueue();
 
-	static void GenerateBarrierCommandListAndUpdateState(FD3D12CommandList* SourceCommandList, TArray<FD3D12CommandList*, TInlineAllocator<2>>& OutBarrierCommandLists);
-
 	FCriticalSection ObjectsToDeleteCS;
 	TArray<FD3D12DeferredDeleteObject> ObjectsToDelete;
 
@@ -654,26 +652,24 @@ private:
 	FD3D12Resource* const Resource;
 	FD3D12ResourceLocation* const ResourceLocation;
 	D3D12_RESOURCE_STATES const DesiredState;
+	D3D12_RESOURCE_STATES  BeforeState;
 	uint32                const Subresource;
 
 	bool bRestoreState = false;
 
 public:
-	FScopedResourceBarrier(FD3D12ContextCommon& Context, FD3D12Resource* Resource, FD3D12ResourceLocation* InResourceLocation, D3D12_RESOURCE_STATES DesiredState, uint32 Subresource)
+	FScopedResourceBarrier(FD3D12ContextCommon& Context, FD3D12Resource* Resource, FD3D12ResourceLocation* InResourceLocation, D3D12_RESOURCE_STATES DesiredState, uint32 Subresource, D3D12_RESOURCE_STATES BeforeState = D3D12_RESOURCE_STATE_TBD)
 		: Context     (Context)
 		, Resource(Resource)
 		, ResourceLocation(InResourceLocation)
 		, DesiredState(DesiredState)
+		, BeforeState(BeforeState)
 		, Subresource (Subresource)
 	{
-		if (Resource->RequiresResourceStateTracking())
-		{
-			Context.TransitionResource(Resource, D3D12_RESOURCE_STATE_TBD, DesiredState, Subresource);
-		}
-		else
+		if ((!Resource->RequiresResourceStateTracking()) || (BeforeState != D3D12_RESOURCE_STATE_TBD))
 		{
 			// Resources that do not require state tracking are kept in a default state, meaning the previous state for the transition is known.
-			D3D12_RESOURCE_STATES CurrentState = Resource->GetDefaultResourceState();
+			D3D12_RESOURCE_STATES CurrentState = (BeforeState != D3D12_RESOURCE_STATE_TBD) ? BeforeState : Resource->GetDefaultResourceState();
 
 			// Some states such as D3D12_RESOURCE_STATE_GENERIC_READ already includes D3D12_RESOURCE_STATE_COPY_SOURCE as well as other states, therefore transition isn't required.
 			if (CurrentState != DesiredState && !EnumHasAllFlags(CurrentState, DesiredState))
@@ -690,14 +686,7 @@ public:
 	{
 		if (bRestoreState)
 		{
-			// Only untracked resources should get restored.
-			check(!Resource->RequiresResourceStateTracking());
-
-			Context.AddTransitionBarrier(Resource, DesiredState, Resource->GetDefaultResourceState(), Subresource);
-		}
-		else if (Resource->RequiresResourceStateTracking() && ResourceLocation)
-		{
-			Context.ConditionalClearShaderResource(ResourceLocation, EShaderParameterTypeMask::SRVMask | EShaderParameterTypeMask::UAVMask);
+			Context.AddTransitionBarrier(Resource, DesiredState, (BeforeState != D3D12_RESOURCE_STATE_TBD) ? BeforeState : Resource->GetDefaultResourceState(), Subresource);
 		}
 	}
 };

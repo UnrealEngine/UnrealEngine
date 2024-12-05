@@ -98,6 +98,7 @@ FD3D12Resource::FD3D12Resource(FD3D12Device* ParentDevice,
 	, bRequiresResidencyTracking(bool(ENABLE_RESIDENCY_MANAGEMENT))
 	, bDepthStencil(false)
 	, bDeferDelete(true)
+	, bReconcileInitialState(false)
 {
 #if UE_BUILD_DEBUG
 	FPlatformAtomics::InterlockedIncrement(&TotalResourceCount);
@@ -771,6 +772,7 @@ HRESULT FD3D12Adapter::CreateCommittedResource(const FD3D12ResourceDesc& InDesc,
 #endif
 
 	HRESULT hr = S_OK;
+	bool bReconcileInitialState = false;
 #if INTEL_EXTENSIONS
 	if (InDesc.bRequires64BitAtomicSupport && IsRHIDeviceIntel() && GDX12INTCAtomicUInt64Emulation)
 	{
@@ -810,6 +812,7 @@ HRESULT FD3D12Adapter::CreateCommittedResource(const FD3D12ResourceDesc& InDesc,
 		{
 			// Change the initial state to match the initial layout on construction
 			InInitialState = D3D12_RESOURCE_STATE_COMMON;
+			bReconcileInitialState = true;
 		}
 	}
 	else
@@ -827,6 +830,8 @@ HRESULT FD3D12Adapter::CreateCommittedResource(const FD3D12ResourceDesc& InDesc,
 		SetName(*ppOutResource, Name);
 
 		(*ppOutResource)->StartTrackingForResidency();
+		(*ppOutResource)->SetInitalStateReconcile(bReconcileInitialState);
+		
 
 		TraceMemoryAllocation(*ppOutResource);
 	}
@@ -951,6 +956,7 @@ HRESULT FD3D12Adapter::CreatePlacedResource(const FD3D12ResourceDesc& InDesc, FD
 	ID3D12Heap* Heap = BackingHeap->GetHeap();
 
 	TRefCountPtr<ID3D12Resource> pResource;
+	bool bReconcileInitialState = false;
 	HRESULT hr = S_OK;
 #if INTEL_EXTENSIONS
 	if (InDesc.bRequires64BitAtomicSupport && IsRHIDeviceIntel() && GDX12INTCAtomicUInt64Emulation)
@@ -989,6 +995,7 @@ HRESULT FD3D12Adapter::CreatePlacedResource(const FD3D12ResourceDesc& InDesc, FD
 		{
 			// Change the initial state to match the initial layout on construction
 			InInitialState = D3D12_RESOURCE_STATE_COMMON;
+			bReconcileInitialState = true;
 		}
 	}
 	else
@@ -1011,6 +1018,8 @@ HRESULT FD3D12Adapter::CreatePlacedResource(const FD3D12ResourceDesc& InDesc, FD
 			InDesc,
 			BackingHeap,
 			HeapDesc.Properties.Type);
+		
+		(*ppOutResource)->SetInitalStateReconcile(bReconcileInitialState);
 
 #if PLATFORM_WINDOWS
 		if (IsTrackingAllAllocations() && BackingHeap->GetHeapDesc().Properties.Type == D3D12_HEAP_TYPE_DEFAULT)
@@ -1488,7 +1497,7 @@ void FD3D12ResourceLocation::AsStandAlone(FD3D12Resource* Resource, uint64 InSiz
 }
 
 
-bool FD3D12ResourceLocation::OnAllocationMoved(FD3D12ContextArray const& Contexts, FRHIPoolAllocationData* InNewData)
+bool FD3D12ResourceLocation::OnAllocationMoved(FD3D12ContextArray const& Contexts, FRHIPoolAllocationData* InNewData, D3D12_RESOURCE_STATES& OutCreateState)
 {
 	// Assume linked list allocated for now - only defragging allocator
 	FRHIPoolAllocationData& AllocationData = GetPoolAllocatorPrivateData().PoolData;
@@ -1564,6 +1573,8 @@ bool FD3D12ResourceLocation::OnAllocationMoved(FD3D12ContextArray const& Context
 		VERIFYD3D12RESULT(CurrentResource->GetParentDevice()->GetParentAdapter()->CreatePlacedResource(CurrentResource->GetDesc(), HeapAndOffset.Heap, HeapAndOffset.Offset, CreateState, ResourceStateMode, D3D12_RESOURCE_STATE_TBD, ClearValue, &NewResource, *Name.ToString()));
 		UnderlyingResource = NewResource;
 		GPUVirtualAddress = UnderlyingResource->GetGPUVirtualAddress() + OffsetFromBaseOfResource;
+		
+		OutCreateState = CreateState == D3D12_RESOURCE_STATE_TBD ? CurrentResource->GetWritableState() : CreateState;
 	}
 
 	// Refresh aliases
@@ -1582,6 +1593,25 @@ bool FD3D12ResourceLocation::OnAllocationMoved(FD3D12ContextArray const& Context
 
 	// Notify all the dependent resources about the change
 	Owner->ResourceRenamed(Contexts);
+
+	if (OutCreateState == D3D12_RESOURCE_STATE_TBD)
+	{
+		ERHIAccess ResourceAccess = ERHIAccess::Unknown;
+		FD3D12Texture* CurrentResourceRHITexture = nullptr;
+
+		if (CurrentResource->GetDesc().Dimension == D3D12_RESOURCE_DIMENSION_BUFFER)
+		{
+			FD3D12Buffer* CurrentResourceRHIBuffer = (FD3D12Buffer*)Owner;
+			ResourceAccess = CurrentResourceRHIBuffer->GetTrackedAccess_Unsafe();
+		}
+		else
+		{
+			CurrentResourceRHITexture = (FD3D12Texture*)Owner;
+			ResourceAccess = CurrentResourceRHITexture->GetTrackedAccess_Unsafe();
+		}
+
+		OutCreateState = ResourceAccess == ERHIAccess::Unknown ? CurrentResource->GetInitialResourceState() : GetD3D12ResourceState(ResourceAccess, ED3D12QueueType::Direct, CurrentResourceRHITexture);
+	}
 
 	return true;
 }
@@ -1703,6 +1733,12 @@ void FD3D12ResourceBarrierBatcher::FlushIntoCommandList(FD3D12CommandList& Comma
 			InsertTimestamp(true);
 		}
 
+#if DEBUG_RESOURCE_STATES
+		#define DX12_RESOURCE_NAME_TO_LOG	"Test"
+   		TArrayView<FD3D12ResourceBarrier> SubsetBarriers(Barriers.GetData() + BatchStart, BatchEnd - BatchStart);
+   		TConstArrayView<D3D12_RESOURCE_BARRIER> ConstArrayView(	reinterpret_cast<const D3D12_RESOURCE_BARRIER*>(SubsetBarriers.GetData()), SubsetBarriers.Num());
+ 		LogResourceBarriers(ConstArrayView, CommandList.Interfaces.CommandList.GetReference(), FString(DX12_RESOURCE_NAME_TO_LOG));
+#endif
 		CommandList.GraphicsCommandList()->ResourceBarrier(BatchEnd - BatchStart, &Barriers[BatchStart]);
 #if DEBUG_RESOURCE_STATES
 		// Keep track of all the resource barriers that have been submitted to the current command list.

@@ -709,6 +709,28 @@ FD3D12Texture* FD3D12DynamicRHI::CreateD3D12Texture(const FRHITextureCreateDesc&
 
 		check(Location.IsValid());
 
+		{
+			FD3D12Resource* CreatedResource = Location.GetResource();
+		
+			if (CreatedResource->NeedInitialStateReconcile())
+			{
+				const D3D12_RESOURCE_STATES RealInitialState = CreatedResource->GetInitialResourceState();
+
+				if (InitialState != RealInitialState)
+				{
+					uint32 GPUIndex = Device->GetGPUIndex();
+					RHICmdList->EnqueueLambda([CreatedResource, RealInitialState, InitialState, GPUIndex](FRHICommandListBase& ExecutingCmdList)
+						{
+#if UE_BUILD_DEBUG
+							UE_LOG(LogD3D12RHI, Warning, TEXT("Resource %s - Initial State Transition %s -> %s"), *CreatedResource->GetName().ToString(), *ConvertToResourceStateString(RealInitialState), *ConvertToResourceStateString(InitialState));
+#endif
+							FD3D12CommandContext& Context = FD3D12CommandContext::Get(ExecutingCmdList, GPUIndex);
+							Context.AddTransitionBarrier(CreatedResource, RealInitialState, InitialState, D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES);
+						});
+				}
+			}
+		}
+
 		if (ResourceDesc.NeedsUAVAliasWorkarounds())
 		{
 			Adapter->CreateUAVAliasResource(ClearValuePtr, CreateDesc.DebugName, Location);
@@ -735,6 +757,9 @@ FD3D12Texture* FD3D12DynamicRHI::CreateD3D12Texture(const FRHITextureCreateDesc&
 		D3D12TextureOut->InitializeTextureData(*RHICmdList, CreateDesc, InitialState);
 		CreateDesc.BulkData->Discard();
 	}
+
+	check( (D3D12TextureOut->GetTrackedSubResourceCount()) == (D3D12TextureOut->ResourceLocation.GetResource()->GetSubresourceCount()) );
+
 	return D3D12TextureOut;
 #else
 	checkf(false, TEXT("XBOX_CODE_MERGE : Removed. The Xbox platform version should be used."));
@@ -1606,10 +1631,14 @@ FRHILockTextureResult FD3D12Texture::Lock(FRHICommandListBase& RHICmdList, const
 		CD3DX12_TEXTURE_COPY_LOCATION DestCopyLocation(StagingTexture->GetResource(), PlacedFootprint);
 		CD3DX12_TEXTURE_COPY_LOCATION SourceCopyLocation(GetResource()->GetResource(), Subresource);
 
+		if (RHICmdList.NeedsExtraTransitions())
+		{
+			RHICmdList.TransitionInternal(FRHITransitionInfo(this, ERHIAccess::Unknown, ERHIAccess::CopySrc, EResourceTransitionFlags::IgnoreAfterState, Arguments.MipIndex, 0, 0));
+		}
+
 		RHICmdList.EnqueueLambda([this, DestCopyLocation, SourceCopyLocation](FRHICommandListBase& ExecutingCmdList)
 		{
 			FD3D12CommandContext& Context = FD3D12CommandContext::Get(ExecutingCmdList, 0);
-			FScopedResourceBarrier ScopeResourceBarrierSource(Context, GetResource(), &ResourceLocation, D3D12_RESOURCE_STATE_COPY_SOURCE, SourceCopyLocation.SubresourceIndex);
 
 			Context.FlushResourceBarriers();
 			Context.GraphicsCommandList()->CopyTextureRegion(
@@ -1620,6 +1649,11 @@ FRHILockTextureResult FD3D12Texture::Lock(FRHICommandListBase& RHICmdList, const
 
 			Context.UpdateResidency(GetResource());
 		});
+
+		if (RHICmdList.NeedsExtraTransitions())
+		{		
+			RHICmdList.TransitionInternal(FRHITransitionInfo(this, ERHIAccess::CopySrc, ERHIAccess::Unknown, EResourceTransitionFlags::IgnoreAfterState, Arguments.MipIndex, 0 , 0));
+		}
 
 		// We need to execute the command list so we can read the data from the map below
 		RHICmdList.GetAsImmediate().SubmitAndBlockUntilGPUIdle();
@@ -1820,9 +1854,16 @@ void FD3D12Texture::Unlock(FRHICommandListBase& RHICmdList, const FRHILockTextur
 	}
 	else if (!LockedResource->bLockedForReadOnly)
 	{
+
+		if (RHICmdList.NeedsExtraTransitions())
+		{
+			RHICmdList.TransitionInternal(FRHITransitionInfo(this, ERHIAccess::Unknown, ERHIAccess::CopyDest, EResourceTransitionFlags::IgnoreAfterState, Arguments.MipIndex, ArrayIndex, 0));
+		}
+
 		RHICmdList.EnqueueLambda([
 			RootTexture = this,
 			Subresource,
+			ArrayIndex,
 			LockedResource = MoveTemp(LockedResource)
 		](FRHICommandListBase& ExecutingCmdList)
 		{
@@ -1841,6 +1882,12 @@ void FD3D12Texture::Unlock(FRHICommandListBase& RHICmdList, const FRHILockTextur
 				Texture.UpdateTexture(Context, Subresource, 0, 0, 0, SourceCopyLocation);
 			}
 		});
+
+		if (RHICmdList.NeedsExtraTransitions())
+		{
+			RHICmdList.TransitionInternal(FRHITransitionInfo(this, ERHIAccess::CopyDest, ERHIAccess::Unknown, EResourceTransitionFlags::IgnoreAfterState, Arguments.MipIndex, ArrayIndex, 0));
+		}
+
 	}
 }
 
@@ -1895,6 +1942,11 @@ void FD3D12Texture::UpdateTexture2D(FRHICommandListBase& RHICmdList, uint32 MipI
 
 	CD3DX12_TEXTURE_COPY_LOCATION SourceCopyLocation(UploadHeapResourceLocation.GetResource()->GetResource(), PlacedTexture2D);
 
+	if (RHICmdList.NeedsExtraTransitions())
+	{
+		RHICmdList.TransitionInternal(FRHITransitionInfo(this, ERHIAccess::Unknown, ERHIAccess::CopyDest, EResourceTransitionFlags::IgnoreAfterState, MipIndex, 0, 0));
+	}
+
 	RHICmdList.EnqueueLambda([
 		RootTexture = this,
 		SourceCopyLocation,
@@ -1908,6 +1960,11 @@ void FD3D12Texture::UpdateTexture2D(FRHICommandListBase& RHICmdList, uint32 MipI
 			Texture.UpdateTexture(Context, MipIndex, UpdateRegion.DestX, UpdateRegion.DestY, 0, SourceCopyLocation);
 		}
 	});
+
+	if (RHICmdList.NeedsExtraTransitions())
+	{
+		RHICmdList.TransitionInternal(FRHITransitionInfo(this, ERHIAccess::CopyDest, ERHIAccess::Unknown, EResourceTransitionFlags::IgnoreAfterState, MipIndex, 0, 0));
+	}
 }
 
 static void GetReadBackHeapDescImpl(D3D12_PLACED_SUBRESOURCE_FOOTPRINT& OutFootprint, ID3D12Device* InDevice, D3D12_RESOURCE_DESC const& InResourceDesc, uint32 InSubresource)
@@ -2175,7 +2232,20 @@ void FD3D12DynamicRHI::RHIUpdateTexture3D(FRHICommandListBase& RHICmdList, FRHIT
 		}
 	}
 
+	FD3D12UpdateTexture3DData* UpdateDataD3D12 = reinterpret_cast<FD3D12UpdateTexture3DData*>(&UpdateData.PlatformData[0]);
+	bool bNeedTransition = (!(UpdateDataD3D12->bComputeShaderCopy)) && RHICmdList.NeedsExtraTransitions();
+
+	if (bNeedTransition)
+	{
+		RHICmdList.TransitionInternal(FRHITransitionInfo(TextureRHI, ERHIAccess::Unknown, ERHIAccess::CopyDest, EResourceTransitionFlags::IgnoreAfterState, MipIndex, 0, 0));
+	}
+
 	EndUpdateTexture3D_Internal(RHICmdList, UpdateData);
+
+	if (bNeedTransition)
+	{
+		RHICmdList.TransitionInternal(FRHITransitionInfo(TextureRHI, ERHIAccess::CopyDest, ERHIAccess::Unknown, EResourceTransitionFlags::IgnoreAfterState, MipIndex, 0, 0));
+	}
 }
 
 

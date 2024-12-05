@@ -872,9 +872,16 @@ public:
 			FRHITextureCreateDesc NewCreateDesc(CreateDesc);
 			NewCreateDesc.SetInitialState(RHIGetDefaultResourceState(CreateDesc.Flags, CreateDesc.BulkData != nullptr));
 
+#if RHI_TRANSITIONS_DEBUG_INITIAL_STATE
+			UE_LOG(LogRHI, Display, TEXT("Resource: %s Creation State %s"), CreateDesc.DebugName, *GetRHIAccessName(NewCreateDesc.InitialState));
+#endif
+
 			return GDynamicRHI->RHICreateTexture(*this, NewCreateDesc);
 		}
 
+#if RHI_TRANSITIONS_DEBUG_INITIAL_STATE
+		UE_LOG(LogRHI, Display, TEXT("Resource: %s Creation State %s"), CreateDesc.DebugName, *GetRHIAccessName(CreateDesc.InitialState));
+#endif
 		return GDynamicRHI->RHICreateTexture(*this, CreateDesc);
 	}
 
@@ -1154,10 +1161,17 @@ public:
 		return GRHIGlobals.NeedsShaderUnbinds;
 	}
 
-	// Returns true if the RHI needs extra transitions
+	// Returns true if the RHI needs and allow extra transitions
 	bool NeedsExtraTransitions() const
 	{
-		return GRHIGlobals.NeedExtraTransitions;
+		return GRHIGlobals.NeedExtraTransitions && bAllowExtraTransition;
+	}
+	// Returns old state of bAllowExtraTransition
+	bool SetAllowExtraTransition(bool NewState)
+	{
+		bool OldState = bAllowExtraTransition;
+		bAllowExtraTransition = NewState;
+		return OldState;
 	}
 
 	FRHIBatchedShaderParametersAllocator* CreateBatchedShaderParameterAllocator(ERHIBatchedShaderParameterAllocatorPageSize PageSize)
@@ -1261,6 +1275,7 @@ protected:
 	bool bUsesSetTrackedAccess   = false;
 	bool bUsesShaderBundles      = false;
 	bool bUsesLockFence          = false;
+	bool bAllowExtraTransition	 = true;
 
 	// The currently selected pipelines that RHI commands are directed to, during command list recording.
 	// This is also adjusted during command list execution based on recorded use of ActivatePipeline().

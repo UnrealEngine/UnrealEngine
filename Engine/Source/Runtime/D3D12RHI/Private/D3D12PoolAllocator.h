@@ -59,8 +59,10 @@ struct FD3D12VRAMCopyOperation
 	};
 
 	FD3D12Resource* SourceResource;
+	D3D12_RESOURCE_STATES SourceResourceState;
 	uint32 SourceOffset;
 	FD3D12Resource* DestResource;
+	D3D12_RESOURCE_STATES DestResourceState;
 	uint32 DestOffset;
 	uint32 Size;
 	ECopyType CopyType;

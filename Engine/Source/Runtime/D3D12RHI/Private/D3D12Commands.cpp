@@ -125,9 +125,6 @@ FD3D12ResourceLocation& FD3D12CommandContext::SetupIndirectArgument(FRHIBuffer* 
 {
 	FD3D12ResourceLocation& ArgumentBufferLocation = RetrieveObject<FD3D12Buffer>(ArgumentBufferRHI)->ResourceLocation;
 
-	// Indirect args buffer can be a previously pending UAV, which becomes PS\Non-PS read. ApplyState will flush pending transitions, so enqueue the indirect arg transition and flush here.
-	TransitionResource(ArgumentBufferLocation.GetResource(), D3D12_RESOURCE_STATE_TBD, D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT | ExtraStates, D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES);
-
 	// Must flush so the desired state is actually set.
 	FlushResourceBarriers();
 
@@ -241,9 +238,7 @@ void ProcessResource(FD3D12CommandContext& Context, const FRHITransitionInfo& In
 		FD3D12UnorderedAccessView* UAV = Context.RetrieveObject<FD3D12UnorderedAccessView_RHI>(Info.UAV);
 		check(UAV);
 
-		FRHITransitionInfo LocalInfo = Info;
-		LocalInfo.MipIndex = UAV->GetViewSubset().Range.MostDetailedMip();
-		Function(LocalInfo, UAV->GetResource());
+		Function(Info, UAV->GetResource(), nullptr, nullptr);
 		break;
 	}
 	case FRHITransitionInfo::EType::Buffer:
@@ -253,7 +248,7 @@ void ProcessResource(FD3D12CommandContext& Context, const FRHITransitionInfo& In
 		check(Buffer || GNumExplicitGPUsForRendering > 1);
 		if (Buffer)
 		{
-			Function(Info, Buffer->GetResource());
+			Function(Info, Buffer->GetResource(), nullptr, nullptr);
 		}
 		break;
 	}
@@ -264,14 +259,14 @@ void ProcessResource(FD3D12CommandContext& Context, const FRHITransitionInfo& In
 		check(Texture || GNumExplicitGPUsForRendering > 1);
 		if (Texture)
 		{
-			FD3D12Texture* TextureOut = nullptr;
+			FD3D12Texture* DiscardTextureOut = nullptr;
 #if PLATFORM_REQUIRES_TYPELESS_RESOURCE_DISCARD_WORKAROUND
 			if (Texture->GetRequiresTypelessResourceDiscardWorkaround())
 			{
-				TextureOut = Texture;
+				DiscardTextureOut = Texture;
 			}
 #endif // #if PLATFORM_REQUIRES_TYPELESS_RESOURCE_DISCARD_WORKAROUND
-			Function(Info, Texture->GetResource(), TextureOut);
+			Function(Info, Texture->GetResource(), Texture, DiscardTextureOut);
 		}
 		break;
 	}
@@ -281,10 +276,44 @@ void ProcessResource(FD3D12CommandContext& Context, const FRHITransitionInfo& In
 	}
 }
 
+// static bool ProcessTransitionDuringBegin(const FD3D12TransitionData* Data)
+// {
+// 	// Pipe changes which are not ending with graphics or targeting all pipelines are handle during begin
+// 	return !EnumHasAllFlags(Data->SrcPipelines, ERHIPipeline::All) && ((Data->SrcPipelines != Data->DstPipelines && Data->DstPipelines != ERHIPipeline::Graphics) || EnumHasAllFlags(Data->DstPipelines, ERHIPipeline::All));
+// }
+
+// Pipe changes which are not ending with graphics or targeting all pipelines are handle during begin
 static bool ProcessTransitionDuringBegin(const FD3D12TransitionData* Data)
 {
-	// Pipe changes which are not ending with graphics or targeting all pipelines are handle during begin
-	return !EnumHasAllFlags(Data->SrcPipelines, ERHIPipeline::All) && ((Data->SrcPipelines != Data->DstPipelines && Data->DstPipelines != ERHIPipeline::Graphics) || EnumHasAllFlags(Data->DstPipelines, ERHIPipeline::All));
+	// Source pipelines aren't on all pipelines
+	const bool bSrcPipelinesNotAll = !EnumHasAllFlags(Data->SrcPipelines, ERHIPipeline::All);
+
+	// Source and destination pipelines are different
+	const bool bSrcDstPipelinesDiffer = Data->SrcPipelines != Data->DstPipelines;
+
+	// Destination pipeline is not only graphics
+	const bool bDstPipelineNotGraphics = Data->DstPipelines != ERHIPipeline::Graphics;
+
+	// Destination pipelines include all pipelines
+	const bool bDstPipelinesIncludeAll = EnumHasAllFlags(Data->DstPipelines, ERHIPipeline::All);
+
+	return bSrcPipelinesNotAll && ( (bSrcDstPipelinesDiffer && bDstPipelineNotGraphics) || bDstPipelinesIncludeAll );
+}
+
+static bool ShouldProcessTransition(const FD3D12TransitionData* Data, bool bIsBeginTransition, ERHIPipeline ExecutingPipeline)
+{
+	// Special DX12 case where crosspipe transitions from AsyncCompute with graphics state can only be processed on the ERHIPipeline::Graphics pipe
+	if (Data->bAsyncToAllPipelines)
+	{
+		if ((bIsBeginTransition == false) && (ExecutingPipeline == ERHIPipeline::Graphics))
+		{
+			return true;
+		}
+
+		return false;
+	}
+
+	return (bIsBeginTransition ? ProcessTransitionDuringBegin(Data) : !ProcessTransitionDuringBegin(Data));
 }
 
 struct FD3D12DiscardResource
@@ -338,7 +367,7 @@ void FD3D12CommandContext::HandleResourceDiscardTransitions(
 			continue;
 		}
 
-		ProcessResource(*this, Info, [&](const FRHITransitionInfo& Info, FD3D12Resource* Resource, FD3D12Texture* Texture = nullptr)
+		ProcessResource(*this, Info, [&](const FRHITransitionInfo& Info, FD3D12Resource* Resource, FD3D12Texture* Texture, FD3D12Texture* DiscardTexture)
 		{
 			if (!Resource->RequiresResourceStateTracking())
 			{
@@ -348,23 +377,41 @@ void FD3D12CommandContext::HandleResourceDiscardTransitions(
 			D3D12_RESOURCE_STATES InitialState = GetInitialResourceState(Resource->GetDesc(), QueueType);
 			if (Info.IsWholeResource() || Resource->GetSubresourceCount() == 1)
 			{
-				TransitionResource(Resource, D3D12_RESOURCE_STATE_TBD, InitialState, D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES);
+				if ((Info.DiscardAccessBefore != ERHIAccess::Unknown) && (Info.DiscardAccessBefore != ERHIAccess::Discard))
+				{
+					D3D12_RESOURCE_STATES StateBefore = GetD3D12ResourceState(Info.DiscardAccessBefore, QueueType, Texture);
+					TransitionResource(Resource, StateBefore, InitialState, D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES);
+				}
+				else
+				{
+					UpdateResidency(Resource);
+				}
+
 
 				const FD3D12RenderTargetView* RTV = nullptr;
 #if PLATFORM_REQUIRES_TYPELESS_RESOURCE_DISCARD_WORKAROUND
-				if (Texture)
+				if (DiscardTexture)
 				{
-					RTV = Texture->GetRenderTargetView(0, -1);
+					RTV = DiscardTexture->GetRenderTargetView(0, -1);
 				}
 #endif // #if PLATFORM_REQUIRES_TYPELESS_RESOURCE_DISCARD_WORKAROUND				
 				ResourcesToDiscard.Emplace(Resource, Info.Flags, D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, Texture, RTV);
 			}
 			else
 			{
-				EnumerateSubresources(Resource, Info, Texture, [&](uint32 Subresource, const FD3D12RenderTargetView* RTV)
+				EnumerateSubresources(Resource, Info, DiscardTexture, [&](uint32 Subresource, const FD3D12RenderTargetView* RTV)
 				{
-					TransitionResource(Resource, D3D12_RESOURCE_STATE_TBD, InitialState, Subresource);
-					ResourcesToDiscard.Emplace(Resource, Info.Flags, Subresource, Texture, RTV);
+					if ((Info.DiscardAccessBefore != ERHIAccess::Unknown) && (Info.DiscardAccessBefore != ERHIAccess::Discard))
+					{
+						D3D12_RESOURCE_STATES StateBefore = GetD3D12ResourceState(Info.DiscardAccessBefore, QueueType, Texture);
+						TransitionResource(Resource, StateBefore, InitialState, Subresource);
+					}
+					else
+					{
+						UpdateResidency(Resource);
+					}
+
+					ResourcesToDiscard.Emplace(Resource, Info.Flags, Subresource, DiscardTexture, RTV);
 				});
 			}
 		});
@@ -492,59 +539,77 @@ void FD3D12CommandContext::HandleResourceTransitions(const FD3D12TransitionData*
 			bUAVBarrier |= bUAVAccessAfter;
 		}
 
-		// Only need to check for UAV barriers here, all other transitions are handled inside the RHI
-		// Can't rely on before state to either be unknown or UAV because there could be a UAV->SRV transition already done (and ignored here)
-		// and the transition SRV->UAV needs a UAV barrier then to work correctly otherwise there is no synchronization at all
+		// The transition SRV->UAV needs a UAV barrier then to work correctly otherwise there is no synchronization at all
 		bUAVBarrier |= bUAVAccessAfter;
 
-		const bool bHandleDiscardTransition = (Info.AccessAfter == ERHIAccess::Discard && QueueType == ED3D12QueueType::Direct);
+
+
+		const bool bDiscardTransitionOnAsync = (Info.AccessAfter == ERHIAccess::Discard && QueueType == ED3D12QueueType::Async);
 
 		// Process transitions which are forced during begin because those contain transition from Graphics to Compute and should
 		// help remove forced patch up command lists for async compute to run on the graphics queue
-		if (Info.Resource && (ProcessTransitionDuringBegin(TransitionData) || bHandleDiscardTransition))
+		if (Info.Resource && (!bDiscardTransitionOnAsync))
 		{
-			ProcessResource(*this, Info, [&](const FRHITransitionInfo& Info, FD3D12Resource* Resource, FD3D12Texture* UnusedTexture = nullptr)
-			{
-				if (!Resource->RequiresResourceStateTracking())
+			ProcessResource(*this, Info, [&](const FRHITransitionInfo& Info, FD3D12Resource* Resource, FD3D12Texture* Texture, FD3D12Texture* DiscardTexture)
 				{
-					return;
-				}
-
-				// Use D3D12_RESOURCE_STATE_TBD as before state for now and don't use provided before state because there is not validation nor handling if the provided state
-				// doesn't match up with the tracked state - this needs to be improved and checked
-				D3D12_RESOURCE_STATES StateBefore = D3D12_RESOURCE_STATE_TBD;
-				D3D12_RESOURCE_STATES StateAfter = Info.AccessAfter == ERHIAccess::Discard ? GetInitialResourceState(Resource->GetDesc(), QueueType) : GetD3D12ResourceState(Info.AccessAfter, QueueType);
-
-				// enqueue the correct transitions
-				if (Info.IsWholeResource() || Resource->GetSubresourceCount() == 1)
-				{
-					TransitionResource(Resource, StateBefore, StateAfter, D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES);
-				}
-				else
-				{
-					EnumerateSubresources(Resource, Info, nullptr, [&](uint32 Subresource, const FD3D12RenderTargetView* UnusedRTV = nullptr)
+					if (!Resource->RequiresResourceStateTracking())
 					{
+						return;
+					}
+
+					check(Info.AccessBefore != ERHIAccess::Unknown);
+					check(Info.AccessAfter != ERHIAccess::Unknown);
+
+					// special case that can happen during first frames or resize
+					if ((Info.AccessBefore == ERHIAccess::Present) && (Info.AccessAfter == ERHIAccess::Present))
+						return;
+						
+					D3D12_RESOURCE_STATES StateBefore = Info.AccessBefore == ERHIAccess::Discard ? GetInitialResourceState(Resource->GetDesc(), QueueType) : GetD3D12ResourceState(Info.AccessBefore, QueueType, Texture);
+						
+					if (Info.AccessBefore != ERHIAccess::Present)
+					{
+						check(StateBefore != D3D12_RESOURCE_STATE_COMMON);
+					}
+
+					D3D12_RESOURCE_STATES StateAfter = Info.AccessAfter == ERHIAccess::Discard ? GetInitialResourceState(Resource->GetDesc(), QueueType) : GetD3D12ResourceState(Info.AccessAfter, QueueType, Texture);
+
+					// enqueue the correct transitions
+					if (Info.IsWholeResource() || Resource->GetSubresourceCount() == 1)
+					{
+						TransitionResource(Resource, StateBefore, StateAfter, D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES);
+					}
+					else
+					{
+						// high level rendering is controlling transition ranges, at this level this is an index not a range
+						check(Info.MipIndex != FRHISubresourceRange::kAllSubresources);
+						check(Info.ArraySlice != FRHISubresourceRange::kAllSubresources);
+						check(Info.PlaneSlice != FRHISubresourceRange::kAllSubresources);
+						const uint32 Subresource = D3D12CalcSubresource(Info.MipIndex, Info.ArraySlice, Info.PlaneSlice, Resource->GetMipLevels(), Resource->GetArraySize());
+						check(Subresource < Resource->GetSubresourceCount());
 						TransitionResource(Resource, StateBefore, StateAfter, Subresource);
-					});
-				}
-			});
+					}
+				});
 		}
 	}
+	
 }
 
 void FD3D12CommandContext::RHIBeginTransitions(TArrayView<const FRHITransition*> Transitions)
 {
+	const ERHIPipeline CurrentPipeline = GetPipeline();
+	const bool bIsBeginTransition = true;
+
 	for (const FRHITransition* Transition : Transitions)
 	{
 		const FD3D12TransitionData* Data = Transition->GetPrivateData<FD3D12TransitionData>();
 
-		if (ProcessTransitionDuringBegin(Data))
+		if (ShouldProcessTransition ( Data, bIsBeginTransition, CurrentPipeline))
 		{
 			HandleTransientAliasing(Data);
 		}
 	}
 
-	HandleDiscardResources(Transitions, true /** bIsBeginTransitions */);
+	HandleDiscardResources(Transitions, bIsBeginTransition );
 
 	bool bUAVBarrier = false;
 
@@ -553,7 +618,7 @@ void FD3D12CommandContext::RHIBeginTransitions(TArrayView<const FRHITransition*>
 		const FD3D12TransitionData* Data = Transition->GetPrivateData<FD3D12TransitionData>();
 
 		// Handle transition during BeginTransitions?
-		if (ProcessTransitionDuringBegin(Data))
+		if (ShouldProcessTransition(Data, bIsBeginTransition, CurrentPipeline))
 		{
 			HandleResourceTransitions(Data, bUAVBarrier);
 		}
@@ -565,7 +630,6 @@ void FD3D12CommandContext::RHIBeginTransitions(TArrayView<const FRHITransition*>
 	}
 
 	// Signal fences
-	const ERHIPipeline SourcePipeline = GetPipeline();
 	for (const FRHITransition* Transition : Transitions)
 	{
 		const auto* Data = Transition->GetPrivateData<FD3D12TransitionData>();
@@ -573,9 +637,9 @@ void FD3D12CommandContext::RHIBeginTransitions(TArrayView<const FRHITransition*>
 		{
 			const TRHIPipelineArray<FD3D12SyncPointRef>& DeviceSyncPoints = Data->SyncPoints[GetGPUIndex()];
 
-			if (DeviceSyncPoints[SourcePipeline])
+			if (DeviceSyncPoints[CurrentPipeline])
 			{
-				SignalSyncPoint(DeviceSyncPoints[SourcePipeline]);
+				SignalSyncPoint(DeviceSyncPoints[CurrentPipeline]);
 			}
 		}
 	}
@@ -583,9 +647,11 @@ void FD3D12CommandContext::RHIBeginTransitions(TArrayView<const FRHITransition*>
 
 void FD3D12CommandContext::RHIEndTransitions(TArrayView<const FRHITransition*> Transitions)
 {
+	const ERHIPipeline CurrentPipeline = GetPipeline();
+	const bool bIsBeginTransition = false;
+
 	// Wait for fences
 	{
-		const ERHIPipeline DstPipeline = GetPipeline();
 		for (const FRHITransition* Transition : Transitions)
 		{
 			const auto* Data = Transition->GetPrivateData<FD3D12TransitionData>();
@@ -595,7 +661,7 @@ void FD3D12CommandContext::RHIEndTransitions(TArrayView<const FRHITransition*> T
 
 				for (ERHIPipeline SrcPipeline : MakeFlagsRange(Data->SrcPipelines))
 				{
-					if (SrcPipeline != DstPipeline && DeviceSyncPoints[SrcPipeline])
+					if (SrcPipeline != CurrentPipeline && DeviceSyncPoints[SrcPipeline])
 					{
 						WaitSyncPoint(DeviceSyncPoints[SrcPipeline]);
 					}
@@ -608,6 +674,7 @@ void FD3D12CommandContext::RHIEndTransitions(TArrayView<const FRHITransition*> T
 	for (const FRHITransition* Transition : Transitions)
 	{
 		const FD3D12TransitionData* Data = Transition->GetPrivateData<FD3D12TransitionData>();
+
 		HandleReservedResourceCommits(Data);
 	}
 
@@ -615,7 +682,8 @@ void FD3D12CommandContext::RHIEndTransitions(TArrayView<const FRHITransition*> T
 	{
 		const FD3D12TransitionData* Data = Transition->GetPrivateData<FD3D12TransitionData>();
 
-		if (!ProcessTransitionDuringBegin(Data))
+		//if (!ProcessTransitionDuringBegin(Data))
+		if (ShouldProcessTransition(Data, bIsBeginTransition, CurrentPipeline))
 		{
 			HandleTransientAliasing(Data);
 		}
@@ -630,7 +698,8 @@ void FD3D12CommandContext::RHIEndTransitions(TArrayView<const FRHITransition*> T
 		const FD3D12TransitionData* Data = Transition->GetPrivateData<FD3D12TransitionData>();
 
 		// Handle transition during EndTransitions?
-		if (!ProcessTransitionDuringBegin(Data))
+		//if (!ProcessTransitionDuringBegin(Data))
+		if (ShouldProcessTransition(Data, bIsBeginTransition, CurrentPipeline))
 		{
 			HandleResourceTransitions(Data, bUAVBarrier);
 		}
@@ -709,14 +778,24 @@ void FD3D12CommandContext::RHICopyToStagingBuffer(FRHIBuffer* SourceBufferRHI, F
 		D3D12_RESOURCE_DESC const& DestBufferDesc = pDestResource->GetDesc();
 		uint32 DestOffset = StagingBuffer->ResourceLocation.GetOffsetFromBaseOfResource();
 
-		if (pSourceResource->RequiresResourceStateTracking())
-		{
-			TransitionResource(pSourceResource, D3D12_RESOURCE_STATE_TBD, D3D12_RESOURCE_STATE_COPY_SOURCE, 0);
-		}
-		
 		FlushResourceBarriers();	// Must flush so the desired state is actually set.
 
-		GraphicsCommandList()->CopyBufferRegion(pDestResource->GetResource(), DestOffset, pSourceResource->GetResource(), Offset + SourceOffset, NumBytes);
+#if D3D12_RHI_RAYTRACING
+		// TODO: Buffer in D3D12_RESOURCE_STATE_RAYTRACING_ACCELERATION_STRUCTURE needs CopyRaytracingAccelerationStructure
+		bool bRayTracingAccellerationStruct = ((pSourceResource->RequiresResourceStateTracking() == false) && (pSourceResource->GetDefaultResourceState() == D3D12_RESOURCE_STATE_RAYTRACING_ACCELERATION_STRUCTURE));
+#else
+		bool bRayTracingAccellerationStruct = false;
+#endif
+
+		if (bRayTracingAccellerationStruct)
+		{
+			UE_LOG(LogD3D12RHI, Warning, TEXT("RHICopyToStagingBuffer cannot be used on the RayTracing Accelleration structure %s"), *SourceBufferRHI->GetName().GetPlainNameString());
+		}
+		else
+		{
+			GraphicsCommandList()->CopyBufferRegion(pDestResource->GetResource(), DestOffset, pSourceResource->GetResource(), Offset + SourceOffset, NumBytes);
+		}
+		
 		UpdateResidency(pDestResource);
 		UpdateResidency(pSourceResource);
 
@@ -1409,13 +1488,6 @@ void FD3D12CommandContext::SetRenderTargetsAndClear(const FRHISetRenderTargetsIn
 		if (RenderTargetsInfo.ShadingRateTexture != nullptr)
 		{
 			FD3D12Resource* Resource = RetrieveTexture(RenderTargetsInfo.ShadingRateTexture)->GetResource();
-
-			TransitionResource(
-				Resource,
-				D3D12_RESOURCE_STATE_TBD,
-				D3D12_RESOURCE_STATE_SHADING_RATE_SOURCE,
-				D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES);
-
 			StateCache.SetShadingRateImage(Resource);
 		}
 		else
@@ -1740,7 +1812,7 @@ void FD3D12CommandContext::RHIMultiDrawIndexedPrimitiveIndirect(FRHIBuffer* Inde
 		FD3D12Buffer* CountBuffer = RetrieveObject<FD3D12Buffer>(CountBufferRHI);
 		FD3D12ResourceLocation& CounterLocation = CountBuffer->ResourceLocation;
 		CountBufferResource = CounterLocation.GetResource()->GetResource();
-		TransitionResource(CounterLocation.GetResource(), D3D12_RESOURCE_STATE_TBD, D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT, D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES);
+		
 		CountBufferOffsetFromResourceBase = CounterLocation.GetOffsetFromBaseOfResource() + CountBufferOffset;
 		UpdateResidency(CounterLocation.GetResource());
 	}

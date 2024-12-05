@@ -1611,10 +1611,6 @@ struct FShaderCodeValidationUBSize
 	uint32 Size;
 };
 
-#if UE_BUILD_DEBUG
-#define RHI_TRANSITIONS_HL_DEBUG	1
-#else
-#define RHI_TRANSITIONS_HL_DEBUG	0
-#endif
+#define RHI_TRANSITIONS_DEBUG_INITIAL_STATE	0
 
 #define RHI_UnknownSubResourceCount (0)

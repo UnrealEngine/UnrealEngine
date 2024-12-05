@@ -406,7 +406,7 @@ void FD3D12Device::SetupAfterDeviceCreation()
 			DispatchRaysDescBufferDesc, 256,
 			FRHIBufferDesc(DispatchRaysDescBufferDesc.Width, 0, BUF_DrawIndirect),
 			ED3D12ResourceStateMode::MultiState, D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT, false /*bInitialData*/,
-			GetGPUMask(), nullptr /*ResourceAllocator*/, TEXT("DispatchRaysDescBuffer"));
+			GetGPUMask(), nullptr /*ResourceAllocator*/, TEXT("DispatchRaysDescBuffer"), ERHIAccess::IndirectArgs);
 	}
 #endif // D3D12_RHI_RAYTRACING
 

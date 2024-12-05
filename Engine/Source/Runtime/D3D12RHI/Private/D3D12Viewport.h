@@ -93,6 +93,22 @@ public:
 		return CurrentBackBuffer_RHIThread->Texture;
 	}
 
+#if D3D12RHI_USE_SDR_BACKBUFFER
+	FRHITexture* GetOptionalSDRBackBuffer(FRHITexture* BackBufferTex) const override
+	{
+		for (const FBackBufferData& CurBackBuffer : BackBuffers)
+		{
+			if ( (FRHITexture*)CurBackBuffer.Texture.GetReference() == BackBufferTex)
+			{
+				return (FRHITexture*)CurBackBuffer.TextureSDR.GetReference();
+			}
+		}
+
+		return nullptr;
+	}
+#endif
+
+
 #if WITH_MGPU
 	uint32 GetNextPresentGPUIndex() const
 	{

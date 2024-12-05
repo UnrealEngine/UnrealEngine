@@ -1036,7 +1036,8 @@ void FD3D12StateCache::ApplySamplers(const FD3D12RootSignature* const pRootSigna
 	SamplerHeap->SetNextSlot(SamplerHeapSlot);
 }
 
-#if ASSERT_RESOURCE_STATES
+//#if ASSERT_RESOURCE_STATES
+#if 0
 /** Determine if an two views intersect */
 static inline bool ResourceViewsIntersect(FD3D12View* pLeftView, FD3D12View* pRightView)
 {
@@ -1469,7 +1470,6 @@ void FD3D12StateCache::InternalSetIndexBuffer(FD3D12Resource* Resource)
 	if (Resource->RequiresResourceStateTracking())
 	{
 		check(Resource->GetSubresourceCount() == 1);
-		CmdContext.TransitionResource(Resource, D3D12_RESOURCE_STATE_TBD, D3D12_RESOURCE_STATE_INDEX_BUFFER, D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES);
 	}
 }
 
@@ -1561,12 +1561,6 @@ void FD3D12StateCache::SetShaderResourceView(EShaderFrequency ShaderFrequency, F
 
 void FD3D12StateCache::SetRenderTargets(uint32 NumSimultaneousRenderTargets, FD3D12RenderTargetView** RTArray, FD3D12DepthStencilView* DSTarget)
 {
-	// Update the depth stencil
-	if (DSTarget)
-	{
-		CmdContext.TransitionResource(DSTarget);
-	}
-
 	if (PipelineState.Graphics.CurrentDepthStencilTarget != DSTarget)
 	{
 		PipelineState.Graphics.CurrentDepthStencilTarget = DSTarget;
@@ -1583,7 +1577,6 @@ void FD3D12StateCache::SetRenderTargets(uint32 NumSimultaneousRenderTargets, FD3
 
 		if (RTV)
 		{
-			CmdContext.TransitionResource(RTV, D3D12_RESOURCE_STATE_RENDER_TARGET);
 			PipelineState.Graphics.CurrentNumberOfRenderTargets++;
 		}
 

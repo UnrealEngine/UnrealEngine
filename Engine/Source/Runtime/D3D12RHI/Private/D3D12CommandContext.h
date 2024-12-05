@@ -237,6 +237,7 @@ public:
 	bool IsDefaultContext() const { return bIsDefaultContext; }
 
 	bool IsOpen() const { return CommandList != nullptr; }
+	bool IsPendingCommands() const { return IsOpen() || ResourceBarrierBatcher.Num(); }
 
 	FD3D12SyncPoint* GetContextSyncPoint()
 	{
@@ -394,33 +395,19 @@ public:
 	void UpdateResidency(const FD3D12Resource* Resource) { }
 #endif
 
-	// Pending resource barriers are resolved by a dedicated barrier command list, generated during command list submission.
-	void AddPendingResourceBarrier(FD3D12Resource* Resource, D3D12_RESOURCE_STATES After, uint32 SubResource, CResourceState& ResourceState_OnCommandList);
-
 	// Resource transition / barrier functions. These get batched and recorded into the command list when FlushResourceBarriers() is called.
-	void AddTransitionBarrier(FD3D12Resource* pResource, D3D12_RESOURCE_STATES Before, D3D12_RESOURCE_STATES After, uint32 Subresource, CResourceState* ResourceState_OnCommandList = nullptr);
+	void AddTransitionBarrier(FD3D12Resource* pResource, D3D12_RESOURCE_STATES Before, D3D12_RESOURCE_STATES After, uint32 Subresource);
 	void AddAliasingBarrier(ID3D12Resource* InResourceBefore, ID3D12Resource* InResourceAfter);
 	void AddUAVBarrier();
 
 	// Flushes the batched resource barriers to the current command list
 	void FlushResourceBarriers();
 
-	// Helper functions for transitioning resource views when the previous state is unknown.
-	// Uses a combination of pending barriers and command list state tracking to resolve the unknown previous state.
-	void TransitionResource(class FD3D12DepthStencilView*    View);
-	void TransitionResource(class FD3D12DepthStencilView*    View, D3D12_RESOURCE_STATES After);
-	void TransitionResource(class FD3D12RenderTargetView*    View, D3D12_RESOURCE_STATES After);
-	void TransitionResource(class FD3D12ShaderResourceView*  View, D3D12_RESOURCE_STATES After);
-	void TransitionResource(class FD3D12UnorderedAccessView* View, D3D12_RESOURCE_STATES After);
-
-	// Functions for transitioning a resource. The Before state may be D3D12_RESOURCE_STATE_TBD, in which case a
-	// combination of pending barriers and command list state tracking is used to resolve the unknown previous state.
+	// Functions for transitioning a resource. The Before and After state cannot be D3D12_RESOURCE_STATE_TBD, needs be known at the time of the call
 	bool TransitionResource(FD3D12Resource* Resource, D3D12_RESOURCE_STATES Before, D3D12_RESOURCE_STATES After, uint32 Subresource);
-	bool TransitionResource(FD3D12Resource* Resource, D3D12_RESOURCE_STATES Before, D3D12_RESOURCE_STATES After, FD3D12ViewSubset const& ViewSubset);
-
+	
 private:
-	// Private helper for transitioning resources
-	bool TransitionResource(FD3D12Resource* InResource, CResourceState& ResourceState_OnCommandList, uint32 InSubresourceIndex, D3D12_RESOURCE_STATES InBeforeState, D3D12_RESOURCE_STATES InAfterState, bool bInForceAfterState);
+	bool TransitionResource(FD3D12Resource* InResource, uint32 InSubresourceIndex, D3D12_RESOURCE_STATES InBeforeState, D3D12_RESOURCE_STATES InAfterState);
 };
 
 //
@@ -569,7 +556,7 @@ public:
 	D3D12_SHADING_RATE				VRSShadingRate = D3D12_SHADING_RATE_1X1;
 #endif
 
-	D3D12_RESOURCE_STATES SkipFastClearEliminateState = D3D12_RESOURCE_STATES(0);
+	static D3D12_RESOURCE_STATES SkipFastClearEliminateState;
 	D3D12_RESOURCE_STATES ValidResourceStates;
 
 	/** Constant buffers for Set*ShaderParameter calls. */
@@ -1177,6 +1164,7 @@ struct FD3D12TransitionData
 	TArray<TRHIPipelineArray<FD3D12SyncPointRef>, TInlineAllocator<MAX_NUM_GPUS>> SyncPoints;
 
 	bool bCrossPipeline = false;
+	bool bAsyncToAllPipelines = false;
 };
 
 class FD3D12ContextArray : public TRHIPipelineArray<FD3D12CommandContextBase*>

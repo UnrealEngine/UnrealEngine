@@ -758,7 +758,7 @@ void FD3D12CommandContext::DispatchWorkGraphShaderBundle(
 		D3D12_RESOURCE_DESC Desc = CD3DX12_RESOURCE_DESC::Buffer(LocalRootArgs.GetResourceDataSize(), D3D12_RESOURCE_FLAG_NONE);
 		FD3D12Buffer* RootArgBuffer = GetParentDevice()->GetParentAdapter()->CreateRHIBuffer(
 			Desc, 16, FRHIBufferDesc(Desc.Width, 0, BUF_Static), ED3D12ResourceStateMode::MultiState,
-			D3D12_RESOURCE_STATE_COPY_DEST, true, FRHIGPUMask::FromIndex(GetParentDevice()->GetGPUIndex()), nullptr, TEXT("BundleRecordBuffer"));
+			D3D12_RESOURCE_STATE_COPY_DEST, true, FRHIGPUMask::FromIndex(GetParentDevice()->GetGPUIndex()), nullptr, TEXT("BundleRecordBuffer"), ERHIAccess::CopyDest);
 
 		BatchedSyncPoints.ToWait.Emplace(RootArgBuffer->UploadResourceDataViaCopyQueue(&LocalRootArgs));
 		TransitionResource(RootArgBuffer->GetResource(), D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_COMMON, 0);
@@ -794,16 +794,16 @@ void FD3D12CommandContext::DispatchWorkGraphShaderBundle(
 		{
 			ClearShaderResources(UAV, EShaderParameterTypeMask::SRVMask);
 		}
-
-		for (FD3D12ShaderResourceView* SRV : BinderOps[0].TransitionSRVs)
-		{
-			TransitionResource(SRV, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
-		}
-
-		for (FD3D12UnorderedAccessView* UAV : BinderOps[0].TransitionUAVs)
-		{
-			TransitionResource(UAV, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
-		}
+//TODO: check resource view
+// 		for (FD3D12ShaderResourceView* SRV : BinderOps[0].TransitionSRVs)
+// 		{
+// 			TransitionResource(SRV, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+// 		}
+// 
+// 		for (FD3D12UnorderedAccessView* UAV : BinderOps[0].TransitionUAVs)
+// 		{
+// 			TransitionResource(UAV, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+// 		}
 	}
 
 	FlushResourceBarriers();

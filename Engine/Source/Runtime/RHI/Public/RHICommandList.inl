@@ -244,17 +244,19 @@ FORCEINLINE_DEBUGGABLE void FRHICommandListBase::PatchTransitionsInPlace(FRHITra
 	if (TransitionViewableResource)
 	{
 		// Some RHI will not transition to initial state on After = Discard when running on the Async queue
+		bool bDiscardOnAsync = false;
 		if (NeedsExtraTransitions())
 		{
 			if ((TransitionInfo->AccessAfter == ERHIAccess::Discard)
 				&& ((SrcPipeline == ERHIPipeline::AsyncCompute) || (SrcPipeline == ERHIPipeline::All))
 				&& (DestPipeline == ERHIPipeline::AsyncCompute))
 			{
-				TransitionInfo->Flags |= EResourceTransitionFlags::IgnoreAfterState;
+				bDiscardOnAsync = true;
 			}
 		}
-
-		const bool bNeedUpdateAfterState = !((EnumHasAnyFlags(TransitionInfo->Flags, EResourceTransitionFlags::IgnoreAfterState)) || (TransitionInfo->AccessAfter == ERHIAccess::Unknown));
+		const bool bShouldSkipAfterState = ((EnumHasAnyFlags(TransitionInfo->Flags, EResourceTransitionFlags::IgnoreAfterState)) || (TransitionInfo->AccessAfter == ERHIAccess::Unknown));
+		const bool bNeedUpdateAfterState = (bShouldSkipAfterState == false) && (bDiscardOnAsync == false);
+		
 		// Some RHI needs extra information on transition from Discard
 		const bool bBeforeIsDiscard = NeedsExtraTransitions() && (TransitionInfo->AccessBefore == ERHIAccess::Discard);
 
@@ -276,10 +278,10 @@ FORCEINLINE_DEBUGGABLE void FRHICommandListBase::PatchTransitionsInPlace(FRHITra
 			TransitionViewableResource->TrackedAccess.SetSubresourceState(SubResourceIndex, TransitionInfo->AccessAfter);
 			TransitionViewableResource->TrackedAccess.CheckAllSubresourceSame();
 		}
+		
+		check(TransitionInfo->AccessBefore != ERHIAccess::Unknown);
+		check(TransitionInfo->AccessAfter != ERHIAccess::Unknown);
 	}
-
-	check(TransitionInfo->AccessBefore != ERHIAccess::Unknown);
-	check(TransitionInfo->AccessAfter != ERHIAccess::Unknown);
 }
 
 
@@ -290,9 +292,12 @@ FORCEINLINE_DEBUGGABLE void FRHICommandListBase::PatchTransitionsInPlace(TArrayV
 	for (const FRHITransition* Transition : Transitions)
 	{
 		FRHITransitionCreateInfoData* TransitionCreateInfoData = Transition->CreationInfoData;
-		for (int32 i = 0; i < TransitionCreateInfoData->TransitionInfos.Num(); i++)
+		if (TransitionCreateInfoData)
 		{
-			PatchTransitionsInPlace((FRHITransitionInfo*)&TransitionCreateInfoData->TransitionInfos[i], TransitionCreateInfoData->SrcPipelines, TransitionCreateInfoData->DstPipelines);
+			for (int32 i = 0; i < TransitionCreateInfoData->TransitionInfos.Num(); i++)
+			{
+				PatchTransitionsInPlace((FRHITransitionInfo*)&TransitionCreateInfoData->TransitionInfos[i], TransitionCreateInfoData->SrcPipelines, TransitionCreateInfoData->DstPipelines);
+			}
 		}
 	}
 }
