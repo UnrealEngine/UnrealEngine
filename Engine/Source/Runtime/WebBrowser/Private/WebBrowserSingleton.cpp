@@ -480,6 +480,15 @@ FWebBrowserSingleton::~FWebBrowserSingleton()
 #endif
 }
 
+bool FWebBrowserSingleton::IsShuttingDown() const
+{
+#if WITH_CEF3
+	return bAllowCEF && !CEFBrowserApp;
+#else
+	return false;
+#endif
+}
+
 TSharedRef<IWebBrowserWindowFactory> FWebBrowserSingleton::GetWebBrowserWindowFactory() const
 {
 	return WebBrowserWindowFactory;

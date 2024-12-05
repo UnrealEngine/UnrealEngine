@@ -93,6 +93,9 @@ public:
 	 */
 	virtual ~IWebBrowserSingleton() {};
 
+	/** Indicates whether the browser engine is in the shutdown phase. */
+	virtual bool IsShuttingDown() const = 0;
+
 	/** @return A factory object that can be used to construct additional WebBrowserWindows on demand. */
 	virtual TSharedRef<IWebBrowserWindowFactory> GetWebBrowserWindowFactory() const = 0;
 

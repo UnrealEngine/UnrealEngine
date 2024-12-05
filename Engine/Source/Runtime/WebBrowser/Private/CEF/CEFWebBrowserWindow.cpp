@@ -2871,6 +2871,24 @@ CefRefPtr<CefDictionaryValue> FCEFWebBrowserWindow::GetProcessInfo()
 
 bool FCEFWebBrowserWindow::OnProcessMessageReceived(CefRefPtr<CefBrowser> Browser, CefRefPtr<CefFrame> frame, CefProcessId SourceProcess, CefRefPtr<CefProcessMessage> Message)
 {
+	if (IsClosing())
+	{
+		UE_LOG(LogWebBrowser, Warning, TEXT("Received a process message for a browser window in closing state, ignoring."));
+		return false;
+	}
+	if (!IsValid())
+	{
+		UE_LOG(LogWebBrowser, Warning, TEXT("Received a process message for a browser window in invalid state, ignoring."));
+		return false;
+	}
+#if CEF_VERSION_MAJOR >= 128
+	if (!Browser || !Browser->IsValid())
+	{
+		UE_LOG(LogWebBrowser, Warning, TEXT("Received a process message with an invalid browser state, ignoring."));
+		return false;
+	}
+#endif
+
 	bool bHandled = Scripting->OnProcessMessageReceived(Browser, SourceProcess, Message);
 
 	if (!bHandled)

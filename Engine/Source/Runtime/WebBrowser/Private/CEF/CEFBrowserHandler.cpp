@@ -2,6 +2,7 @@
 
 #include "CEF/CEFBrowserHandler.h"
 #include "HAL/PlatformApplicationMisc.h"
+#include "WebBrowserLog.h"
 
 #if WITH_CEF3
 
@@ -678,6 +679,12 @@ bool FCEFBrowserHandler::OnProcessMessageReceived(CefRefPtr<CefBrowser> Browser,
 	CefProcessId SourceProcess,
 	CefRefPtr<CefProcessMessage> Message)
 {
+	if (IWebBrowserModule::Get().GetSingleton()->IsShuttingDown())
+	{
+		UE_LOG(LogWebBrowser, Warning, TEXT("Received a process message while the module is shutting down, ignoring."));
+		return false;
+	}
+
 	bool Retval = false;
 	FString MessageName = WCHAR_TO_TCHAR(Message->GetName().ToWString().c_str());
 	TSharedPtr<FCEFWebBrowserWindow> BrowserWindow = BrowserWindowPtr.Pin();

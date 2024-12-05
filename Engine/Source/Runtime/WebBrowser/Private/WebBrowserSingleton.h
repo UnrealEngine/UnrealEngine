@@ -65,11 +65,14 @@ public:
 	*/
 	static FString GetCurrentLocaleCode();
 
-	virtual FString ApplicationCacheDir() const override;
 
 public:
 
 	// IWebBrowserSingleton Interface
+
+	virtual bool IsShuttingDown() const override;
+
+	virtual FString ApplicationCacheDir() const override;
 
 	virtual TSharedRef<IWebBrowserWindowFactory> GetWebBrowserWindowFactory() const override;
 
