@@ -188,11 +188,13 @@ protected:
 	void InitCommandList();
 
 	virtual void ConstructWidget(TSharedPtr<FTable> InTablePtr);
+	virtual TSharedPtr<SWidget> ConstructFilterToolbar();
 	virtual TSharedRef<SWidget> ConstructHierarchyBreadcrumbTrail();
 	virtual TSharedPtr<SWidget> ConstructToolbar() { return nullptr; }
+	virtual TSharedPtr<SWidget> ConstructExtraToolbar() { return nullptr; }
 	virtual TSharedPtr<SWidget> ConstructFooter() { return nullptr; }
-	virtual void ConstructHeaderArea(TSharedRef<SVerticalBox> InWidgetContent);
-	virtual void ConstructFooterArea(TSharedRef<SVerticalBox> InWidgetContent);
+	virtual void ConstructHeaderArea(TSharedRef<SVerticalBox> InHostBox);
+	virtual void ConstructFooterArea(TSharedRef<SVerticalBox> InHostBox);
 
 	void UpdateTree();
 
@@ -274,6 +276,9 @@ protected:
 	FGraphEventRef StartNodeFilteringTask(FGraphEventRef Prerequisite = nullptr);
 
 	void ApplyNodeFiltering();
+
+	virtual bool HasCustomNodeFilter() const { return false; }
+	virtual bool FilterNodeCustom(const FTableTreeNode& InNode) const { return true; }
 
 	virtual bool FilterNode(const FFilterConfigurator& InFilterConfigurator, const FTableTreeNode& InNode) const;
 
@@ -469,6 +474,7 @@ protected:
 	TSharedRef<SWidget> ViewPreset_OnGenerateWidget(TSharedRef<ITableTreeViewPreset> InPreset);
 	FText ViewPreset_GetSelectedText() const;
 	FText ViewPreset_GetSelectedToolTipText() const;
+	void ConstructViewPreset(TSharedPtr<SHorizontalBox> InHorizontalBox);
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
