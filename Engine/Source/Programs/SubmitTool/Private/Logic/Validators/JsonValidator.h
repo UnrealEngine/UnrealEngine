@@ -15,6 +15,8 @@ public:
 	{
 		return SubmitToolParseConstants::JsonValidator;
 	}
+protected:
+	virtual void ParseDefinition(const FString& InDefinition) override;
 
 private:
 	virtual void Tick(float InDeltaTime) override;

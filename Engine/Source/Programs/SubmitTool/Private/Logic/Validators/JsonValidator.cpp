@@ -2,6 +2,7 @@
 
 #include "JsonValidator.h"
 
+#include "Internationalization/Regex.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "Misc/FileHelper.h"
@@ -12,6 +13,7 @@
 FJsonValidator::FJsonValidator(const FName& InNameId, const FSubmitToolParameters& InParameters, TSharedRef<FSubmitToolServiceProvider> InServiceProvider, const FString& InDefinition) :
 	FValidatorBase(InNameId, InParameters, InServiceProvider, InDefinition)
 {
+	ParseDefinition(InDefinition);
 }
 
 bool FJsonValidator::Validate(const FString& InCLDescription, const TArray<FSourceControlStateRef>& InFilteredFilesInCL, const TArray<const FTag*>& InTags)
@@ -36,14 +38,32 @@ bool FJsonValidator::Validate(const FString& InCLDescription, const TArray<FSour
 				}
 
 				FString JSON;
-				if (!FFileHelper::LoadFileToString(JSON, *Filename))
+				const FString& RegexFiltering = GetTypedDefinition<FJsonValidatorDefinition>()->RegexLineExclusion;
+				if (!RegexFiltering.IsEmpty())
 				{
-					LogFailure(FString::Printf(TEXT("[%s] %s could not be loaded"), *GetValidatorName(), *Filename));
-					bValid = false;
-					continue;
+					FRegexPattern Pattern = FRegexPattern(RegexFiltering, ERegexPatternFlags::CaseInsensitive);
+
+					TArray<FString> Lines;
+					if (!FFileHelper::LoadFileToStringArrayWithPredicate(Lines, *Filename, [&Pattern](const FString& Line) { return !FRegexMatcher(Pattern, Line).FindNext();}))
+					{
+						LogFailure(FString::Printf(TEXT("[%s] %s could not be loaded"), *GetValidatorName(), *Filename));
+						bValid = false;
+						continue;
+					}
+
+					JSON = FString::Join(Lines, TEXT("\n"));
+				}
+				else
+				{
+					if (!FFileHelper::LoadFileToString(JSON, *Filename))
+					{
+						LogFailure(FString::Printf(TEXT("[%s] %s could not be loaded"), *GetValidatorName(), *Filename));
+						bValid = false;
+						continue;
+					}
 				}
 
-				TSharedRef<TJsonReader<>> JsonReader = TJsonReaderFactory<>::Create(JSON);
+				TSharedRef<TJsonReader<>> JsonReader = TJsonReaderFactory<>::Create(MoveTemp(JSON));
 				TSharedPtr<FJsonValue> JsonValue;
 				if (!FJsonSerializer::Deserialize(JsonReader, JsonValue) || !JsonValue.IsValid())
 				{
@@ -57,6 +77,22 @@ bool FJsonValidator::Validate(const FString& InCLDescription, const TArray<FSour
 		});
 
 	return true;
+}
+
+void FJsonValidator::ParseDefinition(const FString& InDefinition)
+{
+	FStringOutputDevice Errors;
+
+	FJsonValidatorDefinition* DefinitionToLoad = new FJsonValidatorDefinition;
+	FJsonValidatorDefinition::StaticStruct()->ImportText(*InDefinition, DefinitionToLoad, nullptr, 0, &Errors, FJsonValidatorDefinition::StaticStruct()->GetName());
+
+	Definition.Reset(DefinitionToLoad);
+
+	if (!Errors.IsEmpty())
+	{
+		UE_LOG(LogSubmitTool, Error, TEXT("[%s] Error loading parameter file %s"), *GetValidatorName(), *Errors);
+		FModelInterface::SetErrorState();
+	}
 }
 
 void FJsonValidator::Tick(float InDeltaTime)

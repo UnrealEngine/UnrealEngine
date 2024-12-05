@@ -330,6 +330,18 @@ struct FPackageDataValidatorDefinition : public FValidatorDefinition
 };
 
 USTRUCT()
+struct FJsonValidatorDefinition : public FValidatorDefinition
+{
+	GENERATED_BODY()
+
+	///
+	/// Parse the lines of the json and do not include the ones that match this regex (for custom parsing)
+	/// 
+	UPROPERTY()
+	FString RegexLineExclusion;
+};
+
+USTRUCT()
 struct FVirtualizationToolDefinition : public FValidatorRunExecutableDefinition
 {
 	GENERATED_BODY()
