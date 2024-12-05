@@ -24,14 +24,26 @@ namespace Metasound
 			GenerateComboBoxIndexes(ComboItems);
 
 			//Create widget
-			return SAssignNew(ComboBox, SPinComboBox)
-				.ComboItemList(ComboItems)
-				.VisibleText(this, &SMetasoundGraphEnumPin::OnGetText)
-				.OnSelectionChanged(this, &SMetasoundGraphEnumPin::ComboBoxSelectionChanged)
-				.IsEnabled(this, &SGraphPin::GetDefaultValueIsEditable)
-				.Visibility(this, &SGraphPin::GetDefaultValueVisibility)
-				.OnGetDisplayName(this, &SMetasoundGraphEnumPin::OnGetFriendlyName)
-				.OnGetTooltip(this, &SMetasoundGraphEnumPin::OnGetTooltip);
+			
+			return SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.VAlign(VAlign_Center)
+				[
+					SAssignNew(ComboBox, SPinComboBox)
+						.ComboItemList(ComboItems)
+						.VisibleText(this, &SMetasoundGraphEnumPin::OnGetText)
+						.OnSelectionChanged(this, &SMetasoundGraphEnumPin::ComboBoxSelectionChanged)
+						.IsEnabled(this, &SGraphPin::GetDefaultValueIsEditable)
+						.Visibility(this, &SGraphPin::GetDefaultValueVisibility)
+						.OnGetDisplayName(this, &SMetasoundGraphEnumPin::OnGetFriendlyName)
+						.OnGetTooltip(this, &SMetasoundGraphEnumPin::OnGetTooltip)
+				]
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				[
+					CreateResetToDefaultWidget()
+				];
 		}
 
 		TSharedPtr<const Frontend::IEnumDataTypeInterface>
