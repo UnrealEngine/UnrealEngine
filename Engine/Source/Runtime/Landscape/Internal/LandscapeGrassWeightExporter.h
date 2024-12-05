@@ -16,6 +16,7 @@ using FRDGTextureRef = FRDGTexture*;
 namespace UE::Landscape
 {
 	LANDSCAPE_API bool CanRenderGrassMap(ULandscapeComponent* Component);
+	LANDSCAPE_API bool IsRuntimeGrassMapGenerationSupported();
 }
 
 // Hacky base class to avoid 8 bytes of padding after the vtable

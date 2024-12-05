@@ -134,6 +134,12 @@ bool FPCGGenerateGrassMapsElement::ExecuteInternal(FPCGContext* InContext) const
 		const UPCGComponent* SourceComponent = Context->SourceComponent.IsValid() ? Context->SourceComponent.Get() : nullptr;
 		check(SourceComponent);
 
+		if (!UE::Landscape::IsRuntimeGrassMapGenerationSupported() && (!SourceComponent->GetWorld() || SourceComponent->GetWorld()->IsGameWorld()))
+		{
+			UE_LOG(LogPCG, Warning, TEXT("Grass map generation is disabled outside of editor worlds. Try enabling the CVar 'grass.GrassMap.AlwaysBuildRuntimeGenerationResources'."));
+			return true;
+		}
+
 		const FBox ComponentBounds = SourceComponent->GetGridBounds();
 
 		for (TSoftObjectPtr<ALandscapeProxy> LandscapeProxyPtr : LandscapeData->Landscapes)

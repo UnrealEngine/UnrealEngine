@@ -247,6 +247,11 @@ namespace UE::Landscape
 		return true;
 	}
 
+	bool IsRuntimeGrassMapGenerationSupported()
+	{
+		return GGrassMapUseRuntimeGeneration || GGrassMapAlwaysBuildRuntimeGenerationResources;
+	}
+
 	// calculates the minimum distance between any cameras and the specified Worldbounds.
 	static inline double CalculateMinDistanceToCamerasSquared(const TArray<FVector>& Cameras, const FBoxSphereBounds& WorldBounds)
 	{
