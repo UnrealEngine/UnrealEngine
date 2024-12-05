@@ -26,6 +26,9 @@ public:
 	void NodeExitState(FGuid Id);
 
 private:
+	void ValidatesTreeNodes(const UStateTree* InNewStateTree) const;
+
+private:
 	enum class EState : uint8
 	{
 		None = 0x00,

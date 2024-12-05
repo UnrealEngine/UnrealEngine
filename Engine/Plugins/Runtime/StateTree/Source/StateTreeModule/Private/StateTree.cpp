@@ -533,40 +533,48 @@ bool UStateTree::ValidateInstanceData()
 				}
 			}
 
+			auto HasNewerVersionExists = [](const UStruct* InstanceDataType)
 			{
 				// Is the class/scriptstruct a blueprint that got replaced by another class.
-				bool bHasNewerVersionExists = false;
-				if (const UClass* CurrentInstanceDataClass = Cast<UClass>(CurrentInstanceDataType))
+				bool bHasNewerVersionExists = InstanceDataType->HasAnyFlags(RF_NewerVersionExists);
+				if (!bHasNewerVersionExists)
 				{
-					bHasNewerVersionExists = CurrentInstanceDataClass->HasAnyClassFlags(CLASS_NewerVersionExists);
+					if (const UClass* InstanceDataClass = Cast<UClass>(InstanceDataType))
+					{
+						bHasNewerVersionExists = InstanceDataClass->HasAnyClassFlags(CLASS_NewerVersionExists);
+					}
+					else if (const UScriptStruct* InstanceDataStruct = Cast<UScriptStruct>(InstanceDataType))
+					{
+						bHasNewerVersionExists = (InstanceDataStruct->StructFlags & STRUCT_NewerVersionExists) != 0;
+					}
 				}
-				else if (const UScriptStruct* CurrentInstanceDataStruct = Cast<UScriptStruct>(CurrentInstanceDataType))
-				{
-					bHasNewerVersionExists = (CurrentInstanceDataStruct->StructFlags & STRUCT_NewerVersionExists) != 0;
-				}
+				return bHasNewerVersionExists;
+			};
 
-				if (bHasNewerVersionExists)
-				{
-					bool bLogError = true;
+			if (HasNewerVersionExists(CurrentInstanceDataType))
+			{
+				bool bLogError = true;
 #if WITH_EDITOR
-					OutOfDateStructs.Add(CurrentInstanceDataType);
-					bLogError = false;
+				OutOfDateStructs.Add(CurrentInstanceDataType);
+				bLogError = false;
 #endif
 
-					if (bLogError)
-					{
-						UE_LOG(LogStateTree, Error, TEXT("%s: node '%s' failed. The source Instance Data type '%s' has a newer version."), *GetFullName(), *WriteToString<64>(Node->StaticStruct()->GetFName()), *WriteToString<64>(CurrentInstanceDataType->GetFName()));
-					}
-
-					bResult = false;
+				if (bLogError)
+				{
+					UE_LOG(LogStateTree, Error, TEXT("%s: node '%s' failed. The source Instance Data type '%s' has a newer version."), *GetFullName(), *WriteToString<64>(Node->StaticStruct()->GetFName()), *WriteToString<64>(CurrentInstanceDataType->GetFName()));
 				}
+
+				bResult = false;
 			}
 
 			{
 				const UStruct* DesiredInstanceDataType = Node->GetInstanceDataType();
+				// The FMyInstance::StaticStruct doesn't get a notification like the other objects when reinstanced.
+				const bool bDesiredHasNewerVersion = HasNewerVersionExists(DesiredInstanceDataType);
 
 				// Use strict testing so that the users will have option to initialize data mismatch if the type changes (even if potentially compatible).
-				if (CurrentInstanceDataType != DesiredInstanceDataType)
+				if (CurrentInstanceDataType != DesiredInstanceDataType
+					&& !bDesiredHasNewerVersion)
 				{
 					bool bLogError = true;
 #if WITH_EDITOR
@@ -574,7 +582,7 @@ bool UStateTree::ValidateInstanceData()
 					const UClass* DesiredInstanceDataClass = Cast<UClass>(DesiredInstanceDataType);
 					if (CurrentInstanceDataClass && DesiredInstanceDataClass)
 					{
-						// Because of the loading order.It's possible that the OnObjectsReinstanced did complete.
+						// Because of the loading order. It's possible that the OnObjectsReinstanced did not completed.
 						if (CurrentInstanceDataClass->ClassGeneratedBy == DesiredInstanceDataClass->ClassGeneratedBy)
 						{
 							OutOfDateStructs.Add(CurrentInstanceDataType);
