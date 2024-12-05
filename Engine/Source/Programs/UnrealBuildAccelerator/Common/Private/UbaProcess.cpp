@@ -1461,10 +1461,13 @@ namespace uba
 						return UBA_EXIT_CODE(19);
 					insres.first->second = imageInfo.isX64;
 				}
-				m_isArm = !insres.first->second;
+				m_isArmBinary = !insres.first->second;
+
+				if (!m_isArmBinary)
+					allowCustomAllocator = false;
 			}
 
-			const char* detoursLib = m_session.m_detoursLibrary[m_isArm].c_str();
+			const char* detoursLib = m_session.m_detoursLibrary[m_isArmBinary].c_str();
 			if (!*detoursLib)
 				detoursLib = UBA_DETOURS_LIBRARY_ANSI;
 

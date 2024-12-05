@@ -56,7 +56,7 @@ namespace uba
 		virtual bool IsRemote() const override { return false; }
 		virtual ProcessExecutionType GetExecutionType() const override { return m_detourEnabled ? ProcessExecutionType_Detoured : ProcessExecutionType_Native; }
 		virtual bool IsChild() override { return m_parentProcess != nullptr; }
-		virtual bool IsArm() override { return m_isArm; }
+		virtual bool IsArm() override { return m_isArmBinary; }
 
 		ProcessImpl(Session& session, u32 id, ProcessImpl* parent, bool detourEnabled);
 		~ProcessImpl();
@@ -140,7 +140,7 @@ namespace uba
 		bool m_gotExitMessage = false;
 		bool m_parentReportedExit = false;
 		bool m_detourEnabled = true;
-		bool m_isArm = false;
+		bool m_isArmBinary = false;
 		TString m_realApplication;
 		const tchar* m_realWorkingDir = nullptr;
 		u64 m_startTime = 0;
