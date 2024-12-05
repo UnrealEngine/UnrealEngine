@@ -442,6 +442,9 @@ namespace uba
 		FilteredLogWriter logWriter(g_consoleLogWriter, quiet ? LogEntryType_Warning : LogEntryType_Detail);
 		LoggerWithWriter logger(logWriter, TC(""));
 
+		if (!IsArmBinary && IsRunningArm())
+			logger.Warning(TC("  Running x64 binary on arm64 system. Use arm binaries instead"));
+
 		bool exit = false;
 		if (deleteCas)
 		{

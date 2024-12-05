@@ -124,6 +124,11 @@ extern "C"
 	uba::NetworkServer* NetworkServer_Create(uba::LogWriter& writer, uba::u32 workerCount, uba::u32 sendSize, uba::u32 receiveTimeoutSeconds, bool useQuic)
 	{
 		using namespace uba;
+
+		if (!IsArmBinary && IsRunningArm())
+			LoggerWithWriter(writer, TC("")).Warning(TC("  Running x64 binary on arm64 system. Use arm binaries instead"));
+
+
 		NetworkBackend* networkBackend;
 		#if UBA_USE_QUIC
 		if (useQuic)
