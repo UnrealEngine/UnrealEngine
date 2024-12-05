@@ -35,7 +35,7 @@ public:
 
 	bool ShouldAlwaysLoadPackageAsync(const FPackagePath& PackagePath) override
 	{
-		return WrappedPackageLoader->ShouldAlwaysLoadPackageAsync(PackagePath);
+		return AutoRTFM::IsClosed() || WrappedPackageLoader->ShouldAlwaysLoadPackageAsync(PackagePath);
 	}
 
 	int32 LoadPackage(

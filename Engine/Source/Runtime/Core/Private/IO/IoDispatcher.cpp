@@ -470,7 +470,7 @@ public:
 		}
 	}
 
-	bool DoesChunkExist(const FIoChunkId& ChunkId) const
+	UE_AUTORTFM_ALWAYS_OPEN bool DoesChunkExist(const FIoChunkId& ChunkId) const
 	{
 		FReadScopeLock _(BackendsLock);
 		for (const FBackendAndPriority& Backend : Backends)
@@ -483,7 +483,7 @@ public:
 		return false;
 	}
 
-	bool DoesChunkExist(const FIoChunkId& ChunkId, const FIoOffsetAndLength& ChunkRange) const
+	UE_AUTORTFM_ALWAYS_OPEN bool DoesChunkExist(const FIoChunkId& ChunkId, const FIoOffsetAndLength& ChunkRange) const
 	{
 		FReadScopeLock _(BackendsLock);
 		for (const FBackendAndPriority& Backend : Backends)
