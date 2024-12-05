@@ -104,6 +104,7 @@ namespace Audio
 		AUDIOEXTENSIONS_API virtual void OnRealizeVirtualizedActiveSound(TArray<FAudioParameter>&& InParameters);
 
 	protected:
+		mutable FCriticalSection AudioParameterCritSec; 
 		TArray<FAudioParameter> AudioParameters;
 		bool bIsVirtualized;
 	};

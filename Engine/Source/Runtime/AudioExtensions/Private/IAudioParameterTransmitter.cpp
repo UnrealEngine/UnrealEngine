@@ -22,6 +22,7 @@ namespace Audio
 
 	bool FParameterTransmitterBase::GetParameter(FName InName, FAudioParameter& OutValue) const
 	{
+		FScopeLock Lock(&AudioParameterCritSec);
 		if (const FAudioParameter* Param = FAudioParameter::FindParam(AudioParameters, InName))
 		{
 			OutValue = *Param;
@@ -33,6 +34,8 @@ namespace Audio
 
 	void FParameterTransmitterBase::ResetParameters() 
 	{
+		FScopeLock Lock(&AudioParameterCritSec);
+
 		AudioParameters.Reset();
 	}
 	
@@ -49,6 +52,8 @@ namespace Audio
 
 	bool FParameterTransmitterBase::SetParameters(TArray<FAudioParameter>&& InParameters)
 	{
+		FScopeLock Lock(&AudioParameterCritSec);
+
 		FAudioParameter::Merge(MoveTemp(InParameters), AudioParameters);
 		return true;
 	}

@@ -169,7 +169,8 @@ void ISoundParameterControllerInterface::SetParameters(TArray<FAudioParameter>&&
 				{
 					if (Audio::IParameterTransmitter* Transmitter = ActiveSound.GetTransmitter())
 					{
-						Transmitter->SetParameters(MoveTemp(Params));
+						TArray<FAudioParameter> Temp = Params;
+						Transmitter->SetParameters(MoveTemp(Temp));
 					}
 				}, GET_STATID(STAT_AudioSetParameters));
 			}
