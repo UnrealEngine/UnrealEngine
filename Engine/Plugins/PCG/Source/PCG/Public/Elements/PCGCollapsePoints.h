@@ -5,6 +5,7 @@
 #include "PCGSettings.h"
 
 #include "Data/PCGPointData.h"
+#include "Utils/PCGPointOctree.h"
 #include "Elements/PCGTimeSlicedElementBase.h"
 #include "Metadata/PCGMetadataAttributeTpl.h"
 #include "Metadata/Accessors/PCGPropertyAccessor.h"
@@ -94,11 +95,11 @@ public:
 
 namespace PCGCollapsePoints
 {
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	struct FCollapsePointsState
 	{
-		// Current iterative state during merge
-		TArray<FPCGPoint> Points;
-		UPCGPointData::PointOctree Octree;
+		TArray<FTransform> PointTransforms;
+		PCGPointOctree::FPointOctree PointOctree;
 
 		TArray<double> Weights;
 		TArray<int> Merged;
@@ -118,8 +119,14 @@ namespace PCGCollapsePoints
 		TArray<TUniquePtr<const IPCGAttributeAccessor>> SourceMergeAccessors;
 		TUniquePtr<const IPCGAttributeAccessorKeys> SourceMergeKeys;
 		TArray<TUniquePtr<IPCGAttributeAccessor>> OutputMergeAccessors;
-	};
 
+		UE_DEPRECATED(5.6, "Use PointTransforms instead")
+		TArray<FPCGPoint> Points;
+
+		UE_DEPRECATED(5.6, "Use PointOctree instead")
+		UPCGPointData::PointOctree Octree;
+	};
+		
 	struct FCollapsePointsSettings
 	{
 		const UPCGCollapsePointsSettings* Settings = nullptr;
@@ -130,17 +137,33 @@ namespace PCGCollapsePoints
 		using MergeSelectionFuncType = void(*)(FPCGContext* /*InContext*/, const FCollapsePointsSettings& /*Settings*/, FCollapsePointsState& /*OutState*/);
 		MergeSelectionFuncType MergeSelectionFunc = nullptr;
 
+		using GetPointPositionFuncType = FVector(*)(const TArray<FTransform>& /*InTransforms*/,const UPCGPointData* /*InPointData*/, int32 /*InPointIndex*/);
+		GetPointPositionFuncType GetPointPositionFunc = nullptr;
+
+		using GetPointReferenceFuncType = PCGPointOctree::FPointRef(*)(const TArray<FTransform>& /*InTransforms*/, const UPCGPointData* /*InPointData*/, int32 /*InPointIndex*/);
+		GetPointReferenceFuncType GetPointReferenceFunc = nullptr;
+
+		using GetPointSearchBoundsFuncType = FBoxCenterAndExtent(*)(const TArray<FTransform>& /*InTransforms*/, const UPCGPointData* /*InPointData*/, int32 /*InPointIndex*/, const double& /*InExtents*/);
+		GetPointSearchBoundsFuncType GetPointSearchBoundsFunc = nullptr;
+
+		double DistanceThreshold = 0.0;
+
 		using GetPositionFuncType = FVector(*)(const FPCGPoint&);
+		
+		UE_DEPRECATED(5.6, "Use GetPointPositionFunc instead")
 		GetPositionFuncType GetPositionFunc = nullptr;
 
 		using GetPointRefFuncType = FPCGPointRef(*)(const FPCGPoint&);
+		
+		UE_DEPRECATED(5.6, "Use GetPointSearchBoundsFunc instead")
 		GetPointRefFuncType GetPointRefFunc = nullptr;
 
 		using GetSearchBoundsFuncType = FBoxCenterAndExtent(*)(const FPCGPoint&, const double&);
+		
+		UE_DEPRECATED(5.6, "Use GetPointSearchBoundsFunc instead")
 		GetSearchBoundsFuncType GetSearchBoundsFunc = nullptr;
-
-		double DistanceThreshold = 0.0;
 	};
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 } // namespace PCGCollapsePoints
 
 class FPCGCollapsePointsElement : public TPCGTimeSlicedElementBase<PCGCollapsePoints::FCollapsePointsSettings, PCGCollapsePoints::FCollapsePointsState>

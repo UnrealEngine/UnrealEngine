@@ -9,6 +9,7 @@
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
 #include "Metadata/Accessors/PCGAttributeAccessorKeys.h"
 
+#include "Algo/Transform.h"
 #include "GameFramework/Actor.h"
 #include "HAL/IConsoleManager.h"
 #include "Serialization/ArchiveCrc32.h"
@@ -253,24 +254,37 @@ void UPCGPointData::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
 {
 	Super::GetResourceSizeEx(CumulativeResourceSize);
 
-	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(Points.GetAllocatedSize() + Octree.GetSizeBytes() + sizeof(Bounds));
+	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(Points.GetAllocatedSize() + Octree.GetSizeBytes() + PCGPointOctree.GetSizeBytes() + sizeof(Bounds));
 }
 
 TArray<FPCGPoint>& UPCGPointData::GetMutablePoints()
 {
 	bOctreeIsDirty = true;
+	bOctreeOldIsDirty = true;
 	bBoundsAreDirty = true;
 	return Points;
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 const UPCGPointData::PointOctree& UPCGPointData::GetOctree() const
+{
+	if (bOctreeOldIsDirty)
+	{
+		RebuildOctreeOld();
+	}
+
+	return Octree;
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+const PCGPointOctree::FPointOctree& UPCGPointData::GetPointOctree() const
 {
 	if (bOctreeIsDirty)
 	{
 		RebuildOctree();
 	}
 
-	return Octree;
+	return PCGPointOctree;
 }
 
 void UPCGPointData::AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const
@@ -369,6 +383,94 @@ FPCGAttributeAccessorMethods UPCGPointData::GetPointAccessorMethods()
 	return Methods;
 }
 
+TArray<FTransform> UPCGPointData::GetTransformsCopy() const
+{
+	TArray<FTransform> Transforms;
+	Transforms.Reserve(Points.Num());
+	Algo::Transform(Points, Transforms, [](const FPCGPoint& Point) { return Point.Transform; });
+	return Transforms;
+}
+
+const FTransform& UPCGPointData::GetTransform(int32 InPointIndex) const
+{
+	return Points[InPointIndex].Transform;
+}
+
+float UPCGPointData::GetDensity(int32 InPointIndex) const
+{
+	return Points[InPointIndex].Density;
+}
+
+const FVector& UPCGPointData::GetBoundsMin(int32 InPointIndex) const
+{
+	return Points[InPointIndex].BoundsMin;
+}
+
+const FVector& UPCGPointData::GetBoundsMax(int32 InPointIndex) const
+{
+	return Points[InPointIndex].BoundsMax;
+}
+
+const FVector4& UPCGPointData::GetColor(int32 InPointIndex) const
+{
+	return Points[InPointIndex].Color;
+}
+
+float UPCGPointData::GetSteepness(int32 InPointIndex) const
+{
+	return Points[InPointIndex].Steepness;
+}
+
+int32 UPCGPointData::GetSeed(int32 InPointIndex) const
+{
+	return Points[InPointIndex].Seed;
+}
+
+int64 UPCGPointData::GetMetadataEntry(int32 InPointIndex) const
+{
+	return Points[InPointIndex].MetadataEntry;
+}
+
+FBoxSphereBounds UPCGPointData::GetDensityBounds(int32 InPointIndex) const
+{
+	return Points[InPointIndex].GetDensityBounds();
+}
+
+FBox UPCGPointData::GetLocalDensityBounds(int32 InPointIndex) const
+{
+	return Points[InPointIndex].GetLocalDensityBounds();
+}
+
+FBox UPCGPointData::GetLocalBounds(int32 InPointIndex) const
+{
+	return Points[InPointIndex].GetLocalBounds();
+}
+
+FVector UPCGPointData::GetLocalCenter(int32 InPointIndex) const
+{
+	return Points[InPointIndex].GetLocalCenter();
+}
+
+FVector UPCGPointData::GetExtents(int32 InPointIndex) const
+{
+	return Points[InPointIndex].GetExtents();
+}
+
+FVector UPCGPointData::GetScaledExtents(int32 InPointIndex) const
+{
+	return Points[InPointIndex].GetScaledExtents();
+}
+
+FVector UPCGPointData::GetLocalSize(int32 InPointIndex) const
+{
+	return Points[InPointIndex].GetLocalSize();
+}
+
+FVector UPCGPointData::GetScaledLocalSize(int32 InPointIndex) const
+{
+	return Points[InPointIndex].GetScaledLocalSize();
+}
+
 FBox UPCGPointData::GetBounds() const
 {
 	if (bBoundsAreDirty)
@@ -413,6 +515,7 @@ void UPCGPointData::CopyPointsFrom(const UPCGPointData* InData, const TArray<int
 
 	bBoundsAreDirty = true;
 	bOctreeIsDirty = true;
+	bOctreeOldIsDirty = true;
 }
 
 void UPCGPointData::SetPoints(const TArray<FPCGPoint>& InPoints)
@@ -506,15 +609,15 @@ bool UPCGPointData::ProjectPoint(const FTransform& InTransform, const FBox& InBo
 		RebuildOctree();
 	}
 
-	TArray<TPair<const FPCGPoint*, FVector::FReal>, TInlineAllocator<4>> Contributions;
+	TArray<TPair<int32, FVector::FReal>, TInlineAllocator<4>> Contributions;
 	const bool bSampleInVolume = (InBounds.GetExtent() != FVector::ZeroVector);
 
 	if (!bSampleInVolume)
 	{
 		const FVector InPosition = InTransform.GetLocation();
-		Octree.FindElementsWithBoundsTest(FBoxCenterAndExtent(InPosition, FVector::Zero()), [&InPosition, &Contributions](const FPCGPointRef& InPointRef) 
+		PCGPointOctree.FindElementsWithBoundsTest(FBoxCenterAndExtent(InPosition, FVector::Zero()), [this, &InPosition, &Contributions](const PCGPointOctree::FPointRef& InPointRef) 
 		{
-			Contributions.Emplace(InPointRef.Point, PCGPointHelpers::InverseEuclidianDistance(*InPointRef.Point, InPosition));
+			Contributions.Emplace(InPointRef.Index, PCGPointHelpers::InverseEuclidianDistance(Points[InPointRef.Index], InPosition));
 		});
 	}
 	else
@@ -522,21 +625,21 @@ bool UPCGPointData::ProjectPoint(const FTransform& InTransform, const FBox& InBo
 		FBox TransformedBounds = InBounds.TransformBy(InTransform);
 		FMatrix InTransformInverseMatrix = InTransform.ToMatrixWithScale().Inverse();
 
-		Octree.FindElementsWithBoundsTest(FBoxCenterAndExtent(TransformedBounds.GetCenter(), TransformedBounds.GetExtent()), [bUseBounds, &InBounds, &InTransformInverseMatrix, &Contributions](const FPCGPointRef& InPointRef) 
+		PCGPointOctree.FindElementsWithBoundsTest(FBoxCenterAndExtent(TransformedBounds.GetCenter(), TransformedBounds.GetExtent()), [this, bUseBounds, &InBounds, &InTransformInverseMatrix, &Contributions](const PCGPointOctree::FPointRef& InPointRef)
 		{
-			const FVector::FReal Contribution = bUseBounds ? PCGPointHelpers::VolumeOverlap(*InPointRef.Point, InBounds, InTransformInverseMatrix) : 1.0;
+			const FVector::FReal Contribution = bUseBounds ? PCGPointHelpers::VolumeOverlap(Points[InPointRef.Index], InBounds, InTransformInverseMatrix) : 1.0;
 			if (Contribution > 0)
 			{
-				Contributions.Emplace(InPointRef.Point, Contribution);
+				Contributions.Emplace(InPointRef.Index, Contribution);
 			}
 		});
 	}
 
 	FVector::FReal SumContributions = 0;
 	FVector::FReal MaxContribution = 0;
-	const FPCGPoint* MaxContributor = nullptr;
+	int32 MaxContributor = INDEX_NONE;
 
-	for (const TPair<const FPCGPoint*, FVector::FReal>& Contribution : Contributions)
+	for (const TPair<int32, FVector::FReal>& Contribution : Contributions)
 	{
 		SumContributions += Contribution.Value;
 
@@ -573,9 +676,9 @@ bool UPCGPointData::ProjectPoint(const FTransform& InTransform, const FBox& InBo
 	FVector4 WeightedColor = FVector4::Zero();
 	float WeightedSteepness = 0;
 
-	for (const TPair<const FPCGPoint*, FVector::FReal> Contribution : Contributions)
+	for (const TPair<int32, FVector::FReal>& Contribution : Contributions)
 	{
-		const FPCGPoint& SourcePoint = *Contribution.Key;
+		const FPCGPoint& SourcePoint = Points[Contribution.Key];
 		const FVector::FReal Weight = Contribution.Value / SumContributions;
 
 		WeightedPosition += SourcePoint.Transform.GetLocation() * Weight;
@@ -596,7 +699,7 @@ bool UPCGPointData::ProjectPoint(const FTransform& InTransform, const FBox& InBo
 		WeightedColor += SourcePoint.Color * Weight;
 		WeightedSteepness += SourcePoint.Steepness * Weight;
 
-		ContributionsForMetadata.Emplace(Contribution.Key, static_cast<float>(Weight));
+		ContributionsForMetadata.Emplace(&Points[Contribution.Key], static_cast<float>(Weight));
 	}
 
 	// Finally, apply changes to point, based on the projection settings
@@ -638,7 +741,7 @@ bool UPCGPointData::ProjectPoint(const FTransform& InTransform, const FBox& InBo
 	{
 		//TRACE_CPUPROFILER_EVENT_SCOPE(UPCGPointData::SamplePoint::SetupMetadata);
 		// Initialise metadata entry for this temporary point
-		UPCGMetadataAccessorHelpers::InitializeMetadataWithParent(OutPoint, OutMetadata, *MaxContributor, Metadata);
+		UPCGMetadataAccessorHelpers::InitializeMetadataWithParent(OutPoint, OutMetadata, Points[MaxContributor], Metadata);
 
 		if (ContributionsForMetadata.Num() > 1)
 		{
@@ -647,6 +750,32 @@ bool UPCGPointData::ProjectPoint(const FTransform& InTransform, const FBox& InBo
 	}
 
 	return true;
+}
+
+void UPCGPointData::RebuildOctreeOld() const
+{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FScopeLock Lock(&CachedDataLock);
+
+	if (!bOctreeOldIsDirty)
+	{
+		return;
+	}
+
+	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGPointData::RebuildOctree)
+	check(bOctreeOldIsDirty);
+
+	FBox PointBounds = GetBounds();
+	TOctree2<FPCGPointRef, FPCGPointRefSemantics> NewOctree(PointBounds.GetCenter(), PointBounds.GetExtent().Length());
+
+	for (const FPCGPoint& Point : Points)
+	{
+		NewOctree.AddElement(FPCGPointRef(Point));
+	}
+
+	Octree = MoveTemp(NewOctree);
+	bOctreeOldIsDirty = false;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 void UPCGPointData::RebuildOctree() const
@@ -662,14 +791,14 @@ void UPCGPointData::RebuildOctree() const
 	check(bOctreeIsDirty);
 
 	FBox PointBounds = GetBounds();
-	TOctree2<FPCGPointRef, FPCGPointRefSemantics> NewOctree(PointBounds.GetCenter(), PointBounds.GetExtent().Length());
+	PCGPointOctree::FPointOctree NewOctree(PointBounds.GetCenter(), PointBounds.GetExtent().Length());
 
-	for (const FPCGPoint& Point : Points)
+	for (int32 Index = 0; Index < Points.Num(); ++Index)
 	{
-		NewOctree.AddElement(FPCGPointRef(Point));
+		NewOctree.AddElement(PCGPointOctree::FPointRef(Index, Points[Index].GetDensityBounds()));
 	}
 
-	Octree = MoveTemp(NewOctree);
+	PCGPointOctree = MoveTemp(NewOctree);
 	bOctreeIsDirty = false;
 }
 

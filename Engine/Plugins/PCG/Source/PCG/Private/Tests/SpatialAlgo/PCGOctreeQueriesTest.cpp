@@ -58,6 +58,17 @@ bool FPCGOctreeQueriesTest_Sphere::RunTest(const FString& Parameters)
 
 	UTEST_EQUAL("We found the expected number of points", CountFound, ExpectedIndexes.Num());
 
+	CountFound = 0;
+	UPCGOctreeQueries::ForEachPointInsideSphere(InputPointData, FVector::ZeroVector, 350.0, [&ExpectedIndexes, &CountFound](const UPCGBasePointData* PointData, int32 PointIndex, double)
+	{
+		if (ExpectedIndexes.Contains(PointIndex))
+		{
+			++CountFound;
+		}
+	});
+
+	UTEST_EQUAL("We found the expected number of points", CountFound, ExpectedIndexes.Num());
+
 	return true;
 }
 

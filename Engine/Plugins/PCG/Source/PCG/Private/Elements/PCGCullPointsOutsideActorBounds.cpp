@@ -98,12 +98,13 @@ bool FPCGCullPointsOutsideActorBoundsElement::ExecuteInternal(FPCGContext* Conte
 			TArray<FPCGPoint>& CulledPoints = CulledPointsData->GetMutablePoints();
 
 			// TODO: split up this query across mutiple threads, but will make gathering the point a bit harder
-			const UPCGPointData::PointOctree& InputOctree = InputPointData->GetOctree();
+			const PCGPointOctree::FPointOctree& InputOctree = InputPointData->GetPointOctree();
+			const TArray<FPCGPoint>& InputPoints = InputPointData->GetPoints();
 			FBoxCenterAndExtent BoxCenterAndExtents(BoundsBox);
 
-			InputOctree.FindElementsWithBoundsTest(BoxCenterAndExtents, [&CulledPoints](const FPCGPointRef& PointRef)
+			InputOctree.FindElementsWithBoundsTest(BoxCenterAndExtents, [&InputPoints , &CulledPoints](const PCGPointOctree::FPointRef& PointRef)
 			{
-				CulledPoints.Add(*PointRef.Point);
+				CulledPoints.Add(InputPoints[PointRef.Index]);
 			});
 
 			if (!CulledPoints.IsEmpty())

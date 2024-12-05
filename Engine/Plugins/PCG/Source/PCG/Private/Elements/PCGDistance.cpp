@@ -278,16 +278,15 @@ bool FPCGDistanceElement::ExecuteInternal(FPCGContext* Context) const
 			FVector MinDistanceVector = FVector::ZeroVector;
 
 			// Signed distance field for calculating the closest point of source and target
-			auto CalculateSDF = [&MinDistanceSquared, &MinDistanceVector, &SourcePoint, SourceCenter, SourceShape, TargetShape](const FPCGPointRef& TargetPointRef)
+			auto CalculateSDF = [&MinDistanceSquared, &MinDistanceVector, &SourcePoint, SourceCenter, SourceShape, TargetShape](const FPCGPoint& TargetPoint, const FBoxSphereBounds& Bounds)
 			{
 				// If the source pointer and target pointer are the same, ignore distance to the exact same point
-				if (&SourcePoint == TargetPointRef.Point)
+				if (&SourcePoint == &TargetPoint)
 				{
 					return;
 				}
 
-				const FPCGPoint& TargetPoint = *TargetPointRef.Point;
-				const FVector& TargetCenter = TargetPointRef.Bounds.Origin;
+				const FVector& TargetCenter = Bounds.Origin;
 
 				const FVector SourceShapePos = PCGDistance::CalcPosition(SourceShape, SourcePoint, TargetPoint, SourceCenter, TargetCenter);
 				const FVector TargetShapePos = PCGDistance::CalcPosition(TargetShape, TargetPoint, SourcePoint, TargetCenter, SourceCenter);
@@ -309,11 +308,14 @@ bool FPCGDistanceElement::ExecuteInternal(FPCGContext* Context) const
 			{
 				check(TargetPointData);
 				
-				const UPCGPointData::PointOctree& Octree = TargetPointData->GetOctree();
+				const PCGPointOctree::FPointOctree& Octree = TargetPointData->GetPointOctree();
+				const TArray<FPCGPoint>& TargetPoints = TargetPointData->GetPoints();
 
-				Octree.FindElementsWithBoundsTest(
-						FBoxCenterAndExtent(SourceQueryBounds.Origin, SourceQueryBounds.BoxExtent),
-						CalculateSDF);
+				Octree.FindElementsWithBoundsTest(FBoxCenterAndExtent(SourceQueryBounds.Origin, SourceQueryBounds.BoxExtent),
+					[&TargetPoints, &CalculateSDF](const PCGPointOctree::FPointRef& InPointRef)
+					{
+						CalculateSDF(TargetPoints[InPointRef.Index], InPointRef.Bounds);
+					});
 			};
 
 			if (Settings->bCheckSourceAgainstRespectiveTarget)

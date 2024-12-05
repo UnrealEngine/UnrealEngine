@@ -35,9 +35,9 @@ namespace PCGCollapsePoints
 				const double WeightSum = PrimaryWeight + SecondaryWeight;
 
 				double Alpha = FMath::IsNearlyZero(WeightSum) ? 0.5 : (SecondaryWeight / WeightSum);
-				const FVector DeltaPosition = Settings.GetPositionFunc(OutState.Points[SecondaryPointIndex]) - Settings.GetPositionFunc(OutState.Points[PrimaryPointIndex]);
+				const FVector DeltaPosition = Settings.GetPointPositionFunc(OutState.PointTransforms, OutState.SourceData, SecondaryPointIndex) - Settings.GetPointPositionFunc(OutState.PointTransforms, OutState.SourceData, PrimaryPointIndex);
 
-				OutState.Points[PrimaryPointIndex].Transform.AddToTranslation(Alpha * DeltaPosition);
+				OutState.PointTransforms[PrimaryPointIndex].AddToTranslation(Alpha * DeltaPosition);
 				OutState.Weights[PrimaryPointIndex] = WeightSum;
 				OutState.Merged[SecondaryPointIndex] = PrimaryPointIndex;
 			}
@@ -46,18 +46,18 @@ namespace PCGCollapsePoints
 		void RebuildOctree(FPCGContext* InContext, const FCollapsePointsSettings& Settings, FCollapsePointsState& OutState)
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(PCGCollapsePointsElement::Algo::RebuildOctree);
-			check(OutState.SourceData && OutState.Merged.Num() == OutState.Points.Num());
+			check(OutState.SourceData && OutState.Merged.Num() == OutState.SourceData->GetNumPoints());
 
-			UPCGPointData::PointOctree NewOctree(OutState.SourceData->GetBounds().GetCenter(), OutState.SourceData->GetBounds().GetExtent().Length());
-			for (int PointIndex = 0; PointIndex < OutState.Points.Num(); ++PointIndex)
+			PCGPointOctree::FPointOctree NewOctree(OutState.SourceData->GetBounds().GetCenter(), OutState.SourceData->GetBounds().GetExtent().Length());
+			for (int PointIndex = 0; PointIndex < OutState.SourceData->GetNumPoints(); ++PointIndex)
 			{
 				if (OutState.Merged[PointIndex] == INDEX_NONE)
 				{
-					NewOctree.AddElement(Settings.GetPointRefFunc(OutState.Points[PointIndex]));
+					NewOctree.AddElement(Settings.GetPointReferenceFunc(OutState.PointTransforms, OutState.SourceData, PointIndex));
 				}
 			}
 
-			OutState.Octree = MoveTemp(NewOctree);
+			OutState.PointOctree = MoveTemp(NewOctree);
 		}
 	}
 
@@ -95,17 +95,17 @@ namespace PCGCollapsePoints
 				bool bHasColocatedPoint = false;
 
 				const double Extents = UE_DOUBLE_SQRT_2 * Settings.DistanceThreshold;
-				FBoxCenterAndExtent SearchBounds = Settings.GetSearchBoundsFunc(OutState.Points[PointIndex], Extents);
-				OutState.Octree.FindElementsWithBoundsTest(SearchBounds, [&Settings, PointIndex, &MinSqrDistance, &ClosestUnvisitedIndex, &bHasColocatedPoint, &OutState](const FPCGPointRef& PointRef)
+				FBoxCenterAndExtent SearchBounds = Settings.GetPointSearchBoundsFunc(OutState.PointTransforms, OutState.SourceData, PointIndex, Extents);
+				OutState.PointOctree.FindElementsWithBoundsTest(SearchBounds, [&Settings, PointIndex, &MinSqrDistance, &ClosestUnvisitedIndex, &bHasColocatedPoint, &OutState](const PCGPointOctree::FPointRef& PointRef)
 				{
-					int NeighborIndex = PointRef.Point - OutState.Points.GetData();
+					int NeighborIndex = PointRef.Index;
 
 					if (OutState.Merged[NeighborIndex] != INDEX_NONE || OutState.Visited[NeighborIndex])
 					{
 						return;
 					}
 
-					double SqrDistance = (Settings.GetPositionFunc(OutState.Points[PointIndex]) - Settings.GetPositionFunc(OutState.Points[NeighborIndex])).SquaredLength();
+					double SqrDistance = (Settings.GetPointPositionFunc(OutState.PointTransforms, OutState.SourceData, PointIndex) - Settings.GetPointPositionFunc(OutState.PointTransforms, OutState.SourceData, NeighborIndex)).SquaredLength();
 
 					if (FMath::IsNearlyZero(SqrDistance))
 					{
@@ -154,34 +154,39 @@ namespace PCGCollapsePoints
 
 	namespace ComparisonModes
 	{
-		FVector GetPosition(const FPCGPoint& InPoint)
+		FVector GetPosition(const TArray<FTransform>& InTransforms, const UPCGPointData* InPointData, int32 InIndex)
 		{
-			return InPoint.Transform.GetLocation();
+			return InTransforms[InIndex].GetLocation();
 		}
 
-		FVector GetCenter(const FPCGPoint& InPoint)
+		FVector GetCenter(const TArray<FTransform>& InTransforms, const UPCGPointData* InPointData, int32 InIndex)
 		{
-			return InPoint.Transform.TransformPosition(InPoint.GetLocalCenter());
+			return InTransforms[InIndex].TransformPosition(InPointData->GetLocalCenter(InIndex));
 		}
 
-		FPCGPointRef GetPositionPointRef(const FPCGPoint& InPoint)
+		PCGPointOctree::FPointRef GetPositionPointRef(const TArray<FTransform>& InTransforms, const UPCGPointData* InPointData, int32 InIndex)
 		{
-			return FPCGPointRef(InPoint, FBox(FVector::ZeroVector, FVector::ZeroVector));
+			check(InPointData);
+			return PCGPointOctree::FPointRef(InIndex, FBox(FVector::ZeroVector, FVector::ZeroVector).TransformBy(InTransforms[InIndex]));
 		}
 
-		FPCGPointRef GetCenterPointRef(const FPCGPoint& InPoint)
+		PCGPointOctree::FPointRef GetCenterPointRef(const TArray<FTransform>& InTransforms, const UPCGPointData* InPointData, int32 InIndex)
 		{
-			return FPCGPointRef(InPoint, FBox(InPoint.GetLocalCenter(), InPoint.GetLocalCenter()));
+			check(InPointData);
+			const FVector LocalCenter = InPointData->GetLocalCenter(InIndex);
+			return PCGPointOctree::FPointRef(InIndex, FBox(LocalCenter, LocalCenter).TransformBy(InTransforms[InIndex]));
 		}
 
-		FBoxCenterAndExtent GetPositionSearchBounds(const FPCGPoint& InPoint, const double& Extents)
+		FBoxCenterAndExtent GetPositionSearchBounds(const TArray<FTransform>& InTransforms, const UPCGPointData* InPointData, int32 InIndex, const double& Extents)
 		{
-			return FBoxCenterAndExtent(InPoint.Transform.GetLocation(), FVector(Extents, Extents, Extents));
+			check(InPointData);
+			return FBoxCenterAndExtent(InTransforms[InIndex].GetLocation(), FVector(Extents, Extents, Extents));
 		}
 
-		FBoxCenterAndExtent GetCenterSearchBounds(const FPCGPoint& InPoint, const double& Extents)
+		FBoxCenterAndExtent GetCenterSearchBounds(const TArray<FTransform>& InTransforms, const UPCGPointData* InPointData, int32 InIndex, const double& Extents)
 		{
-			return FBoxCenterAndExtent(InPoint.Transform.TransformPosition(InPoint.GetLocalCenter()), FVector(Extents, Extents, Extents));
+			check(InPointData);
+			return FBoxCenterAndExtent(InTransforms[InIndex].TransformPosition(InPointData->GetLocalCenter(InIndex)), FVector(Extents, Extents, Extents));
 		}
 	}
 } // namespace PCGCollapsePoints
@@ -236,9 +241,9 @@ bool FPCGCollapsePointsElement::PrepareDataInternal(FPCGContext* InContext) cons
 	Context->InitializePerExecutionState([Settings](const ContextType*, ExecStateType& OutState)
 	{
 		PCGCollapsePoints::FCollapsePointsSettings::PairSelectionFuncType PairSelectionFunc = nullptr;
-		PCGCollapsePoints::FCollapsePointsSettings::GetPositionFuncType GetPositionFunc = nullptr;
-		PCGCollapsePoints::FCollapsePointsSettings::GetPointRefFuncType GetPointRefFunc = nullptr;
-		PCGCollapsePoints::FCollapsePointsSettings::GetSearchBoundsFuncType GetSearchBoundsFunc = nullptr;
+		PCGCollapsePoints::FCollapsePointsSettings::GetPointPositionFuncType GetPointPositionFunc = nullptr;
+		PCGCollapsePoints::FCollapsePointsSettings::GetPointReferenceFuncType GetPointReferenceFunc = nullptr;
+		PCGCollapsePoints::FCollapsePointsSettings::GetPointSearchBoundsFuncType GetPointSearchBoundsFunc = nullptr;
 
 		if (Settings->Mode == EPCGCollapseMode::PairwiseClosest)
 		{
@@ -255,15 +260,15 @@ bool FPCGCollapsePointsElement::PrepareDataInternal(FPCGContext* InContext) cons
 
 		if (Settings->ComparisonMode == EPCGCollapseComparisonMode::Position)
 		{
-			GetPositionFunc = PCGCollapsePoints::ComparisonModes::GetPosition;
-			GetPointRefFunc = PCGCollapsePoints::ComparisonModes::GetPositionPointRef;
-			GetSearchBoundsFunc = PCGCollapsePoints::ComparisonModes::GetPositionSearchBounds;
+			GetPointPositionFunc = PCGCollapsePoints::ComparisonModes::GetPosition;
+			GetPointReferenceFunc = PCGCollapsePoints::ComparisonModes::GetPositionPointRef;
+			GetPointSearchBoundsFunc = PCGCollapsePoints::ComparisonModes::GetPositionSearchBounds;
 		}
 		else if (Settings->ComparisonMode == EPCGCollapseComparisonMode::Center)
 		{
-			GetPositionFunc = PCGCollapsePoints::ComparisonModes::GetCenter;
-			GetPointRefFunc = PCGCollapsePoints::ComparisonModes::GetCenterPointRef;
-			GetSearchBoundsFunc = PCGCollapsePoints::ComparisonModes::GetCenterSearchBounds;
+			GetPointPositionFunc = PCGCollapsePoints::ComparisonModes::GetCenter;
+			GetPointReferenceFunc = PCGCollapsePoints::ComparisonModes::GetCenterPointRef;
+			GetPointSearchBoundsFunc = PCGCollapsePoints::ComparisonModes::GetCenterSearchBounds;
 		}
 		else
 		{
@@ -271,14 +276,15 @@ bool FPCGCollapsePointsElement::PrepareDataInternal(FPCGContext* InContext) cons
 		}
 
 		check(PairSelectionFunc);
+
 		OutState = PCGCollapsePoints::FCollapsePointsSettings
 		{
 			.Settings = Settings,
 			.PairSelectionFunc = PairSelectionFunc,
 			.MergeSelectionFunc = PCGCollapsePoints::Algo::MergePairs,
-			.GetPositionFunc = GetPositionFunc,
-			.GetPointRefFunc = GetPointRefFunc,
-			.GetSearchBoundsFunc = GetSearchBoundsFunc,
+			.GetPointPositionFunc = GetPointPositionFunc,
+			.GetPointReferenceFunc = GetPointReferenceFunc,
+			.GetPointSearchBoundsFunc = GetPointSearchBoundsFunc,
 			.DistanceThreshold = Settings->DistanceThreshold
 		};
 
@@ -296,14 +302,14 @@ bool FPCGCollapsePointsElement::PrepareDataInternal(FPCGContext* InContext) cons
 
 		OutState.SourceData = PointData;
 
-		const TArray<FPCGPoint>& Points = PointData->GetPoints();
-		const int32 NumPoints = Points.Num();
-
 		// Get points, octree will be rebuilt later
-		OutState.Points = Points;
+		OutState.PointTransforms = PointData->GetTransformsCopy();
 
 		// Get weights
+		const int32 NumPoints = PointData->GetNumPoints();
 		OutState.Weights.SetNumUninitialized(NumPoints);
+
+		ensure(OutState.PointTransforms.Num() == OutState.Weights.Num());
 
 		if (Settings->bUseMergeWeightAttribute)
 		{

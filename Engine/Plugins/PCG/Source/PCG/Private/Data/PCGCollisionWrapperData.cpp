@@ -320,28 +320,30 @@ bool UPCGCollisionWrapperData::SamplePoint(const FTransform& InTransform, const 
 	// For all touching points, check against the actual physics shape we have for that point
 	// E.g. get the point collision attribute value, match to our internal list, get the shape (might require loading), then test against the matching shapes
 	// note that we need to place the stuff in the right referential too, since our shapes will all be at the origin
-	const UPCGPointData::PointOctree& Octree = GetPointData()->GetOctree();
+	const PCGPointOctree::FPointOctree& Octree = GetPointData()->GetPointOctree();
 
 	float Density = 0;
 	FBox TransformedBounds = InBounds.TransformBy(InTransform);
 
-	Octree.FindElementsWithBoundsTest(FBoxCenterAndExtent(TransformedBounds.GetCenter(), TransformedBounds.GetExtent()), [this, &InTransform, &InBounds, &Density](const FPCGPointRef& InPointRef)
+	Octree.FindElementsWithBoundsTest(FBoxCenterAndExtent(TransformedBounds.GetCenter(), TransformedBounds.GetExtent()), [this, &InTransform, &InBounds, &Density](const PCGPointOctree::FPointRef& InPointRef)
 	{
-		if (InPointRef.Point->Density < Density)
+		const float PointDensity = GetPointData()->GetDensity(InPointRef.Index);
+
+		if (PointDensity < Density)
 		{
 			return;
 		}
 
 		bool bHasOverlap = false;
 
-		FTransform RelativeTransform = InTransform.GetRelativeTransform(InPointRef.Point->Transform);
+		FTransform RelativeTransform = InTransform.GetRelativeTransform(GetPointData()->GetTransform(InPointRef.Index));
 		FCollisionShape CollisionShape;
 		CollisionShape.SetBox(FVector3f(InBounds.GetExtent() * RelativeTransform.GetScale3D()));
 		FPhysicsShapeAdapter CollAdapter(RelativeTransform.GetRotation(), CollisionShape);
 		const FPhysicsGeometry& Geom = CollAdapter.GetGeometry();
 		FTransform GeomTransform = CollAdapter.GetGeomPose(RelativeTransform.GetLocation());
 
-		const int32 EntryIndex = InPointRef.Point - GetPointData()->GetPoints().GetData();
+		const int32 EntryIndex = InPointRef.Index;
 		const PhysicsInterfaceTypes::FInlineShapeArray& Shapes = GetCachedShapes(EntryIndex);
 
 		if (!Shapes.IsEmpty())
@@ -366,7 +368,7 @@ bool UPCGCollisionWrapperData::SamplePoint(const FTransform& InTransform, const 
 
 		if (bHasOverlap)
 		{
-			Density = InPointRef.Point->Density;
+			Density = PointDensity;
 		}
 	});
 

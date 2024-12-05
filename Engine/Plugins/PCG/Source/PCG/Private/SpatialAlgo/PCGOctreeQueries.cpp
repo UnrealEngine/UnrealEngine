@@ -5,7 +5,7 @@
 namespace PCGOctreeQueries
 {
 	/** Factorize the logic for all GetClosest/GetFarthest, as the only thing that changes is the StartingDistance and the Condition. */
-	template <typename Func = TFunctionRef<bool(double ChosenPointDistance, const FPCGPoint& CurrentPoint, double SquaredDistance)>>
+	template <typename Func = TFunctionRef<bool(double ChosenPointDistance, int32 PointIndex, double SquaredDistance)>>
 	const FPCGPoint* GetPointInSphereUnderCondition(const UPCGPointData* InPointData, const FVector& InCenter, const double InSearchDistance, const double InStartingDistance, Func Condition)
 	{
 		if (!InPointData)
@@ -15,14 +15,16 @@ namespace PCGOctreeQueries
 
 		const FPCGPoint* ChosenPoint = nullptr;
 		const double SearchDistance = FMath::Max(InSearchDistance, 0.0);
+		const TArray<FPCGPoint>& Points = InPointData->GetPoints();
 
 		double ChosenPointDistance = InStartingDistance;
-		UPCGOctreeQueries::ForEachPointInsideSphere(InPointData, InCenter, SearchDistance, [&ChosenPointDistance, &ChosenPoint, Condition = std::move(Condition)](const FPCGPoint& Point, double SquaredDistance)
+		UPCGOctreeQueries::ForEachPointInsideSphere(InPointData, InCenter, SearchDistance, [&Points, &ChosenPointDistance, &ChosenPoint, Condition = std::move(Condition)](const UPCGBasePointData* BasePointData, int32 PointIndex, double SquaredDistance)
 		{
-			if (Condition(ChosenPointDistance, Point, SquaredDistance))
+			const FPCGPoint& PCGPoint = Points[PointIndex];
+			if (Condition(ChosenPointDistance, PCGPoint, SquaredDistance))
 			{
 				ChosenPointDistance = SquaredDistance;
-				ChosenPoint = &Point;
+				ChosenPoint = &PCGPoint;
 			}
 		});
 
@@ -38,11 +40,13 @@ TArray<FPCGPoint> UPCGOctreeQueries::GetPointsInsideBounds(const UPCGPointData* 
 	}
 
 	TArray<FPCGPoint> Result;
-	InPointData->GetOctree().FindElementsWithBoundsTest(InBounds, [&Result](const FPCGPointRef& PointRef)
+	const TArray<FPCGPoint>& Points = InPointData->GetPoints();
+
+	InPointData->GetPointOctree().FindElementsWithBoundsTest(InBounds, [&Points, &Result](const PCGPointOctree::FPointRef& PointRef)
 	{
-		if (ensure(PointRef.Point))
+		if (Points.IsValidIndex(PointRef.Index))
 		{
-			Result.Add(*PointRef.Point);
+			Result.Add(Points[PointRef.Index]);
 		}
 	});
 

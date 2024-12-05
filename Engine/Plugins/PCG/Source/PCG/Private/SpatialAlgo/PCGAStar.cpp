@@ -189,14 +189,17 @@ ESearchResult ExecuteSearchIteration(const FSearchSettings& SearchSettings, FSea
 		PerPointProcessing(CurrentGoal, MinSquaredDistanceToGoal);
 	}
 
+	const TArray<FPCGPoint>& Points = SearchState.OriginatingPointData->GetPoints();
+
 	// Gather neighbors within the search radius.
 	UPCGOctreeQueries::ForEachPointInsideSphere(
 		SearchState.OriginatingPointData,
 		NodeList[CurrentNodeIndex].PCGPoint->Transform.GetLocation(),
-		SearchSettings.SearchDistance,
-		[&PerPointProcessing](const FPCGPointRef& PointRef, const double DistanceToPointSquared)
+ 		SearchSettings.SearchDistance,
+		[&Points, &PerPointProcessing](const UPCGBasePointData* BasePointData, int32 PointIndex, const double DistanceToPointSquared)
 		{
-			PerPointProcessing(PointRef.Point, DistanceToPointSquared);
+			const FPCGPoint* PCGPoint = &Points[PointIndex];
+			PerPointProcessing(PCGPoint, DistanceToPointSquared);
 		});
 
 	// This node has been completely evaluated.

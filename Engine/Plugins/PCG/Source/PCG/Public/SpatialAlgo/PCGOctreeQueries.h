@@ -21,8 +21,8 @@ private:
 
 public:
 	/** Query the internal octree to call a func on all points within some sphere. Callback takes the point (as const ref) and its squared distance to the center. */
-	template <typename Func = TFunctionRef<void(const FPCGPoint& Point, double SquaredDistance)>>
-	static void ForEachPointInsideSphere(const UPCGPointData* InPointData, const FVector& InCenter, const double InRadius, Func Callback);
+	template <typename Func = TFunctionRef<void(const UPCGBasePointData* PointData, int32 Index, double SquaredDistance)>>
+	static PCG_API void ForEachPointInsideSphere(const UPCGBasePointData* InPointData, const FVector& InCenter, const double InRadius, Func InCallback);
 
 	/** Get the closest point to a given position within the search distance, If bInDiscardCenter is true, will reject any points that are exactly at the center. Returns null if not found. */
 	static PCG_API const FPCGPoint* GetClosestPoint(const UPCGPointData* InPointData, const FVector& InCenter, const bool bInDiscardCenter, const double InSearchDistance = DefaultSearchDistance);
@@ -65,7 +65,7 @@ private:
 };
 
 template <typename Func>
-void UPCGOctreeQueries::ForEachPointInsideSphere(const UPCGPointData* InPointData, const FVector& InCenter, const double InRadius, Func Callback)
+void UPCGOctreeQueries::ForEachPointInsideSphere(const UPCGBasePointData* InPointData, const FVector& InCenter, const double InRadius, Func Callback)
 {
 	if (!InPointData)
 	{
@@ -75,18 +75,30 @@ void UPCGOctreeQueries::ForEachPointInsideSphere(const UPCGPointData* InPointDat
 	const double Extents = UE_DOUBLE_SQRT_2 * InRadius;
 	const double SquaredRadius = InRadius * InRadius;
 	FBoxCenterAndExtent SearchBounds(InCenter, FVector(Extents, Extents, Extents));
-
-	InPointData->GetOctree().FindElementsWithBoundsTest(SearchBounds, [&InCenter, SquaredRadius, Callback = std::move(Callback)](const FPCGPointRef& PointRef)
+	
+	// To support previous callback
+	const UPCGPointData* PointData = Cast<UPCGPointData>(InPointData);
+	const TArray<FPCGPoint>* Points = PointData ? &PointData->GetPoints() : nullptr;
+		
+	InPointData->GetPointOctree().FindElementsWithBoundsTest(SearchBounds, [InPointData, Points, &InCenter, SquaredRadius, Callback = std::move(Callback)](const PCGPointOctree::FPointRef& PointRef)
 	{
-		if (!PointRef.Point)
+		if (!InPointData->IsValidRef(PointRef))
 		{
 			return;
 		}
 
-		const double SquaredDistance = FVector::DistSquared(InCenter, PointRef.Point->Transform.GetLocation());
+		const double SquaredDistance = FVector::DistSquared(InCenter, Points ? (*Points)[PointRef.Index].Transform.GetLocation() : InPointData->GetTransform(PointRef.Index).GetLocation());
 		if (SquaredDistance <= SquaredRadius)
 		{
-			Callback(*PointRef.Point, SquaredDistance);
+			if constexpr (std::is_invocable_v<Func, const FPCGPoint&, double>)
+			{
+				check(Points);
+				Callback((*Points)[PointRef.Index], SquaredDistance);
+			}
+			else
+			{
+				Callback(InPointData, PointRef.Index, SquaredDistance);
+			}
 		}
 	});
 }

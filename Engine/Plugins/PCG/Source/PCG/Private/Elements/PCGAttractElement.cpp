@@ -127,9 +127,8 @@ namespace PCGAttractElement
 						OutAttractData.TargetPointData,
 						SourcePoints[Index].Transform.GetLocation(),
 						AttractSettings->Distance,
-						[Index, &OutAttractData, &MinDistanceSquared, &ClosestTargetIndex, &bFoundColocatedPoint](const FPCGPointRef& PointRef, const double DistanceSquared)
+						[Index, &OutAttractData, &MinDistanceSquared, &ClosestTargetIndex, &bFoundColocatedPoint](const UPCGBasePointData* PointData, int32 TargetIndex, const double DistanceSquared)
 						{
-							const int32 TargetIndex = PointRef.Point - OutAttractData.TargetPointData->GetPoints().GetData();
 							// Ignore self-selection
 							if (TargetIndex == Index)
 							{
@@ -183,10 +182,8 @@ namespace PCGAttractElement
 					OutAttractData.TargetPointData,
 					SourcePoints[Index].Transform.GetLocation(),
 					AttractSettings->Distance,
-					[Index, &OutAttractData](const FPCGPointRef& PointRef, const double DistanceSquared)
+					[Index, &OutAttractData](const UPCGBasePointData* PointData, int32 TargetIndex, const double DistanceSquared)
 					{
-						const int32 TargetIndex = PointRef.Point - OutAttractData.TargetPointData->GetPoints().GetData();
-
 						if (OutAttractData.Mapping[Index] == INDEX_NONE)
 						{
 							OutAttractData.Mapping[Index] = TargetIndex;

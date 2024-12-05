@@ -194,11 +194,11 @@ bool FPCGBlurElement::ExecuteInternal(FPCGContext* InContext) const
 				{
 					const FPCGPoint& Point = IterState.InputPointData->GetPoints()[ReadIndex];
 					const FVector PointLocation = Point.Transform.GetLocation();
-					TArray<TTuple<const FPCGPoint*, double>> NeighborsAndDistance;
+					TArray<TTuple<int32, double>> NeighborsAndDistance;
 
-					UPCGOctreeQueries::ForEachPointInsideSphere(IterState.InputPointData, PointLocation, Settings->SearchDistance, [&NeighborsAndDistance](const FPCGPoint& Neighbor, double SquaredDistance)
+					UPCGOctreeQueries::ForEachPointInsideSphere(IterState.InputPointData, PointLocation, Settings->SearchDistance, [&NeighborsAndDistance](const UPCGBasePointData* PointData, int32 Neighbor, double SquaredDistance)
 					{
-						NeighborsAndDistance.Emplace(&Neighbor, SquaredDistance);
+						NeighborsAndDistance.Emplace(Neighbor, SquaredDistance);
 					});
 
 					if (!ensure(!NeighborsAndDistance.IsEmpty()))
@@ -206,10 +206,9 @@ bool FPCGBlurElement::ExecuteInternal(FPCGContext* InContext) const
 						return true;
 					}
 
-					auto GetNeighborValue = [TypedReadBuffer, &IterState](const FPCGPoint* Neighbor) -> AttributeType
+					auto GetNeighborValue = [TypedReadBuffer, &IterState](int32 NeighborIndex) -> AttributeType
 					{
 						// Pointer arithmetic to know the neighbor index.
-						const int32 NeighborIndex = static_cast<int32>(Neighbor - IterState.InputPointData->GetPoints().GetData());
 						return TypedReadBuffer[NeighborIndex];
 					};
 
@@ -228,7 +227,7 @@ bool FPCGBlurElement::ExecuteInternal(FPCGContext* InContext) const
 							switch (Settings->BlurMode)
 							{
 							case EPCGBlurElementMode::Linear:
-								Weight = 1.0 - FVector::Distance(PointLocation, Neighbor->Transform.GetLocation()) / Settings->SearchDistance;
+								Weight = 1.0 - FVector::Distance(PointLocation, IterState.InputPointData->GetTransform(Neighbor).GetLocation()) / Settings->SearchDistance;
 								break;
 							case EPCGBlurElementMode::Gaussian:
 								Weight = GaussianRatio * FMath::Exp(-SquaredDistance * GaussianExpRatio);
