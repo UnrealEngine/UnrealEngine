@@ -8,30 +8,26 @@
 
 namespace UE::CoreRedirects::Private
 {
-	FCoreRedirectsContext GlobalCoreRedirectContext;
+	FCoreRedirectsContext GlobalCoreRedirectContext(TEXT("Global CoreRedirect Context"));
 	thread_local FCoreRedirectsContext* ThreadCoreRedirectContext = nullptr;
 }
 
-FCoreRedirectsContext::FCoreRedirectsContext()
-	: bInitialized(false)
-	, Flags(EFlags::Default)
+FCoreRedirectsContext::FCoreRedirectsContext(const FString& ContextName)
+	: Name(ContextName)
+	, bInitialized(false)
+	, bInDebugMode(false)
 	, bValidatedOnce(false)
 {
 }
 
-FCoreRedirectsContext::FCoreRedirectsContext(const FCoreRedirectsContext& OtherContext)
-	: bInitialized(OtherContext.bInitialized.load())
-	, Flags(OtherContext.Flags.load())
+FCoreRedirectsContext::FCoreRedirectsContext(const FString& ContextName, FCoreRedirectsContext& OtherContext)
+	: Name(ContextName)
+	, bInitialized(OtherContext.bInitialized.load())
+	, bInDebugMode(OtherContext.bInDebugMode.load())
 	, bValidatedOnce(OtherContext.bValidatedOnce)
 	, ConfigKeyMap(OtherContext.ConfigKeyMap)
 	, RedirectTypeMap(OtherContext.RedirectTypeMap)
 {
-}
-
-FCoreRedirectsContext& FCoreRedirectsContext::operator=(const FCoreRedirectsContext& Other)
-{
-	new(this) FCoreRedirectsContext(Other);
-	return *this;
 }
 
 void FCoreRedirectsContext::InitializeContext()
@@ -48,14 +44,14 @@ void FCoreRedirectsContext::InitializeContext()
 		if (FParse::Param(FCommandLine::Get(), TEXT("FullDebugCoreRedirects")))
 		{
 			// Enable debug mode and set to maximum verbosity
-			Flags.store(Flags.load(std::memory_order_relaxed) | EFlags::DebugMode, std::memory_order_relaxed);
+			bInDebugMode.store(true, std::memory_order_relaxed);
 			UE_SET_LOG_VERBOSITY(LogCoreRedirects, VeryVerbose);
 			FCoreDelegates::OnFEngineLoopInitComplete.AddStatic(FCoreRedirects::ValidateAllRedirects);
 		}
 		else if (FParse::Param(FCommandLine::Get(), TEXT("DebugCoreRedirects")))
 		{
 			// Enable debug mode and increase log levels but don't show every message
-			Flags.store(Flags.load(std::memory_order_relaxed) | EFlags::DebugMode, std::memory_order_relaxed);
+			bInDebugMode.store(true, std::memory_order_relaxed);
 			UE_SET_LOG_VERBOSITY(LogCoreRedirects, Verbose);
 			FCoreDelegates::OnFEngineLoopInitComplete.AddStatic(FCoreRedirects::ValidateAllRedirects);
 		}
@@ -102,15 +98,16 @@ void FCoreRedirectsContext::SetThreadContext(FCoreRedirectsContext& NewContext)
 	ThreadCoreRedirectContext = &NewContext;
 }
 
-FScopeCoreRedirectsContext::FScopeCoreRedirectsContext()
-	: ContextToRestore(FCoreRedirectsContext::GetThreadContext())
+FScopeCoreRedirectsContext::FScopeCoreRedirectsContext(const FString& Name)
+	: ScopeContext(Name)
+	, ContextToRestore(FCoreRedirectsContext::GetThreadContext())
 {
 	FCoreRedirectsContext::SetThreadContext(ScopeContext);
 	ScopeContext.InitializeContext();
 }
 
-FScopeCoreRedirectsContext::FScopeCoreRedirectsContext(FCoreRedirectsContext& ContextToCopyFrom)
-	: ScopeContext(ContextToCopyFrom)
+FScopeCoreRedirectsContext::FScopeCoreRedirectsContext(const FString& Name, FCoreRedirectsContext& ContextToCopyFrom)
+	: ScopeContext(Name, ContextToCopyFrom)
 	, ContextToRestore(FCoreRedirectsContext::GetThreadContext())
 {
 	FCoreRedirectsContext::SetThreadContext(ScopeContext);

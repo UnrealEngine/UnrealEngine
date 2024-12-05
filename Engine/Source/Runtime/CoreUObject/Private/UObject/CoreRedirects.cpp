@@ -1277,27 +1277,6 @@ FCoreRedirects::FRedirectTypeMap::FRedirectTypeMap(const FRedirectTypeMap& Other
 	}
 }
 
-FCoreRedirects::FRedirectTypeMap& FCoreRedirects::FRedirectTypeMap::operator=(const FCoreRedirects::FRedirectTypeMap& Other)
-{
-	FastIterable.Empty(Other.FastIterable.Num());
-	FastIterable.Append(Other.FastIterable);
-
-	Map.Empty(FastIterable.Num());
-	for (TPair<ECoreRedirectFlags, FRedirectNameMap>& Pair : FastIterable)
-	{
-		FRedirectNameMap& RedirectNameMap = Pair.Value;
-		Map.Add(Pair.Key, &RedirectNameMap);
-
-		if (RedirectNameMap.Wildcards)
-		{
-			FWildcardData* WildCardCopy = new FWildcardData();
-			*WildCardCopy = *RedirectNameMap.Wildcards;
-			RedirectNameMap.Wildcards = MakeShareable(WildCardCopy);
-		}
-	}
-	return *this;
-}
-
 FCoreRedirects::FRedirectNameMap& FCoreRedirects::FRedirectTypeMap::FindOrAdd(ECoreRedirectFlags Key)
 {
 	FRedirectNameMap*& NameMap = Map.FindOrAdd(Key);
@@ -1682,42 +1661,26 @@ void FCoreRedirects::ClearKnownMissing(ECoreRedirectFlags Type, ECoreRedirectFla
 #if WITH_EDITOR
 void FCoreRedirects::AppendHashOfRedirectsAffectingPackages(FBlake3& Hasher, TConstArrayView<FName> PackageNames)
 {
-	FCoreRedirectsContext& Context = FCoreRedirectsContext::GetThreadContext();
-	if (!!(Context.GetFlags() & FCoreRedirectsContext::EFlags::UseRedirectionSummary))
-	{
-		Context.GetRedirectionSummary().AppendHashAffectingPackages(Hasher, PackageNames);
-	}
+	FCoreRedirectsContext::GetThreadContext().GetRedirectionSummary().AppendHashAffectingPackages(Hasher, PackageNames);
 }
 
 void FCoreRedirects::AppendHashOfGlobalRedirects(FBlake3& Hasher)
 {
-	FCoreRedirectsContext& Context = FCoreRedirectsContext::GetThreadContext();
-	if (!!(Context.GetFlags() & FCoreRedirectsContext::EFlags::UseRedirectionSummary))
-	{
-		Context.GetRedirectionSummary().AppendHashGlobal(Hasher);
-	}
+	FCoreRedirectsContext::GetThreadContext().GetRedirectionSummary().AppendHashGlobal(Hasher);
 }
 
 void FCoreRedirects::RecordAddedObjectRedirector(const FSoftObjectPath& Source, const FSoftObjectPath& Dest)
 {
-	FCoreRedirectsContext& Context = FCoreRedirectsContext::GetThreadContext();
-	if (!!(Context.GetFlags() & FCoreRedirectsContext::EFlags::UseRedirectionSummary))
-	{
-		FCoreRedirect ConvertedToCoreRedirect(ECoreRedirectFlags::Type_Object,
-			FCoreRedirectObjectName(Source), FCoreRedirectObjectName(Dest));
-		Context.GetRedirectionSummary().Add(ConvertedToCoreRedirect, false /* bIsWildcardMatch */);
-	}
+	FCoreRedirect ConvertedToCoreRedirect(ECoreRedirectFlags::Type_Object,
+		FCoreRedirectObjectName(Source), FCoreRedirectObjectName(Dest));
+	FCoreRedirectsContext::GetThreadContext().GetRedirectionSummary().Add(ConvertedToCoreRedirect, false /* bIsWildcardMatch */);
 }
 
 void FCoreRedirects::RecordRemovedObjectRedirector(const FSoftObjectPath& Source, const FSoftObjectPath& Dest)
 {
-	FCoreRedirectsContext& Context = FCoreRedirectsContext::GetThreadContext();
-	if (!!(Context.GetFlags() & FCoreRedirectsContext::EFlags::UseRedirectionSummary))
-	{
-		FCoreRedirect ConvertedToCoreRedirect(ECoreRedirectFlags::Type_Object,
-			FCoreRedirectObjectName(Source), FCoreRedirectObjectName(Dest));
-		Context.GetRedirectionSummary().Remove(ConvertedToCoreRedirect, false /* bIsWildcardMatch */);
-	}
+	FCoreRedirect ConvertedToCoreRedirect(ECoreRedirectFlags::Type_Object,
+		FCoreRedirectObjectName(Source), FCoreRedirectObjectName(Dest));
+	FCoreRedirectsContext::GetThreadContext().GetRedirectionSummary().Remove(ConvertedToCoreRedirect, false /* bIsWildcardMatch */);
 }
 
 #endif
@@ -2192,8 +2155,7 @@ bool FCoreRedirects::AddRedirectListUnderWriteLock(TArrayView<const FCoreRedirec
 		// Because the validation in HasValidCharacters does not perfectly align with other systems,
 		// there can exist assets which are valid, are referenced by UObjectRedirector assets, but which
 		// fail the check.
-		if (!!(LockedContext.Get().GetFlags() & FCoreRedirectsContext::EFlags::ValidateAddedRedirects)
-			&& !EnumHasAnyFlags(NewRedirect.RedirectFlags, ECoreRedirectFlags::Type_Asset))
+		if (!EnumHasAnyFlags(NewRedirect.RedirectFlags, ECoreRedirectFlags::Type_Asset))
 		{
 			if ((!NewRedirect.OldName.HasValidCharacters(NewRedirect.RedirectFlags) && !FPackageName::IsVersePackage(NewRedirect.OldName.PackageName.ToString()))
 				|| (!NewRedirect.NewName.HasValidCharacters(NewRedirect.RedirectFlags) && !FPackageName::IsVersePackage(NewRedirect.NewName.PackageName.ToString())))
@@ -2205,7 +2167,7 @@ bool FCoreRedirects::AddRedirectListUnderWriteLock(TArrayView<const FCoreRedirec
 
 		if (NewRedirect.IsWildcardMatch())
 		{
-			UE_LOG(LogCoreRedirects, Verbose, TEXT("AddRedirect(%s) has wildcard redirect %s, these are very slow and should be resolved as soon as possible! Please refer to the documentation in Engine/Config/BaseEngine.ini."), *SourceString, *NewRedirect.OldName.ToString());
+			UE_LOG(LogCoreRedirects, Log, TEXT("AddRedirect(%s) has wildcard redirect %s, these are very slow and should be resolved as soon as possible! Please refer to the documentation in Engine/Config/BaseEngine.ini."), *SourceString, *NewRedirect.OldName.ToString());
 		}
 		
 		if (AddSingleRedirectUnderWriteLock(NewRedirect, SourceString, LockedContext))
@@ -2319,10 +2281,7 @@ bool FCoreRedirects::AddSingleRedirectUnderWriteLock(const FCoreRedirect& NewRed
 	}
 
 #if WITH_EDITOR
-	if (!!(LockedContext.Get().GetFlags() & FCoreRedirectsContext::EFlags::UseRedirectionSummary))
-	{
-		LockedContext.Get().GetRedirectionSummary().Add(NewRedirect, bIsWildcardMatch);
-	}
+	LockedContext.Get().GetRedirectionSummary().Add(NewRedirect, bIsWildcardMatch);
 #endif
 
 	return true;
@@ -2362,7 +2321,7 @@ bool FCoreRedirects::RemoveRedirectList(TArrayView<const FCoreRedirect> Redirect
 
 		if (RedirectToRemove.IsWildcardMatch())
 		{
-			UE_LOG(LogCoreRedirects, Verbose, TEXT("RemoveRedirect(%s) has wildcard redirect %s, these are very slow and should be resolved as soon as possible! Please refer to the documentation in Engine/Config/BaseEngine.ini."), *SourceString, *RedirectToRemove.OldName.ToString());
+			UE_LOG(LogCoreRedirects, Log, TEXT("RemoveRedirect(%s) has wildcard redirect %s, these are very slow and should be resolved as soon as possible! Please refer to the documentation in Engine/Config/BaseEngine.ini."), *SourceString, *RedirectToRemove.OldName.ToString());
 		}
 
 		bRemovedAny |= RemoveSingleRedirectUnderWriteLock(RedirectToRemove, SourceString, LockedContext);
@@ -2447,10 +2406,7 @@ bool FCoreRedirects::RemoveSingleRedirectUnderWriteLock(const FCoreRedirect& Red
 		}
 
 #if WITH_EDITOR
-		if (!!(LockedContext.Get().GetFlags() & FCoreRedirectsContext::EFlags::UseRedirectionSummary))
-		{
-			LockedContext.Get().GetRedirectionSummary().Remove(RedirectToRemove, bIsWildcardMatch);
-		}
+		LockedContext.Get().GetRedirectionSummary().Remove(RedirectToRemove, bIsWildcardMatch);
 #endif
 	}
 

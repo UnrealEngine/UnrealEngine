@@ -5,7 +5,6 @@
 #include "Tasks/Task.h"
 #include "Containers/ContainersFwd.h"
 #include "UObject/CoreRedirects.h"
-#include "UObject/CoreRedirects/CoreRedirectsContext.h"
 
 /**
  * Delegate called on when patch operation completes
@@ -95,7 +94,6 @@ UE_INTERNAL struct ASSETTOOLS_API FAssetHeaderPatcher
 
 		// Todo: Make TSet once FCoreRedirect GetTypeHash is implemented
 		TArray<FCoreRedirect> Redirects;
-		mutable FCoreRedirectsContext RedirectsContext;
 
 		// String mappings are only used for best-effort replacements. These will be error-prone 
 		// and we should strive for more structured data formats to guard against errors here
