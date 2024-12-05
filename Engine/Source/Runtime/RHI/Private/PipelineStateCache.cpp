@@ -3329,7 +3329,7 @@ FComputePipelineState* PipelineStateCache::GetAndOrCreateComputePipelineState(FR
 
 inline void ValidateWorkGraphPipelineStateInitializer(const FWorkGraphPipelineStateInitializer& Initializer)
 {
-	check(Initializer.GetShader() != nullptr);
+	check(Initializer.GetShaderTable().Num() > 0);
 }
 
 FWorkGraphPipelineState* PipelineStateCache::GetAndOrCreateWorkGraphPipelineState(FRHIComputeCommandList& RHICmdList, const FWorkGraphPipelineStateInitializer& Initializer)
@@ -3342,7 +3342,7 @@ FWorkGraphPipelineState* PipelineStateCache::GetAndOrCreateWorkGraphPipelineStat
 
 	if (!bWasFound)
 	{
-		OutCachedState = new FWorkGraphPipelineState(Initializer.GetShader());
+		OutCachedState = new FWorkGraphPipelineState(Initializer.GetShaderTable()[0]);
 		OutCachedState->RHIPipeline = RHICreateWorkGraphPipelineState(Initializer);
 		GWorkGraphPipelineCache.Add(Initializer, OutCachedState);
 	}

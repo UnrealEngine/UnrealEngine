@@ -4502,66 +4502,87 @@ inline uint64 ComputeShaderTableHash(const TArrayView<TShaderType*>& ShaderTable
 class FWorkGraphPipelineStateSignature
 {
 public:
+	FWorkGraphPipelineStateSignature() = default;
+
 	bool operator==(const FWorkGraphPipelineStateSignature& Rhs) const
 	{
-		return BaseHash == Rhs.BaseHash && NameHash == Rhs.NameHash && ShaderBundleNodeHash == Rhs.ShaderBundleNodeHash;
+		return NameHash == Rhs.NameHash && 
+			NameTableHash == Rhs.NameTableHash && 
+			ShaderTableHash == Rhs.ShaderTableHash;
 	}
 
 	friend uint32 GetTypeHash(const FWorkGraphPipelineStateSignature& Initializer)
 	{
-		return GetTypeHash(Initializer.BaseHash) ^ GetTypeHash(Initializer.NameHash) ^ GetTypeHash(Initializer.ShaderBundleNodeHash);
+		return GetTypeHash(Initializer.NameHash) ^ 
+			GetTypeHash(Initializer.NameTableHash) ^ 
+			GetTypeHash(Initializer.ShaderTableHash);
 	}
 
+	uint64 GetNameHash() const { return NameHash; }
+	uint64 GetNameTableHash() const { return NameTableHash; }
+	uint64 GetShaderTableHash() const { return ShaderTableHash; }
+
 protected:
-	uint64 BaseHash = 0;
 	uint64 NameHash = 0;
-	uint64 ShaderBundleNodeHash = 0;
+	uint64 NameTableHash = 0;
+	uint64 ShaderTableHash = 0;
 };
 
 class FWorkGraphPipelineStateInitializer : public FWorkGraphPipelineStateSignature
 {
 public:
 	FWorkGraphPipelineStateInitializer() = default;
-	FWorkGraphPipelineStateRHIRef BasePipeline;
 
 	void SetProgramName(TCHAR const* InProgramName)
 	{
 		ProgramName = InProgramName;
-		NameHash = ComputeNameHash();
+		NameHash = GetTypeHash(ProgramName);
+	}
+
+	/** A single mapping of shader export name to work graph node name. An array of these defines the full mapping. */
+	struct FNameMap
+	{
+		FString ExportName;
+		FString NodeName;
+		uint32 ExportNameHash;
+
+		FNameMap(FString const& InExportName, FString const& InNodeName)
+			: ExportName(InExportName)
+			, NodeName(InNodeName)
+			, ExportNameHash(GetTypeHash(InExportName))
+		{}
+
+		friend uint32 GetTypeHash(FNameMap const& NameMap)
+		{
+			return HashCombineFast(GetTypeHash(NameMap.ExportName), GetTypeHash(NameMap.NodeName));
+		}
+	};
+
+	void SetNameTable(const TArrayView<FNameMap> InNameMaps, uint64 Hash = 0)
+	{
+		NameMaps = InNameMaps;
+		NameTableHash = Hash ? Hash : GetArrayHash(NameMaps.GetData(), NameMaps.Num());
+	}
+
+	void SetShaderTable(const TArrayView<FRHIWorkGraphShader*>& InShaders, int32 InRootShaderIndex = -1, uint64 Hash = 0)
+	{
+		ShaderTable = InShaders;
+		ShaderTableHash = Hash ? Hash : ComputeShaderTableHash(InShaders);
+		// RootShaderIndex doesn't need adding to a hash because if used correctly it is an artifact of the shader table.
+		// (Only one shader in the array can have a global root signature).
+		RootShaderIndex = InRootShaderIndex;
 	}
 
 	FString const& GetProgramName() const { return ProgramName; }
-
-	void SetShader(FRHIWorkGraphShader* InShader)
-	{
-		BaseShader = InShader;
-		FMemory::Memcpy(&BaseHash, InShader->GetHash().Hash, sizeof(BaseHash));	// 64 bits from the shader SHA1
-	}
-
-	FRHIWorkGraphShader* GetShader() const { return BaseShader; }
-
-	void SetShaderBundleNodeTable(const TArrayView<FRHIWorkGraphShader*>& InShaders, TCHAR const* InNodeName, uint64 Hash = 0)
-	{
-		ShaderBundleNodeTable = InShaders;
-		ShaderBundleNodeHash = Hash ? Hash : ComputeShaderTableHash(InShaders);
-
-		ShaderBundleNodeName = InNodeName;
-		NameHash = ComputeNameHash();
-	}
-
-	const TArrayView<FRHIWorkGraphShader*>& GetShaderBundleNodeTable() const { return ShaderBundleNodeTable; }
-	const FString& GetShaderBundleNodeName() const { return ShaderBundleNodeName; }
+	TArray<FNameMap> const& GetNameTable() const { return NameMaps; }
+	int32 GetRootShaderIndex() const { return RootShaderIndex; }
+	TArrayView<FRHIWorkGraphShader*> const& GetShaderTable() const { return ShaderTable; }
 
 private:
-	uint64 ComputeNameHash() const
-	{
-		return HashCombineFast(GetTypeHash(ProgramName), GetTypeHash(ShaderBundleNodeName));
-	}
-
-	FRHIWorkGraphShader* BaseShader = nullptr;
 	FString ProgramName;
-	TArrayView<FRHIWorkGraphShader*> ShaderBundleNodeTable;
-	FString ShaderBundleNodeName;
+	TArray<FNameMap> NameMaps;
+	int32 RootShaderIndex = -1;
+	TArrayView<FRHIWorkGraphShader*> ShaderTable;
 };
 
 class FRayTracingPipelineStateSignature
