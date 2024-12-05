@@ -5,6 +5,7 @@
 #include "Templates/SubclassOf.h"
 #include "StateTreeTaskBase.h"
 #include "StateTreeNodeBlueprintBase.h"
+#include "StateTreeNodeRef.h"
 #include "StateTreeTaskBlueprintBase.generated.h"
 
 struct FStateTreeExecutionContext;
@@ -79,10 +80,10 @@ protected:
 
 	/** Finish the task and sets it's status. */
 	UFUNCTION(BlueprintCallable, Category = "StateTree", meta = (HideSelfPin = "true", DisplayName = "Finish Task"))
-	void FinishTask(const bool bSucceeded = true)
-	{
-		RunStatus = bSucceeded ? EStateTreeRunStatus::Succeeded : EStateTreeRunStatus::Failed;
-	}
+	void FinishTask(const bool bSucceeded = true);
+
+	/** Cached task while the node is active for async execution. */
+	mutable FStateTreeWeakTaskRef WeakTaskRef;
 
 	/** Run status when using latent EnterState and Tick */
 	EStateTreeRunStatus RunStatus = EStateTreeRunStatus::Running;
@@ -120,6 +121,8 @@ protected:
 	uint8 bHasEnterState_DEPRECATED : 1;
 	UE_DEPRECATED(all, "Use bHasLatentTick instead.")
 	uint8 bHasTick_DEPRECATED : 1;
+
+	mutable uint8 bIsProcessingEnterStateOrTick : 1;
 
 	friend struct FStateTreeBlueprintTaskWrapper;
 };

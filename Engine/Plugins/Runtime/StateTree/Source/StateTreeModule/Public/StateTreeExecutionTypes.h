@@ -65,6 +65,17 @@ enum class EStateTreeRunStatus : uint8
 };
 
 
+/** Status describing how a task finished. */
+enum class EStateTreeFinishTaskType : uint8
+{	
+	/** The task execution failed. */
+	Failed = (uint8)EStateTreeRunStatus::Failed,
+	
+	/** The task execution succeed. */
+	Succeeded = (uint8)EStateTreeRunStatus::Succeeded,
+};
+
+
 /** State change type. Passed to EnterState() and ExitState() to indicate how the state change affects the state and Evaluator or Task is on. */
 UENUM()
 enum class EStateTreeStateChangeType : uint8
@@ -580,6 +591,23 @@ struct STATETREEMODULE_API FStateTreeTransitionDelayedState
 	FStateTreeIndex16 TransitionIndex = FStateTreeIndex16::Invalid;
 };
 
+
+/** Describes a finished task waiting to be processed by an execution context. */
+struct FStateTreeDelayedFinishedTask
+{
+	/** Tree that identifies the active frame. */
+	FObjectKey FrameStateTree;
+	/** State that identifies the active frame. */
+	FStateTreeStateHandle FrameRootState = FStateTreeStateHandle::Invalid;
+	/** State that contains the finished task. Invalid if the task is global. */
+	FStateTreeStateHandle State = FStateTreeStateHandle::Invalid;
+	/** Task that finished and need to be processed. */
+	FStateTreeIndex16 TaskIndex = FStateTreeIndex16::Invalid;
+	/** The result of the finished task. */
+	EStateTreeFinishTaskType Type = EStateTreeFinishTaskType::Failed;
+};
+
+
 /** Describes added delegate listeners. */
 USTRUCT()
 struct STATETREEMODULE_API FStateTreeDelegateActiveListeners
@@ -738,6 +766,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UPROPERTY()
 	TArray<FStateTreeTransitionDelayedState> DelayedTransitions;
 
+	/** Pending finished tasks that need processing. */
+	TArray<FStateTreeDelayedFinishedTask> DelayedFinishedTasks;
+
 	/** Used by state tree random-based operations. */
 	UPROPERTY()
 	FRandomStream RandomStream;
@@ -786,17 +817,22 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UPROPERTY()
 	EStateTreeUpdatePhase CurrentPhase = EStateTreeUpdatePhase::Unset;
 
+	/** Number of times a new state has been changed. */
+	UPROPERTY()
+	uint16 StateChangeCount = 0;
+
+#if WITH_EDITORONLY_DATA
+	UE_DEPRECATED(5.6, "Use DelayedCompletedTasks for trigerring completion transitions.")
 	/** Handle of the state that was first to report state completed (success or failure), used to trigger completion transitions. */
 	UPROPERTY()
 	FStateTreeIndex16 CompletedFrameIndex = FStateTreeIndex16::Invalid; 
 	
+	UE_DEPRECATED(5.6, "Use DelayedCompletedTasks for trigerring completion transitions.")
 	UPROPERTY()
 	FStateTreeStateHandle CompletedStateHandle = FStateTreeStateHandle::Invalid;
-
-	/** Number of times a new state has been changed. */
-	UPROPERTY()
-	uint16 StateChangeCount = 0;
+#endif //WITH_EDITORONLY_DATA
 };
+
 
 /** Contains StateTree events used during State Selection for a single execution frame. */
 struct FStateTreeFrameStateSelectionEvents

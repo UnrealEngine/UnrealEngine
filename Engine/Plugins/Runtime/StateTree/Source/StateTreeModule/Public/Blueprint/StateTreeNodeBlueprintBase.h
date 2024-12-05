@@ -49,13 +49,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "StateTree", meta = (HideSelfPin = "true", DisplayName = "StateTree Request Transition"))
 	void RequestTransition(const FStateTreeStateLink& TargetState, const EStateTreeTransitionPriority Priority = EStateTreeTransitionPriority::Normal);
 
-	/** Returns a reference to selected property in State Tree. */
-	UFUNCTION(CustomThunk)
-	void GetPropertyReference(const FStateTreeBlueprintPropertyRef& PropertyRef) const;
-
 	/** Broadcasts provided delegate. */
 	UFUNCTION(BlueprintCallable, Category = "StateTree", meta = (HideSelfPin = "true"))
 	void BroadcastDelegate(FStateTreeDelegateDispatcher Dispatcher);
+
+	/** Returns a reference to selected property in State Tree. */
+	UFUNCTION(CustomThunk)
+	void GetPropertyReference(const FStateTreeBlueprintPropertyRef& PropertyRef) const;
 
 	/** Returns true if reference to selected property in State Tree is accessible. */
 	UFUNCTION()
@@ -92,15 +92,20 @@ protected:
 	void SetCachedInstanceDataFromContext(const FStateTreeExecutionContext& Context) const;
 	void ClearCachedInstanceData() const;
 
+	FStateTreeWeakExecutionContext GetWeakExecutionContext() const
+	{
+		return WeakExecutionContext;
+	}
+
 private:
 	DECLARE_FUNCTION(execGetPropertyReference);
 
 	void* GetMutablePtrToProperty(const FStateTreeBlueprintPropertyRef& PropertyRef, FProperty*& OutSourceProperty) const;
 	
-	/** Cached instance data while the node is active. */
+	/** Cached execution context while the node is active for async nodes. */
 	mutable FStateTreeWeakExecutionContext WeakExecutionContext;
 
-	/** Cached instance data while the node is active. */
+	/** Cached instance data while the node is active for async nodes. */
 	mutable TWeakPtr<FStateTreeInstanceStorage> WeakInstanceStorage;
 
 	/** Cached State Tree of owning execution frame. */

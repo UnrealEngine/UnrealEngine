@@ -6,6 +6,7 @@
 #include "StateTreeExecutionExtension.h"
 #include "StateTreeExecutionTypes.h"
 #include "StateTreeNodeBase.h"
+#include "StateTreeNodeRef.h"
 #include "Experimental/ConcurrentLinearAllocator.h"
 #include "Templates/IsInvocable.h"
 
@@ -109,6 +110,9 @@ protected:
 
 	/** Data storage of the instance data. */
 	FStateTreeInstanceStorage& Storage;
+
+	/** The context is processing the tree. We do not need to inform the owner that something changed. */
+	bool bAllowedToScheduleNextTick = true;
 };
 
 /**
@@ -200,6 +204,34 @@ public:
 
 	/** @return a weak context to interact with the state tree instance data that can be stored for later uses. */
 	FStateTreeWeakExecutionContext MakeWeakExecutionContext() const;
+	
+	/**
+	 * @return a weak reference for a task that can be stored for later uses.
+	 * @note similar to GetInstanceData, the node needs to be the current processing node.
+	 */
+	FStateTreeWeakTaskRef MakeWeakTaskRef(const FStateTreeTaskBase& Node) const;
+
+	/**
+	 * @return a weak reference for a task that can be stored for later uses.
+	 * @note similar to GetInstanceData, the instance data needs to be the current processing node.
+	 */
+	template <typename T>
+	FStateTreeWeakTaskRef MakeWeakTaskRefFromInstanceData(const T& InInstanceData) const
+	{
+		check(&CurrentNodeInstanceData.template GetMutable<T>() == &InInstanceData);
+		return MakeWeakTaskRefInternal();
+	}
+
+	/**
+	 * @return a weak reference for a task that can be stored for later uses.
+	 * @note similar to GetInstanceData, the instance data needs to be the current processing node.
+	 */
+	template <typename T>
+	FStateTreeWeakTaskRef MakeWeakTaskRefFromInstanceDataPtr(const T* InInstanceData) const
+	{
+		check(CurrentNodeInstanceData.template GetMutablePtr<T>() == InInstanceData);
+		return MakeWeakTaskRefInternal();
+	}
 
 	struct FStartParameters
 	{
@@ -504,6 +536,21 @@ public:
 	 */
 	void RequestTransition(FStateTreeStateHandle TargetState, EStateTreeTransitionPriority Priority = EStateTreeTransitionPriority::Normal, EStateTreeSelectionFallback Fallback = EStateTreeSelectionFallback::None);
 
+	/**
+	 * Finishes a task. This fails if the Task is not currently the processed node.
+	 * ie. Must be called from inside a FStateTreeTaskBase EnterState, ExitState, StateCompleted, Tick, TriggerTransitions.
+	 * If called during tick processing, then the state completes immediately.
+	 * If called outside of the tick processing, then the request is buffered and handled on the next tick.
+	 */
+	void FinishTask(const FStateTreeTaskBase& Task, EStateTreeFinishTaskType FinishType);
+	
+	/**
+	 * Finishes a task.
+	 * If called during tick processing, then the state completes immediately.
+	 * If called outside of the tick processing, then the request is buffered and handled on the next tick.
+	 */
+	void FinishTask(const FStateTreeDelayedFinishedTask& Task, EStateTreeFinishTaskType FinishType);
+
 	/** @return data view of the specified handle relative to given frame. */
 	static FStateTreeDataView GetDataViewFromInstanceStorage(FStateTreeInstanceStorage& InstanceDataStorage, FStateTreeInstanceStorage* CurrentlyProcessedSharedInstanceStorage, const FStateTreeExecutionFrame* ParentFrame, const FStateTreeExecutionFrame& CurrentFrame, const FStateTreeDataHandle Handle);
 
@@ -718,6 +765,24 @@ protected:
 	 */
 	bool TriggerTransitions();
 
+	/** Adds a task to the finished and delayed list. */
+	void FinishTaskInternal(int32 ActiveFrameIndex, int32 ActiveStateIndex, int32 TaskIndex, EStateTreeRunStatus RunStatus);
+
+	/**
+	 * Removes stale entries and fills the completed states list.
+	 * The tree can be in a different state from when a finished task was added to the pending list and the finished task may not be valid.
+	 */
+	void UpdateCompletedStateList();
+
+	/**
+	 * Adds uniquely the task to the finished.
+	 * Adds the task to the delayed list. The delayed list may contains duplicate. They will be filtered with UpdateCompletedStateList when ticked.
+	 */
+	void AddUniqueCompletedStateList(int32 ActiveFrameIndex, int32 ActiveStateIndex, const FStateTreeDelayedFinishedTask& DelayedFinisedTask);
+
+	/** In the list of completed states, returns the run status when it's completed by a global task. */
+	EStateTreeRunStatus GetGlobalTasksCompletedStatesStatus() const;
+
 	/**
 	 * Runs state selection logic starting at the specified state, walking towards the leaf states.
 	 * If a state cannot be selected, false is returned. 
@@ -818,6 +883,9 @@ protected:
 	 */
 	void CaptureNewStateEvents(TConstArrayView<FStateTreeExecutionFrame> PrevFrames, TConstArrayView<FStateTreeExecutionFrame> NewFrames, TArrayView<FStateTreeFrameStateSelectionEvents> FramesStateSelectionEvents);
 
+	/** @return a weak reference for a task that can be stored for later uses. */
+	FStateTreeWeakTaskRef MakeWeakTaskRefInternal() const;
+
 	/** Instance data used during current tick. */
 	FStateTreeInstanceData& InstanceData;
 
@@ -843,7 +911,25 @@ protected:
 	TArray<FCollectedExternalDataCache, TConcurrentLinearArrayAllocator<FDefaultBlockAllocationTag>> CollectedExternalCache;
 
 	bool bActiveExternalDataCollected = false;
-	
+
+	/** Run status set in FinishTask and that used after the task ticks. */
+	TOptional<EStateTreeRunStatus> CompletedStateRunStatus;
+
+	/** Helper struct to store the resolved FStateTreeExecutionState::FCompletedState */
+	struct FCompletedState
+	{
+		int32 ActiveFrameIndex = INDEX_NONE;
+		int32 ActiveStateIndex = INDEX_NONE;
+		EStateTreeRunStatus RunStatus = EStateTreeRunStatus::Unset;
+		FStateTreeDelayedFinishedTask DelayedTask;
+	};
+
+	/**
+	 * Completed states while ticking.
+	 * Build from the PendingCompletedStates list and maintained by the CompleteTask function.
+	 */
+	TArray<FCompletedState, TInlineAllocator<4>> CompletedStates;
+
 	/** Next transition, used by RequestTransition(). */
 	FStateTreeTransitionResult NextTransition;
 
@@ -872,7 +958,6 @@ protected:
 	struct FCurrentlyProcessedFrameScope
 	{
 		FCurrentlyProcessedFrameScope(FStateTreeExecutionContext& InContext, const FStateTreeExecutionFrame* CurrentParentFrame, const FStateTreeExecutionFrame& CurrentFrame);
-
 		~FCurrentlyProcessedFrameScope();
 
 	private:
@@ -978,29 +1063,21 @@ protected:
 	};
 
 	/** Currently processed nodes instance data. Ideally we would pass these to the nodes directly, but do not want to change the API currently. */
+	const FStateTreeNodeBase* CurrentNode = nullptr;
+	int32 CurrentNodeIndex = FStateTreeIndex16::InvalidValue;
 	FStateTreeDataHandle CurrentNodeDataHandle;
 	FStateTreeDataView CurrentNodeInstanceData;
 
 	/** Helper struct to set current node data. */
 	struct FNodeInstanceDataScope
 	{
-		FNodeInstanceDataScope(FStateTreeExecutionContext& InContext, const FStateTreeDataHandle InNodeDataHandle, const FStateTreeDataView InNodeInstanceData)
-			: Context(InContext)
-		{
-			SavedNodeDataHandle = Context.CurrentNodeDataHandle;
-			SavedNodeInstanceData = Context.CurrentNodeInstanceData;
-			Context.CurrentNodeDataHandle = InNodeDataHandle;
-			Context.CurrentNodeInstanceData = InNodeInstanceData;
-		}
-
-		~FNodeInstanceDataScope()
-		{
-			Context.CurrentNodeDataHandle = SavedNodeDataHandle;
-			Context.CurrentNodeInstanceData = SavedNodeInstanceData;
-		}
+		FNodeInstanceDataScope(FStateTreeExecutionContext& InContext, const FStateTreeNodeBase* InNode, const int32 InNodeIndex, const FStateTreeDataHandle InNodeDataHandle, const FStateTreeDataView InNodeInstanceData);
+		~FNodeInstanceDataScope();
 
 	private:
 		FStateTreeExecutionContext& Context;
+		const FStateTreeNodeBase* SavedNode = nullptr;
+		int32 SavedNodeIndex = FStateTreeIndex16::InvalidValue;
 		FStateTreeDataHandle SavedNodeDataHandle;
 		FStateTreeDataView SavedNodeInstanceData;
 	};
@@ -1058,8 +1135,6 @@ struct STATETREEMODULE_API FStateTreeWeakExecutionContext
 public:
 	FStateTreeWeakExecutionContext() = default;
 	explicit FStateTreeWeakExecutionContext(const FStateTreeExecutionContext& Context);
-	explicit FStateTreeWeakExecutionContext(gsl::not_null<UObject*> Owner, gsl::not_null<const UStateTree*> StateTree, FStateTreeInstanceData& Storage);
-	explicit FStateTreeWeakExecutionContext(gsl::not_null<UObject*> Owner, gsl::not_null<const UStateTree*> StateTree, TWeakPtr<FStateTreeInstanceStorage> Storage);
 
 public:
 	/** @return The owner of the context */
@@ -1094,6 +1169,13 @@ public:
 	/** Removes Delegate Listener. */
 	bool RemoveDelegateListener(FStateTreeDelegateListener Listener) const;
 
+	/**
+	 * Finishes a task.
+	 * If called during tick processing, then the state completes immediately.
+	 * If called outside of the tick processing, then the request is buffered and handled on the next tick.
+	 */
+	bool FinishTask(const FStateTreeWeakTaskRef& Task, EStateTreeFinishTaskType FinishType) const;
+
 private:
 	static void ScheduleNextTick(gsl::not_null<UObject*> Owner, gsl::not_null<const UStateTree*> RootStateTree, FStateTreeInstanceStorage& Storage);
 
@@ -1104,4 +1186,5 @@ private:
 	// This will be replace by StatePath
 	TWeakObjectPtr<const UStateTree> FrameStateTree;
 	FStateTreeStateHandle FrameRootState = FStateTreeStateHandle::Invalid;
+	FStateTreeStateHandle CurrentState = FStateTreeStateHandle::Invalid;
 };

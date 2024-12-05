@@ -19,6 +19,7 @@ UStateTreeTaskBlueprintBase::UStateTreeTaskBlueprintBase(const FObjectInitialize
 	, bShouldCallTickOnlyOnEvents(false)
 	, bShouldCopyBoundPropertiesOnTick(true)
 	, bShouldCopyBoundPropertiesOnExitState(true)
+	, bIsProcessingEnterStateOrTick(false)
 {
 	bHasExitState = BlueprintNodeHelpers::HasBlueprintFunction(TEXT("ReceiveExitState"), *this, *StaticClass());
 	bHasStateCompleted = BlueprintNodeHelpers::HasBlueprintFunction(TEXT("ReceiveStateCompleted"), *this, *StaticClass());
@@ -34,6 +35,9 @@ EStateTreeRunStatus UStateTreeTaskBlueprintBase::EnterState(FStateTreeExecutionC
 {
 	// Task became active, cache event queue and owner.
 	SetCachedInstanceDataFromContext(Context);
+	WeakTaskRef = Context.MakeWeakTaskRefFromInstanceDataPtr(this);
+
+	FGuardValue_Bitfield(bIsProcessingEnterStateOrTick, true);
 
 	// Reset status to running since the same task may be restarted.
 	RunStatus = EStateTreeRunStatus::Running;
@@ -43,10 +47,10 @@ EStateTreeRunStatus UStateTreeTaskBlueprintBase::EnterState(FStateTreeExecutionC
 		// Note: the name contains latent just to differentiate it from the deprecated version (the old version did not allow latent actions to be started).
 		ReceiveLatentEnterState(Transition);
 	}
-PRAGMA_DISABLE_DEPRECATION_WARNINGS		
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	else if (bHasEnterState_DEPRECATED)
 	{
-		return ReceiveEnterState(Transition);
+		RunStatus = ReceiveEnterState(Transition);
 	}
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	
@@ -67,6 +71,7 @@ void UStateTreeTaskBlueprintBase::ExitState(FStateTreeExecutionContext& Context,
 	}
 
 	// Task became inactive, clear cached event queue and owner.
+	WeakTaskRef.Release();
 	ClearCachedInstanceData();
 }
 
@@ -80,6 +85,8 @@ void UStateTreeTaskBlueprintBase::StateCompleted(FStateTreeExecutionContext& Con
 
 EStateTreeRunStatus UStateTreeTaskBlueprintBase::Tick(FStateTreeExecutionContext& Context, const float DeltaTime)
 {
+	FGuardValue_Bitfield(bIsProcessingEnterStateOrTick, true);
+
 	if (bHasLatentTick)
 	{
 		// Note: the name contains latent just to differentiate it from the deprecated version (the old version did not allow latent actions to be started).
@@ -88,11 +95,21 @@ EStateTreeRunStatus UStateTreeTaskBlueprintBase::Tick(FStateTreeExecutionContext
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	else if (bHasTick_DEPRECATED)
 	{
-		return ReceiveTick(DeltaTime);
+		RunStatus = ReceiveTick(DeltaTime);
 	}
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	
 	return RunStatus;
+}
+
+void UStateTreeTaskBlueprintBase::FinishTask(const bool bSucceeded)
+{
+	RunStatus = bSucceeded ? EStateTreeRunStatus::Succeeded : EStateTreeRunStatus::Failed;
+	if (!bIsProcessingEnterStateOrTick)
+	{
+		EStateTreeFinishTaskType CompletionType = bSucceeded ? EStateTreeFinishTaskType::Succeeded : EStateTreeFinishTaskType::Failed;
+		GetWeakExecutionContext().FinishTask(WeakTaskRef, CompletionType);
+	}
 }
 
 //----------------------------------------------------------------------//
