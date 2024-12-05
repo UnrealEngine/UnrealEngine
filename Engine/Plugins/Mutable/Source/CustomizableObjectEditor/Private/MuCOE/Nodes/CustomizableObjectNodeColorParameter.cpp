@@ -21,7 +21,7 @@ void UCustomizableObjectNodeColorParameter::AllocateDefaultPins(UCustomizableObj
 
 FText UCustomizableObjectNodeColorParameter::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
-	if (TitleType == ENodeTitleType::ListView || ParameterName.IsEmpty())
+	if (TitleType == ENodeTitleType::ListView)
 	{
 		return LOCTEXT("Color_Parameter", "Color Parameter");
 	}

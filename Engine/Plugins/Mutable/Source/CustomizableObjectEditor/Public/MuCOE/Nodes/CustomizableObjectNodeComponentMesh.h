@@ -56,7 +56,8 @@ public:
 
 	// UEdGraphNode interface
 	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
-	
+	virtual void OnRenameNode(const FString& NewName) override;
+
 	UPROPERTY(EditAnywhere, Category = ComponentMesh)
 	FName ComponentName;
 	

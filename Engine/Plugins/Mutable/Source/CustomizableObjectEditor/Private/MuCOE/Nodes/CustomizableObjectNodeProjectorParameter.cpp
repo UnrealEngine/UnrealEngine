@@ -124,7 +124,7 @@ void UCustomizableObjectNodeProjectorParameter::SetProjectorDefaultAngle(float A
 
 FText UCustomizableObjectNodeProjectorParameter::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
-	if (TitleType == ENodeTitleType::ListView || ParameterName.IsEmpty())
+	if (TitleType == ENodeTitleType::ListView)
 	{
 		return LOCTEXT("Projector_Parameter", "Projector Parameter");
 	}

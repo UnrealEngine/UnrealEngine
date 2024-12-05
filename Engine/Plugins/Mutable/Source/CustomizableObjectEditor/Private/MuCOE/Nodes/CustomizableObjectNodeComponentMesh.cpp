@@ -50,16 +50,32 @@ void UCustomizableObjectNodeComponentMesh::BackwardsCompatibleFixup(int32 Custom
 
 FText UCustomizableObjectNodeComponentMesh::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
+	FText NodeTitle;
+	FFormatNamedArguments Args;
+	Args.Add(TEXT("ComponentName"), FText::FromName(ComponentName));
+
 	if (TitleType == ENodeTitleType::ListView)
 	{
-		return LOCTEXT("Component_Mesh", "Mesh Component");
+		NodeTitle = LOCTEXT("Component_Mesh", "Mesh Component");
+	}
+	else if (TitleType == ENodeTitleType::EditableTitle)
+	{
+		NodeTitle = LOCTEXT("ComponentMesh_Edit", "{ComponentName}");
 	}
 	else
 	{
-		FFormatNamedArguments Args;
-		Args.Add(TEXT("ComponentName"), FText::FromName(ComponentName));
+		NodeTitle = LOCTEXT("ComponentMesh_Title", "{ComponentName}\nMesh Component");
+	}
 
-		return FText::Format(LOCTEXT("ComponentMesh_Title", "{ComponentName}\nMesh Component"), Args);
+	return FText::Format(NodeTitle, Args);
+}
+
+
+void UCustomizableObjectNodeComponentMesh::OnRenameNode(const FString& NewName)
+{
+	if (!NewName.IsEmpty())
+	{
+		ComponentName = FName(*NewName);
 	}
 }
 

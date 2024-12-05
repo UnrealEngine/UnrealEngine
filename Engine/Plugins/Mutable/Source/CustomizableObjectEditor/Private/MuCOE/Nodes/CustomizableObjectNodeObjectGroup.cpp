@@ -86,18 +86,24 @@ void UCustomizableObjectNodeObjectGroup::PostEditChangeProperty(FPropertyChanged
 
 FText UCustomizableObjectNodeObjectGroup::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
-	if (TitleType == ENodeTitleType::ListView ||
-		GroupName.IsEmpty())
+	FText NodeTitle;
+	FFormatNamedArguments Args;
+	Args.Add(TEXT("GroupName"), FText::FromString(GroupName));
+
+	if (TitleType == ENodeTitleType::ListView)
 	{
-		return LOCTEXT("Object_Group", "Object Group");
+		NodeTitle = LOCTEXT("Object_Group", "Object Group");
+	}
+	else if(TitleType == ENodeTitleType::EditableTitle)
+	{
+		NodeTitle = LOCTEXT("ObjectGroup_Edit", "{GroupName}");
 	}
 	else
 	{
-		FFormatNamedArguments Args;
-		Args.Add(TEXT("GroupName"), FText::FromString(GroupName));
-
-		return FText::Format(LOCTEXT("Group_Object_Title", "{GroupName}\nObject Group"), Args);
+		NodeTitle = LOCTEXT("Group_Object_Title", "{GroupName}\nObject Group");
 	}
+
+	return FText::Format(NodeTitle, Args);
 }
 
 
@@ -112,6 +118,15 @@ FText UCustomizableObjectNodeObjectGroup::GetTooltipText() const
 {
 	return LOCTEXT("Grpup_Object_Tooltip",
 	"Define one or multiple parameters that are a collection of Customizable Objects that share a mutual relationship: they either are\nexclusive from each other, at most one of them can be active, or at least one of them has to be, or any combination of them can be\nenabled, or they define materials that will always be shown together.");
+}
+
+
+void UCustomizableObjectNodeObjectGroup::OnRenameNode(const FString& NewName)
+{
+	if (!NewName.IsEmpty())
+	{
+		GroupName = NewName;
+	}
 }
 
 

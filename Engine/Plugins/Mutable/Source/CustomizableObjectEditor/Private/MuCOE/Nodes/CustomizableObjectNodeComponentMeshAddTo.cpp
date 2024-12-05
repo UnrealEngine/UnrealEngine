@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MuCOE/Nodes/CustomizableObjectNodeComponentMeshAddTo.h"
 
@@ -28,16 +28,32 @@ void UCustomizableObjectNodeComponentMeshAddTo::PostEditChangeProperty(FProperty
 
 FText UCustomizableObjectNodeComponentMeshAddTo::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
+	FText NodeTitle;
+	FFormatNamedArguments Args;
+	Args.Add(TEXT("ComponentName"), FText::FromName(ParentComponentName));
+
 	if (TitleType == ENodeTitleType::ListView)
 	{
-		return LOCTEXT("ComponentMeshAdd", "Add To Mesh Component");
+		NodeTitle = LOCTEXT("ComponentMeshAdd", "Add To Mesh Component");
+	}
+	else if (TitleType == ENodeTitleType::EditableTitle)
+	{
+		NodeTitle = LOCTEXT("ComponentMeshAdd_Edit", "{ComponentName}");
 	}
 	else
 	{
-		FFormatNamedArguments Args;
-		Args.Add(TEXT("ComponentName"), FText::FromName(ParentComponentName));
+		NodeTitle = LOCTEXT("ComponentMeshAdd_Title", "{ComponentName}\nAdd To Mesh Component");
+	}
 
-		return FText::Format(LOCTEXT("ComponentMeshAdd_Title", "{ComponentName}\nAdd To Mesh Component"), Args);
+	return FText::Format(NodeTitle, Args);
+}
+
+
+void UCustomizableObjectNodeComponentMeshAddTo::OnRenameNode(const FString& NewName)
+{
+	if (!NewName.IsEmpty())
+	{
+		ParentComponentName = FName(*NewName);
 	}
 }
 

@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MuCOE/Nodes/CustomizableObjectNodeComponentPassthroughMesh.h"
 
@@ -139,17 +139,24 @@ bool UCustomizableObjectNodeComponentPassthroughMesh::IsExperimental() const
 
 FText UCustomizableObjectNodeComponentPassthroughMesh::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
+	FText NodeTitle;
+	FFormatNamedArguments Args;
+	Args.Add(TEXT("ComponentName"), FText::FromName(ComponentName));
+
 	if (TitleType == ENodeTitleType::ListView)
 	{
-		return LOCTEXT("ComponentPassthroughMesh", "Passthrough Mesh Component");
+		NodeTitle = LOCTEXT("ComponentPassthroughMesh", "Passthrough Mesh Component");
+	}
+	else if (TitleType == ENodeTitleType::EditableTitle)
+	{
+		NodeTitle = LOCTEXT("ComponentPassthrough_Edit", "{ComponentName}");
 	}
 	else
 	{
-		FFormatNamedArguments Args;
-		Args.Add(TEXT("ComponentName"), FText::FromName(ComponentName));
-
-		return FText::Format(LOCTEXT("ComponentPassthroughMesh_Title", "{ComponentName}\n Passthrough Mesh Component"), Args);
+		NodeTitle = LOCTEXT("ComponentPassthroughMesh_Title", "{ComponentName}\n Passthrough Mesh Component");
 	}
+
+	return FText::Format(NodeTitle, Args);
 }
 
 
@@ -202,6 +209,15 @@ FSkeletalMaterial* UCustomizableObjectNodeComponentPassthroughMesh::GetSkeletalM
 FText UCustomizableObjectNodeComponentPassthroughMesh::GetTooltipText() const
 {
 	return LOCTEXT("ComponentPassthroughMesh_Tooltip", "Define a new object component based on a Skeletal Mesh.");
+}
+
+
+void UCustomizableObjectNodeComponentPassthroughMesh::OnRenameNode(const FString& NewName)
+{
+	if (!NewName.IsEmpty())
+	{
+		ComponentName = FName(*NewName);
+	}
 }
 
 

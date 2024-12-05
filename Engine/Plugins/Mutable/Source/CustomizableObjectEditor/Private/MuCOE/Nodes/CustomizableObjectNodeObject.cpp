@@ -601,8 +601,10 @@ void UCustomizableObjectNodeObject::AllocateDefaultPins(UCustomizableObjectNodeR
 
 FText UCustomizableObjectNodeObject::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
-	if (TitleType == ENodeTitleType::ListView ||
-		ObjectName.IsEmpty())
+	FFormatNamedArguments Args;
+	Args.Add(TEXT("ObjectName"), FText::FromString(ObjectName));
+
+	if (TitleType == ENodeTitleType::ListView)
 	{
 		if (bIsBase)
 		{
@@ -613,11 +615,12 @@ FText UCustomizableObjectNodeObject::GetNodeTitle(ENodeTitleType::Type TitleType
 			return LOCTEXT("Base_Object_Deprecated", "Base Object (Deprecated)");
 		}
 	}
+	else if (TitleType == ENodeTitleType::EditableTitle)
+	{
+		return FText::Format(LOCTEXT("Base_Object_Edit", "{ObjectName}"), Args);
+	}
 	else
 	{
-		FFormatNamedArguments Args;	
-		Args.Add(TEXT("ObjectName"), FText::FromString(ObjectName) );
-
 		if (bIsBase)
 		{
 			return FText::Format(LOCTEXT("Base_Object_Title", "{ObjectName}\nBase Object"), Args);
@@ -714,6 +717,14 @@ FText UCustomizableObjectNodeObject::GetTooltipText() const
 bool UCustomizableObjectNodeObject::IsSingleOutputNode() const
 {
 	return true;
+}
+
+void UCustomizableObjectNodeObject::OnRenameNode(const FString& NewName)
+{
+	if (!NewName.IsEmpty())
+	{
+		ObjectName = NewName;
+	}
 }
 
 

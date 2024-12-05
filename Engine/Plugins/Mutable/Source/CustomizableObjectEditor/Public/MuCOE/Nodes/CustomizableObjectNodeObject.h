@@ -158,6 +158,8 @@ public:
 	void PrepareForCopying() override;
 	void PostPasteNode() override;
 	void PostDuplicate(bool bDuplicateForPIE) override;
+	virtual bool GetCanRenameNode() const override { return true; }
+	virtual void OnRenameNode(const FString& NewName) override;
 
 	// UCustomizableObjectNode interface
 	virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;

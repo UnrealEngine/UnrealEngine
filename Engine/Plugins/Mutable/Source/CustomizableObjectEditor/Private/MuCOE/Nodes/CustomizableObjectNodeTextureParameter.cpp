@@ -28,7 +28,7 @@ bool UCustomizableObjectNodeTextureParameter::IsExperimental() const
 
 FText UCustomizableObjectNodeTextureParameter::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
-	if (TitleType == ENodeTitleType::ListView || ParameterName.IsEmpty())
+	if (TitleType == ENodeTitleType::ListView)
 	{
 		return LOCTEXT("Texture_Parameter", "Texture Parameter");
 	}

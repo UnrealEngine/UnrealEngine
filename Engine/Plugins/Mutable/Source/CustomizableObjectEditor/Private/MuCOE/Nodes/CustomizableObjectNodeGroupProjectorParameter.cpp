@@ -86,7 +86,7 @@ TArray<FGroupProjectorParameterImage> UCustomizableObjectNodeGroupProjectorParam
 
 FText UCustomizableObjectNodeGroupProjectorParameter::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
-	if (TitleType == ENodeTitleType::ListView || ParameterName.IsEmpty())
+	if (TitleType == ENodeTitleType::ListView)
 	{
 		return LOCTEXT("Group_Projector_Parameter", "Group Projector Parameter");
 	}

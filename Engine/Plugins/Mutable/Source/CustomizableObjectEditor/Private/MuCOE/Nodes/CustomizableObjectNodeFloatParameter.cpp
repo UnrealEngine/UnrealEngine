@@ -40,18 +40,22 @@ bool UCustomizableObjectNodeFloatParameter::IsAffectedByLOD() const
 
 FText UCustomizableObjectNodeFloatParameter::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
-	if (TitleType == ENodeTitleType::ListView || ParameterName.IsEmpty())
+	FText NodeTitle;
+
+	if (TitleType == ENodeTitleType::ListView)
 	{
-		return LOCTEXT("Float_Parameter", "Float Parameter");
+		NodeTitle = LOCTEXT("Float_Parameter", "Float Parameter");
 	}
 	else if (TitleType == ENodeTitleType::EditableTitle)
 	{
-		return FText::Format(LOCTEXT("Float_Parameter_EditableTitle", "{0}"), FText::FromString(ParameterName));
+		NodeTitle = FText::Format(LOCTEXT("Float_Parameter_EditableTitle", "{0}"), FText::FromString(ParameterName));
 	}
 	else
 	{
-		return FText::Format(LOCTEXT("Float_Parameter_Title", "{0}\nFloat Parameter"), FText::FromString(ParameterName));
+		NodeTitle = FText::Format(LOCTEXT("Float_Parameter_Title", "{0}\nFloat Parameter"), FText::FromString(ParameterName));
 	}
+
+	return NodeTitle;
 }
 
 

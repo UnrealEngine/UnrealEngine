@@ -33,7 +33,7 @@ void UCustomizableObjectNodeEnumParameter::AllocateDefaultPins(UCustomizableObje
 
 FText UCustomizableObjectNodeEnumParameter::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
-	if (TitleType == ENodeTitleType::ListView || ParameterName.IsEmpty())
+	if (TitleType == ENodeTitleType::ListView)
 	{
 		return LOCTEXT("Enum_Parameter", "Enum Parameter");
 	}

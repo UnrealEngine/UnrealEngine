@@ -22,6 +22,10 @@ FText UCustomizableObjectNodeObjectChild::GetNodeTitle(ENodeTitleType::Type Titl
 	{
 		return FText::Format(LOCTEXT("Child_Object_Title_List", "{ObjectName} - Child Object"), Args);
 	}
+	else if (TitleType == ENodeTitleType::EditableTitle)
+	{
+		return FText::Format(LOCTEXT("Child_Object_Edit", "{ObjectName}"), Args);
+	}
 	else
 	{
 		return FText::Format(LOCTEXT("Child_Object_Title", "{ObjectName}\nChild Object"), Args);

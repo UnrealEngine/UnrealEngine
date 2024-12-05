@@ -29,16 +29,25 @@ void UCustomizableObjectNodeExposePin::AllocateDefaultPins(UCustomizableObjectNo
 
 FText UCustomizableObjectNodeExposePin::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
-	const FText PinCategoryName = UEdGraphSchema_CustomizableObject::GetPinCategoryFriendlyName(PinType);
+	FText NodeTitle;
+	FFormatNamedArguments Args;
+	Args.Add(TEXT("NodeName"), FText::FromString(Name));
+	Args.Add(TEXT("PinType"), UEdGraphSchema_CustomizableObject::GetPinCategoryFriendlyName(PinType));
 
 	if (TitleType == ENodeTitleType::ListView)
 	{
-		return FText::Format(LOCTEXT("Expose_Pin_Title_ListView", "Export {0} Pin"), PinCategoryName);
+		NodeTitle = LOCTEXT("Expose_Pin_Title_ListView", "Export {PinType} Pin");
+	}
+	else if (TitleType == ENodeTitleType::EditableTitle)
+	{
+		NodeTitle = LOCTEXT("Expose_Pin_Title_Edit", "{NodeName}");
 	}
 	else
 	{
-		return FText::Format(LOCTEXT("Expose_Pin_Title", "{0}\nExport {1} Pin"), FText::FromString(Name), PinCategoryName);
+		NodeTitle = LOCTEXT("Expose_Pin_Title", "{NodeName}\nExport {PinType} Pin");
 	}
+
+	return FText::Format(NodeTitle, Args);
 }
 
 
@@ -53,6 +62,16 @@ FText UCustomizableObjectNodeExposePin::GetTooltipText() const
 {
 	return LOCTEXT("Expose_Pin_Tooltip", "Exposes a value to the rest of its Customizable Object hierarchy.");
 }
+
+
+void UCustomizableObjectNodeExposePin::OnRenameNode(const FString& NewName)
+{
+	if (!NewName.IsEmpty())
+	{
+		Name = NewName;
+	}
+}
+
 
 bool UCustomizableObjectNodeExposePin::CanConnect(const UEdGraphPin* InOwnedInputPin, const UEdGraphPin* InOutputPin, bool& bOutIsOtherNodeBlocklisted, bool& bOutArePinsCompatible) const
 {
