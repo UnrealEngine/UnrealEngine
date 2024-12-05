@@ -131,6 +131,7 @@ FLightSampleTrace GetLightSampleTrace(float3 TranslatedWorldPosition, uint Local
 			LightParameters,
 			LightData.bSpotLight,
 			LightData.bRectLight,
+			!LightData.bRadialLight,
 			TranslatedWorldPosition,
 			float3(0, 0, 0),
 			LightSampleRandom,
