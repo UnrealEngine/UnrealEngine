@@ -24,6 +24,7 @@
 class FMeshElementCollector;
 class FNiagaraRenderer;
 class UNiagaraEffectType;
+class INiagaraSceneComponentUtils;
 class UNiagaraSystem;
 class UNiagaraParameterCollection;
 class UNiagaraParameterCollectionInstance;
@@ -785,6 +786,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = SimCache)
 	void ClearSimCache(bool bResetSystem = false) { SetSimCache(nullptr, bResetSystem); }
 
+	// DO NOT USE THIS IN EXTERNAL CODE as it is subject to change
+	// Methods to handle interop between Actor/Entity/Desc
+	UE_DEPRECATED(5.5, "This function is experimental and subject to change.")
+	INiagaraSceneComponentUtils* CreateSceneComponentUtils();
+	UE_DEPRECATED(5.5, "This function is experimental and subject to change.")
+	void SetCreateSceneComponentUtilsFunction(TFunction<INiagaraSceneComponentUtils*()> Function) { CreateSceneComponentUtilsFunction = Function; }
+	// DO NOT USE THIS IN EXTERNAL CODE as it is subject to change
+
 	/** Set whether this component is allowed to perform scalability checks and potentially be culled etc. Occasionally it is useful to disable this for specific components. E.g. Effects on the local player. */
 	UFUNCTION(BlueprintSetter, Category = Scalability, meta = (Keywords = "LOD scalability"))
 	NIAGARA_API void SetAllowScalability(bool bAllow);
@@ -881,6 +890,8 @@ private:
 	FEmitterOverrideInfo& FindOrAddEmitterOverrideInfo(FName EmitterName);
 
 	float CustomTimeDilation = 1.0f;
+
+	TFunction<INiagaraSceneComponentUtils*()> CreateSceneComponentUtilsFunction;
 
 	UPROPERTY(transient)
 	TObjectPtr<class UNiagaraSimCache> SimCache;

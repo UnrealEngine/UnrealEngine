@@ -41,10 +41,10 @@ void FNiagaraDataInterfaceStaticMeshDetails::CustomizeDetails(IDetailLayoutBuild
 	 MeshInterface->OnChanged().RemoveAll(this);
 	 MeshInterface->OnChanged().AddSP(this, &FNiagaraDataInterfaceStaticMeshDetails::OnInterfaceChanged);
 
-	 USceneComponent* SceneComponent = nullptr;
+	 UObject* Component = nullptr;
 	 if (UNiagaraDataInterfaceStaticMesh* Interface = MeshInterface.Get())
 	 {
-		 MeshObject = Interface->GetStaticMesh(SceneComponent);
+		 MeshObject = Interface->ResolveStaticMesh(Component);
 	 }
 	 if (MeshObject.IsValid())
 	 {
@@ -91,10 +91,10 @@ void FNiagaraDataInterfaceStaticMeshDetails::CustomizeDetails(IDetailLayoutBuild
 		 MeshObject = nullptr;
 	 }
 
-	 USceneComponent* SceneComponent = nullptr;
+	 UObject* Component = nullptr;
 	 if (UNiagaraDataInterfaceStaticMesh* Interface = MeshInterface.Get())
 	 {
-		 MeshObject = Interface->GetStaticMesh(SceneComponent);
+		 MeshObject = Interface->ResolveStaticMesh(Component);
 	 }
 
 	 if (MeshObject.IsValid())

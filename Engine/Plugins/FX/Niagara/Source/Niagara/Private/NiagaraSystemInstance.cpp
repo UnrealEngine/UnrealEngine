@@ -10,6 +10,7 @@
 #include "NiagaraEmitterInstance.h"
 #include "NiagaraEmitterInstanceImpl.h"
 #include "NiagaraGPUSystemTick.h"
+#include "NiagaraSceneComponentUtils.h"
 #include "NiagaraStats.h"
 #include "NiagaraParameterCollection.h"
 #include "NiagaraSystemSimulation.h"
@@ -162,8 +163,14 @@ FNiagaraSystemInstance::FNiagaraSystemInstance(UWorld& InWorld, UNiagaraSystem& 
 	{
 		TickBehavior = ENiagaraTickBehavior::ForceTickFirst;
 	}
-}
 
+	if (UNiagaraComponent* NiagaraComponent = Cast<UNiagaraComponent>(InAttachComponent))
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		SceneComponentUtils.Reset(NiagaraComponent->CreateSceneComponentUtils());
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+}
 
 void FNiagaraSystemInstance::SetEmitterEnable(FName EmitterName, bool bNewEnableState)
 {
@@ -2848,6 +2855,12 @@ FNiagaraEmitterInstancePtr FNiagaraSystemInstance::GetSimulationForHandle(const 
 		}
 	}
 	return nullptr;
+}
+
+const INiagaraSceneComponentUtils& FNiagaraSystemInstance::GetSceneComponentUtils(FNiagaraSystemInstance* Instance)
+{
+	static FNiagaraActorSceneComponentUtils GNullUtils(nullptr);
+	return Instance && Instance->SceneComponentUtils.IsValid() ? *Instance->SceneComponentUtils.Get() : GNullUtils;
 }
 
 TConstArrayView<FNiagaraEmitterExecutionIndex> FNiagaraSystemInstance::GetEmitterExecutionOrder() const

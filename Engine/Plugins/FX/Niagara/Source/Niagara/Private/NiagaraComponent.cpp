@@ -13,6 +13,7 @@
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraGpuComputeDispatchInterface.h"
 #include "NiagaraRenderer.h"
+#include "NiagaraSceneComponentUtils.h"
 #include "NiagaraSceneProxy.h"
 #include "NiagaraSimCache.h"
 #include "NiagaraStats.h"
@@ -4085,6 +4086,15 @@ void UNiagaraComponent::SetSimCache(UNiagaraSimCache* InSimCache, bool bResetSys
 UNiagaraSimCache* UNiagaraComponent::GetSimCache() const
 {
 	return SimCache;
+}
+
+INiagaraSceneComponentUtils* UNiagaraComponent::CreateSceneComponentUtils()
+{
+	if (CreateSceneComponentUtilsFunction != nullptr)
+	{
+		return CreateSceneComponentUtilsFunction();
+	}
+	return new FNiagaraActorSceneComponentUtils(this);
 }
 
 void UNiagaraComponent::SetAllowScalability(bool bAllow)
