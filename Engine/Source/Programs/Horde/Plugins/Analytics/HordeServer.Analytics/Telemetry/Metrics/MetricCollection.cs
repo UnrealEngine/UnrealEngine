@@ -442,6 +442,7 @@ namespace HordeServer.Telemetry.Metrics
 				filter &= Builders<MetricDocument>.Filter.In(x => x.Group, groups);
 			}
 
+			/*
 			List<MetricDocument> results = new List<MetricDocument>();
 			List<MetricConfig> configs = metricConfigs.Where(x => x.TopN == 0 && x.BottomN == 0).ToList();
 
@@ -474,7 +475,11 @@ namespace HordeServer.Telemetry.Metrics
 					results.AddRange(await _metrics.Find(tfilter).SortByDescending(x => x.Time).Limit(maxResults).ToListAsync(cancellationToken));
 				}
 			}
+			*/
 
+			List<MetricDocument> results = new List<MetricDocument>();
+			FilterDefinition<MetricDocument> metricFilter = filter & Builders<MetricDocument>.Filter.In(x => x.MetricId, metricIds);
+			results = await _metrics.Find(metricFilter).SortByDescending(x => x.Time).Limit(maxResults).ToListAsync(cancellationToken);
 			return results.ConvertAll<MetricDocument, IMetric>(x => x);
 		}
 	}
