@@ -362,7 +362,6 @@ protected:
 
 	ENGINE_API FVector CalcTranslatedInstanceSpaceOrigin() const;
 	ENGINE_API void GetInstanceTransforms(TArray<FMatrix>& InstanceTransforms, FVector const& Offset) const;
-	ENGINE_API void InitializeInstancingRandomSeed();
 
 	/** Removes specified instances */ 
 	ENGINE_API void RemoveInstancesInternal(TConstArrayView<int32> InstanceIndices);

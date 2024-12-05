@@ -4627,14 +4627,7 @@ void UInstancedStaticMeshComponent::OnRegister()
 
 	if (FApp::CanEverRender() && !HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject))
 	{
-		// If we don't have a random seed for this instanced static mesh component yet, then go ahead and
-		// generate one now.  This will be saved with the static mesh component and used for future generation
-		// of random numbers for this component's instances. (Used by the PerInstanceRandom material expression)
-		while (InstancingRandomSeed == 0)
-		{
-			InstancingRandomSeed = FMath::Rand();
-		}
-
+		InitializeInstancingRandomSeed();
 		// Propagate the current number of instances to the manager, because of the multifarious ways the engine shoves data into the properties it is possible for the count to get out of sync.
 		// At this point we need to let the manager reset if needed, also at this point we may assume that we have no idea of the state of individual members.
 		PrimitiveInstanceDataManager.OnRegister(PerInstanceSMData.Num());
@@ -4999,13 +4992,7 @@ void UInstancedStaticMeshComponent::OnPostLoadPerInstanceData()
 
 	if (!HasAnyFlags(RF_ClassDefaultObject|RF_ArchetypeObject))
 	{
-		// If we don't have a random seed for this instanced static mesh component yet, then go ahead and
-		// generate one now.  This will be saved with the static mesh component and used for future generation
-		// of random numbers for this component's instances. (Used by the PerInstanceRandom material expression)
-		while (InstancingRandomSeed == 0)
-		{
-			InstancingRandomSeed = FMath::Rand();
-		}		
+		InitializeInstancingRandomSeed();
 	}
 
 	if (AActor* Owner = GetOwner())
@@ -5619,6 +5606,35 @@ bool UInstancedStaticMeshComponent::DuplicateSMInstances(TArrayView<const FSMIns
 	}
 
 	return true;
+}
+
+void UInstancedStaticMeshComponent::InitializeInstancingRandomSeed()
+{
+	// If we don't have a random seed for this instanced static mesh component yet, then go ahead and
+	// generate one now.  This will be saved with the static mesh component and used for future generation
+	// of random numbers for this component's instances. (Used by the PerInstanceRandom material expression)
+	if (IsRunningCookCommandlet())
+	{
+		// During cook, we must generate a deterministic value. Subsequent save of the asset in editor can save
+		// a new unique value that persists.
+		if (InstancingRandomSeed == 0)
+		{
+			TStringBuilder<256> ResultBuilder;
+			GetPathName(nullptr, ResultBuilder);
+			InstancingRandomSeed = (int32)CityHash32((const char*)ResultBuilder.GetData(), ResultBuilder.Len()*sizeof(decltype(ResultBuilder)::ElementType));
+			if (InstancingRandomSeed == 0)
+			{
+				InstancingRandomSeed = 42;
+			}
+		}
+	}
+	else
+	{
+		while (InstancingRandomSeed == 0)
+		{
+			InstancingRandomSeed = FMath::Rand();
+		}
+	}
 }
 
 void FInstancedStaticMeshVertexFactoryShaderParameters::GetElementShaderBindings(
