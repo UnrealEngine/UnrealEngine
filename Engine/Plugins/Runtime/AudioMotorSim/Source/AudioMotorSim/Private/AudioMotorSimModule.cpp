@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AudioMotorSimModule.h"
+#include "AudioMotorSimLogs.h"
 #include "Modules/ModuleManager.h"
 
 class FAudioMotorSimModule : public IModuleInterface
@@ -11,3 +12,5 @@ public:
 };
 
 IMPLEMENT_MODULE(FAudioMotorSimModule, AudioMotorSim);
+
+DEFINE_LOG_CATEGORY(LogAudioMotorSim)
