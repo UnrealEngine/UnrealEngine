@@ -4,7 +4,9 @@
 	<Option Name="GauntletTimeout" DefaultValue="2400" Description="Max running time of a test in Gauntlet"/>
 	<!-- We're passing the buildversion in here as getting the build name within Gauntlet is currently unreliable as it's based on the -build param which can vary per platform. -->
 	<!-- Using BuildNamePath specifically as we want the preflight suffix if it exists. -->
-	<Property Name="ExtraGauntletCommonArgs" Value="-resX=1920 -resY=1080 -windowed -BuildName=$(BuildNamePath)" />
+	<Property Name="ExtraAutomatedPerformanceCommonArgs" Value="-windowed -BuildName=$(BuildNamePath)" />
+	<Option Name="ResX" DefaultValue="1920" Restrict="^[0-9]+$" Description="Resolution width to run tests with" />
+	<Option Name="ResY" DefaultValue="1080" Restrict="^[0-9]+$" Description="Resolution height to run tests with" />
 	<!-- Common AutoTestPerf Gauntlet settings -->
 	<Include Script="$(RootDir)/Engine/Plugins/Performance/AutomatedPerfTesting/Build/Inc/AutomatedPerfTestCommonSettings.xml" />
 	<!-- Common Gauntlet settings -->
