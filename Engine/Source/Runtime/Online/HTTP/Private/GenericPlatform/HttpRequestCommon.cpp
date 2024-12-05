@@ -254,16 +254,18 @@ void FHttpRequestCommon::SetOption(const FName Option, const FString& OptionValu
 	Options.Add(Option, OptionValue);
 }
 
-void FHttpRequestCommon::HandleRequestSucceed()
+void FHttpRequestCommon::HandleRequestSucceed(TSharedPtr<IHttpResponse> InResponse)
 {
 	SetStatus(EHttpRequestStatus::Succeeded);
 
-	LogResponse(ResponseCommon);
+	LogResponse(InResponse);
 
 	FHttpModule::Get().GetHttpManager().RecordStatTimeToConnect(ConnectTime);
+
+	OnProcessRequestComplete().ExecuteIfBound(SharedThis(this), InResponse, true);
 }
 
-void FHttpRequestCommon::HandleRequestFailed()
+void FHttpRequestCommon::HandleRequestFailed(TSharedPtr<IHttpResponse> InResponse)
 {
 	if (FailureReason == EHttpFailureReason::None) // Failure reason was not set by platform, will set it here
 	{
@@ -288,6 +290,8 @@ void FHttpRequestCommon::HandleRequestFailed()
 	SetStatus(EHttpRequestStatus::Failed);
 
 	LogFailure();
+
+	OnProcessRequestComplete().ExecuteIfBound(SharedThis(this), InResponse, false);
 }
 
 #define UE_HTTP_LOG_AS_WARNING_IF(Condition, Format, ...) \
@@ -783,20 +787,4 @@ void FHttpRequestCommon::LogResponse(const TSharedPtr<IHttpResponse>& InResponse
 
 		StartPos = EndPos + 1;
 	}
-}
-
-void FHttpRequestCommon::OnFinishRequest(bool bSucceeded)
-{
-	// TODO: Move more code from impl into this common function
-
-	if (bSucceeded)
-	{
-		HandleRequestSucceed();
-	}
-	else
-	{
-		HandleRequestFailed();
-	}
-
-	OnProcessRequestComplete().ExecuteIfBound(SharedThis(this), ResponseCommon, bSucceeded);
 }

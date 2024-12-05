@@ -1249,8 +1249,11 @@ void FCurlHttpRequest::FinishRequest()
 		Response->bIsReady = true;
 	}
 
-	bool bSucceeded = Response.IsValid() && Response->bSucceeded;
-	if (!bSucceeded)
+	if (Response.IsValid() && Response->bSucceeded)
+	{
+		HandleRequestSucceed(Response);
+	}
+	else
 	{
 		if (CurlAddToMultiResult != CURLM_OK)
 		{
@@ -1293,9 +1296,9 @@ void FCurlHttpRequest::FinishRequest()
 				break;
 			}
 		}
-	}
 
-	OnFinishRequest(bSucceeded);
+		HandleRequestFailed(Response);
+	}
 }
 
 void FCurlHttpRequest::CleanupRequest()

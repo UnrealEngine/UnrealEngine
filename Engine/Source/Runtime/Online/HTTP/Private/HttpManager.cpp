@@ -363,7 +363,6 @@ void FHttpManager::Flush(EHttpFlushReason FlushReason)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_FHttpManager_Flush);
 
-	checkf(!IsCurrentThreadCompletingRequest(), TEXT("It's not supported to call Flush during http request complete delegate!"));
 	checkf(FlushReason != EHttpFlushReason::Shutdown || !HasAnyBoundDelegate(), TEXT("Use Shutdown() instead of Flush(EHttpFlushReason::Shutdown) directly."));
 	
 	// This variable is set to indicate that flush is happening.
@@ -528,12 +527,8 @@ bool FHttpManager::Tick(float DeltaSeconds)
 
 			if (CompletedRequest->GetDelegateThreadPolicy() == EHttpRequestDelegateThreadPolicy::CompleteOnGameThread)
 			{
-				MarkCurrentThreadCompletingRequest(true);
 				CompletedRequest->FinishRequest();
-				// Can't move BroadcastHttpRequestCompleted to CompletedRequest->FinishRequest because 
-				// FinishRequest can be called before adding into HttpManager when pre-check failed
 				BroadcastHttpRequestCompleted(CompletedRequestRef);
-				MarkCurrentThreadCompletingRequest(false);
 			}
 		}
 	}
@@ -773,25 +768,3 @@ TOptional<int32> FHttpManager::GetMockFailure(FStringView Url) const
 	return Result;
 }
 
-void FHttpManager::MarkCurrentThreadCompletingRequest(bool bCompleting)
-{
-#if DO_CHECK
-	const FScopeLock CacheLock(&ThreadsCompletingRequestCriticalSection);
-	bool& ThreadMark = ThreadsCompletingRequest.FindOrAdd(FPlatformTLS::GetCurrentThreadId());
-	ThreadMark = bCompleting;
-#endif
-}
-
-#if DO_CHECK
-bool FHttpManager::IsCurrentThreadCompletingRequest() const
-{
-	const FScopeLock CacheLock(&ThreadsCompletingRequestCriticalSection);
-	const bool* ThreadMark = ThreadsCompletingRequest.Find(FPlatformTLS::GetCurrentThreadId());
-	if (ThreadMark == nullptr)
-	{
-		return false;
-	}
-
-	return *ThreadMark;
-}
-#endif

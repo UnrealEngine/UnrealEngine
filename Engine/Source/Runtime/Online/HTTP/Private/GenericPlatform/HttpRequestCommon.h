@@ -80,8 +80,8 @@ protected:
 	 */
 	HTTP_API void FinishRequestNotInHttpManager();
 
-	HTTP_API void HandleRequestSucceed();
-	HTTP_API void HandleRequestFailed();
+	HTTP_API void HandleRequestSucceed(TSharedPtr<IHttpResponse> InResponse);
+	HTTP_API void HandleRequestFailed(TSharedPtr<IHttpResponse> InResponse);
 
 	HTTP_API void StartActivityTimeoutTimer();
 	HTTP_API void StartActivityTimeoutTimerBy(double DelayToTrigger);
@@ -119,8 +119,6 @@ protected:
 	HTTP_API virtual FHttpResponsePtr CreateResponse() = 0;
 	// The function for each impl to make sure when mocking response code, the internal state is valid for finishing request successfully
 	HTTP_API virtual void MockResponseData() = 0;
-
-	void OnFinishRequest(bool bSucceeded);
 
 protected:
 	/** Current status of request being processed */
