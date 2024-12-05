@@ -1840,10 +1840,10 @@ bool PathTracingKernel(inout FPathState PathState, int Bounce)
 
 		// Example of debugging :
 		#if SUBSTRATE_ENABLED
-		PrintLine(Ctx, Payload.GlintValue);
-		PrintLine(Ctx, Payload.GlintUV);
-		PrintLine(Ctx, Payload.GlintUVdx);
-		PrintLine(Ctx, Payload.GlintUVdy);
+		PrintLineN(Ctx, Payload.GlintValue);
+		PrintLineN(Ctx, Payload.GlintUV);
+		PrintLineN(Ctx, Payload.GlintUVdx);
+		PrintLineN(Ctx, Payload.GlintUVdy);
 		#endif
 	}
 	#endif

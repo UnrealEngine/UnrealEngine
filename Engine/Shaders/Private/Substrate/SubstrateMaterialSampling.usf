@@ -234,17 +234,17 @@ FSubstrateSampledMaterial GetSampledMaterial(uint2 InPixelCoord, uint ClosureInd
 void Print(FShaderPrintContext Ctx, FSubstrateSampledMaterial Out)
 {
 	Newline(Ctx);
-	PrintLine(Ctx, Out.WorldNormal);
-	PrintLine(Ctx, Out.Roughness);
-	PrintLine(Ctx, Out.DiffuseAlbedo);
-	PrintLine(Ctx, Out.SpecularAlbedo);
-	PrintLine(Ctx, Out.ClosureIndex);
-	PrintLine(Ctx, Out.bNeedResolve);
-	PrintLine(Ctx, Out.bIsSimple);
-	PrintLine(Ctx, Out.bIsValid);
-	PrintLine(Ctx, Out.bIsHair);
-	PrintLine(Ctx, Out.bAllowSpatialFilter);
-	PrintLine(Ctx, Out.bNeedsSeparateSubsurfaceLightAccumulation);
+	PrintLineN(Ctx, Out.WorldNormal);
+	PrintLineN(Ctx, Out.Roughness);
+	PrintLineN(Ctx, Out.DiffuseAlbedo);
+	PrintLineN(Ctx, Out.SpecularAlbedo);
+	PrintLineN(Ctx, Out.ClosureIndex);
+	PrintLineN(Ctx, Out.bNeedResolve);
+	PrintLineN(Ctx, Out.bIsSimple);
+	PrintLineN(Ctx, Out.bIsValid);
+	PrintLineN(Ctx, Out.bIsHair);
+	PrintLineN(Ctx, Out.bAllowSpatialFilter);
+	PrintLineN(Ctx, Out.bNeedsSeparateSubsurfaceLightAccumulation);
 }
 #endif
 
@@ -266,8 +266,8 @@ void SubstrateMaterialSamplingCS(uint2 DispatchThreadId : SV_DispatchThreadID)
 		#if DEBUG_ENABLED
 		FShaderPrintContext Ctx = InitShaderPrintContextAtCursor(PixelCoord, uint2(50, 50));
 		Print(Ctx, TEXT("DEBUG"), FontRed); Newline(Ctx);
-		PrintLine(Ctx, PixelCoord);
-		PrintLine(Ctx, ClosureCount);
+		PrintLineN(Ctx, PixelCoord);
+		PrintLineN(Ctx, ClosureCount);
 		#endif
 
 		FSubstrateSampledMaterial Out = (FSubstrateSampledMaterial)0;
@@ -316,7 +316,7 @@ void SubstrateMaterialSamplingCS(uint2 DispatchThreadId : SV_DispatchThreadID)
 					#if DEBUG_ENABLED
 					for (uint CDFIndex = 0; CDFIndex < ClosureCount; ++CDFIndex)
 					{
-						PrintLine(Ctx, SlabCDF[CDFIndex]);
+						PrintLineN(Ctx, SlabCDF[CDFIndex]);
 					}
 					#endif
 				}
