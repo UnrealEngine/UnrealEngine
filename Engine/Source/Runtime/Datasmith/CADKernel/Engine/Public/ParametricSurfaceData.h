@@ -320,4 +320,3 @@ private:
 	friend class UTechSoftParametricSurfaceData;
 	friend class UCADKernelParametricSurfaceData;
 };
-

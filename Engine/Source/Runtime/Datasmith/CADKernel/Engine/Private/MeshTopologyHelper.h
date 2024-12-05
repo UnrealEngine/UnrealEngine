@@ -2,8 +2,8 @@
 
 #pragma once
 
-
 #include "CoreMinimal.h"
+#if PLATFORM_DESKTOP
 
 #include "MeshTypes.h"
 #include "MeshDescription.h"
@@ -102,4 +102,4 @@ namespace UE::CADKernel::MeshUtilities
 		void DefineVertexTopologyApproximation(FVertexID VertexID);
 	};
 }
-
+#endif

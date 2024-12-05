@@ -3,6 +3,7 @@
 
 #include "CoreMinimal.h"
 
+#if PLATFORM_DESKTOP
 #include "TechSoftIncludes.h"
 
 #ifdef WITH_HOOPS
@@ -26,7 +27,6 @@ namespace UE::CADKernel
 		bool AddRepresentation(A3DRiRepresentationItem* Representation, MeshUtilities::FMeshWrapperAbstract& MeshWrapper);
 		FVector2d GetUVScale(const A3DTopoFace* TopoFace, double TextureUnit);
 		TSharedPtr<FJsonObject> GetJsonObject(A3DAsmProductOccurrence* ProductOcccurence);
-		A3DRiRepresentationItem* GetRepresentation(const TArray<uint8>& TechSoftRawData);
 
 		/*
 		 ** Sew the in coming BReps together
@@ -37,4 +37,5 @@ namespace UE::CADKernel
 		bool SewBReps(const TArray<A3DRiBrepModel*>& BRepsIn, double Tolerance, TArray<A3DRiBrepModel*>& BRepsOut);
 	};
 }
+#endif
 #endif

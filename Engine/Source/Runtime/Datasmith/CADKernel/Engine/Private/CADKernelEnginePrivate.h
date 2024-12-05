@@ -3,6 +3,7 @@
 
 #include "CoreMinimal.h"
 
+#if PLATFORM_DESKTOP
 #include "CADKernelEngine.h"
 #include "MeshUtilities.h"
 
@@ -94,4 +95,4 @@ namespace UE::CADKernel
 		bool AddModelMesh(const UE::CADKernel::FModelMesh& ModelMesh, UE::CADKernel::MeshUtilities::FMeshWrapperAbstract& MeshWrapper);
 	}
 }
-
+#endif

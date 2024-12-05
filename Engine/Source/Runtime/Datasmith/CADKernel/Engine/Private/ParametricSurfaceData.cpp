@@ -57,6 +57,7 @@ void UParametricSurfaceData::Serialize(FArchive& Ar)
 
 TSharedPtr<UE::CADKernel::FModel> UParametricSurfaceData::GetModel()
 {
+#if PLATFORM_DESKTOP
 	using namespace UE::CADKernel;
 
 	if (CADKernelRawData.IsEmpty())
@@ -68,10 +69,14 @@ TSharedPtr<UE::CADKernel::FModel> UParametricSurfaceData::GetModel()
 	Session->AddDatabase(CADKernelRawData);
 
 	return Session->GetModelAsShared();
+#else
+	return {};
+#endif
 }
 
 A3DRiRepresentationItem* UParametricSurfaceData::GetRepresentation()
 {
+#if PLATFORM_DESKTOP
 	using namespace UE::CADKernel;
 
 	if (TechSoftRawData.IsEmpty())
@@ -79,29 +84,47 @@ A3DRiRepresentationItem* UParametricSurfaceData::GetRepresentation()
 		return {};
 	}
 
-	return TechSoftUtilities::GetRepresentation(TechSoftRawData);
+	return FTechSoftUtilities::GetRepresentation(TechSoftRawData);
+#else
+	return nullptr;
+#endif
 }
 
 
 bool UParametricSurfaceData::Tessellate(UE::Geometry::FDynamicMesh3& MeshOut)
 {
+#if PLATFORM_DESKTOP
 	return UE::CADKernel::Private::Tessellate(*this, MeshOut);
+#else
+	return false;
+#endif
 }
 
 bool UParametricSurfaceData::Tessellate(FMeshDescription& MeshOut)
 {
+#if PLATFORM_DESKTOP
 	return UE::CADKernel::Private::Tessellate(*this, MeshOut);
+#else
+	return false;
+#endif
 }
 
 bool UParametricSurfaceData::Retessellate(const FCADKernelRetessellationSettings& Settings, UE::Geometry::FDynamicMesh3& MeshOut)
 {
+#if PLATFORM_DESKTOP
 	return UE::CADKernel::Private::Retessellate(*this, Settings, MeshOut);
+#else
+	return false;
+#endif
 }
 
 bool UParametricSurfaceData::Retessellate(const FCADKernelRetessellationSettings& Settings, FMeshDescription& MeshOut)
 {
+#if PLATFORM_DESKTOP
 	return UE::CADKernel::Private::Retessellate(*this, Settings, MeshOut);
+#else
+	return false;
+#endif
 }
 
 #undef LOCTEXT_NAMESPACE // "ParametricSurfaceData"
-

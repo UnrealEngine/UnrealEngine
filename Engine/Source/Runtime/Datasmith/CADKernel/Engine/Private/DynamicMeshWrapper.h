@@ -2,6 +2,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#if PLATFORM_DESKTOP
 
 #include "MeshUtilities.h"
 
@@ -90,3 +91,4 @@ namespace UE::CADKernel::MeshUtilities
 		bool bIsFinalized = false;
 	};
 }
+#endif

@@ -9,15 +9,15 @@ namespace UnrealBuildTool.Rules
 			: base(Target)
 		{
 			bUseUnity = false; // TechSoftLibrary.cpp cannot be compiled with the other cpp files.
-			OptimizeCode = CodeOptimization.Never;
+			//OptimizeCode = CodeOptimization.Never;
 
 			PublicDependencyModuleNames.AddRange(
 				new string[]
 				{
 					"Core",
+					"CoreUObject",
 				}
 			);
-			PublicDependencyModuleNames.Add("CoreUObject");
 
 			PrivateDependencyModuleNames.AddRange(
 				new string[]
@@ -32,13 +32,13 @@ namespace UnrealBuildTool.Rules
 			);
 
 			// TechSoft related API needs the TechSoft headers to be accessible
-			bool bHasTechSoft = System.Type.GetType("TechSoft") != null;
+			//bool bHasTechSoft = System.Type.GetType("TechSoft") != null;
 
-			if ((Target.Platform == UnrealTargetPlatform.Win64 || Target.Platform == UnrealTargetPlatform.Linux) && bHasTechSoft)
-			{
-				// #cad_import: Verifiy that this is correct
-				PublicDependencyModuleNames.Add("TechSoft");
-			}
+			//if ((Target.Platform == UnrealTargetPlatform.Win64 || Target.Platform == UnrealTargetPlatform.Linux) && bHasTechSoft)
+			//{
+			//	// #cad_import: Verifiy that this is correct
+			//	PublicDependencyModuleNames.Add("TechSoft");
+			//}
 		}
 	}
 }

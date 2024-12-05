@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "TechSoftUtilities.h"
+
+#if PLATFORM_DESKTOP
 #include "CADKernelEngine.h"
 
 #ifdef WITH_HOOPS
@@ -180,6 +182,45 @@ namespace UE::CADKernel
 		}
 
 		return A3DStatus::A3D_NOT_IMPLEMENTED;
+	}
+
+	A3DRiRepresentationItem* FTechSoftUtilities::GetRepresentation(const TArray<uint8>& TechSoftRawData)
+	{
+		const FString CachePath = FPaths::Combine(FPaths::ProjectIntermediateDir(), TEXT("Retessellate"));
+		IFileManager::Get().MakeDirectory(*CachePath, true);
+
+		FString ResourceFile = FPaths::CreateTempFilename(*CachePath, TEXT(""), TEXT(".prc"));
+		FPaths::ConvertRelativePathToFull(ResourceFile);
+
+		FFileHelper::SaveArrayToFile(TechSoftRawData, *ResourceFile);
+
+		A3DRWParamsPrcReadHelper* ReadHelper = nullptr;
+
+		A3DAsmModelFile* ModelFile = nullptr;
+		if (A3DAsmModelFileLoadFromPrcFile(TCHAR_TO_UTF8(*ResourceFile), &ReadHelper, &ModelFile) != A3DStatus::A3D_SUCCESS)
+		{
+			return nullptr;
+		}
+
+		TechSoft::TUniqueObject<A3DAsmModelFileData> ModelFileData(ModelFile);
+		if (!ModelFileData.IsValid() || ModelFileData->m_uiPOccurrencesSize != 1)
+		{
+			return nullptr;
+		}
+
+		TechSoft::TUniqueObject<A3DAsmProductOccurrenceData> OccurenceData(ModelFileData->m_ppPOccurrences[0]);
+		if (!OccurenceData.IsValid() || !OccurenceData->m_pPart)
+		{
+			return nullptr;
+		}
+
+		TechSoft::TUniqueObject<A3DAsmPartDefinitionData> PartDefinitionData(OccurenceData->m_pPart);
+		if (!PartDefinitionData.IsValid() || PartDefinitionData->m_uiRepItemsSize == 0)
+		{
+			return nullptr;
+		}
+
+		return PartDefinitionData->m_ppRepItems[0];
 	}
 
 	bool TechSoftUtilities::Tessellate(A3DRiRepresentationItem* Representation, const FTessellationContext& Context, MeshUtilities::FMeshWrapperAbstract& MeshWrapper, bool bEmptyMesh)
@@ -435,45 +476,6 @@ namespace UE::CADKernel
 
 		return {};
 	}
-
-	A3DRiRepresentationItem* TechSoftUtilities::GetRepresentation(const TArray<uint8>& TechSoftRawData)
-	{
-		const FString CachePath = FPaths::Combine(FPaths::ProjectIntermediateDir(), TEXT("Retessellate"));
-		IFileManager::Get().MakeDirectory(*CachePath, true);
-
-		FString ResourceFile = FPaths::CreateTempFilename(*CachePath, TEXT(""), TEXT(".prc"));
-		FPaths::ConvertRelativePathToFull(ResourceFile);
-
-		FFileHelper::SaveArrayToFile(TechSoftRawData, *ResourceFile);
-
-		A3DRWParamsPrcReadHelper* ReadHelper = nullptr;
-
-		A3DAsmModelFile* ModelFile = nullptr;
-		if (A3DAsmModelFileLoadFromPrcFile(TCHAR_TO_UTF8(*ResourceFile), &ReadHelper, &ModelFile) != A3DStatus::A3D_SUCCESS)
-		{
-			return nullptr;
-		}
-
-		TechSoft::TUniqueObject<A3DAsmModelFileData> ModelFileData(ModelFile);
-		if (!ModelFileData.IsValid() || ModelFileData->m_uiPOccurrencesSize != 1)
-		{
-			return nullptr;
-		}
-
-		TechSoft::TUniqueObject<A3DAsmProductOccurrenceData> OccurenceData(ModelFileData->m_ppPOccurrences[0]);
-		if (!OccurenceData.IsValid() || !OccurenceData->m_pPart)
-		{
-			return nullptr;
-		}
-
-		TechSoft::TUniqueObject<A3DAsmPartDefinitionData> PartDefinitionData(OccurenceData->m_pPart);
-		if (!PartDefinitionData.IsValid() || PartDefinitionData->m_uiRepItemsSize == 0)
-		{
-			return nullptr;
-		}
-
-		return PartDefinitionData->m_ppRepItems[0];
-	}
 }
 #else
 namespace UE::CADKernel
@@ -483,14 +485,20 @@ namespace UE::CADKernel
 		return false;
 	}
 
-	bool FTechSoftUtilities::Tessellate(A3DRiRepresentationItem* Representation, const FTessellationContext& Settings, FMeshDescription& Mesh)
+	bool FTechSoftUtilities::Tessellate(A3DRiRepresentationItem* Representation, const FTessellationContext& Settings, FMeshDescription& Mesh, bool bEmptyMesh)
 	{
 		return false;
 	}
 
-	bool FTechSoftUtilities::Tessellate(A3DRiRepresentationItem* Representation, const FTessellationContext& Settings, UE::Geometry::FDynamicMesh3& Mesh)
+	bool FTechSoftUtilities::Tessellate(A3DRiRepresentationItem* Representation, const FTessellationContext& Settings, UE::Geometry::FDynamicMesh3& Mesh, bool bEmptyMesh)
 	{
 		return false;
 	}
+
+	A3DRiRepresentationItem* FTechSoftUtilities::GetRepresentation(const TArray<uint8>& TechSoftRawData)
+	{
+		return nullptr;
+	}
 }
+#endif
 #endif

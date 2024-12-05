@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-
 #include "MeshTopologyHelper.h"
 
+#if PLATFORM_DESKTOP
 #include "MeshAttributes.h"
 #include "StaticMeshAttributes.h"
 
@@ -274,4 +274,4 @@ namespace UE::CADKernel::MeshUtilities
 		StaticMeshAttributes.GetVertexInstanceNormals()[VertexInstanceID] = Normal;
 	}
 }
-
+#endif

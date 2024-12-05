@@ -4,6 +4,7 @@
 #define INITIALIZE_A3D_API
 
 #include "CADKernelEngine.h"
+#if PLATFORM_DESKTOP
 
 #include "HAL/PlatformProcess.h"
 #include "Misc/Paths.h"
@@ -61,3 +62,4 @@ namespace UE::CADKernel
 	}
 #endif
 }
+#endif

@@ -2,6 +2,7 @@
 
 #include "MeshDescriptionWrapper.h"
 
+#if PLATFORM_DESKTOP
 #include "CADKernelEngine.h"
 #include "CADKernelEngineLog.h"
 #include "MeshUtilities.h"
@@ -745,3 +746,4 @@ namespace UE::CADKernel::MeshUtilities
 		}
 	}
 }
+#endif

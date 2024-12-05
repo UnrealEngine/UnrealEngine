@@ -2,6 +2,7 @@
 
 #include "CADKernelEngine.h"
 
+#if PLATFORM_DESKTOP
 #ifdef WITH_HOOPS
 #include "TechSoftUniqueObjectImpl.h"
 
@@ -26,3 +27,5 @@ namespace UE::CADKernel
 	}
 }
 #endif
+#endif
+

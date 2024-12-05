@@ -2,6 +2,7 @@
 
 #include "CADKernelEngine.h"
 
+#if PLATFORM_DESKTOP
 #include "CADKernelEnginePrivate.h"
 #include "MeshUtilities.h"
 
@@ -56,3 +57,4 @@ namespace UE::CADKernel
 		return Private::Tessellate(Model, Context, *MeshWrapper, bEmptyMesh);
 	}
 }
+#endif

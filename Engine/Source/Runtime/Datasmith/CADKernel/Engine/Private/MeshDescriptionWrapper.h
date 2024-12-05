@@ -3,6 +3,7 @@
 #pragma once
 
 #include "MeshUtilities.h"
+#if PLATFORM_DESKTOP
 
 #include "MeshDescription.h"
 #include "NaniteDefinitions.h"
@@ -155,3 +156,4 @@ namespace UE::CADKernel::MeshUtilities
 		bool bIsFinalized = false;
 	};
 }
+#endif

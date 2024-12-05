@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CADKernelEngine.h"
+#if PLATFORM_DESKTOP
 
 #include "CADKernelEnginePrivate.h"
 #include "MeshUtilities.h"
@@ -119,3 +120,4 @@ namespace UE::CADKernel::Private
 		return Converter.Convert();
 	}
 }
+#endif

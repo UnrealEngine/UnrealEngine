@@ -2,6 +2,7 @@
 
 #include "CADKernelEnginePrivate.h"
 
+#if PLATFORM_DESKTOP
 #include "CADKernelEngine.h"
 #include "MeshUtilities.h"
 
@@ -177,3 +178,4 @@ namespace UE::CADKernel::Private
 		return PolylinesOut.Num() > PolylinesCount;
 	}
 }
+#endif

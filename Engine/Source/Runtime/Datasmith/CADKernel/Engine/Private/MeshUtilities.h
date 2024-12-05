@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CADKernelEngine.h"
+#if PLATFORM_DESKTOP
 #include "ParametricSurfaceData.h"
 
 #include "IntVectorTypes.h"
@@ -304,3 +305,4 @@ namespace UE::CADKernel::MeshUtilities
 		static void RecomputeNullNormal(FMeshDescription& MeshDescriptione);
 	};
 }
+#endif

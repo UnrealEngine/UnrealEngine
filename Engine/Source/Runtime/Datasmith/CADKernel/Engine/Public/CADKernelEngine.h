@@ -3,6 +3,7 @@
 
 #include "CoreMinimal.h"
 
+#if PLATFORM_DESKTOP
 #include "ParametricSurfaceData.h"
 #include "TechSoftIncludes.h"
 
@@ -79,6 +80,7 @@ namespace UE::CADKernel
 		static CADKERNELENGINE_API TSharedPtr<UE::CADKernel::FModel> TechSoftToCADKernel(A3DRiRepresentationItem* Representation);
 		/* Limitation: Non of the implicit geometry is supported */
 		static CADKERNELENGINE_API A3DRiRepresentationItem* CADKernelToTechSoft(TSharedPtr<UE::CADKernel::FModel>& Model);
+		static CADKERNELENGINE_API A3DRiRepresentationItem* GetRepresentation(const TArray<uint8>& TechSoftRawData);
 
 #ifdef WITH_HOOPS
 		static CADKERNELENGINE_API A3DRiRepresentationItem* CreateRIBRep(A3DTopoShell* TopoShellPtr);
@@ -139,3 +141,4 @@ namespace UE::CADKernel
 		}
 	}
 }
+#endif

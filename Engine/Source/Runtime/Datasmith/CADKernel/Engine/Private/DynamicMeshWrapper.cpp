@@ -2,6 +2,7 @@
 
 #include "DynamicMeshWrapper.h"
 
+#if PLATFORM_DESKTOP
 #include "CADKernelEngine.h"
 
 #include "Algo/Reverse.h"
@@ -486,3 +487,4 @@ namespace UE::CADKernel::MeshUtilities
 		// #cad_import: TO DO
 	}
 }
+#endif
