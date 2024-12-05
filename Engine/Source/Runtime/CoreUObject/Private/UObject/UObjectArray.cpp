@@ -10,6 +10,7 @@
 #include "HAL/LowLevelMemStats.h"
 #include "Misc/ScopeLock.h"
 #include "ProfilingDebugging/MetadataTrace.h"
+#include "Stats/Stats.h"
 #include "UObject/UObjectAllocator.h"
 #include "UObject/Class.h"
 #include "UObject/GarbageCollectionInternalFlags.h"
@@ -19,13 +20,15 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogUObjectArray, Log, All);
 
+DECLARE_CYCLE_STAT_WITH_FLAGS(TEXT("CreateStatId"), CreateStatId, STATGROUP_Object, EStatFlags::Verbose);
+
 FUObjectClusterContainer GUObjectClusters;
 
 #if STATS || ENABLE_STATNAMEDEVENTS_UOBJECT
 void FUObjectItem::CreateStatID() const
 {
 	LLM_SCOPE_BYNAME(TEXT("Debug/CreateStatID"));
-	QUICK_SCOPE_CYCLE_COUNTER(CreateStatId);
+	SCOPE_CYCLE_COUNTER(CreateStatId);
 
 	FString LongName;
 	LongName.Reserve(255);

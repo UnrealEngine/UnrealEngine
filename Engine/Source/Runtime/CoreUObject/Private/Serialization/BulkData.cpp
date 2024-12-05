@@ -604,8 +604,6 @@ const void* FOwnedBulkDataPtr::GetPointer()
  */
 FBulkData::FBulkData( const FBulkData& Other )
 {
-	DECLARE_SCOPE_CYCLE_COUNTER(TEXT("FBulkData::FBulkData"), STAT_UBD_Constructor, STATGROUP_Memory);
-
 	*this = Other;
 
 #if TRACK_BULKDATA_USE
@@ -618,8 +616,6 @@ FBulkData::FBulkData( const FBulkData& Other )
  */
 FBulkData::~FBulkData()
 {
-	DECLARE_SCOPE_CYCLE_COUNTER(TEXT("FBulkData::~FBulkData"), STAT_UBD_Destructor, STATGROUP_Memory);
-
 	check(IsUnlocked());
 
 	// Free memory.
@@ -646,8 +642,6 @@ FBulkData::~FBulkData()
  */
 FBulkData& FBulkData::operator=( const FBulkData& Other )
 {
-	DECLARE_SCOPE_CYCLE_COUNTER(TEXT("FBulkData::operator="), STAT_UBD_Constructor, STATGROUP_Memory);
-
 	checkf(IsUnlocked(), TEXT("Attempting to modify a BulkData object that is locked"));
 	checkf(Other.BulkMeta.GetLockStatus() != LOCKSTATUS_ReadWriteLock, TEXT("Attempting to read from a BulkData object that is locked for write"));
 
@@ -877,8 +871,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
  */
 void FBulkData::GetCopy( void** Dest, bool bDiscardInternalCopy )
 {
-	DECLARE_SCOPE_CYCLE_COUNTER(TEXT("FBulkData::GetCopy"), STAT_UBD_GetCopy, STATGROUP_Memory);
-
 	check( IsUnlocked() );
 	check( Dest );
 
@@ -1017,8 +1009,6 @@ const void* FBulkData::LockReadOnly() const
 
 void* FBulkData::Realloc(int64 ElementCount, int64 ElementSize)
 {
-	DECLARE_SCOPE_CYCLE_COUNTER(TEXT("FBulkData::Realloc"), STAT_UBD_Realloc, STATGROUP_Memory);
-
 	checkf(IsLocked(), TEXT("BulkData must be locked for 'write' before reallocating!"));
 #if !WITH_EDITOR
 	checkf(!CanLoadFromDisk(), TEXT("Cannot re-allocate a FBulkDataBase object that represents a file on disk!"));
@@ -1040,8 +1030,6 @@ void* FBulkData::Realloc(int64 ElementCount, int64 ElementSize)
  */
 void FBulkData::Unlock() const
 {
-	DECLARE_SCOPE_CYCLE_COUNTER(TEXT("FBulkData::Unlock"), STAT_UBD_Unlock, STATGROUP_Memory);
-
 	check(IsUnlocked() == false);
 
 	FBulkData* mutable_this = const_cast<FBulkData*>(this);
@@ -1060,8 +1048,6 @@ void FBulkData::Unlock() const
  */
 void FBulkData::RemoveBulkData()
 {
-	DECLARE_SCOPE_CYCLE_COUNTER(TEXT("FBulkData::RemoveBulkData"), STAT_UBD_RemoveBulkData, STATGROUP_Memory);
-
 	check(IsUnlocked());
 
 #if WITH_EDITOR
@@ -1253,7 +1239,8 @@ bool FBulkData::HasFlags(EBulkDataFlags Flags, EBulkDataFlags Contains)
 
 void FBulkData::Serialize(FArchive& Ar, UObject* Owner, bool bAttemptFileMapping, int32 ElementSize, EFileRegionType FileRegionType)
 {
-	DECLARE_SCOPE_CYCLE_COUNTER(TEXT("FBulkData::Serialize"), STAT_UBD_Serialize, STATGROUP_Memory);
+	DECLARE_CYCLE_STAT_WITH_FLAGS(TEXT("FBulkData::Serialize"), STAT_UBD_Serialize, STATGROUP_Memory, EStatFlags::Verbose);
+	SCOPE_CYCLE_COUNTER(STAT_UBD_Serialize);
 
 	SCOPED_LOADTIMER(BulkData_Serialize);
 
@@ -1648,8 +1635,6 @@ void FBulkData::MakeSureBulkDataIsLoaded()
  */
 bool FBulkData::TryLoadDataIntoMemory(FIoBuffer Dest)
 {
-	DECLARE_SCOPE_CYCLE_COUNTER(TEXT("FBulkData::TryLoadDataIntoMemory"), STAT_UBD_LoadDataDirectly, STATGROUP_Memory);
-
 	const int64 BulkDataOffset = GetBulkDataOffsetInFile();
 	const int64 BulkDataSize = GetBulkDataSize();
 	const int64 BulkDataSizeOnDisk = GetBulkDataSizeOnDisk();
