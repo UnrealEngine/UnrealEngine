@@ -886,12 +886,11 @@ private:
 	struct FCachedGameFeaturePluginDetails
 	{
 		FGameFeaturePluginDetails Details;
-		FDateTime TimeStamp;
 		FCachedGameFeaturePluginDetails() = default;
-		FCachedGameFeaturePluginDetails(const FGameFeaturePluginDetails& InDetails, const FDateTime& InTimeStamp) : Details(InDetails), TimeStamp(InTimeStamp) {}
+		FCachedGameFeaturePluginDetails(const FGameFeaturePluginDetails& InDetails) : Details(InDetails) {}
 	};
 	mutable TMap<FString, FCachedGameFeaturePluginDetails> CachedPluginDetailsByFilename;
-	mutable FCriticalSection CachedGameFeaturePluginDetailsLock;
+	mutable FRWLock CachedGameFeaturePluginDetailsLock;
 
 	UPROPERTY()
 	TArray<TObjectPtr<UObject>> Observers;
@@ -904,6 +903,7 @@ private:
 	TMap<FString, FString> UnmountedPluginNameToExplanation;
 #endif
 	FDelegateHandle GetExplanationForUnavailablePackageDelegateHandle;
+	FDelegateHandle OnPluginUnmountedDelegateHandle;
 
 	bool bInitializedPolicyManager = false;
 };
