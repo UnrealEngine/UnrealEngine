@@ -289,7 +289,6 @@ void UInterchangeGenericMeshPipeline::ExecutePreImportPipelineStaticMesh()
 							continue;
 						}
 						
-						TArray<FString> ReferencingMeshInstanceUids; //This data is use only when bInstancedMesh is false
 						TMap<int32, TArray<FString>> MeshUidsPerLodIndex;
 						if (bInstancedMesh)
 						{
@@ -313,7 +312,6 @@ void UInterchangeGenericMeshPipeline::ExecutePreImportPipelineStaticMesh()
 							const FInterchangeMeshGeometry& MeshGeometry = PipelineMeshesUtilities->GetMeshGeometryByUid(MeshUid);
 							TArray<FString>& TranslatedNodes = MeshUidsPerLodIndex.FindOrAdd(LodIndexZero);
 							TranslatedNodes.Add(MeshGeometry.MeshUid);
-							ReferencingMeshInstanceUids = MeshGeometry.ReferencingMeshInstanceUids;
 						}
 
 						if (MeshUidsPerLodIndex.Num() > 0)
@@ -326,7 +324,7 @@ void UInterchangeGenericMeshPipeline::ExecutePreImportPipelineStaticMesh()
 								}
 							}
 
-							UInterchangeStaticMeshFactoryNode* StaticMeshFactoryNode = CreateStaticMeshFactoryNode(MeshUidsPerLodIndex, ReferencingMeshInstanceUids);
+							UInterchangeStaticMeshFactoryNode* StaticMeshFactoryNode = CreateStaticMeshFactoryNode(MeshUidsPerLodIndex);
 							StaticMeshFactoryNodes.Add(StaticMeshFactoryNode);
 							bFoundMeshes = true;
 						}
@@ -402,7 +400,7 @@ bool UInterchangeGenericMeshPipeline::MakeMeshFactoryNodeUidAndDisplayLabel(cons
 	return false;
 }
 
-UInterchangeStaticMeshFactoryNode* UInterchangeGenericMeshPipeline::CreateStaticMeshFactoryNode(const TMap<int32, TArray<FString>>& MeshUidsPerLodIndex, const TArray<FString>& ReferencingMeshInstanceUids)
+UInterchangeStaticMeshFactoryNode* UInterchangeGenericMeshPipeline::CreateStaticMeshFactoryNode(const TMap<int32, TArray<FString>>& MeshUidsPerLodIndex)
 {
 	check(CommonMeshesProperties.IsValid());
 	if (MeshUidsPerLodIndex.Num() == 0)
@@ -484,20 +482,6 @@ UInterchangeStaticMeshFactoryNode* UInterchangeGenericMeshPipeline::CreateStatic
 	StaticMeshFactoryNode->SetCustomAutoComputeLODScreenSizes(bAutoComputeLODScreenSizes);
 	StaticMeshFactoryNode->SetLODScreenSizes(LODScreenSizes);
 	
-
-	if (ReferencingMeshInstanceUids.Num() > 0)
-	{
-		constexpr bool bAddSourceNodeName = true;
-
-		for (const FString& ReferencingMeshInstanceUid : ReferencingMeshInstanceUids)
-		{
-			if (const UInterchangeSceneNode* SceneNode = Cast<UInterchangeSceneNode>(BaseNodeContainer->GetNode(ReferencingMeshInstanceUid)))
-			{
-				UInterchangeUserDefinedAttributesAPI::DuplicateAllUserDefinedAttribute(SceneNode, StaticMeshFactoryNode, bAddSourceNodeName);
-			}
-		}
-	}
-
 	return StaticMeshFactoryNode;
 }
 
