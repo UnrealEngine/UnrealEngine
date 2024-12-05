@@ -32,9 +32,9 @@ namespace uba
 	#endif
 
 	#if PLATFORM_WINDOWS && defined(_M_ARM64) // For now we only care about windows arm..
-	constexpr bool IsArm = true;
+	constexpr bool IsArmBinary = true;
 	#else
-	constexpr bool IsArm = false;
+	constexpr bool IsArmBinary = false;
 	#endif
 
 #if PLATFORM_WINDOWS && defined(UBA_BUILD)

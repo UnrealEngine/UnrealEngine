@@ -81,7 +81,7 @@ namespace uba
 	#define UBA_NOT_IMPLEMENTED(x) UBA_ASSERTF(false, TC("%s not implemented!"), #x);
 
 	bool WriteCallstackInfo(BinaryWriter& out, u32 skipCallstack, void* context);
-	void WriteAssertInfo(StringBufferBase& out, const tchar* text, const char* file, u32 line, const char* expr);
+	void WriteAssertInfo(StringBufferBase& out, const tchar* text, const char* file, u32 line, const char* expr, void* context = nullptr);
 	ANALYSIS_NORETURN void UbaAssert(const tchar* text, const char* file, u32 line, const char* expr, bool allowTerminate, u32 terminateCode, void* context);
 	ANALYSIS_NORETURN void FatalError(u32 code, const tchar* format, ...);
 	using CustomAssertHandler = void(const tchar* text);
@@ -89,6 +89,7 @@ namespace uba
 	bool CreateGuid(Guid& out);
 	const char* GetWineVersion();
 	bool IsRunningWine();
+	bool IsRunningArm64();
 	bool IsEscapePressed();
 	void Sleep(u32 milliseconds);
 	u32 GetUserDefaultUILanguage();

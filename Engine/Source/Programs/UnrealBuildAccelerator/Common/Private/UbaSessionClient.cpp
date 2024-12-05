@@ -208,7 +208,7 @@ namespace uba
 			UBA_ASSERT(fileNameKey == StringKeyZero);
 			StackBinaryWriter<1024> writer;
 			NetworkMessage msg(m_client, ServiceId, SessionMessageType_EnsureBinaryFile, writer);
-			writer.WriteBool(IsArm);
+			writer.WriteBool(IsArmBinary);
 			writer.WriteString(fileName);
 			writer.WriteStringKey(fileNameKey);
 			writer.WriteString(applicationDir);
@@ -1180,7 +1180,7 @@ namespace uba
 		NetworkMessage msg(m_client, ServiceId, SessionMessageType_Connect, writer);
 		writer.WriteString(m_name.data);
 		writer.WriteU32(SessionNetworkVersion);
-		writer.WriteBool(IsArm);
+		writer.WriteBool(IsArmBinary);
 
 		CasKey keys[2];
 		if (m_useBinariesAsVersion)
@@ -1224,14 +1224,14 @@ namespace uba
 
 		CasKey detoursBinaryKey[2];
 		detoursBinaryKey[0] = reader.ReadCasKey();
-		if (IsArm)
+		if (IsArmBinary)
 			detoursBinaryKey[1] = reader.ReadCasKey();
 
 		StringBuffer<> detoursFile[2];
 
 		if (m_downloadDetoursLib)
 		{
-			for (u32 i=0; i!=IsArm+1; ++i)
+			for (u32 i=0; i!=IsArmBinary+1; ++i)
 			{
 				{
 					TimerScope s(m_stats.storageRetrieve);
@@ -1249,11 +1249,11 @@ namespace uba
 		}
 		else
 		{
-			GetDirectoryOfCurrentModule(m_logger, detoursFile[IsArm]);
-			detoursFile[IsArm].EnsureEndsWithSlash().Append(UBA_DETOURS_LIBRARY);
+			GetDirectoryOfCurrentModule(m_logger, detoursFile[IsArmBinary]);
+			detoursFile[IsArmBinary].EnsureEndsWithSlash().Append(UBA_DETOURS_LIBRARY);
 		}
 
-		for (u32 i=0; i!=IsArm+1; ++i)
+		for (u32 i=0; i!=IsArmBinary+1; ++i)
 		{
 			#if PLATFORM_WINDOWS
 			char dll[1024];
@@ -2143,7 +2143,7 @@ namespace uba
 		StackBinaryWriter<SendMaxSize> msgWriter;
 		NetworkMessage msg(m_client, ServiceId, SessionMessageType_GetSymbols, msgWriter);
 		msgWriter.WriteU32(process.GetId());
-		msgWriter.WriteBool(IsArm);
+		msgWriter.WriteBool(IsArmBinary);
 		msgWriter.WriteBytes(reader.GetPositionData(), reader.GetLeft());
 
 		BinaryReader responseReader(writer.GetData(), 0, writer.GetCapacityLeft());

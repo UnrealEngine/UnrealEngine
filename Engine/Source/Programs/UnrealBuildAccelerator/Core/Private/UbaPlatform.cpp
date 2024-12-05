@@ -86,6 +86,21 @@ namespace uba
 		return GetWineVersion() != nullptr;
 	}
 
+	bool IsRunningArm64()
+	{
+		#if PLATFORM_WINDOWS
+		static bool isArm = []()
+		{
+			SYSTEM_INFO SystemInfo;
+			GetSystemInfo(&SystemInfo);
+			return SystemInfo.wProcessorArchitecture == PROCESSOR_ARCHITECTURE_ARM;
+		}();
+		return isArm;
+		#else
+		return IsArmBinary;
+		#endif
+	}
+
 	void Sleep(u32 milliseconds)
 	{
 		#if PLATFORM_WINDOWS

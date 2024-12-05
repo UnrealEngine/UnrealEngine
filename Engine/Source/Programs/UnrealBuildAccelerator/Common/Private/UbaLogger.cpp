@@ -40,7 +40,7 @@ namespace uba
 		GetDirectoryOfCurrentModule(logger, currentModuleDir);
 		StringBuffer<512> alternativePath;
 		u32 searchPathIndex = 0;
-		if (GetAlternativeUbaPath(logger, alternativePath, currentModuleDir, IsWindows && IsArm))
+		if (GetAlternativeUbaPath(logger, alternativePath, currentModuleDir, IsWindows && IsArmBinary))
 			searchPaths[searchPathIndex++] = alternativePath;
 		searchPaths[searchPathIndex] = currentModuleDir;
 

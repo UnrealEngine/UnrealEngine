@@ -294,7 +294,7 @@ namespace uba
 				err.Append(TC("ERROR: Process did not start properly. "));
 
 				ImageInfo imageInfo;
-				bool machineIsArm = IsArm;
+				bool machineIsArm = IsArmBinary;
 				if (!GetImageInfo(imageInfo, m_session.m_logger, m_realApplication.c_str(), true))
 					err.Appendf(TC("Failed to load %s"), m_realApplication.c_str());
 				else if (!imageInfo.is64Bit)
@@ -1020,8 +1020,8 @@ namespace uba
 		auto& process = *(ProcessImpl*)h.m_process;
 		process.m_echoOn = m_echoOn;
 
-		const char* detoursLib = m_session.m_detoursLibrary[IsArm].c_str();
-		u32 detoursLibLen = u32(m_session.m_detoursLibrary[IsArm].size());
+		const char* detoursLib = m_session.m_detoursLibrary[IsArmBinary].c_str();
+		u32 detoursLibLen = u32(m_session.m_detoursLibrary[IsArmBinary].size());
 
 		writer.WriteU32(childProcessId);
 		writer.WriteU32(info.rules->index);
@@ -1450,7 +1450,7 @@ namespace uba
 
 		if (!m_parentProcess)
 		{
-			bool isArmApplication = IsArm;
+			bool isArmApplication = IsArmBinary;
 #if defined(_M_ARM64)
 			bool isX64Application;
 			{

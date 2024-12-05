@@ -110,9 +110,9 @@ namespace uba
 		if (isUbtPath)
 			dir.Resize(dir.count - 7); // Remove native and slash
 		const tchar* archPath[2] = { TC("x64"), TC("arm64") };
-		if (!dir.EndsWith(archPath[IsArm]))
+		if (!dir.EndsWith(archPath[IsArmBinary]))
 			return reportError ? logger.Error(TC("Module dir is not under supported folder (%s) to be able to run cross architecutres, can't figure out matching x64/arm64 folder"), dir.data) : false;
-		dir.Resize(dir.count - TStrlen(archPath[IsArm])).Append(archPath[!IsArm]);
+		dir.Resize(dir.count - TStrlen(archPath[IsArmBinary])).Append(archPath[!IsArmBinary]);
 		if (isUbtPath)
 			dir.Append(PathSeparator).Append(TC("native"));
 		return true;
@@ -203,14 +203,14 @@ namespace uba
 		#if PLATFORM_WINDOWS
 		char temp[1024];
 		detoursFile.Parse(temp, sizeof_array(temp));
-		m_detoursLibrary[IsArm] = temp;
+		m_detoursLibrary[IsArmBinary] = temp;
 		if (GetCrossArchitectureDir(m_logger, detoursFile.Resize(dirLength), false))
 		{
 			detoursFile.Append(PathSeparator).Append(UBA_DETOURS_LIBRARY).Parse(temp, sizeof_array(temp));
-			m_detoursLibrary[!IsArm] = temp;
+			m_detoursLibrary[!IsArmBinary] = temp;
 		}
 		#else
-		m_detoursLibrary[IsArm] = detoursFile.data;
+		m_detoursLibrary[IsArmBinary] = detoursFile.data;
 		#endif
 
 		if (!Create(info))
@@ -682,7 +682,7 @@ namespace uba
 				StringBuffer<> agentDir;
 				if (!GetDirectoryOfCurrentModule(m_logger, agentDir))
 					return false;
-				if (IsArm != isClientArm)
+				if (IsArmBinary != isClientArm)
 					if (!GetCrossArchitectureDir(m_logger, agentDir, true))
 						return false;
 				UBA_ASSERT(IsWindows);
@@ -801,7 +801,7 @@ namespace uba
 
 		auto FixCrossArchitecture = [this, clientIsArm](StringBuffer<>& absoluteFile)
 			{
-				if (clientIsArm == IsArm)
+				if (clientIsArm == IsArmBinary)
 					return;
 				for (auto& mapping : m_crossArchitectureMappings)
 					if (absoluteFile.StartsWith(mapping.from.c_str()))
@@ -1185,7 +1185,7 @@ namespace uba
 		ClientSession& session = *m_clientSessions[sessionIndex];
 		sessionsLock.Leave();
 
-		bool isCrossArchitecture = IsArm != session.isArm;
+		bool isCrossArchitecture = IsArmBinary != session.isArm;
 
 		u32 weight32 = reader.ReadU32();
 		float availableWeight = *(float*)&weight32;
@@ -1897,7 +1897,7 @@ namespace uba
 			if (hasCalledCallback)
 				return nullptr;
 
-			m_remoteProcessSlotAvailableEvent(IsArm != session.isArm);
+			m_remoteProcessSlotAvailableEvent(IsArmBinary != session.isArm);
 			hasCalledCallback = true;
 		}
 		return nullptr;
@@ -2295,7 +2295,7 @@ namespace uba
 		if (!h.IsValid())
 			return m_logger.Error(TC("Failed to find process for id %u when receiving update environment message"), processId);
 
-		if (IsArm != isClientArm)
+		if (IsArmBinary != isClientArm)
 		{
 			writer.WriteString(TC("Can't resolve callstack on cross architectures"));
 			return true;
