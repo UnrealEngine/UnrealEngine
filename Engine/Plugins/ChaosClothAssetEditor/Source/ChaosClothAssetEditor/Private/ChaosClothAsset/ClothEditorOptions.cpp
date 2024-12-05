@@ -7,5 +7,19 @@
 UChaosClothEditorOptions::UChaosClothEditorOptions(class FObjectInitializer const& ObjectInitializer)
 {
 	bClothAssetsOpenInDataflowEditor = false;
+	ConstructionViewportMousePanButton = EConstructionViewportMousePanButton::Right;
 }
 
+FName UChaosClothEditorOptions::GetCategoryName() const
+{
+	return TEXT("Plugins");
+}
+
+#if WITH_EDITOR
+
+FText UChaosClothEditorOptions::GetSectionText() const
+{
+	return NSLOCTEXT("ChaosClothEditorPlugin", "ChaosClothEditorSettingsSection", "Chaos Cloth Editor");
+}
+
+#endif

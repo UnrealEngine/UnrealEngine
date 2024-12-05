@@ -2,6 +2,7 @@
 
 #include "ChaosClothAsset/ClothEditorRestSpaceViewportClient.h"
 
+#include "ChaosClothAsset/ClothEditorOptions.h"
 #include "BaseBehaviors/ClickDragBehavior.h"
 #include "BaseBehaviors/MouseWheelBehavior.h"
 #include "EngineUtils.h"
@@ -34,11 +35,32 @@ FChaosClothEditorRestSpaceViewportClient::FChaosClothEditorRestSpaceViewportClie
 	constexpr int ViewportBehaviorPriority = 150;
 
 	ScrollBehaviorTarget = MakeUnique<FEditor2DScrollBehaviorTarget>(this);
-	UClickDragInputBehavior* const ScrollBehavior = NewObject<UClickDragInputBehavior>();
-	ScrollBehavior->Initialize(ScrollBehaviorTarget.Get());
-	ScrollBehavior->SetDefaultPriority(ViewportBehaviorPriority);
-	ScrollBehavior->SetUseRightMouseButton();
-	BehaviorsFor2DMode.Add(ScrollBehavior);
+
+	bool bUseRightMouseButton = true;
+	bool bUseMiddleMouseButton = true;
+	if (const UChaosClothEditorOptions* const Options = GetDefault<UChaosClothEditorOptions>())
+	{
+		bUseRightMouseButton = (Options->ConstructionViewportMousePanButton == EConstructionViewportMousePanButton::Right || Options->ConstructionViewportMousePanButton == EConstructionViewportMousePanButton::RightOrMiddle);
+		bUseMiddleMouseButton = (Options->ConstructionViewportMousePanButton == EConstructionViewportMousePanButton::Middle || Options->ConstructionViewportMousePanButton == EConstructionViewportMousePanButton::RightOrMiddle);
+	}
+
+	if (bUseRightMouseButton)
+	{
+		UClickDragInputBehavior* const RightMouseClickDragInputBehavior = NewObject<UClickDragInputBehavior>();
+		RightMouseClickDragInputBehavior->Initialize(ScrollBehaviorTarget.Get());
+		RightMouseClickDragInputBehavior->SetDefaultPriority(ViewportBehaviorPriority);
+		RightMouseClickDragInputBehavior->SetUseRightMouseButton();
+		BehaviorsFor2DMode.Add(RightMouseClickDragInputBehavior);
+	}
+
+	if (bUseMiddleMouseButton)
+	{
+		UClickDragInputBehavior* const MiddleMouseClickDragInputBehavior = NewObject<UClickDragInputBehavior>();
+		MiddleMouseClickDragInputBehavior->Initialize(ScrollBehaviorTarget.Get());
+		MiddleMouseClickDragInputBehavior->SetDefaultPriority(ViewportBehaviorPriority);
+		MiddleMouseClickDragInputBehavior->SetUseMiddleMouseButton();
+		BehaviorsFor2DMode.Add(MiddleMouseClickDragInputBehavior);
+	}
 
 	ZoomBehaviorTarget = MakeUnique<FEditor2DMouseWheelZoomBehaviorTarget>(this);
 	constexpr float CameraFarPlaneWorldZ = -10.0f;

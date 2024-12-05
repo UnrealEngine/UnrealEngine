@@ -70,7 +70,8 @@ public class ChaosClothAssetEditor : ModuleRules
 				"AssetDefinition",
 				"EditorWidgets",
 				"KismetWidgets",      // SScrubControlPanel
-				"AnimGraph"           // UAnimSingleNodeInstance
+				"AnimGraph",          // UAnimSingleNodeInstance
+				"DeveloperSettings"
 				// ... add private dependencies that you statically link with here ...	
 			}
 			);
