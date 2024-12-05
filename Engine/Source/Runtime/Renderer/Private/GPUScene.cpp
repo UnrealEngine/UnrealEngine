@@ -706,6 +706,7 @@ void FGPUScene::BeginRender(FRDGBuilder& GraphBuilder, FGPUSceneDynamicContext &
 	ensure(!bInBeginEndBlock);
 	ensure(CurrentDynamicContext == nullptr);
 
+	LastDeferredGPUWritePass = EGPUSceneGPUWritePass::None;
 	CurrentDynamicContext = &GPUSceneDynamicContext;
 	bInBeginEndBlock = true;
 	check(!CachedRegisteredBuffers.IsValid());
@@ -875,8 +876,6 @@ void FGPUScene::UpdateInternal(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& S
 #if !UE_BUILD_SHIPPING
 	MaxInstancesDuringPrevUpdate = uint32(InstanceSceneDataAllocator.GetMaxSize());
 #endif // UE_BUILD_SHIPPING
-
-	LastDeferredGPUWritePass = EGPUSceneGPUWritePass::None;
 
 	if ((CVarGPUSceneUploadEveryFrame.GetValueOnRenderThread() != 0) || bUpdateAllPrimitives)
 	{
