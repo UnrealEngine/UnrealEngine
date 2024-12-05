@@ -176,15 +176,15 @@ namespace UE::Core::Private
 
 			static constexpr FResult HandleDynamicLengthSpecifier(int CurArgPos, const TCHAR* P)
 			{
-				if constexpr (!(std::is_integral_v<Arg> || bIsIntegralEnum<Arg>))
-				{
-					return {StatusDynamicLengthSpecNeedsIntegerArg, CurArgPos};
-				}
-				else
-				{
-					return TCheckFormatString<TFmtArgTypes<Args...>>::Check(true, CurArgPos + 1, P + 1);
-				}
-			};
+					if constexpr (!(std::is_integral_v<Arg> || bIsIntegralEnum<Arg>))
+					{
+						return {StatusDynamicLengthSpecNeedsIntegerArg, CurArgPos};
+					}
+					else
+					{
+						return TCheckFormatString<TFmtArgTypes<Args...>>::Check(true, CurArgPos + 1, P + 1);
+					}
+				};
 
 			static constexpr FResult Check(bool bInsideFormatSpec, int CurArgPos, const TCHAR* Fmt)
 			{
