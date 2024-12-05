@@ -404,10 +404,11 @@ public:
 			.WidthOverride(200.0f)
 			[
 				SNew(SAnimCurvePicker, &EditableSkeleton->GetSkeleton())
-				.OnCurvePicked_Lambda([this](const FName& InCurveName)
+				.OnCurvesPicked_Lambda([this](const TConstArrayView<FName> InCurveNames)
 				{
+					check(InCurveNames.Num() == 1);
 					FSlateApplication::Get().DismissAllMenus();
-					CurveString = InCurveName.ToString();
+					CurveString = InCurveNames[0].ToString();
 					OnChanged().Broadcast();
 				})
 			];

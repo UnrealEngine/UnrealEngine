@@ -79,3 +79,6 @@ DECLARE_DELEGATE_RetVal_OneParam(bool, FIsCurveNameMarkedForExclusion, const FNa
 
 // Called by the notify picker to indicate that a notify was chosen by the user
 DECLARE_DELEGATE_OneParam(FOnNotifyPicked, const FName& /*PickedName*/);
+
+// Called by the curve picker to indicate the curves chosen by the user
+DECLARE_DELEGATE_OneParam(FOnCurvesPicked, const TConstArrayView<FName> /*Picked Curves*/);

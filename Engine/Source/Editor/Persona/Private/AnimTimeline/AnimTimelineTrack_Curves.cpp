@@ -168,7 +168,11 @@ void FAnimTimelineTrack_Curves::FillMetadataEntryMenu(FMenuBuilder& Builder)
 	// Add existing curve to timeline using curve picker
 	{
 		const TSharedRef<SWidget> CurvePickerWidget = SNew(SAnimCurvePicker, &GetModel()->GetEditableSkeleton()->GetSkeleton())
-		.OnCurvePicked(this, &FAnimTimelineTrack_Curves::OnMetadataCurveNamePicked)
+		.OnCurvesPicked_Lambda([this](const TConstArrayView<FName> InCurves)
+		{
+			check(InCurves.Num() == 1);
+			return OnMetadataCurveNamePicked(InCurves[0]);
+		})
 		.IsCurveNameMarkedForExclusion(this, &FAnimTimelineTrack_Curves::IsCurveMarkedForExclusion);
 		Builder.AddWidget(CurvePickerWidget, FText::GetEmpty(), true);
 	}
@@ -192,7 +196,11 @@ void FAnimTimelineTrack_Curves::FillVariableCurveMenu(FMenuBuilder& Builder)
 	// Add existing curve to timeline using curve picker
 	{
 		const TSharedRef<SWidget> CurvePickerWidget = SNew(SAnimCurvePicker, &GetModel()->GetEditableSkeleton()->GetSkeleton())
-		.OnCurvePicked(this, &FAnimTimelineTrack_Curves::OnVariableCurveNamePicked)
+		.OnCurvesPicked_Lambda([this](const TConstArrayView<FName> InCurves)
+		{
+			check(InCurves.Num() == 1);
+			OnVariableCurveNamePicked(InCurves[0]);
+		})
 		.IsCurveNameMarkedForExclusion(this, &FAnimTimelineTrack_Curves::IsCurveMarkedForExclusion);
 		
 		Builder.AddWidget(CurvePickerWidget, FText::GetEmpty(), true);

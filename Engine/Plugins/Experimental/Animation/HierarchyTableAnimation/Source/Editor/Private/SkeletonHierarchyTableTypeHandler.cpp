@@ -119,13 +119,16 @@ void UHierarchyTable_TableTypeHandler_Skeleton::ExtendContextMenu(FMenuBuilder& 
 				InSubMenuBuilder.BeginSection(NAME_None, LOCTEXT("ExistingCurveSection", "Existing Curve"));
 				{
 					InSubMenuBuilder.AddWidget(
-						PersonaModule.CreateCurvePicker(TableMetadata.Skeleton,
-							FOnCurvePicked::CreateLambda([this, SelectedIndex, &HierarchyTableView](const FName& InName)
+						PersonaModule.CreateMultiCurvePicker(TableMetadata.Skeleton,
+							FOnCurvesPicked::CreateLambda([this, SelectedIndex, &HierarchyTableView](const TConstArrayView<FName> InCurves)
 								{
 									FSlateApplication::Get().DismissAllMenus();
 
 									const int32 ParentIndex = SelectedIndex == INDEX_NONE ? 0 : SelectedIndex;
-									AddCurve(ParentIndex, InName);
+									for (FName Curve : InCurves)
+									{
+										AddCurve(ParentIndex, Curve);
+									}
 									HierarchyTableView.RegenerateHierarchy();
 								}),
 							FIsCurveNameMarkedForExclusion::CreateLambda([this](const FName& InName)

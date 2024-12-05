@@ -1121,14 +1121,30 @@ void FPersonaModule::AddCommonToolbarExtensions(FToolBarBuilder& InToolbarBuilde
 TSharedRef<SWidget> FPersonaModule::CreateCurvePicker(TSharedRef<IEditableSkeleton> InEditableSkeleton, FOnCurvePicked InOnCurvePicked, FIsCurveNameMarkedForExclusion InIsCurveNameMarkedForExclusion)
 {
 	return SNew(SAnimCurvePicker, &InEditableSkeleton->GetSkeleton())
-		.OnCurvePicked(InOnCurvePicked)
+		.OnCurvesPicked_Lambda([InOnCurvePicked](const TConstArrayView<FName> InCurves)
+		{
+			check(InCurves.Num() == 1);
+			InOnCurvePicked.ExecuteIfBound(InCurves[0]);
+		})
+		.IsCurveNameMarkedForExclusion(InIsCurveNameMarkedForExclusion);
+}
+
+TSharedRef<SWidget> FPersonaModule::CreateMultiCurvePicker(const USkeleton* InSkeleton, FOnCurvesPicked InOnCurvesPicked, FIsCurveNameMarkedForExclusion InIsCurveNameMarkedForExclusion)
+{
+	return SNew(SAnimCurvePicker, InSkeleton)
+		.bEnableMultiselect(true)
+		.OnCurvesPicked(InOnCurvesPicked)
 		.IsCurveNameMarkedForExclusion(InIsCurveNameMarkedForExclusion);
 }
 
 TSharedRef<SWidget> FPersonaModule::CreateCurvePicker(const USkeleton* InSkeleton, FOnCurvePicked InOnCurvePicked, FIsCurveNameMarkedForExclusion InIsCurveNameMarkedForExclusion)
 {
 	return SNew(SAnimCurvePicker, InSkeleton)
-		.OnCurvePicked(InOnCurvePicked)
+		.OnCurvesPicked_Lambda([InOnCurvePicked](const TConstArrayView<FName> InCurves)
+		{
+			check(InCurves.Num() == 1);
+			InOnCurvePicked.ExecuteIfBound(InCurves[0]);
+		})
 		.IsCurveNameMarkedForExclusion(InIsCurveNameMarkedForExclusion);
 }
 

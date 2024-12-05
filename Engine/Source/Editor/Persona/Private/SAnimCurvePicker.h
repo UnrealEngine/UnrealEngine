@@ -19,11 +19,26 @@ public:
 	/** Virtual destructor. */
 	virtual ~SAnimCurvePicker() override;
 	
-	SLATE_BEGIN_ARGS(SAnimCurvePicker) {}
+	SLATE_BEGIN_ARGS(SAnimCurvePicker)
+		: _bEnableMultiselect(false)
+	{}
 
-	SLATE_EVENT(FOnCurvePicked, OnCurvePicked)
+	FOnCurvesPicked ConvertOnCurvePickedFn(const FOnCurvePicked& LegacyDelegate)
+	{
+		return FOnCurvesPicked::CreateLambda([LegacyDelegate](const TConstArrayView<FName> PickedCurves)
+		{
+			check(PickedCurves.Num() == 1)
+			LegacyDelegate.ExecuteIfBound(PickedCurves[0]);
+		});
+	}
+
+	SLATE_EVENT_DEPRECATED(5.6, "Use FOnCurvesPicked instead", FOnCurvePicked, OnCurvePicked, OnCurvesPicked, ConvertOnCurvePickedFn)
+
+	SLATE_EVENT(FOnCurvesPicked, OnCurvesPicked)
 
 	SLATE_EVENT(FIsCurveNameMarkedForExclusion, IsCurveNameMarkedForExclusion)
+
+	SLATE_ARGUMENT(bool, bEnableMultiselect)
 	
 	SLATE_END_ARGS()
 
@@ -42,13 +57,12 @@ private:
 	void FilterAvailableCurves();
 
 	/** UI handlers */
-	void HandleSelectionChanged(TSharedPtr<FName> InItem, ESelectInfo::Type InSelectionType);
 	TSharedRef<ITableRow> HandleGenerateRow(TSharedPtr<FName> InItem, const TSharedRef<STableViewBase>& InOwnerTable);
 	void HandleFilterTextChanged(const FText& InFilterText);
 
 private:
-	/** Delegate fired when a curve name is picked */
-	FOnCurvePicked OnCurvePicked;
+	/** Delegate fired when the curves selection is confirmed */
+	FOnCurvesPicked OnCurvesPicked;
 
 	/* Filter predicate to determine if curve should be excluded from the picker's curve list */
 	FIsCurveNameMarkedForExclusion IsCurveNameMarkedForExclusion;
