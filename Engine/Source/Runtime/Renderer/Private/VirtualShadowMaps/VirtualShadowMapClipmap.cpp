@@ -543,7 +543,7 @@ void FVirtualShadowMapClipmap::OnPrimitiveRendered(const FPrimitiveSceneInfo* Pr
 
 void FVirtualShadowMapClipmap::UpdateCachedFrameData()
 {
-	if (PerLightCacheEntry.IsValid())
+	if (PerLightCacheEntry.IsValid() && !RenderedPrimitives.IsEmpty())
 	{
 		PerLightCacheEntry->RenderedPrimitives = MoveTemp(RenderedPrimitives);
 	}
