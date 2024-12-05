@@ -1474,7 +1474,7 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Seed")
 	bool bDeterministic = false;
 
-	UPROPERTY(EditAnywhere, Category = "Seed", meta = (DataflowInput, EditCondition = "Deterministic"))
+	UPROPERTY(EditAnywhere, Category = "Seed", meta = (DataflowInput, EditCondition = "bDeterministic"))
 	float RandomSeed = 0.f;
 
 	UPROPERTY(meta = (DataflowOutput))
@@ -1507,7 +1507,7 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Seed")
 	bool bDeterministic = false;
 
-	UPROPERTY(EditAnywhere, Category = "Seed", meta = (DataflowInput, EditCondition = "Deterministic"))
+	UPROPERTY(EditAnywhere, Category = "Seed", meta = (DataflowInput, EditCondition = "bDeterministic"))
 	float RandomSeed = 0.f;
 
 	UPROPERTY(EditAnywhere, Category = "Random", meta = (DataflowInput))
@@ -1549,7 +1549,7 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Seed")
 	bool bDeterministic = false;
 
-	UPROPERTY(EditAnywhere, Category = "Seed", meta = (DataflowInput, EditCondition = "Deterministic"))
+	UPROPERTY(EditAnywhere, Category = "Seed", meta = (DataflowInput, EditCondition = "bDeterministic"))
 	float RandomSeed = 0.f;
 
 	UPROPERTY(meta = (DataflowOutput))
@@ -1583,7 +1583,7 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Seed")
 	bool bDeterministic = false;
 
-	UPROPERTY(EditAnywhere, Category = "Seed", meta = (DataflowInput, EditCondition = "Deterministic"))
+	UPROPERTY(EditAnywhere, Category = "Seed", meta = (DataflowInput, EditCondition = "bDeterministic"))
 	float RandomSeed = 0.f;
 
 	/** The base "center" direction of the cone */

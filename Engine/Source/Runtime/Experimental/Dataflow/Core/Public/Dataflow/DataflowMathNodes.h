@@ -222,9 +222,6 @@ struct FDataflowMathNegateNode : public FDataflowMathOneInputOperatorNode
 	GENERATED_USTRUCT_BODY()
 	DATAFLOW_NODE_DEFINE_INTERNAL(FDataflowMathNegateNode, "Negate", DATAFLOW_MATH_NODES_CATEGORY, "")
 
-	UPROPERTY(EditAnywhere, Category = SafeDivide, meta = (DataflowInput));
-	FDataflowNumericTypes Fallback;
-
 public:
 	FDataflowMathNegateNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 	virtual double ComputeResult(UE::Dataflow::FContext& Context, double InA) const override;
@@ -236,9 +233,6 @@ struct FDataflowMathAbsNode : public FDataflowMathOneInputOperatorNode
 {
 	GENERATED_USTRUCT_BODY()
 	DATAFLOW_NODE_DEFINE_INTERNAL(FDataflowMathAbsNode, "Abs", DATAFLOW_MATH_NODES_CATEGORY, "")
-
-	UPROPERTY(EditAnywhere, Category = SafeDivide, meta = (DataflowInput));
-	FDataflowNumericTypes Fallback;
 
 public:
 	FDataflowMathAbsNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());

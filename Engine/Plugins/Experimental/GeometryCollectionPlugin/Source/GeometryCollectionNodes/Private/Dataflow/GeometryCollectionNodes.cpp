@@ -541,6 +541,9 @@ void FBranchCollectionDataflowNode::Evaluate(UE::Dataflow::FContext& Context, co
 				return;
 			}
 		}
+
+		// default empty collection 
+		SetValue(Context, FManagedArrayCollection(), &ChosenCollection);
 	}
 }
 
