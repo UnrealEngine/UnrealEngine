@@ -355,12 +355,14 @@ namespace HordeServer.Telemetry.Metrics
 			}
 		}
 
+		/*
 		class MetricProjection
 		{
 			public string _group = String.Empty;
 			public IEnumerable<ObjectId>? _ids;
 			public double _total;
 		}
+		*/
 
 		/// <inheritdoc/>
 		public async Task<List<IMetricMeta>> FindMetaAsync(TelemetryStoreId telemetryStoreId, MetricId[] metricIds, DateTime? minTime = null, DateTime? maxTime = null, int maxResults = 50, CancellationToken cancellationToken = default)
