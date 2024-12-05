@@ -496,9 +496,9 @@ public:
 			}
 		}
 
-		// If they didn't return above, then either they specified an invalid branch (for which the ensure tripped)
+		// If we didn't found results above, then either they specified an invalid branch (for which the ensure tripped)
 		// or the config simply didn't override that setting class, at which point we might try to return a default
-		if (bIncludeCDOs)
+		if (bIncludeCDOs && ResultNodes.Num() == 0)
 		{
 			ResultNodes.Add(Cast<UMovieGraphSettingNode>(InClass->GetDefaultObject()));
 		}

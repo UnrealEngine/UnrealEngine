@@ -101,6 +101,8 @@ void FMovieGraphPathTracerPass::ApplyMovieGraphOverridesToSceneView(TSharedRef<F
 	
 	// reset path tracer's accumulation at the start of each sample
 	View->bForcePathTracerReset = SampleIndex == 0;
+	// set path tracer seed from sampling parameters
+	View->PathTracerSeedOffset = InCameraInfo.SamplingParams.SeedOffset;
 }
 
 void FMovieGraphPathTracerPass::ApplyMovieGraphOverridesToSampleState(FMovieGraphSampleState& SampleState) const

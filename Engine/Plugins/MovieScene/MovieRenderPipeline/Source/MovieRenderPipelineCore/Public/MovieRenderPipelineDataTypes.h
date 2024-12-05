@@ -1007,6 +1007,9 @@ public:
 	/** Of the SpatialSampleCount, which index is this? */
 	int32 SpatialSampleIndex;
 
+	/** Offset to apply to random number generator seed. */
+	int32 SeedOffset;
+
 	/** How many temporal jitters will there be total for this particular output frame? */
 	int32 TemporalSampleCount;
 

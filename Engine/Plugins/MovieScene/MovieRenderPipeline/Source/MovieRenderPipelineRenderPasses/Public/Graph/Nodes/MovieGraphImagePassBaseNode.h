@@ -50,6 +50,9 @@ public:
 	/** How many spatial samples should be used during warm-up frames? */
 	virtual int32 GetNumSpatialSamplesDuringWarmUp() const { return GetNumSpatialSamples(); }
 
+	/** Offset to apply to random number generator seed. */
+	virtual int32 GetSeedOffset() const { return 0; }
+
 	/** Should the tone curve be disabled while rendering? Allows for linear values in exrs but changes the look of the final image. */
 	virtual bool GetDisableToneCurve() const { return false; }
 

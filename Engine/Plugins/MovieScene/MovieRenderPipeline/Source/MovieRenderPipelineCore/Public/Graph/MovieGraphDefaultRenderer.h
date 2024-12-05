@@ -41,6 +41,7 @@ namespace UE::MovieGraph::DefaultRenderer
 		int32 TemporalSampleCount;
 		int32 SpatialSampleIndex;
 		int32 SpatialSampleCount;
+		int32 SeedOffset;
 	};
 
 	struct FCameraInfo

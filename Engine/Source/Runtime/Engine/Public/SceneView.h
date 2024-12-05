@@ -1595,19 +1595,22 @@ public:
 	/** True if we need to bind the instanced view uniform buffer parameters. */
 	bool bShouldBindInstancedViewUB;
 
-	/** How far below the water surface this view is. -1 means the view is out of water. */
-	float UnderwaterDepth;
-
 	/** True if we need to force the camera to discard previous frames occlusion. Necessary for overlapped tile rendering
 	 * where we discard previous frame occlusion because the projection matrix changes.
 	 */
 	bool bForceCameraVisibilityReset;
 
+	/** Whether we should disable distance-based fade transitions for this frame (usually after a large camera movement.) */
+	bool bDisableDistanceBasedFadeTransitions;
+
 	/** True if we should force the path tracer to reset its internal accumulation state */
 	bool bForcePathTracerReset;
 
-	/** Whether we should disable distance-based fade transitions for this frame (usually after a large camera movement.) */
-	bool bDisableDistanceBasedFadeTransitions;
+	/** Sets an offset to the seed the path tracer is using. */
+	int32 PathTracerSeedOffset;
+
+	/** How far below the water surface this view is. -1 means the view is out of water. */
+	float UnderwaterDepth;
 
 	/** Global clipping plane being applied to the scene, or all 0's if disabled.  This is used when rendering the planar reflection pass. */
 	FPlane GlobalClippingPlane;

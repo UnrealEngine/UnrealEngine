@@ -3228,6 +3228,8 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 	uint32 MaxSPP = SamplesPerPixelCVar > -1 ? SamplesPerPixelCVar : View.FinalPostProcessSettings.PathTracingSamplesPerPixel;
 	MaxSPP = FMath::Max(MaxSPP, 1u);
 
+	int32 SeedOffset = View.PathTracerSeedOffset;
+
 	const bool bUseExperimental = CVarPathTracingExperimental.GetValueOnRenderThread();
 
 	Config.LockedSamplingPattern = CVarPathTracingFrameIndependentTemporalSeed.GetValueOnRenderThread() == 0;
@@ -3530,6 +3532,8 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 			// Count samples from an ever-increasing counter to avoid screen-door effect
 			Config.PathTracingData.TemporalSeed = PathTracingState->FrameIndex;
 		}
+		Config.PathTracingData.TemporalSeed += SeedOffset;
+
 		Config.PathTracingData.Iteration = PathTracingState->SampleIndex;
 		Config.PathTracingData.BlendFactor = 1.0f / (Config.PathTracingData.Iteration + 1);
 
@@ -3660,7 +3664,7 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 					FPathTracingBuildCloudAccelerationMapCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FPathTracingBuildCloudAccelerationMapCS::FParameters>();
 					PassParameters->NumSamples = NumSamples;
 					PassParameters->Iteration = PathTracingState->SampleIndex;
-					PassParameters->TemporalSeed = PathTracingState->FrameIndex;
+					PassParameters->TemporalSeed = Config.PathTracingData.TemporalSeed;
 					PassParameters->CloudParameters = CloudParameters;
 					PassParameters->ViewUniformBuffer = View.ViewUniformBuffer;
 					PassParameters->CloudAccelerationMap = GraphBuilder.CreateUAV(CloudAccelerationMap);

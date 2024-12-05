@@ -16,6 +16,7 @@ TUniquePtr<UE::MovieGraph::Rendering::FMovieGraphImagePassBase> UMovieGraphPathT
 
 UMovieGraphPathTracerRenderPassNode::UMovieGraphPathTracerRenderPassNode()
 	: SpatialSampleCount(1)
+	, SeedOffset(0)
 	, bEnableReferenceMotionBlur(true)
 	, bEnableDenoiser(true)
 	, DenoiserType(EMovieGraphPathTracerDenoiserType::Spatial)
@@ -39,6 +40,15 @@ UMovieGraphPathTracerRenderPassNode::UMovieGraphPathTracerRenderPassNode()
 		NewPass.bEnabled = false;
 		NewPass.bHighPrecisionOutput = MaterialPath.Equals(DefaultDepthAsset);
 	}
+}
+
+void UMovieGraphPathTracerRenderPassNode::GetFormatResolveArgs(FMovieGraphResolveArgs& OutMergedFormatArgs, const FMovieGraphRenderDataIdentifier& InRenderDataIdentifier) const
+{
+	OutMergedFormatArgs.FilenameArguments.Add(TEXT("path_tracer_sampling_count"), FString::FromInt(SpatialSampleCount));
+	OutMergedFormatArgs.FilenameArguments.Add(TEXT("path_tracer_seed_offset"), FString::FromInt(SeedOffset));
+
+	OutMergedFormatArgs.FileMetadata.Add(TEXT("unreal/pathTracer/samplingCount"), FString::FromInt(SpatialSampleCount));
+	OutMergedFormatArgs.FileMetadata.Add(TEXT("unreal/pathTracer/seedOffset"), FString::FromInt(SeedOffset));
 }
 
 #if WITH_EDITOR
@@ -195,6 +205,11 @@ TArray<FMoviePipelinePostProcessPass> UMovieGraphPathTracerRenderPassNode::GetAd
 int32 UMovieGraphPathTracerRenderPassNode::GetNumSpatialSamples() const
 {
 	return SpatialSampleCount;
+}
+
+int32 UMovieGraphPathTracerRenderPassNode::GetSeedOffset() const
+{
+	return SeedOffset;
 }
 
 int32 UMovieGraphPathTracerRenderPassNode::GetNumSpatialSamplesDuringWarmUp() const
