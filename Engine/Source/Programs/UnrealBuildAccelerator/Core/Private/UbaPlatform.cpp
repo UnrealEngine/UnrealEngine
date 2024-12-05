@@ -93,7 +93,7 @@ namespace uba
 		{
 			SYSTEM_INFO SystemInfo;
 			GetSystemInfo(&SystemInfo);
-			return SystemInfo.wProcessorArchitecture == PROCESSOR_ARCHITECTURE_ARM;
+			return SystemInfo.wProcessorArchitecture == PROCESSOR_ARCHITECTURE_ARM64;
 		}();
 		return isArm;
 		#else
