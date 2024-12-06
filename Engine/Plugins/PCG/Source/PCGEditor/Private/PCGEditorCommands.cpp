@@ -2,6 +2,11 @@
 
 #include "PCGEditorCommands.h"
 
+#include "PCGEditorGraphSchemaActions.h"
+
+#include "PCGSettings.h"
+
+#include "Misc/ConfigCacheIni.h"
 #include "Styling/AppStyle.h"
 
 #define LOCTEXT_NAMESPACE "PCGEditorCommands"
@@ -38,6 +43,104 @@ void FPCGEditorCommands::RegisterCommands()
 	UI_COMMAND(RenameNode, "Rename Node", "Rename the selected node", EUserInterfaceActionType::Button, FInputChord(EKeys::F2));
 	UI_COMMAND(SelectNamedRerouteUsages, "Select Named Reroute Usages", "Selects all usages of this Named Reroute Declaration", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(SelectNamedRerouteDeclaration, "Select Named Reroute Declaration", "Selects the associated Named Reroute Declaration matching this Named Reroute Usage", EUserInterfaceActionType::Button, FInputChord());
+}
+
+TSharedPtr<FEdGraphSchemaAction> FPCGSpawnNodeCommandInfo::GetAction() const
+{
+	TSharedPtr<FPCGEditorGraphSchemaAction_NewNativeElement> NewAction(new FPCGEditorGraphSchemaAction_NewNativeElement);
+	NewAction->SettingsClass = PCGSettingsClass;
+	NewAction->PreconfiguredInfo = PreconfiguredInfo;
+	return NewAction;
+}
+
+void FPCGEditorSpawnNodeCommands::RegisterCommands()
+{
+	const FString ConfigSection = TEXT("PCGEditorSpawnNodes");
+	const FString SettingsLabel = TEXT("Node");
+	TArray<FString> SpawnNodeConfigEntries;
+
+	GConfig->GetArray(*ConfigSection, *SettingsLabel, SpawnNodeConfigEntries, GEditorPerProjectIni);
+
+	for (const FString& CurrentEntry : SpawnNodeConfigEntries)
+	{
+		FString ClassName;
+		if (!FParse::Value(*CurrentEntry, TEXT("Class="), ClassName))
+		{
+			// Could not find a class name
+			continue;
+		}
+
+		UClass* FoundClass = UClass::TryFindTypeSlow<UClass>(ClassName, EFindFirstObjectOptions::ExactClass);
+		if (!FoundClass || !FoundClass->IsChildOf(UPCGSettings::StaticClass()))
+		{
+			continue;
+		}
+
+		TSharedPtr<FPCGSpawnNodeCommandInfo> SpawnCommandInfo = MakeShareable(new FPCGSpawnNodeCommandInfo(FoundClass));
+
+		// If command info was created, set up a UI Command for keybinding.
+		if (SpawnCommandInfo.IsValid())
+		{
+			FKey Key;
+
+			// Parse the keybinding information.
+			FString KeyString;
+			if (FParse::Value(*CurrentEntry, TEXT("Key="), KeyString))
+			{
+				Key = *KeyString;
+			}
+
+			FInputChord Chord;
+			// Parse the chord.
+			if (Key.IsValid())
+			{
+				bool bShift = false;
+				bool bCtrl = false;
+				bool bAlt = false;
+
+				FParse::Bool(*CurrentEntry, TEXT("Shift="), bShift);
+				FParse::Bool(*CurrentEntry, TEXT("Alt="), bAlt);
+				FParse::Bool(*CurrentEntry, TEXT("Ctrl="), bCtrl);
+				Chord = FInputChord(Key, EModifierKey::FromBools(bCtrl, bAlt, bShift, false));
+			}
+
+			FParse::Value(*CurrentEntry, TEXT("Index="), SpawnCommandInfo->PreconfiguredInfo.PreconfiguredIndex);
+			FString OutValue;
+			const bool bOverrideLabel = FParse::Value(*CurrentEntry, TEXT("Label="), OutValue, /*bShouldStopOnSeparator=*/true);
+			SpawnCommandInfo->PreconfiguredInfo.Label = FText::FromString(OutValue);
+
+			const UPCGSettings* CDO = CastChecked<UPCGSettings>(FoundClass->ClassDefaultObject);
+			const FText CommandLabelText = bOverrideLabel ? SpawnCommandInfo->PreconfiguredInfo.Label : CDO->GetDefaultNodeTitle();
+			const FText Description = FText::Format(NSLOCTEXT("PCGEditor", "SpawnNodeDescription", "Hold down the bound keys and left click in the graph panel to spawn a {0} node."), CommandLabelText);
+
+			FUICommandInfo::MakeCommandInfo(/*InContext=*/this->AsShared(),
+				SpawnCommandInfo->CommandInfo,
+				FName(FText::Format(INVTEXT("SpawnNode_{0}"), CommandLabelText).ToString()),
+				CommandLabelText,
+				Description,
+				/*InIcon=*/{},
+				EUserInterfaceActionType::Button,
+				Chord);
+
+			SpawnNodeCommands.Add(SpawnCommandInfo);
+		}
+	}
+}
+
+TSharedPtr<FEdGraphSchemaAction> FPCGEditorSpawnNodeCommands::GetGraphActionByChord(const FInputChord& InChord) const
+{
+	if (InChord.IsValidChord())
+	{
+		for (const TSharedPtr<FPCGSpawnNodeCommandInfo>& Command : SpawnNodeCommands)
+		{
+			if (Command.IsValid() && Command->CommandInfo.IsValid() && Command->CommandInfo->HasActiveChord(InChord))
+			{
+				return Command->GetAction();
+			}
+		}
+	}
+
+	return TSharedPtr<FEdGraphSchemaAction>();
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -74,10 +74,11 @@ void FPCGEditorModule::StartupModule()
 
 	UToolMenus::RegisterStartupCallback(FSimpleMulticastDelegate::FDelegate::CreateRaw(this, &FPCGEditorModule::RegisterMenuExtensions));
 
-	FPCGEditorCommands::Register();
 	FPCGEditorStyle::Register();
+	FPCGEditorCommands::Register();
+	FPCGEditorSpawnNodeCommands::Register();
 	FPCGNodeSourceEditorTextBoxCommands::Register();
-	
+
 	GraphNodeFactory = MakeShareable(new FPCGEditorGraphNodeFactory());
 	FEdGraphUtilities::RegisterVisualNodeFactory(GraphNodeFactory);
 
@@ -107,6 +108,8 @@ void FPCGEditorModule::ShutdownModule()
 	UnregisterDetailsCustomizations();
 	UnregisterMenuExtensions();
 
+	FPCGNodeSourceEditorTextBoxCommands::Unregister();
+	FPCGEditorSpawnNodeCommands::Unregister();
 	FPCGEditorCommands::Unregister();
 	FPCGEditorStyle::Unregister();
 

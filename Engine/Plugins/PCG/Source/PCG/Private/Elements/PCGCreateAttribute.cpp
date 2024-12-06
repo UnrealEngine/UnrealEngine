@@ -278,6 +278,16 @@ FString UPCGCreateAttributeSetSettings::GetAdditionalTitleInformation() const
 	return FString::Printf(TEXT("%s: %s"), *OutputTarget.GetName().ToString(), *AttributeTypes.ToString());
 }
 
+void UPCGCreateAttributeSetSettings::ApplyPreconfiguredSettings(const FPCGPreConfiguredSettingsInfo& PreconfigureInfo)
+{
+	if (PreconfigureInfo.PreconfiguredIndex < 0 || PreconfigureInfo.PreconfiguredIndex >= static_cast<uint8>(EPCGMetadataTypes::Count))
+	{
+		return;
+	}
+
+	AttributeTypes.Type = static_cast<EPCGMetadataTypes>(PreconfigureInfo.PreconfiguredIndex);
+}
+
 #if WITH_EDITOR
 TArray<FPCGPreconfiguredInfo> UPCGCreateAttributeSetSettings::GetConversionInfo() const
 {

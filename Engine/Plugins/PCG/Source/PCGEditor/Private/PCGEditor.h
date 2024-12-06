@@ -103,6 +103,17 @@ public:
 	/** Opens the Node Source Editor tab if it is not already visible. */
 	void SpawnNodeSourceEditorTab();
 
+	/**
+	 * Handles spawning a graph node in the current graph using the passed in chord.
+	 *
+	 * @param	InChord		Chord that was just performed.
+	 * @param	InPosition	Current cursor position.
+	 * @param	InGraph		Graph that chord was performed in.
+	 *
+	 * @return	FReply	Whether chord was handled.
+	 */
+	FReply OnSpawnNodeByShortcut(FInputChord InChord, const FVector2D& InPosition, UPCGEditorGraph* InGraph);
+
 	FOnInspectedStackChanged OnInspectedStackChangedDelegate;
 
 protected:
