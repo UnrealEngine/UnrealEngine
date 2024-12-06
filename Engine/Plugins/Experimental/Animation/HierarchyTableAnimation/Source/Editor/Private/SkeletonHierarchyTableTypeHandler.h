@@ -30,7 +30,6 @@ public:
 
 private:
 	void AddCurve(const int32 ParentIndex, const FName Identifier) const;
-	void RemoveCurve(const int32 Index) const;
-	
+
 	void AddAttribute(const int32 ParentIndex, const FName Identifier) const;
 };
