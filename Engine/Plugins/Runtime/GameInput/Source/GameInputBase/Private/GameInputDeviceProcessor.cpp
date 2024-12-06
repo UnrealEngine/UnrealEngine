@@ -388,18 +388,18 @@ bool FGameInputGamepadDeviceProcessor::PostProcessInput(const FGameInputEventPar
 	}
 
 	bool bRes = false;
-
+	
+	// We only want to process gamepad ANALOG inputs on the last reading because we only care about
+	// the most recent analog stick input value. If there are multiple readings and we processed analog
+	// for every one, then the values would accumulate and stack, giving us incorrect data in the message handler.
+	bRes |= ProcessGamepadAnalogState(Params, GamepadState);
+	
 	// If there were no gamepad events this frame, send button events using the previous frame's reading for button repeats.
 	// This is necessary because GetNextReading won't return any reading if the state is unchanged
 	if (!bProcessedAnyGamepadButtonsThisFrame)
 	{
 		bRes |= ProcessGamepadButtonState(Params, GamepadState);
 	}
-
-	// We only want to process gamepad ANALOG inputs on the last reading because we only care about
-	// the most recent analog stick input value. If there are multiple readings and we processed analog
-	// for every one, then the values would accumulate and stack, giving us incorrect data in the message handler.
-	bRes |= ProcessGamepadAnalogState(Params, GamepadState);
 
 	return bRes;
 }
@@ -426,7 +426,63 @@ bool FGameInputGamepadDeviceProcessor::ProcessGamepadAnalogState(const FGameInpu
 	OnControllerAnalog(Params, FGamepadKeyNames::RightAnalogY, GamepadState.rightThumbstickY, PreviousState.rightThumbstickY, UE::GameInput::GamepadRightStickDeadzone);
 	OnControllerAnalog(Params, FGamepadKeyNames::LeftTriggerAnalog, GamepadState.leftTrigger, PreviousState.leftTrigger, UE::GameInput::GamepadTriggerDeadzone);
 	OnControllerAnalog(Params, FGamepadKeyNames::RightTriggerAnalog, GamepadState.rightTrigger, PreviousState.rightTrigger, UE::GameInput::GamepadTriggerDeadzone);
+	
+	// map analog triggers to digital input.
+	uint32 AnalogButtonMask = 0u;
+	if (GamepadState.leftTrigger > UE::GameInput::GamepadTriggerDeadzone)
+	{
+		AnalogButtonMask |= UE::GameInput::EGameInputAuxButton::GamepadButtonAux_LeftTrigger;
+	}
 
+	if (GamepadState.rightTrigger > UE::GameInput::GamepadTriggerDeadzone)
+	{
+		AnalogButtonMask |= UE::GameInput::EGameInputAuxButton::GamepadButtonAux_RightTrigger;
+	}
+
+	// map left/right stick digital inputs to (top 8 bits)
+	if (GamepadState.leftThumbstickY > UE::GameInput::GamepadLeftStickDeadzone)
+	{
+		AnalogButtonMask |= UE::GameInput::EGameInputAuxButton::GamepadButtonAux_LeftStickUp;
+	}
+	else if (GamepadState.leftThumbstickY < -UE::GameInput::GamepadLeftStickDeadzone)
+	{
+		AnalogButtonMask |= UE::GameInput::EGameInputAuxButton::GamepadButtonAux_LeftStickDown;
+	}
+	if (GamepadState.leftThumbstickX > UE::GameInput::GamepadLeftStickDeadzone)
+	{
+		AnalogButtonMask |= UE::GameInput::EGameInputAuxButton::GamepadButtonAux_LeftStickRight;
+	}
+	else if (GamepadState.leftThumbstickX < -UE::GameInput::GamepadLeftStickDeadzone)
+	{
+		AnalogButtonMask |= UE::GameInput::EGameInputAuxButton::GamepadButtonAux_LeftStickLeft;
+	}
+
+	if (GamepadState.rightThumbstickY > UE::GameInput::GamepadRightStickDeadzone)
+	{
+		AnalogButtonMask |= UE::GameInput::EGameInputAuxButton::GamepadButtonAux_RightStickUp;
+	}
+	else if (GamepadState.rightThumbstickY < -UE::GameInput::GamepadRightStickDeadzone)
+	{
+		AnalogButtonMask |= UE::GameInput::EGameInputAuxButton::GamepadButtonAux_RightStickDown;
+	}
+	if (GamepadState.rightThumbstickX > UE::GameInput::GamepadRightStickDeadzone)
+	{
+		AnalogButtonMask |= UE::GameInput::EGameInputAuxButton::GamepadButtonAux_RightStickRight;
+	}
+	else if (GamepadState.rightThumbstickX < -UE::GameInput::GamepadRightStickDeadzone)
+	{
+		AnalogButtonMask |= UE::GameInput::EGameInputAuxButton::GamepadButtonAux_RightStickLeft;
+	}
+
+	// Evaluate the analog button mask
+	EvaluateButtonStates(
+		Params,
+		AnalogButtonMask,
+		OUT LastAnalogButtonHeldMask,
+		RepeatTime,
+		UE::GameInput::GetGamepadButtonMap(),
+		MaxSupportedButtons);
+	
 	// update saved analog state
 	PreviousState.leftTrigger = GamepadState.leftTrigger;
 	PreviousState.rightTrigger = GamepadState.rightTrigger;
@@ -457,52 +513,6 @@ bool FGameInputGamepadDeviceProcessor::ProcessGamepadButtonState(const FGameInpu
 
 	// map buttons (low 15 bits)
 	uint32 CurrentButtonHeldMask = (static_cast<uint32>(GamepadState.buttons) & UE::GameInput::GamingInputButtonMask);
-
-	// map analog triggers to digital input.
-	if (GamepadState.leftTrigger > UE::GameInput::GamepadTriggerDeadzone)
-	{
-		CurrentButtonHeldMask |= UE::GameInput::EGameInputAuxButton::GamepadButtonAux_LeftTrigger;
-	}
-
-	if (GamepadState.rightTrigger > UE::GameInput::GamepadTriggerDeadzone)
-	{
-		CurrentButtonHeldMask |= UE::GameInput::EGameInputAuxButton::GamepadButtonAux_RightTrigger;
-	}
-
-	// map left/right stick digital inputs to (top 8 bits)
-	if (GamepadState.leftThumbstickY > UE::GameInput::GamepadLeftStickDeadzone)
-	{
-		CurrentButtonHeldMask |= UE::GameInput::EGameInputAuxButton::GamepadButtonAux_LeftStickUp;
-	}
-	else if (GamepadState.leftThumbstickY < -UE::GameInput::GamepadLeftStickDeadzone)
-	{
-		CurrentButtonHeldMask |= UE::GameInput::EGameInputAuxButton::GamepadButtonAux_LeftStickDown;
-	}
-	if (GamepadState.leftThumbstickX > UE::GameInput::GamepadLeftStickDeadzone)
-	{
-		CurrentButtonHeldMask |= UE::GameInput::EGameInputAuxButton::GamepadButtonAux_LeftStickRight;
-	}
-	else if (GamepadState.leftThumbstickX < -UE::GameInput::GamepadLeftStickDeadzone)
-	{
-		CurrentButtonHeldMask |= UE::GameInput::EGameInputAuxButton::GamepadButtonAux_LeftStickLeft;
-	}
-
-	if (GamepadState.rightThumbstickY > UE::GameInput::GamepadRightStickDeadzone)
-	{
-		CurrentButtonHeldMask |= UE::GameInput::EGameInputAuxButton::GamepadButtonAux_RightStickUp;
-	}
-	else if (GamepadState.rightThumbstickY < -UE::GameInput::GamepadRightStickDeadzone)
-	{
-		CurrentButtonHeldMask |= UE::GameInput::EGameInputAuxButton::GamepadButtonAux_RightStickDown;
-	}
-	if (GamepadState.rightThumbstickX > UE::GameInput::GamepadRightStickDeadzone)
-	{
-		CurrentButtonHeldMask |= UE::GameInput::EGameInputAuxButton::GamepadButtonAux_RightStickRight;
-	}
-	else if (GamepadState.rightThumbstickX < -UE::GameInput::GamepadRightStickDeadzone)
-	{
-		CurrentButtonHeldMask |= UE::GameInput::EGameInputAuxButton::GamepadButtonAux_RightStickLeft;
-	}
 
 	EvaluateButtonStates(
 		Params,
@@ -548,6 +558,9 @@ void FGameInputGamepadDeviceProcessor::ClearState(const FGameInputEventParams& P
 		RepeatTime,
 		UE::GameInput::GetGamepadButtonMap(),
 		MaxSupportedButtons);
+
+	// Clear the analog button mask
+	LastAnalogButtonHeldMask = 0u;
 
 	for (uint32 i = 0; i < MaxSupportedButtons; i++)
 	{

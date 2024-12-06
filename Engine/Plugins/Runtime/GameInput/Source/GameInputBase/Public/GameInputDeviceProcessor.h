@@ -168,6 +168,8 @@ protected:
 
 	uint32 LastButtonHeldMask = 0;
 
+	uint32 LastAnalogButtonHeldMask = 0;
+
 	enum { MaxSupportedButtons = 32 };
 
 	double RepeatTime[MaxSupportedButtons];
