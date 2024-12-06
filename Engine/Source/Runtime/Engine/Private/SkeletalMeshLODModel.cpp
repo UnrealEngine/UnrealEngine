@@ -1581,7 +1581,9 @@ void FSkeletalMeshLODModel::GetMeshDescription(const USkeletalMesh *InSkeletalMe
 		FSkinWeightsVertexAttributesRef SkinWeightAttribute = MeshAttributes.GetVertexSkinWeights(SkinWeightProfileInfo.Key);
 		const FImportedSkinWeightProfileData& SkinWeightProfileData = SkinWeightProfileInfo.Value;
 
-#if 1
+#if 0
+		// This version reads the copied import data influences. This is less precise than the ground truth version below
+		// which is what will actually be used at render time.
 		TMultiMap<int32, int32> InfluenceMap;
 		for (int32 Index = 0; Index < SkinWeightProfileData.SourceModelInfluences.Num(); Index++)
 		{
@@ -1614,15 +1616,35 @@ void FSkeletalMeshLODModel::GetMeshDescription(const USkeletalMesh *InSkeletalMe
 		}
 #else
 		check(SkinWeightProfileData.SkinWeights.Num() == NumVertices);
-		
-		for (int32 Index = 0; Index < SkinWeightProfileData.SkinWeights.Num(); Index++)
+
+		int32 Index = 0;
+		for (int32 SectionIndex = 0; SectionIndex < Sections.Num(); SectionIndex++)
 		{
-			const FRawSkinWeight& RawSkinWeights = SkinWeightProfileData.SkinWeights[Index];
-			const int32 TargetVertexIndex = SourceToTargetVertexMap[Index];
-			const FVertexID VertexID = VertexIDs[TargetVertexIndex];
+			const FSkelMeshSection& Section = Sections[SectionIndex];
+
+			// Convert positions and bone weights
+			const TArray<FBoneIndexType>& BoneMap = Section.BoneMap;
+			for (int32 VertexIndex = 0; VertexIndex < Section.SoftVertices.Num(); VertexIndex++)
+			{
+				FRawSkinWeight RawSkinWeights = SkinWeightProfileData.SkinWeights[Index];
+				const int32 TargetVertexIndex = SourceToTargetVertexMap[Index];
+				const FVertexID VertexID = VertexIDs[TargetVertexIndex];
+
+				for (int32 WeightIndex = 0; WeightIndex < MAX_TOTAL_INFLUENCES; WeightIndex++)
+				{
+					const uint16 BoneWeight = RawSkinWeights.InfluenceWeights[WeightIndex];
+					FBoneIndexType& BoneIndex = RawSkinWeights.InfluenceBones[WeightIndex];
+					if (BoneWeight != 0 && ensure(BoneMap.IsValidIndex(BoneIndex)))
+					{
+						BoneIndex = BoneMap[BoneIndex];
+					}
+				}
 			
-			FBoneWeights Weights = FBoneWeights::Create(RawSkinWeights.InfluenceBones, RawSkinWeights.InfluenceWeights);
-			SkinWeightAttribute.Set(VertexID, Weights);
+				FBoneWeights Weights = FBoneWeights::Create(RawSkinWeights.InfluenceBones, RawSkinWeights.InfluenceWeights);
+				SkinWeightAttribute.Set(VertexID, Weights);
+
+				Index++;
+			}
 		}
 #endif
 	}

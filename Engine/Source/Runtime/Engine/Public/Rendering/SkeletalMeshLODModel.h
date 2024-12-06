@@ -363,8 +363,11 @@ public:
 	/** Set of vertex attributes identified by an FName */
 	TMap<FName, FSkeletalMeshModelVertexAttribute> VertexAttributes;
 
-	/** Mapping from final mesh vertex index to raw import vertex index. Needed for vertex animation, which only stores positions for import verts. */
+	/** For each point in this LOD model that maps to its source point in the FMeshDescription that produced it.
+	 *  I.e. a linear map mapping the result of GetVertices() to its matching FVertexId entry in the original FMeshDescription.
+	 */
 	TArray<int32>				MeshToImportVertexMap;
+	
 	/** The max index in MeshToImportVertexMap, ie. the number of imported (raw) verts. */
 	int32						MaxImportVertex;
 
@@ -472,7 +475,10 @@ private:
 
 	TArray<FSkelMeshImportedMeshInfo> ImportedMeshInfos;
 
-	/** Editor only data: array of the original point (wedge) indices for each of the vertices in a FSkeletalMeshLODModel */
+	/** For each point in this LOD model that maps to its source point in FSkeletalMeshImportData.
+	 *  I.e. a linear map mapping the result of GetVertices() to its matching FSkeletalMeshImportData::Points entry.
+	 *  This can be used to map back to alternative skin weight profiles and vertex attributes on the import data.
+	 */
 	TArray<uint32>				RawPointIndices2;
 
 	FIntBulkData				RawPointIndices_DEPRECATED;
