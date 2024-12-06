@@ -33,6 +33,37 @@ static float DamperImplicit(float Halflife, float DeltaTime, float Epsilon = 1e-
 	return FMath::Clamp((1.0f - FMath::InvExpApprox((0.69314718056f * DeltaTime) / (Halflife + Epsilon))), 0.0f, 1.0f);
 }
 
+static FRoleToIndex MakeRoleToIndex(const UMultiAnimAsset* MultiAnimAsset)
+{
+	check(MultiAnimAsset);
+	const int32 NumRoles = MultiAnimAsset->GetNumRoles();
+
+	FRoleToIndex RoleToIndex;
+	RoleToIndex.Reserve(NumRoles);
+	for (int32 MultiAnimAssetRoleIndex = 0; MultiAnimAssetRoleIndex < NumRoles; ++MultiAnimAssetRoleIndex)
+	{
+		RoleToIndex.Add(MultiAnimAsset->GetRole(MultiAnimAssetRoleIndex)) = MultiAnimAssetRoleIndex;
+	}
+	return RoleToIndex;
+}
+
+typedef TArray<bool, TInlineAllocator<PreallocatedRolesNum, TMemStackAllocator<>>> FRelevantRoleIndexes;
+static FRelevantRoleIndexes GetRelevantRoleIndexes(const UMultiAnimAsset* MultiAnimAsset, const UPoseSearchSchema* Schema)
+{
+	check(Schema && MultiAnimAsset);
+
+	const FRoleToIndex RoleToIndex = MakeRoleToIndex(MultiAnimAsset);
+	const int32 NumRoles = MultiAnimAsset->GetNumRoles();
+
+	FRelevantRoleIndexes RelevantRoleIndexes;
+	RelevantRoleIndexes.SetNum(NumRoles);
+	for (const FPoseSearchRoledSkeleton& RoledSkeleton : Schema->GetRoledSkeletons())
+	{
+		RelevantRoleIndexes[RoleToIndex[RoledSkeleton.Role]] = true;
+	}
+	return RelevantRoleIndexes;
+}
+
 } // UE::PoseSearch
 
 void FAnimNode_MotionMatchingInteraction::Reset()
@@ -256,11 +287,14 @@ void FAnimNode_MotionMatchingInteraction::Evaluate_AnyThread(FPoseContext& Outpu
 	// NoTe that ActorRootTransforms[CurrentResultRoleIndex] is Output.AnimInstanceProxy->GetSkelMeshComponent()->GetComponentTransform();
 	const FTransform AlignmentTransformNoWarpAdjustment = RootMotionTransform * ActorRootTransforms[CurrentResultRoleIndex];
 					
+	check(CurrentResult.SelectedDatabase != nullptr && CurrentResult.SelectedDatabase->Schema != nullptr);
+	const FRelevantRoleIndexes RelevantRoleIndexes = GetRelevantRoleIndexes(MultiAnimAsset, CurrentResult.SelectedDatabase->Schema);
+
 	// calculating the world space warp tranform to have the character fully aligned to what MultiAnimAsset wants.
 	// using ActorTransforms instead of ActorRootTransforms, since we want the previous frame root bone offset rotation to be embedded into the calculation
 	TArray<FTransform, TInlineAllocator<PreallocatedRolesNum, TMemStackAllocator<>>> FullAlignedActorRootBoneTransformsAtExtractionTime;
 	FullAlignedActorRootBoneTransformsAtExtractionTime.SetNum(NumRoles);
-	MultiAnimAsset->CalculateWarpTransforms(WarpingAlignmentExtractionTime, ActorTransforms, FullAlignedActorRootBoneTransformsAtExtractionTime);
+	MultiAnimAsset->CalculateWarpTransforms(WarpingAlignmentExtractionTime, ActorTransforms, FullAlignedActorRootBoneTransformsAtExtractionTime, RelevantRoleIndexes);
 	const FTransform AlignmentTransformFullWarpAdjustment = FullAlignedActorRootBoneTransformsAtExtractionTime[CurrentResultRoleIndex];
 					
 	// @todo: compensating AlignmentTransformFullWarpAdjustment by the delta time between AccumulatedTime and WarpingAlignmentExtractionTime?				
@@ -314,7 +348,7 @@ void FAnimNode_MotionMatchingInteraction::Evaluate_AnyThread(FPoseContext& Outpu
 		// using ActorTransforms instead of ActorRootTransforms, since we want the previous frame root bone offset rotation to be embedded into the calculation
 		TArray<FTransform, TInlineAllocator<PreallocatedRolesNum, TMemStackAllocator<>>> FullAlignedActorRootBoneTransformsAtAccumulatedTime;
 		FullAlignedActorRootBoneTransformsAtAccumulatedTime.SetNum(NumRoles);
-		MultiAnimAsset->CalculateWarpTransforms(AccumulatedTime, ActorTransforms, FullAlignedActorRootBoneTransformsAtAccumulatedTime);
+		MultiAnimAsset->CalculateWarpTransforms(AccumulatedTime, ActorTransforms, FullAlignedActorRootBoneTransformsAtAccumulatedTime, RelevantRoleIndexes);
 		FullAlignedPoseRootTransform = FullAlignedActorRootBoneTransformsAtAccumulatedTime[CurrentResultRoleIndex];
 	}
 								

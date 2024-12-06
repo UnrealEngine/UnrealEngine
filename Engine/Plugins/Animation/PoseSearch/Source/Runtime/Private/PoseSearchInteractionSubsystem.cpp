@@ -651,7 +651,7 @@ void UPoseSearchInteractionSubsystem::GenerateSearchContexts(UE::PoseSearch::FIn
 		const FAnimContextInfo* AnimContextInfo = nullptr;
 		FRole Role = DefaultRole;
 		const FAnimNode_PoseSearchHistoryCollector_Base* HistoryCollector = nullptr;
-		const UPoseSearchDatabase* Database;
+		const UPoseSearchDatabase* Database = nullptr;
 		float MaxDistanceSquared = 0.f;
 	};
 	struct FRoledAnimContextInfos : TArray<FRoledAnimContextInfo, TInlineAllocator<PreallocatedRolesNum, TMemStackAllocator<>>>
@@ -874,7 +874,7 @@ void UPoseSearchInteractionSubsystem::GenerateSearchContexts(UE::PoseSearch::FIn
 								const FRoledAnimContextInfo& OtherRoledAnimContextInfo = RoledAnimContextInfos[OtherRoledAnimContextIndex];
 
 								const float DistanceSquared = RoledAnimContextInfo.AnimContextInfo->GetCachedDistanceSquaredFrom(*OtherRoledAnimContextInfo.AnimContextInfo);
-								const float MinDistanceSquared = FMath::Min(RoledAnimContextInfo.MaxDistanceSquared, RoledAnimContextInfo.MaxDistanceSquared);
+								const float MinDistanceSquared = FMath::Min(RoledAnimContextInfo.MaxDistanceSquared, OtherRoledAnimContextInfo.MaxDistanceSquared);
 								if (DistanceSquared > MinDistanceSquared)
 								{
 									return false;

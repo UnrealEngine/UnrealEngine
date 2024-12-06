@@ -272,15 +272,34 @@ USkeletalMesh* UPoseSearchInteractionAsset::GetPreviewMesh(const UE::PoseSearch:
 
 #endif // WITH_EDITOR
 
-void UPoseSearchInteractionAsset::CalculateWarpTransforms(float Time, const TArrayView<const FTransform> ActorRootBoneTransforms, TArrayView<FTransform> FullAlignedActorRootBoneTransforms) const
+void UPoseSearchInteractionAsset::CalculateWarpTransforms(float Time, const TConstArrayView<const FTransform> ActorRootBoneTransforms, TArrayView<FTransform> FullAlignedActorRootBoneTransforms, const TConstArrayView<bool> RelevantRoleIndexes) const
 {
 	using namespace UE::PoseSearch;
 
 	check(ActorRootBoneTransforms.Num() == GetNumRoles());
 	check(FullAlignedActorRootBoneTransforms.Num() == GetNumRoles());
-
+	check(RelevantRoleIndexes.IsEmpty() || RelevantRoleIndexes.Num() == GetNumRoles());
+	
 	const int32 ItemsNum = Items.Num();
-	if (ItemsNum < 2)
+
+	int32 RelevantItemsNum;
+	if (RelevantRoleIndexes.IsEmpty())
+	{
+		RelevantItemsNum = ItemsNum;
+	}
+	else
+	{
+		RelevantItemsNum = 0;
+		for (bool bIsRelevant : RelevantRoleIndexes)
+		{
+			if (bIsRelevant)
+			{
+				++RelevantItemsNum;
+			}
+		}
+	}
+
+	if (RelevantItemsNum < 2)
 	{
 		for (int32 ItemIndex = 0; ItemIndex < ItemsNum; ++ItemIndex)
 		{
@@ -289,6 +308,8 @@ void UPoseSearchInteractionAsset::CalculateWarpTransforms(float Time, const TArr
 	}
 	else
 	{
+		// we have at least one relevant item!
+
 		TArray<FTransform, TInlineAllocator<PreallocatedRolesNum>> AssetRootBoneTransforms;
 		AssetRootBoneTransforms.SetNum(ItemsNum);
 
@@ -337,46 +358,130 @@ void UPoseSearchInteractionAsset::CalculateWarpTransforms(float Time, const TArr
 
 		float WarpingWeightTranslationSum = 0.f;
 		float WarpingWeightRotationSum = 0.f;
-		for (int32 ItemIndex = 0; ItemIndex < ItemsNum; ++ItemIndex)
-		{
-			SortedByWarpingWeightRotationItemIndex[ItemIndex] = ItemIndex;
-			WarpingWeightTranslationSum += Items[ItemIndex].WarpingWeightTranslation;
-			WarpingWeightRotationSum += Items[ItemIndex].WarpingWeightRotation;
-		}
 
-		const float NormalizedHomogeneousWeight = 1.f / ItemsNum;
-		if (WarpingWeightTranslationSum > UE_KINDA_SMALL_NUMBER)
+		if (RelevantRoleIndexes.IsEmpty())
 		{
 			for (int32 ItemIndex = 0; ItemIndex < ItemsNum; ++ItemIndex)
 			{
-				NormalizedWarpingWeightTranslation[ItemIndex] = Items[ItemIndex].WarpingWeightTranslation / WarpingWeightTranslationSum;
+				SortedByWarpingWeightRotationItemIndex[ItemIndex] = ItemIndex;
+				WarpingWeightTranslationSum += Items[ItemIndex].WarpingWeightTranslation;
+				WarpingWeightRotationSum += Items[ItemIndex].WarpingWeightRotation;
 			}
 		}
 		else
 		{
 			for (int32 ItemIndex = 0; ItemIndex < ItemsNum; ++ItemIndex)
 			{
-				NormalizedWarpingWeightTranslation[ItemIndex] = NormalizedHomogeneousWeight;
-			}
-		}
-
-		if (WarpingWeightRotationSum > UE_KINDA_SMALL_NUMBER)
-		{
-			SortedByWarpingWeightRotationItemIndex.Sort([this](const int32 A, const int32 B)
+				SortedByWarpingWeightRotationItemIndex[ItemIndex] = ItemIndex;
+				if (RelevantRoleIndexes[ItemIndex])
 				{
-					return Items[A].WarpingWeightRotation < Items[B].WarpingWeightRotation;
-				});
+					WarpingWeightTranslationSum += Items[ItemIndex].WarpingWeightTranslation;
+					WarpingWeightRotationSum += Items[ItemIndex].WarpingWeightRotation;
+				}
+			}
+		}
 
-			for (int32 ItemIndex = 0; ItemIndex < ItemsNum; ++ItemIndex)
+		const float NormalizedHomogeneousWeight = 1.f / RelevantItemsNum;
+		if (RelevantRoleIndexes.IsEmpty())
+		{
+			if (WarpingWeightTranslationSum > UE_KINDA_SMALL_NUMBER)
 			{
-				NormalizedWarpingWeightRotation[ItemIndex] = Items[ItemIndex].WarpingWeightRotation / WarpingWeightRotationSum;
+				for (int32 ItemIndex = 0; ItemIndex < ItemsNum; ++ItemIndex)
+				{
+					NormalizedWarpingWeightTranslation[ItemIndex] = Items[ItemIndex].WarpingWeightTranslation / WarpingWeightTranslationSum;
+				}
+			}
+			else
+			{
+				for (int32 ItemIndex = 0; ItemIndex < ItemsNum; ++ItemIndex)
+				{
+					NormalizedWarpingWeightTranslation[ItemIndex] = NormalizedHomogeneousWeight;
+				}
+			}
+
+			if (WarpingWeightRotationSum > UE_KINDA_SMALL_NUMBER)
+			{
+				SortedByWarpingWeightRotationItemIndex.Sort([this](const int32 A, const int32 B)
+					{
+						return Items[A].WarpingWeightRotation < Items[B].WarpingWeightRotation;
+					});
+
+				for (int32 ItemIndex = 0; ItemIndex < ItemsNum; ++ItemIndex)
+				{
+					NormalizedWarpingWeightRotation[ItemIndex] = Items[ItemIndex].WarpingWeightRotation / WarpingWeightRotationSum;
+				}
+			}
+			else
+			{
+				for (int32 ItemIndex = 0; ItemIndex < ItemsNum; ++ItemIndex)
+				{
+					NormalizedWarpingWeightRotation[ItemIndex] = NormalizedHomogeneousWeight;
+				}
 			}
 		}
 		else
 		{
-			for (int32 ItemIndex = 0; ItemIndex < ItemsNum; ++ItemIndex)
+			if (WarpingWeightTranslationSum > UE_KINDA_SMALL_NUMBER)
 			{
-				NormalizedWarpingWeightRotation[ItemIndex] = NormalizedHomogeneousWeight;
+				for (int32 ItemIndex = 0; ItemIndex < ItemsNum; ++ItemIndex)
+				{
+					if (RelevantRoleIndexes[ItemIndex])
+					{
+						NormalizedWarpingWeightTranslation[ItemIndex] = Items[ItemIndex].WarpingWeightTranslation / WarpingWeightTranslationSum;
+					}
+					else
+					{
+						NormalizedWarpingWeightTranslation[ItemIndex] = 0.f;
+					}
+				}
+			}
+			else
+			{
+				for (int32 ItemIndex = 0; ItemIndex < ItemsNum; ++ItemIndex)
+				{
+					if (RelevantRoleIndexes[ItemIndex])
+					{
+						NormalizedWarpingWeightTranslation[ItemIndex] = NormalizedHomogeneousWeight;
+					}
+					else
+					{
+						NormalizedWarpingWeightTranslation[ItemIndex] = 0.f;
+					}
+				}
+			}
+
+			if (WarpingWeightRotationSum > UE_KINDA_SMALL_NUMBER)
+			{
+				SortedByWarpingWeightRotationItemIndex.Sort([this](const int32 A, const int32 B)
+					{
+						return Items[A].WarpingWeightRotation < Items[B].WarpingWeightRotation;
+					});
+
+				for (int32 ItemIndex = 0; ItemIndex < ItemsNum; ++ItemIndex)
+				{
+					if (RelevantRoleIndexes[ItemIndex])
+					{
+						NormalizedWarpingWeightRotation[ItemIndex] = Items[ItemIndex].WarpingWeightRotation / WarpingWeightRotationSum;
+					}
+					else
+					{
+						NormalizedWarpingWeightRotation[ItemIndex] = 0.f;
+					}
+				}
+			}
+			else
+			{
+				for (int32 ItemIndex = 0; ItemIndex < ItemsNum; ++ItemIndex)
+				{
+					if (RelevantRoleIndexes[ItemIndex])
+					{
+						NormalizedWarpingWeightRotation[ItemIndex] = NormalizedHomogeneousWeight;
+					}
+					else
+					{
+						NormalizedWarpingWeightRotation[ItemIndex] = 0.f;
+					}
+				}
 			}
 		}
 
