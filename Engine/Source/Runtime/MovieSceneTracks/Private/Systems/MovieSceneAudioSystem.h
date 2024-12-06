@@ -51,6 +51,11 @@ namespace UE::MovieScene
 		 */
 		TOptional<float> PartialDesyncComputation;
 
+		/** Previous audio time taking into account any time dilation */
+		TOptional<float> LastAudioTime;
+		/** The context time from the previous evaluation pass */
+		TOptional<float> LastContextTime;
+
 		/** Flag to keep track of audio components evaluated on a given frame */
 		bool bEvaluatedThisFrame;
 	};
