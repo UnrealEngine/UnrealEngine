@@ -2,6 +2,9 @@
 
 #include "USDStageActor.h"
 
+#include "Objects/USDInfoCache.h"
+#include "Objects/USDPrimLinkCache.h"
+#include "Objects/USDSchemaTranslator.h"
 #include "UnrealUSDWrapper.h"
 #include "UObject/Package.h"
 #include "USDAssetCache2.h"
@@ -15,7 +18,6 @@
 #include "USDErrorUtils.h"
 #include "USDGeomMeshConversion.h"
 #include "USDGeomXformableTranslator.h"
-#include "USDInfoCache.h"
 #include "USDIntegrationUtils.h"
 #include "USDLayerUtils.h"
 #include "USDLightConversion.h"
@@ -24,11 +26,9 @@
 #include "USDMemory.h"
 #include "USDObjectUtils.h"
 #include "USDPrimConversion.h"
-#include "USDPrimLinkCache.h"
 #include "USDPrimTwin.h"
 #include "USDProjectSettings.h"
 #include "USDSchemasModule.h"
-#include "USDSchemaTranslator.h"
 #include "USDSkelSkeletonTranslator.h"
 #include "USDStageModule.h"
 #include "USDTransactor.h"
@@ -2086,8 +2086,7 @@ UUsdPrimTwin* AUsdStageActor::ExpandPrim(
 	}
 	else if (!TranslationContext.bIsJustRepopulatingLevelSequence)
 	{
-		IUsdSchemasModule& UsdSchemasModule = FModuleManager::Get().LoadModuleChecked<IUsdSchemasModule>(TEXT("USDSchemas"));
-		if (TSharedPtr<FUsdSchemaTranslator> SchemaTranslator = UsdSchemasModule.GetTranslatorRegistry()
+		if (TSharedPtr<FUsdSchemaTranslator> SchemaTranslator = FUsdSchemaTranslatorRegistry::Get()
 																	.CreateTranslatorForSchema(TranslationContext.AsShared(), UE::FUsdTyped(Prim)))
 		{
 			if (bResync && !UsdPrimTwin->SceneComponent.IsValid())
@@ -4871,8 +4870,7 @@ void AUsdStageActor::OnSkelAnimationBaked(const FString& SkeletonPrimPath)
 		UsdInfoCache->GetInner().ResetTranslatedPrototypes();
 	}
 
-	IUsdSchemasModule& UsdSchemasModule = FModuleManager::Get().LoadModuleChecked<IUsdSchemasModule>(TEXT("USDSchemas"));
-	if (TSharedPtr<FUsdSchemaTranslator> SchemaTranslator = UsdSchemasModule.GetTranslatorRegistry()
+	if (TSharedPtr<FUsdSchemaTranslator> SchemaTranslator = FUsdSchemaTranslatorRegistry::Get()
 																.CreateTranslatorForSchema(TranslationContext, UE::FUsdTyped(SkeletonPrim)))
 	{
 		if (TSharedPtr<FUsdSkelSkeletonTranslator> SkelRootTranslator = StaticCastSharedPtr<FUsdSkelSkeletonTranslator>(SchemaTranslator))
@@ -4975,8 +4973,7 @@ bool AUsdStageActor::LoadAsset(FUsdSchemaTranslationContext& TranslationContext,
 		// c.f. the big comment on the analogous position within AUsdStageActor::LoadAssets
 		TGuardValue<ITransaction*> SuppressTransaction{GUndo, nullptr};
 
-		IUsdSchemasModule& UsdSchemasModule = FModuleManager::Get().LoadModuleChecked<IUsdSchemasModule>(TEXT("USDSchemas"));
-		if (TSharedPtr<FUsdSchemaTranslator> SchemaTranslator = UsdSchemasModule.GetTranslatorRegistry().CreateTranslatorForSchema(	   //
+		if (TSharedPtr<FUsdSchemaTranslator> SchemaTranslator = FUsdSchemaTranslatorRegistry::Get().CreateTranslatorForSchema(	  //
 				TranslationContext.AsShared(),
 				UE::FUsdTyped(Prim)
 			))
@@ -5002,9 +4999,7 @@ bool AUsdStageActor::LoadAssets(FUsdSchemaTranslationContext& TranslationContext
 
 	int32 StartNumAssets = AssetCache->GetNumAssets();
 
-	IUsdSchemasModule& UsdSchemasModule = FModuleManager::Get().LoadModuleChecked<IUsdSchemasModule>(TEXT("USDSchemas"));
-
-	auto CreateAssetsForPrims = [&UsdSchemasModule, &TranslationContext](const TArray<UE::FUsdPrim>& AllPrimAssets, FSlowTask& Progress)
+	auto CreateAssetsForPrims = [&TranslationContext](const TArray<UE::FUsdPrim>& AllPrimAssets, FSlowTask& Progress)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(AUsdStageActor::CreateAssetsForPrims);
 
@@ -5012,7 +5007,7 @@ bool AUsdStageActor::LoadAssets(FUsdSchemaTranslationContext& TranslationContext
 		{
 			Progress.EnterProgressFrame(1.f);
 
-			if (TSharedPtr<FUsdSchemaTranslator> SchemaTranslator = UsdSchemasModule.GetTranslatorRegistry().CreateTranslatorForSchema(
+			if (TSharedPtr<FUsdSchemaTranslator> SchemaTranslator = FUsdSchemaTranslatorRegistry::Get().CreateTranslatorForSchema(
 					TranslationContext.AsShared(),
 					UE::FUsdTyped(UsdPrim)
 				))
@@ -5025,9 +5020,9 @@ bool AUsdStageActor::LoadAssets(FUsdSchemaTranslationContext& TranslationContext
 		TranslationContext.CompleteTasks();	   // Finish the assets tasks before moving on
 	};
 
-	auto PruneChildren = [&UsdSchemasModule, &TranslationContext](const UE::FUsdPrim& UsdPrim) -> bool
+	auto PruneChildren = [&TranslationContext](const UE::FUsdPrim& UsdPrim) -> bool
 	{
-		if (TSharedPtr<FUsdSchemaTranslator> SchemaTranslator = UsdSchemasModule.GetTranslatorRegistry()
+		if (TSharedPtr<FUsdSchemaTranslator> SchemaTranslator = FUsdSchemaTranslatorRegistry::Get()
 																	.CreateTranslatorForSchema(TranslationContext.AsShared(), UE::FUsdTyped(UsdPrim)))
 		{
 			return SchemaTranslator->CollapsesChildren(ECollapsingType::Assets);
@@ -5111,8 +5106,7 @@ void AUsdStageActor::AnimatePrims()
 	{
 		UE::FSdfPath PrimPath(*PrimToAnimate);
 
-		IUsdSchemasModule& SchemasModule = FModuleManager::Get().LoadModuleChecked<IUsdSchemasModule>("USDSchemas");
-		if (TSharedPtr<FUsdSchemaTranslator> SchemaTranslator = SchemasModule.GetTranslatorRegistry().CreateTranslatorForSchema(
+		if (TSharedPtr<FUsdSchemaTranslator> SchemaTranslator = FUsdSchemaTranslatorRegistry::Get().CreateTranslatorForSchema(
 				TranslationContext,
 				UE::FUsdTyped(CurrentStage.GetPrimAtPath(PrimPath))
 			))

@@ -2,6 +2,7 @@
 
 #include "USDMediaSpatialAudioTranslator.h"
 
+#include "Objects/USDPrimLinkCache.h"
 #include "USDAssetUserData.h"
 #include "USDConversionUtils.h"
 #include "USDDrawModeComponent.h"

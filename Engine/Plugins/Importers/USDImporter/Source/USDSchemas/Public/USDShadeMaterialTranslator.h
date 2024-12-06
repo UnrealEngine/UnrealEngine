@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "USDSchemaTranslator.h"
+#include "Objects/USDSchemaTranslator.h"
 
 #if USE_USD_SDK
 

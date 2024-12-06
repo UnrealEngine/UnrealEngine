@@ -2,7 +2,7 @@
 
 #include "USDInfoCacheObject.h"
 
-#include "USDInfoCache.h"
+#include "Objects/USDInfoCache.h"
 
 UUsdInfoCache::UUsdInfoCache()
 {

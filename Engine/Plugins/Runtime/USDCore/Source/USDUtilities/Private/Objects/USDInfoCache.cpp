@@ -1,12 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "USDInfoCache.h"
+#include "Objects/USDInfoCache.h"
 
+#include "Objects/USDSchemaTranslator.h"
 #include "USDGeomMeshConversion.h"
 #include "USDLog.h"
 #include "USDMemory.h"
-#include "USDSchemasModule.h"
-#include "USDSchemaTranslator.h"
 #include "USDTypesConversion.h"
 
 #include "UsdWrappers/SdfPath.h"
@@ -1286,7 +1285,8 @@ namespace UE::USDInfoCache::Private
 					// manually, as it won't automatically "compute the fallback" for us like when we ComputeBoundMaterial()
 					std::unordered_set<pxr::TfToken, pxr::TfHash> MaterialPurposeTokens{
 						MaterialPurposeToken,
-						pxr::UsdShadeTokens->universalRenderContext};
+						pxr::UsdShadeTokens->universalRenderContext
+					};
 					for (const pxr::TfToken& SomeMaterialPurposeToken : MaterialPurposeTokens)
 					{
 						// Each one of those relationships must have two targets: A collection, and a material
@@ -2543,8 +2543,7 @@ void FUsdInfoCache::RebuildCacheForSubtrees(const TArray<UE::FSdfPath>& SubtreeR
 
 	TGuardValue<bool> Guard{Context.bIsBuildingInfoCache, true};
 	{
-		IUsdSchemasModule& UsdSchemasModule = FModuleManager::Get().LoadModuleChecked<IUsdSchemasModule>(TEXT("USDSchemas"));
-		FUsdSchemaTranslatorRegistry& Registry = UsdSchemasModule.GetTranslatorRegistry();
+		FUsdSchemaTranslatorRegistry& Registry = FUsdSchemaTranslatorRegistry::Get();
 
 		pxr::TfToken MaterialPurposeToken = pxr::UsdShadeTokens->allPurpose;
 		if (!Context.MaterialPurpose.IsNone())
@@ -2691,8 +2690,7 @@ TOptional<bool> FUsdInfoCache::CanXformableSubtreeBeCollapsed(const UE::FSdfPath
 		{
 			if (pxr::UsdPrim Prim = Stage->GetPrimAtPath(RootPath))
 			{
-				IUsdSchemasModule& UsdSchemasModule = FModuleManager::Get().LoadModuleChecked<IUsdSchemasModule>(TEXT("USDSchemas"));
-				FUsdSchemaTranslatorRegistry& Registry = UsdSchemasModule.GetTranslatorRegistry();
+				FUsdSchemaTranslatorRegistry& Registry = FUsdSchemaTranslatorRegistry::Get();
 
 				bCanBeCollapsed = RecursiveQueryCanBeCollapsed(Prim, Context, *ImplPtr, Registry);
 			}

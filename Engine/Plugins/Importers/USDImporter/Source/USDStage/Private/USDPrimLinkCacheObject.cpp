@@ -2,7 +2,7 @@
 
 #include "USDPrimLinkCacheObject.h"
 
-#include "USDPrimLinkCache.h"
+#include "Objects/USDPrimLinkCache.h"
 
 UUsdPrimLinkCache::UUsdPrimLinkCache()
 {

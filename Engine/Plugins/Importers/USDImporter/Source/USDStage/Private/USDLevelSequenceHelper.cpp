@@ -12,7 +12,7 @@
 #include "USDLog.h"
 #include "USDObjectUtils.h"
 #include "USDPrimConversion.h"
-#include "USDPrimLinkCache.h"
+#include "Objects/USDPrimLinkCache.h"
 #include "USDPrimTwin.h"
 #include "USDProjectSettings.h"
 #include "USDSkeletalDataConversion.h"

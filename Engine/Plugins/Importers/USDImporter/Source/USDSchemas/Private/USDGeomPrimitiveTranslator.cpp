@@ -4,12 +4,13 @@
 
 #if USE_USD_SDK
 
+#include "Objects/USDInfoCache.h"
+#include "Objects/USDPrimLinkCache.h"
 #include "UnrealUSDWrapper.h"
 #include "USDConversionUtils.h"
 #include "USDDrawModeComponent.h"
 #include "USDGeomMeshConversion.h"
 #include "USDGeomMeshTranslator.h"
-#include "USDInfoCache.h"
 #include "USDMemory.h"
 #include "USDTypesConversion.h"
 

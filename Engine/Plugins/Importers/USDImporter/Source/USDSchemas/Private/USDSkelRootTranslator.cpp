@@ -5,6 +5,8 @@
 #if USE_USD_SDK
 
 #include "MeshTranslationImpl.h"
+#include "Objects/USDInfoCache.h"
+#include "Objects/USDPrimLinkCache.h"
 #include "USDAssetCache3.h"
 #include "USDAssetUserData.h"
 #include "USDConversionUtils.h"
@@ -12,7 +14,6 @@
 #include "USDErrorUtils.h"
 #include "USDGeomMeshConversion.h"
 #include "USDGroomTranslatorUtils.h"
-#include "USDInfoCache.h"
 #include "USDIntegrationUtils.h"
 #include "USDLayerUtils.h"
 #include "USDLog.h"

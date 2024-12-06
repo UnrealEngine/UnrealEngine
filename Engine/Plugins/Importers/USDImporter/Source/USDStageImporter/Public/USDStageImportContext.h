@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "USDInfoCache.h"
+#include "Objects/USDInfoCache.h"
 #include "USDLevelSequenceHelper.h"
 #include "USDStageOptions.h"
 

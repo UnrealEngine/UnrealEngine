@@ -13,6 +13,7 @@ class FUsdSchemaTranslatorRegistry;
 class IUsdSchemasModule : public IModuleInterface
 {
 public:
+	UE_DEPRECATED(5.6, "Use FUsdSchemaTranslatorRegistry::Get() from Objects/USDSchemaTranslator.h file in the USDUtilities module (USDCore plugin).")
 	virtual FUsdSchemaTranslatorRegistry& GetTranslatorRegistry() = 0;
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS

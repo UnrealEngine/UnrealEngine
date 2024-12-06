@@ -2,6 +2,7 @@
 
 #include "USDVolVolumeTranslator.h"
 
+#include "Objects/USDPrimLinkCache.h"
 #include "USDAssetImportData.h"
 #include "USDAssetUserData.h"
 #include "USDConversionUtils.h"
@@ -413,7 +414,7 @@ namespace UE::UsdVolVolumeTranslator::Private
 			{TEXT("AttributesB.G"), 5},
 			{TEXT("AttributesB.B"), 6},
 			{TEXT("AttributesB.A"), 7}
-		  };
+		};
 
 		static const TMap<FString, int32> ComponentIndexMap = {
 			{TEXT("X"), 0},
@@ -424,7 +425,7 @@ namespace UE::UsdVolVolumeTranslator::Private
 			{TEXT("G"), 1},
 			{TEXT("B"), 2},
 			{TEXT("A"), 3}
-		  };
+		};
 
 		// We'll use this to make sure we only try assigning one thing to each available attribute channel
 		FString UsedChannels[SparseVolumeTextureChannelCount];

@@ -5,6 +5,8 @@
 #if USE_USD_SDK
 
 #include "MeshTranslationImpl.h"
+#include "Objects/USDInfoCache.h"
+#include "Objects/USDPrimLinkCache.h"
 #include "UnrealUSDWrapper.h"
 #include "USDAssetCache3.h"
 #include "USDAssetUserData.h"
@@ -12,7 +14,6 @@
 #include "USDConversionUtils.h"
 #include "USDDrawModeComponent.h"
 #include "USDGeomMeshConversion.h"
-#include "USDInfoCache.h"
 #include "USDLog.h"
 #include "USDMemory.h"
 #include "USDObjectUtils.h"
@@ -943,7 +944,8 @@ namespace UE::UsdCollision::Private
 		FVector(RCP_SQRT2, RCP_SQRT2, 0.f),
 		FVector(-RCP_SQRT2, -RCP_SQRT2, 0.f),
 		FVector(RCP_SQRT2, -RCP_SQRT2, 0.f),
-		FVector(-RCP_SQRT2, RCP_SQRT2, 0.f)};
+		FVector(-RCP_SQRT2, RCP_SQRT2, 0.f)
+	};
 
 	void GenerateKDopAsSimpleCollision(const FMeshData& MeshData, const TArray<FVector>& Dirs, FKAggregateGeom& CollisionShapes)
 	{

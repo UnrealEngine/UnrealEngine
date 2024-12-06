@@ -3,6 +3,7 @@
 #include "USDGeomPointInstancerTranslator.h"
 
 #include "MeshTranslationImpl.h"
+#include "Objects/USDPrimLinkCache.h"
 #include "USDAssetCache3.h"
 #include "USDAssetUserData.h"
 #include "USDConversionUtils.h"
@@ -12,9 +13,7 @@
 #include "USDLog.h"
 #include "USDMemory.h"
 #include "USDPrimConversion.h"
-#include "USDSchemasModule.h"
 #include "USDTypesConversion.h"
-
 #include "UsdWrappers/UsdTyped.h"
 
 #if WITH_EDITOR
@@ -636,8 +635,6 @@ TSet<UE::FSdfPath> FUsdGeomPointInstancerTranslator::CollectAuxiliaryPrims() con
 		return {};
 	}
 
-	IUsdSchemasModule& UsdSchemasModule = FModuleManager::Get().LoadModuleChecked<IUsdSchemasModule>(TEXT("USDSchemas"));
-
 	TSet<UE::FSdfPath> Result;
 	Result.Reserve(PrototypePaths.size());
 	for (int32 PrototypeIndex = 0; PrototypeIndex < PrototypePaths.size(); ++PrototypeIndex)
@@ -657,7 +654,7 @@ TSet<UE::FSdfPath> FUsdGeomPointInstancerTranslator::CollectAuxiliaryPrims() con
 			{
 				Result.Add(UE::FSdfPath{ChildPrim.Get().GetPrimPath()});
 
-				TSharedPtr<FUsdSchemaTranslator> ChildSchemaTranslator = UsdSchemasModule.GetTranslatorRegistry().CreateTranslatorForSchema(
+				TSharedPtr<FUsdSchemaTranslator> ChildSchemaTranslator = FUsdSchemaTranslatorRegistry::Get().CreateTranslatorForSchema(
 					Context,
 					UE::FUsdTyped(ChildPrim.Get())
 				);
@@ -683,7 +680,7 @@ TSet<UE::FSdfPath> FUsdGeomPointInstancerTranslator::CollectAuxiliaryPrims() con
 			{
 				Result.Add(UE::FSdfPath{PrimRangeIt->GetPrimPath()});
 
-				TSharedPtr<FUsdSchemaTranslator> SchemaTranslator = UsdSchemasModule.GetTranslatorRegistry().CreateTranslatorForSchema(
+				TSharedPtr<FUsdSchemaTranslator> SchemaTranslator = FUsdSchemaTranslatorRegistry::Get().CreateTranslatorForSchema(
 					Context,
 					UE::FUsdTyped(*PrimRangeIt)
 				);

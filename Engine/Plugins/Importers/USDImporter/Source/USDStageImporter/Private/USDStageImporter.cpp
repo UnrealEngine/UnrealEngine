@@ -16,7 +16,7 @@
 #include "USDPrimLinkCacheObject.h"
 #include "USDPrimTwin.h"
 #include "USDSchemasModule.h"
-#include "USDSchemaTranslator.h"
+#include "Objects/USDSchemaTranslator.h"
 #include "USDStageImportContext.h"
 #include "USDStageImportOptions.h"
 #include "USDTypesConversion.h"
@@ -270,13 +270,11 @@ namespace UE::USDStageImporter::Private
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(CreateAssetsForPrims);
 
-		IUsdSchemasModule& UsdSchemasModule = FModuleManager::Get().LoadModuleChecked<IUsdSchemasModule>(TEXT("USDSchemas"));
-
 		FScopedSlowTask SlowTask(Prims.Num(), ProgressMessage);
 
 		for (const UE::FUsdPrim& Prim : Prims)
 		{
-			if (TSharedPtr<FUsdSchemaTranslator> SchemaTranslator = UsdSchemasModule.GetTranslatorRegistry().CreateTranslatorForSchema(
+			if (TSharedPtr<FUsdSchemaTranslator> SchemaTranslator = FUsdSchemaTranslatorRegistry::Get().CreateTranslatorForSchema(
 					TranslationContext.AsShared(),
 					UE::FUsdTyped(Prim)
 				))
@@ -321,11 +319,9 @@ namespace UE::USDStageImporter::Private
 			return;
 		}
 
-		IUsdSchemasModule& UsdSchemasModule = FModuleManager::Get().LoadModuleChecked<IUsdSchemasModule>(TEXT("USDSchemas"));
-
-		auto PruneCollapsedMeshes = [&UsdSchemasModule, &TranslationContext](const UE::FUsdPrim& UsdPrim) -> bool
+		auto PruneCollapsedMeshes = [&TranslationContext](const UE::FUsdPrim& UsdPrim) -> bool
 		{
-			if (TSharedPtr<FUsdSchemaTranslator> SchemaTranslator = UsdSchemasModule.GetTranslatorRegistry().CreateTranslatorForSchema(
+			if (TSharedPtr<FUsdSchemaTranslator> SchemaTranslator = FUsdSchemaTranslatorRegistry::Get().CreateTranslatorForSchema(
 					TranslationContext.AsShared(),
 					UE::FUsdTyped(UsdPrim)
 				))
@@ -377,8 +373,6 @@ namespace UE::USDStageImporter::Private
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(ImportActor);
 
-		IUsdSchemasModule& UsdSchemasModule = FModuleManager::Get().LoadModuleChecked<IUsdSchemasModule>(TEXT("USDSchemas"));
-
 		FScopedSlowTask SlowTask(3, LOCTEXT("ImportActor", "Importing Actor"));
 
 		bool bExpandChilren = true;
@@ -386,7 +380,7 @@ namespace UE::USDStageImporter::Private
 
 		// Spawn components and/or actors for this prim
 		UE::FSdfPath PrimPath = Prim.GetPrimPath();
-		if (TSharedPtr<FUsdSchemaTranslator> SchemaTranslator = UsdSchemasModule.GetTranslatorRegistry()
+		if (TSharedPtr<FUsdSchemaTranslator> SchemaTranslator = FUsdSchemaTranslatorRegistry::Get()
 																	.CreateTranslatorForSchema(TranslationContext.AsShared(), UE::FUsdTyped(Prim)))
 		{
 			Component = SchemaTranslator->CreateComponents();

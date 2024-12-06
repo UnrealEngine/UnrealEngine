@@ -1,12 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "USDSchemaTranslator.h"
+#include "Objects/USDSchemaTranslator.h"
 
+#include "Objects/USDInfoCache.h"
 #include "UnrealUSDWrapper.h"
-#include "USDInfoCache.h"
 #include "USDMaterialUtils.h"
 #include "USDMemory.h"
-#include "USDSchemasModule.h"
 #include "USDTypesConversion.h"
 #include "UsdWrappers/UsdPrim.h"
 #include "UsdWrappers/UsdTyped.h"
@@ -37,6 +36,12 @@ static FAutoConsoleVariableRef CVarInstancingAwareTranslation(
 		"Enabling this lets the USDImporter skip some extra steps during translation when it encounters multiple instance prims of the same (static) Mesh prototype prim."
 	)
 );
+
+FUsdSchemaTranslatorRegistry& FUsdSchemaTranslatorRegistry::Get()
+{
+	static FUsdSchemaTranslatorRegistry Singleton;
+	return Singleton;
+}
 
 TSharedPtr<FUsdSchemaTranslator> FUsdSchemaTranslatorRegistry::CreateTranslatorForSchema(
 	TSharedRef<FUsdSchemaTranslationContext> InTranslationContext,

@@ -3,6 +3,7 @@
 #include "USDShadeMaterialTranslator.h"
 
 #include "MeshTranslationImpl.h"
+#include "Objects/USDPrimLinkCache.h"
 #include "USDAssetUserData.h"
 #include "USDClassesModule.h"
 #include "USDLog.h"
@@ -13,7 +14,6 @@
 #include "USDShadeConversion.h"
 #include "USDTranslatorUtils.h"
 #include "USDTypesConversion.h"
-
 #include "UsdWrappers/SdfPath.h"
 
 #include "EditorFramework/AssetImportData.h"
@@ -257,7 +257,8 @@ namespace UE::UsdShadeTranslator::Private
 			&Settings->ReferencePreviewSurfaceVTMaterial,
 			&Settings->ReferencePreviewSurfaceTranslucentVTMaterial,
 			&Settings->ReferencePreviewSurfaceTwoSidedVTMaterial,
-			&Settings->ReferencePreviewSurfaceTranslucentTwoSidedVTMaterial};
+			&Settings->ReferencePreviewSurfaceTranslucentTwoSidedVTMaterial
+		};
 
 		for (const FSoftObjectPath* ReferencePath : ReferenceMaterials)
 		{

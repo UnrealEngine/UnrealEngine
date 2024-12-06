@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "USDSchemaTranslator.h"
+#include "Objects/USDSchemaTranslator.h"
 
 #include "Misc/Optional.h"
 

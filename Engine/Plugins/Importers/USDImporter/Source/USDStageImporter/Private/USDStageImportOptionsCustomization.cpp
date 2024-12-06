@@ -2,9 +2,9 @@
 
 #include "USDStageImportOptionsCustomization.h"
 
+#include "Objects/USDSchemaTranslator.h"
 #include "USDMaterialUtils.h"
 #include "USDProjectSettings.h"
-#include "USDSchemaTranslator.h"
 #include "USDStageImportOptions.h"
 
 #include "DetailCategoryBuilder.h"

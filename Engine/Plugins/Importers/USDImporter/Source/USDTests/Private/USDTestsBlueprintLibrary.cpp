@@ -2,7 +2,7 @@
 
 #include "USDTestsBlueprintLibrary.h"
 
-#include "USDInfoCache.h"
+#include "Objects/USDInfoCache.h"
 #include "USDLog.h"
 #include "USDStageActor.h"
 

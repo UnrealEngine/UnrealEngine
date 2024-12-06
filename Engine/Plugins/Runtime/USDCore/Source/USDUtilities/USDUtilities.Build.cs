@@ -18,6 +18,7 @@ namespace UnrealBuildTool.Rules
 					"Core",
 					"CoreUObject",
 					"UnrealUSDWrapper",
+					"HairStrandsCore", // Objects/USDSchemaTranslator.h references FHairGroupsInterpolation
 					"USDClasses", // So that consumers can also include IUsdClassesModule for the new definition of FDisplayColorMaterial
 				}
 			);

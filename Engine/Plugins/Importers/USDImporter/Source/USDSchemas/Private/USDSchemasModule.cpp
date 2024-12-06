@@ -3,7 +3,7 @@
 #include "USDSchemasModule.h"
 
 #include "USDMemory.h"
-#include "USDSchemaTranslator.h"
+#include "Objects/USDSchemaTranslator.h"
 #include "USDTypesConversion.h"
 
 #if WITH_EDITOR
@@ -44,7 +44,7 @@ public:
 #if USE_USD_SDK
 		LLM_SCOPE_BYTAG(Usd);
 
-		FUsdSchemaTranslatorRegistry& Registry = GetTranslatorRegistry();
+		FUsdSchemaTranslatorRegistry& Registry = FUsdSchemaTranslatorRegistry::Get();
 
 		// Register the default translators
 		TranslatorHandles = {
@@ -61,7 +61,8 @@ public:
 			Registry.Register<FUsdShadeMaterialTranslator>(TEXT("UsdShadeMaterial")),
 			Registry.Register<FUsdLuxLightTranslator>(TEXT("UsdLuxBoundableLightBase")),
 			Registry.Register<FUsdLuxLightTranslator>(TEXT("UsdLuxNonboundableLightBase")),
-			Registry.Register<FUsdVolVolumeTranslator>(TEXT("UsdVolVolume"))};
+			Registry.Register<FUsdVolVolumeTranslator>(TEXT("UsdVolVolume"))
+		};
 
 #if WITH_EDITOR
 		UsdUnreal::MaterialUtils::RegisterRenderContext(UnrealIdentifiers::MaterialXRenderContext);
@@ -96,7 +97,7 @@ public:
 
 	virtual void ShutdownModule() override
 	{
-		FUsdSchemaTranslatorRegistry& Registry = GetTranslatorRegistry();
+		FUsdSchemaTranslatorRegistry& Registry = FUsdSchemaTranslatorRegistry::Get();
 
 		for (const FRegisteredSchemaTranslatorHandle& TranslatorHandle : TranslatorHandles)
 		{
@@ -111,7 +112,7 @@ public:
 
 	virtual FUsdSchemaTranslatorRegistry& GetTranslatorRegistry() override
 	{
-		return UsdSchemaTranslatorRegistry;
+		return FUsdSchemaTranslatorRegistry::Get();
 	}
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -122,8 +123,6 @@ public:
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 protected:
-	FUsdSchemaTranslatorRegistry UsdSchemaTranslatorRegistry;
-
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FUsdRenderContextRegistry UsdRenderContextRegistry;
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
@@ -240,7 +239,8 @@ void UsdUnreal::Analytics::CollectSchemaAnalytics(const UE::FUsdStage& Stage, co
 		"Volume",
 		"VolumeLightAPI",
 		"Xform",
-		"XformCommonAPI"};
+		"XformCommonAPI"
+	};
 
 	// clang-format off
 	// "Interesting" here means either something we don't support, or something that would be interesting
@@ -388,8 +388,7 @@ void UsdUnreal::Analytics::CollectSchemaAnalytics(const UE::FUsdStage& Stage, co
 		}
 	}
 
-	IUsdSchemasModule& UsdSchemasModule = FModuleManager::Get().LoadModuleChecked<IUsdSchemasModule>(TEXT("USDSchemas"));
-	FUsdSchemaTranslatorRegistry& Registry = UsdSchemasModule.GetTranslatorRegistry();
+	FUsdSchemaTranslatorRegistry& Registry = FUsdSchemaTranslatorRegistry::Get();
 	int32 SchemaTranslatorCount = Registry.GetExternalSchemaTranslatorCount();
 	if (SchemaTranslatorCount > 0)
 	{

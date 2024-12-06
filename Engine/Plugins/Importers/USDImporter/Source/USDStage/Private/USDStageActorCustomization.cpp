@@ -6,7 +6,7 @@
 
 #include "USDMaterialUtils.h"
 #include "USDProjectSettings.h"
-#include "USDSchemaTranslator.h"
+#include "Objects/USDSchemaTranslator.h"
 #include "USDStageActor.h"
 
 #include "DetailCategoryBuilder.h"

@@ -4,13 +4,13 @@
 
 #if USE_USD_SDK && WITH_EDITOR
 
+#include "Objects/USDInfoCache.h"
+#include "Objects/USDPrimLinkCache.h"
 #include "UnrealUSDWrapper.h"
 #include "USDAssetCache3.h"
 #include "USDClassesModule.h"
-#include "USDInfoCache.h"
 #include "USDIntegrationUtils.h"
 #include "USDMemory.h"
-#include "USDPrimLinkCache.h"
 #include "USDTypesConversion.h"
 #include "UsdWrappers/SdfPath.h"
 

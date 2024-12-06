@@ -2,16 +2,16 @@
 
 #include "MeshTranslationImpl.h"
 
+#include "Objects/USDInfoCache.h"
+#include "Objects/USDPrimLinkCache.h"
 #include "USDAssetCache3.h"
 #include "USDAssetUserData.h"
 #include "USDClassesModule.h"
 #include "USDConversionUtils.h"
 #include "USDGeomMeshConversion.h"
-#include "USDInfoCache.h"
 #include "USDLog.h"
 #include "USDMemory.h"
 #include "USDObjectUtils.h"
-#include "USDPrimLinkCache.h"
 #include "USDProjectSettings.h"
 #include "USDShadeConversion.h"
 #include "USDTypesConversion.h"

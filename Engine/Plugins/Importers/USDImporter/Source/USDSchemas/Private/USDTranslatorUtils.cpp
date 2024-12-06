@@ -3,7 +3,7 @@
 #include "USDTranslatorUtils.h"
 
 #include "USDAssetCache3.h"
-#include "USDPrimLinkCache.h"
+#include "Objects/USDPrimLinkCache.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Containers/Ticker.h"

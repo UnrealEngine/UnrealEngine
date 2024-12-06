@@ -3,7 +3,7 @@
 #include "USDStageImportOptions.h"
 
 #include "USDSchemasModule.h"
-#include "USDSchemaTranslator.h"
+#include "Objects/USDSchemaTranslator.h"
 
 #include "AnalyticsEventAttribute.h"
 #include "Modules/ModuleManager.h"

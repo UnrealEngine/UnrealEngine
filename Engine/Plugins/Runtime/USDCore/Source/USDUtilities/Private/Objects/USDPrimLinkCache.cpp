@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "USDPrimLinkCache.h"
+#include "Objects/USDPrimLinkCache.h"
 
 #include "USDLog.h"
 #include "UsdWrappers/SdfPath.h"

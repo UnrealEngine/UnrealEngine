@@ -2,6 +2,7 @@
 
 #include "SUSDStage.h"
 
+#include "Objects/USDSchemaTranslator.h"
 #include "SUSDLayersTreeView.h"
 #include "SUSDPrimInfo.h"
 #include "SUSDStageEditorStyle.h"
@@ -14,7 +15,6 @@
 #include "USDLog.h"
 #include "USDMaterialUtils.h"
 #include "USDProjectSettings.h"
-#include "USDSchemaTranslator.h"
 #include "USDStageActor.h"
 #include "USDStageEditorSettings.h"
 #include "USDStageImportOptions.h"
