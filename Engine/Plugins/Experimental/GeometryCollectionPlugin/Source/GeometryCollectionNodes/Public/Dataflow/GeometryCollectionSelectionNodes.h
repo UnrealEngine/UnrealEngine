@@ -1434,7 +1434,11 @@ enum class ESelectionByAttrOperation : uint8
 	/** Select faces which attribute value smaller than specified value */
 	Smaller UMETA(DisplayName = "<"),
 	/** Select faces which attribute value greater than specified value */
-	SmallerOrEqual UMETA(DisplayName = "<=")
+	SmallerOrEqual UMETA(DisplayName = "<="),
+	/** Select faces which attribute value greater than specified value */
+	Maximum UMETA(DisplayName = "Max"),
+	/** Select faces which attribute value greater than specified value */
+	Minimum UMETA(DisplayName = "Min")
 };
 
 /**
