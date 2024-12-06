@@ -117,6 +117,19 @@ static TAutoConsoleVariable<int32> CVarRayTracingNaniteProxyMeshesLODBias(
 	ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<int32> CVarRayTracingNaniteProxyMeshesWPO(
+	TEXT("r.RayTracing.Geometry.NaniteProxies.WPO"),
+	1,
+	TEXT("Whether to evaluate world position offset in Nanite proxy meshes ray tracing representation.\n")
+	TEXT("0 - disabled;\n")
+	TEXT("1 - enabled (default);"),
+	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* InVariable)
+		{
+			FGlobalComponentRecreateRenderStateContext Context;
+		}),
+	ECVF_RenderThreadSafe
+);
+
 static TAutoConsoleVariable<int32> CVarRayTracingNaniteSkinnedProxyMeshes(
 	TEXT("r.RayTracing.Geometry.NaniteSkinnedProxies"),
 	1,
@@ -823,15 +836,32 @@ FSceneProxy::FSceneProxy(const FMaterialAudit& MaterialAudit, const FStaticMeshS
 	ClampedMinLOD = FMath::Clamp(EffectiveMinLOD, FirstAvailableLOD, RenderData->LODResources.Num() - 1);
 
 #if RHI_RAYTRACING
+	bSupportRayTracing = IsRayTracingEnabled() && ProxyDesc.GetStaticMesh()->bSupportRayTracing;
+
 	const int32 RayTracingClampedMinLOD = RenderData->RayTracingProxy != nullptr && RenderData->RayTracingProxy->bUsingRenderingLODs ? ClampedMinLOD : 0;
 
-	if (IsRayTracingEnabled() && ProxyDesc.GetStaticMesh()->bSupportRayTracing)
+	if (bSupportRayTracing)
 	{
 		check(RenderData->RayTracingProxy != nullptr);
-		bHasRayTracingInstances = RenderData->RayTracingProxy->LODs[RayTracingClampedMinLOD].VertexBuffers->StaticMeshVertexBuffer.GetNumVertices() > 0;
+
+		bHasRayTracingRepresentation = RenderData->RayTracingProxy->LODs[RayTracingClampedMinLOD].VertexBuffers->StaticMeshVertexBuffer.GetNumVertices() > 0;
+		bDynamicRayTracingGeometry = false;
+
+		const bool bWantsRayTracingWPO = CombinedMaterialRelevance.bUsesWorldPositionOffset && ProxyDesc.bEvaluateWorldPositionOffsetInRayTracing;
+
+		if (bHasRayTracingRepresentation && bWantsRayTracingWPO && CVarRayTracingNaniteProxyMeshesWPO.GetValueOnAnyThread() != 0)
+		{
+			// Need to use these temporary variables since compiler doesn't accept 'bitfield bool' as bool&
+			bool bHasRayTracingRepresentationTmp;
+			bool bDynamicRayTracingGeometryTmp;
+			FStaticMeshSceneProxy::GetRayTracingWPOConfig(bHasRayTracingRepresentationTmp, bDynamicRayTracingGeometryTmp);
+
+			bHasRayTracingRepresentation = bHasRayTracingRepresentationTmp;
+			bDynamicRayTracingGeometry = bDynamicRayTracingGeometryTmp;
+		}
 	}
 
-	if (bHasRayTracingInstances)
+	if (bHasRayTracingRepresentation)
 	{
 		CoarseMeshStreamingHandle = (Nanite::CoarseMeshStreamingHandle)ProxyDesc.GetStaticMesh()->GetStreamingIndex();
 
@@ -956,7 +986,7 @@ void FSceneProxy::CreateRenderThreadResources(FRHICommandListBase& RHICmdList)
 		RayTracingGeometryGroupHandle = RenderData->RayTracingGeometryGroupHandle;
 	}
 
-	if (IsRayTracingEnabled() && bNeedsDynamicRayTracingGeometries)
+	if (IsRayTracingEnabled() && bDynamicRayTracingGeometry)
 	{
 		CreateDynamicRayTracingGeometries(RHICmdList);
 	}
@@ -1617,12 +1647,58 @@ FInstanceDataUpdateTaskInfo *FSceneProxy::GetInstanceDataUpdateTaskInfo() const
 	return InstanceDataSceneProxy ? InstanceDataSceneProxy->GetUpdateTaskInfo() : nullptr;
 }
 
+void FSceneProxy::SetEvaluateWorldPositionOffsetInRayTracing(FRHICommandListBase& RHICmdList, bool bEvaluate)
+{
+#if RHI_RAYTRACING
+	if (!bSupportRayTracing)
+	{
+		return;
+	}
+
+	const bool bOldDynamicRayTracingGeometry = bDynamicRayTracingGeometry;
+
+	const int32 RayTracingClampedMinLOD = RenderData->RayTracingProxy->bUsingRenderingLODs ? ClampedMinLOD : 0;
+
+	bHasRayTracingRepresentation = RenderData->RayTracingProxy->LODs[RayTracingClampedMinLOD].VertexBuffers->StaticMeshVertexBuffer.GetNumVertices() > 0;
+	bDynamicRayTracingGeometry = false;
+
+	const bool bWantsRayTracingWPO = bEvaluate && CombinedMaterialRelevance.bUsesWorldPositionOffset;
+
+	if (bHasRayTracingRepresentation && bWantsRayTracingWPO && CVarRayTracingNaniteProxyMeshesWPO.GetValueOnAnyThread() != 0)
+	{
+		// Need to use these temporary variables since compiler doesn't accept 'bitfield bool' as bool&
+		bool bHasRayTracingRepresentationTmp;
+		bool bDynamicRayTracingGeometryTmp;
+		FStaticMeshSceneProxy::GetRayTracingWPOConfig(bHasRayTracingRepresentationTmp, bDynamicRayTracingGeometryTmp);
+
+		bHasRayTracingRepresentation = bHasRayTracingRepresentationTmp;
+		bDynamicRayTracingGeometry = bDynamicRayTracingGeometryTmp;
+	}
+
+	if (bDynamicRayTracingGeometry && !bOldDynamicRayTracingGeometry)
+	{
+		CreateDynamicRayTracingGeometries(RHICmdList);
+	}
+	else if (!bDynamicRayTracingGeometry && bOldDynamicRayTracingGeometry)
+	{
+		ReleaseDynamicRayTracingGeometries();
+	}
+
+	if (GetPrimitiveSceneInfo())
+	{
+		GetPrimitiveSceneInfo()->bIsRayTracingStaticRelevant = IsRayTracingStaticRelevant();
+	}
+
+	GetScene().UpdateCachedRayTracingState(this);
+#endif
+}
+
 #if RHI_RAYTRACING
 bool FSceneProxy::HasRayTracingRepresentation() const
 {
 	// TODO: check CVarRayTracingNaniteProxyMeshes here instead of during GetCachedRayTracingInstance(...)
 	// would avoid unnecessarily including proxy in Lumen Scene
-	return bHasRayTracingInstances;
+	return bHasRayTracingRepresentation;
 }
 
 int32 FSceneProxy::GetFirstValidRaytracingGeometryLODIndex() const
@@ -1734,7 +1810,7 @@ void FSceneProxy::SetupFallbackRayTracingMaterials(int32 LODIndex, TArray<FMeshB
 
 void FSceneProxy::CreateDynamicRayTracingGeometries(FRHICommandListBase& RHICmdList)
 {
-	check(bNeedsDynamicRayTracingGeometries);
+	check(bDynamicRayTracingGeometry);
 	check(DynamicRayTracingGeometries.IsEmpty());
 
 	FStaticMeshRayTracingProxyLODArray& RayTracingLODs = RenderData->RayTracingProxy->LODs;
@@ -1761,6 +1837,8 @@ void FSceneProxy::CreateDynamicRayTracingGeometries(FRHICommandListBase& RHICmdL
 
 void FSceneProxy::ReleaseDynamicRayTracingGeometries()
 {
+	checkf(DynamicRayTracingGeometries.IsEmpty() || bDynamicRayTracingGeometry, TEXT("Proxy shouldn't have DynamicRayTracingGeometries since bDynamicRayTracingGeometry is false."));
+
 	for (auto& Geometry : DynamicRayTracingGeometries)
 	{
 		Geometry.ReleaseResource();
@@ -1771,9 +1849,16 @@ void FSceneProxy::ReleaseDynamicRayTracingGeometries()
 
 void FSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceCollector& Collector)
 {
-	check(!IsRayTracingStaticRelevant());
+#if DO_CHECK
+	if (!ensureMsgf(IsRayTracingRelevant() && bSupportRayTracing && bHasRayTracingRepresentation && bDynamicRayTracingGeometry,
+		TEXT("Nanite::FSceneProxy::GetDynamicRayTracingInstances(...) should only be called for proxies using dynamic raytracing geometry. ")
+		TEXT("Ray tracing primitive gathering code may be wrong.")))
+	{
+		return;
+	}
+#endif
 
-	if (CVarRayTracingNaniteProxyMeshes.GetValueOnRenderThread() == 0 || !bHasRayTracingInstances)
+	if (CVarRayTracingNaniteProxyMeshes.GetValueOnRenderThread() == 0)
 	{
 		return;
 	}
@@ -1784,6 +1869,8 @@ void FSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceCollector& Co
 		return;
 	}
 
+	checkf(!DynamicRayTracingGeometries.IsEmpty(), TEXT("Proxy should have entries in DynamicRayTracingGeometries when using the GetDynamicRayTracingInstances() code path."));
+
 	// try and find the first valid RT geometry index
 	int32 ValidLODIndex = GetFirstValidRaytracingGeometryLODIndex();
 	if (ValidLODIndex == INDEX_NONE)
@@ -1791,27 +1878,43 @@ void FSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceCollector& Co
 		return;
 	}
 
-	if (!ensure(DynamicRayTracingGeometries.IsValidIndex(ValidLODIndex)))
-	{
-		return;
-	}
+	FStaticMeshRayTracingProxyLOD& RayTracingLOD = RenderData->RayTracingProxy->LODs[ValidLODIndex];
 
-	const FStaticMeshLODResources& LODData = RenderData->LODResources[ValidLODIndex];
-	FRayTracingGeometry* DynamicGeometry = &DynamicRayTracingGeometries[ValidLODIndex];
+	const FVector ViewCenter = Collector.GetReferenceView()->ViewMatrices.GetViewOrigin();
+	const bool bUseDynamicGeometry = bSplineMesh || FStaticMeshSceneProxy::ShouldEvaluateWPOInRayTracing(ViewCenter, GetBounds());
+
+	FRayTracingGeometry* DynamicRayTracingGeometry = nullptr;
+
+	if (bUseDynamicGeometry)
+	{
+		if (!ensure(DynamicRayTracingGeometries.IsValidIndex(ValidLODIndex)))
+		{
+			return;
+		}
+
+		DynamicRayTracingGeometry = &DynamicRayTracingGeometries[ValidLODIndex];
+	}
 
 	// Setup a new instance
 	FRayTracingInstance RayTracingInstance;
-	RayTracingInstance.Geometry = DynamicGeometry;
+	RayTracingInstance.Geometry = bUseDynamicGeometry ? DynamicRayTracingGeometry : RayTracingLOD.RayTracingGeometry;
 
 	const FInstanceSceneDataBuffers* InstanceSceneDataBuffers = GetInstanceSceneDataBuffers();
 	const int32 InstanceCount = InstanceSceneDataBuffers ? InstanceSceneDataBuffers->GetNumInstances() : 1;
 	
 	// NOTE: For now, only single-instance dynamic ray tracing is supported
-	checkf(
-		InstanceCount == 1,
-		TEXT("GetDynamicRayTracingInstances called for a Nanite scene proxy with multiple instances. ")
-		TEXT("This isn't currently supported.")
-	);
+	if (InstanceCount > 1)
+	{
+		static bool bWarnOnce = true;
+		if (bWarnOnce)
+		{
+			bWarnOnce = false;
+			UE_LOG(LogStaticMesh, Warning, TEXT("Nanite instanced static mesh using World Position Offset not supported in ray tracing yet (%s)."), *StaticMesh->GetPathName());
+		}
+
+		return;
+	}
+
 	RayTracingInstance.InstanceTransformsView = MakeArrayView(&GetLocalToWorld(), 1);
 	RayTracingInstance.NumTransforms = 1;
 
@@ -1833,28 +1936,39 @@ void FSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceCollector& Co
 
 	RayTracingInstance.MaterialsView = CachedRayTracingMaterials;
 
+	if (bUseDynamicGeometry)
+	{
+		const uint32 NumVertices = RayTracingLOD.VertexBuffers->PositionVertexBuffer.GetNumVertices();
+
+		// Use the shared vertex buffer - needs to be updated every frame
+		FRWBuffer* VertexBuffer = nullptr;
+
+		Collector.AddRayTracingGeometryUpdate(
+			FRayTracingDynamicGeometryUpdateParams
+			{
+				CachedRayTracingMaterials, // TODO: this copy can be avoided if FRayTracingDynamicGeometryUpdateParams supported array views
+				false,
+				NumVertices,
+				NumVertices * (uint32)sizeof(FVector3f),
+				DynamicRayTracingGeometry->Initializer.TotalPrimitiveCount,
+				DynamicRayTracingGeometry,
+				VertexBuffer,
+				true
+			}
+		);
+	}
+
 	Collector.AddRayTracingInstance(MoveTemp(RayTracingInstance));
-
-	// Use the shared vertex buffer - needs to be updated every frame
-	FRWBuffer* VertexBuffer = nullptr;
-
-	Collector.AddRayTracingGeometryUpdate(
-		FRayTracingDynamicGeometryUpdateParams
-		{
-			CachedRayTracingMaterials,
-			false,
-			(uint32)LODData.GetNumVertices(),
-			(uint32)LODData.GetNumVertices() * (uint32)sizeof(FVector3f),
-			DynamicGeometry->Initializer.TotalPrimitiveCount,
-			DynamicGeometry,
-			VertexBuffer,
-			true
-		}
-	);
 }
 
 ERayTracingPrimitiveFlags FSceneProxy::GetCachedRayTracingInstance(FRayTracingInstance& RayTracingInstance)
 {
+	if (bDynamicRayTracingGeometry)
+	{
+		// Skip Nanite implementation and use base implementation instead
+		return Super::GetCachedRayTracingInstance(RayTracingInstance);
+	}
+
 	if (!(IsVisibleInRayTracing() && ShouldRenderInMainPass() && (IsDrawnInGame() || AffectsIndirectLightingWhileHidden()|| CastsHiddenShadow())) && !IsRayTracingFarField())
 	{
 		return ERayTracingPrimitiveFlags::Exclude;

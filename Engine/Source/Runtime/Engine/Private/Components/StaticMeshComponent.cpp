@@ -24,6 +24,7 @@
 #include "StaticMeshComponentLODInfo.h"
 #include "StaticMeshResources.h"
 #include "StaticMeshSceneProxy.h"
+#include "NaniteSceneProxy.h"
 #include "Net/Core/PushModel/PushModel.h"
 #include "Net/UnrealNetwork.h"
 #include "Logging/MessageLog.h"
@@ -2536,20 +2537,21 @@ void UStaticMeshComponent::SetEvaluateWorldPositionOffsetInRayTracing(bool NewVa
 	// Update game thread data
 	bEvaluateWorldPositionOffsetInRayTracing = NewValue;
 
-	// Nanite doesn't support this hint yet, and the following code only works with regular SM proxies
-	if (SceneProxy->IsNaniteMesh())
-	{
-		return;
-	}
-
 	if (bHasChanged)
 	{
 		// Update render thread data
 		ENQUEUE_RENDER_COMMAND(UpdateEvaluateWPORTCmd)
-		([NewValue, PrimitiveSceneProxy = static_cast<FStaticMeshSceneProxy*>(SceneProxy)](FRHICommandList& RHICmdList)
-		{
-			PrimitiveSceneProxy->SetEvaluateWorldPositionOffsetInRayTracing(RHICmdList, NewValue);
-		});
+			([NewValue, SceneProxy = SceneProxy](FRHICommandList& RHICmdList)
+				{
+					if (SceneProxy->IsNaniteMesh())
+					{
+						static_cast<Nanite::FSceneProxy*>(SceneProxy)->SetEvaluateWorldPositionOffsetInRayTracing(RHICmdList, NewValue);
+					}
+					else
+					{
+						static_cast<FStaticMeshSceneProxy*>(SceneProxy)->SetEvaluateWorldPositionOffsetInRayTracing(RHICmdList, NewValue);
+					}
+				});
 	}
 }
 

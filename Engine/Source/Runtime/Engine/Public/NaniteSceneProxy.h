@@ -455,8 +455,8 @@ public:
 
 #if RHI_RAYTRACING
 	ENGINE_API virtual bool HasRayTracingRepresentation() const override;
-	virtual bool IsRayTracingRelevant() const { return true; }
-	virtual bool IsRayTracingStaticRelevant() const { return true; }
+	virtual bool IsRayTracingRelevant() const override { return true; }
+	virtual bool IsRayTracingStaticRelevant() const override { return !bDynamicRayTracingGeometry; }
 	ENGINE_API virtual void GetDynamicRayTracingInstances(FRayTracingInstanceCollector& Collector) override;
 	ENGINE_API virtual ERayTracingPrimitiveFlags GetCachedRayTracingInstance(FRayTracingInstance& RayTracingInstance) override;
 	virtual Nanite::CoarseMeshStreamingHandle GetCoarseMeshStreamingHandle() const override { return CoarseMeshStreamingHandle; }
@@ -492,6 +492,8 @@ public:
 	ENGINE_API virtual bool GetInstanceWorldPositionOffsetDisableDistance(float& OutWPODisableDistance) const override;
 
 	ENGINE_API virtual void SetWorldPositionOffsetDisableDistance_GameThread(int32 NewValue) override;
+
+	ENGINE_API virtual void SetEvaluateWorldPositionOffsetInRayTracing(FRHICommandListBase& RHICmdList, bool bEvaluate);
 
 	ENGINE_API virtual void SetInstanceCullDistance_RenderThread(float StartCullDistance, float EndCullDistance) override;
 
@@ -565,8 +567,9 @@ protected:
 	TArray<FMeshBatch> CachedRayTracingMaterials;
 	int16 CachedRayTracingMaterialsLODIndex = INDEX_NONE;
 
-	bool bHasRayTracingInstances : 1 = false;
-	bool bNeedsDynamicRayTracingGeometries : 1 = false;
+	bool bSupportRayTracing : 1 = false;
+	bool bHasRayTracingRepresentation : 1 = false;
+	bool bDynamicRayTracingGeometry : 1 = false;
 
 	RayTracing::GeometryGroupHandle RayTracingGeometryGroupHandle = INDEX_NONE;
 #endif

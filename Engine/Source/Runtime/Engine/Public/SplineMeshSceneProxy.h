@@ -213,8 +213,6 @@ public:
 	virtual SIZE_T GetTypeHash() const override;
 	virtual void OnTransformChanged(FRHICommandListBase& RHICmdList) override;
 #if RHI_RAYTRACING
-	virtual bool IsRayTracingStaticRelevant() const override { return false; }
-	virtual ERayTracingPrimitiveFlags GetCachedRayTracingInstance(FRayTracingInstance& OutRayTracingInstance) override;
 	virtual void GetDynamicRayTracingInstances(FRayTracingInstanceCollector& Collector) override;
 	virtual void SetupFallbackRayTracingMaterials(int32 LODIndex, TArray<FMeshBatch>& OutMaterials) const override;
 #endif

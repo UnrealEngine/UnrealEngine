@@ -196,6 +196,26 @@ static TAutoConsoleVariable<float> CVarRayTracingStaticMeshesWPOCullingRadius(
 	12000.0f, // 120 m
 	TEXT("Do not evaluate world position offset for static meshes outside of this radius in ray tracing effects (default = 12000 (120m))"));
 
+void FStaticMeshSceneProxy::GetRayTracingWPOConfig(bool& bOutHasRayTracingRepresentation, bool& bOutDynamicRayTracingGeometry)
+{
+	bOutHasRayTracingRepresentation = CVarRayTracingStaticMeshesWPO.GetValueOnAnyThread() != 0;
+	bOutDynamicRayTracingGeometry = CVarRayTracingStaticMeshesWPO.GetValueOnAnyThread() == 1;
+}
+
+bool FStaticMeshSceneProxy::ShouldEvaluateWPOInRayTracing(FVector ViewCenter, const FBoxSphereBounds& Bounds)
+{
+	if (CVarRayTracingStaticMeshesWPOCulling.GetValueOnRenderThread() > 0)
+	{
+		const float CullingRadius = CVarRayTracingStaticMeshesWPOCullingRadius.GetValueOnRenderThread();
+
+		if (FVector(ViewCenter - Bounds.Origin).Size() > (CullingRadius + Bounds.SphereRadius))
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
 
 /** Initialization constructor. */
 FStaticMeshSceneProxy::FStaticMeshSceneProxy(UStaticMeshComponent* InComponent, bool bForceLODsShareStaticLighting)
@@ -342,8 +362,13 @@ FStaticMeshSceneProxy::FStaticMeshSceneProxy(const FStaticMeshSceneProxyDesc& In
 
 		if (bWantsRayTracingWPO)
 		{
-			bHasRayTracingRepresentation = CVarRayTracingStaticMeshesWPO.GetValueOnAnyThread() != 0;
-			bDynamicRayTracingGeometry = CVarRayTracingStaticMeshesWPO.GetValueOnAnyThread() == 1;
+			// Need to use these temporary variables since compiler doesn't accept 'bitfield bool' as bool&
+			bool bHasRayTracingRepresentationTmp;
+			bool bDynamicRayTracingGeometryTmp;
+			GetRayTracingWPOConfig(bHasRayTracingRepresentationTmp, bDynamicRayTracingGeometryTmp);
+
+			bHasRayTracingRepresentation = bHasRayTracingRepresentationTmp;
+			bDynamicRayTracingGeometry = bDynamicRayTracingGeometryTmp;
 		}
 		else
 		{
@@ -427,7 +452,7 @@ FStaticMeshSceneProxy::FStaticMeshSceneProxy(const FStaticMeshSceneProxyDesc& In
 	MeshPaintTextureCoordinateIndex = InProxyDesc.MeshPaintTextureCoordinateIndex;
 }
 
-void FStaticMeshSceneProxy::SetEvaluateWorldPositionOffsetInRayTracing(FRHICommandListBase& RHICmdList, bool NewValue)
+void FStaticMeshSceneProxy::SetEvaluateWorldPositionOffsetInRayTracing(FRHICommandListBase& RHICmdList, bool bEvaluate)
 {
 #if RHI_RAYTRACING
 	if (!bSupportRayTracing)
@@ -437,16 +462,22 @@ void FStaticMeshSceneProxy::SetEvaluateWorldPositionOffsetInRayTracing(FRHIComma
 
 	const bool bOldDynamicRayTracingGeometry = bDynamicRayTracingGeometry;
 
-	const bool bWantsRayTracingWPO = MaterialRelevance.bUsesWorldPositionOffset && NewValue;
+	const bool bWantsRayTracingWPO = bEvaluate && MaterialRelevance.bUsesWorldPositionOffset;
 
 	if (bWantsRayTracingWPO)
 	{
-		bHasRayTracingRepresentation = CVarRayTracingStaticMeshesWPO.GetValueOnAnyThread() != 0;
-		bDynamicRayTracingGeometry = CVarRayTracingStaticMeshesWPO.GetValueOnAnyThread() == 1;
+		// Need to use these temporary variables since compiler doesn't accept 'bitfield bool' as bool&
+		bool bHasRayTracingRepresentationTmp;
+		bool bDynamicRayTracingGeometryTmp;
+		GetRayTracingWPOConfig(bHasRayTracingRepresentationTmp, bDynamicRayTracingGeometryTmp);
+
+		bHasRayTracingRepresentation = bHasRayTracingRepresentationTmp;
+		bDynamicRayTracingGeometry = bDynamicRayTracingGeometryTmp;
 	}
 	else
 	{
 		bHasRayTracingRepresentation = true;
+		bDynamicRayTracingGeometry = false;
 	}
 
 	if (bDynamicRayTracingGeometry && !bOldDynamicRayTracingGeometry)
@@ -1875,7 +1906,7 @@ void FStaticMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceCol
 {
 #if DO_CHECK
 	if (!ensureMsgf(IsRayTracingRelevant() && bSupportRayTracing && bHasRayTracingRepresentation && bDynamicRayTracingGeometry,
-		TEXT("GetDynamicRayTracingInstances() is only expected to be called for scene proxies that are compatible with ray tracing. ")
+		TEXT("FStaticMeshSceneProxy::GetDynamicRayTracingInstances(...) should only be called for proxies using dynamic raytracing geometry. ")
 		TEXT("Ray tracing primitive gathering code may be wrong.")))
 	{
 		return;
@@ -1892,20 +1923,8 @@ void FStaticMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceCol
 
 	const ESceneDepthPriorityGroup PrimitiveDPG = GetStaticDepthPriorityGroup();
 
-	bool bEvaluateWPO = true;
-
-	if (CVarRayTracingStaticMeshesWPOCulling.GetValueOnRenderThread() > 0)
-	{
-		const FVector ViewCenter = Collector.GetReferenceView()->ViewMatrices.GetViewOrigin();
-		const FVector MeshCenter = GetBounds().Origin;
-		const float CullingRadius = CVarRayTracingStaticMeshesWPOCullingRadius.GetValueOnRenderThread();
-		const float BoundingRadius = GetBounds().SphereRadius;
-
-		if (FVector(ViewCenter - MeshCenter).Size() > (CullingRadius + BoundingRadius))
-		{
-			bEvaluateWPO = false;
-		}
-	}
+	const FVector ViewCenter = Collector.GetReferenceView()->ViewMatrices.GetViewOrigin();
+	bool bEvaluateWPO = ShouldEvaluateWPOInRayTracing(ViewCenter, GetBounds());
 
 	FStaticMeshRayTracingProxyLODArray& RayTracingLODs = RenderData->RayTracingProxy->LODs;
 

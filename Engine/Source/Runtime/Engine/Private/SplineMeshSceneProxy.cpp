@@ -340,11 +340,12 @@ FNaniteSplineMeshSceneProxy::FNaniteSplineMeshSceneProxy(const Nanite::FMaterial
 	SetupInstanceSceneDataBuffers(&SplineMeshInstanceData);
 
 #if RHI_RAYTRACING
-	bNeedsDynamicRayTracingGeometries = true;
-
 	// We only need to init vertex factories for Nanite spline meshes if they can be ray traced
-	if (IsRayTracingAllowed())
+	if (IsRayTracingEnabled())
 	{
+		bHasRayTracingRepresentation = true;
+		bDynamicRayTracingGeometry = true;
+
 		const ERHIFeatureLevel::Type FeatureLevel = GetScene().GetFeatureLevel();
 		for (int32 LODIndex = 0; LODIndex < RenderData->LODResources.Num(); LODIndex++)
 		{
@@ -374,12 +375,6 @@ void FNaniteSplineMeshSceneProxy::OnTransformChanged(FRHICommandListBase& RHICmd
 }
 
 #if RHI_RAYTRACING
-
-ERayTracingPrimitiveFlags FNaniteSplineMeshSceneProxy::GetCachedRayTracingInstance(FRayTracingInstance& OutRayTracingInstance)
-{
-	// Skip Nanite implementation and return to default implementation
-	return FPrimitiveSceneProxy::GetCachedRayTracingInstance(OutRayTracingInstance);
-}
 
 void FNaniteSplineMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceCollector& Collector)
 {
