@@ -22,9 +22,6 @@ struct FRigUnit_GenerateMoverTrajectory : public FRigUnit_AnimNextBase
 	TObjectPtr<UMoverComponent> MoverComponent;
 
 	UPROPERTY(EditAnywhere, Category = "Graph", meta = (Input))
-	FPoseSearchTrajectoryData TrajectoryData;
-
-	UPROPERTY(EditAnywhere, Category = "Graph", meta = (Input))
 	// This should be the most recent simulation time that was used to get us to our current state
 	float DeltaTime;
 

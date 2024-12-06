@@ -166,6 +166,7 @@ FVector FPoseSearchTrajectoryData::StepCharacterMovementGroundPrediction(
 	return OutVelocity;
 }
 
+// Deprecated
 void UPoseSearchTrajectoryLibrary::InitTrajectorySamples(
 	FPoseSearchQueryTrajectory& Trajectory,
 	const FPoseSearchTrajectoryData& TrajectoryData,
@@ -175,15 +176,29 @@ void UPoseSearchTrajectoryLibrary::InitTrajectorySamples(
 {
 	InitTrajectorySamples(
 		Trajectory,
-		TrajectoryData,
 		TrajectoryDataDerived.Position, TrajectoryDataDerived.Facing,
 		TrajectoryDataSampling, 
 		DeltaTime );
 }
 
+// Deprecated
 void UPoseSearchTrajectoryLibrary::InitTrajectorySamples(
 	FPoseSearchQueryTrajectory& Trajectory,
-	const FPoseSearchTrajectoryData& TrajectoryData,
+	const FPoseSearchTrajectoryData& TrajectoryData,	// Unused parameter
+	FVector DefaultPosition, FQuat DefaultFacing,
+	const FPoseSearchTrajectoryData::FSampling& TrajectoryDataSampling,
+	float DeltaTime)
+{
+	InitTrajectorySamples(
+		Trajectory,
+		DefaultPosition,
+		DefaultFacing,
+		TrajectoryDataSampling,
+		DeltaTime);
+}
+
+void UPoseSearchTrajectoryLibrary::InitTrajectorySamples(
+	FPoseSearchQueryTrajectory& Trajectory,
 	FVector DefaultPosition, FQuat DefaultFacing,
 	const FPoseSearchTrajectoryData::FSampling& TrajectoryDataSampling,
 	float DeltaTime)
@@ -218,24 +233,25 @@ void UPoseSearchTrajectoryLibrary::InitTrajectorySamples(
 	}
 }
 
+// Deprecated
 void UPoseSearchTrajectoryLibrary::UpdateHistory_TransformHistory(
 	FPoseSearchQueryTrajectory& Trajectory,
-	const FPoseSearchTrajectoryData& TrajectoryData,
-	const FPoseSearchTrajectoryData::FDerived& TrajectoryDataDerived,
+	const FPoseSearchTrajectoryData& TrajectoryData,	// Unused parameter
+	FVector CurrentPosition,
+	FVector CurrentVelocity,
 	const FPoseSearchTrajectoryData::FSampling& TrajectoryDataSampling,
 	float DeltaTime)
 {
 	UpdateHistory_TransformHistory(
 		Trajectory,
-		TrajectoryData,
-		TrajectoryDataDerived.Position, TrajectoryDataDerived.Velocity,
+		CurrentPosition,
+		CurrentVelocity,
 		TrajectoryDataSampling,
 		DeltaTime);
 }
 
 void UPoseSearchTrajectoryLibrary::UpdateHistory_TransformHistory(
 	FPoseSearchQueryTrajectory& Trajectory,
-	const FPoseSearchTrajectoryData& TrajectoryData,
 	FVector CurrentPosition,
 	FVector CurrentVelocity, 
 	const FPoseSearchTrajectoryData::FSampling& TrajectoryDataSampling,
@@ -277,6 +293,47 @@ void UPoseSearchTrajectoryLibrary::UpdateHistory_TransformHistory(
 			{
 				Trajectory.Samples[Index].AccumulatedSeconds -= DeltaTime;
 				Trajectory.Samples[Index].Position += InferredGroundTranslation;
+			}
+		}
+	}
+}
+
+
+void UPoseSearchTrajectoryLibrary::UpdateHistory_WorldSpace(
+	FPoseSearchQueryTrajectory& Trajectory,
+	FVector CurrentPosition,
+	const FPoseSearchTrajectoryData::FSampling& TrajectoryDataSampling,
+	float DeltaTime)
+{
+	const int32 NumHistorySamples = TrajectoryDataSampling.NumHistorySamples;
+	if (NumHistorySamples > 0)
+	{
+		const float SecondsPerHistorySample = TrajectoryDataSampling.SecondsPerHistorySample;
+
+		check(NumHistorySamples <= Trajectory.Samples.Num());
+
+		// Shift history Samples when it's time to record a new one.
+		if (SecondsPerHistorySample <= 0.f || FMath::Abs(Trajectory.Samples[NumHistorySamples - 1].AccumulatedSeconds) >= SecondsPerHistorySample)
+		{
+			for (int32 Index = 0; Index < NumHistorySamples - 1; ++Index)
+			{
+				Trajectory.Samples[Index].AccumulatedSeconds = Trajectory.Samples[Index + 1].AccumulatedSeconds - DeltaTime;
+				Trajectory.Samples[Index].Position = Trajectory.Samples[Index + 1].Position;
+				Trajectory.Samples[Index].Facing = Trajectory.Samples[Index + 1].Facing;
+			}
+
+			// Adding a new history record
+			// Note we add current frame at delta time in the future since t = 0 should be the previous frame
+			Trajectory.Samples[NumHistorySamples - 1].AccumulatedSeconds = DeltaTime;
+			Trajectory.Samples[NumHistorySamples - 1].Position = CurrentPosition;
+			Trajectory.Samples[NumHistorySamples - 1].Facing = Trajectory.Samples[NumHistorySamples].Facing;
+		}
+		else
+		{
+			// Didn't record a new history position, update timers and shift by ground translation
+			for (int32 Index = 0; Index < NumHistorySamples; ++Index)
+			{
+				Trajectory.Samples[Index].AccumulatedSeconds -= DeltaTime;
 			}
 		}
 	}
@@ -404,8 +461,8 @@ void UPoseSearchTrajectoryLibrary::PoseSearchGenerateTrajectory(
 
 	FPoseSearchTrajectoryData::FDerived TrajectoryDataDerived;
 	InTrajectoryData.UpdateData(InDeltaTime, Context, TrajectoryDataDerived, TrajectoryDataState);
-	InitTrajectorySamples(InOutTrajectory, InTrajectoryData, TrajectoryDataDerived.Position, TrajectoryDataDerived.Facing, TrajectoryDataSampling, InDeltaTime);
-	UpdateHistory_TransformHistory(InOutTrajectory, InTrajectoryData, TrajectoryDataDerived.Position, TrajectoryDataDerived.Velocity, TrajectoryDataSampling, InDeltaTime);
+	InitTrajectorySamples(InOutTrajectory, TrajectoryDataDerived.Position, TrajectoryDataDerived.Facing, TrajectoryDataSampling, InDeltaTime);
+	UpdateHistory_TransformHistory(InOutTrajectory, TrajectoryDataDerived.Position, TrajectoryDataDerived.Velocity, TrajectoryDataSampling, InDeltaTime);
 	UpdatePrediction_SimulateCharacterMovement(InOutTrajectory, InTrajectoryData, TrajectoryDataDerived, TrajectoryDataSampling, InDeltaTime);
 
 	InOutDesiredControllerYawLastUpdate = TrajectoryDataState.DesiredControllerYawLastUpdate;
@@ -414,9 +471,36 @@ void UPoseSearchTrajectoryLibrary::PoseSearchGenerateTrajectory(
 }
 
 
+// Deprecated
 void UPoseSearchTrajectoryLibrary::PoseSearchGeneratePredictorTrajectory(
 	UObject* InPredictor,	// must implement IPoseSearchTrajectoryPredictorInterface
 	UPARAM(ref)	const FPoseSearchTrajectoryData& InTrajectoryData,
+	float InDeltaTime,
+	UPARAM(ref) FPoseSearchQueryTrajectory& InOutTrajectory,
+	UPARAM(ref) float& InOutDesiredControllerYawLastUpdate,
+	FPoseSearchQueryTrajectory& OutTrajectory,
+	float InHistorySamplingInterval,
+	int32 InTrajectoryHistoryCount,
+	float InPredictionSamplingInterval,
+	int32 InTrajectoryPredictionCount)
+{
+	IPoseSearchTrajectoryPredictorInterface* predictor = Cast<IPoseSearchTrajectoryPredictorInterface>(InPredictor);
+	if (predictor != nullptr)
+	{
+		PoseSearchGenerateTrajectoryWithPredictor(InPredictor,
+			InDeltaTime,
+			InOutTrajectory,
+			InOutDesiredControllerYawLastUpdate,
+			OutTrajectory,
+			InHistorySamplingInterval,
+			InTrajectoryHistoryCount,
+			InPredictionSamplingInterval,
+			InTrajectoryPredictionCount);
+	}
+}
+
+void UPoseSearchTrajectoryLibrary::PoseSearchGenerateTrajectoryWithPredictor(
+	TScriptInterface<IPoseSearchTrajectoryPredictorInterface> InPredictor,	// must implement IPoseSearchTrajectoryPredictorInterface
 	float InDeltaTime,
 	UPARAM(ref) FPoseSearchQueryTrajectory& InOutTrajectory,
 	UPARAM(ref) float& InOutDesiredControllerYawLastUpdate,
@@ -439,19 +523,17 @@ void UPoseSearchTrajectoryLibrary::PoseSearchGeneratePredictorTrajectory(
 	FVector CurrentVelocity = FVector::ZeroVector;
 	FQuat CurrentFacing = FQuat::Identity;
 
-	IPoseSearchTrajectoryPredictorInterface* PredictorObject = Cast<IPoseSearchTrajectoryPredictorInterface>(InPredictor);
-
-	if (PredictorObject)
+	if (InPredictor != nullptr)
 	{
-		PredictorObject->GetCurrentState(CurrentPosition, CurrentFacing, CurrentVelocity);
+		InPredictor->GetCurrentState(CurrentPosition, CurrentFacing, CurrentVelocity);
 	}
 
-	InitTrajectorySamples(InOutTrajectory, InTrajectoryData, CurrentPosition, CurrentFacing, TrajectoryDataSampling, InDeltaTime);
-	UpdateHistory_TransformHistory(InOutTrajectory, InTrajectoryData, CurrentPosition, CurrentVelocity, TrajectoryDataSampling, InDeltaTime);
+	InitTrajectorySamples(InOutTrajectory, CurrentPosition, CurrentFacing, TrajectoryDataSampling, InDeltaTime);
+	UpdateHistory_TransformHistory(InOutTrajectory, CurrentPosition, CurrentVelocity, TrajectoryDataSampling, InDeltaTime);
 
-	if (PredictorObject)
+	if (InPredictor != nullptr)
 	{
-		PredictorObject->Predict(InOutTrajectory, InTrajectoryPredictionCount + 1, InPredictionSamplingInterval, InTrajectoryHistoryCount);
+		InPredictor->Predict(InOutTrajectory, InTrajectoryPredictionCount + 1, InPredictionSamplingInterval, InTrajectoryHistoryCount);
 	}
 
 	//InOutDesiredControllerYawLastUpdate = TrajectoryDataState.DesiredControllerYawLastUpdate;
