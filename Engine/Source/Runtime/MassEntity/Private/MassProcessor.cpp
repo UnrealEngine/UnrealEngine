@@ -235,7 +235,17 @@ void UMassProcessor::CallExecute(FMassEntityManager& EntityManager, FMassExecuti
 		// Not using a more specific scope by default (i.e. LLM_SCOPE_BYNAME(*StatId)) since LLM is more strict regarding the provided string (no spaces or '_')
 
 #if WITH_MASSENTITY_DEBUG
-		Context.DebugSetExecutionDesc(FString::Printf(TEXT("%s (%s)"), *GetProcessorName(), EntityManager.GetWorld() ? *ToString(EntityManager.GetWorld()->GetNetMode()) : TEXT("No World")));
+		if (EntityManager.DebugHasAllDebugFeatures(FMassEntityManager::EDebugFeatures::TraceProcessors))
+		{
+			FString DebugDescription = *GetProcessorName();
+			FString NetMode = EntityManager.GetWorld() ? ToString(EntityManager.GetWorld()->GetNetMode()) : TEXT("None");
+			//                       DebugDescription       " ("  NetMode        ")"
+			DebugDescription.Reserve(DebugDescription.Len() + 2 + NetMode.Len() + 1);
+			DebugDescription.Append(TEXT(" ("));
+			DebugDescription.Append(*NetMode);
+			DebugDescription.Append(TEXT(")"));
+			Context.DebugSetExecutionDesc(MoveTemp(DebugDescription));
+		}
 #endif
 		// CacheSubsystemRequirements will return true only if all requirements declared with ProcessorRequirements are met
 		// meaning if it fails there's no point in calling Execute.

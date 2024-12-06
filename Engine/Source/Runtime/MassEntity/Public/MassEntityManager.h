@@ -18,6 +18,10 @@
 #include "MassEntityManagerStorage.h"
 #include "MassArchetypeGroup.h"
 
+#if WITH_MASSENTITY_DEBUG
+#include "Misc/EnumClassFlags.h"
+#endif
+
 
 struct FInstancedStruct;
 struct FMassEntityQuery;
@@ -989,6 +993,17 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	FMassEntityHandle DebugGetEntityIndexHandle(const int32 EntityIndex) const;
 	const FString& DebugGetName() const;
 
+	enum class EDebugFeatures
+	{
+		None,
+		TraceProcessors = 1 << 0, // Used to track information about processors such as their name.
+		All = TraceProcessors
+	};
+
+	void DebugEnableDebugFeature(EDebugFeatures Features);
+	void DebugDisableDebugFeature(EDebugFeatures Features);
+	bool DebugHasAllDebugFeatures(EDebugFeatures Features) const;
+
 	FMassRequirementAccessDetector& GetRequirementAccessDetector();
 
 	// For use by the friend MassDebugger
@@ -1228,6 +1243,7 @@ private:
 #if WITH_MASSENTITY_DEBUG
 	FMassRequirementAccessDetector RequirementAccessDetector;
 	FString DebugName;
+	EDebugFeatures EnabledDebugFeatures = EDebugFeatures::All;
 #endif // WITH_MASSENTITY_DEBUG
 
 	TWeakObjectPtr<UObject> Owner;
@@ -1271,6 +1287,11 @@ public:
 //-----------------------------------------------------------------------------
 // INLINE
 //-----------------------------------------------------------------------------
+
+#if WITH_MASSENTITY_DEBUG
+ENUM_CLASS_FLAGS(FMassEntityManager::EDebugFeatures);
+#endif
+
 template<UE::Mass::CSharedFragment T>
 void FMassEntityManager::ForEachSharedFragment(TFunctionRef< void(T& /*SharedFragment*/) > ExecuteFunction)
 {

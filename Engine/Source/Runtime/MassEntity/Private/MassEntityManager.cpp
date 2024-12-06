@@ -2237,6 +2237,21 @@ const FString& FMassEntityManager::DebugGetName() const
 	return DebugName;
 }
 
+void FMassEntityManager::DebugEnableDebugFeature(EDebugFeatures Features)
+{
+	EnumAddFlags(EnabledDebugFeatures, Features);
+}
+
+void FMassEntityManager::DebugDisableDebugFeature(EDebugFeatures Features)
+{
+	EnumRemoveFlags(EnabledDebugFeatures, Features);
+}
+
+bool FMassEntityManager::DebugHasAllDebugFeatures(EDebugFeatures Features) const
+{
+	return EnumHasAllFlags(EnabledDebugFeatures, Features);
+}
+
 FMassRequirementAccessDetector& FMassEntityManager::GetRequirementAccessDetector()
 {
 	return RequirementAccessDetector;
