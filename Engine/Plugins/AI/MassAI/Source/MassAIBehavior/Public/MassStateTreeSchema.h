@@ -3,6 +3,7 @@
 #pragma once
 
 #include "StateTreeSchema.h"
+#include "MassStateTreeDependency.h"
 #include "MassStateTreeSchema.generated.h"
 
 /**
@@ -17,5 +18,10 @@ protected:
 
 	virtual bool IsStructAllowed(const UScriptStruct* InScriptStruct) const override;
 	virtual bool IsExternalItemAllowed(const UStruct& InStruct) const override;
+	virtual bool Link(FStateTreeLinker& Linker) override;
+
+protected:
+	UPROPERTY(Transient)
+	TArray<FMassStateTreeDependency> Dependencies;
 };
 

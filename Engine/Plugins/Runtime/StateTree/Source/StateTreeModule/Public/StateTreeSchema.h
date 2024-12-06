@@ -6,6 +6,7 @@
 #include "StateTreeSchema.generated.h"
 
 struct FStateTreeExternalDataDesc;
+struct FStateTreeLinker;
 
 /**
  * Schema describing which inputs, evaluators, and tasks a StateTree can contain.
@@ -58,6 +59,12 @@ public:
 	virtual TConstArrayView<FStateTreeExternalDataDesc> GetContextDataDescs() const
 	{
 		return {};
+	}
+
+	/** Resolves schema references to other StateTree data. */
+	virtual bool Link(FStateTreeLinker& Linker)
+	{
+		return true;
 	}
 
 #if WITH_EDITOR

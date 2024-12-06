@@ -490,7 +490,7 @@ void UStateTree::Serialize(const FStructuredArchiveRecord Record)
 	// because property bindings may get invalid, and instance data potentially needs refreshed.
 	if (Record.GetUnderlyingArchive().IsModifyingWeakAndStrongReferences())
 	{
-		if (!Link())
+		if (!Link() && !HasAnyFlags(RF_ClassDefaultObject))
 		{
 			UE_LOG(LogStateTree, Log, TEXT("%s failed to link. Asset will not be usable at runtime."), *GetName());	
 		}
@@ -615,25 +615,6 @@ bool UStateTree::Link()
 		return false;
 	}
 
-	// Resolves nodes references to other StateTree data
-	FStateTreeLinker Linker(Schema);
-
-	for (int32 Index = 0; Index < Nodes.Num(); Index++)
-	{
-		FStructView Node = Nodes[Index];
-		if (FStateTreeNodeBase* NodePtr = Node.GetPtr<FStateTreeNodeBase>())
-		{
-			const bool bLinkSucceeded = NodePtr->Link(Linker);
-			if (!bLinkSucceeded || Linker.GetStatus() == EStateTreeLinkerStatus::Failed)
-			{
-				UE_LOG(LogStateTree, Error, TEXT("%s: node '%s' failed to resolve its references."), *GetFullName(), *NodePtr->StaticStruct()->GetName());
-				return false;
-			}
-		}
-	}
-
-	ExternalDataDescs = Linker.GetExternalDataDescs();
-
 	if (States.Num() > 0 && Nodes.Num() > 0)
 	{
 		// Check that all nodes are valid.
@@ -645,6 +626,38 @@ bool UStateTree::Link()
 				return false;
 			}
 		}
+	}
+
+	// Resolves nodes references to other StateTree data
+	{
+		FStateTreeLinker Linker(Schema);
+
+		for (int32 Index = 0; Index < Nodes.Num(); Index++)
+		{
+			FStructView Node = Nodes[Index];
+			FStateTreeNodeBase* NodePtr = Node.GetPtr<FStateTreeNodeBase>();
+			if (ensure(NodePtr))
+			{
+				const bool bLinkSucceeded = NodePtr->Link(Linker);
+				if (!bLinkSucceeded || Linker.GetStatus() == EStateTreeLinkerStatus::Failed)
+				{
+					UE_LOG(LogStateTree, Error, TEXT("%s: node '%s' failed to resolve its references."), *GetFullName(), *NodePtr->StaticStruct()->GetName());
+					return false;
+				}
+			}
+		}
+
+		if (Schema)
+		{
+			const bool bSchemaLinkSucceeded = Schema->Link(Linker);
+			if (!bSchemaLinkSucceeded || Linker.GetStatus() == EStateTreeLinkerStatus::Failed)
+			{
+				UE_LOG(LogStateTree, Error, TEXT("%s: schema failed to resolve its references."), *GetFullName());
+				return false;
+			}
+		}
+
+		ExternalDataDescs = Linker.GetExternalDataDescs();
 	}
 
 	UpdateRuntimeFlags();
