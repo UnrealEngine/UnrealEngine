@@ -14401,7 +14401,7 @@ int32 FHLSLMaterialTranslator::SubstrateVerticalLayeringParameterBlending(int32 
 	}
 
 	return AddCodeChunk(
-		MCT_Substrate, TEXT("SubstrateVerticalLayeringParameterBlending(%s.InlinedBSDF, %s.InlinedBSDF, %s, %s, %s) /* Thickness = %s */"),
+		MCT_Substrate, TEXT("SubstrateVerticalLayeringParameterBlending(%s, %s, %s, %s, %s) /* Thickness = %s */"),
 		*GetParameterCode(Top),
 		*GetParameterCode(Base),
 		*SharedLocalBasisIndexMacro,
