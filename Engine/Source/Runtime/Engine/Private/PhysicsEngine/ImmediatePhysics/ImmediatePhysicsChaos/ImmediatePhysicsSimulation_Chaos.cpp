@@ -817,6 +817,11 @@ namespace ImmediatePhysics_Chaos
 		SimSpaceSettings.EulerAlpha = ChaosImmediate_Evolution_SimSpaceEulerAlpha;
 	}
 
+	void FSimulation::SetSimulationSpaceSettings(const Chaos::FSimulationSpaceSettings& SimulationSpaceSettings)
+	{
+		Implementation->Evolution.SetSimulationSpaceSettings(SimulationSpaceSettings);
+	}
+
 	void FSimulation::SetSolverSettings(const FReal FixedDt, const FReal CullDistance, const FReal MaxDepenetrationVelocity, const int32 UseLinearJointSolver, const int32 PositionIts, const int32 VelocityIts, const int32 ProjectionIts, const int32 bUseManifoilds)
 	{
 		if (FixedDt >= FReal(0))

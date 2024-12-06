@@ -15,6 +15,7 @@ namespace Chaos
 	class FPBDJointSolverSettings;
 	class FPBDCollisionSolverSettings;
 	class FCollisionDetectorSettings;
+	class FSimulationSpaceSettings;
 }
 
 namespace ImmediatePhysics_Chaos
@@ -114,6 +115,9 @@ namespace ImmediatePhysics_Chaos
 		ENGINE_API void SetSimulationSpaceSettings(
 			const FReal Alpha, 
 			const FVector& ExternalLinearEtherDrag);
+
+		ENGINE_API void SetSimulationSpaceSettings(
+			const Chaos::FSimulationSpaceSettings& SimulationSpaceSettings);
 
 		/** Set settings. Invalid (negative) values with leave that value unchanged from defaults */
 		ENGINE_API void SetSolverSettings(
