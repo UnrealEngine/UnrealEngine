@@ -74,7 +74,7 @@ class RUNTIMETESTS_API FEngineTickTestBase : public FAutomationTestBase
 public:
 	FEngineTickTestBase(const FString& InName, const bool bInComplexTask);
 
-	virtual ~FEngineTickTestBase();
+	virtual ~FEngineTickTestBase() override;
 
 	/** Gets the world being tested */
 	UWorld* GetTestWorld() const;
