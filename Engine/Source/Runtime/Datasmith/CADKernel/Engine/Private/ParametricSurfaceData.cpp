@@ -82,7 +82,7 @@ TSharedPtr<UE::CADKernel::FModel> UParametricSurfaceData::GetModel()
 
 A3DRiRepresentationItem* UParametricSurfaceData::GetRepresentation()
 {
-#if PLATFORM_DESKTOP
+#ifdef WITH_HOOPS
 	using namespace UE::CADKernel;
 
 	if (TechSoftRawData.IsEmpty())
@@ -145,7 +145,7 @@ bool UParametricSurfaceData::SetModel(TSharedPtr<UE::CADKernel::FModel>& Model, 
 
 bool UParametricSurfaceData::SetRepresentation(A3DRiRepresentationItem* Representation, int32 MaterialID, double UnitRepresentationToCentimeter)
 {
-#if PLATFORM_DESKTOP
+#ifdef WITH_HOOPS
 	ModelParameters.ModelUnitToCentimeter = UnitRepresentationToCentimeter;
 	return UE::CADKernel::TechSoftUtilities::ToRawData(Representation, MaterialID, TechSoftRawData);
 #else
