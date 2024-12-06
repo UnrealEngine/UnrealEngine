@@ -1,9 +1,38 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AsyncMessageWorldSubsystem.h"
-
 #include "AsyncGameplayMessageSystem.h"
 #include "AsyncMessageSystemLogs.h"
+#include "HAL/IConsoleManager.h"
+
+static bool bAsyncMessageEnableWorldSubsystem = true;
+FAutoConsoleVariableRef CVar_AsyncMessageEnableWorldSubsystem(
+	TEXT("AsyncMessage.EnableWorldSubsystem"), bAsyncMessageEnableWorldSubsystem,
+	TEXT("When set to true, create an async message world subsystem."),
+	ECVF_Default);
+
+static bool bAsyncMessageEnableWorldSubsystemForEditor = false;
+FAutoConsoleVariableRef CVar_AsyncMessageEnableWorldSubsystemForEditor(
+	TEXT("AsyncMessage.EnableWorldSubsystemForEditor"), bAsyncMessageEnableWorldSubsystemForEditor,
+	TEXT("When set to true, create an async message world subsystem for editor worlds as well as gameplay ones."),
+	ECVF_Default);
+
+bool UAsyncMessageWorldSubsystem::ShouldCreateSubsystem(UObject* Outer) const
+{
+	if (!bAsyncMessageEnableWorldSubsystem)
+	{
+		return false;
+	}
+
+	UWorld* World = Cast<UWorld>(Outer);
+	if (!bAsyncMessageEnableWorldSubsystemForEditor && World->WorldType == EWorldType::Editor)
+	{
+		return false;
+	}
+
+	// Fall back to default behavior for editor, game, and pie worlds
+	return Super::ShouldCreateSubsystem(Outer);
+}
 
 void UAsyncMessageWorldSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
