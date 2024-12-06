@@ -289,6 +289,9 @@ void FAnimNode_RetargetPoseFromMesh::Evaluate_AnyThread(FPoseContext& Output)
 		DeltaTime,
 		RetargetProfileToUse);
 
+	// reset delta time (it's accumulated)
+	DeltaTime = 0.f;
+
 	// apply the retargeted pose to the output pin
 	ApplyRetargetedPose(RetargetedPose);
 
