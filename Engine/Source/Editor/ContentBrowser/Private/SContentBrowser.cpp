@@ -386,6 +386,11 @@ SContentBrowser::~SContentBrowser()
 	}
 }
 
+bool SContentBrowser::ShouldShowRedirectors() const
+{
+	return FilterListPtr.IsValid() ? ContentBrowserUtils::ShouldShowRedirectors(FilterListPtr) : false;
+}
+
 BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
 void SContentBrowser::Construct( const FArguments& InArgs, const FName& InInstanceName, const FContentBrowserConfig* Config )
 {
@@ -460,13 +465,13 @@ void SContentBrowser::Construct( const FArguments& InArgs, const FName& InInstan
 			//.ThumbnailScale(Config != nullptr ? Config->ThumbnailScale : 0.18f)
 			.InitialViewType(Config != nullptr ? Config->InitialAssetViewType : EAssetViewType::Tile)
 			.OnNewItemRequested(this, &SContentBrowser::OnNewItemRequested)
-					   .OnItemSelectionChanged(this, &SContentBrowser::OnItemSelectionChanged, EContentBrowserViewContext::AssetView)
+			.OnItemSelectionChanged(this, &SContentBrowser::OnItemSelectionChanged, EContentBrowserViewContext::AssetView)
 			.OnItemsActivated(this, &SContentBrowser::OnItemsActivated)
 			.OnGetItemContextMenu(this, &SContentBrowser::GetItemContextMenu, EContentBrowserViewContext::AssetView)
 			.OnItemRenameCommitted(this, &SContentBrowser::OnItemRenameCommitted)
 			.FrontendFilters(FrontendFilters)
 			.TextFilter(TextFilter)
-			.ShowRedirectors_Lambda([this]() { return ContentBrowserUtils::ShouldShowRedirectors(FilterListPtr); })
+			.ShowRedirectors(this, &SContentBrowser::ShouldShowRedirectors)
 			.HighlightedText(this, &SContentBrowser::GetHighlightedText)
 			.ShowBottomToolbar(bShowBottomToolbar)
 			.ShowViewOptions(false) // We control this for the main content browser

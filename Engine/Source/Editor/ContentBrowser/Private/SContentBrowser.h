@@ -106,6 +106,8 @@ public:
 
 	~SContentBrowser();
 
+	bool ShouldShowRedirectors() const;
+
 	/** Constructs this widget with InArgs */
 	void Construct( const FArguments& InArgs, const FName& InstanceName, const FContentBrowserConfig* Config );
 
