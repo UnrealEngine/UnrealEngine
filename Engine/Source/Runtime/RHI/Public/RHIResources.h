@@ -4508,24 +4508,28 @@ public:
 	{
 		return NameHash == Rhs.NameHash && 
 			NameTableHash == Rhs.NameTableHash && 
-			ShaderTableHash == Rhs.ShaderTableHash;
+			ShaderTableHash == Rhs.ShaderTableHash &&
+			GraphicsPSOTableHash == Rhs.GraphicsPSOTableHash;
 	}
 
 	friend uint32 GetTypeHash(const FWorkGraphPipelineStateSignature& Initializer)
 	{
 		return GetTypeHash(Initializer.NameHash) ^ 
 			GetTypeHash(Initializer.NameTableHash) ^ 
-			GetTypeHash(Initializer.ShaderTableHash);
+			GetTypeHash(Initializer.ShaderTableHash) ^
+			GetTypeHash(Initializer.GraphicsPSOTableHash);
 	}
 
 	uint64 GetNameHash() const { return NameHash; }
 	uint64 GetNameTableHash() const { return NameTableHash; }
 	uint64 GetShaderTableHash() const { return ShaderTableHash; }
+	uint64 GetGraphicsPSOTableHash() const { return GraphicsPSOTableHash; }
 
 protected:
 	uint64 NameHash = 0;
 	uint64 NameTableHash = 0;
 	uint64 ShaderTableHash = 0;
+	uint64 GraphicsPSOTableHash = 0;
 };
 
 class FWorkGraphPipelineStateInitializer : public FWorkGraphPipelineStateSignature
@@ -4573,16 +4577,37 @@ public:
 		RootShaderIndex = InRootShaderIndex;
 	}
 
+	void SetGraphicsPSOTable(const TArrayView<FGraphicsPipelineStateInitializer const*>& InGraphicsPSOs, uint64 Hash = 0)
+	{
+		GraphicsPSOTable = InGraphicsPSOs;
+		GraphicsPSOTableHash = Hash ? Hash : ComputeGraphicsPSOTableHash(InGraphicsPSOs);
+	}
+
 	FString const& GetProgramName() const { return ProgramName; }
 	TArray<FNameMap> const& GetNameTable() const { return NameMaps; }
 	int32 GetRootShaderIndex() const { return RootShaderIndex; }
 	TArrayView<FRHIWorkGraphShader*> const& GetShaderTable() const { return ShaderTable; }
+	TArrayView<FGraphicsPipelineStateInitializer const*> const& GetGraphicsPSOTable() const { return GraphicsPSOTable; }
 
 private:
+	uint64 ComputeGraphicsPSOTableHash(const TArrayView<FGraphicsPipelineStateInitializer const*>& InGraphicsPSOTable, uint64 InitialHash = 5699878132332235837ull)
+	{
+		uint64 CombinedHash = InitialHash;
+		for (FGraphicsPipelineStateInitializer const* GraphicsPSO : InGraphicsPSOTable)
+		{
+			uint64 GraphicsPSOHash = GraphicsPSO != nullptr ? GraphicsPSO->StatePrecachePSOHash : 0;
+			// 64 bit hash combination as per boost::hash_combine_impl
+			CombinedHash ^= GraphicsPSOHash + 0x9e3779b97f4a7c15ull + (CombinedHash << 12) + (CombinedHash >> 4);
+		}
+
+		return CombinedHash;
+	}
+
 	FString ProgramName;
 	TArray<FNameMap> NameMaps;
 	int32 RootShaderIndex = -1;
 	TArrayView<FRHIWorkGraphShader*> ShaderTable;
+	TArrayView<FGraphicsPipelineStateInitializer const*> GraphicsPSOTable;
 };
 
 class FRayTracingPipelineStateSignature
