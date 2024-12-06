@@ -27,7 +27,10 @@ UTakeMetaData::UTakeMetaData(const FObjectInitializer& ObjInit)
 	TakeNumber = 1;
 	bIsLocked = false;
 	bFrameRateFromTimecode = true;
-	FrameRate = FApp::GetTimecodeFrameRate();
+	if (FApp::GetCurrentFrameTime())
+	{
+		FrameRate = FApp::GetTimecodeFrameRate();
+	}
 }
 
 UTakeMetaData* UTakeMetaData::GetConfigInstance()

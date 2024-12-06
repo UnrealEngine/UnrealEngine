@@ -605,6 +605,14 @@ void STakeRecorderCockpit::UpdateRecordError()
 		return;
 	}
 
+	if (TakeMetaData && TakeMetaData->GetFrameRateFromTimecode())
+	{
+		if (TakeMetaData->GetFrameRate() == FFrameRate())
+		{
+			RecordErrorText = LOCTEXT("ErrorWidget_FrameRateHigh", "The timecode rate is too high for recording.  Ensure you have a proper timecode provider set in the engine.");
+			return;
+		}
+	}
 	const int32 MaxLength = 260;
 
 	if (PackageName.Len() > MaxLength)

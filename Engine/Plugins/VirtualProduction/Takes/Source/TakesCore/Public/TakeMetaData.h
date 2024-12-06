@@ -287,9 +287,9 @@ private:
 	UPROPERTY(config)
 	FFrameTime Duration;
 
-	/** The frame rate the take was recorded at */
+	/** The frame rate the take was recorded at. We default to 60fps. */
 	UPROPERTY()
-	FFrameRate FrameRate;
+	FFrameRate FrameRate = FFrameRate(60, 1);
 
 	/** A user-provided description for the take */
 	UPROPERTY(config)
