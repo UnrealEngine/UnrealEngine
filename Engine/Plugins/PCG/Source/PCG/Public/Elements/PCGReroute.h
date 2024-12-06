@@ -43,7 +43,7 @@ protected:
 	virtual TArray<FPCGPinProperties> OutputPinProperties() const override;
 	virtual FPCGElementPtr CreateElement() const override;
 	virtual bool ComputeOutputPinDataDesc(const UPCGPin* OutputPin, const UPCGDataBinding* Binding, FPCGDataCollectionDesc& OutDesc) const override;
-
+	virtual bool HasExecutionDependencyPin() const override { return false; }
 #if WITH_EDITOR
 	virtual TArray<FPCGPreconfiguredInfo> GetConversionInfo() const override;
 #endif // WITH_EDITOR

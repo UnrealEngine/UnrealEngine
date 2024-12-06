@@ -325,6 +325,8 @@ TArray<FPCGGraphTask> FPCGGraphCompiler::CompileGraph(UPCGGraph* InGraph, FPCGTa
 
 			for (const UPCGPin* InputPin : Node->InputPins)
 			{
+				// Cull dependency only data if the pin is marked as such.
+				const bool bIsDependencyOnly = InputPin->Properties.Usage == EPCGPinUsage::DependencyOnly;
 				for (const UPCGEdge* InboundEdge : InputPin->Edges)
 				{
 					if (!InboundEdge->IsValid())
@@ -333,9 +335,10 @@ TArray<FPCGGraphTask> FPCGGraphCompiler::CompileGraph(UPCGGraph* InGraph, FPCGTa
 						continue;
 					}
 
+					check(InboundEdge->OutputPin == InputPin);
 					if (FPCGTaskId* InboundId = IdMapping.Find(InboundEdge->InputPin->Node))
 					{
-						Task.Inputs.Emplace(*InboundId, InboundEdge->InputPin->Properties, InboundEdge->OutputPin->Properties);
+						Task.Inputs.Emplace(*InboundId, InboundEdge->InputPin->Properties, InputPin->Properties, !bIsDependencyOnly);
 					}
 					else
 					{
@@ -1395,7 +1398,7 @@ void FPCGGraphCompiler::CompileTopGraph(UPCGGraph* InGraph, uint32 GenerationGri
 		for (FPCGGraphTaskInput& TaskInput : CompiledTasks[TaskIndex].Inputs)
 		{
 			PCGGraphCompiler::FTaskInputOrigin InputOrigin(&TaskInput);
-			if (!InputOrigin.TaskInput)
+			if (!InputOrigin.TaskInput || !InputOrigin.TaskInput->bProvideData)
 			{
 				continue;
 			}

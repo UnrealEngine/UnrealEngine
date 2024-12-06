@@ -140,7 +140,9 @@ namespace PCGPinConstants
 	const FName DefaultInputLabel = TEXT("In");
 	const FName DefaultOutputLabel = TEXT("Out");
 	const FName DefaultParamsLabel = TEXT("Overrides");
+	UE_DEPRECATED(5.6, "Please use 'DefaultExecutionDependencyLabel' instead.")
 	const FName DefaultDependencyOnlyLabel = TEXT("Dependency Only");
+	const FName DefaultExecutionDependencyLabel = TEXT("Execution Dependency");
 
 	const FName DefaultInFilterLabel = TEXT("InsideFilter");
 	const FName DefaultOutFilterLabel = TEXT("OutsideFilter");
@@ -155,7 +157,14 @@ namespace Icons
 	const FName LoopPinIcon = TEXT("GraphEditor.Macro.Loop_16x");
 	const FName FeedbackPinIcon = TEXT("GraphEditor.GetSequenceBinding");
 }
+
+#if WITH_EDITOR
+namespace Tooltips
+{
+	const FText ExecutionDependencyTooltip = NSLOCTEXT("PCGCommon", "ExecutionDependencyPinTooltip", "Data passed to this pin will be used to order execution but will otherwise not contribute to the results of this node.");
 }
+#endif // WITH_EDITOR
+} // namespace PCGPinConstants
 
 namespace PCGNodeConstants
 {

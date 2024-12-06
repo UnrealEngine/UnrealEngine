@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
-#include "PCGSettings.h"
+#include "PCGControlFlow.h"
 
 #include "PCGBooleanSelect.generated.h"
 
@@ -9,7 +9,7 @@
  * Selects data from either input pin, based on a boolean condition.
  */
 UCLASS(BlueprintType, ClassGroup = (Procedural), meta=(Keywords = "if bool select"))
-class UPCGBooleanSelectSettings : public UPCGSettings
+class UPCGBooleanSelectSettings : public UPCGControlFlowSettings
 {
 	GENERATED_BODY()
 

@@ -2,7 +2,20 @@
 
 #pragma once
 
+#include "PCGSettings.h"
+
 #include "PCGControlFlow.generated.h"
+
+UCLASS(Abstract, BlueprintType, ClassGroup = (Procedural))
+class PCG_API UPCGControlFlowSettings : public UPCGSettings
+{
+	GENERATED_BODY()
+
+	//~Begin UPCGSettings interface
+protected:
+	virtual bool HasExecutionDependencyPin() const override { return false; }
+	//~End UPCGSettings interface
+};
 
 USTRUCT(BlueprintType, meta = (Hidden))
 struct PCG_API FEnumSelector

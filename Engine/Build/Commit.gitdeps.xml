@@ -78592,7 +78592,8 @@
     <File Name="Engine/Plugins/PCG/Content/Style/PCG_Graph_Composite_IN_Unplugged.svg" Hash="718590c2bc3b699b8580bbd8b44a5dd17e87a8e6" />
     <File Name="Engine/Plugins/PCG/Content/Style/PCG_Graph_Composite_OUT.svg" Hash="73972e26c6e8f419124ac523d30b2f0bdaf8a899" />
     <File Name="Engine/Plugins/PCG/Content/Style/PCG_Graph_Composite_OUT_Unplugged.svg" Hash="c57d2e42eb24ebb059fac7847de7de94afc7c4fd" />
-    <File Name="Engine/Plugins/PCG/Content/Style/PCG_Graph_ExeDependency.svg" Hash="f3a2cedbc40c7015db43fd22915146056a6317f1" />
+    <File Name="Engine/Plugins/PCG/Content/Style/PCG_Graph_Dependency.svg" Hash="f3a2cedbc40c7015db43fd22915146056a6317f1" />
+    <File Name="Engine/Plugins/PCG/Content/Style/PCG_Graph_Dependency_Unplugged.svg" Hash="f3a2cedbc40c7015db43fd22915146056a6317f1" />
     <File Name="Engine/Plugins/PCG/Content/Style/PCG_Graph_Filter.svg" Hash="e7bbcc3f4435028bdf73d929a6cc86298c36d601" />
     <File Name="Engine/Plugins/PCG/Content/Style/PCG_Graph_MD_MC_IN.svg" Hash="6a4d5a6a0308ac09a4a19523584633f9b6a5cb9d" />
     <File Name="Engine/Plugins/PCG/Content/Style/PCG_Graph_MD_MC_IN_Unplugged.svg" Hash="fe8f19aa51eb1e81a4fa5f7a9bf7fd08888225e2" />

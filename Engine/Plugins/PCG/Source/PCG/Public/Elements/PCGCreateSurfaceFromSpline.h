@@ -26,6 +26,7 @@ public:
 	virtual EPCGSettingsType GetType() const override { return EPCGSettingsType::Spatial; }
 	virtual bool ShouldDrawNodeCompact() const override { return bShouldDrawNodeCompact; }
 #endif
+	virtual bool HasExecutionDependencyPin() const override { return false; }
 
 protected:
 	virtual TArray<FPCGPinProperties> InputPinProperties() const override;

@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "PCGSettings.h"
+#include "PCGControlFlow.h"
 
 #include "PCGQualityBranch.generated.h"
 
@@ -10,7 +10,7 @@
  * Control flow node that dynamically routes input data based on 'pcg.Quality' setting.
  */
 UCLASS(BlueprintType, ClassGroup = (Procedural), meta = (Keywords = "if bool switch quality"))
-class UPCGQualityBranchSettings : public UPCGSettings
+class UPCGQualityBranchSettings : public UPCGControlFlowSettings
 {
 	GENERATED_BODY()
 

@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "PCGSettings.h"
+#include "PCGControlFlow.h"
 
 #include "PCGQualitySelect.generated.h"
 
@@ -10,7 +10,7 @@
  * Selects from input pins based on 'pcg.Quality' setting.
  */
 UCLASS(BlueprintType, ClassGroup = (Procedural), meta = (Keywords = "if bool switch quality"))
-class UPCGQualitySelectSettings : public UPCGSettings
+class UPCGQualitySelectSettings : public UPCGControlFlowSettings
 {
 	GENERATED_BODY()
 

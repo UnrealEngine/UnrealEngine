@@ -501,6 +501,19 @@ bool UPCGSettings::HasOverridableParam(FName InParamName) const
 	}) != nullptr;
 }
 
+void UPCGSettings::AddExecutionDependencyPin(TArray<FPCGPinProperties>& OutPins) const
+{
+	if (HasExecutionDependencyPin())
+	{
+		FPCGPinProperties& DepPin = OutPins.Emplace_GetRef(PCGPinConstants::DefaultExecutionDependencyLabel, EPCGDataType::Any, /*bInAllowMultipleConnections=*/true, /*bAllowMultipleData=*/true);
+#if WITH_EDITOR
+		DepPin.Tooltip = PCGPinConstants::Tooltips::ExecutionDependencyTooltip;
+#endif // WITH_EDITOR
+		DepPin.Usage = EPCGPinUsage::DependencyOnly;
+		DepPin.PinStatus = EPCGPinStatus::Advanced;
+	}
+}
+
 void UPCGSettings::FillOverridableParamsPins(TArray<FPCGPinProperties>& OutPins) const
 {
 	if (!HasOverridableParams())
@@ -602,6 +615,7 @@ void UPCGSettings::FillOverridableParamsPins(TArray<FPCGPinProperties>& OutPins)
 TArray<FPCGPinProperties> UPCGSettings::AllInputPinProperties() const
 {
 	TArray<FPCGPinProperties> InputPins = InputPinProperties();
+	AddExecutionDependencyPin(InputPins);
 	FillOverridableParamsPins(InputPins);
 	return InputPins;
 }

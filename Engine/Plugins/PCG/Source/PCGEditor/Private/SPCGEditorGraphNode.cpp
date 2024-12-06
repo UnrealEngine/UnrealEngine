@@ -566,6 +566,13 @@ void SPCGEditorGraphNode::AddPin(const TSharedRef<SGraphPin>& PinToAdd)
 
 				PinToAdd->SetCustomPinIcon(ConnectedBrush, DisconnectedBrush);
 			}
+			else if (Pin->Properties.Usage == EPCGPinUsage::DependencyOnly)
+			{
+				const FSlateBrush* ConnectedBrush = FPCGEditorStyle::Get().GetBrush(PCGEditorStyleConstants::Pin_Graph_Dependency_C);
+				const FSlateBrush* DisconnectedBrush = FPCGEditorStyle::Get().GetBrush(PCGEditorStyleConstants::Pin_Graph_Dependency_DC);
+
+				PinToAdd->SetCustomPinIcon(ConnectedBrush, DisconnectedBrush);
+			}
 			else
 			{
 				// Node outputs are always single collection (SC).

@@ -3,7 +3,6 @@
 #pragma once
 
 #include "PCGControlFlow.h"
-#include "PCGSettings.h"
 
 #include "PCGSwitch.generated.h"
 
@@ -11,7 +10,7 @@
  * Routes data from the input pin, to a specific output pin based on a selection criteria (Int/String/Enum) 
  */
 UCLASS(BlueprintType, ClassGroup = (Procedural), meta=(Keywords = "if multi enum branch"))
-class UPCGSwitchSettings : public UPCGSettings
+class UPCGSwitchSettings : public UPCGControlFlowSettings
 {
 	GENERATED_BODY()
 

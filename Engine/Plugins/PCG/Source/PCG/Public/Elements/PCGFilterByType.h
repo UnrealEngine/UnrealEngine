@@ -21,6 +21,7 @@ public:
 	virtual bool ShouldDrawNodeCompact() const override { return true; }
 	virtual bool GetCompactNodeIcon(FName& OutCompactNodeIcon) const override;
 #endif
+	virtual bool HasExecutionDependencyPin() const override { return false; }
 	
 	virtual EPCGDataType GetCurrentPinTypes(const UPCGPin* InPin) const override;
 

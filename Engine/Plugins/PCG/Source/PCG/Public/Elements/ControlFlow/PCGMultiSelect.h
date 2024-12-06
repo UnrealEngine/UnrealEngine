@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "PCGSettings.h"
 #include "PCGControlFlow.h"
 
 #include "PCGMultiSelect.generated.h"
@@ -11,7 +10,7 @@
  * Selects data from any number of input pins, based on a static selection criteria (Int/String/Enum) 
  */
 UCLASS(BlueprintType, ClassGroup = (Procedural), meta=(Keywords = "if multi switch enum"))
-class UPCGMultiSelectSettings : public UPCGSettings
+class UPCGMultiSelectSettings : public UPCGControlFlowSettings
 {
 	GENERATED_BODY()
 

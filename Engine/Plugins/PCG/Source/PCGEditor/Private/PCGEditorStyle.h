@@ -49,6 +49,8 @@ namespace PCGEditorStyleConstants
 	const FName Pin_Composite_OUT_DC = TEXT("PCG.Graph.Composite.Out.Disconnected");
 
 	const FName Pin_Required = TEXT("PCG.Graph.Pin.Required");
+	const FName Pin_Graph_Dependency_C = TEXT("PCG.Graph.Pin.Dependency.Connected");
+	const FName Pin_Graph_Dependency_DC = TEXT("PCG.Graph.Pin.Dependency.Disconnected");
 
 	const FName Node_Overlay_Inactive = TEXT("PCG.Node.Overlay.Inactive");
 

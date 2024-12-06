@@ -211,7 +211,7 @@ public:
 	/*virtual*/ FPCGElementPtr GetElement() const;
 	virtual UPCGNode* CreateNode() const;
 	
-	/** Return the concatenation of InputPinProperties and FillOverridableParamsPins */
+	/** Return the concatenation of InputPinProperties, ExecutionDependencyPin, and FillOverridableParamsPins */
 	TArray<FPCGPinProperties> AllInputPinProperties() const;
 
 	/** For symmetry reason, do the same with output pins. For now forward just the call to OutputPinProperties */
@@ -571,6 +571,15 @@ public:
 	UFUNCTION()
 	virtual bool DisplayExecuteOnGPUSetting() const { return false; }
 #endif
+
+// Execution Dependency section
+protected:
+	/** This node should have an advanced Execution Dependency pin. */
+	virtual bool HasExecutionDependencyPin() const { return true; }
+
+private:
+	/** Adds the universal Execution Dependency pin to the node's pin properties. */
+	void AddExecutionDependencyPin(TArray<FPCGPinProperties>& OutPins) const;
 
 protected:
 	/** [EXPERIMENTAL] Note: This variable is subject to change without deprecation. */
