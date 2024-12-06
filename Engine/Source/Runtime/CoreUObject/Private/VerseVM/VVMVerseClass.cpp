@@ -621,13 +621,9 @@ void TraverseSubobjectsInternal(UObject* InObject, void* ContainerPtr, UStruct* 
 
 void UVerseClass::RenameDefaultSubobjects(UObject* InObject)
 {
-	VerseClassPrivate::TraverseSubobjectsInternal(InObject,
-		InObject,
-		InObject->GetClass(),
-		/*Prefix*/ FString(),
-		[](UObject* Subobject, const FString& CanonicalSubobjectName) -> void 
+	VerseClassPrivate::TraverseSubobjectsInternal(InObject, InObject, InObject->GetClass(), /*Prefix*/ FString(), [](UObject* Subobject, const FString& CanonicalSubobjectName) 
 	{
-			VerseClassPrivate::RenameSubobject(Subobject, CanonicalSubobjectName);
+		VerseClassPrivate::RenameSubobject(Subobject, CanonicalSubobjectName);
 	});
 }
 
@@ -639,11 +635,7 @@ bool UVerseClass::ValidateSubobjectArchetypes(UObject* InObject, UObject* InArch
 
 	if (InArchetype)
 	{
-		VerseClassPrivate::TraverseSubobjectsInternal(InObject,
-			InObject,
-			InObject->GetClass(),
-			/*Prefix*/ FString(),
-			[InArchetype, &bIsValid](UObject* Subobject, const FString& CanonicalSubobjectName) -> void 
+		VerseClassPrivate::TraverseSubobjectsInternal(InObject, InObject, InObject->GetClass(), /*Prefix*/ FString(), [InArchetype, &bIsValid](UObject* Subobject, const FString& CanonicalSubobjectName) 
 		{
 			if (!CanonicalSubobjectName.Equals(Subobject->GetName()))
 			{
