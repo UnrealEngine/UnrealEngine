@@ -495,9 +495,9 @@ void RenameSubobject(UObject* Subobject, const FString& InName)
 	Subobject->Rename(*InName, nullptr, RenameFlags);
 }
 
-void RenameDefaultSubobjectsInternal(UObject* InArchetype, void* ContainerPtr, UStruct* Struct, const FString& Prefix);
+void TraverseSubobjectsInternal(UObject* InObject, void* ContainerPtr, UStruct* Struct, const FString& Prefix, const TFunctionRef<void(UObject* /*Subobject*/, const FString& /*CanonicalSubobjectName*/)> Operation);
 
-void RenameDefaultSubobjectsInternal(UObject* InArchetype, void* ContainerPtr, FProperty* RefProperty, const FString& Prefix)
+void TraverseSubobjectsInternal(UObject* InObject, void* ContainerPtr, FProperty* RefProperty, const FString& Prefix, const TFunctionRef<void(UObject* /*Subobject*/, const FString& /*CanonicalSubobjectName*/)> Operation)
 {
 	{
 		UStruct* OwnerStruct = RefProperty ? RefProperty->GetOwner<UStruct>() : nullptr;
@@ -512,22 +512,23 @@ void RenameDefaultSubobjectsInternal(UObject* InArchetype, void* ContainerPtr, F
 
 	if (FObjectProperty* ObjProp = CastField<FObjectProperty>(RefProperty))
 	{
-		// Rename all subobjects referenced by this property (potentially in a C-style array)
+		// Traverse all subobjects referenced by this property (potentially in a C-style array)
 		for (int32 ObjectIndex = 0; ObjectIndex < ObjProp->ArrayDim; ++ObjectIndex)
 		{
 			void* Address = ObjProp->ContainerPtrToValuePtr<void>(ContainerPtr, ObjectIndex);
 			UObject* Subobject = ObjProp->GetObjectPropertyValue(Address);
-			if (Subobject && Subobject->GetOuter() == InArchetype)
+			if (Subobject && Subobject->GetOuter() == InObject)
 			{
-				FString SubobjectName;
-				GenerateSubobjectName(SubobjectName, Prefix, ObjProp, ObjectIndex);
-				RenameSubobject(Subobject, SubobjectName);
+				FString CanonicalSubobjectName;
+				GenerateSubobjectName(CanonicalSubobjectName, Prefix, ObjProp, ObjectIndex);
+
+				Operation(Subobject, CanonicalSubobjectName);
 			}
 		}
 	}
 	else if (FArrayProperty* ArrayProp = CastField<FArrayProperty>(RefProperty))
 	{
-		// Rename all subobjects referenced by this array property (potentially in a C-style array)
+		// Traverse all subobjects referenced by this array property (potentially in a C-style array)
 		for (int32 Index = 0; Index < ArrayProp->ArrayDim; ++Index)
 		{
 			FScriptArrayHelper ArrayHelper(ArrayProp, ArrayProp->ContainerPtrToValuePtr<void>(ContainerPtr, Index));
@@ -536,7 +537,7 @@ void RenameDefaultSubobjectsInternal(UObject* InArchetype, void* ContainerPtr, F
 				FString NewPrefix;
 				GenerateSubobjectName(NewPrefix, Prefix, ArrayProp, ElementIndex);
 				void* ElementAddress = ArrayHelper.GetRawPtr(ElementIndex);
-				RenameDefaultSubobjectsInternal(InArchetype, ElementAddress, ArrayProp->Inner, NewPrefix);
+				TraverseSubobjectsInternal(InObject, ElementAddress, ArrayProp->Inner, NewPrefix, Operation);
 			}
 		}
 	}
@@ -552,7 +553,7 @@ void RenameDefaultSubobjectsInternal(UObject* InArchetype, void* ContainerPtr, F
 					FString NewPrefix;
 					GenerateSubobjectName(NewPrefix, Prefix, SetProp, ElementIndex);
 					void* ElementAddress = SetHelper.GetElementPtr(ElementIndex);
-					RenameDefaultSubobjectsInternal(InArchetype, ElementAddress, SetProp->ElementProp, NewPrefix);
+					TraverseSubobjectsInternal(InObject, ElementAddress, SetProp->ElementProp, NewPrefix, Operation);
 					--Count;
 				}
 			}
@@ -571,8 +572,8 @@ void RenameDefaultSubobjectsInternal(UObject* InArchetype, void* ContainerPtr, F
 					GenerateSubobjectName(NewPrefix, Prefix, MapProp, ElementIndex);
 					uint8* ValuePairPtr = MapHelper.GetPairPtr(ElementIndex);
 
-					RenameDefaultSubobjectsInternal(InArchetype, ValuePairPtr, MapProp->KeyProp, NewPrefix + TEXT("_Key"));
-					RenameDefaultSubobjectsInternal(InArchetype, ValuePairPtr, MapProp->ValueProp, NewPrefix + TEXT("_Value"));
+					TraverseSubobjectsInternal(InObject, ValuePairPtr, MapProp->KeyProp, NewPrefix + TEXT("_Key"), Operation);
+					TraverseSubobjectsInternal(InObject, ValuePairPtr, MapProp->ValueProp, NewPrefix + TEXT("_Value"), Operation);
 
 					--Count;
 				}
@@ -586,7 +587,7 @@ void RenameDefaultSubobjectsInternal(UObject* InArchetype, void* ContainerPtr, F
 			FString NewPrefix;
 			GenerateSubobjectName(NewPrefix, Prefix, StructProp, Index);
 			void* StructAddress = StructProp->ContainerPtrToValuePtr<void>(ContainerPtr, Index);
-			RenameDefaultSubobjectsInternal(InArchetype, StructAddress, StructProp->Struct, NewPrefix);
+			TraverseSubobjectsInternal(InObject, StructAddress, StructProp->Struct, NewPrefix, Operation);
 		}
 	}
 	else if (FOptionalProperty* OptionProp = CastField<FOptionalProperty>(RefProperty))
@@ -603,16 +604,16 @@ void RenameDefaultSubobjectsInternal(UObject* InArchetype, void* ContainerPtr, F
 			{
 				GenerateSubobjectName(NewPrefix, Prefix, OptionProp, Index);
 			}
-			RenameDefaultSubobjectsInternal(InArchetype, ValueAddress, ValueProp, NewPrefix);
+			TraverseSubobjectsInternal(InObject, ValueAddress, ValueProp, NewPrefix, Operation);
 		}
 	}
 }
 
-void RenameDefaultSubobjectsInternal(UObject* InArchetype, void* ContainerPtr, UStruct* Struct, const FString& Prefix)
+void TraverseSubobjectsInternal(UObject* InObject, void* ContainerPtr, UStruct* Struct, const FString& Prefix, const TFunctionRef<void(UObject* /*Subobject*/, const FString& /*CanonicalSubobjectName*/)> Operation)
 {
 	for (FProperty* RefProperty = Struct->RefLink; RefProperty; RefProperty = RefProperty->NextRef)
 	{
-		RenameDefaultSubobjectsInternal(InArchetype, ContainerPtr, RefProperty, Prefix);
+		TraverseSubobjectsInternal(InObject, ContainerPtr, RefProperty, Prefix, Operation);
 	}
 }
 
@@ -620,7 +621,57 @@ void RenameDefaultSubobjectsInternal(UObject* InArchetype, void* ContainerPtr, U
 
 void UVerseClass::RenameDefaultSubobjects(UObject* InObject)
 {
-	VerseClassPrivate::RenameDefaultSubobjectsInternal(InObject, InObject, InObject->GetClass(), FString());
+	VerseClassPrivate::TraverseSubobjectsInternal(InObject,
+		InObject,
+		InObject->GetClass(),
+		/*Prefix*/ FString(),
+		[](UObject* Subobject, const FString& CanonicalSubobjectName) -> void 
+	{
+			VerseClassPrivate::RenameSubobject(Subobject, CanonicalSubobjectName);
+	});
+}
+
+bool UVerseClass::ValidateSubobjectArchetypes(UObject* InObject, UObject* InArchetype)
+{
+	bool bIsValid = true;
+
+	check(InObject);
+
+	if (InArchetype)
+	{
+		VerseClassPrivate::TraverseSubobjectsInternal(InObject,
+			InObject,
+			InObject->GetClass(),
+			/*Prefix*/ FString(),
+			[InArchetype, &bIsValid](UObject* Subobject, const FString& CanonicalSubobjectName) -> void 
+		{
+			if (!CanonicalSubobjectName.Equals(Subobject->GetName()))
+			{
+				UObject* SubArchetypeInOwnerArchetype = static_cast<UObject*>(FindObjectWithOuter(InArchetype, Subobject->GetClass(), Subobject->GetFName()));
+
+				if (!SubArchetypeInOwnerArchetype)
+				{
+					const TCHAR* CanonicalSubobjectNameCStr = CanonicalSubobjectName.GetCharArray().GetData();
+					
+					UObject* ExpectedSubArchetype = static_cast<UObject*>(FindObjectWithOuter(InArchetype, Subobject->GetClass(), CanonicalSubobjectNameCStr));
+
+					if (ExpectedSubArchetype)
+					{
+						UObject* SubArchetype = Subobject->GetArchetype();
+						FString SubArchetypePath = SubArchetype ? SubArchetype->GetPathName() : FString();
+						FString ExpectedSubArchetypePath = ExpectedSubArchetype->GetPathName();
+
+						UE_LOG(LogSolGeneratedClass, Warning, TEXT("Incorrectly named Verse sub-object: '%s', expected name: '%s' (path: '%s', archetype path: '%s', expected archetype path: '%s')"),
+							*Subobject->GetName(), CanonicalSubobjectNameCStr, *Subobject->GetPathName(), *SubArchetypePath, *ExpectedSubArchetypePath);
+
+						bIsValid = false;
+					}
+				}
+			}
+		});
+	}
+
+	return bIsValid;
 }
 
 int32 UVerseClass::GetVerseFunctionParameterCount(UFunction* Func)

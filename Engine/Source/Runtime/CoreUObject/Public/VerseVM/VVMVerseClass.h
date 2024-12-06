@@ -247,10 +247,17 @@ public:
 #endif
 
 	/**
-	 * Renames default subobjects on a CDO so that they're unique (named after properties they are assigned to)
-	 * @param  InObject Object (usually a CDO) whose default sobjects are to be renamed
+	 * Renames default sub-objects on a CDO so that they're unique (named after properties they are assigned to)
+	 * @param  InObject Object (usually a CDO) whose default sub-objects are to be renamed
 	 */
 	COREUOBJECT_API static void RenameDefaultSubobjects(UObject* InObject);
+
+	/**
+	 * Checks that the sub-objects of a given Verse object are using the correct sub-archetype.
+	 * @param  InObject Object whose default sub-objects we are validating
+	 * @param  InArchetype The archetype of InObject
+	 */
+	COREUOBJECT_API static bool ValidateSubobjectArchetypes(UObject* InObject, UObject* InArchetype);
 
 	// Delegate for detecting unresolved properties during reinstancing
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnPropertyRemoved, const UVerseClass* Class, FName PropertyName);
