@@ -3753,7 +3753,7 @@ public:
 		return {Result, Result == FOpResult::Return ? ReturnSlot.Get(Context) : VValue()};
 	}
 
-	static VTask* Spawn(FRunningContext Context, VValue CalleeValue, VFunction::Args&& IncomingArguments, TArray<TWriteBarrier<VUniqueString>>* NamedArgs, VFunction::Args* NamedArgVals)
+	static FOpResult Spawn(FRunningContext Context, VValue CalleeValue, VFunction::Args&& IncomingArguments, TArray<TWriteBarrier<VUniqueString>>* NamedArgs, VFunction::Args* NamedArgVals)
 	{
 		// This function expects to be run in the open
 		check(!AutoRTFM::IsClosed());
@@ -3767,6 +3767,7 @@ public:
 
 		VFunction::Args Arguments = MoveTemp(IncomingArguments);
 
+		FOpResult::EKind Result = FOpResult::Return;
 		if (VFunction* Callee = CalleeValue.DynamicCast<VFunction>())
 		{
 			TArrayView<TWriteBarrier<VUniqueString>> NamedArgsViewStorage;
@@ -3800,7 +3801,7 @@ public:
 				Task,
 				VValue::EffectDoneMarker());
 
-			Interpreter.Execute();
+			Result = Interpreter.Execute();
 		}
 		else if (VNativeFunction* NativeCallee = CalleeValue.DynamicCast<VNativeFunction>())
 		{
@@ -3816,8 +3817,7 @@ public:
 				CallerSpec.PC,
 				CallerSpec.Frame,
 				Task, [&] {
-					FOpResult OpResult = NativeCallee->Thunk(Context, NativeCallee->Self.Get(), Arguments);
-					V_DIE_IF(OpResult.Kind == FOpResult::EKind::Error);
+					Result = NativeCallee->Thunk(Context, NativeCallee->Self.Get(), Arguments).Kind;
 				});
 		}
 
@@ -3826,7 +3826,13 @@ public:
 			UE_LOG(LogVerseVM, Display, TEXT("\n"));
 		}
 
-		return Task;
+		// TODO: `spawn->native function` calls are not filling in the 'native return value' which causes failure to be returned from the VNI glue.
+		//		 This should be fixed then we can enable this check again for soundness. For now we just return the task regardless.
+		//
+		// We expect Result here to be either Return (the callee completed), Yield (the callee suspended), or Error (a runtime error occurred)
+		// V_DIE_IF(Result == FOpResult::Fail || Result == FOpResult::Block);
+
+		return {Result, *Task};
 	}
 
 	static FOpResult::EKind Resume(FRunningContext Context, VValue ResumeArgument, VTask& Task)
@@ -3924,7 +3930,7 @@ FOpResult VFunction::Invoke(FRunningContext Context, VValue Argument, TWriteBarr
 	return Result;
 }
 
-VTask* VFunction::Spawn(FRunningContext Context, VValue Callee, Args&& Arguments, TArray<TWriteBarrier<VUniqueString>>* NamedArgs /*= nullptr*/, Args* NamedArgVals /*= nullptr*/)
+FOpResult VFunction::Spawn(FRunningContext Context, VValue Callee, Args&& Arguments, TArray<TWriteBarrier<VUniqueString>>* NamedArgs /*= nullptr*/, Args* NamedArgVals /*= nullptr*/)
 {
 	return FInterpreter::Spawn(Context, Callee, MoveTemp(Arguments), NamedArgs, NamedArgVals);
 }
