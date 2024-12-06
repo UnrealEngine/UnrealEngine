@@ -273,8 +273,10 @@ void FHoldoutCompositeSceneViewExtension::RegisterPrimitives_GameThread(const TA
 		if (!CompositePrimitives.Contains(InPrimitiveComponent))
 		{
 			CompositePrimitives.Add(InPrimitiveComponent);
-			InPrimitiveComponent->SetHoldout(bInHoldoutState);
 		}
+
+		// The SetHoldout() function makes changes only if the HoldoutState value differs from the current value.
+		InPrimitiveComponent->SetHoldout(bInHoldoutState);
 	}
 }
 
@@ -292,8 +294,10 @@ void FHoldoutCompositeSceneViewExtension::UnregisterPrimitives_GameThread(const 
 		if (CompositePrimitives.Contains(InPrimitiveComponent))
 		{
 			CompositePrimitives.Remove(InPrimitiveComponent);
-			InPrimitiveComponent->SetHoldout(bInHoldoutState);
 		}
+
+		// The SetHoldout() function makes changes only if the HoldoutState value differs from the current value.
+		InPrimitiveComponent->SetHoldout(bInHoldoutState);
 	}
 }
 
@@ -373,7 +377,9 @@ void FHoldoutCompositeSceneViewExtension::SetupView(FSceneViewFamily& InViewFami
 	for (const TWeakObjectPtr<UPrimitiveComponent>& PrimitivePtr : CompositePrimitives)
 	{
 		TStrongObjectPtr<UPrimitiveComponent> Primitive = PrimitivePtr.Pin();
-		if (Primitive.IsValid())
+		// Collect only those primitives that use the bHoldout flag
+		// The user can directly change this flag outside of this VE.
+		if (Primitive.IsValid() && Primitive->bHoldout)
 		{
 			const FPrimitiveComponentId PrimId = Primitive->GetPrimitiveSceneId();
 
@@ -606,8 +612,11 @@ FScreenPassTexture FHoldoutCompositeSceneViewExtension::PostProcessCompositePass
 
 	if (GetSettings().bApplyFXAA)
 	{
-		// We gamma-encode the result so that FXAA can operate on non-linear colors
-		HoldoutComposite::AddGammaPass(GraphBuilder, InView, CompositeTexture.Texture, 1.0f / HoldoutComposite::DefaultGamma);
+		if (GetSettings().bLinearComposite)
+		{
+			// We gamma-encode the result so that FXAA can operate on non-linear colors
+			HoldoutComposite::AddGammaPass(GraphBuilder, InView, CompositeTexture.Texture, 1.0f / HoldoutComposite::DefaultGamma);
+		}
 
 		static TConsoleVariableData<int32>* CVarFXAAQuality = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.FXAA.Quality"));
 
@@ -631,8 +640,20 @@ FScreenPassTexture FHoldoutCompositeSceneViewExtension::PostProcessCompositePass
 		Encodings.X = static_cast<uint32>(ESceneColorSourceEncoding::sRGB);
 		Encodings.Y = static_cast<uint32>(ESceneColorSourceEncoding::sRGB);
 	}
-	// FXAA received gamma-encoded colors, so we must linearize before compositing.
-	Encodings.Z = static_cast<uint32>(GetSettings().bApplyFXAA);
+
+	// Encodings.Z controls the encoding of the composite texture
+	// A default value of 0 means that the composite is in linear color space
+	if (!GetSettings().bLinearComposite)
+	{
+		// The composite texture is in the sRGB color space and must be encoded in the linear color space
+		Encodings.Z = static_cast<uint32>(ESceneColorSourceEncoding::sRGB);
+	}
+	else if(GetSettings().bApplyFXAA)
+	{
+		// FXAA received gamma-encoded colors, so we must linearize before compositing.
+		Encodings.Z = static_cast<uint32>(ESceneColorSourceEncoding::Gamma);
+	}
+
 
 	FScreenPassRenderTarget Output = Inputs.OverrideOutput;
 	if (!Output.IsValid())

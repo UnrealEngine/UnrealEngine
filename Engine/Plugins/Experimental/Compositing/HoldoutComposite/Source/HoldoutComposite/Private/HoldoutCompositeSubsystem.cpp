@@ -136,16 +136,33 @@ void UHoldoutCompositeSubsystem::SetCompositeTextureOverride(UTexture* InTexture
 	}
 }
 
-bool UHoldoutCompositeSubsystem::ValidateProjectSettings()
+bool UHoldoutCompositeSubsystem::EnableHoldoutSettingsNotification() const
+{
+	return true;
+}
+
+bool UHoldoutCompositeSubsystem::IsProjectSettingsValid()
 {
 	URendererSettings* RendererSettings = GetMutableDefault<URendererSettings>();
 	check(RendererSettings);
 
-	const bool bValidSettings = RendererSettings->bEnableAlphaChannelInPostProcessing && RendererSettings->bDeferredSupportPrimitiveAlphaHoldout;
+	const bool bValidSettings = 
+		RendererSettings->bEnableAlphaChannelInPostProcessing
+		&& RendererSettings->bDeferredSupportPrimitiveAlphaHoldout;
 
-	if (!bValidSettings)
+	return bValidSettings;
+}
+
+bool UHoldoutCompositeSubsystem::ValidateProjectSettings()
+{
+	const bool bValidSettings = IsProjectSettingsValid();
+
+	if (!bValidSettings && EnableHoldoutSettingsNotification())
 	{
 #if WITH_EDITOR
+		URendererSettings* RendererSettings = GetMutableDefault<URendererSettings>();
+		check(RendererSettings);
+
 		// We inform the user and offer them the option to activate project settings.
 		UE_CALL_ONCE([&]{ PrimitiveHoldoutSettingsNotification(RendererSettings); });
 #else

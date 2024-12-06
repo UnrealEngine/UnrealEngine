@@ -17,7 +17,7 @@ class URendererSettings;
  * Composite subsytem used as an interface to the (private) scene view extension.
  */
 UCLASS(BlueprintType, Transient)
-class UHoldoutCompositeSubsystem : public UWorldSubsystem
+class HOLDOUTCOMPOSITE_API UHoldoutCompositeSubsystem : public UWorldSubsystem
 {
 	GENERATED_BODY()
 
@@ -31,37 +31,44 @@ public:
 
 	/* Register a single primitive for compositing. */
 	UFUNCTION(BlueprintCallable, Category = "Holdout Composite")
-	HOLDOUTCOMPOSITE_API void RegisterPrimitive(UPrimitiveComponent* InPrimitiveComponent, bool bInHoldoutState=true);
+	virtual void RegisterPrimitive(UPrimitiveComponent* InPrimitiveComponent, bool bInHoldoutState=true);
 
 	/* Register multiple primitives for compositing. */
-	HOLDOUTCOMPOSITE_API void RegisterPrimitives(const TArray<UPrimitiveComponent*>& InPrimitiveComponents, bool bInHoldoutState=true);
+	virtual void RegisterPrimitives(const TArray<UPrimitiveComponent*>& InPrimitiveComponents, bool bInHoldoutState=true);
 
 	/* Unregister a single primitive from compositing. */
 	UFUNCTION(BlueprintCallable, Category = "Holdout Composite")
-	HOLDOUTCOMPOSITE_API void UnregisterPrimitive(UPrimitiveComponent* InPrimitiveComponent, bool bInHoldoutState=false);
+	virtual void UnregisterPrimitive(UPrimitiveComponent* InPrimitiveComponent, bool bInHoldoutState=false);
 
 	/* Unregister multiple primitives from compositing. */
-	HOLDOUTCOMPOSITE_API void UnregisterPrimitives(const TArray<UPrimitiveComponent*>& InPrimitiveComponents, bool bInHoldoutState=false);
+	virtual void UnregisterPrimitives(const TArray<UPrimitiveComponent*>& InPrimitiveComponents, bool bInHoldoutState=false);
 
 	/* Set additional post-process materials to be applied on the separate composited render. */
 	UFUNCTION(BlueprintCallable, Category = "Holdout Composite")
-	HOLDOUTCOMPOSITE_API void SetCompositePostProcessMaterials(const TArray<UMaterialInterface*>& InMaterials);
+	virtual void SetCompositePostProcessMaterials(const TArray<UMaterialInterface*>& InMaterials);
 
 	/* Remove all post-process materials to be applied on the separate composited render. */
 	UFUNCTION(BlueprintCallable, Category = "Holdout Composite")
-	HOLDOUTCOMPOSITE_API void ResetCompositePostProcessMaterials();
+	virtual void ResetCompositePostProcessMaterials();
 
 	/* Override project default composite settings for the active holdout composite passes. */
 	UFUNCTION(BlueprintCallable, Category = "Holdout Composite")
-	HOLDOUTCOMPOSITE_API void OverrideCompositeSettings(const FHoldoutCompositeSettings& InSettings);
+	virtual void OverrideCompositeSettings(const FHoldoutCompositeSettings& InSettings);
 
 	/* Revert composite settings back to project defaults. */
 	UFUNCTION(BlueprintCallable, Category = "Holdout Composite")
-	HOLDOUTCOMPOSITE_API void ResetCompositeSettings();
+	virtual void ResetCompositeSettings();
 
 	/* Set a texture override to be used instead of the separate composited render. */
 	UFUNCTION(BlueprintCallable, Category = "Holdout Composite")
-	void SetCompositeTextureOverride(UTexture* InTextureOverride);
+	virtual void SetCompositeTextureOverride(UTexture* InTextureOverride);
+
+	/** True if the project settings are valid for the HoldoutComposite plugin to work. */
+	static bool IsProjectSettingsValid();
+
+protected:
+	/** Inherited classes can implement notification in a different way. */
+	virtual bool EnableHoldoutSettingsNotification() const;
 
 private:
 

@@ -17,6 +17,7 @@ FHoldoutCompositeSettings::FHoldoutCompositeSettings()
 	, CompositePassPriority(100 + 1 /* OPENCOLORIO_SCENE_VIEW_EXTENSION_PRIORITY + 1 */)
 	, bOverridesViewUserFlags(false)
 	, CompositeViewUserFlags(0)
+	, bLinearComposite(true)
 { }
 
 UHoldoutCompositePluginSettings::UHoldoutCompositePluginSettings()

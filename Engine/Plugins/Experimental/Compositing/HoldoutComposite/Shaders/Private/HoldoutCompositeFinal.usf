@@ -58,11 +58,6 @@ void MainPS(
     const float2 CompositeUV = (CompositeViewportUV * Composite_ViewportSize + Composite_ViewportMin) * Composite_ExtentInverse;
     float4 CompositeColor = Texture2DSample(CompositeTexture, CompositeSampler, CompositeUV);
 
-#if USE_GLOBAL_EXPOSURE
-    const float GlobalExposure = EyeAdaptationBuffer[0].x;
-    CompositeColor.rgb *= GlobalExposure;
-#endif
-
     BRANCH
     if(Encodings.x == 1)
     {
@@ -74,10 +69,22 @@ void MainPS(
     }
 
     // Optionally linearize composite color
-    if(Encodings.z > 0)
+	BRANCH
+    if(Encodings.z == 1)
     {
         CompositeColor.rgb = pow(CompositeColor.rgb, DisplayGamma.z);
     }
+	else if(Encodings.z == 2)
+    {
+        CompositeColor.rgb = sRGBToLinear(CompositeColor.rgb);
+    }
+
+#if USE_GLOBAL_EXPOSURE
+    // Applying GlobalExposure in linear color space
+    const float GlobalExposure = EyeAdaptationBuffer[0].x;
+    CompositeColor.rgb *= GlobalExposure;
+#endif
+
 
 	// Custom render pass texture has inverted pre-multiplied alpha (like the renderer)
 	if (bIsCustomRenderPassTexture > 0)

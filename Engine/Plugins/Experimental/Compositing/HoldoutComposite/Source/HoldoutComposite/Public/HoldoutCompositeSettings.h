@@ -65,6 +65,10 @@ struct HOLDOUTCOMPOSITE_API FHoldoutCompositeSettings
 	/** User flag for the composite render, allowing per-view material overrides. Active if greater or equal to zero. */
 	UPROPERTY(config, EditAnywhere, Category = HoldoutComposite, AdvancedDisplay, meta = (EditCondition = "bOverridesViewUserFlags"))
 	int32 CompositeViewUserFlags;
+
+	/** If enabled, composite renders in linear colorspace. */
+	UPROPERTY(config, EditAnywhere, Category = HoldoutComposite, AdvancedDisplay)
+	bool bLinearComposite;
 };
 
 /**
