@@ -2603,7 +2603,7 @@ void SBlendSpaceGridWidget::Tick(const FGeometry& AllottedGeometry, const double
 			}
 			else
 			{
-				PreviewPosition = ScreenPositionToSampleValue(LastPreviewingMousePosition, false);
+				PreviewPosition = ScreenPositionToSampleValue(LastPreviewingMousePosition, true);
 			}
 			
 
