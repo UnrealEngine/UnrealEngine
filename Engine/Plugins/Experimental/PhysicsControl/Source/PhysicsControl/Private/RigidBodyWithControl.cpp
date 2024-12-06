@@ -721,35 +721,46 @@ void FAnimNode_RigidBodyWithControl::ApplyControl(FRigidBodyControlRecord& Contr
 }
 
 //======================================================================================================================
+void UpdateBodyFromModifierData(
+	ImmediatePhysics::FActorHandle*    ActorHandle, 
+	ImmediatePhysics::FSimulation*     PhysicsSimulation,
+	const FPhysicsControlModifierData& ModifierData,
+	const FVector&                     SimSpaceGravity)
+{
+	if (ModifierData.MovementType != EPhysicsMovementType::Default)
+	{
+		// Note that there's an early out if there's no change needed, so this should be OK.
+		PhysicsSimulation->SetIsKinematic(
+			ActorHandle,
+			ModifierData.MovementType != EPhysicsMovementType::Simulated);
+	}
+
+	// Note that the actual kinematic targets will be set separately, since they need to be set
+	// for all kinematics whether or not they were under a modifier.
+
+	// Scale gravity
+	float GravityMultiplier = ModifierData.GravityMultiplier;
+	if (GravityMultiplier != 1 && ActorHandle->IsGravityEnabled())
+	{
+		float Mass = (float) ActorHandle->GetMass();
+		FVector AntiGravityForce = SimSpaceGravity * (-Mass * (1.0f - GravityMultiplier));
+		ActorHandle->AddForce(AntiGravityForce);
+	}
+
+	// Set collision
+	PhysicsSimulation->SetHasCollision(
+		ActorHandle, CollisionEnabledHasPhysics(ModifierData.CollisionType));
+}
+
+//======================================================================================================================
 void FAnimNode_RigidBodyWithControl::ApplyModifier(
 	const FRigidBodyModifierRecord& BodyModifierRecord, 
 	const FVector&                  SimSpaceGravity)
 {
-	if (BodyModifierRecord.ActorHandle)
+	if (BodyModifierRecord.ActorHandle && PhysicsSimulation)
 	{
-		if (BodyModifierRecord.ModifierData.MovementType != EPhysicsMovementType::Default)
-		{
-			// Note that there's an early out if there's no change needed, so this should be OK.
-			PhysicsSimulation->SetIsKinematic(
-				BodyModifierRecord.ActorHandle,
-				BodyModifierRecord.ModifierData.MovementType != EPhysicsMovementType::Simulated);
-		}
-
-		// Note that the actual kinematic targets will be set separately, since they need to be set
-		// for all kinematics whether or not they were under a modifier.
-
-		// Scale gravity
-		float GravityMultiplier = BodyModifierRecord.ModifierData.GravityMultiplier;
-		if (GravityMultiplier != 1 && BodyModifierRecord.ActorHandle->IsGravityEnabled())
-		{
-			float Mass = (float) BodyModifierRecord.ActorHandle->GetMass();
-			FVector AntiGravityForce = SimSpaceGravity * (-Mass * (1.0f - GravityMultiplier));
-			BodyModifierRecord.ActorHandle->AddForce(AntiGravityForce);
-		}
-
-		// Set collision
-		PhysicsSimulation->SetHasCollision(
-			BodyModifierRecord.ActorHandle, CollisionEnabledHasPhysics(BodyModifierRecord.ModifierData.CollisionType));
+		UpdateBodyFromModifierData(
+			BodyModifierRecord.ActorHandle, PhysicsSimulation, BodyModifierRecord.ModifierData, SimSpaceGravity);
 	}
 }
 

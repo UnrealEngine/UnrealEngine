@@ -15,7 +15,18 @@
 	"IsBetaVersion": false,
 	"IsExperimentalVersion": true,
 	"Installed": false,
+	"Plugins": [
+		{
+			"Name": "ControlRig",
+			"Enabled": true
+		},
+	],
 	"Modules": [
+		{
+			"Name": "ControlRigPhysics",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		},
 		{
 			"Name": "PhysicsControl",
 			"Type": "Runtime",

@@ -559,6 +559,28 @@ struct PHYSICSCONTROL_API FPhysicsControlData
 
 	bool operator==(const FPhysicsControlData& other) const = default;
 
+	friend FArchive& operator<<(FArchive& Ar, FPhysicsControlData& Data)
+	{
+		Ar << Data.LinearStrength;
+		Ar << Data.LinearDampingRatio;
+		Ar << Data.LinearExtraDamping;
+		Ar << Data.MaxForce;
+		Ar << Data.AngularStrength;
+		Ar << Data.AngularDampingRatio;
+		Ar << Data.AngularExtraDamping;
+		Ar << Data.MaxTorque;
+		Ar << Data.LinearTargetVelocityMultiplier;
+		Ar << Data.AngularTargetVelocityMultiplier;
+		Ar << Data.SkeletalAnimationVelocityMultiplier;
+		Ar << Data.CustomControlPoint;
+		Ar << Data.bEnabled;
+		Ar << Data.bUseCustomControlPoint;
+		Ar << Data.bUseSkeletalAnimation;
+		Ar << Data.bDisableCollision;
+		Ar << Data.bOnlyControlChildObject;
+		return Ar;
+	}
+
 	/** Applies the values that have been flagged as enabled from the sparse data */
 	void UpdateFromSparseData(const FPhysicsControlSparseData& SparseData);
 
@@ -639,26 +661,26 @@ struct PHYSICSCONTROL_API FPhysicsControlData
 
 	/** Whether this control should be enabled */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl)
-	uint8 bEnabled : 1;
+	bool bEnabled;
 
 	/** Whether or not to use the custom control point position */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl)
-	uint8 bUseCustomControlPoint : 1;
+	bool bUseCustomControlPoint;
 
 	/** If true then the target will be applied on top of the skeletal animation (if there is any) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl)
-	uint8 bUseSkeletalAnimation : 1;
+	bool bUseSkeletalAnimation;
 
 	/**
 	 * Whether or not this control should disable collision between the parent and child bodies (only
 	 * has an effect if there is a parent body)
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl)
-	uint8 bDisableCollision : 1;
+	bool bDisableCollision;
 
 	/** If true then the control will only affect the child object, not the parent */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl)
-	uint8 bOnlyControlChildObject : 1;
+	bool bOnlyControlChildObject;
 };
 
 /**
@@ -840,6 +862,16 @@ struct PHYSICSCONTROL_API FPhysicsControlTarget
 		, TargetAngularVelocity(ForceInitToZero)
 		, bApplyControlPointToTarget(false)
 	{
+	}
+
+	friend FArchive& operator<<(FArchive& Ar, FPhysicsControlTarget& Data)
+	{
+		Ar << Data.TargetPosition;
+		Ar << Data.TargetVelocity;
+		Ar << Data.TargetOrientation;
+		Ar << Data.TargetAngularVelocity;
+		Ar << Data.bApplyControlPointToTarget;
+		return Ar;
 	}
 
 	/** The target position of the child body, relative to the parent body */
