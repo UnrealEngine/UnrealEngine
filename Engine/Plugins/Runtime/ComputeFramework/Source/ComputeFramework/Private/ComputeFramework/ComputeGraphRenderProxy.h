@@ -32,6 +32,10 @@ public:
 		TArray<int32> BoundProviderIndices;
 		/** Array of indices for data providers that should trigger a readback. */
 		TArray<int32> ReadbackProviderIndices;
+		/** Indices of data providers that require PreSubmit call. */
+		TArray<int32> PreSubmitProviderIndices;
+		/** Indices of data providers that require PostSubmit call. */
+		TArray<int32> PostSubmitProviderIndices;
 		/** Same size as BoundProviderIndices, non-primary data providers will be forced to present a full view to its data (unified)*/
 		TArray<bool> BoundProviderIsPrimary;
 		/** The index of the special execution data provider in the full graph data provider array. */

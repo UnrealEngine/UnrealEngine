@@ -27,6 +27,7 @@ public:
 	TCHAR const* GetShaderVirtualPath() const override;
 	void GetShaderHash(FString& InOutKey) const override;
 	void GetHLSL(FString& OutHLSL, FString const& InDataInterfaceName) const override;
+	bool GetRequiresPostSubmitCall() const override { return true; }
 	UComputeDataProvider* CreateDataProvider(TObjectPtr<UObject> InBinding, uint64 InInputMask, uint64 InOutputMask) const override;
 	//~ End UComputeDataInterface Interface
 
@@ -74,7 +75,7 @@ public:
 	bool IsValid(FValidationData const& InValidationData) const override;
 	void AllocateResources(FRDGBuilder& GraphBuilder, FAllocationData const& InAllocationData);
 	void GatherDispatchData(FDispatchData const& InDispatchData) override;
-	void PostGraphDispatch(FRDGBuilder& GraphBuilder) const override;
+	void PostSubmit(FRDGBuilder& InGraphBuilder) const override;
 	//~ End FComputeDataProviderRenderProxy Interface
 
 protected:

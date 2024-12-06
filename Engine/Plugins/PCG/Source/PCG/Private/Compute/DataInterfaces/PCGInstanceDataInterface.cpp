@@ -230,16 +230,16 @@ void FPCGInstanceDataProviderProxy::GatherDispatchData(FDispatchData const& InDi
 	}
 }
 
-void FPCGInstanceDataProviderProxy::PostGraphDispatch(FRDGBuilder& GraphBuilder) const
+void FPCGInstanceDataProviderProxy::PostSubmit(FRDGBuilder& InGraphBuilder) const
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGInstanceDataProviderProxy::PostGraphDispatch);
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGInstanceDataProviderProxy::PostSubmit);
 
 	if (NumInstancesAllPrimitives == 0)
 	{
 		return;
 	}
 
-	const FSceneComputeUpdatesBlackboardEntry* SceneComputeUpdatesBB = GraphBuilder.Blackboard.Get<FSceneComputeUpdatesBlackboardEntry>();
+	const FSceneComputeUpdatesBlackboardEntry* SceneComputeUpdatesBB = InGraphBuilder.Blackboard.Get<FSceneComputeUpdatesBlackboardEntry>();
 	if (!SceneComputeUpdatesBB || !ensure(SceneComputeUpdatesBB->SceneComputeUpdates))
 	{
 		UE_LOG(LogPCG, Warning, TEXT("Scene Compute Updates interface missing from graph builder blackboard. Scene will not be updated."));

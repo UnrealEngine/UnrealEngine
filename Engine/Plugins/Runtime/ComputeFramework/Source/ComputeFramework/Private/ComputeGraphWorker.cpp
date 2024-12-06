@@ -236,6 +236,15 @@ void FComputeGraphTaskWorker::SubmitWork(FRDGBuilder& GraphBuilder, FName InExec
 
 		RDG_EVENT_SCOPE(GraphBuilder, "%s:%s:%s", *GraphInvocation.OwnerName.ToString(), *GraphRenderProxy->GraphName.ToString(), *KernelInvocation.KernelName);
 
+		// Pre submit calls.
+		for (int32 DataProviderIndex : KernelInvocation.PreSubmitProviderIndices)
+		{
+			if (FComputeDataProviderRenderProxy* DataProviderProxy = GraphInvocation.DataProviderRenderProxies[DataProviderIndex])
+			{
+				DataProviderProxy->PreSubmit(GraphBuilder);
+			}
+		}
+
 		//todo[CF]: GetDispatchThreadCount() should take the bIsUnified flag directly.
 		ThreadCounts.Reset();
 		int32 NumSubInvocations = GraphInvocation.DataProviderRenderProxies[KernelInvocation.ExecutionProviderIndex]->GetDispatchThreadCount(ThreadCounts);
@@ -303,6 +312,15 @@ void FComputeGraphTaskWorker::SubmitWork(FRDGBuilder& GraphBuilder, FName InExec
 			);
 		}
 
+		// Post submit calls.
+		for (int32 DataProviderIndex : KernelInvocation.PostSubmitProviderIndices)
+		{
+			if (FComputeDataProviderRenderProxy* DataProviderProxy = GraphInvocation.DataProviderRenderProxies[DataProviderIndex])
+			{
+				DataProviderProxy->PostSubmit(GraphBuilder);
+			}
+		}
+
 		// Enqueue readbacks.
 		for (int32 DataProviderIndex : KernelInvocation.ReadbackProviderIndices)
 		{
@@ -329,19 +347,6 @@ void FComputeGraphTaskWorker::SubmitWork(FRDGBuilder& GraphBuilder, FName InExec
 
 					AddEnqueueCopyPass(GraphBuilder, Readback.Readback, ReadbackData.Buffer, Readback.NumBytes);
 				}
-			}
-		}
-	}
-
-	// Let proxies perform any post-graph-dispatch actions.
-	// TODO: Given few proxies currently implement this method, it may be better to record which proxies require this callback rather than calling on all.
-	for (FGraphInvocation const& GraphInvocation : GraphInvocations)
-	{
-		for (const FComputeDataProviderRenderProxy* Proxy : GraphInvocation.DataProviderRenderProxies)
-		{
-			if (Proxy)
-			{
-				Proxy->PostGraphDispatch(GraphBuilder);
 			}
 		}
 	}

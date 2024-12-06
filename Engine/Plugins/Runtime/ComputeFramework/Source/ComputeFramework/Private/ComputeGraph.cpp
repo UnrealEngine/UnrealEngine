@@ -477,9 +477,22 @@ FComputeGraphRenderProxy* UComputeGraph::CreateRenderProxy() const
 							}
 
 							// If the data interface is requesting readback and is a kernel output, register it.
-							if (!GraphEdge.bKernelInput && DataInterface->GetRequiresReadback())
+							if (!GraphEdge.bKernelInput)
 							{
-								Invocation.ReadbackProviderIndices.AddUnique(GraphEdge.DataInterfaceIndex);
+								if (DataInterface->GetRequiresReadback())
+								{
+									Invocation.ReadbackProviderIndices.AddUnique(GraphEdge.DataInterfaceIndex);
+								}
+
+								if (DataInterface->GetRequiresPreSubmitCall())
+								{
+									Invocation.PreSubmitProviderIndices.AddUnique(GraphEdge.DataInterfaceIndex);
+								}
+
+								if (DataInterface->GetRequiresPostSubmitCall())
+								{
+									Invocation.PostSubmitProviderIndices.AddUnique(GraphEdge.DataInterfaceIndex);
+								}
 							}
 						}
 					}

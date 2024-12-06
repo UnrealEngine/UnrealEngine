@@ -49,6 +49,10 @@ public:
 	virtual void GetHLSL(FString& OutHLSL, FString const& InDataInterfaceName) const {}
 	/** Whether a GPU->CPU readback should be scheduled after this data is used as a kernel output. */
 	virtual bool GetRequiresReadback() const { return false; }
+	/** Whether PreSubmit should be called when this data is used as a kernel output. */
+	virtual bool GetRequiresPreSubmitCall() const { return false; }
+	/** Whether PostSubmit should be called when this data is used as a kernel output. */
+	virtual bool GetRequiresPostSubmitCall() const { return false; }
 	/** Get class of UObject required to instantiate a UComputeDataProvider from this interface. */
 	virtual UClass* GetBindingType() const { return nullptr; }
 	/** Instantiate an associated UComputeDataProvider. */

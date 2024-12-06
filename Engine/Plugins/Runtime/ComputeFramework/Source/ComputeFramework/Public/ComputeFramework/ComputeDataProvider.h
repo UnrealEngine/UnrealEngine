@@ -124,8 +124,11 @@ public:
 	/** Data for any readbacks that should be performed. */
 	virtual void GetReadbackData(TArray<FReadbackData>& OutReadbackData) const {}
 
-	/** Called after graph dispatched. */
-	virtual void PostGraphDispatch(FRDGBuilder& GraphBuilder) const {}
+	/** Called immediately prior to every kernel dispatch that outputs to this data. */
+	virtual void PreSubmit(FRDGBuilder& InGraphBuilder) const {}
+
+	/** Called immediately after every kernel dispatch that outputs to this data. */
+	virtual void PostSubmit(FRDGBuilder& InGraphBuilder) const {}
 
 protected:
 	/** Helper for making an FStridedView over the FDispatchData. */
@@ -162,4 +165,8 @@ protected:
 	UE_DEPRECATED(5.2, "Convert to using the new GatherDispatchData() that takes FDispatchData.")
 	virtual void GatherDispatchData(FDispatchSetup const& InDispatchSetup, FCollectedDispatchData& InOutDispatchData) {}
 	//~ End deprecation of old GatherDispatchData() interface.
+
+public:
+	UE_DEPRECATED(5.6, "Use PostSubmit instead.")
+	virtual void PostGraphDispatch(FRDGBuilder& GraphBuilder) const {}
 };
