@@ -246,6 +246,11 @@ namespace FTestHelpers
 	{
 		return This.TestNotEqual(*Description, reinterpret_cast<uint64>(Expression), reinterpret_cast<uint64>(Expected));
 	}
+
+	inline void AddInfo(const FString& Info, FAutomationTestBase& This)
+	{
+		This.AddInfo(*Info);
+	}
 }
 
 #define __AITEST_HELPER_IMPL(What, Actual, Expected, Test, RetVal)\
@@ -257,6 +262,8 @@ namespace FTestHelpers
 
 #define AITEST_EQUAL(What, Actual, Expected) __AITEST_HELPER_IMPL(What, Actual, Expected, TestEqual, false)
 #define AITEST_NOT_EQUAL(What, Actual, Expected) __AITEST_HELPER_IMPL(What, Actual, Expected, TestNotEqual, false)
+
+#define AITEST_INFO(InfoString) FTestHelpers::AddInfo(InfoString, GetTestRunner())
 
 
 //----------------------------------------------------------------------//
