@@ -27,6 +27,7 @@
 #include "SceneTexturesConfig.h"
 #include "Serialization/ShaderKeyGenerator.h"
 #include "ShaderCodeLibrary.h"
+#include "ShaderSerialization.h"
 #include "UObject/UE5ReleaseStreamObjectVersion.h"
 #include "Materials/Material.h"
 #include "MaterialHLSLGenerator.h"
@@ -52,7 +53,6 @@
 #include "Serialization/CompactBinarySerialization.h"
 #include "Serialization/CompactBinaryWriter.h"
 #include "Serialization/MemoryReader.h"
-#include "ShaderSerialization.h"
 #endif
 
 CSV_DECLARE_CATEGORY_MODULE_EXTERN(RENDERCORE_API, Shaders);
@@ -3614,6 +3614,14 @@ FMaterialShaderMap* FMaterialShaderMap::GetFinalizedClone() const
 	return FinalizedClone;
 }
 #endif // WITH_EDITOR
+
+bool FMaterialShaderMap::Serialize(FArchive& Ar, bool bInlineShaderResources, bool bLoadingCooked, bool bInlineShaderCode, const FName& SerializingAsset)
+{
+	FShaderSerializeContext Ctx(Ar);
+	Ctx.bLoadingCooked = bLoadingCooked;
+	Ctx.SerializingAsset = SerializingAsset;
+	return Serialize(Ctx);
+}
 
 bool FMaterialShaderMap::Serialize(FShaderSerializeContext& Ctx)
 {

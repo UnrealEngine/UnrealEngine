@@ -1567,13 +1567,7 @@ public:
 	ENGINE_API void Release();
 
 	UE_DEPRECATED(5.5, "Please use overload accepting an FShaderSerializeContext. Note that inlining of shader code into runtime shadermaps is no longer supported. If you rely on this please reach out to the UE rendering team.")
-	bool Serialize(FArchive& Ar, bool bInlineShaderResources = true, bool bLoadingCooked = false, bool bInlineShaderCode = false, const FName& SerializingAsset = NAME_None)
-	{
-		FShaderSerializeContext Ctx(Ar);
-		Ctx.bLoadingCooked = bLoadingCooked;
-		Ctx.SerializingAsset = SerializingAsset;
-		return Serialize(Ctx);
-	}
+	bool Serialize(FArchive& Ar, bool bInlineShaderResources = true, bool bLoadingCooked = false, bool bInlineShaderCode = false, const FName& SerializingAsset = NAME_None);
 
 	/** Serializes the shader map. */
 	bool Serialize(FShaderSerializeContext& Ctx);

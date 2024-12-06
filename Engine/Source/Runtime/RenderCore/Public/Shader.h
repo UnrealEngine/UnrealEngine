@@ -42,7 +42,6 @@
 #include "ShaderParameterMetadata.h"
 #include "ShaderParameters.h"
 #include "ShaderPermutation.h"
-#include "ShaderSerialization.h"
 #include "Templates/RefCounting.h"
 #include "Templates/TypeHash.h"
 #include "Templates/UniquePtr.h"
@@ -83,6 +82,7 @@ class FVertexFactoryType;
 class FRHIShaderBindingLayout;
 struct FShaderCompiledShaderInitializerType;
 struct FShaderCompilerOutput;
+struct FShaderSerializeContext;
 using FShaderMapAssetPaths = TSet<FName>; // Copied from ShaderCodeLibrary.h
 
 /** Define a shader permutation uniquely according to its type, and permutation id.*/
@@ -562,12 +562,7 @@ public:
 	RENDERCORE_API void Finalize();
 
 	UE_DEPRECATED(5.5, "Use overload accepting an FShaderSerializeContext object")
-		void Serialize(FArchive& Ar, bool bLoadingCooked)
-	{
-		FShaderSerializeContext Ctx(Ar);
-		Ctx.bLoadingCooked = bLoadingCooked;
-		Serialize(Ctx);
-	}
+	RENDERCORE_API void Serialize(FArchive& Ar, bool bLoadingCooked);
 
 	RENDERCORE_API void Serialize(FShaderSerializeContext& Ctx);
 #if WITH_EDITORONLY_DATA
@@ -2386,13 +2381,7 @@ public:
 	RENDERCORE_API void FinalizeContent();
 	RENDERCORE_API void UnfreezeContent();
 	UE_DEPRECATED(5.5, "Please use overload accepting an FShaderSerializeContext. Note that inlining of shader code into runtime shadermaps is no longer supported. If you rely on this please reach out to the UE rendering team.")
-	RENDERCORE_API bool Serialize(FArchive& Ar, bool bInlineShaderResources, bool bLoadingCooked, bool bInlineShaderCode = false, const FName& SerializingAsset = NAME_None)
-	{
-		FShaderSerializeContext Ctx(Ar);
-		Ctx.bLoadingCooked = bLoadingCooked;
-		Ctx.SerializingAsset = SerializingAsset;
-		return Serialize(Ctx);
-	}
+	RENDERCORE_API bool Serialize(FArchive& Ar, bool bInlineShaderResources, bool bLoadingCooked, bool bInlineShaderCode = false, const FName& SerializingAsset = NAME_None);
 
 	RENDERCORE_API bool Serialize(FShaderSerializeContext& Ctx);
 

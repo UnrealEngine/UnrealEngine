@@ -8,6 +8,7 @@
 #include "Serialization/MemoryWriter.h"
 #include "Serialization/MemoryReader.h"
 #include "ShaderCompiler.h"
+#include "ShaderSerialization.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "UObject/DevObjectVersion.h"
 #include "NiagaraShaderCompilationManager.h"
@@ -1056,6 +1057,14 @@ FNiagaraShaderMap::~FNiagaraShaderMap()
 	checkSlow(IsInGameThread() || IsAsyncLoading());
 	check(bDeletedThroughDeferredCleanup);
 	check(!bRegistered);
+}
+
+
+bool FNiagaraShaderMap::Serialize(FArchive& Ar, bool bInlineShaderResources, bool bLoadingCooked)
+{
+	FShaderSerializeContext Ctx(Ar);
+	Ctx.bLoadingCooked = bLoadingCooked;
+	return Serialize(Ctx);
 }
 
 bool FNiagaraShaderMap::Serialize(FShaderSerializeContext& Ctx)

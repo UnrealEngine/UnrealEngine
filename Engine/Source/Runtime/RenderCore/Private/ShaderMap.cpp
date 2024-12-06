@@ -5,17 +5,19 @@
 =============================================================================*/
 
 #include "Shader.h"
+
+#include "DataDrivenShaderPlatformInfo.h"
+#include "HAL/LowLevelMemTracker.h"
 #include "Misc/App.h"
 #include "Misc/CoreMisc.h"
+#include "Misc/ScopeLock.h"
 #include "Misc/StringBuilder.h"
-#include "VertexFactory.h"
+#include "ProfilingDebugging/CsvProfiler.h"
 #include "ShaderCodeLibrary.h"
 #include "ShaderCore.h"
-#include "Misc/ScopeLock.h"
+#include "ShaderSerialization.h"
 #include "UObject/RenderingObjectVersion.h"
-#include "HAL/LowLevelMemTracker.h"
-#include "DataDrivenShaderPlatformInfo.h"
-#include "ProfilingDebugging/CsvProfiler.h"
+#include "VertexFactory.h"
 
 static EShaderPermutationFlags GetCurrentShaderPermutationFlags()
 {
@@ -234,6 +236,14 @@ void FShaderMapBase::UnfreezeContent()
 }
 
 #define CHECK_SHADERMAP_DEPENDENCIES (WITH_EDITOR || !(UE_BUILD_SHIPPING || UE_BUILD_TEST))
+
+bool FShaderMapBase::Serialize(FArchive& Ar, bool bInlineShaderResources, bool bLoadingCooked, bool bInlineShaderCode, const FName& SerializingAsset)
+{
+	FShaderSerializeContext Ctx(Ar);
+	Ctx.bLoadingCooked = bLoadingCooked;
+	Ctx.SerializingAsset = SerializingAsset;
+	return Serialize(Ctx);
+}
 
 bool FShaderMapBase::Serialize(FShaderSerializeContext& Ctx)
 {

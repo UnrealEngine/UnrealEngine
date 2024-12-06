@@ -600,12 +600,7 @@ public:
 
 	/** Serializes the shader map. */
 	UE_DEPRECATED(5.5, "Use overload taking a FShaderSerializeContext")
-	NIAGARASHADER_API bool Serialize(FArchive& Ar, bool bInlineShaderResources = true, bool bLoadingCooked = false)
-	{
-		FShaderSerializeContext Ctx(Ar);
-		Ctx.bLoadingCooked = bLoadingCooked;
-		return Serialize(Ctx);
-	}
+	NIAGARASHADER_API bool Serialize(FArchive& Ar, bool bInlineShaderResources = true, bool bLoadingCooked = false);
 
 	NIAGARASHADER_API bool Serialize(FShaderSerializeContext& Ctx);
 

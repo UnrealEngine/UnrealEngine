@@ -20,6 +20,7 @@
 #include "RHIResources.h"	// Access to FRHIRayTracingShader::RayTracingPayloadType requires this
 #include "ShaderCompilerCore.h"
 #include "ShaderCore.h"
+#include "ShaderSerialization.h"
 #include "UObject/RenderingObjectVersion.h"
 
 #if WITH_EDITORONLY_DATA
@@ -374,6 +375,13 @@ void FShaderMapResourceCode::ToString(FStringBuilderBase& OutString) const
 		OutString.Appendf(TEXT("    [%d]: { Hash: %s, Freq: %s, Size: %llu, UncompressedSize: %d }\n"),
 			i, *ShaderHashes[i].ToString(), GetShaderFrequencyString(Res.GetFrequency()), Res.GetCodeBuffer().GetSize(), Res.GetUncompressedSize());
 	}
+}
+
+void FShaderMapResourceCode::Serialize(FArchive& Ar, bool bLoadingCooked)
+{
+	FShaderSerializeContext Ctx(Ar);
+	Ctx.bLoadingCooked = bLoadingCooked;
+	Serialize(Ctx);
 }
 
 void FShaderMapResourceCode::Serialize(FShaderSerializeContext& Ctx)

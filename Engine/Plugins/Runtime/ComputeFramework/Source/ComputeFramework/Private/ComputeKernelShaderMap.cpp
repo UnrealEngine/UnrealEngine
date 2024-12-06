@@ -14,6 +14,7 @@
 #include "Serialization/MemoryWriter.h"
 #include "Serialization/MemoryReader.h"
 #include "ShaderCompiler.h"
+#include "ShaderSerialization.h"
 #include "Stats/StatsMisc.h"
 #include "UObject/UObjectGlobals.h"
 #include "DataDrivenShaderPlatformInfo.h"

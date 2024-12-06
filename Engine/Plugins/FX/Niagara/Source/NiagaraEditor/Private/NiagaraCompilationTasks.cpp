@@ -24,6 +24,7 @@
 #include "Serialization/CompactBinaryWriter.h"
 #include "Serialization/ObjectAndNameAsStringProxyArchive.h"
 #include "ShaderParameterMetadataBuilder.h"
+#include "ShaderSerialization.h"
 
 // needed for AsType...pretty ugly
 #include "NiagaraNodeOutput.h"

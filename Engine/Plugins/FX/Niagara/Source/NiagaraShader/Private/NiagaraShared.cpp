@@ -18,6 +18,7 @@
 #include "UObject/UObjectHash.h"
 #include "PSOPrecache.h"
 #include "ShaderCompiler.h"
+#include "ShaderSerialization.h"
 #include "NiagaraShaderCompilationManager.h"
 #include "Modules/ModuleManager.h"
 #include "NiagaraCustomVersion.h"
