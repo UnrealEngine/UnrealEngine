@@ -65,12 +65,12 @@ namespace Chaos
 
 		void SetData(const FCharacterGroundConstraintDynamicData& InData)
 		{
-			Data = InData;
-
 			if (!CharacterParticle || bDisabled)
 			{
 				return;
 			}
+
+			Data = InData;
 
 			FVec3 NewLocalCharacterPosition = ComputeLocalCharacterPosition();
 
@@ -94,6 +94,20 @@ namespace Chaos
 					Data.TargetDeltaPosition = LocalCharacterPosition - CharacterParticle->GetX() + Data.TargetDeltaPosition;
 				}
 			}
+
+			SetDirtyFlag(EDirtyDataFlags::Data);
+		}
+
+		void SetSettings(const FCharacterGroundConstraintSettings& InSettings)
+		{
+			Settings = InSettings;
+			SetDirtyFlag(EDirtyDataFlags::Settings);
+		}
+
+		FCharacterGroundConstraintSettings& GetSettings_Mutable()
+		{
+			SetDirtyFlag(EDirtyDataFlags::Settings);
+			return Settings;
 		}
 
 		// Declared final so that TPBDConstraintGraphRuleImpl::AddToGraph() does not need to hit vtable
@@ -105,6 +119,17 @@ namespace Chaos
 		{
 			if (InGroundParticle != GroundParticle)
 			{
+				if (InGroundParticle)
+				{
+					if (FPBDRigidParticleHandle* PBDRigid = InGroundParticle->CastToRigidParticle())
+					{
+						if (PBDRigid->Disabled())
+						{
+							InGroundParticle = nullptr;
+						}
+					}
+				}
+
 				if (GroundParticle)
 				{
 					GroundParticle->RemoveConstraintHandle(this);
@@ -115,7 +140,8 @@ namespace Chaos
 					GroundParticle->AddConstraintHandle(this);
 				}
 				LocalCharacterPosition = ComputeLocalCharacterPosition();
-				bGroundParticleChanged = true;
+
+				SetDirtyFlag(EDirtyDataFlags::GroundParticle);
 			}
 		}
 
@@ -125,11 +151,47 @@ namespace Chaos
 		// Get the torque applied by the solver due to this constraint. Units are ML^2/T^2
 		FVec3 GetSolverAppliedTorque() const { return SolverAppliedTorque; }
 
+		bool HasGroundParticleChanged() const
+		{
+			return IsFlagSet(EDirtyDataFlags::GroundParticle);
+		}
+
+		bool HaveSettingsChanged() const
+		{
+			return IsFlagSet(EDirtyDataFlags::Settings);
+		}
+
+		bool HasDataChanged() const
+		{
+			return IsFlagSet(EDirtyDataFlags::Data);
+		}
+
+		void ClearDirtyFlags()
+		{
+			DirtyFlags = 0;
+		}
+
 	private:
 		friend class FCharacterGroundConstraintContainer; // For creation
 		friend class FCharacterGroundConstraintProxy; // For setting the data from the game thread constraint
 		friend class Private::FCharacterGroundConstraintContainerSolver; // For setting the solver force and torque
 		friend class ChaosTest::CharacterGroundConstraintContainerTest; // For testing internals
+
+		enum class EDirtyDataFlags : uint8
+		{
+			GroundParticle	= 1 << 0,
+			Settings		= 1 << 1,
+			Data			= 1 << 2
+		};
+		uint8 DirtyFlags;
+		bool IsFlagSet(EDirtyDataFlags Flag) const 
+		{
+			return (DirtyFlags & (uint8)Flag) == (uint8)Flag;
+		}
+		void SetDirtyFlag(EDirtyDataFlags Flag)
+		{
+			DirtyFlags |= (uint8)Flag;
+		}
 
 		FVec3 ComputeLocalCharacterPosition()
 		{
@@ -157,7 +219,6 @@ namespace Chaos
 		FGeometryParticleHandle* GroundParticle;
 		bool bDisabled = false;
 		bool bEnabledDuringResim;
-		bool bGroundParticleChanged = false;
 		EResimType ResimType = EResimType::FullResim;
 		ESyncState SyncState = ESyncState::InSync;
 	};

@@ -77,6 +77,8 @@ namespace Chaos
 	{
 		if (Constraint_PT && Constraint_PT->IsValid())
 		{
+			Constraint_PT->ClearDirtyFlags();
+
 			if (const FCharacterGroundConstraintSettings* Settings = RemoteData.FindCharacterGroundConstraintSettings(Manager, DataIdx))
 			{
 				Constraint_PT->Settings = *Settings;
@@ -92,7 +94,7 @@ namespace Chaos
 				if (FGeometryParticleHandle* Handle = GetParticleHandleFromProxy(GroundParticleProxy->ParticleProxy))
 				{
 					Constraint_PT->GroundParticle = Handle;
-					Constraint_PT->bGroundParticleChanged = true;
+					Constraint_PT->SetDirtyFlag(FCharacterGroundConstraintHandle::EDirtyDataFlags::GroundParticle);
 				}
 			}
 		}
@@ -142,11 +144,36 @@ namespace Chaos
 		{
 			Buffer.Force = Constraint_PT->GetSolverAppliedForce();
 			Buffer.Torque = Constraint_PT->GetSolverAppliedTorque();
-			Buffer.GroundNormal = Constraint_PT->GetData().GroundNormal;
-			Buffer.GroundDistance = Constraint_PT->GetData().GroundDistance;
-			Buffer.GroundParticle = Constraint_PT->GetGroundParticle();
-			Buffer.TargetDeltaPos = Constraint_PT->GetData().TargetDeltaPosition;
-			Buffer.TargetDeltaFacing = Constraint_PT->GetData().TargetDeltaFacing;
+
+			Buffer.bSettingsChanged = Constraint_PT->HaveSettingsChanged();
+			if (Buffer.bSettingsChanged)
+			{
+				Buffer.Settings = Constraint_PT->GetSettings();
+			}
+
+			Buffer.bDataChanged = Constraint_PT->HasDataChanged();
+			if (Buffer.bDataChanged)
+			{
+				Buffer.Data = Constraint_PT->GetData();
+			}
+
+			Buffer.GroundParticle = nullptr;
+			Buffer.bGroundParticleChanged = Constraint_PT->HasGroundParticleChanged();
+			if (Buffer.bGroundParticleChanged)
+			{
+				if (FGeometryParticleHandle* GroundParticle = Constraint_PT->GetGroundParticle())
+				{
+					if (FPBDRigidParticleHandle* Rigid = GroundParticle->CastToRigidParticle())
+					{
+						if (!Rigid->Disabled())
+						{
+							Buffer.GroundParticle = GroundParticle;
+						}
+					}
+				}
+			}
+
+			Constraint_PT->ClearDirtyFlags();
 		}
 	}
 
@@ -157,29 +184,40 @@ namespace Chaos
 			Constraint_GT->SolverAppliedForce = Buffer.Force;
 			Constraint_GT->SolverAppliedTorque = Buffer.Torque;
 
-			Constraint_GT->ConstraintData.Modify(false, Constraint_GT->DirtyFlags, Constraint_GT->Proxy, [&Buffer](FCharacterGroundConstraintDynamicData& Data) {
-				Data.GroundDistance = Buffer.GroundDistance;
-				Data.GroundNormal = Buffer.GroundNormal;
-				Data.TargetDeltaPosition = Buffer.TargetDeltaPos;
-				Data.TargetDeltaFacing = Buffer.TargetDeltaFacing;
-				});
+			if (Buffer.bDataChanged)
+			{
+				Constraint_GT->ConstraintData.Modify(false, Constraint_GT->DirtyFlags, Constraint_GT->Proxy, [&Buffer](FCharacterGroundConstraintDynamicData& Data) {
+					Data = Buffer.Data;
+					});
+			}
 
-			if (Buffer.GroundParticle && (Buffer.GroundParticle->ParticleIdx != INDEX_NONE))
+			if (Buffer.bSettingsChanged)
 			{
-				FSingleParticlePhysicsProxy* NewGroundProxy = (FSingleParticlePhysicsProxy*)(Buffer.GroundParticle->PhysicsProxy());
-				Constraint_GT->GroundProxy.Modify(false, Constraint_GT->DirtyFlags, Constraint_GT->Proxy, [NewGroundProxy](FParticleProxyProperty& Data)
-					{
-						Data.ParticleProxy = NewGroundProxy;
+				Constraint_GT->ConstraintSettings.Modify(false, Constraint_GT->DirtyFlags, Constraint_GT->Proxy, [&Buffer](FCharacterGroundConstraintSettings& Settings) {
+					Settings = Buffer.Settings;
 					});
 			}
-			else
-			{
-				Constraint_GT->GroundProxy.Modify(false, Constraint_GT->DirtyFlags, Constraint_GT->Proxy, [](FParticleProxyProperty& Data)
-					{
-						Data.ParticleProxy = nullptr;
-					});
-			}
-			
+
+			// Temporarily disabling the write back of the ground particle until we can fix it crashing with an invalid proxy
+
+			//if (Buffer.bGroundParticleChanged)
+			//{
+			//	if (Buffer.GroundParticle && (Buffer.GroundParticle->ParticleIdx != INDEX_NONE))
+			//	{
+			//		FSingleParticlePhysicsProxy* NewGroundProxy = (FSingleParticlePhysicsProxy*)(Buffer.GroundParticle->PhysicsProxy());
+			//		Constraint_GT->GroundProxy.Modify(false, Constraint_GT->DirtyFlags, Constraint_GT->Proxy, [NewGroundProxy](FParticleProxyProperty& Data)
+			//			{
+			//				Data.ParticleProxy = NewGroundProxy;
+			//			});
+			//	}
+			//	else
+			//	{
+			//		Constraint_GT->GroundProxy.Modify(false, Constraint_GT->DirtyFlags, Constraint_GT->Proxy, [](FParticleProxyProperty& Data)
+			//			{
+			//				Data.ParticleProxy = nullptr;
+			//			});
+			//	}
+			//}
 		}
 
 		return true;

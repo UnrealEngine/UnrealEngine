@@ -153,11 +153,12 @@ struct FDirtyCharacterGroundConstraintData : public TBasePullData<FCharacterGrou
 {
 	FVector Force = FVector(0.0);
 	FVector Torque = FVector(0.0);
-	FVector GroundNormal = FVector(0.0, 0.0, 1.0);
-	FVector TargetDeltaPos = FVector(0.0);
-	FReal TargetDeltaFacing = 0.0;
-	FReal GroundDistance = 0.0;
+	FCharacterGroundConstraintSettings Settings;
+	FCharacterGroundConstraintDynamicData Data;
 	FGeometryParticleHandle* GroundParticle = nullptr;
+	bool bSettingsChanged = false;
+	bool bDataChanged = false;
+	bool bGroundParticleChanged = false;
 };
 
 //A simulation frame's result of dirty particles. These are all the particles that were dirtied in this particular sim step

@@ -110,7 +110,7 @@ namespace Chaos
 		{
 			const bool bIsInGraph = Constraint->IsInConstraintGraph();
 			const bool bShouldBeInGraph = Constraint->IsEnabled() && CanEvaluate(Constraint);
-			const bool bShouldUpdateGraph = Constraint->GetGroundParticle() && Constraint->bGroundParticleChanged;
+			const bool bShouldUpdateGraph = Constraint->GetGroundParticle() && Constraint->HasGroundParticleChanged();
 			
 			if (bShouldBeInGraph && !bIsInGraph)
 			{
@@ -124,7 +124,6 @@ namespace Chaos
 			{
 				IslandManager.RemoveConstraint(Constraint);
 				IslandManager.AddConstraint(ContainerId, Constraint, Constraint->GetConstrainedParticles());
-				Constraint->bGroundParticleChanged = false;
 			}
 		}
 	}
