@@ -78,15 +78,19 @@ namespace UE::GameFeatures
 
 	static TAutoConsoleVariable<bool> CVarAsyncLoad(TEXT("GameFeaturePlugin.AsyncLoad"),
 		true,
-		TEXT("Enable to use aysnc loading"));
+		TEXT("Enable to use async loading as well async downloading and registering"));
 
 	static TAutoConsoleVariable<bool> CVarForceAsyncLoad(TEXT("GameFeaturePlugin.ForceAsyncLoad"),
 		false,
-		TEXT("Enable to force use of aysnc loading even if normally not allowed"));
+		TEXT("Enable to force use of async loading even if normally not allowed"));
 
 	static TAutoConsoleVariable<bool> CVarAllowForceMonolithicShaderLibrary(TEXT("GameFeaturePlugin.AllowForceMonolithicShaderLibrary"),
 		true,
 		TEXT("Enable to force only searching for monolithic shader libs when possible"));
+
+	static TAutoConsoleVariable<bool> CVarForceSyncRegisterStartupPlugins(TEXT("GameFeaturePlugin.ForceSyncRegisterStartupPlugins"),
+		true,
+		TEXT("If true, all plugins loaded during startup will be synchronously registered to ensure things are initialized in time, this only applies if AsyncLoad is enabled"));
 
 	static TAutoConsoleVariable<bool> CVarForceSyncLoadShaderLibrary(TEXT("GameFeaturePlugin.ForceSyncLoadShaderLibrary"),
 		true,
@@ -2168,6 +2172,19 @@ struct FGameFeaturePluginState_Mounting : public FGameFeaturePluginState
 		}
 	}
 
+	virtual bool UseAsyncLoading() const override
+	{
+		if (UE::GameFeatures::CVarForceSyncRegisterStartupPlugins.GetValueOnGameThread())
+		{
+			if (UGameFeaturesSubsystem::Get().GetPolicy().IsLoadingStartupPlugins())
+			{
+				return false;
+			}
+		}
+
+		return FGameFeaturePluginState::UseAsyncLoading();
+	}
+
 	virtual void BeginState() override
 	{
 		NumObservedPostMountPausers = 0;
@@ -2968,6 +2985,18 @@ struct FGameFeaturePluginState_Registering : public FGameFeaturePluginState
 		{
 			TryAsyncLoadGameFeatureData(Attempt + 1);
 		}
+	}
+
+	virtual bool UseAsyncLoading() const override
+	{
+		if (UE::GameFeatures::CVarForceSyncRegisterStartupPlugins.GetValueOnGameThread())
+		{
+			if (UGameFeaturesSubsystem::Get().GetPolicy().IsLoadingStartupPlugins())
+			{
+				return false;
+			}
+		}
+		return FGameFeaturePluginState::UseAsyncLoading();
 	}
 
 	virtual void BeginState() override

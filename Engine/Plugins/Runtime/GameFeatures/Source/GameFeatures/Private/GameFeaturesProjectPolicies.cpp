@@ -4,6 +4,7 @@
 #include "GameFeaturesSubsystemSettings.h"
 #include "Interfaces/IPluginManager.h"
 #include "Misc/Paths.h"
+#include "Engine/Engine.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GameFeaturesProjectPolicies)
 
@@ -48,6 +49,23 @@ const TArray<FName> UDefaultGameFeaturesProjectPolicies::GetPreloadBundleStateFo
 		FeatureBundles.Add(UGameFeaturesSubsystemSettings::LoadStateServer);
 	}
 	return FeatureBundles;
+}
+
+bool UGameFeaturesProjectPolicies::IsLoadingStartupPlugins() const
+{
+	if (GIsRunning && GFrameCounter > 2)
+	{
+		// Initial loading can take 2 frames
+		return false;
+	}
+
+	if (IsRunningCommandlet() && GEngine && GEngine->IsInitialized())
+	{
+		// Commandlets may not tick, so done after initialization
+		return false;
+	}
+
+	return true;
 }
 
 bool UGameFeaturesProjectPolicies::GetGameFeaturePluginURL(const TSharedRef<IPlugin>& Plugin, FString& OutPluginURL) const

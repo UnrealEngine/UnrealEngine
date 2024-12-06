@@ -418,7 +418,7 @@ protected:
 	bool AllowIniLoading() const;
 
 	bool AllowAsyncLoading() const;
-	bool UseAsyncLoading() const;
+	virtual bool UseAsyncLoading() const;
 
 private:
 	void CleanupDeferredUpdateCallbacks() const;

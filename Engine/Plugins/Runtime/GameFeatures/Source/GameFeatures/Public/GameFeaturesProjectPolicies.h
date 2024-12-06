@@ -48,6 +48,10 @@ public:
 	// Actions can use this to decide what to load at runtime
 	virtual void GetGameFeatureLoadingMode(bool& bLoadClientData, bool& bLoadServerData) const { bLoadClientData = true; bLoadServerData = true; }
 
+	// Called to determine if we are still during engine startup, which can modify loading behavior.
+	// This defaults to true for the first few frames of a normal game or editor, but can be overridden.
+	virtual bool IsLoadingStartupPlugins() const;
+
 	// Called to determine the plugin URL for a given known Plugin. Can be used if the policy wants to deliver non file based URLs.
 	virtual bool GetGameFeaturePluginURL(const TSharedRef<IPlugin>& Plugin, FString& OutPluginURL) const;
 
