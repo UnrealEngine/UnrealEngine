@@ -59,7 +59,8 @@ void FAnimNode_RetargetPoseFromMesh::Update_AnyThread(const FAnimationUpdateCont
     GetEvaluateGraphExposedInputs().Execute(Context);
 
 	// delta time stored here and passed to retargeter
-	DeltaTime = Context.GetDeltaTime();
+	// NOTE: this must be accumulated as Update can be called multiple times
+	DeltaTime += Context.GetDeltaTime();
 
 	if (RetargetFrom == ERetargetSourceMode::SourcePosePin)
 	{
