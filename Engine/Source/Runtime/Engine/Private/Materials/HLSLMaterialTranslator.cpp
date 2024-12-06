@@ -14296,19 +14296,22 @@ int32 FHLSLMaterialTranslator::SubstrateHorizontalMixing(int32 Background, int32
 }
 
 int32 FHLSLMaterialTranslator::SubstrateHorizontalMixingParameterBlending(
-	int32 Background, int32 Foreground, int32 HorizontalMixCodeChunk, int32 NormalMixCodeChunk, const FString& SharedLocalBasisIndexMacro, FSubstrateOperator* PromoteToOperator)
+	int32 Background, int32 Foreground, int32 HorizontalMixCodeChunk, int32 NormalMixCodeChunk, const FString& SharedLocalBasisIndexMacro, int32 BackgroundBSDFNormalCodeChunk, int32 ForegroundBSDFNormalCodeChunk, FSubstrateOperator* PromoteToOperator)
 {
 	if (Foreground == INDEX_NONE || Background == INDEX_NONE || HorizontalMixCodeChunk == INDEX_NONE || NormalMixCodeChunk == INDEX_NONE)
 	{
 		return INDEX_NONE;
 	}
 
+	const int32 BackgroundNoV = Saturate(Dot(BackgroundBSDFNormalCodeChunk, CameraVector()));
+	const int32 ForegroundNoV = Saturate(Dot(ForegroundBSDFNormalCodeChunk, CameraVector()));
+
 	if (PromoteToOperator)
 	{
 		check(PromoteToOperator->Index != INDEX_NONE);
 		check(PromoteToOperator->BSDFIndex != INDEX_NONE);
 		return AddCodeChunk(
-			MCT_Substrate, TEXT("Parameters.%s.PromoteParameterBlendedBSDFToOperator(SubstrateHorizontalMixingParameterBlending(%s, %s, %s, %s, %s, Parameters.%s.Types), %u, %u, %u, %u)"),
+			MCT_Substrate, TEXT("Parameters.%s.PromoteParameterBlendedBSDFToOperator(SubstrateHorizontalMixingParameterBlending(%s, %s, %s, %s, %s, Parameters.%s.Types, %s, %s), %u, %u, %u, %u)"),
 			*GetParametersSubstrateTreeName(CurrentSubstrateCompilationContext),
 			*GetParameterCode(Background),
 			*GetParameterCode(Foreground),
@@ -14316,6 +14319,8 @@ int32 FHLSLMaterialTranslator::SubstrateHorizontalMixingParameterBlending(
 			*GetParameterCode(NormalMixCodeChunk),
 			*SharedLocalBasisIndexMacro,
 			*GetParametersSharedLocalBasesName(CurrentSubstrateCompilationContext),
+			*GetParameterCode(BackgroundNoV),
+			*GetParameterCode(ForegroundNoV),
 			PromoteToOperator->Index,
 			PromoteToOperator->BSDFIndex,
 			PromoteToOperator->LayerDepth,
@@ -14324,13 +14329,15 @@ int32 FHLSLMaterialTranslator::SubstrateHorizontalMixingParameterBlending(
 	}
 
 	return AddCodeChunk(
-		MCT_Substrate, TEXT("SubstrateHorizontalMixingParameterBlending(%s, %s, %s, %s, %s, Parameters.%s.Types)"),
+		MCT_Substrate, TEXT("SubstrateHorizontalMixingParameterBlending(%s, %s, %s, %s, %s, Parameters.%s.Types, %s, %s)"),
 		*GetParameterCode(Background),
 		*GetParameterCode(Foreground),
 		*GetParameterCode(HorizontalMixCodeChunk),
 		*GetParameterCode(NormalMixCodeChunk),
 		*SharedLocalBasisIndexMacro,
-		*GetParametersSharedLocalBasesName(CurrentSubstrateCompilationContext)
+		*GetParametersSharedLocalBasesName(CurrentSubstrateCompilationContext),
+		*GetParameterCode(BackgroundNoV),
+		*GetParameterCode(ForegroundNoV)
 	);
 }
 
@@ -14352,7 +14359,7 @@ int32 FHLSLMaterialTranslator::SubstrateVerticalLayering(int32 Top, int32 Base, 
 	);
 }
 
-int32 FHLSLMaterialTranslator::SubstrateVerticalLayeringParameterBlending(int32 Top, int32 Base, int32 Thickness, const FString& SharedLocalBasisIndexMacro, int32 TopBSDFNormalCodeChunk, FSubstrateOperator* PromoteToOperator)
+int32 FHLSLMaterialTranslator::SubstrateVerticalLayeringParameterBlending(int32 Top, int32 Base, int32 Thickness, const FString& SharedLocalBasisIndexMacro, int32 TopBSDFNormalCodeChunk, int32 BaseBSDFNormalCodeChunk, FSubstrateOperator* PromoteToOperator)
 {
 	if (Top == INDEX_NONE || Base == INDEX_NONE)
 	{
@@ -14361,18 +14368,21 @@ int32 FHLSLMaterialTranslator::SubstrateVerticalLayeringParameterBlending(int32 
 
 	const FString ThicknessCode = Thickness != INDEX_NONE ? GetParameterCode(Thickness) : TEXT("NONE");
 
+	const int32 TopNoV  = Saturate(Dot(TopBSDFNormalCodeChunk, CameraVector()));
+	const int32 BaseNoV = Saturate(Dot(BaseBSDFNormalCodeChunk, CameraVector()));
+
 	if (PromoteToOperator)
 	{
 		check(PromoteToOperator->Index != INDEX_NONE);
 		check(PromoteToOperator->BSDFIndex != INDEX_NONE);
 		return AddCodeChunk(
-			MCT_Substrate, TEXT("Parameters.%s.PromoteParameterBlendedBSDFToOperator(SubstrateVerticalLayeringParameterBlending(%s, %s, %s, dot(%s, %s)), %u, %u, %u, %u) /* Thickness = %s */"),
+			MCT_Substrate, TEXT("Parameters.%s.PromoteParameterBlendedBSDFToOperator(SubstrateVerticalLayeringParameterBlending(%s, %s, %s, %s, %s), %u, %u, %u, %u) /* Thickness = %s */"),
 			*GetParametersSubstrateTreeName(CurrentSubstrateCompilationContext),
 			*GetParameterCode(Top),
 			*GetParameterCode(Base),
 			*SharedLocalBasisIndexMacro,
-			*GetParameterCode(TopBSDFNormalCodeChunk),
-			*GetParameterCode(CameraVector()),
+			*GetParameterCode(TopNoV),
+			*GetParameterCode(BaseNoV),
 			PromoteToOperator->Index,
 			PromoteToOperator->BSDFIndex,
 			PromoteToOperator->LayerDepth,
@@ -14382,12 +14392,12 @@ int32 FHLSLMaterialTranslator::SubstrateVerticalLayeringParameterBlending(int32 
 	}
 
 	return AddCodeChunk(
-		MCT_Substrate, TEXT("SubstrateVerticalLayeringParameterBlending(%s, %s, %s, dot(%s, %s)) /* Thickness = %s */"),
+		MCT_Substrate, TEXT("SubstrateVerticalLayeringParameterBlending(%s.InlinedBSDF, %s.InlinedBSDF, %s, %s, %s) /* Thickness = %s */"),
 		*GetParameterCode(Top),
 		*GetParameterCode(Base),
 		*SharedLocalBasisIndexMacro,
-		*GetParameterCode(TopBSDFNormalCodeChunk),
-		*GetParameterCode(CameraVector()),
+		*GetParameterCode(TopNoV),
+		*GetParameterCode(BaseNoV),
 		*ThicknessCode
 	);
 }
@@ -14408,24 +14418,29 @@ int32 FHLSLMaterialTranslator::SubstrateAdd(int32 A, int32 B, int OperatorIndex,
 	);
 }
 
-int32 FHLSLMaterialTranslator::SubstrateAddParameterBlending(int32 A, int32 B, int32 AMixWeight, const FString& SharedLocalBasisIndexMacro, FSubstrateOperator* PromoteToOperator)
+int32 FHLSLMaterialTranslator::SubstrateAddParameterBlending(int32 A, int32 B, int32 AMixWeight, const FString& SharedLocalBasisIndexMacro, int32 ABSDFNormalCodeChunk, int32 BBSDFNormalCodeChunk, FSubstrateOperator* PromoteToOperator)
 {
 	if (A == INDEX_NONE || B == INDEX_NONE)
 	{
 		return INDEX_NONE;
 	}
 
+	const int32 ANoV = Saturate(Dot(ABSDFNormalCodeChunk, CameraVector()));
+	const int32 BNoV = Saturate(Dot(BBSDFNormalCodeChunk, CameraVector()));
+
 	if (PromoteToOperator)
 	{
 		check(PromoteToOperator->Index != INDEX_NONE);
 		check(PromoteToOperator->BSDFIndex != INDEX_NONE);
 		return AddCodeChunk(
-			MCT_Substrate, TEXT("Parameters.%s.PromoteParameterBlendedBSDFToOperator(SubstrateAddParameterBlending(%s, %s, %s, %s), %u, %u, %u, %u)"),
+			MCT_Substrate, TEXT("Parameters.%s.PromoteParameterBlendedBSDFToOperator(SubstrateAddParameterBlending(%s, %s, %s, %s, %s, %s), %u, %u, %u, %u)"),
 			*GetParametersSubstrateTreeName(CurrentSubstrateCompilationContext),
 			*GetParameterCode(A),
 			*GetParameterCode(B),
 			*GetParameterCode(AMixWeight),
 			*SharedLocalBasisIndexMacro,
+			*GetParameterCode(ANoV),
+			*GetParameterCode(BNoV),
 			PromoteToOperator->Index,
 			PromoteToOperator->BSDFIndex,
 			PromoteToOperator->LayerDepth,
@@ -14434,11 +14449,13 @@ int32 FHLSLMaterialTranslator::SubstrateAddParameterBlending(int32 A, int32 B, i
 	}
 
 	return AddCodeChunk(
-		MCT_Substrate, TEXT("SubstrateAddParameterBlending(%s, %s, %s, %s)"),
+		MCT_Substrate, TEXT("SubstrateAddParameterBlending(%s, %s, %s, %s, %s, %s)"),
 		*GetParameterCode(A),
 		*GetParameterCode(B),
 		*GetParameterCode(AMixWeight),
-		*SharedLocalBasisIndexMacro
+		*SharedLocalBasisIndexMacro,
+		*GetParameterCode(ANoV),
+		*GetParameterCode(BNoV)
 	);
 }
 

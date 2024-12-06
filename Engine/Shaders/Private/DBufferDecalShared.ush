@@ -303,9 +303,11 @@ void ApplyDBufferData(in FSubstrateDBuffer SubstrateDBufferData, inout FSubstrat
 					SubstrateDecalHeader.SubstrateConvertFromDBuffer(LocalSubstrateDBufferData, SubstrateDecalData);
 
 					// Parameters blend attributes
-					const float Coverage = SubstrateDecalData.Layers[l].BSDFs[i].Coverage;
-					const float DummyNoV = 1;
-					BSDF = SubstrateVerticalLayeringParameterBlending(SubstrateDecalData.Layers[l].BSDFs[i], BSDF, BasisIndex, DummyNoV);
+					// SUBSTRATE_TODO BasisIndex is not defined... This is an experimental mode that will need revisiting when the time is right.
+					FSubstrateData SubstrateDataForBSDF;
+					SubstrateDataForBSDF.InlinedBSDF = BSDF;
+					const float DummyNoV = 1.0f;
+					BSDF = SubstrateVerticalLayeringParameterBlendingForDecal(SubstrateDecalData.Layers[l].BSDFs[i], SubstrateDataForBSDF, BasisIndex, DummyNoV, DummyNoV).InlinedBSDF; 
 				}
 				#endif // SUBSTRATE_DBUFFER_BLENDING_MODE
 				break;
