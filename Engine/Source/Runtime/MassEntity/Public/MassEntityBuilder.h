@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "MassArchetypeTypes.h"
 #include "MassEntityConcepts.h"
 #include "MassEntityHandle.h"
 #include "MassEntityTypes.h"
@@ -74,6 +75,16 @@ struct MASSENTITY_API FEntityBuilder
 	 */
 	FMassEntityHandle Commit();
 
+	/**
+	 * A wrapper for "Commit" call that, once that's done, prepares the builder for another commit, forgetting the
+	 * handle for the entity just created, and reverting the state back to "ReadyToCommit"
+	 * @see Commit
+	 */
+	FMassEntityHandle CommitAndReprepare();
+
+	/** if the builder is in "Committed" state it will roll back to ReadyToSubmit and reset the stored entity handle */
+	void Reprepare();
+
 	/** Resets the builder to its initial state, discarding all previous entity configurations. */
 	void Reset();
 
@@ -85,7 +96,7 @@ struct MASSENTITY_API FEntityBuilder
 	 * @return A reference to the added fragment.
 	 */
 	template<typename T, typename... TArgs>
-	T& Add_GetRef(TArgs&&... InArgs) requires (!(CTag<T> || CChunkFragment<T>));
+	T& Add_GetRef(TArgs&&... InArgs) requires (CElement<T> && !(CTag<T> || CChunkFragment<T>));
 
 	/**
 	 * Adds a fragment of type T to the entity and returns a reference to it, constructing it with the provided arguments.
@@ -93,7 +104,7 @@ struct MASSENTITY_API FEntityBuilder
 	 * @return A reference to the added fragment.
 	 */
 	template<typename T, typename... TArgs>
-	T& GetOrCreate(TArgs&&... InArgs) requires (!(CTag<T> || CChunkFragment<T>));
+	T& GetOrCreate(TArgs&&... InArgs) requires (CElement<T> && !(CTag<T> || CChunkFragment<T>));
 
 	/**
 	 * Adds a tag of type T to the entity.
@@ -114,7 +125,7 @@ struct MASSENTITY_API FEntityBuilder
 	 * @return Reference to this FEntityBuilder for method chaining.
 	 */
 	template<typename T, typename... TArgs>
-	FEntityBuilder& Add(TArgs&&... InArgs) requires (!(CTag<T> || CChunkFragment<T>));
+	FEntityBuilder& Add(TArgs&&... InArgs) requires (CElement<T> && !(CTag<T> || CChunkFragment<T>));
 
 	/**
 	 * Finds and retrieves a pointer to a fragment of type T if it exists.
@@ -122,10 +133,12 @@ struct MASSENTITY_API FEntityBuilder
 	 * @return Pointer to the fragment, or nullptr if it does not exist.
 	 */
 	template<typename T>
-	T* Find();
+	T* Find() requires (CElement<T> && !(CTag<T> || CChunkFragment<T>));
 
 	/** Converts the builder to a FMassEntityHandle, reserving the entity handle if not already committed. */
 	[[nodiscard]] FMassEntityHandle GetEntityHandle() const;
+
+	[[nodiscard]] FMassArchetypeHandle GetArchetypeHandle();
 
 	/** Checks whether the builder is in a valid, expected state */
 	bool IsValid() const;
@@ -136,27 +149,39 @@ struct MASSENTITY_API FEntityBuilder
 	/** @return whether the builder has already committed the data */
 	bool IsCommitted() const;
 
+protected:
+	void CacheSharedFragmentValue();
+	void CacheArchetypeHandle();
+
 private:
 	TSharedRef<FMassEntityManager> EntityManager;
 	mutable FMassEntityHandle EntityHandle;
 
 	FMassArchetypeCompositionDescriptor Composition;
 
+	FMassArchetypeSharedFragmentValues CachedSharedFragmentValues;
+	FMassArchetypeHandle CachedArchetypeHandle;
+
 	template<CFragment T> 
-	TArray<FInstancedStruct>& GetInstancedStructContainer() 
+	TArray<FInstancedStruct>& GetInstancedStructContainerInternal() 
 	{ 
 		return Fragments; 
 	}
 
 	template<CSharedFragment T> 
-	TArray<FInstancedStruct>& GetInstancedStructContainer() 
-	{ 
+	TArray<FInstancedStruct>& GetInstancedStructContainerInternal() 
+	{
+		// Resetting the cached shared values because this function is always called 
+		// with the intent to modify the contents of SharedFragments, invalidating the
+		// cached data anyway 
+		CachedSharedFragmentValues.Reset();
 		return SharedFragments; 
 	}
 
 	template<CConstSharedFragment T> 
-	TArray<FInstancedStruct>& GetInstancedStructContainer() 
-	{ 
+	TArray<FInstancedStruct>& GetInstancedStructContainerInternal() 
+	{
+		CachedSharedFragmentValues.Reset();
 		return ConstSharedFragments; 
 	}
 
@@ -209,6 +234,7 @@ FEntityBuilder& FEntityBuilder::Add()
 {
 	Composition.Tags.Add<T>();
 	State = EState::ReadyToCommit;
+	CachedArchetypeHandle = FMassArchetypeHandle();
 	return *this;
 }
 
@@ -217,35 +243,38 @@ FEntityBuilder& FEntityBuilder::Add()
 {
 	Composition.ChunkFragments.Add<T>();
 	State = EState::ReadyToCommit;
+	CachedArchetypeHandle = FMassArchetypeHandle();
 	return *this;
 }
 
 template<typename T, typename... TArgs>
-FEntityBuilder& FEntityBuilder::Add(TArgs&&... InArgs) requires (!(CTag<T> || CChunkFragment<T>))
+FEntityBuilder& FEntityBuilder::Add(TArgs&&... InArgs) requires (CElement<T> && !(CTag<T> || CChunkFragment<T>))
 {
 	Add_GetRef<T>(InArgs...);
 	return *this;
 }
 
 template<typename T, typename... TArgs>
-T& FEntityBuilder::Add_GetRef(TArgs&&... InArgs) requires (!(CTag<T> || CChunkFragment<T>))
+T& FEntityBuilder::Add_GetRef(TArgs&&... InArgs) requires (CElement<T> && !(CTag<T> || CChunkFragment<T>))
 {
 	State = EState::ReadyToCommit;
 
 	if (ensureMsgf(GetBitSetBuilder<T>().template Contains<T>() == false, TEXT("Element of type %s has already been added"), *T::StaticStruct()->GetName()))
 	{
 		GetBitSetBuilder<T>().template Add<T>();
-		return GetInstancedStructContainer<T>().Add_GetRef(FInstancedStruct::Make<T>(InArgs...)).template GetMutable<T>();
+		CachedArchetypeHandle = FMassArchetypeHandle();
+
+		return GetInstancedStructContainerInternal<T>().Add_GetRef(FInstancedStruct::Make<T>(InArgs...)).template GetMutable<T>();
 	}
 
-	return GetInstancedStructContainer<T>().FindByPredicate([](const FInstancedStruct& ExistingElement)
+	return GetInstancedStructContainerInternal<T>().FindByPredicate([](const FInstancedStruct& ExistingElement)
 		{
 			return ExistingElement.GetScriptStruct() == T::StaticStruct();
 		})->template GetMutable<T>();
 }
 
 template<typename T, typename... TArgs>
-T& FEntityBuilder::GetOrCreate(TArgs&&... InArgs) requires (!(CTag<T> || CChunkFragment<T>))
+T& FEntityBuilder::GetOrCreate(TArgs&&... InArgs) requires (CElement<T> && !(CTag<T> || CChunkFragment<T>))
 {
 	State = EState::ReadyToCommit;
 
@@ -253,7 +282,7 @@ T& FEntityBuilder::GetOrCreate(TArgs&&... InArgs) requires (!(CTag<T> || CChunkF
 	if (GetBitSetBuilder<T>().template Contains<T>())
 	{
 		// replace
-		ElementFound = GetInstancedStructContainer<T>().FindByPredicate([](const FInstancedStruct& ExistingElement)
+		ElementFound = GetInstancedStructContainerInternal<T>().FindByPredicate([](const FInstancedStruct& ExistingElement)
 		{
 			return ExistingElement.GetScriptStruct() == T::StaticStruct();
 		});
@@ -264,18 +293,20 @@ T& FEntityBuilder::GetOrCreate(TArgs&&... InArgs) requires (!(CTag<T> || CChunkF
 	else
 	{
 		GetBitSetBuilder<T>().template Add<T>();
-		ElementFound = &GetInstancedStructContainer<T>().Add_GetRef(FInstancedStruct::Make<T>(InArgs...));
+		CachedArchetypeHandle = FMassArchetypeHandle();
+
+		ElementFound = &GetInstancedStructContainerInternal<T>().Add_GetRef(FInstancedStruct::Make<T>(InArgs...));
 	}
 
 	return ElementFound->GetMutable<T>();
 }
 
 template<typename T>
-T* FEntityBuilder::Find()
+T* FEntityBuilder::Find() requires (CElement<T> && !(CTag<T> || CChunkFragment<T>))
 {
 	if (GetBitSetBuilder<T>().template Contains<T>())
 	{
-		FInstancedStruct* ElementFound = GetInstancedStructContainer<T>().FindByPredicate([](const FInstancedStruct& Element)
+		FInstancedStruct* ElementFound = GetInstancedStructContainerInternal<T>().FindByPredicate([](const FInstancedStruct& Element)
 		{
 			return Element.GetScriptStruct() == T::StaticStruct();
 		});

@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MassEntityBuilder.h"
+
+#include "MassCommandBuffer.h"
+#include "MassCommands.h"
 #include "MassEntityManager.h"
 #include "VisualLogger/VisualLogger.h"
 
@@ -106,6 +109,8 @@ FEntityBuilder::~FEntityBuilder()
 
 FMassEntityHandle FEntityBuilder::Commit()
 {
+	// @todo consider locking every builder instance to a single thread to prevent concurent add/flush
+
 	if (!testableEnsureMsgf(State != EState::Committed, TEXT("Trying to commit an already committed EntityBuilder. This request will be ignored.")))
 	{
 		return EntityHandle;
@@ -118,38 +123,47 @@ FMassEntityHandle FEntityBuilder::Commit()
 	}
 
 	CacheEntityHandle();
-	
-	if (!ensureMsgf(EntityManager->IsProcessing() == false, TEXT("Committing EntityBuilder while Mass processing is in progress is not supported yet.")))
+	CacheSharedFragmentValue();
+	CacheArchetypeHandle();
+
+	if (EntityManager->IsProcessing())
 	{
-		// @todo we need to issue commands in this case
+		// we need to issue commands in this case
+		EntityManager->Defer().PushCommand<FMassDeferredCreateCommand>(
+					[ReservedEntityHandle = EntityHandle, SharedFragmentValues = CachedSharedFragmentValues, ArchetypeHandle = CachedArchetypeHandle, FragmentsCopy = Fragments](FMassEntityManager& Manager)
+					{
+						Manager.BuildEntity(ReservedEntityHandle, ArchetypeHandle, SharedFragmentValues);
+						Manager.SetEntityFragmentValues(ReservedEntityHandle, FragmentsCopy);
+					});
 	}
 	else
 	{
 		// directly create the entity
 		TSharedRef<FMassEntityManager::FEntityCreationContext> CreationContext = EntityManager->GetOrMakeCreationContext();
 
-		FMassArchetypeSharedFragmentValues SharedFragmentValues;
-		for (FInstancedStruct& SharedFragmentInstance : SharedFragments)
-		{
-			check(SharedFragmentInstance.IsValid());
-			const FSharedStruct& SharedStruct = EntityManager->GetOrCreateSharedFragment(*SharedFragmentInstance.GetScriptStruct(), SharedFragmentInstance.GetMemory());
-			SharedFragmentValues.AddSharedFragment(SharedStruct);
-		}
-		for (FInstancedStruct& ConstSharedFragmentInstance : ConstSharedFragments)
-		{
-			check(ConstSharedFragmentInstance.IsValid());
-			const FSharedStruct& ConstSharedStruct = EntityManager->GetOrCreateSharedFragment(*ConstSharedFragmentInstance.GetScriptStruct(), ConstSharedFragmentInstance.GetMemory());
-			SharedFragmentValues.AddConstSharedFragment(ConstSharedStruct);
-		}
-
-		FMassArchetypeHandle ArchetypeHandle = EntityManager->CreateArchetype(Composition);
-		EntityManager->BuildEntity(EntityHandle, ArchetypeHandle, SharedFragmentValues);
+		EntityManager->BuildEntity(EntityHandle, CachedArchetypeHandle, CachedSharedFragmentValues);
 		EntityManager->SetEntityFragmentValues(EntityHandle, Fragments);
 	}
 
 	State = EState::Committed;
 
 	return EntityHandle;
+}
+
+FMassEntityHandle FEntityBuilder::CommitAndReprepare()
+{
+	FMassEntityHandle CreatedEntity = Commit();
+	Reprepare();
+	return CreatedEntity;
+}
+
+void FEntityBuilder::Reprepare()
+{
+	if (ensureMsgf(State == EState::Committed, TEXT("Expected to be called only on Committed builders")))
+	{
+		EntityHandle.Reset();
+		State = EState::ReadyToCommit;
+	}
 }
 
 void FEntityBuilder::Reset()
@@ -186,6 +200,41 @@ void FEntityBuilder::CacheEntityHandle() const
 	{
 		checkf(State != EState::Committed, TEXT("Reserving an entity while the builder has already committed. This should not happen. Indicates an error during builder copying from another instance."))
 		EntityHandle = EntityManager->ReserveEntity();
+	}
+}
+
+void FEntityBuilder::CacheArchetypeHandle()
+{
+	if (CachedArchetypeHandle.IsValid() == false)
+	{
+		CachedArchetypeHandle = EntityManager->CreateArchetype(Composition);
+	}
+}
+
+FMassArchetypeHandle FEntityBuilder::GetArchetypeHandle()
+{
+	CacheArchetypeHandle();
+	return CachedArchetypeHandle;
+}
+
+void FEntityBuilder::CacheSharedFragmentValue()
+{
+	if (CachedSharedFragmentValues.IsEmpty())
+	{
+		for (FInstancedStruct& SharedFragmentInstance : SharedFragments)
+		{
+			check(SharedFragmentInstance.IsValid());
+			const FSharedStruct& SharedStruct = EntityManager->GetOrCreateSharedFragment(*SharedFragmentInstance.GetScriptStruct(), SharedFragmentInstance.GetMemory());
+			CachedSharedFragmentValues.AddSharedFragment(SharedStruct);
+		}
+		for (FInstancedStruct& ConstSharedFragmentInstance : ConstSharedFragments)
+		{
+			check(ConstSharedFragmentInstance.IsValid());
+			const FSharedStruct& ConstSharedStruct = EntityManager->GetOrCreateSharedFragment(*ConstSharedFragmentInstance.GetScriptStruct(), ConstSharedFragmentInstance.GetMemory());
+			CachedSharedFragmentValues.AddConstSharedFragment(ConstSharedStruct);
+		}
+
+		CachedSharedFragmentValues.Sort();
 	}
 }
 

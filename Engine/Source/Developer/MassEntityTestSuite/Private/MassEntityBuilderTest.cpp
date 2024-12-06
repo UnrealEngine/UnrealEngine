@@ -4,6 +4,8 @@
 #include "MassEntityTestTypes.h"
 #include "MassEntityBuilder.h"
 #include "MassEntityManager.h"
+#include "MassExecutionContext.h"
+#include "MassExecutor.h"
 
 
 #define LOCTEXT_NAMESPACE "MassTest"
@@ -348,6 +350,145 @@ namespace UE::Mass::Test::EntityBuilder
 		}
 	};
 	IMPLEMENT_AI_INSTANT_TEST(FPassOver, "System.Mass.EntityBuilder.PassOver");
+
+	struct FBuilderReuse : FEntityTestBase
+	{
+		virtual bool InstantTest() override
+		{
+			FEntityBuilder Builder = EntityManager->MakeEntityBuilder();
+			Builder.Add<FTestFragment_Int>();
+
+			auto TestBuilder = [this, &Builder](const FMassArchetypeHandle& ExpectedArchetype)-> bool
+			{
+				TArray<const FMassEntityHandle> Entities = {
+					Builder.CommitAndReprepare()
+					, Builder.CommitAndReprepare()
+				};
+
+				const FMassArchetypeHandle LocalArchetype = Builder.GetArchetypeHandle();
+				AITEST_NOT_EQUAL("Two entities created sequentially", Entities[0], Entities[1]);
+				AITEST_EQUAL("Entities' archetype", EntityManager->GetArchetypeForEntity(Entities[0]), EntityManager->GetArchetypeForEntity(Entities[1]));
+				AITEST_EQUAL("Builders archetype and entities' archetype", Builder.GetArchetypeHandle(), EntityManager->GetArchetypeForEntity(Entities[0]))
+				AITEST_TRUE("Archetype matches expectations", EntityManager->GetArchetypeForEntity(Entities[0]) == ExpectedArchetype);
+				return true;
+			};
+
+			if (TestBuilder(IntsArchetype))
+			{
+				Builder.Add<FTestFragment_Float>();
+				return TestBuilder(FloatsIntsArchetype);
+			}
+
+			return false;
+		}
+	};
+	IMPLEMENT_AI_INSTANT_TEST(FBuilderReuse, "System.Mass.EntityBuilder.Reuse");
+
+	struct FDuringProcessing : FEntityTestBase
+	{
+		virtual bool InstantTest() override
+		{
+			constexpr int32 NumIterations = 5;
+			// creating a single entity to enforce the execution function of the processor we're going to use to execute
+			// exactly once
+			EntityManager->CreateEntity(IntsArchetype);
+
+			TArray<FMassEntityHandle> EntityHandles;
+
+			constexpr int32 InitialValueToSet = 100;
+			int32 ValueToSet = InitialValueToSet;
+			UMassTestProcessorBase* Processor = NewTestProcessor<UMassTestProcessorBase>(EntityManager);
+			Processor->ForEachEntityChunkExecutionFunction = [&ValueToSet, &EntityHandles](FMassExecutionContext& Context)
+			{
+				FEntityBuilder AsyncBuilder = Context.GetEntityManagerChecked().MakeEntityBuilder();
+				AsyncBuilder.Add<FTestFragment_Int>(ValueToSet++);
+				EntityHandles.Add(AsyncBuilder.Commit());
+			};
+			Processor->EntityQuery.AddRequirement<FTestFragment_Int>(EMassFragmentAccess::ReadOnly);
+
+			FMassProcessingContext ProcessingContext(EntityManager, /*DeltaSeconds=*/0.f);
+			ProcessingContext.bFlushCommandBuffer = false;
+
+			for (int32 Iteration = 0; Iteration < NumIterations; ++Iteration)
+			{
+				Executor::RunProcessorsView(MakeArrayView(reinterpret_cast<UMassProcessor**>(&Processor), 1), ProcessingContext);
+				AITEST_EQUAL(FString::Printf(TEXT("Number of entities after iteration %d"), Iteration), EntityHandles.Num(), Iteration + 1);
+			}
+
+			for (int32 Iteration = 0; Iteration < NumIterations; ++Iteration)
+			{
+				AITEST_FALSE(FString::Printf(TEXT("(NOT) Entity %d is `created`"), Iteration), EntityManager->IsEntityBuilt(EntityHandles[Iteration]));
+			}
+
+			EntityManager->FlushCommands();
+
+			for (int32 Iteration = 0; Iteration < NumIterations; ++Iteration)
+			{
+				AITEST_TRUE(FString::Printf(TEXT("Entity %d is `created`"), Iteration), EntityManager->IsEntityBuilt(EntityHandles[Iteration]));
+				AITEST_TRUE(FString::Printf(TEXT("Entity %d has the right archetype"), Iteration), EntityManager->GetArchetypeForEntity(EntityHandles[Iteration]) == IntsArchetype);
+				if (Iteration + 1 < NumIterations)
+				{
+					AITEST_FALSE(FString::Printf(TEXT("(NOT) Entity handles are the same %d"), Iteration), EntityHandles[Iteration] == EntityHandles[Iteration + 1]);
+				}
+			}
+
+			return true;
+		}
+	};
+	IMPLEMENT_AI_INSTANT_TEST(FDuringProcessing, "System.Mass.EntityBuilder.DuringProcessing");
+
+	struct FSyncBuildingAsyncSubmission : FEntityTestBase
+	{
+		virtual bool InstantTest() override
+		{
+			// creating a single entity to enforce the execution function of the processor we're going to use to execute
+			// exactly once
+			EntityManager->CreateEntity(IntsArchetype);
+
+			FEntityBuilder SyncBuilder = EntityManager->MakeEntityBuilder();
+			SyncBuilder.Add<FTestFragment_Int>();
+
+			const FMassEntityHandle ReservedHandle = SyncBuilder.GetEntityHandle();
+
+			int32 ProcessedEntitiesCount = 0;
+			UMassTestProcessorBase* Processor = NewTestProcessor<UMassTestProcessorBase>(EntityManager);
+			Processor->ForEachEntityChunkExecutionFunction = [&SyncBuilder, &ProcessedEntitiesCount](FMassExecutionContext& Context)
+			{
+				SyncBuilder.Commit();
+				ProcessedEntitiesCount += Context.GetNumEntities();
+			};
+			Processor->EntityQuery.AddRequirement<FTestFragment_Int>(EMassFragmentAccess::ReadOnly);
+
+			FMassProcessingContext ProcessingContext(EntityManager, /*DeltaSeconds=*/0.f);
+			ProcessingContext.bFlushCommandBuffer = false;
+			Executor::RunProcessorsView(MakeArrayView(reinterpret_cast<UMassProcessor**>(&Processor), 1), ProcessingContext);
+
+			AITEST_EQUAL("Number of fully-formed entities expected", ProcessedEntitiesCount, 1);
+			AITEST_EQUAL("The entity handle before and after async commit", ReservedHandle, SyncBuilder.GetEntityHandle());
+			AITEST_TRUE("The Builder is in `Committed` state", SyncBuilder.IsCommitted());
+			// since the commands are not flushed yet, due to ProcessingContext's values, we expect the entity to not be created yet
+			AITEST_FALSE("(NOT) the entity has been created", EntityManager->IsEntityBuilt(ReservedHandle));
+
+			{
+				AITEST_SCOPED_CHECK("Trying to commit an already committed", 1);
+				AITEST_INFO("Second execution of the processor shouldn't change a thing.");
+				Executor::RunProcessorsView(MakeArrayView(reinterpret_cast<UMassProcessor**>(&Processor), 1), ProcessingContext);
+			}
+
+			AITEST_EQUAL("Run 2: The entity handle before and after async commit", ReservedHandle, SyncBuilder.GetEntityHandle());
+			AITEST_TRUE("Run 2: The Builder is in `Committed` state", SyncBuilder.IsCommitted());
+			// since the commands are not flushed yet, due to ProcessingContext's values, we expect the entity to not be created yet
+			AITEST_FALSE("(NOT) Run 2: the entity has been created", EntityManager->IsEntityBuilt(ReservedHandle));
+
+			EntityManager->FlushCommands();
+			int32 ArchetypeEntitiesNum = EntityManager->DebugGetArchetypeEntitiesCount(IntsArchetype);
+			AITEST_EQUAL("Number of entities in the target archetype, after flushing", ArchetypeEntitiesNum, 2);
+			AITEST_TRUE("the entity has been created", EntityManager->IsEntityBuilt(ReservedHandle));
+
+			return true;
+		}
+	};
+	IMPLEMENT_AI_INSTANT_TEST(FSyncBuildingAsyncSubmission, "System.Mass.EntityBuilder.SyncBuildingAsyncSubmission");
 } // UE::Mass::Test::EntityBuilder
 
 UE_ENABLE_OPTIMIZATION_SHIP

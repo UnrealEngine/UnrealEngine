@@ -383,11 +383,7 @@ struct MASSENTITY_API FMassArchetypeSharedFragmentValues
 	}
 
 	uint32 CalculateHash() const;
-
-	SIZE_T GetAllocatedSize() const
-	{
-		return ConstSharedFragments.GetAllocatedSize() + SharedFragments.GetAllocatedSize();
-	}
+	SIZE_T GetAllocatedSize() const;
 
 	void Sort()
 	{
@@ -399,7 +395,11 @@ struct MASSENTITY_API FMassArchetypeSharedFragmentValues
 		}
 	}
 
-	bool IsSorted() const { return bSorted; }
+	bool IsSorted() const;
+
+	bool IsEmpty() const;
+
+	void Reset();
 
 protected:
 	mutable uint32 HashCache = UINT32_MAX;
@@ -697,4 +697,32 @@ template<typename T>
 bool FMassArchetypeCompositionDescriptor::Add()
 {
 	return GetContainer<T>().template Add<T>();
+}
+
+inline SIZE_T FMassArchetypeSharedFragmentValues::GetAllocatedSize() const
+{
+	return SharedFragmentBitSet.GetAllocatedSize()
+		+ ConstSharedFragmentBitSet.GetAllocatedSize()
+		+ ConstSharedFragments.GetAllocatedSize()
+		+ SharedFragments.GetAllocatedSize();
+}
+
+inline bool FMassArchetypeSharedFragmentValues::IsSorted() const
+{
+	return bSorted;
+}
+
+inline bool FMassArchetypeSharedFragmentValues::IsEmpty() const
+{
+	return ConstSharedFragments.IsEmpty() && SharedFragments.IsEmpty();
+}
+
+inline void FMassArchetypeSharedFragmentValues::Reset()
+{
+	HashCache = UINT32_MAX;
+	bSorted = false; 
+	SharedFragmentBitSet.Reset();
+	ConstSharedFragmentBitSet.Reset();
+	ConstSharedFragments.Reset();
+	SharedFragments.Reset();
 }
