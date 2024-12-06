@@ -65,7 +65,7 @@ bool UCharacterMoverComponent::IsSlopeSliding() const
 	{
 		FFloorCheckResult HitResult;
 		const UMoverBlackboard* MoverBlackboard = GetSimBlackboard();
-		if (MoverBlackboard->TryGet(CommonBlackboard::LastFloorResult, HitResult))
+		if (MoverBlackboard && MoverBlackboard->TryGet(CommonBlackboard::LastFloorResult, HitResult))
 		{
 			return HitResult.bBlockingHit && !HitResult.bWalkableFloor;
 		}
