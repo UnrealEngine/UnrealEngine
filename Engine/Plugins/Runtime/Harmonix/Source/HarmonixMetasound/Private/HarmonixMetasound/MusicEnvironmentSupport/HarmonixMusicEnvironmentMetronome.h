@@ -36,6 +36,8 @@ public:
 	virtual float GetCurrentTempo() override;
 	virtual double GetCurrentPositionSeconds() override;
 	virtual FMusicalTime GetMusicalTime() const override;
+
+	virtual void BeginDestroy() override;
 	
 protected:
 	virtual void OnMusicMapSet() override;

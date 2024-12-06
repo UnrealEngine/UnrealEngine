@@ -224,17 +224,27 @@ FMidiSongPos UMusicClockComponent::CalculateSongPosWithOffset(float MsOffset, EC
 
 void UMusicClockComponent::BeginPlay()
 {
+	BeginPlayInternal();
+	Super::BeginPlay();
+}
+
+void UMusicClockComponent::BeginPlayInternal()
+{
 	if (!ClockDriver)
 	{
 		CreateClockDriver();
 	}
 	UMidiClockUpdateSubsystem::TrackMusicClockComponent(this);
-	Super::BeginPlay();
 }
 
 void UMusicClockComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	Super::EndPlay(EndPlayReason);
+	EndPlayInternal();
+}
+
+void UMusicClockComponent::EndPlayInternal()
+{
 	UMidiClockUpdateSubsystem::StopTrackingMusicClockComponent(this);
 	DisconnectFromClockDriver();
 }
@@ -242,6 +252,11 @@ void UMusicClockComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 void UMusicClockComponent::TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+	TickComponentInternal();
+}
+
+void UMusicClockComponent::TickComponentInternal()
+{
 	EnsureClockIsValidForGameFrame();
 	BroadcastSongPosChanges();
 	BroadcastSeekLoopDetections();

@@ -59,7 +59,9 @@ public:
 	UMusicClockComponent();
 
 	void BeginPlay() override;
+	void BeginPlayInternal();
 	void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	void EndPlayInternal();
 
 	UPROPERTY(EditDefaultsOnly, Category = "MusicClock")
 	EMusicClockDriveMethod DriveMethod = EMusicClockDriveMethod::MetaSound;
@@ -384,7 +386,8 @@ public:
 
 public:
 	virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction);
-
+	void TickComponentInternal();
+	
 private:
 	friend struct FMusicClockDriverBase;
 	friend struct FMetasoundMusicClockDriver;
