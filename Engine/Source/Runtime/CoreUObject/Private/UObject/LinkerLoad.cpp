@@ -2146,7 +2146,7 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::FixupImportMap()
 				}
 
 				FCoreRedirectObjectName OldObjectName(GetImportPathName(i)), NewObjectName;
-				ECoreRedirectFlags ObjectRedirectFlags = FCoreRedirects::GetFlagsForTypeName(Import->ClassPackage, Import->ClassName);
+				ECoreRedirectFlags ObjectRedirectFlags = FCoreRedirects::GetFlagsForTypeName(NewClassName.PackageName, NewClassName.ObjectName);
 				const FCoreRedirect* ValueRedirect = nullptr;
 					
 				FCoreRedirects::RedirectNameAndValues(ObjectRedirectFlags, OldObjectName, NewObjectName, &ValueRedirect);
