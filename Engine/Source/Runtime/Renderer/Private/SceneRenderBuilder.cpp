@@ -594,6 +594,8 @@ static void CleanupSceneRenderer(FSceneRenderer* Renderer)
 	{
 		View->WaitForTasks();
 	}
+
+	FViewInfo::DestroyAllSnapshots();
 }
 
 void FSceneRenderProcessor::Cleanup(FRHICommandListImmediate& RHICmdList, FSceneRenderer* Renderer)
