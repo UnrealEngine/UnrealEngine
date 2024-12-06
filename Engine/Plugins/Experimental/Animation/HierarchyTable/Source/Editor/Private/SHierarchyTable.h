@@ -39,10 +39,10 @@ public:
 	};
 
 	void Construct(const FArguments& InArgs, TObjectPtr<UHierarchyTable> InHierarchyTable);
+	~SHierarchyTable();
 
 	// IHierarchyTable
 	int32 GetSelectedEntryIndex() const override;
-	void RegenerateHierarchy() override;
 
 	// FSelfRegisteringEditorUndoClient
 	void PostUndo(bool bSuccess) override;
@@ -72,4 +72,6 @@ private:
 	TObjectPtr<UHierarchyTable> HierarchyTable;
 
 	TObjectPtr<UHierarchyTable_TableTypeHandler> TableHandler;
+
+	FDelegateHandle OnHierarchyChangedHandle;
 };

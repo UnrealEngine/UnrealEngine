@@ -105,9 +105,24 @@ int32 UHierarchyTable::AddEntry(const FHierarchyTableEntryData& Entry)
 
 	const int32 EntryIndex = TableData.Add(Entry);
 #if WITH_EDITOR
-	OnEntryAdded.Broadcast(EntryIndex);
+	OnHierarchyChanged.Broadcast();
 #endif //WITH_EDITOR
 	return EntryIndex;
+}
+
+void UHierarchyTable::AddBulkEntries(const TConstArrayView<FHierarchyTableEntryData> Entries)
+{
+	for (const FHierarchyTableEntryData& Entry : Entries)
+	{
+		if (!HasIdentifier(Entry.Identifier))
+		{
+			TableData.Add(Entry);
+		}
+	}
+
+#if WITH_EDITOR
+	OnHierarchyChanged.Broadcast();
+#endif //WITH_EDITOR
 }
 
 void UHierarchyTable::RemoveEntry(const int32 IndexToRemove)
@@ -133,17 +148,21 @@ void UHierarchyTable::RemoveEntry(const int32 IndexToRemove)
 	}
 
 	TableData.RemoveAt(IndexToRemove);
+
+#if WITH_EDITOR
+	OnHierarchyChanged.Broadcast();
+#endif //WITH_EDITOR
 }
 
 #if WITH_EDITOR
-FDelegateHandle UHierarchyTable::RegisterOnEntryAdded(const FOnEntryAdded::FDelegate& Delegate)
+FDelegateHandle UHierarchyTable::RegisterOnHierarchyChanged(const FOnHierarchyChanged::FDelegate& Delegate)
 {
-	return OnEntryAdded.Add(Delegate);
+	return OnHierarchyChanged.Add(Delegate);
 }
 
-bool UHierarchyTable::UnregisterOnEntryAdded(const FDelegateHandle& Handle)
+bool UHierarchyTable::UnregisterOnHierarchyChanged(const FDelegateHandle& Handle)
 {
-	return OnEntryAdded.Remove(Handle);
+	return OnHierarchyChanged.Remove(Handle);
 }
 #endif //WITH_EDITOR
 
@@ -171,4 +190,13 @@ FHierarchyTableEntryData* const UHierarchyTable::GetMutableTableEntry(const int3
 		return &TableData[EntryIndex];
 	}
 	return nullptr;
+}
+
+void UHierarchyTable::EmptyTable()
+{
+	TableData.Empty();
+
+#if WITH_EDITOR
+	OnHierarchyChanged.Broadcast();
+#endif //WITH_EDITOR
 }

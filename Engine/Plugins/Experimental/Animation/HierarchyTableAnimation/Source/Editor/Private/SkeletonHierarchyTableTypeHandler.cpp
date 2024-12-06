@@ -92,7 +92,6 @@ void UHierarchyTable_TableTypeHandler_Skeleton::ExtendContextMenu(FMenuBuilder& 
 										{
 											const int32 ParentIndex = SelectedIndex == INDEX_NONE ? 0 : SelectedIndex;
 											AddCurve(ParentIndex, FName(InText.ToString()));
-											HierarchyTableView.RegenerateHierarchy();
 										}
 									})
 								.OnVerifyTextChanged_Lambda([this](const FText& InNewText, FText& OutErrorMessage) -> bool
@@ -129,7 +128,6 @@ void UHierarchyTable_TableTypeHandler_Skeleton::ExtendContextMenu(FMenuBuilder& 
 									{
 										AddCurve(ParentIndex, Curve);
 									}
-									HierarchyTableView.RegenerateHierarchy();
 								}),
 							FIsCurveNameMarkedForExclusion::CreateLambda([this](const FName& InName)
 								{
@@ -160,7 +158,6 @@ void UHierarchyTable_TableTypeHandler_Skeleton::ExtendContextMenu(FMenuBuilder& 
 										{
 											const int32 ParentIndex = SelectedIndex == INDEX_NONE ? 0 : SelectedIndex;
 											AddAttribute(ParentIndex, FName(InText.ToString()));
-											HierarchyTableView.RegenerateHierarchy();
 										}
 									})
 								.OnVerifyTextChanged_Lambda([this](const FText& InNewText, FText& OutErrorMessage) -> bool
@@ -189,10 +186,10 @@ void UHierarchyTable_TableTypeHandler_Skeleton::ExtendContextMenu(FMenuBuilder& 
 
 void UHierarchyTable_TableTypeHandler_Skeleton::ConstructHierarchy()
 {
-	const FHierarchyTable_TableType_Skeleton& SkeletonTableType = HierarchyTable->GetTableMetadata<FHierarchyTable_TableType_Skeleton>();
+	HierarchyTable->EmptyTable();
 
+	const FHierarchyTable_TableType_Skeleton& SkeletonTableType = HierarchyTable->GetTableMetadata<FHierarchyTable_TableType_Skeleton>();
 	check(SkeletonTableType.Skeleton);
-	check(HierarchyTable->GetTableData().Num() == 0);
 
 	FInstancedStruct DefaultEntry = HierarchyTable->CreateDefaultValue();
 
@@ -202,6 +199,8 @@ void UHierarchyTable_TableTypeHandler_Skeleton::ConstructHierarchy()
 
 	FReferenceSkeleton RefSkeleton = SkeletonTableType.Skeleton->GetReferenceSkeleton();
 
+	TArray<FHierarchyTableEntryData> EntriesToAdd;
+
 	for (int32 BoneIndex = 0; BoneIndex < RefSkeleton.GetNum(); ++BoneIndex)
 	{
 		FHierarchyTableEntryData EntryData;
@@ -210,8 +209,11 @@ void UHierarchyTable_TableTypeHandler_Skeleton::ConstructHierarchy()
 		EntryData.TablePayload = DefaultTablePayload;
 		EntryData.Payload = BoneIndex == 0 ? DefaultEntry : TOptional<FInstancedStruct>();
 		EntryData.OwnerTable = HierarchyTable;
-		HierarchyTable->AddEntry(EntryData);
+
+		EntriesToAdd.Add(EntryData);
 	}
+
+	HierarchyTable->AddBulkEntries(EntriesToAdd);
 }
 
 bool UHierarchyTable_TableTypeHandler_Skeleton::FactoryConfigureProperties(FInstancedStruct& TableType) const

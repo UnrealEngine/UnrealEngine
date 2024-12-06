@@ -105,7 +105,7 @@ public:
 
 private:
 	// The table metadata stores any data dependent on the table type needed to create and maintain the hierarchy.
-	UPROPERTY(VisibleAnywhere, Category = Default)
+	UPROPERTY(EditAnywhere, Category = Default)
 	FInstancedStruct TableMetadata;
 
 	// The element type is the type that each element is mapped into.
@@ -156,11 +156,15 @@ public:
 
 	const TArray<FHierarchyTableEntryData>& GetTableData() const { return TableData; }
 
+	void EmptyTable();
+
 	const FHierarchyTableEntryData* const GetTableEntry(const int32 EntryIndex) const;
 
 	FHierarchyTableEntryData* const GetMutableTableEntry(const int32 EntryIndex);
 
 	int32 AddEntry(const FHierarchyTableEntryData& Entry);
+
+	void AddBulkEntries(const TConstArrayView<FHierarchyTableEntryData> Entries);
 
 	void RemoveEntry(const int32 Index);
 
@@ -178,12 +182,12 @@ public:
 	}
 
 #if WITH_EDITOR
-	DECLARE_MULTICAST_DELEGATE_OneParam(FOnEntryAdded, int32);
+	DECLARE_MULTICAST_DELEGATE(FOnHierarchyChanged);
 private:
-	FOnEntryAdded OnEntryAdded;
+	FOnHierarchyChanged OnHierarchyChanged;
 
 public:
-	FDelegateHandle RegisterOnEntryAdded(const FOnEntryAdded::FDelegate& Delegate);
-	bool UnregisterOnEntryAdded(const FDelegateHandle& Handle);
+	FDelegateHandle RegisterOnHierarchyChanged(const FOnHierarchyChanged::FDelegate& Delegate);
+	bool UnregisterOnHierarchyChanged(const FDelegateHandle& Handle);
 #endif
 };

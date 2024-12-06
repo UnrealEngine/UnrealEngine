@@ -9,6 +9,8 @@
 #include "SkeletonHierarchyTableTypeHandler.h"
 #include "MaskProfile/MaskProfileColumn.h"
 #include "TimeProfile/TimeProfileColumn.h"
+#include "SkeletonHierarchyTableTypeDetailsCustomization.h"
+#include "PropertyEditorModule.h"
 
 void FHierarchyTableAnimationEditorModule::StartupModule()
 {
@@ -31,6 +33,9 @@ void FHierarchyTableAnimationEditorModule::StartupModule()
 			MakeShared<FHierarchyTableColumn_TimeProfile_TimeFactor>(),
 			MakeShared<FHierarchyTableColumn_TimeProfile_Preview>(),
 		});
+
+	FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
+	PropertyModule.RegisterCustomPropertyTypeLayout(FHierarchyTable_TableType_Skeleton::StaticStruct()->GetFName(), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FHierarchyTableSkeletonTableTypeDetailsCustomization::MakeInstance));
 }
 
 void FHierarchyTableAnimationEditorModule::ShutdownModule()

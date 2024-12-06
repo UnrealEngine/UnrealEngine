@@ -8,12 +8,12 @@
 
 class USkeleton;
 
-USTRUCT()
+USTRUCT(DisplayName = "Skeleton")
 struct FHierarchyTable_TableType_Skeleton final : public FHierarchyTable_TableType
 {
 	GENERATED_BODY()
 
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, Category = Default)
 	TObjectPtr<USkeleton> Skeleton;
 };
 

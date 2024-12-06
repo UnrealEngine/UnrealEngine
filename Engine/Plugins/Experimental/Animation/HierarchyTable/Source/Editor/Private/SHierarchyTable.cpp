@@ -24,6 +24,11 @@ void SHierarchyTable::Construct(const FArguments& InArgs, TObjectPtr<UHierarchyT
 
 	HierarchyTable = InHierarchyTable;
 
+	OnHierarchyChangedHandle = HierarchyTable->RegisterOnHierarchyChanged(UHierarchyTable::FOnHierarchyChanged::FDelegate::CreateLambda([this]()
+	{
+		RegenerateTreeViewItems();
+	}));
+
 	TSharedPtr<SHeaderRow> HeaderRow;
 
 	ChildSlot
@@ -78,6 +83,14 @@ void SHierarchyTable::Construct(const FArguments& InArgs, TObjectPtr<UHierarchyT
 	}
 }
 
+SHierarchyTable::~SHierarchyTable()
+{
+	if (HierarchyTable)
+	{
+		HierarchyTable->UnregisterOnHierarchyChanged(OnHierarchyChangedHandle);
+	}
+}
+
 int32 SHierarchyTable::GetSelectedEntryIndex() const
 {
 	TArray<TSharedPtr<FTreeItem>> SelectedItems;
@@ -89,11 +102,6 @@ int32 SHierarchyTable::GetSelectedEntryIndex() const
 	}
 
 	return INDEX_NONE;
-}
-
-void SHierarchyTable::RegenerateHierarchy()
-{
-	RegenerateTreeViewItems();
 }
 
 void SHierarchyTable::TreeView_HandleGetChildren(TSharedPtr<FTreeItem> InItem, TArray<TSharedPtr<FTreeItem>>& OutChildren) const
