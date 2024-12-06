@@ -330,7 +330,7 @@ namespace UE::ContentBrowser::Private
 
 		Set("ContentBrowser.Splitter", ContentBrowserSplitterStyle);
 
-		FToolBarStyle ContentBrowserToolBarStyle = FStarshipCoreStyle::GetCoreStyle().GetWidgetStyle<FToolBarStyle>("SlimToolBar");
+		FToolBarStyle ContentBrowserToolBarStyle = FAppStyle::Get().GetWidgetStyle<FToolBarStyle>("SlimToolBar");
 
 		ContentBrowserToolBarStyle.SetSeparatorBrush(FSlateNoResource());
 		ContentBrowserToolBarStyle.SetSeparatorPadding(FMargin(4.0f, 0.0f));
@@ -346,6 +346,14 @@ namespace UE::ContentBrowser::Private
 		}
 
 		Set("ContentBrowser.ToolBar", ContentBrowserToolBarStyle);
+
+		if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
+		{
+			ContentBrowserToolBarStyle.SetButtonStyle(FAppStyle::Get().GetWidgetStyle<FButtonStyle>("Button"));
+		}
+
+		// Separate style for buttons prior to the search box to get around SToolBarComboButtonBlock referencing the wrong style
+		Set("ContentBrowser.ToolBar.Buttons", ContentBrowserToolBarStyle);
 
 		FSlateStyleRegistry::RegisterSlateStyle(*this);
 	}

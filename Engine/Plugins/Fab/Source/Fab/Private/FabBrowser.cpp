@@ -110,7 +110,8 @@ void FFabBrowser::SetupEntryPoints()
 		FCanExecuteAction()
 	);
 
-	FToolMenuEntry& ToolMenuEntry = UToolMenus::Get()->ExtendMenu("ContentBrowser.Toolbar")->FindOrAddSection("New").AddEntry(
+	FToolMenuSection& SaveSection = UToolMenus::Get()->ExtendMenu("ContentBrowser.Toolbar")->FindOrAddSection("Save");
+	FToolMenuEntry& ToolMenuEntry = SaveSection.AddEntry(
 		FToolMenuEntry::InitToolBarButton(
 			"OpenFabWindow",
 			InvokeTabAction,
@@ -120,7 +121,8 @@ void FFabBrowser::SetupEntryPoints()
 			EUserInterfaceActionType::Button
 		)
 	);
-	ToolMenuEntry.StyleNameOverride = FName("CalloutToolbar");
+	ToolMenuEntry.InsertPosition.Position = EToolMenuInsertType::Last;
+	ToolMenuEntry.StyleNameOverride = "ContentBrowser.ToolBar.Buttons";
 
 	UToolMenu* WindowMenu = UToolMenus::Get()->ExtendMenu("MainFrame.MainMenu.Window");
 
