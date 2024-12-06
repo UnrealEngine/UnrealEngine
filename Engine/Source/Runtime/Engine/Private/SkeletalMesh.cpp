@@ -4373,10 +4373,6 @@ void USkeletalMesh::UnregisterMorphTarget(UMorphTarget* MorphTarget, bool bInval
 
 void USkeletalMesh::InitMorphTargets(bool bInKeepEmptyMorphTargets)
 {
-	// FIXME: Big hammer fix to prevent reduction + morph target mapping crashing when running on multiple threads. 
-	static FCriticalSection InitMorphTargetMutex;
-	FScopeLock ScopeLock(&InitMorphTargetMutex);
-
 	TRACE_CPUPROFILER_EVENT_SCOPE(USkeletalMesh::InitMorphTargets);
 	GetMorphTargetIndexMap().Empty();
 
