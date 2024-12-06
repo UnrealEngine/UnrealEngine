@@ -267,7 +267,14 @@ bool UNiagaraStackFunctionInput::GetIsEnabled() const
 
 UObject* UNiagaraStackFunctionInput::GetExternalAsset() const
 {
-	if (OwningFunctionCallNode.IsValid() && OwningFunctionCallNode->FunctionScript != nullptr && OwningFunctionCallNode->FunctionScript->IsAsset())
+	if(GetValueMode() == EValueMode::Dynamic)
+	{
+		if(InputValues.DynamicNode.IsValid() && InputValues.DynamicNode->FunctionScript != nullptr && InputValues.DynamicNode->FunctionScript->IsAsset())
+		{
+			return InputValues.DynamicNode->FunctionScript;
+		}
+	}
+	else if (OwningFunctionCallNode.IsValid() && OwningFunctionCallNode->FunctionScript != nullptr && OwningFunctionCallNode->FunctionScript->IsAsset())
 	{
 		return OwningFunctionCallNode->FunctionScript;
 	}
