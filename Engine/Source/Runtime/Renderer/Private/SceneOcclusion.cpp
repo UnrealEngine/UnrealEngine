@@ -613,13 +613,15 @@ static void ExecutePointLightShadowOcclusionQuery(FRHICommandList& RHICmdList, F
 
 static void PrepareDirectionalLightShadowOcclusionQuery(uint32& BaseVertexIndex, FVector3f* DestinationBuffer, const FViewInfo& View, const FProjectedShadowInfo& ProjectedShadowInfo)
 {
-	const FMatrix& ViewMatrix = View.ShadowViewMatrices.GetViewMatrix();
-	const FMatrix& ProjectionMatrix = View.ShadowViewMatrices.GetProjectionMatrix();
+	const FViewMatrices& ViewMatrices = View.GetShadowViewMatrices();
+
+	const FMatrix& ViewMatrix = ViewMatrices.GetViewMatrix();
+	const FMatrix& ProjectionMatrix = ViewMatrices.GetProjectionMatrix();
 	const FVector CameraDirection = ViewMatrix.GetColumn(2);
 	const float SplitNear = ProjectedShadowInfo.CascadeSettings.SplitNear;
 
 	float AspectRatio = ProjectionMatrix.M[1][1] / ProjectionMatrix.M[0][0];
-	float HalfFOV = View.ShadowViewMatrices.IsPerspectiveProjection() ? FMath::Atan(1.0f / ProjectionMatrix.M[0][0]) : PI / 4.0f;
+	float HalfFOV = ViewMatrices.IsPerspectiveProjection() ? FMath::Atan(1.0f / ProjectionMatrix.M[0][0]) : PI / 4.0f;
 
 	// Build the camera frustum for this cascade
 	const float StartHorizontalLength = SplitNear * FMath::Tan(HalfFOV);

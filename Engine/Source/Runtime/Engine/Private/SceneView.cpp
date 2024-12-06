@@ -835,6 +835,30 @@ static void SetupViewFrustum(FSceneView& View)
 	View.NearClippingDistance = View.ViewMatrices.ComputeNearPlane();
 }
 
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+namespace ShadowFreezeCamera
+{
+	static TOptional<FViewMatrices> Backup;
+
+	void Init(const FViewMatrices& Matrices)
+	{
+		const bool bShadowFreezeCamera = CVarShadowFreezeCamera.GetValueOnAnyThread() != 0;
+
+		if (bShadowFreezeCamera)
+		{
+			if (!Backup)
+			{
+				Backup.Emplace(Matrices);
+			}
+		}
+		else
+		{
+			Backup.Reset();
+		}
+	}
+}
+#endif
+
 FSceneView::FSceneView(const FSceneViewInitOptions& InitOptions)
 	: Family(InitOptions.ViewFamily)
 	, State(InitOptions.SceneViewStateInterface)
@@ -852,7 +876,6 @@ FSceneView::FSceneView(const FSceneViewInitOptions& InitOptions)
 	, BaseHmdOrientation(EForceInit::ForceInit)
 	, BaseHmdLocation(ForceInitToZero)
 	, WorldToMetersScale(InitOptions.WorldToMetersScale)
-	, ShadowViewMatrices(InitOptions)
 	, ProjectionMatrixUnadjustedForRHI(InitOptions.ProjectionMatrix)
 	, BackgroundColor(InitOptions.BackgroundColor)
 	, OverlayColor(InitOptions.OverlayColor)
@@ -909,26 +932,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	, PrimaryScreenPercentageMethod(EPrimaryScreenPercentageMethod::SpatialUpscale)
 	, FeatureLevel(InitOptions.ViewFamily ? InitOptions.ViewFamily->GetFeatureLevel() : GMaxRHIFeatureLevel)
 {
-	ShadowViewMatrices = ViewMatrices;
-
 	SceneViewInitOptions = FSceneViewInitOptions(InitOptions);
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-	{
-		// console variable override
-		int32 Value = CVarShadowFreezeCamera.GetValueOnAnyThread();
-
-		static FViewMatrices Backup = ShadowViewMatrices;
-
-		if(Value)
-		{
-			ShadowViewMatrices = Backup;
-		}
-		else
-		{
-			Backup = ShadowViewMatrices;
-		}
-	}
+	ShadowFreezeCamera::Init(ViewMatrices);
 #endif // !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 
 	SetupViewFrustum(*this);
@@ -1062,6 +1069,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	check(VerifyMembersChecks());
 }
 
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+const FViewMatrices& FSceneView::GetShadowViewMatrices() const
+{
+	return ShadowFreezeCamera::Backup ? *ShadowFreezeCamera::Backup : ViewMatrices;
+}
+#endif
 
 #if DO_CHECK || USING_CODE_ANALYSIS
 bool FSceneView::VerifyMembersChecks() const
@@ -1270,9 +1283,6 @@ void FSceneView::UpdateViewMatrix()
 
 	ViewMatrices.UpdateViewMatrix(StereoViewLocation, StereoViewRotation);
 	GetViewFrustumBounds(ViewFrustum, ViewMatrices.GetViewProjectionMatrix(), false);
-
-	// We need to keep ShadowViewMatrices in sync.
-	ShadowViewMatrices = ViewMatrices;
 }
 
 void FViewMatrices::UpdatePlanarReflectionViewMatrix(const FSceneView& SourceView, const FMirrorMatrix& MirrorMatrix)
@@ -1305,9 +1315,6 @@ void FSceneView::UpdatePlanarReflectionViewMatrix(const FSceneView& SourceView, 
 
 	// Update bounds
 	GetViewFrustumBounds(ViewFrustum, ViewMatrices.GetViewProjectionMatrix(), false);
-
-	// We need to keep ShadowViewMatrices in sync.
-	ShadowViewMatrices = ViewMatrices;
 }
 
 FVector4 FSceneView::WorldToScreen(const FVector& WorldPoint) const

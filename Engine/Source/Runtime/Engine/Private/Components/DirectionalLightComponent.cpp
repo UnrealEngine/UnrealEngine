@@ -815,8 +815,10 @@ private:
 
 	virtual FSphere GetShadowSplitBoundsDepthRange(const FSceneView& View, FVector ViewOrigin, float SplitNear, float SplitFar, FShadowCascadeSettings* OutCascadeSettings) const override
 	{
-		const FMatrix& ViewMatrix = View.ShadowViewMatrices.GetViewMatrix();
-		const FMatrix& ProjectionMatrix = View.ShadowViewMatrices.GetProjectionMatrix();
+		const FViewMatrices& ViewMatrices = View.GetShadowViewMatrices();
+
+		const FMatrix& ViewMatrix = ViewMatrices.GetViewMatrix();
+		const FMatrix& ProjectionMatrix = ViewMatrices.GetProjectionMatrix();
 
 		const FVector CameraDirection = ViewMatrix.GetColumn(2);
 		const FVector LightDirection = -GetDirection();
@@ -824,7 +826,7 @@ private:
 		// Support asymmetric projection
 		// Get FOV and AspectRatio from the view's projection matrix.
 		float AspectRatio = ProjectionMatrix.M[1][1] / ProjectionMatrix.M[0][0];
-		bool bIsPerspectiveProjection = View.ShadowViewMatrices.IsPerspectiveProjection();
+		bool bIsPerspectiveProjection = ViewMatrices.IsPerspectiveProjection();
 
 		// Build the camera frustum for this cascade
 		float HalfHorizontalFOV = bIsPerspectiveProjection ? FMath::Atan(1.0f / ProjectionMatrix.M[0][0]) : UE_PI / 4.0f;

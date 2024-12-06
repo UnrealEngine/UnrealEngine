@@ -297,7 +297,7 @@ static float GetWorldSpacePixelFootprint(float ViewSpaceDepth, float ClipToViewS
 static uint32 GetConservativeMipLevelLocal(const FViewInfo& View, float ClipToViewSizeScale, float ClipToViewSizeBias, const FVector& LightOrigin, float LightRadius, float WorldToShadowFootprintScale, float ResolutionLodBias, float GlobalResolutionLodBias, uint32 MipModeLocal)
 {
 	// Note: not just a rotation, full world-space DP.
-	FVector ViewSpaceOrigin = View.ShadowViewMatrices.GetViewMatrix().TransformPosition(LightOrigin);
+	FVector ViewSpaceOrigin = View.GetShadowViewMatrices().GetViewMatrix().TransformPosition(LightOrigin);
 
 	// Remove radius to arrive at minimum possible z-distance in view space, from primary view.
 	float RadiusWorld = GetWorldSpacePixelFootprint(FMath::Max(0.0f, float(ViewSpaceOrigin.Z) - LightRadius), ClipToViewSizeScale, ClipToViewSizeBias);
@@ -337,7 +337,7 @@ TSharedPtr<FVirtualShadowMapPerLightCacheEntry> FShadowSceneRenderer::AddLocalLi
 	{
 		const FViewInfo& View = SceneRenderer.Views[ViewIndex];
 		const FViewData& ViewData = ViewDatas[ViewIndex];
-		FVector TestOrigin = View.ShadowViewMatrices.GetViewOrigin();
+		FVector TestOrigin = View.GetShadowViewMatrices().GetViewOrigin();
 		double TestDistanceSq = (TestOrigin + ProjectedShadowInfo->PreShadowTranslation).SquaredLength();
 		if (TestDistanceSq < MinDistanceSq)
 		{

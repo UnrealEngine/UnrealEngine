@@ -1401,8 +1401,14 @@ public:
 	float		WorldToMetersScale;
 	TOptional<FTransform> PreviousViewTransform;
 
-	// normally the same as ViewMatrices unless "r.Shadow.FreezeCamera" is activated
-	FViewMatrices ShadowViewMatrices;
+	UE_DEPRECATED(5.6, "Use GetShadowViewMatrices instead")
+	uint8 ShadowViewMatrices;
+
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+	ENGINE_API const FViewMatrices& GetShadowViewMatrices() const;
+#else
+	const FViewMatrices& GetShadowViewMatrices() const { return ViewMatrices; }
+#endif
 
 	FMatrix ProjectionMatrixUnadjustedForRHI;
 

@@ -3925,10 +3925,10 @@ void FVirtualShadowMapArray::AddRenderViewsLocal(
 	// Local lights, select the view closest to the local light to get some kind of reasonable behavior for split screen.
 	int32 ClosestCullingViewIndex = 0;
 	{
-		double MinDistanceSq = (Views[0].ShadowViewMatrices.GetViewOrigin() + ProjectedShadowInfo->PreShadowTranslation).SquaredLength();
+		double MinDistanceSq = (Views[0].GetShadowViewMatrices().GetViewOrigin() + ProjectedShadowInfo->PreShadowTranslation).SquaredLength();
 		for (int Index = 1; Index < Views.Num(); ++Index)
 		{
-			FVector TestOrigin = Views[Index].ShadowViewMatrices.GetViewOrigin();
+			FVector TestOrigin = Views[Index].GetShadowViewMatrices().GetViewOrigin();
 			double TestDistanceSq = (TestOrigin + ProjectedShadowInfo->PreShadowTranslation).SquaredLength();
 			if (TestDistanceSq < MinDistanceSq)
 			{
