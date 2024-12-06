@@ -656,20 +656,23 @@ void UObjectReplicationBridge::PrintNetCullDistances(const TArray<FString>& Args
 			}
 
 			FCullDistanceInfo& Info = ClassCullDistanceMap.FindOrAdd(RepObjClass);
+
+			// Find the CullDistance of the CDO.
 			if (Info.Class == nullptr)
 			{
-				UObject* RepClassCDO = RepObjClass->GetDefaultObject();
-
-				// Find the CullDistance of the CDO.
-				float CDOCullDistance = 0.0;
-				if (GetInstanceWorldObjectInfoFunction)
+				UNetObjectFactory* NetFactory = GetNetFactory(NetRefHandleManager->GetReplicatedObjectData(RootObjectIndex).NetFactoryId);
+				const UNetObjectFactory::FWorldInfoContext Context
 				{
-					FVector Loc;
-					GetInstanceWorldObjectInfoFunction(NetRefHandleManager->GetNetRefHandleFromInternalIndex(RootObjectIndex), RepClassCDO, Loc, CDOCullDistance);
-				}
+					.Instance = RepObjClass->GetDefaultObject(), // Cheat by passing the CDO as the instance here.
+					.Handle = FNetRefHandle::GetInvalid(), // Set an invalid handle since the CDO instance is not replicated.
+					.InfoRequested = UNetObjectFactory::EWorldInfoRequested::CullDistance
+				};
+
+				UNetObjectFactory::FWorldInfoData WorldData;
+				NetFactory->GetWorldInfo(Context, WorldData);
 
 				Info.Class = RepObjClass;
-				Info.CDOCullDistance = CDOCullDistance;
+				Info.CDOCullDistance = WorldData.CullDistance;
 			}
 
 			Info.NumTotal++;

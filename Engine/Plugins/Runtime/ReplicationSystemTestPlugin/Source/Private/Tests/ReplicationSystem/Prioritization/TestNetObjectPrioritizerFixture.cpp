@@ -63,13 +63,11 @@ FReplicationView FTestNetObjectPrioritizerFixture::MakeReplicationView(const FVe
 
 FTestNetObjectPrioritizerFixture::FPrioritizationResult FTestNetObjectPrioritizerFixture::PrioritizeWorldLocations(const FReplicationView& View, FNetObjectPrioritizerHandle PrioritizerHandle, TConstArrayView<FVector> WorldLocations)
 {
-	// Need to set the world location update function to be able to set world locations.
-	check(Server->GetReplicationBridge()->GetExternalWorldLocationUpdateFunctor() == nullptr);
-
 	FReplicationSystemTestClient* Client = CreateClient();
 
 	Server->GetReplicationSystem()->SetReplicationView(Client->ConnectionIdOnServer, View);
 
+	// Need to set the world location update function to be able to set world locations.
 	Server->GetReplicationBridge()->SetExternalWorldLocationUpdateFunctor([&](FNetRefHandle NetHandle, const UObject* Object, FVector& OutLocation, float& OutCullDistance)
 		{
 			if (const UTestPrioritizationWithWorldLocationObject* WorldLocObject = Cast<UTestPrioritizationWithWorldLocationObject>(Object))
@@ -190,13 +188,11 @@ FNetObjectPrioritizerImage FTestNetObjectPrioritizerFixture::Visualize(FNetObjec
 
 	const double LocationDelta = Params.UnitsPerPixel;
 
-	// Need to set the world location update function to be able to set world locations.
-	check(Server->GetReplicationBridge()->GetExternalWorldLocationUpdateFunctor() == nullptr);
-
 	FReplicationSystemTestClient* Client = CreateClient();
 
 	Server->GetReplicationSystem()->SetReplicationView(Client->ConnectionIdOnServer, Params.View);
 
+	// Need to set the world location update function to be able to set world locations.
 	Server->GetReplicationBridge()->SetExternalWorldLocationUpdateFunctor([&](FNetRefHandle NetHandle, const UObject* Object, FVector& OutLocation, float& OutCullDistance)
 		{
 			if (const UTestPrioritizationWithWorldLocationObject* WorldLocObject = Cast<UTestPrioritizationWithWorldLocationObject>(Object))

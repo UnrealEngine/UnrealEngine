@@ -164,6 +164,9 @@ public:
 	/** Getter for CVar net.Iris.UseVerboseIrisCsvStats which is true if we want per-class iris stats output to CSV */
 	IRISCORE_API bool ShouldUseVerboseCsvStats() const;
 
+	/** Return the name of the default spatial filter config. @see UObjectReplicationBridgeConfig */
+	FName GetDefaultSpatialFilterName() const { return DefaultSpatialFilterName; }
+
 public:
 
 	struct FRootObjectReplicationParams
@@ -217,7 +220,7 @@ public:
 
 public:
 
-	// Debug functions that are triggered via console commands
+	// Debug functions that are triggered via console commands declared in ObjectReplicationBridgeDebugging.cpp
 	void PrintDynamicFilterClassConfig() const;
 	void PrintReplicatedObjects(uint32 ArgTraits) const;
 	void PrintAlwaysRelevantObjects(uint32 ArgTraits) const;
@@ -268,15 +271,6 @@ protected:
 	/** Get the function that we should call before copying state data. */
 	IRISCORE_API FInstancePreUpdateFunction GetInstancePreUpdateFunction() const;
 
-	/** Helper method to get the world location & cull distance for replicated instances with the HasWorldLocation trait. */
-	using FInstanceGetWorldObjectInfoFunction = TFunction<void(UE::Net::FNetRefHandle, const UObject*, FVector&, float&)>;
-
-	/** Set the function that we should call to get the world location of an object. */
-	IRISCORE_API void SetInstanceGetWorldObjectInfoFunction(FInstanceGetWorldObjectInfoFunction InGetWorldObjectInfoFunction);
-	
-	/** Get the function that we should call to get the world location of an object. */
-	IRISCORE_API FInstanceGetWorldObjectInfoFunction GetInstanceGetWorldObjectInfoFunction() const;
-
 	// Poll frequency support
 
 	/** Force polling of Object when ObjectToPollWith is polled. */
@@ -293,6 +287,9 @@ protected:
 
 	/** Re-initialize config-driven parameters found in ObjectReplicationBridgeConfig. */
 	IRISCORE_API void LoadConfig();
+
+	/** Force the specified object to update it's cached WorldLocation data. */
+	IRISCORE_API void ForceUpdateWorldLocation(FNetRefHandle NetRefHandle, UE::Net::Private::FInternalNetRefIndex InternalObjectIndex);
 
 	/**
 	 * Set the function used to determine whether an object should use the default spatial filter
@@ -388,7 +385,6 @@ private:
 	int32 GetTypeStatsIndex(const UClass* Class);
 
 	FInstancePreUpdateFunction PreUpdateInstanceFunction;
-	FInstanceGetWorldObjectInfoFunction GetInstanceWorldObjectInfoFunction;
 	
 	FName GetConfigClassPathName(const UClass* Class);
 
@@ -466,6 +462,7 @@ private:
 	// Objects that needs to update their object references due to garbage collection.
 	UE::Net::FNetBitArray GarbageCollectionAffectedObjects;
 
+	FName DefaultSpatialFilterName;
 	UE::Net::FNetObjectFilterHandle DefaultSpatialFilterHandle;
 
 	FDelegateHandle OnCustomConditionChangedHandle;

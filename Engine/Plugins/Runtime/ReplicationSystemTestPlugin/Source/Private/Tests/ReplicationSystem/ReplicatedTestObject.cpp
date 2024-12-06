@@ -116,12 +116,8 @@ bool UReplicatedTestObjectBridge::IsAllowedToDestroyInstance(const UObject* Inst
 
 void UReplicatedTestObjectBridge::SetExternalWorldLocationUpdateFunctor(TFunction<void(FNetRefHandle NetHandle, const UObject* ReplicatedObject, FVector& OutLocation, float& OutCullDistance)> LocUpdateFunctor)
 {
-	SetInstanceGetWorldObjectInfoFunction(LocUpdateFunctor);
-}
-
-TFunction<void(UE::Net::FNetRefHandle, const UObject*, FVector&, float&)> UReplicatedTestObjectBridge::GetExternalWorldLocationUpdateFunctor() const
-{
-	return GetInstanceGetWorldObjectInfoFunction();
+	UReplicatedTestObjectFactory* TestFactory = CastChecked<UReplicatedTestObjectFactory>(GetNetFactory(ReplicatedObjectFactoryId));
+	TestFactory->SetWorldUpdateFunctor(LocUpdateFunctor);
 }
 
 void UReplicatedTestObjectBridge::SetExternalPreUpdateFunctor(TFunction<void(TArrayView<UObject*>, const UReplicationBridge*)> PreUpdateFunctor)

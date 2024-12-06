@@ -208,3 +208,11 @@ void UReplicatedTestObjectFactory::DestroyReplicatedObject(const FDestroyedConte
 		}
 	}
 }
+
+void UReplicatedTestObjectFactory::GetWorldInfo(const FWorldInfoContext& Context, FWorldInfoData& OutData)
+{
+	if (GetInstanceWorldObjectInfoFunction)
+	{
+		GetInstanceWorldObjectInfoFunction(Context.Handle, Context.Instance, OutData.WorldLocation, OutData.CullDistance);
+	}
+}

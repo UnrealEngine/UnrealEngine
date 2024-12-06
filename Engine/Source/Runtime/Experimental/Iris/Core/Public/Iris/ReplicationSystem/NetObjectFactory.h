@@ -8,6 +8,8 @@
 #include "Iris/ReplicationSystem/ReplicationBridgeTypes.h"
 #include "Iris/ReplicationSystem/NetRefHandle.h"
 
+#include "Misc/EnumClassFlags.h"
+
 #include "NetObjectFactory.generated.h"
 
 class UObjectReplicationBridge;
@@ -86,6 +88,8 @@ public:
 	struct FPostInstantiationContext;
 	struct FPostInitContext;
 	struct FDestroyedContext;
+	struct FWorldInfoContext;
+	struct FWorldInfoData;
 
 	/**
 	 * Creates the header containing all information required to instantiate a remote version of the object represented by the handle.
@@ -157,6 +161,14 @@ public:
 	 */
 	virtual void SubObjectDestroyedFromReplication(const FDestroyedContext& Context) {}
 
+	/**
+	 * Fetch world information about a replicated object so it can be updated in the network engine.
+	 * Only called for root objects.
+	 * @param Context Gives access to the replicated object and which specific world information needs to be updated.
+	 * @param OutData Set in this the requested information.
+	 */
+	virtual void GetWorldInfo(const FWorldInfoContext& Context, FWorldInfoData& OutData) PURE_VIRTUAL(UNetObjectFactory::GetWorldInfo,);
+
 public:
 
 	/** Result of the instantiate request */
@@ -217,6 +229,38 @@ public:
 		EReplicationBridgeDestroyInstanceFlags DestroyFlags = EReplicationBridgeDestroyInstanceFlags::None;
 	};
 
+	/** Details which info needs to be updated in GetWorldInfo */
+	enum class EWorldInfoRequested : uint32
+	{
+		None = 0x0000,
+		Location = 0x0001,
+		CullDistance = 0x0002,
+		All = Location | CullDistance,
+	};
+
+	/** Context when asking the factory for information on a specific object */
+	struct FWorldInfoContext
+	{
+		/** The object instance we are requesting information about */
+		UObject* Instance = nullptr;
+
+		/** The handle of the object */
+		UE::Net::FNetRefHandle Handle;
+
+		/** Specify which info is requested to be updated. */
+		EWorldInfoRequested InfoRequested = EWorldInfoRequested::All;
+	};
+
+	/** The world data the factory needs to fill about a given object. */
+	struct FWorldInfoData
+	{
+		/** The current location of the object in the world. */
+		FVector WorldLocation = FVector::ZeroVector;
+
+		/** The network cull distance of the object. */
+		float CullDistance = 0.0f;
+	};
+
 protected:
 
 	virtual void OnInit() {}
@@ -250,3 +294,5 @@ protected:
 	UE::Net::FNetObjectFactoryId FactoryId = UE::Net::InvalidNetObjectFactoryId;
 
 };
+
+ENUM_CLASS_FLAGS(UNetObjectFactory::EWorldInfoRequested);

@@ -233,6 +233,11 @@ void UNetSubObjectFactory::DestroyReplicatedObject(const FDestroyedContext& Cont
 	Context.DestroyedInstance->MarkAsGarbage();
 }
 
+void UNetSubObjectFactory::GetWorldInfo(const FWorldInfoContext& Context, FWorldInfoData& OutData)
+{
+	ensureMsgf(false, TEXT("UNetSubObjectFactory::GetWorldInfo called but subobjects should never support this. Instance: %s, NetRefHandle: %s"), *GetNameSafe(Context.Instance), *Bridge->PrintObjectFromNetRefHandle(Context.Handle));
+}
+
 //------------------------------------------------------------------------
 
 namespace UE::Net

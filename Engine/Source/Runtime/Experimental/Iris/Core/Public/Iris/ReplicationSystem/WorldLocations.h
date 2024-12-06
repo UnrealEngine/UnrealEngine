@@ -46,23 +46,21 @@ public:
 	void Deinit();
 
 	/** Returns whether the object has a valid cached data or not. */
-	bool HasInfoForObject(uint32 ObjectIndex) const;
+	inline bool HasInfoForObject(uint32 ObjectIndex) const;
 
 	/** Returns the object's world location if it's valid or a zero vector if it's not. */
-	FVector GetWorldLocation(uint32 ObjectIndex) const;
+	inline FVector GetWorldLocation(uint32 ObjectIndex) const;
 
 	/** Get the object's last cull distance we stored. */
-	float GetCullDistance(uint32 ObjectIndex) const;
+	inline float GetCullDistance(uint32 ObjectIndex) const;
 
 	/** Contains the cached object data we are storing. */
 	struct FObjectInfo
 	{
 		/** Absolute coordinate of the object */
-		FVector WorldLocation;
+		FVector WorldLocation = FVector::ZeroVector;
 		/** Network cull distance of the object */
-		float CullDistance;
-
-		FObjectInfo() : WorldLocation(EForceInit::ForceInitToZero), CullDistance(0.0f) {}
+		float CullDistance = 0.0f;
 	};
 
 public:
@@ -79,15 +77,15 @@ public:
 	 * Objects are not necessarily marked as dirty just because they're moving, such as objects attached to other objects. If such objects are spatially filtered they need to update their world locations in order for replication to work as expected.
 	 * Use SetObjectRequiresFrequentWorldLocationUpdate to force frequent world location update on an object.
 	 */
-	void SetObjectRequiresFrequentWorldLocationUpdate(uint32 ObjectIndex, bool bRequiresFrequentUpdate);
+	inline void SetObjectRequiresFrequentWorldLocationUpdate(uint32 ObjectIndex, bool bRequiresFrequentUpdate);
 
 	/** Returns whether an object requires frequent world location updates. */
-	bool GetObjectRequiresFrequentWorldLocationUpdate(uint32 ObjectIndex) const;
+	inline bool GetObjectRequiresFrequentWorldLocationUpdate(uint32 ObjectIndex) const;
 
-	FNetBitArrayView GetObjectsRequiringFrequentWorldLocationUpdate() const;
+	inline FNetBitArrayView GetObjectsRequiringFrequentWorldLocationUpdate() const;
 
 	void ResetObjectsWithDirtyInfo();
-	FNetBitArrayView GetObjectsWithDirtyInfo() const;
+	inline FNetBitArrayView GetObjectsWithDirtyInfo() const;
 
 	/** Returns the list of objects that registered world location information */
 	const FNetBitArrayView GetObjectsWithWorldInfo() const { return MakeNetBitArrayView(ValidInfoIndexes); }

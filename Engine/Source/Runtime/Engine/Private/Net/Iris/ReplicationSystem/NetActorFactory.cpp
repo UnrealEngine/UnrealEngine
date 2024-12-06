@@ -516,6 +516,27 @@ void UNetActorFactory::DestroyReplicatedObject(const FDestroyedContext& Context)
 	}	
 }
 
+void UNetActorFactory::GetWorldInfo(const FWorldInfoContext& Context, FWorldInfoData& OutData)
+{
+	using namespace UE::Net;
+
+	const AActor* Actor = Cast<AActor>(Context.Instance);
+	if (!Actor)
+	{
+		ensureMsgf(Actor, TEXT("UNetActorFactory::GetWorldInfo received invalid replicated instance: %s | NetRefHandle: %s"), *GetNameSafe(Context.Instance), *Context.Handle.ToString());
+		return;
+	}
+	
+	if (EnumHasAnyFlags(Context.InfoRequested, EWorldInfoRequested::Location))
+	{
+		OutData.WorldLocation = Actor->GetActorLocation();
+	}
+	if (EnumHasAnyFlags(Context.InfoRequested, EWorldInfoRequested::CullDistance))
+	{
+		OutData.CullDistance = Actor->GetNetCullDistanceSquared() > 0.0f ? FMath::Sqrt(Actor->GetNetCullDistanceSquared()) : 0.0f;
+	}
+}
+
  namespace UE::Net
  {
 

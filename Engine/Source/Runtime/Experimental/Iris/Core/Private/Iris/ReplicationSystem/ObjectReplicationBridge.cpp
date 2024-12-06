@@ -457,6 +457,8 @@ UE::Net::FNetRefHandle UObjectReplicationBridge::StartReplicatingRootObject(UObj
 	{
 		FWorldLocations& WorldLocations = ReplicationSystem->GetReplicationSystemInternal()->GetWorldLocations();
 		WorldLocations.InitObjectInfoCache(ObjectIndex);
+		ForceUpdateWorldLocation(RefHandle, ObjectIndex);
+
 	}
 
 	// Set prioritizer
@@ -1107,16 +1109,6 @@ UObjectReplicationBridge::FInstancePreUpdateFunction UObjectReplicationBridge::G
 	return PreUpdateInstanceFunction;
 }
 
-void UObjectReplicationBridge::SetInstanceGetWorldObjectInfoFunction(FInstanceGetWorldObjectInfoFunction InGetWorldObjectInfoFunction)
-{
-	GetInstanceWorldObjectInfoFunction = InGetWorldObjectInfoFunction;
-}
-
-UObjectReplicationBridge::FInstanceGetWorldObjectInfoFunction UObjectReplicationBridge::GetInstanceGetWorldObjectInfoFunction() const
-{
-	return GetInstanceWorldObjectInfoFunction;
-}
-
 void UObjectReplicationBridge::ForcePollObject(FNetRefHandle Handle)
 {
 	using namespace UE::Net::Private;
@@ -1433,15 +1425,48 @@ void UObjectReplicationBridge::ReconcileNewSubObjects(UE::Net::FNetBitArrayView 
 	FNetBitArrayView::ForAllSetBits(GlobalScopeList, CurrentFrameScopeList, FNetBitArrayView::AndNotOp, HandleNewSubObject);
 }
 
+void UObjectReplicationBridge::ForceUpdateWorldLocation(FNetRefHandle NetRefHandle, UE::Net::Private::FInternalNetRefIndex InternalObjectIndex)
+{
+	using namespace UE::Net;
+
+	FWorldLocations& WorldLocations = GetReplicationSystem()->GetReplicationSystemInternal()->GetWorldLocations();
+
+	if (!WorldLocations.HasInfoForObject(InternalObjectIndex))
+	{
+		ensureMsgf(false, TEXT("UObjectReplicationBridge::ForceUpdateWorldLocation was called on object that is not registered in the WorldLocations cache: %s"), *PrintObjectFromNetRefHandle(NetRefHandle));
+		return;
+	}
+
+	UNetObjectFactory* NetFactory = GetNetFactory(NetRefHandleManager->GetReplicatedObjectData(InternalObjectIndex).NetFactoryId);
+
+	const UNetObjectFactory::FWorldInfoContext Context
+	{
+		.Instance = NetRefHandleManager->GetReplicatedObjectInstance(InternalObjectIndex),
+		.Handle = NetRefHandle,
+		.InfoRequested = UNetObjectFactory::EWorldInfoRequested::All,
+	};
+
+	UNetObjectFactory::FWorldInfoData WorldInfo;
+	NetFactory->GetWorldInfo(Context, WorldInfo);
+
+	// Check the position lies within world boundaries.
+	ensureMsgf(	WorldInfo.WorldLocation.X >= WorldLocations.GetWorldMinPos().X && WorldInfo.WorldLocation.X <= WorldLocations.GetWorldMaxPos().X &&
+				WorldInfo.WorldLocation.Y >= WorldLocations.GetWorldMinPos().Y && WorldInfo.WorldLocation.Y <= WorldLocations.GetWorldMaxPos().Y,
+				TEXT("Object %s with position %s lies outside configured world boundary."), ToCStr(NetRefHandleManager->PrintObjectFromIndex(InternalObjectIndex)), *WorldInfo.WorldLocation.ToString());
+
+	const FWorldLocations::FObjectInfo WorldObjectInfo
+	{
+		.WorldLocation = WorldInfo.WorldLocation,
+		.CullDistance = WorldInfo.CullDistance
+	};
+
+	WorldLocations.SetObjectInfo(InternalObjectIndex, WorldObjectInfo);
+}
+
 void UObjectReplicationBridge::UpdateInstancesWorldLocation()
 {
 	using namespace UE::Net;
 	using namespace UE::Net::Private;
-
-	if (!GetInstanceWorldObjectInfoFunction)
-	{
-		return;
-	}
 
 	FReplicationSystemInternal* ReplicationSystemInternal = GetReplicationSystem()->GetReplicationSystemInternal();
 	const FNetRefHandleManager& LocalNetRefHandleManager = ReplicationSystemInternal->GetNetRefHandleManager();
@@ -1454,15 +1479,30 @@ void UObjectReplicationBridge::UpdateInstancesWorldLocation()
 		const FNetRefHandleManager::FReplicatedObjectData& ObjectData = LocalNetRefHandleManager.GetReplicatedObjectDataNoCheck(InternalObjectIndex);
 		if (ObjectData.InstanceProtocol && EnumHasAnyFlags(ObjectData.InstanceProtocol->InstanceTraits, EReplicationInstanceProtocolTraits::NeedsWorldLocationUpdate))
 		{
-			FWorldLocations::FObjectInfo CachedObjectInfo;
-			
-			GetInstanceWorldObjectInfoFunction(ObjectData.RefHandle, ReplicatedInstances[InternalObjectIndex], CachedObjectInfo.WorldLocation, CachedObjectInfo.CullDistance);
+            const UNetObjectFactory::FWorldInfoContext Context
+            {
+                .Instance = ReplicatedInstances[InternalObjectIndex],
+                .Handle = ObjectData.RefHandle,
+                //TODO: Set InfoRequested based on the what was set dirty by the user
+            };
+
+            UNetObjectFactory::FWorldInfoData WorldInfo;
+
+            UNetObjectFactory* NetFactory = GetNetFactory(ObjectData.NetFactoryId);
+            NetFactory->GetWorldInfo(Context, WorldInfo);
 
 			// Check the position lies within world boundaries.
-			ensureMsgf(CachedObjectInfo.WorldLocation.X >= WorldLocations.GetWorldMinPos().X && CachedObjectInfo.WorldLocation.X <= WorldLocations.GetWorldMaxPos().X && 
-					   CachedObjectInfo.WorldLocation.Y >= WorldLocations.GetWorldMinPos().Y && CachedObjectInfo.WorldLocation.Y <= WorldLocations.GetWorldMaxPos().Y, TEXT("Object %s with position %s lies outside configured world boundary."), ToCStr(NetRefHandleManager->PrintObjectFromIndex((InternalObjectIndex))), *CachedObjectInfo.WorldLocation.ToString());
+			ensureMsgf(WorldInfo.WorldLocation.X >= WorldLocations.GetWorldMinPos().X && WorldInfo.WorldLocation.X <= WorldLocations.GetWorldMaxPos().X && 
+					   WorldInfo.WorldLocation.Y >= WorldLocations.GetWorldMinPos().Y && WorldInfo.WorldLocation.Y <= WorldLocations.GetWorldMaxPos().Y,
+                       TEXT("Object %s with position %s lies outside configured world boundary."), ToCStr(NetRefHandleManager->PrintObjectFromIndex((InternalObjectIndex))), *WorldInfo.WorldLocation.ToString());
 			
-			WorldLocations.SetObjectInfo(InternalObjectIndex, CachedObjectInfo);
+            const FWorldLocations::FObjectInfo WorldObjectInfo
+            { 
+                .WorldLocation = WorldInfo.WorldLocation, 
+                .CullDistance = WorldInfo.CullDistance 
+            };
+
+            WorldLocations.SetObjectInfo(InternalObjectIndex, WorldObjectInfo);
 		}
 	};
 
@@ -2066,7 +2106,8 @@ void UObjectReplicationBridge::LoadConfig()
 	}
 
 	// Filter mappings.
-	DefaultSpatialFilterHandle = ReplicationSystem->GetFilterHandle(BridgeConfig->GetDefaultSpatialFilterName());
+	DefaultSpatialFilterName = BridgeConfig->GetDefaultSpatialFilterName();
+	DefaultSpatialFilterHandle = ReplicationSystem->GetFilterHandle(DefaultSpatialFilterName);
 
 	{
 		for (const FObjectReplicationBridgeFilterConfig& FilterConfig : BridgeConfig->GetFilterConfigs())

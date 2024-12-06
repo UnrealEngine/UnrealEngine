@@ -101,15 +101,6 @@ void ActorReplicationBridgePreUpdateFunction(TArrayView<UObject*> Instances, con
 	}
 }
 
-void ActorReplicationBridgeGetActorWorldObjectInfo(FNetRefHandle /*Handle*/, const UObject* Instance, FVector& OutWorldLocation, float& OutCullDistance)
-{
-	if (const AActor* Actor = Cast<AActor>(Instance))
-	{
-		OutWorldLocation = Actor->GetActorLocation();
-		OutCullDistance = Actor->GetNetCullDistanceSquared() > 0.0f ? FMath::Sqrt(Actor->GetNetCullDistanceSquared()) : 0.0f;
-	}
-}
-
 bool ShouldIncludeActorInLevelGroups(const AActor* Actor)
 {
 	// Never filter out PlayerControllers based on level as they are required for travel.
@@ -125,7 +116,6 @@ UEngineReplicationBridge::UEngineReplicationBridge()
 , SubObjectFactoryId(UE::Net::InvalidNetObjectFactoryId)
 {
 	SetInstancePreUpdateFunction(UE::Net::Private::ActorReplicationBridgePreUpdateFunction);
-	SetInstanceGetWorldObjectInfoFunction(UE::Net::Private::ActorReplicationBridgeGetActorWorldObjectInfo);
 }
 
 void UEngineReplicationBridge::Initialize(UReplicationSystem* InReplicationSystem)
@@ -287,7 +277,8 @@ UE::Net::FNetRefHandle UEngineReplicationBridge::StartReplicatingActor(AActor* A
 	}
 
 	// Create handles for the registered fragments
-	Super::FRootObjectReplicationParams RootObjectParams = {
+	Super::FRootObjectReplicationParams RootObjectParams = 
+	{
 		.bNeedsPreUpdate = true,
 		.bNeedsWorldLocationUpdate = true,
 		.bIsDormant = Actor->NetDormancy > DORM_Awake,

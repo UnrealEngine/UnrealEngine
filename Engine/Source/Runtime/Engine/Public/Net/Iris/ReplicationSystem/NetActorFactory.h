@@ -127,6 +127,7 @@ public:
 
 	virtual void DestroyReplicatedObject(const FDestroyedContext& Context) override;
 
+	virtual void GetWorldInfo(const FWorldInfoContext& Context, FWorldInfoData& OutData) override;
 
 protected:
 

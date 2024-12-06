@@ -168,9 +168,11 @@ UE_NET_TEST_FIXTURE(FTestGridFilterFixture, TestWorldLocationIsFrequentlyUpdated
 
 	Server->GetReplicationBridge()->SetExternalWorldLocationUpdateFunctor([&](FNetRefHandle NetHandle, const UObject* ReplicatedObject, FVector& OutLocation, float& OutCullDistance)
 		{
-			const FObjectLoc& ObjectLoc = ObjectLocs[ReplicatedObject];
-			OutLocation = ObjectLoc.Loc;
-			OutCullDistance = ObjectLoc.CullDistance;
+			if (const FObjectLoc* ObjectLoc = ObjectLocs.Find(ReplicatedObject))
+			{
+				OutLocation = ObjectLoc->Loc;
+				OutCullDistance = ObjectLoc->CullDistance;
+			}
 		});
 
 	// Add client
