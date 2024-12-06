@@ -32,7 +32,7 @@ struct IKRIG_API FAnimNode_RetargetPoseFromMesh : public FAnimNode_Base
 	
 	// Specify where to get the source pose to retarget from. Can be from the anim graph, or a different skeletal mesh component.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings, meta=(NeverAsPin))
-	ERetargetSourceMode RetargetFrom;
+	ERetargetSourceMode RetargetFrom = ERetargetSourceMode::ParentSkeletalMeshComponent;
 
 	// The Skeletal Mesh Component to retarget animation from. Assumed to be animated and tick BEFORE this anim instance.
 	UPROPERTY(BlueprintReadWrite, transient, Category = Settings, meta=(PinShownByDefault))

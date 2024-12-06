@@ -38,7 +38,7 @@ struct FWaterBodyHeightmapSettings
 	FWaterBrushEffects Effects;
 
 	UPROPERTY()
-	bool bInvertShape_DEPRECATED;
+	bool bInvertShape_DEPRECATED = false;
 
 	UPROPERTY()
 	int32 Priority_DEPRECATED = 0;

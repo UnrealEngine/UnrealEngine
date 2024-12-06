@@ -474,7 +474,7 @@ struct MODELINGCOMPONENTS_API FCreateComponentParams
 
 	/** If true, wrap the creation operation in a transaction. */
 	UPROPERTY(Category = "CreateComponentParams", EditAnywhere)
-	bool bTransact;
+	bool bTransact = false;
 };
 
 /**

@@ -26,7 +26,7 @@ struct FFabAssetMetadata
 	FString ListingType;
 
 	UPROPERTY()
-	bool IsQuixel;
+	bool IsQuixel = false;
 
 	UPROPERTY()
 	FString AssetNamespace;
