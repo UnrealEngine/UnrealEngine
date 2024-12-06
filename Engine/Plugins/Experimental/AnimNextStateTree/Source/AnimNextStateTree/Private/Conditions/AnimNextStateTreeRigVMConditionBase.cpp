@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Conditions/AnimNextStateTreeRigVMConditionBase.h"
+#include "AnimNextExecuteContext.h"
 #include "Graph/AnimNextGraphContextData.h"
 #include "Graph/AnimNextGraphInstance.h"
 #include "StateTreeLinker.h"
