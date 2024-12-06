@@ -2428,12 +2428,20 @@ PrimitiveOutput HWRasterizeVS(PrimitiveInput Input)
 
 #elif NANITE_MESH_SHADER
 
-#if MESHSHADER
+#if MESHSHADER || WORKGRAPH_NODE
 
+#if WORKGRAPH_NODE
+[Shader("node")]
+[NodeLaunch("mesh")]
+[NodeMaxDispatchGrid(65535,1,1)]
+#endif
 MESH_SHADER_TRIANGLE_ATTRIBUTES(NANITE_MESH_SHADER_TG_SIZE)
 void HWRasterizeMS(
 	uint GroupThreadID : SV_GroupThreadID,
 	uint3 GroupID : SV_GroupID,
+#if WORKGRAPH_NODE
+	DispatchNodeInputRecord<FShaderBundleNodeRecord> InputRecord,
+#endif
 #if NANITE_VERT_REUSE_BATCH
 	MESH_SHADER_VERTEX_EXPORT(VSOut, 32),
 	MESH_SHADER_TRIANGLE_EXPORT(32),
@@ -2549,7 +2557,7 @@ void HWRasterizeMS(
 	}
 }
 
-#endif // MESHSHADER
+#endif // MESHSHADER || WORKGRAPH_NODE
 
 #else // NANITE_MESH_SHADER / NANITE_PRIM_SHADER
 

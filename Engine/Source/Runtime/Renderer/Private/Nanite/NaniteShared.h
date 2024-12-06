@@ -536,7 +536,7 @@ struct FNaniteRasterPipeline
 	bool bFixedDisplacementFallback : 1 = false;
 	bool bCastShadow : 1 = false;
 	bool bVertexUVs : 1 = false;
-	
+
 	static FNaniteRasterPipeline GetFixedFunctionPipeline(uint8 BinMask);
 
 	uint32 GetPipelineHash() const;
@@ -590,8 +590,9 @@ struct FNaniteRasterMaterialCacheKey
 			uint32 bSplineMesh					: 1;
 			uint32 bSkinnedMesh					: 1;
 			uint32 bFixedDisplacementFallback	: 1;
-			uint32 bUseWorkGraph				: 1;
-			uint32 Unused						: 14;
+			uint32 bUseWorkGraphSW				: 1;
+			uint32 bUseWorkGraphHW				: 1;
+			uint32 Unused						: 13;
 		};
 
 		uint32 Packed = 0;
