@@ -48,6 +48,7 @@
 #include "PropertyEditorModule.h"
 #include "NiagaraSettings.h"
 #include "NiagaraShaderModule.h"
+#include "NiagaraSystemEmitterState.h"
 
 #include "NiagaraDataInterfaceArray.h"
 #include "NiagaraDataInterfaceCurve.h"
@@ -313,7 +314,7 @@ class FNiagaraEditorOnlyDataUtilities : public INiagaraEditorOnlyDataUtilities
 		return FNiagaraEditorUtilities::GetResolvedRuntimeInstanceForEditorDataInterfaceInstance(OwningSystem, EditorDataInterfaceInstance);
 	}
 
-	virtual FNiagaraSystemStateData GetSystemStateData(const UNiagaraSystem& System) const override
+	virtual TOptional<FNiagaraSystemStateData> GetSystemStateData(const UNiagaraSystem& System) const override
 	{
 		// All emitters must be stateless currently
 		// We can perhaps look at this again, but we always write Emitter.RandomSeed currently even with an empty script
@@ -321,7 +322,7 @@ class FNiagaraEditorOnlyDataUtilities : public INiagaraEditorOnlyDataUtilities
 		{
 			if ( EmitterHandle.GetIsEnabled() && EmitterHandle.GetEmitterMode() != ENiagaraEmitterMode::Stateless )
 			{
-				return FNiagaraSystemStateData();
+				return TOptional<FNiagaraSystemStateData>();
 			}
 		}
 
@@ -330,7 +331,7 @@ class FNiagaraEditorOnlyDataUtilities : public INiagaraEditorOnlyDataUtilities
 		const UNiagaraScriptSource* ScriptSource = Script ? Cast<UNiagaraScriptSource>(Script->GetLatestSource()) : nullptr;
 		if (!ScriptSource || !ScriptSource->NodeGraph)
 		{
-			return FNiagaraSystemStateData();
+			return TOptional<FNiagaraSystemStateData>();
 		}
 
 		// Look for update script nodes to see if it's possible to avoid running the update script

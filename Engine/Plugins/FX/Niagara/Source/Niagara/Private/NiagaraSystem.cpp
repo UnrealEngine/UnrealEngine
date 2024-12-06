@@ -2857,8 +2857,16 @@ const UNiagaraScript* UNiagaraSystem::GetSystemUpdateScript() const
 	return SystemUpdateScript;
 }
 
+const FNiagaraSystemStateData& UNiagaraSystem::GetSystemStateData() const
+{
+	static const FNiagaraSystemStateData DefaultSystemStateData;
+	const FNiagaraSystemStateData* SystemStateData = SystemStateDataStruct.GetPtr<const FNiagaraSystemStateData>();
+	return SystemStateData ? *SystemStateData : DefaultSystemStateData;
+}
+
 const TCHAR* UNiagaraSystem::GetSystemStateModeString() const
 {
+	const FNiagaraSystemStateData& SystemStateData = GetSystemStateData();
 	if ( SystemStateData.bRunUpdateScript == false )
 	{
 		return SystemStateData.bRunSpawnScript ? TEXT("[Fast-U]") : TEXT("[Fast-SU]");
@@ -3985,15 +3993,16 @@ void UNiagaraSystem::GatherStaticVariables(TArray<FNiagaraVariable>& OutVars, TA
 void UNiagaraSystem::ResolveRequiresScripts()
 {
 #if WITH_EDITORONLY_DATA
+	SystemStateDataStruct.Reset();
 	if (bAllowSystemStateFastPath)
 	{
 		INiagaraModule& NiagaraModule = FModuleManager::GetModuleChecked<INiagaraModule>("Niagara");
 		const INiagaraEditorOnlyDataUtilities& EditorOnlyDataUtilities = NiagaraModule.GetEditorOnlyDataUtilities();
-		SystemStateData = EditorOnlyDataUtilities.GetSystemStateData(*this);
-	}
-	else
-	{
-		SystemStateData = FNiagaraSystemStateData();
+		TOptional<FNiagaraSystemStateData> SystemStateData = EditorOnlyDataUtilities.GetSystemStateData(*this);
+		if (SystemStateData.IsSet())
+		{
+			SystemStateDataStruct = FInstancedStruct::Make(SystemStateData.GetValue());
+		}
 	}
 #endif //WITH_EDITORONLY_DATA
 }

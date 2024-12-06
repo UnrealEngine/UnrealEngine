@@ -12,9 +12,9 @@
 #include "NiagaraMessageStore.h"
 #include "NiagaraParameterCollection.h"
 #include "NiagaraParameterDefinitionsSubscriber.h"
-#include "NiagaraSystemEmitterState.h"
 #include "NiagaraUserRedirectionParameterStore.h"
 #include "Particles/ParticleSystem.h"
+#include "StructUtils/InstancedStruct.h"
 #include "UObject/Object.h"
 #include "UObject/ObjectMacros.h"
 #include "Particles/FXBudget.h"
@@ -24,6 +24,7 @@ class FNiagaraActiveCompilation;
 class UNiagaraEffectType;
 enum class ENiagaraCullProxyMode : uint32;
 enum class ERendererStencilMask : uint8;
+struct FNiagaraSystemStateData;
 struct FNiagaraSystemScalabilityOverride;
 struct FNiagaraSystemScalabilitySettings;
 struct FNiagaraSystemStaticBuffers;
@@ -803,7 +804,7 @@ public:
 #endif
 
 	/** Access the code system state data. */
-	const FNiagaraSystemStateData& GetSystemStateData() const { return SystemStateData; }
+	const FNiagaraSystemStateData& GetSystemStateData() const;
 
 	/** Used for debug HUD / viewport to convey what mode we are running in */
 	NIAGARA_API const TCHAR* GetSystemStateModeString() const;
@@ -1082,7 +1083,7 @@ protected:
 	TUniquePtr<FNiagaraSystemStaticBuffers, FStaticBuffersDeletor> StaticBuffers;
 
 	UPROPERTY()
-	FNiagaraSystemStateData SystemStateData;
+	FInstancedStruct SystemStateDataStruct;
 
 	FRenderCommandFence WaitRenderCommandsFence;
 };
