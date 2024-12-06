@@ -836,9 +836,9 @@ void USceneComponent::CreateSpriteComponent(class UTexture2D* SpriteTexture, boo
 			FCookLoadScope EditorOnlyLoadScope(ECookLoadType::EditorOnly);
 			const EObjectFlags TransactionalFlag = GetFlags() & RF_Transactional;
 			SpriteComponent = NewObject<UBillboardComponent>(GetOwner(), NAME_None, TransactionalFlag | RF_Transient | RF_TextExportTransient);
+			SpriteComponent->Sprite = SpriteTexture ? SpriteTexture : LoadObject<UTexture2D>(nullptr, TEXT("/Engine/EditorResources/EmptyActor.EmptyActor"));
 		}
 
-		SpriteComponent->Sprite = SpriteTexture? SpriteTexture : LoadObject<UTexture2D>(nullptr, TEXT("/Engine/EditorResources/EmptyActor.EmptyActor"));
 		SpriteComponent->SetRelativeScale3D_Direct(FVector(0.5f, 0.5f, 0.5f));
 		SpriteComponent->Mobility = EComponentMobility::Movable;
 		SpriteComponent->AlwaysLoadOnClient = false;
