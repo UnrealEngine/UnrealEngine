@@ -39,6 +39,7 @@ void SHierarchyTableRow::Construct(const FArguments& InArgs, const TSharedRef<ST
 
 	FSuperRowType::Construct(
 		FSuperRowType::FArguments()
+		.Style( FAppStyle::Get(), "TableView.AlternatingRow" )
 		.OnDragDetected(this, &SHierarchyTableRow::OnDragDetected)
 		.OnCanAcceptDrop(this, &SHierarchyTableRow::OnCanAcceptDrop)
 		.OnAcceptDrop(this, &SHierarchyTableRow::OnAcceptDrop),
