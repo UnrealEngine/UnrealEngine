@@ -38,17 +38,17 @@ public:
 	/** Updates active motion matching state based on node selection */
 	void OnUpdateSearchSelection(int32 InSearchId);
 
-	void SetVerbose(bool bVerbose) { bIsVerbose = bVerbose; }
-	bool IsVerbose() const { return bIsVerbose; }
+	void SetVerbose(bool bVerbose);
+	bool IsVerbose() const;
 
-	void SetDrawQuery(bool bInDrawQuery) { bDrawQuery = bInDrawQuery; }
-	bool GetDrawQuery() const { return bDrawQuery; }
+	void SetDrawQuery(bool bInDrawQuery);
+	bool GetDrawQuery() const;
 
-	void SetDrawTrajectory(bool bInDrawTrajectory) { bDrawTrajectory = bInDrawTrajectory; }
-	bool GetDrawTrajectory() const { return bDrawTrajectory; }
+	void SetDrawTrajectory(bool bInDrawTrajectory);
+	bool GetDrawTrajectory() const;
 
-	void SetDrawHistory(bool bInDrawHistory) { bDrawHistory = bInDrawHistory; }
-	bool GetDrawHistory() const { return bDrawHistory; }
+	void SetDrawHistory(bool bInDrawHistory);
+	bool GetDrawHistory() const;
 
 private:
 
@@ -67,11 +67,6 @@ private:
 
 	/** Actor object populated by the timeline mapped from the MotionMatchingStates.SkeletalMeshComponentIds. used as input for additional bone transforms to draw channels */
 	TMap<uint64, TWeakObjectPtr<AActor>> DebugDrawActors;
-
-	bool bIsVerbose = false;
-	bool bDrawQuery = true;	
-	bool bDrawTrajectory = false;
-	bool bDrawHistory = false;
 	
 	/** Limits some public API */
 	friend class FDebugger;

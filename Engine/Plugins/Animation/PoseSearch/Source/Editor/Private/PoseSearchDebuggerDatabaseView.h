@@ -146,18 +146,6 @@ private:
 	/** Text used to filter DatabaseView */
 	FText FilterText;
 
-	/* Bool used to show all poses from display */
-	bool bShowAllPoses = false;
-	
-	/* Bool used to show only the best pose of every asset */
-	bool bShowOnlyBestAssetPose = false;
-
-	/* Bool used to hide invalid poses from display */
-	bool bHideInvalidPoses = false;
-
-	/* Bool used to use FilterText as regex filter*/
-	bool bUseRegex = false;
-
 	FText ReasonForNoActivePose;
 	FText ReasonForNoContinuingPose;
 	FText ReasonForNoCandidates;

@@ -11,6 +11,8 @@
 #include "PoseSearchDatabaseViewModel.h"
 #include "PoseSearchDebuggerDatabaseRowData.h"
 #include "PoseSearchDebuggerViewModel.h"
+#include "Fonts/FontMeasure.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Preferences/PersonaOptions.h"
 #include "Styling/AppStyle.h"
 #include "Subsystems/AssetEditorSubsystem.h"
@@ -52,6 +54,8 @@ struct IColumn : TSharedFromThis<IColumn>
 	virtual FSortPredicate GetSortPredicate() const = 0;
 
 	virtual TSharedRef<SWidget> GenerateWidget(const FRowDataRef& RowData) const = 0;
+
+	virtual float ComputeColumnWidth(TConstArrayView<FRowDataRef> Rows) const = 0;
 };
 
 /** Column struct to represent each column in the debugger database */
@@ -85,6 +89,22 @@ protected:
 	virtual FSlateColor GetColorAndOpacity(const FRowDataRef& Row) const
 	{
 		return FSlateColor(FLinearColor::White);
+	}
+	
+	virtual float ComputeColumnWidth(TConstArrayView<TSharedRef<FDebuggerDatabaseRowData>> Rows) const override
+	{
+		const TSharedRef<FSlateFontMeasure> FontMeasure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
+		const FSlateFontInfo & CellTextStyle = FAppStyle::GetFontStyle("SmallText");
+		const float CellPadding = 10.0f;
+
+		float MinWidth = FontMeasure->Measure(GetLabel(), CellTextStyle).X + CellPadding;
+		
+		for (const TSharedRef<FDebuggerDatabaseRowData>& Row : Rows)
+		{
+			MinWidth = FMath::Max((FontMeasure->Measure(GetRowText(Row), CellTextStyle).X + CellPadding), MinWidth);
+		}
+		
+		return MinWidth;
 	}
 };
 
@@ -217,6 +237,22 @@ struct FDatabaseName : IColumn
 			}
 		});
 	}
+
+	virtual float ComputeColumnWidth(TConstArrayView<FRowDataRef> Rows) const override
+	{
+		const TSharedRef<FSlateFontMeasure> FontMeasure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
+		const FSlateFontInfo & CellTextStyle = FAppStyle::GetFontStyle("SmallText");
+		const float CellPadding = 10.0f;
+
+		float MinWidth = FontMeasure->Measure(GetLabel(), CellTextStyle).X + CellPadding;
+		
+		for (const TSharedRef<FDebuggerDatabaseRowData>& Row : Rows)
+		{
+			MinWidth = FMath::Max(FontMeasure->Measure(Row->SharedData->DatabaseName, CellTextStyle).X + CellPadding, MinWidth);
+		}
+		
+		return MinWidth;
+	}
 };
 
 struct FAssetName : IColumn
@@ -290,6 +326,22 @@ struct FAssetName : IColumn
 						}
 					}
 				});
+	}
+
+	virtual float ComputeColumnWidth(TConstArrayView<FRowDataRef> Rows) const override
+	{
+		const TSharedRef<FSlateFontMeasure> FontMeasure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
+		const FSlateFontInfo & CellTextStyle = FAppStyle::GetFontStyle("SmallText");
+		const float CellPadding = 10.0f;
+
+		float MinWidth = FontMeasure->Measure(GetLabel(), CellTextStyle).X + CellPadding;
+		
+		for (const TSharedRef<FDebuggerDatabaseRowData>& Row : Rows)
+		{
+			MinWidth = FMath::Max(FontMeasure->Measure(Row->AssetName, CellTextStyle).X, MinWidth);
+		}
+		
+		return MinWidth;
 	}
 };
 

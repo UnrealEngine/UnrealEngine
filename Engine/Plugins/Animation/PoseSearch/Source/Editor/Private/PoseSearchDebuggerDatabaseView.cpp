@@ -8,6 +8,7 @@
 #include "StructUtils/InstancedStruct.h"
 #include "Internationalization/Regex.h"
 #include "PoseSearchDebuggerDatabaseRow.h"
+#include "PoseSearchDebuggerSettings.h"
 #include "PoseSearchDebuggerView.h"
 #include "PoseSearchDebuggerViewModel.h"
 #include "PoseSearch/PoseSearchDatabase.h"
@@ -286,7 +287,7 @@ void SDebuggerDatabaseView::Update(const FTraceMotionMatchingStateMessage& State
 				AddUnfilteredDatabaseRow(Database, DynamicWeightsSqrt, UnfilteredDatabaseRows, SharedData, PoseEntry.DbPoseIdx, PoseEntry.PoseCandidateFlags, PoseToPCAValuesVectorIndexes, PoseEntry.Cost);
 			}
 
-			if (bShowAllPoses)
+			if (UPoseSearchDebuggerConfig::Get().bShowAllPoses)
 			{
 				bool bAddMissingPoseEntries = false;
 
@@ -451,6 +452,12 @@ void SDebuggerDatabaseView::Update(const FTraceMotionMatchingStateMessage& State
 			return Column0->SortIndex < Column1->SortIndex;
 		});
 
+		// Compute columns widths
+		for (TPair<FName, TSharedRef<IColumn>>& ColumnPair : Columns)
+		{
+			ColumnPair.Value->Width = ColumnPair.Value->ComputeColumnWidth(UnfilteredDatabaseRows);
+		}
+		
 		// Add columns from map to header row
 		for (TPair<FName, TSharedRef<IColumn>>& ColumnPair : Columns)
 		{
@@ -462,10 +469,11 @@ void SDebuggerDatabaseView::Update(const FTraceMotionMatchingStateMessage& State
 					.DefaultTooltip(Column.GetLabelTooltip())
 					.SortMode(this, &SDebuggerDatabaseView::GetColumnSortMode, Column.ColumnId)
 					.OnSort(this, &SDebuggerDatabaseView::OnColumnSortModeChanged)
-					.FillWidth(this, &SDebuggerDatabaseView::GetColumnWidth, Column.ColumnId)
-					.VAlignCell(VAlign_Center)
+					.ManualWidth(this, &SDebuggerDatabaseView::GetColumnWidth, Column.ColumnId)
+					.OnWidthChanged(this, &SDebuggerDatabaseView::OnColumnWidthChanged, Column.ColumnId)
 					.VAlignHeader(VAlign_Center)
-					.HAlignHeader(HAlign_Center)
+					.VAlignCell(VAlign_Center)
+					.HAlignHeader(HAlign_Fill)
 					.HAlignCell(HAlign_Fill)
 					.HeaderContent()
 					[
@@ -483,9 +491,7 @@ void SDebuggerDatabaseView::Update(const FTraceMotionMatchingStateMessage& State
 
 				FilteredDatabaseView.HeaderRow->AddColumn(ColumnArgs);
 				ContinuingPoseView.HeaderRow->AddColumn(ColumnArgs);
-
-				// Every time the active column is changed, update the database column
-				ActiveView.HeaderRow->AddColumn(ColumnArgs.OnWidthChanged(this, &SDebuggerDatabaseView::OnColumnWidthChanged, Column.ColumnId));
+				ActiveView.HeaderRow->AddColumn(ColumnArgs);
 			}
 		}
 	}
@@ -535,7 +541,7 @@ void SDebuggerDatabaseView::OnFilterTextChanged(const FText& SearchText)
 
 void SDebuggerDatabaseView::OnShowAllPosesCheckboxChanged(ECheckBoxState State)
 {
-	bShowAllPoses = (State == ECheckBoxState::Checked);
+	UPoseSearchDebuggerConfig::Get().bShowAllPoses = State == ECheckBoxState::Checked;
 
 	if (TSharedPtr<SDebuggerView> DebuggerView = ParentDebuggerViewPtr.Pin())
 	{
@@ -551,41 +557,19 @@ void SDebuggerDatabaseView::OnShowAllPosesCheckboxChanged(ECheckBoxState State)
 
 void SDebuggerDatabaseView::OnShowOnlyBestAssetPoseCheckboxChanged(ECheckBoxState State)
 {
-	if (State == ECheckBoxState::Checked)
-	{
-		bShowOnlyBestAssetPose = true;
-	}
-	else
-	{
-		bShowOnlyBestAssetPose = false;
-	}
-
+	UPoseSearchDebuggerConfig::Get().bShowOnlyBestAssetPose = State == ECheckBoxState::Checked;
 	PopulateViewRows();
 }
 
 void SDebuggerDatabaseView::OnHideInvalidPosesCheckboxChanged(ECheckBoxState State)
 {
-	if (State == ECheckBoxState::Checked) 
-	{
-		bHideInvalidPoses = true;
-	}
-	else 
-	{
-		bHideInvalidPoses = false;
-	}
+	UPoseSearchDebuggerConfig::Get().bHideInvalidPoses = State == ECheckBoxState::Checked;
 	PopulateViewRows();
 }
 
 void SDebuggerDatabaseView::OnUseRegexCheckboxChanged(ECheckBoxState State)
 {
-	if (State == ECheckBoxState::Checked)
-	{
-		bUseRegex = true;
-	}
-	else
-	{
-		bUseRegex = false;
-	}
+	UPoseSearchDebuggerConfig::Get().bUseRegex = State == ECheckBoxState::Checked;
 	PopulateViewRows();
 }
 
@@ -633,7 +617,7 @@ void SDebuggerDatabaseView::PopulateViewRows()
 		FRegexPattern Pattern(FilterString);
 	
 		TSet<int32> BestAssetPoseIndex;
-		if (bShowOnlyBestAssetPose)
+		if (UPoseSearchDebuggerConfig::Get().bShowOnlyBestAssetPose)
 		{
 			TArray<int32> SortIndex;
 			SortIndex.SetNumUninitialized(UnfilteredDatabaseRowsNum);
@@ -700,7 +684,7 @@ void SDebuggerDatabaseView::PopulateViewRows()
 				bTryAddToFilteredDatabaseViewRows = false;
 			}
 
-			if (bShowOnlyBestAssetPose)
+			if (UPoseSearchDebuggerConfig::Get().bShowOnlyBestAssetPose)
 			{
 				if (!BestAssetPoseIndex.Find(UnfilteredRow->PoseIdx))
 				{
@@ -711,11 +695,11 @@ void SDebuggerDatabaseView::PopulateViewRows()
 			if (bTryAddToFilteredDatabaseViewRows)
 			{
 				bool bPassesNameFilter = true;
-				if (bHideInvalidPoses && !EnumHasAnyFlags(UnfilteredRow->PoseCandidateFlags, EPoseCandidateFlags::AnyValidMask))
+				if (UPoseSearchDebuggerConfig::Get().bHideInvalidPoses && !EnumHasAnyFlags(UnfilteredRow->PoseCandidateFlags, EPoseCandidateFlags::AnyValidMask))
 				{
 					bPassesNameFilter = false;
 				}
-				else if (bUseRegex)
+				else if (UPoseSearchDebuggerConfig::Get().bUseRegex)
 				{
 					FRegexMatcher Matcher(Pattern, UnfilteredRow->AssetName);
 					bPassesNameFilter = Matcher.FindNext();
@@ -1100,6 +1084,10 @@ void SDebuggerDatabaseView::Construct(const FArguments& InArgs)
 					.Padding(10, 5, 10, 5)
 					[
 						SNew(SCheckBox)
+						.IsChecked_Lambda([this]
+						{
+							return UPoseSearchDebuggerConfig::Get().bShowAllPoses ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; 
+						})
 						.OnCheckStateChanged_Lambda([this](ECheckBoxState State)
 						{
 							   SDebuggerDatabaseView::OnShowAllPosesCheckboxChanged(State);
@@ -1114,6 +1102,10 @@ void SDebuggerDatabaseView::Construct(const FArguments& InArgs)
 					.Padding(10, 5, 10, 5)
 					[
 						SNew(SCheckBox)
+						.IsChecked_Lambda([this]
+						{
+							return UPoseSearchDebuggerConfig::Get().bShowOnlyBestAssetPose ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; 
+						})
 						.OnCheckStateChanged_Lambda([this](ECheckBoxState State)
 						{
 							SDebuggerDatabaseView::OnShowOnlyBestAssetPoseCheckboxChanged(State);
@@ -1128,6 +1120,10 @@ void SDebuggerDatabaseView::Construct(const FArguments& InArgs)
 					.Padding(10, 5, 10, 5)
 					[
 						SNew(SCheckBox)
+						.IsChecked_Lambda([this]
+						{
+							return UPoseSearchDebuggerConfig::Get().bHideInvalidPoses ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; 
+						})
 						.OnCheckStateChanged_Lambda([this](ECheckBoxState State)
 						{
 							   SDebuggerDatabaseView::OnHideInvalidPosesCheckboxChanged(State);
@@ -1142,14 +1138,18 @@ void SDebuggerDatabaseView::Construct(const FArguments& InArgs)
 					.Padding(10, 5, 10, 5)
 					[
 						SNew(SCheckBox)
+						.IsChecked_Lambda([this]
+						{
+							return UPoseSearchDebuggerConfig::Get().bUseRegex ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; 
+						})
 						.OnCheckStateChanged_Lambda([this](ECheckBoxState State)
 							{
 								SDebuggerDatabaseView::OnUseRegexCheckboxChanged(State);
 							})
-					[
-						SNew(STextBlock)
-						.Text(LOCTEXT("PoseSearchDebuggerUseRegexFlag", "Use Regex"))
-					]
+						[
+							SNew(STextBlock)
+							.Text(LOCTEXT("PoseSearchDebuggerUseRegexFlag", "Use Regex"))
+						]
 					]
 				]
 		

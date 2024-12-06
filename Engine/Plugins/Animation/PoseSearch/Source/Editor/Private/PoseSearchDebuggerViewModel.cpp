@@ -9,6 +9,7 @@
 #include "IGameplayProvider.h"
 #include "StructUtils/InstancedStruct.h"
 #include "IRewindDebugger.h"
+#include "PoseSearchDebuggerSettings.h"
 #include "PoseSearch/PoseSearchDatabase.h"
 #include "PoseSearch/PoseSearchDerivedData.h"
 #include "PoseSearch/PoseSearchSchema.h"
@@ -205,4 +206,44 @@ void FDebuggerViewModel::OnUpdateSearchSelection(int32 InSearchId)
 	}
 }
 
+void FDebuggerViewModel::SetVerbose(bool bVerbose)
+{
+	UPoseSearchDebuggerConfig::Get().bIsVerbose = bVerbose;
+}
+
+bool FDebuggerViewModel::IsVerbose() const
+{
+	return UPoseSearchDebuggerConfig::Get().bIsVerbose;
+}
+
+void FDebuggerViewModel::SetDrawQuery(bool bInDrawQuery)
+{
+	UPoseSearchDebuggerConfig::Get().bDrawQuery = bInDrawQuery;
+}
+
+bool FDebuggerViewModel::GetDrawQuery() const
+{
+	return UPoseSearchDebuggerConfig::Get().bDrawQuery;
+}
+
+void FDebuggerViewModel::SetDrawTrajectory(bool bInDrawTrajectory)
+{
+	UPoseSearchDebuggerConfig::Get().bDrawTrajectory = bInDrawTrajectory;
+}
+
+bool FDebuggerViewModel::GetDrawTrajectory() const
+{
+	return UPoseSearchDebuggerConfig::Get().bDrawTrajectory;
+}
+
+void FDebuggerViewModel::SetDrawHistory(bool bInDrawHistory)
+{
+	UPoseSearchDebuggerConfig::Get().bDrawHistory = bInDrawHistory;
+}
+
+bool FDebuggerViewModel::GetDrawHistory() const
+{
+	return UPoseSearchDebuggerConfig::Get().bDrawHistory;
+}
+	
 } // namespace UE::PoseSearch
