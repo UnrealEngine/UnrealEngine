@@ -148,6 +148,8 @@ public:
 private:
 	bool IsPresentAllowed();
 
+	FString GetStateString();
+
 #if D3D12RHI_USE_DUMMY_BACKBUFFER
 	FD3D12Texture* CreateDummyBackBufferTextures(FD3D12Adapter* InAdapter, EPixelFormat InPixelFormat, uint32 InSizeX, uint32 InSizeY);
 #endif
@@ -211,6 +213,8 @@ private:
 	bool bIsValid = true;
 	bool bAllowTearing = true;
 	bool bNeedSwapChain = false;
+
+	uint32 CheckedPresentFailureCounter = 0;
 
 #if D3D12_VIEWPORT_EXPOSES_SWAP_CHAIN
 	TRefCountPtr<IDXGISwapChain1> SwapChain1;
