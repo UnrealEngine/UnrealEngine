@@ -15,7 +15,11 @@
 	#define MANUAL_VERTEX_FETCH 0
 #endif
 
-#if MANUAL_VERTEX_FETCH
+#ifndef USE_SHADER_BONE_TRANSFORM
+	#define USE_SHADER_BONE_TRANSFORM (MANUAL_VERTEX_FETCH)
+#endif
+
+#if MANUAL_VERTEX_FETCH || USE_SHADER_BONE_TRANSFORM
 	#define VF_ColorIndexMask_Index 0
 	#define VF_NumTexcoords_Index 1
 	#define FV_LightMapIndex_Index 2
@@ -32,7 +36,7 @@
 #endif
 
 // Since we don't have template functions it will have to be this way.
-#if MANUAL_VERTEX_FETCH
+#if MANUAL_VERTEX_FETCH || USE_SHADER_BONE_TRANSFORM
 	#define GCVF_GET_INPUT_VERTEX_ID(InputStruct) ((InputStruct).VertexId)
 #else // !MANUAL_VERTEX_FETCH
 	#define GCVF_GET_INPUT_VERTEX_ID(InputStruct) (0U)
@@ -100,7 +104,7 @@ struct FVertexFactoryInput
 	float2	LightMapCoordinate : ATTRIBUTE15;
 #endif
 
-#if MANUAL_VERTEX_FETCH
+#if MANUAL_VERTEX_FETCH || USE_SHADER_BONE_TRANSFORM
 	uint VertexId : SV_VertexID;
 #endif
 };
@@ -119,7 +123,7 @@ struct FPositionOnlyVertexFactoryInput
 	VF_GPUSCENE_DECLARE_INPUT_BLOCK(1)
 	VF_INSTANCED_STEREO_DECLARE_INPUT_BLOCK()
 
-#if MANUAL_VERTEX_FETCH
+#if MANUAL_VERTEX_FETCH || USE_SHADER_BONE_TRANSFORM
 	uint VertexId : SV_VertexID;
 #endif
 };
@@ -136,7 +140,7 @@ struct FPositionAndNormalOnlyVertexFactoryInput
 	VF_GPUSCENE_DECLARE_INPUT_BLOCK(1)
 	VF_INSTANCED_STEREO_DECLARE_INPUT_BLOCK()
 
-#if MANUAL_VERTEX_FETCH
+#if MANUAL_VERTEX_FETCH || USE_SHADER_BONE_TRANSFORM
 	uint VertexId : SV_VertexID;
 #endif
 };
@@ -363,7 +367,7 @@ FTransformData LoadTransformData(FSceneDataIntermediates SceneData, uint VertexI
 	FDFMatrix InstanceLocalToWorld = TransformData.SceneData.InstanceData.LocalToWorld;
 	FDFMatrix PrevInstanceLocalToWorld = TransformData.SceneData.InstanceData.PrevLocalToWorld;
 
-#if MANUAL_VERTEX_FETCH
+#if MANUAL_VERTEX_FETCH || USE_SHADER_BONE_TRANSFORM
 	uint BoneIndex = GCBoneLooseParameters.VertexFetch_BoneMapBuffer[GeometryCollectionVF.VertexFetch_Parameters[VF_VertexOffset] + VertexId];
 	float4x4 LocalToInstance = float4x4(
 		float4(GCBoneLooseParameters.VertexFetch_BoneTransformBuffer[4 * BoneIndex + 0].xyz, 0.0f),

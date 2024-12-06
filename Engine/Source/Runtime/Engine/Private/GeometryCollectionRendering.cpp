@@ -10,6 +10,7 @@
 #include "ProfilingDebugging/LoadTimeTracker.h"
 #include "PrimitiveUniformShaderParameters.h"
 #include "RenderUtils.h"
+#include "SceneInterface.h"
 
 IMPLEMENT_TYPE_LAYOUT(FGeometryCollectionVertexFactoryShaderParameters);
 
@@ -30,6 +31,11 @@ IMPLEMENT_VERTEX_FACTORY_TYPE(FGeometryCollectionVertexFactory, "/Engine/Private
 	| EVertexFactoryFlags::SupportsManualVertexFetch
 	| EVertexFactoryFlags::SupportsPSOPrecaching
 );
+
+bool FGeometryCollectionVertexFactory::UseShaderBoneTransform(EShaderPlatform ShaderPlatform)
+{
+	return FDataDrivenShaderPlatformInfo::GetSupportsTypedBufferSRVs(ShaderPlatform);
+}
 
 bool FGeometryCollectionVertexFactory::ShouldCompilePermutation(const FVertexFactoryShaderPermutationParameters& Parameters)
 {
@@ -63,6 +69,10 @@ void FGeometryCollectionVertexFactory::ModifyCompilationEnvironment(const FVerte
 	if (RHISupportsManualVertexFetch(Parameters.Platform))
 	{
 		OutEnvironment.SetDefineIfUnset(TEXT("MANUAL_VERTEX_FETCH"), TEXT("1"));
+	}
+	else if (UseShaderBoneTransform(Parameters.Platform))
+	{
+		OutEnvironment.SetDefineIfUnset(TEXT("USE_SHADER_BONE_TRANSFORM"), TEXT("1"));
 	}
 
 	// Geometry collections use a custom hit proxy per bone
@@ -301,18 +311,18 @@ void FGeometryCollectionVertexFactoryShaderParameters::GetElementShaderBindings(
 	check(VertexFactory->GetType() == &FGeometryCollectionVertexFactory::StaticType);
 	const auto* TypedVertexFactory = static_cast<const FGeometryCollectionVertexFactory*>(VertexFactory);
 
-	const bool bSupportsManualFetch = TypedVertexFactory->SupportsManualVertexFetch(FeatureLevel);
+	const bool bUseShaderBoneTransform = TypedVertexFactory->SupportsManualVertexFetch(FeatureLevel) || TypedVertexFactory->UseShaderBoneTransform(Scene->GetShaderPlatform());
 
 	FRHIUniformBuffer* VertexFactoryUniformBuffer = TypedVertexFactory->GetUniformBuffer();
 
-	if (bSupportsManualFetch || UseGPUScene(GMaxRHIShaderPlatform, FeatureLevel))
+	if (bUseShaderBoneTransform || UseGPUScene(GMaxRHIShaderPlatform, FeatureLevel))
 	{
 		check(VertexFactoryUniformBuffer != nullptr);
 		ShaderBindings.Add(Shader->GetUniformBufferParameter<FGeometryCollectionVertexFactoryUniformShaderParameters>(), VertexFactoryUniformBuffer);
 	}
 
 	// We only want to set the SRV parameters if we support manual vertex fetch.
-	if (bSupportsManualFetch)
+	if (bUseShaderBoneTransform)
 	{
 		FUniformBufferRHIRef LooseParameterBuffer = TypedVertexFactory->GetLooseParameterBuffer();
 		check(LooseParameterBuffer != nullptr);

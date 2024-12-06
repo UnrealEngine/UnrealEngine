@@ -54,7 +54,6 @@ static_assert(sizeof(ispc::FMatrix44f) == sizeof(FMatrix44f), "sizeof(ispc::FMat
 static_assert(sizeof(ispc::FVector3f) == sizeof(FVector3f), "sizeof(ispc::FVector3f) != sizeof(FVector3f)");
 #endif
 
-
 static int32 GParallelGeometryCollectionBatchSize = 1024;
 static TAutoConsoleVariable<int32> CVarParallelGeometryCollectionBatchSize(
 	TEXT("r.ParallelGeometryCollectionBatchSize"),
@@ -144,7 +143,7 @@ FGeometryCollectionSceneProxyBase::FGeometryCollectionSceneProxyBase(UGeometryCo
 	, MeshResource(Component->GetRestCollection()->RenderData->MeshResource)
 	, MaterialRelevance(Component->GetMaterialRelevance(FeatureLevel))
 	, VertexFactory(FeatureLevel)
-	, bSupportsManualVertexFetch(VertexFactory.SupportsManualVertexFetch(FeatureLevel))
+	, bUseShaderBoneTransform(VertexFactory.UseShaderBoneTransform(Component->GetScene()->GetShaderPlatform()))
 	, bSupportsTripleBufferVertexUpload(GRHISupportsMapWriteNoOverwrite)
 #if RHI_RAYTRACING
 	, bHasRayTracingRepresentation(IsRayTracingEnabled() && Component->GetRestCollection()->RenderData->bHasMeshData && Component->GetRestCollection()->RenderData->MeshDescription.NumVertices != 0)
@@ -187,7 +186,7 @@ void FGeometryCollectionSceneProxyBase::CreateRenderThreadResources(FRHICommandL
 {
 	if (!bIsNanite || bHasRayTracingRepresentation)
 	{
-		if (bSupportsManualVertexFetch)
+		if (bUseShaderBoneTransform)
 		{
 			// Initialize transform buffers and upload rest transforms.
 			TransformBuffers.AddDefaulted(1);
@@ -238,7 +237,7 @@ void FGeometryCollectionSceneProxyBase::DestroyRenderThreadResources()
 
 	if (!bIsNanite || bHasRayTracingRepresentation)
 	{
-		if (bSupportsManualVertexFetch)
+		if (bUseShaderBoneTransform)
 		{
 			for (int32 i = 0; i < TransformBuffers.Num(); i++)
 			{
@@ -265,11 +264,11 @@ void FGeometryCollectionSceneProxyBase::DestroyRenderThreadResources()
 
 void FGeometryCollectionSceneProxyBase::SetupVertexFactory(FRHICommandListBase& RHICmdList, FGeometryCollectionVertexFactory& GeometryCollectionVertexFactory, FColorVertexBuffer* ColorOverride) const
 {
-	checkf(GeometryCollectionVertexFactory.SupportsManualVertexFetch(FeatureLevel) == bSupportsManualVertexFetch, TEXT("Setting up vertex factory for manual vertex fetch but provided type doesn't support it."));
+	checkf(GeometryCollectionVertexFactory.SupportsManualVertexFetch(FeatureLevel) == VertexFactory.SupportsManualVertexFetch(FeatureLevel), TEXT("Setting up vertex factory for manual vertex fetch but provided type doesn't support it."));
 
 	FGeometryCollectionVertexFactory::FDataType Data;
 
-	FPositionVertexBuffer const& PositionVB = bSupportsManualVertexFetch ? MeshResource.PositionVertexBuffer : SkinnedPositionVertexBuffer;
+	FPositionVertexBuffer const& PositionVB = bUseShaderBoneTransform ? MeshResource.PositionVertexBuffer : SkinnedPositionVertexBuffer;
 	PositionVB.BindPositionVertexBuffer(&GeometryCollectionVertexFactory, Data);
 
 	MeshResource.StaticMeshVertexBuffer.BindTangentVertexBuffer(&GeometryCollectionVertexFactory, Data);
@@ -279,7 +278,7 @@ void FGeometryCollectionSceneProxyBase::SetupVertexFactory(FRHICommandListBase& 
 	FColorVertexBuffer const& ColorVB = ColorOverride ? *ColorOverride : MeshResource.ColorVertexBuffer;
 	ColorVB.BindColorVertexBuffer(&GeometryCollectionVertexFactory, Data);
 
-	if (bSupportsManualVertexFetch)
+	if (bUseShaderBoneTransform)
 	{
 		Data.BoneMapSRV = MeshResource.BoneMapVertexBuffer.GetSRV();
 		Data.BoneTransformSRV = GetCurrentTransformBuffer().VertexBufferSRV;
@@ -325,7 +324,7 @@ void FGeometryCollectionSceneProxyBase::SetDynamicData_RenderThread(FRHICommandL
 
 	if (!bIsNanite || bHasRayTracingRepresentation)
 	{
-		if (bSupportsManualVertexFetch)
+		if (bUseShaderBoneTransform)
 		{
 			const bool bLocalGeometryCollectionTripleBufferUploads = (GGeometryCollectionTripleBufferUploads != 0) && bSupportsTripleBufferVertexUpload;
 
@@ -756,7 +755,7 @@ void FGeometryCollectionSceneProxy::SetDynamicData_RenderThread(FRHICommandListB
 		return;
 	}
 		
-	if (bSupportsManualVertexFetch)
+	if (bUseShaderBoneTransform)
 	{
 		const FGeometryCollectionTransformBuffer& TransformBuffer = GetCurrentTransformBuffer();
 		const FGeometryCollectionTransformBuffer& PrevTransformBuffer = GetCurrentPrevTransformBuffer();

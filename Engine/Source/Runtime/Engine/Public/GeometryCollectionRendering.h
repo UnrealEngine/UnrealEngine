@@ -195,6 +195,8 @@ public:
 	FUniformBufferRHIRef LooseParameterUniformBuffer;
 	bool EnableLooseParameter;
 
+	static ENGINE_API bool UseShaderBoneTransform(EShaderPlatform ShaderPlatform);
+
 private:
 	FDataType Data;
 	TUniformBufferRef<FGeometryCollectionVertexFactoryUniformShaderParameters> UniformBuffer;

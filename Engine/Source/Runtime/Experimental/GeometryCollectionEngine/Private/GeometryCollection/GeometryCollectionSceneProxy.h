@@ -186,7 +186,7 @@ protected:
 	FMaterialRelevance MaterialRelevance;
 
 	FGeometryCollectionVertexFactory VertexFactory;
-	const bool bSupportsManualVertexFetch;
+	const bool bUseShaderBoneTransform;
 	const bool bSupportsTripleBufferVertexUpload;
 
 	TArray<UMaterialInterface*> Materials;
