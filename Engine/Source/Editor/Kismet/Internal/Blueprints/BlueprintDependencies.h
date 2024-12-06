@@ -20,7 +20,7 @@ struct FBlueprintDependency
 	GENERATED_BODY()
 	
 	UPROPERTY()
-	EBPDependencyType DependencyType;
+	EBPDependencyType DependencyType = EBPDependencyType::Asset;
 
 	UPROPERTY()
 	FName PackageName;
