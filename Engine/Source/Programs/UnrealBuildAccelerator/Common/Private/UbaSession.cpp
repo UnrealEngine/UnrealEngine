@@ -26,6 +26,7 @@
 #include <mach/mach_init.h>
 #include <mach/mach_host.h>
 #include <mach/mach.h>
+#include <sys/sysctl.h>
 extern char **environ;
 #else // PLATFORM_LINUX
 #include "UbaLinuxBinDependencyParser.h"
@@ -2945,15 +2946,17 @@ namespace uba
 		u32 cpuCount = GetLogicalProcessorCount();
 		u32 cpuGroupCount = GetProcessorGroupCount();
 
-		StringBuffer<128> cpuCountStr;
+		StringBuffer<128> cpuStr(TC("CPU"));
+		if (IsRunningArm())
+			cpuStr.Append(TC("[Arm]"));
+		cpuStr.Append(':');
 		if (cpuGroupCount != 1)
-			cpuCountStr.AppendValue(cpuGroupCount).Append('x');
-		cpuCountStr.AppendValue(cpuCount/cpuGroupCount);
+			cpuStr.AppendValue(cpuGroupCount).Append('x');
+		cpuStr.AppendValue(cpuCount/cpuGroupCount);
 
 		u64 totalMemoryInKilobytes = 0;
-		StringBuffer<128> hzStr;
 
-		#if PLATFORM_WINDOWS
+#if PLATFORM_WINDOWS
 		GetPhysicallyInstalledSystemMemory(&totalMemoryInKilobytes);
 
 		{
@@ -2969,14 +2972,15 @@ namespace uba
 				if (CallNtPowerInformation(ProcessorInformation, NULL, 0, procInfos.data(), cpuCount*sizeof(PROCESSOR_POWER_INFORMATION)) == STATUS_SUCCESS)
 					maxMHz = procInfos[0].MaxMhz;
 			}
-			hzStr.Appendf(TC(" @ %.1fGHz"), float(maxMHz) / 1000.0f);
+			cpuStr.Appendf(TC(" @ %.1fGHz"), float(maxMHz) / 1000.0f);
 		}
 
-		#else
+#else
 		u64 throwAway;
 		GetMemoryInfo(throwAway, totalMemoryInKilobytes);
 		totalMemoryInKilobytes /= 1024;
 		double processorMhz = 0.0;
+	#if PLATFORM_LINUX
 		if (FILE *fp = fopen("/proc/cpuinfo", "r"))
 		{
 			char line[256];
@@ -2984,19 +2988,22 @@ namespace uba
 				if (strncmp(line, "cpu MHz", 7) == 0)
 					sscanf(line, "cpu MHz : %lf", &processorMhz);
 			fclose(fp);
+			cpuStr.Appendf(" @ %.1fGHz", processorMhz/1000.0);
 		}
-		if (processorMhz != 0.0)
-			hzStr.Appendf(" @ %.1fGHz", processorMhz/1000.0);
-		else
-			hzStr.Append(" @ ?GHz");
-		#endif
+	#else
+		char brand[128];
+		size_t size = sizeof(brand);
+		if (sysctlbyname("machdep.cpu.brand_string", brand, &size, NULL, 0) == 0)
+			cpuStr.Clear().Append(brand).Appendf(" CPU:%u", cpuCount);
+	#endif
+#endif
 
 		const tchar* capacityStr = TC("NoLimit");
 		u64 capacity = m_storage.GetStorageCapacity();
 		BytesToText temp(capacity);
 		if (capacity)
 			capacityStr = temp.str;
-		out.Appendf(TC("CPU%s:%s%s Mem:%ugb Cas:%s"), (IsArmBinary ? TC("[Arm]") : TC("")), cpuCountStr.data, hzStr.data, u32(totalMemoryInKilobytes/(1024*1024)), capacityStr);
+		out.Appendf(TC("%s Mem:%ugb Cas:%s"), cpuStr.data, u32(totalMemoryInKilobytes/(1024*1024)), capacityStr);
 
 		StringBuffer<128> zone;
 		if (m_storage.GetZone(zone))
@@ -3041,7 +3048,7 @@ namespace uba
 			out.Append(m_extraInfo);
 
 		#if UBA_DEBUG
-		out.Append(TC(" DEBUG"));
+		out.Append(TC(" - DEBUG"));
 		#endif
 	}
 
@@ -3155,29 +3162,11 @@ namespace uba
 			outTotal = memStatus.ullTotalPageFile;
 			outAvailable = memStatus.ullAvailPageFile;
 		}
-#elif PLATFORM_MAC
-        vm_size_t page_size;
-            mach_port_t mach_port;
-            mach_msg_type_number_t count;
-            vm_statistics64_data_t vm_stats;
-
-            mach_port = mach_host_self();
-            count = sizeof(vm_stats) / sizeof(natural_t);
-            if (KERN_SUCCESS == host_page_size(mach_port, &page_size) &&
-                KERN_SUCCESS == host_statistics64(mach_port, HOST_VM_INFO,
-                                                (host_info64_t)&vm_stats, &count))
-            {
-                outAvailable = (int64_t)vm_stats.free_count * (int64_t)page_size;
-                outTotal = vm_stats.wire_count + vm_stats.active_count + vm_stats.inactive_count + vm_stats.free_count;
-//                long long used_memory = ((int64_t)vm_stats.active_count +
-//                                         (int64_t)vm_stats.inactive_count +
-//                                         (int64_t)vm_stats.wire_count) *  (int64_t)page_size;
-            }
-
 #else
-		static long mem = sysconf(_SC_PHYS_PAGES) * sysconf(_SC_PAGE_SIZE);
-		outTotal = mem;
-		outAvailable = mem;
+		u64 memKb;
+		GetPhysicallyInstalledSystemMemory(memKb);
+		outTotal = memKb*1024*1024;
+		outAvailable = outTotal;
 #endif
 		return true;
 	}

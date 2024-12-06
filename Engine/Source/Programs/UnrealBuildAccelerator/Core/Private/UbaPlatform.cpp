@@ -14,6 +14,7 @@
 #if PLATFORM_LINUX
 #include <link.h>
 #else
+#include <sys/sysctl.h>
 #include <mach-o/dyld.h>
 #endif
 #endif
@@ -630,6 +631,26 @@ namespace uba
 		out.Append("/uba_").AppendHex(uid);
 		#endif
 	}
+
+	bool GetPhysicallyInstalledSystemMemory(u64& outKb)
+	{
+	#if PLATFORM_MAC
+		static long mem = []() -> int64_t
+		{
+			int64_t mem;
+			size_t len = sizeof(mem);
+			int mib[] = {CTL_HW, HW_MEMSIZE};
+			if (sysctl(mib, 2, &mem, &len, NULL, 0) == 0)
+				return mem;
+			return 0;
+		}();
+	#else
+		static long mem = sysconf(_SC_PHYS_PAGES) * sysconf(_SC_PAGE_SIZE);
+	#endif
+		outKb = mem/(1024*1024);
+		return true;
+	}
+
 #endif
 
 	void BinaryWriter::WriteLongString(const StringView& str, u32 threshold)
