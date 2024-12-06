@@ -16,6 +16,10 @@ public class LyraGameTarget : TargetRules
 
 		ExtraModuleNames.AddRange(new string[] { "LyraGame" });
 
+		// For LLM subtest type
+		GlobalDefinitions.Add("ALLOW_LOW_LEVEL_MEM_TRACKER_IN_TEST=1");
+		bTrackRHIResourceInfoForTest = true;
+
 		LyraGameTarget.ApplySharedLyraTargetSettings(this);
 	}
 
