@@ -80,7 +80,9 @@ bool UPCGManagedActors::Release(bool bHardRelease, TSet<TSoftObjectPtr<AActor>>&
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGManagedActors::Release);
 
-	if (!Super::Release(bHardRelease, OutActorsToDelete))
+	const bool bShouldDeleteActors = bHardRelease || !bSupportsReset;
+
+	if (!Super::Release(bShouldDeleteActors, OutActorsToDelete))
 	{
 		PCGGeneratedResourcesLogging::LogManagedActorsRelease(this, GeneratedActors, bHardRelease, /*bOnlyMarkedForCleanup=*/true);
 

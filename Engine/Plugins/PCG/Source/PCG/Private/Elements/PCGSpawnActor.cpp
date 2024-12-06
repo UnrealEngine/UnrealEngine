@@ -927,6 +927,7 @@ void FPCGSpawnActorElement::SpawnActors(FPCGSubgraphContext* Context, AActor* Ta
 		// Create managed resource for actor tracking
 		UPCGManagedActors* ManagedActors = NewObject<UPCGManagedActors>(Context->SourceComponent.Get());
 		ManagedActors->SetCrc(InputDependenciesCrc);
+		ManagedActors->bSupportsReset = !Settings->bDeleteActorsBeforeGeneration;
 
 		// If generated actors are not directly attached, place them in a subfolder for tidiness.
 		FString GeneratedActorsFolderPath;

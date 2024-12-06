@@ -485,6 +485,8 @@ bool FPCGCreateTargetActorElement::ExecuteInternal(FPCGContext* Context) const
 				ManagedActors->SetCrc(ResourceCrc);
 			}
 			ManagedActors->GeneratedActors.Add(GeneratedActor);
+			ManagedActors->bSupportsReset = !Settings->bDeleteActorsBeforeGeneration;
+
 			SourceComponent->AddToManagedResources(ManagedActors);
 		}
 	}

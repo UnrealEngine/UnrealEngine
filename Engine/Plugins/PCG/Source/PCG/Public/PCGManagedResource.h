@@ -108,6 +108,13 @@ public:
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = GeneratedData)
 	TSet<TSoftObjectPtr<AActor>> GeneratedActors;
+
+	/** Controls whether the resource will be removed at the beginning of the generation instead of being kept until the end, in the eventuality it is reused. 
+	* In practice, this means that the actors will be deleted as part of the initial cleanup in the generation instead of being removed at the end.
+	* In some instances, this might be required if some components on the actors interact negatively with the PCG processing in the graph.
+	*/
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = GeneratedData)
+	bool bSupportsReset = true;
 };
 
 UCLASS(Abstract)
