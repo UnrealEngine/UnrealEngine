@@ -229,28 +229,19 @@ void UMusicClockComponent::BeginPlay()
 		CreateClockDriver();
 	}
 	UMidiClockUpdateSubsystem::TrackMusicClockComponent(this);
-	if (IsRegistered())
-	{
-		Super::BeginPlay();
-	}
+	Super::BeginPlay();
 }
 
 void UMusicClockComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
-	if (IsRegistered())
-	{
-		Super::EndPlay(EndPlayReason);
-	}
+	Super::EndPlay(EndPlayReason);
 	UMidiClockUpdateSubsystem::StopTrackingMusicClockComponent(this);
 	DisconnectFromClockDriver();
 }
 
 void UMusicClockComponent::TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
-	if (IsRegistered())
-	{
-		Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
-	}
+	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 	EnsureClockIsValidForGameFrame();
 	BroadcastSongPosChanges();
 	BroadcastSeekLoopDetections();
