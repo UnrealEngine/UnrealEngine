@@ -25,6 +25,8 @@ FD3D12RHITextureReference::FD3D12RHITextureReference(FD3D12Device* InDevice, FD3
 
 FD3D12RHITextureReference::~FD3D12RHITextureReference()
 {
+	check(!HasListeners());
+
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
 	if (BindlessHandle.IsValid())
 	{
@@ -41,12 +43,16 @@ FD3D12RHITextureReference::~FD3D12RHITextureReference()
 
 void FD3D12RHITextureReference::SwitchToNewTexture(const FD3D12ContextArray& Contexts, FD3D12Texture* InNewTexture)
 {
+	FD3D12Texture* CurrentTexture = FD3D12DynamicRHI::ResourceCast(GetReferencedTexture());
+	FD3D12Texture* NewTexture = InNewTexture ? InNewTexture : FD3D12DynamicRHI::ResourceCast(FRHITextureReference::GetDefaultTexture());
+	if (CurrentTexture != NewTexture)
+	{
+		NotifyListeners(Contexts, CurrentTexture, NewTexture);
+	}
+
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
 	if (BindlessHandle.IsValid())
 	{
-		FD3D12Texture* CurrentTexture = FD3D12DynamicRHI::ResourceCast(GetReferencedTexture());
-		FD3D12Texture* NewTexture = InNewTexture ? InNewTexture : FD3D12DynamicRHI::ResourceCast(FRHITextureReference::GetDefaultTexture());
-
 		FD3D12ShaderResourceView* NewView = NewTexture->GetShaderResourceView();
 		const FD3D12OfflineDescriptor NewViewDescriptor = NewView->GetOfflineCpuHandle();
 
