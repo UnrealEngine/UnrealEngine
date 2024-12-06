@@ -7,6 +7,7 @@
 #include "NiagaraTypes.h"
 #include "NiagaraParameterCollection.h"
 #include "NiagaraSimulationTaskPriority.h"
+#include "NiagaraSystemEmitterState.h"
 #include "NiagaraSystemInstance.h"
 #include "NiagaraSystemGpuComputeProxy.h"
 #include "NiagaraConstants.h"
