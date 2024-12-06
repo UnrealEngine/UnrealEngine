@@ -1043,7 +1043,11 @@ namespace UnrealBuildTool
 						foreach (FileItem Header in HeaderFileItems.Where(x => x.Directory == ParentDir))
 						{
 							string IncludeFileString = Header.AbsolutePath;
-							if (Header.Location.IsUnderDirectory(Unreal.RootDirectory))
+							if (HeaderCompileEnvironment.RootPaths.GetVfsOverlayPath(Header.Location, out string? VfsPath))
+							{
+								IncludeFileString = VfsPath;
+							}
+							else if (Header.Location.IsUnderDirectory(Unreal.RootDirectory))
 							{
 								IncludeFileString = Header.Location.MakeRelativeTo(Unreal.EngineSourceDirectory);
 							}
