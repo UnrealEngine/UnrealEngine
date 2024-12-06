@@ -48,11 +48,7 @@ namespace uba
 		m_processIdCounter = ~0u / 2; // We set this value to a very high value.. because it will be used by child processes and we don't want id from server and child process id to collide
 
 		if (m_name.IsEmpty())
-		{
-			tchar buf[256];
-			if (GetComputerNameW(buf, sizeof_array(buf)))
-				m_name.Appendf(TC("%s"), buf);
-		}
+			GetComputerNameW(m_name);
 
 		m_processWorkingDir.Append(m_rootDir).Append(TC("empty"));// + TC("empty\\");
 		m_storage.CreateDirectory(m_processWorkingDir.data);

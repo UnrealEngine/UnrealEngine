@@ -760,7 +760,7 @@ namespace uba
 		writer.WriteBool(m_remoteTraceEnabled);
 		WriteRemoteEnvironmentVariables(writer);
 
-		m_trace.SessionAdded(sessionId, connectionInfo.GetId(), name.data, info.data); // Must be inside lock for TraceSessionUpdate() to not include
+		m_trace.SessionAdded(sessionId, connectionInfo.GetId(), name, info); // Must be inside lock for TraceSessionUpdate() to not include
 
 		lock.Leave();
 		return true;

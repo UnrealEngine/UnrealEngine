@@ -149,14 +149,20 @@ namespace uba
 		#endif
 	}
 
-	bool GetComputerNameW(tchar* buffer, u32 bufferLen)
+	bool GetComputerNameW(StringBufferBase& out)
 	{
 		#if PLATFORM_WINDOWS
-		DWORD nSize = bufferLen;
-		return ::GetComputerNameW(buffer, &nSize);
+		DWORD size = out.capacity;
+		if (!::GetComputerNameExW(ComputerNameDnsHostname, out.data, &size))
+			if (!::GetComputerNameExW(ComputerNameNetBIOS, out.data, &size))
+				return false;
+		out.count = size;
 		#else
-		return gethostname(buffer, bufferLen) == 0;
+		if (gethostname(out.data, out.capacity) == -1)
+			return false;
+		out.count = TStrlen(out.data);
 		#endif
+		return true;
 	}
 
 	void WriteAssertInfo(StringBufferBase& out, const tchar* text, const char* file, u32 line, const char* expr, void* context)

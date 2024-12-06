@@ -95,7 +95,7 @@ namespace uba
 	u32 GetUserDefaultUILanguage();
 	u32 GetLastError();
 	void SetLastError(u32 error);
-	bool GetComputerNameW(tchar* buffer, u32 bufferLen);
+	bool GetComputerNameW(StringBufferBase& out);
 	u32 GetCurrentProcessId();
 
 	enum FileHandle : u64 {};

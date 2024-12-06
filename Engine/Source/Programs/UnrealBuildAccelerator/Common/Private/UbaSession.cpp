@@ -1902,12 +1902,12 @@ namespace uba
 		if (!m_trace.StartWrite(traceName, traceReserveSize))
 			return;
 
-		tchar buf[256];
-		if (!GetComputerNameW(buf, sizeof_array(buf)))
-			TStrcpy_s(buf, 256, TC("LOCAL"));
+		StringBuffer<256> buf;
+		if (!GetComputerNameW(buf))
+			buf.Append(TC("LOCAL"));
 		StringBuffer<> systemInfo;
 		GetSystemInfo(systemInfo);
-		m_trace.SessionAdded(0, {}, buf, systemInfo.data);
+		m_trace.SessionAdded(0, {}, buf, systemInfo);
 		m_traceThreadEvent.Create(true);
 		m_traceThread.Start([this]() { ThreadTraceLoop(); return 0; }, TC("UbaTraceLoop"));
 	}
@@ -3512,10 +3512,9 @@ namespace uba
 
 		// TODO: Remove.
 		#if PLATFORM_MAC
-		if (!GetComputerNameW(outZone.data, outZone.capacity))
+		if (!GetComputerNameW(outZone))
 			return false;
 
-		outZone.count = TStrlen(outZone.data);
 		if (outZone.StartsWith(TC("dc4-mac")) || outZone.StartsWith(TC("rdu-mac")))
 		{
 			outZone.Resize(7);

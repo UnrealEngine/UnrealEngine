@@ -206,7 +206,7 @@ namespace uba
 		writer.WriteByte(TraceType_##x); \
 		writer.Write7BitEncoded(time);
 
-	void Trace::SessionAdded(u32 sessionId, u32 clientId, const tchar* name, const tchar* info)
+	void Trace::SessionAdded(u32 sessionId, u32 clientId, const StringView& name, const StringView& info)
 	{
 		BEGIN_TRACE_ENTRY(SessionAdded);
 		writer.WriteString(name);

@@ -82,7 +82,7 @@ namespace uba
 		bool IsWriting() const { return m_memoryBegin != nullptr; }
 
 		bool StartWrite(const tchar* namedTrace, u64 traceMemCapacity = 64*1024*1024);
-		void SessionAdded(u32 sessionId, u32 clientId, const tchar* name, const tchar* info);
+		void SessionAdded(u32 sessionId, u32 clientId, const StringView& name, const StringView& info);
 		void SessionUpdate(u32 sessionId, u32 connectionCount, u64 send, u64 recv, u64 lastPing, u64 memAvail, u64 memTotal, float cpuLoad);
 		void SessionNotification(u32 sessionId, const tchar* text);
 		void SessionSummary(u32 sessionId, const u8* data, u64 dataSize);

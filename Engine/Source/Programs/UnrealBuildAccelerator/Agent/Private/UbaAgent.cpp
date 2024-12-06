@@ -51,7 +51,6 @@ namespace uba
 		return buf;
 	}();
 	u32				DefaultProcessorCount = []() { return GetLogicalProcessorCount(); }();
-	const tchar*	DefaultAgentName = []() { static tchar buf[256]; GetComputerNameW(buf, sizeof_array(buf)); return buf; }();
 	u32				DefaultMaxConnectionCount = 4;
 
 	int PrintHelp(const tchar* message)
@@ -62,6 +61,8 @@ namespace uba
 			logger.Info(TC(""));
 			logger.Error(TC("%s"), message);
 		}
+		StringBuffer<> name;
+		GetComputerNameW(name);
 		logger.Info(TC(""));
 		logger.Info(TC("-------------------------------------------"));
 		logger.Info(TC("   UbaAgent v%s%s"), Version, (IsArmBinary ? TC(" (ARM64)") : TC("")));
@@ -82,7 +83,7 @@ namespace uba
 		logger.Info(TC("  -capacity=<gigaby>      Capacity of local store. Defaults to %u gigabytes"), DefaultCapacityGb);
 		logger.Info(TC("  -config=<file>          Config file that contains options for various systems"));
 		logger.Info(TC("  -quic                   Use Quic instead of tcp backend."));
-		logger.Info(TC("  -name=<name>            The identifier of this agent. Defaults to \"%s\" on this machine"), DefaultAgentName);
+		logger.Info(TC("  -name=<name>            The identifier of this agent. Defaults to \"%s\" on this machine"), name.data);
 		logger.Info(TC("  -verbose                Print debug information to console"));
 		logger.Info(TC("  -log                    Log all processes detouring information to file (only works with debug builds)"));
 		logger.Info(TC("  -nocustomalloc          Disable custom allocator for processes. If you see odd crashes this can be tested"));
@@ -771,7 +772,7 @@ namespace uba
 		#endif
 
 		if (agentName.IsEmpty())
-			agentName.Append(DefaultAgentName);
+			GetComputerNameW(agentName);
 
 		if (!zone.count)
 			GetZone(zone);

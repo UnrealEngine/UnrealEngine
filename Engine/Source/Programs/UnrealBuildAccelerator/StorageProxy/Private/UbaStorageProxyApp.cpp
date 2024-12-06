@@ -12,7 +12,6 @@ namespace uba
 {
 	const tchar*	Version = GetVersionString();
 	u16				DefaultListenPort = DefaultPort + 1;
-	const wchar_t*	DefaultName = []() { static wchar_t buf[256]; GetComputerNameW(buf, sizeof_array(buf)); return buf; }();
 
 	int PrintHelp(const wchar_t* message)
 	{
@@ -43,7 +42,7 @@ int wmain(int argc, wchar_t *argv[])
 {
 	using namespace uba;
 
-	StringBuffer<> proxyName(DefaultName);
+	StringBuffer<> proxyName;
 	StringBuffer<> host;
 	u16 hostPort = DefaultPort;
 	StringBuffer<> listenHost;
@@ -51,6 +50,7 @@ int wmain(int argc, wchar_t *argv[])
 	bool poll = true;
 	bool quiet = false;
 
+	GetComputerNameW(proxyName);
 	for (int i = 1; i != argc; ++i)
 	{
 		StringBuffer<> name;
