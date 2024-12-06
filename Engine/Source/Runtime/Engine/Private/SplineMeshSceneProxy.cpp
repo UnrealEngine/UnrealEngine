@@ -64,8 +64,8 @@ FSplineMeshSceneProxy::FSplineMeshSceneProxy(const FStaticMeshSceneProxyDesc& In
 	bVisibleInLumenScene = false;
 
 #if RHI_RAYTRACING
+	bHasRayTracingRepresentation = true;
 	bDynamicRayTracingGeometry = true;
-	bNeedsDynamicRayTracingGeometries = true;
 #endif
 
 	// make sure all the materials are okay to be rendered as a spline mesh
@@ -174,6 +174,7 @@ void FSplineMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceCol
 {
 	if (CVarRayTracingSplineMeshes.GetValueOnRenderThread() == 0  || !bSupportRayTracing)
 	{
+		// TODO: Exclude proxy during ray tracing primitive gather instead of doing this early out here.
 		return;
 	}
 

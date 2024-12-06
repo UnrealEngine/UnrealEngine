@@ -333,25 +333,21 @@ FStaticMeshSceneProxy::FStaticMeshSceneProxy(const FStaticMeshSceneProxyDesc& In
 
 #if RHI_RAYTRACING
 	bSupportRayTracing = IsRayTracingAllowed() && InProxyDesc.GetStaticMesh()->bSupportRayTracing;
+	bHasRayTracingRepresentation = false;
 	bDynamicRayTracingGeometry = false;
-	bNeedsDynamicRayTracingGeometries = false;
 
 	if (bSupportRayTracing)
 	{
 		const bool bWantsRayTracingWPO = MaterialRelevance.bUsesWorldPositionOffset && InProxyDesc.bEvaluateWorldPositionOffsetInRayTracing;
 
-		// r.RayTracing.Geometry.StaticMeshes.WPO is handled in the following way:
-		// 0 - mark ray tracing geometry as dynamic but don't create any dynamic geometries since it won't be included in ray tracing scene
-		// 1 - mark ray tracing geometry as dynamic and create dynamic geometries
-		// 2 - don't mark ray tracing geometry as dynamic nor create any dynamic geometries since WPO evaluation is disabled
-
-		// if r.RayTracing.Geometry.StaticMeshes.WPO == 2, WPO evaluation is disabled so don't need to mark geometry as dynamic
-		if (bWantsRayTracingWPO && CVarRayTracingStaticMeshesWPO.GetValueOnAnyThread() != 2)
+		if (bWantsRayTracingWPO)
 		{
-			bDynamicRayTracingGeometry = true;
-
-			// only need dynamic geometries when r.RayTracing.Geometry.StaticMeshes.WPO == 1
-			bNeedsDynamicRayTracingGeometries = CVarRayTracingStaticMeshesWPO.GetValueOnAnyThread() == 1;
+			bHasRayTracingRepresentation = CVarRayTracingStaticMeshesWPO.GetValueOnAnyThread() != 0;
+			bDynamicRayTracingGeometry = CVarRayTracingStaticMeshesWPO.GetValueOnAnyThread() == 1;
+		}
+		else
+		{
+			bHasRayTracingRepresentation = true;
 		}
 
 		// when ray tracing proxy uses rendering LODs we can use the FLODInfo for ray tracing
@@ -439,37 +435,32 @@ void FStaticMeshSceneProxy::SetEvaluateWorldPositionOffsetInRayTracing(FRHIComma
 		return;
 	}
 
-	// if r.RayTracing.Geometry.StaticMeshes.WPO == 2, WPO evaluation is disabled so don't need to mark geometry as dynamic
-	NewValue &= MaterialRelevance.bUsesWorldPositionOffset && CVarRayTracingStaticMeshesWPO.GetValueOnAnyThread() != 2;
+	const bool bOldDynamicRayTracingGeometry = bDynamicRayTracingGeometry;
 
-	if (NewValue && !bDynamicRayTracingGeometry)
+	const bool bWantsRayTracingWPO = MaterialRelevance.bUsesWorldPositionOffset && NewValue;
+
+	if (bWantsRayTracingWPO)
 	{
-		bDynamicRayTracingGeometry = true;
-
-		// only need dynamic geometries when r.RayTracing.Geometry.StaticMeshes.WPO == 1
-		bNeedsDynamicRayTracingGeometries = CVarRayTracingStaticMeshesWPO.GetValueOnAnyThread() == 1;
-
-		if (GetPrimitiveSceneInfo())
-		{
-			GetPrimitiveSceneInfo()->bIsRayTracingStaticRelevant = IsRayTracingStaticRelevant();
-		}
-
-		if (bNeedsDynamicRayTracingGeometries)
-		{
-			CreateDynamicRayTracingGeometries(RHICmdList);
-		}
+		bHasRayTracingRepresentation = CVarRayTracingStaticMeshesWPO.GetValueOnAnyThread() != 0;
+		bDynamicRayTracingGeometry = CVarRayTracingStaticMeshesWPO.GetValueOnAnyThread() == 1;
 	}
-	else if (!NewValue && bDynamicRayTracingGeometry)
+	else
 	{
-		bDynamicRayTracingGeometry = false;
-		bNeedsDynamicRayTracingGeometries = false;
+		bHasRayTracingRepresentation = true;
+	}
 
-		if (GetPrimitiveSceneInfo())
-		{
-			GetPrimitiveSceneInfo()->bIsRayTracingStaticRelevant = IsRayTracingStaticRelevant();
-		}
-
+	if (bDynamicRayTracingGeometry && !bOldDynamicRayTracingGeometry)
+	{
+		CreateDynamicRayTracingGeometries(RHICmdList);
+	}
+	else if (!bDynamicRayTracingGeometry && bOldDynamicRayTracingGeometry)
+	{
 		ReleaseDynamicRayTracingGeometries();
+	}
+
+	if (GetPrimitiveSceneInfo())
+	{
+		GetPrimitiveSceneInfo()->bIsRayTracingStaticRelevant = IsRayTracingStaticRelevant();
 	}
 
 	GetScene().UpdateCachedRayTracingState(this);
@@ -789,7 +780,7 @@ bool FStaticMeshSceneProxy::GetRayTracingMeshElement(int32 LODIndex, int32 Batch
 #if RHI_RAYTRACING
 void FStaticMeshSceneProxy::CreateDynamicRayTracingGeometries(FRHICommandListBase& RHICmdList)
 {
-	check(bDynamicRayTracingGeometry && bNeedsDynamicRayTracingGeometries);
+	check(bDynamicRayTracingGeometry);
 	check(DynamicRayTracingGeometries.IsEmpty());
 
 	FStaticMeshRayTracingProxyLODArray& RayTracingLODs = RenderData->RayTracingProxy->LODs;
@@ -814,6 +805,8 @@ void FStaticMeshSceneProxy::CreateDynamicRayTracingGeometries(FRHICommandListBas
 
 void FStaticMeshSceneProxy::ReleaseDynamicRayTracingGeometries()
 {
+	checkf(DynamicRayTracingGeometries.IsEmpty() || bDynamicRayTracingGeometry, TEXT("Proxy shouldn't have DynamicRayTracingGeometries since bDynamicRayTracingGeometry is false."));
+
 	for (auto& Geometry : DynamicRayTracingGeometries)
 	{
 		Geometry.ReleaseResource();
@@ -832,7 +825,7 @@ void FStaticMeshSceneProxy::CreateRenderThreadResources(FRHICommandListBase& RHI
 		RayTracingGeometryGroupHandle = RenderData->RayTracingGeometryGroupHandle;
 	}
 
-	if(IsRayTracingEnabled() && bNeedsDynamicRayTracingGeometries)
+	if(IsRayTracingEnabled() && bDynamicRayTracingGeometry)
 	{
 		CreateDynamicRayTracingGeometries(RHICmdList);
 	}
@@ -1850,7 +1843,7 @@ const FCardRepresentationData* FStaticMeshSceneProxy::GetMeshCardRepresentation(
 #if RHI_RAYTRACING
 bool FStaticMeshSceneProxy::HasRayTracingRepresentation() const
 {
-	return bSupportRayTracing;
+	return bHasRayTracingRepresentation;
 }
 
 TArray<FRayTracingGeometry*> FStaticMeshSceneProxy::GetStaticRayTracingGeometries() const
@@ -1880,26 +1873,28 @@ RayTracing::GeometryGroupHandle FStaticMeshSceneProxy::GetRayTracingGeometryGrou
 
 void FStaticMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceCollector& Collector)
 {
-	if (DynamicRayTracingGeometries.IsEmpty() || CVarRayTracingStaticMeshes.GetValueOnRenderThread() == 0)
-	{
-		return;
-	}
-
-	checkf(CVarRayTracingStaticMeshesWPO.GetValueOnRenderThread() == 1,
-		TEXT("Proxy should only have entries in DynamicRayTracingGeometries when WPO evaluation is enabled"));
-
-	if (!ensureMsgf(IsRayTracingRelevant(),
+#if DO_CHECK
+	if (!ensureMsgf(IsRayTracingRelevant() && bSupportRayTracing && bHasRayTracingRepresentation && bDynamicRayTracingGeometry,
 		TEXT("GetDynamicRayTracingInstances() is only expected to be called for scene proxies that are compatible with ray tracing. ")
-		TEXT("RT-relevant primitive gathering code in FDeferredShadingSceneRenderer may be wrong.")))
+		TEXT("Ray tracing primitive gathering code may be wrong.")))
 	{
 		return;
 	}
+#endif
+
+	if (CVarRayTracingStaticMeshes.GetValueOnRenderThread() == 0)
+	{
+		// TODO: Exclude proxy during ray tracing primitive gather instead of doing this early out here.
+		return;
+	}
+
+	checkf(!DynamicRayTracingGeometries.IsEmpty(), TEXT("Proxy should have entries in DynamicRayTracingGeometries when using the GetDynamicRayTracingInstances() code path."));
 
 	const ESceneDepthPriorityGroup PrimitiveDPG = GetStaticDepthPriorityGroup();
 
-	bool bEvaluateWPO = bDynamicRayTracingGeometry;
+	bool bEvaluateWPO = true;
 
-	if (bEvaluateWPO && CVarRayTracingStaticMeshesWPOCulling.GetValueOnRenderThread() > 0)
+	if (CVarRayTracingStaticMeshesWPOCulling.GetValueOnRenderThread() > 0)
 	{
 		const FVector ViewCenter = Collector.GetReferenceView()->ViewMatrices.GetViewOrigin();
 		const FVector MeshCenter = GetBounds().Origin;
