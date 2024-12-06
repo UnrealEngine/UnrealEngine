@@ -497,7 +497,9 @@ void UGeometryMaskCanvasResource::Draw(const ULevel* InLevel, FSceneView& InView
 			CanvasObject->SizeY = Texture->SizeY;
 			CanvasObject->Update();
 			CanvasObject->SetView(&InView);
-			CanvasObject->Canvas->Clear(GetRenderTargetTexture()->ClearColor);
+			CanvasObject->Canvas->Clear(Texture->ClearColor);
+
+			Texture->UpdateResourceImmediate(/** Clear */true);
 		}
 
 		// Contents

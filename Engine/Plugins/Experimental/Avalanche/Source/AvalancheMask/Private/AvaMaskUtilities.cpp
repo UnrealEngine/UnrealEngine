@@ -90,7 +90,7 @@ namespace UE::AvaMask::Internal
 			Component->CreationMethod = EComponentCreationMethod::Instance;
 
 			// Add to SerializedComponents array so it gets saved
-			InActor->AddOwnedComponent(Component);
+			InActor->AddInstanceComponent(Component);
 			Component->OnComponentCreated();
 			Component->RegisterComponent();
 

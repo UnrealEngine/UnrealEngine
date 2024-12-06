@@ -240,6 +240,14 @@ void UAvaMask2DBaseModifier::LocalParamsToCanvas()
 }
 
 #if WITH_EDITOR
+void UAvaMask2DBaseModifier::VisualizeMask()
+{
+	if (GEngine)
+	{
+		GEngine->Exec(nullptr, TEXT("GeometryMask.Visualize"));
+	}
+}
+
 void UAvaMask2DBaseModifier::PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(InPropertyChangedEvent);
@@ -269,7 +277,6 @@ void UAvaMask2DBaseModifier::OnModifierAdded(EActorModifierCoreEnableReason InRe
 	else
 	{
 		CanvasParamsToLocal();
-		MarkModifierDirty();
 	}
 }
 
@@ -310,16 +317,14 @@ void UAvaMask2DBaseModifier::OnModifiedActorTransformed()
 void UAvaMask2DBaseModifier::SavePreState()
 {
 	Super::SavePreState();
-
-	TMap<TWeakObjectPtr<AActor>, FAvaMask2DActorData> PreviousActorDatas = ActorData;
 	
 	TMap<TWeakObjectPtr<AActor>, FAvaMask2DActorData> NewActorDatas;
-	NewActorDatas.Reserve(PreviousActorDatas.Num());
+	NewActorDatas.Reserve(ActorData.Num());
 
 	ForEachActor<AActor>(
 		[this, &NewActorDatas](AActor* InActor)
 		{
-			SaveActorPreState(InActor, NewActorDatas.Emplace(InActor));
+			SaveActorPreState(InActor, NewActorDatas.Emplace(InActor, ActorData.FindOrAdd(InActor)));
 			return true;
 		}
 		, EActorModifierCoreLookup::SelfAndAllChildren);
@@ -330,8 +335,6 @@ void UAvaMask2DBaseModifier::SavePreState()
 void UAvaMask2DBaseModifier::RestorePreState()
 {
 	Super::RestorePreState();
-
-	TGuardValue<bool> RestoreStateGuard(bIsRestoring, true);
 	
 	TMap<TWeakObjectPtr<AActor>, FAvaMask2DActorData> ActorDataCopy = ActorData;
 	for (const TPair<TWeakObjectPtr<AActor>, FAvaMask2DActorData>& ActorDataPair : ActorDataCopy)

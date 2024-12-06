@@ -567,6 +567,7 @@ void UAvaGizmoComponent::StoreComponentValues()
 					TArray<UMaterialInterface*> UsedMaterials;
 					InComponent->GetUsedMaterials(UsedMaterials);
 
+					StoredComponentValues.Materials.Reset(UsedMaterials.Num());
 					Algo::Transform(UsedMaterials, StoredComponentValues.Materials, [](UMaterialInterface* InMaterial)
 					{
 						return InMaterial;

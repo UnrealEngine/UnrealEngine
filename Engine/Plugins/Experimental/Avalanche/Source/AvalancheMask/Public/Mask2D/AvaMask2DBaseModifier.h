@@ -166,7 +166,11 @@ protected:
 	
 	virtual void OnMaterialsChanged(UPrimitiveComponent* InPrimitiveComponent, const TArray<TSharedPtr<IAvaMaskMaterialHandle>>& InMaterialHandles);
 
-protected:
+#if WITH_EDITOR
+	UFUNCTION(CallInEditor, Category = "Mask2D")
+	void VisualizeMask();
+#endif
+
 	/** Whether to get the channel from the parent (first one that specifies a mask channel) */
 	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Getter = "UseParentChannel", Setter = "SetUseParentChannel", Category = "Mask2D", meta = (AllowPrivateAccess = "true", ValidEnumValues = "Self,Parent"))
 	bool bUseParentChannel = false;
@@ -230,8 +234,6 @@ protected:
 
 	/** Reference to the underlying canvas texture */
 	TWeakObjectPtr<UTexture> CanvasTextureWeak;
-
-	bool bIsRestoring = false;
 
 	UPROPERTY(DuplicateTransient)
 	TMap<TWeakObjectPtr<UObject>, FInstancedStruct> MaterialCollectionHandleData;
