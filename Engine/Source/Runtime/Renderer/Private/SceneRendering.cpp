@@ -3814,7 +3814,7 @@ FSceneRenderer::~FSceneRenderer()
 	}
 }
 
-IVisibilityTaskData* FSceneRenderer::OnRenderBegin(FRDGBuilder& GraphBuilder)
+IVisibilityTaskData* FSceneRenderer::OnRenderBegin(FRDGBuilder& GraphBuilder, const FSceneRenderUpdateInputs* SceneUpdateInputs)
 {
 	check(!FDeferredUpdateResource::IsUpdateNeeded());
 
@@ -3858,17 +3858,16 @@ IVisibilityTaskData* FSceneRenderer::OnRenderBegin(FRDGBuilder& GraphBuilder)
 
 		if (!ViewFamily.ViewExtensions.IsEmpty())
 		{
+			RDG_CSV_STAT_EXCLUSIVE_SCOPE(GraphBuilder, PreRender);
+			SCOPE_CYCLE_COUNTER(STAT_FDeferredShadingSceneRenderer_ViewExtensionPreRenderView);
+
+			for (auto& ViewExtension : ViewFamily.ViewExtensions)
 			{
-				RDG_CSV_STAT_EXCLUSIVE_SCOPE(GraphBuilder, PreRender);
-				SCOPE_CYCLE_COUNTER(STAT_FDeferredShadingSceneRenderer_ViewExtensionPreRenderView);
-	
-				for (int32 ViewExt = 0; ViewExt < ViewFamily.ViewExtensions.Num(); ViewExt++)
+				ViewExtension->PreRenderViewFamily_RenderThread(GraphBuilder, ViewFamily);
+
+				for (FViewInfo* View : AllViews)
 				{
-					ViewFamily.ViewExtensions[ViewExt]->PreRenderViewFamily_RenderThread(GraphBuilder, ViewFamily);
-					for (int32 ViewIndex = 0; ViewIndex < AllViews.Num(); ViewIndex++)
-					{
-						ViewFamily.ViewExtensions[ViewExt]->PreRenderView_RenderThread(GraphBuilder, *AllViews[ViewIndex]);
-					}
+					ViewExtension->PreRenderView_RenderThread(GraphBuilder, *View);
 				}
 			}
 		}
@@ -3933,10 +3932,18 @@ IVisibilityTaskData* FSceneRenderer::OnRenderBegin(FRDGBuilder& GraphBuilder)
 		GPUSceneUpdateTaskPrerequisites.Trigger();
 	};
 
-	// Note: in the future persistent views should be added/removed as other scene primitives such that the updates are deferred and so on. 
-	//       right now there's no explicit mechanism for this, so we discover added views here & pass the chage set to the scene update.
-	SceneUpdateParameters.ViewUpdateChangeSet = Scene->ProcessViewChanges(GraphBuilder, AllViews);
-	Scene->Update(GraphBuilder, SceneUpdateParameters);
+	if (SceneUpdateInputs)
+	{
+		// Note: in the future persistent views should be added/removed as other scene primitives such that the updates are deferred and so on. 
+		//       right now there's no explicit mechanism for this, so we discover added views here & pass the change set to the scene update.
+
+		SceneUpdateParameters.ViewUpdateChangeSet = Scene->ProcessViewChanges(GraphBuilder, SceneUpdateInputs->Views);
+		Scene->Update(GraphBuilder, SceneUpdateParameters);
+	}
+	else
+	{
+		SceneUpdateParameters.Callbacks.PostStaticMeshUpdate(UE::Tasks::FTask{});
+	}
 
 	return VisibilityTaskData;
 }
@@ -4711,7 +4718,7 @@ void ResetAndShrinkModifiedBounds(TArray<FBox>& Bounds)
 	Bounds.Reset();
 }
 
-static void RenderViewFamily_RenderThread(FRDGBuilder& GraphBuilder, FSceneRenderer* Renderer)
+static void RenderViewFamily_RenderThread(FRDGBuilder& GraphBuilder, FSceneRenderer* Renderer, const FSceneRenderUpdateInputs* SceneUpdateInputs)
 {
 	FSceneViewFamily& ViewFamily = Renderer->ViewFamily;
 
@@ -4719,20 +4726,13 @@ static void RenderViewFamily_RenderThread(FRDGBuilder& GraphBuilder, FSceneRende
 	SCOPE_CYCLE_COUNTER(STAT_TotalSceneRenderingTime);
 	SCOPED_NAMED_EVENT_TCHAR_CONDITIONAL(*ViewFamily.ProfileDescription, FColor::Red, !ViewFamily.ProfileDescription.IsEmpty());
 
-#if WITH_MGPU
-	if (ViewFamily.bForceCopyCrossGPU)
-	{
-		GraphBuilder.EnableForceCopyCrossGPU();
-	}
-#endif
-
 	if (ViewFamily.EngineShowFlags.HitProxies)
 	{
-		Renderer->RenderHitProxies(GraphBuilder);
+		Renderer->RenderHitProxies(GraphBuilder, SceneUpdateInputs);
 	}
 	else
 	{
-		Renderer->Render(GraphBuilder);
+		Renderer->Render(GraphBuilder, SceneUpdateInputs);
 	}
 
 	Renderer->FlushCrossGPUFences(GraphBuilder);
@@ -5017,7 +5017,8 @@ void FRendererModule::BeginRenderingViewFamilies(FCanvas* Canvas, TConstArrayVie
 			SceneRenderBuilder.AddRenderer(SceneRenderer, bShowHitProxies ? TEXT("HitProxies") : TEXT("ViewFamilies"),
 				[] (FRDGBuilder& GraphBuilder, const FSceneRenderFunctionInputs& Inputs)
 			{
-				RenderViewFamily_RenderThread(GraphBuilder, Inputs.Renderer);
+				RenderViewFamily_RenderThread(GraphBuilder, Inputs.Renderer, Inputs.SceneUpdateInputs);
+				return true;
 			});
 		}
 

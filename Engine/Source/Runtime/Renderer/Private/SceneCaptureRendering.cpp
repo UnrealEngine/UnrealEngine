@@ -412,6 +412,7 @@ void CopySceneCaptureComponentToTarget(
 static void UpdateSceneCaptureContent_RenderThread(
 	FRDGBuilder& GraphBuilder,
 	FSceneRenderer* SceneRenderer,
+	const FSceneRenderUpdateInputs* SceneUpdateInputs,
 	FRenderTarget* RenderTarget,
 	FTexture* RenderTargetTexture,
 	TConstArrayView<FRHICopyTextureInfo> CopyInfos,
@@ -467,7 +468,7 @@ static void UpdateSceneCaptureContent_RenderThread(
 		View.bIgnoreExistingQueries = true;
 	}
 
-	SceneRenderer->Render(GraphBuilder);
+	SceneRenderer->Render(GraphBuilder, SceneUpdateInputs);
 
 	if (ShadingPath == EShadingPath::Mobile)
 	{
@@ -1382,6 +1383,7 @@ void FScene::UpdateSceneCaptureContents(USceneCaptureComponent2D* CaptureCompone
 			UpdateSceneCaptureContent_RenderThread(
 				GraphBuilder,
 				Inputs.Renderer,
+				Inputs.SceneUpdateInputs,
 				TextureRenderTargetResource,
 				TextureRenderTargetResource,
 				MakeArrayView({ CopyInfo }),
@@ -1408,6 +1410,8 @@ void FScene::UpdateSceneCaptureContents(USceneCaptureComponent2D* CaptureCompone
 				}
 			}
 		#endif  // WITH_EDITOR
+
+			return true;
 		});
 	}
 }
@@ -1579,6 +1583,7 @@ void FScene::UpdateSceneCaptureContents(USceneCaptureComponentCube* CaptureCompo
 					UpdateSceneCaptureContent_RenderThread(
 						GraphBuilder,
 						Inputs.Renderer,
+						Inputs.SceneUpdateInputs,
 						TextureRenderTarget,
 						TextureRenderTarget,
 						MakeArrayView({ CopyInfo }),
@@ -1598,6 +1603,8 @@ void FScene::UpdateSceneCaptureContents(USceneCaptureComponentCube* CaptureCompo
 						}
 					}
 #endif  // WITH_EDITOR
+
+					return true;
 				});
 			}
 		}
@@ -1756,6 +1763,7 @@ void FScene::UpdateSceneCaptureContents(USceneCaptureComponentCube* CaptureCompo
 				UpdateSceneCaptureContent_RenderThread(
 					GraphBuilder,
 					Inputs.Renderer,
+					Inputs.SceneUpdateInputs,
 					CubeFaceTarget.Get(),
 					TextureRenderTarget,
 					CopyInfos,
@@ -1778,6 +1786,8 @@ void FScene::UpdateSceneCaptureContents(USceneCaptureComponentCube* CaptureCompo
 					}
 				}
 		#endif  // WITH_EDITOR
+
+				return true;
 			});
 		}
 	}

@@ -758,14 +758,12 @@ void UDisplayClusterViewportClient::Draw(FViewport* InViewport, FCanvas* SceneCa
 			// Initialize some flags for which view family is which, now that any view family reordering has been handled.
 			ViewFamilies[0]->bAdditionalViewFamily = false;
 			ViewFamilies[0]->bIsFirstViewInMultipleViewFamily = true;
-			ViewFamilies[0]->bIsMultipleViewFamily = true;
 
 			for (int32 FamilyIndex = 1; FamilyIndex < ViewFamilies.Num(); FamilyIndex++)
 			{
 				FSceneViewFamily& ViewFamily = *ViewFamilies[FamilyIndex];
 				ViewFamily.bAdditionalViewFamily = true;
 				ViewFamily.bIsFirstViewInMultipleViewFamily = false;
-				ViewFamily.bIsMultipleViewFamily = true;
 			}
 		}
 

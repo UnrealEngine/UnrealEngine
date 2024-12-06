@@ -3365,7 +3365,7 @@ public:
 	/**
 	 * Determines added & removed view states based on the rendered views passed in & the RemovedViews.
 	 */
-	FViewSceneChangeSet* ProcessViewChanges(FRDGBuilder& GraphBuilder, TArray<FViewInfo*>& AllViews);
+	FViewSceneChangeSet* ProcessViewChanges(FRDGBuilder& GraphBuilder, TConstArrayView<FViewInfo*> AllViews);
 
 	void Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Parameters);
 

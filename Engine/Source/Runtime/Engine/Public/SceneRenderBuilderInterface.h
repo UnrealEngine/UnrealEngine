@@ -13,6 +13,8 @@ class FSceneInterface;
 class FSceneViewFamily;
 class FHitProxyConsumer;
 
+struct FSceneRenderUpdateInputs;
+
 enum class ESceneRenderGroupFlags : uint8
 {
 	None       = 0,
@@ -28,18 +30,21 @@ ENUM_CLASS_FLAGS(ESceneRenderGroupFlags);
 // A setup of inputs passed into a scene render callback function.
 struct FSceneRenderFunctionInputs
 {
-	FSceneRenderFunctionInputs(FSceneRenderer* InRenderer, const TCHAR* InName, const TCHAR* InFullPath)
+	FSceneRenderFunctionInputs(FSceneRenderer* InRenderer, FSceneRenderUpdateInputs* InSceneUpdateInputs, const TCHAR* InName, const TCHAR* InFullPath)
 		: Renderer(InRenderer)
+		, SceneUpdateInputs(InSceneUpdateInputs)
 		, Name(InName)
 		, FullPath(InFullPath)
 	{}
 
 	FSceneRenderer* Renderer;
+	FSceneRenderUpdateInputs* SceneUpdateInputs;
 	const TCHAR* Name;
 	const TCHAR* FullPath;
 };
 
-using FSceneRenderFunction = TUniqueFunction<void(FRDGBuilder&, const FSceneRenderFunctionInputs&)>;
+// The user must return whether FSceneRenderer::Render was called inside of the function.
+using FSceneRenderFunction = TUniqueFunction<bool(FRDGBuilder&, const FSceneRenderFunctionInputs&)>;
 
 // A game side builder interface that collects scene renderers to process as one workload.
 class ISceneRenderBuilder

@@ -505,6 +505,7 @@ int32 FindOrAllocateCubemapIndex(FScene* Scene, const UReflectionCaptureComponen
 void CaptureSceneToScratchCubemap(
 	FRDGBuilder& GraphBuilder,
 	FSceneRenderer* SceneRenderer,
+	FSceneRenderUpdateInputs* SceneUpdateInputs,
 	const FReflectionCubemapTexture& ReflectionCubemapTexture,
 	ECubeFace CubeFace,
 	int32 CubemapSize,
@@ -516,7 +517,7 @@ void CaptureSceneToScratchCubemap(
 	const ERHIFeatureLevel::Type FeatureLevel = SceneRenderer->FeatureLevel;
 
 	// Render the scene normally for one face of the cubemap
-	SceneRenderer->Render(GraphBuilder);
+	SceneRenderer->Render(GraphBuilder, SceneUpdateInputs);
 
 	AddPass(GraphBuilder, RDG_EVENT_NAME("FlushGPU"), [](FRHICommandListImmediate& InRHICmdList)
 	{
@@ -1367,7 +1368,8 @@ void CaptureSceneIntoScratchCubemap(
 				, bInsideTick
 			] (FRDGBuilder& GraphBuilder, const FSceneRenderFunctionInputs& Inputs)
 		{
-			CaptureSceneToScratchCubemap(GraphBuilder, Inputs.Renderer, ReflectionCubemapTexture, (ECubeFace)CubeFace, CubemapSize, bCapturingForSkyLight, bLowerHemisphereIsBlack, LowerHemisphereColor, bCapturingForMobile);
+			CaptureSceneToScratchCubemap(GraphBuilder, Inputs.Renderer, Inputs.SceneUpdateInputs, ReflectionCubemapTexture, (ECubeFace)CubeFace, CubemapSize, bCapturingForSkyLight, bLowerHemisphereIsBlack, LowerHemisphereColor, bCapturingForMobile);
+			return true;
 		});
 	}
 }

@@ -203,14 +203,12 @@ TSharedPtr<FSceneViewFamilyContext> UMoviePipelineImagePassBase::CalculateViewFa
 		GetPipeline()->bHasRenderedFirstViewThisFrame = true;
 		
 		OutViewFamily->bIsFirstViewInMultipleViewFamily = true;
-		OutViewFamily->bIsMultipleViewFamily = true;
 		OutViewFamily->bAdditionalViewFamily = false;
 	}
 	else
 	{
 		OutViewFamily->bIsFirstViewInMultipleViewFamily = false;
 		OutViewFamily->bAdditionalViewFamily = true;
-		OutViewFamily->bIsMultipleViewFamily = true;
 	}
 
 	const bool bIsPerspective = true;

@@ -487,6 +487,9 @@ public:
 		check(Renderer->Scene == Scene);
 		check(Renderer->ViewFamily.Views.Num() > 0);
 		check(Renderer->ViewFamily.Views[0]);
+		checkf(Renderers.IsEmpty() || Renderer->ViewFamily.EngineShowFlags.HitProxies == bHitProxyRendering, TEXT("You cannot mix hit proxy renderers with non-hit proxy renderers."));
+
+		bHitProxyRendering = Renderer->ViewFamily.EngineShowFlags.HitProxies;
 
 	#if DO_CHECK
 		bool bFoundRenderer = false;
@@ -518,6 +521,17 @@ public:
 
 		Ops.Emplace(FOp::Render(RenderNode));
 		Renderers.Emplace(Renderer);
+
+		if (Renderer->ViewFamily.EngineShowFlags.Rendering)
+		{
+			ActiveRenderers.Emplace(Renderer);
+			ActiveViewFamilies.Emplace(&Renderer->ViewFamily);
+			ActiveViews.Reserve(ActiveViews.Num() + Renderer->Views.Num());
+			for (FViewInfo& View : Renderer->Views)
+			{
+				ActiveViews.Emplace(&View);
+			}
+		}
 	}
 
 	void BeginGroup(FString&& Name, ESceneRenderGroupFlags Flags)
@@ -566,6 +580,9 @@ private:
 
 	FScene* Scene;
 	TArray<FSceneRenderer*, FConcurrentLinearArrayAllocator> Renderers;
+	TArray<FSceneRenderer*, FConcurrentLinearArrayAllocator> ActiveRenderers;
+	TArray<FViewFamilyInfo*, FConcurrentLinearArrayAllocator> ActiveViewFamilies;
+	TArray<FViewInfo*, FConcurrentLinearArrayAllocator> ActiveViews;
 	TIntrusiveDoubleLinkedList<FRenderNode> RenderNodes;
 	TIntrusiveDoubleLinkedList<FGroupNode> GroupNodes;
 	TArray<FOp, FConcurrentLinearArrayAllocator> Ops;
@@ -580,10 +597,12 @@ private:
 		FGroupNode* Group = nullptr;
 		FGroupEvent GroupEvent;
 		FString FullPath;
+		bool bSceneUpdateConsumed = false;
 
 	} RenderState;
 
 	bool bInsideGroup : 1 = false;
+	bool bHitProxyRendering : 1 = false;
 };
 
 FSceneRenderProcessor::FAsyncTasks FSceneRenderProcessor::AsyncTasks;
@@ -779,7 +798,7 @@ void FSceneRenderProcessor::Execute()
 	TOptional<RenderCaptureInterface::FScopedCapture> GpuCaptureScope;
 
 	// This has to be called first because it can actually recursively invoke scene renders.
-	for (FSceneRenderer* Renderer : Renderers)
+	for (FSceneRenderer* Renderer : ActiveRenderers)
 	{
 		for (const FSceneViewExtensionRef& Extension : Renderer->ViewFamily.ViewExtensions)
 		{
@@ -857,16 +876,41 @@ void FSceneRenderProcessor::Execute()
 					RenderState.FullPath += RenderNode.Name;
 				}
 
-				const FSceneRenderFunctionInputs FunctionInputs(&Renderer, *RenderNode.Name, *RenderState.FullPath);
+				const bool bFirstRenderer = RenderNode.Renderer == ActiveRenderers[0];
+				const bool bLastRenderer  = RenderNode.Renderer == ActiveRenderers.Last();
+
+				TOptional<FSceneRenderUpdateInputs> SceneUpdateInputs;
+
+				if (Renderer.ViewFamily.EngineShowFlags.Rendering && !RenderState.bSceneUpdateConsumed)
+				{
+					SceneUpdateInputs.Emplace();
+					SceneUpdateInputs->Renderers = ActiveRenderers;
+					SceneUpdateInputs->ViewFamilies = ActiveViewFamilies;
+					SceneUpdateInputs->Views = ActiveViews;
+				}
+
+				const FSceneRenderFunctionInputs FunctionInputs(&Renderer, SceneUpdateInputs ? &SceneUpdateInputs.GetValue() : nullptr, *RenderNode.Name, *RenderState.FullPath);
 
 				FRDGBuilder GraphBuilder(RHICmdList, RDG_EVENT_NAME("%s", FunctionInputs.FullPath), ERDGBuilderFlags::Parallel, Scene->GetShaderPlatform());
+
+			#if WITH_MGPU
+				if (Renderer.ViewFamily.bForceCopyCrossGPU)
+				{
+					GraphBuilder.EnableForceCopyCrossGPU();
+				}
+			#endif
 
 				if (!Renderer.ViewFamily.EngineShowFlags.HitProxies)
 				{
 					VISUALIZE_TEXTURE_BEGIN_VIEW(Scene->GetFeatureLevel(), Renderer.Views[0].GetViewKey(), FunctionInputs.FullPath, Renderer.Views[0].bIsSceneCapture);
 				}
+	
+				const bool bRenderCalled = RenderNode.Function(GraphBuilder, FunctionInputs);
 
-				RenderNode.Function(GraphBuilder, FunctionInputs);
+				if (SceneUpdateInputs)
+				{
+					RenderState.bSceneUpdateConsumed |= bRenderCalled;
+				}
 
 				if (!Renderer.ViewFamily.EngineShowFlags.HitProxies)
 				{
@@ -879,7 +923,7 @@ void FSceneRenderProcessor::Execute()
 				}
 
 				// The final graph builder is responsible for flushing resources.
-				if (&Renderer == Renderers.Last())
+				if (RenderNode.Renderer == Renderers.Last())
 				{
 					GraphBuilder.SetFlushResourcesRHI();
 				}

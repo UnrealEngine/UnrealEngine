@@ -5512,7 +5512,7 @@ private:
 	FScene* Scene = nullptr;
 };
 
-FViewSceneChangeSet* FScene::ProcessViewChanges(FRDGBuilder& GraphBuilder, TArray<FViewInfo*> &Views)
+FViewSceneChangeSet* FScene::ProcessViewChanges(FRDGBuilder& GraphBuilder, TConstArrayView<FViewInfo*> Views)
 {
 	FViewSceneChangeSet* ChangeSet = GraphBuilder.AllocObject<FViewSceneChangeSet>();
 	ChangeSet->AddedViewIds.Reserve(Views.Num());

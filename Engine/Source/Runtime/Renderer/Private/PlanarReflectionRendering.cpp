@@ -276,9 +276,10 @@ struct FUpdatePlanarReflectionContentsInputs
 	FPlane MirrorPlane;
 };
 
-static void UpdatePlanarReflectionContents_RenderThread(
+static bool UpdatePlanarReflectionContents_RenderThread(
 	FRDGBuilder& GraphBuilder,
 	FSceneRenderer* SceneRenderer,
+	const FSceneRenderUpdateInputs* SceneUpdateInputs,
 	const FUpdatePlanarReflectionContentsInputs& Inputs)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_RenderPlanarReflection);
@@ -302,7 +303,7 @@ static void UpdatePlanarReflectionContents_RenderThread(
 
 		if (!bIsInAnyFrustum)
 		{
-			return;
+			return false;
 		}
 
 		bool bIsVisibleInAnyView = true;
@@ -340,7 +341,7 @@ static void UpdatePlanarReflectionContents_RenderThread(
 
 		if (!bIsVisibleInAnyView)
 		{
-			return;
+			return false;
 		}
 	}
 
@@ -393,7 +394,7 @@ static void UpdatePlanarReflectionContents_RenderThread(
 		}
 	}
 
-	SceneRenderer->Render(GraphBuilder);
+	SceneRenderer->Render(GraphBuilder, SceneUpdateInputs);
 
 	FRDGTextureRef ReflectionOutputTexture = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(Inputs.RenderTarget->TextureRHI, TEXT("ReflectionOutputTexture")));
 	GraphBuilder.SetTextureAccessFinal(ReflectionOutputTexture, ERHIAccess::SRVGraphics);
@@ -413,6 +414,8 @@ static void UpdatePlanarReflectionContents_RenderThread(
 			PrefilterPlanarReflection<false>(GraphBuilder, View, SceneTextureParameters, Inputs.SceneProxy, SceneTextures.Color.Resolve, ReflectionOutputTexture);
 		}
 	}
+
+	return true;
 }
 
 extern void BuildProjectionMatrix(FIntPoint RenderTargetSize, float FOV, float InNearClippingPlane, FMatrix& ProjectionMatrix);
@@ -620,14 +623,14 @@ void FScene::UpdatePlanarReflectionContents(UPlanarReflectionComponent* CaptureC
 	{
 		// Remove the render target on the planar reflection proxy so that this planar reflection is not getting drawn in its own FSceneRenderer.
 		UpdateInputs.SceneProxy->RenderTarget = nullptr;
-	
+
 		for (int32 ViewIndex = 0; ViewIndex < SceneCaptureViewInfo.Num(); ++ViewIndex)
 		{
 			UpdateInputs.SceneProxy->ProjectionWithExtraFOV[ViewIndex] = SceneCaptureViewInfo[ViewIndex].ProjectionMatrix;
 			UpdateInputs.SceneProxy->bIsStereo = bIsStereo;
 		}
-	
-		UpdatePlanarReflectionContents_RenderThread(GraphBuilder, Inputs.Renderer, UpdateInputs);
+
+		return UpdatePlanarReflectionContents_RenderThread(GraphBuilder, Inputs.Renderer, Inputs.SceneUpdateInputs, UpdateInputs);
 	});
 }
 

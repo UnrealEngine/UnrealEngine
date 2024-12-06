@@ -206,8 +206,6 @@ void FMovieGraphImagePassBase::ApplyMovieGraphOverridesToViewFamily(TSharedRef<F
 			InOutFamily->bIsFirstViewInMultipleViewFamily = false;
 			InOutFamily->bAdditionalViewFamily = true;
 		}
-
-		InOutFamily->bIsMultipleViewFamily = true;
 	}
 	
 	// Skip the whole pass if they don't want motion blur.

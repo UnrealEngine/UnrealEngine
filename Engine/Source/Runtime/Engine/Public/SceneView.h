@@ -2282,7 +2282,7 @@ public:
 	bool bForceCopyCrossGPU = false;
 #endif
 
-	/** Whether this view is one of multiple view families rendered in a single frame.  Affects occlusion query synchronization logic. */
+	UE_DEPRECATED(5.6, "bIsMultipleViewFamily is no longer used")
 	bool bIsMultipleViewFamily = false;
 	
 	/** 

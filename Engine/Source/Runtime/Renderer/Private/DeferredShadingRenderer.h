@@ -426,10 +426,10 @@ public:
 	bool RenderHzb(FRDGBuilder& GraphBuilder, FRDGTextureRef SceneDepthTexture, const FBuildHZBAsyncComputeParams* AsyncComputeParams, Froxel::FRenderer& FroxelRenderer);
 
 	/** Renders the view family. */
-	virtual void Render(FRDGBuilder& GraphBuilder) override;
+	virtual void Render(FRDGBuilder& GraphBuilder, const FSceneRenderUpdateInputs* SceneUpdateInputs) override;
 
 	/** Render the view family's hit proxies. */
-	virtual void RenderHitProxies(FRDGBuilder& GraphBuilder) override;
+	virtual void RenderHitProxies(FRDGBuilder& GraphBuilder, const FSceneRenderUpdateInputs* SceneUpdateInputs) override;
 
 	virtual bool ShouldRenderVelocities() const override;
 

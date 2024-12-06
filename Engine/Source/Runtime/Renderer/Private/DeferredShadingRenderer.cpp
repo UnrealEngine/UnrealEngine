@@ -1408,7 +1408,7 @@ void FDeferredShadingSceneRenderer::RenderNanite(FRDGBuilder& GraphBuilder, cons
 	}
 }
 
-void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder)
+void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderUpdateInputs* SceneUpdateInputs)
 {
 	if (!ViewFamily.EngineShowFlags.Rendering)
 	{
@@ -1430,7 +1430,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder)
 	GPU_MESSAGE_SCOPE(GraphBuilder);
 
 #if RHI_RAYTRACING
-	if (RendererOutput == FSceneRenderer::ERendererOutput::FinalSceneColor)
+	if (SceneUpdateInputs && RendererOutput == FSceneRenderer::ERendererOutput::FinalSceneColor)
 	{
 		GRayTracingGeometryManager->PreRender();
 
@@ -1442,7 +1442,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder)
 	}
 #endif
 
-	FInitViewTaskDatas InitViewTaskDatas = OnRenderBegin(GraphBuilder);
+	FInitViewTaskDatas InitViewTaskDatas = OnRenderBegin(GraphBuilder, SceneUpdateInputs);
 
 	FRDGExternalAccessQueue ExternalAccessQueue;
 	TUniquePtr<FVirtualTextureUpdater> VirtualTextureUpdater;
@@ -1465,8 +1465,11 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder)
 	// Compute & commit the final state of the entire dependency topology of the renderer.
 	CommitFinalPipelineState();
 
-	// Initialize global system textures (pass-through if already initialized).
-	GSystemTextures.InitializeTextures(GraphBuilder.RHICmdList, FeatureLevel);
+	if (SceneUpdateInputs)
+	{
+		// Initialize global system textures (pass-through if already initialized).
+		GSystemTextures.InitializeTextures(GraphBuilder.RHICmdList, FeatureLevel);
+	}
 
 	UE::Tasks::TTask<void> UpdateLightFunctionAtlasTask;
 	if (LightFunctionAtlas.IsLightFunctionAtlasEnabled())
@@ -1596,14 +1599,11 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder)
 	bool bVisualizeNanite = false;
 	if (bNaniteEnabled)
 	{
-		Nanite::GGlobalResources.Update(GraphBuilder);
-
-		// Only update Nanite streaming residency for the first view when multiple view rendering (nDisplay) is enabled.
-		// Streaming requests are still accumulated from the remaining views.
-		bUpdateNaniteStreaming =  !ViewFamily.bIsMultipleViewFamily || ViewFamily.bIsFirstViewInMultipleViewFamily;
-		if (bUpdateNaniteStreaming)
+		if (SceneUpdateInputs)
 		{
+			Nanite::GGlobalResources.Update(GraphBuilder);
 			Nanite::GStreamingManager.BeginAsyncUpdate(GraphBuilder);
+			bUpdateNaniteStreaming = true;
 		}
 
 		FNaniteVisualizationData& NaniteVisualization = GetNaniteVisualizationData();

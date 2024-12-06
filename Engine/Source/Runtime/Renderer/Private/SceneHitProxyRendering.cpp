@@ -529,9 +529,9 @@ static void DoRenderHitProxies(
 }
 #endif
 
-void FMobileSceneRenderer::RenderHitProxies(FRDGBuilder& GraphBuilder)
+void FMobileSceneRenderer::RenderHitProxies(FRDGBuilder& GraphBuilder, const FSceneRenderUpdateInputs* SceneUpdateInputs)
 {
-	IVisibilityTaskData* VisibilityTaskData = OnRenderBegin(GraphBuilder);
+	IVisibilityTaskData* VisibilityTaskData = OnRenderBegin(GraphBuilder, SceneUpdateInputs);
 
 	GPU_MESSAGE_SCOPE(GraphBuilder);
 
@@ -586,11 +586,11 @@ void FMobileSceneRenderer::RenderHitProxies(FRDGBuilder& GraphBuilder)
 	OnRenderFinish(GraphBuilder, nullptr);
 }
 
-void FDeferredShadingSceneRenderer::RenderHitProxies(FRDGBuilder& GraphBuilder)
+void FDeferredShadingSceneRenderer::RenderHitProxies(FRDGBuilder& GraphBuilder, const FSceneRenderUpdateInputs* SceneUpdateInputs)
 {
 	const bool bNaniteEnabled = UseNanite(ShaderPlatform);
 
-	IVisibilityTaskData* VisibilityTaskData = OnRenderBegin(GraphBuilder);
+	IVisibilityTaskData* VisibilityTaskData = OnRenderBegin(GraphBuilder, SceneUpdateInputs);
 
 	CommitFinalPipelineState();
 

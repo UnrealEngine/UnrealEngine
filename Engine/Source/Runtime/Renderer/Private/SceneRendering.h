@@ -1984,6 +1984,26 @@ struct FComputeLightGridOutput
 	FRDGPassRef CompactLinksPass = {};
 };
 
+/** An optional set of all renderers, view families, and views for operations that are performed once for a
+ *  batch of scene renderers. Only the first scene renderer will have this applied.
+ */
+struct FSceneRenderUpdateInputs
+{
+	TConstArrayView<const FSceneView*> GetAsSceneViews() const
+	{
+		return MakeArrayView(reinterpret_cast<const FSceneView* const*>(Views.GetData()), Views.Num());
+	}
+
+	TConstArrayView<const FSceneViewFamily*> GetAsSceneViewFamilies() const
+	{
+		return MakeArrayView(reinterpret_cast<const FSceneViewFamily* const*>(ViewFamilies.GetData()), ViewFamilies.Num());
+	}
+
+	TConstArrayView<FSceneRenderer*> Renderers;
+	TConstArrayView<FViewFamilyInfo*> ViewFamilies;
+	TConstArrayView<FViewInfo*> Views;
+};
+
 class FSceneRendererBase : public ISceneRenderer
 {
 public:
@@ -2142,8 +2162,8 @@ public:
 	virtual UE::Renderer::Private::IShadowInvalidatingInstances *GetShadowInvalidatingInstancesInterface(const FSceneView *SceneView) override;
 
 	// FSceneRenderer interface
-	virtual void Render(FRDGBuilder& GraphBuilder) = 0;
-	virtual void RenderHitProxies(FRDGBuilder& GraphBuilder) {}
+	virtual void Render(FRDGBuilder& GraphBuilder, const FSceneRenderUpdateInputs* SceneUpdateInputs) = 0;
+	virtual void RenderHitProxies(FRDGBuilder& GraphBuilder, const FSceneRenderUpdateInputs* SceneUpdateInputs) {}
 	virtual bool ShouldRenderVelocities() const { return false; }
 	virtual bool ShouldRenderPrePass() const { return false; }
 	virtual bool ShouldRenderNanite() const { return false; }
@@ -2484,7 +2504,7 @@ protected:
 	static bool ShouldRenderTranslucency(ETranslucencyPass::Type TranslucencyPass, TArrayView<FViewInfo> InViews);
 
 	/** Called at the begin / finish of the scene render. */
-	IVisibilityTaskData* OnRenderBegin(FRDGBuilder& GraphBuilder);
+	IVisibilityTaskData* OnRenderBegin(FRDGBuilder& GraphBuilder, const FSceneRenderUpdateInputs* SceneUpdateInputs);
 	void OnRenderFinish(FRDGBuilder& GraphBuilder, FRDGTextureRef ViewFamilyTexture);
 
 	bool RenderCustomDepthPass(
@@ -2693,9 +2713,9 @@ public:
 
 	// FSceneRenderer interface
 
-	virtual void Render(FRDGBuilder& GraphBuilder) override;
+	virtual void Render(FRDGBuilder& GraphBuilder, const FSceneRenderUpdateInputs* SceneUpdateInputs) override;
 
-	virtual void RenderHitProxies(FRDGBuilder& GraphBuilder) override;
+	virtual void RenderHitProxies(FRDGBuilder& GraphBuilder, const FSceneRenderUpdateInputs* SceneUpdateInputs) override;
 
 	virtual bool ShouldRenderVelocities() const override;
 

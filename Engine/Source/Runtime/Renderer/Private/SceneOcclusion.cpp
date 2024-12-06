@@ -1521,29 +1521,15 @@ void FSceneRenderer::FenceOcclusionTests(FRDGBuilder& GraphBuilder)
 		{
 			SCOPE_CYCLE_COUNTER(STAT_OcclusionSubmittedFence_Dispatch);
 
-			if (ViewFamily.bIsMultipleViewFamily)
-			{
-				// If there are multiple view families, we implement a queue of buffered fences, so we can avoid waiting on queries for
-				// another view family that's rendering in the same frame.  Here we push a new fence into the queue of buffered fences.
-				// We assume that the queue isn't full, since WaitOcclusionTests (called earlier in the frame) will always pop at least
-				// one fence if the queue is full.
-				check(OcclusionSubmittedFence[FOcclusionQueryHelpers::MaxBufferedOcclusionFrames - 1].Fence == nullptr);
+			// We implement a queue of buffered fences, so we can avoid waiting on queries for another view family that's rendering
+			// in the same frame.  Here we push a new fence into the queue of buffered fences. We assume that the queue isn't full,
+			// since WaitOcclusionTests (called earlier in the frame) will always pop at least one fence if the queue is full.
+			check(OcclusionSubmittedFence[FOcclusionQueryHelpers::MaxBufferedOcclusionFrames - 1].Fence == nullptr);
 
-				for (int32 Dest = FOcclusionQueryHelpers::MaxBufferedOcclusionFrames - 1; Dest >= 1; Dest--)
-				{
-					CA_SUPPRESS(6385);
-					OcclusionSubmittedFence[Dest] = OcclusionSubmittedFence[Dest - 1];
-				}
-			}
-			else
+			for (int32 Dest = FOcclusionQueryHelpers::MaxBufferedOcclusionFrames - 1; Dest >= 1; Dest--)
 			{
-				// Single view family implementation, fixed number of buffered frames.
-				int32 NumFrames = FOcclusionQueryHelpers::GetNumBufferedFrames(FeatureLevel);
-				for (int32 Dest = NumFrames - 1; Dest >= 1; Dest--)
-				{
-					CA_SUPPRESS(6385);
-					OcclusionSubmittedFence[Dest] = OcclusionSubmittedFence[Dest - 1];
-				}
+				CA_SUPPRESS(6385);
+				OcclusionSubmittedFence[Dest] = OcclusionSubmittedFence[Dest - 1];
 			}
 
 			OcclusionSubmittedFence[0].Fence = RHICmdList.RHIThreadFence();
@@ -1560,60 +1546,49 @@ void FSceneRenderer::WaitOcclusionTests(FRHICommandListImmediate& RHICmdList)
 	{
 		SCOPE_CYCLE_COUNTER(STAT_OcclusionSubmittedFence_Wait);
 
-		if (ViewFamily.bIsMultipleViewFamily)
-		{
-			// Count the number of fences in the queue for the view in question
-			const uint32 ViewStateUniqueID = GetViewStateUniqueID(this);
+		// Count the number of fences in the queue for the view in question
+		const uint32 ViewStateUniqueID = GetViewStateUniqueID(this);
 
-			int32 ViewStateFenceCount = 0;
-			for (int32 FenceIndex = 0; FenceIndex < FOcclusionQueryHelpers::MaxBufferedOcclusionFrames && OcclusionSubmittedFence[FenceIndex].Fence; FenceIndex++)
+		int32 ViewStateFenceCount = 0;
+		for (int32 FenceIndex = 0; FenceIndex < FOcclusionQueryHelpers::MaxBufferedOcclusionFrames && OcclusionSubmittedFence[FenceIndex].Fence; FenceIndex++)
+		{
+			if (OcclusionSubmittedFence[FenceIndex].Fence && (OcclusionSubmittedFence[FenceIndex].ViewStateUniqueID == ViewStateUniqueID))
 			{
-				if (OcclusionSubmittedFence[FenceIndex].Fence && (OcclusionSubmittedFence[FenceIndex].ViewStateUniqueID == ViewStateUniqueID))
+				ViewStateFenceCount++;
+			}
+		}
+
+		// Figure out how many fences are allowed to remain in the queue after the wait, which is one less than the number of buffered frames
+		const int32 FencesAllowedInQueue = FOcclusionQueryHelpers::GetNumBufferedFrames(FeatureLevel) - 1;
+		check(FencesAllowedInQueue >= 0);
+
+		// Scan the fences in the queue in order (oldest will be at the end), and wait on them as appropriate.  If the queue is full,
+		// we always want to wait on at least one fence, so we have room to push a new fence onto the queue if necessary.  Thus the
+		// loop always runs at least once before breaking out.
+		int32 FenceToWaitOn = FOcclusionQueryHelpers::MaxBufferedOcclusionFrames - 1;
+		do
+		{
+			// If our fence counting logic is correct, we should already have broken out of the loop
+			check(FenceToWaitOn >= 0);
+
+			// Is there a fence in this queue entry?
+			if (OcclusionSubmittedFence[FenceToWaitOn].Fence)
+			{
+				// If this is one of the fences for the current scene's view state, mark that we're waiting on it
+				if (OcclusionSubmittedFence[FenceToWaitOn].ViewStateUniqueID == ViewStateUniqueID)
 				{
-					ViewStateFenceCount++;
+					ViewStateFenceCount--;
 				}
+
+				// Wait on the current fence and clear it out
+				FRHICommandListExecutor::WaitOnRHIThreadFence(OcclusionSubmittedFence[FenceToWaitOn].Fence);
+				OcclusionSubmittedFence[FenceToWaitOn].Fence = nullptr;
+				OcclusionSubmittedFence[FenceToWaitOn].ViewStateUniqueID = 0;
 			}
 
-			// Figure out how many fences are allowed to remain in the queue after the wait, which is one less than the number of buffered frames
-			const int32 FencesAllowedInQueue = FOcclusionQueryHelpers::GetNumBufferedFrames(FeatureLevel) - 1;
-			check(FencesAllowedInQueue >= 0);
+			FenceToWaitOn--;
 
-			// Scan the fences in the queue in order (oldest will be at the end), and wait on them as appropriate.  If the queue is full,
-			// we always want to wait on at least one fence, so we have room to push a new fence onto the queue if necessary.  Thus the
-			// loop always runs at least once before breaking out.
-			int32 FenceToWaitOn = FOcclusionQueryHelpers::MaxBufferedOcclusionFrames - 1;
-			do
-			{
-				// If our fence counting logic is correct, we should already have broken out of the loop
-				check(FenceToWaitOn >= 0);
-
-				// Is there a fence in this queue entry?
-				if (OcclusionSubmittedFence[FenceToWaitOn].Fence)
-				{
-					// If this is one of the fences for the current scene's view state, mark that we're waiting on it
-					if (OcclusionSubmittedFence[FenceToWaitOn].ViewStateUniqueID == ViewStateUniqueID)
-					{
-						ViewStateFenceCount--;
-					}
-
-					// Wait on the current fence and clear it out
-					FRHICommandListExecutor::WaitOnRHIThreadFence(OcclusionSubmittedFence[FenceToWaitOn].Fence);
-					OcclusionSubmittedFence[FenceToWaitOn].Fence = nullptr;
-					OcclusionSubmittedFence[FenceToWaitOn].ViewStateUniqueID = 0;
-				}
-
-				FenceToWaitOn--;
-
-			} while (ViewStateFenceCount > FencesAllowedInQueue);
-		}
-		else
-		{
-			// Single view family implementation, fixed number of buffered frames.
-			int32 BlockFrame = FOcclusionQueryHelpers::GetNumBufferedFrames(FeatureLevel) - 1;
-			FRHICommandListExecutor::WaitOnRHIThreadFence(OcclusionSubmittedFence[BlockFrame].Fence);
-			OcclusionSubmittedFence[BlockFrame].Fence = nullptr;
-			OcclusionSubmittedFence[BlockFrame].ViewStateUniqueID = 0;
-		}
+		} while (ViewStateFenceCount > FencesAllowedInQueue);
 	}
 }
 

@@ -363,12 +363,14 @@ void RenderMeshEdges(FSceneViewFamily& ViewFamily)
 		ViewFamilyData->WireframeColor->InitResource(GraphBuilder.RHICmdList);
 		ViewFamilyData->WireframeDepth->InitResource(GraphBuilder.RHICmdList);
 
-		Inputs.Renderer->Render(GraphBuilder);
+		Inputs.Renderer->Render(GraphBuilder, Inputs.SceneUpdateInputs);
 
 		for (const FViewInfo& ViewInfo : Inputs.Renderer->Views)
 		{
 			ViewFamilyData->ViewRects.Emplace(ViewInfo.ViewRect);
 		}
+
+		return true;
 	});
 }
 
