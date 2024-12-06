@@ -357,8 +357,8 @@ protected:
 	TArray<TObjectPtr<UAssetUserData>> AssetUserData;
 
 #if !WITH_EDITOR
-	void CacheTexturesSamplingInfo();
-	virtual bool CanCacheTexturesSamplingInfo() const;
+	ENGINE_API void CacheTexturesSamplingInfo();
+	ENGINE_API virtual bool CanCacheTexturesSamplingInfo() const;
 #endif
 
 	/** Pre-cached texture sampling information used for texture streaming (calculated on load) **/

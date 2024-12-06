@@ -217,7 +217,7 @@ protected:
 	ENGINE_API void InitializeMID(class UMaterialInterface* ParentMaterial);
 
 #if !WITH_EDITOR
-	virtual bool CanCacheTexturesSamplingInfo() const override
+	ENGINE_API virtual bool CanCacheTexturesSamplingInfo() const override
 	{
 		return false;
 	}
