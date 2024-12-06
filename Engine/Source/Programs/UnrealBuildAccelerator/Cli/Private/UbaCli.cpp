@@ -442,8 +442,9 @@ namespace uba
 		FilteredLogWriter logWriter(g_consoleLogWriter, quiet ? LogEntryType_Warning : LogEntryType_Detail);
 		LoggerWithWriter logger(logWriter, TC(""));
 
-		if (!IsArmBinary && IsRunningArm())
-			logger.Warning(TC("  Running x64 binary on arm64 system. Use arm binaries instead"));
+		if constexpr (!IsArmBinary)
+			if (IsRunningArm())
+				logger.Warning(TC("  Running x64 binary on arm64 system. Use arm binaries instead"));
 
 		bool exit = false;
 		if (deleteCas)
@@ -834,8 +835,9 @@ namespace uba
 			VfsEntry vfsEntries[] =
 			{
 #if PLATFORM_WINDOWS
+				{ TC("Z:/UEVFS/FortniteGame"), TC("E:\\dev\\fn\\FortniteGame") },
 				{ TC("Z:/UEVFS/Root"), TC("E:\\dev\\fn") },
-				{ TC("Z:/UEVFS/Compiler"), TC("c:\\sdk\\AutoSDK\\HostWin64\\Win64\\VS2022\\14.38.33130") },
+				{ TC("Z:/UEVFS/MSVC"), TC("c:\\sdk\\AutoSDK\\HostWin64\\Win64\\VS2022\\14.38.33130") },
 				{ TC("Z:/UEVFS/WinSDK"), TC("C:\\Program Files (x86)\\Windows Kits\\10") },
 				//{ TC("Z:/UEVFS/Root"), TC("E:\\dev\\fn") },
 				//{ TC("Z:/UEVFS/Compiler"), TC("c:\\sdk\\AutoSDK\\HostWin64\\Win64\\LLVM\\18.1.8") },
@@ -843,7 +845,7 @@ namespace uba
 				//{ TC("Z:/UEVFS/WinSDK"), TC("c:\\sdk\\AutoSDK\\HostWin64\\Win64\\Windows Kits\\10.0.22621.0") },
 #else
 				{ TC("/UEVFS/Root"), TC("/home/honk/fn") },
-				{ TC("/UEVFS/PlatformSDK"), TC("/home/honk/AutoSDK/HostLinux/Linux_x64/v23_clang-18.1.0-rockylinux8/x86_64-unknown-linux-gnu") },
+				{ TC("/UEVFS/LinuxSDK"), TC("/home/honk/AutoSDK/HostLinux/Linux_x64/v23_clang-18.1.0-rockylinux8/x86_64-unknown-linux-gnu") },
 #endif
 			};
 			StackBinaryWriter<1024> writer;
@@ -854,6 +856,8 @@ namespace uba
 				writer.WriteString(entry.local);
 			}
 			rootsHandle = sessionServer.RegisterRoots(writer.GetData(), writer.GetPosition());
+
+			sessionServer.DevirtualizeString(application, rootsHandle, true);
 		}
 
 

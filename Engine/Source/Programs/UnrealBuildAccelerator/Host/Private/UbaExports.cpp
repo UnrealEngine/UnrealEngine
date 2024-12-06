@@ -125,8 +125,9 @@ extern "C"
 	{
 		using namespace uba;
 
-		if (!IsArmBinary && IsRunningArm())
-			LoggerWithWriter(writer, TC("")).Warning(TC("  Running x64 binary on arm64 system. Use arm binaries instead"));
+		if constexpr (!IsArmBinary)
+			if (IsRunningArm())
+				LoggerWithWriter(writer, TC("")).Warning(TC("  Running x64 binary on arm64 system. Use arm binaries instead"));
 
 
 		NetworkBackend* networkBackend;

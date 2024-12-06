@@ -798,8 +798,9 @@ namespace uba
 		if (!eventFile.IsEmpty())
 			logger.Info(TC("  Will poll for external events in file %s"), eventFile.data);
 
-		if (!IsArmBinary && IsRunningArm())
-			logger.Warning(TC("  Running x64 binary on arm64 system. Use arm binaries instead"));
+		if constexpr (!IsArmBinary)
+			if (IsRunningArm())
+				logger.Warning(TC("  Running x64 binary on arm64 system. Use arm binaries instead"));
 
 		logger.Info(TC(""));
 
