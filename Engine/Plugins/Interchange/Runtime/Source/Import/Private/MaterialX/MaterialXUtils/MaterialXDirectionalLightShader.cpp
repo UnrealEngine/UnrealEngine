@@ -16,7 +16,7 @@ TSharedRef<FMaterialXBase> FMaterialXDirectionalLightShader::MakeInstance(UInter
 	return MakeShared<FMaterialXDirectionalLightShader>(BaseNodeContainer);
 }
 
-void FMaterialXDirectionalLightShader::Translate(MaterialX::NodePtr DirectionalLightShaderNode)
+UInterchangeBaseNode* FMaterialXDirectionalLightShader::Translate(MaterialX::NodePtr DirectionalLightShaderNode)
 {
 	this->LightShaderNode = DirectionalLightShaderNode;
 
@@ -33,6 +33,8 @@ void FMaterialXDirectionalLightShader::Translate(MaterialX::NodePtr DirectionalL
 	this->LightNode = DirectionalLightNode;
 
 	PostTranslate();
+
+	return DirectionalLightNode;
 }
 
 void FMaterialXDirectionalLightShader::GetDirection(MaterialX::InputPtr DirectionInput, FTransform& Transform)

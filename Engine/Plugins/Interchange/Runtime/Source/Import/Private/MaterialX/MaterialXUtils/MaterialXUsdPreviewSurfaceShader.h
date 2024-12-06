@@ -19,6 +19,8 @@ public:
 
 	static TSharedRef<FMaterialXBase> MakeInstance(UInterchangeBaseNodeContainer& BaseNodeContainer);
 
-	virtual void Translate(MaterialX::NodePtr UsdPreviewSurfaceNode) override;
+	virtual UInterchangeBaseNode* Translate(MaterialX::NodePtr UsdPreviewSurfaceNode) override;
+
+	virtual MaterialX::InputPtr GetInputNormal(MaterialX::NodePtr UsdPreviewSurfaceNode, const char*& InputNormal) const override;
 };
 #endif

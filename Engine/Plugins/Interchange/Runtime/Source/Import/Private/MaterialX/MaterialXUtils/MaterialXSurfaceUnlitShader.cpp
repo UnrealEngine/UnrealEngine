@@ -20,7 +20,7 @@ TSharedRef<FMaterialXBase> FMaterialXSurfaceUnlitShader::MakeInstance(UInterchan
 	return Result;
 }
 
-void FMaterialXSurfaceUnlitShader::Translate(mx::NodePtr SurfaceUnlitNode)
+UInterchangeBaseNode* FMaterialXSurfaceUnlitShader::Translate(mx::NodePtr SurfaceUnlitNode)
 {
 	using namespace UE::Interchange::Materials;
 	this->SurfaceShaderNode = SurfaceUnlitNode;
@@ -56,5 +56,7 @@ void FMaterialXSurfaceUnlitShader::Translate(mx::NodePtr SurfaceUnlitNode)
 			ShaderGraphNode->SetCustomBlendMode(EBlendMode::BLEND_Masked);
 		}
 	}
+
+	return SurfaceUnlitShaderNode;
 }
 #endif

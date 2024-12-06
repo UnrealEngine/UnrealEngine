@@ -415,6 +415,16 @@ bool UInterchangeMaterialFactoryNode::SetCustomScreenSpaceReflections(const bool
 	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(ScreenSpaceReflections, bool);
 }
 
+bool UInterchangeMaterialFactoryNode::GetCustomDisplacementCenter(float& AttributeValue) const
+{
+	IMPLEMENT_NODE_ATTRIBUTE_GETTER(DisplacementCenter, float);
+}
+
+bool UInterchangeMaterialFactoryNode::SetCustomDisplacementCenter(float AttributeValue)
+{
+	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(DisplacementCenter, float);
+}
+
 FString UInterchangeMaterialExpressionFactoryNode::GetTypeName() const
 {
 	const FString TypeName = TEXT("MaterialExpressionFactoryNode");

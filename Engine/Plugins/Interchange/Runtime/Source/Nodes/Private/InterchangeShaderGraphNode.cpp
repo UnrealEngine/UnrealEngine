@@ -354,6 +354,16 @@ bool UInterchangeShaderGraphNode::SetCustomBlendMode(int AttributeValue)
 	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(BlendMode, int);
 }
 
+bool UInterchangeShaderGraphNode::GetCustomDisplacementCenterMode(float& AttributeValue) const
+{
+	IMPLEMENT_NODE_ATTRIBUTE_GETTER(DisplacementCenter, float);
+}
+
+bool UInterchangeShaderGraphNode::SetCustomDisplacementCenterMode(float AttributeValue)
+{
+	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(DisplacementCenter, float);
+}
+
 FString UInterchangeFunctionCallShaderNode::GetTypeName() const
 {
 	const FString TypeName = TEXT("FunctionCallShaderNode");

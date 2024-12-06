@@ -18,6 +18,6 @@ public:
 
 	static TSharedRef<FMaterialXBase> MakeInstance(UInterchangeBaseNodeContainer& BaseNodeContainer);
 
-	virtual void Translate(MaterialX::NodePtr SurfaceUnlitNode) override;
+	virtual UInterchangeBaseNode* Translate(MaterialX::NodePtr SurfaceUnlitNode) override;
 };
 #endif

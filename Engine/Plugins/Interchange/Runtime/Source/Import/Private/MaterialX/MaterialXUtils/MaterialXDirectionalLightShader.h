@@ -19,7 +19,7 @@ public:
 
 	static TSharedRef<FMaterialXBase> MakeInstance(UInterchangeBaseNodeContainer& BaseNodeContainer);
 
-	virtual void Translate(MaterialX::NodePtr PointLightShaderNode) override;
+	virtual UInterchangeBaseNode* Translate(MaterialX::NodePtr PointLightShaderNode) override;
 
 	static void GetDirection(MaterialX::InputPtr DirectionInput, FTransform& Transform);
 };

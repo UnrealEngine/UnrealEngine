@@ -20,6 +20,13 @@ namespace mx = MaterialX;
 FString FMaterialXSurfaceShaderAbstract::EmptyString{};
 FString FMaterialXSurfaceShaderAbstract::DefaultOutput{TEXT("out")};
 
+
+/**
+* Get the normal input of a surfaceshader, used to plug it in the displacementshader
+* @param SurfaceShaderNode - The surfaceshader that we return the input from
+* @return the input of the normal
+*/
+
 FMaterialXSurfaceShaderAbstract::FMaterialXSurfaceShaderAbstract(UInterchangeBaseNodeContainer& BaseNodeContainer)
 	: FMaterialXBase{ BaseNodeContainer }
 	, ShaderGraphNode{ nullptr }
@@ -397,7 +404,7 @@ void FMaterialXSurfaceShaderAbstract::ConnectNodeCategoryOutputToInput(const Mat
 		{
 			if(!ConnectMatchingNodeOutputToInput({ UpstreamNode, ParentShaderNode, InputChannelName, OutputChannelName }))
 			{
-				UE_LOG(LogInterchangeImport, Warning, TEXT("<%s> is not supported."), UTF8_TO_TCHAR(UpstreamNode->getCategory().c_str()));
+				UE_LOG(LogInterchangeImport, Warning, TEXT("<%s>: \"%s\" is not supported. [%s]"), UTF8_TO_TCHAR(UpstreamNode->getCategory().c_str()), UTF8_TO_TCHAR(UpstreamNode->getName().c_str()), *SurfaceMaterialName);
 			}
 		}
 	}
@@ -1866,6 +1873,12 @@ UInterchangeShaderNode* FMaterialXSurfaceShaderAbstract::Translate(EInterchangeM
 	}
 
 	return FunctionCallShaderNode;
+}
+
+mx::InputPtr FMaterialXSurfaceShaderAbstract::GetInputNormal(mx::NodePtr Node, const char*& InputNormal) const
+{
+	InputNormal = "normal";
+	return nullptr;
 }
 
 #undef LOCTEXT_NAMESPACE

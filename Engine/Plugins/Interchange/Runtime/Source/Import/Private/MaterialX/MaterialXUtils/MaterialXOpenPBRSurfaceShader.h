@@ -18,7 +18,9 @@ public:
 
 	static TSharedRef<FMaterialXBase> MakeInstance(UInterchangeBaseNodeContainer& BaseNodeContainer);
 
-	virtual void Translate(MaterialX::NodePtr OpenPBRSurfaceNode) override;
+	virtual UInterchangeBaseNode* Translate(MaterialX::NodePtr OpenPBRSurfaceNode) override;
+
+	virtual MaterialX::InputPtr GetInputNormal(MaterialX::NodePtr OpenPbrSurfaceShaderNode, const char*& InputNormal) const override;
 };
 
 #endif //WITH_EDITOR

@@ -20,7 +20,7 @@ TSharedRef<FMaterialXBase> FMaterialXSurfaceShader::MakeInstance(UInterchangeBas
 	return Result;
 }
 
-void FMaterialXSurfaceShader::Translate(MaterialX::NodePtr SurfaceNode)
+UInterchangeBaseNode* FMaterialXSurfaceShader::Translate(MaterialX::NodePtr SurfaceNode)
 {
 	this->SurfaceShaderNode = SurfaceNode;
 
@@ -41,5 +41,7 @@ void FMaterialXSurfaceShader::Translate(MaterialX::NodePtr SurfaceNode)
 			UInterchangeShaderPortsAPI::ConnectOuputToInputByName(ShaderGraphNode, SubstrateMaterial::Parameters::OpacityMask.ToString(), FunctionSurfaceShaderNode->GetUniqueID(), Surface::Substrate::Outputs::Opacity.ToString());
 		}
 	}
+
+	return FunctionSurfaceShaderNode;
 }
 #endif

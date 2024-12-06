@@ -17,7 +17,7 @@ protected:
 
 public:
 
-	virtual void Translate(MaterialX::NodePtr Node) = 0;
+	virtual UInterchangeBaseNode* Translate(MaterialX::NodePtr Node) = 0;
 
 	virtual ~FMaterialXBase() = default;
 	

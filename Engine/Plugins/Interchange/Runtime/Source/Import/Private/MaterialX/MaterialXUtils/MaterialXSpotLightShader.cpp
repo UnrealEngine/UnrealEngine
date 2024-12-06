@@ -18,7 +18,7 @@ TSharedRef<FMaterialXBase> FMaterialXSpotLightShader::MakeInstance(UInterchangeB
 	return MakeShared<FMaterialXSpotLightShader>(BaseNodeContainer);
 }
 
-void FMaterialXSpotLightShader::Translate(MaterialX::NodePtr SpotLightShaderNode)
+UInterchangeBaseNode* FMaterialXSpotLightShader::Translate(MaterialX::NodePtr SpotLightShaderNode)
 {
 	this->LightShaderNode = SpotLightShaderNode;
 
@@ -49,6 +49,8 @@ void FMaterialXSpotLightShader::Translate(MaterialX::NodePtr SpotLightShaderNode
 	SetOuterAngle();
 
 	PostTranslate();
+
+	return LightNode;
 }
 
 void FMaterialXSpotLightShader::SetInnerAngle()

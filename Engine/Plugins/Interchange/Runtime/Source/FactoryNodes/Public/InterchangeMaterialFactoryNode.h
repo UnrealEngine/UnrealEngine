@@ -270,14 +270,21 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Material")
 	bool SetCustomScreenSpaceReflections(const bool& AttributeValue);
 
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Material")
+	bool GetCustomDisplacementCenter(float& AttributeValue) const;
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Material")
+	bool SetCustomDisplacementCenter(float AttributeValue);
+
 private:
-	const UE::Interchange::FAttributeKey Macro_CustomShadingModelKey = UE::Interchange::FAttributeKey(TEXT("ShadingModel"));
-	const UE::Interchange::FAttributeKey Macro_CustomTranslucencyLightingModeKey = UE::Interchange::FAttributeKey(TEXT("TranslucencyLightingMode"));
-	const UE::Interchange::FAttributeKey Macro_CustomBlendModeKey = UE::Interchange::FAttributeKey(TEXT("BlendMode"));
-	const UE::Interchange::FAttributeKey Macro_CustomTwoSidedKey = UE::Interchange::FAttributeKey(TEXT("TwoSided"));
-	const UE::Interchange::FAttributeKey Macro_CustomOpacityMaskClipValueKey = UE::Interchange::FAttributeKey(TEXT("OpacityMaskClipValue"));
-	const UE::Interchange::FAttributeKey Macro_CustomRefractionMethodKey = UE::Interchange::FAttributeKey(TEXT("RefractionMethod"));
-	const UE::Interchange::FAttributeKey Macro_CustomScreenSpaceReflectionsKey = UE::Interchange::FAttributeKey(TEXT("ScreenSpaceReflections"));
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(ShadingModel)
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(TranslucencyLightingMode)
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(BlendMode)
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(TwoSided)
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(OpacityMaskClipValue);
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(RefractionMethod)
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(ScreenSpaceReflections)
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(DisplacementCenter)
 };
 
 UCLASS(BlueprintType)

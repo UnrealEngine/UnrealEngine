@@ -18,7 +18,7 @@ public:
 
 	static TSharedRef<FMaterialXBase> MakeInstance(UInterchangeBaseNodeContainer& BaseNodeContainer);
 
-	virtual void Translate(MaterialX::NodePtr SpotLightShaderNode) override;
+	virtual UInterchangeBaseNode* Translate(MaterialX::NodePtr SpotLightShaderNode) override;
 
 	void SetInnerAngle();
 

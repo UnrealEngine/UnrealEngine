@@ -300,6 +300,15 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Material")
 	bool SetCustomBlendMode(int AttributeValue);
 
+	/**
+	 * Set the center of the displacement
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Material")
+	bool GetCustomDisplacementCenterMode(float& AttributeValue) const;
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Material")
+	bool SetCustomDisplacementCenterMode(float AttributeValue);
+
 private:
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(TwoSided)
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(TwoSidedTransmission)
@@ -307,4 +316,5 @@ private:
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(IsAShaderFunction)
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(ScreenSpaceReflections)
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(BlendMode)
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(DisplacementCenter);
 };

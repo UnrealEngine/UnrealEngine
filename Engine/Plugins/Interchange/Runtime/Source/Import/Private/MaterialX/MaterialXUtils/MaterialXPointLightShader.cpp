@@ -17,7 +17,7 @@ TSharedRef<FMaterialXBase> FMaterialXPointLightShader::MakeInstance(UInterchange
 	return MakeShared<FMaterialXPointLightShader>(BaseNodeContainer);
 }
 
-void FMaterialXPointLightShader::Translate(MaterialX::NodePtr PointLightShaderNode)
+UInterchangeBaseNode* FMaterialXPointLightShader::Translate(MaterialX::NodePtr PointLightShaderNode)
 {
 	this->LightShaderNode = PointLightShaderNode;
 
@@ -33,6 +33,8 @@ void FMaterialXPointLightShader::Translate(MaterialX::NodePtr PointLightShaderNo
 	SetPosition();
 
 	PostTranslate();
+
+	return LightNode;
 }
 
 float FMaterialXPointLightShader::GetDecayRate(mx::InputPtr DecayRateInput)

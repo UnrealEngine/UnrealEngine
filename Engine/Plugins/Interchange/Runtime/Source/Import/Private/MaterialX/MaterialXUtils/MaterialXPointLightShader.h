@@ -18,7 +18,7 @@ public:
 
 	static TSharedRef<FMaterialXBase> MakeInstance(UInterchangeBaseNodeContainer& BaseNodeContainer);
 
-	virtual void Translate(MaterialX::NodePtr PointLightShaderNode) override;
+	virtual UInterchangeBaseNode* Translate(MaterialX::NodePtr PointLightShaderNode) override;
 
 	static float GetDecayRate(MaterialX::InputPtr DecayRateInput);
 

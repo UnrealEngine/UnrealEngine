@@ -20,7 +20,7 @@ TSharedRef<FMaterialXBase> FMaterialXOpenPBRSurfaceShader::MakeInstance(UInterch
 	return Result;
 }
 
-void FMaterialXOpenPBRSurfaceShader::Translate(MaterialX::NodePtr OpenPBRSurfaceNode)
+UInterchangeBaseNode* FMaterialXOpenPBRSurfaceShader::Translate(MaterialX::NodePtr OpenPBRSurfaceNode)
 {
 	using namespace UE::Interchange::Materials;
 
@@ -89,6 +89,14 @@ void FMaterialXOpenPBRSurfaceShader::Translate(MaterialX::NodePtr OpenPBRSurface
 			UInterchangeShaderPortsAPI::ConnectOuputToInputByName(ShaderGraphNode, Subsurface::Parameters::SubsurfaceColor.ToString(), OpenPBRSurfaceShaderNode->GetUniqueID(), Subsurface::Parameters::SubsurfaceColor.ToString());
 		}
 	}
+
+	return OpenPBRSurfaceShaderNode;
+}
+
+mx::InputPtr FMaterialXOpenPBRSurfaceShader::GetInputNormal(mx::NodePtr OpenPbrSurfaceShaderNode, const char*& InputNormal) const
+{
+	InputNormal = mx::OpenPBRSurface::Input::GeometryNormal;
+	return OpenPbrSurfaceShaderNode->getActiveInput(mx::OpenPBRSurface::Input::GeometryNormal);
 }
 
 #endif //WITH_EDITOR

@@ -14,6 +14,15 @@ enum EVectorNoiseFunction : int;
 
 class FMaterialXSurfaceShaderAbstract : public FMaterialXBase
 {
+public:
+
+	/**
+	 * Get the normal input of a surfaceshader, used to plug it in the displacementshader
+	 * @param SurfaceShaderNode - The surfaceshader that we return the input from
+	 * @return the input of the normal
+	 */
+	virtual MaterialX::InputPtr GetInputNormal(MaterialX::NodePtr Node, const char*& InputNormal) const;
+
 protected:
 
 	static FString EmptyString;
@@ -518,7 +527,7 @@ protected:
 	 */
 	UInterchangeShaderNode* Translate(EInterchangeMaterialXShaders ShaderType);
 
-	virtual void Translate(MaterialX::NodePtr ShaderNode) override = 0;
+	virtual UInterchangeBaseNode* Translate(MaterialX::NodePtr ShaderNode) override = 0;
 
 private:
 	
@@ -543,6 +552,9 @@ protected:
 
 	/** Initialized by the material shader (e.g: surfacematerial), the derived class should only set the ShaderType */
 	UInterchangeShaderGraphNode* ShaderGraphNode;
+
+	/** Here for log purpose, it makes the logs easier to read especially when several materials are imported at once*/
+	FString SurfaceMaterialName;
 
 	/** Used for texture compression and transform to tangent space nodes coming from inputs such as coat_normal  */
 	bool bTangentSpaceInput;

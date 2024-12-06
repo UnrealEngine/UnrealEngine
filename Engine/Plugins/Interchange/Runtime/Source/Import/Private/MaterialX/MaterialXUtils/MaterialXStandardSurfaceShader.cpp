@@ -19,7 +19,7 @@ TSharedRef<FMaterialXBase> FMaterialXStandardSurfaceShader::MakeInstance(UInterc
 	return Result;
 }
 
-void FMaterialXStandardSurfaceShader::Translate(mx::NodePtr StandardSurfaceNode)
+UInterchangeBaseNode* FMaterialXStandardSurfaceShader::Translate(mx::NodePtr StandardSurfaceNode)
 {
 	this->SurfaceShaderNode = StandardSurfaceNode;
 	
@@ -107,6 +107,14 @@ void FMaterialXStandardSurfaceShader::Translate(mx::NodePtr StandardSurfaceNode)
 			UInterchangeShaderPortsAPI::ConnectOuputToInputByName(ShaderGraphNode, ThinTranslucent::Parameters::SurfaceCoverage.ToString(), StandardSurfaceShaderNode->GetUniqueID(), ThinTranslucent::Parameters::SurfaceCoverage.ToString());
 		}
 	}
+
+	return StandardSurfaceShaderNode;
+}
+
+mx::InputPtr FMaterialXStandardSurfaceShader::GetInputNormal(mx::NodePtr StandardSurfaceNode, const char*& InputNormal) const
+{
+	InputNormal = mx::StandardSurface::Input::Normal;
+	return StandardSurfaceNode->getActiveInput(mx::StandardSurface::Input::Normal);
 }
 
 #endif

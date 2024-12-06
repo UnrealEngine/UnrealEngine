@@ -1300,6 +1300,11 @@ void UInterchangeMaterialFactory::SetupMaterial(UMaterial* Material, const FImpo
 					{
 						DisplacementExpression->ConnectExpression(DisplacementInput, GetOutputIndex(*DisplacementExpression, OutputName));
 						Material->bEnableTessellation = true;
+
+						if (float DisplacementCenter; MaterialFactoryNode->GetCustomDisplacementCenter(DisplacementCenter))
+						{
+							Material->DisplacementScaling.Center = DisplacementCenter;
+						}
 					}
 				}
 			}
