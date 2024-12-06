@@ -41,7 +41,7 @@ FCrashReportClient::FCrashReportClient(const FPlatformErrorReport& InErrorReport
 	, DiagnoseReportTask(nullptr)
 	, ErrorReport( InErrorReport )
 	, ReceiverUploader(FCrashReportCoreConfig::Get().GetReceiverAddress())
-	, DataRouterUploader(FCrashReportCoreConfig::Get().GetDataRouterURL())
+	, DataRouterUploader(FCrashReportCoreConfig::Get().GetDataRouterURL(), FCrashReportCoreConfig::Get().GetDataRouterUnixSocket())
 	, bShouldWindowBeHidden(false)
 	, bSendData(bImplicitSend)
 	, bIsSuccesfullRestart(false)

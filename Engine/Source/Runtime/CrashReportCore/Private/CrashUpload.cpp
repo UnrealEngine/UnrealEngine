@@ -721,8 +721,9 @@ bool FCrashUploadToReceiver::ParseServerResponse(FHttpResponsePtr Response, bool
 
 // FCrashUploadToDataRouter //////////////////////////////////////////////////////
 
-FCrashUploadToDataRouter::FCrashUploadToDataRouter(const FString& InDataRouterUrl)
+FCrashUploadToDataRouter::FCrashUploadToDataRouter(const FString& InDataRouterUrl, const FString& InOptionalDataRouterUnixSocket)
 	: DataRouterUrl(InDataRouterUrl)
+	, DataRouterUnixSocket(InOptionalDataRouterUnixSocket)
 	, Timer(Duration)
 {
 	if (!DataRouterUrl.IsEmpty())
@@ -800,6 +801,12 @@ void FCrashUploadToDataRouter::CompressAndSendData()
 	Request->SetVerb(TEXT("POST"));
 	Request->SetHeader(TEXT("Content-Type"), TEXT("application/octet-stream"));
 	Request->SetURL(DataRouterUrl + UrlParams);
+#if UE_HTTP_SUPPORT_UNIX_SOCKET
+	if (!DataRouterUnixSocket.IsEmpty())
+	{
+		Request->SetOption(HttpRequestOptions::UnixSocketPath, DataRouterUnixSocket);
+	}
+#endif
 	Request->SetContent(CompressedData.Data);
 	UE_LOG(CrashReportCoreLog, Log, TEXT("Sending HTTP request: %s, Payload size: %d"), *Request->GetURL(), CompressedData.Data.Num());
 

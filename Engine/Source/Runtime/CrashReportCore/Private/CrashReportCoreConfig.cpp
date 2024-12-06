@@ -144,6 +144,17 @@ void FCrashReportCoreConfig::SetProjectConfigOverrides(const FConfigFile& InConf
 #if PLATFORM_WINDOWS
 	InConfigFile.GetBool(*SectionName, TEXT("bIsAllowedToCopyFilesToClipboard"), bIsAllowedToCopyFilesToClipboard);
 #endif
+
+	bool bUnixSocketEnabled = false;
+	InConfigFile.GetBool(*SectionName, TEXT("bUnixSocketEnabled"), bUnixSocketEnabled); 
+	if (bUnixSocketEnabled)
+	{
+		FString UnixSocketPath;
+		InConfigFile.GetString(*SectionName, TEXT("DataRouterUnixSocketsPath"), UnixSocketPath);
+		FString UnixSocketName;
+		InConfigFile.GetString(*SectionName, TEXT("DataRouterUnixSocket"), UnixSocketName);
+		DataRouterUnixSocket = UnixSocketPath / UnixSocketName;
+	}
 }
 
 FString FCrashReportCoreConfig::GetFullCrashDumpLocationForBranch(const FString& BranchName) const

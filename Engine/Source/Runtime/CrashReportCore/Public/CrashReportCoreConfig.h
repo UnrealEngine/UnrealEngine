@@ -75,6 +75,11 @@ struct FCrashReportCoreConfig
 		return DataRouterUrl;
 	}
 
+	const FString& GetDataRouterUnixSocket() const
+	{
+		return DataRouterUnixSocket;
+	}
+
 	const FString& GetDiagnosticsFilename() const
 	{
 		return DiagnosticsFilename;
@@ -158,6 +163,9 @@ protected:
 
 	/** URL of Data Router service */
 	FString DataRouterUrl;
+
+	/** Local Unix Socket to use for Data Router service */
+	FString DataRouterUnixSocket;
 
 	/** Filename to use when saving diagnostics report, if generated locally. */
 	FString DiagnosticsFilename;

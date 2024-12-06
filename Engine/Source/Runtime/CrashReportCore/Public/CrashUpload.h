@@ -251,7 +251,7 @@ public:
 	 * Constructor: pings server
 	 * @param ServerAddress Host IP of the crash report server
 	 */
-	explicit FCrashUploadToDataRouter(const FString& InDataRouterUrl);
+	explicit FCrashUploadToDataRouter(const FString& InDataRouterUrl, const FString& InOptionalDataRouterUnixSocket);
 
 	/**
 	 * Destructor for logging
@@ -287,6 +287,9 @@ private:
 private:
 	/** Url for data router requests */
 	FString DataRouterUrl;
+
+	/** Local Unix Socket for data router */
+	FString DataRouterUnixSocket;
 
 	/** HTTP request result */
 	bool bResult = false;

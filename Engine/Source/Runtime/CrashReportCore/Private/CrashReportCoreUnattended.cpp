@@ -8,7 +8,7 @@
 
 FCrashReportCoreUnattended::FCrashReportCoreUnattended(FPlatformErrorReport& InErrorReport, bool InExitWhenComplete)
 	: ReceiverUploader(FCrashReportCoreConfig::Get().GetReceiverAddress())
-	, DataRouterUploader(FCrashReportCoreConfig::Get().GetDataRouterURL())
+	, DataRouterUploader(FCrashReportCoreConfig::Get().GetDataRouterURL(), FCrashReportCoreConfig::Get().GetDataRouterUnixSocket())
 	, ErrorReport(InErrorReport)
     , bUploadComplete(false)
 	, bExitWhenComplete(InExitWhenComplete)
