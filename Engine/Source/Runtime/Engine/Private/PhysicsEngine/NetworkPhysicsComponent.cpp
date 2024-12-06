@@ -31,9 +31,11 @@ namespace PhysicsReplicationCVars
 		bool bAllowRewindToClosestState = true;
 		static FAutoConsoleVariableRef CVarResimAllowRewindToClosestState(TEXT("np2.Resim.AllowRewindToClosestState"), bAllowRewindToClosestState, TEXT("When rewinding to a specific frame, if the client doens't have state data for that frame, use closest data available. Only affects the first rewind frame, when FPBDRigidsEvolution is set to Reset."));
 		bool bCompareStateToTriggerRewind = false;
-		static FAutoConsoleVariableRef CVarResimCompareStateToTriggerRewind(TEXT("np2.Resim.CompareStateToTriggerRewind"), bCompareStateToTriggerRewind, TEXT("When true, cache local players custom state struct in rewind history and compare the predicted state with incoming server state to trigger resimulations if they differ, comparison done through FNetworkPhysicsData::CompareData"));
+		static FAutoConsoleVariableRef CVarResimCompareStateToTriggerRewind(TEXT("np2.Resim.CompareStateToTriggerRewind"), bCompareStateToTriggerRewind, TEXT("When true, cache local FNetworkPhysicsData state in rewind history and compare the predicted state with incoming server state to trigger resimulations if they differ, comparison done through FNetworkPhysicsData::CompareData. Only applies if IsLocallyControlled, to enable this for simulated proxies, where IsLocallyControlled is false, also enable np2.Resim.CompareStateToTriggerRewind.IncludeSimProxies)"));
+		bool bCompareStateToTriggerRewindIncludeSimProxies = false;
+		static FAutoConsoleVariableRef CVarResimCompareStateToTriggerRewindIncludeSimProxies(TEXT("np2.Resim.CompareStateToTriggerRewind.IncludeSimProxies"), bCompareStateToTriggerRewindIncludeSimProxies, TEXT("When true, include simulated proxies when np2.Resim.CompareStateToTriggerRewind is enabled."));
 		bool bCompareInputToTriggerRewind = false;
-		static FAutoConsoleVariableRef CVarResimCompareInputToTriggerRewind(TEXT("np2.Resim.CompareInputToTriggerRewind"), bCompareInputToTriggerRewind, TEXT("When true, compare local players predicted inputs with incoming server inputs to trigger resimulations if they differ, comparison done through FNetworkPhysicsData::CompareData."));
+		static FAutoConsoleVariableRef CVarResimCompareInputToTriggerRewind(TEXT("np2.Resim.CompareInputToTriggerRewind"), bCompareInputToTriggerRewind, TEXT("When true, compare local predicted FNetworkPhysicsData input with incoming server inputs to trigger resimulations if they differ, comparison done through FNetworkPhysicsData::CompareData."));
 		bool bEnableUnreliableFlow = true;
 		static FAutoConsoleVariableRef CVarResimEnableUnreliableFlow(TEXT("np2.Resim.EnableUnreliableFlow"), bEnableUnreliableFlow, TEXT("When true, allow data to be sent unreliably. Also sends FNetworkPhysicsData not marked with FNetworkPhysicsData::bimportant unreliably over the network."));
 		bool bEnableReliableFlow = false;
@@ -445,6 +447,18 @@ void UNetworkPhysicsComponent::InitPhysics()
 	{
 		SetNumberOfStatesToNetwork(CVarRedundantStates->GetInt() + 1);
 	}
+	if (const IConsoleVariable* CVarCompareStateToTriggerRewind = IConsoleManager::Get().FindConsoleVariable(TEXT("np2.Resim.CompareStateToTriggerRewind")))
+	{
+		bCompareStateToTriggerRewind = CVarCompareStateToTriggerRewind->GetBool();
+	}
+	if (const IConsoleVariable* CVarCompareStateToTriggerRewind = IConsoleManager::Get().FindConsoleVariable(TEXT("np2.Resim.CompareStateToTriggerRewind.IncludeSimProxies")))
+	{
+		bCompareStateToTriggerRewindIncludeSimProxies = CVarCompareStateToTriggerRewind->GetBool();
+	}
+	if (const IConsoleVariable* CVarCompareInputToTriggerRewind = IConsoleManager::Get().FindConsoleVariable(TEXT("np2.Resim.CompareInputToTriggerRewind")))
+	{
+		bCompareInputToTriggerRewind = CVarCompareInputToTriggerRewind->GetBool();
+	}
 
 	if (AActor* Owner = GetOwner())
 	{
@@ -520,7 +534,11 @@ void UNetworkPhysicsComponent::InitializeComponent()
 				NetworkPhysicsComponent_Internal->RootPhysicsObject = RootPhysicsObject;
 				NetworkPhysicsComponent_Internal->InputsToNetwork = InputsToNetwork;
 				NetworkPhysicsComponent_Internal->StatesToNetwork = StatesToNetwork;
+				NetworkPhysicsComponent_Internal->bCompareStateToTriggerRewind = bCompareStateToTriggerRewind;
+				NetworkPhysicsComponent_Internal->bCompareStateToTriggerRewindIncludeSimProxies = bCompareStateToTriggerRewindIncludeSimProxies;
+				NetworkPhysicsComponent_Internal->bCompareInputToTriggerRewind = bCompareInputToTriggerRewind;
 				CreateAsyncDataHistory();
+				UpdateAsyncComponent(true);
 			}
 		}
 	}
@@ -952,9 +970,30 @@ bool UNetworkPhysicsComponent::IsLocallyControlled() const
 	return false;
 }
 
-void UNetworkPhysicsComponent::SetIsRelayingLocalInputs(bool bInRelayingLocalInputs)
+void UNetworkPhysicsComponent::SetCompareStateToTriggerRewind(const bool bInCompareStateToTriggerRewind, const bool bInIncludeSimProxies)
 {
-	bIsRelayingLocalInputs = bInRelayingLocalInputs;
+	bCompareStateToTriggerRewind = bInCompareStateToTriggerRewind;
+	bCompareStateToTriggerRewindIncludeSimProxies = bInIncludeSimProxies;
+	if (NetworkPhysicsComponent_Internal)
+	{
+		if (FAsyncNetworkPhysicsComponentInput* AsyncInput = NetworkPhysicsComponent_Internal->GetProducerInputData_External())
+		{
+			AsyncInput->bCompareStateToTriggerRewind = bCompareStateToTriggerRewind;
+			AsyncInput->bCompareStateToTriggerRewindIncludeSimProxies = bInIncludeSimProxies;
+		}
+	}
+}
+
+void UNetworkPhysicsComponent::SetCompareInputToTriggerRewind(const bool bInCompareInputToTriggerRewind)
+{
+	bCompareInputToTriggerRewind = bInCompareInputToTriggerRewind;
+	if (NetworkPhysicsComponent_Internal)
+	{
+		if (FAsyncNetworkPhysicsComponentInput* AsyncInput = NetworkPhysicsComponent_Internal->GetProducerInputData_External())
+		{
+			AsyncInput->bCompareInputToTriggerRewind = bCompareInputToTriggerRewind;
+		}
+	}
 }
 
 APlayerController* UNetworkPhysicsComponent::GetPlayerController() const
@@ -999,7 +1038,7 @@ void UNetworkPhysicsComponent::UpdateAsyncComponent(const bool bFullUpdate)
 				}
 			}
 
-			// bIsLocallyControlled is marshaled outside of the bFullUpdate because it's not always set at BeginPlay when last bFullUpdate is called.
+			// bIsLocallyControlled is marshaled outside of the bFullUpdate because it's not always set when last bFullUpdate is called.
 			AsyncInput->bIsLocallyControlled = IsLocallyControlled();
 
 			if (bFullUpdate)
@@ -1110,6 +1149,9 @@ FAsyncNetworkPhysicsComponent::FAsyncNetworkPhysicsComponent() : TSimCallbackObj
 	, PhysicsReplicationMode(EPhysicsReplicationMode::Default)
 	, SettingsComponent(nullptr)
 	, RootPhysicsObject(nullptr)
+	, bCompareStateToTriggerRewind(false)
+	, bCompareStateToTriggerRewindIncludeSimProxies(false)
+	, bCompareInputToTriggerRewind(false)
 {
 }
 
@@ -1204,6 +1246,18 @@ void FAsyncNetworkPhysicsComponent::ConsumeAsyncInput(const int32 PhysicsStep)
 			{
 				UnregisterDataHistoryFromRewindData();
 			}
+			if (AsyncInput->bCompareStateToTriggerRewind.IsSet())
+			{
+				bCompareStateToTriggerRewind = *AsyncInput->bCompareStateToTriggerRewind;
+			}
+			if (AsyncInput->bCompareStateToTriggerRewind.IsSet())
+			{
+				bCompareStateToTriggerRewindIncludeSimProxies = *AsyncInput->bCompareStateToTriggerRewindIncludeSimProxies;
+			}
+			if (AsyncInput->bCompareInputToTriggerRewind.IsSet())
+			{
+				bCompareInputToTriggerRewind = *AsyncInput->bCompareInputToTriggerRewind;
+			}
 			if (AsyncInput->InputHelper.IsSet())
 			{
 				// Setup rewind data if not already done, and get history size
@@ -1232,7 +1286,7 @@ void FAsyncNetworkPhysicsComponent::ConsumeAsyncInput(const int32 PhysicsStep)
 			/** Receive data helper */
 			auto ReceiveHelper = [&](Chaos::FBaseRewindHistory* History, Chaos::FBaseRewindHistory* ReceiveData, const bool bImportant, const bool bCompareData)
 			{
-				const bool bCompareDataForRewind = bCompareData && IsLocallyControlled() && !IsServer();
+				const bool bCompareDataForRewind = bCompareData && !IsServer();
 				const int32 ResimFrame = History->ReceiveNewData(*ReceiveData, (IsServer() ? 0 : NetworkPhysicsTickOffset), bCompareDataForRewind, bImportant);
 				if (bCompareDataForRewind)
 				{
@@ -1249,6 +1303,9 @@ void FAsyncNetworkPhysicsComponent::ConsumeAsyncInput(const int32 PhysicsStep)
 				// Reset the received data after having consumed it
 				ReceiveData->ResetFast();
 			};
+
+			const bool bCompareInput = ComponentSettings.GetCompareInputToTriggerRewind(bCompareInputToTriggerRewind) && IsLocallyControlled();
+			const bool bCompareState = ComponentSettings.GetCompareStateToTriggerRewind(bCompareStateToTriggerRewind) && (IsLocallyControlled() || ComponentSettings.GetCompareStateToTriggerRewindIncludeSimProxies(bCompareStateToTriggerRewindIncludeSimProxies));
 
 			// Receive Inputs
 			if (AsyncInput->InputData && AsyncInput->InputData->HasDataInHistory())
@@ -1276,7 +1333,7 @@ void FAsyncNetworkPhysicsComponent::ConsumeAsyncInput(const int32 PhysicsStep)
 				{
 					AsyncInput->InputData->ValidateDataInHistory(ActorComponent.Get());
 				}
-				ReceiveHelper(InputHistory.Get(), AsyncInput->InputData.Get(), /*bImportant*/false, ComponentSettings.GetCompareInputToTriggerRewind());
+				ReceiveHelper(InputHistory.Get(), AsyncInput->InputData.Get(), /*bImportant*/false, bCompareInput);
 
 				/* If the server-side input history doesn't have any entries ahead of the current physics tick, the input buffer is empty, inject the latest received input as the input for the current tick.
 				* This happens during a desync where the client is far behind the server */
@@ -1298,7 +1355,7 @@ void FAsyncNetworkPhysicsComponent::ConsumeAsyncInput(const int32 PhysicsStep)
 			// Receive States
 			if (AsyncInput->StateData && AsyncInput->StateData->HasDataInHistory())
 			{
-				ReceiveHelper(StateHistory.Get(), AsyncInput->StateData.Get(), /*bImportant*/false, ComponentSettings.GetCompareStateToTriggerRewind());
+				ReceiveHelper(StateHistory.Get(), AsyncInput->StateData.Get(), /*bImportant*/false, bCompareState);
 			}
 
 			// Receive Important Inputs
@@ -1308,7 +1365,7 @@ void FAsyncNetworkPhysicsComponent::ConsumeAsyncInput(const int32 PhysicsStep)
 				{
 					continue;
 				}
-				ReceiveHelper(InputHistory.Get(), InputImportant.Get(), /*bImportant*/true, ComponentSettings.GetCompareInputToTriggerRewind());
+				ReceiveHelper(InputHistory.Get(), InputImportant.Get(), /*bImportant*/true, bCompareInput);
 			}
 
 			// Receive Important States
@@ -1318,7 +1375,7 @@ void FAsyncNetworkPhysicsComponent::ConsumeAsyncInput(const int32 PhysicsStep)
 				{
 					continue;
 				}
-				ReceiveHelper(StateHistory.Get(), StateImportant.Get(), /*bImportant*/true, ComponentSettings.GetCompareStateToTriggerRewind());
+				ReceiveHelper(StateHistory.Get(), StateImportant.Get(), /*bImportant*/true, bCompareState);
 			}
 		}
 	}
@@ -1543,8 +1600,10 @@ void FAsyncNetworkPhysicsComponent::OnPostProcessInputs_Internal(const int32 Phy
 #endif
 		}
 
-		// Cache current state if this is the server of we are comparing predicted states on autonomous proxy
-		const bool bShouldCacheStateHistory = bIsServer || (ComponentSettings.GetCompareStateToTriggerRewind() && bShouldCacheInputHistory);
+		// Cache current state if this is the server or we are comparing predicted states clients
+		const bool bShouldCacheStateHistory = bIsServer
+			|| (ComponentSettings.GetCompareStateToTriggerRewind(bCompareStateToTriggerRewind) && (IsLocallyControlled() || ComponentSettings.GetCompareStateToTriggerRewindIncludeSimProxies(bCompareStateToTriggerRewindIncludeSimProxies)));
+
 		if (StateHistory && StateData && bShouldCacheStateHistory)
 		{
 			// Compute of the local frame coming from the client that was used to generate this state

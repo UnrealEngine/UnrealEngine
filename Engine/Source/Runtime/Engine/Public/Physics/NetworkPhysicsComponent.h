@@ -766,7 +766,10 @@ public:
 	/** Mark this as controlled through locally relayed inputs rather than controlled as a pawn through a player controller.
 	* Set if NetworkPhysicsComponent is implemented on an AActor instead of APawn and it's currently being fed inputs, or if this is controlled by the server. 
 	* NOTE: The actor for this NetworkPhysicsComponent also needs to be owned by the local client if this is used client-side. */
-	ENGINE_API void SetIsRelayingLocalInputs(bool bInRelayingLocalInputs);
+	ENGINE_API void SetIsRelayingLocalInputs(bool bInRelayingLocalInputs)
+	{
+		bIsRelayingLocalInputs = bInRelayingLocalInputs;
+	}
 
 	/** Stop relaying local inputs after next network send.
 	* Deferred version of SetIsRelayingLocalInputs(false) to ensure that the last replicated data gets sent.
@@ -781,6 +784,13 @@ public:
 
 	/** Check if this is controlled locally through relayed inputs from autonomous proxy. It's recommended to use IsLocallyControlled() when checking if this is locally controlled. */
 	ENGINE_API const bool GetIsRelayingLocalInputs() const { return bIsRelayingLocalInputs; }
+
+	/** Override the initial value set by CVar np2.Resim.CompareStateToTriggerRewind on initialize -- When true, cache the clients FNetworkPhysicsData state in rewind history for autonomous proxies and compare the predicted state with incoming server state to trigger resimulations if they differ, comparison done through FNetworkPhysicsData::CompareData. 
+	* @param bInIncludeSimProxies overrides value set by CVar np2.Resim.CompareStateToTriggerRewind.IncludeSimProxies on initialize -- When true CompareStateToTriggerRewind is also done for simulated proxies. */
+	ENGINE_API void SetCompareStateToTriggerRewind(const bool bInCompareStateToTriggerRewind, const bool bInIncludeSimProxies = false);
+
+	/** Override the initial value set by CVar np2.Resim.CompareInputToTriggerRewind on initialize -- When true, compare autonomous proxies predicted FNetworkPhysicsData inputs with incoming server inputs to trigger resimulations if they differ, comparison done through FNetworkPhysicsData::CompareData.*/
+	ENGINE_API void SetCompareInputToTriggerRewind(const bool bInCompareInputToTriggerRewind);
 
 	/** Get FAsyncNetworkPhysicsComponent on the Physics Thread */
 	FAsyncNetworkPhysicsComponent* GetNetworkPhysicsComponent_Internal() { return NetworkPhysicsComponent_Internal; }
@@ -920,6 +930,11 @@ private:
 	
 	// If we are currently relaying inputs and will stop after next network send.
 	bool bStopRelayingLocalInputsDeferred = false;
+
+	// Compare state / input to trigger rewind via FNetworkPhysicsData::CompareData
+	bool bCompareStateToTriggerRewind = false;
+	bool bCompareStateToTriggerRewindIncludeSimProxies = false; // Include simulated proxies when bCompareStateToTriggerRewind is enabled
+	bool bCompareInputToTriggerRewind = false;
 
 	// ToDo, retrieve from NetworkPhysicsSettingsComponent so changes at runtime gets picked up
 	bool bEnableUnreliableFlow = true;
@@ -1082,6 +1097,9 @@ struct FAsyncNetworkPhysicsComponentInput : public Chaos::FSimCallbackInput
 	TOptional<TUniquePtr<FNetworkPhysicsDataHelper>> StateHelper;
 	TOptional<bool> bRegisterDataHistoryInRewindData;
 	TOptional<bool> bUnregisterDataHistoryFromRewindData;
+	TOptional<bool> bCompareStateToTriggerRewind;
+	TOptional<bool> bCompareStateToTriggerRewindIncludeSimProxies;
+	TOptional<bool> bCompareInputToTriggerRewind;
 	TOptional<FNetworkPhysicsSettingsComponentAsync*> SettingsComponent;
 
 	TUniquePtr<Chaos::FBaseRewindHistory> InputData;
@@ -1103,6 +1121,9 @@ struct FAsyncNetworkPhysicsComponentInput : public Chaos::FSimCallbackInput
 		StateHelper.Reset();
 		bRegisterDataHistoryInRewindData.Reset();
 		bUnregisterDataHistoryFromRewindData.Reset();
+		bCompareStateToTriggerRewind.Reset();
+		bCompareStateToTriggerRewindIncludeSimProxies.Reset();
+		bCompareInputToTriggerRewind.Reset();
 		SettingsComponent.Reset();
 
 		if (InputData)
@@ -1263,6 +1284,15 @@ private:
 
 	// Send last N number of states each replication call to patch up holes due to packet loss
 	uint16 StatesToNetwork = 1;
+
+	// Cache predicted states and then compare incoming states via FNetworkPhysicsData::CompareData to trigger a resim if they desync
+	bool bCompareStateToTriggerRewind;
+
+	// Include simulated proxies when bCompareStateToTriggerRewind is enabled
+	bool bCompareStateToTriggerRewindIncludeSimProxies;
+
+	// Cache compare incoming inputs with locally predicted inputs via FNetworkPhysicsData::CompareData to trigger a resim if they desync
+	bool bCompareInputToTriggerRewind;
 
 	FDelegateHandle DelegateOnPreProcessInputs_Internal;
 	FDelegateHandle DelegateOnPostProcessInputs_Internal;
