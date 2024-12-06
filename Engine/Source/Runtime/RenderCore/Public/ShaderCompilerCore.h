@@ -46,6 +46,12 @@ namespace UE::ShaderCompiler
 	RENDERCORE_API ERHIBindlessConfiguration GetBindlessSamplersConfiguration(FName ShaderFormat);
 }
 
+/** Returns the path where shader compilation related artifacts should be stored when running on a build machine */
+extern RENDERCORE_API const FString& GetBuildMachineArtifactBasePath();
+
+/** Returns the base path where any shader debug information should be written to */
+extern RENDERCORE_API const FString& GetShaderDebugInfoPath();
+
 /** Returns true if shader symbols should be kept for a given platform. */
 extern RENDERCORE_API bool ShouldGenerateShaderSymbols(FName ShaderFormat);
 

@@ -1101,7 +1101,7 @@ public:
 
 	const FString& GetAbsoluteShaderDebugInfoDirectory() const
 	{
-		return AbsoluteShaderDebugInfoDirectory;
+		return GetShaderDebugInfoPath();
 	}
 
 	bool AreWarningsSuppressed(const EShaderPlatform Platform) const
