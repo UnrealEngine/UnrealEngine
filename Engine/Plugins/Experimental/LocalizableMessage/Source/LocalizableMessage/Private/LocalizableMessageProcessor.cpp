@@ -67,6 +67,10 @@ FText FLocalizableMessageProcessor::Localize(const FLocalizableMessage& Message,
 		{
 			LocalizedText = FText::AsLocalizable_Advanced(TextId.GetNamespace(), TextId.GetKey(), Message.DefaultText);
 		}
+		else
+		{
+			LocalizedText = FText::AsCultureInvariant(Message.DefaultText);
+		}
 	}
 
 	if (FormatArguments.Num() > 0)
