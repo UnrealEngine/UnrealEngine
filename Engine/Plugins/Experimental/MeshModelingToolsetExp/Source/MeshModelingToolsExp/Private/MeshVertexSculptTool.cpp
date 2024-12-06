@@ -64,6 +64,7 @@ UMeshSurfacePointTool* UMeshVertexSculptToolBuilder::CreateNewTool(const FToolBu
 {
 	UMeshVertexSculptTool* SculptTool = NewObject<UMeshVertexSculptTool>(SceneState.ToolManager);
 	SculptTool->SetWorld(SceneState.World);
+	SculptTool->SetDefaultPrimaryBrushID(DefaultPrimaryBrushID);
 	return SculptTool;
 }
 
@@ -77,14 +78,6 @@ FToolTargetTypeRequirements UMeshVertexSculptToolBuilder::VSculptTypeRequirement
 const FToolTargetTypeRequirements& UMeshVertexSculptToolBuilder::GetTargetRequirements() const
 {
 	return VSculptTypeRequirements;
-}
-
-UMeshSurfacePointTool* UMeshVertexSculptBrushToolBuilder::CreateNewTool(const FToolBuilderState& SceneState) const
-{
-	UMeshVertexSculptTool* SculptTool = NewObject<UMeshVertexSculptTool>(SceneState.ToolManager);
-	SculptTool->SetWorld(SceneState.World);
-	SculptTool->SetDefaultPrimaryBrushID(DefaultPrimaryBrushID);
-	return SculptTool;
 }
 
 /*
@@ -223,10 +216,7 @@ void UMeshVertexSculptTool::Setup()
 	UMeshSculptToolBase::BrushProperties->bShowPerBrushProps = false;
 	UMeshSculptToolBase::BrushProperties->bShowFalloff = false;
 	SculptProperties->RestoreProperties(this, GetPropertyCacheIdentifier());
-	if (DefaultPrimaryBrushID >= 0)
-	{
-		SculptProperties->PrimaryBrushID = DefaultPrimaryBrushID;
-	}
+	
 	AddToolPropertySource(SculptProperties);
 	CalculateBrushRadius();
 
@@ -247,7 +237,10 @@ void UMeshVertexSculptTool::Setup()
 
 	RegisterBrushes();
 
-	ensure(SculptProperties->PrimaryBrushID < RegisteredPrimaryBrushTypes.Num());
+	if (DefaultPrimaryBrushID >= 0 && ensure(SculptProperties->PrimaryBrushID < RegisteredPrimaryBrushTypes.Num()))
+	{
+		SculptProperties->PrimaryBrushID = DefaultPrimaryBrushID;
+	}
 
 	// falloffs
 	RegisterStandardFalloffTypes();

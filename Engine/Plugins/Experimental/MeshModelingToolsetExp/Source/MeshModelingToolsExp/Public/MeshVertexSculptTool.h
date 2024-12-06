@@ -37,6 +37,8 @@ class MESHMODELINGTOOLSEXP_API UMeshVertexSculptToolBuilder : public UMeshSurfac
 
 public:
 	virtual UMeshSurfacePointTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
+
+	int32 DefaultPrimaryBrushID = -1;
 protected:
 	virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
 private:
@@ -101,16 +103,6 @@ enum class EMeshVertexSculptBrushType : uint8
 
 	LastValue UMETA(Hidden)
 
-};
-
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UMeshVertexSculptBrushToolBuilder : public UMeshVertexSculptToolBuilder
-{
-	GENERATED_BODY()
-public:
-	virtual UMeshSurfacePointTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
-	
-	int32 DefaultPrimaryBrushID = -1;
 };
 
 
