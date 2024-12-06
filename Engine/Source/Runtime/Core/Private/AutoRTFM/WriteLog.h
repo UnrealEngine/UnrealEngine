@@ -4,6 +4,8 @@
 
 #include "AutoRTFM/AutoRTFM.h"
 #include "HAL/Platform.h"
+#include "Misc/CoreMiscDefines.h"
+#include "Templates/AlignmentTemplates.h"
 #include "Utils.h"
 #include <cstddef>
 #include <cstdint>
@@ -41,51 +43,52 @@ namespace AutoRTFM
 	// forwards and backwards.
 	class FWriteLog final
 	{
-		struct TRecord
+		struct FRecord
 		{
 			uintptr_t Address             : 48;
 			uintptr_t bNoMemoryValidation : 1;
 			uintptr_t Size                : 15;
 		};
 		static_assert(sizeof(uintptr_t) == 8, "assumption: a pointer is 8 bytes");
-		static_assert(sizeof(TRecord) == 8);
+		static_assert(sizeof(FRecord) == 8);
 
 		struct FBlock final
 		{
 			// ┌────────┬────┬────┬────┬────┬────────────────┬────┬────┬────┬────┐
-			// │ FBlock │ R₀ │ R₁ │ R₂ │ R₃ │->            <-│ D₃ │ D₂ │ D₁ │ D₀ │
+			// │ FBlock │ D₀ │ D₁ │ D₂ │ D₃ │->            <-│ R₃ │ R₂ │ R₁ │ R₀ │
 			// └────────┴────┴────┴────┴────┴────────────────┴────┴────┴────┴────┘
-			//          ^                   ^                ^                   ^
-			//    Head().Record       Tail().Record    Tail().Data         Head().Data
+			//          ^                   ^                ^              ^
+			//      DataStart()          DataEnd         LastRecord    FirstRecord
 			// Where:
-			//   Rₙ = Record n, Dₙ = Data n
+			//   Dₙ = Data n, Rₙ = Record n
 
-			// Size of a heap-allocated block, excluding the FBlock struct header.
-			static constexpr size_t DefaultRecordsAndDataSize = 2048;
-
-			// Pointers to a write log record and its corresponding data.
-			struct FEntryPtrs
-			{
-				TRecord* Record = nullptr;
-				std::byte* Data = nullptr;
-			};
+			// Size of a heap-allocated block, including the FBlock struct header.
+			static constexpr size_t DefaultSize = 2048;
 
 			// Constructor
-			// RecordsAndDataSize is the total size of the block, excluding the FBlock struct header
-			// (the memory size for the write records and data)
-			FBlock(size_t RecordsAndDataSize) 
-				: RecordsAndDataSize(RecordsAndDataSize)
+			// TotalSize is the total size of the allocated memory for the block including
+			// the FBlock header.
+			explicit FBlock(size_t TotalSize)
 			{ 
-				TailPtrs = Head();
+				ensure((TotalSize & (alignof(FRecord) - 1)) == 0);
+				std::byte* End = reinterpret_cast<std::byte*>(this) + TotalSize;
+				DataEnd = DataStart();
+				// Note: The initial empty state has LastRecord pointing one
+				// FRecord beyond the immutable FirstRecord.
+				LastRecord = reinterpret_cast<FRecord*>(End);
+				FirstRecord = LastRecord - 1;
 			}
 
 			// Allocate performs a heap allocation of a new block.
-			// RecordsAndDataSize is the total size of the block, excluding the FBlock struct header
-			// (the memory size for the write records and data)
-			static FBlock* Allocate(size_t RecordsAndDataSize)
+			// TotalSize is the total size of the allocated memory for the block including
+			// the FBlock header.
+			static FBlock* Allocate(size_t TotalSize)
 			{
-				std::byte* Memory = new std::byte[sizeof(FBlock) + RecordsAndDataSize];
-				return new (Memory) FBlock(RecordsAndDataSize);
+				ASSERT(TotalSize > (sizeof(FBlock) + sizeof(FRecord)));
+				std::byte* Memory = new std::byte[TotalSize];
+				// Disable false-positive warning C6386: Buffer overrun while writing to 'Memory'
+				CA_SUPPRESS(6386)
+				return new (Memory) FBlock(TotalSize);
 			}
 
 			// Free releases the heap-allocated memory for this block.
@@ -95,15 +98,22 @@ namespace AutoRTFM
 				delete [] reinterpret_cast<std::byte*>(this);
 			}
 
-			// Returns the address of the first record.
-			UE_AUTORTFM_FORCEINLINE TRecord* FirstRecord() { return reinterpret_cast<TRecord*>(reinterpret_cast<std::byte*>(this) + sizeof(FBlock)); }
-			// Returns the address of the first record.
-			UE_AUTORTFM_FORCEINLINE TRecord const * FirstRecord() const { return reinterpret_cast<const TRecord*>(reinterpret_cast<std::byte const *>(this) + sizeof(FBlock)); }
-
-			// Returns true if the block has no entries.
-			UE_AUTORTFM_FORCEINLINE bool IsEmpty()
+			// Returns a pointer to the data for the first entry
+			std::byte* DataStart()
 			{
-				return FirstRecord() == TailPtrs.Record;
+				return reinterpret_cast<std::byte*>(this) + sizeof(FBlock);
+			}
+
+			// Returns a pointer to the data for the last entry
+			std::byte* LastData()
+			{
+				return DataEnd - LastRecord->Size;
+			}
+
+			// Returns true if the block holds no entries.
+			bool IsEmpty() const
+			{
+				return LastRecord > FirstRecord;
 			}
 
 			// Attempts to add the entry into this block by copying the entry's data and creating a
@@ -112,58 +122,38 @@ namespace AutoRTFM
 			// for the entry.
 			UE_AUTORTFM_FORCEINLINE bool Push(FWriteLogEntry Entry)
 			{
-				AssertIsValid(TailPtrs);
-
-				if (reinterpret_cast<std::byte*>(TailPtrs.Record + 1) > TailPtrs.Data - Entry.Size)
+				if (DataEnd + Entry.Size > reinterpret_cast<std::byte*>(LastRecord - 1))
 				{
+					// Entry's data + new record does not fit in the block's remaining space.
 					return false;
 				}
 
-				TailPtrs.Record->Address = reinterpret_cast<uintptr_t>(Entry.LogicalAddress);
-				TailPtrs.Record->Size = Entry.Size;
-				TailPtrs.Record->bNoMemoryValidation = Entry.bNoMemoryValidation;
-				TailPtrs.Record++;
+				LastRecord--;
+				LastRecord->Address = reinterpret_cast<uintptr_t>(Entry.LogicalAddress);
+				LastRecord->Size = Entry.Size;
+				LastRecord->bNoMemoryValidation = Entry.bNoMemoryValidation;
 
-				TailPtrs.Data -= Entry.Size;
-				memcpy(TailPtrs.Data, Entry.Data, Entry.Size);
-				AssertIsValid(TailPtrs);
+				memcpy(DataEnd, Entry.Data, Entry.Size);
+
+				DataEnd += Entry.Size;
+
+#if UE_BUILD_DEBUG
+				ASSERT(DataEnd <= reinterpret_cast<std::byte*>(LastRecord));
+#endif
+
 				return true;
 			}
 
-			// Returns the record and data pointers to the first entry in the block.
-			UE_AUTORTFM_FORCEINLINE FEntryPtrs Head()
-			{
-				FEntryPtrs Ptrs;
-				Ptrs.Record = FirstRecord();
-				Ptrs.Data = reinterpret_cast<std::byte*>(FirstRecord()) + RecordsAndDataSize;
-				return Ptrs;
-			}
-
-			// Returns the record and data pointers to the last entry in the block.
-			UE_AUTORTFM_FORCEINLINE FEntryPtrs Tail()
-			{
-				return TailPtrs;
-			}
-
-			// Asserts tha the pointers in Ptrs are within bounds for this block.
-			UE_AUTORTFM_FORCEINLINE void AssertIsValid(FEntryPtrs Ptrs) const
-			{
-#if UE_BUILD_DEBUG
-				ASSERT(FirstRecord() <= Ptrs.Record);
-				ASSERT(reinterpret_cast<const std::byte*>(Ptrs.Record) <= Ptrs.Data);
-				ASSERT(Ptrs.Data <= reinterpret_cast<const std::byte*>(FirstRecord()) + RecordsAndDataSize);
-#endif
-			}
-
-			// The size in bytes of the block's records and data (total size - sizeof(FBlock)).
-			size_t const RecordsAndDataSize;
 			// The next block in the linked list.
 			FBlock* NextBlock = nullptr;
 			// The previous block in the linked list.
 			FBlock* PrevBlock = nullptr;
-			// The pointers to one-past the last entry in the block.
-			FEntryPtrs TailPtrs;
-
+			// The pointer to the first entry's record
+			FRecord* FirstRecord = nullptr;
+			// The pointer to the last entry's record
+			FRecord* LastRecord = nullptr;
+			// One byte beyond the end of the last entry's data
+			std::byte* DataEnd = nullptr;
 		private:
 			~FBlock() = delete;
 		};
@@ -172,7 +162,7 @@ namespace AutoRTFM
 		// Constructor
 		FWriteLog()
 		{
-			new(HeadBlockMemory) FBlock(HeadBlockSize - sizeof(FBlock));
+			new(HeadBlockMemory) FBlock(HeadBlockSize);
 		}
 
 		// Destructor
@@ -190,8 +180,8 @@ namespace AutoRTFM
 
 			if (UNLIKELY(!TailBlock->Push(Entry)))
 			{
-				const size_t RecordsAndDataSize = std::max(Entry.Size + sizeof(TRecord), FBlock::DefaultRecordsAndDataSize);
-				FBlock* NewBlock = FBlock::Allocate(RecordsAndDataSize);
+				const size_t RequiredSize = Align(sizeof(FBlock) + Entry.Size, alignof(FRecord)) + sizeof(FRecord);
+				FBlock* NewBlock = FBlock::Allocate(std::max(RequiredSize, FBlock::DefaultSize));
 				NewBlock->PrevBlock = TailBlock;
 				TailBlock->NextBlock = NewBlock;
 				TailBlock = NewBlock;
@@ -210,109 +200,109 @@ namespace AutoRTFM
 		{
 			TIterator() = default;
 
-			TIterator(FBlock* Block) : Block(Block)
+			TIterator(FBlock* StartBlock) : Block(StartBlock)
 			{
-				Ptrs = IS_FORWARD ? Block->Head() : Block->Tail();
-				Progress();
+				if constexpr (IS_FORWARD)
+				{
+					if (Block->IsEmpty())
+					{
+						// First block is fixed size and may be empty if the
+						// first write is larger than its fixed size.
+						Block = Block->NextBlock;
+					}
+				}
+
+				Data = IS_FORWARD ? Block->DataStart() : Block->LastData();
+				Record = IS_FORWARD ? Block->FirstRecord : Block->LastRecord;
 			}
 
 			// Returns the entry at the current iterator's position.
 			FWriteLogEntry operator*() const
 			{
-				return Current;
+				FWriteLogEntry Entry;
+				Entry.LogicalAddress = reinterpret_cast<std::byte*>(Record->Address);
+				Entry.Data = Data;
+				Entry.Size = Record->Size;
+				Entry.bNoMemoryValidation = Record->bNoMemoryValidation;
+				return Entry;
 			}
 
 			// Progresses the iterator to the next entry
 			void operator++()
 			{
-				Progress();
+				if constexpr (IS_FORWARD)
+				{
+					if (Record == Block->LastRecord)
+					{
+						Block = Block->NextBlock;
+						if (!Block)
+						{
+							Reset();
+							return;
+						}
+						Data = Block->DataStart();
+						Record = Block->FirstRecord;
+					}
+					else
+					{
+						Data += Record->Size;
+						Record--;
+					}
+				}
+				else
+				{
+					if (Record == Block->FirstRecord)
+					{
+						Block = Block->PrevBlock;
+						if (!Block || Block->IsEmpty())
+						{
+							Reset();
+							return;
+						}
+						Data = Block->LastData();
+						Record = Block->LastRecord;
+					}
+					else
+					{
+						Record++;
+						Data -= Record->Size;
+					}
+				}
 			}
 
 			// Inequality operator
 			bool operator!=(const TIterator& Other) const
 			{
-				return (Other.Block != Block) || (Other.Ptrs.Record != Ptrs.Record);
+				return (Other.Block != Block) || (Other.Record != Record);
 			}
 
 		private:
-			// Assigns the current write log entry to Current and progresses the iterator to the
-			// next entry in the log. If the iterator progresses beyond the start or end of the log
-			// then the iterator is reset.
-			void Progress()
-			{
-				Block->AssertIsValid(Ptrs);
-
-				if constexpr (IS_FORWARD)
-				{
-					if (Ptrs.Record == Block->TailPtrs.Record)
-					{
-						Block = Block->NextBlock;
-						if (!Block)
-						{
-							// Progressed beyond the end of the log.
-							Reset();
-							return;
-						}
-
-						Ptrs = Block->Head();
-					}
-
-					Ptrs.Data -= Ptrs.Record->Size;
-					SetCurrent();
-					Ptrs.Record++;
-				}
-				else
-				{
-					if (Ptrs.Record == Block->FirstRecord())
-					{
-						Block = Block->PrevBlock;
-						// Note: Only the head block is fixed size, and may not contain any entries.
-						if (!Block || Block->IsEmpty())
-						{
-							// Progressed beyond the start of the log.
-							Reset();
-							return;
-						}
-						Ptrs = Block->Tail();
-					}
-
-					Ptrs.Record--;
-					SetCurrent();
-					Ptrs.Data += Current.Size;
-				}
-				
-				Block->AssertIsValid(Ptrs);
-			}
-
-			// Assigns to Current the entry this iterator currently points to.
-			UE_AUTORTFM_FORCEINLINE void SetCurrent()
-			{
-				Current.LogicalAddress = reinterpret_cast<std::byte*>(Ptrs.Record->Address);
-				Current.Data = Ptrs.Data;
-				Current.Size = Ptrs.Record->Size;
-				Current.bNoMemoryValidation = Ptrs.Record->bNoMemoryValidation;
-			}
-
 			// Resets the iterator (compares equal to the write log's end())
 			UE_AUTORTFM_FORCEINLINE void Reset()
 			{
 				Block = nullptr;
-				Ptrs = {};
-				Current = {};
+				Data = nullptr;
+				Record = nullptr;
 			}
 
 			FBlock* Block = nullptr;
-			FBlock::FEntryPtrs Ptrs;
-			FWriteLogEntry Current;
+			std::byte* Data = nullptr;
+			FRecord* Record = nullptr;
 		};
 
 		using Iterator = TIterator</* IS_FORWARD */ true>;
 		using ReverseIterator = TIterator</* IS_FORWARD */ false>;
 
-		Iterator begin() const { return Iterator(HeadBlock); }
-		ReverseIterator rbegin() const { return ReverseIterator(TailBlock); }
-		Iterator end() const { return Iterator(); }
-		ReverseIterator rend() const { return ReverseIterator(); }
+		Iterator begin() const
+		{
+			return (NumEntries > 0) ? Iterator(HeadBlock) : Iterator{};
+		}
+		ReverseIterator rbegin() const
+		{
+			return (NumEntries > 0) ? ReverseIterator(TailBlock) : ReverseIterator{};
+		}
+		Iterator end() const { return Iterator{}; }
+		ReverseIterator rend() const { return ReverseIterator{}; }
 
 		// Resets the write log to its initial state, freeing any allocated memory.
 		void Reset()
@@ -342,7 +332,14 @@ namespace AutoRTFM
 		UE_AUTORTFM_FORCEINLINE size_t TotalSize() const { return TotalSizeBytes; }
 
 	private:
+		template<size_t SIZE>
+		static constexpr bool IsAlignedForTRecord = (SIZE & (alignof(FRecord) - 1)) == 0;
+
+		static constexpr size_t DefaultBlockSize = sizeof(FBlock) + FBlock::DefaultSize;
 		static constexpr size_t HeadBlockSize = 256;
+		static_assert(IsAlignedForTRecord<HeadBlockSize>);
+		static_assert(IsAlignedForTRecord<DefaultBlockSize>);
+		
 		FBlock* HeadBlock = reinterpret_cast<FBlock*>(HeadBlockMemory);
 		FBlock* TailBlock = reinterpret_cast<FBlock*>(HeadBlockMemory);
 		size_t NumEntries = 0;
