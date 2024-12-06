@@ -481,6 +481,7 @@ struct alignas(16) IItemRangeBinding
 	// Try living without virtual destructor and trivially destructible members
 	virtual void ReadItems(FSaveRangeContext& Ctx) const = 0;
 	virtual void MakeItems(FLoadRangeContext& Ctx) const = 0;
+	virtual const char* GetId() const = 0;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -519,10 +520,10 @@ public:
 // Specialized binding for transcoding leaf ranges
 struct alignas(16) ILeafRangeBinding
 {
-	virtual void	SaveLeaves(const void* Range, FLeafRangeAllocator& Out) const = 0;
-	virtual void	LoadLeaves(void* Range, FLeafRangeLoadView Leaves) const = 0;
-	virtual bool	DiffLeaves(const void* RangeA, const void* RangeB) const = 0;
-
+	virtual void		SaveLeaves(const void* Range, FLeafRangeAllocator& Out) const = 0;
+	virtual void		LoadLeaves(void* Range, FLeafRangeLoadView Leaves) const = 0;
+	virtual bool		DiffLeaves(const void* RangeA, const void* RangeB) const = 0;
+	virtual const char* GetId() const = 0;
 	template<typename SizeType>
 	static bool Diff(SizeType NumA, SizeType NumB, const void* A, const void* B, SIZE_T ItemSize)
 	{
@@ -547,7 +548,7 @@ public:
 	const IItemRangeBinding&	AsItemBinding() const		{ check(!IsLeafBinding()); return *reinterpret_cast<IItemRangeBinding*>(Handle & BindMask); }
 	const ILeafRangeBinding&	AsLeafBinding() const		{ check( IsLeafBinding()); return *reinterpret_cast<ILeafRangeBinding*>(Handle & BindMask); }
 	ERangeSizeType				GetSizeType() const			{ return static_cast<ERangeSizeType>(Handle & SizeMask); }
-
+	const char*					GetId() const				{ return IsLeafBinding() ? AsLeafBinding().GetId() : AsItemBinding().GetId(); }
 	inline bool	operator==(FRangeBinding O) const { return Handle == O.Handle; }
 };
 

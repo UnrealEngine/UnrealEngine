@@ -3,6 +3,8 @@
 #include "PlainPropsUObjectRuntime.h"
 #include "PlainPropsUeCoreBindings.h"
 #include "PlainPropsBuildSchema.h"
+#include "PlainPropsDiff.h"
+#include "PlainPropsPrint.h"
 #include "PlainPropsWrite.h"
 #include "Algo/Compare.h"
 #include "Containers/PagedArray.h"
@@ -333,9 +335,30 @@ static bool ShouldBind(const UStruct* Struct)
 	return false;
 }
 
+// Serialize property-less UObject and UScriptStructs as their super class.
+//
+// E.g. FVector_NetQuantize10 is a pure runtime abstraction serialized as FVector.
+//		FAttenuationSubmixSendSettings is just a FSoundSubmixSendInfoBase but has a different 
+//		default constructor that matters in sparse delta serialization.
+//		UObjects are never instantiated during serialization so can be safely simplified.
+//
+// These heuristics might need more tuning
 static const UStruct* SkipEmptyBases(const UStruct* In)
 {
-	return In->PropertyLink ? In->PropertyLink->GetOwnerChecked<UStruct>() : In;
+	const UStruct* FirstOwner = In->PropertyLink ? In->PropertyLink->GetOwnerChecked<UStruct>() : In;
+	if (In != FirstOwner)
+	{
+		if (const UScriptStruct* Struct = Cast<const UScriptStruct>(In))
+		{
+			if (!(Struct->StructFlags & STRUCT_ZeroConstructor))
+			{
+				return In;
+			}
+		}
+
+		return FirstOwner;
+	}
+	return In;
 }
 
 static FTypeId IndexType(const UField* Field)
@@ -993,6 +1016,8 @@ struct TTrivialArrayBinding : IItemRangeBinding
 
 		Ctx.Items.Set(Array.GetData(), static_cast<uint64>(NewNum), Info.ItemSize);
 	}
+
+	virtual const char* GetId() const override { return "TrivialArray";}
 };
 
 // Currently can't extract constructor/destructor function pointers from FProperty, which
@@ -1026,6 +1051,8 @@ struct TNonTrivialArrayBinding : TTrivialArrayBinding<ScriptArray>
 		
 		Ctx.Items.Set(Array.GetData(), static_cast<uint64>(NewNum), Info.ItemSize);
 	}
+
+	virtual const char* GetId() const override { return "NonTrivialArray";}
 
 	void InitItems(int32 Num, uint8* Items) const
 	{
@@ -1076,6 +1103,8 @@ struct TLeafArrayBinding : ILeafRangeBinding
 		const FScriptArray& B = *static_cast<const FScriptArray*>(RangeB);
 		return Diff(A.Num(), B.Num(), A.GetData(), B.GetData(), LeafSize);
 	}
+
+	virtual const char* GetId() const override { return "LeafArray";}
 
 	inline constexpr uint64 NumBytes(int32 NumItems) const
 	{
@@ -1807,6 +1836,8 @@ struct TSetPropertyBinding : IItemRangeBinding, ICustomBinding
 			Rehash(Set);
 		}
 	}
+
+	virtual const char* GetId() const override { return "Set"; }
 	
 	virtual void SaveCustom(FMemberBuilder& Dst, const void* InSrc, const void* InDefault, const FSaveContext& Ctx) override
 	{
@@ -2137,6 +2168,8 @@ struct TMapPropertyBinding : IItemRangeBinding
 			Rehash(Map);
 		}
 	}
+
+	virtual const char* GetId() const override { return "Map";}
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -2580,6 +2613,9 @@ struct FStaticArrayBinding : IItemRangeBinding
 	{
 		Ctx.Items.Set(&Ctx.Request.GetRange<uint8>(), Num, Stride);
 	}
+
+	
+	virtual const char* GetId() const override { return "StaticArray";}
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -2982,7 +3018,7 @@ struct FMemoryPropertyBatch
 
 	static void Save(FMemberBuilder& Out, FName In, const FSaveContext&)
 	{
-		Out.Add(GUE.Members.Id, In.ToUnstableInt());
+		Out.Add(GUE.Members.Id, ToInt(In));
 	}
 
 	static void Load(FName& Out, FStructLoadView In)
@@ -3156,13 +3192,9 @@ public:
 		SavedObjects.Reserve(NumReserve);
 	}
 
-	void Save(const UObject* Object)
+	void Save(FStructSchemaId Id, const UObject* Object, const UObject* CDO)
 	{
-		const UClass* Class = Object->GetClass();
-		const UObject* CDO = Class->GetDefaultObject(/* create lazily */ false);
-		FStructSchemaId Id = GUE.Names.IndexStruct(IndexType(Class));
-		bool bFlat = Object == CDO || CDO == nullptr;
-		SavedObjects.Emplace(Id, bFlat ? SaveStruct(Object, Id, FlatCtx) : SaveStructDelta(Object, CDO, Id, DeltaCtx));
+		SavedObjects.Emplace(Id, CDO ? SaveStructDelta(Object, CDO, Id, DeltaCtx) : SaveStruct(Object, Id, FlatCtx));
 	}
 
 	TArray64<uint8>	Write(TArray<FStructSchemaId>& OutRuntimeIds) const
@@ -3274,6 +3306,12 @@ public:
 		++LoadIdx;
 	}
 
+	void Reload(UObject* Dst, int32 ReloadIdx)
+	{
+		FStructView In = Objects[ReloadIdx];
+		LoadStruct(Dst, In.Values, In.Schema.Id, *Plans);
+	}
+
 private:
 	FLoadBatchPtr				Plans;
 	TArray<FStructView>			Objects;
@@ -3292,10 +3330,33 @@ struct FInstance
 	UObject* Original;
 	UObject* PP;
 	UObject* TPS;
+	const UObject* CDO;
+	FStructSchemaId Id;
+
+	void Init()
+	{
+		const UClass* Class = Original->GetClass();
+		CDO = Class->GetDefaultObject(/* create lazily */ true);
+		CDO = CDO == Original ? nullptr : CDO;
+		Id = GUE.Names.IndexStruct(IndexType(Class));
+	}
 };
+
+static UObject* MakeEmptyInstance(UObject* Obj, FName Name)
+{
+	FStaticConstructObjectParameters Params(Obj->GetClass());
+	Params.Outer = Obj->GetOuter();
+	Params.Name = Name;
+	Params.SetFlags = Obj->GetFlags();
+	Params.Template = Obj->GetArchetype();
+	Params.bAssumeTemplateIsArchetype = true;
+	Params.bCopyTransientsFromClassDefaults = true;
+	return StaticConstructObject_Internal(Params);
+}
 
 static void Roundtrip()
 {
+	// Gather all non-empty objects
 	TArray<FInstance> Instances;
 	for (TObjectIterator<UObject> It; It; ++It)
 	{
@@ -3305,38 +3366,60 @@ static void Roundtrip()
 			Instances.Add({*It});
 		}
 	}
+
+	// Create CDOs if needed and then clones for PP and TPS tests
+	for (FInstance& Instance : Instances)
+	{
+		Instance.Init();
+	}
 	FName PP_N("PP", 1);
 	for (FInstance& Instance : Instances)
 	{
-		//todo: duplicate CDO somehow
-		UObject* O = Instance.Original;
 		PP_N.SetNumber(1 + &Instance - Instances.GetData());
-		Instance.PP = StaticAllocateObject(O->GetClass(), O->GetOuter(), PP_N, O->GetFlags());
+		Instance.PP = MakeEmptyInstance(Instance.Original, PP_N);
 	}
 	FName TPS_N("TPS", 1);
 	for (FInstance& Instance : Instances)
 	{
-		UObject* O = Instance.Original;
 		TPS_N.SetNumber(1 + &Instance - Instances.GetData());
-		Instance.TPS = StaticAllocateObject(O->GetClass(), O->GetOuter(), TPS_N, O->GetFlags());
+		Instance.TPS = MakeEmptyInstance(Instance.Original, TPS_N);
 	}
 
+	// Save
 	FMemoryBatch Doc;
 	TCustomPropertyBindings<FMemoryPropertyBatch> FlatBindings(Doc.Properties, GUE.Customs);
 	TCustomPropertyBindings<FMemoryPropertyBatch> DeltaBindings(Doc.Properties, GUE.DeltaCustoms);
 	{
 		FBatchSaver Batch(FlatBindings.Overlay, DeltaBindings.Overlay, GUObjectArray.GetObjectArrayNum());
 		for (const FInstance& Instance : Instances)
-		{
-			Batch.Save(Instance.Original);
+		{	
+			Batch.Save(Instance.Id, Instance.Original, Instance.CDO);
 		}
 		Doc.Data = Batch.Write(/* out */ Doc.RuntimeIds);
 	}
 
+	// Load
 	FMemoryBatchLoader Batch(DeltaBindings.Overlay, MakeMemoryView(Doc.Data), Doc.RuntimeIds);
 	for (const FInstance& Instance : Instances)
 	{
 		Batch.Load(Instance.PP);
+	}
+
+	// Diff original vs PlainProps
+	FDiffContext FlatCtx	= { GUE.Types, GUE.Schemas, FlatBindings.Overlay };
+	FDiffContext DeltaCtx	= { GUE.Types, GUE.Schemas, DeltaBindings.Overlay };
+	FDiffPath Path;
+	TUtf8StringBuilder<256> Diffs;
+	for (FInstance& Instance : Instances)
+	{
+		FDiffContext& Ctx = Instance.CDO ? DeltaCtx : FlatCtx;
+		if (DiffStructs(Instance.Id, Instance.Original, Instance.PP, /* in-out */ Ctx))
+		{
+			PrintDiff(/* out */ Diffs, Ctx.Out, GUE.Names);
+			//Batch.Reload(Instance.TPS, &Instance - Instances.GetData());
+			Ctx.Out.Reset();
+			Diffs.Append("\n");	
+		}
 	}
 }
 

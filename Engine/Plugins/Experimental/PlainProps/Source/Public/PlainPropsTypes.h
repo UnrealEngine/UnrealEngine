@@ -414,6 +414,8 @@ enum class ESchemaFormat { StableNames, InMemoryNames };
 
 //////////////////////////////////////////////////////////////////////////
 
+using FUtf8Builder = FUtf8StringBuilderBase;
+
 class FDebugIds
 {
 public:
@@ -424,15 +426,15 @@ public:
 	virtual FTypeId						Resolve(FEnumSchemaId Id) const = 0;
 	virtual FTypeId						Resolve(FStructSchemaId Id) const = 0;
 
-	virtual void						AppendString(FUtf8StringBuilderBase& Out, FNameId Name) const = 0;
+	virtual void						AppendString(FUtf8Builder& Out, FNameId Name) const = 0;
 
-	PLAINPROPS_API virtual void			AppendString(FUtf8StringBuilderBase& Out, FMemberId Name) const;
-	PLAINPROPS_API virtual void			AppendString(FUtf8StringBuilderBase& Out, FOptionalMemberId Name) const;
-	PLAINPROPS_API virtual void			AppendString(FUtf8StringBuilderBase& Out, FScopeId Scope) const;
-	PLAINPROPS_API virtual void			AppendString(FUtf8StringBuilderBase& Out, FTypenameId Typename) const;
-	PLAINPROPS_API virtual void			AppendString(FUtf8StringBuilderBase& Out, FTypeId Type) const;
-	PLAINPROPS_API virtual void			AppendString(FUtf8StringBuilderBase& Out, FEnumSchemaId Name) const;
-	PLAINPROPS_API virtual void			AppendString(FUtf8StringBuilderBase& Out, FStructSchemaId Name) const;
+	PLAINPROPS_API virtual void			AppendString(FUtf8Builder& Out, FMemberId Name) const;
+	PLAINPROPS_API virtual void			AppendString(FUtf8Builder& Out, FOptionalMemberId Name) const;
+	PLAINPROPS_API virtual void			AppendString(FUtf8Builder& Out, FScopeId Scope) const;
+	PLAINPROPS_API virtual void			AppendString(FUtf8Builder& Out, FTypenameId Typename) const;
+	PLAINPROPS_API virtual void			AppendString(FUtf8Builder& Out, FTypeId Type) const;
+	PLAINPROPS_API virtual void			AppendString(FUtf8Builder& Out, FEnumSchemaId Name) const;
+	PLAINPROPS_API virtual void			AppendString(FUtf8Builder& Out, FStructSchemaId Name) const;
 
 	PLAINPROPS_API FString				Print(FNameId Name) const;
 	PLAINPROPS_API FString				Print(FMemberId Name) const;

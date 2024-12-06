@@ -738,16 +738,17 @@ FLoadBatchPtr CreateLoadPlans(FReadBatchId ReadId, const FDeclarations& Declarat
 
 ////////////////////////////////////////////////////////////////////////////
 
-inline static void SetBit(uint8& Out, uint8 Idx, bool bValue)
+inline void SetBit(uint8& Out, uint8 Idx, bool bValue)
 {
-	uint8 Mask = IntCastChecked<uint8>(1 << Idx);
+	checkSlow(Idx < 8);
+	uint8 Mask(1 << Idx);
 	if (bValue)
 	{
 		Out |= Mask;
 	}
 	else
 	{
-		Out &= Mask;
+		Out &= ~Mask;
 	}	
 }
 

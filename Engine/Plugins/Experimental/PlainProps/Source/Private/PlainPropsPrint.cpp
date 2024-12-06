@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PlainPropsPrint.h"
+#include "PlainPropsDiff.h"
 #include "PlainPropsIndex.h"
 #include "Containers/StringConv.h"
 #include "Containers/Utf8String.h"
@@ -1224,5 +1225,41 @@ FString FDebugIds::Print(FStructSchemaId Name) const
 }
 
 ///////////////////////////////////////////////////////////////////////////////
+
+void PrintDiff(FUtf8Builder& Out, const FDiffPath& Diff, const FDebugIds& Names)
+{
+	check(Diff.Num());
+
+	for (FDiffNode Node : ReverseIterate(Diff))
+	{
+		Names.AppendString(Out, Node.Name);
+		Out << '.';
+	}
+	Out.RemoveSuffix(1);
+	Out << ' ';
+	Out << '(';
+	for (FDiffNode Node : ReverseIterate(Diff))
+	{
+		if (Node.Type.IsStruct())
+		{
+			Names.AppendString(Out, Names.Resolve(Node.Meta.Struct).Name);		
+		}
+		else if (Node.Type.IsRange())
+		{
+			Out << Node.Meta.Range.GetId();	
+		}
+		else if (FOptionalEnumSchemaId Enum = Node.Meta.Leaf)
+		{
+			Names.AppendString(Out, Names.Resolve(Enum.Get()).Name);
+		}
+		else
+		{
+			Out << ToString(ToLeafType(Node.Type.AsLeaf()));
+		}
+		Out << ' ';
+	}
+	Out.RemoveSuffix(1);
+	Out << ')';
+}
 
 } // namespace PlainProps

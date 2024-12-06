@@ -4,6 +4,7 @@
 #include "PlainPropsBind.h"
 #include "PlainPropsInternalBind.h"
 #include "PlainPropsInternalBuild.h"
+#include "PlainPropsInternalDiff.h"
 #include "PlainPropsInternalFormat.h"
 #include "PlainPropsSaveMember.h"
 #include "Algo/Find.h"
@@ -211,12 +212,6 @@ FBuiltRange* SaveLeafRange(const void* Range, const ILeafRangeBinding& Binding, 
 	}
 }
 
-static ELeafWidth GetBasicWidth(FLeafBindType Leaf)
-{
-	checkf(Leaf.Bind.Type != ELeafBindType::BitfieldBool, TEXT("Arrays of bitfields is not a thing"));
-	return Leaf.Basic.Width;
-}
-
 [[nodiscard]] FBuiltRange* SaveRange(const void* Range, FRangeMemberBinding Member, const FSaveContext& Ctx)
 {
 	FRangeBinding Binding = Member.RangeBindings[0];
@@ -287,11 +282,6 @@ static ELeafWidth GetBasicWidth(FLeafBindType Leaf)
 	return { FMemberType(Member.RangeBindings[0].GetSizeType()), ToMemberType(Member.InnerTypes[0]), Member.NumRanges, Member.InnermostSchema, InnerRangeTypes };
 }
 
-static const uint8* At(const void* Ptr, SIZE_T Offset)
-{
-	return static_cast<const uint8*>(Ptr) + Offset;
-}
-
 static void SaveMember(FMemberBuilder& Out, const void* Struct, FMemberId Name, const FSaveContext& Ctx, FLeafMemberBinding Member)
 {
 	FUnpackedLeafType Type = { ToLeafType(Member.Leaf.Type), Member.Leaf.Width };
@@ -341,123 +331,6 @@ FBuiltStruct* SaveStruct(const void* Struct, FStructSchemaId BindId, const FSave
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
-
-static bool DiffItem(const void* A, const void* B, const FSaveContext& Ctx, FRangeMemberBinding Range);
-static bool DiffItem(const void* A, const void* B, const FSaveContext& Ctx, FStructSchemaId Struct);
-
-static int64 DiffLeaf(const uint8* A, const uint8* B, FUnpackedLeafBindType Leaf)
-{
-	if (Leaf.Type == ELeafBindType::BitfieldBool)
-	{
-		uint32 Mask = 1u << Leaf.BitfieldIdx;
-		return (*A & Mask) - (*B & Mask);
-	}
-
-	switch (Leaf.Width)
-	{
-	case ELeafWidth::B8:	return FMemory::Memcmp(A, B, 1);
-	case ELeafWidth::B16:	return FMemory::Memcmp(A, B, 2);
-	case ELeafWidth::B32:	return FMemory::Memcmp(A, B, 4);
-	case ELeafWidth::B64:	return FMemory::Memcmp(A, B, 8);
-	}
-
-	check(false);
-	return 0;
-}
-
-static bool DiffItemSlice(const uint8* A, const uint8* B, uint64 Num, uint32 Stride, const FSaveContext&, SIZE_T LeafSize)
-{
-	return !!FMemory::Memcmp(A, B, Num * Stride);
-}
-
-template<typename ItemType>
-static bool DiffItemSlice(const uint8* A, const uint8* B, uint64 Num, uint32 Stride, const FSaveContext& Ctx, ItemType&& Member)
-{
-	for (const uint8* EndA = A + Num * Stride; A != EndA; A += Stride, B += Stride)
-	{
-		if (DiffItem(A, B, Ctx, Member))
-		{
-			return true;
-		}
-	}
-
-	return false;
-}
-
-struct FItemRangeReader
-{
-	explicit FItemRangeReader(const void* Range, const IItemRangeBinding& Binding)
-	: Ctx{{Range}}
-	{
-		ReadItems(Binding);
-	}
-
-	FSaveRangeContext Ctx;
-	const uint8* SliceIt = nullptr;
-	uint64 SliceNum = 0;
-
-	void ReadItems(const IItemRangeBinding& Binding)
-	{
-		Binding.ReadItems(Ctx);
-		SliceIt = static_cast<const uint8*>(Ctx.Items.Slice.Data);
-		SliceNum = Ctx.Items.Slice.Num;
-	}
-
-	void RefillItems(const IItemRangeBinding& Binding)
-	{
-		if (SliceNum == 0)
-		{
-			ReadItems(Binding);
-			check(SliceNum > 0);
-		}
-	}
-
-	const uint8* GrabItems(uint64 Num, uint32 Stride)
-	{
-		const uint8* Out = SliceIt;
-		SliceIt += Num * Stride; 
-		SliceNum -= Num;
-		return Out;
-	}
-};
-
-template<class T>
-bool DiffItemRange(const void* RangeA, const void* RangeB, const IItemRangeBinding& Binding, const FSaveContext& OuterCtx, T&& ItemSchema)
-{
-	FItemRangeReader A(RangeA, Binding);
-	FItemRangeReader B(RangeB, Binding);
-	if (A.Ctx.Items.NumTotal != B.Ctx.Items.NumTotal)
-	{
-		return true;
-	}
-
-	if (const uint64 NumTotal = A.Ctx.Items.NumTotal)
-	{
-		check(A.Ctx.Items.Stride == B.Ctx.Items.Stride);
-		const uint32 Stride = A.Ctx.Items.Stride;
-		while (true)
-		{
-			uint64 Num = FMath::Min(A.SliceNum, B.SliceNum);
-			if (DiffItemSlice(A.GrabItems(Num, Stride), B.GrabItems(Num, Stride), Num, Stride, OuterCtx, ItemSchema))
-			{
-				return true;
-			}
-			else if (A.Ctx.Request.NumRead + Num >= NumTotal)
-			{
-				check(A.Ctx.Request.NumRead + Num == NumTotal);	
-				check(B.Ctx.Request.NumRead + Num == NumTotal);	
-				return false;
-			}
-			
-			A.Ctx.Request.NumRead += Num;
-			B.Ctx.Request.NumRead += Num;
-			A.RefillItems(Binding);
-			B.RefillItems(Binding);
-		}
-	}
-
-	return false;
-}
 
 static bool DiffItem(const uint8* A, const uint8* B, const FSaveContext& Ctx, FRangeMemberBinding Member)
 {

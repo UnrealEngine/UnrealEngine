@@ -115,7 +115,7 @@ namespace PlainProps::UE
 {
 
 template <typename T, class Allocator>
-struct TArrayBinding : public IItemRangeBinding
+struct TArrayBinding : IItemRangeBinding
 {
 	using SizeType = int32;
 	using ItemType = T;
@@ -142,6 +142,8 @@ struct TArrayBinding : public IItemRangeBinding
 		const ArrayType& Array = Ctx.Request.GetRange<ArrayType>();
 		Ctx.Items.SetAll(Array.GetData(), static_cast<uint64>(Array.Num()));
 	}
+
+	virtual const char* GetId() const override { return "Array"; }
 };
 
 //////////////////////////////////////////////////////////////////////////
@@ -208,12 +210,14 @@ struct TStringBinding : ILeafRangeBinding
 		// Case-sensitive unnormalized comparison
 		return Diff(A.Len(), B.Len(), A.GetCharArray().GetData(), B.GetCharArray().GetData(), sizeof(TCHAR));
 	}
+
+	virtual const char* GetId() const override { return "String"; }
 };
 
 //////////////////////////////////////////////////////////////////////////
 
 template <typename T>
-struct TUniquePtrBinding : public IItemRangeBinding
+struct TUniquePtrBinding : IItemRangeBinding
 {
 	using SizeType = bool;
 	using ItemType = T;
@@ -249,12 +253,14 @@ struct TUniquePtrBinding : public IItemRangeBinding
 		const TUniquePtr<T>& Ptr = Ctx.Request.GetRange<TUniquePtr<T>>();
 		Ctx.Items.SetAll(Ptr.Get(), Ptr ? 1 : 0);
 	}
+
+	virtual const char* GetId() const override { return "UniquePtr"; }
 };
 
 //////////////////////////////////////////////////////////////////////////
 
 template <typename T>
-struct TOptionalBinding : public IItemRangeBinding
+struct TOptionalBinding : IItemRangeBinding
 {
 	using SizeType = bool;
 	using ItemType = T;
@@ -301,12 +307,14 @@ struct TOptionalBinding : public IItemRangeBinding
 		check(!Opt || reinterpret_cast<const T*>(&Opt) == &Opt.GetValue());
 		Ctx.Items.SetAll(reinterpret_cast<const T*>(Opt ? &Opt : nullptr), Opt ? 1 : 0);
 	}
+	
+	virtual const char* GetId() const override { return "Optional"; }
 };
 
 //////////////////////////////////////////////////////////////////////////
 
 template <typename T, typename KeyFuncs, typename SetAllocator>
-struct TSetBinding : public IItemRangeBinding
+struct TSetBinding : IItemRangeBinding
 {
 	using SizeType = int32;
 	using ItemType = T;
@@ -409,6 +417,8 @@ struct TSetBinding : public IItemRangeBinding
 		for (; Elems.IsValidIndex(Idx + Num); ++Num) {}
 		return { &Elems[Idx], static_cast<uint64>(Num) };
 	}
+
+	virtual const char* GetId() const override { return "Set"; }
 };
 
 //////////////////////////////////////////////////////////////////////////

@@ -10,6 +10,7 @@ namespace PlainProps
 
 class FReadBatchId;
 struct FStructView;
+struct FDiffPath;
 
 ///////////////////////////////////////////////////////////////////////////////
 
@@ -19,17 +20,19 @@ PLAINPROPS_API FAnsiStringView ToString(FUnpackedLeafType Leaf);
 ///////////////////////////////////////////////////////////////////////////////
 
 PLAINPROPS_API void PrintMemberSchema(
-	FUtf8StringBuilderBase& Out,
+	FUtf8Builder& Out,
 	const FDebugIds& Names, 
 	FMemberType Type,
 	FOptionalSchemaId InnerSchema,
 	TConstArrayView<FMemberType> InnerRangeTypes);
 
 void PrintBatchAsYamlDoc(
-	FUtf8StringBuilderBase& Out,
+	FUtf8Builder& Out,
 	const FDebugIds& Names,
 	FReadBatchId Batch,
 	TConstArrayView<FStructView> Objects);
+
+PLAINPROPS_API void PrintDiff(FUtf8Builder& Out, const FDiffPath& Diff, const FDebugIds& Names);
 
 ///////////////////////////////////////////////////////////////////////////////
 
