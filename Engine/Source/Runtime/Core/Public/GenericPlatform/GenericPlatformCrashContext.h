@@ -793,6 +793,9 @@ protected:
 	/** Get arbitrary game data from the crash context */
 	CORE_API static const FString* GetGameData(const FString& Key);
 
+	/** Generate a new crash guid base string. */
+	CORE_API static FString GenerateNewCrashGuidBase();
+
 private:
 
 	/** Serializes the session context section of the crash context to a temporary file. */
