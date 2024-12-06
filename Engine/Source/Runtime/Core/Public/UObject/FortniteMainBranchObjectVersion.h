@@ -556,6 +556,9 @@ struct FFortniteMainBranchObjectVersion
 		// Added PreprocessedFontGeometry to FFontFaceData
 		AddedPreprocessedFontGeometry,
 
+		// Added Dynamic Mesh Sculpt Layer serialization
+		DynamicMeshSerializeSculptLayers,
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1
