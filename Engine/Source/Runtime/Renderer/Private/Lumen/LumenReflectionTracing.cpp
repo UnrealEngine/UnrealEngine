@@ -192,6 +192,12 @@ static TAutoConsoleVariable<float> CVarRayTracedTranslucencyPathThroughputThresh
 	TEXT("Path throughput threshold below which a path will be terminated."),
 	ECVF_Scalability | ECVF_RenderThreadSafe);
 
+static TAutoConsoleVariable<int32> CVarRayTracedTranslucencyDownsampleFactor(
+	TEXT("r.RayTracedTranslucency.DownsampleFactor"),
+	1,
+	TEXT("Experimental. Do not use."),
+	ECVF_Scalability | ECVF_RenderThreadSafe);
+
 static TAutoConsoleVariable<int32> CVarRayTracedTranslucencyMaxPrimaryHitEvents(
 	TEXT("r.RayTracedTranslucency.MaxPrimaryHitEvents"),
 	4,
@@ -262,6 +268,16 @@ bool RayTracedTranslucency::UseRayTracedRefraction()
 float RayTracedTranslucency::GetPathThroughputThreshold()
 {
 	return CVarRayTracedTranslucencyPathThroughputThreshold.GetValueOnRenderThread();
+}
+
+uint32 RayTracedTranslucency::GetDownsampleFactor()
+{
+	if (RayTracedTranslucency::UseRayTracedRefraction())
+	{
+		return 1;
+	}
+
+	return FMath::Clamp(CVarRayTracedTranslucencyDownsampleFactor.GetValueOnRenderThread(), 1, 2);
 }
 
 uint32 RayTracedTranslucency::GetMaxPrimaryHitEvents(const FViewInfo& View)

@@ -1438,8 +1438,8 @@ void FDeferredShadingSceneRenderer::RenderRayTracedTranslucencyView(
 	// TODO: Look into possibility of downsampling
 	// Compute effective downsampling factor. 
 	const int32 UserDownsampleFactor = View.FinalPostProcessSettings.LumenReflectionQuality <= .25f ? 2 : 1;
-	const int32 LumenReflectionDownsampleFactor = bDenoise ? FMath::Clamp(GVarLumenReflectionsDownsampleFactor.GetValueOnRenderThread() * UserDownsampleFactor, 1, 1) : 1;
-	ReflectionTracingParameters.ReflectionDownsampleFactor = LumenReflectionDownsampleFactor;
+	const uint32 DownsampleFactor = bDenoise ? RayTracedTranslucency::GetDownsampleFactor() : 1u;
+	ReflectionTracingParameters.ReflectionDownsampleFactor = DownsampleFactor;
 	const FIntPoint ViewSize = FIntPoint::DivideAndRoundUp(View.ViewRect.Size(), (int32)ReflectionTracingParameters.ReflectionDownsampleFactor);
 	FIntPoint BufferSize = FIntPoint::DivideAndRoundUp(SceneTextures.Config.Extent, (int32)ReflectionTracingParameters.ReflectionDownsampleFactor);
 	const uint32 ClosureCount = 1;
@@ -1640,13 +1640,13 @@ void FDeferredShadingSceneRenderer::RenderRayTracedTranslucencyView(
 		PermutationVector.Set<FLumenReflectionResolveCS::FSpatialReconstruction>(bUseSpatialReconstruction);
 		PermutationVector.Set<FLumenReflectionResolveCS::FFrontLayerTranslucency>(true);
 		PermutationVector.Set<FLumenReflectionResolveCS::FResolveBackgroundVisibility>(true);
-		PermutationVector.Set<FLumenReflectionResolveCS::FDownsampleFactor>(LumenReflectionDownsampleFactor);
+		PermutationVector.Set<FLumenReflectionResolveCS::FDownsampleFactor>(DownsampleFactor);
 		PermutationVector.Set<FLumenReflectionResolveCS::FDebugMode>(bDebug);
 		auto ComputeShader = View.ShaderMap->GetShader<FLumenReflectionResolveCS>(PermutationVector);
 
 		FComputeShaderUtils::AddPass(
 			GraphBuilder,
-			RDG_EVENT_NAME("ReflectionsResolve DonwsampleFactor:%d", LumenReflectionDownsampleFactor),
+			RDG_EVENT_NAME("ReflectionsResolve DonwsampleFactor:%d", DownsampleFactor),
 			ComputePassFlags,
 			ComputeShader,
 			PassParameters,

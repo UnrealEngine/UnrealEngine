@@ -554,7 +554,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(RayTracedTranslucencyHardwareRayTracing)
 		Context.HitLightingShadowMaxTraceDistance = NearFieldMaxTraceDistance;
 
 		RandomSequence RandSequence;
-		RandomSequence_Initialize(RandSequence, Context.LinearCoord, View.StateFrameIndex);
+		RandomSequence_Initialize(RandSequence, Context.LinearCoord, ReflectionsStateFrameIndex);
 
 		Context.bUseBookmark = false;
 		FLumenRayHitBookmark Bookmark;
