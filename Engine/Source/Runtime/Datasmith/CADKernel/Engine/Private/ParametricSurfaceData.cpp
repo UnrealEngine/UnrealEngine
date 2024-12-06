@@ -13,6 +13,12 @@
 #include "Misc/Paths.h"
 #include "UObject/EnterpriseObjectVersion.h"
 
+#ifdef WITH_HOOPS
+bool FCADKernelTessellationSettings::bWithHoops = true;
+#else
+bool FCADKernelTessellationSettings::bWithHoops = false;
+#endif
+
 #define LOCTEXT_NAMESPACE "ParametricSurfaceData"
 
 const double FUnitConverter::CentimeterToMillimeter = 10.;
@@ -122,6 +128,26 @@ bool UParametricSurfaceData::Retessellate(const FCADKernelRetessellationSettings
 {
 #if PLATFORM_DESKTOP
 	return UE::CADKernel::Private::Retessellate(*this, Settings, MeshOut);
+#else
+	return false;
+#endif
+}
+
+bool UParametricSurfaceData::SetModel(TSharedPtr<UE::CADKernel::FModel>& Model, double UnitModelToCentimeter)
+{
+#if PLATFORM_DESKTOP
+	ModelParameters.ModelUnitToCentimeter = UnitModelToCentimeter;
+	return UE::CADKernel::Private::ToRawData(Model, CADKernelRawData);
+#else
+	return false;
+#endif
+}
+
+bool UParametricSurfaceData::SetRepresentation(A3DRiRepresentationItem* Representation, int32 MaterialID, double UnitRepresentationToCentimeter)
+{
+#if PLATFORM_DESKTOP
+	ModelParameters.ModelUnitToCentimeter = UnitRepresentationToCentimeter;
+	return UE::CADKernel::TechSoftUtilities::ToRawData(Representation, MaterialID, TechSoftRawData);
 #else
 	return false;
 #endif

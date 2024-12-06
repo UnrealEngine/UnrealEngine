@@ -42,7 +42,7 @@ namespace UE::CADKernel::TechSoftUtilities
 		{
 		}
 
-		bool CollectTriangles(const A3DTessFaceData& FaceTessData, const A3DTopoFace* TopoFace, int32 InGroupID, FCollectionResult& Result);
+		bool CollectTriangles(const A3DTessFaceData& FaceTessData, const A3DTopoFace* TopoFace, int32 InGroupID, double TextureUnit, FCollectionResult& Result);
 
 		void AddFaceTriangle(const uint32 TriangleCount, uint32& StartIndexInOut);
 		void AddFaceTriangleWithUniqueNormal(const uint32 TriCount, uint32& StartIndexInOut);
@@ -65,16 +65,16 @@ namespace UE::CADKernel::TechSoftUtilities
 			const FArray3i OtherIndices{ NextIndex + 0, NextIndex + 1, NextIndex + 2 };
 
 			const FVector3f Normals[3]{
-				{FVector3f(TessellationNormals[NormalIndices[0]])},
-				{FVector3f(TessellationNormals[NormalIndices[1]])},
-				{FVector3f(TessellationNormals[NormalIndices[2]])},
+				{FVector3f(TessellationNormals[NormalIndices[0] / 3])},
+				{FVector3f(TessellationNormals[NormalIndices[1] / 3])},
+				{FVector3f(TessellationNormals[NormalIndices[2] / 3])},
 			};
 			FaceNormals.Append(Normals, 3);
 
 			const FVector2f TexCoords[3]{
-				{FVector2f(TessellationTexCoords[TexCoordIndicies[0]] * UVScale)},
-				{FVector2f(TessellationTexCoords[TexCoordIndicies[1]] * UVScale)},
-				{FVector2f(TessellationTexCoords[TexCoordIndicies[2]] * UVScale)},
+				{FVector2f(TessellationTexCoords[TexCoordIndicies[0] / 2] * UVScale)},
+				{FVector2f(TessellationTexCoords[TexCoordIndicies[1] / 2] * UVScale)},
+				{FVector2f(TessellationTexCoords[TexCoordIndicies[2] / 2] * UVScale)},
 			};
 			FaceTexCoords.Append(TexCoords, 3);
 
@@ -451,7 +451,7 @@ namespace UE::CADKernel::TechSoftUtilities
 		}
 	}
 
-	bool FFaceTriangleCollector::CollectTriangles(const A3DTessFaceData& FaceTessData, const A3DTopoFace* TopoFace, int32 InGroupID, FFaceTriangleCollector::FCollectionResult& Result)
+	bool FFaceTriangleCollector::CollectTriangles(const A3DTessFaceData& FaceTessData, const A3DTopoFace* TopoFace, int32 InGroupID, double TextureUnit, FFaceTriangleCollector::FCollectionResult& Result)
 	{
 		FaceNormals.Empty(FaceNormals.Num());
 		FaceTexCoords.Empty(FaceTexCoords.Num());
@@ -466,7 +466,6 @@ namespace UE::CADKernel::TechSoftUtilities
 			MaterialID = FaceTessData.m_puiStyleIndexes[0];
 		}
 
-		double TextureUnit = 1.;
 		// #cad_import: Where TextureUnit should come from?
 		UVScale = GetUVScale(TopoFace, TextureUnit);
 
@@ -474,31 +473,31 @@ namespace UE::CADKernel::TechSoftUtilities
 		uint32 FaceSetIndex = 0;
 		bool bMustProcess = true;
 
-		uint32 LastTrianguleIndex = FaceTessData.m_uiStartTriangulated;
+		uint32 LastTriangulatedIndex = FaceTessData.m_uiStartTriangulated;
 		uint32 UsedEntitiesFlags = FaceTessData.m_usUsedEntitiesFlags;
 		LastVertexIndex = 0;
 
 		if (bMustProcess && UsedEntitiesFlags & kA3DTessFaceDataTriangle)
 		{
-			AddFaceTriangle(FaceTessData.m_puiSizesTriangulated[FaceSetIndex++], LastTrianguleIndex);
+			AddFaceTriangle(FaceTessData.m_puiSizesTriangulated[FaceSetIndex++], LastTriangulatedIndex);
 			bMustProcess = FaceTessData.m_uiSizesTriangulatedSize > FaceSetIndex;
 		}
 
 		if (bMustProcess && UsedEntitiesFlags & kA3DTessFaceDataTriangleOneNormal)
 		{
-			AddFaceTriangleWithUniqueNormal(FaceTessData.m_puiSizesTriangulated[FaceSetIndex++], LastTrianguleIndex);
+			AddFaceTriangleWithUniqueNormal(FaceTessData.m_puiSizesTriangulated[FaceSetIndex++], LastTriangulatedIndex);
 			bMustProcess = FaceTessData.m_uiSizesTriangulatedSize > FaceSetIndex;
 		}
 
 		if (bMustProcess && UsedEntitiesFlags & kA3DTessFaceDataTriangleTextured)
 		{
-			AddFaceTriangleWithTexture(FaceTessData.m_puiSizesTriangulated[FaceSetIndex++], FaceTessData.m_uiTextureCoordIndexesSize, LastTrianguleIndex);
+			AddFaceTriangleWithTexture(FaceTessData.m_puiSizesTriangulated[FaceSetIndex++], FaceTessData.m_uiTextureCoordIndexesSize, LastTriangulatedIndex);
 			bMustProcess = FaceTessData.m_uiSizesTriangulatedSize > FaceSetIndex;
 		}
 
 		if (bMustProcess && UsedEntitiesFlags & kA3DTessFaceDataTriangleOneNormalTextured)
 		{
-			AddFaceTriangleWithUniqueNormalAndTexture(FaceTessData.m_puiSizesTriangulated[FaceSetIndex++], FaceTessData.m_uiTextureCoordIndexesSize, LastTrianguleIndex);
+			AddFaceTriangleWithUniqueNormalAndTexture(FaceTessData.m_puiSizesTriangulated[FaceSetIndex++], FaceTessData.m_uiTextureCoordIndexesSize, LastTriangulatedIndex);
 			bMustProcess = FaceTessData.m_uiSizesTriangulatedSize > FaceSetIndex;
 		}
 
@@ -508,7 +507,7 @@ namespace UE::CADKernel::TechSoftUtilities
 			for (uint32 FanIndex = 0; FanIndex < FanCount; ++FanIndex)
 			{
 				uint32 VertexCount = FaceTessData.m_puiSizesTriangulated[FaceSetIndex++];
-				AddFaceTriangleFan(VertexCount, LastTrianguleIndex);
+				AddFaceTriangleFan(VertexCount, LastTriangulatedIndex);
 			}
 			bMustProcess = FaceTessData.m_uiSizesTriangulatedSize > FaceSetIndex;
 		}
@@ -521,7 +520,7 @@ namespace UE::CADKernel::TechSoftUtilities
 				ensure((FaceTessData.m_puiSizesTriangulated[FaceSetIndex] & kA3DTessFaceDataNormalSingle) != 0);
 
 				uint32 VertexCount = FaceTessData.m_puiSizesTriangulated[FaceSetIndex++] & kA3DTessFaceDataNormalMask;
-				AddFaceTriangleFanWithUniqueNormal(VertexCount, LastTrianguleIndex);
+				AddFaceTriangleFanWithUniqueNormal(VertexCount, LastTriangulatedIndex);
 			}
 			bMustProcess = FaceTessData.m_uiSizesTriangulatedSize > FaceSetIndex;
 		}
@@ -532,7 +531,7 @@ namespace UE::CADKernel::TechSoftUtilities
 			for (uint32 FanIndex = 0; FanIndex < FanCount; ++FanIndex)
 			{
 				uint32 VertexCount = FaceTessData.m_puiSizesTriangulated[FaceSetIndex++];
-				AddFaceTriangleFanWithTexture(VertexCount, FaceTessData.m_uiTextureCoordIndexesSize, LastTrianguleIndex);
+				AddFaceTriangleFanWithTexture(VertexCount, FaceTessData.m_uiTextureCoordIndexesSize, LastTriangulatedIndex);
 			}
 			bMustProcess = FaceTessData.m_uiSizesTriangulatedSize > FaceSetIndex;
 		}
@@ -545,7 +544,7 @@ namespace UE::CADKernel::TechSoftUtilities
 				ensure((FaceTessData.m_puiSizesTriangulated[FaceSetIndex] & kA3DTessFaceDataNormalSingle) != 0);
 
 				uint32 VertexCount = FaceTessData.m_puiSizesTriangulated[FaceSetIndex++] & kA3DTessFaceDataNormalMask;
-				AddFaceTriangleFanWithUniqueNormalAndTexture(VertexCount, FaceTessData.m_uiTextureCoordIndexesSize, LastTrianguleIndex);
+				AddFaceTriangleFanWithUniqueNormalAndTexture(VertexCount, FaceTessData.m_uiTextureCoordIndexesSize, LastTriangulatedIndex);
 			}
 			bMustProcess = FaceTessData.m_uiSizesTriangulatedSize > FaceSetIndex;
 		}
@@ -556,7 +555,7 @@ namespace UE::CADKernel::TechSoftUtilities
 			for (A3DUns32 StripeIndex = 0; StripeIndex < StripeSize; ++StripeIndex)
 			{
 				A3DUns32 PointCount = FaceTessData.m_puiSizesTriangulated[FaceSetIndex++];
-				AddFaceTriangleStripe(PointCount, LastTrianguleIndex);
+				AddFaceTriangleStripe(PointCount, LastTriangulatedIndex);
 			}
 			bMustProcess = FaceTessData.m_uiSizesTriangulatedSize > FaceSetIndex;
 		}
@@ -572,11 +571,11 @@ namespace UE::CADKernel::TechSoftUtilities
 				// Is there only one normal for the entire stripe?
 				if (bIsOneNormal == false)
 				{
-					AddFaceTriangleStripe(PointCount, LastTrianguleIndex);
+					AddFaceTriangleStripe(PointCount, LastTriangulatedIndex);
 					continue;
 				}
 
-				AddFaceTriangleStripeWithUniqueNormal(PointCount, LastTrianguleIndex);
+				AddFaceTriangleStripeWithUniqueNormal(PointCount, LastTriangulatedIndex);
 			}
 			bMustProcess = FaceTessData.m_uiSizesTriangulatedSize > FaceSetIndex;
 		}
@@ -587,7 +586,7 @@ namespace UE::CADKernel::TechSoftUtilities
 			for (A3DUns32 StripeIndex = 0; StripeIndex < StripeSize; ++StripeIndex)
 			{
 				A3DUns32 PointCount = FaceTessData.m_puiSizesTriangulated[FaceSetIndex++];
-				AddFaceTriangleStripeWithTexture(PointCount, FaceTessData.m_uiTextureCoordIndexesSize, LastTrianguleIndex);
+				AddFaceTriangleStripeWithTexture(PointCount, FaceTessData.m_uiTextureCoordIndexesSize, LastTriangulatedIndex);
 			}
 			bMustProcess = FaceTessData.m_uiSizesTriangulatedSize > FaceSetIndex;
 		}
@@ -598,7 +597,7 @@ namespace UE::CADKernel::TechSoftUtilities
 			for (A3DUns32 StripeIndex = 0; StripeIndex < StripeSize; ++StripeIndex)
 			{
 				A3DUns32 PointCount = FaceTessData.m_puiSizesTriangulated[FaceSetIndex++] & kA3DTessFaceDataNormalMask;
-				AddFaceTriangleStripeWithUniqueNormalAndTexture(PointCount, FaceTessData.m_uiTextureCoordIndexesSize, LastTrianguleIndex);
+				AddFaceTriangleStripeWithUniqueNormalAndTexture(PointCount, FaceTessData.m_uiTextureCoordIndexesSize, LastTriangulatedIndex);
 			}
 			bMustProcess = FaceTessData.m_uiSizesTriangulatedSize > FaceSetIndex;
 		}
@@ -615,8 +614,9 @@ namespace UE::CADKernel::TechSoftUtilities
 	class FRepresentationConverter
 	{
 	public:
-		FRepresentationConverter(const A3DRiRepresentationItem* RepresentationItem, MeshUtilities::FMeshWrapperAbstract& InMeshWrapper)
+		FRepresentationConverter(const A3DRiRepresentationItem* RepresentationItem, double InTextureUnit, MeshUtilities::FMeshWrapperAbstract& InMeshWrapper)
 			: MeshWrapper(InMeshWrapper)
+			, TextureUnit(InTextureUnit)
 		{
 			TechSoft::TUniqueObject<A3DRiRepresentationItemData> RepresentationItemData(RepresentationItem);
 			if (!RepresentationItemData.IsValid())
@@ -667,6 +667,7 @@ namespace UE::CADKernel::TechSoftUtilities
 		MeshUtilities::FMeshWrapperAbstract& MeshWrapper;
 		const A3DTess3D* TessellationBase = nullptr;
 		const A3DTopoBrepData* BRepData = nullptr;
+		double TextureUnit = 1.;
 	};
 
 	bool FRepresentationConverter::CollectBRepFaces(TArray<A3DTopoFace*>& BRepFaces, int32& TriangleCount)
@@ -821,7 +822,7 @@ namespace UE::CADKernel::TechSoftUtilities
 
 			if (MeshWrapper.IsFaceGroupValid(GroupID))
 			{
-				TriangleCollector.CollectTriangles(FaceTessData, TopoFace, GroupID, CollectionResult);
+				TriangleCollector.CollectTriangles(FaceTessData, TopoFace, GroupID, TextureUnit, CollectionResult);
 
 				MeshWrapper.StartFaceTriangles(0, CollectionResult.Normals, CollectionResult.TexCoords);
 				MeshWrapper.AddFaceTriangles(CollectionResult.FaceTriangles);
@@ -871,12 +872,12 @@ namespace UE::CADKernel::TechSoftUtilities
 
 		ParseTriangles(BRepFaces);
 
-		return false;
+		return true;
 	}
 
-	bool AddRepresentation(A3DRiRepresentationItem* RepresentationItem, MeshUtilities::FMeshWrapperAbstract& MeshWrapper)
+	bool AddRepresentation(A3DRiRepresentationItem* RepresentationItem, double ModelUnitToMeter, MeshUtilities::FMeshWrapperAbstract& MeshWrapper)
 	{
-		FRepresentationConverter Converter(RepresentationItem, MeshWrapper);
+		FRepresentationConverter Converter(RepresentationItem, ModelUnitToMeter, MeshWrapper);
 
 		return Converter.IsValid() ? Converter.Convert() : false;
 	}

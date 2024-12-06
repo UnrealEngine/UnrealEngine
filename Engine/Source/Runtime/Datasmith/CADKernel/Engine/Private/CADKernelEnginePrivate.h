@@ -43,8 +43,9 @@ namespace UE::CADKernel
 					bTessellationSuccessful = FCADKernelUtilities::Tessellate(*Model, Context, MeshOut);
 				}
 			}
-			else if (A3DRiRepresentationItem* Representation = Data.GetRepresentation())
+			else if (FTechSoftLibrary::Initialize())
 			{
+				A3DRiRepresentationItem* Representation = Data.GetRepresentation();
 				bTessellationSuccessful = FTechSoftUtilities::Tessellate(Representation, Context, MeshOut);
 			}
 
@@ -74,7 +75,7 @@ namespace UE::CADKernel
 					bTessellationSuccessful = FCADKernelUtilities::Tessellate(*Model, Context, MeshOut, true);
 				}
 			}
-			else
+			else if(FTechSoftLibrary::Initialize())
 			{
 				if (A3DRiRepresentationItem* Representation = Data.GetRepresentation())
 				{
@@ -93,6 +94,7 @@ namespace UE::CADKernel
 		bool GetFaceTrimming3DPolylines(const UE::CADKernel::FModel& Model, const UE::CADKernel::FTopologicalFace& Face, TArray<TArray<FVector>>& PolylinesOut);
 
 		bool AddModelMesh(const UE::CADKernel::FModelMesh& ModelMesh, UE::CADKernel::MeshUtilities::FMeshWrapperAbstract& MeshWrapper);
+		bool ToRawData(TSharedPtr<UE::CADKernel::FModel>& Model, TArray<uint8>& RawDataOut);
 	}
 }
 #endif

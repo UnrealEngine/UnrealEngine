@@ -34,7 +34,7 @@ namespace UE::CADKernel
 			if (Status == A3D_SUCCESS)
 			{
 				Status = A3DDllInitialize(A3D_DLL_MAJORVERSION, A3D_DLL_MINORVERSION);
-				if (Status == A3D_SUCCESS)
+				if (Status == A3D_SUCCESS || Status == A3D_INITIALIZE_ALREADY_CALLED)
 				{
 					bIsInitialized = true;
 					return true;

@@ -58,6 +58,10 @@ namespace UE::CADKernel::MeshUtilities
 			bHasFaceGroupsToSkip = !InContext.FaceGroupsToExtract.IsEmpty();
 		}
 
+		/*
+		 ** Call this method when the building of the mesh is completed.
+		 ** Must be called before the pointer to the child class is deleted.
+		 */
 		void Complete()
 		{
 			if (bIsComplete)
@@ -85,7 +89,7 @@ namespace UE::CADKernel::MeshUtilities
 			bIsComplete = true;
 		}
 
-		virtual ~FMeshWrapperAbstract() { Complete(); }
+		virtual ~FMeshWrapperAbstract() {}
 
 		virtual void ClearMesh() = 0;
 

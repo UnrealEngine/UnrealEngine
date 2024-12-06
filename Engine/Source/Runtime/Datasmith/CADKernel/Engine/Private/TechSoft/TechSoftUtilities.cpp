@@ -238,7 +238,7 @@ namespace UE::CADKernel
 		A3DEntityGetType(Representation, &Type);
 		if (Type == kA3DTypeRiPolyBrepModel)
 		{
-			return AddRepresentation(Representation, MeshWrapper);
+			return AddRepresentation(Representation, Context.ModelParams.ModelUnitToCentimeter, MeshWrapper);
 		}
 
 		TechSoft::TUniqueObject<A3DRiRepresentationItemData> RepresentationData(Representation);
@@ -274,7 +274,7 @@ namespace UE::CADKernel
 				// TechSoft is feeling the required structure according to the data structure asked for
 				if (TessellateRepresentation(BrepModel, TessellationSettings))
 				{
-					AddRepresentation(BrepModel, MeshWrapper);
+					AddRepresentation(BrepModel, Context.ModelParams.ModelUnitToCentimeter, MeshWrapper);
 				}
 			}
 		}
@@ -282,9 +282,11 @@ namespace UE::CADKernel
 		{
 			if (TessellateRepresentation(Representation, TessellationSettings))
 			{
-				AddRepresentation(Representation, MeshWrapper);
+				AddRepresentation(Representation, Context.ModelParams.ModelUnitToCentimeter, MeshWrapper);
 			}
 		}
+
+		MeshWrapper.Complete();
 
 		return true;
 	}
@@ -453,29 +455,40 @@ namespace UE::CADKernel
 		};
 	}
 
-	TSharedPtr<FJsonObject> TechSoftUtilities::GetJsonObject(A3DAsmProductOccurrence* ProductOcccurence)
+	TSharedPtr<FJsonObject> TechSoftUtilities::GetJsonObject(A3DEntity* Entity, bool bIsLegacy)
 	{
-		TechSoft::TUniqueObject<A3DRootBaseData> RootBaseData(ProductOcccurence);
+		TechSoft::TUniqueObject<A3DRootBaseData> RootBaseData(Entity);
 
 		if (RootBaseData.IsValid() && RootBaseData->m_uiSize > 0)
 		{
-			TechSoft::TUniqueObject<A3DMiscAttributeData> AttributeData(RootBaseData->m_ppAttributes[0]);
-			if (AttributeData->m_uiSize > 0 && AttributeData->m_asSingleAttributesData[0].m_eType == kA3DModellerAttributeTypeString)
+			if (bIsLegacy)
 			{
-				FString JsonString = UTF8_TO_TCHAR(AttributeData->m_asSingleAttributesData[0].m_pcData);
-
-				TSharedRef<TJsonReader<>> JsonReader = TJsonReaderFactory<>::Create(JsonString);
-				TSharedPtr<FJsonObject> JsonObject;
-
-				if (FJsonSerializer::Deserialize(JsonReader, JsonObject))
+				TechSoft::TUniqueObject<A3DMiscAttributeData> AttributeData(RootBaseData->m_ppAttributes[0]);
+				if (AttributeData->m_uiSize > 0 && AttributeData->m_asSingleAttributesData[0].m_eType == kA3DModellerAttributeTypeString)
 				{
-					return JsonObject;
+					FString JsonString = UTF8_TO_TCHAR(AttributeData->m_asSingleAttributesData[0].m_pcData);
+
+					TSharedRef<TJsonReader<>> JsonReader = TJsonReaderFactory<>::Create(JsonString);
+
+					TSharedPtr<FJsonObject> JsonObject;
+					if (FJsonSerializer::Deserialize(JsonReader, JsonObject))
+					{
+						return JsonObject;
+					}
 				}
 			}
 		}
 
 		return {};
 	}
+
+	bool TechSoftUtilities::ToRawData(A3DRiRepresentationItem* Representation, int32 MaterialID, TArray<uint8>& RawDataOut)
+	{
+		// See TechSoftUtils::SaveBodiesToPrcFile
+		// Set attributes on representation not ProductOccurence
+		return false;
+	}
+
 }
 #else
 namespace UE::CADKernel

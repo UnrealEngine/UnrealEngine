@@ -195,11 +195,10 @@ public:
 	UPROPERTY()
 	double UnitMultiplier = 0.1;
 
-#ifdef WITH_HOOPS
-	bool bWithTechSoft = true;
-#else
-	bool bWithTechSoft = false;
-#endif
+	UPROPERTY(Transient)
+	bool bWithTechSoft = bWithHoops;
+
+	static bool bWithHoops;
 
 	bool operator == (const FCADKernelTessellationSettings& Other) const
 	{
@@ -267,8 +266,6 @@ public:
 
 	virtual bool IsValid() { return CADKernelRawData.Num() > 0 || TechSoftRawData.Num() > 0; }
 
-	virtual bool SetFromFile(const TCHAR* FilePath, bool bForTechSoft = false);
-
 	void SetModelParameters(const FCADKernelModelParameters& InModelParameters) { ModelParameters = InModelParameters; }
 	const FCADKernelModelParameters& GetModelParameters() const { return ModelParameters; }
 	FCADKernelModelParameters& GetModelParameters() { return ModelParameters; }
@@ -280,8 +277,12 @@ public:
 	void SetLastTessellationSettings(const FCADKernelTessellationSettings& InTessellationSettings) { LastTessellationSettings = InTessellationSettings; }
 	const FCADKernelTessellationSettings& GetLastTessellationSettings() const { return LastTessellationSettings; }
 
-	const TArray<uint8>& GetRawData(bool bForTechSoft = false) const { return bForTechSoft ? TechSoftRawData : CADKernelRawData; }
+
+	virtual bool SetFromFile(const TCHAR* FilePath, bool bForTechSoft = false);
 	
+	bool SetModel(TSharedPtr<UE::CADKernel::FModel>& Model, double UnitModelToCentimeter = 1.);
+	bool SetRepresentation(A3DRiRepresentationItem* Representation, int32 MaterialID, double UnitRepresentationToCentimeter = 1.);
+
 	TSharedPtr<UE::CADKernel::FModel> GetModel();
 	A3DRiRepresentationItem* GetRepresentation();
 
