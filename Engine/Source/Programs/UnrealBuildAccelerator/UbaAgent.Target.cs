@@ -19,6 +19,8 @@ public class UbaAgentTarget : TargetRules
 		Rules.UndecoratedConfiguration = UnrealTargetConfiguration.Shipping;
 		Rules.bHasExports = false;
 
+		Rules.bRetainFramePointers = true;
+
 		// Lean and mean
 		Rules.bBuildDeveloperTools = false;
 
