@@ -224,6 +224,10 @@ public:
 			{
 				bShaderTypeMatches = true;
 			}
+			else if (FCString::Stristr(ShaderType->GetName(), TEXT("FLumenFrontLayerTranslucencyGBuffer")))
+			{
+				bShaderTypeMatches = true;
+			}
 
 			return bShaderTypeMatches;
 		}
