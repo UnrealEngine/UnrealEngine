@@ -26,6 +26,8 @@
 
 #define LOCTEXT_NAMESPACE "UE::Insights::MemoryProfiler"
 
+#define UE_ENABLE_MEMORYINSIGHTS_IN_EDITOR 0
+
 namespace UE::Insights::MemoryProfiler
 {
 
@@ -148,7 +150,7 @@ void FMemoryProfilerManager::BindCommands()
 
 void FMemoryProfilerManager::RegisterMajorTabs(IUnrealInsightsModule& InsightsModule)
 {
-#if !WITH_EDITOR
+#if !WITH_EDITOR || UE_ENABLE_MEMORYINSIGHTS_IN_EDITOR
 	const FInsightsMajorTabConfig& Config = InsightsModule.FindMajorTabConfig(FInsightsManagerTabs::MemoryProfilerTabId);
 
 	if (Config.bIsAvailable)

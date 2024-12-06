@@ -64,7 +64,10 @@ void FGameplayInsightsModule::StartupModule()
 	UnrealInsightsModule.OnMajorTabCreated().AddLambda([this](const FName& InMajorTabId, TSharedPtr<FTabManager> InTabManager)
 	{
 #if WITH_EDITOR
-		StartTrace();
+		if (InMajorTabId != FInsightsManagerTabs::MemoryProfilerTabId)
+		{
+			StartTrace();
+		}
 #endif
 
 		if (InMajorTabId == FInsightsManagerTabs::TimingProfilerTabId)
