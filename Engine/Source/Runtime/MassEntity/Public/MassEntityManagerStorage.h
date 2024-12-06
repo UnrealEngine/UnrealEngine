@@ -82,12 +82,21 @@ namespace UE::Mass
 
 		/** Checks if index can be used to access entity data */
 		virtual bool IsValidIndex(int32 Index) const = 0;
+
+		/**
+		 * Checks if the given handle is valid in the context od this storage, i.e. whether the
+		 * index is valid and the serial number associated with it matches the handle's
+		 */
+		virtual bool IsValidHandle(FMassEntityHandle EntityHandle) const = 0;
+
 		virtual SIZE_T GetAllocatedSize() const = 0;
 
 		/** Checks if entity at Index is built */
 		virtual bool IsValid(int32 Index) const = 0;
 
+		/** Produce a single entity handle */
 		virtual FMassEntityHandle AcquireOne() = 0;
+
 		/**
 		 * @return number of entities actually added
 		 */
@@ -137,6 +146,7 @@ namespace UE::Mass
 		virtual EEntityState GetEntityState(int32 Index) const override;
 		virtual int32 GetSerialNumber(int32 Index) const override;
 		virtual bool IsValidIndex(int32 Index) const override;
+		virtual bool IsValidHandle(FMassEntityHandle EntityHandle) const override;
 		virtual SIZE_T GetAllocatedSize() const override;
 		virtual bool IsValid(int32 Index) const override;
 		virtual FMassEntityHandle AcquireOne() override;
@@ -191,6 +201,7 @@ namespace UE::Mass
 		virtual EEntityState GetEntityState(int32 Index) const override;
 		virtual int32 GetSerialNumber(int32 Index) const override;
 		virtual bool IsValidIndex(int32 Index) const override;
+		virtual bool IsValidHandle(FMassEntityHandle EntityHandle) const override;
 		virtual SIZE_T GetAllocatedSize() const override;
 		virtual bool IsValid(int32 Index) const override;
 		virtual FMassEntityHandle AcquireOne() override;

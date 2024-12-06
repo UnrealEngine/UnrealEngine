@@ -93,6 +93,12 @@ namespace UE::Mass
 		return Entities.IsValidIndex(Index);
 	}
 
+	bool FSingleThreadedEntityStorage::IsValidHandle(FMassEntityHandle EntityHandle) const
+	{
+		return Entities.IsValidIndex(EntityHandle.Index)
+			&& Entities[EntityHandle.Index].SerialNumber == EntityHandle.SerialNumber;
+	}
+
 	SIZE_T FSingleThreadedEntityStorage::GetAllocatedSize() const
 	{
 		return Entities.GetAllocatedSize() + EntityFreeIndexList.GetAllocatedSize();
@@ -320,6 +326,12 @@ namespace UE::Mass
 			return PageIndex < PageCount;
 		}
 		return false;
+	}
+
+	bool FConcurrentEntityStorage::IsValidHandle(FMassEntityHandle EntityHandle) const
+	{
+		return IsValidIndex(EntityHandle.Index)
+			&& LookupEntity(EntityHandle.Index).GetSerialNumber() == EntityHandle.SerialNumber;
 	}
 
 	SIZE_T FConcurrentEntityStorage::GetAllocatedSize() const
