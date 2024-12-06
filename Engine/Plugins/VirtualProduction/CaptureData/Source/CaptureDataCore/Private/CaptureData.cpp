@@ -307,7 +307,6 @@ UFootageCaptureData::FVerifyResult UFootageCaptureData::ViewsContainsValidData()
 
 UFootageCaptureData::FVerifyResult UFootageCaptureData::MetadataContainsValidData() const
 {
-	CHECK_AND_PRINT_RET(Metadata.Height > 0 && Metadata.Width > 0, TEXT("Invalid values for the image resolution"));
 	CHECK_AND_PRINT_RET(!FMath::IsNearlyZero(Metadata.FrameRate), TEXT("Frame rate can't be set to 0"));
 
 	return MakeValue();

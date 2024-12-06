@@ -100,11 +100,11 @@ struct CAPTUREDATACORE_API FFootageCaptureMetadata
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Metadata")
-	int32 Width = 0;
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Redundant property"))
+	int32 Width_DEPRECATED = 0;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Metadata")
-	int32 Height = 0;
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Redundant property"))
+	int32 Height_DEPRECATED = 0;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Metadata")
 	double FrameRate = 0.0;
