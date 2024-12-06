@@ -218,7 +218,7 @@ bool AOnlineBeaconHost::HandleControlMessage(UNetConnection* Connection, uint8 M
 					LocalNetworkVersion, RemoteNetworkVersion,
 					LocalNetFeaturesDescription.ToString(), RemoteNetFeaturesDescription.ToString()
 				);
-				FNetControlMessage<NMT_Upgrade>::Send(Connection, LocalNetworkVersion);
+				FNetControlMessage<NMT_Upgrade>::Send(Connection, LocalNetworkVersion, LocalNetworkFeatures);
 				return false;
 			}
 			

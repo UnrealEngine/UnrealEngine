@@ -572,7 +572,7 @@ void FNetPing::UpdatePingTimeout(EPingType PingType)
 			if (FailureAddress.Len() > 0 && Owner)
 			{
 				const uint32 PingTypeVal = static_cast<uint32>(PingType);
-				const ENetPingControlMessage MessageType = ENetPingControlMessage::PingFailure;
+				ENetPingControlMessage MessageType = ENetPingControlMessage::PingFailure;
 				FString MessageStr = FString::Printf(TEXT("%i=%s"), PingTypeVal, ToCStr(FailureAddress));
 
 				FNetControlMessage<NMT_NetPing>::Send(Owner.Get(), MessageType, MessageStr);

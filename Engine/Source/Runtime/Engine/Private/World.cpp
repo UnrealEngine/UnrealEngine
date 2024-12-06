@@ -6528,7 +6528,7 @@ void UWorld::WelcomePlayer(UNetConnection* Connection)
 	if (FParse::Value(FCommandLine::Get(), TEXT("ClientNetPingICMPAddress="), ClientNetPingICMPAddress) && ClientNetPingICMPAddress.Len() > 0)
 	{
 		const uint32 PingType = static_cast<uint32>(EPingType::ICMP);
-		const ENetPingControlMessage MessageType = ENetPingControlMessage::SetPingAddress;
+		ENetPingControlMessage MessageType = ENetPingControlMessage::SetPingAddress;
 		FString MessageStr = FString::Printf(TEXT("%i=%s"), PingType, ToCStr(ClientNetPingICMPAddress));
 
 		FNetControlMessage<NMT_NetPing>::Send(Connection, MessageType, MessageStr);
@@ -6537,7 +6537,7 @@ void UWorld::WelcomePlayer(UNetConnection* Connection)
 	if (FParse::Value(FCommandLine::Get(), TEXT("ClientNetPingUDPAddress="), ClientNetPingUDPAddress) && ClientNetPingUDPAddress.Len() > 0)
 	{
 		const uint32 PingType = static_cast<uint32>(EPingType::UDPQoS);
-		const ENetPingControlMessage MessageType = ENetPingControlMessage::SetPingAddress;
+		ENetPingControlMessage MessageType = ENetPingControlMessage::SetPingAddress;
 		FString MessageStr = FString::Printf(TEXT("%i=%s"), PingType, ToCStr(ClientNetPingUDPAddress));
 
 		FNetControlMessage<NMT_NetPing>::Send(Connection, MessageType, MessageStr);
