@@ -1992,6 +1992,8 @@ public:
 	}
 
 protected:
+	friend class FViewSnapshotCache;
+
 	FSceneViewStateInterface* EyeAdaptationViewState = nullptr;
 
 	/** Instanced view uniform buffer held on the primary view. */

@@ -13,6 +13,7 @@
 #include "TextureResource.h"
 #include "DeferredShadingRenderer.h"
 #include "FXSystem.h"
+#include "Renderer/ViewSnapshotCache.h"
 
 //////////////////////////////////////////////////////////////////////////
 
@@ -545,17 +546,23 @@ public:
 	static void WaitForAsyncDeleteTask()
 	{
 		check(IsInRenderingThread());
-		if (AsyncDeleteTask)
+		if (AsyncTasks.Delete)
 		{
-			AsyncDeleteTask->Wait();
-			AsyncDeleteTask = {};
+			AsyncTasks.Delete->Wait();
+			AsyncTasks = {};
 		}
 	}
 
 private:
-	static FGraphEventRef AsyncDeleteTask;
+	struct FAsyncTasks
+	{
+		FGraphEventRef Cleanup;
+		FGraphEventRef Delete;
+	};
+
+	static FAsyncTasks AsyncTasks;
+
 	void Cleanup(FRHICommandListImmediate& RHICmdList, FSceneRenderer* SceneRenderer);
-	FGraphEventRef CleanupTaskEvent;
 
 	FScene* Scene;
 	TArray<FSceneRenderer*, FConcurrentLinearArrayAllocator> Renderers;
@@ -579,7 +586,7 @@ private:
 	bool bInsideGroup : 1 = false;
 };
 
-FGraphEventRef FSceneRenderProcessor::AsyncDeleteTask;
+FSceneRenderProcessor::FAsyncTasks FSceneRenderProcessor::AsyncTasks;
 
 static void CleanupSceneRenderer(FSceneRenderer* Renderer)
 {
@@ -595,7 +602,7 @@ static void CleanupSceneRenderer(FSceneRenderer* Renderer)
 		View->WaitForTasks();
 	}
 
-	FViewInfo::DestroyAllSnapshots();
+	ViewSnapshotCache::Destroy();
 }
 
 void FSceneRenderProcessor::Cleanup(FRHICommandListImmediate& RHICmdList, FSceneRenderer* Renderer)
@@ -639,16 +646,24 @@ void FSceneRenderProcessor::Cleanup(FRHICommandListImmediate& RHICmdList, FScene
 			}
 		}
 
+		// Wait for the last renderer's cleanup tasks so that snapshot deallocation and destruction don't overlap.
+		if (AsyncTasks.Cleanup)
+		{
+			Prereqs.Add(AsyncTasks.Cleanup);
+		}
+
 		if (!Prereqs.IsEmpty())
 		{
 			FTaskGraphInterface::Get().WaitUntilTasksComplete(Prereqs, ENamedThreads::GetRenderThread_Local());
 		}
 
-		CleanupTaskEvent->AddPrerequisites(FFunctionGraphTask::CreateAndDispatchWhenReady([Renderer]
+		ViewSnapshotCache::Deallocate();
+
+		AsyncTasks.Cleanup = FFunctionGraphTask::CreateAndDispatchWhenReady([Renderer]
 		{
 			CleanupSceneRenderer(Renderer);
 
-		}, TStatId(), &GRHICommandList.WaitOutstandingTasks));
+		}, TStatId(), &GRHICommandList.WaitOutstandingTasks);
 	}
 
 	GlobalDynamicBuffer::GarbageCollect();
@@ -757,8 +772,6 @@ void FSceneRenderProcessor::Execute()
 		});
 	}
 #endif
-
-	CleanupTaskEvent = FGraphEvent::CreateGraphEvent();
 
 	UE::RenderCommandPipe::FSyncScope SyncScope;
 	FUniformExpressionCacheAsyncUpdateScope AsyncUpdateScope;
@@ -882,10 +895,11 @@ void FSceneRenderProcessor::Execute()
 
 	ENQUEUE_RENDER_COMMAND(SceneRenderBuilder_End)([this](FRHICommandListImmediate& RHICmdList) mutable
 	{
-		CleanupTaskEvent->AddPrerequisites(AsyncDeleteTask);
-		CleanupTaskEvent->DispatchSubsequents();
+		FGraphEventArray Prereqs;
+		Prereqs.Add(AsyncTasks.Cleanup);
+		Prereqs.Add(AsyncTasks.Delete);
 
-		AsyncDeleteTask = FFunctionGraphTask::CreateAndDispatchWhenReady([this]
+		AsyncTasks.Delete = FFunctionGraphTask::CreateAndDispatchWhenReady([this]
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(FSceneRenderProcessor::DeleteSceneRenderers);
 			for (FSceneRenderer* Renderer : Renderers)
@@ -894,7 +908,7 @@ void FSceneRenderProcessor::Execute()
 			}
 			delete this;
 
-		}, TStatId(), CleanupTaskEvent);
+		}, TStatId(), &Prereqs);
 	});
 
 	// NOTE: 'this' is queued for deletion and is no longer valid!

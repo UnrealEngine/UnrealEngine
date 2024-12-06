@@ -113,6 +113,7 @@
 #include "SceneRenderBuilder.h"
 #include <type_traits>
 #include "BlueNoise.h"
+#include "Renderer/ViewSnapshotCache.h"
 
 /*-----------------------------------------------------------------------------
 	Globals
@@ -2283,123 +2284,11 @@ const FViewInfo* FViewInfo::GetPrimaryView() const
 	return this;
 }
 
-struct FViewInfoSnapshotCache
-{
-	// These are not real view infos, just dumb memory blocks
-	TLockFreePointerListLIFOPad<FViewInfo, PLATFORM_CACHE_LINE_SIZE> Snapshots;
-	// these are never freed, even at program shutdown
-	TLockFreePointerListLIFOPad<FViewInfo, PLATFORM_CACHE_LINE_SIZE> FreeSnapshots;
-
-	std::atomic_int32_t NumSnapshots{ 0 };
-	std::atomic_int32_t NumFreeSnapshots{ 0 };
-};
-
-static FViewInfoSnapshotCache ViewInfoSnapshotCache;
-
 extern TUniformBufferRef<FMobileDirectionalLightShaderParameters>& GetNullMobileDirectionalLightShaderParameters();
 
 FViewInfo* FViewInfo::CreateSnapshot() const
 {
-	QUICK_SCOPE_CYCLE_COUNTER(STAT_FViewInfo_CreateSnapshot);
-
-	check(IsInParallelRenderingThread()); // we do not want this popped before the end of the scene and it better be the scene allocator
-	FViewInfo* Result = ViewInfoSnapshotCache.FreeSnapshots.Pop();
-	if (Result)
-	{
-		ViewInfoSnapshotCache.NumFreeSnapshots--;
-	}
-	else
-	{
-		Result = (FViewInfo*)FMemory::Malloc(sizeof(FViewInfo), alignof(FViewInfo));
-	}
-
-	ViewInfoSnapshotCache.Snapshots.Push(Result);
-	ViewInfoSnapshotCache.NumSnapshots++;
-
-	FMemory::Memcpy(*Result, *this);
-
-	// we want these to start null without a reference count, since we clear a ref later
-	TUniformBufferRef<FViewUniformShaderParameters> NullViewUniformBuffer;
-	FMemory::Memcpy(Result->ViewUniformBuffer, NullViewUniformBuffer);
-	TUniformBufferRef<FInstancedViewUniformShaderParameters> NullInstancedViewUniformBuffer;
-	FMemory::Memcpy(Result->InstancedViewUniformBuffer, NullInstancedViewUniformBuffer);
-
-	TUniquePtr<FViewUniformShaderParameters> NullViewParameters;
-	FMemory::Memcpy(Result->CachedViewUniformShaderParameters, NullViewParameters); 
-
-	TArray<FPrimitiveUniformShaderParameters> NullDynamicPrimitiveShaderData;
-	TStaticArray<FParallelMeshDrawCommandPass, EMeshPass::Num> NullParallelMeshDrawCommandPasses;
-	FMemory::Memcpy(Result->ParallelMeshDrawCommandPasses, NullParallelMeshDrawCommandPasses);
-
-	for (int i = 0; i < EMeshPass::Num; i++)
-	{
-		Result->ParallelMeshDrawCommandPasses[i].InitCreateSnapshot();
-	}
-	
-	// Ensure the internal state is maintained, needed because we've just Memcpy'd the member data.
-	static_assert(std::is_trivially_destructible_v<FGPUScenePrimitiveCollector> != 0, "The destructor is not invoked properly because of FMemory::Memcpy(*Result, *this) above");
-	Result->DynamicPrimitiveCollector = FGPUScenePrimitiveCollector(DynamicPrimitiveCollector);
-
-	Result->SnapshotOriginView = this;
-	return Result;
-}
-
-void FViewInfo::DestroyAllSnapshots()
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(FViewInfo::DestroyAllSnapshots);
-	static FCriticalSection Mutex;
-
-	// Someone else is destroying snapshots, so just return.
-	if (!Mutex.TryLock())
-	{
-		return;
-	}
-
-	ON_SCOPE_EXIT
-	{
-		Mutex.Unlock();
-	};
-
-	// we will only keep double the number actually used, plus a few
-	const int32 NumToRemove = FMath::Max(ViewInfoSnapshotCache.NumFreeSnapshots - (ViewInfoSnapshotCache.NumSnapshots + 2), 0);
-
-	int32 NumRemoved = 0;
-	while (FViewInfo* Snapshot = ViewInfoSnapshotCache.FreeSnapshots.Pop())
-	{
-		ViewInfoSnapshotCache.NumFreeSnapshots.fetch_sub(1, std::memory_order_relaxed);
-
-		FMemory::Free(Snapshot);
-
-
-		if (++NumRemoved == NumToRemove)
-		{
-			break;
-		}
-	}
-
-	while (FViewInfo* Snapshot = ViewInfoSnapshotCache.Snapshots.Pop())
-	{
-		ViewInfoSnapshotCache.NumSnapshots.fetch_sub(1, std::memory_order_relaxed);
-
-		Snapshot->ViewUniformBuffer.SafeRelease();
-		Snapshot->InstancedViewUniformBuffer.SafeRelease();
-		Snapshot->CachedViewUniformShaderParameters.Reset();
-
-		for (int32 Index = 0; Index < Snapshot->ParallelMeshDrawCommandPasses.Num(); ++Index)
-		{
-			Snapshot->ParallelMeshDrawCommandPasses[Index].WaitForTasksAndEmpty();
-		}
-
-		for (int i = 0; i < EMeshPass::Num; i++)
-		{
-			Snapshot->ParallelMeshDrawCommandPasses[i].FreeCreateSnapshot();
-		}
-
-		Snapshot->SnapshotOriginView = nullptr;
-
-		ViewInfoSnapshotCache.FreeSnapshots.Push(Snapshot);
-		ViewInfoSnapshotCache.NumFreeSnapshots.fetch_add(1, std::memory_order_relaxed);
-	}
+	return ViewSnapshotCache::Create(this);
 }
 
 FInt32Range FViewInfo::GetDynamicMeshElementRange(uint32 PrimitiveIndex) const

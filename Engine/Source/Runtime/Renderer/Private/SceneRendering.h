@@ -1758,9 +1758,6 @@ public:
 	/** Create a snapshot of this view info on the scene allocator. */
 	FViewInfo* CreateSnapshot() const;
 
-	/** Destroy all snapshots before we wipe the scene allocator. */
-	static void DestroyAllSnapshots();
-
 	void WaitForTasks();
 
 	// Get the range in DynamicMeshElements[] for a given PrimitiveIndex
