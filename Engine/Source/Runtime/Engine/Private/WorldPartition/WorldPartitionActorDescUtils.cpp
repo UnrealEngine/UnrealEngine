@@ -261,6 +261,7 @@ void FWorldPartitionActorDescUtils::UpdateActorDescriptorFromActor(const AActor*
 void FWorldPartitionActorDescUtils::UpdateActorDescriptorFromActorDescriptor(TUniquePtr<FWorldPartitionActorDesc>& InActorDesc, TUniquePtr<FWorldPartitionActorDesc>& OutActorDesc)
 {
 	InActorDesc->TransferFrom(OutActorDesc.Get());
+	InActorDesc->UpdateActorToWorld();
 	OutActorDesc = MoveTemp(InActorDesc);
 }
 
