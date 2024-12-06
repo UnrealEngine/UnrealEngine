@@ -1371,6 +1371,9 @@ void FInstancedStaticMeshSceneProxy::SetupProxy(const FInstancedStaticMeshSceneP
 			bAnySegmentUsesWorldPositionOffset |= Section.Material->IsUsingWorldPositionOffset_Concurrent(GMaxRHIFeatureLevel);
 		}
 	}
+	
+	// TODO: when using WPO, the base class (FStaticMeshSceneProxy) currently creates DynamicRayTracingGeometries which is not actually used
+	// because FInstancedStaticMeshSceneProxy creates it's own ray tracing geometries for each simulated instance... 
 
 	if (OverlayMaterial != nullptr)
 	{
