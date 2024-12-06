@@ -91,7 +91,7 @@ class UMaterialExpressionCustom : public UMaterialExpression
 	//~ Begin UObject Interface.
 #if WITH_EDITOR
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
-	void RebuildOutputs();
+	ENGINE_API void RebuildOutputs();
 #endif // WITH_EDITOR
 	virtual void Serialize(FStructuredArchive::FRecord Record) override;
 	//~ End UObject Interface.
