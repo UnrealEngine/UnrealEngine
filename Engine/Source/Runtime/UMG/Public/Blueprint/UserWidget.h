@@ -1432,6 +1432,9 @@ private:
 
 	UMG_API void ClearStoppedSequencePlayers();
 
+	// If this widget's player context is invalid, this function will set it to the provided player context, otherwise it will keep its current player context and call CheckUpdatePlayerContext on its children
+	void UpdatePlayerContextIfInvalid(const FLocalPlayerContext& ParentPlayerContext);
+
 public:
 
 	/** Animation transitions to trigger on next tick */

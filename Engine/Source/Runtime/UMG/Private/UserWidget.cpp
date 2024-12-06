@@ -1117,7 +1117,7 @@ TSharedRef<SWidget> UUserWidget::RebuildWidget()
 		WidgetTree->ForEachWidget([&] (UWidget* Widget) {
 			if ( UUserWidget* UserWidget = Cast<UUserWidget>(Widget) )
 			{
-				UserWidget->SetPlayerContext(PlayerContext);
+				UserWidget->UpdatePlayerContextIfInvalid(PlayerContext);
 			}
 		});
 	}
@@ -2548,6 +2548,28 @@ void UUserWidget::ClearStoppedSequencePlayers()
 	}
 
 	StoppedSequencePlayers.Empty();
+}
+
+void UUserWidget::UpdatePlayerContextIfInvalid(const FLocalPlayerContext& ParentPlayerContext)
+{
+	if (PlayerContext.IsValid())
+	{
+		if (WidgetTree)
+		{
+			WidgetTree->ForEachWidget(
+				[this] (UWidget* Widget)
+				{
+					if (UUserWidget* UserWidget = Cast<UUserWidget>(Widget))
+					{
+						UserWidget->UpdatePlayerContextIfInvalid(PlayerContext);
+					}
+				});
+		}
+	}
+	else
+	{
+		SetPlayerContext(ParentPlayerContext);
+	}
 }
 
 void UUserWidget::OnLatentActionsChanged(UObject* ObjectWhichChanged, ELatentActionChangeType ChangeType)
