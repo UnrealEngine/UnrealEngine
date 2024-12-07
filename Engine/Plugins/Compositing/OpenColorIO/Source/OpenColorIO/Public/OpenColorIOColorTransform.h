@@ -73,7 +73,7 @@ public:
 	 * @param OutProcessor Processor wrapper for the current transform.
 	 * @return True if the processor was created and is valid.
 	 */
-	bool GetTransformProcessor(FOpenColorIOWrapperProcessor& OutProcessor) const;
+	bool GetTransformProcessor(FOpenColorIOWrapperProcessor& OutProcessor, const TMap<FString, FString>& InContextOverride = {}) const;
 
 	/** Apply the color transform in-place to the specified color. */
 	bool TransformColor(FLinearColor& InOutColor) const;

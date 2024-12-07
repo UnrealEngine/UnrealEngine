@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Graph/MovieGraphOCIOHelper.h"
 
@@ -103,35 +103,11 @@ FPixelPreProcessor FMovieGraphOCIOHelper::CreateOpenColorIOPixelPreProcessor(con
 	const TObjectPtr<UOpenColorIOConfiguration>& ConfigurationSource = InConversionSettings.ConfigurationSource;
 	if (IsValid(ConfigurationSource))
 	{
-		const FOpenColorIOWrapperConfig* ConfigWrapper = ConfigurationSource->GetOrCreateConfigWrapper();
 		const TObjectPtr<const UOpenColorIOColorTransform> ColorTransform = ConfigurationSource->FindTransform(InConversionSettings);
 		if (IsValid(ColorTransform))
 		{
 			FOpenColorIOWrapperProcessor Processor;
-			EOpenColorIOViewTransformDirection CurrentDisplayViewDirection;
-
-			if (ColorTransform->GetDisplayViewDirection(CurrentDisplayViewDirection))
-			{
-				Processor = FOpenColorIOWrapperProcessor(
-						ConfigWrapper,
-						ColorTransform->SourceColorSpace,
-						ColorTransform->Display,
-						ColorTransform->View,
-						static_cast<bool>(CurrentDisplayViewDirection),
-						InContext
-					);
-			}
-			else
-			{
-				Processor = FOpenColorIOWrapperProcessor(
-						ConfigWrapper,
-						ColorTransform->SourceColorSpace,
-						ColorTransform->DestinationColorSpace,
-						InContext
-					);
-			}
-			
-			if (Processor.IsValid())
+			if (ColorTransform->GetTransformProcessor(Processor, InContext))
 			{
 				return FOpenColorIOPixelPreProcessor(MoveTemp(Processor));
 			}

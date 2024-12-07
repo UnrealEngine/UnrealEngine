@@ -567,7 +567,7 @@ bool UOpenColorIOColorTransform::IsTransform(const FString& InSourceColorSpace, 
 	return false;
 }
 
-bool UOpenColorIOColorTransform::GetTransformProcessor(FOpenColorIOWrapperProcessor& OutProcessor) const
+bool UOpenColorIOColorTransform::GetTransformProcessor(FOpenColorIOWrapperProcessor& OutProcessor, const TMap<FString, FString>& InContextOverride) const
 {
 #if WITH_OCIO
 	UOpenColorIOConfiguration* ConfigurationOwner = GetTypedOuter<UOpenColorIOConfiguration>();
@@ -583,11 +583,23 @@ bool UOpenColorIOColorTransform::GetTransformProcessor(FOpenColorIOWrapperProces
 	EOpenColorIOViewTransformDirection CurrentDisplayViewDirection;
 	if (GetDisplayViewDirection(CurrentDisplayViewDirection))
 	{
-		OutProcessor = FOpenColorIOWrapperProcessor(ConfigWrapper, SourceColorSpace, Display, View, CurrentDisplayViewDirection == EOpenColorIOViewTransformDirection::Inverse, ConfigurationOwner->Context);
+		OutProcessor = FOpenColorIOWrapperProcessor(
+			ConfigWrapper,
+			SourceColorSpace,
+			Display,
+			View,
+			CurrentDisplayViewDirection == EOpenColorIOViewTransformDirection::Inverse,
+			InContextOverride.IsEmpty() ? ConfigurationOwner->Context : InContextOverride
+		);
 	}
 	else
 	{
-		OutProcessor = FOpenColorIOWrapperProcessor(ConfigWrapper, SourceColorSpace, DestinationColorSpace, ConfigurationOwner->Context);
+		OutProcessor = FOpenColorIOWrapperProcessor(
+			ConfigWrapper,
+			SourceColorSpace,
+			DestinationColorSpace,
+			InContextOverride.IsEmpty() ? ConfigurationOwner->Context : InContextOverride
+		);
 	}
 
 	return OutProcessor.IsValid();
