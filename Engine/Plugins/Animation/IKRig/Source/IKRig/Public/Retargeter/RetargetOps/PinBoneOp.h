@@ -27,7 +27,7 @@ struct FPinBoneData
 	
 	static const FTransform& GetParentTransform(int32 BoneIndex, const FRetargetSkeleton& Skeleton, const TArray<FTransform>& Pose);
 
-	void CachePinData(ERetargetSourceOrTarget SkeletonToPinTo, const UIKRetargetProcessor* Processor);
+	void CachePinData(ERetargetSourceOrTarget InSkeletonToCopyFrom, const UIKRetargetProcessor* Processor);
 
 	// The bone to copy FROM.
 	UPROPERTY(EditAnywhere, Category=Settings)
@@ -37,7 +37,7 @@ struct FPinBoneData
 	FBoneReference BoneToCopyTo;
 
 	// the scale factor used to calculate all the cached offset (lazy evaluated when scale factor is modified)
-	float SourceScaleFactorUsedForCachedData;
+	float SourceScaleFactor;
 	// the local transform of the BoneToCopyTo in the ref pose
 	FTransform LocalRefPoseBoneToCopyTo;
 	// the local transform of the BoneToCopyTo in the ref pose
