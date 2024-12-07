@@ -6,11 +6,13 @@
 #include "InstantMovementEffect.h"
 #include "BasicInstantMovementEffects.generated.h"
 
-/** Teleport: instantly moves an actor to a new location and rotation */
+/** Teleport: instantly moves an actor to a new location and rotation
+ * For async-compatible teleportation, use AsyncTeleportEffect instead.
+ */
 USTRUCT(BlueprintType)
 struct MOVER_API FTeleportEffect : public FInstantMovementEffect
 {
-	GENERATED_USTRUCT_BODY()
+	GENERATED_BODY()
 
 	FTeleportEffect();
 	virtual ~FTeleportEffect() {}
@@ -40,13 +42,28 @@ struct MOVER_API FTeleportEffect : public FInstantMovementEffect
 	virtual void AddReferencedObjects(class FReferenceCollector& Collector) override;
 };
 
+/** Async Teleport: instantly moves an actor to a new location and rotation (compatible with async movement simulation) */
+USTRUCT(BlueprintType)
+struct MOVER_API FAsyncTeleportEffect : public FTeleportEffect
+{
+	GENERATED_BODY()
+
+	virtual bool ApplyMovementEffect(FApplyMovementEffectParams& ApplyEffectParams, FMoverSyncState& OutputState) override;
+
+	virtual FInstantMovementEffect* Clone() const override;
+
+	virtual UScriptStruct* GetScriptStruct() const override;
+
+	virtual FString ToSimpleString() const override;
+};
+
 /** Jump Impulse: introduces an instantaneous upwards change in velocity. This overrides the existing 'up' component of the actor's current velocity
   * Note: this only applies the impulse for one tick!
   */
 USTRUCT(BlueprintType)
 struct MOVER_API FJumpImpulseEffect : public FInstantMovementEffect
 {
-	GENERATED_USTRUCT_BODY()
+	GENERATED_BODY()
 
 	FJumpImpulseEffect();
 
@@ -75,7 +92,7 @@ struct MOVER_API FJumpImpulseEffect : public FInstantMovementEffect
 USTRUCT(BlueprintType)
 struct MOVER_API FApplyVelocityEffect : public FInstantMovementEffect
 {
-	GENERATED_USTRUCT_BODY()
+	GENERATED_BODY()
 
 	FApplyVelocityEffect();
 	virtual ~FApplyVelocityEffect() {}

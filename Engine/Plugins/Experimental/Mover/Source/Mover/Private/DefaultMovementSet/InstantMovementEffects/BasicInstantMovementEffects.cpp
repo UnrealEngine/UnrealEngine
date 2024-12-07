@@ -3,6 +3,7 @@
 
 #include "DefaultMovementSet/InstantMovementEffects/BasicInstantMovementEffects.h"
 
+#include "Engine/World.h"
 #include "MoverComponent.h"
 #include "MoverDataModelTypes.h"
 #include "MoverSimulationTypes.h"
@@ -84,6 +85,60 @@ void FTeleportEffect::AddReferencedObjects(FReferenceCollector& Collector)
 {
 	Super::AddReferencedObjects(Collector);
 }
+
+
+// -------------------------------------------------------------------
+// FAsyncTeleportEffect
+// -------------------------------------------------------------------
+
+bool FAsyncTeleportEffect::ApplyMovementEffect(FApplyMovementEffectParams& ApplyEffectParams, FMoverSyncState& OutputState)
+{
+	FVector TeleportLocation = TargetLocation;
+	const FRotator TeleportRotation = bUseActorRotation ? ApplyEffectParams.UpdatedComponent->GetComponentRotation() : TargetRotation;
+
+	if (UWorld* World = ApplyEffectParams.UpdatedComponent->GetWorld())
+	{
+		World->FindTeleportSpot(ApplyEffectParams.UpdatedComponent->GetOwner(), OUT TeleportLocation, TeleportRotation);
+	}
+
+	FMoverDefaultSyncState& OutputSyncState = OutputState.SyncStateCollection.FindOrAddMutableDataByType<FMoverDefaultSyncState>();
+
+	if (const FMoverDefaultSyncState* StartingSyncState = ApplyEffectParams.StartState->SyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>())
+	{
+		OutputSyncState.SetTransforms_WorldSpace(TeleportLocation,
+			TeleportRotation,
+			OutputSyncState.GetVelocity_WorldSpace(),
+			nullptr); // no movement base
+
+		// TODO: instead of invalidating it, consider checking for a floor. Possibly a dynamic base?
+		if (UMoverBlackboard* SimBlackboard = ApplyEffectParams.MoverComp->GetSimBlackboard_Mutable())
+		{
+			SimBlackboard->Invalidate(CommonBlackboard::LastFloorResult);
+			SimBlackboard->Invalidate(CommonBlackboard::LastFoundDynamicMovementBase);
+		}
+
+		return true;
+	}
+
+	return false;
+}
+
+FInstantMovementEffect* FAsyncTeleportEffect::Clone() const
+{
+	FAsyncTeleportEffect* CopyPtr = new FAsyncTeleportEffect(*this);
+	return CopyPtr;
+}
+
+UScriptStruct* FAsyncTeleportEffect::GetScriptStruct() const
+{
+	return FAsyncTeleportEffect::StaticStruct();
+}
+
+FString FAsyncTeleportEffect::ToSimpleString() const
+{
+	return FString::Printf(TEXT("Async Teleport"));
+}
+
 
 // -------------------------------------------------------------------
 // FJumpImpulseEffect
