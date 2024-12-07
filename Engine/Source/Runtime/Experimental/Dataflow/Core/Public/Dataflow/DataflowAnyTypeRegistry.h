@@ -4,6 +4,7 @@
 
 #include "UObject/NameTypes.h"
 #include "Containers/Map.h"
+#include "Dataflow/DataflowTypePolicy.h"
 
 namespace UE::Dataflow
 {
@@ -16,22 +17,37 @@ namespace UE::Dataflow
 			GetInstance().RegisterType<T>(TypeName);
 		}
 		static bool AreTypesCompatibleStatic(FName TypeA, FName TypeB);
+		static FName GetStorageTypeStatic(FName Type);
+		static bool IsAnyTypeStatic(FName Type);
 		static FAnyTypesRegistry& GetInstance();
 
 	private:
 		typedef bool(*FSupportTypeFunction)(FName);
+
+		struct FTypeInfo
+		{
+			FSupportTypeFunction SupportTypeFunction = nullptr;
+			FName StorageType;
+		};
 
 		FAnyTypesRegistry() {};
 
 		template<typename T>
 		void RegisterType(FName TypeName)
 		{
-			SupportTypeFunctionByName.Add(TypeName, &T::FPolicyType::SupportsTypeStatic);
+			FTypeInfo TypeInfo
+			{
+				.SupportTypeFunction = &T::FPolicyType::SupportsTypeStatic,
+				.StorageType = FName(TDataflowPolicyTypeName<typename T::FStorageType>::GetName()),
+			};
+			TypeInfosByName.Emplace(TypeName, TypeInfo);
 		}
 
 		bool AreTypesCompatible(FName TypeA, FName TypeB) const;
+		FName GetStorageType(FName Type) const;
+		bool IsAnyType(FName Type) const;
 
-		TMap<FName,FSupportTypeFunction> SupportTypeFunctionByName;
+		TMap<FName, FTypeInfo> TypeInfosByName;
 	};
 };
 

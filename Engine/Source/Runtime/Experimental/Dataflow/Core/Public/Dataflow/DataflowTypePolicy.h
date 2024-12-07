@@ -16,6 +16,16 @@ struct TDataflowPolicyTypeName
 {
 };
 
+// special version for void 
+template<>
+struct TDataflowPolicyTypeName<void>
+{
+	FORCEINLINE static const TCHAR* GetName()
+	{
+		return TEXT("");
+	}
+};
+
 #define UE_DATAFLOW_MAKE_STRING(x) #x
 #define UE_DATAFLOW_POLICY_DECLARE_TYPENAME(TType) \
 template<> \
@@ -65,6 +75,7 @@ UE_DATAFLOW_POLICY_DECLARE_TYPENAME(FIntVector4)
 UE_DATAFLOW_POLICY_DECLARE_TYPENAME(FRotator)
 UE_DATAFLOW_POLICY_DECLARE_TYPENAME(FTransform)
 
+UE_DATAFLOW_POLICY_DECLARE_TYPENAME(FDataflowSelection)
 UE_DATAFLOW_POLICY_DECLARE_TYPENAME(FDataflowTransformSelection)
 UE_DATAFLOW_POLICY_DECLARE_TYPENAME(FDataflowVertexSelection)
 UE_DATAFLOW_POLICY_DECLARE_TYPENAME(FDataflowFaceSelection)

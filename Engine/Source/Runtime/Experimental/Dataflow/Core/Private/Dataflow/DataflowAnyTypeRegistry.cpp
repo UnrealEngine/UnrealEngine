@@ -9,6 +9,16 @@ namespace UE::Dataflow
 		return GetInstance().AreTypesCompatible(TypeA, TypeB);
 	}
 	
+	FName FAnyTypesRegistry::GetStorageTypeStatic(FName Type)
+	{
+		return GetInstance().GetStorageType(Type);
+	}
+
+	bool FAnyTypesRegistry::IsAnyTypeStatic(FName Type)
+	{
+		return GetInstance().IsAnyType(Type);
+	}
+
 	FAnyTypesRegistry& FAnyTypesRegistry::GetInstance()
 	{
 		static FAnyTypesRegistry Instance;
@@ -21,20 +31,34 @@ namespace UE::Dataflow
 		{
 			return true;
 		}
-		if (const FSupportTypeFunction* SupportFuncA = SupportTypeFunctionByName.Find(TypeA))
+		if (const FTypeInfo* TypeInfoA = TypeInfosByName.Find(TypeA))
 		{
-			if ((*SupportFuncA)(TypeB))
+			if (TypeInfoA->SupportTypeFunction && (*TypeInfoA->SupportTypeFunction)(TypeB))
 			{
 				return true;
 			}
 		}
-		if (const FSupportTypeFunction* SupportFuncB = SupportTypeFunctionByName.Find(TypeB))
+		if (const FTypeInfo* TypeInfoB = TypeInfosByName.Find(TypeB))
 		{
-			if ((*SupportFuncB)(TypeA))
+			if (TypeInfoB->SupportTypeFunction && (*TypeInfoB->SupportTypeFunction)(TypeA))
 			{
 				return true;
 			}
 		}
 		return false;
+	}
+
+	FName FAnyTypesRegistry::GetStorageType(FName Type) const
+	{
+		if (const FTypeInfo* TypeInfo = TypeInfosByName.Find(Type))
+		{
+			return TypeInfo->StorageType;
+		}
+		return NAME_None;
+	}
+
+	bool FAnyTypesRegistry::IsAnyType(FName Type) const
+	{
+		return TypeInfosByName.Contains(Type);
 	}
 };
