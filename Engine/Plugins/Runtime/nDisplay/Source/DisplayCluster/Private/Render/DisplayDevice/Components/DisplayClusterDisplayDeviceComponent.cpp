@@ -38,7 +38,7 @@ void UDisplayClusterDisplayDeviceComponent::UpdateDisplayDeviceProxyImpl(IDispla
 		return;
 	}
 
-	if (!bEnableRenderPass || !ColorConversionSettings.IsValid() || !InConfiguration.IsTechvisEnabled())
+	if (!bEnableRenderPass || !ColorConversionSettings.IsValid())
 	{
 		// OCIO for preview is disabled
 		DisplayDeviceProxy.Reset();
