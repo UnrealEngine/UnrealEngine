@@ -150,37 +150,28 @@ void FChaosVDParticleDataComponentVisualizer::DrawVisualization(const UActorComp
 	VisualizationContext.DebugDrawSettings = VisualizationSettings;
 	VisualizationContext.SolverDataSelectionObject = CVDScene->GetSolverDataSelectionObject().Pin();
 
-	
-
 	if (!VisualizationContext.IsVisualizationFlagEnabled(EChaosVDParticleDataVisualizationFlags::EnableDraw))
 	{
 		return;
 	}
 
+	FChaosVDSceneParticle* SelectedParticle = ParticleDataComponent->GetSelectedParticle();
+
 	if (VisualizationContext.IsVisualizationFlagEnabled(EChaosVDParticleDataVisualizationFlags::DrawDataOnlyForSelectedParticle))
 	{
-		VisualizationContext.bIsSelectedData = true;
-		ParticleDataComponent->VisitSelectedParticleData([this, PDI, View, &VisualizationContext, Component](const TSharedPtr<const FChaosVDParticleDataWrapper>& InParticleDataViewer)
+		if (SelectedParticle)
 		{
-			DrawVisualizationForParticleData(Component, PDI, View, VisualizationContext, InParticleDataViewer);
-
-			return true;
-		});
+			VisualizationContext.bIsSelectedData = true;
+			DrawVisualizationForParticleData(Component, PDI, View, VisualizationContext, *SelectedParticle);
+		}
 	}
 	else
 	{
-		int32 SelectedParticleID = INDEX_NONE;
-
-		FChaosVDSceneParticle* SelectedParticle = ParticleDataComponent->GetSelectedParticle();
-		if (TSharedPtr<const FChaosVDParticleDataWrapper> SelectedParticleData = SelectedParticle ? SelectedParticle->GetParticleData() : nullptr)
+		ParticleDataComponent->VisitAllParticleInstances([this, PDI, View, &VisualizationContext, Component, SelectedParticle](const TSharedRef<FChaosVDSceneParticle>& InParticleDataViewer)
 		{
-			SelectedParticleID = SelectedParticleData->ParticleIndex;
-		}
-
-		ParticleDataComponent->VisitAllParticleData([this, PDI, View, &VisualizationContext, Component, SelectedParticleID](const TSharedPtr<const FChaosVDParticleDataWrapper>& InParticleDataViewer)
-		{
-			VisualizationContext.bIsSelectedData = InParticleDataViewer && InParticleDataViewer->ParticleIndex == SelectedParticleID;
-			DrawVisualizationForParticleData(Component, PDI, View, VisualizationContext, InParticleDataViewer);
+			FChaosVDSceneParticle& ParticleInstanceRef = InParticleDataViewer.Get();
+			VisualizationContext.bIsSelectedData = SelectedParticle && (SelectedParticle == &ParticleInstanceRef);
+			DrawVisualizationForParticleData(Component, PDI, View, VisualizationContext, ParticleInstanceRef);
 
 			// If we reach the debug draw limit for this frame, there is no need to continue processing particles
 			return FChaosVDDebugDrawUtils::CanDebugDraw();
@@ -237,7 +228,7 @@ void FChaosVDParticleDataComponentVisualizer::DrawParticleVector(FPrimitiveDrawI
 	FChaosVDDebugDrawUtils::DrawArrowVector(PDI, StartLocation, StartLocation +  InVisualizationContext.DebugDrawSettings->GetScaleFortDataID(VectorID) * InVector, FText::AsCultureInvariant(DebugText), InVisualizationContext.DebugDrawSettings->ColorSettings.GetColorForDataID(VectorID, InVisualizationContext.bIsSelectedData),  InVisualizationContext.DebugDrawSettings->DepthPriority, LineThickness);
 }
 
-void FChaosVDParticleDataComponentVisualizer::DrawVisualizationForParticleData(const UActorComponent* Component, FPrimitiveDrawInterface* PDI, const FSceneView* View, const FChaosVDParticleDataVisualizationContext& InVisualizationContext, const TSharedPtr<const FChaosVDParticleDataWrapper>& InParticleDataViewer)
+void FChaosVDParticleDataComponentVisualizer::DrawVisualizationForParticleData(const UActorComponent* Component, FPrimitiveDrawInterface* PDI, const FSceneView* View, const FChaosVDParticleDataVisualizationContext& InVisualizationContext, const FChaosVDSceneParticle& InParticleInstance)
 {
 	using namespace Chaos::VisualDebugger::ParticleDataUnitsStrings;
 
@@ -256,41 +247,56 @@ void FChaosVDParticleDataComponentVisualizer::DrawVisualizationForParticleData(c
 		return;
 	}
 
-	const FVector& OwnerLocation = InVisualizationContext.SpaceTransform.TransformPosition(InParticleDataViewer->ParticlePositionRotation.MX);
 
-	// TODO: See how expensive is get the bounds. It is not something we have recorded
-	constexpr float VisibleRadius = 50.0f;
-	if (!View->ViewFrustum.IntersectSphere(OwnerLocation, VisibleRadius))
+
+	FBox ParticleBounds = InParticleInstance.GetBoundingBox();
+
+	if (!View->ViewFrustum.IntersectBox(ParticleBounds.GetCenter(), ParticleBounds.GetExtent()))
 	{
 		// If this particle location is not even visible, just ignore it.
 		return;
 	}
 
-	const FQuat& OwnerRotation =  InVisualizationContext.SpaceTransform.TransformRotation(InParticleDataViewer->ParticlePositionRotation.MR);
-	const FVector OwnerCoMLocation = InVisualizationContext.SpaceTransform.TransformPosition(InParticleDataViewer->ParticlePositionRotation.MX + (InParticleDataViewer->ParticlePositionRotation.MR *  InParticleDataViewer->ParticleMassProps.MCenterOfMass));
+	TSharedPtr<const FChaosVDParticleDataWrapper> ParticleData = InParticleInstance.GetParticleData();
+
+	if (!ParticleData)
+	{
+		return;
+	}
+
+	const FVector& OwnerLocation = InVisualizationContext.SpaceTransform.TransformPosition(ParticleData->ParticlePositionRotation.MX);
+
+	const FQuat& OwnerRotation =  InVisualizationContext.SpaceTransform.TransformRotation(ParticleData->ParticlePositionRotation.MR);
+	const FVector OwnerCoMLocation = InVisualizationContext.SpaceTransform.TransformPosition(ParticleData->ParticlePositionRotation.MX + (ParticleData->ParticlePositionRotation.MR *  ParticleData->ParticleMassProps.MCenterOfMass));
 	
-	FChaosVDScopedParticleHitProxy ScopedHitProxy(PDI, new HChaosVDComponentVisProxy(Component, InVisualizationContext.SolverDataSelectionObject->MakeSelectionHandle(ConstCastSharedPtr<FChaosVDParticleDataWrapper>(InParticleDataViewer))));
+	FChaosVDScopedParticleHitProxy ScopedHitProxy(PDI, new HChaosVDComponentVisProxy(Component, InVisualizationContext.SolverDataSelectionObject->MakeSelectionHandle(ConstCastSharedPtr<FChaosVDParticleDataWrapper>(ParticleData))));
 
 	constexpr float DefaultLineThickness = 1.5f;
 	constexpr float SelectedLineThickness = 3.5f;
 	const float LineThickness = InVisualizationContext.bIsSelectedData ? SelectedLineThickness : DefaultLineThickness;
-	
 
-	if (InParticleDataViewer->ParticleVelocities.HasValidData())
+	if (InVisualizationContext.IsVisualizationFlagEnabled(EChaosVDParticleDataVisualizationFlags::Bounds))
 	{
-		DrawParticleVector(PDI, OwnerCoMLocation, InParticleDataViewer->ParticleVelocities.MV,EChaosVDParticleDataVisualizationFlags::Velocity, InVisualizationContext, LineThickness); 
-		DrawParticleVector(PDI, OwnerCoMLocation, InParticleDataViewer->ParticleVelocities.MW,EChaosVDParticleDataVisualizationFlags::AngularVelocity, InVisualizationContext, LineThickness); 
+		FTransform Location;
+		Location.SetLocation(ParticleBounds.GetCenter());
+		FChaosVDDebugDrawUtils::DrawBox(PDI, ParticleBounds.GetExtent(), FColor::Red, Location, FText::GetEmpty(), InVisualizationContext.DebugDrawSettings->DepthPriority, LineThickness);
 	}
 
-	if (InParticleDataViewer->ParticleDynamics.HasValidData())
+	if (ParticleData->ParticleVelocities.HasValidData())
 	{
-		DrawParticleVector(PDI, OwnerCoMLocation, InParticleDataViewer->ParticleDynamics.MAcceleration,EChaosVDParticleDataVisualizationFlags::Acceleration, InVisualizationContext, LineThickness); 
-		DrawParticleVector(PDI, OwnerCoMLocation, InParticleDataViewer->ParticleDynamics.MAngularAcceleration,EChaosVDParticleDataVisualizationFlags::AngularAcceleration, InVisualizationContext, LineThickness); 
-		DrawParticleVector(PDI, OwnerCoMLocation, InParticleDataViewer->ParticleDynamics.MLinearImpulseVelocity,EChaosVDParticleDataVisualizationFlags::LinearImpulse, InVisualizationContext, LineThickness); 
-		DrawParticleVector(PDI, OwnerCoMLocation, InParticleDataViewer->ParticleDynamics.MAngularImpulseVelocity,EChaosVDParticleDataVisualizationFlags::AngularImpulse, InVisualizationContext, LineThickness);
+		DrawParticleVector(PDI, OwnerCoMLocation, ParticleData->ParticleVelocities.MV,EChaosVDParticleDataVisualizationFlags::Velocity, InVisualizationContext, LineThickness); 
+		DrawParticleVector(PDI, OwnerCoMLocation, ParticleData->ParticleVelocities.MW,EChaosVDParticleDataVisualizationFlags::AngularVelocity, InVisualizationContext, LineThickness); 
 	}
 
-	if (InParticleDataViewer->ParticleMassProps.HasValidData())
+	if (ParticleData->ParticleDynamics.HasValidData())
+	{
+		DrawParticleVector(PDI, OwnerCoMLocation, ParticleData->ParticleDynamics.MAcceleration,EChaosVDParticleDataVisualizationFlags::Acceleration, InVisualizationContext, LineThickness); 
+		DrawParticleVector(PDI, OwnerCoMLocation, ParticleData->ParticleDynamics.MAngularAcceleration,EChaosVDParticleDataVisualizationFlags::AngularAcceleration, InVisualizationContext, LineThickness); 
+		DrawParticleVector(PDI, OwnerCoMLocation, ParticleData->ParticleDynamics.MLinearImpulseVelocity,EChaosVDParticleDataVisualizationFlags::LinearImpulse, InVisualizationContext, LineThickness); 
+		DrawParticleVector(PDI, OwnerCoMLocation, ParticleData->ParticleDynamics.MAngularImpulseVelocity,EChaosVDParticleDataVisualizationFlags::AngularImpulse, InVisualizationContext, LineThickness);
+	}
+
+	if (ParticleData->ParticleMassProps.HasValidData())
 	{
 		if (InVisualizationContext.IsVisualizationFlagEnabled(EChaosVDParticleDataVisualizationFlags::CenterOfMass))
 		{
@@ -306,11 +312,11 @@ void FChaosVDParticleDataComponentVisualizer::DrawVisualizationForParticleData(c
 	}
 
 	// TODO: This is a Proof of concept to test how debug draw connectivity data will look
-	if (InParticleDataViewer->ParticleCluster.HasValidData())
+	if (ParticleData->ParticleCluster.HasValidData())
 	{
 		if (InVisualizationContext.IsVisualizationFlagEnabled(EChaosVDParticleDataVisualizationFlags::ClusterConnectivityEdge))
 		{
-			for (const FChaosVDConnectivityEdge& ConnectivityEdge : InParticleDataViewer->ParticleCluster.ConnectivityEdges)
+			for (const FChaosVDConnectivityEdge& ConnectivityEdge : ParticleData->ParticleCluster.ConnectivityEdges)
 			{
 				if (const TSharedPtr<FChaosVDScene> ScenePtr = InVisualizationContext.CVDScene.Pin())
 				{

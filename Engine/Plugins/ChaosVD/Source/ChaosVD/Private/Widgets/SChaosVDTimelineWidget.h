@@ -50,6 +50,7 @@ enum class EChaosVDTimelineElementIDFlags : uint16
 ENUM_CLASS_FLAGS(EChaosVDTimelineElementIDFlags)
 
 DECLARE_DELEGATE_OneParam(FChaosVDFrameChangedDelegate, int32)
+DECLARE_DELEGATE(FChaosVDFrameScrubDelegate)
 
 /** Simple timeline control widget */
 class SChaosVDTimelineWidget : public SCompoundWidget
@@ -65,6 +66,8 @@ public:
 		SLATE_ATTRIBUTE(bool, IsPlaying)
 		SLATE_EVENT(FChaosVDFrameChangedDelegate, OnFrameChanged)
 		SLATE_EVENT(FChaosControlButtonClicked, OnButtonClicked)
+		SLATE_EVENT(FChaosVDFrameScrubDelegate, OnTimelineScrubStart)
+		SLATE_EVENT(FChaosVDFrameScrubDelegate, OnTimelineScrubEnd)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs);
@@ -95,6 +98,11 @@ protected:
 	int32 GetCurrentMinFrames() const;
 	int32 GetCurrentMaxFrames() const;
 
+	void HandleTimelineScrubStart();
+	void HandleTimelineScrubEnd();
+
+	TOptional<float> PendingValueChange = 0.0f;
+
 	TSharedPtr<SSlider> TimelineSlider;
 
 	TAttribute<int32> CurrentFrame = 0;
@@ -106,6 +114,8 @@ protected:
 
 	FChaosVDFrameChangedDelegate FrameChangedDelegate;
 	FChaosControlButtonClicked ButtonClickedDelegate;
+	FChaosVDFrameScrubDelegate TimelineScrubStartDelegate;
+	FChaosVDFrameScrubDelegate TimelineScrubEndDelegate;
 
 	TAttribute<EChaosVDTimelineElementIDFlags> ElementVisibilityFlags = EChaosVDTimelineElementIDFlags::All;
 

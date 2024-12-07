@@ -107,6 +107,36 @@ struct FChaosVDBaseSceneObject
 	{
 		CachedRowHandle = Handle;
 	}
+	
+	enum class EStreamingState
+	{
+		Visible,
+		Hidden
+	};
+
+	void SetStreamingState(EStreamingState NewState)
+	{
+		StreamingState = NewState;
+	}
+	
+	EStreamingState GetStreamingState() const
+	{
+		return StreamingState;
+	}
+
+	virtual void SyncStreamingState()
+	{
+	}
+
+	virtual FBox GetStreamingBounds() const
+	{
+		return FBox(EForceInit::ForceInitToZero);
+	}
+
+	virtual int32 GetStreamingID() const
+	{
+		return INDEX_NONE;
+	}
 
 protected:
 	TWeakPtr<FChaosVDBaseSceneObject> Parent = nullptr;
@@ -118,5 +148,7 @@ protected:
 	UE::Editor::DataStorage::RowHandle CachedRowHandle = UE::Editor::DataStorage::InvalidRowHandle;
 	
 	FName IconName = NAME_None;
+
+	EStreamingState StreamingState = EStreamingState::Hidden;
 };
 

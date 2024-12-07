@@ -10,14 +10,13 @@
 #include "Components/MeshComponent.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInterface.h"
-#include "Materials/MaterialInstanceDynamic.h"
 #include "TEDS/ChaosVDStructTypedElementData.h"
 #include "Visualizers/ChaosVDParticleDataComponentVisualizer.h"
 
 TObjectPtr<UChaosVDParticleVisualizationColorSettings> FChaosVDGeometryComponentUtils::CachedParticleColorSettings = nullptr;
 TObjectPtr<UChaosVDParticleVisualizationSettings> FChaosVDGeometryComponentUtils::CachedParticleVisualizationSettings = nullptr;
 
-FChaosVDMeshDataInstanceHandle::FChaosVDMeshDataInstanceHandle(int32 InInstanceIndex, UMeshComponent* InMeshComponent, int32 InParticleID, int32 InSolverID, const TSharedRef<FChaosVDExtractedGeometryDataHandle>& InSourceGeometryHandle)
+FChaosVDInstancedMeshData::FChaosVDInstancedMeshData(int32 InInstanceIndex, UMeshComponent* InMeshComponent, int32 InParticleID, int32 InSolverID, const TSharedRef<FChaosVDExtractedGeometryDataHandle>& InSourceGeometryHandle)
 : ExtractedGeometryHandle(InSourceGeometryHandle)
 {
 	InstanceState.MeshComponent = InMeshComponent;
@@ -43,10 +42,11 @@ FChaosVDMeshDataInstanceHandle::FChaosVDMeshDataInstanceHandle(int32 InInstanceI
 	InstanceState.ImplicitObjectInfo.bIsRootObject = ExtractedGeometryHandle->GetRootImplicitObject() == ExtractedGeometryHandle->GetImplicitObject();
 	InstanceState.ImplicitObjectInfo.ShapeInstanceIndex = ExtractedGeometryHandle->GetShapeInstanceIndex();
 	InstanceState.ImplicitObjectInfo.ImplicitObjectType = ExtractedGeometryHandle->GetTypeName();
+	InstanceState.ImplicitObjectInfo.ImplicitObjectTypeEnum = Chaos::GetInnerType(ExtractedGeometryHandle->GetImplicitObject()->GetType());
 	InstanceState.ImplicitObjectInfo.RelativeTransform = ExtractedGeometryHandle->GetRelativeTransform();	
 }
 
-void FChaosVDMeshDataInstanceHandle::SetWorldTransform(const FTransform& InTransform)
+void FChaosVDInstancedMeshData::SetWorldTransform(const FTransform& InTransform)
 {
 	const FTransform ExtractedRelativeTransform = ExtractedGeometryHandle->GetRelativeTransform();
 
@@ -56,23 +56,23 @@ void FChaosVDMeshDataInstanceHandle::SetWorldTransform(const FTransform& InTrans
 	
 	if (IChaosVDGeometryComponent* CVDGeometryComponent = Cast<IChaosVDGeometryComponent>(GetMeshComponent()))
 	{
-		CVDGeometryComponent->UpdateInstanceWorldTransform(AsShared(), InstanceState.CurrentWorldTransform);
+		CVDGeometryComponent->UpdateWorldTransformForInstance(AsShared());
 	}
 }
 
-void FChaosVDMeshDataInstanceHandle::SetInstanceColor(const FLinearColor& NewColor)
+void FChaosVDInstancedMeshData::SetInstanceColor(const FLinearColor& NewColor)
 {
 	if (InstanceState.CurrentGeometryColor != NewColor)
 	{
 		if (IChaosVDGeometryComponent* CVDGeometryComponent = Cast<IChaosVDGeometryComponent>(GetMeshComponent()))
 		{
-			CVDGeometryComponent->UpdateInstanceColor(AsShared(), NewColor);
 			InstanceState.CurrentGeometryColor = NewColor;
+			CVDGeometryComponent->UpdateColorForInstance(AsShared());
 		}
 	}
 }
 
-void FChaosVDMeshDataInstanceHandle::UpdateMeshComponentForCollisionData(const FChaosVDShapeCollisionData& InCollisionData)
+void FChaosVDInstancedMeshData::UpdateMeshComponentForCollisionData(const FChaosVDShapeCollisionData& InCollisionData)
 {
 	if (InCollisionData.bIsValid && InstanceState.CollisionData != InCollisionData)
 	{
@@ -98,12 +98,7 @@ void FChaosVDMeshDataInstanceHandle::UpdateMeshComponentForCollisionData(const F
 			{
 				if (RequiredMeshAttributes != CVDOldGeometryComponent->GetMeshComponentAttributeFlags())
 				{
-					if (InstanceState.bIsSelected)
-					{
-						CVDOldGeometryComponent->SetIsSelected(AsShared(), false);
-					}
-
-					CVDOldGeometryComponent->RemoveMeshInstance(AsShared());
+					CVDOldGeometryComponent->RemoveMeshInstance(AsShared(), IChaosVDGeometryComponent::ERemovalMode::Instant);
 
 					GeometryBuilderPtr->UpdateMeshDataInstance<UChaosVDInstancedStaticMeshComponent>(AsShared(), RequiredMeshAttributes);
 
@@ -118,15 +113,15 @@ void FChaosVDMeshDataInstanceHandle::UpdateMeshComponentForCollisionData(const F
 					// Reset the color so it is updated in the next Update color calls (which always happens after updating the shape instance data)
 					InstanceState.CurrentGeometryColor = FLinearColor(ForceInitToZero);
 		
-					CVDNewGeometryComponent->UpdateInstanceVisibility(AsShared(), InstanceState.bIsVisible);
-					CVDNewGeometryComponent->SetIsSelected(AsShared(), InstanceState.bIsSelected);
+					CVDNewGeometryComponent->UpdateVisibilityForInstance(AsShared());
+					CVDNewGeometryComponent->UpdateSelectionStateForInstance(AsShared());
 				}
 			}
 		}
 	}
 }
 
-void FChaosVDMeshDataInstanceHandle::SetGeometryCollisionData(const FChaosVDShapeCollisionData& InCollisionData)
+void FChaosVDInstancedMeshData::SetGeometryCollisionData(const FChaosVDShapeCollisionData&& InCollisionData)
 {
 	// If this is a static mesh component, we can't just update change the material. We need to remove this instance from the current component and move it to a
 	// component that has the correct translucent mesh
@@ -138,80 +133,40 @@ void FChaosVDMeshDataInstanceHandle::SetGeometryCollisionData(const FChaosVDShap
 	InstanceState.CollisionData = InCollisionData;
 }
 
-void FChaosVDMeshDataInstanceHandle::SetIsSelected(bool bInIsSelected)
+void FChaosVDInstancedMeshData::SetIsSelected(bool bInIsSelected)
 {
+	InstanceState.bIsSelected = bInIsSelected;
 	if (IChaosVDGeometryComponent* CVDGeometryComponent = Cast<IChaosVDGeometryComponent>(GetMeshComponent()))
 	{
-		CVDGeometryComponent->SetIsSelected(AsShared(), bInIsSelected);
+		CVDGeometryComponent->UpdateSelectionStateForInstance(AsShared());
 	}
-
-	InstanceState.bIsSelected = bInIsSelected;
 }
 
-void FChaosVDMeshDataInstanceHandle::SetVisibility(bool bInIsVisible)
+void FChaosVDInstancedMeshData::SetVisibility(bool bInIsVisible)
 {
 	if (InstanceState.bIsVisible != bInIsVisible)
 	{
+		InstanceState.bIsVisible = bInIsVisible;
+
 		if (IChaosVDGeometryComponent* CVDGeometryComponent = Cast<IChaosVDGeometryComponent>(GetMeshComponent()))
 		{
-			CVDGeometryComponent->UpdateInstanceVisibility(AsShared(), bInIsVisible);
-		}
-
-		InstanceState.bIsVisible = bInIsVisible;
-	}
-}
-
-void FChaosVDMeshDataInstanceHandle::HandleInstanceIndexUpdated(TArrayView<const FInstancedStaticMeshDelegates::FInstanceIndexUpdateData> InIndexUpdates)
-{
-	// When an index changes, we receive an array with all the indexes that were modified. We need to only act upon the update of for the index we are tracking in this handle
-	for (const FInstancedStaticMeshDelegates::FInstanceIndexUpdateData& IndexUpdateData : InIndexUpdates)
-	{
-		switch (IndexUpdateData.Type)
-		{
-			case FInstancedStaticMeshDelegates::EInstanceIndexUpdateType::Added:
-				break; // We don't need to process 'Added' updates as they can't affect existing IDs
-			case FInstancedStaticMeshDelegates::EInstanceIndexUpdateType::Relocated:
-				{
-					if (InstanceState.MeshInstanceIndex == IndexUpdateData.OldIndex)
-					{
-						InstanceState.MeshInstanceIndex = IndexUpdateData.Index;
-					}
-					break;
-				}
-
-			case FInstancedStaticMeshDelegates::EInstanceIndexUpdateType::Removed:
-			case FInstancedStaticMeshDelegates::EInstanceIndexUpdateType::Cleared:
-			case FInstancedStaticMeshDelegates::EInstanceIndexUpdateType::Destroyed:
-				{
-					if (InstanceState.MeshInstanceIndex == IndexUpdateData.Index)
-					{
-						InstanceState.MeshInstanceIndex = INDEX_NONE;
-					}
-					break;
-				}
-			default:
-				break;
+			CVDGeometryComponent->UpdateVisibilityForInstance(AsShared());
 		}
 	}
 }
 
-void FChaosVDGeometryComponentUtils::UpdateCollisionDataFromShapeArray(const TArray<FChaosVDShapeCollisionData>& InShapeArray, const TSharedRef<FChaosVDMeshDataInstanceHandle>& InInstanceHandle)
+void FChaosVDGeometryComponentUtils::UpdateCollisionDataFromShapeArray(TArrayView<FChaosVDShapeCollisionData> InShapeArray, const TSharedRef<FChaosVDInstancedMeshData>& InInstanceHandle)
 {
-	if (InShapeArray.IsEmpty())
-	{
-		return;
-	}
+	FChaosVDMeshDataInstanceState& InstanceState = InInstanceHandle->GetState();
 
-	const TSharedRef<FChaosVDExtractedGeometryDataHandle>& ExtractedGeometryHandle = InInstanceHandle->GetGeometryHandle();
-
-	const int32 ShapeInstanceIndex = ExtractedGeometryHandle->GetShapeInstanceIndex();
-	if (!InShapeArray.IsValidIndex(ShapeInstanceIndex))
+	if (UNLIKELY(!InShapeArray.IsValidIndex(InstanceState.ImplicitObjectInfo.ShapeInstanceIndex)))
 	{
 		const FName ImplicitObjectTypeName = InInstanceHandle->GetState().ImplicitObjectInfo.ImplicitObjectType;
+		const TSharedRef<FChaosVDExtractedGeometryDataHandle>& ExtractedGeometryHandle = InInstanceHandle->GetGeometryHandle();
 		const Chaos::FImplicitObject* RootImplicitObject = ExtractedGeometryHandle->GetRootImplicitObject();
 		const FName RootImplicitObjectTypeName = !InInstanceHandle->GetState().ImplicitObjectInfo.bIsRootObject && RootImplicitObject ? Chaos::GetImplicitObjectTypeName(Chaos::GetInnerType(RootImplicitObject->GetType())) : TEXT("None");
 		
-		FString ErrorMessage = FString::Printf(TEXT("[%s] Failed to find shape instance data at Index [%d] | Particle ID[%d] | Available Shape instance Data Num [%d] | Implicit Type [%s] - Root Implicit Type [%s] | This geometry will be hidden..."), ANSI_TO_TCHAR(__FUNCTION__), ShapeInstanceIndex, InInstanceHandle->GetOwningParticleID(), InShapeArray.Num(), *ImplicitObjectTypeName.ToString(), *RootImplicitObjectTypeName.ToString());
+		FString ErrorMessage = FString::Printf(TEXT("[%s] Failed to find shape instance data at Index [%d] | Particle ID[%d] | Available Shape instance Data Num [%d] | Implicit Type [%s] - Root Implicit Type [%s] | This geometry will be hidden..."), ANSI_TO_TCHAR(__FUNCTION__), InstanceState.ImplicitObjectInfo.ShapeInstanceIndex, InInstanceHandle->GetOwningParticleID(), InShapeArray.Num(), *ImplicitObjectTypeName.ToString(), *RootImplicitObjectTypeName.ToString());
 		
 		UE_LOG(LogChaosVDEditor, Verbose, TEXT("[%s]"), *ErrorMessage);
 
@@ -223,17 +178,17 @@ void FChaosVDGeometryComponentUtils::UpdateCollisionDataFromShapeArray(const TAr
 	else if (InInstanceHandle->bFailedToUpdateShapeInstanceData)
 	{
 		InInstanceHandle->bFailedToUpdateShapeInstanceData = false;
-		UE_LOG(LogChaosVDEditor, Verbose, TEXT("[%s] Recovered from failing to find shape instance data at Index [%d] | Particle ID[%d] | Available Shape instance Data Num [%d] | This geometry will be shown again..."), ANSI_TO_TCHAR(__FUNCTION__), ShapeInstanceIndex, InInstanceHandle->GetOwningParticleID(), InShapeArray.Num());
+		UE_LOG(LogChaosVDEditor, Verbose, TEXT("[%s] Recovered from failing to find shape instance data at Index [%d] | Particle ID[%d] | Available Shape instance Data Num [%d] | This geometry will be shown again..."), ANSI_TO_TCHAR(__FUNCTION__), InstanceState.ImplicitObjectInfo.ShapeInstanceIndex, InInstanceHandle->GetOwningParticleID(), InShapeArray.Num());
 	}
 
-	FChaosVDShapeCollisionData CollisionDataToUpdate = InShapeArray[ShapeInstanceIndex];
-	CollisionDataToUpdate.bIsComplex = FChaosVDGeometryBuilder::DoesImplicitContainType(ExtractedGeometryHandle->GetImplicitObject(), Chaos::ImplicitObjectType::HeightField) || FChaosVDGeometryBuilder::DoesImplicitContainType(ExtractedGeometryHandle->GetImplicitObject(), Chaos::ImplicitObjectType::TriangleMesh);
+	FChaosVDShapeCollisionData CollisionDataToUpdate = InShapeArray[InstanceState.ImplicitObjectInfo.ShapeInstanceIndex];
+	CollisionDataToUpdate.bIsComplex = InstanceState.ImplicitObjectInfo.ImplicitObjectTypeEnum == Chaos::ImplicitObjectType::HeightField || InstanceState.ImplicitObjectInfo.ImplicitObjectTypeEnum == Chaos::ImplicitObjectType::TriangleMesh;
 	CollisionDataToUpdate.bIsValid = true;
 
-	InInstanceHandle->SetGeometryCollisionData(CollisionDataToUpdate);
+	InInstanceHandle->SetGeometryCollisionData(MoveTemp(CollisionDataToUpdate));
 }
 
-void FChaosVDGeometryComponentUtils::UpdateMeshColor(const TSharedPtr<FChaosVDMeshDataInstanceHandle>& InInstanceHandle, const FChaosVDParticleDataWrapper& InParticleData, bool bIsServer)
+void FChaosVDGeometryComponentUtils::UpdateMeshColor(const TSharedRef<FChaosVDInstancedMeshData>& InInstanceHandle, const FChaosVDParticleDataWrapper& InParticleData, bool bIsServer)
 {
 	const FChaosVDShapeCollisionData& ShapeData = InInstanceHandle->GetGeometryCollisionData();
 	const bool bIsQueryOnly = ShapeData.bQueryCollision && !ShapeData.bSimCollision;
@@ -249,13 +204,8 @@ void FChaosVDGeometryComponentUtils::UpdateMeshColor(const TSharedPtr<FChaosVDMe
 	}
 }
 
-void FChaosVDGeometryComponentUtils::UpdateMeshVisibility(const TSharedPtr<FChaosVDMeshDataInstanceHandle>& InInstanceHandle, const FChaosVDParticleDataWrapper& InParticleData, bool bIsActive)
+void FChaosVDGeometryComponentUtils::UpdateMeshVisibility(const TSharedRef<FChaosVDInstancedMeshData>& InInstanceHandle, const FChaosVDParticleDataWrapper& InParticleData, bool bIsActive)
 {
-	if (!InInstanceHandle)
-	{
-		return;
-	}
-
 	if (!bIsActive)
 	{
 		InInstanceHandle->SetVisibility(bIsActive);
@@ -280,7 +230,7 @@ void FChaosVDGeometryComponentUtils::UpdateMeshVisibility(const TSharedPtr<FChao
 		// TODO: Re-visit the way we determine visibility of the meshes.
 		// Now that the options have grown and they will continue to do so, these checks are becoming hard to read and extend
 
-		const bool bIsHeightfield = InInstanceHandle->GetGeometryHandle()->GetImplicitObject() && Chaos::GetInnerType(InInstanceHandle->GetGeometryHandle()->GetImplicitObject()->GetType()) == Chaos::ImplicitObjectType::HeightField;
+		const bool bIsHeightfield = InInstanceHandle->GetState().ImplicitObjectInfo.ImplicitObjectTypeEnum == Chaos::ImplicitObjectType::HeightField;
 
 		if (bIsHeightfield && EnumHasAnyFlags(CurrentVisibilityFlags, EChaosVDGeometryVisibilityFlags::ShowHeightfields))
 		{
@@ -308,15 +258,10 @@ void FChaosVDGeometryComponentUtils::UpdateMeshVisibility(const TSharedPtr<FChao
 	}
 }
 
-FLinearColor FChaosVDGeometryComponentUtils::GetGeometryParticleColor(const TSharedPtr<FChaosVDExtractedGeometryDataHandle>& InGeometryHandle, const FChaosVDParticleDataWrapper& InParticleData, bool bIsServer)
+FLinearColor FChaosVDGeometryComponentUtils::GetGeometryParticleColor(const TSharedRef<FChaosVDExtractedGeometryDataHandle>& InGeometryHandle, const FChaosVDParticleDataWrapper& InParticleData, bool bIsServer)
 {
 	constexpr FLinearColor DefaultColor(0.088542f, 0.088542f, 0.088542f);
 	FLinearColor ColorToApply = DefaultColor;
-
-	if (!InGeometryHandle)
-	{
-		return ColorToApply;
-	}
 
 	const UChaosVDParticleVisualizationColorSettings* VisualizationSettings = GetParticleColorSettings();
 	if (!VisualizationSettings)
@@ -412,7 +357,7 @@ UMaterialInterface* FChaosVDGeometryComponentUtils::GetBaseMaterialForType(EChao
 	}	
 }
 
-void Chaos::VisualDebugger::SelectParticleWithGeometryInstance(const TSharedRef<FChaosVDScene>& InScene, FChaosVDSceneParticle* Particle, const TSharedPtr<FChaosVDMeshDataInstanceHandle>& InMeshDataHandle)
+void Chaos::VisualDebugger::SelectParticleWithGeometryInstance(const TSharedRef<FChaosVDScene>& InScene, FChaosVDSceneParticle* Particle, const TSharedPtr<FChaosVDInstancedMeshData>& InMeshDataHandle)
 {
 	InScene->SetSelectedObject(nullptr);
 

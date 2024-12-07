@@ -14,26 +14,20 @@ uint32 UChaosVDStaticMeshComponent::GetGeometryKey() const
 	return CurrentGeometryKey;
 }
 
-void UChaosVDStaticMeshComponent::UpdateInstanceVisibility(const TSharedPtr<FChaosVDMeshDataInstanceHandle>& InInstanceHandle, bool bIsVisible)
+void UChaosVDStaticMeshComponent::UpdateVisibilityForInstance(const TSharedRef<FChaosVDInstancedMeshData>& InInstanceHandle)
 {
-	if (!InInstanceHandle.IsValid())
-	{
-		UE_LOG(LogChaosVDEditor, Warning, TEXT("[%s] Attempted to update a mesh instance using an invalid handle. No instances were updated"), ANSI_TO_TCHAR(__FUNCTION__));
-		return;
-	}
-
 	if (InInstanceHandle->GetMeshComponent() != this)
 	{
 		UE_LOG(LogChaosVDEditor, Error, TEXT("[%s] Attempted to update a mesh instance using a handle from another component. No instances were updated | Handle Component [%s] | Current Component [%s]"), ANSI_TO_TCHAR(__FUNCTION__), *GetNameSafe(InInstanceHandle->GetMeshComponent()), *GetNameSafe(this));
 		return;
 	}
 
-	SetVisibility(bIsVisible);
+	SetVisibility(InInstanceHandle->GetState().bIsVisible);
 }
 
-void UChaosVDStaticMeshComponent::SetIsSelected(const TSharedPtr<FChaosVDMeshDataInstanceHandle>& InInstanceHandle, bool bIsSelected)
+void UChaosVDStaticMeshComponent::UpdateSelectionStateForInstance(const TSharedRef<FChaosVDInstancedMeshData>& InInstanceHandle)
 {
-	bIsOwningParticleSelected = bIsSelected;
+	bIsOwningParticleSelected = InInstanceHandle->GetState().bIsSelected;
 
 	PushSelectionToProxy();
 }
@@ -43,20 +37,16 @@ bool UChaosVDStaticMeshComponent::ShouldRenderSelected() const
 	return bIsOwningParticleSelected;
 }
 
-void UChaosVDStaticMeshComponent::UpdateInstanceColor(const TSharedPtr<FChaosVDMeshDataInstanceHandle>& InInstanceHandle, FLinearColor NewColor)
+void UChaosVDStaticMeshComponent::UpdateColorForInstance(const TSharedRef<FChaosVDInstancedMeshData>& InInstanceHandle)
 {
-	if (!InInstanceHandle.IsValid())
-	{
-		UE_LOG(LogChaosVDEditor, Warning, TEXT("[%s] Attempted to update a mesh instance using an invalid handle. No instances were updated"), ANSI_TO_TCHAR(__FUNCTION__));
-		return;
-	}
-
 	if (InInstanceHandle->GetMeshComponent() != this)
 	{
 		UE_LOG(LogChaosVDEditor, Error, TEXT("[%s] Attempted to update a mesh instance using a handle from another component. No instances were updated | Handle Component [%s] | Current Component [%s]"), ANSI_TO_TCHAR(__FUNCTION__), *GetNameSafe(InInstanceHandle->GetMeshComponent()), *GetNameSafe(this));
 		return;
 	}
-	
+
+	FLinearColor NewColor = InInstanceHandle->GetInstanceColor();
+
 	const bool bIsSolidColor = FMath::IsNearlyEqual(NewColor.A, 1.0f);
 
 	bool bHasOpaqueMaterial = !EnumHasAnyFlags(MeshComponentAttributeFlags, EChaosVDMeshAttributesFlags::TranslucentGeometry);
@@ -79,26 +69,21 @@ void UChaosVDStaticMeshComponent::UpdateInstanceColor(const TSharedPtr<FChaosVDM
 	}
 }
 
-void UChaosVDStaticMeshComponent::UpdateInstanceWorldTransform(const TSharedPtr<FChaosVDMeshDataInstanceHandle>& InInstanceHandle, const FTransform& InTransform)
+void UChaosVDStaticMeshComponent::UpdateWorldTransformForInstance(const TSharedRef<FChaosVDInstancedMeshData>& InInstanceHandle)
 {
-	if (!InInstanceHandle.IsValid())
-	{
-		UE_LOG(LogChaosVDEditor, Warning, TEXT("[%s] Attempted to update a mesh instance using an invalid handle. No instances were updated"), ANSI_TO_TCHAR(__FUNCTION__));
-		return;
-	}
-
 	if (InInstanceHandle->GetMeshComponent() != this)
 	{
 		UE_LOG(LogChaosVDEditor, Error, TEXT("[%s] Attempted to update a mesh instance using a handle from another component. No instances were updated | Handle Component [%s] | Current Component [%s]"), ANSI_TO_TCHAR(__FUNCTION__), *GetNameSafe(InInstanceHandle->GetMeshComponent()), *GetNameSafe(this));
 		return;
 	}
 
-	SetWorldTransform(InTransform);
+	SetWorldTransform(InInstanceHandle->GetWorldTransform());
 }
 
 void UChaosVDStaticMeshComponent::Reset()
 {
 	bIsMeshReady = false;
+	bIsDestroyed = false;
 	MeshReadyDelegate = FChaosVDMeshReadyDelegate();
 	ComponentEmptyDelegate = FChaosVDMeshComponentEmptyDelegate();
 
@@ -108,12 +93,12 @@ void UChaosVDStaticMeshComponent::Reset()
 	CurrentGeometryKey = 0;
 }
 
-TSharedPtr<FChaosVDMeshDataInstanceHandle> UChaosVDStaticMeshComponent::AddMeshInstance(const FTransform InstanceTransform, bool bIsWorldSpace, const TSharedRef<FChaosVDExtractedGeometryDataHandle>& InGeometryHandle, int32 ParticleID, int32 SolverID)
+TSharedPtr<FChaosVDInstancedMeshData> UChaosVDStaticMeshComponent::AddMeshInstance(const FTransform InstanceTransform, bool bIsWorldSpace, const TSharedRef<FChaosVDExtractedGeometryDataHandle>& InGeometryHandle, int32 ParticleID, int32 SolverID)
 {
 	// Static meshes only have one instance
 	constexpr int32 StaticMeshInstanceIndex = 0;
 
-	CurrentMeshDataHandle = MakeShared<FChaosVDMeshDataInstanceHandle>(StaticMeshInstanceIndex, this, ParticleID, SolverID, InGeometryHandle);
+	CurrentMeshDataHandle = MakeShared<FChaosVDInstancedMeshData>(StaticMeshInstanceIndex, this, ParticleID, SolverID, InGeometryHandle);
 
 	const uint32 NewHandleGeometryKey = InGeometryHandle->GetGeometryKey();
 
@@ -127,24 +112,22 @@ TSharedPtr<FChaosVDMeshDataInstanceHandle> UChaosVDStaticMeshComponent::AddMeshI
 	return CurrentMeshDataHandle;
 }
 
-void UChaosVDStaticMeshComponent::AddMeshInstanceForHandle(TSharedPtr<FChaosVDMeshDataInstanceHandle> MeshDataHandle, const FTransform InstanceTransform, bool bIsWorldSpace, const TSharedRef<FChaosVDExtractedGeometryDataHandle>& InGeometryHandle, int32 ParticleID, int32 SolverID)
+void UChaosVDStaticMeshComponent::AddExistingMeshInstance(const TSharedRef<FChaosVDInstancedMeshData>& InMeshDataHandle)
 {
 	// Static meshes only have one instance
 	constexpr int32 StaticMeshInstanceIndex = 0;
 
-	const uint32 NewHandleGeometryKey = InGeometryHandle->GetGeometryKey();
+	const uint32 NewHandleGeometryKey = InMeshDataHandle->ExtractedGeometryHandle->GetGeometryKey();
 	if (!UpdateGeometryKey(NewHandleGeometryKey))
 	{
 		return;
 	}
 
-	MeshDataHandle->SetMeshInstanceIndex(StaticMeshInstanceIndex);
-	MeshDataHandle->SetMeshComponent(this);
-	
-	CurrentMeshDataHandle->SetWorldTransform(InstanceTransform);
+	InMeshDataHandle->SetMeshInstanceIndex(StaticMeshInstanceIndex);
+	InMeshDataHandle->SetMeshComponent(this);
 }
 
-void UChaosVDStaticMeshComponent::RemoveMeshInstance(TSharedPtr<FChaosVDMeshDataInstanceHandle> InHandleToRemove)
+void UChaosVDStaticMeshComponent::RemoveMeshInstance(const TSharedRef<FChaosVDInstancedMeshData>& InHandleToRemove, ERemovalMode Mode)
 {
 	SetStaticMesh(nullptr);
 	CurrentMeshDataHandle = nullptr;
@@ -169,6 +152,8 @@ EChaosVDMaterialType UChaosVDStaticMeshComponent::GetMaterialType() const
 void UChaosVDStaticMeshComponent::OnDisposed()
 {
 	Reset();
+
+	bIsDestroyed = true;
 
 	SetRelativeTransform(FTransform::Identity);
 
@@ -200,14 +185,9 @@ bool UChaosVDStaticMeshComponent::UpdateGeometryKey(uint32 NewHandleGeometryKey)
 	return true;
 }
 
-TSharedPtr<FChaosVDMeshDataInstanceHandle> UChaosVDStaticMeshComponent::GetMeshDataInstanceHandle(int32 InstanceIndex) const
+TSharedPtr<FChaosVDInstancedMeshData> UChaosVDStaticMeshComponent::GetMeshDataInstanceHandle(int32 InstanceIndex) const
 {
 	return CurrentMeshDataHandle;
-}
-
-TArrayView<TSharedPtr<FChaosVDMeshDataInstanceHandle>> UChaosVDStaticMeshComponent::GetMeshDataInstanceHandles()
-{
-	return TArrayView<TSharedPtr<FChaosVDMeshDataInstanceHandle>>(&CurrentMeshDataHandle, 1);
 }
 
 void UChaosVDStaticMeshComponent::Initialize()

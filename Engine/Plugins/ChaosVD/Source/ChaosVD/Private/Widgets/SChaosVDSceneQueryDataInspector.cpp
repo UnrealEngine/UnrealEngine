@@ -446,8 +446,8 @@ FReply SChaosVDSceneQueryDataInspector::SelectParticleForCurrentQueryData() cons
 		// TODO : This will not work properly when the visited shape was a Union within a union
 		// CVD currently doesn't support multi selection, so we can't easily select all mesh instances that represent a union within a union
 		// We need to revisit this when multi selection support is added. Jira for tracking UE-212733
-		const TConstArrayView<TSharedRef<FChaosVDMeshDataInstanceHandle>> AvailableMeshInstances = ParticleActor->GetMeshInstances();
-		for (const TSharedRef<FChaosVDMeshDataInstanceHandle>& MeshInstance : AvailableMeshInstances)
+		const TConstArrayView<TSharedRef<FChaosVDInstancedMeshData>> AvailableMeshInstances = ParticleActor->GetMeshInstances();
+		for (const TSharedRef<FChaosVDInstancedMeshData>& MeshInstance : AvailableMeshInstances)
 		{
 			if (MeshInstance->GetState().ImplicitObjectInfo.ShapeInstanceIndex == ShapeInstanceIndexToSelect)
 			{

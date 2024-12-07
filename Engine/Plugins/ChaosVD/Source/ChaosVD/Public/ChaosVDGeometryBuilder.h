@@ -55,7 +55,7 @@ public:
 	}
 
 	virtual ~FChaosVDGeometryBuilder() override;
-	
+
 	void Initialize(const TWeakPtr<FChaosVDScene>& ChaosVDScene);
 	void DeInitialize();
 
@@ -137,7 +137,7 @@ public:
 	 * @param InExtractedGeometryDataHandle Handle to the extracted geometry data the new component will use
 	 * */
 	template<typename ComponentType>
-	TSharedPtr<FChaosVDMeshDataInstanceHandle> CreateMeshDataInstance(const FChaosVDParticleDataWrapper& InOwningParticleData, const TSharedPtr<FChaosVDExtractedGeometryDataHandle>& InExtractedGeometryDataHandle);
+	TSharedPtr<FChaosVDInstancedMeshData> CreateMeshDataInstance(const FChaosVDParticleDataWrapper& InOwningParticleData, const TSharedRef<FChaosVDExtractedGeometryDataHandle>& InExtractedGeometryDataHandle);
 
 	/**
 	 * Finds or creates a Mesh component compatible with the provided mesh data handle, and updates the handle to use that new component.
@@ -146,7 +146,7 @@ public:
 	 * @param MeshAttributes Attributes of the mesh that the new component needs to be compativle with
 	 * */
 	template<typename ComponentType>
-	void UpdateMeshDataInstance(TSharedPtr<FChaosVDMeshDataInstanceHandle> HandleToUpdate, EChaosVDMeshAttributesFlags MeshAttributes);
+	void UpdateMeshDataInstance(const TSharedRef<FChaosVDInstancedMeshData>& InHandleToUpdate, EChaosVDMeshAttributesFlags MeshAttributes);
 
 	/**
 	 * Destroys a Mesh component that will not longer be used.
@@ -161,13 +161,15 @@ public:
 	void RequestMaterialUpdate(UMeshComponent* MeshComponent);
 
 private:
+	
+	void CachePreBuiltMeshes();
 
 	/** Gets a ptr to a fully initialized Mesh component compatible with the provided geometry handle and mesh attribute flags, ready to accept a new mesh instance
 	 * @param GeometryDataHandle Handle with the data of the geometry to be used for the new instance
 	 * @param MeshAttributes Set of flags that the mesh component needs to be compatible with
 	 */
 	template<typename ComponentType>
-	ComponentType* GetMeshComponentForNewInstance(const TSharedPtr<FChaosVDExtractedGeometryDataHandle>& GeometryDataHandle, EChaosVDMeshAttributesFlags MeshAttributes);
+	ComponentType* GetMeshComponentForNewInstance(const TSharedRef<FChaosVDExtractedGeometryDataHandle>& GeometryDataHandle, EChaosVDMeshAttributesFlags MeshAttributes);
 
 	/** Gets a reference to the correct instanced static mesh component cache that is compatible with the provided mesh attribute flags
 	 * @param MeshAttributeFlags GeometryHandle this component will render
@@ -247,7 +249,6 @@ private:
 	/** Tick method of this Geometry builder. Used to do everything that needs to be performed in the GT, like applying the generated meshes to mesh component */
 	bool GameThreadTick(float DeltaTime);
 
-public:
 	/**
 	 * Add a mesh component to the waiting list for Geometry. This needs to be called before dispatching a generation job for new Geometry
 	 * @param GeometryKey Key of the geometry that is being generated (or will be generated)
@@ -262,13 +263,18 @@ public:
 	 */
 	void RemoveMeshComponentWaitingForGeometry(uint32 GeometryKey, TWeakObjectPtr<UMeshComponent> MeshComponent) const;
 
+	void RequestMeshForComponent(const TSharedRef<FChaosVDExtractedGeometryDataHandle>& SourceGeometry, UMeshComponent* MeshComponent);
+
 	/** Returns a reference to the Mesh components pool used by this builder */
 	FChaosVDMeshComponentPool& GetMeshComponentDataPool()
 	{
 		return ComponentMeshPool;
 	}
 
-private:
+	/** Returns true if the provided Implicit object type can use a pre-built static mesh*
+	 * @param ObjetType Type to evaluate
+	 */
+	bool UsesPreBuiltGeometry(Chaos::EImplicitObjectType ObjetType) const;
 
 	/** Handles any changes to the indexes of created instanced mesh components we are managing, making corrections/updates as needed */
 	void HandleStaticMeshComponentInstanceIndexUpdated(UInstancedStaticMeshComponent* InComponent, TArrayView<const FInstancedStaticMeshDelegates::FInstanceIndexUpdateData> InIndexUpdates);
@@ -313,6 +319,8 @@ private:
 	/** Weak Ptr to the CVD scene owning this geometry builder */
 	TWeakPtr<FChaosVDScene> SceneWeakPtr;
 
+	TObjectPtr<UStaticMesh> BasicShapesMeshes[Chaos::ImplicitObjectType::ConcreteObjectCount];	
+
 	bool bInitialized = false;
 
 	struct FSourceGeometryHashCache
@@ -334,7 +342,7 @@ private:
 					return *FoundHash;
 				}
 			}
-			
+
 			const uint32 GeometryHash = ImplicitObject->GetTypeHash();
 			CacheImplicitObjectHash(ImplicitObject, GeometryHash);
 
@@ -498,15 +506,9 @@ ComponentType* FChaosVDGeometryBuilder::GetAvailableMeshComponent(const TSharedP
 }
 
 template <typename ComponentType>
-TSharedPtr<FChaosVDMeshDataInstanceHandle> FChaosVDGeometryBuilder::CreateMeshDataInstance(const FChaosVDParticleDataWrapper& InOwningParticleData, const TSharedPtr<FChaosVDExtractedGeometryDataHandle>& InExtractedGeometryDataHandle)
+TSharedPtr<FChaosVDInstancedMeshData> FChaosVDGeometryBuilder::CreateMeshDataInstance(const FChaosVDParticleDataWrapper& InOwningParticleData, const TSharedRef<FChaosVDExtractedGeometryDataHandle>& InExtractedGeometryDataHandle)
 {
 	static_assert(std::is_base_of_v<UChaosVDStaticMeshComponent, ComponentType> || std::is_base_of_v<UChaosVDInstancedStaticMeshComponent, ComponentType>, "CreateMeshComponentsFromImplicit Only supports CVD versions of Static MeshComponent and Instanced Static Mesh Component");
-
-	if (!InExtractedGeometryDataHandle.IsValid())
-	{
-		UE_LOG(LogChaosVDEditor, Error, TEXT("[%s] Failed To Create mesh Component | Handle is invalid. "), ANSI_TO_TCHAR(__FUNCTION__));
-		return nullptr;
-	}
 
 	const FTransform ExtractedGeometryTransform = InExtractedGeometryDataHandle->GetRelativeTransform();
 
@@ -516,14 +518,14 @@ TSharedPtr<FChaosVDMeshDataInstanceHandle> FChaosVDGeometryBuilder::CreateMeshDa
 		EnumAddFlags(MeshComponentAttributeFlags, EChaosVDMeshAttributesFlags::MirroredGeometry);
 	}
 
-	TSharedPtr<FChaosVDMeshDataInstanceHandle> MeshComponentHandle;
+	TSharedPtr<FChaosVDInstancedMeshData> MeshComponentHandle;
 	ComponentType* Component = GetMeshComponentForNewInstance<ComponentType>(InExtractedGeometryDataHandle, MeshComponentAttributeFlags);
 
 	if (IChaosVDGeometryComponent* CVDGeometryComponent = Cast<IChaosVDGeometryComponent>(Component))
 	{
 		constexpr bool bIsWorldSpace = true;
 		const FTransform OwningParticleTransform(InOwningParticleData.ParticlePositionRotation.MR, InOwningParticleData.ParticlePositionRotation.MX);
-		MeshComponentHandle = CVDGeometryComponent->AddMeshInstance(OwningParticleTransform, bIsWorldSpace, InExtractedGeometryDataHandle.ToSharedRef(), InOwningParticleData.ParticleIndex, InOwningParticleData.SolverID);
+		MeshComponentHandle = CVDGeometryComponent->AddMeshInstance(OwningParticleTransform, bIsWorldSpace, InExtractedGeometryDataHandle, InOwningParticleData.ParticleIndex, InOwningParticleData.SolverID);
 		
 		MeshComponentHandle->SetGeometryBuilder(AsWeak());
 	}
@@ -532,34 +534,21 @@ TSharedPtr<FChaosVDMeshDataInstanceHandle> FChaosVDGeometryBuilder::CreateMeshDa
 }
 
 template <typename ComponentType>
-void FChaosVDGeometryBuilder::UpdateMeshDataInstance(TSharedPtr<FChaosVDMeshDataInstanceHandle> HandleToUpdate, EChaosVDMeshAttributesFlags MeshAttributes)
+void FChaosVDGeometryBuilder::UpdateMeshDataInstance(const TSharedRef<FChaosVDInstancedMeshData>& InHandleToUpdate, EChaosVDMeshAttributesFlags MeshAttributes)
 {
 	static_assert(std::is_base_of_v<UChaosVDStaticMeshComponent, ComponentType> || std::is_base_of_v<UChaosVDInstancedStaticMeshComponent, ComponentType>, "CreateMeshComponentsFromImplicit Only supports CVD versions of Static MeshComponent and Instanced Static Mesh Component");
 
-	if (!HandleToUpdate.IsValid())
-	{
-		UE_LOG(LogChaosVDEditor, Error, TEXT("[%s] Failed To Update Mesh Data Handle | Mesh Data Handle is invalid. "), ANSI_TO_TCHAR(__FUNCTION__));
-		return;
-	}
-
-	ComponentType* Component = GetMeshComponentForNewInstance<ComponentType>(HandleToUpdate->GetGeometryHandle(), MeshAttributes);
+	ComponentType* Component = GetMeshComponentForNewInstance<ComponentType>(InHandleToUpdate->GetGeometryHandle(), MeshAttributes);
 
 	if (IChaosVDGeometryComponent* CVDGeometryComponent = Cast<IChaosVDGeometryComponent>(Component))
 	{
-		constexpr bool bIsWorldSpace = true;
-		CVDGeometryComponent->AddMeshInstanceForHandle(HandleToUpdate, HandleToUpdate->GetWorldTransform(), bIsWorldSpace, HandleToUpdate->GetGeometryHandle(), HandleToUpdate->GetOwningParticleID(), HandleToUpdate->GetOwningSolverID());
+		CVDGeometryComponent->AddExistingMeshInstance(InHandleToUpdate);
 	}
 }
 
 template <typename ComponentType>
-ComponentType* FChaosVDGeometryBuilder::GetMeshComponentForNewInstance(const TSharedPtr<FChaosVDExtractedGeometryDataHandle>& GeometryDataHandle, EChaosVDMeshAttributesFlags MeshAttributes)
+ComponentType* FChaosVDGeometryBuilder::GetMeshComponentForNewInstance(const TSharedRef<FChaosVDExtractedGeometryDataHandle>& GeometryDataHandle, EChaosVDMeshAttributesFlags MeshAttributes)
 {
-	if (!GeometryDataHandle.IsValid())
-	{
-		UE_LOG(LogChaosVDEditor, Error, TEXT("[%s] Failed To obtain Mesh Component | Geometry Data Handle is invalid. "), ANSI_TO_TCHAR(__FUNCTION__));
-		return nullptr;
-	}
-
 	AActor* MeshComponentsContainerActor = nullptr;
 	
 	if (const TSharedPtr<FChaosVDScene> CVDScene = SceneWeakPtr.Pin())
@@ -577,16 +566,15 @@ ComponentType* FChaosVDGeometryBuilder::GetMeshComponentForNewInstance(const TSh
 
 	if (IChaosVDGeometryComponent* CVDGeometryComponent = Cast<IChaosVDGeometryComponent>(Component))
 	{
-		CVDGeometryComponent->SetMeshComponentAttributeFlags(MeshAttributes);
-
 		if (!CVDGeometryComponent->IsMeshReady())
 		{
-			AddMeshComponentWaitingForGeometry(GeometryDataHandle->GetGeometryKey(), Component);
+			RequestMeshForComponent(GeometryDataHandle, Component);
 		}
 
 		if (bIsNew)
 		{
 			CVDGeometryComponent->SetGeometryBuilder(AsWeak());
+			CVDGeometryComponent->SetMeshComponentAttributeFlags(MeshAttributes);
 			CVDGeometryComponent->Initialize();
 			CVDGeometryComponent->OnComponentEmpty()->AddRaw(this, &FChaosVDGeometryBuilder::DestroyMeshComponent);			
 		}

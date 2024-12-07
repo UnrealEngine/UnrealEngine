@@ -47,6 +47,8 @@ public:
 	void Construct(const FArguments& InArgs, const TSharedRef<const FChaosVDTrackInfo>& InSolverTrackInfo, const TWeakPtr<FChaosVDPlaybackController>& InPlaybackController);
 
 	virtual ~SChaosVDSolverPlaybackControls() override;
+	void HandleTimelineScrubStart();
+	void HandleTimelineScrubEnd();
 
 private:
 

@@ -224,7 +224,16 @@ public:
 
 	virtual bool Tick(float DeltaTime) override;
 
+	void UpdateWorldStreamingLocation(const FVector& InLocation);
+
+	const FVector& GetWorldStreamingLocation() const
+	{
+		return WorldStreamingLocation;
+	}
+
 private:
+
+	FVector WorldStreamingLocation = FVector::ZeroVector; 
 
 	void AddFromCVDWorldTagToActor(AActor* Actor);
 
@@ -234,10 +243,7 @@ private:
 	
 	TSharedPtr<FChaosVDRecording> LoadedRecording;
 	
-	AActor* GetMeshComponentsContainerActor() const
-	{
-		return MeshComponentContainerActor;
-	}
+	AActor* GetMeshComponentsContainerActor() const;
 
 	AActor* GetSkySphereActor() const
 	{
@@ -301,7 +307,7 @@ private:
 
 	mutable AActor* SkySphere = nullptr;
 
-	AActor* MeshComponentContainerActor = nullptr;
+	AChaosVDGeometryContainer* MeshComponentContainerActor = nullptr;
 
 	AChaosVDGameFrameInfoActor* GameFrameDataInfoActor = nullptr;
 

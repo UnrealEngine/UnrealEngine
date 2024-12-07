@@ -96,7 +96,7 @@ void FChaosVDSceneParticleCustomization::CustomizeDetails(IDetailLayoutBuilder& 
 
 			TSharedPtr<IPropertyHandle> InspectedDataPropertyHandlePtr;
 
-			if (TSharedPtr<FChaosVDMeshDataInstanceHandle> SelectedGeometryInstance = SelectedParticleInstance->GetSelectedMeshInstance().Pin())
+			if (TSharedPtr<FChaosVDInstancedMeshData> SelectedGeometryInstance = SelectedParticleInstance->GetSelectedMeshInstance().Pin())
 			{
 				InspectedDataPropertyHandlePtr = AddExternalStructure(CachedGeometryDataInstanceCopy, DetailBuilder, GeometryCategoryName, LOCTEXT("GeometryShapeDataStructName", "Geometry Shape Data"));
 			}
@@ -136,9 +136,9 @@ void FChaosVDSceneParticleCustomization::HandleSceneUpdated()
 	}
 
 	// If we have selected a mesh instance, the only data being added to the details panel is the Shape Instance data, so can just update that data here
-	if (TSharedPtr<FChaosVDMeshDataInstanceHandle> SelectedGeometryInstance = CurrentObservedParticle->GetSelectedMeshInstance().Pin())
+	if (TSharedPtr<FChaosVDInstancedMeshData> SelectedGeometryInstance = CurrentObservedParticle->GetSelectedMeshInstance().Pin())
 	{
-		CurrentObservedParticle->VisitGeometryInstances([this, SelectedGeometryInstance](const TSharedRef<FChaosVDMeshDataInstanceHandle>& MeshDataHandle)
+		CurrentObservedParticle->VisitGeometryInstances([this, SelectedGeometryInstance](const TSharedRef<FChaosVDInstancedMeshData>& MeshDataHandle)
 		{
 			if (MeshDataHandle == SelectedGeometryInstance)
 			{

@@ -41,5 +41,6 @@ enum class EChaosVDSceneParticleDirtyFlags : uint16
 	CollisionData =	1 << 6,
 	PreUpdatePass =	1 << 7,
 	TEDS =	1 << 8,
+	StreamingBounds = 1 << 9,
 };
 ENUM_CLASS_FLAGS(EChaosVDSceneParticleDirtyFlags)

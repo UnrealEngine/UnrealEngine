@@ -41,7 +41,10 @@ enum class EChaosVDParticleDataVisualizationFlags : uint32
 	ClusterConnectivityEdge	= 1 << 6,
 	CenterOfMass	= 1 << 7,
 	DrawDataOnlyForSelectedParticle	= 1 << 8,
-	EnableDraw	= 1 << 9,
+	
+	Bounds = 1 << 10,
+
+	EnableDraw	= 1 << 9
 };
 ENUM_CLASS_FLAGS(EChaosVDParticleDataVisualizationFlags);
 

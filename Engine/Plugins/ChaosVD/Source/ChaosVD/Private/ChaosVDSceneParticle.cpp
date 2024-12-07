@@ -36,7 +36,7 @@ namespace Chaos::VisualDebugger::Cvars
 
 FChaosVDSceneParticle::~FChaosVDSceneParticle()
 {
-	VisitGeometryInstances([](const TSharedRef<FChaosVDMeshDataInstanceHandle>& MeshDataHandle)
+	VisitGeometryInstances([](const TSharedRef<FChaosVDInstancedMeshData>& MeshDataHandle)
 	{
 		if (IChaosVDGeometryComponent* AsGeometryComponent = Cast<IChaosVDGeometryComponent>(MeshDataHandle->GetMeshComponent()))
 		{
@@ -58,49 +58,58 @@ FChaosVDSceneParticle::FChaosVDSceneParticle()
 	SetIconName(DefaultIconName);
 }
 
-void FChaosVDSceneParticle::UpdateTEDSData()
+void FChaosVDSceneParticle::RemoveAllGeometry()
 {
-	using namespace UE::Editor::DataStorage;
-	SyncTEDSRegistration(GetMutableDataStorageFeature<IEditorDataStorageProvider>(StorageFeatureName), GetMutableDataStorageFeature<IEditorDataStorageCompatibilityProvider>(CompatibilityFeatureName));
-	SyncTEDSTags();
+	VisitGeometryInstances([](const TSharedRef<FChaosVDInstancedMeshData>& MeshDataHandle)
+	{
+		if (IChaosVDGeometryComponent* AsGeometryComponent = Cast<IChaosVDGeometryComponent>(MeshDataHandle->GetMeshComponent()))
+		{
+			AsGeometryComponent->RemoveMeshInstance(MeshDataHandle);
+		}
+	});
+
+	MeshDataHandles.Reset();
+
+	EnumAddFlags(DirtyFlags, EChaosVDSceneParticleDirtyFlags::Geometry);
 }
 
-void FChaosVDSceneParticle::SyncTEDSRegistration(IEditorDataStorageProvider* StorageProvider, IEditorDataStorageCompatibilityProvider* DataStorageCompatibility)
+FBox FChaosVDSceneParticle::GetStreamingBounds() const
 {
-	using namespace Chaos::VD::TedsUtils;
-	if (EnumHasAnyFlags(DirtyFlags, EChaosVDSceneParticleDirtyFlags::Active))
+	ensure(CachedBounds.IsValid);
+
+	return CachedBounds;
+}
+
+void FChaosVDSceneParticle::SyncStreamingState()
+{
+	if (StreamingState == EStreamingState::Visible)
 	{
-		if (StorageProvider)
+		if (MeshDataHandles.IsEmpty())
 		{
-			if (IsActive())
-			{
-				CachedRowHandle = AddObjectToDataStorage(this, StorageProvider, DataStorageCompatibility);
-			}
-			else
-			{
-				RemoveObjectToFromDataStorage(this, DataStorageCompatibility);
-			}
+			EnumAddFlags(DirtyFlags, EChaosVDSceneParticleDirtyFlags::PreUpdatePass);
+			EnumAddFlags(DirtyFlags, EChaosVDSceneParticleDirtyFlags::Geometry);
+			EnumAddFlags(DirtyFlags, EChaosVDSceneParticleDirtyFlags::Coloring);
+			EnumAddFlags(DirtyFlags, EChaosVDSceneParticleDirtyFlags::Visibility);
+			EnumAddFlags(DirtyFlags, EChaosVDSceneParticleDirtyFlags::Transform);
+			EnumAddFlags(DirtyFlags, EChaosVDSceneParticleDirtyFlags::CollisionData);
+
+			ProcessPendingParticleDataUpdates();
 		}
-		EnumRemoveFlags(DirtyFlags, EChaosVDSceneParticleDirtyFlags::Active);
+	}
+	else if (!MeshDataHandles.IsEmpty())
+	{
+		RemoveAllGeometry();
 	}
 }
 
-void FChaosVDSceneParticle::SyncTEDSTags()
+int32 FChaosVDSceneParticle::GetStreamingID() const
 {
-	if (EnumHasAnyFlags(DirtyFlags, EChaosVDSceneParticleDirtyFlags::TEDS))
+	if (ensure(ParticleDataPtr))
 	{
-		using namespace UE::Editor::DataStorage;
-
-		if (CachedRowHandle != InvalidRowHandle)
-		{
-			if (IEditorDataStorageProvider* DataStorage = GetMutableDataStorageFeature<IEditorDataStorageProvider>(StorageFeatureName))
-			{
-				DataStorage->AddColumn<FTypedElementSyncFromWorldTag>(CachedRowHandle);
-			}	
-		}
+		return ParticleDataPtr->ParticleIndex;
 	}
 
-	EnumRemoveFlags(DirtyFlags, EChaosVDSceneParticleDirtyFlags::TEDS);
+	return INDEX_NONE;
 }
 
 void FChaosVDSceneParticle::UpdateParent(const TSharedPtr<FChaosVDParticleDataWrapper>& InRecordedData)
@@ -177,17 +186,26 @@ void FChaosVDSceneParticle::PreUpdateFromRecordedParticleData(const TSharedPtr<F
 	const bool bDisabledStateChanged = ParticleDataPtr && (ParticleDataPtr->ParticleDynamicsMisc.bDisabled != InRecordedData->ParticleDynamicsMisc.bDisabled);
 	const bool bHasNewGeometry = !ParticleDataPtr || (ParticleDataPtr->GeometryHash != InRecordedData->GeometryHash);
 	const bool bStateChanged = !ParticleDataPtr || (ParticleDataPtr->ParticleDynamicsMisc.MObjectState != InRecordedData->ParticleDynamicsMisc.MObjectState);
+	// Particle name shouldn't change, but CVD keeps particle instances alive even when a particle is destroyed so they can be reused if a user scrubs back to a frame where the particle existed
+	// But it could also be the case that the particle ID was re-used, therefore the name could have changed as this is a new particle
+	const bool bHasNewName = !ParticleDataPtr || (ParticleDataPtr->DebugNameHash != InRecordedData->DebugNameHash);
 
 	static FString UnnamedParticle("UnnamedParticle");
-	if (!ParticleDataPtr)
+	if (bHasNewName)
 	{
 		SetDisplayName(InRecordedData->DebugName.IsEmpty() ? UnnamedParticle : InRecordedData->DebugName);
+		EnumAddFlags(DirtyFlags, EChaosVDSceneParticleDirtyFlags::TEDS);
 	}
 
 	ParticleDataPtr = InRecordedData;
 
 	if (bHasNewGeometry)
 	{
+		if (const TSharedPtr<FChaosVDScene>& ScenePtr = SceneWeakPtr.Pin())
+		{
+			CurrentRootGeometry = ScenePtr->GetUpdatedGeometry(ParticleDataPtr->GeometryHash);
+		}
+
 		EnumAddFlags(DirtyFlags, EChaosVDSceneParticleDirtyFlags::Geometry);
 	}
 
@@ -212,12 +230,22 @@ void FChaosVDSceneParticle::PreUpdateFromRecordedParticleData(const TSharedPtr<F
 	{
 		EnumAddFlags(DirtyFlags, EChaosVDSceneParticleDirtyFlags::Coloring);
 	}
+
+	if (EnumHasAnyFlags(DirtyFlags, EChaosVDSceneParticleDirtyFlags::Transform) || EnumHasAnyFlags(DirtyFlags, EChaosVDSceneParticleDirtyFlags::Geometry))
+	{
+		CalculateAndCacheBounds();
+	}
 	
 	EnumAddFlags(DirtyFlags, EChaosVDSceneParticleDirtyFlags::PreUpdatePass);
 }
 
 void FChaosVDSceneParticle::ProcessPendingParticleDataUpdates()
 {
+	if (!ParticleDataPtr)
+	{
+		return;
+	}
+
 	if (!ensure(IsInGameThread()))
 	{
 		UE_LOG(LogChaosVDEditor, Error, TEXT("Attempted to update for particle [%s] outside of the game thread!. This is not supported!"), *GetDisplayName())
@@ -230,34 +258,32 @@ void FChaosVDSceneParticle::ProcessPendingParticleDataUpdates()
 		return;
 	}
 
-	if (!ParticleDataPtr)
+	if (StreamingState == EStreamingState::Visible)
 	{
-		return;
-	}
+		if (EnumHasAnyFlags(DirtyFlags, EChaosVDSceneParticleDirtyFlags::Geometry))
+		{
+			UpdateGeometry(CurrentRootGeometry, EChaosVDActorGeometryUpdateFlags::ForceUpdate);
+		}
 
-	if (EnumHasAnyFlags(DirtyFlags, EChaosVDSceneParticleDirtyFlags::Geometry))
-	{
-		UpdateGeometry(ParticleDataPtr->GeometryHash, EChaosVDActorGeometryUpdateFlags::ForceUpdate);
-	}
-	
-	if (EnumHasAnyFlags(DirtyFlags, EChaosVDSceneParticleDirtyFlags::Transform))
-	{
-		ApplyPendingTransformData();
-	}
+		if (EnumHasAnyFlags(DirtyFlags, EChaosVDSceneParticleDirtyFlags::Transform))
+		{
+			ApplyPendingTransformData();
+		}
 
-	if (EnumHasAnyFlags(DirtyFlags, EChaosVDSceneParticleDirtyFlags::CollisionData))
-	{
-		UpdateShapeDataComponents();
-	}
+		if (EnumHasAnyFlags(DirtyFlags, EChaosVDSceneParticleDirtyFlags::CollisionData))
+		{
+			UpdateShapeDataComponents();
+		}
 
-	if (EnumHasAnyFlags(DirtyFlags, EChaosVDSceneParticleDirtyFlags::Visibility))
-	{
-		UpdateGeometryComponentsVisibility();
-	}
+		if (EnumHasAnyFlags(DirtyFlags, EChaosVDSceneParticleDirtyFlags::Visibility))
+		{
+			UpdateGeometryComponentsVisibility();
+		}
 
-	if (EnumHasAnyFlags(DirtyFlags, EChaosVDSceneParticleDirtyFlags::Coloring))
-	{
-		UpdateGeometryColors();
+		if (EnumHasAnyFlags(DirtyFlags, EChaosVDSceneParticleDirtyFlags::Coloring))
+		{
+			UpdateGeometryColors();
+		}
 	}
 
 	if (EnumHasAnyFlags(DirtyFlags, EChaosVDSceneParticleDirtyFlags::Parent))
@@ -268,14 +294,14 @@ void FChaosVDSceneParticle::ProcessPendingParticleDataUpdates()
 	EnumRemoveFlags(DirtyFlags, EChaosVDSceneParticleDirtyFlags::PreUpdatePass);
 }
 
-void FChaosVDSceneParticle::SetSelectedMeshInstance(const TWeakPtr<FChaosVDMeshDataInstanceHandle>& GeometryInstanceToSelect)
+void FChaosVDSceneParticle::SetSelectedMeshInstance(const TWeakPtr<FChaosVDInstancedMeshData>& GeometryInstanceToSelect)
 {
 	if (!ParticleDataPtr)
 	{
 		return;
 	}
 
-	const TSharedPtr<FChaosVDMeshDataInstanceHandle> GeometryInstanceToSelectPtr = GeometryInstanceToSelect.Pin();
+	const TSharedPtr<FChaosVDInstancedMeshData> GeometryInstanceToSelectPtr = GeometryInstanceToSelect.Pin();
 	if (!GeometryInstanceToSelectPtr)
 	{
 		return;
@@ -285,11 +311,6 @@ void FChaosVDSceneParticle::SetSelectedMeshInstance(const TWeakPtr<FChaosVDMeshD
 	{
 		CurrentSelectedGeometryInstance = GeometryInstanceToSelect;
 	}
-}
-
-void FChaosVDSceneParticle::HandleNewGeometryLoaded(uint32 GeometryID, const Chaos::FConstImplicitObjectPtr& InGeometryData)
-{
-	UpdateGeometry(InGeometryData, EChaosVDActorGeometryUpdateFlags::ForceUpdate);
 }
 
 void FChaosVDSceneParticle::HandleDeSelected()
@@ -317,9 +338,9 @@ bool FChaosVDSceneParticle::IsSelected()
 
 void FChaosVDSceneParticle::ProcessUpdatedAndRemovedHandles(TArray<TSharedPtr<FChaosVDExtractedGeometryDataHandle>>& OutExtractedGeometryDataHandles)
 {
-	for (TArray<TSharedRef<FChaosVDMeshDataInstanceHandle>>::TIterator MeshDataHandleRemoveIterator = MeshDataHandles.CreateIterator(); MeshDataHandleRemoveIterator; ++MeshDataHandleRemoveIterator)
+	for (TArray<TSharedRef<FChaosVDInstancedMeshData>>::TIterator MeshDataHandleRemoveIterator = MeshDataHandles.CreateIterator(); MeshDataHandleRemoveIterator; ++MeshDataHandleRemoveIterator)
 	{
-		TSharedRef<FChaosVDMeshDataInstanceHandle>& ExistingMeshDataHandle = *MeshDataHandleRemoveIterator;
+		TSharedRef<FChaosVDInstancedMeshData>& ExistingMeshDataHandle = *MeshDataHandleRemoveIterator;
 
 		bool bExists = false;
 
@@ -349,6 +370,7 @@ void FChaosVDSceneParticle::ProcessUpdatedAndRemovedHandles(TArray<TSharedPtr<FC
 			if (IChaosVDGeometryComponent* AsGeometryComponent = Cast<IChaosVDGeometryComponent>(ExistingMeshDataHandle->GetMeshComponent()))
 			{
 				AsGeometryComponent->RemoveMeshInstance(ExistingMeshDataHandle);
+				ExistingMeshDataHandle->MarkPendingDestroy();
 			}
 
 			MeshDataHandleRemoveIterator.RemoveCurrent();
@@ -395,7 +417,7 @@ void FChaosVDSceneParticle::UpdateGeometry(const Chaos::FConstImplicitObjectPtr&
 	// If the new implicit object is empty, then we can just clear all the mesh components and early out
 	if (ObjectsToGenerateNum == 0)
 	{
-		VisitGeometryInstances([this](const TSharedRef<FChaosVDMeshDataInstanceHandle>& MeshDataHandle)
+		VisitGeometryInstances([this](const TSharedRef<FChaosVDInstancedMeshData>& MeshDataHandle)
 		{
 			if (IChaosVDGeometryComponent* AsGeometryComponent = Cast<IChaosVDGeometryComponent>(MeshDataHandle->GetMeshComponent()))
 			{
@@ -431,15 +453,21 @@ void FChaosVDSceneParticle::UpdateGeometry(const Chaos::FConstImplicitObjectPtr&
 		for (const TSharedPtr<FChaosVDExtractedGeometryDataHandle>& ExtractedGeometryDataHandle : OutExtractedGeometryDataHandles)
 		{
 			//TODO: Time Slice component creation
-			TSharedPtr<FChaosVDMeshDataInstanceHandle> MeshDataInstance;
+			TSharedPtr<FChaosVDInstancedMeshData> MeshDataInstance;
+
+			if (!ExtractedGeometryDataHandle)
+			{
+				UE_LOG(LogChaosVDEditor, Error, TEXT("[%s] Failed To Create mesh data instance for [%s] | Invalid Source geometry"), ANSI_TO_TCHAR(__FUNCTION__), *GetDisplayName());
+				continue;
+			}
 
 			if (bHasToUseStaticMeshComponent)
 			{
-				MeshDataInstance = GeometryGenerator->CreateMeshDataInstance<UChaosVDStaticMeshComponent>(*ParticleDataPtr.Get(), ExtractedGeometryDataHandle);
+				MeshDataInstance = GeometryGenerator->CreateMeshDataInstance<UChaosVDStaticMeshComponent>(*ParticleDataPtr.Get(), ExtractedGeometryDataHandle.ToSharedRef());
 			}
 			else
 			{
-				MeshDataInstance = GeometryGenerator->CreateMeshDataInstance<UChaosVDInstancedStaticMeshComponent>(*ParticleDataPtr.Get(), ExtractedGeometryDataHandle);
+				MeshDataInstance = GeometryGenerator->CreateMeshDataInstance<UChaosVDInstancedStaticMeshComponent>(*ParticleDataPtr.Get(), ExtractedGeometryDataHandle.ToSharedRef());
 			}
 
 			if (!MeshDataInstance)
@@ -448,7 +476,7 @@ void FChaosVDSceneParticle::UpdateGeometry(const Chaos::FConstImplicitObjectPtr&
 				continue;
 			}
 
-			const UMeshComponent* CreatedMeshComponent = MeshDataInstance->GetMeshComponent();
+			IChaosVDGeometryComponent* CreatedMeshComponent = Cast<IChaosVDGeometryComponent>(MeshDataInstance->GetMeshComponent());
 			if (!CreatedMeshComponent)
 			{
 				UE_LOG(LogChaosVDEditor, Error, TEXT("[%s] Failed To Create mesh component for [%s]"), ANSI_TO_TCHAR(__FUNCTION__), *GetDisplayName());
@@ -480,47 +508,35 @@ void FChaosVDSceneParticle::UpdateGeometry(const Chaos::FConstImplicitObjectPtr&
 	}
 }
 
-void FChaosVDSceneParticle::UpdateGeometry(uint32 NewGeometryHash, EChaosVDActorGeometryUpdateFlags OptionsFlags)
+void FChaosVDSceneParticle::CalculateAndCacheBounds() const
 {
-	if (const TSharedPtr<FChaosVDScene>& ScenePtr = SceneWeakPtr.Pin())
+	if (!ensure(CurrentRootGeometry))
 	{
-		if (const Chaos::FConstImplicitObjectPtr& Geometry = ScenePtr->GetUpdatedGeometry(NewGeometryHash))
-		{
-			UpdateGeometry(Geometry, OptionsFlags);
-		}
+		return;
+	}
+
+	if (CurrentRootGeometry->HasBoundingBox())
+	{
+		Chaos::FAABB3 ChaosBox = CurrentRootGeometry->CalculateTransformedBounds(PendingParticleTransform);
+		CachedBounds = FBox(ChaosBox.Min(),ChaosBox.Max());
 	}
 }
 
-FBox FChaosVDSceneParticle::GetComponentsBoundingBox() const
+FBox FChaosVDSceneParticle::GetBoundingBox() const
 {
-	FBox BoundingBox = FBox(ForceInitToZero);
-	if (ParticleDataPtr)
+	if (!CachedBounds.IsValid)
 	{
-		FBoxSphereBounds::Builder BoundsBuilder;
-
-		for (const TSharedRef<FChaosVDMeshDataInstanceHandle>& MeshDataHandle : MeshDataHandles)
-		{
-			if (const UStaticMeshComponent* StaticMeshComponent = Cast<UStaticMeshComponent>(MeshDataHandle->GetMeshComponent()))
-			{
-				if (const UStaticMesh* Mesh = StaticMeshComponent->GetStaticMesh())
-				{
-					BoundsBuilder += Mesh->GetBounds().TransformBy(MeshDataHandle->GetWorldTransform());
-				}
-			}
-		}
-
-		// Geometry might not be generated yet, so we need a placeholder box so the Focus on object feature works
-		if (!BoundsBuilder.IsValid())
-		{
-			return BoundingBox.ExpandBy(10.0f).MoveTo(ParticleDataPtr->ParticlePositionRotation.MX);
-		}
-		else
-		{
-			BoundingBox = FBoxSphereBounds(BoundsBuilder).GetBox();
-		}
+		CalculateAndCacheBounds();
 	}
 
-	return BoundingBox;
+	return CachedBounds;
+}
+
+Chaos::TAABB<double, 3> FChaosVDSceneParticle::GetChaosBoundingBox() const
+{
+	FBox Bounds = GetBoundingBox();
+
+	return Chaos::TAABB<double, 3>(Bounds.Min, Bounds.Max);
 }
 
 TConstArrayView<TSharedPtr<FChaosVDParticlePairMidPhase>> FChaosVDSceneParticle::GetCollisionData()
@@ -549,9 +565,9 @@ FName FChaosVDSceneParticle::GetProviderName()
 
 void FChaosVDSceneParticle::UpdateMeshInstancesSelectionState()
 {
-	TSharedPtr<FChaosVDMeshDataInstanceHandle> CurrentSelectedGeometry = CurrentSelectedGeometryInstance.Pin();
+	TSharedPtr<FChaosVDInstancedMeshData> CurrentSelectedGeometry = CurrentSelectedGeometryInstance.Pin();
 	const bool bIsOwningParticleSelectedInEditor = IsSelected();
-	VisitGeometryInstances([this, bIsOwningParticleSelectedInEditor, CurrentSelectedGeometry](const TSharedRef<FChaosVDMeshDataInstanceHandle>& MeshDataHandle)
+	VisitGeometryInstances([this, bIsOwningParticleSelectedInEditor, CurrentSelectedGeometry](const TSharedRef<FChaosVDInstancedMeshData>& MeshDataHandle)
 	{
 		const bool bShouldSelectInstance = bIsOwningParticleSelectedInEditor ? (CurrentSelectedGeometry ? CurrentSelectedGeometryInstance == MeshDataHandle : true) : false;
 
@@ -632,7 +648,7 @@ const TArray<TSharedPtr<FChaosVDConstraintDataWrapperBase>>* FChaosVDScenePartic
 
 void FChaosVDSceneParticle::UpdateShapeDataComponents()
 {
-	VisitGeometryInstances([this](const TSharedRef<FChaosVDMeshDataInstanceHandle>& MeshDataHandle)
+	VisitGeometryInstances([this](const TSharedRef<FChaosVDInstancedMeshData>& MeshDataHandle)
 	{
 		if (ParticleDataPtr)
 		{
@@ -640,13 +656,14 @@ void FChaosVDSceneParticle::UpdateShapeDataComponents()
 		}
 	});
 
+
 	EnumAddFlags(DirtyFlags, EChaosVDSceneParticleDirtyFlags::Visibility);
 	EnumRemoveFlags(DirtyFlags, EChaosVDSceneParticleDirtyFlags::CollisionData);
 }
 
 void FChaosVDSceneParticle::ApplyPendingTransformData()
 {
-	VisitGeometryInstances([this](const TSharedRef<FChaosVDMeshDataInstanceHandle>& MeshDataHandle)
+	VisitGeometryInstances([this](const TSharedRef<FChaosVDInstancedMeshData>& MeshDataHandle)
 	{
 		MeshDataHandle->SetWorldTransform(PendingParticleTransform);
 	});
@@ -661,9 +678,9 @@ void FChaosVDSceneParticle::SetParent(const TSharedPtr<FChaosVDBaseSceneObject>&
 	EnumAddFlags(DirtyFlags, EChaosVDSceneParticleDirtyFlags::TEDS);
 }
 
-void FChaosVDSceneParticle::UpdateGeometryComponentsVisibility()
+void FChaosVDSceneParticle::UpdateGeometryComponentsVisibility(EChaosVDParticleVisibilityUpdateFlags Flags)
 {
-	VisitGeometryInstances([this](const TSharedRef<FChaosVDMeshDataInstanceHandle>& MeshDataHandle)
+	VisitGeometryInstances([this](const TSharedRef<FChaosVDInstancedMeshData>& MeshDataHandle)
 	{
 		if (ParticleDataPtr)
 		{
@@ -672,16 +689,19 @@ void FChaosVDSceneParticle::UpdateGeometryComponentsVisibility()
 	});
 	
 	EnumRemoveFlags(DirtyFlags, EChaosVDSceneParticleDirtyFlags::Visibility);
-	
-	if (TSharedPtr<FChaosVDScene> ScenePtr = SceneWeakPtr.Pin())
+
+	if (EnumHasAnyFlags(Flags, EChaosVDParticleVisibilityUpdateFlags::DirtyScene))
 	{
-		ScenePtr->RequestUpdate();
+		if (TSharedPtr<FChaosVDScene> ScenePtr = SceneWeakPtr.Pin())
+		{
+			ScenePtr->RequestUpdate();
+		}
 	}
 }
 
 void FChaosVDSceneParticle::UpdateGeometryColors()
 {
-	VisitGeometryInstances([this](const TSharedRef<FChaosVDMeshDataInstanceHandle>& MeshDataHandle)
+	VisitGeometryInstances([this](const TSharedRef<FChaosVDInstancedMeshData>& MeshDataHandle)
 	{
 		if (ParticleDataPtr)
 		{

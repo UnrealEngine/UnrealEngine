@@ -15,6 +15,7 @@
 #include "Elements/Framework/EngineElementsLibrary.h"
 #include "Elements/Framework/TypedElementSelectionSet.h"
 #include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
+#include "TEDS/ChaosVDParticleEditorDataFactory.h"
 #include "TEDS/ChaosVDSelectionInterface.h"
 #include "TEDS/ChaosVDStructTypedElementData.h"
 #include "TEDS/ChaosVDTedsUtils.h"
@@ -109,7 +110,6 @@ bool FChaosVDActorOutlinerSelector::operator()(const TWeakPtr<ISceneOutlinerTree
 	return false;
 }
 
-
 FChaosVDWorldOutlinerMode::FChaosVDWorldOutlinerMode(const UE::Editor::Outliner::FTedsOutlinerParams& InModeParams, TWeakPtr<FChaosVDScene> InScene, TWeakPtr<FChaosVDPlaybackController> InPlaybackController)
 	: FTedsOutlinerMode(InModeParams)
 	, CVDScene(InScene)
@@ -121,11 +121,65 @@ FChaosVDWorldOutlinerMode::FChaosVDWorldOutlinerMode(const UE::Editor::Outliner:
 		return;
 	}
 
+	if (SceneOutliner)
+	{
+		TAttribute<bool> ConditionalEnabledAttribute;
+		ConditionalEnabledAttribute.BindRaw(this, &FChaosVDWorldOutlinerMode::CanPopulate);
+
+		SceneOutliner->SetEnabled(ConditionalEnabledAttribute);
+	}
+	
 	RegisterSelectionSetObject(ScenePtr->GetElementSelectionSet());
+
+	if (IEditorDataStorageProvider* DataStorage = TedsOutlinerImpl ? TedsOutlinerImpl->GetStorage() : nullptr)
+	{
+		using namespace UE::Editor::DataStorage;
+		using namespace UE::Editor::DataStorage::Queries;
+		using namespace UE::Editor::Outliner;
+
+		FQueryDescription RowAdditionQueryDescription =
+			Select(
+				TEXT("Add CVD Row to Outliner"),
+				FObserver::OnAdd<FChaosVDActiveObjectTag>().SetExecutionMode(EExecutionMode::GameThread),
+				[this](IQueryContext& Context, RowHandle Row)
+				{
+					RowsPendingAddition.Emplace(Row);
+					RowsPendingRemoval.Remove(Row);
+				})
+			.Compile();
+
+		CustomRowAdditionQueryHandle = DataStorage->RegisterQuery(MoveTemp(RowAdditionQueryDescription));
+	
+		// Row to track removal of rows from the Outliner
+		FQueryDescription RowRemovalQueryDescription =
+			Select(
+					TEXT("Remove CVD Row from Outliner"),
+					FObserver::OnRemove<FChaosVDActiveObjectTag>().SetExecutionMode(EExecutionMode::GameThread),
+					[this](IQueryContext& Context, RowHandle Row)
+					{
+						RowsPendingAddition.Remove(Row);
+						RowsPendingRemoval.Emplace(Row);
+					})
+				.Compile();
+
+		CustomRowRemovalQueryHandle = DataStorage->RegisterQuery(MoveTemp(RowRemovalQueryDescription));
+	}
+
 }
 
 FChaosVDWorldOutlinerMode::~FChaosVDWorldOutlinerMode()
 {
+	if (SceneOutliner)
+	{
+		TAttribute<bool> EmptyConditionalEnabledAttribute;
+		SceneOutliner->SetEnabled(EmptyConditionalEnabledAttribute);
+	}
+
+	if (IEditorDataStorageProvider* DataStorage = TedsOutlinerImpl ? TedsOutlinerImpl->GetStorage() : nullptr)
+	{
+		DataStorage->UnregisterQuery(CustomRowAdditionQueryHandle);
+		DataStorage->UnregisterQuery(CustomRowRemovalQueryHandle);
+	}
 }
 
 void FChaosVDWorldOutlinerMode::OnItemSelectionChanged(FSceneOutlinerTreeItemPtr Item, ESelectInfo::Type SelectionType, const FSceneOutlinerItemSelection& Selection)
@@ -171,7 +225,7 @@ void FChaosVDWorldOutlinerMode::OnItemDoubleClick(FSceneOutlinerTreeItemPtr Item
 
 	if (FChaosVDSceneParticle* ParticleInstance = Chaos::VD::SceneOutlinerUtils::Private::GetParticleInstanceFromOutlinerItem(Item))
 	{
-		ScenePtr->OnFocusRequest().Broadcast(ParticleInstance->GetComponentsBoundingBox());
+		ScenePtr->OnFocusRequest().Broadcast(ParticleInstance->GetBoundingBox());
 	}
 	else if (AActor* ActorItem = Chaos::VD::SceneOutlinerUtils::Private::GetActorFromOutlinerItem(Item))
 	{
@@ -193,7 +247,7 @@ bool FChaosVDWorldOutlinerMode::CanPopulate() const
 	{
 		// Updating the scene outliner during playback it is very expensive and can tank framerate,
 		// as it need to re-build the hierarchy when things are added in ad removed. So if we are playing we want to pause any updates to the outliner
-		return !PlaybackControllerPtr->IsPlaying();
+		return !PlaybackControllerPtr->IsPlaying() && !PlaybackControllerPtr->IsScrubbingTimeline();
 	}
 	return true;
 }
@@ -223,7 +277,70 @@ void FChaosVDWorldOutlinerMode::HandlePostSelectionChange(const UTypedElementSel
 
 		// Add a selection column in TEDS
 		TedsOutlinerImpl->SetSelection({ RowHandle });
+
+		if (FSceneOutlinerTreeItemPtr TreeItem = SceneOutliner->GetTreeItem(RowHandle, true))
+		{
+			SceneOutliner->ScrollItemIntoView(TreeItem);
+		}
 	}
+}
+
+void FChaosVDWorldOutlinerMode::ProcessPendingActionsList(double TimeBudgetInSeconds, TSet<UE::Editor::DataStorage::RowHandle>& PendingItemsToProcess, EPendingOperationType Type)
+{
+	if (!TedsOutlinerImpl)
+	{
+		return;
+	}
+
+	const double StartTimeSeconds = FPlatformTime::Seconds();
+	double CurrentTimeSpentSeconds = 0.0;
+	int32 CurrentTasksProcessedNum = 0;
+
+	FSceneOutlinerHierarchyChangedData EventData;
+	EventData.Type = Type == EPendingOperationType::Add ? FSceneOutlinerHierarchyChangedData::Added : FSceneOutlinerHierarchyChangedData::Removed;
+
+	for (TSet<UE::Editor::DataStorage::RowHandle>::TIterator PendingItemsIDIterator(PendingItemsToProcess); PendingItemsIDIterator; ++PendingItemsIDIterator)
+	{
+		// Only check the budget every 5 tasks as Getting the current time is a syscall and it is not free
+		if (CurrentTasksProcessedNum % 5 == 0)
+		{
+			CurrentTimeSpentSeconds += FPlatformTime::Seconds() - StartTimeSeconds;
+
+			if (CurrentTimeSpentSeconds > TimeBudgetInSeconds)
+			{
+				break;
+			}
+		}
+
+		if (Type == EPendingOperationType::Add)
+		{
+			EventData.ItemIDs.Add(*PendingItemsIDIterator);
+		}
+		else
+		{
+			EventData.Items.Add(CreateItemFor<UE::Editor::Outliner::FTedsOutlinerTreeItem>(UE::Editor::Outliner::FTedsOutlinerTreeItem(*PendingItemsIDIterator, TedsOutlinerImpl.ToSharedRef())));
+		}
+
+		PendingItemsIDIterator.RemoveCurrent();
+		CurrentTasksProcessedNum++;
+	}
+
+	GetHierarchy()->OnHierarchyChanged().Broadcast(MoveTemp(EventData));
+}
+
+bool FChaosVDWorldOutlinerMode::Tick(float DeltaTime)
+{
+	if (!CanPopulate())
+	{
+		SceneOutliner->SetNextUIRefreshDelay(1.0f);
+	}
+	else
+	{
+		constexpr double TimeBudgetInSeconds = 0.002;
+		ProcessPendingActionsList(TimeBudgetInSeconds, RowsPendingAddition, EPendingOperationType::Add);
+		ProcessPendingActionsList(TimeBudgetInSeconds, RowsPendingRemoval, EPendingOperationType::Remove);
+	}
+	return true;
 }
 
 #undef LOCTEXT_NAMESPACE

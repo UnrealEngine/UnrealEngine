@@ -33,6 +33,9 @@ bool FChaosVDTraceParticleDataProcessor::ProcessRawData(const TArray<uint8>& InD
 		{
 			int32 NewParticleDataIndex = INDEX_NONE;
 
+			FString& DebugName = ParticleData->DebugName;
+			ParticleData->DebugNameHash = CityHash64(reinterpret_cast<const char*>(*DebugName), DebugName.Len() * sizeof(TCHAR));
+
 			// Non-Explicit stages might have duplicated data if a particle was traced twice. As CVD only shows the last state per stage, we need to just keep the last seen state
 			// We do this on trace analysis to not do the de-duplication process during playback
 			if (!EnumHasAnyFlags(CurrentSolverStage->StageFlags, EChaosVDSolverStageFlags::ExplicitStage))

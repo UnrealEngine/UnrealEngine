@@ -4,10 +4,24 @@
 
 #include "Components/InstancedStaticMeshComponent.h"
 #include "ChaosVDGeometryDataComponent.h"
+#include "Components/HierarchicalInstancedStaticMeshComponent.h"
+#include "Containers/Ticker.h"
 #include "Interfaces/ChaosVDPooledObject.h"
 #include "ChaosVDInstancedStaticMeshComponent.generated.h"
 
-/** CVD version of a Instance Static Mesh Component that holds additional CVD data */
+UENUM()
+enum class EChaosVDMeshInstanceOperationsFlags
+{
+	None = 0,
+	Add = 1 << 0,
+	Remove = 1 << 1,
+	ColorUpdate = 1 << 2,
+	SelectionUpdate = 1 << 3,
+	TransformUpdate = 1 << 4,
+};
+ENUM_CLASS_FLAGS(EChaosVDMeshInstanceOperationsFlags);
+
+/** CVD version of an Instance Static Mesh Component that holds additional CVD data */
 UCLASS(HideCategories=("Transform"), MinimalAPI)
 class UChaosVDInstancedStaticMeshComponent : public UInstancedStaticMeshComponent, public IChaosVDGeometryComponent, public IChaosVDPooledObject
 {
@@ -24,34 +38,62 @@ public:
 		WireframeColorOverride = FColor::White;
 	}
 
-	virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
+	void EnqueueMeshInstanceOperation(const TSharedRef<FChaosVDInstancedMeshData>& MeshInstanceHandle, EChaosVDMeshInstanceOperationsFlags Operation);
+	void CancelMeshInstanceOperation(const TSharedRef<FChaosVDInstancedMeshData>& MeshInstanceHandle, EChaosVDMeshInstanceOperationsFlags Operation);
+
+	bool CanExecuteOperation(EChaosVDMeshInstanceOperationsFlags Operation, EChaosVDMeshInstanceOperationsFlags PendingOperations);
+
+	void ProcessChanges();
 	
 	// BEGIN IChaosVDGeometryDataComponent Interface
 	
 	virtual uint32 GetGeometryKey() const override;
 
-	virtual TSharedPtr<FChaosVDMeshDataInstanceHandle> GetMeshDataInstanceHandle(int32 InstanceIndex) const override;
+	virtual TSharedPtr<FChaosVDInstancedMeshData> GetMeshDataInstanceHandle(int32 InstanceIndex) const override;
 
-	virtual bool IsMeshReady() const override { return bIsMeshReady; }
+	virtual bool IsMeshReady() const override
+	{
+		return bIsMeshReady;
+	}
 	
-	virtual void SetIsMeshReady(bool bIsReady) override { bIsMeshReady = bIsReady; }
+	virtual void SetIsMeshReady(bool bIsReady) override;
 
-	virtual FChaosVDMeshReadyDelegate* OnMeshReady() override { return &MeshReadyDelegate; }
+	virtual FChaosVDMeshReadyDelegate* OnMeshReady() override
+	{
+		return &MeshReadyDelegate;
+	}
 
-	virtual FChaosVDMeshComponentEmptyDelegate* OnComponentEmpty() override { return &ComponentEmptyDelegate; }
+	virtual FChaosVDMeshComponentEmptyDelegate* OnComponentEmpty() override
+	{
+		return &ComponentEmptyDelegate;
+	}
 
-	virtual void UpdateInstanceVisibility(const TSharedPtr<FChaosVDMeshDataInstanceHandle>& InInstanceHandle, bool bIsVisible) override;
+	virtual void UpdateVisibilityForInstance(const TSharedRef<FChaosVDInstancedMeshData>& InInstanceHandle) override;
 
-	virtual void SetIsSelected(const TSharedPtr<FChaosVDMeshDataInstanceHandle>& InInstanceHandle, bool bIsSelected) override;
+	virtual void UpdateSelectionStateForInstance(const TSharedRef<FChaosVDInstancedMeshData>& InInstanceHandle) override;
 
-	virtual void UpdateInstanceColor(const TSharedPtr<FChaosVDMeshDataInstanceHandle>& InInstanceHandle, FLinearColor NewColor) override;
+	virtual void UpdateColorForInstance(const TSharedRef<FChaosVDInstancedMeshData>& InInstanceHandle) override;
 	
-	virtual void UpdateInstanceWorldTransform(const TSharedPtr<FChaosVDMeshDataInstanceHandle>& InInstanceHandle, const FTransform& InTransform) override;
+	virtual void UpdateWorldTransformForInstance(const TSharedRef<FChaosVDInstancedMeshData>& InInstanceHandle) override;
 
-	virtual void SetMeshComponentAttributeFlags(EChaosVDMeshAttributesFlags Flags) override { MeshComponentAttributeFlags = Flags; }
-	virtual EChaosVDMeshAttributesFlags GetMeshComponentAttributeFlags() const override { return MeshComponentAttributeFlags; };
+	virtual void SetMeshComponentAttributeFlags(EChaosVDMeshAttributesFlags Flags) override
+	{
+		MeshComponentAttributeFlags = Flags;
+	}
+	virtual EChaosVDMeshAttributesFlags GetMeshComponentAttributeFlags() const override
+	{
+		return MeshComponentAttributeFlags;
+	}
 
-	virtual TArrayView<TSharedPtr<FChaosVDMeshDataInstanceHandle>> GetMeshDataInstanceHandles() override;
+	virtual bool GetIsDestroyed() const override
+	{
+		return bIsDestroyed;
+	}
+
+	virtual void SetIsDestroyed(bool bNewIsDestroyed) override
+	{
+		bIsDestroyed = bNewIsDestroyed;
+	}
 
 	virtual void Reset() override;
 
@@ -59,21 +101,30 @@ public:
 
 	virtual void SetGeometryBuilder(TWeakPtr<FChaosVDGeometryBuilder> GeometryBuilder) override;
 	
-	virtual EChaosVDMaterialType GetMaterialType() const;
+	virtual EChaosVDMaterialType GetMaterialType() const override;
 	// END IChaosVDGeometryDataComponent Interface
 
-	virtual TSharedPtr<FChaosVDMeshDataInstanceHandle> AddMeshInstance(const FTransform InstanceTransform, bool bIsWorldSpace, const TSharedRef<FChaosVDExtractedGeometryDataHandle>& InGeometryHandle, int32 ParticleID, int32 SolverID) override;
-	virtual void AddMeshInstanceForHandle(TSharedPtr<FChaosVDMeshDataInstanceHandle> MeshDataHandle, const FTransform InstanceTransform, bool bIsWorldSpace, const TSharedRef<FChaosVDExtractedGeometryDataHandle>& InGeometryHandle, int32 ParticleID, int32 SolverID) override;
-	virtual void RemoveMeshInstance(TSharedPtr<FChaosVDMeshDataInstanceHandle> InHandleToRemove) override;
+	virtual TSharedPtr<FChaosVDInstancedMeshData> AddMeshInstance(const FTransform InstanceTransform, bool bIsWorldSpace, const TSharedRef<FChaosVDExtractedGeometryDataHandle>& InGeometryHandle, int32 ParticleID, int32 SolverID) override;
+	virtual void AddExistingMeshInstance(const TSharedRef<FChaosVDInstancedMeshData>& InMeshDataHandle) override;
+	virtual void RemoveMeshInstance(const TSharedRef<FChaosVDInstancedMeshData>& InHandleToRemove, ERemovalMode Mode = ERemovalMode::Deferred) override;
+
+	void UpdateInstanceHandle(int32 OldIndex, int32 NewIndex);
+
+	/** Handles a mesh instance index update reported by the mesh component used to render this mesh instance */
+	void HandleInstanceIndexUpdated(TArrayView<const FInstancedStaticMeshDelegates::FInstanceIndexUpdateData> InIndexUpdates);
 
 	virtual bool Modify(bool bAlwaysMarkDirty) override;
 
 	virtual bool IsNavigationRelevant() const override;
 
+	void ClearInstanceHandles();
+
 	// BEGIN IChaosVDPooledObject Interface
-	virtual void OnAcquired() override{};
+	virtual void OnAcquired() override;
 	virtual void OnDisposed() override;
 	// END IChaosVDPooledObject Interface
+
+	bool ExternalTick(float DeltaTime);
 
 protected:
 	
@@ -83,20 +134,17 @@ protected:
 
 	uint32 CurrentGeometryKey = 0;
 
-	bool bIsMeshReady = false;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UMaterialInterface> CurrentMaterial = nullptr;
-
-	UPROPERTY(Transient)
-	TMap<EChaosVDMaterialType, TObjectPtr<UMaterialInstanceDynamic>> CachedMaterialInstancesByID;
+	uint8 bIsMeshReady:1 = false;	
+	uint8 bIsDestroyed:1 = false;
 
 	FChaosVDMeshReadyDelegate MeshReadyDelegate;
 	FChaosVDMeshComponentEmptyDelegate ComponentEmptyDelegate;
-
-	TArray<TSharedPtr<FChaosVDMeshDataInstanceHandle>> CurrentInstanceHandles;
 	
 	TWeakPtr<FChaosVDGeometryBuilder> GeometryBuilderWeakPtr;
 
-	bool bHadTransformsUpdate = false;
+	TMap<TSharedPtr<FChaosVDInstancedMeshData>, EChaosVDMeshInstanceOperationsFlags> PendingOperationsByInstance;
+
+	TMap<int32, TSharedPtr<FChaosVDInstancedMeshData>> CurrentInstanceHandlesByIndex;
+
+	FTSTicker::FDelegateHandle ExternalTickerHandle;
 };

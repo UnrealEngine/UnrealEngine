@@ -4,31 +4,37 @@
 
 #include "ChaosVDScene.h"
 #include "ChaosVDSceneParticle.h"
+#include "ChaosVDSceneStreaming.h"
+#include "Chaos/AABBTree.h"
 #include "Components/ChaosVDSolverDataComponent.h"
+#include "Math/GenericOctree.h"
 #include "TEDS/ChaosVDSelectionInterface.h"
 #include "TEDS/ChaosVDStructTypedElementData.h"
 #include "ChaosVDParticleDataComponent.generated.h"
 
+class FChaosVDSceneStreaming;
 struct FChaosVDParticleDataWrapper;
 struct FChaosVDSceneParticle;
+
 /**
- * Component that will reference all particle data for a specific solver for the current frame.
- * Currently it is empty and only used to interface with the component visualizer system for particle data,
- * but when we eventually remove the dependency on actors to represent particles as planned, the particle data will be referenced in this component.\
- * (similarly to how the Scene Query Data and Collision Data is referenced in their respective components)
+ * Component that references all particle data for a specific solver for the current frame, and handles how the visualization
+ * is updated based on that data
  */
 UCLASS()
-class UChaosVDParticleDataComponent : public UChaosVDSolverDataComponent
+class UChaosVDParticleDataComponent : public UChaosVDSolverDataComponent, public IChaosVDStreamingDataSource
 {
 public:
 
 	UChaosVDParticleDataComponent();
+
+	typedef TArray<UE::Editor::DataStorage::RowHandle, TInlineAllocator<256, TMemStackAllocator<>>> FTedsHandlesForBatchArray;
 
 private:
 	GENERATED_BODY()
 
 public:
 
+	virtual void SetScene(const TWeakPtr<FChaosVDScene>& InSceneWeakPtr) override;
 	virtual void ClearData() override;
 
 	virtual void UpdateFromNewSolverStageData(const FChaosVDSolverFrameData& InSolverFrameData, const FChaosVDFrameStageData& InSolverFrameStageData) override;
@@ -36,6 +42,9 @@ public:
 	
 	template <class TCallback>
 	void VisitSelectedParticleData(TCallback VisitCallback) const;
+
+	template <class TCallback>
+	void VisitAllParticleInstances(TCallback VisitCallback) const;
 
 	template <class TCallback>
 	void VisitAllParticleData(TCallback VisitCallback) const;
@@ -55,14 +64,30 @@ public:
 
 	FChaosVDSceneParticle* GetSelectedParticle() const;
 
+	virtual void HandleWorldStreamingLocationUpdated(const FVector& InLocation) override;
+
+	// BEGIN IChaosVDStreamingDataSource
+	virtual TConstArrayView<TSharedRef<FChaosVDBaseSceneObject>> GetStreamableSceneObjects() const override
+	{
+		return SolverParticlesArray;
+	}
+	
+	virtual FRWLock& GetObjectsLock() const override
+	{
+		return ParticleSceneObjectsLock;
+	}
+	// END IChaosVDStreamingDataSource
+
 protected:
 
 	int32 GetMaxElementCountForBatchTEDSUpdate_AssumesLocked() const;
 
-	void BatchTEDSSyncFromWorldTagUpdate(TArray<UE::Editor::DataStorage::RowHandle, TInlineAllocator<256, TMemStackAllocator<>>>& ParticlesPendingTEDSTagSync);
-	void BatchTEDSSyncFromWorldTagUpdate(TArray<UE::Editor::DataStorage::RowHandle, TInlineAllocator<256, TMemStackAllocator<>>>& ParticlesPendingTEDSTagSync, 	const IEditorDataStorageCompatibilityProvider* CompatibilityStorage, IEditorDataStorageProvider* DataStorage);
+	void BatchTEDSSyncFromWorldTag(FTedsHandlesForBatchArray& ParticlesPendingTEDSTagSync, const IEditorDataStorageCompatibilityProvider* CompatibilityStorage, IEditorDataStorageProvider* DataStorage);
 
-	void ProcessRemovedParticles_AssumesLocked(const TSharedRef<FChaosVDScene>& SceneRef, const FChaosVDSolverFrameData& InSolverFrameData, const FChaosVDFrameStageData& InSolverFrameStageData, const TSet<int32>& ParticlesUpdatedIDsForKeyFrameDiff);
+	void BatchTEDSAddRemoveTags(IEditorDataStorageProvider* EditorDataStorage, FTedsHandlesForBatchArray& ParticlesPendingTEDSTagSync, TConstArrayView<const UScriptStruct*> ColumnsToAdd, TConstArrayView<const UScriptStruct*> ColumnsToRemove);
+
+	void ProcessRemovedParticles_AssumessLocked(const TSharedRef<FChaosVDScene>& SceneRef, const FChaosVDSolverFrameData& InSolverFrameData,
+		const FChaosVDFrameStageData& InSolverFrameStageData, const TSet<int32>& ParticlesUpdatedIDsForKeyFrameDiff, FTedsHandlesForBatchArray& OutRemovedTedsHandles);
 
 	void BatchApplySolverVisibilityToParticle(bool bNewIsVisible);
 
@@ -80,11 +105,12 @@ protected:
 
 	TSortedMap<EChaosVDParticleType, TSharedPtr<FChaosVDBaseSceneObject>> ParticleSceneContainersByType;
 
-	TSortedMap<EChaosVDParticleType, FName> FolderPathByParticlePath;
-
 	TMap<int32, TSharedRef<FChaosVDSceneParticle>> SolverParticlesByID;
+	TArray<TSharedRef<FChaosVDBaseSceneObject>> SolverParticlesArray;
 
 	mutable FRWLock ParticleSceneObjectsLock;
+
+	FChaosVDSceneStreaming StreamingSystem;
 };
 
 template <typename TCallback>
@@ -120,6 +146,20 @@ void UChaosVDParticleDataComponent::VisitSelectedParticleData(TCallback VisitCal
 			{
 				return;
 			}
+		}
+	}
+}
+
+template <typename TCallback>
+void UChaosVDParticleDataComponent::VisitAllParticleInstances(TCallback VisitCallback) const
+{
+	FReadScopeLock ReadLock(ParticleSceneObjectsLock);
+
+	for (const TPair<int32, TSharedRef<FChaosVDSceneParticle>>& ParticleWithIDPair : SolverParticlesByID)
+	{
+		if (!VisitCallback(ParticleWithIDPair.Value))
+		{
+			return;
 		}
 	}
 }

@@ -87,8 +87,8 @@ void UChaosVDDataStorageVisibilityQueries::RegisterVisibilityColumnToParticleQue
 			{
 				Particle->AddHiddenFlag(EChaosVDHideParticleFlags::HiddenBySceneOutliner);
 			}
-			Particle->UpdateGeometryComponentsVisibility();
-			
+
+			Particle->UpdateGeometryComponentsVisibility(EChaosVDParticleVisibilityUpdateFlags::DirtyScene);	
 		}
 		FChaosVDSceneParticle* Particle;
 		bool bIsVisible;

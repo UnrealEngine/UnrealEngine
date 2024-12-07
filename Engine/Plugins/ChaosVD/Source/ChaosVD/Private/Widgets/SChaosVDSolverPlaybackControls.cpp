@@ -61,6 +61,8 @@ void SChaosVDSolverPlaybackControls::Construct(const FArguments& InArgs, const T
 					.CurrentFrame_Raw(this, &SChaosVDSolverPlaybackControls::GetCurrentFrame)
 					.OnFrameChanged_Raw(this, &SChaosVDSolverPlaybackControls::OnFrameSelectionUpdated)
 					.OnButtonClicked_Raw(this, &SChaosVDSolverPlaybackControls::HandleFramePlaybackButtonClicked)
+					.OnTimelineScrubStart(this, &SChaosVDSolverPlaybackControls::HandleTimelineScrubStart)
+					.OnTimelineScrubEnd(this, &SChaosVDSolverPlaybackControls::HandleTimelineScrubEnd)
 				]
 				+SHorizontalBox::Slot()
 				.Padding(6.0f,0.0f)
@@ -109,6 +111,8 @@ void SChaosVDSolverPlaybackControls::Construct(const FArguments& InArgs, const T
 					.MinFrames_Raw(this, &SChaosVDSolverPlaybackControls::GetMinSolverStage)
 					.CurrentFrame_Raw(this, &SChaosVDSolverPlaybackControls::GetCurrentSolverStage)
 					.OnButtonClicked_Raw(this, &SChaosVDSolverPlaybackControls::HandleSolverStagePlaybackButtonClicked)
+					.OnTimelineScrubStart(this, &SChaosVDSolverPlaybackControls::HandleTimelineScrubStart)
+					.OnTimelineScrubEnd(this, &SChaosVDSolverPlaybackControls::HandleTimelineScrubEnd)
 				]
 				+SHorizontalBox::Slot()
 				.AutoWidth()
@@ -135,6 +139,22 @@ SChaosVDSolverPlaybackControls::~SChaosVDSolverPlaybackControls()
 		{
 			Scene->OnSolverVisibilityUpdated().RemoveAll(this);
 		}
+	}
+}
+
+void SChaosVDSolverPlaybackControls::HandleTimelineScrubStart()
+{
+	if (const TSharedPtr<FChaosVDPlaybackController> PlaybackControllerPtr = PlaybackController.Pin())
+	{
+		PlaybackControllerPtr->SetScrubbingTimeline(true);
+	}
+}
+
+void SChaosVDSolverPlaybackControls::HandleTimelineScrubEnd()
+{
+	if (const TSharedPtr<FChaosVDPlaybackController> PlaybackControllerPtr = PlaybackController.Pin())
+	{
+		PlaybackControllerPtr->SetScrubbingTimeline(false);
 	}
 }
 

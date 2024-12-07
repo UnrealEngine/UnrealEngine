@@ -33,13 +33,12 @@ struct FChaosVDActorOutlinerSelector
 	bool operator()(const TWeakPtr<ISceneOutlinerTreeItem>& Item, AActor*& ActorPtrOut) const;
 };
 
-
 /**
  * Scene outliner mode used to represent a CVD (Chaos Visual Debugger) world
  * It has a more limited view compared to the normal outliner, hiding features we don't support,
  * and it is integrated with the CVD local selection system
  */
-class FChaosVDWorldOutlinerMode : public UE::Editor::Outliner::FTedsOutlinerMode, public FChaosVDSceneSelectionObserver
+class FChaosVDWorldOutlinerMode : public UE::Editor::Outliner::FTedsOutlinerMode, public FChaosVDSceneSelectionObserver, public FTSTickerObjectBase
 {
 public:
 
@@ -78,9 +77,24 @@ public:
 		return SNullWidget::NullWidget;
 	}
 
+	virtual bool Tick(float DeltaTime) override;
+
 private:
 
 	virtual void HandlePostSelectionChange(const UTypedElementSelectionSet* ChangesSelectionSet) override;
+
+	enum class EPendingOperationType
+	{
+		Add,
+		Remove
+	};
+	void ProcessPendingActionsList(double TimeBudgetInSeconds, TSet<UE::Editor::DataStorage::RowHandle>& PendingItemsToProcess, EPendingOperationType Type);
+
+	TSet<UE::Editor::DataStorage::RowHandle> RowsPendingRemoval; 
+	TSet<UE::Editor::DataStorage::RowHandle> RowsPendingAddition;
+
+	UE::Editor::DataStorage::QueryHandle CustomRowAdditionQueryHandle;
+	UE::Editor::DataStorage::QueryHandle CustomRowRemovalQueryHandle;
 
 	TWeakPtr<FChaosVDScene> CVDScene;
 	TWeakPtr<FChaosVDPlaybackController> PlaybackController;

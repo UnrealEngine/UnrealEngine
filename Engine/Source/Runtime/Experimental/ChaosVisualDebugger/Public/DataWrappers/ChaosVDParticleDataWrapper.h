@@ -593,6 +593,9 @@ struct FChaosVDParticleDataWrapper : public FChaosVDWrapperDataBase
 	UPROPERTY(VisibleAnywhere, Category= "General")
 	FString DebugName;
 
+	/** Hash used during CVD Playback to compare names */
+	uint64 DebugNameHash = 0;
+
 	UPROPERTY(VisibleAnywhere, Category= "General")
 	int32 ParticleIndex = INDEX_NONE;
 

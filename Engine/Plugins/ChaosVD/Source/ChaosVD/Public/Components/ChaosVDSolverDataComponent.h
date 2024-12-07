@@ -30,6 +30,8 @@ public:
 	}
 
 	virtual void SetVisibility(bool bNewIsVisible);
+
+	virtual void HandleWorldStreamingLocationUpdated(const FVector& InLocation) {};
 	
 	void SetSolverID(int32 InSolverID)
 	{

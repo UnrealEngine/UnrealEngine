@@ -21,6 +21,8 @@ void SChaosVDTimelineWidget::Construct(const FArguments& InArgs)
 	ButtonClickedDelegate = InArgs._OnButtonClicked;
 	ElementVisibilityFlags = InArgs._ButtonVisibilityFlags;
 	ElementEnabledFlags = InArgs._ButtonEnabledFlags;
+	TimelineScrubStartDelegate = InArgs._OnTimelineScrubStart;
+	TimelineScrubEndDelegate = InArgs._OnTimelineScrubEnd;
 	bIsPlaying = InArgs._IsPlaying;
 
 	if (!ElementVisibilityFlags.IsSet())
@@ -34,6 +36,8 @@ void SChaosVDTimelineWidget::Construct(const FArguments& InArgs)
 	}
 
 	SetCanTick(true);
+
+	PendingValueChange.Reset();
 
 	ChildSlot
 	[
@@ -119,14 +123,16 @@ void SChaosVDTimelineWidget::Construct(const FArguments& InArgs)
 			.Padding(4.0f,0.0f)
 			.FillWidth(1.0f)
 			[
-			  SAssignNew(TimelineSlider, SSlider)
-			  .Visibility_Raw(this, &SChaosVDTimelineWidget::GetElementVisibility, EChaosVDTimelineElementIDFlags::Timeline)
-			  .ToolTipText_Lambda([this]()-> FText{ return FText::AsNumber(GetCurrentFrame()); })
-			  .Value_Raw(this, &SChaosVDTimelineWidget::GetCurrentFrameAsFloat)
-			  .OnValueChanged_Raw(this, &SChaosVDTimelineWidget::SetCurrentTimelineFrame, EChaosVDSetTimelineFrameFlags::BroadcastChange)
-			  .StepSize(1)
-			  .MaxValue(0)
-			  .MinValue(0)
+				SAssignNew(TimelineSlider, SSlider)
+				.Visibility_Raw(this, &SChaosVDTimelineWidget::GetElementVisibility, EChaosVDTimelineElementIDFlags::Timeline)
+				.ToolTipText_Lambda([this]()-> FText{ return FText::AsNumber(GetCurrentFrame()); })
+				.Value_Raw(this, &SChaosVDTimelineWidget::GetCurrentFrameAsFloat)
+				.OnValueChanged_Raw(this, &SChaosVDTimelineWidget::SetCurrentTimelineFrame, EChaosVDSetTimelineFrameFlags::BroadcastChange)
+				.StepSize(1)
+				.MaxValue(0)
+				.MinValue(0)
+				.OnMouseCaptureBegin_Raw(this, &SChaosVDTimelineWidget::HandleTimelineScrubStart)
+				.OnMouseCaptureEnd_Raw(this, &SChaosVDTimelineWidget::HandleTimelineScrubEnd)
 			]
 			+SHorizontalBox::Slot()
 			.Padding(4.0f,0.0f)
@@ -173,7 +179,7 @@ void SChaosVDTimelineWidget::SetCurrentTimelineFrame(float FrameNumber, EChaosVD
 	{
 		if (EnumHasAnyFlags(Options, EChaosVDSetTimelineFrameFlags::BroadcastChange))
 		{
-			FrameChangedDelegate.ExecuteIfBound(static_cast<int32>(FrameNumber));
+			PendingValueChange = FrameNumber;
 		}
 	}
 }
@@ -189,6 +195,12 @@ void SChaosVDTimelineWidget::Tick(const FGeometry& AllottedGeometry, const doubl
 		if (!FMath::IsNearlyEqual(TimelineSlider->GetMinValue(), CurrentMinFrames) || !FMath::IsNearlyEqual(TimelineSlider->GetMaxValue(), CurrentMaxFrames))
 		{
 			TimelineSlider->SetMinAndMaxValues(static_cast<float>(CurrentMinFrames), static_cast<float>(CurrentMaxFrames));
+		}
+
+		if (PendingValueChange.IsSet())
+		{
+			FrameChangedDelegate.ExecuteIfBound(static_cast<int32>(PendingValueChange.GetValue()));
+			PendingValueChange.Reset();
 		}
 	}
 }
@@ -254,10 +266,19 @@ int32 SChaosVDTimelineWidget::GetCurrentMinFrames() const
 	return MinFrames.IsSet() ? MinFrames.Get() : INDEX_NONE;
 }
 
-
 int32 SChaosVDTimelineWidget::GetCurrentMaxFrames() const
 {
 	return MaxFrames.IsSet() ? MaxFrames.Get() : INDEX_NONE;
+}
+
+void SChaosVDTimelineWidget::HandleTimelineScrubStart()
+{
+	TimelineScrubStartDelegate.ExecuteIfBound();
+}
+
+void SChaosVDTimelineWidget::HandleTimelineScrubEnd()
+{
+	TimelineScrubEndDelegate.ExecuteIfBound();
 }
 
 #undef LOCTEXT_NAMESPACE

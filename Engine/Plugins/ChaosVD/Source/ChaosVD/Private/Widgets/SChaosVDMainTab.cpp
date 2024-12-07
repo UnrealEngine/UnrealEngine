@@ -48,6 +48,7 @@
 
 #include "Features/IModularFeatures.h"
 #include "HAL/FileManager.h"
+#include "Settings/ChaosVDGeneralSettings.h"
 #include "Settings/ChaosVDMiscSettings.h"
 #include "Styling/StyleColors.h"
 #include "Styling/ToolBarStyle.h"
@@ -159,14 +160,22 @@ void SChaosVDMainTab::Construct(const FArguments& InArgs, TSharedPtr<FChaosVDEng
 				[
 					SNew(SHorizontalBox)
 					+SHorizontalBox::Slot()
+					.HAlign(HAlign_Left)
 					.AutoWidth()
 					[
 						GenerateMainToolbarWidget()
 					]
 					+SHorizontalBox::Slot()
+					.HAlign(HAlign_Left)
 					.AutoWidth()
 					[
 						SNew(SChaosVDRecordingControls, StaticCastSharedRef<SChaosVDMainTab>(AsShared()))
+					]
+					+SHorizontalBox::Slot()
+					.HAlign(HAlign_Right)
+					.AutoWidth()
+					[
+						GenerateSettingsMenuWidget()
 					]
 				]
 			]
@@ -477,6 +486,21 @@ TSharedRef<SWidget> SChaosVDMainTab::GenerateMainToolbarWidget()
 	MenuContext.AddObject(CommonContextObject);
 
 	return UToolMenus::Get()->GenerateWidget(MainToolBarName, MenuContext);
+}
+
+TSharedRef<SWidget> SChaosVDMainTab::GenerateSettingsMenuWidget()
+{
+	RegisterSettingsMenu();
+
+	FToolMenuContext MenuContext;
+
+	UChaosVDMainToolbarMenuContext* CommonContextObject = NewObject<UChaosVDMainToolbarMenuContext>();
+	CommonContextObject->MainTab = SharedThis(this);
+
+	MenuContext.AddObject(CommonContextObject);
+
+	const FName SettingsMenuName = FName("ChaosVDMainTabSettingsMenu");
+	return UToolMenus::Get()->GenerateWidget(SettingsMenuName, MenuContext);
 }
 
 void SChaosVDMainTab::LoadCVDFile(const FString& InFilename)
@@ -813,6 +837,29 @@ void SChaosVDMainTab::RegisterMainTabMenu()
 				false
 			));
 	}));
+}
+
+void SChaosVDMainTab::RegisterSettingsMenu()
+{
+	const UToolMenus* ToolMenus = UToolMenus::Get();
+	const FName SettingsMenuName = FName("ChaosVDMainTabSettingsMenu");
+	if (ToolMenus->IsMenuRegistered(SettingsMenuName))
+	{
+		return;
+	}
+
+	UToolMenu* ToolBar = UToolMenus::Get()->RegisterMenu(SettingsMenuName, NAME_None, EMultiBoxType::SlimHorizontalToolBar);
+	if (!ToolBar)
+	{
+		return;
+	}
+
+	using namespace Chaos::VisualDebugger::Utils;
+
+	FToolMenuSection& Section = ToolBar->AddSection("SettingsMenu");
+	FNewToolMenuDelegate MainSettingsMenuBuilder = FNewToolMenuDelegate::CreateStatic(&CreateMenuEntryForSettingsObject<UChaosVDGeneralSettings>, EChaosVDSaveSettingsOptions::ShowResetButton);
+	constexpr bool bOpenSubMenuOnClick = true;
+	Section.AddSubMenu(TEXT("MainSettingsMenu"), LOCTEXT("MainSettingsMenuLabel", "Settings"), LOCTEXT("MainSettingsMenuTip", "Settings that controls general behavior of CVD"), MainSettingsMenuBuilder, bOpenSubMenuOnClick,  FSlateIcon(FAppStyle::Get().GetStyleSetName(), TEXT("Icons.Toolbar.Settings")));
 }
 
 void SChaosVDMainTab::BrowseLiveSessionsFromTraceStore() const

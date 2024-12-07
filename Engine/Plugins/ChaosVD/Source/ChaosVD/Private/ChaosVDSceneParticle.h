@@ -15,10 +15,18 @@
 class IEditorDataStorageCompatibilityProvider;
 class IEditorDataStorageProvider;
 
-USTRUCT()
-struct FChaosVDSceneParticle : public FChaosVDBaseSceneObject
+UENUM()
+enum class EChaosVDParticleVisibilityUpdateFlags
 {
-	
+	None = 0,
+	DirtyScene = 1 << 0,
+};
+ENUM_CLASS_FLAGS(EChaosVDParticleVisibilityUpdateFlags)
+
+USTRUCT()
+struct FChaosVDSceneParticle : public FChaosVDBaseSceneObject 
+{
+
 GENERATED_BODY()
 
 public:
@@ -29,18 +37,15 @@ public:
 	void PreUpdateFromRecordedParticleData(const TSharedPtr<FChaosVDParticleDataWrapper>& InRecordedData, const Chaos::FRigidTransform3& SimulationTransform);
 	void ProcessPendingParticleDataUpdates();
 
-	void UpdateGeometry(const Chaos::FConstImplicitObjectPtr& InImplicitObject, EChaosVDActorGeometryUpdateFlags OptionsFlags = EChaosVDActorGeometryUpdateFlags::None);
-
-	void UpdateGeometry(uint32 NewGeometryHash, EChaosVDActorGeometryUpdateFlags OptionsFlags = EChaosVDActorGeometryUpdateFlags::None);
-
-	TSharedPtr<const FChaosVDParticleDataWrapper> GetParticleData()
+	TSharedPtr<const FChaosVDParticleDataWrapper> GetParticleData() const
 	{
 		return ParticleDataPtr;
 	}
 
 	virtual void SetParent(const TSharedPtr<FChaosVDBaseSceneObject>& NewParent) override;
 
-	void UpdateGeometryComponentsVisibility();
+	void UpdateGeometryComponentsVisibility(EChaosVDParticleVisibilityUpdateFlags Flags = EChaosVDParticleVisibilityUpdateFlags::None);
+
 	void UpdateGeometryColors();
 
 	/** Changes the active state of this CVD Particle Actor */
@@ -68,7 +73,8 @@ public:
 		return bIsActive;
 	}
 
-	FBox GetComponentsBoundingBox() const;
+	FBox GetBoundingBox() const;
+	Chaos::TAABB<double, 3> GetChaosBoundingBox() const;
 
 	// BEGIN IChaosVDCollisionDataProvider Interface
 	TConstArrayView<TSharedPtr<FChaosVDParticlePairMidPhase>> GetCollisionData();
@@ -94,19 +100,18 @@ public:
 	void UpdateMeshInstancesSelectionState();
 
 	// BEGIN IChaosVDGeometryOwner Interface
-	TConstArrayView<TSharedRef<FChaosVDMeshDataInstanceHandle>> GetMeshInstances() const
+	TConstArrayView<TSharedRef<FChaosVDInstancedMeshData>> GetMeshInstances() const
 	{
 		return MeshDataHandles;
 	}
 
-	virtual void SetSelectedMeshInstance(const TWeakPtr<FChaosVDMeshDataInstanceHandle>& GeometryInstanceToSelect);
+	virtual void SetSelectedMeshInstance(const TWeakPtr<FChaosVDInstancedMeshData>& GeometryInstanceToSelect);
 
-	virtual TWeakPtr<FChaosVDMeshDataInstanceHandle> GetSelectedMeshInstance() const
+	virtual TWeakPtr<FChaosVDInstancedMeshData> GetSelectedMeshInstance() const
 	{
 		return CurrentSelectedGeometryInstance;
 	}
 
-	void HandleNewGeometryLoaded(uint32 GeometryID, const Chaos::FConstImplicitObjectPtr& InGeometryData);
 	// END IChaosVDGeometryOwner Interface
 
 	void HandleDeSelected();
@@ -134,12 +139,19 @@ public:
 		return DirtyFlags;
 	}
 
-	void UpdateTEDSData();
+	void RemoveAllGeometry();
+
+	virtual FBox GetStreamingBounds() const override;
+
+	virtual void SyncStreamingState() override;
+
+	virtual int32 GetStreamingID() const override;
 
 protected:
+	
+	void UpdateGeometry(const Chaos::FConstImplicitObjectPtr& InImplicitObject, EChaosVDActorGeometryUpdateFlags OptionsFlags = EChaosVDActorGeometryUpdateFlags::None);
 
-	void SyncTEDSRegistration(IEditorDataStorageProvider* StorageProvider, IEditorDataStorageCompatibilityProvider* DataStorageCompatibility);
-	void SyncTEDSTags();
+	void CalculateAndCacheBounds() const;
 
 	void UpdateParent(const TSharedPtr<FChaosVDParticleDataWrapper>& InRecordedData);
 
@@ -162,20 +174,24 @@ protected:
 	EChaosVDHideParticleFlags HideParticleFlags = EChaosVDHideParticleFlags::None;
 	EChaosVDSceneParticleDirtyFlags DirtyFlags = EChaosVDSceneParticleDirtyFlags::None;
 
+	Chaos::FConstImplicitObjectPtr CurrentRootGeometry = nullptr;
+
 	TWeakPtr<FChaosVDSceneParticle> ParentParticleInstance;
 
 	TSharedPtr<FChaosVDParticleDataWrapper> ParticleDataPtr;
 
 	FDelegateHandle GeometryUpdatedDelegate;
 
-	TArray<TSharedRef<FChaosVDMeshDataInstanceHandle>> MeshDataHandles;
+	TArray<TSharedRef<FChaosVDInstancedMeshData>> MeshDataHandles;
 
-	TWeakPtr<FChaosVDMeshDataInstanceHandle> CurrentSelectedGeometryInstance;
+	TWeakPtr<FChaosVDInstancedMeshData> CurrentSelectedGeometryInstance;
 
 	TWeakPtr<FChaosVDScene> SceneWeakPtr;
 
 	FTransform PendingParticleTransform;
 	FTransform CachedSimulationTransform;
+
+	mutable FBox CachedBounds = FBox(ForceInitToZero);
 
 	friend class FChaosVDSceneParticleCustomization;
 	friend class UChaosVDParticleDataComponent;
@@ -184,7 +200,7 @@ protected:
 template <typename TVisitorCallback>
 void FChaosVDSceneParticle::VisitGeometryInstances(const TVisitorCallback& VisitorCallback)
 {
-	for (TSharedRef<FChaosVDMeshDataInstanceHandle>& MeshDataHandle : MeshDataHandles)
+	for (TSharedRef<FChaosVDInstancedMeshData>& MeshDataHandle : MeshDataHandles)
 	{
 		VisitorCallback(MeshDataHandle);
 	}

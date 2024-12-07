@@ -37,11 +37,11 @@ void UChaosVDParticleEditorDataFactory::RegisterTables(IEditorDataStorageProvide
 	using namespace UE::Editor::DataStorage;
 
 	TableHandle ObjectTable = DataStorage.RegisterTable(DataStorage.FindTable(FName("Editor_StandardExternalObjectTable")),
-		TTypedElementColumnTypeList<FChaosVDObjectDataTag, FTypedElementFromCVDWorldTag, FTypedElementLabelColumn, FTypedElementLabelHashColumn, FVisibleInEditorColumn, FChaosVDTableRowParentColumn>{},
+		TTypedElementColumnTypeList<FChaosVDObjectDataTag, FTypedElementFromCVDWorldTag, FTypedElementLabelColumn, FTypedElementLabelHashColumn, FVisibleInEditorColumn, FChaosVDTableRowParentColumn, FChaosVDActiveObjectTag>{},
 		FName("CVD_SceneObjectDataTable"));
 
 	TableHandle ActorTable = DataStorage.RegisterTable(DataStorage.FindTable(FName("Editor_StandardActorTable")),
-	TTypedElementColumnTypeList<FChaosVDObjectDataTag, FTypedElementFromCVDWorldTag, FVisibleInEditorColumn, FChaosVDTableRowParentColumn>{},
+	TTypedElementColumnTypeList<FChaosVDObjectDataTag, FTypedElementFromCVDWorldTag, FVisibleInEditorColumn, FChaosVDTableRowParentColumn, FChaosVDActiveObjectTag>{},
 	FName("CVD_ActorDataTable"));
 
 	DataStorageCompatibility.RegisterTypeTableAssociation(FChaosVDBaseSceneObject::StaticStruct(), ObjectTable);

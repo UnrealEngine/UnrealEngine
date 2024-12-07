@@ -118,6 +118,7 @@ private:
 	void CleanUpDisableCPUThrottlingDelegate() const;
 
 	void RegisterMainTabMenu();
+	void RegisterSettingsMenu();
 
 	void HandleTabSpawned(TSharedRef<SDockTab> Tab, FName TabID);
 	void HandleTabDestroyed(TSharedRef<SDockTab> Tab, FName TabID);
@@ -132,6 +133,7 @@ private:
 	TSharedRef<SButton> CreateSimpleButton(TFunction<FText()>&& GetTextDelegate, TFunction<FText()>&& ToolTipTextDelegate, const FSlateBrush* ButtonIcon, const UChaosVDMainToolbarMenuContext* MenuContext, const FOnClicked& InButtonClickedCallback);
 
 	TSharedRef<SWidget> GenerateMainToolbarWidget();
+	TSharedRef<SWidget> GenerateSettingsMenuWidget();
 
 	void BrowseChaosVDRecordingFromFolder(FStringView FolderPath = TEXT(""));
 

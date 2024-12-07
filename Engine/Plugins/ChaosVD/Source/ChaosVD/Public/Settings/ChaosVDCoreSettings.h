@@ -97,4 +97,10 @@ public:
 
 	UPROPERTY(Config)
 	TSoftObjectPtr<UTextureCube> AmbientCubeMapTexture;
+
+	UPROPERTY(Config)
+	TSoftObjectPtr<UStaticMesh> BoxMesh;
+
+	UPROPERTY(Config)
+	TSoftObjectPtr<UStaticMesh> SphereMesh;
 };

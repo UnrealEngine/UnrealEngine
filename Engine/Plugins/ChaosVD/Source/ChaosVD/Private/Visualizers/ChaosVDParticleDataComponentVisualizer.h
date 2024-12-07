@@ -8,6 +8,7 @@
 #include "Settings/ChaosVDParticleVisualizationSettings.h"
 #include "Templates/SharedPointer.h"
 
+struct FChaosVDSceneParticle;
 class FChaosVDGeometryBuilder;
 class UChaosVDParticleVisualizationDebugDrawSettings;
 
@@ -49,5 +50,5 @@ public:
 protected:
 	
 	void DrawParticleVector(FPrimitiveDrawInterface* PDI, const FVector& StartLocation, const FVector& InVector, EChaosVDParticleDataVisualizationFlags VectorID, const FChaosVDParticleDataVisualizationContext& InVisualizationContext, float LineThickness);
-	void DrawVisualizationForParticleData(const UActorComponent* Component, FPrimitiveDrawInterface* PDI, const FSceneView* View, const FChaosVDParticleDataVisualizationContext& InVisualizationContext, const TSharedPtr<const FChaosVDParticleDataWrapper>& InParticleDataViewer);
+	void DrawVisualizationForParticleData(const UActorComponent* Component, FPrimitiveDrawInterface* PDI, const FSceneView* View, const FChaosVDParticleDataVisualizationContext& InVisualizationContext, const FChaosVDSceneParticle& InParticleInstance);
 };

@@ -1031,17 +1031,17 @@ void FChaosVDPlaybackController::TickPlayback(float DeltaTime)
 
 	CurrentPlaybackTime += DeltaTime;
 
-	const float CurrentFrameTime = GetFrameTimeForTrack(ActiveTrack->TrackType, ActiveTrack->TrackID, ActiveTrack);
+	const float TargetFrameTime = GetFrameTimeForTrack(ActiveTrack->TrackType, ActiveTrack->TrackID, ActiveTrack);
 
 	const bool bIsGameTrack = ActiveTrack->TrackType == EChaosVDTrackType::Game;
 
-	while (CurrentPlaybackTime > CurrentFrameTime)
-	{
-		CurrentPlaybackTime -= CurrentFrameTime;
-		const int32 NextFrame = ActiveTrack->CurrentFrame + 1;
-		const int32 NextStageNumber =  bIsGameTrack ? 0 : GetTrackLastStageAtFrame_AssumesLocked(ActiveTrack->TrackType, ActiveTrack->TrackID, NextFrame);
-		GoToTrackFrameAndSync(PlaybackSelfInstigatorID, ActiveTrack->TrackType, ActiveTrack->TrackID, NextFrame, NextStageNumber);
-	}
+	const int32 FramesToAdvance = static_cast<int32>(FMath::Floor(CurrentPlaybackTime / TargetFrameTime));
+
+	CurrentPlaybackTime -= TargetFrameTime * static_cast<float>(FramesToAdvance);
+
+	const int32 NextFrame = FMath::Clamp(ActiveTrack->CurrentFrame + FramesToAdvance, 0, ActiveTrack->MaxFrames);
+	const int32 NextStageNumber =  bIsGameTrack ? 0 : GetTrackLastStageAtFrame_AssumesLocked(ActiveTrack->TrackType, ActiveTrack->TrackID, NextFrame);
+	GoToTrackFrameAndSync(PlaybackSelfInstigatorID, ActiveTrack->TrackType, ActiveTrack->TrackID, NextFrame, NextStageNumber);
 }
 
 void FChaosVDPlaybackController::GetTracksByType(EChaosVDTrackType Type, TArray<TSharedPtr<FChaosVDTrackInfo>>& OutTracks)
@@ -1136,6 +1136,11 @@ void FChaosVDPlaybackController::ToggleTrackSyncEnabled(const TSharedRef<const F
 bool FChaosVDPlaybackController::IsPlaying() const
 {
 	return ActiveTrack->bIsPlaying;
+}
+
+void FChaosVDPlaybackController::SetScrubbingTimeline(bool bNewIsScrubbingTimeline)
+{
+	bIsScrubbingTimeline = bNewIsScrubbingTimeline;
 }
 
 void FChaosVDPlaybackController::TrySetActiveTrack(int32 SlotIndex)

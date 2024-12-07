@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
+
 #include "Elements/Common/EditorDataStorageFeatures.h"
 #include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
 
@@ -21,7 +22,6 @@ namespace Chaos::VD::TedsUtils
 				{
 					DataStorage->AddColumn<ColumnType>(Row);
 				}
-				
 			}
 		}
 	}

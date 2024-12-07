@@ -38,6 +38,9 @@ protected:
 
 	virtual void HandlePlaybackControllerDataUpdated(TWeakPtr<FChaosVDPlaybackController> InController) override;
 
+	void HandleTimelineScrubStart();
+	void HandleTimelineScrubEnd();
+
 	bool CanPlayback() const;
 
 	bool IsPlaying() const;

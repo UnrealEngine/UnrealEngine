@@ -376,6 +376,13 @@ public:
 	/** Returns true if we are in continuous playback mode */
 	bool IsPlaying() const;
 
+	bool IsScrubbingTimeline() const
+	{
+		return bIsScrubbingTimeline;
+	}
+
+	void SetScrubbingTimeline(bool bNewIsScrubbingTimeline);
+
 	/** Returns the current sync mode for tracks */
 	EChaosVDSyncTimelinesMode GetTimelineSyncMode() const
 	{
@@ -419,6 +426,8 @@ protected:
 	void VisitAvailableTracks(const TVisitorCallback& VisitorCallback);
 
 	TSharedRef<FChaosVDTrackInfo> CreateTrackInfo(int32 SlotIndex = INDEX_NONE);
+
+	bool bIsScrubbingTimeline = false;
 
 	/** Map containing all track info, by track type*/
 	TMap<EChaosVDTrackType, TrackInfoByIDMap> TrackInfoPerType;

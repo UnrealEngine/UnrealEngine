@@ -16,9 +16,27 @@ void SChaosVDGameFramesPlaybackControls::Construct(const FArguments& InArgs, con
 			.MaxFrames_Raw(this, &SChaosVDGameFramesPlaybackControls::GetMaxFrames)
 			.CurrentFrame_Raw(this, &SChaosVDGameFramesPlaybackControls::GetCurrentFrame)
 			.ButtonEnabledFlags_Raw(this, &SChaosVDGameFramesPlaybackControls::GetElementEnabledFlags)
+			.OnTimelineScrubStart(this, &SChaosVDGameFramesPlaybackControls::HandleTimelineScrubStart)
+			.OnTimelineScrubEnd(this, &SChaosVDGameFramesPlaybackControls::HandleTimelineScrubEnd)
 	];
 
 	RegisterNewController(InPlaybackController);
+}
+
+void SChaosVDGameFramesPlaybackControls::HandleTimelineScrubStart()
+{
+	if (const TSharedPtr<FChaosVDPlaybackController> PlaybackControllerPtr = PlaybackController.Pin())
+	{
+		PlaybackControllerPtr->SetScrubbingTimeline(true);
+	}
+}
+
+void SChaosVDGameFramesPlaybackControls::HandleTimelineScrubEnd()
+{
+	if (const TSharedPtr<FChaosVDPlaybackController> PlaybackControllerPtr = PlaybackController.Pin())
+	{
+		PlaybackControllerPtr->SetScrubbingTimeline(false);
+	}
 }
 
 void SChaosVDGameFramesPlaybackControls::OnFrameSelectionUpdated(int32 NewFrameIndex)

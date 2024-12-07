@@ -4,6 +4,11 @@
 
 #include "Chaos/ImplicitObject.h"
 
+void FChaosVDExtractedGeometryDataHandle::SetGeometryKey(const uint32 Key)
+{
+	GeometryKey = Key;
+}
+
 FName FChaosVDExtractedGeometryDataHandle::GetTypeName() const
 {
 	using namespace Chaos;

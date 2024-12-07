@@ -111,6 +111,18 @@ void AChaosVDDataContainerBaseActor::HandlePostInitializationExtensionRegistered
 	}
 }
 
+void AChaosVDDataContainerBaseActor::HandleWorldStreamingLocationUpdated(const FVector& InLocation)
+{
+	TInlineComponentArray<UChaosVDSolverDataComponent*> SolverDataComponents(this);
+	for (UChaosVDSolverDataComponent* Component : SolverDataComponents)
+	{
+		if (Component)
+		{
+			Component->HandleWorldStreamingLocationUpdated(InLocation);
+		}
+	}
+}
+
 void AChaosVDDataContainerBaseActor::SetSolverID(int32 InSolverID)
 {
 	SolverDataID = InSolverID;

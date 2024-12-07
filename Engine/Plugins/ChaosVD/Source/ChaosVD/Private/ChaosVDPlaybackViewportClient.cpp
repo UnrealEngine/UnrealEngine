@@ -106,7 +106,7 @@ void FChaosVDPlaybackViewportClient::ProcessClick(FSceneView& View, HHitProxy* H
 
 		if (AsCVDGeometryComponent && MeshInstanceIndex != INDEX_NONE)
 		{
-			if (const TSharedPtr<FChaosVDMeshDataInstanceHandle> MeshDataHandle = AsCVDGeometryComponent->GetMeshDataInstanceHandle(MeshInstanceIndex))
+			if (const TSharedPtr<FChaosVDInstancedMeshData> MeshDataHandle = AsCVDGeometryComponent->GetMeshDataInstanceHandle(MeshInstanceIndex))
 			{
 				if (TSharedPtr<FChaosVDSceneParticle> ClickedActor = ScenePtr->GetParticleInstance(MeshDataHandle->GetOwningSolverID(), MeshDataHandle->GetOwningParticleID()))
 				{
@@ -201,7 +201,7 @@ void FChaosVDPlaybackViewportClient::FocusOnSelectedObject()
 			using namespace Chaos::VD::TypedElementDataUtil;
 			if (FChaosVDSceneParticle* Particle = GetStructDataFromTypedElementHandle<FChaosVDSceneParticle>(SelectedParticlesHandles[0]))
 			{
-				FBox BoxToTrack = Particle->GetComponentsBoundingBox();
+				FBox BoxToTrack = Particle->GetBoundingBox();
 				FocusViewportOnBox(BoxToTrack.ExpandBy(TrackingViewDistance), true);
 			}	
 		}
@@ -258,6 +258,8 @@ void FChaosVDPlaybackViewportClient::Draw(const FSceneView* View, FPrimitiveDraw
 
 	if (const TSharedPtr<FChaosVDScene> ScenePtr = CVDScene.Pin())
 	{
+		ScenePtr->UpdateWorldStreamingLocation(GetViewLocation());
+
 		//TODO: Currently we can safely assume that any component in these actors is meant to have a visualizer, but we might need a proper interface for these components in the future
 		TInlineComponentArray<const UActorComponent*> ComponentsToVisualize;
 

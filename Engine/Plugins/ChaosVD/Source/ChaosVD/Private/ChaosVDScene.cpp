@@ -71,6 +71,8 @@ void FChaosVDScene::Initialize()
 		StreamableManager->RequestSyncLoad(Settings->InstancedMeshesMaterial.ToSoftObjectPath());
 		StreamableManager->RequestSyncLoad(Settings->InstancedMeshesQueryOnlyMaterial.ToSoftObjectPath());
 		StreamableManager->RequestSyncLoad(Settings->AmbientCubeMapTexture.ToSoftObjectPath());
+		StreamableManager->RequestSyncLoad(Settings->BoxMesh.ToSoftObjectPath());
+		StreamableManager->RequestSyncLoad(Settings->SphereMesh.ToSoftObjectPath());
 	}
 	
 	PhysicsVDWorld = CreatePhysicsVDWorld();
@@ -171,6 +173,7 @@ void FChaosVDScene::AddFromCVDWorldTagToActor(AActor* Actor)
 			if (IEditorDataStorageProvider* DataStorage = GetMutableDataStorageFeature<IEditorDataStorageProvider>(StorageFeatureName))
 			{
 				DataStorage->AddColumn<FTypedElementFromCVDWorldTag>(Row);
+				DataStorage->AddColumn<FChaosVDActiveObjectTag>(Row);
 				DataStorage->AddColumn<FTypedElementSyncFromWorldTag>(Row);
 			}
 		}
@@ -193,6 +196,11 @@ void FChaosVDScene::SetLoadedRecording(const TSharedPtr<FChaosVDRecording>& NewR
 			LoadedRecording->OnGeometryDataLoaded().AddSP(GeometryGenerator.ToSharedRef(), &FChaosVDGeometryBuilder::HandleNewGeometryData);
 		}
 	}
+}
+
+AActor* FChaosVDScene::GetMeshComponentsContainerActor() const
+{
+	return MeshComponentContainerActor;
 }
 
 AChaosVDSolverInfoActor* FChaosVDScene::GetOrCreateSolverInfoActor(int32 SolverID)
@@ -493,6 +501,7 @@ AActor* FChaosVDScene::CreateMeshComponentsContainer(UWorld* TargetWorld)
 
 	MeshComponentContainerActor = TargetWorld->SpawnActor<AChaosVDGeometryContainer>();
 	MeshComponentContainerActor->SetFolderPath(GeometryFolderPath);
+	MeshComponentContainerActor->SetScene(AsWeak());
 
 	return MeshComponentContainerActor;
 }
@@ -615,6 +624,18 @@ bool FChaosVDScene::Tick(float DeltaTime)
 	}
 
 	return true;
+}
+
+void FChaosVDScene::UpdateWorldStreamingLocation(const FVector& InLocation)
+{
+	WorldStreamingLocation = InLocation;
+	for (TObjectPtr<AChaosVDDataContainerBaseActor>& DataContainerActor : AvailableDataContainerActors)
+	{
+		if (DataContainerActor)
+		{
+			DataContainerActor->HandleWorldStreamingLocationUpdated(WorldStreamingLocation);
+		}
+	}
 }
 
 void FChaosVDScene::InitializeSelectionSets()

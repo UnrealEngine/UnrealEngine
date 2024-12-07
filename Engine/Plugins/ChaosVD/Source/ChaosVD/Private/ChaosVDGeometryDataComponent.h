@@ -2,17 +2,14 @@
 
 #pragma once
 #include "ChaosVDExtractedGeometryDataHandle.h"
-#include "InstancedStaticMeshDelegates.h"
-#include "Chaos/ImplicitFwd.h"
-#include "Containers/Array.h"
-#include "Containers/Map.h"
 #include "Chaos/ImplicitObject.h"
+#include "Components/MeshComponent.h"
 #include "DataWrappers/ChaosVDCollisionDataWrappers.h"
 #include "HAL/Platform.h"
+#include "InstancedStaticMeshDelegates.h"
+#include "Templates/SharedPointer.h"
 #include "UObject/Interface.h"
 #include "UObject/StrongObjectPtr.h"
-#include "Templates/SharedPointer.h"
-#include "Components/MeshComponent.h"
 
 #include "ChaosVDGeometryDataComponent.generated.h"
 
@@ -64,6 +61,8 @@ struct FChaosVDImplicitObjectBasicView
 	/** Geometry type name*/
 	UPROPERTY(VisibleAnywhere, Category="Recorded GeometryData")
 	FName ImplicitObjectType;
+
+	Chaos::EImplicitObjectType ImplicitObjectTypeEnum = Chaos::ImplicitObjectType::Unknown;
 
 	/** Index of the Shape Instance data for this geometry in the Shape Instance data array */
 	UPROPERTY(VisibleAnywhere, Category="Recorded GeometryData")
@@ -130,17 +129,23 @@ struct FChaosVDMeshDataInstanceState
 	bool bShowCVDDebugData = false;
 };
 
-/** Handle that provides access to a specific mesh instance on a CVD Mesh component (instanced or static)*/
-class FChaosVDMeshDataInstanceHandle : public TSharedFromThis<FChaosVDMeshDataInstanceHandle>
+/** Structure that represents a specific mesh instance on a CVD Mesh component (instanced or static) */
+class FChaosVDInstancedMeshData : public TSharedFromThis<FChaosVDInstancedMeshData>
 {
 public:
-	explicit FChaosVDMeshDataInstanceHandle(int32 InInstanceIndex, UMeshComponent* InMeshComponent, int32 InParticleID, int32 InSolverID, const TSharedRef<FChaosVDExtractedGeometryDataHandle>& InSourceGeometryHandle);
+	explicit FChaosVDInstancedMeshData(int32 InInstanceIndex, UMeshComponent* InMeshComponent, int32 InParticleID, int32 InSolverID, const TSharedRef<FChaosVDExtractedGeometryDataHandle>& InSourceGeometryHandle);
 
 	/** Returns the Particle ID of the particle owning this mesh instance */
-	int32 GetOwningParticleID() const { return InstanceState.OwningParticleID; }
+	int32 GetOwningParticleID() const
+	{
+		return InstanceState.OwningParticleID;
+	}
 
 	/** Returns the Solver ID of the particle owning this mesh instance */
-	int32 GetOwningSolverID() const { return InstanceState.OwningSolverID; }
+	int32 GetOwningSolverID() const
+	{
+		return InstanceState.OwningSolverID;
+	}
 
 	/** Applies the provided world transform to the mesh instance this handle represents
 	 * @param InTransform Transform to apply
@@ -148,32 +153,56 @@ public:
 	void SetWorldTransform(const FTransform& InTransform);
 
 	/** Returns the world transform of the mesh instance this handle represents */
-	const FTransform& GetWorldTransform() const { return InstanceState.CurrentWorldTransform; }
+	const FTransform& GetWorldTransform() const
+	{
+		return InstanceState.CurrentWorldTransform;
+	}
 
 	/** Returns the geometry handle used to create the mesh instance this handle represents */
-	const TSharedRef<FChaosVDExtractedGeometryDataHandle>& GetGeometryHandle() const { return ExtractedGeometryHandle; }
+	const TSharedRef<FChaosVDExtractedGeometryDataHandle>& GetGeometryHandle() const
+	{
+		return ExtractedGeometryHandle;
+	}
 
 	/** Applies to the provided color to the mesh instance this handle represents */
 	void SetInstanceColor(const FLinearColor& NewColor);
 
 	/** Returns the current color of the mesh instance this handle represents */
-	FLinearColor GetInstanceColor() const { return InstanceState.CurrentGeometryColor; }
+	FLinearColor GetInstanceColor() const
+	{
+		return InstanceState.CurrentGeometryColor;
+	}
 	
 	/** Applies to the provided shape collision data to the mesh instance this handle represents */
 	void UpdateMeshComponentForCollisionData(const FChaosVDShapeCollisionData& InCollisionData);
 
 	/** Returns the mesh component used to render the mesh instance this handle represents */
-	UMeshComponent* GetMeshComponent() const { return InstanceState.MeshComponent; }
+	UMeshComponent* GetMeshComponent() const
+	{
+		return InstanceState.MeshComponent;
+	}
 
 	/** Returns the instance index of the mesh instance this handle represents */
-	int32 GetMeshInstanceIndex() const { return InstanceState.MeshInstanceIndex; }
+	int32 GetMeshInstanceIndex() const
+	{
+		return InstanceState.MeshInstanceIndex;
+	}
 
 	/** Returns the type of the component used to render the mesh instance this handle represents */
-	EChaosVDMeshComponent GetMeshComponentType() const { return InstanceState.MeshComponentType; }
+	EChaosVDMeshComponent GetMeshComponentType() const
+	{
+		return InstanceState.MeshComponentType;
+	}
 
 	/** Sets a Ptr to the geometry builder used to generate and manage the geometry/mesh components this handle represents */
-	void SetGeometryBuilder(const TWeakPtr<FChaosVDGeometryBuilder>& InGeometryBuilder) { GeometryBuilderInstance = InGeometryBuilder; }
-	TWeakPtr<FChaosVDGeometryBuilder> GetGeometryBuilder() { return GeometryBuilderInstance; }
+	void SetGeometryBuilder(const TWeakPtr<FChaosVDGeometryBuilder>& InGeometryBuilder)
+	{
+		GeometryBuilderInstance = InGeometryBuilder;
+	}
+	TWeakPtr<FChaosVDGeometryBuilder> GetGeometryBuilder()
+	{
+		return GeometryBuilderInstance;
+	}
 
 	/** Marks this mesh instance as selected. Used to handle Selection in Editor */
 	void SetIsSelected(bool bInIsSelected);
@@ -182,31 +211,57 @@ public:
 	void SetVisibility(bool bInIsVisible);
 
 	/** Returns the current visibility state this mesh instance */
-	bool GetVisibility() const { return InstanceState.bIsVisible; }
+	bool GetVisibility() const
+	{
+		return InstanceState.bIsVisible;
+	}
 
 	/** Applies a new shape collision data to this mesh instance */
-	void SetGeometryCollisionData(const FChaosVDShapeCollisionData& InCollisionData);
+	void SetGeometryCollisionData(const FChaosVDShapeCollisionData&& InCollisionData);
 
 	/** Returns the current shape collision data to this mesh instance */
-	FChaosVDShapeCollisionData& GetGeometryCollisionData() { return InstanceState.CollisionData; }
+	FChaosVDShapeCollisionData& GetGeometryCollisionData()
+	{
+		return InstanceState.CollisionData;
+	}
 
-	/** Handles a mesh instance index update reported by the mesh component used to render this mesh instance */
-	void HandleInstanceIndexUpdated(TArrayView<const FInstancedStaticMeshDelegates::FInstanceIndexUpdateData> InIndexUpdates);
-
-	FChaosVDMeshDataInstanceState& GetState() { return InstanceState; }
+	FChaosVDMeshDataInstanceState& GetState()
+	{
+		return InstanceState;
+	}
 
 	/** Used only for debugging purposes - It will be set to true if we received new Shape Instance data but the Shape Index for the implicit object we represent is not valid */
-	bool bFailedToUpdateShapeInstanceData = false; 
+	bool bFailedToUpdateShapeInstanceData = false;
+	
+	/** Sets the mesh instance index of the mesh instance this handle represents */
+	void SetMeshInstanceIndex(int32 NewIndex)
+	{
+		InstanceState.MeshInstanceIndex = NewIndex;
+	}
+
+	/** Returns true if this instance is queued to be destroyed */
+	bool IsPendingDestroy() const
+	{
+		return bIsPendingDestroy;
+	}
+
+	/** Marks a instance that is queued to be destroyed at the end of the frame */
+	void MarkPendingDestroy()
+	{
+		bIsPendingDestroy = true;
+	}
 
 private:
 
 	/** Sets the mesh component used to render the mesh instance this handle represents */
-	void SetMeshComponent(UMeshComponent* NewComponent) { InstanceState.MeshComponent = NewComponent; }
-
-	/** Sets the mesh instance index of the mesh instance this handle represents */
-	void SetMeshInstanceIndex(int32 NewIndex) { InstanceState.MeshInstanceIndex = NewIndex; }
+	void SetMeshComponent(UMeshComponent* NewComponent)
+	{
+		InstanceState.MeshComponent = NewComponent;
+	}
 
 	FChaosVDMeshDataInstanceState InstanceState;
+
+	bool bIsPendingDestroy = false;
 
 	TSharedRef<FChaosVDExtractedGeometryDataHandle> ExtractedGeometryHandle;
 
@@ -245,10 +300,7 @@ public:
 	virtual uint32 GetGeometryKey() const PURE_VIRTUAL(IChaosVDGeometryDataComponent::GetGeometryKey, return 0;);
 
 	/** Returns the CVD Mesh Data Instance handle for the provided Instance index */
-	virtual TSharedPtr<FChaosVDMeshDataInstanceHandle> GetMeshDataInstanceHandle(int32 InstanceIndex) const PURE_VIRTUAL(IChaosVDGeometryDataComponent::GetMeshDataInstanceHandle, return nullptr;);
-
-	/** Returns all the CVD Mesh Data Instance handles this component is rendering */
-	virtual TArrayView<TSharedPtr<FChaosVDMeshDataInstanceHandle>> GetMeshDataInstanceHandles() PURE_VIRTUAL(IChaosVDGeometryDataComponent::GetMeshDataInstanceHandles, return TArrayView<TSharedPtr<FChaosVDMeshDataInstanceHandle>>(););
+	virtual TSharedPtr<FChaosVDInstancedMeshData> GetMeshDataInstanceHandle(int32 InstanceIndex) const PURE_VIRTUAL(IChaosVDGeometryDataComponent::GetMeshDataInstanceHandle, return nullptr;);
 
 	/**
 	 * Add a new instance to this mesh component
@@ -259,24 +311,25 @@ public:
 	 * @param SolverID Solver ID of the particle owning this geometry
 	 * @return CVD Mesh instance handle that provides access to this component and specific instance, allowing manipulation of it
 	 */
-	virtual TSharedPtr<FChaosVDMeshDataInstanceHandle> AddMeshInstance(const FTransform InstanceTransform, bool bIsWorldSpace, const TSharedRef<FChaosVDExtractedGeometryDataHandle>& InGeometryHandle, int32 ParticleID, int32 SolverID) PURE_VIRTUAL(IChaosVDGeometryDataComponent::AddMeshInstance, return nullptr;);
+	virtual TSharedPtr<FChaosVDInstancedMeshData> AddMeshInstance(const FTransform InstanceTransform, bool bIsWorldSpace, const TSharedRef<FChaosVDExtractedGeometryDataHandle>& InGeometryHandle, int32 ParticleID, int32 SolverID) PURE_VIRTUAL(IChaosVDGeometryDataComponent::AddMeshInstance, return nullptr;);
 
 	/**
 	 * Adds a new instance to this mesh component, but using an existing Mesh Data Handle instead of creating a new one
-	 * @param MeshDataHandle Handle that will provide access to this mesh instance
-	 * @param InstanceTransform The transform the new instance will use
-	 * @param bIsWorldSpace True if the provide transform is in world space
-	 * @param InGeometryHandle The CVD Geometry Handle with data about the geometry instantiate
-	 * @param ParticleID Particle ID owning this geometry
-	 * @param SolverID Solver ID of the particle owning this geometry
+	 * @param InMeshDataHandle Handle that will provide access to this mesh instance
 	 */
-	virtual void AddMeshInstanceForHandle(TSharedPtr<FChaosVDMeshDataInstanceHandle> MeshDataHandle, const FTransform InstanceTransform, bool bIsWorldSpace, const TSharedRef<FChaosVDExtractedGeometryDataHandle>& InGeometryHandle, int32 ParticleID, int32 SolverID) PURE_VIRTUAL(IChaosVDGeometryDataComponent::AddMeshInstanceForHandle);
+	virtual void AddExistingMeshInstance(const TSharedRef<FChaosVDInstancedMeshData>& InMeshDataHandle) PURE_VIRTUAL(IChaosVDGeometryDataComponent::AddExistingMeshInstance);
+
+	enum class ERemovalMode
+	{
+		Instant,
+		Deferred
+	};
 
 	/**
 	 * Removes the instance the provided handle represents
 	 * @param InHandleToRemove 
 	 */
-	virtual void RemoveMeshInstance(TSharedPtr<FChaosVDMeshDataInstanceHandle> InHandleToRemove) PURE_VIRTUAL(IChaosVDGeometryDataComponent::RemoveMeshInstance);
+	virtual void RemoveMeshInstance(const TSharedRef<FChaosVDInstancedMeshData>& InHandleToRemove, ERemovalMode Mode = ERemovalMode::Deferred) PURE_VIRTUAL(IChaosVDGeometryDataComponent::RemoveMeshInstance);
 
 	/** True if the mesh this component represents is ready for use */
 	virtual bool IsMeshReady() const  PURE_VIRTUAL(IChaosVDGeometryDataComponent::IsMeshReady, return false;);
@@ -290,17 +343,17 @@ public:
 	/** Triggers when the component does not have any instance to render. Used to allow it to return to the mesh component tool for future re-use*/
 	virtual FChaosVDMeshComponentEmptyDelegate* OnComponentEmpty() PURE_VIRTUAL(IChaosVDGeometryDataComponent::OnComponentEmpty, return nullptr;);
 
-	/** Updates the visibility of this component based on the stored CVD data*/
-	virtual void UpdateInstanceVisibility(const TSharedPtr<FChaosVDMeshDataInstanceHandle>& InInstanceHandle, bool bIsVisible) PURE_VIRTUAL(IChaosVDGeometryDataComponent::UpdateInstanceVisibility);
+	/** Updates the visibility of this component based on the stored CVD data */
+	virtual void UpdateVisibilityForInstance(const TSharedRef<FChaosVDInstancedMeshData>& InInstanceHandle) PURE_VIRTUAL(IChaosVDGeometryDataComponent::UpdateVisibilityForInstance);
 
 	/** Changes the selection state of the provided instance - Used for Selection in Editor */
-	virtual void SetIsSelected(const TSharedPtr<FChaosVDMeshDataInstanceHandle>& InInstanceHandle, bool bIsSelected) PURE_VIRTUAL(IChaosVDGeometryDataComponent::SetIsSelected);
+	virtual void UpdateSelectionStateForInstance(const TSharedRef<FChaosVDInstancedMeshData>& InInstanceHandle) PURE_VIRTUAL(IChaosVDGeometryDataComponent::UpdateSelectionStateForInstance);
 
 	/** Updates the colors of this component based on the stored CVD data */
-	virtual void UpdateInstanceColor(const TSharedPtr<FChaosVDMeshDataInstanceHandle>& InInstanceHandle, FLinearColor NewColor) PURE_VIRTUAL(IChaosVDGeometryDataComponent::UpdateInstanceColor);
+	virtual void UpdateColorForInstance(const TSharedRef<FChaosVDInstancedMeshData>& InInstanceHandle) PURE_VIRTUAL(IChaosVDGeometryDataComponent::UpdateColorForInstance);
 
 	/** Updates the colors of this component based on the stored CVD data */
-	virtual void UpdateInstanceWorldTransform(const TSharedPtr<FChaosVDMeshDataInstanceHandle>& InInstanceHandle, const FTransform& InTransform) PURE_VIRTUAL(IChaosVDGeometryDataComponent::UpdateInstanceWorldTransform);
+	virtual void UpdateWorldTransformForInstance(const TSharedRef<FChaosVDInstancedMeshData>& InInstanceHandle) PURE_VIRTUAL(IChaosVDGeometryDataComponent::UpdateWorldTransformForInstance);
 
 	/** Sets the CVD Mesh Attribute flags this component is compatible with*/
 	virtual void SetMeshComponentAttributeFlags(EChaosVDMeshAttributesFlags Flags) PURE_VIRTUAL(IChaosVDGeometryDataComponent::SetMeshComponentAttributeFlags);
@@ -317,19 +370,23 @@ public:
 	virtual void SetGeometryBuilder(TWeakPtr<FChaosVDGeometryBuilder> GeometryBuilder) PURE_VIRTUAL(IChaosVDGeometryDataComponent::SetGeometryBuilder);
 
 	virtual EChaosVDMaterialType GetMaterialType() const PURE_VIRTUAL(IChaosVDGeometryDataComponent::GetMaterialType,  return EChaosVDMaterialType::SMOpaque;);
+
+	virtual bool GetIsDestroyed() const PURE_VIRTUAL(IChaosVDGeometryDataComponent::GetIsDestroyed,  return false;);
+
+	virtual void SetIsDestroyed(bool bNewIsDestroyed) PURE_VIRTUAL(IChaosVDGeometryDataComponent::SetIsDestroyed);
 };
 
 class FChaosVDGeometryComponentUtils
 {
 public:
 	/** Finds and updates the Shape data using the provided array as source*/
-	static void UpdateCollisionDataFromShapeArray(const TArray<FChaosVDShapeCollisionData>& InShapeArray, const TSharedRef<FChaosVDMeshDataInstanceHandle>& InInstanceHandle);
+	static void UpdateCollisionDataFromShapeArray(TArrayView<FChaosVDShapeCollisionData> InShapeArray, const TSharedRef<FChaosVDInstancedMeshData>& InInstanceHandle);
 
 	/** Calculates and updates the color used to render the mesh represented by the provided handle, based on the particle state */
-	static void UpdateMeshColor(const TSharedPtr<FChaosVDMeshDataInstanceHandle>& InInstanceHandle, const FChaosVDParticleDataWrapper& InParticleData, bool bIsServer);
+	static void UpdateMeshColor(const TSharedRef<FChaosVDInstancedMeshData>& InInstanceHandle, const FChaosVDParticleDataWrapper& InParticleData, bool bIsServer);
 
 	/** Calculates the correct visibility state based on the particle state, and applies it to the mesh instance the provided handle represents */
-	static void UpdateMeshVisibility(const TSharedPtr<FChaosVDMeshDataInstanceHandle>& InInstanceHandle, const FChaosVDParticleDataWrapper& InParticleData, bool bIsActive);
+	static void UpdateMeshVisibility(const TSharedRef<FChaosVDInstancedMeshData>& InInstanceHandle, const FChaosVDParticleDataWrapper& InParticleData, bool bIsActive);
 
 	/** Returns the material to use as a base to create material instances for the provided type */
 	static UMaterialInterface* GetBaseMaterialForType(EChaosVDMaterialType Type);
@@ -340,7 +397,7 @@ public:
 
 private:
 	/** Returns the color that needs to be used to present the provided particle data based on its state and current selected options */
-	static FLinearColor GetGeometryParticleColor(const TSharedPtr<FChaosVDExtractedGeometryDataHandle>& InGeometryHandle, const FChaosVDParticleDataWrapper& InParticleData, bool bIsServer);
+	static FLinearColor GetGeometryParticleColor(const TSharedRef<FChaosVDExtractedGeometryDataHandle>& InGeometryHandle, const FChaosVDParticleDataWrapper& InParticleData, bool bIsServer);
 
 	static const UChaosVDParticleVisualizationColorSettings* GetParticleColorSettings();
 	static const UChaosVDParticleVisualizationSettings* GetParticleVisualizationSettings();
@@ -348,7 +405,6 @@ private:
 	static TObjectPtr<UChaosVDParticleVisualizationColorSettings> CachedParticleColorSettings;
 	static TObjectPtr<UChaosVDParticleVisualizationSettings> CachedParticleVisualizationSettings;
 };
-
 
 template <typename TComponent>
 EChaosVDMaterialType FChaosVDGeometryComponentUtils::GetMaterialTypeForComponent(EChaosVDMeshAttributesFlags MeshAttributes)
@@ -366,5 +422,5 @@ EChaosVDMaterialType FChaosVDGeometryComponentUtils::GetMaterialTypeForComponent
 
 namespace Chaos::VisualDebugger
 {
-	void SelectParticleWithGeometryInstance(const TSharedRef<FChaosVDScene>& InScene, FChaosVDSceneParticle* Particle, const TSharedPtr<FChaosVDMeshDataInstanceHandle>& InMeshDataHandle);
+	void SelectParticleWithGeometryInstance(const TSharedRef<FChaosVDScene>& InScene, FChaosVDSceneParticle* Particle, const TSharedPtr<FChaosVDInstancedMeshData>& InMeshDataHandle);
 }

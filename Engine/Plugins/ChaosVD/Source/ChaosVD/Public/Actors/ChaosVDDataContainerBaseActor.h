@@ -34,6 +34,8 @@ public:
 	{
 		SceneWeakPtr = InScene;
 	}
+
+	virtual void HandleWorldStreamingLocationUpdated(const FVector& InLocation);
 	
 	void SetSolverID(int32 InSolverID);
 

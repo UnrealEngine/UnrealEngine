@@ -94,7 +94,7 @@ void FChaosVDWorldOutlinerTab::CreateWorldOutlinerWidget()
 
 	Params.SelectionSetOverride = FName("CVDSelection");
 
-	InitOptions.ModeFactory = FCreateSceneOutlinerMode::CreateLambda([this, PlaybackController, &Params, &InitOptions](SSceneOutliner* Outliner)
+	InitOptions.ModeFactory = FCreateSceneOutlinerMode::CreateLambda([this, PlaybackController, &Params](SSceneOutliner* Outliner)
 	{
 		Params.SceneOutliner = Outliner;
 

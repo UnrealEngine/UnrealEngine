@@ -28,6 +28,15 @@ struct FTypedElementFromCVDWorldTag final : public FEditorDataStorageTag
 	GENERATED_BODY()
 };
 
+/**
+ * TEDS tag added to any object that belongs to a CVD World, and is active (visible in the scene outliner, and with valid data)
+ */
+USTRUCT(meta = (DisplayName = "CVD Active Object"))
+struct FChaosVDActiveObjectTag final : public FEditorDataStorageTag
+{
+	GENERATED_BODY()
+};
+
 UCLASS()
 class UChaosVDParticleEditorDataFactory : public UEditorDataStorageFactory
 {

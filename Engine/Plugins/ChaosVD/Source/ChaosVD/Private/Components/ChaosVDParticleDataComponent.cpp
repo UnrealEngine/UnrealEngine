@@ -15,6 +15,7 @@
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Misc/ScopedSlowTask.h"
 #include "Settings/ChaosVDParticleVisualizationSettings.h"
+#include "TEDS/ChaosVDParticleEditorDataFactory.h"
 #include "TEDS/ChaosVDSelectionInterface.h"
 #include "TEDS/ChaosVDStructTypedElementData.h"
 #include "TEDS/ChaosVDTedsUtils.h"
@@ -48,6 +49,15 @@ UChaosVDParticleDataComponent::UChaosVDParticleDataComponent()
 	{
 		ColorVisualizationSettings->OnSettingsChanged().AddUObject(this, &UChaosVDParticleDataComponent::HandleColorsSettingsUpdated);
 	}
+
+	StreamingSystem.SetStreamingDataSource(this);
+}
+
+void UChaosVDParticleDataComponent::SetScene(const TWeakPtr<FChaosVDScene>& InSceneWeakPtr)
+{
+	Super::SetScene(InSceneWeakPtr);
+	
+	StreamingSystem.SetScene(InSceneWeakPtr);
 }
 
 void UChaosVDParticleDataComponent::ClearData()
@@ -67,6 +77,9 @@ void UChaosVDParticleDataComponent::ClearData()
 	{
 		ScenePtr->ClearSelectionAndNotify();
 	}
+
+	StreamingSystem.Reset();
+	StreamingSystem.SetStreamingDataSource(nullptr);
 	
 	{
 		FReadScopeLock ReadLock(ParticleSceneObjectsLock);
@@ -83,9 +96,11 @@ void UChaosVDParticleDataComponent::ClearData()
 			Chaos::VD::TedsUtils::RemoveObjectToFromDataStorage(ContainerWithID.Value.Get());
 		}
 	}
+
 	{
 		FWriteScopeLock WriteScopeLock(ParticleSceneObjectsLock);
 		SolverParticlesByID.Reset();
+		SolverParticlesArray.Reset();
 	}
 }
 
@@ -107,13 +122,19 @@ FChaosVDSceneParticle* UChaosVDParticleDataComponent::GetSelectedParticle() cons
 	return SelectedParticlesHandles.Num() > 0 ? GetStructDataFromTypedElementHandle<FChaosVDSceneParticle>(SelectedParticlesHandles[0]) : nullptr;
 }
 
+void UChaosVDParticleDataComponent::HandleWorldStreamingLocationUpdated(const FVector& InLocation)
+{
+	StreamingSystem.UpdateStreamingSourceLocation(InLocation);
+}
+
 int32 UChaosVDParticleDataComponent::GetMaxElementCountForBatchTEDSUpdate_AssumesLocked() const
 {
 	// All Particles + their container objects + this component owner
 	return SolverParticlesByID.Num() + ParticleSceneContainersByType.Num() + 1;
 }
 
-void UChaosVDParticleDataComponent::ProcessRemovedParticles_AssumesLocked(const TSharedRef<FChaosVDScene>& SceneRef, const FChaosVDSolverFrameData& InSolverFrameData, const FChaosVDFrameStageData& InSolverFrameStageData, const TSet<int32>& ParticlesUpdatedIDsForKeyFrameDiff)
+void UChaosVDParticleDataComponent::ProcessRemovedParticles_AssumessLocked(const TSharedRef<FChaosVDScene>& SceneRef, const FChaosVDSolverFrameData& InSolverFrameData,
+	const FChaosVDFrameStageData& InSolverFrameStageData, const TSet<int32>& ParticlesUpdatedIDsForKeyFrameDiff, FTedsHandlesForBatchArray& OutRemovedTedsHandles)
 {
 	// TODO: We will need handle multi selection in the future, we can do by checking if each particle is selected directly with
 	// the selection set, but given that we know now that we only have one particle, we can just compare against that as this is faster
@@ -125,8 +146,6 @@ void UChaosVDParticleDataComponent::ProcessRemovedParticles_AssumesLocked(const 
 
 		Chaos::VD::TypedElementDataUtil::DestroyTypedElementHandleForStruct(SelectedParticleInstance);
 	}
-
-	FMemMark StackMarker(FMemStack::Get());
 
 	// Evaluating and setting a particle as inactive can be done in parallel, but updating visibility and TEDS based on the new state, needs to be done in the GT,
 	TQueue<TSharedPtr<FChaosVDSceneParticle>, EQueueMode::Mpsc> DestroyedParticlesToProcessInGT;
@@ -146,6 +165,7 @@ void UChaosVDParticleDataComponent::ProcessRemovedParticles_AssumesLocked(const 
 				if (TSharedRef<FChaosVDSceneParticle>* FoundParticle = SolverParticlesByID.Find(ParticleID))
 				{
 					(*FoundParticle)->SetIsActive(false);
+
 					DestroyedParticlesToProcessInGT.Enqueue(*FoundParticle);
 				}
 			}
@@ -165,35 +185,28 @@ void UChaosVDParticleDataComponent::ProcessRemovedParticles_AssumesLocked(const 
 			if (TSharedRef<FChaosVDSceneParticle>* FoundParticle = SolverParticlesByID.Find(DestroyedParticlesID))
 			{
 				(*FoundParticle)->SetIsActive(false);
+
 				DestroyedParticlesToProcessInGT.Enqueue(*FoundParticle);
 			}
 		});
 	}
-
-	using namespace UE::Editor::DataStorage;
-	IEditorDataStorageCompatibilityProvider* Compatibility = GetMutableDataStorageFeature<IEditorDataStorageCompatibilityProvider>(CompatibilityFeatureName);
-	IEditorDataStorageProvider* DataStorage = GetMutableDataStorageFeature<IEditorDataStorageProvider>(StorageFeatureName);
 
 	while (!DestroyedParticlesToProcessInGT.IsEmpty())
 	{
 		TSharedPtr<FChaosVDSceneParticle> ParticleToProcessInGT;
 		DestroyedParticlesToProcessInGT.Dequeue(ParticleToProcessInGT);
 
-		ParticleToProcessInGT->SyncTEDSRegistration(DataStorage, Compatibility);
+		if (EnumHasAnyFlags(ParticleToProcessInGT->DirtyFlags, EChaosVDSceneParticleDirtyFlags::Active))
+		{
+			OutRemovedTedsHandles.Emplace(ParticleToProcessInGT->GetTedsRowHandle());
+			EnumRemoveFlags(ParticleToProcessInGT->DirtyFlags, EChaosVDSceneParticleDirtyFlags::Active);
+		}
+
 		ParticleToProcessInGT->UpdateGeometryComponentsVisibility();
 	}
 }
 
-void UChaosVDParticleDataComponent::BatchTEDSSyncFromWorldTagUpdate(TArray<UE::Editor::DataStorage::RowHandle, TInlineAllocator<256, TMemStackAllocator<>>>& ParticlesPendingTEDSTagSync)
-{
-	using namespace UE::Editor::DataStorage;
-
-	const IEditorDataStorageCompatibilityProvider* Compatibility = GetDataStorageFeature<IEditorDataStorageCompatibilityProvider>(CompatibilityFeatureName);
-	IEditorDataStorageProvider* DataStorage = GetMutableDataStorageFeature<IEditorDataStorageProvider>(StorageFeatureName);
-	BatchTEDSSyncFromWorldTagUpdate(ParticlesPendingTEDSTagSync, Compatibility, DataStorage);
-}
-
-void UChaosVDParticleDataComponent::BatchTEDSSyncFromWorldTagUpdate(TArray<UE::Editor::DataStorage::RowHandle, TInlineAllocator<256, TMemStackAllocator<>>>& ParticlesPendingTEDSTagSync,
+void UChaosVDParticleDataComponent::BatchTEDSSyncFromWorldTag(FTedsHandlesForBatchArray& ParticlesPendingTEDSTagSync,
 	const IEditorDataStorageCompatibilityProvider* CompatibilityStorage, IEditorDataStorageProvider* DataStorage)
 {
 	if (CompatibilityStorage && DataStorage)
@@ -209,6 +222,17 @@ void UChaosVDParticleDataComponent::BatchTEDSSyncFromWorldTagUpdate(TArray<UE::E
 
 		DataStorage->BatchAddRemoveColumns(ParticlesPendingTEDSTagSync, { FTypedElementSyncFromWorldTag::StaticStruct() }, {});
 	}
+}
+
+void UChaosVDParticleDataComponent::BatchTEDSAddRemoveTags(IEditorDataStorageProvider* EditorDataStorage, FTedsHandlesForBatchArray& ParticlesPendingTEDSTagSync,
+	TConstArrayView<const UScriptStruct*> ColumnsToAdd, TConstArrayView<const UScriptStruct*> ColumnsToRemove)
+{
+	if (!EditorDataStorage)
+	{
+		return;
+	}
+	
+	EditorDataStorage->BatchAddRemoveColumns(ParticlesPendingTEDSTagSync, ColumnsToAdd, ColumnsToRemove);
 }
 
 void UChaosVDParticleDataComponent::UpdateFromNewSolverStageData(const FChaosVDSolverFrameData& InSolverFrameData, const FChaosVDFrameStageData& InSolverFrameStageData)
@@ -229,10 +253,14 @@ void UChaosVDParticleDataComponent::UpdateFromNewSolverStageData(const FChaosVDS
 	}
 
 	TQueue<TSharedPtr<FChaosVDSceneParticle>, EQueueMode::Mpsc> SceneParticleToProcessInGT;
-	
+
 	{
+		using namespace UE::Editor::DataStorage;
+		IEditorDataStorageCompatibilityProvider* Compatibility = GetMutableDataStorageFeature<IEditorDataStorageCompatibilityProvider>(CompatibilityFeatureName);
+		IEditorDataStorageProvider* DataStorage = GetMutableDataStorageFeature<IEditorDataStorageProvider>(StorageFeatureName);
+
 		// Make a pre-pass in parallel and process all the data that can be updated in parallel. This step will mostly copy data, and set flags of what needs to be updated in the Game Thread
-		ParallelFor(InSolverFrameStageData.RecordedParticlesData.Num(),[this, &SceneParticleToProcessInGT, &InSolverFrameStageData, &InSolverFrameData](int32 ParticleIndex)
+		ParallelFor(InSolverFrameStageData.RecordedParticlesData.Num(),[this, &DataStorage, &Compatibility, &SceneParticleToProcessInGT, &InSolverFrameStageData, &InSolverFrameData](int32 ParticleIndex)
 		{
 			const TSharedPtr<FChaosVDParticleDataWrapper>& Particle = InSolverFrameStageData.RecordedParticlesData[ParticleIndex];
 			if (!Particle)
@@ -268,37 +296,41 @@ void UChaosVDParticleDataComponent::UpdateFromNewSolverStageData(const FChaosVDS
 			{
 				{
 					FWriteScopeLock WriteLock(ParticleSceneObjectsLock);
-					ParticleInstanceToUpdate = CreateSceneParticle_AssumesLocked(Particle.ToSharedRef(), InSolverFrameData);
-					SolverParticlesByID.Add(ParticleVDInstanceID, ParticleInstanceToUpdate.ToSharedRef());
+
+					TSharedRef<FChaosVDSceneParticle> NewParticleRef = CreateSceneParticle_AssumesLocked(Particle.ToSharedRef(), InSolverFrameData);
+
+					NewParticleRef->SetTedsRowHandle(Chaos::VD::TedsUtils::AddObjectToDataStorage(&NewParticleRef.Get(), DataStorage, Compatibility));
+
+					ParticleInstanceToUpdate = NewParticleRef;
 				}
 
 				ParticleInstanceToUpdate->PreUpdateFromRecordedParticleData(Particle, InSolverFrameData.SimulationTransform);
+
+				StreamingSystem.EnqueuePendingTrackingOperation(ParticleInstanceToUpdate.ToSharedRef(), FChaosVDSceneStreaming::FPendingTrackingOperation::EType::AddOrUpdate);
 			}
 
 			SceneParticleToProcessInGT.Enqueue(ParticleInstanceToUpdate);
 		});
 	}
 
-	FMemMark StackMarker(FMemStack::Get());
-
 	using namespace UE::Editor::DataStorage;
+
+	FMemMark StackMarker(FMemStack::Get());
 
 	// Currently, updating TEDS tags is expensive, but the cost is reduced if we batch the update
 	// therefore we will use this to gather all TEDS rows that need updating and do that in a single call later on
-	TArray<RowHandle, TInlineAllocator<256, TMemStackAllocator<>>> ParticlesPendingTEDSTagSync;
-	ParticlesPendingTEDSTagSync.Reserve(InSolverFrameStageData.RecordedParticlesData.Num());
+	TArray<RowHandle, TInlineAllocator<256, TMemStackAllocator<>>> ParticlesPendingTEDSSyncFromWorldTagSync;
+	ParticlesPendingTEDSSyncFromWorldTagSync.Reserve(InSolverFrameStageData.RecordedParticlesData.Num());
 
 	TSet<int32> ParticlesUpdatedIDsForKeyFrameDiff;
 	if (Chaos::VisualDebugger::Cvars::bUnloadParticleDataUsingKeyFrameDiff)
 	{
 		ParticlesUpdatedIDsForKeyFrameDiff.Reserve(InSolverFrameStageData.RecordedParticlesData.Num());
 	}
+
+	FTedsHandlesForBatchArray ParticlesPendingTEDSActiveStateTagAddition;
 	
 	{
-		using namespace UE::Editor::DataStorage;
-		IEditorDataStorageCompatibilityProvider* Compatibility = GetMutableDataStorageFeature<IEditorDataStorageCompatibilityProvider>(CompatibilityFeatureName);
-		IEditorDataStorageProvider* DataStorage = GetMutableDataStorageFeature<IEditorDataStorageProvider>(StorageFeatureName);
-
 		const FText UpdatingSceneMessage = FText::Format(FTextFormat(LOCTEXT("UpdatingSceneMessage", "Updating Scene for {0} Solver with ID {1} ...")), FText::FromString(GetSolverName()), FText::AsNumber(SolverID));
 		UpdatingParticleData.EnterProgressFrame(1.0f, UpdatingSceneMessage);
 
@@ -310,8 +342,19 @@ void UChaosVDParticleDataComponent::UpdateFromNewSolverStageData(const FChaosVDS
 			TSharedPtr<FChaosVDSceneParticle> ParticleToProcessInGT;
 			SceneParticleToProcessInGT.Dequeue(ParticleToProcessInGT);
 
+			if (EnumHasAnyFlags(ParticleToProcessInGT->DirtyFlags, EChaosVDSceneParticleDirtyFlags::Transform))
+			{
+				StreamingSystem.EnqueuePendingTrackingOperation(ParticleToProcessInGT.ToSharedRef(), FChaosVDSceneStreaming::FPendingTrackingOperation::EType::AddOrUpdate);	
+			}
+
 			ParticleToProcessInGT->ProcessPendingParticleDataUpdates();
-			ParticleToProcessInGT->SyncTEDSRegistration(DataStorage, Compatibility);
+
+			if (EnumHasAnyFlags(ParticleToProcessInGT->DirtyFlags, EChaosVDSceneParticleDirtyFlags::Active))
+			{
+				// We could check if the particle is active before doing this, but at this point only newly active particles can be in the queue
+				ParticlesPendingTEDSActiveStateTagAddition.Emplace(ParticleToProcessInGT->GetTedsRowHandle());
+				EnumRemoveFlags(ParticleToProcessInGT->DirtyFlags, EChaosVDSceneParticleDirtyFlags::Active);
+			}
 
 			if (Chaos::VisualDebugger::Cvars::bUnloadParticleDataUsingKeyFrameDiff)
 			{
@@ -323,26 +366,22 @@ void UChaosVDParticleDataComponent::UpdateFromNewSolverStageData(const FChaosVDS
 
 			if (EnumHasAnyFlags(ParticleToProcessInGT->DirtyFlags, EChaosVDSceneParticleDirtyFlags::TEDS))
 			{
-				ParticlesPendingTEDSTagSync.Emplace(ParticleToProcessInGT->GetTedsRowHandle());
+				ParticlesPendingTEDSSyncFromWorldTagSync.Emplace(ParticleToProcessInGT->GetTedsRowHandle());
 
 				EnumRemoveFlags(ParticleToProcessInGT->DirtyFlags, EChaosVDSceneParticleDirtyFlags::TEDS);
 			}
 		}
 	}
 
-	{
-		const FText UpdatingDataStorageTagsMessage = FText::Format(FTextFormat(LOCTEXT("UpdatingDataStorageTagsMessage", "Updating Editor Data Storage Tags for {0} Solver with ID {1} ...")), FText::FromString(GetSolverName()), FText::AsNumber(SolverID));
-		UpdatingParticleData.EnterProgressFrame(1.0f, UpdatingDataStorageTagsMessage);
+	FTedsHandlesForBatchArray ParticlesPendingTEDSActiveStateTagRemoval;
+	ProcessRemovedParticles_AssumessLocked(ScenePtr.ToSharedRef(), InSolverFrameData, InSolverFrameStageData, ParticlesUpdatedIDsForKeyFrameDiff, ParticlesPendingTEDSActiveStateTagRemoval);
 
-		BatchTEDSSyncFromWorldTagUpdate(ParticlesPendingTEDSTagSync);
-	}
-
-	{
-		const FText RemovingDestroyedParticlesMessage = FText::Format(FTextFormat(LOCTEXT("RemovingDestroyedParticlesMessage", "Removing Destroyed Particles for {0} Solver with ID {1} ...")), FText::FromString(GetSolverName()), FText::AsNumber(SolverID));
-		UpdatingParticleData.EnterProgressFrame(1.0f, RemovingDestroyedParticlesMessage);
-
-		ProcessRemovedParticles_AssumesLocked(ScenePtr.ToSharedRef(), InSolverFrameData, InSolverFrameStageData, ParticlesUpdatedIDsForKeyFrameDiff);
-	}
+	const IEditorDataStorageCompatibilityProvider* EditorDataStorageCompatibility = GetDataStorageFeature<IEditorDataStorageCompatibilityProvider>(CompatibilityFeatureName);
+	IEditorDataStorageProvider* EditorDataStorage = GetMutableDataStorageFeature<IEditorDataStorageProvider>(StorageFeatureName);
+	
+	BatchTEDSSyncFromWorldTag(ParticlesPendingTEDSSyncFromWorldTagSync, EditorDataStorageCompatibility, EditorDataStorage);
+	BatchTEDSAddRemoveTags(EditorDataStorage, ParticlesPendingTEDSActiveStateTagAddition, { FChaosVDActiveObjectTag::StaticStruct() } , {});
+	BatchTEDSAddRemoveTags(EditorDataStorage, ParticlesPendingTEDSActiveStateTagRemoval, {}, { FChaosVDActiveObjectTag::StaticStruct() });
 }
 
 TSharedRef<FChaosVDSceneParticle> UChaosVDParticleDataComponent::CreateSceneParticle_AssumesLocked(const TSharedRef<FChaosVDParticleDataWrapper>& InParticleData, const FChaosVDSolverFrameData& InFrameData)
@@ -358,6 +397,14 @@ TSharedRef<FChaosVDSceneParticle> UChaosVDParticleDataComponent::CreateScenePart
 	NewRepresentation->SetScene(SceneWeakPtr);
 	NewRepresentation->SetIsActive(true);
 	NewRepresentation->SetIsServerParticle(IsServerData());
+
+	if (!StreamingSystem.IsEnabled())
+	{
+		NewRepresentation->SetStreamingState(FChaosVDBaseSceneObject::EStreamingState::Visible);
+	}
+
+	SolverParticlesByID.Emplace(InParticleData->ParticleIndex, NewRepresentation);
+	SolverParticlesArray.Emplace(StaticCastSharedRef<FChaosVDBaseSceneObject>(NewRepresentation));
 
 	return NewRepresentation;
 }
@@ -434,7 +481,14 @@ void UChaosVDParticleDataComponent::BatchApplySolverVisibilityToParticle(bool bN
 		ParticleWithIDPair.Value->UpdateGeometryComponentsVisibility();
 	}
 
-	BatchTEDSSyncFromWorldTagUpdate(ParticlesPendingTEDSTagSync);
+	const IEditorDataStorageCompatibilityProvider* EditorDataStorageCompatibility = GetDataStorageFeature<IEditorDataStorageCompatibilityProvider>(CompatibilityFeatureName);
+	IEditorDataStorageProvider* EditorDataStorage = GetMutableDataStorageFeature<IEditorDataStorageProvider>(StorageFeatureName);
+	BatchTEDSSyncFromWorldTag(ParticlesPendingTEDSTagSync, EditorDataStorageCompatibility, EditorDataStorage);
+	
+	if (TSharedPtr<FChaosVDScene> ScenePtr = SceneWeakPtr.Pin())
+	{
+		ScenePtr->RequestUpdate();
+	}
 }
 
 void UChaosVDParticleDataComponent::SetVisibility(bool bNewIsVisible)
