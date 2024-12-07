@@ -179,10 +179,10 @@ void USocialToolkit::InitializeToolkit(ULocalPlayer& InOwningLocalPlayer)
 
 	LocalPlayerOwner = &InOwningLocalPlayer;
 
-	SocialChatManager = USocialChatManager::CreateChatManager(*this);
-
 	// We want to allow reliable access to the SocialUser for the local player, but we can't initialize it until we actually log in
 	LocalUser = NewObject<USocialUser>(this, SocialUserClass);
+
+	SocialChatManager = USocialChatManager::CreateChatManager(*this);
 
 	check(!AllToolkitsByOwningPlayer.Contains(LocalPlayerOwner));
 	AllToolkitsByOwningPlayer.Add(LocalPlayerOwner, this);
