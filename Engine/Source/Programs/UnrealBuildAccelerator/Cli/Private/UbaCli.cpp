@@ -77,6 +77,7 @@ namespace uba
 		logger.Info(TC("   -quiet                  Does not output any logging in console except errors"));
 		logger.Info(TC("   -loop=<count>           Loop the commandline <count> number of times. Will exit when/if it fails"));
 		logger.Info(TC("   -workdir=<dir>          Working directory"));
+		logger.Info(TC("   -vfs=<virtual>;<local>  Will convert virtual path to local under the hood. Can have multiple -vfs"));
 		logger.Info(TC("   -checkcas               Check so all cas entries are correct"));
 		logger.Info(TC("   -checkfiletable         Check so file table has correct cas stored"));
 		logger.Info(TC("   -checkaws               Check if we are inside aws and output information about aws"));
@@ -174,6 +175,13 @@ namespace uba
 		TString testDecompress;
 		TString addCas;
 
+		struct VfsEntry
+		{
+			TString virtualPath;
+			TString localPath;
+		};
+		Vector<VfsEntry> vfsEntries;
+
 		u32 loopCount = 1;
 
 		enum CommandType
@@ -191,11 +199,212 @@ namespace uba
 		TString application;
 		TString arguments;
 
-		for (int i=1; i!=argc; ++i)
+		auto parseOption = [&](const StringView& name, StringBufferBase& value)
+			{
+				if (IsWindows && name.Equals(TC("-visualizer")))
+				{
+					launchVisualizer = true;
+				}
+				else if (name.Equals(TC("-crypto")))
+				{
+					if (value.IsEmpty())
+						value.Append(TC("0123456789abcdef0123456789abcdef"));
+					crypto = value.data;
+				}
+				else if (name.Equals(TC("-coordinator")))
+				{
+					if (value.IsEmpty())
+						return PrintHelp(TC("-coordinator needs a value"));
+					coordinatorName = value.data;
+				}
+				else if (name.Equals(TC("-pool")))
+				{
+					if (value.IsEmpty())
+						return PrintHelp(TC("-pool needs a value"));
+					coordinatorPool = value.data;
+				}
+				else if (name.Equals(TC("-maxcores")))
+				{
+					if (value.IsEmpty())
+						return PrintHelp(TC("-maxcores needs a value"));
+					if (!value.Parse(coordinatorMaxCoreCount))
+						return PrintHelp(TC("Invalid value for -maxcores"));
+				}
+				else if (name.Equals(TC("-workdir")))
+				{
+					if (value.IsEmpty())
+						return PrintHelp(TC("-workdir needs a value"));
+					if ((workDir.count = GetFullPathNameW(value.data, workDir.capacity, workDir.data, nullptr)) == 0)
+						return PrintHelp(StringBuffer<>().Appendf(TC("-workdir has invalid path %s"), value.data).data);
+				}
+				else if (name.Equals(TC("-vfs")))
+				{
+					if (value.IsEmpty())
+						return PrintHelp(TC("-vfs needs a value"));
+					const tchar* semi = value.First(';');
+					if (!semi)
+						return PrintHelp(TC("-vfs needs a semicolon between virtual and local path"));
+					*(tchar*)semi = 0;
+					const tchar* localPath = semi + 1;
+					vfsEntries.push_back({TString(value.data), TString(localPath)});
+				}
+				else if (name.Equals(TC("-capacity")))
+				{
+					if (!value.Parse(storageCapacityGb))
+						return PrintHelp(TC("Invalid value for -capacity"));
+				}
+				else if (name.Equals(TC("-port")))
+				{
+					if (const tchar* portIndex = value.First(':'))
+					{
+						StringBuffer<> portStr(portIndex + 1);
+						if (!portStr.Parse(port))
+							return PrintHelp(TC("Invalid value for port in -port"));
+						listenIp.Append(value.data, portIndex - value.data);
+					}
+					else
+					{
+						if (!value.Parse(port))
+							return PrintHelp(TC("Invalid value for -port"));
+					}
+				}
+				else if (name.Equals(TC("-log")))
+				{
+					logToFile = true;
+				}
+				else if (name.Equals(TC("-loop")))
+				{
+					if (!value.Parse(loopCount))
+						return PrintHelp(TC("Invalid value for -loop"));
+				}
+				else if (name.Equals(TC("-quiet")))
+				{
+					quiet = true;
+				}
+				else if (name.Equals(TC("-nocustomalloc")))
+				{
+					disableCustomAllocator = true;
+				}
+				else if (name.Equals(TC("-maxcpu")))
+				{
+					if (!value.Parse(maxProcessCount))
+						return PrintHelp(TC("Invalid value for -maxcpu"));
+				}
+				else if (name.Equals(TC("-nostdout")))
+				{
+					enableStdOut = false;
+				}
+				else if (name.Equals(TC("-checkcas")))
+				{
+					checkCas = true;
+				}
+				else if (name.Equals(TC("-checkfiletable")))
+				{
+					if (value.IsEmpty())
+						return PrintHelp(TC("-checkfiletable needs a value"));
+					StringBuffer<> temp;
+					if ((temp.count = GetFullPathNameW(value.Replace('/', PathSeparator).data, temp.capacity, temp.data, nullptr)) == 0)
+						return PrintHelp(StringBuffer<>().Appendf(TC("-checkfiletable has invalid path %s"), temp.data).data);
+					checkFileTable = temp.data;
+				}
+				else if (name.Equals(TC("-checkcas2")))
+				{
+					checkCas2 = true;
+				}
+				else if (name.Equals(TC("-checkaws")))
+				{
+					checkAws = true;
+				}
+				else if (name.Equals(TC("-testcompress")))
+				{
+					if (value.IsEmpty())
+						return PrintHelp(TC("-testCompress needs a value"));
+					testCompress = value.data;
+				}
+				else if (name.Equals(TC("-testdecompress")))
+				{
+					if (value.IsEmpty())
+					{
+						if (testCompress.empty())
+							return PrintHelp(TC("-testDecompress needs a value"));
+						value.Clear().Append(g_rootDir).EnsureEndsWithSlash().Append(TC("castemp")).EnsureEndsWithSlash().Append(TC("TestCompress.tmp"));
+					}
+					testDecompress = value.data;
+				}
+				else if (name.Equals(TC("-deletecas")))
+				{
+					deleteCas = true;
+				}
+				else if (name.Equals(TC("-addcas")))
+				{
+					addCas = value.data;
+				}
+				else if (name.Equals(TC("-getcas")))
+				{
+					getCas = true;
+				}
+				else if (name.Equals(TC("-summary")))
+				{
+					printSummary = true;
+				}
+				else if (name.Equals(TC("-cache")))
+				{
+					if (value.IsEmpty())
+						return PrintHelp(TC("-cache needs a value"));
+					if (const tchar* colon = value.First(':'))
+					{
+						value.Parse(cachePort, colon - value.data + 1);
+						cacheHost.Append(value.data, colon - value.data);
+					}
+					else
+						cacheHost.Append(value);
+				}
+				else if (name.Equals(TC("-populatecache")))
+				{
+					populateCache = true;
+				}
+				else if (name.Equals(TC("-cachecommand")))
+				{
+					if (value.IsEmpty())
+						return PrintHelp(TC("-cachecommand needs a value"));
+					cacheCommand = value.data;
+					commandType = CommandType_None;
+					quiet = true;
+				}
+				else if (name.Equals(TC("-writecachesummary")))
+				{
+					writeCacheSummary = true;
+					cacheFilterString = value.data;
+					commandType = CommandType_None;
+				}
+				else if (name.Equals(TC("-storeraw")))
+				{
+					storeCompressed = false;
+				}
+				else if (name.Equals(TC("-dir")))
+				{
+					if (value.IsEmpty())
+						return PrintHelp(TC("-dir needs a value"));
+					if ((g_rootDir.count = GetFullPathNameW(value.Replace('/', PathSeparator).data, g_rootDir.capacity, g_rootDir.data, nullptr)) == 0)
+						return PrintHelp(StringBuffer<>().Appendf(TC("-dir has invalid path %s"), g_rootDir.data).data);
+				}
+				else if (name.Equals(TC("-?")))
+				{
+					return PrintHelp(TC(""));
+				}
+				else
+				{
+					StringBuffer<> msg;
+					msg.Appendf(TC("Unknown argument '%s'"), name.data);
+					return PrintHelp(msg.data);
+				}
+				return true;
+			};
+
+		auto parseArg = [&](const tchar* arg)
 		{
 			StringBuffer<> name;
 			StringBuffer<32*1024> value;
-			const tchar* arg = argv[i];
 
 			if (const tchar* equals = TStrchr(arg,'='))
 			{
@@ -229,7 +438,7 @@ namespace uba
 				arguments += arg;
 				if (hasSpace)
 					arguments += TC("\"");
-				continue;
+				return true;
 			}
 			if (commandType != CommandType_NotSet)
 			{
@@ -251,192 +460,35 @@ namespace uba
 			{
 				commandType = CommandType_Agent;
 			}
-			else if (IsWindows && name.Equals(TC("-visualizer")))
-			{
-				launchVisualizer = true;
-			}
-			else if (name.Equals(TC("-crypto")))
-			{
-				if (value.IsEmpty())
-					value.Append(TC("0123456789abcdef0123456789abcdef"));
-				crypto = value.data;
-			}
-			else if (name.Equals(TC("-coordinator")))
-			{
-				if (value.IsEmpty())
-					return PrintHelp(TC("-coordinator needs a value"));
-				coordinatorName = value.data;
-			}
-			else if (name.Equals(TC("-pool")))
-			{
-				if (value.IsEmpty())
-					return PrintHelp(TC("-pool needs a value"));
-				coordinatorPool = value.data;
-			}
-			else if (name.Equals(TC("-maxcores")))
-			{
-				if (value.IsEmpty())
-					return PrintHelp(TC("-maxcores needs a value"));
-				if (!value.Parse(coordinatorMaxCoreCount))
-					return PrintHelp(TC("Invalid value for -maxcores"));
-			}
-			else if (name.Equals(TC("-workdir")))
-			{
-				if (value.IsEmpty())
-					return PrintHelp(TC("-workdir needs a value"));
-				if ((workDir.count = GetFullPathNameW(value.data, workDir.capacity, workDir.data, nullptr)) == 0)
-					return PrintHelp(StringBuffer<>().Appendf(TC("-workdir has invalid path %s"), value.data).data);
-			}
-			else if (name.Equals(TC("-capacity")))
-			{
-				if (!value.Parse(storageCapacityGb))
-					return PrintHelp(TC("Invalid value for -capacity"));
-			}
-			else if (name.Equals(TC("-port")))
-			{
-				if (const tchar* portIndex = value.First(':'))
-				{
-					StringBuffer<> portStr(portIndex + 1);
-					if (!portStr.Parse(port))
-						return PrintHelp(TC("Invalid value for port in -port"));
-					listenIp.Append(value.data, portIndex - value.data);
-				}
-				else
-				{
-					if (!value.Parse(port))
-						return PrintHelp(TC("Invalid value for -port"));
-				}
-			}
-			else if (name.Equals(TC("-log")))
-			{
-				logToFile = true;
-			}
-			else if (name.Equals(TC("-loop")))
-			{
-				if (!value.Parse(loopCount))
-					return PrintHelp(TC("Invalid value for -loop"));
-			}
-			else if (name.Equals(TC("-quiet")))
-			{
-				quiet = true;
-			}
-			else if (name.Equals(TC("-nocustomalloc")))
-			{
-				disableCustomAllocator = true;
-			}
-			else if (name.Equals(TC("-maxcpu")))
-			{
-				if (!value.Parse(maxProcessCount))
-					return PrintHelp(TC("Invalid value for -maxcpu"));
-			}
-			else if (name.Equals(TC("-nostdout")))
-			{
-				enableStdOut = false;
-			}
-			else if (name.Equals(TC("-checkcas")))
-			{
-				checkCas = true;
-			}
-			else if (name.Equals(TC("-checkfiletable")))
-			{
-				if (value.IsEmpty())
-					return PrintHelp(TC("-checkfiletable needs a value"));
-				StringBuffer<> temp;
-				if ((temp.count = GetFullPathNameW(value.Replace('/', PathSeparator).data, temp.capacity, temp.data, nullptr)) == 0)
-					return PrintHelp(StringBuffer<>().Appendf(TC("-checkfiletable has invalid path %s"), temp.data).data);
-				checkFileTable = temp.data;
-			}
-			else if (name.Equals(TC("-checkcas2")))
-			{
-				checkCas2 = true;
-			}
-			else if (name.Equals(TC("-checkaws")))
-			{
-				checkAws = true;
-			}
-			else if (name.Equals(TC("-testcompress")))
-			{
-				if (value.IsEmpty())
-					return PrintHelp(TC("-testCompress needs a value"));
-				testCompress = value.data;
-			}
-			else if (name.Equals(TC("-testdecompress")))
-			{
-				if (value.IsEmpty())
-				{
-					if (testCompress.empty())
-						return PrintHelp(TC("-testDecompress needs a value"));
-					value.Clear().Append(g_rootDir).EnsureEndsWithSlash().Append(TC("castemp")).EnsureEndsWithSlash().Append(TC("TestCompress.tmp"));
-				}
-				testDecompress = value.data;
-			}
-			else if (name.Equals(TC("-deletecas")))
-			{
-				deleteCas = true;
-			}
-			else if (name.Equals(TC("-addcas")))
-			{
-				addCas = value.data;
-			}
-			else if (name.Equals(TC("-getcas")))
-			{
-				getCas = true;
-			}
-			else if (name.Equals(TC("-summary")))
-			{
-				printSummary = true;
-			}
-			else if (name.Equals(TC("-cache")))
-			{
-				if (value.IsEmpty())
-					return PrintHelp(TC("-cache needs a value"));
-				if (const tchar* colon = value.First(':'))
-				{
-					value.Parse(cachePort, colon - value.data + 1);
-					cacheHost.Append(value.data, colon - value.data);
-				}
-				else
-					cacheHost.Append(value);
-			}
-			else if (name.Equals(TC("-populatecache")))
-			{
-				populateCache = true;
-			}
-			else if (name.Equals(TC("-cachecommand")))
-			{
-				if (value.IsEmpty())
-					return PrintHelp(TC("-cachecommand needs a value"));
-				cacheCommand = value.data;
-				commandType = CommandType_None;
-				quiet = true;
-			}
-			else if (name.Equals(TC("-writecachesummary")))
-			{
-				writeCacheSummary = true;
-				cacheFilterString = value.data;
-				commandType = CommandType_None;
-			}
-			else if (name.Equals(TC("-storeraw")))
-			{
-				storeCompressed = false;
-			}
-			else if (name.Equals(TC("-dir")))
-			{
-				if (value.IsEmpty())
-					return PrintHelp(TC("-dir needs a value"));
-				if ((g_rootDir.count = GetFullPathNameW(value.Replace('/', PathSeparator).data, g_rootDir.capacity, g_rootDir.data, nullptr)) == 0)
-					return PrintHelp(StringBuffer<>().Appendf(TC("-dir has invalid path %s"), g_rootDir.data).data);
-			}
-			else if (name.Equals(TC("-?")))
-			{
-				return PrintHelp(TC(""));
-			}
 			else
 			{
-				StringBuffer<> msg;
-				msg.Appendf(TC("Unknown argument '%s'"), name.data);
-				return PrintHelp(msg.data);
+				return parseOption(name, value);
 			}
+			return true;
+		};
+
+		for (int i=1; i!=argc; ++i)
+			if (!parseArg(argv[i]))
+				return false;
+
+		auto addOption = [&](const tchar* name, const tchar* value) { StringBuffer<512> v(value); return parseOption(ToView(name), v); };
+
+		if (false)
+		{
+	#if PLATFORM_WINDOWS
+			addOption(TC("-vfs"), TC("Z:/UEVFS/FortniteGame;E:\\dev\\fn\\FortniteGame"));
+			addOption(TC("-vfs"), TC("Z:/UEVFS/QAGame;E:\\dev\\fn\\QAGame"));
+			addOption(TC("-vfs"), TC("Z:/UEVFS/Root;E:\\dev\\fn"));
+			addOption(TC("-vfs"), TC("Z:/UEVFS/MSVC;c:\\sdk\\AutoSDK\\HostWin64\\Win64\\VS2022\\14.38.33130"));
+			addOption(TC("-vfs"), TC("Z:/UEVFS/WinSDK;C:\\Program Files (x86)\\Windows Kits\\10"));
+			//addOption(TC("-vfs"), TC("Z:/UEVFS/Root;E:\\dev\\fn"));
+			//addOption(TC("-vfs"), TC("Z:/UEVFS/Compiler;c:\\sdk\\AutoSDK\\HostWin64\\Win64\\LLVM\\18.1.8"));
+			//addOption(TC("-vfs"), TC("Z:/UEVFS/Toolchain;c:\\sdk\\AutoSDK\\HostWin64\\Win64\\VS2022\\14.38.33130"));
+			//addOption(TC("-vfs"), TC("Z:/UEVFS/WinSDK;c:\\sdk\\AutoSDK\\HostWin64\\Win64\\Windows Kits\\10.0.22621.0"));
+	#else
+			addOption(TC("-vfs"), TC("/UEVFS/Root;/home/honk/fn"));
+			addOption(TC("-vfs"), TC("/UEVFS/LinuxSDK;/home/honk/AutoSDK/HostLinux/Linux_x64/v23_clang-18.1.0-rockylinux8/x86_64-unknown-linux-gnu"));
+	#endif
 		}
 
 		FilteredLogWriter logWriter(g_consoleLogWriter, quiet ? LogEntryType_Warning : LogEntryType_Detail);
@@ -829,40 +881,23 @@ namespace uba
 
 		// Vfs testing
 		RootsHandle rootsHandle = 0;
-		if (false)
+
+		if (!vfsEntries.empty())
 		{
-			struct VfsEntry { const tchar* vfs; const tchar* local; };
-			VfsEntry vfsEntries[] =
-			{
-#if PLATFORM_WINDOWS
-				{ TC("Z:/UEVFS/FortniteGame"), TC("E:\\dev\\fn\\FortniteGame") },
-				{ TC("Z:/UEVFS/Root"), TC("E:\\dev\\fn") },
-				{ TC("Z:/UEVFS/MSVC"), TC("c:\\sdk\\AutoSDK\\HostWin64\\Win64\\VS2022\\14.38.33130") },
-				{ TC("Z:/UEVFS/WinSDK"), TC("C:\\Program Files (x86)\\Windows Kits\\10") },
-				//{ TC("Z:/UEVFS/Root"), TC("E:\\dev\\fn") },
-				//{ TC("Z:/UEVFS/Compiler"), TC("c:\\sdk\\AutoSDK\\HostWin64\\Win64\\LLVM\\18.1.8") },
-				//{ TC("Z:/UEVFS/Toolchain"), TC("c:\\sdk\\AutoSDK\\HostWin64\\Win64\\VS2022\\14.38.33130") },
-				//{ TC("Z:/UEVFS/WinSDK"), TC("c:\\sdk\\AutoSDK\\HostWin64\\Win64\\Windows Kits\\10.0.22621.0") },
-#else
-				{ TC("/UEVFS/Root"), TC("/home/honk/fn") },
-				{ TC("/UEVFS/LinuxSDK"), TC("/home/honk/AutoSDK/HostLinux/Linux_x64/v23_clang-18.1.0-rockylinux8/x86_64-unknown-linux-gnu") },
-#endif
-			};
-			StackBinaryWriter<1024> writer;
+			StackBinaryWriter<8*1024> writer;
 			for (VfsEntry& entry : vfsEntries)
 			{
 				writer.WriteByte(0);
-				writer.WriteString(entry.vfs);
-				writer.WriteString(entry.local);
+				writer.WriteString(entry.virtualPath);
+				writer.WriteString(entry.localPath);
 			}
 			rootsHandle = sessionServer.RegisterRoots(writer.GetData(), writer.GetPosition());
-
 			sessionServer.DevirtualizeString(application, rootsHandle, true);
 		}
 
 
 
-		if (true)//isRemote)
+		if (isRemote || useScheduler)
 		{
 			if (!storageServer.m_casTableLoaded)
 				if (!storageServer.LoadCasTable(true))
