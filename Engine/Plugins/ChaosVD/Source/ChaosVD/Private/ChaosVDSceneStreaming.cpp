@@ -14,7 +14,14 @@ FChaosVDSceneStreaming::FChaosVDSceneStreaming()
 {
 	UpdateStreamingQueryShape();
 	StreamingAccelerationStructure.SetTreeToDynamic();
+}
 
+FChaosVDSceneStreaming::~FChaosVDSceneStreaming()
+{
+}
+
+void FChaosVDSceneStreaming::Initialize()
+{
 	if (UChaosVDGeneralSettings* Settings = FChaosVDSettingsManager::Get().GetSettingsObject<UChaosVDGeneralSettings>())
 	{
 		Settings->OnSettingsChanged().AddRaw(this, &FChaosVDSceneStreaming::HandleSettingsChanged);
@@ -23,7 +30,7 @@ FChaosVDSceneStreaming::FChaosVDSceneStreaming()
 	}
 }
 
-FChaosVDSceneStreaming::~FChaosVDSceneStreaming()
+void FChaosVDSceneStreaming::DeInitialize()
 {
 	if (UChaosVDGeneralSettings* Settings = FChaosVDSettingsManager::Get().GetSettingsObject<UChaosVDGeneralSettings>())
 	{

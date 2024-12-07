@@ -60,6 +60,9 @@ public:
 		EType OperationType = EType::None;
 	};
 
+	void Initialize();
+	void DeInitialize();
+
 	virtual bool Tick(float DeltaTime) override;
 
 	/** Adds an object tracking operation to the queue */

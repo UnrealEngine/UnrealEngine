@@ -40,6 +40,11 @@ namespace Chaos::VisualDebugger::Cvars
 
 UChaosVDParticleDataComponent::UChaosVDParticleDataComponent()
 {
+	if (HasAnyFlags(RF_ClassDefaultObject))
+	{
+		return;
+	}
+
 	if (UChaosVDParticleVisualizationSettings* ParticleVisualizationSettings = FChaosVDSettingsManager::Get().GetSettingsObject<UChaosVDParticleVisualizationSettings>())
 	{
 		ParticleVisualizationSettings->OnSettingsChanged().AddUObject(this, &UChaosVDParticleDataComponent::HandleVisibilitySettingsUpdated);
@@ -51,6 +56,8 @@ UChaosVDParticleDataComponent::UChaosVDParticleDataComponent()
 	}
 
 	StreamingSystem.SetStreamingDataSource(this);
+
+	StreamingSystem.Initialize();
 }
 
 void UChaosVDParticleDataComponent::SetScene(const TWeakPtr<FChaosVDScene>& InSceneWeakPtr)
@@ -62,6 +69,11 @@ void UChaosVDParticleDataComponent::SetScene(const TWeakPtr<FChaosVDScene>& InSc
 
 void UChaosVDParticleDataComponent::ClearData()
 {
+	if (HasAnyFlags(RF_ClassDefaultObject))
+	{
+		return;
+	}
+
 	if (UChaosVDParticleVisualizationSettings* ParticleVisualizationSettings = FChaosVDSettingsManager::Get().GetSettingsObject<UChaosVDParticleVisualizationSettings>())
 	{
 		ParticleVisualizationSettings->OnSettingsChanged().RemoveAll(this);
@@ -78,8 +90,8 @@ void UChaosVDParticleDataComponent::ClearData()
 		ScenePtr->ClearSelectionAndNotify();
 	}
 
-	StreamingSystem.Reset();
 	StreamingSystem.SetStreamingDataSource(nullptr);
+	StreamingSystem.DeInitialize();
 	
 	{
 		FReadScopeLock ReadLock(ParticleSceneObjectsLock);
