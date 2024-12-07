@@ -518,9 +518,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	* Signature of the function is bool Function(FDataflowConnection* Connection)
 	*/
 	template <typename TFunction>
-	void ForEachConnection(TFunction Function)
+	void ForEachConnection(TFunction Function) const
 	{
-		for (TPair<UE::Dataflow::FConnectionKey, FDataflowInput*>& Elem : ExpandedInputs)
+		for (const TPair<UE::Dataflow::FConnectionKey, FDataflowInput*>& Elem : ExpandedInputs)
 		{
 			if (Function(Elem.Value) == false)
 			{
@@ -630,6 +630,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// returns true if the output type was changed successfully
 	DATAFLOWCORE_API bool SetOutputConcreteType(const UE::Dataflow::FConnectionReference& OutputReference, FName NewType);
+
+	/** Check if any connection matching a specific type dependency group are connected */
+	DATAFLOWCORE_API bool IsAnytypeDependencyConnected(FName DependencyGroup, const FDataflowConnection* IgnoreConnection = nullptr) const;
 
 protected:
 	bool OnConnectionTypeChanged(const FDataflowConnection& Connection);

@@ -1346,23 +1346,8 @@ bool FDataflowNode::OnConnectionTypeChanged(const FDataflowConnection& Connectio
 		return false; // no changes
 	}
 
-	// first check if any connection is connected 
-	bool bIsAnyDependenciesConnected = false;
-	ForEachConnection(
-		[&bIsAnyDependenciesConnected, &Connection](const FDataflowConnection* OtherConnection)
-		{
-			// ignore the connection that is actively being notified
-			if (OtherConnection 
-				&& (OtherConnection != &Connection)
-				&& OtherConnection->IsConnected()
-				)
-			{
-				bIsAnyDependenciesConnected = true;
-				return false; // stop the iteration
-			}
-			return true;
-		});
-	if (bIsAnyDependenciesConnected)
+	// checks if any connection is connected 
+	if (IsAnytypeDependencyConnected(DependencyGroup, &Connection))
 	{
 		return false; // no changes
 	}
@@ -1446,4 +1431,30 @@ bool FDataflowNode::SetAllConnectionConcreteType(FName NewType)
 	}
 
 	return bChanged;
+}
+
+bool FDataflowNode::IsAnytypeDependencyConnected(FName DependencyGroup, const FDataflowConnection* IgnoreConnection) const
+{
+	if (DependencyGroup.IsNone())
+	{
+		return false; 
+	}
+
+	// first check if any connection is connected 
+	bool bIsAnyDependencyConnected = false;
+	ForEachConnection(
+		[&bIsAnyDependencyConnected, &IgnoreConnection](const FDataflowConnection* Connection)
+		{
+			// ignore the connection that is actively being notified
+			if (Connection
+				&& (IgnoreConnection == nullptr || Connection != IgnoreConnection)
+				&& Connection->IsConnected()
+				)
+			{
+				bIsAnyDependencyConnected = true;
+				return false; // stop the iteration
+			}
+			return true;
+		});
+	return bIsAnyDependencyConnected;
 }
