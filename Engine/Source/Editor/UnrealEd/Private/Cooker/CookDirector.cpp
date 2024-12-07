@@ -244,7 +244,7 @@ FCookDirector::~FCookDirector()
 	TSet<FPackageData*> AbortedAssignments;
 	for (TPair<int32, TRefCountPtr<FCookWorkerServer>>& Pair : RemoteWorkers)
 	{
-		Pair.Value->AbortWorker(AbortedAssignments, ECookDirectorThread::SchedulerThread);
+		Pair.Value->AbortWorker(AbortedAssignments, ECookDirectorThread::SchedulerThread, HeartbeatNumber);
 	}
 	for (FPackageData* PackageData : AbortedAssignments)
 	{
@@ -354,7 +354,7 @@ void FCookDirector::AssignRequests(TArrayView<FPackageData*> Requests, TArray<FW
 	{
 		if (RemoteWorker->IsShuttingDown())
 		{
-			RemoteWorker->AbortAllAssignments(PackagesToReassignSet, ECookDirectorThread::SchedulerThread);
+			RemoteWorker->AbortAllAssignments(PackagesToReassignSet, ECookDirectorThread::SchedulerThread, HeartbeatNumber);
 		}
 	}
 	if (!PackagesToReassignSet.IsEmpty())
@@ -640,7 +640,8 @@ void FCookDirector::RemoveFromWorker(FPackageData& PackageData)
 		OwningWorker = *RemoteWorkerPtr;
 	}
 
-	OwningWorker->AbortAssignment(PackageData, ECookDirectorThread::SchedulerThread);
+	OwningWorker->AbortAssignment(PackageData, ECookDirectorThread::SchedulerThread, HeartbeatNumber);
+	bForceNextHeartbeat = true;
 }
 
 void FCookDirector::BroadcastGeneratorMessage(FGeneratorEventMessage&& Message)
@@ -685,7 +686,8 @@ void FCookDirector::TickFromSchedulerThread()
 	
 	bool bSendHeartbeat;
 	int32 LocalHeartbeatNumber;
-	TickHeartbeat(false /* bForceHeartbeat */, CurrentTime, bSendHeartbeat, LocalHeartbeatNumber);
+	TickHeartbeat(bForceNextHeartbeat, CurrentTime, bSendHeartbeat, LocalHeartbeatNumber);
+	bForceNextHeartbeat = false;
 
 	TArray<TRefCountPtr<FCookWorkerServer>, TInlineAllocator<16>> WorkersWithMessage;
 	bool bAllWorkersConnected = false;
@@ -987,7 +989,7 @@ void FCookDirector::ShutdownCookSession()
 	for (TRefCountPtr<FCookWorkerServer>& RemoteWorker : WorkersNeedingAbort)
 	{
 		TSet<FPackageData*> UnusedPendingPackages;
-		RemoteWorker->AbortWorker(UnusedPendingPackages, ECookDirectorThread::SchedulerThread);
+		RemoteWorker->AbortWorker(UnusedPendingPackages, ECookDirectorThread::SchedulerThread, HeartbeatNumber);
 	}
 
 	// Wait for all the shutdowns to complete
@@ -1621,10 +1623,10 @@ void FCookDirector::AbortWorker(FWorkerId WorkerId, ECookDirectorThread TickThre
 		}
 	}
 	TSet<FPackageData*> PackagesToReassignSet;
-	RemoteWorker->AbortAllAssignments(PackagesToReassignSet, TickThread);
+	RemoteWorker->AbortAllAssignments(PackagesToReassignSet, TickThread, HeartbeatNumber);
 	if (!RemoteWorker->IsShuttingDown())
 	{
-		RemoteWorker->AbortWorker(PackagesToReassignSet, TickThread);
+		RemoteWorker->AbortWorker(PackagesToReassignSet, TickThread, HeartbeatNumber);
 	}
 	TArray<FPackageData*> PackagesToReassign = PackagesToReassignSet.Array();
 
@@ -1986,7 +1988,7 @@ FCookDirector::FRetractionHandler::ERetractionState FCookDirector::FRetractionHa
 			// The worker(s) that sent the retraction message aborted all of the packages, so mark locally that they
 			// have been aborted
 			RemoteWorker->AbortAssignments(WorkerPackageDatas, ECookDirectorThread::SchedulerThread,
-				ENotifyRemote::LocalOnly);
+				Director.HeartbeatNumber, ENotifyRemote::LocalOnly);
 		}
 		PackageDatasToReassign.Append(MoveTemp(WorkerPackageDatas));
 	}

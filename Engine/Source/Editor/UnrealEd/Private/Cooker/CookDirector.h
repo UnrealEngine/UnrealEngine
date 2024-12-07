@@ -260,6 +260,7 @@ private:
 	bool bWorkersStalled = false;
 	bool bMultiprocessAvailable = false;
 	bool bReceivingMessages = false;
+	bool bForceNextHeartbeat = false;
 
 	// Data that is read-only while the CommunicationThread is active and is readable from any thread
 	FBeginCookContextForWorker BeginCookContext;

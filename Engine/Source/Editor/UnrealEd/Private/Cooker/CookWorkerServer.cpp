@@ -252,13 +252,14 @@ void FCookWorkerServer::AppendAssignments(TArrayView<FPackageData*> Assignments,
 	PackagesToAssignInfoPackages.Append(InfoPackages);
 }
 
-void FCookWorkerServer::AbortAllAssignments(TSet<FPackageData*>& OutPendingPackages, ECookDirectorThread TickThread)
+void FCookWorkerServer::AbortAllAssignments(TSet<FPackageData*>& OutPendingPackages, ECookDirectorThread TickThread,
+	int32 CurrentHeartbeat)
 {
 	FCommunicationScopeLock ScopeLock(this, TickThread, ETickAction::Queue);
-	AbortAllAssignmentsInLock(OutPendingPackages);
+	AbortAllAssignmentsInLock(OutPendingPackages, CurrentHeartbeat);
 }
 
-void FCookWorkerServer::AbortAllAssignmentsInLock(TSet<FPackageData*>& OutPendingPackages)
+void FCookWorkerServer::AbortAllAssignmentsInLock(TSet<FPackageData*>& OutPendingPackages, int32 CurrentHeartbeat)
 {
 	if (PendingPackages.Num())
 	{
@@ -283,14 +284,14 @@ void FCookWorkerServer::AbortAllAssignmentsInLock(TSet<FPackageData*>& OutPendin
 }
 
 void FCookWorkerServer::AbortAssignment(FPackageData& PackageData, ECookDirectorThread TickThread,
-	ENotifyRemote NotifyRemote)
+	int32 CurrentHeartbeat, ENotifyRemote NotifyRemote)
 {
 	FPackageData* PackageDataPtr = &PackageData;
-	AbortAssignments(TConstArrayView<FPackageData*>(&PackageDataPtr, 1), TickThread, NotifyRemote);
+	AbortAssignments(TConstArrayView<FPackageData*>(&PackageDataPtr, 1), TickThread, CurrentHeartbeat, NotifyRemote);
 }
 
 void FCookWorkerServer::AbortAssignments(TConstArrayView<FPackageData*> PackageDatas, ECookDirectorThread TickThread,
-	ENotifyRemote NotifyRemote)
+	int32 CurrentHeartbeat, ENotifyRemote NotifyRemote)
 {
 	FCommunicationScopeLock ScopeLock(this, TickThread, ETickAction::Queue);
 
@@ -316,13 +317,15 @@ void FCookWorkerServer::AbortAssignments(TConstArrayView<FPackageData*> PackageD
 	{
 		SendMessageInLock(FAbortPackagesMessage(MoveTemp(PackageNamesToMessage)));
 	}
+	LastAbortHeartbeatNumber = CurrentHeartbeat;
 }
 
-void FCookWorkerServer::AbortWorker(TSet<FPackageData*>& OutPendingPackages, ECookDirectorThread TickThread)
+void FCookWorkerServer::AbortWorker(TSet<FPackageData*>& OutPendingPackages, ECookDirectorThread TickThread,
+	int32 CurrentHeartbeat)
 {
 	FCommunicationScopeLock ScopeLock(this, TickThread, ETickAction::Tick);
 
-	AbortAllAssignmentsInLock(OutPendingPackages);
+	AbortAllAssignmentsInLock(OutPendingPackages, CurrentHeartbeat);
 	switch (ConnectStatus)
 	{
 	case EConnectStatus::Uninitialized: // Fall through
@@ -663,6 +666,17 @@ void FCookWorkerServer::PumpSendMessages()
 
 void FCookWorkerServer::SendPendingMessages()
 {
+	// If we aborted any packages, do not allow any new assignment messages to be sent until we receive an acknowledge of
+	// the abort. This prevents us from incorrectly assuming a package results message that was sent before the abort is
+	// the package results message after reassignment of that package, with new requested platforms, that we sent after
+	// the abort.
+	// Because we contractually are not allowed to send QueuedMessagesToSendAfterPackagesToAssign until after we have sent
+	// the assignment message, do not allow those to be sent out either.
+	if (LastReceivedHeartbeatNumber <= LastAbortHeartbeatNumber)
+	{
+		return;
+	}
+
 	SendPendingPackages();
 	for (UE::CompactBinaryTCP::FMarshalledMessage& MarshalledMessage : QueuedMessagesToSendAfterPackagesToAssign)
 	{
@@ -931,6 +945,41 @@ FString WriteCookStatus(FPackageData& PackageData, TConstArrayView<const ITarget
 	return Result;
 }
 
+TArray<const ITargetPlatform*> GetCookedPlatformListFromPlatformResults(
+	TConstArrayView<const ITargetPlatform*> OrderedPlatforms,
+	TConstArrayView<FPackageRemoteResult::FPlatformResult> PlatformResults)
+{
+	TArray<const ITargetPlatform*> PlatformList;
+	int32 NumPlatforms = OrderedPlatforms.Num();
+	if (NumPlatforms != PlatformResults.Num())
+	{
+		return PlatformList;
+	}
+	for (int32 PlatformIndex = 0; PlatformIndex < NumPlatforms; ++PlatformIndex)
+	{
+		const FPackageRemoteResult::FPlatformResult& PlatformResult = PlatformResults[PlatformIndex];
+		if (PlatformResult.GetCookResults() != ECookResult::Invalid)
+		{
+			PlatformList.Add(OrderedPlatforms[PlatformIndex]);
+		}
+	}
+	return PlatformList;
+}
+
+FString PlatformListToString(TConstArrayView<const ITargetPlatform*> Platforms)
+{
+	TStringBuilder<256> Result;
+	for (const ITargetPlatform* TargetPlatform : Platforms)
+	{
+		Result << TargetPlatform->PlatformName() << TEXT(", ");
+	}
+	if (Result.Len() > 0)
+	{
+		Result.RemoveSuffix(2); // ", "
+	}
+	return FString(Result);
+}
+
 void FCookWorkerServer::RecordResults(FPackageResultsMessage& Message)
 {
 	check(TickState.TickThread == ECookDirectorThread::SchedulerThread);
@@ -1042,7 +1091,21 @@ void FCookWorkerServer::RecordResults(FPackageResultsMessage& Message)
 		PackageData->SetWorkerAssignment(FWorkerId::Invalid(), ESendFlags::QueueNone);
 		if (Result.GetSuppressCookReason() == ESuppressCookReason::NotSuppressed)
 		{
-			COTFS.PromoteToSaveComplete(*PackageData, ESendFlags::QueueAddAndRemove);
+			if (PackageData->GetPlatformsNeedingCookingNum() > 0)
+			{
+				TArray<const ITargetPlatform*> Remaining;
+				PackageData->GetPlatformsNeedingCooking(Remaining);
+				UE_LOG(LogCook, Display, TEXT("Package %s was completed by CookWorker %d for platforms { %s }, but it still needs to cook platforms { %s }.")
+					TEXT(" Sending it back to the request state."),
+					*PackageData->GetPackageName().ToString(), ProfileId,
+					*PlatformListToString(GetCookedPlatformListFromPlatformResults(OrderedSessionPlatforms, Result.GetPlatforms())),
+					*PlatformListToString(Remaining));
+				PackageData->SendToState(EPackageState::Request, ESendFlags::QueueAddAndRemove, EStateChangeReason::Discovered);
+			}
+			else
+			{
+				COTFS.PromoteToSaveComplete(*PackageData, ESendFlags::QueueAddAndRemove);
+			}
 		}
 		else if (Result.GetSuppressCookReason() == ESuppressCookReason::RetractedByCookDirector)
 		{

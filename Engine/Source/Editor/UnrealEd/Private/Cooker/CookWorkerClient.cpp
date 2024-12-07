@@ -1040,7 +1040,9 @@ void FCookWorkerClient::HandleAbortPackagesMessage(FMPCollectorClientMessageCont
 	if (!bReadSuccessful)
 	{
 		LogInvalidMessage(TEXT("AbortPackagesMessage"));
+		return;
 	}
+
 	for (FName PackageName : Message.PackageNames)
 	{
 		FPackageData* PackageData = COTFS.PackageDatas->FindPackageDataByPackageName(PackageName);

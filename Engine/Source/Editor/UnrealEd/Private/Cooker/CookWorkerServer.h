@@ -70,17 +70,18 @@ public:
 		ECookDirectorThread TickThread);
 	/** Remove assignment of the package from local state and optionally from the connected Client. */
 	void AbortAssignment(FPackageData& PackageData, ECookDirectorThread TickThread,
-		ENotifyRemote NotifyRemote = ENotifyRemote::NotifyRemote);
+		int32 CurrentHeartbeat, ENotifyRemote NotifyRemote = ENotifyRemote::NotifyRemote);
 	void AbortAssignments(TConstArrayView<FPackageData*> PackageData, ECookDirectorThread TickThread,
-		ENotifyRemote = ENotifyRemote::NotifyRemote);
+		int32 CurrentHeartbeat, ENotifyRemote NotifyRemote = ENotifyRemote::NotifyRemote);
 
 	/**
 	 * Remove assignment of all assigned packages from local state and from the connected Client.
 	 * Report all packages that were removed.
 	 */
-	void AbortAllAssignments(TSet<FPackageData*>& OutPendingPackages, ECookDirectorThread TickThread);
+	void AbortAllAssignments(TSet<FPackageData*>& OutPendingPackages, ECookDirectorThread TickThread,
+		int32 CurrentHeartbeat);
 	/** AbortAllAssignments and tell the Client to gracefully terminate. Report all packages that were unassigned. */
-	void AbortWorker(TSet<FPackageData*>& OutPendingPackages, ECookDirectorThread TickThread);
+	void AbortWorker(TSet<FPackageData*>& OutPendingPackages, ECookDirectorThread TickThread, int32 CurrentHeartbeat);
 	/** Take over the Socket for a CookWorker that has just connected. */
 	bool TryHandleConnectMessage(FWorkerConnectMessage& Message, FSocket* InSocket,
 		TArray<UE::CompactBinaryTCP::FMarshalledMessage>&& OtherPacketMessages, ECookDirectorThread TickThread);
@@ -188,7 +189,7 @@ private:
 	/** Helper for Tick, pump receive messages from a connected Client. */
 	void PumpReceiveMessages();
 	/** The main implementation of AbortAllAssignments, only callable from inside the lock. */
-	void AbortAllAssignmentsInLock(TSet<FPackageData*>& OutPendingPackages);
+	void AbortAllAssignmentsInLock(TSet<FPackageData*>& OutPendingPackages, int32 CurrentHeartbeat);
 	/** Send the message immediately to the Socket. If cannot complete immediately, it will be finished during Tick. */
 	void SendMessageInLock(const IMPCollectorMessage& Message);
 	/** Send this into the given state. Update any state-dependent variables. */
@@ -235,6 +236,7 @@ private:
 	int32 LastReceivedHeartbeatNumber = 0;
 	int32 PackagesAssignedFenceMarker = 0;
 	int32 PackagesRetiredFenceMarker = 0;
+	int32 LastAbortHeartbeatNumber = -1;
 	double ConnectStartTimeSeconds = 0.;
 	double ConnectTestStartTimeSeconds = 0.;
 	FWorkerId WorkerId = FWorkerId::Invalid();
@@ -326,7 +328,7 @@ struct FAbortPackagesMessage : public IMPCollectorMessage
 {
 public:
 	FAbortPackagesMessage() = default;
-	FAbortPackagesMessage(TArray<FName>&& InPackageNames);
+	explicit FAbortPackagesMessage(TArray<FName>&& InPackageNames);
 
 	virtual void Write(FCbWriter& Writer) const override;
 	virtual bool TryRead(FCbObjectView Object) override;
