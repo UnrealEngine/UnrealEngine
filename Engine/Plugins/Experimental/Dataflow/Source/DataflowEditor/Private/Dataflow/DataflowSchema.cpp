@@ -22,6 +22,8 @@
 
 #define LOCTEXT_NAMESPACE "DataflowNode"
 
+static const float CDefaultWireThickness = 1.5f;
+
 UDataflowSchema::UDataflowSchema()
 {
 }
@@ -286,12 +288,25 @@ FLinearColor UDataflowSchema::GetTypeColor(const FName& Type)
 	const UGraphEditorSettings* Settings = GetDefault<UGraphEditorSettings>();
 	const UDataflowSettings* DataflowSettings = GetDefault<UDataflowSettings>();
 
-	if (::UE::Dataflow::FPinColorRegistry::Get().IsPinTypeRegistered(Type))
+	if (::UE::Dataflow::FPinSettingsRegistry::Get().IsPinTypeRegistered(Type))
 	{
-		return ::UE::Dataflow::FPinColorRegistry::Get().GetPinColor(Type);
+		return ::UE::Dataflow::FPinSettingsRegistry::Get().GetPinColor(Type);
 	}
 
 	return Settings->DefaultPinTypeColor;
+}
+
+float UDataflowSchema::GetPinTypeWireThickness(const FName& Type) const
+{
+	const UGraphEditorSettings* Settings = GetDefault<UGraphEditorSettings>();
+	const UDataflowSettings* DataflowSettings = GetDefault<UDataflowSettings>();
+
+	if (::UE::Dataflow::FPinSettingsRegistry::Get().IsPinTypeRegistered(Type))
+	{
+		return ::UE::Dataflow::FPinSettingsRegistry::Get().GetPinWireThickness(Type);
+	}
+
+	return CDefaultWireThickness;
 }
 
 static void CreateAndConnectNewReRouteNode(UEdGraphPin* FromPin, UEdGraphPin* ToPin, const FVector2D& GraphPosition)
@@ -354,6 +369,31 @@ bool UDataflowSchema::TryCreateConnection(UEdGraphPin* PinA, UEdGraphPin* PinB) 
 	return Super::TryCreateConnection(PinA, PinB);
 }
 
+TOptional<FLinearColor> UDataflowSchema::GetPinColorOverride(TSharedPtr<FDataflowNode> DataflowNode, UEdGraphPin* Pin) const
+{
+	TOptional<FLinearColor> OutColor;
+
+	if (DataflowNode)
+	{
+		if (const UScriptStruct* ScriptStruct = DataflowNode->TypedScriptStruct())
+		{
+			FProperty* PinProperty = ScriptStruct->FindPropertyByName(Pin->GetFName());
+			if (PinProperty && PinProperty->HasMetaData("PinColor"))
+			{
+				FLinearColor WireColor;
+
+				const FString& ColorString = PinProperty->GetMetaData("PinColor");
+				if (WireColor.InitFromString(ColorString))
+				{
+					OutColor = WireColor;
+				}
+			}
+		}
+	}
+
+	return OutColor;
+}
+
 FConnectionDrawingPolicy* UDataflowSchema::CreateConnectionDrawingPolicy(int32 InBackLayerID, int32 InFrontLayerID, float InZoomFactor, const FSlateRect& InClippingRect, class FSlateWindowElementList& InDrawElements, class UEdGraph* InGraphObj) const
 {
 	return new FDataflowConnectionDrawingPolicy(InBackLayerID, InFrontLayerID, InZoomFactor, InClippingRect, InDrawElements, InGraphObj);
@@ -379,6 +419,25 @@ void FDataflowConnectionDrawingPolicy::DetermineWiringStyle(UEdGraphPin* OutputP
 	if (DataflowSchema && OutputPin)
 	{
 		Params.WireColor = DataflowSchema->GetPinTypeColor(OutputPin->PinType);
+
+		// Check if there is color override specified on the UProperty
+		UDataflowEdNode* EdNode = Cast<UDataflowEdNode>(OutputPin->GetOwningNode());
+		if (EdNode)
+		{
+			TSharedPtr<FDataflowNode> DataflowNode = EdNode->GetDataflowNode();
+			if (DataflowNode)
+			{
+				TOptional<FLinearColor> OverrideColor = DataflowSchema->GetPinColorOverride(DataflowNode, OutputPin);
+				if (OverrideColor.IsSet())
+				{
+					Params.WireColor = OverrideColor.GetValue();
+				}
+			}
+		}
+
+		float WireThickness = DataflowSchema->GetPinTypeWireThickness(OutputPin->PinType.PinCategory);
+		WireThickness = WireThickness < CDefaultWireThickness ? CDefaultWireThickness : WireThickness;
+		Params.WireThickness = WireThickness;
 	}
 
 	if (OutputPin && InputPin)

@@ -24,8 +24,8 @@ namespace UE::Dataflow
 		static DATAFLOWCORE_API void TearDown();
 
 		DATAFLOWCORE_API void RegisterNodeColors(const FName& Category, const FNodeColors& NodeColors);
-		DATAFLOWCORE_API FLinearColor GetNodeTitleColor(const FName& Category);
-		DATAFLOWCORE_API FLinearColor GetNodeBodyTintColor(const FName& Category);
+		DATAFLOWCORE_API FLinearColor GetNodeTitleColor(const FName& Category) const;
+		DATAFLOWCORE_API FLinearColor GetNodeBodyTintColor(const FName& Category) const;
 		DATAFLOWCORE_API void NodeColorsChangedInSettings(const FNodeColorsMap& NodeColorsMap);
 
 	private:
@@ -41,22 +41,23 @@ namespace UE::Dataflow
 	//
 	// Registry for custom Pin colors
 	//
-	class FPinColorRegistry
+	class FPinSettingsRegistry
 	{
 	public:
-		static DATAFLOWCORE_API FPinColorRegistry& Get();
+		static DATAFLOWCORE_API FPinSettingsRegistry& Get();
 		static DATAFLOWCORE_API void TearDown();
 
-		DATAFLOWCORE_API void RegisterPinColor(const FName& PinType, const FLinearColor& PinColor);
-		DATAFLOWCORE_API FLinearColor GetPinColor(const FName& PinType);
-		DATAFLOWCORE_API void PinColorChangedInSettings(const FPinColorMap& PinColorMap);
-		DATAFLOWCORE_API bool IsPinTypeRegistered(const FName& PinType);
+		DATAFLOWCORE_API void RegisterPinSettings(const FName& PinType, const FPinSettings& InSettings);
+		DATAFLOWCORE_API FLinearColor GetPinColor(const FName& PinType) const;
+		DATAFLOWCORE_API float GetPinWireThickness(const FName& PinType) const;
+		DATAFLOWCORE_API void PinSettingsChangedInSettings(const FPinSettingsMap& PinSettingsrMap);
+		DATAFLOWCORE_API bool IsPinTypeRegistered(const FName& PinType) const;
 
 	private:
-		DATAFLOWCORE_API FPinColorRegistry();
-		DATAFLOWCORE_API ~FPinColorRegistry();
+		DATAFLOWCORE_API FPinSettingsRegistry();
+		DATAFLOWCORE_API ~FPinSettingsRegistry();
 
-		FPinColorMap ColorMap;					// [PinType] -> Color
+		FPinSettingsMap SettingsMap;					// [PinType] -> {Color, WireThickness}
 		FDelegateHandle DataflowSettingsChangedDelegateHandle;
 
 		friend FLazySingleton;

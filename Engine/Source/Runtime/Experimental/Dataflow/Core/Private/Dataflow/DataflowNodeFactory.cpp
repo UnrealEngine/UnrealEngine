@@ -9,6 +9,7 @@
 #include "Dataflow/DataflowVectorNodes.h"
 #include "Misc/MessageDialog.h"
 #include "Logging/LogMacros.h"
+#include "Dataflow/DataflowCoreNodeAndPinTypeColors.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogDataflowFactory, Warning, All);
 
@@ -20,6 +21,8 @@ namespace UE::Dataflow
 	{
 		// anytypes need to be at the top as the connection registration in the nodes are using it
 		UE::Dataflow::RegisterAnyTypes();
+
+		UE::Dataflow::RegisterDataflowCoreColors();
 
 		RegisterCoreNodes();
 		RegisterDataflowMathNodes();

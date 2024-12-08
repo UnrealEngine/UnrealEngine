@@ -57,19 +57,19 @@ private:
 	FDataflowImage Image;
 
 	/** Red channel */
-	UPROPERTY(meta = (DataflowOutput));
+	UPROPERTY(meta = (DataflowOutput, PinColor = "R=1, G=0, B=0"));
 	FDataflowImage Red;
 
 	/** Green channel */
-	UPROPERTY(meta = (DataflowOutput));
+	UPROPERTY(meta = (DataflowOutput, PinColor = "R=0, G=1, B=0"));
 	FDataflowImage Green;
 
 	/** Blue channel */
-	UPROPERTY(meta = (DataflowOutput));
+	UPROPERTY(meta = (DataflowOutput, PinColor = "R=0, G=0.2, B=1"));
 	FDataflowImage Blue;
 
 	/** Alpha channel */
-	UPROPERTY(meta = (DataflowOutput));
+	UPROPERTY(meta = (DataflowOutput, PinColor = "R=0.7, G=0.7, B=0.7"));
 	FDataflowImage Alpha;
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
@@ -98,19 +98,19 @@ public:
 
 private:
 	/** Red channel - if not connected, use black color */
-	UPROPERTY(meta = (DataflowInput));
+	UPROPERTY(meta = (DataflowInput, PinColor = "R=1, G=0, B=0"));
 	FDataflowImage Red;
 
 	/** Green channel - if not connected, use black color */
-	UPROPERTY(meta = (DataflowInput));
+	UPROPERTY(meta = (DataflowInput, PinColor = "R=0, G=1, B=0"));
 	FDataflowImage Green;
 
 	/** Blue channel - if not connected, use black color */
-	UPROPERTY(meta = (DataflowInput));
+	UPROPERTY(meta = (DataflowInput, PinColor = "R=0, G=0.2, B=1"));
 	FDataflowImage Blue;
 
 	/** Alpha channel - if not connected, use black color */
-	UPROPERTY(meta = (DataflowInput));
+	UPROPERTY(meta = (DataflowInput, PinColor = "R=0.7, G=0.7, B=0.7"));
 	FDataflowImage Alpha;
 
 	/** Output image recombined from input channels */

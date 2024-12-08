@@ -39,7 +39,7 @@ void UDataflowSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyCh
 	if (PropertyChangedEvent.Property != nullptr)
 	{
 		OnDataflowSettingsChangedDelegate.Broadcast(NodeColorsMap);
-		OnDataflowSettingsChangedPinColorDelegate.Broadcast(PinColorMap);
+		OnDataflowSettingsChangedPinSettingsDelegate.Broadcast(PinSettingsMap);
 	}
 
 	Super::PostEditChangeProperty(PropertyChangedEvent);
@@ -56,13 +56,13 @@ FNodeColors UDataflowSettings::RegisterColors(const FName& Category, const FNode
 	return NodeColorsMap[Category];
 }
 
-FLinearColor UDataflowSettings::RegisterPinColor(const FName& InPinType, const FLinearColor& InColor)
+FPinSettings UDataflowSettings::RegisterPinSettings(const FName& InPinType, const FPinSettings& InSettings)
 {
-	if (!PinColorMap.Contains(InPinType))
+	if (!PinSettingsMap.Contains(InPinType))
 	{
-		PinColorMap.Add(InPinType, InColor);
+		PinSettingsMap.Add(InPinType, InSettings);
 	}
-	return PinColorMap[InPinType];
+	return PinSettingsMap[InPinType];
 }
 
 

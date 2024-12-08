@@ -15,22 +15,30 @@ class UDataflowEdNode;
 class SCheckBox;
 
 //
-// SDataflowOutputPin
+// SDataflowPin
 //
 
-class SDataflowOutputPin : public SGraphPin
+class SDataflowPin : public SGraphPin
 {
 public:
-	SLATE_BEGIN_ARGS(SDataflowOutputPin)
+	SLATE_BEGIN_ARGS(SDataflowPin)
 		: _IsPinInvalid(false)
+		, _PinColorOverride(FLinearColor::White)
+		, _bIsPinColorOverriden(false)
 	{}
 		SLATE_ATTRIBUTE(bool, IsPinInvalid)
+		SLATE_ATTRIBUTE(FLinearColor, PinColorOverride)
+		SLATE_ATTRIBUTE(bool, bIsPinColorOverriden)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs, UEdGraphPin* InPin);
 
+	virtual FSlateColor GetPinColor() const override;
+
 private:
-	TAttribute<bool> IsPinInvalid;
+	TAttribute<bool> bIsPinInvalid;
+	TAttribute<FLinearColor> PinColorOverride;
+	TAttribute<bool> bIsPinColorOverriden;
 };
 
 //

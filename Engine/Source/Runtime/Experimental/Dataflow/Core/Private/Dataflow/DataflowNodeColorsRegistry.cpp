@@ -53,7 +53,7 @@ namespace UE::Dataflow
 		GetMutableDefault<UDataflowSettings>()->RegisterColors(Category, NodeColors);
 	}
 
-	FLinearColor FNodeColorsRegistry::GetNodeTitleColor(const FName& Category)
+	FLinearColor FNodeColorsRegistry::GetNodeTitleColor(const FName& Category) const
 	{
 		if (ColorsMap.Contains(Category))
 		{
@@ -82,7 +82,7 @@ namespace UE::Dataflow
 		return FNodeColors().NodeTitleColor;
 	}
 
-	FLinearColor FNodeColorsRegistry::GetNodeBodyTintColor(const FName& Category)
+	FLinearColor FNodeColorsRegistry::GetNodeBodyTintColor(const FName& Category) const
 	{
 		if (ColorsMap.Contains(Category))
 		{
@@ -121,20 +121,20 @@ namespace UE::Dataflow
 
 	/* --------------------------------------------------------------------------------------------------------------- */
 
-	FPinColorRegistry::FPinColorRegistry()
+	FPinSettingsRegistry::FPinSettingsRegistry()
 	{
 		UDataflowSettings* DataflowSettings = GetMutableDefault<UDataflowSettings>();
-		DataflowSettingsChangedDelegateHandle = DataflowSettings->GetOnDataflowSettingsChangedPinColorDelegate().AddRaw(this, &FPinColorRegistry::PinColorChangedInSettings);
+		DataflowSettingsChangedDelegateHandle = DataflowSettings->GetOnDataflowSettingsChangedPinSettingsDelegate().AddRaw(this, &FPinSettingsRegistry::PinSettingsChangedInSettings);
 
-		const FPinColorMap PinColorMap = DataflowSettings->GetPinColorMap();
+		const FPinSettingsMap PinColorMap = DataflowSettings->GetPinSettingsMap();
 
 		for (auto& Elem : PinColorMap)
 		{
-			ColorMap.FindOrAdd(Elem.Key) = Elem.Value;
+			SettingsMap.FindOrAdd(Elem.Key) = Elem.Value;
 		}
 	}
 
-	FPinColorRegistry::~FPinColorRegistry()
+	FPinSettingsRegistry::~FPinSettingsRegistry()
 	{
 		if (UObjectInitialized())
 		{
@@ -146,53 +146,62 @@ namespace UE::Dataflow
 		}
 	}
 
-	FPinColorRegistry& FPinColorRegistry::Get()
+	FPinSettingsRegistry& FPinSettingsRegistry::Get()
 	{
-		return TLazySingleton<FPinColorRegistry>::Get();
+		return TLazySingleton<FPinSettingsRegistry>::Get();
 	}
 
-	void FPinColorRegistry::TearDown()
+	void FPinSettingsRegistry::TearDown()
 	{
-		return TLazySingleton<FPinColorRegistry>::TearDown();
+		return TLazySingleton<FPinSettingsRegistry>::TearDown();
 	}
 
-	void FPinColorRegistry::RegisterPinColor(const FName& PinType, const FLinearColor& PinColor)
+	void FPinSettingsRegistry::RegisterPinSettings(const FName& PinType, const FPinSettings& InSettings)
 	{
-		if (!ColorMap.Contains(PinType))
+		if (!SettingsMap.Contains(PinType))
 		{
-			ColorMap.Add(PinType, PinColor);
+			SettingsMap.Add(PinType, InSettings);
 		}
 
 		// Register colors in DataflowSettings
-		GetMutableDefault<UDataflowSettings>()->RegisterPinColor(PinType, PinColor);
+		GetMutableDefault<UDataflowSettings>()->RegisterPinSettings(PinType, InSettings);
 	}
 
-	FLinearColor FPinColorRegistry::GetPinColor(const FName& PinType)
+	FLinearColor FPinSettingsRegistry::GetPinColor(const FName& PinType) const
 	{
-		if (ColorMap.Contains(PinType))
+		if (SettingsMap.Contains(PinType))
 		{
-			return ColorMap[PinType];
+			return SettingsMap[PinType].PinColor;
 		}
 
 		return FLinearColor(0.f, 0.f, 0.f);
 	}
 
-	void FPinColorRegistry::PinColorChangedInSettings(const FPinColorMap& PinColorMap)
+	float FPinSettingsRegistry::GetPinWireThickness(const FName& PinType) const
 	{
-		for (auto& Elem : PinColorMap)
+		if (SettingsMap.Contains(PinType))
 		{
-			ColorMap.FindOrAdd(Elem.Key) = Elem.Value;
+			return SettingsMap[PinType].WireThickness;
+		}
+
+		return 1.f;
+	}
+
+	void FPinSettingsRegistry::PinSettingsChangedInSettings(const FPinSettingsMap& PinSettingsrMap)
+	{
+		for (auto& Elem : PinSettingsrMap)
+		{
+			SettingsMap.FindOrAdd(Elem.Key) = Elem.Value;
 		}
 	}
 
-	bool FPinColorRegistry::IsPinTypeRegistered(const FName& PinType)
+	bool FPinSettingsRegistry::IsPinTypeRegistered(const FName& PinType) const
 	{
-		if (ColorMap.Contains(PinType))
+		if (SettingsMap.Contains(PinType))
 		{
 			return true;
 		}
 
 		return false;
 	}
-
 }

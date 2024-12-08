@@ -20,19 +20,23 @@
 #include "Widgets/Images/SImage.h"
 #include "Editor/Transactor.h"
 #include "GraphEditorSettings.h"
+#include "Dataflow/DataflowSchema.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DataflowSNode)
 
 #define LOCTEXT_NAMESPACE "SDataflowEdNode"
 
 //
-// SDataflowOutputPin
+// SDataflowPin
 //
 
-void SDataflowOutputPin::Construct(const FArguments& InArgs, UEdGraphPin* InPin)
+void SDataflowPin::Construct(const FArguments& InArgs, UEdGraphPin* InPin)
 {
-	const bool bIsPinInvalid = InArgs._IsPinInvalid.Get();
-	const FText InvalidPinDisplayText = bIsPinInvalid ? NSLOCTEXT("DataflowGraph", "DataflowOutputPinInvalidText", "*") : NSLOCTEXT("DataflowGraph", "DataflowOutputPinValidText", " ");
+	bIsPinInvalid = InArgs._IsPinInvalid.Get();
+	PinColorOverride = InArgs._PinColorOverride.Get();
+	bIsPinColorOverriden = InArgs._bIsPinColorOverriden.Get();
+
+	const FText InvalidPinDisplayText = bIsPinInvalid.Get() ? NSLOCTEXT("DataflowGraph", "DataflowOutputPinInvalidText", "*") : NSLOCTEXT("DataflowGraph", "DataflowOutputPinValidText", " ");
 
 	SGraphPin::Construct(SGraphPin::FArguments(), InPin);
 
@@ -46,6 +50,46 @@ void SDataflowOutputPin::Construct(const FArguments& InArgs, UEdGraphPin* InPin)
 				})
 		.MinDesiredWidth(5)
 		];
+}
+
+FSlateColor SDataflowPin::GetPinColor() const
+{
+	const bool IsColorOverriden = bIsPinColorOverriden.Get();
+	const FLinearColor ColorOverride = PinColorOverride.Get();
+
+	UEdGraphPin* GraphPin = GetPinObj();
+	if (GraphPin && !GraphPin->IsPendingKill())
+	{
+		if (bIsDiffHighlighted)
+		{
+			return FSlateColor(FLinearColor(0.9f, 0.2f, 0.15f));
+		}
+		if (GraphPin->bOrphanedPin)
+		{
+			return FSlateColor(FLinearColor::Red);
+		}
+		if (const UEdGraphSchema* Schema = GraphPin->GetSchema())
+		{
+			if (!GetPinObj()->GetOwningNode()->IsNodeEnabled() || GetPinObj()->GetOwningNode()->IsDisplayAsDisabledForced() || !IsEditingEnabled() || GetPinObj()->GetOwningNode()->IsNodeUnrelated())
+			{
+				if (IsColorOverriden)
+				{
+					return FSlateColor(ColorOverride);
+				}
+
+				return Schema->GetPinTypeColor(GraphPin->PinType) * FLinearColor(1.0f, 1.0f, 1.0f, 0.5f);
+			}
+
+			if (IsColorOverriden)
+			{
+				return FSlateColor(ColorOverride);
+			}
+
+			return Schema->GetPinTypeColor(GraphPin->PinType) * PinColorModifier;
+		}
+	}
+
+	return FLinearColor::White;
 }
 
 //
@@ -123,12 +167,16 @@ void SDataflowEdNode::Construct(const FArguments& InArgs, UDataflowEdNode* InNod
 
 TSharedPtr<SGraphPin> SDataflowEdNode::CreatePinWidget(UEdGraphPin* Pin) const
 {
-	if (Pin->Direction == EEdGraphPinDirection::EGPD_Output)
+	if (DataflowGraphNode)
 	{
-		if (DataflowGraphNode)
+		if (TSharedPtr<FDataflowNode> DataflowNode = DataflowGraphNode->GetDataflowNode())
 		{
-			if (TSharedPtr<FDataflowNode> DataflowNode = DataflowGraphNode->GetDataflowNode())
+			bool bIsOutputInvalid = false;
+
+			if (Pin->Direction == EEdGraphPinDirection::EGPD_Output)
 			{
+
+
 				if (FDataflowOutput* Output = DataflowNode->FindOutput(Pin->GetFName()))
 				{
 					if (const TSharedPtr<UE::Dataflow::FContext> DataflowContext = DataflowInterface->GetDataflowContext())
@@ -142,18 +190,34 @@ TSharedPtr<SGraphPin> SDataflowEdNode::CreatePinWidget(UEdGraphPin* Pin) const
 						// Node's Timestamp is invalid or
 						// Node's Timestamp is greater than CacheKey's Timestamp -> Pin is invalid
 						//
-						const bool bIsOutputInvalid = !NumKeys ||
+						bIsOutputInvalid = !NumKeys ||
 							!CacheKeys.Contains(Output->CacheKey()) ||
-PRAGMA_DISABLE_DEPRECATION_WARNINGS  // Until LastModifiedTimestamp becomes private
-							DataflowNode->LastModifiedTimestamp.IsInvalid() || 
+						PRAGMA_DISABLE_DEPRECATION_WARNINGS  // Until LastModifiedTimestamp becomes private
+							DataflowNode->LastModifiedTimestamp.IsInvalid() ||
 							!DataflowContext->IsCacheEntryAfterTimestamp(Output->CacheKey(), DataflowNode->LastModifiedTimestamp);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
+						PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-						return SNew(SDataflowOutputPin, Pin)
-								.IsPinInvalid(bIsOutputInvalid);
 					}
 				}
 			}
+				
+			bool bColorOverriden = false;
+			FLinearColor OverrideColor = FLinearColor::Black;
+
+			if (const UDataflowSchema* DataflowSchema = Cast<UDataflowSchema>(Pin->GetSchema()))
+			{
+				TOptional<FLinearColor> OverrideColorOpt = DataflowSchema->GetPinColorOverride(DataflowNode, Pin);
+				if (OverrideColorOpt.IsSet())
+				{
+					OverrideColor = OverrideColorOpt.GetValue();
+					bColorOverriden = true;
+				}
+			}
+
+			return SNew(SDataflowPin, Pin)
+				.IsPinInvalid(bIsOutputInvalid)
+				.bIsPinColorOverriden(bColorOverriden)
+				.PinColorOverride(OverrideColor);
 		}
 	}
 
@@ -266,7 +330,6 @@ void SDataflowEdNode::UpdateErrorInfo()
 			}
 		}
 	}
-	
 }
 
 FReply SDataflowEdNode::OnMouseButtonDoubleClick(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent)

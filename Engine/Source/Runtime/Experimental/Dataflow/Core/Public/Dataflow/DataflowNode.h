@@ -795,9 +795,9 @@ private:
 	::UE::Dataflow::FNodeColorsRegistry::Get().RegisterNodeColors(A, {C1, C2});		\
 }																					\
 
-#define DATAFLOW_NODE_REGISTER_CREATION_FACTORY_PIN_COLORS_BY_TYPE(A, C)			\
+#define DATAFLOW_NODE_REGISTER_CREATION_FACTORY_PIN_SETTINGS_BY_TYPE(A, C, T)		\
 {																					\
-	::UE::Dataflow::FPinColorRegistry::Get().RegisterPinColor(A, C);				\
+	::UE::Dataflow::FPinSettingsRegistry::Get().RegisterPinSettings(A, {C, T});		\
 }																					\
 
 }
