@@ -65,11 +65,20 @@ namespace UE
 
 		FDynamicallyTypedValue()
 		{
-			// Validation temporarily disabled until SOL-7252 is investigated
-			UE_AUTORTFM_OPEN_NO_VALIDATION{ InitializeToNull(); };
+			// We need `this` to be in a special state such that if we've created this within a transaction
+			// the GC will be able to destroy the value. To do that it needs a very specific null state,
+			// which is what `InitializeToNull` gives us. So run this in the open, but disable any memory
+			// validation on the value as its fine if we've written to this in the open, then write to it in
+			// the closed. Those closed writes will be undone, reverting the value back to the specific null
+			// state, which the GC can handle.
+			UE_AUTORTFM_OPEN_NO_VALIDATION { InitializeToNull(); };
 		}
-		FDynamicallyTypedValue(const FDynamicallyTypedValue& Copyee) { UE_AUTORTFM_OPEN{ InitializeFromCopy(Copyee); }; }
-		FDynamicallyTypedValue(FDynamicallyTypedValue&& Movee) { UE_AUTORTFM_OPEN{ InitializeFromMove(MoveTemp(Movee)); }; }
+
+		// Use a delegated constructor so that the value is nulled correctly before initialized from the copy.
+		FDynamicallyTypedValue(const FDynamicallyTypedValue& Copyee) : FDynamicallyTypedValue() { InitializeFromCopy(Copyee); }
+
+		// Use a delegated constructor so that the value is nulled correctly before initialized from the move.
+		FDynamicallyTypedValue(FDynamicallyTypedValue&& Movee) : FDynamicallyTypedValue() { InitializeFromMove(MoveTemp(Movee)); }
 
 		~FDynamicallyTypedValue() { Deinit(); }
 

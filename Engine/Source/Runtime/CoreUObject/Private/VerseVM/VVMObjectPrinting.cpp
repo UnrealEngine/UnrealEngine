@@ -3,9 +3,9 @@
 #include "VerseVM/VVMObjectPrinting.h"
 #include "Containers/Set.h"
 #include "Containers/Utf8String.h"
-#include "HAL/CriticalSection.h"
 #include "Misc/ScopeRWLock.h"
 #include "Misc/StringBuilder.h"
+#include "Misc/TransactionallySafeRWLock.h"
 #include "UObject/Object.h"
 #include "VerseVM/Inline/VVMCellInline.h"
 #include "VerseVM/Inline/VVMObjectInline.h"
@@ -20,7 +20,7 @@ namespace
 {
 struct FObjectPrintHandlerRegistry
 {
-	FRWLock RWLock;
+	FTransactionallySafeRWLock RWLock;
 	TArray<Verse::ObjectPrinting::FHandler*> Handlers;
 
 	static FObjectPrintHandlerRegistry& Get()
@@ -37,21 +37,15 @@ namespace ObjectPrinting
 {
 void RegisterHandler(FHandler* Handler)
 {
-	UE_AUTORTFM_OPEN
-	{
-		FObjectPrintHandlerRegistry& Registry = FObjectPrintHandlerRegistry::Get();
-		FWriteScopeLock Lock(Registry.RWLock);
-		Registry.Handlers.Add(Handler);
-	};
+	FObjectPrintHandlerRegistry& Registry = FObjectPrintHandlerRegistry::Get();
+	UE::TWriteScopeLock Lock(Registry.RWLock);
+	Registry.Handlers.Add(Handler);
 }
 void UnregisterHandler(FHandler* Handler)
 {
-	UE_AUTORTFM_OPEN
-	{
-		FObjectPrintHandlerRegistry& Registry = FObjectPrintHandlerRegistry::Get();
-		FWriteScopeLock Lock(Registry.RWLock);
-		Registry.Handlers.Remove(Handler);
-	};
+	FObjectPrintHandlerRegistry& Registry = FObjectPrintHandlerRegistry::Get();
+	UE::TWriteScopeLock Lock(Registry.RWLock);
+	Registry.Handlers.Remove(Handler);
 }
 } // namespace ObjectPrinting
 
@@ -70,20 +64,17 @@ void AppendToString(FUtf8StringBuilderBase& Builder, UObject* Object, EValueStri
 	bool bHandled = false;
 	if (Object)
 	{
-		UE_AUTORTFM_OPEN
+		// Give the registered print handlers a chance to handle this UObject first.
+		FObjectPrintHandlerRegistry& Registry = FObjectPrintHandlerRegistry::Get();
+		UE::TReadScopeLock Lock(Registry.RWLock);
+		for (ObjectPrinting::FHandler* Handler : Registry.Handlers)
 		{
-			// Give the registered print handlers a chance to handle this UObject first.
-			FObjectPrintHandlerRegistry& Registry = FObjectPrintHandlerRegistry::Get();
-			FReadScopeLock Lock(Registry.RWLock);
-			for (ObjectPrinting::FHandler* Handler : Registry.Handlers)
+			if (Handler->TryHandle(Object, Builder, Format, RecursionDepth))
 			{
-				if (Handler->TryHandle(Object, Builder, Format, RecursionDepth))
-				{
-					bHandled = true;
-					break;
-				}
+				bHandled = true;
+				break;
 			}
-		};
+		}
 	}
 
 	if (!bHandled)
