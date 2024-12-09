@@ -2911,13 +2911,14 @@ bool FLevelEditorActionCallbacks::OnIsTransparentBoxSelectEnabled()
 
 void FLevelEditorActionCallbacks::OnDrawBrushMarkerPolys()
 {
-	GEditor->Exec( GetWorld(), *FString::Printf( TEXT("MODE SHOWBRUSHMARKERPOLYS=%d"), !GEditor->bShowBrushMarkerPolys ? 1 : 0 ) );
+	const bool bShowBrushMarkerPolys = GetDefault<ULevelEditorViewportSettings>()->bShowBrushMarkerPolys;
+	GEditor->Exec(GetWorld(), *FString::Printf(TEXT("MODE SHOWBRUSHMARKERPOLYS=%d"), !bShowBrushMarkerPolys ? 1 : 0));
 	GEditor->SaveConfig();
 }
 
 bool FLevelEditorActionCallbacks::OnIsDrawBrushMarkerPolysEnabled()
 {
-	return GEditor->bShowBrushMarkerPolys;
+	return GetDefault<ULevelEditorViewportSettings>()->bShowBrushMarkerPolys;
 }
 
 void FLevelEditorActionCallbacks::OnToggleOnlyLoadVisibleInPIE()

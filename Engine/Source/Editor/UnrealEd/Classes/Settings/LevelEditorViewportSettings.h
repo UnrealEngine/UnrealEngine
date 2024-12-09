@@ -321,6 +321,10 @@ class ULevelEditorViewportSettings
 	UPROPERTY(EditAnywhere, config, Category = LookAndFeel, meta=(AdvancedDisplay))
 	uint32 bShowActorEditorContext : 1;
 
+	/** If true, show translucent marker polygons on the builder brush and volumes. */
+	UPROPERTY(EditAnywhere, config, Category=LookAndFeel)
+	uint32 bShowBrushMarkerPolys:1;
+
 	/** If true, the Edit widget of a transform will display the axis */
 	UPROPERTY(EditAnywhere, config, Category=LookAndFeel, meta=( DisplayName = "Enable Axis drawing for transform Edit Widget" ))
 	uint32 bAllowEditWidgetAxisDisplay:1;

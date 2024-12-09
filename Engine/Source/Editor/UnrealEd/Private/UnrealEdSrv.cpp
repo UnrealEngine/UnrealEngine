@@ -3068,7 +3068,7 @@ bool UUnrealEdEngine::Exec_Mode( const TCHAR* Str, FOutputDevice& Ar )
 	if( FParse::Value(Str, TEXT("SHOWBRUSHMARKERPOLYS="), DWord1) )
 	{
 		FinishAllSnaps();
-		bShowBrushMarkerPolys = DWord1;
+		GetMutableDefault<ULevelEditorViewportSettings>()->bShowBrushMarkerPolys = DWord1;
 	}
 
 	if( FParse::Value(Str, TEXT("SELECTIONLOCK="), DWord1) )

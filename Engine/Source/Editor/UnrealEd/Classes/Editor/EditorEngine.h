@@ -419,7 +419,8 @@ public:
 	FString GameCommandLine;
 
 	/** If true, show translucent marker polygons on the builder brush and volumes. */
-	UPROPERTY(EditAnywhere, config, Category=Advanced)
+	UE_DEPRECATED(5.6, "bShowBrushMarkerPoly has been moved to ULevelEditorViewportSettings::bShowBrushMarkerPoly. Setting can now be found under Editor Preferences->Level Editor->Viewport->Look And Feel")
+	UPROPERTY(config, meta=(DeprecatedProperty, DeprecationMessage = "bShowBrushMarkerPoly can now be found under Editor Preferences->Level Editor->Viewport->Look And Feel"))
 	uint32 bShowBrushMarkerPolys:1;
 
 	/** If true, socket snapping is enabled in the main level viewports. */
