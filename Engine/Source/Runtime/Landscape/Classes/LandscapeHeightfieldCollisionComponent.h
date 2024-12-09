@@ -99,7 +99,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Landscape")
 	LANDSCAPE_API ULandscapeComponent* GetRenderComponent() const;
 
-	struct FHeightfieldGeometryRef : public FRefCountedObject
+	struct FHeightfieldGeometryRef : public FThreadSafeRefCountedObject
 	{
 		FGuid Guid;
 
@@ -217,6 +217,7 @@ public:
 	virtual const FCollisionResponseContainer& GetCollisionResponseToChannels() const override;
 	virtual void OnRegister() override;
 	virtual void OnUnregister() override;
+	virtual bool AllowsAsyncPhysicsStateCreation() const override;
 	//~ End USceneComponent Interface.
 
 	//~ Begin UPrimitiveComponent Interface
