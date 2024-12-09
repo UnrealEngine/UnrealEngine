@@ -540,6 +540,15 @@
 					"name": "Content",
 					"charts": [
 						{
+							"name": "Content Event Count",
+							"display": "Value",
+							"metrics": [
+								{
+									"id": "core-content-events"
+								}
+							]
+						},	
+						{
 							"name": "Content Size Total",
 							"display": "Value",
 							"metrics": [
