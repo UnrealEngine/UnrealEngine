@@ -103,6 +103,12 @@ protected:
 	void ResetPartitionActorPoolToSize(uint32 NewPoolSize);
 
 private:
+	/** Cleanup a local compnent from the Partition actor. */
+	void CleanupLocalComponent(APCGPartitionActor* PartitionActor, UPCGComponent* LocalComponent);
+
+	/** Cleanup the remaining comopnents that are not part of the GeneratedComponents */
+	void CleanupRemainingComponents(UPCGComponent* InOriginalComponent);
+
 	/** Tracks the generated components managed by the RuntimeGenScheduler. For local components, this generation key will hold the original component.
 	* For non-partitioned components, the generation key should have unbounded grid size and (0, 0, 0) grid coordinates.
 	*/
