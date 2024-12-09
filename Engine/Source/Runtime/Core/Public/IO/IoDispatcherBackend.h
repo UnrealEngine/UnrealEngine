@@ -2,13 +2,15 @@
 
 #pragma once
 
-#include "IO/IoContainers.h"
-#include "IO/IoOffsetLength.h"
 #include "IoDispatcher.h"
 #include "Async/InheritedContext.h"
 #include "Misc/Optional.h"
 #include "ProfilingDebugging/CountersTrace.h"
 #include "ProfilingDebugging/CsvProfiler.h"
+
+// TODO: Internal headers should not be included
+#include "Runtime/Core/Internal/IO/IoContainers.h"
+#include "Runtime/Core/Internal/IO/IoOffsetLength.h"
 
 #define UE_IODISPATCHER_STATS_ENABLED (COUNTERSTRACE_ENABLED || CSV_PROFILER_STATS)
 
