@@ -24,7 +24,7 @@ void UStateTreeEditingSubsystem::BeginDestroy()
 	Super::BeginDestroy();
 }
 
-bool UStateTreeEditingSubsystem::CompileStateTree(const gsl::not_null<UStateTree*> InStateTree, FStateTreeCompilerLog& InOutLog)
+bool UStateTreeEditingSubsystem::CompileStateTree(TNotNull<UStateTree*> InStateTree, FStateTreeCompilerLog& InOutLog)
 {
 	ValidateStateTree(InStateTree);
 	const uint32 EditorDataHash = CalculateStateTreeHash(InStateTree);
@@ -61,7 +61,7 @@ bool UStateTreeEditingSubsystem::CompileStateTree(const gsl::not_null<UStateTree
 	return bCompilationResult;
 }
 
-TSharedRef<FStateTreeViewModel> UStateTreeEditingSubsystem::FindOrAddViewModel(const gsl::not_null<UStateTree*> InStateTree)
+TSharedRef<FStateTreeViewModel> UStateTreeEditingSubsystem::FindOrAddViewModel(TNotNull<UStateTree*> InStateTree)
 {
 	const FObjectKey StateTreeKey = InStateTree;
 	TSharedPtr<FStateTreeViewModel> ViewModelPtr = StateTreeViewModels.FindRef(StateTreeKey);
@@ -121,7 +121,7 @@ TSharedRef<SWidget> UStateTreeEditingSubsystem::GetStateTreeView(TSharedRef<FSta
 	return SNew(SStateTreeView, InViewModel, TreeViewCommandList);
 }
 
-void UStateTreeEditingSubsystem::ValidateStateTree(const gsl::not_null<UStateTree*> InStateTree)
+void UStateTreeEditingSubsystem::ValidateStateTree(TNotNull<const UStateTree*> InStateTree)
 {
 	auto FixChangedStateLinkName = [](FStateTreeStateLink& StateLink, const TMap<FGuid, FName>& IDToName) -> bool
 	{
@@ -316,7 +316,7 @@ void UStateTreeEditingSubsystem::ValidateStateTree(const gsl::not_null<UStateTre
 	UpdateLinkedStateParameters(*InStateTree);
 }
 
-uint32 UStateTreeEditingSubsystem::CalculateStateTreeHash(const gsl::not_null<const UStateTree*> InStateTree)
+uint32 UStateTreeEditingSubsystem::CalculateStateTreeHash(TNotNull<const UStateTree*> InStateTree)
 {
 	uint32 EditorDataHash = 0;
 	if (InStateTree->EditorData != nullptr)
