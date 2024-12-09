@@ -61,12 +61,12 @@
 					"group": "StepName"
 				},
 				{
-					"name": "EventName",
-					"group": "Event"
+					"name": "Event",
+					"group": "EventName"
 				},
 				{
-					"name": "Session_Label",
-					"group": "Label"
+					"name": "Label",
+					"group": "Session_Label"
 				},
 				{
 					"name": "Target",
