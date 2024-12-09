@@ -762,6 +762,15 @@
 									"id": "debug-probe"
 								}
 							]
+						},
+						{
+							"name": "MountPoint Test",
+							"display": "Value",
+							"metrics": [
+								{
+									"id": "core-content-events"
+								}
+							]
 						}
 					]
 				}
