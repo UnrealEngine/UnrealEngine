@@ -1671,12 +1671,12 @@ void FStaticMeshSceneProxy::GetDynamicMeshElements(const TArray<const FSceneView
 														PhysMatMaskVisualizationMaterialInstance = new FColoredTexturedMaterialRenderProxy(
 															PhysMatMaskVisualizationMaterial->GetRenderProxy(),
 															FLinearColor::White, NAME_Color, PhysicalMaterialMask->MaskTexture, NAME_LinearColor);
+
+														Collector.RegisterOneFrameMaterialProxy(PhysMatMaskVisualizationMaterialInstance);
+														MeshElement.MaterialRenderProxy = PhysMatMaskVisualizationMaterialInstance;
+
+														bDebugMaterialRenderProxySet = true;
 													}
-
-													Collector.RegisterOneFrameMaterialProxy(PhysMatMaskVisualizationMaterialInstance);
-													MeshElement.MaterialRenderProxy = PhysMatMaskVisualizationMaterialInstance;
-
-													bDebugMaterialRenderProxySet = true;
 												}
 											}
 										}
