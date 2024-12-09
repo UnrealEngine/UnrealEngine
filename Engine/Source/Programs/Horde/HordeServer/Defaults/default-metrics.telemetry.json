@@ -807,7 +807,7 @@
 			"filter": "$[?(@.Payload.SchemaVersion >= 0 )]",
 			"groupBy": "$.Payload.Build_BranchName,$.Payload.Session_Label,$.Payload.EventName",
 			"property": "$.Payload.SchemaVersion",
-			"function": "Sum",
+			"function": "Count",
 			"interval": "00:05:00"
 		}
 	]

@@ -574,16 +574,7 @@
 									"id": "core-content-virtualization-mp"
 								}
 							]
-						},
-						{
-							"name": "Debug",
-							"display": "Value",
-							"metrics": [
-								{
-									"id": "debug-probe"
-								}
-							]
-						}		
+						}
 					]
 				},
 				{
@@ -746,6 +737,20 @@
 							"metrics": [
 								{
 									"id": "horde-nightly-build-jobs"
+								}
+							]
+						}
+					]
+				},
+				{
+					"name": "Debug",
+					"charts": [
+						{
+							"name": "Debug",
+							"display": "Value",
+							"metrics": [
+								{
+									"id": "debug-probe"
 								}
 							]
 						}
