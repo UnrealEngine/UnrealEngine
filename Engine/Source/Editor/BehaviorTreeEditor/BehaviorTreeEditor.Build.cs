@@ -22,9 +22,11 @@ public class BehaviorTreeEditor : ModuleRules
 				"InputCore",
 				"KismetWidgets",
 				"PropertyEditor",
+				"RewindDebuggerInterface",
 				"Slate",
 				"SlateCore",
 				"ToolMenus",
+				"TraceServices",
 				"UnrealEd",
 			}
 		);

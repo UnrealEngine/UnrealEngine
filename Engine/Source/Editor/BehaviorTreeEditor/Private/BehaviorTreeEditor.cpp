@@ -1088,6 +1088,16 @@ void FBehaviorTreeEditor::BindDebuggerToolbarCommands()
 		FCanExecuteAction::CreateSP(DebuggerOb, &FBehaviorTreeDebugger::CanStepOut));
 
 	ToolkitCommands->MapAction(
+		Commands.OpenParentTree,
+		FExecuteAction::CreateSP(DebuggerOb, &FBehaviorTreeDebugger::OpenParentTree),
+		FCanExecuteAction::CreateSP(DebuggerOb, &FBehaviorTreeDebugger::CanOpenParentTree));
+
+	ToolkitCommands->MapAction(
+		Commands.OpenSubtree,
+		FExecuteAction::CreateSP(DebuggerOb, &FBehaviorTreeDebugger::OpenSubtree),
+		FCanExecuteAction::CreateSP(DebuggerOb, &FBehaviorTreeDebugger::CanOpenSubtree));
+
+	ToolkitCommands->MapAction(
 		Commands.PausePlaySession,
 		FExecuteAction::CreateStatic(&FBehaviorTreeDebugger::PausePlaySession),
 		FCanExecuteAction::CreateStatic(&FBehaviorTreeDebugger::IsPlaySessionRunning),

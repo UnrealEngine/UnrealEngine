@@ -95,6 +95,8 @@ void FBehaviorTreeEditorToolbar::AddDebuggerToolbar(TSharedPtr<FExtender> Extend
 					ToolbarBuilder.AddToolBarButton(FBTDebuggerCommands::Get().ForwardInto);
 					ToolbarBuilder.AddToolBarButton(FBTDebuggerCommands::Get().ForwardOver);
 					ToolbarBuilder.AddToolBarButton(FBTDebuggerCommands::Get().StepOut);
+					ToolbarBuilder.AddToolBarButton(FBTDebuggerCommands::Get().OpenParentTree);
+					ToolbarBuilder.AddToolBarButton(FBTDebuggerCommands::Get().OpenSubtree);
 				}
 				ToolbarBuilder.EndSection();
 				ToolbarBuilder.BeginSection("World");

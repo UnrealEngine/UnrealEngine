@@ -66,11 +66,15 @@ public:
 	void StepForwardInto();
 	void StepForwardOver();
 	void StepOut();
+	void OpenParentTree();
+	void OpenSubtree();
 	bool CanStepBackInto() const;
 	bool CanStepBackOver() const;
 	bool CanStepForwardInto() const;
 	bool CanStepForwardOver() const;
 	bool CanStepOut() const;
+	bool CanOpenParentTree() const;
+	bool CanOpenSubtree() const;
 
 	static void StopPlaySession();
 	static void PausePlaySession();
@@ -161,6 +165,7 @@ private:
 	/** Debugger timestamps */
 	double SavedTimestamp;
 	double CurrentTimestamp;
+	double RewindDebuggerTimestamp;
 
 	/** set value of DebuggerInstanceIndex variable */
 	void UpdateDebuggerInstance();
@@ -177,6 +182,9 @@ private:
 
 	/** find index on execution instance stack of matching tree asset */
 	int32 FindMatchingDebuggerStack(UBehaviorTreeComponent& TestInstance) const;
+
+	/** Return StepId of the step at that TimeStamp. */
+	int32 FindDebuggerStepForTimeStamp(double Timestamp) const;
 
 	/** find BT component in given actor */
 	UBehaviorTreeComponent* FindInstanceInActor(AActor* TestActor);
@@ -217,7 +225,7 @@ private:
 	void UpdateCurrentSubtree();
 
 	/** updates currently displayed execution step */
-	void UpdateCurrentStep(int32 PrevStepIdx, int32 NewStepIdx);
+	void UpdateCurrentStep(int32 PrevStepIdx, int32 NewStepIdx, bool bSwitchAsset = true);
 
 	/** updates button states */
 	void UpdateAvailableActions();

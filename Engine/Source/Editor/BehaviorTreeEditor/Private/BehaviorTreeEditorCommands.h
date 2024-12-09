@@ -29,6 +29,8 @@ public:
 	TSharedPtr<FUICommandInfo> ForwardInto;
 	TSharedPtr<FUICommandInfo> ForwardOver;
 	TSharedPtr<FUICommandInfo> StepOut;
+	TSharedPtr<FUICommandInfo> OpenParentTree;
+	TSharedPtr<FUICommandInfo> OpenSubtree;
 
 	TSharedPtr<FUICommandInfo> PausePlaySession;
 	TSharedPtr<FUICommandInfo> ResumePlaySession;

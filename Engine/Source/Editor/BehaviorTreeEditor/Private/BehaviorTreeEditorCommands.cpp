@@ -36,6 +36,8 @@ void FBTDebuggerCommands::RegisterCommands()
 	UI_COMMAND(ForwardInto, "Forward: Into", "Show state from next step, can go into subtrees", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(ForwardOver, "Forward: Over", "Show state from next step, don't go into subtrees", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(StepOut, "Step Out", "Show state from next step, leave current subtree", EUserInterfaceActionType::Button, FInputChord());
+	UI_COMMAND(OpenParentTree, "Open Parent Tree", "Open the parent tree of this subtree", EUserInterfaceActionType::Button, FInputChord());
+	UI_COMMAND(OpenSubtree, "Open Subtree", "Open the currently running subtree", EUserInterfaceActionType::Button, FInputChord());
 	
 	UI_COMMAND(PausePlaySession, "Pause", "Pause simulation", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(ResumePlaySession, "Resume", "Resume simulation", EUserInterfaceActionType::Button, FInputChord() );
