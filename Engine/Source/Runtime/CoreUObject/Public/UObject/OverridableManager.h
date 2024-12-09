@@ -5,7 +5,9 @@
 #include "UObject/Object.h"
 #include "UObject/UObjectAnnotation.h"
 #include "UObject/OverriddenPropertySet.h"
-#include "UObject/PropertyBagRepository.h"
+
+// TODO: Internal headers should not be included
+#include "Runtime/CoreUObject/Internal/UObject/PropertyBagRepository.h"
 
 #include "OverridableManager.generated.h"
 

@@ -17,7 +17,10 @@
 #include "Engine/TextureStreamingTypes.h"
 #include "Misc/EditorPathObjectInterface.h"
 #include "Components/ActorComponent.h"
-#include "Streaming/AsyncRegisterLevelContext.h"
+
+// TODO: Internal headers should not be included
+#include "Runtime/Engine/Internal/Streaming/AsyncRegisterLevelContext.h"
+
 #include <atomic>
 
 #include "Level.generated.h"

@@ -18,7 +18,9 @@
 #include "Templates/SharedPointer.h"
 #include "UObject/NameTypes.h"
 #include "UObject/UnrealNames.h"
-#include "UObject/CoreRedirects/PM-k.h"
+
+// TODO: Internal headers should not be included
+#include "Runtime/CoreUObject/Internal/UObject/CoreRedirects/PM-k.h"
 
 class FBlake3;
 class IPakFile;
