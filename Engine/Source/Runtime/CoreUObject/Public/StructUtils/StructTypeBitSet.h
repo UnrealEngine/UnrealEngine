@@ -359,6 +359,8 @@ struct COREUOBJECT_API FStructTracker
 		DebugStructTypeNamesList.Reset();
 	}
 
+	[[nodiscard]] const UStruct* DebugFindTypeByPartialName(const FString& PartialFragmentName) const;
+
 protected:
 	mutable TArray<FName, TInlineAllocator<64>> DebugStructTypeNamesList;
 #endif // WITH_STRUCTUTILS_DEBUG
@@ -1143,6 +1145,11 @@ public:
 	static void DebugResetStructTypeMappingInfo()
 	{
 		TStructTrackerWrapper::StructTracker.DebugResetStructTypeMappingInfo();
+	}
+
+	[[nodiscard]] static const TUStructType* DebugFindTypeByPartialName(const FString& PartialFragmentName)
+	{
+		return reinterpret_cast<const TUStructType*>(TStructTrackerWrapper::StructTracker.DebugFindTypeByPartialName(PartialFragmentName));
 	}
 #endif // WITH_STRUCTUTILS_DEBUG
 

@@ -2,6 +2,7 @@
 #pragma once
 
 #include "MassArchetypeTypes.h"
+#include "MassEntityHandle.h"
 #include "MassEntityQuery.h"
 #include "MassProcessorDependencySolver.h"
 #include "MassProcessingTypes.h"
@@ -88,6 +89,8 @@ struct FMassDebuggerArchetypeData
 	/** Primary debug name, used for grouping derived archetypes. */
 	FString PrimaryDebugName;
 
+	TArray<FMassEntityHandle> EntityHandles;
+
 	/** True if the archetype is selected. */
 	bool bIsSelected = false;
 
@@ -97,7 +100,7 @@ struct FMassDebuggerArchetypeData
 struct FMassDebuggerProcessorData
 {
 	FMassDebuggerProcessorData(const UMassProcessor& InProcessor);
-	FMassDebuggerProcessorData(const FMassEntityManager& EntitySubsystem, const UMassProcessor& InProcessor, const TMap<FMassArchetypeHandle, TSharedPtr<FMassDebuggerArchetypeData>>& InTransientArchetypesMap);
+	FMassDebuggerProcessorData(const FMassEntityManager& InEntityManager, const UMassProcessor& InProcessor, const TMap<FMassArchetypeHandle, TSharedPtr<FMassDebuggerArchetypeData>>& InTransientArchetypesMap);
 
 private:
 	void SetProcessor(const UMassProcessor& InProcessor);
@@ -107,6 +110,8 @@ public:
 	FString Label;
 	uint32 ProcessorHash = 0;
 	bool bIsActive = true;
+	const FMassEntityManager* EntityManager = nullptr;
+	TWeakObjectPtr<const UMassProcessor> Processor;
 	EMassDebuggerProcessorSelection Selection = EMassDebuggerProcessorSelection::None;
 	TSharedPtr<FMassDebuggerQueryData> ProcessorRequirements;
 	TArray<TSharedPtr<FMassDebuggerQueryData>> Queries;

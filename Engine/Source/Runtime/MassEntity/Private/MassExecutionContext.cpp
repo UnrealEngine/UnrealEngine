@@ -3,6 +3,10 @@
 #include "MassExecutionContext.h"
 #include "MassArchetypeData.h"
 #include "MassEntityManager.h"
+#if WITH_MASSENTITY_DEBUG
+#include "MassDebugger.h"
+#endif // WITH_MASSENTITY_DEBUG
+
 
 
 //-----------------------------------------------------------------------------
@@ -28,7 +32,8 @@ FMassExecutionContext::FMassExecutionContext(const FMassExecutionContext& Other)
 FMassExecutionContext::FMassExecutionContext(const FMassExecutionContext& Other, FMassEntityQuery& Query, const TSharedPtr<FMassCommandBuffer>& InCommandBuffer)
 	: FMassExecutionContext(Other)
 {
-	QueriesStack.Add({&Query});
+	ensure(Other.QueriesStack.Last().Query == &Query);
+	QueriesStack.Add(Other.QueriesStack.Last());
 	SetDeferredCommandBuffer(InCommandBuffer);
 }
 
@@ -121,6 +126,37 @@ void FMassExecutionContext::PushQuery(FMassEntityQuery& InQuery)
 {
 	FQueryTransientRuntime& RuntimeData = QueriesStack.Add_GetRef({&InQuery});
 	GetSubsystemRequirementBits(RuntimeData.ConstSubsystemsBitSet, RuntimeData.MutableSubsystemsBitSet);
+
+#if WITH_MASSENTITY_DEBUG
+	// check if this could possibly trigger a break before iterating to avoid extraneous breakpoint checks
+	FMassEntityManager& EntityManagerRef = GetEntityManagerChecked();
+	RuntimeData.bCheckProcessorBreaks = FMassDebugger::HasAnyProcessorBreakpoints(EntityManagerRef, DebugGetProcessor());
+	
+	if (UNLIKELY(FMassDebugger::HasAnyFragmentWriteBreakpoints(EntityManagerRef)))
+	{
+		auto CheckFragmentRequirement = [&RuntimeData, &EntityManagerRef](TConstArrayView<FMassFragmentRequirementDescription> Requirements) -> void
+			{
+				for (const FMassFragmentRequirementDescription& Req : Requirements)
+				{
+					if (Req.AccessMode == EMassFragmentAccess::ReadWrite &&
+						FMassDebugger::HasAnyFragmentWriteBreakpoints(EntityManagerRef, Req.StructType))
+					{
+						if (RuntimeData.BreakFragmentsCount < FQueryTransientRuntime::MaxBreakFragmentCount)
+						{
+							RuntimeData.BreakFragments[RuntimeData.BreakFragmentsCount++] = Req.StructType;
+						}
+					}
+				}
+			};
+
+		// don't need to check ConstSharedFragmentRequirements because those can't write
+		CheckFragmentRequirement(InQuery.GetFragmentRequirements());
+		CheckFragmentRequirement(InQuery.GetChunkFragmentRequirements());
+		CheckFragmentRequirement(InQuery.GetSharedFragmentRequirements());
+	}
+#endif // WITH_MASSENTITY_DEBUG
+
+	RuntimeData.IteratorSerialNumber = ++IteratorSerialNumberGenerator;
 }
 
 void FMassExecutionContext::PopQuery(const FMassEntityQuery& InQuery)
@@ -132,3 +168,98 @@ void FMassExecutionContext::PopQuery(const FMassEntityQuery& InQuery)
 
 	QueriesStack.RemoveAt(QueriesStack.Num() - 1, EAllowShrinking::No);
 }
+
+FMassExecutionContext::FEntityIterator FMassExecutionContext::CreateEntityIterator()
+{
+	if (!ensureMsgf(QueriesStack.Num(), TEXT("")))
+	{
+		return FEntityIterator(*this);
+	}
+
+	return FEntityIterator(*this, QueriesStack.Last());
+}
+
+//-----------------------------------------------------------------------------
+// FMassExecutionContext::FQueryTransientRuntime
+//-----------------------------------------------------------------------------
+FMassExecutionContext::FQueryTransientRuntime& FMassExecutionContext::FQueryTransientRuntime::GetDummyInstance()
+{
+	static FMassEntityQuery DummyQuery;
+	static FQueryTransientRuntime DummyInstance = { &DummyQuery };
+	return DummyInstance;
+}
+
+//-----------------------------------------------------------------------------
+// FMassExecutionContext::FEntityIterator
+//-----------------------------------------------------------------------------
+FMassExecutionContext::FEntityIterator::FEntityIterator(FMassExecutionContext& InExecutionContext)
+	: ExecutionContext(InExecutionContext)
+	, QueryRuntime(FQueryTransientRuntime::GetDummyInstance())
+{
+	
+}
+
+FMassExecutionContext::FEntityIterator::FEntityIterator(FMassExecutionContext& InExecutionContext, FQueryTransientRuntime& InQueryRuntime)
+	: ExecutionContext(InExecutionContext)
+	, QueryRuntime(InQueryRuntime)
+	, EntitiesNum(InExecutionContext.GetNumEntities())
+	, SerialNumber(InQueryRuntime.IteratorSerialNumber)
+{
+	this->operator++();
+}
+
+#if WITH_MASSENTITY_DEBUG
+
+UE_DISABLE_OPTIMIZATION_SHIP
+void FMassExecutionContext::FEntityIterator::TestBreakPoints()
+{
+	FMassEntityManager& EntityManagerRef = ExecutionContext.GetEntityManagerChecked();
+	FMassEntityHandle Entity = ExecutionContext.GetEntity(EntityIndex);
+	if (QueryRuntime.bCheckProcessorBreaks && FMassDebugger::ShouldProcessorBreak(EntityManagerRef, ExecutionContext.DebugGetProcessor(), Entity))
+	{
+		bool bDisableThisBreakpoint = false;
+		//====================================================================
+		//= A breakpoint for this entity set in the MassDebugger has triggered
+		//= Step out of this function to debug the actual code being run for the entity
+		//=
+		//= To disable this specific breakpoint use the Watch window do set
+		//= bDisableThisBreakpoint to `true` or 1
+		//====================================================================
+		UE_DEBUG_BREAK();
+
+		if (bDisableThisBreakpoint)
+		{
+			FMassDebugger::ClearProcessorBreakPoint(EntityManagerRef, ExecutionContext.DebugGetProcessor(), Entity);
+		}
+
+		// bailing out, no point to hit multiple breakpoints for the given entity/processor pair
+		return;
+	}
+
+	for (const UScriptStruct* Fragment : QueryRuntime.BreakFragments)
+	{
+		if (FMassDebugger::ShouldFragmentWriteBreak(EntityManagerRef, Fragment, Entity))
+		{
+			bool bDisableThisBreakpoint = false;
+			//====================================================================
+			//= A breakpoint for this entity set in the MassDebugger has triggered
+			//= Step out of this function to debug the actual code being run for the entity
+			// 
+			//= To disable this specific breakpoint use the Watch window do set
+			//= bDisableThisBreakpoint to `true` or 1
+			//====================================================================
+			UE_DEBUG_BREAK();
+
+			if (bDisableThisBreakpoint)
+			{
+				FMassDebugger::ClearFragmentWriteBreak(EntityManagerRef, Fragment, Entity);
+			}
+
+			// bailing out, no point to hit multiple breakpoints for the given entity/processor pair
+			return;
+		}
+	}
+}
+UE_ENABLE_OPTIMIZATION_SHIP
+
+#endif // WITH_MASSENTITY_DEBUG

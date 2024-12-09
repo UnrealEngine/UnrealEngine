@@ -75,13 +75,31 @@ private:
 		TNotNull<FMassEntityQuery*> Query;
 		FMassExternalSubsystemBitSet ConstSubsystemsBitSet;
 		FMassExternalSubsystemBitSet MutableSubsystemsBitSet;
+#if WITH_MASSENTITY_DEBUG
+		// MaxBreakFragmentCount needs to be bigger than the greatest number of fragments a processor could write to that have a breakpoint set
+		static constexpr uint32 MaxBreakFragmentCount = 8;
+		TStaticArray<const UScriptStruct*, MaxBreakFragmentCount> BreakFragments;
+
+		bool bCheckProcessorBreaks = false;
+		int32 BreakFragmentsCount = 0;
+#endif // WITH_MASSENTITY_DEBUG
+
+		uint32 IteratorSerialNumber = 0;
+
+		static FQueryTransientRuntime& GetDummyInstance();
 	};
 	/** We usually expect the queries to go only a single layer deep, so 2 elements here should suffice most of the time */
 	TArray<FQueryTransientRuntime, TInlineAllocator<2>> QueriesStack;
+	uint32 IteratorSerialNumberGenerator = 0;
 
 #if WITH_MASSENTITY_DEBUG
 	FString DebugExecutionDescription;
-#endif
+
+	/** Currently executing processor, used for debugger breakpoint checking */
+	// js@todo make this more generic
+	// mz@todo this could be moved to FQueryTransientRuntime now 
+	UMassProcessor* DebugProcessor = nullptr;
+#endif // WITH_MASSENTITY_DEBUG
 	
 	/** Used to control when the context is allowed to flush commands collected in DeferredCommandBuffer. This mechanism 
 	 * is mainly utilized to avoid numerous small flushes in favor of fewer larger ones. */
@@ -126,6 +144,9 @@ public:
 	const FString& DebugGetExecutionDesc() const { return DebugExecutionDescription; }
 	void DebugSetExecutionDesc(const FString& Description) { DebugExecutionDescription = Description; }
 	void DebugSetExecutionDesc(FString&& Description) { DebugExecutionDescription = MoveTemp(Description); }
+
+	UMassProcessor* DebugGetProcessor() const { return DebugProcessor; }
+	void DebugSetProcessor(UMassProcessor* Processor) { DebugProcessor = Processor; }
 #endif
 
 	void PushQuery(FMassEntityQuery& InQuery);
@@ -134,6 +155,87 @@ public:
 	bool IsCurrentQuery(const FMassEntityQuery& Query) const;
 	void ApplyFragmentRequirements(const FMassEntityQuery& RequestingQuery);
 	void ClearFragmentViews(const FMassEntityQuery& RequestingQuery);
+
+	struct FEntityIterator
+	{
+		FORCEINLINE int operator*() const
+		{
+			return EntityIndex;
+		}
+
+		FORCEINLINE bool operator!=(const int& other) const
+		{
+			return EntityIndex != other;
+		}
+
+		FORCEINLINE operator int() const
+		{
+			return EntityIndex;
+		}
+
+		FORCEINLINE operator bool() const
+		{
+			return SerialNumber && EntityIndex < EntitiesNum;
+		}
+
+		FORCEINLINE bool operator<(const int32 Other) const
+		{
+			return SerialNumber && EntityIndex != INDEX_NONE && EntityIndex < Other;
+		}
+
+		FORCEINLINE FEntityIterator& operator++()
+		{
+			++EntityIndex;
+#if WITH_MASSENTITY_DEBUG
+			if (UNLIKELY(QueryRuntime.bCheckProcessorBreaks || QueryRuntime.BreakFragmentsCount != 0) 
+				&& EntityIndex < EntitiesNum)
+			{
+				TestBreakPoints();
+			}
+#endif //!WITH_MASSENTITY_DEBUG
+			return *this;
+		}
+
+		FORCEINLINE FEntityIterator operator++(int)
+		{
+			FEntityIterator Temp  = *this;
+			++(*this);
+			return Temp;
+		}
+
+		FEntityIterator& begin()
+		{
+			return *this;
+		}
+
+		FEntityIterator end() const
+		{
+			FEntityIterator End = *this;
+			End.EntityIndex = EntitiesNum;
+			return End;
+		}
+
+		FEntityIterator& operator=(const FEntityIterator&) = delete;
+		FEntityIterator& operator=(FEntityIterator&&) = delete;
+		FEntityIterator(const FEntityIterator&) = default;
+		FEntityIterator(FEntityIterator&&) = default;
+	private:
+		friend FMassExecutionContext;
+		FEntityIterator(FMassExecutionContext& InExecutionContext);
+		FEntityIterator(FMassExecutionContext& InExecutionContext, FQueryTransientRuntime& InQueryRuntime);
+		
+
+#if WITH_MASSENTITY_DEBUG
+		MASSENTITY_API void TestBreakPoints();
+#endif //!WITH_MASSENTITY_DEBUG
+
+		FMassExecutionContext& ExecutionContext;
+		FQueryTransientRuntime& QueryRuntime;
+		int32 EntityIndex = INDEX_NONE;
+		const int32 EntitiesNum = INDEX_NONE;
+		const uint32 SerialNumber = 0;
+	};
+	FEntityIterator CreateEntityIterator();
 
 	/** Sets bFlushDeferredCommands. Note that setting to True while the system is being executed doesn't result in
 	 *  immediate commands flushing */
@@ -160,6 +262,14 @@ public:
 	FMassEntityHandle GetEntity(const int32 Index) const
 	{
 		return EntityListView[Index];
+	}
+
+	void ForEachEntityInChunk(const FMassEntityExecuteFunction& EntityExecuteFunction)
+	{
+		for (FMassExecutionContext::FEntityIterator EntityIterator = CreateEntityIterator(); EntityIterator; ++EntityIterator)
+		{
+			EntityExecuteFunction(*this, EntityIterator);
+		}
 	}
 
 	bool DoesArchetypeHaveFragment(const UScriptStruct& FragmentType) const

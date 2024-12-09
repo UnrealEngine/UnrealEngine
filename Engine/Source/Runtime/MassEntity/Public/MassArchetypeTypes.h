@@ -24,6 +24,7 @@ struct FMassEntityView;
 struct FMassDebugger;
 struct FMassArchetypeHelper;
 
+using FMassEntityExecuteFunction = TFunction< void(FMassExecutionContext& /*ExecutionContext*/, int32 /*EntityIndex*/) >;
 using FMassExecuteFunction = TFunction< void(FMassExecutionContext& /*ExecutionContext*/) >;
 using FMassChunkConditionFunction = TFunction< bool(const FMassExecutionContext& /*ExecutionContext*/) >;
 

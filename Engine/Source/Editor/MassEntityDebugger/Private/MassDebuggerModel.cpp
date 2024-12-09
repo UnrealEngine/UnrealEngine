@@ -143,19 +143,20 @@ FMassDebuggerProcessorData::FMassDebuggerProcessorData(const UMassProcessor& InP
 #endif // WITH_MASSENTITY_DEBUG
 }
 
-FMassDebuggerProcessorData::FMassDebuggerProcessorData(const FMassEntityManager& EntityManager, const UMassProcessor& InProcessor
+FMassDebuggerProcessorData::FMassDebuggerProcessorData(const FMassEntityManager& InEntityManager, const UMassProcessor& InProcessor
 	, const TMap<FMassArchetypeHandle, TSharedPtr<FMassDebuggerArchetypeData>>& InTransientArchetypesMap)
 {
 	SetProcessor(InProcessor);
 #if WITH_MASSENTITY_DEBUG
+	EntityManager = &InEntityManager;
 	// yeah, it's ugly. But it's debugging code, so... 
 	UMassProcessor& MutableProcessor = const_cast<UMassProcessor&>(InProcessor);
-	TConstArrayView<FMassEntityQuery*> ProcessorQueries = FMassDebugger::GetUpToDateProcessorQueries(EntityManager, MutableProcessor);
+	TConstArrayView<FMassEntityQuery*> ProcessorQueries = FMassDebugger::GetUpToDateProcessorQueries(InEntityManager, MutableProcessor);
 
 	ProcessorRequirements = MakeShareable(new FMassDebuggerQueryData(InProcessor.GetProcessorRequirements(), LOCTEXT("MassProcessorRequirementsLabel", "Processor Requirements")));
 
 	const FMassEntityHandle SelectedEntityHandle = UE::Mass::Debug::bTestSelectedEntityAgainstProcessorQueries
-		? FMassDebugger::GetSelectedEntity(EntityManager)
+		? FMassDebugger::GetSelectedEntity(InEntityManager)
 		: FMassEntityHandle();
 	FStringOutputDevice SelectedEntityFailureJustificationLog;
 	SelectedEntityFailureJustificationLog.SetAutoEmitLineTerminator(true);
@@ -171,7 +172,7 @@ FMassDebuggerProcessorData::FMassDebuggerProcessorData(const FMassEntityManager&
 
 		if (SelectedEntityHandle.IsValid())
 		{
-			const FMassArchetypeHandle ArchetypeHandle = EntityManager.GetArchetypeForEntity(SelectedEntityHandle);
+			const FMassArchetypeHandle ArchetypeHandle = InEntityManager.GetArchetypeForEntity(SelectedEntityHandle);
 			if (ArchetypeHandle.IsValid() && Query->GetArchetypes().Contains(ArchetypeHandle) == false)
 			{
 				if (FMassArchetypeHelper::DoesArchetypeMatchRequirements(FMassArchetypeHelper::ArchetypeDataFromHandleChecked(ArchetypeHandle), *Query
@@ -201,6 +202,7 @@ void FMassDebuggerProcessorData::SetProcessor(const UMassProcessor& InProcessor)
 	Name = InProcessor.GetProcessorName();
 	UE::Mass::Debugger::Private::MakeDisplayName(Name, Label);
 
+	Processor = &InProcessor;
 	ProcessorHash = UE::Mass::Debugger::Private::CalcProcessorHash(InProcessor);
 	bIsActive = InProcessor.IsActive();
 	if (bIsActive == false)
@@ -235,6 +237,7 @@ FMassDebuggerArchetypeData::FMassDebuggerArchetypeData(const FMassArchetypeHandl
 	HashLabel = FText::FromString(FullHashAsString);
 
 	FMassDebugger::GetArchetypeEntityStats(ArchetypeHandle, ArchetypeStats);
+	EntityHandles = FMassDebugger::GetEntitiesOfArchetype(ArchetypeHandle);
 
 	const TConstArrayView<FName> DebugNames = FMassDebugger::GetArchetypeDebugNames(ArchetypeHandle);
 
