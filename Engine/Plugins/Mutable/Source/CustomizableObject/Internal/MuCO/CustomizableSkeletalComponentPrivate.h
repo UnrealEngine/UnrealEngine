@@ -18,8 +18,6 @@ class CUSTOMIZABLEOBJECT_API UCustomizableSkeletalComponentPrivate : public UObj
 public:
 	UCustomizableSkeletalComponentPrivate();
 	
-	void CreateCustomizableObjectInstanceUsage();
-
 	/** Common end point of all updates. Even those which failed. */
 	void Callbacks() const;
 	
@@ -42,5 +40,8 @@ public:
 	UCustomizableSkeletalComponent* GetPublic();
 	
 	const UCustomizableSkeletalComponent* GetPublic() const;
+
+	UPROPERTY()
+	TObjectPtr<UCustomizableObjectInstanceUsage> InstanceUsage;
 };
 
