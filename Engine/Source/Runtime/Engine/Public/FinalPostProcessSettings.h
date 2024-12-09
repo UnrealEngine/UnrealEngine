@@ -165,8 +165,8 @@ public:
 	}
 
 	// was not merged during blending unlike e.g. BloomThreshold 
-	TArray<FCubemapEntry, TInlineAllocator<8>> ContributingCubemaps;
-	TArray<FLUTBlenderEntry, TInlineAllocator<8>> ContributingLUTs;
+	TArray<FCubemapEntry> ContributingCubemaps;
+	TArray<FLUTBlenderEntry> ContributingLUTs;
 
 	// List of materials to use in the buffer visualization overview
 	TArray<UMaterialInterface*> BufferVisualizationOverviewMaterials;
