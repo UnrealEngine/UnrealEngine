@@ -23,7 +23,7 @@ struct FMassStateTreeDependency
 	TObjectPtr<const UStruct> Type;
 
 	UPROPERTY()
-	EMassFragmentAccess Access;
+	EMassFragmentAccess Access = EMassFragmentAccess::None;
 };
 
 namespace UE::MassBehavior
