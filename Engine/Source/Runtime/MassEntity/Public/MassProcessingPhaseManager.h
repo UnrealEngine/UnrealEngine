@@ -94,7 +94,7 @@ protected:
 private:
 	FMassProcessingPhaseManager* PhaseManager = nullptr;
 	std::atomic<bool> bIsDuringMassProcessing = false;
-	bool bRunInParallelMode = false;
+	bool bRunInParallelMode = true;
 	uint8 SupportedTickTypes = 0;
 };
 
@@ -219,7 +219,7 @@ protected:
 	 *  Called by the given Phase at the very start of its execution function (the FMassProcessingPhase::ExecuteTick),
 	 *  even before the FMassProcessingPhase.OnPhaseStart broadcast delegate
 	 */
-	void OnPhaseStart(const FMassProcessingPhase& Phase);
+	void OnPhaseStart(FMassProcessingPhase& Phase);
 
 	/**
 	 *  Called by the given Phase at the very end of its execution function (the FMassProcessingPhase::ExecuteTick),

@@ -451,10 +451,23 @@ void FMassProcessingPhaseManager::Stop()
 	}
 }
 
-void FMassProcessingPhaseManager::OnPhaseStart(const FMassProcessingPhase& Phase)
+void FMassProcessingPhaseManager::OnPhaseStart(FMassProcessingPhase& Phase)
 {
 	ensure(CurrentPhase == EMassProcessingPhase::MAX);
 	CurrentPhase = Phase.Phase;
+
+	// switch between parallel and single-thread versions only after a given batch of processing has been wrapped up	
+	if (Phase.IsConfiguredForParallelMode() != UE::Mass::Tweakables::bFullyParallel)
+	{
+		if (UE::Mass::Tweakables::bFullyParallel)
+		{
+			Phase.ConfigureForParallelMode();
+		}
+		else
+		{
+			Phase.ConfigureForSingleThreadMode();
+		}
+	}
 
 	const int32 PhaseAsInt = int32(Phase.Phase);
 	if (Owner.IsValid()
@@ -501,19 +514,6 @@ void FMassProcessingPhaseManager::OnPhaseEnd(FMassProcessingPhase& Phase)
 {
 	ensure(CurrentPhase == Phase.Phase);
 	CurrentPhase = EMassProcessingPhase::MAX;
-
-	// switch between parallel and single-thread versions only after a given batch of processing has been wrapped up	
-	if (Phase.IsConfiguredForParallelMode() != UE::Mass::Tweakables::bFullyParallel)
-	{
-		if (UE::Mass::Tweakables::bFullyParallel)
-		{
-			Phase.ConfigureForParallelMode();
-		}
-		else
-		{
-			Phase.ConfigureForSingleThreadMode();
-		}
-	}
 }
 
 FString FMassProcessingPhaseManager::GetName() const
