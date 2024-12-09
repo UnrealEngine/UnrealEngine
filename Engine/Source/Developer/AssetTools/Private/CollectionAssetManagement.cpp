@@ -3,6 +3,7 @@
 #include "CollectionAssetManagement.h"
 #include "ISourceControlProvider.h"
 #include "ISourceControlModule.h"
+#include "ICollectionContainer.h"
 #include "ICollectionManager.h"
 #include "CollectionManagerModule.h"
 #include "Framework/Notifications/NotificationManager.h"
@@ -11,30 +12,28 @@
 #define LOCTEXT_NAMESPACE "ContentBrowser"
 
 FCollectionAssetManagement::FCollectionAssetManagement()
+	: FCollectionAssetManagement(FCollectionManagerModule::GetModule().Get().GetProjectCollectionContainer())
 {
-	FCollectionManagerModule& CollectionManagerModule = FCollectionManagerModule::GetModule();
+}
 
+FCollectionAssetManagement::FCollectionAssetManagement(const TSharedRef<ICollectionContainer>& InCollectionContainer)
+	: CollectionContainer(InCollectionContainer)
+{
 	// Register the notifications we need in order to keep things up-to-date
-	OnCollectionRenamedHandle = CollectionManagerModule.Get().OnCollectionRenamed().AddRaw(this, &FCollectionAssetManagement::HandleCollectionRenamed);
-	OnCollectionDestroyedHandle = CollectionManagerModule.Get().OnCollectionDestroyed().AddRaw(this, &FCollectionAssetManagement::HandleCollectionDestroyed);
-	OnCollectionUpdatedHandle = CollectionManagerModule.Get().OnCollectionUpdated().AddRaw(this, &FCollectionAssetManagement::HandleCollectionUpdated);
-	OnAssetsAddedHandle = CollectionManagerModule.Get().OnAssetsAddedToCollection().AddRaw(this, &FCollectionAssetManagement::HandleAssetsAddedToCollection);
-	OnAssetsRemovedHandle = CollectionManagerModule.Get().OnAssetsRemovedFromCollection().AddRaw(this, &FCollectionAssetManagement::HandleAssetsRemovedFromCollection);
+	OnCollectionRenamedHandle = CollectionContainer->OnCollectionRenamed().AddRaw(this, &FCollectionAssetManagement::HandleCollectionRenamed);
+	OnCollectionDestroyedHandle = CollectionContainer->OnCollectionDestroyed().AddRaw(this, &FCollectionAssetManagement::HandleCollectionDestroyed);
+	OnCollectionUpdatedHandle = CollectionContainer->OnCollectionUpdated().AddRaw(this, &FCollectionAssetManagement::HandleCollectionUpdated);
+	OnAssetsAddedHandle = CollectionContainer->OnAssetsAddedToCollection().AddRaw(this, &FCollectionAssetManagement::HandleAssetsAddedToCollection);
+	OnAssetsRemovedHandle = CollectionContainer->OnAssetsRemovedFromCollection().AddRaw(this, &FCollectionAssetManagement::HandleAssetsRemovedFromCollection);
 }
 
 FCollectionAssetManagement::~FCollectionAssetManagement()
 {
-	// Check IsModuleAvailable as we might be in the process of shutting down...
-	if (FCollectionManagerModule::IsModuleAvailable())
-	{
-		FCollectionManagerModule& CollectionManagerModule = FCollectionManagerModule::GetModule();
-
-		CollectionManagerModule.Get().OnCollectionRenamed().Remove(OnCollectionRenamedHandle);
-		CollectionManagerModule.Get().OnCollectionDestroyed().Remove(OnCollectionDestroyedHandle);
-		CollectionManagerModule.Get().OnCollectionUpdated().Remove(OnCollectionUpdatedHandle);
-		CollectionManagerModule.Get().OnAssetsAddedToCollection().Remove(OnAssetsAddedHandle);
-		CollectionManagerModule.Get().OnAssetsRemovedFromCollection().Remove(OnAssetsRemovedHandle);
-	}
+	CollectionContainer->OnCollectionRenamed().Remove(OnCollectionRenamedHandle);
+	CollectionContainer->OnCollectionDestroyed().Remove(OnCollectionDestroyedHandle);
+	CollectionContainer->OnCollectionUpdated().Remove(OnCollectionUpdatedHandle);
+	CollectionContainer->OnAssetsAddedToCollection().Remove(OnAssetsAddedHandle);
+	CollectionContainer->OnAssetsRemovedFromCollection().Remove(OnAssetsRemovedHandle);
 }
 
 void FCollectionAssetManagement::SetCurrentAssets(const TArray<FAssetData>& CurrentAssets)
@@ -58,15 +57,13 @@ void FCollectionAssetManagement::SetCurrentAssetPaths(const TArray<FSoftObjectPa
 
 void FCollectionAssetManagement::AddCurrentAssetsToCollection(FCollectionNameType InCollectionKey)
 {
-	FCollectionManagerModule& CollectionManagerModule = FCollectionManagerModule::GetModule();
-
 	const TArray<FSoftObjectPath> ObjectPaths = CurrentAssetPaths.Array();
 
 	FText ResultText;
 	bool bSuccess = false;
 	{
 		int32 NumAdded = 0;
-		if (CollectionManagerModule.Get().AddToCollection(InCollectionKey.Name, InCollectionKey.Type, ObjectPaths, &NumAdded, &ResultText))
+		if (CollectionContainer->AddToCollection(InCollectionKey.Name, InCollectionKey.Type, ObjectPaths, &NumAdded, &ResultText))
 		{
 			bSuccess = true;
 
@@ -93,15 +90,13 @@ void FCollectionAssetManagement::AddCurrentAssetsToCollection(FCollectionNameTyp
 
 void FCollectionAssetManagement::RemoveCurrentAssetsFromCollection(FCollectionNameType InCollectionKey)
 {
-	FCollectionManagerModule& CollectionManagerModule = FCollectionManagerModule::GetModule();
-
 	const TArray<FSoftObjectPath> ObjectPaths = CurrentAssetPaths.Array();
 
 	FText ResultText;
 	bool bSuccess = false;
 	{
 		int32 NumRemoved = 0;
-		if (CollectionManagerModule.Get().RemoveFromCollection(InCollectionKey.Name, InCollectionKey.Type, ObjectPaths, &NumRemoved, &ResultText))
+		if (CollectionContainer->RemoveFromCollection(InCollectionKey.Name, InCollectionKey.Type, ObjectPaths, &NumRemoved, &ResultText))
 		{
 			bSuccess = true;
 
@@ -128,6 +123,11 @@ void FCollectionAssetManagement::RemoveCurrentAssetsFromCollection(FCollectionNa
 
 bool FCollectionAssetManagement::IsCollectionEnabled(FCollectionNameType InCollectionKey) const
 {
+	if (CollectionContainer->IsReadOnly(InCollectionKey.Type))
+	{
+		return false;
+	}
+
 	// Non-local collections can only be changed if we have an available source control connection
 	const bool bCollectionWritable = (InCollectionKey.Type == ECollectionShareType::CST_Local) || (ISourceControlModule::Get().IsEnabled() && ISourceControlModule::Get().GetProvider().IsAvailable());
 	return bCollectionWritable && CurrentAssetPaths.Num() > 0;
@@ -153,8 +153,6 @@ int32 FCollectionAssetManagement::GetCurrentAssetCount() const
 
 void FCollectionAssetManagement::UpdateAssetManagementState()
 {
-	FCollectionManagerModule& CollectionManagerModule = FCollectionManagerModule::GetModule();
-
 	AssetManagementState.Empty();
 
 	if (CurrentAssetPaths.Num() == 0)
@@ -166,7 +164,7 @@ void FCollectionAssetManagement::UpdateAssetManagementState()
 	if (CurrentAssetPaths.Num() == 1)
 	{
 		TArray<FCollectionNameType> MatchedCollections;
-		CollectionManagerModule.Get().GetCollectionsContainingObject(*CurrentAssetPaths.CreateConstIterator(), MatchedCollections, ECollectionRecursionFlags::Self);
+		CollectionContainer->GetCollectionsContainingObject(*CurrentAssetPaths.CreateConstIterator(), MatchedCollections, ECollectionRecursionFlags::Self);
 
 		for (const FCollectionNameType& CollectionKey : MatchedCollections)
 		{
@@ -174,7 +172,7 @@ void FCollectionAssetManagement::UpdateAssetManagementState()
 		}
 
 		MatchedCollections.Reset();
-		CollectionManagerModule.Get().GetCollectionsContainingObject(*CurrentAssetPaths.CreateConstIterator(), MatchedCollections, ECollectionRecursionFlags::Children);
+		CollectionContainer->GetCollectionsContainingObject(*CurrentAssetPaths.CreateConstIterator(), MatchedCollections, ECollectionRecursionFlags::Children);
 
 		for (const FCollectionNameType& CollectionKey : MatchedCollections)
 		{
@@ -188,7 +186,7 @@ void FCollectionAssetManagement::UpdateAssetManagementState()
 	{
 		const TArray<FSoftObjectPath> ObjectPaths = CurrentAssetPaths.Array();
 		TMap<FCollectionNameType, TArray<FSoftObjectPath>> CollectionsAndMatchedObjects;
-		CollectionManagerModule.Get().GetCollectionsContainingObjects(ObjectPaths, CollectionsAndMatchedObjects);
+		CollectionContainer->GetCollectionsContainingObjects(ObjectPaths, CollectionsAndMatchedObjects);
 
 		for (const TPair<FCollectionNameType, TArray<FSoftObjectPath>>& MatchedCollection : CollectionsAndMatchedObjects)
 		{
@@ -204,7 +202,7 @@ void FCollectionAssetManagement::UpdateAssetManagementState()
 	}
 }
 
-void FCollectionAssetManagement::HandleCollectionRenamed(const FCollectionNameType& OriginalCollection, const FCollectionNameType& NewCollection)
+void FCollectionAssetManagement::HandleCollectionRenamed(ICollectionContainer&, const FCollectionNameType& OriginalCollection, const FCollectionNameType& NewCollection)
 {
 	if (AssetManagementState.Contains(OriginalCollection))
 	{
@@ -213,18 +211,18 @@ void FCollectionAssetManagement::HandleCollectionRenamed(const FCollectionNameTy
 	}
 }
 
-void FCollectionAssetManagement::HandleCollectionUpdated(const FCollectionNameType& Collection)
+void FCollectionAssetManagement::HandleCollectionUpdated(ICollectionContainer&, const FCollectionNameType& Collection)
 {
 	// Collection has changed in an unknown way - we need to update everything to be sure
 	UpdateAssetManagementState();
 }
 
-void FCollectionAssetManagement::HandleCollectionDestroyed(const FCollectionNameType& Collection)
+void FCollectionAssetManagement::HandleCollectionDestroyed(ICollectionContainer&, const FCollectionNameType& Collection)
 {
 	AssetManagementState.Remove(Collection);
 }
 
-void FCollectionAssetManagement::HandleAssetsAddedToCollection(const FCollectionNameType& Collection, TConstArrayView<FSoftObjectPath> AssetsAdded)
+void FCollectionAssetManagement::HandleAssetsAddedToCollection(ICollectionContainer&, const FCollectionNameType& Collection, TConstArrayView<FSoftObjectPath> AssetsAdded)
 {
 	// Only need to update if one of the added assets belongs to our current selection set
 	bool bNeedsUpdate = false;
@@ -243,7 +241,7 @@ void FCollectionAssetManagement::HandleAssetsAddedToCollection(const FCollection
 	}
 }
 
-void FCollectionAssetManagement::HandleAssetsRemovedFromCollection(const FCollectionNameType& Collection, TConstArrayView<FSoftObjectPath> AssetsRemoved)
+void FCollectionAssetManagement::HandleAssetsRemovedFromCollection(ICollectionContainer&, const FCollectionNameType& Collection, TConstArrayView<FSoftObjectPath> AssetsRemoved)
 {
 	// Only need to update if one of the removed assets belongs to our current selection set
 	bool bNeedsUpdate = false;

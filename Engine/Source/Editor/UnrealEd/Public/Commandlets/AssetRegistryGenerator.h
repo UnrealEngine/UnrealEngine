@@ -434,12 +434,6 @@ private:
 	/** Helper function to verify Chunk asset assignment is valid */
 	bool CheckChunkAssetsAreNotInChild(const FChunkDependencyTreeNode& Node);
 
-	/** Helper function to create a given collection. */
-	bool CreateOrEmptyCollection(FName CollectionName);
-
-	/** Helper function to fill a given collection with a set of packages */
-	void WriteCollection(FName CollectionName, const TArray<FName>& PackageNames);
-	
 	/** Initialize ChunkIdPakchunkIndexMapping and PakchunkIndexChunkIdMapping. */
 	void InitializeChunkIdPakchunkIndexMapping();
 

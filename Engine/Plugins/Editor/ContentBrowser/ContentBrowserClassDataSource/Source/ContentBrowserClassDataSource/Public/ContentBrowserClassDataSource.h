@@ -11,7 +11,6 @@ class FContentBrowserClassFileItemDataPayload;
 class FContentBrowserClassFolderItemDataPayload;
 
 class IAssetTypeActions;
-class ICollectionManager;
 class UToolMenu;
 class FNativeClassHierarchy;
 struct FCollectionNameType;
@@ -90,7 +89,7 @@ protected:
 private:
 	bool IsKnownClassPath(const FName InPackagePath) const;
 
-	bool GetClassPathsForCollections(TArrayView<const FCollectionNameType> InCollections, const bool bIncludeChildCollections, TArray<FTopLevelAssetPath>& OutClassPaths);
+	bool GetClassPathsForCollections(TArrayView<const FCollectionRef> InCollections, const bool bIncludeChildCollections, TArray<FTopLevelAssetPath>& OutClassPaths);
 
 	FContentBrowserItemData CreateClassFolderItem(const FName InFolderPath);
 
@@ -122,6 +121,4 @@ private:
 	FNativeClassHierarchyGetClassPathCache NativeClassHierarchyGetClassPathCache;
 
 	TSharedPtr<IAssetTypeActions> ClassTypeActions;
-
-	ICollectionManager* CollectionManager;
 };

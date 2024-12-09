@@ -26,6 +26,7 @@
 #include "FileHelpers.h"
 #include "GameFramework/WorldSettings.h"
 #include "HAL/FileManager.h"
+#include "ICollectionContainer.h"
 #include "ICollectionManager.h"
 #include "ISourceControlModule.h"
 #include "ISourceControlOperation.h"
@@ -1183,8 +1184,12 @@ int32 UResavePackagesCommandlet::Main( const FString& Params )
 	if (!FilterByCollection.IsEmpty())
 	{
 		ICollectionManager& CollectionManager = FCollectionManagerModule::GetModule().Get();
+		TSharedPtr<ICollectionContainer> CollectionContainer;
+		FName CollectionName;
+		ECollectionShareType::Type ShareType = ECollectionShareType::CST_All;
 		TArray<FSoftObjectPath> CollectionAssets;
-		if (!CollectionManager.GetAssetsInCollection(FName(*FilterByCollection), ECollectionShareType::CST_All, CollectionAssets))
+		if (!CollectionManager.TryParseCollectionPath(FilterByCollection, &CollectionContainer, &CollectionName, &ShareType) ||
+			!CollectionContainer->GetAssetsInCollection(CollectionName, ShareType, CollectionAssets))
 		{
 			UE_LOG(LogContentCommandlet, Warning, TEXT("Could not get assets in collection '%s'. Skipping filter."), *FilterByCollection);
 		}
@@ -2771,10 +2776,15 @@ int32 UWrangleContentCommandlet::Main( const FString& Params )
 			for (FConfigSectionMap::TConstIterator CollectionIt(*CollectionsToFullyLoadSection); CollectionIt; ++CollectionIt)
 			{
 				CollectionAssets.Reset();
-				FString CollectionName = CollectionIt.Value().GetValue();
-				if (!CollectionManager.GetAssetsInCollection(FName(*CollectionName), ECollectionShareType::CST_All, CollectionAssets))
+				const FString& Collection = CollectionIt.Value().GetValue();
+
+				TSharedPtr<ICollectionContainer> CollectionContainer;
+				FName CollectionName;
+				ECollectionShareType::Type ShareType = ECollectionShareType::CST_All;
+				if (!CollectionManager.TryParseCollectionPath(Collection, &CollectionContainer, &CollectionName, &ShareType) ||
+					!CollectionContainer->GetAssetsInCollection(CollectionName, ShareType, CollectionAssets))
 				{
-					UE_LOG(LogContentCommandlet, Warning, TEXT("Could not get assets in collection '%s'. Skipping filter."), *CollectionName);
+					UE_LOG(LogContentCommandlet, Warning, TEXT("Could not get assets in collection '%s'. Skipping filter."), *Collection);
 				}
 				else
 				{
@@ -3649,7 +3659,7 @@ int32 UStaticMeshMinLodCommandlet::Main(const FString& Params)
 	bool bNoSourceControl = FParse::Param(*Params, TEXT("nosourcecontrol"));
 	bool bGenerateCollections = FParse::Param(*Params, TEXT("collections"));
 	ISourceControlProvider* SourceControlProvider = bNoSourceControl ? nullptr : &ISourceControlModule::Get().GetProvider();
-	ICollectionManager& CollectionManager = FCollectionManagerModule::GetModule().Get();
+	const TSharedRef<ICollectionContainer>& CollectionContainer = FCollectionManagerModule::GetModule().Get().GetProjectCollectionContainer();
 
 	struct OverrideGroupInfo
 	{
@@ -3776,9 +3786,9 @@ int32 UStaticMeshMinLodCommandlet::Main(const FString& Params)
 
 		if (bGenerateCollections)
 		{
-			if (!CollectionManager.CollectionExists(Pair.Key, ECollectionShareType::CST_Local))
+			if (!CollectionContainer->CollectionExists(Pair.Key, ECollectionShareType::CST_Local))
 			{
-				CollectionManager.CreateCollection(Pair.Key, ECollectionShareType::CST_Local, ECollectionStorageMode::Static);
+				CollectionContainer->CreateCollection(Pair.Key, ECollectionShareType::CST_Local, ECollectionStorageMode::Static);
 			}
 		}
 
@@ -3792,13 +3802,13 @@ int32 UStaticMeshMinLodCommandlet::Main(const FString& Params)
 
 			if (bGenerateCollections)
 			{
-				CollectionManager.AddToCollection(Pair.Key, ECollectionShareType::CST_Local, FSoftObjectPath(Info.Paths[i]));
+				CollectionContainer->AddToCollection(Pair.Key, ECollectionShareType::CST_Local, FSoftObjectPath(Info.Paths[i]));
 			}
 		}
 
 		if (bGenerateCollections)
 		{
-			CollectionManager.SaveCollection(Pair.Key, ECollectionShareType::CST_Local);
+			CollectionContainer->SaveCollection(Pair.Key, ECollectionShareType::CST_Local);
 		}
 
 		UE_LOG(LogContentCommandlet, Display, TEXT("-------------------------------------------------------------------"));
@@ -3894,9 +3904,7 @@ int32 ULandscapeGrassTypeCommandlet::Main(const FString& Params)
 	}
 
 	bool bNoSourceControl = FParse::Param(*Params, TEXT("nosourcecontrol"));
-	bool bGenerateCollections = FParse::Param(*Params, TEXT("collections"));
 	ISourceControlProvider* SourceControlProvider = bNoSourceControl ? nullptr : &ISourceControlModule::Get().GetProvider();
-	ICollectionManager& CollectionManager = FCollectionManagerModule::GetModule().Get();
 
 	// Load the asset registry module
 	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));

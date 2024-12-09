@@ -11,7 +11,7 @@
 #include "AssetViewUtils.h"
 #include "CollectionManagerModule.h"
 #include "ContentBrowserAssetDataPayload.h"
-#include "ICollectionManager.h"
+#include "ICollectionContainer.h"
 #include "AssetViewUtils.h"
 #include "ContentBrowserItemPath.h"
 #include "UObject/GCObjectScopeGuard.h"
@@ -360,7 +360,10 @@ void UContentBrowserAssetDataSource::Shutdown()
 
 bool UContentBrowserAssetDataSource::PopulateAssetFilterInputParams(FAssetFilterInputParams& Params, UContentBrowserDataSource* DataSource, IAssetRegistry* InAssetRegistry, const FContentBrowserDataFilter& InFilter, FContentBrowserDataCompiledFilter& OutCompiledFilter, ICollectionManager* CollectionManager, FAssetDataSourceFilterCache* InFilterCache)
 {
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	Params.CollectionManager = CollectionManager;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 	Params.AssetFilterCache = InFilterCache;
 
 	Params.bIncludeFolders = EnumHasAnyFlags(InFilter.ItemTypeFilter, EContentBrowserItemTypeFilter::IncludeFolders);
@@ -381,11 +384,6 @@ bool UContentBrowserAssetDataSource::PopulateAssetFilterInputParams(FAssetFilter
 	}
 
 	Params.CollectionFilter = InFilter.ExtraFilters.FindFilter<FContentBrowserDataCollectionFilter>();
-	// If no CollectionManager is given, but there is a collection filter, there will be no results
-	if (!CollectionManager && Params.CollectionFilter)
-	{
-		return false;
-	}
 
 	Params.ObjectFilter = InFilter.ExtraFilters.FindFilter<FContentBrowserDataObjectFilter>();
 	Params.PackageFilter = InFilter.ExtraFilters.FindFilter<FContentBrowserDataPackageFilter>();
@@ -653,7 +651,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			if (Params.CollectionFilter)
 			{
 				TArray<FSoftObjectPath> ObjectPathsForCollections;
-				if (GetObjectPathsForCollections(Params.CollectionManager, Params.CollectionFilter->SelectedCollections, Params.CollectionFilter->bIncludeChildCollections, ObjectPathsForCollections) && ObjectPathsForCollections.Num() == 0)
+				if (GetObjectPathsForCollections(Params.CollectionFilter->Collections, Params.CollectionFilter->bIncludeChildCollections, ObjectPathsForCollections) && ObjectPathsForCollections.Num() == 0)
 				{
 					// If we had collections but they contained no objects then we can bail as nothing will pass the filter
 					return false;
@@ -1287,7 +1285,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			if (Params.CollectionFilter)
 			{
 				TArray<FSoftObjectPath> ObjectPathsForCollections;
-				if (GetObjectPathsForCollections(Params.CollectionManager, Params.CollectionFilter->SelectedCollections, Params.CollectionFilter->bIncludeChildCollections, ObjectPathsForCollections) && ObjectPathsForCollections.Num() == 0)
+				if (GetObjectPathsForCollections(Params.CollectionFilter->Collections, Params.CollectionFilter->bIncludeChildCollections, ObjectPathsForCollections) && ObjectPathsForCollections.Num() == 0)
 				{
 					// If we had collections but they contained no objects then we can bail as nothing will pass the filter
 					return false;
@@ -3145,15 +3143,18 @@ bool UContentBrowserAssetDataSource::IsKnownContentPath(const FName InPackagePat
 	return CurrentNode->NextNodes.Contains(TEXT('/'));
 }
 
-bool UContentBrowserAssetDataSource::GetObjectPathsForCollections(ICollectionManager* CollectionManager, TArrayView<const FCollectionNameType> InCollections, const bool bIncludeChildCollections, TArray<FSoftObjectPath>& OutObjectPaths)
+bool UContentBrowserAssetDataSource::GetObjectPathsForCollections(TArrayView<const FCollectionRef> InCollections, const bool bIncludeChildCollections, TArray<FSoftObjectPath>& OutObjectPaths)
 {
 	if (InCollections.Num() > 0)
 	{
 		const ECollectionRecursionFlags::Flags CollectionRecursionMode = bIncludeChildCollections ? ECollectionRecursionFlags::SelfAndChildren : ECollectionRecursionFlags::Self;
 		
-		for (const FCollectionNameType& CollectionNameType : InCollections)
+		for (const FCollectionRef& Collection : InCollections)
 		{
-			CollectionManager->GetObjectsInCollection(CollectionNameType.Name, CollectionNameType.Type, OutObjectPaths, CollectionRecursionMode);
+			if (Collection.Container)
+			{
+				Collection.Container->GetObjectsInCollection(Collection.Name, Collection.Type, OutObjectPaths, CollectionRecursionMode);
+			}
 		}
 
 		return true;

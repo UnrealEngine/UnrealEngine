@@ -8,6 +8,7 @@
 #include "CollectionManagerTypes.h"
 #include "ReferenceViewer/ReferenceViewerSettings.h"
 
+class ICollectionContainer;
 class FUICommandList;
 class SComboButton;
 class SReferenceViewerFilterBar;
@@ -55,6 +56,9 @@ public:
 	virtual bool SupportsKeyboardFocus() const override { return true; }
 	virtual FReply OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent ) override;
 	virtual void Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime ) override;
+
+	bool CanMakeCollectionWithReferencersOrDependencies(TSharedPtr<ICollectionContainer> CollectionContainer, ECollectionShareType::Type ShareType) const;
+	void MakeCollectionWithReferencersOrDependencies(TSharedPtr<ICollectionContainer> CollectionContainer, ECollectionShareType::Type ShareType, bool bReferencers);
 
 	FOnReferenceViewerSelectionChanged& OnReferenceViewerSelectionChanged() { return OnReferenceViewerSelectionChangedDelegate; }
 
@@ -131,7 +135,7 @@ private:
 
 	void OnEnableCollectionFilterChanged(ECheckBoxState NewState);
 	ECheckBoxState IsEnableCollectionFilterChecked() const;
-	void CollectionFilterAddMenuEntry(FMenuBuilder& MenuBuilder, const FName& CollectionName);
+	void CollectionFilterAddMenuEntry(FMenuBuilder& MenuBuilder, const TSharedPtr<ICollectionContainer>& CollectionContainer,  const FName& CollectionName);
 	TSharedRef<SWidget> BuildCollectionFilterMenu();
 	FText GetCollectionComboButtonText() const;
 
@@ -184,6 +188,7 @@ private:
 	void CopyReferencingObjects();
 	void ShowReferencedObjects();
 	void ShowReferencingObjects();
+	bool CanMakeCollectionWithReferencersOrDependencies(ECollectionShareType::Type ShareType) const;
 	void MakeCollectionWithReferencersOrDependencies(ECollectionShareType::Type ShareType, bool bReferencers);
 	void ShowReferenceTree();
 	void ViewSizeMap();

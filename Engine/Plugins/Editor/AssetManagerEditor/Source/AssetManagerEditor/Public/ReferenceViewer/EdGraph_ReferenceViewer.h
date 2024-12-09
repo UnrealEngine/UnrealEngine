@@ -99,8 +99,13 @@ public:
 	using FIsAssetIdentifierPassingSearchFilterCallback = TFunction<bool(const FAssetIdentifier&)>;
 	void SetIsAssetIdentifierPassingSearchFilterCallback(const TOptional<FIsAssetIdentifierPassingSearchFilterCallback>& InIsAssetIdentifierPassingSearchFilterCallback) { IsAssetIdentifierPassingSearchFilterCallback = InIsAssetIdentifierPassingSearchFilterCallback; }
 
+	UE_DEPRECATED(5.6, "Use the ICollectionContainer overload instead.")
 	FName GetCurrentCollectionFilter() const;
+	void GetCurrentCollectionFilter(ICollectionContainer*& OutCollectionContainer, FName& OutCollectionName) const;
+
+	UE_DEPRECATED(5.6, "Use the ICollectionContainer overload instead.")
 	void SetCurrentCollectionFilter(FName NewFilter);
+	void SetCurrentCollectionFilter(const TSharedPtr<ICollectionContainer>& CollectionContainer, FName CollectionName);
 
 	TArray<FName> GetCurrentPluginFilter() const;
 	void SetCurrentPluginFilter(TArray<FName> NewFilter);
@@ -134,6 +139,7 @@ private:
 	 */
 	TArray<FReferencingPropertyDescription> RetrieveReferencingProperties(UObject* InReferencer, UObject* InReferencedAsset);
 
+	TWeakPtr<SReferenceViewer> GetReferenceViewer() const;
 	void SetReferenceViewer(TSharedPtr<SReferenceViewer> InViewer);
 	UEdGraphNode_Reference* ConstructNodes(const TArray<FAssetIdentifier>& GraphRootIdentifiers, const FIntPoint& GraphRootOrigin);
 
@@ -208,7 +214,8 @@ private:
 	bool bBreadthLimitReached;
 
 	/** Current collection filter. NAME_None for no filter */
-	FName CurrentCollectionFilter;
+	TSharedPtr<ICollectionContainer> CurrentCollectionFilterContainer;
+	FName CurrentCollectionFilterName;
 
 	/** Current plugin filter. Empty for no filter. */
 	TArray<FName> CurrentPluginFilter;
@@ -245,4 +252,5 @@ private:
 	TMap<uint32, TWeakObjectPtr<UEdGraphNode_ReferencedProperties>> ReferencedPropertiesNodes;
 
 	friend SReferenceViewer;
+	friend class UReferenceViewerSchema;
 };

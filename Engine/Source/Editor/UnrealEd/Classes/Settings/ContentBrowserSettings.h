@@ -132,15 +132,16 @@ public:
 	}
 
 	/** Sets whether we should dock the collections view under the paths view */
+	UE_DEPRECATED(5.6, "Collection docking is deprecated. This function has to effect.")
 	void SetDockCollections(bool bInDockCollections)
 	{
-		DockCollections = bInDockCollections;
 	}
 
 	/** Gets whether we should dock the collections view under the paths view */
+	UE_DEPRECATED(5.6, "Collection docking is deprecated.")
 	bool GetDockCollections() const
 	{
-		return DockCollections;
+		return true;
 	}
 
 	/** Sets whether we are allowed to display C++ folders or not */
@@ -224,8 +225,6 @@ private:
 
 	UPROPERTY(config)
 	bool DisplayFavorites;
-
-	bool DockCollections = true;
 
 	UPROPERTY(config)
 	bool DisplayCppFolders;

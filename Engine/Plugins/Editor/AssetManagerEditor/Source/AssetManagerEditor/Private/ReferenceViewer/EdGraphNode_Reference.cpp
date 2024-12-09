@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ReferenceViewer/EdGraphNode_Reference.h"
+
+#include "Algo/Sort.h"
+#include "Algo/Unique.h"
 #include "GenericPlatform/GenericPlatformFile.h"
 #include "EdGraph/EdGraphPin.h"
 #include "HAL/PlatformFileManager.h"
@@ -10,7 +13,9 @@
 #include "CollectionManagerModule.h"
 #include "IAssetTools.h"
 #include "IAssetTypeActions.h"
+#include "ICollectionContainer.h"
 #include "ICollectionManager.h"
+#include "ICollectionSource.h"
 #include "ReferenceViewer/EdGraph_ReferenceViewer.h"
 #include "Styling/AppStyle.h"
 
@@ -245,20 +250,39 @@ FText UEdGraphNode_Reference::GetTooltipText() const
 		{
 			ICollectionManager& CollectionManager = FCollectionManagerModule::GetModule().Get();
 
+			TArray<TSharedPtr<ICollectionContainer>> CollectionContainers;
+			CollectionManager.GetVisibleCollectionContainers(CollectionContainers);
+
 			TArray<FCollectionNameType> ObjectCollections;
-			CollectionManager.GetCollectionsContainingObject(AssetData->ToSoftObjectPath(), ObjectCollections);
-
-			if (!ObjectCollections.IsEmpty())
+			for (const TSharedPtr<ICollectionContainer>& CollectionContainer : CollectionContainers)
 			{
-				TooltipString.Append(TEXT("\n\nCollections:"));
-				for (int32 i = 0; i < ObjectCollections.Num(); i++)
-				{
-					if (i > 0)
-					{
-						TooltipString.Append(TEXT(","));
-					}
+				ObjectCollections.Reset();
+				CollectionContainer->GetCollectionsContainingObject(AssetData->ToSoftObjectPath(), ObjectCollections);
 
-					TooltipString.Append(TEXT(" ") + ObjectCollections[i].Name.ToString());
+				if (!ObjectCollections.IsEmpty())
+				{
+					Algo::Sort(ObjectCollections, [](const FCollectionNameType& A, const FCollectionNameType& B)
+						{
+							return A.Name.LexicalLess(B.Name);
+						});
+					const int32 EndIndex = Algo::Unique(ObjectCollections, [](const FCollectionNameType& A, const FCollectionNameType& B)
+						{
+							return A.Name == B.Name;
+						});
+					ObjectCollections.RemoveAt(EndIndex, ObjectCollections.Num() - EndIndex, EAllowShrinking::No);
+
+					TooltipString.Append(TEXT("\n\n"));
+					TooltipString.Append(CollectionContainer->GetCollectionSource()->GetTitle().ToString());
+					TooltipString.Append(TEXT(":"));
+					for (int32 i = 0; i < ObjectCollections.Num(); i++)
+					{
+						if (i > 0)
+						{
+							TooltipString.Append(TEXT(","));
+						}
+
+						TooltipString.Append(TEXT(" ") + ObjectCollections[i].Name.ToString());
+					}
 				}
 			}
 		}

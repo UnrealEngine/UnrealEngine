@@ -5,6 +5,7 @@
 
 #include "AssetRegistry/ARFilter.h"
 #include "AssetRegistry/AssetData.h"
+#include "CollectionManagerModule.h"
 #include "Containers/Map.h"
 #include "Containers/StringView.h"
 #include "ContentBrowserConfig.h"
@@ -24,6 +25,9 @@
 #include "HAL/PlatformCrt.h"
 #include "HAL/PlatformMisc.h"
 #include "HAL/PlatformProcess.h"
+#include "ICollectionContainer.h"
+#include "ICollectionManager.h"
+#include "ICollectionSource.h"
 #include "IContentBrowserDataModule.h"
 #include "Input/Reply.h"
 #include "Layout/Children.h"
@@ -595,25 +599,31 @@ bool ContentBrowserUtils::TryGetFolderBrushAndShadowNameSmall(const FContentBrow
 	return true;
 }
 
-bool ContentBrowserUtils::IsCollectionPath(const FString& InPath, FName* OutCollectionName, ECollectionShareType::Type* OutCollectionShareType)
+bool ContentBrowserUtils::IsCollectionPath(const FString& InPath, TSharedPtr<ICollectionContainer>* OutCollectionContainer, FName* OutCollectionName, ECollectionShareType::Type* OutCollectionShareType)
 {
-	static const FString CollectionsRootPrefix = TEXT("/Collections");
+	static const FString CollectionsRootPrefix = TEXT("/Collections/");
 	if (InPath.StartsWith(CollectionsRootPrefix))
 	{
 		TArray<FString> PathParts;
 		InPath.ParseIntoArray(PathParts, TEXT("/"));
-		check(PathParts.Num() > 2);
+		check(PathParts.Num() > 3);
 
-		// The second part of the path is the share type name
-		if (OutCollectionShareType)
+		// The second part of the path is the collection container id
+		if (OutCollectionContainer)
 		{
-			*OutCollectionShareType = ECollectionShareType::FromString(*PathParts[1]);
+			*OutCollectionContainer = FCollectionManagerModule::GetModule().Get().FindCollectionContainer(FName(PathParts[1], FNAME_Find));
 		}
 
-		// The third part of the path is the collection name
+		// The third part of the path is the share type name
+		if (OutCollectionShareType)
+		{
+			*OutCollectionShareType = ECollectionShareType::FromString(*PathParts[2]);
+		}
+
+		// The fourth part of the path is the collection name
 		if (OutCollectionName)
 		{
-			*OutCollectionName = FName(*PathParts[2]);
+			*OutCollectionName = FName(*PathParts[3]);
 		}
 
 		return true;

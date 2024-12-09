@@ -5,6 +5,7 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "CollectionManagerModule.h"
 #include "CollectionManagerTypes.h"
+#include "ICollectionContainer.h"
 #include "ICollectionManager.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialExpressionMaterialAttributeLayers.h"
@@ -72,18 +73,24 @@ int32 UMaterialLayerUsageCommandlet::Main(const FString& Params)
 	FARFilter Filter;
 
 	// Parse collection
-	FString CollectionName;
-	if (FParse::Value(*Params, TEXT("collection="), CollectionName, true))
+	FString Collection;
+	if (FParse::Value(*Params, TEXT("collection="), Collection, true))
 	{
-		if (!CollectionName.IsEmpty())
+		if (!Collection.IsEmpty())
 		{
 			// Get the list of materials from a collection
 			Filter.PackagePaths.Add(FName(TEXT("/Game")));
 			Filter.bRecursivePaths = true;
 			Filter.ClassPaths.Add(UMaterial::StaticClass()->GetClassPathName());
 
-			FCollectionManagerModule& CollectionManagerModule = FCollectionManagerModule::GetModule();
-			CollectionManagerModule.Get().GetObjectsInCollection(FName(*CollectionName), ECollectionShareType::CST_All, Filter.SoftObjectPaths, ECollectionRecursionFlags::SelfAndChildren);
+			ICollectionManager& CollectionManager = FCollectionManagerModule::GetModule().Get();
+			TSharedPtr<ICollectionContainer> CollectionContainer;
+			FName CollectionName;
+			ECollectionShareType::Type ShareType = ECollectionShareType::CST_All;
+			if (CollectionManager.TryParseCollectionPath(Collection, &CollectionContainer, &CollectionName, &ShareType))
+			{
+				CollectionContainer->GetObjectsInCollection(CollectionName, ShareType, Filter.SoftObjectPaths, ECollectionRecursionFlags::SelfAndChildren);
+			}
 
 			AssetRegistry.GetAssets(Filter, MaterialList);
 		}

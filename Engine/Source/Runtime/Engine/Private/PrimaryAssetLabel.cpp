@@ -10,6 +10,7 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PrimaryAssetLabel)
 
 #if WITH_EDITOR
+#include "ICollectionContainer.h"
 #include "ICollectionManager.h"
 #include "CollectionManagerModule.h"
 #endif
@@ -68,8 +69,8 @@ void UPrimaryAssetLabel::UpdateAssetBundleData()
 	{
 		TArray<FTopLevelAssetPath> NewPaths;
 		TArray<FSoftObjectPath> CollectionAssets;
-		ICollectionManager& CollectionManager = FCollectionManagerModule::GetModule().Get();
-		CollectionManager.GetAssetsInCollection(AssetCollection.CollectionName, ECollectionShareType::CST_All, CollectionAssets);
+		const TSharedRef<ICollectionContainer>& CollectionContainer = FCollectionManagerModule::GetModule().Get().GetProjectCollectionContainer();
+		CollectionContainer->GetAssetsInCollection(AssetCollection.CollectionName, ECollectionShareType::CST_All, CollectionAssets);
 		for (int32 Index = 0; Index < CollectionAssets.Num(); ++Index)
 		{
 			FAssetData FoundAsset = Manager.GetAssetRegistry().GetAssetByObjectPath(CollectionAssets[Index]);

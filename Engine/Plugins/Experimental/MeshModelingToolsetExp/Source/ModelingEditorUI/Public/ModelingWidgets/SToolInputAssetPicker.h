@@ -9,6 +9,7 @@
 #include "Widgets/SCompoundWidget.h"
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/ARFilter.h"
+#include "ContentSources.h"
 #include "IContentBrowserSingleton.h"
 #include "SourcesData.h"
 
@@ -60,6 +61,9 @@ public:
 	 * Update the set of input Assets to be only based on the given set of Collections
 	 * (or all Assets, if the Collections list is empty)
 	 */
+	virtual void UpdateAssetSourceCollections(TArray<FCollectionRef> Collections);
+
+	UE_DEPRECATED(5.6, "Use the FCollectionRef overload instead.")
 	virtual void UpdateAssetSourceCollections(TArray<FCollectionNameType> Collections);
 
 private:
@@ -123,7 +127,7 @@ private:
 	EAssetTypeCategories::Type DefaultFilterMenuExpansion;
 
 	/** The sources data currently used by the picker */
-	FSourcesData CurrentSourcesData;
+	FContentSources CurrentContentSources;
 
 	/** Current filter we are using, needed reset asset view after we have custom filtered */
 	FARFilter CurrentBackendFilter;

@@ -31,6 +31,7 @@
 #include "HAL/PlatformCrt.h"
 #include "HAL/PlatformMath.h"
 #include "IAssetTools.h"
+#include "ICollectionContainer.h"
 #include "ICollectionManager.h"
 #include "IContentBrowserDataModule.h"
 #include "ISourceControlModule.h"
@@ -133,29 +134,33 @@ namespace UE::ContentBrowser
 	const FName TagKeyName("Tag");
 }
 
-FFrontendFilter_GatherDynamicCollectionsExpressionContext::FFrontendFilter_GatherDynamicCollectionsExpressionContext(TArray<FCollectionNameType>& OutReferencedDynamicCollections)
+FFrontendFilter_GatherDynamicCollectionsExpressionContext::FFrontendFilter_GatherDynamicCollectionsExpressionContext(const TArray<TSharedPtr<ICollectionContainer>>& CollectionContainers, TArray<FCollectionRef>& OutReferencedDynamicCollections)
 	: AvailableDynamicCollections()
 	, ReferencedDynamicCollections(OutReferencedDynamicCollections)
 	, CurrentRecursionDepth(0)
 {
-	if (FCollectionManagerModule::IsModuleAvailable())
+	TArray<FCollectionNameType> AvailableCollections;
+	for (const TSharedPtr<ICollectionContainer>& CollectionContainer : CollectionContainers)
 	{
-		FCollectionManagerModule& CollectionManagerModule = FCollectionManagerModule::GetModule();
+		if (CollectionContainer->IsHidden())
+		{
+			continue;
+		}
 
-		TArray<FCollectionNameType> AvailableCollections;
-		CollectionManagerModule.Get().GetCollections(AvailableCollections);
+		AvailableCollections.Reset();
+		CollectionContainer->GetCollections(AvailableCollections);
 
 		for (const FCollectionNameType& AvailableCollection : AvailableCollections)
 		{
 			// Only care about dynamic collections
 			ECollectionStorageMode::Type StorageMode = ECollectionStorageMode::Static;
-			CollectionManagerModule.Get().GetCollectionStorageMode(AvailableCollection.Name, AvailableCollection.Type, StorageMode);
+			CollectionContainer->GetCollectionStorageMode(AvailableCollection.Name, AvailableCollection.Type, StorageMode);
 			if (StorageMode != ECollectionStorageMode::Dynamic)
 			{
 				continue;
 			}
 
-			AvailableDynamicCollections.Add(AvailableCollection);
+			AvailableDynamicCollections.Emplace(CollectionContainer, AvailableCollection);
 		}
 	}
 }
@@ -163,9 +168,10 @@ FFrontendFilter_GatherDynamicCollectionsExpressionContext::FFrontendFilter_Gathe
 FFrontendFilter_GatherDynamicCollectionsExpressionContext::~FFrontendFilter_GatherDynamicCollectionsExpressionContext()
 {
 	// Sort and populate the final list of referenced dynamic collections
-	FoundDynamicCollections.Sort([](const FDynamicCollectionNameAndDepth& A, const FDynamicCollectionNameAndDepth& B)
+	FoundDynamicCollections.Sort([](const FDynamicCollectionRefAndDepth& A, const FDynamicCollectionRefAndDepth& B)
 	{
-		return A.RecursionDepth > B.RecursionDepth;
+		return A.Collection.Container.Get() < B.Collection.Container.Get() ||
+			(A.Collection.Container.Get() == B.Collection.Container.Get() && A.RecursionDepth > B.RecursionDepth);
 	});
 
 	ReferencedDynamicCollections.Reset();
@@ -203,30 +209,27 @@ bool FFrontendFilter_GatherDynamicCollectionsExpressionContext::TestComplexExpre
 
 bool FFrontendFilter_GatherDynamicCollectionsExpressionContext::TestAgainstAvailableCollections(const FTextFilterString& InValue, const ETextFilterTextComparisonMode InTextComparisonMode) const
 {
-	for (const FCollectionNameType& DynamicCollection : AvailableDynamicCollections)
+	for (const FCollectionRef& DynamicCollection : AvailableDynamicCollections)
 	{
 		const FString DynamicCollectionNameStr = DynamicCollection.Name.ToString();
 		if (TextFilterUtils::TestBasicStringExpression(DynamicCollectionNameStr, InValue, InTextComparisonMode))
 		{
-			const bool bCollectionAlreadyProcessed = FoundDynamicCollections.ContainsByPredicate([&DynamicCollection](const FDynamicCollectionNameAndDepth& Other)
+			const bool bCollectionAlreadyProcessed = FoundDynamicCollections.ContainsByPredicate([&DynamicCollection](const FDynamicCollectionRefAndDepth& Other)
 			{
-				return DynamicCollection == Other.Collection;
+				return DynamicCollection.Container == Other.Collection.Container &&
+					DynamicCollection.Name == Other.Collection.Name &&
+					DynamicCollection.Type == Other.Collection.Type;
 			});
 
 			if (!bCollectionAlreadyProcessed)
 			{
-				FoundDynamicCollections.Add(FDynamicCollectionNameAndDepth(DynamicCollection, CurrentRecursionDepth));
+				FoundDynamicCollections.Emplace(DynamicCollection, CurrentRecursionDepth);
 
-				if (FCollectionManagerModule::IsModuleAvailable())
-				{
-					FCollectionManagerModule& CollectionManagerModule = FCollectionManagerModule::GetModule();
-					
-					// Also need to gather any collections referenced by this dynamic collection
-					++CurrentRecursionDepth;
-					bool bUnused = false;
-					CollectionManagerModule.Get().TestDynamicQuery(DynamicCollection.Name, DynamicCollection.Type, *this, bUnused);
-					--CurrentRecursionDepth;
-				}
+				// Also need to gather any collections referenced by this dynamic collection
+				++CurrentRecursionDepth;
+				bool bUnused = false;
+				DynamicCollection.Container->TestDynamicQuery(DynamicCollection.Name, DynamicCollection.Type, *this, bUnused);
+				--CurrentRecursionDepth;
 			}
 
 			return true;
@@ -242,8 +245,9 @@ class FFrontendFilter_TextFilterExpressionContext : public ITextFilterExpression
 public:
 	typedef TRemoveReference<FAssetFilterType>::Type* FAssetFilterTypePtr;
 
-	FFrontendFilter_TextFilterExpressionContext(const TArray<FCollectionNameType>& InReferencedDynamicCollections)
-		: ReferencedDynamicCollections(InReferencedDynamicCollections)
+	FFrontendFilter_TextFilterExpressionContext(const TArray<TSharedPtr<ICollectionContainer>>& InCollectionContainers, const TArray<FCollectionRef>& InReferencedDynamicCollections)
+		: CollectionContainers(InCollectionContainers)
+		, ReferencedDynamicCollections(InReferencedDynamicCollections)
 		, AssetPtr(nullptr)
 		, bIncludeClassName(true)
 		, bIncludeAssetPath(false)
@@ -254,7 +258,6 @@ public:
 		, TypeKeyName("Type")
 		, CollectionKeyName("Collection")
 		, TagKeyName("Tag")
-		, CollectionManager(nullptr)
 	{
 	}
 
@@ -288,24 +291,22 @@ public:
 			}
 		}
 
-		if (CollectionManager == nullptr)
-		{
-			CollectionManager = &FCollectionManagerModule::GetModule().Get();
-		}
-
-		if (CollectionManager)
+		if (!CollectionContainers.IsEmpty())
 		{
 			FSoftObjectPath ItemCollectionId;
 			if (AssetPtr->TryGetCollectionId(ItemCollectionId))
 			{
-				CollectionManager->GetCollectionsContainingObject(ItemCollectionId, ECollectionShareType::CST_All, AssetCollectionNames, ECollectionRecursionFlags::SelfAndChildren);
+				for (const TSharedPtr<ICollectionContainer>& CollectionContainer : CollectionContainers)
+				{
+					CollectionContainer->GetCollectionsContainingObject(ItemCollectionId, ECollectionShareType::CST_All, AssetCollectionNames, ECollectionRecursionFlags::SelfAndChildren);
+				}
 
 				// Test the dynamic collections from the active query against the current asset
 				// We can do this as a flat list since FFrontendFilter_GatherDynamicCollectionsExpressionContext has already taken care of processing the recursion
-				for (const FCollectionNameType& DynamicCollection : ReferencedDynamicCollections)
+				for (const FCollectionRef& DynamicCollection : ReferencedDynamicCollections)
 				{
 					bool bPassesCollectionFilter = false;
-					CollectionManager->TestDynamicQuery(DynamicCollection.Name, DynamicCollection.Type, *this, bPassesCollectionFilter);
+					DynamicCollection.Container->TestDynamicQuery(DynamicCollection.Name, DynamicCollection.Type, *this, bPassesCollectionFilter);
 					if (bPassesCollectionFilter)
 					{
 						AssetCollectionNames.AddUnique(DynamicCollection.Name);
@@ -518,8 +519,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 private:
+	const TArray<TSharedPtr<ICollectionContainer>>& CollectionContainers;
+
 	/** An array of dynamic collections that are being referenced by the current query. These should be tested against each asset when it's looking for collections that contain it */
-	const TArray<FCollectionNameType>& ReferencedDynamicCollections;
+	const TArray<FCollectionRef>& ReferencedDynamicCollections;
 
 	/** Pointer to the asset we're currently filtering */
 	FAssetFilterTypePtr AssetPtr;
@@ -555,24 +558,31 @@ private:
 	const FName TypeKeyName;
 	const FName CollectionKeyName;
 	const FName TagKeyName;
-
-	/** Cached Collection manager */
-	ICollectionManager* CollectionManager;
 };
 
 FFrontendFilter_Text::FFrontendFilter_Text()
 	: FFrontendFilter(nullptr)
 	, ReferencedDynamicCollections()
-	, TextFilterExpressionContext(MakeShareable(new FFrontendFilter_TextFilterExpressionContext(ReferencedDynamicCollections)))
+	, TextFilterExpressionContext(MakeShareable(new FFrontendFilter_TextFilterExpressionContext(CollectionContainers, ReferencedDynamicCollections)))
 	, TextFilterExpressionEvaluator(ETextFilterExpressionEvaluatorMode::Complex)
 {
 	FCollectionManagerModule& CollectionManagerModule = FCollectionManagerModule::GetModule();
 
-	// We need to watch for collection changes so that we can keep ReferencedDynamicCollections up-to-date
-	OnCollectionCreatedHandle = CollectionManagerModule.Get().OnCollectionCreated().AddRaw(this, &FFrontendFilter_Text::HandleCollectionCreated);
-	OnCollectionDestroyedHandle = CollectionManagerModule.Get().OnCollectionDestroyed().AddRaw(this, &FFrontendFilter_Text::HandleCollectionDestroyed);
-	OnCollectionRenamedHandle = CollectionManagerModule.Get().OnCollectionRenamed().AddRaw(this, &FFrontendFilter_Text::HandleCollectionRenamed);
-	OnCollectionUpdatedHandle = CollectionManagerModule.Get().OnCollectionUpdated().AddRaw(this, &FFrontendFilter_Text::HandleCollectionUpdated);
+	CollectionManagerModule.Get().GetCollectionContainers(CollectionContainers);
+
+	for (const TSharedPtr<ICollectionContainer>& CollectionContainer : CollectionContainers)
+	{
+		FCollectionContainerHandles& Handles = CollectionContainerHandles.AddDefaulted_GetRef();
+
+		Handles.OnIsHiddenChangedHandle = CollectionContainer->OnIsHiddenChanged().AddRaw(this, &FFrontendFilter_Text::HandleIsHiddenChanged);
+		Handles.OnCollectionCreatedHandle = CollectionContainer->OnCollectionCreated().AddRaw(this, &FFrontendFilter_Text::HandleCollectionCreated);
+		Handles.OnCollectionDestroyedHandle = CollectionContainer->OnCollectionDestroyed().AddRaw(this, &FFrontendFilter_Text::HandleCollectionDestroyed);
+		Handles.OnCollectionRenamedHandle = CollectionContainer->OnCollectionRenamed().AddRaw(this, &FFrontendFilter_Text::HandleCollectionRenamed);
+		Handles.OnCollectionUpdatedHandle = CollectionContainer->OnCollectionUpdated().AddRaw(this, &FFrontendFilter_Text::HandleCollectionUpdated);
+	}
+
+	OnCollectionContainerCreatedHandle = CollectionManagerModule.Get().OnCollectionContainerCreated().AddRaw(this, &FFrontendFilter_Text::HandleCollectionContainerCreated);
+	OnCollectionContainerDestroyedHandle = CollectionManagerModule.Get().OnCollectionContainerDestroyed().AddRaw(this, &FFrontendFilter_Text::HandleCollectionContainerDestroyed);
 }
 
 FFrontendFilter_Text::~FFrontendFilter_Text()
@@ -582,10 +592,20 @@ FFrontendFilter_Text::~FFrontendFilter_Text()
 	{
 		FCollectionManagerModule& CollectionManagerModule = FCollectionManagerModule::GetModule();
 
-		CollectionManagerModule.Get().OnCollectionCreated().Remove(OnCollectionCreatedHandle);
-		CollectionManagerModule.Get().OnCollectionDestroyed().Remove(OnCollectionDestroyedHandle);
-		CollectionManagerModule.Get().OnCollectionRenamed().Remove(OnCollectionRenamedHandle);
-		CollectionManagerModule.Get().OnCollectionUpdated().Remove(OnCollectionUpdatedHandle);
+		CollectionManagerModule.Get().OnCollectionContainerCreated().Remove(OnCollectionContainerCreatedHandle);
+		CollectionManagerModule.Get().OnCollectionContainerDestroyed().Remove(OnCollectionContainerDestroyedHandle);
+
+		for (int32 Index = 0; Index < CollectionContainers.Num(); ++Index)
+		{
+			const TSharedPtr<ICollectionContainer>& CollectionContainer = CollectionContainers[Index];
+			FCollectionContainerHandles& Handles = CollectionContainerHandles[Index];
+
+			CollectionContainer->OnIsHiddenChanged().Remove(Handles.OnIsHiddenChangedHandle);
+			CollectionContainer->OnCollectionCreated().Remove(Handles.OnCollectionCreatedHandle);
+			CollectionContainer->OnCollectionDestroyed().Remove(Handles.OnCollectionDestroyedHandle);
+			CollectionContainer->OnCollectionRenamed().Remove(Handles.OnCollectionRenamedHandle);
+			CollectionContainer->OnCollectionUpdated().Remove(Handles.OnCollectionUpdatedHandle);
+		}
 	}
 }
 
@@ -661,17 +681,18 @@ bool FFrontendFilter_Text::GetIncludeCollectionNames() const
 	return TextFilterExpressionContext->GetIncludeCollectionNames();
 }
 
-void FFrontendFilter_Text::HandleCollectionCreated(const FCollectionNameType& Collection)
+void FFrontendFilter_Text::HandleCollectionContainerCreated(const TSharedRef<ICollectionContainer>& CollectionContainer)
 {
-	RebuildReferencedDynamicCollections();
+	CollectionContainers.Add(CollectionContainer);
+	FCollectionContainerHandles& Handles = CollectionContainerHandles.AddDefaulted_GetRef();
 
-	// Will trigger a re-filter with the new collections
-	BroadcastChangedEvent();
-}
+	Handles.OnIsHiddenChangedHandle = CollectionContainer->OnIsHiddenChanged().AddRaw(this, &FFrontendFilter_Text::HandleIsHiddenChanged);
+	Handles.OnCollectionCreatedHandle = CollectionContainer->OnCollectionCreated().AddRaw(this, &FFrontendFilter_Text::HandleCollectionCreated);
+	Handles.OnCollectionDestroyedHandle = CollectionContainer->OnCollectionDestroyed().AddRaw(this, &FFrontendFilter_Text::HandleCollectionDestroyed);
+	Handles.OnCollectionRenamedHandle = CollectionContainer->OnCollectionRenamed().AddRaw(this, &FFrontendFilter_Text::HandleCollectionRenamed);
+	Handles.OnCollectionUpdatedHandle = CollectionContainer->OnCollectionUpdated().AddRaw(this, &FFrontendFilter_Text::HandleCollectionUpdated);
 
-void FFrontendFilter_Text::HandleCollectionDestroyed(const FCollectionNameType& Collection)
-{
-	if (ReferencedDynamicCollections.Contains(Collection))
+	if (!CollectionContainer->IsHidden())
 	{
 		RebuildReferencedDynamicCollections();
 
@@ -680,16 +701,90 @@ void FFrontendFilter_Text::HandleCollectionDestroyed(const FCollectionNameType& 
 	}
 }
 
-void FFrontendFilter_Text::HandleCollectionRenamed(const FCollectionNameType& OriginalCollection, const FCollectionNameType& NewCollection)
+void FFrontendFilter_Text::HandleCollectionContainerDestroyed(const TSharedRef<ICollectionContainer>& CollectionContainer)
 {
-	int32 FoundIndex = INDEX_NONE;
-	if (ReferencedDynamicCollections.Find(OriginalCollection, FoundIndex))
+	int32 Index;
+	if (CollectionContainers.Find(CollectionContainer, Index))
 	{
-		ReferencedDynamicCollections[FoundIndex] = NewCollection;
+		{
+			FCollectionContainerHandles& Handles = CollectionContainerHandles[Index];
+
+			CollectionContainer->OnIsHiddenChanged().Remove(Handles.OnIsHiddenChangedHandle);
+			CollectionContainer->OnCollectionCreated().Remove(Handles.OnCollectionCreatedHandle);
+			CollectionContainer->OnCollectionDestroyed().Remove(Handles.OnCollectionDestroyedHandle);
+			CollectionContainer->OnCollectionRenamed().Remove(Handles.OnCollectionRenamedHandle);
+			CollectionContainer->OnCollectionUpdated().Remove(Handles.OnCollectionUpdatedHandle);
+		}
+
+		CollectionContainers.RemoveAt(Index);
+		CollectionContainerHandles.RemoveAt(Index);
+
+		if (ReferencedDynamicCollections.ContainsByPredicate([&CollectionContainer](const FCollectionRef& DynamicCollection)
+			{
+				return DynamicCollection.Container == CollectionContainer;
+			}))
+		{
+			RebuildReferencedDynamicCollections();
+
+			// Will trigger a re-filter with the new collections
+			BroadcastChangedEvent();
+		}
 	}
 }
 
-void FFrontendFilter_Text::HandleCollectionUpdated(const FCollectionNameType& Collection)
+void FFrontendFilter_Text::HandleIsHiddenChanged(ICollectionContainer& CollectionContainer, bool bIsHidden)
+{
+	if (!bIsHidden || ReferencedDynamicCollections.ContainsByPredicate([&CollectionContainer](const FCollectionRef& DynamicCollection)
+		{
+			return DynamicCollection.Container.Get() == &CollectionContainer;
+		}))
+	{
+		RebuildReferencedDynamicCollections();
+
+		// Will trigger a re-filter with the new collections
+		BroadcastChangedEvent();
+	}
+}
+
+void FFrontendFilter_Text::HandleCollectionCreated(ICollectionContainer& CollectionContainer, const FCollectionNameType& Collection)
+{
+	RebuildReferencedDynamicCollections();
+
+	// Will trigger a re-filter with the new collections
+	BroadcastChangedEvent();
+}
+
+void FFrontendFilter_Text::HandleCollectionDestroyed(ICollectionContainer& CollectionContainer, const FCollectionNameType& Collection)
+{
+	if (ReferencedDynamicCollections.ContainsByPredicate([&CollectionContainer, &Collection](const FCollectionRef& DynamicCollection)
+		{
+			return DynamicCollection.Container.Get() == &CollectionContainer &&
+				DynamicCollection.Name == Collection.Name &&
+				DynamicCollection.Type == Collection.Type;
+		}))
+	{
+		RebuildReferencedDynamicCollections();
+
+		// Will trigger a re-filter with the new collections
+		BroadcastChangedEvent();
+	}
+}
+
+void FFrontendFilter_Text::HandleCollectionRenamed(ICollectionContainer& CollectionContainer, const FCollectionNameType& OriginalCollection, const FCollectionNameType& NewCollection)
+{
+	for (FCollectionRef& DynamicCollection : ReferencedDynamicCollections)
+	{
+		if (DynamicCollection.Container.Get() == &CollectionContainer &&
+			DynamicCollection.Name == OriginalCollection.Name &&
+			DynamicCollection.Type == OriginalCollection.Type)
+		{
+			DynamicCollection.Name = NewCollection.Name;
+			DynamicCollection.Type = NewCollection.Type;
+		}
+	}
+}
+
+void FFrontendFilter_Text::HandleCollectionUpdated(ICollectionContainer& CollectionContainer, const FCollectionNameType& Collection)
 {
 	RebuildReferencedDynamicCollections();
 
@@ -699,7 +794,7 @@ void FFrontendFilter_Text::HandleCollectionUpdated(const FCollectionNameType& Co
 
 void FFrontendFilter_Text::RebuildReferencedDynamicCollections()
 {
-	TextFilterExpressionEvaluator.TestTextFilter(FFrontendFilter_GatherDynamicCollectionsExpressionContext(ReferencedDynamicCollections));
+	TextFilterExpressionEvaluator.TestTextFilter(FFrontendFilter_GatherDynamicCollectionsExpressionContext(CollectionContainers, ReferencedDynamicCollections));
 }
 
 /////////////////////////////////////////

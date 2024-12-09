@@ -39,6 +39,7 @@
 #include "MeshCardRepresentation.h"
 #include "Templates/UniquePtr.h"
 #include "CollectionManagerModule.h"
+#include "ICollectionContainer.h"
 #include "ICollectionManager.h"
 #include "WorldPartition/WorldPartitionActorDescInstance.h"
 #include "Async/ParallelFor.h"
@@ -556,11 +557,15 @@ bool UGatherTextFromAssetsCommandlet::BuildCollectionFilter(FARFilter& InOutFilt
 	bool bHasFailedToGetACollection = false;
 	FCollectionManagerModule& CollectionManagerModule = FCollectionManagerModule::GetModule();
 	ICollectionManager& CollectionManager = CollectionManagerModule.Get();
-	for (const FString& CollectionName : CollectionFilters)
+	for (const FString& CollectionFilter : CollectionFilters)
 	{
-		if (!CollectionManager.GetObjectsInCollection(FName(*CollectionName), ECollectionShareType::CST_All, InOutFilter.SoftObjectPaths, ECollectionRecursionFlags::SelfAndChildren))
+		TSharedPtr<ICollectionContainer> CollectionContainer;
+		FName CollectionName;
+		ECollectionShareType::Type ShareType = ECollectionShareType::CST_All;
+		if (!CollectionManager.TryParseCollectionPath(CollectionFilter, &CollectionContainer, &CollectionName, &ShareType) ||
+			!CollectionContainer->GetObjectsInCollection(CollectionName, ShareType, InOutFilter.SoftObjectPaths, ECollectionRecursionFlags::SelfAndChildren))
 		{
-			UE_LOG(LogGatherTextFromAssetsCommandlet, Error, TEXT("Failed get objects in specified collection: %s"), *CollectionName);
+			UE_LOG(LogGatherTextFromAssetsCommandlet, Error, TEXT("Failed get objects in specified collection: %s"), *CollectionFilter);
 			bHasFailedToGetACollection = true;
 		}
 	}
@@ -1683,15 +1688,19 @@ bool UGatherTextFromAssetsCommandlet::ConfigureFromScript(const FString& GatherT
 
 	// Collections
 	GetStringArrayFromConfig(*SectionName, TEXT("CollectionFilters"), CollectionFilters, GatherTextConfigPath);
-	for (const FString& CollectionName : CollectionFilters)
+	for (const FString& CollectionFilter : CollectionFilters)
 	{
 		FCollectionManagerModule& CollectionManagerModule = FCollectionManagerModule::GetModule();
 		ICollectionManager& CollectionManager = CollectionManagerModule.Get();
 
-		const bool bDoesCollectionExist = CollectionManager.CollectionExists(FName(*CollectionName), ECollectionShareType::CST_All);
+		TSharedPtr<ICollectionContainer> CollectionContainer;
+		FName CollectionName;
+		ECollectionShareType::Type ShareType = ECollectionShareType::CST_All;
+		const bool bDoesCollectionExist = CollectionManager.TryParseCollectionPath(CollectionFilter, &CollectionContainer, &CollectionName, &ShareType) &&
+			CollectionContainer->CollectionExists(CollectionName, ShareType);
 		if (!bDoesCollectionExist)
 		{
-			UE_LOG(LogGatherTextFromAssetsCommandlet, Error, TEXT("Failed to find a collection with name \"%s\", collection does not exist."), *CollectionName);
+			UE_LOG(LogGatherTextFromAssetsCommandlet, Error, TEXT("Failed to find collection \"%s\", collection does not exist."), *CollectionFilter);
 			bHasFatalError = true;
 		}
 	}

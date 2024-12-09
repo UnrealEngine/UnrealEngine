@@ -26,6 +26,7 @@
 #include "HAL/LowLevelMemTracker.h"
 #include "HAL/PlatformFileManager.h"
 #include "Hash/xxhash.h"
+#include "ICollectionContainer.h"
 #include "ICollectionManager.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Misc/App.h"
@@ -1115,10 +1116,10 @@ void FAssetRegistryGenerator::UpdateCollectionAssetData()
 	// Build the list of collections we should tag for each asset
 	TMap<FSoftObjectPath, TArray<FName>> AssetPathsToCollectionTags;
 	{
-		ICollectionManager& CollectionManager = FCollectionManagerModule::GetModule().Get();
+		const TSharedRef<ICollectionContainer>& CollectionContainer = FCollectionManagerModule::GetModule().Get().GetProjectCollectionContainer();
 
 		TArray<FCollectionNameType> CollectionNamesToTag;
-		CollectionManager.GetCollections(CollectionNamesToTag);
+		CollectionContainer->GetCollections(CollectionNamesToTag);
 		if (bTagAllCollections)
 		{
 			CollectionNamesToTag.RemoveAll([&CollectionsToIncludeOrExclude](const FCollectionNameType& CollectionNameAndType)
@@ -1140,7 +1141,7 @@ void FAssetRegistryGenerator::UpdateCollectionAssetData()
 			const FName CollectionTagName = *FString::Printf(TEXT("%s%s"), FAssetData::GetCollectionTagPrefix(), *CollectionNameToTag.Name.ToString());
 
 			TmpAssetPaths.Reset();
-			CollectionManager.GetAssetsInCollection(CollectionNameToTag.Name, CollectionNameToTag.Type, TmpAssetPaths);
+			CollectionContainer->GetAssetsInCollection(CollectionNameToTag.Name, CollectionNameToTag.Type, TmpAssetPaths);
 
 			for (const FSoftObjectPath& AssetPath : TmpAssetPaths)
 			{
@@ -2601,52 +2602,6 @@ FString FAssetRegistryGenerator::FGetShortestReferenceChain::Get(FName TargetPac
 		Result << TEXT("->") << Chain[Index];
 	}
 	return FString(Result);
-}
-
-bool FAssetRegistryGenerator::CreateOrEmptyCollection(FName CollectionName)
-{
-	ICollectionManager& CollectionManager = FCollectionManagerModule::GetModule().Get();
-
-	if (CollectionManager.CollectionExists(CollectionName, ECollectionShareType::CST_Local))
-	{
-		return CollectionManager.EmptyCollection(CollectionName, ECollectionShareType::CST_Local);
-	}
-	else if (CollectionManager.CreateCollection(CollectionName, ECollectionShareType::CST_Local, ECollectionStorageMode::Static))
-	{
-		return true;
-	}
-
-	return false;
-}
-
-void FAssetRegistryGenerator::WriteCollection(FName CollectionName, const TArray<FName>& PackageNames)
-{
-	if (CreateOrEmptyCollection(CollectionName))
-	{
-		TArray<FSoftObjectPath> AssetPaths;
-
-		// Convert package names to asset names
-		for (const FName& Name : PackageNames)
-		{
-			FString PackageName = Name.ToString();
-			int32 LastPathDelimiter;
-			if (PackageName.FindLastChar(TEXT('/'), /*out*/ LastPathDelimiter))
-			{
-				const FString AssetName = PackageName.Mid(LastPathDelimiter + 1);
-				PackageName = PackageName + FString(TEXT(".")) + AssetName;
-			}
-			AssetPaths.Add(FSoftObjectPath(PackageName));
-		}
-
-		ICollectionManager& CollectionManager = FCollectionManagerModule::GetModule().Get();
-		CollectionManager.AddToCollection(CollectionName, ECollectionShareType::CST_Local, AssetPaths);
-
-		UE_LOG(LogAssetRegistryGenerator, Log, TEXT("Updated collection %s"), *CollectionName.ToString());
-	}
-	else
-	{
-		UE_LOG(LogAssetRegistryGenerator, Warning, TEXT("Failed to update collection %s"), *CollectionName.ToString());
-	}
 }
 
 int32 FAssetRegistryGenerator::GetPakchunkIndex(int32 ChunkId) const

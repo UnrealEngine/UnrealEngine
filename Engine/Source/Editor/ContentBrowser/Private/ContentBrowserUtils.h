@@ -17,6 +17,7 @@
 
 class FPathPermissionList;
 class FSlateRect;
+class ICollectionContainer;
 class SAssetView;
 class SFilterList;
 class SPathView;
@@ -93,8 +94,8 @@ namespace ContentBrowserUtils
 	/** Given a Folder, work out the small version of the BrushName and ShadowBrushName to use for it */
 	bool TryGetFolderBrushAndShadowNameSmall(const FContentBrowserItem& InFolder, FName& OutBrushName, FName& OutShadowBrushName);
 
-	/** Check to see whether the given path is rooted against a collection directory, optionally extracting the collection name and share type from the path */
-	bool IsCollectionPath(const FString& InPath, FName* OutCollectionName = nullptr, ECollectionShareType::Type* OutCollectionShareType = nullptr);
+	/** Check to see whether the given path is rooted against a collection directory, optionally extracting the collection container, name and share type from the path */
+	bool IsCollectionPath(const FString& InPath, TSharedPtr<ICollectionContainer>* OutCollectionContainer = nullptr, FName* OutCollectionName = nullptr, ECollectionShareType::Type* OutCollectionShareType = nullptr);
 
 	/** Given an array of paths, work out how many are rooted against class roots, and how many are rooted against asset roots */
 	void CountPathTypes(const TArray<FString>& InPaths, int32& OutNumAssetPaths, int32& OutNumClassPaths);

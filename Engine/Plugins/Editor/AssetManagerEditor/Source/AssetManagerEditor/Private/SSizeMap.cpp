@@ -17,7 +17,9 @@
 #include "AssetManagerEditorCommands.h"
 #include "DragAndDrop/AssetDragDropOp.h"
 #include "CollectionManagerModule.h"
+#include "ICollectionContainer.h"
 #include "ICollectionManager.h"
+#include "ICollectionSource.h"
 #include "Misc/ScopedSlowTask.h"
 #include "STreeMap.h"
 #include "Subsystems/AssetEditorSubsystem.h"
@@ -178,15 +180,18 @@ void SSizeMap::Construct(const FArguments& InArgs)
 
 	Commands->MapAction(
 		FAssetManagerEditorCommands::Get().MakeLocalCollectionWithDependencies,
-		FExecuteAction::CreateSP(this, &SSizeMap::MakeCollectionWithDependencies, ECollectionShareType::CST_Local));
+		FExecuteAction::CreateSP(this, &SSizeMap::MakeCollectionWithDependencies, ECollectionShareType::CST_Local),
+		FCanExecuteAction::CreateSP(this, &SSizeMap::CanMakeCollectionWithDependencies, ECollectionShareType::CST_Local));
 
 	Commands->MapAction(
 		FAssetManagerEditorCommands::Get().MakePrivateCollectionWithDependencies,
-		FExecuteAction::CreateSP(this, &SSizeMap::MakeCollectionWithDependencies, ECollectionShareType::CST_Private));
+		FExecuteAction::CreateSP(this, &SSizeMap::MakeCollectionWithDependencies, ECollectionShareType::CST_Private),
+		FCanExecuteAction::CreateSP(this, &SSizeMap::CanMakeCollectionWithDependencies, ECollectionShareType::CST_Private));
 
 	Commands->MapAction(
 		FAssetManagerEditorCommands::Get().MakeSharedCollectionWithDependencies,
-		FExecuteAction::CreateSP(this, &SSizeMap::MakeCollectionWithDependencies, ECollectionShareType::CST_Shared));
+		FExecuteAction::CreateSP(this, &SSizeMap::MakeCollectionWithDependencies, ECollectionShareType::CST_Shared),
+		FCanExecuteAction::CreateSP(this, &SSizeMap::CanMakeCollectionWithDependencies, ECollectionShareType::CST_Shared));
 
 	CurrentRegistrySource = EditorModule->GetCurrentRegistrySource(false);
 	bMemorySizeCached = false;
@@ -1120,8 +1125,33 @@ void SSizeMap::GetReferencedPackages(TSet<FName>& OutPackageNames, TSharedPtr<FT
 	}
 }
 
+bool SSizeMap::CanMakeCollectionWithDependencies(ECollectionShareType::Type ShareType) const
+{
+	return CanMakeCollectionWithDependencies(FCollectionManagerModule::GetModule().Get().GetProjectCollectionContainer(), ShareType);
+}
+
 void SSizeMap::MakeCollectionWithDependencies(ECollectionShareType::Type ShareType)
 {
+	MakeCollectionWithDependencies(FCollectionManagerModule::GetModule().Get().GetProjectCollectionContainer(), ShareType);
+}
+
+bool SSizeMap::CanMakeCollectionWithDependencies(TSharedPtr<ICollectionContainer> CollectionContainer, ECollectionShareType::Type ShareType) const
+{
+	if (!ensure(CollectionContainer))
+	{
+		return false;
+	}
+
+	return !CollectionContainer->IsReadOnly(ShareType) && GetCurrentTreeNode(false).IsValid();
+}
+
+void SSizeMap::MakeCollectionWithDependencies(TSharedPtr<ICollectionContainer> CollectionContainer, ECollectionShareType::Type ShareType)
+{
+	if (!ensure(CollectionContainer))
+	{
+		return;
+	}
+
 	TSharedPtr<FTreeMapNodeData> ReturnTreeNode = GetCurrentTreeNode(true);
 
 	if (ReturnTreeNode.IsValid())
@@ -1129,7 +1159,6 @@ void SSizeMap::MakeCollectionWithDependencies(ECollectionShareType::Type ShareTy
 		TSet<FName> PackageNameSet;
 		GetReferencedPackages(PackageNameSet, ReturnTreeNode, true);
 
-		FCollectionManagerModule& CollectionManagerModule = FCollectionManagerModule::GetModule();
 		FString ShortName = ReturnTreeNode->LogicalName.Replace(TEXT(":"), TEXT("_"));
 		if (ShortName.StartsWith(TEXT("/")))
 		{
@@ -1139,9 +1168,9 @@ void SSizeMap::MakeCollectionWithDependencies(ECollectionShareType::Type ShareTy
 		FText CollectionNameAsText = FText::Format(LOCTEXT("DependenciesForAssetNames", "{0}_SizeMapDependencies"), FText::AsCultureInvariant(ShortName));
 
 		FName CollectionName;
-		CollectionManagerModule.Get().CreateUniqueCollectionName(*CollectionNameAsText.ToString(), ShareType, CollectionName);
+		CollectionContainer->CreateUniqueCollectionName(*CollectionNameAsText.ToString(), ShareType, CollectionName);
 
-		IAssetManagerEditorModule::Get().WriteCollection(CollectionName, ShareType, PackageNameSet.Array(), true);
+		IAssetManagerEditorModule::Get().WriteCollection(*CollectionContainer, CollectionName, ShareType, PackageNameSet.Array(), true);
 	}
 }
 
@@ -1164,11 +1193,38 @@ void SSizeMap::OnTreeMapNodeRightClicked(FTreeMapNodeData& TreeMapNodeData, cons
 		MenuBuilder.AddMenuEntry(FAssetManagerEditorCommands::Get().ViewReferences);
 		MenuBuilder.AddMenuEntry(FAssetManagerEditorCommands::Get().ViewAssetAudit);
 		MenuBuilder.AddMenuEntry(FAssetManagerEditorCommands::Get().AuditReferencedObjects);
-		MenuBuilder.AddSubMenu(
-			LOCTEXT("MakeCollectionWithTitle", "Make Collection With References"),
-			LOCTEXT("MakeCollectionWithTooltip", "Makes a collection with all assets referenced by this node."),
-			FNewMenuDelegate::CreateSP(this, &SSizeMap::GetMakeCollectionWithDependenciesSubMenu)
-		);
+
+		ICollectionManager& CollectionManager = FCollectionManagerModule::GetModule().Get();
+
+		TArray<TSharedPtr<ICollectionContainer>> CollectionContainers;
+		CollectionManager.GetVisibleCollectionContainers(CollectionContainers);
+
+		if (!CollectionContainers.IsEmpty())
+		{
+			FNewMenuDelegate SubMenu;
+			if (CollectionContainers.Num() == 1)
+			{
+				if (CollectionContainers[0] == CollectionManager.GetProjectCollectionContainer())
+				{
+					// Use the command version to show key bindings.
+					SubMenu = FNewMenuDelegate::CreateSP(this, &SSizeMap::GetMakeCollectionWithDependenciesShareTypeSubMenu);
+				}
+				else
+				{
+					SubMenu = FNewMenuDelegate::CreateSP(this, &SSizeMap::GetMakeCollectionWithDependenciesShareTypeSubMenu, CollectionContainers[0]);
+				}
+			}
+			else
+			{
+				// Create a sub menu to select the collection container.
+				SubMenu = FNewMenuDelegate::CreateSP(this, &SSizeMap::GetMakeCollectionWithDependenciesCollectionContainersSubMenu, MoveTemp(CollectionContainers));
+			}
+			MenuBuilder.AddSubMenu(
+				LOCTEXT("MakeCollectionWithTitle", "Make Collection With References"),
+				LOCTEXT("MakeCollectionWithTooltip", "Makes a collection with all assets referenced by this node."),
+				MoveTemp(SubMenu)
+			);
+		}
 	}
 	MenuBuilder.EndSection();
 
@@ -1177,22 +1233,82 @@ void SSizeMap::OnTreeMapNodeRightClicked(FTreeMapNodeData& TreeMapNodeData, cons
 	FSlateApplication::Get().PushMenu(AsShared(), WidgetPath, MenuBuilder.MakeWidget(), MouseEvent.GetScreenSpacePosition(), FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu));
 }
 
-void SSizeMap::GetMakeCollectionWithDependenciesSubMenu(FMenuBuilder& MenuBuilder)
+void SSizeMap::GetMakeCollectionWithDependenciesCollectionContainersSubMenu(FMenuBuilder& MenuBuilder, TArray<TSharedPtr<ICollectionContainer>> CollectionContainers)
+{
+	const TSharedRef<ICollectionContainer>& ProjectCollectionContainer = FCollectionManagerModule::GetModule().Get().GetProjectCollectionContainer();
+
+	MenuBuilder.BeginSection(NAME_None, LOCTEXT("MakeCollectionWithCollectionContainersMenuHeading", "Collection Containers"));
+
+	for (const TSharedPtr<ICollectionContainer>& CollectionContainer : CollectionContainers)
+	{
+		FNewMenuDelegate SubMenu;
+		if (CollectionContainer == ProjectCollectionContainer)
+		{
+			// Use the command version to show key bindings.
+			SubMenu = FNewMenuDelegate::CreateSP(this, &SSizeMap::GetMakeCollectionWithDependenciesShareTypeSubMenu);
+		}
+		else
+		{
+			SubMenu = FNewMenuDelegate::CreateSP(this, &SSizeMap::GetMakeCollectionWithDependenciesShareTypeSubMenu, CollectionContainer);
+		}
+		MenuBuilder.AddSubMenu(
+			CollectionContainer->GetCollectionSource()->GetTitle(),
+			TAttribute<FText>(),
+			MoveTemp(SubMenu));
+	}
+
+	MenuBuilder.EndSection();
+}
+
+void SSizeMap::GetMakeCollectionWithDependenciesShareTypeSubMenu(FMenuBuilder& MenuBuilder)
 {
 	MenuBuilder.AddMenuEntry(FAssetManagerEditorCommands::Get().MakeLocalCollectionWithDependencies,
-		NAME_None, TAttribute<FText>(),
+		NAME_None,
+		ECollectionShareType::ToText(ECollectionShareType::CST_Local),
 		ECollectionShareType::GetDescription(ECollectionShareType::CST_Local),
 		FSlateIcon(FAppStyle::GetAppStyleSetName(), ECollectionShareType::GetIconStyleName(ECollectionShareType::CST_Local))
 	);
 	MenuBuilder.AddMenuEntry(FAssetManagerEditorCommands::Get().MakePrivateCollectionWithDependencies,
-		NAME_None, TAttribute<FText>(),
+		NAME_None,
+		ECollectionShareType::ToText(ECollectionShareType::CST_Private),
 		ECollectionShareType::GetDescription(ECollectionShareType::CST_Private),
 		FSlateIcon(FAppStyle::GetAppStyleSetName(), ECollectionShareType::GetIconStyleName(ECollectionShareType::CST_Private))
 	);
 	MenuBuilder.AddMenuEntry(FAssetManagerEditorCommands::Get().MakeSharedCollectionWithDependencies,
-		NAME_None, TAttribute<FText>(),
+		NAME_None,
+		ECollectionShareType::ToText(ECollectionShareType::CST_Shared),
 		ECollectionShareType::GetDescription(ECollectionShareType::CST_Shared),
 		FSlateIcon(FAppStyle::GetAppStyleSetName(), ECollectionShareType::GetIconStyleName(ECollectionShareType::CST_Shared))
+	);
+}
+
+void SSizeMap::GetMakeCollectionWithDependenciesShareTypeSubMenu(class FMenuBuilder& MenuBuilder, TSharedPtr<ICollectionContainer> CollectionContainer)
+{
+	MenuBuilder.AddMenuEntry(
+		ECollectionShareType::ToText(ECollectionShareType::CST_Local),
+		ECollectionShareType::GetDescription(ECollectionShareType::CST_Local),
+		FSlateIcon(FAppStyle::GetAppStyleSetName(), ECollectionShareType::GetIconStyleName(ECollectionShareType::CST_Local)),
+		FUIAction(
+			FExecuteAction::CreateSP(this, &SSizeMap::MakeCollectionWithDependencies, CollectionContainer, ECollectionShareType::CST_Local),
+			FCanExecuteAction::CreateSP(this, &SSizeMap::CanMakeCollectionWithDependencies, CollectionContainer, ECollectionShareType::CST_Local))
+	);
+
+	MenuBuilder.AddMenuEntry(
+		ECollectionShareType::ToText(ECollectionShareType::CST_Private),
+		ECollectionShareType::GetDescription(ECollectionShareType::CST_Private),
+		FSlateIcon(FAppStyle::GetAppStyleSetName(), ECollectionShareType::GetIconStyleName(ECollectionShareType::CST_Private)),
+		FUIAction(
+			FExecuteAction::CreateSP(this, &SSizeMap::MakeCollectionWithDependencies, CollectionContainer, ECollectionShareType::CST_Private),
+			FCanExecuteAction::CreateSP(this, &SSizeMap::CanMakeCollectionWithDependencies, CollectionContainer, ECollectionShareType::CST_Private))
+	);
+
+	MenuBuilder.AddMenuEntry(
+		ECollectionShareType::ToText(ECollectionShareType::CST_Shared),
+		ECollectionShareType::GetDescription(ECollectionShareType::CST_Shared),
+		FSlateIcon(FAppStyle::GetAppStyleSetName(), ECollectionShareType::GetIconStyleName(ECollectionShareType::CST_Shared)),
+		FUIAction(
+			FExecuteAction::CreateSP(this, &SSizeMap::MakeCollectionWithDependencies, CollectionContainer, ECollectionShareType::CST_Shared),
+			FCanExecuteAction::CreateSP(this, &SSizeMap::CanMakeCollectionWithDependencies, CollectionContainer, ECollectionShareType::CST_Shared))
 	);
 }
 

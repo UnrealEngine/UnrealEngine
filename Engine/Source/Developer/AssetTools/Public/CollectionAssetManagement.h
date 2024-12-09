@@ -7,15 +7,22 @@
 #include "CollectionManagerTypes.h"
 #include "Styling/SlateTypes.h"
 
+class ICollectionContainer;
+
 /** Handles the collection management for the given assets */
 class ASSETTOOLS_API FCollectionAssetManagement
 {
 public:
 	/** Constructor */
+	UE_DEPRECATED(5.6, "Use the ICollectionContainer constructor instead.")
 	FCollectionAssetManagement();
+	explicit FCollectionAssetManagement(const TSharedRef<ICollectionContainer>& InCollectionContainer);
+	FCollectionAssetManagement(const FCollectionAssetManagement&) = delete;
 
 	/** Destructor */
 	~FCollectionAssetManagement();
+
+	FCollectionAssetManagement& operator=(const FCollectionAssetManagement&) = delete;
 
 	/** Set the assets that we are currently observing and managing the collection state of */
 	void SetCurrentAssets(const TArray<FAssetData>& CurrentAssets);
@@ -43,19 +50,21 @@ private:
 	void UpdateAssetManagementState();
 
 	/** Handles an on collection renamed event */
-	void HandleCollectionRenamed(const FCollectionNameType& OriginalCollection, const FCollectionNameType& NewCollection);
+	void HandleCollectionRenamed(ICollectionContainer&, const FCollectionNameType& OriginalCollection, const FCollectionNameType& NewCollection);
 
 	/** Handles an on collection updated event */
-	void HandleCollectionUpdated(const FCollectionNameType& Collection);
+	void HandleCollectionUpdated(ICollectionContainer&, const FCollectionNameType& Collection);
 
 	/** Handles an on collection destroyed event */
-	void HandleCollectionDestroyed(const FCollectionNameType& Collection);
+	void HandleCollectionDestroyed(ICollectionContainer&, const FCollectionNameType& Collection);
 
 	/** Handles assets being added to a collection */
-	void HandleAssetsAddedToCollection(const FCollectionNameType& Collection, TConstArrayView<FSoftObjectPath> AssetsAdded);
+	void HandleAssetsAddedToCollection(ICollectionContainer&, const FCollectionNameType& Collection, TConstArrayView<FSoftObjectPath> AssetsAdded);
 
 	/** Handles assets being removed from a collection */
-	void HandleAssetsRemovedFromCollection(const FCollectionNameType& Collection, TConstArrayView<FSoftObjectPath> AssetsRemoved);
+	void HandleAssetsRemovedFromCollection(ICollectionContainer&, const FCollectionNameType& Collection, TConstArrayView<FSoftObjectPath> AssetsRemoved);
+
+	TSharedRef<ICollectionContainer> CollectionContainer;
 
 	/** Set of asset paths that we are currently observing and managing the collection state of */
 	TSet<FSoftObjectPath> CurrentAssetPaths;

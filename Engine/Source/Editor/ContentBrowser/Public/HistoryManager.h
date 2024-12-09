@@ -5,6 +5,7 @@
 #include "Containers/Array.h"
 #include "Containers/Set.h"
 #include "Containers/SparseArray.h"
+#include "ContentSources.h"
 #include "CoreMinimal.h"
 #include "Delegates/Delegate.h"
 #include "Internationalization/Text.h"
@@ -46,10 +47,25 @@ struct FSelectionData
 /** The history data object, storing all important history data */
 struct FHistoryData
 {
+	FHistoryData() = default;
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+	FHistoryData(const FHistoryData&) = default;
+	FHistoryData(FHistoryData&&) = default;
+
+	FHistoryData& operator=(const FHistoryData&) = default;
+	FHistoryData& operator=(FHistoryData&&) = default;
+
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 	/** History Description */
 	FText HistoryDesc;
 
 	/** The base set of filters on the asset view which includes selected paths and collections */
+	FContentSources ContentSources;
+
+	UE_DEPRECATED(5.6, "Use ContentSources instead.")
 	FSourcesData SourcesData;
 
 	/** The selection data from before the sources changed */

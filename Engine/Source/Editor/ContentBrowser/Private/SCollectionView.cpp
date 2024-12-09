@@ -2,10 +2,11 @@
 
 #include "SCollectionView.h"
 
+#include "Algo/AllOf.h"
+#include "Algo/Transform.h"
 #include "AssetRegistry/AssetData.h"
 #include "CollectionAssetManagement.h"
 #include "CollectionContextMenu.h"
-#include "CollectionManagerModule.h"
 #include "CollectionViewTypes.h"
 #include "CollectionViewUtils.h"
 #include "ContentBrowserConfig.h"
@@ -27,6 +28,7 @@
 #include "Framework/Views/ITypedTableView.h"
 #include "GenericPlatform/ICursor.h"
 #include "HistoryManager.h"
+#include "ICollectionContainer.h"
 #include "ICollectionManager.h"
 #include "ISourceControlModule.h"
 #include "ISourceControlProvider.h"
@@ -48,7 +50,6 @@
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "SAssetTagItem.h"
 #include "SlotBase.h"
-#include "SourcesData.h"
 #include "SourcesSearch.h"
 #include "SourcesViewWidgets.h"
 #include "TelemetryRouter.h"
@@ -74,10 +75,6 @@ class SWidget;
 struct FSlateBrush;
 
 #define LOCTEXT_NAMESPACE "ContentBrowser"
-
-// Workaround to hide Save As Collection buttons until collections support the AliasDataSource
-bool bHideSaveCollectionButton = false;
-FAutoConsoleVariableRef CVarHideSaveSearchButton(TEXT("ContentBrowser.HideSaveCollectionButton"), bHideSaveCollectionButton, TEXT("Hide the Content Browser button to save search as a dynamic collection."));
 
 namespace CollectionViewFilter
 {
@@ -136,15 +133,18 @@ void SCollectionView::Construct( const FArguments& InArgs )
 	bQueueSCCRefresh = true;
 
 	IsDocked = InArgs._IsDocked;
+	CollectionContainer = InArgs._CollectionContainer;
 
-	FCollectionManagerModule& CollectionManagerModule = FCollectionManagerModule::GetModule();
-	CollectionManagerModule.Get().OnCollectionCreated().AddSP( this, &SCollectionView::HandleCollectionCreated );
-	CollectionManagerModule.Get().OnCollectionRenamed().AddSP( this, &SCollectionView::HandleCollectionRenamed );
-	CollectionManagerModule.Get().OnCollectionReparented().AddSP( this, &SCollectionView::HandleCollectionReparented );
-	CollectionManagerModule.Get().OnCollectionDestroyed().AddSP( this, &SCollectionView::HandleCollectionDestroyed );
-	CollectionManagerModule.Get().OnCollectionUpdated().AddSP( this, &SCollectionView::HandleCollectionUpdated );
-	CollectionManagerModule.Get().OnAssetsAddedToCollection().AddSP( this, &SCollectionView::HandleAssetsAddedToCollection );
-	CollectionManagerModule.Get().OnAssetsRemovedFromCollection().AddSP( this, &SCollectionView::HandleAssetsRemovedFromCollection );
+	if (CollectionContainer)
+	{
+		CollectionContainer->OnCollectionCreated().AddSP(this, &SCollectionView::HandleCollectionCreated);
+		CollectionContainer->OnCollectionRenamed().AddSP(this, &SCollectionView::HandleCollectionRenamed);
+		CollectionContainer->OnCollectionReparented().AddSP(this, &SCollectionView::HandleCollectionReparented);
+		CollectionContainer->OnCollectionDestroyed().AddSP(this, &SCollectionView::HandleCollectionDestroyed);
+		CollectionContainer->OnCollectionUpdated().AddSP(this, &SCollectionView::HandleCollectionUpdated);
+		CollectionContainer->OnAssetsAddedToCollection().AddSP(this, &SCollectionView::HandleAssetsAddedToCollection);
+		CollectionContainer->OnAssetsRemovedFromCollection().AddSP(this, &SCollectionView::HandleAssetsRemovedFromCollection);
+	}
 
 	ISourceControlModule::Get().RegisterProviderChanged(FSourceControlProviderChanged::FDelegate::CreateSP(this, &SCollectionView::HandleSourceControlProviderChanged));
 	SourceControlStateChangedDelegateHandle = ISourceControlModule::Get().GetProvider().RegisterSourceControlStateChanged_Handle(FSourceControlStateChanged::FDelegate::CreateSP(this, &SCollectionView::HandleSourceControlStateChanged));
@@ -159,9 +159,9 @@ void SCollectionView::Construct( const FArguments& InArgs )
 		));
 	CollectionItemTextFilter->OnChanged().AddSP(this, &SCollectionView::UpdateFilteredCollectionItems);
 
-	if ( InArgs._AllowQuickAssetManagement )
+	if ( CollectionContainer && InArgs._AllowQuickAssetManagement )
 	{
-		QuickAssetManagement = MakeShareable(new FCollectionAssetManagement());
+		QuickAssetManagement = MakeShareable(new FCollectionAssetManagement(CollectionContainer.ToSharedRef()));
 	}
 
 	FOnContextMenuOpening CollectionListContextMenuOpening;
@@ -208,7 +208,7 @@ void SCollectionView::Construct( const FArguments& InArgs )
 				.ToolTipText(LOCTEXT("AddCollectionButtonTooltip", "Add a collection."))
 				.OnClicked(this, &SCollectionView::OnAddCollectionClicked)
 				.ContentPadding( FMargin(2, 2) )
-				.Visibility(bAllowCollectionButtons ? EVisibility::Visible : EVisibility::Collapsed)
+				.Visibility(this, &SCollectionView::GetAddCollectionButtonVisibility)
 				[
 					SNew(SImage)
 					.Image(FAppStyle::Get().GetBrush("Icons.PlusCircle"))
@@ -274,12 +274,12 @@ bool SCollectionView::IsEmpty() const
 	return AvailableCollections.IsEmpty();
 }
 
-void SCollectionView::HandleCollectionCreated( const FCollectionNameType& Collection )
+void SCollectionView::HandleCollectionCreated( ICollectionContainer& InCollectionContainer, const FCollectionNameType& Collection )
 {
 	bQueueCollectionItemsUpdate = true;
 }
 
-void SCollectionView::HandleCollectionRenamed( const FCollectionNameType& OriginalCollection, const FCollectionNameType& NewCollection )
+void SCollectionView::HandleCollectionRenamed( ICollectionContainer& InCollectionContainer, const FCollectionNameType& OriginalCollection, const FCollectionNameType& NewCollection )
 {
 	bQueueCollectionItemsUpdate = true;
 
@@ -295,35 +295,35 @@ void SCollectionView::HandleCollectionRenamed( const FCollectionNameType& Origin
 	}
 }
 
-void SCollectionView::HandleCollectionReparented( const FCollectionNameType& Collection, const TOptional<FCollectionNameType>& OldParent, const TOptional<FCollectionNameType>& NewParent )
+void SCollectionView::HandleCollectionReparented( ICollectionContainer& InCollectionContainer, const FCollectionNameType& Collection, const TOptional<FCollectionNameType>& OldParent, const TOptional<FCollectionNameType>& NewParent )
 {
 	bQueueCollectionItemsUpdate = true;
 }
 
-void SCollectionView::HandleCollectionDestroyed( const FCollectionNameType& Collection )
+void SCollectionView::HandleCollectionDestroyed( ICollectionContainer& InCollectionContainer, const FCollectionNameType& Collection )
 {
 	bQueueCollectionItemsUpdate = true;
 }
 
-void SCollectionView::HandleCollectionUpdated( const FCollectionNameType& Collection )
+void SCollectionView::HandleCollectionUpdated( ICollectionContainer& InCollectionContainer, const FCollectionNameType& Collection )
 {
 	TSharedPtr<FCollectionItem> CollectionItemToUpdate = AvailableCollections.FindRef(Collection);
 	if (CollectionItemToUpdate.IsValid())
 	{
 		bQueueSCCRefresh = true;
-		CollectionItemToUpdate->CollectionColor = CollectionViewUtils::ResolveColor(Collection.Name, Collection.Type);
+		CollectionItemToUpdate->CollectionColor = CollectionViewUtils::ResolveColor(InCollectionContainer, Collection.Name, Collection.Type);
 		UpdateCollectionItemStatus(CollectionItemToUpdate.ToSharedRef());
 	}
 }
 
-void SCollectionView::HandleAssetsAddedToCollection( const FCollectionNameType& Collection, TConstArrayView<FSoftObjectPath> AssetsAdded )
+void SCollectionView::HandleAssetsAddedToCollection( ICollectionContainer& InCollectionContainer, const FCollectionNameType& Collection, TConstArrayView<FSoftObjectPath> AssetsAdded )
 {
-	HandleCollectionUpdated(Collection);
+	HandleCollectionUpdated(InCollectionContainer, Collection);
 }
 
-void SCollectionView::HandleAssetsRemovedFromCollection( const FCollectionNameType& Collection, TConstArrayView<FSoftObjectPath> AssetsRemoved )
+void SCollectionView::HandleAssetsRemovedFromCollection( ICollectionContainer& InCollectionContainer, const FCollectionNameType& Collection, TConstArrayView<FSoftObjectPath> AssetsRemoved )
 {
-	HandleCollectionUpdated(Collection);
+	HandleCollectionUpdated(InCollectionContainer, Collection);
 }
 
 void SCollectionView::HandleSourceControlProviderChanged(ISourceControlProvider& OldProvider, ISourceControlProvider& NewProvider)
@@ -348,12 +348,10 @@ void SCollectionView::UpdateCollectionItemStatus( const TSharedRef<FCollectionIt
 	TOptional<ECollectionItemStatus> NewStatus;
 
 	// Check IsModuleAvailable as we might be in the process of shutting down, and were notified due to the SCC provider being nulled out...
-	if (FCollectionManagerModule::IsModuleAvailable())
+	if (ensure(CollectionItem->CollectionContainer))
 	{
-		FCollectionManagerModule& CollectionManagerModule = FCollectionManagerModule::GetModule();
-
 		FCollectionStatusInfo StatusInfo;
-		if (CollectionManagerModule.Get().GetCollectionStatusInfo(CollectionItem->CollectionName, CollectionItem->CollectionType, StatusInfo))
+		if (CollectionItem->CollectionContainer->GetCollectionStatusInfo(CollectionItem->CollectionName, CollectionItem->CollectionType, StatusInfo))
 		{
 			NewObjectCount = StatusInfo.NumObjects;
 
@@ -412,30 +410,24 @@ void SCollectionView::UpdateCollectionItems()
 {
 	struct FGatherCollectionItems
 	{
-		FGatherCollectionItems()
-			: CollectionManagerModule(FCollectionManagerModule::GetModule())
+		static void GatherCollectionItems(const TSharedRef<ICollectionContainer>& InCollectionContainer, FAvailableCollectionsMap& OutAvailableCollections)
 		{
-		}
-
-		void GatherCollectionItems(FAvailableCollectionsMap& OutAvailableCollections)
-		{
-			OutAvailableCollections.Reset();
-
 			TArray<FCollectionNameType> RootCollections;
-			CollectionManagerModule.Get().GetRootCollections(RootCollections);
+			InCollectionContainer->GetRootCollections(RootCollections);
 
-			ProcessGatheredCollectionsAndRecurse(RootCollections, nullptr, OutAvailableCollections);
+			ProcessGatheredCollectionsAndRecurse(InCollectionContainer, RootCollections, nullptr, OutAvailableCollections);
 		}
 
-		void GatherChildCollectionItems(const TSharedPtr<FCollectionItem>& InParentCollectionItem, FAvailableCollectionsMap& OutAvailableCollections)
+	private:
+		static void GatherChildCollectionItems(const TSharedRef<ICollectionContainer>& InCollectionContainer, const TSharedPtr<FCollectionItem>& InParentCollectionItem, FAvailableCollectionsMap& OutAvailableCollections)
 		{
 			TArray<FCollectionNameType> ChildCollections;
-			CollectionManagerModule.Get().GetChildCollections(InParentCollectionItem->CollectionName, InParentCollectionItem->CollectionType, ChildCollections);
+			InCollectionContainer->GetChildCollections(InParentCollectionItem->CollectionName, InParentCollectionItem->CollectionType, ChildCollections);
 
-			ProcessGatheredCollectionsAndRecurse(ChildCollections, InParentCollectionItem, OutAvailableCollections);
+			ProcessGatheredCollectionsAndRecurse(InCollectionContainer, ChildCollections, InParentCollectionItem, OutAvailableCollections);
 		}
 
-		void ProcessGatheredCollectionsAndRecurse(const TArray<FCollectionNameType>& InCollections, const TSharedPtr<FCollectionItem>& InParentCollectionItem, FAvailableCollectionsMap& OutAvailableCollections)
+		static void ProcessGatheredCollectionsAndRecurse(const TSharedRef<ICollectionContainer>& InCollectionContainer, const TArray<FCollectionNameType>& InCollections, const TSharedPtr<FCollectionItem>& InParentCollectionItem, FAvailableCollectionsMap& OutAvailableCollections)
 		{
 			for (const FCollectionNameType& Collection : InCollections)
 			{
@@ -445,11 +437,11 @@ void SCollectionView::UpdateCollectionItems()
 					continue;
 				}
 
-				TSharedRef<FCollectionItem> CollectionItem = MakeShareable(new FCollectionItem(Collection.Name, Collection.Type));
+				TSharedRef<FCollectionItem> CollectionItem = MakeShareable(new FCollectionItem(InCollectionContainer, Collection.Name, Collection.Type));
 				OutAvailableCollections.Add(Collection, CollectionItem);
 
-				CollectionManagerModule.Get().GetCollectionStorageMode(Collection.Name, Collection.Type, CollectionItem->StorageMode);
-				CollectionItem->CollectionColor = CollectionViewUtils::ResolveColor(Collection.Name, Collection.Type);
+				InCollectionContainer->GetCollectionStorageMode(Collection.Name, Collection.Type, CollectionItem->StorageMode);
+				CollectionItem->CollectionColor = CollectionViewUtils::ResolveColor(*InCollectionContainer, Collection.Name, Collection.Type);
 
 				SCollectionView::UpdateCollectionItemStatus(CollectionItem);
 
@@ -461,11 +453,9 @@ void SCollectionView::UpdateCollectionItems()
 				}
 
 				// Recurse
-				GatherChildCollectionItems(CollectionItem, OutAvailableCollections);
+				GatherChildCollectionItems(InCollectionContainer, CollectionItem, OutAvailableCollections);
 			}
 		}
-
-		FCollectionManagerModule& CollectionManagerModule;
 	};
 
 	// Backup the current selection and expansion state of our collections
@@ -490,8 +480,12 @@ void SCollectionView::UpdateCollectionItems()
 		}
 	}
 
-	FGatherCollectionItems GatherCollectionItems;
-	GatherCollectionItems.GatherCollectionItems(AvailableCollections);
+	AvailableCollections.Reset();
+
+	if (CollectionContainer)
+	{
+		FGatherCollectionItems::GatherCollectionItems(CollectionContainer.ToSharedRef(), AvailableCollections);
+	}
 
 	UpdateFilteredCollectionItems();
 
@@ -647,6 +641,11 @@ void SCollectionView::ClearSelection()
 	CollectionTreePtr->ClearSelection();
 }
 
+const TSharedPtr<ICollectionContainer>& SCollectionView::GetCollectionContainer() const
+{
+	return CollectionContainer;
+}
+
 TArray<FCollectionNameType> SCollectionView::GetSelectedCollections() const
 {
 	TArray<FCollectionNameType> RetArray;
@@ -675,14 +674,17 @@ void SCollectionView::ApplyHistoryData( const FHistoryData& History )
 	FScopedPreventSelectionChangedDelegate DelegatePrevention( SharedThis(this) );
 
 	CollectionTreePtr->ClearSelection();
-	for (const FCollectionNameType& HistoryCollection : History.SourcesData.Collections)
+	for (const FCollectionRef& HistoryCollection : History.ContentSources.GetCollections())
 	{
-		TSharedPtr<FCollectionItem> CollectionHistoryItem = AvailableCollections.FindRef(HistoryCollection);
-		if (CollectionHistoryItem.IsValid())
+		if (CollectionContainer == HistoryCollection.Container)
 		{
-			ExpandParentItems(CollectionHistoryItem.ToSharedRef());
-			CollectionTreePtr->RequestScrollIntoView(CollectionHistoryItem);
-			CollectionTreePtr->SetItemSelection(CollectionHistoryItem, true);
+			TSharedPtr<FCollectionItem> CollectionHistoryItem = AvailableCollections.FindRef(FCollectionNameType(HistoryCollection.Name, HistoryCollection.Type));
+			if (CollectionHistoryItem.IsValid())
+			{
+				ExpandParentItems(CollectionHistoryItem.ToSharedRef());
+				CollectionTreePtr->RequestScrollIntoView(CollectionHistoryItem);
+				CollectionTreePtr->SetItemSelection(CollectionHistoryItem, true);
+			}
 		}
 	}
 }
@@ -777,17 +779,15 @@ void SCollectionView::Tick( const FGeometry& AllottedGeometry, const double InCu
 		UpdateCollectionItems();
 	}
 
-	if (bQueueSCCRefresh && FCollectionManagerModule::IsModuleAvailable() && ISourceControlModule::Get().IsEnabled())
+	if (bQueueSCCRefresh && CollectionContainer && ISourceControlModule::Get().IsEnabled())
 	{
 		bQueueSCCRefresh = false;
-
-		FCollectionManagerModule& CollectionManagerModule = FCollectionManagerModule::GetModule();
 
 		TArray<FString> CollectionFilesToRefresh;
 		for (const auto& AvailableCollectionInfo : AvailableCollections)
 		{
 			FCollectionStatusInfo StatusInfo;
-			if (CollectionManagerModule.Get().GetCollectionStatusInfo(AvailableCollectionInfo.Value->CollectionName, AvailableCollectionInfo.Value->CollectionType, StatusInfo))
+			if (CollectionContainer->GetCollectionStatusInfo(AvailableCollectionInfo.Value->CollectionName, AvailableCollectionInfo.Value->CollectionType, StatusInfo))
 			{
 				if (StatusInfo.bUseSCC && StatusInfo.SCCState.IsValid() && StatusInfo.SCCState->IsSourceControlled())
 				{
@@ -858,61 +858,10 @@ FReply SCollectionView::OnDrop( const FGeometry& MyGeometry, const FDragDropEven
 	return FReply::Unhandled();
 }
 
-void SCollectionView::MakeSaveDynamicCollectionMenu(FText InQueryString, FSimpleDelegate OnSaveSearchClicked)
+void SCollectionView::MakeSaveDynamicCollectionMenu(FMenuBuilder& InMenuBuilder, FText InQueryString)
 {
-	// Get all menu extenders for this context menu from the content browser module
-	FContentBrowserModule& ContentBrowserModule = FModuleManager::GetModuleChecked<FContentBrowserModule>( TEXT("ContentBrowser") );
-	TArray<FContentBrowserMenuExtender> MenuExtenderDelegates = ContentBrowserModule.GetAllCollectionViewContextMenuExtenders();
-
-	TArray<TSharedPtr<FExtender>> Extenders;
-	for (int32 i = 0; i < MenuExtenderDelegates.Num(); ++i)
-	{
-		if (MenuExtenderDelegates[i].IsBound())
-		{
-			Extenders.Add(MenuExtenderDelegates[i].Execute());
-		}
-	}
-	TSharedPtr<FExtender> MenuExtender = FExtender::Combine(Extenders);
-
-	FMenuBuilder MenuBuilder(/*bInShouldCloseWindowAfterMenuSelection=*/true, NULL, MenuExtender, true);
-
 	CollectionContextMenu->UpdateProjectSourceControl();
-
-	if(OnSaveSearchClicked.IsBound())
-	{
-		MakeSaveSearchMenu(MenuBuilder, OnSaveSearchClicked);
-	}
-
-	if (!bHideSaveCollectionButton)
-	{
-		CollectionContextMenu->MakeSaveDynamicCollectionSubMenu(MenuBuilder, InQueryString);
-	}
-
-	FWidgetPath WidgetPath;
-	if (FSlateApplication::Get().GeneratePathToWidgetUnchecked(AsShared(), WidgetPath, EVisibility::All)) // since the collection window can be hidden, we need to manually search the path with a EVisibility::All instead of the default EVisibility::Visible
-	{
-		FSlateApplication::Get().PushMenu(
-			AsShared(),
-			WidgetPath,
-			MenuBuilder.MakeWidget(),
-			FSlateApplication::Get().GetCursorPos(),
-			FPopupTransitionEffect(FPopupTransitionEffect::TopMenu)
-		);
-	}
-}
-
-void SCollectionView::MakeSaveSearchMenu(FMenuBuilder& InMenuBuilder, FSimpleDelegate OnSaveSearchClicked) const
-{
-	InMenuBuilder.BeginSection("ContentBrowserSaveSearch", LOCTEXT("ContentBrowserCreateFilterMenuHeading", "Create Filter"));
-
-	InMenuBuilder.AddMenuEntry(
-		LOCTEXT("ContentBrowserSaveAsCustomFilter", "Save as Custom Filter"),
-		LOCTEXT("ContentBrowserSaveAsCustomFilterTooltip", "Save the current search text as a custom filter in the filter bar"),
-		FSlateIcon(),
-		FUIAction(OnSaveSearchClicked)
-	);
-	
-	InMenuBuilder.EndSection();
+	CollectionContextMenu->MakeSaveDynamicCollectionSubMenu(InMenuBuilder, InQueryString);
 }
 
 FReply SCollectionView::OnAddCollectionClicked()
@@ -984,14 +933,12 @@ TSharedRef<SWidget> SCollectionView::GetScrollWidget()
 
 void SCollectionView::CreateCollectionItem( ECollectionShareType::Type CollectionType, ECollectionStorageMode::Type StorageMode, const FCreateCollectionPayload& InCreationPayload )
 {
-	if ( ensure(CollectionType != ECollectionShareType::CST_All) )
+	if ( ensure(CollectionContainer && CollectionType != ECollectionShareType::CST_All) )
 	{
-		FCollectionManagerModule& CollectionManagerModule = FCollectionManagerModule::GetModule();
-
 		const FName BaseCollectionName = *LOCTEXT("NewCollectionName", "NewCollection").ToString();
 		FName CollectionName;
-		CollectionManagerModule.Get().CreateUniqueCollectionName(BaseCollectionName, ECollectionShareType::CST_All, CollectionName);
-		TSharedPtr<FCollectionItem> NewItem = MakeShareable(new FCollectionItem(CollectionName, CollectionType));
+		CollectionContainer->CreateUniqueCollectionName(BaseCollectionName, ECollectionShareType::CST_All, CollectionName);
+		TSharedPtr<FCollectionItem> NewItem = MakeShareable(new FCollectionItem(CollectionContainer.ToSharedRef(), CollectionName, CollectionType));
 		NewItem->StorageMode = StorageMode;
 
 		// Adding a new collection now, so clear any filter we may have applied
@@ -1108,11 +1055,15 @@ void SCollectionView::DeleteCollectionItems( const TArray<TSharedPtr<FCollection
 
 	// Delete all given collections
 	int32 NumSelectedItemsDeleted = 0;
-	FCollectionManagerModule& CollectionManagerModule = FCollectionManagerModule::GetModule();
 	for (const TSharedPtr<FCollectionItem>& ItemToDelete : ItemsToDelete)
 	{
+		if (!ensure(ItemToDelete->CollectionContainer))
+		{
+			continue;
+		}
+
 		FText Error;
-		if (CollectionManagerModule.Get().DestroyCollection(ItemToDelete->CollectionName, ItemToDelete->CollectionType, &Error))
+		if (ItemToDelete->CollectionContainer->DestroyCollection(ItemToDelete->CollectionName, ItemToDelete->CollectionType, &Error))
 		{
 			if (PreviouslySelectedItems.Contains(ItemToDelete))
 			{
@@ -1171,6 +1122,11 @@ EVisibility SCollectionView::GetCollectionTreeVisibility() const
 EVisibility SCollectionView::GetHeaderVisibility() const
 {
 	return IsDocked.Get() ? EVisibility::Collapsed : EVisibility::SelfHitTestInvisible;
+}
+
+EVisibility SCollectionView::GetAddCollectionButtonVisibility() const
+{
+	return bAllowCollectionButtons && CollectionContainer.IsValid() && !CollectionContainer->IsReadOnly(ECollectionShareType::CST_All) ? EVisibility::Visible : EVisibility::Collapsed;
 }
 
 const FSlateBrush* SCollectionView::GetCollectionViewDropTargetBorder() const
@@ -1249,7 +1205,14 @@ FReply SCollectionView::OnCollectionDragDetected(const FGeometry& Geometry, cons
 		const TArray<FCollectionNameType> SelectedCollections = GetSelectedCollections();
 		if (SelectedCollections.Num() > 0)
 		{
-			TSharedRef<FCollectionDragDropOp> DragDropOp = FCollectionDragDropOp::New(SelectedCollections);
+			TArray<FCollectionRef> CollectionRefs;
+			CollectionRefs.Reserve(SelectedCollections.Num());
+			Algo::Transform(
+				SelectedCollections,
+				CollectionRefs,
+				[this](const FCollectionNameType& Collection) { return FCollectionRef(CollectionContainer, Collection); });
+
+			TSharedRef<FCollectionDragDropOp> DragDropOp = FCollectionDragDropOp::New(CollectionRefs);
 			CurrentCollectionDragDropOp = DragDropOp;
 			return FReply::Handled().BeginDragDrop(DragDropOp);
 		}
@@ -1262,6 +1225,11 @@ bool SCollectionView::ValidateDragDropOnCollectionTree(const FGeometry& Geometry
 {
 	OutIsKnownDragOperation = false;
 
+	if (!CollectionContainer.IsValid())
+	{
+		return false;
+	}
+
 	TSharedPtr<FDragDropOperation> Operation = DragDropEvent.GetOperation();
 	if (!Operation.IsValid())
 	{
@@ -1270,8 +1238,25 @@ bool SCollectionView::ValidateDragDropOnCollectionTree(const FGeometry& Geometry
 
 	if (Operation->IsOfType<FCollectionDragDropOp>())
 	{
+		TSharedPtr<FCollectionDragDropOp> DragDropOp = StaticCastSharedPtr<FCollectionDragDropOp>(Operation);
+
 		OutIsKnownDragOperation = true;
-		return true;
+		
+		if (Algo::AllOf(DragDropOp->CollectionRefs, [this](const FCollectionRef& Collection)
+			{
+				return CollectionContainer == Collection.Container;
+			}))
+		{
+			return true;
+		}
+		else
+		{
+			DragDropOp->SetToolTip(
+				LOCTEXT("InvalidParentCollectionContainer", "A collection cannot be parented to a different collection container"),
+				FAppStyle::GetBrush(TEXT("Graph.ConnectorFeedback.Error")));
+
+			Operation->SetCursorOverride(EMouseCursor::SlashedCircle);
+		}
 	}
 
 	return false;
@@ -1283,17 +1268,17 @@ FReply SCollectionView::HandleDragDropOnCollectionTree(const FGeometry& Geometry
 	TSharedPtr<FDragDropOperation> Operation = DragDropEvent.GetOperation();
 	check(Operation.IsValid());
 
-	FCollectionManagerModule& CollectionManagerModule = FCollectionManagerModule::GetModule();
-
 	if (Operation->IsOfType<FCollectionDragDropOp>())
 	{
 		TSharedPtr<FCollectionDragDropOp> DragDropOp = StaticCastSharedPtr<FCollectionDragDropOp>(Operation);
-		
+
 		// Reparent all of the collections in the drag drop so that they are root level items
-		for (const FCollectionNameType& NewChildCollection : DragDropOp->Collections)
+		for (const FCollectionRef& NewChildCollection : DragDropOp->CollectionRefs)
 		{
+			check(CollectionContainer == NewChildCollection.Container);
+
 			FText Error;
-			if (!CollectionManagerModule.Get().ReparentCollection(
+			if (!CollectionContainer->ReparentCollection(
 					NewChildCollection.Name, NewChildCollection.Type,
 					NAME_None, ECollectionShareType::CST_All, &Error
 					))
@@ -1312,6 +1297,11 @@ bool SCollectionView::ValidateDragDropOnCollectionItem(TSharedRef<FCollectionIte
 {
 	OutIsKnownDragOperation = false;
 
+	if (!ensure(CollectionItem->CollectionContainer))
+	{
+		return false;
+	}
+
 	TSharedPtr<FDragDropOperation> Operation = DragDropEvent.GetOperation();
 	if (!Operation.IsValid())
 	{
@@ -1327,15 +1317,21 @@ bool SCollectionView::ValidateDragDropOnCollectionItem(TSharedRef<FCollectionIte
 
 		OutIsKnownDragOperation = true;
 
-		FCollectionManagerModule& CollectionManagerModule = FCollectionManagerModule::GetModule();
-		
 		bIsValidDrag = true;
-		for (const FCollectionNameType& PotentialChildCollection : DragDropOp->Collections)
+		for (const FCollectionRef& PotentialChildCollection : DragDropOp->CollectionRefs)
 		{
 			FText Error;
-			bIsValidDrag = CollectionManagerModule.Get().IsValidParentCollection(
-				PotentialChildCollection.Name, PotentialChildCollection.Type,
-				CollectionItem->CollectionName, CollectionItem->CollectionType, &Error);
+			if (CollectionItem->CollectionContainer == PotentialChildCollection.Container)
+			{
+				bIsValidDrag = CollectionItem->CollectionContainer->IsValidParentCollection(
+					PotentialChildCollection.Name, PotentialChildCollection.Type,
+					CollectionItem->CollectionName, CollectionItem->CollectionType, &Error);
+			}
+			else
+			{
+				bIsValidDrag = false;
+				Error = LOCTEXT("InvalidParentCollectionContainer", "A collection cannot be parented to a different collection container");
+			}
 
 			if (!bIsValidDrag)
 			{
@@ -1370,20 +1366,20 @@ FReply SCollectionView::HandleDragDropOnCollectionItem(TSharedRef<FCollectionIte
 	TSharedPtr<FDragDropOperation> Operation = DragDropEvent.GetOperation();
 	check(Operation.IsValid());
 
-	FCollectionManagerModule& CollectionManagerModule = FCollectionManagerModule::GetModule();
-
 	if (Operation->IsOfType<FCollectionDragDropOp>())
 	{
 		TSharedPtr<FCollectionDragDropOp> DragDropOp = StaticCastSharedPtr<FCollectionDragDropOp>(Operation);
-		
+
 		// Make sure our drop item is marked as expanded so that we'll be able to see the newly added children
 		CollectionTreePtr->SetItemExpansion(CollectionItem, true);
 
 		// Reparent all of the collections in the drag drop so that they are our immediate children
-		for (const FCollectionNameType& NewChildCollection : DragDropOp->Collections)
+		for (const FCollectionRef& NewChildCollection : DragDropOp->CollectionRefs)
 		{
+			check(CollectionItem->CollectionContainer == NewChildCollection.Container);
+
 			FText Error;
-			if (!CollectionManagerModule.Get().ReparentCollection(
+			if (!CollectionItem->CollectionContainer->ReparentCollection(
 					NewChildCollection.Name, NewChildCollection.Type,
 					CollectionItem->CollectionName, CollectionItem->CollectionType, &Error
 					))
@@ -1396,7 +1392,6 @@ FReply SCollectionView::HandleDragDropOnCollectionItem(TSharedRef<FCollectionIte
 	}
 	else if (Operation->IsOfType<FAssetDragDropOp>())
 	{
-			
 		TSharedPtr<FAssetDragDropOp> DragDropOp = StaticCastSharedPtr<FAssetDragDropOp>(Operation);
 		const TArray<FAssetData>& DroppedAssets = DragDropOp->GetAssets();
 
@@ -1410,7 +1405,7 @@ FReply SCollectionView::HandleDragDropOnCollectionItem(TSharedRef<FCollectionIte
 		const double BeginTimeSec = FPlatformTime::Seconds();
 		int32 NumAdded = 0;
 		FText Message;
-		if (CollectionManagerModule.Get().AddToCollection(
+		if (CollectionItem->CollectionContainer->AddToCollection(
 				CollectionItem->CollectionName, CollectionItem->CollectionType, ObjectPaths, &NumAdded, &Message))
 		{
 			if (DroppedAssets.Num() == 1)
@@ -1540,7 +1535,12 @@ bool SCollectionView::IsCollectionNameReadOnly() const
 		TArray<TSharedPtr<FCollectionItem>> SelectedCollectionItems = CollectionTreePtr->GetSelectedItems();
 		for (const auto& SelectedCollectionItem : SelectedCollectionItems)
 		{
-			if (DragDropOp->Collections.Contains(FCollectionNameType(SelectedCollectionItem->CollectionName, SelectedCollectionItem->CollectionType)))
+			if (DragDropOp->CollectionRefs.ContainsByPredicate([&SelectedCollectionItem](const FCollectionRef& Collection)
+				{
+					return SelectedCollectionItem->CollectionContainer == Collection.Container &&
+						SelectedCollectionItem->CollectionName == Collection.Name &&
+						SelectedCollectionItem->CollectionType == Collection.Type;
+				}))
 			{
 				return true;
 			}
@@ -1553,7 +1553,10 @@ bool SCollectionView::IsCollectionNameReadOnly() const
 
 bool SCollectionView::CollectionNameChangeCommit( const TSharedPtr< FCollectionItem >& CollectionItem, const FString& NewName, bool bChangeConfirmed, FText& OutWarningMessage )
 {
-	FCollectionManagerModule& CollectionManagerModule = FCollectionManagerModule::GetModule();
+	if (!ensure(CollectionItem->CollectionContainer))
+	{
+		return false;
+	}
 
 	// If new name is empty, set it back to the original name
 	const FName NewNameFinal( NewName.IsEmpty() ? CollectionItem->CollectionName : FName(*NewName) );
@@ -1581,7 +1584,7 @@ bool SCollectionView::CollectionNameChangeCommit( const TSharedPtr< FCollectionI
 		}
 
 		FText Error;
-		if ( !CollectionManagerModule.Get().CreateCollection(NewNameFinal, CollectionItem->CollectionType, CollectionItem->StorageMode, &Error) )
+		if ( !CollectionItem->CollectionContainer->CreateCollection(NewNameFinal, CollectionItem->CollectionType, CollectionItem->StorageMode, &Error) )
 		{
 			// Failed to add the collection, remove it from the list
 			AvailableCollections.Remove(FCollectionNameType(CollectionItem->CollectionName, CollectionItem->CollectionType));
@@ -1594,6 +1597,7 @@ bool SCollectionView::CollectionNameChangeCommit( const TSharedPtr< FCollectionI
 		// Since we're really adding a new collection (as our placeholder item is currently transient), we don't get a rename event from the collections manager
 		// We'll spoof one here that so that our placeholder tree item is updated with the final name - this will preserve its expansion and selection state
 		HandleCollectionRenamed(
+			*CollectionItem->CollectionContainer,
 			FCollectionNameType(CollectionItem->CollectionName, CollectionItem->CollectionType), 
 			FCollectionNameType(NewNameFinal, CollectionItem->CollectionType)
 			);
@@ -1601,7 +1605,7 @@ bool SCollectionView::CollectionNameChangeCommit( const TSharedPtr< FCollectionI
 		if ( NewCollectionParentKey.IsSet() )
 		{
 			// Try and set the parent correctly (if this fails for any reason, the collection will still be added, but will just appear at the root)
-			CollectionManagerModule.Get().ReparentCollection(NewNameFinal, CollectionItem->CollectionType, NewCollectionParentKey->Name, NewCollectionParentKey->Type);
+			CollectionItem->CollectionContainer->ReparentCollection(NewNameFinal, CollectionItem->CollectionType, NewCollectionParentKey->Name, NewCollectionParentKey->Type);
 		}
 
 		// Notify anything that cares that this collection has been created now
@@ -1627,14 +1631,14 @@ bool SCollectionView::CollectionNameChangeCommit( const TSharedPtr< FCollectionI
 		}
 
 		// If the new name doesn't pass our current filter, we need to clear it
-		if ( !CollectionItemTextFilter->PassesFilter( FCollectionItem(NewNameFinal, CollectionItem->CollectionType) ) )
+		if ( !CollectionItemTextFilter->PassesFilter( FCollectionItem(CollectionItem->CollectionContainer.ToSharedRef(), NewNameFinal, CollectionItem->CollectionType) ) )
 		{
 			SearchPtr->ClearSearch();
 		}
 
 		// Otherwise perform the rename
 		FText Error;
-		if ( !CollectionManagerModule.Get().RenameCollection(CollectionItem->CollectionName, CollectionItem->CollectionType, NewNameFinal, CollectionItem->CollectionType, &Error) )
+		if ( !CollectionItem->CollectionContainer->RenameCollection(CollectionItem->CollectionName, CollectionItem->CollectionType, NewNameFinal, CollectionItem->CollectionType, &Error) )
 		{
 			// Failed to rename the collection
 			OutWarningMessage = FText::Format( LOCTEXT("RenameCollectionFailed", "Failed to rename the collection. {0}"), Error);
@@ -1672,9 +1676,7 @@ bool SCollectionView::CollectionVerifyRenameCommit(const TSharedPtr< FCollection
 		return true;
 	}
 
-	FCollectionManagerModule& CollectionManagerModule = FCollectionManagerModule::GetModule();
-
-	if (!CollectionManagerModule.Get().IsValidCollectionName(NewName, ECollectionShareType::CST_All, &OutErrorMessage))
+	if (!ensure(CollectionItem->CollectionContainer) || !CollectionItem->CollectionContainer->IsValidCollectionName(NewName, ECollectionShareType::CST_All, &OutErrorMessage))
 	{
 		return false;
 	}

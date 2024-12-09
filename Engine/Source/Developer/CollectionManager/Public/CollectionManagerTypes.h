@@ -6,6 +6,8 @@
 #include "UObject/SoftObjectPath.h"
 #include "ISourceControlState.h"
 
+class ICollectionContainer;
+
 struct ECollectionStorageMode
 {
 	enum Type
@@ -210,7 +212,7 @@ struct ECollectionRecursionFlags
 	};
 };
 
-/** A name/type pair to uniquely identify a collection */
+/** A name/type pair to uniquely identify a collection in a collection container */
 struct FCollectionNameType
 {
 	FCollectionNameType(FName InName, ECollectionShareType::Type InType)
@@ -236,6 +238,52 @@ struct FCollectionNameType
 		return Hash;
 	}
 
+	FName Name;
+	ECollectionShareType::Type Type;
+};
+
+/** A struct to uniquely identify a collection */
+struct FCollectionRef
+{
+	FCollectionRef(const TSharedPtr<ICollectionContainer>& InContainer, const FCollectionNameType& InCollection)
+		: Container(InContainer)
+		, Name(InCollection.Name)
+		, Type(InCollection.Type)
+	{
+	}
+
+	FCollectionRef(const TSharedPtr<ICollectionContainer>& InContainer, FName InName, ECollectionShareType::Type InType)
+		: Container(InContainer)
+		, Name(InName)
+		, Type(InType)
+	{
+	}
+
+	bool operator==(const FCollectionRef& Other) const
+	{
+		return Container == Other.Container && Name == Other.Name && Type == Other.Type;
+	}
+
+	bool operator!=(const FCollectionRef& Other) const
+	{
+		return !(*this == Other);
+	}
+
+	friend inline uint32 GetTypeHash(const FCollectionRef& Key)
+	{
+		uint32 Hash = 0;
+		Hash = HashCombine(Hash, GetTypeHash(Key.Container));
+		Hash = HashCombine(Hash, GetTypeHash(Key.Name));
+		Hash = HashCombine(Hash, GetTypeHash(Key.Type));
+		return Hash;
+	}
+
+	bool IsValid() const
+	{
+		return Container.IsValid() && Name != NAME_None && Type < ECollectionShareType::CST_All;
+	}
+
+	TSharedPtr<ICollectionContainer> Container;
 	FName Name;
 	ECollectionShareType::Type Type;
 };

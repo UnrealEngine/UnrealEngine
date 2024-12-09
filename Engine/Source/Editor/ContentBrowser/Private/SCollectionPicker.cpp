@@ -15,6 +15,7 @@ void SCollectionPicker::Construct( const FArguments& InArgs )
 		.AllowCollectionButtons(InArgs._CollectionPickerConfig.AllowCollectionButtons)
 		.OnCollectionSelected(InArgs._CollectionPickerConfig.OnCollectionSelected)
 		.AllowContextMenu( InArgs._CollectionPickerConfig.AllowRightClickMenu )
+		.CollectionContainer(InArgs._CollectionPickerConfig.CollectionContainer)
 	];
 }
 

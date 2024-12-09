@@ -7,6 +7,7 @@
 #include "Widgets/SCompoundWidget.h"
 #include "AnalyzedMaterialNode.h"
 
+class ICollectionContainer;
 class ITableRow;
 class SDockTab;
 class SScrollBox;
@@ -257,7 +258,8 @@ protected:
 	void SetupAssetRegistryCallbacks();
 
 	void OnGetSuggestionChildren(TSharedPtr<FPermutationSuggestionView> InParent, TArray< TSharedPtr<FPermutationSuggestionView> >& OutChildren);
-	FReply CreateLocalSuggestionCollection(TSharedPtr<FPermutationSuggestionView> InSuggestion);
+	FReply CreateLocalSuggestionCollectionClicked(TSharedPtr<FPermutationSuggestionView> InSuggestion);
+	void CreateLocalSuggestionCollection(ICollectionContainer& InCollectionContainer, const FPermutationSuggestionView& InSuggestion);
 	void StartAsyncWork(const FText& WorkText);
 
 	void AsyncWorkFinished(const FText& CompleteText);

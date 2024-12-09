@@ -11,24 +11,6 @@
 #include "ContentBrowserConfig.generated.h"
 
 USTRUCT()
-struct FCollectionsConfig
-{
-	GENERATED_BODY()
-
-	UPROPERTY()
-	bool bExpanded = false;
-
-	UPROPERTY()
-	bool bSearchExpanded = false;
-	
-	UPROPERTY()
-	TArray<FString> SelectedCollections;
-
-	UPROPERTY()
-	TArray<FString> ExpandedCollections;
-};
-
-USTRUCT()
 struct FPathViewConfig
 {
 	GENERATED_BODY()
@@ -44,9 +26,6 @@ USTRUCT()
 struct FContentBrowserInstanceConfig
 {
 	GENERATED_BODY()
-
-	UPROPERTY()
-	FCollectionsConfig Collections;
 
 	UPROPERTY()
 	FPathViewConfig PathView;
@@ -83,8 +62,6 @@ struct FContentBrowserInstanceConfig
 
 	UPROPERTY()
 	bool bShowCppFolders = false;
-
-	bool bCollectionsDocked = true;
 
 	UPROPERTY()
 	bool bSearchClasses = false;

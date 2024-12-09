@@ -6,10 +6,16 @@
 #include "AssetManagerEditorModule.h"
 #include "ToolMenu.h"
 #include "Toolkits/GlobalEditorCommonCommands.h"
+#include "CollectionManagerModule.h"
+#include "ICollectionContainer.h"
+#include "ICollectionManager.h"
+#include "ICollectionSource.h"
 #include "ConnectionDrawingPolicy.h"
 #include "ToolMenuEntry.h"
 #include "ToolMenuSection.h"
+#include "ReferenceViewer/EdGraph_ReferenceViewer.h"
 #include "ReferenceViewer/EdGraphNode_Reference.h"
+#include "ReferenceViewer/SReferenceViewer.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ReferenceViewerSchema)
 
@@ -145,12 +151,26 @@ void UReferenceViewerSchema::GetContextMenuActions(UToolMenu* Menu, UGraphNodeCo
 		FToolMenuSection& Section = Menu->AddSection(TEXT("Misc"), NSLOCTEXT("ReferenceViewerSchema", "MiscSectionLabel", "Misc"));
 		Section.AddMenuEntry(FAssetManagerEditorCommands::Get().ZoomToFit);
 		Section.AddMenuEntry(FAssetManagerEditorCommands::Get().ReCenterGraph);
-		Section.AddSubMenu(
-			"MakeCollectionWith",
-			NSLOCTEXT("ReferenceViewerSchema", "MakeCollectionWithTitle", "Make Collection with"),
-			NSLOCTEXT("ReferenceViewerSchema", "MakeCollectionWithTooltip", "Makes a collection with either the referencers or dependencies of the selected nodes."),
-			FNewToolMenuDelegate::CreateUObject(const_cast<UReferenceViewerSchema*>(this), &UReferenceViewerSchema::GetMakeCollectionWithSubMenu)
-		);
+
+		TArray<TSharedPtr<ICollectionContainer>> CollectionContainers;
+		FCollectionManagerModule::GetModule().Get().GetVisibleCollectionContainers(CollectionContainers);
+
+		if (!CollectionContainers.IsEmpty())
+		{
+			TWeakPtr<SReferenceViewer> ReferenceViewer;
+			const UEdGraph_ReferenceViewer* Graph = Cast<const UEdGraph_ReferenceViewer>(ToRawPtr(Context->Graph));
+			if (Graph != nullptr)
+			{
+				ReferenceViewer = Graph->GetReferenceViewer();
+			}
+
+			Section.AddSubMenu(
+				"MakeCollectionWith",
+				NSLOCTEXT("ReferenceViewerSchema", "MakeCollectionWithTitle", "Make Collection with"),
+				NSLOCTEXT("ReferenceViewerSchema", "MakeCollectionWithTooltip", "Makes a collection with either the referencers or dependencies of the selected nodes."),
+				FNewToolMenuDelegate::CreateUObject(this, &UReferenceViewerSchema::GetMakeCollectionWithSubMenu, MoveTemp(ReferenceViewer), MoveTemp(CollectionContainers))
+			);
+		}
 	}
 
 	{
@@ -214,43 +234,92 @@ void UReferenceViewerSchema::GetAssetsGraphHoverMessage(const TArray<FAssetData>
 	OutOkIcon = true;
 }
 
-void UReferenceViewerSchema::GetMakeCollectionWithSubMenu(UToolMenu* Menu)
+void UReferenceViewerSchema::GetMakeCollectionWithSubMenu(UToolMenu* Menu, TWeakPtr<SReferenceViewer> ReferenceViewer, TArray<TSharedPtr<ICollectionContainer>> CollectionContainers) const
 {
+	const TSharedRef<ICollectionContainer>& ProjectCollectionContainer = FCollectionManagerModule::GetModule().Get().GetProjectCollectionContainer();
+
 	FToolMenuSection& Section = Menu->AddSection("Section");
+
+	auto CreateSubMenu = [this, &ReferenceViewer, &CollectionContainers, &ProjectCollectionContainer](bool bReferencers)
+		{
+			if (!ReferenceViewer.IsValid() || CollectionContainers.Num() == 1)
+			{
+				if (!ReferenceViewer.IsValid() || CollectionContainers[0] == ProjectCollectionContainer)
+				{
+					// Use the command version to show key bindings.
+					return FNewToolMenuDelegate::CreateUObject(this, &UReferenceViewerSchema::GetMakeCollectionWithReferencersOrDependenciesSubMenu, bReferencers);
+				}
+				else
+				{
+					return FNewToolMenuDelegate::CreateUObject(this, &UReferenceViewerSchema::GetMakeCollectionWithReferencersOrDependenciesSubMenu, ReferenceViewer, CollectionContainers[0], bReferencers);
+				}
+			}
+			else
+			{
+				// Create a sub menu to select the collection container.
+				return FNewToolMenuDelegate::CreateUObject(this, &UReferenceViewerSchema::GetMakeCollectionWithCollectionContainersSubMenu, ReferenceViewer, CollectionContainers, bReferencers);
+			}
+		};
 
 	Section.AddSubMenu(
 		"MakeCollectionWithReferencers",
 		NSLOCTEXT("ReferenceViewerSchema", "MakeCollectionWithReferencersTitle", "Referencers <-"),
 		NSLOCTEXT("ReferenceViewerSchema", "MakeCollectionWithReferencersTooltip", "Makes a collection with assets one connection to the left of selected nodes."),
-		FNewToolMenuDelegate::CreateUObject(this, &UReferenceViewerSchema::GetMakeCollectionWithReferencersOrDependenciesSubMenu, true)
+		CreateSubMenu(true)
 		);
 
 	Section.AddSubMenu(
 		"MakeCollectionWithDependencies",
 		NSLOCTEXT("ReferenceViewerSchema", "MakeCollectionWithDependenciesTitle", "Dependencies ->"),
 		NSLOCTEXT("ReferenceViewerSchema", "MakeCollectionWithDependenciesTooltip", "Makes a collection with assets one connection to the right of selected nodes."),
-		FNewToolMenuDelegate::CreateUObject(this, &UReferenceViewerSchema::GetMakeCollectionWithReferencersOrDependenciesSubMenu, false)
+		CreateSubMenu(false)
 		);
 }
 
-void UReferenceViewerSchema::GetMakeCollectionWithReferencersOrDependenciesSubMenu(UToolMenu* Menu, bool bReferencers)
+void UReferenceViewerSchema::GetMakeCollectionWithCollectionContainersSubMenu(UToolMenu* Menu, TWeakPtr<SReferenceViewer> ReferenceViewer, TArray<TSharedPtr<ICollectionContainer>> CollectionContainers, bool bReferencers) const
+{
+	const TSharedRef<ICollectionContainer>& ProjectCollectionContainer = FCollectionManagerModule::GetModule().Get().GetProjectCollectionContainer();
+
+	FToolMenuSection& Section = Menu->AddSection(NAME_None, NSLOCTEXT("ReferenceViewerSchema", "MakeCollectionWithCollectionContainersMenuHeading", "Collection Containers"));
+
+	for (const TSharedPtr<ICollectionContainer>& CollectionContainer : CollectionContainers)
+	{
+		FNewToolMenuDelegate SubMenu;
+		if (CollectionContainer == ProjectCollectionContainer)
+		{
+			// Use the command version to show key bindings.
+			SubMenu = FNewToolMenuDelegate::CreateUObject(this, &UReferenceViewerSchema::GetMakeCollectionWithReferencersOrDependenciesSubMenu, bReferencers);
+		}
+		else
+		{
+			SubMenu = FNewToolMenuDelegate::CreateUObject(this, &UReferenceViewerSchema::GetMakeCollectionWithReferencersOrDependenciesSubMenu, ReferenceViewer, CollectionContainer, bReferencers);
+		}
+		Section.AddSubMenu(
+			NAME_None,
+			CollectionContainer->GetCollectionSource()->GetTitle(),
+			TAttribute<FText>(),
+			MoveTemp(SubMenu));
+	}
+}
+
+void UReferenceViewerSchema::GetMakeCollectionWithReferencersOrDependenciesSubMenu(UToolMenu* Menu, bool bReferencers) const
 {
 	FToolMenuSection& Section = Menu->AddSection("Section");
 
 	if (bReferencers)
 	{
 		Section.AddMenuEntry(FAssetManagerEditorCommands::Get().MakeLocalCollectionWithReferencers, 
-			TAttribute<FText>(),
+			ECollectionShareType::ToText(ECollectionShareType::CST_Local),
 			ECollectionShareType::GetDescription(ECollectionShareType::CST_Local), 
 			FSlateIcon(FAppStyle::GetAppStyleSetName(), ECollectionShareType::GetIconStyleName(ECollectionShareType::CST_Local))
 			);
 		Section.AddMenuEntry(FAssetManagerEditorCommands::Get().MakePrivateCollectionWithReferencers,
-			TAttribute<FText>(),
+			ECollectionShareType::ToText(ECollectionShareType::CST_Private),
 			ECollectionShareType::GetDescription(ECollectionShareType::CST_Private), 
 			FSlateIcon(FAppStyle::GetAppStyleSetName(), ECollectionShareType::GetIconStyleName(ECollectionShareType::CST_Private))
 			);
 		Section.AddMenuEntry(FAssetManagerEditorCommands::Get().MakeSharedCollectionWithReferencers,
-			TAttribute<FText>(),
+			ECollectionShareType::ToText(ECollectionShareType::CST_Shared),
 			ECollectionShareType::GetDescription(ECollectionShareType::CST_Shared), 
 			FSlateIcon(FAppStyle::GetAppStyleSetName(), ECollectionShareType::GetIconStyleName(ECollectionShareType::CST_Shared))
 			);
@@ -258,19 +327,55 @@ void UReferenceViewerSchema::GetMakeCollectionWithReferencersOrDependenciesSubMe
 	else
 	{
 		Section.AddMenuEntry(FAssetManagerEditorCommands::Get().MakeLocalCollectionWithDependencies, 
-			TAttribute<FText>(),
+			ECollectionShareType::ToText(ECollectionShareType::CST_Local),
 			ECollectionShareType::GetDescription(ECollectionShareType::CST_Local), 
 			FSlateIcon(FAppStyle::GetAppStyleSetName(), ECollectionShareType::GetIconStyleName(ECollectionShareType::CST_Local))
 			);
 		Section.AddMenuEntry(FAssetManagerEditorCommands::Get().MakePrivateCollectionWithDependencies,
-			TAttribute<FText>(),
+			ECollectionShareType::ToText(ECollectionShareType::CST_Private),
 			ECollectionShareType::GetDescription(ECollectionShareType::CST_Private), 
 			FSlateIcon(FAppStyle::GetAppStyleSetName(), ECollectionShareType::GetIconStyleName(ECollectionShareType::CST_Private))
 			);
 		Section.AddMenuEntry(FAssetManagerEditorCommands::Get().MakeSharedCollectionWithDependencies,
-			TAttribute<FText>(),
+			ECollectionShareType::ToText(ECollectionShareType::CST_Shared),
 			ECollectionShareType::GetDescription(ECollectionShareType::CST_Shared), 
 			FSlateIcon(FAppStyle::GetAppStyleSetName(), ECollectionShareType::GetIconStyleName(ECollectionShareType::CST_Shared))
 			);
 	}
+}
+
+void UReferenceViewerSchema::GetMakeCollectionWithReferencersOrDependenciesSubMenu(UToolMenu* Menu, TWeakPtr<SReferenceViewer> ReferenceViewer, TSharedPtr<ICollectionContainer> CollectionContainer, bool bReferencers) const
+{
+	TSharedPtr<SReferenceViewer> PinnedReferenceViewer = ReferenceViewer.Pin();
+	if (!PinnedReferenceViewer)
+	{
+		return;
+	}
+
+	FToolMenuSection& Section = Menu->AddSection("Section");
+
+	Section.AddMenuEntry(NAME_None,
+		ECollectionShareType::ToText(ECollectionShareType::CST_Local),
+		ECollectionShareType::GetDescription(ECollectionShareType::CST_Local),
+		FSlateIcon(FAppStyle::GetAppStyleSetName(), ECollectionShareType::GetIconStyleName(ECollectionShareType::CST_Local)),
+		FToolUIActionChoice(FUIAction(
+			FExecuteAction::CreateSP(PinnedReferenceViewer.ToSharedRef(), &SReferenceViewer::MakeCollectionWithReferencersOrDependencies, CollectionContainer, ECollectionShareType::CST_Local, bReferencers),
+			FCanExecuteAction::CreateSP(PinnedReferenceViewer.ToSharedRef(), &SReferenceViewer::CanMakeCollectionWithReferencersOrDependencies, CollectionContainer, ECollectionShareType::CST_Local)))
+	);
+	Section.AddMenuEntry(NAME_None,
+		ECollectionShareType::ToText(ECollectionShareType::CST_Private),
+		ECollectionShareType::GetDescription(ECollectionShareType::CST_Private),
+		FSlateIcon(FAppStyle::GetAppStyleSetName(), ECollectionShareType::GetIconStyleName(ECollectionShareType::CST_Private)),
+		FToolUIActionChoice(FUIAction(
+			FExecuteAction::CreateSP(PinnedReferenceViewer.ToSharedRef(), &SReferenceViewer::MakeCollectionWithReferencersOrDependencies, CollectionContainer, ECollectionShareType::CST_Private, bReferencers),
+			FCanExecuteAction::CreateSP(PinnedReferenceViewer.ToSharedRef(), &SReferenceViewer::CanMakeCollectionWithReferencersOrDependencies, CollectionContainer, ECollectionShareType::CST_Private)))
+	);
+	Section.AddMenuEntry(NAME_None,
+		ECollectionShareType::ToText(ECollectionShareType::CST_Shared),
+		ECollectionShareType::GetDescription(ECollectionShareType::CST_Shared),
+		FSlateIcon(FAppStyle::GetAppStyleSetName(), ECollectionShareType::GetIconStyleName(ECollectionShareType::CST_Shared)),
+		FToolUIActionChoice(FUIAction(
+			FExecuteAction::CreateSP(PinnedReferenceViewer.ToSharedRef(), &SReferenceViewer::MakeCollectionWithReferencersOrDependencies, CollectionContainer, ECollectionShareType::CST_Shared, bReferencers),
+			FCanExecuteAction::CreateSP(PinnedReferenceViewer.ToSharedRef(), &SReferenceViewer::CanMakeCollectionWithReferencersOrDependencies, CollectionContainer, ECollectionShareType::CST_Shared)))
+	);
 }

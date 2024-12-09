@@ -38,6 +38,7 @@
 #include "SDiscoveringAssetsDialog.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "CollectionManagerTypes.h"
+#include "ICollectionContainer.h"
 #include "ICollectionManager.h"
 #include "CollectionManagerModule.h"
 #include "ObjectTools.h"
@@ -1263,16 +1264,25 @@ void FAssetRenameManager::DetectReferencingCollections(TArray<FAssetRenameDataWi
 {
 	FCollectionManagerModule& CollectionManagerModule = FCollectionManagerModule::GetModule();
 
+	TArray<TSharedPtr<ICollectionContainer>> CollectionContainers;
+	CollectionManagerModule.Get().GetCollectionContainers(CollectionContainers);
+
+	TArray<FCollectionNameType> ReferencingCollections;
 	for (FAssetRenameDataWithReferencers& AssetToRename : AssetsToRename)
 	{
 		if (AssetToRename.Asset.IsValid())
 		{
-			TArray<FCollectionNameType> ReferencingCollections;
-			CollectionManagerModule.Get().GetCollectionsContainingObject(FSoftObjectPath(AssetToRename.Asset.Get()), ReferencingCollections);
-
-			if (ReferencingCollections.Num() > 0)
+			TArray<FCollectionNameType> ObjectCollections;
+			for (const TSharedPtr<ICollectionContainer>& CollectionContainer : CollectionContainers)
 			{
-				AssetToRename.bCreateRedirector = true;
+				ReferencingCollections.Reset();
+				CollectionContainer->GetCollectionsContainingObject(FSoftObjectPath(AssetToRename.Asset.Get()), ReferencingCollections);
+
+				if (ReferencingCollections.Num() > 0)
+				{
+					AssetToRename.bCreateRedirector = true;
+					break;
+				}
 			}
 		}
 	}

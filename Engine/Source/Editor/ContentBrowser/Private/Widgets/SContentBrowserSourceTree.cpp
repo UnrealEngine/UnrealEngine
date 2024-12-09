@@ -108,37 +108,43 @@ namespace UE::Editor::ContentBrowser::Private
 		return FSlot::FSlotArguments(MakeUnique<FSlot>());
 	}
 
-	SContentBrowserSourceTree::FScopedWidgetSlotArguments SContentBrowserSourceTree::AddSlot()
+	SContentBrowserSourceTree::FScopedWidgetSlotArguments SContentBrowserSourceTree::AddSlot(const int32 InAtIndex)
 	{
-		return FScopedWidgetSlotArguments{ MakeUnique<FSlot>(), Slots, INDEX_NONE,
+		return FScopedWidgetSlotArguments{ MakeUnique<FSlot>(), Slots, InAtIndex,
 			[this, HostSplitter = Splitter](const FSlot* InSlotAdded, int32 InSlotIdx)
 			{
 				// When the slot is added, also add it to the splitter
 				HostSplitter->AddSlot()
 				.Value(InSlotAdded->GetInitialSlotSize())
-				.SizeRule(this, &SContentBrowserSourceTree::GetExpandedSizeRule, InSlotIdx)
-				.MinSize(this, &SContentBrowserSourceTree::GetMinHeight, InSlotIdx)
+				.SizeRule(this, &SContentBrowserSourceTree::GetExpandedSizeRule, InSlotAdded->GetEntryWidget())
+				.MinSize(this, &SContentBrowserSourceTree::GetMinHeight, InSlotAdded->GetEntryWidget())
 				[
 					InSlotAdded->GetEntryWidget().ToSharedRef()
 				];
 			}};
 	}
 
-	float SContentBrowserSourceTree::GetMinHeight(const int32 InSlotIdx) const
+	float SContentBrowserSourceTree::GetMinHeight(TSharedPtr<SContentBrowserSourceTreeArea> InEntryWidget) const
 	{
-		if (Slots.IsValidIndex(InSlotIdx))
+		for (int32 SlotIdx = 0; SlotIdx < Slots.Num(); ++SlotIdx)
 		{
-			return Slots[InSlotIdx].GetMinHeight();
+			if (Slots[SlotIdx].GetEntryWidget() == InEntryWidget)
+			{
+				return Slots[SlotIdx].GetMinHeight();
+			}
 		}
 
 		return 0.0f;
 	}
 
-	SSplitter::ESizeRule SContentBrowserSourceTree::GetExpandedSizeRule(const int32 InSlotIdx) const
+	SSplitter::ESizeRule SContentBrowserSourceTree::GetExpandedSizeRule(TSharedPtr<SContentBrowserSourceTreeArea> InEntryWidget) const
 	{
-		if (Slots.IsValidIndex(InSlotIdx))
+		for (int32 SlotIdx = 0; SlotIdx < Slots.Num(); ++SlotIdx)
 		{
-			return Slots[InSlotIdx].GetExpandedSizeRule();
+			if (Slots[SlotIdx].GetEntryWidget() == InEntryWidget)
+			{
+				return Slots[SlotIdx].GetExpandedSizeRule();
+			}
 		}
 
 		return SSplitter::FractionOfParent;
@@ -208,31 +214,6 @@ namespace UE::Editor::ContentBrowser::Private
 				.Size(FVector2D(0, 0))
 			]
 		];
-	}
-
-	void SContentBrowserSourceTree::SaveSettings(const FName& InInstanceName) const
-	{
-		static const FString SettingsIniSection = SContentBrowser::SettingsIniSection;
-		const FString& SettingsString = InInstanceName.ToString();
-
-		for (int32 SlotIndex = 0; SlotIndex < Splitter->GetChildren()->Num(); SlotIndex++)
-		{
-			float SplitterSize = Splitter->SlotAt(SlotIndex).GetSizeValue();
-			GConfig->SetFloat(*SettingsIniSection, *(SettingsString + FString::Printf(TEXT(".FavoriteSplitter.SlotSize%d"), SlotIndex)), SplitterSize, GEditorPerProjectIni);
-		}
-	}
-
-	void SContentBrowserSourceTree::LoadSettings(const FName& InInstanceName)
-	{
-		static const FString SettingsIniSection = SContentBrowser::SettingsIniSection;
-		const FString& SettingsString = InInstanceName.ToString();
-
-		for (int32 SlotIndex = 0; SlotIndex < Splitter->GetChildren()->Num(); SlotIndex++)
-		{
-			float SplitterSize = Splitter->SlotAt(SlotIndex).GetSizeValue();
-			GConfig->GetFloat(*SettingsIniSection, *(SettingsString + FString::Printf(TEXT(".FavoriteSplitter.SlotSize%d"), SlotIndex)), SplitterSize, GEditorPerProjectIni);
-			Splitter->SlotAt(SlotIndex).SetSizeValue(SplitterSize);
-		}
 	}
 
 	void SContentBrowserSourceTreeArea::Construct(
@@ -412,34 +393,30 @@ namespace UE::Editor::ContentBrowser::Private
 		return bIsEmpty.Get();
 	}
 
-	void SContentBrowserSourceTreeArea::SaveSettings(const FName& InInstanceName) const
+	void SContentBrowserSourceTreeArea::SaveSettings(const FString& InIniFilename, const FString& InIniSection, const FString& InSettingsString) const
 	{
-		static const FString SettingsIniSection = SContentBrowser::SettingsIniSection;
-		const FString& SettingsString = InInstanceName.ToString();
 		const FString& IdString = Id.ToString();
 
-		GConfig->SetBool(*SettingsIniSection, *(SettingsString + TEXT(".") + IdString + TEXT("AreaExpanded")), IsExpanded(), GEditorPerProjectIni);
+		GConfig->SetBool(*InIniSection, *(InSettingsString + TEXT(".") + IdString + TEXT("AreaExpanded")), IsExpanded(), InIniFilename);
 
 		if (Search.IsValid())
 		{
-			GConfig->SetBool(*SettingsIniSection, *(SettingsString + TEXT(".") + IdString + TEXT("SearchAreaExpanded")), SearchToggleButton->IsExpanded(), GEditorPerProjectIni);
+			GConfig->SetBool(*InIniSection, *(InSettingsString + TEXT(".") + IdString + TEXT("SearchAreaExpanded")), SearchToggleButton->IsExpanded(), InIniFilename);
 		}
 	}
 
-	void SContentBrowserSourceTreeArea::LoadSettings(const FName& InInstanceName)
+	void SContentBrowserSourceTreeArea::LoadSettings(const FString& InIniFilename, const FString& InIniSection, const FString& InSettingsString)
 	{
-		static const FString SettingsIniSection = SContentBrowser::SettingsIniSection;
-		const FString& SettingsString = InInstanceName.ToString();
 		const FString& IdString = Id.ToString();
 
 		bool bAreaExpanded = false;
-		GConfig->GetBool(*SettingsIniSection, *(SettingsString + TEXT(".") + IdString + TEXT("AreaExpanded")), bAreaExpanded, GEditorPerProjectIni);
+		GConfig->GetBool(*InIniSection, *(InSettingsString + TEXT(".") + IdString + TEXT("AreaExpanded")), bAreaExpanded, InIniFilename);
 		SetExpanded(bAreaExpanded);
 
 		if (Search.IsValid())
 		{
 			bool bSearchAreaExpanded = false;
-			GConfig->GetBool(*SettingsIniSection, *(SettingsString + TEXT(".") + IdString + TEXT("SearchAreaExpanded")), bSearchAreaExpanded, GEditorPerProjectIni);
+			GConfig->GetBool(*InIniSection, *(InSettingsString + TEXT(".") + IdString + TEXT("SearchAreaExpanded")), bSearchAreaExpanded, InIniFilename);
 			SearchToggleButton->SetExpanded(bSearchAreaExpanded);
 		}
 	}

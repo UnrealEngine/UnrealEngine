@@ -8,6 +8,7 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AssetTagsSubsystem)
 
 #if WITH_EDITOR
+#include "ICollectionContainer.h"
 #include "ICollectionManager.h"
 #include "CollectionManagerModule.h"
 #endif	// WITH_EDITOR
@@ -24,21 +25,10 @@ void LogLastCollectionManagerError(const FText& Error)
 	UE_LOG(LogAssetTags, Warning, TEXT("Collection manager error: %s"), *Error.ToString());
 }
 
-// void LogLastCollectionManagerError(ICollectionManager& CollectionManager)
-// {
-// 	UE_LOG(LogAssetTags, Warning, TEXT("%s"), *CollectionManager.GetLastError().ToString());
-// }
-
-// void LogLastCollectionManagerError()
-// {
-// 	ICollectionManager& CollectionManager = FCollectionManagerModule::GetModule().Get();
-// 	LogLastCollectionManagerError(CollectionManager);
-// }
-
-FCollectionNameType FindCollectionByName(ICollectionManager& CollectionManager, const FName Name)
+FCollectionNameType FindCollectionByName(ICollectionContainer& CollectionContainer, const FName Name)
 {
 	TArray<FCollectionNameType> CollectionNamesAndTypes;
-	CollectionManager.GetCollections(Name, CollectionNamesAndTypes);
+	CollectionContainer.GetCollections(Name, CollectionNamesAndTypes);
 	
 	if (CollectionNamesAndTypes.Num() == 0)
 	{
@@ -54,20 +44,14 @@ FCollectionNameType FindCollectionByName(ICollectionManager& CollectionManager, 
 	return CollectionNamesAndTypes[0];
 }
 
-FCollectionNameType FindCollectionByName(const FName Name)
-{
-	ICollectionManager& CollectionManager = FCollectionManagerModule::GetModule().Get();
-	return FindCollectionByName(CollectionManager, Name);
-}
-
 }	// namespace AssetTagsSubsystemUtil
 
 bool UAssetTagsSubsystem::CreateCollection(const FName Name, const ECollectionScriptingShareType ShareType)
 {
-	ICollectionManager& CollectionManager = FCollectionManagerModule::GetModule().Get();
+	const TSharedRef<ICollectionContainer>& CollectionContainer = FCollectionManagerModule::GetModule().Get().GetProjectCollectionContainer();
 
 	FText Error;
-	if (!CollectionManager.IsValidCollectionName(Name.ToString(), ECollectionShareType::CST_All, &Error))
+	if (!CollectionContainer->IsValidCollectionName(Name.ToString(), ECollectionShareType::CST_All, &Error))
 	{
 		AssetTagsSubsystemUtil::LogLastCollectionManagerError(Error);
 		return false;
@@ -77,7 +61,7 @@ bool UAssetTagsSubsystem::CreateCollection(const FName Name, const ECollectionSc
 	static_assert((int32)ECollectionShareType::CST_Private == (int32)ECollectionScriptingShareType::Private + 1, "ECollectionShareType::CST_Private is expected to be ECollectionScriptingShareType::Private + 1");
 	static_assert((int32)ECollectionShareType::CST_Shared == (int32)ECollectionScriptingShareType::Shared + 1, "ECollectionShareType::CST_Shared is expected to be ECollectionScriptingShareType::Shared + 1");
 
-	if (!CollectionManager.CreateCollection(Name, (ECollectionShareType::Type)((int32)ShareType + 1), ECollectionStorageMode::Static, &Error))
+	if (!CollectionContainer->CreateCollection(Name, (ECollectionShareType::Type)((int32)ShareType + 1), ECollectionStorageMode::Static, &Error))
 	{
 		AssetTagsSubsystemUtil::LogLastCollectionManagerError(Error);
 		return false;
@@ -88,16 +72,16 @@ bool UAssetTagsSubsystem::CreateCollection(const FName Name, const ECollectionSc
 
 bool UAssetTagsSubsystem::DestroyCollection(const FName Name)
 {
-	ICollectionManager& CollectionManager = FCollectionManagerModule::GetModule().Get();
+	const TSharedRef<ICollectionContainer>& CollectionContainer = FCollectionManagerModule::GetModule().Get().GetProjectCollectionContainer();
 
-	const FCollectionNameType ResolvedNameAndType = AssetTagsSubsystemUtil::FindCollectionByName(CollectionManager, Name);
+	const FCollectionNameType ResolvedNameAndType = AssetTagsSubsystemUtil::FindCollectionByName(*CollectionContainer, Name);
 	if (ResolvedNameAndType.Name.IsNone())
 	{
 		return false;
 	}
 
 	FText Error;
-	if (!CollectionManager.DestroyCollection(ResolvedNameAndType.Name, ResolvedNameAndType.Type, &Error))
+	if (!CollectionContainer->DestroyCollection(ResolvedNameAndType.Name, ResolvedNameAndType.Type, &Error))
 	{
 		AssetTagsSubsystemUtil::LogLastCollectionManagerError(Error);
 		return false;
@@ -108,22 +92,22 @@ bool UAssetTagsSubsystem::DestroyCollection(const FName Name)
 
 bool UAssetTagsSubsystem::RenameCollection(const FName Name, const FName NewName)
 {
-	ICollectionManager& CollectionManager = FCollectionManagerModule::GetModule().Get();
+	const TSharedRef<ICollectionContainer>& CollectionContainer = FCollectionManagerModule::GetModule().Get().GetProjectCollectionContainer();
 
-	const FCollectionNameType ResolvedNameAndType = AssetTagsSubsystemUtil::FindCollectionByName(CollectionManager, Name);
+	const FCollectionNameType ResolvedNameAndType = AssetTagsSubsystemUtil::FindCollectionByName(*CollectionContainer, Name);
 	if (ResolvedNameAndType.Name.IsNone())
 	{
 		return false;
 	}
 
 	FText Error;
-	if (!CollectionManager.IsValidCollectionName(NewName.ToString(), ECollectionShareType::CST_All, &Error))
+	if (!CollectionContainer->IsValidCollectionName(NewName.ToString(), ECollectionShareType::CST_All, &Error))
 	{
 		AssetTagsSubsystemUtil::LogLastCollectionManagerError(Error);
 		return false;
 	}
 
-	if (!CollectionManager.RenameCollection(ResolvedNameAndType.Name, ResolvedNameAndType.Type, NewName, ResolvedNameAndType.Type, &Error))
+	if (!CollectionContainer->RenameCollection(ResolvedNameAndType.Name, ResolvedNameAndType.Type, NewName, ResolvedNameAndType.Type, &Error))
 	{
 		AssetTagsSubsystemUtil::LogLastCollectionManagerError(Error);
 		return false;
@@ -134,22 +118,22 @@ bool UAssetTagsSubsystem::RenameCollection(const FName Name, const FName NewName
 
 bool UAssetTagsSubsystem::ReparentCollection(const FName Name, const FName NewParentName)
 {
-	ICollectionManager& CollectionManager = FCollectionManagerModule::GetModule().Get();
+	const TSharedRef<ICollectionContainer>& CollectionContainer = FCollectionManagerModule::GetModule().Get().GetProjectCollectionContainer();
 
-	const FCollectionNameType ResolvedNameAndType = AssetTagsSubsystemUtil::FindCollectionByName(CollectionManager, Name);
+	const FCollectionNameType ResolvedNameAndType = AssetTagsSubsystemUtil::FindCollectionByName(*CollectionContainer, Name);
 	if (ResolvedNameAndType.Name.IsNone())
 	{
 		return false;
 	}
 
-	const FCollectionNameType ResolvedParentNameAndType = AssetTagsSubsystemUtil::FindCollectionByName(CollectionManager, NewParentName);
+	const FCollectionNameType ResolvedParentNameAndType = AssetTagsSubsystemUtil::FindCollectionByName(*CollectionContainer, NewParentName);
 	if (ResolvedParentNameAndType.Name.IsNone())
 	{
 		return false;
 	}
 
 	FText Error;
-	if (!CollectionManager.ReparentCollection(ResolvedNameAndType.Name, ResolvedNameAndType.Type, ResolvedParentNameAndType.Name, ResolvedParentNameAndType.Type, &Error))
+	if (!CollectionContainer->ReparentCollection(ResolvedNameAndType.Name, ResolvedNameAndType.Type, ResolvedParentNameAndType.Name, ResolvedParentNameAndType.Type, &Error))
 	{
 		AssetTagsSubsystemUtil::LogLastCollectionManagerError(Error);
 		return false;
@@ -160,16 +144,16 @@ bool UAssetTagsSubsystem::ReparentCollection(const FName Name, const FName NewPa
 
 bool UAssetTagsSubsystem::EmptyCollection(const FName Name)
 {
-	ICollectionManager& CollectionManager = FCollectionManagerModule::GetModule().Get();
+	const TSharedRef<ICollectionContainer>& CollectionContainer = FCollectionManagerModule::GetModule().Get().GetProjectCollectionContainer();
 
-	const FCollectionNameType ResolvedNameAndType = AssetTagsSubsystemUtil::FindCollectionByName(CollectionManager, Name);
+	const FCollectionNameType ResolvedNameAndType = AssetTagsSubsystemUtil::FindCollectionByName(*CollectionContainer, Name);
 	if (ResolvedNameAndType.Name.IsNone())
 	{
 		return false;
 	}
 
 	FText Error;
-	if (!CollectionManager.EmptyCollection(ResolvedNameAndType.Name, ResolvedNameAndType.Type, &Error))
+	if (!CollectionContainer->EmptyCollection(ResolvedNameAndType.Name, ResolvedNameAndType.Type, &Error))
 	{
 		AssetTagsSubsystemUtil::LogLastCollectionManagerError(Error);
 		return false;
@@ -180,16 +164,16 @@ bool UAssetTagsSubsystem::EmptyCollection(const FName Name)
 
 bool UAssetTagsSubsystem::K2_AddAssetToCollection(const FName Name, const FSoftObjectPath& AssetPath)
 {
-	ICollectionManager& CollectionManager = FCollectionManagerModule::GetModule().Get();
+	const TSharedRef<ICollectionContainer>& CollectionContainer = FCollectionManagerModule::GetModule().Get().GetProjectCollectionContainer();
 
-	const FCollectionNameType ResolvedNameAndType = AssetTagsSubsystemUtil::FindCollectionByName(CollectionManager, Name);
+	const FCollectionNameType ResolvedNameAndType = AssetTagsSubsystemUtil::FindCollectionByName(*CollectionContainer, Name);
 	if (ResolvedNameAndType.Name.IsNone())
 	{
 		return false;
 	}
 
 	FText Error;
-	if (!CollectionManager.AddToCollection(ResolvedNameAndType.Name, ResolvedNameAndType.Type, AssetPath, &Error))
+	if (!CollectionContainer->AddToCollection(ResolvedNameAndType.Name, ResolvedNameAndType.Type, AssetPath, &Error))
 	{
 		AssetTagsSubsystemUtil::LogLastCollectionManagerError(Error);
 		return false;
@@ -219,16 +203,16 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 bool UAssetTagsSubsystem::K2_AddAssetsToCollection(const FName Name, const TArray<FSoftObjectPath>& AssetPaths)
 {
-	ICollectionManager& CollectionManager = FCollectionManagerModule::GetModule().Get();
+	const TSharedRef<ICollectionContainer>& CollectionContainer = FCollectionManagerModule::GetModule().Get().GetProjectCollectionContainer();
 
-	const FCollectionNameType ResolvedNameAndType = AssetTagsSubsystemUtil::FindCollectionByName(CollectionManager, Name);
+	const FCollectionNameType ResolvedNameAndType = AssetTagsSubsystemUtil::FindCollectionByName(*CollectionContainer, Name);
 	if (ResolvedNameAndType.Name.IsNone())
 	{
 		return false;
 	}
 
 	FText Error;
-	if (!CollectionManager.AddToCollection(ResolvedNameAndType.Name, ResolvedNameAndType.Type, AssetPaths, nullptr, &Error))
+	if (!CollectionContainer->AddToCollection(ResolvedNameAndType.Name, ResolvedNameAndType.Type, AssetPaths, nullptr, &Error))
 	{
 		AssetTagsSubsystemUtil::LogLastCollectionManagerError(Error);
 		return false;
@@ -268,16 +252,16 @@ bool UAssetTagsSubsystem::AddAssetPtrsToCollection(const FName Name, const TArra
 
 bool UAssetTagsSubsystem::K2_RemoveAssetFromCollection(const FName Name, const FSoftObjectPath& AssetPath)
 {
-	ICollectionManager& CollectionManager = FCollectionManagerModule::GetModule().Get();
+	const TSharedRef<ICollectionContainer>& CollectionContainer = FCollectionManagerModule::GetModule().Get().GetProjectCollectionContainer();
 
-	const FCollectionNameType ResolvedNameAndType = AssetTagsSubsystemUtil::FindCollectionByName(CollectionManager, Name);
+	const FCollectionNameType ResolvedNameAndType = AssetTagsSubsystemUtil::FindCollectionByName(*CollectionContainer, Name);
 	if (ResolvedNameAndType.Name.IsNone())
 	{
 		return false;
 	}
 
 	FText Error;
-	if (!CollectionManager.RemoveFromCollection(ResolvedNameAndType.Name, ResolvedNameAndType.Type, AssetPath, &Error))
+	if (!CollectionContainer->RemoveFromCollection(ResolvedNameAndType.Name, ResolvedNameAndType.Type, AssetPath, &Error))
 	{
 		AssetTagsSubsystemUtil::LogLastCollectionManagerError(Error);
 		return false;
@@ -307,16 +291,16 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 bool UAssetTagsSubsystem::K2_RemoveAssetsFromCollection(const FName Name, const TArray<FSoftObjectPath>& AssetPaths)
 {
-	ICollectionManager& CollectionManager = FCollectionManagerModule::GetModule().Get();
+	const TSharedRef<ICollectionContainer>& CollectionContainer = FCollectionManagerModule::GetModule().Get().GetProjectCollectionContainer();
 
-	const FCollectionNameType ResolvedNameAndType = AssetTagsSubsystemUtil::FindCollectionByName(CollectionManager, Name);
+	const FCollectionNameType ResolvedNameAndType = AssetTagsSubsystemUtil::FindCollectionByName(*CollectionContainer, Name);
 	if (ResolvedNameAndType.Name.IsNone())
 	{
 		return false;
 	}
 
 	FText Error;
-	if (!CollectionManager.RemoveFromCollection(ResolvedNameAndType.Name, ResolvedNameAndType.Type, AssetPaths, nullptr, &Error))
+	if (!CollectionContainer->RemoveFromCollection(ResolvedNameAndType.Name, ResolvedNameAndType.Type, AssetPaths, nullptr, &Error))
 	{
 		AssetTagsSubsystemUtil::LogLastCollectionManagerError(Error);
 		return false;
@@ -362,8 +346,8 @@ bool UAssetTagsSubsystem::CollectionExists(const FName Name)
 
 #if WITH_EDITOR
 	{
-		ICollectionManager& CollectionManager = FCollectionManagerModule::GetModule().Get();
-		bExists = CollectionManager.CollectionExists(Name, ECollectionShareType::CST_All);
+		const TSharedRef<ICollectionContainer>& CollectionContainer = FCollectionManagerModule::GetModule().Get().GetProjectCollectionContainer();
+		bExists = CollectionContainer->CollectionExists(Name, ECollectionShareType::CST_All);
 	}
 #else	// WITH_EDITOR
 	{
@@ -383,10 +367,10 @@ TArray<FName> UAssetTagsSubsystem::GetCollections()
 
 #if WITH_EDITOR
 	{
-		ICollectionManager& CollectionManager = FCollectionManagerModule::GetModule().Get();
+		const TSharedRef<ICollectionContainer>& CollectionContainer = FCollectionManagerModule::GetModule().Get().GetProjectCollectionContainer();
 
 		TArray<FCollectionNameType> CollectionNamesAndTypes;
-		CollectionManager.GetCollections(CollectionNamesAndTypes);
+		CollectionContainer->GetCollections(CollectionNamesAndTypes);
 
 		CollectionNames.Reserve(CollectionNamesAndTypes.Num());
 		for (const FCollectionNameType& CollectionNameAndType : CollectionNamesAndTypes)
@@ -427,13 +411,13 @@ TArray<FAssetData> UAssetTagsSubsystem::GetAssetsInCollection(const FName Name)
 	IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(AssetRegistryConstants::ModuleName).Get();
 #if WITH_EDITOR
 	{
-		ICollectionManager& CollectionManager = FCollectionManagerModule::GetModule().Get();
+		const TSharedRef<ICollectionContainer>& CollectionContainer = FCollectionManagerModule::GetModule().Get().GetProjectCollectionContainer();
 
-		const FCollectionNameType ResolvedNameAndType = AssetTagsSubsystemUtil::FindCollectionByName(CollectionManager, Name);
+		const FCollectionNameType ResolvedNameAndType = AssetTagsSubsystemUtil::FindCollectionByName(*CollectionContainer, Name);
 		if (!ResolvedNameAndType.Name.IsNone())
 		{
 			TArray<FSoftObjectPath> AssetPaths;
-			CollectionManager.GetAssetsInCollection(ResolvedNameAndType.Name, ResolvedNameAndType.Type, AssetPaths);
+			CollectionContainer->GetAssetsInCollection(ResolvedNameAndType.Name, ResolvedNameAndType.Type, AssetPaths);
 			Assets.Reserve(AssetPaths.Num());
 			for (const FSoftObjectPath& AssetPath : AssetPaths)
 			{
@@ -467,10 +451,10 @@ TArray<FName> UAssetTagsSubsystem::K2_GetCollectionsContainingAsset(const FSoftO
 
 #if WITH_EDITOR
 	{
-		ICollectionManager& CollectionManager = FCollectionManagerModule::GetModule().Get();
+		const TSharedRef<ICollectionContainer>& CollectionContainer = FCollectionManagerModule::GetModule().Get().GetProjectCollectionContainer();
 
 		TArray<FCollectionNameType> CollectionNamesAndTypes;
-		CollectionManager.GetCollectionsContainingObject(AssetPath, CollectionNamesAndTypes);
+		CollectionContainer->GetCollectionsContainingObject(AssetPath, CollectionNamesAndTypes);
 
 		CollectionNames.Reserve(CollectionNamesAndTypes.Num());
 		for (const FCollectionNameType& CollectionNameAndType : CollectionNamesAndTypes)

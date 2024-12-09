@@ -6,11 +6,11 @@
 #include "Containers/ArrayView.h"
 #include "ContentBrowserDataMenuContexts.h"
 #include "ContentBrowserItem.h"
+#include "ContentSources.h"
 #include "Delegates/Delegate.h"
 #include "HAL/Platform.h"
 #include "Input/Reply.h"
 #include "Internationalization/Text.h"
-#include "SourcesData.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/NameTypes.h"
 
@@ -34,7 +34,7 @@ public:
 	void BindCommands(TSharedPtr< FUICommandList >& Commands);
 
 	/** Makes the context menu widget */
-	TSharedRef<SWidget> MakeContextMenu(TArrayView<const FContentBrowserItem> InSelectedItems, const FSourcesData& InSourcesData, TSharedPtr< FUICommandList > InCommandList);
+	TSharedRef<SWidget> MakeContextMenu(TArrayView<const FContentBrowserItem> InSelectedItems, const FContentSources& InContentSources, TSharedPtr< FUICommandList > InCommandList);
 
 	/** Updates the list of currently selected items to those passed in */
 	void SetSelectedItems(TArrayView<const FContentBrowserItem> InSelectedItems);
@@ -178,7 +178,7 @@ private:
 	TArray<FContentBrowserItem> SelectedFiles;
 	TArray<FContentBrowserItem> SelectedFolders;
 
-	FSourcesData SourcesData;
+	FContentSources ContentSources;
 
 	/** The asset view this context menu is a part of */
 	TWeakPtr<SAssetView> AssetView;

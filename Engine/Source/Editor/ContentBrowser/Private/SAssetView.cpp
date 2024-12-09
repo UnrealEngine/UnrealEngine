@@ -16,6 +16,7 @@
 #include "Async/ParallelFor.h"
 #include "Async/WordMutex.h"
 #include "Async/UniqueLock.h"
+#include "CollectionManagerModule.h"
 #include "ContentBrowserCommands.h"
 #include "ContentBrowserConfig.h"
 #include "ContentBrowserDataDragDropOp.h"
@@ -46,6 +47,9 @@
 #include "HAL/FileManager.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "IAssetTools.h"
+#include "ICollectionContainer.h"
+#include "ICollectionManager.h"
+#include "ICollectionSource.h"
 #include "IContentBrowserDataModule.h"
 #include "Materials/Material.h"
 #include "Misc/CommandLine.h"
@@ -200,6 +204,40 @@ namespace UE::AssetView
 	}
 }
 
+FAssetViewDragAndDropExtender::FPayload::FPayload(TSharedPtr<FDragDropOperation> InDragDropOp, const TArray<FName>& InPackagePaths, const TArray<FCollectionRef>& InCollectionSources)
+	: DragDropOp(MoveTemp(InDragDropOp))
+	, TempCollectionSources()
+	, TempCollections()
+	, PackagePaths(InPackagePaths)
+	, CollectionSources(InCollectionSources)
+	, Collections(TempCollections)
+{
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	// Fill out deprecated Collections with game project Collections for backwards compatibility.
+	Algo::TransformIf(
+		CollectionSources,
+		TempCollections,
+		[](const FCollectionRef& Collection) { return Collection.Container == FCollectionManagerModule::GetModule().Get().GetProjectCollectionContainer(); },
+		[](const FCollectionRef& Collection) { return FCollectionNameType(Collection.Name, Collection.Type); });
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
+FAssetViewDragAndDropExtender::FPayload::FPayload(TSharedPtr<FDragDropOperation> InDragDropOp, const TArray<FName>& InPackagePaths, const TArray<FCollectionNameType>& InCollections)
+	: DragDropOp(MoveTemp(InDragDropOp))
+	, TempCollectionSources()
+	, TempCollections()
+	, PackagePaths(InPackagePaths)
+	, CollectionSources(TempCollectionSources)
+	, Collections(InCollections)
+{
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	TempCollectionSources.Reserve(Collections.Num());
+	Algo::Transform(
+		Collections,
+		TempCollectionSources,
+		[](const FCollectionNameType& Collection) { return FCollectionRef(FCollectionManagerModule::GetModule().Get().GetProjectCollectionContainer(), Collection); });
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
 
 FText SAssetView::ThumbnailSizeToDisplayName(EThumbnailSize InSize)
 {
@@ -344,7 +382,7 @@ public:
 	 * @param bAllowItemRecycling Whether or not to allow reuse of items and therefore widgets. 
 	 * 	Setting to false can avoid lots of time firing modification delegates for recursive searches.
 	 */
-	void RefreshItemsFromBackend(const FSourcesData& SourcesData, const FContentBrowserDataFilter& DataFilter, bool bAllowItemRecycling);
+	void RefreshItemsFromBackend(const FContentSources& ContentSources, const FContentBrowserDataFilter& DataFilter, bool bAllowItemRecycling);
 	
 	/** 
 	 * Find an FAssetViewItem containing the given content browser data if one exists.
@@ -1080,12 +1118,6 @@ void SAssetView::Construct( const FArguments& InArgs )
 	ContentBrowserData->OnItemDataDiscoveryComplete().AddSP(this, &SAssetView::HandleItemDataDiscoveryComplete);
 	FilterCacheID.Initialaze(ContentBrowserData);
 
-	FCollectionManagerModule& CollectionManagerModule = FCollectionManagerModule::GetModule();
-	CollectionManagerModule.Get().OnAssetsAddedToCollection().AddSP( this, &SAssetView::OnAssetsAddedToCollection );
-	CollectionManagerModule.Get().OnAssetsRemovedFromCollection().AddSP( this, &SAssetView::OnAssetsRemovedFromCollection );
-	CollectionManagerModule.Get().OnCollectionRenamed().AddSP( this, &SAssetView::OnCollectionRenamed );
-	CollectionManagerModule.Get().OnCollectionUpdated().AddSP( this, &SAssetView::OnCollectionUpdated );
-
 	// Listen for when view settings are changed
 	UContentBrowserSettings::OnSettingChanged().AddSP(this, &SAssetView::HandleSettingChanged);
 
@@ -1137,7 +1169,6 @@ void SAssetView::Construct( const FArguments& InArgs )
 	bCanShowDevelopersFolder = InArgs._CanShowDevelopersFolder;
 
 	bCanShowFavorites = InArgs._CanShowFavorites;
-	bCanDockCollections = InArgs._CanDockCollections;
 
 	SelectionMode = InArgs._SelectionMode;
 
@@ -1154,7 +1185,40 @@ void SAssetView::Construct( const FArguments& InArgs )
 	bShouldNotifyNextAssetSync = true;
 	CurrentThumbnailSize = TileViewThumbnailSize;
 
-	SourcesData = InArgs._InitialSourcesData;
+	ContentSources = InArgs._InitialContentSources;
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (ContentSources.IsEmpty() && !InArgs._InitialSourcesData.IsEmpty())
+	{
+		// Fall back to the InitialSourcesData field for backwards compatibility.
+
+		TArray<FCollectionRef> Collections;
+		Collections.Reserve(InArgs._InitialSourcesData.Collections.Num());
+		Algo::Transform(
+			InArgs._InitialSourcesData.Collections,
+			Collections,
+			[](const FCollectionNameType& Collection) { return FCollectionRef(FCollectionManagerModule::GetModule().Get().GetProjectCollectionContainer(), Collection); });
+
+		ContentSources = FContentSources(InArgs._InitialSourcesData.VirtualPaths, MoveTemp(Collections));
+
+		ContentSources.OnEnumerateCustomSourceItemDatas = InArgs._InitialSourcesData.OnEnumerateCustomSourceItemDatas;
+		ContentSources.bIncludeVirtualPaths = InArgs._InitialSourcesData.IsIncludingVirtualPaths();
+	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	TSet<TSharedPtr<ICollectionContainer>> UniqueCollectionContainers;
+	for (const FCollectionRef& Collection : ContentSources.GetCollections())
+	{
+		bool bIsAlreadyInSet = false;
+		UniqueCollectionContainers.Add(Collection.Container, &bIsAlreadyInSet);
+		if (!bIsAlreadyInSet)
+		{
+			Collection.Container->OnAssetsAddedToCollection().AddSP(this, &SAssetView::OnAssetsAddedToCollection);
+			Collection.Container->OnAssetsRemovedFromCollection().AddSP(this, &SAssetView::OnAssetsRemovedFromCollection);
+			Collection.Container->OnCollectionRenamed().AddSP(this, &SAssetView::OnCollectionRenamed);
+			Collection.Container->OnCollectionUpdated().AddSP(this, &SAssetView::OnCollectionUpdated);
+		}
+	}
 	BackendFilter = InArgs._InitialBackendFilter;
 
 	FrontendFilters = InArgs._FrontendFilters;
@@ -1455,17 +1519,92 @@ TOptional< float > SAssetView::GetIsWorkingProgressBarState() const
 	return 0.0f;
 }
 
-void SAssetView::SetSourcesData(const FSourcesData& InSourcesData)
+void SAssetView::SetContentSources(const FContentSources& InContentSources)
 {
+	TSet<TSharedPtr<ICollectionContainer>> OldCollectionContainers;
+	for (const FCollectionRef& Collection : ContentSources.GetCollections())
+	{
+		OldCollectionContainers.Add(Collection.Container);
+	}
+
 	// Update the path and collection lists
-	SourcesData = InSourcesData;
+	ContentSources = InContentSources;
+
+	TSet<TSharedPtr<ICollectionContainer>> NewCollectionContainers;
+	for (const FCollectionRef& Collection : ContentSources.GetCollections())
+	{
+		NewCollectionContainers.Add(Collection.Container);
+	}
+
+	for (const TSharedPtr<ICollectionContainer>& CollectionContainer : NewCollectionContainers)
+	{
+		if (OldCollectionContainers.Remove(CollectionContainer))
+		{
+			continue;
+		}
+
+		CollectionContainer->OnAssetsAddedToCollection().AddSP(this, &SAssetView::OnAssetsAddedToCollection);
+		CollectionContainer->OnAssetsRemovedFromCollection().AddSP(this, &SAssetView::OnAssetsRemovedFromCollection);
+		CollectionContainer->OnCollectionRenamed().AddSP(this, &SAssetView::OnCollectionRenamed);
+		CollectionContainer->OnCollectionUpdated().AddSP(this, &SAssetView::OnCollectionUpdated);
+	}
+
+	for (const TSharedPtr<ICollectionContainer>& CollectionContainer : OldCollectionContainers)
+	{
+		CollectionContainer->OnAssetsAddedToCollection().RemoveAll(this);
+		CollectionContainer->OnAssetsRemovedFromCollection().RemoveAll(this);
+		CollectionContainer->OnCollectionRenamed().RemoveAll(this);
+		CollectionContainer->OnCollectionUpdated().RemoveAll(this);
+	}
+
 	RequestSlowFullListRefresh();
 	ClearSelection();
 }
 
-const FSourcesData& SAssetView::GetSourcesData() const
+void SAssetView::SetSourcesData(const FSourcesData& InSourcesData)
 {
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+	TArray<FCollectionRef> Collections;
+	Collections.Reserve(InSourcesData.Collections.Num());
+	Algo::Transform(
+		InSourcesData.Collections,
+		Collections,
+		[](const FCollectionNameType& Collection) { return FCollectionRef(FCollectionManagerModule::GetModule().Get().GetProjectCollectionContainer(), Collection); });
+
+	FContentSources NewContentSources(InSourcesData.VirtualPaths, MoveTemp(Collections));
+
+	NewContentSources.OnEnumerateCustomSourceItemDatas = InSourcesData.OnEnumerateCustomSourceItemDatas;
+	NewContentSources.bIncludeVirtualPaths = InSourcesData.IsIncludingVirtualPaths();
+
+	SetContentSources(NewContentSources);
+
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
+const FContentSources& SAssetView::GetContentSources() const
+{
+	return ContentSources;
+}
+
+FSourcesData SAssetView::GetSourcesData() const
+{
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+	FSourcesData SourcesData;
+
+	SourcesData.VirtualPaths = ContentSources.GetVirtualPaths();
+	Algo::TransformIf(
+		ContentSources.GetCollections(),
+		SourcesData.Collections,
+		[](const FCollectionRef& Collection) { return Collection.Container == FCollectionManagerModule::GetModule().Get().GetProjectCollectionContainer(); },
+		[](const FCollectionRef& Collection) { return FCollectionNameType(Collection.Name, Collection.Type); });
+	SourcesData.OnEnumerateCustomSourceItemDatas = ContentSources.OnEnumerateCustomSourceItemDatas;
+	SourcesData.bIncludeVirtualPaths = ContentSources.IsIncludingVirtualPaths();
+
 	return SourcesData;
+	
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 bool SAssetView::IsAssetPathSelected() const
@@ -1473,8 +1612,8 @@ bool SAssetView::IsAssetPathSelected() const
 	UContentBrowserDataSubsystem* ContentBrowserData = IContentBrowserDataModule::Get().GetSubsystem();
 
 	TArray<FName> InternalPaths;
-	InternalPaths.Reserve(SourcesData.VirtualPaths.Num());
-	for (const FName& VirtualPath : SourcesData.VirtualPaths)
+	InternalPaths.Reserve(ContentSources.GetVirtualPaths().Num());
+	for (const FName& VirtualPath : ContentSources.GetVirtualPaths())
 	{
 		FName ConvertedPath;
 		if (ContentBrowserData->TryConvertVirtualPath(VirtualPath, ConvertedPath) == EContentBrowserPathType::Internal)
@@ -1719,7 +1858,7 @@ void SAssetView::SyncToSelection( const bool bFocusOnSync )
 
 void SAssetView::ApplyHistoryData( const FHistoryData& History )
 {
-	SetSourcesData(History.SourcesData);
+	SetContentSources(History.ContentSources);
 	PendingSyncItems = History.SelectionData;
 	bPendingFocusOnSync = true;
 }
@@ -2303,7 +2442,7 @@ void SAssetView::OnDragLeave( const FDragDropEvent& DragDropEvent )
 		const TArray<FAssetViewDragAndDropExtender>& AssetViewDragAndDropExtenders = ContentBrowserModule.GetAssetViewDragAndDropExtenders();
 		for (const auto& AssetViewDragAndDropExtender : AssetViewDragAndDropExtenders)
 		{
-			if (AssetViewDragAndDropExtender.OnDragLeaveDelegate.IsBound() && AssetViewDragAndDropExtender.OnDragLeaveDelegate.Execute(FAssetViewDragAndDropExtender::FPayload(DragDropOp, SourcesData.VirtualPaths, SourcesData.Collections)))
+			if (AssetViewDragAndDropExtender.OnDragLeaveDelegate.IsBound() && AssetViewDragAndDropExtender.OnDragLeaveDelegate.Execute(FAssetViewDragAndDropExtender::FPayload(DragDropOp, ContentSources.GetVirtualPaths(), ContentSources.GetCollections())))
 			{
 				return;
 			}
@@ -2321,18 +2460,18 @@ FReply SAssetView::OnDragOver( const FGeometry& MyGeometry, const FDragDropEvent
 		const TArray<FAssetViewDragAndDropExtender>& AssetViewDragAndDropExtenders = ContentBrowserModule.GetAssetViewDragAndDropExtenders();
 		for (const auto& AssetViewDragAndDropExtender : AssetViewDragAndDropExtenders)
 		{
-			if (AssetViewDragAndDropExtender.OnDragOverDelegate.IsBound() && AssetViewDragAndDropExtender.OnDragOverDelegate.Execute(FAssetViewDragAndDropExtender::FPayload(DragDropOp, SourcesData.VirtualPaths, SourcesData.Collections)))
+			if (AssetViewDragAndDropExtender.OnDragOverDelegate.IsBound() && AssetViewDragAndDropExtender.OnDragOverDelegate.Execute(FAssetViewDragAndDropExtender::FPayload(DragDropOp, ContentSources.GetVirtualPaths(), ContentSources.GetCollections())))
 			{
 				return FReply::Handled();
 			}
 		}
 	}
 
-	if (SourcesData.HasVirtualPaths())
+	if (ContentSources.HasVirtualPaths())
 	{
 		UContentBrowserDataSubsystem* ContentBrowserData = IContentBrowserDataModule::Get().GetSubsystem();
 
-		const FContentBrowserItem DropFolderItem = ContentBrowserData->GetItemAtPath(SourcesData.VirtualPaths[0], EContentBrowserItemTypeFilter::IncludeFolders);
+		const FContentBrowserItem DropFolderItem = ContentBrowserData->GetItemAtPath(ContentSources.GetVirtualPaths()[0], EContentBrowserItemTypeFilter::IncludeFolders);
 		if (DropFolderItem.IsValid() && DragDropHandler::HandleDragOverItem(DropFolderItem, DragDropEvent))
 		{
 			return FReply::Handled();
@@ -2364,9 +2503,8 @@ FReply SAssetView::OnDragOver( const FGeometry& MyGeometry, const FDragDropEvent
 			if (TSharedPtr<FAssetDragDropOp> AssetDragDropOp = DragDropEvent.GetOperationAs<FAssetDragDropOp>())
 			{
 				TArray<FSoftObjectPath> ObjectPaths;
-				FCollectionManagerModule& CollectionManagerModule = FCollectionManagerModule::GetModule();
-				const FCollectionNameType& Collection = SourcesData.Collections[0];
-				CollectionManagerModule.Get().GetObjectsInCollection(Collection.Name, Collection.Type, ObjectPaths);
+				const FCollectionRef& Collection = ContentSources.GetCollections()[0];
+				Collection.Container->GetObjectsInCollection(Collection.Name, Collection.Type, ObjectPaths);
 
 				bool IsValidDrop = false;
 				for (const FSoftObjectPath& NewCollectionItem : NewCollectionItems)
@@ -2401,18 +2539,18 @@ FReply SAssetView::OnDrop( const FGeometry& MyGeometry, const FDragDropEvent& Dr
 		const TArray<FAssetViewDragAndDropExtender>& AssetViewDragAndDropExtenders = ContentBrowserModule.GetAssetViewDragAndDropExtenders();
 		for (const auto& AssetViewDragAndDropExtender : AssetViewDragAndDropExtenders)
 		{
-			if (AssetViewDragAndDropExtender.OnDropDelegate.IsBound() && AssetViewDragAndDropExtender.OnDropDelegate.Execute(FAssetViewDragAndDropExtender::FPayload(DragDropOp, SourcesData.VirtualPaths, SourcesData.Collections)))
+			if (AssetViewDragAndDropExtender.OnDropDelegate.IsBound() && AssetViewDragAndDropExtender.OnDropDelegate.Execute(FAssetViewDragAndDropExtender::FPayload(DragDropOp, ContentSources.GetVirtualPaths(), ContentSources.GetCollections())))
 			{
 				return FReply::Handled();
 			}
 		}
 	}
 
-	if (SourcesData.HasVirtualPaths())
+	if (ContentSources.HasVirtualPaths())
 	{
 		UContentBrowserDataSubsystem* ContentBrowserData = IContentBrowserDataModule::Get().GetSubsystem();
 
-		const FContentBrowserItem DropFolderItem = ContentBrowserData->GetItemAtPath(SourcesData.VirtualPaths[0], EContentBrowserItemTypeFilter::IncludeFolders);
+		const FContentBrowserItem DropFolderItem = ContentBrowserData->GetItemAtPath(ContentSources.GetVirtualPaths()[0], EContentBrowserItemTypeFilter::IncludeFolders);
 		if (DropFolderItem.IsValid() && DragDropHandler::HandleDragDropOnItem(DropFolderItem, DragDropEvent, AsShared()))
 		{
 			return FReply::Handled();
@@ -2441,9 +2579,8 @@ FReply SAssetView::OnDrop( const FGeometry& MyGeometry, const FDragDropEvent& Dr
 
 		if (NewCollectionItems.Num() > 0)
 		{
-			FCollectionManagerModule& CollectionManagerModule = FCollectionManagerModule::GetModule();
-			const FCollectionNameType& Collection = SourcesData.Collections[0];
-			CollectionManagerModule.Get().AddToCollection(Collection.Name, Collection.Type, NewCollectionItems);
+			const FCollectionRef& Collection = ContentSources.GetCollections()[0];
+			Collection.Container->AddToCollection(Collection.Name, Collection.Type, NewCollectionItems);
 
 			return FReply::Handled();
 		}
@@ -2773,7 +2910,7 @@ FContentBrowserDataFilter SAssetView::CreateBackendDataFilter(bool bInvalidateCa
 {
 	// Assemble the filter using the current sources
 	// Force recursion when the user is searching
-	const bool bHasCollections = SourcesData.HasCollections();
+	const bool bHasCollections = ContentSources.HasCollections();
 	const bool bRecurse = ShouldFilterRecursively();
 	const bool bUsingFolders = IsShowingFolders() && !bRecurse;
 
@@ -2809,9 +2946,9 @@ FContentBrowserDataFilter SAssetView::CreateBackendDataFilter(bool bInvalidateCa
 		}
 
 		TArray<FName> SelectedPaths;
-		SelectedPaths.Reserve(SourcesData.VirtualPaths.Num());
+		SelectedPaths.Reserve(ContentSources.GetVirtualPaths().Num());
 		// Convert paths to internal if possible
-		for (FName VirtualPath : SourcesData.VirtualPaths)
+		for (FName VirtualPath : ContentSources.GetVirtualPaths())
 		{
 			FName ConvertedPath;
 			CBData->TryConvertVirtualPath(VirtualPath, ConvertedPath);
@@ -2840,10 +2977,18 @@ FContentBrowserDataFilter SAssetView::CreateBackendDataFilter(bool bInvalidateCa
 
 	ContentBrowserUtils::AppendAssetFilterToContentBrowserFilter(BackendFilter, AssetClassPermissionList, CombinedFolderPermissionList, DataFilter);
 
-	if (bHasCollections && !SourcesData.IsDynamicCollection())
+	if (bHasCollections && !ContentSources.IsDynamicCollection())
 	{
 		FContentBrowserDataCollectionFilter& CollectionFilter = DataFilter.ExtraFilters.FindOrAddFilter<FContentBrowserDataCollectionFilter>();
-		CollectionFilter.SelectedCollections = SourcesData.Collections;
+		CollectionFilter.Collections = ContentSources.GetCollections();
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		// Fill out deprecated SelectedCollections with game project collections for backwards compatibility.
+		Algo::TransformIf(
+			CollectionFilter.Collections,
+			CollectionFilter.SelectedCollections,
+			[](const FCollectionRef& Collection) { return Collection.Container == FCollectionManagerModule::GetModule().Get().GetProjectCollectionContainer(); },
+			[](const FCollectionRef& Collection) { return FCollectionNameType(Collection.Name, Collection.Type); });
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		CollectionFilter.bIncludeChildCollections = !bUsingFolders;
 	}
 
@@ -2857,10 +3002,10 @@ FContentBrowserDataFilter SAssetView::CreateBackendDataFilter(bool bInvalidateCa
 
 	if (bInvalidateCache)
 	{
-		if (SourcesData.IsIncludingVirtualPaths())
+		if (ContentSources.IsIncludingVirtualPaths())
 		{
 			static const FName RootPath = "/";
-			const TArrayView<const FName> DataSourcePaths = SourcesData.HasVirtualPaths() ? MakeArrayView(SourcesData.VirtualPaths) : MakeArrayView(&RootPath, 1);
+			const TArrayView<const FName> DataSourcePaths = ContentSources.HasVirtualPaths() ? MakeArrayView(ContentSources.GetVirtualPaths()) : MakeArrayView(&RootPath, 1);
 			FilterCacheID.RemoveUnusedCachedData(DataSourcePaths, DataFilter);
 		}
 		else
@@ -2885,7 +3030,7 @@ void SAssetView::RefreshSourceItems()
 	VisibleItems.Reset();
 	RelevantThumbnails.Reset();
 
-	if (SourcesData.OnEnumerateCustomSourceItemDatas.IsBound())
+	if (ContentSources.OnEnumerateCustomSourceItemDatas.IsBound())
 	{
 		Telemetry.bHasCustomItemSources = true;
 	}
@@ -2896,7 +3041,7 @@ void SAssetView::RefreshSourceItems()
 	bool bChangedRecursiveness = bWereItemsRecursivelyFiltered != DataFilter.bRecursivePaths;
 	bWereItemsRecursivelyFiltered = DataFilter.bRecursivePaths;
 
-	Items->RefreshItemsFromBackend(SourcesData, DataFilter, !bChangedRecursiveness);
+	Items->RefreshItemsFromBackend(ContentSources, DataFilter, !bChangedRecursiveness);
 
 	Telemetry.NumBackendItems = Items->Num();
 	Telemetry.RefreshSourceItemsDurationSeconds = FPlatformTime::Seconds() - RefreshSourceItemsStartTime;
@@ -2905,7 +3050,7 @@ void SAssetView::RefreshSourceItems()
 		FPlatformTime::Seconds() - RefreshSourceItemsStartTime);
 }
 
-void FAssetViewItemCollection::RefreshItemsFromBackend(const FSourcesData& SourcesData, const FContentBrowserDataFilter& DataFilter, bool bAllowItemRecycling)
+void FAssetViewItemCollection::RefreshItemsFromBackend(const FContentSources& ContentSources, const FContentBrowserDataFilter& DataFilter, bool bAllowItemRecycling)
 {
 	AbortTextFiltering();
 
@@ -2916,14 +3061,14 @@ void FAssetViewItemCollection::RefreshItemsFromBackend(const FSourcesData& Sourc
 		NewItemDatas.Reserve(1024 * 1024); // Assume many recursive searches will return a lot of items and start with a lot of space 
 	}
 
-	if (SourcesData.OnEnumerateCustomSourceItemDatas.IsBound())
+	if (ContentSources.OnEnumerateCustomSourceItemDatas.IsBound())
 	{
-		SourcesData.OnEnumerateCustomSourceItemDatas.Execute([&NewItemDatas](FContentBrowserItemData&& InItemData) { NewItemDatas.Add(MoveTemp(InItemData)); return true; });
+		ContentSources.OnEnumerateCustomSourceItemDatas.Execute([&NewItemDatas](FContentBrowserItemData&& InItemData) { NewItemDatas.Add(MoveTemp(InItemData)); return true; });
 	}
 
-	if (SourcesData.IsIncludingVirtualPaths() || SourcesData.HasCollections()) 
+	if (ContentSources.IsIncludingVirtualPaths() || ContentSources.HasCollections())
 	{
-		if (SourcesData.HasCollections() && EnumHasAnyFlags(DataFilter.ItemCategoryFilter, EContentBrowserItemCategoryFilter::IncludeCollections))
+		if (ContentSources.HasCollections() && EnumHasAnyFlags(DataFilter.ItemCategoryFilter, EContentBrowserItemCategoryFilter::IncludeCollections))
 		{
 			// If we are showing collections then we may need to add dummy folder items for the child collections
 			// Note: We don't check the IncludeFolders flag here, as that is forced to false when collections are selected,
@@ -2931,13 +3076,11 @@ void FAssetViewItemCollection::RefreshItemsFromBackend(const FSourcesData& Sourc
 			const FContentBrowserDataCollectionFilter* CollectionFilter = DataFilter.ExtraFilters.FindFilter<FContentBrowserDataCollectionFilter>();
 			if (CollectionFilter && !CollectionFilter->bIncludeChildCollections)
 			{
-				FCollectionManagerModule& CollectionManagerModule = FCollectionManagerModule::GetModule();
-			
 				TArray<FCollectionNameType> ChildCollections;
-				for(const FCollectionNameType& Collection : SourcesData.Collections)
+				for(const FCollectionRef& Collection : ContentSources.GetCollections())
 				{
 					ChildCollections.Reset();
-					CollectionManagerModule.Get().GetChildCollections(Collection.Name, Collection.Type, ChildCollections);
+					Collection.Container->GetChildCollections(Collection.Name, Collection.Type, ChildCollections);
 
 					for (const FCollectionNameType& ChildCollection : ChildCollections)
 					{
@@ -2945,7 +3088,7 @@ void FAssetViewItemCollection::RefreshItemsFromBackend(const FSourcesData& Sourc
 						FContentBrowserItemData FolderItemData(
 							nullptr, 
 							EContentBrowserItemFlags::Type_Folder | EContentBrowserItemFlags::Category_Collection, 
-							*FString::Printf(TEXT("/Collections/%s/%s"), ECollectionShareType::ToString(ChildCollection.Type), *ChildCollection.Name.ToString()), 
+							*(TEXT("/Collections/") / Collection.Container->MakeCollectionPath(ChildCollection.Name, ChildCollection.Type)),
 							ChildCollection.Name, 
 							FText::FromName(ChildCollection.Name), 
 							nullptr,
@@ -2958,11 +3101,11 @@ void FAssetViewItemCollection::RefreshItemsFromBackend(const FSourcesData& Sourc
 			}
 		}
 
-		if (SourcesData.IsIncludingVirtualPaths())
+		if (ContentSources.IsIncludingVirtualPaths())
 		{
 			SCOPED_NAMED_EVENT(FetchCBItems, FColor::White);
 			static const FName RootPath = "/";
-			const TArrayView<const FName> DataSourcePaths = SourcesData.HasVirtualPaths() ? MakeArrayView(SourcesData.VirtualPaths) : MakeArrayView(&RootPath, 1);
+			const TArrayView<const FName> DataSourcePaths = ContentSources.HasVirtualPaths() ? MakeArrayView(ContentSources.GetVirtualPaths()) : MakeArrayView(&RootPath, 1);
 			for (const FName& DataSourcePath : DataSourcePaths)
 			{
 				// Ensure paths do not contain trailing slash
@@ -3184,7 +3327,7 @@ bool SAssetView::ShouldFilterRecursively() const
 	}
 
 	// No sources - view will show everything
-	if (SourcesData.IsEmpty())
+	if (ContentSources.IsEmpty())
 	{
 		return true;
 	}
@@ -3220,7 +3363,7 @@ void SAssetView::RefreshFilteredItems()
 	if (IsFrontendFilterActive() && FrontendFilters.IsValid())
 	{
 		static const FName RootPath = "/";
-		const TArrayView<const FName> DataSourcePaths = SourcesData.HasVirtualPaths() ? MakeArrayView(SourcesData.VirtualPaths) : MakeArrayView(&RootPath, 1);
+		const TArrayView<const FName> DataSourcePaths = ContentSources.HasVirtualPaths() ? MakeArrayView(ContentSources.GetVirtualPaths()) : MakeArrayView(&RootPath, 1);
 
 		const bool bInvalidateFilterCache = false;
 		const FContentBrowserDataFilter DataFilter = CreateBackendDataFilter(bInvalidateFilterCache);
@@ -3419,7 +3562,7 @@ void SAssetView::ExecutePaste()
 			UContentBrowserDataSubsystem* ContentBrowserData = IContentBrowserDataModule::Get().GetSubsystem();
 			if (ensure(ContentBrowserData))
 			{
-				for (const FName& SelectedVirtualPath : SourcesData.VirtualPaths)
+				for (const FName& SelectedVirtualPath : ContentSources.GetVirtualPaths())
 				{
 					const FContentBrowserItem SelectedItem = ContentBrowserData->GetItemAtPath(SelectedVirtualPath, EContentBrowserItemTypeFilter::IncludeFolders);
 					if (SelectedItem.IsValid())
@@ -3683,9 +3826,14 @@ void SAssetView::SetMajorityAssetType(FName NewMajorityAssetType)
 	}
 }
 
-void SAssetView::OnAssetsAddedToCollection( const FCollectionNameType& Collection, TConstArrayView<FSoftObjectPath> ObjectPaths )
+void SAssetView::OnAssetsAddedToCollection( ICollectionContainer& CollectionContainer, const FCollectionNameType& Collection, TConstArrayView<FSoftObjectPath> ObjectPaths )
 {
-	if ( !SourcesData.Collections.Contains( Collection ) )
+	if (!ContentSources.GetCollections().ContainsByPredicate([&CollectionContainer, &Collection](const FCollectionRef& CollectionRef)
+		{
+			return &CollectionContainer == CollectionRef.Container.Get() &&
+				Collection.Name == CollectionRef.Name &&
+				Collection.Type == CollectionRef.Type;
+		}))
 	{
 		return;
 	}
@@ -3693,9 +3841,14 @@ void SAssetView::OnAssetsAddedToCollection( const FCollectionNameType& Collectio
 	RequestSlowFullListRefresh();
 }
 
-void SAssetView::OnAssetsRemovedFromCollection( const FCollectionNameType& Collection, TConstArrayView<FSoftObjectPath> ObjectPaths )
+void SAssetView::OnAssetsRemovedFromCollection( ICollectionContainer& CollectionContainer, const FCollectionNameType& Collection, TConstArrayView<FSoftObjectPath> ObjectPaths )
 {
-	if ( !SourcesData.Collections.Contains( Collection ) )
+	if (!ContentSources.GetCollections().ContainsByPredicate([&CollectionContainer, &Collection](const FCollectionRef& CollectionRef)
+		{
+			return &CollectionContainer == CollectionRef.Container.Get() &&
+				Collection.Name == CollectionRef.Name &&
+				Collection.Type == CollectionRef.Type;
+		}))
 	{
 		return;
 	}
@@ -3703,16 +3856,23 @@ void SAssetView::OnAssetsRemovedFromCollection( const FCollectionNameType& Colle
 	RequestSlowFullListRefresh();
 }
 
-void SAssetView::OnCollectionRenamed( const FCollectionNameType& OriginalCollection, const FCollectionNameType& NewCollection )
+void SAssetView::OnCollectionRenamed( ICollectionContainer& CollectionContainer, const FCollectionNameType& OriginalCollection, const FCollectionNameType& NewCollection )
 {
-	int32 FoundIndex = INDEX_NONE;
-	if ( SourcesData.Collections.Find( OriginalCollection, FoundIndex ) )
+	const int32 FoundIndex = ContentSources.GetCollections().IndexOfByPredicate([&CollectionContainer, &OriginalCollection](const FCollectionRef& Collection)
+		{
+			return &CollectionContainer == Collection.Container.Get() &&
+				OriginalCollection.Name == Collection.Name &&
+				OriginalCollection.Type == Collection.Type;
+		});
+	if (FoundIndex != INDEX_NONE)
 	{
-		SourcesData.Collections[ FoundIndex ] = NewCollection;
+		TArray<FCollectionRef> Collections = ContentSources.GetCollections();
+		Collections[ FoundIndex ] = FCollectionRef(CollectionContainer.AsShared(), NewCollection);
+		ContentSources.SetCollections(Collections);
 	}
 }
 
-void SAssetView::OnCollectionUpdated( const FCollectionNameType& Collection )
+void SAssetView::OnCollectionUpdated( ICollectionContainer& CollectionContainer, const FCollectionNameType& Collection )
 {
 	// A collection has changed in some way, so we need to refresh our backend list
 	RequestSlowFullListRefresh();
@@ -4282,43 +4442,6 @@ bool SAssetView::IsShowingFavorites() const
 	}
 
 	return GetDefault<UContentBrowserSettings>()->GetDisplayFavorites();
-}
-
-void SAssetView::ToggleDockCollections()
-{
-	check(IsToggleDockCollectionsAllowed()); 
-
-	bool bNewState = !GetDefault<UContentBrowserSettings>()->GetDockCollections();
-
-	if (FContentBrowserInstanceConfig* Config = GetContentBrowserConfig())
-	{
-		bNewState = !Config->bCollectionsDocked;
-		Config->bCollectionsDocked = bNewState;
-		UContentBrowserConfig::Get()->SaveEditorConfig();
-	}
-
-	GetMutableDefault<UContentBrowserSettings>()->SetDockCollections(bNewState);
-	GetMutableDefault<UContentBrowserSettings>()->PostEditChange();
-}
-
-bool SAssetView::IsToggleDockCollectionsAllowed() const
-{
-	return bCanDockCollections;
-}
-
-bool SAssetView::HasDockedCollections() const
-{
-	if (!IsToggleDockCollectionsAllowed())
-	{
-		return false;
-	}
-
-	if (const FContentBrowserInstanceConfig* Config = GetContentBrowserConfig())
-	{
-		return Config->bCollectionsDocked;
-	}
-
-	return GetDefault<UContentBrowserSettings>()->GetDockCollections();
 }
 
 bool SAssetView::IsToggleShowCppContentAllowed() const
@@ -5652,9 +5775,9 @@ FText SAssetView::GetAssetShowWarningText() const
 		NothingToShowText = LOCTEXT( "NothingToShowCheckFilter", "No results, check your filter." );
 	}
 
-	if ( SourcesData.HasCollections() && !SourcesData.IsDynamicCollection() )
+	if (ContentSources.HasCollections() && !ContentSources.IsDynamicCollection() )
 	{
-		if (SourcesData.Collections[0].Name.IsNone())
+		if (ContentSources.GetCollections()[0].Name.IsNone())
 		{
 			DropText = LOCTEXT("NoCollectionSelected", "No collection selected.");
 		}
@@ -5673,7 +5796,7 @@ FText SAssetView::GetAssetShowWarningText() const
 
 bool SAssetView::HasSingleCollectionSource() const
 {
-	return ( SourcesData.Collections.Num() == 1 && SourcesData.VirtualPaths.Num() == 0 );
+	return ContentSources.GetCollections().Num() == 1;
 }
 
 void SAssetView::SetUserSearching(bool bInSearching)
@@ -5969,13 +6092,13 @@ void SAssetView::HandleItemDataUpdated(TArrayView<const FContentBrowserItemDataU
 	UContentBrowserDataSubsystem* ContentBrowserData = IContentBrowserDataModule::Get().GetSubsystem();
 
 	TArray<FContentBrowserDataCompiledFilter> CompiledDataFilters;
-	if (SourcesData.IsIncludingVirtualPaths())
+	if (ContentSources.IsIncludingVirtualPaths())
 	{
 		const bool bInvalidateFilterCache = false;
 		const FContentBrowserDataFilter DataFilter = CreateBackendDataFilter(bInvalidateFilterCache);
 
 		static const FName RootPath = "/";
-		const TArrayView<const FName> DataSourcePaths = SourcesData.HasVirtualPaths() ? MakeArrayView(SourcesData.VirtualPaths) : MakeArrayView(&RootPath, 1);
+		const TArrayView<const FName> DataSourcePaths = ContentSources.HasVirtualPaths() ? MakeArrayView(ContentSources.GetVirtualPaths()) : MakeArrayView(&RootPath, 1);
 		for (const FName& DataSourcePath : DataSourcePaths)
 		{
 			FContentBrowserDataCompiledFilter& CompiledDataFilter = CompiledDataFilters.AddDefaulted_GetRef();

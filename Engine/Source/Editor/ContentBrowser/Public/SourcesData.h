@@ -4,9 +4,11 @@
 
 #include "CoreMinimal.h"
 #include "CollectionManagerTypes.h"
+#include "ICollectionContainer.h"
 #include "ICollectionManager.h"
 #include "CollectionManagerModule.h"
 
+UE_DEPRECATED(5.6, "FSourcesData has been deprecated in favor of FContentSources.");
 struct FSourcesData
 {
 	DECLARE_DELEGATE_RetVal_OneParam(bool, FOnEnumerateCustomSourceItemDatas, TFunctionRef<bool(class FContentBrowserItemData&&)>)
@@ -68,7 +70,8 @@ struct FSourcesData
 			FCollectionManagerModule& CollectionManagerModule = FCollectionManagerModule::GetModule();
 
 			ECollectionStorageMode::Type StorageMode = ECollectionStorageMode::Static;
-			return (CollectionManagerModule.Get().GetCollectionStorageMode(Collections[0].Name, Collections[0].Type, StorageMode) && StorageMode == ECollectionStorageMode::Dynamic);
+			return (CollectionManagerModule.Get().GetProjectCollectionContainer()->GetCollectionStorageMode(
+				Collections[0].Name, Collections[0].Type, StorageMode) && StorageMode == ECollectionStorageMode::Dynamic);
 		}
 
 		return false;

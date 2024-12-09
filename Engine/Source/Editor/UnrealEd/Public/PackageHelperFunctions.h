@@ -17,6 +17,7 @@
 #include "CollectionManagerTypes.h"
 
 class Error;
+class ICollectionContainer;
 
 UNREALED_API DECLARE_LOG_CATEGORY_EXTERN(LogPackageHelperFunctions, Log, All);
 
@@ -85,10 +86,10 @@ bool UNREALED_API SavePackageHelper(UPackage* Package, FString Filename, EObject
 class FContentHelper
 {
 public:
-	FContentHelper() :
-		bInitialized(false)
-	{
-	}
+	UE_DEPRECATED(5.6, "Use the ICollectionContainer overload instead.")
+	FContentHelper();
+
+	explicit FContentHelper(const TSharedRef<ICollectionContainer>& InCollectionContainer);
 
 	~FContentHelper()
 	{
@@ -184,6 +185,7 @@ protected:
 	template <class AssetSetPolicy>	bool QuerySetContent( FName InCollectionName, ECollectionShareType::Type InType, TArray<FSoftObjectPath>& OutAssetPaths );
 
 	bool bInitialized;
+	TSharedPtr<ICollectionContainer> CollectionContainer;
 };
 
 /**

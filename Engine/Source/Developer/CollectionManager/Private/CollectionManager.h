@@ -10,20 +10,8 @@
 #include "Misc/Guid.h"
 #include "Templates/PimplPtr.h"
 
+class FCollectionContainer;
 class ITextFilterExpressionContext;
-namespace DirectoryWatcher{ class FFileCache; }
-class FCollectionManagerCache;
-
-// Objects wrapping locks to read, write, or begin-reading-then-write (for cache updates) internal state. 
-// Used as internal function parameters to show what lock type must be held to perform the operation and prevent 
-// recursive lock acquisition
-// Functions taking Lock/Lock_Read need to be able to read data but not update caches
-class FCollectionLock;
-class FCollectionLock_Read;
-// Functions taking Lock_RW may need to promote the lock to a write state to update caches
-class FCollectionLock_RW;
-// Functions taking Lock_Write have exclusive access and can update collections as well as update caches
-class FCollectionLock_Write;
 
 /** Collection info for a given object - gives the collection name, as well as the reason this object is considered to be part of this collection */
 struct FObjectCollectionInfo
@@ -72,7 +60,7 @@ typedef TMap<FGuid, TArray<FGuid>> FCollectionHierarchyMap;
 UE_DEPRECATED(5.5, "These typedefs have been deprecated. Replace them with their concrete types.")
 typedef TArray<FLinearColor> FCollectionColorArray;
 
-class FCollectionManager : public ICollectionManager
+class FCollectionManager final : public ICollectionManager
 {
 public:
 	FCollectionManager();
@@ -171,6 +159,16 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	}
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
+	virtual const TSharedRef<ICollectionContainer>& GetProjectCollectionContainer() const override;
+	virtual TSharedPtr<ICollectionContainer> AddCollectionContainer(const TSharedRef<ICollectionSource>& CollectionSource) override;
+	virtual bool RemoveCollectionContainer(const TSharedRef<ICollectionContainer>& CollectionContainer) override;
+	virtual bool HasCollectionContainer(const TSharedRef<ICollectionContainer>& CollectionContainer) const override;
+	virtual TSharedPtr<ICollectionContainer> FindCollectionContainer(FName CollectionSourceName) const override;
+	virtual TSharedPtr<ICollectionContainer> FindCollectionContainer(const TSharedRef<ICollectionSource>& CollectionSource) const override;
+	virtual void GetCollectionContainers(TArray<TSharedPtr<ICollectionContainer>>& OutCollectionContainers) const override;
+	virtual void GetVisibleCollectionContainers(TArray<TSharedPtr<ICollectionContainer>>& OutCollectionContainers) const override;
+	virtual bool TryParseCollectionPath(const FString& CollectionPath, TSharedPtr<ICollectionContainer>* OutCollectionContainer, FName* OutCollectionName, ECollectionShareType::Type* OutShareType) const override;
+
 	virtual bool HasCollections() const override;
 	virtual void GetCollections(TArray<FCollectionNameType>& OutCollections) const override;
 	virtual void GetCollections(FName CollectionName, TArray<FCollectionNameType>& OutCollections) const override;
@@ -188,7 +186,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	virtual void GetCollectionsContainingObject(const FSoftObjectPath& ObjectPath, TArray<FCollectionNameType>& OutCollections, ECollectionRecursionFlags::Flags RecursionMode = ECollectionRecursionFlags::Self) const override;
 	virtual void GetCollectionsContainingObjects(const TArray<FSoftObjectPath>& ObjectPaths, TMap<FCollectionNameType, TArray<FSoftObjectPath>>& OutCollectionsAndMatchedObjects, ECollectionRecursionFlags::Flags RecursionMode = ECollectionRecursionFlags::Self) const override;
 	virtual FString GetCollectionsStringForObject(const FSoftObjectPath& ObjectPath, ECollectionShareType::Type ShareType, ECollectionRecursionFlags::Flags RecursionMode = ECollectionRecursionFlags::Self, bool bFullPaths = true) const override;
-	virtual void CreateUniqueCollectionName(const FName& BaseName, ECollectionShareType::Type ShareType, FName& OutCollectionName) const override;
+	virtual void CreateUniqueCollectionName(FName BaseName, ECollectionShareType::Type ShareType, FName& OutCollectionName) const override;
 	virtual bool IsValidCollectionName(const FString& CollectionName, ECollectionShareType::Type ShareType, FText* OutError = nullptr) const override;
 	virtual bool CreateCollection(FName CollectionName, ECollectionShareType::Type ShareType, ECollectionStorageMode::Type StorageMode, FText* OutError = nullptr) override;
 	virtual bool RenameCollection(FName CurrentCollectionName, ECollectionShareType::Type CurrentShareType, FName NewCollectionName, ECollectionShareType::Type NewShareType, FText* OutError = nullptr) override;
@@ -223,6 +221,14 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	virtual void SuppressObjectDeletionHandling() override;
 	virtual void ResumeObjectDeletionHandling() override;
 
+	/** Event for when collection containers are created */
+	DECLARE_DERIVED_EVENT(FCollectionManager, ICollectionManager::FCollectionContainerCreatedEvent, FCollectionContainerCreatedEvent);
+	virtual FCollectionContainerCreatedEvent& OnCollectionContainerCreated() override { return CollectionContainerCreatedEvent; }
+
+	/** Event for when collection containers are destroyed */
+	DECLARE_DERIVED_EVENT(FCollectionManager, ICollectionManager::FCollectionContainerDestroyedEvent, FCollectionContainerDestroyedEvent);
+	virtual FCollectionContainerDestroyedEvent& OnCollectionContainerDestroyed() override { return CollectionContainerDestroyedEvent; }
+
 	/** Event for when collections are created */
 	DECLARE_DERIVED_EVENT( FCollectionManager, ICollectionManager::FCollectionCreatedEvent, FCollectionCreatedEvent );
 	virtual FCollectionCreatedEvent& OnCollectionCreated() override { return CollectionCreatedEvent; }
@@ -254,74 +260,36 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	virtual FAddToCollectionCheckinDescriptionEvent& OnAddToCollectionCheckinDescriptionEvent() override { return AddToCollectionCheckinDescriptionEvent; }
 
 private:
+	static void InitializeCollectionContainer(const TSharedRef<class FCollectionContainer>& CollectionContainer);
+
 	/** Tick this collection manager so it can process any file cache events */
 	bool TickFileCache(float InDeltaTime);
 
-	/** Loads all collection files from disk. Must only be called from constructor as it does not lock for the full duration. */
-	void LoadCollections();
-
-	/** Returns true if the specified share type requires source control */
-	bool ShouldUseSCC(ECollectionShareType::Type ShareType) const;
-
-	/** Given a collection name and share type, work out the full filename for the collection to use on disk */
-	FString GetCollectionFilename(const FName& InCollectionName, const ECollectionShareType::Type InCollectionShareType) const;
-
-	/** Adds a collection to the lookup maps */
-	bool AddCollection(FCollectionLock_Write& InGuard, const TSharedRef<FCollection>& CollectionRef, ECollectionShareType::Type ShareType);
-
-	/** Removes a collection from the lookup maps */
-	bool RemoveCollection(FCollectionLock_Write& InGuard, const TSharedRef<FCollection>& CollectionRef, ECollectionShareType::Type ShareType);
-
-	/** Removes an object from any collections that contain it */
-	void RemoveObjectFromCollections(FCollectionLock_Write& InGuard, const FSoftObjectPath& ObjectPath, TArray<FCollectionNameType>& OutUpdatedCollections);
-
-	/** Replaces an object with another in any collections that contain it */
-	void ReplaceObjectInCollections(
-		FCollectionLock_Write& InGuard, const FSoftObjectPath& OldObjectPath, const FSoftObjectPath& NewObjectPath,
-		TArray<FCollectionNameType>& OutUpdatedCollections);
-
-	/** Internal common functionality for saving a collection
-	 * bForceCommitToRevisionControl - If the collection's storage mode will save it to source control, then
-	 * bForceCommitToRevisionControl will ensure that it is committed after save.  If this is false, then the collection
-	 * will be left as a modified file which can be advantageous for slow source control servers.
-	 */
-	bool InternalSaveCollection(FCollectionLock_Write&, const TSharedRef<FCollection>& CollectionRef, FText* OutError, bool bForceCommitToRevisionControl);
-
-	/* 
-	 * Internal version of IsValidParentCollection to avoid taking lock recursively.
-	 * Cache must be updated for recursion before calling.
-	 */
-	bool IsValidParentCollection_Locked(FCollectionLock& InGuard, FName CollectionName, ECollectionShareType::Type ShareType, FName ParentCollectionName, ECollectionShareType::Type ParentShareType, FText* OutError) const;
-
-	/** 
-	 * Check if the given collection exists.
-	 * Using the public API function risks acquiring the lock recursively.
-	 */
-	bool CollectionExists_Locked(FCollectionLock& InGuard, FName CollectionName, ECollectionShareType::Type ShareType) const;
+	void CollectionCreated(ICollectionContainer& CollectionContainer, const FCollectionNameType& Collection);
+	void CollectionDestroyed(ICollectionContainer& CollectionContainer, const FCollectionNameType& Collection);
+	void AssetsAddedToCollection(ICollectionContainer& CollectionContainer, const FCollectionNameType& Collection, TConstArrayView<FSoftObjectPath> AssetsAdded);
+	void AssetsRemovedFromCollection(ICollectionContainer& CollectionContainer, const FCollectionNameType& Collection, TConstArrayView<FSoftObjectPath> AssetsRemoved);
+	void CollectionRenamed(ICollectionContainer& CollectionContainer, const FCollectionNameType& OriginalCollection, const FCollectionNameType& NewCollection);
+	void CollectionReparented(ICollectionContainer& CollectionContainer, const FCollectionNameType& Collection, const TOptional<FCollectionNameType>& OldParent, const TOptional<FCollectionNameType>& NewParent);
+	void CollectionUpdated(ICollectionContainer& CollectionContainer, const FCollectionNameType& Collection);
 
 private:
-	/** Required for updating caches as well as write operations to collections */
-	mutable FRWLock Lock;
-
-	/** The folders that contain collections */
-	FString CollectionFolders[ECollectionShareType::CST_All];
-
-	/** The extension used for collection files */
-	static FStringView CollectionExtension;
-
-	/** Array of file cache instances that are watching for the collection files changing on disk */
-	TSharedPtr<DirectoryWatcher::FFileCache> CollectionFileCaches[ECollectionShareType::CST_All];
-
 	/** Delegate handle for the TickFileCache function */
 	FTSTicker::FDelegateHandle TickFileCacheDelegateHandle;
 
-	/** A map of collection names to FCollection objects */
-	TMap<FCollectionNameType, TSharedRef<FCollection>> AvailableCollections;
+	/** The collection container for the current uproject */
+	TSharedRef<ICollectionContainer> ProjectCollectionContainer;
+
+	/** All collection containers */
+	TArray<TSharedPtr<FCollectionContainer>> CollectionContainers;
 
 	TArray<FSoftObjectPath> DeferredDeletedObjects;
 
-	/** Cache of collection hierarchy, identity, etc */
-	TPimplPtr<FCollectionManagerCache> CollectionCache;
+	/** Event for when collection containers are created */
+	FCollectionContainerCreatedEvent CollectionContainerCreatedEvent;
+
+	/** Event for when collection containers are destroyed */
+	FCollectionContainerDestroyedEvent CollectionContainerDestroyedEvent;
 
 	/** Event for when assets are added to a collection */
 	FOnAssetsAddedToCollection AssetsAddedToCollectionDelegate;
@@ -348,7 +316,7 @@ private:
 	FAddToCollectionCheckinDescriptionEvent AddToCollectionCheckinDescriptionEvent;
 
 	/** Ref count for deferring calls to HandleObjectsDeleted. When the ref count reaches 0 we flush all deferred notifications */
-	std::atomic<int32> SuppressObjectDeletionRefCount = 0;
+	int32 SuppressObjectDeletionRefCount = 0;
 
 	/** When true, redirectors will not be automatically followed in collections during startup */
 	bool bNoFixupRedirectors;

@@ -18,6 +18,7 @@
 #include "Trace/Trace.h"
 
 #include "CollectionManagerModule.h"
+#include "ICollectionContainer.h"
 #include "ICollectionManager.h"
 
 #include "ISourceControlModule.h"
@@ -82,9 +83,13 @@ int32 UWorldPartitionBuilderCommandlet::Main(const FString& Params)
 	TArray<FString> MapPackagesNames;
 
 	// Parse map name or maps collection
-	if (CollectionManager.CollectionExists(FName(Tokens[0]), ECollectionShareType::CST_All))
+	TSharedPtr<ICollectionContainer> CollectionContainer;
+	FName CollectionName;
+	ECollectionShareType::Type ShareType = ECollectionShareType::CST_All;
+	if (CollectionManager.TryParseCollectionPath(Tokens[0], &CollectionContainer, &CollectionName, &ShareType) &&
+		CollectionContainer->CollectionExists(CollectionName, ShareType))
 	{
-		MapPackagesNames = GatherMapsFromCollection(Tokens[0]);
+		MapPackagesNames = GatherMapsFromCollection(*CollectionContainer, CollectionName, ShareType);
 		if (MapPackagesNames.IsEmpty())
 	    {
 		    UE_LOG(LogWorldPartitionBuilderCommandlet, Warning, TEXT("Found no maps to process in collection %s, exiting"), *Tokens[0]);
@@ -199,16 +204,14 @@ int32 UWorldPartitionBuilderCommandlet::Main(const FString& Params)
 	return Result;
 }
 
-TArray<FString> UWorldPartitionBuilderCommandlet::GatherMapsFromCollection(const FString& CollectionName) const
+TArray<FString> UWorldPartitionBuilderCommandlet::GatherMapsFromCollection(ICollectionContainer& CollectionContainer, FName CollectionName, ECollectionShareType::Type ShareType) const
 {
 	TSet<FString> MapPackagesNames;
 
-	ICollectionManager& CollectionManager = FModuleManager::LoadModuleChecked<FCollectionManagerModule>("CollectionManager").Get();
-
 	TArray<FSoftObjectPath> AssetsPaths;
-	CollectionManager.GetAssetsInCollection(FName(CollectionName), ECollectionShareType::CST_All, AssetsPaths, ECollectionRecursionFlags::SelfAndChildren);
+	CollectionContainer.GetAssetsInCollection(CollectionName, ShareType, AssetsPaths, ECollectionRecursionFlags::SelfAndChildren);
 
-	UE_LOG(LogWorldPartitionBuilderCommandlet, Display, TEXT("Processing collection %s (%d items)"), *CollectionName, AssetsPaths.Num());
+	UE_LOG(LogWorldPartitionBuilderCommandlet, Display, TEXT("Processing collection %s (%d items)"), *CollectionName.ToString(), AssetsPaths.Num());
 	for (FSoftObjectPath& AssetPath : AssetsPaths)
 	{
 		UAssetRegistryHelpers::FixupRedirectedAssetPath(AssetPath);

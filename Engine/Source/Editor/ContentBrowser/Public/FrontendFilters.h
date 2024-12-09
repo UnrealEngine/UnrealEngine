@@ -73,23 +73,35 @@ public:
 
 	bool GetIncludeCollectionNames() const;
 private:
+	/** Handles an on collection container created event */
+	void HandleCollectionContainerCreated(const TSharedRef<ICollectionContainer>& CollectionContainer);
+
+	/** Handles an on collection container destroyed event */
+	void HandleCollectionContainerDestroyed(const TSharedRef<ICollectionContainer>& CollectionContainer);
+
+	/** Handles an on collection container is hidden changed event */
+	void HandleIsHiddenChanged(ICollectionContainer& CollectionContainer, bool bIsHidden);
+
 	/** Handles an on collection created event */
-	void HandleCollectionCreated(const FCollectionNameType& Collection);
+	void HandleCollectionCreated(ICollectionContainer& CollectionContainer, const FCollectionNameType& Collection);
 
 	/** Handles an on collection destroyed event */
-	void HandleCollectionDestroyed(const FCollectionNameType& Collection);
+	void HandleCollectionDestroyed(ICollectionContainer& CollectionContainer, const FCollectionNameType& Collection);
 
 	/** Handles an on collection renamed event */
-	void HandleCollectionRenamed(const FCollectionNameType& OriginalCollection, const FCollectionNameType& NewCollection);
+	void HandleCollectionRenamed(ICollectionContainer& CollectionContainer, const FCollectionNameType& OriginalCollection, const FCollectionNameType& NewCollection);
 
 	/** Handles an on collection updated event */
-	void HandleCollectionUpdated(const FCollectionNameType& Collection);
+	void HandleCollectionUpdated(ICollectionContainer& CollectionContainer, const FCollectionNameType& Collection);
 
 	/** Rebuild the array of dynamic collections that are being referenced by the current query */
 	void RebuildReferencedDynamicCollections();
 
+	/** An array of collection containers that are being monitored */
+	TArray<TSharedPtr<ICollectionContainer>> CollectionContainers;
+
 	/** An array of dynamic collections that are being referenced by the current query. These should be tested against each asset when it's looking for collections that contain it */
-	TArray<FCollectionNameType> ReferencedDynamicCollections;
+	TArray<FCollectionRef> ReferencedDynamicCollections;
 
 	/** Transient context data, used when calling PassesFilter. Kept around to minimize re-allocations between multiple calls to PassesFilter */
 	TSharedRef<class FFrontendFilter_TextFilterExpressionContext> TextFilterExpressionContext;
@@ -98,10 +110,18 @@ private:
 	FTextFilterExpressionEvaluator TextFilterExpressionEvaluator;
 
 	/** Delegate handles */
-	FDelegateHandle OnCollectionCreatedHandle;
-	FDelegateHandle OnCollectionDestroyedHandle;
-	FDelegateHandle OnCollectionRenamedHandle;
-	FDelegateHandle OnCollectionUpdatedHandle;
+	FDelegateHandle OnCollectionContainerCreatedHandle;
+	FDelegateHandle OnCollectionContainerDestroyedHandle;
+
+	struct FCollectionContainerHandles
+	{
+		FDelegateHandle OnIsHiddenChangedHandle;
+		FDelegateHandle OnCollectionCreatedHandle;
+		FDelegateHandle OnCollectionDestroyedHandle;
+		FDelegateHandle OnCollectionRenamedHandle;
+		FDelegateHandle OnCollectionUpdatedHandle;
+	};
+	TArray<FCollectionContainerHandles> CollectionContainerHandles;
 };
 
 /** A filter that displays only checked out assets */

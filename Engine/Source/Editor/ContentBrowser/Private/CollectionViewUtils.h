@@ -8,6 +8,8 @@
 #include "Misc/Optional.h"
 #include "UObject/NameTypes.h"
 
+class ICollectionContainer;
+
 namespace CollectionViewUtils
 {
 	/**
@@ -17,7 +19,7 @@ namespace CollectionViewUtils
 	 * @param InCollectionType - The type of the collection to resolve the color for
 	 * @return The color the collection should appear as
 	 */
-	FLinearColor ResolveColor(const FName InCollectionName, const ECollectionShareType::Type& InCollectionType);
+	FLinearColor ResolveColor(const ICollectionContainer& InCollectionContainer, const FName InCollectionName, const ECollectionShareType::Type& InCollectionType);
 
 	/**
 	 * Gets the color of the collection
@@ -26,7 +28,7 @@ namespace CollectionViewUtils
 	 * @param InCollectionType - The type of the collection to get the color for
 	 * @return The color the collection should appear as, will be empty if not customized
 	 */
-	TOptional<FLinearColor> GetCustomColor(const FName InCollectionName, const ECollectionShareType::Type& InCollectionType);
+	TOptional<FLinearColor> GetCustomColor(const ICollectionContainer* InCollectionContainer, const FName InCollectionName, const ECollectionShareType::Type& InCollectionType);
 
 	/**
 	 * Sets the color of the collection
@@ -35,7 +37,7 @@ namespace CollectionViewUtils
 	 * @param InCollectionType - The type of the collection to set the color for
 	 * @param CollectionColor - The color the collection should appear as, or an empty color to clear it
 	 */
-	void SetCustomColor(const FName InCollectionName, const ECollectionShareType::Type& InCollectionType, const TOptional<FLinearColor>& CollectionColor);
+	void SetCustomColor(ICollectionContainer& InCollectionContainer, const FName InCollectionName, const ECollectionShareType::Type& InCollectionType, const TOptional<FLinearColor>& CollectionColor);
 
 	/**
 	 * Checks to see if any collection has a custom color, optionally outputs them to a list
@@ -43,7 +45,7 @@ namespace CollectionViewUtils
 	 * @param OutColors - If specified, returns all the custom colors being used
 	 * @return true, if custom colors are present
 	 */
-	bool HasCustomColors(TArray<FLinearColor>* OutColors = nullptr);
+	bool HasCustomColors(const ICollectionContainer& InCollectionContainer, TArray<FLinearColor>* OutColors = nullptr);
 
 	/** Gets the default color the collection should appear as */
 	FLinearColor GetDefaultColor();

@@ -16,6 +16,7 @@
 
 class FNamePermissionList;
 class FTextureRenderTargetResource;
+class ICollectionContainer;
 class SWindow;
 class UExporter;
 class UFactory;
@@ -245,10 +246,26 @@ namespace ObjectTools
 	 * Displays all of the objects the passed in object references
 	 *
 	 * @param	Object			Object whose references should be displayed
+	 */
+	UNREALED_API void ShowReferencedObjs(UObject* Object);
+	/**
+	 * Displays all of the objects the passed in object references
+	 *
+	 * @param	Object			Object whose references should be displayed
 	 * @param	CollectionName	Name of a collection that needs to be made with these referenced objects
 	 * @param	ShareType		The share type of any created collection
 	 */
-	UNREALED_API void ShowReferencedObjs( UObject* Object, const FString& CollectionName = FString(), ECollectionShareType::Type ShareType = ECollectionShareType::CST_Private);
+	UE_DEPRECATED(5.6, "Use the ICollectionContainer overload instead.")
+	UNREALED_API void ShowReferencedObjs(UObject* Object, const FString& CollectionName, ECollectionShareType::Type ShareType = ECollectionShareType::CST_Private);
+	/**
+	 * Displays all of the objects the passed in object references
+	 *
+	 * @param	Object				Object whose references should be displayed
+	 * @param	CollectionContainer	The collection container for any created collection
+	 * @param	CollectionName		Name of a collection that needs to be made with these referenced objects
+	 * @param	ShareType			The share type of any created collection
+	 */
+	UNREALED_API void ShowReferencedObjs(UObject* Object, ICollectionContainer* CollectionContainer, FName CollectionName, ECollectionShareType::Type ShareType);
 
 	/**
 	 * Select the object referencers in the level

@@ -96,7 +96,7 @@ private:
 	bool CanExecuteRenameCollection() const;
 
 	/** Handler to check to see if "Destroy Collection" can be executed */
-	bool CanExecuteDestroyCollection(bool bAnyManagedBySCC) const;
+	bool CanExecuteDestroyCollection(bool bAnyManagedBySCC, bool bAnyWritable) const;
 
 	/** Checks to see if any of the selected collections use custom colors */
 	bool SelectedHasCustomColors() const;
@@ -115,6 +115,6 @@ private:
 
 	TWeakPtr<SCollectionView> CollectionView;
 
-	/** Flag caching whether the project is under source control */
-	bool bProjectUnderSourceControl;
+	/** Flag caching whether the shared collections folder is under source control */
+	bool bCollectionsUnderSourceControl;
 };

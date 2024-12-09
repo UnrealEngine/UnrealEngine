@@ -137,6 +137,7 @@ public:
 		TSet<FName> InternalPaths;
 
 		UContentBrowserDataSource* DataSource = nullptr;
+		UE_DEPRECATED(5.6, "CollectionManager is no longer used.")
 		ICollectionManager* CollectionManager = nullptr;
 		FAssetDataSourceFilterCache* AssetFilterCache = nullptr;
 		IAssetRegistry* AssetRegistry = nullptr;
@@ -363,7 +364,7 @@ protected:
 private:
 	bool IsKnownContentPath(const FName InPackagePath) const;
 
-	static bool GetObjectPathsForCollections(ICollectionManager* CollectionManager, TArrayView<const FCollectionNameType> InCollections, const bool bIncludeChildCollections, TArray<FSoftObjectPath>& OutObjectPaths);
+	static bool GetObjectPathsForCollections(TArrayView<const FCollectionRef> InCollections, const bool bIncludeChildCollections, TArray<FSoftObjectPath>& OutObjectPaths);
 
 	FContentBrowserItemData CreateAssetFolderItem(const FName InInternalFolderPath);
 

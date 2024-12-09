@@ -9,7 +9,7 @@
 #include "Misc/TextFilterUtils.h"
 
 class FAssetTextFilterContext;
-class ICollectionManager;
+class ICollectionContainer;
 class FCompiledAssetTextFilter;
 
 /** 
@@ -71,22 +71,34 @@ public:
 	CONTENTBROWSER_API FSimpleMulticastDelegate& OnChanged() { return ChangedEvent; }
 
 private:
+	/** Handles an on collection container created event */
+	void HandleCollectionContainerCreated(const TSharedRef<ICollectionContainer>& CollectionContainer);
+
+	/** Handles an on collection container destroyed event */
+	void HandleCollectionContainerDestroyed(const TSharedRef<ICollectionContainer>& CollectionContainer);
+
+	/** Handles an on collection container is hidden changed event */
+	void HandleIsHiddenChanged(ICollectionContainer& CollectionContainer, bool bIsHidden);
+
 	/** Handles an on collection created event */
-	void HandleCollectionCreated(const FCollectionNameType& Collection);
+	void HandleCollectionCreated(ICollectionContainer& CollectionContainer, const FCollectionNameType& Collection);
 
 	/** Handles an on collection destroyed event */
-	void HandleCollectionDestroyed(const FCollectionNameType& Collection);
+	void HandleCollectionDestroyed(ICollectionContainer& CollectionContainer, const FCollectionNameType& Collection);
 
 	/** Handles an on collection renamed event */
-	void HandleCollectionRenamed(const FCollectionNameType& OriginalCollection, const FCollectionNameType& NewCollection);
+	void HandleCollectionRenamed(ICollectionContainer& CollectionContainer, const FCollectionNameType& OriginalCollection, const FCollectionNameType& NewCollection);
 
 	/** Handles an on collection updated event */
-	void HandleCollectionUpdated(const FCollectionNameType& Collection);
+	void HandleCollectionUpdated(ICollectionContainer& CollectionContainer, const FCollectionNameType& Collection);
 
 	void BroadcastChangedEvent() const { ChangedEvent.Broadcast(); }
 
+	/** An array of collection containers that are being monitored */
+	TArray<TSharedPtr<ICollectionContainer>> CollectionContainers;
+
 	/** An array of dynamic collections that are being referenced by the current query. These should be tested against each asset when it's looking for collections that contain it */
-	TArray<FCollectionNameType> ReferencedDynamicCollections;
+	TArray<FCollectionRef> ReferencedDynamicCollections;
 
 	/** 
 	 * Expression evaluator that can be used to perform complex text filter queries.
@@ -98,10 +110,18 @@ private:
 	TArray<FText> CustomTextFilters;
 
 	/** Delegate handles */
-	FDelegateHandle OnCollectionCreatedHandle;
-	FDelegateHandle OnCollectionDestroyedHandle;
-	FDelegateHandle OnCollectionRenamedHandle;
-	FDelegateHandle OnCollectionUpdatedHandle;
+	FDelegateHandle OnCollectionContainerCreatedHandle;
+	FDelegateHandle OnCollectionContainerDestroyedHandle;
+
+	struct FCollectionContainerHandles
+	{
+		FDelegateHandle OnIsHiddenChangedHandle;
+		FDelegateHandle OnCollectionCreatedHandle;
+		FDelegateHandle OnCollectionDestroyedHandle;
+		FDelegateHandle OnCollectionRenamedHandle;
+		FDelegateHandle OnCollectionUpdatedHandle;
+	};
+	TArray<FCollectionContainerHandles> CollectionContainerHandles;
     
     // Filter options
     bool bIncludeClassName = false;
@@ -129,7 +149,8 @@ public:
 	FCompiledAssetTextFilter(
 		FPrivateToken,
 		TSharedRef<const FTextFilterExpressionEvaluator> InSharedEvaluator,
-		TSharedPtr<const TArray<FCollectionNameType>> InReferencedDynamicCollections,
+		TSharedPtr<const TArray<FCollectionRef>> InReferencedDynamicCollections,
+		TSharedPtr<const TArray<TSharedPtr<ICollectionContainer>>> InCollectionContainers,
 		bool InIncludeClassName,
 		bool InIncludeAssetPath,
 		bool InIncludeCollectionNames);
@@ -169,10 +190,10 @@ private:
     TSharedRef<const FTextFilterExpressionEvaluator> Evaluator;
 
 	/** Dynamic collections referenced by the compiled query */
-	TSharedPtr<const TArray<FCollectionNameType>> ReferencedDynamicCollections;
+	TSharedPtr<const TArray<FCollectionRef>> ReferencedDynamicCollections;
 
-	/** Cached Collection manager */
-	ICollectionManager* CollectionManager;
+	/** Cached Collection containers */
+	TSharedPtr<const TArray<TSharedPtr<ICollectionContainer>>> CollectionContainers;
 
     // Filter options
     bool bIncludeClassName = false;

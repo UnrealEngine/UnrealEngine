@@ -9,6 +9,7 @@
 #include "CollectionManagerModule.h"
 #include "CollectionManagerTypes.h"
 #include "HAL/FileManager.h"
+#include "ICollectionContainer.h"
 #include "ICollectionManager.h"
 #include "Misc/FileHelper.h"
 #include "Misc/OutputDeviceArchiveWrapper.h"
@@ -234,8 +235,14 @@ void UNiagaraDumpByteCodeCommandlet::ProcessNiagaraScripts()
 	Filter.ClassPaths.Add(UNiagaraSystem::StaticClass()->GetClassPathName());
 	if (!FilterCollection.IsEmpty())
 	{
-		FCollectionManagerModule& CollectionManagerModule = FCollectionManagerModule::GetModule();
-		CollectionManagerModule.Get().GetObjectsInCollection(FName(*FilterCollection), ECollectionShareType::CST_All, Filter.SoftObjectPaths, ECollectionRecursionFlags::SelfAndChildren);
+		ICollectionManager& CollectionManager = FCollectionManagerModule::GetModule().Get();
+		TSharedPtr<ICollectionContainer> CollectionContainer;
+		FName CollectionName;
+		ECollectionShareType::Type ShareType = ECollectionShareType::CST_All;
+		if (CollectionManager.TryParseCollectionPath(FilterCollection, &CollectionContainer, &CollectionName, &ShareType))
+		{
+			CollectionContainer->GetObjectsInCollection(CollectionName, ShareType, Filter.SoftObjectPaths, ECollectionRecursionFlags::SelfAndChildren);
+		}
 	}
 
 	TArray<FAssetData> AssetList;

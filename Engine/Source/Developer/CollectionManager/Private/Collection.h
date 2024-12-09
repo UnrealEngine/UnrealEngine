@@ -93,7 +93,7 @@ public:
 	bool TestDynamicQuery(const ITextFilterExpressionContext& InContext) const;
 
 	/** Get the status info for this collection */
-	FCollectionStatusInfo GetStatusInfo() const;
+	FCollectionStatusInfo GetStatusInfo(bool bIsReadOnly) const;
 
 	/** Does this collection contain unsaved changes? */
 	bool IsDirty() const;

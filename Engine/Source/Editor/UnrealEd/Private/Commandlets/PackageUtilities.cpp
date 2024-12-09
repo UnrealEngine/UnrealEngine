@@ -41,6 +41,7 @@
 #include "AssetRegistry/IAssetRegistry.h"
 
 #include "CollectionManagerTypes.h"
+#include "ICollectionContainer.h"
 #include "ICollectionManager.h"
 #include "CollectionManagerModule.h"
 #include "PackageHelperFunctions.h"
@@ -300,53 +301,36 @@ bool SavePackageHelper(UPackage* Package, FString Filename, EObjectFlags KeepObj
 class FCollectionPolicy
 {
 public:
-	static bool CreateAssetSet(FName InSetName, ECollectionShareType::Type InSetType)
+	static bool CreateAssetSet(ICollectionContainer& CollectionContainer, FName InSetName, ECollectionShareType::Type InSetType)
 	{
-		FCollectionManagerModule& CollectionManagerModule = FCollectionManagerModule::GetModule();
-		return CollectionManagerModule.Get().CreateCollection(InSetName, InSetType, ECollectionStorageMode::Static);
+		return CollectionContainer.CreateCollection(InSetName, InSetType, ECollectionStorageMode::Static);
 	}
 
-	static bool DestroyAssetSet(FName InSetName, ECollectionShareType::Type InSetType )
+	static bool DestroyAssetSet(ICollectionContainer& CollectionContainer, FName InSetName, ECollectionShareType::Type InSetType )
 	{
-		FCollectionManagerModule& CollectionManagerModule = FCollectionManagerModule::GetModule();
-		return CollectionManagerModule.Get().DestroyCollection(InSetName, InSetType);
+		return CollectionContainer.DestroyCollection(InSetName, InSetType);
 	}
 
-	static bool RemoveAssetsFromSet(FName InSetName, ECollectionShareType::Type InSetType, const TArray<FSoftObjectPath>& InAssetPathNames )
+	static bool RemoveAssetsFromSet(ICollectionContainer& CollectionContainer, FName InSetName, ECollectionShareType::Type InSetType, const TArray<FSoftObjectPath>& InAssetPathNames )
 	{
-		FCollectionManagerModule& CollectionManagerModule = FCollectionManagerModule::GetModule();
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return CollectionManagerModule.Get().RemoveFromCollection(InSetName, InSetType, UE::SoftObjectPath::Private::ConvertSoftObjectPaths(InAssetPathNames));
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		return CollectionContainer.RemoveFromCollection(InSetName, InSetType, InAssetPathNames);
 	}
 
-	static bool AddAssetsToSet(FName InSetName, ECollectionShareType::Type InSetType, const TArray<FSoftObjectPath>& InAssetPathNames )
+	static bool AddAssetsToSet(ICollectionContainer& CollectionContainer, FName InSetName, ECollectionShareType::Type InSetType, const TArray<FSoftObjectPath>& InAssetPathNames )
 	{
-		FCollectionManagerModule& CollectionManagerModule = FCollectionManagerModule::GetModule();
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return CollectionManagerModule.Get().AddToCollection(InSetName, InSetType, UE::SoftObjectPath::Private::ConvertSoftObjectPaths(InAssetPathNames));
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		return CollectionContainer.AddToCollection(InSetName, InSetType, InAssetPathNames);
 	}
 
-	static bool QueryAssetsInSet(FName InSetName, ECollectionShareType::Type InSetType, TArray<FSoftObjectPath>& OutAssetPathNames )
+	static bool QueryAssetsInSet(ICollectionContainer& CollectionContainer, FName InSetName, ECollectionShareType::Type InSetType, TArray<FSoftObjectPath>& OutAssetPathNames )
 	{
-		FCollectionManagerModule& CollectionManagerModule = FCollectionManagerModule::GetModule();
-		TArray<FName> Temp;
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		if (CollectionManagerModule.Get().GetAssetsInCollection(InSetName, InSetType, Temp))
-		{
-			OutAssetPathNames.Append(UE::SoftObjectPath::Private::ConvertObjectPathNames(Temp));
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-			return true;
-		}		
-		return false;
+		return CollectionContainer.GetAssetsInCollection(InSetName, InSetType, OutAssetPathNames);
 	}
 };
 
 template <class AssetSetPolicy>	
 bool FContentHelper::CreateAssetSet(FName InSetName, ECollectionShareType::Type InSetType )
 {
-	return AssetSetPolicy::CreateAssetSet(InSetName, InSetType);
+	return AssetSetPolicy::CreateAssetSet(*CollectionContainer, InSetName, InSetType);
 }
 
 /** Clears the content of a Tag or Collection */
@@ -359,7 +343,7 @@ bool FContentHelper::ClearAssetSet(FName InSetName, ECollectionShareType::Type I
 		return false;
 	}
 
-	if ( AssetSetPolicy::DestroyAssetSet( InSetName, InSetType ) == false)
+	if ( AssetSetPolicy::DestroyAssetSet( *CollectionContainer, InSetName, InSetType ) == false)
 	{
 		UE_LOG(LogPackageUtilities, Warning, TEXT("Collection Helper failed to destroy collection %s."), *InSetName.ToString());
 		return false;
@@ -385,7 +369,7 @@ bool FContentHelper::AssignSetContent(FName InSetName, ECollectionShareType::Typ
 	// Even when there is nothing to add, it will indicate the operation was a success. 
 	// For example, if a commandlet is run and a collection isn't generated, it would
 	// not be clear whether the commandlet actually completed successfully.
-	if (AssetSetPolicy::CreateAssetSet(InSetName, InType) == true)
+	if (AssetSetPolicy::CreateAssetSet(*CollectionContainer, InSetName, InType) == true)
 	{
 		// If there is nothing to update, we are done.
 		if (InAssetList.Num() >= 0)
@@ -393,7 +377,7 @@ bool FContentHelper::AssignSetContent(FName InSetName, ECollectionShareType::Typ
 			bool bAddCompleteInAssetList = true;
 
 			TArray<FSoftObjectPath> AssetsInCollection;
-			AssetSetPolicy::QueryAssetsInSet(InSetName, InType, AssetsInCollection);
+			AssetSetPolicy::QueryAssetsInSet(*CollectionContainer, InSetName, InType, AssetsInCollection);
 			int32 CurrentAssetCount = AssetsInCollection.Num();
 			if (CurrentAssetCount != 0)
 			{
@@ -421,7 +405,7 @@ bool FContentHelper::AssignSetContent(FName InSetName, ECollectionShareType::Typ
 					bAddCompleteInAssetList = false;
 					if (TrueRemoveList.Num() > 0)
 					{
-						if (AssetSetPolicy::RemoveAssetsFromSet(InSetName, InType, TrueRemoveList) == false)
+						if (AssetSetPolicy::RemoveAssetsFromSet(*CollectionContainer, InSetName, InType, TrueRemoveList) == false)
 						{
 							UE_LOG(LogPackageUtilities, Warning, TEXT("Collection Helper failed to remove assets from collection %s."), *InSetName.ToString());
 							bResult = false;
@@ -429,7 +413,7 @@ bool FContentHelper::AssignSetContent(FName InSetName, ECollectionShareType::Typ
 					}
 					if (TrueAddList.Num() > 0)
 					{
-						if (AssetSetPolicy::AddAssetsToSet(InSetName, InType, TrueAddList) == false)
+						if (AssetSetPolicy::AddAssetsToSet(*CollectionContainer, InSetName, InType, TrueAddList) == false)
 						{
 							UE_LOG(LogPackageUtilities, Warning, TEXT("Collection Helper failed to add assets to collection %s."), *InSetName.ToString());
 							bResult = false;
@@ -452,7 +436,7 @@ bool FContentHelper::AssignSetContent(FName InSetName, ECollectionShareType::Typ
 			if (bAddCompleteInAssetList == true)
 			{
 				// Just add 'em all...
-				if (AssetSetPolicy::AddAssetsToSet(InSetName, InType, InAssetList) == false)
+				if (AssetSetPolicy::AddAssetsToSet(*CollectionContainer, InSetName, InType, InAssetList) == false)
 				{
 					UE_LOG(LogPackageUtilities, Warning, TEXT("Collection Helper failed to add assets to collection %s."), *InSetName.ToString());
 					bResult = false;
@@ -485,13 +469,13 @@ bool FContentHelper::UpdateSetContent(FName InSetName, ECollectionShareType::Typ
 	// Even when there is nothing to add, it will indicate the operation was a success. 
 	// For example, if a commandlet is run and a collection isn't generated, it would
 	// not be clear whether the commandlet actually completed successfully.
-	if (AssetSetPolicy::CreateAssetSet(InSetName, InType) == true)
+	if (AssetSetPolicy::CreateAssetSet(*CollectionContainer, InSetName, InType) == true)
 	{
 		// If there is nothing to update, we are done.
 		if ((InAddList.Num() >= 0) || (InRemoveList.Num() >= 0))
 		{
 			TArray<FSoftObjectPath> AssetsInCollection;
-			AssetSetPolicy::QueryAssetsInSet(InSetName, InType, AssetsInCollection);
+			AssetSetPolicy::QueryAssetsInSet(*CollectionContainer, InSetName, InType, AssetsInCollection);
 			if (AssetsInCollection.Num() != 0)
 			{
 				// Clean up the lists
@@ -509,7 +493,7 @@ bool FContentHelper::UpdateSetContent(FName InSetName, ECollectionShareType::Typ
 
 				if (TrueRemoveList.Num() > 0)
 				{
-					if (AssetSetPolicy::RemoveAssetsFromSet(InSetName, InType, TrueRemoveList) == false)
+					if (AssetSetPolicy::RemoveAssetsFromSet(*CollectionContainer, InSetName, InType, TrueRemoveList) == false)
 					{
 						UE_LOG(LogPackageUtilities, Warning, TEXT("Collection Helper failed to remove assets from collection %s."), *InSetName.ToString());
 						bResult = false;
@@ -527,7 +511,7 @@ bool FContentHelper::UpdateSetContent(FName InSetName, ECollectionShareType::Typ
 
 				if (TrueAddList.Num() > 0)
 				{
-					if (AssetSetPolicy::AddAssetsToSet(InSetName, InType, TrueAddList) == false)
+					if (AssetSetPolicy::AddAssetsToSet(*CollectionContainer, InSetName, InType, TrueAddList) == false)
 					{
 						UE_LOG(LogPackageUtilities, Warning, TEXT("Collection Helper failed to add assets to collection %s."), *InSetName.ToString());
 						bResult = false;
@@ -537,7 +521,7 @@ bool FContentHelper::UpdateSetContent(FName InSetName, ECollectionShareType::Typ
 			else
 			{
 				// Just add 'em all...
-				if (AssetSetPolicy::AddAssetsToSet(InSetName, InType, InAddList) == false)
+				if (AssetSetPolicy::AddAssetsToSet(*CollectionContainer, InSetName, InType, InAddList) == false)
 				{
 					UE_LOG(LogPackageUtilities, Warning, TEXT("Collection Helper failed to add assets to collection %s."), *InSetName.ToString());
 					bResult = false;
@@ -564,9 +548,19 @@ bool FContentHelper::QuerySetContent(FName InSetName, ECollectionShareType::Type
 		return false;
 	}
 
-	return AssetSetPolicy::QueryAssetsInSet(InSetName, InType, OutAssetPathNames);
+	return AssetSetPolicy::QueryAssetsInSet(*CollectionContainer, InSetName, InType, OutAssetPathNames);
 }
 
+FContentHelper::FContentHelper()
+	: FContentHelper(FCollectionManagerModule::GetModule().Get().GetProjectCollectionContainer())
+{
+}
+
+FContentHelper::FContentHelper(const TSharedRef<ICollectionContainer>& InCollectionContainer)
+	: bInitialized(false)
+	, CollectionContainer(InCollectionContainer)
+{
+}
 
 /**
  *	Initialize the Collection helper

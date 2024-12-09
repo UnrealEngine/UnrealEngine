@@ -8,6 +8,7 @@
 #include "AssetRegistry/AssetData.h"
 #include "SSizeMap.generated.h"
 
+class ICollectionContainer;
 class FTreeMapNodeData;
 namespace ESelectInfo { enum Type : int; }
 struct FAssetIdentifier;
@@ -111,7 +112,9 @@ protected:
 
 	/** Called when the user right-clicks on an asset in the tree */
 	void OnTreeMapNodeRightClicked(class FTreeMapNodeData& TreeMapNodeData, const FPointerEvent& MouseEvent);
-	void GetMakeCollectionWithDependenciesSubMenu(class FMenuBuilder& MenuBuilder);
+	void GetMakeCollectionWithDependenciesCollectionContainersSubMenu(class FMenuBuilder& MenuBuilder, TArray<TSharedPtr<ICollectionContainer>> CollectionContainers);
+	void GetMakeCollectionWithDependenciesShareTypeSubMenu(class FMenuBuilder& MenuBuilder);
+	void GetMakeCollectionWithDependenciesShareTypeSubMenu(class FMenuBuilder& MenuBuilder, TSharedPtr<ICollectionContainer> CollectionContainer);
 
 	/** Delegates for context menu */
 	void FindInContentBrowser() const;
@@ -120,7 +123,10 @@ protected:
 	void FindReferencesForSelectedAssets() const;
 	void ShowAssetAuditForSelectedAssets() const;
 	void ShowAssetAuditForReferencedAssets() const;
+	bool CanMakeCollectionWithDependencies(ECollectionShareType::Type ShareType) const;
 	void MakeCollectionWithDependencies(ECollectionShareType::Type ShareType);
+	bool CanMakeCollectionWithDependencies(TSharedPtr<ICollectionContainer> CollectionContainer, ECollectionShareType::Type ShareType) const;
+	void MakeCollectionWithDependencies(TSharedPtr<ICollectionContainer> CollectionContainer, ECollectionShareType::Type ShareType);
 
 	/** Back button */
 	FReply OnZoomOut();

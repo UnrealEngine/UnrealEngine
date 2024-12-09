@@ -18,6 +18,7 @@ DerivedDataCacheCommandlet.cpp: Commandlet for DDC maintenence
 #include "EditorWorldUtils.h"
 #include "Engine/Texture.h"
 #include "GlobalShader.h"
+#include "ICollectionContainer.h"
 #include "ICollectionManager.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
@@ -557,18 +558,20 @@ int32 UDerivedDataCacheCommandlet::Main( const FString& Params )
 
 			TArray<FString> Collections;
 			CollectionArg.ParseIntoArray(Collections, TEXT("+"));
-			for (const FString& CollectionName : Collections)
+			for (const FString& Collection : Collections)
 			{
-				TArray<FCollectionNameType> FoundCollections;
-				CollectionManager.GetCollections(*CollectionName, FoundCollections);
-				if (FoundCollections.Num() == 0)
+				TSharedPtr<ICollectionContainer> CollectionContainer;
+				FName CollectionName;
+				ECollectionShareType::Type ShareType = ECollectionShareType::CST_All;
+				if (!CollectionManager.TryParseCollectionPath(Collection, &CollectionContainer, &CollectionName, &ShareType) ||
+					!CollectionContainer->CollectionExists(CollectionName, ShareType))
 				{
-					UE_LOG(LogDerivedDataCacheCommandlet, Error, TEXT("Found no collections for command line argument %s"), *CollectionName);
+					UE_LOG(LogDerivedDataCacheCommandlet, Error, TEXT("Found no collections for command line argument %s"), *Collection);
 					continue;
 				}
 
 				TArray<FSoftObjectPath> FoundAssets;
-				CollectionManager.GetAssetsInCollection(*CollectionName, ECollectionShareType::CST_All, FoundAssets, ECollectionRecursionFlags::SelfAndChildren);
+				CollectionContainer->GetAssetsInCollection(CollectionName, ShareType, FoundAssets, ECollectionRecursionFlags::SelfAndChildren);
 				Tokens.Reserve(Tokens.Num() + FoundAssets.Num());
 				for (const FSoftObjectPath& AssetPath : FoundAssets)
 				{

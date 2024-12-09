@@ -40,6 +40,7 @@
 #include "FileHelpers.h"
 #include "PlatformInfo.h"
 #include "CollectionManagerModule.h"
+#include "ICollectionContainer.h"
 #include "ICollectionManager.h"
 #include "CommandletSourceControlUtils.h"
 #include "AssetCompilingManager.h"
@@ -1090,8 +1091,12 @@ int32 UBaseIteratePackagesCommandlet::Main( const FString& Params )
 	if (!FilterByCollection.IsEmpty())
 	{
 		ICollectionManager& CollectionManager = FCollectionManagerModule::GetModule().Get();
+		TSharedPtr<ICollectionContainer> CollectionContainer;
+		FName CollectionName;
+		ECollectionShareType::Type ShareType = ECollectionShareType::CST_All;
 		TArray<FSoftObjectPath> CollectionAssets;
-		if (!CollectionManager.GetAssetsInCollection(FName(*FilterByCollection), ECollectionShareType::CST_All, CollectionAssets))
+		if (!CollectionManager.TryParseCollectionPath(FilterByCollection, &CollectionContainer, &CollectionName, &ShareType) ||
+			!CollectionContainer->GetAssetsInCollection(CollectionName, ShareType, CollectionAssets))
 		{
 			UE_LOG(LogIteratePackagesCommandlet, Warning, TEXT("Could not get assets in collection '%s'. Skipping filter."), *FilterByCollection);
 		}

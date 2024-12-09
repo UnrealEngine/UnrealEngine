@@ -5,6 +5,7 @@
 
 #include "ActorFolder.h"
 #include "ActorFolderDesc.h"
+#include "Algo/Sort.h"
 #include "AssetDefinitionRegistry.h"
 #include "AssetSystemContentBrowserInfoProvider.h"
 #include "AssetRegistry/AssetData.h"
@@ -34,6 +35,7 @@
 #include "Framework/Text/TextLayout.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformApplicationMisc.h"
+#include "ICollectionContainer.h"
 #include "ICollectionManager.h"
 #include "ISourceControlModule.h"
 #include "ISourceControlProvider.h"
@@ -157,7 +159,7 @@ TSharedRef<SWidget> FAssetViewItemHelper::CreateListTileItemContents(T* const In
 		ECollectionShareType::Type CollectionFolderShareType = ECollectionShareType::CST_All;
 		if (bCollectionFolder)
 		{
-			ContentBrowserUtils::IsCollectionPath(AssetItem->GetItem().GetVirtualPath().ToString(), nullptr, &CollectionFolderShareType);
+			ContentBrowserUtils::IsCollectionPath(AssetItem->GetItem().GetVirtualPath().ToString(), nullptr, nullptr, &CollectionFolderShareType);
 		}
 
 		const FSlateBrush* FolderBaseImage = FAppStyle::GetBrush(FolderBrushName);
@@ -1060,43 +1062,64 @@ TSharedRef<SWidget> SAssetViewItem::CreateToolTipWidget() const
 			{
 				ICollectionManager& CollectionManager = FCollectionManagerModule::GetModule().Get();
 
+				TArray<TSharedPtr<ICollectionContainer>> CollectionContainers;
+				CollectionManager.GetVisibleCollectionContainers(CollectionContainers);
+
+				const FSoftObjectPath ObjectPath = ItemAssetData.ToSoftObjectPath();
+
+				TSharedPtr<SWrapBox> CollectionPipsWrapBox;
 				TArray<FCollectionNameType> CollectionsContainingObject;
-				CollectionManager.GetCollectionsContainingObject(
-					ItemAssetData.ToSoftObjectPath(), CollectionsContainingObject);
-
-				if (CollectionsContainingObject.Num() > 0)
+				for (const TSharedPtr<ICollectionContainer>& CollectionContainer : CollectionContainers)
 				{
-					TSharedRef<SWrapBox> CollectionPipsWrapBox = SNew(SWrapBox)
-						.PreferredSize(700.0f);
+					CollectionsContainingObject.Reset();
+					CollectionContainer->GetCollectionsContainingObject(ObjectPath, CollectionsContainingObject);
 
-					for (const FCollectionNameType& CollectionContainingObject : CollectionsContainingObject)
+					if (CollectionsContainingObject.Num() > 0)
 					{
-						FCollectionStatusInfo CollectionStatusInfo;
-						if (CollectionManager.GetCollectionStatusInfo(CollectionContainingObject.Name, CollectionContainingObject.Type, CollectionStatusInfo))
+						Algo::Sort(CollectionsContainingObject, [](const FCollectionNameType& A, const FCollectionNameType& B)
+							{
+								int32 result = A.Name.Compare(B.Name);
+								return result < 0 || (result == 0 && A.Type < B.Type);
+							});
+
+						if (!CollectionPipsWrapBox)
 						{
-							CollectionPipsWrapBox->AddSlot()
-							.Padding(0, 4, 4, 0)
-							[
-								SNew(SAssetTagItem)
-								.ViewMode(EAssetTagItemViewMode::Compact)
-								.BaseColor(CollectionViewUtils::ResolveColor(CollectionContainingObject.Name, CollectionContainingObject.Type))
-								.DisplayName(FText::FromName(CollectionContainingObject.Name))
-								.CountText(FText::AsNumber(CollectionStatusInfo.NumObjects))
-							];
+							CollectionPipsWrapBox = SNew(SWrapBox)
+								.PreferredSize(700.0f);
+						}
+
+						for (const FCollectionNameType& CollectionContainingObject : CollectionsContainingObject)
+						{
+							FCollectionStatusInfo CollectionStatusInfo;
+							if (CollectionContainer->GetCollectionStatusInfo(CollectionContainingObject.Name, CollectionContainingObject.Type, CollectionStatusInfo))
+							{
+								CollectionPipsWrapBox->AddSlot()
+									.Padding(0, 4, 4, 0)
+									[
+										SNew(SAssetTagItem)
+											.ViewMode(EAssetTagItemViewMode::Compact)
+											.BaseColor(CollectionViewUtils::ResolveColor(*CollectionContainer, CollectionContainingObject.Name, CollectionContainingObject.Type))
+											.DisplayName(FText::FromName(CollectionContainingObject.Name))
+											.CountText(FText::AsNumber(CollectionStatusInfo.NumObjects))
+									];
+							}
 						}
 					}
+				}
 
+				if (CollectionPipsWrapBox)
+				{
 					OverallTooltipVBox->AddSlot()
-						.AutoHeight()
-						.Padding(0, 4, 0, 0)
+					.AutoHeight()
+					.Padding(0, 4, 0, 0)
+					[
+						SNew(SBorder)
+						.Padding(FMargin(6, 2, 6, 6))
+						.BorderImage(UE::ContentBrowser::Private::FContentBrowserStyle::Get().GetBrush("ContentBrowser.TileViewTooltip.ContentBorder"))
 						[
-							SNew(SBorder)
-							.Padding(FMargin(6, 2, 6, 6))
-							.BorderImage(UE::ContentBrowser::Private::FContentBrowserStyle::Get().GetBrush("ContentBrowser.TileViewTooltip.ContentBorder"))
-							[
-								CollectionPipsWrapBox
-							]
-						];
+							CollectionPipsWrapBox.ToSharedRef()
+						]
+					];
 				}
 			}
 
@@ -1725,11 +1748,12 @@ FSlateColor SAssetViewItem::GetAssetColor() const
 			const bool bCollectionFolder = EnumHasAnyFlags(AssetItem->GetItem().GetItemCategory(), EContentBrowserItemFlags::Category_Collection);
 			if (bCollectionFolder)
 			{
+				TSharedPtr<ICollectionContainer> CollectionContainer;
 				FName CollectionName;
 				ECollectionShareType::Type CollectionFolderShareType = ECollectionShareType::CST_All;
-				ContentBrowserUtils::IsCollectionPath(AssetItem->GetItem().GetVirtualPath().ToString(), &CollectionName, &CollectionFolderShareType);
+				ContentBrowserUtils::IsCollectionPath(AssetItem->GetItem().GetVirtualPath().ToString(), &CollectionContainer , &CollectionName, &CollectionFolderShareType);
 				
-				if (TOptional<FLinearColor> Color = CollectionViewUtils::GetCustomColor(CollectionName, CollectionFolderShareType))
+				if (TOptional<FLinearColor> Color = CollectionViewUtils::GetCustomColor(CollectionContainer.Get(), CollectionName, CollectionFolderShareType))
 				{
 					return Color.GetValue();
 				}

@@ -6,6 +6,7 @@
 #include "CollectionManagerModule.h"
 #include "CollectionManagerTypes.h"
 #include "GlobalShader.h"
+#include "ICollectionContainer.h"
 #include "ICollectionManager.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
@@ -66,10 +67,10 @@ int32 UCompileShadersTestBedCommandlet::Main(const FString& Params)
 	else // otherwise parse -collection and -materials arguments
 	{
 		// Parse collection
-		FString CollectionName;
-		if (FParse::Value(*Params, TEXT("collection="), CollectionName, true))
+		FString Collection;
+		if (FParse::Value(*Params, TEXT("collection="), Collection, true))
 		{
-			if (!CollectionName.IsEmpty())
+			if (!Collection.IsEmpty())
 			{
 				// Get the list of materials from a collection
 				Filter.PackagePaths.Add(FName(TEXT("/Game")));
@@ -77,11 +78,17 @@ int32 UCompileShadersTestBedCommandlet::Main(const FString& Params)
 				Filter.ClassPaths.Add(UMaterial::StaticClass()->GetClassPathName());
 				Filter.ClassPaths.Add(UMaterialInstance::StaticClass()->GetClassPathName());
 
-				FCollectionManagerModule& CollectionManagerModule = FCollectionManagerModule::GetModule();
-				CollectionManagerModule.Get().GetObjectsInCollection(FName(*CollectionName), ECollectionShareType::CST_All, Filter.SoftObjectPaths, ECollectionRecursionFlags::SelfAndChildren);
+				ICollectionManager& CollectionManager = FCollectionManagerModule::GetModule().Get();
+				TSharedPtr<ICollectionContainer> CollectionContainer;
+				FName CollectionName;
+				ECollectionShareType::Type ShareType = ECollectionShareType::CST_All;
+				if (CollectionManager.TryParseCollectionPath(Collection, &CollectionContainer, &CollectionName, &ShareType))
+				{
+					CollectionContainer->GetObjectsInCollection(CollectionName, ShareType, Filter.SoftObjectPaths, ECollectionRecursionFlags::SelfAndChildren);
+				}
 
 				AssetRegistry.GetAssets(Filter, MaterialList);
-				UE_LOG(LogCompileShadersTestBedCommandlet, Display, TEXT("Found %d materials/material instances from collection %s."), MaterialList.Num(), *CollectionName);
+				UE_LOG(LogCompileShadersTestBedCommandlet, Display, TEXT("Found %d materials/material instances from collection %s."), MaterialList.Num(), *Collection);
 			}
 		}
 		// Process -materials= switches separated by a '+'

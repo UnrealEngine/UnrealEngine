@@ -89,19 +89,13 @@ namespace UE::Editor::ContentBrowser::Private
 
 		TSharedPtr<SSplitter> GetSplitter() const { return Splitter; }
 
-		/** Saves all persistent settings to config. */
-		void SaveSettings(const FName& InInstanceName) const;
-
-		/** Loads settings from config based on the browser's InstanceName. */
-		void LoadSettings(const FName& InInstanceName);
-
-	private:
 		using FScopedWidgetSlotArguments = TPanelChildren<FSlot>::FScopedWidgetSlotArguments;
 
-		FScopedWidgetSlotArguments AddSlot();
+		FScopedWidgetSlotArguments AddSlot(const int32 InAtIndex = INDEX_NONE);
 
-		float GetMinHeight(const int32 InSlotIdx) const;
-		SSplitter::ESizeRule GetExpandedSizeRule(const int32 InSlotIdx) const;
+	private:
+		float GetMinHeight(TSharedPtr<SContentBrowserSourceTreeArea> InEntryWidget) const;
+		SSplitter::ESizeRule GetExpandedSizeRule(TSharedPtr<SContentBrowserSourceTreeArea> InEntryWidget) const;
 		float GetSlotSize(const int32 InSlotIdx) const;
 		void OnSlotResized(float InNewSize, const int32 InSlotIdx);
 
@@ -150,10 +144,10 @@ namespace UE::Editor::ContentBrowser::Private
 		bool IsEmpty() const;
 
 		/** Saves all persistent settings to config. */
-		void SaveSettings(const FName& InInstanceName) const;
+		void SaveSettings(const FString& InIniFilename, const FString& InIniSection, const FString& InSettingsString) const;
 
 		/** Loads settings from config based on the browser's InstanceName. */
-		void LoadSettings(const FName& InInstanceName);
+		void LoadSettings(const FString& InIniFilename, const FString& InIniSection, const FString& InSettingsString);
 
 		bool HasSearch() const { return Search.IsValid(); }
 

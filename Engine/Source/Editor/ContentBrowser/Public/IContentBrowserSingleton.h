@@ -8,11 +8,13 @@
 #include "AssetRegistry/AssetData.h"
 #include "AssetTypeCategories.h"
 #include "AssetRegistry/ARFilter.h"
+#include "CollectionManagerModule.h"
 #include "CollectionManagerTypes.h"
 #include "ContentBrowserItem.h"
 #include "ContentBrowserDelegates.h"
 #include "ContentBrowserDataSubsystem.h"
 #include "Filters/CustomTextFilters.h"
+#include "ICollectionManager.h"
 #include "Misc/FilterCollection.h"
 #include "Framework/Views/ITypedTableView.h"
 #include "AssetThumbnail.h"
@@ -94,6 +96,9 @@ struct FContentBrowserConfig
 	EAssetViewType::Type InitialAssetViewType;
 
 	/** Collection to view initially */
+	FCollectionRef SelectedCollection;
+
+	UE_DEPRECATED(5.6, "Use SelectedCollection instead.")
 	FCollectionNameType SelectedCollectionName;
 
 	/** If true, show the bottom toolbar which shows # of assets selected, view mode buttons, etc... */
@@ -136,6 +141,7 @@ struct FContentBrowserConfig
 		: ThumbnailLabel( EThumbnailLabel::ClassName )
 		, ThumbnailScale(0.1f)
 		, InitialAssetViewType(EAssetViewType::Tile)
+		, SelectedCollection(nullptr, NAME_None, ECollectionShareType::CST_Local)
 		, SelectedCollectionName( NAME_None, ECollectionShareType::CST_Local )
 		, bShowBottomToolbar(true)
 		, bCanShowClasses(true)
@@ -193,6 +199,9 @@ struct FAssetPickerConfig
 	EThumbnailSize InitialThumbnailSize;
 
 	/** Only display results in these collections */
+	TArray<FCollectionRef> CollectionsFilter;
+
+	UE_DEPRECATED(5.6, "Use CollectionsFilter instead.")
 	TArray<FCollectionNameType> Collections;
 
 	/** The asset that should be initially selected */
@@ -346,6 +355,16 @@ struct FAssetPickerConfig
 		, DefaultFilterMenuExpansion(EAssetTypeCategories::Basic)
 		, bUseSectionsForCustomFilterCategories(false)
 	{}
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+	FAssetPickerConfig(const FAssetPickerConfig&) = default;
+	FAssetPickerConfig(FAssetPickerConfig&&) = default;
+
+	FAssetPickerConfig& operator=(const FAssetPickerConfig&) = default;
+	FAssetPickerConfig& operator=(FAssetPickerConfig&&) = default;
+
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 };
 
 /** A struct containing details about how the path picker should behave */
@@ -430,12 +449,16 @@ struct FCollectionPickerConfig
 	/** If true, users will be able to access the right-click menu of a collection */
 	bool AllowRightClickMenu;
 
+	/** The collection container to view */
+	TSharedPtr<ICollectionContainer> CollectionContainer;
+
 	/** Called when a collection was selected */
 	FOnCollectionSelected OnCollectionSelected;
 
 	FCollectionPickerConfig()
 		: AllowCollectionButtons(true)
 		, AllowRightClickMenu(true)
+		, CollectionContainer(FCollectionManagerModule::GetModule().Get().GetProjectCollectionContainer())
 		, OnCollectionSelected()
 	{}
 };

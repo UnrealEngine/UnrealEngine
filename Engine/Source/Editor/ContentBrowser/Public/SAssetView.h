@@ -17,6 +17,7 @@
 #include "ContentBrowserDelegates.h"
 #include "ContentBrowserItem.h"
 #include "ContentBrowserTelemetry.h"
+#include "ContentSources.h"
 #include "CoreMinimal.h"
 #include "Delegates/Delegate.h"
 #include "Experimental/ContentBrowserViewExtender.h"
@@ -61,6 +62,7 @@ class FPathPermissionList;
 class FSlateRect;
 class FWeakWidgetPath;
 class FWidgetPath;
+class ICollectionContainer;
 class ITableRow;
 class SAssetColumnView;
 class SAssetListView;
@@ -207,7 +209,10 @@ public:
 		SLATE_ARGUMENT( bool, bShowPathViewFilters )
 
 		/** The initial base sources filter */
-		SLATE_ARGUMENT( FSourcesData, InitialSourcesData )
+		SLATE_ARGUMENT( FContentSources, InitialContentSources )
+
+		/** The initial base sources filter */
+		SLATE_ARGUMENT_DEPRECATED( FSourcesData, InitialSourcesData, 5.6, "Use InitialContentSources instead." )
 
 		/** The initial backend filter */
 		SLATE_ARGUMENT( FARFilter, InitialBackendFilter )
@@ -252,7 +257,7 @@ public:
 		SLATE_ARGUMENT(bool, CanShowFavorites)
 
 		/** Indicates if the 'Dock Collections' option should be enabled or disabled */
-		SLATE_ARGUMENT(bool, CanDockCollections)
+		SLATE_ARGUMENT_DEPRECATED(bool, CanDockCollections, 5.6, "Collection docking is deprecated.")
 
 		/** The selection mode the asset view should use */
 		SLATE_ARGUMENT( ESelectionMode::Type, SelectionMode )
@@ -325,10 +330,16 @@ public:
 	void Construct( const FArguments& InArgs );
 
 	/** Changes the base sources for this view */
+	void SetContentSources(const FContentSources& InContentSources);
+
+	UE_DEPRECATED(5.6, "Use SetContentSources() instead.")
 	void SetSourcesData(const FSourcesData& InSourcesData);
 
 	/** Returns the sources filter applied to this asset view */
-	const FSourcesData& GetSourcesData() const;
+	const FContentSources& GetContentSources() const;
+
+	UE_DEPRECATED(5.6, "Use GetContentSources() instead.")
+	FSourcesData GetSourcesData() const;
 
 	/** Returns true if a real asset path is selected (i.e \Engine\* or \Game\*) */
 	bool IsAssetPathSelected() const;
@@ -547,16 +558,16 @@ private:
 	void SetMajorityAssetType(FName NewMajorityAssetType);
 
 	/** Handler for when an asset is added to a collection */
-	void OnAssetsAddedToCollection( const FCollectionNameType& Collection, TConstArrayView<FSoftObjectPath> ObjectPaths );
+	void OnAssetsAddedToCollection( ICollectionContainer& CollectionContainer, const FCollectionNameType& Collection, TConstArrayView<FSoftObjectPath> ObjectPaths );
 
 	/** Handler for when an asset is removed from a collection */
-	void OnAssetsRemovedFromCollection( const FCollectionNameType& Collection, TConstArrayView<FSoftObjectPath> ObjectPaths );
+	void OnAssetsRemovedFromCollection(ICollectionContainer& CollectionContainer, const FCollectionNameType& Collection, TConstArrayView<FSoftObjectPath> ObjectPaths );
 
 	/** Handler for when a collection is renamed */
-	void OnCollectionRenamed( const FCollectionNameType& OriginalCollection, const FCollectionNameType& NewCollection );
+	void OnCollectionRenamed(ICollectionContainer& CollectionContainer, const FCollectionNameType& OriginalCollection, const FCollectionNameType& NewCollection );
 
 	/** Handler for when a collection is updated */
-	void OnCollectionUpdated( const FCollectionNameType& Collection );
+	void OnCollectionUpdated(ICollectionContainer& CollectionContainer, const FCollectionNameType& Collection );
 
 	/** Handler for when any frontend filters have been changed */
 	void OnFrontendFiltersChanged();
@@ -673,15 +684,6 @@ private:
 
 	/** @return true when we are showing favorites */
 	bool IsShowingFavorites() const;
-
-	/** Toggle whether the collections view should be docked under the paths view */
-	void ToggleDockCollections();
-
-	/** Whether or not it's possible to dock the collections view */
-	bool IsToggleDockCollectionsAllowed() const;
-
-	/** @return true when the collections view is docked */
-	bool HasDockedCollections() const;
 
 	/** Whether or not it's possible to show C++ content */
 	bool IsToggleShowCppContentAllowed() const;
@@ -1005,7 +1007,7 @@ private:
 	TWeakPtr<SFilterList> FilterBar;
 
 	/** The current base source filter for the view */
-	FSourcesData SourcesData;
+	FContentSources ContentSources;
 	FARFilter BackendFilter;
 	TSharedPtr<FPathPermissionList> AssetClassPermissionList;
 	TSharedPtr<FPathPermissionList> FolderPermissionList;
@@ -1199,9 +1201,6 @@ private:
 
 	/** Indicates if the 'Show Favorites' option should be enabled or disabled */
 	bool bCanShowFavorites : 1;
-
-	/** Indicates if the 'Dock Collections' option should be enabled or disabled */
-	bool bCanDockCollections : 1;
 
 	/** If true, it will show path column in the asset view */
 	bool bShowPathInColumnView : 1;

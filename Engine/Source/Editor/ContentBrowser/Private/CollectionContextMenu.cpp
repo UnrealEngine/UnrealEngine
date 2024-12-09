@@ -2,7 +2,6 @@
 
 #include "CollectionContextMenu.h"
 
-#include "CollectionManagerModule.h"
 #include "CollectionViewTypes.h"
 #include "CollectionViewUtils.h"
 #include "Containers/UnrealString.h"
@@ -20,7 +19,8 @@
 #include "Framework/SlateDelegates.h"
 #include "HAL/Platform.h"
 #include "HAL/PlatformCrt.h"
-#include "ICollectionManager.h"
+#include "ICollectionContainer.h"
+#include "ICollectionSource.h"
 #include "ISourceControlModule.h"
 #include "ISourceControlProvider.h"
 #include "ISourceControlState.h"
@@ -30,7 +30,6 @@
 #include "Misc/AssertionMacros.h"
 #include "Misc/Attribute.h"
 #include "Misc/Optional.h"
-#include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
 #include "SlotBase.h"
 #include "TelemetryRouter.h"
@@ -52,7 +51,7 @@ class SWidget;
 
 FCollectionContextMenu::FCollectionContextMenu(const TWeakPtr<SCollectionView>& InCollectionView)
 	: CollectionView(InCollectionView)
-	, bProjectUnderSourceControl(false)
+	, bCollectionsUnderSourceControl(false)
 {
 }
 
@@ -84,28 +83,41 @@ TSharedPtr<SWidget> FCollectionContextMenu::MakeCollectionTreeContextMenu(TShare
 
 	UpdateProjectSourceControl();
 
-	TArray<TSharedPtr<FCollectionItem>> SelectedCollections = CollectionView.Pin()->CollectionTreePtr->GetSelectedItems();
+	TSharedPtr<SCollectionView> CollectionViewPtr = CollectionView.Pin();
+	TArray<TSharedPtr<FCollectionItem>> SelectedCollections = CollectionViewPtr->CollectionTreePtr->GetSelectedItems();
 
 	bool bAnyManagedBySCC = false;
 	bool bAnyNeedSCCUpdate = false;
 	bool bAnyNeedSave = false;
-		
-	for (int32 CollectionIdx = 0; CollectionIdx < SelectedCollections.Num(); ++CollectionIdx)
+	bool bAnyWritable = false;
+	
+	if (CollectionViewPtr->GetCollectionContainer().IsValid())
 	{
-		bAnyManagedBySCC |= SelectedCollections[CollectionIdx]->CollectionType != ECollectionShareType::CST_Local;
-		bAnyNeedSCCUpdate |= SelectedCollections[CollectionIdx]->CurrentStatus == ECollectionItemStatus::IsOutOfDate;
-		bAnyNeedSave |= SelectedCollections[CollectionIdx]->CurrentStatus == ECollectionItemStatus::HasLocalChanges;
-
-		if (bAnyManagedBySCC && bAnyNeedSCCUpdate && bAnyNeedSave)
+		for (int32 CollectionIdx = 0; CollectionIdx < SelectedCollections.Num(); ++CollectionIdx)
 		{
-			// Found collections to turn all options on, break now
-			break;
+			if (CollectionViewPtr->GetCollectionContainer()->IsReadOnly(SelectedCollections[CollectionIdx]->CollectionType))
+			{
+				continue;
+			}
+
+			bAnyManagedBySCC |= SelectedCollections[CollectionIdx]->CollectionType != ECollectionShareType::CST_Local;
+			bAnyNeedSCCUpdate |= SelectedCollections[CollectionIdx]->CurrentStatus == ECollectionItemStatus::IsOutOfDate;
+			bAnyNeedSave |= SelectedCollections[CollectionIdx]->CurrentStatus == ECollectionItemStatus::HasLocalChanges;
+			bAnyWritable = true;
+
+			if (bAnyManagedBySCC && bAnyNeedSCCUpdate && bAnyNeedSave)
+			{
+				// Found collections to turn all options on, break now
+				break;
+			}
 		}
 	}
 
 	MenuBuilder.BeginSection("CollectionOptions", LOCTEXT("CollectionListOptionsMenuHeading", "Collection Options"));
 	{
 		const bool bHasSingleSelectedCollection = SelectedCollections.Num() == 1;
+		const bool bIsFirstSelectedCollectionReadOnly = SelectedCollections.Num() > 0 &&
+			(!CollectionViewPtr->GetCollectionContainer().IsValid() || CollectionViewPtr->GetCollectionContainer()->IsReadOnly(SelectedCollections[0]->CollectionType));
 		const bool bIsFirstSelectedCollectionStatic = SelectedCollections.Num() > 0 && SelectedCollections[0]->StorageMode == ECollectionStorageMode::Static;
 
 		{
@@ -122,7 +134,7 @@ TSharedPtr<SWidget> FCollectionContextMenu::MakeCollectionTreeContextMenu(TShare
 				FNewMenuDelegate::CreateRaw( this, &FCollectionContextMenu::MakeNewCollectionSubMenu, ECollectionStorageMode::Static, SCollectionView::FCreateCollectionPayload( ParentCollection ) ),
 				FUIAction(
 					FExecuteAction(),
-					FCanExecuteAction::CreateLambda( [=]{ return bHasSingleSelectedCollection && bIsFirstSelectedCollectionStatic; } )
+					FCanExecuteAction::CreateLambda( [=]{ return bHasSingleSelectedCollection && !bIsFirstSelectedCollectionReadOnly && bIsFirstSelectedCollectionStatic; } )
 					),
 				NAME_None,
 				EUserInterfaceActionType::Button
@@ -139,14 +151,14 @@ TSharedPtr<SWidget> FCollectionContextMenu::MakeCollectionTreeContextMenu(TShare
 			FNewMenuDelegate::CreateRaw( this, &FCollectionContextMenu::MakeCollectionShareTypeSubMenu ),
 			FUIAction(
 				FExecuteAction(),
-				FCanExecuteAction::CreateLambda( [=]{ return bHasSingleSelectedCollection; } )
+				FCanExecuteAction::CreateLambda( [=]{ return bHasSingleSelectedCollection && !bIsFirstSelectedCollectionReadOnly; } )
 				),
 			NAME_None,
 			EUserInterfaceActionType::Button
 			);
 
 		// If any colors have already been set, display color options as a sub menu
-		if ( CollectionViewUtils::HasCustomColors() && CanExecuteColorChange() )
+		if ( CanExecuteColorChange() && CollectionViewUtils::HasCustomColors(*CollectionViewPtr->GetCollectionContainer()))
 		{
 			// Set Color (submenu)
 			MenuBuilder.AddSubMenu(
@@ -193,7 +205,7 @@ TSharedPtr<SWidget> FCollectionContextMenu::MakeCollectionTreeContextMenu(TShare
 				FSlateIcon(),
 				FUIAction(
 					FExecuteAction::CreateSP( this, &FCollectionContextMenu::ExecuteDestroyCollection ),
-					FCanExecuteAction::CreateSP( this, &FCollectionContextMenu::CanExecuteDestroyCollection, bAnyManagedBySCC )
+					FCanExecuteAction::CreateSP( this, &FCollectionContextMenu::CanExecuteDestroyCollection, bAnyManagedBySCC, bAnyWritable )
 					)
 				);
 
@@ -277,10 +289,15 @@ void FCollectionContextMenu::MakeSaveDynamicCollectionSubMenu(FMenuBuilder& Menu
 	// Create new root level collection
 	MakeNewCollectionSubMenu(MenuBuilder, ECollectionStorageMode::Dynamic, SCollectionView::FCreateCollectionPayload(OnCollectionCreated));
 
-	FCollectionManagerModule& CollectionManagerModule = FCollectionManagerModule::GetModule();
+	TSharedPtr<SCollectionView> CollectionViewPtr = CollectionView.Pin();
+
+	if (!CollectionViewPtr->GetCollectionContainer())
+	{
+		return;
+	}
 	
 	TArray<FCollectionNameType> AvailableCollections;
-	CollectionManagerModule.Get().GetCollections(AvailableCollections);
+	CollectionViewPtr->GetCollectionContainer()->GetCollections(AvailableCollections);
 
 	AvailableCollections.Sort([](const FCollectionNameType& One, const FCollectionNameType& Two) -> bool
 	{
@@ -301,7 +318,7 @@ void FCollectionContextMenu::MakeSaveDynamicCollectionSubMenu(FMenuBuilder& Menu
 
 			// Can only overwrite dynamic collections
 			ECollectionStorageMode::Type StorageMode = ECollectionStorageMode::Static;
-			CollectionManagerModule.Get().GetCollectionStorageMode(AvailableCollection.Name, AvailableCollection.Type, StorageMode);
+			CollectionViewPtr->GetCollectionContainer()->GetCollectionStorageMode(AvailableCollection.Name, AvailableCollection.Type, StorageMode);
 			if (StorageMode != ECollectionStorageMode::Dynamic)
 			{
 				continue;
@@ -370,6 +387,8 @@ void FCollectionContextMenu::MakeCollectionShareTypeSubMenu(FMenuBuilder& MenuBu
 
 void FCollectionContextMenu::MakeSetColorSubMenu(FMenuBuilder& MenuBuilder)
 {
+	TSharedPtr<SCollectionView> CollectionViewPtr = CollectionView.Pin();
+
 	// New Color
 	MenuBuilder.AddMenuEntry(
 		LOCTEXT("NewColor", "New Color"),
@@ -391,7 +410,7 @@ void FCollectionContextMenu::MakeSetColorSubMenu(FMenuBuilder& MenuBuilder)
 
 	// Add all the custom colors the user has chosen so far
 	TArray< FLinearColor > CustomColors;
-	if ( CollectionViewUtils::HasCustomColors( &CustomColors ) )
+	if ( CollectionViewUtils::HasCustomColors( *CollectionViewPtr->GetCollectionContainer(), &CustomColors ) )
 	{	
 		MenuBuilder.BeginSection("PathContextCustomColors", LOCTEXT("CustomColorsExistingColors", "Existing Colors") );
 		{
@@ -425,21 +444,45 @@ void FCollectionContextMenu::MakeSetColorSubMenu(FMenuBuilder& MenuBuilder)
 void FCollectionContextMenu::UpdateProjectSourceControl()
 {
 	// Force update of source control so that we're always showing the valid options
-	bProjectUnderSourceControl = false;
-	if(ISourceControlModule::Get().IsEnabled() && ISourceControlModule::Get().GetProvider().IsAvailable() && FPaths::IsProjectFilePathSet())
+	bCollectionsUnderSourceControl = false;
+	TSharedPtr<SCollectionView> CollectionViewPtr = CollectionView.Pin();
+	if (CollectionViewPtr &&
+		CollectionViewPtr->GetCollectionContainer() &&
+		ISourceControlModule::Get().IsEnabled() &&
+		ISourceControlModule::Get().GetProvider().IsAvailable())
 	{
-		FSourceControlStatePtr SourceControlState = ISourceControlModule::Get().GetProvider().GetState(FPaths::GetProjectFilePath(), EStateCacheUsage::ForceUpdate);
-		bProjectUnderSourceControl = (SourceControlState->IsSourceControlled() && !SourceControlState->IsIgnored() && !SourceControlState->IsUnknown());
+		FString HintFilename = CollectionViewPtr->GetCollectionContainer()->GetCollectionSource()->GetSourceControlStatusHintFilename();
+		if (!HintFilename.IsEmpty())
+		{
+			FSourceControlStatePtr SourceControlState = ISourceControlModule::Get().GetProvider().GetState(HintFilename, EStateCacheUsage::ForceUpdate);
+			bCollectionsUnderSourceControl = (SourceControlState->IsSourceControlled() && !SourceControlState->IsIgnored() && !SourceControlState->IsUnknown());
+		}
 	}
 }
 
 bool FCollectionContextMenu::CanRenameSelectedCollections() const
 {
-	TArray<TSharedPtr<FCollectionItem>> SelectedCollections = CollectionView.Pin()->CollectionTreePtr->GetSelectedItems();
+	TSharedPtr<SCollectionView> CollectionViewPtr = CollectionView.Pin();
+	if (!CollectionViewPtr.IsValid())
+	{
+		return false;
+	}
+
+	if (!CollectionViewPtr->GetCollectionContainer().IsValid())
+	{
+		return false;
+	}
+
+	TArray<TSharedPtr<FCollectionItem>> SelectedCollections = CollectionViewPtr->CollectionTreePtr->GetSelectedItems();
 	
 	if(SelectedCollections.Num() == 1)
 	{
-		return !(SelectedCollections[0]->CollectionType != ECollectionShareType::CST_Local) || (bProjectUnderSourceControl && ISourceControlModule::Get().IsEnabled() && ISourceControlModule::Get().GetProvider().IsAvailable());
+		if (CollectionViewPtr->GetCollectionContainer()->IsReadOnly(SelectedCollections[0]->CollectionType))
+		{
+			return false;
+		}
+
+		return !(SelectedCollections[0]->CollectionType != ECollectionShareType::CST_Local) || (bCollectionsUnderSourceControl && ISourceControlModule::Get().IsEnabled() && ISourceControlModule::Get().GetProvider().IsAvailable());
 	}
 	
 	return false;
@@ -467,28 +510,35 @@ void FCollectionContextMenu::ExecuteNewCollection(ECollectionShareType::Type Col
 
 void FCollectionContextMenu::ExecuteSetCollectionShareType(ECollectionShareType::Type CollectionType)
 {
-	if ( !ensure(CollectionView.IsValid()) )
+	TSharedPtr<SCollectionView> CollectionViewPtr = CollectionView.Pin();
+
+	if ( !ensure(CollectionViewPtr.IsValid()) )
 	{
 		return;
 	}
 
-	TArray<TSharedPtr<FCollectionItem>> SelectedCollections = CollectionView.Pin()->CollectionTreePtr->GetSelectedItems();
+	TArray<TSharedPtr<FCollectionItem>> SelectedCollections = CollectionViewPtr->CollectionTreePtr->GetSelectedItems();
 
 	if ( !ensure(SelectedCollections.Num() == 1) )
 	{
 		return;
 	}
 
-	FCollectionManagerModule& CollectionManagerModule = FCollectionManagerModule::GetModule();
+	TSharedPtr<ICollectionContainer> CollectionContainer = CollectionViewPtr->GetCollectionContainer();
 
-	CollectionManagerModule.Get().RenameCollection(SelectedCollections[0]->CollectionName, SelectedCollections[0]->CollectionType, SelectedCollections[0]->CollectionName, CollectionType);
+	CollectionContainer->RenameCollection(SelectedCollections[0]->CollectionName, SelectedCollections[0]->CollectionType, SelectedCollections[0]->CollectionName, CollectionType);
 }
 
 void FCollectionContextMenu::ExecuteSaveDynamicCollection(FCollectionNameType InCollection, FText InSearchQuery)
 {
-	FCollectionManagerModule& CollectionManagerModule = FCollectionManagerModule::GetModule();
+	TSharedPtr<SCollectionView> CollectionViewPtr = CollectionView.Pin();
 
-	CollectionManagerModule.Get().SetDynamicQueryText(InCollection.Name, InCollection.Type, InSearchQuery.ToString());
+	if (!ensure(CollectionViewPtr.IsValid()))
+	{
+		return;
+	}
+
+	CollectionViewPtr->GetCollectionContainer()->SetDynamicQueryText(InCollection.Name, InCollection.Type, InSearchQuery.ToString());
 }
 
 void FCollectionContextMenu::ExecuteRenameCollection()
@@ -510,38 +560,44 @@ void FCollectionContextMenu::ExecuteRenameCollection()
 
 void FCollectionContextMenu::ExecuteUpdateCollection()
 {
-	if ( !ensure(CollectionView.IsValid()) )
+	TSharedPtr<SCollectionView> CollectionViewPtr = CollectionView.Pin();
+
+	if ( !ensure(CollectionViewPtr.IsValid()) )
 	{
 		return;
 	}
 
-	FCollectionManagerModule& CollectionManagerModule = FCollectionManagerModule::GetModule();
-
-	TArray<TSharedPtr<FCollectionItem>> SelectedCollections = CollectionView.Pin()->CollectionTreePtr->GetSelectedItems();
+	TSharedPtr<ICollectionContainer> CollectionContainer = CollectionViewPtr->GetCollectionContainer();
+	TArray<TSharedPtr<FCollectionItem>> SelectedCollections = CollectionViewPtr->CollectionTreePtr->GetSelectedItems();
 
 	for (const auto& SelectedCollection : SelectedCollections)
 	{
-		CollectionManagerModule.Get().UpdateCollection(SelectedCollection->CollectionName, SelectedCollection->CollectionType);
+		if (!CollectionContainer->IsReadOnly(SelectedCollection->CollectionType))
+		{
+			CollectionContainer->UpdateCollection(SelectedCollection->CollectionName, SelectedCollection->CollectionType);
+		}
 	}
 }
 
 void FCollectionContextMenu::ExecuteRefreshCollection()
 {
-	if ( !ensure(CollectionView.IsValid()) )
+	TSharedPtr<SCollectionView> CollectionViewPtr = CollectionView.Pin();
+
+	if ( !ensure(CollectionViewPtr.IsValid()) )
 	{
 		return;
 	}
 
-	FCollectionManagerModule& CollectionManagerModule = FCollectionManagerModule::GetModule();
 	ISourceControlProvider& SourceControlProvider = ISourceControlModule::Get().GetProvider();
 
-	TArray<TSharedPtr<FCollectionItem>> SelectedCollections = CollectionView.Pin()->CollectionTreePtr->GetSelectedItems();
+	TSharedPtr<ICollectionContainer> CollectionContainer = CollectionViewPtr->GetCollectionContainer();
+	TArray<TSharedPtr<FCollectionItem>> SelectedCollections = CollectionViewPtr->CollectionTreePtr->GetSelectedItems();
 
 	TArray<FString> CollectionFilesToRefresh;
 	for (const auto& SelectedCollection : SelectedCollections)
 	{
 		FCollectionStatusInfo StatusInfo;
-		if (CollectionManagerModule.Get().GetCollectionStatusInfo(SelectedCollection->CollectionName, SelectedCollection->CollectionType, StatusInfo))
+		if (CollectionContainer->GetCollectionStatusInfo(SelectedCollection->CollectionName, SelectedCollection->CollectionType, StatusInfo))
 		{
 			if (StatusInfo.bUseSCC && StatusInfo.SCCState.IsValid() && StatusInfo.SCCState->IsSourceControlled())
 			{
@@ -554,29 +610,41 @@ void FCollectionContextMenu::ExecuteRefreshCollection()
 
 void FCollectionContextMenu::ExecuteSaveCollection()
 {
-	if ( !ensure(CollectionView.IsValid()) )
+	TSharedPtr<SCollectionView> CollectionViewPtr = CollectionView.Pin();
+
+	if ( !ensure(CollectionViewPtr.IsValid()) )
 	{
 		return;
 	}
 
-	FCollectionManagerModule& CollectionManagerModule = FCollectionManagerModule::GetModule();
-
-	TArray<TSharedPtr<FCollectionItem>> SelectedCollections = CollectionView.Pin()->CollectionTreePtr->GetSelectedItems();
+	TSharedPtr<ICollectionContainer> CollectionContainer = CollectionViewPtr->GetCollectionContainer();
+	TArray<TSharedPtr<FCollectionItem>> SelectedCollections = CollectionViewPtr->CollectionTreePtr->GetSelectedItems();
 
 	for (const auto& SelectedCollection : SelectedCollections)
 	{
-		CollectionManagerModule.Get().SaveCollection(SelectedCollection->CollectionName, SelectedCollection->CollectionType);
+		if (!CollectionContainer->IsReadOnly(SelectedCollection->CollectionType))
+		{
+			CollectionContainer->SaveCollection(SelectedCollection->CollectionName, SelectedCollection->CollectionType);
+		}
 	}
 }
 
 void FCollectionContextMenu::ExecuteDestroyCollection()
 {
-	if ( !ensure(CollectionView.IsValid()) )
+	TSharedPtr<SCollectionView> CollectionViewPtr = CollectionView.Pin();
+
+	if ( !ensure(CollectionViewPtr.IsValid()) )
 	{
 		return;
 	}
 
-	TArray<TSharedPtr<FCollectionItem>> SelectedCollections = CollectionView.Pin()->CollectionTreePtr->GetSelectedItems();
+	TSharedPtr<ICollectionContainer> CollectionContainer = CollectionViewPtr->GetCollectionContainer();
+	TArray<TSharedPtr<FCollectionItem>> SelectedCollections = CollectionViewPtr->CollectionTreePtr->GetSelectedItems();
+
+	SelectedCollections.RemoveAll([&CollectionContainer](const TSharedPtr<FCollectionItem>& CollectionItem)
+		{
+			return CollectionContainer->IsReadOnly(CollectionItem->CollectionType);
+		});
 
 	FText Prompt;
 	if ( SelectedCollections.Num() == 1 )
@@ -624,10 +692,12 @@ void FCollectionContextMenu::ExecutePickColor()
 	TArray<FCollectionNameType> SelectedCollections = CollectionViewPtr->GetSelectedCollections();
 
 	FLinearColor InitialColor = FLinearColor::White;
-	if (SelectedCollections.Num() > 0)
+	for (const FCollectionNameType& SelectedCollection : SelectedCollections)
 	{
-		const FCollectionNameType& SelectedCollection = SelectedCollections[0];
-		InitialColor = CollectionViewUtils::ResolveColor(SelectedCollection.Name, SelectedCollection.Type);
+		if (!CollectionViewPtr->GetCollectionContainer()->IsReadOnly(SelectedCollection.Type))
+		{
+			InitialColor = CollectionViewUtils::ResolveColor(*CollectionViewPtr->GetCollectionContainer(), SelectedCollection.Name, SelectedCollection.Type);
+		}
 	}
 
 	FColorPickerArgs PickerArgs;
@@ -641,24 +711,46 @@ void FCollectionContextMenu::ExecutePickColor()
 
 bool FCollectionContextMenu::CanExecuteNewCollection(ECollectionShareType::Type CollectionType, bool bIsValidChildType) const
 {
-	return bIsValidChildType && (CollectionType == ECollectionShareType::CST_Local || (bProjectUnderSourceControl && ISourceControlModule::Get().IsEnabled() && ISourceControlModule::Get().GetProvider().IsAvailable()));
-}
-
-bool FCollectionContextMenu::CanExecuteSetCollectionShareType(ECollectionShareType::Type CollectionType) const
-{
-	if ( !ensure(CollectionView.IsValid()) )
+	TSharedPtr<SCollectionView> CollectionViewPtr = CollectionView.Pin();
+	if (!CollectionViewPtr.IsValid())
 	{
 		return false;
 	}
 
-	TArray<TSharedPtr<FCollectionItem>> SelectedCollections = CollectionView.Pin()->CollectionTreePtr->GetSelectedItems();
+	if (!CollectionViewPtr->GetCollectionContainer().IsValid() || CollectionViewPtr->GetCollectionContainer()->IsReadOnly(CollectionType))
+	{
+		return false;
+	}
+
+	return bIsValidChildType && (CollectionType == ECollectionShareType::CST_Local || (bCollectionsUnderSourceControl && ISourceControlModule::Get().IsEnabled() && ISourceControlModule::Get().GetProvider().IsAvailable()));
+}
+
+bool FCollectionContextMenu::CanExecuteSetCollectionShareType(ECollectionShareType::Type CollectionType) const
+{
+	TSharedPtr<SCollectionView> CollectionViewPtr = CollectionView.Pin();
+	if ( !ensure(CollectionViewPtr.IsValid()) )
+	{
+		return false;
+	}
+
+	if (!CollectionViewPtr->GetCollectionContainer().IsValid() || CollectionViewPtr->GetCollectionContainer()->IsReadOnly(CollectionType))
+	{
+		return false;
+	}
+
+	TArray<TSharedPtr<FCollectionItem>> SelectedCollections = CollectionViewPtr->CollectionTreePtr->GetSelectedItems();
 
 	if ( !ensure(SelectedCollections.Num() == 1) )
 	{
 		return false;
 	}
 
-	const bool bIsSourceControlAvailable = bProjectUnderSourceControl && ISourceControlModule::Get().IsEnabled() && ISourceControlModule::Get().GetProvider().IsAvailable();
+	if (CollectionViewPtr->GetCollectionContainer()->IsReadOnly(SelectedCollections[0]->CollectionType))
+	{
+		return false;
+	}
+
+	const bool bIsSourceControlAvailable = bCollectionsUnderSourceControl && ISourceControlModule::Get().IsEnabled() && ISourceControlModule::Get().GetProvider().IsAvailable();
 	const bool bIsCurrentTypeLocal = SelectedCollections[0]->CollectionType == ECollectionShareType::CST_Local;
 	const bool bIsNewTypeLocal = CollectionType == ECollectionShareType::CST_Local;
 	const bool bIsNewShareTypeDifferent = SelectedCollections[0]->CollectionType != CollectionType;
@@ -685,7 +777,18 @@ bool FCollectionContextMenu::IsSetCollectionShareTypeChecked(ECollectionShareTyp
 
 bool FCollectionContextMenu::CanExecuteSaveDynamicCollection(FCollectionNameType InCollection) const
 {
-	return InCollection.Type == ECollectionShareType::CST_Local || (bProjectUnderSourceControl && ISourceControlModule::Get().IsEnabled() && ISourceControlModule::Get().GetProvider().IsAvailable());
+	TSharedPtr<SCollectionView> CollectionViewPtr = CollectionView.Pin();
+	if (!CollectionViewPtr.IsValid())
+	{
+		return false;
+	}
+
+	if (!CollectionViewPtr->GetCollectionContainer().IsValid() || CollectionViewPtr->GetCollectionContainer()->IsReadOnly(InCollection.Type))
+	{
+		return false;
+	}
+
+	return InCollection.Type == ECollectionShareType::CST_Local || (bCollectionsUnderSourceControl && ISourceControlModule::Get().IsEnabled() && ISourceControlModule::Get().GetProvider().IsAvailable());
 }
 
 bool FCollectionContextMenu::CanExecuteRenameCollection() const
@@ -693,9 +796,20 @@ bool FCollectionContextMenu::CanExecuteRenameCollection() const
 	return CanRenameSelectedCollections();
 }
 
-bool FCollectionContextMenu::CanExecuteDestroyCollection(bool bAnyManagedBySCC) const
+bool FCollectionContextMenu::CanExecuteDestroyCollection(bool bAnyManagedBySCC, bool bAnyWritable) const
 {
-	return !bAnyManagedBySCC || (bProjectUnderSourceControl && ISourceControlModule::Get().IsEnabled() && ISourceControlModule::Get().GetProvider().IsAvailable());
+	TSharedPtr<SCollectionView> CollectionViewPtr = CollectionView.Pin();
+	if (!CollectionViewPtr.IsValid())
+	{
+		return false;
+	}
+
+	if (!CollectionViewPtr->GetCollectionContainer().IsValid() || !bAnyWritable)
+	{
+		return false;
+	}
+
+	return !bAnyManagedBySCC || (bCollectionsUnderSourceControl && ISourceControlModule::Get().IsEnabled() && ISourceControlModule::Get().GetProvider().IsAvailable());
 }
 
 bool FCollectionContextMenu::SelectedHasCustomColors() const
@@ -706,7 +820,7 @@ bool FCollectionContextMenu::SelectedHasCustomColors() const
 	for(const FCollectionNameType& SelectedCollection : SelectedCollections)
 	{
 		// Ignore any that are the default color
-		const TOptional<FLinearColor> Color = CollectionViewUtils::GetCustomColor(SelectedCollection.Name, SelectedCollection.Type);
+		const TOptional<FLinearColor> Color = CollectionViewUtils::GetCustomColor(CollectionViewPtr->GetCollectionContainer().Get(), SelectedCollection.Name, SelectedCollection.Type);
 		if (Color)
 		{
 			return true;
@@ -717,15 +831,36 @@ bool FCollectionContextMenu::SelectedHasCustomColors() const
 
 bool FCollectionContextMenu::CanExecuteColorChange() const
 {
-	TArray<TSharedPtr<FCollectionItem>> SelectedCollections = CollectionView.Pin()->CollectionTreePtr->GetSelectedItems();
-	const bool bIsSourceControlValid = bProjectUnderSourceControl && ISourceControlModule::Get().IsEnabled() && ISourceControlModule::Get().GetProvider().IsAvailable();
+	TSharedPtr<SCollectionView> CollectionViewPtr = CollectionView.Pin();
+	if (!CollectionViewPtr.IsValid())
+	{
+		return false;
+	}
 
-	bool bCanChangeColor = false;
+	if (!CollectionViewPtr->GetCollectionContainer().IsValid())
+	{
+		return false;
+	}
+
+	TArray<TSharedPtr<FCollectionItem>> SelectedCollections = CollectionViewPtr->CollectionTreePtr->GetSelectedItems();
+	const bool bIsSourceControlValid = bCollectionsUnderSourceControl && ISourceControlModule::Get().IsEnabled() && ISourceControlModule::Get().GetProvider().IsAvailable();
+
 	for (TSharedPtr<FCollectionItem> SelectedCollection : SelectedCollections)
 	{
-		bCanChangeColor |= (SelectedCollection->CollectionType == ECollectionShareType::CST_Local || bIsSourceControlValid);
+		if (CollectionViewPtr->GetCollectionContainer()->IsReadOnly(SelectedCollection->CollectionType))
+		{
+			continue;
+		}
+
+		if (SelectedCollection->CollectionType != ECollectionShareType::CST_Local && !bIsSourceControlValid)
+		{
+			continue;
+		}
+
+		return true;
 	}
-	return bCanChangeColor;
+
+	return false;
 }
 
 FReply FCollectionContextMenu::OnColorClicked( const FLinearColor InColor )
@@ -746,7 +881,10 @@ void FCollectionContextMenu::OnColorCommitted( const FLinearColor InColor )
 	// Make sure an color entry exists for all the collections, otherwise it can't save correctly
 	for (const FCollectionNameType& SelectedCollection : SelectedCollections)
 	{
-		CollectionViewUtils::SetCustomColor(SelectedCollection.Name, SelectedCollection.Type, InColor);
+		if (!CollectionViewPtr->GetCollectionContainer()->IsReadOnly(SelectedCollection.Type))
+		{
+			CollectionViewUtils::SetCustomColor(*CollectionViewPtr->GetCollectionContainer(), SelectedCollection.Name, SelectedCollection.Type, InColor);
+		}
 	}
 }
 
@@ -758,7 +896,10 @@ void FCollectionContextMenu::ResetColors()
 	// Clear the custom colors for all the selected collections
 	for(const FCollectionNameType& SelectedCollection : SelectedCollections)
 	{
-		CollectionViewUtils::SetCustomColor(SelectedCollection.Name, SelectedCollection.Type, TOptional<FLinearColor>());
+		if (!CollectionViewPtr->GetCollectionContainer()->IsReadOnly(SelectedCollection.Type))
+		{
+			CollectionViewUtils::SetCustomColor(*CollectionViewPtr->GetCollectionContainer(), SelectedCollection.Name, SelectedCollection.Type, TOptional<FLinearColor>());
+		}
 	}
 }
 

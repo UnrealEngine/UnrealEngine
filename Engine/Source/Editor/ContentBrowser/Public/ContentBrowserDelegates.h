@@ -139,15 +139,23 @@ struct FAssetViewDragAndDropExtender
 {
 	struct FPayload
 	{
-		FPayload(TSharedPtr<FDragDropOperation> InDragDropOp, const TArray<FName>& InPackagePaths, const TArray<FCollectionNameType>& InCollections)
-			: DragDropOp(MoveTemp(InDragDropOp))
-			, PackagePaths(InPackagePaths)
-			, Collections(InCollections)
-		{ }
+		FPayload(TSharedPtr<FDragDropOperation> InDragDropOp, const TArray<FName>& InPackagePaths, const TArray<FCollectionRef>& InCollectionSources);
+
+		UE_DEPRECATED(5.6, "Use the FCollectionRef overload instead.")
+		FPayload(TSharedPtr<FDragDropOperation> InDragDropOp, const TArray<FName>& InPackagePaths, const TArray<FCollectionNameType>& InCollections);
 
 		TSharedPtr<FDragDropOperation> DragDropOp;
+
+	private:
+		TArray<FCollectionRef> TempCollectionSources;
+		TArray<FCollectionNameType> TempCollections;
+
+	public:
 		const TArray<FName>& PackagePaths;
-		const TArray<FCollectionNameType>& Collections;
+		const TArray<FCollectionRef>& CollectionSources;
+
+		UE_DEPRECATED(5.6, "Use CollectionSources instead.")
+		const TArray<FCollectionNameType> Collections;
 	};
 
 	DECLARE_DELEGATE_RetVal_OneParam(bool, FOnDropDelegate, const FPayload&);

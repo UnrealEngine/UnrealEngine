@@ -641,7 +641,7 @@ void UContentBrowserFileDataSource::CompileFilter(const FName InPath, const FCon
 	}
 
 	// TODO: Support adding loose files to collections via their internal mount paths - for now just bail
-	if (CollectionFilter && CollectionFilter->SelectedCollections.Num() > 0)
+	if (CollectionFilter && CollectionFilter->Collections.Num() > 0)
 	{
 		return;
 	}

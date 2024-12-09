@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ModelingWidgets/SToolInputAssetPicker.h"
+#include "Algo/Transform.h"
+#include "CollectionManagerModule.h"
+#include "ICollectionManager.h"
 #include "Styling/SlateTypes.h"
 #include "Widgets/SBoxPanel.h"
 #include "Layout/WidgetPath.h"
@@ -121,8 +124,21 @@ void SToolInputAssetPicker::Construct( const FArguments& InArgs )
 
 	// Asset view
 	
-	// Break up the incoming filter into a sources data and backend filter.
-	CurrentSourcesData = FSourcesData(InArgs._AssetPickerConfig.Filter.PackagePaths, InArgs._AssetPickerConfig.Collections);
+	TArray<FCollectionRef> CollectionsFilter = InArgs._AssetPickerConfig.CollectionsFilter;
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (CollectionsFilter.IsEmpty() && !InArgs._AssetPickerConfig.Collections.IsEmpty())
+	{
+		// Fall back to the Collections field for backwards compatibility.
+		CollectionsFilter.Reserve(InArgs._AssetPickerConfig.Collections.Num());
+		Algo::Transform(
+			InArgs._AssetPickerConfig.Collections,
+			CollectionsFilter,
+			[](const FCollectionNameType& Collection) { return FCollectionRef(FCollectionManagerModule::GetModule().Get().GetProjectCollectionContainer(), Collection); });
+	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	CurrentContentSources = FContentSources(InArgs._AssetPickerConfig.Filter.PackagePaths, MoveTemp(CollectionsFilter));
 	CurrentBackendFilter = InArgs._AssetPickerConfig.Filter;
 	CurrentBackendFilter.PackagePaths.Reset();
 
@@ -169,7 +185,7 @@ void SToolInputAssetPicker::Construct( const FArguments& InArgs )
 		.OnVisualizeAssetToolTip(InArgs._AssetPickerConfig.OnVisualizeAssetToolTip)
 		.OnAssetToolTipClosing(InArgs._AssetPickerConfig.OnAssetToolTipClosing)
 		.FrontendFilters(FrontendFilters)
-		.InitialSourcesData(CurrentSourcesData)
+		.InitialContentSources(CurrentContentSources)
 		.InitialBackendFilter(CurrentBackendFilter)
 		.InitialViewType(InArgs._AssetPickerConfig.InitialAssetViewType)
 		.InitialAssetSelection(InArgs._AssetPickerConfig.InitialAssetSelection)
@@ -213,14 +229,26 @@ void SToolInputAssetPicker::Construct( const FArguments& InArgs )
 	AssetViewPtr->RequestSlowFullListRefresh();
 }
 
+void SToolInputAssetPicker::UpdateAssetSourceCollections(TArray<FCollectionRef> Collections)
+{
+	CurrentContentSources = FContentSources(MoveTemp(Collections));
+	if (AssetViewPtr.IsValid())
+	{
+		AssetViewPtr->SetContentSources(CurrentContentSources);
+	}
+}
 
 void SToolInputAssetPicker::UpdateAssetSourceCollections(TArray<FCollectionNameType> Collections)
 {
-	CurrentSourcesData = FSourcesData(CurrentSourcesData.VirtualPaths, Collections);
-	if (AssetViewPtr.IsValid())
-	{
-		AssetViewPtr->SetSourcesData(CurrentSourcesData);
-	}
+	TArray<FCollectionRef> CollectionsFilter;
+
+	CollectionsFilter.Reserve(Collections.Num());
+	Algo::Transform(
+		Collections,
+		CollectionsFilter,
+		[](const FCollectionNameType& Collection) { return FCollectionRef(FCollectionManagerModule::GetModule().Get().GetProjectCollectionContainer(), Collection); });
+
+	UpdateAssetSourceCollections(MoveTemp(CollectionsFilter));
 }
 
 EActiveTimerReturnType SToolInputAssetPicker::SetFocusPostConstruct( double InCurrentTime, float InDeltaTime )

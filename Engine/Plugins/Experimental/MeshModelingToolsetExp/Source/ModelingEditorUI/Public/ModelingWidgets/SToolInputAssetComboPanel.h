@@ -43,7 +43,23 @@ public:
 	/** List of Collections with associated Name, used to provide pickable Collection filters */
 	struct FNamedCollectionList
 	{
+		FNamedCollectionList() = default;
+
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+		FNamedCollectionList(const FNamedCollectionList&) = default;
+		FNamedCollectionList(FNamedCollectionList&&) = default;
+
+		FNamedCollectionList& operator=(const FNamedCollectionList&) = default;
+		FNamedCollectionList& operator=(FNamedCollectionList&&) = default;
+
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 		FString Name;
+
+		TArray<FCollectionRef> Collections;
+
+		UE_DEPRECATED(5.6, "Use Collections instead.")
 		TArray<FCollectionNameType> CollectionNames;
 	};
 

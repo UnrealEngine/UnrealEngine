@@ -2,9 +2,11 @@
 
 #include "SAssetPicker.h"
 
+#include "Algo/Transform.h"
 #include "AssetRegistry/AssetData.h"
 #include "AssetTextFilter.h"
 #include "AssetThumbnail.h"
+#include "CollectionManagerModule.h"
 #include "CollectionManagerTypes.h"
 #include "ContentBrowserDataFilter.h"
 #include "ContentBrowserItem.h"
@@ -86,7 +88,21 @@ void SAssetPicker::Construct( const FArguments& InArgs )
 	OnGetFolderContextMenu = InArgs._AssetPickerConfig.OnGetFolderContextMenu;
 	
 	// Break up the incoming filter into a sources data and backend filter.
-	CurrentSourcesData = FSourcesData(InArgs._AssetPickerConfig.Filter.PackagePaths, InArgs._AssetPickerConfig.Collections);
+	TArray<FCollectionRef> CollectionsFilter = InArgs._AssetPickerConfig.CollectionsFilter;
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (CollectionsFilter.IsEmpty() && !InArgs._AssetPickerConfig.Collections.IsEmpty())
+	{
+		// Fall back to the Collections field for backwards compatibility.
+		CollectionsFilter.Reserve(InArgs._AssetPickerConfig.Collections.Num());
+		Algo::Transform(
+			InArgs._AssetPickerConfig.Collections,
+			CollectionsFilter,
+			[](const FCollectionNameType& Collection) { return FCollectionRef(FCollectionManagerModule::GetModule().Get().GetProjectCollectionContainer(), Collection); });
+	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	CurrentContentSources = FContentSources(InArgs._AssetPickerConfig.Filter.PackagePaths, MoveTemp(CollectionsFilter));
 	CurrentBackendFilter = InArgs._AssetPickerConfig.Filter;
 	CurrentBackendFilter.PackagePaths.Reset();
 
@@ -336,7 +352,7 @@ void SAssetPicker::Construct( const FArguments& InArgs )
 		.FrontendFilters(FrontendFilters)
 		.TextFilter(TextFilter)
 		.ShowRedirectors_Lambda([this]() { return ContentBrowserUtils::ShouldShowRedirectors(FilterListPtr); })
-		.InitialSourcesData(CurrentSourcesData)
+		.InitialContentSources(CurrentContentSources)
 		.InitialBackendFilter(CurrentBackendFilter)
 		.InitialViewType(InArgs._AssetPickerConfig.InitialAssetViewType)
 		.InitialAssetSelection(InArgs._AssetPickerConfig.InitialAssetSelection)
@@ -467,10 +483,9 @@ FReply SAssetPicker::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InK
 
 void SAssetPicker::FolderEntered(const FString& FolderPath)
 {
-	CurrentSourcesData.VirtualPaths.Reset();
-	CurrentSourcesData.VirtualPaths.Add(FName(*FolderPath));
+	CurrentContentSources.SetVirtualPath(FName(*FolderPath));
 
-	AssetViewPtr->SetSourcesData(CurrentSourcesData);
+	AssetViewPtr->SetContentSources(CurrentContentSources);
 
 	OnFolderEnteredDelegate.ExecuteIfBound(FolderPath);
 }
@@ -520,10 +535,10 @@ void SAssetPicker::OnSearchBoxCommitted(const FText& InSearchText, ETextCommit::
 
 void SAssetPicker::SetNewBackendFilter(const FARFilter& NewFilter)
 {
-	CurrentSourcesData.VirtualPaths = NewFilter.PackagePaths;
+	CurrentContentSources.SetVirtualPaths(NewFilter.PackagePaths);
 	if(AssetViewPtr.IsValid())
 	{
-		AssetViewPtr->SetSourcesData(CurrentSourcesData);
+		AssetViewPtr->SetContentSources(CurrentContentSources);
 	}
 
 	CurrentBackendFilter = NewFilter;

@@ -51,7 +51,6 @@
 #include "SPrimaryButton.h"
 #include "SlateOptMacros.h"
 #include "SlotBase.h"
-#include "SourcesData.h"
 #include "SWarningOrErrorBox.h"
 #include "Styling/AppStyle.h"
 #include "Templates/Tuple.h"
@@ -578,9 +577,8 @@ void SAssetDialog::SelectDefaultPaths()
 
 	PathPicker->GetPathView()->SetSelectedPaths(DefaultSelectedPaths);
 
-	FSourcesData DefaultSourcesData;
-	DefaultSourcesData.VirtualPaths = DefaultVirtualPathsToSelect;
-	AssetPicker->GetAssetView()->SetSourcesData(DefaultSourcesData);
+	FContentSources DefaultContentSources(DefaultVirtualPathsToSelect);
+	AssetPicker->GetAssetView()->SetContentSources(DefaultContentSources);
 }
 
 bool SAssetDialog::ExecuteExploreInternal(bool bTest)

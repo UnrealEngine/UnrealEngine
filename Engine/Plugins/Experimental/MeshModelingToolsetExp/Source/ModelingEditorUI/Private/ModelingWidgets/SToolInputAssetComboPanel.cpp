@@ -2,6 +2,8 @@
 
 #include "ModelingWidgets/SToolInputAssetComboPanel.h"
 
+#include "CollectionManagerModule.h"
+#include "ICollectionManager.h"
 #include "Widgets/SOverlay.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SCheckBox.h"
@@ -31,6 +33,24 @@ void SToolInputAssetComboPanel::Construct(const FArguments& InArgs)
 	this->CollectionSets = InArgs._CollectionSets;
 	this->OnSelectionChanged = InArgs._OnSelectionChanged;
 	RecentAssetsProvider = InArgs._RecentAssetsProvider;
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	for (FNamedCollectionList& CollectionSet : CollectionSets)
+	{
+		// For backwards compatibility with older versions of FNamedCollectionList that have the CollectionNames member filled out.
+		if (CollectionSet.Collections.IsEmpty() && !CollectionSet.CollectionNames.IsEmpty())
+		{
+			CollectionSet.Collections.Reserve(CollectionSet.CollectionNames.Num());
+			for (const FCollectionNameType& CollectionName : CollectionSet.CollectionNames)
+			{
+				CollectionSet.Collections.Emplace(
+					FCollectionManagerModule::GetModule().Get().GetProjectCollectionContainer(),
+					CollectionName);
+			}
+			CollectionSet.CollectionNames.Empty();
+		}
+	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// validate arguments
 	if ( InArgs._AssetClassType == nullptr )
@@ -248,17 +268,12 @@ void SToolInputAssetComboPanel::RefreshThumbnailFromProperty()
 
 TSharedRef<SWidget> SToolInputAssetComboPanel::MakeCollectionSetsButtonPanel(TSharedRef<SToolInputAssetPicker> AssetPickerView)
 {
-	TArray<FNamedCollectionList> ShowCollectionSets = CollectionSets;
-	ShowCollectionSets.Insert(FNamedCollectionList{ FString(), TArray<FCollectionNameType>() }, 0);
-
 	ActiveCollectionSetIndex = 0;
 
 	TSharedRef<SHorizontalBox> HorizontalBox = SNew(SHorizontalBox);
 		
-	for ( int32 Index = 0; Index < ShowCollectionSets.Num(); ++Index)
+	for ( int32 Index = 0; Index <= CollectionSets.Num(); ++Index)
 	{
-		const FNamedCollectionList& Collection = ShowCollectionSets[Index];
-
 		HorizontalBox->AddSlot()
 		.AutoWidth()
 		.Padding(4,0)
@@ -270,8 +285,14 @@ TSharedRef<SWidget> SToolInputAssetComboPanel::MakeCollectionSetsButtonPanel(TSh
 				{
 					if ( NewState == ECheckBoxState::Checked )
 					{
-						AssetPickerView->UpdateAssetSourceCollections( (Index == 0) ? 
-							TArray<FCollectionNameType>() : this->CollectionSets[Index-1].CollectionNames );
+						if (Index == 0)
+						{
+							AssetPickerView->UpdateAssetSourceCollections(TArray<FCollectionRef>());
+						}
+						else
+						{
+							AssetPickerView->UpdateAssetSourceCollections(this->CollectionSets[Index - 1].Collections);
+						}
 						ActiveCollectionSetIndex = Index;
 					}
 				})

@@ -5,6 +5,7 @@
 #include "Engine/World.h"
 #include "Engine/Level.h"
 #include "UObject/UnrealType.h"
+#include "CollectionManagerModule.h"
 #include "Components/ActorComponent.h"
 #include "GameFramework/Actor.h"
 #include "Engine/Blueprint.h"
@@ -33,6 +34,8 @@
 #include "MaterialShared.h"
 #include "CanvasTypes.h"
 #include "Engine/Brush.h"
+#include "ICollectionContainer.h"
+#include "ICollectionManager.h"
 #include "ISourceControlOperation.h"
 #include "SourceControlOperations.h"
 #include "ISourceControlModule.h"
@@ -2113,10 +2116,41 @@ namespace ObjectTools
 	/**
 	 * Displays all of the objects the passed in object references
 	 *
-	 * @param	Object	Object whose references should be displayed
-	 * @param	bGenerateCollection If true, generate a collection
+	 * @param	Object			Object whose references should be displayed
 	 */
-	void ShowReferencedObjs( UObject* Object, const FString& CollectionName, ECollectionShareType::Type ShareType )
+	void ShowReferencedObjs(UObject* Object)
+	{
+		ShowReferencedObjs(Object, nullptr, NAME_None, ECollectionShareType::CST_Private);
+	}
+
+	/**
+	 * Displays all of the objects the passed in object references
+	 *
+	 * @param	Object			Object whose references should be displayed
+	 * @param	CollectionName	Name of a collection that needs to be made with these referenced objects
+	 * @param	ShareType		The share type of any created collection
+	 */
+	void ShowReferencedObjs(UObject* Object, const FString& CollectionName, ECollectionShareType::Type ShareType)
+	{
+		if (CollectionName.Len() == 0)
+		{
+			ShowReferencedObjs(Object, nullptr, NAME_None, ShareType);
+		}
+		else
+		{
+			ShowReferencedObjs(Object, &FCollectionManagerModule::GetModule().Get().GetProjectCollectionContainer().Get(), FName(CollectionName), ShareType);
+		}
+	}
+
+	/**
+	 * Displays all of the objects the passed in object references
+	 *
+	 * @param	Object				Object whose references should be displayed
+	 * @param	CollectionContainer	The collection container for any created collection
+	 * @param	CollectionName		Name of a collection that needs to be made with these referenced objects
+	 * @param	ShareType			The share type of any created collection
+	 */
+	void ShowReferencedObjs( UObject* Object, ICollectionContainer* CollectionContainer, FName CollectionName, ECollectionShareType::Type ShareType )
 	{
 		if( Object )
 		{
@@ -2177,7 +2211,7 @@ namespace ObjectTools
 			// Make sure that the only referenced object (if there's only one) isn't the object itself before outputting object references
 			if ( NumReferencedObjects > 1 || ( NumReferencedObjects == 1 && !ReferencedObjects.Contains( Object ) ) )
 			{
-				if (CollectionName.Len() == 0)
+				if (CollectionName == NAME_None)
 				{
 					FString OutString( FString::Printf( TEXT("\nObjects referenced by %s:\r\n"), *Object->GetFullName() ) );
 					for(TSet<UObject*>::TConstIterator SetIt(ReferencedObjects); SetIt; ++SetIt)
@@ -2198,7 +2232,7 @@ namespace ObjectTools
 					// allocation is ok and not a memory leak
 					SGenericDialogWidget::OpenDialog(NSLOCTEXT("ObjectTools", "ShowReferencedAssets", "Show Referenced Assets"), SNew(SEditableTextBox).Text(FText::FromString(OutString)).IsReadOnly(true));
 				}
-				else
+				else if (ensure(CollectionContainer))
 				{
 					TArray<FSoftObjectPath> ObjectsToAdd;
 					for(TSet<UObject*>::TConstIterator SetIt(ReferencedObjects); SetIt; ++SetIt)
@@ -2215,15 +2249,14 @@ namespace ObjectTools
 
 					if (ObjectsToAdd.Num() > 0)
 					{
-						FContentHelper* ContentHelper = new FContentHelper();
-						if (ContentHelper->Initialize() == true)
+						FContentHelper ContentHelper(CollectionContainer->AsShared());
+						if (ContentHelper.Initialize() == true)
 						{
-							FName CollectionFName = FName(*CollectionName);
-							ContentHelper->ClearCollection(CollectionFName, ShareType);
-							const bool CollectionCreated = ContentHelper->SetCollection(CollectionFName, ShareType, ObjectsToAdd);
+							ContentHelper.ClearCollection(CollectionName, ShareType);
+							const bool CollectionCreated = ContentHelper.SetCollection(CollectionName, ShareType, ObjectsToAdd);
 
 							// Notify the user whether the collection was successfully created
-							FNotificationInfo Info( FText::Format( NSLOCTEXT("ObjectTools", "SuccessfulAddCollection", "{0} sucessfully added as a new collection."), FText::FromName(CollectionFName)) );
+							FNotificationInfo Info( FText::Format( NSLOCTEXT("ObjectTools", "SuccessfulAddCollection", "{0} sucessfully added as a new collection."), FText::FromName(CollectionName)) );
 							Info.ExpireDuration = 3.0f;
 							Info.bUseLargeFont = false;
 
@@ -2246,10 +2279,6 @@ namespace ObjectTools
 							{
 								Notification->SetCompletionState( CollectionCreated ? SNotificationItem::CS_Success : SNotificationItem::CS_Fail );
 							}
-						}
-						if (ContentHelper)
-						{
-							delete ContentHelper;
 						}
 					}
 				}

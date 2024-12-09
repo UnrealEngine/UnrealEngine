@@ -55,7 +55,6 @@
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Settings/ContentBrowserSettings.h"
 #include "SlotBase.h"
-#include "SourcesData.h"
 #include "SourcesSearch.h"
 #include "SourcesViewWidgets.h"
 #include "Styling/AppStyle.h"
@@ -1837,7 +1836,7 @@ void SPathView::ApplyHistoryData( const FHistoryData& History )
 
 	// Update paths
 	TArray<FString> SelectedPaths;
-	for (const FName& HistoryPath : History.SourcesData.VirtualPaths)
+	for (const FName& HistoryPath : History.ContentSources.GetVirtualPaths())
 	{
 		SelectedPaths.Add(HistoryPath.ToString());
 	}

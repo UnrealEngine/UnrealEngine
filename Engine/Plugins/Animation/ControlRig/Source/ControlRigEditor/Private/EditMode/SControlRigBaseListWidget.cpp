@@ -788,9 +788,6 @@ void SControlRigBaseListWidget::Construct(const FArguments& InArgs)
 	AssetPicker = ContentBrowserModule.Get().CreateAssetPicker(AssetPickerConfig);
 	PathPicker = ContentBrowserModule.Get().CreatePathPicker(PathPickerConfig);
 
-	FContentBrowserConfig Config;
-	Config.bCanSetAsPrimaryBrowser = false;
-		
 	MainVerticalBox->AddSlot()
 		.AutoHeight()
 		[
@@ -1351,8 +1348,8 @@ FReply SControlRigBaseListWidget::ExecuteDeleteFolderConfirmed()
 				DefaultSelectedPaths.Add(TEXT("/Game"));
 				PathPicker->GetPathView()->SetSelectedPaths(DefaultSelectedPaths);
 
-				FSourcesData DefaultSourcesData(FName("/Game"));
-				AssetPicker->GetAssetView()->SetSourcesData(DefaultSourcesData);
+				FContentSources DefaultContentSources(FName("/Game"));
+				AssetPicker->GetAssetView()->SetContentSources(DefaultContentSources);
 			}
 		}
 	}

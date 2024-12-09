@@ -5,6 +5,8 @@
 #include "CoreMinimal.h"
 #include "CollectionManagerTypes.h"
 
+class ICollectionContainer;
+
 /** Status states that a collection item can be in */
 enum class ECollectionItemStatus : uint8
 {
@@ -40,6 +42,9 @@ struct FCollectionItem
 			return A->CollectionName.LexicalLess(B->CollectionName);
 		}
 	};
+
+	/** The container of this item */
+	TSharedPtr<ICollectionContainer> CollectionContainer;
 
 	/** The name of the collection */
 	FName CollectionName;
@@ -84,8 +89,9 @@ struct FCollectionItem
 	FRenamedRequestEvent OnRenamedRequestEvent;
 
 	/** Constructor */
-	FCollectionItem(const FName& InCollectionName, const ECollectionShareType::Type InCollectionType)
-		: CollectionName(InCollectionName)
+	FCollectionItem(const TSharedRef<ICollectionContainer>& InCollectionContainer, const FName& InCollectionName, const ECollectionShareType::Type InCollectionType)
+		: CollectionContainer(InCollectionContainer)
+		, CollectionName(InCollectionName)
 		, CollectionType(InCollectionType)
 		, StorageMode(ECollectionStorageMode::Static)
 		, ParentCollection()

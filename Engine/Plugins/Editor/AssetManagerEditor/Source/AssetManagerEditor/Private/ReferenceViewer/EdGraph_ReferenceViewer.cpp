@@ -10,6 +10,7 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetThumbnail.h"
 #include "SReferenceViewer.h"
+#include "ICollectionContainer.h"
 #include "ICollectionManager.h"
 #include "CollectionManagerModule.h"
 #include "AssetManagerEditorModule.h"
@@ -96,6 +97,11 @@ const TArray<FAssetIdentifier>& UEdGraph_ReferenceViewer::GetCurrentGraphRootIde
 	return CurrentGraphRootIdentifiers;
 }
 
+TWeakPtr<SReferenceViewer> UEdGraph_ReferenceViewer::GetReferenceViewer() const
+{
+	return ReferenceViewer;
+}
+
 void UEdGraph_ReferenceViewer::SetReferenceViewer(TSharedPtr<SReferenceViewer> InViewer)
 {
 	ReferenceViewer = InViewer;
@@ -147,12 +153,24 @@ UEdGraphNode_Reference* UEdGraph_ReferenceViewer::RebuildGraph()
 
 FName UEdGraph_ReferenceViewer::GetCurrentCollectionFilter() const
 {
-	return CurrentCollectionFilter;
+	return CurrentCollectionFilterName;
+}
+
+void UEdGraph_ReferenceViewer::GetCurrentCollectionFilter(ICollectionContainer*& OutCollectionContainer, FName& OutCollectionName) const
+{
+	OutCollectionContainer = CurrentCollectionFilterContainer.Get();
+	OutCollectionName = CurrentCollectionFilterName;
 }
 
 void UEdGraph_ReferenceViewer::SetCurrentCollectionFilter(FName NewFilter)
 {
-	CurrentCollectionFilter = NewFilter;
+	SetCurrentCollectionFilter(FCollectionManagerModule::GetModule().Get().GetProjectCollectionContainer(), NewFilter);
+}
+
+void UEdGraph_ReferenceViewer::SetCurrentCollectionFilter(const TSharedPtr<ICollectionContainer>& CollectionContainer, FName CollectionName)
+{
+	CurrentCollectionFilterContainer = CollectionContainer;
+	CurrentCollectionFilterName = CollectionName;
 }
 
 TArray<FName> UEdGraph_ReferenceViewer::GetCurrentPluginFilter() const
@@ -221,11 +239,11 @@ UEdGraphNode_Reference* UEdGraph_ReferenceViewer::ConstructNodes(const TArray<FA
 		CurrentCollectionPackages.Empty();
 		if (ShouldFilterByCollection())
 		{
-			FCollectionManagerModule& CollectionManagerModule = FCollectionManagerModule::GetModule();
 			TArray<FSoftObjectPath> AssetPaths;
-			CollectionManagerModule.Get().GetAssetsInCollection(CurrentCollectionFilter, ECollectionShareType::CST_All, AssetPaths);
+			CurrentCollectionFilterContainer->GetAssetsInCollection(CurrentCollectionFilterName, ECollectionShareType::CST_All, AssetPaths);
+
 			CurrentCollectionPackages.Reserve(AssetPaths.Num());
-			for (const FSoftObjectPath& AssetPath  : AssetPaths)
+			for (const FSoftObjectPath& AssetPath : AssetPaths)
 			{
 				CurrentCollectionPackages.Add(AssetPath.GetLongPackageFName());
 			}
@@ -1582,7 +1600,7 @@ void UEdGraph_ReferenceViewer::RemoveAllNodes()
 
 bool UEdGraph_ReferenceViewer::ShouldFilterByCollection() const
 {
-	return Settings->GetEnableCollectionFilter() && CurrentCollectionFilter != NAME_None;
+	return Settings->GetEnableCollectionFilter() && CurrentCollectionFilterContainer.IsValid() && CurrentCollectionFilterName != NAME_None;
 }
 
 bool UEdGraph_ReferenceViewer::ShouldFilterByPlugin() const

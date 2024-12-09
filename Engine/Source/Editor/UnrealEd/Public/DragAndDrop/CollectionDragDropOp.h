@@ -17,6 +17,7 @@
 #include "Templates/SharedPointer.h"
 #include "Templates/UnrealTemplate.h"
 
+class ICollectionContainer;
 class SWidget;
 struct FAssetData;
 
@@ -26,19 +27,15 @@ public:
 	DRAG_DROP_OPERATOR_TYPE(FCollectionDragDropOp, FDecoratedDragDropOp)
 
 	/** Data for the collections this item represents */
+	TArray<FCollectionRef> CollectionRefs;
+
+	UE_DEPRECATED(5.6, "Use CollectionRefs instead.")
 	TArray<FCollectionNameType> Collections;
 
-	static TSharedRef<FCollectionDragDropOp> New(TArray<FCollectionNameType> InCollections, const EAssetTagItemViewMode InAssetTagViewMode = EAssetTagItemViewMode::Standard)
-	{
-		TSharedRef<FCollectionDragDropOp> Operation = MakeShareable(new FCollectionDragDropOp);
-		
-		Operation->AssetTagViewMode = InAssetTagViewMode;
-		Operation->MouseCursor = EMouseCursor::GrabHandClosed;
-		Operation->Collections = MoveTemp(InCollections);
-		Operation->Construct();
+	static UNREALED_API TSharedRef<FCollectionDragDropOp> New(TArray<FCollectionRef> InCollectionRefs, const EAssetTagItemViewMode InAssetTagViewMode = EAssetTagItemViewMode::Standard);
 
-		return Operation;
-	}
+	UE_DEPRECATED(5.6, "Use the FCollectionRef overload instead.")
+	static UNREALED_API TSharedRef<FCollectionDragDropOp> New(TArray<FCollectionNameType> InCollections, const EAssetTagItemViewMode InAssetTagViewMode = EAssetTagItemViewMode::Standard);
 	
 public:
 	/** @return The assets from this drag operation */

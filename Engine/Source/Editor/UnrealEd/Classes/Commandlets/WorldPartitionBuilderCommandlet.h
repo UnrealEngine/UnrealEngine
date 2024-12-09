@@ -4,6 +4,7 @@
 
 #include "Commandlets/Commandlet.h"
 #include "Templates/SubclassOf.h"
+#include "CollectionManagerTypes.h"
 #include "PackageSourceControlHelper.h"
 #include "WorldPartitionBuilderCommandlet.generated.h"
 
@@ -19,7 +20,7 @@ class UWorldPartitionBuilderCommandlet : public UCommandlet
 	//~ End UCommandlet Interface
 
 private:
-	TArray<FString> GatherMapsFromCollection(const FString& CollectionName) const;
+	TArray<FString> GatherMapsFromCollection(ICollectionContainer& CollectionContainer, FName CollectionName, ECollectionShareType::Type ShareType) const;
 	bool RunBuilder(TSubclassOf<UWorldPartitionBuilder> InBuilderClass, const FString& InWorldPackageName);
 
 	bool OnFilesModified(const TArray<FString>& InModifiedFiles, const FString& InChangeDescription);

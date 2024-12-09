@@ -14,6 +14,7 @@
 #include "SAssetAuditBrowser.h"
 
 #include "CollectionManagerModule.h"
+#include "ICollectionContainer.h"
 #include "ICollectionManager.h"
 #include "AssetRegistry/ARFilter.h"
 #include "Misc/FileHelper.h"
@@ -346,6 +347,7 @@ public:
 	virtual bool IsPackageInCurrentRegistrySource(FName PackageName) override;
 	virtual bool FilterAssetIdentifiersForCurrentRegistrySource(TArray<FAssetIdentifier>& AssetIdentifiers, const FAssetManagerDependencyQuery& DependencyQuery = FAssetManagerDependencyQuery::None(), bool bForwardDependency = true) override;
 	virtual bool WriteCollection(FName CollectionName, ECollectionShareType::Type ShareType, const TArray<FName>& PackageNames, bool bShowFeedback) override;
+	virtual bool WriteCollection(ICollectionContainer& CollectionContainer, FName CollectionName, ECollectionShareType::Type ShareType, const TArray<FName>& PackageNames, bool bShowFeedback) override;
 
 private:
 
@@ -371,7 +373,7 @@ private:
 	void GetPackageDependenciesPerClass(FName SourcePackage, const TArray<FTopLevelAssetPath>& TargetClasses, TArray<FName>& VisitedPackages, TArray<FName>& OutDependentPackages, UE::AssetRegistry::EDependencyQuery RequiredDependencyFlags);
 
 	void LogAssetsWithMultipleLabels();
-	bool CreateOrEmptyCollection(FName CollectionName, ECollectionShareType::Type ShareType, FText& OutError);
+	bool CreateOrEmptyCollection(ICollectionContainer& CollectionContainer, FName CollectionName, ECollectionShareType::Type ShareType, FText& OutError);
 	void WriteProfileFile(const FString& Extension, const FString& FileContents);
 	
 	FString GetSavedAssetRegistryPath(ITargetPlatform* TargetPlatform);
@@ -2785,15 +2787,13 @@ void FAssetManagerEditorModule::DumpAssetDependencies(const TArray<FString>& Arg
 	Manager.WriteCustomReport(FString::Printf(TEXT("PrimaryAssetReferences%s.gv"), *FDateTime::Now().ToString()), ReportLines);
 }
 
-bool FAssetManagerEditorModule::CreateOrEmptyCollection(FName CollectionName, ECollectionShareType::Type ShareType, FText& OutError)
+bool FAssetManagerEditorModule::CreateOrEmptyCollection(ICollectionContainer& CollectionContainer, FName CollectionName, ECollectionShareType::Type ShareType, FText& OutError)
 {
-	ICollectionManager& CollectionManager = FCollectionManagerModule::GetModule().Get();
-
-	if (CollectionManager.CollectionExists(CollectionName, ShareType))
+	if (CollectionContainer.CollectionExists(CollectionName, ShareType))
 	{
-		return CollectionManager.EmptyCollection(CollectionName, ShareType, &OutError);
+		return CollectionContainer.EmptyCollection(CollectionName, ShareType, &OutError);
 	}
-	else if (CollectionManager.CreateCollection(CollectionName, ShareType, ECollectionStorageMode::Static, &OutError))
+	else if (CollectionContainer.CreateCollection(CollectionName, ShareType, ECollectionStorageMode::Static, &OutError))
 	{
 		return true;
 	}
@@ -2803,7 +2803,11 @@ bool FAssetManagerEditorModule::CreateOrEmptyCollection(FName CollectionName, EC
 
 bool FAssetManagerEditorModule::WriteCollection(FName CollectionName, ECollectionShareType::Type ShareType, const TArray<FName>& PackageNames, bool bShowFeedback)
 {
-	ICollectionManager& CollectionManager = FCollectionManagerModule::GetModule().Get();
+	return WriteCollection(*FCollectionManagerModule::GetModule().Get().GetProjectCollectionContainer(), CollectionName, ShareType, PackageNames, bShowFeedback);
+}
+
+bool FAssetManagerEditorModule::WriteCollection(ICollectionContainer& CollectionContainer, FName CollectionName, ECollectionShareType::Type ShareType, const TArray<FName>& PackageNames, bool bShowFeedback)
+{
 	FText ResultsMessage;
 	bool bSuccess = false;
 
@@ -2825,9 +2829,9 @@ bool FAssetManagerEditorModule::WriteCollection(FName CollectionName, ECollectio
 		UE_LOG(LogAssetManagerEditor, Log, TEXT("Nothing to add to collection %s"), *CollectionName.ToString());
 		ResultsMessage = FText::Format(LOCTEXT("NothingToAddToCollection", "Nothing to add to collection {0}"), FText::FromName(CollectionName));
 	}
-	else if (CreateOrEmptyCollection(CollectionName, ShareType, Error))
+	else if (CreateOrEmptyCollection(CollectionContainer, CollectionName, ShareType, Error))
 	{
-		if (CollectionManager.AddToCollection(
+		if (CollectionContainer.AddToCollection(
 				CollectionName, ECollectionShareType::CST_Local, ObjectPathsToAddToCollection.Array(), nullptr, &Error))
 		{
 			UE_LOG(LogAssetManagerEditor, Log, TEXT("Updated collection %s"), *CollectionName.ToString());

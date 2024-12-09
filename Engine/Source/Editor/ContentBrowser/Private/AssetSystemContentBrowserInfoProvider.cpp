@@ -4,6 +4,7 @@
 
 #include "ActorFolder.h"
 #include "ActorFolderDesc.h"
+#include "Algo/Sort.h"
 #include "AssetDefinition.h"
 #include "AssetDefinitionAssetInfo.h"
 #include "AssetDefinitionRegistry.h"
@@ -13,6 +14,7 @@
 #include "CollectionManagerModule.h"
 #include "ContentBrowserDataSource.h"
 #include "ContentBrowserUtils.h"
+#include "ICollectionContainer.h"
 #include "ICollectionManager.h"
 #include "Misc/EngineBuildSettings.h"
 
@@ -195,15 +197,25 @@ void FAssetSystemContentBrowserInfoProvider::PopulateAssetInfo(TArray<FAssetDisp
 		{
 			ICollectionManager& CollectionManager = FCollectionManagerModule::GetModule().Get();
 
-			TArray<FCollectionNameType> CollectionsContainingObject;
-			CollectionManager.GetCollectionsContainingObject(ItemAssetData.ToSoftObjectPath(), CollectionsContainingObject);
+			TArray<TSharedPtr<ICollectionContainer>> CollectionContainers;
+			CollectionManager.GetVisibleCollectionContainers(CollectionContainers);
 
-			if (CollectionsContainingObject.Num() > 0)
+			TArray<FCollectionNameType> CollectionsContainingObject;
+			for (const TSharedPtr<ICollectionContainer>& CollectionContainer : CollectionContainers)
 			{
+				CollectionsContainingObject.Reset();
+				CollectionContainer->GetCollectionsContainingObject(ItemAssetData.ToSoftObjectPath(), CollectionsContainingObject);
+
+				Algo::Sort(CollectionsContainingObject, [](const FCollectionNameType& A, const FCollectionNameType& B)
+					{
+						int32 result = A.Name.Compare(B.Name);
+						return result < 0 || (result == 0 && A.Type < B.Type);
+					});
+
 				for (const FCollectionNameType& CollectionContainingObject : CollectionsContainingObject)
 				{
 					FCollectionStatusInfo CollectionStatusInfo;
-					if (CollectionManager.GetCollectionStatusInfo(CollectionContainingObject.Name, CollectionContainingObject.Type, CollectionStatusInfo))
+					if (CollectionContainer->GetCollectionStatusInfo(CollectionContainingObject.Name, CollectionContainingObject.Type, CollectionStatusInfo))
 					{
 						FAssetDisplayInfo CollectionInfo = FAssetDisplayInfo();
 						CollectionInfo.StatusTitle = FText::FromName(CollectionContainingObject.Name);

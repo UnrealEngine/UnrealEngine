@@ -72,6 +72,9 @@ public:
 	UPROPERTY(BlueprintReadOnly, Category = ContentBrowser)
 	TArray<FContentBrowserItem> SelectedItems;
 
+	TArray<FCollectionRef> CollectionSources;
+
+	UE_DEPRECATED(5.6, "Use CollectionSources instead.")
 	TArray<FCollectionNameType> SelectedCollections;
 
 	UPROPERTY(BlueprintReadOnly, Category = ContentBrowser)

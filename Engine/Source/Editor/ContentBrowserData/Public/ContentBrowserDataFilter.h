@@ -339,7 +339,22 @@ struct CONTENTBROWSERDATA_API FContentBrowserDataCollectionFilter
 	GENERATED_BODY()
 
 public:
+	FContentBrowserDataCollectionFilter() = default;
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+	FContentBrowserDataCollectionFilter(const FContentBrowserDataCollectionFilter&) = default;
+	FContentBrowserDataCollectionFilter(FContentBrowserDataCollectionFilter&&) = default;
+
+	FContentBrowserDataCollectionFilter& operator=(const FContentBrowserDataCollectionFilter&) = default;
+	FContentBrowserDataCollectionFilter& operator=(FContentBrowserDataCollectionFilter&&) = default;
+
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 	/** Array of collections to include in this query */
+	TArray<FCollectionRef> Collections;
+
+	UE_DEPRECATED(5.6, "Use Collections instead.")
 	TArray<FCollectionNameType> SelectedCollections;
 
 	/** Whether we should include child collections in this query */

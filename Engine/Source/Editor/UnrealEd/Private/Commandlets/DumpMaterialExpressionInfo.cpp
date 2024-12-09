@@ -8,6 +8,7 @@
 #include "Materials/MaterialFunction.h"
 #include "Materials/MaterialExpressionCustom.h"
 #include "CollectionManagerModule.h"
+#include "ICollectionContainer.h"
 #include "ICollectionManager.h"
 #include "UObject/UObjectIterator.h"
 #include "UObject/TextProperty.h"
@@ -288,16 +289,22 @@ static FARFilter SetupAssetFilter(const TArray<FString>& Tokens, const TArray<FS
 	Filter.ClassPaths.Add(UMaterialFunction::StaticClass()->GetClassPathName());
 
 	// Collections
-	const FString* CollectionNamesParam = ParamVals.Find(TEXT("collections"));
-	if (CollectionNamesParam && !CollectionNamesParam->IsEmpty())
+	const FString* CollectionsParam = ParamVals.Find(TEXT("collections"));
+	if (CollectionsParam && !CollectionsParam->IsEmpty())
 	{
-		TArray<FString> CollectionNames;
-		CollectionNamesParam->ParseIntoArray(CollectionNames, TEXT(","));
+		TArray<FString> Collections;
+		CollectionsParam->ParseIntoArray(Collections, TEXT(","));
 
-		for(const FString& CollectionName : CollectionNames)
+		for(const FString& Collection : Collections)
 		{
-			FCollectionManagerModule& CollectionManagerModule = FCollectionManagerModule::GetModule();
-			CollectionManagerModule.Get().GetObjectsInCollection(FName(*CollectionName), ECollectionShareType::CST_All, Filter.SoftObjectPaths, ECollectionRecursionFlags::SelfAndChildren);
+			ICollectionManager& CollectionManager = FCollectionManagerModule::GetModule().Get();
+			TSharedPtr<ICollectionContainer> CollectionContainer;
+			FName CollectionName;
+			ECollectionShareType::Type ShareType = ECollectionShareType::CST_All;
+			if (CollectionManager.TryParseCollectionPath(Collection, &CollectionContainer, &CollectionName, &ShareType))
+			{
+				CollectionContainer->GetObjectsInCollection(CollectionName, ShareType, Filter.SoftObjectPaths, ECollectionRecursionFlags::SelfAndChildren);
+			}
 		}
 	}
 

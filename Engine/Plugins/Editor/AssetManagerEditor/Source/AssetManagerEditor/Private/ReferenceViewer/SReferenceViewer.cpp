@@ -16,7 +16,9 @@
 #include "ReferenceViewer/EdGraphNode_ReferencedProperties.h"
 #include "ReferenceViewer/ReferenceViewerSchema.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "ICollectionContainer.h"
 #include "ICollectionManager.h"
+#include "ICollectionSource.h"
 #include "CollectionManagerModule.h"
 #include "IContentBrowserSingleton.h"
 #include "ContentBrowserModule.h"
@@ -1171,29 +1173,39 @@ ECheckBoxState SReferenceViewer::IsEnableCollectionFilterChecked() const
 
 FText SReferenceViewer::GetCollectionComboButtonText() const
 {
-	return FText::FromName(GraphObj->GetCurrentCollectionFilter());
+	ICollectionContainer* CurrentCollectionContainer = nullptr;
+	FName CurrentCollectionName;
+	GraphObj->GetCurrentCollectionFilter(CurrentCollectionContainer, CurrentCollectionName);
+
+	return FText::FromName(CurrentCollectionName);
 }
 
-void SReferenceViewer::CollectionFilterAddMenuEntry(FMenuBuilder& MenuBuilder, const FName& CollectionName)
+void SReferenceViewer::CollectionFilterAddMenuEntry(FMenuBuilder& MenuBuilder, const TSharedPtr<ICollectionContainer>& CollectionContainer, const FName& CollectionName)
 {
-	FExecuteAction ActionClicked = FExecuteAction::CreateLambda([this, CollectionName]()
+	FExecuteAction ActionClicked = FExecuteAction::CreateLambda([this, CollectionContainer, CollectionName]()
 	{
 		// Make sure collection filtering is enabled now that the user clicked something in the menu.
 		Settings->SetEnableCollectionFilter(true);
 
-		FName CurrentCollectionFilter = GraphObj->GetCurrentCollectionFilter();
+		ICollectionContainer* CurrentCollectionContainer = nullptr;
+		FName CurrentCollectionName;
+		GraphObj->GetCurrentCollectionFilter(CurrentCollectionContainer, CurrentCollectionName);
 
 		// Update the filter and rebuild the graph if the filter changed.
-		if (CurrentCollectionFilter != CollectionName)
+		if (CurrentCollectionContainer != CollectionContainer.Get() || CurrentCollectionName != CollectionName)
 		{
-			GraphObj->SetCurrentCollectionFilter(CollectionName);
+			GraphObj->SetCurrentCollectionFilter(CollectionContainer, CollectionName);
 			RebuildGraph();
 		}
 	});
 
-	FIsActionChecked ActionChecked = FIsActionChecked::CreateLambda([this, CollectionName]() -> bool
+	FIsActionChecked ActionChecked = FIsActionChecked::CreateLambda([this, CollectionContainer, CollectionName]() -> bool
 	{
-		return GraphObj->GetCurrentCollectionFilter() == CollectionName;
+		ICollectionContainer* CurrentCollectionContainer = nullptr;
+		FName CurrentCollectionName;
+		GraphObj->GetCurrentCollectionFilter(CurrentCollectionContainer, CurrentCollectionName);
+
+		return CurrentCollectionContainer == CollectionContainer.Get() && CurrentCollectionName == CollectionName;
 	});
 
 	MenuBuilder.AddMenuEntry(
@@ -1219,24 +1231,33 @@ TSharedRef<SWidget> SReferenceViewer::BuildCollectionFilterMenu()
 			// Make sure collection filtering is enabled.
 			Settings->SetEnableCollectionFilter(true);
 
-			GraphObj->SetCurrentCollectionFilter(NAME_None);
+			GraphObj->SetCurrentCollectionFilter(nullptr, NAME_None);
 			RebuildGraph();
 		})
 	);
 
-	MenuBuilder.AddSeparator();
+	TArray<TSharedPtr<ICollectionContainer>> CollectionContainers;
+	FCollectionManagerModule::GetModule().Get().GetVisibleCollectionContainers(CollectionContainers);
+
+	if (CollectionContainers.Num() == 1)
+	{
+		MenuBuilder.AddSeparator();
+	}
 
 	TArray<FName> CollectionNames;
+	TArray<FCollectionNameType> AllCollections;
+	for (const TSharedPtr<ICollectionContainer>& CollectionContainer : CollectionContainers)
 	{
-		FCollectionManagerModule& CollectionManagerModule = FCollectionManagerModule::GetModule();
+		CollectionNames.Reset();
+		AllCollections.Reset();
 
-		TArray<FCollectionNameType> AllCollections;
-		CollectionManagerModule.Get().GetCollections(AllCollections);
+		CollectionContainer->GetCollections(AllCollections);
 
+		CollectionNames.Reserve(AllCollections.Num());
 		for (const FCollectionNameType& Collection : AllCollections)
 		{
 			ECollectionStorageMode::Type StorageMode = ECollectionStorageMode::Static;
-			CollectionManagerModule.Get().GetCollectionStorageMode(Collection.Name, Collection.Type, StorageMode);
+			CollectionContainer->GetCollectionStorageMode(Collection.Name, Collection.Type, StorageMode);
 
 			if (StorageMode == ECollectionStorageMode::Static)
 			{
@@ -1245,11 +1266,21 @@ TSharedRef<SWidget> SReferenceViewer::BuildCollectionFilterMenu()
 		}
 
 		CollectionNames.Sort([](const FName& A, const FName& B) { return A.Compare(B) < 0; });
-	}
 
-	for (const FName& CollectionName : CollectionNames)
-	{
-		CollectionFilterAddMenuEntry(MenuBuilder, CollectionName);
+		if (CollectionContainers.Num() != 1)
+		{
+			MenuBuilder.BeginSection(NAME_None, CollectionContainer->GetCollectionSource()->GetTitle());
+		}
+
+		for (const FName& CollectionName : CollectionNames)
+		{
+			CollectionFilterAddMenuEntry(MenuBuilder, CollectionContainer, CollectionName);
+		}
+
+		if (CollectionContainers.Num() != 1)
+		{
+			MenuBuilder.EndSection();
+		}
 	}
 
 	return MenuBuilder.MakeWidget();
@@ -1787,32 +1818,32 @@ void SReferenceViewer::RegisterActions()
 	ReferenceViewerActions->MapAction(
 		FAssetManagerEditorCommands::Get().MakeLocalCollectionWithReferencers,
 		FExecuteAction::CreateSP(this, &SReferenceViewer::MakeCollectionWithReferencersOrDependencies, ECollectionShareType::CST_Local, true),
-		FCanExecuteAction::CreateSP(this, &SReferenceViewer::HasExactlyOnePackageNodeSelected));
+		FCanExecuteAction::CreateSP(this, &SReferenceViewer::CanMakeCollectionWithReferencersOrDependencies, ECollectionShareType::CST_Local));
 	
 	ReferenceViewerActions->MapAction(
 		FAssetManagerEditorCommands::Get().MakePrivateCollectionWithReferencers,
 		FExecuteAction::CreateSP(this, &SReferenceViewer::MakeCollectionWithReferencersOrDependencies, ECollectionShareType::CST_Private, true),
-		FCanExecuteAction::CreateSP(this, &SReferenceViewer::HasExactlyOnePackageNodeSelected));
+		FCanExecuteAction::CreateSP(this, &SReferenceViewer::CanMakeCollectionWithReferencersOrDependencies, ECollectionShareType::CST_Private));
 	
 	ReferenceViewerActions->MapAction(
 		FAssetManagerEditorCommands::Get().MakeSharedCollectionWithReferencers,
 		FExecuteAction::CreateSP(this, &SReferenceViewer::MakeCollectionWithReferencersOrDependencies, ECollectionShareType::CST_Shared, true),
-		FCanExecuteAction::CreateSP(this, &SReferenceViewer::HasExactlyOnePackageNodeSelected));
+		FCanExecuteAction::CreateSP(this, &SReferenceViewer::CanMakeCollectionWithReferencersOrDependencies, ECollectionShareType::CST_Shared));
 
 	ReferenceViewerActions->MapAction(
 		FAssetManagerEditorCommands::Get().MakeLocalCollectionWithDependencies,
 		FExecuteAction::CreateSP(this, &SReferenceViewer::MakeCollectionWithReferencersOrDependencies, ECollectionShareType::CST_Local, false),
-		FCanExecuteAction::CreateSP(this, &SReferenceViewer::HasExactlyOnePackageNodeSelected));
+		FCanExecuteAction::CreateSP(this, &SReferenceViewer::CanMakeCollectionWithReferencersOrDependencies, ECollectionShareType::CST_Local));
 
 	ReferenceViewerActions->MapAction(
 		FAssetManagerEditorCommands::Get().MakePrivateCollectionWithDependencies,
 		FExecuteAction::CreateSP(this, &SReferenceViewer::MakeCollectionWithReferencersOrDependencies, ECollectionShareType::CST_Private, false),
-		FCanExecuteAction::CreateSP(this, &SReferenceViewer::HasExactlyOnePackageNodeSelected));
+		FCanExecuteAction::CreateSP(this, &SReferenceViewer::CanMakeCollectionWithReferencersOrDependencies, ECollectionShareType::CST_Private));
 
 	ReferenceViewerActions->MapAction(
 		FAssetManagerEditorCommands::Get().MakeSharedCollectionWithDependencies,
 		FExecuteAction::CreateSP(this, &SReferenceViewer::MakeCollectionWithReferencersOrDependencies, ECollectionShareType::CST_Shared, false),
-		FCanExecuteAction::CreateSP(this, &SReferenceViewer::HasExactlyOnePackageNodeSelected));
+		FCanExecuteAction::CreateSP(this, &SReferenceViewer::CanMakeCollectionWithReferencersOrDependencies, ECollectionShareType::CST_Shared));
 	
 	ReferenceViewerActions->MapAction(
 		FAssetManagerEditorCommands::Get().ShowReferenceTree,
@@ -2071,8 +2102,33 @@ void SReferenceViewer::ShowReferencingObjects()
 	SGenericDialogWidget::OpenDialog(LOCTEXT("ReferencingObjectsDlgTitle", "Referencing Objects"), SNew(STextBlock).Text(FText::FromString(ReferencingObjectsList)));
 }
 
+bool SReferenceViewer::CanMakeCollectionWithReferencersOrDependencies(ECollectionShareType::Type ShareType) const
+{
+	return CanMakeCollectionWithReferencersOrDependencies(FCollectionManagerModule::GetModule().Get().GetProjectCollectionContainer(), ShareType);
+}
+
 void SReferenceViewer::MakeCollectionWithReferencersOrDependencies(ECollectionShareType::Type ShareType, bool bReferencers)
 {
+	MakeCollectionWithReferencersOrDependencies(FCollectionManagerModule::GetModule().Get().GetProjectCollectionContainer(), ShareType, bReferencers);
+}
+
+bool SReferenceViewer::CanMakeCollectionWithReferencersOrDependencies(TSharedPtr<ICollectionContainer> CollectionContainer, ECollectionShareType::Type ShareType) const
+{
+	if (!ensure(CollectionContainer))
+	{
+		return false;
+	}
+
+	return !CollectionContainer->IsReadOnly(ShareType) && HasExactlyOnePackageNodeSelected();
+}
+
+void SReferenceViewer::MakeCollectionWithReferencersOrDependencies(TSharedPtr<ICollectionContainer> CollectionContainer, ECollectionShareType::Type ShareType, bool bReferencers)
+{
+	if (!ensure(CollectionContainer))
+	{
+		return;
+	}
+
 	TSet<FName> AllSelectedPackageNames;
 	GetPackageNamesFromSelectedNodes(AllSelectedPackageNames);
 
@@ -2080,8 +2136,6 @@ void SReferenceViewer::MakeCollectionWithReferencersOrDependencies(ECollectionSh
 	{
 		if (ensure(ShareType != ECollectionShareType::CST_All))
 		{
-			FCollectionManagerModule& CollectionManagerModule = FCollectionManagerModule::GetModule();
-
 			FText CollectionNameAsText;
 			FString FirstAssetName = FPackageName::GetLongPackageAssetName(AllSelectedPackageNames.Array()[0].ToString());
 			if (bReferencers)
@@ -2108,7 +2162,7 @@ void SReferenceViewer::MakeCollectionWithReferencersOrDependencies(ECollectionSh
 			}
 
 			FName CollectionName;
-			CollectionManagerModule.Get().CreateUniqueCollectionName(*CollectionNameAsText.ToString(), ShareType, CollectionName);
+			CollectionContainer->CreateUniqueCollectionName(*CollectionNameAsText.ToString(), ShareType, CollectionName);
 
 			FText ResultsMessage;
 			
@@ -2138,7 +2192,7 @@ void SReferenceViewer::MakeCollectionWithReferencersOrDependencies(ECollectionSh
 				}
 			}
 
-			IAssetManagerEditorModule::Get().WriteCollection(CollectionName, ShareType, PackageNameSet.Array(), true);
+			IAssetManagerEditorModule::Get().WriteCollection(*CollectionContainer, CollectionName, ShareType, PackageNameSet.Array(), true);
 		}
 	}
 }

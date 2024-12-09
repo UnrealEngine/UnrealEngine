@@ -6,6 +6,9 @@
 #include "Engine/Texture2D.h"
 #include "Widgets/Input/SCheckBox.h"
 
+#include "CollectionManagerModule.h"
+#include "ICollectionManager.h"
+
 #include "ModelingWidgets/SComboPanel.h"
 #include "ModelingWidgets/SToolInputAssetComboPanel.h"
 #include "ModelingWidgets/ModelingCustomizationUtil.h"
@@ -510,7 +513,10 @@ void FVertexBrushAlphaPropertiesDetails::CustomizeDetails(IDetailLayoutBuilder& 
 		CollectionSet.Name = AlphasCollectionSet.Name;
 		for (FCollectionReference CollectionRef : AlphasCollectionSet.Collections)
 		{
-			CollectionSet.CollectionNames.Add(FCollectionNameType(CollectionRef.CollectionName, ECollectionShareType::CST_Local));
+			CollectionSet.Collections.Emplace(
+				FCollectionManagerModule::GetModule().Get().GetProjectCollectionContainer(),
+				CollectionRef.CollectionName,
+				ECollectionShareType::CST_Local);
 		}
 		BrushAlphasLists.Add(CollectionSet);
 	}

@@ -109,13 +109,12 @@ void FWidgetTemplateListViewModel::ConstructListView(TArray<TSharedPtr<FWidgetTe
 			}
 		}
 
-		LibrarySourceData = MakeShared<FSourcesData>();
 		// Provide a dummy invalid virtual path to make sure nothing tries to enumerate root "/"
-		LibrarySourceData->VirtualPaths.Add(FName(TEXT("/UMGWidgetTemplateListViewModel")));
+		LibraryContentSources = MakeShared<FContentSources>(FName(TEXT("/UMGWidgetTemplateListViewModel")));
 		// Disable any enumerate of virtual path folders
-		LibrarySourceData->bIncludeVirtualPaths = false;
+		LibraryContentSources->bIncludeVirtualPaths = false;
 		// Supply a custom list of source items to display
-		LibrarySourceData->OnEnumerateCustomSourceItemDatas.BindSP(this, &FWidgetTemplateListViewModel::EnumerateCustomSourceItemDatas);
+		LibraryContentSources->OnEnumerateCustomSourceItemDatas.BindSP(this, &FWidgetTemplateListViewModel::EnumerateCustomSourceItemDatas);
 
 		CachedLowercaseWidgetFilter = FString(FilterString.ToString()).ToLower();
 
@@ -128,7 +127,7 @@ void FWidgetTemplateListViewModel::ConstructListView(TArray<TSharedPtr<FWidgetTe
 	{
 		AssetViewPtr = SNew(SAssetView)
 			.InitialCategoryFilter(EContentBrowserItemCategoryFilter::IncludeAssets | EContentBrowserItemCategoryFilter::IncludeClasses)
-			.InitialSourcesData(*LibrarySourceData)
+			.InitialContentSources(*LibraryContentSources)
 			.InitialThumbnailSize(EThumbnailSize::Small)
 			.FrontendFilters(TemplatesFilter)
 			.TextFilter(SearchFilter)

@@ -89,7 +89,7 @@ public:
 	bool K2_AddAssetToCollection(const FName Name, const FSoftObjectPath& AssetPath);
 
 	UE_DEPRECATED(5.1, "Names containing full asset paths are deprecated. Use Soft Object Path instead.")
-	UFUNCTION(BlueprintCallable, Category="AssetTags")
+	UFUNCTION(BlueprintCallable, Category="AssetTags", meta = (DeprecatedFunction, DeprecationMessage = "Names containing full asset paths are deprecated. Use Soft Object Path instead."))
 	bool AddAssetToCollection(const FName Name, const FName AssetPathName);
 
 	/**
@@ -126,7 +126,7 @@ public:
 	bool K2_AddAssetsToCollection(const FName Name, const TArray<FSoftObjectPath>& AssetPaths);
 	 
 	UE_DEPRECATED(5.1, "Names containing full asset paths are deprecated. Use Soft Object Path instead.")
-	UFUNCTION(BlueprintCallable, Category="AssetTags")
+	UFUNCTION(BlueprintCallable, Category="AssetTags", meta = (DeprecatedFunction, DeprecationMessage = "Names containing full asset paths are deprecated. Use Soft Object Path instead."))
 	bool AddAssetsToCollection(const FName Name, const TArray<FName>& AssetPathNames);
 
 	/**
@@ -163,7 +163,7 @@ public:
 	bool K2_RemoveAssetFromCollection(const FName Name, const FSoftObjectPath& AssetPath);
 
 	UE_DEPRECATED(5.1, "Names containing full asset paths are deprecated, use Soft Object Path instead.")
-	UFUNCTION(BlueprintCallable, Category="AssetTags")
+	UFUNCTION(BlueprintCallable, Category="AssetTags", meta = (DeprecatedFunction, DeprecationMessage = "Names containing full asset paths are deprecated. Use Soft Object Path instead."))
 	bool RemoveAssetFromCollection(const FName Name, const FName AssetPathName);
 
 	/**
@@ -200,7 +200,7 @@ public:
 	bool K2_RemoveAssetsFromCollection(const FName Name, const TArray<FSoftObjectPath>& AssetPaths);
 
 	UE_DEPRECATED(5.1, "Names containing full asset paths are deprecated. Use Soft Object Path instead.")
-	UFUNCTION(BlueprintCallable, Category="AssetTags")
+	UFUNCTION(BlueprintCallable, Category="AssetTags", meta = (DeprecatedFunction, DeprecationMessage = "Names containing full asset paths are deprecated. Use Soft Object Path instead."))
 	bool RemoveAssetsFromCollection(const FName Name, const TArray<FName>& AssetPathNames);
 
 	/**
@@ -265,7 +265,7 @@ public:
 	TArray<FName> K2_GetCollectionsContainingAsset(const FSoftObjectPath& AssetPath);
 
 	UE_DEPRECATED(5.1, "Names containing full asset paths are deprecated. Use Soft Object Path instead.")
-	UFUNCTION(BlueprintCallable, Category="AssetTags")
+	UFUNCTION(BlueprintCallable, Category="AssetTags", meta = (DeprecatedFunction, DeprecationMessage = "Names containing full asset paths are deprecated. Use Soft Object Path instead."))
 	TArray<FName> GetCollectionsContainingAsset(const FName AssetPathName);
 
 	/**

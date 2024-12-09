@@ -13,12 +13,13 @@ namespace UE::Editor::ContentBrowser::ExtensionUtils
 	{
 		const FName VirtualPath = IContentBrowserDataModule::Get().GetSubsystem()->ConvertInternalPathToVirtual(FolderPath);
 
+		TSharedPtr<ICollectionContainer> CollectionContainer;
 		FName CollectionName;
 		ECollectionShareType::Type CollectionFolderShareType = ECollectionShareType::CST_All;
 
-		if(ContentBrowserUtils::IsCollectionPath(VirtualPath.ToString(), &CollectionName, &CollectionFolderShareType))
+		if(ContentBrowserUtils::IsCollectionPath(VirtualPath.ToString(), &CollectionContainer , &CollectionName, &CollectionFolderShareType))
 		{
-			if(TOptional<FLinearColor> Color = CollectionViewUtils::GetCustomColor(CollectionName, CollectionFolderShareType))
+			if(TOptional<FLinearColor> Color = CollectionViewUtils::GetCustomColor(CollectionContainer.Get(), CollectionName, CollectionFolderShareType))
 			{
 				return Color;
 			}

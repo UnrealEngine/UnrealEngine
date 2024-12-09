@@ -7,6 +7,7 @@
 #include "EdGraph/EdGraphSchema.h"
 #include "ReferenceViewerSchema.generated.h"
 
+class ICollectionContainer;
 class UToolMenu;
 class FSlateRect;
 class UEdGraph;
@@ -33,9 +34,13 @@ public:
 private:
 
 	/** Constructs the sub-menu for Make Collection With */
-	void GetMakeCollectionWithSubMenu(UToolMenu* Menu);
+	void GetMakeCollectionWithSubMenu(UToolMenu* Menu, TWeakPtr<class SReferenceViewer> ReferenceViewer, TArray<TSharedPtr<ICollectionContainer>> CollectionContainers) const;
+
+	/** Constructs the sub-menu for Make Collection With collection containers*/
+	void GetMakeCollectionWithCollectionContainersSubMenu(UToolMenu* Menu, TWeakPtr<class SReferenceViewer> ReferenceViewer, TArray<TSharedPtr<ICollectionContainer>> CollectionContainers, bool bReferencers) const;
 
 	/** Constructs the sub-menu for Make Collection With Referencers/Dependencies */
-	void GetMakeCollectionWithReferencersOrDependenciesSubMenu(UToolMenu* Menu, bool bReferencers);
+	void GetMakeCollectionWithReferencersOrDependenciesSubMenu(UToolMenu* Menu, bool bReferencers) const;
+	void GetMakeCollectionWithReferencersOrDependenciesSubMenu(UToolMenu* Menu, TWeakPtr<class SReferenceViewer> ReferenceViewer, TSharedPtr<ICollectionContainer> CollectionContainer, bool bReferencers) const;
 };
 

@@ -3,9 +3,8 @@
 #include "ContentBrowserClassDataSource.h"
 #include "ContentBrowserClassDataCore.h"
 #include "AssetToolsModule.h"
-#include "CollectionManagerModule.h"
 #include "ContentBrowserClassDataPayload.h"
-#include "ICollectionManager.h"
+#include "ICollectionContainer.h"
 #include "ContentBrowserDataFilter.h"
 #include "ToolMenus.h"
 #include "ContentBrowserDataMenuContexts.h"
@@ -30,8 +29,6 @@ void UContentBrowserClassDataSource::Initialize(const bool InAutoRegister)
 {
 	Super::Initialize(InAutoRegister);
 
-	CollectionManager = &FCollectionManagerModule::GetModule().Get();
-
 	// Bind the class specific menu extensions
 	{
 		if (UToolMenu* Menu = UToolMenus::Get()->ExtendMenu("ContentBrowser.AddNewContextMenu"))
@@ -51,8 +48,6 @@ void UContentBrowserClassDataSource::Initialize(const bool InAutoRegister)
 
 void UContentBrowserClassDataSource::Shutdown()
 {
-	CollectionManager = nullptr;
-
 	NativeClassHierarchy.Reset();
 
 	Super::Shutdown();
@@ -300,7 +295,7 @@ void UContentBrowserClassDataSource::CompileFilter(const FName InPath, const FCo
 			if (CollectionFilter)
 			{
 				TArray<FTopLevelAssetPath> ClassPathsForCollections;
-				if (GetClassPathsForCollections(CollectionFilter->SelectedCollections, CollectionFilter->bIncludeChildCollections, ClassPathsForCollections) && ClassPathsForCollections.Num() == 0)
+				if (GetClassPathsForCollections(CollectionFilter->Collections, CollectionFilter->bIncludeChildCollections, ClassPathsForCollections) && ClassPathsForCollections.Num() == 0)
 				{
 					// If we had collections but they contained no classes then we can bail as nothing will pass the filter
 					return;
@@ -600,15 +595,18 @@ bool UContentBrowserClassDataSource::IsKnownClassPath(const FName InPackagePath)
 	return FStringView(PackagePathStr).StartsWith(TEXT("/Classes_"));
 }
 
-bool UContentBrowserClassDataSource::GetClassPathsForCollections(TArrayView<const FCollectionNameType> InCollections, const bool bIncludeChildCollections, TArray<FTopLevelAssetPath>& OutClassPaths)
+bool UContentBrowserClassDataSource::GetClassPathsForCollections(TArrayView<const FCollectionRef> InCollections, const bool bIncludeChildCollections, TArray<FTopLevelAssetPath>& OutClassPaths)
 {
 	if (InCollections.Num() > 0)
 	{
 		const ECollectionRecursionFlags::Flags CollectionRecursionMode = bIncludeChildCollections ? ECollectionRecursionFlags::SelfAndChildren : ECollectionRecursionFlags::Self;
 		
-		for (const FCollectionNameType& CollectionNameType : InCollections)
+		for (const FCollectionRef& Collection : InCollections)
 		{
-			CollectionManager->GetClassesInCollection(CollectionNameType.Name, CollectionNameType.Type, OutClassPaths, CollectionRecursionMode);
+			if (Collection.Container)
+			{
+				Collection.Container->GetClassesInCollection(Collection.Name, Collection.Type, OutClassPaths, CollectionRecursionMode);
+			}
 		}
 
 		return true;

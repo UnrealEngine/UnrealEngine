@@ -11,6 +11,9 @@
 #include "Misc/TextFilterExpressionEvaluator.h"
 #include "Templates/SharedPointer.h"
 
+struct FCollectionRef;
+class ICollectionContainer;
+
 /** 
  *  A custom filter that appears in the filter bar but actually controls a content browser setting controlling 
  *  visibility of redirectors for use in backend filtering.
@@ -62,7 +65,7 @@ public:
 class FFrontendFilter_GatherDynamicCollectionsExpressionContext : public ITextFilterExpressionContext
 {
 public:
-	FFrontendFilter_GatherDynamicCollectionsExpressionContext(TArray<FCollectionNameType>& OutReferencedDynamicCollections);
+	FFrontendFilter_GatherDynamicCollectionsExpressionContext(const TArray<TSharedPtr<ICollectionContainer>>& CollectionContainers, TArray<FCollectionRef>& OutReferencedDynamicCollections);
 	~FFrontendFilter_GatherDynamicCollectionsExpressionContext();
 
 	virtual bool TestBasicStringExpression(const FTextFilterString& InValue, const ETextFilterTextComparisonMode InTextComparisonMode) const override;
@@ -71,27 +74,27 @@ public:
 private:
 	bool TestAgainstAvailableCollections(const FTextFilterString& InValue, const ETextFilterTextComparisonMode InTextComparisonMode) const;
 
-	/** Contains a collection name along with its recursion depth in the dynamic query - used so we can test them depth first */
-	struct FDynamicCollectionNameAndDepth
+	/** Contains a collection ref along with its recursion depth in the dynamic query - used so we can test them depth first */
+	struct FDynamicCollectionRefAndDepth
 	{
-		FDynamicCollectionNameAndDepth(FCollectionNameType InCollection, const int32 InRecursionDepth)
+		FDynamicCollectionRefAndDepth(const FCollectionRef& InCollection, const int32 InRecursionDepth)
 			: Collection(InCollection)
 			, RecursionDepth(InRecursionDepth)
 		{
 		}
 
-		FCollectionNameType Collection;
+		FCollectionRef Collection;
 		int32 RecursionDepth;
 	};
 
 	/** The currently available dynamic collections */
-	TArray<FCollectionNameType> AvailableDynamicCollections;
+	TArray<FCollectionRef> AvailableDynamicCollections;
 
 	/** This will be populated with any dynamic collections that are being referenced by the current query - these collections may not all match when tested against the actual asset data */
-	TArray<FCollectionNameType>& ReferencedDynamicCollections;
+	TArray<FCollectionRef>& ReferencedDynamicCollections;
 
 	/** Dynamic collections that have currently be found as part of the query (or recursive sub-query) */
-	mutable TArray<FDynamicCollectionNameAndDepth> FoundDynamicCollections;
+	mutable TArray<FDynamicCollectionRefAndDepth> FoundDynamicCollections;
 
 	/** Incremented when we test a sub-query, decremented once we're done */
 	mutable int32 CurrentRecursionDepth;

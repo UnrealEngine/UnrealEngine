@@ -5,9 +5,12 @@
 #include "ContentBrowserDataLegacyBridge.h"
 #include "PropertyCustomizationHelpers.h"
 #include "CollectionManagerModule.h"
+#include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Framework/Views/TableViewMetadata.h"
 #include "Framework/Application/SlateApplication.h"
+#include "ICollectionContainer.h"
 #include "ICollectionManager.h"
+#include "ICollectionSource.h"
 #include "AssetManagerEditorModule.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstance.h"
@@ -615,7 +618,7 @@ TSharedRef< ITableRow > SMaterialAnalyzer::OnGenerateSuggestionRow(TSharedPtr<FP
 						SNew(SButton)
 						.ButtonStyle(FAppStyle::Get(), "SimpleSharpButton")
 						.Visibility(this, &SMaterialAnalyzer::ShouldShowAdvancedRecommendations, Item)
-						.OnClicked(this, &SMaterialAnalyzer::CreateLocalSuggestionCollection, Item)
+						.OnClicked(this, &SMaterialAnalyzer::CreateLocalSuggestionCollectionClicked, Item)
 						.ContentPadding(FMargin(2.0f))
 						.Content()
 						[
@@ -659,24 +662,72 @@ void SMaterialAnalyzer::OnGetSuggestionChildren(TSharedPtr<FPermutationSuggestio
 	OutChildren = InParent->Children;
 }
 
-FReply SMaterialAnalyzer::CreateLocalSuggestionCollection(TSharedPtr<FPermutationSuggestionView> InSuggestion)
+FReply SMaterialAnalyzer::CreateLocalSuggestionCollectionClicked(TSharedPtr<FPermutationSuggestionView> InSuggestion)
+{
+	TArray<TSharedPtr<ICollectionContainer>> CollectionContainers;
+	FCollectionManagerModule::GetModule().Get().GetVisibleCollectionContainers(CollectionContainers);
+
+	if (CollectionContainers.Num() == 1)
+	{
+		CreateLocalSuggestionCollection(*CollectionContainers[0], *InSuggestion);
+	}
+	else
+	{
+		// Create a menu to select the collection container.
+		FMenuBuilder MenuBuilder(/*bInShouldCloseWindowAfterMenuSelection=*/true, nullptr);
+
+		MenuBuilder.BeginSection(NAME_None, LOCTEXT("MaterialAnalyzerCollectionContainersMenuHeading", "Collection Containers"));
+
+		for (const TSharedPtr<ICollectionContainer>& CollectionContainer : CollectionContainers)
+		{
+			MenuBuilder.AddMenuEntry(
+				CollectionContainer->GetCollectionSource()->GetTitle(),
+				TAttribute<FText>(),
+				FSlateIcon(),
+				FUIAction(
+					FExecuteAction::CreateLambda([this, CollectionContainer, InSuggestion]()
+						{
+							CreateLocalSuggestionCollection(*CollectionContainer, *InSuggestion);
+						}),
+					FCanExecuteAction::CreateLambda([CollectionContainer]()
+						{
+							return !CollectionContainer->IsReadOnly(ECollectionShareType::CST_Local);
+						})));
+		}
+
+		MenuBuilder.EndSection();
+
+		FWidgetPath WidgetPath;
+		if (FSlateApplication::Get().GeneratePathToWidgetUnchecked(AsShared(), WidgetPath))
+		{
+			FSlateApplication::Get().PushMenu(
+				AsShared(),
+				WidgetPath,
+				MenuBuilder.MakeWidget(),
+				FSlateApplication::Get().GetCursorPos(),
+				FPopupTransitionEffect(FPopupTransitionEffect::TopMenu)
+			);
+		}
+	}
+
+	return FReply::Handled();
+}
+
+void SMaterialAnalyzer::CreateLocalSuggestionCollection(ICollectionContainer& InCollectionContainer, const FPermutationSuggestionView& InSuggestion)
 {
 	TArray<FString> AllSelectedPackageNames;
 	ECollectionShareType::Type ShareType = ECollectionShareType::CST_Local;
-	for (TSharedPtr<FPermutationSuggestionView> Child : InSuggestion->Children)
+	for (TSharedPtr<FPermutationSuggestionView> Child : InSuggestion.Children)
 	{
 		AllSelectedPackageNames.Add(Child->Header.ToString());
 	}
 
 	if (AllSelectedPackageNames.Num() > 0)
 	{
-		FCollectionManagerModule& CollectionManagerModule = FCollectionManagerModule::GetModule();
-
-		
-		FString FirstAssetString = CurrentlySelectedAsset.AssetName.ToString() + TEXT("_") + FString::FromInt(InSuggestion->Children.Num());
+		FString FirstAssetString = CurrentlySelectedAsset.AssetName.ToString() + TEXT("_") + FString::FromInt(InSuggestion.Children.Num());
 		FName FirstAssetName = FName(*FirstAssetString);
 
-		CollectionManagerModule.Get().CreateUniqueCollectionName(FirstAssetName, ShareType, FirstAssetName);
+		InCollectionContainer.CreateUniqueCollectionName(FirstAssetName, ShareType, FirstAssetName);
 
 		FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
 		TArray<FName> PackageNamesToAddToCollection;
@@ -688,21 +739,19 @@ FReply SMaterialAnalyzer::CreateLocalSuggestionCollection(TSharedPtr<FPermutatio
 		}
 
 
-		ICollectionManager& CollectionManager = FCollectionManagerModule::GetModule().Get();
 		const FText MaterialAnalyzerText = LOCTEXT("MaterialAnalyzerPrefix", "MaterialAnalyzer");
 		FName ParentName = FName(*MaterialAnalyzerText.ToString());
-		if (!CollectionManager.CollectionExists(ParentName, ShareType))
+		if (!InCollectionContainer.CollectionExists(ParentName, ShareType))
 		{
-			CollectionManager.CreateCollection(ParentName, ShareType, ECollectionStorageMode::Static);
+			InCollectionContainer.CreateCollection(ParentName, ShareType, ECollectionStorageMode::Static);
 		}
 
-		const bool bCollectionSucceeded = IAssetManagerEditorModule::Get().WriteCollection(FirstAssetName, ShareType, PackageNameSet, true);
+		const bool bCollectionSucceeded = IAssetManagerEditorModule::Get().WriteCollection(InCollectionContainer, FirstAssetName, ShareType, PackageNameSet, true);
 		if (bCollectionSucceeded)
 		{
-			CollectionManager.ReparentCollection(FirstAssetName, ShareType, ParentName, ShareType);
+			InCollectionContainer.ReparentCollection(FirstAssetName, ShareType, ParentName, ShareType);
 		}
 	}
-	return FReply::Handled();
 }
 
 void SMaterialAnalyzer::StartAsyncWork(const FText& WorkText)

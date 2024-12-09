@@ -559,19 +559,19 @@ bool FCollection::TestDynamicQuery(const ITextFilterExpressionContext& InContext
 	return false;
 }
 
-FCollectionStatusInfo FCollection::GetStatusInfo() const
+FCollectionStatusInfo FCollection::GetStatusInfo(bool bIsReadOnly) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FCollection::GetStatusInfo);
 
 	FCollectionStatusInfo StatusInfo;
 
-	StatusInfo.bIsDirty = IsDirty();
+	StatusInfo.bIsDirty = !bIsReadOnly && IsDirty();
 	StatusInfo.bIsEmpty = IsEmpty();
-	StatusInfo.bUseSCC  = bUseSCC;
+	StatusInfo.bUseSCC  = !bIsReadOnly && bUseSCC;
 
 	StatusInfo.NumObjects = ObjectSet.Num();
 
-	if (bUseSCC && ISourceControlModule::Get().IsEnabled())
+	if (StatusInfo.bUseSCC && ISourceControlModule::Get().IsEnabled())
 	{
 		ISourceControlProvider& SourceControlProvider = ISourceControlModule::Get().GetProvider();
 		if (SourceControlProvider.IsAvailable())

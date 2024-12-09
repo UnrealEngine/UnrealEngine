@@ -3,13 +3,12 @@
 
 #include "CollectionViewUtils.h"
 
-#include "CollectionManagerModule.h"
 #include "Containers/Map.h"
 #include "Containers/UnrealString.h"
 #include "CoreGlobals.h"
 #include "HAL/Platform.h"
 #include "HAL/PlatformCrt.h"
-#include "ICollectionManager.h"
+#include "ICollectionContainer.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/CString.h"
 #include "Misc/ConfigCacheIni.h"
@@ -146,7 +145,7 @@ void ClearLegacyColor(const FName InCollectionName, const ECollectionShareType::
 	LegacyCollectionColors.Remove(ColorKeyStr);
 }
 
-bool HasLegacyCustomColors(TArray<FLinearColor>* OutColors)
+bool HasLegacyCustomColors(const ICollectionContainer& InCollectionContainer, TArray<FLinearColor>* OutColors)
 {
 	if(!FPaths::FileExists(GEditorPerProjectIni))
 	{
@@ -158,8 +157,6 @@ bool HasLegacyCustomColors(TArray<FLinearColor>* OutColors)
 	GConfig->GetSection(TEXT("CollectionColor"), Section, GEditorPerProjectIni);
 
 	bool bHasCustom = false;
-	const FCollectionManagerModule& CollectionManagerModule = FCollectionManagerModule::GetModule();
-	const ICollectionManager& CollectionManager = CollectionManagerModule.Get();
 
 	for(FString& EntryStr : Section)
 	{
@@ -182,7 +179,7 @@ bool HasLegacyCustomColors(TArray<FLinearColor>* OutColors)
 		// Ignore any that reference old collections
 		FString CollectionName;
 		ECollectionShareType::Type CollectionType;
-		if(!FromConfigKey(ColorKeyStr, CollectionName, CollectionType) || !CollectionManager.CollectionExists(*CollectionName, CollectionType))
+		if(!FromConfigKey(ColorKeyStr, CollectionName, CollectionType) || !InCollectionContainer.CollectionExists(*CollectionName, CollectionType))
 		{
 			continue;
 		}
@@ -214,9 +211,9 @@ bool HasLegacyCustomColors(TArray<FLinearColor>* OutColors)
 	return bHasCustom;
 }
 
-FLinearColor ResolveColor(const FName InCollectionName, const ECollectionShareType::Type& InCollectionType)
+FLinearColor ResolveColor(const ICollectionContainer& InCollectionContainer, const FName InCollectionName, const ECollectionShareType::Type& InCollectionType)
 {
-	TOptional<FLinearColor> CollectionColor = GetCustomColor(InCollectionName, InCollectionType);
+	TOptional<FLinearColor> CollectionColor = GetCustomColor(&InCollectionContainer, InCollectionName, InCollectionType);
 	if (!CollectionColor)
 	{
 		CollectionColor = GetDefaultColor();
@@ -225,14 +222,14 @@ FLinearColor ResolveColor(const FName InCollectionName, const ECollectionShareTy
 	return CollectionColor.GetValue();
 }
 
-TOptional<FLinearColor> GetCustomColor(const FName InCollectionName, const ECollectionShareType::Type& InCollectionType)
+TOptional<FLinearColor> GetCustomColor(const ICollectionContainer* InCollectionContainer, const FName InCollectionName, const ECollectionShareType::Type& InCollectionType)
 {
-	const FCollectionManagerModule& CollectionManagerModule = FCollectionManagerModule::GetModule();
-	const ICollectionManager& CollectionManager = CollectionManagerModule.Get();
-
 	// First try and use the color set on the collection itself
 	TOptional<FLinearColor> CollectionColor;
-	CollectionManager.GetCollectionColor(InCollectionName, InCollectionType, CollectionColor);
+	if (InCollectionContainer != nullptr)
+	{
+		InCollectionContainer->GetCollectionColor(InCollectionName, InCollectionType, CollectionColor);
+	}
 
 	// Failing that, try and use the legacy local color set for this collection
 	if (!CollectionColor)
@@ -243,30 +240,24 @@ TOptional<FLinearColor> GetCustomColor(const FName InCollectionName, const EColl
 	return CollectionColor;
 }
 
-void SetCustomColor(const FName InCollectionName, const ECollectionShareType::Type& InCollectionType, const TOptional<FLinearColor>& CollectionColor)
+void SetCustomColor(ICollectionContainer& InCollectionContainer, const FName InCollectionName, const ECollectionShareType::Type& InCollectionType, const TOptional<FLinearColor>& CollectionColor)
 {
-	const FCollectionManagerModule& CollectionManagerModule = FCollectionManagerModule::GetModule();
-	ICollectionManager& CollectionManager = CollectionManagerModule.Get();
-
-	if (CollectionManager.SetCollectionColor(InCollectionName, InCollectionType, CollectionColor))
+	if (InCollectionContainer.SetCollectionColor(InCollectionName, InCollectionType, CollectionColor))
 	{
 		// Set correctly, so clear any legacy color
 		ClearLegacyColor(InCollectionName, InCollectionType);
 	}
 }
 
-bool HasCustomColors(TArray<FLinearColor>* OutColors)
+bool HasCustomColors(const ICollectionContainer& InCollectionContainer, TArray<FLinearColor>* OutColors)
 {
-	const FCollectionManagerModule& CollectionManagerModule = FCollectionManagerModule::GetModule();
-	const ICollectionManager& CollectionManager = CollectionManagerModule.Get();
-
 	bool bHasColors = false;
 
 	// First get the colors from the collection manager
-	bHasColors |= CollectionManager.HasCollectionColors(OutColors);
+	bHasColors |= InCollectionContainer.HasCollectionColors(OutColors);
 
 	// Then add in any legacy colors
-	bHasColors |= HasLegacyCustomColors(OutColors);
+	bHasColors |= HasLegacyCustomColors(InCollectionContainer, OutColors);
 
 	return bHasColors;
 }

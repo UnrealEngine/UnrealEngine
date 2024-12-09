@@ -6,6 +6,7 @@
 #include "CollectionManagerModule.h"
 #include "CollectionManagerTypes.h"
 #include "Filters.h"
+#include "ICollectionContainer.h"
 #include "ICollectionManager.h"
 #include "String/ParseTokens.h"
 
@@ -29,12 +30,22 @@ FAssetTextFilter::FAssetTextFilter()
 {
 	FCollectionManagerModule& CollectionManagerModule = FCollectionManagerModule::GetModule();
 
+	CollectionManagerModule.Get().GetCollectionContainers(CollectionContainers);
+
 	// We need to watch for collection changes so that we can keep ReferencedDynamicCollections up-to-date
-	ICollectionManager& Manager = CollectionManagerModule.Get();
-	OnCollectionCreatedHandle = Manager.OnCollectionCreated().AddRaw(this, &FAssetTextFilter::HandleCollectionCreated);
-	OnCollectionDestroyedHandle = Manager.OnCollectionDestroyed().AddRaw(this, &FAssetTextFilter::HandleCollectionDestroyed);
-	OnCollectionRenamedHandle = Manager.OnCollectionRenamed().AddRaw(this, &FAssetTextFilter::HandleCollectionRenamed);
-	OnCollectionUpdatedHandle = Manager.OnCollectionUpdated().AddRaw(this, &FAssetTextFilter::HandleCollectionUpdated);
+	for (const TSharedPtr<ICollectionContainer>& CollectionContainer : CollectionContainers)
+	{
+		FCollectionContainerHandles& Handles = CollectionContainerHandles.AddDefaulted_GetRef();
+
+		Handles.OnIsHiddenChangedHandle = CollectionContainer->OnIsHiddenChanged().AddRaw(this, &FAssetTextFilter::HandleIsHiddenChanged);
+		Handles.OnCollectionCreatedHandle = CollectionContainer->OnCollectionCreated().AddRaw(this, &FAssetTextFilter::HandleCollectionCreated);
+		Handles.OnCollectionDestroyedHandle = CollectionContainer->OnCollectionDestroyed().AddRaw(this, &FAssetTextFilter::HandleCollectionDestroyed);
+		Handles.OnCollectionRenamedHandle = CollectionContainer->OnCollectionRenamed().AddRaw(this, &FAssetTextFilter::HandleCollectionRenamed);
+		Handles.OnCollectionUpdatedHandle = CollectionContainer->OnCollectionUpdated().AddRaw(this, &FAssetTextFilter::HandleCollectionUpdated);
+	}
+
+	OnCollectionContainerCreatedHandle = CollectionManagerModule.Get().OnCollectionContainerCreated().AddRaw(this, &FAssetTextFilter::HandleCollectionContainerCreated);
+	OnCollectionContainerDestroyedHandle = CollectionManagerModule.Get().OnCollectionContainerDestroyed().AddRaw(this, &FAssetTextFilter::HandleCollectionContainerDestroyed);
 }
 
 FAssetTextFilter::~FAssetTextFilter()
@@ -44,11 +55,20 @@ FAssetTextFilter::~FAssetTextFilter()
 	{
 		FCollectionManagerModule& CollectionManagerModule = FCollectionManagerModule::GetModule();
 
-		ICollectionManager& Manager = CollectionManagerModule.Get();
-		Manager.OnCollectionCreated().Remove(OnCollectionCreatedHandle);
-		Manager.OnCollectionDestroyed().Remove(OnCollectionDestroyedHandle);
-		Manager.OnCollectionRenamed().Remove(OnCollectionRenamedHandle);
-		Manager.OnCollectionUpdated().Remove(OnCollectionUpdatedHandle);
+		CollectionManagerModule.Get().OnCollectionContainerCreated().Remove(OnCollectionContainerCreatedHandle);
+		CollectionManagerModule.Get().OnCollectionContainerDestroyed().Remove(OnCollectionContainerDestroyedHandle);
+
+		for (int32 Index = 0; Index < CollectionContainers.Num(); ++Index)
+		{
+			const TSharedPtr<ICollectionContainer>& CollectionContainer = CollectionContainers[Index];
+			FCollectionContainerHandles& Handles = CollectionContainerHandles[Index];
+
+			CollectionContainer->OnIsHiddenChanged().Remove(Handles.OnIsHiddenChangedHandle);
+			CollectionContainer->OnCollectionCreated().Remove(Handles.OnCollectionCreatedHandle);
+			CollectionContainer->OnCollectionDestroyed().Remove(Handles.OnCollectionDestroyedHandle);
+			CollectionContainer->OnCollectionRenamed().Remove(Handles.OnCollectionRenamedHandle);
+			CollectionContainer->OnCollectionUpdated().Remove(Handles.OnCollectionUpdatedHandle);
+		}
 	}
 }
 
@@ -60,7 +80,7 @@ bool FAssetTextFilter::IsEmpty() const
 TSharedPtr<FCompiledAssetTextFilter> FAssetTextFilter::Compile()
 {
 	TSharedPtr<FTextFilterExpressionEvaluator> CompiledEvaluator;
-	TSharedPtr<const TArray<FCollectionNameType>> SharedReferencedDynamicCollections;
+	TSharedPtr<const TArray<FCollectionRef>> SharedReferencedDynamicCollections;
 	if (CustomTextFilters.Num() > 0)
 	{
 		// Combine main filter and custom saved queries with AND semantics
@@ -80,11 +100,11 @@ TSharedPtr<FCompiledAssetTextFilter> FAssetTextFilter::Compile()
 		CompiledEvaluator = MakeShared<FTextFilterExpressionEvaluator>(ETextFilterExpressionEvaluatorMode::Complex);
 		CompiledEvaluator->SetFilterText(FText::FromStringView(Builder.ToView()));
 	
-		TArray<FCollectionNameType> CombinedReferencedDynamicCollections;
-		TextFilterExpressionEvaluator.TestTextFilter(FFrontendFilter_GatherDynamicCollectionsExpressionContext(CombinedReferencedDynamicCollections));
+		TArray<FCollectionRef> CombinedReferencedDynamicCollections;
+		TextFilterExpressionEvaluator.TestTextFilter(FFrontendFilter_GatherDynamicCollectionsExpressionContext(CollectionContainers, CombinedReferencedDynamicCollections));
 		if (CombinedReferencedDynamicCollections.Num())
 		{
-			SharedReferencedDynamicCollections = MakeShared<const TArray<FCollectionNameType>>(MoveTemp(CombinedReferencedDynamicCollections));
+			SharedReferencedDynamicCollections = MakeShared<const TArray<FCollectionRef>>(MoveTemp(CombinedReferencedDynamicCollections));
 		}
 	}
 	else
@@ -93,17 +113,36 @@ TSharedPtr<FCompiledAssetTextFilter> FAssetTextFilter::Compile()
 		if (bReferencedDynamicCollectionsDirty)
 		{
 			ReferencedDynamicCollections.Reset();
-			TextFilterExpressionEvaluator.TestTextFilter(FFrontendFilter_GatherDynamicCollectionsExpressionContext(ReferencedDynamicCollections));
+			TextFilterExpressionEvaluator.TestTextFilter(FFrontendFilter_GatherDynamicCollectionsExpressionContext(CollectionContainers, ReferencedDynamicCollections));
 		}
 		if (ReferencedDynamicCollections.Num())
 		{
-			SharedReferencedDynamicCollections = MakeShared<const TArray<FCollectionNameType>>(ReferencedDynamicCollections);
+			SharedReferencedDynamicCollections = MakeShared<const TArray<FCollectionRef>>(ReferencedDynamicCollections);
+		}
+	}
+
+	TSharedPtr<const TArray<TSharedPtr<ICollectionContainer>>> SharedCollectionContainers;
+	if (!CollectionContainers.IsEmpty())
+	{
+		TArray<TSharedPtr<ICollectionContainer>> TempCollectionContainers;
+		TempCollectionContainers.Reserve(CollectionContainers.Num());
+		for (const TSharedPtr<ICollectionContainer>& CollectionContainer : CollectionContainers)
+		{
+			if (!CollectionContainer->IsHidden())
+			{
+				TempCollectionContainers.Add(CollectionContainer);
+			}
+		}
+
+		if (!TempCollectionContainers.IsEmpty())
+		{
+			SharedCollectionContainers = MakeShared<const TArray<TSharedPtr<ICollectionContainer>>>(MoveTemp(TempCollectionContainers));
 		}
 	}
 
 	// "Include" flags were always propagated to FFrontendFilter_CustomText, we could in theory save that as part of the data, which would mean we would need separate evaluators.
 	return MakeShared<FCompiledAssetTextFilter>(FCompiledAssetTextFilter::FPrivateToken(), CompiledEvaluator.ToSharedRef(), SharedReferencedDynamicCollections,
-		bIncludeClassName, bIncludeAssetPath, bIncludeCollectionNames);
+		SharedCollectionContainers, bIncludeClassName, bIncludeAssetPath, bIncludeCollectionNames);
 }
 
 void FAssetTextFilter::SetCustomTextFilters(TArray<FText> InQueries)
@@ -179,7 +218,73 @@ bool FAssetTextFilter::GetIncludeCollectionNames() const
 	return bIncludeCollectionNames;
 }
 
-void FAssetTextFilter::HandleCollectionCreated(const FCollectionNameType& Collection)
+void FAssetTextFilter::HandleCollectionContainerCreated(const TSharedRef<ICollectionContainer>& CollectionContainer)
+{
+	CollectionContainers.Add(CollectionContainer);
+	FCollectionContainerHandles& Handles = CollectionContainerHandles.AddDefaulted_GetRef();
+
+	Handles.OnIsHiddenChangedHandle = CollectionContainer->OnIsHiddenChanged().AddRaw(this, &FAssetTextFilter::HandleIsHiddenChanged);
+	Handles.OnCollectionCreatedHandle = CollectionContainer->OnCollectionCreated().AddRaw(this, &FAssetTextFilter::HandleCollectionCreated);
+	Handles.OnCollectionDestroyedHandle = CollectionContainer->OnCollectionDestroyed().AddRaw(this, &FAssetTextFilter::HandleCollectionDestroyed);
+	Handles.OnCollectionRenamedHandle = CollectionContainer->OnCollectionRenamed().AddRaw(this, &FAssetTextFilter::HandleCollectionRenamed);
+	Handles.OnCollectionUpdatedHandle = CollectionContainer->OnCollectionUpdated().AddRaw(this, &FAssetTextFilter::HandleCollectionUpdated);
+
+	if (!CollectionContainer->IsHidden())
+	{
+		bReferencedDynamicCollectionsDirty = true;
+
+		// Will trigger a re-filter with the new collections
+		BroadcastChangedEvent();
+	}
+}
+
+void FAssetTextFilter::HandleCollectionContainerDestroyed(const TSharedRef<ICollectionContainer>& CollectionContainer)
+{
+	int32 Index;
+	if (CollectionContainers.Find(CollectionContainer, Index))
+	{
+		{
+			FCollectionContainerHandles& Handles = CollectionContainerHandles[Index];
+
+			CollectionContainer->OnIsHiddenChanged().Remove(Handles.OnIsHiddenChangedHandle);
+			CollectionContainer->OnCollectionCreated().Remove(Handles.OnCollectionCreatedHandle);
+			CollectionContainer->OnCollectionDestroyed().Remove(Handles.OnCollectionDestroyedHandle);
+			CollectionContainer->OnCollectionRenamed().Remove(Handles.OnCollectionRenamedHandle);
+			CollectionContainer->OnCollectionUpdated().Remove(Handles.OnCollectionUpdatedHandle);
+		}
+
+		CollectionContainers.RemoveAt(Index);
+		CollectionContainerHandles.RemoveAt(Index);
+
+		if (ReferencedDynamicCollections.ContainsByPredicate([&CollectionContainer](const FCollectionRef& DynamicCollection)
+			{
+				return DynamicCollection.Container == CollectionContainer;
+			}))
+		{
+			bReferencedDynamicCollectionsDirty = true;
+
+			// Will trigger a re-filter with the new collections
+			BroadcastChangedEvent();
+		}
+	}
+}
+
+void FAssetTextFilter::HandleIsHiddenChanged(ICollectionContainer& CollectionContainer, bool bIsHidden)
+{
+	// Need to refresh when the collection container becomes visible, or it becomes hidden and we are referencing a collection in it.
+	if (!bIsHidden || ReferencedDynamicCollections.ContainsByPredicate([&CollectionContainer](const FCollectionRef& DynamicCollection)
+		{
+			return DynamicCollection.Container.Get() == &CollectionContainer;
+		}))
+	{
+		bReferencedDynamicCollectionsDirty = true;
+
+		// Will trigger a re-filter with the new collections
+		BroadcastChangedEvent();
+	}
+}
+
+void FAssetTextFilter::HandleCollectionCreated(ICollectionContainer& CollectionContainer, const FCollectionNameType& Collection)
 {
 	bReferencedDynamicCollectionsDirty = true;
 
@@ -187,9 +292,14 @@ void FAssetTextFilter::HandleCollectionCreated(const FCollectionNameType& Collec
 	BroadcastChangedEvent();
 }
 
-void FAssetTextFilter::HandleCollectionDestroyed(const FCollectionNameType& Collection)
+void FAssetTextFilter::HandleCollectionDestroyed(ICollectionContainer& CollectionContainer, const FCollectionNameType& Collection)
 {
-	if (ReferencedDynamicCollections.Contains(Collection))
+	if (ReferencedDynamicCollections.ContainsByPredicate([&CollectionContainer, &Collection](const FCollectionRef& DynamicCollection)
+		{
+			return DynamicCollection.Container.Get() == &CollectionContainer &&
+				DynamicCollection.Name == Collection.Name &&
+				DynamicCollection.Type == Collection.Type;
+		}))
 	{
 		bReferencedDynamicCollectionsDirty = true;
 
@@ -199,16 +309,21 @@ void FAssetTextFilter::HandleCollectionDestroyed(const FCollectionNameType& Coll
 }
 
 void FAssetTextFilter::HandleCollectionRenamed(
-	const FCollectionNameType& OriginalCollection, const FCollectionNameType& NewCollection)
+	ICollectionContainer& CollectionContainer, const FCollectionNameType& OriginalCollection, const FCollectionNameType& NewCollection)
 {
-	int32 FoundIndex = INDEX_NONE;
-	if (ReferencedDynamicCollections.Find(OriginalCollection, FoundIndex))
+	for (FCollectionRef& DynamicCollection : ReferencedDynamicCollections)
 	{
-		ReferencedDynamicCollections[FoundIndex] = NewCollection;
+		if (DynamicCollection.Container.Get() == &CollectionContainer &&
+			DynamicCollection.Name == OriginalCollection.Name &&
+			DynamicCollection.Type == OriginalCollection.Type)
+		{
+			DynamicCollection.Name = NewCollection.Name;
+			DynamicCollection.Type = NewCollection.Type;
+		}
 	}
 }
 
-void FAssetTextFilter::HandleCollectionUpdated(const FCollectionNameType& Collection)
+void FAssetTextFilter::HandleCollectionUpdated(ICollectionContainer& CollectionContainer, const FCollectionNameType& Collection)
 {
 	bReferencedDynamicCollectionsDirty = true;
 
@@ -219,17 +334,18 @@ void FAssetTextFilter::HandleCollectionUpdated(const FCollectionNameType& Collec
 FCompiledAssetTextFilter::FCompiledAssetTextFilter(
 	FCompiledAssetTextFilter::FPrivateToken,
 	TSharedRef<const FTextFilterExpressionEvaluator> InSharedEvaluator,
-	TSharedPtr<const TArray<FCollectionNameType>> InSharedReferencedDynamicCollections,
+	TSharedPtr<const TArray<FCollectionRef>> InSharedReferencedDynamicCollections,
+	TSharedPtr<const TArray<TSharedPtr<ICollectionContainer>>> InCollectionContainers,
 	bool InIncludeClassName,
 	bool InIncludeAssetPath,
 	bool InIncludeCollectionNames)
 	: Evaluator(MoveTemp(InSharedEvaluator))
 	, ReferencedDynamicCollections(MoveTemp(InSharedReferencedDynamicCollections))
+	, CollectionContainers(MoveTemp(InCollectionContainers))
 	, bIncludeClassName(InIncludeClassName)
 	, bIncludeAssetPath(InIncludeAssetPath)
 	, bIncludeCollectionNames(InIncludeCollectionNames)
 {
-	CollectionManager = &FCollectionManagerModule::GetModule().Get();
 	TextBuffer.Reserve(2048);
 }
 
@@ -284,27 +400,32 @@ bool FCompiledAssetTextFilter::PassesFilter(FAssetFilterType InItem)
 		}
 	}
 
-	if (CollectionManager && bIncludeCollectionNames)
+	if ((CollectionContainers.IsValid() || ReferencedDynamicCollections.IsValid()) && bIncludeCollectionNames)
 	{
 		FSoftObjectPath ItemCollectionId;
 		if (AssetPtr->TryGetCollectionId(ItemCollectionId))
 		{
-			CollectionManager->GetCollectionsContainingObject(
-				ItemCollectionId,
-				ECollectionShareType::CST_All,
-				AssetCollectionNames,
-				ECollectionRecursionFlags::SelfAndChildren);
+			if (CollectionContainers.IsValid())
+			{
+				for (const TSharedPtr<ICollectionContainer>& CollectionContainer : *CollectionContainers)
+				{
+					CollectionContainer->GetCollectionsContainingObject(
+						ItemCollectionId,
+						ECollectionShareType::CST_All,
+						AssetCollectionNames,
+						ECollectionRecursionFlags::SelfAndChildren);
+				}
+			}
 
 			if (ReferencedDynamicCollections.IsValid())
 			{
 				// Test the dynamic collections from the active query against the current asset
 				// We can do this as a flat list since FFrontendFilter_GatherDynamicCollectionsExpressionContext has already
 				// taken care of processing the recursion
-				for (const FCollectionNameType& DynamicCollection : *ReferencedDynamicCollections)
+				for (const FCollectionRef& DynamicCollection : *ReferencedDynamicCollections)
 				{
 					bool bPassesCollectionFilter = false;
-					CollectionManager->TestDynamicQuery(
-						DynamicCollection.Name, DynamicCollection.Type, *this, bPassesCollectionFilter);
+					DynamicCollection.Container->TestDynamicQuery(DynamicCollection.Name, DynamicCollection.Type, *this, bPassesCollectionFilter);
 					if (bPassesCollectionFilter)
 					{
 						AssetCollectionNames.AddUnique(DynamicCollection.Name);

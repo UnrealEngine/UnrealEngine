@@ -18,7 +18,9 @@
 #include "Toolkits/GlobalEditorCommonCommands.h"
 #include "Styling/SlateIconFinder.h"
 #include "CollectionManagerTypes.h"
+#include "ICollectionContainer.h"
 #include "ICollectionManager.h"
+#include "ICollectionSource.h"
 #include "CollectionManagerModule.h"
 #include "Widgets/SToolTip.h"
 #include "IDocumentation.h"
@@ -433,14 +435,20 @@ FText FAssetEditorToolkit::GetToolTipTextForObject(const UObject* InObject)
 
 		FCollectionManagerModule& CollectionManagerModule = FCollectionManagerModule::GetModule();
 
-		const FString CollectionNames = CollectionManagerModule.Get().GetCollectionsStringForObject(FSoftObjectPath(InObject), ECollectionShareType::CST_All);
-		if (!CollectionNames.IsEmpty())
-		{
-			ToolTipString += TEXT("\n");
+		TArray<TSharedPtr<ICollectionContainer>> CollectionContainers;
+		CollectionManagerModule.Get().GetVisibleCollectionContainers(CollectionContainers);
 
-			ToolTipString += LOCTEXT("ToolTipCollectionsLabel", "Collections").ToString();
-			ToolTipString += TEXT(": ");
-			ToolTipString += CollectionNames;
+		for (const TSharedPtr<ICollectionContainer>& CollectionContainer : CollectionContainers)
+		{
+			const FString CollectionNames = CollectionContainer->GetCollectionsStringForObject(FSoftObjectPath(InObject), ECollectionShareType::CST_All);
+			if (!CollectionNames.IsEmpty())
+			{
+				ToolTipString += TEXT("\n");
+
+				ToolTipString += CollectionContainer->GetCollectionSource()->GetTitle().ToString();
+				ToolTipString += TEXT(": ");
+				ToolTipString += CollectionNames;
+			}
 		}
 	}
 
