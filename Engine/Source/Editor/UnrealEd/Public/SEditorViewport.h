@@ -281,6 +281,12 @@ protected:
 	 */
 	static UNREALED_API bool IsRotateToSurfaceNormalEnabled();
 
+	/**
+	 * Creates a widget showing whether the viewport is active or not
+	 * @param InVisibility visibility attribute, can be used to dynamically hide the widget
+	 */
+	static UNREALED_API TSharedPtr<SWidget> CreateViewportIndicatorWidget(const TAttribute<EVisibility>& InVisibility);
+
 protected:
 	TSharedPtr<SOverlay> ViewportOverlay;
 

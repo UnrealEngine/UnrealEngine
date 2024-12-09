@@ -359,6 +359,13 @@ public:
 				]
 			]
 			+ SVerticalBox::Slot()
+			.MaxHeight(1.0f)
+			[
+				CreateViewportIndicatorWidget(
+					TAttribute<EVisibility>::CreateSP(this, &SCinematicPreviewViewport::OnGetCinematicViewportIndicatorVisibility)
+					).ToSharedRef()
+			]
+			+ SVerticalBox::Slot()
 			.AutoHeight()
 			[
 				SNew(SBox)
@@ -391,6 +398,13 @@ public:
 	{
 		const EVisibility ViewportContentVisibility = SLevelViewport::OnGetViewportContentVisibility();
 		return ViewportContentVisibility == EVisibility::Visible ? EVisibility::HitTestInvisible : ViewportContentVisibility;
+	}
+
+	virtual EVisibility OnGetFocusedViewportIndicatorVisibility() const override { return EVisibility::Collapsed; }
+
+	EVisibility OnGetCinematicViewportIndicatorVisibility() const
+	{
+		return SLevelViewport::OnGetFocusedViewportIndicatorVisibility();
 	}
 
 private:

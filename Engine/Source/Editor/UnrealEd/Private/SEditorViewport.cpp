@@ -108,13 +108,6 @@ void SEditorViewport::Construct( const FArguments& InArgs )
 	];
 	// clang-format on
 
-	// This makes a gradient that displays whether or not a viewport is active
-	FLinearColor ActiveBorderColor = FAppStyle::Get().GetSlateColor("EditorViewport.ActiveBorderColor").GetSpecifiedColor();
-	FLinearColor ActiveBorderColorTransparent = ActiveBorderColor;
-	ActiveBorderColorTransparent.A = 0.0f;
-
-	static TArray<FLinearColor> GradientStops{ ActiveBorderColorTransparent, ActiveBorderColor, ActiveBorderColorTransparent };
-
 	// clang-format off
 	ViewportOverlay->AddSlot()
 	.VAlign(VAlign_Top)
@@ -124,9 +117,9 @@ void SEditorViewport::Construct( const FArguments& InArgs )
 		.MaxDesiredHeight(1.0f)
 		.MinDesiredHeight(1.0f)
 		[
-			SNew(SComplexGradient)
-			.GradientColors(GradientStops)
-			.Orientation(EOrientation::Orient_Vertical)
+			CreateViewportIndicatorWidget(
+				TAttribute<EVisibility>::CreateSP(this, &SEditorViewport::OnGetFocusedViewportIndicatorVisibility)
+				).ToSharedRef()
 		]
 	];
 	// clang-format on
@@ -961,6 +954,25 @@ bool SEditorViewport::IsRotateToSurfaceNormalEnabled()
 {
 	const auto& Settings = GetDefault<ULevelEditorViewportSettings>()->SnapToSurface;
 	return Settings.bSnapRotation;
+}
+
+TSharedPtr<SWidget> SEditorViewport::CreateViewportIndicatorWidget(const TAttribute<EVisibility>& InVisibility)
+{
+	// This makes a gradient that displays whether a viewport is active
+	static FLinearColor ActiveBorderColor =
+		FAppStyle::Get().GetSlateColor("EditorViewport.ActiveBorderColor").GetSpecifiedColor();
+	static FLinearColor ActiveBorderColorTransparent(ActiveBorderColor.R, ActiveBorderColor.G, ActiveBorderColor.B, 0.0f);
+	static TArray<FLinearColor> GradientStops{ ActiveBorderColorTransparent, ActiveBorderColor, ActiveBorderColorTransparent };
+
+	return SNew(SBox)
+		.Visibility(InVisibility)
+		.MaxDesiredHeight(1.0f)
+		.MinDesiredHeight(1.0f)
+		[
+			SNew(SComplexGradient)
+			.GradientColors(GradientStops)
+			.Orientation(EOrientation::Orient_Vertical)
+		];
 }
 
 bool SEditorViewport::IsPreviewingScreenPercentage() const
