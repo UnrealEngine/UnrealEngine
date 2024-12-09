@@ -68693,7 +68693,7 @@
     <File Name="Engine/Extras/VirtualProduction/TextureShare/TextureShareSDK/Binaries/Win64/tbbmalloc.dll" Hash="9dcc3060f706b0883ddc06480801539de5e163a1" />
     <File Name="Engine/Extras/VisualStudioDebugging/Unreal.natjmc" Hash="56af1e9ba643a9fe89c247c43acf81061d2f36d6" />
     <File Name="Engine/Extras/VisualStudioDebugging/Unreal.natstepfilter" Hash="a4e802ca026b253934f6da1fcfbe47ff8c716679" />
-    <File Name="Engine/Extras/VisualStudioDebugging/Unreal.natvis" Hash="486cfdcd48902d06f84e957ad3544f899423dd74" />
+    <File Name="Engine/Extras/VisualStudioDebugging/Unreal.natvis" Hash="681e2e865992ad39f4565271bf00cc5bd60d7b78" />
     <File Name="Engine/Extras/VisualStudioDebugging/Unreal_Android_Nsight.dat" Hash="c01c55169bdb536668daeacc40fdb9a27285bcc0" />
     <File Name="Engine/Extras/VisualStudioDebugging/usertype.dat_ForHLSL" Hash="91508b9be568c428f174c0ef1c421415e4e38b26" />
     <File Name="Engine/Extras/VisualStudioSnippets/Community/DocsTeam_ExampleSnippetPrj.zip" Hash="c1f6a21b73f9f15142253c350233ee41502f340f" />
@@ -122943,7 +122943,6 @@
     <Blob Hash="4868bf18470a11df7f3f420fbe4fa919a1827abf" Size="1518" PackHash="830ccc134f8ffeba50f1db0095689c5e507fe906" PackOffset="556989" />
     <Blob Hash="4869c9fc737783b5a5f6d89d6c46d246a308b245" Size="3777" PackHash="5d0d5da738d53a35070172280b2e8394516f169c" PackOffset="1801438" />
     <Blob Hash="486b44f700dc1e4f30b34cd2f22f3aa4e9d79c8e" Size="211" PackHash="c44aa71efe452139feac9277984758de17261a91" PackOffset="2020783" />
-    <Blob Hash="486cfdcd48902d06f84e957ad3544f899423dd74" Size="265859" PackHash="9b853b4c46a1d9eb554a5f55e7672fd5ad9aa830" PackOffset="8" />
     <Blob Hash="486e0eef71b2b988fe76986f881b395e3f37b425" Size="20562" PackHash="a238c4ea483130097a8cecb12c26c4369f16807f" PackOffset="476583" />
     <Blob Hash="486f30ba705c17005dc65ea4474cc612ac6f537b" Size="2078946" PackHash="5d418e9b633db8a5e5b0ee6b64d66215cba746a4" PackOffset="8" />
     <Blob Hash="48711f8af0cec3c2ed0487a467572b3969d2d68b" Size="982" PackHash="c88e257c0a2e9ba0049babe50374dd7c3c3b7fbe" PackOffset="2024559" />
@@ -130916,6 +130915,7 @@
     <Blob Hash="681bbb0fd7d1cdde3349af58e07c1255a66ec21a" Size="2030" PackHash="4b6b5d2c6f67f1e74382bf1f42e903311a5fa5a9" PackOffset="160726" />
     <Blob Hash="681c65054a65e1ffc57ef8048c49e8aba0c294f0" Size="77975" PackHash="9a3d2b077295304b95ced6a529292378b9ee66bf" PackOffset="8" />
     <Blob Hash="681d0e7f85e4c8b9241a3086962c67e21203f364" Size="60437" PackHash="7e3cb187edf20e2634837cf1016920185063e3d6" PackOffset="457929" />
+    <Blob Hash="681e2e865992ad39f4565271bf00cc5bd60d7b78" Size="269814" PackHash="4c49f28a544de6c2a5f873e3d084e48492677095" PackOffset="8" />
     <Blob Hash="681eb4702f0c864284d58bc8360609ddba527236" Size="162" PackHash="4fd5e6b3e5968fbc7d109a13f1a108502536b346" PackOffset="476197" />
     <Blob Hash="68215cfd40cfb2f346afc2a487eaf5ea3aa194e3" Size="2007880" PackHash="1e174a4e6381296d56a6b0728d6c04fb16ccb31a" PackOffset="8" />
     <Blob Hash="68251ba9b7dbaaba60c2117228f687a53d84c6fb" Size="21201" PackHash="28a49e49442eef625f1b6d97a9d0794dbcb34a4a" PackOffset="8" />
@@ -172130,6 +172130,7 @@
     <Pack Hash="4c3f326748180eb0871342fa1a5ad891e7110ace" Size="1764102" CompressedSize="395984" RemotePath="UnrealEngine-30817716" />
     <Pack Hash="4c3f6e00f0831d613b8659f2e58fbfa9c5e9f80a" Size="2083440" CompressedSize="976832" RemotePath="UnrealEngine-33808901" />
     <Pack Hash="4c40dd21e3a2b3aa301898830d55ec4954ca06a1" Size="7208554" CompressedSize="1665758" RemotePath="UnrealEngine-25357016" />
+    <Pack Hash="4c49f28a544de6c2a5f873e3d084e48492677095" Size="269822" CompressedSize="31754" RemotePath="UnrealEngine-38659233" />
     <Pack Hash="4c4a06b5b584616bcaf9161469d29711dafa19b7" Size="244495" CompressedSize="48357" RemotePath="UnrealEngine-34901724" />
     <Pack Hash="4c4deb3997c9edaa8819a62bfdc8e4c96ba4f14a" Size="287394" CompressedSize="49079" RemotePath="UnrealEngine-25357016" />
     <Pack Hash="4c54a2cc40f3c3e1cd38a91ad9236226c2513214" Size="2024531" CompressedSize="639614" RemotePath="UnrealEngine-25357016" />
