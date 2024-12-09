@@ -801,6 +801,14 @@
 			"property": "$.Payload.Duration",
 			"function": "Average",
 			"interval": "00:30:00"
+		},
+		{
+			"id": "debug-probe",
+			"filter": "$[?(@.Payload.SchemaVersion >= 0 )]",
+			"groupBy": "$.Payload.Build_BranchName,$.Payload.Session_Label,$.Payload.EventName",
+			"property": "$.Payload.SchemaVersion",
+			"function": "Sum",
+			"interval": "00:05:00"
 		}
 	]
 }

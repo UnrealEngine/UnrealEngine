@@ -61,6 +61,14 @@
 					"group": "StepName"
 				},
 				{
+					"name": "EventName",
+					"group": "Event"
+				},
+				{
+					"name": "Session_Label",
+					"group": "Label"
+				},
+				{
 					"name": "Target",
 					"group": "Target",
 					"defaults": [
@@ -566,7 +574,16 @@
 									"id": "core-content-virtualization-mp"
 								}
 							]
-						}
+						},
+						{
+							"name": "Debug",
+							"display": "Value",
+							"metrics": [
+								{
+									"id": "debug-probe"
+								}
+							]
+						}		
 					]
 				},
 				{
