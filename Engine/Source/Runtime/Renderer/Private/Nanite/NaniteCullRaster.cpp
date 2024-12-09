@@ -396,7 +396,7 @@ static bool CanUseShaderBundleWorkGraphHW(EShaderPlatform Platform)
 
 static bool UseWorkGraphForRasterBundles(EShaderPlatform Platform)
 {
-	return CVarNaniteBundleRaster.GetValueOnRenderThread() != 0 && CVarNaniteBundleEmulation.GetValueOnRenderThread() == 0;
+	return CVarNaniteBundleRaster.GetValueOnRenderThread() != 0 && CVarNaniteBundleEmulation.GetValueOnRenderThread() == 0 && CanUseShaderBundleWorkGraph(Platform);
 }
 
 static DynamicRenderScaling::FHeuristicSettings GetDynamicNaniteScalingPrimarySettings()
