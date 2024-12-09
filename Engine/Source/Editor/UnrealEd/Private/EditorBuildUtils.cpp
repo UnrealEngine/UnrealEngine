@@ -48,6 +48,7 @@
 #include "UObject/UObjectIterator.h"
 #include "VirtualTexturingEditorModule.h"
 #include "Components/RuntimeVirtualTextureComponent.h"
+#include "LandscapeEditTypes.h"
 #include "LandscapeSubsystem.h"
 #include "ShaderCompilerCore.h"
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -1865,7 +1866,7 @@ void FEditorBuildUtils::EditorBuildAllLandscape(UWorld* InWorld)
 	{
 		if (ULandscapeSubsystem* LandscapeSubsystem = InWorld->GetSubsystem<ULandscapeSubsystem>())
 		{
-			LandscapeSubsystem->BuildAll();
+			LandscapeSubsystem->BuildAll(UE::Landscape::EBuildFlags::WriteFinalLog);
 		}
 	}
 }

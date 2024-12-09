@@ -12,6 +12,11 @@
 class FLandscapeGrassWeightExporter;
 struct FScopedSlowTask;
 
+namespace UE::Landscape
+{
+	enum class EBuildFlags : uint8;
+} // namespace UE::Landscape
+
 class FAsyncFetchTask : public FNonAbandonableTask
 {
 public:
@@ -43,7 +48,9 @@ public:
 
 #if WITH_EDITOR
 	/** Synchronously build all grass maps on all proxies in the world */
+	UE_DEPRECATED(5.6, "Use the function with the EBuildFlags param")
 	LANDSCAPE_API void Build();
+	LANDSCAPE_API void Build(UE::Landscape::EBuildFlags InBuildFlags);
 	
 	/** Return the number of landscape components in the world that have grass map data that is not up to date (NOT including components missing grass map data altogether) */
 	LANDSCAPE_API int32 GetOutdatedGrassMapCount(bool bInForceUpdate = true) const;

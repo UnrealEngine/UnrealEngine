@@ -81,7 +81,6 @@ LandscapeEditLayers.cpp: Landscape editing layers mode
 #include "TextureCompiler.h"
 #include "Editor.h"
 #include "LandscapeNotification.h"
-#include "LandscapeSubsystem.h"
 #include "ObjectCacheContext.h"
 #include "Components/RuntimeVirtualTextureComponent.h"
 #include "UnrealEdGlobals.h" // GUnrealEd
@@ -12062,6 +12061,9 @@ bool ALandscapeProxy::RemoveObsoleteLayers(const TSet<FGuid>& InExistingLayers)
 
 	bool bModified = false;
 
+	ULandscapeSubsystem* LandscapeSubsystem = GetWorld()->GetSubsystem<ULandscapeSubsystem>();
+	checkf(LandscapeSubsystem != nullptr, TEXT("RemoveObsoleteLayers can only be called when a subsystem is available"));
+
 	for (const TPair<FGuid, FName>& LayerGuidAndName : ComponentLayers)
 	{
 		if (!InExistingLayers.Contains(LayerGuidAndName.Key))
@@ -12074,8 +12076,8 @@ bool ALandscapeProxy::RemoveObsoleteLayers(const TSet<FGuid>& InExistingLayers)
 				->AddToken(FUObjectToken::Create(this, FText::FromString(GetActorNameOrLabel())))
 				->AddToken(FTextToken::Create(FText::Format(LOCTEXT("MapCheck_Message_LandscapeProxyObsoleteLayer","Layer '{LayerName}' ('{LayerGuid}') was removed from LandscapeProxy because it doesn't match any of the Target Layers. Saving will remove this data for good."), Arguments)))
 				->AddToken(FActionToken::Create(LOCTEXT("MapCheck_RemoveObsoleteLayers", "Save Modified Landscapes"), LOCTEXT("MapCheck_RemoveObsoleteLayers_Desc", "Saves the modified landscape proxy actors"),
-					FOnActionTokenExecuted::CreateStatic(&UE::Landscape::SaveModifiedLandscapes),
-					FCanExecuteActionToken::CreateStatic(&UE::Landscape::HasModifiedLandscapes),
+					FOnActionTokenExecuted::CreateUObject(LandscapeSubsystem, &ULandscapeSubsystem::SaveModifiedLandscapes, UE::Landscape::EBuildFlags::WriteFinalLog),
+					FCanExecuteActionToken::CreateUObject(LandscapeSubsystem, &ULandscapeSubsystem::HasModifiedLandscapes),
 					/*bInSingleUse = */false))
 				->AddToken(FMapErrorToken::Create(FMapErrors::LandscapeComponentPostLoad_Warning));
 
