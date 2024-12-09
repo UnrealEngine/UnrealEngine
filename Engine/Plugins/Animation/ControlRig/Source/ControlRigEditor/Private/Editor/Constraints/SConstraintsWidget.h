@@ -16,8 +16,21 @@ class UTickableTransformConstraint;
 class AActor;
 class SConstraintsCreationWidget;
 class SConstraintsEditionWidget;
+class SComboButton;
 class ISequencer;
+
 DECLARE_DELEGATE(FOnConstraintCreated);
+
+/**
+ * FConstrainable is a UObject/Socket wrapper used to represent the future transformable handle 
+ */
+struct FConstrainable
+{
+	TWeakObjectPtr<AActor> Actor = nullptr;
+	TWeakObjectPtr<UObject> Object = nullptr;
+	FName Socket = NAME_None;
+};
+DECLARE_DELEGATE_RetVal(FConstrainable, FOnGetConstrainable);
 
 /**
  * FConstraintInfo
@@ -77,6 +90,7 @@ public:
 	SLATE_BEGIN_ARGS(SConstraintMenuEntry){}
 
 		SLATE_EVENT(FOnConstraintCreated, OnConstraintCreated)
+		SLATE_EVENT(FOnGetConstrainable, OnGetParent)
 	
 	SLATE_END_ARGS()
 
@@ -97,11 +111,17 @@ public:
 	
 private:
 
+	/** Uses the current selected parent or pick a new one if none has been set. */
+	FReply CreateFromSelectionOrPicker(const bool bUseDefault) const;
+	
 	/** Activates the ActorPickerMode to pick a parent in the viewport. */
 	FReply CreateSelectionPicker(const bool bUseDefault) const;
 
 	/** Delegate triggered when a new constraint has been created. */
 	FOnConstraintCreated OnConstraintCreated;
+
+	/** Delegate to get constrainable parent data. */
+	FOnGetConstrainable OnGetParent;
 
 	/** Creates a widget to edit the constraint default properties. */
 	TSharedRef<SWidget> GenerateConstraintDefaultWidget();
@@ -109,7 +129,7 @@ private:
 	/** Creates the constraint between the current selection and the picked actor. */
 	static void CreateConstraint(
 		AActor* InParent,
-		FOnConstraintCreated InDelegate,
+		const FOnConstraintCreated& InDelegate,
 		const ETransformConstraintType InConstraintType,
 		const bool bUseDefault);
 
@@ -298,9 +318,28 @@ public:
 
 	/** Notify from sequencer changed. */
 	void SequencerChanged(const TWeakPtr<ISequencer>& InNewSequencer);
-	
+
+	/** Resets the selected parent data. */
+	void ResetParent();
+
+	/** Returns the parent that has been set using the chooser widget. */
+	const FConstrainable& GetParent() const;
+	bool IsParentValid() const;
+
 private:
 
+	/** Updates the current constrainable parent data. */
+	void UpdateParent(AActor* InActor);
+
+	/** Constrainable parent data to be sued to create a new constraint. */
+	FConstrainable ConstrainableParent;
+
+	/** Widgets to set the constrainable parent without using the picker. */
+	TSharedRef<SWidget> OnGetParentMenuContent();
+	TSharedPtr<SComboButton> GetActorChooserWidget();
+	TSharedRef<SWidget> GetUseSelectedActorWidget();
+	void OnParentMenuOpenChanged(bool bOpened);
+	
 	/** Generates a widget for the specified item */
 	TSharedRef<ITableRow> OnGenerateWidgetForItem(ItemSharedPtr InItem, const TSharedRef<STableViewBase>& OwnerTable);
 
@@ -321,6 +360,7 @@ private:
 	bool SequencerTimeChanged();
 	FQualifiedFrameTime SequencerLastTime;
 
+	TSharedPtr<SComboButton> ActorSelectionButtons;
 };
 
 /** Widget allowing baking of constraints */

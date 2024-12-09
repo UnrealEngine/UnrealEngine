@@ -382,7 +382,6 @@ void SControlRigEditModeTools::Construct(const FArguments& InArgs, TSharedPtr<FC
 				.AreaTitle(LOCTEXT("ConstraintsWidget", "Constraints"))
 				.AreaTitleFont(FAppStyle::GetFontStyle("DetailsView.CategoryFontStyle"))
 				.BorderBackgroundColor(FLinearColor(.6f, .6f, .6f))
-				.Padding(FMargin(8.f))
 				.HeaderContent()
 				[
 					SNew(SHorizontalBox)
@@ -1165,18 +1164,27 @@ FReply SControlRigEditModeTools::HandleAddConstraintClicked()
 	{
 		const TSharedRef<SConstraintMenuEntry> Entry =
 			SNew(SConstraintMenuEntry, InConstraintType)
-		.OnConstraintCreated_Lambda([this]()
-		{
-			// magic number to auto expand the widget when creating a new constraint. We keep that number below a reasonable
-			// threshold to avoid automatically creating a large number of items (this can be style done by the user) 
-			static constexpr int32 NumAutoExpand = 20;
-			const int32 NumItems = ConstraintsEditionWidget ? ConstraintsEditionWidget->RefreshConstraintList() : 0;	
-			if (ConstraintPickerExpander && NumItems < NumAutoExpand)
+			.OnConstraintCreated_Lambda([this]()
 			{
-				ConstraintPickerExpander->SetExpanded(true);
-			}
-		});
-		MenuBuilder.AddWidget(Entry, FText::GetEmpty(), true);
+				// magic number to auto expand the widget when creating a new constraint. We keep that number below a reasonable
+				// threshold to avoid automatically creating a large number of items (this can be style done by the user) 
+				static constexpr int32 NumAutoExpand = 20;
+				const int32 NumItems = ConstraintsEditionWidget ? ConstraintsEditionWidget->RefreshConstraintList() : 0;	
+				if (ConstraintPickerExpander && NumItems < NumAutoExpand)
+				{
+					ConstraintPickerExpander->SetExpanded(true);
+				}
+				if (ConstraintsEditionWidget)
+				{
+					ConstraintsEditionWidget->ResetParent(); 
+				}
+			})
+			.OnGetParent_Lambda([this]()
+			{
+				static const FConstrainable InvalidParent;
+				return ConstraintsEditionWidget ? ConstraintsEditionWidget->GetParent() : InvalidParent;
+			});
+			MenuBuilder.AddWidget(Entry, FText::GetEmpty(), true);
 	};
 	
 	MenuBuilder.BeginSection("CreateConstraint", LOCTEXT("CreateConstraintHeader", "Create New..."));
