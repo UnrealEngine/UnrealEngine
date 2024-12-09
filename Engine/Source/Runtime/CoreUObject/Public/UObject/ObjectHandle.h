@@ -356,7 +356,7 @@ namespace UE::CoreUObject::Private
 	inline FObjectHandle MakeObjectHandle(UObject* Object)
 	{
 #if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE
-		{ return { UPTRINT(Object) }; }
+		return { UPTRINT(Object) };
 #elif UE_WITH_REMOTE_OBJECT_HANDLE
 		return FObjectHandle(Object);
 #else
