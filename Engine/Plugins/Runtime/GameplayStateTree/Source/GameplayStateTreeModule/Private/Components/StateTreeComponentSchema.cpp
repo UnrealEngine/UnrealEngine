@@ -162,7 +162,7 @@ bool UStateTreeComponentSchema::SetContextRequirements(UBrainComponent& BrainCom
 		return false;
 	}
 
-	FContextDataSetter ContextDataSetter = { gsl::make_not_null(&BrainComponent), Context };
+	FContextDataSetter ContextDataSetter = FContextDataSetter(&BrainComponent, Context);
 	ContextDataSetter.GetSchema()->SetContextData(ContextDataSetter, bLogErrors);
 
 	bool bResult = Context.AreContextDataViewsValid();

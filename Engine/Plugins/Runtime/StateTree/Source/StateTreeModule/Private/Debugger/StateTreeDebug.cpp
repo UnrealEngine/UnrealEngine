@@ -27,7 +27,7 @@ FNodeDelegate OnTickTask_AnyThread;
 FNodeDelegate OnTaskExitState_AnyThread;
 FEventSentDelegate OnEventSent_AnyThread;
 
-FNodeReference::FNodeReference(const gsl::not_null<const UStateTree*> InStateTree, const FStateTreeIndex16 InNodeIndex)
+FNodeReference::FNodeReference(TNotNull<const UStateTree*> InStateTree, const FStateTreeIndex16 InNodeIndex)
 	: StateTree(InStateTree)
 	, Index(InNodeIndex)
 {
@@ -148,7 +148,7 @@ void TaskExitState(const FStateTreeExecutionContext& ExecutionContext, const FNo
 	Private::NodeExit(ExecutionContext, Node, OnTaskExitState_AnyThread);
 }
 
-void EventSent(const FStateTreeMinimalExecutionContext& ExecutionContext, const gsl::not_null<const UStateTree*> StateTree, const FGameplayTag Tag, const FConstStructView Payload, const FName Origin)
+void EventSent(const FStateTreeMinimalExecutionContext& ExecutionContext, TNotNull<const UStateTree*> StateTree, const FGameplayTag Tag, const FConstStructView Payload, const FName Origin)
 {
 	OnEventSent_AnyThread.Broadcast(ExecutionContext, FEventSentDelegateArgs{ .StateTree = StateTree, .Tag = Tag, .Payload = Payload, .Origin = Origin });
 }

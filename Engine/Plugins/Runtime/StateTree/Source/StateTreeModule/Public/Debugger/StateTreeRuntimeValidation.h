@@ -30,7 +30,7 @@ public:
 	FRuntimeValidation() = default;
 
 #if WITH_STATETREE_DEBUG
-	FRuntimeValidation(gsl::not_null<FRuntimeValidationInstanceData*> Instance);
+	FRuntimeValidation(TNotNull<FRuntimeValidationInstanceData*> Instance);
 	FRuntimeValidationInstanceData* GetInstanceData() const;
 #endif
 

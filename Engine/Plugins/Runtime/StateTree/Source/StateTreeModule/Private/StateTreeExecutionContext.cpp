@@ -5748,7 +5748,7 @@ bool FStateTreeWeakExecutionContext::FinishTask(const FStateTreeWeakTaskRef& Tas
 	return bCompleted;
 }
 
-void FStateTreeWeakExecutionContext::ScheduleNextTick(gsl::not_null<UObject*> Owner, gsl::not_null<const UStateTree*> RootStateTree, FStateTreeInstanceStorage& Storage)
+void FStateTreeWeakExecutionContext::ScheduleNextTick(TNotNull<UObject*> Owner, TNotNull<const UStateTree*> RootStateTree, FStateTreeInstanceStorage& Storage)
 {
 	TInstancedStruct<FStateTreeExecutionExtension>& ExecutionExtension = Storage.GetMutableExecutionState().ExecutionExtension;
 	if (RootStateTree->IsScheduledTickAllowed() && ExecutionExtension.IsValid())

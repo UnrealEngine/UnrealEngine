@@ -90,8 +90,8 @@ namespace UE::StateTree::Debug
 {
 	struct FNodeReference
 	{
-		explicit FNodeReference(gsl::not_null<const UStateTree*> InStateTree, FStateTreeIndex16 InNodeIndex);
-		gsl::not_null<const UStateTree*> StateTree;
+		explicit FNodeReference(TNotNull<const UStateTree*> InStateTree, FStateTreeIndex16 InNodeIndex);
+		TNotNull<const UStateTree*> StateTree;
 		FStateTreeIndex16 Index;
 	};
 
@@ -103,7 +103,7 @@ namespace UE::StateTree::Debug
 
 	struct FEventSentDelegateArgs
 	{
-		gsl::not_null<const UStateTree*> StateTree;
+		TNotNull<const UStateTree*> StateTree;
 		FGameplayTag Tag;
 		FConstStructView Payload;
 		FName Origin;
@@ -127,7 +127,7 @@ namespace UE::StateTree::Debug
 	void TaskTick(const FStateTreeExecutionContext& ExecutionContext, FNodeReference Node);
 	void TaskExitState(const FStateTreeExecutionContext& ExecutionContext, FNodeReference Node);
 
-	void EventSent(const FStateTreeMinimalExecutionContext& ExecutionContext, gsl::not_null<const UStateTree*> StateTree, FGameplayTag Tag, FConstStructView Payload, FName Origin);
+	void EventSent(const FStateTreeMinimalExecutionContext& ExecutionContext, TNotNull<const UStateTree*> StateTree, FGameplayTag Tag, FConstStructView Payload, FName Origin);
 
 	void EnterPhase(const FStateTreeExecutionContext& ExecutionContext, EStateTreeUpdatePhase Phase, FStateTreeStateHandle StateHandle);
 	void ExitPhase(const FStateTreeExecutionContext& ExecutionContext, EStateTreeUpdatePhase Phase, FStateTreeStateHandle StateHandle);

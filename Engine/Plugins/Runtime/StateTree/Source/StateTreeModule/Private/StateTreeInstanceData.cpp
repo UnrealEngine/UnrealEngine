@@ -207,7 +207,7 @@ void FStateTreeInstanceStorage::AddTransitionRequest(const UObject* Owner, const
 	TransitionRequests.Add(Request);
 }
 
-void FStateTreeInstanceStorage::MarkDelegateAsBroadcasted(FStateTreeDelegateDispatcher Dispatcher, gsl::not_null<const UStateTree*> BelongingStateTree)
+void FStateTreeInstanceStorage::MarkDelegateAsBroadcasted(FStateTreeDelegateDispatcher Dispatcher, TNotNull<const UStateTree*> BelongingStateTree)
 {
 	BroadcastedDelegates.Add({BelongingStateTree, Dispatcher.GetDelegateID()});
 }

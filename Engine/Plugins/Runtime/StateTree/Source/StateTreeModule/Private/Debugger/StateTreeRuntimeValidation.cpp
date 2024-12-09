@@ -223,7 +223,7 @@ void FRuntimeValidationInstanceData::ValidatesTreeNodes(const UStateTree* InNewS
 
 
 #if WITH_STATETREE_DEBUG
-FRuntimeValidation::FRuntimeValidation(gsl::not_null<FRuntimeValidationInstanceData*> Instance)
+FRuntimeValidation::FRuntimeValidation(TNotNull<FRuntimeValidationInstanceData*> Instance)
 	: RuntimeValidationData(Instance)
 {
 }

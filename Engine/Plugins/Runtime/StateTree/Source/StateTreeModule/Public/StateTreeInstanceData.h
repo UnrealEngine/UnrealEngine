@@ -157,7 +157,7 @@ struct STATETREEMODULE_API FStateTreeInstanceStorage
 	void AddTransitionRequest(const UObject* Owner, const FStateTreeTransitionRequest& Request);
 
 	/** Marks delegate as broadcasted. */
-	void MarkDelegateAsBroadcasted(FStateTreeDelegateDispatcher Dispatcher, gsl::not_null<const UStateTree*> BelongingStateTree);
+	void MarkDelegateAsBroadcasted(FStateTreeDelegateDispatcher Dispatcher, TNotNull<const UStateTree*> BelongingStateTree);
 
 	/** @return true if the delegate of the given index was broadcasted. */
 	bool IsDelegateBroadcasted(FStateTreeIndex16 DispatcherID, const FStateTreeExecutionFrame& BelongingFrame) const;

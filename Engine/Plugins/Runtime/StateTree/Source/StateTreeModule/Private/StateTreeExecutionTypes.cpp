@@ -166,8 +166,8 @@ float FStateTreeScheduledTick::GetTickRate() const
 	return NextDeltaTime;
 }
 
-FStateTreeDelegateActiveListeners::FActiveListener::FActiveListener(FStateTreeDelegateListener InListener, FSimpleDelegate InDelegate, gsl::not_null<const UStateTree*> InFrameStateTree, FStateTreeStateHandle InFrameRootState, FStateTreeStateHandle InOwningState, FStateTreeIndex16 InOwningNodeIndex)
-	: FrameStateTree(InFrameStateTree.get())
+FStateTreeDelegateActiveListeners::FActiveListener::FActiveListener(FStateTreeDelegateListener InListener, FSimpleDelegate InDelegate, TNotNull<const UStateTree*> InFrameStateTree, FStateTreeStateHandle InFrameRootState, FStateTreeStateHandle InOwningState, FStateTreeIndex16 InOwningNodeIndex)
+	: FrameStateTree(InFrameStateTree)
 	, Delegate(MoveTemp(InDelegate))
 	, DispatcherID(InListener.GetBoundDispatcherID())
 	, ListenerID(InListener.GetListenerID())
@@ -181,7 +181,7 @@ FStateTreeDelegateActiveListeners::~FStateTreeDelegateActiveListeners()
 	check(BroadcastingLockCount == 0);
 }
 
-bool FStateTreeDelegateActiveListeners::AddListener(FStateTreeDelegateListener Listener, FSimpleDelegate Delegate, gsl::not_null<const UStateTree*> FrameStateTree, FStateTreeStateHandle FrameRootState, FStateTreeStateHandle OwningState, FStateTreeIndex16 OwningNodeIndex)
+bool FStateTreeDelegateActiveListeners::AddListener(FStateTreeDelegateListener Listener, FSimpleDelegate Delegate, TNotNull<const UStateTree*> FrameStateTree, FStateTreeStateHandle FrameRootState, FStateTreeStateHandle OwningState, FStateTreeIndex16 OwningNodeIndex)
 {
 	check(Listener.IsValid());
 
@@ -197,7 +197,7 @@ bool FStateTreeDelegateActiveListeners::AddListener(FStateTreeDelegateListener L
 	return true;
 }
 
-void FStateTreeDelegateActiveListeners::RemoveListener(FStateTreeDelegateListener Listener, gsl::not_null<const UStateTree*> FrameStateTree)
+void FStateTreeDelegateActiveListeners::RemoveListener(FStateTreeDelegateListener Listener, TNotNull<const UStateTree*> FrameStateTree)
 {
 	check(Listener.IsValid());
 
@@ -232,7 +232,7 @@ void FStateTreeDelegateActiveListeners::RemoveListenersByPredicate(TFunctionRef<
 		});
 }
 
-void FStateTreeDelegateActiveListeners::BroadcastDelegate(FStateTreeDelegateDispatcher Dispatcher, gsl::not_null<const UStateTree*> FrameStateTree, const FStateTreeExecutionState& Exec)
+void FStateTreeDelegateActiveListeners::BroadcastDelegate(FStateTreeDelegateDispatcher Dispatcher, TNotNull<const UStateTree*> FrameStateTree, const FStateTreeExecutionState& Exec)
 {
 	check(Dispatcher.IsValid());
 

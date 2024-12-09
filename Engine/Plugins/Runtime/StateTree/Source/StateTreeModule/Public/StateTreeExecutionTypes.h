@@ -617,16 +617,16 @@ struct STATETREEMODULE_API FStateTreeDelegateActiveListeners
 	~FStateTreeDelegateActiveListeners();
 
 	/** Adds the listener to the list. */
-	bool AddListener(FStateTreeDelegateListener Listener, FSimpleDelegate Delegate, gsl::not_null<const UStateTree*> FrameStateTree, FStateTreeStateHandle FrameRootState, FStateTreeStateHandle OwningState, FStateTreeIndex16 OwningNodeIndex);
+	bool AddListener(FStateTreeDelegateListener Listener, FSimpleDelegate Delegate, TNotNull<const UStateTree*> FrameStateTree, FStateTreeStateHandle FrameRootState, FStateTreeStateHandle OwningState, FStateTreeIndex16 OwningNodeIndex);
 	
 	/** Removes the listener. Safe to be called during broadcasting. */
-	void RemoveListener(FStateTreeDelegateListener Listener, gsl::not_null<const UStateTree*> FrameStateTree);
+	void RemoveListener(FStateTreeDelegateListener Listener, TNotNull<const UStateTree*> FrameStateTree);
 
 	/** Removes the listener by predicate. */
 	void RemoveListenersByPredicate(TFunctionRef<bool(FStateTreeStateHandle OwningState, FStateTreeIndex16 OwningNodeIndex, const UStateTree* FrameStateTree, FStateTreeStateHandle FrameRootState)> Predicate);
 
 	/** Broadcasts the listener by predicate. */
-	void BroadcastDelegate(FStateTreeDelegateDispatcher Dispatcher, gsl::not_null<const UStateTree*> FrameStateTree, const FStateTreeExecutionState& Exec);
+	void BroadcastDelegate(FStateTreeDelegateDispatcher Dispatcher, TNotNull<const UStateTree*> FrameStateTree, const FStateTreeExecutionState& Exec);
 
 private:
 	void RemoveUnboundListeners();
@@ -634,7 +634,7 @@ private:
 	struct FActiveListener
 	{
 		FActiveListener() = default;
-		FActiveListener(FStateTreeDelegateListener Listener, FSimpleDelegate InDelegate, gsl::not_null<const UStateTree*> FrameStateTree, FStateTreeStateHandle FrameRootState, FStateTreeStateHandle OwningState, FStateTreeIndex16 OwningNodeIndex);
+		FActiveListener(FStateTreeDelegateListener Listener, FSimpleDelegate InDelegate, TNotNull<const UStateTree*> FrameStateTree, FStateTreeStateHandle FrameRootState, FStateTreeStateHandle OwningState, FStateTreeIndex16 OwningNodeIndex);
 
 		bool IsValid() const
 		{
