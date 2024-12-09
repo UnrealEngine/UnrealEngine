@@ -6,13 +6,40 @@
 #include "Animation/AnimNode_CustomProperty.h"
 #include "Rigs/RigHierarchyPoseAdapter.h"
 #include "Rigs/RigHierarchy.h"
-#include "Tools/ControlRigHierarchyMappings.h"
-#include "Tools/ControlRigIOSettings.h"
 #include "AnimNode_ControlRigBase.generated.h"
 
 class UNodeMappingContainer;
 class UControlRig;
-class FControlRigPoseAdapter;
+
+/** Struct defining the settings to override when driving a control rig */
+USTRUCT()
+struct CONTROLRIG_API FControlRigIOSettings
+{
+	GENERATED_BODY()
+
+	FControlRigIOSettings()
+		: bUpdatePose(true)
+		, bUpdateCurves(true)
+	{}
+
+	static FControlRigIOSettings MakeEnabled()
+	{
+		return FControlRigIOSettings();
+	}
+
+	static FControlRigIOSettings MakeDisabled()
+	{
+		FControlRigIOSettings Settings;
+		Settings.bUpdatePose = Settings.bUpdateCurves = false;
+		return Settings;
+	}
+
+	UPROPERTY()
+	bool bUpdatePose;
+
+	UPROPERTY()
+	bool bUpdateCurves;
+};
 
 USTRUCT()
 struct CONTROLRIG_API FControlRigAnimNodeEventName
@@ -27,6 +54,80 @@ struct CONTROLRIG_API FControlRigAnimNodeEventName
 	FName EventName;	
 };
 
+class CONTROLRIG_API FAnimNode_ControlRig_PoseAdapter : public FRigHierarchyPoseAdapter
+{
+public:
+
+	FAnimNode_ControlRig_PoseAdapter()
+	: bTransferInLocalSpace(true)
+	, bRequiresResetPoseToInitial(true)
+	, Hierarchy(nullptr)
+	, bEnabled(true)
+	{
+	}
+	
+protected:
+
+	virtual void PostLinked(URigHierarchy* InHierarchy) override;
+	virtual void PreUnlinked(URigHierarchy* InHierarchy) override;
+	virtual bool IsUpdateToDate(const URigHierarchy* InHierarchy) const override;
+	
+	void ConvertToLocalPose();
+	void ConvertToGlobalPose();
+	const FTransform& GetLocalTransform(int32 InIndex);
+	const FTransform& GetGlobalTransform(int32 InIndex);
+	
+	void UpdateDirtyStates(const TOptional<bool> InLocalIsPrimary = TOptional<bool>());
+	void ComputeDependentTransforms();
+	void MarkDependentsDirty();
+	
+	void UnlinkTransformStorage();
+
+	bool bTransferInLocalSpace;
+
+	TArray<int32> ParentPoseIndices;
+	TArray<bool> RequiresHierarchyForSpaceConversion;
+	TArray<FTransform> LocalPose;
+	TArray<FTransform> GlobalPose;
+	TArray<bool> LocalPoseIsDirty;
+	TArray<bool> GlobalPoseIsDirty;
+	TArray<int32> PoseCurveToHierarchyCurve;
+	TArray<bool> HierarchyCurveCopied;
+	TMap<FName, int32> HierarchyCurveLookup;
+	bool bRequiresResetPoseToInitial;
+	TArray<int32> BonesToResetToInitial;
+
+	TMap<uint16, uint16> ElementIndexToPoseIndex;
+	TArray<int32> PoseIndexToElementIndex;
+
+	struct FDependentTransform
+	{
+		FDependentTransform()
+			: KeyAndIndex()
+			, TransformType(ERigTransformType::InitialLocal)
+			, StorageType(ERigTransformStorageType::Pose)
+			, DirtyState(nullptr)
+		{}
+		
+		FDependentTransform(const FRigElementKeyAndIndex& InKeyAndIndex, ERigTransformType::Type InTransformType, ERigTransformStorageType::Type InStorageType, FRigLocalAndGlobalDirtyState* InDirtyState)
+			: KeyAndIndex(InKeyAndIndex)
+			, TransformType(InTransformType)
+			, StorageType(InStorageType)
+			, DirtyState(InDirtyState)
+		{}
+
+		FRigElementKeyAndIndex KeyAndIndex;
+		ERigTransformType::Type TransformType;
+		ERigTransformStorageType::Type StorageType;
+		FRigLocalAndGlobalDirtyState* DirtyState;
+	};
+	TArray<FDependentTransform> Dependents;
+
+	URigHierarchy* Hierarchy;
+	bool bEnabled;;
+
+	friend struct FAnimNode_ControlRigBase;
+};
 
 /**
  * Animation node that allows animation ControlRig output to be used in an animation graph
@@ -52,6 +153,8 @@ struct CONTROLRIG_API FAnimNode_ControlRigBase : public FAnimNode_CustomProperty
 	virtual void CacheBones_AnyThread(const FAnimationCacheBonesContext& Context) override;
 
 protected:
+
+	void UpdateInputOutputMappingIfRequired(UControlRig* InControlRig, const FBoneContainer& RequiredBones); 
 
 	UPROPERTY(EditAnywhere, Category = Links)
 	FPoseLink Source;
@@ -106,6 +209,8 @@ protected:
 	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = Settings)
 	TArray<TObjectPtr<UAssetUserData>> AssetUserData;
 
+	TMap<FName, int32> InputToControlIndex;
+	
 	/** Node Mapping Container */
 	UPROPERTY(transient)
 	TWeakObjectPtr<UNodeMappingContainer> NodeMappingContainer;
@@ -116,22 +221,21 @@ protected:
 	UPROPERTY(transient)
 	FControlRigIOSettings OutputSettings;
 
-	///** Complete mapping from skeleton to control rig bone index */
-	//TArray<TPair<uint16, uint16>> ControlRigBoneInputMappingByIndex;
-	//TArray<TPair<uint16, uint16>> ControlRigBoneOutputMappingByIndex;
+	/** Complete mapping from skeleton to control rig bone index */
+	TArray<TPair<uint16, uint16>> ControlRigBoneInputMappingByIndex;
+	TArray<TPair<uint16, uint16>> ControlRigBoneOutputMappingByIndex;
 
-	///** Complete mapping from skeleton to curve name */
-	//TArray<TPair<uint16, FName>> ControlRigCurveMappingByIndex;
+	/** Complete mapping from skeleton to curve name */
+	TArray<TPair<uint16, FName>> ControlRigCurveMappingByIndex;
 
-	///** Rig Hierarchy bone name to required array index mapping */
-	//TMap<FName, uint16> ControlRigBoneInputMappingByName;
-	//TMap<FName, uint16> ControlRigBoneOutputMappingByName;
+	/** Rig Hierarchy bone name to required array index mapping */
+	TMap<FName, uint16> ControlRigBoneInputMappingByName;
+	TMap<FName, uint16> ControlRigBoneOutputMappingByName;
 
-	///** Rig Curve name to Curve mapping */
-	//TMap<FName, FName> ControlRigCurveMappingByName;
+	/** Rig Curve name to Curve mapping */
+	TMap<FName, FName> ControlRigCurveMappingByName;
 	
-	//TSharedPtr<FAnimNode_ControlRig_PoseAdapter> PoseAdapter;
-	//TSharedPtr<FControlRigPoseAdapter> PoseAdapter;
+	TSharedPtr<FAnimNode_ControlRig_PoseAdapter> PoseAdapter;
 
 	UPROPERTY(transient)
 	bool bExecute;
@@ -162,9 +266,6 @@ protected:
 	bool bControlRigRequiresInitialization;
 	bool bEnablePoseAdapter;
 	uint16 LastBonesSerialNumberForCacheBones;
-
-	FControlRigHierarchyMappings ControlRigHierarchyMappings;
-
 	TWeakObjectPtr<const UAnimInstance> WeakAnimInstanceObject;
 
 	friend struct FControlRigSequencerAnimInstanceProxy;

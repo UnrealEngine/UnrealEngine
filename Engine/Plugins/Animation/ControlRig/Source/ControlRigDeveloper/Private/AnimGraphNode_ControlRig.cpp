@@ -7,6 +7,9 @@
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "DetailWidgetRow.h"
+#if WITH_EDITOR
+#include "Widgets/SRigVMVariableMappingWidget.h"
+#endif
 #include "ScopedTransaction.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "AnimationGraphSchema.h"
@@ -21,12 +24,7 @@
 
 UAnimGraphNode_ControlRig::UAnimGraphNode_ControlRig(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
-	, ControlRigIOMapping(MakeShared<FControlRigIOMapping>(Node.InputMapping, Node.OutputMapping, CustomPinProperties))
 {
-	ControlRigIOMapping->GetOnPinCheckStateChangedDelegate().BindUObject(this, &UAnimGraphNode_ControlRig::OnPropertyExposeCheckboxChanged);
-	ControlRigIOMapping->GetOnVariableMappingChanged().BindUObject(this, &UAnimGraphNode_ControlRig::OnVariableMappingChanged);
-	ControlRigIOMapping->GetOnGetTargetSkeletonDelegate().BindUObject(this, &UAnimGraphNode_ControlRig::GetTargetSkeleton);
-	ControlRigIOMapping->GetOnGetTargetClassDelegate().BindUObject(this, &UAnimGraphNode_ControlRig::GetTargetClass);
 }
 
 FText UAnimGraphNode_ControlRig::GetNodeTitle(ENodeTitleType::Type TitleType) const
@@ -46,7 +44,7 @@ void UAnimGraphNode_ControlRig::CreateCustomPins(TArray<UEdGraphPin*>* OldPins)
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 	
 	// we do this to refresh input variables
-	ControlRigIOMapping->RebuildExposedProperties();
+	RebuildExposedProperties();
 	
 	// Grab the SKELETON class here as when we are reconstructed during during BP compilation
 	// the full generated class is not yet present built.
@@ -140,14 +138,14 @@ void UAnimGraphNode_ControlRig::CreateCustomPins(TArray<UEdGraphPin*>* OldPins)
 		}
 	}
 
-	for (const TPair<FName, FRigVMExternalVariable>& VariablePair : ControlRigIOMapping->GetInputVariables())
+	for (TPair<FName, FRigVMExternalVariable>& VariablePair : InputVariables)
 	{
 		FName PropertyName = VariablePair.Key;
 		BeginExposableNames.Remove(PropertyName);
 
 		if (CurrentlyExposedNames.Contains(PropertyName))
 		{
-			const FRigVMExternalVariable& Variable = VariablePair.Value;
+			FRigVMExternalVariable& Variable = VariablePair.Value;
 
 			FEdGraphPinType PinType = RigVMTypeUtils::PinTypeFromExternalVariable(Variable);
 			if (!PinType.PinCategory.IsValid())
@@ -201,8 +199,8 @@ void UAnimGraphNode_ControlRig::CreateCustomPins(TArray<UEdGraphPin*>* OldPins)
 		}
 	}
 
-	const TArray<FControlRigIOMapping::FControlsInfo>& Controls = ControlRigIOMapping->GetControls();
-	for (const FControlRigIOMapping::FControlsInfo& ControlInfo : Controls)
+	TArray<FControlsInfo>& Controls = GetControls();
+	for (FControlsInfo& ControlInfo : Controls)
 	{
 		const FName ControlName = ControlInfo.Name;
 		BeginExposableNames.Remove(ControlName);
@@ -289,16 +287,224 @@ void UAnimGraphNode_ControlRig::ValidateAnimNodeDuringCompilation(USkeleton* For
 	Super::ValidateAnimNodeDuringCompilation(ForSkeleton, MessageLog);
 }
 
+void UAnimGraphNode_ControlRig::RebuildExposedProperties()
+{
+	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
+
+	if (URigVMBlueprintGeneratedClass* TargetClass = Cast<URigVMBlueprintGeneratedClass>(GetTargetClass()))
+	{
+		if (UControlRigBlueprint* RigBlueprint = Cast<UControlRigBlueprint>(TargetClass->ClassGeneratedBy))
+		{
+			if (RigBlueprint->HasAllFlags(RF_NeedPostLoad))
+			{
+				return;
+			}
+		}
+	}
+
+	TSet<FName> OldOptionalPinNames;
+	TSet<FName> OldExposedPinNames;
+	for(const FOptionalPinFromProperty& OptionalPin : CustomPinProperties)
+	{
+		OldOptionalPinNames.Add(OptionalPin.PropertyName);
+
+		if(OptionalPin.bShowPin)
+		{
+			OldExposedPinNames.Add(OptionalPin.PropertyName);
+		}
+	}
+	CustomPinProperties.Empty();
+
+	// go through exposed properties, and clean up
+	GetVariables(true, InputVariables);
+	// we still update OUtputvariables
+	// we don't want output to be exposed
+	GetVariables(false, OutputVariables);
+
+	// clear IO variables that don't exist anymore
+	auto ClearInvalidMapping = [](const TMap<FName, FRigVMExternalVariable>& InVariables, TMap<FName, FName>& InOutMapping)
+	{
+		TArray<FName> KeyArray;
+		InOutMapping.GenerateKeyArray(KeyArray);
+
+		for (int32 Index=0; Index<KeyArray.Num(); ++Index)
+		{
+			// if this input doesn't exist anymore
+			if (!InVariables.Contains(KeyArray[Index]))
+			{
+				InOutMapping.Remove(KeyArray[Index]);
+			}
+		}
+	};
+
+	ClearInvalidMapping(InputVariables, Node.InputMapping);
+	ClearInvalidMapping(OutputVariables, Node.OutputMapping);
+
+	auto MakeOptionalPin = [&OldExposedPinNames](FName InPinName)-> FOptionalPinFromProperty
+	{
+		FOptionalPinFromProperty OptionalPin;
+		OptionalPin.PropertyName = InPinName;
+		OptionalPin.bShowPin = OldExposedPinNames.Contains(InPinName);
+		OptionalPin.bCanToggleVisibility = true;
+		OptionalPin.bIsOverrideEnabled = false;
+		return OptionalPin;
+	};
+	
+	for (auto Iter = InputVariables.CreateConstIterator(); Iter; ++Iter)
+	{
+		CustomPinProperties.Add(MakeOptionalPin(Iter.Key()));
+	}
+
+	// also add all of the controls
+	TArray<FControlsInfo>& Controls = GetControls();
+	for (FControlsInfo& ControlInfo : Controls)
+	{
+		const FName ControlName = ControlInfo.Name;
+		CustomPinProperties.Add(MakeOptionalPin(ControlName));
+	}
+}
+
+bool UAnimGraphNode_ControlRig::IsInputProperty(const FName& PropertyName) const
+{
+	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
+
+	// this is true for both input variables and controls
+	return InputVariables.Contains(PropertyName) || !OutputVariables.Contains(PropertyName);
+}
+
+UAnimGraphNode_ControlRig::FControlsInfo* UAnimGraphNode_ControlRig::FindControlElement(const FName& InControlName) const
+{
+	TArray<FControlsInfo>& Controls = GetControls();
+	return Controls.FindByPredicate([InControlName](const FControlsInfo& Info)
+	{
+		return Info.Name == InControlName;
+	});
+}
+
+bool UAnimGraphNode_ControlRig::IsAvailableToMapToCurve(const FName& PropertyName, bool bInput) const
+{
+	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
+
+	// find if input or output
+	// ensure it could convert to float
+	const FRigVMExternalVariable* Variable = (bInput) ? InputVariables.Find(PropertyName) : OutputVariables.Find(PropertyName);
+	if (Variable)
+	{
+		return Variable->TypeName == TEXT("float");
+	}
+
+	if(const FControlsInfo* ControlInfo = FindControlElement(PropertyName))
+	{
+		return (ControlInfo->ControlType == ERigControlType::Float || ControlInfo->ControlType == ERigControlType::ScaleFloat);
+	}
+
+	return ensure(false);
+}
+
+bool UAnimGraphNode_ControlRig::IsPropertyExposeEnabled(FName PropertyName) const
+{
+	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
+
+	// if known exposable, and and if it hasn't been exposed yet
+	if (CustomPinProperties.ContainsByPredicate([PropertyName](const FOptionalPinFromProperty& InOptionalPin){ return InOptionalPin.PropertyName == PropertyName; }))
+	{
+		return IsInputProperty(PropertyName);
+	}
+
+	return false;
+}
+
+ECheckBoxState UAnimGraphNode_ControlRig::IsPropertyExposed(FName PropertyName) const
+{
+	if (CustomPinProperties.ContainsByPredicate([PropertyName](const FOptionalPinFromProperty& InOptionalPin){ return InOptionalPin.bShowPin && InOptionalPin.PropertyName == PropertyName; }))
+	{
+		return ECheckBoxState::Checked;
+	}
+
+	return ECheckBoxState::Unchecked;
+}
+
+void UAnimGraphNode_ControlRig::OnPropertyExposeCheckboxChanged(ECheckBoxState NewState, FName PropertyName)
+{
+	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
+
+	FOptionalPinFromProperty* FoundPin = CustomPinProperties.FindByPredicate([PropertyName](const FOptionalPinFromProperty& InOptionalPin)
+	{
+		return InOptionalPin.PropertyName == PropertyName;
+	});
+	
+	if (FoundPin)
+	{
+		FoundPin->bShowPin = !FoundPin->bShowPin;
+
+		FGuardValue_Bitfield(bDisableOrphanPinSaving, true);
+		ReconstructNode();
+		
+		// see if any of my child has the mapping, and clear them
+		if (NewState == ECheckBoxState::Checked)
+		{
+			FScopedTransaction Transaction(LOCTEXT("PropertyExposedChanged", "Expose Property to Pin"));
+			Modify();
+
+			FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(GetBlueprint());
+
+			bool bInput = IsInputProperty(PropertyName);
+			// if checked, we clear mapping
+			// and unclear all children
+			Node.SetIOMapping(bInput, PropertyName, NAME_None); 
+		}
+	}
+}
+
 void UAnimGraphNode_ControlRig::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 
 	Super::CustomizeDetails(DetailBuilder);
 
-	if (!ControlRigIOMapping->CreateVariableMappingWidget(DetailBuilder))
+	// We dont allow multi-select here
+	if (DetailBuilder.GetSelectedObjects().Num() > 1)
 	{
 		return;
 	}
+
+	// input/output exposure feature START
+	RebuildExposedProperties();
+
+	IDetailCategoryBuilder& InputCategoryBuilder = DetailBuilder.EditCategory(FName(TEXT("Input")));
+
+	FDetailWidgetRow& InputWidgetRow = InputCategoryBuilder.AddCustomRow(FText::FromString(TEXT("Input")));
+#if WITH_EDITOR
+	InputWidgetRow.WholeRowContent()
+	[
+		SNew(SRigVMVariableMappingWidget)
+		.OnVariableMappingChanged(FOnRigVMVariableMappingChanged::CreateUObject(this, &UAnimGraphNode_ControlRig::OnVariableMappingChanged, true))
+		.OnGetVariableMapping(FOnRigVMGetVariableMapping::CreateUObject(this, &UAnimGraphNode_ControlRig::GetVariableMapping, true))
+		.OnGetAvailableMapping(FOnRigVMGetAvailableMapping::CreateUObject(this, &UAnimGraphNode_ControlRig::GetAvailableMapping, true))
+		.OnCreateVariableMapping(FOnRigVMCreateVariableMapping::CreateUObject(this, &UAnimGraphNode_ControlRig::CreateVariableMapping, true))
+		.OnVariableOptionAvailable(FOnRigVMVarOptionAvailable::CreateUObject(this, &UAnimGraphNode_ControlRig::IsAvailableToMapToCurve, true))
+		.OnPinGetCheckState(FOnRigVMPinGetCheckState::CreateUObject(this, &UAnimGraphNode_ControlRig::IsPropertyExposed))
+		.OnPinCheckStateChanged(FOnRigVMPinCheckStateChanged::CreateUObject(this, &UAnimGraphNode_ControlRig::OnPropertyExposeCheckboxChanged))
+		.OnPinIsEnabledCheckState(FOnRigVMPinIsCheckEnabled::CreateUObject(this, &UAnimGraphNode_ControlRig::IsPropertyExposeEnabled))
+	];
+#endif
+
+	IDetailCategoryBuilder& OutputCategoryBuilder = DetailBuilder.EditCategory(FName(TEXT("Output")));
+	FDetailWidgetRow& OutputWidgetRow = OutputCategoryBuilder.AddCustomRow(FText::FromString(TEXT("Output")));
+#if WITH_EDITOR
+	OutputWidgetRow.WholeRowContent()
+	[
+		SNew(SRigVMVariableMappingWidget)
+		.OnVariableMappingChanged(FOnRigVMVariableMappingChanged::CreateUObject(this, &UAnimGraphNode_ControlRig::OnVariableMappingChanged, false))
+		.OnGetVariableMapping(FOnRigVMGetVariableMapping::CreateUObject(this, &UAnimGraphNode_ControlRig::GetVariableMapping, false))
+		.OnGetAvailableMapping(FOnRigVMGetAvailableMapping::CreateUObject(this, &UAnimGraphNode_ControlRig::GetAvailableMapping, false))
+		.OnCreateVariableMapping(FOnRigVMCreateVariableMapping::CreateUObject(this, &UAnimGraphNode_ControlRig::CreateVariableMapping, false))
+		.OnVariableOptionAvailable(FOnRigVMVarOptionAvailable::CreateUObject(this, &UAnimGraphNode_ControlRig::IsAvailableToMapToCurve, false))
+		.OnPinGetCheckState(FOnRigVMPinGetCheckState::CreateUObject(this, &UAnimGraphNode_ControlRig::IsPropertyExposed))
+		.OnPinCheckStateChanged(FOnRigVMPinCheckStateChanged::CreateUObject(this, &UAnimGraphNode_ControlRig::OnPropertyExposeCheckboxChanged))
+		.OnPinIsEnabledCheckState(FOnRigVMPinIsCheckEnabled::CreateUObject(this, &UAnimGraphNode_ControlRig::IsPropertyExposeEnabled))
+	];
+#endif
 
 	TSharedRef<IPropertyHandle> ClassHandle = DetailBuilder.GetProperty(TEXT("Node.ControlRigClass"), GetClass());
 	if (ClassHandle->IsValidHandle())
@@ -336,6 +542,199 @@ void UAnimGraphNode_ControlRig::CustomizeDetails(IDetailLayoutBuilder& DetailBui
 	// alpha property blending support END
 }
 
+TArray<UAnimGraphNode_ControlRig::FControlsInfo>& UAnimGraphNode_ControlRig::GetControls() const
+{
+	const UClass* ControlRigClass = GetTargetClass();
+
+	if (ControlsInfoClass != ControlRigClass)
+	{
+		ControlsInfo.Reset();
+		ControlsInfoClass = ControlRigClass;
+		
+		if (ControlRigClass)
+		{
+			if (USkeleton* Skeleton = GetAnimBlueprint()->TargetSkeleton)
+			{
+				UControlRig* TemplateRig = NewObject<UControlRig>(GetTransientPackage(), ControlRigClass, NAME_None, RF_Transient);
+				TemplateRig->SetObjectBinding(MakeShared<FControlRigObjectBinding>());
+				TemplateRig->GetObjectBinding()->BindToObject(Skeleton);
+				TemplateRig->GetDataSourceRegistry()->RegisterDataSource(UControlRig::OwnerComponent, TemplateRig->GetObjectBinding()->GetBoundObject());
+
+				TemplateRig->Initialize();
+				TemplateRig->SetBoneInitialTransformsFromRefSkeleton(Skeleton->GetReferenceSkeleton());
+				{
+					// Empty event queue to evaluate only construction
+					TGuardValue<TArray<FName>> EventQueueGuard(TemplateRig->EventQueue, {});
+					TemplateRig->Evaluate_AnyThread();
+				}
+
+				if(const URigHierarchy* Hierarchy = TemplateRig->GetHierarchy())
+				{
+					Hierarchy->ForEach<FRigControlElement>([&](FRigControlElement* ControlElement) -> bool
+					{
+						if (Hierarchy->IsAnimatable(ControlElement))
+						{
+							FControlsInfo Info;
+							Info.Name = ControlElement->GetFName();
+							Info.DisplayName = ControlElement->GetName();
+							Info.PinType = TemplateRig->GetHierarchy()->GetControlPinType(ControlElement);
+							Info.ControlType = ControlElement->Settings.ControlType;
+							Info.DefaultValue = TemplateRig->GetHierarchy()->GetControlPinDefaultValue(ControlElement, true);
+							ControlsInfo.Add(Info);
+						}
+						return true;
+					});
+				}
+
+				TemplateRig->MarkAsGarbage();
+			}
+		}
+	}
+
+	return ControlsInfo;
+}
+
+void UAnimGraphNode_ControlRig::GetVariables(bool bInput, TMap<FName, FRigVMExternalVariable>& OutVariables) const
+{
+	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
+
+	OutVariables.Reset();
+
+	if (URigVMBlueprintGeneratedClass* TargetClass = Cast<URigVMBlueprintGeneratedClass>(GetTargetClass()))
+	{
+		if (UControlRigBlueprint* RigBlueprint = Cast<UControlRigBlueprint>(TargetClass->ClassGeneratedBy))
+		{
+			//RigBlueprint->CleanupVariables();
+			UControlRig* ControlRig = TargetClass->GetDefaultObject<UControlRig>();
+			if (ControlRig)
+			{
+				const TArray<FRigVMExternalVariable>& PublicVariables = ControlRig->GetPublicVariables();
+				for (const FRigVMExternalVariable& PublicVariable : PublicVariables)
+				{
+					if (!bInput || !PublicVariable.bIsReadOnly)
+					{
+						OutVariables.Add(PublicVariable.Name, PublicVariable);
+					}
+				}
+			}
+		}
+	}
+}
+
+#if WITH_EDITOR
+
+void UAnimGraphNode_ControlRig::OnVariableMappingChanged(const FName& PathName, const FName& Curve, bool bInput)
+{
+	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
+
+	FScopedTransaction Transaction(LOCTEXT("VariableMappingChanged", "Change Variable Mapping"));
+	Modify();
+
+	FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(GetBlueprint());
+
+	// @todo: this is not enough when we start breaking down struct
+	Node.SetIOMapping(bInput, PathName, Curve);
+}
+
+FName UAnimGraphNode_ControlRig::GetVariableMapping(const FName& PathName, bool bInput)
+{
+	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
+
+	// @todo: this is not enough when we start breaking down struct
+	return Node.GetIOMapping(bInput, PathName);
+}
+
+void UAnimGraphNode_ControlRig::GetAvailableMapping(const FName& PathName, TArray<FName>& OutArray, bool bInput)
+{
+	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
+
+	UAnimBlueprint* AnimBP = CastChecked<UAnimBlueprint>(GetBlueprint());
+	USkeleton* TargetSkeleton = AnimBP->TargetSkeleton;
+	OutArray.Reset();
+	if (TargetSkeleton)
+	{
+		TargetSkeleton->GetCurveMetaDataNames(OutArray);
+		
+		// also add all controls
+		TArray<FControlsInfo>& Controls = GetControls();
+		for(FControlsInfo& ControlInfo : Controls)
+		{
+			OutArray.Add(ControlInfo.Name);
+		}
+
+		// we want to exclude anything that has been mapped already
+		TArray<FName> InputMapping, OutputMapping;
+		Node.InputMapping.GenerateValueArray(InputMapping);
+		Node.OutputMapping.GenerateValueArray(OutputMapping);
+
+		// I have to remove Input/Output Curves from OutArray
+		for (int32 Index = 0; Index < OutArray.Num(); ++Index)
+		{
+			const FName& Item = OutArray[Index];
+
+			if (InputMapping.Contains(Item))
+			{
+				OutArray.RemoveAt(Index);
+				--Index;
+			}
+			else if (OutputMapping.Contains(Item))
+			{
+				OutArray.RemoveAt(Index);
+				--Index;
+			}
+		}
+	}
+}
+
+void UAnimGraphNode_ControlRig::CreateVariableMapping(const FString& FilteredText, TArray< TSharedPtr<FRigVMVariableMappingInfo> >& OutArray, bool bInput)
+{
+	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
+
+	// should have latest
+	OutArray.Reset();
+
+	bool bDoFiltering = !FilteredText.IsEmpty();
+	const TMap<FName, FRigVMExternalVariable>& Variables = (bInput)? InputVariables : OutputVariables;
+	for (auto Iter = Variables.CreateConstIterator(); Iter; ++Iter)
+	{
+		const FName& Name = Iter.Key();
+		const FString& DisplayName = Name.ToString();
+
+		const FString MappedName = GetVariableMapping(Name, bInput).ToString();
+		// make sure it doesn't fit any of them
+		if (!bDoFiltering || 
+			(DisplayName.Contains(FilteredText) || MappedName.Contains(FilteredText)))
+		{
+			TSharedRef<FRigVMVariableMappingInfo> Item = FRigVMVariableMappingInfo::Make(Iter.Key());
+
+			FRigVMVariableMappingInfo& ItemRaw = Item.Get();
+			FString PathString = ItemRaw.GetPathName().ToString();
+			FString DisplayString = ItemRaw.GetDisplayName();
+
+			OutArray.Add(Item);
+		}
+	}
+
+	if(bInput)
+	{
+		// add all controls
+		TArray<FControlsInfo>& Controls = GetControls();
+		for (FControlsInfo& ControlInfo : Controls)
+		{
+			const FName ControlName = ControlInfo.Name;
+			const FString& DisplayName = ControlInfo.DisplayName;
+
+			if (!bDoFiltering || DisplayName.Contains(FilteredText))
+			{
+				TSharedRef<FRigVMVariableMappingInfo> Item = FRigVMVariableMappingInfo::Make(ControlName);
+				OutArray.Add(Item);
+			}
+		}
+	}
+}
+
+#endif
+
 void UAnimGraphNode_ControlRig::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
@@ -350,7 +749,7 @@ void UAnimGraphNode_ControlRig::PostEditChangeProperty(FPropertyChangedEvent& Pr
 		if (ChangedProperty->GetFName() == GET_MEMBER_NAME_CHECKED(FAnimNode_ControlRig, ControlRigClass))
 		{
 			bRequiresNodeReconstruct = true;
-			ControlRigIOMapping->RebuildExposedProperties();
+			RebuildExposedProperties();
 		}
 
 		if (ChangedProperty->GetFName() == GET_MEMBER_NAME_STRING_CHECKED(FAnimNode_ControlRig, AlphaInputType))
@@ -439,8 +838,8 @@ void UAnimGraphNode_ControlRig::PostReconstructNode()
 						FString DefaultValue = FixTransform.ToString();
 
 						const FRigVMExternalVariable* RigVMExternalVariable = (CurrentPin->Direction == EGPD_Input) ? 
-							ControlRigIOMapping->GetInputVariables().Find(CurrentPin->GetFName()) : (CurrentPin->Direction == EGPD_Output) ?
-							ControlRigIOMapping->GetOutputVariables().Find(CurrentPin->GetFName()) : nullptr;
+							InputVariables.Find(CurrentPin->GetFName()) : (CurrentPin->Direction == EGPD_Output) ? 
+							OutputVariables.Find(CurrentPin->GetFName()) : nullptr;
 
 						if (RigVMExternalVariable != nullptr && RigVMExternalVariable->IsValid())
 						{
@@ -501,49 +900,6 @@ void UAnimGraphNode_ControlRig::CustomizePinData(UEdGraphPin* Pin, FName SourceP
 			Pin->PinFriendlyName = Node.AlphaScaleBiasClamp.GetFriendlyName(Pin->PinFriendlyName);
 		}
 	}
-}
-
-void UAnimGraphNode_ControlRig::OnPropertyExposeCheckboxChanged(ECheckBoxState NewState, FName PropertyName)
-{
-	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
-
-	FGuardValue_Bitfield(bDisableOrphanPinSaving, true);
-	ReconstructNode();
-
-	// see if any of my child has the mapping, and clear them
-	if (NewState == ECheckBoxState::Checked)
-	{
-		FScopedTransaction Transaction(LOCTEXT("PropertyExposedChanged", "Expose Property to Pin"));
-		Modify();
-
-		FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(GetBlueprint());
-
-		bool bInput = ControlRigIOMapping->IsInputProperty(PropertyName);
-		// if checked, we clear mapping
-		// and unclear all children
-		ControlRigIOMapping->SetIOMapping(bInput, PropertyName, NAME_None);
-	}
-}
-
-void UAnimGraphNode_ControlRig::OnVariableMappingChanged(const FName& PathName, const FName& Curve, bool bInput)
-{
-	FScopedTransaction Transaction(LOCTEXT("VariableMappingChanged", "Change Variable Mapping"));
-	Modify();
-
-	FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(GetBlueprint());
-
-	// @todo: this is not enough when we start breaking down struct
-	ControlRigIOMapping->SetIOMapping(bInput, PathName, Curve);
-}
-
-USkeleton* UAnimGraphNode_ControlRig::GetTargetSkeleton() const
-{
-	USkeleton* TargetSkeleton = nullptr;
-	if (UAnimBlueprint* AnimBP = CastChecked<UAnimBlueprint>(GetBlueprint()))
-	{
-		TargetSkeleton = AnimBP->TargetSkeleton;
-	}
-	return TargetSkeleton;
 }
 #undef LOCTEXT_NAMESPACE
 

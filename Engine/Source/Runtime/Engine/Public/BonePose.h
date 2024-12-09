@@ -212,7 +212,7 @@ public:
 	}
 
 	template <typename OtherAllocator>
-	void CopyBonesTo(TArray<FTransform, OtherAllocator>& DestPoseBones) const
+	void CopyBonesTo(TArray<FTransform, OtherAllocator>& DestPoseBones)
 	{
 		// this won't work if you're copying to FBaseCompactPose without BoneContainer data
 		// you'll like to make CopyBonesTo(FBaseCompactPose<OtherAllocator>& DestPose) to fix this properly
