@@ -170,6 +170,21 @@ TSharedRef<SWidget> SScalabilitySettings::MakeAutoButtonWidget()
 		];
 }
 
+TSharedRef<SWidget> SScalabilitySettings::MakeDefaultButtonWidget()
+{
+	return SNew(SButton)
+		.OnClicked(this, &SScalabilitySettings::OnDefaultClicked)
+		.ToolTipText(LOCTEXT("DefaultButtonTooltip", "Resets the Quality Levels to what the Device Profile sets"))
+		.Visibility_Lambda([]() {
+			return (GEditor && GEditor->IsFeatureLevelPreviewActive()) ? EVisibility::Visible : EVisibility::Collapsed;
+		})
+		.Content()
+		[
+			SNew(STextBlock)
+				.Text(LOCTEXT("DefaultLabel", "Default"))
+		];
+}
+
 FReply SScalabilitySettings::OnHeaderClicked(int32 InQualityLevel, Scalability::EQualityLevelBehavior Behavior)
 {
 	Scalability::FQualityLevels LevelCounts = Scalability::GetQualityLevelCounts();
@@ -196,6 +211,16 @@ FReply SScalabilitySettings::OnAutoClicked()
 	Settings->LoadScalabilityBenchmark();
 
 	CachedQualityLevels = Settings->EngineBenchmarkResult;
+
+	GEditor->RedrawAllViewports();
+	return FReply::Handled();
+}
+
+FReply SScalabilitySettings::OnDefaultClicked()
+{
+	Scalability::ResetQualityLevelsToDefault();
+	CachedQualityLevels = Scalability::GetQualityLevels();
+	Scalability::SetQualityLevels(CachedQualityLevels);
 
 	GEditor->RedrawAllViewports();
 	return FReply::Handled();
@@ -400,6 +425,7 @@ void SScalabilitySettings::Construct( const FArguments& InArgs )
 			SNew(SGridPanel)
 			.FillColumn(0, QualityColumnCoeff)
 
+			+MakeGridSlot(0,0) [ MakeDefaultButtonWidget() ]
 			+MakeGridSlot(1,0) [ MakeHeaderButtonWidget(NamesLow, 0, LOCTEXT("QualityLow", "Set all groups to low quality"), Scalability::EQualityLevelBehavior::EAbsolute) ]
 			+MakeGridSlot(2,0) [ MakeHeaderButtonWidget(NamesMedium, 3, LOCTEXT("QualityMedium", "Set all groups to medium quality"), Scalability::EQualityLevelBehavior::ERelativeToMax) ]
 			+MakeGridSlot(3,0) [ MakeHeaderButtonWidget(NamesHigh, 2, LOCTEXT("QualityHigh", "Set all groups to high quality"), Scalability::EQualityLevelBehavior::ERelativeToMax) ]

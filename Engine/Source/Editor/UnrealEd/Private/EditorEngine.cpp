@@ -6441,7 +6441,7 @@ void UEditorEngine::SetPreviewPlatform(const FPreviewPlatformInfo& NewPreviewPla
 		}
 	}
 
-	Scalability::ApplyCachedQualityLevelForShaderPlatform(GetActiveShaderPlatform());
+	Scalability::ApplyCachedQualityLevels();
 
 	PreviewPlatformChanged.Broadcast();
 
@@ -6497,7 +6497,7 @@ void UEditorEngine::ToggleFeatureLevelPreview()
 		}
 	}
 
-	Scalability::ApplyCachedQualityLevelForShaderPlatform(GetActiveShaderPlatform());
+	Scalability::ApplyCachedQualityLevels();
 	OnEffectivePreviewShaderPlatformChange();
 
 	PreviewPlatformChanged.Broadcast();
