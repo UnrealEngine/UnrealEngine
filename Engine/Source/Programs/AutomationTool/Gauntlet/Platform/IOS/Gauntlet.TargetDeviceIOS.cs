@@ -135,6 +135,12 @@ namespace Gauntlet
 		/// </summary>
 		public string UUID { get; protected set; }
 
+		/// <summary>
+		/// Temporary opt-in flag while we triage devicectl copy hangs
+		/// </summary>
+		[AutoParam]
+		public bool UseIOSDeployForCopy { get; protected set; }
+
 		protected Dictionary<EIntendedBaseCopyDirectory, string> LocalDirectoryMappings { get; set; } = new();
 
 		private bool IsDefaultDevice = false;
@@ -676,7 +682,7 @@ namespace Gauntlet
 					: "/Documents/" + Destination;  
 			}
 
-			if (UseDeviceCtl)
+			if (UseDeviceCtl && !UseIOSDeployForCopy)
 			{
 				if(Destination.StartsWith('/'))
 				{
