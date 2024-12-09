@@ -4,6 +4,7 @@
 
 #include "IDetailPropertyExtensionHandler.h"
 #include "IDetailPropertyChildrenCustomizationHandler.h"
+#include "PropertyBindingExtension.h"
 
 enum class EStateTreePropertyUsage : uint8;
 
@@ -15,48 +16,23 @@ class FProperty;
 
 namespace UE::StateTree::PropertyBinding
 {
-	extern const FName StateTreeNodeIDName;
-
-	/**
-	 * Get nearest Outer that implements IStateTreeEditorPropertyBindingsOwner.
-	 * @param InObject Object where to start the search.
-	 */
-	UObject* FindEditorBindingsOwner(UObject* InObject);
-
-	/**
-	 * Returns property path for a specific property.
-	 * Walks towards root up until a property with metadata  "StateTreeItemID" is found. 
-	 * The property's metadata "StateTreeItemID" is expected to specify the containing struct ID.
-	 * @param InPropertyHandle Handle to the property to find path for.
-	 * @param OutPath Resulting property path.
-	 * @return usage type extracted from the root-most property.
-	 */
-	EStateTreePropertyUsage MakeStructPropertyPathFromPropertyHandle(TSharedPtr<const IPropertyHandle> InPropertyHandle, FStateTreePropertyPath& OutPath);
-
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnStateTreePropertyBindingChanged, const FStateTreePropertyPath& /*SourcePath*/, const FStateTreePropertyPath& /*TargetPath*/);
 	extern STATETREEEDITORMODULE_API FOnStateTreePropertyBindingChanged OnStateTreePropertyBindingChanged;
-
-	/**
-	 * Returns true if provided Property is bindable.
-	 */
-	bool IsPropertyBindable(const FProperty& Property);
 } // UE::StateTree::PropertyBinding
 
-class FStateTreeBindingExtension : public IDetailPropertyExtensionHandler
+class FStateTreeBindingExtension : public FPropertyBindingExtension
 {
-public:
-	// IDetailPropertyExtensionHandler interface
-	virtual bool IsPropertyExtendable(const UClass* InObjectClass, const IPropertyHandle& PropertyHandle) const override;
-	virtual void ExtendWidgetRow(FDetailWidgetRow& InWidgetRow, const IDetailLayoutBuilder& InDetailBuilder, const UClass* InObjectClass, TSharedPtr<IPropertyHandle> PropertyHandle) override;
-
 private:
-	bool CanPromoteToParameter(const TSharedPtr<IPropertyHandle>& InPropertyHandle) const;
+	virtual TSharedPtr<UE::PropertyBinding::FCachedBindingData> CreateCachedBindingData(IPropertyBindingBindingCollectionOwner* InBindingsOwner, const FPropertyBindingPath& InTargetPath, const TSharedPtr<IPropertyHandle>& InPropertyHandle, TConstArrayView<TInstancedStruct<FPropertyBindingBindableStructDescriptor>> InAccessibleStructs) const override;
+	virtual bool CanBindToProperty(const FPropertyBindingPath& InTargetPath, const IPropertyHandle& InPropertyHandle) const override;
+	virtual bool GetPromotionToParameterOverrideInternal(const FProperty& InProperty, bool& bOutOverride) const override;
+	virtual void UpdateContextStruct(TConstStructView<FPropertyBindingBindableStructDescriptor> InStructDesc,FBindingContextStruct& InOutContextStruct, TMap<FString, FText>& InOutSectionNames) const override;
 };
 
 /* Overrides bound property's children composition. */
 class FStateTreeBindingsChildrenCustomization : public IDetailPropertyChildrenCustomizationHandler
 {
 public:
-	bool ShouldCustomizeChildren(TSharedRef<IPropertyHandle> InPropertyHandle) override;
-	void CustomizeChildren(IDetailChildrenBuilder& ChildrenBuilder, TSharedPtr<IPropertyHandle> InPropertyHandle) override;
+	virtual bool ShouldCustomizeChildren(TSharedRef<IPropertyHandle> InPropertyHandle) override;
+	virtual void CustomizeChildren(IDetailChildrenBuilder& ChildrenBuilder, TSharedPtr<IPropertyHandle> InPropertyHandle) override;
 };

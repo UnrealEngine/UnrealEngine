@@ -278,11 +278,11 @@ void UStateTreeEditingSubsystem::ValidateStateTree(TNotNull<const UStateTree*> I
 			return;
 		}
 
-		TMap<FGuid, const FStateTreeDataView> AllStructValues;
+		TMap<FGuid, const FPropertyBindingDataView> AllStructValues;
 		TreeData->GetAllStructValues(AllStructValues);
 		constexpr bool bMarkDirty = false;
 		TreeData->Modify(bMarkDirty);
-		TreeData->GetPropertyEditorBindings()->RemoveUnusedBindings(AllStructValues);
+		TreeData->GetPropertyEditorBindings()->RemoveInvalidBindings(AllStructValues);
 	};
 
 	auto UpdateLinkedStateParameters = [](const UStateTree& StateTree)

@@ -3,6 +3,7 @@
 #include "PropertyBindingUtilsTest.h"
 #include "PropertyBindingPath.h"
 #include "AITestsCommon.h"
+#include "PropertyBindingDataView.h"
 #include "Engine/World.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PropertyBindingUtilsTest)
@@ -30,8 +31,8 @@ struct FPropertyBindingUtilsTest_PropertyPathOffset : FAITestBase
 		AITEST_EQUAL("Should have no resolve errors", ResolveErrors.Len(), 0);
 		
 		AITEST_EQUAL("Should have 2 indirections", Indirections.Num(), 2);
-		AITEST_EQUAL("Indirection 0 should be Offset type", Indirections[0].GetAccessType(), EPropertyBindingAccessType::Offset);
-		AITEST_EQUAL("Indirection 1 should be Offset type", Indirections[1].GetAccessType(), EPropertyBindingAccessType::Offset);
+		AITEST_EQUAL("Indirection 0 should be Offset type", Indirections[0].GetAccessType(), EPropertyBindingPropertyAccessType::Offset);
+		AITEST_EQUAL("Indirection 1 should be Offset type", Indirections[1].GetAccessType(), EPropertyBindingPropertyAccessType::Offset);
 
 		return true;
 	}
@@ -145,7 +146,7 @@ struct FPropertyBindingUtilsTest_PropertyPathWrongObject : FAITestBase
 
 			AITEST_TRUE("Resolve path should succeeed", bResolveResult);
 			AITEST_EQUAL("Should have 2 indirections", Indirections.Num(), 2);
-			AITEST_TRUE("Object ", Indirections[0].GetAccessType() == EPropertyBindingAccessType::ObjectInstance);
+			AITEST_TRUE("Object ", Indirections[0].GetAccessType() == EPropertyBindingPropertyAccessType::ObjectInstance);
 			AITEST_TRUE("Object ", Indirections[0].GetContainerStruct() == Object->GetClass());
 			AITEST_TRUE("Object ", Indirections[0].GetInstanceStruct() == UPropertyBindingUtilsTest_PropertyObjectInstancedWithB::StaticClass());
 			AITEST_EQUAL("Should not have error", ResolveErrors.Len(), 0);
@@ -188,8 +189,8 @@ struct FPropertyBindingUtilsTest_PropertyPathArray : FAITestBase
 		AITEST_TRUE("Resolve path should succeeed", bResolveResult);
 		AITEST_EQUAL("Should have no resolve errors", ResolveErrors.Len(), 0);
 		AITEST_EQUAL("Should have 2 indirections", Indirections.Num(), 2);
-		AITEST_EQUAL("Indirection 0 should be IndexArray type", Indirections[0].GetAccessType(), EPropertyBindingAccessType::IndexArray);
-		AITEST_EQUAL("Indirection 1 should be Offset type", Indirections[1].GetAccessType(), EPropertyBindingAccessType::Offset);
+		AITEST_EQUAL("Indirection 0 should be IndexArray type", Indirections[0].GetAccessType(), EPropertyBindingPropertyAccessType::IndexArray);
+		AITEST_EQUAL("Indirection 1 should be Offset type", Indirections[1].GetAccessType(), EPropertyBindingPropertyAccessType::Offset);
 
 		const int32 Value = *reinterpret_cast<const int32*>(Indirections[1].GetPropertyAddress());
 		AITEST_EQUAL("Value should be 123", Value, 123);
@@ -247,9 +248,9 @@ struct FPropertyBindingUtilsTest_PropertyPathArrayOfStructs : FAITestBase
 			AITEST_TRUE("Resolve path1 should succeeed", bResolveResult);
 			AITEST_EQUAL("Should have no resolve errors", ResolveErrors.Len(), 0);
 			AITEST_EQUAL("Should have 3 indirections", Indirections.Num(), 3);
-			AITEST_EQUAL("Indirection 0 should be ArrayIndex type", Indirections[0].GetAccessType(), EPropertyBindingAccessType::IndexArray);
-			AITEST_EQUAL("Indirection 1 should be Offset type", Indirections[1].GetAccessType(), EPropertyBindingAccessType::Offset);
-			AITEST_EQUAL("Indirection 2 should be Offset type", Indirections[2].GetAccessType(), EPropertyBindingAccessType::Offset);
+			AITEST_EQUAL("Indirection 0 should be ArrayIndex type", Indirections[0].GetAccessType(), EPropertyBindingPropertyAccessType::IndexArray);
+			AITEST_EQUAL("Indirection 1 should be Offset type", Indirections[1].GetAccessType(), EPropertyBindingPropertyAccessType::Offset);
+			AITEST_EQUAL("Indirection 2 should be Offset type", Indirections[2].GetAccessType(), EPropertyBindingPropertyAccessType::Offset);
 
 			const int32 Value = *reinterpret_cast<const int32*>(Indirections[2].GetPropertyAddress());
 			AITEST_EQUAL("Value should be 3", Value, 3);
@@ -263,10 +264,10 @@ struct FPropertyBindingUtilsTest_PropertyPathArrayOfStructs : FAITestBase
 			AITEST_TRUE("Resolve path2 should succeeed", bResolveResult);
 			AITEST_EQUAL("Should have no resolve errors", ResolveErrors.Len(), 0);
 			AITEST_EQUAL("Should have 4 indirections", Indirections.Num(), 4);
-			AITEST_EQUAL("Indirection 0 should be ArrayIndex type", Indirections[0].GetAccessType(), EPropertyBindingAccessType::IndexArray);
-			AITEST_EQUAL("Indirection 1 should be Offset type", Indirections[1].GetAccessType(), EPropertyBindingAccessType::Offset);
-			AITEST_EQUAL("Indirection 2 should be Offset type", Indirections[2].GetAccessType(), EPropertyBindingAccessType::Offset);
-			AITEST_EQUAL("Indirection 3 should be Offset type", Indirections[3].GetAccessType(), EPropertyBindingAccessType::Offset);
+			AITEST_EQUAL("Indirection 0 should be ArrayIndex type", Indirections[0].GetAccessType(), EPropertyBindingPropertyAccessType::IndexArray);
+			AITEST_EQUAL("Indirection 1 should be Offset type", Indirections[1].GetAccessType(), EPropertyBindingPropertyAccessType::Offset);
+			AITEST_EQUAL("Indirection 2 should be Offset type", Indirections[2].GetAccessType(), EPropertyBindingPropertyAccessType::Offset);
+			AITEST_EQUAL("Indirection 3 should be Offset type", Indirections[3].GetAccessType(), EPropertyBindingPropertyAccessType::Offset);
 
 			const int32 Value = *reinterpret_cast<const int32*>(Indirections[3].GetPropertyAddress());
 			AITEST_EQUAL("Value should be 42", Value, 42);
@@ -303,9 +304,9 @@ struct FPropertyBindingUtilsTest_PropertyPathArrayOfInstancedObjects : FAITestBa
 			AITEST_TRUE("Resolve path should succeeed", bResolveResult);
 			AITEST_EQUAL("Should have no resolve errors", ResolveErrors.Len(), 0);
 			AITEST_EQUAL("Should have 3 indirections", Indirections.Num(), 3);
-			AITEST_EQUAL("Indirection 0 should be ArrayIndex type", Indirections[0].GetAccessType(), EPropertyBindingAccessType::IndexArray);
-			AITEST_EQUAL("Indirection 1 should be StructInstance type", Indirections[1].GetAccessType(), EPropertyBindingAccessType::StructInstance);
-			AITEST_EQUAL("Indirection 2 should be Offset type", Indirections[2].GetAccessType(), EPropertyBindingAccessType::Offset);
+			AITEST_EQUAL("Indirection 0 should be ArrayIndex type", Indirections[0].GetAccessType(), EPropertyBindingPropertyAccessType::IndexArray);
+			AITEST_EQUAL("Indirection 1 should be StructInstance type", Indirections[1].GetAccessType(), EPropertyBindingPropertyAccessType::StructInstance);
+			AITEST_EQUAL("Indirection 2 should be Offset type", Indirections[2].GetAccessType(), EPropertyBindingPropertyAccessType::Offset);
 		}
 
 		{
@@ -316,9 +317,9 @@ struct FPropertyBindingUtilsTest_PropertyPathArrayOfInstancedObjects : FAITestBa
 			AITEST_TRUE("Resolve path should succeeed", bResolveResult);
 			AITEST_EQUAL("Should have no resolve errors", ResolveErrors.Len(), 0);
 			AITEST_EQUAL("Should have 3 indirections", Indirections.Num(), 3);
-			AITEST_EQUAL("Indirection 0 should be ArrayIndex type", Indirections[0].GetAccessType(), EPropertyBindingAccessType::IndexArray);
-			AITEST_EQUAL("Indirection 1 should be StructInstance type", Indirections[1].GetAccessType(), EPropertyBindingAccessType::StructInstance);
-			AITEST_EQUAL("Indirection 2 should be Offset type", Indirections[2].GetAccessType(), EPropertyBindingAccessType::Offset);
+			AITEST_EQUAL("Indirection 0 should be ArrayIndex type", Indirections[0].GetAccessType(), EPropertyBindingPropertyAccessType::IndexArray);
+			AITEST_EQUAL("Indirection 1 should be StructInstance type", Indirections[1].GetAccessType(), EPropertyBindingPropertyAccessType::StructInstance);
+			AITEST_EQUAL("Indirection 2 should be Offset type", Indirections[2].GetAccessType(), EPropertyBindingPropertyAccessType::Offset);
 
 			const int32 Value = *reinterpret_cast<const int32*>(Indirections[2].GetPropertyAddress());
 			AITEST_EQUAL("Value should be 123", Value, 123);

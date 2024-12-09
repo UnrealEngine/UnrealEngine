@@ -166,7 +166,7 @@ namespace UE::StateTreeEditor::Internal
 		if (Usage != EStateTreePropertyUsage::Invalid && ID.IsValid())
 		{
 			// Pass the node ID to binding extension. Since the properties are added using AddChildStructure(), we break the hierarchy and cannot access parent.
-			ChildPropHandle->SetInstanceMetaData(UE::StateTree::PropertyBinding::StateTreeNodeIDName, LexToString(ID));
+			ChildPropHandle->SetInstanceMetaData(UE::PropertyBinding::MetaDataStructIDName, LexToString(ID));
 
 			FStateTreePropertyPath Path(ID, *Property->GetFName().ToString());
 			TSharedPtr<SWidget> NameWidget;
@@ -174,7 +174,7 @@ namespace UE::StateTreeEditor::Internal
 			FDetailWidgetRow Row;
 			ChildRow.GetDefaultWidgets(NameWidget, ValueWidget, Row);
 
-			const bool bHasChildPropertyBinding = EditorPropBindings->HasPropertyBinding(Path, FStateTreeEditorPropertyBindings::ESearchMode::Includes);
+			const bool bHasChildPropertyBinding = EditorPropBindings->HasBinding(Path, FPropertyBindingBindingCollection::ESearchMode::Includes);
 			const bool bValidUsage = Usage == EStateTreePropertyUsage::Input || Usage == EStateTreePropertyUsage::Output || Usage == EStateTreePropertyUsage::Context;
 			const bool bIsDelegateDispatcher = UE::StateTreeEditor::Internal::IsDelegateDispatcherProperty(*Property);
 
@@ -188,7 +188,7 @@ namespace UE::StateTreeEditor::Internal
 				{
 					// Use internal type to construct PinType if it's property of PropertyRef type.
 					FStateTreeDataView TargetDataView;
-					if (ensure(EditorData->GetDataViewByID(ID, TargetDataView)))
+					if (ensure(EditorData->GetBindingDataViewByID(ID, TargetDataView)))
 					{
 						TArray<FPropertyBindingPathIndirection> TargetIndirections;
 						if (ensure(Path.ResolveIndirectionsWithValue(TargetDataView, TargetIndirections)))
@@ -205,7 +205,7 @@ namespace UE::StateTreeEditor::Internal
 
 				auto IsValueVisible = TAttribute<EVisibility>::Create([Path, EditorPropBindings]() -> EVisibility
 					{
-						return EditorPropBindings->HasPropertyBinding(Path, FStateTreeEditorPropertyBindings::ESearchMode::Exact) ? EVisibility::Collapsed : EVisibility::Visible;
+						return EditorPropBindings->HasBinding(Path, FPropertyBindingBindingCollection::ESearchMode::Exact) ? EVisibility::Collapsed : EVisibility::Visible;
 					});
 
 				const FSlateBrush* Icon = FBlueprintEditorUtils::GetIconFromPin(PinType, true);

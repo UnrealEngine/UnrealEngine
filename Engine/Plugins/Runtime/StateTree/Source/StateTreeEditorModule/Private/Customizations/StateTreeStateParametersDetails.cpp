@@ -81,7 +81,7 @@ void FStateTreeStateParametersInstanceDataDetails::OnChildRowAdded(IDetailProper
 		// Conditionally control visibility of the value field of bound properties.
 
 		// Pass the node ID to binding extension. Since the properties are added using AddChildStructure(), we break the hierarchy and cannot access parent.
-		ChildPropHandle->SetInstanceMetaData(UE::StateTree::PropertyBinding::StateTreeNodeIDName, LexToString(ID));
+		ChildPropHandle->SetInstanceMetaData(UE::PropertyBinding::MetaDataStructIDName, LexToString(ID));
 
 		FStateTreePropertyPath Path(ID, *Property->GetFName().ToString());
 		
@@ -92,7 +92,7 @@ void FStateTreeStateParametersInstanceDataDetails::OnChildRowAdded(IDetailProper
 				{
 					if (const FStateTreeEditorPropertyBindings* EditorPropBindings = EditorData->GetPropertyEditorBindings())
 					{
-						bHasBinding = EditorPropBindings->HasPropertyBinding(Path); 
+						bHasBinding = EditorPropBindings->HasBinding(Path); 
 					}
 				}
 

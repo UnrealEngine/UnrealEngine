@@ -20,7 +20,7 @@
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SComboButton.h"
 #include "SmartObjectEditorStyle.h"
-#include "SmartObjectBindingExtension.h"
+#include "PropertyBindingExtension.h"
 
 #define LOCTEXT_NAMESPACE "SmartObjectEditor"
 
@@ -42,7 +42,7 @@ public:
 			check(ChildPropHandle.IsValid());
 			
 			// Pass the node ID to binding extension. Since the properties are added using AddChildStructure(), we break the hierarchy and cannot access parent.
-			ChildPropHandle->SetInstanceMetaData(UE::SmartObject::PropertyBinding::DataIDName, LexToString(ID));
+			ChildPropHandle->SetInstanceMetaData(UE::PropertyBinding::MetaDataStructIDName, LexToString(ID));
 		}
 	}
 

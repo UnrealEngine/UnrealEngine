@@ -16,6 +16,8 @@
 #include "UObject/AssetRegistryTagsContext.h"
 #endif // WITH_EDITOR
 
+#include "PropertyBindingBindableStructDescriptor.h"
+#include "PropertyBindingDataView.h"
 #include "Serialization/ObjectAndNameAsStringProxyArchive.h"
 #include "Serialization/MemoryWriter.h"
 #include "UObject/Package.h"
@@ -51,6 +53,10 @@ USmartObjectDefinition::USmartObjectDefinition(const FObjectInitializer& ObjectI
 	UserTagsFilteringPolicy = GetDefault<USmartObjectSettings>()->DefaultUserTagsFilteringPolicy;
 	ActivityTagsMergingPolicy = GetDefault<USmartObjectSettings>()->DefaultActivityTagsMergingPolicy;
 	WorldConditionSchemaClass = GetDefault<USmartObjectSettings>()->DefaultWorldConditionSchemaClass;
+
+#if WITH_EDITOR
+	EditorBindings.SetBindingsOwner(this);
+#endif
 }
 
 #if WITH_EDITOR
@@ -459,8 +465,8 @@ void USmartObjectDefinition::UpdateBindingPaths()
 {
 	for (auto It = PropertyBindings.CreateIterator(); It; ++It)
 	{
-		if (!UpdateAndValidatePath(It->TargetPath)
-			|| !UpdateAndValidatePath(It->SourcePath))
+		if (!UpdateAndValidatePath(It->GetMutableTargetPath())
+			|| !UpdateAndValidatePath(It->GetMutableSourcePath()))
 		{
 			It.RemoveCurrentSwap();
 		}
@@ -472,7 +478,7 @@ void USmartObjectDefinition::UpdateBindingPaths()
 bool USmartObjectDefinition::UpdateAndValidatePath(FPropertyBindingPath& Path)
 {
 	FPropertyBindingDataView DataView;
-	if (!GetDataViewByID(Path.GetStructID(), DataView))
+	if (!GetBindingDataViewByID(Path.GetStructID(), DataView))
 	{
 		return false;
 	}
@@ -672,14 +678,14 @@ void USmartObjectDefinition::ApplyParameters()
 		FPropertyBindingDataView SourceDataView;
 		if (!GetDataView(Binding.SourceDataHandle, SourceDataView))
 		{
-			UE_LOG(LogSmartObject, Error, TEXT("%hs %s: Could not find data view for property copy source %s."), __FUNCTION__, *GetFullNameSafe(this), *Binding.SourcePath.ToString());
+			UE_LOG(LogSmartObject, Error, TEXT("%hs %s: Could not find data view for property copy source %s."), __FUNCTION__, *GetFullNameSafe(this), *Binding.GetSourcePath().ToString());
 			continue;
 		}
 
 		FPropertyBindingDataView TargetDataView;
 		if (!GetDataView(Binding.TargetDataHandle, TargetDataView))
 		{
-			UE_LOG(LogSmartObject, Error, TEXT("%hs %s: Could not find data view for property copy target %s."), __FUNCTION__, *GetFullNameSafe(this), *Binding.TargetPath.ToString());
+			UE_LOG(LogSmartObject, Error, TEXT("%hs %s: Could not find data view for property copy target %s."), __FUNCTION__, *GetFullNameSafe(this), *Binding.GetTargetPath().ToString());
 			continue;
 		}
 
@@ -690,11 +696,11 @@ void USmartObjectDefinition::ApplyParameters()
 		// Use also original path in Editor since both are valid
 		if (bIsARetargetedPathToConditions)
 		{
-			CopyProperty(SourceDataView, Binding.SourcePath, TargetDataView, Binding.TargetPath);
+			CopyProperty(SourceDataView, Binding.GetSourcePath(), TargetDataView, Binding.GetTargetPath());
 		}
 #endif
 
-		CopyProperty(SourceDataView, Binding.SourcePath, TargetDataView, RedirectedPath);
+		CopyProperty(SourceDataView, Binding.GetSourcePath(), TargetDataView, RedirectedPath);
 	}
 }
 
@@ -714,10 +720,14 @@ bool USmartObjectDefinition::CopyProperty(FPropertyBindingDataView SourceDataVie
 
 	const FProperty* SourceLeafProperty = SourceIndirections.Last().GetProperty();
 	const FProperty* TargetLeafProperty = TargetIndirections.Last().GetProperty();
-		
-	if (!SourceLeafProperty
-		|| !TargetLeafProperty
-		|| !ArePropertiesCompatible(SourceLeafProperty, TargetLeafProperty))
+
+	if (SourceLeafProperty == nullptr || TargetLeafProperty == nullptr)
+	{
+		return false;
+	}
+
+	// Type promotion support not supported
+	if (UE::PropertyBinding::GetPropertyCompatibility(SourceLeafProperty, TargetLeafProperty) != UE::PropertyBinding::EPropertyCompatibility::Compatible)
 	{
 		return false;
 	}
@@ -736,31 +746,7 @@ bool USmartObjectDefinition::CopyProperty(FPropertyBindingDataView SourceDataVie
 
 bool USmartObjectDefinition::ArePropertiesCompatible(const FProperty* SourceProperty, const FProperty* TargetProperty)
 {
-	if (SourceProperty == TargetProperty)
-	{
-		return true;
-	}
-
-	if (SourceProperty == nullptr || TargetProperty == nullptr)
-	{
-		return true;
-	}
-
-	// Special case for object properties since InPropertyA->SameType(InPropertyB) requires both properties to be of the exact same class.
-	// In our case we want to be able to bind a source property if its class is a child of the target property class.
-	const FObjectPropertyBase* SourceObjectProperty = CastField<const FObjectPropertyBase>(SourceProperty);
-	const FObjectPropertyBase* TargetObjectProperty = CastField<const FObjectPropertyBase>(TargetProperty);
-	if (SourceObjectProperty && TargetObjectProperty)
-	{
-		return SourceObjectProperty->PropertyClass->IsChildOf(TargetObjectProperty->PropertyClass);
-	}
-
-	if (SourceProperty->SameType(TargetProperty))
-	{
-		return true;
-	}
-
-	return false;
+	return UE::PropertyBinding::GetPropertyCompatibility(SourceProperty, TargetProperty) == UE::PropertyBinding::EPropertyCompatibility::Compatible;
 }
 
 #if WITH_EDITOR
@@ -780,85 +766,60 @@ void USmartObjectDefinition::UpdateBindingDataHandles()
 {
 	for (FSmartObjectDefinitionPropertyBinding& Binding : PropertyBindings)
 	{
-		Binding.SourceDataHandle = GetDataHandleByID(Binding.SourcePath.GetStructID());
-		Binding.TargetDataHandle = GetDataHandleByID(Binding.TargetPath.GetStructID());
+		Binding.SourceDataHandle = GetDataHandleByID(Binding.GetSourcePath().GetStructID());
+		Binding.TargetDataHandle = GetDataHandleByID(Binding.GetTargetPath().GetStructID());
 	}
 }
 
-void USmartObjectDefinition::AddPropertyBinding(const FPropertyBindingPath& SourcePath, const FPropertyBindingPath& TargetPath)
+void USmartObjectDefinition::GetBindableStructs(const FGuid InTargetStructID, TArray<TInstancedStruct<FPropertyBindingBindableStructDescriptor>>& OutStructDescs) const
 {
-	FPropertyBindingPath ValidatedSourcePath = SourcePath;
-	if (!UpdateAndValidatePath(ValidatedSourcePath))
-	{
-		return;
-	}
-
-	FPropertyBindingPath ValidatedTargetPath = TargetPath;
-	if (!UpdateAndValidatePath(ValidatedSourcePath))
-	{
-		return;
-	}
-	
-	RemovePropertyBindings(TargetPath);
-
-	PropertyBindings.Emplace(ValidatedSourcePath, ValidatedTargetPath);
-
-	UpdateBindingPaths();
-	UpdateBindingDataHandles();
-}
-
-void USmartObjectDefinition::RemovePropertyBindings(const FPropertyBindingPath& TargetPath)
-{
-	PropertyBindings.RemoveAll([&TargetPath](const FSmartObjectDefinitionPropertyBinding& Binding)
-	{
-		return Binding.GetTargetPath() == TargetPath;
-	});
-	
-	UpdateBindingDataHandles();
-}
-
-const FPropertyBindingPath* USmartObjectDefinition::GetPropertyBindingSource(const FPropertyBindingPath& TargetPath)
-{
-	const FSmartObjectDefinitionPropertyBinding* Binding = PropertyBindings.FindByPredicate([&TargetPath](const FSmartObjectDefinitionPropertyBinding& Binding)
-	{
-		return Binding.GetTargetPath() == TargetPath;
-	});
-	return Binding ? &Binding->GetSourcePath() : nullptr; 
-}
-
-void USmartObjectDefinition::GetAccessibleStructs(const FGuid TargetStructID, TArray<FBindableStructDesc>& OutStructDescs)
-{
-	FBindableStructDesc& ParametersDesc = OutStructDescs.AddDefaulted_GetRef();
+	FPropertyBindingBindableStructDescriptor& ParametersDesc = OutStructDescs.Add_GetRef(TInstancedStruct<FPropertyBindingBindableStructDescriptor>::Make()).GetMutable();
 	ParametersDesc.Name = FName(TEXT("Parameters"));
 	ParametersDesc.ID = ParametersID;
 	ParametersDesc.Struct = Parameters.GetPropertyBagStruct();
 }
 
-bool USmartObjectDefinition::GetDataViewByID(const FGuid StructID, FPropertyBindingDataView& OutDataView)
+FPropertyBindingBindingCollection* USmartObjectDefinition::GetEditorPropertyBindings()
 {
-	if (StructID == ParametersID)
+	return &EditorBindings;
+}
+
+const FPropertyBindingBindingCollection* USmartObjectDefinition::GetEditorPropertyBindings() const
+{
+	return &EditorBindings;
+}
+
+void USmartObjectDefinition::OnPropertyBindingChanged(const FPropertyBindingPath & InSourcePath, const FPropertyBindingPath & InTargetPath)
+{
+	UpdateBindingPaths();
+	UpdateBindingDataHandles();
+}
+
+bool USmartObjectDefinition::GetBindingDataViewByID(const FGuid InStructID, FPropertyBindingDataView& OutDataView) const
+{
+	if (InStructID == ParametersID)
 	{
-		OutDataView = FPropertyBindingDataView(Parameters.GetMutableValue());
+		OutDataView = FPropertyBindingDataView(const_cast<FInstancedPropertyBag&>(Parameters).GetMutableValue());
 		return true;
 	}
-	if (StructID == RootID)
+	if (InStructID == RootID)
 	{
-		OutDataView = FPropertyBindingDataView(this);
+		OutDataView = FPropertyBindingDataView(const_cast<UObject*>(static_cast<const UObject*>(this)));
 		return true;
 	}
 
-	for (FSmartObjectSlotDefinition& Slot : Slots)
+	for (const FSmartObjectSlotDefinition& Slot : Slots)
 	{
-		if (StructID == Slot.ID)
+		if (InStructID == Slot.ID)
 		{
-			OutDataView = FPropertyBindingDataView(FStructView::Make(Slot));
+			OutDataView = FPropertyBindingDataView(FStructView::Make(const_cast<FSmartObjectSlotDefinition&>(Slot)));
 			return true;
 		}
-		for (FSmartObjectDefinitionDataProxy& DataProxy : Slot.DefinitionData)
+		for (const FSmartObjectDefinitionDataProxy& DataProxy : Slot.DefinitionData)
 		{
-			if (StructID == DataProxy.ID)
+			if (InStructID == DataProxy.ID)
 			{
-				OutDataView = FPropertyBindingDataView(DataProxy.Data.GetScriptStruct(), DataProxy.Data.GetMutableMemory());
+				OutDataView = FPropertyBindingDataView(DataProxy.Data.GetScriptStruct(),  const_cast<TInstancedStruct<FSmartObjectDefinitionData>&>(DataProxy.Data).GetMutableMemory());
 				return true;
 			}
 		}
@@ -867,38 +828,38 @@ bool USmartObjectDefinition::GetDataViewByID(const FGuid StructID, FPropertyBind
 	return false;
 }
 
-bool USmartObjectDefinition::GetStructDescByID(const FGuid StructID, FBindableStructDesc& OutDesc)
+bool USmartObjectDefinition::GetBindableStructByID(const FGuid InStructID, TInstancedStruct<FPropertyBindingBindableStructDescriptor>& OutDesc) const
 {
-	if (StructID == ParametersID)
+	if (InStructID == ParametersID)
 	{
-		OutDesc = FBindableStructDesc(FName(TEXT("Parameters")), Parameters.GetMutableValue().GetScriptStruct(), ParametersID);
+		OutDesc = TInstancedStruct<FPropertyBindingBindableStructDescriptor>::Make(FName(TEXT("Parameters")), const_cast<FInstancedPropertyBag&>(Parameters).GetMutableValue().GetScriptStruct(), ParametersID);
 		return true;
 	}
-	if (StructID == RootID)
+	if (InStructID == RootID)
 	{
-		OutDesc = FBindableStructDesc(FName(TEXT("Root")), StaticClass(), RootID);
+		OutDesc = TInstancedStruct<FPropertyBindingBindableStructDescriptor>::Make(FName(TEXT("Root")), StaticClass(), RootID);
 		return true;
 	}
 
-	for (FSmartObjectSlotDefinition& Slot : Slots)
+	for (const FSmartObjectSlotDefinition& Slot : Slots)
 	{
-		if (StructID == Slot.ID)
+		if (InStructID == Slot.ID)
 		{
-			OutDesc = FBindableStructDesc(Slot.Name, TBaseStructure<FSmartObjectSlotDefinition>::Get(), Slot.ID);
+			OutDesc = TInstancedStruct<FPropertyBindingBindableStructDescriptor>::Make(Slot.Name, TBaseStructure<FSmartObjectSlotDefinition>::Get(), Slot.ID);
 			return true;
 		}
-		for (FSmartObjectDefinitionDataProxy& DataProxy : Slot.DefinitionData)
+		for (const FSmartObjectDefinitionDataProxy& DataProxy : Slot.DefinitionData)
 		{
-			if (StructID == DataProxy.ID)
+			if (InStructID == DataProxy.ID)
 			{
 				FString DataName = Slot.Name.ToString();
-				const UScriptStruct* ScriptStruct = DataProxy.Data.GetScriptStruct(); 
+				const UScriptStruct* ScriptStruct = DataProxy.Data.GetScriptStruct();
 				if (ScriptStruct)
 				{
 					DataName += TEXT(" ");
 					DataName += ScriptStruct->GetDisplayNameText().ToString();
 				}
-				OutDesc = FBindableStructDesc(FName(DataName), ScriptStruct, DataProxy.ID);
+				OutDesc = TInstancedStruct<FPropertyBindingBindableStructDescriptor>::Make(FName(DataName), ScriptStruct, DataProxy.ID);
 				return true;
 			}
 		}
@@ -936,61 +897,22 @@ FSmartObjectDefinitionDataHandle USmartObjectDefinition::GetDataHandleByID(const
 	return {};
 }
 
-FGuid USmartObjectDefinition::GetDataRootID() const
+FGuid USmartObjectDefinition::GetFallbackStructID() const
 {
 	return RootID;
 }
 
-bool USmartObjectDefinition::AddParameterAndBindingFromPropertyPath(const FPropertyBindingPath& TargetPath)
+void USmartObjectDefinition::CreateParametersForStruct(const FGuid InStructID, const TArrayView<UE::PropertyBinding::FPropertyCreationDescriptor> InOutCreationDescs)
 {
-	if (TargetPath.IsPathEmpty())
+	if (InOutCreationDescs.IsEmpty())
 	{
-		return false;
+		return;
 	}
 
-	FPropertyBindingDataView TargetDataView;
-	if (!GetDataViewByID(TargetPath.GetStructID(), TargetDataView))
-	{
-		return false;
-	}
-
-	FBindableStructDesc TargetDesc;
-	if (!GetStructDescByID(TargetPath.GetStructID(), TargetDesc))
-	{
-		return false;
-	}
-
-	TArray<FPropertyBindingPathIndirection> TargetIndirections;
-	if (!TargetPath.ResolveIndirectionsWithValue(TargetDataView, TargetIndirections))
-	{
-		return false;
-	}
-
-	// Add new property
-	const FProperty* TargetLeafProperty = TargetIndirections.Last().GetProperty();
-
-	const FString NewNameString = TargetDesc.Name.ToString() + TEXT(" ") + TargetLeafProperty->GetDisplayNameText().ToString();
-	const FName NewPropertyName(NewNameString);
-	
-	Parameters.AddProperty(NewPropertyName, TargetLeafProperty);
-
-	const FPropertyBindingPath SourcePath(ParametersID, NewPropertyName);
-
-	// Copy the current value to the newly created parameter.
-	FPropertyBindingDataView SourceDataView;
-	if (GetDataViewByID(SourcePath.GetStructID(), SourceDataView))
-	{
-		// Note: source/target reversed intentionally.
-		CopyProperty(TargetDataView, TargetPath, SourceDataView, SourcePath);
-	}
-
-	// Add binding
-	AddPropertyBinding(SourcePath, TargetPath);
+	UE::PropertyBinding::CreateUniquelyNamedPropertiesInPropertyBag(InOutCreationDescs, Parameters);
 
 	// Update UI
 	UE::SmartObject::Delegates::OnParametersChanged.Broadcast(*this);
-	
-	return true;
 }
 
 #endif // WITH_EDITOR
@@ -1039,5 +961,120 @@ bool USmartObjectDefinition::GetDataView(const FSmartObjectDefinitionDataHandle 
 
 	return false;
 }
+
+#if WITH_EDITOR
+
+//----------------------------------------------------------------//
+//  FSmartObjectPropertyEditorBindings
+//----------------------------------------------------------------//
+void FSmartObjectPropertyEditorBindings::OnBindingsOwnerSet(TScriptInterface<IPropertyBindingBindingCollectionOwner> InBindingsOwner)
+{
+	Definition = CastChecked<USmartObjectDefinition>(InBindingsOwner.GetObject());
+}
+
+FPropertyBindingBinding* FSmartObjectPropertyEditorBindings::AddBindingInternal(const FPropertyBindingPath& InSourcePath
+	, const FPropertyBindingPath& InTargetPath)
+{
+	return &GetPropertyBindings().Emplace_GetRef(InSourcePath, InTargetPath);
+}
+
+void FSmartObjectPropertyEditorBindings::RemoveBindingsInternal(TFunctionRef<bool(const FPropertyBindingBinding&)> InPredicate)
+{
+	GetPropertyBindings().RemoveAllSwap(InPredicate);
+}
+
+bool FSmartObjectPropertyEditorBindings::HasBindingInternal(TFunctionRef<bool(const FPropertyBindingBinding&)> InPredicate) const
+{
+	return GetPropertyBindings().ContainsByPredicate(InPredicate);
+}
+
+const FPropertyBindingBinding* FSmartObjectPropertyEditorBindings::FindBindingInternal(TFunctionRef<bool(const FPropertyBindingBinding&)> InPredicate) const
+{
+	return GetPropertyBindings().FindByPredicate(InPredicate);
+}
+
+void FSmartObjectPropertyEditorBindings::AddBindingInternal(const FPropertyBindingBinding& InBinding)
+{
+	GetPropertyBindings().Add(FSmartObjectDefinitionPropertyBinding(InBinding));
+}
+
+int32 FSmartObjectPropertyEditorBindings::GetNumBindings() const
+{
+	return GetPropertyBindings().Num();
+}
+
+const TArray<FSmartObjectDefinitionPropertyBinding>& FSmartObjectPropertyEditorBindings::GetPropertyBindings() const
+{
+	checkf(Definition.Get(), TEXT("EditorBindings should always be initialized from a parent definition before being used."));
+	return Definition->PropertyBindings;
+}
+
+TArray<FSmartObjectDefinitionPropertyBinding>& FSmartObjectPropertyEditorBindings::GetPropertyBindings()
+{
+	checkf(Definition.Get(), TEXT("EditorBindings should always be initialized from a parent definition before being used."));
+	return Definition->PropertyBindings;
+}
+
+void FSmartObjectPropertyEditorBindings::ForEachBinding(TFunctionRef<void(const FPropertyBindingBinding& Binding)> InFunction) const
+{
+	for (const FPropertyBindingBinding& Binding : GetPropertyBindings())
+	{
+		InFunction(Binding);
+	}
+}
+
+void FSmartObjectPropertyEditorBindings::ForEachMutableBinding(TFunctionRef<void(FPropertyBindingBinding& Binding)> InFunction)
+{
+	for (FPropertyBindingBinding& Binding : GetPropertyBindings())
+	{
+		InFunction(Binding);
+	}
+}
+
+void FSmartObjectPropertyEditorBindings::VisitBindings(TFunctionRef<EVisitResult(const FPropertyBindingBinding& Binding)> InFunction) const
+{
+	for (const FPropertyBindingBinding& Binding : GetPropertyBindings())
+	{
+		if (InFunction(Binding) == EVisitResult::Break)
+		{
+			break;
+		}
+	}
+}
+
+void FSmartObjectPropertyEditorBindings::VisitMutableBindings(TFunctionRef<EVisitResult(FPropertyBindingBinding& Binding)> InFunction)
+{
+	for (FPropertyBindingBinding& Binding : GetPropertyBindings())
+	{
+		if (InFunction(Binding) == EVisitResult::Break)
+		{
+			break;
+		}
+	}
+}
+
+#endif // WITH_EDITOR
+
+//----------------------------------------------------------------//
+//  FSmartObjectDefinitionPropertyBinding
+//----------------------------------------------------------------//
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+#if WITH_EDITORONLY_DATA
+void FSmartObjectDefinitionPropertyBinding::PostSerialize(const FArchive& Ar)
+{
+	if (!SourcePath_DEPRECATED.IsPathEmpty())
+	{
+		SourcePropertyPath = SourcePath_DEPRECATED;
+		SourcePath_DEPRECATED.Reset();
+	}
+
+	if (!TargetPath_DEPRECATED.IsPathEmpty())
+	{
+		TargetPropertyPath = TargetPath_DEPRECATED;
+		TargetPath_DEPRECATED.Reset();
+	}
+}
+#endif // WITH_EDITORONLY_DATA
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #undef LOCTEXT_NAMESPACE

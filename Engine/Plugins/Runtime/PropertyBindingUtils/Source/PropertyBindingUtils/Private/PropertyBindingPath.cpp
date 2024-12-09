@@ -1,9 +1,8 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 #include "PropertyBindingPath.h"
-#include "UObject/EnumProperty.h"
+#include "PropertyBindingDataView.h"
 #include "Misc/EnumerateRange.h"
 #include "StructUtils/InstancedStructContainer.h"
-#include "StructUtils/PropertyBag.h"
 
 #if WITH_EDITOR
 #include "UObject/CoreRedirects.h"
@@ -11,29 +10,10 @@
 #include "Engine/BlueprintGeneratedClass.h"
 #include "StructUtils/UserDefinedStruct.h"
 #include "Kismet2/StructureEditorUtils.h"
-#include "UObject/Field.h"
 #endif
 
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PropertyBindingPath)
-
-//----------------------------------------------------------------//
-//  FBindableStructDesc
-//----------------------------------------------------------------//
-
-FString FBindableStructDesc::ToString() const
-{
-	FStringBuilderBase Result;
-
-	Result += TEXT(" '");
-	Result += Name.ToString();
-	Result += TEXT("'");
-
-	return Result.ToString();
-}
-
-//----------------------------------------------------------------//
-//  FPropertyBindingPath
-//----------------------------------------------------------------//
 
 bool FPropertyBindingPath::FromString(const FStringView InPath)
 {
@@ -195,7 +175,6 @@ FString FPropertyBindingPath::ToString(const int32 HighlightedSegment, const TCH
 	}
 	return Result.ToString();
 }
-
 
 bool FPropertyBindingPath::Includes(const FPropertyBindingPath& Other) const
 {
@@ -369,7 +348,7 @@ bool FPropertyBindingPath::ResolveIndirectionsWithValue(const FPropertyBindingDa
 			Indirection.ArrayIndex = Segment->GetArrayIndex();
 			Indirection.PropertyOffset = ArrayProperty->GetOffset_ForInternal();
 			Indirection.PathSegmentIndex = Segment.GetIndex();
-			Indirection.AccessType = EPropertyBindingAccessType::IndexArray;
+			Indirection.AccessType = EPropertyBindingPropertyAccessType::IndexArray;
 #if WITH_EDITORONLY_DATA
 			Indirection.RedirectedName = RedirectedName;
 			Indirection.PropertyGuid = PropertyGuid;
@@ -428,7 +407,7 @@ bool FPropertyBindingPath::ResolveIndirectionsWithValue(const FPropertyBindingDa
 		Indirection.ArrayIndex = ArrayIndex;
 		Indirection.PropertyOffset = Offset;
 		Indirection.PathSegmentIndex = Segment.GetIndex();
-		Indirection.AccessType = EPropertyBindingAccessType::Offset; 
+		Indirection.AccessType = EPropertyBindingPropertyAccessType::Offset; 
 #if WITH_EDITORONLY_DATA
 		Indirection.RedirectedName = RedirectedName;
 		Indirection.PropertyGuid = PropertyGuid;
@@ -462,7 +441,7 @@ bool FPropertyBindingPath::ResolveIndirectionsWithValue(const FPropertyBindingDa
 							CurrentAddress = StructMemory;
 							CurrentStruct = ScriptStruct;
 							Indirection.InstanceStruct = CurrentStruct;
-							Indirection.AccessType = EPropertyBindingAccessType::StructInstance;
+							Indirection.AccessType = EPropertyBindingPropertyAccessType::StructInstance;
 							return true;
 						};
 
@@ -497,7 +476,7 @@ bool FPropertyBindingPath::ResolveIndirectionsWithValue(const FPropertyBindingDa
 					{
 						CurrentAddress = (uint8*)CurrentAddress + Offset;
 						CurrentStruct = StructProperty->Struct;
-						Indirection.AccessType = EPropertyBindingAccessType::Offset;
+						Indirection.AccessType = EPropertyBindingPropertyAccessType::Offset;
 					}
 				}
 				else
@@ -506,12 +485,12 @@ bool FPropertyBindingPath::ResolveIndirectionsWithValue(const FPropertyBindingDa
 					{
 						CurrentStruct = Segment->GetInstanceStruct();
 						Indirection.InstanceStruct = CurrentStruct;
-						Indirection.AccessType = EPropertyBindingAccessType::StructInstance;
+						Indirection.AccessType = EPropertyBindingPropertyAccessType::StructInstance;
 					}
 					else
 					{
 						CurrentStruct = StructProperty->Struct;
-						Indirection.AccessType = EPropertyBindingAccessType::Offset;
+						Indirection.AccessType = EPropertyBindingPropertyAccessType::Offset;
 					}
 				}
 			}
@@ -527,12 +506,12 @@ bool FPropertyBindingPath::ResolveIndirectionsWithValue(const FPropertyBindingDa
 					{
 						CurrentStruct = Object->GetClass();
 						Indirection.InstanceStruct = CurrentStruct;
-						Indirection.AccessType = EPropertyBindingAccessType::ObjectInstance;
+						Indirection.AccessType = EPropertyBindingPropertyAccessType::ObjectInstance;
 					}
 					else
 					{
 						CurrentStruct = ObjectProperty->PropertyClass;
-						Indirection.AccessType = EPropertyBindingAccessType::Object;
+						Indirection.AccessType = EPropertyBindingPropertyAccessType::Object;
 					}
 				}
 				else
@@ -541,12 +520,12 @@ bool FPropertyBindingPath::ResolveIndirectionsWithValue(const FPropertyBindingDa
 					{
 						CurrentStruct = Segment->GetInstanceStruct();
 						Indirection.InstanceStruct = CurrentStruct;
-						Indirection.AccessType = EPropertyBindingAccessType::ObjectInstance;
+						Indirection.AccessType = EPropertyBindingPropertyAccessType::ObjectInstance;
 					}
 					else
 					{
 						CurrentStruct = ObjectProperty->PropertyClass;
-						Indirection.AccessType = EPropertyBindingAccessType::Object;
+						Indirection.AccessType = EPropertyBindingPropertyAccessType::Object;
 					}
 				}
 			}
@@ -570,7 +549,7 @@ bool FPropertyBindingPath::ResolveIndirectionsWithValue(const FPropertyBindingDa
 					CurrentStruct = WeakObjectProperty->PropertyClass;
 				}
 
-				Indirection.AccessType = EPropertyBindingAccessType::WeakObject;
+				Indirection.AccessType = EPropertyBindingPropertyAccessType::WeakObject;
 			}
 			// Check to see if this is a simple soft object property (eg. not an array of soft objects).
 			else if (const FSoftObjectProperty* SoftObjectProperty = CastField<FSoftObjectProperty>(Property))
@@ -592,7 +571,7 @@ bool FPropertyBindingPath::ResolveIndirectionsWithValue(const FPropertyBindingDa
 					CurrentStruct = SoftObjectProperty->PropertyClass;
 				}
 
-				Indirection.AccessType = EPropertyBindingAccessType::SoftObject;
+				Indirection.AccessType = EPropertyBindingPropertyAccessType::SoftObject;
 			}
 			else
 			{

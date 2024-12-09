@@ -31,6 +31,7 @@ namespace UnrealBuildTool.Rules
 				"Projects",
 				"BlueprintGraph",
 				"PropertyBindingUtils",
+				"PropertyBindingUtilsEditor",
 				"PropertyAccessEditor",
 				"StructUtilsEditor",
 				"GameplayTags",

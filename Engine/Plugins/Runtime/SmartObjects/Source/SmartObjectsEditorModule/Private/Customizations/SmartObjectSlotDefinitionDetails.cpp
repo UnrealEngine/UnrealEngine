@@ -11,12 +11,11 @@
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SEditableText.h"
-#include "Widgets/Layout/SBox.h"
 #include "SmartObjectViewModel.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
 #include "Styling/StyleColors.h"
 #include "SmartObjectEditorStyle.h"
-#include "SmartObjectBindingExtension.h"
+#include "PropertyBindingExtension.h"
 
 #define LOCTEXT_NAMESPACE "SmartObjectEditor"
 
@@ -287,7 +286,7 @@ void FSmartObjectSlotDefinitionDetails::CustomizeChildren(TSharedRef<IPropertyHa
 			}
 
 			// Set slot ID for binding
-			ChildPropertyHandle->SetInstanceMetaData(UE::SmartObject::PropertyBinding::DataIDName, LexToString(SlotIDString));
+			ChildPropertyHandle->SetInstanceMetaData(UE::PropertyBinding::MetaDataStructIDName, LexToString(SlotIDString));
 
 			StructBuilder.AddProperty(ChildPropertyHandle.ToSharedRef());
 		}
@@ -296,7 +295,7 @@ void FSmartObjectSlotDefinitionDetails::CustomizeChildren(TSharedRef<IPropertyHa
 	if (DefinitionDataPropertyHandle)
 	{
 		// Set slot ID for binding
-		DefinitionDataPropertyHandle->SetInstanceMetaData(UE::SmartObject::PropertyBinding::DataIDName, LexToString(SlotIDString));
+		DefinitionDataPropertyHandle->SetInstanceMetaData(UE::PropertyBinding::MetaDataStructIDName, LexToString(SlotIDString));
 
 		IDetailPropertyRow& DefinitionDataRow = StructBuilder.AddProperty(DefinitionDataPropertyHandle.ToSharedRef());
 

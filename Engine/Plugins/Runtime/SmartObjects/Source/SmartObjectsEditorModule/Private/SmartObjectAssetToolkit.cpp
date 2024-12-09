@@ -17,11 +17,10 @@
 #include "PropertyEditorModule.h"
 #include "Widgets/Views/STableViewBase.h"
 #include "Widgets/Views/SListView.h"
-#include "Styling/StyleColors.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
 #include "SPositiveActionButton.h"
 #include "PropertyPath.h"
-#include "SmartObjectBindingExtension.h"
+#include "PropertyBindingExtension.h"
 
 #define LOCTEXT_NAMESPACE "SmartObjectAssetToolkit"
 
@@ -371,7 +370,7 @@ TSharedRef<SDockTab> FSmartObjectAssetToolkit::SpawnTab_SelectionDetails(const F
 
 	DetailsAssetView = PropertyEditorModule.CreateDetailView(DetailsViewArgs);
 
-	DetailsAssetView->SetExtensionHandler(MakeShared<FSmartObjectDefinitionBindingExtension>());
+	DetailsAssetView->SetExtensionHandler(MakeShared<FPropertyBindingExtension>());
 
 	if (USmartObjectDefinition* Definition = CastChecked<USmartObjectDefinition>(GetEditingObject()))
 	{

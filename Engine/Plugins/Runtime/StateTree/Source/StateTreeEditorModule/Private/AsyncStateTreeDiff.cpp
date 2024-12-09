@@ -192,12 +192,12 @@ static bool AreStateTreePropertiesEqual(const UStateTreeEditorData* StateTreeDat
 	bool bBindingsEqual = StateTreeDataA->EditorBindings.GetBindings().Num() == StateTreeDataB->EditorBindings.GetBindings().Num();
 	if (bBindingsEqual)
 	{
-		for (const FStateTreePropertyPathBinding& PropertyPathBinding : StateTreeDataA->EditorBindings.GetBindings())
+		for (const FPropertyBindingBinding& PropertyPathBinding : StateTreeDataA->EditorBindings.GetBindings())
 		{
 			const FStateTreePropertyPath& PropertyPathTarget = PropertyPathBinding.GetTargetPath();
-			if (StateTreeDataB->EditorBindings.HasPropertyBinding(PropertyPathBinding.GetTargetPath()))
+			if (StateTreeDataB->EditorBindings.HasBinding(PropertyPathBinding.GetTargetPath()))
 			{
-				if (*StateTreeDataA->EditorBindings.GetPropertyBindingSource(PropertyPathTarget) != *StateTreeDataB->EditorBindings.GetPropertyBindingSource(PropertyPathTarget))
+				if (*StateTreeDataA->EditorBindings.GetBindingSource(PropertyPathTarget) != *StateTreeDataB->EditorBindings.GetBindingSource(PropertyPathTarget))
 				{
 					bBindingsEqual = false;
 					break;
@@ -294,7 +294,7 @@ static void GetBindingsDifferences(UStateTreeEditorData* StateTreeDataA, UStateT
 
 	TArray<FBindingDiff> BindingDiffs;
 	// Check the differences in Bindings
-	for (const FStateTreePropertyPathBinding& PropertyPathBinding : StateTreeDataA->EditorBindings.GetBindings())
+	for (const FPropertyBindingBinding& PropertyPathBinding : StateTreeDataA->EditorBindings.GetBindings())
 	{
 		FStateTreePropertyPath PropertyPathTarget = PropertyPathBinding.GetTargetPath();
 		FStateTreePropertyPath PropertyPathSource = PropertyPathBinding.GetSourcePath();
@@ -304,7 +304,7 @@ static void GetBindingsDifferences(UStateTreeEditorData* StateTreeDataA, UStateT
 		Entry.SourcePathA = PropertyPathSource;
 		BindingDiffs.Add(Entry);
 	}
-	for (const FStateTreePropertyPathBinding& PropertyPathBinding : StateTreeDataB->EditorBindings.GetBindings())
+	for (const FPropertyBindingBinding& PropertyPathBinding : StateTreeDataB->EditorBindings.GetBindings())
 	{
 		FStateTreePropertyPath PropertyPathTarget = PropertyPathBinding.GetTargetPath();
 		FStateTreePropertyPath PropertyPathSource = PropertyPathBinding.GetSourcePath();

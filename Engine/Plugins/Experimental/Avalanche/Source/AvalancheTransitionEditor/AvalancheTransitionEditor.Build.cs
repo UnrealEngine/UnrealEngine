@@ -32,6 +32,7 @@ public class AvalancheTransitionEditor : ModuleRules
                 "InputCore",
                 "MessageLog",
                 "Projects",
+                "PropertyBindingUtils",
                 "PropertyEditor",
                 "Slate",
                 "SlateCore",

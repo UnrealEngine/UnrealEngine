@@ -20,7 +20,6 @@
 #include "Editor.h"
 #include "StateTreeModuleImpl.h"
 #include "StructUtils/UserDefinedStruct.h"
-#include "StructUtilsDelegates.h"
 #include "Templates/GuardValueAccessors.h"
 #include "UObject/LinkerLoad.h"
 #endif
@@ -439,7 +438,6 @@ void UStateTree::PostLoad()
 		}
 	}
 
-	const int32 CurrentVersion = GetLinkerCustomVersion(FStateTreeCustomVersion::GUID);
 #if WITH_EDITOR
 	if (EditorData)
 	{
@@ -451,6 +449,7 @@ void UStateTree::PostLoad()
 		Compile();
 	}
 #else
+	const int32 CurrentVersion = GetLinkerCustomVersion(FStateTreeCustomVersion::GUID);
 	if (CurrentVersion < FStateTreeCustomVersion::LatestVersion)
 	{		
 		UE_LOG(LogStateTree, Error, TEXT("%s: compiled data is in older format. Please recompile the StateTree asset."), *GetFullName());
@@ -778,7 +777,7 @@ bool UStateTree::PatchBindings()
 		}
 	}
 
-	auto PatchPropertyPath = [](FStateTreePropertyPath& PropertyPath)
+	auto PatchPropertyPath = [](FPropertyBindingPath& PropertyPath)
 	{
 		for (FPropertyBindingPathSegment& Segment : PropertyPath.GetMutableSegments())
 		{

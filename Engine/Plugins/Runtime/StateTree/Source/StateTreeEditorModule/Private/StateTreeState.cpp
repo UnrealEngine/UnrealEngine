@@ -356,9 +356,9 @@ void UStateTreeState::PostEditChangeChainProperty(FPropertyChangedChainEvent& Pr
 				TreeData->Modify();
 				FStateTreeEditorPropertyBindings* Bindings = TreeData->GetPropertyEditorBindings();
 				check(Bindings);
-				TMap<FGuid, const FStateTreeDataView> AllStructValues;
+				TMap<FGuid, const FPropertyBindingDataView> AllStructValues;
 				TreeData->GetAllStructValues(AllStructValues);
-				Bindings->RemoveUnusedBindings(AllStructValues);
+				Bindings->RemoveInvalidBindings(AllStructValues);
 			}
 		}
 	}
@@ -496,7 +496,7 @@ void UStateTreeState::SetParametersPropertyOverridden(const FGuid PropertyID, co
 						EditorData->Modify();
 
 						FStateTreePropertyPath Path(Parameters.ID, Desc->CachedProperty->GetFName());
-						Bindings->RemovePropertyBindings(Path);
+						Bindings->RemoveBindings(Path);
 					}
 				}
 			}

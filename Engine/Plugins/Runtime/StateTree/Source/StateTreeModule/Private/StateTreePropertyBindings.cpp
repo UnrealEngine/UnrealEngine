@@ -326,7 +326,7 @@ bool FStateTreePropertyBindings::ResolvePath(const UStruct* Struct, const FState
 		Indirection.Offset = static_cast<uint16>(PathIndirection.GetPropertyOffset());
 		Indirection.Type = PathIndirection.GetAccessType();
 
-		if (Indirection.Type == EPropertyBindingAccessType::IndexArray)
+		if (Indirection.Type == EPropertyBindingPropertyAccessType::IndexArray)
 		{
 			if (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(PathIndirection.GetProperty()))
 			{
@@ -346,8 +346,8 @@ bool FStateTreePropertyBindings::ResolvePath(const UStruct* Struct, const FState
 				return false;
 			}
 		}
-		else if (Indirection.Type == EPropertyBindingAccessType::StructInstance
-				|| Indirection.Type == EPropertyBindingAccessType::ObjectInstance)
+		else if (Indirection.Type == EPropertyBindingPropertyAccessType::StructInstance
+				|| Indirection.Type == EPropertyBindingPropertyAccessType::ObjectInstance)
 		{
 			if (PathIndirection.GetInstanceStruct())
 			{
@@ -370,33 +370,33 @@ bool FStateTreePropertyBindings::ResolvePath(const UStruct* Struct, const FState
 			if ((Index + 1) < TempIndirections.Num())
 			{
 				const FStateTreePropertyIndirection& NextIndirection = TempIndirections[Index + 1];
-				if (Indirection.Type == EPropertyBindingAccessType::Offset
-					&& NextIndirection.Type == EPropertyBindingAccessType::Offset)
+				if (Indirection.Type == EPropertyBindingPropertyAccessType::Offset
+					&& NextIndirection.Type == EPropertyBindingPropertyAccessType::Offset)
 				{
 					// Collapse adjacent offset indirections
 					Indirection.Offset += NextIndirection.Offset;
 					TempIndirections.RemoveAt(Index + 1);
 					Index--;
 				}
-				else if (Indirection.Type == EPropertyBindingAccessType::IndexArray
-					&& NextIndirection.Type == EPropertyBindingAccessType::Offset
+				else if (Indirection.Type == EPropertyBindingPropertyAccessType::IndexArray
+					&& NextIndirection.Type == EPropertyBindingPropertyAccessType::Offset
 					&& NextIndirection.Offset == 0)
 				{
 					// Remove empty offset after array indexing.
 					TempIndirections.RemoveAt(Index + 1);
 					Index--;
 				}
-				else if (Indirection.Type == EPropertyBindingAccessType::StructInstance
-					&& NextIndirection.Type == EPropertyBindingAccessType::Offset
+				else if (Indirection.Type == EPropertyBindingPropertyAccessType::StructInstance
+					&& NextIndirection.Type == EPropertyBindingPropertyAccessType::Offset
 					&& NextIndirection.Offset == 0)
 				{
 					// Remove empty offset after struct indirection.
 					TempIndirections.RemoveAt(Index + 1);
 					Index--;
 				}
-				else if ((Indirection.Type == EPropertyBindingAccessType::Object
-						|| Indirection.Type == EPropertyBindingAccessType::ObjectInstance)
-					&& NextIndirection.Type == EPropertyBindingAccessType::Offset
+				else if ((Indirection.Type == EPropertyBindingPropertyAccessType::Object
+						|| Indirection.Type == EPropertyBindingPropertyAccessType::ObjectInstance)
+					&& NextIndirection.Type == EPropertyBindingPropertyAccessType::Offset
 					&& NextIndirection.Offset == 0)
 				{
 					// Remove empty offset after object indirection.
@@ -424,7 +424,7 @@ bool FStateTreePropertyBindings::ResolvePath(const UStruct* Struct, const FState
 		// Indirections can be empty in case we're directly binding to source structs.
 		// Zero offset will return the struct itself.
 		OutFirstIndirection.Offset = 0;
-		OutFirstIndirection.Type = EPropertyBindingAccessType::Offset;
+		OutFirstIndirection.Type = EPropertyBindingPropertyAccessType::Offset;
 
 		OutLeafIndirection = FPropertyBindingPathIndirection(Struct);
 	}
@@ -499,7 +499,7 @@ bool FStateTreePropertyBindings::ResolveCopyType(const FPropertyBindingPathIndir
 		}
 	}
 
-	const EStateTreePropertyAccessCompatibility Compatibility = FStateTreePropertyBindings::GetPropertyCompatibility(SourceProperty, TargetProperty);
+	const UE::PropertyBinding::EPropertyCompatibility Compatibility = UE::PropertyBinding::GetPropertyCompatibility(SourceProperty, TargetProperty);
 
 	// Extract underlying types for enums
 	if (const FEnumProperty* EnumPropertyA = CastField<const FEnumProperty>(SourceProperty))
@@ -512,7 +512,7 @@ bool FStateTreePropertyBindings::ResolveCopyType(const FPropertyBindingPathIndir
 		TargetProperty = EnumPropertyB->GetUnderlyingProperty();
 	}
 
-	if (Compatibility == EStateTreePropertyAccessCompatibility::Compatible)
+	if (Compatibility == UE::PropertyBinding::EPropertyCompatibility::Compatible)
 	{
 		if (CastField<FNameProperty>(TargetProperty))
 		{
@@ -562,7 +562,7 @@ bool FStateTreePropertyBindings::ResolveCopyType(const FPropertyBindingPathIndir
 			return true;
 		}
 	}
-	else if (Compatibility == EStateTreePropertyAccessCompatibility::Promotable)
+	else if (Compatibility == UE::PropertyBinding::EPropertyCompatibility::Promotable)
 	{
 		if (SourceProperty->IsA<FBoolProperty>())
 		{
@@ -702,123 +702,16 @@ bool FStateTreePropertyBindings::ResolveCopyType(const FPropertyBindingPathIndir
 	return false;
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 EStateTreePropertyAccessCompatibility FStateTreePropertyBindings::GetPropertyCompatibility(const FProperty* FromProperty, const FProperty* ToProperty)
 {
-	if (FromProperty == ToProperty)
-	{
-		return EStateTreePropertyAccessCompatibility::Compatible;
-	}
-
-	if (FromProperty == nullptr || ToProperty == nullptr)
-	{
-		return EStateTreePropertyAccessCompatibility::Incompatible;
-	}
-
-	// Special case for object properties since InPropertyA->SameType(InPropertyB) requires both properties to be of the exact same class.
-	// In our case we want to be able to bind a source property if its class is a child of the target property class.
-	if (FromProperty->IsA<FObjectPropertyBase>() && ToProperty->IsA<FObjectPropertyBase>())
-	{
-		const FObjectPropertyBase* SourceProperty = CastField<FObjectPropertyBase>(FromProperty);
-		const FObjectPropertyBase* TargetProperty = CastField<FObjectPropertyBase>(ToProperty);
-		return (SourceProperty->PropertyClass->IsChildOf(TargetProperty->PropertyClass)) ? EStateTreePropertyAccessCompatibility::Compatible : EStateTreePropertyAccessCompatibility::Incompatible;
-	}
-
-	// When copying to an enum property, expect FromProperty to be the same enum.
-	auto GetPropertyEnum = [](const FProperty* Property) -> const UEnum*
-	{
-		if (const FByteProperty* ByteProperty = CastField<FByteProperty>(Property))
-		{
-			return ByteProperty->GetIntPropertyEnum();
-		}
-		if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(Property))
-		{
-			return EnumProperty->GetEnum();
-		}
-		return nullptr;
-	};
-	
-	if (const UEnum* ToPropertyEnum = GetPropertyEnum(ToProperty))
-	{
-		const UEnum* FromPropertyEnum = GetPropertyEnum(FromProperty);
-		return (ToPropertyEnum == FromPropertyEnum) ? EStateTreePropertyAccessCompatibility::Compatible : EStateTreePropertyAccessCompatibility::Incompatible;
-	}
-	
-	// Allow source enums to be promoted to numbers.
-	if (const FEnumProperty* EnumPropertyA = CastField<const FEnumProperty>(FromProperty))
-	{
-		FromProperty = EnumPropertyA->GetUnderlyingProperty();
-	}
-
-	if (FromProperty->SameType(ToProperty))
-	{
-		return EStateTreePropertyAccessCompatibility::Compatible;
-	}
-	else
-	{
-		// Not directly compatible, check for promotions
-		if (FromProperty->IsA<FBoolProperty>())
-		{
-			if (ToProperty->IsA<FByteProperty>()
-				|| ToProperty->IsA<FIntProperty>()
-				|| ToProperty->IsA<FUInt32Property>()
-				|| ToProperty->IsA<FInt64Property>()
-				|| ToProperty->IsA<FFloatProperty>()
-				|| ToProperty->IsA<FDoubleProperty>())
-			{
-				return EStateTreePropertyAccessCompatibility::Promotable;
-			}
-		}
-		else if (FromProperty->IsA<FByteProperty>())
-		{
-			if (ToProperty->IsA<FIntProperty>()
-				|| ToProperty->IsA<FUInt32Property>()
-				|| ToProperty->IsA<FInt64Property>()
-				|| ToProperty->IsA<FFloatProperty>()
-				|| ToProperty->IsA<FDoubleProperty>())
-			{
-				return EStateTreePropertyAccessCompatibility::Promotable;
-			}
-		}
-		else if (FromProperty->IsA<FIntProperty>())
-		{
-			if (ToProperty->IsA<FInt64Property>()
-				|| ToProperty->IsA<FFloatProperty>()
-				|| ToProperty->IsA<FDoubleProperty>())
-			{
-				return EStateTreePropertyAccessCompatibility::Promotable;
-			}
-		}
-		else if (FromProperty->IsA<FUInt32Property>())
-		{
-			if (ToProperty->IsA<FInt64Property>()
-				|| ToProperty->IsA<FFloatProperty>()
-				|| ToProperty->IsA<FDoubleProperty>())
-			{
-				return EStateTreePropertyAccessCompatibility::Promotable;
-			}
-		}
-		else if (FromProperty->IsA<FFloatProperty>())
-		{
-			if (ToProperty->IsA<FIntProperty>()
-				|| ToProperty->IsA<FInt64Property>()
-				|| ToProperty->IsA<FDoubleProperty>())
-			{
-				return EStateTreePropertyAccessCompatibility::Promotable;
-			}
-		}
-		else if (FromProperty->IsA<FDoubleProperty>())
-		{
-			if (ToProperty->IsA<FIntProperty>()
-				|| ToProperty->IsA<FInt64Property>()
-				|| ToProperty->IsA<FFloatProperty>())
-			{
-				return EStateTreePropertyAccessCompatibility::Promotable;
-			}
-		}
-	}
-
-	return EStateTreePropertyAccessCompatibility::Incompatible;
+	// Temporary using cast as this method is no longer used and will be removed so we don't care about matching values in both enums
+	//const UE::PropertyBinding::EPropertyCompatibility Value = UE::PropertyBinding::GetPropertyCompatibility(FromProperty, ToProperty);
+	//check(UEnum::GetValueAsName<EStateTreePropertyAccessCompatibility>((EStateTreePropertyAccessCompatibility)Value) ==
+	//	  UEnum::GetValueAsName<UE::PropertyBinding::EPropertyCompatibility>(Value));
+	return static_cast<EStateTreePropertyAccessCompatibility>(UE::PropertyBinding::GetPropertyCompatibility(FromProperty, ToProperty));
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 uint8* FStateTreePropertyBindings::GetAddress(FStateTreeDataView InStructView, const FStateTreePropertyIndirection& FirstIndirection, const FProperty* LeafProperty) const
 {
@@ -835,32 +728,32 @@ uint8* FStateTreePropertyBindings::GetAddress(FStateTreeDataView InStructView, c
 	{
 		switch (Indirection->Type)
 		{
-		case EPropertyBindingAccessType::Offset:
+		case EPropertyBindingPropertyAccessType::Offset:
 		{
 			Address = Address + Indirection->Offset;
 			break;
 		}
-		case EPropertyBindingAccessType::Object:
+		case EPropertyBindingPropertyAccessType::Object:
 		{
 			UObject* Object = *reinterpret_cast<UObject**>(Address + Indirection->Offset);
 			Address = reinterpret_cast<uint8*>(Object);
 			break;
 		}
-		case EPropertyBindingAccessType::WeakObject:
+		case EPropertyBindingPropertyAccessType::WeakObject:
 		{
 			TWeakObjectPtr<UObject>& WeakObjectPtr = *reinterpret_cast<TWeakObjectPtr<UObject>*>(Address + Indirection->Offset);
 			UObject* Object = WeakObjectPtr.Get();
 			Address = reinterpret_cast<uint8*>(Object);
 			break;
 		}
-		case EPropertyBindingAccessType::SoftObject:
+		case EPropertyBindingPropertyAccessType::SoftObject:
 		{
 			FSoftObjectPtr& SoftObjectPtr = *reinterpret_cast<FSoftObjectPtr*>(Address + Indirection->Offset);
 			UObject* Object = SoftObjectPtr.Get();
 			Address = reinterpret_cast<uint8*>(Object);
 			break;
 		}
-		case EPropertyBindingAccessType::ObjectInstance:
+		case EPropertyBindingPropertyAccessType::ObjectInstance:
 		{
 			check(Indirection->InstanceStruct);
 			UObject* Object = *reinterpret_cast<UObject**>(Address + Indirection->Offset);
@@ -876,7 +769,7 @@ uint8* FStateTreePropertyBindings::GetAddress(FStateTreeDataView InStructView, c
 			}
 			break;
 		}
-		case EPropertyBindingAccessType::StructInstance:
+		case EPropertyBindingPropertyAccessType::StructInstance:
 		{
 			check(Indirection->InstanceStruct);
 			FInstancedStruct& InstancedStruct = *reinterpret_cast<FInstancedStruct*>(Address + Indirection->Offset);
@@ -893,7 +786,7 @@ uint8* FStateTreePropertyBindings::GetAddress(FStateTreeDataView InStructView, c
 			}
 			break;
 		}
-		case EPropertyBindingAccessType::IndexArray:
+		case EPropertyBindingPropertyAccessType::IndexArray:
 		{
 			check(Indirection->ArrayProperty);
 			FScriptArrayHelper Helper(Indirection->ArrayProperty, Address + Indirection->Offset);
@@ -910,7 +803,7 @@ uint8* FStateTreePropertyBindings::GetAddress(FStateTreeDataView InStructView, c
 		}
 		default:
 			ensureMsgf(false, TEXT("FStateTreePropertyBindings::GetAddress: Unhandled indirection type %s for '%s'"),
-				*StaticEnum<EPropertyBindingAccessType>()->GetValueAsString(Indirection->Type), *LeafProperty->GetNameCPP());
+				*StaticEnum<EPropertyBindingPropertyAccessType>()->GetValueAsString(Indirection->Type), *LeafProperty->GetNameCPP());
 		}
 
 		Indirection = Indirection->NextIndex.IsValid() ? &PropertyIndirections[Indirection->NextIndex.Get()] : nullptr;

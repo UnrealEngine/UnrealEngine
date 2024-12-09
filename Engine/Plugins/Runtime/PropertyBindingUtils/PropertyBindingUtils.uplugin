@@ -22,6 +22,11 @@
 			"LoadingPhase": "PreDefault"
 		},
 		{
+			"Name": "PropertyBindingUtilsEditor",
+			"Type": "Editor",
+			"LoadingPhase": "Default"
+		},
+		{
 			"Name": "PropertyBindingUtilsTestSuite",
 			"Type": "UncookedOnly",
 			"LoadingPhase": "PreDefault"

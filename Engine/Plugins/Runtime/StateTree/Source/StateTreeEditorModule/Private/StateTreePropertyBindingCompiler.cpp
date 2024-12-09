@@ -2,7 +2,6 @@
 #include "StateTreePropertyBindingCompiler.h"
 #include "IPropertyAccessEditor.h"
 #include "PropertyPathHelpers.h"
-#include "StateTreeCompiler.h"
 #include "StateTreeCompilerLog.h"
 #include "StateTreeEditorPropertyBindings.h"
 #include "Misc/EnumerateRange.h"

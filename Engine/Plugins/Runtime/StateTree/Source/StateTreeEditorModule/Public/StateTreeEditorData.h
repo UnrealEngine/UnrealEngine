@@ -63,19 +63,37 @@ public:
 
 	virtual void PostInitProperties() override;
 	
-	// IStateTreeEditorPropertyBindingsOwner
-	virtual void GetAccessibleStructs(const FGuid TargetStructID, TArray<FStateTreeBindableStructDesc>& OutStructDescs) const override;
-	virtual bool GetStructByID(const FGuid StructID, FStateTreeBindableStructDesc& OutStructDesc) const override;
-	virtual bool GetDataViewByID(const FGuid StructID, FStateTreeDataView& OutDataView) const override;
-	virtual FStateTreeEditorPropertyBindings* GetPropertyEditorBindings() override { return &EditorBindings; }
-	virtual const FStateTreeEditorPropertyBindings* GetPropertyEditorBindings() const override { return &EditorBindings; }
+	//~ Begin IStateTreeEditorPropertyBindingsOwner interface
+	virtual void GetBindableStructs(const FGuid TargetStructID, TArray<TInstancedStruct<FPropertyBindingBindableStructDescriptor>>& OutStructDescs) const override;
+	virtual bool GetBindableStructByID(const FGuid StructID, TInstancedStruct<FPropertyBindingBindableStructDescriptor>& OutStructDesc) const override;
+	virtual bool GetBindingDataViewByID(const FGuid StructID, FPropertyBindingDataView& OutDataView) const override;
+	virtual const FStateTreeEditorPropertyBindings* GetPropertyEditorBindings() const override
+	{
+		return &EditorBindings;
+	}
+
+	virtual FPropertyBindingBindingCollection* GetEditorPropertyBindings() override
+	{
+		return &EditorBindings;
+	}
+
+	virtual const FPropertyBindingBindingCollection* GetEditorPropertyBindings() const override
+	{
+		return &EditorBindings;
+	}
+
+	virtual FStateTreeEditorPropertyBindings* GetPropertyEditorBindings() override
+	{
+		return &EditorBindings;
+	}
+
 	virtual FStateTreeBindableStructDesc FindContextData(const UStruct* ObjectType, const FString ObjectNameHint) const override;
 
-	virtual EStateTreeVisitor EnumerateBindablePropertyFunctionNodes(TFunctionRef<EStateTreeVisitor(const UScriptStruct* NodeStruct, const FStateTreeBindableStructDesc& Desc, const FStateTreeDataView Value)> InFunc) const;
-
-	virtual bool CanCreateParameter(const FGuid StructID) const override;
-	virtual void CreateParameters(const FGuid StructID, TArrayView<FStateTreeEditorPropertyCreationDesc> InOutCreationDescs) override;
-	// ~IStateTreeEditorPropertyBindingsOwner
+	virtual bool CanCreateParameter(const FGuid InStructID) const override;
+	virtual void CreateParametersForStruct(const FGuid InStructID, TArrayView<UE::PropertyBinding::FPropertyCreationDescriptor> InOutCreationDescs) override;
+	virtual void OnPropertyBindingChanged(const FPropertyBindingPath& InSourcePath, const FPropertyBindingPath& InTargetPath) override;
+	virtual void AppendBindablePropertyFunctionStructs(TArray<TInstancedStruct<FPropertyBindingBindableStructDescriptor>>& InOutStructs) const override;
+	//~ End IStateTreeEditorPropertyBindingsOwner interface
 
 	/**
 	 * Returns the description for the node for UI.
@@ -106,7 +124,10 @@ public:
 	UStateTreeState* GetMutableStateByID(const FGuid StateID);
 
 	/** @returns the IDs and instance values of all bindable structs in the StateTree. */
-	void GetAllStructValues(TMap<FGuid, const FStateTreeDataView>& AllValues) const;
+	void GetAllStructValues(TMap<FGuid, const FStateTreeDataView>& OutAllValues) const;
+
+	/** @returns the IDs and instance values of all bindable structs in the StateTree. */
+	void GetAllStructValues(TMap<FGuid, const FPropertyBindingDataView>& OutAllValues) const;
 
 	/**
 	* Iterates over all structs that are related to binding
@@ -148,9 +169,15 @@ public:
 	 * Returns array of nodes along the execution path, up to the TargetStruct.
 	 * @param Path The states to visit during the check
 	 * @param TargetStructID The ID of the node where to stop.
-	 * @param OutStructDescs Array of nodes accessible on the given path.  
+	 * @param OutStructDescs Array of nodes accessible on the given path.
 	 */
-	void GetAccessibleStructs(const TConstArrayView<const UStateTreeState*> Path, const FGuid TargetStructID, TArray<FStateTreeBindableStructDesc>& OutStructDescs) const;
+	void GetAccessibleStructsInExecutionPath(const TConstArrayView<const UStateTreeState*> Path, const FGuid TargetStructID, TArray<TInstancedStruct<FPropertyBindingBindableStructDescriptor>>& OutStructDescs) const;
+
+	UE_DEPRECATED(5.6, "Use GetAccessibleStructsInExecutionPath instead")
+	void GetAccessibleStruct(const TConstArrayView<const UStateTreeState*> Path, const FGuid TargetStructID, TArray<TInstancedStruct<FPropertyBindingBindableStructDescriptor>>& OutStructDescs) const
+	{
+		GetAccessibleStructsInExecutionPath(Path, TargetStructID, OutStructDescs);
+	}
 
 	void ReparentStates();
 	
@@ -219,7 +246,7 @@ public:
 	 */
 	void AddPropertyBinding(const FStateTreePropertyPath& SourcePath, const FStateTreePropertyPath& TargetPath)
 	{
-		EditorBindings.AddPropertyBinding(SourcePath, TargetPath);
+		EditorBindings.AddBinding(SourcePath, TargetPath);
 	}
 
 	/**
@@ -227,7 +254,7 @@ public:
 	 */
 	void AddPropertyBinding(const UScriptStruct* PropertyFunctionNodeStruct, TConstArrayView<FPropertyBindingPathSegment> SourcePathSegments, const FStateTreePropertyPath& TargetPath)
 	{
-		EditorBindings.AddFunctionPropertyBinding(PropertyFunctionNodeStruct, SourcePathSegments, TargetPath);
+		EditorBindings.AddFunctionBinding(PropertyFunctionNodeStruct, SourcePathSegments, TargetPath);
 	}
 
 	/**
@@ -241,7 +268,7 @@ public:
 		TargetPath.SetStructID(TargetNode.ID);
 		if (SourcePath.FromString(SourcePathStr) && TargetPath.FromString(TargetPathStr))
 		{
-			EditorBindings.AddPropertyBinding(SourcePath, TargetPath);
+			EditorBindings.AddBinding(SourcePath, TargetPath);
 			return true;
 		}
 		return false;
@@ -266,6 +293,8 @@ public:
 	}
 
 private:
+	virtual EStateTreeVisitor EnumerateBindablePropertyFunctionNodes(TFunctionRef<EStateTreeVisitor(const UScriptStruct* NodeStruct, const FStateTreeBindableStructDesc& Desc, const FStateTreeDataView Value)> InFunc) const override;
+
 	void FixObjectInstance(TSet<UObject*>& SeenObjects, UObject& Outer, FStateTreeEditorNode& Node);
 	void FixObjectNodes();
 	void FixDuplicateIDs();
@@ -310,7 +339,7 @@ public:
 	 * Transient list of breakpoints added in the debugging session.
 	 * These will be lost if the asset gets reloaded.
 	 * If there is eventually a change to make those persist with the asset
-	 * we need to prune all dangling breakpoints after states/tasks got removed. (see RemoveUnusedBindings)
+	 * we need to prune all dangling breakpoints after states/tasks got removed.
 	 */
 	UPROPERTY(Transient)
 	TArray<FStateTreeEditorBreakpoint> Breakpoints;

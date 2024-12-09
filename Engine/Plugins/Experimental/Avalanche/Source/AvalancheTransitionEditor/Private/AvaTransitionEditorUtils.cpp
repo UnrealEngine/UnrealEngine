@@ -174,9 +174,9 @@ void ValidateTree(UAvaTransitionTree& InTransitionTree)
 
 	// Remove unused Bindings
 	{
-		TMap<FGuid, const FStateTreeDataView> AllStructValues;
+		TMap<FGuid, const FPropertyBindingDataView> AllStructValues;
 		EditorData->GetAllStructValues(AllStructValues);
-		EditorData->GetPropertyEditorBindings()->RemoveUnusedBindings(AllStructValues);
+		EditorData->GetPropertyEditorBindings()->RemoveInvalidBindings(AllStructValues);
 	}
 
 	// Validate Linked States

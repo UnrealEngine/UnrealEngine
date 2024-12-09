@@ -36,6 +36,7 @@ namespace UnrealBuildTool.Rules
 				"InputCore",
 				"PropertyAccessEditor",
 				"PropertyBindingUtils",
+				"PropertyBindingUtilsEditor",
 				"PropertyEditor",
 				"RenderCore",
 				"Slate",

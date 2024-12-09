@@ -15,7 +15,6 @@
 #include "StateTreePropertyRef.h"
 #include "StateTreePropertyRefHelpers.h"
 #include "StateTreePropertyHelpers.h"
-#include "StateTreePropertyFunctionBase.h"
 #include "StateTreeDelegate.h"
 
 
@@ -502,7 +501,7 @@ bool FStateTreeCompiler::CreateConditions(UStateTreeState& State, const FString&
 	{
 		const bool bIsFirst = Index == 0;
 		const FStateTreeEditorNode& CondNode = Conditions[Index];
-		// First operand should be copy as we dont have a previous item to operate on.
+		// First operand should be copied as we dont have a previous item to operate on.
 		const EStateTreeExpressionOperand Operand = bIsFirst ? EStateTreeExpressionOperand::Copy : CondNode.ExpressionOperand;
 		// First indent must be 0 to make the parentheses calculation match.
 		const int32 CurrIndent = bIsFirst ? 0 : FMath::Clamp((int32)CondNode.ExpressionIndent, 0, UE::StateTree::MaxExpressionIndent);
@@ -996,7 +995,7 @@ bool FStateTreeCompiler::CreateStateTransitions()
 			{
 				FStateTreePropertyPath DelegateBindingPath(Transition.ID, GET_MEMBER_NAME_CHECKED(FStateTreeTransition, DelegateListener));
 
-				const FStateTreePropertyPathBinding* Binding = EditorData->EditorBindings.FindPropertyBinding(DelegateBindingPath);
+				const FPropertyBindingBinding* Binding = EditorData->EditorBindings.FindBinding(DelegateBindingPath);
 
 				if (Binding == nullptr)
 				{
@@ -1334,7 +1333,7 @@ bool FStateTreeCompiler::CreateBindingsForStruct(const FStateTreeBindableStructD
 
 bool FStateTreeCompiler::CreatePropertyFunctionsForStruct(FGuid StructID)
 {
-	for (const FStateTreePropertyPathBinding& Binding : EditorData->EditorBindings.GetBindings())
+	for (const FPropertyBindingBinding& Binding : EditorData->EditorBindings.GetBindings())
 	{
 		if (Binding.GetTargetPath().GetStructID() != StructID)
 		{
@@ -2006,7 +2005,7 @@ bool FStateTreeCompiler::GetAndValidateBindings(const FStateTreeBindableStructDe
 
 	bool bSucceeded = true;
 
-	for (FStateTreePropertyPathBinding& Binding : EditorData->EditorBindings.GetMutableBindings())
+	for (FPropertyBindingBinding& Binding : EditorData->EditorBindings.GetMutableBindings())
 	{
 		if (Binding.GetTargetPath().GetStructID() != TargetStruct.ID)
 		{
@@ -2014,7 +2013,7 @@ bool FStateTreeCompiler::GetAndValidateBindings(const FStateTreeBindableStructDe
 			{
 				if (IsPropertyOfTypeOrChild(*FStateTreeDelegateDispatcher::StaticStruct(), TargetStruct, Binding.GetSourcePath()))
 				{
-					FStateTreePropertyPathBinding& BindingCopy = OutValidatedBindings.DelegateSourceBindings.Add_GetRef(Binding);
+					FStateTreePropertyPathBinding& BindingCopy = OutValidatedBindings.DelegateSourceBindings.Add_GetRef(FStateTreePropertyPathBinding(Binding));
 					BindingCopy.SetSourceDataHandle(TargetStruct.DataHandle);
 				}
 			}
@@ -2063,12 +2062,12 @@ bool FStateTreeCompiler::GetAndValidateBindings(const FStateTreeBindableStructDe
 		}
 		
 		// Source must be accessible by the target struct via all execution paths.
-		TArray<FStateTreeBindableStructDesc> AccessibleStructs;
-		EditorData->GetAccessibleStructs(Binding.GetTargetPath().GetStructID(), AccessibleStructs);
+		TArray<TInstancedStruct<FPropertyBindingBindableStructDescriptor>> AccessibleStructs;
+		EditorData->GetBindableStructs(Binding.GetTargetPath().GetStructID(), AccessibleStructs);
 
-		const bool bSourceAccessible = AccessibleStructs.ContainsByPredicate([SourceStructID](const FStateTreeBindableStructDesc& Structs)
+		const bool bSourceAccessible = AccessibleStructs.ContainsByPredicate([SourceStructID](TConstStructView<FPropertyBindingBindableStructDescriptor> Struct)
 			{
-				return (Structs.ID == SourceStructID);
+				return (Struct.Get().ID == SourceStructID);
 			});
 
 		if (!bSourceAccessible)
@@ -2114,7 +2113,7 @@ bool FStateTreeCompiler::GetAndValidateBindings(const FStateTreeBindableStructDe
 			continue;
 		}
 		
-		FStateTreePropertyPathBinding& BindingCopy = OutputBindings->Add_GetRef(Binding);
+		FStateTreePropertyPathBinding& BindingCopy = OutputBindings->Add_GetRef(FStateTreePropertyPathBinding(Binding));
 		BindingCopy.SetSourceDataHandle(SourceStruct->DataHandle);
 
 		// Special case for AnyEnum. StateTreeBindingExtension allows AnyEnums to bind to other enum types.
@@ -2133,7 +2132,7 @@ bool FStateTreeCompiler::GetAndValidateBindings(const FStateTreeBindableStructDe
 				BindingCopy.GetMutableTargetPath().AddPathSegment(GET_MEMBER_NAME_STRING_CHECKED(FStateTreeAnyEnum, Value));
 			}
 		}
-		
+
 		// Check if the bindings is for struct ref and validate the types.
 		if (!ValidateStructRef(*SourceStruct, Binding.GetSourcePath(), TargetStruct, Binding.GetTargetPath()))
 		{
@@ -2209,7 +2208,7 @@ bool FStateTreeCompiler::GetAndValidateBindings(const FStateTreeBindableStructDe
 			}
 			else if (Usage == EStateTreePropertyUsage::Context)
 			{
-				// Make sure that an Context property is manually or automatically bound. 
+				// Make sure a Context property is manually or automatically bound.
 				const UStruct* ContextObjectType = nullptr; 
 				if (const FStructProperty* StructProperty = CastField<FStructProperty>(Property))
 				{

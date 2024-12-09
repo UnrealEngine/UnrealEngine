@@ -50,13 +50,14 @@ namespace UE::AvaTransitionEditor::Private
 		InEditorData.VisitStateNodes(*InState,
 			[&InEditorData, &InCopyData](const UStateTreeState*, const FStateTreeBindableStructDesc& InDesc, const FStateTreeDataView)
 			{
-				TArray<const FStateTreePropertyPathBinding*> NodeBindings;
-				InEditorData.GetPropertyEditorBindings()->GetPropertyBindingsFor(InDesc.ID, NodeBindings);
-				for (const FStateTreePropertyPathBinding* Binding : NodeBindings)
+				TArray<const FPropertyBindingBinding*> NodeBindings;
+				InEditorData.GetPropertyEditorBindings()->GetBindingsFor(InDesc.ID, NodeBindings);
+				for (const FPropertyBindingBinding* Binding : NodeBindings)
 				{
-					InCopyData.Bindings.Add(*Binding);
+					const FStateTreePropertyPathBinding* StateTreeBinding = static_cast<const FStateTreePropertyPathBinding*>(Binding);
+					InCopyData.Bindings.Add(*StateTreeBinding);
 				}
-				return EStateTreeVisitor::Continue;				
+				return EStateTreeVisitor::Continue;
 			});
 
 		for (const UStateTreeState* ChildState : InState->Children)
@@ -250,7 +251,7 @@ bool FAvaTransitionStateSerializer::ImportText(const FString& InText
 						SourcePath.SetStructID(*NewSourceID);
 					}
 
-					InEditorData.GetPropertyEditorBindings()->AddPropertyBinding(SourcePath, TargetPath);
+					InEditorData.GetPropertyEditorBindings()->AddBinding(SourcePath, TargetPath);
 				}
 			}
 		}

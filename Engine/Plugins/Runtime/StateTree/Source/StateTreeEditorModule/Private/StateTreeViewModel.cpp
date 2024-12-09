@@ -57,10 +57,10 @@ namespace UE::StateTree::Editor
 		
 		TreeData->VisitStateNodes(*State, [TreeData, &AllBindings](const UStateTreeState* State, const FStateTreeBindableStructDesc& Desc, const FStateTreeDataView Value)
 		{
-			TArray<const FStateTreePropertyPathBinding*> NodeBindings;
-			TreeData->GetPropertyEditorBindings()->GetPropertyBindingsFor(Desc.ID, NodeBindings);
-			Algo::Transform(NodeBindings, AllBindings, [](const FStateTreePropertyPathBinding* BindingPtr) { return *BindingPtr; });
-			return EStateTreeVisitor::Continue;				
+			TArray<const FPropertyBindingBinding*> NodeBindings;
+			TreeData->GetPropertyEditorBindings()->FPropertyBindingBindingCollection::GetBindingsFor(Desc.ID, NodeBindings);
+			Algo::Transform(NodeBindings, AllBindings, [](const FPropertyBindingBinding* BindingPtr) { return FStateTreePropertyPathBinding(*BindingPtr); });
+			return EStateTreeVisitor::Continue;
 		});
 
 		for (UStateTreeState* ChildState : State->Children)
@@ -1068,7 +1068,7 @@ void FStateTreeViewModel::PasteStatesAsChildrenFromText(const FString& TextToImp
 						Binding.GetMutableSourcePath().SetStructID(*NewSourceID);
 					}
 					
-					TreeData->GetPropertyEditorBindings()->AddPropertyBinding(MoveTemp(Binding));
+					TreeData->GetPropertyEditorBindings()->AddBinding(MoveTemp(Binding));
 				}
 			}
 		}

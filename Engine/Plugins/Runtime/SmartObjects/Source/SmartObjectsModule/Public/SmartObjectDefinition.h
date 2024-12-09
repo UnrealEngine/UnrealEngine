@@ -10,6 +10,9 @@
 #include "SmartObjectTypes.h"
 #include "StructUtils/PropertyBag.h"
 #include "PropertyBindingPath.h"
+#include "PropertyBindingBinding.h"
+#include "PropertyBindingBindingCollection.h"
+#include "PropertyBindingBindingCollectionOwner.h"
 #include "SmartObjectDefinition.generated.h"
 
 struct FSmartObjectSlotIndex;
@@ -328,49 +331,100 @@ protected:
 
 /** Used internally by USmartObjectDefinition to store a property binding. */
 USTRUCT()
-struct SMARTOBJECTSMODULE_API FSmartObjectDefinitionPropertyBinding
+struct SMARTOBJECTSMODULE_API FSmartObjectDefinitionPropertyBinding : public FPropertyBindingBinding
 {
 	GENERATED_BODY()
 
+	using FPropertyBindingBinding::FPropertyBindingBinding;
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FSmartObjectDefinitionPropertyBinding() = default;
+	FSmartObjectDefinitionPropertyBinding(const FSmartObjectDefinitionPropertyBinding& Other) = default;
+	FSmartObjectDefinitionPropertyBinding(FSmartObjectDefinitionPropertyBinding&& Other) = default;
+	FSmartObjectDefinitionPropertyBinding& operator=(const FSmartObjectDefinitionPropertyBinding& Other) = default;
+	FSmartObjectDefinitionPropertyBinding& operator=(FSmartObjectDefinitionPropertyBinding&& Other) = default;
 
-	FSmartObjectDefinitionPropertyBinding(const FPropertyBindingPath& InSourcePath, const FPropertyBindingPath& InTargetPath)
-		: SourcePath(InSourcePath)
-		, TargetPath(InTargetPath)
+	explicit FSmartObjectDefinitionPropertyBinding(const FPropertyBindingBinding& InOther)
+		: FPropertyBindingBinding(InOther)
 	{
 	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-	const FPropertyBindingPath& GetSourcePath() const
-	{
-		return SourcePath;
-	}
-
-	const FPropertyBindingPath& GetTargetPath() const
-	{
-		return TargetPath;
-	}
+#if WITH_EDITORONLY_DATA
+	void PostSerialize(const FArchive& Ar);
+#endif // WITH_EDITORONLY_DATA
 
 protected:
-	UPROPERTY()
-	FPropertyBindingPath SourcePath;
-
-	UPROPERTY()
-	FPropertyBindingPath TargetPath;
-
 	UPROPERTY()
 	FSmartObjectDefinitionDataHandle SourceDataHandle;
 
 	UPROPERTY()
 	FSmartObjectDefinitionDataHandle TargetDataHandle;
 
+#if WITH_EDITORONLY_DATA
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(5.6, "Use SourcePropertyPath instead.")
+	UPROPERTY()
+	FPropertyBindingPath SourcePath_DEPRECATED;
+
+	UE_DEPRECATED(5.6, "Use TargetPropertyPath instead.")
+	UPROPERTY()
+	FPropertyBindingPath TargetPath_DEPRECATED;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+#endif // WITH_EDITORONLY_DATA
+
 	friend USmartObjectDefinition;
+};
+
+#if WITH_EDITORONLY_DATA
+template<>
+struct TStructOpsTypeTraits<FSmartObjectDefinitionPropertyBinding> : public TStructOpsTypeTraitsBase2<FSmartObjectDefinitionPropertyBinding>
+{
+	enum 
+	{
+		WithPostSerialize = true,
+	};
+};
+#endif // WITH_EDITORONLY_DATA
+
+/**
+ * Representation of all property bindings in a SmartObjectDefinition
+ */
+USTRUCT()
+struct SMARTOBJECTSMODULE_API FSmartObjectPropertyEditorBindings : public FPropertyBindingBindingCollection
+{
+	GENERATED_BODY()
+
+#if WITH_EDITOR
+protected:
+	virtual void OnBindingsOwnerSet(TScriptInterface<IPropertyBindingBindingCollectionOwner> InBindingsOwner) override;
+	virtual FPropertyBindingBinding* AddBindingInternal(const FPropertyBindingPath& InSourcePath, const FPropertyBindingPath& InTargetPath) override;
+	virtual void AddBindingInternal(const FPropertyBindingBinding& InBinding) override;
+	virtual void RemoveBindingsInternal(TFunctionRef<bool(const FPropertyBindingBinding&)> InPredicate) override;
+	virtual bool HasBindingInternal(TFunctionRef<bool(const FPropertyBindingBinding&)> InPredicate) const override;
+	virtual const FPropertyBindingBinding* FindBindingInternal(TFunctionRef<bool(const FPropertyBindingBinding&)> InPredicate) const override;
+
+	virtual void ForEachBinding(TFunctionRef<void(const FPropertyBindingBinding& Binding)> InFunction) const override;
+	virtual void ForEachMutableBinding(TFunctionRef<void(FPropertyBindingBinding& Binding)> InFunction) override;
+	virtual void VisitBindings(TFunctionRef<EVisitResult(const FPropertyBindingBinding& Binding)> InFunction) const override;
+	virtual void VisitMutableBindings(TFunctionRef<EVisitResult(FPropertyBindingBinding& Binding)> InFunction) override;
+	virtual int32 GetNumBindings() const override;
+
+private:
+	const TArray<FSmartObjectDefinitionPropertyBinding>& GetPropertyBindings() const;
+	TArray<FSmartObjectDefinitionPropertyBinding>& GetPropertyBindings();
+#endif // WITH_EDITOR
+
+private:
+	UPROPERTY()
+	TObjectPtr<USmartObjectDefinition> Definition;
 };
 
 /**
  * SmartObject definition asset. Contains sharable information that can be used by multiple SmartObject instances at runtime.
  */
 UCLASS(BlueprintType, Blueprintable, CollapseCategories)
-class SMARTOBJECTSMODULE_API USmartObjectDefinition : public UDataAsset
+class SMARTOBJECTSMODULE_API USmartObjectDefinition : public UDataAsset, public IPropertyBindingBindingCollectionOwner
 {
 	GENERATED_BODY()
 
@@ -618,22 +672,23 @@ public:
 	 */
 	static uint64 GetVariationParametersHash(const FInstancedPropertyBag& Parameters);
 
+	UE_DEPRECATED(5.6, "Use UE::PropertyBinding::GetPropertyCompatibility instead")
 	static bool ArePropertiesCompatible(const FProperty* SourceProperty, const FProperty* TargetProperty);
-
-#if WITH_EDITOR
-	void AddPropertyBinding(const FPropertyBindingPath& SourcePath, const FPropertyBindingPath& TargetPath);
-	void RemovePropertyBindings(const FPropertyBindingPath& TargetPath);
-	const FPropertyBindingPath* GetPropertyBindingSource(const FPropertyBindingPath& TargetPath);
-	void GetAccessibleStructs(const FGuid TargetStructID, TArray<FBindableStructDesc>& OutStructDescs);
-	bool GetDataViewByID(const FGuid StructID, FPropertyBindingDataView& OutDataView);
-	bool GetStructDescByID(const FGuid StructID, FBindableStructDesc& OutDesc);
-	FGuid GetDataRootID() const;
-	bool AddParameterAndBindingFromPropertyPath(const FPropertyBindingPath& TargetPath);
-#endif // WITH_EDITOR
 
 protected:
 
 #if WITH_EDITOR
+	//~ Begin IPropertyBindingBindingCollectionOwner interface
+	virtual bool GetBindingDataViewByID(const FGuid InStructID, FPropertyBindingDataView& OutDataView) const override;
+	virtual bool GetBindableStructByID(const FGuid InStructID, TInstancedStruct<FPropertyBindingBindableStructDescriptor>& OutDesc) const override;
+	virtual void GetBindableStructs(const FGuid InTargetStructID, TArray<TInstancedStruct<FPropertyBindingBindableStructDescriptor>>& OutStructDescs) const override;
+	virtual void CreateParametersForStruct(const FGuid InStructID, TArrayView<UE::PropertyBinding::FPropertyCreationDescriptor> InOutCreationDescs) override;
+	virtual void OnPropertyBindingChanged(const FPropertyBindingPath& InSourcePath, const FPropertyBindingPath& InTargetPath) override;
+	virtual FPropertyBindingBindingCollection* GetEditorPropertyBindings() override;
+	virtual const FPropertyBindingBindingCollection* GetEditorPropertyBindings() const override;
+	virtual FGuid GetFallbackStructID() const override;
+	//~ End IPropertyBindingBindingCollectionOwner interface
+
 	void UpdateSlotReferences();
 	void UpdateBindingPaths();
 	bool UpdateAndValidatePath(FPropertyBindingPath& Path);
@@ -649,6 +704,8 @@ protected:
 	virtual void PostLoad() override;
 
 private:
+	friend FSmartObjectPropertyEditorBindings;
+
 	/** Finds first behavior definition of a given class in the provided list of definitions. */
 	static const USmartObjectBehaviorDefinition* GetBehaviorDefinitionByType(const TArray<USmartObjectBehaviorDefinition*>& BehaviorDefinitions, const TSubclassOf<USmartObjectBehaviorDefinition>& DefinitionClass);
 
@@ -697,7 +754,11 @@ private:
 	/** Property bindings. */
 	UPROPERTY()
 	TArray<FSmartObjectDefinitionPropertyBinding> PropertyBindings;
-	
+
+#if WITH_EDITORONLY_DATA
+	FSmartObjectPropertyEditorBindings EditorBindings;
+#endif
+
 	/**
 	 * Where SmartObject's user needs to stay to be able to activate it. These
 	 * will be used by AI to approach the object. Locations are relative to object's location.
