@@ -499,8 +499,14 @@ int32 FSequencerTimeSliderController::OnPaintTimeSlider( bool bMirrorLabels, con
 		FScrubRangeToScreen RangeToScreen( LocalViewRange, AllottedGeometry.Size );
 
 		// draw tick marks
-		const float MajorTickHeight = 9.0f;
-	
+		float MajorTickHeight = 9.0f;
+
+		TViewModelPtr<IClockExtension> Clock = Sequencer->GetViewModel()->GetRootSequenceModel().ImplicitCast();
+		if (Clock)
+		{
+			MajorTickHeight = Clock->GetCustomMajorTickSize(Sequencer);
+		}
+
 		FDrawTickArgs Args;
 		{
 			Args.AllottedGeometry = AllottedGeometry;

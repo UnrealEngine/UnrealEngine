@@ -56,11 +56,20 @@ namespace FrameBasedMusicMap
 	};
 }
 
-struct FSubdivisionPoint
+struct MUSICENVIRONMENT_API FGridInterval
 {
-	FFrameTime FrameTime;
+	double IntervalStartTime;
+
+	int32 IntervalTick;
+
 	FMusicalTime MusicalTime;
-	FString PrettyString;
+
+	FGridInterval(double InIntervalStartTime, int32 InIntervalTick, FMusicalTime InMusicalTime)
+	{
+		IntervalStartTime = InIntervalStartTime;
+		IntervalTick = InIntervalTick;
+		MusicalTime = InMusicalTime;
+	}
 };
 
 USTRUCT()
@@ -212,8 +221,13 @@ struct MUSICENVIRONMENT_API FFrameBasedTimeSignaturePoint
 		}
 		else
 		{
-			Result.Bar = OnBar + (BarsPassed - 1);
-			Result.TickInBar = TicksPast - ((-1 + BarsPassed) * TicksPerBar());
+			Result.Bar = OnBar + BarsPassed;
+			int32 TicksRemainder = FMath::Abs(TicksPast) % TicksPerBar();
+			if (TicksRemainder > 0)
+			{
+				Result.Bar--;
+				Result.TickInBar = TicksPerBar() - TicksRemainder;
+			}
 		}
 		return Result;
 	}
@@ -236,6 +250,21 @@ struct MUSICENVIRONMENT_API FFrameBasedTimeSignaturePoint
 		float TicksIntoBar = Beat * static_cast<float>(TicksPerBeat());
 		return OnTick + (BarDelta * TicksPerBar()) + FMath::RoundToInt32(TicksIntoBar);
 	}
+};
+
+USTRUCT()
+struct MUSICENVIRONMENT_API FTempoTimeSignatureMarker
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TOptional<FFrameBasedTimeSignaturePoint> TimeSigPoint;
+
+	UPROPERTY()
+	TOptional<FFrameBasedTempoPoint> TempoPoint;
+
+	UPROPERTY()
+	float Seconds;
 };
 
 UCLASS()
@@ -291,6 +320,7 @@ public:
 	FString MakeBarBeatStringForMusicalTime(const FMusicalTime& MusicalTime, FrameBasedMusicMap::EBarBeatFormat BarBeatFormat) const;
 	FString MakeBarBeatStringForSeconds(double Seconds, FrameBasedMusicMap::EBarBeatFormat BarBeatFormat) const;
 
+	FMusicalTime GetMusicalTime(int32 Tick) const;
 	FMusicalTime GetMusicalTime(const FFrameTime& FrameTime) const;
 
 	float GetTempoForFrame(double DecimalFrame) const;
@@ -343,7 +373,19 @@ public:
 	void AddTimeSignature(int32 AtTick, int32 AtBar, int16 Numerator, int16 Denominator);
 	void AddTempo(int32 AtTick, float AtMs, float Bpm);
 
-	TArray<FSubdivisionPoint> GatherSubdivisonsForTimespan(const FFrameTime& Start, const FFrameTime& End, const FFrameTime& MinSpacing, int32 QuantizationInterval) const;
+	void GatherSubdivisonsForTimespan(int32 StartTick, int32 EndTick, int32 QuantizationInterval, TArray<FGridInterval>& OutSubdivisions) const;
+
+	void GatherBarsForTimespan(int32 StartBar, int32 EndBar, int32 QuantizationInterval, TArray<FGridInterval>& OutBars) const;
+
+	void GetGridMetricsMusic(float InViewStartSeconds, float InViewEndSeconds, float PixelsPerSecond, float MinTickPx, float DesiredMajorTickPx, TArray<FGridInterval>& OutMajorIntervals, TArray<FGridInterval>& OutMinorIntervals) const;
+
+	void ComputeGridSpacingAtTick(int32 TickToCompute, float DesiredMajorTickSeconds, int32& OutMajorIntervalTicks) const;
+
+	void ComputeMinorGridSpacing(int32 StartTick, int32 EndTick, TArray<FGridInterval>& OutMinorIntervals) const;
+
+	TArray<FFrameBasedTempoPoint> GetTempoMetrics(float InViewStartSeconds, float InViewEndSeconds) const;
+
+	void GetTempoTimeSignatureMarkers(float InStartSeconds, float InEndSeconds, TArray<FTempoTimeSignatureMarker>& OutMarkers) const;
 
 private:
 	const FFrameBasedTimeSignaturePoint* GetTimeSignaturePointForTick(int32 Tick) const;
@@ -356,8 +398,6 @@ private:
 	const FFrameBasedTempoPoint* GetTempoPointForFrame(double DecimalFrame) const;
 	const FFrameBasedTempoPoint* GetTempoPointForFrameTime(const FFrameTime& Frame) const;
 	const FFrameBasedTempoPoint* GetTempoPointForSeconds(double Seconds) const;
-
-	FSubdivisionPoint MakeSubdivisionPoint(const FMusicalTime& MusicalTime) const;
 
 	FString MakeBarBeatString(double DecimalFrame, const FFrameBasedTimeSignaturePoint* TimeSignature, const FFrameBasedTempoPoint* Tempo, FrameBasedMusicMap::EBarBeatFormat BarBeatFormat) const;
 };

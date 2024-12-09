@@ -33,6 +33,10 @@ public:
 	{
 		return 22.0;
 	}
+	virtual float GetCustomMajorTickSize(TSharedPtr<ISequencer> Sequencer) const
+	{
+		return 9.0;
+	}
 	virtual bool DrawTicks(TSharedPtr<ISequencer> Sequencer, FSlateWindowElementList& OutDrawElements, const TRange<double>& ViewRange, const FSequencerTimeSliderController::FScrubRangeToScreen& RangeToScreen, FSequencerTimeSliderController::FDrawTickArgs& InOutArgs) const
 	{
 		return false;
