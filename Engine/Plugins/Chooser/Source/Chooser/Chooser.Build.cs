@@ -5,7 +5,10 @@ namespace UnrealBuildTool.Rules
 	public class Chooser : ModuleRules
 	{
 		public Chooser(ReadOnlyTargetRules Target) : base(Target)
-		{			
+		{
+			// TODO: Chooser/Public/ChooserFunctionLibrary.h is including Chooser/Internal/Chooser.h
+			PublicIncludePaths.Add(System.IO.Path.Combine(ModuleDirectory, "Internal"));
+
 			PublicDependencyModuleNames.AddRange(
 				new string[]
 				{
