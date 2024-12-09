@@ -270,7 +270,8 @@ void FInsightsStyle::FStyle::Initialize()
 	Set("Icons.DataTypeDouble.TreeItem", new TODO_IMAGE_BRUSH(Icon12x12));
 	Set("Icons.DataTypeInt64.TreeItem", new TODO_IMAGE_BRUSH(Icon12x12));
 	Set("Icons.NetEvent.TreeItem", new TODO_IMAGE_BRUSH(Icon12x12));
-	Set("Icons.MemTag.TreeItem", new TODO_IMAGE_BRUSH(Icon12x12));
+	Set("Icons.MemTag.TreeItem", new IMAGE_BRUSH_SVG("MemTags", Icon12x12));
+	Set("Icons.MemTagWithGraph.TreeItem", new IMAGE_BRUSH_SVG("MemTags", Icon12x12));
 
 	//////////////////////////////////////////////////
 	// Trace Control

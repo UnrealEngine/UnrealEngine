@@ -108,6 +108,14 @@ public:
 	const TArray<TSharedPtr<FMemoryTracker>>& GetTrackers() const { return Trackers; }
 	FString TrackersToString(uint64 Flags, const TCHAR* Conjunction) const;
 	const FMemoryTracker* GetTrackerById(FMemoryTrackerId InMemTrackerId) const;
+	FMemoryTrackerId GetDefaultTrackerId() const
+	{
+		return DefaultTracker.IsValid() ? DefaultTracker->GetId() : FMemoryTracker::InvalidTrackerId;
+	}
+	FMemoryTrackerId GetPlatformTrackerId() const
+	{
+		return PlatformTracker.IsValid() ? PlatformTracker->GetId() : FMemoryTracker::InvalidTrackerId;
+	}
 
 	const TArray<TSharedPtr<FMemoryTagSet>>& GetTagSets() const { return TagSets; }
 	const FMemoryTagSet* GetTagSetById(FMemoryTagSetId InMemTagSetId) const;
