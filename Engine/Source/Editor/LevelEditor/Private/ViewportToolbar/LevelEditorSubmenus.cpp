@@ -2631,6 +2631,7 @@ void ExtendTransformSubmenu(FName InTransformSubmenuName)
 		SelectionSection.AddMenuEntry(FLevelEditorCommands::Get().AllowGroupSelection);
 		SelectionSection.AddMenuEntry(FLevelEditorCommands::Get().StrictBoxSelect);
 		SelectionSection.AddMenuEntry(FLevelEditorCommands::Get().TransparentBoxSelect);
+		SelectionSection.AddMenuEntry(FLevelEditorCommands::Get().ShowSelectionSubcomponents);
 	}
 }
 
