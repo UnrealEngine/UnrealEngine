@@ -1398,7 +1398,7 @@ static void RunHairStrandsInterpolation_Strands(
 		// From CPU AABB
 		for (FInstanceData& InstanceData : InstanceDatas)
 		{
-			if (InstanceData.MeshLODIndex >= 0 && (InstanceData.bSimulationEnable || InstanceData.bDeformationEnable))
+			if (InstanceData.MeshLODIndex >= 0 && InstanceData.BindingType != EHairBindingType::Skinning && (InstanceData.bSimulationEnable || InstanceData.bDeformationEnable))
 			{
 				AddHairStrandUpdatePositionOffsetPass(
 					GraphBuilder,
