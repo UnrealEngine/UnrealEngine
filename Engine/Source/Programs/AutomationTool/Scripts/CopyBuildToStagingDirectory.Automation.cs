@@ -919,7 +919,10 @@ namespace AutomationScripts
 			for (; ; )
 			{
 				HttpClient HttpClient = new HttpClient();
-				using var Request = new HttpRequestMessage(HttpMethod.Get, string.Format("http://{0}:{1}/prj/{2}/oplog/{3}/entries", Host, Port, ProjectId, OplogId));
+				string Uri = string.Format("http://{0}:{1}/prj/{2}/oplog/{3}/entries", Host, Port, ProjectId, OplogId);
+				Uri += "?trim_by_referencedset=true";
+
+				using var Request = new HttpRequestMessage(HttpMethod.Get, Uri);
 				Request.Headers.Add("Accept", "application/x-ue-cb");
 				try
 				{
