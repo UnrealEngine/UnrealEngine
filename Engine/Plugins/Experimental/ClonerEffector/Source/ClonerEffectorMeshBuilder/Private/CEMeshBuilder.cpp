@@ -2,6 +2,7 @@
 
 #include "CEMeshBuilder.h"
 
+#include "AssetUtils/StaticMeshMaterialUtil.h"
 #include "Components/BrushComponent.h"
 #include "Components/DynamicMeshComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
@@ -11,6 +12,7 @@
 #include "DynamicMesh/MeshTransforms.h"
 #include "DynamicMesh/Operations/MergeCoincidentMeshEdges.h"
 #include "DynamicMeshEditor.h"
+#include "DynamicMeshToMeshDescription.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "GeometryScript/MeshAssetFunctions.h"
@@ -25,7 +27,7 @@
 #include "NiagaraSystem.h"
 #include "ProceduralMeshComponent.h"
 #include "Rendering/SkeletalMeshRenderData.h"
-#include "StaticMeshOperations.h"
+#include "StaticMeshDescription.h"
 #include "UDynamicMesh.h"
 
 const FCEMeshBuilder::FCEMeshBuilderParams FCEMeshBuilder::DefaultBuildParams;
@@ -1026,40 +1028,82 @@ bool FCEMeshBuilder::AppendPrimitiveComponent(const UObject* InMeshObject, UPrim
 
 bool FCEMeshBuilder::DynamicMeshToStaticMesh(UDynamicMesh* InMesh, UStaticMesh* OutMesh, const TArray<TWeakObjectPtr<UMaterialInterface>>& InMaterials)
 {
-	TArray<TObjectPtr<UMaterialInterface>> NewMaterials;
-	Algo::Transform(InMaterials, NewMaterials, [](const TWeakObjectPtr<UMaterialInterface>& InMaterialWeak)
+	using namespace UE::Geometry;
+
+	bool bResult = false;
+	
+	if (!InMesh || !OutMesh)
+    {
+        return bResult;
+    }
+
+	UStaticMeshDescription* StaticMeshDescription = OutMesh->GetStaticMeshDescription(0);
+
+	if (!StaticMeshDescription)
 	{
-		return InMaterialWeak.Get();
+		StaticMeshDescription = UStaticMesh::CreateStaticMeshDescription(OutMesh);
+	}
+
+	if (!StaticMeshDescription)
+	{
+		return bResult;
+	}
+
+	// Mesh
+	FMeshDescription& MeshDescription = StaticMeshDescription->GetMeshDescription();
+
+	InMesh->ProcessMesh([&MeshDescription](const FDynamicMesh3& InSourceMesh)
+	{
+		FConversionToMeshDescriptionOptions ConversionOptions;
+		ConversionOptions.bUpdateTangents = true;
+		ConversionOptions.bUpdateUVs = true;
+
+		FDynamicMeshToMeshDescription Converter(ConversionOptions);
+		Converter.Convert(&InSourceMesh, MeshDescription, /** CopyTangents */true);
 	});
 
-	// Export options
-	FGeometryScriptCopyMeshToAssetOptions AssetOptions;
-	AssetOptions.bReplaceMaterials = true;
-	AssetOptions.bEnableRecomputeNormals = false;
-	AssetOptions.bEnableRecomputeTangents = false;
-	AssetOptions.bEnableRemoveDegenerates = true;
-	AssetOptions.bEmitTransaction = false;
-	AssetOptions.bApplyNaniteSettings = false;
-	AssetOptions.bDeferMeshPostEditChange = false;
-	AssetOptions.NewMaterials = NewMaterials;
+	// Materials
+	TArray<FStaticMaterial> NewStaticMaterials;
+	NewStaticMaterials.Reserve(InMaterials.Num());
+	for (int32 MaterialIndex = 0; MaterialIndex < InMaterials.Num(); ++MaterialIndex)
+	{
+		FStaticMaterial& NewMaterial = NewStaticMaterials.AddDefaulted_GetRef();
+		NewMaterial.MaterialInterface = InMaterials[MaterialIndex].Get();
+		NewMaterial.MaterialSlotName = UE::AssetUtils::GenerateNewMaterialSlotName(NewStaticMaterials, NewMaterial.MaterialInterface, MaterialIndex);
+		NewMaterial.ImportedMaterialSlotName = NewMaterial.MaterialSlotName;
+		NewMaterial.UVChannelData = FMeshUVChannelInfo(1.f);
+	}
 
-	// LOD options
-	FGeometryScriptMeshWriteLOD TargetLOD;
-	TargetLOD.LODIndex = 0;
-	TargetLOD.bWriteHiResSource = false;
+	OutMesh->SetStaticMaterials(NewStaticMaterials);
 
-	// Convert merged mesh to static mesh
-	EGeometryScriptOutcomePins OutResult;
-	UGeometryScriptLibrary_StaticMeshFunctions::CopyMeshToStaticMesh(InMesh, OutMesh, AssetOptions, TargetLOD, OutResult);
+	TPolygonGroupAttributesRef<FName> PolygonGroupImportedMaterialSlotNames = StaticMeshDescription->GetRequiredAttributes().GetPolygonGroupMaterialSlotNames();
 
-#if WITH_EDITORONLY_DATA
-	// Compute normals and tangents
-	FMeshDescription* MeshDescription = OutMesh->GetMeshDescription(TargetLOD.LODIndex);
-	FStaticMeshOperations::ComputeTriangleTangentsAndNormals(*MeshDescription);
-	FStaticMeshOperations::ComputeTangentsAndNormals(*MeshDescription, EComputeNTBsFlags::Normals);
+	for (int32 SlotIdx = 0; SlotIdx < NewStaticMaterials.Num(); ++SlotIdx)
+	{
+		if (SlotIdx < PolygonGroupImportedMaterialSlotNames.GetNumElements())
+		{
+			PolygonGroupImportedMaterialSlotNames.Set(SlotIdx, NewStaticMaterials[SlotIdx].MaterialSlotName);
+		}
+	}
+
+	// Build
+	UStaticMesh::FBuildMeshDescriptionsParams Params;
+	Params.bFastBuild = true;
+	Params.bAllowCpuAccess = true;
+	Params.bCommitMeshDescription = true;
+
+	const TArray<const FMeshDescription*> MeshDescriptions {&MeshDescription};
+	bResult = OutMesh->BuildFromMeshDescriptions(MeshDescriptions, Params);
+
+#if WITH_EDITOR
+	UStaticMesh::FBuildParameters BuildParameters;
+	BuildParameters.bInSilent = true;
+	BuildParameters.bInRebuildUVChannelData = true;
+	BuildParameters.bInEnforceLightmapRestrictions = true;
+	OutMesh->Build(BuildParameters);
 #endif
 
-	return OutResult == EGeometryScriptOutcomePins::Success;
+	return bResult;
 }
 
 void FCEMeshBuilder::ClearOutputMesh() const

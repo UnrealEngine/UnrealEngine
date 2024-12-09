@@ -310,11 +310,11 @@ struct FCEClonerAttachmentItem
 
 	/** Actual baked mesh for the current actor item,
 		dynamic because it's easier for merging them together and avoid conversions again */
-	UPROPERTY()
+	UPROPERTY(Transient)
 	TObjectPtr<UDynamicMesh> BakedMesh;
 
 	/** Actual baked materials for the current actor item */
-	UPROPERTY()
+	UPROPERTY(Transient)
 	TArray<TWeakObjectPtr<UMaterialInterface>> BakedMaterials;
 
 	/** Status of the baked mesh, does it needs to be updated */
@@ -363,11 +363,11 @@ struct FCEClonerAttachmentTree
 	TArray<TObjectPtr<UStaticMesh>> MergedBakedMeshes;
 
 	/** Status of the cloner tree */
-	UPROPERTY()
+	UPROPERTY(Transient)
 	ECEClonerAttachmentStatus Status = ECEClonerAttachmentStatus::Updated;
 
 	/** Attachment items that are dirty and need an update */
-	UPROPERTY()
+	UPROPERTY(Transient)
 	TSet<TWeakObjectPtr<AActor>> DirtyItemAttachments;
 
 	void Reset()

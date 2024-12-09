@@ -434,7 +434,7 @@ private:
 	TArray<FName> GetClonerLayoutNames() const;
 
 	/** Attachment tree view */
-	UPROPERTY(Transient, DuplicateTransient, NonTransactional)
+	UPROPERTY(NonTransactional)
 	FCEClonerAttachmentTree ClonerTree;
 
 	UPROPERTY(Transient, DuplicateTransient, NonTransactional)

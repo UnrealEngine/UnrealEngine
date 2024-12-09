@@ -64,11 +64,11 @@ UCEClonerComponent::UCEClonerComponent()
 	if (!IsTemplate())
 	{
 		UCEClonerSubsystem::OnClonerSetEnabled().AddUObject(this, &UCEClonerComponent::OnClonerSetEnabled);
-		USceneComponent::MarkRenderStateDirtyEvent.AddUObject(this, &UCEClonerComponent::OnRenderStateDirty);
 
 		// Bind to delegate to detect material changes
 #if WITH_EDITOR
-		FCoreUObjectDelegates::OnObjectPropertyChanged.RemoveAll(this);
+		USceneComponent::MarkRenderStateDirtyEvent.AddUObject(this, &UCEClonerComponent::OnRenderStateDirty);
+
 		FCoreUObjectDelegates::OnObjectPropertyChanged.AddUObject(this, &UCEClonerComponent::OnActorPropertyChanged);
 
 		UMaterial::OnMaterialCompilationFinished().AddUObject(this, &UCEClonerComponent::OnMaterialCompiled);
@@ -179,6 +179,10 @@ void UCEClonerComponent::OnComponentDestroyed(bool bInDestroyingHierarchy)
 	Super::OnComponentDestroyed(bInDestroyingHierarchy);
 
 #if WITH_EDITOR
+	USceneComponent::MarkRenderStateDirtyEvent.RemoveAll(this);
+	
+	FCoreUObjectDelegates::OnObjectPropertyChanged.RemoveAll(this);
+	
 	UMaterial::OnMaterialCompilationFinished().RemoveAll(this);
 #endif
 }
@@ -209,7 +213,6 @@ void UCEClonerComponent::UpdateClonerRenderState()
 
 void UCEClonerComponent::UpdateClonerAttachmentTree(bool bInReset)
 {
-#if WITH_EDITOR
 	if (ClonerTree.Status == ECEClonerAttachmentStatus::Updated)
 	{
 		ClonerTree.Status = ECEClonerAttachmentStatus::Outdated;
@@ -222,7 +225,6 @@ void UCEClonerComponent::UpdateClonerAttachmentTree(bool bInReset)
 	}
 
 	UpdateAttachmentTree();
-#endif
 }
 
 void UCEClonerComponent::UpdateAttachmentTree()
@@ -425,7 +427,6 @@ void UCEClonerComponent::BindActorDelegates(AActor* InActor)
 			StaticMeshComponent->OnStaticMeshChanged().AddUObject(this, &UCEClonerComponent::OnMeshChanged, InActor);
 		}
 	}
-#endif
 
 	// Detect dynamic mesh change
 	TArray<UDynamicMeshComponent*> DynamicMeshComponents;
@@ -438,6 +439,7 @@ void UCEClonerComponent::BindActorDelegates(AActor* InActor)
 			DynamicMeshComponent->OnMeshChanged.AddUObject(this, &UCEClonerComponent::OnMeshChanged, NullComponent, InActor);
 		}
 	}
+#endif
 
 	// Detect components transform
 	TArray<USceneComponent*> SceneComponents;
@@ -467,7 +469,6 @@ void UCEClonerComponent::UnbindActorDelegates(AActor* InActor) const
 	{
 		StaticMeshComponent->OnStaticMeshChanged().RemoveAll(this);
 	}
-#endif
 
 	TArray<UDynamicMeshComponent*> DynamicMeshComponents;
 	InActor->GetComponents(DynamicMeshComponents, false);
@@ -475,6 +476,7 @@ void UCEClonerComponent::UnbindActorDelegates(AActor* InActor) const
 	{
 		DynamicMeshComponent->OnMeshChanged.RemoveAll(this);
 	}
+#endif
 
 	TArray<USceneComponent*> SceneComponents;
 	InActor->GetComponents(SceneComponents, /** IncludeChildren */false);
@@ -904,10 +906,14 @@ void UCEClonerComponent::UpdateRootActorBakedStaticMesh(AActor* InRootActor)
 		MeshBuilder.AppendMesh(AttachmentItem->BakedMesh, AttachmentItem->BakedMaterials, MeshTransform);
 	}
 
+	// Avoid dirtying asset
 	UStaticMesh* Mesh = NewObject<UStaticMesh>();
+
 	TArray<TWeakObjectPtr<UMaterialInterface>> MeshMaterials;
 	bClonerMeshesDirty = MeshBuilder.BuildStaticMesh(Mesh, MeshMaterials);
 	MeshBuilder.Reset();
+
+	Mesh->Rename(nullptr, this, REN_NonTransactional | REN_DoNotDirty);
 
 	ClonerTree.MergedBakedMeshes[RootIdx] = Mesh;
 }
