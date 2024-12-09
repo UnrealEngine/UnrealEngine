@@ -61,6 +61,9 @@ public:
 
 
 
+	DECLARE_DELEGATE_TwoParams(FOnBatchQueued, UMixInterface*, const FInvalidationDetails*);
+	FOnBatchQueued						OnBatchQueued;
+
 	DECLARE_DELEGATE_TwoParams(FOnRenderDone, UMixInterface*, const FInvalidationDetails*);
 	FOnRenderDone						OnRenderDone;
 	virtual void						PostMeshLoad();
@@ -92,6 +95,7 @@ public:
 	virtual void						InvalidateAll();
 
 	virtual void						BroadcastOnRenderingDone(const FInvalidationDetails* Details);
+	virtual void						BroadcastOnBatchQueued(const FInvalidationDetails* Details);
 	
 	//////////////////////////////////////////////////////////////////////////
 	/// Inline functions

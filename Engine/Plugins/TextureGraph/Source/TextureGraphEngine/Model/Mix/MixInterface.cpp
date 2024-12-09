@@ -101,6 +101,11 @@ void UMixInterface::BroadcastOnRenderingDone(const FInvalidationDetails* Details
 	OnRenderDone.ExecuteIfBound(this, Details);
 }
 
+void UMixInterface::BroadcastOnBatchQueued(const FInvalidationDetails* Details)
+{
+	OnBatchQueued.ExecuteIfBound(this, Details);
+}
+
 UMixSettings* UMixInterface::GetSettings() const 
 { 
 	check(Settings);

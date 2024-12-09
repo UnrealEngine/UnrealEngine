@@ -88,51 +88,48 @@ void Scheduler::Update(float dt)
 		FScopeLock Lock(&BatchMutex);
 		if (Batches.size())
 		{
-			/// TODO: Enable this at some point
-			if (Batches.size() == 1)
-			{
-				BatchToRun = Batches.front();
-				Batches.pop_front();
-			}
-			else
-			{
-				check(!TextureGraphEngine::IsTestMode());
+			BatchToRun = Batches.front();
+			Batches.pop_front();
 
+			/// We merge batches if we're lagging behind ...
+			if (!TextureGraphEngine::IsTestMode() && Batches.size() >= 8)
+			{
 				/// OK here, we're going to merge batches belonging to the same mix together
 				
 				// figure out the prioritized mix from the Batch
 				BatchToRun = Batches.front();
-				UMixInterface* currentBatchMix = BatchToRun->GetCycle()->GetMix();
+				Batches.pop_front();
+				UMixInterface* CurrentBatchMix = BatchToRun->GetCycle()->GetMix();
 
 				// find the latest Batch of required mix
 				auto Iter = Batches.begin();
-				JobBatchPtr lastMixbatch = BatchToRun;
+				JobBatchPtr LastMixBatch = BatchToRun;
 
 				while (Iter != Batches.end())
 				{
-					JobBatchPtr futureBatch = *Iter;
+					JobBatchPtr FutureBatch = *Iter;
 
-					if (futureBatch->GetCycle()->GetMix() == currentBatchMix)
+					if (FutureBatch->GetCycle()->GetMix() == CurrentBatchMix)
 					{
-						lastMixbatch = *Iter;
+						LastMixBatch = *Iter;
 					}
 
 					Iter++;
 				}
 
 				// we get latest Batch to run for the mix
-				BatchToRun = lastMixbatch;
+				BatchToRun = LastMixBatch;
 
 				// Merge invalidation details of the mix from multiple batches.
 				// Remove the batches from the list after merging.
 				Iter = Batches.begin();
 				while (Iter != Batches.end())
 				{
-					JobBatchPtr futureBatch = *Iter;
+					JobBatchPtr FutureBatch = *Iter;
 
-					if (futureBatch->GetCycle()->GetMix() == currentBatchMix)
+					if (FutureBatch->GetCycle()->GetMix() == CurrentBatchMix)
 					{
-						BatchToRun->GetCycle()->MergeDetails(futureBatch->GetCycle()->GetDetails());
+						BatchToRun->GetCycle()->MergeDetails(FutureBatch->GetCycle()->GetDetails());
 						Iter = Batches.erase(Iter);
 					}
 					else
@@ -175,6 +172,7 @@ void Scheduler::Update(float dt)
 
 				ObserverSource->BatchJobsDone(PreviousBatch);
 
+				UE_LOG(LogBatch, Warning, TEXT("!!!BATCH done!!!"));
 				/// Mark the current batch as done
 				PreviousBatch->GetCycle()->GetDetails().BroadcastOnDone();
 
@@ -345,6 +343,7 @@ void Scheduler::AddBatch(JobBatchPtr Batch)
 	Batches.push_back(Batch);
 	ObserverSource->BatchAdded(Batch); // notify observer
 	TimeSinceIdle = Util::Time();
+	Batch->GetCycle()->GetDetails().BroadcastOnQueued();
 }
 
 void Scheduler::Start()

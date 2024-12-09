@@ -24,6 +24,9 @@ struct TEXTUREGRAPHENGINE_API FInvalidationDetails
 	DECLARE_DELEGATE_OneParam(FOnDone, const FInvalidationDetails*);
 	FOnDone								OnDone;										/// Delegate allowing to provide a user callback once the invalidation is executed
 
+	DECLARE_DELEGATE_OneParam(FOnQueued, const FInvalidationDetails*);
+	FOnDone								OnQueued;									/// Delegate allowing to provide a user callback once the invalidation is executed
+
 	bool								bReload = false;							/// Whether to reload the sources or not
 	bool								bSelective = true;							/// Selective invalidation [tile based]
 	bool								bTweaking = false;							/// Whether being tweaked or not
@@ -46,6 +49,8 @@ struct TEXTUREGRAPHENGINE_API FInvalidationDetails
 
 	void								BroadcastOnDone() const;	/// Trigger the broadcast of the OnDone delegate AND all 
 																	/// the other accumulated delegates in _internal_onDoneMerged
+
+	void								BroadcastOnQueued() const;
 
 	FInvalidationDetails() : Mix(nullptr) {}
 	explicit FInvalidationDetails(const TWeakObjectPtr<UMixInterface> InMixObj);

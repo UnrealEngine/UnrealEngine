@@ -190,6 +190,7 @@ void FTG_Editor::InitEditor(const EToolkitMode::Type Mode, const TSharedPtr< cla
 
 	//Editor gets notified when rendering is done
 	EditedTextureGraph->OnRenderDone.BindRaw(this, &FTG_Editor::OnRenderingDone);
+	EditedTextureGraph->OnBatchQueued.BindRaw(this, &FTG_Editor::OnBatchQueued);
 
 	FViewportSettings& ViewportSettings = EditedTextureGraph->GetSettings()->GetViewportSettings();
 
@@ -370,6 +371,7 @@ FTG_Editor::~FTG_Editor()
 {
 	// cleanup events
 	EditedTextureGraph->OnRenderDone.Unbind();
+	EditedTextureGraph->OnBatchQueued.Unbind();
 	//EditedTextureGraph->Graph()->OnGraphChangedDelegate.Remove();
 
 	EditedTextureGraph = nullptr;
@@ -634,6 +636,13 @@ void FTG_Editor::OnRunGraph_Clicked()
 	}
 }
 void FTG_Editor::OnRenderingDone(UMixInterface* TextureGraph, const FInvalidationDetails* Details)
+{
+	if (TextureGraph != nullptr)
+	{
+	}
+}
+
+void FTG_Editor::OnBatchQueued(UMixInterface* TextureGraph, const FInvalidationDetails* Details)
 {
 	if (TextureGraph != nullptr)
 	{

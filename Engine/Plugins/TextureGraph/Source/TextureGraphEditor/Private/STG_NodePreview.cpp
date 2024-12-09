@@ -340,21 +340,40 @@ void STG_NodePreviewWidget::NodeDeleted(const UTG_Node* Node)
 
 void STG_NodePreviewWidget::Update() const
 {
-	// Lambda for actually updating the preview.
-	auto UpdatePreview = [this]
-	{
-		FTG_Variant Variant;
-		const bool bValidVariant = GetOutputVariantFromNode(Variant);
+	FTG_Variant Variant;
+	BlobPtr Blob;
+	bool bValidVariant = GetOutputVariantFromNode(Variant);
 
-		if(Variant.IsTexture())
+	if (Variant)
+	{
+		FIntPoint ImageSize = FIntPoint::ZeroValue;
+
+		if (Variant.IsTexture() && Variant.GetTexture() && Variant.GetTexture().RasterBlob)
 		{
-			if(Variant.GetTexture() && Variant.GetTexture()->IsValid())
+			Blob = Variant.GetTexture().RasterBlob;
+			ImageSize = FIntPoint {(int32)Blob->GetWidth(), (int32)Blob->GetHeight()};
+
+			if (Blob->IsTiled())
 			{
-				NodeViewer->SetTexture(Variant.GetTexture().RasterBlob);
+				Blob->OnFinalise()
+					.then([Blob]()
+						{
+							UE_LOG(LogTemp, Warning, TEXT("!!!Finalised. Combining!!!"));
+							const TiledBlobPtr BlobTiled = std::static_pointer_cast<TiledBlob>(Blob);
+							return BlobTiled->CombineTiles(false, false);
+						})
+					.then([this, Blob]()
+						{
+							UE_LOG(LogTemp, Warning, TEXT("!!!SETTING TEXTURE!!!"));
+							NodeViewer->SetTexture(Blob);
+						});
 			}
 			else
 			{
-				NodeViewer->SetTexture(nullptr);
+				Blob->OnFinalise().then([this, Blob]()
+					{
+						NodeViewer->SetTexture(Blob);
+					});
 			}
 		}
 		else if(Variant.IsColor())
@@ -365,48 +384,15 @@ void STG_NodePreviewWidget::Update() const
 		{
 			NodeViewer->SetTexture(nullptr);
 		}
-		
+
 		NodeViewer->SetLabelText(GetLabelText(Variant, bValidVariant));
+		Viewport->ResetZoom(ImageSize);
 
-		Viewport->ResetZoom(NodeViewer->GetCurrentImageInfo().Size);
-	};
-
-	FTG_Variant Variant;
-
-	GetOutputVariantFromNode(Variant);
-	BlobPtr Blob;
-	
-	if(Variant && Variant.IsTexture() && Variant.GetTexture())
-	{
-		Blob = Variant.GetTexture().RasterBlob;
-
-		if(Blob)
-		{
-			if (Blob->IsTiled())
-			{
-				Blob->OnFinalise()
-					.then([Blob]()
-					{
-						const TiledBlobPtr BlobTiled = std::static_pointer_cast<TiledBlob>(Blob);
-						return BlobTiled->CombineTiles(false, false);
-					})
-					.then(UpdatePreview);
-			}
-			else
-			{
-				Blob->OnFinalise()
-					.then(UpdatePreview);
-			}
-		}
-		else
-		{
-			UpdatePreview();
-		}
+		return;
 	}
-	else
-	{
-		UpdatePreview();
-	}
+
+	/// If we get to here then we need to set it to null
+	NodeViewer->SetTexture(nullptr);
 
 	// Update preview blob and trigger related external updates.
 	[[maybe_unused]] bool Result = OnNodeBlobChanged.ExecuteIfBound(Blob);

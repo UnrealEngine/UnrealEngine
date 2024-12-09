@@ -86,6 +86,12 @@ void FInvalidationDetails::BroadcastOnDone() const
 	Mix->BroadcastOnRenderingDone(this);
 }
 
+void FInvalidationDetails::BroadcastOnQueued() const
+{
+	OnQueued.ExecuteIfBound(this);
+	Mix->BroadcastOnBatchQueued(this);
+}
+
 bool FInvalidationDetails::IsDiscard() const
 {
 	return bTweaking;
