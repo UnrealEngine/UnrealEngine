@@ -232,7 +232,7 @@
 				<!-- Copy published files to local agent and tag them for upload -->
 				<Switch>
 					<Case If="$(Horde)">
-						<RetrieveArtifact Name="Staged-$(UploadPlatform)" Type="staged-build" OutputDir="$(ProjectOutputDirectory)/$(UploadPlatform)" />
+						<RetrieveArtifact Name="$(ProjectName)-Staged-$(UploadPlatform)" Type="staged-build" OutputDir="$(ProjectOutputDirectory)/$(UploadPlatform)" />
 					</Case>
 					<Default>
 						<Copy From="$(NetworkOutputDirectory)/$(UploadPlatform)/Staged/..." To="$(ProjectOutputDirectory)/$(UploadPlatform)/..."  />
