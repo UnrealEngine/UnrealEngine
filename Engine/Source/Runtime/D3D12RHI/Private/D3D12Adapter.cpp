@@ -1158,6 +1158,10 @@ void FD3D12Adapter::InitializeDevices()
 #endif
 		}
 
+#if PLATFORM_WINDOWS
+		GSupportsEfficientAsyncCompute = false;
+#endif
+
 		if (!FPlatformMemory::SupportsFastVRAMMemory() && GSupportsEfficientAsyncCompute)
 		{
 			GRHIGlobals.SupportsAsyncComputeTransientAliasing = true;
