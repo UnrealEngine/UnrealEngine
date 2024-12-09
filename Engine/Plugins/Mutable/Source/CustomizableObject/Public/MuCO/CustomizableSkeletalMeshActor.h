@@ -8,59 +8,60 @@
 
 class UCustomizableObjectInstance;
 class UCustomizableSkeletalComponent;
-class UCustomizableSkeletalMeshActorPrivate;
 
 class UObject;
 
 UCLASS(ClassGroup = CustomizableObject, Blueprintable, ComponentWrapperClass, ConversionRoot, meta = (ChildCanTick))
 class CUSTOMIZABLEOBJECT_API ACustomizableSkeletalMeshActor : public ASkeletalMeshActor
 {
-	GENERATED_BODY()
-
-	friend UCustomizableSkeletalMeshActorPrivate;
-
+	GENERATED_UCLASS_BODY()
 public:
-	ACustomizableSkeletalMeshActor(const FObjectInitializer& Initializer);
 	
-	UE_DEPRECATED(5.6, "Plase replace with custom code.")
-	UFUNCTION(BlueprintCallable, Category = CustomizableSkeletalMeshActor, meta=(DeprecatedFunction))
+	class UCustomizableSkeletalComponent* GetCustomizableSkeletalComponent(int32 ObjectComponentIndex = 0) const { return CustomizableSkeletalComponents[ObjectComponentIndex]; }
+	
+	class USkeletalMeshComponent* GetSkeletalMeshComponentAt(int32 ObjectComponentIndex = 0) const { return SkeletalMeshComponents[ObjectComponentIndex]; }
+
+	void AttachNewComponent();
+
+	int32 GetNumComponents() { return CustomizableSkeletalComponents.Num(); }
+
+	/** Sets which material will be used for debugging purposes */
+	UFUNCTION(BlueprintCallable, Category = CustomizableSkeletalMeshActor)
 	void SetDebugMaterial(UMaterialInterface* InDebugMaterial);
 
-	UE_DEPRECATED(5.6, "Plase replace with custom code.")
-	UFUNCTION(BlueprintCallable, Category = CustomizableSkeletalMeshActor, meta=(DeprecatedFunction))
+	/** Enables the debug material to all the componets of the actor */
+	UFUNCTION(BlueprintCallable, Category = CustomizableSkeletalMeshActor)
 	void EnableDebugMaterial(bool bEnableDebugMaterial);
 
-	UCustomizableSkeletalMeshActorPrivate* GetPrivate();
-	const UCustomizableSkeletalMeshActorPrivate* GetPrivate() const;
-
 private:
-	void Init(UCustomizableObjectInstance* Instance);
-	
-	// DEPRECATED
+
+	/** Changes materials to all actor componets */
 	UFUNCTION()
 	void SwitchComponentsMaterials(UCustomizableObjectInstance* Instance);
 
-	/** @return the instance represented in all the actor components. */
-	UCustomizableObjectInstance* GetInstance();
+	/** return: the instance represented in all the actor components */
+	UCustomizableObjectInstance* GetComponentsCommonInstance();
+
+private:
+	
+	/** TODO: There are as many as components in the CO (not in the COI). */
+	UPROPERTY(Category = CustomizableSkeletalMesh, VisibleAnywhere, BlueprintReadOnly, meta = (AllowPrivateAccess = "true"))
+	TArray< TObjectPtr<class UCustomizableSkeletalComponent> > CustomizableSkeletalComponents;
 
 	/** TODO: There are as many as components in the CO (not in the COI). */
-	UPROPERTY(VisibleAnywhere, Category = CustomizableSkeletalMeshActor)
-	TArray<TObjectPtr<UCustomizableSkeletalComponent>> CustomizableSkeletalComponents;
+	UPROPERTY(Category = CustomizableSkeletalMesh, VisibleAnywhere, BlueprintReadOnly, meta = (AllowPrivateAccess = "true"))
+	TArray< TObjectPtr<class USkeletalMeshComponent>> SkeletalMeshComponents;
 
-	/** TODO: There are as many as components in the CO (not in the COI). */
-	UPROPERTY(VisibleAnywhere, Category = CustomizableSkeletalMeshActor)
-	TArray<TObjectPtr<USkeletalMeshComponent>> SkeletalMeshComponents;
+	// TODO: This is a temporary fix to not break the demos, we should update the demos to support the arrays of components
+	UPROPERTY(Category = CustomizableSkeletalMesh, VisibleAnywhere, BlueprintReadOnly, meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<class UCustomizableSkeletalComponent> CustomizableSkeletalComponent;
 
-	// DEPRECATED
-	UPROPERTY()
+	/** Material used for debugging */
 	TObjectPtr<UMaterialInterface> DebugMaterial;
 
-	// DEPRECATED
+	/** bool that determines if the debug material has been enabled */
 	bool bDebugMaterialEnabled = false;
 
-	// DEPRECATED
+	/** bool used to remove the debug material whet it has been disabled */
 	bool bRemoveDebugMaterial = false;
-
-	UPROPERTY()
-	TObjectPtr<UCustomizableSkeletalMeshActorPrivate> Private = nullptr;
 };

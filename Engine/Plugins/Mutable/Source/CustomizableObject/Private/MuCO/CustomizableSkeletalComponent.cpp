@@ -11,11 +11,60 @@
 #include "MuCO/CustomizableObject.h"
 
 
+static TAutoConsoleVariable<bool> CVarCustomizableComponentPrivateNullptr(
+	TEXT("mutable.CustomizableComponentPrivateNullptr"),
+	true,
+	TEXT("Rollback. If true, force create the private part after the serialization."),
+	ECVF_Scalability);
+
+
+UCustomizableSkeletalComponentPrivate::UCustomizableSkeletalComponentPrivate()
+{
+	// This object may get instantiated into a level, as a part of UCustomizableSkeletalComponent, so needs to be public to ensure
+	// it can be serialized out.
+	if (!HasAllFlags(RF_ClassDefaultObject))
+	{
+		SetFlags(RF_Public);
+	}
+}
+
+void UCustomizableSkeletalComponentPrivate::CreateCustomizableObjectInstanceUsage()
+{
+	if (GetPublic()->CustomizableObjectInstanceUsage)
+	{
+		// CustomizableObjectInstanceUsage may already exist if duplicated from an existing Customizable Skeletal Component
+		if (GetPublic()->CustomizableObjectInstanceUsage->GetPrivate()->GetCustomizableSkeletalComponent() != GetPublic())
+		{
+			GetPublic()->CustomizableObjectInstanceUsage = nullptr;
+		}
+	}
+
+	AActor* RootActor = GetPublic()->GetAttachmentRootActor();
+	bool bIsDefaultActor = RootActor ?
+		RootActor->HasAnyFlags(RF_ClassDefaultObject) :
+		false;
+
+	if (!GetPublic()->CustomizableObjectInstanceUsage && !HasAnyFlags(RF_ClassDefaultObject) && !bIsDefaultActor)
+	{
+		GetPublic()->CustomizableObjectInstanceUsage = NewObject<UCustomizableObjectInstanceUsage>(this, TEXT("InstanceUsage"), RF_Transient);
+		GetPublic()->CustomizableObjectInstanceUsage->GetPrivate()->SetCustomizableSkeletalComponent(GetPublic());
+	}
+}
+
+
 UCustomizableSkeletalComponent::UCustomizableSkeletalComponent()
 {
-	Private = CreateDefaultSubobject<UCustomizableSkeletalComponentPrivate>(TEXT("Private"));
+}
+
+void UCustomizableSkeletalComponent::Serialize(FArchive& Ar)
+{
+	Super::Serialize(Ar);
 	
-	GetPrivate()->InstanceUsage->GetPrivate()->SetCustomizableSkeletalComponent(this);
+	// Somehow we got some assets serialized with Private = nullptr. Fix them.
+	if (Ar.IsLoading() && !Private && CVarCustomizableComponentPrivateNullptr.GetValueOnAnyThread())
+	{
+		Private = NewObject<UCustomizableSkeletalComponentPrivate>(this, FName("Private"), RF_Public);
+	}
 }
 
 
@@ -39,26 +88,20 @@ void UCustomizableSkeletalComponent::PostEditChangeProperty(FPropertyChangedEven
 #endif
 
 
-UCustomizableSkeletalComponentPrivate::UCustomizableSkeletalComponentPrivate()
-{
-	InstanceUsage = CreateDefaultSubobject<UCustomizableObjectInstanceUsage>(TEXT("InstanceUsage"));
-}
-
-
 void UCustomizableSkeletalComponentPrivate::Callbacks() const
 {
-	if (InstanceUsage)
+	if (GetPublic()->CustomizableObjectInstanceUsage)
 	{
-		InstanceUsage->GetPrivate()->Callbacks();
+		GetPublic()->CustomizableObjectInstanceUsage->GetPrivate()->Callbacks();
 	}
 }
 
 
 USkeletalMesh* UCustomizableSkeletalComponentPrivate::GetSkeletalMesh() const
 {
-	if (InstanceUsage)
+	if (GetPublic()->CustomizableObjectInstanceUsage)
 	{
-		return InstanceUsage->GetPrivate()->GetSkeletalMesh();
+		return GetPublic()->CustomizableObjectInstanceUsage->GetPrivate()->GetSkeletalMesh();
 	}
 
 	return nullptr;
@@ -67,36 +110,36 @@ USkeletalMesh* UCustomizableSkeletalComponentPrivate::GetSkeletalMesh() const
 
 void UCustomizableSkeletalComponentPrivate::SetSkeletalMesh(USkeletalMesh* SkeletalMesh)
 {
-	if (InstanceUsage)
+	if (GetPublic()->CustomizableObjectInstanceUsage)
 	{
-		InstanceUsage->GetPrivate()->SetSkeletalMesh(SkeletalMesh);
+		GetPublic()->CustomizableObjectInstanceUsage->GetPrivate()->SetSkeletalMesh(SkeletalMesh);
 	}
 }
 
 
 void UCustomizableSkeletalComponentPrivate::SetPhysicsAsset(UPhysicsAsset* PhysicsAsset)
 {
-	if (InstanceUsage)
+	if (GetPublic()->CustomizableObjectInstanceUsage)
 	{
-		InstanceUsage->GetPrivate()->SetPhysicsAsset(PhysicsAsset);
+		GetPublic()->CustomizableObjectInstanceUsage->GetPrivate()->SetPhysicsAsset(PhysicsAsset);
 	}
 }
 
 
 void UCustomizableSkeletalComponentPrivate::SetPendingSetSkeletalMesh(bool bIsActive)
 {
-	if (InstanceUsage)
+	if (GetPublic()->CustomizableObjectInstanceUsage)
 	{
-		InstanceUsage->GetPrivate()->SetPendingSetSkeletalMesh(bIsActive);
+		GetPublic()->CustomizableObjectInstanceUsage->GetPrivate()->SetPendingSetSkeletalMesh(bIsActive);
 	}
 }
 
 
 USkeletalMesh* UCustomizableSkeletalComponentPrivate::GetAttachedSkeletalMesh() const
 {
-	if (InstanceUsage)
+	if (GetPublic()->CustomizableObjectInstanceUsage)
 	{
-		return InstanceUsage->GetPrivate()->GetAttachedSkeletalMesh();
+		return GetPublic()->CustomizableObjectInstanceUsage->GetPrivate()->GetAttachedSkeletalMesh();
 	}
 
 	return nullptr;
@@ -161,18 +204,18 @@ bool UCustomizableSkeletalComponent::GetSkipSetSkeletalMeshOnAttach() const
 
 void UCustomizableSkeletalComponent::UpdateSkeletalMeshAsync(bool bNeverSkipUpdate)
 {
-	if (GetPrivate()->InstanceUsage)
+	if (CustomizableObjectInstanceUsage)
 	{
-		GetPrivate()->InstanceUsage->UpdateSkeletalMeshAsync(bNeverSkipUpdate);
+		CustomizableObjectInstanceUsage->UpdateSkeletalMeshAsync(bNeverSkipUpdate);
 	}
 }
 
 
 void UCustomizableSkeletalComponent::UpdateSkeletalMeshAsyncResult(FInstanceUpdateDelegate Callback, bool bIgnoreCloseDist, bool bForceHighPriority)
 {
-	if (GetPrivate()->InstanceUsage)
+	if (CustomizableObjectInstanceUsage)
 	{
-		GetPrivate()->InstanceUsage->UpdateSkeletalMeshAsyncResult(Callback, bIgnoreCloseDist, bForceHighPriority);
+		CustomizableObjectInstanceUsage->UpdateSkeletalMeshAsyncResult(Callback, bIgnoreCloseDist, bForceHighPriority);
 	}
 }
 
@@ -194,9 +237,9 @@ const UCustomizableSkeletalComponentPrivate* UCustomizableSkeletalComponent::Get
 #if WITH_EDITOR
 void UCustomizableSkeletalComponentPrivate::EditorUpdateComponent()
 {
-	if (InstanceUsage)
+	if (GetPublic()->CustomizableObjectInstanceUsage)
 	{
-		InstanceUsage->GetPrivate()->EditorUpdateComponent();
+		GetPublic()->CustomizableObjectInstanceUsage->GetPrivate()->EditorUpdateComponent();
 	}
 }
 #endif
@@ -240,3 +283,22 @@ void UCustomizableSkeletalComponent::OnAttachmentChanged()
 	}
 }
 
+
+void UCustomizableSkeletalComponent::PostInitProperties()
+{
+	Super::PostInitProperties();
+
+	if (!HasAllFlags(RF_ClassDefaultObject))
+	{
+		if (!Private)
+		{
+			Private = NewObject<UCustomizableSkeletalComponentPrivate>(this, FName("Private"), RF_Public);
+		}
+		else if (Private->GetOuter() != this)
+		{
+			Private = Cast<UCustomizableSkeletalComponentPrivate>(StaticDuplicateObject(Private, this, FName("Private")));
+		}
+	
+		GetPrivate()->CreateCustomizableObjectInstanceUsage();
+	}
+}

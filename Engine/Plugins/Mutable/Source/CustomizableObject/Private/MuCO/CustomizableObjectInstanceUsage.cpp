@@ -152,7 +152,7 @@ void UCustomizableObjectInstanceUsagePrivate::SetPendingSetSkeletalMesh(bool bIs
 	}
 	else
 	{
-		bUsedPendingSetSkeletalMesh = bIsActive;
+		GetPublic()->bUsedPendingSetSkeletalMesh = bIsActive;
 	}
 }
 
@@ -165,7 +165,7 @@ bool UCustomizableObjectInstanceUsagePrivate::GetPendingSetSkeletalMesh() const
 	}
 	else
 	{
-		return bUsedPendingSetSkeletalMesh;
+		return GetPublic()->bUsedPendingSetSkeletalMesh;
 	}
 }
 

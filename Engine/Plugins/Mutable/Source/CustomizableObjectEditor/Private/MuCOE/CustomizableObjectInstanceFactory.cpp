@@ -12,7 +12,6 @@
 #include "MuCO/CustomizableObjectPrivate.h"
 #include "MuCO/CustomizableSkeletalComponent.h"
 #include "MuCO/CustomizableSkeletalMeshActor.h"
-#include "MuCO/CustomizableSkeletalMeshActorPrivate.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeObject.h"
 #include "MuCO/UnrealPortabilityHelpers.h"
 
@@ -49,25 +48,62 @@ void UCustomizableObjectInstanceFactory::PostSpawnActor(UObject* Asset, AActor* 
 	{
 		return;
 	}
+	
 
-	NewCSMActor->GetPrivate()->Init(Instance);
+	for (int32 ObjectComponentIndex = 0; ObjectComponentIndex < Object->GetComponentCount(); ++ObjectComponentIndex)
+	{
+		const FName& ComponentName = Object->GetPrivate()->GetComponentName(FCustomizableObjectComponentIndex(ObjectComponentIndex));
+		
+		USkeletalMesh* SkeletalMesh = Instance->GetComponentMeshSkeletalMesh(ComponentName);
+		if (!SkeletalMesh)
+		{
+			SkeletalMesh = Object->GetComponentMeshReferenceSkeletalMesh(ComponentName);
+		}
+		
+		if (ObjectComponentIndex > 0 && ObjectComponentIndex > NewCSMActor->GetNumComponents() - 1)
+		{
+			NewCSMActor->AttachNewComponent();
+		}
+
+		if (USkeletalMeshComponent* SkeletalMeshComp = NewCSMActor->GetSkeletalMeshComponentAt(ObjectComponentIndex))
+		{
+			SkeletalMeshComp->UnregisterComponent();
+			UE_MUTABLE_SETSKINNEDASSET(SkeletalMeshComp, SkeletalMesh);
+
+			if (ObjectComponentIndex == 0 && NewCSMActor->GetWorld()->IsGameWorld())
+			{
+				NewCSMActor->ReplicatedMesh = SkeletalMesh;
+			}
+
+			if (UCustomizableSkeletalComponent* CustomSkeletalComp = NewCSMActor->GetCustomizableSkeletalComponent(ObjectComponentIndex))
+			{
+				CustomSkeletalComp->UnregisterComponent();
+				CustomSkeletalComp->CustomizableObjectInstance = Instance;
+				CustomSkeletalComp->SetComponentName(ComponentName);
+				CustomSkeletalComp->GetPrivate()->SetSkeletalMesh(SkeletalMesh);
+				CustomSkeletalComp->UpdateSkeletalMeshAsync();
+				CustomSkeletalComp->RegisterComponent();
+			}
+
+			SkeletalMeshComp->RegisterComponent();
+		}
+	}
 }
-
 
 UObject* UCustomizableObjectInstanceFactory::GetAssetFromActorInstance(AActor* ActorInstance)
 {
 	if (ACustomizableSkeletalMeshActor* CSMActor = CastChecked<ACustomizableSkeletalMeshActor>(ActorInstance))
 	{
-		const TArray<TObjectPtr<UCustomizableSkeletalComponent>>& Components = CSMActor->GetPrivate()->GetComponents();
-		if (Components.IsValidIndex(0))
+		if (CSMActor->GetNumComponents() > 0)
 		{
-			return Components[0];
+			if (UCustomizableSkeletalComponent* CustomSkeletalComp = CSMActor->GetCustomizableSkeletalComponent(0))
+			{
+				return CustomSkeletalComp->CustomizableObjectInstance;
+			}
 		}
 	}
-	
 	return nullptr;
 }
-
 
 bool UCustomizableObjectInstanceFactory::CanCreateActorFrom(const FAssetData& AssetData, FText& OutErrorMsg)
 {
