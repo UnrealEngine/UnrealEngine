@@ -99,20 +99,20 @@ static TAutoConsoleVariable<int32> CVarProcessAddedRenderAssetsAfterAsyncWork(
 
 namespace UE::Private::RenderAssetStreamingManager
 {
-	static bool bAllowParallelProcessComponents = false;
-	static FAutoConsoleVariableRef CVarAllowParallelProcessComponents(
-		TEXT("r.Streaming.AllowParallelRenderAssetStreamingManagerProcessComponents"),
-		bAllowParallelProcessComponents,
-		TEXT("Whether it is allowed for RenderAssetStreamingManager to process components to add with a ParallelFor to use more cores. ")
+	static bool bAllowParallelForDuringIncrementalUpdate = false;
+	static FAutoConsoleVariableRef CVarAllowParallelForDuringIncrementalUpdate(
+		TEXT("r.Streaming.AllowParallelRenderAssetStreamingManagerIncrementalUpdate"),
+		bAllowParallelForDuringIncrementalUpdate,
+		TEXT("Whether it is allowed for RenderAssetStreamingManager to use more cores using ParallelFor when doing the incremental update. ")
 		TEXT("When enabled, texture streaming built data is not used to retrieve the primitive streaming render asset information."),
 		ECVF_Default);
 
-	static int32 GWorkerCountForRenderAssetParallelProcessComponents = 0;
-	static FAutoConsoleVariableRef CVarWorkerCountForRenderAssetParallelProcessComponents(
-		TEXT("r.Streaming.WorkerCountForRenderAssetParallelProcessComponents"),
-		GWorkerCountForRenderAssetParallelProcessComponents,
-		TEXT("Set the max number of workers when r.Streaming.AllowParallelRenderAssetStreamingManagerProcessComponents is enabled. ")
-		TEXT("Only taked into account if value > 0."),
+	static int32 GWorkerCountForParallelForDuringIncrementalUpdate = 0;
+	static FAutoConsoleVariableRef CVarWorkerCountForParallelForDuringIncrementalUpdate(
+		TEXT("r.Streaming.WorkerCountForParallelRenderAssetStreamingManagerIncrementalUpdate"),
+		GWorkerCountForParallelForDuringIncrementalUpdate,
+		TEXT("Set the max number of workers when r.Streaming.AllowParallelRenderAssetStreamingManagerIncrementalUpdate is enabled. ")
+		TEXT("Only taked into account if value > 1 (GameThread counts as 1 worker). "),
 		ECVF_Default);
 }
 
@@ -433,12 +433,18 @@ int64 FRenderAssetStreamingManager::GetPoolSize() const
 	return GTexturePoolSize;
 }
 
-bool FRenderAssetStreamingManager::IsParallelProcessComponentsAllowed(int32 NumComponentsToProcess, int32& OutParallelForMinBatchSize)
+bool FRenderAssetStreamingManager::IsParallelForAllowedDuringIncrementalUpdate(int32 NumElementsToProcess, int32& OutParallelForMinBatchSize)
 {
-	static int32 MinComponentsToProcessForParallelProcessing = 8;
-	bool bIsAllowed = UE::Private::RenderAssetStreamingManager::bAllowParallelProcessComponents && FApp::ShouldUseThreadingForPerformance() && (NumComponentsToProcess >= MinComponentsToProcessForParallelProcessing);
-	OutParallelForMinBatchSize = (bIsAllowed && (UE::Private::RenderAssetStreamingManager::GWorkerCountForRenderAssetParallelProcessComponents > 0) && (NumComponentsToProcess > UE::Private::RenderAssetStreamingManager::GWorkerCountForRenderAssetParallelProcessComponents)) ? FMath::DivideAndRoundUp(NumComponentsToProcess, UE::Private::RenderAssetStreamingManager::GWorkerCountForRenderAssetParallelProcessComponents) : 1;
+#if !WITH_EDITOR
+	static int32 MinNumElementsToProcess = 8;
+	bool bIsAllowed = UE::Private::RenderAssetStreamingManager::bAllowParallelForDuringIncrementalUpdate && FApp::ShouldUseThreadingForPerformance() && (NumElementsToProcess >= MinNumElementsToProcess);
+	OutParallelForMinBatchSize = (bIsAllowed && (UE::Private::RenderAssetStreamingManager::GWorkerCountForParallelForDuringIncrementalUpdate > 0) && (NumElementsToProcess > UE::Private::RenderAssetStreamingManager::GWorkerCountForParallelForDuringIncrementalUpdate)) ? FMath::DivideAndRoundUp(NumElementsToProcess, UE::Private::RenderAssetStreamingManager::GWorkerCountForParallelForDuringIncrementalUpdate) : 1;
 	return bIsAllowed;
+#else
+	// Some functions like UMaterialInterface::FindTextureStreamingDataIndexRange are not thread safe in editor
+	OutParallelForMinBatchSize = 1;
+	return false;
+#endif
 }
 
 void FRenderAssetStreamingManager::IncrementalUpdate(float Percentage, bool bUpdateDynamicComponents)

@@ -88,25 +88,43 @@ float FLevelRenderAssetManager::GetWorldTime() const
 	return 0;
 }
 
-void FLevelRenderAssetManager::SetAsStatic(FDynamicRenderAssetInstanceManager& DynamicComponentManager, const UPrimitiveComponent* Primitive)
+void FLevelRenderAssetManager::SetAsStatic(FDynamicRenderAssetInstanceManager& DynamicComponentManager, const UPrimitiveComponent* Primitive, bool bIsConcurrent)
 {
 	check(Primitive);
 	Primitive->bAttachedToStreamingManagerAsStatic = true;
 	if (Primitive->bHandledByStreamingManagerAsDynamic)
 	{
-		DynamicComponentManager.Remove(Primitive, nullptr);
+		if (bIsConcurrent)
+		{
+			SetAsLock.Lock();
+			DynamicComponentManager.Remove(Primitive, nullptr);
+			SetAsLock.Unlock();
+		}
+		else
+		{
+			DynamicComponentManager.Remove(Primitive, nullptr);
+		}
 		Primitive->bHandledByStreamingManagerAsDynamic = false;
 	}
 }
 
 
-void FLevelRenderAssetManager::SetAsDynamic(FDynamicRenderAssetInstanceManager& DynamicComponentManager, FStreamingTextureLevelContext& LevelContext, const UPrimitiveComponent* Primitive)
+void FLevelRenderAssetManager::SetAsDynamic(FDynamicRenderAssetInstanceManager& DynamicComponentManager, FStreamingTextureLevelContext& LevelContext, const UPrimitiveComponent* Primitive, bool bIsConcurrent)
 {
 	check(Primitive);
 	Primitive->bAttachedToStreamingManagerAsStatic = false;
 	if (!Primitive->bHandledByStreamingManagerAsDynamic)
 	{
-		DynamicComponentManager.Add(Primitive, LevelContext);
+		if (bIsConcurrent)
+		{
+			SetAsLock.Lock();
+			DynamicComponentManager.Add(Primitive, LevelContext);
+			SetAsLock.Unlock();
+		}
+		else
+		{
+			DynamicComponentManager.Add(Primitive, LevelContext);
+		}
 	}
 }
 
@@ -141,29 +159,43 @@ void FLevelRenderAssetManager::IncrementalBuild(FDynamicRenderAssetInstanceManag
 		// All actors needs to be processed at once here because of the logic around bStaticComponentsRegisteredInStreamingManager.
 		// All components must have either bHandledByStreamingManagerAsDynamic or bAttachedToStreamingManagerAsStatic set once bStaticComponentsRegisteredInStreamingManager gets set.
 		// If any component gets created after, the logic in UPrimitiveComponent::CreateRenderState_Concurrent() will detect it as a new component and put it through the dynamic path.
-		for (const AActor* Actor : Level->Actors)
+
+		struct FProcessActorContext
 		{
-			if (!Actor) continue;
-
-			const bool bIsStaticActor = Actor->IsRootComponentStatic();
-
-			TInlineComponentArray<UPrimitiveComponent*> Primitives;
-			Actor->GetComponents(Primitives);
-			for (const UPrimitiveComponent* Primitive : Primitives)
+			TArray<const UPrimitiveComponent*> UnprocessedComponents{};
+			int32 NumSteps = 0;
+		};
+		
+		int32 MinBatchSize = 1;
+		bool bIsParallelForAllowed = FRenderAssetStreamingManager::IsParallelForAllowedDuringIncrementalUpdate(Level->Actors.Num(), MinBatchSize);
+		TArray<FProcessActorContext> Contexts;
+		ParallelForWithTaskContext(TEXT("ProcessActors"), Contexts, Level->Actors.Num(), MinBatchSize, [this, &DynamicComponentManager, &LevelContext, bIsParallelForAllowed](FProcessActorContext& Context, int32 Index)
+		{
+			if (const AActor* Actor = Level->Actors[Index])
 			{
-				check(Primitive);
-				if (bIsStaticActor && Primitive->Mobility == EComponentMobility::Static)
+				int32 NumSteps = 0;
+				const bool bIsStaticActor = Actor->IsRootComponentStatic();
+				Actor->ForEachComponent<UPrimitiveComponent>(false, [this, &DynamicComponentManager, &Context, &LevelContext, &NumSteps, &bIsStaticActor, bIsParallelForAllowed](UPrimitiveComponent* Primitive)
 				{
-					SetAsStatic(DynamicComponentManager, Primitive);
-					UnprocessedComponents.Push(Primitive);
-				}
-				else
-				{
-					SetAsDynamic(DynamicComponentManager, LevelContext, Primitive);
-				}
+					if (bIsStaticActor && Primitive->Mobility == EComponentMobility::Static)
+					{
+						SetAsStatic(DynamicComponentManager, Primitive, bIsParallelForAllowed);
+						Context.UnprocessedComponents.Push(Primitive);
+					}
+					else
+					{
+						SetAsDynamic(DynamicComponentManager, LevelContext, Primitive, bIsParallelForAllowed);
+					}
+					++NumSteps;
+				});
+				Context.NumSteps += FMath::Max<int32>(NumSteps, 1);
 			}
+		}, bIsParallelForAllowed ? EParallelForFlags::None : EParallelForFlags::ForceSingleThread);
 			
-			NumStepsLeft -= (int64)FMath::Max<int32>(Primitives.Num(), 1);
+		for (FProcessActorContext& Context : Contexts)
+		{
+			UnprocessedComponents.Append(Context.UnprocessedComponents);
+			NumStepsLeft -= Context.NumSteps;
 		}
 
 		NumStepsLeft -= (int64)FMath::Max<int32>(Level->Actors.Num(), 1);
@@ -182,7 +214,7 @@ void FLevelRenderAssetManager::IncrementalBuild(FDynamicRenderAssetInstanceManag
 		const int32 UnprocessedComponentCount = UnprocessedComponents.Num();
 		const int32 ToProcessComponentCount = bForceCompletion ? UnprocessedComponentCount : FMath::Min<int32>(NumStepsLeft, UnprocessedComponentCount);
 		int32 MinBatchSize = 1;
-		if (FRenderAssetStreamingManager::IsParallelProcessComponentsAllowed(ToProcessComponentCount, MinBatchSize) && StaticInstances.CanAddComponent())
+		if (FRenderAssetStreamingManager::IsParallelForAllowedDuringIncrementalUpdate(ToProcessComponentCount, MinBatchSize) && StaticInstances.CanAddComponent())
 		{
 			TArray<FRenderAssetInstanceState::FPreAddComponentPayload> Payloads;
 			Payloads.SetNum(ToProcessComponentCount);
@@ -279,7 +311,7 @@ void FLevelRenderAssetManager::IncrementalBuild(FDynamicRenderAssetInstanceManag
 			// Reprocess the components that didn't have valid data.
 			const int32 ToProcessComponentCount = PendingComponents.Num();
 			int32 MinBatchSize = 1;
-			if (FRenderAssetStreamingManager::IsParallelProcessComponentsAllowed(ToProcessComponentCount, MinBatchSize) && StaticInstances.CanAddComponent())
+			if (FRenderAssetStreamingManager::IsParallelForAllowedDuringIncrementalUpdate(ToProcessComponentCount, MinBatchSize) && StaticInstances.CanAddComponent())
 			{
 				TArray<FRenderAssetInstanceState::FPreAddComponentPayload> Payloads;
 				Payloads.SetNum(ToProcessComponentCount);

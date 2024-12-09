@@ -10,6 +10,7 @@
 #include "Streaming/TextureInstanceView.inl"
 #include "Components/PrimitiveComponent.h"
 #include "Streaming/TextureInstanceView.h"
+#include "Streaming/StreamingManagerTexture.h"
 #include "Async/ParallelFor.h"
 
 FRenderAssetInstanceState::FRenderAssetInstanceState(bool bForDynamicInstances)
@@ -804,19 +805,32 @@ int32 FRenderAssetInstanceState::CompileElements()
 	CompiledNumForcedLODCompMap.Empty();
 	MaxTexelFactor = 0;
 
+	TArray<const UStreamableRenderAsset*> RenderAssets;
+	RenderAssets.Reserve(RenderAssetMap.Num());
+
 	// First create an entry for all elements, so that there are no reallocs when inserting each compiled elements.
 	for (TMap<const UStreamableRenderAsset*, FRenderAssetDesc>::TConstIterator AssetIt(RenderAssetMap); AssetIt; ++AssetIt)
 	{
 		const UStreamableRenderAsset* Asset = AssetIt.Key();
 		CompiledRenderAssetMap.Add(Asset);
+		RenderAssets.Add(Asset);
 	}
 
-	// Then fill in each array.
-	for (TMap<const UStreamableRenderAsset*, TArray<FCompiledElement> >::TIterator It(CompiledRenderAssetMap); It; ++It)
+	struct FCompileElementsContext
 	{
-		const UStreamableRenderAsset* Asset = It.Key();
+		float MaxTexelFactor = 0.0f;
+		TArray<TPair<const UStreamableRenderAsset*, int32>> CompiledNumForcedLODCompArray;
+	};
+	TArray<FCompileElementsContext> Contexts;
+
+	// Then fill in each array.
+	int32 MinBatchSize = 1;
+	bool bIsParallelForAllowed = FRenderAssetStreamingManager::IsParallelForAllowedDuringIncrementalUpdate(RenderAssets.Num(), MinBatchSize);
+	ParallelForWithTaskContext(TEXT("CompileElements"), Contexts, RenderAssets.Num(), MinBatchSize, [this, &RenderAssets](FCompileElementsContext& Context, int32 Index)
+	{
+		const UStreamableRenderAsset* Asset = RenderAssets[Index];
 		const bool bIsNonTexture = Asset && !Asset->IsA<UTexture>();
-		TArray<FCompiledElement>& CompiledElemements = It.Value();
+		TArray<FCompiledElement>& CompiledElemements = CompiledRenderAssetMap.FindChecked(Asset);
 
 		int32 CompiledElementCount = 0;
 		for (auto ElementIt = GetElementIterator(Asset); ElementIt; ++ElementIt)
@@ -825,6 +839,7 @@ int32 FRenderAssetInstanceState::CompileElements()
 		}
 		CompiledElemements.AddUninitialized(CompiledElementCount);
 
+		int32 CompiledNumForcedLODCompMapCount = 0;
 		CompiledElementCount = 0;
 		for (auto ElementIt = GetElementIterator(Asset); ElementIt; ++ElementIt)
 		{
@@ -832,25 +847,31 @@ int32 FRenderAssetInstanceState::CompileElements()
 
 			if (bIsNonTexture && TexelFactor < 0.f)
 			{
-				int32* CountPtr = CompiledNumForcedLODCompMap.Find(Asset);
-				if (!CountPtr)
-				{
-					CompiledNumForcedLODCompMap.Add(Asset, 1);
-				}
-				else
-				{
-					++*CountPtr;
-				}
+				++CompiledNumForcedLODCompMapCount;
 			}
 
 			// No need to care about force load as MaxTexelFactor is used to ignore far away levels.
-			MaxTexelFactor = FMath::Max(TexelFactor, MaxTexelFactor);
+			Context.MaxTexelFactor = FMath::Max(TexelFactor, Context.MaxTexelFactor);
 
 			CompiledElemements[CompiledElementCount].BoundsIndex = ElementIt.GetBoundsIndex();
 			CompiledElemements[CompiledElementCount].TexelFactor = TexelFactor;
 			CompiledElemements[CompiledElementCount].bForceLoad = ElementIt.GetForceLoad();;
 
 			++CompiledElementCount;
+		}
+
+		if (CompiledNumForcedLODCompMapCount > 0)
+		{
+			Context.CompiledNumForcedLODCompArray.Emplace(Asset, CompiledNumForcedLODCompMapCount);
+		}
+	}, bIsParallelForAllowed ? EParallelForFlags::None : EParallelForFlags::ForceSingleThread);
+
+	for (const FCompileElementsContext& Context : Contexts)
+	{
+		MaxTexelFactor = FMath::Max(MaxTexelFactor, Context.MaxTexelFactor);
+		for (const TPair<const UStreamableRenderAsset*, int32>& Pair : Context.CompiledNumForcedLODCompArray)
+		{
+			CompiledNumForcedLODCompMap.Add(Pair.Key, Pair.Value);
 		}
 	}
 	return CompiledRenderAssetMap.Num();

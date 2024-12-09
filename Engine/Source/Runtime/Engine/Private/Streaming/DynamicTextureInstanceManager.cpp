@@ -111,7 +111,7 @@ void FDynamicRenderAssetInstanceManager::IncrementalUpdate(FRemovedRenderAssetAr
 	{
 		const int32 ToProcessComponentCount = PendingComponents.Num();
 		int32 MinBatchSize = 1;
-		if (FRenderAssetStreamingManager::IsParallelProcessComponentsAllowed(ToProcessComponentCount, MinBatchSize))
+		if (FRenderAssetStreamingManager::IsParallelForAllowedDuringIncrementalUpdate(ToProcessComponentCount, MinBatchSize))
 		{
 			TArray<FRenderAssetInstanceState::FPreAddComponentIgnoreBoundsPayload> Payloads;
 			Payloads.SetNum(ToProcessComponentCount);
