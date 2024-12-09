@@ -156,7 +156,8 @@ struct TStructOpsTypeTraits<FEditorStateCollection> : public TStructOpsTypeTrait
 {
 	enum
 	{
-		WithPostSerialize = true
+		WithPostSerialize = true,
+		WithCopy = false
 	};
 };
 
