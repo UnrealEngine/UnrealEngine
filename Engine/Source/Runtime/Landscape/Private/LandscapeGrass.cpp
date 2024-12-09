@@ -2497,7 +2497,7 @@ void ALandscapeProxy::DebugDrawExclusionBoxes(const UWorld* InWorld)
 
 #if WITH_EDITOR
 
-void ALandscapeProxy::BuildGrassMaps()
+void ALandscapeProxy::BuildGrassMaps(FScopedSlowTask* InSlowTask)
 {
 	check(!HasAnyFlags(RF_ClassDefaultObject));
 
@@ -2516,7 +2516,7 @@ void ALandscapeProxy::BuildGrassMaps()
 	if (Subsystem)
 	{
 		const bool bMarkDirty = true;
-		Subsystem->GetGrassMapBuilder()->BuildGrassMapsNowForComponents(LandscapeComponents, /*InSlowTask = */nullptr, bMarkDirty);
+		Subsystem->GetGrassMapBuilder()->BuildGrassMapsNowForComponents(LandscapeComponents, InSlowTask, bMarkDirty);
 	}
 }
 

@@ -7,6 +7,7 @@
 #include "LandscapeLayerInfoObject.h"
 #include "LandscapeProxy.h"
 #include "LandscapeEditTypes.h"
+#include "LandscapeSubsystem.h"
 #include "Algo/Transform.h"
 
 #if WITH_EDITOR
@@ -289,6 +290,35 @@ ULandscapeLayerInfoObject* FLayerInfoFinder::Find(const FName& LayerName) const
 	return nullptr;
 }
 
+bool HasModifiedLandscapes()
+{
+	if (GEditor)
+	{
+		if (UWorld* World = GEditor->GetEditorWorldContext().World())
+		{
+			if (ULandscapeSubsystem* LandscapeSubsystem = World->GetSubsystem<ULandscapeSubsystem>())
+			{
+				return LandscapeSubsystem->HasModifiedLandscapes();
+			}
+		}
+	}
+
+	return false;
+}
+
+void SaveModifiedLandscapes()
+{
+	if (GEditor)
+	{
+		if (UWorld* World = GEditor->GetEditorWorldContext().World())
+		{
+			if (ULandscapeSubsystem* LandscapeSubsystem = World->GetSubsystem<ULandscapeSubsystem>())
+			{
+				LandscapeSubsystem->SaveModifiedLandscapes();
+			}
+		}
+	}
+}
 #endif // WITH_EDITOR
 
 } // end namespace UE::Landscape

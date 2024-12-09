@@ -31,7 +31,6 @@ Landscape.cpp: Terrain rendering
 #include "LandscapeNaniteComponent.h"
 #include "LandscapeRender.h"
 #include "LandscapePrivate.h"
-#include "Logging/StructuredLog.h"
 #include "Logging/TokenizedMessage.h"
 #include "Logging/MessageLog.h"
 #include "Misc/UObjectToken.h"
@@ -3670,8 +3669,8 @@ FBox ALandscape::GetCompleteBounds() const
 
 void ALandscape::SetUseGeneratedLandscapeSplineMeshesActors(bool bInEnabled)
 {
-		bUseGeneratedLandscapeSplineMeshesActors = bInEnabled;
-	}
+	bUseGeneratedLandscapeSplineMeshesActors = bInEnabled;
+}
 
 bool ALandscape::GetUseGeneratedLandscapeSplineMeshesActors() const
 {
@@ -3846,8 +3845,8 @@ void ALandscapeProxy::PreSave(FObjectPreSaveContext ObjectSaveContext)
 		const bool bIsStreamingProxy = this->IsA<ALandscapeStreamingProxy>();
 		const bool bUseEdgeFixups = bIsStreamingProxy;
 		const bool bUpdateSnapshotNow = true;
-			for (ULandscapeComponent* LandscapeComponent : LandscapeComponents)
-			{
+		for (ULandscapeComponent* LandscapeComponent : LandscapeComponents)
+		{
 			LandscapeComponent->InstallOrUpdateTextureUserDatas(bUseEdgeFixups, bShouldCompressHeightmap, bUpdateSnapshotNow);
 		}
 	}
@@ -4594,8 +4593,8 @@ namespace UE::Landscape::Private
 			->AddToken(FUObjectToken::Create(&InSynchronizedProxy, FText::FromString(InSynchronizedProxy.GetActorNameOrLabel())))
 			->AddToken(FTextToken::Create(LOCTEXT("MapCheck_Message_LandscapeProxy_FixupSharedData", "had some shared properties not in sync with its parent landscape actor. This has been fixed but the proxy needs to be saved in order to ensure cooking behaves as expected. ")))
 			->AddToken(FActionToken::Create(LOCTEXT("MapCheck_SaveFixedUpData", "Save Modified Landscapes"), LOCTEXT("MapCheck_SaveFixedUpData_Desc", "Saves the modified landscape proxy actors"),
-				FOnActionTokenExecuted::CreateUObject(LandscapeSubsystem, &ULandscapeSubsystem::SaveModifiedLandscapes, UE::Landscape::EBuildFlags::WriteFinalLog),
-				FCanExecuteActionToken::CreateUObject(LandscapeSubsystem, &ULandscapeSubsystem::HasModifiedLandscapes),
+				FOnActionTokenExecuted::CreateStatic(&UE::Landscape::SaveModifiedLandscapes),
+				FCanExecuteActionToken::CreateStatic(&UE::Landscape::HasModifiedLandscapes),
 				/*bInSingleUse = */false))
 			->AddToken(FTextToken::Create(FText::Format(LOCTEXT("MapCheck_Message_LandscapeProxy_FixupSharedData_SharedProperties", "The following properties were synchronized: {0}."), FText::FromString(SynchronizedPropertiesStringBuilder.ToString()))));
 
@@ -4925,7 +4924,7 @@ void ALandscapeProxy::FixupSharedData(ALandscape* Landscape, const bool bMapChec
 			// In cases where LandscapeInfo is not fully ready yet, we forward the provided ALandscape. If ALandscape is available in LandscapeInfo, we let the object function naturally.
 			const ALandscape* LandscapeActor = (LandscapeInfo->LandscapeActor == nullptr) ? Landscape : nullptr;
 
-			// Force resave the proxy through the modified landscape system, so that the user can then use the Build > Save Modified Landscapes (or Build > Build Landscape) button and therefore manually trigger the re-save of all modified proxies. * /
+			// Force resave the proxy through the modified landscape system, so that the user can then use the Save Modified Landscapes menu and therefore manually trigger the re-save of all modified proxies. * /
 			bool bNeedsManualResave = LandscapeInfo->MarkObjectDirty(/*InObject = */this, /*bInForceResave = */true, LandscapeActor);
 
 			if (bMapCheck && bNeedsManualResave && !SynchronizedProperties.IsEmpty())
@@ -5054,21 +5053,16 @@ bool ULandscapeInfo::IsPackageModified(UPackage* InPackage) const
 	return ModifiedPackages.Contains(InPackage);
 }
 
-int32 ULandscapeInfo::MarkModifiedPackagesAsDirty()
+void ULandscapeInfo::MarkModifiedPackagesAsDirty()
 {
-	int32 NumDirtied = 0;
 	for (TWeakObjectPtr<UPackage> WeakPackagePtr : ModifiedPackages)
 	{
 		if (UPackage* Package = WeakPackagePtr.Get())
 		{
-			const bool bWasDirty = Package->IsDirty();
-			const bool bIsDirty = Package->MarkPackageDirty();
-			NumDirtied += (!bWasDirty && bIsDirty) ? 1 : 0;
+			Package->MarkPackageDirty();
 		}
 	}
 	ModifiedPackages.Empty();
-
-	return NumDirtied;
 }
 
 int32 ULandscapeInfo::GetModifiedPackageCount() const
@@ -5119,7 +5113,7 @@ bool ULandscapeInfo::MarkObjectDirty(UObject* InObject, bool bInForceResave, con
 		if (!InObject->MarkPackageDirty())
 		{
 			// When force-resaving (e.g. when syncing must-sync properties on load), unconditionally add the package to the list of packages to save if we couldn't mark it dirty already, so that 
-			//  the user can manually resave all that needs to be saved with the Build > Save Modified Landscapes (or Build > Build Landscape) button :
+			//  the user can manually resave all that needs to be saved with the Save Modified Landscapes button :
 			bWasAddedToModifiedPackages = TryAddToModifiedPackages(InObject->GetPackage(), InLandscapeOverride);
 		}
 	}
@@ -6448,37 +6442,27 @@ FLandscapePhysicalMaterialBuilder::FLandscapePhysicalMaterialBuilder(UWorld* InW
 {
 }
 
-// Deprecated
 void FLandscapePhysicalMaterialBuilder::Build()
-{
-	Build(UE::Landscape::EBuildFlags::None);
-}
-
-void FLandscapePhysicalMaterialBuilder::Build(UE::Landscape::EBuildFlags InBuildFlags)
 {
 	if (World)
 	{
-		int32 NumBuilt = 0;
 		for (TActorIterator<ALandscapeProxy> ProxyIt(World); ProxyIt; ++ProxyIt)
 		{
-			if (EnumHasAnyFlags(InBuildFlags, UE::Landscape::EBuildFlags::ForceRebuild))
-			{
-				ProxyIt->InvalidatePhysicalMaterial();
-			}
-			NumBuilt += ProxyIt->BuildPhysicalMaterial() ? 1 : 0;
-		}
-
-		if (EnumHasAnyFlags(InBuildFlags, UE::Landscape::EBuildFlags::WriteFinalLog))
-		{
-			UE_LOGFMT_LOC(LogLandscape, Log, "BuildPhysicalMaterialFinalLog", "Build Physical Materials: {NumProxies} landscape {NumProxies}|plural(one=proxy,other=proxies) built", ("NumProxies", NumBuilt));
+			ProxyIt->BuildPhysicalMaterial();
 		}
 	}
 }
 
-// Deprecated
 void FLandscapePhysicalMaterialBuilder::Rebuild()
 {
-	Build(UE::Landscape::EBuildFlags::ForceRebuild);
+	if (World)
+	{
+		for (TActorIterator<ALandscapeProxy> ProxyIt(World); ProxyIt; ++ProxyIt)
+		{
+			ProxyIt->InvalidatePhysicalMaterial();
+			ProxyIt->BuildPhysicalMaterial();
+		}
+	}
 }
 
 int32 FLandscapePhysicalMaterialBuilder::GetOudatedPhysicalMaterialComponentsCount()
@@ -6561,15 +6545,13 @@ void ALandscapeProxy::InvalidatePhysicalMaterial()
 	}
 }
 
-bool ALandscapeProxy::BuildPhysicalMaterial()
+void ALandscapeProxy::BuildPhysicalMaterial(struct FScopedSlowTask* InSlowTask)
 {
 	if (!HasAnyFlags(RF_ClassDefaultObject))
 	{
 		const bool bShouldMarkDirty = true;
-		return UpdatePhysicalMaterialTasks(bShouldMarkDirty);
+		UpdatePhysicalMaterialTasks(bShouldMarkDirty);
 	}
-
-	return false;
 }
 
 void ALandscapeProxy::UpdatePhysicalMaterialTasksStatus(TSet<ULandscapeComponent*>* OutdatedComponents, int32* OutdatedComponentsCount) const
@@ -6606,7 +6588,7 @@ void ALandscapeProxy::UpdatePhysicalMaterialTasksStatus(TSet<ULandscapeComponent
 	}
 }
 
-bool ALandscapeProxy::UpdatePhysicalMaterialTasks(bool bInShouldMarkDirty)
+void ALandscapeProxy::UpdatePhysicalMaterialTasks(bool bInShouldMarkDirty)
 {
 	TSet<ULandscapeComponent*> OutdatedComponents;
 	int32 PendingComponentsToBeSaved = 0;
@@ -6619,8 +6601,6 @@ bool ALandscapeProxy::UpdatePhysicalMaterialTasks(bool bInShouldMarkDirty)
 	{
 		MarkPackageDirty();
 	}
-
-	return (PendingComponentsToBeSaved > 0);
 }
 
 void ALandscapeProxy::RemoveNaniteComponents()

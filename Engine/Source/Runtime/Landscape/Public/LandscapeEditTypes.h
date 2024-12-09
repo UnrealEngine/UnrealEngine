@@ -64,13 +64,4 @@ inline uint32 GetOutdatedDataFlagIndex(EOutdatedDataFlags InFlag)
 	return FMath::CountTrailingZeros(InFlagAsUInt32);
 }
 
-enum class EBuildFlags : uint8
-{
-	None = 0, 
-
-	WriteFinalLog = (1 << 0), // Log a message at the end of the build operation
-	ForceRebuild = (1 << 1), // Forces a rebuild even if not needed
-};
-ENUM_CLASS_FLAGS(EBuildFlags)
-
 } // namespace UE::Landscape

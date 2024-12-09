@@ -53,8 +53,6 @@ enum class ENavDataGatheringMode : uint8;
 namespace UE::Landscape
 {
 	enum class EOutdatedDataFlags : uint8;
-	enum class EBuildFlags : uint8;
-
 	namespace Nanite
 	{
 		struct FAsyncBuildData;
@@ -1201,13 +1199,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(5.4, "This version of RenderGrassMaps is deprecated.  Use BuildGrassMaps() instead.")
 	void RenderGrassMaps(const TArray<ULandscapeComponent*>& InLandscapeComponents, const TArray<ULandscapeGrassType*>& InGrassTypes) {}
 
-	/**
-	 * Update the landscape physical material render tasks
-	 * @param bInShouldMarkDirty indicates whether the proxy should be marked as dirty if anything was built
-	 * 
-	 * @return true if anything was built on this proxy
-	 */
-	bool UpdatePhysicalMaterialTasks(bool bInShouldMarkDirty = false);
+	/** Update the landscape physical material render tasks */
+	void UpdatePhysicalMaterialTasks(bool bInShouldMarkDirty = false);
 	void UpdatePhysicalMaterialTasksStatus(TSet<ULandscapeComponent*>* OutdatedComponents, int32* OutdatedComponentsCount) const;
 
 	/** Editor notification when changing feature level */
@@ -1300,17 +1293,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	virtual bool SupportsForeignSplineMesh() const override { return true; }
 
 	LANDSCAPE_API int32 GetOutdatedGrassMapCount() const;
-	UE_DEPRECATED(5.6, "InSlowTask was unused, please use the parameterless function")
-	LANDSCAPE_API void BuildGrassMaps(struct FScopedSlowTask* InSlowTask) { BuildGrassMaps(); }
-	LANDSCAPE_API void BuildGrassMaps();
-	UE_DEPRECATED(5.6, "InSlowTask was unused, please use the parameterless function")
-	LANDSCAPE_API void BuildPhysicalMaterial(struct FScopedSlowTask* InSlowTask) { BuildPhysicalMaterial(); }
-	/**
-	 * Builds the physical materials on the components of this proxy
-	 * 
-	 * @return true if anything has been built
-	 */
-	LANDSCAPE_API bool BuildPhysicalMaterial();
+	LANDSCAPE_API void BuildGrassMaps(struct FScopedSlowTask* InSlowTask = nullptr);
+	LANDSCAPE_API void BuildPhysicalMaterial(struct FScopedSlowTask* InSlowTask = nullptr);
 	LANDSCAPE_API void InvalidatePhysicalMaterial();
 	LANDSCAPE_API int32 GetOudatedPhysicalMaterialComponentsCount() const;
 	LANDSCAPE_API virtual void CreateSplineComponent() override;
@@ -1701,10 +1685,7 @@ class FLandscapePhysicalMaterialBuilder
 {
 public:
 	LANDSCAPE_API FLandscapePhysicalMaterialBuilder(UWorld* InWorld);
-	UE_DEPRECATED(5.6, "Use the function with the EBuildFlags param")
 	LANDSCAPE_API void Build();
-	LANDSCAPE_API void Build(UE::Landscape::EBuildFlags InBuildFlags);
-	UE_DEPRECATED(5.6, "Use the Build function with UE::Landscape::EBuildFlags::ForceRebuild")
 	LANDSCAPE_API void Rebuild();
 	LANDSCAPE_API int32 GetOudatedPhysicalMaterialComponentsCount();
 private:

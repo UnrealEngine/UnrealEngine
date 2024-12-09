@@ -27,34 +27,13 @@ enum class EUpdateTransformFlags : int32;
 namespace UE::Landscape
 {
 	enum class EOutdatedDataFlags : uint8;
-	enum class EBuildFlags : uint8;
 
 #if WITH_EDITOR
-	/** Returns true if there are some landscapes in the editor world that have been automatically modified and are in need of being saved (see LandscapeDirtyingMode) */
-	bool LANDSCAPE_API HasModifiedLandscapes();
-
-	/** Dirties and saves the landscapes in the editor world that have been automatically modified and are in need of being saved (see LandscapeDirtyingMode) */
-	void LANDSCAPE_API SaveModifiedLandscapes(EBuildFlags InBuildFlags);
-
-	UE_DEPRECATED(5.6, "Use the function with the EBuildFlags param")
 	void LANDSCAPE_API MarkModifiedLandscapesAsDirty();
-	void LANDSCAPE_API MarkModifiedLandscapesAsDirty(EBuildFlags InBuildFlags);
-
-	UE_DEPRECATED(5.6, "Use the function with the EBuildFlags param")
 	void LANDSCAPE_API BuildGrassMaps();
-	void LANDSCAPE_API BuildGrassMaps(EBuildFlags InBuildFlags);
-
-	UE_DEPRECATED(5.6, "Use the function with the EBuildFlags param")
 	void LANDSCAPE_API BuildPhysicalMaterial();
-	void LANDSCAPE_API BuildPhysicalMaterial(EBuildFlags InBuildFlags);
-
-	UE_DEPRECATED(5.6, "Use the function with the EBuildFlags param")
 	void LANDSCAPE_API BuildNanite();
-	void LANDSCAPE_API BuildNanite(EBuildFlags InBuildFlags);
-
-	UE_DEPRECATED(5.6, "Use the function with the EBuildFlags param")
 	void LANDSCAPE_API BuildAll();
-	void LANDSCAPE_API BuildAll(EBuildFlags InBuildFlags);
 #endif // WITH_EDITOR
 } // end of namespace UE::Landscape
 
@@ -121,27 +100,18 @@ public:
 	void UnregisterComponent(ULandscapeComponent* Component);
 
 #if WITH_EDITOR
-	UE_DEPRECATED(5.6, "Use the function with the EBuildFlags param")
 	LANDSCAPE_API void BuildAll();
-	LANDSCAPE_API void BuildAll(UE::Landscape::EBuildFlags InBuildFlags);
 
 	// Synchronously build grass maps for all components
-	UE_DEPRECATED(5.6, "Use the function with the EBuildFlags param")
 	LANDSCAPE_API void BuildGrassMaps();
-	LANDSCAPE_API void BuildGrassMaps(UE::Landscape::EBuildFlags InBuildFlags);
-
-	UE_DEPRECATED(5.6, "Use the function with the EBuildFlags param")
 	LANDSCAPE_API void BuildPhysicalMaterial();
-	LANDSCAPE_API void BuildPhysicalMaterial(UE::Landscape::EBuildFlags InBuildFlags);
 
-	UE_DEPRECATED(5.6, "Use the function with the EBuildFlags param")
-	LANDSCAPE_API void BuildNanite(TArrayView<ALandscapeProxy*> InProxiesToBuild = TArrayView<ALandscapeProxy*>(), bool bForceRebuild = false);
 	/**
 	 * Updates the Nanite mesh on all landscape actors whose mesh is not up to date.
 	 * @param InProxiesToBuild - If specified, only the Nanite meshes of the specified landscape actors (recursively for all streaming proxies, in the case of a 1 ALandscape / N ALandscapeStreamingProxy setup) will be built
 	 * @param bForceRebuild - If true, forces the Nanite meshes to be rebuilt, no matter if they're up to date or not
 	 */
-	LANDSCAPE_API void BuildNanite(UE::Landscape::EBuildFlags InBuildFlags, TArrayView<ALandscapeProxy*> InProxiesToBuild = TArrayView<ALandscapeProxy*>());
+	LANDSCAPE_API void BuildNanite(TArrayView<ALandscapeProxy*> InProxiesToBuild = TArrayView<ALandscapeProxy*>(), bool bForceRebuild = false);
 	
 	UE_DEPRECATED(5.5, "Use GetOutdatedProxyDetails")
 	LANDSCAPE_API TArray<ALandscapeProxy*> GetOutdatedProxies(UE::Landscape::EOutdatedDataFlags InMatchingOutdatedDataFlags, bool bInMustMatchAllFlags) const;
@@ -155,14 +125,8 @@ public:
 	LANDSCAPE_API void DisplayMessages(class FCanvas* Canvas, float& XPos, float& YPos);
 
 	LANDSCAPE_API bool GetActionableMessage(FActionableMessage& OutActionableMessage);
-	UE_DEPRECATED(5.6, "Use the function with the EBuildFlags param")
 	LANDSCAPE_API void MarkModifiedLandscapesAsDirty();
-	LANDSCAPE_API void MarkModifiedLandscapesAsDirty(UE::Landscape::EBuildFlags InBuildFlags);
-	UE_DEPRECATED(5.6, "Use the function with the EBuildFlags param")
 	LANDSCAPE_API void SaveModifiedLandscapes();
-	/** Dirties and saves the landscapes in the editor world that have been automatically modified and are in need of being saved (see LandscapeDirtyingMode) */
-	LANDSCAPE_API void SaveModifiedLandscapes(UE::Landscape::EBuildFlags InBuildFlags);
-	/** Returns true if there are some landscapes in the editor world that have been automatically modified and are in need of being saved (see LandscapeDirtyingMode) */
 	LANDSCAPE_API bool HasModifiedLandscapes() const;
 	LANDSCAPE_API bool GetDirtyOnlyInMode() const;
 	FLandscapeNotificationManager* GetNotificationManager() { return NotificationManager; }
@@ -203,9 +167,7 @@ private:
 	void OnNaniteEnabledChanged(IConsoleVariable*);
 
 	void HandlePostGarbageCollect();
-
-	TSet<UPackage*> GetDirtyLandscapeProxyPackages() const;
-
+	
 	// When proxies move, we may need to update their position in the landscape group
 	void OnProxyMoved(USceneComponent*, EUpdateTransformFlags, ETeleportType);
 
