@@ -799,6 +799,18 @@ void FModelInterface::OnSubmitOperationComplete(const FSourceControlOperationRef
 	{
 		// We've submitted, or tried to submit and failed so we only let the user close the app
 		ChangeState(ESubmitToolAppState::Finished);
+		FTag* JiraTag = TagService->GetTagOfType(TEXT("JiraIssue"));
+		if (JiraTag != nullptr && JiraTag->GetValues().Num() != 0)
+		{
+			for (const FString& JiraValue : JiraTag->GetValues())
+			{
+				if (!JiraValue.Equals(TEXT("none"), ESearchCase::IgnoreCase) && !JiraValue.Equals(TEXT("nojira"), ESearchCase::IgnoreCase))
+				{
+					FString Url = FString::Printf(TEXT("https://%s/browse/%s}"), *Parameters.JiraParameters.ServerAddress, *JiraValue);
+					FPlatformProcess::LaunchURL(*Url, nullptr, nullptr);
+				}
+			}
+		}
 
 		if(FSubmitToolUserPrefs::Get()->bCloseOnSubmit)
 		{
