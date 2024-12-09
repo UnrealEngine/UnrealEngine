@@ -21,20 +21,20 @@ public:
 	ENGINE_API FRayTracingGeometryManager();
 	ENGINE_API virtual ~FRayTracingGeometryManager();
 
-	ENGINE_API virtual BuildRequestIndex RequestBuildAccelerationStructure(FRayTracingGeometry* InGeometry, ERTAccelerationStructureBuildPriority InPriority, EAccelerationStructureBuildMode InBuildMode) override;
+	ENGINE_API virtual FBuildRequestIndex RequestBuildAccelerationStructure(FRayTracingGeometry* InGeometry, ERTAccelerationStructureBuildPriority InPriority, EAccelerationStructureBuildMode InBuildMode) override;
 
-	ENGINE_API virtual void RemoveBuildRequest(BuildRequestIndex InRequestIndex) override;
-	ENGINE_API virtual void BoostPriority(BuildRequestIndex InRequestIndex, float InBoostValue) override;
+	ENGINE_API virtual void RemoveBuildRequest(FBuildRequestIndex InRequestIndex) override;
+	ENGINE_API virtual void BoostPriority(FBuildRequestIndex InRequestIndex, float InBoostValue) override;
 	ENGINE_API virtual void ForceBuildIfPending(FRHIComputeCommandList& InCmdList, const TArrayView<const FRayTracingGeometry*> InGeometries) override;
 	ENGINE_API virtual void ProcessBuildRequests(FRHIComputeCommandList& InCmdList, bool bInBuildAll = false) override;
 
-	ENGINE_API virtual RayTracingGeometryHandle RegisterRayTracingGeometry(FRayTracingGeometry* InGeometry) override;
-	ENGINE_API virtual void ReleaseRayTracingGeometryHandle(RayTracingGeometryHandle Handle) override;
+	ENGINE_API virtual FGeometryHandle RegisterRayTracingGeometry(FRayTracingGeometry* InGeometry) override;
+	ENGINE_API virtual void ReleaseRayTracingGeometryHandle(FGeometryHandle Handle) override;
 
 	ENGINE_API virtual RayTracing::FGeometryGroupHandle RegisterRayTracingGeometryGroup(uint32 NumLODs, uint32 CurrentFirstLODIdx = 0) override;
 	ENGINE_API virtual void ReleaseRayTracingGeometryGroup(RayTracing::FGeometryGroupHandle Handle) override;
 
-	ENGINE_API virtual void RefreshRegisteredGeometry(RayTracingGeometryHandle Handle) override;
+	ENGINE_API virtual void RefreshRegisteredGeometry(FGeometryHandle Handle) override;
 
 	void SetRayTracingGeometryStreamingData(const FRayTracingGeometry* Geometry, FRayTracingStreamableAsset& StreamableAsset);
 	void SetRayTracingGeometryGroupCurrentFirstLODIndex(FRHICommandListBase& RHICmdList, RayTracing::FGeometryGroupHandle Handle, uint8 CurrentFirstLODIdx);
@@ -59,20 +59,20 @@ private:
 
 	struct FBuildRequest
 	{
-		BuildRequestIndex RequestIndex = INDEX_NONE;
+		FBuildRequestIndex RequestIndex = INDEX_NONE;
 
 		float BuildPriority = 0.0f;
 		FRayTracingGeometry* Owner;
 		EAccelerationStructureBuildMode BuildMode;
 
-		// TODO: Implement use-after-free checks in BuildRequestIndex using some bits to identify generation
+		// TODO: Implement use-after-free checks in FBuildRequestIndex using some bits to identify generation
 	};
 
 	void SetupBuildParams(const FBuildRequest& InBuildRequest, TArray<FRayTracingGeometryBuildParams>& InBuildParams, bool bRemoveFromRequestArray = true);
 
 	void ReleaseRayTracingGeometryGroupReference(RayTracing::FGeometryGroupHandle Handle);
 
-	bool RequestRayTracingGeometryStreamIn(FRHICommandList& RHICmdList, RayTracingGeometryHandle GeometryHandle);
+	bool RequestRayTracingGeometryStreamIn(FRHICommandList& RHICmdList, FGeometryHandle GeometryHandle);
 	void ProcessCompletedStreamingRequests(FRHICommandList& RHICmdList);
 
 	FCriticalSection RequestCS;
@@ -89,7 +89,7 @@ private:
 
 	struct FRayTracingGeometryGroup
 	{
-		TArray<RayTracingGeometryHandle> GeometryHandles;
+		TArray<FGeometryHandle> GeometryHandles;
 
 		TSet<FPrimitiveSceneProxy*> ProxiesWithCachedRayTracingState;
 
@@ -129,7 +129,7 @@ private:
 		FIoBuffer RequestBuffer;
 		FBulkDataBatchRequest Request;
 
-		RayTracingGeometryHandle GeometryHandle = INDEX_NONE;
+		FGeometryHandle GeometryHandle = INDEX_NONE;
 
 		bool bCancelled = false;
 
@@ -172,18 +172,18 @@ private:
 	// Used for keeping track of geometries when ray tracing is dynamic
 	TSparseArray<FRegisteredGeometry> RegisteredGeometries;
 
-	TSet<RayTracingGeometryHandle> ResidentGeometries;
+	TSet<FGeometryHandle> ResidentGeometries;
 	uint64 TotalResidentSize = 0;
 
-	TSet<RayTracingGeometryHandle> AlwaysResidentGeometries;
+	TSet<FGeometryHandle> AlwaysResidentGeometries;
 	uint64 TotalAlwaysResidentSize = 0;
 
-	TSet<RayTracingGeometryHandle> EvictableGeometries;
+	TSet<FGeometryHandle> EvictableGeometries;
 
-	TSet<RayTracingGeometryHandle> ReferencedGeometryHandles;
+	TSet<FGeometryHandle> ReferencedGeometryHandles;
 	TSet<RayTracing::FGeometryGroupHandle> ReferencedGeometryGroups;
 
-	TSet<RayTracingGeometryHandle> PendingStreamingRequests;
+	TSet<FGeometryHandle> PendingStreamingRequests;
 
 	TArray<FStreamingRequest> StreamingRequests;
 	int32 NumStreamingRequests = 0;
