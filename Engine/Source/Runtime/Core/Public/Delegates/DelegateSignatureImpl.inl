@@ -15,6 +15,7 @@
 #include "UObject/ScriptDelegates.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 #include "Templates/IsConst.h"
+#include "Templates/CopyQualifiersFromTo.h"
 #include "Templates/RemoveReference.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UnrealTemplate.h"
@@ -30,7 +31,7 @@ template <typename T>
 T* ToRawPtr(const TObjectPtr<T>& Ptr);
 
 template <typename To, typename From>
-To* Cast(From* Src);
+TCopyQualifiersFromTo_T<From, To>* Cast(From* Src);
 
 template<typename UserPolicy> class TMulticastDelegateBase;
 
