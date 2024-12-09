@@ -675,7 +675,7 @@ void FNiagaraRendererMeshes::InitializeSortInfo(const FParticleMeshRenderData& P
 			if (bIsInstancedStereo)
 			{
 				// For Instanced Stereo, cull using an extended frustum that encompasses both eyes
-				OutSortInfo.CullPlanes = View.CullingFrustum.Planes;
+				OutSortInfo.CullPlanes = View.GetCullingFrustum().Planes;
 			}
 			else
 			{

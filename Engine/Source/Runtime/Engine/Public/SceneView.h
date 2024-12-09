@@ -1370,6 +1370,9 @@ private:
 	/** If the above is non-null, a translation that is applied to world-space before transforming by one of the shadow matrices. */
 	FVector		PreShadowTranslation;
 
+	TSharedPtr<FConvexVolume> StereoCullingFrustum;
+	void SetupViewFrustum();
+
 public:
 	FSceneViewInitOptions SceneViewInitOptions;
 
@@ -1510,14 +1513,19 @@ public:
 
 	FConvexVolume ViewFrustum;
 
+	UE_DEPRECATED(5.6, "Use GetCullingFrustum() instead.")
+	uint8 CullingFrustum;
+
+	const FConvexVolume& GetCullingFrustum() const
+	{
+		return StereoCullingFrustum ? *StereoCullingFrustum : ViewFrustum;
+	}
+
 	bool bHasNearClippingPlane;
 
 	FPlane NearClippingPlane;
 
 	float NearClippingDistance;
-
-	/** Monoscopic culling frustum, same as ViewFrustum in case of non-stereo */
-	FConvexVolume CullingFrustum;
 
 	/** Monoscopic culling origin, same as the view matrix origin in case of non-stereo */
 	FVector CullingOrigin;

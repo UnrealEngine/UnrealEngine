@@ -1572,7 +1572,7 @@ void FHierarchicalStaticMeshSceneProxy::GetDynamicMeshElements(const TArray<cons
 					if ((View->IsInstancedStereoPass() || View->bIsMobileMultiViewEnabled) && IStereoRendering::IsStereoEyeView(*View) && GEngine->StereoRenderingDevice.IsValid())
 					{
 						// TODO: Stereo culling frustum needs to use the culling origin instead of the view origin.
-						InstanceParams.ViewFrustumLocal = View->CullingFrustum;
+						InstanceParams.ViewFrustumLocal = View->GetCullingFrustum();
 						for (FPlane& Plane : InstanceParams.ViewFrustumLocal.Planes)
 						{
 							Plane = Plane.TransformBy(WorldToLocal);

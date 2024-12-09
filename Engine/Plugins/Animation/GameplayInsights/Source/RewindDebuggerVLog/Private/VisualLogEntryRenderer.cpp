@@ -24,7 +24,7 @@ namespace
 			if (!ElementToDraw->Description.IsEmpty())
 			{
 				const FSceneView* View = Canvas->SceneView;
-				if (View->CullingFrustum.IntersectPoint(Position))
+				if (View->GetCullingFrustum().IntersectPoint(Position))
 				{
 					const FPlane Proj = View->Project(Position);
 					if (Proj.W > 0.f)
