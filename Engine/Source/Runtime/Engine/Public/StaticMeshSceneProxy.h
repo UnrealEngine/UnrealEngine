@@ -170,7 +170,7 @@ public:
 		const bool bIsStaticInstance = !bDynamicRayTracingGeometry;
 		return bIsStaticInstance && !HasViewDependentDPG() && !(bAllowStaticLighting && HasStaticLighting() && !HasValidSettingsForStaticLighting());
 	}
-	ENGINE_API virtual RayTracing::GeometryGroupHandle GetRayTracingGeometryGroupHandle() const override;
+	ENGINE_API virtual RayTracing::FGeometryGroupHandle GetRayTracingGeometryGroupHandle() const override;
 #endif // RHI_RAYTRACING
 
 	static void GetRayTracingWPOConfig(bool& bOutHasRayTracingRepresentation, bool& bOutDynamicRayTracingGeometry);
@@ -277,7 +277,7 @@ protected:
 	TArray<FMeshBatch> CachedRayTracingMaterials;
 	int16 CachedRayTracingMaterialsLODIndex = INDEX_NONE;
 
-	RayTracing::GeometryGroupHandle RayTracingGeometryGroupHandle = INDEX_NONE;
+	RayTracing::FGeometryGroupHandle RayTracingGeometryGroupHandle = INDEX_NONE;
 #endif
 	/**
 	 * The forcedLOD set in the static mesh editor, copied from the mesh component

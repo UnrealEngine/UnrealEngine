@@ -368,7 +368,7 @@ void FRayTracingInstanceCollector::AddRayTracingInstance(FRayTracingInstance Ins
 	RayTracingInstances.Add(MoveTemp(Instance));
 }
 
-void FRayTracingInstanceCollector::AddReferencedGeometryGroup(RayTracing::GeometryGroupHandle GeometryGroup)
+void FRayTracingInstanceCollector::AddReferencedGeometryGroup(RayTracing::FGeometryGroupHandle GeometryGroup)
 {
 	if (bTrackReferencedGeometryGroups)
 	{
@@ -431,7 +431,7 @@ void FRayTracingMaterialGatheringContext::Reset()
 	ReferencedGeometryGroups.Reset();
 }
 
-void FRayTracingMaterialGatheringContext::AddReferencedGeometryGroup(RayTracing::GeometryGroupHandle GeometryGroup)
+void FRayTracingMaterialGatheringContext::AddReferencedGeometryGroup(RayTracing::FGeometryGroupHandle GeometryGroup)
 {
 	if (bUsingReferenceBasedResidency)
 	{
@@ -439,7 +439,7 @@ void FRayTracingMaterialGatheringContext::AddReferencedGeometryGroup(RayTracing:
 	}
 }
 
-const TSet<RayTracing::GeometryGroupHandle>& FRayTracingMaterialGatheringContext::GetReferencedGeometryGroups() const
+const TSet<RayTracing::FGeometryGroupHandle>& FRayTracingMaterialGatheringContext::GetReferencedGeometryGroups() const
 {
 	return ReferencedGeometryGroups;
 }

@@ -11,7 +11,8 @@ class FRHICommandListBase;
 
 namespace RayTracing
 {
-	using GeometryGroupHandle = int32;
+	using FGeometryGroupHandle = int32;
+	using GeometryGroupHandle UE_DEPRECATED(5.6, "Use FGeometryGroupHandle instead.") = FGeometryGroupHandle;
 }
 
 enum class ERTAccelerationStructureBuildPriority : uint8
@@ -68,7 +69,7 @@ public:
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
-	RayTracing::GeometryGroupHandle GroupHandle = INDEX_NONE;
+	RayTracing::FGeometryGroupHandle GroupHandle = INDEX_NONE;
 
 	/** LOD of the mesh associated with this ray tracing geometry object (-1 if unknown) */
 	int8 LODIndex = -1;

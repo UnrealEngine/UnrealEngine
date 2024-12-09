@@ -66,7 +66,8 @@ struct FPrimitiveUniformShaderParametersBuilder;
 
 namespace RayTracing
 {
-	using GeometryGroupHandle = int32;
+	using FGeometryGroupHandle = int32;
+	using GeometryGroupHandle UE_DEPRECATED(5.6, "Use FGeometryGroupHandle instead.") = FGeometryGroupHandle;
 }
 
 namespace UE { namespace Color { class FColorSpace; } }
@@ -1549,12 +1550,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	ENGINE_API void Reset();
 
-	ENGINE_API void AddReferencedGeometryGroup(RayTracing::GeometryGroupHandle GeometryGroup);
+	ENGINE_API void AddReferencedGeometryGroup(RayTracing::FGeometryGroupHandle GeometryGroup);
 
-	ENGINE_API const TSet<RayTracing::GeometryGroupHandle>& GetReferencedGeometryGroups() const;
+	ENGINE_API const TSet<RayTracing::FGeometryGroupHandle>& GetReferencedGeometryGroups() const;
 
 private:
-	TSet<RayTracing::GeometryGroupHandle> ReferencedGeometryGroups;
+	TSet<RayTracing::FGeometryGroupHandle> ReferencedGeometryGroups;
 
 	const bool bUsingReferenceBasedResidency;
 };
@@ -1579,7 +1580,7 @@ public:
 
 	ENGINE_API void AddRayTracingInstance(struct FRayTracingInstance Instance);
 
-	ENGINE_API void AddReferencedGeometryGroup(RayTracing::GeometryGroupHandle GeometryGroup);
+	ENGINE_API void AddReferencedGeometryGroup(RayTracing::FGeometryGroupHandle GeometryGroup);
 
 	ENGINE_API void AddRayTracingGeometryUpdate(FRayTracingDynamicGeometryUpdateParams Params);
 
@@ -1600,7 +1601,7 @@ private:
 	TArray<FRayTracingInstance> RayTracingInstances;
 	TArray<FRayTracingDynamicGeometryUpdateParams> RayTracingGeometriesToUpdate;
 	TSet<FRDGPooledBuffer*> RDGPooledBuffers;
-	TSet<RayTracing::GeometryGroupHandle> ReferencedGeometryGroups;
+	TSet<RayTracing::FGeometryGroupHandle> ReferencedGeometryGroups;
 
 	const bool bTrackReferencedGeometryGroups;
 

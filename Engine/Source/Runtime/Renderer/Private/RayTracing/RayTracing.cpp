@@ -923,7 +923,7 @@ namespace RayTracing
 				TChunkedArray<Nanite::CoarseMeshStreamingHandle> UsedCoarseMeshStreamingHandles;
 				TChunkedArray<FPrimitiveSceneInfo*> DirtyCachedRayTracingPrimitives;
 
-				TSet<RayTracing::GeometryGroupHandle> ReferencedGeometryGroups;
+				TSet<RayTracing::FGeometryGroupHandle> ReferencedGeometryGroups;
 			};
 
 			TArray<FGatherRelevantPrimitivesContext> Contexts;

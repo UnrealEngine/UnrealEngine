@@ -198,7 +198,7 @@ void FRayTracingGeometryManager::RemoveBuildRequest(BuildRequestIndex InRequestI
 	GeometryBuildRequests.RemoveAt(InRequestIndex);
 }
 
-RayTracing::GeometryGroupHandle FRayTracingGeometryManager::RegisterRayTracingGeometryGroup(uint32 NumLODs, uint32 CurrentFirstLODIdx)
+RayTracing::FGeometryGroupHandle FRayTracingGeometryManager::RegisterRayTracingGeometryGroup(uint32 NumLODs, uint32 CurrentFirstLODIdx)
 {
 	FScopeLock ScopeLock(&MainCS);
 
@@ -207,14 +207,14 @@ RayTracing::GeometryGroupHandle FRayTracingGeometryManager::RegisterRayTracingGe
 	Group.NumReferences = 1;
 	Group.CurrentFirstLODIdx = CurrentFirstLODIdx;
 
-	RayTracing::GeometryGroupHandle Handle = RegisteredGroups.Add(MoveTemp(Group));
+	RayTracing::FGeometryGroupHandle Handle = RegisteredGroups.Add(MoveTemp(Group));
 
 	INC_DWORD_STAT(STAT_RayTracingGeometryGroupCount);
 
 	return Handle;
 }
 
-void FRayTracingGeometryManager::ReleaseRayTracingGeometryGroup(RayTracing::GeometryGroupHandle Handle)
+void FRayTracingGeometryManager::ReleaseRayTracingGeometryGroup(RayTracing::FGeometryGroupHandle Handle)
 {
 	FScopeLock ScopeLock(&MainCS);
 
@@ -223,7 +223,7 @@ void FRayTracingGeometryManager::ReleaseRayTracingGeometryGroup(RayTracing::Geom
 	ReleaseRayTracingGeometryGroupReference(Handle);
 }
 
-void FRayTracingGeometryManager::ReleaseRayTracingGeometryGroupReference(RayTracing::GeometryGroupHandle Handle)
+void FRayTracingGeometryManager::ReleaseRayTracingGeometryGroupReference(RayTracing::FGeometryGroupHandle Handle)
 {
 	FRayTracingGeometryGroup& Group = RegisteredGroups[Handle];
 
@@ -359,7 +359,7 @@ void FRayTracingGeometryManager::SetRayTracingGeometryStreamingData(const FRayTr
 }
 
 
-void FRayTracingGeometryManager::SetRayTracingGeometryGroupCurrentFirstLODIndex(FRHICommandListBase& RHICmdList, RayTracing::GeometryGroupHandle Handle, uint8 NewCurrentFirstLODIdx)
+void FRayTracingGeometryManager::SetRayTracingGeometryGroupCurrentFirstLODIndex(FRHICommandListBase& RHICmdList, RayTracing::FGeometryGroupHandle Handle, uint8 NewCurrentFirstLODIdx)
 {
 	FScopeLock ScopeLock(&MainCS);
 
@@ -665,7 +665,7 @@ void FRayTracingGeometryManager::Tick(FRHICommandList& RHICmdList)
 		//		- need to make all geometries in group resident otherwise might not have valid geometry when reducing LOD
 		//		- TODO: Could track TargetLOD and only make [TargetLOD ... LastLOD] range resident
 		// - also update LastReferencedFrame and calculate memory required to make evicted geometries resident
-		for (RayTracing::GeometryGroupHandle GroupHandle : ReferencedGeometryGroups)
+		for (RayTracing::FGeometryGroupHandle GroupHandle : ReferencedGeometryGroups)
 		{
 			checkf(RegisteredGroups.IsValidIndex(GroupHandle), TEXT("RayTracingGeometryGroupHandle must be valid"));
 
@@ -1183,7 +1183,7 @@ void FRayTracingGeometryManager::SetupBuildParams(const FBuildRequest& InBuildRe
 	DEC_DWORD_STAT_BY(STAT_RayTracingPendingBuildPrimitives, InBuildRequest.Owner->Initializer.TotalPrimitiveCount);
 }
 
-void FRayTracingGeometryManager::RegisterProxyWithCachedRayTracingState(FPrimitiveSceneProxy* Proxy, RayTracing::GeometryGroupHandle InRayTracingGeometryGroupHandle)
+void FRayTracingGeometryManager::RegisterProxyWithCachedRayTracingState(FPrimitiveSceneProxy* Proxy, RayTracing::FGeometryGroupHandle InRayTracingGeometryGroupHandle)
 {
 	checkf(IsInRenderingThread(), TEXT("Can only access RegisteredGroups on render thread otherwise need a critical section"));
 	checkf(IsRayTracingAllowed(), TEXT("Should only register proxies with FRayTracingGeometryManager when ray tracing is allowed"));
@@ -1199,7 +1199,7 @@ void FRayTracingGeometryManager::RegisterProxyWithCachedRayTracingState(FPrimiti
 	++Group.NumReferences;
 }
 
-void FRayTracingGeometryManager::UnregisterProxyWithCachedRayTracingState(FPrimitiveSceneProxy* Proxy, RayTracing::GeometryGroupHandle InRayTracingGeometryGroupHandle)
+void FRayTracingGeometryManager::UnregisterProxyWithCachedRayTracingState(FPrimitiveSceneProxy* Proxy, RayTracing::FGeometryGroupHandle InRayTracingGeometryGroupHandle)
 {
 	checkf(IsInRenderingThread(), TEXT("Can only access RegisteredGroups on render thread otherwise need a critical section"));
 	checkf(IsRayTracingAllowed(), TEXT("Should only register proxies with FRayTracingGeometryManager when ray tracing is allowed"));
@@ -1214,7 +1214,7 @@ void FRayTracingGeometryManager::UnregisterProxyWithCachedRayTracingState(FPrimi
 	ReleaseRayTracingGeometryGroupReference(InRayTracingGeometryGroupHandle);
 }
 
-void FRayTracingGeometryManager::RequestUpdateCachedRenderState(RayTracing::GeometryGroupHandle InRayTracingGeometryGroupHandle)
+void FRayTracingGeometryManager::RequestUpdateCachedRenderState(RayTracing::FGeometryGroupHandle InRayTracingGeometryGroupHandle)
 {
 	checkf(IsInRenderingThread(), TEXT("Can only access RegisteredGroups on render thread otherwise need a critical section"));
 	checkf(IsRayTracingAllowed(), TEXT("Should only register proxies with FRayTracingGeometryManager when ray tracing is allowed"));
@@ -1241,7 +1241,7 @@ void FRayTracingGeometryManager::AddReferencedGeometry(const FRayTracingGeometry
 	}
 }
 
-void FRayTracingGeometryManager::AddReferencedGeometryGroups(const TSet<RayTracing::GeometryGroupHandle>& GeometryGroups)
+void FRayTracingGeometryManager::AddReferencedGeometryGroups(const TSet<RayTracing::FGeometryGroupHandle>& GeometryGroups)
 {
 	check(IsInRenderingThread() || IsInParallelRenderingThread());
 
@@ -1261,7 +1261,7 @@ bool FRayTracingGeometryManager::IsGeometryReferenced(const FRayTracingGeometry*
 	return ReferencedGeometryHandles.Contains(Geometry->RayTracingGeometryHandle);
 }
 
-bool FRayTracingGeometryManager::IsGeometryGroupReferenced(RayTracing::GeometryGroupHandle GeometryGroup) const
+bool FRayTracingGeometryManager::IsGeometryGroupReferenced(RayTracing::FGeometryGroupHandle GeometryGroup) const
 {
 	return ReferencedGeometryGroups.Contains(GeometryGroup);
 }

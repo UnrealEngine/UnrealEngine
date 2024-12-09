@@ -50,7 +50,8 @@ class USimpleConstructionScript;
 #if RHI_RAYTRACING
 namespace RayTracing
 {
-	using GeometryGroupHandle = int32;
+	using FGeometryGroupHandle = int32;
+	using GeometryGroupHandle UE_DEPRECATED(5.6, "Use FGeometryGroupHandle instead.") = FGeometryGroupHandle;
 }
 #endif
 
@@ -784,7 +785,7 @@ public:
 	FBoxSphereBounds Bounds;
 
 #if RHI_RAYTRACING
-	RayTracing::GeometryGroupHandle RayTracingGeometryGroupHandle = INDEX_NONE;
+	RayTracing::FGeometryGroupHandle RayTracingGeometryGroupHandle = INDEX_NONE;
 #endif
 
 	bool IsInitialized() const

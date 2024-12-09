@@ -50,7 +50,7 @@ public:
 		return bRenderStatic;
 	}
 
-	ENGINE_API virtual RayTracing::GeometryGroupHandle GetRayTracingGeometryGroupHandle() const override;
+	ENGINE_API virtual RayTracing::FGeometryGroupHandle GetRayTracingGeometryGroupHandle() const override;
 
 	ENGINE_API virtual TArray<FRayTracingGeometry*> GetStaticRayTracingGeometries() const override;
 
@@ -214,7 +214,7 @@ protected:
 	class FCardRepresentationData* CardRepresentationData = nullptr;
 
 #if RHI_RAYTRACING
-	RayTracing::GeometryGroupHandle RayTracingGeometryGroupHandle = INDEX_NONE;
+	RayTracing::FGeometryGroupHandle RayTracingGeometryGroupHandle = INDEX_NONE;
 #endif
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)

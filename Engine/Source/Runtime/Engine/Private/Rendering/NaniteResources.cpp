@@ -2076,7 +2076,7 @@ ERayTracingPrimitiveFlags FSceneProxy::GetCachedRayTracingInstance(FRayTracingIn
 	return ResultFlags;
 }
 
-RayTracing::GeometryGroupHandle FSceneProxy::GetRayTracingGeometryGroupHandle() const
+RayTracing::FGeometryGroupHandle FSceneProxy::GetRayTracingGeometryGroupHandle() const
 {
 	check(IsInRenderingThread() || IsInParallelRenderingThread());
 	return RayTracingGeometryGroupHandle;

@@ -45,7 +45,7 @@ public:
 	bool bSupportRayTracing;
 
 #if RHI_RAYTRACING
-	RayTracing::GeometryGroupHandle RayTracingGeometryGroupHandle = INDEX_NONE;
+	RayTracing::FGeometryGroupHandle RayTracingGeometryGroupHandle = INDEX_NONE;
 #endif
 
 #if WITH_EDITORONLY_DATA

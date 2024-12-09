@@ -56,7 +56,8 @@ namespace Nanite
 #if RHI_RAYTRACING
 namespace RayTracing
 {
-	using GeometryGroupHandle = int32;
+	using FGeometryGroupHandle = int32;
+	using GeometryGroupHandle UE_DEPRECATED(5.6, "Use FGeometryGroupHandle instead.") = FGeometryGroupHandle;
 }
 #endif
 
@@ -424,7 +425,7 @@ public:
 	virtual Nanite::CoarseMeshStreamingHandle GetCoarseMeshStreamingHandle() const { return INDEX_NONE; }
 
 	/** @return The handle of the ray tracing geometry group used by this primitive */
-	virtual RayTracing::GeometryGroupHandle GetRayTracingGeometryGroupHandle() const { return INDEX_NONE; }
+	virtual RayTracing::FGeometryGroupHandle GetRayTracingGeometryGroupHandle() const { return INDEX_NONE; }
 #endif // RHI_RAYTRACING
 
 	/** 
