@@ -28,6 +28,26 @@ public:
 	 */
 	virtual void ShutdownModule();
 
+    /** 
+     * Capture a bookmark as a string, can be restored with RestoreFromString().
+	 */
+	static FString CaptureToString();
+
+    /** 
+     * Capture a bookmark to the clipboard, can be restored with RestoreFromClipboard().
+	 */
+	static void CaptureToClipboard();
+
+    /** 
+     * Restore a bookmark from the provided string.
+	 */
+	static bool RestoreFromString(const FString& InBookmarkAsString);
+
+    /** 
+     * Restore a bookmark from the clipboard.
+	 */
+	static bool RestoreFromClipboard();
+
 private:
 	void RegisterWorldBookmarkBrowserTab(TSharedPtr<FTabManager> InTabManager);
 	TSharedRef<SDockTab> SpawnWorldBookmarkBrowserTab(const FSpawnTabArgs& Args);

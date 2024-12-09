@@ -87,18 +87,18 @@ void UEditorStateSubsystem::CaptureEditorState(FEditorStateCollection& OutState,
 
 	if (InEditorStateTypeFilter.IsEmpty())
 	{
-		OutState.EditorStates.Reset();
+		OutState.States.Reset();
 
 		for (TSubclassOf<UEditorState> EditorStateType : RegisteredEditorStateTypes)
 		{
-			OutState.EditorStates.Emplace(EditorStateType, NewObject<UEditorState>(InStateOuter, EditorStateType));
+			OutState.States.Emplace(NewObject<UEditorState>(InStateOuter, EditorStateType));
 		}
 	}
 	else
 	{
 		for (TSubclassOf<UEditorState> EditorStateType : InEditorStateTypeFilter)
 		{
-			OutState.EditorStates.Emplace(EditorStateType, NewObject<UEditorState>(InStateOuter, EditorStateType));
+			OutState.States.Emplace(NewObject<UEditorState>(InStateOuter, EditorStateType));
 		}
 	}
 
@@ -122,16 +122,16 @@ void UEditorStateSubsystem::CaptureEditorState(FEditorStateCollection& OutState,
 		if (!bCaptureSuccess)
 		{
 			StateToCapture->Rename(nullptr, GetTransientPackage());
-			OutState.EditorStates.FindChecked(StateToCapture->GetClass()) = nullptr;
+			OutState.GetStateChecked(StateToCapture->GetClass()) = nullptr;
 		}
 
 		return bCaptureSuccess;
 	}, InEditorStateTypeFilter);
 
 	// Remove invalidated states
-	for (FEditorStateCollection::FEditorStateMap::TIterator It(OutState.EditorStates); It; ++It)
+	for (TArray<TObjectPtr<UEditorState>>::TIterator It(OutState.States); It; ++It)
 	{
-		if (It.Value() == nullptr)
+		if (It->Get() == nullptr)
 		{
 			It.RemoveCurrent();
 		}

@@ -48,7 +48,8 @@ UEditorState::FOperationResult UDataLayerEditorState::CaptureState()
 		return true;
 	});
 
-	return FOperationResult(FOperationResult::Success, FText::Format(LOCTEXT("CaptureStateSuccess", "LoadedDataLayers={0}, NotLoadedDataLayers={1}"), LoadedDataLayers.Num(), NotLoadedDataLayers.Num()));
+	FOperationResult::EResult OperationResult = LoadedDataLayers.IsEmpty() && NotLoadedDataLayers.IsEmpty() ? FOperationResult::Skipped : FOperationResult::Success;
+	return FOperationResult(OperationResult, FText::Format(LOCTEXT("CaptureStateSuccess", "LoadedDataLayers={0}, NotLoadedDataLayers={1}"), LoadedDataLayers.Num(), NotLoadedDataLayers.Num()));
 }
 
 UEditorState::FOperationResult UDataLayerEditorState::RestoreState() const

@@ -17,21 +17,21 @@ struct FEditorStateCollection
 	template <typename TEditorStateType>
 	typename TEnableIf<TIsDerivedFrom<TEditorStateType, UEditorState>::IsDerived, bool>::Type HasState() const
 	{
-		return EditorStates.Contains(TEditorStateType::StaticClass());
+		return GetState(TEditorStateType::StaticClass()) != nullptr;
 	}
 
 	template <typename TEditorStateType>
 	typename TEnableIf<TIsDerivedFrom<TEditorStateType, UEditorState>::IsDerived, const TEditorStateType*>::Type GetState() const
 	{
-		const TObjectPtr<UEditorState>* EditorStatePtr = EditorStates.Find(TEditorStateType::StaticClass());
-		return EditorStatePtr ? CastChecked<TEditorStateType>((*EditorStatePtr).Get()) : nullptr;
+		const UEditorState* EditorState = GetState(TEditorStateType::StaticClass());
+		return EditorState ? CastChecked<TEditorStateType>(EditorState) : nullptr;
 	}
 
 	template <typename TEditorStateType>
 	typename TEnableIf<TIsDerivedFrom<TEditorStateType, UEditorState>::IsDerived, const TEditorStateType&>::Type GetStateChecked() const
 	{
-		const TObjectPtr<UEditorState>& EditorState = EditorStates.FindChecked(TEditorStateType::StaticClass());
-		return *CastChecked<TEditorStateType>(EditorState.Get());
+		const UEditorState* EditorState = GetState(TEditorStateType::StaticClass());
+		return *CastChecked<TEditorStateType>(EditorState);
 	}
 
 	/** Iterate over each state, making sure iteration is done over dependant states first */
@@ -48,19 +48,23 @@ struct FEditorStateCollection
 
 	bool HasStates() const
 	{
-		return !EditorStates.IsEmpty();
+		return !States.IsEmpty();
 	}
 
 	TArray<UEditorState*> GetStates() const
 	{
-		TArray<UEditorState*> Values;
+		return States;
+	}
 
-		for (const TPair<TSubclassOf<UEditorState>, TObjectPtr<UEditorState>>& KeyValue : EditorStates)
+	void PostSerialize(const FArchive& Ar)
+	{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		for (const TPair<TSubclassOf<UEditorState>, TObjectPtr<UEditorState>>& KeyValue : EditorStates_DEPRECATED)
 		{
-			Values.Add(KeyValue.Value);
+			States.Emplace(KeyValue.Value);
 		}
-	
-		return Values;
+		EditorStates_DEPRECATED.Reset();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 private:
@@ -83,7 +87,7 @@ private:
 					// Process the dependencies - Stop if any error is encountered
 					for (TSubclassOf<UEditorState> DependencyType : StateToProcess->GetDependencies())
 					{
-						UEditorState* DependencyState = Self->EditorStates.FindRef(DependencyType);
+						UEditorState* DependencyState = Self->GetState(DependencyType);
 						bProcessedDependenciesSuccessfully = DependencyState && ProcessStateRef(DependencyState, ProcessStateRef);
 
 						if (!bProcessedDependenciesSuccessfully)
@@ -106,21 +110,69 @@ private:
 			return ProcessStateImpl(StateToProcess, ProcessStateImpl);
 		};
 
-		for (const auto& KeyValue : Self->EditorStates)
+		for (const TObjectPtr<UEditorState>& State : Self->States)
 		{
-			if (!InEditorStateTypeFilter.IsEmpty() && !InEditorStateTypeFilter.Contains(KeyValue.Value->GetClass()))
+			if (!InEditorStateTypeFilter.IsEmpty() && !InEditorStateTypeFilter.Contains(State->GetClass()))
 			{
 				continue;
 			}
 
-			ProcessState(KeyValue.Value);
+			ProcessState(State.Get());
 		}
 	}
 
-	typedef TMap<TSubclassOf<UEditorState>, TObjectPtr<UEditorState>> FEditorStateMap;
+	UEditorState* GetState(TSubclassOf<UEditorState> InStateType) const
+	{
+		const TObjectPtr<UEditorState>* Result = States.FindByPredicate([&InStateType](const TObjectPtr<UEditorState> InEditorState)
+		{
+			return InEditorState && InEditorState->IsA(InStateType);
+		});
+		return Result ? *Result : nullptr;
+	}
 
+	TObjectPtr<UEditorState>& GetStateChecked(TSubclassOf<UEditorState> InStateType)
+	{
+		TObjectPtr<UEditorState>* Result = States.FindByPredicate([&InStateType](TObjectPtr<UEditorState> InEditorState)
+		{
+			return InEditorState && InEditorState->IsA(InStateType);
+		});
+		check(Result);
+		return *Result;
+	}
+
+	UE_DEPRECATED(5.6, "Use the States array")
 	UPROPERTY()
-	TMap<TSubclassOf<UEditorState>, TObjectPtr<UEditorState>> EditorStates;
+	TMap<TSubclassOf<UEditorState>, TObjectPtr<UEditorState>> EditorStates_DEPRECATED;
+
+	UPROPERTY(Instanced)
+	TArray<TObjectPtr<UEditorState>> States;
 	
 	friend class UEditorStateSubsystem;
+};
+
+// Add traits to let the engine know we have a PostSerialize() method on our struct
+template<>
+struct TStructOpsTypeTraits<FEditorStateCollection> : public TStructOpsTypeTraitsBase2<FEditorStateCollection>
+{
+	enum
+	{
+		WithPostSerialize = true
+	};
+};
+
+// Wrapper to avoid GC of a standalone FEditorStateCollection (as it contains UObjects)
+class FEditorStateCollectionGCObject : public FGCObject
+{
+public:
+	FEditorStateCollection EditorStateCollection;
+
+	virtual void AddReferencedObjects(FReferenceCollector& Collector) override
+	{
+		Collector.AddPropertyReferences(FEditorStateCollection::StaticStruct(), &EditorStateCollection);
+	}
+
+	virtual FString GetReferencerName() const override
+	{
+		return TEXT("FEditorStateCollection");
+	}
 };

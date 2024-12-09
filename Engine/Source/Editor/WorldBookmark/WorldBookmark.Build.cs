@@ -8,6 +8,7 @@ public class WorldBookmark : ModuleRules
 	{
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
+				"ApplicationCore",
 				"AssetDefinition",
 				"AssetRegistry",
 				"AssetTools",
@@ -20,6 +21,8 @@ public class WorldBookmark : ModuleRules
 				"EditorConfig",
 				"Engine",
 				"InputCore",
+				"Json",
+				"JsonUtilities",
 				"LevelEditor",
 				"Projects",
 				"PropertyEditor",

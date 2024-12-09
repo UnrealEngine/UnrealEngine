@@ -1264,19 +1264,19 @@ void SWorldBookmarkBrowser::DeleteSelectedItem()
 
 static bool AskForWorldChangeConfirmation(UWorldBookmark* WorldBookmark)
 {
-	TSoftObjectPtr<UWorld> BookmarkWorld = WorldBookmark->GetEditorState<UWorldEditorState>()->GetStateWorld();
-	if (BookmarkWorld != GetCurrentWorld())
+	if (const UWorldEditorState* WorldEditorState = WorldBookmark->GetEditorState<UWorldEditorState>())
 	{
-		const FText MessageBoxTitle = LOCTEXT("WorldBookmark_DifferentWorldDlg_Title", "Open Bookmark World?");
-		const FText MessageBoxText = LOCTEXT("WorldBookmark_DifferentWorldDlg_Text", "This bookmark is for a different world, are you sure you want to open it?");
-		const EAppReturnType::Type Response = FMessageDialog::Open(EAppMsgType::YesNo, MessageBoxText, MessageBoxTitle);
-		if (Response != EAppReturnType::Yes)
+		TSoftObjectPtr<UWorld> BookmarkWorld = WorldEditorState->GetStateWorld();
+		if (BookmarkWorld != GetCurrentWorld())
 		{
-			return false;
+			const FText MessageBoxTitle = LOCTEXT("WorldBookmark_DifferentWorldDlg_Title", "Open Bookmark World?");
+			const FText MessageBoxText = LOCTEXT("WorldBookmark_DifferentWorldDlg_Text", "This bookmark is for a different world, are you sure you want to open it?");
+			const EAppReturnType::Type Response = FMessageDialog::Open(EAppMsgType::YesNo, MessageBoxText, MessageBoxTitle);
+			return Response == EAppReturnType::Yes;
 		}
 	}
 
-	return true;
+	return false;
 }
 
 bool SWorldBookmarkBrowser::CanGoToSelectedBookmarkLocation() const
