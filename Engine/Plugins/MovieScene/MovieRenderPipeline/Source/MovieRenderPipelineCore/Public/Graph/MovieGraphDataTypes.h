@@ -319,6 +319,10 @@ struct FMovieGraphRenderPassLayerData
 	FString LayerName;
 	int32 CameraIndex;
 	FString CameraName;
+
+	// The number of cameras that are being rendered.
+	uint32 NumCameras = 1;
+	
 	TWeakObjectPtr<class UMovieGraphRenderPassNode> RenderPassNode;
 };
 // ToDo: Both of these can probably go into the Default Renderer implementation.

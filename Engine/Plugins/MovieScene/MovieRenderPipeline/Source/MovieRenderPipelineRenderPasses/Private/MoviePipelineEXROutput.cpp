@@ -233,7 +233,10 @@ bool FEXRImageWriteTask::WriteToDisk()
 			// To complete the file, EXR seeks back into the file and writes the scanline offsets when the file is closed, 
 			// which moves the tellp location. So file length is stored in advance for later use. The output file needs to be
 			// created after the header information is filled.
-			Imf::OutputFile ImfFile(OutputFile, Header, FPlatformMisc::NumberOfCoresIncludingHyperthreads());
+			//
+			// Note: OutputFile has an option to control the number of threads used to write the file. The default is fine;
+			// providing too many threads here will massively decrease performance and bloat memory usage.
+			Imf::OutputFile ImfFile(OutputFile, Header);
 #if WITH_EDITOR
 			try
 #endif

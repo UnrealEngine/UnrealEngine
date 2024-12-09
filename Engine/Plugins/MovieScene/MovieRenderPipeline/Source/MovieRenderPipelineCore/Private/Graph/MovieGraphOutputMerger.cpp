@@ -142,10 +142,13 @@ namespace UE::MovieGraph
 		
 		if (FinishedPasses == TotalPasses)
 		{
-			// Merge in any metadata produced by the render
-			for (const TPair<FString, FString>& Metadata : Payload->AdditionalFileMetadata)
+			// Merge in any metadata produced by the render (there may be multiple passes that need to be merged)
+			for (const FMovieGraphPassData& PassData : OutputFrame->ImageOutputData)
 			{
-				OutputFrame->FileMetadata.Add(Metadata);
+				const FMovieGraphSampleState* PassPayload = PassData.Value->GetPayload<FMovieGraphSampleState>();
+				check(PassPayload);
+
+				OutputFrame->FileMetadata.Append(PassPayload->AdditionalFileMetadata);
 			}
 			
 			// Sort the output frames. This is only really important for multi-channel formats like EXR, but it lets passes

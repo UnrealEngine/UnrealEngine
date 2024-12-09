@@ -138,6 +138,7 @@ void UMovieGraphDefaultRenderer::SetupRenderingPipelineForShot(UMoviePipelineExe
 				LayerData.RenderPassNode = BranchRenderer.Value;
 				// Result could be -1 or 0...n
 				LayerData.CameraIndex = CameraIndexes[CameraIndex]; 
+				LayerData.NumCameras = CameraIndexes.Num();
 				
 				// We provide the name here so that the setup functions of the renderers can create RenderLayerIdentifiers.
 				UE::MovieGraph::DefaultRenderer::FCameraInfo CameraInfo = GetCameraInfo(LayerData.CameraIndex);

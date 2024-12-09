@@ -30,6 +30,10 @@ public:
 protected:
 	void PostRendererSubmission(const FMoviePipelineRenderPassMetrics& InSampleState);
 
+private:
+	/** Gets the typename hash used as part of the cryptomatte metadata. Eg, "cryptomatte/<typename_hash>/..." */
+	FString GetTypenameHash() const;
+
 public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
 	EMoviePipelineObjectIdPassIdType IdType;

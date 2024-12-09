@@ -38,6 +38,10 @@ struct FMovieGraphObjectIdPass : UE::MovieGraph::Rendering::FMovieGraphDeferredP
 	virtual FAccumulatorSampleFunc GetAccumulateSampleFunction() const override;
 	// ~FMovieGraphImagePassBase Interface
 
+	// FMovieGraphDeferredPass Interface
+	virtual void Render(const FMovieGraphTraversalContext& InFrameTraversalContext, const FMovieGraphTimeStepData& InTimeData) override;
+	// ~FMovieGraphDeferredPass Interface
+
 	/** Gets the ObjectID acceleration data for a specific branch (will be nullptr if not found). */
 	static UE::MoviePipeline::FObjectIdAccelerationData* GetAccelerationData(const FName& InBranchName);
 

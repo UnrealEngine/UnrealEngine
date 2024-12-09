@@ -469,6 +469,7 @@ void UMovieGraphImageSequenceOutputNode_MultiLayerEXR::OnReceiveImageDataImpl(UM
 		PrepareTaskGlobalMetadata(*MultiLayerImageTask, InRawFrameData, FilenameToResolveArgs[Filename].FileMetadata);
 
 		// Add each render pass as a layer to the EXR
+		bool bHasGeneratedPrimaryRGBALayer = false;
 		int32 LayerIndex = 0;
 		int32 ShotIndex = 0;
 		for (const FMovieGraphRenderDataIdentifier& RenderID : RenderIDs)
@@ -479,12 +480,11 @@ void UMovieGraphImageSequenceOutputNode_MultiLayerEXR::OnReceiveImageDataImpl(UM
 			const UE::MovieGraph::FMovieGraphSampleState* Payload = ImageData->GetPayload<UE::MovieGraph::FMovieGraphSampleState>();
 			ShotIndex = Payload->TraversalContext.ShotIndex;
 
-			// The first layer doesn't get an explicit name. However, subsequent layers may have an explicit name specified for them. Normally layer
-			// names are procedurally generated though (below).
-			FString LayerName = (LayerIndex != 0) ? Payload->LayerNameOverride : FString();
-
-			// Generate a procedural layer name if an explicit name wasn't specified.
-			if ((LayerIndex != 0) && LayerName.IsEmpty())
+			// The first layer that doesn't have an explicitly-specified name will have an empty layer name in the EXR -- this is the "primary"/RGBA
+			// layer. Otherwise, the layer name will be procedurally generated if the payload didn't specify a layer name override. Having a "primary"
+			// layer in the EXR expands compatibility with a number of applications that read EXRs.
+			FString LayerName = Payload->LayerNameOverride;
+			if (bHasGeneratedPrimaryRGBALayer && LayerName.IsEmpty())
 			{
 				// If there is more than one layer, then we will prefix the layer. The first layer is not prefixed (and gets inserted as RGBA)
 				// as most programs that handle EXRs expect the main image data to be in an unnamed layer. We only postfix with cameraname
@@ -532,6 +532,11 @@ void UMovieGraphImageSequenceOutputNode_MultiLayerEXR::OnReceiveImageDataImpl(UM
 						LayerName = FString::Printf(TEXT("%s_%s"), *LayerName, *Tokens[Index]);
 					}
 				}
+			}
+			else
+			{
+				// Don't generate a layer name. This layer will be the "primary" RGBA layer without a name.
+				bHasGeneratedPrimaryRGBALayer = true;
 			}
 
 			TUniquePtr<FImagePixelData> PixelData;
