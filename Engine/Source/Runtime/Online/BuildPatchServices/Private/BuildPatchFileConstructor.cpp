@@ -2681,11 +2681,16 @@ bool FBuildPatchFileConstructor::ConstructFileFromChunks(const FString& BuildFil
 				if (bSuccess &&
 					bShouldAbort)
 				{
-					// The first time we catch an abort, inform the cloud source.
-					CloudSource->Abort();
-
 					ConstructionError = EConstructionError::Aborted;
 					bSuccess = false;
+				}
+
+				// If we are in a failure case, we want to clear out anything happening with the cloud source.
+				// We'll hit this over and over as we "drain", but we need to do that anyway because further failures
+				// might try to queue more cloud reads.
+				if (!bSuccess)
+				{
+					CloudSource->Abort();
 				}
 
 				if (!bIsPaused && bSuccess)
