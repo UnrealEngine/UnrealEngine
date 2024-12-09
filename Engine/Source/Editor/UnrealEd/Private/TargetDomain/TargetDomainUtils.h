@@ -122,6 +122,7 @@ private:
 	TArray<FString> ConfigDependencies;
 	TArray<FName> RuntimePackageDependencies;
 	TArray<FName> ScriptPackageDependencies;
+	TArray<FName> RedirectorsAffectingPackageDependencies;
 	TArray<UE::Cook::FCookDependency> CookDependencies;
 	TArray<UE::Cook::FCookDependency> TransitiveBuildDependencies;
 	TArray<FString> ClassDependencies;

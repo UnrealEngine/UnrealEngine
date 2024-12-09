@@ -245,6 +245,9 @@ FSavePackageResultStruct FSaveContext::GetFinalResult()
 	ResultData.CookDependencies = MoveTemp(ObjectSaveContext.CookBuildDependencies);
 #endif
 
+	const TSet<FName>& UntrackedPackageReferenceList = GetUntrackedSoftPackageReferenceList();
+	ResultData.UntrackedSoftPackageReferences = UntrackedPackageReferenceList.Array();
+
 	return ResultData;
 }
 

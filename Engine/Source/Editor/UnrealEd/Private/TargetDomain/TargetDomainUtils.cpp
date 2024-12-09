@@ -210,6 +210,7 @@ FCookDependencies::ECurrentKeyResult FCookDependencies::TryCalculateCurrentKey(
 
 	FCoreRedirects::AppendHashOfRedirectsAffectingPackages(KeyBuilder, RuntimePackageDependencies);
 	FCoreRedirects::AppendHashOfRedirectsAffectingPackages(KeyBuilder, ScriptPackageDependencies);
+	FCoreRedirects::AppendHashOfRedirectsAffectingPackages(KeyBuilder, RedirectorsAffectingPackageDependencies);
 
 	if (!ConfigDependencies.IsEmpty())
 	{
@@ -270,6 +271,7 @@ void FCookDependencies::Reset()
 	ConfigDependencies.Reset();
 	RuntimePackageDependencies.Reset();
 	ScriptPackageDependencies.Reset();
+	RedirectorsAffectingPackageDependencies.Reset();
 	PackageName = FName();
 	StoredKey = FIoHash::Zero;
 	CurrentKey = FIoHash::Zero;
@@ -282,6 +284,7 @@ void FCookDependencies::Empty()
 	BuildPackageDependencies.Empty();
 	ConfigDependencies.Empty();
 	RuntimePackageDependencies.Empty();
+	RedirectorsAffectingPackageDependencies.Empty();
 }
 
 enum class EPackageMountPoint
@@ -573,6 +576,10 @@ FCookDependencies FCookDependencies::Collect(UPackage* Package, const ITargetPla
 			}
 			RemainingDependencies = NextIncludedDependencies;
 		}
+
+		Result.RedirectorsAffectingPackageDependencies = SaveResult->UntrackedSoftPackageReferences;
+		Result.RedirectorsAffectingPackageDependencies.Sort(FNameLexicalLess());
+		Result.RedirectorsAffectingPackageDependencies.SetNum(Algo::Unique(Result.RedirectorsAffectingPackageDependencies));
 	}
 
 	FName TransientPackageName = GetTransientPackage()->GetFName();
@@ -750,6 +757,13 @@ bool LoadFromCompactBinary(FCbObjectView ObjectView, UE::TargetDomain::FCookDepe
 				return false;
 			}
 		}
+		if (FieldView->GetName().Equals(UTF8TEXTVIEW("RedirectorsAffectingPackageDependencies")))
+		{
+			if (!LoadFromCompactBinary(FieldView++, Dependencies.RedirectorsAffectingPackageDependencies))
+			{
+				return false;
+			}
+		}
 		if (FieldView.GetName().Equals(UTF8TEXTVIEW("ScriptPackageDependencies")))
 		{
 			if (!LoadFromCompactBinary(FieldView++, Dependencies.ScriptPackageDependencies))
@@ -809,6 +823,10 @@ FCbWriter& operator<<(FCbWriter& Writer, const UE::TargetDomain::FCookDependenci
 	if (!CookDependencies.RuntimePackageDependencies.IsEmpty())
 	{
 		Writer << "RuntimePackageDependencies" << CookDependencies.RuntimePackageDependencies;
+	}
+	if (!CookDependencies.RedirectorsAffectingPackageDependencies.IsEmpty())
+	{
+		Writer << "RedirectorsAffectingPackageDependencies" << CookDependencies.RedirectorsAffectingPackageDependencies;
 	}
 	if (!CookDependencies.ScriptPackageDependencies.IsEmpty())
 	{

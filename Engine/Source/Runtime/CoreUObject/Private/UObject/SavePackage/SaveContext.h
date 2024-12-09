@@ -281,6 +281,16 @@ struct FHarvestedRealm
 		return SoftPackageReferenceList;
 	}
 
+	const TSet<FName>& GetUntrackedSoftPackageReferenceList() const
+	{
+		return UntrackedSoftPackageReferenceList;
+	}
+
+	TSet<FName>& GetUntrackedSoftPackageReferenceList()
+	{
+		return UntrackedSoftPackageReferenceList;
+	}
+
 	const TMap<TObjectPtr<UObject>, TArray<FName>>& GetSearchableNamesObjectMap() const
 	{
 		return SearchableNamesObjectMap;
@@ -460,6 +470,10 @@ private:
 	TSet<FSoftObjectPath> SoftObjectPathList;
 	// List of soft package reference found
 	TSet<FName> SoftPackageReferenceList;
+	// List of soft package reference not in the SoftPackageReferenceList because they are NeverCollect or EditorOnly.  
+	// They are saved here anyway in case there is a redirection. The redirection will be saved in the build dependencies so
+	// incremental cook can detect when the redirection changed.
+	TSet<FName> UntrackedSoftPackageReferenceList;
 	// Map of objects to their list of searchable names
 	TMap<TObjectPtr<UObject>, TArray<FName>> SearchableNamesObjectMap;
 	// Map of objects to their dependencies
@@ -940,6 +954,11 @@ public:
 	TSet<FName>& GetSoftPackagesUsedInGame()
 	{
 		return GetHarvestedRealm(ESaveRealm::Game).GetSoftPackageReferenceList();
+	}
+
+	const TSet<FName>& GetUntrackedSoftPackageReferenceList() const
+	{
+		return GetHarvestedRealm().GetUntrackedSoftPackageReferenceList();
 	}
 
 	const TArray<FName>& GetPackageBuildDependencies(ESaveRealm SaveRealm = ESaveRealm::None)

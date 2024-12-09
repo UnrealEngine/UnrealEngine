@@ -119,6 +119,7 @@ struct FSavePackageResultStruct
 
 	TArray<FName> ImportPackages;
 	TArray<FName> SoftPackageReferences;
+	TArray<FName> UntrackedSoftPackageReferences;
 
 #if WITH_EDITOR
 	TArray<UE::Cook::FCookDependency> CookDependencies;

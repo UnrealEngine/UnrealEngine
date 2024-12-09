@@ -990,6 +990,11 @@ FArchive& FPackageHarvester::operator<<(FSoftObjectPath& Value)
 		ESoftObjectPathCollectType CollectType = ESoftObjectPathCollectType::AlwaysCollect;
 		ESoftObjectPathSerializeType SerializeType = ESoftObjectPathSerializeType::AlwaysSerialize;
 
+		FString Path = Value.ToString();
+		FName PackageName = FName(*FPackageName::ObjectPathToPackageName(Path));
+
+		bool bRecordedRuntimeDependency = false;
+
 		// Don't track as a soft reference to a package if this is a NeverCollect SoftObjectPath
 		ThreadContext.GetSerializationOptions(ReferencingPackageName, ReferencingPropertyName, CollectType, SerializeType, this);
 		if (CollectType != ESoftObjectPathCollectType::NeverCollect && CollectType != ESoftObjectPathCollectType::NonPackage)
@@ -1000,13 +1005,23 @@ FArchive& FPackageHarvester::operator<<(FSoftObjectPath& Value)
 			// this->FArchiveState::IsEditorOnlyPropertyOnTheStack
 			FHarvestScope EditorOnlyScope = EnterConditionalEditorOnlyScope(CollectType == ESoftObjectPathCollectType::EditorOnlyCollect);
 #endif
-			FString Path = Value.ToString();
-			FName PackageName = FName(*FPackageName::ObjectPathToPackageName(Path));
 			HarvestPackageHeaderName(PackageName);
-			ForEachExportHarvestingRealm([this, PackageName](ESaveRealm HarvestingRealm)
+			ForEachExportHarvestingRealm([this, PackageName, &bRecordedRuntimeDependency](ESaveRealm HarvestingRealm)
 				{
 					SaveContext.GetHarvestedRealm(HarvestingRealm).GetSoftPackageReferenceList().Add(PackageName);
+					bRecordedRuntimeDependency = true;
 				});
+		}
+
+		if (!bRecordedRuntimeDependency)
+		{
+			// Save the names of packages not recorded in the regular SoftPackageReferenceList in the UntrackedSoftPackageReferenceList.
+			// When doing cook saves, redirections on untracked soft packages are added to build dependencies. This way 
+			// when the redirection changes, a recook is triggered.
+			ForEachExportHarvestingRealm([this, PackageName](ESaveRealm HarvestingRealm)
+			{
+				SaveContext.GetHarvestedRealm(HarvestingRealm).GetUntrackedSoftPackageReferenceList().Add(PackageName);
+			});
 		}
 	}
 	return *this;
