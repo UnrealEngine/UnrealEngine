@@ -9,14 +9,17 @@
 #endif
 
 Texture2DArray<float4> SpecularLightingAndSecondMomentTexture;
-Texture2DArray<float3> BackgroundVisibilityTexture;
 Texture2DArray<UNORM float> NumFramesAccumulatedTexture;
 RWTexture2DArray<float4> RWSpecularIndirectAccumulated;
+
+Texture2D<float3> BackgroundVisibilityTexture;
+RWTexture2D<float4> RWTranslucencyLighting;
 
 float SpatialFilterDepthWeightScale;
 float SpatialFilterKernelRadius;
 uint SpatialFilterNumSamples;
 float TemporalMaxFramesAccumulated;
+uint bCompositeSceneColor;
 
 float3 TonemapLighting(float3 Lighting, float DisocclusionFactor)
 {
@@ -159,21 +162,34 @@ void LumenReflectionDenoiserSpatialCS(
 
 		float4 FinalLighting = float4(DenoiserSpaceToRGB(SpecularLighting), 1.0f);
 
-	#if COMPOSITE_SCENE_COLOR
-		float3 BackgroundVisibility = BackgroundVisibilityTexture.Load(int4(Coord.SvPositionFlatten, 0));
-		float4 SceneColorSample = SceneTexturesStruct.SceneColorTexture.Load(int3(Coord.SvPosition, 0));
+	#if RAY_TRACED_TRANSLUCENCY
+		if (bCompositeSceneColor != 0)
+		{
+			float3 BackgroundVisibility = BackgroundVisibilityTexture.Load(int3(Coord.SvPosition, 0));
+			float4 SceneColorSample = SceneTexturesStruct.SceneColorTexture.Load(int3(Coord.SvPosition, 0));
 
-		FinalLighting.rgb = SceneColorSample.rgb * BackgroundVisibility + FinalLighting.rgb;
-		FinalLighting.a = SceneColorSample.a * dot(BackgroundVisibility, 1.0f / 3.0f);
-	#endif
+			FinalLighting.rgb = SceneColorSample.rgb * BackgroundVisibility + FinalLighting.rgb;
+			FinalLighting.a = SceneColorSample.a * dot(BackgroundVisibility, 1.0f / 3.0f);
+
+			RWTranslucencyLighting[Coord.SvPosition] = FinalLighting;
+		}
+		else
+		{
+			RWTranslucencyLighting[Coord.SvPosition] = FinalLighting;
+		}
+	#else
 		RWSpecularIndirectAccumulated[Coord.SvPositionFlatten] = FinalLighting;
+	#endif
 	}
+#if RAY_TRACED_TRANSLUCENCY
 	else
 	{
 		float4 ClearValue = float4(0, 0, 0, 1);
-	#if COMPOSITE_SCENE_COLOR
-		ClearValue = SceneTexturesStruct.SceneColorTexture.Load(int3(Coord.SvPosition, 0));
-	#endif
-		RWSpecularIndirectAccumulated[Coord.SvPositionFlatten] = ClearValue;
+		if (bCompositeSceneColor != 0)
+		{
+			ClearValue = SceneTexturesStruct.SceneColorTexture.Load(int3(Coord.SvPosition, 0));
+		}
+		RWTranslucencyLighting[Coord.SvPosition] = ClearValue;
 	}
+#endif
 }
