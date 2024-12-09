@@ -95,6 +95,7 @@ FMeshDrawCommandOverrideArgs GetMeshDrawCommandOverrideArgs(const FInstanceCulli
 	FMeshDrawCommandOverrideArgs Result;
 	Result.InstanceBuffer = InstanceCullingDrawParams.InstanceIdOffsetBuffer.GetBuffer() != nullptr ? InstanceCullingDrawParams.InstanceIdOffsetBuffer.GetBuffer()->GetRHI() : nullptr;
 	Result.IndirectArgsBuffer = InstanceCullingDrawParams.DrawIndirectArgsBuffer.GetBuffer() != nullptr ? InstanceCullingDrawParams.DrawIndirectArgsBuffer.GetBuffer()->GetRHI() : nullptr;
+	Result.BatchedPrimitiveUB = InstanceCullingDrawParams.BatchedPrimitive.GetUniformBuffer() != nullptr ? InstanceCullingDrawParams.BatchedPrimitive.GetUniformBuffer()->GetRHI() : nullptr;
 	Result.InstanceDataByteOffset = InstanceCullingDrawParams.InstanceDataByteOffset;
 	Result.IndirectArgsByteOffset = InstanceCullingDrawParams.IndirectArgsByteOffset;
 	return Result;
@@ -1672,6 +1673,8 @@ void FInstanceCullingContext::SubmitDrawCommands(
 			// UniformBufferView suplies instance data through global UB binding
 			SceneArgs.PrimitiveIdsBuffer = nullptr;
 			SceneArgs.BatchedPrimitiveSlot = BatchedPrimitiveSlot;
+			// Only does anything when batching is disabled and each mesh pass has an unique BatchedPrimitive UB
+			RHICmdList.SetStaticUniformBuffer(BatchedPrimitiveSlot, OverrideArgs.BatchedPrimitiveUB);
 		}
 							
 		FMeshDrawCommandStateCache StateCache;

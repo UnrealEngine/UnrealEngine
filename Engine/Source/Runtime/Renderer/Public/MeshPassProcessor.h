@@ -1175,6 +1175,7 @@ struct FMeshDrawCommandOverrideArgs
 {
 	FRHIBuffer* InstanceBuffer;
 	FRHIBuffer* IndirectArgsBuffer;
+	FRHIUniformBuffer* BatchedPrimitiveUB;
 	uint32 InstanceDataByteOffset;
 	uint32 IndirectArgsByteOffset;
 	
@@ -1182,6 +1183,7 @@ struct FMeshDrawCommandOverrideArgs
 	{
 		InstanceBuffer = nullptr;
 		IndirectArgsBuffer = nullptr;
+		BatchedPrimitiveUB = nullptr;
 		InstanceDataByteOffset = 0u;
 		IndirectArgsByteOffset = 0u;
 	}
