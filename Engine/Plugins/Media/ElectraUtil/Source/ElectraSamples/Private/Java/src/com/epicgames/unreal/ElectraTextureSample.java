@@ -24,6 +24,12 @@ public class ElectraTextureSample
 	{
 		public void Release()
 		{
+			if (HardwareBuffer != null)
+			{
+				HardwareBuffer.close();
+				HardwareBuffer = null;
+			}
+
 			if (Image != null)
 			{
 				Image.close();
@@ -981,9 +987,7 @@ public class ElectraTextureSample
 		private java.nio.Buffer mFrameData = null;
 		private int mFrameDataSize = 0;
 		private android.media.ImageReader mImageReader = null;
-		private android.os.HandlerThread mHandlerThread = null;
 		private android.os.Handler mImageReaderHandler = null;
-		private java.util.concurrent.BlockingQueue<Image> mImageQueue = null;
 		private int mTextureWidth = -1;
 		private int mTextureHeight = -1;
 		private android.view.Surface mSurface = null;
@@ -1002,38 +1006,13 @@ public class ElectraTextureSample
 
 			mSurface = mImageReader.getSurface();
 
-			mImageQueue = new java.util.concurrent.LinkedBlockingQueue<>(maxQueueLength / 2);
-			// We need to spawn our own thread here, because the main looper cannot be relied on to collect images before the ImageReader queue overflows
-			 mImageReaderHandler = new android.os.Handler(android.os.Looper.getMainLooper());
-			//mHandlerThread = new android.os.HandlerThread("ElectraTextureSampleHandlerThread");
-			//mHandlerThread.start();
-			//mImageReaderHandler = new android.os.Handler(mHandlerThread.getLooper());
+			mImageReaderHandler = new android.os.Handler(android.os.Looper.getMainLooper());
 			mImageReader.setOnImageAvailableListener(this, mImageReaderHandler);
 		}
 
 		public void onImageAvailable(ImageReader reader)
 		{
-			// Get image data from Surface / Queue...
-			android.media.Image Image = null;
-			try {
-				Image =  mImageReader.acquireNextImage();
-			} catch(Exception e) {
-				Log.d(TAG, String.format("ImageReader.acquireNextImage() threw: %s", e.toString()));
-			}
-
-			if (Image != null)
-			{
-				// Signal that we received the image
-				// (used on pre API 31 to make sure we only have one image in the queue; NoOp later on!)
-				nativeSignalSurfaceReadEvent(mParentHandle);
-
-				// Deliver new image into our own queue
-				try {
-					mImageQueue.put(Image);
-				} catch(InterruptedException e) {
-					// [...] ?
-				}
-			}
+			nativeSignalSurfaceReadEvent(mParentHandle);
 		}
 
 		public boolean isValid()
@@ -1087,20 +1066,27 @@ public class ElectraTextureSample
 				return null;
 			}
 
-			// Prepare to capture any resources we need to track for the output image
-			FImageResources ImageResources = new FImageResources();
-
-			// Grab the next image in the queue
-			try {
-				ImageResources.Image = mImageQueue.take();
-			} catch(InterruptedException e) {
-				// [...] ?
-			}
-
-			if (ImageResources.Image == null)
+			android.media.Image Image = null;
+			try
 			{
+				// Get image data from Surface / Queue...
+				Image = mImageReader.acquireNextImage();
+			} 
+			catch (Exception e) 
+			{
+				Log.d(TAG, String.format("getFrameTextureInfo: ImageReader.acquireNextImage() threw: %s", e.toString()));
 				return null;
 			}
+
+			if (Image == null)
+			{
+				Log.d(TAG, "getFrameTextureInfo requested, but no images queued...");
+				return null;
+			}
+
+			// Prepare to capture any resources we need to track for the output image
+			FImageResources ImageResources = new FImageResources();
+			ImageResources.Image = Image;
 
 			ImageResources.HardwareBuffer = ImageResources.Image.getHardwareBuffer();
 			if (ImageResources.HardwareBuffer == null)
@@ -1109,40 +1095,6 @@ public class ElectraTextureSample
 				return null;
 			}
 
-/*
-//ALL THIS COULD GO 100% NATIVE POSSIBLY - ONCE WE OWN THE Image WE SHOULD BE GOOD?
-			// Grab the EGLNativeClientBuffer from the Image using native code
-
-			if (mVulkanRenderer)
-			{
-				ImageResources.EglImageNativeHandle = 0;
-				ImageResources.HardwareBuffer = ImageResources.Image.getHardwareBuffer();
-				if (ImageResources.HardwareBuffer == null)
-				{
-					Log.d(TAG, "Could not get HardwareBuffer from Image!");
-					return null;
-				}
-			}
-			else
-			{
-				ImageResources.HardwareBuffer = null;
-				long NativeClientBuffer = nativeGetEGLNativeClientBuffer(ImageResources.Image.getHardwareBuffer());
-				if (NativeClientBuffer < 0)
-				{
-					Log.d(TAG, "Could not get native client buffer!");
-					return null;
-				}
-
-				ImageResources.EglImageNativeHandle = nativeCreateEGLImageKHR(EGL14.eglGetCurrentDisplay().getNativeHandle(), EGL14.eglGetCurrentContext().getNativeHandle(), NativeClientBuffer);
-				if (ImageResources.EglImageNativeHandle == 0)
-				{
-					Log.d(TAG, String.format("Could not create EGLimage from native client buffer! B=0x%x E=0x%x", NativeClientBuffer, EGL14.eglGetError()));
-					return null;
-				}
-
-				Log.d(TAG, String.format("NATIVE HANDLE: 0x%x", ImageResources.EglImageNativeHandle));
-			}
-*/
 			android.graphics.Rect CropRect = ImageResources.Image.getCropRect();
 			ImageResources.UScale = (float)(CropRect.right - CropRect.left) / mTextureWidth;
 			ImageResources.UOffset = (float)CropRect.left / mTextureWidth;
@@ -1179,11 +1131,6 @@ public class ElectraTextureSample
 			{
 				mImageReader.close();
 				mImageReader = null;
-			}
-			if (mHandlerThread != null)
-			{
-				mHandlerThread.stop();
-				mHandlerThread = null;
 			}
 		}
 	}

@@ -43,6 +43,7 @@ public:
 	virtual ~FElectraTextureSample();
 
 #if !UE_SERVER
+	virtual bool IsReadyForReuse() override;
 	virtual void ShutdownPoolable() override;
 #endif
 
@@ -104,6 +105,9 @@ private:
 	TRefCountPtr<FRHITexture> Texture;
 
 	jobject ImageResources;
+	bool bQueuedForConversion;
+
+	TRefCountPtr<FRHIGPUFence> Fence;
 };
 
 
