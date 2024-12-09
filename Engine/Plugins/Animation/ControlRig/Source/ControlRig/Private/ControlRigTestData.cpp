@@ -27,7 +27,7 @@ bool FControlRigTestDataFrame::Store(UControlRig* InControlRig, bool bInitial)
 	const TArray<FRigVMExternalVariable> ExternalVariables = InControlRig->GetExternalVariables(); 
 	for(const FRigVMExternalVariable& ExternalVariable : ExternalVariables)
 	{
-		FControlRigTestDataVariable VariableData;
+		FControlRigReplayVariable VariableData;
 		VariableData.Name = ExternalVariable.Name;
 		VariableData.CPPType = ExternalVariable.TypeName;
 
@@ -119,8 +119,8 @@ bool FControlRigTestDataFrame::RestoreVariables(UControlRig* InControlRig) const
 			return false;
 		}
 		
-		const FControlRigTestDataVariable* VariableData = Variables.FindByPredicate(
-			[ExternalVariable](const FControlRigTestDataVariable& InVariable) -> bool
+		const FControlRigReplayVariable* VariableData = Variables.FindByPredicate(
+			[ExternalVariable](const FControlRigReplayVariable& InVariable) -> bool
 			{
 				return InVariable.Name == ExternalVariable.Name &&
 					InVariable.CPPType == ExternalVariable.TypeName;
@@ -204,8 +204,7 @@ void UControlRigTestData::BeginDestroy()
 
 void UControlRigTestData::Serialize(FArchive& Ar)
 {
-	Ar.UsingCustomVersion(FControlRigObjectVersion::GUID);
-	UObject::Serialize(Ar);
+	UControlRigReplay::Serialize(Ar);
 	LastFrameIndex = INDEX_NONE;
 
 	Initial.ArchiveCustomVersions = Ar.GetCustomVersions();
@@ -219,7 +218,6 @@ void UControlRigTestData::Serialize(FArchive& Ar)
 			Frame.bTestMetadata = !Frame.Metadata.IsEmpty();
 		}
 	}
-	
 	
 	// If pose is older than RigPoseWithParentKey, set the active parent of all poses to invalid key
 	if (GetLinkerCustomVersion(FControlRigObjectVersion::GUID) < FControlRigObjectVersion::RigPoseWithParentKey)
@@ -243,51 +241,15 @@ void UControlRigTestData::Serialize(FArchive& Ar)
 			}
 		}
 	}
-
-	if (EventQueue.IsEmpty())
-	{
-		EventQueue = {FRigUnit_BeginExecution::EventName};
-	}
 }
 
-UControlRigTestData* UControlRigTestData::CreateNewAsset(FString InDesiredPackagePath, FString InBlueprintPathName)
+FVector2D UControlRigTestData::GetTimeRange() const
 {
-#if WITH_EDITOR
-	const FAssetToolsModule& AssetToolsModule = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools");
-	FString UniquePackageName;
-	FString UniqueAssetName;
-	AssetToolsModule.Get().CreateUniqueAssetName(InDesiredPackagePath, TEXT(""), UniquePackageName, UniqueAssetName);
-
-	if (UniquePackageName.EndsWith(UniqueAssetName))
-	{
-		UniquePackageName = UniquePackageName.LeftChop(UniqueAssetName.Len() + 1);
-	}
-
-	UObject* NewAsset = AssetToolsModule.Get().CreateAsset(*UniqueAssetName, *UniquePackageName, UControlRigTestData::StaticClass(), nullptr);
-	if(NewAsset)
-	{
-		// make sure the package is never cooked.
-		UPackage* Package = NewAsset->GetOutermost();
-		Package->SetPackageFlags(Package->GetPackageFlags() | PKG_EditorOnly);
-			
-		if(UControlRigTestData* TestData = Cast<UControlRigTestData>(NewAsset))
-		{
-			TestData->ControlRigObjectPath = InBlueprintPathName;
-			return TestData;
-		}
-	}
-#endif
-	return nullptr;
-}
-
-FVector2D UControlRigTestData::GetTimeRange(bool bInput) const
-{
-	const TArray<FControlRigTestDataFrame>& Frames = bInput ? InputFrames : OutputFrames;
-	if(Frames.IsEmpty())
+	if(OutputFrames.IsEmpty())
 	{
 		return FVector2D::ZeroVector;
 	}
-	return FVector2D(Frames[0].AbsoluteTime, Frames.Last().AbsoluteTime);
+	return FVector2D(OutputFrames[0].AbsoluteTime, OutputFrames.Last().AbsoluteTime);
 }
 
 int32 UControlRigTestData::GetFrameIndexForTime(double InSeconds, bool bInput) const
@@ -314,14 +276,15 @@ int32 UControlRigTestData::GetFrameIndexForTime(double InSeconds, bool bInput) c
 	return LastFrameIndex;
 }
 
-bool UControlRigTestData::Record(UControlRig* InControlRig, double InRecordingDuration)
+bool UControlRigTestData::StartRecording(UControlRig* InControlRig, double InRecordingDuration)
 {
 	if(InControlRig == nullptr)
 	{
 		return false;
 	}
 
-	ReleaseReplay();
+	RecordControlRig = InControlRig;
+	StopReplay();
 	ClearDelegates(InControlRig);
 
 	EventQueue = InControlRig->EventQueue;
@@ -398,7 +361,7 @@ bool UControlRigTestData::Record(UControlRig* InControlRig, double InRecordingDu
 				DesiredRecordingDuration = 0.0;
 
 				// Once clear delegates is called, we no longer have access to this pointer
-				ClearDelegates(ControlRig);
+				StopRecording();
 			}
 		}
 	);
@@ -412,9 +375,21 @@ bool UControlRigTestData::Record(UControlRig* InControlRig, double InRecordingDu
 	return true;
 }
 
-bool UControlRigTestData::SetupReplay(UControlRig* InControlRig, bool bGroundTruth)
+bool UControlRigTestData::StopRecording()
 {
-	ReleaseReplay();
+	if(RecordControlRig.IsValid())
+	{
+		ClearDelegates(RecordControlRig.Get());
+		RecordControlRig.Reset();
+		return true;
+	}
+	return false;
+}
+
+bool UControlRigTestData::StartReplay(UControlRig* InControlRig)
+{
+	StopRecording();
+	StopReplay();
 	ClearDelegates(InControlRig);
 
 	if(InControlRig == nullptr)
@@ -423,7 +398,7 @@ bool UControlRigTestData::SetupReplay(UControlRig* InControlRig, bool bGroundTru
 	}
 
 	InControlRig->EventQueue = EventQueue;
-	bIsApplyingOutputs = bGroundTruth;
+	bIsApplyingOutputs = true;
 
 	if(InputFrames.IsEmpty() || OutputFrames.IsEmpty())
 	{
@@ -581,31 +556,20 @@ bool UControlRigTestData::SetupReplay(UControlRig* InControlRig, bool bGroundTru
 	return true;
 }
 
-void UControlRigTestData::ReleaseReplay()
+bool UControlRigTestData::StopReplay()
 {
 	if(UControlRig* ControlRig = ReplayControlRig.Get())
 	{
 		ClearDelegates(ControlRig);
 		ReplayControlRig.Reset();
+		return true;
 	}
+	return false;
 }
 
-EControlRigTestDataPlaybackMode UControlRigTestData::GetPlaybackMode() const
+bool UControlRigTestData::IsValidForTesting() const
 {
-	if(IsReplaying())
-	{
-		if(bIsApplyingOutputs)
-		{
-			return EControlRigTestDataPlaybackMode::GroundTruth;
-		}
-		return EControlRigTestDataPlaybackMode::ReplayInputs;
-	}
-	return EControlRigTestDataPlaybackMode::Live;
-}
-
-bool UControlRigTestData::IsReplaying() const
-{
-	return ReplayControlRig.IsValid();
+	return InputFrames.Num() == OutputFrames.Num();
 }
 
 bool UControlRigTestData::PerformTest(UControlRig* InSubject, TFunction<void(EMessageSeverity::Type, const FString&)> InLogFunction) const
@@ -724,8 +688,8 @@ bool UControlRigTestData::PerformTest(UControlRig* InSubject, TFunction<void(EMe
 		const TArray<FRigVMExternalVariable> ExternalVariables = InSubject->GetExternalVariables(); 
 		for(const FRigVMExternalVariable& ExternalVariable : ExternalVariables)
 		{
-			const FControlRigTestDataVariable* VariableData = OutputFrame.Variables.FindByPredicate(
-				[ExternalVariable](const FControlRigTestDataVariable& InVariable) -> bool
+			const FControlRigReplayVariable* VariableData = OutputFrame.Variables.FindByPredicate(
+				[ExternalVariable](const FControlRigReplayVariable& InVariable) -> bool
 				{
 					return InVariable.Name == ExternalVariable.Name &&
 						InVariable.CPPType == ExternalVariable.TypeName;
@@ -764,24 +728,3 @@ bool UControlRigTestData::PerformTest(UControlRig* InSubject, TFunction<void(EMe
 	return bSuccess;
 }
 
-void UControlRigTestData::ClearDelegates(UControlRig* InControlRig)
-{
-	if(InControlRig)
-	{
-		if(PreConstructionHandle.IsValid())
-		{
-			InControlRig->OnPreConstruction_AnyThread().Remove(PreConstructionHandle);
-			PreConstructionHandle.Reset();
-		}
-		if(PreEventHandle.IsValid())
-		{
-			InControlRig->OnPreExecuted_AnyThread().Remove(PreEventHandle);
-			PreEventHandle.Reset();
-		}
-		if(PostEventHandle.IsValid())
-		{
-			InControlRig->OnExecuted_AnyThread().Remove(PostEventHandle);
-			PostEventHandle.Reset();
-		}
-	}
-}

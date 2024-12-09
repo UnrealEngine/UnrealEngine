@@ -20,13 +20,28 @@ public:
 
 	FSampleTrackHost& operator =(const FSampleTrackHost& InOther);
 
-	virtual void Serialize(FArchive& InArchive);
+	/** By always returning false here, we can disable delta serialization */
+	virtual bool Identical(const FSampleTrackHost* Other, uint32 PortFlags) const { return false; }
+
+	virtual bool Serialize(FArchive& InArchive);
 
 	const FSampleTrackContainer* GetContainer() const;
 	FSampleTrackContainer* GetContainer();
 	
 private:
+
 	TUniquePtr<FSampleTrackContainer> Container;
+};
+
+template<>
+struct TStructOpsTypeTraits<FSampleTrackHost> : public TStructOpsTypeTraitsBase2<FSampleTrackHost>
+{
+	enum 
+	{
+		WithSerializer = true, // struct has a Serialize function for serializing its state to an FArchive.
+		WithCopy = true, // struct can be copied via its copy assignment operator.
+		WithIdentical = true, // struct can be compared via an Identical(const T* Other, uint32 PortFlags) function.
+	};
 };
 
 class CONTROLRIG_API FSampleTrackContainer : public TSharedFromThis<FSampleTrackContainer>
@@ -39,7 +54,7 @@ public:
 	void Shrink();
 	void Compact(float InTolerance = KINDA_SMALL_NUMBER);
 	void Reserve(int32 InNum);
-	void Serialize(FArchive& InArchive);
+	bool Serialize(FArchive& InArchive);
 	void SetForceToUseCompression(bool InForce = true);
 
 	TSharedPtr<FSampleTrack<bool>> AddBoolTrack(const FName& InName);
@@ -74,6 +89,7 @@ public:
 		return Tracks.Num();
 	}
 
+	FVector2f GetTimeRange() const;
 	const TArray<float>& GetTimeSamples() const { return TimeSamples; }
 
 	int32 GetTrackIndex(const FName& InName) const;

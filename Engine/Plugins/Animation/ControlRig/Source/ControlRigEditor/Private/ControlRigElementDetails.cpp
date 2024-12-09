@@ -1717,7 +1717,7 @@ void FRigBaseElementDetails::CustomizeMetadata(IDetailLayoutBuilder& DetailBuild
 			{
 				if (FControlRigEditor* Editor = static_cast<FControlRigEditor*>(EditorInstance))
 				{
-					if (Editor->GetTestAssetPlaybackMode() != EControlRigTestDataPlaybackMode::Live)
+					if (Editor->GetReplayPlaybackMode() != EControlRigReplayPlaybackMode::Live)
 					{
 						Hierarchy->OnMetadataChanged().Remove(MetadataHandle);
 						MetadataHandle.Reset();

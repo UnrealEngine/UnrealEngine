@@ -21,7 +21,7 @@
 #include "Graph/ControlRigGraphNode.h"
 #include "RigVMModel/RigVMController.h"
 #include "Editor/RigVMDetailsViewWrapperObject.h"
-#include "ControlRigTestData.h"
+#include "ControlRigReplay.h"
 #include "ModularRigController.h"
 #include "RigVMHost.h"
 #include "SchematicGraphPanel/SSchematicGraphPanel.h"
@@ -293,16 +293,16 @@ private:
 
 	virtual void HandleRefreshEditorFromBlueprint(URigVMBlueprint* InBlueprint) override;
 
-	FText GetTestAssetName() const;
-	FText GetTestAssetTooltip() const;
-	bool SetTestAssetPath(const FString& InAssetPath);
-	TSharedRef<SWidget> GenerateTestAssetModeMenuContent();
-	TSharedRef<SWidget> GenerateTestAssetRecordMenuContent();
-	bool RecordTestData(double InRecordingDuration);
-	void ToggleTestData();
+	FText GetReplayAssetName() const;
+	FText GetReplayAssetTooltip() const;
+	bool SetReplayAssetPath(const FString& InAssetPath);
+	TSharedRef<SWidget> GenerateReplayAssetModeMenuContent();
+	TSharedRef<SWidget> GenerateReplayAssetRecordMenuContent();
+	bool RecordReplay(double InRecordingDuration);
+	void ToggleReplay();
 
 public:
-	EControlRigTestDataPlaybackMode GetTestAssetPlaybackMode() const;
+	EControlRigReplayPlaybackMode GetReplayPlaybackMode() const;
 
 protected:
 
@@ -364,7 +364,7 @@ protected:
 	bool bIsConstructionEventRunning;
 	uint32 LastHierarchyHash;
 
-	TStrongObjectPtr<UControlRigTestData> TestDataStrongPtr;
+	TStrongObjectPtr<UControlRigReplay> ReplayStrongPtr;
 
 	TWeakObjectPtr<const URigVMUnitNode> DirectManipulationSubject;
 	mutable TArray<TSharedPtr<FString>> DirectManipulationTextList;

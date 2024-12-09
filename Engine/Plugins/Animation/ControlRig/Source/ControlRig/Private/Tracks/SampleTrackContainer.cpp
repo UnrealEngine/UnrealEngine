@@ -45,13 +45,18 @@ FSampleTrackHost& FSampleTrackHost::operator=(const FSampleTrackHost& InOther)
 	return *this;
 }
 
-void FSampleTrackHost::Serialize(FArchive& InArchive)
+bool FSampleTrackHost::Serialize(FArchive& InArchive)
 {
 	if(Container == nullptr)
 	{
 		Container = MakeUnique<FSampleTrackContainer>();
 	}
-	Container->Serialize(InArchive);
+
+	// Serialize normal tagged property data
+	UScriptStruct* const Struct = FSampleTrackHost::StaticStruct();
+	Struct->SerializeTaggedProperties(InArchive, reinterpret_cast<uint8*>(this), Struct, nullptr);
+
+	return Container->Serialize(InArchive);
 }
 
 const FSampleTrackContainer* FSampleTrackHost::GetContainer() const
@@ -126,7 +131,7 @@ void FSampleTrackContainer::Reserve(int32 InNum)
 	}
 }
 
-void FSampleTrackContainer::Serialize(FArchive& InArchive)
+bool FSampleTrackContainer::Serialize(FArchive& InArchive)
 {
 	InArchive.UsingCustomVersion(FControlRigObjectVersion::GUID);
 	
@@ -284,6 +289,8 @@ void FSampleTrackContainer::Serialize(FArchive& InArchive)
 			InArchive << bStoreCompressedBytes;
 		}
 	}
+
+	return true;
 }
 
 void FSampleTrackContainer::SetForceToUseCompression(bool InForce)
@@ -475,6 +482,15 @@ TSharedPtr<FSampleTrack<TArray<FInstancedStruct>>> FSampleTrackContainer::AddStr
 	Track->ScriptStruct = InScriptStruct;
 	AddTrack(Track);
 	return Track;
+}
+
+FVector2f FSampleTrackContainer::GetTimeRange() const
+{
+	if(TimeSamples.IsEmpty())
+	{
+		return FVector2f::ZeroVector;
+	}
+	return {TimeSamples[0], TimeSamples.Last()};
 }
 
 int32 FSampleTrackContainer::GetTrackIndex(const FName& InName) const

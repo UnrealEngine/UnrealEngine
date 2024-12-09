@@ -2,37 +2,12 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
-#include "Rigs/RigHierarchy.h"
-#include "Rigs/RigHierarchyPose.h"
-#include "Logging/TokenizedMessage.h"
+#include "ControlRigReplay.h"
 
 #include "ControlRigTestData.generated.h"
 
 class UControlRigTestData;
 class UControlRig;
-
-USTRUCT(BlueprintType)
-struct CONTROLRIG_API FControlRigTestDataVariable
-{
-	GENERATED_USTRUCT_BODY()
-
-	FControlRigTestDataVariable()
-	{
-		Name = NAME_None;
-		CPPType = NAME_None;
-		Value = FString();
-	}
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "ControlRigTestDataVariable")
-	FName Name;
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "ControlRigTestDataVariable")
-	FName CPPType;
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "ControlRigTestDataVariable")
-	FString Value;
-};
 
 USTRUCT(BlueprintType)
 struct CONTROLRIG_API FControlRigTestDataFrame
@@ -60,7 +35,7 @@ struct CONTROLRIG_API FControlRigTestDataFrame
 	double DeltaTime;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "ControlRigTestDataFrame")
-	TArray<FControlRigTestDataVariable> Variables;
+	TArray<FControlRigReplayVariable> Variables;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "ControlRigTestDataFrame")
 	FRigPose Pose;
@@ -73,26 +48,15 @@ struct CONTROLRIG_API FControlRigTestDataFrame
 	mutable bool bTestMetadata;
 };
 
-UENUM()
-enum class EControlRigTestDataPlaybackMode : uint8
-{
-	Live,
-	ReplayInputs,
-	GroundTruth,
-	Max UMETA(Hidden),
-};
-
 UCLASS(BlueprintType)
-class CONTROLRIG_API UControlRigTestData : public UObject
+class CONTROLRIG_API UControlRigTestData : public UControlRigReplay
 {
 	GENERATED_BODY()
 
 public:
 
 	UControlRigTestData()
-		: Tolerance(0.001)
-		, EnableTest(true)
-		, LastFrameIndex(INDEX_NONE)
+		: LastFrameIndex(INDEX_NONE)
 		, DesiredRecordingDuration(0.0)
 		, TimeAtStartOfRecording(0.0)
 		, bIsApplyingOutputs(false)
@@ -102,35 +66,15 @@ public:
 
 	virtual void Serialize(FArchive& Ar) override;
 
-	UFUNCTION(BlueprintCallable, Category = "ControlRigTestData")
-	static UControlRigTestData* CreateNewAsset(FString InDesiredPackagePath, FString InBlueprintPathName);
-
-	UFUNCTION(BlueprintPure, Category = "ControlRigTestData")
-	FVector2D GetTimeRange(bool bInput = false) const;
+	virtual FVector2D GetTimeRange() const override;
 
 	UFUNCTION(BlueprintPure, Category = "ControlRigTestData")
 	int32 GetFrameIndexForTime(double InSeconds, bool bInput = false) const;
 
-	UFUNCTION(BlueprintCallable, Category = "ControlRigTestData")
-	bool Record(UControlRig* InControlRig, double InRecordingDuration = 0.0);
-
-	UFUNCTION(BlueprintCallable, Category = "ControlRigTestData")
-	bool SetupReplay(UControlRig* InControlRig, bool bGroundTruth = true);
-
-	UFUNCTION(BlueprintCallable, Category = "ControlRigTestData")
-	void ReleaseReplay();
-
-	UFUNCTION(BlueprintPure, Category = "ControlRigTestData")
-	EControlRigTestDataPlaybackMode GetPlaybackMode() const;
-
-	UFUNCTION(BlueprintPure, Category = "ControlRigTestData")
-	bool IsReplaying() const;
-
-	UFUNCTION(BlueprintPure, Category = "ControlRigTestData")
-	bool IsRecording() const { return DesiredRecordingDuration >= SMALL_NUMBER; }
-
-	UPROPERTY(AssetRegistrySearchable, VisibleAnywhere, BlueprintReadOnly, Category = "ControlRigTestData")
-	FSoftObjectPath ControlRigObjectPath;
+	virtual bool StartRecording(UControlRig* InControlRig, double InRecordingDuration = 0.0) override;
+	virtual bool StopRecording() override;
+	virtual bool StartReplay(UControlRig* InControlRig) override;
+	virtual bool StopReplay() override;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "ControlRigTestData")
 	FControlRigTestDataFrame Initial;
@@ -141,35 +85,14 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "ControlRigTestData")
 	TArray<FControlRigTestDataFrame> OutputFrames;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "ControlRigTestData")
-	TArray<int32> FramesToSkip;
+	virtual bool IsValidForTesting() const override;
+	
+	virtual bool PerformTest(UControlRig* InSubject, TFunction<void(EMessageSeverity::Type, const FString&)> InLogFunction) const override;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "ControlRigTestData")
-	double Tolerance;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "ControlRigTestData")
-	TArray<FName> EventQueue;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "ControlRigTestData", AssetRegistrySearchable)
-	bool EnableTest;
-
-	bool IsTestEnabled() const
-	{
-		return EnableTest;
-	}
-
-	bool PerformTest(UControlRig* InSubject, TFunction<void(EMessageSeverity::Type, const FString&)> InLogFunction) const;
-
-private:
-
-	void ClearDelegates(UControlRig* InControlRig);
+protected:
 
 	mutable int32 LastFrameIndex;
 	double DesiredRecordingDuration;
 	double TimeAtStartOfRecording;
-	TWeakObjectPtr<UControlRig> ReplayControlRig;
 	bool bIsApplyingOutputs;
-	FDelegateHandle PreConstructionHandle;
-	FDelegateHandle PreEventHandle;
-	FDelegateHandle PostEventHandle;
 };

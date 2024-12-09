@@ -115,6 +115,7 @@
 #include "Editor/RigVMGraphDetailCustomization.h"
 #include "Widgets/SRigVMSwapAssetReferencesWidget.h"
 #include "Widgets/SRigVMBulkEditDialog.h"
+#include "ControlRigTestData.h"
 
 #define LOCTEXT_NAMESPACE "ControlRigEditor"
 
@@ -461,98 +462,98 @@ const FSlateBrush* FControlRigEditor::GetDefaultTabIcon() const
 	return TabIcon.GetIcon();
 }
 
-FText FControlRigEditor::GetTestAssetName() const
+FText FControlRigEditor::GetReplayAssetName() const
 {
-	if(TestDataStrongPtr.IsValid())
+	if(ReplayStrongPtr.IsValid())
 	{
-		return FText::FromString(TestDataStrongPtr->GetName());
+		return FText::FromString(ReplayStrongPtr->GetName());
 	}
 
-	static const FText NoTestAsset = LOCTEXT("NoTestAsset", "No Test Asset");
-	return NoTestAsset;
+	static const FText NoReplayAsset = LOCTEXT("NoReplayAsset", "No Replay Asset");
+	return NoReplayAsset;
 }
 
-FText FControlRigEditor::GetTestAssetTooltip() const
+FText FControlRigEditor::GetReplayAssetTooltip() const
 {
-	if(TestDataStrongPtr.IsValid())
+	if(ReplayStrongPtr.IsValid())
 	{
-		return FText::FromString(TestDataStrongPtr->GetPathName());
+		return FText::FromString(ReplayStrongPtr->GetPathName());
 	}
-	static const FText NoTestAssetTooltip = LOCTEXT("NoTestAssetTooltip", "Click the record button to the left to record a new frame");
-	return NoTestAssetTooltip;
+	static const FText NoReplayTooltip = LOCTEXT("NoReplayAssetTooltip", "Click the record button to the left to record a new replay");
+	return NoReplayTooltip;
 }
 
-bool FControlRigEditor::SetTestAssetPath(const FString& InAssetPath)
+bool FControlRigEditor::SetReplayAssetPath(const FString& InAssetPath)
 {
-	if(TestDataStrongPtr.IsValid())
+	if(ReplayStrongPtr.IsValid())
 	{
-		if(TestDataStrongPtr->GetPathName().Equals(InAssetPath, ESearchCase::CaseSensitive))
+		if(ReplayStrongPtr->GetPathName().Equals(InAssetPath, ESearchCase::CaseSensitive))
 		{
 			return false;
 		}
 	}
 
-	if(TestDataStrongPtr.IsValid())
+	if(ReplayStrongPtr.IsValid())
 	{
-		TestDataStrongPtr->ReleaseReplay();
-		TestDataStrongPtr.Reset();
+		ReplayStrongPtr->StopReplay();
+		ReplayStrongPtr.Reset();
 	}
 
 	if(!InAssetPath.IsEmpty())
 	{
-		if(UControlRigTestData* TestData = LoadObject<UControlRigTestData>(GetControlRigBlueprint(), *InAssetPath))
+		if(UControlRigReplay* Replay = LoadObject<UControlRigReplay>(GetControlRigBlueprint(), *InAssetPath))
 		{
-			TestDataStrongPtr = TStrongObjectPtr<UControlRigTestData>(TestData);
+			ReplayStrongPtr = TStrongObjectPtr<UControlRigReplay>(Replay);
 		}
 	}
 	return true;
 }
 
-TSharedRef<SWidget> FControlRigEditor::GenerateTestAssetModeMenuContent()
+TSharedRef<SWidget> FControlRigEditor::GenerateReplayAssetModeMenuContent()
 {
 	FMenuBuilder MenuBuilder(true, GetToolkitCommands());
 
 	MenuBuilder.BeginSection(TEXT("Default"));
 	MenuBuilder.AddMenuEntry(
-		LOCTEXT("ClearTestAssset", "Clear"),
-		LOCTEXT("ClearTestAsset_ToolTip", "Clears the test asset"),
+		LOCTEXT("ClearReplay", "Clear"),
+		LOCTEXT("ClearReplay_ToolTip", "Clears the test asset"),
 		FSlateIcon(),
 		FUIAction(
 			FExecuteAction::CreateLambda([this]()
 			{
-				SetTestAssetPath(FString());
+				SetReplayAssetPath(FString());
 			}
 		)	
 	));
 	MenuBuilder.EndSection();
 
 	const FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
-	TArray<FAssetData> TestDataAssets;
+	TArray<FAssetData> ReplayAssets;
 	FARFilter AssetFilter;
-	AssetFilter.ClassPaths.Add(UControlRigTestData::StaticClass()->GetClassPathName());
-	AssetRegistryModule.Get().GetAssets(AssetFilter, TestDataAssets);
+	AssetFilter.ClassPaths.Add(UControlRigReplay::StaticClass()->GetClassPathName());
+	AssetRegistryModule.Get().GetAssets(AssetFilter, ReplayAssets);
 
 	const FString CurrentObjectPath = GetControlRigBlueprint()->GetPathName();
-	TestDataAssets.RemoveAll([CurrentObjectPath](const FAssetData& InAssetData)
+	ReplayAssets.RemoveAll([CurrentObjectPath](const FAssetData& InAssetData)
 	{
-		const FString ControlRigObjectPath = InAssetData.GetTagValueRef<FString>(GET_MEMBER_NAME_CHECKED(UControlRigTestData, ControlRigObjectPath));
+		const FString ControlRigObjectPath = InAssetData.GetTagValueRef<FString>(GET_MEMBER_NAME_CHECKED(UControlRigReplay, ControlRigObjectPath));
 		return ControlRigObjectPath != CurrentObjectPath;
 	});
 
-	if(!TestDataAssets.IsEmpty())
+	if(!ReplayAssets.IsEmpty())
 	{
 		MenuBuilder.BeginSection(TEXT("Assets"));
-		for(const FAssetData& TestDataAsset : TestDataAssets)
+		for(const FAssetData& ReplayAsset : ReplayAssets)
 		{
-			const FString TestDataObjectPath = TestDataAsset.GetObjectPathString();
+			const FString ReplayObjectPath = ReplayAsset.GetObjectPathString();
 			FString Right;
-			if(TestDataObjectPath.Split(TEXT("."), nullptr, &Right))
+			if(ReplayObjectPath.Split(TEXT("."), nullptr, &Right))
 			{
-				MenuBuilder.AddMenuEntry(FText::FromString(Right), FText::FromString(TestDataObjectPath), FSlateIcon(),
+				MenuBuilder.AddMenuEntry(FText::FromString(Right), FText::FromString(ReplayObjectPath), FSlateIcon(),
 					FUIAction(
-						FExecuteAction::CreateLambda([this, TestDataObjectPath]()
+						FExecuteAction::CreateLambda([this, ReplayObjectPath]()
 						{
-							SetTestAssetPath(TestDataObjectPath);
+							SetReplayAssetPath(ReplayObjectPath);
 						}
 					)	
 				));
@@ -563,53 +564,53 @@ TSharedRef<SWidget> FControlRigEditor::GenerateTestAssetModeMenuContent()
 	return MenuBuilder.MakeWidget();
 }
 
-TSharedRef<SWidget> FControlRigEditor::GenerateTestAssetRecordMenuContent()
+TSharedRef<SWidget> FControlRigEditor::GenerateReplayAssetRecordMenuContent()
 {
 	FMenuBuilder MenuBuilder(true, GetToolkitCommands());
 
 	MenuBuilder.AddMenuEntry(
-		LOCTEXT("TestAssetRecordSingleFrame", "Single Frame"),
-		LOCTEXT("TestAssetRecordSingleFrame_ToolTip", "Records a single frame into the test data asset"),
+		LOCTEXT("ReplayReplayRecordSingleFrame", "Single Frame"),
+		LOCTEXT("ReplayReplayRecordSingleFrame_ToolTip", "Records a single frame into the replay asset"),
 		FSlateIcon(),
 		FUIAction(
 			FExecuteAction::CreateLambda([this]()
 			{
-				RecordTestData(0);
+				RecordReplay(0);
 			}
 		)	
 	));
 	MenuBuilder.AddMenuEntry(
-		LOCTEXT("TestAssetRecordOneSecond", "1 Second"),
-		LOCTEXT("TestAssetRecordOneSecond_ToolTip", "Records 1 second of animation into the test data asset"),
+		LOCTEXT("ReplayReplayRecordOneSecond", "1 Second"),
+		LOCTEXT("ReplayRecordOneSecond_ToolTip", "Records 1 second of animation into the replay asset"),
 		FSlateIcon(),
 		FUIAction(
 			FExecuteAction::CreateLambda([this]()
 			{
-				RecordTestData(1);
+				RecordReplay(1);
 			}
 		)	
 	));
 
 	MenuBuilder.AddMenuEntry(
-	LOCTEXT("TestAssetRecordFiveSeconds", "5 Seconds"),
-	LOCTEXT("TestAssetRecordFiveSeconds_ToolTip", "Records 5 seconds of animation into the test data asset"),
+	LOCTEXT("ReplayRecordFiveSeconds", "5 Seconds"),
+	LOCTEXT("ReplayRecordFiveSeconds_ToolTip", "Records 5 seconds of animation into the replay asset"),
 	FSlateIcon(),
 	FUIAction(
 			FExecuteAction::CreateLambda([this]()
 			{
-				RecordTestData(5);
+				RecordReplay(5);
 			}
 		)	
 	));
 
 	MenuBuilder.AddMenuEntry(
-	LOCTEXT("TestAssetRecordTenSeconds", "10 Seconds"),
-	LOCTEXT("TestAssetRecordTenSeconds_ToolTip", "Records 10 seconds of animation into the test data asset"),
+	LOCTEXT("ReplayRecordTenSeconds", "10 Seconds"),
+	LOCTEXT("ReplayRecordTenSeconds_ToolTip", "Records 10 seconds of animation into the replay asset"),
 	FSlateIcon(),
 	FUIAction(
 			FExecuteAction::CreateLambda([this]()
 			{
-				RecordTestData(10);
+				RecordReplay(10);
 			}
 		)	
 	));
@@ -617,7 +618,7 @@ TSharedRef<SWidget> FControlRigEditor::GenerateTestAssetRecordMenuContent()
 	return MenuBuilder.MakeWidget();
 }
 
-bool FControlRigEditor::RecordTestData(double InRecordingDuration)
+bool FControlRigEditor::RecordReplay(double InRecordingDuration)
 {
 	if(GetControlRig() == nullptr)
 	{
@@ -627,52 +628,47 @@ bool FControlRigEditor::RecordTestData(double InRecordingDuration)
 	
 	// create a new test asset
 	static const FString Folder = TEXT("/Game/Animation/ControlRig/NoCook/");
-	const FString DesiredPackagePath =  FString::Printf(TEXT("%s/%s_TestData"), *Folder, *GetControlRigBlueprint()->GetName());
+	const FString DesiredPackagePath =  FString::Printf(TEXT("%s/%s_Replay"), *Folder, *GetControlRigBlueprint()->GetName());
 
-	if(UControlRigTestData* TestData = UControlRigTestData::CreateNewAsset(DesiredPackagePath, GetControlRigBlueprint()->GetPathName()))
+	if(const UControlRigReplay* Replay = UControlRigReplay::CreateNewAsset(DesiredPackagePath, GetControlRigBlueprint()->GetPathName(), UControlRigTestData::StaticClass()))
 	{
-		SetTestAssetPath(TestData->GetPathName());
+		SetReplayAssetPath(Replay->GetPathName());
 	}
 	
-	if(UControlRigTestData* TestData = TestDataStrongPtr.Get())
+	if(UControlRigReplay* Replay = ReplayStrongPtr.Get())
 	{
-		TestData->Record(GetControlRig(), InRecordingDuration);
+		Replay->StartRecording(GetControlRig(), InRecordingDuration);
 	}
 	return true;
 }
 
-void FControlRigEditor::ToggleTestData()
+void FControlRigEditor::ToggleReplay()
 {
-	if(TestDataStrongPtr.IsValid())
+	if(ReplayStrongPtr.IsValid())
 	{
-		switch(TestDataStrongPtr->GetPlaybackMode())
+		switch(ReplayStrongPtr->GetPlaybackMode())
 		{
-			case EControlRigTestDataPlaybackMode::ReplayInputs:
+			case EControlRigReplayPlaybackMode::ReplayInputs:
 			{
-				TestDataStrongPtr->ReleaseReplay();
-				break;
-			}
-			case EControlRigTestDataPlaybackMode::GroundTruth:
-			{
-				TestDataStrongPtr->SetupReplay(GetControlRig(), false);
+				ReplayStrongPtr->StopReplay();
 				break;
 			}
 			default:
 			{
-				TestDataStrongPtr->SetupReplay(GetControlRig(), true);
+				ReplayStrongPtr->StartReplay(GetControlRig());
 				break;
 			}
 		}
 	}
 }
 
-EControlRigTestDataPlaybackMode FControlRigEditor::GetTestAssetPlaybackMode() const
+EControlRigReplayPlaybackMode FControlRigEditor::GetReplayPlaybackMode() const
 {
-	if (TestDataStrongPtr.IsValid())
+	if (ReplayStrongPtr.IsValid())
 	{
-		return TestDataStrongPtr->GetPlaybackMode();
+		return ReplayStrongPtr->GetPlaybackMode();
 	}
-	return EControlRigTestDataPlaybackMode::Live;
+	return EControlRigReplayPlaybackMode::Live;
 }
 
 void FControlRigEditor::FillToolbar(FToolBarBuilder& ToolbarBuilder, bool bEndSection)
@@ -778,59 +774,58 @@ void FControlRigEditor::FillToolbar(FToolBarBuilder& ToolbarBuilder, bool bEndSe
 		{
 			ToolbarBuilder.AddSeparator();
 
-			FUIAction TestAssetAction;
 			ToolbarBuilder.AddComboButton(
 				FUIAction(FExecuteAction(), FCanExecuteAction::CreateLambda([this]()
 				{
-					if(TestDataStrongPtr.IsValid())
+					if(ReplayStrongPtr.IsValid())
 					{
-						return !TestDataStrongPtr->IsReplaying() && !TestDataStrongPtr->IsRecording();
+						return !ReplayStrongPtr->IsReplaying() && !ReplayStrongPtr->IsRecording();
 					}
 					return true;
 				})),
-				FOnGetContent::CreateSP(this, &FControlRigEditor::GenerateTestAssetModeMenuContent),
-				TAttribute<FText>::CreateSP(this, &FControlRigEditor::GetTestAssetName),
-				TAttribute<FText>::CreateSP(this, &FControlRigEditor::GetTestAssetTooltip),
+				FOnGetContent::CreateSP(this, &FControlRigEditor::GenerateReplayAssetModeMenuContent),
+				TAttribute<FText>::CreateSP(this, &FControlRigEditor::GetReplayAssetName),
+				TAttribute<FText>::CreateSP(this, &FControlRigEditor::GetReplayAssetTooltip),
 				FSlateIcon(FAppStyle::GetAppStyleSetName(), "AutomationTools.TestAutomation"),
 				false);
 
 			ToolbarBuilder.AddToolBarButton(FUIAction(
 					FExecuteAction::CreateLambda([this]()
 					{
-						RecordTestData(0.0);
+						RecordReplay(0.0);
 					}),
 					FCanExecuteAction::CreateLambda([this]()
 					{
-						if(TestDataStrongPtr.IsValid())
+						if(ReplayStrongPtr.IsValid())
 						{
-							return !TestDataStrongPtr->IsReplaying() && !TestDataStrongPtr->IsRecording();
+							return !ReplayStrongPtr->IsReplaying() && !ReplayStrongPtr->IsRecording();
 						}
 						return true;
 					})
 				),
 				NAME_None,
-				LOCTEXT("TestDataRecordButton", "Record"),
-				LOCTEXT("TestDataRecordButton_Tooltip", "Records a new frame into the test data asset.\nA test data asset will be created if necessary."),
-				FSlateIcon(FControlRigEditorStyle::Get().GetStyleSetName(),"ControlRig.TestData.Record")
+				LOCTEXT("ReplayRecordButton", "Record"),
+				LOCTEXT("ReplayRecordButton_Tooltip", "Records a replay\nA replay asset will be created if necessary."),
+				FSlateIcon(FControlRigEditorStyle::Get().GetStyleSetName(),"ControlRig.Replay.Record")
 				);
 			ToolbarBuilder.AddComboButton(
 				FUIAction(),
-				FOnGetContent::CreateSP(this, &FControlRigEditor::GenerateTestAssetRecordMenuContent),
-				LOCTEXT("TestDataRecordMenu_Label", "Recording Modes"),
-				LOCTEXT("TestDataRecordMenu_ToolTip", "Pick between different modes for recording"),
+				FOnGetContent::CreateSP(this, &FControlRigEditor::GenerateReplayAssetRecordMenuContent),
+				LOCTEXT("ReplayRecordMenu_Label", "Recording Modes"),
+				LOCTEXT("ReplayRecordMenu_ToolTip", "Pick between different modes for recording"),
 				FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Recompile"),
 				true);
 
 			ToolbarBuilder.AddToolBarButton(FUIAction(
 					FExecuteAction::CreateLambda([this]()
 					{
-						ToggleTestData();
+						ToggleReplay();
 					}),
 					FCanExecuteAction::CreateLambda([this]
 					{
-						if(TestDataStrongPtr.IsValid())
+						if(ReplayStrongPtr.IsValid())
 						{
-							return !TestDataStrongPtr->IsRecording();
+							return !ReplayStrongPtr->IsRecording();
 						}
 						return false;
 					})
@@ -840,19 +835,19 @@ void FControlRigEditor::FillToolbar(FToolBarBuilder& ToolbarBuilder, bool bEndSe
 				{
 					static const FText LiveStatus = LOCTEXT("LiveStatus", "Live"); 
 					static const FText ReplayInputsStatus = LOCTEXT("ReplayInputsStatus", "Replay Inputs");
-					static const FText GroundTruthStatus = LOCTEXT("GroundTruthStatus", "Ground Truth");
-					if(TestDataStrongPtr.IsValid())
+					//static const FText GroundTruthStatus = LOCTEXT("GroundTruthStatus", "Ground Truth");
+					if(ReplayStrongPtr.IsValid())
 					{
-						switch(TestDataStrongPtr->GetPlaybackMode())
+						switch(ReplayStrongPtr->GetPlaybackMode())
 						{
-							case EControlRigTestDataPlaybackMode::ReplayInputs:
+							case EControlRigReplayPlaybackMode::ReplayInputs:
 							{
 								return ReplayInputsStatus;
 							}
-							case EControlRigTestDataPlaybackMode::GroundTruth:
-							{
-								return GroundTruthStatus;
-							}
+							//case EControlRigReplayPlaybackMode::GroundTruth:
+							//{
+							//	return GroundTruthStatus;
+							//}
 							default:
 							{
 								break;
@@ -863,21 +858,21 @@ void FControlRigEditor::FillToolbar(FToolBarBuilder& ToolbarBuilder, bool bEndSe
 				}),
 				TAttribute<FText>::CreateLambda([this]()
 				{
-					static const FText LiveStatusTooltip = LOCTEXT("LiveStatusTooltip", "The test data is not affecting the rig."); 
-					static const FText ReplayInputsStatusTooltip = LOCTEXT("ReplayInputsStatusTooltip", "The test data inputs are being replayed onto the rig.");
-					static const FText GroundTruthStatusTooltip = LOCTEXT("GroundTruthStatusTooltip", "The complete result of the rig is being overwritten.");
-					if(TestDataStrongPtr.IsValid())
+					static const FText LiveStatusTooltip = LOCTEXT("LiveStatusTooltip", "The replay is not affecting the rig."); 
+					static const FText ReplayInputsStatusTooltip = LOCTEXT("ReplayInputsStatusTooltip", "The replay inputs are being replayed onto the rig.");
+					//static const FText GroundTruthStatusTooltip = LOCTEXT("GroundTruthStatusTooltip", "The complete result of the rig is being overwritten.");
+					if(ReplayStrongPtr.IsValid())
 					{
-						switch(TestDataStrongPtr->GetPlaybackMode())
+						switch(ReplayStrongPtr->GetPlaybackMode())
 						{
-							case EControlRigTestDataPlaybackMode::ReplayInputs:
+							case EControlRigReplayPlaybackMode::ReplayInputs:
 							{
 								return ReplayInputsStatusTooltip;
 							}
-							case EControlRigTestDataPlaybackMode::GroundTruth:
-							{
-								return GroundTruthStatusTooltip;
-							}
+							//case EControlRigReplayPlaybackMode::GroundTruth:
+							//{
+							//	return GroundTruthStatusTooltip;
+							//}
 							default:
 							{
 								break;
@@ -890,7 +885,7 @@ void FControlRigEditor::FillToolbar(FToolBarBuilder& ToolbarBuilder, bool bEndSe
 				{
 					static const FSlateIcon LiveIcon = FSlateIcon(FControlRigEditorStyle::Get().GetStyleSetName(),"ClassIcon.ControlRigBlueprint"); 
 					static const FSlateIcon ReplayIcon = FSlateIcon(FControlRigEditorStyle::Get().GetStyleSetName(),"ClassIcon.ControlRigSequence"); 
-					if(TestDataStrongPtr.IsValid() && TestDataStrongPtr->IsReplaying())
+					if(ReplayStrongPtr.IsValid() && ReplayStrongPtr->IsReplaying())
 					{
 						return ReplayIcon;
 					}
@@ -2805,9 +2800,9 @@ void FControlRigEditor::UpdateRigVMHost()
 
 void FControlRigEditor::UpdateRigVMHost_PreClearOldHost(URigVMHost* InPreviousHost)
 {
-	if(TestDataStrongPtr.IsValid())
+	if(ReplayStrongPtr.IsValid())
 	{
-		TestDataStrongPtr->ReleaseReplay();
+		ReplayStrongPtr->StopReplay();
 	}
 }
 
