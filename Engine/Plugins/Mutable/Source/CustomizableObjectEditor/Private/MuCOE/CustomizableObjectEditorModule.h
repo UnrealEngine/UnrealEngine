@@ -17,7 +17,7 @@ class ICustomizableObjectEditor;
 class ICustomizableObjectInstanceEditor;
 class ICustomizableObjectDebugger;
 class FBakeOperationCompletedDelegate;
-
+class FName;
 
 /** Get a list of packages that are used by the compilation but are not directly referenced.
   * List includes:
@@ -83,7 +83,7 @@ private:
 	IConsoleCommand* LaunchCOIECommand = nullptr;
 
 	FTSTicker::FDelegateHandle WarningsTickerHandle;
-	
+
 	static void OpenCOIE(const TArray<FString>& Arguments);
 
 	// Used to ask the user if they want to recompile uncompiled PIE COs
@@ -94,4 +94,8 @@ private:
 
 	bool HandleSettingsSaved();
 	void RegisterSettings();
+
+	FName MeshReshapeBoneReferenceUStructName;
+
+	FName BoneToRemoveUStructName;
 };
