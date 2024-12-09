@@ -4192,6 +4192,14 @@ namespace AutomationScripts
 				RunIoStore(Params, SC, IoStoreCommandsFileName, FinalOrderFiles, AdditionalArgs);
 			}
 
+			// When the ApplyIoStoreOnDemand flag is present then we need to make sure that ondemand data is uploaded.
+			// If no upload target has been specified we will default to using the local zen server which is the equivalent
+			// of providing '-Upload=LocalZen' as a commandline arg.
+			if (Params.ApplyIoStoreOnDemand && string.IsNullOrWhiteSpace(Params.Upload))
+			{
+				Params.Upload = "localzen";
+			}
+
 			if (!string.IsNullOrWhiteSpace(Params.Upload))
 			{
 				StringBuilder UploadArgs = new StringBuilder();
