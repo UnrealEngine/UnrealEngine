@@ -903,11 +903,7 @@ public:
 
 FAssetHeaderPatcher::EResult FAssetHeaderPatcher::DoPatch(const FString& InSrcAsset, const FString& InDstAsset, const FContext& InContext)
 {
-	FScopeCoreRedirectsContext PatchContext(TEXT("Asset Header Patcher Context"), FCoreRedirectsContext::GetThreadContext());
-	FCoreRedirects::AddRedirectList(InContext.Redirects, TEXT("Asset Header Patcher"));
-
 	FAssetHeaderPatcherInner Inner(InSrcAsset, InDstAsset, InContext.StringReplacements, InContext.StringMountReplacements);
-
 	if (!FFileHelper::LoadFileToArray(Inner.SrcBuffer, *Inner.SrcAsset))
 	{
 		UE_LOG(LogAssetHeaderPatcher, Error, TEXT("Failed to load %s"), *Inner.SrcAsset);
@@ -915,6 +911,12 @@ FAssetHeaderPatcher::EResult FAssetHeaderPatcher::DoPatch(const FString& InSrcAs
 	}
 	else
 	{
+		// Swap in the CoreRedirect context for the patcher since we might be running on a different thread with a separate context
+		// We do not use a FScopeCoreRedirectsContext as that will copy into a new context but we want to re-use the patcher's context
+		FCoreRedirectsContext& OriginalContext = FCoreRedirectsContext::GetThreadContext();
+		FCoreRedirectsContext::SetThreadContext(InContext.RedirectsContext);
+		ON_SCOPE_EXIT{ FCoreRedirectsContext::SetThreadContext(OriginalContext); };
+
 		return Inner.PatchHeader();
 	}
 }
@@ -932,6 +934,28 @@ void FAssetHeaderPatcher::SetContext(FContext InContext)
 {
 	checkf(!IsPatching(), TEXT("Cannot set the patcher context while patching"));
 	Context = InContext;
+
+	// Copy the global context into our own to inherit any global redirects already loaded
+	Context.RedirectsContext = FCoreRedirectsContext(FCoreRedirectsContext::GetGlobalContext());
+	Context.RedirectsContext.InitializeContext();
+
+	// Disable validation of the CoreRedirects as these redirects are handmade and should not need extra validation.
+	// RedirectionSummary is unimportant for patching and will result in unnecessary allocations when we add our redirects.
+	// Leave DebugMode on since if someone wants to debug, we should not prevent them.
+	FCoreRedirectsContext::EFlags NewFlags = Context.RedirectsContext.GetFlags();
+	NewFlags = NewFlags & ~(FCoreRedirectsContext::EFlags::ValidateAddedRedirects | FCoreRedirectsContext::EFlags::UseRedirectionSummary);
+	Context.RedirectsContext.SetFlags(NewFlags);
+
+	{
+		// Swap the thread context to the patcher's FCoreRedirectsContext so we may populate it once and share it with the task threads
+		// We do not use a FScopeCoreRedirectsContext as that will copy into a new context but we want to re-use the patcher's context
+		FCoreRedirectsContext& OriginalContext = FCoreRedirectsContext::GetThreadContext();
+		FCoreRedirectsContext::SetThreadContext(Context.RedirectsContext);
+		ON_SCOPE_EXIT{ FCoreRedirectsContext::SetThreadContext(OriginalContext); };
+
+		FCoreRedirects::AddRedirectList(Context.Redirects, TEXT("Asset Header Patcher"));
+	}
+
 	Reset();
 }
 
