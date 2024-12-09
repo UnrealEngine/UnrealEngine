@@ -9,6 +9,7 @@
 #include "Templates/NonNullPointer.h"
 #include "Templates/Requires.h"
 #include "Templates/SubclassOf.h"
+#include "UObject/ObjectPtr.h"
 #include "VerseVM/Inline/VVMClassInline.h"
 #include "VerseVM/Inline/VVMEnumerationInline.h"
 #include "VerseVM/Inline/VVMIntInline.h"
@@ -237,6 +238,11 @@ struct FNativeConverter
 	}
 	template <class ObjectType>
 	static VValue ToVValue(FAllocationContext Context, TNonNullPtr<ObjectType> Object)
+	{
+		return ToVValue(Context, Object.Get());
+	}
+	template <class ObjectType>
+	static VValue ToVValue(FAllocationContext Context, ::TObjectPtr<ObjectType> Object)
 	{
 		return ToVValue(Context, Object.Get());
 	}
