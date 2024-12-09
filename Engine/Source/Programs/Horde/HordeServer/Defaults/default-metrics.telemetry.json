@@ -541,32 +541,32 @@
 		{
 			"id": "core-content-totalsize",
 			"filter": "$[?(@.Payload.EventName == 'Core.VirtualAssets.MountPoint')]",
-			"property": "$.Payload.TotalFileSize",
 			"groupBy": "$.Payload.Build_BranchName",
+			"property": "$.Payload.TotalFileSize",
 			"function": "Sum",
 			"interval": "00:05:00"
 		},
 		{
 			"id": "core-content-totalsize-mp",
 			"filter": "$[?(@.Payload.EventName == 'Core.VirtualAssets.MountPoint')]",
-			"property": "$.Payload.TotalFileSize",
 			"groupBy": "$.Payload.Build_BranchName,$.Payload.Name",
+			"property": "$.Payload.TotalFileSize",
 			"function": "Sum",
 			"interval": "00:05:00"
 		},
 		{
 			"id": "core-content-virtualization",
 			"filter": "$[?(@.Payload.EventName == 'Core.VirtualAssets.MountPoint')]",
-			"property": "$.Payload.VirtualizedPercent",
 			"groupBy": "$.Payload.Build_BranchName",
+			"property": "$.Payload.VirtualizedPercent",
 			"function": "Sum",
 			"interval": "00:05:00"
 		},
 		{
 			"id": "core-content-virtualization-mp",
 			"filter": "$[?(@.Payload.EventName == 'Core.VirtualAssets.MountPoint')]",
-			"property": "$.Payload.VirtualizedPercent",
 			"groupBy": "$.Payload.Build_BranchName,$.Payload.Name",
+			"property": "$.Payload.VirtualizedPercent",
 			"function": "Average",
 			"interval": "00:05:00"
 		},
