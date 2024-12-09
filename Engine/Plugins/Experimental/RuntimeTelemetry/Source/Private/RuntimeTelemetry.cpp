@@ -24,16 +24,16 @@ void FRuntimeTelemetry::RecordEvent_IoStoreOnDemand(const FString& Context, TArr
 
 	if (FStudioTelemetry::Get().IsSessionRunning())
 	{
-		if (FIoStoreOnDemandModule* OnDemandModule = FModuleManager::Get().GetModulePtr<FIoStoreOnDemandModule>("IoStoreOnDemand"))
+		if (UE::IoStore::IOnDemandIoStore* IoStore = UE::IoStore::TryGetOnDemandIoStore())
 		{
 			// Only record event data if IoStoreOnDemand is enabled
-			if (OnDemandModule->IsEnabled())
+			if (EnumHasAnyFlags(IoStore->GetStreamingOptions(), EOnDemandStreamingOptions::Enabled))
 			{
 				const int SchemaVersion = 1;
 
 				TArray<FAnalyticsEventAttribute> EventAttributes = Attributes;
 
-				OnDemandModule->ReportAnalytics(EventAttributes);
+				IoStore->ReportAnalytics(EventAttributes);
 
 				EventAttributes.Emplace(TEXT("SchemaVersion"), SchemaVersion);
 				EventAttributes.Emplace(TEXT("Context"), Context);

@@ -25,12 +25,13 @@ using FSharedContainerHeader		= TSharedPtr<FIoContainerHeader>;
 namespace UE::IoStore
 {
 
-class IOnDemandPackageStoreBackend;
-class IOnDemandInstallCache;
+struct FOnDemandEndpointConfig;
 enum class ELogOnDemandCacheUsage : uint8;
-using FSharedPackageStoreBackend	= TSharedPtr<IOnDemandPackageStoreBackend>;
-using FSharedInstallCache			= TSharedPtr<IOnDemandInstallCache>;
-using FWeakOnDemandIoStore			= TWeakPtr<FOnDemandIoStore, ESPMode::ThreadSafe>;
+
+using FSharedStreamingBackend		= TSharedPtr<class IOnDemandIoDispatcherBackend>;
+using FSharedPackageStoreBackend	= TSharedPtr<class IOnDemandPackageStoreBackend>;
+using FSharedInstallCache			= TSharedPtr<class IOnDemandInstallCache>;
+using FWeakOnDemandIoStore			= TWeakPtr<class FOnDemandIoStore, ESPMode::ThreadSafe>;
 
 ///////////////////////////////////////////////////////////////////////////////
 class FOnDemandInternalContentHandle
@@ -253,6 +254,7 @@ FOnDemandChunkInfo FOnDemandChunkInfo::Find(FSharedOnDemandContainer Container, 
 ///////////////////////////////////////////////////////////////////////////////
 class FOnDemandIoStore
 	: public TSharedFromThis<FOnDemandIoStore, ESPMode::ThreadSafe>
+	, public IOnDemandIoStore
 {
 	struct FMountRequest
 	{
@@ -282,29 +284,34 @@ class FOnDemandIoStore
 	using FSharedPurgeRequest = TSharedRef<FPurgeRequest>;
 
 public:
-	FOnDemandIoStore();
-	~FOnDemandIoStore();
-	FOnDemandIoStore(const FOnDemandIoStore&) = delete;
-	FOnDemandIoStore(FOnDemandIoStore&&) = delete;
-	FOnDemandIoStore& operator=(const FOnDemandIoStore&) = delete;
-	FOnDemandIoStore& operator=(FOnDemandIoStore&&) = delete;
+	UE_NONCOPYABLE(FOnDemandIoStore);
 
-	FIoStatus				Initialize();
-	void					Mount(FOnDemandMountArgs&& Args, FOnDemandMountCompleted&& OnCompleted);
-	void					Install(
-								FOnDemandInstallArgs&& Args,
-								FOnDemandInstallCompleted&& OnCompleted,
-								FOnDemandInstallProgressed&& OnProgress = nullptr,
-								const FOnDemandCancellationToken* CancellationToken = nullptr);
-	void					Purge(FOnDemandPurgeArgs&& Args, FOnDemandPurgeCompleted&& OnCompleted);
-	FIoStatus				Unmount(FStringView MountId);
-	TIoStatusOr<uint64>		GetInstallSize(const FOnDemandGetInstallSizeArgs& Args) const;
-	FIoStatus				GetInstallSizesByMountId(const FOnDemandGetInstallSizeArgs& Args, TMap<FString, uint64>& OutSizesByMountId) const;
-	FOnDemandChunkInfo		GetStreamingChunkInfo(const FIoChunkId& ChunkId);
-	FOnDemandChunkInfo		GetInstalledChunkInfo(const FIoChunkId& ChunkId);
-	void					ReleaseContent(FOnDemandInternalContentHandle& ContentHandle);
-	void					GetReferencedContent(TArray<FSharedOnDemandContainer>& OutContainers, TArray<TBitArray<>>& OutChunkEntryIndices);
-	FOnDemandCacheUsage		GetCacheUsage() const;
+										FOnDemandIoStore();
+										~FOnDemandIoStore();
+
+	FIoStatus							Initialize();
+	FIoStatus							InitializeStreamingBackend(const FOnDemandEndpointConfig& EndpointConfig);
+	FOnDemandChunkInfo					GetStreamingChunkInfo(const FIoChunkId& ChunkId);
+	FOnDemandChunkInfo					GetInstalledChunkInfo(const FIoChunkId& ChunkId);
+	void								ReleaseContent(FOnDemandInternalContentHandle& ContentHandle);
+	void								GetReferencedContent(TArray<FSharedOnDemandContainer>& OutContainers, TArray<TBitArray<>>& OutChunkEntryIndices);
+
+	// IOnDemandIoStore interface
+	virtual void						Mount(FOnDemandMountArgs&& Args, FOnDemandMountCompleted&& OnCompleted) override;
+	virtual void						Install(
+											FOnDemandInstallArgs&& Args,
+											FOnDemandInstallCompleted&& OnCompleted,
+											FOnDemandInstallProgressed&& OnProgress = nullptr,
+											const FOnDemandCancellationToken* CancellationToken = nullptr) override;
+	virtual void						Purge(FOnDemandPurgeArgs&& Args, FOnDemandPurgeCompleted&& OnCompleted) override;
+	virtual FIoStatus					Unmount(FStringView MountId) override;
+	virtual TIoStatusOr<uint64> 		GetInstallSize(const FOnDemandGetInstallSizeArgs& Args) const override;
+	virtual FIoStatus					GetInstallSizesByMountId(const FOnDemandGetInstallSizeArgs& Args, TMap<FString, uint64>& OutSizesByMountId) const override;
+	virtual FOnDemandCacheUsage			GetCacheUsage() const override;
+	virtual EOnDemandStreamingOptions	GetStreamingOptions() const override { return StreamingOptions; }
+	virtual void						SetStreamingOptions(EOnDemandStreamingOptions Options) override;
+	virtual void						ReportAnalytics(TArray<FAnalyticsEventAttribute>& OutAnalyticsArray) const override;
+	virtual TUniquePtr<IAnalyticsRecording> StartAnalyticsRecording() const override;
 
 private:
 	FIoStatus				GetContainersAndPackagesForInstall(
@@ -314,7 +321,6 @@ private:
 								TSet<FSharedOnDemandContainer>& OutContainersForInstallation,
 								TSet<FPackageId>& OutPackageIdsToInstall) const;
 	FIoStatus				InitializeInstallCache();
-	FIoStatus				ConditionallyInitializeInstallCache();
 	FOnDemandChunkInfo		GetChunkInfo(const FIoChunkId& ChunkId, EOnDemandContainerFlags ContainerFlags);
 	void					TryEnterTickLoop();
 	void					TickLoop();
@@ -336,6 +342,7 @@ private:
 
 	FSharedInstallCache					InstallCache;
 	FSharedPackageStoreBackend			PackageStoreBackend;
+	FSharedStreamingBackend				StreamingBackend;
 	FDelegateHandle						OnMountPakHandle;
 	FDelegateHandle						OnServerPostForkHandle;
 	TArray<FSharedOnDemandContainer>	Containers;
@@ -347,6 +354,7 @@ private:
 	TArray<FSharedPurgeRequest>			PurgeRequests;
 	UE::FMutex							RequestMutex;
 
+	EOnDemandStreamingOptions			StreamingOptions = EOnDemandStreamingOptions::Enabled;
 	bool								bTicking = false;
 	bool								bTickRequested = false;
 	TFuture<void>						TickFuture;

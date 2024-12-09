@@ -1372,7 +1372,7 @@ void FDefaultInstallBundleManager::UpdateBundleSources(FContentReleaseRequestRef
 	if (BundleInfo.bMountedOnDemandTocs)
 	{
 		check(IOStoreOnDemandModule);
-		FIoStatus UnmountStatus = IOStoreOnDemandModule->Unmount(Request->BundleName.ToString());
+		const FIoStatus UnmountStatus = UE::IoStore::GetOnDemandIoStore().Unmount(Request->BundleName.ToString());
 		if (!UnmountStatus.IsOk())
 		{
 			LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Request->LogVerbosityOverride, Error, TEXT("Error unmounting ondemand toc for bundle '%s' : %s"), *BundleInfo.BundleNameString, *UnmountStatus.ToString());
@@ -1725,7 +1725,7 @@ void FDefaultInstallBundleManager::MountPaks(FContentRequestRef Request)
 
 		BundleMountArgs->Options &= ~UE::IoStore::EOnDemandMountOptions::CallbackOnGameThread;
 
-		IOStoreOnDemandModule->Mount(MoveTemp(*BundleMountArgs), [OnDemandMountContext](UE::IoStore::FOnDemandMountResult OnDemandMountResult)
+		UE::IoStore::GetOnDemandIoStore().Mount(MoveTemp(*BundleMountArgs), [OnDemandMountContext](UE::IoStore::FOnDemandMountResult OnDemandMountResult)
 		{
 			OnDemandMountContext->Results.Add(MoveTemp(OnDemandMountResult));
 		});

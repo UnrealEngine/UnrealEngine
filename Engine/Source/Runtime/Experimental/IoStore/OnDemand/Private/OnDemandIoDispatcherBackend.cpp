@@ -251,19 +251,7 @@ FAutoConsoleVariableRef CVarOnDemandBackendThreadPriority(
 	TEXT("Note that this is switchable at runtime"),
 	ECVF_Default);
 
-#if !UE_BUILD_SHIPPING
-static FAutoConsoleCommand CVar_IasAbandonCache(
-	TEXT("Ias.AbandonCache"),
-	TEXT("Abandon the local file cache"),
-	FConsoleCommandDelegate::CreateLambda([]()
-	{
-		FIoStoreOnDemandModule& Module = FModuleManager::Get().GetModuleChecked<FIoStoreOnDemandModule>("IoStoreOnDemand");
-		Module.AbandonCache();
-	})
-);
-#endif //!UE_BUILD_SHIPPING
 ///////////////////////////////////////////////////////////////////////////////
-
 static bool LatencyTest(FStringView Url, FStringView Path)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(IasBackend::LatencyTest);

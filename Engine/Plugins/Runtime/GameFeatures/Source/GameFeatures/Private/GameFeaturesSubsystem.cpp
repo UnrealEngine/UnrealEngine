@@ -3085,7 +3085,7 @@ struct FGameFeatureAssetStreamContext : public FGameFeaturePluginAssetStreamHand
 
 			// TODO: convert Priority to IOStore priority here
 
-			IoStoreOnDemandModule->Install(MoveTemp(InstallArgs),
+			UE::IoStore::GetOnDemandIoStore().Install(MoveTemp(InstallArgs),
 				[Context = SharedThis(this), RequestIndex](const UE::IoStore::FOnDemandInstallResult& OnDemandInstallResult)
 				{
 					Context->OnInstallComplete(OnDemandInstallResult, RequestIndex);

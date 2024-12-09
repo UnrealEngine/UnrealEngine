@@ -1581,7 +1581,7 @@ struct FGameFeaturePluginState_Downloading : public FGameFeaturePluginState
 			check(InstallArgs.ContentHandle.IsValid());
 
 			// This should be pretty small, so not going to worry about progress here.
-			IoStoreOnDemandModule->Install(MoveTemp(InstallArgs),
+			UE::IoStore::GetOnDemandIoStore().Install(MoveTemp(InstallArgs),
 				[this, LambdaOnDemandContext = IoStoreOnDemandContext](const UE::IoStore::FOnDemandInstallResult& OnDemandInstallResult)
 				{
 					if (!LambdaOnDemandContext->bStateValid)
@@ -2758,7 +2758,7 @@ struct FGameFeaturePluginState_AssetDependencyStreaming : public FGameFeaturePlu
 			InstallArgs.ContentHandle = UE::GameFeatures::GFPSharedInstallTracker.AddOnDemandContentHandle(
 				InstallBundle, UE::GameFeatures::EGFPInstallLevel::AssetStream);
 
-			IoStoreOnDemandModule->Install(MoveTemp(InstallArgs),
+			UE::IoStore::GetOnDemandIoStore().Install(MoveTemp(InstallArgs),
 				// On Complete
 				[this, LambdaOnDemandContext = IoStoreOnDemandContext](const UE::IoStore::FOnDemandInstallResult& OnDemandInstallResult)
 				{

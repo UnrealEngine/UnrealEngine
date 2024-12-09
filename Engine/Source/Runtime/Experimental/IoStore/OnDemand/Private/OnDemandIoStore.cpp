@@ -1,13 +1,16 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "OnDemandIoStore.h"
+#include "IO/IoStatus.h"
+#include "OnDemandConfig.h"
 #include "OnDemandHttpClient.h"
 #include "OnDemandInstallCache.h"
 #include "OnDemandPackageStoreBackend.h"
+#include "OnDemandIoDispatcherBackend.h"
+#include "IO/IasCache.h"
 
 #include "Algo/Accumulate.h"
 #include "Algo/AnyOf.h"
-#include "Algo/Copy.h"
 #include "Algo/RemoveIf.h"
 #include "Algo/Transform.h"
 #include "Async/ManualResetEvent.h"
@@ -30,7 +33,6 @@
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/CoreDelegatesInternal.h"
-#include "Misc/CoreMisc.h"
 #include "Misc/EncryptionKeyManager.h"
 #include "Misc/Guid.h"
 #include "Misc/Paths.h"
@@ -42,14 +44,6 @@
 #endif
 
 ///////////////////////////////////////////////////////////////////////////////
-bool GIoStoreOnDemandInstallCacheEnabled = true;
-static FAutoConsoleVariableRef CVar_IoStoreOnDemandInstallCacheEnabled(
-	TEXT("iostore.OnDemandInstallCacheEnabled"),
-	GIoStoreOnDemandInstallCacheEnabled,
-	TEXT("Whether the on-demand install cache is enabled."),
-	ECVF_ReadOnly
-);
-
 bool GIoStoreOnDemandTreatMissingChunksAsError = true;
 static FAutoConsoleVariableRef CVar_IoStoreOnDemandTreatMissingChunksAsError(
 	TEXT("iostore.TreatMissingOnDemandChunksAsError"),
@@ -67,67 +61,6 @@ extern FString GIasOnDemandTocExt;
 ///////////////////////////////////////////////////////////////////////////////
 namespace Private
 {
-
-///////////////////////////////////////////////////////////////////////////////
-static FString GetInstallCacheDirectory()
-{
-	FString DirName;
-
-	if (IsRunningDedicatedServer())
-	{
-		if (!FForkProcessHelper::IsForkRequested())
-		{
-			DirName = TEXT("InstallCacheServer");
-		}
-		else
-		{
-			if (!FForkProcessHelper::IsForkedChildProcess())
-			{
-				UE_LOG(LogIoStoreOnDemand, Fatal, TEXT("Attempting to create IOStore cache before forking!"));
-			}
-
-			FString CommandLineDir;
-			bool bUsePathFromCommandLine = FParse::Value(FCommandLine::Get(), TEXT("ServerIOInstallCacheDir="), CommandLineDir);
-			if (bUsePathFromCommandLine)
-			{
-				if (!FPaths::ValidatePath(CommandLineDir))
-				{
-					bUsePathFromCommandLine = false;
-					UE_LOG(LogIoStoreOnDemand, Error, TEXT("Invalid ServerIOInstallCacheDir from command line: %s"), *CommandLineDir);
-				}
-				else if (!FPaths::IsRelative(CommandLineDir))
-				{
-					bUsePathFromCommandLine = false;
-					UE_LOG(LogIoStoreOnDemand, Error, TEXT("ServerIOInstallCacheDir from command line is not relative: %s"), *CommandLineDir);
-				}
-
-				if (bUsePathFromCommandLine)
-				{
-					return FPaths::ProjectPersistentDownloadDir() / CommandLineDir;
-				}
-			}
-
-			DirName = FString::Printf(TEXT("InstallCacheServer-%u"), FPlatformProcess::GetCurrentProcessId());
-		}
-	}
-#if WITH_EDITOR
-	else if (GIsEditor)
-	{
-		DirName = TEXT("InstallCacheEditor");
-	}
-#endif //if WITH_EDITOR
-	else
-	{
-		DirName = TEXT("InstallCache");
-	}
-
-	return FPaths::ProjectPersistentDownloadDir() / TEXT("IoStore") / DirName;
-}
-///////////////////////////////////////////////////////////////////////////////
-static bool HasInstallCacheDirectory()
-{
-	return FPaths::HasProjectPersistentDownloadDir();
-}
 
 ///////////////////////////////////////////////////////////////////////////////
 static FAnsiStringBuilderBase& GetChunkUrl(
@@ -612,31 +545,83 @@ FIoStatus FOnDemandIoStore::Initialize()
 	}
 #endif
 
-	FString CacheStatusText;
-	if (FForkProcessHelper::IsForkRequested() && !FForkProcessHelper::IsForkedChildProcess())
+	const FIoStatus InstallCacheStatus = InitializeInstallCache();
+	if (InstallCacheStatus.GetErrorCode() == EIoErrorCode::PendingFork)
 	{
-		// Defer initialization when forking server process to get a unique install cache location per process
-		CacheStatusText = TEXT("WaitingOnServerFork");
+		UE_LOG(LogIoStoreOnDemand, Log, TEXT("Deferring initialization of install cache until post server fork"))
 		OnServerPostForkHandle = FCoreDelegates::OnPostFork.AddLambda(
 			[this](EForkProcessRole ProcessRole)
 			{
 				if (ProcessRole == EForkProcessRole::Child)
 				{
-					if (FIoStatus Status = ConditionallyInitializeInstallCache(); !Status.IsOk())
+					if (FIoStatus Status = InitializeInstallCache(); !Status.IsOk())
 					{
-						UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to initialize install cache, reason '%s'"), *Status.ToString());
+						if (Status.GetErrorCode() == EIoErrorCode::Disabled)
+						{
+							UE_LOG(LogIoStoreOnDemand, Log, TEXT("Install cache disabled"));
+						}
+						else
+						{
+							UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to initialize install cache, reason '%s'"), *Status.ToString());
+						}
 					}
 				}
 			});
+
+		return FIoStatus::Ok;
+	}
+	else if (InstallCacheStatus.GetErrorCode() == EIoErrorCode::Disabled)
+	{
+		UE_LOG(LogIoStoreOnDemand, Log, TEXT("Install cache disabled"));
+		return FIoStatus::Ok;
+	}
+
+	return InstallCacheStatus;
+}
+
+FIoStatus FOnDemandIoStore::InitializeStreamingBackend(const FOnDemandEndpointConfig& EndpointConfig)
+{
+	TUniquePtr<IIasCache> StreamingCache;
+	FIasCacheConfig CacheConfig = Config::GetStreamingCacheConfig(FCommandLine::Get());
+
+	if (CacheConfig.DiskQuota > 0)
+	{
+		if (FPaths::HasProjectPersistentDownloadDir())
+		{
+			FString CacheDir = FPaths::ProjectPersistentDownloadDir();
+			StreamingCache = MakeIasCache(*CacheDir, CacheConfig);
+
+			UE_CLOG(!StreamingCache.IsValid(), LogIas, Warning, TEXT("File cache disabled - streaming only (init-fail)"));
+		}
+		else
+		{
+			UE_LOG(LogIas, Warning, TEXT("File cache disabled - streaming only (project has no persistent download dir enabled for this platform)"));
+		}
 	}
 	else
 	{
-		const FIoStatus CacheStatus = ConditionallyInitializeInstallCache();
-		CacheStatusText = CacheStatus.IsOk() ? TEXT("Enabled") : TEXT("Disabled");
+		UE_LOG(LogIas, Log, TEXT("File cache disabled - streaming only (zero-quota)"));
 	}
 
-	UE_LOG(LogIoStoreOnDemand, Display, TEXT("Initialized, InstallCache='%s'"), *CacheStatusText);
-	return EIoErrorCode::Ok;
+	StreamingBackend = MakeOnDemandIoDispatcherBackend(EndpointConfig, *this, MoveTemp(StreamingCache));
+	if (StreamingBackend.IsValid() == false)
+	{
+		return FIoStatus(EIoErrorCode::InvalidParameter, TEXT("Failed to create streaming backend"));
+	}
+	StreamingBackend->SetEnabled(EnumHasAnyFlags(StreamingOptions, EOnDemandStreamingOptions::Enabled));
+	StreamingBackend->SetBulkOptionalEnabled(EnumHasAnyFlags(StreamingOptions, EOnDemandStreamingOptions::OptionalBulkDataDisabled) == false);
+
+	int32 BackendPriority = -10;
+#if !UE_BUILD_SHIPPING
+	if (FParse::Param(FCommandLine::Get(), TEXT("Ias")))
+	{
+		UE_LOG(LogIas, Log, TEXT("Setting streaming backend priority higher than file system backend"));
+		BackendPriority = 10;
+	}
+#endif
+	FIoDispatcher::Get().Mount(StreamingBackend.ToSharedRef(), BackendPriority);
+
+	return FIoStatus::Ok;
 }
 
 void FOnDemandIoStore::Mount(FOnDemandMountArgs&& Args, FOnDemandMountCompleted&& OnCompleted)
@@ -820,65 +805,31 @@ FIoStatus FOnDemandIoStore::InitializeInstallCache()
 		return FIoStatusBuilder(EIoErrorCode::PendingFork) << TEXT("Install cache waiting for fork");
 	}
 
-	bool bUseInstallCache = GIoStoreOnDemandInstallCacheEnabled;
-#if !UE_BUILD_SHIPPING
-	bUseInstallCache = FParse::Param(FCommandLine::Get(), TEXT("NoIAD")) == false;
-#endif
-	if (bUseInstallCache)
+	TIoStatusOr<FOnDemandInstallCacheConfig> CacheConfig = Config::TryParseInstallCacheConfig(FCommandLine::Get());
+	if (CacheConfig.IsOk() == false)
 	{
-		if (!Private::HasInstallCacheDirectory())
-		{
-			return FIoStatusBuilder(EIoErrorCode::InvalidParameter) << TEXT("Persistent storage not configured");
-		}
+		return CacheConfig.Status();
+	}
 
-		FOnDemandInstallCacheConfig CacheConfig;
-
-		const int64 DiskQuota = []
-		{
-			if (FString ParamValue; FParse::Value(FCommandLine::Get(), TEXT("-Iad.FileCache.DiskQuota="), ParamValue))
-			{
-				return ParseSizeParam(ParamValue);
-			}
-			else if (FString ValueStr; GConfig->GetString(TEXT("OnDemandInstall"), TEXT("FileCache.DiskQuota"), ValueStr, GEngineIni))
-			{
-				return ParseSizeParam(ValueStr);
-			}
-			return int64(-1);
-		}();
-
-		if (DiskQuota > 0)
-		{
-			CacheConfig.DiskQuota = DiskQuota;
-		}
-
-		CacheConfig.RootDirectory = Private::GetInstallCacheDirectory();
+	InstallCache = MakeOnDemandInstallCache(*this, CacheConfig.ConsumeValueOrDie());
+	if (InstallCache.IsValid())
+	{
+		int32 BackendPriority = -5; // Lower than file (zero) but higher than streaming backend (-10)
 #if !UE_BUILD_SHIPPING
-		CacheConfig.bDropCache = FParse::Param(FCommandLine::Get(), TEXT("Iad.DropCache"));
-#endif
-		InstallCache = MakeOnDemandInstallCache(*this, CacheConfig);
-		if (InstallCache.IsValid())
+		if (FParse::Param(FCommandLine::Get(), TEXT("Iad")))
 		{
-			int32 BackendPriority = -5; // Lower than file (zero) but higher than streaming backend (-10)
-#if !UE_BUILD_SHIPPING
-			if (FParse::Param(FCommandLine::Get(), TEXT("Iad")))
-			{
-				// Bump the priority to be higher then the file system backend
-				BackendPriority = 5;
-			}
+			// Bump the priority to be higher then the file system backend
+			BackendPriority = 5;
+		}
 #endif
-			FIoDispatcher::Get().Mount(InstallCache.ToSharedRef(), BackendPriority);
-			PackageStoreBackend = MakeOnDemandPackageStoreBackend();
-			FPackageStore::Get().Mount(PackageStoreBackend.ToSharedRef());
-		}
-		else
-		{
-			UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to initialize install cache"));
-			return FIoStatusBuilder(EIoErrorCode::InvalidParameter) << TEXT("Failed to initialize install cache");
-		}
+		FIoDispatcher::Get().Mount(InstallCache.ToSharedRef(), BackendPriority);
+		PackageStoreBackend = MakeOnDemandPackageStoreBackend();
+		FPackageStore::Get().Mount(PackageStoreBackend.ToSharedRef());
 	}
 	else
 	{
-		UE_LOG(LogIoStoreOnDemand, Warning, TEXT("Install cache disabled"));
+		UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to initialize install cache"));
+		return FIoStatusBuilder(EIoErrorCode::InvalidParameter) << TEXT("Failed to initialize install cache");
 	}
 
 #if !(UE_BUILD_SHIPPING|UE_BUILD_TEST)
@@ -932,12 +883,6 @@ FIoStatus FOnDemandIoStore::InitializeInstallCache()
 #endif
 
 	return EIoErrorCode::Ok;
-}
-
-FIoStatus FOnDemandIoStore::ConditionallyInitializeInstallCache()
-{
-	static FIoStatus CacheStatus = InitializeInstallCache();
-	return CacheStatus;
 }
 
 FOnDemandChunkInfo FOnDemandIoStore::GetChunkInfo(const FIoChunkId& ChunkId, EOnDemandContainerFlags ContainerFlags)
@@ -1329,9 +1274,9 @@ FOnDemandInstallResult FOnDemandIoStore::TickInstallRequest(const FInstallReques
 		return OutResult;
 	}
 
-	Status = ConditionallyInitializeInstallCache();
-	if (Status.IsOk() == false)
+	if (InstallCache.IsValid() == false)
 	{
+		Status = FIoStatusBuilder(EIoErrorCode::InvalidParameter) << TEXT("Install cache not initialized");
 		return OutResult;
 	}
 
@@ -2012,7 +1957,40 @@ FOnDemandCacheUsage FOnDemandIoStore::GetCacheUsage() const
 		CacheUsage.InstallCache = InstallCache->GetCacheUsage();
 	}
 
+	if (StreamingBackend.IsValid())
+	{
+		CacheUsage.StreamingCache = StreamingBackend->GetCacheUsage();
+	}
+
 	return CacheUsage;
+}
+
+void FOnDemandIoStore::SetStreamingOptions(EOnDemandStreamingOptions Options) 
+{
+	StreamingOptions = Options;
+	if (StreamingBackend.IsValid())
+	{
+		StreamingBackend->SetEnabled(EnumHasAnyFlags(Options, EOnDemandStreamingOptions::Enabled));
+		StreamingBackend->SetBulkOptionalEnabled(EnumHasAnyFlags(Options, EOnDemandStreamingOptions::OptionalBulkDataDisabled) == false);
+	}
+}
+
+void FOnDemandIoStore::ReportAnalytics(TArray<FAnalyticsEventAttribute>& OutAnalyticsArray) const
+{
+	if (StreamingBackend.IsValid())
+	{
+		return StreamingBackend->ReportAnalytics(OutAnalyticsArray);
+	}
+}
+
+TUniquePtr<IAnalyticsRecording> FOnDemandIoStore::StartAnalyticsRecording() const
+{
+	if (StreamingBackend.IsValid())
+	{
+		return StreamingBackend->StartAnalyticsRecording();
+	}
+
+	return TUniquePtr<IAnalyticsRecording>();
 }
 
 ///////////////////////////////////////////////////////////////////////////////

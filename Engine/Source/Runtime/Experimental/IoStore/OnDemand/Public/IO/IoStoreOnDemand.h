@@ -20,8 +20,6 @@
 
 struct FAnalyticsEventAttribute;
 namespace UE::IoStore { class FOnDemandInternalContentHandle; }
-namespace UE::IoStore { class FOnDemandIoStore; }
-namespace UE::IoStore { class IOnDemandIoDispatcherBackend; }
 
 // Custom initialization allows users to control when
 // the system should be initialized.
@@ -34,26 +32,6 @@ UE_API DECLARE_LOG_CATEGORY_EXTERN(LogIas, Log, All);
 
 namespace UE::IoStore
 {
-
-////////////////////////////////////////////////////////////////////////////////
-
-int64 ParseSizeParam(FStringView Value);
-
-////////////////////////////////////////////////////////////////////////////////
-#if UE_IAS_CUSTOM_INITIALIZATION
-
-/** Result of calling FIoStoreOnDemandModule::Initialize */
-enum class EOnDemandInitResult
-{
-	/** The module initialized correctly and can be used */
-	Success = 0,
-	/** The module is disabled as OnDemand data is not required for the current process*/
-	Disabled,
-	/** The module was unable to start up correctly due to an unexpected error */
-	Error,
-};
-
-#endif // UE_IAS_CUSTOM_INITIALIZATION
 
 /**
  * Keeps referenced data pinned in the cache until released.
@@ -318,7 +296,7 @@ private:
 	std::atomic<bool> bCanceled{ false };
 };
 
-/** Interface  for recording analytics over a given time period */
+/** Interface for recording analytics over a given time period */
 class IAnalyticsRecording
 {
 public:
@@ -332,68 +310,104 @@ public:
 	virtual void StopRecording() = 0;
 };
 
-class FIoStoreOnDemandModule
-	: public IModuleInterface
+/** Streaming options (IAS). */
+enum class EOnDemandStreamingOptions
 {
-private:
-	void InitializeInternal();
-	TSharedPtr<IOnDemandIoDispatcherBackend> HttpIoDispatcherBackend;
-	// Deferred state requests if called before backend
-	// is initialized
-	TOptional<bool> DeferredEnabled;
-	TOptional<bool> DeferredAbandonCache;
-	TOptional<bool> DeferredBulkOptionalEnabled;
-	TSharedPtr<FOnDemandIoStore, ESPMode::ThreadSafe> IoStore;
+	/** On-demand streaming disabled. */
+	Disabled					= 0,
+	/** On-demand streaming enabled. */
+	Enabled						= (1 << 0),
+	/** Optional bulk data disabled. */
+	OptionalBulkDataDisabled	= (1 << 1)
+};
+ENUM_CLASS_FLAGS(EOnDemandStreamingOptions);
 
-	/** Indicates that platform specific setup was invoked when the module was started and needs to be cleaned up on shutdown */
-	bool bPlatformSpecificSetup = false;
-
+/** Interface for installing and streaming content on-demand. */
+class IOnDemandIoStore
+{
 public:
-	UE_API void SetBulkOptionalEnabled(bool bInEnabled);
-	UE_API void SetEnabled(bool bInEnabled);
-	UE_API bool IsEnabled() const;
-	UE_API void AbandonCache();
-
+	/** Destroy the I/O store. */
+	virtual ~IOnDemandIoStore() = default;
+	/**
+	 * Mount an on-demand container.
+	 * @param	Args		Mount arguments.
+	 * @param	OnCompleted	Completion callback.
+	 **/
+	virtual void Mount(FOnDemandMountArgs&& Args, FOnDemandMountCompleted&& OnCompleted) = 0;
+	/**
+	 * Unmount all container(s) associated with the specified mount ID.
+	 * @param	MountId	The Mount ID passed to the mount call.
+	 **/
+	virtual FIoStatus Unmount(FStringView MountId) = 0;
+	/**
+	 * Install content.
+	 * @param	Args				The install arguments.
+	 * @param	OnCompleted			Completion callback.
+	 * @param	OnProgress			Optional progress callback.
+	 * @param	CancellationToken	Optional cancellation token.
+	 **/
+	virtual void Install(
+			FOnDemandInstallArgs&& Args,
+			FOnDemandInstallCompleted&& OnCompleted,
+			FOnDemandInstallProgressed&& OnProgress = nullptr,
+			const FOnDemandCancellationToken* CancellationToken = nullptr) = 0;
+	/**
+	 * Purge the cache.
+	 * @param	Args		The purge arguments.
+	 * @param	OnComplete	Completion callback.
+	 **/
+	virtual void Purge(FOnDemandPurgeArgs&& Args, FOnDemandPurgeCompleted&& OnCompleted) = 0;
+	/**
+	 * Get the total space in bytes needed to install the specified content.
+	 * @param Args	Arguments for computing required install size.
+	 **/
+	virtual TIoStatusOr<uint64> GetInstallSize(const FOnDemandGetInstallSizeArgs& Args) const = 0;
+	/**
+	 * Get the total space in bytes needed to install the specified content.
+	 * @param Args	Arguments for computing required install size.
+	 * @return		The total size by mount ID.
+	 **/
+	virtual FIoStatus GetInstallSizesByMountId(const FOnDemandGetInstallSizeArgs& Args, TMap<FString, uint64>& OutSizesByMountId) const = 0;
+	/** Returns the total cache size in bytes. */
+	virtual FOnDemandCacheUsage GetCacheUsage() const = 0;
+	/** Return the curren streaming optinos. */
+	virtual EOnDemandStreamingOptions GetStreamingOptions() const = 0;
+	/** Set streaming options.*/
+	virtual void SetStreamingOptions(EOnDemandStreamingOptions Options) = 0;
 	/**
 	 * Reports the statistics for the current OnDemandBackend. It will record any events that have occurred from the last time that this was called.
 	 * This is a legacy method, prefer using StartAnalyticsRecording instead.
 	 */
-	UE_API void ReportAnalytics(TArray<FAnalyticsEventAttribute>& OutAnalyticsArray) const;
-	
+	virtual void ReportAnalytics(TArray<FAnalyticsEventAttribute>& OutAnalyticsArray) const = 0;
 	/** 
 	 * Create a new analytics interface for the current OnDemandBackend, can be used to record statistics for a set period of time.
 	 * This can return a nullptr if the analytics system is not enabled.
 	 */
-	UE_API TUniquePtr<IAnalyticsRecording> StartAnalyticsRecording() const;
-
-	UE_API void Mount(FOnDemandMountArgs&& Args, FOnDemandMountCompleted&& OnCompleted);
-	UE_API FIoStatus Unmount(FStringView MountId);
-
-	UE_API void Install(
-		FOnDemandInstallArgs&& Args,
-		FOnDemandInstallCompleted&& OnCompleted,
-		FOnDemandInstallProgressed&& OnProgress = nullptr,
-		const FOnDemandCancellationToken* CancellationToken = nullptr);
-
-	UE_API void Purge(FOnDemandPurgeArgs&& Args, FOnDemandPurgeCompleted&& OnCompleted);
-
-	UE_API TIoStatusOr<uint64> GetInstallSize(const FOnDemandGetInstallSizeArgs& Args) const;
-
-	UE_API FIoStatus GetInstallSizesByMountId(const FOnDemandGetInstallSizeArgs& Args, TMap<FString, uint64>& OutSizesByMountId) const;
-
-	/** This does not queue a request so the returned state may not be completely consistent
-	  * if there are requests currently being processed. 
-	  * This should only be used for purposes such as debugging telemetry. 
-	  */
-	UE_API TIoStatusOr<FOnDemandCacheUsage> GetCacheUsage() const;
-
-	virtual void StartupModule() override;
-	virtual void ShutdownModule() override;
-	
-#if UE_IAS_CUSTOM_INITIALIZATION
-	UE_API EOnDemandInitResult Initialize();
-#endif //UE_IAS_CUSTOM_INITIALIZATION
+	virtual TUniquePtr<IAnalyticsRecording> StartAnalyticsRecording() const = 0;
 };
+
+class FIoStoreOnDemandModule
+	: public IModuleInterface
+{
+public:
+	/** Startup module. */
+	virtual void StartupModule() override;
+	/** Shutdown module. */
+	virtual void ShutdownModule() override;
+#if UE_IAS_CUSTOM_INITIALIZATION
+	UE_API FIoStatus InitializePostHotfix();
+#endif 
+
+private:
+	FIoStatus InitializeStreamingBackend();
+	/** Indicates that platform specific setup was invoked when the module was started and needs to be cleaned up on shutdown */
+	bool bPlatformSpecificSetup = false;
+};
+
+/** Returns the on-demand I/O store if available. */
+UE_API IOnDemandIoStore* TryGetOnDemandIoStore();
+/** Returns the on-demand I/O store. */
+UE_API IOnDemandIoStore& GetOnDemandIoStore();
 
 } // namespace UE::IoStore
 

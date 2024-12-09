@@ -5,20 +5,18 @@
 #include "Containers/StringView.h"
 #include "HAL/FileManager.h"
 #include "HAL/LowLevelMemTracker.h"
-#include "IO/IasCache.h"
-#include "Misc/Base64.h"
+#include "IO/IoStatus.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/CoreDelegates.h"
-#include "Misc/EncryptionKeyManager.h"
 #include "Misc/Parse.h"
 #include "Misc/PathViews.h"
 #include "Modules/ModuleManager.h"
+#include "OnDemandConfig.h"
 #include "OnDemandIoStore.h"
 #include "OnDemandHttpClient.h"
 #include "OnDemandIoDispatcherBackend.h"
 #include "Statistics.h"
-#include "String/LexFromString.h"
 #if !UE_BUILD_SHIPPING
 #include "Misc/PackageName.h"
 #endif //!UE_BUILD_SHIPPING
@@ -34,6 +32,8 @@ DEFINE_LOG_CATEGORY(LogIas);
 
 namespace UE::IoStore
 {
+
+TSharedPtr<FOnDemandIoStore, ESPMode::ThreadSafe> GOnDemandIoStore;
 
 ///////////////////////////////////////////////////////////////////////////////
 #if !UE_BUILD_SHIPPING
@@ -69,49 +69,49 @@ static TIoStatusOr<FOnDemandHostGroup> SplitHostAndTocUrl(FStringView Url, FStri
 ////////////////////////////////////////////////////////////////////////////////
 static void PurgeInstallCache()
 {
-	FIoStoreOnDemandModule* IOStoreOnDemandModule = FModuleManager::Get().GetModulePtr<FIoStoreOnDemandModule>(TEXT("IoStoreOnDemand"));
-	if(!IOStoreOnDemandModule)
+	if (UE::IoStore::IOnDemandIoStore* IoStore = UE::IoStore::TryGetOnDemandIoStore())
 	{
-		UE_LOG(LogIoStoreOnDemand, Error, TEXT("Could not find IoStoreOnDemand module"));
-		return;
+		UE_LOG(LogIoStoreOnDemand, Display, TEXT("Purging on demand install cache"));
+		IoStore->Purge(FOnDemandPurgeArgs(), [](const FOnDemandPurgeResult& Result)
+		{
+			if (Result.Status.IsOk())
+			{
+				UE_LOG(LogIoStoreOnDemand, Display, TEXT("Purged on demand install cache"));
+			}
+			else
+			{
+				UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed Purged on demand install cache: %s"), *Result.Status.ToString());
+			}
+		});
 	}
-
-	UE_LOG(LogIoStoreOnDemand, Display, TEXT("Purging on demand install cache"));
-	IOStoreOnDemandModule->Purge(FOnDemandPurgeArgs(), [](const FOnDemandPurgeResult& Result)
+	else
 	{
-		if (Result.Status.IsOk())
-		{
-			UE_LOG(LogIoStoreOnDemand, Display, TEXT("Purged on demand install cache"));
-		}
-		else
-		{
-			UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed Purged on demand install cache: %s"), *Result.Status.ToString());
-		}
-	});
+		UE_LOG(LogIoStoreOnDemand, Error, TEXT("Purge install cache failed, reason 'I/O store on-demand module not initialized'"));
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////
 static void PrintCacheUsage()
 {
-	FIoStoreOnDemandModule* IOStoreOnDemandModule = FModuleManager::Get().GetModulePtr<FIoStoreOnDemandModule>(TEXT("IoStoreOnDemand"));
-	if (!IOStoreOnDemandModule)
+	if (UE::IoStore::IOnDemandIoStore* IoStore = UE::IoStore::TryGetOnDemandIoStore())
 	{
-		UE_LOG(LogIoStoreOnDemand, Error, TEXT("Could not find IoStoreOnDemand module"));
-		return;
-	}
+		TIoStatusOr<FOnDemandCacheUsage> MaybeUsage = IoStore->GetCacheUsage();
+		if (!MaybeUsage.IsOk())
+		{
+			UE_LOG(LogIoStoreOnDemand, Error, TEXT("iostore.CacheUsage failed: %s"), *MaybeUsage.Status().ToString());
+			return;
+		}
 
-	TIoStatusOr<FOnDemandCacheUsage> MaybeUsage = IOStoreOnDemandModule->GetCacheUsage();
-	if (!MaybeUsage.IsOk())
+		const FOnDemandCacheUsage CacheUsage = MaybeUsage.ConsumeValueOrDie();
+		UE_LOG(LogIoStoreOnDemand, Display, TEXT("iostore.CacheUsage"));
+		TStringBuilder<512> Sb;
+		Sb << TEXTVIEW("InstallCache: ") << CacheUsage.InstallCache << TEXTVIEW(", StreamingCache: ") << CacheUsage.StreamingCache;
+		UE_LOG(LogIoStoreOnDemand, Display, TEXT("%s"), Sb.ToString());
+	}
+	else
 	{
-		UE_LOG(LogIoStoreOnDemand, Error, TEXT("iostore.CacheUsage failed: %s"), *MaybeUsage.Status().ToString());
-		return;
+		UE_LOG(LogIoStoreOnDemand, Error, TEXT("Print cache usage failed, reason 'I/O store on-demand module not initialized'"));
 	}
-
-	const FOnDemandCacheUsage CacheUsage = MaybeUsage.ConsumeValueOrDie();
-	UE_LOG(LogIoStoreOnDemand, Display, TEXT("iostore.CacheUsage"));
-	TStringBuilder<512> Sb;
-	Sb << TEXTVIEW("InstallCache: ") << CacheUsage.InstallCache << TEXTVIEW(", StreamingCache: ") << CacheUsage.StreamingCache;
-	UE_LOG(LogIoStoreOnDemand, Display, TEXT("%s"), Sb.ToString());
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -149,7 +149,7 @@ static void MountUrl(const TArray<FString>& Args)
 	}
 	const FString& MountId = Args.Num() > 2 ? Args[2] : Url; 
 
-	IoStoreOnDemand->Mount(
+	UE::IoStore::GetOnDemandIoStore().Mount(
 		FOnDemandMountArgs
 		{
 			.MountId = MountId,
@@ -247,7 +247,7 @@ static void MountFile(const TArray<FString>& Args)
 	for (FOnDemandMountArgs& MountArgs : AllMountArgs)
 	{
 		MountArgs.Options = Options;
-		IoStoreOnDemand->Mount(
+		UE::IoStore::GetOnDemandIoStore().Mount(
 			MoveTemp(MountArgs),
 			[](FOnDemandMountResult MountResult)
 			{
@@ -293,7 +293,7 @@ static void InstallPackage(const TArray<FString>& Args)
 	InstallArgs.PackageIds.Add(PackageId);
 	InstallArgs.ContentHandle = DefaultContentHandle;
 
-	IoStoreOnDemand->Install(
+	UE::IoStore::GetOnDemandIoStore().Install(
 		MoveTemp(InstallArgs),
 		[PackageName = MoveTemp(PackageName)](FOnDemandInstallResult InstallResult)
 		{
@@ -345,247 +345,6 @@ FString GIasOnDemandTocExt = TEXT(".uondemandtoc");
 
 static const TCHAR* NotInitializedError = TEXT("I/O store on-demand not initialized");
 
-/** Temp cvar to allow the fallback url to be hotfixed in case of problems */
-static FString GDistributedEndpointFallbackUrl;
-static FAutoConsoleVariableRef CVar_DistributedEndpointFallbackUrl(
-	TEXT("ias.DistributedEndpointFallbackUrl"),
-	GDistributedEndpointFallbackUrl,
-	TEXT("CDN url to be used if a distributed endpoint cannot be reached (overrides IoStoreOnDemand.ini)")
-);
-
-////////////////////////////////////////////////////////////////////////////////
-int64 ParseSizeParam(FStringView Value)
-{
-	Value = Value.TrimStartAndEnd();
-
-	int64 Size = -1;
-	LexFromString(Size, Value);
-	if (Size >= 0)
-	{
-		if (Value.EndsWith(TEXT("GB"))) return Size << 30;
-		if (Value.EndsWith(TEXT("MB"))) return Size << 20;
-		if (Value.EndsWith(TEXT("KB"))) return Size << 10;
-	}
-	return Size;
-}
-
-////////////////////////////////////////////////////////////////////////////////
-static int64 ParseSizeParam(const TCHAR* CommandLine, const TCHAR* Param)
-{
-	FString ParamValue;
-	if (!FParse::Value(CommandLine, Param, ParamValue))
-	{
-		return -1;
-	}
-
-	return ParseSizeParam(ParamValue);
-}
-
-////////////////////////////////////////////////////////////////////////////////
-static bool ParseEncryptionKeyParam(const FString& Param, FGuid& OutKeyGuid, FAES::FAESKey& OutKey)
-{
-	TArray<FString> Tokens;
-	Param.ParseIntoArray(Tokens, TEXT(":"), true);
-
-	if (Tokens.Num() == 2)
-	{
-		TArray<uint8> KeyBytes;
-		if (FGuid::Parse(Tokens[0], OutKeyGuid) && FBase64::Decode(Tokens[1], KeyBytes))
-		{
-			if (OutKeyGuid != FGuid() && KeyBytes.Num() == FAES::FAESKey::KeySize)
-			{
-				FMemory::Memcpy(OutKey.Key, KeyBytes.GetData(), FAES::FAESKey::KeySize);
-				return true;
-			}
-		}
-	}
-	
-	return false;
-}
-
-////////////////////////////////////////////////////////////////////////////////
-static bool ApplyEncryptionKeyFromString(const FString& GuidKeyPair)
-{
-	FGuid KeyGuid;
-	FAES::FAESKey Key;
-
-	if (ParseEncryptionKeyParam(GuidKeyPair, KeyGuid, Key))
-	{
-		// TODO: PAK and I/O store should share key manager
-		FEncryptionKeyManager::Get().AddKey(KeyGuid, Key);
-		FCoreDelegates::GetRegisterEncryptionKeyMulticastDelegate().Broadcast(KeyGuid, Key);
-
-		return true;
-	}
-	else
-	{
-		return false;
-	}
-}
-
-////////////////////////////////////////////////////////////////////////////////
-static bool TryParseConfigContent(const FString& ConfigContent, const FString& ConfigFileName, FOnDemandEndpointConfig& OutEndpoint)
-{
-	if (ConfigContent.IsEmpty())
-	{
-		return false;
-	}
-
-	FConfigFile Config;
-	Config.ProcessInputFileContents(ConfigContent, ConfigFileName);
-
-	Config.GetString(TEXT("Endpoint"), TEXT("DistributionUrl"), OutEndpoint.DistributionUrl);
-	if (!OutEndpoint.DistributionUrl.IsEmpty())
-	{
-		Config.GetString(TEXT("Endpoint"), TEXT("FallbackUrl"), OutEndpoint.FallbackUrl);
-
-		if (!GDistributedEndpointFallbackUrl.IsEmpty())
-		{
-			OutEndpoint.FallbackUrl = GDistributedEndpointFallbackUrl;
-		}
-	}
-	
-	Config.GetArray(TEXT("Endpoint"), TEXT("ServiceUrl"), OutEndpoint.ServiceUrls);
-	Config.GetString(TEXT("Endpoint"), TEXT("TocPath"), OutEndpoint.TocPath);
-
-	if (OutEndpoint.DistributionUrl.EndsWith(TEXT("/")))
-	{
-		OutEndpoint.DistributionUrl = OutEndpoint.DistributionUrl.Left(OutEndpoint.DistributionUrl.Len() - 1);
-	}
-
-	for (FString& ServiceUrl : OutEndpoint.ServiceUrls)
-	{
-		if (ServiceUrl.EndsWith(TEXT("/")))
-		{
-			ServiceUrl.LeftInline(ServiceUrl.Len() - 1);
-		}
-	}
-
-	if (OutEndpoint.TocPath.StartsWith(TEXT("/")))
-	{
-		OutEndpoint.TocPath.RightChopInline(1);
-	}
-
-	FString ContentKey;
-	if (Config.GetString(TEXT("Endpoint"), TEXT("ContentKey"), ContentKey))
-	{
-		ApplyEncryptionKeyFromString(ContentKey);
-	}
-
-	return OutEndpoint.IsValid();
-}
-
-////////////////////////////////////////////////////////////////////////////////
-static bool TryParseConfigFileFromPlatformPackage(FOnDemandEndpointConfig& OutConfig)
-{
-	const FString ConfigFileName = TEXT("IoStoreOnDemand.ini");
-	const FString ConfigPath = FPaths::Combine(TEXT("Cloud"), ConfigFileName);
-	
-	if (FPlatformMisc::FileExistsInPlatformPackage(ConfigPath))
-	{
-		const FString ConfigContent = FPlatformMisc::LoadTextFileFromPlatformPackage(ConfigPath);
-		return TryParseConfigContent(ConfigContent, ConfigFileName, OutConfig);
-	}
-	else
-	{
-		return false;
-	}
-}
-
-////////////////////////////////////////////////////////////////////////////////
-bool TryParseEndpointConfig(const TCHAR* CommandLine, FOnDemandEndpointConfig& OutConfig)
-{
-	OutConfig = FOnDemandEndpointConfig();
-#if !UE_BUILD_SHIPPING
-	FString UrlParam;
-	if (FParse::Value(CommandLine, TEXT("Ias.TocUrl="), UrlParam))
-	{
-		FStringView UrlView(UrlParam);
-		if (UrlView.StartsWith(TEXTVIEW("http://")) && UrlView.EndsWith(TEXTVIEW(".iochunktoc")))
-		{
-			int32 Delim = INDEX_NONE;
-			if (UrlView.RightChop(7).FindChar(TEXT('/'), Delim))
-			{
-				OutConfig.ServiceUrls.Add(FString(UrlView.Left(7 +  Delim)));
-				OutConfig.TocPath = UrlView.RightChop(OutConfig.ServiceUrls[0].Len() + 1);
-			}
-		}
-	}
-	else
-#endif
-	{
-		if (TryParseConfigFileFromPlatformPackage(OutConfig))
-		{
-			TStringBuilder<256> TocFilePath;
-			FPathViews::Append(TocFilePath, TEXT("Cloud"), FPaths::GetBaseFilename(OutConfig.TocPath));
-			TocFilePath.Append(TEXT(".iochunktoc"));
-
-			if (FPlatformMisc::FileExistsInPlatformPackage(*TocFilePath))
-			{
-				OutConfig.TocFilePath = TocFilePath;
-			}
-		}
-	}
-
-	return OutConfig.IsValid();
-}
-
-////////////////////////////////////////////////////////////////////////////////
-static FIasCacheConfig GetIasCacheConfig(const TCHAR* CommandLine)
-{
-	FIasCacheConfig Ret;
-
-	// Fetch values from .ini files
-	auto GetConfigIntImpl = [CommandLine] (const TCHAR* ConfigKey, const TCHAR* ParamName, auto& Out)
-	{
-		int64 Value = -1;
-		if (FString Temp; GConfig->GetString(TEXT("Ias"), ConfigKey, Temp, GEngineIni))
-		{
-			Value = ParseSizeParam(Temp);
-		}
-#if !UE_BUILD_SHIPPING
-		if (int64 Override = ParseSizeParam(CommandLine, ParamName); Override >= 0)
-		{
-			Value = Override;
-		}
-#endif
-
-		if (Value >= 0)
-		{
-			Out = decltype(Out)(Value);
-		}
-
-		return true;
-	};
-
-#define GetConfigInt(Name, Dest) \
-	do { GetConfigIntImpl(TEXT("FileCache.") Name, TEXT("Ias.FileCache.") Name TEXT("="), Dest); } while (false)
-	GetConfigInt(TEXT("WritePeriodSeconds"),	Ret.WriteRate.Seconds);
-	GetConfigInt(TEXT("WriteOpsPerPeriod"),		Ret.WriteRate.Ops);
-	GetConfigInt(TEXT("WriteBytesPerPeriod"),	Ret.WriteRate.Allowance);
-	GetConfigInt(TEXT("DiskQuota"),				Ret.DiskQuota);
-	GetConfigInt(TEXT("MemoryQuota"),			Ret.MemoryQuota);
-	GetConfigInt(TEXT("JournalQuota"),			Ret.JournalQuota);
-	GetConfigInt(TEXT("JournalMagic"),			Ret.JournalMagic);
-	GetConfigInt(TEXT("DemandThreshold"),		Ret.Demand.Threshold);
-	GetConfigInt(TEXT("DemandBoost"),			Ret.Demand.Boost);
-	GetConfigInt(TEXT("DemandSuperBoost"),		Ret.Demand.SuperBoost);
-#undef GetConfigInt
-
-#if !UE_BUILD_SHIPPING
-	if (FParse::Param(CommandLine, TEXT("Ias.DropCache")))
-	{
-		Ret.DropCache = true;
-	}
-	if (FParse::Param(CommandLine, TEXT("Ias.NoCache")))
-	{
-		Ret.DiskQuota = 0;
-	}
-#endif
-
-	return Ret;
-}
-
 ////////////////////////////////////////////////////////////////////////////////
 FStringBuilderBase& operator<<(FStringBuilderBase& Sb, const FOnDemandInstallCacheUsage& CacheUsage)
 {
@@ -606,205 +365,19 @@ FStringBuilderBase& operator<<(FStringBuilderBase& Sb, const FOnDemandStreamingC
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-void FIoStoreOnDemandModule::SetBulkOptionalEnabled(bool bInEnabled)
-{
-	if (HttpIoDispatcherBackend.IsValid())
-	{
-		HttpIoDispatcherBackend->SetBulkOptionalEnabled(bInEnabled);
-	}
-	else
-	{
-		UE_LOG(LogIas, Log, TEXT("Deferring call to FIoStoreOnDemandModule::SetBulkOptionalEnabled(%s)"), bInEnabled ? TEXT("true") : TEXT("false"));
-		DeferredBulkOptionalEnabled = bInEnabled;
-	}
-}
-
-void FIoStoreOnDemandModule::SetEnabled(bool bInEnabled)
-{
-	if (HttpIoDispatcherBackend.IsValid())
-	{
-		HttpIoDispatcherBackend->SetEnabled(bInEnabled);
-	}
-	else
-	{
-		UE_LOG(LogIas, Log, TEXT("Deferring call to FIoStoreOnDemandModule::SetEnabled(%s)"), bInEnabled ? TEXT("true") : TEXT("false"));
-		DeferredEnabled = bInEnabled;
-	}
-}
-
-void FIoStoreOnDemandModule::AbandonCache()
-{
-	if (HttpIoDispatcherBackend.IsValid())
-	{
-		HttpIoDispatcherBackend->AbandonCache();
-	}
-	else
-	{
-		UE_LOG(LogIas, Log, TEXT("Deferring call to FIoStoreOnDemandModule::AbandonCache"));
-		DeferredAbandonCache = true;
-	}
-}
-
-bool FIoStoreOnDemandModule::IsEnabled() const
-{
-	return HttpIoDispatcherBackend.IsValid()? HttpIoDispatcherBackend->IsEnabled():DeferredAbandonCache.IsSet();
-}
-
-void FIoStoreOnDemandModule::ReportAnalytics(TArray<FAnalyticsEventAttribute>& OutAnalyticsArray) const
-{
-	if (HttpIoDispatcherBackend.IsValid())
-	{
-		HttpIoDispatcherBackend->ReportAnalytics(OutAnalyticsArray);
-	}
-}
-
-TUniquePtr<IAnalyticsRecording> FIoStoreOnDemandModule::StartAnalyticsRecording() const
-{
-	if (HttpIoDispatcherBackend.IsValid())
-	{
-		return HttpIoDispatcherBackend->StartAnalyticsRecording();
-	}
-	else
-	{
-		return TUniquePtr<IAnalyticsRecording>();
-	}
-}
-
-void FIoStoreOnDemandModule::Mount(FOnDemandMountArgs&& Args, FOnDemandMountCompleted&& OnCompleted)
-{
-	if (IoStore.IsValid() == false)
-	{
-		IoStore = MakeShared<FOnDemandIoStore>();
-		if (FIoStatus Status = IoStore->Initialize(); !Status.IsOk())
-		{
-			UE_LOG(LogIas, Error, TEXT("Failed to initialize I/O store on-demand, reason '%s'"), *Status.ToString());
-			IoStore.Reset();
-			return OnCompleted(FOnDemandMountResult{ Args.MountId, Status });
-		}
-	}
-
-	IoStore->Mount(MoveTemp(Args), MoveTemp(OnCompleted));
-}
-
-void FIoStoreOnDemandModule::Install(
-	FOnDemandInstallArgs&& Args,
-	FOnDemandInstallCompleted&& OnCompleted,
-	FOnDemandInstallProgressed&& OnProgress /*= nullptr*/,
-	const FOnDemandCancellationToken* CancellationToken)
-{
-	if (IoStore.IsValid() == false)
-	{
-		IoStore = MakeShared<FOnDemandIoStore>();
-		if (FIoStatus Status = IoStore->Initialize(); !Status.IsOk())
-		{
-			UE_LOG(LogIas, Error, TEXT("Failed to initialize I/O store on-demand, reason '%s'"), *Status.ToString());
-			IoStore.Reset();
-			return OnCompleted(FOnDemandInstallResult{ .Status = Status });
-		}
-	}
-
-	IoStore->Install(MoveTemp(Args), MoveTemp(OnCompleted), MoveTemp(OnProgress), CancellationToken);
-}
-
-void FIoStoreOnDemandModule::Purge(FOnDemandPurgeArgs&& Args, FOnDemandPurgeCompleted&& OnCompleted)
-{
-	if (IoStore.IsValid() == false)
-	{
-		IoStore = MakeShared<FOnDemandIoStore>();
-		if (FIoStatus Status = IoStore->Initialize(); !Status.IsOk())
-		{
-			UE_LOG(LogIas, Error, TEXT("Failed to initialize I/O store on-demand, reason '%s'"), *Status.ToString());
-			IoStore.Reset();
-			return OnCompleted(FOnDemandPurgeResult{ .Status = Status });
-		}
-	}
-
-	IoStore->Purge(MoveTemp(Args), MoveTemp(OnCompleted));
-}
-
-FIoStatus FIoStoreOnDemandModule::Unmount(FStringView MountId)
-{
-	if (IoStore.IsValid())
-	{
-		return IoStore->Unmount(MountId);
-	}
-	return FIoStatus(EIoErrorCode::InvalidCode, NotInitializedError);
-}
-
-TIoStatusOr<uint64> FIoStoreOnDemandModule::GetInstallSize(const FOnDemandGetInstallSizeArgs& Args) const
-{
-	if (IoStore)
-	{
-		return IoStore->GetInstallSize(Args);
-	}
-
-	return FIoStatus(EIoErrorCode::InvalidCode, NotInitializedError);
-}
-
-FIoStatus FIoStoreOnDemandModule::GetInstallSizesByMountId(const FOnDemandGetInstallSizeArgs& Args, TMap<FString, uint64>& OutSizesByMountId) const
-{
-	if (IoStore)
-	{
-		return IoStore->GetInstallSizesByMountId(Args, OutSizesByMountId);
-	}
-
-	return FIoStatus(EIoErrorCode::InvalidCode, NotInitializedError);
-}
-
-TIoStatusOr<FOnDemandCacheUsage> FIoStoreOnDemandModule::GetCacheUsage() const
-{
-	if (IoStore.IsValid() == false)
-	{
-		return FIoStatus(EIoErrorCode::InvalidCode, NotInitializedError);
-	}
-
-	FOnDemandCacheUsage CacheUsage = IoStore->GetCacheUsage();
-	if (HttpIoDispatcherBackend.IsValid())
-	{
-		CacheUsage.StreamingCache = HttpIoDispatcherBackend->GetCacheUsage();
-	}
-
-	return CacheUsage;
-}
-
-void FIoStoreOnDemandModule::InitializeInternal()
+FIoStatus FIoStoreOnDemandModule::InitializeStreamingBackend()
 {
 	LLM_SCOPE_BYTAG(Ias);
 
-#if WITH_EDITOR
-	bool bEnabledInEditor = false;
-	GConfig->GetBool(TEXT("Ias"), TEXT("EnableInEditor"), bEnabledInEditor, GEngineIni);
-
-	if (!bEnabledInEditor)
+	if (GOnDemandIoStore.IsValid() == false)
 	{
-		return;
+		return FIoStatus(EIoErrorCode::InvalidCode, TEXT("I/O store on-demand module has not been initialized"));
 	}
-#endif //WITH_EDITOR
 
 	const TCHAR* CommandLine = FCommandLine::Get();
-	
-#if !UE_BUILD_SHIPPING
-	if (FParse::Param(CommandLine, TEXT("NoIas")))
-	{
-		return;
-	}
-#endif
 
-	if (IoStore.IsValid() == false)
-	{
-		IoStore = MakeShared<FOnDemandIoStore>();
-		if (FIoStatus Status = IoStore->Initialize(); !Status.IsOk())
-		{
-			UE_LOG(LogIas, Warning, TEXT("Failed to initialize I/O store on demand, reason '%s'"), *Status.ToString());
-			return;
-		}
-	}
-
-	// Make sure we haven't called initialize before
-	check(!HttpIoDispatcherBackend.IsValid());
-
-	FOnDemandEndpointConfig EndpointConfig;
-	if (TryParseEndpointConfig(CommandLine, EndpointConfig) == false)
+	TIoStatusOr<FOnDemandEndpointConfig> EndpointConfigStatus = Config::TryParseEndpointConfig(CommandLine);
+	if (EndpointConfigStatus.IsOk() == false)
 	{
 		// Temporary solution: Delete the ias cache directory if the game hasn't been configured to use IAS
 		if (FPaths::HasProjectPersistentDownloadDir())
@@ -819,72 +392,29 @@ void FIoStoreOnDemandModule::InitializeInternal()
 				Ifm.DeleteDirectory(CachePath.ToString(), false, true);
 			}
 		}
-		return;
+
+		return EndpointConfigStatus.Status();
 	}
 
-	{
-		FString EncryptionKey;
-		if (FParse::Value(CommandLine, TEXT("Ias.EncryptionKey="), EncryptionKey))
-		{
-			ApplyEncryptionKeyFromString(EncryptionKey);
-		}
-	}
-
-	TUniquePtr<IIasCache> Cache;
-	FIasCacheConfig CacheConfig = GetIasCacheConfig(CommandLine);
-
-	CacheConfig.DropCache = DeferredAbandonCache.Get(CacheConfig.DropCache);
-	if (CacheConfig.DiskQuota > 0)
-	{
-		if (FPaths::HasProjectPersistentDownloadDir())
-		{
-			FString CacheDir = FPaths::ProjectPersistentDownloadDir();
-			Cache = MakeIasCache(*CacheDir, CacheConfig);
-
-			UE_CLOG(!Cache.IsValid(), LogIas, Warning, TEXT("File cache disabled - streaming only (init-fail)"));
-		}
-		else
-		{
-			UE_LOG(LogIas, Warning, TEXT("File cache disabled - streaming only (project has no persistent download dir enabled for this platform)"));
-		}
-	}
-	else
-	{
-		UE_LOG(LogIas, Log, TEXT("File cache disabled - streaming only (zero-quota)"));
-	}
+	FOnDemandEndpointConfig EndpointConfig = EndpointConfigStatus.ConsumeValueOrDie();
 
 	bool bFirstAttempt = false;
-	if (FIoStatus Status = LoadDefaultHttpCertificates(bFirstAttempt); !Status.IsOk())
+	if (FIoStatus CertStatus = LoadDefaultHttpCertificates(bFirstAttempt); !CertStatus.IsOk())
 	{
 		if (EndpointConfig.RequiresTls())
 		{
-			UE_LOG(LogIas, Error, TEXT("Endpoint configuration requires TLS but certificates was not loaded, reason '%s'"),
-				*Status.ToString());
-			return;
+			FIoStatus Status = FIoStatusBuilder(EIoErrorCode::ReadError)
+				<< TEXT("Endpoint requires TLS but certificates failed to load due to '")
+				<< CertStatus.ToString()
+				<< TEXT("'");
+			return Status;
 		}
 	}
-	HttpIoDispatcherBackend = MakeOnDemandIoDispatcherBackend(EndpointConfig, *IoStore, MoveTemp(Cache));
 
-	int32 BackendPriority = -10;
-#if !UE_BUILD_SHIPPING
-	if (FParse::Param(CommandLine, TEXT("Ias")))
+	if (FIoStatus Status = GOnDemandIoStore->InitializeStreamingBackend(EndpointConfig); Status.IsOk() == false)
 	{
-		// Bump the priority to be higher then the file system backend
-		BackendPriority = 10;
+		return Status;
 	}
-#endif
-
-	// Setup any states changes issued before initialization
-	if (DeferredEnabled.IsSet())
-	{
-		HttpIoDispatcherBackend->SetEnabled(*DeferredEnabled);
-	}
-	if (DeferredBulkOptionalEnabled.IsSet())
-	{
-		HttpIoDispatcherBackend->SetBulkOptionalEnabled(*DeferredBulkOptionalEnabled);
-	}
-	
-	FIoDispatcher::Get().Mount(HttpIoDispatcherBackend.ToSharedRef(), BackendPriority);
 
 	bool bUsePerContainerTocsConfigValue = false;
 	if (GConfig)
@@ -915,20 +445,17 @@ void FIoStoreOnDemandModule::InitializeInternal()
 	else if (!EndpointConfig.ServiceUrls.IsEmpty() && !EndpointConfig.TocPath.IsEmpty())
 	{
 		TIoStatusOr<FOnDemandHostGroup> HostGroup = FOnDemandHostGroup::Create(EndpointConfig.ServiceUrls);
-		if (HostGroup.IsOk())
+		if (HostGroup.IsOk() == false)
 		{
-			MountArgs.Emplace(FOnDemandMountArgs
-			{
-				.MountId = EndpointConfig.ServiceUrls[0] / EndpointConfig.TocPath,
-				.TocRelativeUrl = EndpointConfig.TocPath,
-				.HostGroup = HostGroup.ConsumeValueOrDie(),
-				.Options = EOnDemandMountOptions::StreamOnDemand
-			});
+			return HostGroup.Status();
 		}
-		else
+		MountArgs.Emplace(FOnDemandMountArgs
 		{
-			UE_LOG(LogIas, Error, TEXT("Failed to create host group, reason: '%s'"), *HostGroup.Status().ToString());
-		}
+			.MountId = EndpointConfig.ServiceUrls[0] / EndpointConfig.TocPath,
+			.TocRelativeUrl = EndpointConfig.TocPath,
+			.HostGroup = HostGroup.ConsumeValueOrDie(),
+			.Options = EOnDemandMountOptions::StreamOnDemand
+		});
 	}
 
 #if !UE_BUILD_SHIPPING
@@ -954,7 +481,7 @@ void FIoStoreOnDemandModule::InitializeInternal()
 
 	if (MountArgs)
 	{
-		IoStore->Mount(
+		GOnDemandIoStore->Mount(
 			MoveTemp(MountArgs.GetValue()),
 			[](FOnDemandMountResult MountResult)
 			{
@@ -964,7 +491,7 @@ void FIoStoreOnDemandModule::InitializeInternal()
 #if !UE_BUILD_SHIPPING
 		if (InstallArgs)
 		{
-			IoStore->Install(
+			GOnDemandIoStore->Install(
 				MoveTemp(InstallArgs.GetValue()),
 				[](FOnDemandInstallResult InstallResult)
 				{
@@ -974,8 +501,10 @@ void FIoStoreOnDemandModule::InitializeInternal()
 		}
 #endif
 	}
+
+	return FIoStatus::Ok;
 }
-	
+
 void FIoStoreOnDemandModule::StartupModule()
 {
 #if PLATFORM_WINDOWS
@@ -991,18 +520,42 @@ void FIoStoreOnDemandModule::StartupModule()
 			TCHAR SystemErrorMsg[MAX_SPRINTF] = { 0 };
 			FPlatformMisc::GetSystemErrorMessage(SystemErrorMsg, sizeof(SystemErrorMsg), Result);
 
-			UE_LOG(LogIas, Error, TEXT("WSAStartup failed due to: %s (%d)"), SystemErrorMsg, Result);
+			UE_LOG(LogIoStoreOnDemand, Error, TEXT("WSAStartup failed due to: %s (%d)"), SystemErrorMsg, Result);
 		}
 	}
 #endif //PLATFORM_WINDOWS
 
+	GOnDemandIoStore = MakeShared<FOnDemandIoStore>();
+	if (FIoStatus Status = GOnDemandIoStore->Initialize(); !Status.IsOk())
+	{
+		UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to initialize I/O store on demand, reason '%s'"), *Status.ToString());
+		GOnDemandIoStore.Reset();
+		return;
+	}
+
 #if !UE_IAS_CUSTOM_INITIALIZATION
-	InitializeInternal();
+	if (FIoStatus Status = InitializeStreamingBackend(); !Status.IsOk())
+	{
+		if (Status.GetErrorCode() == EIoErrorCode::Disabled || Status.GetErrorCode() == EIoErrorCode::NotFound)
+		{
+			UE_LOG(LogIoStoreOnDemand, Log, TEXT("Individual asset streaming disabled, reason '%s'"), *Status.ToString());
+		}
+		else 
+		{
+			UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to initialize individual asset streaming, reason '%s'"), *Status.ToString());
+		}
+		return;
+	}
+	else
+	{
+		UE_LOG(LogIoStoreOnDemand, Log, TEXT("Individual asset streaming enabled"));
+	}
 #endif // !UE_IAS_CUSTOM_INITIALIZATION
 }
 
 void FIoStoreOnDemandModule::ShutdownModule()
 {
+	GOnDemandIoStore.Reset();
 #if PLATFORM_WINDOWS
 	if (bPlatformSpecificSetup)
 	{
@@ -1013,7 +566,7 @@ void FIoStoreOnDemandModule::ShutdownModule()
 			TCHAR SystemErrorMsg[MAX_SPRINTF] = { 0 };
 			FPlatformMisc::GetSystemErrorMessage(SystemErrorMsg, sizeof(SystemErrorMsg), SystemError);
 
-			UE_LOG(LogIas, Error, TEXT("WSACleanup failed due to: %s (%u)"), SystemErrorMsg, SystemError);
+			UE_LOG(LogIoStoreOnDemand, Error, TEXT("WSACleanup failed due to: %s (%u)"), SystemErrorMsg, SystemError);
 		}
 
 		bPlatformSpecificSetup = false;
@@ -1022,18 +575,26 @@ void FIoStoreOnDemandModule::ShutdownModule()
 }
 
 #if UE_IAS_CUSTOM_INITIALIZATION
-
-EOnDemandInitResult FIoStoreOnDemandModule::Initialize()
+FIoStatus FIoStoreOnDemandModule::InitializePostHotfix()
 {
-	InitializeInternal();
+	return InitializeStreamingBackend();
+}
+#endif 
 
-	return HttpIoDispatcherBackend.IsValid() ? EOnDemandInitResult::Success : EOnDemandInitResult::Disabled;
-};
+////////////////////////////////////////////////////////////////////////////////
+IOnDemandIoStore* TryGetOnDemandIoStore()
+{
+	return GOnDemandIoStore.Get();
+}
 
-#endif // UE_IAS_CUSTOM_INITIALIZATION
+////////////////////////////////////////////////////////////////////////////////
+IOnDemandIoStore& GetOnDemandIoStore()
+{
+	check(GOnDemandIoStore.IsValid());
+	return *GOnDemandIoStore.Get();
+}
 
 } // namespace UE::IoStore
 
 ////////////////////////////////////////////////////////////////////////////////
-
 IMPLEMENT_MODULE(UE::IoStore::FIoStoreOnDemandModule, IoStoreOnDemand);

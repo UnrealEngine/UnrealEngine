@@ -6,7 +6,6 @@
 #include "IO/IoDispatcherBackend.h"
 #include "Templates/UniquePtr.h"
 
-class IIasCache;
 struct FAnalyticsEventAttribute;
 
 namespace UE::IoStore
@@ -14,6 +13,7 @@ namespace UE::IoStore
 
 class FOnDemandIoStore;
 class IAnalyticsRecording;
+class IIasCache;
 struct FOnDemandStreamingCacheUsage;
 
 struct FDistributedEndpointUrl

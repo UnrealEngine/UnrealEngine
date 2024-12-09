@@ -50,7 +50,8 @@ static const TCHAR* const GetIoErrorText_ErrorCodeTextArray[] =
 	TEXT("Invalid Encryption Key"),
 	TEXT("Compression Error"),
 	TEXT("Pending Fork"),
-	TEXT("Pending Encryption Key")
+	TEXT("Pending Encryption Key"),
+	TEXT("Disabled")
 };
 
 CORE_API const TCHAR* const* GetIoErrorText_ErrorCodeText = GetIoErrorText_ErrorCodeTextArray;

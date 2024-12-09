@@ -31,6 +31,7 @@ enum class EIoErrorCode
 	CompressionError,
 	PendingFork,
 	PendingEncryptionKey,
+	Disabled
 };
 
 /** Get I/O error code description. */
