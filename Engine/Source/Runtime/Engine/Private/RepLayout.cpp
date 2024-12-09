@@ -132,10 +132,10 @@ namespace UEPushModelPrivate
 namespace UE_RepLayout_Private
 {
 	template<typename OutputType, typename CommandType, typename BufferType>
-	static typename TCopyQualifiersFromTo<BufferType, OutputType>::Type*
+	static TCopyQualifiersFromTo_T<BufferType, OutputType>*
 	GetTypedProperty(const BufferType& Buffer, const CommandType& Cmd)
 	{
-		using ConstOrNotOutputType = typename TCopyQualifiersFromTo<BufferType, OutputType>::Type;
+		using ConstOrNotOutputType = TCopyQualifiersFromTo_T<BufferType, OutputType>;
 
 		using BaseBufferType = typename TRemovePointer<typename TDecay<BufferType>::Type>::Type;
 
@@ -147,10 +147,10 @@ namespace UE_RepLayout_Private
 	}
 
 	template<typename OutputType, typename CommandType, enum ERepDataBufferType BufferDataType, typename BufferUnderlyingType>
-	static typename TCopyQualifiersFromTo<typename TRepDataBufferBase<BufferDataType, BufferUnderlyingType>::ConstOrNotVoid, OutputType>::Type*
+	static TCopyQualifiersFromTo_T<typename TRepDataBufferBase<BufferDataType, BufferUnderlyingType>::ConstOrNotVoid, OutputType>*
 	GetTypedProperty(const TRepDataBufferBase<BufferDataType, BufferUnderlyingType>& Buffer, const CommandType& Cmd)
 	{
-		using ConstOrNotOutputType = typename TCopyQualifiersFromTo<typename TRepDataBufferBase<BufferDataType, BufferUnderlyingType>::ConstOrNotVoid, OutputType>::Type;
+		using ConstOrNotOutputType = TCopyQualifiersFromTo_T<typename TRepDataBufferBase<BufferDataType, BufferUnderlyingType>::ConstOrNotVoid, OutputType>;
 
 		static_assert(!TIsPointer<OutputType>::Value, "GetTypedProperty invalid OutputType! Don't specify output as a pointer.");
 

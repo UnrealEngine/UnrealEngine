@@ -17,7 +17,7 @@ template<class T>
 struct TWeakInterfacePtr
 {
 	using ElementType = T;
-	using UObjectType = typename TCopyQualifiersFromTo<T, UObject>::Type;
+	using UObjectType = TCopyQualifiersFromTo_T<T, UObject>;
 
 	FORCEINLINE TWeakInterfacePtr() = default;
 	FORCEINLINE TWeakInterfacePtr(const TWeakInterfacePtr& Other) = default;
@@ -32,11 +32,11 @@ struct TWeakInterfacePtr
 	 */
 	template<
 		typename U
-		UE_REQUIRES(std::is_convertible_v<U, typename TCopyQualifiersFromTo<U, UObject>::Type*>)
+		UE_REQUIRES(std::is_convertible_v<U, TCopyQualifiersFromTo_T<U, UObject>*>)
 	>
 	TWeakInterfacePtr(U&& Object)
 	{
-		InterfaceInstance = Cast<T>(ImplicitConv<typename TCopyQualifiersFromTo<U, UObject>::Type*>(Object));
+		InterfaceInstance = Cast<T>(ImplicitConv<TCopyQualifiersFromTo_T<U, UObject>*>(Object));
 		if (InterfaceInstance != nullptr)
 		{
 			ObjectInstance = Object;

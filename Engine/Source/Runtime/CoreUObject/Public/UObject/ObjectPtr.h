@@ -1036,7 +1036,7 @@ ToRawPtrTArrayUnsafe(ArrayType&& Array)
 	using ArrayElementType         = typename ArrayTypeNoRef::ElementType;
 	using ArrayAllocatorType       = typename ArrayTypeNoRef::AllocatorType;
 	using RawPointerType           = typename ObjectPtr_Private::TRawPointerType<ArrayElementType>::Type;
-	using QualifiedRawPointerType  = typename TCopyQualifiersFromTo<ArrayElementType, RawPointerType>::Type;
+	using QualifiedRawPointerType  = TCopyQualifiersFromTo_T<ArrayElementType, RawPointerType>;
 	using NewArrayType             = TArray<QualifiedRawPointerType, ArrayAllocatorType>;
 	using RefQualifiedNewArrayType = typename TCopyQualifiersAndRefsFromTo<ArrayType, NewArrayType>::Type;
 

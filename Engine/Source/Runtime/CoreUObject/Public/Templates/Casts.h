@@ -292,7 +292,7 @@ template< class T, class U > FORCEINLINE T* CastChecked( const TWeakObjectPtr<U>
 
 // object ptr versions
 template <typename To, typename From>
-FORCEINLINE typename TCopyQualifiersFromTo<From, To>::Type* Cast(const TObjectPtr<From>& InSrc)
+FORCEINLINE TCopyQualifiersFromTo_T<From, To>* Cast(const TObjectPtr<From>& InSrc)
 {
 	static_assert(sizeof(To) > 0 && sizeof(From) > 0, "Attempting to cast between incomplete types");
 
@@ -349,7 +349,7 @@ FORCEINLINE typename TCopyQualifiersFromTo<From, To>::Type* Cast(const TObjectPt
 }
 
 template <typename To, typename From>
-FORCEINLINE typename TCopyQualifiersFromTo<From, To>::Type* ExactCast(const TObjectPtr<From>& Src)
+FORCEINLINE TCopyQualifiersFromTo_T<From, To>* ExactCast(const TObjectPtr<From>& Src)
 {
 	static_assert(sizeof(To) > 0, "Attempting to cast to an incomplete type");
 
@@ -363,7 +363,7 @@ FORCEINLINE typename TCopyQualifiersFromTo<From, To>::Type* ExactCast(const TObj
 }
 
 template <typename To, typename From>
-FORCEINLINE typename TCopyQualifiersFromTo<From, To>::Type* CastChecked(const TObjectPtr<From>& Src, ECastCheckedType::Type CheckType = ECastCheckedType::NullChecked)
+FORCEINLINE TCopyQualifiersFromTo_T<From, To>* CastChecked(const TObjectPtr<From>& Src, ECastCheckedType::Type CheckType = ECastCheckedType::NullChecked)
 {
 	static_assert(sizeof(From) > 0 && sizeof(To) > 0, "Attempting to cast between incomplete types");
 
@@ -498,7 +498,7 @@ namespace UE::CoreUObject::Private
 		else
 		{
 			// Casting away const/volatile
-			static_assert(!TLosesQualifiersFromTo<From, ToValueType>::Value, "Conversion loses qualifiers");
+			static_assert(!TLosesQualifiersFromTo_V<From, ToValueType>, "Conversion loses qualifiers");
 
 			if constexpr (std::is_void_v<ToValueType>)
 			{
@@ -526,7 +526,7 @@ namespace UE::CoreUObject::Private
 		else
 		{
 			// Casting away const/volatile
-			static_assert(!TLosesQualifiersFromTo<FromValueType, ToValueType>::Value, "Conversion loses qualifiers");
+			static_assert(!TLosesQualifiersFromTo_V<FromValueType, ToValueType>, "Conversion loses qualifiers");
 
 			// T&& can only be cast to U&&
 			// http://en.cppreference.com/w/cpp/language/dynamic_cast

@@ -73,7 +73,7 @@ namespace UE_RepLayout_Private
 	struct TRepDataBufferBase
 	{
 		static constexpr ERepDataBufferType Type = DataType;
-		using ConstOrNotVoid = typename TCopyQualifiersFromTo<ConstOrNotType, void>::Type;
+		using ConstOrNotVoid = TCopyQualifiersFromTo_T<ConstOrNotType, void>;
 
 	public:
 

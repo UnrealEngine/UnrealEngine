@@ -139,7 +139,7 @@ class TScriptInterface : public FScriptInterface
 {
 public:
 	using InterfaceType = InInterfaceType;
-	using UObjectType = typename TCopyQualifiersFromTo<InterfaceType, UObject>::Type;
+	using UObjectType = TCopyQualifiersFromTo_T<InterfaceType, UObject>;
 
 	/**
 	 * Default constructor

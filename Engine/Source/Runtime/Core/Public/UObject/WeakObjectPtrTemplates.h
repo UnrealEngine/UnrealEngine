@@ -91,7 +91,7 @@ public:
 	 */
 	template <
 		typename U
-		UE_REQUIRES(!TLosesQualifiersFromTo<U, T>::Value)
+		UE_REQUIRES(!TLosesQualifiersFromTo_V<U, T>)
 	>
 	FORCEINLINE TWeakObjectPtr& operator=(U* Object)
 	{

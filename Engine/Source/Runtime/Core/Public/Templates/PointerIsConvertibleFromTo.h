@@ -27,21 +27,21 @@ namespace UE::Core::Private::PointerIsConvertibleFromTo
 	struct TImpl<From, To, NoCVFrom, NoCVFrom>
 	{
 		// cv T* to cv T* conversions are always allowed as long as no CVs are lost
-		enum { Value = !TLosesQualifiersFromTo<From, To>::Value };
+		enum { Value = !TLosesQualifiersFromTo_V<From, To> };
 	};
 
 	template <typename From, typename To, typename NoCVFrom>
 	struct TImpl<From, To, NoCVFrom, void>
 	{
 		// cv T* to cv void* conversions are always allowed as long as no CVs are lost
-		enum { Value = !TLosesQualifiersFromTo<From, To>::Value };
+		enum { Value = !TLosesQualifiersFromTo_V<From, To> };
 	};
 
 	template <typename From, typename To>
 	struct TImpl<From, To, void, void>
 	{
 		// cv void* to cv void* conversions are always allowed as long as no CVs are lost
-		enum { Value = !TLosesQualifiersFromTo<From, To>::Value };
+		enum { Value = !TLosesQualifiersFromTo_V<From, To> };
 	};
 
 	template <typename From, typename To, typename NoCVTo>

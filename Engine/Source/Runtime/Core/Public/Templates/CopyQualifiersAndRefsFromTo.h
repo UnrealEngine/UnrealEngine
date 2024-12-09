@@ -10,15 +10,15 @@
  * TCopyQualifiersFromTo_T<const T1, T2> == const T2
  * TCopyQualifiersFromTo_T<T1&, const T2> == const T2&
  */
-template <typename From, typename To> struct TCopyQualifiersAndRefsFromTo               { using Type = typename TCopyQualifiersFromTo<From, To>::Type;   };
-template <typename From, typename To> struct TCopyQualifiersAndRefsFromTo<From,   To& > { using Type = typename TCopyQualifiersFromTo<From, To>::Type&;  };
-template <typename From, typename To> struct TCopyQualifiersAndRefsFromTo<From,   To&&> { using Type = typename TCopyQualifiersFromTo<From, To>::Type&&; };
-template <typename From, typename To> struct TCopyQualifiersAndRefsFromTo<From&,  To  > { using Type = typename TCopyQualifiersFromTo<From, To>::Type&;  };
-template <typename From, typename To> struct TCopyQualifiersAndRefsFromTo<From&,  To& > { using Type = typename TCopyQualifiersFromTo<From, To>::Type&;  };
-template <typename From, typename To> struct TCopyQualifiersAndRefsFromTo<From&,  To&&> { using Type = typename TCopyQualifiersFromTo<From, To>::Type&;  };
-template <typename From, typename To> struct TCopyQualifiersAndRefsFromTo<From&&, To  > { using Type = typename TCopyQualifiersFromTo<From, To>::Type&&; };
-template <typename From, typename To> struct TCopyQualifiersAndRefsFromTo<From&&, To& > { using Type = typename TCopyQualifiersFromTo<From, To>::Type&;  };
-template <typename From, typename To> struct TCopyQualifiersAndRefsFromTo<From&&, To&&> { using Type = typename TCopyQualifiersFromTo<From, To>::Type&&; };
+template <typename From, typename To> struct TCopyQualifiersAndRefsFromTo               { using Type = TCopyQualifiersFromTo_T<From, To>;   };
+template <typename From, typename To> struct TCopyQualifiersAndRefsFromTo<From,   To& > { using Type = TCopyQualifiersFromTo_T<From, To>&;  };
+template <typename From, typename To> struct TCopyQualifiersAndRefsFromTo<From,   To&&> { using Type = TCopyQualifiersFromTo_T<From, To>&&; };
+template <typename From, typename To> struct TCopyQualifiersAndRefsFromTo<From&,  To  > { using Type = TCopyQualifiersFromTo_T<From, To>&;  };
+template <typename From, typename To> struct TCopyQualifiersAndRefsFromTo<From&,  To& > { using Type = TCopyQualifiersFromTo_T<From, To>&;  };
+template <typename From, typename To> struct TCopyQualifiersAndRefsFromTo<From&,  To&&> { using Type = TCopyQualifiersFromTo_T<From, To>&;  };
+template <typename From, typename To> struct TCopyQualifiersAndRefsFromTo<From&&, To  > { using Type = TCopyQualifiersFromTo_T<From, To>&&; };
+template <typename From, typename To> struct TCopyQualifiersAndRefsFromTo<From&&, To& > { using Type = TCopyQualifiersFromTo_T<From, To>&;  };
+template <typename From, typename To> struct TCopyQualifiersAndRefsFromTo<From&&, To&&> { using Type = TCopyQualifiersFromTo_T<From, To>&&; };
 
 template <typename From, typename To>
 using TCopyQualifiersAndRefsFromTo_T = typename TCopyQualifiersAndRefsFromTo<From, To>::Type;

@@ -836,8 +836,8 @@ class TMeshAttributesRef
 	template <typename T, typename U> friend class TMeshAttributesRef;
 
 public:
-	using BaseArrayType = typename TCopyQualifiersFromTo<AttributeType, FMeshAttributeArraySetBase>::Type;
-	using ArrayType = typename TCopyQualifiersFromTo<AttributeType, TMeshAttributeArraySet<std::remove_cv_t<AttributeType>>>::Type;
+	using BaseArrayType = TCopyQualifiersFromTo_T<AttributeType, FMeshAttributeArraySetBase>;
+	using ArrayType = TCopyQualifiersFromTo_T<AttributeType, TMeshAttributeArraySet<std::remove_cv_t<AttributeType>>>;
 
 	/** Constructor taking a pointer to a FMeshAttributeArraySetBase */
 	explicit TMeshAttributesRef(BaseArrayType* InArrayPtr = nullptr, uint32 InExtent = 1)
@@ -1040,9 +1040,9 @@ class TMeshAttributesRef<ElementIDType, TArrayView<AttributeType>>
 	template <typename T, typename U> friend class TMeshAttributesRef;
 
 public:
-	using BaseArrayType = typename TCopyQualifiersFromTo<AttributeType, FMeshAttributeArraySetBase>::Type;
-	using BoundedArrayType = typename TCopyQualifiersFromTo<AttributeType, TMeshAttributeArraySet<std::remove_cv_t<AttributeType>>>::Type;
-	using UnboundedArrayType = typename TCopyQualifiersFromTo<AttributeType, TMeshUnboundedAttributeArraySet<std::remove_cv_t<AttributeType>>>::Type;
+	using BaseArrayType = TCopyQualifiersFromTo_T<AttributeType, FMeshAttributeArraySetBase>;
+	using BoundedArrayType = TCopyQualifiersFromTo_T<AttributeType, TMeshAttributeArraySet<std::remove_cv_t<AttributeType>>>;
+	using UnboundedArrayType = TCopyQualifiersFromTo_T<AttributeType, TMeshUnboundedAttributeArraySet<std::remove_cv_t<AttributeType>>>;
 
 	/** Constructor taking a pointer to a TMeshAttributeArraySet */
 	explicit TMeshAttributesRef(BaseArrayType* InArrayPtr = nullptr, uint32 InExtent = 1)
@@ -1316,8 +1316,8 @@ class TMeshAttributesRef<ElementIDType, TArrayAttribute<AttributeType>>
 	template <typename T, typename U> friend class TMeshAttributesRef;
 
 public:
-	using BaseArrayType = typename TCopyQualifiersFromTo<AttributeType, FMeshAttributeArraySetBase>::Type;
-	using ArrayType = typename TCopyQualifiersFromTo<AttributeType, TMeshUnboundedAttributeArraySet<std::remove_cv_t<AttributeType>>>::Type;
+	using BaseArrayType = TCopyQualifiersFromTo_T<AttributeType, FMeshAttributeArraySetBase>;
+	using ArrayType = TCopyQualifiersFromTo_T<AttributeType, TMeshUnboundedAttributeArraySet<std::remove_cv_t<AttributeType>>>;
 
 	/** Constructor taking a pointer to a TMeshUnboundedAttributeArraySet */
 	explicit TMeshAttributesRef(BaseArrayType* InArrayPtr = nullptr, uint32 InExtent = 0)

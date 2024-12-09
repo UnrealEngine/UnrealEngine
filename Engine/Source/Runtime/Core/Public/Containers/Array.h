@@ -317,7 +317,7 @@ namespace UE::Core::Private
 		if constexpr (std::is_same_v<FromAllocatorType, ToAllocatorType> || TCanMoveBetweenAllocators<FromAllocatorType, ToAllocatorType>::Value)
 		{
 			return
-				!TLosesQualifiersFromTo<FromElementType, ToElementType>::Value &&
+				!TLosesQualifiersFromTo_V<FromElementType, ToElementType> &&
 				(
 					std::is_same_v         <const ToElementType, const FromElementType> ||               // The element type of the container must be the same, or...
 					TIsBitwiseConstructible<UnqualifiedToElementType, UnqualifiedFromElementType>::Value // ... the element type of the source container must be bitwise constructible from the element type in the destination container

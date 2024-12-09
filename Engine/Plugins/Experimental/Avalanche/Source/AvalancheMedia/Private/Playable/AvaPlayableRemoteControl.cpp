@@ -25,12 +25,12 @@ namespace UE::AvaPlayableRemoteControl::Private
 	 * @return the entity casted to the desired type if it was derived from it. nullptr otherwise
 	 */
 	template<typename To, typename From>
-	TSharedPtr<typename TCopyQualifiersFromTo<From, To>::Type> CastEntity(const TSharedPtr<From>& InEntity)
+	TSharedPtr<TCopyQualifiersFromTo_T<From, To>> CastEntity(const TSharedPtr<From>& InEntity)
 	{
 		const UScriptStruct* EntityStruct = InEntity.IsValid() ? InEntity->GetStruct() : nullptr;
 		if (EntityStruct && EntityStruct->IsChildOf(To::StaticStruct()))
 		{
-			return StaticCastSharedPtr<typename TCopyQualifiersFromTo<From, To>::Type>(InEntity);
+			return StaticCastSharedPtr<TCopyQualifiersFromTo_T<From, To>>(InEntity);
 		}
 		return nullptr;
 	}

@@ -392,7 +392,7 @@ template <typename AttributeType>
 class TArrayAttribute
 {
 	template <typename T> friend class TArrayAttribute;
-	using ArrayType = typename TCopyQualifiersFromTo<AttributeType, TAttributeArrayContainer<std::remove_cv_t<AttributeType>>>::Type;
+	using ArrayType = TCopyQualifiersFromTo_T<AttributeType, TAttributeArrayContainer<std::remove_cv_t<AttributeType>>>;
 
 public:
 	explicit TArrayAttribute(ArrayType& InArray, int32 InIndex)
