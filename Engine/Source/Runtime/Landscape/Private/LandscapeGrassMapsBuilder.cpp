@@ -8,8 +8,10 @@
 #include "LandscapeProxy.h"
 #include "LandscapeGrassWeightExporter.h"
 #include "MaterialCachedData.h"
+#include "LandscapeEditTypes.h"
 #include "LandscapeGrassType.h"
 #include "LandscapeSubsystem.h"
+#include "Logging/StructuredLog.h"
 #include "EngineUtils.h"
 #include "Materials/MaterialInstance.h"
 #include "Stats/Stats.h"
@@ -1551,7 +1553,13 @@ bool FLandscapeGrassMapsBuilder::FComponentState::IsBeyondEvictionRange(const TA
 
 #if WITH_EDITOR
 
+// Deprecated
 void FLandscapeGrassMapsBuilder::Build()
+{
+	Build(UE::Landscape::EBuildFlags::None);
+}
+
+void FLandscapeGrassMapsBuilder::Build(UE::Landscape::EBuildFlags InBuildFlags)
 {
 	if (World)
 	{
@@ -1560,6 +1568,7 @@ void FLandscapeGrassMapsBuilder::Build()
 
 		// iterate proxies, update grass types and create the list of components to build
 		TArray<TObjectPtr<ULandscapeComponent>> LandscapeComponentsToBuild;
+		TSet<ALandscapeProxy*> LandscapeProxiesToBuild;
 		for (TActorIterator<ALandscapeProxy> ProxyIt(World); ProxyIt; ++ProxyIt)
 		{
 			ALandscapeProxy* Proxy = *ProxyIt;
@@ -1580,6 +1589,7 @@ void FLandscapeGrassMapsBuilder::Build()
 				{
 					Component->MarkPackageDirty();
 					LandscapeComponentsToBuild.Add(Component);
+					LandscapeProxiesToBuild.Add(Proxy);
 				}
 			}
 
@@ -1597,6 +1607,11 @@ void FLandscapeGrassMapsBuilder::Build()
 
 			constexpr bool bMarkDirty = true;
 			BuildGrassMapsNowForComponents(LandscapeComponentsToBuild, &SlowTask, bMarkDirty);
+		}
+
+		if (EnumHasAnyFlags(InBuildFlags, UE::Landscape::EBuildFlags::WriteFinalLog))
+		{
+			UE_LOGFMT_LOC(LogLandscape, Log, "BuildGrassFinalLog", "Build Grass: {NumProxies} landscape {NumProxies}|plural(one=proxy,other=proxies) built.", ("NumProxies", LandscapeProxiesToBuild.Num()));
 		}
 	}
 }

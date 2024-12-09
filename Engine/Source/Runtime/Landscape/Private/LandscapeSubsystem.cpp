@@ -22,6 +22,7 @@
 #include "LandscapeTextureStorageProvider.h"
 #include "LandscapeComponent.h"
 #include "LandscapeGroup.h"
+#include "Logging/StructuredLog.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "WorldPartition/WorldPartitionSubsystem.h"
 #include "ActorPartition/ActorPartitionSubsystem.h"
@@ -79,57 +80,132 @@ DECLARE_CYCLE_STAT(TEXT("LandscapeSubsystem Tick"), STAT_LandscapeSubsystemTick,
 namespace UE::Landscape
 {
 #if WITH_EDITOR
+	bool HasModifiedLandscapes()
+	{
+		if (GEditor)
+		{
+			if (UWorld* World = GEditor->GetEditorWorldContext().World())
+			{
+				if (ULandscapeSubsystem* LandscapeSubsystem = World->GetSubsystem<ULandscapeSubsystem>())
+				{
+					return LandscapeSubsystem->HasModifiedLandscapes();
+				}
+			}
+		}
+
+		return false;
+	}
+
+	void SaveModifiedLandscapes(UE::Landscape::EBuildFlags InBuildFlags)
+	{
+		if (GEditor)
+		{
+			if (UWorld* World = GEditor->GetEditorWorldContext().World())
+			{
+				if (ULandscapeSubsystem* LandscapeSubsystem = World->GetSubsystem<ULandscapeSubsystem>())
+				{
+					LandscapeSubsystem->SaveModifiedLandscapes(InBuildFlags);
+				}
+			}
+		}
+	}
+
+	// Deprecated
 	void MarkModifiedLandscapesAsDirty()
 	{
-		if (UWorld* World = GEditor->GetEditorWorldContext().World())
+		MarkModifiedLandscapesAsDirty(EBuildFlags::None);
+	}
+
+	void MarkModifiedLandscapesAsDirty(EBuildFlags InBuildFlags)
+	{
+		if (GEditor)
 		{
-			if (ULandscapeSubsystem* LandscapeSubsystem = World->GetSubsystem<ULandscapeSubsystem>())
+			if (UWorld* World = GEditor->GetEditorWorldContext().World())
 			{
-				LandscapeSubsystem->MarkModifiedLandscapesAsDirty();
+				if (ULandscapeSubsystem* LandscapeSubsystem = World->GetSubsystem<ULandscapeSubsystem>())
+				{
+					LandscapeSubsystem->MarkModifiedLandscapesAsDirty(InBuildFlags);
+				}
 			}
 		}
 	}
 	
+	// Deprecated
 	void BuildGrassMaps()
 	{
-		if (UWorld* World = GEditor->GetEditorWorldContext().World())
+		BuildGrassMaps(EBuildFlags::None);
+	}
+
+	void BuildGrassMaps(EBuildFlags InBuildFlags)
+	{
+		if (GEditor)
 		{
-			if (ULandscapeSubsystem* LandscapeSubsystem = World->GetSubsystem<ULandscapeSubsystem>())
+			if (UWorld* World = GEditor->GetEditorWorldContext().World())
 			{
-				LandscapeSubsystem->BuildGrassMaps();
+				if (ULandscapeSubsystem* LandscapeSubsystem = World->GetSubsystem<ULandscapeSubsystem>())
+				{
+					LandscapeSubsystem->BuildGrassMaps(InBuildFlags);
+				}
 			}
 		}
 	}
 
+	// Deprecated
 	void BuildPhysicalMaterial()
 	{
-		if (UWorld* World = GEditor->GetEditorWorldContext().World())
+		BuildPhysicalMaterial(EBuildFlags::None);
+	}
+
+	void BuildPhysicalMaterial(EBuildFlags InBuildFlags)
+	{
+		if (GEditor)
 		{
-			if (ULandscapeSubsystem* LandscapeSubsystem = World->GetSubsystem<ULandscapeSubsystem>())
+			if (UWorld* World = GEditor->GetEditorWorldContext().World())
 			{
-				LandscapeSubsystem->BuildPhysicalMaterial();
+				if (ULandscapeSubsystem* LandscapeSubsystem = World->GetSubsystem<ULandscapeSubsystem>())
+				{
+					LandscapeSubsystem->BuildPhysicalMaterial(InBuildFlags);
+				}
 			}
 		}
 	}
 
+	// Deprecated
 	void BuildNanite()
 	{
-		if (UWorld* World = GEditor->GetEditorWorldContext().World())
+		BuildNanite(EBuildFlags::None);
+	}
+
+	void BuildNanite(EBuildFlags InBuildFlags)
+	{
+		if (GEditor)
 		{
-			if (ULandscapeSubsystem* LandscapeSubsystem = World->GetSubsystem<ULandscapeSubsystem>())
+			if (UWorld* World = GEditor->GetEditorWorldContext().World())
 			{
-				LandscapeSubsystem->BuildNanite();
+				if (ULandscapeSubsystem* LandscapeSubsystem = World->GetSubsystem<ULandscapeSubsystem>())
+				{
+					LandscapeSubsystem->BuildNanite(InBuildFlags);
+				}
 			}
 		}
 	}
 
+	// Deprecated
 	void BuildAll()
 	{
-		if (UWorld* World = GEditor->GetEditorWorldContext().World())
+		BuildAll(EBuildFlags::None);
+	}
+
+	void BuildAll(EBuildFlags InBuildFlags)
+	{
+		if (GEditor)
 		{
-			if (ULandscapeSubsystem* LandscapeSubsystem = World->GetSubsystem<ULandscapeSubsystem>())
+			if (UWorld* World = GEditor->GetEditorWorldContext().World())
 			{
-				LandscapeSubsystem->BuildAll();
+				if (ULandscapeSubsystem* LandscapeSubsystem = World->GetSubsystem<ULandscapeSubsystem>())
+				{
+					LandscapeSubsystem->BuildAll(InBuildFlags);
+				}
 			}
 		}
 	}
@@ -150,7 +226,7 @@ void ULandscapeSubsystem::RegisterActor(ALandscapeProxy* Proxy)
 	SUBSYSTEM_DEBUG_LOG_REGISTER(TEXT("ULandscapeSubsystem::RegisterActor %p %s (%s) to subsystem %p in world %p (%s)"),
 		Proxy, *Proxy->GetFullName(), *Proxy->GetClass()->GetName(), this, GetWorld(), *GetWorld()->GetName());
 
-	TObjectPtr<ALandscapeProxy> ProxyPtr(Proxy);
+ 	TObjectPtr<ALandscapeProxy> ProxyPtr(Proxy);
 
 	// in editor we can get multiple registration calls, so ensure we don't register more than once
 	if (Proxy->bIsRegisteredWithSubsystem)
@@ -311,7 +387,7 @@ void ULandscapeSubsystem::Deinitialize()
 	Scalability::OnScalabilitySettingsChanged.Remove(OnScalabilityChangedHandle);
 	
 #if WITH_EDITOR
-
+	
 	while (NaniteBuildsInFlight != 0)
 	{
 		ENamedThreads::Type CurrentThread = FTaskGraphInterface::Get().GetCurrentThreadIfKnown();
@@ -501,7 +577,7 @@ void ULandscapeSubsystem::Tick(float DeltaTime)
 		const bool bNewShowCollisions = NumViewsWithShowCollision > 0;
 		const bool bShowCollisionChanged = (bNewShowCollisions != bAnyViewShowCollisions);
 		bAnyViewShowCollisions = bNewShowCollisions;
-
+        
 		if (bShowCollisionChanged)
 		{
 			for (ULandscapeHeightfieldCollisionComponent* LandscapeHeightfieldCollisionComponent : TObjectRange<ULandscapeHeightfieldCollisionComponent>(RF_ClassDefaultObject | RF_ArchetypeObject, true, EInternalObjectFlags::Garbage))
@@ -798,24 +874,70 @@ void ULandscapeSubsystem::TickEdgeFixup()
 }
 
 #if WITH_EDITOR
+
+// Deprecated
 void ULandscapeSubsystem::BuildAll()
 {
-	// This is a deliberate action, make sure to flush all packages that are 'pending dirty' :
-	MarkModifiedLandscapesAsDirty();
-
-	BuildGrassMaps();
-	BuildPhysicalMaterial();
-	BuildNanite();
+	BuildAll(UE::Landscape::EBuildFlags::None);
 }
 
+void ULandscapeSubsystem::BuildAll(UE::Landscape::EBuildFlags InBuildFlags)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(ULandscapeSubsystem::BuildAll);
+
+	// This is a deliberate action, make sure to flush all packages that are 'pending dirty' :
+	MarkModifiedLandscapesAsDirty(InBuildFlags);
+
+	BuildGrassMaps(InBuildFlags);
+	BuildPhysicalMaterial(InBuildFlags);
+	BuildNanite(InBuildFlags);
+
+	if (EnumHasAnyFlags(InBuildFlags, UE::Landscape::EBuildFlags::WriteFinalLog))
+	{
+		UE_LOGFMT_LOC(LogLandscape, Log, "BuildAllFinalLog", "Build All operation done.");
+	}
+}
+
+// Deprecated
 void ULandscapeSubsystem::BuildGrassMaps()
 {
-	GrassMapsBuilder->Build();
+	BuildGrassMaps(UE::Landscape::EBuildFlags::None);
 }
 
+void ULandscapeSubsystem::BuildGrassMaps(UE::Landscape::EBuildFlags InBuildFlags)
+{
+	GrassMapsBuilder->Build(InBuildFlags);
+}
+
+// Deprecated
 void ULandscapeSubsystem::BuildPhysicalMaterial()
 {
-	PhysicalMaterialBuilder->Rebuild();
+	BuildPhysicalMaterial(UE::Landscape::EBuildFlags::None);
+}
+
+void ULandscapeSubsystem::BuildPhysicalMaterial(UE::Landscape::EBuildFlags InBuildFlags)
+{
+	PhysicalMaterialBuilder->Build(InBuildFlags);
+}
+
+TSet<UPackage*> ULandscapeSubsystem::GetDirtyLandscapeProxyPackages() const
+{
+	TSet<UPackage*> DirtyPackages;
+	ForEachLandscapeInfo([&](ULandscapeInfo* LandscapeInfo)
+		{
+			LandscapeInfo->ForEachLandscapeProxy([&](const ALandscapeProxy* LandscapeProxy)
+				{
+					UPackage* Package = LandscapeProxy->GetPackage();
+					if (Package->IsDirty())
+					{
+						DirtyPackages.Add(Package);
+					}
+					return true;
+				});
+			return true;
+		});
+
+	return DirtyPackages;
 }
 
 // Deprecated :
@@ -877,9 +999,17 @@ TArray<TTuple<ALandscapeProxy*, UE::Landscape::EOutdatedDataFlags>> ULandscapeSu
 	return OutdatedProxies;
 }
 
+// Deprecated
 void ULandscapeSubsystem::BuildNanite(TArrayView<ALandscapeProxy*> InProxiesToBuild, bool bForceRebuild)
 {
+	BuildNanite(bForceRebuild ? UE::Landscape::EBuildFlags::ForceRebuild : UE::Landscape::EBuildFlags::None, InProxiesToBuild);
+}
+
+void ULandscapeSubsystem::BuildNanite(UE::Landscape::EBuildFlags InBuildFlags, TArrayView<ALandscapeProxy*> InProxiesToBuild)
+{
 	TRACE_CPUPROFILER_EVENT_SCOPE(ULandscapeSubsystem::BuildNanite);
+
+	const bool bForceRebuild = EnumHasAnyFlags(InBuildFlags, UE::Landscape::EBuildFlags::ForceRebuild);
 
 	UWorld* World = GetWorld();
 	if (!World || World->IsGameWorld())
@@ -946,7 +1076,7 @@ void ULandscapeSubsystem::BuildNanite(TArrayView<ALandscapeProxy*> InProxiesToBu
 	int32 LastRemainingMeshes = NaniteBuildsInFlight.load();
 	int32 TotalMeshes = LastRemainingMeshes;
 	FScopedSlowTask SlowTask(TotalMeshes, (LOCTEXT("Landscape_BuildNanite", "Building Nanite Landscape Meshes")));
-	// todo [don.boogert] - need mechanism to abort all the current work here
+	// todo [don.boogert] - need mechanism to abort all the current work here : the cancellation should also lead to a different final log message...
 	const bool bShowCancelButton = false;
 	SlowTask.MakeDialog(bShowCancelButton);
 
@@ -962,6 +1092,11 @@ void ULandscapeSubsystem::BuildNanite(TArrayView<ALandscapeProxy*> InProxiesToBu
 		FAssetCompilingManager::Get().ProcessAsyncTasks();
 		SlowTask.EnterProgressFrame(MeshesProcessed, FText::Format(LOCTEXT("Landscape_BuildNaniteProgress", "Building Nanite Landscape Mesh ({0} of {1})"), FText::AsNumber(TotalMeshes - LastRemainingMeshes), FText::AsNumber(SlowTask.TotalAmountOfWork)));
 	}
+
+	if (EnumHasAnyFlags(InBuildFlags, UE::Landscape::EBuildFlags::WriteFinalLog))
+	{
+		UE_LOGFMT_LOC(LogLandscape, Log, "BuildNaniteFinalLog", "Build Nanite: {NumProxies} landscape {NumProxies}|plural(one=proxy,other=proxies) built.", ("NumProxies", FinalProxiesToBuild.Num()));
+	}
 }
 
 bool ULandscapeSubsystem::GetDirtyOnlyInMode() const
@@ -971,7 +1106,13 @@ bool ULandscapeSubsystem::GetDirtyOnlyInMode() const
 		|| (Settings->LandscapeDirtyingMode == ELandscapeDirtyingMode::InLandscapeModeAndUserTriggeredChanges);
 }
 
+// Deprecated
 void ULandscapeSubsystem::SaveModifiedLandscapes()
+{	
+	SaveModifiedLandscapes(UE::Landscape::EBuildFlags::None);
+}
+
+void ULandscapeSubsystem::SaveModifiedLandscapes(UE::Landscape::EBuildFlags InBuildFlags)
 {	
 	TSet<UPackage*> SetDirtyPackages;
 	TSet<FName> PackagesToSave;
@@ -1011,6 +1152,7 @@ void ULandscapeSubsystem::SaveModifiedLandscapes()
 		});
 
 	// If Package wasn't saved it is still in the LandscapeInfo ModifiedPackage list, set its dirty flag back to false.
+	int32 NumPackagesNotProcessed = 0;
 	ForEachLandscapeInfo([&](ULandscapeInfo* LandscapeInfo)
 	{
 		for (UPackage* ModifiedPackage : LandscapeInfo->GetModifiedPackages())
@@ -1018,20 +1160,40 @@ void ULandscapeSubsystem::SaveModifiedLandscapes()
 			if (SetDirtyPackages.Contains(ModifiedPackage))
 			{
 				ModifiedPackage->SetDirtyFlag(false);
+				++NumPackagesNotProcessed;
 			}
 		}
 		return true;
 	});
+
+	if (EnumHasAnyFlags(InBuildFlags, UE::Landscape::EBuildFlags::WriteFinalLog))
+	{
+		check(NumPackagesNotProcessed <= PackagesToSave.Num());
+		UE_LOGFMT_LOC(LogLandscape, Log, "SaveModifiedLandscapesFinalLog", "Save Modified Landscapes : {NumPackagesToSave} landscape {NumPackagesToSave}|plural(one=proxy,other=proxies) considered : {NumPackagesSaved} saved ({NumPackagesNotProcessed} skipped).", 
+			("NumPackagesToSave", PackagesToSave.Num()), ("NumPackagesSaved", (PackagesToSave.Num() - NumPackagesNotProcessed)), ("NumPackagesNotProcessed", NumPackagesNotProcessed));
+	}
 }
 
+// Deprecated
 void ULandscapeSubsystem::MarkModifiedLandscapesAsDirty()
 {
+	MarkModifiedLandscapesAsDirty(UE::Landscape::EBuildFlags::None);
+}
+
+void ULandscapeSubsystem::MarkModifiedLandscapesAsDirty(UE::Landscape::EBuildFlags InBuildFlags)
+{
+	int32 NumDirtied = 0;
 	// Flush all packages that are pending mark for dirty : 
-	ForEachLandscapeInfo([&](ULandscapeInfo* LandscapeInfo)
+	ForEachLandscapeInfo([InBuildFlags, &NumDirtied](ULandscapeInfo* LandscapeInfo)
 	{
-		LandscapeInfo->MarkModifiedPackagesAsDirty();
+		NumDirtied += LandscapeInfo->MarkModifiedPackagesAsDirty();
 		return true;
 	});
+
+	if (EnumHasAnyFlags(InBuildFlags, UE::Landscape::EBuildFlags::WriteFinalLog))
+	{
+		UE_LOGFMT_LOC(LogLandscape, Log, "MarkModifiedLandscapesAsDirtyFinalLog", "Mark Modified Landscapes Dirty : {NumProxies} {NumProxies}|plural(one=proxy,other=proxies) made dirty.", ("NumProxies", NumDirtied));
+	}
 }
 
 bool ULandscapeSubsystem::HasModifiedLandscapes() const
@@ -1118,13 +1280,23 @@ bool ULandscapeSubsystem::GetActionableMessage(FActionableMessage& OutActionable
 	}
 	});
 	
+	auto LogFinalNumberOfDirtyProxies = [this]() 
+		{
+			const int32 NumDirtyProxies = GetDirtyLandscapeProxyPackages().Num();
+			UE_LOGFMT_LOC(LogLandscape, Log, "BuildFinalNumberOfDirtyProxies", "{NumProxies} landscape {NumProxies}|plural(one=proxy,other=proxies) now need to be saved.", ("NumProxies", NumDirtyProxies));
+		};
+
 	// If more than 1 action is required, go with a BuildAll action
 	if (FMath::CountBits(static_cast<uint64>(OutdatedFlagsUnion)) > 1)
 	{
 		OutActionableMessage.Message = FText::Format(LOCTEXT("SeveralLandscapeDataOutdated.Message", "{0} Landscape {0}|plural(one=actor,other=actors) {0}|plural(one=is,other=are) out of date and {0}|plural(one=needs,other=need) to be rebuilt"), NumTotalOutdatedProxy);;
 		OutActionableMessage.Tooltip = DefaultTooltip;
 		OutActionableMessage.ActionMessage = DefaultActionMessage;
-		OutActionableMessage.ActionCallback = UE::Landscape::BuildAll;
+		OutActionableMessage.ActionCallback = [LogFinalNumberOfDirtyProxies]()
+			{
+				UE::Landscape::BuildAll(UE::Landscape::EBuildFlags::WriteFinalLog);
+				LogFinalNumberOfDirtyProxies();
+			};
 
 		return true;
 	}
@@ -1134,7 +1306,11 @@ bool ULandscapeSubsystem::GetActionableMessage(FActionableMessage& OutActionable
 		OutActionableMessage.Message = FText::Format(LOCTEXT("GRASS_MAPS_NEED_TO_BE_REBUILT_FMT", "{0} Landscape {0}|plural(one=actor,other=actors) with grass maps {0}|plural(one=needs,other=need) to be rebuilt"), OutdatedProxiesCount);
 		OutActionableMessage.Tooltip = DefaultTooltip;
 		OutActionableMessage.ActionMessage = DefaultActionMessage;
-		OutActionableMessage.ActionCallback = UE::Landscape::BuildGrassMaps;
+		OutActionableMessage.ActionCallback = [LogFinalNumberOfDirtyProxies]()
+			{
+				UE::Landscape::BuildGrassMaps(UE::Landscape::EBuildFlags::WriteFinalLog);
+				LogFinalNumberOfDirtyProxies();
+			};
 
 		return true;
 	}
@@ -1144,7 +1320,11 @@ bool ULandscapeSubsystem::GetActionableMessage(FActionableMessage& OutActionable
 		OutActionableMessage.Message = FText::Format(LOCTEXT("LANDSCAPE_PHYSICALMATERIAL_NEED_TO_BE_REBUILT_FMT", "{0} Landscape {0}|plural(one=actor,other=actors) with physical materials {0}|plural(one=needs,other=need) to be rebuilt"), OutdatedProxiesCount);
 		OutActionableMessage.Tooltip = DefaultTooltip;
 		OutActionableMessage.ActionMessage = DefaultActionMessage;
-		OutActionableMessage.ActionCallback = UE::Landscape::BuildPhysicalMaterial;
+		OutActionableMessage.ActionCallback = [LogFinalNumberOfDirtyProxies]()
+			{
+				UE::Landscape::BuildPhysicalMaterial(UE::Landscape::EBuildFlags::WriteFinalLog);
+				LogFinalNumberOfDirtyProxies();
+			};
 
 		return true;
 	}
@@ -1154,7 +1334,11 @@ bool ULandscapeSubsystem::GetActionableMessage(FActionableMessage& OutActionable
 		OutActionableMessage.Message = FText::Format(LOCTEXT("LANDSCAPE_NANITE_MESHES_NEED_TO_BE_REBUILT_FMT", "{0} Landscape {0}|plural(one=actor,other=actors) with Nanite meshes {0}|plural(one=needs,other=need) to be rebuilt"), OutdatedProxiesCount);
 		OutActionableMessage.Tooltip = DefaultTooltip;
 		OutActionableMessage.ActionMessage = DefaultActionMessage;
-		OutActionableMessage.ActionCallback = UE::Landscape::BuildNanite;
+		OutActionableMessage.ActionCallback = [LogFinalNumberOfDirtyProxies]()
+			{ 
+				UE::Landscape::BuildNanite(UE::Landscape::EBuildFlags::WriteFinalLog); 
+				LogFinalNumberOfDirtyProxies();
+			};
 
 		return true;
 	}
@@ -1164,7 +1348,11 @@ bool ULandscapeSubsystem::GetActionableMessage(FActionableMessage& OutActionable
 		OutActionableMessage.Message = FText::Format(LOCTEXT("LandscapeModified.Message", "{0} Landscape {0}|plural(one=actor,other=actors) {0}|plural(one=is,other=are) out of date and {0}|plural(one=needs,other=need) to be rebuilt"), OutdatedProxiesCount);
 		OutActionableMessage.Tooltip = LOCTEXT("LandscapeModified.Tooltip", "The Landscape actors visible in your level have been modified as a result of changes to other assets.\nThese changes need to be applied to the Landscape assets.");
 		OutActionableMessage.ActionMessage = LOCTEXT("LandscapeModified.Action", "Update");
-		OutActionableMessage.ActionCallback = UE::Landscape::MarkModifiedLandscapesAsDirty;
+		OutActionableMessage.ActionCallback = [LogFinalNumberOfDirtyProxies]()
+			{ 
+				UE::Landscape::MarkModifiedLandscapesAsDirty(UE::Landscape::EBuildFlags::WriteFinalLog); 
+				LogFinalNumberOfDirtyProxies();
+			};
 
 		return true;
 	}
