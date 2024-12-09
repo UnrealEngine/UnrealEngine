@@ -5,7 +5,7 @@
 #include "CoreTypes.h"
 
 // TraceInsightsCore
-#include "InsightsCore/Table/ViewModels/BaseTreeNode.h"
+#include "InsightsCore/Table/ViewModels/TableTreeNode.h"
 #include "InsightsCore/Table/ViewModels/TreeNodeGrouping.h"
 
 namespace TraceServices { struct FStackFrame; }

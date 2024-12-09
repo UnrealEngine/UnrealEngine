@@ -80,8 +80,6 @@ FMemAllocTable::~FMemAllocTable()
 
 void FMemAllocTable::Reset()
 {
-	//...
-
 	FTable::Reset();
 
 	AddDefaultColumns();
@@ -91,6 +89,28 @@ void FMemAllocTable::Reset()
 
 void FMemAllocTable::AddDefaultColumns()
 {
+	class FAggregatedValueGetter : public FTableCellValueGetter
+	{
+	public:
+		virtual const TOptional<FTableCellValue> GetNodeValue(const FBaseTreeNode& Node) const
+		{
+			return TOptional<FTableCellValue>();
+		}
+
+		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const override
+		{
+			if (Node.IsGroup() && Node.Is<FTableTreeNode>())
+			{
+				const FTableTreeNode& TableTreeNode = Node.As<FTableTreeNode>();
+				if (TableTreeNode.HasAggregatedValue(Column.GetId()))
+				{
+					return TableTreeNode.GetAggregatedValue(Column.GetId());
+				}
+			}
+			return GetNodeValue(Node);
+		}
+	};
+
 	//////////////////////////////////////////////////
 	// Hierarchy Column
 	{
@@ -98,11 +118,11 @@ void FMemAllocTable::AddDefaultColumns()
 		const TCHAR* HierarchyColumnName = nullptr;
 		AddHierarchyColumn(HierarchyColumnIndex, HierarchyColumnName);
 
-		const TSharedRef<FTableColumn>& ColumnRef = GetColumns()[0];
-		ColumnRef->SetInitialWidth(200.0f);
-		ColumnRef->SetShortName(LOCTEXT("AllocationColumnName", "Hierarchy"));
-		ColumnRef->SetTitleName(LOCTEXT("AllocationColumnTitle", "Allocation Hierarchy"));
-		ColumnRef->SetDescription(LOCTEXT("AllocationColumnDesc", "Hierarchy of the allocation's tree"));
+		FTableColumn& HierarchyColumn = *GetColumns()[0];
+		HierarchyColumn.SetInitialWidth(200.0f);
+		HierarchyColumn.SetShortName(LOCTEXT("AllocationColumnName", "Hierarchy"));
+		HierarchyColumn.SetTitleName(LOCTEXT("AllocationColumnTitle", "Allocation Hierarchy"));
+		HierarchyColumn.SetDescription(LOCTEXT("AllocationColumnDesc", "Hierarchy of the allocation's tree"));
 	}
 
 	int32 ColumnIndex = 0;
@@ -126,29 +146,20 @@ void FMemAllocTable::AddDefaultColumns()
 
 		Column.SetDataType(ETableCellDataType::Int64);
 
-		class FMemAllocStartEventIndexValueGetter : public FTableCellValueGetter
+		class FMemAllocStartEventIndexValueGetter : public FAggregatedValueGetter
 		{
 		public:
-			virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const override
+			virtual const TOptional<FTableCellValue> GetNodeValue(const FBaseTreeNode& Node) const override
 			{
-				if (Node.IsGroup())
+				if (Node.Is<FMemAllocNode>())
 				{
-					const FTableTreeNode& NodePtr = static_cast<const FTableTreeNode&>(Node);
-					if (NodePtr.HasAggregatedValue(Column.GetId()))
-					{
-						return NodePtr.GetAggregatedValue(Column.GetId());
-					}
-				}
-				else //if (Node->Is<FMemAllocNode>())
-				{
-					const FMemAllocNode& MemAllocNode = static_cast<const FMemAllocNode&>(Node);
+					const FMemAllocNode& MemAllocNode = Node.As<FMemAllocNode>();
 					const FMemoryAlloc* Alloc = MemAllocNode.GetMemAlloc();
 					if (Alloc)
 					{
 						return FTableCellValue(Alloc->GetStartEventIndex());
 					}
 				}
-
 				return TOptional<FTableCellValue>();
 			}
 		};
@@ -184,29 +195,20 @@ void FMemAllocTable::AddDefaultColumns()
 
 		Column.SetDataType(ETableCellDataType::Int64);
 
-		class FMemAllocEndEventIndexValueGetter : public FTableCellValueGetter
+		class FMemAllocEndEventIndexValueGetter : public FAggregatedValueGetter
 		{
 		public:
-			virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const override
+			virtual const TOptional<FTableCellValue> GetNodeValue(const FBaseTreeNode& Node) const override
 			{
-				if (Node.IsGroup())
+				if (Node.Is<FMemAllocNode>())
 				{
-					const FTableTreeNode& NodePtr = static_cast<const FTableTreeNode&>(Node);
-					if (NodePtr.HasAggregatedValue(Column.GetId()))
-					{
-						return NodePtr.GetAggregatedValue(Column.GetId());
-					}
-				}
-				else //if (Node->Is<FMemAllocNode>())
-				{
-					const FMemAllocNode& MemAllocNode = static_cast<const FMemAllocNode&>(Node);
+					const FMemAllocNode& MemAllocNode = Node.As<FMemAllocNode>();
 					const FMemoryAlloc* Alloc = MemAllocNode.GetMemAlloc();
 					if (Alloc)
 					{
 						return FTableCellValue(Alloc->GetEndEventIndex());
 					}
 				}
-
 				return TOptional<FTableCellValue>();
 			}
 		};
@@ -242,29 +244,20 @@ void FMemAllocTable::AddDefaultColumns()
 
 		Column.SetDataType(ETableCellDataType::Int64);
 
-		class FMemAllocEventDistanceValueGetter : public FTableCellValueGetter
+		class FMemAllocEventDistanceValueGetter : public FAggregatedValueGetter
 		{
 		public:
-			virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const override
+			virtual const TOptional<FTableCellValue> GetNodeValue(const FBaseTreeNode& Node) const override
 			{
-				if (Node.IsGroup())
+				if (Node.Is<FMemAllocNode>())
 				{
-					const FTableTreeNode& NodePtr = static_cast<const FTableTreeNode&>(Node);
-					if (NodePtr.HasAggregatedValue(Column.GetId()))
-					{
-						return NodePtr.GetAggregatedValue(Column.GetId());
-					}
-				}
-				else //if (Node->Is<FMemAllocNode>())
-				{
-					const FMemAllocNode& MemAllocNode = static_cast<const FMemAllocNode&>(Node);
+					const FMemAllocNode& MemAllocNode = Node.As<FMemAllocNode>();
 					const FMemoryAlloc* Alloc = MemAllocNode.GetMemAlloc();
 					if (Alloc)
 					{
 						return FTableCellValue(Alloc->GetEventDistance());
 					}
 				}
-
 				return TOptional<FTableCellValue>();
 			}
 		};
@@ -300,29 +293,20 @@ void FMemAllocTable::AddDefaultColumns()
 
 		Column.SetDataType(ETableCellDataType::Double);
 
-		class FMemAllocStartTimeValueGetter : public FTableCellValueGetter
+		class FMemAllocStartTimeValueGetter : public FAggregatedValueGetter
 		{
 		public:
-			virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const override
+			virtual const TOptional<FTableCellValue> GetNodeValue(const FBaseTreeNode& Node) const override
 			{
-				if (Node.IsGroup())
+				if (Node.Is<FMemAllocNode>())
 				{
-					const FTableTreeNode& NodePtr = static_cast<const FTableTreeNode&>(Node);
-					if (NodePtr.HasAggregatedValue(Column.GetId()))
-					{
-						return NodePtr.GetAggregatedValue(Column.GetId());
-					}
-				}
-				else //if (Node->Is<FMemAllocNode>())
-				{
-					const FMemAllocNode& MemAllocNode = static_cast<const FMemAllocNode&>(Node);
+					const FMemAllocNode& MemAllocNode = Node.As<FMemAllocNode>();
 					const FMemoryAlloc* Alloc = MemAllocNode.GetMemAlloc();
 					if (Alloc)
 					{
 						return FTableCellValue(Alloc->GetStartTime());
 					}
 				}
-
 				return TOptional<FTableCellValue>();
 			}
 		};
@@ -361,29 +345,20 @@ void FMemAllocTable::AddDefaultColumns()
 
 		Column.SetDataType(ETableCellDataType::Double);
 
-		class FMemAllocEndTimeValueGetter : public FTableCellValueGetter
+		class FMemAllocEndTimeValueGetter : public FAggregatedValueGetter
 		{
 		public:
-			virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const override
+			virtual const TOptional<FTableCellValue> GetNodeValue(const FBaseTreeNode& Node) const override
 			{
-				if (Node.IsGroup())
+				if (Node.Is<FMemAllocNode>())
 				{
-					const FTableTreeNode& NodePtr = static_cast<const FTableTreeNode&>(Node);
-					if (NodePtr.HasAggregatedValue(Column.GetId()))
-					{
-						return NodePtr.GetAggregatedValue(Column.GetId());
-					}
-				}
-				else //if (Node->Is<FMemAllocNode>())
-				{
-					const FMemAllocNode& MemAllocNode = static_cast<const FMemAllocNode&>(Node);
+					const FMemAllocNode& MemAllocNode = Node.As<FMemAllocNode>();
 					const FMemoryAlloc* Alloc = MemAllocNode.GetMemAlloc();
 					if (Alloc)
 					{
 						return FTableCellValue(Alloc->GetEndTime());
 					}
 				}
-
 				return TOptional<FTableCellValue>();
 			}
 		};
@@ -422,29 +397,20 @@ void FMemAllocTable::AddDefaultColumns()
 
 		Column.SetDataType(ETableCellDataType::Double);
 
-		class FMemAllocDurationValueGetter : public FTableCellValueGetter
+		class FMemAllocDurationValueGetter : public FAggregatedValueGetter
 		{
 		public:
-			virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const override
+			virtual const TOptional<FTableCellValue> GetNodeValue(const FBaseTreeNode& Node) const override
 			{
-				if (Node.IsGroup())
+				if (Node.Is<FMemAllocNode>())
 				{
-					const FTableTreeNode& NodePtr = static_cast<const FTableTreeNode&>(Node);
-					if (NodePtr.HasAggregatedValue(Column.GetId()))
-					{
-						return NodePtr.GetAggregatedValue(Column.GetId());
-					}
-				}
-				else //if (Node->Is<FMemAllocNode>())
-				{
-					const FMemAllocNode& MemAllocNode = static_cast<const FMemAllocNode&>(Node);
+					const FMemAllocNode& MemAllocNode = Node.As<FMemAllocNode>();
 					const FMemoryAlloc* Alloc = MemAllocNode.GetMemAlloc();
 					if (Alloc)
 					{
 						return FTableCellValue(Alloc->GetDuration());
 					}
 				}
-
 				return TOptional<FTableCellValue>();
 			}
 		};
@@ -481,29 +447,20 @@ void FMemAllocTable::AddDefaultColumns()
 
 		Column.SetDataType(ETableCellDataType::Int64);
 
-		class FAllocThreadValueGetter : public FTableCellValueGetter
+		class FAllocThreadValueGetter : public FAggregatedValueGetter
 		{
 		public:
-			virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const override
+			virtual const TOptional<FTableCellValue> GetNodeValue(const FBaseTreeNode& Node) const override
 			{
-				if (Node.IsGroup())
+				if (Node.Is<FMemAllocNode>())
 				{
-					const FTableTreeNode& NodePtr = static_cast<const FTableTreeNode&>(Node);
-					if (NodePtr.HasAggregatedValue(Column.GetId()))
-					{
-						return NodePtr.GetAggregatedValue(Column.GetId());
-					}
-				}
-				else //if (Node->Is<FMemAllocNode>())
-				{
-					const FMemAllocNode& MemAllocNode = static_cast<const FMemAllocNode&>(Node);
+					const FMemAllocNode& MemAllocNode = Node.As<FMemAllocNode>();
 					const FMemoryAlloc* Alloc = MemAllocNode.GetMemAlloc();
 					if (Alloc)
 					{
 						return FTableCellValue(static_cast<int64>(Alloc->GetAllocThreadId()));
 					}
 				}
-
 				return TOptional<FTableCellValue>();
 			}
 		};
@@ -537,29 +494,20 @@ void FMemAllocTable::AddDefaultColumns()
 
 		Column.SetDataType(ETableCellDataType::Int64);
 
-		class FAllocThreadValueGetter : public FTableCellValueGetter
+		class FAllocThreadValueGetter : public FAggregatedValueGetter
 		{
 		public:
-			virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const override
+			virtual const TOptional<FTableCellValue> GetNodeValue(const FBaseTreeNode& Node) const override
 			{
-				if (Node.IsGroup())
+				if (Node.Is<FMemAllocNode>())
 				{
-					const FTableTreeNode& NodePtr = static_cast<const FTableTreeNode&>(Node);
-					if (NodePtr.HasAggregatedValue(Column.GetId()))
-					{
-						return NodePtr.GetAggregatedValue(Column.GetId());
-					}
-				}
-				else //if (Node->Is<FMemAllocNode>())
-				{
-					const FMemAllocNode& MemAllocNode = static_cast<const FMemAllocNode&>(Node);
+					const FMemAllocNode& MemAllocNode = Node.As<FMemAllocNode>();
 					const FMemoryAlloc* Alloc = MemAllocNode.GetMemAlloc();
 					if (Alloc)
 					{
 						return FTableCellValue(static_cast<int64>(Alloc->GetFreeThreadId()));
 					}
 				}
-
 				return TOptional<FTableCellValue>();
 			}
 		};
@@ -593,29 +541,20 @@ void FMemAllocTable::AddDefaultColumns()
 
 		Column.SetDataType(ETableCellDataType::Int64);
 
-		class FMemAllocAddressValueGetter : public FTableCellValueGetter
+		class FMemAllocAddressValueGetter : public FAggregatedValueGetter
 		{
 		public:
-			virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const override
+			virtual const TOptional<FTableCellValue> GetNodeValue(const FBaseTreeNode& Node) const override
 			{
-				if (Node.IsGroup())
+				if (Node.Is<FMemAllocNode>())
 				{
-					const FTableTreeNode& NodePtr = static_cast<const FTableTreeNode&>(Node);
-					if (NodePtr.HasAggregatedValue(Column.GetId()))
-					{
-						return NodePtr.GetAggregatedValue(Column.GetId());
-					}
-				}
-				else //if (Node->Is<FMemAllocNode>())
-				{
-					const FMemAllocNode& MemAllocNode = static_cast<const FMemAllocNode&>(Node);
+					const FMemAllocNode& MemAllocNode = Node.As<FMemAllocNode>();
 					const FMemoryAlloc* Alloc = MemAllocNode.GetMemAlloc();
 					if (Alloc)
 					{
 						return FTableCellValue(static_cast<int64>(Alloc->GetAddress()));
 					}
 				}
-
 				return TOptional<FTableCellValue>();
 			}
 		};
@@ -649,30 +588,21 @@ void FMemAllocTable::AddDefaultColumns()
 
 		Column.SetDataType(ETableCellDataType::Int64);
 
-		class FMemAllocPageValueGetter : public FTableCellValueGetter
+		class FMemAllocPageValueGetter : public FAggregatedValueGetter
 		{
 		public:
-			virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const override
+			virtual const TOptional<FTableCellValue> GetNodeValue(const FBaseTreeNode& Node) const override
 			{
-				if (Node.IsGroup())
+				if (Node.Is<FMemAllocNode>())
 				{
-					const FTableTreeNode& NodePtr = static_cast<const FTableTreeNode&>(Node);
-					if (NodePtr.HasAggregatedValue(Column.GetId()))
-					{
-						return NodePtr.GetAggregatedValue(Column.GetId());
-					}
-				}
-				else
-				{
-					const FMemAllocNode& MemAllocNode = static_cast<const FMemAllocNode&>(Node);
-					const FMemAllocTable& MemAllocTable = MemAllocNode.GetMemTableChecked();
+					const FMemAllocNode& MemAllocNode = Node.As<FMemAllocNode>();
 					const FMemoryAlloc* Alloc = MemAllocNode.GetMemAlloc();
 					if (Alloc)
 					{
+						const FMemAllocTable& MemAllocTable = MemAllocNode.GetMemTableChecked();
 						return FTableCellValue(static_cast<int64>(MemAllocTable.GetAddressPage(Alloc->GetAddress())));
 					}
 				}
-
 				return TOptional<FTableCellValue>();
 			}
 		};
@@ -706,29 +636,20 @@ void FMemAllocTable::AddDefaultColumns()
 
 		Column.SetDataType(ETableCellDataType::Int64);
 
-		class FMemAllocCountValueGetter : public FTableCellValueGetter
+		class FMemAllocCountValueGetter : public FAggregatedValueGetter
 		{
 		public:
-			virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const override
+			virtual const TOptional<FTableCellValue> GetNodeValue(const FBaseTreeNode& Node) const override
 			{
-				if (Node.IsGroup())
+				if (Node.Is<FMemAllocNode>())
 				{
-					const FTableTreeNode& NodePtr = static_cast<const FTableTreeNode&>(Node);
-					if (NodePtr.HasAggregatedValue(Column.GetId()))
-					{
-						return NodePtr.GetAggregatedValue(Column.GetId());
-					}
-				}
-				else //if (Node->Is<FMemAllocNode>())
-				{
-					const FMemAllocNode& MemAllocNode = static_cast<const FMemAllocNode&>(Node);
+					const FMemAllocNode& MemAllocNode = Node.As<FMemAllocNode>();
 					const FMemoryAlloc* Alloc = MemAllocNode.GetMemAlloc();
 					if (Alloc)
 					{
 						return FTableCellValue(static_cast<int64>(1));
 					}
 				}
-
 				return TOptional<FTableCellValue>();
 			}
 		};
@@ -765,33 +686,23 @@ void FMemAllocTable::AddDefaultColumns()
 
 		Column.SetDataType(ETableCellDataType::Int64);
 
-		class FSwapCompressedSizeColumnValueGetter : public FTableCellValueGetter
+		class FSwapCompressedSizeColumnValueGetter : public FAggregatedValueGetter
 		{
 		public:
-			virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const override
+			virtual const TOptional<FTableCellValue> GetNodeValue(const FBaseTreeNode& Node) const override
 			{
-				if (Node.IsGroup())
+				if (Node.Is<FMemAllocNode>())
 				{
-					const FTableTreeNode& NodePtr = static_cast<const FTableTreeNode&>(Node);
-					if (NodePtr.HasAggregatedValue(Column.GetId()))
-					{
-						return NodePtr.GetAggregatedValue(Column.GetId());
-					}
-				}
-				else if (Node.Is<FMemAllocNode>())
-				{
-					const FMemAllocNode& MemAllocNode = static_cast<const FMemAllocNode&>(Node);
+					const FMemAllocNode& MemAllocNode = Node.As<FMemAllocNode>();
 					const FMemoryAlloc* Alloc = MemAllocNode.GetMemAlloc();
 					if (Alloc && Alloc->IsSwap())
 					{
 						return FTableCellValue(static_cast<int64>(Alloc->GetSize()));
 					}
 				}
-
 				return TOptional<FTableCellValue>();
 			}
 		};
-
 		TSharedRef<ITableCellValueGetter> Getter = MakeShared<FSwapCompressedSizeColumnValueGetter>();
 		Column.SetValueGetter(Getter);
 
@@ -828,29 +739,19 @@ void FMemAllocTable::AddDefaultColumns()
 
 		Column.SetDataType(ETableCellDataType::Int64);
 
-		class FSizeInSwapColumnValueGetter : public FTableCellValueGetter
+		class FSizeInSwapColumnValueGetter : public FAggregatedValueGetter
 		{
 		public:
-			virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const override
+			virtual const TOptional<FTableCellValue> GetNodeValue(const FBaseTreeNode& Node) const override
 			{
-				if (Node.IsGroup())
+				if (Node.Is<FMemAllocInSwapNode>())
 				{
-					const FTableTreeNode& NodePtr = static_cast<const FTableTreeNode&>(Node);
-					if (NodePtr.HasAggregatedValue(Column.GetId()))
-					{
-						return NodePtr.GetAggregatedValue(Column.GetId());
-					}
-				}
-				else if (Node.Is<FMemAllocInSwapNode>())
-				{
-					const FMemAllocInSwapNode& MemAllocInSwapNode = static_cast<const FMemAllocInSwapNode&>(Node);
+					const FMemAllocInSwapNode& MemAllocInSwapNode = Node.As<FMemAllocInSwapNode>();
 					return FTableCellValue(static_cast<int64>(MemAllocInSwapNode.GetBytesInSwapPage()));
 				}
-
 				return TOptional<FTableCellValue>();
 			}
 		};
-
 		TSharedRef<ITableCellValueGetter> Getter = MakeShared<FSizeInSwapColumnValueGetter>();
 		Column.SetValueGetter(Getter);
 
@@ -887,28 +788,21 @@ void FMemAllocTable::AddDefaultColumns()
 
 		Column.SetDataType(ETableCellDataType::Int64);
 
-		class FMemAllocSizeValueGetter : public FTableCellValueGetter
+		class FMemAllocSizeValueGetter : public FAggregatedValueGetter
 		{
 		public:
-			virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const override
+			virtual const TOptional<FTableCellValue> GetNodeValue(const FBaseTreeNode& Node) const override
 			{
-				if (Node.IsGroup())
+				if (Node.Is<FMemAllocNode>())
 				{
-					const FTableTreeNode& NodePtr = static_cast<const FTableTreeNode&>(Node);
-					if (NodePtr.HasAggregatedValue(Column.GetId()))
-					{
-						return NodePtr.GetAggregatedValue(Column.GetId());
-					}
-				}
-				else //if (Node->Is<FMemAllocNode>())
-				{
-					const FMemAllocNode& MemAllocNode = static_cast<const FMemAllocNode&>(Node);
+					const FMemAllocNode& MemAllocNode = Node.As<FMemAllocNode>();
 					const FMemoryAlloc* Alloc = MemAllocNode.GetMemAlloc();
 					if (Alloc)
 					{
 						if (Alloc->IsSwap())
 						{
-							return FTableCellValue(static_cast<int64>(MemAllocNode.GetMemTableChecked().GetPlatformPageSize()));
+							const FMemAllocTable& MemAllocTable = MemAllocNode.GetMemTableChecked();
+							return FTableCellValue(static_cast<int64>(MemAllocTable.GetPlatformPageSize()));
 						}
 						else
 						{
@@ -916,7 +810,6 @@ void FMemAllocTable::AddDefaultColumns()
 						}
 					}
 				}
-
 				return TOptional<FTableCellValue>();
 			}
 		};
@@ -965,15 +858,16 @@ void FMemAllocTable::AddDefaultColumns()
 				{
 					if (Node.Is<FMemTagTableTreeNode>())
 					{
-						int64 LLMSize = Node.As<FMemTagTableTreeNode>().GetLLMSize();
+						const FMemTagTableTreeNode& MemTagNode = Node.As<FMemTagTableTreeNode>();
+						int64 LLMSize = MemTagNode.GetLLMSize();
 						return FTableCellValue(LLMSize);
 					}
-					else
+					else if (Node.Is<FTableTreeNode>())
 					{
-						const FTableTreeNode& NodePtr = static_cast<const FTableTreeNode&>(Node);
-						if (NodePtr.HasAggregatedValue(Column.GetId()))
+						const FTableTreeNode& TableTreeNode = Node.As<FTableTreeNode>();
+						if (TableTreeNode.HasAggregatedValue(Column.GetId()))
 						{
-							return NodePtr.GetAggregatedValue(Column.GetId());
+							return TableTreeNode.GetAggregatedValue(Column.GetId());
 						}
 					}
 				}
@@ -1025,12 +919,12 @@ void FMemAllocTable::AddDefaultColumns()
 				{
 					if (Node.Is<FMemTagTableTreeNode>())
 					{
-						int64 LLMSize = Node.As<FMemTagTableTreeNode>().GetLLMSize();
+						const FMemTagTableTreeNode& MemTagNode = Node.As<FMemTagTableTreeNode>();
+						int64 LLMSize = MemTagNode.GetLLMSize();
 						int64 Size = 0;
-						const FTableTreeNode& NodePtr = static_cast<const FTableTreeNode&>(Node);
-						if (NodePtr.HasAggregatedValue(FMemAllocTableColumns::SizeColumnId))
+						if (MemTagNode.HasAggregatedValue(FMemAllocTableColumns::SizeColumnId))
 						{
-							const FTableCellValue& Value = NodePtr.GetAggregatedValue(FMemAllocTableColumns::SizeColumnId);
+							const FTableCellValue& Value = MemTagNode.GetAggregatedValue(FMemAllocTableColumns::SizeColumnId);
 							if (Value.DataType == ETableCellDataType::Int64)
 							{
 								Size = Value.AsInt64();
@@ -1038,12 +932,12 @@ void FMemAllocTable::AddDefaultColumns()
 						}
 						return FTableCellValue(Size - LLMSize);
 					}
-					else
+					else if (Node.Is<FTableTreeNode>())
 					{
-						const FTableTreeNode& NodePtr = static_cast<const FTableTreeNode&>(Node);
-						if (NodePtr.HasAggregatedValue(Column.GetId()))
+						const FTableTreeNode& TableTreeNode = Node.As<FTableTreeNode>();
+						if (TableTreeNode.HasAggregatedValue(Column.GetId()))
 						{
-							return NodePtr.GetAggregatedValue(Column.GetId());
+							return TableTreeNode.GetAggregatedValue(Column.GetId());
 						}
 					}
 				}
@@ -1088,29 +982,20 @@ void FMemAllocTable::AddDefaultColumns()
 
 		Column.SetDataType(ETableCellDataType::CString);
 
-		class FMemTagValueGetter : public FTableCellValueGetter
+		class FMemTagValueGetter : public FAggregatedValueGetter
 		{
 		public:
-			virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const
+			virtual const TOptional<FTableCellValue> GetNodeValue(const FBaseTreeNode& Node) const
 			{
-				if (Node.IsGroup())
+				if (Node.Is<FMemAllocNode>())
 				{
-					const FTableTreeNode& NodePtr = static_cast<const FTableTreeNode&>(Node);
-					if (NodePtr.HasAggregatedValue(Column.GetId()))
-					{
-						return NodePtr.GetAggregatedValue(Column.GetId());
-					}
-				}
-				else //if (Node->Is<FMemAllocNode>())
-				{
-					const FMemAllocNode& MemAllocNode = static_cast<const FMemAllocNode&>(Node);
+					const FMemAllocNode& MemAllocNode = Node.As<FMemAllocNode>();
 					const FMemoryAlloc* Alloc = MemAllocNode.GetMemAlloc();
 					if (Alloc)
 					{
 						return FTableCellValue(Alloc->GetTag());
 					}
 				}
-
 				return TOptional<FTableCellValue>();
 			}
 		};
@@ -1146,29 +1031,20 @@ void FMemAllocTable::AddDefaultColumns()
 
 		Column.SetDataType(ETableCellDataType::CString);
 
-		class FPackageMetadataValueGetter : public FTableCellValueGetter
+		class FPackageMetadataValueGetter : public FAggregatedValueGetter
 		{
 		public:
-			virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const
+			virtual const TOptional<FTableCellValue> GetNodeValue(const FBaseTreeNode& Node) const
 			{
-				if (Node.IsGroup())
+				if (Node.Is<FMemAllocNode>())
 				{
-					const FTableTreeNode& NodePtr = static_cast<const FTableTreeNode&>(Node);
-					if (NodePtr.HasAggregatedValue(Column.GetId()))
-					{
-						return NodePtr.GetAggregatedValue(Column.GetId());
-					}
-				}
-				else //if (Node->Is<FMemAllocNode>())
-				{
-					const FMemAllocNode& MemAllocNode = static_cast<const FMemAllocNode&>(Node);
+					const FMemAllocNode& MemAllocNode = Node.As<FMemAllocNode>();
 					const FMemoryAlloc* Alloc = MemAllocNode.GetMemAlloc();
 					if (Alloc)
 					{
 						return FTableCellValue(Alloc->GetPackage());
 					}
 				}
-
 				return TOptional<FTableCellValue>();
 			}
 		};
@@ -1204,29 +1080,20 @@ void FMemAllocTable::AddDefaultColumns()
 
 		Column.SetDataType(ETableCellDataType::CString);
 
-		class FAssetMetadataValueGetter : public FTableCellValueGetter
+		class FAssetMetadataValueGetter : public FAggregatedValueGetter
 		{
 		public:
-			virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const
+			virtual const TOptional<FTableCellValue> GetNodeValue(const FBaseTreeNode& Node) const
 			{
-				if (Node.IsGroup())
+				if (Node.Is<FMemAllocNode>())
 				{
-					const FTableTreeNode& NodePtr = static_cast<const FTableTreeNode&>(Node);
-					if (NodePtr.HasAggregatedValue(Column.GetId()))
-					{
-						return NodePtr.GetAggregatedValue(Column.GetId());
-					}
-				}
-				else //if (Node->Is<FMemAllocNode>())
-				{
-					const FMemAllocNode& MemAllocNode = static_cast<const FMemAllocNode&>(Node);
+					const FMemAllocNode& MemAllocNode = Node.As<FMemAllocNode>();
 					const FMemoryAlloc* Alloc = MemAllocNode.GetMemAlloc();
 					if (Alloc)
 					{
 						return FTableCellValue(Alloc->GetAsset());
 					}
 				}
-
 				return TOptional<FTableCellValue>();
 			}
 		};
@@ -1262,29 +1129,20 @@ void FMemAllocTable::AddDefaultColumns()
 
 		Column.SetDataType(ETableCellDataType::CString);
 
-		class FClassNameMetadataValueGetter : public FTableCellValueGetter
+		class FClassNameMetadataValueGetter : public FAggregatedValueGetter
 		{
 		public:
-			virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const
+			virtual const TOptional<FTableCellValue> GetNodeValue(const FBaseTreeNode& Node) const
 			{
-				if (Node.IsGroup())
+				if (Node.Is<FMemAllocNode>())
 				{
-					const FTableTreeNode& NodePtr = static_cast<const FTableTreeNode&>(Node);
-					if (NodePtr.HasAggregatedValue(Column.GetId()))
-					{
-						return NodePtr.GetAggregatedValue(Column.GetId());
-					}
-				}
-				else //if (Node->Is<FMemAllocNode>())
-				{
-					const FMemAllocNode& MemAllocNode = static_cast<const FMemAllocNode&>(Node);
+					const FMemAllocNode& MemAllocNode = Node.As<FMemAllocNode>();
 					const FMemoryAlloc* Alloc = MemAllocNode.GetMemAlloc();
 					if (Alloc)
 					{
 						return FTableCellValue(Alloc->GetClassName());
 					}
 				}
-
 				return TOptional<FTableCellValue>();
 			}
 		};
@@ -1356,7 +1214,11 @@ void FMemAllocTable::AddDefaultColumns()
 
 		virtual TSharedPtr<IToolTip> GetCustomTooltip(const FTableColumn& Column, const FBaseTreeNode& Node) const override
 		{
-			const FMemAllocNode& MemAllocNode = static_cast<const FMemAllocNode&>(Node);
+			if (!Node.Is<FMemAllocNode>())
+			{
+				return FTableCellValueFormatter::GetCustomTooltip(Column, Node);
+			}
+			const FMemAllocNode& MemAllocNode = Node.As<const FMemAllocNode>();
 
 			FText HeaderText = GetHeaderText(MemAllocNode);
 			return SNew(SToolTip)
@@ -1388,8 +1250,15 @@ void FMemAllocTable::AddDefaultColumns()
 
 		virtual FText CopyTooltip(const FTableColumn& Column, const FBaseTreeNode& Node) const override
 		{
-			const FMemAllocNode& MemAllocNode = static_cast<const FMemAllocNode&>(Node);
-			return MemAllocNode.GetFullCallstack(CallstackType);
+			if (Node.Is<FMemAllocNode>())
+			{
+				const FMemAllocNode& MemAllocNode = Node.As<const FMemAllocNode>();
+				return MemAllocNode.GetFullCallstack(CallstackType);
+			}
+			else
+			{
+				return FTableCellValueFormatter::CopyTooltip(Column, Node);
+			}
 		}
 
 	protected:
@@ -1408,7 +1277,11 @@ void FMemAllocTable::AddDefaultColumns()
 
 		virtual TSharedPtr<IToolTip> GetCustomTooltip(const FTableColumn& Column, const FBaseTreeNode& Node) const override
 		{
-			const FMemAllocNode& MemAllocNode = static_cast<const FMemAllocNode&>(Node);
+			if (!Node.Is<FMemAllocNode>())
+			{
+				return FTextValueFormatter::GetCustomTooltip(Column, Node);
+			}
+			const FMemAllocNode& MemAllocNode = Node.As<const FMemAllocNode>();
 
 			return SNew(SToolTip)
 				.Visibility(TAttribute<EVisibility>::Create(TAttribute<EVisibility>::FGetter::CreateStatic(&FTableCellValueFormatter::GetTooltipVisibility)))
@@ -1454,7 +1327,11 @@ void FMemAllocTable::AddDefaultColumns()
 
 		virtual TSharedPtr<IToolTip> GetCustomTooltip(const FTableColumn& Column, const FBaseTreeNode& Node) const override
 		{
-			const FMemAllocNode& MemAllocNode = static_cast<const FMemAllocNode&>(Node);
+			if (!Node.Is<FMemAllocNode>())
+			{
+				return FTextValueFormatter::GetCustomTooltip(Column, Node);
+			}
+			const FMemAllocNode& MemAllocNode = Node.As<const FMemAllocNode>();
 
 			return SNew(SToolTip)
 				.Visibility(TAttribute<EVisibility>::Create(TAttribute<EVisibility>::FGetter::CreateStatic(&FTableCellValueFormatter::GetTooltipVisibility)))
@@ -1507,38 +1384,27 @@ void FMemAllocTable::AddDefaultColumns()
 
 		Column.SetDataType(ETableCellDataType::Text);
 
-		class FFunctionValueGetter : public FTableCellValueGetter
+		class FFunctionValueGetter : public FAggregatedValueGetter
 		{
 		public:
-			virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const override
+			virtual const TOptional<FTableCellValue> GetNodeValue(const FBaseTreeNode& Node) const override
 			{
-				if (Node.IsGroup())
+				if (Node.Is<FMemAllocNode>())
 				{
-					const FTableTreeNode& NodePtr = static_cast<const FTableTreeNode&>(Node);
-					if (NodePtr.HasAggregatedValue(Column.GetId()))
-					{
-						return NodePtr.GetAggregatedValue(Column.GetId());
-					}
-				}
-				else //if (Node->Is<FMemAllocNode>())
-				{
-					const FMemAllocNode& MemAllocNode = static_cast<const FMemAllocNode&>(Node);
+					const FMemAllocNode& MemAllocNode = Node.As<FMemAllocNode>();
 					const uint64 CallstackId = MemAllocNode.GetAllocCallstackId();
 					const FText CallstackText = MemAllocNode.GetTopFunction(FMemAllocNode::ECallstackType::AllocCallstack);
 					return FTableCellValue(CallstackText, CallstackId);
 				}
-
 				return TOptional<FTableCellValue>();
 			}
-
 			virtual uint64 GetValueId(const FTableColumn& Column, const FBaseTreeNode& Node) const override
 			{
-				if (!Node.IsGroup()) //if (Node->Is<FMemAllocNode>())
+				if (Node.Is<FMemAllocNode>())
 				{
-					const FMemAllocNode& MemAllocNode = static_cast<const FMemAllocNode&>(Node);
+					const FMemAllocNode& MemAllocNode = Node.As<FMemAllocNode>();
 					return MemAllocNode.GetAllocCallstackId();
 				}
-
 				return 0;
 			}
 		};
@@ -1572,35 +1438,25 @@ void FMemAllocTable::AddDefaultColumns()
 
 		Column.SetDataType(ETableCellDataType::Text);
 
-		class FSourceValueGetter : public FTableCellValueGetter
+		class FSourceValueGetter : public FAggregatedValueGetter
 		{
 		public:
-			virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const override
+			virtual const TOptional<FTableCellValue> GetNodeValue(const FBaseTreeNode& Node) const override
 			{
-				if (Node.IsGroup())
+				if (Node.Is<FMemAllocNode>())
 				{
-					const FTableTreeNode& NodePtr = static_cast<const FTableTreeNode&>(Node);
-					if (NodePtr.HasAggregatedValue(Column.GetId()))
-					{
-						return NodePtr.GetAggregatedValue(Column.GetId());
-					}
-				}
-				else //if (Node->Is<FMemAllocNode>())
-				{
-					const FMemAllocNode& MemAllocNode = static_cast<const FMemAllocNode&>(Node);
+					const FMemAllocNode& MemAllocNode = Node.As<FMemAllocNode>();
 					const uint64 CallstackId = MemAllocNode.GetAllocCallstackId();
 					const FText CallstackText = MemAllocNode.GetTopSourceFile(FMemAllocNode::ECallstackType::AllocCallstack);
 					return FTableCellValue(CallstackText, CallstackId);
 				}
-
 				return TOptional<FTableCellValue>();
 			}
-
 			virtual uint64 GetValueId(const FTableColumn& Column, const FBaseTreeNode& Node) const override
 			{
-				if (!Node.IsGroup()) //if (Node->Is<FMemAllocNode>())
+				if (Node.Is<FMemAllocNode>())
 				{
-					const FMemAllocNode& MemAllocNode = static_cast<const FMemAllocNode&>(Node);
+					const FMemAllocNode& MemAllocNode = Node.As<FMemAllocNode>();
 					return MemAllocNode.GetAllocCallstackId();
 				}
 				return 0;
@@ -1636,37 +1492,27 @@ void FMemAllocTable::AddDefaultColumns()
 
 		Column.SetDataType(ETableCellDataType::Int64);
 
-		class FCallstackIdValueGetter : public FTableCellValueGetter
+		class FCallstackIdValueGetter : public FAggregatedValueGetter
 		{
 		public:
-			virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const override
+			virtual const TOptional<FTableCellValue> GetNodeValue(const FBaseTreeNode& Node) const override
 			{
-				if (Node.IsGroup())
+				if (Node.Is<FMemAllocNode>())
 				{
-					const FTableTreeNode& NodePtr = static_cast<const FTableTreeNode&>(Node);
-					if (NodePtr.HasAggregatedValue(Column.GetId()))
-					{
-						return NodePtr.GetAggregatedValue(Column.GetId());
-					}
-				}
-				else //if (Node->Is<FMemAllocNode>())
-				{
-					const FMemAllocNode& MemAllocNode = static_cast<const FMemAllocNode&>(Node);
+					const FMemAllocNode& MemAllocNode = Node.As<FMemAllocNode>();
 					const FMemoryAlloc* Alloc = MemAllocNode.GetMemAlloc();
 					if (Alloc)
 					{
 						return FTableCellValue(int64(Alloc->GetAllocCallstackId()));
 					}
 				}
-
 				return TOptional<FTableCellValue>();
 			}
-
 			virtual uint64 GetValueId(const FTableColumn& Column, const FBaseTreeNode& Node) const override
 			{
-				if (!Node.IsGroup()) //if (Node->Is<FMemAllocNode>())
+				if (Node.Is<FMemAllocNode>())
 				{
-					const FMemAllocNode& MemAllocNode = static_cast<const FMemAllocNode&>(Node);
+					const FMemAllocNode& MemAllocNode = Node.As<FMemAllocNode>();
 					return MemAllocNode.GetAllocCallstackId();
 				}
 				return 0;
@@ -1702,22 +1548,14 @@ void FMemAllocTable::AddDefaultColumns()
 
 		Column.SetDataType(ETableCellDataType::Int64);
 
-		class FCallstackSizeValueGetter : public FTableCellValueGetter
+		class FCallstackSizeValueGetter : public FAggregatedValueGetter
 		{
 		public:
-			virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const override
+			virtual const TOptional<FTableCellValue> GetNodeValue(const FBaseTreeNode& Node) const override
 			{
-				if (Node.IsGroup())
+				if (Node.Is<FMemAllocNode>())
 				{
-					const FTableTreeNode& NodePtr = static_cast<const FTableTreeNode&>(Node);
-					if (NodePtr.HasAggregatedValue(Column.GetId()))
-					{
-						return NodePtr.GetAggregatedValue(Column.GetId());
-					}
-				}
-				else //if (Node->Is<FMemAllocNode>())
-				{
-					const FMemAllocNode& MemAllocNode = static_cast<const FMemAllocNode&>(Node);
+					const FMemAllocNode& MemAllocNode = Node.As<FMemAllocNode>();
 					const FMemoryAlloc* Alloc = MemAllocNode.GetMemAlloc();
 					if (Alloc)
 					{
@@ -1726,15 +1564,13 @@ void FMemAllocTable::AddDefaultColumns()
 						return FTableCellValue(CallstackSize);
 					}
 				}
-
 				return TOptional<FTableCellValue>();
 			}
-
 			virtual uint64 GetValueId(const FTableColumn& Column, const FBaseTreeNode& Node) const override
 			{
-				if (!Node.IsGroup()) //if (Node->Is<FMemAllocNode>())
+				if (Node.Is<FMemAllocNode>())
 				{
-					const FMemAllocNode& MemAllocNode = static_cast<const FMemAllocNode&>(Node);
+					const FMemAllocNode& MemAllocNode = Node.As<FMemAllocNode>();
 					return MemAllocNode.GetAllocCallstackId();
 				}
 				return 0;
@@ -1770,38 +1606,27 @@ void FMemAllocTable::AddDefaultColumns()
 
 		Column.SetDataType(ETableCellDataType::Text);
 
-		class FFunctionValueGetter : public FTableCellValueGetter
+		class FFunctionValueGetter : public FAggregatedValueGetter
 		{
 		public:
-			virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const override
+			virtual const TOptional<FTableCellValue> GetNodeValue(const FBaseTreeNode& Node) const override
 			{
-				if (Node.IsGroup())
+				if (Node.Is<FMemAllocNode>())
 				{
-					const FTableTreeNode& NodePtr = static_cast<const FTableTreeNode&>(Node);
-					if (NodePtr.HasAggregatedValue(Column.GetId()))
-					{
-						return NodePtr.GetAggregatedValue(Column.GetId());
-					}
-				}
-				else //if (Node->Is<FMemAllocNode>())
-				{
-					const FMemAllocNode& MemAllocNode = static_cast<const FMemAllocNode&>(Node);
+					const FMemAllocNode& MemAllocNode = Node.As<FMemAllocNode>();
 					const uint64 CallstackId = MemAllocNode.GetFreeCallstackId();
 					const FText CallstackText = MemAllocNode.GetTopFunction(FMemAllocNode::ECallstackType::FreeCallstack);
 					return FTableCellValue(CallstackText, CallstackId);
 				}
-
 				return TOptional<FTableCellValue>();
 			}
-
 			virtual uint64 GetValueId(const FTableColumn& Column, const FBaseTreeNode& Node) const override
 			{
-				if (!Node.IsGroup()) //if (Node->Is<FMemAllocNode>())
+				if (Node.Is<FMemAllocNode>())
 				{
-					const FMemAllocNode& MemAllocNode = static_cast<const FMemAllocNode&>(Node);
+					const FMemAllocNode& MemAllocNode = Node.As<FMemAllocNode>();
 					return MemAllocNode.GetFreeCallstackId();
 				}
-
 				return 0;
 			}
 		};
@@ -1835,35 +1660,25 @@ void FMemAllocTable::AddDefaultColumns()
 
 		Column.SetDataType(ETableCellDataType::Text);
 
-		class FSourceValueGetter : public FTableCellValueGetter
+		class FSourceValueGetter : public FAggregatedValueGetter
 		{
 		public:
-			virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const override
+			virtual const TOptional<FTableCellValue> GetNodeValue(const FBaseTreeNode& Node) const override
 			{
-				if (Node.IsGroup())
+				if (Node.Is<FMemAllocNode>())
 				{
-					const FTableTreeNode& NodePtr = static_cast<const FTableTreeNode&>(Node);
-					if (NodePtr.HasAggregatedValue(Column.GetId()))
-					{
-						return NodePtr.GetAggregatedValue(Column.GetId());
-					}
-				}
-				else //if (Node->Is<FMemAllocNode>())
-				{
-					const FMemAllocNode& MemAllocNode = static_cast<const FMemAllocNode&>(Node);
+					const FMemAllocNode& MemAllocNode = Node.As<FMemAllocNode>();
 					const uint64 CallstackId = MemAllocNode.GetFreeCallstackId();
 					const FText CallstackText = MemAllocNode.GetTopSourceFile(FMemAllocNode::ECallstackType::FreeCallstack);
 					return FTableCellValue(CallstackText, CallstackId);
 				}
-
 				return TOptional<FTableCellValue>();
 			}
-
 			virtual uint64 GetValueId(const FTableColumn& Column, const FBaseTreeNode& Node) const override
 			{
-				if (!Node.IsGroup()) //if (Node->Is<FMemAllocNode>())
+				if (Node.Is<FMemAllocNode>())
 				{
-					const FMemAllocNode& MemAllocNode = static_cast<const FMemAllocNode&>(Node);
+					const FMemAllocNode& MemAllocNode = Node.As<FMemAllocNode>();
 					return MemAllocNode.GetFreeCallstackId();
 				}
 				return 0;
@@ -1899,37 +1714,27 @@ void FMemAllocTable::AddDefaultColumns()
 
 		Column.SetDataType(ETableCellDataType::Int64);
 
-		class FCallstackIdValueGetter : public FTableCellValueGetter
+		class FCallstackIdValueGetter : public FAggregatedValueGetter
 		{
 		public:
-			virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const override
+			virtual const TOptional<FTableCellValue> GetNodeValue(const FBaseTreeNode& Node) const override
 			{
-				if (Node.IsGroup())
+				if (Node.Is<FMemAllocNode>())
 				{
-					const FTableTreeNode& NodePtr = static_cast<const FTableTreeNode&>(Node);
-					if (NodePtr.HasAggregatedValue(Column.GetId()))
-					{
-						return NodePtr.GetAggregatedValue(Column.GetId());
-					}
-				}
-				else //if (Node->Is<FMemAllocNode>())
-				{
-					const FMemAllocNode& MemAllocNode = static_cast<const FMemAllocNode&>(Node);
+					const FMemAllocNode& MemAllocNode = Node.As<FMemAllocNode>();
 					const FMemoryAlloc* Alloc = MemAllocNode.GetMemAlloc();
 					if (Alloc)
 					{
 						return FTableCellValue(int64(Alloc->GetFreeCallstackId()));
 					}
 				}
-
 				return TOptional<FTableCellValue>();
 			}
-
 			virtual uint64 GetValueId(const FTableColumn& Column, const FBaseTreeNode& Node) const override
 			{
-				if (!Node.IsGroup()) //if (Node->Is<FMemAllocNode>())
+				if (Node.Is<FMemAllocNode>())
 				{
-					const FMemAllocNode& MemAllocNode = static_cast<const FMemAllocNode&>(Node);
+					const FMemAllocNode& MemAllocNode = Node.As<FMemAllocNode>();
 					return MemAllocNode.GetFreeCallstackId();
 				}
 				return 0;
@@ -1965,22 +1770,14 @@ void FMemAllocTable::AddDefaultColumns()
 
 		Column.SetDataType(ETableCellDataType::Int64);
 
-		class FCallstackSizeValueGetter : public FTableCellValueGetter
+		class FCallstackSizeValueGetter : public FAggregatedValueGetter
 		{
 		public:
-			virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const override
+			virtual const TOptional<FTableCellValue> GetNodeValue(const FBaseTreeNode& Node) const override
 			{
-				if (Node.IsGroup())
+				if (Node.Is<FMemAllocNode>())
 				{
-					const FTableTreeNode& NodePtr = static_cast<const FTableTreeNode&>(Node);
-					if (NodePtr.HasAggregatedValue(Column.GetId()))
-					{
-						return NodePtr.GetAggregatedValue(Column.GetId());
-					}
-				}
-				else //if (Node->Is<FMemAllocNode>())
-				{
-					const FMemAllocNode& MemAllocNode = static_cast<const FMemAllocNode&>(Node);
+					const FMemAllocNode& MemAllocNode = Node.As<FMemAllocNode>();
 					const FMemoryAlloc* Alloc = MemAllocNode.GetMemAlloc();
 					if (Alloc)
 					{
@@ -1989,15 +1786,13 @@ void FMemAllocTable::AddDefaultColumns()
 						return FTableCellValue(CallstackSize);
 					}
 				}
-
 				return TOptional<FTableCellValue>();
 			}
-
 			virtual uint64 GetValueId(const FTableColumn& Column, const FBaseTreeNode& Node) const override
 			{
-				if (!Node.IsGroup()) //if (Node->Is<FMemAllocNode>())
+				if (Node.Is<FMemAllocNode>())
 				{
-					const FMemAllocNode& MemAllocNode = static_cast<const FMemAllocNode&>(Node);
+					const FMemAllocNode& MemAllocNode = Node.As<FMemAllocNode>();
 					return MemAllocNode.GetFreeCallstackId();
 				}
 				return 0;

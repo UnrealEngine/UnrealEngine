@@ -31,7 +31,6 @@
 // TraceInsightsCore
 #include "InsightsCore/Filter/ViewModels/FilterConfigurator.h"
 #include "InsightsCore/Filter/ViewModels/Filters.h"
-#include "InsightsCore/Table/ViewModels/TableCellValueFormatter.h"
 #include "InsightsCore/Table/ViewModels/TableColumn.h"
 
 // TraceInsights
@@ -45,13 +44,10 @@
 #include "Insights/MemoryProfiler/ViewModels/MemAllocGroupingBySwapPage.h"
 #include "Insights/MemoryProfiler/ViewModels/MemAllocGroupingByTag.h"
 #include "Insights/MemoryProfiler/ViewModels/MemAllocNode.h"
-#include "Insights/MemoryProfiler/ViewModels/MemAllocTable.h"
+#include "Insights/MemoryProfiler/ViewModels/MemAllocTableViewPresets.h"
 #include "Insights/MemoryProfiler/ViewModels/MemoryFiltersValueConverters.h"
 #include "Insights/MemoryProfiler/ViewModels/MemorySharedState.h"
-#include "Insights/MemoryProfiler/Widgets/SMemoryProfilerWindow.h"
-#include "Insights/TimingProfilerCommon.h"
 
-#include <limits>
 #include <memory>
 
 #define LOCTEXT_NAMESPACE "UE::Insights::MemoryProfiler::SMemAllocTableTreeView"
@@ -82,6 +78,162 @@ SMemAllocTableTreeView::~SMemAllocTableTreeView()
 void SMemAllocTableTreeView::Construct(const FArguments& InArgs, TSharedPtr<FMemAllocTable> InTablePtr)
 {
 	ConstructWidget(InTablePtr);
+
+	// Apply the default preset.
+	ApplyViewPreset(*(*GetAvailableViewPresets())[0]);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
+TSharedPtr<SWidget> SMemAllocTableTreeView::ConstructToolbar()
+{
+	TSharedPtr<SHorizontalBox> Box = SNew(SHorizontalBox);
+
+	ConstructViewPreset(Box);
+
+	Box->AddSlot()
+		.AutoWidth()
+		.Padding(4.0f, 0.0f, 0.0f, 0.0f)
+		[
+			ConstructFunctionToggleButton()
+		];
+
+	return Box;
+}
+END_SLATE_FUNCTION_BUILD_OPTIMIZATION
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
+TSharedPtr<SWidget> SMemAllocTableTreeView::ConstructFooter()
+{
+	return
+		SNew(SHorizontalBox)
+
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.HAlign(HAlign_Left)
+		.Padding(2.0f, 2.0f, 0.0f, 2.0f)
+		[
+			SNew(STextBlock)
+			.Text(this, &SMemAllocTableTreeView::GetQueryInfo)
+			.ToolTipText(this, &SMemAllocTableTreeView::GetQueryInfoTooltip)
+		]
+
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.HAlign(HAlign_Left)
+		.Padding(0.0f, 2.0f, 0.0f, 2.0f)
+		[
+			SNew(STextBlock)
+			.Text(LOCTEXT("FooterSeparator", " : "))
+			.ColorAndOpacity(FSlateColor(EStyleColor::White25))
+		]
+
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.HAlign(HAlign_Left)
+		.Padding(0.0f, 2.0f, 8.0f, 2.0f)
+		[
+			SNew(STextBlock)
+			.Text(this, &SMemAllocTableTreeView::GetFooterLeftText)
+		]
+
+		+ SHorizontalBox::Slot()
+		.FillWidth(1.0f)
+		.HAlign(HAlign_Center)
+		.Padding(2.0f, 2.0f, 2.0f, 2.0f)
+		[
+			SNew(STextBlock)
+			.Text(this, &SMemAllocTableTreeView::GetFooterCenterText)
+		]
+
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.HAlign(HAlign_Right)
+		.Padding(8.0f, 2.0f, 2.0f, 2.0f)
+		[
+			SNew(STextBlock)
+			.Text(this, &SMemAllocTableTreeView::GetSymbolResolutionStatus)
+			.ToolTipText(this, &SMemAllocTableTreeView::GetSymbolResolutionTooltip)
+		];
+}
+END_SLATE_FUNCTION_BUILD_OPTIMIZATION
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+void SMemAllocTableTreeView::InternalCreateGroupings()
+{
+	STableTreeView::InternalCreateGroupings();
+
+	AvailableGroupings.RemoveAll(
+		[](TSharedPtr<FTreeNodeGrouping>& Grouping)
+		{
+			if (Grouping->Is<FTreeNodeGroupingByUniqueValue>())
+			{
+				const FName ColumnId = Grouping->As<FTreeNodeGroupingByUniqueValue>().GetColumnId();
+				if (ColumnId == FMemAllocTableColumns::StartEventIndexColumnId ||
+					ColumnId == FMemAllocTableColumns::EndEventIndexColumnId ||
+					ColumnId == FMemAllocTableColumns::CountColumnId)
+				{
+					return true;
+				}
+			}
+			else if (Grouping->Is<FTreeNodeGroupingByPathBreakdown>())
+			{
+				const FName ColumnId = Grouping->As<FTreeNodeGroupingByPathBreakdown>().GetColumnId();
+				if (ColumnId == FMemAllocTableColumns::AllocFunctionColumnId ||
+					ColumnId == FMemAllocTableColumns::FreeFunctionColumnId ||
+					ColumnId == FMemAllocTableColumns::ClassNameColumnId)
+				{
+					return true;
+				}
+			}
+			return false;
+		});
+
+	int32 Index = 1; // after the Flat ("All") grouping
+
+	AvailableGroupings.Insert(MakeShared<FMemAllocGroupingBySize>(), Index++);
+
+	const TraceServices::IAllocationsProvider* AllocationsProvider = Session.IsValid() ? TraceServices::ReadAllocationsProvider(*Session.Get()) : nullptr;
+
+	if (AllocationsProvider)
+	{
+		AvailableGroupings.Insert(MakeShared<FMemAllocGroupingByTag>(*AllocationsProvider), Index++);
+	}
+
+	AvailableGroupings.Insert(MakeShared<FMemAllocGroupingByCallstack>(true, false, bIsCallstackGroupingByFunction), Index++);
+	AvailableGroupings.Insert(MakeShared<FMemAllocGroupingByCallstack>(true, true, bIsCallstackGroupingByFunction), Index++);
+	AvailableGroupings.Insert(MakeShared<FMemAllocGroupingByCallstack>(false, false, bIsCallstackGroupingByFunction), Index++);
+	AvailableGroupings.Insert(MakeShared<FMemAllocGroupingByCallstack>(false, true, bIsCallstackGroupingByFunction), Index++);
+
+	if (AllocationsProvider)
+	{
+		AvailableGroupings.Insert(MakeShared<FMemAllocGroupingByHeap>(*AllocationsProvider), Index++);
+		AvailableGroupings.Insert(MakeShared<FMemAllocGroupingBySwapPage>(*AllocationsProvider), Index++);
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void SMemAllocTableTreeView::InitAvailableViewPresets()
+{
+	AvailableViewPresets.Add(FMemAllocTableViewPresets::CreateDefaultViewPreset(*this));
+	AvailableViewPresets.Add(FMemAllocTableViewPresets::CreateDetailedViewPreset(*this));
+	AvailableViewPresets.Add(FMemAllocTableViewPresets::CreateHeapViewPreset(*this));
+	AvailableViewPresets.Add(FMemAllocTableViewPresets::CreateSizeViewPreset(*this));
+	AvailableViewPresets.Add(FMemAllocTableViewPresets::CreateTagViewPreset(*this));
+	AvailableViewPresets.Add(FMemAllocTableViewPresets::CreateAssetViewPreset(*this));
+	AvailableViewPresets.Add(FMemAllocTableViewPresets::CreateClassNameViewPreset(*this));
+	AvailableViewPresets.Add(FMemAllocTableViewPresets::CreateCallstackViewPreset(*this, false, true));
+	AvailableViewPresets.Add(FMemAllocTableViewPresets::CreateCallstackViewPreset(*this, true, true));
+	AvailableViewPresets.Add(FMemAllocTableViewPresets::CreateCallstackViewPreset(*this, false, false));
+	AvailableViewPresets.Add(FMemAllocTableViewPresets::CreateCallstackViewPreset(*this, true, false));
+	AvailableViewPresets.Add(FMemAllocTableViewPresets::CreatePlatformPageViewPreset(*this));
+	AvailableViewPresets.Add(FMemAllocTableViewPresets::CreateSwapViewPreset(*this));
+
+	SelectedViewPreset = AvailableViewPresets[0];
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -588,685 +740,122 @@ FText SMemAllocTableTreeView::GetCurrentOperationName() const
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
-TSharedPtr<SWidget> SMemAllocTableTreeView::ConstructToolbar()
+void SMemAllocTableTreeView::UpdateQueryInfo()
 {
-	TSharedPtr<SHorizontalBox> Box = SNew(SHorizontalBox);
-
-	Box->AddSlot()
-		.AutoWidth()
-		.VAlign(VAlign_Center)
-		.Padding(0.0f, 0.0f, 4.0f, 0.0f)
-		[
-			SNew(STextBlock)
-			.Text(LOCTEXT("Preset", "Preset:"))
-		];
-
-	Box->AddSlot()
-		.AutoWidth()
-		.VAlign(VAlign_Center)
-		[
-			SNew(SBox)
-			.MinDesiredWidth(150.0f)
-			[
-				SAssignNew(PresetComboBox, SComboBox<TSharedRef<ITableTreeViewPreset>>)
-				.ToolTipText(this, &SMemAllocTableTreeView::ViewPreset_GetSelectedToolTipText)
-				.OptionsSource(GetAvailableViewPresets())
-				.OnSelectionChanged(this, &SMemAllocTableTreeView::ViewPreset_OnSelectionChanged)
-				.OnGenerateWidget(this, &SMemAllocTableTreeView::ViewPreset_OnGenerateWidget)
-				[
-					SNew(STextBlock)
-					.Text(this, &SMemAllocTableTreeView::ViewPreset_GetSelectedText)
-				]
-			]
-		];
-
-	Box->AddSlot()
-		.AutoWidth()
-		.Padding(4.0f, 0.0f, 0.0f, 0.0f)
-		[
-			ConstructFunctionToggleButton()
-		];
-
-	return Box;
-}
-END_SLATE_FUNCTION_BUILD_OPTIMIZATION
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-void SMemAllocTableTreeView::InitAvailableViewPresets()
-{
-	//////////////////////////////////////////////////
-	// Default View
-
-	class FDefaultViewPreset : public ITableTreeViewPreset
+	if (Rule.IsValid())
 	{
-	public:
-		virtual FText GetName() const override
-		{
-			return LOCTEXT("Default_PresetName", "Default");
-		}
-		virtual FText GetToolTip() const override
-		{
-			return LOCTEXT("Default_PresetToolTip", "Default View\nConfigure the tree view to show default allocation info.");
-		}
-		virtual FName GetSortColumn() const override
-		{
-			return FTable::GetHierarchyColumnId();
-		}
-		virtual EColumnSortMode::Type GetSortMode() const override
-		{
-			return EColumnSortMode::Type::Ascending;
-		}
-		virtual void SetCurrentGroupings(const TArray<TSharedPtr<FTreeNodeGrouping>>& InAvailableGroupings, TArray<TSharedPtr<FTreeNodeGrouping>>& InOutCurrentGroupings) const override
-		{
-			InOutCurrentGroupings.Reset();
+		FText TimeMarkersText;
 
-			check(InAvailableGroupings[0]->Is<FTreeNodeGroupingFlat>());
-			InOutCurrentGroupings.Add(InAvailableGroupings[0]);
-		}
-		virtual void GetColumnConfigSet(TArray<FTableColumnConfig>& InOutConfigSet) const override
+		const int NumMarkers = Rule->GetNumTimeMarkers();
+		switch (NumMarkers)
 		{
-			InOutConfigSet.Add({ FTable::GetHierarchyColumnId(),                    true, 200.0f });
-			InOutConfigSet.Add({ FMemAllocTableColumns::CountColumnId,              true, 100.0f });
-			InOutConfigSet.Add({ FMemAllocTableColumns::SizeColumnId,               true, 100.0f });
-			InOutConfigSet.Add({ FMemAllocTableColumns::TagColumnId,                true, 120.0f });
-			InOutConfigSet.Add({ FMemAllocTableColumns::AllocFunctionColumnId,      true, 550.0f });
-			InOutConfigSet.Add({ FMemAllocTableColumns::AllocCallstackSizeColumnId, true, 100.0f });
-		}
-	};
-	AvailableViewPresets.Add(MakeShared<FDefaultViewPreset>());
-
-	//////////////////////////////////////////////////
-	// Detailed View
-
-	class FDetailedViewPreset : public ITableTreeViewPreset
-	{
-	public:
-		virtual FText GetName() const override
-		{
-			return LOCTEXT("Detailed_PresetName", "Detailed");
-		}
-		virtual FText GetToolTip() const override
-		{
-			return LOCTEXT("Detailed_PresetToolTip", "Detailed View\nConfigure the tree view to show detailed allocation info.");
-		}
-		virtual FName GetSortColumn() const override
-		{
-			return FTable::GetHierarchyColumnId();
-		}
-		virtual EColumnSortMode::Type GetSortMode() const override
-		{
-			return EColumnSortMode::Type::Ascending;
-		}
-		virtual void SetCurrentGroupings(const TArray<TSharedPtr<FTreeNodeGrouping>>& InAvailableGroupings, TArray<TSharedPtr<FTreeNodeGrouping>>& InOutCurrentGroupings) const override
-		{
-			InOutCurrentGroupings.Reset();
-
-			check(InAvailableGroupings[0]->Is<FTreeNodeGroupingFlat>());
-			InOutCurrentGroupings.Add(InAvailableGroupings[0]);
-		}
-		virtual void GetColumnConfigSet(TArray<FTableColumnConfig>& InOutConfigSet) const override
-		{
-			InOutConfigSet.Add({ FTable::GetHierarchyColumnId(),                    true, 200.0f });
-			InOutConfigSet.Add({ FMemAllocTableColumns::StartEventIndexColumnId,    true, 100.0f });
-			InOutConfigSet.Add({ FMemAllocTableColumns::EndEventIndexColumnId,      true, 100.0f });
-			InOutConfigSet.Add({ FMemAllocTableColumns::EventDistanceColumnId,      true, 100.0f });
-			InOutConfigSet.Add({ FMemAllocTableColumns::StartTimeColumnId,          true, 100.0f });
-			InOutConfigSet.Add({ FMemAllocTableColumns::EndTimeColumnId,            true, 100.0f });
-			InOutConfigSet.Add({ FMemAllocTableColumns::DurationColumnId,           true, 100.0f });
-			InOutConfigSet.Add({ FMemAllocTableColumns::AddressColumnId,            true, 120.0f });
-			InOutConfigSet.Add({ FMemAllocTableColumns::MemoryPageColumnId,         true, 120.0f });
-			InOutConfigSet.Add({ FMemAllocTableColumns::CountColumnId,              true, 100.0f });
-			InOutConfigSet.Add({ FMemAllocTableColumns::SizeColumnId,               true, 100.0f });
-			InOutConfigSet.Add({ FMemAllocTableColumns::TagColumnId,                true, 120.0f });
-			InOutConfigSet.Add({ FMemAllocTableColumns::AllocFunctionColumnId,      true, 550.0f });
-			InOutConfigSet.Add({ FMemAllocTableColumns::AllocSourceFileColumnId,    true, 550.0f });
-			InOutConfigSet.Add({ FMemAllocTableColumns::AllocCallstackSizeColumnId, true, 100.0f });
-		}
-	};
-	AvailableViewPresets.Add(MakeShared<FDetailedViewPreset>());
-
-	//////////////////////////////////////////////////
-	// Heap Breakdown View
-
-	class FHeapViewPreset : public ITableTreeViewPreset
-	{
-	public:
-		virtual FText GetName() const override
-		{
-			return LOCTEXT("Heap_PresetName", "Heap");
-		}
-		virtual FText GetToolTip() const override
-		{
-			return LOCTEXT("Heap_PresetToolTip", "Heap Breakdown View\nConfigure the tree view to show a breakdown of allocations by their parent heap type.");
-		}
-		virtual FName GetSortColumn() const override
-		{
-			return FMemAllocTableColumns::SizeColumnId;
-		}
-		virtual EColumnSortMode::Type GetSortMode() const override
-		{
-			return EColumnSortMode::Type::Descending;
-		}
-		virtual void SetCurrentGroupings(const TArray<TSharedPtr<FTreeNodeGrouping>>& InAvailableGroupings, TArray<TSharedPtr<FTreeNodeGrouping>>& InOutCurrentGroupings) const override
-		{
-			InOutCurrentGroupings.Reset();
-
-			//check(InAvailableGroupings[0]->Is<FTreeNodeGroupingFlat>());
-			//InOutCurrentGroupings.Add(InAvailableGroupings[0]);
-
-			const TSharedPtr<FTreeNodeGrouping>* HeapGrouping = InAvailableGroupings.FindByPredicate(
-				[](TSharedPtr<FTreeNodeGrouping>& Grouping)
-				{
-					return Grouping->Is<FMemAllocGroupingByHeap>();
-				});
-			if (HeapGrouping)
-			{
-				InOutCurrentGroupings.Add(*HeapGrouping);
-			}
-		}
-		virtual void GetColumnConfigSet(TArray<FTableColumnConfig>& InOutConfigSet) const override
-		{
-			InOutConfigSet.Add({ FTable::GetHierarchyColumnId(),               true, 400.0f });
-			InOutConfigSet.Add({ FMemAllocTableColumns::CountColumnId,         true, 100.0f });
-			InOutConfigSet.Add({ FMemAllocTableColumns::SizeColumnId,          true, 100.0f });
-			InOutConfigSet.Add({ FMemAllocTableColumns::TagColumnId,           true, 200.0f });
-			InOutConfigSet.Add({ FMemAllocTableColumns::AllocFunctionColumnId, true, 200.0f });
-		}
-	};
-	AvailableViewPresets.Add(MakeShared<FHeapViewPreset>());
-
-	//////////////////////////////////////////////////
-	// Size Breakdown View
-
-	class FSizeViewPreset : public ITableTreeViewPreset
-	{
-	public:
-		virtual FText GetName() const override
-		{
-			return LOCTEXT("Size_PresetName", "Size");
-		}
-		virtual FText GetToolTip() const override
-		{
-			return LOCTEXT("Size_PresetToolTip", "Size Breakdown View\nConfigure the tree view to show a breakdown of allocations by their size.");
-		}
-		virtual FName GetSortColumn() const override
-		{
-			return FMemAllocTableColumns::SizeColumnId;
-		}
-		virtual EColumnSortMode::Type GetSortMode() const override
-		{
-			return EColumnSortMode::Type::Descending;
-		}
-		virtual void SetCurrentGroupings(const TArray<TSharedPtr<FTreeNodeGrouping>>& InAvailableGroupings, TArray<TSharedPtr<FTreeNodeGrouping>>& InOutCurrentGroupings) const override
-		{
-			InOutCurrentGroupings.Reset();
-
-			check(InAvailableGroupings[0]->Is<FTreeNodeGroupingFlat>());
-			InOutCurrentGroupings.Add(InAvailableGroupings[0]);
-
-			const TSharedPtr<FTreeNodeGrouping>* SizeGrouping = InAvailableGroupings.FindByPredicate(
-				[](TSharedPtr<FTreeNodeGrouping>& Grouping)
-				{
-					return Grouping->Is<FMemAllocGroupingBySize>();
-				});
-			if (SizeGrouping)
-			{
-				InOutCurrentGroupings.Add(*SizeGrouping);
-			}
-		}
-		virtual void GetColumnConfigSet(TArray<FTableColumnConfig>& InOutConfigSet) const override
-		{
-			InOutConfigSet.Add({ FTable::GetHierarchyColumnId(),               true, 200.0f });
-			InOutConfigSet.Add({ FMemAllocTableColumns::AddressColumnId,       true, 120.0f });
-			InOutConfigSet.Add({ FMemAllocTableColumns::CountColumnId,         true, 100.0f });
-			InOutConfigSet.Add({ FMemAllocTableColumns::SizeColumnId,          true, 100.0f });
-			InOutConfigSet.Add({ FMemAllocTableColumns::TagColumnId,           true, 120.0f });
-			InOutConfigSet.Add({ FMemAllocTableColumns::AllocFunctionColumnId, true, 400.0f });
-		}
-	};
-	AvailableViewPresets.Add(MakeShared<FSizeViewPreset>());
-
-	//////////////////////////////////////////////////
-	// Tag Breakdown View
-
-	class FTagViewPreset : public ITableTreeViewPreset
-	{
-	public:
-		virtual FText GetName() const override
-		{
-			return LOCTEXT("Tag_PresetName", "Tags");
-		}
-		virtual FText GetToolTip() const override
-		{
-			return LOCTEXT("Tag_PresetToolTip", "Tag Breakdown View\nConfigure the tree view to show a breakdown of allocations by their LLM tag.");
-		}
-		virtual FName GetSortColumn() const override
-		{
-			return FTable::GetHierarchyColumnId();
-		}
-		virtual EColumnSortMode::Type GetSortMode() const override
-		{
-			return EColumnSortMode::Type::Ascending;
-		}
-		virtual void SetCurrentGroupings(const TArray<TSharedPtr<FTreeNodeGrouping>>& InAvailableGroupings, TArray<TSharedPtr<FTreeNodeGrouping>>& InOutCurrentGroupings) const override
-		{
-			InOutCurrentGroupings.Reset();
-
-			check(InAvailableGroupings[0]->Is<FTreeNodeGroupingFlat>());
-			InOutCurrentGroupings.Add(InAvailableGroupings[0]);
-
-			const TSharedPtr<FTreeNodeGrouping>* TagGrouping = InAvailableGroupings.FindByPredicate(
-				[](TSharedPtr<FTreeNodeGrouping>& Grouping)
-				{
-					return Grouping->Is<FMemAllocGroupingByTag>();
-				});
-			if (TagGrouping)
-			{
-				InOutCurrentGroupings.Add(*TagGrouping);
-			}
-		}
-		virtual void GetColumnConfigSet(TArray<FTableColumnConfig>& InOutConfigSet) const override
-		{
-			InOutConfigSet.Add({ FTable::GetHierarchyColumnId(),               true, 200.0f });
-			InOutConfigSet.Add({ FMemAllocTableColumns::CountColumnId,         true, 100.0f });
-			InOutConfigSet.Add({ FMemAllocTableColumns::SizeColumnId,          true, 100.0f });
-			InOutConfigSet.Add({ FMemAllocTableColumns::AllocFunctionColumnId, true, 400.0f });
-		}
-	};
-	AvailableViewPresets.Add(MakeShared<FTagViewPreset>());
-
-	//////////////////////////////////////////////////
-	// Asset Breakdown View
-
-	class FAssetViewPreset : public ITableTreeViewPreset
-	{
-	public:
-		virtual FText GetName() const override
-		{
-			return LOCTEXT("Asset_PresetName", "Asset (Package)");
-		}
-		virtual FText GetToolTip() const override
-		{
-			return LOCTEXT("Asset_PresetToolTip", "Asset (Package) Breakdown View\nConfigure the tree view to show a breakdown of allocations by Package and Asset Name metadata.");
-		}
-		virtual FName GetSortColumn() const override
-		{
-			return FTable::GetHierarchyColumnId();
-		}
-		virtual EColumnSortMode::Type GetSortMode() const override
-		{
-			return EColumnSortMode::Type::Ascending;
-		}
-		virtual void SetCurrentGroupings(const TArray<TSharedPtr<FTreeNodeGrouping>>& InAvailableGroupings, TArray<TSharedPtr<FTreeNodeGrouping>>& InOutCurrentGroupings) const override
-		{
-			InOutCurrentGroupings.Reset();
-
-			check(InAvailableGroupings[0]->Is<FTreeNodeGroupingFlat>());
-			InOutCurrentGroupings.Add(InAvailableGroupings[0]);
-
-			const TSharedPtr<FTreeNodeGrouping>* PackageGrouping = InAvailableGroupings.FindByPredicate(
-				[](TSharedPtr<FTreeNodeGrouping>& Grouping)
-				{
-					return Grouping->Is<FTreeNodeGroupingByPathBreakdown>() &&
-						   Grouping->As<FTreeNodeGroupingByPathBreakdown>().GetColumnId() == FMemAllocTableColumns::PackageColumnId;
-				});
-			if (PackageGrouping)
-			{
-				InOutCurrentGroupings.Add(*PackageGrouping);
-			}
-
-			const TSharedPtr<FTreeNodeGrouping>* AssetGrouping = InAvailableGroupings.FindByPredicate(
-				[](TSharedPtr<FTreeNodeGrouping>& Grouping)
-				{
-					return Grouping->Is<FTreeNodeGroupingByUniqueValueCString>() &&
-						   Grouping->As<FTreeNodeGroupingByUniqueValueCString>().GetColumnId() == FMemAllocTableColumns::AssetColumnId;
-				});
-			if (AssetGrouping)
-			{
-				InOutCurrentGroupings.Add(*AssetGrouping);
-			}
-		}
-		virtual void GetColumnConfigSet(TArray<FTableColumnConfig>& InOutConfigSet) const override
-		{
-			InOutConfigSet.Add({ FTable::GetHierarchyColumnId(),               true, 200.0f });
-			InOutConfigSet.Add({ FMemAllocTableColumns::CountColumnId,         true, 100.0f });
-			InOutConfigSet.Add({ FMemAllocTableColumns::SizeColumnId,          true, 100.0f });
-			InOutConfigSet.Add({ FMemAllocTableColumns::TagColumnId,           true, 120.0f });
-			InOutConfigSet.Add({ FMemAllocTableColumns::ClassNameColumnId,     true, 120.0f });
-			InOutConfigSet.Add({ FMemAllocTableColumns::AllocFunctionColumnId, true, 300.0f });
-		}
-	};
-	AvailableViewPresets.Add(MakeShared<FAssetViewPreset>());
-
-	//////////////////////////////////////////////////
-	// Class Name Breakdown View
-
-	class FClassNameViewPreset : public ITableTreeViewPreset
-	{
-	public:
-		virtual FText GetName() const override
-		{
-			return LOCTEXT("ClassName_PresetName", "Class Name");
-		}
-		virtual FText GetToolTip() const override
-		{
-			return LOCTEXT("ClassName_PresetToolTip", "Class Name Breakdown View\nConfigure the tree view to show a breakdown of allocations by Asset's Class Name metadata.");
-		}
-		virtual FName GetSortColumn() const override
-		{
-			return FTable::GetHierarchyColumnId();
-		}
-		virtual EColumnSortMode::Type GetSortMode() const override
-		{
-			return EColumnSortMode::Type::Ascending;
-		}
-		virtual void SetCurrentGroupings(const TArray<TSharedPtr<FTreeNodeGrouping>>& InAvailableGroupings, TArray<TSharedPtr<FTreeNodeGrouping>>& InOutCurrentGroupings) const override
-		{
-			InOutCurrentGroupings.Reset();
-
-			check(InAvailableGroupings[0]->Is<FTreeNodeGroupingFlat>());
-			InOutCurrentGroupings.Add(InAvailableGroupings[0]);
-
-			const TSharedPtr<FTreeNodeGrouping>* ClassNameGrouping = InAvailableGroupings.FindByPredicate(
-				[](TSharedPtr<FTreeNodeGrouping>& Grouping)
-				{
-					return Grouping->Is<FTreeNodeGroupingByUniqueValueCString>() &&
-						   Grouping->As<FTreeNodeGroupingByUniqueValueCString>().GetColumnId() == FMemAllocTableColumns::ClassNameColumnId;
-				});
-			if (ClassNameGrouping)
-			{
-				InOutCurrentGroupings.Add(*ClassNameGrouping);
-			}
-
-			const TSharedPtr<FTreeNodeGrouping>* PackageGrouping = InAvailableGroupings.FindByPredicate(
-				[](TSharedPtr<FTreeNodeGrouping>& Grouping)
-				{
-					return Grouping->Is<FTreeNodeGroupingByUniqueValueCString>() &&
-						   Grouping->As<FTreeNodeGroupingByUniqueValueCString>().GetColumnId() == FMemAllocTableColumns::PackageColumnId;
-				});
-			if (PackageGrouping)
-			{
-				InOutCurrentGroupings.Add(*PackageGrouping);
-			}
-
-			const TSharedPtr<FTreeNodeGrouping>* AssetGrouping = InAvailableGroupings.FindByPredicate(
-				[](TSharedPtr<FTreeNodeGrouping>& Grouping)
-				{
-					return Grouping->Is<FTreeNodeGroupingByUniqueValueCString>() &&
-						   Grouping->As<FTreeNodeGroupingByUniqueValueCString>().GetColumnId() == FMemAllocTableColumns::AssetColumnId;
-				});
-			if (AssetGrouping)
-			{
-				InOutCurrentGroupings.Add(*AssetGrouping);
-			}
-		}
-		virtual void GetColumnConfigSet(TArray<FTableColumnConfig>& InOutConfigSet) const override
-		{
-			InOutConfigSet.Add({ FTable::GetHierarchyColumnId(),               true, 200.0f });
-			InOutConfigSet.Add({ FMemAllocTableColumns::CountColumnId,         true, 100.0f });
-			InOutConfigSet.Add({ FMemAllocTableColumns::SizeColumnId,          true, 100.0f });
-			InOutConfigSet.Add({ FMemAllocTableColumns::TagColumnId,           true, 120.0f });
-			InOutConfigSet.Add({ FMemAllocTableColumns::AllocFunctionColumnId, true, 400.0f });
-		}
-	};
-	AvailableViewPresets.Add(MakeShared<FClassNameViewPreset>());
-
-	//////////////////////////////////////////////////
-	// (Inverted) Callstack Breakdown View
-
-	class FCallstackViewPreset : public ITableTreeViewPreset
-	{
-	public:
-		FCallstackViewPreset(bool bIsInverted, bool bIsAlloc)
-			: bIsInvertedCallstack(bIsInverted)
-			, bIsAllocCallstack(bIsAlloc)
-		{
+		case 1:
+			TimeMarkersText = FText::Format(LOCTEXT("OneTimeMarkersFmt", "A={0}"), FText::AsNumber(TimeMarkers[0]));
+			break;
+		case 2:
+			TimeMarkersText = FText::Format(LOCTEXT("TwoTimeMarkersFmt", "A={0}  B={1}"), FText::AsNumber(TimeMarkers[0]), FText::AsNumber(TimeMarkers[1]));
+			break;
+		case 3:
+			TimeMarkersText = FText::Format(LOCTEXT("ThreeTimeMarkersFmt", "A={0}  B={1}  C={2}"), FText::AsNumber(TimeMarkers[0]), FText::AsNumber(TimeMarkers[1]), FText::AsNumber(TimeMarkers[2]));
+			break;
+		case 4:
+			TimeMarkersText = FText::Format(LOCTEXT("FourTimeMarkersFmt", "A={0}  B={1}  C={2}  D={3}"), FText::AsNumber(TimeMarkers[0]), FText::AsNumber(TimeMarkers[1]), FText::AsNumber(TimeMarkers[2]), FText::AsNumber(TimeMarkers[3]));
+			break;
+		default:
+			// Unhandled value
+			check(false);
 		}
 
-		virtual FText GetName() const override
-		{
-			return
-				bIsAllocCallstack
-				? (bIsInvertedCallstack ?
-				LOCTEXT("InvertedCallstack_Alloc_PresetName", "Inverted Alloc Callstack") :
-				LOCTEXT("Callstack_Alloc_PresetName", "Alloc Callstack"))
-				: (bIsInvertedCallstack ?
-				LOCTEXT("InvertedCallstack_Free_PresetName", "Inverted Free Callstack") :
-				LOCTEXT("Callstack_Free_PresetName", "Free Callstack"));
-		}
-		virtual FText GetToolTip() const override
-		{
-			return
-				bIsAllocCallstack
-				? (bIsInvertedCallstack ?
-				LOCTEXT("InvertedCallstack_Alloc_PresetToolTip", "Inverted Alloc Callstack Breakdown View\nConfigure the tree view to show a breakdown of allocations by inverted callstack.") :
-				LOCTEXT("Callstack_Alloc_PresetToolTip", "Alloc Callstack Breakdown View\nConfigure the tree view to show a breakdown of allocations by callstack."))
-				: (bIsInvertedCallstack ?
-				LOCTEXT("InvertedCallstack_Free_PresetToolTip", "Inverted Free Callstack Breakdown View\nConfigure the tree view to show a breakdown of allocations by inverted callstack.") :
-				LOCTEXT("Callstack_Free_PresetToolTip", "Free Callstack Breakdown View\nConfigure the tree view to show a breakdown of allocations by callstack."));
-		}
-		virtual FName GetSortColumn() const override
-		{
-			return FMemAllocTableColumns::SizeColumnId;
-		}
-		virtual EColumnSortMode::Type GetSortMode() const override
-		{
-			return EColumnSortMode::Type::Descending;
-		}
-		virtual void SetCurrentGroupings(const TArray<TSharedPtr<FTreeNodeGrouping>>& InAvailableGroupings, TArray<TSharedPtr<FTreeNodeGrouping>>& InOutCurrentGroupings) const override
-		{
-			InOutCurrentGroupings.Reset();
-
-			check(InAvailableGroupings[0]->Is<FTreeNodeGroupingFlat>());
-			InOutCurrentGroupings.Add(InAvailableGroupings[0]);
-
-			const bool bIsInverted = bIsInvertedCallstack;
-			const bool bIsAlloc = bIsAllocCallstack;
-			const TSharedPtr<FTreeNodeGrouping>* CallstackGrouping = InAvailableGroupings.FindByPredicate(
-				[bIsInverted, bIsAlloc](TSharedPtr<FTreeNodeGrouping>& Grouping)
-				{
-					return Grouping->Is<FMemAllocGroupingByCallstack>() &&
-						   Grouping->As<FMemAllocGroupingByCallstack>().IsInverted() == bIsInverted &&
-						   Grouping->As<FMemAllocGroupingByCallstack>().IsAllocCallstack() == bIsAlloc;
-				});
-			if (CallstackGrouping)
-			{
-				InOutCurrentGroupings.Add(*CallstackGrouping);
-			}
-		}
-		virtual void GetColumnConfigSet(TArray<FTableColumnConfig>& InOutConfigSet) const override
-		{
-			InOutConfigSet.Add({ FTable::GetHierarchyColumnId(),       true, 400.0f });
-			InOutConfigSet.Add({ FMemAllocTableColumns::CountColumnId, true, 100.0f });
-			InOutConfigSet.Add({ FMemAllocTableColumns::SizeColumnId,  true, 100.0f });
-			InOutConfigSet.Add({ FMemAllocTableColumns::TagColumnId,   true, 200.0f });
-			if (bIsAllocCallstack)
-			{
-				InOutConfigSet.Add({ FMemAllocTableColumns::AllocFunctionColumnId, true, 200.0f });
-			}
-			else
-			{
-				InOutConfigSet.Add({ FMemAllocTableColumns::FreeFunctionColumnId, true, 200.0f });
-			}
-		}
-
-	private:
-		bool bIsInvertedCallstack;
-		bool bIsAllocCallstack;
-	};
-	AvailableViewPresets.Add(MakeShared<FCallstackViewPreset>(false, true));
-	AvailableViewPresets.Add(MakeShared<FCallstackViewPreset>(true, true));
-	AvailableViewPresets.Add(MakeShared<FCallstackViewPreset>(false, false));
-	AvailableViewPresets.Add(MakeShared<FCallstackViewPreset>(true, false));
-
-	//////////////////////////////////////////////////
-	// Address (Platform Page) Breakdown View
-
-	class FPageViewPreset : public ITableTreeViewPreset
-	{
-	public:
-		virtual FText GetName() const override
-		{
-			return LOCTEXT("Page_PresetName", "Address (Platform Page)");
-		}
-		virtual FText GetToolTip() const override
-		{
-			return LOCTEXT("Page_PresetToolTip", "Platform Page Breakdown View\nConfigure the tree view to show a breakdown of allocations by their address.\nIt groups allocs into platform page size aligned memory pages.");
-		}
-		virtual FName GetSortColumn() const override
-		{
-			return FTable::GetHierarchyColumnId();
-		}
-		virtual EColumnSortMode::Type GetSortMode() const override
-		{
-			return EColumnSortMode::Type::Ascending;
-		}
-		virtual void SetCurrentGroupings(const TArray<TSharedPtr<FTreeNodeGrouping>>& InAvailableGroupings, TArray<TSharedPtr<FTreeNodeGrouping>>& InOutCurrentGroupings) const override
-		{
-			InOutCurrentGroupings.Reset();
-
-			check(InAvailableGroupings[0]->Is<FTreeNodeGroupingFlat>());
-			InOutCurrentGroupings.Add(InAvailableGroupings[0]);
-
-			const TSharedPtr<FTreeNodeGrouping>* MemoryPageGrouping = InAvailableGroupings.FindByPredicate(
-				[](TSharedPtr<FTreeNodeGrouping>& Grouping)
-				{
-					return Grouping->Is<FTreeNodeGroupingByUniqueValueInt64>() &&
-						   Grouping->As<FTreeNodeGroupingByUniqueValueInt64>().GetColumnId() == FMemAllocTableColumns::MemoryPageColumnId;
-				});
-			if (MemoryPageGrouping)
-			{
-				InOutCurrentGroupings.Add(*MemoryPageGrouping);
-			}
-		}
-		virtual void GetColumnConfigSet(TArray<FTableColumnConfig>& InOutConfigSet) const override
-		{
-			InOutConfigSet.Add({ FTable::GetHierarchyColumnId(),               true, 200.0f });
-			InOutConfigSet.Add({ FMemAllocTableColumns::AddressColumnId,       true, 120.0f });
-			InOutConfigSet.Add({ FMemAllocTableColumns::CountColumnId,         true, 100.0f });
-			InOutConfigSet.Add({ FMemAllocTableColumns::SizeColumnId,          true, 100.0f });
-			InOutConfigSet.Add({ FMemAllocTableColumns::TagColumnId,           true, 120.0f });
-			InOutConfigSet.Add({ FMemAllocTableColumns::AllocFunctionColumnId, true, 400.0f });
-		}
-	};
-	AvailableViewPresets.Add(MakeShared<FPageViewPreset>());
-
-	//////////////////////////////////////////////////
-	// Swap Breakdown View
-
-	class FSwapViewPreset : public ITableTreeViewPreset
-	{
-	public:
-		virtual FText GetName() const override
-		{
-			return LOCTEXT("Swap_PresetName", "Swap");
-		}
-		virtual FText GetToolTip() const override
-		{
-			return LOCTEXT("Swap_PresetToolTip", "Swap Usage Breakdown View\nConfigure the tree view to show a breakdown of allocations by their swap page.\nIt groups allocs into corresponding swap pages.");
-		}
-		virtual FName GetSortColumn() const override
-		{
-			return FTable::GetHierarchyColumnId();
-		}
-		virtual EColumnSortMode::Type GetSortMode() const override
-		{
-			return EColumnSortMode::Type::Ascending;
-		}
-		virtual void SetCurrentGroupings(const TArray<TSharedPtr<FTreeNodeGrouping>>& InAvailableGroupings, TArray<TSharedPtr<FTreeNodeGrouping>>& InOutCurrentGroupings) const override
-		{
-			InOutCurrentGroupings.Reset();
-
-			const TSharedPtr<FTreeNodeGrouping>* HeapGrouping = InAvailableGroupings.FindByPredicate(
-				[](TSharedPtr<FTreeNodeGrouping>& Grouping)
-				{
-					return Grouping->Is<FMemAllocGroupingBySwapPage>();
-				});
-			if (HeapGrouping)
-			{
-				InOutCurrentGroupings.Add(*HeapGrouping);
-			}
-		}
-		virtual void GetColumnConfigSet(TArray<FTableColumnConfig>& InOutConfigSet) const override
-		{
-			InOutConfigSet.Add({ FTable::GetHierarchyColumnId(),                    true, 200.0f });
-			InOutConfigSet.Add({ FMemAllocTableColumns::StartTimeColumnId,          true, 100.0f });
-			InOutConfigSet.Add({ FMemAllocTableColumns::EndTimeColumnId,            true, 100.0f });
-			InOutConfigSet.Add({ FMemAllocTableColumns::AddressColumnId,            true, 120.0f });
-			InOutConfigSet.Add({ FMemAllocTableColumns::CountColumnId,              true, 100.0f });
-			InOutConfigSet.Add({ FMemAllocTableColumns::CompressedSwapSizeColumnId, true, 100.0f });
-			InOutConfigSet.Add({ FMemAllocTableColumns::SwapSizeColumnId,           true, 100.0f });
-			InOutConfigSet.Add({ FMemAllocTableColumns::SizeColumnId,               true, 100.0f });
-			InOutConfigSet.Add({ FMemAllocTableColumns::TagColumnId,                true, 120.0f });
-			InOutConfigSet.Add({ FMemAllocTableColumns::AllocFunctionColumnId,      true, 400.0f });
-		}
-	};
-	AvailableViewPresets.Add(MakeShared<FSwapViewPreset>());
-
-	//////////////////////////////////////////////////
-
-	SelectedViewPreset = AvailableViewPresets[0];
+		QueryInfo = FText::Format(LOCTEXT("QueryInfoFmt", "{0} ({1})"), Rule->GetVerboseName(), TimeMarkersText);
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
-TSharedPtr<SWidget> SMemAllocTableTreeView::ConstructFooter()
+FText SMemAllocTableTreeView::GetQueryInfo() const
 {
-	return
-		SNew(SHorizontalBox)
-
-		+ SHorizontalBox::Slot()
-		.AutoWidth()
-		.HAlign(HAlign_Left)
-		.Padding(2.0f, 2.0f, 0.0f, 2.0f)
-		[
-			SNew(STextBlock)
-			.Text(this, &SMemAllocTableTreeView::GetQueryInfo)
-			.ToolTipText(this, &SMemAllocTableTreeView::GetQueryInfoTooltip)
-		]
-
-		+ SHorizontalBox::Slot()
-		.AutoWidth()
-		.HAlign(HAlign_Left)
-		.Padding(0.0f, 2.0f, 0.0f, 2.0f)
-		[
-			SNew(STextBlock)
-			.Text(LOCTEXT("FooterSeparator", " : "))
-			.ColorAndOpacity(FSlateColor(EStyleColor::White25))
-		]
-
-		+ SHorizontalBox::Slot()
-		.AutoWidth()
-		.HAlign(HAlign_Left)
-		.Padding(0.0f, 2.0f, 8.0f, 2.0f)
-		[
-			SNew(STextBlock)
-			.Text(this, &SMemAllocTableTreeView::GetFooterLeftText)
-		]
-
-		+ SHorizontalBox::Slot()
-		.FillWidth(1.0f)
-		.HAlign(HAlign_Center)
-		.Padding(2.0f, 2.0f, 2.0f, 2.0f)
-		[
-			SNew(STextBlock)
-			.Text(this, &SMemAllocTableTreeView::GetFooterCenterText)
-		]
-
-		+ SHorizontalBox::Slot()
-		.AutoWidth()
-		.HAlign(HAlign_Right)
-		.Padding(8.0f, 2.0f, 2.0f, 2.0f)
-		[
-			SNew(STextBlock)
-			.Text(this, &SMemAllocTableTreeView::GetSymbolResolutionStatus)
-			.ToolTipText(this, &SMemAllocTableTreeView::GetSymbolResolutionTooltip)
-		];
+	return QueryInfo;
 }
-END_SLATE_FUNCTION_BUILD_OPTIMIZATION
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FText SMemAllocTableTreeView::GetQueryInfoTooltip() const
+{
+	return Rule.IsValid() ? Rule->GetDescription() : FText::GetEmpty();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FText SMemAllocTableTreeView::GetFooterLeftText() const
+{
+	if (!Rule.IsValid())
+	{
+		return FText::GetEmpty();
+	}
+
+	if (Query != 0)
+	{
+		return LOCTEXT("FooterLeftTextRunningQuery", "running query...");
+	}
+
+	if (FilteredNodesPtr->Num() == TableRowNodes.Num())
+	{
+		return FText::Format(LOCTEXT("FooterLeftTextFmt1", "{0} {0}|plural(one=alloc,other=allocs)"), FText::AsNumber(TableRowNodes.Num()));
+	}
+	else
+	{
+		return FText::Format(LOCTEXT("FooterLeftTextFmt2", "{0} / {1} {1}|plural(one=alloc,other=allocs)"), FilteredNodesPtr->Num(), FText::AsNumber(TableRowNodes.Num()));
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void SMemAllocTableTreeView::UpdateSelectionStatsText()
+{
+	TArray<FTableTreeNodePtr> SelectedNodes;
+	const int32 NumSelectedNodes = TreeView->GetSelectedItems(SelectedNodes);
+
+	if (NumSelectedNodes > 0)
+	{
+		int64 TotalAllocCount = 0;
+		int64 TotalAllocSize = 0;
+
+		TSharedRef<FTableColumn> CountColumn = Table->FindColumnChecked(FMemAllocTableColumns::CountColumnId);
+		TSharedRef<FTableColumn> SizeColumn = Table->FindColumnChecked(FMemAllocTableColumns::SizeColumnId);
+
+		for (const FTableTreeNodePtr& Node : SelectedNodes)
+		{
+			TOptional<FTableCellValue> CountValue = CountColumn->GetValue(*Node.Get());
+			if (CountValue.IsSet())
+			{
+				TotalAllocCount += CountValue.GetValue().AsInt64();
+			}
+
+			TOptional<FTableCellValue> SizeValue = SizeColumn->GetValue(*Node.Get());
+			if (SizeValue.IsSet())
+			{
+				TotalAllocSize += SizeValue.GetValue().AsInt64();
+			}
+		}
+
+		FNumberFormattingOptions FormattingOptionsMem;
+		FormattingOptionsMem.MaximumFractionalDigits = 2;
+
+		SelectionStatsText = FText::Format(LOCTEXT("SelectionStatsFmt", "{0} selected {0}|plural(one=item,other=items) ({1} {1}|plural(one=alloc,other=allocs), {2})"),
+			FText::AsNumber(NumSelectedNodes), FText::AsNumber(TotalAllocCount), FText::AsMemory(TotalAllocSize, &FormattingOptionsMem));
+	}
+	else
+	{
+		SelectionStatsText = FText::GetEmpty();
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FText SMemAllocTableTreeView::GetFooterCenterText() const
+{
+	return SelectionStatsText;
+}
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -1312,176 +901,9 @@ FText SMemAllocTableTreeView::GetSymbolResolutionTooltip() const
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-FText SMemAllocTableTreeView::GetQueryInfo() const
-{
-	return QueryInfo;
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-FText SMemAllocTableTreeView::GetQueryInfoTooltip() const
-{
-	return Rule.IsValid() ? Rule->GetDescription() : FText::GetEmpty();
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-FText SMemAllocTableTreeView::GetFooterLeftText() const
-{
-	if (!Rule.IsValid())
-	{
-		return FText::GetEmpty();
-	}
-
-	if (Query != 0)
-	{
-		return LOCTEXT("FooterLeftTextRunningQuery", "running query...");
-	}
-
-	if (FilteredNodesPtr->Num() == TableRowNodes.Num())
-	{
-		return FText::Format(LOCTEXT("FooterLeftTextFmt1", "{0} {0}|plural(one=alloc,other=allocs)"), FText::AsNumber(TableRowNodes.Num()));
-	}
-	else
-	{
-		return FText::Format(LOCTEXT("FooterLeftTextFmt2", "{0} / {1} {1}|plural(one=alloc,other=allocs)"), FilteredNodesPtr->Num(), FText::AsNumber(TableRowNodes.Num()));
-	}
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-FText SMemAllocTableTreeView::GetFooterCenterText() const
-{
-	return SelectionStatsText;
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
 void SMemAllocTableTreeView::TreeView_OnSelectionChanged(FTableTreeNodePtr SelectedItem, ESelectInfo::Type SelectInfo)
 {
-	TArray<FTableTreeNodePtr> SelectedNodes;
-	const int32 NumSelectedNodes = TreeView->GetSelectedItems(SelectedNodes);
-
-	if (NumSelectedNodes > 0)
-	{
-		int64 TotalAllocCount = 0;
-		int64 TotalAllocSize = 0;
-
-		TSharedRef<FTableColumn> CountColumn = Table->FindColumnChecked(FMemAllocTableColumns::CountColumnId);
-		TSharedRef<FTableColumn> SizeColumn = Table->FindColumnChecked(FMemAllocTableColumns::SizeColumnId);
-
-		for (const FTableTreeNodePtr& Node : SelectedNodes)
-		{
-			TOptional<FTableCellValue> CountValue = CountColumn->GetValue(*Node.Get());
-			if (CountValue.IsSet())
-			{
-				TotalAllocCount += CountValue.GetValue().AsInt64();
-			}
-
-			TOptional<FTableCellValue> SizeValue = SizeColumn->GetValue(*Node.Get());
-			if (SizeValue.IsSet())
-			{
-				TotalAllocSize += SizeValue.GetValue().AsInt64();
-			}
-		}
-
-		FNumberFormattingOptions FormattingOptionsMem;
-		FormattingOptionsMem.MaximumFractionalDigits = 2;
-
-		SelectionStatsText = FText::Format(LOCTEXT("SelectionStatsFmt", "{0} selected {0}|plural(one=item,other=items) ({1} {1}|plural(one=alloc,other=allocs), {2})"),
-			FText::AsNumber(NumSelectedNodes), FText::AsNumber(TotalAllocCount), FText::AsMemory(TotalAllocSize, &FormattingOptionsMem));
-	}
-	else
-	{
-		SelectionStatsText = FText::GetEmpty();
-	}
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-void SMemAllocTableTreeView::InternalCreateGroupings()
-{
-	STableTreeView::InternalCreateGroupings();
-
-	AvailableGroupings.RemoveAll(
-		[](TSharedPtr<FTreeNodeGrouping>& Grouping)
-		{
-			if (Grouping->Is<FTreeNodeGroupingByUniqueValue>())
-			{
-				const FName ColumnId = Grouping->As<FTreeNodeGroupingByUniqueValue>().GetColumnId();
-				if (ColumnId == FMemAllocTableColumns::StartEventIndexColumnId ||
-					ColumnId == FMemAllocTableColumns::EndEventIndexColumnId ||
-					ColumnId == FMemAllocTableColumns::CountColumnId)
-				{
-					return true;
-				}
-			}
-			else if (Grouping->Is<FTreeNodeGroupingByPathBreakdown>())
-			{
-				const FName ColumnId = Grouping->As<FTreeNodeGroupingByPathBreakdown>().GetColumnId();
-				if (ColumnId == FMemAllocTableColumns::AllocFunctionColumnId ||
-					ColumnId == FMemAllocTableColumns::FreeFunctionColumnId ||
-					ColumnId == FMemAllocTableColumns::ClassNameColumnId)
-				{
-					return true;
-				}
-			}
-			return false;
-		});
-
-	int32 Index = 1; // after the Flat ("All") grouping
-
-	AvailableGroupings.Insert(MakeShared<FMemAllocGroupingBySize>(), Index++);
-
-	const TraceServices::IAllocationsProvider* AllocationsProvider = Session.IsValid() ? TraceServices::ReadAllocationsProvider(*Session.Get()) : nullptr;
-
-	if (AllocationsProvider)
-	{
-		AvailableGroupings.Insert(MakeShared<FMemAllocGroupingByTag>(*AllocationsProvider), Index++);
-	}
-
-	AvailableGroupings.Insert(MakeShared<FMemAllocGroupingByCallstack>(true, false, bIsCallstackGroupingByFunction), Index++);
-	AvailableGroupings.Insert(MakeShared<FMemAllocGroupingByCallstack>(true, true, bIsCallstackGroupingByFunction), Index++);
-	AvailableGroupings.Insert(MakeShared<FMemAllocGroupingByCallstack>(false, false, bIsCallstackGroupingByFunction), Index++);
-	AvailableGroupings.Insert(MakeShared<FMemAllocGroupingByCallstack>(false, true, bIsCallstackGroupingByFunction), Index++);
-
-	if (AllocationsProvider)
-	{
-		AvailableGroupings.Insert(MakeShared<FMemAllocGroupingByHeap>(*AllocationsProvider), Index++);
-		AvailableGroupings.Insert(MakeShared<FMemAllocGroupingBySwapPage>(*AllocationsProvider), Index++);
-	}
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-void SMemAllocTableTreeView::UpdateQueryInfo()
-{
-	if (Rule.IsValid())
-	{
-		FText TimeMarkersText;
-
-		const int NumMarkers = Rule->GetNumTimeMarkers();
-		switch (NumMarkers)
-		{
-		case 1:
-			TimeMarkersText = FText::Format(LOCTEXT("OneTimeMarkersFmt", "A={0}"), FText::AsNumber(TimeMarkers[0]));
-			break;
-		case 2:
-			TimeMarkersText = FText::Format(LOCTEXT("TwoTimeMarkersFmt", "A={0}  B={1}"), FText::AsNumber(TimeMarkers[0]), FText::AsNumber(TimeMarkers[1]));
-			break;
-		case 3:
-			TimeMarkersText = FText::Format(LOCTEXT("ThreeTimeMarkersFmt", "A={0}  B={1}  C={2}"), FText::AsNumber(TimeMarkers[0]), FText::AsNumber(TimeMarkers[1]), FText::AsNumber(TimeMarkers[2]));
-			break;
-		case 4:
-			TimeMarkersText = FText::Format(LOCTEXT("FourTimeMarkersFmt", "A={0}  B={1}  C={2}  D={3}"), FText::AsNumber(TimeMarkers[0]), FText::AsNumber(TimeMarkers[1]), FText::AsNumber(TimeMarkers[2]), FText::AsNumber(TimeMarkers[3]));
-			break;
-		default:
-			// Unhandled value
-			check(false);
-		}
-
-		QueryInfo = FText::Format(LOCTEXT("QueryInfoFmt", "{0} ({1})"), Rule->GetVerboseName(), TimeMarkersText);
-	}
+	UpdateSelectionStatsText();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

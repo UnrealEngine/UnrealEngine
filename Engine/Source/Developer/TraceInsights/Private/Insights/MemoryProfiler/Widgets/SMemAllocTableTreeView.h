@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
+#include "CoreTypes.h"
 
 // TraceServices
 #include "TraceServices/Model/AllocationsProvider.h"
@@ -13,6 +13,11 @@
 // TraceInsights
 #include "Insights/MemoryProfiler/ViewModels/MemAllocTable.h"
 #include "Insights/Table/Widgets/SSessionTableTreeView.h"
+
+namespace TraceServices
+{
+	struct FCallstack;
+}
 
 namespace UE::Insights::MemoryProfiler
 {
@@ -44,10 +49,15 @@ public:
 	virtual TSharedPtr<SWidget> ConstructToolbar() override;
 	virtual TSharedPtr<SWidget> ConstructFooter() override;
 
-	TSharedPtr<FMemAllocTable> GetMemAllocTable() { return StaticCastSharedPtr<FMemAllocTable>(GetTable()); }
-	const TSharedPtr<FMemAllocTable> GetMemAllocTable() const { return StaticCastSharedPtr<FMemAllocTable>(GetTable()); }
+	TSharedPtr<FMemAllocTable> GetMemAllocTable()
+	{
+		return StaticCastSharedPtr<FMemAllocTable>(GetTable());
+	}
 
-	//void UpdateSourceTable(TSharedPtr<TraceServices::IMemAllocTable> SourceTable);
+	TSharedPtr<const FMemAllocTable> GetMemAllocTable() const
+	{
+		return StaticCastSharedPtr<const FMemAllocTable>(GetTable());
+	}
 
 	virtual void Reset();
 
@@ -115,10 +125,20 @@ protected:
 	void ExportMemorySnapshot() const;
 	bool IsExportMemorySnapshotAvailable() const;
 
+	virtual void TreeView_OnSelectionChanged(FTableTreeNodePtr SelectedItem, ESelectInfo::Type SelectInfo) override;
+
+	virtual void UpdateFilterContext(const FFilterConfigurator& InFilterConfigurator, const FTableTreeNode& InNode) const override;
+	virtual void InitFilterConfigurator(FFilterConfigurator& InOutFilterConfigurator) override;
+
 private:
+	void InitAvailableViewPresets();
+
 	void ExtendMenuAllocation(FMenuBuilder& MenuBuilder);
 	void ExtendMenuCallstackFrame(FMenuBuilder& MenuBuilder);
 	void ExtendMenuExportSnapshot(FMenuBuilder& MenuBuilder);
+
+	//////////////////////////////////////////////////
+	// Queries
 
 	void OnQueryInvalidated();
 	void StartQuery();
@@ -126,25 +146,27 @@ private:
 	void CancelQuery();
 	void ResetAndStartQuery();
 
-	FText GetSymbolResolutionStatus() const;
-	FText GetSymbolResolutionTooltip() const;
-	
+	//////////////////////////////////////////////////
+	// Footer / Status Bar
+
 	void UpdateQueryInfo();
 	FText GetQueryInfo() const;
 	FText GetQueryInfoTooltip() const;
+
 	FText GetFooterLeftText() const;
+
+	void UpdateSelectionStatsText();
 	FText GetFooterCenterText() const;
 
-	virtual void TreeView_OnSelectionChanged(FTableTreeNodePtr SelectedItem, ESelectInfo::Type SelectInfo) override;
+	FText GetSymbolResolutionStatus() const;
+	FText GetSymbolResolutionTooltip() const;
 
-	virtual void UpdateFilterContext(const FFilterConfigurator& InFilterConfigurator, const FTableTreeNode& InNode) const override;
-	virtual void InitFilterConfigurator(FFilterConfigurator& InOutFilterConfigurator) override;
+	//////////////////////////////////////////////////
 
 	TSharedRef<SWidget> ConstructFunctionToggleButton();
 	void CallstackGroupingByFunction_OnCheckStateChanged(ECheckBoxState NewRadioState);
 	ECheckBoxState CallstackGroupingByFunction_IsChecked() const;
 
-	void InitAvailableViewPresets();
 	void PopulateLLMTagSuggestionList(const FString& Text, TArray<FString>& OutSuggestions) const;
 	void PopulateThreadSuggestionList(const FString& Text, TArray<FString>& OutSuggestions) const;
 
