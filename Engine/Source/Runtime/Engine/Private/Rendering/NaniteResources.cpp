@@ -1701,9 +1701,9 @@ bool FSceneProxy::HasRayTracingRepresentation() const
 	return bHasRayTracingRepresentation;
 }
 
-int32 FSceneProxy::GetFirstValidRaytracingGeometryLODIndex() const
+int32 FSceneProxy::GetFirstValidRaytracingGeometryLODIndex(ERayTracingMode RayTracingMode) const
 {
-	if (GetRayTracingMode() != ERayTracingMode::Fallback)
+	if (RayTracingMode != ERayTracingMode::Fallback)
 	{
 		// NaniteRayTracing always uses LOD0
 		return 0;
@@ -1863,16 +1863,12 @@ void FSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceCollector& Co
 		return;
 	}
 
-	if (GetRayTracingMode() != ERayTracingMode::Fallback)
-	{
-		// We don't currently support non-fallback dynamic instances
-		return;
-	}
-
 	checkf(!DynamicRayTracingGeometries.IsEmpty(), TEXT("Proxy should have entries in DynamicRayTracingGeometries when using the GetDynamicRayTracingInstances() code path."));
 
+	// TODO: Support ERayTracingMode::StreamOut. Currently always uses fallback for splines or when WPO is enabled
+
 	// try and find the first valid RT geometry index
-	int32 ValidLODIndex = GetFirstValidRaytracingGeometryLODIndex();
+	const int32 ValidLODIndex = GetFirstValidRaytracingGeometryLODIndex(ERayTracingMode::Fallback);
 	if (ValidLODIndex == INDEX_NONE)
 	{
 		return;
@@ -1898,6 +1894,8 @@ void FSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceCollector& Co
 	// Setup a new instance
 	FRayTracingInstance RayTracingInstance;
 	RayTracingInstance.Geometry = bUseDynamicGeometry ? DynamicRayTracingGeometry : RayTracingLOD.RayTracingGeometry;
+
+	check(RayTracingInstance.Geometry->IsInitialized());
 
 	const FInstanceSceneDataBuffers* InstanceSceneDataBuffers = GetInstanceSceneDataBuffers();
 	const int32 InstanceCount = InstanceSceneDataBuffers ? InstanceSceneDataBuffers->GetNumInstances() : 1;
@@ -2010,7 +2008,7 @@ ERayTracingPrimitiveFlags FSceneProxy::GetCachedRayTracingInstance(FRayTracingIn
 	const bool bIsRayTracingFarField = IsRayTracingFarField();
 
 	// try and find the first valid RT geometry index
-	int32 ValidLODIndex = GetFirstValidRaytracingGeometryLODIndex();
+	const int32 ValidLODIndex = GetFirstValidRaytracingGeometryLODIndex(GetRayTracingMode());
 	if (ValidLODIndex == INDEX_NONE)
 	{
 		// Use Skip flag here since Excluded primitives don't get cached ray tracing state updated even if it's marked dirty.
