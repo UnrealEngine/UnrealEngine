@@ -6,7 +6,7 @@
 #include "MassCommonTypes.h"
 #include "VisualLogger/VisualLogger.h"
 
-MASSAIBEHAVIOR_API DECLARE_LOG_CATEGORY_EXTERN(LogMassBehavior, Log, All);
+MASSAIBEHAVIOR_API DECLARE_LOG_CATEGORY_EXTERN(LogMassBehavior, Warning, All);
 
 namespace UE::Mass::ProcessorGroupNames
 {
