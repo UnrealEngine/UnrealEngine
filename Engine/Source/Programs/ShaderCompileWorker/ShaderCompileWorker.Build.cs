@@ -7,6 +7,8 @@ public class ShaderCompileWorker : ModuleRules
 {
 	public ShaderCompileWorker(ReadOnlyTargetRules Target) : base(Target)
 	{
+		bTreatAsEngineModule = true;
+
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
 				"Core",
