@@ -593,7 +593,7 @@ void FFilePackageStoreBackend::Update()
 #endif
 		TArray<uint32> OldEntryData;
 		Swap(EntryData, OldEntryData);
-		EntryData.Reserve(static_cast<int32>(OldEntryData.GetAllocatedSize() + 32 * TotalNewPackages));
+		EntryData.Reserve(static_cast<int32>(OldEntryData.Num() + 32 * TotalNewPackages));
 	
 		// Helper constants
 		const uint32 IllegalHandleValue = ~0u;
