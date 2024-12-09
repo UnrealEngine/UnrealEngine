@@ -109,38 +109,50 @@ TEST_CASE("FWriteLog")
 		}
 
 		REQUIRE(!WriteLog.IsEmpty());
-		REQUIRE(WriteLog.Num() == NumEntries);
+		REQUIRE(WriteLog.Num() <= NumEntries); // WriteLog may append back-to-back entries.
 		REQUIRE(WriteLog.TotalSize() == Data.size());
 
 		SECTION("Forwards iterator")
 		{
-			size_t Index = 0;
+			size_t EntryIndex = 0;
 			for (AutoRTFM::FWriteLogEntry Got : WriteLog)
 			{
-				const AutoRTFM::FWriteLogEntry& Expect = Entries[Index];
-				REQUIRE(Got.LogicalAddress == Expect.LogicalAddress);
-				REQUIRE(Got.Size == Expect.Size);
-				REQUIRE(memcmp(Got.Data, Expect.Data, Got.Size) == 0);
-				REQUIRE(Got.bNoMemoryValidation == Expect.bNoMemoryValidation);
-				Index++;
+				size_t Offset = 0;
+				while (Offset < Got.Size)
+				{
+					const AutoRTFM::FWriteLogEntry& Expect = Entries[EntryIndex];
+					REQUIRE(Got.LogicalAddress + Offset == Expect.LogicalAddress);
+					REQUIRE(Got.bNoMemoryValidation == Expect.bNoMemoryValidation);
+					REQUIRE(Expect.Size + Offset <= Got.Size);
+					REQUIRE(memcmp(Got.Data + Offset, Expect.Data, Expect.Size) == 0);
+					EntryIndex++;
+					Offset += Expect.Size;
+				}
+				REQUIRE(Offset == Got.Size);
 			}
-			REQUIRE(Index == Entries.size());
+			REQUIRE(EntryIndex == Entries.size());
 		}
 
 		SECTION("Reverse iterator")
 		{
-			size_t Index = NumEntries - 1;
+			size_t EntryIndex = Entries.size() - 1;
 			for (AutoRTFM::FWriteLog::ReverseIterator It = WriteLog.rbegin(); It != WriteLog.rend(); ++It)
 			{
-				AutoRTFM::FWriteLogEntry Got = *It;
-				const AutoRTFM::FWriteLogEntry& Expect = Entries[Index];
-				REQUIRE(Got.LogicalAddress == Expect.LogicalAddress);
-				REQUIRE(Got.Size == Expect.Size);
-				REQUIRE(memcmp(Got.Data, Expect.Data, Got.Size) == 0);
-				REQUIRE(Got.bNoMemoryValidation == Expect.bNoMemoryValidation);
-				Index--;
+				const AutoRTFM::FWriteLogEntry Got = *It;
+				size_t Offset = Got.Size;
+				while (Offset > 0)
+				{
+					const AutoRTFM::FWriteLogEntry& Expect = Entries[EntryIndex];
+					Offset -= Expect.Size;
+					REQUIRE(Offset < Got.Size);
+					REQUIRE(Got.LogicalAddress + Offset == Expect.LogicalAddress);
+					REQUIRE(Got.bNoMemoryValidation == Expect.bNoMemoryValidation);
+					REQUIRE(Expect.Size + Offset <= Got.Size);
+					REQUIRE(memcmp(Got.Data + Offset, Expect.Data, Expect.Size) == 0);
+					EntryIndex--;
+				}
 			}
-			REQUIRE(Index + 1 == 0);
+			REQUIRE(EntryIndex + 1 == 0);
 		}
 
 		SECTION("Reset")

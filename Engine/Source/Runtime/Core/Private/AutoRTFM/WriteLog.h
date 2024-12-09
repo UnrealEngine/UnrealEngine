@@ -116,22 +116,51 @@ namespace AutoRTFM
 				return LastRecord > FirstRecord;
 			}
 
+			// The result enumerator of Push()
+			enum class EPushResult
+			{
+				// The block does not have enough capacity to fit the entry.
+				Full,
+				// The block added the entry as a new write.
+				Added,
+				// The block folded the result into the end of the last write.
+				Folded,
+			};
+
 			// Attempts to add the entry into this block by copying the entry's data and creating a
 			// new record.
 			// Returns true if the entry was added, or false if the block does not have the capacity
 			// for the entry.
-			UE_AUTORTFM_FORCEINLINE bool Push(FWriteLogEntry Entry)
+			UE_AUTORTFM_FORCEINLINE EPushResult Push(FWriteLogEntry Entry)
 			{
-				if (DataEnd + Entry.Size > reinterpret_cast<std::byte*>(LastRecord - 1))
-				{
-					// Entry's data + new record does not fit in the block's remaining space.
-					return false;
-				}
+				EPushResult Result = EPushResult::Full;
 
-				LastRecord--;
-				LastRecord->Address = reinterpret_cast<uintptr_t>(Entry.LogicalAddress);
-				LastRecord->Size = Entry.Size;
-				LastRecord->bNoMemoryValidation = Entry.bNoMemoryValidation;
+				if (!IsEmpty() &&
+					reinterpret_cast<uintptr_t>(Entry.LogicalAddress) == LastRecord->Address + LastRecord->Size &&
+					LastRecord->bNoMemoryValidation == Entry.bNoMemoryValidation)
+				{
+					if (DataEnd + Entry.Size > reinterpret_cast<std::byte*>(LastRecord))
+					{
+						// Entry's data does not fit in the block's remaining space.
+						return EPushResult::Full;
+					}
+
+					LastRecord->Size += Entry.Size;
+					Result = EPushResult::Folded;
+				}
+				else
+				{
+					if (DataEnd + Entry.Size > reinterpret_cast<std::byte*>(LastRecord - 1))
+					{
+						// Entry's data + new record does not fit in the block's remaining space.
+						return EPushResult::Full;
+					}
+					LastRecord--;
+					LastRecord->Address = reinterpret_cast<uintptr_t>(Entry.LogicalAddress);
+					LastRecord->Size = Entry.Size;
+					LastRecord->bNoMemoryValidation = Entry.bNoMemoryValidation;
+					Result = EPushResult::Added;
+				}
 
 				memcpy(DataEnd, Entry.Data, Entry.Size);
 
@@ -141,7 +170,7 @@ namespace AutoRTFM
 				ASSERT(DataEnd <= reinterpret_cast<std::byte*>(LastRecord));
 #endif
 
-				return true;
+				return Result;
 			}
 
 			// The next block in the linked list.
@@ -178,7 +207,12 @@ namespace AutoRTFM
 			ASSERT(Entry.Size <= FWriteLogEntry::MaxSize);
 			ASSERT((reinterpret_cast<uintptr_t>(Entry.LogicalAddress) & 0xffff0000'00000000) == 0);
 
-			if (UNLIKELY(!TailBlock->Push(Entry)))
+			FBlock::EPushResult PushResult = TailBlock->Push(Entry);
+			if (PushResult == FBlock::EPushResult::Added)
+			{
+				NumEntries++;
+			}
+			else if (UNLIKELY(PushResult == FBlock::EPushResult::Full))
 			{
 				const size_t RequiredSize = Align(sizeof(FBlock) + Entry.Size, alignof(FRecord)) + sizeof(FRecord);
 				FBlock* NewBlock = FBlock::Allocate(std::max(RequiredSize, FBlock::DefaultSize));
@@ -186,11 +220,11 @@ namespace AutoRTFM
 				TailBlock->NextBlock = NewBlock;
 				TailBlock = NewBlock;
 
-				const bool bAdded = NewBlock->Push(Entry);
-				ASSERT(bAdded);
+				PushResult = NewBlock->Push(Entry);
+				ASSERT(PushResult == FBlock::EPushResult::Added);
+				NumEntries++;
 			}
 
-			NumEntries++;
 			TotalSizeBytes += Entry.Size;
 		}
 
