@@ -264,7 +264,7 @@ struct MUSICENVIRONMENT_API FTempoTimeSignatureMarker
 	TOptional<FFrameBasedTempoPoint> TempoPoint;
 
 	UPROPERTY()
-	float Seconds;
+	float Seconds = 0.f;
 };
 
 UCLASS()
