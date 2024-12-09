@@ -4940,8 +4940,6 @@ FSequencer::FCachedViewState::StoreViewState()
 	}
 
 	bValid = true;
-	bIsViewportUIHidden = GLevelEditorModeTools().IsViewportUIHidden();
-	GLevelEditorModeTools().SetHideViewportUI(!GLevelEditorModeTools().IsViewportUIHidden());
 
 	GameViewStates.Empty();
 	for (int32 ViewIndex = 0; ViewIndex < GEditor->GetLevelViewportClients().Num(); ++ViewIndex)
@@ -4964,7 +4962,6 @@ FSequencer::FCachedViewState::RestoreViewState()
 	}
 
 	bValid = false;
-	GLevelEditorModeTools().SetHideViewportUI(bIsViewportUIHidden);
 
 	for (int32 Index = 0; Index < GameViewStates.Num(); ++Index)
 	{

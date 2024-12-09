@@ -1578,8 +1578,7 @@ private:
 	struct FCachedViewState
 	{
 		FCachedViewState()
-			: bValid(false)
-			, bIsViewportUIHidden(false) {}
+			: bValid(false) {}
 
 	public:
 		void StoreViewState();
@@ -1587,7 +1586,6 @@ private:
 
 	private:
 		bool bValid;
-		bool bIsViewportUIHidden;
 		TArray<TPair<int32, bool> > GameViewStates;
 	};
 
