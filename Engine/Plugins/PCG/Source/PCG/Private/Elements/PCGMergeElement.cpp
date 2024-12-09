@@ -61,7 +61,10 @@ bool FPCGMergeElement::ExecuteInternal(FPCGContext* Context) const
 	{
 		check(InputPin);
 
-		Sources.Append(Context->InputData.GetInputsByPin(InputPin->Properties.Label));
+		if (!InputPin->IsDatalessPin())
+		{
+			Sources.Append(Context->InputData.GetInputsByPin(InputPin->Properties.Label));
+		}
 	}
 
 	TArray<FPCGTaggedData>& Outputs = Context->OutputData.TaggedData;

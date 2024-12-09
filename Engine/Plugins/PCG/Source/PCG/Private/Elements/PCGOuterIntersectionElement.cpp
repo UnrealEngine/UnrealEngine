@@ -92,9 +92,10 @@ bool FPCGOuterIntersectionElement::ExecuteInternal(FPCGContext* Context) const
 		{
 			check(InputPin);
 			// Only checking secondary source pins expecting spatial data
-			if (InputPin->Properties.Label != PCGIntersectionConstants::PrimaryLabel &&
-				!!(InputPin->Properties.AllowedTypes & EPCGDataType::Spatial) &&
-				Context->InputData.GetSpatialInputCountByPin(InputPin->Properties.Label) == 0)
+			if (InputPin->Properties.Label != PCGIntersectionConstants::PrimaryLabel
+				&& !InputPin->IsDatalessPin()
+				&& !!(InputPin->Properties.AllowedTypes & EPCGDataType::Spatial)
+				&& Context->InputData.GetSpatialInputCountByPin(InputPin->Properties.Label) == 0)
 			{
 				UE_LOG(LogPCG, Verbose, TEXT("Intersection resulted in empty output due to no spatial data on a dynamic input pin."));
 				return true;
@@ -109,7 +110,7 @@ bool FPCGOuterIntersectionElement::ExecuteInternal(FPCGContext* Context) const
 		const bool bIsPrimaryPin = InputPin->Properties.Label == PCGIntersectionConstants::PrimaryLabel;
 		
 		// Only checking pins expecting spatial data, not params, settings, etc
-		if (bIsPrimaryPin || !(InputPin->Properties.AllowedTypes & EPCGDataType::Spatial))
+		if (bIsPrimaryPin || InputPin->IsDatalessPin() || !(InputPin->Properties.AllowedTypes & EPCGDataType::Spatial))
 		{
 			continue;
 		}

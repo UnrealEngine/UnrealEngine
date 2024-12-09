@@ -284,6 +284,8 @@ public:
 	UFUNCTION(BlueprintCallable, Category = Settings)
 	bool IsOutputPin() const;
 
+	bool IsDatalessPin() const { return Properties.Usage == EPCGPinUsage::DependencyOnly; }
+
 	int32 EdgeCount() const;
 
 	/** Returns the current pin types, which can either be the static types from the pin properties, or a dynamic type based on connected edges. */
