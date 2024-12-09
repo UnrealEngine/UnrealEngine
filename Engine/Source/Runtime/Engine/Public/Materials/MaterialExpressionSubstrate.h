@@ -371,7 +371,7 @@ class UMaterialExpressionSubstrateSlabBSDF : public UMaterialExpressionSubstrate
 	bool HasGlint() const;
 	bool HasSpecularProfile() const;
 
-	FSubstrateMaterialComplexity GetComplexity() const;
+	FSubstrateMaterialComplexity GetHighestComplexity() const;
 #endif
 	//~ End UMaterialExpression Interface
 };

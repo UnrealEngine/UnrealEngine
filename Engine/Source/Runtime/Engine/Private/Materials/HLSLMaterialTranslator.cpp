@@ -13315,9 +13315,16 @@ bool FHLSLMaterialTranslator::FSubstrateCompilationContext::SubstrateGenerateDer
 					{
 					case SUBSTRATE_BSDF_TYPE_SLAB:
 					{
-						SubstrateMaterialComplexity.bIsSimple = SubstrateMaterialComplexity.bIsSimple && !bMayHaveColoredWeight && !It.Has(ESubstrateBsdfFeature_ComplexMask) && !It.Has(ESubstrateBsdfFeature_ComplexSpecialMask) && !It.Has(ESubstrateBsdfFeature_SingleMask);
-						SubstrateMaterialComplexity.bIsSingle = SubstrateMaterialComplexity.bIsSingle && !bMayHaveColoredWeight && !It.Has(ESubstrateBsdfFeature_ComplexMask) && !It.Has(ESubstrateBsdfFeature_ComplexSpecialMask);
-						SubstrateMaterialComplexity.bIsComplexSpecial |= It.Has(ESubstrateBsdfFeature_ComplexSpecialMask);
+						bool bIsComplexSpecial = false;
+						if (It.Has(ESubstrateBsdfFeature_ComplexSpecialMask))
+						{
+							// We need to check each features if really enabled for a platofrms
+							bIsComplexSpecial = It.Has(ESubstrateBsdfFeature_Glint) && Substrate::IsGlintEnabled(ShaderPlatform);
+						}
+
+						SubstrateMaterialComplexity.bIsSimple = SubstrateMaterialComplexity.bIsSimple && !bMayHaveColoredWeight && !It.Has(ESubstrateBsdfFeature_ComplexMask) && !bIsComplexSpecial && !It.Has(ESubstrateBsdfFeature_SingleMask);
+						SubstrateMaterialComplexity.bIsSingle = SubstrateMaterialComplexity.bIsSingle && !bMayHaveColoredWeight && !It.Has(ESubstrateBsdfFeature_ComplexMask) && !bIsComplexSpecial;
+						SubstrateMaterialComplexity.bIsComplexSpecial |= bIsComplexSpecial;
 						break;
 					}
 					case SUBSTRATE_BSDF_TYPE_HAIR:
@@ -13468,7 +13475,7 @@ bool FHLSLMaterialTranslator::FSubstrateCompilationContext::SubstrateGenerateDer
 						{
 							SubstrateMaterialRequestedSizeByte += UintByteSize;
 						}
-						if (It.Has(ESubstrateBsdfFeature_Glint))
+						if (It.Has(ESubstrateBsdfFeature_Glint) && Substrate::IsGlintEnabled(ShaderPlatform))
 						{
 							SubstrateMaterialRequestedSizeByte += UintByteSize;
 							SubstrateMaterialRequestedSizeByte += UintByteSize;

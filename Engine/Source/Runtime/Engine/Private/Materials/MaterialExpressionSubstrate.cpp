@@ -955,8 +955,11 @@ int32 UMaterialExpressionSubstrateSlabBSDF::CompileDefaultSlab(FMaterialCompiler
 }
 #endif //ENABLE_MATERIAL_LAYER_PROTOTYPE
 
-FSubstrateMaterialComplexity UMaterialExpressionSubstrateSlabBSDF::GetComplexity() const
+FSubstrateMaterialComplexity UMaterialExpressionSubstrateSlabBSDF::GetHighestComplexity() const
 {
+	// This function returns the highest complexity of a materials.
+	// It will be lowered depending on features enabled per platform.
+
 	uint32 FeatureMask = ESubstrateBsdfFeature_None;
 	if (HasGlint()) 			{ FeatureMask |= ESubstrateBsdfFeature_Glint; } 
 	if (HasAnisotropy()) 		{ FeatureMask |= ESubstrateBsdfFeature_Anisotropy; } 
@@ -992,13 +995,13 @@ FSubstrateMaterialComplexity UMaterialExpressionSubstrateSlabBSDF::GetComplexity
 void UMaterialExpressionSubstrateSlabBSDF::GetCaption(TArray<FString>& OutCaptions) const
 {
 	// The node complexity is manually maintained to match FSubstrateCompilationContext::SubstrateGenerateDerivedMaterialOperatorData and shaders.
-	OutCaptions.Add(TEXT("Substrate Slab BSDF - ") + FSubstrateMaterialComplexity::ToString(GetComplexity().SubstrateMaterialType()));
+	OutCaptions.Add(TEXT("Substrate Slab BSDF - ") + FSubstrateMaterialComplexity::ToString(GetHighestComplexity().SubstrateMaterialType()));
 }
 
 void UMaterialExpressionSubstrateSlabBSDF::GetExpressionToolTip(TArray<FString>& OutToolTip)
 {
 	OutToolTip.Add(TEXT("Substrate Slab BSDF"));
-	OutToolTip.Add(TEXT("Complexity = ") + FSubstrateMaterialComplexity::ToString(GetComplexity().SubstrateMaterialType()));
+	OutToolTip.Add(TEXT("Complexity = ") + FSubstrateMaterialComplexity::ToString(GetHighestComplexity().SubstrateMaterialType()));
 	OutToolTip.Add(TEXT("The complexity represents the cost of the shading path (Lighting, Lumen, SSS) the material will follow:"));
 	OutToolTip.Add(TEXT(" - Simple means the Slab only relies on Diffuse, F0 and Roughness. It will follow a fast shading path."));
 	OutToolTip.Add(TEXT(" - Single means the Slab uses more features such as F90, Fuzz, Second Roughness, MFP or SSS. It will follow a more expenssive shading path."));
@@ -1283,8 +1286,9 @@ bool UMaterialExpressionSubstrateSlabBSDF::HasAnisotropy() const
 
 bool UMaterialExpressionSubstrateSlabBSDF::HasGlint() const
 {
-	// Use IsGlintEnabled to not promote to ComplexSpecial render path if glint rendering is not enabled and avoid registering such possibility at runtime.
-	return GlintValue.IsConnected() && Substrate::IsGlintEnabled();
+	// We do not check Substrate::IsGlintEnabled() here. Because we want the glint coverage to affect lower platforms, so the data must flow.
+	// The Translator will disable glint and reduce memory footprint if required for a plaform.
+	return GlintValue.IsConnected();
 }
 
 bool UMaterialExpressionSubstrateSlabBSDF::HasSpecularProfile() const
