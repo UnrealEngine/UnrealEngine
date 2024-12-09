@@ -687,18 +687,31 @@ AActor* UPCGActorHelpers::SpawnDefaultActor(const FSpawnDefaultActorParams& Para
 #if WITH_EDITOR
 	// Find External Data Layer if it exists so we can create scope that will allow actor to be properly created
 	const UExternalDataLayerInstance* ExternalDataLayerInstance = nullptr;
-	for (const UDataLayerInstance* DataLayerInstance : Params.DataLayerInstances)
+	bool bPushedContext = false;
+	// No need to do any DataLayer assignment in a game world
+	if (!Params.World->IsGameWorld())
 	{
-		if (const UExternalDataLayerInstance* Found = Cast<UExternalDataLayerInstance>(DataLayerInstance))
+		for (const UDataLayerInstance* DataLayerInstance : Params.DataLayerInstances)
 		{
-			ExternalDataLayerInstance = Found;
-			break;
+			if (const UExternalDataLayerInstance* Found = Cast<UExternalDataLayerInstance>(DataLayerInstance))
+			{
+				ExternalDataLayerInstance = Found;
+				break;
+			}
 		}
+
+		// Avoid relying on the Editor Context at all
+		UActorEditorContextSubsystem::Get()->PushContext();
+		bPushedContext = true;
 	}
 
-	// Avoid relying on the Editor Context at all
-	UActorEditorContextSubsystem::Get()->PushContext();
-	ON_SCOPE_EXIT{ UActorEditorContextSubsystem::Get()->PopContext(); };
+	ON_SCOPE_EXIT
+	{ 
+		if (bPushedContext)
+		{
+			UActorEditorContextSubsystem::Get()->PopContext();
+		}
+	};
 
 	// Specify EDL we want to use if any for spawning this actor
 	FScopedOverrideSpawningLevelMountPointObject EDLScope(ExternalDataLayerInstance ? ExternalDataLayerInstance->GetExternalDataLayerAsset() : nullptr);
@@ -720,12 +733,15 @@ AActor* UPCGActorHelpers::SpawnDefaultActor(const FSpawnDefaultActorParams& Para
 	NewActor->SetActorRelativeScale3D(Params.Transform.GetScale3D());
 
 #if WITH_EDITOR
-	// Add remaining DataLayers (except External which was done on spawn)
-	for (const UDataLayerInstance* DataLayerInstance : Params.DataLayerInstances)
+	if (!Params.World->IsGameWorld())
 	{
-		if (DataLayerInstance != ExternalDataLayerInstance)
+		// Add remaining DataLayers (except External which was done on spawn)
+		for (const UDataLayerInstance* DataLayerInstance : Params.DataLayerInstances)
 		{
-			DataLayerInstance->AddActor(NewActor);
+			if (DataLayerInstance != ExternalDataLayerInstance)
+			{
+				DataLayerInstance->AddActor(NewActor);
+			}
 		}
 	}
 	

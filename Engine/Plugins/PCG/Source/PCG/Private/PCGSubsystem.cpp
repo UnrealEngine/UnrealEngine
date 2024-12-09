@@ -1263,14 +1263,28 @@ APCGPartitionActor* UPCGSubsystem::FindOrCreatePCGPartitionActor(const FPCGGridD
 	}
 		
 #if WITH_EDITOR
-	TArray<TSoftObjectPtr<UDataLayerAsset>> DataLayerAssets;
+	bool bPushedContext = false;
 	const UExternalDataLayerAsset* ExternalDataLayerAsset = nullptr;
-			
-	GridDescriptor.GetDataLayerAssets(DataLayerAssets, ExternalDataLayerAsset);
+	
+	// No need to do any DataLayer assignment in a game world
+	if (!World->IsGameWorld())
+	{
+		TArray<TSoftObjectPtr<UDataLayerAsset>> DataLayerAssets;
+		
+		GridDescriptor.GetDataLayerAssets(DataLayerAssets, ExternalDataLayerAsset);
 
-	// Avoid relying on the Editor Context at all
-	UActorEditorContextSubsystem::Get()->PushContext();
-	ON_SCOPE_EXIT{ UActorEditorContextSubsystem::Get()->PopContext(); };
+		// Avoid relying on the Editor Context at all
+		UActorEditorContextSubsystem::Get()->PushContext();
+		bPushedContext = true;
+	}
+
+	ON_SCOPE_EXIT
+	{ 
+		if (bPushedContext)
+		{
+			UActorEditorContextSubsystem::Get()->PopContext();
+		}
+	};
 
 	// Specify EDL we want to use if any for spawning this actor
 	FScopedOverrideSpawningLevelMountPointObject EDLScope(ExternalDataLayerAsset);

@@ -630,15 +630,19 @@ void APCGPartitionActor::PostCreation(const FPCGGridDescriptor& GridDescriptor)
 	bUse2DGrid = GridDescriptor.Is2DGrid();
 
 #if WITH_EDITOR
-	// Fetch Non External Assets and assign
-	TArray<TSoftObjectPtr<UDataLayerAsset>> DescriptorDataLayerAssets;
-	const UExternalDataLayerAsset* DescriptorExternalDataLayerAsset = nullptr;
-	GridDescriptor.GetDataLayerAssets(DescriptorDataLayerAssets, DescriptorExternalDataLayerAsset);
+	if (!GetWorld()->IsGameWorld())
+	{
+		// Fetch Non External Assets and assign
+		TArray<TSoftObjectPtr<UDataLayerAsset>> DescriptorDataLayerAssets;
+		const UExternalDataLayerAsset* DescriptorExternalDataLayerAsset = nullptr;
+		GridDescriptor.GetDataLayerAssets(DescriptorDataLayerAssets, DescriptorExternalDataLayerAsset);
 
-	// External DataLayer should have been assigned on Spawn
-	ensure(ExternalDataLayerAsset == DescriptorExternalDataLayerAsset);
+		// External DataLayer should have been assigned on Spawn
+		ensure(ExternalDataLayerAsset == DescriptorExternalDataLayerAsset);
 
-	DataLayerAssets = DescriptorDataLayerAssets;
+		DataLayerAssets = DescriptorDataLayerAssets;
+	}
+
 	// Set only once upon creation, can't change for a Partition Actor
 	RuntimeGridDescriptorHash = GridDescriptor.GetRuntimeHash();
 	SetGridSize(PCGGridSize);
