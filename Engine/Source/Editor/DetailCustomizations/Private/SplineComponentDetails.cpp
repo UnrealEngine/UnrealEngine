@@ -676,6 +676,9 @@ void FSplinePointDetails::GenerateChildContent(IDetailChildrenBuilder& ChildrenB
 				SNew(STextBlock)
 				.Text(LOCTEXT("ArriveTangent", "Arrive Tangent"))
 				.Font(IDetailLayoutBuilder::GetDetailFont())
+				.ToolTipText(LOCTEXT("ArriveTangent_Tooltip", "Incoming tangent. Note that the size shown in viewport "
+					"is controlled by Spline Tangent Scale in editor preferences (and hidden if 0). Only allowed to "
+					"differ from Leave Tangent if Allow Discontinuous Spline is true."))
 			]
 		.ValueContent()
 			.MinDesiredWidth(375.0f)
@@ -711,6 +714,8 @@ void FSplinePointDetails::GenerateChildContent(IDetailChildrenBuilder& ChildrenB
 				SNew(STextBlock)
 				.Text(LOCTEXT("LeaveTangent", "Leave Tangent"))
 				.Font(IDetailLayoutBuilder::GetDetailFont())
+				.ToolTipText(LOCTEXT("LeaveTangent_Tooltip", "Outgoing tangent. Note that the size shown in viewport "
+					"is controlled by Spline Tangent Scale in editor preferences (and hidden if 0)."))
 			]
 		.ValueContent()
 			.MinDesiredWidth(375.0f)
