@@ -85,13 +85,13 @@ FText FGameplayInteractionSlotTagsMatchCondition::GetDescription(const FGuid& ID
 	check(InstanceData);
 
 	// Asset
-	FText SlotValue = BindingLookup.GetBindingSourceDisplayName(FStateTreePropertyPath(ID, GET_MEMBER_NAME_CHECKED(FInstanceDataType, Slot)), Formatting);
+	FText SlotValue = BindingLookup.GetBindingSourceDisplayName(FPropertyBindingPath(ID, GET_MEMBER_NAME_CHECKED(FInstanceDataType, Slot)), Formatting);
 	if (SlotValue.IsEmpty())
 	{
 		SlotValue = LOCTEXT("None", "None");
 	}
 
-	FText ContainerValue = BindingLookup.GetBindingSourceDisplayName(FStateTreePropertyPath(ID, GET_MEMBER_NAME_CHECKED(FInstanceDataType, TagsToMatch)), Formatting);
+	FText ContainerValue = BindingLookup.GetBindingSourceDisplayName(FPropertyBindingPath(ID, GET_MEMBER_NAME_CHECKED(FInstanceDataType, TagsToMatch)), Formatting);
 	if (ContainerValue.IsEmpty())
 	{
 		ContainerValue = UE::StateTree::DescHelpers::GetGameplayTagContainerAsText(InstanceData->TagsToMatch);
@@ -145,7 +145,7 @@ FText FGameplayInteractionQuerySlotTagCondition::GetDescription(const FGuid& ID,
 	check(InstanceData);
 
 	// Asset
-	FText SlotValue = BindingLookup.GetBindingSourceDisplayName(FStateTreePropertyPath(ID, GET_MEMBER_NAME_CHECKED(FInstanceDataType, Slot)), Formatting);
+	FText SlotValue = BindingLookup.GetBindingSourceDisplayName(FPropertyBindingPath(ID, GET_MEMBER_NAME_CHECKED(FInstanceDataType, Slot)), Formatting);
 	if (SlotValue.IsEmpty())
 	{
 		SlotValue = LOCTEXT("None", "None");
@@ -192,7 +192,7 @@ FText FGameplayInteractionIsSlotHandleValidCondition::GetDescription(const FGuid
 	check(InstanceData);
 
 	// SLot
-	FText SlotValue = BindingLookup.GetBindingSourceDisplayName(FStateTreePropertyPath(ID, GET_MEMBER_NAME_CHECKED(FInstanceDataType, Slot)), Formatting);
+	FText SlotValue = BindingLookup.GetBindingSourceDisplayName(FPropertyBindingPath(ID, GET_MEMBER_NAME_CHECKED(FInstanceDataType, Slot)), Formatting);
 	if (SlotValue.IsEmpty())
 	{
 		SlotValue = LOCTEXT("None", "None");

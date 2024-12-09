@@ -83,7 +83,7 @@ void FStateTreeStateParametersInstanceDataDetails::OnChildRowAdded(IDetailProper
 		// Pass the node ID to binding extension. Since the properties are added using AddChildStructure(), we break the hierarchy and cannot access parent.
 		ChildPropHandle->SetInstanceMetaData(UE::PropertyBinding::MetaDataStructIDName, LexToString(ID));
 
-		FStateTreePropertyPath Path(ID, *Property->GetFName().ToString());
+		FPropertyBindingPath Path(ID, *Property->GetFName().ToString());
 		
 		const auto IsValueVisible = TAttribute<EVisibility>::Create([Path, WeakEditorData = WeakEditorData]() -> EVisibility
 			{

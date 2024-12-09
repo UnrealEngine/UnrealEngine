@@ -86,14 +86,14 @@ FText FStateTreeTask_FindSlotEntranceLocation::GetDescription(const FGuid& ID, F
 	check(InstanceData);
 
 	// Slot
-	FText SlotValue = BindingLookup.GetBindingSourceDisplayName(FStateTreePropertyPath(ID, GET_MEMBER_NAME_CHECKED(FInstanceDataType, ReferenceSlot)), Formatting);
+	FText SlotValue = BindingLookup.GetBindingSourceDisplayName(FPropertyBindingPath(ID, GET_MEMBER_NAME_CHECKED(FInstanceDataType, ReferenceSlot)), Formatting);
 	if (SlotValue.IsEmpty())
 	{
 		SlotValue = LOCTEXT("None", "None");
 	}
 
 	// Actor
-	FText ActorValue = BindingLookup.GetBindingSourceDisplayName(FStateTreePropertyPath(ID, GET_MEMBER_NAME_CHECKED(FInstanceDataType, UserActor)), Formatting);
+	FText ActorValue = BindingLookup.GetBindingSourceDisplayName(FPropertyBindingPath(ID, GET_MEMBER_NAME_CHECKED(FInstanceDataType, UserActor)), Formatting);
 	if (ActorValue.IsEmpty())
 	{
 		ActorValue = LOCTEXT("None", "None");

@@ -18,7 +18,7 @@
 
 namespace UE::StateTree
 {
-	FString GetDescAndPathAsString(const FStateTreeBindableStructDesc& Desc, const FStateTreePropertyPath& Path)
+	FString GetDescAndPathAsString(const FStateTreeBindableStructDesc& Desc, const FPropertyBindingPath& Path)
 	{
 		FStringBuilderBase Result;
 
@@ -95,9 +95,9 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 #if WITH_EDITORONLY_DATA
 namespace UE::StateTree::Deprecation
 {
-	FStateTreePropertyPath ConvertEditorPath(const FStateTreeEditorPropertyPath& InEditorPath)
+	FPropertyBindingPath ConvertEditorPath(const FStateTreeEditorPropertyPath& InEditorPath)
 	{
-		FStateTreePropertyPath Path;
+		FPropertyBindingPath Path;
 		Path.SetStructID(InEditorPath.StructID);
 
 		for (const FString& Segment : InEditorPath.Path)
@@ -283,13 +283,13 @@ bool FStateTreePropertyBindings::ResolvePaths()
 }
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
-bool FStateTreePropertyBindings::ResolvePath(const UStruct* Struct, const FStateTreePropertyPath& Path, FStateTreePropertyIndirection& OutFirstIndirection, FStateTreePropertyPathIndirection& OutLeafIndirection)
+bool FStateTreePropertyBindings::ResolvePath(const UStruct* Struct, const FPropertyBindingPath& Path, FStateTreePropertyIndirection& OutFirstIndirection, FStateTreePropertyPathIndirection& OutLeafIndirection)
 {
 	return ResolvePath(Struct, Path, OutFirstIndirection, static_cast<FPropertyBindingPathIndirection&>(OutLeafIndirection));
 }
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-bool FStateTreePropertyBindings::ResolvePath(const UStruct* Struct, const FStateTreePropertyPath& Path, FStateTreePropertyIndirection& OutFirstIndirection, FPropertyBindingPathIndirection& OutLeafIndirection)
+bool FStateTreePropertyBindings::ResolvePath(const UStruct* Struct, const FPropertyBindingPath& Path, FStateTreePropertyIndirection& OutFirstIndirection, FPropertyBindingPathIndirection& OutLeafIndirection)
 {
 	if (!Struct)
  	{
@@ -1108,7 +1108,7 @@ bool FStateTreePropertyBindings::ContainsAnyStruct(const TSet<const UStruct*>& S
 		}
 	}
 
-	auto PathContainsStruct = [&Structs](const FStateTreePropertyPath& PropertyPath)
+	auto PathContainsStruct = [&Structs](const FPropertyBindingPath& PropertyPath)
 	{
 		for (const FPropertyBindingPathSegment& Segment : PropertyPath.GetSegments())
 		{

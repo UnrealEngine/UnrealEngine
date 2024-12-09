@@ -54,7 +54,7 @@ FText FPlayMontageStateTreeTask::GetDescription(const FGuid& ID, FStateTreeDataV
 	const FText MontageValue = FText::FromString(GetNameSafe(Montage));
 
 	// Actor
-	FText ActorValue = BindingLookup.GetBindingSourceDisplayName(FStateTreePropertyPath(ID, GET_MEMBER_NAME_CHECKED(FInstanceDataType, Actor)), Formatting);
+	FText ActorValue = BindingLookup.GetBindingSourceDisplayName(FPropertyBindingPath(ID, GET_MEMBER_NAME_CHECKED(FInstanceDataType, Actor)), Formatting);
 	if (ActorValue.IsEmpty())
 	{
 		ActorValue = LOCTEXT("None", "None");

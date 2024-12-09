@@ -131,7 +131,7 @@ FText FStateTreeRunParallelStateTreeTask::GetDescription(const FGuid& ID, FState
 	const FInstanceDataType* InstanceData = InstanceDataView.GetPtr<FInstanceDataType>();
 	check(InstanceData);
 
-	FText StateTreeValue = BindingLookup.GetBindingSourceDisplayName(FStateTreePropertyPath(ID, GET_MEMBER_NAME_CHECKED(FInstanceDataType, StateTree)), Formatting);
+	FText StateTreeValue = BindingLookup.GetBindingSourceDisplayName(FPropertyBindingPath(ID, GET_MEMBER_NAME_CHECKED(FInstanceDataType, StateTree)), Formatting);
 	if (StateTreeValue.IsEmpty())
 	{
 		StateTreeValue = FText::FromString(GetNameSafe(InstanceData->StateTree.GetStateTree()));

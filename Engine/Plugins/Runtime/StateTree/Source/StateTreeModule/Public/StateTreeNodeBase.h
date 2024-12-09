@@ -6,6 +6,7 @@
 #include "StateTreeNodeBase.generated.h"
 
 struct FStateTreeLinker;
+struct FPropertyBindingPath;
 struct FStateTreePropertyPath;
 struct IStateTreeBindingLookup;
 
@@ -110,7 +111,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	 * @param TargetPath Target path of the new binding (the property in the condition).
 	 * @param BindingLookup Reference to binding lookup which can be used to reason about property paths.
 	 */
-	virtual void OnBindingChanged(const FGuid& ID, FStateTreeDataView InstanceDataView, const FStateTreePropertyPath& SourcePath, const FStateTreePropertyPath& TargetPath, const IStateTreeBindingLookup& BindingLookup) {}
+	virtual void OnBindingChanged(const FGuid& ID, FStateTreeDataView InstanceDataView, const FPropertyBindingPath& SourcePath, const FPropertyBindingPath& TargetPath, const IStateTreeBindingLookup& BindingLookup) {}
+	UE_DEPRECATED(5.6, "Use the version taking FPropertyBindingPath instead")
+	virtual void OnBindingChanged(const FGuid& ID, FStateTreeDataView InstanceDataView, const FStateTreePropertyPath& SourcePath, const FStateTreePropertyPath& TargetPath, const IStateTreeBindingLookup& BindingLookup) final {}
 
 	/**
 	 * Called when a property of the node has been modified externally

@@ -91,7 +91,7 @@ FText FGameplayInteractionSetSlotEnabledTask::GetDescription(const FGuid& ID, FS
 	check(InstanceData);
 
 	// Slot
-	FText SlotValue = BindingLookup.GetBindingSourceDisplayName(FStateTreePropertyPath(ID, GET_MEMBER_NAME_CHECKED(FInstanceDataType, TargetSlot)), Formatting);
+	FText SlotValue = BindingLookup.GetBindingSourceDisplayName(FPropertyBindingPath(ID, GET_MEMBER_NAME_CHECKED(FInstanceDataType, TargetSlot)), Formatting);
 	if (SlotValue.IsEmpty())
 	{
 		SlotValue = LOCTEXT("None", "None");

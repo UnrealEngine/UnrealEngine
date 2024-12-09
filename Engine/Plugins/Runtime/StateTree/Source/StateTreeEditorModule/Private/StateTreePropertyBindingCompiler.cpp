@@ -142,7 +142,7 @@ bool FStateTreePropertyBindingCompiler::CompileDelegates(const FStateTreeBindabl
 
 	// Compiling dispatchers
 	{
-		TArray<FStateTreePropertyPath, TInlineAllocator<4>> FoundDispatchers;
+		TArray<FPropertyBindingPath, TInlineAllocator<4>> FoundDispatchers;
 		for (const FStateTreePropertyPathBinding& Binding : DelegateSourceBindings)
 		{
 			if (Binding.GetSourcePath().GetStructID() != TargetStruct.ID)
@@ -230,7 +230,7 @@ bool FStateTreePropertyBindingCompiler::CompileDelegates(const FStateTreeBindabl
 	return true;
 }
 
-FStateTreeIndex16 FStateTreePropertyBindingCompiler::GetDispatcherIDFromPath(const FStateTreePropertyPath& PathToDispatcher) const
+FStateTreeIndex16 FStateTreePropertyBindingCompiler::GetDispatcherIDFromPath(const FPropertyBindingPath& PathToDispatcher) const
 {
 	const FCompiledDelegateDispatcher* FoundDispatcher = Algo::FindBy(CompiledDelegateDispatchers, PathToDispatcher, [](const FCompiledDelegateDispatcher& Dispatcher) { return Dispatcher.Path; });
 	if (FoundDispatcher)

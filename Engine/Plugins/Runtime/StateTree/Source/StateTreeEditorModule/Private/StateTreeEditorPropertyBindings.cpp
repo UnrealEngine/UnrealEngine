@@ -126,16 +126,16 @@ FStateTreeBindingLookup::FStateTreeBindingLookup(const IStateTreeEditorPropertyB
 {
 }
 
-const FStateTreePropertyPath* FStateTreeBindingLookup::GetPropertyBindingSource(const FStateTreePropertyPath& InTargetPath) const
+const FPropertyBindingPath* FStateTreeBindingLookup::GetPropertyBindingSource(const FPropertyBindingPath& InTargetPath) const
 {
 	check(BindingOwner);
 	const FStateTreeEditorPropertyBindings* EditorBindings = BindingOwner->GetPropertyEditorBindings();
 	check(EditorBindings);
 
-	return static_cast<const FStateTreePropertyPath*>(EditorBindings->FPropertyBindingBindingCollection::GetBindingSource(InTargetPath));
+	return static_cast<const FPropertyBindingPath*>(EditorBindings->FPropertyBindingBindingCollection::GetBindingSource(InTargetPath));
 }
 
-FText FStateTreeBindingLookup::GetPropertyPathDisplayName(const FStateTreePropertyPath& InPath, EStateTreeNodeFormatting Formatting) const
+FText FStateTreeBindingLookup::GetPropertyPathDisplayName(const FPropertyBindingPath& InPath, EStateTreeNodeFormatting Formatting) const
 {
 	check(BindingOwner);
 	const FStateTreeEditorPropertyBindings* EditorBindings = BindingOwner->GetPropertyEditorBindings();
@@ -195,7 +195,7 @@ FText FStateTreeBindingLookup::GetPropertyPathDisplayName(const FStateTreeProper
 	return FText::FromString(Result);
 }
 
-FText FStateTreeBindingLookup::GetBindingSourceDisplayName(const FStateTreePropertyPath& InTargetPath, EStateTreeNodeFormatting Formatting) const
+FText FStateTreeBindingLookup::GetBindingSourceDisplayName(const FPropertyBindingPath& InTargetPath, EStateTreeNodeFormatting Formatting) const
 {
 	check(BindingOwner);
 	const FStateTreeEditorPropertyBindings* EditorBindings = BindingOwner->GetPropertyEditorBindings();
@@ -254,7 +254,7 @@ FText FStateTreeBindingLookup::GetBindingSourceDisplayName(const FStateTreePrope
 	return FText::GetEmpty();
 }
 
-const FProperty* FStateTreeBindingLookup::GetPropertyPathLeafProperty(const FStateTreePropertyPath& InPath) const
+const FProperty* FStateTreeBindingLookup::GetPropertyPathLeafProperty(const FPropertyBindingPath& InPath) const
 {
 	check(BindingOwner);
 	const FStateTreeEditorPropertyBindings* EditorBindings = BindingOwner->GetPropertyEditorBindings();

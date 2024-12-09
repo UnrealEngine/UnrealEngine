@@ -73,7 +73,7 @@ FText FStateTreeTask_GetSlotEntranceTags::GetDescription(const FGuid& ID, FState
 	check(InstanceData);
 
 	// Slot
-	FText SlotEntranceValue = BindingLookup.GetBindingSourceDisplayName(FStateTreePropertyPath(ID, GET_MEMBER_NAME_CHECKED(FInstanceDataType, SlotEntranceHandle)), Formatting);
+	FText SlotEntranceValue = BindingLookup.GetBindingSourceDisplayName(FPropertyBindingPath(ID, GET_MEMBER_NAME_CHECKED(FInstanceDataType, SlotEntranceHandle)), Formatting);
 	if (SlotEntranceValue.IsEmpty())
 	{
 		SlotEntranceValue = LOCTEXT("None", "None");

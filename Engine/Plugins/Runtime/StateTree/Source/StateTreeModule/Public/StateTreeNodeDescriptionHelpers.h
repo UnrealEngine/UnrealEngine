@@ -64,13 +64,13 @@ FText GetDescriptionForMathOperation(FText OperationText, const FGuid& ID, FStat
 {
 	const TInstanceDataType& InstanceData = InstanceDataView.Get<TInstanceDataType>();
 
-	FText LeftValue = BindingLookup.GetBindingSourceDisplayName(FStateTreePropertyPath(ID, GET_MEMBER_NAME_CHECKED(TInstanceDataType, Left)), Formatting);
+	FText LeftValue = BindingLookup.GetBindingSourceDisplayName(FPropertyBindingPath(ID, GET_MEMBER_NAME_CHECKED(TInstanceDataType, Left)), Formatting);
 	if (LeftValue.IsEmpty())
 	{
 		LeftValue = UE::StateTree::DescHelpers::GetText(InstanceData.Left, Formatting);
 	}
 
-	FText RightValue = BindingLookup.GetBindingSourceDisplayName(FStateTreePropertyPath(ID, GET_MEMBER_NAME_CHECKED(TInstanceDataType, Right)), Formatting);
+	FText RightValue = BindingLookup.GetBindingSourceDisplayName(FPropertyBindingPath(ID, GET_MEMBER_NAME_CHECKED(TInstanceDataType, Right)), Formatting);
 	if (RightValue.IsEmpty())
 	{
 		RightValue = UE::StateTree::DescHelpers::GetText(InstanceData.Right, Formatting);
@@ -89,7 +89,7 @@ FText GetDescriptionForSingleParameterFunc(FText OperationText, const FGuid& ID,
 {
 	const TInstanceDataType& InstanceData = InstanceDataView.Get<TInstanceDataType>();
 
-	FText InputValue = BindingLookup.GetBindingSourceDisplayName(FStateTreePropertyPath(ID, GET_MEMBER_NAME_CHECKED(TInstanceDataType, Input)), Formatting);
+	FText InputValue = BindingLookup.GetBindingSourceDisplayName(FPropertyBindingPath(ID, GET_MEMBER_NAME_CHECKED(TInstanceDataType, Input)), Formatting);
 	if (InputValue.IsEmpty())
 	{
 		InputValue = UE::StateTree::DescHelpers::GetText(InstanceData.Input, Formatting);

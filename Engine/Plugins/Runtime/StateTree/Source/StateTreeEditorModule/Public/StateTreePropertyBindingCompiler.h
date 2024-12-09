@@ -69,14 +69,17 @@ struct STATETREEEDITORMODULE_API FStateTreePropertyBindingCompiler
 	int32 AddSourceStruct(const FStateTreeBindableStructDesc& SourceStruct);
 
 	/** @return Index of delegate dispatcher residing behind given path. */
-	FStateTreeIndex16 GetDispatcherIDFromPath(const FStateTreePropertyPath& PathToDispatcher) const;
+	FStateTreeIndex16 GetDispatcherIDFromPath(const FPropertyBindingPath& PathToDispatcher) const;
 
 	const FStateTreeBindableStructDesc* GetSourceStructDescByID(const FGuid& ID) const
 	{
 		return SourceStructs.FindByPredicate([ID](const FStateTreeBindableStructDesc& Structs) { return (Structs.ID == ID); });
 	}
-
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+	UE_DEPRECATED(5.6, "Use the version taking FPropertyBindingPath instead")
+	FStateTreeIndex16 GetDispatcherIDFromPath(const FStateTreePropertyPath& PathToDispatcher) const;
+
 	UE_DEPRECATED(5.5, "Use CompileBatch with PropertyFuncsBegin and PropertyFuncsEnd instead.")
 	[[nodiscard]] bool CompileBatch(const FStateTreeBindableStructDesc& InTargetStruct, TConstArrayView<FStateTreePropertyPathBinding> InPropertyBindings, int32& OutBatchIndex) 
 	{
@@ -96,7 +99,7 @@ protected:
 	 */
 	struct FCompiledReference
 	{
-		FStateTreePropertyPath Path;
+		FPropertyBindingPath Path;
 		FStateTreeIndex16 Index;
 	};
 
@@ -104,7 +107,7 @@ protected:
 
 	struct FCompiledDelegateDispatcher
 	{
-		FStateTreePropertyPath Path;
+		FPropertyBindingPath Path;
 		FStateTreeIndex16 ID;
 	};
 

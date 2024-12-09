@@ -194,7 +194,7 @@ static bool AreStateTreePropertiesEqual(const UStateTreeEditorData* StateTreeDat
 	{
 		for (const FPropertyBindingBinding& PropertyPathBinding : StateTreeDataA->EditorBindings.GetBindings())
 		{
-			const FStateTreePropertyPath& PropertyPathTarget = PropertyPathBinding.GetTargetPath();
+			const FPropertyBindingPath& PropertyPathTarget = PropertyPathBinding.GetTargetPath();
 			if (StateTreeDataB->EditorBindings.HasBinding(PropertyPathBinding.GetTargetPath()))
 			{
 				if (*StateTreeDataA->EditorBindings.GetBindingSource(PropertyPathTarget) != *StateTreeDataB->EditorBindings.GetBindingSource(PropertyPathTarget))
@@ -233,7 +233,7 @@ static bool AreStateTreePropertiesEqual(const UStateTreeEditorData* StateTreeDat
 	return true;
 }
 
-static FPropertySoftPath GetPropertyPath(const FStateTreePropertyPath& StateTreePropertyPath, const UStateTreeState* StateTreeState)
+static FPropertySoftPath GetPropertyPath(const FPropertyBindingPath& StateTreePropertyPath, const UStateTreeState* StateTreeState)
 {
 	TArray<FName> Path;
 	auto CheckNodes = [&StateTreePropertyPath, &Path](const TArray<FStateTreeEditorNode>& List, FName PathSegmentName)
@@ -287,17 +287,17 @@ static void GetBindingsDifferences(UStateTreeEditorData* StateTreeDataA, UStateT
 {
 	struct FBindingDiff
 	{
-		FStateTreePropertyPath TargetPath;
-		FStateTreePropertyPath SourcePathA;
-		FStateTreePropertyPath SourcePathB;
+		FPropertyBindingPath TargetPath;
+		FPropertyBindingPath SourcePathA;
+		FPropertyBindingPath SourcePathB;
 	};
 
 	TArray<FBindingDiff> BindingDiffs;
 	// Check the differences in Bindings
 	for (const FPropertyBindingBinding& PropertyPathBinding : StateTreeDataA->EditorBindings.GetBindings())
 	{
-		FStateTreePropertyPath PropertyPathTarget = PropertyPathBinding.GetTargetPath();
-		FStateTreePropertyPath PropertyPathSource = PropertyPathBinding.GetSourcePath();
+		FPropertyBindingPath PropertyPathTarget = PropertyPathBinding.GetTargetPath();
+		FPropertyBindingPath PropertyPathSource = PropertyPathBinding.GetSourcePath();
 
 		FBindingDiff Entry;
 		Entry.TargetPath = PropertyPathTarget;
@@ -306,8 +306,8 @@ static void GetBindingsDifferences(UStateTreeEditorData* StateTreeDataA, UStateT
 	}
 	for (const FPropertyBindingBinding& PropertyPathBinding : StateTreeDataB->EditorBindings.GetBindings())
 	{
-		FStateTreePropertyPath PropertyPathTarget = PropertyPathBinding.GetTargetPath();
-		FStateTreePropertyPath PropertyPathSource = PropertyPathBinding.GetSourcePath();
+		FPropertyBindingPath PropertyPathTarget = PropertyPathBinding.GetTargetPath();
+		FPropertyBindingPath PropertyPathSource = PropertyPathBinding.GetSourcePath();
 		bool bFound = false;
 		for (FBindingDiff& Diff : BindingDiffs)
 		{

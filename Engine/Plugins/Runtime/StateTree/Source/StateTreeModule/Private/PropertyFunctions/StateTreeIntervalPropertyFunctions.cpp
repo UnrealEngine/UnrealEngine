@@ -18,13 +18,13 @@ FText FStateTreeMakeIntervalPropertyFunction::GetDescription(const FGuid& ID, FS
 {
 	const FInstanceDataType& InstanceData = InstanceDataView.Get<FInstanceDataType>();
 	
-	FText MinValueText = BindingLookup.GetBindingSourceDisplayName(FStateTreePropertyPath(ID, GET_MEMBER_NAME_CHECKED(FInstanceDataType, Min)), Formatting);
+	FText MinValueText = BindingLookup.GetBindingSourceDisplayName(FPropertyBindingPath(ID, GET_MEMBER_NAME_CHECKED(FInstanceDataType, Min)), Formatting);
 	if (MinValueText.IsEmpty())
 	{
 		MinValueText = UE::StateTree::DescHelpers::GetText(InstanceData.Min, Formatting);
 	}
 
-	FText MaxValueText = BindingLookup.GetBindingSourceDisplayName(FStateTreePropertyPath(ID, GET_MEMBER_NAME_CHECKED(FInstanceDataType, Max)), Formatting);
+	FText MaxValueText = BindingLookup.GetBindingSourceDisplayName(FPropertyBindingPath(ID, GET_MEMBER_NAME_CHECKED(FInstanceDataType, Max)), Formatting);
 	if (MaxValueText.IsEmpty())
 	{
 		MaxValueText = UE::StateTree::DescHelpers::GetText(InstanceData.Max, Formatting);

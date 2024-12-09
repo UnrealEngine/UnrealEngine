@@ -168,7 +168,7 @@ namespace UE::StateTreeEditor::Internal
 			// Pass the node ID to binding extension. Since the properties are added using AddChildStructure(), we break the hierarchy and cannot access parent.
 			ChildPropHandle->SetInstanceMetaData(UE::PropertyBinding::MetaDataStructIDName, LexToString(ID));
 
-			FStateTreePropertyPath Path(ID, *Property->GetFName().ToString());
+			FPropertyBindingPath Path(ID, *Property->GetFName().ToString());
 			TSharedPtr<SWidget> NameWidget;
 			TSharedPtr<SWidget> ValueWidget;
 			FDetailWidgetRow Row;
@@ -1085,7 +1085,7 @@ void FStateTreeEditorNodeDetails::OnIdentifierChanged(const UStateTree& InStateT
 	}
 }
 
-void FStateTreeEditorNodeDetails::OnBindingChanged(const FStateTreePropertyPath& SourcePath, const FStateTreePropertyPath& TargetPath)
+void FStateTreeEditorNodeDetails::OnBindingChanged(const FPropertyBindingPath& SourcePath, const FPropertyBindingPath& TargetPath)
 {
 	check(StructProperty);
 

@@ -173,11 +173,8 @@ struct UE_DEPRECATED(5.6, "Use FPropertyBindingPathIndirection instead") FStateT
 /**
  * Representation of a property path used for property binding in StateTree.
  */
-USTRUCT()
-struct STATETREEMODULE_API FStateTreePropertyPath final : public FPropertyBindingPath
+struct UE_DEPRECATED(5.6, "Use FPropertyBindingPath instead") STATETREEMODULE_API FStateTreePropertyPath final : FPropertyBindingPath
 {
-	GENERATED_BODY()
-
 	using FPropertyBindingPath::FPropertyBindingPath;
 
 	//~ Intentionally not explicit to facilitate introduction of base class FPropertyBindingPath
@@ -189,7 +186,7 @@ struct STATETREEMODULE_API FStateTreePropertyPath final : public FPropertyBindin
 
 
 USTRUCT()
-struct UE_DEPRECATED(all, "Use FStateTreePropertyPath instead.") STATETREEMODULE_API FStateTreeEditorPropertyPath
+struct UE_DEPRECATED(all, "Use FPropertyBindingPath instead.") STATETREEMODULE_API FStateTreeEditorPropertyPath
 {
 	GENERATED_BODY()
 
@@ -220,19 +217,19 @@ struct STATETREEMODULE_API FStateTreePropertyPathBinding : public FPropertyBindi
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FStateTreePropertyPathBinding() = default;
 
-	FStateTreePropertyPathBinding(const FStateTreePropertyPath& InSourcePath, const FStateTreePropertyPath& InTargetPath)
+	FStateTreePropertyPathBinding(const FPropertyBindingPath& InSourcePath, const FPropertyBindingPath& InTargetPath)
 		: FPropertyBindingBinding(InSourcePath, InTargetPath)
 	{
 	}
 
-	FStateTreePropertyPathBinding(const FStateTreeDataHandle InSourceDataHandle, const FStateTreePropertyPath& InSourcePath, const FStateTreePropertyPath& InTargetPath)
+	FStateTreePropertyPathBinding(const FStateTreeDataHandle InSourceDataHandle, const FPropertyBindingPath& InSourcePath, const FPropertyBindingPath& InTargetPath)
 		: FPropertyBindingBinding(InSourcePath, InTargetPath)
 		, SourceDataHandle(InSourceDataHandle)
 	{
 	}
 
 #if WITH_EDITOR
-	FStateTreePropertyPathBinding(FConstStructView InFunctionNodeStruct, const FStateTreePropertyPath& InSourcePath, const FStateTreePropertyPath& InTargetPath)
+	FStateTreePropertyPathBinding(FConstStructView InFunctionNodeStruct, const FPropertyBindingPath& InSourcePath, const FPropertyBindingPath& InTargetPath)
 		: FPropertyBindingBinding(InFunctionNodeStruct, InSourcePath, InTargetPath)
 	{
 	}
@@ -294,15 +291,15 @@ struct STATETREEMODULE_API FStateTreePropertyRefPath
 
 	FStateTreePropertyRefPath() = default;
 
-	FStateTreePropertyRefPath(FStateTreeDataHandle InSourceDataHandle, const FStateTreePropertyPath& InSourcePath)
+	FStateTreePropertyRefPath(FStateTreeDataHandle InSourceDataHandle, const FPropertyBindingPath& InSourcePath)
 		: SourcePropertyPath(InSourcePath)
 		, SourceDataHandle(InSourceDataHandle)
 	{
 	}
 
-	const FStateTreePropertyPath& GetSourcePath() const { return SourcePropertyPath; }
+	const FPropertyBindingPath& GetSourcePath() const { return SourcePropertyPath; }
 
-	FStateTreePropertyPath& GetMutableSourcePath() { return SourcePropertyPath; }
+	FPropertyBindingPath& GetMutableSourcePath() { return SourcePropertyPath; }
 
 	void SetSourceDataHandle(const FStateTreeDataHandle NewSourceDataHandle) { SourceDataHandle = NewSourceDataHandle; }
 	FStateTreeDataHandle GetSourceDataHandle() const { return SourceDataHandle; }
@@ -310,7 +307,7 @@ struct STATETREEMODULE_API FStateTreePropertyRefPath
 private:
 	/** Source property path of the reference */
 	UPROPERTY()
-	FStateTreePropertyPath SourcePropertyPath;
+	FPropertyBindingPath SourcePropertyPath;
 
 	/** Describes how to get the source data pointer */
 	UPROPERTY()
@@ -580,7 +577,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif
 
 private:
-	[[nodiscard]] bool ResolvePath(const UStruct* Struct, const FStateTreePropertyPath& Path, FStateTreePropertyIndirection& OutFirstIndirection, FPropertyBindingPathIndirection& OutLeafIndirection);
+	[[nodiscard]] bool ResolvePath(const UStruct* Struct, const FPropertyBindingPath& Path, FStateTreePropertyIndirection& OutFirstIndirection, FPropertyBindingPathIndirection& OutLeafIndirection);
 
 	const FStateTreeBindableStructDesc* GetSourceDescByHandle(const FStateTreeDataHandle SourceDataHandle);
 
@@ -621,7 +618,7 @@ private:
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(5.6, "Use the overload taking FPropertyBindingPathIndirection instead")
-	[[nodiscard]] bool ResolvePath(const UStruct* Struct, const FStateTreePropertyPath& Path, FStateTreePropertyIndirection& OutFirstIndirection, FStateTreePropertyPathIndirection& OutLeafIndirection);
+	[[nodiscard]] bool ResolvePath(const UStruct* Struct, const FPropertyBindingPath& Path, FStateTreePropertyIndirection& OutFirstIndirection, FStateTreePropertyPathIndirection& OutLeafIndirection);
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	friend FStateTreePropertyBindingCompiler;
@@ -634,25 +631,52 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 struct STATETREEMODULE_API IStateTreeBindingLookup
 {
 	virtual ~IStateTreeBindingLookup() {} 
-	
+
 	/** @return Source path for given target path, or null if binding does not exists. */
-	virtual const FStateTreePropertyPath* GetPropertyBindingSource(const FStateTreePropertyPath& InTargetPath) const PURE_VIRTUAL(IStateTreeBindingLookup::GetPropertyBindingSource, return nullptr; );
+	virtual const FPropertyBindingPath* GetPropertyBindingSource(const FPropertyBindingPath& InTargetPath) const PURE_VIRTUAL(IStateTreeBindingLookup::GetPropertyBindingSource, return nullptr; );
 
 	/** @return Display name given property path. */
-	virtual FText GetPropertyPathDisplayName(const FStateTreePropertyPath& InPath, EStateTreeNodeFormatting Formatting = EStateTreeNodeFormatting::Text) const PURE_VIRTUAL(IStateTreeBindingLookup::GetPropertyPathDisplayName, return FText::GetEmpty(); );
-
-	/** @return Display name of binding source, or empty if binding does not exists. */
-	virtual FText GetBindingSourceDisplayName(const FStateTreePropertyPath& InTargetPath, EStateTreeNodeFormatting Formatting = EStateTreeNodeFormatting::Text) const PURE_VIRTUAL(IStateTreeBindingLookup::GetPropertyPathDisplayName, return FText::GetEmpty(); );
+	virtual FText GetPropertyPathDisplayName(const FPropertyBindingPath& InPath, EStateTreeNodeFormatting Formatting = EStateTreeNodeFormatting::Text) const PURE_VIRTUAL(IStateTreeBindingLookup::GetPropertyPathDisplayName, return FText::GetEmpty(); );
 
 	/** @return Leaf property based on property path. */
-	virtual const FProperty* GetPropertyPathLeafProperty(const FStateTreePropertyPath& InPath) const PURE_VIRTUAL(IStateTreeBindingLookup::GetPropertyPathLeafProperty, return nullptr; );
+	virtual const FProperty* GetPropertyPathLeafProperty(const FPropertyBindingPath& InPath) const PURE_VIRTUAL(IStateTreeBindingLookup::GetPropertyPathLeafProperty, return nullptr; );
+
+	/** @return Display name of binding source, or empty if binding does not exists. */
+	virtual FText GetBindingSourceDisplayName(const FPropertyBindingPath& InTargetPath, EStateTreeNodeFormatting Formatting = EStateTreeNodeFormatting::Text) const PURE_VIRTUAL(IStateTreeBindingLookup::GetPropertyPathDisplayName, return FText::GetEmpty(); );
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+	UE_DEPRECATED(5.6, "Use the version taking FPropertyBindingPath instead")
+	virtual const FStateTreePropertyPath* GetPropertyBindingSource(const FStateTreePropertyPath& InTargetPath) const final
+	{
+		return nullptr;
+	}
+
+	UE_DEPRECATED(5.6, "Use the version taking FPropertyBindingPath instead")
+	virtual FText GetPropertyPathDisplayName(const FStateTreePropertyPath& InPath, EStateTreeNodeFormatting Formatting = EStateTreeNodeFormatting::Text) const final
+	{
+		return FText::GetEmpty();
+	}
+
+	UE_DEPRECATED(5.6, "Use the version taking FPropertyBindingPath instead")
+	virtual FText GetBindingSourceDisplayName(const FStateTreePropertyPath& InTargetPath, EStateTreeNodeFormatting Formatting = EStateTreeNodeFormatting::Text) const final
+	{
+		return FText::GetEmpty();
+	}
+
+	UE_DEPRECATED(5.6, "Use the version taking FPropertyBindingPath instead")
+	virtual const FProperty* GetPropertyPathLeafProperty(const FStateTreePropertyPath& InPath) const final
+	{
+		return nullptr;
+	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 };
 
 
 namespace UE::StateTree
 {
 	/** @return desc and path as a display string. */
-	extern STATETREEMODULE_API FString GetDescAndPathAsString(const FStateTreeBindableStructDesc& Desc, const FStateTreePropertyPath& Path);
+	extern STATETREEMODULE_API FString GetDescAndPathAsString(const FStateTreeBindableStructDesc& Desc, const FPropertyBindingPath& Path);
 
 #if WITH_EDITOR
 	/**

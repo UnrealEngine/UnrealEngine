@@ -35,13 +35,13 @@ FText FGameplayTagMatchCondition::GetDescription(const FGuid& ID, FStateTreeData
 	const FInstanceDataType* InstanceData = InstanceDataView.GetPtr<FInstanceDataType>();
 	check(InstanceData);
 
-	FText ContainerValue = BindingLookup.GetBindingSourceDisplayName(FStateTreePropertyPath(ID, GET_MEMBER_NAME_CHECKED(FInstanceDataType, TagContainer)), Formatting);
+	FText ContainerValue = BindingLookup.GetBindingSourceDisplayName(FPropertyBindingPath(ID, GET_MEMBER_NAME_CHECKED(FInstanceDataType, TagContainer)), Formatting);
 	if (ContainerValue.IsEmpty())
 	{
 		ContainerValue = UE::StateTree::DescHelpers::GetGameplayTagContainerAsText(InstanceData->TagContainer);
 	}
 
-	FText TagValue = BindingLookup.GetBindingSourceDisplayName(FStateTreePropertyPath(ID, GET_MEMBER_NAME_CHECKED(FInstanceDataType, Tag)), Formatting);
+	FText TagValue = BindingLookup.GetBindingSourceDisplayName(FPropertyBindingPath(ID, GET_MEMBER_NAME_CHECKED(FInstanceDataType, Tag)), Formatting);
 	if (TagValue.IsEmpty())
 	{
 		TagValue = FText::FromString(InstanceData->Tag.ToString());
@@ -92,13 +92,13 @@ FText FGameplayTagContainerMatchCondition::GetDescription(const FGuid& ID, FStat
 	const FInstanceDataType* InstanceData = InstanceDataView.GetPtr<FInstanceDataType>();
 	check(InstanceData);
 
-	FText ContainerValue = BindingLookup.GetBindingSourceDisplayName(FStateTreePropertyPath(ID, GET_MEMBER_NAME_CHECKED(FInstanceDataType, TagContainer)), Formatting);
+	FText ContainerValue = BindingLookup.GetBindingSourceDisplayName(FPropertyBindingPath(ID, GET_MEMBER_NAME_CHECKED(FInstanceDataType, TagContainer)), Formatting);
 	if (ContainerValue.IsEmpty())
 	{
 		ContainerValue = UE::StateTree::DescHelpers::GetGameplayTagContainerAsText(InstanceData->TagContainer);
 	}
 
-	FText OtherContainerValue = BindingLookup.GetBindingSourceDisplayName(FStateTreePropertyPath(ID, GET_MEMBER_NAME_CHECKED(FInstanceDataType, OtherContainer)), Formatting);
+	FText OtherContainerValue = BindingLookup.GetBindingSourceDisplayName(FPropertyBindingPath(ID, GET_MEMBER_NAME_CHECKED(FInstanceDataType, OtherContainer)), Formatting);
 	if (OtherContainerValue.IsEmpty())
 	{
 		OtherContainerValue = UE::StateTree::DescHelpers::GetGameplayTagContainerAsText(InstanceData->OtherContainer);
@@ -138,7 +138,7 @@ FText FGameplayTagQueryCondition::GetDescription(const FGuid& ID, FStateTreeData
 	const FInstanceDataType* InstanceData = InstanceDataView.GetPtr<FInstanceDataType>();
 	check(InstanceData);
 
-	FText ContainerValue = BindingLookup.GetBindingSourceDisplayName(FStateTreePropertyPath(ID, GET_MEMBER_NAME_CHECKED(FInstanceDataType, TagContainer)), Formatting);
+	FText ContainerValue = BindingLookup.GetBindingSourceDisplayName(FPropertyBindingPath(ID, GET_MEMBER_NAME_CHECKED(FInstanceDataType, TagContainer)), Formatting);
 	if (ContainerValue.IsEmpty())
 	{
 		ContainerValue = UE::StateTree::DescHelpers::GetGameplayTagContainerAsText(InstanceData->TagContainer);

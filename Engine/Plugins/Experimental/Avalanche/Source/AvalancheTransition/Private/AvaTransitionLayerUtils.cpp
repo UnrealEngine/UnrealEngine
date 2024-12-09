@@ -51,12 +51,12 @@ FAvaTransitionLayerComparator FAvaTransitionLayerUtils::BuildComparator(const FA
 #if WITH_EDITOR
 FText FAvaTransitionLayerUtils::GetLayerQueryText(FLayerQueryTextParams&& InParams, const FGuid& InId, const IStateTreeBindingLookup& InBindingLookup, EStateTreeNodeFormatting InFormatting)
 {
-	FText LayerType = InBindingLookup.GetBindingSourceDisplayName(FStateTreePropertyPath(InId, InParams.LayerTypePropertyName), InFormatting);
+	FText LayerType = InBindingLookup.GetBindingSourceDisplayName(FPropertyBindingPath(InId, InParams.LayerTypePropertyName), InFormatting);
 
 	// If Layer Type is bound assume it might be set to Specific Layer, so always set it
 	if (!LayerType.IsEmpty() || InParams.LayerType == EAvaTransitionLayerCompareType::MatchingTag)
 	{
-		FText SpecificLayer = InBindingLookup.GetBindingSourceDisplayName(FStateTreePropertyPath(InId, InParams.SpecificLayerPropertyName), InFormatting);
+		FText SpecificLayer = InBindingLookup.GetBindingSourceDisplayName(FPropertyBindingPath(InId, InParams.SpecificLayerPropertyName), InFormatting);
 
 		if (SpecificLayer.IsEmpty())
 		{

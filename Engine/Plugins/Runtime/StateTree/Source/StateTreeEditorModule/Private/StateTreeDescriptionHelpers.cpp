@@ -226,7 +226,7 @@ FText GetTransitionDesc(const UStateTreeEditorData* EditorData, const FStateTree
 	{
 		FStateTreeBindingLookup BindingLookup(EditorData);
 
-		const FText BoundDelegateText = BindingLookup.GetBindingSourceDisplayName(FStateTreePropertyPath(Transition.ID, GET_MEMBER_NAME_CHECKED(FStateTreeTransition, DelegateListener)), Formatting);
+		const FText BoundDelegateText = BindingLookup.GetBindingSourceDisplayName(FPropertyBindingPath(Transition.ID, GET_MEMBER_NAME_CHECKED(FStateTreeTransition, DelegateListener)), Formatting);
 
 		const FText TransitionFormat = Formatting == EStateTreeNodeFormatting::RichText
 			? LOCTEXT("TransitionOnDelegateRich", "<b>On Delegate</> ({0})")

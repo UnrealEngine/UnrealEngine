@@ -244,7 +244,7 @@ public:
 	/**
 	 * Adds property binding between two structs.
 	 */
-	void AddPropertyBinding(const FStateTreePropertyPath& SourcePath, const FStateTreePropertyPath& TargetPath)
+	void AddPropertyBinding(const FPropertyBindingPath& SourcePath, const FPropertyBindingPath& TargetPath)
 	{
 		EditorBindings.AddBinding(SourcePath, TargetPath);
 	}
@@ -252,18 +252,32 @@ public:
 	/**
 	 * Adds property binding to PropertyFunction of provided type.
 	 */
+	void AddPropertyBinding(const UScriptStruct* PropertyFunctionNodeStruct, TConstArrayView<FPropertyBindingPathSegment> SourcePathSegments, const FPropertyBindingPath& TargetPath)
+	{
+		EditorBindings.AddFunctionBinding(PropertyFunctionNodeStruct, SourcePathSegments, TargetPath);
+	}
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(5.6, "Use the version taking FPropertyBindingPath instead")
+	void AddPropertyBinding(const FStateTreePropertyPath& SourcePath, const FStateTreePropertyPath& TargetPath)
+	{
+		EditorBindings.AddBinding(SourcePath, TargetPath);
+	}
+
+	UE_DEPRECATED(5.6, "Use the version taking FPropertyBindingPath instead")
 	void AddPropertyBinding(const UScriptStruct* PropertyFunctionNodeStruct, TConstArrayView<FPropertyBindingPathSegment> SourcePathSegments, const FStateTreePropertyPath& TargetPath)
 	{
 		EditorBindings.AddFunctionBinding(PropertyFunctionNodeStruct, SourcePathSegments, TargetPath);
 	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/**
 	 * Adds property binding between two structs.
 	 */
 	bool AddPropertyBinding(const FStateTreeEditorNode& SourceNode, const FString SourcePathStr, const FStateTreeEditorNode& TargetNode, const FString TargetPathStr)
 	{
-		FStateTreePropertyPath SourcePath;
-		FStateTreePropertyPath TargetPath;
+		FPropertyBindingPath SourcePath;
+		FPropertyBindingPath TargetPath;
 		SourcePath.SetStructID(SourceNode.ID);
 		TargetPath.SetStructID(TargetNode.ID);
 		if (SourcePath.FromString(SourcePathStr) && TargetPath.FromString(TargetPathStr))

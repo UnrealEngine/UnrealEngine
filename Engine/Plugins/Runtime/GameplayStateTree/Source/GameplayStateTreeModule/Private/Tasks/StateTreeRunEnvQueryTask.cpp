@@ -121,7 +121,7 @@ FText FStateTreeRunEnvQueryTask::GetDescription(const FGuid& ID, FStateTreeDataV
 	const FInstanceDataType* InstanceData = InstanceDataView.GetPtr<FInstanceDataType>();
 	check(InstanceData);
 
-	FText QueryTemplateValue = BindingLookup.GetBindingSourceDisplayName(FStateTreePropertyPath(ID, GET_MEMBER_NAME_CHECKED(FInstanceDataType, QueryTemplate)), Formatting);
+	FText QueryTemplateValue = BindingLookup.GetBindingSourceDisplayName(FPropertyBindingPath(ID, GET_MEMBER_NAME_CHECKED(FInstanceDataType, QueryTemplate)), Formatting);
 	if (QueryTemplateValue.IsEmpty())
 	{
 		QueryTemplateValue = FText::FromString(GetNameSafe(InstanceData->QueryTemplate));

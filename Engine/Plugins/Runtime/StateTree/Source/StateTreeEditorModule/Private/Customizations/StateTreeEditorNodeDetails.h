@@ -26,7 +26,7 @@ class UStateTreeState;
 class UStateTreeEditorData;
 struct EVisibility;
 struct FStateTreeEditorNode;
-struct FStateTreePropertyPath;
+struct FPropertyBindingPath;
 enum class EStateTreeExpressionOperand : uint8;
 
 /**
@@ -104,7 +104,7 @@ private:
 	void OnNodePicked(const UStruct* InStruct) const;
 
 	void OnIdentifierChanged(const UStateTree& StateTree);
-	void OnBindingChanged(const FStateTreePropertyPath& SourcePath, const FStateTreePropertyPath& TargetPath);
+	void OnBindingChanged(const FPropertyBindingPath& SourcePath, const FPropertyBindingPath& TargetPath);
 	void FindOuterObjects();
 
 	FReply OnBrowseToNodeBlueprint() const;

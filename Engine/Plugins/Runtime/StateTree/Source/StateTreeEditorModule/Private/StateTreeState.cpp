@@ -495,7 +495,7 @@ void UStateTreeState::SetParametersPropertyOverridden(const FGuid PropertyID, co
 
 						EditorData->Modify();
 
-						FStateTreePropertyPath Path(Parameters.ID, Desc->CachedProperty->GetFName());
+						FPropertyBindingPath Path(Parameters.ID, Desc->CachedProperty->GetFName());
 						Bindings->RemoveBindings(Path);
 					}
 				}

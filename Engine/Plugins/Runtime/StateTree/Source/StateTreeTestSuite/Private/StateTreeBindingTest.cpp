@@ -121,20 +121,20 @@ struct FStateTreeTest_PropertyFunctions : FStateTreeTestBase
 		{
 			TStateTreeEditorNode<FStateTreeCompareIntCondition>& EnterCond = Root.AddEnterCondition<FStateTreeCompareIntCondition>(EGenericAICheck::Equal);
 			EnterCond.GetInstanceData().Right = 1;
-			EditorData.AddPropertyBinding(CastChecked<UScriptStruct>(FTestPropertyFunction::StaticStruct()), {PathSegmentToFuncResult}, FStateTreePropertyPath(EnterCond.ID, TEXT("Left")));
+			EditorData.AddPropertyBinding(CastChecked<UScriptStruct>(FTestPropertyFunction::StaticStruct()), {PathSegmentToFuncResult}, FPropertyBindingPath(EnterCond.ID, TEXT("Left")));
 		}
 
 		// Task with multiple nested property function bindings.
 		auto& TaskA = Root.AddTask<FTestTask_PrintAndResetValue>(FName(TEXT("TaskA")));
 		constexpr int32 TaskAPropertyFunctionsAmount = 10;
 		{
-			EditorData.AddPropertyBinding(CastChecked<UScriptStruct>(FTestPropertyFunction::StaticStruct()), {PathSegmentToFuncResult}, FStateTreePropertyPath(TaskA.ID, TEXT("Value")));
+			EditorData.AddPropertyBinding(CastChecked<UScriptStruct>(FTestPropertyFunction::StaticStruct()), {PathSegmentToFuncResult}, FPropertyBindingPath(TaskA.ID, TEXT("Value")));
 		
 			for (int32 i = 0; i < TaskAPropertyFunctionsAmount - 1; ++i)
 			{
 				const FStateTreePropertyPathBinding& LastBinding = EditorData.GetPropertyEditorBindings()->GetBindings().Last();
 				const FGuid LastBindingPropertyFuncID = LastBinding.GetPropertyFunctionNode().Get<const FStateTreeEditorNode>().ID;
-				EditorData.AddPropertyBinding(CastChecked<UScriptStruct>(FTestPropertyFunction::StaticStruct()), {PathSegmentToFuncResult}, FStateTreePropertyPath(LastBindingPropertyFuncID, TEXT("Input")));
+				EditorData.AddPropertyBinding(CastChecked<UScriptStruct>(FTestPropertyFunction::StaticStruct()), {PathSegmentToFuncResult}, FPropertyBindingPath(LastBindingPropertyFuncID, TEXT("Input")));
 			}
 		}
 
@@ -143,15 +143,15 @@ struct FStateTreeTest_PropertyFunctions : FStateTreeTestBase
 		constexpr int32 ParameterPropertyFunctionsAmount = 5;
 		{
 			Root.Parameters.Parameters.AddProperty(FName(TEXT("Int")), EPropertyBagPropertyType::Int32);
-			const FStateTreePropertyPath PathToProperty = FStateTreePropertyPath(Root.Parameters.ID, TEXT("Int"));
-			EditorData.AddPropertyBinding(PathToProperty, FStateTreePropertyPath(TaskB.ID, TEXT("Value")));
+			const FPropertyBindingPath PathToProperty = FPropertyBindingPath(Root.Parameters.ID, TEXT("Int"));
+			EditorData.AddPropertyBinding(PathToProperty, FPropertyBindingPath(TaskB.ID, TEXT("Value")));
 			EditorData.AddPropertyBinding(CastChecked<UScriptStruct>(FTestPropertyFunction::StaticStruct()), {PathSegmentToFuncResult}, PathToProperty);
 		
 			for (int32 i = 0; i < ParameterPropertyFunctionsAmount - 1; ++i)
 			{
 				const FStateTreePropertyPathBinding& LastBinding = EditorData.GetPropertyEditorBindings()->GetBindings().Last();
 				const FGuid LastBindingPropertyFuncID = LastBinding.GetPropertyFunctionNode().Get<const FStateTreeEditorNode>().ID;
-				EditorData.AddPropertyBinding(CastChecked<UScriptStruct>(FTestPropertyFunction::StaticStruct()), {PathSegmentToFuncResult}, FStateTreePropertyPath(LastBindingPropertyFuncID, TEXT("Input")));
+				EditorData.AddPropertyBinding(CastChecked<UScriptStruct>(FTestPropertyFunction::StaticStruct()), {PathSegmentToFuncResult}, FPropertyBindingPath(LastBindingPropertyFuncID, TEXT("Input")));
 			}
 		}
 
@@ -504,8 +504,8 @@ struct FStateTreeTest_MutableArray : FStateTreeTestBase
 				TStateTreeEditorNode<FTestTask_PrintValue>& TaskA = EditorData.AddGlobalTask<FTestTask_PrintValue>("Tree1GlobalTaskA");
 				TaskA.GetInstanceData().Value = -2;
 				TaskA.GetInstanceData().ArrayValue = {-1, -2};
-				EditorData.AddPropertyBinding(FStateTreePropertyPath(EditorData.RootParameters.ID, TEXT("Value")), FStateTreePropertyPath(TaskA.ID, TEXT("Value")));
-				EditorData.AddPropertyBinding(FStateTreePropertyPath(EditorData.RootParameters.ID, TEXT("ArrayValue")), FStateTreePropertyPath(TaskA.ID, TEXT("ArrayValue")));
+				EditorData.AddPropertyBinding(FPropertyBindingPath(EditorData.RootParameters.ID, TEXT("Value")), FPropertyBindingPath(TaskA.ID, TEXT("Value")));
+				EditorData.AddPropertyBinding(FPropertyBindingPath(EditorData.RootParameters.ID, TEXT("ArrayValue")), FPropertyBindingPath(TaskA.ID, TEXT("ArrayValue")));
 
 			}
 			UStateTreeState& Root = EditorData.AddSubTree("Tree1StateRoot");
@@ -516,7 +516,7 @@ struct FStateTreeTest_MutableArray : FStateTreeTestBase
 				Transition.bDelayTransition = true;
 				Transition.DelayDuration = 60.0;
 
-				FStateTreePropertyPath RootParametersArrayValue3(EditorData.RootParameters.ID);
+				FPropertyBindingPath RootParametersArrayValue3(EditorData.RootParameters.ID);
 				RootParametersArrayValue3.AddPathSegment("ArrayValue", 3);
 
 				TStateTreeEditorNode<FTestTask_PrintAndResetValue>& TaskA = State.AddTask<FTestTask_PrintAndResetValue>("Tree1StateATaskA");
@@ -525,10 +525,10 @@ struct FStateTreeTest_MutableArray : FStateTreeTestBase
 				TaskA.GetNode().ResetValue = 22;
 				TaskA.GetNode().ResetArrayValue = {200, 201, 202, 203, 204, 205};
 
-				FStateTreePropertyPath TaskAArrayValue3(TaskA.ID);
+				FPropertyBindingPath TaskAArrayValue3(TaskA.ID);
 				TaskAArrayValue3.AddPathSegment("ArrayValue", 3);
 
-				EditorData.AddPropertyBinding(FStateTreePropertyPath(EditorData.RootParameters.ID, "Value"), FStateTreePropertyPath(TaskA.ID, TEXT("Value")));
+				EditorData.AddPropertyBinding(FPropertyBindingPath(EditorData.RootParameters.ID, "Value"), FPropertyBindingPath(TaskA.ID, TEXT("Value")));
 				EditorData.AddPropertyBinding(RootParametersArrayValue3, TaskAArrayValue3);
 				
 				TStateTreeEditorNode<FTestTask_PrintAndResetValue>& TaskB = State.AddTask<FTestTask_PrintAndResetValue>("Tree1StateATaskB");
@@ -537,10 +537,10 @@ struct FStateTreeTest_MutableArray : FStateTreeTestBase
 				TaskB.GetNode().ResetValue = 33;
 				TaskB.GetNode().ResetArrayValue = { 300, 301, 302, 303, 304, 305, 306, 307, 308, 309, 310, 311, 312, 313, 314, 315 };
 
-				FStateTreePropertyPath TaskBArrayValue3(TaskB.ID);
+				FPropertyBindingPath TaskBArrayValue3(TaskB.ID);
 				TaskBArrayValue3.AddPathSegment("ArrayValue", 3);
 
-				EditorData.AddPropertyBinding(FStateTreePropertyPath(TaskA.ID, TEXT("Value")), FStateTreePropertyPath(TaskB.ID, TEXT("Value")));
+				EditorData.AddPropertyBinding(FPropertyBindingPath(TaskA.ID, TEXT("Value")), FPropertyBindingPath(TaskB.ID, TEXT("Value")));
 				EditorData.AddPropertyBinding(TaskAArrayValue3, TaskBArrayValue3);
 			}
 		}
@@ -607,29 +607,29 @@ struct FStateTreeTest_TransitionTaskWithBinding : FStateTreeTestBase
 				// Global
 				TStateTreeEditorNode<FTestTask_PrintValue>& TaskA = EditorData.AddGlobalTask<FTestTask_PrintValue>("Tree1GlobalTaskA");
 				TaskA.GetInstanceData().Value = -2;
-				EditorData.AddPropertyBinding(FStateTreePropertyPath(EditorData.RootParameters.ID, TEXT("Value")), FStateTreePropertyPath(TaskA.ID, TEXT("Value")));
+				EditorData.AddPropertyBinding(FPropertyBindingPath(EditorData.RootParameters.ID, TEXT("Value")), FPropertyBindingPath(TaskA.ID, TEXT("Value")));
 
 				TStateTreeEditorNode<FTestTask_PrintValue_TransitionTick>& TaskB = EditorData.AddGlobalTask<FTestTask_PrintValue_TransitionTick>("Tree1GlobalTaskB");
 				TaskB.GetInstanceData().Value = -2;
-				EditorData.AddPropertyBinding(FStateTreePropertyPath(EditorData.RootParameters.ID, TEXT("Value")), FStateTreePropertyPath(TaskB.ID, TEXT("Value")));
+				EditorData.AddPropertyBinding(FPropertyBindingPath(EditorData.RootParameters.ID, TEXT("Value")), FPropertyBindingPath(TaskB.ID, TEXT("Value")));
 
 				TStateTreeEditorNode<FTestTask_PrintValue_TransitionNoTick>& TaskC = EditorData.AddGlobalTask<FTestTask_PrintValue_TransitionNoTick>("Tree1GlobalTaskC");
 				TaskC.GetInstanceData().Value = -2;
-				EditorData.AddPropertyBinding(FStateTreePropertyPath(EditorData.RootParameters.ID, TEXT("Value")), FStateTreePropertyPath(TaskC.ID, TEXT("Value")));
+				EditorData.AddPropertyBinding(FPropertyBindingPath(EditorData.RootParameters.ID, TEXT("Value")), FPropertyBindingPath(TaskC.ID, TEXT("Value")));
 			}
 			UStateTreeState& Root = EditorData.AddSubTree("Tree1StateRoot");
 			{
 				TStateTreeEditorNode<FTestTask_PrintValue>& TaskA = Root.AddTask<FTestTask_PrintValue>("Tree1StateRootTaskA");
 				TaskA.GetInstanceData().Value = -2;
-				EditorData.AddPropertyBinding(FStateTreePropertyPath(EditorData.RootParameters.ID, TEXT("Value")), FStateTreePropertyPath(TaskA.ID, TEXT("Value")));
+				EditorData.AddPropertyBinding(FPropertyBindingPath(EditorData.RootParameters.ID, TEXT("Value")), FPropertyBindingPath(TaskA.ID, TEXT("Value")));
 				
 				TStateTreeEditorNode<FTestTask_PrintValue_TransitionTick>& TaskB = Root.AddTask<FTestTask_PrintValue_TransitionTick>("Tree1StateRootTaskB");
 				TaskB.GetInstanceData().Value = -2;
-				EditorData.AddPropertyBinding(FStateTreePropertyPath(EditorData.RootParameters.ID, TEXT("Value")), FStateTreePropertyPath(TaskB.ID, TEXT("Value")));
+				EditorData.AddPropertyBinding(FPropertyBindingPath(EditorData.RootParameters.ID, TEXT("Value")), FPropertyBindingPath(TaskB.ID, TEXT("Value")));
 				
 				TStateTreeEditorNode<FTestTask_PrintValue_TransitionNoTick>& TaskC = Root.AddTask<FTestTask_PrintValue_TransitionNoTick>("Tree1StateRootTaskC");
 				TaskC.GetInstanceData().Value = -2;
-				EditorData.AddPropertyBinding(FStateTreePropertyPath(EditorData.RootParameters.ID, TEXT("Value")), FStateTreePropertyPath(TaskC.ID, TEXT("Value")));
+				EditorData.AddPropertyBinding(FPropertyBindingPath(EditorData.RootParameters.ID, TEXT("Value")), FPropertyBindingPath(TaskC.ID, TEXT("Value")));
 			}
 			{
 				UStateTreeState& State = Root.AddChildState("Tree1StateA", EStateTreeStateType::State);
@@ -640,15 +640,15 @@ struct FStateTreeTest_TransitionTaskWithBinding : FStateTreeTestBase
 
 				TStateTreeEditorNode<FTestTask_PrintValue>& TaskA = State.AddTask<FTestTask_PrintValue>("Tree1StateATaskA");
 				TaskA.GetInstanceData().Value = -2;
-				EditorData.AddPropertyBinding(FStateTreePropertyPath(EditorData.RootParameters.ID, TEXT("Value")), FStateTreePropertyPath(TaskA.ID, TEXT("Value")));
+				EditorData.AddPropertyBinding(FPropertyBindingPath(EditorData.RootParameters.ID, TEXT("Value")), FPropertyBindingPath(TaskA.ID, TEXT("Value")));
 
 				TStateTreeEditorNode<FTestTask_PrintValue_TransitionTick>& TaskB = State.AddTask<FTestTask_PrintValue_TransitionTick>("Tree1StateATaskB");
 				TaskB.GetInstanceData().Value = -2;
-				EditorData.AddPropertyBinding(FStateTreePropertyPath(EditorData.RootParameters.ID, TEXT("Value")), FStateTreePropertyPath(TaskB.ID, TEXT("Value")));
+				EditorData.AddPropertyBinding(FPropertyBindingPath(EditorData.RootParameters.ID, TEXT("Value")), FPropertyBindingPath(TaskB.ID, TEXT("Value")));
 
 				TStateTreeEditorNode<FTestTask_PrintValue_TransitionNoTick>& TaskC = State.AddTask<FTestTask_PrintValue_TransitionNoTick>("Tree1StateATaskC");
 				TaskC.GetInstanceData().Value = -2;
-				EditorData.AddPropertyBinding(FStateTreePropertyPath(EditorData.RootParameters.ID, TEXT("Value")), FStateTreePropertyPath(TaskC.ID, TEXT("Value")));
+				EditorData.AddPropertyBinding(FPropertyBindingPath(EditorData.RootParameters.ID, TEXT("Value")), FPropertyBindingPath(TaskC.ID, TEXT("Value")));
 			}
 		}
 		{

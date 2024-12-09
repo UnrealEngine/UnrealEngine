@@ -24,11 +24,11 @@ UStateTree& FStateTreeTestBase::NewStateTree() const
 
 FStateTreePropertyPathBinding FStateTreeTestBase::MakeBinding(const FGuid& SourceID, const FStringView Source, const FGuid& TargetID, const FStringView Target)
 {
-	FStateTreePropertyPath SourcePath;
+	FPropertyBindingPath SourcePath;
 	SourcePath.FromString(Source);
 	SourcePath.SetStructID(SourceID);
 
-	FStateTreePropertyPath TargetPath;
+	FPropertyBindingPath TargetPath;
 	TargetPath.FromString(Target);
 	TargetPath.SetStructID(TargetID);
 

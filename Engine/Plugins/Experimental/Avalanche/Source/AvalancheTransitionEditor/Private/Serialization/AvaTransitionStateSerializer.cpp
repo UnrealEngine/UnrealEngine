@@ -242,10 +242,10 @@ bool FAvaTransitionStateSerializer::ImportText(const FString& InText
 			{
 				if (Binding.GetTargetPath().GetStructID() == OldId)
 				{
-					FStateTreePropertyPath TargetPath(Binding.GetTargetPath());
+					FPropertyBindingPath TargetPath(Binding.GetTargetPath());
 					TargetPath.SetStructID(NewId);
 
-					FStateTreePropertyPath SourcePath(Binding.GetSourcePath());
+					FPropertyBindingPath SourcePath(Binding.GetSourcePath());
 					if (const FGuid* NewSourceID = OldToNewIdMap.Find(Binding.GetSourcePath().GetStructID()))
 					{
 						SourcePath.SetStructID(*NewSourceID);

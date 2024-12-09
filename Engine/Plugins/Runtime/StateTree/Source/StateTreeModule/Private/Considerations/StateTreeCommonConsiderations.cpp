@@ -15,7 +15,7 @@ FText FStateTreeFloatInputConsideration::GetDescription(const FGuid& ID, FStateT
 	const FInstanceDataType* InstanceData = InstanceDataView.GetPtr<FInstanceDataType>();
 	check(InstanceData);
 
-	FText InputText = BindingLookup.GetBindingSourceDisplayName(FStateTreePropertyPath(ID, GET_MEMBER_NAME_CHECKED(FInstanceDataType, Input)), Formatting);
+	FText InputText = BindingLookup.GetBindingSourceDisplayName(FPropertyBindingPath(ID, GET_MEMBER_NAME_CHECKED(FInstanceDataType, Input)), Formatting);
 	if (InputText.IsEmpty())
 	{
 		FNumberFormattingOptions Options;
@@ -26,7 +26,7 @@ FText FStateTreeFloatInputConsideration::GetDescription(const FGuid& ID, FStateT
 	}
 	
 	const FFloatInterval& Interval = InstanceData->Interval;
-	FText IntervalText = BindingLookup.GetBindingSourceDisplayName(FStateTreePropertyPath(ID, GET_MEMBER_NAME_CHECKED(FInstanceDataType, Interval)), Formatting);
+	FText IntervalText = BindingLookup.GetBindingSourceDisplayName(FPropertyBindingPath(ID, GET_MEMBER_NAME_CHECKED(FInstanceDataType, Interval)), Formatting);
 	if (IntervalText.IsEmpty())
 	{
 		IntervalText = UE::StateTree::DescHelpers::GetIntervalText(Interval, Formatting);
@@ -65,7 +65,7 @@ FText FStateTreeConstantConsideration::GetDescription(const FGuid& ID, FStateTre
 	const FInstanceDataType* InstanceData = InstanceDataView.GetPtr<FInstanceDataType>();
 	check(InstanceData);
 
-	FText ConstantText = BindingLookup.GetBindingSourceDisplayName(FStateTreePropertyPath(ID, GET_MEMBER_NAME_CHECKED(FInstanceDataType, Constant)), Formatting);
+	FText ConstantText = BindingLookup.GetBindingSourceDisplayName(FPropertyBindingPath(ID, GET_MEMBER_NAME_CHECKED(FInstanceDataType, Constant)), Formatting);
 	if (ConstantText.IsEmpty())
 	{
 		FNumberFormattingOptions Options;
@@ -131,7 +131,7 @@ EDataValidationResult FStateTreeEnumInputConsideration::Compile(FStateTreeDataVi
 	return EDataValidationResult::Valid;
 }
 
-void FStateTreeEnumInputConsideration::OnBindingChanged(const FGuid& ID, FStateTreeDataView InstanceData, const FStateTreePropertyPath& SourcePath, const FStateTreePropertyPath& TargetPath, const IStateTreeBindingLookup& BindingLookup)
+void FStateTreeEnumInputConsideration::OnBindingChanged(const FGuid& ID, FStateTreeDataView InstanceData, const FPropertyBindingPath& SourcePath, const FPropertyBindingPath& TargetPath, const IStateTreeBindingLookup& BindingLookup)
 {
 	if (!TargetPath.GetStructID().IsValid())
 	{
@@ -181,7 +181,7 @@ FText FStateTreeEnumInputConsideration::GetDescription(const FGuid& ID, FStateTr
 	const FInstanceDataType* InstanceData = InstanceDataView.GetPtr<FInstanceDataType>();
 	check(InstanceData);
 
-	FText InputText = BindingLookup.GetBindingSourceDisplayName(FStateTreePropertyPath(ID, GET_MEMBER_NAME_CHECKED(FInstanceDataType, Input)), Formatting);
+	FText InputText = BindingLookup.GetBindingSourceDisplayName(FPropertyBindingPath(ID, GET_MEMBER_NAME_CHECKED(FInstanceDataType, Input)), Formatting);
 	
 	return FText::FormatNamed(LOCTEXT("EnumInput", "{Input}"),
 		TEXT("Input"), InputText);

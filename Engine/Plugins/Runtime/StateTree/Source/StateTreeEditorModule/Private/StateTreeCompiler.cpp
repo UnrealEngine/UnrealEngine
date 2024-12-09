@@ -993,7 +993,7 @@ bool FStateTreeCompiler::CreateStateTransitions()
 
 			if (Transition.Trigger == EStateTreeTransitionTrigger::OnDelegate)
 			{
-				FStateTreePropertyPath DelegateBindingPath(Transition.ID, GET_MEMBER_NAME_CHECKED(FStateTreeTransition, DelegateListener));
+				FPropertyBindingPath DelegateBindingPath(Transition.ID, GET_MEMBER_NAME_CHECKED(FStateTreeTransition, DelegateListener));
 
 				const FPropertyBindingBinding* Binding = EditorData->EditorBindings.FindBinding(DelegateBindingPath);
 
@@ -1886,7 +1886,7 @@ bool FStateTreeCompiler::CreateEvaluator(const FStateTreeEditorNode& EvalNode, c
 	return true;
 }
 
-bool FStateTreeCompiler::IsPropertyOfTypeOrChild(UScriptStruct& Type, const FStateTreeBindableStructDesc& Struct, FStateTreePropertyPath Path) const
+bool FStateTreeCompiler::IsPropertyOfTypeOrChild(UScriptStruct& Type, const FStateTreeBindableStructDesc& Struct, FPropertyBindingPath Path) const
 {
 	TArray<FPropertyBindingPathIndirection> Indirection;
 	const bool bResolved = Path.ResolveIndirections(Struct.Struct, Indirection);
@@ -1905,8 +1905,8 @@ bool FStateTreeCompiler::IsPropertyOfTypeOrChild(UScriptStruct& Type, const FSta
 	return false;
 }
 
-bool FStateTreeCompiler::ValidateStructRef(const FStateTreeBindableStructDesc& SourceStruct, FStateTreePropertyPath SourcePath,
-											const FStateTreeBindableStructDesc& TargetStruct, FStateTreePropertyPath TargetPath) const
+bool FStateTreeCompiler::ValidateStructRef(const FStateTreeBindableStructDesc& SourceStruct, FPropertyBindingPath SourcePath,
+											const FStateTreeBindableStructDesc& TargetStruct, FPropertyBindingPath TargetPath) const
 {
 	FString ResolveError;
 	TArray<FPropertyBindingPathIndirection> TargetIndirection;
@@ -2166,7 +2166,7 @@ bool FStateTreeCompiler::GetAndValidateBindings(const FStateTreeBindableStructDe
 		if (UE::StateTree::PropertyRefHelpers::IsPropertyRef(*Property))
 		{
 			TArray<FPropertyBindingPathIndirection> TargetIndirections;
-			FStateTreePropertyPath TargetPath(TargetStruct.ID, PropertyName);
+			FPropertyBindingPath TargetPath(TargetStruct.ID, PropertyName);
 			if (!TargetPath.ResolveIndirectionsWithValue(TargetValue, TargetIndirections))
 			{
 				Log.Reportf(EMessageSeverity::Error, TargetStruct,
@@ -2237,7 +2237,7 @@ bool FStateTreeCompiler::GetAndValidateBindings(const FStateTreeBindableStructDe
 					if (Desc.IsValid())
 					{
 						// Add automatic binding to Context data.
-						OutValidatedBindings.CopyBindings.Emplace(FStateTreePropertyPath(Desc.ID), FStateTreePropertyPath(TargetStruct.ID, PropertyName));
+						OutValidatedBindings.CopyBindings.Emplace(FPropertyBindingPath(Desc.ID), FPropertyBindingPath(TargetStruct.ID, PropertyName));
 					}
 					else
 					{

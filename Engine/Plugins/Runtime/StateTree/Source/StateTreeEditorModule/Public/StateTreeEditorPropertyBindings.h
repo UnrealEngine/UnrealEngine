@@ -22,6 +22,7 @@ struct STATETREEEDITORMODULE_API FStateTreeEditorPropertyBindings : public FProp
 {
 	GENERATED_BODY()
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	/**
 	 * Adds binding between source and destination paths. Removes any bindings to TargetPath before adding the new one.
 	 * @param SourcePath Binding source property path.
@@ -79,6 +80,8 @@ struct STATETREEEDITORMODULE_API FStateTreeEditorPropertyBindings : public FProp
 	/**
 	 * @return binding to the target path.
 	 */
+	const FStateTreePropertyPathBinding* FindPropertyBinding(const FPropertyBindingPath& TargetPath, ESearchMode SearchMode = ESearchMode::Exact) const;
+	UE_DEPRECATED(5.6, "Use the version taking FPropertyBindingPath instead")
 	const FStateTreePropertyPathBinding* FindPropertyBinding(const FStateTreePropertyPath& TargetPath, ESearchMode SearchMode = ESearchMode::Exact) const;
 
 	/**
@@ -127,7 +130,6 @@ struct STATETREEEDITORMODULE_API FStateTreeEditorPropertyBindings : public FProp
 	virtual void VisitBindings(TFunctionRef<EVisitResult(const FPropertyBindingBinding& Binding)> InFunction) const override;
 	virtual void VisitMutableBindings(TFunctionRef<EVisitResult(FPropertyBindingBinding& Binding)> InFunction) override;
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(5.5, "Use GetPropertyBindingsFor returning pointers instead.")
 	void GetPropertyBindingsFor(const FGuid StructID, TArray<FStateTreePropertyPathBinding>& OutBindings) const;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
@@ -241,9 +243,9 @@ struct STATETREEEDITORMODULE_API FStateTreeBindingLookup : public IStateTreeBind
 
 	const IStateTreeEditorPropertyBindingsOwner* BindingOwner = nullptr;
 
-	virtual const FStateTreePropertyPath* GetPropertyBindingSource(const FStateTreePropertyPath& InTargetPath) const override;
-	virtual FText GetPropertyPathDisplayName(const FStateTreePropertyPath& InTargetPath, EStateTreeNodeFormatting Formatting) const override;
-	virtual FText GetBindingSourceDisplayName(const FStateTreePropertyPath& InTargetPath, EStateTreeNodeFormatting Formatting) const override;
-	virtual const FProperty* GetPropertyPathLeafProperty(const FStateTreePropertyPath& InPath) const override;
+	virtual const FPropertyBindingPath* GetPropertyBindingSource(const FPropertyBindingPath& InTargetPath) const override;
+	virtual FText GetPropertyPathDisplayName(const FPropertyBindingPath& InTargetPath, EStateTreeNodeFormatting Formatting) const override;
+	virtual FText GetBindingSourceDisplayName(const FPropertyBindingPath& InTargetPath, EStateTreeNodeFormatting Formatting) const override;
+	virtual const FProperty* GetPropertyPathLeafProperty(const FPropertyBindingPath& InPath) const override;
 
 };

@@ -365,14 +365,14 @@ FText FStateTreeTask_PlayContextualAnim::GetDescription(const FGuid& ID, FStateT
 	check(InstanceData);
 
 	// Asset
-	FText SceneAssetValue = BindingLookup.GetBindingSourceDisplayName(FStateTreePropertyPath(ID, GET_MEMBER_NAME_CHECKED(UInstanceDataType, SceneAsset)), Formatting);
+	FText SceneAssetValue = BindingLookup.GetBindingSourceDisplayName(FPropertyBindingPath(ID, GET_MEMBER_NAME_CHECKED(UInstanceDataType, SceneAsset)), Formatting);
 	if (SceneAssetValue.IsEmpty())
 	{
 		SceneAssetValue = FText::FromString(GetNameSafe(InstanceData->SceneAsset));
 	}
 
 	// Section
-	FText SectionNameValue = BindingLookup.GetBindingSourceDisplayName(FStateTreePropertyPath(ID, GET_MEMBER_NAME_CHECKED(UInstanceDataType, SectionName)), Formatting);
+	FText SectionNameValue = BindingLookup.GetBindingSourceDisplayName(FPropertyBindingPath(ID, GET_MEMBER_NAME_CHECKED(UInstanceDataType, SectionName)), Formatting);
 	if (SectionNameValue.IsEmpty())
 	{
 		SectionNameValue = FText::FromName(InstanceData->SectionName);
@@ -380,17 +380,17 @@ FText FStateTreeTask_PlayContextualAnim::GetDescription(const FGuid& ID, FStateT
 
 	// Roles
 	TArray<FText> Roles;
-	const FText PrimaryActorValue = BindingLookup.GetBindingSourceDisplayName(FStateTreePropertyPath(ID, GET_MEMBER_NAME_CHECKED(UInstanceDataType, PrimaryActor)), Formatting);
+	const FText PrimaryActorValue = BindingLookup.GetBindingSourceDisplayName(FPropertyBindingPath(ID, GET_MEMBER_NAME_CHECKED(UInstanceDataType, PrimaryActor)), Formatting);
 	if (!PrimaryActorValue.IsEmpty())
 	{
 		Roles.Add(PrimaryActorValue);
 	}
-	const FText SecondaryActorValue = BindingLookup.GetBindingSourceDisplayName(FStateTreePropertyPath(ID, GET_MEMBER_NAME_CHECKED(UInstanceDataType, SecondaryActor)), Formatting);
+	const FText SecondaryActorValue = BindingLookup.GetBindingSourceDisplayName(FPropertyBindingPath(ID, GET_MEMBER_NAME_CHECKED(UInstanceDataType, SecondaryActor)), Formatting);
 	if (!SecondaryActorValue.IsEmpty())
 	{
 		Roles.Add(SecondaryActorValue);
 	}
-	const FText TertiaryActorValue = BindingLookup.GetBindingSourceDisplayName(FStateTreePropertyPath(ID, GET_MEMBER_NAME_CHECKED(UInstanceDataType, TertiaryActor)), Formatting);
+	const FText TertiaryActorValue = BindingLookup.GetBindingSourceDisplayName(FPropertyBindingPath(ID, GET_MEMBER_NAME_CHECKED(UInstanceDataType, TertiaryActor)), Formatting);
 	if (!TertiaryActorValue.IsEmpty())
 	{
 		Roles.Add(TertiaryActorValue);

@@ -479,7 +479,7 @@ struct FStateTreeCachedBindingData : UE::PropertyBinding::FCachedBindingData, TS
 class FStateTreePropertyFunctionNodeProvider : public IStructureDataProvider
 {
 public:
-	FStateTreePropertyFunctionNodeProvider(IStateTreeEditorPropertyBindingsOwner& InBindingsOwner, FStateTreePropertyPath InTargetPath)
+	FStateTreePropertyFunctionNodeProvider(IStateTreeEditorPropertyBindingsOwner& InBindingsOwner, FPropertyBindingPath InTargetPath)
 		: BindingsOwner(Cast<UObject>(&InBindingsOwner))
 		, TargetPath(MoveTemp(InTargetPath))
 	{}
@@ -507,13 +507,13 @@ public:
 		}
 	}
 
-	static bool IsBoundToValidPropertyFunction(UObject& InBindingsOwner, const FStateTreePropertyPath& InTargetPath)
+	static bool IsBoundToValidPropertyFunction(UObject& InBindingsOwner, const FPropertyBindingPath& InTargetPath)
 	{
 		return GetPropertyFunctionEditorNodeView(&InBindingsOwner, InTargetPath).IsValid();
 	}
 	
 private:
-	static FStructView GetPropertyFunctionEditorNodeView(UObject* RawBindingsOwner, const FStateTreePropertyPath& InTargetPath)
+	static FStructView GetPropertyFunctionEditorNodeView(UObject* RawBindingsOwner, const FPropertyBindingPath& InTargetPath)
 	{
 		if(IStateTreeEditorPropertyBindingsOwner* Owner = Cast<IStateTreeEditorPropertyBindingsOwner>(RawBindingsOwner))
 		{
@@ -542,7 +542,7 @@ private:
 	}
 
 	TWeakObjectPtr<UObject> BindingsOwner;
-	FStateTreePropertyPath TargetPath;
+	FPropertyBindingPath TargetPath;
 };
 
 } // UE::StateTree::PropertyBinding
@@ -613,7 +613,7 @@ void FStateTreeBindingsChildrenCustomization::CustomizeChildren(IDetailChildrenB
 	InPropertyHandle->GetOuterObjects(OuterObjects);
 	if (OuterObjects.Num() == 1)
 	{
-		FStateTreePropertyPath TargetPath;
+		FPropertyBindingPath TargetPath;
 		UE::PropertyBinding::MakeStructPropertyPathFromPropertyHandle(InPropertyHandle, TargetPath);
 
 		using FStateTreePropertyFunctionNodeProvider = UE::StateTree::PropertyBinding::FStateTreePropertyFunctionNodeProvider;
@@ -636,7 +636,7 @@ bool FStateTreeBindingsChildrenCustomization::ShouldCustomizeChildren(TSharedRef
 	if (OuterObjects.Num() == 1)
 	{
 		// Bound property's children composition gets overridden.
-		FStateTreePropertyPath TargetPath;
+		FPropertyBindingPath TargetPath;
 		UE::PropertyBinding::MakeStructPropertyPathFromPropertyHandle(InPropertyHandle, TargetPath);
 		IStateTreeEditorPropertyBindingsOwner* BindingOwner = Cast<IStateTreeEditorPropertyBindingsOwner>(UE::StateTree::PropertyBinding::FindEditorBindingsOwner(OuterObjects[0]));
 		if (!TargetPath.IsPathEmpty() && BindingOwner)

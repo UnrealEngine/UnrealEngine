@@ -11,12 +11,12 @@ enum class EStateTreePropertyUsage : uint8;
 class IPropertyHandle;
 class IDetailLayoutBuilder;
 class IPropertyAccessEditor;
-struct FStateTreePropertyPath;
+struct FPropertyBindingPath;
 class FProperty;
 
 namespace UE::StateTree::PropertyBinding
 {
-	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnStateTreePropertyBindingChanged, const FStateTreePropertyPath& /*SourcePath*/, const FStateTreePropertyPath& /*TargetPath*/);
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnStateTreePropertyBindingChanged, const FPropertyBindingPath& /*SourcePath*/, const FPropertyBindingPath& /*TargetPath*/);
 	extern STATETREEEDITORMODULE_API FOnStateTreePropertyBindingChanged OnStateTreePropertyBindingChanged;
 } // UE::StateTree::PropertyBinding
 

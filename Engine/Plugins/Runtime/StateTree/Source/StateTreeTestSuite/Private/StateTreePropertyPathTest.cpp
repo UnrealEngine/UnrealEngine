@@ -18,7 +18,7 @@ struct FStateTreeTest_PropertyPathOffset : FStateTreeTestBase
 {
 	virtual bool InstantTest() override
 	{
-		FStateTreePropertyPath Path;
+		FPropertyBindingPath Path;
 		const bool bParseResult = Path.FromString(TEXT("StructB.B"));
 
 		AITEST_TRUE("Parsing path should succeeed", bParseResult);
@@ -45,31 +45,31 @@ struct FStateTreeTest_PropertyPathParseFail : FStateTreeTestBase
 	virtual bool InstantTest() override
 	{
 		{
-			FStateTreePropertyPath Path;
+			FPropertyBindingPath Path;
 			const bool bParseResult = Path.FromString(TEXT("")); // empty is valid.
 			AITEST_TRUE("Parsing path should succeed", bParseResult);
 		}
 
 		{
-			FStateTreePropertyPath Path;
+			FPropertyBindingPath Path;
 			const bool bParseResult = Path.FromString(TEXT("StructB.[0]B"));
 			AITEST_FALSE("Parsing path should fail", bParseResult);
 		}
 
 		{
-			FStateTreePropertyPath Path;
+			FPropertyBindingPath Path;
 			const bool bParseResult = Path.FromString(TEXT("StructB..NoThere"));
 			AITEST_FALSE("Parsing path should fail", bParseResult);
 		}
 
 		{
-			FStateTreePropertyPath Path;
+			FPropertyBindingPath Path;
 			const bool bParseResult = Path.FromString(TEXT("."));
 			AITEST_FALSE("Parsing path should fail", bParseResult);
 		}
 
 		{
-			FStateTreePropertyPath Path;
+			FPropertyBindingPath Path;
 			const bool bParseResult = Path.FromString(TEXT("StructB..B"));
 			AITEST_FALSE("Parsing path should fail", bParseResult);
 		}
@@ -83,7 +83,7 @@ struct FStateTreeTest_PropertyPathOffsetFail : FStateTreeTestBase
 {
 	virtual bool InstantTest() override
 	{
-		FStateTreePropertyPath Path;
+		FPropertyBindingPath Path;
 		const bool bParseResult = Path.FromString(TEXT("StructB.Q"));
 
 		AITEST_TRUE("Parsing path should succeeed", bParseResult);
@@ -107,7 +107,7 @@ struct FStateTreeTest_PropertyPathObject : FStateTreeTestBase
 {
 	virtual bool InstantTest() override
 	{
-		FStateTreePropertyPath Path;
+		FPropertyBindingPath Path;
 		const bool bParseResult = Path.FromString(TEXT("InstancedObject.A"));
 
 		AITEST_TRUE("Parsing path should succeeed", bParseResult);
@@ -131,7 +131,7 @@ struct FStateTreeTest_PropertyPathWrongObject : FStateTreeTestBase
 {
 	virtual bool InstantTest() override
 	{
-		FStateTreePropertyPath Path;
+		FPropertyBindingPath Path;
 		const bool bParseResult = Path.FromString(TEXT("InstancedObject.B"));
 
 		AITEST_TRUE("Parsing path should succeeed", bParseResult);
@@ -173,7 +173,7 @@ struct FStateTreeTest_PropertyPathArray : FStateTreeTestBase
 {
 	virtual bool InstantTest() override
 	{
-		FStateTreePropertyPath Path;
+		FPropertyBindingPath Path;
 		const bool bParseResult = Path.FromString(TEXT("ArrayOfInts[1]"));
 
 		AITEST_TRUE("Parsing path should succeeed", bParseResult);
@@ -205,7 +205,7 @@ struct FStateTreeTest_PropertyPathArrayInvalidIndex : FStateTreeTestBase
 {
 	virtual bool InstantTest() override
 	{
-		FStateTreePropertyPath Path;
+		FPropertyBindingPath Path;
 		const bool bParseResult = Path.FromString(TEXT("ArrayOfInts[123]"));
 
 		AITEST_TRUE("Parsing path should succeeed", bParseResult);
@@ -230,10 +230,10 @@ struct FStateTreeTest_PropertyPathArrayOfStructs : FStateTreeTestBase
 {
 	virtual bool InstantTest() override
 	{
-		FStateTreePropertyPath Path1;
+		FPropertyBindingPath Path1;
 		Path1.FromString(TEXT("ArrayOfStruct[0].B"));
 
-		FStateTreePropertyPath Path2;
+		FPropertyBindingPath Path2;
 		Path2.FromString(TEXT("ArrayOfStruct[2].StructB.B"));
 
 		UStateTreeTest_PropertyObject* Object = NewObject<UStateTreeTest_PropertyObject>();
@@ -282,7 +282,7 @@ struct FStateTreeTest_PropertyPathArrayOfInstancedObjects : FStateTreeTestBase
 {
 	virtual bool InstantTest() override
 	{
-		FStateTreePropertyPath Path;
+		FPropertyBindingPath Path;
 		Path.FromString(TEXT("ArrayOfInstancedStructs[0].B"));
 
 		FStateTreeTest_PropertyStruct Struct;

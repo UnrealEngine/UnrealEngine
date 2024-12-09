@@ -185,7 +185,7 @@ FText UStateTreeNodeBlueprintBase::GetPropertyDescriptionByPropertyName(FName Pr
 	// Try property binding first
 	if (CachedBindingLookup)
 	{
-		const FStateTreePropertyPath Path(CachedNodeID, PropertyName);
+		const FPropertyBindingPath Path(CachedNodeID, PropertyName);
 		Result = CachedBindingLookup->GetBindingSourceDisplayName(Path);
 	}
 

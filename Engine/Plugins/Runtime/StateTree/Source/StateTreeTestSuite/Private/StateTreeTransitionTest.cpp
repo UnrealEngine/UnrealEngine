@@ -508,7 +508,7 @@ struct FStateTreeTest_PassingTransitionEventToStateSelection : FStateTreeTestBas
 
 		UStateTreeState& Root = EditorData.AddSubTree(FName(TEXT("Root")));
 
-		FStateTreePropertyPath PathToPayloadMember;
+		FPropertyBindingPath PathToPayloadMember;
 		{
 			const bool bParseResult = PathToPayloadMember.FromString(TEXT("Payload.A"));
 
@@ -528,8 +528,8 @@ struct FStateTreeTest_PassingTransitionEventToStateSelection : FStateTreeTestBas
 		TStateTreeEditorNode<FStateTreeCompareIntCondition>& AIntCond = StateA.AddEnterCondition<FStateTreeCompareIntCondition>(EGenericAICheck::Equal);
 		AIntCond.GetInstanceData().Right = 0;
 		EditorData.AddPropertyBinding(
-			FStateTreePropertyPath(StateA.GetEventID(), PathToPayloadMember.GetSegments()),
-			FStateTreePropertyPath(AIntCond.ID, TEXT("Left")));
+			FPropertyBindingPath(StateA.GetEventID(), PathToPayloadMember.GetSegments()),
+			FPropertyBindingPath(AIntCond.ID, TEXT("Left")));
 
 		// This state should be selected as the sent event fullfils both transition's condition and state's enter condition.
 		UStateTreeState& StateB = Root.AddChildState(FName(TEXT("B")));
@@ -539,14 +539,14 @@ struct FStateTreeTest_PassingTransitionEventToStateSelection : FStateTreeTestBas
 		// Test copying data from the state event. The condition properties are copied from temp instance data during selection, this gets copied from active instance data.
 		TaskB.GetInstanceData().Value = -1; // Initially -1, expected to be overridden by property binding below. 
 		EditorData.AddPropertyBinding(
-			FStateTreePropertyPath(StateB.GetEventID(), PathToPayloadMember.GetSegments()),
-			FStateTreePropertyPath(TaskB.ID, TEXT("Value")));
+			FPropertyBindingPath(StateB.GetEventID(), PathToPayloadMember.GetSegments()),
+			FPropertyBindingPath(TaskB.ID, TEXT("Value")));
 		
 		TStateTreeEditorNode<FStateTreeCompareIntCondition>& BIntCond = StateB.AddEnterCondition<FStateTreeCompareIntCondition>(EGenericAICheck::Equal);
 		BIntCond.GetInstanceData().Right = 1;
 		EditorData.AddPropertyBinding(
-			FStateTreePropertyPath(StateB.GetEventID(), PathToPayloadMember.GetSegments()),
-			FStateTreePropertyPath(BIntCond.ID, TEXT("Left")));
+			FPropertyBindingPath(StateB.GetEventID(), PathToPayloadMember.GetSegments()),
+			FPropertyBindingPath(BIntCond.ID, TEXT("Left")));
 
 		// This state should be selected only initially when there's not event in the queue.
 		UStateTreeState& StateInitial = Root.AddChildState(FName(TEXT("Initial")));
@@ -557,16 +557,16 @@ struct FStateTreeTest_PassingTransitionEventToStateSelection : FStateTreeTestBas
 		TStateTreeEditorNode<FStateTreeCompareIntCondition>& TransAIntCond = TransA.AddCondition<FStateTreeCompareIntCondition>(EGenericAICheck::Equal);
 		TransAIntCond.GetInstanceData().Right = 1;
 		EditorData.AddPropertyBinding(
-			FStateTreePropertyPath(TransA.GetEventID(), PathToPayloadMember.GetSegments()),
-			FStateTreePropertyPath(TransAIntCond.ID, TEXT("Left")));
+			FPropertyBindingPath(TransA.GetEventID(), PathToPayloadMember.GetSegments()),
+			FPropertyBindingPath(TransAIntCond.ID, TEXT("Left")));
 		// Transition from Initial -> StateB
 		FStateTreeTransition& TransB = StateInitial.AddTransition(EStateTreeTransitionTrigger::OnEvent, FGameplayTag(), EStateTreeTransitionType::GotoState, &StateB);
 		TransB.RequiredEvent.PayloadStruct = FStateTreeTest_PropertyStructA::StaticStruct();
 		TStateTreeEditorNode<FStateTreeCompareIntCondition>& TransBIntCond = TransB.AddCondition<FStateTreeCompareIntCondition>(EGenericAICheck::Equal);
 		TransBIntCond.GetInstanceData().Right = 1;
 		EditorData.AddPropertyBinding(
-			FStateTreePropertyPath(TransB.GetEventID(), PathToPayloadMember.GetSegments()),
-			FStateTreePropertyPath(TransBIntCond.ID, TEXT("Left")));
+			FPropertyBindingPath(TransB.GetEventID(), PathToPayloadMember.GetSegments()),
+			FPropertyBindingPath(TransBIntCond.ID, TEXT("Left")));
 
 		FStateTreeCompilerLog Log;
 		FStateTreeCompiler Compiler(Log);
@@ -630,8 +630,8 @@ struct FStateTreeTest_FollowTransitions : FStateTreeTestBase
 				TStateTreeEditorNode<FStateTreeCompareIntCondition>& TransIntCond = TransA.AddCondition<FStateTreeCompareIntCondition>(EGenericAICheck::Equal);
 				TransIntCond.GetInstanceData().Right = 0;
 				EditorData.AddPropertyBinding(
-					FStateTreePropertyPath(EditorData.RootParameters.ID, TEXT("Int")),
-					FStateTreePropertyPath(TransIntCond.ID, TEXT("Left")));
+					FPropertyBindingPath(EditorData.RootParameters.ID, TEXT("Int")),
+					FPropertyBindingPath(TransIntCond.ID, TEXT("Left")));
 			}
 
 			{
@@ -641,8 +641,8 @@ struct FStateTreeTest_FollowTransitions : FStateTreeTestBase
 				TStateTreeEditorNode<FStateTreeCompareIntCondition>& TransIntCond = TransB.AddCondition<FStateTreeCompareIntCondition>(EGenericAICheck::Equal);
 				TransIntCond.GetInstanceData().Right = 1;
 				EditorData.AddPropertyBinding(
-					FStateTreePropertyPath(EditorData.RootParameters.ID, TEXT("Int")),
-					FStateTreePropertyPath(TransIntCond.ID, TEXT("Left")));
+					FPropertyBindingPath(EditorData.RootParameters.ID, TEXT("Int")),
+					FPropertyBindingPath(TransIntCond.ID, TEXT("Left")));
 			}
 
 			{
@@ -652,8 +652,8 @@ struct FStateTreeTest_FollowTransitions : FStateTreeTestBase
 				TStateTreeEditorNode<FStateTreeCompareIntCondition>& TransIntCond = TransC.AddCondition<FStateTreeCompareIntCondition>(EGenericAICheck::Equal);
 				TransIntCond.GetInstanceData().Right = 1;
 				EditorData.AddPropertyBinding(
-					FStateTreePropertyPath(EditorData.RootParameters.ID, TEXT("Int")),
-					FStateTreePropertyPath(TransIntCond.ID, TEXT("Left")));
+					FPropertyBindingPath(EditorData.RootParameters.ID, TEXT("Int")),
+					FPropertyBindingPath(TransIntCond.ID, TEXT("Left")));
 			}
 		}
 
@@ -715,8 +715,8 @@ struct FStateTreeTest_InfiniteLoop : FStateTreeTestBase
 				TStateTreeEditorNode<FStateTreeCompareIntCondition>& TransIntCond = Trans.AddCondition<FStateTreeCompareIntCondition>(EGenericAICheck::Equal);
 				TransIntCond.GetInstanceData().Right = 1;
 				EditorData.AddPropertyBinding(
-					FStateTreePropertyPath(EditorData.RootParameters.ID, TEXT("Int")),
-					FStateTreePropertyPath(TransIntCond.ID, TEXT("Left")));
+					FPropertyBindingPath(EditorData.RootParameters.ID, TEXT("Int")),
+					FPropertyBindingPath(TransIntCond.ID, TEXT("Left")));
 			}
 		}
 
@@ -729,8 +729,8 @@ struct FStateTreeTest_InfiniteLoop : FStateTreeTestBase
 				TStateTreeEditorNode<FStateTreeCompareIntCondition>& TransIntCond = Trans.AddCondition<FStateTreeCompareIntCondition>(EGenericAICheck::Equal);
 				TransIntCond.GetInstanceData().Right = 1;
 				EditorData.AddPropertyBinding(
-					FStateTreePropertyPath(EditorData.RootParameters.ID, TEXT("Int")),
-					FStateTreePropertyPath(TransIntCond.ID, TEXT("Left")));
+					FPropertyBindingPath(EditorData.RootParameters.ID, TEXT("Int")),
+					FPropertyBindingPath(TransIntCond.ID, TEXT("Left")));
 			}
 		}
 		
@@ -796,14 +796,14 @@ struct FStateTreeTest_RegularTransitions : FStateTreeTestBase
 
 				TStateTreeEditorNode<FTestTask_PrintValue>& GlobalTask = EditorData.AddGlobalTask<FTestTask_PrintValue>("GlobalTask");
 				GlobalTask.GetInstanceData().Value = -1;
-				EditorData.AddPropertyBinding(FStateTreePropertyPath(EditorData.RootParameters.ID, TEXT("Value")), FStateTreePropertyPath(GlobalTask.ID, TEXT("Value")));
+				EditorData.AddPropertyBinding(FPropertyBindingPath(EditorData.RootParameters.ID, TEXT("Value")), FPropertyBindingPath(GlobalTask.ID, TEXT("Value")));
 			}
 
 			UStateTreeState& Root = EditorData.AddSubTree("RootA");
 			{
 				TStateTreeEditorNode<FTestTask_PrintValue>& Task = Root.AddTask<FTestTask_PrintValue>("TaskA");
 				Task.GetInstanceData().Value = -1;
-				EditorData.AddPropertyBinding(FStateTreePropertyPath(EditorData.RootParameters.ID, TEXT("Value")), FStateTreePropertyPath(Task.ID, TEXT("Value")));
+				EditorData.AddPropertyBinding(FPropertyBindingPath(EditorData.RootParameters.ID, TEXT("Value")), FPropertyBindingPath(Task.ID, TEXT("Value")));
 			}
 			{
 				UStateTreeState& StateB = Root.AddChildState("StateB", EStateTreeStateType::State);

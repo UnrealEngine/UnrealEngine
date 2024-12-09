@@ -92,7 +92,7 @@ void DispatchPostEditToNodes(UObject& Owner, FPropertyChangedChainEvent& InPrope
 	const TDoubleLinkedList<FProperty*>::TDoubleLinkedListNode* LastEditorNodeInChain = nullptr;
 
 	uint8* CurrentAddress = reinterpret_cast<uint8*>(&Owner);
-	FStateTreePropertyPath TargetPath;
+	FPropertyBindingPath TargetPath;
 	while (CurrentPropNode)
 	{
 		const FProperty* CurrentProperty = CurrentPropNode->GetValue();

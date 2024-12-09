@@ -181,14 +181,14 @@ struct FStateTreeTest_MultipleSameLinkedAsset : FStateTreeTestBase
 
 				TStateTreeEditorNode<FTestTask_PrintValue>& GlobalTask = EditorData2.AddGlobalTask<FTestTask_PrintValue>("Tree2GlobalTaskA");
 				GlobalTask.GetInstanceData().Value = -1;
-				EditorData2.AddPropertyBinding(FStateTreePropertyPath(EditorData2.RootParameters.ID, TEXT("Value")), FStateTreePropertyPath(GlobalTask.ID, TEXT("Value")));
+				EditorData2.AddPropertyBinding(FPropertyBindingPath(EditorData2.RootParameters.ID, TEXT("Value")), FPropertyBindingPath(GlobalTask.ID, TEXT("Value")));
 			}
 
 			UStateTreeState& Root = EditorData2.AddSubTree("Tree2StateRoot");
 			{
 				TStateTreeEditorNode<FTestTask_PrintValue>& Task1 = Root.AddTask<FTestTask_PrintValue>("Tree2StateRootTaskA");
 				Task1.GetInstanceData().Value = -2;
-				EditorData2.AddPropertyBinding(FStateTreePropertyPath(EditorData2.RootParameters.ID, TEXT("Value")), FStateTreePropertyPath(Task1.ID, TEXT("Value")));
+				EditorData2.AddPropertyBinding(FPropertyBindingPath(EditorData2.RootParameters.ID, TEXT("Value")), FPropertyBindingPath(Task1.ID, TEXT("Value")));
 			}
 			{
 				UStateTreeState& State = Root.AddChildState("Tree2StateA", EStateTreeStateType::State);
@@ -198,7 +198,7 @@ struct FStateTreeTest_MultipleSameLinkedAsset : FStateTreeTestBase
 
 				TStateTreeEditorNode<FTestTask_PrintValue>& Task1 = State.AddTask<FTestTask_PrintValue>("Tree2StateATaskA");
 				Task1.GetInstanceData().Value = -2;
-				EditorData2.AddPropertyBinding(FStateTreePropertyPath(EditorData2.RootParameters.ID, TEXT("Value")), FStateTreePropertyPath(Task1.ID, TEXT("Value")));
+				EditorData2.AddPropertyBinding(FPropertyBindingPath(EditorData2.RootParameters.ID, TEXT("Value")), FPropertyBindingPath(Task1.ID, TEXT("Value")));
 			}
 
 			FStateTreeCompiler Compiler2(Log);
