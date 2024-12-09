@@ -129,6 +129,9 @@ protected:
 	UFUNCTION()
 	virtual bool AreOverridesEnabled() const { return IsExportToLibraryEnabled() && bExposeToLibrary; }
 
+	UFUNCTION()
+	virtual bool IsTemplatePropertyEnabled() const { return false; }
+
 	bool VerifyAndUpdateIfGraphParameterValueChanged(const FPropertyChangedChainEvent& PropertyChangedEvent);
 #endif // WITH_EDITOR
 
@@ -140,6 +143,9 @@ public:
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = AssetInfo, AssetRegistrySearchable, meta = (EditCondition = "AreOverridesEnabled", EditConditionHides))
 	bool bOverrideTitle = false;
+
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = AssetInfo, AssetRegistrySearchable, meta = (EditCondition = "IsTemplatePropertyEnabled", EditConditionHides))
+	bool bIsTemplate = false;
 
 	/** Override of the title for the subgraph node for this graph. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = AssetInfo, AssetRegistrySearchable, meta = (EditCondition = "AreOverridesEnabled && bOverrideTitle", EditConditionHides))
@@ -405,6 +411,10 @@ public:
 	const TObjectPtr<UPCGGraphCompilationData> GetCookedCompilationData() const { return CookedCompilationData; }
 
 protected:
+#if WITH_EDITOR
+	virtual bool IsTemplatePropertyEnabled() const override { return IsAsset(); }
+#endif
+
 	/** Internal function to react to add/remove nodes. bNotify can be set to false to not notify the world. */
 	void OnNodeAdded(UPCGNode* InNode, bool bNotify = true);
 	void OnNodesAdded(TArrayView<UPCGNode*> InNodes, bool bNotify = true);

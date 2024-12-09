@@ -6,6 +6,7 @@
 
 #include "PCGGraphFactory.generated.h"
 
+class UPCGGraph;
 class UPCGGraphInterface;
 
 UCLASS(hidecategories=Object)
@@ -16,8 +17,12 @@ class UPCGGraphFactory : public UFactory
 public:
 	UPCGGraphFactory(const FObjectInitializer& ObjectInitializer);
 
+	UPROPERTY()
+	TObjectPtr<UPCGGraph> TemplateGraph;
+
 	//~UFactory interface
 	virtual UObject* FactoryCreateNew(UClass* InClass, UObject* InParent, FName InName, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn) override;
+	virtual bool ConfigureProperties() override;
 	virtual bool ShouldShowInNewMenu() const override;
 };
 

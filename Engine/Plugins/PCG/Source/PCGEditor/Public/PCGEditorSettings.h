@@ -234,4 +234,8 @@ public:
 	/** Target number of points when trying to debug volume data or landscape data, to avoid exploding the number of points if the volume/landscape is big, and to have a good representation if the volume/landscape is small. */
 	UPROPERTY(EditAnywhere, config, Category = "Editor Performance")
 	int32 TargetNumPointsForDebug = 64000;
+
+	/** Controls whether the template picker dialog will be shown when creating a new PCG graph, both in the contextual menu and in the PCG graph pickers. */
+	UPROPERTY(EditAnywhere, config, Category = "Content Browser")
+	bool bShowTemplatePickerOnNewGraph = true;
 };

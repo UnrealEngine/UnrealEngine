@@ -2,13 +2,13 @@
 
 #pragma once
 
+#include "Internationalization/Text.h"
 
 template <typename FuncType> class TFunctionRef;
-
 struct FAssetData;
 struct FARFilter;
-class UObject;
 class FString;
+class UObject;
 
 namespace PCGEditorUtils
 {
@@ -31,4 +31,7 @@ namespace PCGEditorUtils
 
 	/** Asset deprecation methods */
 	void ForcePCGBlueprintVariableVisibility();
+
+	/** Opens a template picker dialog. Returns true if user selected 'ok'. */
+	bool PickGraphTemplate(FAssetData& OutData, const FText& InTitleOverride = FText());
 }

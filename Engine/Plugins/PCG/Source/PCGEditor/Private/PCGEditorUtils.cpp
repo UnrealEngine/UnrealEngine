@@ -7,13 +7,33 @@
 #include "Elements/PCGExecuteBlueprint.h"
 
 #include "AssetToolsModule.h"
+#include "ContentBrowserModule.h"
+#include "FrontendFilterBase.h"
+#include "IAssetTools.h"
+#include "IContentBrowserSingleton.h"
+#include "SPrimaryButton.h"
+#include "SSimpleButton.h"
+#include "Algo/Transform.h"
+#include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/ARFilter.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Blueprint/BlueprintSupport.h"
-#include "IAssetTools.h"
+#include "Filters/SBasicFilterBar.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Interfaces/IMainFrameModule.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Misc/PackageName.h"
+#include "Styling/AppStyle.h"
+#include "Types/SlateEnums.h"
+#include "Widgets/Layout/SBox.h"
+#include "Widgets/Input/SButton.h"
+#include "Widgets/Layout/SBorder.h"
+#include "Widgets/Layout/SSpacer.h"
+#include "Widgets/SBoxPanel.h"
+#include "Widgets/SWindow.h"
+
+#define LOCTEXT_NAMESPACE "PCGEditorUtils"
 
 bool PCGEditorUtils::IsAssetPCGBlueprint(const FAssetData& InAssetData)
 {
@@ -134,3 +154,199 @@ void PCGEditorUtils::ForcePCGBlueprintVariableVisibility()
 		return true;
 	});
 }
+
+class FFrontendFilter_PCGGraphTemplate : public FFrontendFilter
+{
+public:
+	FFrontendFilter_PCGGraphTemplate(TSharedPtr<FFrontendFilterCategory> FilterCategory, const FString& InCategory) 
+		: FFrontendFilter(FilterCategory)
+		, Category(InCategory)
+	{
+		TArray<FString> Tokens;
+		Category.ParseIntoArray(Tokens, TEXT("|"), true);
+
+		TArray<FString> DisplayNames;
+		Algo::Transform(Tokens, DisplayNames, [](const FString& Token) { return FName::NameToDisplayString(Token, /*bIsBool=*/false); });
+
+		const FString JoinDelimiter(" | ");
+		DisplayName = FText::FromString(FString::Join(DisplayNames, *JoinDelimiter));
+	}
+
+	virtual FString GetName() const override { return Category; }
+	virtual FText GetDisplayName() const override { return DisplayName; }
+	virtual FText GetToolTipText() const override { return FText(); }
+	virtual FLinearColor GetColor() const override { return FLinearColor(0.7f, 0.7f, 0.7f); }
+
+	virtual bool PassesFilter(const FContentBrowserItem& InItem) const override
+	{
+		FAssetData AssetData;
+		if (InItem.Legacy_TryGetAssetData(AssetData))
+		{
+			FString AssetCategory = AssetData.GetTagValueRef<FString>(GET_MEMBER_NAME_CHECKED(UPCGGraph, Category));
+
+			if (!AssetCategory.IsEmpty() && AssetCategory.StartsWith(Category))
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+protected:
+	FString Category;
+	FText DisplayName;
+};
+
+bool PCGEditorUtils::PickGraphTemplate(FAssetData& OutAssetData, const FText& TitleOverride)
+{
+	auto HandleAssetSelected = [&OutAssetData](const FAssetData& InSelectedAsset)
+	{
+		OutAssetData = InSelectedAsset;
+	};
+
+	FAssetPickerConfig AssetPickerConfig;
+	AssetPickerConfig.OnAssetEnterPressed = FOnAssetEnterPressed::CreateLambda([HandleAssetSelected](const TArray<FAssetData>& SelectedAssetData)
+	{
+		if (SelectedAssetData.Num() == 1)
+		{
+			HandleAssetSelected(SelectedAssetData[0]);
+		}
+	});
+	AssetPickerConfig.OnAssetSelected = FOnAssetSelected::CreateLambda(HandleAssetSelected);
+	AssetPickerConfig.SelectionMode = ESelectionMode::Single;
+	AssetPickerConfig.bAllowNullSelection = false;
+	AssetPickerConfig.InitialAssetViewType = EAssetViewType::List;
+	AssetPickerConfig.Filter.ClassPaths.Add(UPCGGraph::StaticClass()->GetClassPathName());
+	AssetPickerConfig.OnShouldFilterAsset = FOnShouldFilterAsset::CreateLambda([](const FAssetData& AssetData)
+	{
+		return !AssetData.GetTagValueRef<bool>(GET_MEMBER_NAME_CHECKED(UPCGGraph, bIsTemplate));
+	});
+
+	TSet<FString> CategoryList;
+	ForEachPCGGraphAssetData([&CategoryList](const FAssetData& Asset)
+	{
+		if (Asset.GetTagValueRef<bool>(GET_MEMBER_NAME_CHECKED(UPCGGraph, bIsTemplate)))
+		{
+			FString Category = Asset.GetTagValueRef<FString>(GET_MEMBER_NAME_CHECKED(UPCGGraph, Category));
+			if (!Category.IsEmpty())
+			{
+				CategoryList.Add(MoveTemp(Category));
+			}
+		}
+		return true;
+	});
+
+	TSharedPtr<FFrontendFilterCategory> FilterCategory = MakeShared<FFrontendFilterCategory>(
+		LOCTEXT("GraphTemplateCategoryName", "PCG Graph Template Categories"),
+		LOCTEXT("GraphTemplateCategoryName_Tooltip", "Filter templates by categories.")
+	);
+
+	for (const FString& Category : CategoryList)
+	{
+		AssetPickerConfig.ExtraFrontendFilters.Add(MakeShared<FFrontendFilter_PCGGraphTemplate>(FilterCategory, Category));
+	}
+
+	// This is so that we can remove the "Other Filters" section easily
+	AssetPickerConfig.bUseSectionsForCustomFilterCategories = true;
+	// Make sure we only show PCG filters to avoid confusion 
+	AssetPickerConfig.OnExtendAddFilterMenu = FOnExtendAddFilterMenu::CreateLambda([](UToolMenu* InToolMenu)
+	{
+		// "AssetFilterBarFilterAdvancedAsset" taken from SAssetFilterBar.h PopulateAddFilterMenu()
+		InToolMenu->RemoveSection("AssetFilterBarFilterAdvancedAsset");
+		InToolMenu->RemoveSection("Other Filters");
+	});
+	
+	AssetPickerConfig.bAddFilterUI = !CategoryList.IsEmpty();
+
+	FContentBrowserModule& ContentBrowserModule = FModuleManager::Get().LoadModuleChecked<FContentBrowserModule>(TEXT("ContentBrowser"));
+	FText Title = (TitleOverride.IsEmpty() ? LOCTEXT("SelectTemplateDialogTitle", "Initialize from Graph Template...") : TitleOverride);
+
+	bool bClickedOk = false;
+	TSharedPtr<SWindow> Dialog;
+	Dialog = SNew(SWindow)
+		.Title(Title)
+		.SizingRule(ESizingRule::Autosized);
+
+	Dialog->SetContent(
+		SNew(SVerticalBox)
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		.Padding(5.0f)
+		[
+			SNew(SBox)
+			.WidthOverride(300.0f)
+			.HeightOverride(400.0f)
+			[
+				ContentBrowserModule.Get().CreateAssetPicker(AssetPickerConfig)
+			]
+		]
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		.Padding(5.0f)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.HAlign(HAlign_Left)
+			[
+				SNew(SButton)
+				.OnClicked_Lambda([&bClickedOk, &OutAssetData, WeakDialog = TWeakPtr<SWindow>(Dialog)]()
+				{
+					bClickedOk = true;
+					if (TSharedPtr<SWindow> PinnedDialog = WeakDialog.Pin())
+					{
+						PinnedDialog->RequestDestroyWindow();
+					}
+
+					OutAssetData = FAssetData();
+					return FReply::Handled();
+				})
+				.Text(LOCTEXT("InitializeFromEmptyTemplateButton", "Create empty graph"))
+			]
+			+ SHorizontalBox::Slot()
+			[
+				SNew(SSpacer)
+			]
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			[
+				SNew(SPrimaryButton)
+				.OnClicked_Lambda([&bClickedOk, WeakDialog = TWeakPtr<SWindow>(Dialog)]()
+				{
+					bClickedOk = true;
+					if (TSharedPtr<SWindow> PinnedDialog = WeakDialog.Pin())
+					{
+						PinnedDialog->RequestDestroyWindow();
+					}
+
+					return FReply::Handled();
+				})
+				.IsEnabled_Lambda([&OutAssetData]()
+				{
+					return OutAssetData.IsValid();
+				})
+				.Text(LOCTEXT("InitializeFromTemplateButton", "Initialize From Template"))
+			]
+			+SHorizontalBox::Slot()
+			.AutoWidth()
+			[
+				SNew(SButton)
+				.OnClicked_Lambda([WeakDialog = TWeakPtr<SWindow>(Dialog)]()
+				{
+					if (TSharedPtr<SWindow> PinnedDialog = WeakDialog.Pin())
+					{
+						PinnedDialog->RequestDestroyWindow();
+					}
+
+					return FReply::Handled();
+				})
+				.Text(LOCTEXT("CancelButton", "Cancel"))
+			]
+		]);
+
+	FSlateApplication::Get().AddModalWindow(Dialog.ToSharedRef(), FGlobalTabmanager::Get()->GetRootWindow());
+	return bClickedOk;
+}
+
+#undef LOCTEXT_NAMESPACE
