@@ -690,7 +690,8 @@ bool FExpressionParameter::PrepareValue(FEmitContext& Context, FEmitScope& Scope
 		if (!ParameterInfo.Name.IsNone())
 		{
 			UObject* UnusedReferencedTexture;
-			EmitData.CachedExpressionData->AddParameter(ParameterInfo, ParameterMeta, UnusedReferencedTexture);
+			FText UnusedErrorContext;
+			EmitData.CachedExpressionData->AddParameter(ParameterInfo, ParameterMeta, UnusedReferencedTexture, UnusedErrorContext);
 		}
 
 		UObject* ReferencedTexture = ParameterMeta.Value.AsTextureObject();
@@ -1831,7 +1832,8 @@ bool FExpressionStaticTerrainLayerWeight::PrepareValue(FEmitContext& Context, FE
 			WeightmapParameterMeta.Value = bTextureArrayEnabled ? GEngine->WeightMapArrayPlaceholderTexture : GEngine->WeightMapPlaceholderTexture;
 
 			UObject* UnusedReferencedTexture;
-			EmitData.CachedExpressionData->AddParameter(WeightmapParameterInfo, WeightmapParameterMeta, UnusedReferencedTexture);
+			FText UnusedErrorContext;
+			EmitData.CachedExpressionData->AddParameter(WeightmapParameterInfo, WeightmapParameterMeta, UnusedReferencedTexture, UnusedErrorContext);
 
 			FMaterialParameterInfo LayerMaskParameterInfo = BaseParameterInfo;
 			LayerMaskParameterInfo.Name = *FString::Printf(TEXT("LayerMask_%s"), *Parameter.LayerName.ToString());
@@ -1839,7 +1841,7 @@ bool FExpressionStaticTerrainLayerWeight::PrepareValue(FEmitContext& Context, FE
 			FMaterialParameterMetadata LayerMaskParameterMeta;
 			LayerMaskParameterMeta.Value = FLinearColor(1.f, 0.f, 0.f, 0.f);
 
-			EmitData.CachedExpressionData->AddParameter(LayerMaskParameterInfo, LayerMaskParameterMeta, UnusedReferencedTexture);
+			EmitData.CachedExpressionData->AddParameter(LayerMaskParameterInfo, LayerMaskParameterMeta, UnusedReferencedTexture, UnusedErrorContext);
 		}
 	}
 

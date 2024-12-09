@@ -7056,10 +7056,9 @@ bool UMaterial::CheckInValidStateForCompilation(class FMaterialCompiler* Compile
 	// Check and report errors due to duplicate parameters set to distinct values.
 	if (!CachedExpressionData->DuplicateParameterErrors.IsEmpty())
 	{
-		for (const TPair<TObjectPtr<UMaterialExpression>, FName>& Error : CachedExpressionData->DuplicateParameterErrors)
+		for (const TPair<TObjectPtr<UMaterialExpression>, FString>& Error : CachedExpressionData->DuplicateParameterErrors)
 		{
-			FString ErrorMsg = FString::Format(TEXT("Parameter '{0}' is set multiple times to different values. Make sure each parameter is set once or always to the same value (e.g. same texture)."), { *Error.Get<1>().ToString() });
-			Compiler->AppendExpressionError(Error.Get<0>(), *ErrorMsg);
+			Compiler->AppendExpressionError(Error.Get<0>(), *Error.Get<1>());
 		}
 
 		bSuccess = false;
