@@ -291,8 +291,12 @@ void UUIFrameworkPlayerComponent::LocalWidgetWasAddedToTree(const FUIFrameworkWi
 		{
 			if (Entry.IsParentValid() && Entry.IsChildValid())
 			{
-				Entry.Child->LocalCreateUMGWidget(this);
-				AddPending.Add(Entry.ReplicationID);
+				bool bDidCreateWidget = false;
+				Entry.Child->LocalCreateUMGWidget(this, &bDidCreateWidget);
+				if (bDidCreateWidget)
+				{
+					AddPending.Add(Entry.ReplicationID);
+				}
 				NetReplicationPending.Remove(Entry.ReplicationID);
 			}
 			else
@@ -379,8 +383,12 @@ void UUIFrameworkPlayerComponent::LocalOnClassLoaded(TSoftClassPtr<UWidget> Widg
 				{
 					if (Entry->IsParentValid() && Entry->IsChildValid())
 					{
-						Entry->Child->LocalCreateUMGWidget(this);
-						AddPending.Add(ReplicationId);
+						bool bDidCreateWidget = false;
+						Entry->Child->LocalCreateUMGWidget(this, &bDidCreateWidget);
+						if (bDidCreateWidget)
+						{
+							AddPending.Add(ReplicationId);
+						}
 						NetReplicationPending.Remove(ReplicationId);
 					}
 					else

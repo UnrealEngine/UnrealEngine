@@ -99,43 +99,64 @@ void UUIFrameworkWidget::LocalAddChild(FUIFrameworkWidgetId ChildId)
 	}
 }
 
-void UUIFrameworkWidget::LocalCreateUMGWidget(TNonNullPtr<IUIFrameworkWidgetTreeOwner> InOwner)
+void UUIFrameworkWidget::LocalCreateUMGWidget(TNonNullPtr<IUIFrameworkWidgetTreeOwner> InOwner, bool* bDidCreateWidgetPtr)
 {
+	bool bIsNewWidget = false;
 	WidgetTreeOwner = InOwner;
 	if (UClass* Class = WidgetClass.Get())
 	{
-		if (Class->IsChildOf(UUserWidget::StaticClass()))
+		if (LocalUMGWidget && LocalUMGWidget->GetClass() != Class)
 		{
-			FUIFrameworkWidgetOwner UserWidgetOwner = WidgetTreeOwner->GetWidgetOwner();
-			if (UserWidgetOwner.PlayerController)
+			LocalUMGWidget->RemoveFromParent();
+			LocalUMGWidget = nullptr;
+		}
+
+		if (!LocalUMGWidget)
+		{
+			if (Class->IsChildOf(UUserWidget::StaticClass()))
 			{
-				LocalUMGWidget = CreateWidget(UserWidgetOwner.PlayerController, Class);
-			}
-			else if (UserWidgetOwner.GameInstance)
-			{
-				LocalUMGWidget = CreateWidget(UserWidgetOwner.GameInstance, Class);
-			}
-			else if (UserWidgetOwner.World)
-			{
-				LocalUMGWidget = CreateWidget(UserWidgetOwner.World, Class);
+				FUIFrameworkWidgetOwner UserWidgetOwner = WidgetTreeOwner->GetWidgetOwner();
+				if (UserWidgetOwner.PlayerController)
+				{
+					LocalUMGWidget = CreateWidget(UserWidgetOwner.PlayerController, Class);
+				}
+				else if (UserWidgetOwner.GameInstance)
+				{
+					LocalUMGWidget = CreateWidget(UserWidgetOwner.GameInstance, Class);
+				}
+				else if (UserWidgetOwner.World)
+				{
+					LocalUMGWidget = CreateWidget(UserWidgetOwner.World, Class);
+				}
+				else
+				{
+					ensureAlwaysMsgf(false, TEXT("There are no valid UserWidget owner."));
+				}
 			}
 			else
 			{
-				ensureAlwaysMsgf(false, TEXT("There are no valid UserWidget owner."));
+				check(Class->IsChildOf(UWidget::StaticClass()));
+				LocalUMGWidget = NewObject<UWidget>(this, Class, FName(), RF_Transient);
 			}
-		}
-		else
-		{
-			check(Class->IsChildOf(UWidget::StaticClass()));
-			LocalUMGWidget = NewObject<UWidget>(this, Class, FName(), RF_Transient);
+			
+			bIsNewWidget = LocalUMGWidget != nullptr;
 		}
 
 		if (LocalUMGWidget != nullptr)
 		{
 			LocalUMGWidget->SetIsEnabled(bIsEnabled);
 			LocalUMGWidget->SetVisibility(Visibility);
-			LocalOnUMGWidgetCreated();
+
+			if (bIsNewWidget)
+			{
+				LocalOnUMGWidgetCreated();
+			}
 		}
+	}
+
+	if (bDidCreateWidgetPtr)
+	{
+		*bDidCreateWidgetPtr = bIsNewWidget;
 	}
 }
 

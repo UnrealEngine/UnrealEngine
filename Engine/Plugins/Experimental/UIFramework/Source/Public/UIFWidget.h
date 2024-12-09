@@ -138,7 +138,7 @@ public:
 		return LocalUMGWidget;
 	}
 
-	void LocalCreateUMGWidget(TNonNullPtr<IUIFrameworkWidgetTreeOwner> Owner);
+	void LocalCreateUMGWidget(TNonNullPtr<IUIFrameworkWidgetTreeOwner> Owner, bool* bDidCreateWidgetPtr = nullptr);
 	virtual void LocalAddChild(FUIFrameworkWidgetId ChildId);
 	void LocalDestroyUMGWidget();
 
