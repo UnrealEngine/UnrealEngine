@@ -456,6 +456,12 @@ void SDebuggerDatabaseView::Update(const FTraceMotionMatchingStateMessage& State
 		for (TPair<FName, TSharedRef<IColumn>>& ColumnPair : Columns)
 		{
 			ColumnPair.Value->Width = ColumnPair.Value->ComputeColumnWidth(UnfilteredDatabaseRows);
+
+			// Add spacing for sorting arrow
+			if (ColumnPair.Value->ColumnId == SortColumn && SortMode != EColumnSortMode::None)
+			{
+				ColumnPair.Value->Width += DebuggerDatabaseColumns::ColumnSortWidthPadding;
+			}
 		}
 		
 		// Add columns from map to header row
@@ -473,15 +479,15 @@ void SDebuggerDatabaseView::Update(const FTraceMotionMatchingStateMessage& State
 					.OnWidthChanged(this, &SDebuggerDatabaseView::OnColumnWidthChanged, Column.ColumnId)
 					.VAlignHeader(VAlign_Center)
 					.VAlignCell(VAlign_Center)
-					.HAlignHeader(HAlign_Fill)
+					.HAlignHeader(HAlign_Center)
 					.HAlignCell(HAlign_Fill)
 					.HeaderContent()
 					[
-						SNew( SBox )
+						SNew(SBox)
 						.VAlign( VAlign_Fill )
 						.HAlign( HAlign_Fill )
 						[
-							SNew( STextBlock )
+							SNew(STextBlock)
 							.TextStyle(FAppStyle::Get(), "SmallText")
 							.Text(Column.GetLabel())
 							.Margin(FMargin(5.f, 5.f, 5.f, 5.f))
@@ -522,10 +528,24 @@ float SDebuggerDatabaseView::GetColumnWidth(const FName ColumnId) const
 
 void SDebuggerDatabaseView::OnColumnSortModeChanged(const EColumnSortPriority::Type SortPriority, const FName & ColumnId, const EColumnSortMode::Type InSortMode)
 {
+	const bool bHasSortColumnChanged = SortColumn != ColumnId;
+	
+	// Restore previous sort column to its default width
+	if (bHasSortColumnChanged)
+	{
+		Columns[SortColumn]->Width -= DebuggerDatabaseColumns::ColumnSortWidthPadding;
+	}
+	
 	SortColumn = ColumnId;
 	SortMode = InSortMode;
 	SortDatabaseRows();
 	PopulateViewRows();
+
+	// Take into account sorting arrow for the column width
+	if (bHasSortColumnChanged && SortMode != EColumnSortMode::None)
+	{
+		Columns[SortColumn]->Width += DebuggerDatabaseColumns::ColumnSortWidthPadding;
+	}
 }
 
 void SDebuggerDatabaseView::OnColumnWidthChanged(const float NewWidth, FName ColumnId) const

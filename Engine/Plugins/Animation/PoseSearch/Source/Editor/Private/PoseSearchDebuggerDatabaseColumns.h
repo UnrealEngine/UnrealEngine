@@ -23,6 +23,8 @@
 
 namespace UE::PoseSearch::DebuggerDatabaseColumns
 {
+constexpr float ColumnWidthPadding = 10.f;
+constexpr float ColumnSortWidthPadding = 20.f;
 	
 /** Column struct to represent each column in the debugger database */
 struct IColumn : TSharedFromThis<IColumn>
@@ -95,13 +97,12 @@ protected:
 	{
 		const TSharedRef<FSlateFontMeasure> FontMeasure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
 		const FSlateFontInfo & CellTextStyle = FAppStyle::GetFontStyle("SmallText");
-		const float CellPadding = 10.0f;
 
-		float MinWidth = FontMeasure->Measure(GetLabel(), CellTextStyle).X + CellPadding;
+		float MinWidth = FontMeasure->Measure(GetLabel(), CellTextStyle).X + ColumnWidthPadding;
 		
 		for (const TSharedRef<FDebuggerDatabaseRowData>& Row : Rows)
 		{
-			MinWidth = FMath::Max((FontMeasure->Measure(GetRowText(Row), CellTextStyle).X + CellPadding), MinWidth);
+			MinWidth = FMath::Max((FontMeasure->Measure(GetRowText(Row), CellTextStyle).X + ColumnWidthPadding), MinWidth);
 		}
 		
 		return MinWidth;
@@ -242,13 +243,12 @@ struct FDatabaseName : IColumn
 	{
 		const TSharedRef<FSlateFontMeasure> FontMeasure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
 		const FSlateFontInfo & CellTextStyle = FAppStyle::GetFontStyle("SmallText");
-		const float CellPadding = 10.0f;
 
-		float MinWidth = FontMeasure->Measure(GetLabel(), CellTextStyle).X + CellPadding;
+		float MinWidth = FontMeasure->Measure(GetLabel(), CellTextStyle).X + ColumnWidthPadding;
 		
 		for (const TSharedRef<FDebuggerDatabaseRowData>& Row : Rows)
 		{
-			MinWidth = FMath::Max(FontMeasure->Measure(Row->SharedData->DatabaseName, CellTextStyle).X + CellPadding, MinWidth);
+			MinWidth = FMath::Max(FontMeasure->Measure(Row->SharedData->DatabaseName, CellTextStyle).X + ColumnWidthPadding, MinWidth);
 		}
 		
 		return MinWidth;
@@ -332,9 +332,8 @@ struct FAssetName : IColumn
 	{
 		const TSharedRef<FSlateFontMeasure> FontMeasure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
 		const FSlateFontInfo & CellTextStyle = FAppStyle::GetFontStyle("SmallText");
-		const float CellPadding = 10.0f;
 
-		float MinWidth = FontMeasure->Measure(GetLabel(), CellTextStyle).X + CellPadding;
+		float MinWidth = FontMeasure->Measure(GetLabel(), CellTextStyle).X + ColumnWidthPadding;
 		
 		for (const TSharedRef<FDebuggerDatabaseRowData>& Row : Rows)
 		{
