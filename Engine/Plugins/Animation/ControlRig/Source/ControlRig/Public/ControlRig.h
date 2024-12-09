@@ -932,6 +932,7 @@ private:
 	friend class FControlRigEditorModule;
 	friend class UModularRig;
 	friend class UModularRigController;
+	friend struct FControlRigHierarchyMappings;
 };
 
 class CONTROLRIG_API FControlRigBracketScope
