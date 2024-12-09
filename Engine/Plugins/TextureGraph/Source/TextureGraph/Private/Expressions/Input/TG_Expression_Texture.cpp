@@ -17,15 +17,20 @@ void UTG_Expression_Texture::Evaluate(FTG_EvaluationContext* InContext)
 	else if (Source)
 	{
 		const FString Path = Source->GetPathName();
-		UStaticImageResource* StaticImageResource = UStaticImageResource::CreateNew<UStaticImageResource>();
-		StaticImageResource->SetAssetUUID(Path);
 
-		//Until we have srgb value exposed in the UI we need to set the Srgb of the Output Descriptor here from the source
-		//This gets updated for the late bond case but since we do not have the UI to specify the override in other nodes 
-		// the override value will always be set to false while combining the buffers
-		auto DesiredDesc = Output.GetBufferDescriptor();
-		DesiredDesc.bIsSRGB = Source->SRGB;
-		Output = StaticImageResource->GetBlob(InContext->Cycle, &DesiredDesc, 0);
+		if (!Output || OutputPath != Path)
+		{
+			UStaticImageResource* StaticImageResource = UStaticImageResource::CreateNew<UStaticImageResource>();
+			StaticImageResource->SetAssetUUID(Path);
+
+			//Until we have srgb value exposed in the UI we need to set the Srgb of the Output Descriptor here from the source
+			//This gets updated for the late bond case but since we do not have the UI to specify the override in other nodes 
+			// the override value will always be set to false while combining the buffers
+			auto DesiredDesc = Output.GetBufferDescriptor();
+			DesiredDesc.bIsSRGB = Source->SRGB;
+			Output = StaticImageResource->GetBlob(InContext->Cycle, &DesiredDesc, 0);
+			OutputPath = Path;
+		}
 	}
 	else
 	{

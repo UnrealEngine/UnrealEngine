@@ -26,6 +26,7 @@ public:
 	// The output of the node, which is the loaded texture asset
 	UPROPERTY(meta = (TGType = "TG_Output", PinDisplayName = "", HideInnerPropertiesInNode))
 	FTG_Texture Output;
+	FString OutputPath;
 
 	// The source asset to be used to generate the Output
 	UPROPERTY(EditAnywhere, Setter, BlueprintReadWrite, Category = NoCategory, meta = (TGType = "TG_Input", TGPinNotConnectable) )

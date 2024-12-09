@@ -35,6 +35,7 @@ public:
 	// All the output textures from this node. Note that it outputs an array of textures.
 	UPROPERTY(meta = (TGType = "TG_Output", PinDisplayName = "", HideInnerPropertiesInNode))
 	FTG_VariantArray Output;
+	FString OutputPath;
 
 	// Input file path of the texture. If the path is a directory then all files from that directory are loaded
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = NoCategory, meta = (TGType = "TG_InputParam", NoResetToDefault) )
