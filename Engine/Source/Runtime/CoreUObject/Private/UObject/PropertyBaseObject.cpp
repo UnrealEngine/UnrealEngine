@@ -759,7 +759,7 @@ static bool CanPropertyHoldObject(const FObjectPropertyBase* Prop, TObjectPtr<co
 	return false;
 }
 
-UObject* FObjectPropertyBase::ConstructDefaultObjectValueIfNecessary(UObject* ExistingValue, const void* Defaults) const
+UObject* FObjectPropertyBase::ConstructDefaultObjectValueIfNecessary(UObject* ExistingValue) const
 {
 	UObject* NewDefaultObjectValue = nullptr;
 
@@ -780,7 +780,7 @@ UObject* FObjectPropertyBase::ConstructDefaultObjectValueIfNecessary(UObject* Ex
 				ExistingValue->GetOuter() != Outer) // Unless the template's Outer is the same as the new Outer in which case the template (ExistingValue) IS the object we can reuse
 			{
 				// We probably got here because an object value failed to load (missing import class) and the property is left with a template of default subobject
-				NewDefaultObjectValue = NewObject<UObject>(Outer, ExistingValue->GetClass(), ExistingValue->GetFName(), ExistingValue->GetFlags(), ExistingValue);
+				NewDefaultObjectValue = NewObject<UObject>(Outer, ExistingValue->GetClass(), NAME_None, RF_NoFlags, ExistingValue);
 			}
 			else
 			{
@@ -798,20 +798,16 @@ UObject* FObjectPropertyBase::ConstructDefaultObjectValueIfNecessary(UObject* Ex
 #endif // WITH_METADATA
 	)
 	{
-		FName NewName = ExistingValue ? ExistingValue->GetFName() : NAME_None;
-		EObjectFlags NewFlags = ExistingValue ? ExistingValue->GetFlags() : RF_NoFlags;
-		UObject* Template = Defaults ? GetObjectPropertyValue(Defaults) : nullptr;
-
 		// Existing value did not exist or it could not be used as a template
 		// Existing value may be null in case we were serializing an array of UObjects that failed to load (missing import class). Since the array is first pre-allocated with null values
 		// it will not have any existing objects to instantiate
-		NewDefaultObjectValue = NewObject<UObject>(Outer, PropertyClass, NewName, NewFlags, Template);
+		NewDefaultObjectValue = NewObject<UObject>(Outer, PropertyClass);
 	}
 
 	return NewDefaultObjectValue;
 }
 
-void FObjectPropertyBase::CheckValidObject(void* ValueAddress, TObjectPtr<UObject> OldValue, const void* Defaults) const
+void FObjectPropertyBase::CheckValidObject(void* ValueAddress, TObjectPtr<UObject> OldValue) const
 {
 	const TObjectPtr<UObject> Object = GetObjectPtrPropertyValue(ValueAddress);
 	if (!Object)
@@ -889,7 +885,7 @@ void FObjectPropertyBase::CheckValidObject(void* ValueAddress, TObjectPtr<UObjec
 				ENonNullableBehavior NonNullableBehavior = GetNonNullableBehavior();
 				if (NonNullableBehavior == ENonNullableBehavior::CreateDefaultObjectIfPossible)
 				{
-					DefaultValue = ConstructDefaultObjectValueIfNecessary(OldValue, Defaults);
+					DefaultValue = ConstructDefaultObjectValueIfNecessary(OldValue);
 				}
 
 				if (DefaultValue)

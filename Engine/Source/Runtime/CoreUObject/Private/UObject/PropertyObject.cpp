@@ -86,7 +86,7 @@ EConvertFromTypeResult FObjectProperty::ConvertFromType(const FPropertyTag& Tag,
 		SetPropertyValue_InContainer(Data, PreviousValueObj, Tag.ArrayIndex);
 
 		// Validate the type is proper
-		CheckValidObject(GetPropertyValuePtr_InContainer(Data, Tag.ArrayIndex), PreviousValueObj, Defaults);
+		CheckValidObject(GetPropertyValuePtr_InContainer(Data, Tag.ArrayIndex), PreviousValueObj);
 
 		return EConvertFromTypeResult::Converted;
 	}
@@ -102,7 +102,7 @@ EConvertFromTypeResult FObjectProperty::ConvertFromType(const FPropertyTag& Tag,
 		}
 
 		SetPropertyValue_InContainer(Data, ObjectValue, Tag.ArrayIndex);
-		CheckValidObject(GetPropertyValuePtr_InContainer(Data, Tag.ArrayIndex), ObjectValue, Defaults);
+		CheckValidObject(GetPropertyValuePtr_InContainer(Data, Tag.ArrayIndex), ObjectValue);
 		return EConvertFromTypeResult::Converted;
 	}
 
@@ -177,7 +177,7 @@ void FObjectProperty::SerializeItem(FStructuredArchive::FSlot Slot, void* Value,
 #if !(UE_BUILD_TEST || UE_BUILD_SHIPPING) 
 		if (!UnderlyingArchive.IsSaving() && !UnderlyingArchive.IsMigratingRemoteObjects())
 		{
-			CheckValidObject(Value, CurrentValue, Defaults);
+			CheckValidObject(Value, CurrentValue);
 		}
 #endif
 	}
@@ -221,7 +221,7 @@ void FObjectProperty::SerializeItem(FStructuredArchive::FSlot Slot, void* Value,
 				if (!UnderlyingArchive.IsSaving())
 				{
 					TObjectPtr<UObject> CurrentValue(*ObjectPtr);
-					CheckValidObject(Value, CurrentValue, Defaults);
+					CheckValidObject(Value, CurrentValue);
 				}
 			}
 		}
@@ -237,12 +237,12 @@ void FObjectProperty::SerializeItem(FStructuredArchive::FSlot Slot, void* Value,
 			TObjectPtr<UObject> CurrentValuePtr = GetObjectPtrPropertyValue(Value);
 			check(CurrentValuePtr.IsResolved());
 			UObject* CurrentValue = UE::CoreUObject::Private::ReadObjectHandlePointerNoCheck(CurrentValuePtr.GetHandle());
-			PostSerializeObjectItem(UnderlyingArchive, Value, CurrentValue, ObjectValue, EObjectPropertyOptions::None, Defaults);
+			PostSerializeObjectItem(UnderlyingArchive, Value, CurrentValue, ObjectValue, EObjectPropertyOptions::None);
 		}
 	}
 }
 
-void FObjectProperty::PostSerializeObjectItem(FArchive& SerializingArchive, void* Value, UObject* CurrentValue, UObject* ObjectValue, EObjectPropertyOptions Options /*= EObjectPropertyOptions::None*/, const void* Defaults /*= nullptr*/) const
+void FObjectProperty::PostSerializeObjectItem(FArchive& SerializingArchive, void* Value, UObject* CurrentValue, UObject* ObjectValue, EObjectPropertyOptions Options /*= EObjectPropertyOptions::None*/) const
 {
 	// Make sure non-nullable properties don't end up with null values.
 	if (!(Options & EObjectPropertyOptions::AllowNullValuesOnNonNullableProperty) &&
@@ -260,7 +260,7 @@ void FObjectProperty::PostSerializeObjectItem(FArchive& SerializingArchive, void
 		ENonNullableBehavior NonNullableBehavior = GetNonNullableBehavior();
 		if (NonNullableBehavior == ENonNullableBehavior::CreateDefaultObjectIfPossible)
 		{
-			DefaultValue = ConstructDefaultObjectValueIfNecessary(CurrentValue, Defaults);
+			DefaultValue = ConstructDefaultObjectValueIfNecessary(CurrentValue);
 		}
 
 		if (DefaultValue)
@@ -321,7 +321,7 @@ void FObjectProperty::PostSerializeObjectItem(FArchive& SerializingArchive, void
 
 		if (!SerializingArchive.IsSaving())
 		{
-			CheckValidObject(Value, ObjectValue, Defaults);
+			CheckValidObject(Value, ObjectValue);
 		}
 	}
 }
