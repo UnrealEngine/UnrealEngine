@@ -4618,18 +4618,7 @@ public:
 	TArrayView<FGraphicsPipelineStateInitializer const*> const& GetGraphicsPSOTable() const { return GraphicsPSOTable; }
 
 private:
-	uint64 ComputeGraphicsPSOTableHash(const TArrayView<FGraphicsPipelineStateInitializer const*>& InGraphicsPSOTable, uint64 InitialHash = 5699878132332235837ull)
-	{
-		uint64 CombinedHash = InitialHash;
-		for (FGraphicsPipelineStateInitializer const* GraphicsPSO : InGraphicsPSOTable)
-		{
-			uint64 GraphicsPSOHash = GraphicsPSO != nullptr ? GraphicsPSO->StatePrecachePSOHash : 0;
-			// 64 bit hash combination as per boost::hash_combine_impl
-			CombinedHash ^= GraphicsPSOHash + 0x9e3779b97f4a7c15ull + (CombinedHash << 12) + (CombinedHash >> 4);
-		}
-
-		return CombinedHash;
-	}
+	RHI_API uint64 ComputeGraphicsPSOTableHash(const TArrayView<FGraphicsPipelineStateInitializer const*>& InGraphicsPSOTable, uint64 InitialHash = 5699878132332235837ull);
 
 	FString ProgramName;
 	TArray<FNameMap> NameMaps;

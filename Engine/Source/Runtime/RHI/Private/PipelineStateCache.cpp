@@ -3335,6 +3335,29 @@ inline void ValidateWorkGraphPipelineStateInitializer(const FWorkGraphPipelineSt
 	check(Initializer.GetShaderTable().Num() > 0);
 }
 
+uint64 FWorkGraphPipelineStateInitializer::ComputeGraphicsPSOTableHash(const TArrayView<FGraphicsPipelineStateInitializer const*>& InGraphicsPSOTable, uint64 InitialHash)
+{
+	uint64 CombinedHash = InitialHash;
+	for (FGraphicsPipelineStateInitializer const* GraphicsPSO : InGraphicsPSOTable)
+	{
+		uint32 GraphicsPSOHash = 0;
+		if (GraphicsPSO != nullptr)
+		{
+			GraphicsPSOHash = GetTypeHash(GraphicsPSO->BoundShaderState);
+			GraphicsPSOHash = HashCombineFast(GraphicsPSOHash, GetTypeHash(GraphicsPSO->RasterizerState));
+			GraphicsPSOHash = HashCombineFast(GraphicsPSOHash, GetTypeHash(GraphicsPSO->DepthStencilState));
+			GraphicsPSOHash = HashCombineFast(GraphicsPSOHash, GetTypeHash(GraphicsPSO->PrimitiveType));
+			GraphicsPSOHash = HashCombineFast(GraphicsPSOHash, GetTypeHash(GraphicsPSO->RenderTargetsEnabled));
+			GraphicsPSOHash = HashCombineFast(GraphicsPSOHash, GetTypeHash(GraphicsPSO->RenderTargetFormats));
+			GraphicsPSOHash = HashCombineFast(GraphicsPSOHash, GetTypeHash(GraphicsPSO->DepthStencilTargetFormat));
+		}
+
+		// 64 bit hash combination as per boost::hash_combine_impl
+		CombinedHash ^= (uint64)GraphicsPSOHash + 0x9e3779b97f4a7c15ull + (CombinedHash << 12) + (CombinedHash >> 4);
+	}
+	return CombinedHash;
+}
+
 FWorkGraphPipelineState* PipelineStateCache::GetAndOrCreateWorkGraphPipelineState(FRHIComputeCommandList& RHICmdList, const FWorkGraphPipelineStateInitializer& Initializer)
 {
 	LLM_SCOPE(ELLMTag::PSO);

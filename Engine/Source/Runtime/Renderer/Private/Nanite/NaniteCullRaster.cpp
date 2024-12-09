@@ -2207,12 +2207,31 @@ struct FRasterizerPass
 	uint32 IndirectOffset = 0u;
 	uint32 RasterBin = ~uint32(0u);
 
+	inline FRHIMeshShader* GetRasterMeshShaderRHI() const
+	{
+		return (RasterMeshShader->GetFrequency() == SF_Mesh) ? RasterMeshShader.GetMeshShader() : nullptr;
+	}
+	inline FRHIWorkGraphShader* GetRasterWorkGraphShaderRHI() const
+	{
+		return (RasterMeshShader->GetFrequency() == SF_WorkGraphComputeNode) ? RasterMeshShader.GetWorkGraphShader() : nullptr;
+	}
+	inline FRHIComputeShader* GetClusterComputeShaderRHI() const
+	{
+		return (ClusterComputeShader->GetFrequency() == SF_Compute) ? ClusterComputeShader.GetComputeShader() : nullptr;
+	}
+	inline FRHIWorkGraphShader* GetClusterWorkGraphShaderRHI() const
+	{
+		return (ClusterComputeShader->GetFrequency() == SF_WorkGraphComputeNode) ? ClusterComputeShader.GetWorkGraphShader() : nullptr;
+	}
+
 	inline uint32 CalcSortKey() const
 	{
 		uint32 Hash = PointerHash(RasterPixelShader.GetPixelShader());
 		Hash = PointerHash(RasterVertexShader.GetVertexShader(), Hash);
-		Hash = PointerHash(RasterMeshShader.GetMeshShader(), Hash);
-		Hash = PointerHash(ClusterComputeShader.GetComputeShader(), Hash);
+		Hash = PointerHash(GetRasterMeshShaderRHI(), Hash);
+		Hash = PointerHash(GetRasterWorkGraphShaderRHI(), Hash);
+		Hash = PointerHash(GetClusterComputeShaderRHI(), Hash);
+		Hash = PointerHash(GetClusterWorkGraphShaderRHI(), Hash);
 		Hash = PointerHash(PatchComputeShader.GetComputeShader(), Hash);
 
 		// 0bABCD_xxxx_xxxx_xxxx_xxxx_xxxx_xxxx_xxxx
@@ -2240,8 +2259,11 @@ struct FRasterizerPass
 
 		if (ClusterComputeShader.IsValid())
 		{
-			FRHIComputeShader* ClusterCS = ClusterComputeShader.GetComputeShader();
+			FRHIComputeShader* ClusterCS = GetClusterComputeShaderRHI();
 			bHasDerivativeOps |= ClusterCS ? !ClusterCS->HasNoDerivativeOps() : false;
+			
+			FRHIWorkGraphShader* ClusterWGCS = GetClusterWorkGraphShaderRHI();
+			bHasDerivativeOps |= ClusterWGCS ? !ClusterWGCS->HasNoDerivativeOps() : false;
 		}
 
 		if (PatchComputeShader.IsValid())
@@ -3128,7 +3150,8 @@ private:
 				{
 					if (IsMeshShaderRasterPath(HardwarePath))
 					{
-						GraphicsPSOInit.BoundShaderState.SetMeshShader(PassToBind.RasterMeshShader.GetMeshShader());
+						GraphicsPSOInit.BoundShaderState.SetMeshShader(PassToBind.GetRasterMeshShaderRHI());
+						GraphicsPSOInit.BoundShaderState.SetWorkGraphShader(PassToBind.GetRasterWorkGraphShaderRHI());
 					}
 					else
 					{
@@ -3204,9 +3227,8 @@ private:
 							SetHWBundleParameters(Dispatch.Parameters_PS, ScratchAllocator, RasterizerPass.RasterPixelShader, Parameters, bUsingSharedParameters, ViewInfo, RasterizerPass.PixelMaterialProxy, *RasterizerPass.PixelMaterial);
 
 							Dispatch.PipelineInitializer = GraphicsPSOInit;
-							Dispatch.PipelineInitializer.StatePrecachePSOHash = RasterizerPass.bUseWorkGraphHW ? RHIComputeStatePrecachePSOHash(Dispatch.PipelineInitializer) : 0;
 							Dispatch.PipelineState = RasterizerPass.bUseWorkGraphHW ? nullptr : FindGraphicsPipelineState(Dispatch.PipelineInitializer);
-							if (Dispatch.PipelineState == nullptr && !(RasterizerPass.bUseWorkGraphHW && GraphicsPSOInit.BoundShaderState.GetMeshShader()))
+							if (Dispatch.PipelineState == nullptr && !(RasterizerPass.bUseWorkGraphHW && GraphicsPSOInit.BoundShaderState.GetWorkGraphShader()))
 							{
 								// If we don't have precaching, then GetGraphicsPipelineState() might return a PipelineState that isn't ready.
 								const bool bSkipDraw = !PipelineStateCache::IsPSOPrecachingEnabled();

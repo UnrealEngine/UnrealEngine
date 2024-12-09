@@ -123,7 +123,7 @@ FD3D12WorkGraphPipelineState::FD3D12WorkGraphPipelineState(FD3D12Device* Device,
 	for (int32 Index = 0; Index < PSOTableNum; ++Index)
 	{
 		FGraphicsPipelineStateInitializer const* NodePSO = Initializer.GetGraphicsPSOTable()[Index];
-		FRHIWorkGraphShader* MeshShader = NodePSO == nullptr ? nullptr : (FRHIWorkGraphShader*)NodePSO->BoundShaderState.GetMeshShader(); // todo: use correct types (or base type) in BoundShaderState.
+		FRHIWorkGraphShader* MeshShader = NodePSO == nullptr ? nullptr : NodePSO->BoundShaderState.GetWorkGraphShader();
 		FRHIPixelShader* PixelShader = NodePSO == nullptr ? nullptr : NodePSO->BoundShaderState.GetPixelShader();
 
 		static const FString EmptyString;
@@ -794,11 +794,11 @@ void FD3D12CommandContext::DispatchWorkGraphShaderBundle(
 	FD3D12ShaderBundle* D3D12ShaderBundle = static_cast<FD3D12ShaderBundle*>(FD3D12DynamicRHI::ResourceCast(ShaderBundle));
 
 	TShaderRef<FDispatchShaderBundleWorkGraph> WorkGraphGlobalShader = GetGlobalShaderMap(GMaxRHIFeatureLevel)->GetShader<FDispatchShaderBundleWorkGraph>();
-	FD3D12WorkGraphShader* WorkGraphGlobalShaderRHI = FD3D12DynamicRHI::ResourceCast(WorkGraphGlobalShader.GetWorkGraphShader());
-	const bool bBindlessResources = WorkGraphGlobalShaderRHI->UsesBindlessResources();
+	FD3D12WorkGraphShader* D3D12EntryShader = FD3D12DynamicRHI::ResourceCast(WorkGraphGlobalShader.GetWorkGraphShader());
+	const bool bBindlessResources = D3D12EntryShader->UsesBindlessResources();
 
-	uint32 ViewDescriptorCount = WorkGraphGlobalShaderRHI->ResourceCounts.NumSRVs + WorkGraphGlobalShaderRHI->ResourceCounts.NumCBs + WorkGraphGlobalShaderRHI->ResourceCounts.NumUAVs;
-	uint32 SamplerDescriptorCount = WorkGraphGlobalShaderRHI->ResourceCounts.NumSamplers;
+	uint32 ViewDescriptorCount = D3D12EntryShader->ResourceCounts.NumSRVs + D3D12EntryShader->ResourceCounts.NumCBs + D3D12EntryShader->ResourceCounts.NumUAVs;
+	uint32 SamplerDescriptorCount = D3D12EntryShader->ResourceCounts.NumSamplers;
 
 	const int32 NumRecords = Dispatches.Num();
 	checkf(NumRecords <= FDispatchShaderBundleWorkGraph::GetMaxShaderBundleSize(), TEXT("Too many entries in a shader bundle (%d). Try increasing 'r.ShaderBundle.MaxSize'"), NumRecords);
@@ -807,7 +807,7 @@ void FD3D12CommandContext::DispatchWorkGraphShaderBundle(
 	ValidRecords.Reserve(NumRecords);
 	TArray<FRHIWorkGraphShader*> LocalNodeShaders;
 	LocalNodeShaders.Reserve(NumRecords + 1);
-	LocalNodeShaders.Add(WorkGraphGlobalShaderRHI);
+	LocalNodeShaders.Add(D3D12EntryShader);
 
 	for (int32 DispatchIndex = 0; DispatchIndex < NumRecords; ++DispatchIndex)
 	{
@@ -832,7 +832,7 @@ void FD3D12CommandContext::DispatchWorkGraphShaderBundle(
 	Initializer.SetProgramName(TEXT("ShaderBundle"));
 	TArray<FWorkGraphPipelineStateInitializer::FNameMap> NameTable;
 	NameTable.Add(FWorkGraphPipelineStateInitializer::FNameMap(TEXT("WorkGraphMainCS"), TEXT("WorkGraphMainCS"))); // Entry node.
-	NameTable.Add(FWorkGraphPipelineStateInitializer::FNameMap(TEXT(""), TEXT("ShaderBundleNode"))); // Empty shader slots still increase bundle node index.
+	NameTable.Add(FWorkGraphPipelineStateInitializer::FNameMap(TEXT(""), TEXT("ShaderBundleNode"))); // Empty shader slots still increment bundle node index.
 	NameTable.Add(FWorkGraphPipelineStateInitializer::FNameMap(TEXT("MainCS"), TEXT("ShaderBundleNode"))); // Nanite compute materials.
 	NameTable.Add(FWorkGraphPipelineStateInitializer::FNameMap(TEXT("MicropolyRasterize"), TEXT("ShaderBundleNode"))); // Nanite software rasterize.
 	Initializer.SetNameTable(NameTable);
@@ -940,8 +940,8 @@ void FD3D12CommandContext::DispatchWorkGraphShaderBundle(
 		const int32 DescriptorTableBaseIndex = TransientDescriptorCache.Allocate(LocalSRVs, 1, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, 0);
 		const D3D12_GPU_DESCRIPTOR_HANDLE ResourceDescriptorTableBaseGPU = TransientDescriptorCache.ViewHeap.GetDescriptorGPU(DescriptorTableBaseIndex);
 
-		const uint32 BindSlot = WorkGraphGlobalShaderRHI->RootSignature->SRVRDTBindSlot(SF_Compute);
-		const uint32 BindSlotOffset = WorkGraphGlobalShaderRHI->RootSignature->GetBindSlotOffsetInBytes(BindSlot) / 4;
+		const uint32 BindSlot = D3D12EntryShader->RootSignature->SRVRDTBindSlot(SF_Compute);
+		const uint32 BindSlotOffset = D3D12EntryShader->RootSignature->GetBindSlotOffsetInBytes(BindSlot) / 4;
 
 		TArrayView<uint32> RootArgSlice = MakeArrayView(&LocalRootArgs[Pipeline->RootArgOffsets[0] * Pipeline->RootArgStrideInBytes / 4], Pipeline->RootArgStrideInBytes / 4);
 		FMemory::Memcpy(&RootArgSlice[BindSlotOffset], &ResourceDescriptorTableBaseGPU, sizeof(ResourceDescriptorTableBaseGPU));
@@ -1067,14 +1067,14 @@ void FD3D12CommandContext::DispatchWorkGraphShaderBundle(
 	FD3D12ShaderBundle* D3D12ShaderBundle = static_cast<FD3D12ShaderBundle*>(FD3D12DynamicRHI::ResourceCast(ShaderBundle));
 
 	TShaderRef<FDispatchShaderBundleWorkGraph> WorkGraphGlobalShader = GetGlobalShaderMap(GMaxRHIFeatureLevel)->GetShader<FDispatchShaderBundleWorkGraph>();
-	FD3D12WorkGraphShader* WorkGraphGlobalShaderRHI = FD3D12DynamicRHI::ResourceCast(WorkGraphGlobalShader.GetWorkGraphShader());
-	const bool bBindlessResources = WorkGraphGlobalShaderRHI->UsesBindlessResources();
+	FD3D12WorkGraphShader* D3D12EntryShader = FD3D12DynamicRHI::ResourceCast(WorkGraphGlobalShader.GetWorkGraphShader());
+	const bool bBindlessResources = D3D12EntryShader->UsesBindlessResources();
 
-	uint32 ViewDescriptorCount = WorkGraphGlobalShaderRHI->ResourceCounts.NumSRVs + WorkGraphGlobalShaderRHI->ResourceCounts.NumCBs + WorkGraphGlobalShaderRHI->ResourceCounts.NumUAVs;
-	uint32 SamplerDescriptorCount = WorkGraphGlobalShaderRHI->ResourceCounts.NumSamplers;
+	uint32 ViewDescriptorCount = D3D12EntryShader->ResourceCounts.NumSRVs + D3D12EntryShader->ResourceCounts.NumCBs + D3D12EntryShader->ResourceCounts.NumUAVs;
+	uint32 SamplerDescriptorCount = D3D12EntryShader->ResourceCounts.NumSamplers;
 
 	TArray<FRHIWorkGraphShader*> LocalNodeShaders;
-	LocalNodeShaders.Add(WorkGraphGlobalShaderRHI);
+	LocalNodeShaders.Add(D3D12EntryShader);
 
 	const int32 NumRecords = Dispatches.Num();
 	checkf(NumRecords <= FDispatchShaderBundleWorkGraph::GetMaxShaderBundleSize(), TEXT("Too many entries in a shader bundle (%d). Try increasing 'r.ShaderBundle.MaxSize'"), NumRecords);
@@ -1092,7 +1092,7 @@ void FD3D12CommandContext::DispatchWorkGraphShaderBundle(
 
 		if (PSO != nullptr)
 		{
-			FRHIWorkGraphShader* MeshShader = (FRHIWorkGraphShader*)PSO->BoundShaderState.GetMeshShader();
+			FRHIWorkGraphShader* MeshShader = PSO->BoundShaderState.GetWorkGraphShader();
 			FRHIPixelShader* PixelShader = PSO->BoundShaderState.GetPixelShader();
 			if (MeshShader != nullptr && PixelShader != nullptr)
 			{
@@ -1117,7 +1117,7 @@ void FD3D12CommandContext::DispatchWorkGraphShaderBundle(
 	Initializer.SetProgramName(TEXT("ShaderBundle"));
 	TArray<FWorkGraphPipelineStateInitializer::FNameMap> NameTable;
 	NameTable.Add(FWorkGraphPipelineStateInitializer::FNameMap(TEXT("WorkGraphMainCS"), TEXT("WorkGraphMainCS"))); // Entry node.
-	NameTable.Add(FWorkGraphPipelineStateInitializer::FNameMap(TEXT(""), TEXT("ShaderBundleNode"))); // Empty shader slots still increase bundle node index.
+	NameTable.Add(FWorkGraphPipelineStateInitializer::FNameMap(TEXT(""), TEXT("ShaderBundleNode"))); // Empty shader slots still increment bundle node index.
 	NameTable.Add(FWorkGraphPipelineStateInitializer::FNameMap(TEXT("HWRasterizeMS"), TEXT("ShaderBundleNode"))); // Nanite software rasterize.
 	Initializer.SetNameTable(NameTable);
 	Initializer.SetShaderTable(LocalNodeShaders);
@@ -1168,8 +1168,8 @@ void FD3D12CommandContext::DispatchWorkGraphShaderBundle(
 		const uint32 RootArgOffset = Pipeline->RootArgOffsets[ShaderTableIndex];
 		check((Pipeline->RootArgStrideInBytes / 4) * (RootArgOffset + 1) <= (uint32)LocalRootArgs.Num());
 
-		FRHIWorkGraphShader* MeshShader = (FRHIWorkGraphShader*)Dispatch.PipelineInitializer.BoundShaderState.GetMeshShader();
-		FD3D12WorkGraphShader* D3D12WorkGraphShader = FD3D12DynamicRHI::ResourceCast(MeshShader);
+		FRHIWorkGraphShader* MeshShader = Dispatch.PipelineInitializer.BoundShaderState.GetWorkGraphShader();
+		FD3D12WorkGraphShader* D3D12MeshShader = FD3D12DynamicRHI::ResourceCast(MeshShader);
 		FRHIPixelShader* PixelShader = Dispatch.PipelineInitializer.BoundShaderState.GetPixelShader();
 		FD3D12PixelShader* D3D12PixelShader = FD3D12DynamicRHI::ResourceCast(PixelShader);
 		FD3D12RootSignature const* LocalRootSignature = GetParentAdapter()->GetWorkGraphGraphicsRootSignature(Dispatch.PipelineInitializer.BoundShaderState);
@@ -1196,7 +1196,7 @@ void FD3D12CommandContext::DispatchWorkGraphShaderBundle(
 			BinderOps[Context.WorkerIndex],
 			Context.WorkerIndex,
 			MeshShader,
-			D3D12WorkGraphShader,
+			D3D12MeshShader,
 			*Dispatch.Parameters_MSVS,
 			LocalRootSignature,
 			SharedConstantBuffer,
@@ -1285,8 +1285,8 @@ void FD3D12CommandContext::DispatchWorkGraphShaderBundle(
 		const int32 DescriptorTableBaseIndex = TransientDescriptorCache.Allocate(LocalSRVs, 1, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, 0);
 		ResourceDescriptorTableBaseGPU = TransientDescriptorCache.ViewHeap.GetDescriptorGPU(DescriptorTableBaseIndex);
 
-		BindSlot = WorkGraphGlobalShaderRHI->RootSignature->SRVRDTBindSlot(SF_Compute);
-		const uint32 BindSlotOffset = WorkGraphGlobalShaderRHI->RootSignature->GetBindSlotOffsetInBytes(BindSlot) / 4;
+		BindSlot = D3D12EntryShader->RootSignature->SRVRDTBindSlot(SF_Compute);
+		const uint32 BindSlotOffset = D3D12EntryShader->RootSignature->GetBindSlotOffsetInBytes(BindSlot) / 4;
 
 		TArrayView<uint32> RootArgSlice = MakeArrayView(&LocalRootArgs[Pipeline->RootArgOffsets[0] * Pipeline->RootArgStrideInBytes / 4], Pipeline->RootArgStrideInBytes / 4);
 		FMemory::Memcpy(&RootArgSlice[BindSlotOffset], &ResourceDescriptorTableBaseGPU, sizeof(ResourceDescriptorTableBaseGPU));

@@ -1392,7 +1392,7 @@ const FD3D12RootSignature* FD3D12Adapter::GetWorkGraphGraphicsRootSignature(cons
 	const D3D12_RESOURCE_BINDING_TIER ResourceBindingTier = GetResourceBindingTier();
 
 #if PLATFORM_SUPPORTS_MESH_SHADERS
-	QuantizeBoundShaderStateCommon(QBSS, FD3D12DynamicRHI::ResourceCast(BSS.GetMeshShader()), ResourceBindingTier, SV_Mesh);
+	QuantizeBoundShaderStateCommon(QBSS, FD3D12DynamicRHI::ResourceCast(BSS.GetWorkGraphShader()), ResourceBindingTier, SV_Mesh);
 #endif
 	QuantizeBoundShaderStateCommon(QBSS, FD3D12DynamicRHI::ResourceCast(BSS.GetPixelShader()), ResourceBindingTier, SV_Pixel, true /*bAllowUAVs*/);
 
