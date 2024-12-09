@@ -11557,24 +11557,6 @@ void FSequencer::BindCommands()
 	);
 
 	SequencerCommandBindings->MapAction(
-		FGenericCommands::Get().Cut,
-		FExecuteAction::CreateSP(this, &FSequencer::CutSelection),
-		FCanExecuteAction::CreateLambda(CanCutOrCopy)
-	);
-
-	SequencerCommandBindings->MapAction(
-		FGenericCommands::Get().Copy,
-		FExecuteAction::CreateSP(this, &FSequencer::CopySelection),
-		FCanExecuteAction::CreateLambda(CanCutOrCopy)
-	);
-
-	SequencerCommandBindings->MapAction(
-		FGenericCommands::Get().Duplicate,
-		FExecuteAction::CreateSP(this, &FSequencer::DuplicateSelection),
-		FCanExecuteAction::CreateLambda(CanDuplicate)
-	);
-
-	SequencerCommandBindings->MapAction(
 		Commands.TogglePlaybackRangeLocked,
 		FExecuteAction::CreateSP( this, &FSequencer::TogglePlaybackRangeLocked ),
 		FCanExecuteAction::CreateLambda( [this] { return GetFocusedMovieSceneSequence() != nullptr;	} ),
@@ -11723,6 +11705,24 @@ void FSequencer::BindCommands()
 	*SequencerSharedBindings = *SequencerCommandBindings;
 
 	// Sequencer-only bindings
+	SequencerCommandBindings->MapAction(
+		FGenericCommands::Get().Cut,
+		FExecuteAction::CreateSP(this, &FSequencer::CutSelection),
+		FCanExecuteAction::CreateLambda(CanCutOrCopy)
+	);
+
+	SequencerCommandBindings->MapAction(
+		FGenericCommands::Get().Copy,
+		FExecuteAction::CreateSP(this, &FSequencer::CopySelection),
+		FCanExecuteAction::CreateLambda(CanCutOrCopy)
+	);
+
+	SequencerCommandBindings->MapAction(
+		FGenericCommands::Get().Duplicate,
+		FExecuteAction::CreateSP(this, &FSequencer::DuplicateSelection),
+		FCanExecuteAction::CreateLambda(CanDuplicate)
+	);
+
 	SequencerCommandBindings->MapAction(
 		FGenericCommands::Get().Delete,
 		FExecuteAction::CreateSP( this, &FSequencer::DeleteSelectedItems ),
