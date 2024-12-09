@@ -14,7 +14,7 @@ struct FPropertyBindingBindableStructDescriptor
 	GENERATED_BODY()
 
 	FPropertyBindingBindableStructDescriptor() = default;
-	virtual ~FPropertyBindingBindableStructDescriptor() = default;
+	PROPERTYBINDINGUTILS_API virtual ~FPropertyBindingBindableStructDescriptor() = default;
 
 #if WITH_EDITORONLY_DATA
 	FPropertyBindingBindableStructDescriptor(const FName InName, const UStruct* InStruct, const FGuid InGuid)
