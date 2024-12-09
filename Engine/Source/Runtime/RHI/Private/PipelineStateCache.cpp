@@ -65,6 +65,9 @@ static inline uint32 GetTypeHash(const FBoundShaderStateInput& Input)
 	Hash = HashCombineFast(Hash, GetTypeHash(Input.GetMeshShader()));
 	Hash = HashCombineFast(Hash, GetTypeHash(Input.GetAmplificationShader()));
 #endif
+#if PLATFORM_SUPPORTS_WORKGRAPH_SHADERS
+	Hash = HashCombineFast(Hash, GetTypeHash(Input.GetWorkGraphShader()));
+#endif
 #if PLATFORM_SUPPORTS_GEOMETRY_SHADERS
 	Hash = HashCombineFast(Hash, GetTypeHash(Input.GetGeometryShader()));
 #endif

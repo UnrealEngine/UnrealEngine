@@ -4088,12 +4088,20 @@ struct FBoundShaderStateInput
 		{
 			check(VertexDeclarationRHI == nullptr);
 			check(VertexShaderRHI == nullptr);
+			check(GetWorkGraphShader() == nullptr);
 			GetMeshShader()->AddRef();
 
 			if (GetAmplificationShader())
 			{
 				GetAmplificationShader()->AddRef();
 			}
+		}
+		else if (GetWorkGraphShader())
+		{
+			check(VertexDeclarationRHI == nullptr);
+			check(VertexShaderRHI == nullptr);
+			check(GetMeshShader() == nullptr);
+			GetWorkGraphShader()->AddRef();
 		}
 		else
 		{
@@ -4121,12 +4129,20 @@ struct FBoundShaderStateInput
 		{
 			check(VertexDeclarationRHI == nullptr);
 			check(VertexShaderRHI == nullptr);
+			check(GetWorkGraphShader() == nullptr);
 			GetMeshShader()->Release();
 
 			if (GetAmplificationShader())
 			{
 				GetAmplificationShader()->Release();
 			}
+		}
+		else if (GetWorkGraphShader())
+		{
+			check(VertexDeclarationRHI == nullptr);
+			check(VertexShaderRHI == nullptr);
+			check(GetMeshShader() == nullptr);
+			GetWorkGraphShader()->Release();
 		}
 		else
 		{
@@ -4171,6 +4187,14 @@ struct FBoundShaderStateInput
 	void SetGeometryShader(FRHIGeometryShader*) {}
 #endif
 
+#if PLATFORM_SUPPORTS_WORKGRAPH_SHADERS
+	FRHIWorkGraphShader* GetWorkGraphShader() const { return WorkGraphMeshShaderRHI; }
+	void SetWorkGraphShader(FRHIWorkGraphShader* InWorkGraphMeshShader) { WorkGraphMeshShaderRHI = InWorkGraphMeshShader; }
+#else
+	FRHIWorkGraphShader* GetWorkGraphShader() const { return nullptr; }
+	void SetWorkGraphShader(FRHIWorkGraphShader* InWorkGraphMeshShader) {}
+#endif
+
 	FRHIVertexDeclaration* VertexDeclarationRHI = nullptr;
 	FRHIVertexShader* VertexShaderRHI = nullptr;
 	FRHIPixelShader* PixelShaderRHI = nullptr;
@@ -4181,6 +4205,9 @@ private:
 #endif
 #if PLATFORM_SUPPORTS_GEOMETRY_SHADERS
 	FRHIGeometryShader* GeometryShaderRHI = nullptr;
+#endif
+#if PLATFORM_SUPPORTS_WORKGRAPH_SHADERS
+	FRHIWorkGraphShader* WorkGraphMeshShaderRHI = nullptr;
 #endif
 };
 
@@ -4333,6 +4360,7 @@ public:
 			BoundShaderState.PixelShaderRHI != rhs.BoundShaderState.PixelShaderRHI ||
 			BoundShaderState.GetMeshShader() != rhs.BoundShaderState.GetMeshShader() ||
 			BoundShaderState.GetAmplificationShader() != rhs.BoundShaderState.GetAmplificationShader() ||
+			BoundShaderState.GetWorkGraphShader() != rhs.BoundShaderState.GetWorkGraphShader() ||
 			BoundShaderState.GetGeometryShader() != rhs.BoundShaderState.GetGeometryShader() ||
 			BlendState != rhs.BlendState ||
 			RasterizerState != rhs.RasterizerState ||
