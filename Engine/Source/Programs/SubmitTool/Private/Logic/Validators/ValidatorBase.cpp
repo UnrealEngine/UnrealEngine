@@ -57,10 +57,37 @@ void FValidatorBase::StartValidation()
 	TArray<FSourceControlStateRef> IncrementallySkippedFiles;
 	bool bAppliesToCL = AppliesToCL(ChangelistService->GetCLDescription(), ChangelistService->GetFilesInCL(), TagService->GetTagsArray(), FilteredFiles, IncrementallySkippedFiles, bIncrementalValidation);
 
-	if(bAppliesToCL && !bIsValidSetup)
+	if(bAppliesToCL)
 	{
-		LogFailure(FString::Printf(TEXT("[%s] Task is not correctly setup and should run in this CL"), *ValidatorName));
-		ValidationFinished(false);
+		if (!bIsValidSetup)
+		{
+			// Try to recover if things have changed since startup
+			ActivationErrors.Empty();
+			if (!Activate())
+			{
+				LogFailure(FString::Printf(TEXT("[%s] Task is not correctly setup and should run in this CL"), *ValidatorName));
+				for (const FString& ActivationError : ActivationErrors)
+				{
+					LogFailure(ActivationError);
+				}
+
+				ValidationFinished(false);
+			}
+		}
+
+		if (bIsValidSetup)
+		{
+			if (IncrementallySkippedFiles.Num() != 0)
+			{
+				const FString FileList = FString::JoinBy(IncrementallySkippedFiles, TEXT("\n"), [](const FSourceControlStateRef& InFile) { return InFile->GetFilename(); });
+				UE_LOG(LogValidators, Log, TEXT("[%s] Skipping Files because they were already validated in a previous execution:\n%s"), *GetValidatorName(), *FileList);
+			}
+
+			if (!Validate(ChangelistService->GetCLDescription(), FilteredFiles, TagService->GetTagsArray()))
+			{
+				ValidationFinished(false);
+			}
+		}
 	}
 	else if(!bAppliesToCL)
 	{
@@ -84,19 +111,6 @@ void FValidatorBase::StartValidation()
 			}
 		}
 		Skip();
-	}
-	else
-	{
-		if(IncrementallySkippedFiles.Num() != 0)
-		{
-			const FString FileList = FString::JoinBy(IncrementallySkippedFiles, TEXT("\n"), [](const FSourceControlStateRef& InFile) { return InFile->GetFilename(); });
-			UE_LOG(LogValidators, Log, TEXT("[%s] Skipping Files because they were already validated in a previous execution:\n%s"), *GetValidatorName(), *FileList);
-		}
-
-		if(!Validate(ChangelistService->GetCLDescription(), FilteredFiles, TagService->GetTagsArray()))
-		{
-			ValidationFinished(false);
-		}
 	}
 }
 
