@@ -17,6 +17,36 @@ namespace UnrealBuildTool.Tests
 			}
 		}
 
+		[DataTestMethod]
+		[DataRow(WarningLevel.Default, null, true, WarningLevel.Default)]					// Null applied, no overwrite
+		[DataRow(WarningLevel.Default, WarningLevel.Off, true, WarningLevel.Off)]			// Overwrite with Off
+		[DataRow(WarningLevel.Default, WarningLevel.Warning, true, WarningLevel.Warning)]	// Overwrite with Warning
+		[DataRow(WarningLevel.Default, WarningLevel.Error, true, WarningLevel.Error)]		// Overwrite with Error
+		[DataRow(WarningLevel.Default, WarningLevel.Default, true, WarningLevel.Default)]	// Applied is Default, no change
+
+		[DataRow(WarningLevel.Default, WarningLevel.Warning, false, WarningLevel.Warning)]	// Default, non-overwrite, change
+		[DataRow(WarningLevel.Default, WarningLevel.Error, false, WarningLevel.Error)]		// Default, non-overwrite, change
+
+		[DataRow(WarningLevel.Off, null, true, WarningLevel.Off)]							// Null applied, no change
+		[DataRow(WarningLevel.Off, WarningLevel.Default, true, WarningLevel.Off)]			// Applied Default, no change
+		[DataRow(WarningLevel.Off, WarningLevel.Warning, true, WarningLevel.Warning)]		// Overwrite with Warning
+		[DataRow(WarningLevel.Off, WarningLevel.Error, true, WarningLevel.Error)]			// Overwrite with Error
+		[DataRow(WarningLevel.Off, WarningLevel.Warning, false, WarningLevel.Off)]			// No overwrite, no change
+
+		[DataRow(WarningLevel.Warning, WarningLevel.Error, true, WarningLevel.Error)]		// Overwrite with Error
+		[DataRow(WarningLevel.Warning, WarningLevel.Off, true, WarningLevel.Off)]			// Overwrite with Off
+		[DataRow(WarningLevel.Warning, WarningLevel.Off, false, WarningLevel.Warning)]		// No overwrite, remains Warning
+
+		[DataRow(WarningLevel.Error, WarningLevel.Off, true, WarningLevel.Off)]				// Overwrite with Off
+		[DataRow(WarningLevel.Error, WarningLevel.Warning, true, WarningLevel.Warning)]		// Overwrite with Warning
+		[DataRow(WarningLevel.Error, WarningLevel.Off, false, WarningLevel.Error)]			// No overwrite, remains Error
+		public void TestApplyWarnings(WarningLevel inSourceWarningLevel, WarningLevel? appliedWarningLevel, bool overwriteSourceValue, WarningLevel expected)
+		{
+			WarningLevel sourceWarningLevel = inSourceWarningLevel;
+			sourceWarningLevel.ApplyWarning(appliedWarningLevel, overwriteSourceValue);
+			Assert.AreEqual(expected, sourceWarningLevel);
+		}
+
 		[TestMethod]
 		public void TestDefaultBuildSettings()
 		{
@@ -76,9 +106,12 @@ namespace UnrealBuildTool.Tests
 
 				// Boundary analysis
 				buildContextProvider._testBuildSettings = BuildSettingsVersion.V2;
+				CppCompileWarnings.ApplyTargetDefaults(newWarnings, true);
 				Assert.AreEqual(WarningLevel.Error, newWarnings.ShadowVariableWarningLevel);
 
 				buildContextProvider._testBuildSettings = BuildSettingsVersion.V3;
+
+				CppCompileWarnings.ApplyTargetDefaults(newWarnings, true);
 				Assert.AreEqual(WarningLevel.Error, newWarnings.ShadowVariableWarningLevel);
 			}
 		}
