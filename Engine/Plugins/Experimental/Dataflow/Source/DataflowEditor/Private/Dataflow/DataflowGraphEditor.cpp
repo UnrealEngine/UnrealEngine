@@ -822,7 +822,7 @@ void SDataflowGraphEditor::InitGraphEditorMessageBar()
 		{
 			MessageBar->SetVisibility(bGraphEvalEnabled ? EVisibility::Collapsed : EVisibility::SelfHitTestInvisible);
 		}
-		MessageBarText = bGraphEvalEnabled ? LOCTEXT("DataflowGraphEditorOverlayTextRunning", "") : LOCTEXT("DataflowGraphEditorOverlayTextPaused", "GRAPH EVALUATION PAUSED");
+		MessageBarText = bGraphEvalEnabled ? FText() : LOCTEXT("DataflowGraphEditorOverlayTextPaused", "GRAPH EVALUATION PAUSED");
 	};
 
 	IConsoleVariable* const ConsoleVar = IConsoleManager::Get().FindConsoleVariable(TEXT("p.Dataflow.EnableGraphEval"));
