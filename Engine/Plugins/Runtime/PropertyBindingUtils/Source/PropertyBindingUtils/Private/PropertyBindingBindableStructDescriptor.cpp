@@ -2,6 +2,9 @@
 
 #include "PropertyBindingBindableStructDescriptor.h"
 
+FPropertyBindingBindableStructDescriptor::~FPropertyBindingBindableStructDescriptor()
+{
+}
 
 FString FPropertyBindingBindableStructDescriptor::ToString() const
 {
