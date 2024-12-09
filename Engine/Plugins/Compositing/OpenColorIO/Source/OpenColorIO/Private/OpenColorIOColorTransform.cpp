@@ -713,7 +713,7 @@ void UOpenColorIOColorTransform::FlushResourceShaderMaps()
 	}
 }
 
-TUniquePtr<FShaderParametersMetadata> UOpenColorIOColorTransform::BuildShaderParamMetadata()
+FShaderParametersMetadata* UOpenColorIOColorTransform::BuildShaderParamMetadata()
 {
 	// We simply use static allocations for resource names, similar to ComputeFramework::AddParamForType.
 	static TArray<FString> AllTextureResourceNames;
@@ -739,7 +739,7 @@ TUniquePtr<FShaderParametersMetadata> UOpenColorIOColorTransform::BuildShaderPar
 		}
 	}
 
-	return TUniquePtr<FShaderParametersMetadata>(Builder.Build(FShaderParametersMetadata::EUseCase::ShaderParameterStruct, TEXT("")));
+	return Builder.Build(FShaderParametersMetadata::EUseCase::ShaderParameterStruct, TEXT(""));
 }
 
 void UOpenColorIOColorTransform::PostLoad()

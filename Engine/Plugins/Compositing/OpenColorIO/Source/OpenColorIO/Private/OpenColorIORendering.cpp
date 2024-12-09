@@ -63,12 +63,12 @@ void FOpenColorIORendering::AddPass_RenderThread(
 	}
 
 	const bool bAllExpectedTexturesResources = TextureResources.Num() == InPassResource.TextureResources.Num();
+	const TSharedPtr<const FShaderParametersMetadata, ESPMode::ThreadSafe> ParametersMetadata = InPassResource.ShaderResource ? InPassResource.ShaderResource->GetShaderParamMetadata() : nullptr;
 
-	if (bAllExpectedTexturesResources && InPassResource.ShaderResource != nullptr)
+	if (bAllExpectedTexturesResources && InPassResource.ShaderResource != nullptr && ParametersMetadata.IsValid())
 	{
 		TShaderRef<FOpenColorIOPixelShader> PixelShader = InPassResource.ShaderResource->GetShader<FOpenColorIOPixelShader>();
-		const FShaderParametersMetadata* ParametersMetadata = InPassResource.ShaderResource->GetShaderParamMetadata();
-		FOpenColorIOPixelShader::FParameters* PixelShaderParameters = GraphBuilder.AllocParameters<FOpenColorIOPixelShader::FParameters>(ParametersMetadata);
+		FOpenColorIOPixelShader::FParameters* PixelShaderParameters = GraphBuilder.AllocParameters<FOpenColorIOPixelShader::FParameters>(ParametersMetadata.Get());
 		
 		uint8* ParameterBufferPtr = reinterpret_cast<uint8*>(PixelShaderParameters);
 		const TArray<FShaderParametersMetadata::FMember>& ParamMembers = ParametersMetadata->GetMembers();
@@ -106,7 +106,7 @@ void FOpenColorIORendering::AddPass_RenderThread(
 		check(PixelShader.IsValid());
 		check(PixelShaderParameters);
 
-		ClearUnusedGraphResources(PixelShader, ParametersMetadata, PixelShaderParameters);
+		ClearUnusedGraphResources(PixelShader, ParametersMetadata.Get(), PixelShaderParameters);
 
 		FRHIBlendState* BlendState = FScreenPassPipelineState::FDefaultBlendState::GetRHI();
 		FRHIDepthStencilState* DepthStencilState = FScreenPassPipelineState::FDefaultDepthStencilState::GetRHI();
@@ -115,7 +115,7 @@ void FOpenColorIORendering::AddPass_RenderThread(
 		FRDGEventName PassName = RDG_EVENT_NAME("OpenColorIOPass %dx%d (%s)", Output.ViewRect.Width(), Output.ViewRect.Height(), InPassResource.TransformName.IsEmpty() ? TEXT("Unspecified Transform") : *InPassResource.TransformName);
 		GraphBuilder.AddPass(
 			Forward<FRDGEventName&&>(PassName),
-			ParametersMetadata,
+			ParametersMetadata.Get(),
 			PixelShaderParameters,
 			ERDGPassFlags::Raster,
 			[ViewInfo, OutputViewport, InputViewport, PipelineState, ParametersMetadata, PixelShaderParameters](FRDGAsyncTask, FRHICommandList& RHICmdList)
@@ -123,7 +123,7 @@ void FOpenColorIORendering::AddPass_RenderThread(
 				constexpr EScreenPassDrawFlags Flags = EScreenPassDrawFlags::None;
 				DrawScreenPass(RHICmdList, ViewInfo, OutputViewport, InputViewport, PipelineState, Flags, [&](FRHICommandList&)
 					{
-						SetShaderParameters(RHICmdList, PipelineState.PixelShader.GetPixelShader(), PipelineState.PixelShader->Bindings, ParametersMetadata, PixelShaderParameters);
+						SetShaderParameters(RHICmdList, PipelineState.PixelShader.GetPixelShader(), PipelineState.PixelShader->Bindings, ParametersMetadata.Get(), PixelShaderParameters);
 					});
 			});
 	}

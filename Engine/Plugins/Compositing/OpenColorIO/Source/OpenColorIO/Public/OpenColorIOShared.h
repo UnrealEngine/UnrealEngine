@@ -336,7 +336,7 @@ public:
 	bool CacheShaders(const FOpenColorIOShaderMapId& InShaderMapId, EShaderPlatform InPlatform, bool bApplyCompletedShaderMapForRendering, bool bSynchronous);
 
 	/** Returns the shader parameter metadata for the generated shader (built-in FOpenColorIOPixelShaderParameters, followed by dynamic textures & samplers). */
-	const FShaderParametersMetadata* GetShaderParamMetadata() const;
+	TSharedPtr<const FShaderParametersMetadata, ESPMode::ThreadSafe> GetShaderParamMetadata() const;
 
 	/**
 	 * Should the shader for this color transform with the given platform, shader type and vertex
@@ -455,6 +455,7 @@ public:
 
 	const FString& GetFriendlyName()	const { return FriendlyName; }
 
+	// Note: Takes ownership of the shader parameter metadata.
 	void SetupResource(
 		ERHIFeatureLevel::Type InFeatureLevel,
 		const FString& InShaderCodeHash,
@@ -462,7 +463,7 @@ public:
 		const FString& InRawConfigHash,
 		const FString& InFriendlyName,
 		const FName& InAssetPath,
-		TUniquePtr<FShaderParametersMetadata> InShaderParameterMetadata
+		FShaderParametersMetadata* InShaderParameterMetadata = nullptr
 	);
 
 	void SetCompileErrors(TArray<FString> &InErrors)
@@ -526,7 +527,7 @@ private:
 	/**
 	 * The shader parameter metadata for the generated shader (built-in FOpenColorIOPixelShaderParameters, followed by dynamic textures & samplers).
 	 */
-	TUniquePtr<FShaderParametersMetadata> ShaderParametersMetadata;
+	TSharedPtr<const FShaderParametersMetadata, ESPMode::ThreadSafe> ShaderParametersMetadata;
 
 	/** 
 	 * Shader map for this FOpenColorIOTransformResource which is accessible by the rendering thread. 

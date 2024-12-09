@@ -209,7 +209,7 @@ void FOpenColorIOTransformResource::SerializeShaderMap(FArchive& Ar)
 	}
 }
 
-void FOpenColorIOTransformResource::SetupResource(ERHIFeatureLevel::Type InFeatureLevel, const FString& InShaderCodeHash, const FString& InShadercode, const FString& InRawConfigHash, const FString& InFriendlyName, const FName& InAssetPath, TUniquePtr<FShaderParametersMetadata> InShaderParameterMetadata)
+void FOpenColorIOTransformResource::SetupResource(ERHIFeatureLevel::Type InFeatureLevel, const FString& InShaderCodeHash, const FString& InShadercode, const FString& InRawConfigHash, const FString& InFriendlyName, const FName& InAssetPath, FShaderParametersMetadata* InShaderParameterMetadata)
 {
 	// When this happens we assume that shader was cooked and we don't need to do anything. 
 	if (InShaderCodeHash.IsEmpty() && InRawConfigHash.IsEmpty())
@@ -225,7 +225,7 @@ void FOpenColorIOTransformResource::SetupResource(ERHIFeatureLevel::Type InFeatu
 	ShaderCode = InShadercode;
 	FriendlyName = InFriendlyName.Replace(TEXT("/"), TEXT(""));
 	AssetPath = InAssetPath;
-	ShaderParametersMetadata = MoveTemp(InShaderParameterMetadata);
+	ShaderParametersMetadata = TSharedPtr<FShaderParametersMetadata>(InShaderParameterMetadata);
 
 	SetFeatureLevel(InFeatureLevel);
 }
@@ -369,9 +369,9 @@ bool FOpenColorIOTransformResource::CacheShaders(const FOpenColorIOShaderMapId& 
 	return bSucceeded;
 }
 
-const FShaderParametersMetadata* FOpenColorIOTransformResource::GetShaderParamMetadata() const
+TSharedPtr<const FShaderParametersMetadata, ESPMode::ThreadSafe> FOpenColorIOTransformResource::GetShaderParamMetadata() const
 {
-	return ShaderParametersMetadata.Get();
+	return ShaderParametersMetadata;
 }
 
 #if WITH_EDITOR

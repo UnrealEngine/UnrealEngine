@@ -155,7 +155,7 @@ private:
 	void FlushResourceShaderMaps();
 
 	/* Create the shader parameter metadata, using our built-in struct and any LUT-associated texture and sampler resources. */
-	TUniquePtr<FShaderParametersMetadata> BuildShaderParamMetadata();
+	FShaderParametersMetadata* BuildShaderParamMetadata();
 
 public:
 
