@@ -1,0 +1,501 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Tracks/SampleTrackBase.h"
+#include "Tracks/SampleTrackContainer.h"
+
+//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+/////// FSampleTrackBase
+//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FSampleTrackBase::FSampleTrackBase()
+: Names({NAME_None})
+, TrackIndex(INDEX_NONE)
+, ReferencedTrackIndex(INDEX_NONE)
+, ReferencedTimeIndicesRange({INDEX_NONE,INDEX_NONE})
+, ReferencedAtlasRange({INDEX_NONE,INDEX_NONE})
+, ReferencedValuesRange({INDEX_NONE,INDEX_NONE})
+, ScriptStruct(nullptr)
+, Mode(EMode_Invalid)
+, NumTimesInContainer(0)
+, Container(nullptr)
+{
+}
+
+FSampleTrackBase::FSampleTrackBase(const FName& InName)
+: Names({InName})
+, TrackIndex(INDEX_NONE)
+, ReferencedTrackIndex(INDEX_NONE)
+, ReferencedTimeIndicesRange({INDEX_NONE,INDEX_NONE})
+, ReferencedAtlasRange({INDEX_NONE,INDEX_NONE})
+, ReferencedValuesRange({INDEX_NONE,INDEX_NONE})
+, ScriptStruct(nullptr)
+, Mode(EMode_Invalid)
+, NumTimesInContainer(0)
+, Container(nullptr)
+{
+}
+
+int32 FSampleTrackBase::NumTimes() const
+{
+	return NumTimesInContainer;
+}
+
+int32 FSampleTrackBase::NumSamples() const
+{
+	switch(Mode)
+	{
+		case EMode_Singleton:
+		{
+			return 1;
+		}
+		case EMode_Sampled:
+		{
+			return TimeIndices.Num();
+		}
+		case EMode_Complete:
+		{
+			return NumTimes();
+		}
+		case EMode_Raw:
+		case EMode_Invalid:
+		default:
+		{
+			break;
+		}
+	}
+	return 0;
+}
+
+bool FSampleTrackBase::GetSampleIndexForTimeIndex(int32 InTimeIndex, int32& InOutSampleIndex) const
+{
+	switch(Mode)
+	{
+		case EMode_Singleton:
+		{
+			InOutSampleIndex = 0;
+			return true;
+		}
+		case EMode_Sampled:
+		{
+			InOutSampleIndex = FMath::Clamp(InOutSampleIndex, 0, TimeIndices.Num()-1);
+
+			if(TimeIndices.IsEmpty())
+			{
+				break;
+			}
+			if(!TimeIndices.IsValidIndex(InOutSampleIndex))
+			{
+				InOutSampleIndex = 0;
+			}
+			while(TimeIndices.IsValidIndex(InOutSampleIndex - 1) && TimeIndices[InOutSampleIndex] > InTimeIndex)
+			{
+				InOutSampleIndex--;
+			}
+			while(TimeIndices.IsValidIndex(InOutSampleIndex + 1) && TimeIndices[InOutSampleIndex + 1] <= InTimeIndex)
+			{
+				InOutSampleIndex++;
+			}
+			return true;
+		}
+		case EMode_Complete:
+		{
+			InOutSampleIndex = InTimeIndex;
+			return true;
+		}
+		case EMode_Invalid:
+		case EMode_Raw:
+		default:
+		{
+			break;
+		}
+	}
+	return false;
+}
+
+bool FSampleTrackBase::StoresValueForTimeIndex(int32 InTimeIndex) const
+{
+	switch(Mode)
+	{
+		case EMode_Singleton:
+		{
+			return InTimeIndex == 0;
+		}
+		case EMode_Sampled:
+		{
+			return TimeIndices.Contains(InTimeIndex);
+		}
+		case EMode_Complete:
+		{
+			return true;
+		}
+		case EMode_Invalid:
+		default:
+		{
+			break;
+		}
+	}
+	return false;
+}
+
+bool FSampleTrackBase::IsIdentical(const FSampleTrackBase* InOther, float InTolerance)
+{
+	if(IsReferenced() || InOther->IsReferenced())
+	{
+		return false;
+	}
+	if(GetTrackType() != InOther->GetTrackType())
+	{
+		return false;
+	}
+	if(GetMode() != InOther->GetMode())
+	{
+		return false;
+	}
+	if(NumTimes() != InOther->NumTimes())
+	{
+		return false;
+	}
+	if(NumSamples() != InOther->NumSamples())
+	{
+		return false;
+	}
+	if(GetMode() == EMode_Sampled)
+	{
+		if(TimeIndices.Num() != InOther->TimeIndices.Num())
+		{
+			return false;
+		}
+		for(int32 Index = 0; Index < TimeIndices.Num(); Index++)
+		{
+			if(TimeIndices[Index] != InOther->TimeIndices[Index])
+			{
+				return false;
+			}
+		}
+	}
+	if(Atlas.Num() != InOther->Atlas.Num())
+	{
+		return false;
+	}
+	for(int32 Index = 0; Index < Atlas.Num(); Index++)
+	{
+		if(Atlas[Index] != InOther->Atlas[Index])
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+void FSampleTrackBase::Reserve(int32 InSampleCount, int32 InValueCount)
+{
+	check(!IsReferenced());
+	TimeIndicesStorage.Reserve(InSampleCount);
+}
+
+void FSampleTrackBase::Reset()
+{
+	Mode = EMode_Invalid;
+	TimeIndicesStorage.Reset();
+	AtlasStorage.Reset(0);
+	NumTimesInContainer = 0;
+	ReferencedTrackIndex = INDEX_NONE;
+	ReferencedTimeIndicesRange = {INDEX_NONE, INDEX_NONE};
+	ReferencedAtlasRange = {INDEX_NONE, INDEX_NONE};
+	ReferencedValuesRange = {INDEX_NONE, INDEX_NONE};
+	UpdateTimeAndAtlasArrayViews();
+}
+
+void FSampleTrackBase::Shrink()
+{
+	if(Mode == EMode_Sampled || Mode == EMode_Raw)
+	{
+		TimeIndicesStorage.Shrink();
+	}
+	else
+	{
+		TimeIndicesStorage.Empty();
+	}
+	AtlasStorage.Shrink();
+	UpdateTimeAndAtlasArrayViews();
+}
+
+void FSampleTrackBase::Empty()
+{
+	TimeIndicesStorage.Empty();
+	AtlasStorage.Empty();
+	UpdateTimeAndAtlasArrayViews();
+}
+
+void FSampleTrackBase::Serialize(FArchive& InArchive)
+{
+	if(InArchive.IsLoading())
+	{
+		Reset();
+	}
+		
+	InArchive << Names;
+	InArchive << (uint8&)Mode;
+	InArchive << NumTimesInContainer;
+	InArchive << TrackIndex;
+	InArchive << ReferencedTrackIndex;
+	InArchive << ReferencedTimeIndicesRange;
+	InArchive << ReferencedAtlasRange;
+	InArchive << ReferencedValuesRange;
+
+	bool bHasScriptStruct = ScriptStruct != nullptr;
+	InArchive << bHasScriptStruct;
+	
+	if(InArchive.IsLoading())
+	{
+		if(bHasScriptStruct)
+		{
+			UScriptStruct* SerializedScriptStruct = nullptr;
+			InArchive << SerializedScriptStruct;
+			ScriptStruct = SerializedScriptStruct;
+		}
+		else
+		{
+			ScriptStruct = nullptr;
+		}
+	}
+	else
+	{
+		if(bHasScriptStruct)
+		{
+			UScriptStruct* ScriptStructToSerialize = const_cast<UScriptStruct*>(ScriptStruct);
+			InArchive << ScriptStructToSerialize;
+		}
+	}
+
+	switch(Mode)
+	{
+		// only sampled tracks require the indices array
+		case EMode_Sampled:
+		case EMode_Raw:
+		{
+			InArchive << TimeIndicesStorage;
+		}
+		default:
+		{
+			break;
+		}
+	}
+
+	InArchive << AtlasStorage;
+
+	if(InArchive.IsLoading())
+	{
+		UpdateTimeAndAtlasArrayViews();
+		Shrink();
+	}
+}
+
+const FSampleTrackBase* FSampleTrackBase::GetReferencedTrack() const
+{
+	check(IsReferenced());
+	check(Container);
+	check(ReferencedTrackIndex != INDEX_NONE);
+	if(Container->NumTracks() <= ReferencedTrackIndex)
+	{
+		return nullptr;
+	}
+	return Container->GetTrack(ReferencedTrackIndex).Get();
+}
+
+FSampleTrackBase* FSampleTrackBase::GetReferencedTrack()
+{
+	check(IsReferenced());
+	check(Container);
+	check(ReferencedTrackIndex != INDEX_NONE);
+	if(Container->NumTracks() <= ReferencedTrackIndex)
+	{
+		return nullptr;
+	}
+	return Container->GetTrack(ReferencedTrackIndex).Get();
+}
+
+void FSampleTrackBase::UpdateArrayViews()
+{
+	UpdateTimeAndAtlasArrayViews();
+}
+
+void FSampleTrackBase::UpdateTimeAndAtlasArrayViews()
+{
+	if(IsReferenced())
+	{
+		FSampleTrackBase* ReferencedTrack = GetReferencedTrack();
+		if(ReferencedTrack == nullptr)
+		{
+			TimeIndices = TArrayView<int32>();
+			Atlas = TArrayView<int32>();
+			return;
+		}
+
+		if(ReferencedTimeIndicesRange.Get<1>() <= 0)
+		{
+			TimeIndices = TArrayView<int32>();
+		}
+		else
+		{
+			check(ReferencedTrack->TimeIndicesStorage.IsValidIndex(ReferencedTimeIndicesRange.Get<0>()));
+			check(ReferencedTrack->TimeIndicesStorage.IsValidIndex(ReferencedTimeIndicesRange.Get<0>() + ReferencedTimeIndicesRange.Get<1>() - 1));
+		
+			TimeIndices = TArrayView<int32>(
+				ReferencedTrack->TimeIndicesStorage.GetData() + ReferencedTimeIndicesRange.Get<0>(),
+				ReferencedTimeIndicesRange.Get<1>());
+		}
+
+		if(ReferencedAtlasRange.Get<1>() <= 0)
+		{
+			Atlas = TArrayView<int32>();
+		}
+		else
+		{
+			check(ReferencedTrack->AtlasStorage.IsValidIndex(ReferencedAtlasRange.Get<0>()));
+			check(ReferencedTrack->AtlasStorage.IsValidIndex(ReferencedAtlasRange.Get<0>() + ReferencedAtlasRange.Get<1>() - 1));
+			
+			Atlas = TArrayView<int32>(
+				ReferencedTrack->AtlasStorage.GetData() + ReferencedAtlasRange.Get<0>(),
+				ReferencedAtlasRange.Get<1>());
+		}
+	}
+	else
+	{
+		TimeIndices = TArrayView<int32>(TimeIndicesStorage.GetData(), TimeIndicesStorage.Num());
+		Atlas = TArrayView<int32>(AtlasStorage.GetData(), AtlasStorage.Num());
+	}
+}
+
+bool FSampleTrackBase::UsesAtlas(int32 InAtlasIndex) const
+{
+	if(Atlas.IsEmpty())
+	{
+		return false;
+	}
+#if WITH_EDITOR	
+	if(InAtlasIndex != INDEX_NONE)
+	{
+		check(Atlas.IsValidIndex(InAtlasIndex));
+	}
+#endif
+	return true;
+}
+
+void FSampleTrackBase::AddTimeIndex(bool bOnlyIncreaseUpperBound)
+{
+	check(!IsReferenced());
+
+	if(!bOnlyIncreaseUpperBound)
+	{
+		TimeIndicesStorage.Add(NumTimesInContainer);
+		UpdateTimeAndAtlasArrayViews();
+	}
+	NumTimesInContainer++;
+
+	switch(Mode)
+	{
+		case EMode_Singleton:
+		case EMode_Sampled:
+		case EMode_Complete:
+		{
+			if(TimeIndices.Num() == NumTimesInContainer)
+			{
+				Mode = EMode_Complete;
+			}
+			else if(TimeIndices.Num() == 1)
+			{
+				Mode = EMode_Singleton;
+			}
+			else
+			{
+				Mode = EMode_Sampled;
+			}
+			break;
+		}
+		case EMode_Invalid:
+		default:
+		{
+			Mode = EMode_Singleton;
+			break;
+		}
+	}
+}
+
+int32 FSampleTrackBase::RemoveObsoleteTimes(int32 InNumSamplesToRemove, const TArray<bool>& InRemoveIndexMap, const TArray<int32>& InNewIndexMap)
+{
+	if(!IsValid() || IsReferenced())
+	{
+		return 0;
+	}
+
+	check(NumTimesInContainer == InRemoveIndexMap.Num());
+	check(NumTimesInContainer == InNewIndexMap.Num());
+	
+	if(InNumSamplesToRemove == 0)
+	{
+		return 0;
+	}
+
+	switch(Mode)
+	{
+		case EMode_Singleton:
+		{
+			// tracks can't be empty and still be valid.
+			// so we'll keep one value in here at all times (no pun intended).
+			break;
+		}
+		case EMode_Sampled:
+		{
+			int32 NumRemoved = TimeIndicesStorage.RemoveAll([InRemoveIndexMap](int32 TimeIndex)
+			{
+				return InRemoveIndexMap[TimeIndex];
+			});
+
+			for(int32& TimeIndex : TimeIndicesStorage)
+			{
+				if(InNewIndexMap[TimeIndex] != TimeIndex)
+				{
+					TimeIndex = InNewIndexMap[TimeIndex];
+				}
+			}
+
+			NumTimesInContainer = FMath::Max(1, NumTimesInContainer - InNumSamplesToRemove);
+			UpdateTimeAndAtlasArrayViews();
+			return NumRemoved;
+		}
+		case EMode_Complete:
+		{
+			// the indices array is empty - there's no need to shrink them,
+			// only the values have to be adapted.
+			return InNumSamplesToRemove;
+		}
+		case EMode_Invalid:
+		default:
+		{
+			checkNoEntry();
+			break;
+		}
+	}
+
+	return 0;
+}
+
+bool FSampleTrackBase::LocalizeValues()
+{
+	if(IsReferenced())
+	{
+		// first update all array views so that we can copy the data off of the raw track
+		UpdateArrayViews();
+
+		ReferencedTrackIndex = INDEX_NONE;
+		ReferencedTimeIndicesRange = {INDEX_NONE, INDEX_NONE};
+		ReferencedAtlasRange = {INDEX_NONE, INDEX_NONE};
+		ReferencedValuesRange = {INDEX_NONE, INDEX_NONE};
+		TimeIndicesStorage = TimeIndices;
+		AtlasStorage = Atlas;
+		UpdateTimeAndAtlasArrayViews();
+		return true;
+	}
+	return false;
+}
