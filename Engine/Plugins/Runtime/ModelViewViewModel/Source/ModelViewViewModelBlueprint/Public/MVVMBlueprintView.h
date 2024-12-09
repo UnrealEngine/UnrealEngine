@@ -64,6 +64,13 @@ public:
 	 */
 	UPROPERTY(EditAnywhere, Category = "View")
 	bool bInitializeEventsOnConstruct = true;
+	
+	/**
+	 * Create the view even when there are no view bindings or events.
+	 * If false, the view models will not be automatically available for use in blueprints if there are no bindings.
+	 */
+	UPROPERTY(EditAnywhere, Category = "View")
+	bool bCreateViewWithoutBindings = false;
 };
 
 /**

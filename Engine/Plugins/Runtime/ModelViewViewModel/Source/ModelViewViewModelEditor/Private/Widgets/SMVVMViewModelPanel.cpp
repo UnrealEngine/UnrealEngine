@@ -881,22 +881,11 @@ bool SMVVMViewModelPanel::RenameViewModelProperty(FGuid ViewModelGuid, const FTe
 
 EVisibility SMVVMViewModelPanel::GetWarningPanelVisibility() const
 {
-	if (!bDisableWarningPanel)
+	if (GetWarningMessage().IsEmpty())
 	{
-		if (UMVVMBlueprintView* WidgetBlueprint = WeakBlueprintView.Get())
-		{
-			if (WidgetBlueprint->GetNumBindings() == 0 && WidgetBlueprint->GetEvents().Num() == 0 && WidgetBlueprint->GetViewModels().Num() != 0)
-			{
-				return EVisibility::Visible;
-			}
-			if (!WidgetBlueprint->GetSettings()->bInitializeSourcesOnConstruct || !WidgetBlueprint->GetSettings()->bInitializeBindingsOnConstruct)
-			{
-				return EVisibility::Visible;
-			}
-		}
+		return EVisibility::Collapsed;
 	}
-
-	return EVisibility::Collapsed;
+	return EVisibility::Visible;
 }
 
 
@@ -906,9 +895,9 @@ FText SMVVMViewModelPanel::GetWarningMessage() const
 	{
 		if (UMVVMBlueprintView* WidgetBlueprint = WeakBlueprintView.Get())
 		{
-			if (WidgetBlueprint->GetNumBindings() == 0 && WidgetBlueprint->GetViewModels().Num() != 0)
+			if (WidgetBlueprint->GetNumBindings() == 0 && WidgetBlueprint->GetEvents().Num() == 0 && WidgetBlueprint->GetViewModels().Num() != 0 && !WidgetBlueprint->GetSettings()->bCreateViewWithoutBindings)
 			{
-				return LOCTEXT("NoBindingWarningDescription", "No view will be created for this widget. There are no bindings and there are no events. Your viewmodels won't be initialized.");
+				return LOCTEXT("NoBindingWarningDescription", "No view will be created for this widget. There are no bindings and there are no events. Your viewmodels won't be initialized. If you want to create the view anyway, choose the Create View Without Bindings option from the View Settings.");
 			}
 			if (!WidgetBlueprint->GetSettings()->bInitializeSourcesOnConstruct || !WidgetBlueprint->GetSettings()->bInitializeBindingsOnConstruct)
 			{

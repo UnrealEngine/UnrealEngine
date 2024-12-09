@@ -639,6 +639,12 @@ public:
 	{
 		return bListenToViewModelCollectionChanged;
 	}
+	
+	/** Should the view be created even when there are no bindings or events. */
+	[[nodiscard]] bool IsCreatedWithoutBindings() const
+	{
+		return bCreateViewWithoutBindings;
+	}
 
 	/** Get the container of all the bindings. */
 	[[nodiscard]] const FMVVMCompiledBindingLibrary& GetBindingLibrary() const
@@ -779,6 +785,9 @@ private:
 	
 	UPROPERTY()
 	bool bListenToViewModelCollectionChanged = false;
+	
+	UPROPERTY()
+	bool bCreateViewWithoutBindings = false;
 
 #if WITH_EDITORONLY_DATA
 	FDelegateHandle BlueprintCompiledHandle;
