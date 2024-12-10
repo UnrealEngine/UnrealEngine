@@ -183,8 +183,8 @@ FUpdateContextPrivate::FUpdateContextPrivate(UCustomizableObjectInstance& InInst
 
 	CapturedDescriptorHash = FDescriptorHash(Descriptor);
 	NumObjectComponents = LocalObject->GetComponentCount();
-	FirstLODAvailable = ModelResources.FirstLODAvailable;
-	FirstResidentLOD = ModelResources.NumLODsToStream;
+	FirstLODAvailable = ModelResources.ComponentFirstLODAvailable;
+	FirstResidentLOD = ModelResources.ComponentNumLODsToStream;
 	ComponentNames = ModelResources.ComponentNamesPerObjectComponent;
 	
 	MutableSystem = UCustomizableObjectSystem::GetInstance()->GetPrivate()->MutableSystem;	

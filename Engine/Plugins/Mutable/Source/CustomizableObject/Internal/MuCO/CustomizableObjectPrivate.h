@@ -1198,15 +1198,15 @@ struct FModelResources
 	
 	/** Max number of LODs in the compiled Model. */
 	UPROPERTY()
-	TMap<FName, uint8> NumLODsAvailable;
+	TMap<FName, uint8> ComponentLODs;
 
 	/** Max number of LODs to stream. Mutable will always generate at least one LOD. */
 	UPROPERTY()
-	TMap<FName, uint8> NumLODsToStream;
+	TMap<FName, uint8> ComponentNumLODsToStream;
 
 	/** First LOD available, some platforms may remove lower LODs when cooking, this MinLOD represents the first LOD we can generate */
 	UPROPERTY()
-	TMap<FName, uint8> FirstLODAvailable;
+	TMap<FName, uint8> ComponentFirstLODAvailable;
 
 	/** Name of all possible components. Index is the ObjectComponentIndex. */
 	UPROPERTY()
@@ -1671,6 +1671,8 @@ public:
 		ModelResourcesExtensionData,
 
 		LODsPerComponent,
+
+		LODsPerComponentTypeMismatch,
 
 		// -----<new versions can be added above this line>--------
 		LastCustomizableObjectVersion

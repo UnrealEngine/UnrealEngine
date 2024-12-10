@@ -775,9 +775,9 @@ void FModelResources::Serialize(FObjectAndNameAsStringProxyArchive& MemoryWriter
 	MemoryWriter << ClothingAssetsData;
 	MemoryWriter << ClothSharedConfigsData;
 
-	MemoryWriter << NumLODsAvailable;
-	MemoryWriter << NumLODsToStream;
-	MemoryWriter << FirstLODAvailable;
+	MemoryWriter << ComponentLODs;
+	MemoryWriter << ComponentNumLODsToStream;
+	MemoryWriter << ComponentFirstLODAvailable;
 
 	MemoryWriter << ComponentNamesPerObjectComponent;
 	MemoryWriter << ReleaseVersion;
@@ -937,9 +937,9 @@ bool FModelResources::Unserialize(FObjectAndNameAsStringProxyArchive& MemoryRead
 	MemoryReader << ClothingAssetsData;
 	MemoryReader << ClothSharedConfigsData;
 
-	MemoryReader << NumLODsAvailable;
-	MemoryReader << NumLODsToStream;
-	MemoryReader << FirstLODAvailable;
+	MemoryReader << ComponentLODs;
+	MemoryReader << ComponentNumLODsToStream;
+	MemoryReader << ComponentFirstLODAvailable;
 
 	MemoryReader << ComponentNamesPerObjectComponent;
 	MemoryReader << ReleaseVersion;
@@ -2113,7 +2113,7 @@ uint8 UCustomizableObjectPrivate::GetMinLODIndex(const FName& ComponentName) con
 	}
 
 	uint8 FirstLODAvailable = 0;
-	if (const uint8* Result = GetModelResources().FirstLODAvailable.Find(ComponentName))
+	if (const uint8* Result = GetModelResources().ComponentFirstLODAvailable.Find(ComponentName))
 	{
 		FirstLODAvailable = *Result;
 	}
