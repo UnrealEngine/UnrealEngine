@@ -803,7 +803,7 @@ namespace Chaos
 		ClosestManifoldPointIndex = INDEX_NONE;
 		Flags.bWasManifoldRestored = false;
 
-		if (!Flags.bCanRestoreManifold)
+		if (!Flags.bCanRestoreManifold || Flags.bModifierApplied)
 		{
 			return false;
 		}
