@@ -127,7 +127,7 @@ private:
 	TSharedRef<SWidget> GenerateConstraintDefaultWidget();
 	
 	/** Creates the constraint between the current selection and the picked actor. */
-	static void CreateConstraint(
+	static void OnParentPicked(
 		AActor* InParent,
 		const FOnConstraintCreated& InDelegate,
 		const ETransformConstraintType InConstraintType,
