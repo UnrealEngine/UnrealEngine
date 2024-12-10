@@ -29,4 +29,17 @@ namespace TedsAssetDataHelper
 
 		return StringToReturn;
 	}
+
+	FString RemoveAllFromLastSlash(const FString& InStringToModify)
+	{
+		int32 LastSlashToRemoveIndex = INDEX_NONE;
+		InStringToModify.FindLastChar(TEXT('/'), LastSlashToRemoveIndex);
+
+		if (LastSlashToRemoveIndex != INDEX_NONE)
+		{
+			return InStringToModify.Left(LastSlashToRemoveIndex);
+		}
+
+		return InStringToModify;
+	}
 }

@@ -11,10 +11,12 @@
 #include "Widgets/Text/STextBlock.h"
 
 void UAssetDataVirtualPathWidgetFactory::RegisterWidgetConstructors(IEditorDataStorageProvider& DataStorage,
-														IEditorDataStorageUiProvider& DataStorageUi) const
+	IEditorDataStorageUiProvider& DataStorageUi) const
 {
 	using namespace UE::Editor::DataStorage::Queries;
-	DataStorageUi.RegisterWidgetFactory<FAssetDataVirtualPathWidgetConstructor>(TEXT("General.Cell"), TColumn<FVirtualPathColumn_Experimental>());
+	DataStorageUi.RegisterWidgetFactory<FAssetDataVirtualPathWidgetConstructor>(
+		TEXT("General.Cell"),
+		TColumn<FVirtualPathColumn_Experimental>() || TColumn<FAssetPathColumn_Experimental>());
 }
 
 FAssetDataVirtualPathWidgetConstructor::FAssetDataVirtualPathWidgetConstructor()
@@ -26,22 +28,35 @@ TSharedPtr<SWidget> FAssetDataVirtualPathWidgetConstructor::CreateWidget(IEditor
 	IEditorDataStorageUiProvider* DataStorageUi, UE::Editor::DataStorage::RowHandle TargetRow, UE::Editor::DataStorage::RowHandle WidgetRow,
 	const UE::Editor::DataStorage::FMetaDataView& Arguments)
 {
-	UE::Editor::DataStorage::FAttributeBinder Binder(TargetRow, DataStorage);
 	static const FMargin ColumnItemPadding(5, 0, 5, 0);
 
-	const FVirtualPathColumn_Experimental* VirtualPathColumn = DataStorage->GetColumn<FVirtualPathColumn_Experimental>(TargetRow);
-	TAttribute<FText> VirtualPathView = FText::GetEmpty();
+	bool bIsAsset = DataStorage->HasColumns<FAssetTag>(TargetRow);
+	TAttribute<FText> PathText = FText::GetEmpty();
 
-	if (VirtualPathColumn)
+	if (bIsAsset)
 	{
-		const FString VirtualPathString = TedsAssetDataHelper::RemoveSlashFromStart(VirtualPathColumn->VirtualPath.ToString());
-		VirtualPathView = FText::FromString(VirtualPathString);
+		if (const FVirtualPathColumn_Experimental* VirtualPathColumn = DataStorage->GetColumn<FVirtualPathColumn_Experimental>(TargetRow))
+		{
+			FString VirtualPathString = VirtualPathColumn->VirtualPath.ToString();
+			VirtualPathString = TedsAssetDataHelper::RemoveSlashFromStart(VirtualPathString);
+			PathText = FText::FromString(VirtualPathString);
+		}
+	}
+	else
+	{
+		if (const FAssetPathColumn_Experimental* AssetPathColumn = DataStorage->GetColumn<FAssetPathColumn_Experimental>(TargetRow))
+		{
+			FString AssetPathString = AssetPathColumn->Path.ToString();
+			AssetPathString = TedsAssetDataHelper::RemoveSlashFromStart(AssetPathString);
+			AssetPathString = TedsAssetDataHelper::RemoveAllFromLastSlash(AssetPathString);
+			PathText = FText::FromString(AssetPathString);
+		}
 	}
 
 	return SNew(SBox)
 			.Padding(ColumnItemPadding)
 			[
 				SNew(STextBlock)
-				.Text(VirtualPathView)
+				.Text(PathText)
 			];
 }

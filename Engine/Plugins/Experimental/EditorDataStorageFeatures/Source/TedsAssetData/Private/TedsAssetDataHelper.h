@@ -8,4 +8,7 @@ namespace TedsAssetDataHelper
 {
 	/** Remove all / from the start of InStringToModify */
 	FString RemoveSlashFromStart(const FString& InStringToModify);
+
+	/** Remove Last / and successive char from InStringToModify */
+	FString RemoveAllFromLastSlash(const FString& InStringToModify);
 }

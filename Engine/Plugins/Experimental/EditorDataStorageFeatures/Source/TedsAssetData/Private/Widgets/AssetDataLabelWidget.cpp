@@ -49,12 +49,30 @@ TSharedPtr<SWidget> FAssetDataLabelWidgetConstructor::CreateWidget(IEditorDataSt
 
 		TAttribute<FSlateColor> ColorAndOpacityAttribute;
 		TAttribute<const FSlateBrush*> FolderImage;
-		TAttribute<FText> AssetName;
 
-		if (const FNameColumn* AssetNameColumn = DataStorage->GetColumn<FNameColumn>(TargetRow))
+		// Create the LabelWidget through its General Widget
+		static FName LabelPurposeName = TEXT("General.Cell");
+
+		TSharedPtr<FTypedElementWidgetConstructor> OutLabelWidgetConstructorPtr;
+
+		auto AssignLabelWidgetToColumn = [&OutLabelWidgetConstructorPtr] (TUniquePtr<FTypedElementWidgetConstructor> Constructor, TConstArrayView<TWeakObjectPtr<const UScriptStruct>>)
 		{
-			const FString AssetNameString = TedsAssetDataHelper::RemoveSlashFromStart(AssetNameColumn->Name.ToString());
-			AssetName = FText::FromString(AssetNameString);
+			OutLabelWidgetConstructorPtr = TSharedPtr<FTypedElementWidgetConstructor>(Constructor.Release());
+			return false;
+		};
+
+		TArray<TWeakObjectPtr<const UScriptStruct>> LabelColumns = GetLabelColumns();
+		DataStorageUi->CreateWidgetConstructors(LabelPurposeName, IEditorDataStorageUiProvider::EMatchApproach::ExactMatch, LabelColumns, Arguments, AssignLabelWidgetToColumn);
+
+		TSharedPtr<SWidget> LabelWidget = SNullWidget::NullWidget;
+		if (OutLabelWidgetConstructorPtr)
+		{
+			LabelWidget = DataStorageUi->ConstructWidget(WidgetRow, *OutLabelWidgetConstructorPtr, Arguments);
+		}
+
+		if (!LabelWidget.IsValid())
+		{
+			LabelWidget = SNullWidget::NullWidget;
 		}
 
 		// For assets, grab the color from the asset definition
@@ -122,20 +140,7 @@ TSharedPtr<SWidget> FAssetDataLabelWidgetConstructor::CreateWidget(IEditorDataSt
 					+SHorizontalBox::Slot()
 					.FillWidth(1.0f)
 					[
-						SNew(STextBlock)
-						.Text(AssetName)
-						.ToolTipText(Binder.BindTextFormat(
-										LOCTEXT("AssetLabelTooltip", 
-											"{Name}\n\nVirtual path: {VirtualPath}\n  Asset path: {AssetPath}\n  Verse path: {VersePath}"))
-										.Arg(TEXT("Name"), &FNameColumn::Name)
-										.Arg(TEXT("VirtualPath"), &FVirtualPathColumn_Experimental::VirtualPath, LOCTEXT("PathNotSet", "<not set>"))
-										.Arg(TEXT("AssetPath"), &FAssetPathColumn_Experimental::Path, LOCTEXT("PathNotSet", "<not set>"))
-										.Arg(TEXT("VersePath"), &FVersePathColumn::VersePath, 
-											[](const UE::Core::FVersePath& Path) 
-											{
-												return FText::FromStringView(Path.AsStringView());
-											}, 
-											LOCTEXT("PathNotSet", "<not set>")))
+						LabelWidget.ToSharedRef()
 					]
 				];
 	}
@@ -143,6 +148,12 @@ TSharedPtr<SWidget> FAssetDataLabelWidgetConstructor::CreateWidget(IEditorDataSt
 	{
 		return SNullWidget::NullWidget;
 	}
+}
+
+TArray<TWeakObjectPtr<const UScriptStruct>> FAssetDataLabelWidgetConstructor::GetLabelColumns()
+{
+	static TArray<TWeakObjectPtr<const UScriptStruct>> LabelColumns({ TWeakObjectPtr(FNameColumn::StaticStruct()) });
+	return LabelColumns;
 }
 
 #undef LOCTEXT_NAMESPACE

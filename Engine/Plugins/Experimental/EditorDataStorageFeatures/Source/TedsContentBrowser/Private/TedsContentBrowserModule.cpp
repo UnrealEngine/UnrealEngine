@@ -14,6 +14,7 @@
 #include "QueryStack/FQueryStackNode_RowView.h"
 #include "TedsAlertColumns.h"
 #include "TedsAssetDataColumns.h"
+#include "Elements/Columns/TypedElementFolderColumns.h"
 #include "Elements/Columns/TypedElementMiscColumns.h"
 #include "Widgets/STedsTableViewer.h"
 #include "Widgets/Views/SListView.h"
@@ -147,10 +148,10 @@ namespace UE::Editor::ContentBrowser
 		// Create the table viewer widget
 		TableViewer = SNew(STedsTableViewer)
 					.QueryStack(RowQueryStack)
-					.CellWidgetPurposes({TEXT("General.RowLabel"), TEXT("General.Cell")})
+					.CellWidgetPurposes({TEXT("ContentBrowser.RowLabel"), TEXT("General.RowLabel"), TEXT("General.Cell")})
 					// Default list of columns to display
 					.Columns({ FNameColumn::StaticStruct(), FTedsAlertColumn::StaticStruct(),
-						FAssetClassColumn::StaticStruct(), FAssetTag::StaticStruct(), FAssetPathColumn_Experimental::StaticStruct(),
+						FAssetClassColumn::StaticStruct(), FAssetTag::StaticStruct(), FFolderTag::StaticStruct(), FAssetPathColumn_Experimental::StaticStruct(),
 						FDiskSizeColumn::StaticStruct(), FVirtualPathColumn_Experimental::StaticStruct(), DynamicSkeletalMeshSkeletonColumn })
 					.ListSelectionMode(ESelectionMode::Multi)
 					.OnSelectionChanged_Lambda([this](RowHandle Row)
