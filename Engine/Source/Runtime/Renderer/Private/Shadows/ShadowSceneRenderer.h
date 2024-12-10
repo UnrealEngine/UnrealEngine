@@ -137,7 +137,15 @@ private:
 
 	UE::Tasks::FTask RendererSetupTask;
 
-	FVirtualShadowMapProjectionShaderData GetLocalLightProjectionShaderData(float ResolutionLODBiasLocal, const FProjectedShadowInfo* ProjectedShadowInfo, int32 MapIndex) const;
+	FVirtualShadowMapProjectionShaderData GetLocalLightProjectionShaderData(
+		float ResolutionLODBiasLocal,
+		const FProjectedShadowInfo* ProjectedShadowInfo,
+		int32 MapIndex) const;
+
+	 void UpdateLocalLightProjectionShaderDataMatrices(
+		const FProjectedShadowInfo* ProjectedShadowInfo,
+		int32 MapIndex,
+		FVirtualShadowMapProjectionShaderData* OutProjectionShaderData) const;
 
 	void CreateNaniteRenderPasses(
 		FRDGBuilder& GraphBuilder,

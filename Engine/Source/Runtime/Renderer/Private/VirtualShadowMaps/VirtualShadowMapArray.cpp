@@ -3886,11 +3886,7 @@ void FVirtualShadowMapArray::AddRenderViewsClipmap(
 			// If we're going to generate a new HZB this frame, save the associated metadata
 			if (bUpdateHZBMetaData)
 			{
-				FVirtualShadowMapHZBMetadata HZBMeta;
-				HZBMeta.TargetLayerIndex = Params.TargetLayerIndex;
-				HZBMeta.ViewMatrices = Params.ViewMatrices;
-				HZBMeta.ViewRect = Params.ViewRect;
-				LevelEntry.CurrentHZBMetadata = HZBMeta;
+				LevelEntry.UpdateHZBMetadata(Params.ViewMatrices, Params.ViewRect, Params.TargetLayerIndex);
 			}
 		}
 
@@ -3971,11 +3967,7 @@ void FVirtualShadowMapArray::AddRenderViewsLocal(
 			// If we're going to generate a new HZB this frame, save the associated metadata
 			if (bUpdateHZBMetaData)
 			{
-				FVirtualShadowMapHZBMetadata HZBMeta;
-				HZBMeta.TargetLayerIndex = Params.TargetLayerIndex;
-				HZBMeta.ViewMatrices = Params.ViewMatrices;
-				HZBMeta.ViewRect = Params.ViewRect;
-				LevelEntry.CurrentHZBMetadata = HZBMeta;
+				LevelEntry.UpdateHZBMetadata(Params.ViewMatrices, Params.ViewRect, Params.TargetLayerIndex);
 			}
 		}
 

@@ -134,13 +134,6 @@ struct FVirtualShadowMapProjectionShaderData
 };
 static_assert(sizeof(FVirtualShadowMapProjectionShaderData) == (16*18), "FVirtualShadowMapProjectionShaderData does not match size in shader. See VirtualShadowMapProjectionStructs.ush.");
 
-struct FVirtualShadowMapHZBMetadata
-{
-	FViewMatrices ViewMatrices;
-	FIntRect	  ViewRect;
-	uint32		  TargetLayerIndex = INDEX_NONE;
-};
-
 BEGIN_SHADER_PARAMETER_STRUCT(FVirtualShadowMapPerViewParameters, )
 	// Light grid with only the lights that have VSMs present
 	// Still references the original indices from the global light grid

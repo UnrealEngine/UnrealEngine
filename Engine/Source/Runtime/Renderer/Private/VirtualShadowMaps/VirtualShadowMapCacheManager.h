@@ -28,6 +28,15 @@ struct FVirtualShadowMapInstanceRange
 	bool bMarkAsDynamic;					// If true, swaps the primitive/instance to dynamic caching
 };
 
+struct FVirtualShadowMapHZBMetadata
+{
+	// See UpdatePrevHZBMetadata if you modify fields here
+	FViewMatrices ViewMatrices;
+	FIntRect	  ViewRect;
+	uint32		  TargetLayerIndex = INDEX_NONE;
+	bool          bMatricesDirty = true;
+};
+
 #define VSM_LOG_INVALIDATIONS 0
 
 class FVirtualShadowMapCacheEntry
@@ -52,6 +61,18 @@ public:
 		double WPODistanceDisabledThreshold);
 
 	void SetHZBViewParams(Nanite::FPackedViewParams& OutParams);
+
+	void UpdateHZBMetadata(const FViewMatrices& ViewMatrices, const FIntRect& ViewRect, uint32 TargetLayerIndex);
+
+	void UpdatePrevHZBMetadata()
+	{
+		PrevHZBMetadata.TargetLayerIndex = CurrentHZBMetadata.TargetLayerIndex;
+		PrevHZBMetadata.ViewRect = CurrentHZBMetadata.ViewRect;
+		if (CurrentHZBMetadata.bMatricesDirty)
+		{
+			PrevHZBMetadata.ViewMatrices = CurrentHZBMetadata.ViewMatrices;
+		}
+	}
 
 	// Previous frame data
 	FVirtualShadowMapHZBMetadata PrevHZBMetadata;
@@ -97,12 +118,12 @@ public:
 
 	void MarkRendered(int32 FrameIndex) { Current.RenderedFrameNumber = FrameIndex; }
 	int32 GetLastScheduledFrameNumber() const { return Prev.ScheduledFrameNumber; }
-	void UpdateClipmap(const FVector& LightDirection, int FirstLevelx, bool bForceInvalidate);
+	void UpdateClipmap(const FVector& LightDirection, int FirstLevel, bool bForceInvalidate);
 
 	/**
 	 * Returns true if the cache entry is valid (has previous state).
 	 */
-	bool UpdateLocal(
+	void UpdateLocal(
 		const FProjectedShadowInitializer &InCacheKey,
 		const FVector& NewLightOrigin,
 		const float NewLightRadius,
@@ -110,10 +131,9 @@ public:
 		bool bCacheEnabled,
 		bool bAllowInvalidation);
 
-	/**
-	 * Mark as invalid, i.e., needing rendering.
-	 */
-	void Invalidate();
+	void Invalidate() { Prev.RenderedFrameNumber = -1; }
+
+	bool IsInvalidated() const { return Prev.RenderedFrameNumber < 0; }
 
 	bool AffectsBounds(const FBoxSphereBounds& Bounds) const
 	{
@@ -155,7 +175,13 @@ public:
 	float LightRadius = -1.0f;		// Negative means infinite
 
 private:
-	FProjectedShadowInitializer LocalCacheKey;
+	struct FLocalLightCacheKey
+	{
+		FMatrix WorldToLight;
+		FVector PreShadowTranslation;
+	};
+	FLocalLightCacheKey LocalCacheKey;
+
 	struct FClipmapCacheKey
 	{
 		FVector LightDirection;

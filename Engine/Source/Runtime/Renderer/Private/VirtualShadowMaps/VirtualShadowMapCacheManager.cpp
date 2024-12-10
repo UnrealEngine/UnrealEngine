@@ -183,7 +183,7 @@ void FVirtualShadowMapCacheEntry::UpdateClipmapLevel(
 {
 	int32 PrevVirtualShadowMapId = CurrentVirtualShadowMapId;
 	FInt64Point PrevPageSpaceLocation = Clipmap.PageSpaceLocation;
-	PrevHZBMetadata = CurrentHZBMetadata;
+	UpdatePrevHZBMetadata();
 
 	bool bCacheValid = (PrevVirtualShadowMapId != INDEX_NONE);
 	
@@ -250,10 +250,7 @@ void FVirtualShadowMapCacheEntry::Update(
 {
 	// Swap previous frame data over.
 	int32 PrevVirtualShadowMapId = CurrentVirtualShadowMapId;
-
-	// TODO: This is pretty wrong specifically for unreferenced lights, as the VSM IDs will have changed and not been updated since
-	// this gets updated by rendering! Need to figure out a better way to track this data, and probably not here...
-	PrevHZBMetadata = CurrentHZBMetadata;
+	UpdatePrevHZBMetadata();
 	
 	bool bCacheValid = (PrevVirtualShadowMapId != INDEX_NONE);
 
@@ -288,6 +285,24 @@ void FVirtualShadowMapCacheEntry::SetHZBViewParams(Nanite::FPackedViewParams& Ou
 	OutParams.Flags |= NANITE_VIEW_FLAG_HZBTEST;
 }
 
+void FVirtualShadowMapCacheEntry::UpdateHZBMetadata(const FViewMatrices& ViewMatrices, const FIntRect& ViewRect, uint32 TargetLayerIndex)
+{
+	CurrentHZBMetadata.ViewRect = ViewRect;
+	CurrentHZBMetadata.TargetLayerIndex = TargetLayerIndex;
+
+	// As this structure has grown a lot, we try to avoid updating it if we don't have to
+	// For shadows, this should be a reasonable test of the relevant parameters that could change
+	// TODO: This test is very similar to the tests we do for whether caching is valid; could probably share the two better with some refactoring
+	CurrentHZBMetadata.bMatricesDirty =
+		ViewMatrices.GetPreViewTranslation() != CurrentHZBMetadata.ViewMatrices.GetPreViewTranslation() ||
+		ViewMatrices.GetTranslatedViewProjectionMatrix() != CurrentHZBMetadata.ViewMatrices.GetTranslatedViewProjectionMatrix();
+
+	if (CurrentHZBMetadata.bMatricesDirty)
+	{
+		CurrentHZBMetadata.ViewMatrices = ViewMatrices;
+	}
+}
+
 void FVirtualShadowMapPerLightCacheEntry::UpdateClipmap(const FVector& LightDirection, int FirstLevel, bool bForceInvalidate)
 {
 	Prev.RenderedFrameNumber = FMath::Max(Prev.RenderedFrameNumber, Current.RenderedFrameNumber);
@@ -315,7 +330,7 @@ void FVirtualShadowMapPerLightCacheEntry::UpdateClipmap(const FVector& LightDire
 	LightRadius = -1.0f;
 }
 
-bool FVirtualShadowMapPerLightCacheEntry::UpdateLocal(
+void FVirtualShadowMapPerLightCacheEntry::UpdateLocal(
 	const FProjectedShadowInitializer& InCacheKey,
 	const FVector& NewLightOrigin,
 	const float NewLightRadius,
@@ -328,16 +343,20 @@ bool FVirtualShadowMapPerLightCacheEntry::UpdateLocal(
 	Prev.RenderedFrameNumber = FMath::Max(Prev.RenderedFrameNumber, Current.RenderedFrameNumber);
 	Prev.ScheduledFrameNumber = FMath::Max(Prev.ScheduledFrameNumber, Current.ScheduledFrameNumber);
 
+	const bool bLightMoved = 
+		LocalCacheKey.PreShadowTranslation != InCacheKey.PreShadowTranslation ||
+		LocalCacheKey.WorldToLight != InCacheKey.WorldToLight;
+
+	LocalCacheKey.PreShadowTranslation = InCacheKey.PreShadowTranslation;
+	LocalCacheKey.WorldToLight = InCacheKey.WorldToLight;
+
 	// Check cache validity based of shadow setup
 	// If it is a distant light, we want to let the time-share perform the invalidation.
-	if (!bCacheEnabled
-		|| (bAllowInvalidation && !LocalCacheKey.IsCachedShadowValid(InCacheKey)))
+	if (!bCacheEnabled || (bAllowInvalidation && bLightMoved))
 	{
-		// TODO: track invalidation state somehow for later.
 		Prev.RenderedFrameNumber = -1;
 		//UE_LOG(LogRenderer, Display, TEXT("Invalidated!"));
 	}
-	LocalCacheKey = InCacheKey;
 
 	// On transition between uncached <-> cached we must invalidate since the static pages may not be initialized
 	bool bNewIsUncached = Prev.RenderedFrameNumber < 0;
@@ -358,8 +377,6 @@ bool FVirtualShadowMapPerLightCacheEntry::UpdateLocal(
 	bIsUncached = bNewIsUncached;
 	LightOrigin = NewLightOrigin;
 	LightRadius = NewLightRadius;
-
-	return Prev.RenderedFrameNumber >= 0;
 }
 
 void FVirtualShadowMapArrayCacheManager::FShadowInvalidatingInstancesImplementation::AddPrimitive(const FPrimitiveSceneInfo* PrimitiveSceneInfo)
@@ -374,11 +391,6 @@ void FVirtualShadowMapArrayCacheManager::FShadowInvalidatingInstancesImplementat
 		int32(InstanceSceneDataOffset),
 		int32(NumInstanceSceneDataEntries),
 		true});
-}
-
-void FVirtualShadowMapPerLightCacheEntry::Invalidate()
-{
-	Prev.RenderedFrameNumber = -1;
 }
 
 static uint32 EncodeInstanceInvalidationPayload(int32 VirtualShadowMapId, uint32 Flags = VSM_INVALIDATION_PAYLOAD_FLAG_NONE)

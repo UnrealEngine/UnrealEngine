@@ -250,38 +250,22 @@ static float GetResolutionLODBiasLocal(float LightMobilityFactor, float LightLOD
 		LightMobilityFactor) + LightLODBias;
 }
 
-FVirtualShadowMapProjectionShaderData FShadowSceneRenderer::GetLocalLightProjectionShaderData(
-	float ResolutionLODBiasLocal,
+void FShadowSceneRenderer::UpdateLocalLightProjectionShaderDataMatrices(
 	const FProjectedShadowInfo* ProjectedShadowInfo,
-	int32 MapIndex) const
+	int32 MapIndex,
+	FVirtualShadowMapProjectionShaderData* OutProjectionShaderData) const
 {
-	TSharedPtr<FVirtualShadowMapPerLightCacheEntry> CacheEntry = ProjectedShadowInfo->VirtualShadowMapPerLightCacheEntry;
-	check(CacheEntry.IsValid());
-
-	int32 VirtualShadowMapId = ProjectedShadowInfo->VirtualShadowMapId + MapIndex;
-	bool bIsSinglePageSM = FVirtualShadowMapArray::IsSinglePage(VirtualShadowMapId);
-	check(VirtualShadowMapId != INDEX_NONE && CacheEntry->bIsDistantLight == bIsSinglePageSM);
-
-	uint32 Flags = CacheEntry->IsUncached() ? VSM_PROJ_FLAG_UNCACHED : 0U;
-
 	const FViewMatrices ViewMatrices = ProjectedShadowInfo->GetShadowDepthRenderingViewMatrices(MapIndex, true);
 	const FDFVector3 PreViewTranslation(ProjectedShadowInfo->PreShadowTranslation);
 
-	FVirtualShadowMapProjectionShaderData Data; 
-	Data.ShadowViewToClipMatrix					= FMatrix44f(ViewMatrices.GetProjectionMatrix());
-	Data.TranslatedWorldToShadowUVMatrix		= FMatrix44f(CalcTranslatedWorldToShadowUVMatrix( ViewMatrices.GetTranslatedViewMatrix(), ViewMatrices.GetProjectionMatrix() ));
-	Data.TranslatedWorldToShadowUVNormalMatrix	= FMatrix44f(CalcTranslatedWorldToShadowUVNormalMatrix( ViewMatrices.GetTranslatedViewMatrix(), ViewMatrices.GetProjectionMatrix() ));
-	Data.PreViewTranslationHigh					= PreViewTranslation.High;
-	Data.PreViewTranslationLow					= PreViewTranslation.Low;
-	Data.LightType								= ProjectedShadowInfo->GetLightSceneInfo().Proxy->GetLightType();
-	Data.LightSourceRadius						= ProjectedShadowInfo->GetLightSceneInfo().Proxy->GetSourceRadius();
-	Data.ResolutionLodBias						= ResolutionLODBiasLocal;
-	Data.LightRadius							= ProjectedShadowInfo->GetLightSceneInfo().Proxy->GetRadius();
-	Data.LightDirection                         = FVector3f(0, 0, 0);	// Unused for local lights
-	Data.Flags									= Flags;
-	Data.TexelDitherScale						= ProjectedShadowInfo->GetLightSceneInfo().Proxy->GetVSMTexelDitherScale();
+	OutProjectionShaderData->ShadowViewToClipMatrix						= FMatrix44f(ViewMatrices.GetProjectionMatrix());
+	OutProjectionShaderData->TranslatedWorldToShadowUVMatrix			= FMatrix44f(CalcTranslatedWorldToShadowUVMatrix( ViewMatrices.GetTranslatedViewMatrix(), ViewMatrices.GetProjectionMatrix() ));
+	OutProjectionShaderData->TranslatedWorldToShadowUVNormalMatrix		= FMatrix44f(CalcTranslatedWorldToShadowUVNormalMatrix( ViewMatrices.GetTranslatedViewMatrix(), ViewMatrices.GetProjectionMatrix() ));
+	OutProjectionShaderData->PreViewTranslationHigh						= PreViewTranslation.High;
+	OutProjectionShaderData->PreViewTranslationLow						= PreViewTranslation.Low;
 
-	return Data;
+	OutProjectionShaderData->LightDirection								= FVector3f(0, 0, 0);	// Unused for local lights
+	OutProjectionShaderData->ClipmapLevel_ClipmapLevelCountRemaining	= -1;					// Not a clipmap
 }
 
 /**
@@ -385,9 +369,9 @@ TSharedPtr<FVirtualShadowMapPerLightCacheEntry> FShadowSceneRenderer::AddLocalLi
 
 	const int32 NumMaps = ProjectedShadowInitializer.bOnePassPointLightShadow ? 6 : 1;
 	TSharedPtr<FVirtualShadowMapPerLightCacheEntry> PerLightCacheEntry = CacheManager->FindCreateLightCacheEntry(LightSceneInfo->Id, 0, NumMaps);
-			
 	LocalLightShadowFrameSetup.PerLightCacheEntry = PerLightCacheEntry;
-	bool bIsCached = PerLightCacheEntry->UpdateLocal(
+
+	PerLightCacheEntry->UpdateLocal(
 		ProjectedShadowInitializer,
 		LightSceneProxy->GetOrigin(),
 		LightSceneProxy->GetRadius(),
@@ -395,7 +379,7 @@ TSharedPtr<FVirtualShadowMapPerLightCacheEntry> FShadowSceneRenderer::AddLocalLi
 		CacheManager->IsCacheEnabled(),
 		!bShouldForceTimeSliceDistantUpdate);
 
-	if (bIsCached && bIsDistantLight && PerLightCacheEntry->Prev.ScheduledFrameNumber == Scene.GetFrameNumber())
+	if (bIsDistantLight && PerLightCacheEntry->Prev.ScheduledFrameNumber == Scene.GetFrameNumber())
 	{
 		PerLightCacheEntry->Invalidate();
 	}
@@ -406,17 +390,38 @@ TSharedPtr<FVirtualShadowMapPerLightCacheEntry> FShadowSceneRenderer::AddLocalLi
 	ProjectedShadowInfo->VirtualShadowMapPerLightCacheEntry = PerLightCacheEntry;
 	ProjectedShadowInfo->bShouldRenderVSM = !PerLightCacheEntry->IsFullyCached();
 
-	uint32 PackedCullingViewId = FVirtualShadowMapProjectionShaderData::PackCullingViewId(SceneRenderer.Views[ClosestCullingViewIndex].GPUSceneViewId, SceneRenderer.Views[ClosestCullingViewIndex].PersistentViewId);
-
-	for (int32 Index = 0; Index < NumMaps; ++Index)
 	{
-		const int32 FaceVirtualShadowMapId = VirtualShadowMapId + Index;
-		FVirtualShadowMapCacheEntry& VirtualSmCacheEntry = PerLightCacheEntry->ShadowMapEntries[Index];
-		VirtualSmCacheEntry.Update(VirtualShadowMapArray, *PerLightCacheEntry, FaceVirtualShadowMapId);
-		// Update projection data
-		VirtualSmCacheEntry.ProjectionData = GetLocalLightProjectionShaderData(ResolutionLODBiasLocal, ProjectedShadowInfo, Index);
-		VirtualSmCacheEntry.ProjectionData.MinMipLevel = MinMipLevel;
-		VirtualSmCacheEntry.ProjectionData.PackedCullingViewId = PackedCullingViewId;
+		uint32 PackedCullingViewId = FVirtualShadowMapProjectionShaderData::PackCullingViewId(SceneRenderer.Views[ClosestCullingViewIndex].GPUSceneViewId, SceneRenderer.Views[ClosestCullingViewIndex].PersistentViewId);
+		uint32 Flags = PerLightCacheEntry->IsUncached() ? VSM_PROJ_FLAG_UNCACHED : 0U;
+		const FLightSceneProxy* Proxy = ProjectedShadowInfo->GetLightSceneInfo().Proxy;
+
+		// For now just tie this to whether anything has invalidated the light (including movement)
+		// This is slightly over-conservative but catches the important cases
+		const bool bUpdateMatrices = PerLightCacheEntry->IsInvalidated();
+
+		for (int32 Index = 0; Index < NumMaps; ++Index)
+		{
+			const int32 FaceVirtualShadowMapId = VirtualShadowMapId + Index;
+			FVirtualShadowMapCacheEntry& VirtualSmCacheEntry = PerLightCacheEntry->ShadowMapEntries[Index];
+			VirtualSmCacheEntry.Update(VirtualShadowMapArray, *PerLightCacheEntry, FaceVirtualShadowMapId);
+
+			FVirtualShadowMapProjectionShaderData& ProjectionData = VirtualSmCacheEntry.ProjectionData;
+
+			if (bUpdateMatrices)
+			{
+				UpdateLocalLightProjectionShaderDataMatrices(ProjectedShadowInfo, Index, &ProjectionData);
+			}
+
+			// TODO: All of this is per-light data; splitting this out to a separate structure could help
+			ProjectionData.LightType			= Proxy->GetLightType();
+			ProjectionData.LightSourceRadius	= Proxy->GetSourceRadius();	
+			ProjectionData.LightRadius			= Proxy->GetRadius();
+			ProjectionData.TexelDitherScale		= Proxy->GetVSMTexelDitherScale();
+			ProjectionData.ResolutionLodBias	= ResolutionLODBiasLocal;
+			ProjectionData.Flags				= Flags;
+			ProjectionData.MinMipLevel			= MinMipLevel;
+			ProjectionData.PackedCullingViewId	= PackedCullingViewId;
+		}
 	}
 
 	FLightOcclusionType OcclusionType = GetLightOcclusionType(*LightSceneInfo->Proxy, SceneRenderer.ViewFamily);
