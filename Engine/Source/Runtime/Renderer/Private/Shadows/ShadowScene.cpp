@@ -115,6 +115,7 @@ void FShadowScene::PostLightsUpdate(FRDGBuilder& GraphBuilder, const FLightScene
 
 void FShadowScene::PostSceneUpdate(const FScenePreUpdateChangeSet &ScenePreUpdateChangeSet, const FScenePostUpdateChangeSet &ScenePostUpdateChangeSet)
 {
+	// Note: if moving this to an async task, also make sure to properly sync/depend any use of `AlwaysInvalidatingPrimitives` (which is exposed in GetAlwaysInvalidatingPrimitives)
 	for (FPrimitiveSceneInfo* PrimitiveSceneInfo : ScenePreUpdateChangeSet.RemovedPrimitiveSceneInfos)
 	{
 		if (PrimitiveSceneInfo->Proxy->GetShadowCacheInvalidationBehavior() == EShadowCacheInvalidationBehavior::Always)
@@ -252,4 +253,9 @@ void FShadowScene::DebugRender(TArrayView<FViewInfo> Views)
 	}
 
 #endif
+}
+
+void FShadowScene::WaitForSceneLightsUpdateTask()
+{
+	SceneChangeUpdateTask.Wait();
 }

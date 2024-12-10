@@ -50,6 +50,11 @@ public:
 	// List of always invalidating primitives, if this gets too popular perhaps a TSet or some such is more appropriate for performance scaling.
 	TArrayView<FPrimitiveSceneInfo*> GetAlwaysInvalidatingPrimitives() { return AlwaysInvalidatingPrimitives; }
 
+	/**
+	 * Wait for any scene update task started in the PostLightsUpdate.
+	 */
+	void WaitForSceneLightsUpdateTask();
+
 private:
 	friend class FShadowSceneRenderer;
 
