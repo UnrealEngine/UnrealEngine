@@ -635,7 +635,11 @@ void BuildMetalShaderOutput(
 		Ar.Serialize((void*)USFSource, SourceLen + 1 - (USFSource - InShaderSource));
 		
 		ShaderOutput.ModifiedShaderSource = MetalCode;
-		ShaderOutput.NumInstructions = NumLines;
+		
+		if(!bBindlessEnabled)
+		{
+			ShaderOutput.NumInstructions = NumLines;
+		}
 		ShaderOutput.NumTextureSamplers = Header.Bindings.NumSamplers;
 		ShaderOutput.bSucceeded = true;
 	}
@@ -836,7 +840,10 @@ void BuildMetalShaderOutput(
 		}
 
 		ShaderOutput.ModifiedShaderSource = MetalCode;
-		ShaderOutput.NumInstructions = NumLines;
+		if(!bBindlessEnabled)
+		{
+			ShaderOutput.NumInstructions = NumLines;
+		}
 		ShaderOutput.bSucceeded = bSucceeded;
 	}
 }
