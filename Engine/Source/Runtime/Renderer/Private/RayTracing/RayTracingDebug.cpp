@@ -1634,7 +1634,7 @@ void FDeferredShadingSceneRenderer::RenderRayTracingDebug(FRDGBuilder& GraphBuil
 	FRDGTextureRef OutputDepthTexture = GraphBuilder.CreateTexture(OutputDepthTextureDesc, TEXT("RayTracingDebug::Depth"));
 	RayGenParameters->OutputDepth = GraphBuilder.CreateUAV(OutputDepthTexture);
 
-	if (Lumen::UseFarField(ViewFamily))
+	if (Lumen::UseFarField(ViewFamily) || MegaLights::UseFarField(ViewFamily))
 	{
 		RayGenParameters->MaxTraceDistance = Lumen::GetMaxTraceDistance(View);
 		RayGenParameters->FarFieldMaxTraceDistance = Lumen::GetFarFieldMaxTraceDistance();

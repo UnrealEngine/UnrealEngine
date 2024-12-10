@@ -48,7 +48,7 @@ namespace MegaLights
 	bool UseInlineHardwareRayTracing(const FSceneViewFamily& ViewFamily);
 	bool ShouldCompileShaders(EShaderPlatform ShaderPlatform);
 
-	bool UseFarField();
+	bool UseFarField(const FSceneViewFamily& ViewFamily);
 
 	bool UseVolume();
 

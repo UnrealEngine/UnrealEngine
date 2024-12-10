@@ -214,9 +214,9 @@ namespace MegaLights
 		return false;
 	}
 
-	bool UseFarField()
+	bool UseFarField(const FSceneViewFamily& ViewFamily)
 	{
-		return CVarMegaLightsHardwareRayTracingFarField.GetValueOnRenderThread() != 0;
+		return UseHardwareRayTracing(ViewFamily) && CVarMegaLightsHardwareRayTracingFarField.GetValueOnRenderThread() != 0;
 	}
 
 	bool UseScreenTraces()
@@ -755,7 +755,7 @@ IMPLEMENT_GLOBAL_SHADER(FVirtualShadowMapTraceLightSamplesCS, "/Engine/Private/M
 void FDeferredShadingSceneRenderer::PrepareMegaLightsHardwareRayTracing(const FViewInfo& View, TArray<FRHIRayTracingShader*>& OutRayGenShaders)
 {
 	const bool bEvaluateMaterials = CVarMegaLightsHardwareRayTracingEvaluateMaterialMode.GetValueOnRenderThread() > 0;
-	const bool bUseFarField = MegaLights::UseFarField(); // #ml_todo: check if far field has any instances
+	const bool bUseFarField = MegaLights::UseFarField(*View.Family); // #ml_todo: check if far field has any instances
 
 	if (MegaLights::UseHardwareRayTracing(*View.Family) && bEvaluateMaterials)
 	{
@@ -780,7 +780,7 @@ void FDeferredShadingSceneRenderer::PrepareMegaLightsHardwareRayTracing(const FV
 void FDeferredShadingSceneRenderer::PrepareMegaLightsHardwareRayTracingLumenMaterial(const FViewInfo& View, TArray<FRHIRayTracingShader*>& OutRayGenShaders)
 {
 	const bool bEvaluateMaterials = CVarMegaLightsHardwareRayTracingEvaluateMaterialMode.GetValueOnRenderThread() > 0;
-	const bool bUseFarField = MegaLights::UseFarField(); // #ml_todo: check if far field has any instances
+	const bool bUseFarField = MegaLights::UseFarField(*View.Family); // #ml_todo: check if far field has any instances
 
 	if (MegaLights::UseHardwareRayTracing(*View.Family) && !MegaLights::UseInlineHardwareRayTracing(*View.Family))
 	{
@@ -837,7 +837,7 @@ namespace MegaLights
 		PassParameters->RayTracingNormalBias = CVarMegaLightsHardwareRayTracingNormalBias.GetValueOnRenderThread();
 		PassParameters->RayTracingPullbackBias = CVarMegaLightsHardwareRayTracingPullbackBias.GetValueOnRenderThread();
 
-		const bool bUseFarField = MegaLights::UseFarField(); // #ml_todo: check if far field has any instances
+		const bool bUseFarField = MegaLights::UseFarField(*View.Family); // #ml_todo: check if far field has any instances
 
 		checkf(View.HasRayTracingScene(), TEXT("TLAS does not exist. Verify that the current pass is represented in Lumen::AnyLumenHardwareRayTracingPassEnabled()."));
 		PassParameters->TLAS = View.GetRayTracingSceneLayerViewChecked(ERayTracingSceneLayer::Base);
@@ -874,7 +874,7 @@ namespace MegaLights
 		PassParameters->RayTracingEndBias = CVarMegaLightsHardwareRayTracingEndBias.GetValueOnRenderThread();
 		PassParameters->RayTracingNormalBias = CVarMegaLightsHardwareRayTracingNormalBias.GetValueOnRenderThread();
 
-		const bool bUseFarField = MegaLights::UseFarField(); // #ml_todo: check if far field has any instances
+		const bool bUseFarField = MegaLights::UseFarField(*View.Family); // #ml_todo: check if far field has any instances
 
 		checkf(View.HasRayTracingScene(), TEXT("TLAS does not exist. Verify that the current pass is represented in Lumen::AnyLumenHardwareRayTracingPassEnabled()."));
 		PassParameters->TLAS = View.GetRayTracingSceneLayerViewChecked(ERayTracingSceneLayer::Base);
@@ -1159,7 +1159,7 @@ void MegaLights::RayTraceLightSamples(
 		{
 #if RHI_RAYTRACING
 			const bool bEvaluateMaterials = CVarMegaLightsHardwareRayTracingEvaluateMaterialMode.GetValueOnRenderThread() > 0;
-			const bool bUseFarField = MegaLights::UseFarField(); // #ml_todo: check if far field has any instances
+			const bool bUseFarField = MegaLights::UseFarField(*View.Family); // #ml_todo: check if far field has any instances
 
 			{
 				const bool bSupportContinuation = bEvaluateMaterials;
