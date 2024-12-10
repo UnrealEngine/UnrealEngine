@@ -239,6 +239,9 @@ public:
 	// how much memory is allocated for this texture
 	uint64 TotalTextureSize;
 	
+	// Used for atomics
+	FMetalBufferPtr BackingBuffer;
+	
 	// For back-buffers, the owning viewport.
 	class FMetalViewport* Viewport;
 
