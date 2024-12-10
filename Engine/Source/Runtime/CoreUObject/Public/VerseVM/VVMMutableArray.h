@@ -67,7 +67,7 @@ public:
 		return VMutableArray::New(Context, 0, 0, EArrayType::None);
 	}
 
-	static void SerializeImpl(VMutableArray*& This, FAllocationContext Context, FAbstractVisitor& Visitor) { Serialize(This, Context, Visitor); }
+	static void SerializeLayout(FAllocationContext Context, VMutableArray*& This, FStructuredArchiveVisitor& Visitor) { SerializeLayoutImpl<VMutableArray>(Context, This, Visitor); }
 
 	COREUOBJECT_API VValue FreezeImpl(FAllocationContext Context);
 

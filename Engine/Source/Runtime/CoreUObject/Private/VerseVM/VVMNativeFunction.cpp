@@ -17,15 +17,8 @@ TGlobalTrivialEmergentTypePtr<&VNativeFunction::StaticCppClassInfo> VNativeFunct
 template <typename TVisitor>
 void VNativeFunction::VisitReferencesImpl(TVisitor& Visitor)
 {
-	if constexpr (TVisitor::bIsAbstractVisitor)
-	{
-		Visitor.VisitObject(TEXT(""), "native", [] {});
-	}
-	else
-	{
-		Visitor.Visit(Name, TEXT("Name"));
-		Visitor.Visit(Self, TEXT("Self"));
-	}
+	Visitor.Visit(Name, TEXT("Name"));
+	Visitor.Visit(Self, TEXT("Self"));
 }
 
 void VNativeFunction::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth)

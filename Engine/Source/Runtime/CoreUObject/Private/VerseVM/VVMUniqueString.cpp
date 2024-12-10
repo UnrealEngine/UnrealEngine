@@ -5,30 +5,40 @@
 #include "Async/UniqueLock.h"
 #include "Containers/StringConv.h"
 #include "Containers/StringView.h"
-#include "VerseVM/Inline/VVMAbstractVisitorInline.h"
 #include "VerseVM/Inline/VVMCellInline.h"
 #include "VerseVM/Inline/VVMMarkStackVisitorInline.h"
 #include "VerseVM/Inline/VVMUniqueStringInline.h"
 #include "VerseVM/VVMCppClassInfo.h"
+#include "VerseVM/VVMStructuredArchiveVisitor.h"
 #include "VerseVM/VVMValuePrinting.h"
 
 namespace Verse
 {
 UE::FMutex VStringInternPool::Mutex;
 
-void VUniqueString::SerializeImpl(VUniqueString*& This, FAllocationContext Context, FAbstractVisitor& Visitor)
+DEFINE_DERIVED_VCPPCLASSINFO(VUniqueString);
+DEFINE_TRIVIAL_VISIT_REFERENCES(VUniqueString);
+TGlobalTrivialEmergentTypePtr<&VUniqueString::StaticCppClassInfo> VUniqueString::GlobalTrivialEmergentType;
+
+TLazyInitialized<VStringInternPool> VUniqueString::StringPool;
+
+void VUniqueString::SerializeLayout(FAllocationContext Context, VUniqueString*& This, FStructuredArchiveVisitor& Visitor)
 {
+	FUtf8String String;
+	if (!Visitor.IsLoading())
+	{
+		String = This->AsStringView();
+	}
+
+	Visitor.Visit(String, TEXT("Value"));
 	if (Visitor.IsLoading())
 	{
-		FString ScratchString;
-		Visitor.Visit(ScratchString, TEXT("Value"));
-		This = &VUniqueString::New(Context, TCHAR_TO_UTF8(*ScratchString));
+		This = &VUniqueString::New(Context, String);
 	}
-	else
-	{
-		FString ScratchString(This->AsStringView());
-		Visitor.Visit(ScratchString, TEXT("Value"));
-	}
+}
+
+void VUniqueString::SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor)
+{
 }
 
 VUniqueString& VStringInternPool::Intern(FAllocationContext Context, FUtf8StringView String)
@@ -62,12 +72,6 @@ void VStringInternPool::ConductCensus()
 		}
 	}
 }
-
-DEFINE_DERIVED_VCPPCLASSINFO(VUniqueString);
-DEFINE_TRIVIAL_VISIT_REFERENCES(VUniqueString);
-TGlobalTrivialEmergentTypePtr<&VUniqueString::StaticCppClassInfo> VUniqueString::GlobalTrivialEmergentType;
-
-TLazyInitialized<VStringInternPool> VUniqueString::StringPool;
 
 bool VUniqueStringSet::Equals(const VUniqueStringSet& Other) const
 {
@@ -143,31 +147,6 @@ void VUniqueStringSet::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllo
 		Builder.Append(UTF8TEXT("("));
 		CurrentString->AppendToString(Builder, Context, Format, RecursionDepth + 1);
 		Builder.Append(UTF8TEXT(")"));
-	}
-}
-
-void VUniqueStringSet::SerializeImpl(VUniqueStringSet*& This, FAllocationContext Context, FAbstractVisitor& Visitor)
-{
-	if (Visitor.IsLoading())
-	{
-		uint64 ScratchNumValues = 0;
-		Visitor.BeginArray(TEXT("Strings"), ScratchNumValues);
-		TSet<VUniqueString*> Strings;
-		for (uint32 Index = (uint32)ScratchNumValues; Index > 0; --Index)
-		{
-			VCell* ScratchCell;
-			Visitor.Visit(ScratchCell, TEXT(""));
-			Strings.Add(&ScratchCell->StaticCast<VUniqueString>());
-		}
-		Visitor.EndArray();
-		This = &VUniqueStringSet::New(Context, Strings);
-	}
-	else
-	{
-		uint64 ScratchNumValues = This->Num();
-		Visitor.BeginArray(TEXT("Strings"), ScratchNumValues);
-		Visitor.Visit(This->Strings.begin(), This->Strings.end());
-		Visitor.EndArray();
 	}
 }
 

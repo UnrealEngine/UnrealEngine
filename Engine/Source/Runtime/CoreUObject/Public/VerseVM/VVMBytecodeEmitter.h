@@ -71,9 +71,9 @@ struct FOpEmitter
 		return FRegisterIndex{FRegisterIndex::PARAMETER_START + ArgumentIndex};
 	}
 
-	void AddRegisterName(FRegisterIndex Index, FAccessContext Context, VUniqueString& Name)
+	void AddRegisterName(FAccessContext Context, FRegisterIndex Index, VUniqueString& Name)
 	{
-		RegisterNames.Emplace(Index, Context, Name);
+		RegisterNames.Emplace(Context, Index, Name);
 	}
 
 	FRegisterIndex AllocateRegisterNoReset()
@@ -85,7 +85,7 @@ struct FOpEmitter
 	FRegisterIndex AllocateRegisterNoReset(FAccessContext Context, VUniqueString& Name)
 	{
 		FRegisterIndex Result = AllocateRegisterNoReset();
-		AddRegisterName(Result, Context, Name);
+		AddRegisterName(Context, Result, Name);
 		return Result;
 	}
 

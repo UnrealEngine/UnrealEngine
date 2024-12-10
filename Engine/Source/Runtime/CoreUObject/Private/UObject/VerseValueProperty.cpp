@@ -23,12 +23,12 @@ namespace UE::Private
 		{
 		}
 
-		virtual void VisitNonNull(Verse::VCell*& InCell, const TCHAR* ElementName) override
+		virtual void VisitNonNull(Verse::VCell* InCell, const TCHAR* ElementName) override
 		{
 			AddCell(InCell);
 		}
 
-		virtual void VisitNonNull(UObject*& InObject, const TCHAR* ElementName) override
+		virtual void VisitNonNull(UObject* InObject, const TCHAR* ElementName) override
 		{
 			Ar << InObject;
 		}

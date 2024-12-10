@@ -8,7 +8,6 @@
 #include "Templates/Casts.h"
 #include "UObject/CoreRedirects.h"
 #include "UObject/Package.h"
-#include "VerseVM/Inline/VVMAbstractVisitorInline.h"
 #include "VerseVM/Inline/VVMMarkStackVisitorInline.h"
 #include "VerseVM/VVMCppClassInfo.h"
 #include "VerseVM/VVMEngineEnvironment.h"
@@ -51,7 +50,7 @@ void VPackage::VisitReferencesImpl(TVisitor& Visitor)
 	}
 	Visitor.Visit(Name, TEXT("Name"));
 	Visitor.Visit(RootPath, TEXT("RootPath"));
-	Definitions.Visit(Visitor, TEXT("Definitions"));
+	Visitor.Visit(Definitions, TEXT("Definitions"));
 	Visitor.Visit(UsedTupleTypes, TEXT("UsedTupleTypes"));
 	Visitor.Visit(UsedImports, TEXT("UsedImports"));
 	Visitor.Visit(AssociatedUPackage, TEXT("AssociatedUPackage"));

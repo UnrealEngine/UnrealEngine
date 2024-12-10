@@ -2,7 +2,6 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 #include "VerseVM/VVMFrame.h"
-#include "VerseVM/Inline/VVMAbstractVisitorInline.h"
 #include "VerseVM/Inline/VVMCellInline.h"
 #include "VerseVM/Inline/VVMMarkStackVisitorInline.h"
 #include "VerseVM/VVMCppClassInfo.h"
@@ -17,36 +16,17 @@ TGlobalTrivialEmergentTypePtr<&VFrame::StaticCppClassInfo> VFrame::GlobalTrivial
 template <typename TVisitor>
 void VFrame::VisitReferencesImpl(TVisitor& Visitor)
 {
-	if constexpr (TVisitor::bIsAbstractVisitor)
-	{
-		Visitor.Visit(CallerFrame, TEXT("CallerFrame"));
-		ReturnSlot.Visit(Visitor);
-		Visitor.Visit(Procedure, TEXT("Procedure"));
-		uint64 ScratchNumRegisters = NumRegisters;
-		Visitor.BeginArray(TEXT("Registers"), ScratchNumRegisters);
-		Visitor.Visit(Registers, Registers + NumRegisters);
-		Visitor.EndArray();
-	}
-	else
-	{
-		Visitor.Visit(CallerFrame, TEXT("CallerFrame"));
-		ReturnSlot.Visit(Visitor);
-		Visitor.Visit(Procedure, TEXT("Procedure"));
-		Visitor.Visit(Registers, Registers + NumRegisters);
-	}
+	Visitor.Visit(CallerFrame, TEXT("CallerFrame"));
+	Visitor.Visit(ReturnSlot, TEXT("ReturnSlot"));
+	Visitor.Visit(Procedure, TEXT("Procedure"));
+	Visitor.Visit(Registers, NumRegisters, TEXT("Registers"));
 }
 
 TGlobalHeapPtr<VFrame> VFrame::GlobalEmptyFrame;
 
 void VFrame::InitializeGlobals(FAllocationContext Context)
 {
-	VUniqueString& EmptyString = VUniqueString::New(Context, "");
-
-	VProcedure& EmptyProcedure = VProcedure::NewUninitialized(
-		Context,
-		EmptyString,
-		EmptyString,
-		0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+	VProcedure& EmptyProcedure = VProcedure::NewUninitialized(Context, 0, 0, 0, 0, 0, 0, 0, 0);
 	GlobalEmptyFrame.Set(Context, &VFrame::New(Context, nullptr, nullptr, nullptr, EmptyProcedure));
 }
 

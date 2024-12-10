@@ -15,7 +15,7 @@ DEFINE_DERIVED_VCPPCLASSINFO(VEnumerator);
 TGlobalTrivialEmergentTypePtr<&VEnumerator::StaticCppClassInfo> VEnumerator::GlobalTrivialEmergentType;
 
 template <typename TVisitor>
-inline void VEnumerator::VisitReferencesImpl(TVisitor& Visitor)
+void VEnumerator::VisitReferencesImpl(TVisitor& Visitor)
 {
 	Visitor.Visit(Enumeration, TEXT("Enumeration"));
 	Visitor.Visit(Name, TEXT("Name"));

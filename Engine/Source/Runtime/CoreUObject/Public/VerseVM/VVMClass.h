@@ -110,14 +110,15 @@ struct VArchetype : VCell
 	VRestValue NextArchetype;
 
 	/// The number of entries in this constructor object.
-	const uint32 NumEntries;
+	uint32 NumEntries;
 	VEntry Entries[];
 
 	static VArchetype& New(FAllocationContext Context, const TArray<VEntry>& InEntries);
 
 	COREUOBJECT_API void AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth);
 
-	static void SerializeImpl(VArchetype*& This, FAllocationContext Context, FAbstractVisitor& Visitor);
+	static void SerializeLayout(FAllocationContext Context, VArchetype*& This, FStructuredArchiveVisitor& Visitor);
+	void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
 
 	/// This loads the method that matches the given name. If it does not exist, returns `nullptr`.
 	COREUOBJECT_API VFunction* LoadFunction(FAllocationContext Context, VUniqueString& FieldName, VValue SelfObject);

@@ -26,6 +26,8 @@ struct VObject : VHeapValue
 	bool IsStruct() { return IsDeeplyMutable(); }
 	void SetIsStruct() { SetIsDeeplyMutable(); }
 
+	void VisitMembersImpl(FAllocationContext Context, FDebuggerVisitor& Visitor);
+
 	void AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth);
 
 protected:

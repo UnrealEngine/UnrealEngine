@@ -3,12 +3,12 @@
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 #include "VerseVM/VVMArrayBase.h"
 #include "Templates/TypeHash.h"
-#include "VerseVM/Inline/VVMAbstractVisitorInline.h"
 #include "VerseVM/Inline/VVMArrayBaseInline.h"
 #include "VerseVM/Inline/VVMEqualInline.h"
 #include "VerseVM/Inline/VVMMarkStackVisitorInline.h"
 #include "VerseVM/Inline/VVMValueInline.h"
 #include "VerseVM/VVMCppClassInfo.h"
+#include "VerseVM/VVMDebuggerVisitor.h"
 #include "VerseVM/VVMMutableArray.h"
 #include "VerseVM/VVMOpResult.h"
 #include "VerseVM/VVMTextPrinting.h"
@@ -17,6 +17,31 @@
 namespace Verse
 {
 DEFINE_DERIVED_VCPPCLASSINFO(VArrayBase);
+
+template <typename TVisitor>
+void VArrayBase::VisitReferencesImpl(TVisitor& Visitor)
+{
+	VBuffer ThisBuffer = Buffer.Get();
+	Visitor.VisitAux(ThisBuffer.GetPtr(), TEXT("Buffer")); // Visit the buffer we allocated for the array as Aux memory
+
+	if (ThisBuffer.GetArrayType() == EArrayType::VValue) // Check if we contain elements requiring marking
+	{
+		// This can race with the mutator while the mutator is growing the array.
+		// The reason we don't read garbage VValues is that the mutator will fence
+		// between storing the new Value and incrementing Num. So the GC is guaranteed
+		// to see the new VValue before it sees the new Num. Therefore, the array the
+		// GC sees here is guaranteed to have non-garbage VValues from 0..Num.
+		//
+		// It's also OK if the GC misses VValues that the mutator adds because the
+		// mutator will barrier those new VValues.
+		//
+		// TODO: In the future we need to support concurrently shrinking arrays.
+		// This will happen in the future for two reasons:
+		// - STM rollback.
+		// - We'll eventually add Verse stdlib APIs that allow elements to be removed from arrays.
+		Visitor.Visit(ThisBuffer.GetData<TWriteBarrier<VValue>>(), ThisBuffer.Num(), TEXT("Elements"));
+	}
+}
 
 bool VArrayBase::EqualImpl(FAllocationContext Context, VCell* Other, const TFunction<void(::Verse::VValue, ::Verse::VValue)>& HandlePlaceholder)
 {
@@ -48,6 +73,25 @@ bool VArrayBase::EqualImpl(FAllocationContext Context, VCell* Other, const TFunc
 	return true;
 }
 
+uint32 VArrayBase::GetTypeHashImpl()
+{
+	switch (GetArrayType())
+	{
+		case EArrayType::None:
+			return 0; // Empty-Untyped VMutableArray
+		case EArrayType::VValue:
+			return ::GetArrayHash(GetData<TWriteBarrier<VValue>>(), Num());
+		case EArrayType::Int32:
+			return ::GetArrayHash(GetData<int32>(), Num());
+		case EArrayType::Char8:
+			return ::GetArrayHash(GetData<UTF8CHAR>(), Num());
+		case EArrayType::Char32:
+			return ::GetArrayHash(GetData<UTF32CHAR>(), Num());
+		default:
+			V_DIE("Unhandled EArrayType encountered!");
+	}
+}
+
 VValue VArrayBase::MeltImpl(FAllocationContext Context)
 {
 	EArrayType ArrayType = GetArrayType();
@@ -74,23 +118,14 @@ VValue VArrayBase::MeltImpl(FAllocationContext Context)
 	return MeltedArray;
 }
 
-uint32 VArrayBase::GetTypeHashImpl()
+void VArrayBase::VisitMembersImpl(FAllocationContext Context, FDebuggerVisitor& Visitor)
 {
-	switch (GetArrayType())
-	{
-		case EArrayType::None:
-			return 0; // Empty-Untyped VMutableArray
-		case EArrayType::VValue:
-			return ::GetArrayHash(GetData<TWriteBarrier<VValue>>(), Num());
-		case EArrayType::Int32:
-			return ::GetArrayHash(GetData<int32>(), Num());
-		case EArrayType::Char8:
-			return ::GetArrayHash(GetData<UTF8CHAR>(), Num());
-		case EArrayType::Char32:
-			return ::GetArrayHash(GetData<UTF32CHAR>(), Num());
-		default:
-			V_DIE("Unhandled EArrayType encountered!");
-	}
+	Visitor.VisitArray([this, &Visitor] {
+		for (VValue Element : *this)
+		{
+			Visitor.Visit(Element, "");
+		}
+	});
 }
 
 void VArrayBase::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth)
@@ -130,6 +165,18 @@ void VArrayBase::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocation
 	}
 
 	Builder << Terminator;
+}
+
+void VArrayBase::SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor)
+{
+	if (GetArrayType() != EArrayType::VValue)
+	{
+		Visitor.VisitBulkData(GetData(), ByteLength(), TEXT("Elements"));
+	}
+	else
+	{
+		Visitor.Visit(GetData<TWriteBarrier<VValue>>(), Num(), TEXT("Elements"));
+	}
 }
 
 VArrayBase::FConstIterator VArrayBase::begin() const

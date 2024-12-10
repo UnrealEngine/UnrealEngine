@@ -5,102 +5,133 @@
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
 #include "CoreTypes.h"
-#include "Serialization/StructuredArchiveSlotBase.h"
+#include "Misc/TVariant.h"
 #include "Serialization/StructuredArchiveSlots.h"
 #include "UObject/ObjectResource.h"
-#include "VVMAbstractVisitor.h"
-
-class FStructuredArchive;
+#include "VerseVM/VVMContext.h"
+#include "VerseVM/VVMRestValue.h"
+#include "VerseVM/VVMWriteBarrier.h"
 
 namespace Verse
 {
-struct VCppClassInfo;
+struct FVCellSerializeContext;
 
-struct FVCellSerializeContext
+template <typename T>
+constexpr bool bAlwaysFalse = false;
+
+struct FStructuredArchiveVisitor
 {
-	TMap<VCell*, FPackageIndex> CellToPackageIndex;
-	TArray<VCell*> ExportMap;
-
-	struct FBatch
+	static void Serialize(FStructuredArchiveSlot InSlot, TWriteBarrier<VValue>& InOutValue);
+	static void Serialize(FStructuredArchiveSlot InSlot, VRestValue& InOutValue)
 	{
-#if !UE_BUILD_SHIPPING
-		int Iterations;
-#endif
-		FPackageIndex RootCell;
-		TArray<FPackageIndex> Exports;
-		TArray<FPackageIndex> Precreate;
-	};
-
-	FBatch BuildBatch(VCell* Root);
-};
-
-struct FStructuredArchiveVisitor : FAbstractVisitor
-{
-	FStructuredArchiveVisitor(FAllocationContext InContext, FVCellSerializeContext* InSerializeContext = nullptr)
-		: Context(InContext)
-		, SerializeContext(InSerializeContext)
-	{
+		Serialize(InSlot, InOutValue.Value);
 	}
 
-	// Temporary entry point used for UE serialization
-	static void Serialize(FStructuredArchiveSlot InSlot, TWriteBarrier<VValue>& InOutValue, FVCellSerializeContext* InSerializeContext = nullptr);
-	static void Serialize(FAllocationContext InContext, FStructuredArchiveSlot InSlot, TWriteBarrier<VValue>& InOutValue, FVCellSerializeContext* InSerializeContext = nullptr);
+	static void Serialize(FAllocationContext Context, FStructuredArchiveSlot InSlot, VValue& InOutValue);
+	static void Serialize(FAllocationContext Context, FStructuredArchiveSlot InSlot, VCell*& InOutCell);
 
-	static void Serialize(FStructuredArchiveSlot InSlot, VRestValue& InOutValue, FVCellSerializeContext* InSerializeContext = nullptr)
+	// Canonical visit methods.
+
+	void Visit(VCell*& Value, const TCHAR* ElementName);
+	void Visit(UObject*& Value, const TCHAR* ElementName);
+
+	void Visit(VValue& Value, const TCHAR* ElementName);
+	void Visit(VInt& Value, const TCHAR* ElementName);
+
+	void Visit(uint8& Value, const TCHAR* ElementName);
+	void Visit(int32& Value, const TCHAR* ElementName);
+	void Visit(uint32& Value, const TCHAR* ElementName);
+	void Visit(FUtf8String& Value, const TCHAR* ElementName);
+	void VisitBulkData(void* Data, uint64 DataSize, const TCHAR* ElementName);
+
+	// Convenience methods. These forward to the canonical methods above.
+
+	template <typename T>
+	void Visit(TWriteBarrier<T>& Value, const TCHAR* ElementName)
 	{
-		Serialize(InSlot, reinterpret_cast<TWriteBarrier<VValue>&>(InOutValue), InSerializeContext);
+		if (IsLoading())
+		{
+			if constexpr (TWriteBarrier<T>::bIsVValue)
+			{
+				T ScratchValue{};
+				Visit(ScratchValue, ElementName);
+				Value.Set(Context, ScratchValue);
+			}
+			else if constexpr (!TWriteBarrier<T>::bIsAux)
+			{
+				VCell* ScratchValue = nullptr;
+				Visit(ScratchValue, ElementName);
+				Value.Set(Context, ScratchValue ? &ScratchValue->StaticCast<T>() : nullptr);
+			}
+			else
+			{
+				static_assert(bAlwaysFalse<T>, "Cannot serialize TAux");
+			}
+		}
+		else
+		{
+			if constexpr (TWriteBarrier<T>::bIsVValue)
+			{
+				T ScratchValue = Value.Get();
+				Visit(ScratchValue, ElementName);
+			}
+			else if constexpr (!TWriteBarrier<T>::bIsAux)
+			{
+				VCell* ScratchValue = Value.Get();
+				Visit(ScratchValue, ElementName);
+			}
+			else
+			{
+				static_assert(bAlwaysFalse<T>, "Cannot serialize TAux");
+			}
+		}
 	}
 
-	static void Serialize(FAllocationContext InContext, FStructuredArchiveSlot InSlot, VRestValue& InOutValue, FVCellSerializeContext* InSerializeContext = nullptr)
+	template <typename T>
+	void Visit(T& Value, const TCHAR* ElementName)
 	{
-		Serialize(InContext, InSlot, reinterpret_cast<TWriteBarrier<VValue>&>(InOutValue), InSerializeContext);
+		VisitObject(ElementName, [this, &Value] {
+			using Verse::Visit;
+			Visit(*this, Value);
+		});
 	}
 
-	// Entry points used primarily for testing
-	void Serialize(FStructuredArchiveSlot InSlot, VCell*& InOutCell);
-	void Serialize(FStructuredArchiveSlot InSlot, VValue& InOutValue);
+	template <typename T>
+	void Visit(T Begin, T End, const TCHAR* ElementName)
+	{
+		VisitArray(ElementName, [this, &Begin, &End] {
+			for (; Begin != End; ++Begin)
+			{
+				auto&& Element = *Begin;
+				Visit(Element, TEXT(""));
+			}
+		});
+	}
 
-	virtual void BeginArray(const TCHAR* ElementName, uint64& NumElements) override;
-	virtual void EndArray() override;
-	virtual void BeginSet(const TCHAR* ElementName, uint64& NumElements) override;
-	virtual void EndSet() override;
-	virtual void BeginMap(const TCHAR* ElementName, uint64& NumElements) override;
-	virtual void EndMap() override;
-	virtual void VisitObject(const TCHAR* ElementName, FUtf8StringView TypeName, TFunctionRef<void()>) override;
-	virtual void VisitNonNull(VCell*& InCell, const TCHAR* ElementName) override;
-	virtual void VisitEmergentType(const VEmergentType* InEmergentType) override;
-	virtual void VisitNonNull(UObject*& InObject, const TCHAR* ElementName) override;
-	virtual void Visit(VCell*& InCell, const TCHAR* ElementName) override;
-	virtual void Visit(UObject*& InObject, const TCHAR* ElementName) override;
-	virtual void Visit(VValue& Value, const TCHAR* ElementName) override;
-	virtual void Visit(VRestValue& Value, const TCHAR* ElementName) override;
-	virtual void Visit(bool& bValue, const TCHAR* ElementName) override;
-	virtual void Visit(FString& Value, const TCHAR* ElementName) override;
-	virtual void Visit(uint64& Value, const TCHAR* ElementName) override;
-	virtual void Visit(int64& Value, const TCHAR* ElementName) override;
-	virtual void Visit(uint32& Value, const TCHAR* ElementName) override;
-	virtual void Visit(int32& Value, const TCHAR* ElementName) override;
-	virtual void Visit(uint16& Value, const TCHAR* ElementName) override;
-	virtual void Visit(int16& Value, const TCHAR* ElementName) override;
-	virtual void Visit(uint8& Value, const TCHAR* ElementName) override;
-	virtual void Visit(int8& Value, const TCHAR* ElementName) override;
-	virtual void VisitBulkData(void* Data, uint64 DataSize, const TCHAR* ElementName) override;
+	template <typename T>
+	void Visit(T* Values, uint64 Count, const TCHAR* ElementName)
+	{
+		Visit(Values, Values + Count, ElementName);
+	}
 
-	virtual FArchive* GetUnderlyingArchive() override;
-	virtual bool IsLoading() override;
-	virtual bool IsTextFormat() override;
-	virtual FAccessContext GetLoadingContext() override;
+	template <typename F>
+	void VisitObject(const TCHAR* ElementName, const F& VisitFields)
+	{
+		WithSlot(Slot(ElementName).EnterRecord(), VisitFields);
+	}
+
+	template <typename F>
+	void VisitArray(const TCHAR* ElementName, const F& VisitElements)
+	{
+		WithSlot(Slot(ElementName).EnterStream(), VisitElements);
+	}
+
+	bool IsLoading()
+	{
+		return Archive.IsLoading();
+	}
 
 private:
-	enum class ENestingType : uint8
-	{
-		None,
-		Object,
-		Array,
-		Set,
-		Map,
-	};
-
 	enum class EEncodedType : uint8
 	{
 		None,
@@ -111,65 +142,54 @@ private:
 		Float,
 		Char,
 		Char32,
-		Cell, // The name will follow this value
 		Batch,
-		CellIndex,
-	};
+		Cell,
 
-	struct FEncodedType
-	{
-		explicit FEncodedType(EEncodedType InEncodedType, const VCppClassInfo* InCppClassInfo = nullptr)
-			: EncodedType(InEncodedType)
-			, CppClassInfo(InCppClassInfo)
-		{
-		}
-		EEncodedType EncodedType;
-		const VCppClassInfo* CppClassInfo;
+		Count,
 	};
 
 	// Read/Write the element type description
-	void WriteElementType(FStructuredArchiveRecord Record, FEncodedType EncodedType);
-	FEncodedType ReadElementType(FStructuredArchiveRecord Record);
+	static const TArray<FName, TFixedAllocator<uint32(EEncodedType::Count)>>& EncodedTypeNames();
+	void WriteElementType(FStructuredArchiveRecord Record, EEncodedType EncodedType);
+	EEncodedType ReadElementType(FStructuredArchiveRecord Record);
 
-	// Enter and leaving objects or arrays
-	FStructuredArchiveArray EnterArray(const TCHAR* ElementName, int32& Num, ENestingType Type);
-	void LeaveArray(ENestingType Type);
-	FStructuredArchiveRecord EnterObject(const TCHAR* ElementName);
-	void LeaveObject();
-	FStructuredArchiveSlot Slot(const TCHAR* ElementName);
+	void WriteBatch(FStructuredArchiveRecord Record, VCell* InCell);
+	VCell* ReadBatch(FStructuredArchiveRecord Record);
 
 	// Read/Write a cell while handling null, true, and false types
-	void WriteCellBodyInternal(FStructuredArchiveRecord Record, VCell* InCell);
-	void WriteCellBody(FStructuredArchiveRecord Record, VCell* InCell);
-	void ReadCellBodyInternal(FStructuredArchiveRecord Record, FEncodedType EncodedType, VCell*& InOutCell);
-	VCell* ReadCellBody(FStructuredArchiveRecord Record, FEncodedType EncodedType);
-	void VisitCellBody(FStructuredArchiveRecord Record, VCell*& InOutCell);
+	void WriteCellBody(FStructuredArchiveRecord Record, VCell* InCell, bool bAllowBatch = false);
+	VCell* ReadCellBody(FStructuredArchiveRecord Record, EEncodedType EncodedType, bool bAllowBatch = false);
 
 	// Read/Write a value
-	VValue FollowPlaceholder(VValue InValue);
-	void WriteValueBody(FStructuredArchiveRecord Record, VValue InValue);
-	VValue ReadValueBody(FStructuredArchiveRecord Record, FEncodedType EncodedType);
-	void VisitValueBody(FStructuredArchiveRecord Record, VValue& InOutValue);
+	void WriteValueBody(FStructuredArchiveRecord Record, VValue InValue, bool bAllowBatch = false);
+	VValue ReadValueBody(FStructuredArchiveRecord Record, EEncodedType EncodedType, bool bAllowBatch = false);
 
-	struct NestingEntry
+	FStructuredArchiveSlot Slot(const TCHAR* ElementName);
+
+	template <typename SlotType, typename F>
+	void WithSlot(SlotType Slot, const F& VisitSlot)
 	{
-		UE::StructuredArchive::Private::FSlotBase Slot;
-		ENestingType Type;
-	};
-	TArray<NestingEntry> NestingInfo;
+		TVariant OriginalSlot = MoveTemp(CurrentSlot);
+		CurrentSlot.Emplace<SlotType>(Slot);
+
+		VisitSlot();
+
+		CurrentSlot = MoveTemp(OriginalSlot);
+	}
+
+	FStructuredArchiveVisitor(FAllocationContext InContext, FStructuredArchiveSlot InSlot)
+		: Context(InContext)
+		, Archive(InSlot.GetUnderlyingArchive())
+		, CurrentSlot(TInPlaceType<FStructuredArchiveSlot>{}, InSlot)
+	{
+	}
+
 	FAllocationContext Context;
+
 	FVCellSerializeContext* SerializeContext = nullptr;
-	bool bIsInBatch = false;
 
-	struct ScopedRecord
-	{
-		ScopedRecord(FStructuredArchiveVisitor& InVisitor, const TCHAR* InName);
-		~ScopedRecord();
-
-		FStructuredArchiveVisitor& Visitor;
-		const TCHAR* Name;
-		FStructuredArchiveRecord Record;
-	};
+	FArchive& Archive;
+	TVariant<FStructuredArchiveSlot, FStructuredArchiveRecord, FStructuredArchiveStream> CurrentSlot;
 };
 
 } // namespace Verse

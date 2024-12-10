@@ -7,9 +7,10 @@
 #include "VerseVM/VVMArray.h"
 #include "VerseVM/VVMCell.h"
 #include "VerseVM/VVMFalse.h"
-#include "VerseVM/VVMHeapInt.h"
 #include "VerseVM/VVMInt.h"
 #include "VerseVM/VVMMutableArray.h"
+#include "VerseVM/VVMOverloaded.h"
+#include "VerseVM/VVMPackage.h"
 #include "VerseVM/VVMPlaceholder.h"
 #include "VerseVM/VVMRestValue.h"
 #include "VerseVM/VVMValue.h"
@@ -19,305 +20,255 @@ namespace Verse
 
 namespace
 {
-const static FLazyName NAME_VNull("VNull");
-const static FLazyName NAME_VTrue("VTrue");
-const static FLazyName NAME_VFalse("VFalse");
-const static FLazyName NAME_VInt("VInt");
-const static FLazyName NAME_VFloat("VFloat");
-const static FLazyName NAME_VChar("VChar");
-const static FLazyName NAME_VChar32("VChar32");
-const static FLazyName NAME_VNone("VNone");
-const static FLazyName NAME_Batch("Batch");
-const static FLazyName NAME_CellIndex("CellIndex");
 const static TCHAR* TypeElementName = TEXT("_type");
 const static TCHAR* CellTypeElementName = TEXT("_cellType");
 const static TCHAR* CellIdName = TEXT("_cellid");
-const static TCHAR* PreCreateName = TEXT("_precreates");
+const static TCHAR* LayoutsName = TEXT("_layouts");
 const static TCHAR* CellsName = TEXT("_cells");
 const static TCHAR* BatchSizeName = TEXT("_batchSize");
 } // namespace
 
-FStructuredArchiveVisitor::ScopedRecord::ScopedRecord(FStructuredArchiveVisitor& InVisitor, const TCHAR* InName)
-	: Visitor(InVisitor)
-	, Name(InName)
-	, Record(Visitor.EnterObject(Name))
+void FStructuredArchiveVisitor::Serialize(FStructuredArchiveSlot InSlot, TWriteBarrier<VValue>& InOutValue)
 {
-}
+	FRunningContext Context = FRunningContextPromise{};
 
-FStructuredArchiveVisitor::ScopedRecord::~ScopedRecord()
-{
-	Visitor.LeaveObject();
-}
-
-void FStructuredArchiveVisitor::Serialize(FStructuredArchiveSlot InSlot, TWriteBarrier<VValue>& InOutValue, FVCellSerializeContext* InSerializeContext)
-{
-	FRunningContext LocalContext = FRunningContextPromise{};
-	Serialize(LocalContext, InSlot, InOutValue, InSerializeContext);
-}
-
-void FStructuredArchiveVisitor::Serialize(FAllocationContext InContext, FStructuredArchiveSlot InSlot, TWriteBarrier<VValue>& InOutValue, FVCellSerializeContext* InSerializeContext)
-{
-	if (InSerializeContext == nullptr)
-	{
-		FVCellSerializeContext SerializeContext;
-		Serialize(InContext, InSlot, InOutValue, &SerializeContext);
-		return;
-	}
-
-	FStructuredArchiveVisitor Visitor(InContext, InSerializeContext);
 	VValue Value = InOutValue.Get();
-	Visitor.Serialize(InSlot, Value);
+	FStructuredArchiveVisitor::Serialize(Context, InSlot, Value);
 	if (InSlot.GetUnderlyingArchive().IsLoading())
 	{
-		InOutValue.Set(InContext, Value);
+		InOutValue.Set(Context, Value);
 	}
 }
 
-void FStructuredArchiveVisitor::WriteElementType(FStructuredArchiveRecord Record, FEncodedType EncodedType)
+void FStructuredArchiveVisitor::Serialize(FAllocationContext Context, FStructuredArchiveSlot InSlot, VValue& InOutValue)
 {
-	if (IsTextFormat())
+	FStructuredArchiveVisitor Visitor(Context, InSlot);
+	FStructuredArchiveRecord Record = Visitor.Slot(TEXT("")).EnterRecord();
+
+	if (Visitor.IsLoading())
 	{
-		FName TypeName;
-		switch (EncodedType.EncodedType)
-		{
-			case EEncodedType::None:
-				TypeName = NAME_VNone;
-				break;
-			case EEncodedType::Null:
-				TypeName = NAME_VNull;
-				break;
-			case EEncodedType::True:
-				TypeName = NAME_VTrue;
-				break;
-			case EEncodedType::False:
-				TypeName = NAME_VFalse;
-				break;
-			case EEncodedType::Int:
-				TypeName = NAME_VInt;
-				break;
-			case EEncodedType::Float:
-				TypeName = NAME_VFloat;
-				break;
-			case EEncodedType::Char:
-				TypeName = NAME_VChar;
-				break;
-			case EEncodedType::Char32:
-				TypeName = NAME_VChar32;
-				break;
-			case EEncodedType::Batch:
-				TypeName = NAME_Batch;
-				break;
-			case EEncodedType::CellIndex:
-				TypeName = NAME_CellIndex;
-				break;
-			case EEncodedType::Cell:
-				ensure(EncodedType.CppClassInfo != nullptr);
-				TypeName = FName(EncodedType.CppClassInfo->Name);
-				break;
-			default:
-				V_DIE("Unexpected EncodedType");
-		}
+		EEncodedType EncodedType = Visitor.ReadElementType(Record);
+		InOutValue = Visitor.ReadValueBody(Record, EncodedType, true);
+	}
+	else
+	{
+		Visitor.WriteValueBody(Record, InOutValue, true);
+	}
+}
+
+void FStructuredArchiveVisitor::Serialize(FAllocationContext Context, FStructuredArchiveSlot InSlot, VCell*& InOutCell)
+{
+	FStructuredArchiveVisitor Visitor(Context, InSlot);
+	FStructuredArchiveRecord Record = Visitor.Slot(TEXT("")).EnterRecord();
+
+	if (Visitor.IsLoading())
+	{
+		EEncodedType EncodedType = Visitor.ReadElementType(Record);
+		InOutCell = Visitor.ReadCellBody(Record, EncodedType, true);
+	}
+	else
+	{
+		Visitor.WriteCellBody(Record, InOutCell, true);
+	}
+}
+
+void FStructuredArchiveVisitor::Visit(VCell*& Value, const TCHAR* ElementName)
+{
+	FStructuredArchiveRecord Record = Slot(ElementName).EnterRecord();
+
+	if (IsLoading())
+	{
+		EEncodedType EncodedType = ReadElementType(Record);
+		Value = ReadCellBody(Record, EncodedType);
+	}
+	else
+	{
+		WriteCellBody(Record, Value);
+	}
+}
+
+void FStructuredArchiveVisitor::Visit(UObject*& Value, const TCHAR* ElementName)
+{
+}
+
+void FStructuredArchiveVisitor::Visit(VValue& Value, const TCHAR* ElementName)
+{
+	FStructuredArchiveRecord Record = Slot(ElementName).EnterRecord();
+
+	if (IsLoading())
+	{
+		EEncodedType EncodedType = ReadElementType(Record);
+		Value = ReadValueBody(Record, EncodedType);
+	}
+	else
+	{
+		WriteValueBody(Record, Value);
+	}
+}
+
+void FStructuredArchiveVisitor::Visit(VInt& Value, const TCHAR* ElementName)
+{
+	Visit(static_cast<VValue&>(Value), ElementName);
+}
+
+void FStructuredArchiveVisitor::Visit(uint8& Value, const TCHAR* ElementName)
+{
+	Slot(ElementName) << Value;
+}
+
+void FStructuredArchiveVisitor::Visit(int32& Value, const TCHAR* ElementName)
+{
+	Slot(ElementName) << Value;
+}
+
+void FStructuredArchiveVisitor::Visit(uint32& Value, const TCHAR* ElementName)
+{
+	Slot(ElementName) << Value;
+}
+
+void FStructuredArchiveVisitor::Visit(FUtf8String& Value, const TCHAR* ElementName)
+{
+	Slot(ElementName) << Value;
+}
+
+void FStructuredArchiveVisitor::VisitBulkData(void* Data, uint64 DataSize, const TCHAR* ElementName)
+{
+	Slot(ElementName).Serialize(Data, DataSize);
+}
+
+const TArray<FName, TFixedAllocator<uint32(FStructuredArchiveVisitor::EEncodedType::Count)>>& FStructuredArchiveVisitor::EncodedTypeNames()
+{
+	static TArray<FName, TFixedAllocator<uint32(EEncodedType::Count)>> Names{
+		FName("VNone"),
+		FName("VNull"),
+		FName("VTrue"),
+		FName("VFalse"),
+		FName("VInt"),
+		FName("VFloat"),
+		FName("VChar"),
+		FName("VChar32"),
+		FName("Batch"),
+		FName("Cell"),
+	};
+	return Names;
+}
+
+void FStructuredArchiveVisitor::WriteElementType(FStructuredArchiveRecord Record, EEncodedType EncodedType)
+{
+	if (Archive.IsTextFormat())
+	{
+		FName TypeName = EncodedTypeNames()[uint32(EncodedType)];
 		Record.EnterField(TypeElementName) << TypeName;
 	}
 	else
 	{
-		{
-			FStructuredArchiveSlot Field = Record.EnterField(TypeElementName);
-			uint8 ScratchType = (uint8)EncodedType.EncodedType;
-			Field << ScratchType;
-		}
-		if (EncodedType.EncodedType == EEncodedType::Cell)
-		{
-			ensure(EncodedType.CppClassInfo != nullptr);
-			FStructuredArchiveSlot Field = Record.EnterField(CellTypeElementName);
-			FName TypeName(EncodedType.CppClassInfo->Name);
-			Field << TypeName;
-		}
+		uint8 ScratchType = static_cast<uint8>(EncodedType);
+		Record.EnterField(TypeElementName) << ScratchType;
 	}
 }
 
-FStructuredArchiveVisitor::FEncodedType FStructuredArchiveVisitor::ReadElementType(FStructuredArchiveRecord Record)
+FStructuredArchiveVisitor::EEncodedType FStructuredArchiveVisitor::ReadElementType(FStructuredArchiveRecord Record)
 {
-	FEncodedType EncodedType(EEncodedType::None);
-	if (IsTextFormat())
+	EEncodedType EncodedType = EEncodedType::None;
+	if (Archive.IsTextFormat())
 	{
 		FName TypeName;
 		Record.EnterField(TypeElementName) << TypeName;
-		if (TypeName == NAME_VNone)
-		{
-			EncodedType = FEncodedType(EEncodedType::None);
-		}
-		else if (TypeName == NAME_VNull)
-		{
-			EncodedType = FEncodedType(EEncodedType::Null);
-		}
-		else if (TypeName == NAME_VTrue)
-		{
-			EncodedType = FEncodedType(EEncodedType::True);
-		}
-		else if (TypeName == NAME_VFalse)
-		{
-			EncodedType = FEncodedType(EEncodedType::False);
-		}
-		else if (TypeName == NAME_VInt)
-		{
-			EncodedType = FEncodedType(EEncodedType::Int);
-		}
-		else if (TypeName == NAME_VFloat)
-		{
-			EncodedType = FEncodedType(EEncodedType::Float);
-		}
-		else if (TypeName == NAME_VChar)
-		{
-			EncodedType = FEncodedType(EEncodedType::Char);
-		}
-		else if (TypeName == NAME_VChar32)
-		{
-			EncodedType = FEncodedType(EEncodedType::Char32);
-		}
-		else if (TypeName == NAME_Batch)
-		{
-			EncodedType = FEncodedType(EEncodedType::Batch);
-		}
-		else if (TypeName == NAME_CellIndex)
-		{
-			EncodedType = FEncodedType(EEncodedType::CellIndex);
-		}
-		else
-		{
-			const VCppClassInfo* CppClassInfo = VCppClassInfoRegistry::GetCppClassInfo(*TypeName.ToString());
-			if (CppClassInfo != nullptr)
-			{
-				EncodedType = FEncodedType(EEncodedType::Cell, CppClassInfo);
-			}
-			else
-			{
-				V_DIE("Unable to find class information for %s", *TypeName.ToString());
-			}
-		}
+
+		EncodedType = EEncodedType(EncodedTypeNames().Find(TypeName));
 	}
 	else
 	{
-		{
-			FStructuredArchiveSlot Field = Record.EnterField(TypeElementName);
-			uint8 ScratchType;
-			Field << ScratchType;
-			EncodedType.EncodedType = (EEncodedType)ScratchType;
-		}
+		uint8 ScratchType;
+		Record.EnterField(TypeElementName) << ScratchType;
 
-		if (EncodedType.EncodedType == EEncodedType::Cell)
-		{
-			FStructuredArchiveSlot Field = Record.EnterField(CellTypeElementName);
-			FName TypeName;
-			Field << TypeName;
-			EncodedType.CppClassInfo = VCppClassInfoRegistry::GetCppClassInfo(*TypeName.ToString());
-			if (EncodedType.CppClassInfo == nullptr)
-			{
-				V_DIE("Unable to find class information for %s", *TypeName.ToString());
-			}
-		}
+		EncodedType = EEncodedType(ScratchType);
 	}
 	return EncodedType;
 }
 
-void FStructuredArchiveVisitor::WriteCellBodyInternal(FStructuredArchiveRecord Record, VCell* InCell)
+struct FVCellSerializeContext
 {
-	const VCppClassInfo* CppClassInfo = InCell->GetCppClassInfo();
-	if (CppClassInfo->Serialize)
-	{
-		WriteElementType(Record, FEncodedType(EEncodedType::Cell, CppClassInfo));
-		CppClassInfo->Serialize(InCell, Context, *this);
-	}
-	else
-	{
-		V_DIE("The class \"%s\" does not have a serialization method defined", *CppClassInfo->DebugName());
-	}
-}
+	// Used while saving.
+	TMap<VCell*, FPackageIndex> CellToPackageIndex;
 
-void FStructuredArchiveVisitor::WriteCellBody(FStructuredArchiveRecord Record, VCell* InCell)
+	// Used while saving or loading.
+	TArray<VCell*> ExportMap;
+
+	void BuildBatch(VCell* Root);
+};
+
+void FStructuredArchiveVisitor::WriteCellBody(FStructuredArchiveRecord Record, VCell* InCell, bool bAllowBatch)
 {
 	if (InCell == nullptr)
 	{
-		WriteElementType(Record, FEncodedType(EEncodedType::Null));
+		WriteElementType(Record, EEncodedType::Null);
 	}
 	else if (VValue Logic(*InCell); Logic.IsLogic())
 	{
-		WriteElementType(Record, FEncodedType(Logic.AsBool() ? EEncodedType::True : EEncodedType::False));
+		WriteElementType(Record, Logic.AsBool() ? EEncodedType::True : EEncodedType::False);
+	}
+	else if (bAllowBatch)
+	{
+		WriteElementType(Record, EEncodedType::Batch);
+		WriteBatch(Record, InCell);
 	}
 	else
 	{
-		if (SerializeContext == nullptr)
+		WriteElementType(Record, EEncodedType::Cell);
+		Record.EnterField(CellIdName) << SerializeContext->CellToPackageIndex.FindChecked(InCell);
+	}
+}
+
+void FStructuredArchiveVisitor::WriteBatch(FStructuredArchiveRecord Record, VCell* InCell)
+{
+	FVCellSerializeContext BatchContext;
+	BatchContext.BuildBatch(InCell);
+
+	FPackageIndex RootCell = BatchContext.CellToPackageIndex.FindChecked(InCell);
+	Record.EnterField(CellIdName) << RootCell;
+
+	int32 BatchSize = BatchContext.ExportMap.Num();
+	Record.EnterField(BatchSizeName) << BatchSize;
+
+	{
+		FStructuredArchiveStream Stream = Record.EnterStream(LayoutsName);
+		for (int32 Export = 0; Export < BatchSize; ++Export)
 		{
-			WriteCellBodyInternal(Record, InCell);
+			VCell* Cell = BatchContext.ExportMap[Export];
+			const VCppClassInfo* CppClassInfo = Cell->GetCppClassInfo();
+
+			FStructuredArchiveRecord StreamRecord = Stream.EnterElement().EnterRecord();
+
+			FName TypeName(CppClassInfo->Name);
+			StreamRecord.EnterField(CellTypeElementName) << TypeName;
+
+			WithSlot(StreamRecord, [this, &Cell, CppClassInfo] {
+				CppClassInfo->SerializeLayout(Context, Cell, *this);
+			});
 		}
-		else if (bIsInBatch)
+	}
+
+	{
+		TGuardValue<FVCellSerializeContext*> GuardSerializeContext(SerializeContext, &BatchContext);
+
+		FStructuredArchiveStream Stream = Record.EnterStream(CellsName);
+		for (int32 Export = 0; Export < BatchSize; ++Export)
 		{
-			WriteElementType(Record, FEncodedType(EEncodedType::CellIndex));
-			Record.EnterField(CellIdName) << SerializeContext->CellToPackageIndex.FindChecked(InCell);
-		}
-		else
-		{
-			WriteElementType(Record, FEncodedType(EEncodedType::Batch));
+			VCell* Cell = BatchContext.ExportMap[Export];
 
-			FVCellSerializeContext::FBatch Batch = SerializeContext->BuildBatch(InCell);
-			Record.EnterField(CellIdName) << Batch.RootCell;
+			FStructuredArchiveRecord StreamRecord = Stream.EnterElement().EnterRecord();
 
-			int32 BatchSize = Batch.Exports.Num();
-			Record.EnterField(BatchSizeName) << BatchSize;
-
-			{
-				int32 Num = Batch.Precreate.Num();
-				FStructuredArchiveArray Array = EnterArray(PreCreateName, Num, ENestingType::Array);
-				for (FPackageIndex PackageIndex : Batch.Precreate)
-				{
-					VCell* Cell = SerializeContext->ExportMap[PackageIndex.ToExport()];
-					ensure(Cell->GetEmergentType()->CppClassInfo != nullptr);
-					FName TypeName(Cell->GetEmergentType()->CppClassInfo->Name);
-
-					FStructuredArchiveRecord ArrayRecord = Array.EnterElement().EnterRecord();
-					ArrayRecord.EnterField(CellIdName) << PackageIndex;
-					ArrayRecord.EnterField(CellTypeElementName) << TypeName;
-				}
-				LeaveArray(ENestingType::Array);
-			}
-
-			{
-				bIsInBatch = true;
-				int32 Num = Batch.Exports.Num();
-				FStructuredArchiveArray Array = EnterArray(CellsName, Num, ENestingType::Array);
-				for (FPackageIndex PackageIndex : Batch.Exports)
-				{
-					VCell* Cell = SerializeContext->ExportMap[PackageIndex.ToExport()];
-					ensure(Cell->GetEmergentType()->CppClassInfo != nullptr);
-					FName TypeName(Cell->GetEmergentType()->CppClassInfo->Name);
-
-					FStructuredArchiveRecord ArrayRecord = EnterObject(TEXT(""));
-					ArrayRecord.EnterField(CellIdName) << PackageIndex;
-					WriteCellBodyInternal(ArrayRecord, Cell);
-					LeaveObject();
-				}
-				LeaveArray(ENestingType::Array);
-				bIsInBatch = false;
-			}
+			WithSlot(StreamRecord, [this, Cell] {
+				Cell->Serialize(Context, *this);
+			});
 		}
 	}
 }
 
-void FStructuredArchiveVisitor::ReadCellBodyInternal(FStructuredArchiveRecord Record, FEncodedType EncodedType, VCell*& InOutCell)
+VCell* FStructuredArchiveVisitor::ReadCellBody(FStructuredArchiveRecord Record, EEncodedType EncodedType, bool bAllowBatch)
 {
-	if (EncodedType.CppClassInfo->Serialize)
-	{
-		EncodedType.CppClassInfo->Serialize(InOutCell, Context, *this);
-	}
-	else
-	{
-		V_DIE("The class \"%s\" does not have a serialization method defined", *EncodedType.CppClassInfo->DebugName());
-	}
-}
-
-VCell* FStructuredArchiveVisitor::ReadCellBody(FStructuredArchiveRecord Record, FEncodedType EncodedType)
-{
-	switch (EncodedType.EncodedType)
+	switch (EncodedType)
 	{
 		case EEncodedType::Null:
 			return nullptr;
@@ -330,87 +281,18 @@ VCell* FStructuredArchiveVisitor::ReadCellBody(FStructuredArchiveRecord Record, 
 
 		case EEncodedType::Cell:
 		{
-			VCell* NewCell = nullptr;
-			ReadCellBodyInternal(Record, EncodedType, NewCell);
-			return NewCell;
-		}
-
-		case EEncodedType::CellIndex:
-		{
-			if (SerializeContext == nullptr)
-			{
-				V_DIE("Request to deserialize a cell index but no serialization context is available");
-			}
-
 			FPackageIndex PackageIndex;
 			Record.EnterField(CellIdName) << PackageIndex;
+
 			return SerializeContext->ExportMap[PackageIndex.ToExport()];
 		}
 
 		case EEncodedType::Batch:
-		{
-			check(bIsInBatch == false);
-			if (SerializeContext == nullptr)
+			if (bAllowBatch)
 			{
-				V_DIE("Request to deserialize a batch of VCells but no serialization context is available");
+				return ReadBatch(Record);
 			}
-
-			FPackageIndex RootCell;
-			Record.EnterField(CellIdName) << RootCell;
-
-			int32 BatchSize;
-			Record.EnterField(BatchSizeName) << BatchSize;
-
-			SerializeContext->ExportMap.SetNum(SerializeContext->ExportMap.Num() + BatchSize);
-
-			// Handle all the precreates.  These are cells without any actual data that need to be
-			// created prior to deserialization to handle circular dependencies.
-			{
-				int32 Num = 0;
-				FStructuredArchiveArray Array = EnterArray(PreCreateName, Num, ENestingType::Array);
-				for (int32 Index = 0; Index < Num; ++Index)
-				{
-					FStructuredArchiveRecord ArrayRecord = Array.EnterElement().EnterRecord();
-
-					FPackageIndex PackageIndex;
-					ArrayRecord.EnterField(CellIdName) << PackageIndex;
-
-					FName TypeName;
-					ArrayRecord.EnterField(CellTypeElementName) << TypeName;
-
-					VCppClassInfo* CppClassInfo = VCppClassInfoRegistry::GetCppClassInfo(*TypeName.ToString());
-					if (CppClassInfo == nullptr)
-					{
-						V_DIE("Unable to find class information for %s", *TypeName.ToString());
-					}
-
-					SerializeContext->ExportMap[PackageIndex.ToExport()] = &CppClassInfo->SerializeNew(Context);
-				}
-				LeaveArray(ENestingType::Array);
-			}
-
-			// Read all the cells which includes the requested cell and any cell that it references.
-			{
-				bIsInBatch = true;
-				int32 Num = 0;
-				FStructuredArchiveArray Array = EnterArray(CellsName, Num, ENestingType::Array);
-				for (int Index = 0; Index < Num; ++Index)
-				{
-					FStructuredArchiveRecord ArrayRecord = EnterObject(TEXT(""));
-					FPackageIndex PackageIndex;
-					ArrayRecord.EnterField(CellIdName) << PackageIndex;
-					VCell*& ExportCell = SerializeContext->ExportMap[PackageIndex.ToExport()];
-					FEncodedType InnerEncodedType = ReadElementType(ArrayRecord);
-					ReadCellBodyInternal(ArrayRecord, InnerEncodedType, ExportCell);
-					LeaveObject();
-				}
-				LeaveArray(ENestingType::Array);
-				bIsInBatch = false;
-			}
-
-			// Return the referenced cell
-			return SerializeContext->ExportMap[RootCell.ToExport()];
-		}
+			[[fallthrough]];
 
 		case EEncodedType::None:
 		case EEncodedType::Int:
@@ -422,48 +304,72 @@ VCell* FStructuredArchiveVisitor::ReadCellBody(FStructuredArchiveRecord Record, 
 	}
 }
 
-void FStructuredArchiveVisitor::VisitCellBody(FStructuredArchiveRecord Record, VCell*& InOutCell)
+VCell* FStructuredArchiveVisitor::ReadBatch(FStructuredArchiveRecord Record)
 {
-	if (IsLoading())
+	FVCellSerializeContext BatchContext;
+
+	FPackageIndex RootCell;
+	Record.EnterField(CellIdName) << RootCell;
+
+	int32 BatchSize;
+	Record.EnterField(BatchSizeName) << BatchSize;
+
+	BatchContext.ExportMap.SetNum(BatchSize);
+
 	{
-		FEncodedType EncodedType = ReadElementType(Record);
-		InOutCell = ReadCellBody(Record, EncodedType);
+		FStructuredArchiveStream Stream = Record.EnterStream(LayoutsName);
+		for (int32 Export = 0; Export < BatchSize; ++Export)
+		{
+			FStructuredArchiveRecord StreamRecord = Stream.EnterElement().EnterRecord();
+
+			FName TypeName;
+			StreamRecord.EnterField(CellTypeElementName) << TypeName;
+
+			VCell*& Cell = BatchContext.ExportMap[Export];
+			VCppClassInfo* CppClassInfo = VCppClassInfoRegistry::GetCppClassInfo(*TypeName.ToString());
+			V_DIE_UNLESS_MSG(CppClassInfo != nullptr, "Unable to find class information %s", *TypeName.ToString());
+
+			WithSlot(StreamRecord, [this, CppClassInfo, &Cell] {
+				CppClassInfo->SerializeLayout(Context, Cell, *this);
+			});
+		}
 	}
-	else
+
 	{
-		WriteCellBody(Record, InOutCell);
+		TGuardValue<FVCellSerializeContext*> GuardSerializeContext(SerializeContext, &BatchContext);
+
+		FStructuredArchiveStream Stream = Record.EnterStream(CellsName);
+		for (int Export = 0; Export < BatchSize; ++Export)
+		{
+			FStructuredArchiveRecord StreamRecord = Stream.EnterElement().EnterRecord();
+
+			VCell* Cell = BatchContext.ExportMap[Export];
+			WithSlot(StreamRecord, [this, &Cell] {
+				Cell->Serialize(Context, *this);
+			});
+		}
 	}
+
+	// Return the referenced cell
+	return BatchContext.ExportMap[RootCell.ToExport()];
 }
 
-VValue FStructuredArchiveVisitor::FollowPlaceholder(VValue InValue)
+void FStructuredArchiveVisitor::WriteValueBody(FStructuredArchiveRecord Record, VValue InValue, bool bAllowBatch)
 {
-	if (!InValue.IsPlaceholder())
-	{
-		return InValue;
-	}
+	InValue = InValue.Follow();
+	V_DIE_IF_MSG(InValue.IsPlaceholder(), "Unfollowable placeholder: 0x%" PRIxPTR, InValue.GetEncodedBits());
 
-	VPlaceholder& Placeholder = InValue.AsPlaceholder();
-	VValue ScratchValue = Placeholder.Follow();
-	if (ScratchValue.IsPlaceholder())
-	{
-		V_DIE("Unfollowable placeholder: 0x%" PRIxPTR, InValue.GetEncodedBits());
-	}
-	return ScratchValue;
-}
-
-void FStructuredArchiveVisitor::WriteValueBody(FStructuredArchiveRecord Record, VValue InValue)
-{
-	// NOTE: This IsCell should handle Logic and HeapInt values.
+	// NOTE: This IsCell should handle Logic values.
 	if (InValue.IsCell())
 	{
-		WriteCellBody(Record, &InValue.AsCell());
+		WriteCellBody(Record, &InValue.AsCell(), bAllowBatch);
 	}
 	else if (InValue.IsInt())
 	{
 		VInt Int = InValue.AsInt();
 		if (Int.IsInt64())
 		{
-			WriteElementType(Record, FEncodedType(EEncodedType::Int));
+			WriteElementType(Record, EEncodedType::Int);
 			int64 Int64 = Int.AsInt64();
 			Record.EnterField(TEXT("Value")) << Int64;
 		}
@@ -474,25 +380,25 @@ void FStructuredArchiveVisitor::WriteValueBody(FStructuredArchiveRecord Record, 
 	}
 	else if (InValue.IsFloat())
 	{
-		WriteElementType(Record, FEncodedType(EEncodedType::Float));
+		WriteElementType(Record, EEncodedType::Float);
 		double DoubleValue = InValue.AsFloat().AsDouble();
 		Record.EnterField(TEXT("Value")) << DoubleValue;
 	}
 	else if (InValue.IsChar())
 	{
-		WriteElementType(Record, FEncodedType(EEncodedType::Char));
+		WriteElementType(Record, EEncodedType::Char);
 		uint8 Char = InValue.AsChar();
 		Record.EnterField(TEXT("Value")) << Char;
 	}
 	else if (InValue.IsChar32())
 	{
-		WriteElementType(Record, FEncodedType(EEncodedType::Char32));
+		WriteElementType(Record, EEncodedType::Char32);
 		uint32 Char32 = InValue.AsChar32();
 		Record.EnterField(TEXT("Value")) << Char32;
 	}
 	else if (InValue.IsUninitialized())
 	{
-		WriteElementType(Record, FEncodedType(EEncodedType::None));
+		WriteElementType(Record, EEncodedType::None);
 	}
 	else
 	{
@@ -500,9 +406,9 @@ void FStructuredArchiveVisitor::WriteValueBody(FStructuredArchiveRecord Record, 
 	}
 }
 
-VValue FStructuredArchiveVisitor::ReadValueBody(FStructuredArchiveRecord Record, FEncodedType EncodedType)
+VValue FStructuredArchiveVisitor::ReadValueBody(FStructuredArchiveRecord Record, EEncodedType EncodedType, bool bAllowBatch)
 {
-	switch (EncodedType.EncodedType)
+	switch (EncodedType)
 	{
 		case EEncodedType::None:
 			return VValue();
@@ -538,565 +444,130 @@ VValue FStructuredArchiveVisitor::ReadValueBody(FStructuredArchiveRecord Record,
 		case EEncodedType::False:
 		case EEncodedType::True:
 		case EEncodedType::Cell:
-		case EEncodedType::CellIndex:
 		case EEncodedType::Batch:
-			return VValue(*ReadCellBody(Record, EncodedType));
+			return VValue(*ReadCellBody(Record, EncodedType, bAllowBatch));
 
 		case EEncodedType::Null:
 		default:
-			V_DIE("Unexpected encoded type %u", static_cast<uint8>(EncodedType.EncodedType));
+			V_DIE("Unexpected encoded type %u", static_cast<uint8>(EncodedType));
 	}
-}
-
-void FStructuredArchiveVisitor::VisitValueBody(FStructuredArchiveRecord Record, VValue& InOutValue)
-{
-	if (IsLoading())
-	{
-		FEncodedType EncodedType = ReadElementType(Record);
-		InOutValue = ReadValueBody(Record, EncodedType);
-	}
-	else
-	{
-		WriteValueBody(Record, FollowPlaceholder(InOutValue));
-	}
-}
-
-void FStructuredArchiveVisitor::Serialize(FStructuredArchiveSlot InSlot, VCell*& InOutCell)
-{
-	FStructuredArchiveRecord Child = InSlot.EnterRecord();
-	NestingInfo.Push(NestingEntry(Child, ENestingType::Object));
-	Visit(InOutCell, TEXT(""));
-	LeaveObject();
-}
-
-void FStructuredArchiveVisitor::Serialize(FStructuredArchiveSlot InSlot, VValue& InOutValue)
-{
-	FStructuredArchiveRecord Child = InSlot.EnterRecord();
-	NestingInfo.Push(NestingEntry(Child, ENestingType::Object));
-	Visit(InOutValue, TEXT(""));
-	LeaveObject();
-}
-
-void FStructuredArchiveVisitor::BeginArray(const TCHAR* ElementName, uint64& NumElements)
-{
-	// UE is currently limited to array sizes of MAX_int32.  This needs to be resolved in the
-	// future, but for now just generate a runtime error.
-	if (NumElements > MAX_int32)
-	{
-		V_DIE("More that int32 number of array elements isn't currently supported");
-	}
-	int32 ScratchNumElements = int32(NumElements);
-	EnterArray(ElementName, ScratchNumElements, ENestingType::Array);
-	NumElements = ScratchNumElements;
-}
-
-void FStructuredArchiveVisitor::EndArray()
-{
-	LeaveArray(ENestingType::Array);
-}
-
-void FStructuredArchiveVisitor::BeginSet(const TCHAR* ElementName, uint64& NumElements)
-{
-	// UE is currently limited to array sizes of MAX_int32.  This needs to be resolved in the
-	// future, but for now just generate a runtime error.
-	if (NumElements > MAX_int32)
-	{
-		V_DIE("More that int32 number of array elements isn't currently supported");
-	}
-	int32 ScratchNumElements = int32(NumElements);
-	EnterArray(ElementName, ScratchNumElements, ENestingType::Set);
-	NumElements = ScratchNumElements;
-}
-
-void FStructuredArchiveVisitor::FStructuredArchiveVisitor::EndSet()
-{
-	LeaveArray(ENestingType::Set);
-}
-
-void FStructuredArchiveVisitor::BeginMap(const TCHAR* ElementName, uint64& NumElements)
-{
-	// UE is currently limited to array sizes of MAX_int32.  This needs to be resolved in the
-	// future, but for now just generate a runtime error.
-	if (NumElements > MAX_int32)
-	{
-		V_DIE("More that int32 number of array elements isn't currently supported");
-	}
-	int32 ScratchNumElements = int32(NumElements);
-	EnterArray(ElementName, ScratchNumElements, ENestingType::Map);
-	NumElements = ScratchNumElements;
-}
-
-void FStructuredArchiveVisitor::EndMap()
-{
-	LeaveArray(ENestingType::Map);
-}
-
-void FStructuredArchiveVisitor::VisitObject(const TCHAR* ElementName, FUtf8StringView TypeName, TFunctionRef<void()> VisitBody)
-{
-	EnterObject(ElementName);
-	VisitBody();
-	LeaveObject();
-}
-
-void FStructuredArchiveVisitor::VisitBulkData(void* Data, uint64 DataSize, const TCHAR* ElementName)
-{
-	Slot(ElementName).Serialize(Data, DataSize);
-}
-
-void FStructuredArchiveVisitor::VisitNonNull(VCell*& InCell, const TCHAR* ElementName)
-{
-	VisitCellBody(ScopedRecord(*this, ElementName).Record, InCell);
-}
-
-void FStructuredArchiveVisitor::VisitEmergentType(const VEmergentType*)
-{
-	// Any emergent type formatting has already been done
-}
-
-void FStructuredArchiveVisitor::VisitNonNull(UObject*& InObject, const TCHAR* ElementName)
-{
-}
-
-void FStructuredArchiveVisitor::Visit(VCell*& InCell, const TCHAR* ElementName)
-{
-	VisitCellBody(ScopedRecord(*this, ElementName).Record, InCell);
-}
-
-void FStructuredArchiveVisitor::Visit(UObject*& InObject, const TCHAR* ElementName)
-{
-}
-
-void FStructuredArchiveVisitor::Visit(VValue& Value, const TCHAR* ElementName)
-{
-	ScopedRecord ScopedRecord(*this, ElementName);
-	VisitValueBody(ScopedRecord.Record, Value);
-}
-
-void FStructuredArchiveVisitor::Visit(VRestValue& Value, const TCHAR* ElementName)
-{
-	// Restrict calling VRestValue visitor to using FAbstractVisitor.
-	Value.Visit(static_cast<FAbstractVisitor&>(*this), ElementName);
-}
-
-void FStructuredArchiveVisitor::Visit(bool& bValue, const TCHAR* ElementName)
-{
-	Slot(ElementName) << bValue;
-}
-
-void FStructuredArchiveVisitor::Visit(FString& Value, const TCHAR* ElementName)
-{
-	Slot(ElementName) << Value;
-}
-
-void FStructuredArchiveVisitor::Visit(uint64& Value, const TCHAR* ElementName)
-{
-	Slot(ElementName) << Value;
-}
-
-void FStructuredArchiveVisitor::Visit(int64& Value, const TCHAR* ElementName)
-{
-	Slot(ElementName) << Value;
-}
-
-void FStructuredArchiveVisitor::Visit(uint32& Value, const TCHAR* ElementName)
-{
-	Slot(ElementName) << Value;
-}
-
-void FStructuredArchiveVisitor::Visit(int32& Value, const TCHAR* ElementName)
-{
-	Slot(ElementName) << Value;
-}
-
-void FStructuredArchiveVisitor::Visit(uint16& Value, const TCHAR* ElementName)
-{
-	Slot(ElementName) << Value;
-}
-
-void FStructuredArchiveVisitor::Visit(int16& Value, const TCHAR* ElementName)
-{
-	Slot(ElementName) << Value;
-}
-
-void FStructuredArchiveVisitor::Visit(uint8& Value, const TCHAR* ElementName)
-{
-	Slot(ElementName) << Value;
-}
-
-void FStructuredArchiveVisitor::Visit(int8& Value, const TCHAR* ElementName)
-{
-	Slot(ElementName) << Value;
-}
-
-FStructuredArchiveArray FStructuredArchiveVisitor::EnterArray(const TCHAR* ElementName, int32& Num, ENestingType Type)
-{
-	check(!NestingInfo.IsEmpty());
-	if (NestingInfo.Last().Type == ENestingType::Object)
-	{
-		FStructuredArchiveRecord& Record = static_cast<FStructuredArchiveRecord&>(NestingInfo.Last().Slot);
-		FStructuredArchiveArray Child = Record.EnterArray(ElementName, Num);
-		NestingInfo.Push(NestingEntry(Child, Type));
-		return Child;
-	}
-	else
-	{
-		FStructuredArchiveArray& Array = static_cast<FStructuredArchiveArray&>(NestingInfo.Last().Slot);
-		FStructuredArchiveArray Child = Array.EnterElement().EnterArray(Num);
-		NestingInfo.Push(NestingEntry(Child, Type));
-		return Child;
-	}
-}
-
-void FStructuredArchiveVisitor::LeaveArray(ENestingType Type)
-{
-	check(NestingInfo.Num() > 0 && NestingInfo.Last().Type == Type);
-	NestingInfo.Pop();
-}
-
-FStructuredArchiveRecord FStructuredArchiveVisitor::EnterObject(const TCHAR* ElementName)
-{
-	check(!NestingInfo.IsEmpty());
-	if (NestingInfo.Last().Type == ENestingType::Object)
-	{
-		FStructuredArchiveRecord& Record = static_cast<FStructuredArchiveRecord&>(NestingInfo.Last().Slot);
-		FStructuredArchiveRecord Child = Record.EnterRecord(ElementName);
-		NestingInfo.Push(NestingEntry(Child, ENestingType::Object));
-		return Child;
-	}
-	else
-	{
-		FStructuredArchiveArray& Array = static_cast<FStructuredArchiveArray&>(NestingInfo.Last().Slot);
-		FStructuredArchiveRecord Child = Array.EnterElement().EnterRecord();
-		NestingInfo.Push(NestingEntry(Child, ENestingType::Object));
-		return Child;
-	}
-}
-
-void FStructuredArchiveVisitor::LeaveObject()
-{
-	check(NestingInfo.Num() > 0 && NestingInfo.Last().Type == ENestingType::Object);
-	NestingInfo.Pop();
 }
 
 FStructuredArchiveSlot FStructuredArchiveVisitor::Slot(const TCHAR* ElementName)
 {
-	check(NestingInfo.Num() > 0);
-	if (NestingInfo.Last().Type == ENestingType::Object)
-	{
-		FStructuredArchiveRecord& Record = static_cast<FStructuredArchiveRecord&>(NestingInfo.Last().Slot);
-		return Record.EnterField(ElementName);
-	}
-	else
-	{
-		FStructuredArchiveArray& Array = static_cast<FStructuredArchiveArray&>(NestingInfo.Last().Slot);
-		return Array.EnterElement();
-	}
+	return ::Visit(
+		FOverloaded{
+			[this](FStructuredArchiveSlot& Slot) {
+				return Slot;
+			},
+			[this, ElementName](FStructuredArchiveRecord& Slot) {
+				return Slot.EnterField(ElementName);
+			},
+			[this](FStructuredArchiveStream& Slot) {
+				return Slot.EnterElement();
+			}},
+		CurrentSlot);
 }
 
-FArchive* FStructuredArchiveVisitor::GetUnderlyingArchive()
+struct FVCellSerializeContextBatchBuilder : FAbstractVisitor
 {
-	check(!NestingInfo.IsEmpty());
-	return &NestingInfo[0].Slot.GetUnderlyingArchive();
-}
-
-bool FStructuredArchiveVisitor::IsLoading()
-{
-	return GetUnderlyingArchive()->IsLoading();
-}
-
-bool FStructuredArchiveVisitor::IsTextFormat()
-{
-	return GetUnderlyingArchive()->IsTextFormat();
-}
-
-FAccessContext FStructuredArchiveVisitor::GetLoadingContext()
-{
-	return Context;
-}
-
-struct FVCellSerializeContextBatchBuilder;
-
-struct FVCellSerializeContextVistor : Verse::FAbstractVisitor
-{
-	virtual void VisitNonNull(Verse::VCell*& InCell, const TCHAR* ElementName) override;
-
-	virtual void VisitNonNull(UObject*& InObject, const TCHAR* ElementName) override
+	struct FStackEntry
 	{
-	}
+		VCell* Source;
+		VCell* Target;
+		int32 Preorder;
+		int32 ComponentStart;
+	};
+	TArray<FStackEntry> Stack;
 
-	FVCellSerializeContextBatchBuilder& Batch;
+	TMap<VCell*, int32> Roots;
+	TArray<VCell*> ComponentStack;
 
-	FVCellSerializeContextVistor(FVCellSerializeContextBatchBuilder& InBatch)
-		: Batch(InBatch)
+	// Export cells in postorder so non-cyclic values can inspect their children when loaded.
+	// Report cycle errors with an iterative implementation of Tarjan's SCC algorithm.
+	// TODO: Handle these cycles using placeholders.
+	void BuildBatch(FVCellSerializeContext& SerializeContext, VCell* RootCell)
 	{
-	}
-};
-
-struct FVCellSerializeContextBatchBuilder
-{
-	FVCellSerializeContextBatchBuilder(FVCellSerializeContext& InSerializeContext, FVCellSerializeContext::FBatch& InBatch)
-		: SerializeContext(InSerializeContext)
-		, Batch(InBatch)
-		, StartingIndexBias(SerializeContext.ExportMap.Num())
-		, CurrentIndex(0)
-		, Visitor(*this)
-	{
-	}
-
-	void Process(VCell* Root)
-	{
-		check(Root != nullptr);
-
-		// If the cell being exported already exists, then there are no cells to export
-		if (!AddExportMap(Root, Batch.RootCell))
+		int32 Index = 0;
+		Stack.Emplace(nullptr, RootCell, 0, 0);
+		while (Stack.Num() > 0)
 		{
-			return;
-		}
+			FStackEntry& Entry = Stack.Top();
+			int32& TargetRoot = Roots.FindOrAdd(Entry.Target, 0);
 
-		// Initialize the queue with the root
-		Queue.Emplace(FQueueEntry(Root, Batch.RootCell));
-
-		// While there are queue entries, visit the cells to collect the references
-		// NOTE: Future optimization.  See if a depth first search will at least cull any leaf
-		// nodes and possibly even eliminating the need for the planning algorithm when the
-		// graph doesn't contain any cycles.
-		while (CurrentIndex < Queue.Num())
-		{
-			Queue[CurrentIndex].Cell->VisitReferences(Visitor);
-			++CurrentIndex;
-		}
-
-		// Construct an array of the index of cells remaining to be added to the export list
-		TArray<int> Pending;
-		Pending.Reserve(CurrentIndex);
-		for (int Index = 0; Index < CurrentIndex; ++Index)
-		{
-			Pending.Emplace(CurrentIndex - (Index + 1)); // Reverse the order to reduce the iterations
-			Queue[Index].RemainingOutboundCount = Queue[Index].Outbound.Count;
-			Queue[Index].RemainingInboundCount = Queue[Index].Inbound.Count;
-		}
-
-		// The planing algorithm:
-		//
-		// 1) Scan the pending cells looking for any cells with no references to any other cells (that haven't already been exported)
-		// 2) If cells can be found that support SerializeNew, then try and locate the best cell to force export that has the
-		//    fewest outbound reference.
-		// 3) If no cells can be found that either have zero outbound references or support SerializeNew, the we have no way to break
-		//    the cycle.
-#if !UE_BUILD_SHIPPING
-		Batch.Iterations = 0;
-#endif
-		while (Pending.Num() > 0)
-		{
-#if !UE_BUILD_SHIPPING
-			++Batch.Iterations;
-#endif
-
-			int BestPendingIndex = -1;
-			int BestOutboundCount = MAX_int32;
-
-			int OutPendingIndex = 0;
-			for (int PendingIndex = 0; PendingIndex < Pending.Num(); ++PendingIndex)
+			// 1) When pushed for the first time, assign preorder number and push children.
+			if (Entry.Preorder == 0 && TargetRoot == 0)
 			{
-				int QueueIndex = Pending[PendingIndex];
-				FQueueEntry& Entry = Queue[QueueIndex];
-				if (Entry.RemainingOutboundCount == 0)
+				Entry.Preorder = TargetRoot = ++Index;
+				Entry.ComponentStart = ComponentStack.Num();
+				Entry.Target->VisitReferences(*this);
+				continue;
+			}
+
+			// 2) After popping children pushed in (1), add to the current component.
+			if (Entry.Preorder > 0)
+			{
+				ComponentStack.Push(Entry.Target);
+				if (Roots[Entry.Target] == Entry.Preorder)
 				{
-					AddExport(Entry);
-				}
-				else if (Entry.Cell->GetCppClassInfo()->SerializeNew != nullptr)
-				{
-					if (Entry.RemainingOutboundCount < BestOutboundCount)
+					TArrayView<VCell*> Component = MakeArrayView(ComponentStack).RightChop(Entry.ComponentStart);
+					for (VCell* Cell : Component)
 					{
-						BestOutboundCount = Entry.RemainingOutboundCount;
-						BestPendingIndex = OutPendingIndex;
+						// Further incoming edges to this component are forward/cross edges, not back edges.
+						Roots[Cell] = INT32_MAX;
 					}
-					Pending[OutPendingIndex++] = QueueIndex;
+
+					ReportComponent(SerializeContext, Component);
+
+					ComponentStack.SetNum(Entry.ComponentStart, EAllowShrinking::No);
 				}
-				else
+			}
+
+			// 3) Remember the lowest preorder number reachable by back edges.
+			if (Entry.Source != nullptr)
+			{
+				int32& SourceRoot = Roots[Entry.Source];
+				if (TargetRoot < SourceRoot)
 				{
-					Pending[OutPendingIndex++] = QueueIndex;
+					SourceRoot = TargetRoot;
 				}
 			}
 
-			if (OutPendingIndex < Pending.Num())
-			{
-				Pending.RemoveAt(OutPendingIndex, Pending.Num() - OutPendingIndex);
-			}
-			else if (BestPendingIndex >= 0)
-			{
-				AddExport(Queue[Pending[BestPendingIndex]]);
-				Pending.RemoveAt(BestPendingIndex);
-			}
-			else
-			{
-				checkf(false, TEXT("Unable to break VCell circular list because there is no cell that implements SerializeNew"));
-			}
+			Stack.Pop(EAllowShrinking::No);
 		}
-		return;
 	}
 
-private:
-	struct FReferenceList
+	void VisitNonNull(VCell* Target, const TCHAR* ElementName) override
 	{
-		int Last = -1;
-		int Count = 0;
-	};
-
-	struct FQueueEntry
-	{
-		VCell* Cell;
-		FPackageIndex PackageIndex;
-		FReferenceList Inbound;
-		FReferenceList Outbound;
-		int RemainingOutboundCount = 0;
-		int RemainingInboundCount = 0;
-		bool Created = false;
-
-		FQueueEntry(VCell* InCell, FPackageIndex InPackageIndex)
-			: Cell(InCell)
-			, PackageIndex(InPackageIndex)
+		if (Target->IsA<Verse::VEmergentType>() || Target->IsA<Verse::VPackage>() || Target == GlobalFalsePtr.Get() || Target == GlobalTruePtr.Get())
 		{
+			return;
 		}
-	};
 
-	struct FReference
-	{
-		int Index;
-		int Next;
-	};
-
-	// Append a inbound/outbound reference to the given queue index
-	static void AppendList(TArray<FReference>& References, FReferenceList& Current, int QueueIndex)
-	{
-		int Index = References.Num();
-		References.Emplace(FReference{QueueIndex, Current.Last});
-		++Current.Count;
-		Current.Last = Index;
+		VCell* Source = GetContext()->GetReferrer().AsCell();
+		Stack.Emplace(Source, Target, 0, 0);
 	}
 
-	// Add the cell to the export map.  Will return true if the cell
-	// was added, false if it already existed.
-	bool AddExportMap(VCell* Cell, FPackageIndex& PackageIndex)
+	void ReportComponent(FVCellSerializeContext& SerializeContext, TArrayView<VCell*> Component)
 	{
-		check(Cell != nullptr);
-		FPackageIndex& ScratchIndex = SerializeContext.CellToPackageIndex.FindOrAdd(Cell);
-		if (ScratchIndex.IsNull())
+		for (VCell* Cell : Component)
 		{
-			ScratchIndex = FPackageIndex::FromExport(SerializeContext.ExportMap.Num());
+			if (Component.Num() > 1)
+			{
+				V_DIE_UNLESS(Cell->GetEmergentType()->CppClassInfo->SerializeCycles);
+			}
+
+			FPackageIndex PackageIndex = FPackageIndex::FromExport(SerializeContext.ExportMap.Num());
+			SerializeContext.CellToPackageIndex.Add(Cell, PackageIndex);
 			SerializeContext.ExportMap.Emplace(Cell);
-			PackageIndex = ScratchIndex;
-			return true;
-		}
-		PackageIndex = ScratchIndex;
-		return false;
-	}
-
-	// Invoked by the reference collector to add a cell reference to the things being exported
-	void AddCellReference(VCell* Cell)
-	{
-		if (Cell == nullptr)
-		{
-			return;
-		}
-
-		// Add the cell to the export map
-		FPackageIndex PackageIndex;
-		AddExportMap(Cell, PackageIndex);
-
-		// Get the export index.  If it was added prior to this batch, then it has already been exported
-		// and the reference can be ignored
-		int Index = PackageIndex.ToExport() - StartingIndexBias;
-		if (Index < 0)
-		{
-			return;
-		}
-
-		// Since we have subtracted off the prior number of exported cells, the index maps directly into the
-		// queue.  If new, add a new entry
-		check(Index <= Queue.Num());
-		if (Index == Queue.Num())
-		{
-			Queue.Emplace(FQueueEntry(Cell, PackageIndex));
-		}
-
-		// Add to the inbound and output queues.
-		AppendList(InboundReferences, Queue[Index].Inbound, CurrentIndex);
-		AppendList(OutboundReferences, Queue[CurrentIndex].Outbound, Index);
-	}
-
-	// Mark the cell as being created (either from exporting or pre-create)
-	bool MarkAsCreated(FQueueEntry& Entry)
-	{
-
-		// If we were already created, (i.e. added to precreate or export list), then ignore
-		if (Entry.Created)
-		{
-			return false;
-		}
-		Entry.Created = true;
-
-		// Remove this cell from the inbound and outbound reference counts.
-		for (int RefIndex = Entry.Inbound.Last; RefIndex >= 0; RefIndex = InboundReferences[RefIndex].Next)
-		{
-			--Queue[InboundReferences[RefIndex].Index].RemainingOutboundCount;
-		}
-		for (int RefIndex = Entry.Outbound.Last; RefIndex >= 0; RefIndex = OutboundReferences[RefIndex].Next)
-		{
-			--Queue[OutboundReferences[RefIndex].Index].RemainingInboundCount;
-		}
-		return true;
-	}
-
-	// This cell has been selected to be exported next.  If there are still remaining outbound reference, then
-	// any cell this cell references will have to be precreated in order to satisfy those references.
-	void AddExport(FQueueEntry& Entry)
-	{
-		bool bIsPrecreate = Entry.RemainingOutboundCount > 0;
-		Batch.Exports.Add(Entry.PackageIndex);
-		MarkAsCreated(Entry);
-
-		if (bIsPrecreate)
-		{
-			for (int RefIndex = Entry.Outbound.Last; RefIndex >= 0; RefIndex = OutboundReferences[RefIndex].Next)
-			{
-				FQueueEntry& RefEntry = Queue[OutboundReferences[RefIndex].Index];
-				if (MarkAsCreated(RefEntry))
-				{
-					Batch.Precreate.Add(RefEntry.PackageIndex);
-				}
-			}
 		}
 	}
-
-	FVCellSerializeContext& SerializeContext;
-	FVCellSerializeContext::FBatch& Batch;
-	int StartingIndexBias;
-	int CurrentIndex;
-	TArray<FQueueEntry> Queue;
-	TArray<FReference> InboundReferences;
-	TArray<FReference> OutboundReferences;
-	FVCellSerializeContextVistor Visitor;
-
-	friend struct FVCellSerializeContextVistor;
 };
 
-void FVCellSerializeContextVistor::VisitNonNull(Verse::VCell*& InCell, const TCHAR* ElementName)
+void FVCellSerializeContext::BuildBatch(VCell* Root)
 {
-	if (!InCell->IsA<Verse::VEmergentType>() && InCell != GlobalFalsePtr.Get() && InCell != GlobalTruePtr.Get())
-	{
-		Batch.AddCellReference(InCell);
-	}
-}
-
-FVCellSerializeContext::FBatch FVCellSerializeContext::BuildBatch(VCell* Root)
-{
-	FVCellSerializeContext::FBatch Batch;
-	FVCellSerializeContextBatchBuilder Builder(*this, Batch);
-	int CurrentCells = ExportMap.Num();
-	Builder.Process(Root);
-	check(ExportMap.Num() - CurrentCells == Batch.Exports.Num());
-	return Batch;
+	FVCellSerializeContextBatchBuilder Builder;
+	Builder.BuildBatch(*this, Root);
 }
 
 } // namespace Verse

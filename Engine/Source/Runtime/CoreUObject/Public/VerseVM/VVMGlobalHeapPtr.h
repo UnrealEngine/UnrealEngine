@@ -26,20 +26,10 @@ struct TGlobalHeapPtrImpl : FGlobalHeapRoot
 	{
 	}
 
-	void Visit(FAbstractVisitor& Visitor) override
-	{
-		VisitImpl(Visitor);
-	}
-
 	void Visit(FMarkStackVisitor& Visitor) override
 	{
-		VisitImpl(Visitor);
-	}
-
-	template <typename TVisitor>
-	void VisitImpl(TVisitor& Visitor)
-	{
-		Visitor.Visit(*this, TEXT("GlobalHeapPtr"));
+		TWriteBarrier<T>& GlobalHeapPtr = *this;
+		Visitor.Visit(GlobalHeapPtr, TEXT("GlobalHeapPtr"));
 	}
 };
 

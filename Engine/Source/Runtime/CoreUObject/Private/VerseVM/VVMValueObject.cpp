@@ -3,7 +3,6 @@
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 #include "VerseVM/VVMValueObject.h"
 #include "Templates/TypeHash.h"
-#include "VerseVM/Inline/VVMAbstractVisitorInline.h"
 #include "VerseVM/Inline/VVMArrayBaseInline.h"
 #include "VerseVM/Inline/VVMMarkStackVisitorInline.h"
 #include "VerseVM/Inline/VVMObjectInline.h"
@@ -19,37 +18,7 @@ template <typename TVisitor>
 void VValueObject::VisitReferencesImpl(TVisitor& Visitor)
 {
 	const VEmergentType* EmergentType = GetEmergentType();
-	if constexpr (TVisitor::bIsAbstractVisitor)
-	{
-		Visitor.VisitObject(TEXT(""), EmergentType->Type->StaticCast<VClass>().GetBaseName().AsStringView(), [this, &Visitor, EmergentType] {
-			const VCppClassInfo* CppClassInfo = EmergentType->CppClassInfo;
-			for (VShape::FieldsMap::TConstIterator I = EmergentType->Shape->Fields; I; ++I)
-			{
-				FString Key = I->Key->AsString();
-				switch (I->Value.Type)
-				{
-					case EFieldType::Offset:
-					{
-						VRestValue& Value = GetFieldData(*CppClassInfo)[I->Value.Index];
-						::Verse::Visit(Visitor, Value, *Key);
-						break;
-					}
-					case EFieldType::Constant:
-					{
-						VValue Value = I->Value.Value.Get();
-						::Verse::Visit(Visitor, Value, *Key);
-						break;
-					}
-				}
-			}
-		});
-	}
-	else
-	{
-		VRestValue* Data = GetFieldData(*EmergentType->CppClassInfo);
-		uint64 NumIndexedFields = EmergentType->Shape->NumIndexedFields;
-		Visitor.Visit(Data, Data + NumIndexedFields);
-	}
+	Visitor.Visit(GetFieldData(*EmergentType->CppClassInfo), EmergentType->Shape->NumIndexedFields, TEXT("IndexedFields"));
 }
 
 bool VValueObject::EqualImpl(FAllocationContext Context, VCell* Other, const TFunction<void(VValue, VValue)>& HandlePlaceholder)

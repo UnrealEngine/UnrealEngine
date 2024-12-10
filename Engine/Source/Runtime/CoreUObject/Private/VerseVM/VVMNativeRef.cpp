@@ -8,6 +8,7 @@
 #include "UObject/VerseValueProperty.h"
 #include "VerseVM/Inline/VVMCellInline.h"
 #include "VerseVM/Inline/VVMEnumerationInline.h"
+#include "VerseVM/Inline/VVMMarkStackVisitorInline.h"
 #include "VerseVM/Inline/VVMVarInline.h"
 #include "VerseVM/VVMNativeConverter.h"
 #include "VerseVM/VVMVerseEnum.h"

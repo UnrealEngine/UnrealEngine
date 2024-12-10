@@ -16,9 +16,9 @@ template <typename T>
 struct TGlobalHeapPtr;
 
 // Represents Verse types, which may be independent of object shape, and independent of C++ type.
-struct VType : VCell
+struct VType : VHeapValue
 {
-	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VCell);
+	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VHeapValue);
 
 protected:
 	COREUOBJECT_API explicit VType(FAllocationContext Context, VEmergentType* Type);

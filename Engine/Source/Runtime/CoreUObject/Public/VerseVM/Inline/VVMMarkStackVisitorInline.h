@@ -4,51 +4,54 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
+#include "VerseVM/VVMCppClassInfo.h"
 #include "VerseVM/VVMMarkStackVisitor.h"
 
 namespace Verse
 {
 
-template <typename ValueType>
-void Visit(FMarkStackVisitor& Visitor, const ValueType& Value, FMarkStackVisitor::ConsumeElementName ElementName)
+template <typename T>
+inline void FMarkStackVisitor::Visit(T& Value, const TCHAR*)
 {
-	Visitor.Visit(Value, ElementName);
+	using Verse::Visit;
+	Visit(*this, Value);
 }
 
 template <typename T>
-FORCEINLINE void FMarkStackVisitor::Visit(T Begin, T End)
+inline void FMarkStackVisitor::Visit(T Begin, T End, const TCHAR*)
 {
 	for (; Begin != End; ++Begin)
 	{
-		::Verse::Visit(*this, *Begin, TEXT(""));
+		auto&& Element = *Begin;
+		Visit(Element, TEXT(""));
 	}
 }
 
 // Arrays
 template <typename ElementType, typename AllocatorType>
-FORCEINLINE void FMarkStackVisitor::Visit(const TArray<ElementType, AllocatorType>& Values, ConsumeElementName ElementName)
+inline void FMarkStackVisitor::Visit(TArray<ElementType, AllocatorType>& Values, const TCHAR*)
 {
-	Visit(Values.begin(), Values.end());
+	Visit(Values.begin(), Values.end(), TEXT(""));
 }
 
 // Sets
 template <typename ElementType, typename KeyFuncs, typename Allocator>
-FORCEINLINE void FMarkStackVisitor::Visit(const TSet<ElementType, KeyFuncs, Allocator>& Values, ConsumeElementName ElementName)
+inline void FMarkStackVisitor::Visit(TSet<ElementType, KeyFuncs, Allocator>& Values, const TCHAR*)
 {
-	for (const auto& Value : Values)
+	for (ElementType& Value : Values)
 	{
-		::Verse::Visit(*this, Value, ElementName);
+		Visit(Value, TEXT(""));
 	}
 }
 
 // Maps
 template <typename KeyType, typename ValueType, typename SetAllocator, typename KeyFuncs>
-FORCEINLINE void FMarkStackVisitor::Visit(const TMap<KeyType, ValueType, SetAllocator, KeyFuncs>& Values, ConsumeElementName ElementName)
+inline void FMarkStackVisitor::Visit(TMap<KeyType, ValueType, SetAllocator, KeyFuncs>& Values, const TCHAR*)
 {
-	for (const auto& Kvp : Values)
+	for (TPair<KeyType, ValueType>& Pair : Values)
 	{
-		::Verse::Visit(*this, Kvp.Key, TEXT("Key"));
-		::Verse::Visit(*this, Kvp.Value, TEXT("Value"));
+		Visit(Pair.Key, TEXT(""));
+		Visit(Pair.Value, TEXT(""));
 	}
 }
 

@@ -12,7 +12,7 @@ namespace Verse
 DEFINE_DERIVED_VCPPCLASSINFO(VType);
 
 VType::VType(FAllocationContext Context, VEmergentType* Type)
-	: VCell(Context, Type)
+	: VHeapValue(Context, Type)
 {
 }
 

@@ -5,6 +5,7 @@
 #include "Async/ExternalMutex.h"
 #include "UObject/CoreRedirects.h"
 #include "VerseVM/Inline/VVMCellInline.h"
+#include "VerseVM/Inline/VVMMarkStackVisitorInline.h"
 #include "VerseVM/VVMEngineEnvironment.h"
 #include "VerseVM/VVMEnumerator.h"
 #include "VerseVM/VVMPackage.h"
@@ -20,25 +21,7 @@ TGlobalTrivialEmergentTypePtr<&VEnumeration::StaticCppClassInfo> VEnumeration::G
 template <typename TVisitor>
 void VEnumeration::VisitReferencesImpl(TVisitor& Visitor)
 {
-	if constexpr (TVisitor::bIsAbstractVisitor)
-	{
-		uint64 ScratchNumEnumerators = NumEnumerators;
-		Visitor.BeginArray(TEXT("Enumerators"), ScratchNumEnumerators);
-		for (uint32 Index = 0; Index < NumEnumerators; ++Index)
-		{
-			Visitor.VisitObject(TEXT(""), [this, &Visitor, Index] {
-				Visitor.Visit(Enumerators[Index], TEXT("Enumerator"));
-			});
-		}
-		Visitor.EndArray();
-	}
-	else
-	{
-		for (uint32 Index = 0; Index < NumEnumerators; ++Index)
-		{
-			Visitor.Visit(Enumerators[Index], TEXT("Enumerator"));
-		}
-	}
+	Visitor.Visit(Enumerators, NumEnumerators, TEXT("Enumerators"));
 }
 
 VEnumeration::VEnumeration(FAllocationContext Context, VPackage* InPackage, VArray* InRelativePath, VArray* InEnumName, VArray* InAttributeIndices, VArray* InAttributes, UEnum* InImportEnum, bool bInNative, const TArray<VEnumerator*>& InEnumerators)

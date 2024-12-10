@@ -10,10 +10,10 @@
 #include "VVMGlobalTrivialEmergentTypePtr.h"
 #include "VVMType.h"
 #include "VVMUniqueString.h"
+#include "VVMWriteBarrier.h"
 
 namespace Verse
 {
-struct FAbstractVisitor;
 /*
 This is laid out in memory with (64-bit) pointers followed by (8-byte aligned) instructions followed by (32-bit) integers:
 VProcedure
@@ -140,10 +140,6 @@ struct VProcedure : VCell
 
 	static VProcedure& NewUninitialized(
 		FAllocationContext Context,
-		VUniqueString& FilePath,
-		VUniqueString& Name,
-		uint32 NumRegisters,
-		uint32 NumPositionalParameters,
 		uint32 NumNamedParameters,
 		uint32 NumConstants,
 		uint32 NumOpBytes,
@@ -157,10 +153,6 @@ struct VProcedure : VCell
 
 		return *new (Context.Allocate(FHeap::CensusSpace, Layout.TotalSize)) VProcedure(
 			Context,
-			FilePath,
-			Name,
-			NumRegisters,
-			NumPositionalParameters,
 			NumNamedParameters,
 			NumConstants,
 			NumOpBytes,
@@ -171,10 +163,14 @@ struct VProcedure : VCell
 			NumRegisterNames);
 	}
 
-	static void SerializeImpl(VProcedure*& This, FAllocationContext Context, FAbstractVisitor& Visitor);
 	void ConductCensusImpl();
 
+	static void SerializeLayout(FAllocationContext Context, VProcedure*& This, FStructuredArchiveVisitor& Visitor);
+	void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
+
 private:
+	TArray<uint8> SanitizeOpCodes();
+
 	struct FLayout
 	{
 		int32 NamedParamsOffset;
@@ -222,10 +218,6 @@ private:
 
 	VProcedure(
 		FAllocationContext Context,
-		VUniqueString& FilePath,
-		VUniqueString& Name,
-		uint32 InNumRegisters,
-		uint32 InNumPositionalParameters,
 		uint32 InNumNamedParameters,
 		uint32 InNumConstants,
 		uint32 InNumOpBytes,
@@ -235,10 +227,6 @@ private:
 		uint32 InNumOpLocations,
 		uint32 InNumRegisterNames)
 		: VCell(Context, &GlobalTrivialEmergentType.Get(Context))
-		, FilePath(Context, FilePath)
-		, Name(Context, Name)
-		, NumRegisters(InNumRegisters)
-		, NumPositionalParameters(InNumPositionalParameters)
 		, NumNamedParameters(InNumNamedParameters)
 		, NumConstants(InNumConstants)
 		, NumOpBytes(InNumOpBytes)
@@ -272,9 +260,6 @@ private:
 
 	template <typename FuncType>
 	void ForEachOpCode(FuncType&& Func);
-
-	void LoadOpCodes(FAbstractVisitor& Visitor);
-	void SaveOpCodes(FAbstractVisitor& Visitor);
 };
 } // namespace Verse
 #endif // WITH_VERSE_VM

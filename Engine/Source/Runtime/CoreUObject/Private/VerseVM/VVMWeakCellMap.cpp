@@ -4,9 +4,7 @@
 #include "VerseVM/VVMWeakCellMap.h"
 #include "Async/ExternalMutex.h"
 #include "Async/UniqueLock.h"
-#include "VerseVM/Inline/VVMAbstractVisitorInline.h"
 #include "VerseVM/Inline/VVMCellInline.h"
-#include "VerseVM/Inline/VVMMarkStackVisitorInline.h"
 #include "VerseVM/VVMNativeAllocationGuard.h"
 #include "VerseVM/VVMWriteBarrier.h"
 
@@ -59,29 +57,11 @@ void VWeakCellMap::VisitReferencesImpl(TVisitor& Visitor)
 {
 	UE::FExternalMutex ExternalMutex(Mutex);
 	UE::TUniqueLock Lock(ExternalMutex);
-	if constexpr (TVisitor::bIsAbstractVisitor)
+	for (auto It = Map.CreateIterator(); It; ++It)
 	{
-		uint64 ScratchNumElements = Map.Num();
-		Visitor.BeginMap(TEXT("Values"), ScratchNumElements);
-		for (auto It = Map.CreateIterator(); It; ++It)
+		if (Visitor.IsMarked(It->Key, TEXT("Key")))
 		{
-			Visitor.VisitPair([&Visitor, &It] {
-				if (Visitor.IsMarked(It->Key, TEXT("Key")))
-				{
-					Visitor.VisitNonNull(It->Value, TEXT("Value"));
-				}
-			});
-		}
-		Visitor.EndMap();
-	}
-	else
-	{
-		for (auto It = Map.CreateIterator(); It; ++It)
-		{
-			if (Visitor.IsMarked(It->Key, TEXT("Key")))
-			{
-				Visitor.VisitNonNull(It->Value, TEXT("Value"));
-			}
+			Visitor.VisitNonNull(It->Value, TEXT("Value"));
 		}
 	}
 	Visitor.ReportNativeBytes(GetAllocatedSize());

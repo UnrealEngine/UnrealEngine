@@ -2,7 +2,6 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 #include "VerseVM/VVMSuspension.h"
-#include "VerseVM/Inline/VVMAbstractVisitorInline.h"
 #include "VerseVM/Inline/VVMCellInline.h"
 #include "VerseVM/Inline/VVMMarkStackVisitorInline.h"
 #include "VerseVM/VVMBytecodesAndCaptures.h"
@@ -57,17 +56,7 @@ VBytecodeSuspension::~VBytecodeSuspension()
 template <typename TVisitor>
 void VLambdaSuspension::VisitReferencesImpl(TVisitor& Visitor)
 {
-	if constexpr (TVisitor::bIsAbstractVisitor)
-	{
-		uint64 ScratchNumValues = NumValues;
-		Visitor.BeginArray(TEXT("Args"), ScratchNumValues);
-		Visitor.Visit(Args(), Args() + NumValues);
-		Visitor.EndArray();
-	}
-	else
-	{
-		Visitor.Visit(Args(), Args() + NumValues);
-	}
+	Visitor.Visit(Args(), NumValues, TEXT("Values"));
 }
 
 } // namespace Verse

@@ -52,36 +52,14 @@ void FWeakKeyMap::Remove(VCell* Key, VCell* Map)
 template <typename TVisitor>
 void FWeakKeyMap::Visit(VCell* Key, TVisitor& Visitor)
 {
-	if constexpr (TVisitor::bIsAbstractVisitor)
+	if (TMap<VCell*, VCell*>* MapMap = InternalMap.Find(Key))
 	{
-		if (TMap<VCell*, VCell*>* MapMap = InternalMap.Find(Key))
+		for (auto It = MapMap->CreateIterator(); It; ++It)
 		{
-			uint64 ScratchNumElements = MapMap->Num();
-			Visitor.BeginMap(TEXT("Values"), ScratchNumElements);
-			for (auto It = MapMap->CreateIterator(); It; ++It)
+			// It->Key is a weak map in this case.
+			if (Visitor.IsMarked(It->Key, TEXT("Key")))
 			{
-				// It->Key is a weak map in this case.
-				Visitor.VisitPair([&Visitor, &It] {
-					if (Visitor.IsMarked(It->Key, TEXT("Key")))
-					{
-						Visitor.VisitNonNull(It->Value, TEXT("Value"));
-					}
-				});
-			}
-			Visitor.EndMap();
-		}
-	}
-	else
-	{
-		if (TMap<VCell*, VCell*>* MapMap = InternalMap.Find(Key))
-		{
-			for (auto It = MapMap->CreateIterator(); It; ++It)
-			{
-				// It->Key is a weak map in this case.
-				if (Visitor.IsMarked(It->Key, TEXT("Key")))
-				{
-					Visitor.VisitNonNull(It->Value, TEXT("Value"));
-				}
+				Visitor.VisitNonNull(It->Value, TEXT("Value"));
 			}
 		}
 	}

@@ -69,15 +69,13 @@ struct FRegisterIndex
 	{
 		return Left.Index != Right.Index;
 	}
+
+	template <typename TVisitor>
+	friend void Visit(TVisitor& Visitor, FRegisterIndex& Value)
+	{
+		Visitor.Visit(Value.Index, TEXT("Index"));
+	}
 };
-
-template <>
-void Visit(FAbstractVisitor&, FRegisterIndex&, const TCHAR* ElementName);
-
-template <>
-inline void Visit(FMarkStackVisitor& Visitor, const FRegisterIndex& Value, FMarkStackVisitor::ConsumeElementName ElementName)
-{
-}
 
 struct FConstantIndex
 {
@@ -119,6 +117,12 @@ struct FValueOperand
 		checkSlow(IsConstant());
 		return FConstantIndex{~Index};
 	}
+
+	template <typename TVisitor>
+	friend void Visit(TVisitor& Visitor, FValueOperand& Value)
+	{
+		Visitor.Visit(Value.Index, TEXT("Index"));
+	}
 };
 
 struct FLabelOffset
@@ -129,6 +133,12 @@ struct FLabelOffset
 	{
 		return const_cast<FOp*>(BitCast<const FOp*>(BitCast<const uint8*>(this) + Offset));
 	}
+
+	template <typename TVisitor>
+	friend void Visit(TVisitor& Visitor, FLabelOffset& Value)
+	{
+		Visitor.Visit(Value.Offset, TEXT("Index"));
+	}
 };
 
 template <typename OperandType>
@@ -136,6 +146,9 @@ struct TOperandRange
 {
 	int32 Index;
 	int32 Num;
+
+	template <typename TVisitor>
+	friend void Visit(TVisitor& Visitor, TOperandRange& Value) {}
 };
 
 // A range of opcode bytes, with a target label for unwinding from calls within that range.
@@ -145,6 +158,36 @@ struct FUnwindEdge
 	int32 Begin;
 	int32 End;
 	FLabelOffset OnUnwind;
+
+	template <typename TVisitor>
+	friend void Visit(TVisitor& Visitor, FUnwindEdge& Value)
+	{
+		Visitor.Visit(Value.Begin, TEXT("Begin"));
+		Visitor.Visit(Value.End, TEXT("End"));
+		Visitor.Visit(Value.OnUnwind, TEXT("OnUnwind"));
+	}
+};
+
+// Mapping of a parameter name to its corresponding register. VProcedures hold an array of such mappings.
+struct FNamedParam
+{
+	TWriteBarrier<VUniqueString> Name;
+	FRegisterIndex Index;
+
+	FNamedParam() = default;
+
+	FNamedParam(FAccessContext Context, VUniqueString& InName, FRegisterIndex InIndex)
+		: Name(Context, InName)
+		, Index(InIndex)
+	{
+	}
+
+	template <typename TVisitor>
+	friend void Visit(TVisitor& Visitor, FNamedParam& Value)
+	{
+		Visitor.Visit(Value.Name, TEXT("Name"));
+		Visitor.Visit(Value.Index, TEXT("Index"));
+	}
 };
 
 // Mapping from an opcode offset to a location.  VProcedure holds a sorted array of such
@@ -153,61 +196,35 @@ struct FOpLocation
 {
 	int32 Begin;
 	FLocation Location;
+
+	template <typename TVisitor>
+	friend void Visit(TVisitor& Visitor, FOpLocation& Value)
+	{
+		Visitor.Visit(Value.Begin, TEXT("Begin"));
+		Visitor.Visit(Value.Location, TEXT("Location"));
+	}
 };
 
 COREUOBJECT_API const FLocation* GetLocation(FOpLocation* First, FOpLocation* Last, uint32 OpOffset);
 
-template <>
-void Visit(FAbstractVisitor&, FOpLocation&, const TCHAR* ElementName);
-
-template <>
-inline void Visit(FMarkStackVisitor&, const FOpLocation&, FMarkStackVisitor::ConsumeElementName)
-{
-}
-
-// Mapping of a named parameter to its corresponding register. VProcedures hold an array of such mappings.
-struct FNamedParam
-{
-	FNamedParam() = default;
-	FNamedParam(FRegisterIndex InIndex, FAccessContext InContext, VUniqueString& InName)
-		: Index(InIndex)
-		, Name(InContext, InName)
-	{
-	}
-
-	FRegisterIndex Index;
-	TWriteBarrier<VUniqueString> Name;
-};
-
-template <>
-void Visit(FAbstractVisitor&, FNamedParam&, const TCHAR* ElementName);
-
-template <>
-inline void Visit(FMarkStackVisitor& Visitor, const FNamedParam& Value, FMarkStackVisitor::ConsumeElementName)
-{
-	Visit(Visitor, Value.Name, TEXT(""));
-}
-
 // Mapping from register index to name. VProcedures hold an array of such mappings.
 struct FRegisterName
 {
-	FRegisterName(FRegisterIndex InIndex, FAccessContext InContext, VUniqueString& InName)
+	FRegisterIndex Index;
+	TWriteBarrier<VUniqueString> Name;
+
+	FRegisterName(FAccessContext InContext, FRegisterIndex InIndex, VUniqueString& InName)
 		: Index(InIndex)
 		, Name(InContext, InName)
 	{
 	}
 
-	FRegisterIndex Index;
-	TWriteBarrier<VUniqueString> Name;
+	template <typename TVisitor>
+	friend void Visit(TVisitor& Visitor, FRegisterName& Value)
+	{
+		Visitor.Visit(Value.Index, TEXT("Index"));
+		Visitor.Visit(Value.Name, TEXT("Name"));
+	}
 };
-
-template <>
-void Visit(FAbstractVisitor&, FRegisterName&, const TCHAR* ElementName);
-
-template <>
-inline void Visit(FMarkStackVisitor& Visitor, const FRegisterName& Value, FMarkStackVisitor::ConsumeElementName)
-{
-	Visit(Visitor, Value.Name, TEXT(""));
-}
 } // namespace Verse
 #endif // WITH_VERSE_VM

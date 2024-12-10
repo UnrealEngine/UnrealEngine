@@ -41,22 +41,18 @@ struct FFrame
 	{
 	}
 
+	template <typename TVisitor>
+	friend void Visit(TVisitor& Visitor, FFrame& Value)
+	{
+		Visitor.Visit(Value.Name, TEXT("Name"));
+		Visitor.Visit(Value.FilePath, TEXT("FilePath"));
+		Visitor.Visit(Value.Registers, TEXT("Registers"));
+	}
+
 	TWriteBarrier<VUniqueString> Name;
 	TWriteBarrier<VUniqueString> FilePath;
 	FRegisters Registers;
 };
-
-template <typename TVisitor>
-void Visit(TVisitor& Visitor, FFrame& Frame, const TCHAR* ElementName)
-{
-	Visit(Visitor, Frame.Name, TEXT("Name"));
-	Visit(Visitor, Frame.FilePath, TEXT("FilePath"));
-	for (auto&& [Name, Value] : Frame.Registers)
-	{
-		Visit(Visitor, Name, TEXT("RegisterName"));
-		Visit(Visitor, Value, TEXT("RegisterValue"));
-	}
-}
 
 COREUOBJECT_API void ForEachStackFrame(FRunningContext, const FOp&, VFrame&, TFunctionRef<void(const FLocation*, FFrame)>);
 } // namespace Debugger

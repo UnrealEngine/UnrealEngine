@@ -6,6 +6,7 @@
 
 #include "Templates/TypeCompatibleBytes.h"
 #include "VerseVM/VVMAbstractVisitor.h"
+#include "VerseVM/VVMCppClassInfo.h"
 
 class UObject;
 
@@ -62,70 +63,50 @@ inline FAbstractVisitor::FReferrerContext::~FReferrerContext()
 	Visitor.Context = Previous;
 }
 
-template <typename ValueType>
-void Visit(FAbstractVisitor& Visitor, ValueType& Value, const TCHAR* ElementName)
+template <typename T>
+inline void FAbstractVisitor::Visit(T& Value, const TCHAR* ElementName)
 {
-	Visitor.Visit(Value, ElementName);
+	using Verse::Visit;
+	Visit(*this, Value);
 }
 
 // Simple arrays
 template <typename T>
-FORCEINLINE void FAbstractVisitor::Visit(T Begin, T End)
+inline void FAbstractVisitor::Visit(T Begin, T End, const TCHAR* ElementName)
 {
 	for (; Begin != End; ++Begin)
 	{
-		::Verse::Visit(*this, *Begin, TEXT(""));
+		auto&& Element = *Begin;
+		Visit(Element, TEXT(""));
 	}
 }
 
 // Arrays
 template <typename ElementType, typename AllocatorType>
-FORCEINLINE void FAbstractVisitor::Visit(TArray<ElementType, AllocatorType>& Values, const TCHAR* ElementName)
+inline void FAbstractVisitor::Visit(TArray<ElementType, AllocatorType>& Values, const TCHAR* ElementName)
 {
-	if (IsLoading())
-	{
-		uint64 ScratchNumElements = 0;
-		BeginArray(ElementName, ScratchNumElements);
-		Values.SetNum((typename TArray<ElementType, AllocatorType>::SizeType)ScratchNumElements);
-		Visit(Values.begin(), Values.end());
-		EndArray();
-	}
-	else
-	{
-		uint64 ScratchNumElements = Values.Num();
-		BeginArray(ElementName, ScratchNumElements);
-		Visit(Values.begin(), Values.end());
-		EndArray();
-	}
+	Visit(Values.begin(), Values.end(), ElementName);
 }
 
 // Sets
 template <typename ElementType, typename KeyFuncs, typename Allocator>
-FORCEINLINE void FAbstractVisitor::Visit(const TSet<ElementType, KeyFuncs, Allocator>& Values, const TCHAR* ElementName)
+inline void FAbstractVisitor::Visit(TSet<ElementType, KeyFuncs, Allocator>& Values, const TCHAR* ElementName)
 {
-	uint64 ScratchNumElements = Values.Num();
-	BeginSet(ElementName, ScratchNumElements);
-	for (const auto& Value : Values)
+	for (ElementType& Value : Values)
 	{
-		::Verse::Visit(*this, const_cast<ElementType&>(Value), TEXT(""));
+		Visit(Value, TEXT(""));
 	}
-	EndSet();
 }
 
 // Maps
 template <typename KeyType, typename ValueType, typename SetAllocator, typename KeyFuncs>
-FORCEINLINE void FAbstractVisitor::Visit(TMap<KeyType, ValueType, SetAllocator, KeyFuncs>& Values, const TCHAR* ElementName)
+inline void FAbstractVisitor::Visit(TMap<KeyType, ValueType, SetAllocator, KeyFuncs>& Values, const TCHAR* ElementName)
 {
-	uint64 ScratchNumElements = Values.Num();
-	BeginMap(ElementName, ScratchNumElements);
-	for (auto& Kvp : Values)
+	for (TPair<KeyType, ValueType>& Pair : Values)
 	{
-		VisitPair([this, &Kvp] {
-			::Verse::Visit(*this, Kvp.Key, TEXT("Key"));
-			::Verse::Visit(*this, Kvp.Value, TEXT("Value"));
-		});
+		Visit(Pair.Key, TEXT("Key"));
+		Visit(Pair.Value, TEXT("Value"));
 	}
-	EndMap();
 }
 
 } // namespace Verse

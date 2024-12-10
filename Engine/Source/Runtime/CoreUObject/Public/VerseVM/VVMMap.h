@@ -164,9 +164,6 @@ public:
 	template <typename MapType, typename GetEntryByIndex>
 	static VMapBase& New(FAllocationContext Context, uint32 MaxNumEntries, const GetEntryByIndex& GetEntry);
 
-	template <typename MapType>
-	static void Serialize(MapType*& This, FAllocationContext Context, FAbstractVisitor& Visitor);
-
 	template <typename MapType, typename TranslationFunc>
 	VValue FreezeMeltImpl(FAllocationContext Context, TranslationFunc&& Func);
 
@@ -175,7 +172,18 @@ public:
 	COREUOBJECT_API bool EqualImpl(FAllocationContext Context, VCell* Other, const TFunction<void(::Verse::VValue, ::Verse::VValue)>& HandlePlaceholder);
 
 	COREUOBJECT_API uint32 GetTypeHashImpl();
+
+	void VisitMembersImpl(FAllocationContext Context, FDebuggerVisitor& Visitor);
+
 	COREUOBJECT_API void AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth);
+
+	template <typename MapType>
+	static void SerializeLayoutImpl(FAllocationContext Context, MapType*& This, FStructuredArchiveVisitor& Visitor);
+
+	void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
+
+	// Forbid maps from participating in cycles: they hash their keys during deserialization.
+	static constexpr bool SerializeCycles = false;
 
 	RangedForIterator begin() const
 	{
@@ -199,15 +207,18 @@ struct VMap : VMapBase
 {
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VMapBase);
 	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
-	static void SerializeImpl(VMap*& This, FAllocationContext Context, FAbstractVisitor& Visitor) { Super::Serialize<VMap>(This, Context, Visitor); }
+
+	static void SerializeLayout(FAllocationContext Context, VMap*& This, FStructuredArchiveVisitor& Visitor) { SerializeLayoutImpl<VMap>(Context, This, Visitor); }
 };
 
 struct VMutableMap : VMapBase
 {
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VMapBase);
 	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
-	COREUOBJECT_API VValue FreezeImpl(FAllocationContext Context);
-	static void SerializeImpl(VMutableMap*& This, FAllocationContext Context, FAbstractVisitor& Visitor) { Super::Serialize<VMutableMap>(This, Context, Visitor); }
+
+	VValue FreezeImpl(FAllocationContext Context);
+
+	static void SerializeLayout(FAllocationContext Context, VMutableMap*& This, FStructuredArchiveVisitor& Visitor) { SerializeLayoutImpl<VMutableMap>(Context, This, Visitor); }
 };
 
 } // namespace Verse

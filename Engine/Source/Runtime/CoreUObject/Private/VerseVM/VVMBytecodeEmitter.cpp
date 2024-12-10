@@ -11,10 +11,6 @@ Verse::VProcedure& Verse::FOpEmitter::MakeProcedure(FAllocationContext Context)
 {
 	VProcedure& Procedure = VProcedure::NewUninitialized(
 		Context,
-		*FilePath,
-		*ProcedureName,
-		NumRegisters,
-		NumPositionalParameters,
 		NumNamedParameters,
 		Constants.Num(),
 		OpBytes.Num(),
@@ -23,6 +19,12 @@ Verse::VProcedure& Verse::FOpEmitter::MakeProcedure(FAllocationContext Context)
 		UnwindEdges.Num(),
 		OpLocations.Num(),
 		RegisterNames.Num());
+
+	Procedure.FilePath.Set(Context, *FilePath);
+	Procedure.Name.Set(Context, *ProcedureName);
+
+	Procedure.NumRegisters = NumRegisters;
+	Procedure.NumPositionalParameters = NumPositionalParameters;
 
 	FNamedParam* ProcNamedParams = Procedure.GetNamedParamsBegin();
 	for (int32 I = 0; I < NamedParameters.Num(); ++I)

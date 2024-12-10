@@ -74,7 +74,7 @@ inline VValue VValue::FromBool(bool Bool)
 	return Bool ? VValue(*GlobalTruePtr.Get()) : VValue(*GlobalFalsePtr.Get());
 }
 
-FORCEINLINE const VValue VValue::Follow() const
+FORCEINLINE VValue VValue::Follow() const
 {
 	checkSlow(!IsRoot());
 	if (UNLIKELY(IsPlaceholder()))

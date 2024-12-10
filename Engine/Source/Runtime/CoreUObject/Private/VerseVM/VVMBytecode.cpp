@@ -3,7 +3,6 @@
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
 #include "VerseVM/VVMBytecode.h"
-#include "VerseVM/VVMAbstractVisitor.h"
 #include "VerseVM/VVMBytecodeOps.h"
 
 namespace
@@ -22,12 +21,6 @@ constexpr FOpInfo Ops[] = {
 const char* Verse::ToString(Verse::EOpcode Opcode)
 {
 	return Ops[static_cast<size_t>(Opcode)].Name;
-}
-
-template <>
-void Verse::Visit(FAbstractVisitor& Visitor, FRegisterIndex& Value, const TCHAR* ElementName)
-{
-	Visitor.Visit(Value.Index, ElementName);
 }
 
 const Verse::FLocation* Verse::GetLocation(FOpLocation* First, FOpLocation* Last, uint32 OpOffset)
@@ -50,33 +43,6 @@ const Verse::FLocation* Verse::GetLocation(FOpLocation* First, FOpLocation* Last
 		}
 	}
 	return &First->Location;
-}
-
-template <>
-void Verse::Visit(FAbstractVisitor& Visitor, FOpLocation& Value, const TCHAR* ElementName)
-{
-	Visitor.VisitObject(ElementName, [&Visitor, &Value] {
-		Visitor.Visit(Value.Begin, TEXT("Begin"));
-		Visit(Visitor, Value.Location, TEXT("Location"));
-	});
-}
-
-template <>
-void Verse::Visit(FAbstractVisitor& Visitor, FRegisterName& Value, const TCHAR* ElementName)
-{
-	Visitor.VisitObject(ElementName, [&Visitor, &Value] {
-		Visit(Visitor, Value.Index, TEXT("Index"));
-		Visit(Visitor, Value.Name, TEXT("Name"));
-	});
-}
-
-template <>
-void Verse::Visit(FAbstractVisitor& Visitor, FNamedParam& Value, const TCHAR* ElementName)
-{
-	Visitor.VisitObject(ElementName, [&Visitor, &Value] {
-		Visit(Visitor, Value.Index, TEXT("Index"));
-		Visit(Visitor, Value.Name, TEXT("Name"));
-	});
 }
 
 #endif // WITH_VERSE_VM || defined(__INTELLISENSE__)

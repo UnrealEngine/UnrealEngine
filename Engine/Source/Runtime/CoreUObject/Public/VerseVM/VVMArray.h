@@ -81,7 +81,7 @@ struct VArray : VArrayBase
 			VEmergentTypeCreator::GetOrCreate(Context, VTypeCreator::GetOrCreate<VTypeArray>(Context, String.Len()), &StaticCppClassInfo));
 	}
 
-	static void SerializeImpl(VArray*& This, FAllocationContext Context, FAbstractVisitor& Visitor) { Serialize(This, Context, Visitor); }
+	static void SerializeLayout(FAllocationContext Context, VArray*& This, FStructuredArchiveVisitor& Visitor) { SerializeLayoutImpl<VArray>(Context, This, Visitor); }
 
 private:
 	friend struct VMutableArray;

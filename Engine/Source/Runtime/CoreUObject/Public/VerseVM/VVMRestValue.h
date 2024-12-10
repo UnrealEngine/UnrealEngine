@@ -17,7 +17,7 @@ struct VRestValue
 	VRestValue(const VRestValue&) = default;
 	VRestValue& operator=(const VRestValue&) = default;
 
-	VRestValue(uint16 SplitDepth)
+	explicit VRestValue(uint16 SplitDepth)
 	{
 		Reset(SplitDepth);
 	}
@@ -58,15 +58,9 @@ struct VRestValue
 	COREUOBJECT_API FUtf8String ToString(FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth = 0) const;
 
 	template <typename TVisitor>
-	FORCEINLINE void Visit(TVisitor& Visitor, const TCHAR* ElementName)
+	friend void Visit(TVisitor& Visitor, VRestValue& InValue)
 	{
-		Visitor.Visit(Value, ElementName);
-	}
-
-	template <typename TVisitor>
-	FORCEINLINE void Visit(TVisitor& Visitor, const TCHAR* ElementName) const
-	{
-		Visitor.Visit(Value, ElementName);
+		Visitor.Visit(InValue.Value, TEXT(""));
 	}
 
 	friend uint32 GetTypeHash(VRestValue RestValue);
@@ -82,6 +76,7 @@ private:
 	friend struct VValueObject;
 	friend struct VArchetype;
 	friend struct VNativeConstructorWrapper;
+	friend struct FStructuredArchiveVisitor;
 };
 } // namespace Verse
 #endif // WITH_VERSE_VM

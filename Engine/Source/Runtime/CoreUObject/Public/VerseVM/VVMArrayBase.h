@@ -314,9 +314,6 @@ protected:
 	template <bool bTransactional = false>
 	void ConvertDataToVValues(FAllocationContext Context, uint32 NewCapacity);
 
-	template <typename T>
-	static void Serialize(T*& This, FAllocationContext Context, FAbstractVisitor& Visitor);
-
 public:
 	uint32 Num() const { return Buffer.Get().Num(); }
 	uint32 Capacity() const { return Buffer.Get().Capacity(); }
@@ -325,7 +322,6 @@ public:
 	VValue GetValue(uint32 Index);
 	const VValue GetValue(uint32 Index) const;
 
-	/// Capacity parameter is required for handling when a re-allocation to VValues takes place during SetValue from a VMutableArray.
 protected:
 	template <bool bTransactional>
 	void SetValueImpl(FAllocationContext Context, uint32 Index, VValue Value);
@@ -435,11 +431,17 @@ public:
 
 	COREUOBJECT_API bool EqualImpl(FAllocationContext Context, VCell* Other, const TFunction<void(::Verse::VValue, ::Verse::VValue)>& HandlePlaceholder);
 
-	COREUOBJECT_API VValue MeltImpl(FAllocationContext Context);
-
 	COREUOBJECT_API uint32 GetTypeHashImpl();
 
+	COREUOBJECT_API VValue MeltImpl(FAllocationContext Context);
+
+	void VisitMembersImpl(FAllocationContext Context, FDebuggerVisitor& Visitor);
+
 	COREUOBJECT_API void AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth);
+
+	template <typename ArrayType>
+	static void SerializeLayoutImpl(FAllocationContext Context, ArrayType*& This, FStructuredArchiveVisitor& Visitor);
+	void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
 
 	// C++ ranged-based iteration
 	class FConstIterator

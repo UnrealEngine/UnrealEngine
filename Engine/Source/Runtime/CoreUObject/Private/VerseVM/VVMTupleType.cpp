@@ -3,6 +3,7 @@
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
 #include "VerseVM/VVMTupleType.h"
+#include "VerseVM/Inline/VVMMarkStackVisitorInline.h"
 #include "VerseVM/VVMEngineEnvironment.h"
 #include "VerseVM/VVMPackage.h"
 #include "VerseVM/VVMPackageName.h"
@@ -18,42 +19,11 @@ template <typename TVisitor>
 void VTupleType::VisitReferencesImpl(TVisitor& Visitor)
 {
 	Visitor.Visit(UEMangledName, TEXT("UEMangledName"));
+	Visitor.Visit(GetElementTypes(), NumElements, TEXT("ElementTypes"));
 
-	TWriteBarrier<VPropertyType>* ElementTypes = GetElementTypes();
-	if constexpr (TVisitor::bIsAbstractVisitor)
-	{
-		uint64 NumElementsScratch = NumElements;
-		Visitor.BeginArray(TEXT("ElementTypes"), NumElementsScratch);
-		for (uint32 Index = 0; Index < NumElements; ++Index)
-		{
-			Visitor.Visit(ElementTypes[Index], TEXT("ElementType"));
-		}
-		Visitor.EndArray();
-
-		uint64 NumAssociatedUStructs = AssociatedUStructs.Num();
-		Visitor.BeginMap(TEXT("AssociatedUStructs"), NumAssociatedUStructs);
-		for (auto It = AssociatedUStructs.CreateIterator(); It; ++It)
-		{
-			Visitor.VisitPair([&Visitor, &It] {
-				if (Visitor.IsMarked(It->Key.Get(), TEXT("Key")))
-				{
-					Visitor.Visit(It->Value, TEXT("Value"));
-				}
-			});
-		}
-		Visitor.EndMap();
-	}
-	else
-	{
-		for (uint32 Index = 0; Index < NumElements; ++Index)
-		{
-			Visitor.Visit(ElementTypes[Index], TEXT("ElementType"));
-		}
-
-		UE::FExternalMutex ExternalMutex(Mutex);
-		UE::TUniqueLock Lock(ExternalMutex);
-		Visitor.Visit(AssociatedUStructs, TEXT("AssociatedUStructs"));
-	}
+	UE::FExternalMutex ExternalMutex(Mutex);
+	UE::TUniqueLock Lock(ExternalMutex);
+	Visitor.Visit(AssociatedUStructs, TEXT("AssociatedUStructs"));
 }
 
 UVerseStruct* VTupleType::CreateUStruct(FAllocationContext Context, VPackage* Scope)

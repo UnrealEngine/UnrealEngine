@@ -98,7 +98,8 @@ struct VUniqueString final : VArray
 		return FUtf8StringView(GetData<UTF8CHAR>(), Num());
 	}
 
-	static void SerializeImpl(VUniqueString*& This, FAllocationContext Context, FAbstractVisitor& Visitor);
+	static void SerializeLayout(FAllocationContext Context, VUniqueString*& This, FStructuredArchiveVisitor& Visitor);
+	void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
 
 private:
 	static VUniqueString& Make(FAllocationContext Context, FUtf8StringView String)
@@ -165,8 +166,6 @@ struct VUniqueStringSet : VCell
 	bool IsValidId(const FSetElementId& Id) const;
 
 	COREUOBJECT_API void AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth);
-
-	static void SerializeImpl(VUniqueStringSet*& This, FAllocationContext Context, FAbstractVisitor& Visitor);
 
 private:
 	static SetType FormSet(FAllocationContext Context, const TSet<VUniqueString*>& InSet);

@@ -15,16 +15,15 @@ struct VValue;
 
 enum class EValueStringFormat
 {
-	Verse,               // Verse syntax
-	Diagnostic,          // For Verse's ToDiagnostic function
-	Cells,               // Low-level VM cell information
-	CellsWithReferences, // Low-level VM cell information with fields discovered by VisitReferences.
-	CellsWithAddresses,  // Low-level VM cell information with addresses (non-deterministic).
+	Verse,              // Verse syntax
+	Diagnostic,         // For Verse's ToDiagnostic function
+	Cells,              // Low-level VM cell information
+	CellsWithAddresses, // Low-level VM cell information with addresses (non-deterministic).
 };
 
 constexpr bool IsCellFormat(EValueStringFormat Format)
 {
-	return Format == EValueStringFormat::Cells || Format == EValueStringFormat::CellsWithReferences || Format == EValueStringFormat::CellsWithAddresses;
+	return Format == EValueStringFormat::Cells || Format == EValueStringFormat::CellsWithAddresses;
 }
 
 COREUOBJECT_API void AppendToString(VCell* Cell, FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth = 0);

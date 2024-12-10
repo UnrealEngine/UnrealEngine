@@ -14,9 +14,9 @@ namespace Verse
 struct VTask;
 
 // A special heap value to store all intrinsic VNativeFunction objects
-struct VIntrinsics : VHeapValue
+struct VIntrinsics : VCell
 {
-	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VHeapValue);
+	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VCell);
 	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
 
 	TWriteBarrier<VNativeFunction> Abs;
@@ -36,7 +36,7 @@ private:
 	COREUOBJECT_API static FNativeCallResult ConcatenateMapsImpl(FRunningContext Context, VValue Scope, VNativeFunction::Args Arguments);
 
 	VIntrinsics(FAllocationContext Context)
-		: VHeapValue(Context, &GlobalTrivialEmergentType.Get(Context))
+		: VCell(Context, &GlobalTrivialEmergentType.Get(Context))
 		, Abs(Context, VNativeFunction::New(Context, 1, &AbsImpl, VUniqueString::New(Context, "(/Verse.org/Verse:)Abs"), GlobalFalse()))
 		, Ceil(Context, VNativeFunction::New(Context, 1, &CeilImpl, VUniqueString::New(Context, "(/Verse.org/Verse:)Ceil"), GlobalFalse()))
 		, Floor(Context, VNativeFunction::New(Context, 1, &FloorImpl, VUniqueString::New(Context, "(/Verse.org/Verse:)Floor"), GlobalFalse()))

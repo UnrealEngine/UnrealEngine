@@ -20,14 +20,9 @@ struct FGlobalTrivialEmergentTypePtrRoot : FGlobalHeapRoot
 	{
 	}
 
-	COREUOBJECT_API void Visit(FAbstractVisitor& Visitor) override;
 	COREUOBJECT_API void Visit(FMarkStackVisitor& Visitor) override;
 
 	TWriteBarrier<VEmergentType> EmergentType;
-
-private:
-	template <typename TVisitor>
-	FORCEINLINE void VisitImpl(TVisitor&);
 };
 
 struct FGlobalTrivialEmergentTypePtr

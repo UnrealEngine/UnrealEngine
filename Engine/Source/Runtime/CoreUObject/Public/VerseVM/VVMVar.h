@@ -12,9 +12,9 @@ namespace Verse
 {
 enum class EValueStringFormat;
 
-struct VVar : VCell
+struct VVar : VHeapValue
 {
-	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VCell);
+	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VHeapValue);
 	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
 
 	static VVar& New(FAllocationContext Context)
@@ -40,7 +40,7 @@ private:
 	VRestValue Value;
 
 	VVar(FAllocationContext Context)
-		: VCell(Context, &GlobalTrivialEmergentType.Get(Context))
+		: VHeapValue(Context, &GlobalTrivialEmergentType.Get(Context))
 		// TODO: Figure out what split depth meets here.
 		, Value(0)
 	{

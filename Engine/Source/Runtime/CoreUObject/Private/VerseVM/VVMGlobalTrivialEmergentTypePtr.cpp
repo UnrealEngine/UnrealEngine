@@ -2,24 +2,12 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 #include "VerseVM/VVMGlobalTrivialEmergentTypePtr.h"
-#include "VerseVM/Inline/VVMAbstractVisitorInline.h"
 #include "VerseVM/Inline/VVMMarkStackVisitorInline.h"
 
 namespace Verse
 {
 
-void FGlobalTrivialEmergentTypePtrRoot::Visit(FAbstractVisitor& Visitor)
-{
-	VisitImpl(Visitor);
-}
-
 void FGlobalTrivialEmergentTypePtrRoot::Visit(FMarkStackVisitor& Visitor)
-{
-	VisitImpl(Visitor);
-}
-
-template <typename TVisitor>
-void FGlobalTrivialEmergentTypePtrRoot::VisitImpl(TVisitor& Visitor)
 {
 	Visitor.Visit(EmergentType, TEXT("EmergentType"));
 }

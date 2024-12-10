@@ -71,7 +71,7 @@ inline uint32 GetTypeHash(VCell& Cell)
 template <typename TVisitor>
 void VCell::VisitReferencesImpl(TVisitor& Visitor)
 {
-	Visitor.VisitEmergentType(GetEmergentType());
+	Visitor.Visit(GetEmergentType(), TEXT("EmergentType"));
 	if ((GCData.load(std::memory_order_relaxed) & GCDataIsWeakKeyBit))
 	{
 		FWeakKeyMapGuard Guard(FHeapPageHeader::Get(this));

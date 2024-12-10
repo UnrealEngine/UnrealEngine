@@ -71,13 +71,15 @@ struct VCell
 	COREUOBJECT_API void ConductCensus();
 	COREUOBJECT_API void RunDestructor();
 
-	COREUOBJECT_API void AppendToString(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth = 0);
-	COREUOBJECT_API FUtf8String ToString(FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth = 0);
-
 	COREUOBJECT_API bool Equal(FAllocationContext Context, VCell* Other, const TFunction<void(::Verse::VValue, ::Verse::VValue)>& HandlePlaceholder);
 	COREUOBJECT_API VValue Melt(FAllocationContext Context);
 	COREUOBJECT_API VValue Freeze(FAllocationContext Context);
 	COREUOBJECT_API bool Subsumes(FAllocationContext Context, VValue);
+	void VisitMembers(FAllocationContext Context, FDebuggerVisitor& Visitor);
+	COREUOBJECT_API void AppendToString(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth = 0);
+	COREUOBJECT_API FUtf8String ToString(FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth = 0);
+	void Serialize(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
+
 	bool IsDeeplyMutable() const { return Misc2 & DeeplyMutableTag; }
 	bool SetIsDeeplyMutable() { return Misc2 |= DeeplyMutableTag; }
 
@@ -122,6 +124,9 @@ protected:
 	// Override this if your cell requries deep comparison (simple comparisons should be inlined in VValue::Equal).
 	COREUOBJECT_API bool EqualImpl(FAllocationContext Context, VCell* Other, const TFunction<void(::Verse::VValue, ::Verse::VValue)>& HandlePlaceholder);
 
+	// Override this if your cell subtype requires a deep hash.
+	COREUOBJECT_API uint32 GetTypeHashImpl();
+
 	// Override this if your cell requires deep copying.
 	//
 	// Note: This also acts as "Clone"  for mutable types which is defined as 'Freeze->Melt'.
@@ -133,10 +138,28 @@ protected:
 	// Override this if your cell is a mutable representation and requires deep copying.
 	COREUOBJECT_API VValue FreezeImpl(FAllocationContext Context);
 
+	// Override this if your cell represents a type that can be used in casts.
 	COREUOBJECT_API bool SubsumesImpl(FAllocationContext, VValue);
 
-	// Override this if your cell subtype requires a deep hash.
-	COREUOBJECT_API uint32 GetTypeHashImpl();
+	// Override this if your cell has members that should be visible in the debugger.
+	void VisitMembersImpl(FAllocationContext, FDebuggerVisitor&);
+
+	// Override this to customize how your cell is displayed, in the debugger and elsewhere.
+	void AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth);
+
+	// Override these if your cell is serializable. SerializeLayout should serialize just enough to
+	// allocate a deserialized cell - for example, the length of a trailing array. SerializeImpl
+	// should then serialize the remaining fields.
+
+	template <typename CellType>
+	static void SerializeLayout(FAllocationContext, CellType*&, FStructuredArchiveVisitor&)
+	{
+		V_DIE("VCell subtype without `SerializeLayout` override called!");
+	}
+
+	void SerializeImpl(FAllocationContext, FStructuredArchiveVisitor&);
+
+	static constexpr bool SerializeCycles = true;
 
 	// VCell() and SetEmergentType(..) are used during setup when creating some cyclic dependencies.
 	VCell()
@@ -214,91 +237,6 @@ struct VHeapValue : VCell
 	{
 	}
 };
-
-namespace Details
-{
-
-template <typename T, typename = void>
-struct HasAppendToStringMethod : std::false_type
-{
-};
-
-template <typename T>
-struct HasAppendToStringMethod<T, std::void_t<decltype(std::declval<T>().AppendToStringImpl(std::declval<FUtf8StringBuilderBase&>(), std::declval<FAllocationContext>(), std::declval<EValueStringFormat>(), std::declval<uint32>()))>> : std::true_type
-{
-};
-
-using AppendToStringMethodSig = void (*)(VCell* This, FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth);
-template <typename CellType>
-constexpr AppendToStringMethodSig GetAppendToStringMethod()
-{
-	if constexpr (HasAppendToStringMethod<CellType>::value)
-	{
-		return [](VCell* This, FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth) {
-			This->StaticCast<CellType>().AppendToStringImpl(Builder, Context, Format, RecursionDepth);
-		};
-	}
-	else
-	{
-		return nullptr;
-	}
-}
-
-template <typename T, typename = void>
-struct Serializable : std::false_type
-{
-};
-
-template <typename T>
-struct Serializable<T, std::void_t<decltype(T::SerializeImpl(std::declval<T*&>(), std::declval<FAllocationContext>(), std::declval<FAbstractVisitor&>()))>> : std::true_type
-{
-};
-
-using SerializeMethodSig = void (*)(VCell*& This, FAllocationContext Context, FAbstractVisitor& Visitor);
-template <typename CellType>
-constexpr SerializeMethodSig GetSerializeMethod()
-{
-	if constexpr (Serializable<CellType>::value)
-	{
-		return [](VCell*& This, FAllocationContext Context, FAbstractVisitor& Visitor) {
-			CellType* Scratch = This != nullptr ? &This->StaticCast<CellType>() : nullptr;
-			CellType::SerializeImpl(Scratch, Context, Visitor);
-			This = Scratch;
-		};
-	}
-	else
-	{
-		return nullptr;
-	}
-}
-
-template <typename T, typename = void>
-struct SerializeNewable : std::false_type
-{
-};
-
-template <typename T>
-struct SerializeNewable<T, std::void_t<decltype(T::SerializeNew(std::declval<FAllocationContext>()))>> : std::true_type
-{
-};
-
-using SerializeNewSig = VCell& (*)(FAllocationContext Context);
-template <typename CellType>
-constexpr SerializeNewSig GetSerializeNewMethod()
-{
-	if constexpr (SerializeNewable<CellType>::value)
-	{
-		return [](FAllocationContext Context) -> VCell& {
-			return CellType::SerializeNew(Context);
-		};
-	}
-	else
-	{
-		return nullptr;
-	}
-}
-
-} // namespace Details
 
 } // namespace Verse
 #endif // WITH_VERSE_VM

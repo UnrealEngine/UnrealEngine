@@ -84,9 +84,9 @@ struct VNameValueMap
 	}
 
 	template <typename TVisitor>
-	void Visit(TVisitor& Visitor, const TCHAR* MapName)
+	friend void Visit(TVisitor& Visitor, VNameValueMap& Value)
 	{
-		Visitor.Visit(NameAndValues, MapName);
+		Visitor.Visit(Value.NameAndValues, TEXT("NamesAndValues"));
 	}
 };
 } // namespace Verse

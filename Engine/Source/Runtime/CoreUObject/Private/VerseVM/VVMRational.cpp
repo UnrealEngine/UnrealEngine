@@ -3,12 +3,11 @@
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 #include "VerseVM/VVMRational.h"
 #include "Templates/TypeHash.h"
-#include "VerseVM/Inline/VVMAbstractVisitorInline.h"
 #include "VerseVM/Inline/VVMCellInline.h"
 #include "VerseVM/Inline/VVMIntInline.h"
-#include "VerseVM/Inline/VVMMarkStackVisitorInline.h"
 #include "VerseVM/Inline/VVMValueInline.h"
 #include "VerseVM/VVMCppClassInfo.h"
+#include "VerseVM/VVMStructuredArchiveVisitor.h"
 #include "VerseVM/VVMValuePrinting.h"
 
 namespace Verse
@@ -209,20 +208,18 @@ void VRational::VisitReferencesImpl(TVisitor& Visitor)
 	Visitor.Visit(Denominator, TEXT("Denominator"));
 }
 
-void VRational::SerializeImpl(VRational*& This, FAllocationContext Context, FAbstractVisitor& Visitor)
+void VRational::SerializeLayout(FAllocationContext Context, VRational*& This, FStructuredArchiveVisitor& Visitor)
 {
 	if (Visitor.IsLoading())
 	{
-		VInt ScratchNumerator;
-		VInt ScratchDenominator;
-		Visitor.Visit(ScratchNumerator, TEXT("Numerator"));
-		Visitor.Visit(ScratchDenominator, TEXT("Denominator"));
-		This = &VRational::New(Context, ScratchNumerator.AsInt(), ScratchDenominator.AsInt());
+		This = &VRational::New(Context, VInt(0), VInt(1));
 	}
-	else
-	{
-		This->VisitReferences(Visitor);
-	}
+}
+
+void VRational::SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor)
+{
+	Visitor.Visit(Numerator, TEXT("Numerator"));
+	Visitor.Visit(Denominator, TEXT("Denominator"));
 }
 
 bool VRational::EqualImpl(FAllocationContext Context, VCell* Other, const TFunction<void(::Verse::VValue, ::Verse::VValue)>& HandlePlaceholder)

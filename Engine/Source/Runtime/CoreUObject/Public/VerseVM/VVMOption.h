@@ -40,6 +40,9 @@ struct VOption : VHeapValue
 	}
 
 	COREUOBJECT_API uint32 GetTypeHashImpl();
+
+	void VisitMembersImpl(FAllocationContext Context, FDebuggerVisitor& Visitor);
+
 	COREUOBJECT_API void AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth);
 
 private:

@@ -7,7 +7,6 @@
 #include "UObject/UnrealType.h"
 #include "UObject/VerseValueProperty.h"
 #include "VerseVM/Inline/VVMClassInline.h"
-#include "VerseVM/Inline/VVMMarkStackVisitorInline.h"
 #include "VerseVM/Inline/VVMNativeStructInline.h"
 #include "VerseVM/Inline/VVMShapeInline.h"
 #include "VerseVM/VVMCppClassInfo.h"
@@ -20,9 +19,8 @@ DEFINE_DERIVED_VCPPCLASSINFO(VNativeStruct);
 template <typename TVisitor>
 void VNativeStruct::VisitReferencesImpl(TVisitor& Visitor)
 {
-	const VEmergentType* EmergentType = GetEmergentType();
-
 	// Visit the portion of this struct that is known to Verse
+	const VEmergentType* EmergentType = GetEmergentType();
 	void* Data = GetData(*EmergentType->CppClassInfo);
 	for (auto It = EmergentType->Shape->CreateFieldsIterator(); It; ++It)
 	{
@@ -32,7 +30,7 @@ void VNativeStruct::VisitReferencesImpl(TVisitor& Visitor)
 				// C++ is responsible for tracing native fields.
 				break;
 			case EFieldType::FVerseProperty:
-				::Verse::Visit(Visitor, *It->Value.UProperty->ContainerPtrToValuePtr<VRestValue>(Data), *WriteToString<64>(It->Key->AsStringView()));
+				Visitor.Visit(*It->Value.UProperty->ContainerPtrToValuePtr<VRestValue>(Data), TEXT(""));
 				break;
 			case EFieldType::Offset:
 			case EFieldType::FPropertyVar:

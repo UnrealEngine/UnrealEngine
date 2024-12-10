@@ -6,12 +6,11 @@
 
 #include "Async/Mutex.h"
 #include "Async/UniqueLock.h"
-#include "Inline/VVMAbstractVisitorInline.h"
-#include "Inline/VVMMarkStackVisitorInline.h"
 #include "VVMContext.h"
 #include "VVMGlobalHeapRoot.h"
 #include "VVMLog.h"
 #include "VVMWriteBarrier.h"
+#include "VerseVM/Inline/VVMMarkStackVisitorInline.h"
 
 namespace Verse
 {
@@ -74,34 +73,13 @@ public:
 		return AddLocked(Context, Item);
 	}
 
-	void Visit(FAbstractVisitor& Visitor) override
-	{
-		VisitImpl(Visitor);
-	}
-
 	void Visit(FMarkStackVisitor& Visitor) override
 	{
-		VisitImpl(Visitor);
+		UE::TUniqueLock Lock(Mutex);
+		Visitor.Visit(Items, ItemsEnd, TEXT("Items"));
 	}
 
 private:
-	template <typename TVisitor>
-	void VisitImpl(TVisitor& Visitor)
-	{
-		UE::TUniqueLock Lock(Mutex);
-		if constexpr (TVisitor::bIsAbstractVisitor)
-		{
-			uint64 ScratchNumItems = ItemsEnd;
-			Visitor.BeginArray(TEXT("Items"), ScratchNumItems);
-			Visitor.Visit(Items, Items + ItemsEnd);
-			Visitor.EndArray();
-		}
-		else
-		{
-			Visitor.Visit(Items, Items + ItemsEnd);
-		}
-	}
-
 	UE::FMutex Mutex;
 };
 }; // namespace Verse

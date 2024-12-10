@@ -5,13 +5,14 @@
 #include "Async/ExternalMutex.h"
 #include "Async/UniqueLock.h"
 #include "Templates/TypeHash.h"
-#include "VerseVM/Inline/VVMAbstractVisitorInline.h"
 #include "VerseVM/Inline/VVMEqualInline.h"
 #include "VerseVM/Inline/VVMMapInline.h"
 #include "VerseVM/Inline/VVMMarkStackVisitorInline.h"
 #include "VerseVM/Inline/VVMValueInline.h"
 #include "VerseVM/Inline/VVMVarInline.h"
+#include "VerseVM/VVMDebuggerVisitor.h"
 #include "VerseVM/VVMOpResult.h"
+#include "VerseVM/VVMStructuredArchiveVisitor.h"
 #include "VerseVM/VVMTransaction.h"
 #include "VerseVM/VVMValuePrinting.h"
 #include "VerseVM/VVMWriteBarrier.h"
@@ -27,86 +28,9 @@ void VMapBase::VisitReferencesImpl(TVisitor& Visitor)
 	UE::FExternalMutex ExternalMutex(Mutex);
 	UE::TUniqueLock Lock(ExternalMutex);
 
-	if constexpr (std::is_same_v<TVisitor, FMarkStackVisitor>)
-	{
-		Visitor.VisitAux(Data.Get().GetPtr(), TEXT("Data")); // Visit the buffer we allocated for the array as Aux memory
-		Visitor.VisitAux(SequenceData.Get().GetPtr(), TEXT("SequenceTable"));
-		for (auto MapIt : *this)
-		{
-			::Verse::Visit(Visitor, MapIt.Key, TEXT("Key"));
-			::Verse::Visit(Visitor, MapIt.Value, TEXT("Value"));
-		}
-	}
-	else
-	{
-		uint64 ScratchNumElements = NumElements;
-		Visitor.BeginMap(TEXT("Values"), ScratchNumElements);
-		for (auto MapIt : *this)
-		{
-			Visitor.VisitPair([&Visitor, &MapIt] {
-				::Verse::Visit(Visitor, MapIt.Key, TEXT("Key"));
-				::Verse::Visit(Visitor, MapIt.Value, TEXT("Value"));
-			});
-		}
-		Visitor.EndMap();
-	}
-}
-inline VValue FindInPairDataByHashWithSlot(FAllocationContext Context, VMapBase::PairType* PairData, uint32 Capacity, uint32 Hash, VValue Key, uint32* OutSlot)
-{
-	check(Capacity > 0);
-	uint32 HashMask = Capacity - 1;
-	uint32 Slot = Hash & HashMask;
-	uint32 LoopCount = 0;
-	while (!PairData[Slot].Key.Get().IsUninitialized() && LoopCount++ < Capacity)
-	{
-		if (VValue::Equal(Context, PairData[Slot].Key.Get(), Key, [](VValue Left, VValue Right) {}))
-		{
-			*OutSlot = Slot;
-			return PairData[Slot].Value.Get();
-		}
-		Slot = (Slot + 1) & HashMask; // dumb linear probe, @TODO: something better
-	}
-	*OutSlot = Slot;
-	return VValue();
-}
-
-VValue VMapBase::FindByHashWithSlot(FAllocationContext Context, uint32 Hash, VValue Key, uint32* OutSlot)
-{
-	return FindInPairDataByHashWithSlot(Context, GetPairTable(), Capacity, Hash, Key, OutSlot);
-}
-
-uint32 VMapBase::GetTypeHashImpl()
-{
-	uint32 Result = 0;
-	for (auto MapIt : *this)
-	{
-		Result = ::HashCombineFast(Result, ::HashCombineFast(GetTypeHash(MapIt.Key), GetTypeHash(MapIt.Value)));
-	}
-	return Result;
-}
-
-void VMapBase::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth)
-{
-	if (!IsCellFormat(Format))
-	{
-		Builder << UTF8TEXT("map{");
-	}
-
-	FUtf8StringView Separator = UTF8TEXT("");
-	for (TPair<VValue, VValue> Pair : *this)
-	{
-		Builder << Separator;
-		Separator = UTF8TEXT(", ");
-
-		Pair.Key.AppendToString(Builder, Context, Format, RecursionDepth + 1);
-		Builder << UTF8TEXT(" => ");
-		Pair.Value.AppendToString(Builder, Context, Format, RecursionDepth + 1);
-	}
-
-	if (!IsCellFormat(Format))
-	{
-		Builder << UTF8TEXT("}");
-	}
+	Visitor.VisitAux(Data.Get().GetPtr(), TEXT("Data")); // Visit the buffer we allocated for the array as Aux memory
+	Visitor.VisitAux(SequenceData.Get().GetPtr(), TEXT("SequenceData"));
+	Visitor.Visit(begin(), end(), TEXT("Elements"));
 }
 
 bool VMapBase::EqualImpl(FAllocationContext Context, VCell* Other, const TFunction<void(::Verse::VValue, ::Verse::VValue)>& HandlePlaceholder)
@@ -136,6 +60,100 @@ bool VMapBase::EqualImpl(FAllocationContext Context, VCell* Other, const TFuncti
 	return true;
 }
 
+uint32 VMapBase::GetTypeHashImpl()
+{
+	uint32 Result = 0;
+	for (auto MapIt : *this)
+	{
+		Result = ::HashCombineFast(Result, ::HashCombineFast(GetTypeHash(MapIt.Key), GetTypeHash(MapIt.Value)));
+	}
+	return Result;
+}
+
+void VMapBase::VisitMembersImpl(FAllocationContext Context, FDebuggerVisitor& Visitor)
+{
+	Visitor.VisitMap([this, &Visitor] {
+		for (TPair<VValue, VValue> Pair : *this)
+		{
+			Visitor.Visit(Pair.Key, "Key");
+			Visitor.Visit(Pair.Value, "Value");
+		}
+	});
+}
+
+void VMapBase::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth)
+{
+	if (!IsCellFormat(Format))
+	{
+		Builder << UTF8TEXT("map{");
+	}
+
+	FUtf8StringView Separator = UTF8TEXT("");
+	for (TPair<VValue, VValue> Pair : *this)
+	{
+		Builder << Separator;
+		Separator = UTF8TEXT(", ");
+
+		Pair.Key.AppendToString(Builder, Context, Format, RecursionDepth + 1);
+		Builder << UTF8TEXT(" => ");
+		Pair.Value.AppendToString(Builder, Context, Format, RecursionDepth + 1);
+	}
+
+	if (!IsCellFormat(Format))
+	{
+		Builder << UTF8TEXT("}");
+	}
+}
+
+void VMapBase::SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor)
+{
+	if (Visitor.IsLoading())
+	{
+		int32 ScratchNumElements = 0;
+		Visitor.Visit(ScratchNumElements, TEXT("NumElements"));
+		Visitor.VisitArray(TEXT("Elements"), [this, Context, &Visitor, ScratchNumElements] {
+			Reserve(Context, ScratchNumElements * 2);
+			for (uint64 I = 0; I < ScratchNumElements; ++I)
+			{
+				TPair<VValue, VValue> Pair;
+				Visitor.Visit(Pair, TEXT(""));
+
+				uint32 KeyHash = GetTypeHash(Pair.Key);
+				AddWithoutLocking(Context, KeyHash, Pair.Key, Pair.Value);
+			}
+		});
+	}
+	else
+	{
+		Visitor.Visit(NumElements, TEXT("NumElements"));
+		Visitor.Visit(begin(), end(), TEXT("Elements"));
+	}
+}
+
+inline VValue FindInPairDataByHashWithSlot(FAllocationContext Context, VMapBase::PairType* PairData, uint32 Capacity, uint32 Hash, VValue Key, uint32* OutSlot)
+{
+	check(Capacity > 0);
+	uint32 HashMask = Capacity - 1;
+	uint32 Slot = Hash & HashMask;
+	uint32 LoopCount = 0;
+	while (!PairData[Slot].Key.Get().IsUninitialized() && LoopCount++ < Capacity)
+	{
+		if (VValue::Equal(Context, PairData[Slot].Key.Get(), Key, [](VValue Left, VValue Right) {}))
+		{
+			*OutSlot = Slot;
+			return PairData[Slot].Value.Get();
+		}
+		Slot = (Slot + 1) & HashMask; // dumb linear probe, @TODO: something better
+	}
+	*OutSlot = Slot;
+	return VValue();
+}
+
+VValue VMapBase::FindByHashWithSlot(FAllocationContext Context, uint32 Hash, VValue Key, uint32* OutSlot)
+{
+	return FindInPairDataByHashWithSlot(Context, GetPairTable(), Capacity, Hash, Key, OutSlot);
+}
+
 void VMapBase::Reserve(FAllocationContext Context, uint32 InCapacity)
 {
 	uint32 NewCapacity = FMath::RoundUpToPowerOfTwo(InCapacity < 8 ? 8 : InCapacity);
@@ -143,8 +161,8 @@ void VMapBase::Reserve(FAllocationContext Context, uint32 InCapacity)
 	{
 		return; // should we support shrinking?
 	}
-	TAux<PairType> NewData = TAux<PairType>(FAllocationContext(Context).AllocateAuxCell(GetPairTableSizeForCapacity(NewCapacity)));
-	TAux<SequenceType> NewSequenceData = TAux<SequenceType>(FAllocationContext(Context).AllocateAuxCell(GetSequenceTableSizeForCapacity(NewCapacity)));
+	TAux<PairType> NewData = TAux<PairType>(Context.AllocateAuxCell(GetPairTableSizeForCapacity(NewCapacity)));
+	TAux<SequenceType> NewSequenceData = TAux<SequenceType>(Context.AllocateAuxCell(GetSequenceTableSizeForCapacity(NewCapacity)));
 
 	FMemory::Memzero(NewData.GetPtr(), GetPairTableSizeForCapacity(NewCapacity));
 

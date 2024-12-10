@@ -58,12 +58,12 @@ struct VReturnSlot
 	}
 
 	template <typename TVisitor>
-	FORCEINLINE void Visit(TVisitor& Visitor)
+	friend void Visit(TVisitor& Visitor, VReturnSlot& Value)
 	{
-		Visitor.Visit(EffectToken, TEXT("ReturnEffectToken"));
-		if (Kind == EReturnKind::Value)
+		Visitor.Visit(Value.EffectToken, TEXT("ReturnEffectToken"));
+		if (Value.Kind == EReturnKind::Value)
 		{
-			Visitor.Visit(Value, TEXT("ReturnSlot"));
+			Visitor.Visit(Value.Value, TEXT("ReturnSlot"));
 		}
 	}
 

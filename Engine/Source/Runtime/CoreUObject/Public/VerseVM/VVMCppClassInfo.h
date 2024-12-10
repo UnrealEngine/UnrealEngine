@@ -15,9 +15,10 @@ namespace Verse
 enum class EValueStringFormat;
 struct FAbstractVisitor;
 struct FAllocationContext;
-struct FMarkStack;
+struct FDebuggerVisitor;
 struct FMarkStackVisitor;
 struct FRunningContext;
+struct FStructuredArchiveVisitor;
 struct VCell;
 struct VValue;
 
@@ -97,9 +98,21 @@ public:                                                                         
 		[](::Verse::FAllocationContext Context, ::Verse::VCell* This, ::Verse::VValue InputValue) -> bool {                                                                        \
 			return This->StaticCast<CellType>().SubsumesImpl(Context, InputValue);                                                                                                 \
 		},                                                                                                                                                                         \
-		::Verse::Details::GetAppendToStringMethod<CellType>(),                                                                                                                     \
-		::Verse::Details::GetSerializeMethod<CellType>(),                                                                                                                          \
-		::Verse::Details::GetSerializeNewMethod<CellType>()};                                                                                                                      \
+		[](::Verse::FAllocationContext Context, ::Verse::VCell* This, ::Verse::FDebuggerVisitor& Visitor) -> void {                                                                \
+			This->StaticCast<CellType>().VisitMembersImpl(Context, Visitor);                                                                                                       \
+		},                                                                                                                                                                         \
+		[](::Verse::VCell* This, FUtf8StringBuilderBase& Builder, ::Verse::FAllocationContext Context, ::Verse::EValueStringFormat Format, uint32 RecursionDepth) -> void {        \
+			This->StaticCast<CellType>().AppendToStringImpl(Builder, Context, Format, RecursionDepth);                                                                             \
+		},                                                                                                                                                                         \
+		[](::Verse::FAllocationContext Context, ::Verse::VCell*& This, ::Verse::FStructuredArchiveVisitor& Visitor) -> void {                                                      \
+			CellType* Scratch = This != nullptr ? &This->StaticCast<CellType>() : nullptr;                                                                                         \
+			CellType::SerializeLayout(Context, Scratch, Visitor);                                                                                                                  \
+			This = Scratch;                                                                                                                                                        \
+		},                                                                                                                                                                         \
+		[](::Verse::FAllocationContext Context, ::Verse::VCell* This, ::Verse::FStructuredArchiveVisitor& Visitor) -> void {                                                       \
+			This->StaticCast<CellType>().SerializeImpl(Context, Visitor);                                                                                                          \
+		},                                                                                                                                                                         \
+		CellType::SerializeCycles};                                                                                                                                                \
 	::Verse::VCppClassInfoRegister CellType##_Register(&CellType::StaticCppClassInfo);
 
 #define DEFINE_BASE_VCPPCLASSINFO(CellType)                                                     \
@@ -153,9 +166,11 @@ struct VCppClassInfo
 	VValue (*Melt)(FAllocationContext Context, VCell* This);
 	VValue (*Freeze)(FAllocationContext Context, VCell* This);
 	bool (*Subsumes)(FAllocationContext Context, VCell* This, VValue);
+	void (*VisitMembers)(FAllocationContext Context, VCell* This, FDebuggerVisitor& Visitor);
 	void (*AppendToString)(VCell* This, FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth);
-	void (*Serialize)(VCell*& This, FAllocationContext Context, FAbstractVisitor& Visitor);
-	VCell& (*SerializeNew)(FAllocationContext Context);
+	void (*SerializeLayout)(FAllocationContext Context, VCell*& This, FStructuredArchiveVisitor& Visitor);
+	void (*Serialize)(FAllocationContext Context, VCell* This, FStructuredArchiveVisitor& Visitor);
+	bool SerializeCycles;
 
 	bool IsA(const VCppClassInfo* Other) const
 	{
@@ -195,6 +210,17 @@ struct VCppClassInfoRegistry
 {
 	COREUOBJECT_API static VCppClassInfo* GetCppClassInfo(FStringView Name);
 };
+
+// Extension point for VisitReferencesImpl and F*Visitor method instantiations
+template <typename VisitorType, typename ValueType>
+void Visit(VisitorType& Visitor, ValueType& Value) = delete;
+
+template <typename VisitorType, typename KeyType, typename ValueType>
+void Visit(VisitorType& Visitor, TPair<KeyType, ValueType>& Value)
+{
+	Visitor.Visit(Value.Key, TEXT("Key"));
+	Visitor.Visit(Value.Value, TEXT("Value"));
+}
 
 } // namespace Verse
 #endif // WITH_VERSE_VM

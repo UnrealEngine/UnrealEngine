@@ -18,45 +18,27 @@ struct FMarkStackVisitor
 
 	static constexpr bool bIsAbstractVisitor = false;
 
-	// No need to save the string when using the mark stack visitor
-	struct ConsumeElementName
-	{
-		ConsumeElementName(const TCHAR*)
-		{
-		}
-	};
-
 	FMarkStackVisitor(FMarkStack& InMarkStack)
 		: MarkStack(InMarkStack)
 	{
 	}
 
-	FORCEINLINE bool IsMarked(const VCell* InCell, ConsumeElementName ElementName)
-	{
-		return FHeap::IsMarked(InCell);
-	}
-
-	void VisitNonNull(const VCell* InCell, ConsumeElementName ElementName)
+	void VisitNonNull(VCell* InCell, const TCHAR*)
 	{
 		MarkStack.MarkNonNull(InCell);
 	}
 
-	void VisitNonNull(const UObject* InObject, ConsumeElementName ElementName)
+	void VisitNonNull(UObject* InObject, const TCHAR*)
 	{
 		MarkStack.MarkNonNull(InObject);
 	}
 
-	void VisitAuxNonNull(const void* InAux, ConsumeElementName ElementName)
+	void VisitAuxNonNull(void* InAux, const TCHAR*)
 	{
 		MarkStack.MarkAuxNonNull(InAux);
 	}
 
-	FORCEINLINE void VisitEmergentType(const VCell* InEmergentType)
-	{
-		VisitNonNull(InEmergentType, TEXT("EmergentType"));
-	}
-
-	FORCEINLINE void Visit(const VCell* InCell, ConsumeElementName ElementName)
+	void Visit(VCell* InCell, const TCHAR* ElementName)
 	{
 		if (InCell != nullptr)
 		{
@@ -64,7 +46,7 @@ struct FMarkStackVisitor
 		}
 	}
 
-	FORCEINLINE void Visit(const UObject* InObject, ConsumeElementName ElementName)
+	void Visit(UObject* InObject, const TCHAR* ElementName)
 	{
 		if (InObject != nullptr)
 		{
@@ -72,110 +54,76 @@ struct FMarkStackVisitor
 		}
 	}
 
-	FORCEINLINE void VisitAux(const void* Aux, ConsumeElementName ElementName)
+	void VisitAux(void* Aux, const TCHAR*)
 	{
 		if (Aux != nullptr)
 		{
-			VisitAuxNonNull(Aux, ElementName);
+			VisitAuxNonNull(Aux, TEXT(""));
 		}
 	}
 
-	FORCEINLINE void Visit(VFloat, ConsumeElementName)
-	{
-	}
-
-	FORCEINLINE void Visit(VValue Value, ConsumeElementName ElementName)
+	void Visit(VValue Value, const TCHAR*)
 	{
 		if (VCell* Cell = Value.ExtractCell())
 		{
-			Visit(Cell, ElementName);
+			Visit(Cell, TEXT(""));
 		}
-		else if (Value.IsUObject())
+		else if (UObject* Object = Value.ExtractUObject())
 		{
-			Visit(Value.AsUObject(), ElementName);
+			Visit(Object, TEXT(""));
 		}
-	}
-
-	FORCEINLINE void Visit(const VRestValue& Value, ConsumeElementName ElementName)
-	{
-		Value.Visit(*this, TEXT(""));
-	}
-
-	// Null visitors that are only used by the abstract visitor
-	FORCEINLINE void Visit(bool bValue, ConsumeElementName ElementName)
-	{
-	}
-
-	FORCEINLINE void Visit(const FAnsiStringView Value, ConsumeElementName ElementName)
-	{
-	}
-
-	FORCEINLINE void Visit(const FWideStringView Value, ConsumeElementName ElementName)
-	{
-	}
-
-	FORCEINLINE void Visit(const FUtf8StringView Value, ConsumeElementName ElementName)
-	{
 	}
 
 	// NOTE: The Value parameter can not be passed by value.
+
 	template <typename T>
-	FORCEINLINE void Visit(const TWriteBarrier<T>& Value, ConsumeElementName ElementName)
+	void Visit(TWriteBarrier<T>& Value, const TCHAR*)
 	{
-		Visit(Value.Get(), ElementName);
-	}
-
-	template <typename TVisitBody>
-	FORCEINLINE void VisitClass(FUtf8StringView, TVisitBody VisitBody)
-	{
-		VisitBody();
-	}
-
-	template <typename TVisitBody>
-	FORCEINLINE void VisitFunction(FUtf8StringView, TVisitBody VisitBody)
-	{
-		VisitBody();
-	}
-
-	template <typename TVisitBody>
-	FORCEINLINE void VisitConstrainedInt(TVisitBody VisitBody)
-	{
-		VisitBody();
-	}
-
-	template <typename TVisitBody>
-	FORCEINLINE void VisitConstrainedFloat(TVisitBody VisitBody)
-	{
-		VisitBody();
+		Visit(Value.Get(), TEXT(""));
 	}
 
 	template <typename T>
-	void Visit(T Begin, T End);
+	void Visit(T& Value, const TCHAR*);
+
+	template <typename T>
+	void Visit(T* Values, uint64 Count, const TCHAR*)
+	{
+		Visit(Values, Values + Count, TEXT(""));
+	}
+
+	template <typename T>
+	void Visit(T Begin, T End, const TCHAR*);
 
 	// Arrays
 	template <typename ElementType, typename AllocatorType>
-	void Visit(const TArray<ElementType, AllocatorType>& Values, ConsumeElementName ElementName);
+	void Visit(TArray<ElementType, AllocatorType>& Values, const TCHAR*);
 
 	// Sets
 	template <typename ElementType, typename KeyFuncs, typename Allocator>
-	void Visit(const TSet<ElementType, KeyFuncs, Allocator>& Values, ConsumeElementName ElementName);
+	void Visit(TSet<ElementType, KeyFuncs, Allocator>& Values, const TCHAR*);
 
 	// Maps
 	template <typename KeyType, typename ValueType, typename SetAllocator, typename KeyFuncs>
-	void Visit(const TMap<KeyType, ValueType, SetAllocator, KeyFuncs>& Values, ConsumeElementName ElementName);
+	void Visit(TMap<KeyType, ValueType, SetAllocator, KeyFuncs>& Values, const TCHAR*);
+
+	bool IsMarked(VCell* InCell, const TCHAR*)
+	{
+		return FHeap::IsMarked(InCell);
+	}
 
 	void ReportNativeBytes(size_t Bytes)
 	{
 		MarkStack.ReportNativeBytes(Bytes);
 	}
 
+	// Mimic FStructuredArchiveVisitor so Visit overloads can call these unconditionally.
+
+	void Visit(uint8 Value, const TCHAR*) {}
+	void Visit(uint32 Value, const TCHAR*) {}
+
 private:
 	FMarkStack& MarkStack;
 };
-
-// Helper method used by the container methods that allow for template specialization of types
-template <typename ValueType>
-void Visit(FMarkStackVisitor& Visitor, const ValueType& Value, FMarkStackVisitor::ConsumeElementName ElementName);
 
 } // namespace Verse
 #endif // WITH_VERSE_VM

@@ -70,6 +70,16 @@ bool VCell::Subsumes(FAllocationContext Context, VValue Value)
 	return GetEmergentType()->CppClassInfo->Subsumes(Context, this, Value);
 }
 
+void VCell::VisitMembers(FAllocationContext Context, FDebuggerVisitor& Visitor)
+{
+	GetEmergentType()->CppClassInfo->VisitMembers(Context, this, Visitor);
+}
+
+void VCell::Serialize(FAllocationContext Context, FStructuredArchiveVisitor& Visitor)
+{
+	GetEmergentType()->CppClassInfo->Serialize(Context, this, Visitor);
+}
+
 void VCell::ConductCensusImpl()
 {
 }
@@ -79,6 +89,13 @@ bool VCell::EqualImpl(FAllocationContext Context, VCell* Other, const TFunction<
 	V_DIE("VCell subtype without `EqualImpl` override called! Either this type should have an override "
 		  "if comparable OR a non-comparable type is being compared which is an error.");
 	return false;
+}
+
+uint32 VCell::GetTypeHashImpl()
+{
+	V_DIE("VCell subtype without `GetTypeHashImpl` override called! Either this type should have an override "
+		  "if hashable OR a non-hashable type is being hashed which is an error.");
+	return 0;
 }
 
 VValue VCell::MeltImpl(FAllocationContext Context)
@@ -102,11 +119,13 @@ bool VCell::SubsumesImpl(FAllocationContext, VValue)
 	return false;
 }
 
-uint32 VCell::GetTypeHashImpl()
+void VCell::VisitMembersImpl(FAllocationContext, FDebuggerVisitor&)
 {
-	V_DIE("VCell subtype without `GetTypeHashImpl` override called! Either this type should have an override "
-		  "if hashable OR a non-hashable type is being hashed which is an error.");
-	return 0;
+}
+
+void VCell::SerializeImpl(FAllocationContext, FStructuredArchiveVisitor&)
+{
+	V_DIE("VCell subtype '%s' without `SerializeImpl` override called!", GetCppClassInfo()->Name);
 }
 
 void VCell::AddWeakMapping(VCell* Map, VCell* Value)

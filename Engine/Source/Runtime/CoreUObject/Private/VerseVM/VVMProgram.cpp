@@ -2,7 +2,6 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 #include "VerseVM/VVMProgram.h"
-#include "VerseVM/Inline/VVMAbstractVisitorInline.h"
 #include "VerseVM/Inline/VVMMapInline.h"
 #include "VerseVM/Inline/VVMMarkStackVisitorInline.h"
 #include "VerseVM/VVMCppClassInfo.h"
@@ -17,8 +16,8 @@ TGlobalTrivialEmergentTypePtr<&VProgram::StaticCppClassInfo> VProgram::GlobalTri
 template <typename TVisitor>
 void VProgram::VisitReferencesImpl(TVisitor& Visitor)
 {
-	PackageMap.Visit(Visitor, TEXT("PackageMap"));
-	TupleTypeMap.Visit(Visitor, TEXT("TupleTypeMap"));
+	Visitor.Visit(PackageMap, TEXT("PackageMap"));
+	Visitor.Visit(TupleTypeMap, TEXT("TupleTypeMap"));
 	Visitor.Visit(ImportMap, TEXT("ImportMap"));
 	Visitor.Visit(Intrinsics, TEXT("Intrinsics"));
 }

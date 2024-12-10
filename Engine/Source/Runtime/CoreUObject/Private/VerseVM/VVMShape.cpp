@@ -2,7 +2,6 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 #include "VerseVM/VVMShape.h"
-#include "VerseVM/Inline/VVMAbstractVisitorInline.h"
 #include "VerseVM/Inline/VVMCellInline.h"
 #include "VerseVM/Inline/VVMMarkStackVisitorInline.h"
 #include "VerseVM/Inline/VVMShapeInline.h"
@@ -41,49 +40,25 @@ VShape::VShape(FAllocationContext Context, FieldsMap&& InFields)
 }
 
 template <typename TVisitor>
+void Visit(TVisitor& Visitor, VShape::VEntry& Value)
+{
+	switch (Value.Type)
+	{
+		case EFieldType::Offset:
+		case EFieldType::FProperty:
+		case EFieldType::FPropertyVar:
+		case EFieldType::FVerseProperty:
+			break;
+		case EFieldType::Constant:
+			Visitor.Visit(Value.Value, TEXT("Value"));
+			break;
+	}
+}
+
+template <typename TVisitor>
 void VShape::VisitReferencesImpl(TVisitor& Visitor)
 {
-	if constexpr (TVisitor::bIsAbstractVisitor)
-	{
-		uint64 ScratchFieldCount = Fields.Num();
-		Visitor.BeginArray(TEXT("Fields"), ScratchFieldCount);
-		for (auto It = Fields.CreateIterator(); It; ++It)
-		{
-			Visitor.VisitPair([&Visitor, &It] {
-				Visitor.Visit(It->Key, TEXT("Key"));
-				switch (It->Value.Type)
-				{
-					case EFieldType::Offset:
-					case EFieldType::FProperty:
-					case EFieldType::FPropertyVar:
-					case EFieldType::FVerseProperty:
-						break;
-					case EFieldType::Constant:
-						Visitor.Visit(It->Value.Value, TEXT("Value"));
-						break;
-				}
-			});
-		}
-		Visitor.EndArray();
-	}
-	else
-	{
-		for (auto It = Fields.CreateIterator(); It; ++It)
-		{
-			Visitor.Visit(It->Key, TEXT("Key"));
-			switch (It->Value.Type)
-			{
-				case EFieldType::Offset:
-				case EFieldType::FProperty:
-				case EFieldType::FPropertyVar:
-				case EFieldType::FVerseProperty:
-					break;
-				case EFieldType::Constant:
-					Visitor.Visit(It->Value.Value, TEXT("Value"));
-					break;
-			}
-		}
-	}
+	Visitor.Visit(Fields, TEXT("Fields"));
 }
 
 VShape* VShape::New(FAllocationContext Context, FieldsMap&& InFields)

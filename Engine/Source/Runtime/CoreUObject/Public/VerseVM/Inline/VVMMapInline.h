@@ -9,6 +9,7 @@
 #include "VerseVM/Inline/VVMEqualInline.h"
 #include "VerseVM/VVMMap.h"
 #include "VerseVM/VVMNativeAllocationGuard.h"
+#include "VerseVM/VVMStructuredArchiveVisitor.h"
 #include "VerseVM/VVMWriteBarrier.h"
 
 namespace Verse
@@ -84,44 +85,19 @@ inline VMapBase::VMapBase(FAllocationContext Context, uint32 MaxNumEntries, cons
 	}
 }
 
-template <typename MapType>
-inline void VMapBase::Serialize(MapType*& This, FAllocationContext Context, FAbstractVisitor& Visitor)
-{
-	if (Visitor.IsLoading())
-	{
-		uint64 NumElements = 0;
-		Visitor.BeginArray(TEXT("Values"), NumElements);
-		This = &VMapBase::New<MapType>(Context, (uint32)NumElements).template StaticCast<MapType>();
-		for (uint64 I = (uint32)NumElements; I != 0; --I)
-		{
-			VValue Key, Value;
-			Visitor.VisitPair([&Visitor, &Key, &Value] {
-				Visitor.Visit(Key, TEXT("Key"));
-				Visitor.Visit(Value, TEXT("Value"));
-			});
-			This->Add(Context, Key, Value);
-		}
-		Visitor.EndArray();
-	}
-	else
-	{
-		uint64 NumElements = (uint64)This->NumElements;
-		Visitor.BeginMap(TEXT("Values"), NumElements);
-		for (auto MapIt : *This)
-		{
-			Visitor.VisitPair([&Visitor, &MapIt] {
-				Visitor.Visit(MapIt.Key, TEXT("Key"));
-				Visitor.Visit(MapIt.Value, TEXT("Value"));
-			});
-		}
-		Visitor.EndMap();
-	}
-}
-
 template <typename MapType, typename GetEntryByIndex>
 inline VMapBase& VMapBase::New(FAllocationContext Context, uint32 MaxNumEntries, const GetEntryByIndex& GetEntry)
 {
 	return *new (FAllocationContext(Context).AllocateFastCell(sizeof(VMapBase))) VMapBase(Context, MaxNumEntries, GetEntry, &MapType::GlobalTrivialEmergentType.Get(Context));
+}
+
+template <typename MapType>
+void VMapBase::SerializeLayoutImpl(FAllocationContext Context, MapType*& This, FStructuredArchiveVisitor& Visitor)
+{
+	if (Visitor.IsLoading())
+	{
+		This = &VMapBase::New<MapType>(Context).template StaticCast<MapType>();
+	}
 }
 
 } // namespace Verse

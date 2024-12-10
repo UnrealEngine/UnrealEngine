@@ -50,6 +50,7 @@
 #include "VerseVM/VVMHeapInt.h"
 #include "VerseVM/Inline/VVMCellInline.h"
 #include "VerseVM/VVMCppClassInfo.h"
+#include "VerseVM/VVMStructuredArchiveVisitor.h"
 #include "VerseVM/VVMValuePrinting.h"
 
 namespace Verse
@@ -59,6 +60,7 @@ namespace Verse
 using SignedDigit = int32_t;
 
 DEFINE_DERIVED_VCPPCLASSINFO(VHeapInt);
+DEFINE_TRIVIAL_VISIT_REFERENCES(VHeapInt);
 TGlobalTrivialEmergentTypePtr<&VHeapInt::StaticCppClassInfo> VHeapInt::GlobalTrivialEmergentType;
 
 namespace
@@ -73,7 +75,7 @@ consteval uint32 Pow(uint32 Left, uint32 Right)
 	return Result;
 }
 
-VHeapInt& Parse(FAllocationContext Context, FStringView Text)
+VHeapInt& Parse(FAllocationContext Context, FUtf8StringView Text)
 {
 	Text = Text.TrimStartAndEnd();
 
@@ -110,11 +112,11 @@ VHeapInt& Parse(FAllocationContext Context, FStringView Text)
 	while (Text.Len() > 0)
 	{
 		int32 DigitEnd;
-		if (!Text.FindChar(' ', DigitEnd))
+		if (!Text.FindChar(UTF8CHAR(' '), DigitEnd))
 		{
 			DigitEnd = Text.Len();
 		}
-		FStringView Digit = Text.Left(DigitEnd);
+		FUtf8StringView Digit = Text.Left(DigitEnd);
 		Text = Text.RightChop(DigitEnd).TrimStart();
 
 		FString NullText(Digit);
@@ -136,40 +138,25 @@ VHeapInt& Parse(FAllocationContext Context, FStringView Text)
 
 } // namespace
 
-template <typename TVisitor>
-void VHeapInt::VisitReferencesImpl(TVisitor& Visitor)
-{
-	if constexpr (TVisitor::bIsAbstractVisitor)
-	{
-		if (Visitor.IsLoading())
-		{
-			V_DIE("VHeapInt isn't mutable and can not be loaded through the abstract visitors, use the Serialization method");
-		}
-		else
-		{
-			TUtf8StringBuilder<128> Builder;
-			AppendHexToString(Builder);
-			FString ScratchString(Builder.ToView());
-			Visitor.Visit(ScratchString, TEXT("Value"));
-		}
-	}
-}
-
-void VHeapInt::SerializeImpl(VHeapInt*& This, FAllocationContext Context, FAbstractVisitor& Visitor)
+void VHeapInt::SerializeLayout(FAllocationContext Context, VHeapInt*& This, FStructuredArchiveVisitor& Visitor)
 {
 	if (Visitor.IsLoading())
 	{
-		FString ScratchString;
-		Visitor.Visit(ScratchString, TEXT("Value"));
-		This = &Parse(Context, ScratchString);
+		FUtf8String Text;
+		Visitor.Visit(Text, TEXT("Value"));
+		This = &Parse(Context, Text);
 	}
 	else
 	{
 		TUtf8StringBuilder<128> Builder;
 		This->AppendHexToString(Builder);
-		FString ScratchString(Builder.ToView());
-		Visitor.Visit(ScratchString, TEXT("Value"));
+		FUtf8String Text(Builder.ToView());
+		Visitor.Visit(Text, TEXT("Value"));
 	}
+}
+
+void VHeapInt::SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor)
+{
 }
 
 void VHeapInt::AppendDecimalToString(FUtf8StringBuilderBase& Builder, FAllocationContext Context)

@@ -2,9 +2,7 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 #include "VerseVM/VVMFunction.h"
-#include "VerseVM/Inline/VVMAbstractVisitorInline.h"
 #include "VerseVM/Inline/VVMCellInline.h"
-#include "VerseVM/Inline/VVMMarkStackVisitorInline.h"
 #include "VerseVM/Inline/VVMValueObjectInline.h"
 #include "VerseVM/VVMCppClassInfo.h"
 #include "VerseVM/VVMProcedure.h"
@@ -19,11 +17,9 @@ TGlobalTrivialEmergentTypePtr<&VFunction::StaticCppClassInfo> VFunction::GlobalT
 template <typename TVisitor>
 void VFunction::VisitReferencesImpl(TVisitor& Visitor)
 {
-	Visitor.VisitFunction(Procedure->Name->AsStringView(), [this, &Visitor] {
-		Visitor.Visit(Procedure, TEXT("Procedure"));
-		Visitor.Visit(Self, TEXT("Self"));
-		Visitor.Visit(ParentScope, TEXT("ParentScope"));
-	});
+	Visitor.Visit(Procedure, TEXT("Procedure"));
+	Visitor.Visit(Self, TEXT("Self"));
+	Visitor.Visit(ParentScope, TEXT("ParentScope"));
 }
 
 void VFunction::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth)

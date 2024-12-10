@@ -35,23 +35,18 @@ struct FLocation
 		return ::GetTypeHash(Location.Line);
 	}
 
-	uint32 Line;
+	template <typename TVisitor>
+	friend void Visit(TVisitor& Visitor, FLocation& Value)
+	{
+		Visitor.Visit(Value.Line, TEXT("Line"));
+	}
 
-private:
-	friend void Visit<FLocation>(FAbstractVisitor& Visitor, FLocation&, const TCHAR* ElementName);
+	uint32 Line;
 };
 
 inline FLocation EmptyLocation()
 {
 	return FLocation{0};
-}
-
-template <>
-inline void Visit(FAbstractVisitor& Visitor, FLocation& Value, const TCHAR* ElementName)
-{
-	Visitor.VisitObject(ElementName, [&Visitor, &Value] {
-		Visitor.Visit(Value.Line, TEXT("Line"));
-	});
 }
 } // namespace Verse
 

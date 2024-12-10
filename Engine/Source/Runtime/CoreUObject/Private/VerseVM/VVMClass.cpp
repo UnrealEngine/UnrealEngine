@@ -8,7 +8,6 @@
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/VerseValueProperty.h"
-#include "VerseVM/Inline/VVMAbstractVisitorInline.h"
 #include "VerseVM/Inline/VVMClassInline.h"
 #include "VerseVM/Inline/VVMMarkStackVisitorInline.h"
 #include "VerseVM/Inline/VVMNativeConstructorWrapperInline.h"
@@ -34,6 +33,15 @@
 namespace Verse
 {
 
+template <typename TVisitor>
+void Visit(TVisitor& Visitor, VArchetype::VEntry& Entry)
+{
+	Visitor.Visit(Entry.Name, TEXT("Name"));
+	Visitor.Visit(Entry.Type, TEXT("Type"));
+	Visitor.Visit(Entry.Value, TEXT("Value"));
+	Visitor.Visit(reinterpret_cast<std::underlying_type_t<EArchetypeEntryFlags>&>(Entry.Flags), TEXT("Flags"));
+}
+
 bool VArchetype::VEntry::IsMethod() const
 {
 	VValue EntryValue = Value.Get();
@@ -51,67 +59,34 @@ bool VArchetype::VEntry::IsMethod() const
 DEFINE_DERIVED_VCPPCLASSINFO(VArchetype);
 TGlobalTrivialEmergentTypePtr<&VArchetype::StaticCppClassInfo> VArchetype::GlobalTrivialEmergentType;
 
-void VArchetype::SerializeImpl(VArchetype*& This, FAllocationContext Context, FAbstractVisitor& Visitor)
-{
-	if (Visitor.IsLoading())
-	{
-		uint64 ScratchNumEntries = 0;
-		Visitor.BeginArray(TEXT("Entries"), ScratchNumEntries);
-		This = &VArchetype::NewUninitialized(Context, (uint32)ScratchNumEntries);
-		for (uint32 Index = 0; Index < This->NumEntries; ++Index)
-		{
-			Visitor.VisitObject(TEXT(""), [This, &Visitor, Index] {
-				uint8 ScratchFlags = static_cast<uint8>(This->Entries[Index].Flags);
-				Visitor.Visit(This->Entries[Index].Name, TEXT("Name"));
-				Visitor.Visit(This->Entries[Index].Type, TEXT("Type"));
-				Visitor.Visit(This->Entries[Index].Value, TEXT("Value"));
-				Visitor.Visit(ScratchFlags, TEXT("Flags"));
-			});
-		}
-		Visitor.EndArray();
-		Visitor.Visit(This->NextArchetype, TEXT("NextArchetype"));
-		Visitor.Visit(This->Class, TEXT("Class"));
-	}
-	else
-	{
-		This->VisitReferences(Visitor);
-	}
-}
-
 template <typename TVisitor>
 void VArchetype::VisitReferencesImpl(TVisitor& Visitor)
 {
-	if constexpr (TVisitor::bIsAbstractVisitor)
+	Visitor.Visit(Class, TEXT("Class"));
+	Visitor.Visit(NextArchetype, TEXT("NextArchetype"));
+	Visitor.Visit(Entries, NumEntries, TEXT("Entries"));
+}
+
+void VArchetype::SerializeLayout(FAllocationContext Context, VArchetype*& This, FStructuredArchiveVisitor& Visitor)
+{
+	uint32 NumEntries = 0;
+	if (!Visitor.IsLoading())
 	{
-		uint64 ScratchNumEntries = NumEntries;
-		Visitor.BeginArray(TEXT("Entries"), ScratchNumEntries);
-		for (uint32 Index = 0; Index < NumEntries; ++Index)
-		{
-			Visitor.VisitObject(TEXT(""), [this, &Visitor, Index] {
-				uint8 ScratchFlags = static_cast<uint8>(Entries[Index].Flags);
-				Visitor.Visit(Entries[Index].Name, TEXT("Name"));
-				Visitor.Visit(Entries[Index].Type, TEXT("Type"));
-				Visitor.Visit(Entries[Index].Value, TEXT("Value"));
-				Visitor.Visit(ScratchFlags, TEXT("Flags"));
-			});
-		}
-		Visitor.EndArray();
-		Visitor.Visit(NextArchetype, TEXT("NextArchetype"));
-		Visitor.Visit(Class, TEXT("Class"));
+		NumEntries = This->NumEntries;
 	}
-	else
+
+	Visitor.Visit(NumEntries, TEXT("NumEntries"));
+	if (Visitor.IsLoading())
 	{
-		for (uint32 Index = 0; Index < NumEntries; ++Index)
-		{
-			uint8 ScratchFlags = static_cast<uint8>(Entries[Index].Flags);
-			Visitor.Visit(Entries[Index].Name, TEXT("Name"));
-			Visitor.Visit(Entries[Index].Type, TEXT("Type"));
-			Visitor.Visit(Entries[Index].Value, TEXT("Value"));
-			Visitor.Visit(ScratchFlags, TEXT("Flags"));
-		}
-		Visitor.Visit(NextArchetype, TEXT("NextArchetype"));
-		Visitor.Visit(Class, TEXT("Class"));
+		This = &VArchetype::NewUninitialized(Context, NumEntries);
 	}
+}
+
+void VArchetype::SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor)
+{
+	Visitor.Visit(Class, TEXT("Class"));
+	Visitor.Visit(NextArchetype, TEXT("NextArchetype"));
+	Visitor.Visit(Entries, NumEntries, TEXT("Entries"));
 }
 
 void VArchetype::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth)
@@ -164,28 +139,13 @@ TGlobalTrivialEmergentTypePtr<&VClass::StaticCppClassInfo> VClass::GlobalTrivial
 template <typename TVisitor>
 void VClass::VisitReferencesImpl(TVisitor& Visitor)
 {
-	Visitor.VisitClass(GetBaseName().AsStringView(), [this, &Visitor] {
-		Visitor.Visit(Archetype, TEXT("Archetype"));
-		Visitor.Visit(Constructor, TEXT("Constructor"));
+	Visitor.Visit(Archetype, TEXT("Archetype"));
+	Visitor.Visit(Constructor, TEXT("Constructor"));
+	Visitor.Visit(Inherited, NumInherited, TEXT("Inherited"));
 
-		// Mark the inherited classes to ensure that they don't get swept during GC since we want to keep their information
-		// around when anything needs to query the class inheritance hierarchy.
-		if constexpr (TVisitor::bIsAbstractVisitor)
-		{
-			uint64 ScratchNumInherited = NumInherited;
-			Visitor.BeginArray(TEXT("Inherited"), ScratchNumInherited);
-		}
-		Visitor.Visit(Inherited, Inherited + NumInherited);
-		if constexpr (TVisitor::bIsAbstractVisitor)
-		{
-			Visitor.EndArray();
-		}
-
-		// We need both the unique string sets and emergent types that are being cached for fast lookup of emergent types to remain allocated.
-		UE::FExternalMutex ExternalMutex(Mutex);
-		UE::TUniqueLock Lock(ExternalMutex);
-		Visitor.Visit(EmergentTypesCache, TEXT("EmergentTypesCache"));
-	});
+	UE::FExternalMutex ExternalMutex(Mutex);
+	UE::TUniqueLock Lock(ExternalMutex);
+	Visitor.Visit(EmergentTypesCache, TEXT("EmergentTypesCache"));
 }
 
 VClass::VClass(
