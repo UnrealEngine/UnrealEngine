@@ -204,7 +204,7 @@ TAutoConsoleVariable<FString> UPixelStreaming2PluginSettings::CVarSignallingURL(
 
 TAutoConsoleVariable<bool> UPixelStreaming2PluginSettings::CVarCaptureUseFence(
 	TEXT("PixelStreaming2.CaptureUseFence"),
-	false,
+	true,
 	TEXT("Whether the texture copy we do during image capture should use a fence or not (non-fenced is faster but less safe)."),
 	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* Var) { Delegates()->OnCaptureUseFenceChanged.Broadcast(Var); }),
 	ECVF_Default);

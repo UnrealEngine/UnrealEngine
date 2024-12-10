@@ -159,7 +159,7 @@ public:
 		DisplayName = "Capture Using Fence",
 		ToolTip = "Whether the texture copy we do during image capture should use a fence or not (non-fenced is faster but less safe)."
 		))
-	bool CaptureUseFence = false;
+	bool CaptureUseFence = true;
 
 	static TAutoConsoleVariable<bool> CVarDebugDumpAudio;
 
