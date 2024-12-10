@@ -1291,9 +1291,9 @@ void VoxelizeHairStrands(
 	FInstanceCullingManager& InstanceCullingManager,
 	const FVector& PreViewStereoCorrection)
 {	
-	FHairStrandsMacroGroupDatas& MacroGroupDatas = View.HairStrandsViewData.MacroGroupDatas;
-	FHairStrandsVoxelResources& VirtualVoxelResources = View.HairStrandsViewData.VirtualVoxelResources;
-	FHairStrandsMacroGroupResources& MacroGroupResources = View.HairStrandsViewData.MacroGroupResources;
+	FHairStrandsMacroGroupDatas& MacroGroupDatas = View.GetHairStrandsViewData().MacroGroupDatas;
+	FHairStrandsVoxelResources& VirtualVoxelResources = View.GetHairStrandsViewData().VirtualVoxelResources;
+	FHairStrandsMacroGroupResources& MacroGroupResources = View.GetHairStrandsViewData().MacroGroupResources;
 	FHairTransientResources* TransientResources = Scene->HairStrandsSceneData.TransientResources;
 
 	// Simple early out to check if voxelization is needed

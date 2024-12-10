@@ -2917,7 +2917,7 @@ static void AddHairMaterialDataPatchPass(
 
 	if (GetGroomViewMode(View) == EGroomViewMode::VoxelsDensity && OutDepthTexture)
 	{
-		FHairStrandsDebugData* DebugData = const_cast<FHairStrandsDebugData*>(&View.HairStrandsViewData.DebugData);
+		FHairStrandsDebugData* DebugData = const_cast<FHairStrandsDebugData*>(&View.GetHairStrandsViewData().DebugData);
 		DebugData->Common.SceneDepthTextureBeforeCompsition = GraphBuilder.CreateTexture(OutDepthTexture->Desc, TEXT("Hair.SceneDepthBeforeCompositionForDebug"));
 		AddCopyTexturePass(GraphBuilder, OutDepthTexture, DebugData->Common.SceneDepthTextureBeforeCompsition);
 	}
@@ -4378,12 +4378,12 @@ void DrawEditorSelection(FRDGBuilder& GraphBuilder, const FViewInfo& View, const
 		GraphBuilder,
 		View,
 		ViewportRect,
-		View.HairStrandsViewData.MacroGroupDatas,
-		View.HairStrandsViewData.VisibilityData.TileData,
-		View.HairStrandsViewData.VisibilityData.NodeIndex,
-		View.HairStrandsViewData.VisibilityData.NodeVisData,
-		View.HairStrandsViewData.VisibilityData.CoverageTexture,
-		View.HairStrandsViewData.VisibilityData.HairOnlyDepthTexture,
+		View.GetHairStrandsViewData().MacroGroupDatas,
+		View.GetHairStrandsViewData().VisibilityData.TileData,
+		View.GetHairStrandsViewData().VisibilityData.NodeIndex,
+		View.GetHairStrandsViewData().VisibilityData.NodeVisData,
+		View.GetHairStrandsViewData().VisibilityData.CoverageTexture,
+		View.GetHairStrandsViewData().VisibilityData.HairOnlyDepthTexture,
 		SelectionDepthTexture);
 }
 
@@ -4609,7 +4609,7 @@ void RenderHairStrandsVisibilityBuffer(
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, HairStrandsVisibility, "HairStrandsVisibility");
 	RDG_GPU_STAT_SCOPE(GraphBuilder, HairStrandsVisibility);
 
-	FHairStrandsMacroGroupDatas& MacroGroupDatas = View.HairStrandsViewData.MacroGroupDatas;
+	FHairStrandsMacroGroupDatas& MacroGroupDatas = View.GetHairStrandsViewData().MacroGroupDatas;
 	check(View.Family);
 	check(MacroGroupDatas.Num() > 0);
 
@@ -4617,7 +4617,7 @@ void RenderHairStrandsVisibilityBuffer(
 	const int32 HairPixelCount = HairRect.Width() * HairRect.Height();
 	if (HairPixelCount <= 0)
 	{
-		View.HairStrandsViewData.VisibilityData = FHairStrandsVisibilityData();
+		View.GetHairStrandsViewData().VisibilityData = FHairStrandsVisibilityData();
 		return;
 	}
 
@@ -4640,7 +4640,7 @@ void RenderHairStrandsVisibilityBuffer(
 	{
 		
 		{
-			FHairStrandsVisibilityData& VisibilityData = View.HairStrandsViewData.VisibilityData;
+			FHairStrandsVisibilityData& VisibilityData = View.GetHairStrandsViewData().VisibilityData;
 			VisibilityData.NodeGroupSize = GetVendorOptimalGroupSize1D();
 			VisibilityData.MaxSampleCount = GetMaxSamplePerPixel(View.GetShaderPlatform());
 
@@ -5229,9 +5229,9 @@ void RenderHairStrandsVisibilityBuffer(
 				// Extract texture for debug visualization
 				if (GHairStrandsDebugPPLL > 0)
 				{
-					View.HairStrandsViewData.DebugData.PPLLData.NodeCounterTexture = PPLLNodeCounterTexture;
-					View.HairStrandsViewData.DebugData.PPLLData.NodeIndexTexture = PPLLNodeIndexTexture;
-					View.HairStrandsViewData.DebugData.PPLLData.NodeDataBuffer = PPLLNodeDataBuffer;
+					View.GetHairStrandsViewData().DebugData.PPLLData.NodeCounterTexture = PPLLNodeCounterTexture;
+					View.GetHairStrandsViewData().DebugData.PPLLData.NodeIndexTexture = PPLLNodeIndexTexture;
+					View.GetHairStrandsViewData().DebugData.PPLLData.NodeDataBuffer = PPLLNodeDataBuffer;
 				}
 			#endif
 			}

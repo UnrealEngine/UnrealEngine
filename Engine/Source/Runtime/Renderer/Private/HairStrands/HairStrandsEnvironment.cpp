@@ -511,11 +511,11 @@ void RenderHairStrandsSceneColorScattering(
 			continue;
 		}
 
-		const FHairStrandsVisibilityData& VisibilityData = View.HairStrandsViewData.VisibilityData;
-		const FHairStrandsVoxelResources& VoxelResources = View.HairStrandsViewData.VirtualVoxelResources;
+		const FHairStrandsVisibilityData& VisibilityData = View.GetHairStrandsViewData().VisibilityData;
+		const FHairStrandsVoxelResources& VoxelResources = View.GetHairStrandsViewData().VirtualVoxelResources;
 		check(VoxelResources.IsValid());
 
-		if (HasHairFlags(View.HairStrandsViewData.Flags, HAIR_FLAGS_SCATTER_SCENE_LIGHT))
+		if (HasHairFlags(View.GetHairStrandsViewData().Flags, HAIR_FLAGS_SCATTER_SCENE_LIGHT))
 		{
 			AddHairStrandsEnvironmentLightingPassPS(GraphBuilder, Scene, View, VisibilityData, VoxelResources, SceneColorTexture, EHairLightingSourceType::SceneColor, nullptr);
 		}
@@ -531,15 +531,15 @@ static void InternalRenderHairStrandsEnvironmentLighting(
 	if (!GetHairStrandsSkyLightingEnable() || !HairStrands::HasViewHairStrandsData(View))
 		return;
 
-	const FHairStrandsVisibilityData& VisibilityData = View.HairStrandsViewData.VisibilityData;
-	const FHairStrandsVoxelResources& VoxelResources = View.HairStrandsViewData.VirtualVoxelResources;
+	const FHairStrandsVisibilityData& VisibilityData = View.GetHairStrandsViewData().VisibilityData;
+	const FHairStrandsVoxelResources& VoxelResources = View.GetHairStrandsViewData().VirtualVoxelResources;
 	const bool bRenderHairLighting = VoxelResources.IsValid() && VisibilityData.CoverageTexture;
 	if (!bRenderHairLighting)
 	{
 		return;
 	}
 	
-	AddHairStrandsEnvironmentLightingPassPS(GraphBuilder, Scene, View, VisibilityData, VoxelResources, nullptr, LightingType, View.HairStrandsViewData.DebugData.IsPlotDataValid() ? &View.HairStrandsViewData.DebugData.PlotData : nullptr);
+	AddHairStrandsEnvironmentLightingPassPS(GraphBuilder, Scene, View, VisibilityData, VoxelResources, nullptr, LightingType, View.GetHairStrandsViewData().DebugData.IsPlotDataValid() ? &View.GetHairStrandsViewData().DebugData.PlotData : nullptr);
 }
 
 void RenderHairStrandsLumenLighting(
@@ -568,12 +568,12 @@ void RenderHairStrandsAmbientOcclusion(
 	if (!GetHairStrandsSkyAOEnable() || !HairStrands::HasViewHairStrandsData(View) || !InAOTexture)
 		return;
 
-	const FHairStrandsVisibilityData& VisibilityData = View.HairStrandsViewData.VisibilityData;
-	const FHairStrandsVoxelResources& VoxelResources = View.HairStrandsViewData.VirtualVoxelResources;
+	const FHairStrandsVisibilityData& VisibilityData = View.GetHairStrandsViewData().VisibilityData;
+	const FHairStrandsVoxelResources& VoxelResources = View.GetHairStrandsViewData().VirtualVoxelResources;
 	const bool bRenderHairLighting = VoxelResources.IsValid() && VisibilityData.CoverageTexture;
 	check(bRenderHairLighting);
 
-	for (const FHairStrandsMacroGroupData& MacroGroupData : View.HairStrandsViewData.MacroGroupDatas)
+	for (const FHairStrandsMacroGroupData& MacroGroupData : View.GetHairStrandsViewData().MacroGroupDatas)
 	{
 		AddHairStrandsEnvironmentAOPass(GraphBuilder, View, VoxelResources, MacroGroupData, InAOTexture);
 	}

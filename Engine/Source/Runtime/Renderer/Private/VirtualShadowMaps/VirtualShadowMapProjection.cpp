@@ -688,7 +688,7 @@ void CompositeVirtualShadowMapFromMaskBits(
 	PassParameters->InputDepthTexture = SceneTextures.UniformBuffer->GetParameters()->SceneDepthTexture;
 	if (InputType == EVirtualShadowMapProjectionInputType::HairStrands)
 	{
-		PassParameters->InputDepthTexture = View.HairStrandsViewData.VisibilityData.HairOnlyDepthTexture;
+		PassParameters->InputDepthTexture = View.GetHairStrandsViewData().VisibilityData.HairOnlyDepthTexture;
 	}
 	PassParameters->ShadowMaskBits = ShadowMaskBits;
 	PassParameters->CompositeVirtualShadowMapId = VirtualShadowMapId;

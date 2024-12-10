@@ -154,13 +154,13 @@ void RenderHairPrePass(
 			View.ViewState->HairStrandsViewStateData.Init();
 		}
 
-		CreateHairStrandsMacroGroups(GraphBuilder, Scene, View, InstancesVisibilityType, View.HairStrandsViewData);
+		CreateHairStrandsMacroGroups(GraphBuilder, Scene, View, InstancesVisibilityType, View.GetHairStrandsViewData());
 
 		// Voxelization and Deep Opacity Maps
 		VoxelizeHairStrands(GraphBuilder, Scene, View, InstanceCullingManager, PreViewStereoCorrection);
-		if (View.HairStrandsViewData.MacroGroupDatas.Num() > 0)
+		if (View.GetHairStrandsViewData().MacroGroupDatas.Num() > 0)
 		{
-			AddMeshDrawTransitionPass(GraphBuilder, View, View.HairStrandsViewData.MacroGroupDatas);
+			AddMeshDrawTransitionPass(GraphBuilder, View, View.GetHairStrandsViewData().MacroGroupDatas);
 		}
 		RenderHairStrandsDeepShadows(GraphBuilder, Scene, View, InstanceCullingManager);
 	}
@@ -176,7 +176,7 @@ void RenderHairBasePass(
 	for (FViewInfo& View : Views)
 	{
 		const bool bIsViewCompatible = IsHairStrandsEnabled(EHairStrandsShaderType::Strands, View.GetShaderPlatform());
-		if (View.Family && View.Family->EngineShowFlags.Hair && bIsViewCompatible && View.HairStrandsViewData.MacroGroupDatas.Num() > 0)
+		if (View.Family && View.Family->EngineShowFlags.Hair && bIsViewCompatible && View.GetHairStrandsViewData().MacroGroupDatas.Num() > 0)
 		{
 			RenderHairStrandsVisibilityBuffer(
 				GraphBuilder, 
@@ -195,19 +195,19 @@ void RenderHairBasePass(
 			const bool bDebugSamplingEnable = GetHairStrandsSkyLightingDebugEnable();
 			if (bDebugSamplingEnable)
 			{
-				View.HairStrandsViewData.DebugData.PlotData = FHairStrandsDebugData::CreatePlotData(GraphBuilder);
+				View.GetHairStrandsViewData().DebugData.PlotData = FHairStrandsDebugData::CreatePlotData(GraphBuilder);
 			}
 		}
 		
-		if (View.HairStrandsViewData.VisibilityData.CoverageTexture)
+		if (View.GetHairStrandsViewData().VisibilityData.CoverageTexture)
 		{			
-			View.HairStrandsViewData.UniformBuffer = InternalCreateHairStrandsViewUniformBuffer(GraphBuilder, &View.HairStrandsViewData.VisibilityData);
-			View.HairStrandsViewData.bIsValid = true;
+			View.GetHairStrandsViewData().UniformBuffer = InternalCreateHairStrandsViewUniformBuffer(GraphBuilder, &View.GetHairStrandsViewData().VisibilityData);
+			View.GetHairStrandsViewData().bIsValid = true;
 		}
 		else
 		{
-			View.HairStrandsViewData.UniformBuffer = InternalCreateHairStrandsViewUniformBuffer(GraphBuilder, nullptr);
-			View.HairStrandsViewData.bIsValid = false;
+			View.GetHairStrandsViewData().UniformBuffer = InternalCreateHairStrandsViewUniformBuffer(GraphBuilder, nullptr);
+			View.GetHairStrandsViewData().bIsValid = false;
 		}
 	}
 }
@@ -279,31 +279,31 @@ TRDGUniformBufferRef<FHairStrandsViewUniformParameters> CreateDefaultHairStrands
 
 TRDGUniformBufferRef<FHairStrandsViewUniformParameters> BindHairStrandsViewUniformParameters(const FViewInfo& View)
 {
-	return View.HairStrandsViewData.UniformBuffer;
+	return View.GetHairStrandsViewData().UniformBuffer;
 }
 
 TRDGUniformBufferRef<FVirtualVoxelParameters> BindHairStrandsVoxelUniformParameters(const FViewInfo& View)
 {
 	// Voxel uniform buffer exist only if the view has hair strands data
-	check(View.HairStrandsViewData.bIsValid && View.HairStrandsViewData.VirtualVoxelResources.IsValid());
-	return View.HairStrandsViewData.VirtualVoxelResources.UniformBuffer;
+	check(View.GetHairStrandsViewData().bIsValid && View.GetHairStrandsViewData().VirtualVoxelResources.IsValid());
+	return View.GetHairStrandsViewData().VirtualVoxelResources.UniformBuffer;
 }
 
 bool HasViewHairStrandsData(const FViewInfo& View)
 {
-	return View.HairStrandsViewData.bIsValid;
+	return View.GetHairStrandsViewData().bIsValid;
 }
 
 bool HasViewHairStrandsVoxelData(const FViewInfo& View)
 {
-	return View.HairStrandsViewData.bIsValid && View.HairStrandsViewData.VirtualVoxelResources.IsValid();
+	return View.GetHairStrandsViewData().bIsValid && View.GetHairStrandsViewData().VirtualVoxelResources.IsValid();
 }
 
 bool HasViewHairStrandsData(const TArray<FViewInfo>& Views)
 {
 	for (const FViewInfo& View : Views)
 	{
-		if (View.HairStrandsViewData.bIsValid)
+		if (View.GetHairStrandsViewData().bIsValid)
 		{
 			return true;
 		}

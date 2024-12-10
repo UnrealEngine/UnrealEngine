@@ -410,7 +410,7 @@ void AddHairStrandsDebugTilePass(
 	DrawDebugTile(FHairStrandsTiles::ETileType::HairPartial);
 	DrawDebugTile(FHairStrandsTiles::ETileType::Other);
 
-	if (View.HairStrandsViewData.UniformBuffer || ShaderPrint::IsEnabled(View.ShaderPrintData))
+	if (View.GetHairStrandsViewData().UniformBuffer || ShaderPrint::IsEnabled(View.ShaderPrintData))
 	{
 		static FHairStrandsTiles::ETileType TileType = FHairStrandsTiles::ETileType::HairAll;
 
@@ -422,7 +422,7 @@ void AddHairStrandsDebugTilePass(
 		Parameters->TileCount = TileData.TileCount;
 		Parameters->TileCountXY = TileData.TileCountXY;
 		Parameters->bRectPrimitive = TileData.bRectPrimitive ? 1u : 0u;
-		Parameters->HairStrands = View.HairStrandsViewData.UniformBuffer;
+		Parameters->HairStrands = View.GetHairStrandsViewData().UniformBuffer;
 		ShaderPrint::SetParameters(GraphBuilder, View.ShaderPrintData, Parameters->ShaderPrintUniformBuffer);
 
 		TShaderMapRef<FHairStrandsTileDebugPrintPassCS> ComputeShader(View.ShaderMap);

@@ -1211,7 +1211,7 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 			// If some shader refers to it, we can create a default one with HairStrands::CreateDefaultHairStrandsViewUniformBuffer(GraphBuilder, View);
 			for (FViewInfo& View : Views)
 			{
-				View.HairStrandsViewData.UniformBuffer = nullptr;
+				View.GetHairStrandsViewData().UniformBuffer = nullptr;
 			}
 
 			// Interpolation needs to happen after the skin cache run as there is a dependency 

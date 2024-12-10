@@ -1006,7 +1006,8 @@ void FViewInfo::Init()
 	NumVisibleDynamicEditorPrimitives = 0;
 
 	SubstrateViewData.Reset();
-	HairStrandsViewData = FHairStrandsViewData();
+
+	HairStrandsViewData = Allocator.Create<FHairStrandsViewData>();
 
 	LocalFogVolumeViewData = FLocalFogVolumeViewData();
 

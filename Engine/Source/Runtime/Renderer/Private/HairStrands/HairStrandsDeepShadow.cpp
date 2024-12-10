@@ -228,10 +228,10 @@ void RenderHairStrandsDeepShadows(
 	RDG_GPU_STAT_SCOPE(GraphBuilder, HairStrandsDeepShadow);
 
 	const FLightSceneInfos VisibleLights = GetVisibleDeepShadowLights(Scene, View);
-	FHairStrandsMacroGroupDatas& MacroGroupDatas = View.HairStrandsViewData.MacroGroupDatas;
-	FHairStrandsMacroGroupResources MacroGroupResources = View.HairStrandsViewData.MacroGroupResources;
-	FHairStrandsDeepShadowResources& DeepShadowResources = View.HairStrandsViewData.DeepShadowResources;
-	FHairStrandsVoxelResources VirtualVoxelResources = View.HairStrandsViewData.VirtualVoxelResources;
+	FHairStrandsMacroGroupDatas& MacroGroupDatas = View.GetHairStrandsViewData().MacroGroupDatas;
+	FHairStrandsMacroGroupResources MacroGroupResources = View.GetHairStrandsViewData().MacroGroupResources;
+	FHairStrandsDeepShadowResources& DeepShadowResources = View.GetHairStrandsViewData().DeepShadowResources;
+	FHairStrandsVoxelResources VirtualVoxelResources = View.GetHairStrandsViewData().VirtualVoxelResources;
 
 	// Reset view data
 	for (FHairStrandsMacroGroupData& MacroGroup : MacroGroupDatas)

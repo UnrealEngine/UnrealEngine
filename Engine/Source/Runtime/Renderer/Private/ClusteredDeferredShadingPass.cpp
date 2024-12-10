@@ -206,7 +206,7 @@ static void InternalAddClusteredDeferredShadingPass(
 	PSParameters->RenderTargets[0] = FRenderTargetBinding(SceneTextures.Color.Target, ERenderTargetLoadAction::ELoad);
 	if (bHairStrands)
 	{
-		PSParameters->RenderTargets[0] = FRenderTargetBinding(View.HairStrandsViewData.VisibilityData.SampleLightingTexture, ERenderTargetLoadAction::ELoad);
+		PSParameters->RenderTargets[0] = FRenderTargetBinding(View.GetHairStrandsViewData().VisibilityData.SampleLightingTexture, ERenderTargetLoadAction::ELoad);
 	}
 	if (Substrate::IsOpaqueRoughRefractionEnabled())
 	{
@@ -276,7 +276,7 @@ static void InternalAddClusteredDeferredShadingPass(
 
 		if (bHairStrands)
 		{
-			InRHICmdList.SetViewport(0, 0, 0.0f, View.HairStrandsViewData.VisibilityData.SampleLightingViewportResolution.X, View.HairStrandsViewData.VisibilityData.SampleLightingViewportResolution.Y, 1.0f);
+			InRHICmdList.SetViewport(0, 0, 0.0f, View.GetHairStrandsViewData().VisibilityData.SampleLightingViewportResolution.X, View.GetHairStrandsViewData().VisibilityData.SampleLightingViewportResolution.Y, 1.0f);
 
 			FClusteredShadingVS::FParameters VertexParameters;
 			VertexParameters.View = PassParameters->PS.View;

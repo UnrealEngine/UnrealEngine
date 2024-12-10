@@ -235,7 +235,7 @@ bool IsHairStrandsVisibleInShadows(const FViewInfo& View, const FHairStrandsInst
 	FHairStrandsDebugData::FCullData* CullingData = nullptr;
 	if (bDebugEnable)
 	{
-		CullingData = const_cast<FHairStrandsDebugData::FCullData*>(&View.HairStrandsViewData.DebugData.CullData);
+		CullingData = const_cast<FHairStrandsDebugData::FCullData*>(&View.GetHairStrandsViewData().DebugData.CullData);
 		CullingData->bIsValid = true;
 		CullingData->ViewFrustum = View.ViewFrustum;
 	}
@@ -258,7 +258,7 @@ bool IsHairStrandsVisibleInShadows(const FViewInfo& View, const FHairStrandsInst
 		const FBoxSphereBounds& Bounds = Instance.GetBounds();
 		{
 			// Local lights
-			for (const FLightSceneInfo* LightInfo : View.HairStrandsViewData.VisibleShadowCastingLights)
+			for (const FLightSceneInfo* LightInfo : View.GetHairStrandsViewData().VisibleShadowCastingLights)
 			{
 				if (LightInfo->Proxy->AffectsBounds(Bounds))
 				{
@@ -271,7 +271,7 @@ bool IsHairStrandsVisibleInShadows(const FViewInfo& View, const FHairStrandsInst
 			if (!bIsVisibleInShadow)
 			{
 				const float CullDistance = FMath::Max(0.f, CVarHairStrandsNonVisibleShadowCasting_CullDistance.GetValueOnAnyThread());
-				for (const FHairStrandsViewData::FDirectionalLightCullData& CullData : View.HairStrandsViewData.VisibleShadowCastingDirectionalLights)
+				for (const FHairStrandsViewData::FDirectionalLightCullData& CullData : View.GetHairStrandsViewData().VisibleShadowCastingDirectionalLights)
 				{
 					// Transform frustum into light space
 					const FMatrix& WorldToLight = CullData.LightInfo->Proxy->GetWorldToLight();
@@ -542,7 +542,7 @@ void AddVisibleShadowCastingLight(const FScene& Scene, TArray<FViewInfo>& Views,
 		{
 			if (LightType == ELightComponentType::LightType_Directional)
 			{
-				FHairStrandsViewData::FDirectionalLightCullData& Data = View.HairStrandsViewData.VisibleShadowCastingDirectionalLights.AddDefaulted_GetRef();
+				FHairStrandsViewData::FDirectionalLightCullData& Data = View.GetHairStrandsViewData().VisibleShadowCastingDirectionalLights.AddDefaulted_GetRef();
 
 				// Transform view frustum into light space
 				const FMatrix& WorldToLight = LightSceneInfo->Proxy->GetWorldToLight();
@@ -558,7 +558,7 @@ void AddVisibleShadowCastingLight(const FScene& Scene, TArray<FViewInfo>& Views,
 			}
 			else
 			{
-				View.HairStrandsViewData.VisibleShadowCastingLights.Add(LightSceneInfo);
+				View.GetHairStrandsViewData().VisibleShadowCastingLights.Add(LightSceneInfo);
 				break;
 			}
 		}

@@ -365,7 +365,7 @@ bool FDeferredShadingSceneRenderer::RenderLightFunctionForMaterial(
 		{
 			FRenderLightFunctionForMaterialParameters* PassParameters = GraphBuilder.AllocParameters<FRenderLightFunctionForMaterialParameters>();
 			PassParameters->SceneTextures = SceneTextures.UniformBuffer;
-			PassParameters->HairOnlyDepthTexture = (View.HairStrandsViewData.bIsValid && View.HairStrandsViewData.VisibilityData.HairOnlyDepthTexture) ? View.HairStrandsViewData.VisibilityData.HairOnlyDepthTexture : GSystemTextures.GetDepthDummy(GraphBuilder);
+			PassParameters->HairOnlyDepthTexture = (View.GetHairStrandsViewData().bIsValid && View.GetHairStrandsViewData().VisibilityData.HairOnlyDepthTexture) ? View.GetHairStrandsViewData().VisibilityData.HairOnlyDepthTexture : GSystemTextures.GetDepthDummy(GraphBuilder);
 			PassParameters->RenderTargets[0] = FRenderTargetBinding(ScreenShadowMaskTexture, bLightAttenuationCleared ? ERenderTargetLoadAction::ELoad : ERenderTargetLoadAction::ENoAction);
 			PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(SceneTextures.Depth.Target, ERenderTargetLoadAction::ELoad, ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthRead_StencilWrite);
 			PassParameters->RenderTargets.ShadingRateTexture = GVRSImageManager.GetVariableRateShadingImage(GraphBuilder, View, FVariableRateShadingImageManager::EVRSPassType::LightFunctions);
@@ -373,7 +373,7 @@ bool FDeferredShadingSceneRenderer::RenderLightFunctionForMaterial(
 			// If render shadow mask for hair strands, then swap depth to hair only depth
 			if (bUseHairStrands)
 			{
-				PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(View.HairStrandsViewData.VisibilityData.HairOnlyDepthTexture, ERenderTargetLoadAction::ELoad, ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthRead_StencilWrite);
+				PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(View.GetHairStrandsViewData().VisibilityData.HairOnlyDepthTexture, ERenderTargetLoadAction::ELoad, ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthRead_StencilWrite);
 			}
 
 			GraphBuilder.AddPass(
@@ -455,7 +455,7 @@ bool FDeferredShadingSceneRenderer::RenderLightFunctionForMaterial(
 					LightSceneProxy->SetScissorRect(RHICmdList, View, View.ViewRect);
 					if (bUseHairStrands)
 					{
-						FIntRect TotalRect = ComputeVisibleHairStrandsMacroGroupsRect(View, View.ViewRect, View.HairStrandsViewData.MacroGroupDatas);
+						FIntRect TotalRect = ComputeVisibleHairStrandsMacroGroupsRect(View, View.ViewRect, View.GetHairStrandsViewData().MacroGroupDatas);
 						LightSceneProxy->SetScissorRect(RHICmdList, View, TotalRect);
 					}
 

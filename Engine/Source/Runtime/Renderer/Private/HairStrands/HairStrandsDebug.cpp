@@ -240,7 +240,7 @@ static void AddDebugHairPrintPass(
 	const FHairStrandsMacroGroupResources& MacroGroupResources,
 	FRDGTextureSRVRef InStencilTexture)
 {
-	if (!Scene || !View || !View->HairStrandsViewData.UniformBuffer || !InStencilTexture) return;
+	if (!Scene || !View || !View->GetHairStrandsViewData().UniformBuffer || !InStencilTexture) return;
 
 	if (!ShaderPrint::IsSupported(View->GetShaderPlatform()))
 	{
@@ -321,7 +321,7 @@ static void AddDebugHairPrintPass(
 	Parameters->StencilTexture = InStencilTexture;
 	Parameters->LinearSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 	Parameters->HairMacroGroupCount = MacroGroupResources.MacroGroupCount;
-	Parameters->HairStrands = View->HairStrandsViewData.UniformBuffer;
+	Parameters->HairStrands = View->GetHairStrandsViewData().UniformBuffer;
 	Parameters->HairMacroGroupAABBBuffer = GraphBuilder.CreateSRV(MacroGroupResources.MacroGroupAABBsBuffer, PF_R32_SINT);
 	Parameters->HairMacroGroupVoxelAlignedAABBBuffer = GraphBuilder.CreateSRV(MacroGroupResources.MacroGroupVoxelAlignedAABBsBuffer, PF_R32_SINT);
 	ShaderPrint::SetParameters(GraphBuilder, View->ShaderPrintData, Parameters->ShaderPrintUniformBuffer);
@@ -377,16 +377,16 @@ static void AddDebugHairShadowCullingPass(
 	const FScene* Scene,
 	const FViewInfo* View)
 {
-	if (!Scene || !View || !View->HairStrandsViewData.UniformBuffer) return;
+	if (!Scene || !View || !View->GetHairStrandsViewData().UniformBuffer) return;
 
 	if (!ShaderPrint::IsSupported(View->GetShaderPlatform()))
 	{
 		return;
 	}
 
-	const uint32 LightCount = View->HairStrandsViewData.DebugData.CullData.DirectionalLights.Num();
+	const uint32 LightCount = View->GetHairStrandsViewData().DebugData.CullData.DirectionalLights.Num();
 	uint32 InstanceCount = 0;
-	for (auto It : View->HairStrandsViewData.DebugData.CullData.DirectionalLights)
+	for (auto It : View->GetHairStrandsViewData().DebugData.CullData.DirectionalLights)
 	{
 		InstanceCount += It.InstanceBoundInLightSpace.Num();
 	}
@@ -417,7 +417,7 @@ static void AddDebugHairShadowCullingPass(
 	};
 
 	uint32 LightIndex = 0;
-	for (auto It : View->HairStrandsViewData.DebugData.CullData.DirectionalLights)
+	for (auto It : View->GetHairStrandsViewData().DebugData.CullData.DirectionalLights)
 	{
 		FRDGBufferRef InstanceBoundInLightSpaceBuffer = CreateBoundBuffer(It.InstanceBoundInLightSpace);
 		FRDGBufferRef InstanceBoundInWorldSpaceBuffer = CreateBoundBuffer(It.InstanceBoundInWorldSpace);
@@ -435,7 +435,7 @@ static void AddDebugHairShadowCullingPass(
 		Parameters->InstanceIntersection = GraphBuilder.CreateSRV(InstanceIntersectionBuffer, PF_R32_UINT);
 		Parameters->ViewUniformBuffer = View->ViewUniformBuffer;
 		ShaderPrint::SetParameters(GraphBuilder, View->ShaderPrintData, Parameters->ShaderPrintUniformBuffer);
-		Parameters->HairStrands = View->HairStrandsViewData.UniformBuffer;
+		Parameters->HairStrands = View->GetHairStrandsViewData().UniformBuffer;
 		TShaderMapRef<FHairDebugShadowCullingCS> ComputeShader(View->ShaderMap);
 
 		ClearUnusedGraphResources(ComputeShader, Parameters);
@@ -525,7 +525,7 @@ static void AddDebugHairPass(
 	Parameters->ViewUniformBuffer = View->ViewUniformBuffer;
 	Parameters->OutputResolution = Resolution;
 	Parameters->FastResolveMask = STENCIL_TEMPORAL_RESPONSIVE_AA_MASK;
-	Parameters->HairStrands = View->HairStrandsViewData.UniformBuffer;
+	Parameters->HairStrands = View->GetHairStrandsViewData().UniformBuffer;
 	Parameters->DepthStencilTexture = InDepthStencilTexture;
 	Parameters->LinearSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 	Parameters->DebugMode = InternalDebugMode;
@@ -736,8 +736,8 @@ static void AddDeepShadowInfoPass(
 	Parameters->MacroGroupCount = MacroGroupResources.MacroGroupCount;
 	Parameters->SceneTextures = SceneTextures;
 	Parameters->bViewRectOptimizeEnabled = IsHairStrandsViewRectOptimEnable() ? 1u : 0u;
-	Parameters->bVoxelizationEnabled = View.HairStrandsViewData.VirtualVoxelResources.IsValid() ? 1u : 0u;
-	Parameters->AtlasResolution = View.HairStrandsViewData.DeepShadowResources.DepthAtlasTexture->Desc.Extent;
+	Parameters->bVoxelizationEnabled = View.GetHairStrandsViewData().VirtualVoxelResources.IsValid() ? 1u : 0u;
+	Parameters->AtlasResolution = View.GetHairStrandsViewData().DeepShadowResources.DepthAtlasTexture->Desc.Extent;
 	Parameters->MacroGroupAABBBuffer = GraphBuilder.CreateSRV(MacroGroupResources.MacroGroupAABBsBuffer, PF_R32_SINT);
 	Parameters->ShadowViewInfoBuffer = GraphBuilder.CreateSRV(DeepShadowResources.DeepShadowViewInfoBuffer);
 	ShaderPrint::SetParameters(GraphBuilder, View.ShaderPrintData, Parameters->ShaderPrintParameters);
@@ -817,7 +817,7 @@ static void AddVoxelPageRaymarchingPass(
 		Parameters->TotalValidPageCounter	= GraphBuilder.CreateSRV(VoxelResources.PageIndexGlobalCounter, PF_R32_UINT);
 		ShaderPrint::SetParameters(GraphBuilder, View.ShaderPrintData, Parameters->ShaderPrintParameters);
 		Parameters->OutputTexture			= GraphBuilder.CreateUAV(OutputTexture);
-		Parameters->SceneDepthBeforeCompositionTexture = View.HairStrandsViewData.DebugData.Common.SceneDepthTextureBeforeCompsition;
+		Parameters->SceneDepthBeforeCompositionTexture = View.GetHairStrandsViewData().DebugData.Common.SceneDepthTextureBeforeCompsition;
 		if (Parameters->SceneDepthBeforeCompositionTexture == nullptr)
 		{
 			Parameters->SceneDepthBeforeCompositionTexture = SceneTextures.SceneDepthTexture;
@@ -879,7 +879,7 @@ static void AddDebugHairTangentPass(
 
 	FDebugHairTangentCS::FParameters* Parameters = GraphBuilder.AllocParameters<FDebugHairTangentCS::FParameters>();
 	Parameters->ViewUniformBuffer		= View.ViewUniformBuffer;
-	Parameters->HairStrands				= View.HairStrandsViewData.UniformBuffer;
+	Parameters->HairStrands				= View.GetHairStrandsViewData().UniformBuffer;
 	Parameters->OutputResolution		= OutputTexture->Desc.Extent;
 	Parameters->TileSize				= 8;
 	Parameters->TileCount				= FIntPoint(FMath::FloorToInt(Parameters->OutputResolution.X / Parameters->TileSize), FMath::FloorToInt(Parameters->OutputResolution.X / Parameters->TileSize));
@@ -1184,7 +1184,7 @@ static void InternalRenderHairStrandsDebugInfo(
 
 	const FScreenPassRenderTarget SceneColor(Params.SceneColorTexture, View.ViewRect, ERenderTargetLoadAction::ELoad);
 
-	const FHairStrandsViewData& HairData = View.HairStrandsViewData;
+	const FHairStrandsViewData& HairData = View.GetHairStrandsViewData();
 
 	if (GHairStrandsDebugPlotBsdf > 0 || HairData.DebugData.IsPlotDataValid())
 	{
@@ -1200,7 +1200,7 @@ static void InternalRenderHairStrandsDebugInfo(
 
 	float ClusterY = 38;
 
-	if (View.HairStrandsViewData.DebugData.CullData.bIsValid)
+	if (View.GetHairStrandsViewData().DebugData.CullData.bIsValid)
 	{
 		AddDebugHairShadowCullingPass(GraphBuilder, Scene, &View);
 	}

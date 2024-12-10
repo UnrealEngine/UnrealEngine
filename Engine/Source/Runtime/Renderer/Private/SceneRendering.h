@@ -1307,7 +1307,10 @@ public:
 
 	FLocalFogVolumeViewData LocalFogVolumeViewData;
 
-	FHairStrandsViewData HairStrandsViewData;
+	FHairStrandsViewData* HairStrandsViewData = nullptr;
+
+	const FHairStrandsViewData& GetHairStrandsViewData() const { check(HairStrandsViewData); return *HairStrandsViewData; }
+	      FHairStrandsViewData& GetHairStrandsViewData()       { check(HairStrandsViewData); return *HairStrandsViewData; }
 
 	LightFunctionAtlas::FLightFunctionAtlasViewData LightFunctionAtlasViewData;
 

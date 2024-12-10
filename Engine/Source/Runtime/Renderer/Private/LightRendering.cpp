@@ -2792,7 +2792,7 @@ static void RenderLight(
 		FRenderLightParameters* PassParameters = GraphBuilder.AllocParameters<FRenderLightParameters>();
 		// PS - Generatl parameters
 		PassParameters->PS = GetDeferredLightPSParameters(
-			GraphBuilder, Scene, View, LightSceneInfo, SceneTextures.Color.Target, SceneTextures.Depth.Target, SceneTextures.UniformBuffer, View.HairStrandsViewData.UniformBuffer, 
+			GraphBuilder, Scene, View, LightSceneInfo, SceneTextures.Color.Target, SceneTextures.Depth.Target, SceneTextures.UniformBuffer, View.GetHairStrandsViewData().UniformBuffer, 
 			ScreenShadowMaskTexture, LightingChannelsTexture, bCloudShadow, VirtualShadowMapUniformBuffer, ShadowMaskBits, VirtualShadowMapId);
 		// VS - General parameters
 		if (bIsRadial)
@@ -2929,7 +2929,7 @@ void FDeferredShadingSceneRenderer::RenderLightForHair(
 {
 	// Ensure the light is valid for this view
 	const bool bHairRenderingEnabled = HairStrands::HasViewHairStrandsData(View);
-	if (!bHairRenderingEnabled || !LightSceneInfo->ShouldRenderLight(View) || View.HairStrandsViewData.VisibilityData.SampleLightingTexture == nullptr || View.Family->EngineShowFlags.VisualizeLightCulling)
+	if (!bHairRenderingEnabled || !LightSceneInfo->ShouldRenderLight(View) || View.GetHairStrandsViewData().VisibilityData.SampleLightingTexture == nullptr || View.Family->EngineShowFlags.VisualizeLightCulling)
 	{
 		return;
 	}
@@ -2967,7 +2967,7 @@ void FDeferredShadingSceneRenderer::RenderLightForHair(
 		VirtualShadowMapId);
 
 	// PS - Hair parameters
-	const FIntPoint SampleLightingViewportResolution = View.HairStrandsViewData.VisibilityData.SampleLightingViewportResolution;
+	const FIntPoint SampleLightingViewportResolution = View.GetHairStrandsViewData().VisibilityData.SampleLightingViewportResolution;
 	PassParameters->PS.HairTransmittanceBuffer = GraphBuilder.CreateSRV(InTransmittanceMaskData.TransmittanceMask, FHairStrandsTransmittanceMaskData::Format);
 	PassParameters->PS.HairTransmittanceBufferMaxCount = InTransmittanceMaskData.TransmittanceMask ? InTransmittanceMaskData.TransmittanceMask->Desc.NumElements : 0;
 	PassParameters->PS.ShadowChannelMask = FVector4f(1, 1, 1, 1);
@@ -2982,7 +2982,7 @@ void FDeferredShadingSceneRenderer::RenderLightForHair(
 		PassParameters->PS.ShadowChannelMask = FVector4f(0, 0, 0, 0);
 		PassParameters->PS.ShadowChannelMask[FMath::Clamp(LightSceneInfo->GetDynamicShadowMapChannel(), 0, 3)] = 1.f;
 	}
-	PassParameters->PS.RenderTargets[0] = FRenderTargetBinding(View.HairStrandsViewData.VisibilityData.SampleLightingTexture, ERenderTargetLoadAction::ELoad);
+	PassParameters->PS.RenderTargets[0] = FRenderTargetBinding(View.GetHairStrandsViewData().VisibilityData.SampleLightingTexture, ERenderTargetLoadAction::ELoad);
 	PassParameters->PS.RenderTargets[1] = FRenderTargetBinding();
 	PassParameters->PS.RenderTargets[2] = FRenderTargetBinding();
 	PassParameters->PS.RenderTargets.DepthStencil = FDepthStencilBinding(nullptr, ERenderTargetLoadAction::ENoAction, ERenderTargetLoadAction::ENoAction, FExclusiveDepthStencil::DepthNop_StencilNop);
@@ -3128,7 +3128,7 @@ static FSimpleLightsStandardDeferredParameters GetRenderLightSimpleParameters(
 	
 	// PS - General parameters
 	Out.PS.SceneTextures = SceneTextures.UniformBuffer;
-	Out.PS.HairStrands = View.HairStrandsViewData.UniformBuffer;
+	Out.PS.HairStrands = View.GetHairStrandsViewData().UniformBuffer;
 	Out.PS.Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
 	Out.PS.LightingChannelsTexture = WhiteDummy;
 	Out.PS.LightingChannelsSampler = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();

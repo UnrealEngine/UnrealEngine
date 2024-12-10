@@ -228,7 +228,7 @@ static void AddHairHoldoutPass(
 		Parameters->HairDOFDepthTexture = bDOFEnable ? HairDOFDepthTexture : GSystemTextures.GetBlackDummy(GraphBuilder);
 		Parameters->OutputResolution = OutColorTexture->Desc.Extent;
 		Parameters->ViewUniformBuffer = View.ViewUniformBuffer;
-		Parameters->HairStrands = View.HairStrandsViewData.UniformBuffer;
+		Parameters->HairStrands = View.GetHairStrandsViewData().UniformBuffer;
 		Parameters->FogStruct = FogBuffer;
 		Parameters->RenderTargets[0] = FRenderTargetBinding(OutColorTexture, ERenderTargetLoadAction::ELoad);
 		Parameters->RenderTargets.DepthStencil = FDepthStencilBinding(OutDepthTexture, ERenderTargetLoadAction::ELoad, ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthWrite_StencilRead);
@@ -256,7 +256,7 @@ static void AddHairHoldoutPass(
 		Parameters->HairDOFDepthTexture = bDOFEnable ? HairDOFDepthTexture : GSystemTextures.GetBlackDummy(GraphBuilder);
 		Parameters->OutputResolution = OutColorTexture->Desc.Extent;
 		Parameters->ViewUniformBuffer = View.ViewUniformBuffer;
-		Parameters->HairStrands = View.HairStrandsViewData.UniformBuffer;
+		Parameters->HairStrands = View.GetHairStrandsViewData().UniformBuffer;
 		Parameters->FogStruct = FogBuffer;
 		Parameters->RenderTargets[0] = FRenderTargetBinding(OutColorTexture, ERenderTargetLoadAction::ELoad);
 		Parameters->RenderTargets.DepthStencil = FDepthStencilBinding(OutDepthTexture, ERenderTargetLoadAction::ELoad, ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthWrite_StencilRead);
@@ -333,7 +333,7 @@ static void AddHairVisibilityComposeSamplePass(
 	Parameters->HairDOFDepthTexture = bDOFEnable ? HairDOFDepthTexture : GSystemTextures.GetBlackDummy(GraphBuilder);
 	Parameters->OutputResolution = OutColorTexture->Desc.Extent;
 	Parameters->ViewUniformBuffer = View.ViewUniformBuffer;
-	Parameters->HairStrands = View.HairStrandsViewData.UniformBuffer;
+	Parameters->HairStrands = View.GetHairStrandsViewData().UniformBuffer;
 	Parameters->FogStruct = FogBuffer;
 	Parameters->bHasHoldout = bHasHoldout ? 1u : 0u;
 	Parameters->RenderTargets[0] = FRenderTargetBinding(OutColorTexture, ERenderTargetLoadAction::ELoad);
@@ -403,7 +403,7 @@ static FRDGTextureRef AddHairDOFDepthPass(
 	}
 
 	FHairDOFDepthPS::FParameters* Parameters = GraphBuilder.AllocParameters<FHairDOFDepthPS::FParameters>();
-	Parameters->HairStrands = View.HairStrandsViewData.UniformBuffer;
+	Parameters->HairStrands = View.GetHairStrandsViewData().UniformBuffer;
 	Parameters->HairLightingSampleBuffer = VisibilityData.SampleLightingTexture;
 	Parameters->SceneColorTexture = InColorTexture;
 	Parameters->SceneDepthTexture = InDepthTexture;
@@ -556,7 +556,7 @@ static void AddHairVisibilityGBufferWritePass(
 
 	FHairVisibilityGBufferWritePS::FParameters* Parameters = GraphBuilder.AllocParameters<FHairVisibilityGBufferWritePS::FParameters>();
 	Parameters->bWriteDummyData = bWriteDummyData ? 1 : 0;
-	Parameters->HairStrands = View.HairStrandsViewData.UniformBuffer;
+	Parameters->HairStrands = View.GetHairStrandsViewData().UniformBuffer;
 	Parameters->RenderTargets[0] = FRenderTargetBinding(OutGBufferATexture, ERenderTargetLoadAction::ELoad);
 	Parameters->RenderTargets[1] = FRenderTargetBinding(OutGBufferBTexture, ERenderTargetLoadAction::ELoad);	
 	if (bWriteFullGBuffer)
@@ -607,20 +607,20 @@ static void InternalRenderHairComposition(
 	RDG_GPU_STAT_SCOPE(GraphBuilder, HairStrandsComposition);
 	SCOPED_NAMED_EVENT(HairStrandsComposition, FColor::Emerald);
 
-	if (View.HairStrandsViewData.VisibilityData.RasterizedInstanceCount > 0)
+	if (View.GetHairStrandsViewData().VisibilityData.RasterizedInstanceCount > 0)
 	{
 		AddHairStrandsForwardRasterPass(
 			GraphBuilder,
 			View,
 			SceneDepthTexture->Desc.Extent,
-			View.HairStrandsViewData.VisibilityData,
+			View.GetHairStrandsViewData().VisibilityData,
 			SceneDepthTexture,
 			SceneColorTexture,
 			SceneVelocityTexture);
 	}
 	else
 	{
-		const FHairStrandsVisibilityData& VisibilityData = View.HairStrandsViewData.VisibilityData;
+		const FHairStrandsVisibilityData& VisibilityData = View.GetHairStrandsViewData().VisibilityData;
 
 		if (!VisibilityData.CoverageTexture)
 		{
@@ -641,7 +641,7 @@ static void InternalRenderHairComposition(
 
 		FRDGTextureRef AccumulatedColor = nullptr;
 
-		const bool bHasHoldout = HasHairFlags(View.HairStrandsViewData.Flags, HAIR_FLAGS_HOLDOUT) && View.Family->EngineShowFlags.AllowPrimitiveAlphaHoldout;
+		const bool bHasHoldout = HasHairFlags(View.GetHairStrandsViewData().Flags, HAIR_FLAGS_HOLDOUT) && View.Family->EngineShowFlags.AllowPrimitiveAlphaHoldout;
 		const bool bTemporalLayeringEnabled = false; // HAIR_TODO: remove
 
 		AddHairVisibilityComposeSamplePass(

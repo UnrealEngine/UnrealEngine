@@ -2143,15 +2143,15 @@ void FVirtualShadowMapArray::BuildPageAllocations(
 						PermutationVector.Set<FGeneratePageFlagsFromPixelsCS::FInputType>(static_cast<uint32>(InputType));
 						auto ComputeShader = View.ShaderMap->GetShader<FGeneratePageFlagsFromPixelsCS>(PermutationVector);
 
-						check(View.HairStrandsViewData.VisibilityData.TileData.IsValid());
-						PassParameters->IndirectBufferArgs = View.HairStrandsViewData.VisibilityData.TileData.TileIndirectDispatchBuffer;
+						check(View.GetHairStrandsViewData().VisibilityData.TileData.IsValid());
+						PassParameters->IndirectBufferArgs = View.GetHairStrandsViewData().VisibilityData.TileData.TileIndirectDispatchBuffer;
 						FComputeShaderUtils::AddPass(
 							GraphBuilder,
 							RDG_EVENT_NAME("GeneratePageFlagsFromPixels(HairStrands,Tile)"),
 							ComputeShader,
 							PassParameters,
-							View.HairStrandsViewData.VisibilityData.TileData.TileIndirectDispatchBuffer,
-							View.HairStrandsViewData.VisibilityData.TileData.GetIndirectDispatchArgOffset(FHairStrandsTiles::ETileType::HairAll));
+							View.GetHairStrandsViewData().VisibilityData.TileData.TileIndirectDispatchBuffer,
+							View.GetHairStrandsViewData().VisibilityData.TileData.GetIndirectDispatchArgOffset(FHairStrandsTiles::ETileType::HairAll));
 					}
 					else
 					{						
