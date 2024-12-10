@@ -118,6 +118,7 @@ public:
 	virtual void RegisterThreadPropagation(uint32 ThreadId, IConsoleThreadPropagation* InCallback) override;
 	virtual void UnregisterConsoleObject(IConsoleObject* Object, bool bKeepState) override;
 	virtual void UnsetAllConsoleVariablesWithTag(FName Tag, EConsoleVariableFlags Priority) override;
+	virtual void BatchUpdateTag(FName Tag, const TMap<FName, FString>& CVarsAndValues) override;
 #if ALLOW_OTHER_PLATFORM_CONFIG
 	virtual void LoadAllPlatformCVars(FName PlatformName, const FString& DeviceProfileName = FString()) override;
 	virtual void ClearAllPlatformCVars(FName PlatformName = NAME_None, const FString& DeviceProfileName = FString()) override;
@@ -876,6 +877,8 @@ constexpr bool IsArrayPriority(EConsoleVariableFlags Priority)
 		Priority == ECVF_SetByPluginLowPriority ||
 		Priority == ECVF_SetByPluginHighPriority ||
 		Priority == ECVF_SetByHotfix ||
+		Priority == ECVF_SetByDeviceProfile ||
+		Priority == ECVF_SetByScalability ||
 		Priority == ECVF_SetByPreview;
 }
 
@@ -889,36 +892,74 @@ public:
 	
 	bool bHasTaggedArrayData = false;
 	
-	void Track(const TCHAR* InValue, EConsoleVariableFlags SetBy, FName Tag)
+	/**
+	 * When we change a vlaue, we track the change at each priority level, so we can unset them later. 
+	 * @return false if this changed a value in place and it is not the final level (in array type priorities). 
+	 * This is used to not fire unnecessary callbacks in this case:
+	 *   PluginHighPriority -> Tag1=Foo, Tag2=Bar, and we are setting Tag1 to Baz
+	 * the value of the cvar cannot change, and when we update in place we are trying to minimize callbacks
+	 */
+	bool Track(const TCHAR* InValue, EConsoleVariableFlags Flags, FName Tag)
 	{
 		T LocalCopy;
 		UE::ConsoleManager::Private::GetValueFromString<T>(LocalCopy, UE::ConfigUtilities::ConvertValueFromHumanFriendlyValue(InValue));
 		
-		int Priority = (int)SetBy;
-		TArray<FTaggedHistoryData>& ValueArray = History.FindOrAdd(Priority);
-		if (!IsArrayPriority(SetBy))
+		EConsoleVariableFlags SetBy = (EConsoleVariableFlags)(Flags & ECVF_SetByMask);
+		TArray<FTaggedHistoryData>& ValueArray = History.FindOrAdd((int)SetBy);
+		
+		// if desired, set in place, looking for existing tag, and replacing it if it's there
+		// otherwise always add it to the end further down
+		if (Flags & ECVF_Set_ReplaceExistingTag)
 		{
-			if (ValueArray.Num() > 0)
+			for (int32 Index = 0; Index < ValueArray.Num(); Index++)
 			{
-				// don't do anything if we already are set
-				if (ValueArray[0].Key == Tag && ValueArray[0].Value.GetValueOnAnyThread() == LocalCopy)
+				FTaggedHistoryData& HistoryItem = ValueArray[Index];
+				if (HistoryItem.Key == Tag)
 				{
-					return;
+					HistoryItem.Value = LocalCopy;
+					// if we aren't the last entry, then we don't want to allow any callbacks to fire
+					// (the CanChange check later on just checks against SetBy level, not by array index)
+					return Index == ValueArray.Num() - 1;
 				}
-				//remove the entry but leave space
-				ValueArray.Empty(1);
 			}
 		}
-		// add the value to the array (even if it's a non-array type, we store the value in the array)
-		ValueArray.Emplace(Tag, LocalCopy);
+
+		if (!IsArrayPriority(SetBy) && ValueArray.Num() > 0)
+		{
+			// replace the value if it already exists here
+			ValueArray[0].Value = LocalCopy;
+		}
+		else
+		{
+			// untagged array types must only have one entry with no tag, but we push it to the end
+			if (Tag == NAME_None)
+			{
+				
+				for (int32 Index = 0; Index < ValueArray.Num(); Index++)
+				{
+					if (ValueArray[Index].Key == Tag)
+					{
+						ValueArray.RemoveAt(Index);
+						break;
+					}
+				}
+			}
+
+			// add the value to the array
+			ValueArray.Emplace(Tag, LocalCopy);
+		}
+
+		return true;
 	}
 	
 	/**
 	 * Unset the value at the SetBy, and optionally Tag.
 	 * Return true if it had been set, or false if nothing happened
 	 */
-	bool Unset(EConsoleVariableFlags SetBy, FName Tag)
+	bool Unset(EConsoleVariableFlags Flags, FName Tag)
 	{
+		EConsoleVariableFlags SetBy = (EConsoleVariableFlags)(Flags & ECVF_SetByMask);
+
 		if (!History.Contains(SetBy))
 		{
 			return false;
@@ -1085,7 +1126,10 @@ protected:
 	virtual void SetOtherPlatformValue(const TCHAR* InValue, EConsoleVariableFlags SetBy, FName Tag) override
 	{
 		// always track it
-		TrackHistory(InValue, SetBy, Tag);
+		if (TrackHistory(InValue, SetBy, Tag) == false)
+		{
+			return;
+		}
 
 		// set it if we are equal to or higher than before
 		uint32 CurrentSetBy = GetFlags() & ECVF_SetByMask;
@@ -1109,7 +1153,7 @@ protected:
 	 * This is the key function that subclasses need to call in their Set() implementation. This will track the values of cvars at
 	 * different priorities, so priorities/plugins/etc can be unset later, and the CVar will updatae state correctly (in Unset())
 	 */
-	void TrackHistory(const TCHAR* InValue, EConsoleVariableFlags SetBy, FName Tag)
+	bool TrackHistory(const TCHAR* InValue, EConsoleVariableFlags SetBy, FName Tag)
 	{
 		// make a history if we want to
 		if (PriorityHistory == nullptr)
@@ -1117,7 +1161,11 @@ protected:
 			PriorityHistory = new FConsoleVariableHistory<T>();
 			PriorityHistory->Track(*GetString(), ECVF_SetByConstructor, NAME_None);
 		}
-		PriorityHistory->Track(InValue, SetBy, Tag);
+
+		if (PriorityHistory->Track(InValue, SetBy, Tag) == false)
+		{
+			return false;
+		}
 
 		// this cvar so we can remove ourself later
 		if (Tag != NAME_None)
@@ -1132,6 +1180,8 @@ protected:
 			// set a flag to remember we need to remove ourself from TaggedCVars in destructor
 			PriorityHistory->bHasTaggedArrayData = true;
 		}
+
+		return true;
 	}
 	
 	virtual SIZE_T GetHistorySize() override
@@ -1150,6 +1200,24 @@ protected:
 			PriorityHistory->Log(Ar);
 		}
 	}
+
+	bool PreprocessSet(const TCHAR* InValue, EConsoleVariableFlags SetBy, FName Tag)
+	{
+		// FILL IN THE NEW RENDERTHREAD STUFF HERE
+
+		if (TrackHistory(InValue, SetBy, Tag) == false)
+		{
+			return false;
+		}
+
+		if (CanChange(SetBy) == false)
+		{
+			return false;
+		}
+
+		return true;
+	}
+
 	
 	/**
 	 * Removes the value at the given SetBy (and potentially Tag for the Array type SetBy priorities). This will update the
@@ -1324,7 +1392,11 @@ public:
 	
 	virtual void Set(const TCHAR* InValue, EConsoleVariableFlags SetBy, FName Tag)
 	{
-		this->TrackHistory(InValue, SetBy, Tag);
+		// if it was already set in the history (this returns false if nothing needs to be done), then skip the Set
+		if (this->TrackHistory(InValue, SetBy, Tag) == false)
+		{
+			return;
+		}
 
 		if (CanChange(SetBy))
 		{
@@ -1427,9 +1499,7 @@ template<> TConsoleVariableData<float>* FConsoleVariable<float>::AsVariableFloat
 
 template<> void FConsoleVariable<FString>::Set(const TCHAR* InValue, EConsoleVariableFlags SetBy, FName Tag)
 {
-	TrackHistory(InValue, SetBy, Tag);
-	
-	if(CanChange(SetBy))
+	if (PreprocessSet(InValue, SetBy, Tag))
 	{
 		Data.ShadowedValue[0] = InValue;
 		OnChanged(SetBy);
@@ -1603,7 +1673,10 @@ public:
 
 	virtual void Set(const TCHAR* InValue, EConsoleVariableFlags SetBy, FName Tag)
 	{
-		this->TrackHistory(InValue, SetBy, Tag);
+		if (this->TrackHistory(InValue, SetBy, Tag) == false)
+		{
+			return;
+		}
 		
 		if(CanChange(SetBy))
 		{
@@ -1688,9 +1761,7 @@ public:
 	}
 	virtual void Set(const TCHAR* InValue, EConsoleVariableFlags SetBy, FName Tag)
 	{
-		TrackHistory(InValue, SetBy, Tag);
-		
-		if (CanChange(SetBy))
+		if (PreprocessSet(InValue, SetBy, Tag))
 		{
 			MainValue = InValue;
 			OnChanged(SetBy);
@@ -1766,9 +1837,7 @@ public:
 	} 
 	virtual void Set(const TCHAR* InValue, EConsoleVariableFlags SetBy, FName Tag)
 	{
-		TrackHistory(InValue, SetBy, Tag);
-		
-		if(CanChange(SetBy))
+		if (PreprocessSet(InValue, SetBy, Tag))
 		{
 			int32 Value = FCString::Atoi(InValue);
 
@@ -1827,6 +1896,66 @@ IConsoleVariable* FConsoleManager::RegisterConsoleVariableBitRef(const TCHAR* CV
 {
 	return AddConsoleObject(CVarName, new FConsoleVariableBitRef(FlagName, BitNumber, Force0MaskPtr, Force1MaskPtr, Help, (EConsoleVariableFlags)Flags))->AsVariable();
 }
+
+
+template<typename T>
+class FRangedConsoleVariable : public FConsoleVariable<T>
+{
+	using Base = FConsoleVariable<T>;
+public:
+	IConsoleVariable* Min;
+	IConsoleVariable* Max;
+
+	FRangedConsoleVariable(const FString& Name, T DefaultValue, T MinValue, T MaxValue, const TCHAR* Help, EConsoleVariableFlags Flags, IConsoleVariable* Parent)
+		: FConsoleVariable<T>(DefaultValue, Help, Flags, Parent)
+	{
+		FConsoleManager& Manager = (FConsoleManager&)IConsoleManager::Get();
+		Min = Manager.RegisterConsoleVariable(*(Name + ".min"), MinValue, *FString::Printf(TEXT("The min value for CVar %s"), *Name), Flags);
+		Max = Manager.RegisterConsoleVariable(*(Name + ".max"), MaxValue, *FString::Printf(TEXT("The max value for CVar %s"), *Name), Flags);
+
+		// when min and max change, trigger an update of this cvar so any listeners can deal with _potential_ new value returned from Get
+		Min->SetOnChangedCallback(FConsoleVariableDelegate::CreateLambda([this](IConsoleVariable*) { this->OnChangedDelegate().Broadcast(this); }));
+		Max->SetOnChangedCallback(FConsoleVariableDelegate::CreateLambda([this](IConsoleVariable*) { this->OnChangedDelegate().Broadcast(this); }));
+	}
+
+	virtual bool GetBool() const override
+	{
+		unimplemented();
+		return false;
+	}
+	virtual int32 GetInt() const override
+	{
+		return FMath::Clamp(Base::GetInt(), Min->GetInt(), Max->GetInt());
+	}
+	virtual float GetFloat() const override
+	{
+		return FMath::Clamp(Base::GetInt(), Min->GetFloat(), Max->GetFloat());
+	}
+	virtual FString GetString() const override
+	{
+		T Value, MinValue, MaxValue;
+		this->GetValue(Value);
+		Min->GetValue(MinValue);
+		Max->GetValue(MaxValue);
+
+		return LexToString(FMath::Clamp(Value, MinValue, MaxValue));
+	}
+};
+
+template<>
+TAutoRangedConsoleVariable<int32>::TAutoRangedConsoleVariable(const TCHAR* Name, int32 DefaultValue, int32 MinValue, int32 MaxValue, const TCHAR* Help, uint32 Flags, IConsoleVariable* Parent)
+	: TAutoConsoleVariable(GetManager().AddConsoleObject(Name, new FRangedConsoleVariable(Name, DefaultValue, MinValue, MaxValue, Help, (EConsoleVariableFlags)Flags, Parent))->AsVariable())
+{
+}
+
+template<>
+TAutoRangedConsoleVariable<float>::TAutoRangedConsoleVariable(const TCHAR* Name, float DefaultValue, float MinValue, float MaxValue, const TCHAR* Help, uint32 Flags, IConsoleVariable* Parent)
+	: TAutoConsoleVariable(GetManager().AddConsoleObject(Name, new FRangedConsoleVariable(Name, DefaultValue, MinValue, MaxValue, Help, (EConsoleVariableFlags)Flags, Parent))->AsVariable())
+{
+}
+
+//FAutoRangedConsoleVariable GTestVar(TEXT("josh.range"), 2, 0, 4, TEXT("Help str"), ECVF_Default);
+
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 // part of the automated test for console variables
@@ -3262,7 +3391,64 @@ void FConsoleManager::UnsetAllConsoleVariablesWithTag(FName Tag, EConsoleVariabl
 		Var->Unset(Priority, Tag);
 	}
 	
+	delete UE::ConsoleManager::Private::TaggedCVars.FindRef(Tag);
 	UE::ConsoleManager::Private::TaggedCVars.Remove(Tag);
+}
+
+void FConsoleManager::BatchUpdateTag(FName Tag, const TMap<FName, FString>& CVarsAndValues)
+{
+	// cache the tagged cvars 
+	TSet<IConsoleVariable*>* TaggedCVarsPtr = UE::ConsoleManager::Private::TaggedCVars.FindRef(Tag);
+	TSet<IConsoleVariable*> TaggedCVars;
+	if (TaggedCVarsPtr != nullptr)
+	{
+		TaggedCVars = *TaggedCVarsPtr;
+	}
+
+	for (auto& Pair : CVarsAndValues)
+	{
+		FString CVarNameString = Pair.Key.ToString();
+		IConsoleObject* CObj = ConsoleObjects.FindRef(CVarNameString);
+		// @todo handle when not found to make a dummy one?
+		if (CObj)
+		{
+			if (IConsoleVariable* CVar = CObj->AsVariable())
+			{
+				// remove this from the set of tracked cvars, so we don't unset it at the end
+				TaggedCVars.Remove(CVar);
+			}
+		}
+	}
+
+	// now unset aren't going to be set - this has to be done before we delete the global TaggedCVars below
+	// @todo - deal with different SetBys?
+	for (IConsoleVariable* CVar : TaggedCVars)
+	{
+		CVar->Unset(ECVF_SetByMask, Tag);
+	}
+
+	// remove it from the set, so we can add back cleanly
+	delete UE::ConsoleManager::Private::TaggedCVars.FindRef(Tag);
+	UE::ConsoleManager::Private::TaggedCVars.Remove(Tag);
+
+	// now set everything, without reordering the array types
+	for (auto& Pair : CVarsAndValues)
+	{
+		FString CVarNameString = Pair.Key.ToString();
+		IConsoleObject* CObj = ConsoleObjects.FindRef(CVarNameString);
+		// @todo handle when not found to make a dummy one?
+		if (CObj)
+		{
+			if (IConsoleVariable* CVar = CObj->AsVariable())
+			{
+				bool bIsScalabilityBucket = CVarNameString.StartsWith(TEXT("sg."));
+				uint32 CVarPriority = bIsScalabilityBucket ? ECVF_SetByScalability : ECVF_SetByDeviceProfile;
+				// since we are updating, replace with existing key
+				CVar->Set(*Pair.Value, (EConsoleVariableFlags)(CVarPriority | ECVF_Set_ReplaceExistingTag), Tag);
+			}
+		}
+	}
+
 }
 
 #if ALLOW_OTHER_PLATFORM_CONFIG

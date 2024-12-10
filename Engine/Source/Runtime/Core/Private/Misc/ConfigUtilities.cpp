@@ -20,8 +20,10 @@
 namespace UE::DynamicConfig
 {
 TMulticastDelegate<void(const FName&, const FName&, class FConfigModificationTracker*)> HotfixPluginForBranch;
-TMulticastDelegate<void(const class FConfigModificationTracker* ChangeTracker)> ReloadObjects;
-TMulticastDelegate<void(const TSet<FString>&)> UpdateDeviceProfiles;
+TMulticastDelegate<void(const FConfigModificationTracker* ChangeTracker)> ReloadObjects;
+TMulticastDelegate<void(const FConfigModificationTracker* ChangeTracker)> UpdateCVarsAndDeviceProfiles;
+// deprecated:
+TMulticastDelegate<void(const TSet<FString>& ModifiedSections)> UpdateDeviceProfiles;
 
 void PerformDynamicConfig(FName Tag, TFunction<void(class FConfigModificationTracker*)> PerformModification,
 	TFunction<void(class FConfigModificationTracker*)> PostModification)
@@ -35,57 +37,6 @@ void PerformDynamicConfig(FName Tag, TFunction<void(class FConfigModificationTra
 	// now update everything if anything was read in!
 	if (ChangeTracker.ModifiedSectionsPerBranch.Num() > 0)
 	{
-		// reload objects that had their configs changed
-		for (const auto& SectionPair : ChangeTracker.CVars)
-		{
-			const FConfigModificationTracker::FCVarTracker& CVars = SectionPair.Value;
-			EConsoleVariableFlags Priority = (EConsoleVariableFlags)CVars.CVarPriority;
-
-			// now walk over the updated cvars and set them based on the priority
-			for (const auto& TagPair : CVars.CVarEntriesPerBranchPerTag)
-			{
-				for (const auto& BranchPair : TagPair.Value)
-				{
-					const FConfigSection& Section = BranchPair.Value;
-					
-					for (const auto& CVarPair : Section)
-					{
-						FString KeyString = CVarPair.Key.ToString();
-						if (KeyString.StartsWith(TEXT("sg.")))
-						{
-							UE::ConfigUtilities::ApplyCVarSettingsFromIni(*FString::Printf(TEXT("%s@%s"), *KeyString.Mid(3), *CVarPair.Value.GetValue()), *GScalabilityIni, Priority, false, TagPair.Key);
-						}
-						else
-						{
-							UE::ConfigUtilities::OnSetCVarFromIniEntry(TEXT("DynamicLayer"), *CVarPair.Key.ToString(), *CVarPair.Value.GetValue(), Priority, false, false, TagPair.Key);
-						}
-					}
-				}
-			}
-		}
-
-		// if we modify a scalability group section (ie EffectsQuality@2) that matches current value, re-set the group to apply the modified group
-		TSet<FString>* ScalabilitySections = ChangeTracker.ModifiedSectionsPerBranch.Find(*GScalabilityIni);
-		if (ScalabilitySections != nullptr)
-		{
-			for (const FString& SectionName : *ScalabilitySections)
-			{
-				FString Group, Level;
-				if (SectionName.Split(TEXT("@"), &Group, &Level))
-				{
-					FString SGName = FString::Printf(TEXT("sg.%s"), *Group);
-					IConsoleVariable* SGVar = IConsoleManager::Get().FindConsoleVariable(*SGName);
-					if (SGVar != nullptr)
-					{
-						if (SGVar->GetString() == Level)
-						{
-							SGVar->SetWithCurrentPriority(*Level);
-						}
-					}
-				}
-			}
-		}
-
 		if (ReloadObjects.IsBound())
 		{
 			// check for any object-reload control in each branch that was modified
@@ -102,8 +53,12 @@ void PerformDynamicConfig(FName Tag, TFunction<void(class FConfigModificationTra
 			// reload any config uobjects that were updated (assuming the uobject system is in use)
 			ReloadObjects.Broadcast(&ChangeTracker);
 		}
-		
-		// if we updated GDeviceProfilesIni, then fixup active DP if needed
+
+		// update any CVars and DPs that were updated
+		UpdateCVarsAndDeviceProfiles.Broadcast(&ChangeTracker);
+
+
+		// deprecated:
 		TSet<FString>* DPSections = ChangeTracker.ModifiedSectionsPerBranch.Find(*GDeviceProfilesIni);
 		if (DPSections != nullptr)
 		{

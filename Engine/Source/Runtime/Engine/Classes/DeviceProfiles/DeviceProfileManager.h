@@ -52,9 +52,9 @@ public:
 
 	/**
 	 * Reapplies the device profile. Useful when configs have changed (i.e. hotfix)
-	 * Applies base and then any overridden device profile.
+	 * Applies base and then any overridden device profile. If ModifiedCVars is specified, then only the given CVars will be updated
 	 */
-	ENGINE_API void ReapplyDeviceProfile(bool bForceReload = false);
+	ENGINE_API void ReapplyDeviceProfile(bool bForceReload = false, TSet<FString>* ModifiedCVars=nullptr);
 
 	/**
 	 * Examine the currently active or overridden profile for references to entries in DeviceProfilesToQuery
@@ -243,6 +243,8 @@ public:
 		DPM_SetCVars,
 		DPM_CacheValues,
 		DPM_CacheValuesIgnoreMatchingRules, // GatherDeviceProfileCVars will not return any matching rules cvars. Used when entire matching rules state is applied later (see GetAllReferencedDeviceProfileCVars).
+		DPM_SetCVarsForSingleDP,
+		DPM_SetCVarsForSingleFragment,
 	};
 
 	/**
@@ -254,6 +256,12 @@ public:
 	 * Gather all the cvars from the static device profile and then add all of the possible cvars+values from the dynamic/matched rule fragments.
 	 */
 	static ENGINE_API TMap<FName, TSet<FString>> GetAllReferencedDeviceProfileCVars(UDeviceProfile* DeviceProfile);
+
+	/**
+	 * Gets the parent chain and fragment that make up the final DP settings
+	 * @return a list of pairs of DP/fragment name, along with the section name to look up in ConfigSystem
+	 */
+	TArray<TTuple<FName, FString>> GetDPChain(const FString& DeviceProfileName, FConfigCacheIni* ConfigSystem);
 
 private:
 	/**

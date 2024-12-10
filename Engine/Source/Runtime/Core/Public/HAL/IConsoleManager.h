@@ -129,6 +129,9 @@ enum EConsoleVariableFlags
 	// Similar to ECVF_Set_NoSinkCall_Unsafe, but this will do nothing but set the cvar, and push updates to render thread, no changing flags, no sinks, etc
 	ECVF_Set_SetOnly_Unsafe = 		0x00020000,
 
+	// When this is set, this will stomp on existing tagged array type values in place, instead of adding to the end of the array
+	ECVF_Set_ReplaceExistingTag =	0x00040000,
+
 	// ------------------------------------------------
 
 	/* to get some history of where the last value was set by ( useful for track down why a cvar is in a specific state */
@@ -138,7 +141,7 @@ enum EConsoleVariableFlags
 
 	// Lowest priority (default after console variable creation)
 	ECVF_SetByConstructor =			0x00000000,
-	// Set by scalability groups from Scalability.ini (lower priority than game settings so it's easier to override partially)
+	// Set by scalability groups from Scalability.ini (lower priority than game settings so it's easier to override partially). THIS IS AN ARRAY TYPE
 	ECVF_SetByScalability =			0x01000000,
 	// Default priority for engine-level game user settings, platform-specific settings will override this
 	ECVF_SetByGameSetting =			0x02000000,
@@ -148,7 +151,7 @@ enum EConsoleVariableFlags
 	ECVF_SetBySystemSettingsIni =	0x04000000,
 	// Dyanmically loaded/unloaded plugins, used with the History concept to restore cvars on plugin unload. THIS IS AN ARRAY TYPE meaning multiple vales with this SetBy are stored in the history.
 	ECVF_SetByPluginLowPriority =	0x05000000,
-	// Per device settings using the DeviceProfiles.ini hierarchy (e.g. specific iOS device, higher priority than per project to do device specific settings)
+	// Per device settings using the DeviceProfiles.ini hierarchy (e.g. specific iOS device, higher priority than per project to do device specific settings). THIS IS AN ARRAY TYPE
 	ECVF_SetByDeviceProfile =		0x06000000,
 	// Dyanmically loaded/unloaded plugins, used with the History concept to restore cvars on plugin unload. THIS IS AN ARRAY TYPE meaning multiple vales with this SetBy are stored in the history.
 	ECVF_SetByPluginHighPriority =	0x07000000,
@@ -567,19 +570,19 @@ public:
 	virtual FString GetString() const = 0;
 
 	/** Generic versions for templated code */
-	void GetValue(int32& OutIntValue)
+	void GetValue(int32& OutIntValue) const
 	{
 		OutIntValue = GetInt();
 	}
-	void GetValue(bool& OutBoolValue)
+	void GetValue(bool& OutBoolValue) const
 	{
 		OutBoolValue = GetBool();
 	}
-	void GetValue(float& OutFloatValue)
+	void GetValue(float& OutFloatValue) const
 	{
 		OutFloatValue = GetFloat();
 	}
-	void GetValue(FString& OutStringValue)
+	void GetValue(FString& OutStringValue) const
 	{
 		OutStringValue = GetString();
 	}
@@ -1216,7 +1219,12 @@ struct IConsoleManager
 	  * @param Priority If set, then the internal search for CVars is restricted to this SetBy. This is an optimization, only to be used if you _know_ that all CVars set with this tag were set at this priority. Any other priorites cannot be unset
 	 */
 	virtual void UnsetAllConsoleVariablesWithTag(FName Tag, EConsoleVariableFlags Priority=ECVF_SetByMask) = 0;
-	
+
+	/**
+	* Add, replace, or remove cvars to match the passed in cvars
+	*/
+	virtual void BatchUpdateTag(FName Tag, const TMap<FName, FString>& CVarsAndValues) = 0;
+
 	virtual FConsoleVariableMulticastDelegate& OnCVarUnregistered() = 0;
 	virtual FConsoleObjectWithNameMulticastDelegate& OnConsoleObjectUnregistered() = 0;
 
@@ -1684,14 +1692,9 @@ template <class T>
 class TAutoConsoleVariable : public FAutoConsoleObject
 {
 public:
-	/**
-	 * Create a float, int or string console variable
-	 * @param Name must not be 0
-	 * @param Help must not be 0
-	 * @param Flags bitmask combined from EConsoleVariableFlags
-	 */
-	TAutoConsoleVariable(const TCHAR* Name, const T& DefaultValue, const TCHAR* Help, uint32 Flags = ECVF_Default)
-		: FAutoConsoleObject(IConsoleManager::Get().RegisterConsoleVariable(Name, DefaultValue, Help, Flags)) 
+
+	TAutoConsoleVariable(IConsoleVariable* ExistingObject)
+		: FAutoConsoleObject(ExistingObject)
 	{
 		if constexpr (std::is_same_v<T, bool>)
 		{
@@ -1713,6 +1716,17 @@ public:
 		{
 			static_assert(sizeof(T) == 0, "Not supported");
 		}
+	}
+
+	/**
+	 * Create a float, int or string console variable
+	 * @param Name must not be 0
+	 * @param Help must not be 0
+	 * @param Flags bitmask combined from EConsoleVariableFlags
+	 */
+	TAutoConsoleVariable(const TCHAR* Name, const T& DefaultValue, const TCHAR* Help, uint32 Flags = ECVF_Default)
+		: TAutoConsoleVariable(IConsoleManager::Get().RegisterConsoleVariable(Name, DefaultValue, Help, Flags))
+	{
 	}
 
 	/**
@@ -2214,6 +2228,18 @@ public:
 	 */
 	CORE_API FAutoConsoleCommandDeprecated(const TCHAR* Name, const TCHAR* CVarToShadow, const TCHAR* DeprecatedAtVersion, EShadowCVarBehavior UsageBehavior = EShadowCVarBehavior::Ensure, EShadowCVarBehavior LookupFailureBehavior = EShadowCVarBehavior::Ensure);
 };
+
+
+/**
+ * A class to create a ranged console variable. The min and max can be changed with <name>.min and <name.max>
+ */
+template<typename T>
+class TAutoRangedConsoleVariable : public TAutoConsoleVariable<T>
+{
+public:
+	CORE_API TAutoRangedConsoleVariable(const TCHAR* Name, T DefaultValue, T MinValue, T MaxValue, const TCHAR* Help, uint32 Flags = ECVF_Default, IConsoleVariable* Parent = nullptr);
+};
+
 
 CORE_API DECLARE_LOG_CATEGORY_EXTERN(LogConsoleResponse, Log, All);
 
