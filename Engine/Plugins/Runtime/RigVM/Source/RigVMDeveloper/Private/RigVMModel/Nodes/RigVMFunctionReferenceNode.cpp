@@ -48,9 +48,12 @@ FName URigVMFunctionReferenceNode::GetDisplayNameForPin(const FString& InPinPath
 		}
 	}
 
-	if(const URigVMPin* ReferencedPin = FindReferencedPin(InPinPath))
+	if (IsReferencedNodeLoaded())
 	{
-		return ReferencedPin->GetDisplayName();
+		if(const URigVMPin* ReferencedPin = FindReferencedPin(InPinPath))
+		{
+			return ReferencedPin->GetDisplayName();
+		}
 	}
 
 	return Super::GetDisplayNameForPin(InPinPath);
@@ -66,9 +69,12 @@ FString URigVMFunctionReferenceNode::GetCategoryForPin(const FString& InPinPath)
 		}
 	}
 
-	if(const URigVMPin* ReferencedPin = FindReferencedPin(InPinPath))
+	if (IsReferencedNodeLoaded())
 	{
-		return ReferencedPin->GetCategory();
+		if(const URigVMPin* ReferencedPin = FindReferencedPin(InPinPath))
+		{
+			return ReferencedPin->GetCategory();
+		}
 	}
 
 	return Super::GetCategoryForPin(InPinPath);
@@ -81,9 +87,12 @@ int32 URigVMFunctionReferenceNode::GetIndexInCategoryForPin(const FString& InPin
 		return *Index;
 	}
 
-	if(const URigVMPin* ReferencedPin = FindReferencedPin(InPinPath))
+	if (IsReferencedNodeLoaded())
 	{
-		return ReferencedPin->GetIndexInCategory();
+		if(const URigVMPin* ReferencedPin = FindReferencedPin(InPinPath))
+		{
+			return ReferencedPin->GetIndexInCategory();
+		}
 	}
 
 	return INDEX_NONE;
@@ -301,9 +310,12 @@ FText URigVMFunctionReferenceNode::GetToolTipTextForPin(const URigVMPin* InPin) 
 		}
 	}
 
-	if(const URigVMPin* ReferencedPin = FindReferencedPin(InPin))
+	if (IsReferencedNodeLoaded())
 	{
-		return ReferencedPin->GetToolTipText();
+		if(const URigVMPin* ReferencedPin = FindReferencedPin(InPin))
+		{
+			return ReferencedPin->GetToolTipText();
+		}
 	}
 
 	return Super::GetToolTipTextForPin(InPin);
