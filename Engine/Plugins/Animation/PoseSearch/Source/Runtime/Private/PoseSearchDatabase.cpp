@@ -233,8 +233,6 @@ float FPoseSearchDatabaseAnimationAssetBase::GetPlayLength() const
 	{
 		return AnimationAsset->GetPlayLength();
 	}
-
-	checkNoEntry();
 	return 0;
 }
 
