@@ -107,9 +107,15 @@ private:
 	/** For each data element in collection, update records to reflect removal and update total memory figure if all instances removed. */
 	void RemoveFromMemoryTotal(const FPCGDataCollection& InCollection);
 
+	void ClearCacheInternal(int32 InMaxEntries, bool bClearMemory);
+	void AddToCacheInternal(const FPCGCacheEntryKey& InKey, const FPCGDataCollection& InCollection, bool bAddToMemory);
+	void RemoveFromCacheInternal(const FPCGCacheEntryKey& InKey);
+	void ValidateElementToCacheEntryKeys() const;
+
 	// Note: we are not going to serialize this as-is, since the pointers will change
 	// We will have to serialize on a node id basis most likely
 	TLruCache<FPCGCacheEntryKey, FPCGDataCollection> CacheData;
+	TMap<const IPCGElement*, TSet<FPCGCacheEntryKey>> ElementToCacheEntryKeys;
 
 	/** Map from data UIDs to records. Provides ref counting and caches memory size. */
 	TMap<uint64, FCachedMemoryRecord> MemoryRecords;
