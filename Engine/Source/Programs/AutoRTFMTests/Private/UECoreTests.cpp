@@ -2,6 +2,7 @@
 
 #include "AutoRTFM/AutoRTFM.h"
 #include "Catch2Includes.h"
+#include "Async/TransactionallySafeMutex.h"
 #include "AssetRegistry/AssetDataTagMap.h"
 #include "AutoRTFM/AutoRTFMTesting.h"
 #include "Delegates/IDelegateInstance.h"
@@ -20,7 +21,6 @@
 #include "MyAutoRTFMTestObject.h"
 #include "Containers/Queue.h"
 #include "Misc/ScopeRWLock.h"
-#include "Misc/TransactionallySafeMutex.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/CoreDelegates.h"
 #include "StructUtils/PropertyBag.h"
@@ -1697,7 +1697,7 @@ TEST_CASE("UECore.TransactionallySafeMutex")
 {
 	SECTION("Outside Transaction")
 	{
-		FTransactionallySafeMutex Mutex;
+		UE::FTransactionallySafeMutex Mutex;
 
 		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
 			{
@@ -1717,7 +1717,7 @@ TEST_CASE("UECore.TransactionallySafeMutex")
 
 	SECTION("IsLocked Outside Transaction")
 	{
-		FTransactionallySafeMutex Mutex;
+		UE::FTransactionallySafeMutex Mutex;
 
 		REQUIRE(!Mutex.IsLocked());
 		Mutex.Lock();
@@ -1730,7 +1730,7 @@ TEST_CASE("UECore.TransactionallySafeMutex")
 	{
 		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
 			{
-				FTransactionallySafeMutex Mutex;
+				UE::FTransactionallySafeMutex Mutex;
 				UE::TScopeLock Lock(Mutex);
 				AutoRTFM::AbortTransaction();
 			});
@@ -1739,7 +1739,7 @@ TEST_CASE("UECore.TransactionallySafeMutex")
 
 		Result = AutoRTFM::Transact([&]
 			{
-				FTransactionallySafeMutex Mutex;
+				UE::FTransactionallySafeMutex Mutex;
 				UE::TScopeLock Lock(Mutex);
 			});
 
@@ -1748,7 +1748,7 @@ TEST_CASE("UECore.TransactionallySafeMutex")
 
 	SECTION("IsLocked Inside Transaction")
 	{
-		FTransactionallySafeMutex Mutex;
+		UE::FTransactionallySafeMutex Mutex;
 		REQUIRE(!Mutex.IsLocked());
 
 		AutoRTFM::Testing::Commit([&]
@@ -1769,7 +1769,7 @@ TEST_CASE("UECore.TransactionallySafeMutex")
 
 		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
 			{
-				FTransactionallySafeMutex Mutex;
+				UE::FTransactionallySafeMutex Mutex;
 
 				InnerResult = AutoRTFM::Transact([&]
 					{
@@ -1782,7 +1782,7 @@ TEST_CASE("UECore.TransactionallySafeMutex")
 
 		Result = AutoRTFM::Transact([&]
 			{
-				FTransactionallySafeMutex Mutex;
+				UE::FTransactionallySafeMutex Mutex;
 
 				InnerResult = AutoRTFM::Transact([&]
 					{
@@ -1796,7 +1796,7 @@ TEST_CASE("UECore.TransactionallySafeMutex")
 
 		Result = AutoRTFM::Transact([&]
 			{
-				FTransactionallySafeMutex Mutex;
+				UE::FTransactionallySafeMutex Mutex;
 
 				InnerResult = AutoRTFM::Transact([&]
 					{
@@ -1810,7 +1810,7 @@ TEST_CASE("UECore.TransactionallySafeMutex")
 
 		Result = AutoRTFM::Transact([&]
 			{
-				FTransactionallySafeMutex Mutex;
+				UE::FTransactionallySafeMutex Mutex;
 
 				InnerResult = AutoRTFM::Transact([&]
 					{
@@ -1826,7 +1826,7 @@ TEST_CASE("UECore.TransactionallySafeMutex")
 	{
 		struct MyStruct final
 		{
-			FTransactionallySafeMutex Mutex;
+			UE::FTransactionallySafeMutex Mutex;
 		};
 
 		auto Lambda = []()
@@ -1856,7 +1856,7 @@ TEST_CASE("UECore.TransactionallySafeMutex")
 	{
 		struct MyStruct final
 		{
-			FTransactionallySafeMutex Mutex;
+			UE::FTransactionallySafeMutex Mutex;
 		};
 
 		auto Lambda = []()
@@ -1884,7 +1884,7 @@ TEST_CASE("UECore.TransactionallySafeMutex")
 
 	SECTION("Delete Heap Allocated Mutex")
 	{
-		FTransactionallySafeMutex* const Mutex = new FTransactionallySafeMutex();
+		UE::FTransactionallySafeMutex* const Mutex = new UE::FTransactionallySafeMutex();
 
 		AutoRTFM::Testing::Abort([&]
 		{
@@ -1904,7 +1904,7 @@ TEST_CASE("UECore.TransactionallySafeMutex")
 
 	SECTION("Lock Within, Unlock Outside")
 	{
-		FTransactionallySafeMutex Mutex;
+		UE::FTransactionallySafeMutex Mutex;
 
 		AutoRTFM::Testing::Commit([&]
 		{
@@ -1918,7 +1918,7 @@ TEST_CASE("UECore.TransactionallySafeMutex")
 
 	SECTION("Lock Outside, Unlock Within")
 	{
-		FTransactionallySafeMutex Mutex = FTransactionallySafeMutex(UE::FAcquireLock());
+		UE::FTransactionallySafeMutex Mutex = UE::FTransactionallySafeMutex(UE::FAcquireLock());
 
 		AutoRTFM::Testing::Commit([&]
 		{
@@ -1931,7 +1931,7 @@ TEST_CASE("UECore.TransactionallySafeMutex")
 
 	SECTION("Lock, Unlock, Lock")
 	{
-		FTransactionallySafeMutex Mutex;
+		UE::FTransactionallySafeMutex Mutex;
 
 		AutoRTFM::Testing::Commit([&]
 		{
@@ -1945,7 +1945,7 @@ TEST_CASE("UECore.TransactionallySafeMutex")
 
 	SECTION("Lock Outside, Unlock Within")
 	{
-		FTransactionallySafeMutex Mutex = FTransactionallySafeMutex(UE::FAcquireLock());
+		UE::FTransactionallySafeMutex Mutex = UE::FTransactionallySafeMutex(UE::FAcquireLock());
 
 		AutoRTFM::Testing::Commit([&]
 		{
@@ -1958,7 +1958,7 @@ TEST_CASE("UECore.TransactionallySafeMutex")
 
 	SECTION("Lock Outside, Unlock & Lock Within")
 	{
-		FTransactionallySafeMutex Mutex = FTransactionallySafeMutex(UE::FAcquireLock());
+		UE::FTransactionallySafeMutex Mutex = UE::FTransactionallySafeMutex(UE::FAcquireLock());
 
 		AutoRTFM::Testing::Commit([&]
 		{
@@ -1972,7 +1972,7 @@ TEST_CASE("UECore.TransactionallySafeMutex")
 
 	SECTION("Commit(Lock, Commit(Unlock))")
 	{
-		FTransactionallySafeMutex Mutex;
+		UE::FTransactionallySafeMutex Mutex;
 
 		AutoRTFM::Testing::Commit([&]
 		{
@@ -1991,7 +1991,7 @@ TEST_CASE("UECore.TransactionallySafeMutex")
 
 	SECTION("Abort(Lock, Commit(Unlock, Lock))")
 	{
-		FTransactionallySafeMutex Mutex;
+		UE::FTransactionallySafeMutex Mutex;
 
 		AutoRTFM::Testing::Abort([&]
 		{
@@ -2032,7 +2032,7 @@ TEST_CASE("UECore.TransactionallySafeMutex")
 
 		SECTION("Contender Parks Transaction")
 		{
-			FTransactionallySafeMutex Mutex;
+			UE::FTransactionallySafeMutex Mutex;
 			std::atomic_uint Orderer = 0;
 
 			std::thread Contender([&]
@@ -2061,7 +2061,7 @@ TEST_CASE("UECore.TransactionallySafeMutex")
 
 		SECTION("Transaction Parks Contender")
 		{
-			FTransactionallySafeMutex Mutex;
+			UE::FTransactionallySafeMutex Mutex;
 			std::atomic_uint Orderer = 0;
 
 			std::thread Contender([&]

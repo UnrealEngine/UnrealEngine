@@ -2,11 +2,11 @@
 
 #pragma once
 
+#include "Async/TransactionallySafeMutex.h"
 #include "Containers/Array.h"
 #include "CoreMinimal.h"
 #include "CoreTypes.h"
 #include "Misc/ScopeLock.h"
-#include "Misc/TransactionallySafeMutex.h"
 #include "Templates/TypeHash.h"
 
 class FString;
@@ -131,7 +131,7 @@ private:
 		}
 	};
 
-	FTransactionallySafeMutex Mutex;
+	UE::FTransactionallySafeMutex Mutex;
 
 	/** Array of existing type identifiers */
 	TArray<FMovieSceneAnimTypeID> TypeIDs;

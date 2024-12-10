@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "Async/TransactionallySafeMutex.h"
 #include "Containers/Array.h"
 #include "CoreTypes.h"
 #include "HAL/CriticalSection.h"
@@ -16,7 +17,6 @@
 #include "Templates/SharedPointerInternals.h"
 #include "Templates/UnrealTemplate.h"
 #include "UObject/NameTypes.h"
-#include "Misc/TransactionallySafeMutex.h"
 
 class ITextGenerator;
 struct FDecimalNumberFormattingRules;
@@ -241,7 +241,7 @@ private:
 	/** Local revision index of this history, rebuilds when it is out of sync with the FTextLocalizationManager */
 	uint16 LocalRevision = 0;
 	/** Mutex to prevent races when multiple threads are updating out of date state. */
-	mutable FTransactionallySafeMutex Mutex = FTransactionallySafeMutex();
+	mutable UE::FTransactionallySafeMutex Mutex = UE::FTransactionallySafeMutex();
 };
 
 /** A potentially localized piece of source text (may have a TextId). */

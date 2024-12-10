@@ -28,8 +28,7 @@
 #include "Templates/ValueOrError.h"
 #include "Trace/Detail/Channel.h"
 #include "AutoRTFM/AutoRTFM.h"
-#include "Misc/TransactionallySafeMutex.h"
-#include "Async/Mutex.h"
+#include "Async/TransactionallySafeMutex.h"
 
 #define LOCTEXT_NAMESPACE "TextFormatter"
 
@@ -527,7 +526,7 @@ private:
 	/**
 	 * Mutex protecting the compiled data from being modified concurrently.
 	 */
-	mutable FTransactionallySafeMutex CompiledDataMutex;
+	mutable UE::FTransactionallySafeMutex CompiledDataMutex;
 
 	/**
 	 * Copy of the string that was last compiled.

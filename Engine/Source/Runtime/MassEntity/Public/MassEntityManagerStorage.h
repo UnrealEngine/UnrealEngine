@@ -1,9 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
-#include "Async/Mutex.h"
+#include "Async/TransactionallySafeMutex.h"
 #include "Containers/ChunkedArray.h"
-#include "Misc/TransactionallySafeMutex.h"
 #include "Misc/TVariant.h"
 #include "Templates/SharedPointer.h"
 #include "MassProcessingTypes.h"
@@ -253,12 +252,12 @@ namespace UE::Mass
 		uint32 MaxEntitiesPerPage = 0;
 		uint32 PageCount = 0;
 		/** ALWAYS acquire FreeListMutex before this one */
-		FTransactionallySafeMutex PageAllocateMutex;
+		UE::FTransactionallySafeMutex PageAllocateMutex;
 		/** Pointer to array of pages */
 		FEntityData** EntityPages = nullptr;
 
 		TArray<int32> EntityFreeIndexList;
-		FTransactionallySafeMutex FreeListMutex;
+		UE::FTransactionallySafeMutex FreeListMutex;
 	};
 
 } // namespace UE::Mass
