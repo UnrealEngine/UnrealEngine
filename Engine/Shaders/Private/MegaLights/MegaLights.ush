@@ -99,11 +99,11 @@ void PrintTileTypeString(inout FShaderPrintContext Context, uint TileType, FFont
 #endif
 }
 
-uint bOverrideCursorPosition;
+int2 DebugCursorPosition;
+
 int2 GetDebugScreenCoord()
 {
-	const int2 OverrideCursorPosition = View.ViewSizeAndInvSize.xy / 2;
-	const int2 CursorPosition = bOverrideCursorPosition > 0 ? OverrideCursorPosition : View.CursorPosition * View.ViewResolutionFraction;
+	const int2 CursorPosition = all(DebugCursorPosition >= 0) ? DebugCursorPosition : View.CursorPosition * View.ViewResolutionFraction;
 	const int2 DebugScreenCoord = CursorPosition.x >= 0 ? View.ViewRectMin.xy + CursorPosition : -1;	
 	return DebugScreenCoord;
 }
