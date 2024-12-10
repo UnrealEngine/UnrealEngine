@@ -775,7 +775,7 @@ void FModelResources::Serialize(FObjectAndNameAsStringProxyArchive& MemoryWriter
 	MemoryWriter << ClothingAssetsData;
 	MemoryWriter << ClothSharedConfigsData;
 
-	MemoryWriter << NumLODs;
+	MemoryWriter << NumLODsAvailable;
 	MemoryWriter << NumLODsToStream;
 	MemoryWriter << FirstLODAvailable;
 
@@ -937,7 +937,7 @@ bool FModelResources::Unserialize(FObjectAndNameAsStringProxyArchive& MemoryRead
 	MemoryReader << ClothingAssetsData;
 	MemoryReader << ClothSharedConfigsData;
 
-	MemoryReader << NumLODs;
+	MemoryReader << NumLODsAvailable;
 	MemoryReader << NumLODsToStream;
 	MemoryReader << FirstLODAvailable;
 

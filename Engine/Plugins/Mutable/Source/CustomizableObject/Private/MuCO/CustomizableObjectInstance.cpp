@@ -7178,7 +7178,7 @@ void UCustomizableObjectInstance::SetRequestedLODs(const TMap<FName, uint8>& InM
 		}
 
 		const uint8 MinLODIdx = CustomizableObject->GetPrivate()->GetMinLODIndex(ComponentName);
-		const int32 MaxLODIdx = ModelResources.NumLODs[ComponentName] - 1;
+		const int32 MaxLODIdx = ModelResources.NumLODsAvailable[ComponentName] - 1;
 		InMinLOD = FMath::Clamp(InMinLOD, MinLODIdx, MaxLODIdx);
 
 		uint8 DescriptorMinLOD = 0;

@@ -993,7 +993,7 @@ void FCustomizableObjectCompiler::CompileInternal(bool bAsync)
 			ModelResources.ReleaseVersion = VersionBridge->GetCurrentVersionAsString();
 		}
 
-		ModelResources.NumLODs = GenerationContext.NumLODs;
+		ModelResources.NumLODsAvailable = GenerationContext.NumLODs;
 
 		if (GenerationContext.bEnableLODStreaming)
 		{
