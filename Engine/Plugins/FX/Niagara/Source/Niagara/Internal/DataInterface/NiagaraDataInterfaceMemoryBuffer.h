@@ -8,8 +8,6 @@
 #include "NiagaraRenderableMeshInterface.h"
 #include "NiagaraSimCacheCustomStorageInterface.h"
 
-#include "Serialization/BulkData.h"
-#include "Serialization/BulkDataBuffer.h"
 #include "VectorVM.h"
 
 #include "NiagaraDataInterfaceMemoryBuffer.generated.h"

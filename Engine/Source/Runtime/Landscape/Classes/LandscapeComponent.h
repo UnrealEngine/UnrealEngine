@@ -9,13 +9,17 @@
 #include "Engine/TextureStreamingTypes.h"
 #include "Components/PrimitiveComponent.h"
 #include "UObject/PerPlatformProperties.h"
-#include "Serialization/BulkData.h"
 #include "LandscapePhysicalMaterial.h"
 #include "LandscapeInfo.h"
 #include "LandscapeWeightmapUsage.h"
 #include "Containers/ArrayView.h"
 #include "Engine/StreamableRenderAsset.h"
 #include "Engine/Texture2DArray.h"
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
+#include "Serialization/BulkData.h"
+#endif
+
 #include "LandscapeComponent.generated.h"
 
 class ALandscape;

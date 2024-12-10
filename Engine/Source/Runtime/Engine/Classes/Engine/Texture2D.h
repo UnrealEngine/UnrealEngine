@@ -9,7 +9,11 @@
 #include "UObject/ScriptMacros.h"
 #include "Engine/Texture.h"
 #include "Engine/TextureAllMipDataProviderFactory.h"
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "Serialization/BulkData.h"
+#endif
+
 #include "Texture2D.generated.h"
 
 class FTexture2DResourceMem;

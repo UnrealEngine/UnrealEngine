@@ -8,8 +8,11 @@
 #include "MeshAttributeArray.h" // for TMeshAttributesRef
 #include "MeshDescription.h" // for TVertexAttributesRef
 #include "MeshTypes.h" // for FElementID, FVertexID
-#include "Serialization/BulkData.h"
 #include "Serialization/EditorBulkData.h"
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
+#include "Serialization/BulkData.h"
+#endif
 
 struct FStrandID : public FElementID
 {
