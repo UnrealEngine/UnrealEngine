@@ -12,6 +12,7 @@ struct FLiveCodingManifest
 	TMap<FString, FString> LinkerEnvironment;
 	TMap<FString, TArray<FString>> BinaryToObjectFiles;
 	TMap<FString, TArray<FString>> Libraries;
+	TArray<TPair<FString, FString>> VfsEntries;
 
 	bool Read(const TCHAR* FileName, FString& OutFailReason);
 	bool Parse(FJsonObject& Object, FString& OutFailReason);
