@@ -45,4 +45,8 @@ public:
 	/** Section to pick to transfer the position */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, meta = (ShowOnlyInnerProperties), Category = Conversion)
 	int32 MatchingSection;
+
+	/** Optional mesh attribute used to filter triangles to bind groom to */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta = (ShowOnlyInnerProperties), Category = BuildSettings)
+	FName TargetBindingAttribute = NAME_None;
 };

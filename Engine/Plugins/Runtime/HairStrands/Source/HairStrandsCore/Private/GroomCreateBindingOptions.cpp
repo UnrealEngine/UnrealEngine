@@ -14,5 +14,5 @@ UGroomCreateBindingOptions::UGroomCreateBindingOptions(const FObjectInitializer&
 	TargetGeometryCache = nullptr;
 	NumInterpolationPoints = 100;
 	MatchingSection = 0;
+	TargetBindingAttribute = NAME_None;
 }
-

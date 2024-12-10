@@ -993,12 +993,13 @@ static FString BuildDerivedDataKeySuffix(const UGroomBindingAsset& BindingAsset,
 	FString GroomKey  = BindingAsset.GetGroom() ? BindingAsset.GetGroom()->GetDerivedDataKey(true /*bUseCachedKey*/) : FString();
 	FString PointKey  = FString::FromInt(BindingAsset.GetNumInterpolationPoints());
 	FString SectionKey = FString::FromInt(BindingAsset.GetMatchingSection());
+	FString TargetBindingAttributeKey = BindingAsset.GetTargetBindingAttribute().ToString();
 
-	uint32 KeyLength  = BindingType.Len() + SourceKey.Len() + TargetKey.Len() + GroomKey.Len() + PointKey.Len() + SectionKey.Len() + SourceLODKey.Len() + TargetLODKey.Len();
+	uint32 KeyLength  = BindingType.Len() + SourceKey.Len() + TargetKey.Len() + GroomKey.Len() + PointKey.Len() + SectionKey.Len() + SourceLODKey.Len() + TargetLODKey.Len() + TargetBindingAttributeKey.Len();
 
 	FString KeySuffix;
 	KeySuffix.Reserve(KeyLength);
-	KeySuffix = BindingType + SourceKey + TargetKey + GroomKey + PointKey + SectionKey + SourceLODKey + TargetLODKey;
+	KeySuffix = BindingType + SourceKey + TargetKey + GroomKey + PointKey + SectionKey + SourceLODKey + TargetLODKey + TargetBindingAttributeKey;
 	return KeySuffix;
 }
 
@@ -1715,6 +1716,7 @@ DEFINE_GROOMBINDING_MEMBER_ACCESSOR(UGeometryCache, *, TargetGeometryCache, , );
 DEFINE_GROOMBINDING_MEMBER_ACCESSOR(int32, , NumInterpolationPoints, , );
 DEFINE_GROOMBINDING_MEMBER_ACCESSOR(int32, , MatchingSection, , );
 DEFINE_GROOMBINDING_MEMBER_ACCESSOR(TArray<FGoomBindingGroupInfo>, &, GroupInfos, const, const);
+DEFINE_GROOMBINDING_MEMBER_ACCESSOR(FName, , TargetBindingAttribute, , );
 
 #if WITH_EDITORONLY_DATA
 

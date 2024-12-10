@@ -71,6 +71,7 @@ enum class EGroomBindingAsyncProperties : uint64
 	GroupInfos = 1 << 12,
 	HairGroupResources = 1 << 13,
 	HairGroupPlatformData = 1 << 14,
+	TargetBindingAttribute = 1 << 15,
 	All = MAX_uint64
 };
 
@@ -310,6 +311,17 @@ public:
 	static FName GetMatchingSectionMemberName();
 	UFUNCTION(BlueprintGetter) int32 GetMatchingSection() const;
 	UFUNCTION(BlueprintSetter) void SetMatchingSection(int32 InMatchingSection);
+
+private:
+	/** Optional binding attribute name on target skeletal mesh, to filter out which triangles are valid to bind groom to*/
+	UE_DEPRECATED(5.3, "Please do not access this member directly; use UGroomBindingAsset::GetTargetBindingAttribute() or UGroomBindingAsset::SetTargetBindingAttribute().")
+	UPROPERTY(EditAnywhere, BlueprintGetter = GetTargetBindingAttribute, BlueprintSetter = SetTargetBindingAttribute, Category = "BuildSettings")
+	FName TargetBindingAttribute = NAME_None;
+
+public:
+	static FName GetTargetBindingAttributeMemberName();
+	UFUNCTION(BlueprintGetter) FName GetTargetBindingAttribute() const;
+	UFUNCTION(BlueprintSetter) void SetTargetBindingAttribute(FName InAttributeName);
 
 private:
 	UE_DEPRECATED(5.3, "Please do not access this member directly; use UGroomBindingAsset::GetGroupInfos() or UGroomBindingAsset::SetGroupInfos().")

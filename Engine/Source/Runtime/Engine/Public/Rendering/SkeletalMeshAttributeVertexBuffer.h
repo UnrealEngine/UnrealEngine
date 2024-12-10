@@ -39,6 +39,20 @@ public:
 	}
 
 	void Serialize(FArchive& Ar);
+
+	struct FCPUData
+	{
+		FSkeletalMeshVertexDataInterface* Data = nullptr;
+		int32 PixelFormat = PF_Unknown;
+	};
+
+	FCPUData GetCPUData() const
+	{
+		FCPUData Out;
+		Out.Data = ValueData;
+		Out.PixelFormat = PixelFormat;
+		return Out;
+	}
 	
 private:
 	void Allocate();

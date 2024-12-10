@@ -24,6 +24,7 @@ struct HAIRSTRANDSCORE_API FGroomBindingBuilder
 		EGroomBindingMeshType BindingType = EGroomBindingMeshType::SkeletalMesh;
 		int32 NumInterpolationPoints = 0;
 		int32 MatchingSection = 0;
+		FName TargetBindingAttribute = NAME_None;
 
 		// These must be initialized to valid LODs.
 		// 
