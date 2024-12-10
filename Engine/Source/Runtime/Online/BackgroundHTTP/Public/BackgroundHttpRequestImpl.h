@@ -8,6 +8,7 @@
 #include "Interfaces/IBackgroundHttpRequest.h"
 #include "Logging/LogMacros.h"
 #include "Templates/SharedPointer.h"
+#include "Async/Mutex.h"
 
 DECLARE_LOG_CATEGORY_EXTERN(LogBackgroundHttpRequest, Log, All)
 
@@ -47,6 +48,7 @@ public:
 	BACKGROUNDHTTP_API virtual void NotifyRequestMetricsAvailable(const int32 TotalBytesDownloaded, const float DownloadDuration);
 	
 protected:
+	UE::FMutex DownloadCompleteMutex;
 	TSharedPtr<FBackgroundHttpNotificationObject, ESPMode::ThreadSafe> DownloadCompleteNotificationObject;
 	FBackgroundHttpResponsePtr Response;
 	TArray<FString> URLList;

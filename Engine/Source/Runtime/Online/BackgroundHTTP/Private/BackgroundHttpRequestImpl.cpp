@@ -82,19 +82,16 @@ void FBackgroundHttpRequestImpl::OnBackgroundDownloadComplete()
 }
 
 void FBackgroundHttpRequestImpl::NotifyNotificationObjectOfComplete(bool bWasSuccess)
-{	
-	if (DownloadCompleteNotificationObject.IsValid())
+{
+	// Get notification object and reset it (swap with nullptr)
+	TSharedPtr<FBackgroundHttpNotificationObject, ESPMode::ThreadSafe> LocalDownloadCompleteNotificationObject;
+	DownloadCompleteMutex.Lock();
+	Swap(DownloadCompleteNotificationObject, LocalDownloadCompleteNotificationObject);
+	DownloadCompleteMutex.Unlock();
+	
+	if (LocalDownloadCompleteNotificationObject.IsValid())
 	{
-		const int32 SharedRefCount = DownloadCompleteNotificationObject.GetSharedReferenceCount();
-		UE_LOG(LogBackgroundHttpRequest, VeryVerbose, TEXT("Removing Reference to DownloadCompleteNotificationObject - bWasSuccess:%d | CurrentSharedRefCount:%d"), (int)(bWasSuccess), SharedRefCount);
-
-		if (SharedRefCount == 1)
-		{
-			UE_LOG(LogBackgroundHttpRequest, Display, TEXT("Removing Final Reference to DownloadCompleteNotificationObject!"));
-		}
-
-		DownloadCompleteNotificationObject->NotifyOfDownloadResult(bWasSuccess);
-		DownloadCompleteNotificationObject.Reset();
+		LocalDownloadCompleteNotificationObject->NotifyOfDownloadResult(bWasSuccess);
 	}
 }
 
