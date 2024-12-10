@@ -13,7 +13,7 @@ namespace UE::Core::Private
 		static void TakesU(U&&);
 
 #if defined(__cpp_concepts)
-		static constexpr bool value = requires{ TakesU<T>({ std::declval<ArgTypes>()... }); };
+		static constexpr bool value = (!std::is_aggregate_v<T> || sizeof...(ArgTypes) == 0) && requires{ TakesU<T>({ std::declval<ArgTypes>()... }); };
 #else
 		template <typename U, typename, typename... OtherArgTypes>
 		struct TDetect
@@ -26,7 +26,7 @@ namespace UE::Core::Private
 			static constexpr bool value = true;
 		};
 
-		static constexpr bool value = TDetect<T, void, ArgTypes...>::value;
+		static constexpr bool value = (!std::is_aggregate_v<T> || sizeof...(ArgTypes) == 0) && TDetect<T, void, ArgTypes...>::value;
 		static constexpr bool Value = value;
 #endif
 	};
