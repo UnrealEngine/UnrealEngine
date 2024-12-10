@@ -456,7 +456,7 @@ namespace PhysicsAssetRender
 		}
 	}
 
-	void DebugDrawCenterOfMass(USkeletalMeshComponent* const SkeletalMeshComponent, UPhysicsAsset* const PhysicsAsset, FPrimitiveDrawInterface* PDI, TFunctionRef< FVector(const uint32) > GetCoMPosition, TFunctionRef< bool(const uint32) > IsSelected, CreateCoMHitProxyFn CreateHitProxy)
+	void DebugDrawCenterOfMass(USkeletalMeshComponent* const SkeletalMeshComponent, UPhysicsAsset* const PhysicsAsset, FPrimitiveDrawInterface* PDI, TFunctionRef< FVector(const uint32) > GetCoMPosition, TFunctionRef< bool(const uint32) > IsSelected, TFunctionRef< bool(const uint32) > IsHidden, CreateCoMHitProxyFn CreateHitProxy)
 	{
 		static const float SelectedItemRenderSizeMultiplier = 1.5f;
 
@@ -470,7 +470,7 @@ namespace PhysicsAssetRender
 			{
 				const bool bIsSelected = IsSelected(BodyIndex);
 
-				if (!bDrawSelectedOnly || bIsSelected)
+				if (!IsHidden(BodyIndex) && (!bDrawSelectedOnly || bIsSelected))
 				{
 					const FBodyInstance* const BodyInstance = SkeletalMeshComponent->Bodies[BodyIndex];
 

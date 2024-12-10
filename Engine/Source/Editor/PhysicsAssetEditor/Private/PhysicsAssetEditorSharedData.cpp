@@ -3067,6 +3067,7 @@ void FPhysicsAssetEditorSharedData::EnableSimulation(bool bEnableSimulation)
 			EditorSkelComp->EnablePreview(true, PreviewAnimationAsset);
 		}
 
+		BroadcastHierarchyChanged();
 		BroadcastPreviewChanged();
 	}
 
