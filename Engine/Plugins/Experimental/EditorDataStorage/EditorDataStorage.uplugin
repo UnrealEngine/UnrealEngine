@@ -18,7 +18,7 @@
 	"Modules": [
 		{
 			"Name": "TedsCore",
-			"Type": "Editor"
+			"Type": "EditorAndProgram"
 		},
 		{
 			"Name": "TedsUI",
@@ -26,5 +26,6 @@
 		}
 	],
 	"Plugins": [
-	]
+	],
+	"SupportedPrograms": ["ChaosVisualDebugger"]
 }
