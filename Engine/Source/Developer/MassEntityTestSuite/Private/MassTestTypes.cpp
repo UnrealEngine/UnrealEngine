@@ -54,10 +54,35 @@ UMassTestProcessorBase::UMassTestProcessorBase()
 	ExecutionFlags = int32(EProcessorExecutionFlags::All);
 
 	ForEachEntityChunkExecutionFunction = [](FMassExecutionContext& Context) {};
-	ExecutionFunction = [this](FMassEntityManager& InEntityManager, FMassExecutionContext& Context) 
+
+	SetUseParallelForEachEntityChunk(false);
+}
+
+void UMassTestProcessorBase::SetUseParallelForEachEntityChunk(bool bEnable)
+{
+	if (bEnable)
 	{
-		EntityQuery.ForEachEntityChunk(Context, ForEachEntityChunkExecutionFunction);
-	};
+		ExecutionFunction = [this](FMassEntityManager& InEntityManager, FMassExecutionContext& Context) 
+		{
+			EntityQuery.ParallelForEachEntityChunk(Context, ForEachEntityChunkExecutionFunction, FMassEntityQuery::EParallelExecutionFlags::Force);
+		};
+	}
+	else
+	{
+		ExecutionFunction = [this](FMassEntityManager& InEntityManager, FMassExecutionContext& Context) 
+		{
+			EntityQuery.ForEachEntityChunk(Context, ForEachEntityChunkExecutionFunction);
+		};
+	}
+}
+
+void UMassTestProcessorBase::TestExecute(TSharedPtr<FMassEntityManager>& EntityManager)
+{
+	check(EntityManager);
+	UMassTestProcessorBase* This = this;
+	TArrayView<UMassProcessor* const> ProcessorView = MakeArrayView(reinterpret_cast<UMassProcessor**>(&This), 1);
+	FMassProcessingContext ProcessingContext(EntityManager, /*DeltaSeconds=*/0.f);
+	UE::Mass::Executor::RunProcessorsView(ProcessorView, ProcessingContext); 
 }
 
 void UMassTestProcessorBase::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context)

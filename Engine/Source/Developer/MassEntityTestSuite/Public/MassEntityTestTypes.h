@@ -215,8 +215,10 @@ public:
 	 */
 	FMassExecuteFunction ForEachEntityChunkExecutionFunction;
 
-
 	void SetShouldAllowMultipleInstances(const bool bInShouldAllowDuplicated) { bAllowMultipleInstances = bInShouldAllowDuplicated; }
+
+	void SetUseParallelForEachEntityChunk(bool bEnable);
+	void TestExecute(TSharedPtr<FMassEntityManager>& EntityManager);
 
 	/** public on purpose, this is a test processor, no worries about access*/
 	FMassEntityQuery EntityQuery;
