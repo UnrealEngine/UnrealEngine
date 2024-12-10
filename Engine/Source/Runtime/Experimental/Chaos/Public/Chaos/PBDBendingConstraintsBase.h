@@ -411,6 +411,8 @@ protected:
 // Support run-time toggling on supported platforms in non-shipping configurations
 #if !INTEL_ISPC || (UE_BUILD_SHIPPING && !USE_ISPC_KERNEL_CONSOLE_VARIABLES_IN_SHIPPING)
 static constexpr bool bChaos_Bending_ISPC_Enabled = INTEL_ISPC && CHAOS_BENDING_ISPC_ENABLED_DEFAULT;
+static constexpr bool bChaos_Bending_ISPCUseHWGather = false;
 #else
 extern CHAOS_API bool bChaos_Bending_ISPC_Enabled;
+extern CHAOS_API bool bChaos_Bending_ISPCUseHWGather;
 #endif

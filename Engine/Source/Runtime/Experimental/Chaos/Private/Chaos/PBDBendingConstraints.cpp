@@ -9,7 +9,7 @@
 
 DECLARE_CYCLE_STAT(TEXT("Chaos PBD Bending Constraint"), STAT_PBD_Bending, STATGROUP_Chaos);
 
-#if INTEL_ISPC && !UE_BUILD_SHIPPING
+#if INTEL_ISPC
 static_assert(sizeof(ispc::FVector4f) == sizeof(Chaos::Softs::FPAndInvM), "sizeof(ispc::FVector4f) != sizeof(Chaos::Softs::FPAndInvM");
 static_assert(sizeof(ispc::FIntVector4) == sizeof(Chaos::TVec4<int32>), "sizeof(ispc::FIntVector4) != sizeof(Chaos::TVec4<int32>");
 #endif
@@ -169,14 +169,28 @@ void FPBDBendingConstraints::Apply(SolverParticlesOrRange& Particles, const FSol
 				{
 					const int32 ColorStart = ConstraintsPerColorStartIndex[ConstraintColorIndex];
 					const int32 ColorSize = ConstraintsPerColorStartIndex[ConstraintColorIndex + 1] - ColorStart;
-					ispc::ApplyBendingConstraints(
-						(ispc::FVector4f*)Particles.GetPAndInvM().GetData(),
-						(ispc::FIntVector4*)&Constraints.GetData()[ColorStart],
-						&RestAngles.GetData()[ColorStart],
-						&IsBuckled.GetData()[ColorStart],
-						ExpStiffnessValue,
-						ExpBucklingValue,
-						ColorSize);
+					if (bChaos_Bending_ISPCUseHWGather)
+					{
+						ispc::ApplyBendingConstraintsHWGather(
+							(ispc::FVector4f*)Particles.GetPAndInvM().GetData(),
+							(ispc::FIntVector4*)&Constraints.GetData()[ColorStart],
+							&RestAngles.GetData()[ColorStart],
+							&IsBuckled.GetData()[ColorStart],
+							ExpStiffnessValue,
+							ExpBucklingValue,
+							ColorSize);
+					}
+					else
+					{
+						ispc::ApplyBendingConstraints(
+							(ispc::FVector4f*)Particles.GetPAndInvM().GetData(),
+							(ispc::FIntVector4*)&Constraints.GetData()[ColorStart],
+							&RestAngles.GetData()[ColorStart],
+							&IsBuckled.GetData()[ColorStart],
+							ExpStiffnessValue,
+							ExpBucklingValue,
+							ColorSize);
+					}
 				}
 			}
 			else
@@ -203,18 +217,36 @@ void FPBDBendingConstraints::Apply(SolverParticlesOrRange& Particles, const FSol
 				{
 					const int32 ColorStart = ConstraintsPerColorStartIndex[ConstraintColorIndex];
 					const int32 ColorSize = ConstraintsPerColorStartIndex[ConstraintColorIndex + 1] - ColorStart;
-					ispc::ApplyBendingConstraintsWithMaps(
-						(ispc::FVector4f*)Particles.GetPAndInvM().GetData(),
-						(ispc::FIntVector4*)&Constraints.GetData()[ColorStart],
-						&RestAngles.GetData()[ColorStart],
-						&IsBuckled.GetData()[ColorStart],
-						StiffnessHasWeightMap,
-						StiffnessHasWeightMap ? &Stiffness.GetIndices().GetData()[ColorStart] : nullptr,
-						&Stiffness.GetTable().GetData()[0],
-						BucklingStiffnessHasWeightMap,
-						BucklingStiffnessHasWeightMap ? &BucklingStiffness.GetIndices().GetData()[ColorStart] : nullptr,
-						&BucklingStiffness.GetTable().GetData()[0],
-						ColorSize);
+					if (bChaos_Bending_ISPCUseHWGather)
+					{
+						ispc::ApplyBendingConstraintsWithMapsHWGather(
+							(ispc::FVector4f*)Particles.GetPAndInvM().GetData(),
+							(ispc::FIntVector4*)&Constraints.GetData()[ColorStart],
+							&RestAngles.GetData()[ColorStart],
+							&IsBuckled.GetData()[ColorStart],
+							StiffnessHasWeightMap,
+							StiffnessHasWeightMap ? &Stiffness.GetIndices().GetData()[ColorStart] : nullptr,
+							&Stiffness.GetTable().GetData()[0],
+							BucklingStiffnessHasWeightMap,
+							BucklingStiffnessHasWeightMap ? &BucklingStiffness.GetIndices().GetData()[ColorStart] : nullptr,
+							&BucklingStiffness.GetTable().GetData()[0],
+							ColorSize);
+					}
+					else
+					{
+						ispc::ApplyBendingConstraintsWithMaps(
+							(ispc::FVector4f*)Particles.GetPAndInvM().GetData(),
+							(ispc::FIntVector4*)&Constraints.GetData()[ColorStart],
+							&RestAngles.GetData()[ColorStart],
+							&IsBuckled.GetData()[ColorStart],
+							StiffnessHasWeightMap,
+							StiffnessHasWeightMap ? &Stiffness.GetIndices().GetData()[ColorStart] : nullptr,
+							&Stiffness.GetTable().GetData()[0],
+							BucklingStiffnessHasWeightMap,
+							BucklingStiffnessHasWeightMap ? &BucklingStiffness.GetIndices().GetData()[ColorStart] : nullptr,
+							&BucklingStiffness.GetTable().GetData()[0],
+							ColorSize);
+					}
 				}
 			}
 			else

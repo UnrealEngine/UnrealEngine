@@ -8,6 +8,9 @@
 #if !UE_BUILD_SHIPPING || USE_ISPC_KERNEL_CONSOLE_VARIABLES_IN_SHIPPING
 bool bChaos_Bending_ISPC_Enabled = CHAOS_BENDING_ISPC_ENABLED_DEFAULT;
 FAutoConsoleVariableRef CVarChaosBendingISPCEnabled(TEXT("p.Chaos.Bending.ISPC"), bChaos_Bending_ISPC_Enabled, TEXT("Whether to use ISPC optimizations in Bending constraints"));
+
+bool bChaos_Bending_ISPCUseHWGather = false;
+FAutoConsoleVariableRef CVarChaosTriangleMeshISPCUseHWGather(TEXT("p.Chaos.Bending.ISPCUseHWGather"), bChaos_Bending_ISPCUseHWGather, TEXT("Use (slower) HW gather when computing Bending constraints to see if this fixes the ISPC crash."));
 #endif
 
 static_assert(sizeof(ispc::FVector4f) == sizeof(Chaos::Softs::FPAndInvM), "sizeof(ispc::FVector4f) != sizeof(Chaos::Softs::FPAndInvM");
@@ -160,26 +163,55 @@ namespace Chaos::Softs
 		{
 			if (BucklingRatioWeighted.HasWeightMap())
 			{
-				ispc::InitBendingConstraintsIsBuckledWithMaps(
-					(const ispc::FVector3f*)InParticles.XArray().GetData(),
-					(const ispc::FIntVector4*)Constraints.GetData(),
-					RestAngles.GetData(),
-					IsBuckled.GetData(),
-					BucklingRatioWeighted.GetIndices().GetData(),
-					BucklingRatioWeighted.GetTable().GetData(),
-					Constraints.Num()
-				);
+				if (bChaos_Bending_ISPCUseHWGather)
+				{
+					ispc::InitBendingConstraintsIsBuckledWithMapsHWGather(
+						(const ispc::FVector3f*)InParticles.XArray().GetData(),
+						(const ispc::FIntVector4*)Constraints.GetData(),
+						RestAngles.GetData(),
+						IsBuckled.GetData(),
+						BucklingRatioWeighted.GetIndices().GetData(),
+						BucklingRatioWeighted.GetTable().GetData(),
+						Constraints.Num()
+					);
+				}
+				else
+				{
+					ispc::InitBendingConstraintsIsBuckledWithMaps(
+						(const ispc::FVector3f*)InParticles.XArray().GetData(),
+						(const ispc::FIntVector4*)Constraints.GetData(),
+						RestAngles.GetData(),
+						IsBuckled.GetData(),
+						BucklingRatioWeighted.GetIndices().GetData(),
+						BucklingRatioWeighted.GetTable().GetData(),
+						Constraints.Num()
+					);
+				}
 			}
 			else
 			{
-				ispc::InitBendingConstraintsIsBuckled(
-					(const ispc::FVector3f*)InParticles.XArray().GetData(),
-					(const ispc::FIntVector4*)Constraints.GetData(),
-					RestAngles.GetData(),
-					IsBuckled.GetData(),
-					(FSolverReal)BucklingRatioWeighted,
-					Constraints.Num()
-				);
+				if (bChaos_Bending_ISPCUseHWGather)
+				{
+					ispc::InitBendingConstraintsIsBuckledHWGather(
+						(const ispc::FVector3f*)InParticles.XArray().GetData(),
+						(const ispc::FIntVector4*)Constraints.GetData(),
+						RestAngles.GetData(),
+						IsBuckled.GetData(),
+						(FSolverReal)BucklingRatioWeighted,
+						Constraints.Num()
+					);
+				}
+				else
+				{
+					ispc::InitBendingConstraintsIsBuckled(
+						(const ispc::FVector3f*)InParticles.XArray().GetData(),
+						(const ispc::FIntVector4*)Constraints.GetData(),
+						RestAngles.GetData(),
+						IsBuckled.GetData(),
+						(FSolverReal)BucklingRatioWeighted,
+						Constraints.Num()
+					);
+				}
 			}
 		}
 		else
