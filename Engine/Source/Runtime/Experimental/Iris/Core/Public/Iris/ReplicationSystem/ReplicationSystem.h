@@ -722,6 +722,9 @@ public:
 	/** Collect relevant metrics that could be sent to analytics */
 	IRISCORE_API void CollectNetMetrics(UE::Net::FNetMetrics& OutNetMetrics) const;
 
+	/** Reset cached accumulated metrics */
+	IRISCORE_API void ResetNetMetrics();
+
 	IRISCORE_API UE::Net::FReplicationSystemDelegates& GetDelegates();
 
 public:
