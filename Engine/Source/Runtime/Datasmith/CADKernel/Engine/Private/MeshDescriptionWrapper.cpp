@@ -661,7 +661,7 @@ namespace UE::CADKernel::MeshUtilities
 							float MaxComponent = 0;
 							for (const FVertexInstanceID VertexInstanceID : CoincidentVertexInstanceIdSet)
 							{
-								FVector Normal = (FVector)Normals[VertexInstanceID];
+								FVector Normal = (FVector)VertexInstanceNormals[VertexInstanceID];
 								if (FMath::Abs(MaxComponent) < FMath::Abs(Normal[VertexIndex]))
 								{
 									MaxComponent = Normal[VertexIndex];
