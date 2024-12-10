@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "GenericPlatform/GenericPlatformStackWalk.h"
+#include "BuildSettings.h"
 #include "HAL/PlatformStackWalk.h"
 #include "Misc/ConfigCacheIni.h"
 #include "GenericPlatform/GenericPlatformCrashContext.h"
@@ -273,4 +274,36 @@ TArray<FProgramCounterSymbolInfo> FGenericPlatformStackWalk::GetStack(int32 Igno
 TMap<FName, FString> FGenericPlatformStackWalk::GetSymbolMetaData()
 {
 	return TMap<FName, FString>();
+}
+
+void FGenericPlatformStackWalk::CopyVirtualPathToLocal(char* Dest, int32 DestCapacity, const char* Source)
+{
+	const char* VfsPathsIt = BuildSettings::GetVfsPaths();
+	while (true)
+	{
+		const char* VirtualPath = VfsPathsIt;
+		const char* VirtualPathEnd = FCStringAnsi::Strchr(VirtualPath, ';');
+		if (!VirtualPathEnd)
+		{
+			break;
+		}
+
+		const char* LocalPath = VirtualPathEnd + 1;
+		const char* LocalPathEnd = FCStringAnsi::Strchr(LocalPath, ';');
+
+		int32 VirtualPathLen = int32(VirtualPathEnd - VirtualPath);
+
+		if (FCStringAnsi::Strncmp(Source, VirtualPath, VirtualPathLen) == 0)
+		{
+			int32 LocalPathLen = int32(LocalPathEnd - LocalPath);
+
+			FCStringAnsi::Strncpy(Dest, LocalPath, FMath::Min(DestCapacity, LocalPathLen+1));
+			FCStringAnsi::Strncat(Dest, Source + VirtualPathLen, DestCapacity);
+			return;
+		}
+
+		VfsPathsIt = LocalPathEnd + 1;
+	}
+
+	FCStringAnsi::Strncpy(Dest, Source, DestCapacity);
 }

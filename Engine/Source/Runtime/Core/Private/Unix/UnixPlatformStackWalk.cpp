@@ -464,7 +464,10 @@ namespace
 							}
 						}
 
-						Reader.ReadOffsetIntoMemory(out_SymbolInfo.Filename, sizeof(out_SymbolInfo.Filename), Current.FileRelativeOffset);
+						ANSICHAR TempFileName[sizeof(out_SymbolInfo.Filename)];
+						Reader.ReadOffsetIntoMemory(TempFileName, sizeof(TempFileName), Current.FileRelativeOffset);
+						FUnixPlatformStackWalk::CopyVirtualPathToLocal(out_SymbolInfo.Filename, sizeof(out_SymbolInfo.Filename), TempFileName);
+
 						Reader.ReadOffsetIntoMemory(out_SymbolInfo.FunctionName, sizeof(out_SymbolInfo.FunctionName), Current.SymbolRelativeOffset);
 						out_SymbolInfo.LineNumber = Current.LineNumber;
 

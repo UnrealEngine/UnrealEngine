@@ -323,6 +323,9 @@ struct FGenericPlatformStackWalk
 	 */
 	static CORE_API TMap<FName, FString> GetSymbolMetaData();
 
+	/** Converts virtual path to local and write local path to Dest. If no virtual path if sound, Source will be written */
+	static CORE_API void CopyVirtualPathToLocal(char* Dest, int32 DestCapacity, const char* Source);
+
 protected:
 
 	/** Returns true if non-monolithic builds should produce full callstacks in the log (and load all debug symbols) */

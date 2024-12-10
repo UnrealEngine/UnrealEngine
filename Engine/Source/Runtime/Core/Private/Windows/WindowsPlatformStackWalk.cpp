@@ -552,7 +552,7 @@ UE_AUTORTFM_ALWAYS_OPEN void FWindowsPlatformStackWalk::EnumerateSymbolInfosForP
 	ImageHelpLine.SizeOfStruct = sizeof(ImageHelpLine);
 	if (SymGetLineFromAddr64(ProcessHandle, ProgramCounter, (::DWORD*)&SymbolInfo.SymbolDisplacement, &ImageHelpLine))
 	{
-		FCStringAnsi::Strncpy(SymbolInfo.Filename, ImageHelpLine.FileName, FProgramCounterSymbolInfo::MAX_NAME_LENGTH);
+		CopyVirtualPathToLocal(SymbolInfo.Filename, FProgramCounterSymbolInfo::MAX_NAME_LENGTH, ImageHelpLine.FileName);
 		SymbolInfo.LineNumber = ImageHelpLine.LineNumber;
 	}
 
