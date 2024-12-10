@@ -798,6 +798,9 @@ protected:
 	/** @return True if a key is handled by an action binding */
 	ENGINE_API virtual bool IsKeyHandledByAction(FKey Key) const;
 
+	/** Retrieves the actions bound to the given input component which are triggered by a given key. */
+	ENGINE_API void GetActionsBoundToKey(UInputComponent* InputComponent, FKey Key, TArray<TSharedPtr<FInputActionBinding>>& Actions);
+
 private:
 
 	/** Gesture recognizer object */

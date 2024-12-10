@@ -2193,6 +2193,12 @@ bool UPlayerInput::IsKeyHandledByAction( FKey Key ) const
 	return false;
 }
 
+void UPlayerInput::GetActionsBoundToKey(UInputComponent* InputComponent, FKey Key, TArray<TSharedPtr<FInputActionBinding>>& Actions)
+{
+	InputComponent->ConditionalBuildKeyMap(this);
+	FGetActionsBoundToKey::Get(InputComponent, this, Key, Actions);
+}
+
 const TArray<FInputActionKeyMapping>& UPlayerInput::GetKeysForAction(const FName ActionName) const
 {
 	ConditionalBuildKeyMappings();
