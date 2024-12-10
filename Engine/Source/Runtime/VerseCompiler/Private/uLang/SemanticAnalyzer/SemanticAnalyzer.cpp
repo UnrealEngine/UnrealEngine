@@ -4911,16 +4911,34 @@ private:
                 {
                     // Look for overridden final members.
                     const CDefinition* OverriddenDefinition = Definition->GetOverriddenDefinition();
-                    if (OverriddenDefinition && OverriddenDefinition->IsFinal())
+                    if (OverriddenDefinition)
                     {
-                        AppendGlitch(
-                            *OverriddenDefinition->GetAstNode(),
-                            EDiagnostic::ErrSemantic_CannotOverrideFinalMember,
-                            CUTF8String(
-                                "Cannot define `%s` because it overrides `%s`, which has the `final` specifier.",
-                                GetQualifiedNameString(*Definition).AsCString(),
-                                GetQualifiedNameString(*OverriddenDefinition).AsCString()
-                            ));
+                        if (OverriddenDefinition->IsFinal())
+                        {
+                            AppendGlitch(
+                                *OverriddenDefinition->GetAstNode(),
+                                EDiagnostic::ErrSemantic_CannotOverrideFinalMember,
+                                CUTF8String(
+                                    "Cannot define `%s` because it overrides `%s`, which has the `final` specifier.",
+                                    GetQualifiedNameString(*Definition).AsCString(),
+                                    GetQualifiedNameString(*OverriddenDefinition).AsCString()
+                                ));
+                        }
+                        if (Class->_Superclass && Definition->IsNative() && OverriddenDefinition->_EnclosingScope.GetKind() == CScope::EKind::Interface)
+                        {
+                            const CInterface* Interface = static_cast<const CInterface*>(&OverriddenDefinition->_EnclosingScope);
+                            if (Class->_Superclass->_AllInheritedInterfaces.Contains(Interface))
+                            {
+                                AppendGlitch(
+                                    *Definition->GetAstNode(),
+                                    EDiagnostic::ErrSemantic_Unimplemented,
+                                    CUTF8String(
+                                        "Cannot define native data member `%s` as an override of interface data member '%s' since this isn't the first usage of the interface in the class hierarchy.",
+                                        GetQualifiedNameString(*Definition).AsCString(),
+                                        GetQualifiedNameString(*OverriddenDefinition).AsCString()
+                                    ));
+                            }
+                        }
                     }
                 }
 
