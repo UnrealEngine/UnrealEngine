@@ -305,8 +305,11 @@ void UMovementModeStateMachine::OnSimulationTick(USceneComponent* UpdatedCompone
 
 						if (!EvalResult.NextMode.IsNone())
 						{
-							TransitionToTrigger = Transition;
-							break;
+							if (EvalResult.NextMode != CurrentModeName || Transition->bAllowModeReentry)
+							{
+								TransitionToTrigger = Transition;
+								break;
+							}
 						}
 					}
 				}
@@ -321,8 +324,11 @@ void UMovementModeStateMachine::OnSimulationTick(USceneComponent* UpdatedCompone
 
 							if (!EvalResult.NextMode.IsNone())
 							{
-								TransitionToTrigger = Transition;
-								break;
+								if (EvalResult.NextMode != CurrentModeName || Transition->bAllowModeReentry)
+								{
+									TransitionToTrigger = Transition;
+									break;
+								}
 							}
 						}
 					}
@@ -654,7 +660,7 @@ FTransitionEvalResult UImmediateMovementModeTransition::OnEvaluate(const FSimula
 {
 	if (NextMode != NAME_None)
 	{
-		if (bShouldNextModeReenter)
+		if (bAllowModeReentry)
 		{
 			return FTransitionEvalResult(NextMode);
 		}
@@ -675,11 +681,11 @@ void UImmediateMovementModeTransition::OnTrigger(const FSimulationTickParams& Pa
 void UImmediateMovementModeTransition::SetNextMode(FName DesiredModeName, bool bShouldReenter)
 {
 	NextMode = DesiredModeName;
-	bShouldNextModeReenter = bShouldReenter;
+	bAllowModeReentry = bShouldReenter;
 }
 
 void UImmediateMovementModeTransition::Clear()
 {
 	NextMode = NAME_None;
-	bShouldNextModeReenter = false;
+	bAllowModeReentry = false;
 }

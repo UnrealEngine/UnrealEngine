@@ -13,6 +13,7 @@ const FTransitionEvalResult FTransitionEvalResult::NoTransition = FTransitionEva
 
 UBaseMovementModeTransition::UBaseMovementModeTransition(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
+	, bAllowModeReentry(false)
 {
 }
 

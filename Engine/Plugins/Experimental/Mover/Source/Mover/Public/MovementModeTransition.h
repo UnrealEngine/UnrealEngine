@@ -64,6 +64,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = Mover, meta = (MustImplement = "/Script/Mover.MovementSettingsInterface"))
 	TArray<TSubclassOf<UObject>> SharedSettingsClasses;
 
+	/** Whether this transition should reenter a mode if it evaluates true and wants to transition into a mode the actor is already in */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = Mover)
+	bool bAllowModeReentry;
+	
 protected:
 	virtual void OnRegistered();
 

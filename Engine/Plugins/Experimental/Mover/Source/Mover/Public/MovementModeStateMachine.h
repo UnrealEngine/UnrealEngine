@@ -132,9 +132,8 @@ private:
 
 
 	 FName GetNextModeName() const { return NextMode; }
-	 bool ShouldReenter() const { return bShouldNextModeReenter; }
+	 bool ShouldReenter() const { return bAllowModeReentry; }
 
  private:
 	 FName NextMode = NAME_None;
-	 bool bShouldNextModeReenter = false;
  };
