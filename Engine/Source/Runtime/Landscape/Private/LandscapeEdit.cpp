@@ -858,6 +858,7 @@ void ALandscapeProxy::UpdateAllComponentMaterialInstances(FMaterialUpdateContext
 		Component->UpdateMaterialInstances(InOutMaterialContext, InOutRecreateRenderStateContext);
 	}
 
+	UpdateNaniteMaterials();
 }
 
 void ALandscapeProxy::UpdateNaniteMaterials()

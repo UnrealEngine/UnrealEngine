@@ -523,9 +523,9 @@ void ULandscapeNaniteComponent::UpdateMaterials()
 	for (int32 SourceComponentIndex = 0; SourceComponentIndex < SourceLandscapeComponents.Num(); ++SourceComponentIndex)
 	{
 		TObjectPtr<ULandscapeComponent>* SourceLandscapeComponent = Algo::Find(LandscapeComponents, SourceLandscapeComponents[SourceComponentIndex]);
-		if (SourceLandscapeComponent)
+		if (SourceLandscapeComponent && (*SourceLandscapeComponent)->GetMaterialInstanceCount() > 0)
 		{
-			GetStaticMesh()->SetMaterial(SourceComponentIndex,  (*SourceLandscapeComponent)->GetMaterial(0));	
+			GetStaticMesh()->SetMaterial(SourceComponentIndex, (*SourceLandscapeComponent)->GetMaterialInstance(0));
 		}
 	}
 }
