@@ -329,7 +329,7 @@ void SDocumentationToolTip::AddDocumentation(TSharedPtr< SVerticalBox > Vertical
 			[
 				SNew(STextBlock)
 					.Text(FText::FromString(DocumentationLink + OptionalExcerptName))
-					.TextStyle(FAppStyle::Get(), "Documentation.SDocumentationTooltip")
+					.TextStyle(FAppStyle::Get(), "Documentation.Text")
 			];
 
 			if (!DocumentationPage->HasExcerpt(ExcerptName) && FSlateApplication::Get().SupportsSourceAccess())

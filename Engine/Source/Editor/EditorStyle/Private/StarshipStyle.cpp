@@ -3110,7 +3110,7 @@ void FStarshipEditorStyle::FStyle::SetupTutorialStyles()
 	{
 		const FTextBlockStyle DocumentationTooltipText = FTextBlockStyle( NormalText )
 			.SetFont( DEFAULT_FONT( "Regular", 9 ) )
-			.SetColorAndOpacity( FLinearColor::White );
+			.SetColorAndOpacity( FLinearColor::Black );
 		Set("Documentation.SDocumentationTooltip", FTextBlockStyle(DocumentationTooltipText));
 
 		const FTextBlockStyle DocumentationTooltipTextSubdued = FTextBlockStyle( NormalText )
