@@ -1755,10 +1755,13 @@ void SNodePanel::ChangeZoomLevel(int32 ZoomLevelDelta, const FVector2D& WidgetSp
 
 	const int32 DefaultZoomLevel = ZoomLevels->GetDefaultZoomLevel();
 	const int32 NumZoomLevels = ZoomLevels->GetNumZoomLevels();
+	EGraphZoomLimitHandling ZoomLimitHandling = ZoomLevels->GetZoomLimitHandling();
 
+	bool bAllowLimitBreak = (bOverrideZoomLimiting && ZoomLimitHandling == EGraphZoomLimitHandling::Default) || ZoomLimitHandling == EGraphZoomLimitHandling::AllowLimitBreak;
 	const bool bAllowFullZoomRange =
 		// To zoom in past 1:1 the user must press control
-		(ZoomLevel == DefaultZoomLevel && ZoomLevelDelta > 0 && bOverrideZoomLimiting) ||
+		(ZoomLevel == DefaultZoomLevel && ZoomLevelDelta > 0 && bAllowLimitBreak)
+			 ||
 		// If they are already zoomed in past 1:1, user may zoom freely
 		(ZoomLevel > DefaultZoomLevel);
 

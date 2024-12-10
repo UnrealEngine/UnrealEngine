@@ -46,6 +46,7 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SPanel.h"
 #include "Widgets/SWidget.h"
+#include "SNodePanel.generated.h"
 
 class FActiveTimerHandle;
 class FReferenceCollector;
@@ -86,6 +87,17 @@ namespace EGraphRenderingLOD
 		FullyZoomedIn,
 	};
 }
+
+UENUM()
+enum class EGraphZoomLimitHandling : uint8
+{
+	/** By default, hold down Ctrl to break past the zoom limit. */
+	Default,
+	/** Always allow breaking through the zoom limit. */
+	AllowLimitBreak,
+	/** Never allow breaking through the zoom limit. */
+	DisallowLimitBreak
+};
 
 // Context passed in when getting popup info
 struct FNodeInfoContext
@@ -212,6 +224,8 @@ struct FZoomLevelsContainer
 	 */
 	virtual EGraphRenderingLOD::Type	GetLOD(int32 InZoomLevel) const = 0;
 
+	virtual EGraphZoomLimitHandling GetZoomLimitHandling() const { return EGraphZoomLimitHandling::Default; }
+	
 	// Necessary for Mac OS X to compile 'delete <pointer_to_this_object>;'
 	virtual ~FZoomLevelsContainer( void ) {};
 };
