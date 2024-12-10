@@ -54,6 +54,20 @@ void FAnimNode_EvaluationNotifies::GetEvaluationNotifiesFromAnimation(const UAni
 void FAnimNode_EvaluationNotifies::UpdateInternal(const FAnimationUpdateContext& Context)
 {
 	FAnimNode_SkeletalControlBase::UpdateInternal(Context);
+	
+	const bool bJustBecameRelevant = !UpdateCounter.WasSynchronizedCounter(Context.AnimInstanceProxy->GetUpdateCounter());
+	UpdateCounter.SynchronizeWith(Context.AnimInstanceProxy->GetUpdateCounter());
+
+	if (bJustBecameRelevant)
+	{
+		// clear state on become relevant in case there's any left over evaluation notifies from last time
+		CurrentSequence = nullptr;
+		Tags.Empty();
+	}
+
+	TRACE_ANIM_NODE_VALUE(Context, TEXT("Asset"), CurrentAnimAsset);
+	TRACE_ANIM_NODE_VALUE(Context, TEXT("Playback Time"), CurrentAnimAssetTime);
+	TRACE_ANIM_NODE_VALUE(Context, TEXT("Mirrored"), CurrentAnimAssetMirrored);
 
 	if (UE::AnimationWarping::FRootOffsetProvider* RootOffsetProvider = Context.GetMessage<UE::AnimationWarping::FRootOffsetProvider>())
 	{

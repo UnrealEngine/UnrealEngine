@@ -81,4 +81,7 @@ private:
 	TObjectPtr<const UAnimSequenceBase> CurrentSequence = nullptr;
 
 	static TMap<UClass*, UScriptStruct*> NotifyEvaluationHandlerMap;
+
+	// Update Counter for detecting being relevant
+	FGraphTraversalCounter UpdateCounter;
 };

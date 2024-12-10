@@ -116,6 +116,7 @@ struct FAlignmentNotifyInstance : public FEvaluationNotifyInstance
 	
 	FBoneReference AlignBone;
 	bool bFirstFrame = true;
+	float ActualStartTime = 0;
 
 	FTransform StartingRootTransform;
 	FTransform TargetTransform;
