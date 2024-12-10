@@ -688,6 +688,7 @@ public:
 
 			UWorld* World = ViewportClient->GetScene()->GetWorld();
 			
+			TArray<ALandscapeProxy*> ModifiedProxies;
 			TArray<ULandscapeComponent*> NewComponents;
 			LandscapeInfo->Modify();
 			ULandscapeSubsystem* LandscapeSubsystem = World->GetSubsystem<ULandscapeSubsystem>();
@@ -722,6 +723,8 @@ public:
 
 							LandscapeInfo->XYtoComponentMap.Add(FIntPoint(ComponentIndexX, ComponentIndexY), LandscapeComponent);
 							LandscapeInfo->XYtoAddCollisionMap.Remove(FIntPoint(ComponentIndexX, ComponentIndexY));
+
+							ModifiedProxies.AddUnique(LandscapeProxy);
 						}
 					}
 				}
@@ -762,7 +765,7 @@ public:
 
 					for (const FLandscapeLayer& Layer : Landscape->GetLayers())
 					{
-						// Since we do not share heightmap when adding new component, we will provided the required array, but they will only be used for 1 component
+						// Since we do not share heightmap when adding new component, we will provide the required array, but they will only be used for 1 component
 						TMap<UTexture2D*, UTexture2D*> CreatedHeightmapTextures;
 						NewComponent->AddDefaultLayerData(Layer.Guid, ComponentsUsingHeightmap, CreatedHeightmapTextures);
 					}
@@ -891,6 +894,12 @@ public:
 						LandscapeInfo->UpdateAddCollision(FIntPoint(ComponentIndexX, ComponentIndexY));
 					}
 				}
+			}
+
+			for (ALandscapeProxy* ModifiedProxy : ModifiedProxies)
+			{
+				// Make sure the proxy has an appropriate value for bHasLayersContent after this component creation : 
+				ModifiedProxy->UpdateCachedHasLayersContent();
 			}
 
 			if (Landscape)

@@ -4156,6 +4156,16 @@ void ALandscapeProxy::PostLoad()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(ALandscapeProxy::PostLoad);
 
+#if WITH_EDITOR
+	// Fix up bHasLayersContent if needed : there was a point where there was a missing call (when adding new components) that was leading to  it not being 
+	//  properly updated even though there was some layer content. We need to fix it now, so that we don't attempt to migrate data from non-edit layers to 
+	//  edit layers later on, since that would stomp the edit layer data : 
+	if (!bHasLayersContent && !LandscapeComponents.IsEmpty() && (LandscapeComponents[0] != nullptr) && LandscapeComponents[0]->HasLayersData())
+	{
+		bHasLayersContent = true;
+	}
+#endif // WITH_EDITOR
+
 	// save the load time state of layers content before doing anything else (specifically FixupSharedData can stomp it)
 	bHadLayersContentAtPostLoadTime = bHasLayersContent;
 
