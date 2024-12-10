@@ -5397,8 +5397,8 @@ void FEditorFileUtils::GetDirtyContentPackages(TArray<UPackage*>& OutDirtyPackag
 		bShouldIgnorePackage |= Package == GetTransientPackage();
 		// Don't try to save packages with the RF_Transient flag
 		bShouldIgnorePackage |= Package->HasAnyFlags(RF_Transient);
-		// Ignore PIE packages, or packages containing map data
-		bShouldIgnorePackage |= Package->HasAnyPackageFlags(PKG_PlayInEditor | PKG_ContainsMapData);
+		// Ignore UHT/Verse generated packages, PIE packages, or packages containing map data
+		bShouldIgnorePackage |= Package->HasAnyPackageFlags(PKG_CompiledIn | PKG_PlayInEditor | PKG_ContainsMapData);
 		// Ignore packages that haven't been modified.
 		bShouldIgnorePackage |= !Package->IsDirty();
 
