@@ -2585,7 +2585,8 @@ protected:
 		TArrayView<FViewInfo> InViews,
 		const FSceneTextures& SceneTextures,
 		EVelocityPass VelocityPass,
-		bool bForceVelocity);
+		bool bForceVelocity,
+		bool bBindRenderTarget = true);
 
 	void RenderMeshDistanceFieldVisualization(FRDGBuilder& GraphBuilder, const FMinimalSceneTextures& SceneTextures);
 
