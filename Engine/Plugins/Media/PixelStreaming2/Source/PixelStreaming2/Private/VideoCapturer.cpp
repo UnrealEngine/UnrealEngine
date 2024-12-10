@@ -9,6 +9,7 @@
 #include "PixelCaptureCapturerI420ToRHI.h"
 #include "PixelCaptureCapturerNV12ToRHI.h"
 #include "PixelCaptureCapturerRHI.h"
+#include "PixelCaptureCapturerRHINoCopy.h"
 #include "PixelCaptureCapturerRHIRDG.h"
 #include "PixelCaptureCapturerRHIToI420CPU.h"
 #include "PixelStreaming2PluginSettings.h"
@@ -150,13 +151,22 @@ namespace UE::PixelStreaming2
 			switch (FinalFormat)
 			{
 				case PixelCaptureBufferFormat::FORMAT_RHI:
-					if(UPixelStreaming2PluginSettings::CVarCaptureUseFence.GetValueOnAnyThread())
+					if (VideoProducer->IsFrameAlreadyCopied() && FinalScale == 1.0 && UE::PixelStreaming2::GetSimulcastParameters().Num() == 1)
 					{
-						return FPixelCaptureCapturerRHI::Create(FinalScale);
+						// If we only have a single layer (and it's scale is 1), we can use the no copy capturer
+						// as we know the output from the media capture will already be the correct format and scale
+						return FPixelCaptureCapturerRHINoCopy::Create(FinalScale);
 					}
-					else 
+					else
 					{
-						return FPixelCaptureCapturerRHIRDG::Create(FinalScale);
+						if (UPixelStreaming2PluginSettings::CVarCaptureUseFence.GetValueOnAnyThread())
+						{
+							return FPixelCaptureCapturerRHI::Create(FinalScale);
+						}
+						else
+						{
+							return FPixelCaptureCapturerRHIRDG::Create(FinalScale);
+						}
 					}
 				case PixelCaptureBufferFormat::FORMAT_I420:
 					return FPixelCaptureCapturerRHIToI420CPU::Create(FinalScale);

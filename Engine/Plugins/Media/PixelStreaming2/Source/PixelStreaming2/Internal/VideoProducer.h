@@ -21,6 +21,8 @@ namespace UE::PixelStreaming2
 
 		virtual FString ToString() override;
 
+		virtual bool IsFrameAlreadyCopied() { return false; }
+
 	protected:
 		FVideoProducer() = default;
 	};

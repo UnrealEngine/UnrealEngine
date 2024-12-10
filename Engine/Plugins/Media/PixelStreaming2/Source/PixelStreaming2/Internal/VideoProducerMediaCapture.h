@@ -54,6 +54,8 @@ namespace UE::PixelStreaming2
 
 		virtual FString ToString() override;
 
+		virtual bool IsFrameAlreadyCopied() override { return true; }
+
 	protected:
 		void StartActiveViewportCapture();
 		void LateStartActiveViewportCapture();
@@ -62,7 +64,6 @@ namespace UE::PixelStreaming2
 		FVideoProducerMediaCapture() = default;
 		FVideoProducerMediaCapture(TObjectPtr<UPixelStreaming2MediaIOCapture> MediaCapture);
 
-		void CreateDefaultActiveViewportMediaCapture();
 		void OnCaptureActiveViewportStateChanged();
 
 	private:
