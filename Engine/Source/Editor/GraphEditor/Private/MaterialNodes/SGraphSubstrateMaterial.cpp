@@ -9,6 +9,10 @@
 #include "MaterialGraph/MaterialGraphSchema.h"
 #include "Materials/MaterialExpression.h"
 #include "Materials/MaterialExpressionSubstrate.h"
+#include "Materials/MaterialExpressionFunctionInput.h"
+#include "Materials/MaterialExpressionFunctionOutput.h"
+#include "Materials/MaterialExpressionMaterialFunctionCall.h"
+
 #include "SGraphPin.h"
 #include "Math/Color.h"
 #include "Styling/StyleColors.h"
@@ -307,6 +311,17 @@ void FSubstrateWidget::GetPinColor(TSharedPtr<SGraphPin>& Out, const UMaterialGr
 		{
 			bHasColorModifier = true;
 			ColorModifier = Color1;
+		}
+	}
+	else if (InNode->MaterialExpression->IsA(UMaterialExpressionMaterialFunctionCall::StaticClass()) ||
+			 InNode->MaterialExpression->IsA(UMaterialExpressionFunctionInput::StaticClass()) ||
+			 InNode->MaterialExpression->IsA(UMaterialExpressionFunctionOutput::StaticClass()))
+	{
+		const uint32 PinType = UMaterialGraphSchema::GetMaterialValueType(Pin);
+		if ((Out->GetDirection() == EGPD_Input || Out->GetDirection() == EGPD_Output) && (PinType & MCT_Substrate) != 0)
+		{
+			bHasColorModifier = true;
+			ColorModifier = FSubstrateWidget::GetConnectionColor();
 		}
 	}
 
