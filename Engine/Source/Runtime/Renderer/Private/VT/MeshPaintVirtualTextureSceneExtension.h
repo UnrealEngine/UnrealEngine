@@ -9,10 +9,11 @@ class FMeshPaintVirtualTextureSceneExtension : public ISceneExtension
 	DECLARE_SCENE_EXTENSION(RENDERER_API, FMeshPaintVirtualTextureSceneExtension);
 
 public:
+	using ISceneExtension::ISceneExtension;
+
 	static bool ShouldCreateExtension(FScene& Scene);
 
 	//~ Begin ISceneExtension Interface.
-	virtual void InitExtension(FScene& InScene) override;
 	virtual ISceneExtensionRenderer* CreateRenderer(const FEngineShowFlags& EngineShowFlags) override;
 	//~ End ISceneExtension Interface.
 

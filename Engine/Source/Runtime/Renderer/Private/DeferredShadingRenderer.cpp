@@ -106,6 +106,7 @@
 #include "GenerateMips.h"
 #include "Froxel/Froxel.h"
 #include "ViewData.h"
+#include "SceneCulling/SceneCullingRenderer.h"
 
 #if !UE_BUILD_SHIPPING
 #include "RenderCaptureInterface.h"
@@ -383,7 +384,6 @@ const TCHAR* GetDepthPassReason(bool bDitheredLODTransitionsUseStencil, EShaderP
 FDeferredShadingSceneRenderer::FDeferredShadingSceneRenderer(const FSceneViewFamily* InViewFamily, FHitProxyConsumer* HitProxyConsumer)
 	: FSceneRenderer(InViewFamily, HitProxyConsumer)
 	, DepthPass(GetDepthPassInfo(Scene))
-	, SceneCullingRenderer(*Scene->SceneCulling, *this)
 	, bAreLightsInLightGrid(false)
 {
 	ViewPipelineStates.SetNum(AllViews.Num());
@@ -1372,7 +1372,7 @@ void FDeferredShadingSceneRenderer::RenderNanite(FRDGBuilder& GraphBuilder, cons
 					!bIsEarlyDepthComplete ? View.PrevViewInfo.NaniteHZB : View.PrevViewInfo.HZB
 				);
 
-				FSceneInstanceCullingQuery *SceneInstanceCullQuery = SceneCullingRenderer.CullInstances(GraphBuilder, ViewsToRenderCullingVolumes);
+				FSceneInstanceCullingQuery *SceneInstanceCullQuery = GetSceneExtensionsRenderers().GetRenderer<FSceneCullingRenderer>().CullInstances(GraphBuilder, ViewsToRenderCullingVolumes);
 				NaniteRenderer->DrawGeometry(
 					Scene->NaniteRasterPipelines[ENaniteMeshPass::BasePass],
 					RasterResults.VisibilityQuery,
@@ -1816,8 +1816,6 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			Scene->GPUScene.DebugRender(GraphBuilder, GetSceneUniforms(), View);
 		}
 
-		SceneCullingRenderer.DebugRender(GraphBuilder, Views);
-
 		// Must be called after all views have flushed the dynamic primitives.
 		ViewDataManager.InitInstanceState(GraphBuilder);
 
@@ -1826,6 +1824,12 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			FViewInfo& View = Views[0];
 			Scene->UpdatePhysicsField(GraphBuilder, View);
 		}
+	}
+
+
+	if (FSceneCullingRenderer* SceneCullingRenderer = GetSceneExtensionsRenderers().GetRendererPtr<FSceneCullingRenderer>())
+	{
+		SceneCullingRenderer->DebugRender(GraphBuilder, Views);
 	}
 
 	//SceneCullingInfo.SceneUniformBuffer = GetSceneUniforms().GetBuffer(GraphBuilder);

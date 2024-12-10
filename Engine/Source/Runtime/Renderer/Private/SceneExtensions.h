@@ -25,11 +25,18 @@ public:
 	// default fallback static method that can be overridden in child classes to predicate the creation of the extension
 	static bool ShouldCreateExtension(FScene& Scene) { return true; }
 
+	explicit ISceneExtension(FScene& InScene) : Scene(InScene) {}
 	virtual ~ISceneExtension() {}
 
-	virtual void InitExtension(FScene& InScene) = 0;
+	/**
+	 * InitExtension is called after _all_ scene extensions have been created, and an extension can therefore query for other extensions here.
+	 */
+	virtual void InitExtension(FScene& InScene) { };
 	virtual ISceneExtensionUpdater* CreateUpdater() { return nullptr; }
 	virtual ISceneExtensionRenderer* CreateRenderer(const FEngineShowFlags& EngineShowFlags) { return nullptr; }
+
+protected:
+	FScene& Scene;
 };
 
 /** Abstract interface to receive change sets to perform updates based on scene primitive data. */
@@ -309,7 +316,7 @@ public:
 		{
 			return nullptr;
 		}
-		return new TDerivedExtension();
+		return new TDerivedExtension(Scene);
 	}
 };
 

@@ -127,8 +127,6 @@ bool FAnimBankTransformProvider::ShouldCreateExtension(FScene& InScene)
 
 void FAnimBankTransformProvider::InitExtension(FScene& InScene)
 {
-	Scene = &InScene;
-
 	if (auto TransformProvider = InScene.GetExtensionPtr<FSkinningTransformProvider>())
 	{
 		// Register GPU animation bank transform provider

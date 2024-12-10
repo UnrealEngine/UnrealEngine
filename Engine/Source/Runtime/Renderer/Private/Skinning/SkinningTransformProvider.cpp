@@ -13,11 +13,6 @@ bool FSkinningTransformProvider::ShouldCreateExtension(FScene& InScene)
 	return NaniteSkinnedMeshesSupported() && DoesRuntimeSupportNanite(GetFeatureLevelShaderPlatform(InScene.GetFeatureLevel()), true, true);
 }
 
-void FSkinningTransformProvider::InitExtension(FScene& InScene)
-{
-	Scene = &InScene;
-}
-
 void FSkinningTransformProvider::RegisterProvider(const FSkinningTransformProvider::FProviderId& Id, const FOnProvideTransforms& Delegate)
 {
 #if DO_CHECK

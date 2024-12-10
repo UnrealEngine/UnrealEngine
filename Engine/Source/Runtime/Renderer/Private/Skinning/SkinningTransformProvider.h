@@ -55,9 +55,9 @@ public:
 	DECLARE_DELEGATE_OneParam(FOnProvideTransforms, FProviderContext&);
 
 public:
-	static bool ShouldCreateExtension(FScene& InScene);
+	using ISceneExtension::ISceneExtension;
 
-	virtual void InitExtension(FScene& InScene) override;
+	static bool ShouldCreateExtension(FScene& InScene);
 
 	RENDERER_API void RegisterProvider(const FProviderId& Id, const FOnProvideTransforms& Delegate);
 	RENDERER_API void UnregisterProvider(const FProviderId& Id);
@@ -88,8 +88,6 @@ private:
 	};
 
 	TArray<FTransformProvider> Providers;
-
-	const FScene* Scene = nullptr;
 };
 
 RENDERER_API const FSkinningTransformProvider::FProviderId& GetRefPoseProviderId();

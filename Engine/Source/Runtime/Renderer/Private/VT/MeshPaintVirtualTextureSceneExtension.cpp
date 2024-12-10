@@ -15,10 +15,6 @@ bool FMeshPaintVirtualTextureSceneExtension::ShouldCreateExtension(FScene& InSce
 	return MeshPaintVirtualTexture::IsSupported(InScene.GetShaderPlatform());
 }
 
-void FMeshPaintVirtualTextureSceneExtension::InitExtension(FScene& InScene)
-{
-}
-
 ISceneExtensionRenderer* FMeshPaintVirtualTextureSceneExtension::CreateRenderer(const FEngineShowFlags& EngineShowFlags)
 {
 	return new FRenderer;

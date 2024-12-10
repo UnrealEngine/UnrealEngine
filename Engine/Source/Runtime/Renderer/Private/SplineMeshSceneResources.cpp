@@ -534,7 +534,7 @@ void FSplineMeshSceneUpdater::AddUpdatePass(
 		UpdateRequestBuffer = GSystemTextures.GetDefaultStructuredBuffer<uint32>(GraphBuilder);
 	}
 
-	FScene& Scene = *SceneData->Scene;
+	FScene& Scene = SceneData->Scene;
 	auto* PassParameters = GraphBuilder.AllocParameters<FSplineMeshTextureFillCS::FParameters>();
 
 	PassParameters->Scene = SceneUniforms.GetBuffer(GraphBuilder);

@@ -263,6 +263,7 @@ static TAutoConsoleVariable<int32> CVarSceneCullingLogBuild(
 #define BUILDER_LOG_LIST_APPEND(...)
 #endif
 
+IMPLEMENT_SCENE_EXTENSION(FSceneCulling);
 
 /**
  * This conditional may need to move later, e.g, for when preparing data upstream.
@@ -270,6 +271,12 @@ static TAutoConsoleVariable<int32> CVarSceneCullingLogBuild(
 static bool UseSceneCulling(EShaderPlatform ShaderPlatform)
 {
 	return UseNanite(ShaderPlatform);
+}
+
+bool FSceneCulling::ShouldCreateExtension(FScene& Scene)
+{
+	// Create the extension if Nanite is supported by the platform, we don't have a system for toggling scene extensions without re-creating the scene.
+	return DoesPlatformSupportNanite(GetFeatureLevelShaderPlatform(Scene.GetFeatureLevel()));
 }
 
 // doesn't exist in the global definitions for some reason
@@ -2767,7 +2774,7 @@ void FSceneCulling::PublishStats()
 }
 
 FSceneCulling::FSceneCulling(FScene& InScene)
-	: Scene(InScene)
+	: ISceneExtension(InScene)
 	, bIsEnabled(UseSceneCulling(Scene.GetShaderPlatform()))
 	, SpatialHash( CVarSceneCullingMinCellSize.GetValueOnAnyThread(), CVarSceneCullingMaxCellSize.GetValueOnAnyThread())
 	, CellHeadersBuffer(16, TEXT("SceneCulling.CellHeaders"))
@@ -2785,23 +2792,23 @@ FSceneCulling::FSceneCulling(FScene& InScene)
 #endif
 }
 
-FSceneCulling::FUpdater::~FUpdater()
-{
-	if (Implementation != nullptr)
-	{
-		PostUpdateTaskHandle.Wait();
-		delete Implementation;
-	}
+ISceneExtensionUpdater* FSceneCulling::CreateUpdater() 
+{ 
+	return new FUpdater(*this); 
 }
 
-FSceneCulling::FUpdater &FSceneCulling::BeginUpdate(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniformBuffer, bool bAnySceneUpdatesExpected)
-{	
-	if (Updater.Implementation != nullptr)
-	{
-		Updater.FinalizeAndClear(GraphBuilder, SceneUniformBuffer, false);
-	}
+ISceneExtensionRenderer* FSceneCulling::CreateRenderer(const FEngineShowFlags& EngineShowFlags) 
+{ 
+	return new FSceneCullingRenderer(*this); 
+}
 
-	check(Updater.Implementation == nullptr);
+FSceneCulling::FUpdater::~FUpdater()
+{
+}
+
+bool FSceneCulling::BeginUpdate(FRDGBuilder& GraphBuilder, bool bAnySceneUpdatesExpected)
+{	
+	check(!ActiveUpdaterImplementation.IsValid());
 
 #if (!(UE_BUILD_SHIPPING || UE_BUILD_TEST))
 	if (bIsEnabled && !UseNanite(Scene.GetShaderPlatform()))
@@ -2822,93 +2829,100 @@ FSceneCulling::FUpdater &FSceneCulling::BeginUpdate(FRDGBuilder& GraphBuilder, F
 
 	if (bIsEnabled)
 	{
-		Updater.Implementation = new FSceneCullingBuilder(*this, bAnySceneUpdatesExpected);
+		ActiveUpdaterImplementation = MakePimpl<FSceneCullingBuilder>(*this, bAnySceneUpdatesExpected);
 	}
 	else
 	{
 		Empty();
 	}
-	return Updater;
+
+	return bIsEnabled;
 }
 
-void FSceneCulling::FUpdater::OnPreSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePreUpdateChangeSet& ScenePreUpdateData)
+void FSceneCulling::FUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePreUpdateChangeSet& ChangeSet, FSceneUniformBuffer& SceneUniforms)
 {
 	LLM_SCOPE_BYTAG(SceneCulling);
 
-	if (Implementation == nullptr)
+	SceneCulling.FinalizeUpdateAndClear(GraphBuilder, SceneUniforms, false);
+
+	// TODO:
+	bool bAnySceneUpdatesQueued = true;
+
+	if (SceneCulling.BeginUpdate(GraphBuilder, bAnySceneUpdatesQueued))
+	{
+		SC_DETAILED_LOGGING_SCOPE(SceneCulling.ActiveUpdaterImplementation);
+
+		// Handle all removed primitives 
+		// Step 1. Mark all removed instances
+#if SC_ALLOW_ASYNC_TASKS
+		PreUpdateTaskHandle = GraphBuilder.AddSetupTask([this, ChangeSet]()
+#endif
+		{
+			SCOPED_NAMED_EVENT(SceneCulling_Update, FColor::Emerald);
+			SCOPE_CYCLE_COUNTER(STAT_SceneCulling_Update_Pre);
+			BUILDER_LOG_SCOPE("OnPreSceneUpdate: %d", ScenePreUpdateData.RemovedPrimitiveIds.Num());
+			CSV_SCOPED_TIMING_STAT(SceneCulling, PreSceneUpdate);
+			check(DebugTaskCounter++ == 0);
+			SceneCulling.ActiveUpdaterImplementation->ProcessPreSceneUpdate(ChangeSet);
+			check(--DebugTaskCounter == 0);
+		}
+#if SC_ALLOW_ASYNC_TASKS
+		, SceneCulling.bUseAsyncUpdate);
+#endif
+	}
+}
+
+void FSceneCulling::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePostUpdateChangeSet& ChangeSet)
+{
+	LLM_SCOPE_BYTAG(SceneCulling);
+
+	if (!SceneCulling.ActiveUpdaterImplementation.IsValid())
 	{
 		return;
 	}
-	SC_DETAILED_LOGGING_SCOPE(Implementation);
-
-	// Handle all removed primitives 
-	// Step 1. Mark all removed instances
-#if SC_ALLOW_ASYNC_TASKS
-	PreUpdateTaskHandle = GraphBuilder.AddSetupTask([this, ScenePreUpdateData]()
-#endif
-	{
-		SCOPED_NAMED_EVENT(SceneCulling_Update, FColor::Emerald);
-		SCOPE_CYCLE_COUNTER(STAT_SceneCulling_Update_Pre);
-		BUILDER_LOG_SCOPE("OnPreSceneUpdate: %d", ScenePreUpdateData.RemovedPrimitiveIds.Num());
-		CSV_SCOPED_TIMING_STAT(SceneCulling, PreSceneUpdate);
-		check(DebugTaskCounter++ == 0);
-		Implementation->ProcessPreSceneUpdate(ScenePreUpdateData);
-		check(--DebugTaskCounter == 0);
-	}
-#if SC_ALLOW_ASYNC_TASKS
-	, Implementation->SceneCulling.bUseAsyncUpdate);
-#endif
-
-	// Updated primitives are not handled here (state-caching allows deferring those until the post update)
-}
-
-void FSceneCulling::FUpdater::OnPostSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePostUpdateChangeSet& ScenePostUpdateData)
-{
-	LLM_SCOPE_BYTAG(SceneCulling);
-
-	if (Implementation == nullptr)
-	{
-		return;
-	}
-	SC_DETAILED_LOGGING_SCOPE(Implementation);
+	SC_DETAILED_LOGGING_SCOPE(SceneCulling.ActiveUpdaterImplementation);
 
 #if SC_ALLOW_ASYNC_TASKS
-	PostUpdateTaskHandle = GraphBuilder.AddSetupTask([this, ScenePostUpdateData]()
+	check(SceneCulling.PostUpdateTaskHandle.IsCompleted());
+	SceneCulling.PostUpdateTaskHandle = GraphBuilder.AddSetupTask([this, ChangeSet]()
 #endif
 	{
 		check(DebugTaskCounter++ == 0);
-		Implementation->ProcessPostSceneUpdate(ScenePostUpdateData);
+		SceneCulling.ActiveUpdaterImplementation->ProcessPostSceneUpdate(ChangeSet);
 		check(--DebugTaskCounter == 0);
 	}
 #if SC_ALLOW_ASYNC_TASKS
-	, nullptr, TArray<UE::Tasks::FTask>{ PreUpdateTaskHandle }, UE::Tasks::ETaskPriority::Normal, Implementation->SceneCulling.bUseAsyncUpdate);
+	, nullptr, TArray<UE::Tasks::FTask>{ PreUpdateTaskHandle }, UE::Tasks::ETaskPriority::Normal, SceneCulling.bUseAsyncUpdate);
 #endif
 }
 
-void FSceneCulling::FUpdater::FinalizeAndClear(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniformBuffer, bool bPublishStats)
+void FSceneCulling::FinalizeUpdateAndClear(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniformBuffer, bool bPublishStats)
 {
 	LLM_SCOPE_BYTAG(SceneCulling);
-	if (Implementation != nullptr)
+	
+	// if the updater is null, the task handle should not be potentially waiting for anything
+	check(ActiveUpdaterImplementation.IsValid() || PostUpdateTaskHandle.IsCompleted());
+
+	if (ActiveUpdaterImplementation.IsValid())
 	{
-		SC_DETAILED_LOGGING_SCOPE(Implementation);
+		SC_DETAILED_LOGGING_SCOPE(ActiveUpdaterImplementation);
 		SCOPED_NAMED_EVENT(SceneCulling_Update_FinalizeAndClear, FColor::Emerald);
 		SCOPE_CYCLE_COUNTER(STAT_SceneCulling_Update_FinalizeAndClear);
 		//BUILDER_LOG_SCOPE("FinalizeAndClear %d", 1);
 
 		PostUpdateTaskHandle.Wait();
 
-		Implementation->UploadToGPU(GraphBuilder, SceneUniformBuffer);
+		ActiveUpdaterImplementation->UploadToGPU(GraphBuilder, SceneUniformBuffer);
 		
 		if (bPublishStats)
 		{
-			Implementation->PublishStats();
+			ActiveUpdaterImplementation->PublishStats();
 		}
 
 #if SC_ENABLE_DETAILED_LOGGING
-		Implementation->EndLogging();
+		ActiveUpdaterImplementation->EndLogging();
 #endif
-		delete Implementation;
-		Implementation = nullptr;
+		ActiveUpdaterImplementation.Reset();
 	}
 }
 
@@ -2916,7 +2930,7 @@ void FSceneCulling::EndUpdate(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& Sc
 {
 	if (bIsEnabled)
 	{
-		Updater.FinalizeAndClear(GraphBuilder, SceneUniformBuffer, bPublishStats);
+		FinalizeUpdateAndClear(GraphBuilder, SceneUniformBuffer, bPublishStats);
 #if DO_CHECK
 		ValidateAllInstanceAllocations();
 #endif
@@ -2973,7 +2987,7 @@ void FSceneCulling::ValidateAllInstanceAllocations()
 
 UE::Tasks::FTask FSceneCulling::GetUpdateTaskHandle() const
 {
-	return Updater.Implementation != nullptr ? Updater.PostUpdateTaskHandle : UE::Tasks::FTask();
+	return ActiveUpdaterImplementation.IsValid() ? PostUpdateTaskHandle : UE::Tasks::FTask();
 }
 
 uint32 FSceneCulling::AllocateChunk()

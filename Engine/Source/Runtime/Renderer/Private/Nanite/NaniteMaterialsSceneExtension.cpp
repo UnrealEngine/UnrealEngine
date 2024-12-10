@@ -88,8 +88,6 @@ bool FMaterialsSceneExtension::ShouldCreateExtension(FScene& InScene)
 
 void FMaterialsSceneExtension::InitExtension(FScene& InScene)
 {
-	Scene = &InScene;
-
 	// Determine if we want to be initially enabled or disabled
 	const bool bNaniteEnabled = UseNanite(GetFeatureLevelShaderPlatform(InScene.GetFeatureLevel()));
 	SetEnabled(bNaniteEnabled);
@@ -322,7 +320,7 @@ void FMaterialsSceneExtension::PostBuildNaniteShadingCommands(
 	TaskHandles[UpdateDebugViewModeTask] = GraphBuilder.AddSetupTask(
 		[this, BuildDependency]
 		{
-			const FNaniteShadingCommands& ShadingCommands = Scene->NaniteShadingCommands[ENaniteMeshPass::BasePass];
+			const FNaniteShadingCommands& ShadingCommands = Scene.NaniteShadingCommands[ENaniteMeshPass::BasePass];
 			check(BuildDependency.IsCompleted());
 
 			DebugViewData.SetNumZeroed(ShadingCommands.MaxShadingBin + 1u);
@@ -380,7 +378,7 @@ void FMaterialsSceneExtension::FUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilde
 	SceneData->FinishMaterialBufferUpload(GraphBuilder);
 
 	// Update whether or not we are enabled based on in Nanite is enabled
-	const bool bNaniteEnabled = UseNanite(GetFeatureLevelShaderPlatform(SceneData->Scene->GetFeatureLevel()));
+	const bool bNaniteEnabled = UseNanite(GetFeatureLevelShaderPlatform(SceneData->Scene.GetFeatureLevel()));
 	SceneData->SetEnabled(bNaniteEnabled);
 
 	if (!SceneData->IsEnabled())
@@ -629,7 +627,7 @@ void FMaterialsSceneExtension::FUpdater::PostCacheNaniteMaterialBins(
 			{
 				SceneData->TaskHandles[FreeBufferSpaceTask],
 				SceneData->TaskHandles[InitPrimitiveDataTask],
-				SceneData->Scene->GetCacheNaniteMaterialBinsTask()
+				SceneData->Scene.GetCacheNaniteMaterialBinsTask()
 			}
 		),
 		UE::Tasks::ETaskPriority::Normal,

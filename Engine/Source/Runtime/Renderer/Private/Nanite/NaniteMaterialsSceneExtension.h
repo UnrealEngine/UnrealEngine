@@ -21,6 +21,8 @@ class FMaterialsSceneExtension : public ISceneExtension
 	DECLARE_SCENE_EXTENSION(RENDERER_API, FMaterialsSceneExtension);
 
 public:
+	using ISceneExtension::ISceneExtension;
+	
 	class FUpdater : public ISceneExtensionUpdater
 	{
 		DECLARE_SCENE_EXTENSION_UPDATER(FUpdater, FMaterialsSceneExtension);
@@ -164,7 +166,6 @@ private:
 	);
 	bool ProcessBufferDefragmentation();
 
-	FScene* Scene = nullptr;
 	FSpanAllocator MaterialBufferAllocator;
 	TSparseArray<FPrimitiveData> PrimitiveData;
 	TUniquePtr<FMaterialBuffers> MaterialBuffers;

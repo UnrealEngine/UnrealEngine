@@ -36,9 +36,10 @@ class FSplineMeshSceneExtension : public ISceneExtension
 	DECLARE_SCENE_EXTENSION(RENDERER_API, FSplineMeshSceneExtension);
 
 public:
+	using ISceneExtension::ISceneExtension;
+
 	static bool ShouldCreateExtension(FScene& InScene);
 	
-	virtual void InitExtension(FScene& InScene) override { Scene = &InScene; }
 	virtual ISceneExtensionUpdater* CreateUpdater() override;
 	virtual ISceneExtensionRenderer* CreateRenderer(const FEngineShowFlags& EngineShowFlags) override;
 
@@ -64,7 +65,6 @@ private:
 	void ClearAllCache();
 
 private:
-	FScene* Scene = nullptr;
 	FPrimitiveSlotMap RegisteredPrimitives;
 	TArray<uint32> RegisteredInstanceIds;
 	FSpanAllocator SlotAllocator;

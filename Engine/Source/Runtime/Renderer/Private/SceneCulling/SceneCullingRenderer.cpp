@@ -20,7 +20,7 @@ static TAutoConsoleVariable<int32> CVarSceneCullingDebugRenderMode(
 FInstanceHierarchyParameters& FSceneCullingRenderer::GetShaderParameters(FRDGBuilder& GraphBuilder) 
 { 
 	// Sync any update that is in progress.
-	SceneCulling.EndUpdate(GraphBuilder, SceneRenderer.GetSceneUniforms(), true);
+	SceneCulling.EndUpdate(GraphBuilder, GetSceneRenderer().GetSceneUniforms(), true);
 
 	// This should not need to be done more than once per frame
 	if (CellHeadersRDG == nullptr)

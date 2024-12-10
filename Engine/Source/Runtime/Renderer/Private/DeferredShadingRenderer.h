@@ -22,7 +22,6 @@
 #include "IndirectLightRendering.h"
 #include "ScreenSpaceRayTracing.h"
 #include "RenderGraphUtils.h"
-#include "SceneCulling/SceneCullingRenderer.h"
 #include "LightFunctionAtlas.h"
 
 enum class ERayTracingPrimaryRaysFlag : uint32;
@@ -313,7 +312,6 @@ public:
 	FDepthPassInfo DepthPass;
 
 	FLumenCardRenderer LumenCardRenderer;
-	FSceneCullingRenderer SceneCullingRenderer;
 
 	FDeferredShadingSceneRenderer(const FSceneViewFamily* InViewFamily, FHitProxyConsumer* HitProxyConsumer);
 

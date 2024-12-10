@@ -75,7 +75,7 @@ public:
 
 	static bool ShouldCreateExtension(FScene& InScene);
 
-	FSkinningSceneExtension();
+	explicit FSkinningSceneExtension(FScene& InScene);
 	virtual ~FSkinningSceneExtension();
 
 	virtual void InitExtension(FScene& InScene) override;
@@ -180,7 +180,6 @@ private:
 	UWorld* GetWorld() const;
 
 private:
-	FScene* Scene = nullptr;
 	FSpanAllocator ObjectSpaceAllocator;
 	FSpanAllocator HierarchyAllocator;
 	FSpanAllocator TransformAllocator;

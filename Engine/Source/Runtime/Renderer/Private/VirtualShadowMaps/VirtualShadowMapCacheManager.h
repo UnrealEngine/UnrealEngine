@@ -235,7 +235,7 @@ public:
 	// Enough for er lots...
 	static constexpr uint32 MaxStatFrames = 512 * 1024U;
 
-	FVirtualShadowMapArrayCacheManager();
+	FVirtualShadowMapArrayCacheManager(FScene& InScene);
 	virtual ~FVirtualShadowMapArrayCacheManager();
 
 	// ISceneExtension
@@ -358,7 +358,7 @@ public:
 
 		void AddInvalidation(FPrimitiveSceneInfo* PrimitiveSceneInfo, EInvalidationCause InvalidationCause);
 
-		FScene* Scene = nullptr;
+		FScene& Scene;
 		FVirtualShadowMapArrayCacheManager& Manager;
 	};
 
@@ -498,7 +498,6 @@ private:
 	TMap<uint32, FLargePageAreaItem> LargePageAreaItems;
 #endif // UE_BUILD_SHIPPING
 
-	FScene* Scene;
 	FShadowInvalidatingInstancesImplementation ShadowInvalidatingInstancesImplementation;
 
 #if WITH_MGPU

@@ -9,6 +9,7 @@
 #include "VirtualShadowMaps/VirtualShadowMapProjection.h"
 #include "VirtualShadowMaps/VirtualShadowMapClipmap.h"
 #include "SceneCulling/SceneCulling.h"
+#include "SceneCulling/SceneCullingRenderer.h"
 #include "Rendering/NaniteStreamingManager.h"
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
@@ -956,6 +957,8 @@ void FShadowSceneRenderer::CreateNaniteRenderPasses(
 	// Don't want to run this more than once in a given frame.
 	check(NaniteRenderPasses.IsEmpty());
 
+	FSceneCullingRenderer* SceneCullingRenderer = SceneRenderer.GetSceneExtensionsRenderers().GetRendererPtr<FSceneCullingRenderer>();
+	if (ensure(SceneCullingRenderer))
 	{
 		const bool bAllowMultipass = CVarVirtualShadowMapNaniteAllowMultipassViews.GetValueOnRenderThread() != 0;		
 		FNaniteVirtualShadowMapRenderPass RenderPass;
@@ -987,7 +990,7 @@ void FShadowSceneRenderer::CreateNaniteRenderPasses(
 				// Add a shadow thingo to be culled, need to know the primary view ranges.
 				if (!RenderPass.SceneInstanceCullingQuery)
 				{
-					RenderPass.SceneInstanceCullingQuery = SceneRenderer.SceneCullingRenderer.CreateInstanceQuery(GraphBuilder);
+					RenderPass.SceneInstanceCullingQuery = SceneCullingRenderer->CreateInstanceQuery(GraphBuilder);
 				}
 				RenderPass.SceneInstanceCullingQuery->Add(RenderPass.TotalPrimaryViews, Info.NumPrimaryViews, Info.MaxCullingViews, Info.CullingVolume);
 

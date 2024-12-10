@@ -15,6 +15,8 @@ class FAnimBankTransformProvider : public ISceneExtension
 	DECLARE_SCENE_EXTENSION(RENDERER_API, FAnimBankTransformProvider);
 
 public:
+	using ISceneExtension::ISceneExtension;
+
 	static bool ShouldCreateExtension(FScene& InScene);
 
 	virtual void InitExtension(FScene& InScene) override;
@@ -36,8 +38,6 @@ private:
 	void ProvideCPUBankTransforms(FSkinningTransformProvider::FProviderContext& Context);
 
 private:
-	const FScene* Scene = nullptr;
-
 	FAnimBankRecordMap BankRecordMap;
 	FSpanAllocator BankAllocator;
 };

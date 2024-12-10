@@ -25,12 +25,13 @@ END_SHADER_PARAMETER_STRUCT()
 /**
  * Renderer-lifetime functionality, provides scope for anything that should share life-time with a Scene Renderer, rather than Scene.
  */
-class FSceneCullingRenderer
+class FSceneCullingRenderer : public ISceneExtensionRenderer
 {
+	DECLARE_SCENE_EXTENSION_RENDERER(FSceneCullingRenderer, FSceneCulling);
 public:
 	friend class FSceneInstanceCullingQuery;
 
-	FSceneCullingRenderer(FSceneCulling& InSceneCulling, ISceneRenderer &InSceneRenderer) : SceneCulling(InSceneCulling), SceneRenderer(InSceneRenderer) {}
+	FSceneCullingRenderer(FSceneCulling& InSceneCulling) : SceneCulling(InSceneCulling) {}
 
 	inline bool IsEnabled() const { return SceneCulling.IsEnabled(); }
 
@@ -57,7 +58,6 @@ public:
 
 private:
 	FSceneCulling& SceneCulling;
-	ISceneRenderer &SceneRenderer;
 	using FSpatialHash = FSceneCulling::FSpatialHash;
 
 	FInstanceHierarchyParameters ShaderParameters;

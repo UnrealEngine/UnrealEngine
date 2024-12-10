@@ -3859,8 +3859,6 @@ public:
 
 	virtual bool AddCustomRenderPass(const FSceneViewFamily* ViewFamily, const FCustomRenderPassRendererInput& CustomRenderPassInput);
 
-	FSceneCulling* SceneCulling = nullptr;
-
 	class FInstanceCullingOcclusionQueryRenderer* InstanceCullingOcclusionQueryRenderer = nullptr;
 
 	/**

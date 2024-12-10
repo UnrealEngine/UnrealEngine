@@ -163,7 +163,8 @@ bool FSkinningSceneExtension::ShouldCreateExtension(FScene& InScene)
 	return NaniteSkinnedMeshesSupported() && DoesRuntimeSupportNanite(GetFeatureLevelShaderPlatform(InScene.GetFeatureLevel()), true, true);
 }
 
-FSkinningSceneExtension::FSkinningSceneExtension()
+FSkinningSceneExtension::FSkinningSceneExtension(FScene& InScene)
+:	ISceneExtension(InScene)
 {
 	UpdateTimerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(this, &FSkinningSceneExtension::Tick));
 }
@@ -175,14 +176,12 @@ FSkinningSceneExtension::~FSkinningSceneExtension()
 
 void FSkinningSceneExtension::InitExtension(FScene& InScene)
 {
-	Scene = &InScene;
-
 	// Determine if we want to be initially enabled or disabled
 	const bool bNaniteEnabled = UseNanite(GetFeatureLevelShaderPlatform(InScene.GetFeatureLevel()));
 	SetEnabled(bNaniteEnabled);
 
 	// Register animation runtime and reference pose transform providers
-	if (auto TransformProvider = Scene->GetExtensionPtr<FSkinningTransformProvider>())
+	if (auto TransformProvider = Scene.GetExtensionPtr<FSkinningTransformProvider>())
 	{
 		TransformProvider->RegisterProvider(
 			GetRefPoseProviderId(),
@@ -314,7 +313,7 @@ void FSkinningSceneExtension::PerformSkinning(
 	const float CurrentDeltaTime = DeltaTime;
 	DeltaTime = 0.0f;
 
-	if (auto TransformProvider = Scene->GetExtensionPtr<FSkinningTransformProvider>())
+	if (auto TransformProvider = Scene.GetExtensionPtr<FSkinningTransformProvider>())
 	{
 		if (HeaderData.Num() > 0 && CVarSkinningTransformProviders.GetValueOnRenderThread())
 		{
@@ -512,7 +511,7 @@ bool FSkinningSceneExtension::Tick(float InDeltaTime)
 
 UWorld* FSkinningSceneExtension::GetWorld() const
 {
-	return Scene ? Scene->GetWorld() : nullptr;
+	return Scene.GetWorld();
 }
 
 FSkinningSceneExtension::FBuffers::FBuffers()
@@ -544,7 +543,7 @@ void FSkinningSceneExtension::FUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilder
 	SceneData->FinishSkinningBufferUpload(GraphBuilder);
 
 	// Update whether or not we are enabled based on in Nanite is enabled
-	const bool bNaniteEnabled = UseNanite(GetFeatureLevelShaderPlatform(SceneData->Scene->GetFeatureLevel()));
+	const bool bNaniteEnabled = UseNanite(GetFeatureLevelShaderPlatform(SceneData->Scene.GetFeatureLevel()));
 	SceneData->SetEnabled(bNaniteEnabled);
 
 	if (!SceneData->IsEnabled())
@@ -1037,7 +1036,7 @@ void FSkinningSceneExtension::FRenderer::UpdateViewData(FRDGBuilder& GraphBuilde
 		LoadBalancer.Add(HeaderDataItem.PrimitiveSceneInfo->GetInstanceSceneDataOffset(), HeaderDataItem.PrimitiveSceneInfo->GetNumInstanceSceneDataEntries(), 0);
 	}
 #else
-	for (const auto* PrimitiveSceneInfo : SceneData->Scene->Primitives)
+	for (const auto* PrimitiveSceneInfo : SceneData->Scene.Primitives)
 	{
 		if (PrimitiveSceneInfo->Proxy->AnyMaterialHasWorldPositionOffset())
 		{
@@ -1051,14 +1050,14 @@ void FSkinningSceneExtension::FRenderer::UpdateViewData(FRDGBuilder& GraphBuilde
 		FNaniteSkinningUpdateViewDataCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FNaniteSkinningUpdateViewDataCS::FParameters>();
 
 		//PassParameters->Scene = SceneCullingInfo.SceneUniformBuffer;
-		PassParameters->GPUScene = SceneData->Scene->GPUScene.GetShaderParameters(GraphBuilder);
+		PassParameters->GPUScene = SceneData->Scene.GPUScene.GetShaderParameters(GraphBuilder);
 		FNaniteSkinningParameters* NaniteSkinningParameters = GraphBuilder.AllocParameters<FNaniteSkinningParameters>();
 		SceneData->FinishSkinningBufferUpload(GraphBuilder, NaniteSkinningParameters);
 		PassParameters->Scene_NaniteSkinning = GraphBuilder.CreateUniformBuffer(NaniteSkinningParameters);
 		PassParameters->ViewDataParametersWriter = ViewDataManager.GetWriterShaderParameters(GraphBuilder);
 		PassParameters->DefaultAnimationMinScreenSize = CVarNaniteSkinningDefaultAnimationMinScreenSize.GetValueOnRenderThread();
 
-		auto ComputeShader = GetGlobalShaderMap(SceneData->Scene->GetFeatureLevel())->GetShader<FNaniteSkinningUpdateViewDataCS>();
+		auto ComputeShader = GetGlobalShaderMap(SceneData->Scene.GetFeatureLevel())->GetShader<FNaniteSkinningUpdateViewDataCS>();
 
 		LoadBalancerGpuData.AddPass(
 			GraphBuilder, 
