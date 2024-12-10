@@ -210,29 +210,4 @@ private:
 	bool bIsEnabled = false;
 };
 
-struct FReplicationStats
-{
-	/** Report the stats to the CSV profiler. Does nothing if CSV profiler support is compiled out. */
-	void ReportCSVStats();
-
-	void Accumulate(const FReplicationStats& Stats)
-	{
-		PendingObjectCount += Stats.PendingObjectCount;
-		PendingDependentObjectCount += Stats.PendingDependentObjectCount;
-		HugeObjectSendQueue += Stats.HugeObjectSendQueue;
-		MaxPendingObjectCount = FMath::Max(MaxPendingObjectCount, Stats.MaxPendingObjectCount);
-		MaxPendingDependentObjectCount = FMath::Max(MaxPendingDependentObjectCount, Stats.MaxPendingDependentObjectCount);
-		MaxHugeObjectSendQueue = FMath::Max(MaxHugeObjectSendQueue, Stats.MaxHugeObjectSendQueue);
-		SampleCount += Stats.SampleCount;
-	}
-
-	uint64 PendingObjectCount;
-	uint64 PendingDependentObjectCount;
-	uint64 HugeObjectSendQueue;
-	uint32 MaxPendingObjectCount;
-	uint32 MaxPendingDependentObjectCount;
-	uint32 MaxHugeObjectSendQueue;
-	uint32 SampleCount;
-};
-
 } // end namespace UE::Net::Private

@@ -71,12 +71,6 @@ public:
 
 	FName MetricNameTotalRootObjects;
 	FName MetricNameTotalSubObjects;
-	FName MetricNameAvgPendingObjectCount;
-	FName MetricNameMaxPendingObjectCount;
-	FName MetricNameAvgPendingDependentObjectCount;
-	FName MetricNameMaxPendingDependentObjectCount;
-	FName MetricNameAvgHugeObjectSendQueue;
-	FName MetricNameMaxHugeObjectSendQueue;
 
 	explicit FReplicationSystemImpl(UReplicationSystem* InReplicationSystem, const UReplicationSystem::FReplicationSystemParams& Params)
 	: ReplicationSystem(InReplicationSystem)
@@ -92,12 +86,6 @@ public:
 	{
 		MetricNameTotalRootObjects = TEXT("TotalSubObjects");
 		MetricNameTotalSubObjects = TEXT("TotalRootObjects");
-		MetricNameAvgPendingObjectCount = TEXT("AvgPendingObjectCount");
-		MetricNameMaxPendingObjectCount = TEXT("MaxPendingObjectCount");
-		MetricNameAvgPendingDependentObjectCount = TEXT("AvgPendingDependentObjectCount");
-		MetricNameMaxPendingDependentObjectCount = TEXT("MaxPendingDependentObjectCount");
-		MetricNameAvgHugeObjectSendQueue = TEXT("AvgHugeObjectSendQueue");
-		MetricNameMaxHugeObjectSendQueue = TEXT("MaxHugeObjectSendQueue");
 	}
 
 	~FReplicationSystemImpl()
@@ -718,36 +706,6 @@ public:
 		// Collect stats on total replicated objects
 		OutNetMetrics.EmplaceMetric(MetricNameTotalRootObjects, FNetMetric(TotalNetObjects-TotalSubObjects));
 		OutNetMetrics.EmplaceMetric(MetricNameTotalSubObjects, FNetMetric(TotalSubObjects));
-
-		// Pending object and huge object stats
-		const FReplicationStats& ReplicationStats = ReplicationSystemInternal.GetAccumulatedReplicationStats();
-		double AvgPendingObjectCount;
-		double AvgPendingDependentObjectCount;
-		double AvgHugeObjectSendQueue;
-		if (ReplicationStats.SampleCount)
-		{
-			double SampleCount = (double)ReplicationStats.SampleCount;
-			AvgPendingObjectCount = (double)ReplicationStats.PendingObjectCount / SampleCount;
-			AvgPendingDependentObjectCount = (double)ReplicationStats.PendingDependentObjectCount / SampleCount;
-			AvgHugeObjectSendQueue = (double)ReplicationStats.HugeObjectSendQueue / SampleCount;
-		}
-		else
-		{
-			AvgPendingObjectCount = 0.0f;
-			AvgPendingDependentObjectCount = 0.0f;
-			AvgHugeObjectSendQueue = 0.0f;
-		}
-		OutNetMetrics.EmplaceMetric(MetricNameAvgPendingObjectCount, AvgPendingObjectCount);
-		OutNetMetrics.EmplaceMetric(MetricNameMaxPendingObjectCount, ReplicationStats.MaxPendingObjectCount);
-		OutNetMetrics.EmplaceMetric(MetricNameAvgPendingDependentObjectCount, AvgPendingDependentObjectCount);
-		OutNetMetrics.EmplaceMetric(MetricNameMaxPendingDependentObjectCount, ReplicationStats.MaxPendingDependentObjectCount);
-		OutNetMetrics.EmplaceMetric(MetricNameAvgHugeObjectSendQueue, AvgHugeObjectSendQueue);
-		OutNetMetrics.EmplaceMetric(MetricNameMaxHugeObjectSendQueue, ReplicationStats.MaxHugeObjectSendQueue);
-	}
-
-	void ResetNetMetrics()
-	{
-		ReplicationSystemInternal.GetAccumulatedReplicationStats() = {};
 	}
 }; // end class FReplicationSystemImpl
 
@@ -832,8 +790,6 @@ void UReplicationSystem::PreSendUpdate(const FSendUpdateParams& Params)
 			SendStats.SetNumberOfReplicatingConnections(ReplicatingConnections.CountSetBits());
 		}
 #endif
-		InternalSys.GetAccumulatedReplicationStats().Accumulate(InternalSys.GetTickReplicationStats());
-		InternalSys.GetTickReplicationStats() = {};
 	
 		// Force a integrity check of all replicated instances
 		if (bDoCollectGarbage || ReplicationSystemCVars::bForcePruneBeforeUpdate)
@@ -982,9 +938,6 @@ void UReplicationSystem::PostSendUpdate()
 
 			FNetTypeStats& TypeStats = Impl->ReplicationSystemInternal.GetNetTypeStats();
 			TypeStats.ReportCSVStats();
-
-			FReplicationStats& ReplicationStats = Impl->ReplicationSystemInternal.GetTickReplicationStats();
-			ReplicationStats.ReportCSVStats();
 
 			if (Impl->ReplicationSystemInternal.IsDirtyNetObjectTrackerInitialized())
 			{
@@ -1965,11 +1918,6 @@ void UReplicationSystem::ReportErrorWithNetRefHandle(UE::Net::ENetRefHandleError
 void UReplicationSystem::CollectNetMetrics(UE::Net::FNetMetrics& OutNetMetrics) const
 {
 	Impl->CollectNetMetrics(OutNetMetrics);
-}
-
-void UReplicationSystem::ResetNetMetrics()
-{
-	Impl->ResetNetMetrics();
 }
 
 UE::Net::FReplicationSystemDelegates& UReplicationSystem::GetDelegates()

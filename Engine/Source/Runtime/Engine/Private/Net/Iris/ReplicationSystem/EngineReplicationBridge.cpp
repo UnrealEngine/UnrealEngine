@@ -880,6 +880,8 @@ void UEngineReplicationBridge::ConsumeNetMetrics(TArray<FAnalyticsEventAttribute
 
 	GetReplicationSystem()->CollectNetMetrics(MetricsCollector);
 
+	//$IRIS TODO: Add ResetNetMetrics call if the RepSystem starts caching cumulative stats
+
 	const TMap<FName, FNetMetric>& Metrics = MetricsCollector.GetMetrics();
 
 	for (auto& It : Metrics)
@@ -914,7 +916,6 @@ void UEngineReplicationBridge::ConsumeNetMetrics(TArray<FAnalyticsEventAttribute
 		}
 	}
 
-	GetReplicationSystem()->ResetNetMetrics();
 }
 
 #else //!UE_WITH_IRIS
