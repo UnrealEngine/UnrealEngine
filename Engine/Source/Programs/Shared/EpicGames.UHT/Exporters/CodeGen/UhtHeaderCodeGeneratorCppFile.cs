@@ -294,7 +294,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 								.Append("_StaticEnum, TEXT(\"")
 								.Append(enumObj.EngineName)
 								.Append("\"), &Z_Registration_Info_UEnum_")
-								.Append(enumObj.EngineName)
+								.Append(enumObj.SourceName)
 								.Append($", CONSTRUCT_RELOAD_VERSION_INFO(FEnumReloadVersionInfo, {hash}U) }},\r\n");
 							combinedHash = HashCombine(combinedHash, hash);
 						},
@@ -313,7 +313,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 								.Append("_Statics::NewStructOps, TEXT(\"")
 								.Append(scriptStruct.EngineName)
 								.Append("\"), &Z_Registration_Info_UScriptStruct_")
-								.Append(scriptStruct.EngineName)
+								.Append(scriptStruct.SourceName)
 								.Append(", CONSTRUCT_RELOAD_VERSION_INFO(FStructReloadVersionInfo, sizeof(")
 								.Append(scriptStruct.SourceName)
 								.Append($"), {hash}U) }},\r\n");
@@ -565,7 +565,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			const string MetaDataParamsName = "Struct_MetaDataParams";
 			string singletonName = GetSingletonName(scriptStruct, true);
 			string staticsName = singletonName + "_Statics";
-			string registrationName = $"Z_Registration_Info_UScriptStruct_{scriptStruct.EngineName}";
+			string registrationName = $"Z_Registration_Info_UScriptStruct_{scriptStruct.SourceName}";
 			List<UhtScriptStruct> noExportStructs = FindNoExportStructs(scriptStruct);
 
 			if (scriptStruct.ScriptStructFlags.HasAnyFlags(EStructFlags.Native))

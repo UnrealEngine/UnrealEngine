@@ -46,45 +46,35 @@ namespace EpicGames.UHT.Parsers
 			// If no name was specified, generate one using the following algorithm FVerseXxYyZz -> xx_yy_zz
 			if (String.IsNullOrEmpty(fieldObj.VerseName))
 			{
-				if (fieldObj is UhtEnum)
+				ReadOnlySpan<char> span = StripVersePrefix(fieldObj);
+				if (!span.IsEmpty)
 				{
-					if (String.IsNullOrEmpty(fieldObj.VerseName))
+					using BorrowStringBuilder borrowStringBuilder = new BorrowStringBuilder(StringBuilderCache.Small);
+					bool first = true;
+					foreach (char c in span)
 					{
-						fieldObj.VerseName = fieldObj.EngineName; // always use the engine name???
-					}
-				}
-				else
-				{
-					if (fieldObj.EngineName.StartsWith("Verse", StringComparison.Ordinal))
-					{
-						using BorrowStringBuilder borrowStringBuilder = new BorrowStringBuilder(StringBuilderCache.Small);
-						ReadOnlySpan<char> span = fieldObj.EngineName.AsSpan(5);
-						bool first = true;
-						foreach (char c in span)
+						if (c >= 'A' && c <= 'Z')
 						{
-							if (c >= 'A' && c <= 'Z')
+							if (!first)
 							{
-								if (!first)
-								{
-									borrowStringBuilder.StringBuilder.Append('_');
-								}
-								borrowStringBuilder.StringBuilder.Append(Char.ToLower(c));
+								borrowStringBuilder.StringBuilder.Append('_');
 							}
-							else
-							{
-								borrowStringBuilder.StringBuilder.Append(c);
-							}
-							first = false;
+							borrowStringBuilder.StringBuilder.Append(Char.ToLower(c));
 						}
-						fieldObj.VerseName = borrowStringBuilder.StringBuilder.ToString();
+						else
+						{
+							borrowStringBuilder.StringBuilder.Append(c);
+						}
+						first = false;
 					}
+					fieldObj.VerseName = borrowStringBuilder.StringBuilder.ToString();
 				}
 			}
 
 			// Final validation
 			if (!fieldObj.IsVerseField)
 			{
-				fieldObj.LogError($"Verse specifier must include the name");
+				fieldObj.LogError($"Verse specifier must include the name or the source name prefixed with EVerse, UVerse, AVerse, or FVerse depending on the type");
 			}
 			else if (fieldObj.Outer is not UhtPackage)
 			{
@@ -105,6 +95,26 @@ namespace EpicGames.UHT.Parsers
 				borrowBuilder.StringBuilder.AppendVerseUEVNIPackageName(fieldObj);
 				fieldObj.Outer = fieldObj.Module.CreatePackage(borrowBuilder.StringBuilder.ToString());
 			}
+		}
+
+		private static ReadOnlySpan<char> StripVersePrefix(UhtField fieldObj)
+		{
+			// For enums, enforce 
+			if (fieldObj is UhtEnum)
+			{
+				if (fieldObj.EngineName.StartsWith("EVerse", StringComparison.Ordinal))
+				{
+					return fieldObj.EngineName.AsSpan(6);
+				}
+			}
+			else
+			{
+				if (fieldObj.EngineName.StartsWith("Verse", StringComparison.Ordinal))
+				{
+					return fieldObj.EngineName.AsSpan(5);
+				}
+			}
+			return new();
 		}
 	}
 }
