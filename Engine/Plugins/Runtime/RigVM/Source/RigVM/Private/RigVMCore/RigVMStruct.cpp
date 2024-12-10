@@ -2,6 +2,7 @@
 
 #include "RigVMCore/RigVMStruct.h"
 #include "RigVMCore/RigVMRegistry.h"
+#include "RigVMStringUtils.h"
 #include "UObject/StructOnScope.h"
 #include "RigVMModule.h"
 
@@ -596,14 +597,7 @@ FString FRigVMStruct::ExportToFullyQualifiedText(const FProperty* InMemberProper
 			ElementValues.Add(ExportToFullyQualifiedText(ArrayProperty->Inner, ElementMemoryPtr));
 		}
 
-		if (ElementValues.Num() == 0)
-		{
-			DefaultValue = TEXT("()");
-		}
-		else
-		{
-			DefaultValue = FString::Printf(TEXT("(%s)"), *FString::Join(ElementValues, TEXT(",")));
-		}
+		DefaultValue = RigVMStringUtils::JoinStrings(ElementValues, TEXT(","), TEXT("("), TEXT(")"));
 	}
 	else
 	{
@@ -665,12 +659,7 @@ FString FRigVMStruct::ExportToFullyQualifiedText(const UScriptStruct* InStruct, 
 			FieldValues.Add(FString::Printf(TEXT("%s=%s"), *PropertyName, *DefaultValue));
 		}
 
-		if (FieldValues.Num() == 0)
-		{
-			return TEXT("()");
-		}
-
-		return FString::Printf(TEXT("(%s)"), *FString::Join(FieldValues, TEXT(",")));
+		return RigVMStringUtils::JoinStrings(FieldValues, TEXT(","), TEXT("("), TEXT(")"));
 	}
 }
 

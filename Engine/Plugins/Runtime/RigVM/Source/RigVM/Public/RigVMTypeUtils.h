@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "RigVMStringUtils.h"
 #include "RigVMCore/RigVMTypeIndex.h"
 #include "RigVMCore/RigVMUnknownType.h"
 #include "UObject/Interface.h"
@@ -131,17 +132,18 @@ namespace RigVMTypeUtils
 
 	inline FString ArrayTypeFromBaseType(const FString& InCPPType)
 	{
-		return FString::Printf(TArrayTemplate, *InCPPType);
+		return RigVMStringUtils::JoinStrings(FString(), InCPPType, TArrayPrefix, nullptr, TEXT(">"));
 	}
 
 	inline FString BaseTypeFromArrayType(const FString& InCPPType)
 	{
-		return InCPPType.RightChop(7).LeftChop(1).TrimStartAndEnd();
+		return InCPPType.Mid(7 /* TArray< */, InCPPType.Len() - 8 /* TArray< and > */);
 	}
 
 	inline FString GetUniqueStructTypeName(const FGuid& InStructGuid)
 	{
-		return FString::Printf(TEXT("FUserDefinedStruct_%s"), *InStructGuid.ToString());
+		static const FString UserDefinedStructPrefix = TEXT("FUserDefinedStruct_");
+		return UserDefinedStructPrefix + InStructGuid.ToString();
 	}
 
 	inline FString GetUniqueStructTypeName(const UScriptStruct* InScriptStruct)
@@ -395,17 +397,17 @@ namespace RigVMTypeUtils
 		if (CPPType.StartsWith(PrefixObjectPtr))
 		{
 			// Chop the prefix + the U indicating object class
-			CPPType = CPPType.RightChop(PrefixObjectPtr.Len() + 1).LeftChop(1);
+			CPPType = CPPType.Mid(PrefixObjectPtr.Len() + 1, CPPType.Len() - (PrefixObjectPtr.Len() + 2));
 		}
 		else if (CPPType.StartsWith(PrefixSubclassOf))
 		{
 			// Chop the prefix + the U indicating object class
-			CPPType = CPPType.RightChop(PrefixSubclassOf.Len() + 1).LeftChop(1);
+			CPPType = CPPType.Mid(PrefixSubclassOf.Len() + 1, CPPType.Len() - (PrefixSubclassOf.Len() + 2));
 		}
 		else if (CPPType.StartsWith(TScriptInterfacePrefix))
 		{
 			// Chop the prefix + the I indicating interface class
-			CPPType = CPPType.RightChop(PrefixScriptInterface.Len() + 1).LeftChop(1);
+			CPPType = CPPType.Mid(PrefixScriptInterface.Len() + 1, CPPType.Len() - (PrefixScriptInterface.Len() + 2));
 		}
 
 		UObject* CPPTypeObject = FindObjectGlobally(*CPPType, bUseRedirector);

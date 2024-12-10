@@ -3,6 +3,7 @@
 #include "RigVMFunctions/RigVMFunction_String.h"
 #include "RigVMFunctions/RigVMFunctionDefines.h"
 #include "RigVMCore/RigVM.h"
+#include "RigVMStringUtils.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMFunction_String)
 
@@ -145,7 +146,7 @@ FRigVMFunction_StringJoin_Execute()
 	Result.Reset();
 	if(!Values.IsEmpty())
 	{
-		Result = FString::Join(Values, *Separator);
+		Result = RigVMStringUtils::JoinStringsConst(Values, *Separator);
 	}
 }
 

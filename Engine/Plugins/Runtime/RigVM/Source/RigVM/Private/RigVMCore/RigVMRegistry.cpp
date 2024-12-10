@@ -5,6 +5,7 @@
 #include "RigVMCore/RigVMStruct.h"
 #include <RigVMCore/RigVMTrait.h>
 #include "RigVMTypeUtils.h"
+#include "RigVMStringUtils.h"
 #include "RigVMModule.h"
 #include "Animation/AttributeTypes.h"
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -1535,7 +1536,7 @@ void FRigVMRegistry_NoLock::Register_NoLock(const TCHAR* InName, FRigVMFunctionP
 		FString MethodName;
 		if (FString(InName).Split(TEXT("::"), nullptr, &MethodName))
 		{
-			const FString TemplateName = FString::Printf(TEXT("%s::%s"), *TemplateMetadata, *MethodName);
+			const FString TemplateName = RigVMStringUtils::JoinStrings(TemplateMetadata, MethodName, TEXT("::"));
 			FRigVMTemplate Template(InStruct, TemplateName, Function.Index);
 			if (Template.IsValid())
 			{
@@ -1768,8 +1769,8 @@ const FRigVMFunction* FRigVMRegistry_NoLock::FindFunction_NoLock(UScriptStruct* 
 {
 	check(InStruct);
 	check(InName);
-	
-	const FString FunctionName = FString::Printf(TEXT("%s::%s"), *InStruct->GetStructCPPName(), InName);
+
+	const FString FunctionName = RigVMStringUtils::JoinStrings(InStruct->GetStructCPPName(), InName, TEXT("::"));
 	return FindFunction_NoLock(*FunctionName, InResolvalInfo);
 }
 
@@ -1834,9 +1835,9 @@ const FRigVMTemplate* FRigVMRegistry_NoLock::FindTemplate_NoLock(const FName& In
 #if WITH_EDITOR
 	if(OriginalNotation.StartsWith(FRigVMDispatchFactory::DispatchPrefix))
 	{
-		const FString OriginalDispatchFactoryName = OriginalNotation
-			.Left(OriginalNotation.Find(TEXT("(")))
-			.RightChop(FCString::Strlen(FRigVMDispatchFactory::DispatchPrefix));
+		static const int32 PrefixLen = FCString::Strlen(FRigVMDispatchFactory::DispatchPrefix);
+		const int32 BraceIndex = OriginalNotation.Find(TEXT("("));
+		const FString OriginalDispatchFactoryName = OriginalNotation.Mid(PrefixLen, BraceIndex - PrefixLen); 
 
 		const FCoreRedirectObjectName OldObjectName(OriginalDispatchFactoryName);
 		TArray<const FCoreRedirect*> Redirects;

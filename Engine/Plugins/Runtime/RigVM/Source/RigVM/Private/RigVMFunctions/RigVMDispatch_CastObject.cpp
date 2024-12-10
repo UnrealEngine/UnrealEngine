@@ -72,10 +72,10 @@ FString FRigVMDispatch_CastObject::GetNodeTitle(const FRigVMTemplateTypeMap& InT
 			{
 				const FRigVMTemplateArgumentType& ValueType = Registry.GetType(ValueTypeIndex);
 				const FRigVMTemplateArgumentType& ResultType = Registry.GetType(ResultTypeIndex);
-				static constexpr TCHAR Format[] = TEXT("Cast to %s");
+				static const FString Prefix = TEXT("Cast to ");
 				if(ValueType.CPPTypeObject && ResultType.CPPTypeObject)
 				{
-					return FString::Printf(Format, *ResultType.CPPTypeObject->GetName());
+					return Prefix + ResultType.CPPTypeObject->GetName();
 				}
 			}
 		}

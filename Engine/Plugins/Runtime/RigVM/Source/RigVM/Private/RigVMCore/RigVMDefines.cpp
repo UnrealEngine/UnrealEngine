@@ -53,7 +53,7 @@ FRigVMArchiveTraceBracket::FRigVMArchiveTraceBracket(FArchive& InArchive, const 
 		
 		ArchiveName = InArchive.GetArchiveName();
 		ArchiveWhiteSpace = WhiteSpace(Indentation * 2);
-		ArchivePrefix = FString::Printf(TEXT("  %s%s"), *ArchiveWhiteSpace, *InScope);
+		ArchivePrefix = TEXT("  ") + ArchiveWhiteSpace + InScope;
 
 		const FString ArchiveOffset = ArchiveOffsetToString(ArchivePos);
 		static const FString EntrySize = WhiteSpace(14);

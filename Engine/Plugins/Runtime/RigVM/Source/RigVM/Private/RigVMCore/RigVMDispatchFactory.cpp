@@ -4,6 +4,7 @@
 #include "RigVMCore/RigVMRegistry.h"
 #include "RigVMCore/RigVMStruct.h"
 #include "RigVMCore/RigVMMemoryStorage.h"
+#include "RigVMStringUtils.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMDispatchFactory)
 
@@ -11,8 +12,7 @@ FCriticalSection FRigVMDispatchFactory::GetTemplateMutex;
 
 FName FRigVMDispatchFactory::GetFactoryName() const
 {
-	static constexpr TCHAR Format[] = TEXT("%s%s");
-	return *FString::Printf(Format, DispatchPrefix, *GetScriptStruct()->GetName());
+	return *(DispatchPrefix + GetScriptStruct()->GetName());
 }
 
 #if WITH_EDITOR
@@ -344,9 +344,8 @@ TArray<FRigVMTemplateArgumentInfo> FRigVMDispatchFactory::BuildArgumentListFromP
 
 FString FRigVMDispatchFactory::GetPermutationNameImpl(const FRigVMTemplateTypeMap& InTypes, const bool bLockRegistry) const
 {
-	static constexpr TCHAR Format[] = TEXT("%s::%s");
 	const FString TypePairStrings = FRigVMTemplate::GetStringFromArgumentTypes(InTypes, bLockRegistry);
-	return FString::Printf(Format, *GetFactoryName().ToString(), *TypePairStrings);
+	return RigVMStringUtils::JoinStrings(GetFactoryName().ToString(), TypePairStrings, TEXT("::"));
 }
 
 bool FRigVMDispatchFactory::CopyProperty(const FProperty* InTargetProperty, uint8* InTargetPtr,

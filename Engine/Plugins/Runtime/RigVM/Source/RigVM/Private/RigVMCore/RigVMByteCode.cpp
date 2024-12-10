@@ -8,6 +8,7 @@
 #include "RigVMCore/RigVMTrait.h"
 #include "RigVMCore/RigVMTraitScope.h"
 #include "RigVMObjectVersion.h"
+#include "RigVMStringUtils.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMByteCode)
 
@@ -1253,7 +1254,7 @@ FString FRigVMByteCode::DumpToText() const
 						OperandsContent.Add(FString::Printf(TEXT("\t%s"), *OperandContent));
 					}
 
-					Line += FString::Printf(TEXT("(\n%s\n)"), *FString::Join(OperandsContent, TEXT("\n")));
+					Line += RigVMStringUtils::JoinStrings(OperandsContent, TEXT("(\n"), TEXT("\n"), TEXT("\n)"));
 				}
 				break;
 			}
@@ -1354,7 +1355,7 @@ FString FRigVMByteCode::DumpToText() const
 					}
 					BranchInfoTexts.Add(FString::Printf(TEXT("%s (%u)"), *BranchInfo.Label.ToString(), BranchInfo.FirstInstruction));
 				}
-				Line += FString::Join(BranchInfoTexts, TEXT(", "));
+				Line += RigVMStringUtils::JoinStrings(BranchInfoTexts, TEXT(", "));
 				break;
 			}
 			case ERigVMOpCode::RunInstructions:
@@ -1394,7 +1395,7 @@ FString FRigVMByteCode::DumpToText() const
 		return FString();
 	}
 
-	return FString::Join(Lines, TEXT("\n"));
+	return RigVMStringUtils::JoinStrings(Lines, TEXT("\n"));
 }
 
 int32 FRigVMByteCode::AddBeginBlockOp(FRigVMOperand InCountArg, FRigVMOperand InIndexArg)

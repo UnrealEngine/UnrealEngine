@@ -843,9 +843,8 @@ FName FRigVMTemplateArgumentInfo::ComputeTemplateNotation(const FName InTemplate
 	{
 		return NAME_None;
 	}
-	
-	const FString NotationStr = FString::Printf(TEXT("%s(%s)"), *InTemplateName.ToString(), *FString::Join(ArgumentNotations, TEXT(",")));
-	return *NotationStr;
+
+	return *RigVMStringUtils::MakeTemplateNotation(InTemplateName.ToString(), ArgumentNotations);
 }
 
 TArray<TRigVMTypeIndex> FRigVMTemplateArgumentInfo::GetTypesFromCategories(
@@ -939,7 +938,7 @@ FRigVMTemplate::FRigVMTemplate(UScriptStruct* InStruct, const FString& InTemplat
 
 	if (ArgumentNotations.Num() > 0)
 	{
-		const FString NotationStr = FString::Printf(TEXT("%s(%s)"), *InTemplateName, *FString::Join(ArgumentNotations, TEXT(",")));
+		const FString NotationStr = RigVMStringUtils::MakeTemplateNotation(InTemplateName, ArgumentNotations);
 		Notation = *NotationStr;
 		if (InFunctionIndex != INDEX_NONE)
 		{
@@ -1039,7 +1038,7 @@ const FString& FRigVMTemplate::GetDirectionPrefix(const ERigVMPinDirection InDir
 
 FString FRigVMTemplate::GetArgumentNotation(const FName InName, const ERigVMPinDirection InDirection)
 {
-	return FString::Printf(TEXT("%s%s"), *GetDirectionPrefix(InDirection), *InName.ToString());
+	return GetDirectionPrefix(InDirection) + InName.ToString();
 }
 
 void FRigVMTemplate::ComputeNotationFromArguments(const FString& InTemplateName)
@@ -1053,7 +1052,7 @@ void FRigVMTemplate::ComputeNotationFromArguments(const FString& InTemplateName)
 		}
 	}
 
-	const FString NotationStr = FString::Printf(TEXT("%s(%s)"), *InTemplateName, *FString::Join(ArgumentNotations, TEXT(",")));
+	const FString NotationStr = RigVMStringUtils::MakeTemplateNotation(InTemplateName, ArgumentNotations);
 	Notation = *NotationStr;
 }
 
@@ -1140,10 +1139,17 @@ FString FRigVMTemplate::GetStringFromArgumentTypes(const FTypeMap& InTypes, bool
 	{
 		const FRigVMTemplateArgumentType& Type = Registry.GetType_NoLock(Pair.Value);
 		static constexpr TCHAR Format[] = TEXT("%s:%s");
-		TypePairStrings.Add(FString::Printf(Format, *Pair.Key.ToString(), *Type.CPPType.ToString()));
+		FString PairString;
+		const FString KeyString = Pair.Key.ToString();
+		const FString CPPTypeString = Type.CPPType.ToString();
+		PairString.Reserve(KeyString.Len() + CPPTypeString.Len() + 1);
+		PairString.Append(KeyString);
+		PairString.AppendChar(TEXT(':'));
+		PairString.Append(CPPTypeString);
+		TypePairStrings.Add(PairString);
 	}
 			
-	return FString::Join(TypePairStrings, TEXT(","));
+	return RigVMStringUtils::JoinStrings(TypePairStrings, TEXT(","));
 }
 
 bool FRigVMTemplate::IsValid() const
@@ -2178,7 +2184,7 @@ FString FRigVMTemplate::GetKeywords() const
 		}
 	}
 
-	return FString::Join(KeywordsMetadata, TEXT(","));
+	return RigVMStringUtils::JoinStrings(KeywordsMetadata, TEXT(","));
 }
 
 #endif

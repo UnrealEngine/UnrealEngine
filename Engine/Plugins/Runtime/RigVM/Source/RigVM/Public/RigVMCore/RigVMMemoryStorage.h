@@ -31,6 +31,7 @@
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UnrealNames.h"
 #include "UObject/UnrealType.h"
+#include "RigVMStringUtils.h"
 
 #include "RigVMMemoryStorage.generated.h"
 
@@ -103,7 +104,7 @@ struct RIGVM_API FRigVMBranchInfo
 
 	static FString GetFixedArrayLabel(const FString& InArrayName, const FString& InElementName)
 	{
-		return FString::Printf(TEXT("%s_%s"), *InArrayName, *InElementName);
+		return RigVMStringUtils::JoinStrings(InArrayName, InElementName, TEXT("_"));
 	}
 
 	static FName GetFixedArrayLabel(const FName& InArrayName, const FName& InElementName)

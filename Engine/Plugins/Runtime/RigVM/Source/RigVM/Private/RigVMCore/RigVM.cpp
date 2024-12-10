@@ -19,6 +19,7 @@
 #include "UObject/ObjectSaveContext.h"
 #include "RigVMHost.h"
 #include "RigVMCore/RigVMTrait.h"
+#include "RigVMStringUtils.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigVM)
 
@@ -929,7 +930,7 @@ bool URigVM::CanExecuteEntry(const FRigVMExtendedExecuteContext& Context, const 
 		EntryNamesBeingExecuted.Add(InEntryName.ToString());
 
 		static constexpr TCHAR RecursiveEntry[] = TEXT("Entry('%s') is being invoked recursively (%s).");
-		Context.GetPublicData<>().Logf(EMessageSeverity::Error, RecursiveEntry, *InEntryName.ToString(), *FString::Join(EntryNamesBeingExecuted, TEXT(" -> ")));
+		Context.GetPublicData<>().Logf(EMessageSeverity::Error, RecursiveEntry, *InEntryName.ToString(), *RigVMStringUtils::JoinStrings(EntryNamesBeingExecuted, TEXT(" -> ")));
 		return false;
 	}
 
@@ -1796,7 +1797,7 @@ ERigVMExecuteResult URigVM::ExecuteInstructions(FRigVMExtendedExecuteContext& Co
 					Labels.Add(GetOperandLabel(Context, Operand));
 				}
 
-				ContextPublicData.DebugMemoryString += FString::Printf(TEXT("Instruction %d: %s(%s)\n"), ContextPublicData.InstructionIndex, *FunctionNames[Op.FunctionIndex].ToString(), *FString::Join(Labels, TEXT(", ")));
+				ContextPublicData.DebugMemoryString += FString::Printf(TEXT("Instruction %d: %s(%s)\n"), ContextPublicData.InstructionIndex, *FunctionNames[Op.FunctionIndex].ToString(), *RigVMStringUtils::JoinStrings(Labels, TEXT(", ")));
 			}
 			else if(Instruction.OpCode == ERigVMOpCode::Copy)
 			{
@@ -2277,7 +2278,7 @@ ERigVMExecuteResult URigVM::ExecuteInstructions(FRigVMExtendedExecuteContext& Co
 				}
 				++LineIndex;
 			}
-			ContextPublicData.DebugMemoryString += FString::Join(CurrentWorkMemory, TEXT("\n")) + FString(TEXT("\n\n"));
+			ContextPublicData.DebugMemoryString += RigVMStringUtils::JoinStrings(CurrentWorkMemory, TEXT("\n")) + FString(TEXT("\n\n"));
 			ContextPublicData.PreviousWorkMemory = CurrentWorkMemory;
 		}
 #endif
@@ -2392,7 +2393,7 @@ TArray<FString> URigVM::DumpByteCodeAsTextArray(FRigVMExtendedExecuteContext& Co
 					Labels.Add(GetOperandLabel(Context, Operand, OperandFormatFunction));
 				}
 
-				ResultLine = FString::Printf(TEXT("%s(%s)"), *FunctionName, *FString::Join(Labels, TEXT(",")));
+				ResultLine = FString::Printf(TEXT("%s(%s)"), *FunctionName, *RigVMStringUtils::JoinStrings(Labels, TEXT(",")));
 				break;
 			}
 			case ERigVMOpCode::Zero:
@@ -2573,7 +2574,7 @@ TArray<FString> URigVM::DumpByteCodeAsTextArray(FRigVMExtendedExecuteContext& Co
 FString URigVM::DumpByteCodeAsText(FRigVMExtendedExecuteContext& Context, const TArray<int32>& InInstructionOrder, bool bIncludeLineNumbers)
 {
 	RefreshExternalPropertyPaths();
-	return FString::Join(DumpByteCodeAsTextArray(Context, InInstructionOrder, bIncludeLineNumbers), TEXT("\n"));
+	return RigVMStringUtils::JoinStrings(DumpByteCodeAsTextArray(Context, InInstructionOrder, bIncludeLineNumbers), TEXT("\n"));
 }
 
 FString URigVM::GetOperandLabel(FRigVMExtendedExecuteContext& Context, const FRigVMOperand& InOperand, TFunction<FString(const FString& RegisterName, const FString& RegisterOffsetName)> FormatFunction)

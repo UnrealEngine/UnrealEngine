@@ -2,6 +2,126 @@
 
 #include "RigVMStringUtils.h"
 
+FString RigVMStringUtils::JoinStrings(const FString& InStringA, const FString& InStringB, const TCHAR* InSeparator, const TCHAR* InPrefix, const TCHAR* InSuffix)
+{
+	const int32 SeparatorLen = FCString::Strlen(InSeparator);
+	const int32 PrefixLen = InPrefix ? FCString::Strlen(InPrefix) : 0;
+	const int32 SuffixLen = InSuffix ? FCString::Strlen(InSuffix) : 0;
+
+	const int32 RequiredLen = PrefixLen + InStringA.Len() + SeparatorLen + InStringB.Len() + SuffixLen;
+
+	FStringBuilderBase Builder;
+	Builder.Reserve(RequiredLen + 1 /* \0 */);
+
+	if(InPrefix)
+	{
+		Builder.Append(InPrefix);
+	}
+	Builder.Append(InStringA);
+	Builder.Append(InSeparator);
+	Builder.Append(InStringB);
+	if(InSuffix)
+	{
+		Builder.Append(InSuffix);
+	}
+	return Builder.ToString();
+}
+
+FString RigVMStringUtils::JoinStrings(const TArray<FString>& InStrings, const TCHAR* InSeparator, const TCHAR* InPrefix, const TCHAR* InSuffix)
+{
+	return JoinStringsConst(TArrayView<const FString>(InStrings.GetData(), InStrings.Num()), InSeparator, InPrefix, InSuffix);
+}
+
+FString RigVMStringUtils::JoinStrings(const TArrayView<FString>& InStrings, const TCHAR* InSeparator, const TCHAR* InPrefix, const TCHAR* InSuffix)
+{
+	return JoinStringsConst(TArrayView<const FString>(InStrings.GetData(), InStrings.Num()), InSeparator, InPrefix, InSuffix);
+}
+
+FString RigVMStringUtils::JoinStringsConst(const TArrayView<const FString>& InStrings, const TCHAR* InSeparator, const TCHAR* InPrefix, const TCHAR* InSuffix)
+{
+	if(InStrings.IsEmpty())
+	{
+		if(InPrefix && InSuffix)
+		{
+			return FString(InPrefix) + FString(InSuffix);
+		}
+		if(InPrefix)
+		{
+			return InPrefix;
+		}
+		if(InSuffix)
+		{
+			return InSuffix;
+		}
+		return FString();
+	}
+	
+	const int32 SeparatorLen = FCString::Strlen(InSeparator);
+	const int32 PrefixLen = InPrefix ? FCString::Strlen(InPrefix) : 0;
+	const int32 SuffixLen = InSuffix ? FCString::Strlen(InSuffix) : 0;
+	int32 StringsTotalLen = 0;
+	for(const FString& String : InStrings)
+	{
+		StringsTotalLen += String.Len();
+	}
+
+	const int32 RequiredLen = PrefixLen + StringsTotalLen + SeparatorLen * (InStrings.Num() - 1) + SuffixLen;
+	FStringBuilderBase Builder;
+	Builder.Reserve(RequiredLen + 1 /* \0 */);
+
+	if(InPrefix)
+	{
+		Builder.Append(InPrefix);
+	}
+	for(int32 Index = 0; Index < InStrings.Num(); Index++)
+	{
+		if(Index > 0)
+		{
+			Builder.Append(InSeparator);
+		}
+		Builder.Append(InStrings[Index]);
+	}
+	if(InSuffix)
+	{
+		Builder.Append(InSuffix);
+	}
+	return Builder.ToString();
+}
+
+// Splits a string up into its parts 
+bool RigVMStringUtils::SplitString(const FString& InString, const TCHAR* InSeparator, TArray<FString>& InOutParts)
+{
+	const int32 OriginalPartsCount = InOutParts.Num();
+	FStringView Remaining = InString;
+
+	int32 Index = Remaining.Find(InSeparator, 0, ESearchCase::IgnoreCase);
+	while (Index != INDEX_NONE)
+	{
+		InOutParts.Emplace(Remaining.Left(Index));
+		Remaining.RightChopInline(Index + 1);
+		Index = Remaining.Find(InSeparator, 0, ESearchCase::IgnoreCase);
+	}
+
+	if(!Remaining.IsEmpty())
+	{
+		InOutParts.Emplace(Remaining);
+	}
+
+	return InOutParts.Num() > OriginalPartsCount;
+}
+
+// Creates a template notation such as "MyTemplate(float,bool,float)"
+FString RigVMStringUtils::MakeTemplateNotation(const FString& InTemplateName, const TArray<FString>& InArgumentNotations)
+{
+	const FString JoinedArguments = JoinStrings(InArgumentNotations, TEXT(","), TEXT("("), TEXT(")"));
+	
+	FStringBuilderBase Builder;
+	Builder.Reserve(InTemplateName.Len() + JoinedArguments.Len() + 1 /* \0 */);
+	Builder.Append(InTemplateName);
+	Builder.Append(JoinedArguments);
+	return Builder.ToString();
+}
+
 bool RigVMStringUtils::SplitNodePathAtStart(const FString& InNodePath, FString& LeftMost, FString& Right)
 {
 	return InNodePath.Split(TEXT("|"), &LeftMost, &Right, ESearchCase::IgnoreCase, ESearchDir::FromStart);
@@ -14,46 +134,23 @@ bool RigVMStringUtils::SplitNodePathAtEnd(const FString& InNodePath, FString& Le
 
 bool RigVMStringUtils::SplitNodePath(const FString& InNodePath, TArray<FString>& Parts)
 {
-	int32 OriginalPartsCount = Parts.Num();
-	FString NodePathRemaining = InNodePath;
-	FString Left, Right;
-	Right = NodePathRemaining;
-
-	while (SplitNodePathAtStart(NodePathRemaining, Left, Right))
-	{
-		Parts.Add(Left);
-		Left.Empty();
-		NodePathRemaining = Right;
-	}
-
-	if (!Right.IsEmpty())
-	{
-		Parts.Add(Right);
-	}
-
-	return Parts.Num() > OriginalPartsCount;
+	return SplitString(InNodePath, TEXT("|"), Parts);
 }
 
 FString RigVMStringUtils::JoinNodePath(const FString& Left, const FString& Right)
 {
 	ensure(!Left.IsEmpty() && !Right.IsEmpty());
-	return Left + TEXT("|") + Right;
+	FStringBuilderBase Builder;
+	Builder.Reserve(Left.Len() + 1 + Right.Len() + 1 /* \0 */);
+	Builder.Append(Left);
+	Builder.Append(TEXT("|"));
+	Builder.Append(Right);
+	return Builder.ToString();
 }
 
 FString RigVMStringUtils::JoinNodePath(const TArray<FString>& InParts)
 {
-	if (InParts.Num() == 0)
-	{
-		return FString();
-	}
-
-	FString Result = InParts[0];
-	for (int32 PartIndex = 1; PartIndex < InParts.Num(); PartIndex++)
-	{
-		Result += TEXT("|") + InParts[PartIndex];
-	}
-
-	return Result;
+	return JoinStrings(InParts, TEXT("|"));
 }
 
 bool RigVMStringUtils::SplitPinPathAtStart(const FString& InPinPath, FString& LeftMost, FString& Right)
@@ -68,56 +165,28 @@ bool RigVMStringUtils::SplitPinPathAtEnd(const FString& InPinPath, FString& Left
 
 bool RigVMStringUtils::SplitPinPath(const FString& InPinPath, TArray<FString>& Parts)
 {
-	int32 OriginalPartsCount = Parts.Num();
-	FString PinPathRemaining = InPinPath;
-	FString Left, Right;
-	while(SplitPinPathAtStart(PinPathRemaining, Left, Right))
-	{
-		Parts.Add(Left);
-		Left.Empty();
-		PinPathRemaining = Right;
-	}
-
-	if (!Right.IsEmpty())
-	{
-		Parts.Add(Right);
-	}
-
-	return Parts.Num() > OriginalPartsCount;
+	return SplitString(InPinPath, TEXT("."), Parts);
 }
 
 FString RigVMStringUtils::JoinPinPath(const FString& Left, const FString& Right)
 {
 	ensure(!Left.IsEmpty() && !Right.IsEmpty());
-	return Left + TEXT(".") + Right;
+	FStringBuilderBase Builder;
+	Builder.Reserve(Left.Len() + 1 + Right.Len() + 1 /* \0 */);
+	Builder.Append(Left);
+	Builder.Append(TEXT("."));
+	Builder.Append(Right);
+	return Builder.ToString();
 }
 
 FString RigVMStringUtils::JoinPinPath(const TArray<FString>& InParts)
 {
-	if (InParts.Num() == 0)
-	{
-		return FString();
-	}
-
-	FString Result = InParts[0];
-	for (int32 PartIndex = 1; PartIndex < InParts.Num(); PartIndex++)
-	{
-		Result += TEXT(".") + InParts[PartIndex];
-	}
-
-	return Result;
+	return JoinStrings(InParts, TEXT("."));
 }
 
 FString RigVMStringUtils::JoinDefaultValue(const TArray<FString>& InParts)
 {
-	static constexpr TCHAR EmptyBraces[] = TEXT("()");
-	if(InParts.IsEmpty())
-	{
-		return EmptyBraces;
-	}
-
-	static constexpr TCHAR Format[] = TEXT("(%s)");
-	return FString::Printf(Format, *FString::Join(InParts, TEXT(",")));
+	return JoinStrings(InParts, TEXT(","), TEXT("("), TEXT(")"));
 }
 
 TArray<FString> RigVMStringUtils::SplitDefaultValue(const FString& InDefaultValue)

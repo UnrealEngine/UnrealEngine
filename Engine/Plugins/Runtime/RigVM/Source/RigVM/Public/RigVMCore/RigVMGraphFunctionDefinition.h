@@ -11,6 +11,7 @@
 #include "UObject/UE5ReleaseStreamObjectVersion.h"
 #include "RigVMVariant.h"
 #include "RigVMNodeLayout.h"
+#include "RigVMStringUtils.h"
 #include "RigVMGraphFunctionDefinition.generated.h"
 
 class IRigVMGraphFunctionHost;
@@ -454,7 +455,7 @@ struct RIGVM_API FRigVMGraphFunctionHeader
 
 	FString GetHash() const
 	{
-		return FString::Printf(TEXT("%s:%s"), *LibraryPointer.HostObject.ToString(), *Name.ToString());
+		return RigVMStringUtils::JoinStrings(LibraryPointer.HostObject.ToString(), Name.ToString(), TEXT(":"));
 	}
 
 	friend uint32 GetTypeHash(const FRigVMGraphFunctionHeader& Header)

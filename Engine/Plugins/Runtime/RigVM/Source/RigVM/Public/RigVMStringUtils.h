@@ -6,6 +6,20 @@
 
 namespace RigVMStringUtils
 {
+	// Joins two strings given a separator 
+	RIGVM_API FString JoinStrings(const FString& InStringA, const FString& InStringB, const TCHAR* InSeparator, const TCHAR* InPrefix = nullptr, const TCHAR* InSuffix = nullptr);
+
+	// Joins a series of strings given a separator 
+	RIGVM_API FString JoinStrings(const TArray<FString>& InStrings, const TCHAR* InSeparator, const TCHAR* InPrefix = nullptr, const TCHAR* InSuffix = nullptr);
+	RIGVM_API FString JoinStrings(const TArrayView<FString>& InStrings, const TCHAR* InSeparator, const TCHAR* InPrefix = nullptr, const TCHAR* InSuffix = nullptr);
+	RIGVM_API FString JoinStringsConst(const TArrayView<const FString>& InStrings, const TCHAR* InSeparator, const TCHAR* InPrefix = nullptr, const TCHAR* InSuffix = nullptr);
+
+	// Splits a string up into its parts
+	RIGVM_API bool SplitString(const FString& InString, const TCHAR* InSeparator, TArray<FString>& InOutParts);
+
+	// Creates a template notation such as "MyTemplate(float,bool,float)"
+	RIGVM_API FString MakeTemplateNotation(const FString& InTemplateName, const TArray<FString>& InArgumentNotations);
+
 	// Splits a NodePath at the start, so for example "CollapseNodeA|CollapseNodeB|CollapseNodeC" becomes "CollapseNodeA" and "CollapseNodeB|CollapseNodeC"
 	RIGVM_API bool SplitNodePathAtStart(const FString& InNodePath, FString& LeftMost, FString& Right);
 
