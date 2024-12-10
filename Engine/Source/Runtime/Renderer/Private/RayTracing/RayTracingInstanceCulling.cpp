@@ -76,7 +76,7 @@ void FRayTracingCullingParameters::Init(FViewInfo& View)
 	ViewDirection = View.GetViewDirection();
 	bCullAllObjects = CullingMode == RayTracing::ECullingMode::DistanceAndSolidAngle || CullingMode == RayTracing::ECullingMode::DistanceOrSolidAngle;
 	bCullByRadiusOrDistance = CullingMode == RayTracing::ECullingMode::DistanceOrSolidAngle;
-	bIsRayTracingFarField = Lumen::UseFarField(*View.Family);
+	bIsRayTracingFarField = Lumen::UseFarField(*View.Family) || MegaLights::UseFarField();
 	bCullUsingGroupIds = CVarRayTracingCullingGroupIds.GetValueOnRenderThread() != 0;
 	bCullMinDrawDistance = CVarRayTracingCullingUseMinDrawDistance.GetValueOnRenderThread() != 0;
 	bUseInstanceCulling = CVarRayTracingCullingPerInstance.GetValueOnRenderThread() != 0 && bCullAllObjects;

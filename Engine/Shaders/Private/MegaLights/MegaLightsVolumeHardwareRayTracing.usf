@@ -19,6 +19,13 @@ uint MaxTraversalIterations;
 uint MeshSectionVisibilityTest;
 RaytracingAccelerationStructure TLAS;
 
+float NearFieldSceneRadius;
+float NearFieldMaxTraceDistance;
+float NearFieldMaxTraceDistanceDitherScale;
+float FarFieldBias;
+float FarFieldMaxTraceDistance;
+float3 FarFieldReferencePos;
+
 #if LUMEN_HARDWARE_INLINE_RAYTRACING
 	StructuredBuffer<FHitGroupRootConstants> HitGroupData;
 	StructuredBuffer<FRayTracingSceneMetadataRecord> RayTracingSceneMetadata;
@@ -50,11 +57,21 @@ RAY_TRACING_ENTRY_RAYGEN_OR_INLINE(VolumeHardwareRayTraceLightSamples)
 		const float2 LightSampleUV = BlueNoiseVec2(VolumeCoordToNoiseCoord(SampleCoord), MegaLightsStateFrameIndex);
 		FLightSampleTrace LightSampleTrace = GetLightSampleTrace(TranslatedWorldPosition, LightSample.LocalLightIndex, LightSampleUV);
 
+		const float ClippedNearFieldMaxTraceDistance = ClipAndDitherNearFieldMaxTraceDistance(
+			TranslatedWorldPosition,
+			LightSampleTrace.Direction,
+			SampleCoord.xy,
+			NearFieldSceneRadius,
+			NearFieldMaxTraceDistance,
+			NearFieldMaxTraceDistanceDitherScale);
+
+		const float MaxTraceDistance = LightSampleTrace.Distance - RayTracingEndBias;
+
 		FRayDesc Ray = (FRayDesc)0;
 		Ray.Origin = TranslatedWorldPosition;
 		Ray.Direction = LightSampleTrace.Direction;
 		Ray.TMin = RayTracingBias;
-		Ray.TMax = max(Ray.TMin, LightSampleTrace.Distance - RayTracingEndBias);
+		Ray.TMax = max(Ray.TMin, min(MaxTraceDistance, ClippedNearFieldMaxTraceDistance));
 
 		FRayCone RayCone = (FRayCone)0;
 		FRayTracedLightingContext LightingContext = CreateRayTracedLightingContext(
@@ -80,6 +97,25 @@ RAY_TRACING_ENTRY_RAYGEN_OR_INLINE(VolumeHardwareRayTraceLightSamples)
 		LightingContext.bForceClosestHitShader = DebugContext.bIsActive && VolumeDebugMode == DEBUG_MODE_VISUALIZE_TRACING;
 
 		FLumenMinimalRayResult TraceResult = TraceLumenMinimalRay(TLAS, Ray, LightingContext);
+
+		#if ENABLE_FAR_FIELD_TRACING
+		{
+			if (!TraceResult.bHit && Ray.TMax < MaxTraceDistance)
+			{
+				// Set far-field context specialization
+				LightingContext.FarFieldMaxTraceDistance = FarFieldMaxTraceDistance;
+				LightingContext.FarFieldReferencePos = FarFieldReferencePos;
+
+				FRayDesc FarFieldRay = Ray;
+				FarFieldRay.Origin += LightingContext.FarFieldReferencePos;
+				FarFieldRay.TMin = max(Ray.TMax, FarFieldBias);
+				FarFieldRay.TMax = max(FarFieldRay.TMin, min(MaxTraceDistance, LightingContext.FarFieldMaxTraceDistance));
+				LightingContext.InstanceMask = RAY_TRACING_MASK_FAR_FIELD;
+
+				TraceResult = TraceLumenMinimalRay(TLAS, FarFieldRay, LightingContext);
+			}
+		}
+		#endif
 
 		if (DebugContext.bIsActive && VolumeDebugMode == DEBUG_MODE_VISUALIZE_TRACING)
 		{
