@@ -625,9 +625,8 @@ void GenerateLightSamplesCS(
 
 								// Fixup weights to match new sample distribution
 								float PerLightWeightSum = Weight00 + Weight10 + Weight01 + Weight11;
-								float Normalization = LightSample.Weight / PerLightWeightSum;
 								bGuidedAsVisible = SelectedWeight >= PerLightWeightSum / 4.0f;
-								LightSample.Weight = SelectedWeight * Normalization * 4.0f;
+								LightSample.Weight = LightSample.Weight * SelectedWeight * 4.0f / PerLightWeightSum;
 								LightSample.bGuidedAsPartiallyVisibleLight = true;
 							}
 						}
