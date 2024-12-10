@@ -374,13 +374,16 @@ void UControlRigPoseAsset::PastePose(UControlRig* InControlRig, bool bDoKey, boo
 	Pose.PastePose(InControlRig,bDoKey, bDoMirror);
 }
 
-void UControlRigPoseAsset::SelectControls(UControlRig* InControlRig, bool bDoMirror)
+void UControlRigPoseAsset::SelectControls(UControlRig* InControlRig, bool bDoMirror, bool bClearSelection)
 {
 #if WITH_EDITOR
 	FScopedTransaction ScopedTransaction(LOCTEXT("SelectControlTransaction", "Select Control"));
 	InControlRig->Modify();
 #endif
-	InControlRig->ClearControlSelection();
+	if (bClearSelection)
+	{
+		InControlRig->ClearControlSelection();
+	}
 	TArray<FName> Controls = Pose.GetControlNames();
 	FControlRigPoseMirrorTable MirrorTable;
 	FControlRigControlPose TempPose;

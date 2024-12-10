@@ -65,6 +65,35 @@ public:
 	/** Sets Passthrough Key on selected anim layers */
 	TSharedPtr< FUICommandInfo > SetAnimLayerPassthroughKey;
 
+	/** Select mirrored Controls on current selection*/
+	TSharedPtr< FUICommandInfo > SelectMirroredControls;
+
+	/** Select mirrored Controls on current selection, keeping current selection*/
+	TSharedPtr< FUICommandInfo > AddMirroredControlsToSelection;
+
+	/** Put selected Controls To mirrored Pose*/
+	TSharedPtr< FUICommandInfo > MirrorSelectedControls;
+
+	/** Select all Controls*/
+	TSharedPtr< FUICommandInfo > SelectAllControls;
+
+	/** Save a pose of selected Controls*/
+	TSharedPtr< FUICommandInfo > SavePose;
+
+	/** Select Controls in saved Pose*/
+	TSharedPtr< FUICommandInfo > SelectPose;
+
+	/** Paste saved Pose */
+	TSharedPtr< FUICommandInfo > PastePose;
+
+	/** Select Controls in saved Pose*/
+	TSharedPtr< FUICommandInfo > SelectMirrorPose;
+
+	/** Paste saved mirror Pose */
+	TSharedPtr< FUICommandInfo > PasteMirrorPose;
+
+
+
 	/** Opens up the space picker widget */
 	TSharedPtr< FUICommandInfo > OpenSpacePickerWidget;
 

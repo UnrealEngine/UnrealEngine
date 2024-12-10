@@ -132,7 +132,7 @@ public:
 	void PastePose(UControlRig* InControlRig, bool bDoKey = false, bool bDoMirror = false);
 	
 	UFUNCTION(BlueprintCallable, Category = "Pose")
-	void SelectControls(UControlRig* InControlRig, bool bDoMirror = false);
+	void SelectControls(UControlRig* InControlRig, bool bDoMirror = false, bool bClearSelection = true);
 
 	TArray<FRigControlCopy> GetCurrentPose(UControlRig* InControlRig);
 

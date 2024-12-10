@@ -38,7 +38,7 @@ class IMovieScenePlayer;
 class AControlRigShapeActor;
 class UDefaultControlRigManipulationLayer;
 class UControlRigDetailPanelControlProxies;
-class UControlRigControlsProxy;
+class UControlRigPoseAsset;
 struct FRigControl;
 class IControlRigManipulatable;
 class ISequencer;
@@ -300,6 +300,29 @@ public:
 
 	/** Sets Passthrough Key on selected anim layers */
 	void SetAnimLayerPassthroughKey();
+
+	/** Select Mirrored Controls on Current Selection*/
+	void SelectMirroredControls();
+
+	/** Select Mirrored Controls on Current Selection, keeping current selection*/
+	void AddMirroredControlsToSelection();
+
+	/** Put Selected Controls To Mirrored Pose*/
+	void MirrorSelectedControls();
+
+	/** Select All Controls*/
+	void SelectAllControls();
+
+	//for the following pose functions we only support one pose(PoseNum = 0)
+	//but may support more later
+	/** Save a pose of selected controls*/
+	void SavePose(int32 PoseNum = 0);
+
+	/** Select controls in saved pose*/
+	void SelectPose(bool bDoMirror, int32 PoseNum = 0 );
+
+	/** Paste saved pose */
+	void PastePose(bool bDoMirror, int32 PoseNum = 0);
 
 	/** Opens up the space picker widget */
 	void OpenSpacePickerWidget();
@@ -619,9 +642,12 @@ private:
 		~FPendingControlRigEvaluator();
 		
 	private:
-	
+
 		FControlRigEditMode* EditMode;
 	};
+private:
+	//pose used by the hotkeys
+	TObjectPtr<UControlRigPoseAsset> StoredPose;
 
 	friend class FControlRigEditorModule;
 	friend class FControlRigEditor;
