@@ -271,7 +271,7 @@ void UMassProcessor::CallExecute(FMassEntityManager& EntityManager, FMassExecuti
 
 bool UMassProcessor::ShouldAllowQueryBasedPruning(const bool bRuntimeMode) const
 {
-	return bRuntimeMode;
+	return bRuntimeMode && QueryBasedPruning == EMassQueryBasedPruning::Prune;
 }
 
 EMassProcessingPhase UMassProcessor::GetProcessingPhase() const
