@@ -320,9 +320,9 @@ int32 FShaderCompileDistributedThreadRunnable_Interface::CompilingLoop()
 	{
 		for (int32 PriorityIndex = MaxPriorityIndex; PriorityIndex >= MinPriorityIndex; --PriorityIndex)
 		{
-			// Grab as many jobs from the job queue as we can
+			// Grab as many jobs from the job queue as we can, unless there is no local shader compiling thread to pick up smaller batches
 			const EShaderCompileJobPriority Priority = (EShaderCompileJobPriority)PriorityIndex;
-			const int32 MinBatchSize = (Priority == EShaderCompileJobPriority::Low) ? 1 : DistributedShaderCompilerVariables::MinBatchSize;
+			const int32 MinBatchSize = (Priority == EShaderCompileJobPriority::Low || Manager->IsExclusiveRemoteCompilingEnabled()) ? 1 : DistributedShaderCompilerVariables::MinBatchSize;
 			const int32 NumJobs = Manager->AllJobs.GetPendingJobs(EShaderCompilerWorkerType::Distributed, Priority, MinBatchSize, INT32_MAX, PendingJobs);
 			if (NumJobs > 0)
 			{

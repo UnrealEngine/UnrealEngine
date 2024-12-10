@@ -900,6 +900,8 @@ private:
 	bool bAllowCompilingThroughWorkers;
 	/** Whether to allow shaders to compile in the background or to block after each material. */
 	bool bAllowAsynchronousShaderCompiling;
+	/** Whether shaders are compiled exclusively through remote workers and no local shader compiling thread is allocated. Ignored if 'bAllowCompilingThroughWorkers' is false. */
+	bool bExclusiveRemoteShaderCompiling = false;
 	/** Whether to ask to retry a failed shader compile error. */
 	bool bPromptToRetryFailedShaderCompiles;
 	/** If enabled when we enter the prompt to retry we will break in the debugger if one is attached rather than prompting. */
@@ -1036,6 +1038,15 @@ public:
 	bool IsRemoteCompilingEnabled() const
 	{
 		return BuildDistributionController != nullptr;
+	}
+
+	/**
+	 * Returns whether shaders are exclusively compiled through remote workerd, i.e. no local shader compiling thread is allocated.
+	 * If this is true, the distributed controller must not refuse job batches below a minimum threshold, otherwise those jobs will never get picked up.
+	 */
+	bool IsExclusiveRemoteCompilingEnabled() const
+	{
+		return bExclusiveRemoteShaderCompiling;
 	}
 
 	/**
