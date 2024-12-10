@@ -4936,7 +4936,10 @@ void FRecastTileGenerator::AddReferencedObjects(FReferenceCollector& Collector)
 	{
 		// Local variable since 'AddReferencedObject' requires a non-const& parameter
 		TWeakObjectPtr<const UObject> WeakObject = RelevantData->SourceElement->GetWeakUObject();
-		Collector.AddReferencedObject(WeakObject);
+		if (WeakObject.IsValid())
+		{
+			Collector.AddReferencedObject(WeakObject);
+		}
 	}
 }
 
