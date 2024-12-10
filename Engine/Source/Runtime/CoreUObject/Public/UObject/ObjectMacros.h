@@ -2079,7 +2079,7 @@ private:
 };
 
 // Implement the GetPrivateStaticClass and the registration info but do not auto register the class.  
-// This is primarily used by UnrealHeaderTool
+// This is no longer used by UnrealHeaderTool
 #define IMPLEMENT_CLASS_NO_AUTO_REGISTRATION(TClass) \
 	FClassRegistrationInfo Z_Registration_Info_UClass_##TClass; \
 	UClass* TClass::GetPrivateStaticClass() \

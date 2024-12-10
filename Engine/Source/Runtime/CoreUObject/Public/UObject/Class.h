@@ -3857,7 +3857,7 @@ COREUOBJECT_API void InitializePrivateStaticClass(
  * @param InClassVTableHelperCtorCaller Class constructor function for vtable pointer
  * @param InCppClassStaticFunctions Function pointers for the class's version of Unreal's reflected static functions
  * @param InSuperClassFn Super class function pointer
- * @param WithinClass Within class
+ * @param InWithinClassFn Within class function pointer
  */
 COREUOBJECT_API void GetPrivateStaticClassBody(
 	const TCHAR* PackageName,

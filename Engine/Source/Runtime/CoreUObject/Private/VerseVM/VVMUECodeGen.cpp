@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "VerseVM/VVMUECodeGen.h"
+#include "Modules/ModuleManager.h"
+#include "UObject/UObjectAllocator.h"
 #include "UObject/UObjectConstructInternal.h"
 #include "UObject/UObjectGlobals.h"
 #include "VerseVM/VVMVerseClass.h"
@@ -9,6 +11,39 @@
 
 namespace Verse::CodeGen::Private
 {
+void ConstructUVerseClassNoInit(
+	const TCHAR* PackageName,
+	const TCHAR* Name,
+	UClass*& ReturnClass,
+	void (*RegisterNativeFunc)(),
+	uint32 InSize,
+	uint32 InAlignment,
+	EClassFlags InClassFlags,
+	EClassCastFlags InClassCastFlags,
+	const TCHAR* InConfigName,
+	UClass::ClassConstructorType InClassConstructor,
+	UClass::ClassVTableHelperCtorCallerType InClassVTableHelperCtorCaller,
+	FUObjectCppClassStaticFunctions&& InCppClassStaticFunctions,
+	UClass::StaticClassFunctionType InSuperClassFn,
+	UClass::StaticClassFunctionType InWithinClassFn)
+{
+	UECodeGen_Private::ConstructUClassNoInitHelper<UVerseClass>(
+		PackageName,
+		Name,
+		ReturnClass,
+		RegisterNativeFunc,
+		InSize,
+		InAlignment,
+		InClassFlags,
+		InClassCastFlags,
+		InConfigName,
+		InClassConstructor,
+		InClassVTableHelperCtorCaller,
+		MoveTemp(InCppClassStaticFunctions),
+		InSuperClassFn,
+		InWithinClassFn);
+}
+
 void ConstructUVerseEnum(UEnum*& OutEnum, const UECodeGen_Private::FEnumParams& Params)
 {
 	UECodeGen_Private::ConstructUEnumHelper<UVerseEnum>(OutEnum, Params);

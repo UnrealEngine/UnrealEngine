@@ -74,6 +74,7 @@
 #include "UObject/OverridableManager.h"
 #include "UObject/OverriddenPropertySet.h"
 #include "Misc/UObjectTestUtils.h"
+#include "UObject/UObjectConstructInternal.h"
 
 // This flag enables some expensive class tree validation that is meant to catch mutations of 
 // the class tree outside of SetSuperStruct. It has been disabled because loading blueprints 
@@ -7252,73 +7253,21 @@ void GetPrivateStaticClassBody(
 	UClass::StaticClassFunctionType InWithinClassFn
 	)
 {
-#if WITH_RELOAD
-	if (IsReloadActive() && GetActiveReloadType() != EActiveReloadType::Reinstancing)
-	{
-		UPackage* Package = FindPackage(NULL, PackageName);
-		if (Package)
-		{
-			ReturnClass = FindObject<UClass>((UObject *)Package, Name);
-			if (ReturnClass)
-			{
-				if (ReturnClass->HotReloadPrivateStaticClass(
-					InSize,
-					InClassFlags,
-					InClassCastFlags,
-					InConfigName,
-					InClassConstructor,
-					InClassVTableHelperCtorCaller,
-					FUObjectCppClassStaticFunctions(InCppClassStaticFunctions),
-					InSuperClassFn(),
-					InWithinClassFn()
-					))
-				{
-					// Register the class's native functions.
-					RegisterNativeFunc();
-				}
-				return;
-			}
-			else
-			{
-				UE_LOG(LogClass, Log, TEXT("Could not find existing class %s in package %s for reload, assuming new or modified class"), Name, PackageName);
-			}
-		}
-		else
-		{
-			UE_LOG(LogClass, Log, TEXT("Could not find existing package %s for reload of class %s, assuming a new package."), PackageName, Name);
-		}
-	}
-#endif
-
-	ReturnClass = (UClass*)GUObjectAllocator.AllocateUObject(sizeof(UClass), alignof(UClass), true);
-	ReturnClass = ::new (ReturnClass)
-		UClass
-		(
-		EC_StaticConstructor,
+	UECodeGen_Private::ConstructUClassNoInitHelper<UClass>(
+		PackageName,
 		Name,
+		ReturnClass,
+		RegisterNativeFunc,
 		InSize,
 		InAlignment,
 		InClassFlags,
 		InClassCastFlags,
 		InConfigName,
-		EObjectFlags(RF_Public | RF_Standalone | RF_Transient | RF_MarkAsNative | RF_MarkAsRootSet),
 		InClassConstructor,
 		InClassVTableHelperCtorCaller,
-		MoveTemp(InCppClassStaticFunctions)
-		);
-	check(ReturnClass);
-	
-	InitializePrivateStaticClass(
-		UClass::StaticClass,
-		InSuperClassFn(),
-		ReturnClass,
-		InWithinClassFn(),
-		PackageName,
-		Name
-		);
-
-	// Register the class's native functions.
-	RegisterNativeFunc();
+		MoveTemp(InCppClassStaticFunctions),
+		InSuperClassFn,
+		InWithinClassFn);
 }
 
 /*-----------------------------------------------------------------------------

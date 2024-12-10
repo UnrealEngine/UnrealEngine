@@ -344,16 +344,24 @@ const TCHAR* UVerseClass::GetPrefixCPP() const
 
 void UVerseClass::AddPersistentVars(UObject* InObj)
 {
-	Verse::IEngineEnvironment* Environment = Verse::VerseVM::GetEngineEnvironment();
-	ensure(Environment);
-	Environment->AddPersistentVars(InObj, PersistentVars);
+	// UHT generated types will need to be constructed prior to the engine environment.  So only call if we have these vars
+	if (!PersistentVars.IsEmpty())
+	{
+		Verse::IEngineEnvironment* Environment = Verse::VerseVM::GetEngineEnvironment();
+		ensure(Environment);
+		Environment->AddPersistentVars(InObj, PersistentVars);
+	}
 }
 
 void UVerseClass::AddSessionVars(UObject* InObj)
 {
-	Verse::IEngineEnvironment* Environment = Verse::VerseVM::GetEngineEnvironment();
-	ensure(Environment);
-	Environment->AddSessionVars(InObj, SessionVars);
+	// UHT generated types will need to be constructed prior to the engine environment.  So only call if we have these vars
+	if (!SessionVars.IsEmpty())
+	{
+		Verse::IEngineEnvironment* Environment = Verse::VerseVM::GetEngineEnvironment();
+		ensure(Environment);
+		Environment->AddSessionVars(InObj, SessionVars);
+	}
 }
 
 void UVerseClass::PreSave(FObjectPreSaveContext ObjectSaveContext)

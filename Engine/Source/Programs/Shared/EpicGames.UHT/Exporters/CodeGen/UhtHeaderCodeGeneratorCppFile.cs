@@ -332,7 +332,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 								.Append(", ")
 								.Append(classObj.SourceName)
 								.Append("::StaticClass, TEXT(\"")
-								.Append(classObj.SourceName)
+								.Append(classObj.IsVerseField ? classObj.EngineName : classObj.SourceName)
 								.Append("\"), &Z_Registration_Info_UClass_")
 								.Append(classObj.SourceName)
 								.Append(", CONSTRUCT_RELOAD_VERSION_INFO(FClassReloadVersionInfo, sizeof(")
@@ -1672,14 +1672,32 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 			bool hasInterfaces = classObj.Bases.Any(x => x is UhtClass baseClass && baseClass.ClassFlags.HasAnyFlags(EClassFlags.Interface));
 
-			if (classObj.IsVerseField)
-			{
-				builder.Append("IMPLEMENT_CLASS_NO_AUTO_REGISTRATION_WITH_METHOD(").Append(classObj.SourceName).Append(", Verse::Private::ConstructUClass);\r\n");
-			}
-			else
-			{
-				builder.Append("IMPLEMENT_CLASS_NO_AUTO_REGISTRATION(").Append(classObj.SourceName).Append(");\r\n");
-			}
+			// This block of code is the contents of IMPLEMENT_CLASS_NO_AUTO_REGISTRATION 
+			builder.Append("FClassRegistrationInfo ").Append(registrationName).Append(";\r\n");
+			builder.Append("UClass* ").Append(classObj.SourceName).Append("::GetPrivateStaticClass()\r\n");
+			builder.Append("{\r\n");
+			builder.Append("\tusing TClass = ").Append(classObj.SourceName).Append(";\r\n");
+			builder.Append("\tif (!").Append(registrationName).Append(".InnerSingleton)\r\n");
+			builder.Append("\t{\r\n");
+			builder.Append("\t\t").Append(classObj.IsVerseField ? "Verse::CodeGen::Private::ConstructUVerseClassNoInit" : "GetPrivateStaticClassBody").Append("(\r\n");
+			builder.Append("\t\t\tStaticPackage(),\r\n");
+			builder.Append("\t\t\tTEXT(\"").Append(classObj.EngineName).Append("\"),\r\n");
+			builder.Append("\t\t\t").Append(registrationName).Append(".InnerSingleton,\r\n");
+			builder.Append("\t\t\tStaticRegisterNatives").Append(classObj.SourceName).Append(",\r\n");
+			builder.Append("\t\t\tsizeof(TClass),\r\n");
+			builder.Append("\t\t\talignof(TClass),\r\n");
+			builder.Append("\t\t\tTClass::StaticClassFlags,\r\n");
+			builder.Append("\t\t\tTClass::StaticClassCastFlags(),\r\n");
+			builder.Append("\t\t\tTClass::StaticConfigName(),\r\n");
+			builder.Append("\t\t\t(UClass::ClassConstructorType)InternalConstructor<TClass>,\r\n");
+			builder.Append("\t\t\t(UClass::ClassVTableHelperCtorCallerType)InternalVTableHelperCtorCaller<TClass>,\r\n");
+			builder.Append("\t\t\tUOBJECT_CPPCLASS_STATICFUNCTIONS_FORCLASS(TClass),\r\n");
+			builder.Append("\t\t\t&TClass::Super::StaticClass,\r\n");
+			builder.Append("\t\t\t&TClass::WithinClass::StaticClass\r\n");
+			builder.Append("\t\t);\r\n");
+			builder.Append("\t}\r\n");
+			builder.Append("\treturn ").Append(registrationName).Append(".InnerSingleton;\r\n");
+			builder.Append("}\r\n");
 
 			// Everything from this point on will be part of the definition hash
 			int hashCodeBlockStart = builder.Length;

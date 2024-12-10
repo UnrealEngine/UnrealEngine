@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "UObject/Class.h"
 
 class UEnum;
 class UScriptStruct;
@@ -15,6 +16,40 @@ struct FStructParams;
 
 namespace Verse::CodeGen::Private
 {
+/**
+ * Construct but do not initialize a UVerseClass
+ *
+ * @param PackageName name of the package this class will be inside
+ * @param Name of the class
+ * @param ReturnClass reference to pointer to result. This must be PrivateStaticClass.
+ * @param RegisterNativeFunc Native function registration function pointer.
+ * @param InSize Size of the class
+ * @param InAlignment Alignment of the class
+ * @param InClassFlags Class flags
+ * @param InClassCastFlags Class cast flags
+ * @param InConfigName Class config name
+ * @param InClassConstructor Class constructor function pointer
+ * @param InClassVTableHelperCtorCaller Class constructor function for vtable pointer
+ * @param InCppClassStaticFunctions Function pointers for the class's version of Unreal's reflected static functions
+ * @param InSuperClassFn Super class function pointer
+ * @param InWithinClassFn Within class function pointer
+ */
+COREUOBJECT_API void ConstructUVerseClassNoInit(
+	const TCHAR* PackageName,
+	const TCHAR* Name,
+	UClass*& ReturnClass,
+	void (*RegisterNativeFunc)(),
+	uint32 InSize,
+	uint32 InAlignment,
+	EClassFlags InClassFlags,
+	EClassCastFlags InClassCastFlags,
+	const TCHAR* InConfigName,
+	UClass::ClassConstructorType InClassConstructor,
+	UClass::ClassVTableHelperCtorCallerType InClassVTableHelperCtorCaller,
+	FUObjectCppClassStaticFunctions&& InCppClassStaticFunctions,
+	UClass::StaticClassFunctionType InSuperClassFn,
+	UClass::StaticClassFunctionType InWithinClassFn);
+
 COREUOBJECT_API void ConstructUVerseEnum(UEnum*& OutEnum, const UECodeGen_Private::FEnumParams& Params);
 COREUOBJECT_API void ConstructUVerseStruct(UScriptStruct*& OutStruct, const UECodeGen_Private::FStructParams& Params);
 } // namespace Verse::CodeGen::Private

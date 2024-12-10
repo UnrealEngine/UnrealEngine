@@ -4,7 +4,9 @@
 
 #include "CoreMinimal.h"
 #include "UObject/Class.h"
+#include "UObject/UObjectAllocator.h"
 #include "UObject/UObjectGlobals.h"
+#include "Modules/ModuleManager.h"
 
 namespace UECodeGen_Private
 {
@@ -14,6 +16,112 @@ void ConstructFProperties(UObject* Outer, const FPropertyParamsBase* const* Prop
 #if WITH_METADATA
 void AddMetaData(UObject* Object, const FMetaDataPairParam* MetaDataArray, int32 NumMetaData);
 #endif
+
+/**
+ * Construct but do not initialize a UClass
+ *
+ * @param PackageName name of the package this class will be inside
+ * @param Name of the class
+ * @param ReturnClass reference to pointer to result. This must be PrivateStaticClass.
+ * @param RegisterNativeFunc Native function registration function pointer.
+ * @param InSize Size of the class
+ * @param InAlignment Alignment of the class
+ * @param InClassFlags Class flags
+ * @param InClassCastFlags Class cast flags
+ * @param InConfigName Class config name
+ * @param InClassConstructor Class constructor function pointer
+ * @param InClassVTableHelperCtorCaller Class constructor function for vtable pointer
+ * @param InCppClassStaticFunctions Function pointers for the class's version of Unreal's reflected static functions
+ * @param InSuperClassFn Super class function pointer
+ * @param InWithinClassFn Within class function pointer
+ */
+template<typename UClassClass>
+void ConstructUClassNoInitHelper(
+	const TCHAR* PackageName,
+	const TCHAR* Name,
+	UClass*& ReturnClass,
+	void(*RegisterNativeFunc)(),
+	uint32 InSize,
+	uint32 InAlignment,
+	EClassFlags InClassFlags,
+	EClassCastFlags InClassCastFlags,
+	const TCHAR* InConfigName,
+	UClass::ClassConstructorType InClassConstructor,
+	UClass::ClassVTableHelperCtorCallerType InClassVTableHelperCtorCaller,
+	FUObjectCppClassStaticFunctions&& InCppClassStaticFunctions,
+	UClass::StaticClassFunctionType InSuperClassFn,
+	UClass::StaticClassFunctionType InWithinClassFn
+)
+{
+#if WITH_RELOAD
+	if (IsReloadActive() && GetActiveReloadType() != EActiveReloadType::Reinstancing)
+	{
+		UPackage* Package = FindPackage(NULL, PackageName);
+		if (Package)
+		{
+			ReturnClass = FindObject<UClassClass>((UObject*)Package, Name);
+			if (ReturnClass)
+			{
+				if (ReturnClass->HotReloadPrivateStaticClass(
+					InSize,
+					InClassFlags,
+					InClassCastFlags,
+					InConfigName,
+					InClassConstructor,
+					InClassVTableHelperCtorCaller,
+					FUObjectCppClassStaticFunctions(InCppClassStaticFunctions),
+					InSuperClassFn(),
+					InWithinClassFn()
+				))
+				{
+					// Register the class's native functions.
+					RegisterNativeFunc();
+				}
+				return;
+			}
+			else
+			{
+				UE_LOG(LogClass, Log, TEXT("Could not find existing class %s in package %s for reload, assuming new or modified class"), Name, PackageName);
+			}
+		}
+		else
+		{
+			UE_LOG(LogClass, Log, TEXT("Could not find existing package %s for reload of class %s, assuming a new package."), PackageName, Name);
+		}
+	}
+#endif
+
+	UClassClass* NewClass = (UClassClass*)GUObjectAllocator.AllocateUObject(sizeof(UClassClass), alignof(UClassClass), true);
+	NewClass = ::new (NewClass)
+		UClassClass
+		(
+			EC_StaticConstructor,
+			Name,
+			InSize,
+			InAlignment,
+			InClassFlags,
+			InClassCastFlags,
+			InConfigName,
+			EObjectFlags(RF_Public | RF_Standalone | RF_Transient | RF_MarkAsNative | RF_MarkAsRootSet),
+			InClassConstructor,
+			InClassVTableHelperCtorCaller,
+			MoveTemp(InCppClassStaticFunctions)
+		);
+	check(NewClass);
+	ReturnClass = NewClass; // This must be done here or recursive calls cause problems
+
+	InitializePrivateStaticClass(
+		UClass::StaticClass,
+		InSuperClassFn(),
+		NewClass,
+		InWithinClassFn(),
+		PackageName,
+		Name
+	);
+
+	// Register the class's native functions.
+	RegisterNativeFunc();
+}
 
 template<typename UEnumClass>
 void ConstructUEnumHelper(UEnum*& OutEnum, const FEnumParams& Params)
