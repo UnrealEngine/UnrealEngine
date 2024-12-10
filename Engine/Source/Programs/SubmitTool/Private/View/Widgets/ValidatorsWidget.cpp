@@ -339,6 +339,7 @@ public:
 						break;
 					case EValidationStates::Valid:
 					case EValidationStates::Skipped:
+					case EValidationStates::Not_Applicable:
 						return FAppStyle::GetColor("ValidatorStateSuccess");
 						break;
 					case EValidationStates::Running:
@@ -384,7 +385,7 @@ public:
 					.OnClicked_Lambda([this]()
 					{
 						if(Node.Pin()->GetIsRunningOrQueued()){
-							ModelInterface->CancelValidations(Node.Pin()->GetValidatorNameId());
+							ModelInterface->CancelValidations(Node.Pin()->GetValidatorNameId(), true);
 						}else{
 							ModelInterface->ValidateSingle(Node.Pin()->GetValidatorNameId(), false);
 						}
@@ -401,7 +402,7 @@ public:
 				.Padding(3, 0, 3, 0)
 				[
 					SNew(SButton)
-					.IsEnabled_Lambda([this]() {return Node.Pin()->GetValidatorState() != EValidationStates::Not_Run && Node.Pin()->GetValidatorState() != EValidationStates::Skipped; })
+					.IsEnabled_Lambda([this]() { return Node.Pin()->GetValidatorState() != EValidationStates::Not_Run && Node.Pin()->GetValidatorState() != EValidationStates::Skipped && Node.Pin()->GetValidatorState() != EValidationStates::Not_Applicable; })
 					.HAlign(EHorizontalAlignment::HAlign_Center)
 					.VAlign(EVerticalAlignment::VAlign_Center)
 					.OnClicked_Lambda([this]() {ViewLogCallback.ExecuteIfBound(Node.Pin()); return FReply::Handled(); })					

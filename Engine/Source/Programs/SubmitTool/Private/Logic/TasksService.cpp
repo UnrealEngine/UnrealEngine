@@ -37,11 +37,11 @@ void FTasksService::InitializeTasks(const TArray<TSharedRef<FValidatorBase>>& In
 	{
 		if(!Task->Activate())
 		{
-			UE_LOG(LogSubmitTool, Error, TEXT("[%s] has errors and is in an invalid state."), *Task->GetValidatorNameId().ToString());
+			UE_LOG(LogSubmitToolDebug, Error, TEXT("[%s] has errors and is in an invalid state."), *Task->GetValidatorNameId().ToString());
 		}
 		else
 		{
-			UE_LOG(LogValidators, Log, TEXT("Task '%s' is active."), *Task->GetValidatorNameId().ToString());
+			UE_LOG(LogSubmitToolDebug, Log, TEXT("Task '%s' is active."), *Task->GetValidatorNameId().ToString());
 		}
 
 		// Create completed handle and register it with ValidationService
@@ -469,13 +469,13 @@ const TArray<FString> FTasksService::GetAddendums() const
 }
 
 
-void FTasksService::StopTasks(const FName& InTaskId)
+void FTasksService::StopTasks(const FName& InTaskId, bool InbAsFailed)
 {
 	for(const TPair<FName, TSharedPtr<FValidatorBase>>& TaskPair : Tasks)
 	{
 		if(InTaskId.IsNone() || InTaskId.IsEqual(TaskPair.Value->GetValidatorNameId()))
 		{
-			TaskPair.Value->CancelValidation();
+			TaskPair.Value->CancelValidation(InbAsFailed);
 		}
 	}
 }

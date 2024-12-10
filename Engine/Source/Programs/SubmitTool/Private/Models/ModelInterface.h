@@ -137,7 +137,7 @@ public:
 	bool IsValidationRunning() const												{ return ValidationService->GetIsAnyTaskRunning(); }
 	const TArray<TWeakPtr<const FValidatorBase>>& GetValidators() const				{ return ValidationService->GetTasks(); }
 	const TArray<TWeakPtr<const FValidatorBase>>& GetPreSubmitOperations() const	{ return PresubmitOperationsService->GetTasks(); }
-	void CancelValidations(const FName& InValidatorId = FName()) const				{ ValidationService->StopTasks(InValidatorId); }
+	void CancelValidations(const FName& InValidatorId = FName(), bool InbAsFailed = false) const { ValidationService->StopTasks(InValidatorId, InbAsFailed); }
 	void CheckForFileEdits() const													{ ValidationService->CheckForLocalFileEdit(); }
 
 	FDelegateHandle AddSingleValidatorFinishedCallback

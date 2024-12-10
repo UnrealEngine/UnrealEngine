@@ -44,7 +44,7 @@ public:
 
 	virtual const TArray<FString> GetAddendums() const;
 
-	virtual void StopTasks(const FName& InValidatorId = FName());
+	virtual void StopTasks(const FName& InValidatorId = FName(), bool InbAsFailed = false);
 	virtual void StopTasksByArea(const ETaskArea& InArea);
 
 	FOnTaskFinished OnTasksQueueFinished;

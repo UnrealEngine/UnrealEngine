@@ -40,6 +40,7 @@ enum class EValidationStates : uint8
 {
 	Not_Run,
 	Skipped,
+	Not_Applicable,
 	Running,
 	Valid,
 	Failed,
@@ -91,7 +92,7 @@ public:
 
 	bool GetHasPassed() const
 	{
-		return State == EValidationStates::Valid || State == EValidationStates::Skipped;
+		return State == EValidationStates::Valid || State == EValidationStates::Skipped || State == EValidationStates::Not_Applicable;
 	}
 
 	bool GetIsRunningOrQueued() const
@@ -121,14 +122,14 @@ public:
 
 	virtual void Tick(float InDeltaTime);
 
-	virtual void CancelValidation()
+	virtual void CancelValidation(bool InbAsFailed = false)
 	{
 		if(State == EValidationStates::Running)
 		{
 			StopInternalValidations();
 		}
 
-		State = EValidationStates::Not_Run;
+		State = InbAsFailed ? EValidationStates::Failed : EValidationStates::Not_Run;
 	}
 
 	virtual void SetQueued(bool InbForceRun = false)
@@ -144,7 +145,7 @@ public:
 
 	void SetNotApplicable()
 	{
-		State = EValidationStates::Skipped;
+		State = EValidationStates::Not_Applicable;
 	}
 
 	virtual bool Activate();
@@ -200,6 +201,7 @@ protected:
 	FValidatorOptionsProvider OptionsProvider;
 	TWeakPtr<FSubmitToolServiceProvider> ServiceProvider;
 	TArray<FSourceControlStateRef> FilteredFiles;
+	TArray<FString> ActivationErrors;
 	mutable TArray<FString> ErrorListCache;
 	bool bIsValidSetup = false;
 	bool bForceRun = false;
