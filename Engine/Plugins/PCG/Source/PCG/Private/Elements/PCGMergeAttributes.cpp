@@ -72,7 +72,7 @@ bool FPCGMergeAttributesElement::ExecuteInternal(FPCGContext* Context) const
 	for (const UPCGPin* InputPin : Context->Node->GetInputPins())
 	{
 		check(InputPin);
-		if (!InputPin->IsDatalessPin())
+		if (!InputPin->Properties.IsDatalessPin())
 		{
 			Sources.Append(Context->InputData.GetInputsByPin(InputPin->Properties.Label));
 		}

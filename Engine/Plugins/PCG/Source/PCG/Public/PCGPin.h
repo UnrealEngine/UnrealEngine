@@ -88,6 +88,8 @@ struct PCG_API FPCGPinProperties
 	bool IsNormalPin() const { return PinStatus == EPCGPinStatus::Normal; }
 	void SetNormalPin() { PinStatus = EPCGPinStatus::Normal; }
 
+	bool IsDatalessPin() const { return Usage == EPCGPinUsage::DependencyOnly; }
+
 	// Convert the bIsAdvanced boolean to PinStatus for deprecation purposes.
 	void PostSerialize(const FArchive& Ar);
 
@@ -283,8 +285,6 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = Settings)
 	bool IsOutputPin() const;
-
-	bool IsDatalessPin() const { return Properties.Usage == EPCGPinUsage::DependencyOnly; }
 
 	int32 EdgeCount() const;
 

@@ -342,6 +342,12 @@ void UPCGEditorGraphNodeBase::AutowireNewNode(UEdGraphPin* FromPin)
 	{
 		check(OtherPin);
 
+		// TODO: Allow autoconnecting output dependency pins to input dependency pins.
+		if (OtherPin->Properties.IsAdvancedPin() || OtherPin->Properties.IsDatalessPin())
+		{
+			continue;
+		}
+
 		const FName& OtherPinName = OtherPin->Properties.Label;
 		UEdGraphPin* ToPin = FindPinChecked(OtherPinName, bFromPinIsInput ? EEdGraphPinDirection::EGPD_Output : EEdGraphPinDirection::EGPD_Input);
 		if (ToPin && GetSchema()->TryCreateConnection(FromPin, ToPin))
