@@ -138,4 +138,8 @@ namespace BuildSettings
 	 */
 	BUILDSETTINGS_API uint64 GetPersistentAllocatorReserveSize();
 
+	/**
+	 * Semicolon separated string containing virtual;local;virtual;local; paths. Ends with semicolon
+	 */
+	BUILDSETTINGS_API const char* GetVfsPaths();
 }

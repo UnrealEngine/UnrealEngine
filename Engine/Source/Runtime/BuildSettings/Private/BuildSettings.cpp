@@ -111,4 +111,9 @@ namespace BuildSettings
 	{
 		return UE_PERSISTENT_ALLOCATOR_RESERVE_SIZE;
 	}
+
+	const char* GetVfsPaths()
+	{
+		return UE_VFS_PATHS;
+	}
 }
