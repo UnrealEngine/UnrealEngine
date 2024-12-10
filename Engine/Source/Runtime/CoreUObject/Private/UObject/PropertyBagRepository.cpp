@@ -879,8 +879,9 @@ FScopedIDOSerializationContext::FScopedIDOSerializationContext(UObject* InObject
 	SerializeContext->bTrackUnknownProperties = bCreateIDO;
 	SerializeContext->bTrackUnknownEnumNames = bCreateIDO;
 
-	SerializeContext->bTrackInitializedProperties = bIsLoading && FInitializedPropertyValueState(InObject).IsTracking();
-	SerializeContext->bTrackSerializedProperties = bIsLoading && FSerializedPropertyValueState(InObject).IsTracking();
+	UObject* TargetObject = SerializeContext->bImpersonateProperties ? ResolveInstanceDataObject(InObject) : InObject;
+	SerializeContext->bTrackInitializedProperties = bIsLoading && FInitializedPropertyValueState(TargetObject).IsTracking();
+	SerializeContext->bTrackSerializedProperties = bIsLoading && FSerializedPropertyValueState(TargetObject).IsTracking();
 
 	if (!bIsLoading)
 	{

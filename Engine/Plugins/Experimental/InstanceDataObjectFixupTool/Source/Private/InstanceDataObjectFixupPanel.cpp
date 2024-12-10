@@ -942,7 +942,11 @@ static void InitRedirectedPropertyTreeRec(const TSharedPtr<FRedirectedPropertyNo
 		{
 			if (SerializedState.IsSet(Property, StaticArrayIndex))
 			{
-				const TSharedPtr<FRedirectedPropertyNode>& ChildNode = Node->FindOrAdd(FPropertyInfo(Property, StaticArrayIndex));
+				FPropertyInfo PropertyInfo(
+					Property, 
+					Property->ArrayDim > 1 ? StaticArrayIndex : INDEX_NONE // use INDEX_NONE for properties that aren't in arrays
+				);
+				const TSharedPtr<FRedirectedPropertyNode>& ChildNode = Node->FindOrAdd(PropertyInfo);
 				void* Value = Property->ContainerPtrToValuePtr<void>(StructValue, StaticArrayIndex);
 				InitRedirectedPropertyTreeRec(ChildNode, Property, Value, EnteredObjects);
 			}
