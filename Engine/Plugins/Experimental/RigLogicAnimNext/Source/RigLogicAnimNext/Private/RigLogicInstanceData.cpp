@@ -65,12 +65,12 @@ namespace UE::AnimNext
 		RigLogicToSkeletonBoneIndexMappingPerLOD.Empty();
 		RigLogicToSkeletonBoneIndexMappingPerLOD.SetNum(NumLODs);
 
+		const TArrayView<const FBoneIndexType> MeshToPoseBoneIndexMap = ReferencePose->GetMeshBoneIndexToLODBoneIndexMap(); // mesh -> pose
+
 		for (uint32 LODLevel = 0; LODLevel < NumLODs; ++LODLevel)
 		{
 			const TArray<uint16>& VariableJointIndices = CachedRigRuntimeContext->VariableJointIndicesPerLOD[LODLevel].Values;
 			RigLogicToSkeletonBoneIndexMappingPerLOD[LODLevel].Reserve(VariableJointIndices.Num());
-
-			const TArrayView<const FBoneIndexType> MeshToPoseBoneIndexMap = ReferencePose->GetMeshBoneIndexToLODBoneIndexMap(LODLevel); // mesh -> pose
 
 			for (const uint16 RigLogicJointIndex : VariableJointIndices)
 			{
@@ -80,8 +80,10 @@ namespace UE::AnimNext
 				{
 					// Convert the skeleton bone index to a pose bone index for the given LOD level.
 					const int32 PoseBoneIndex = MeshToPoseBoneIndexMap[MeshBoneIndex.GetInt()];
-
-					RigLogicToSkeletonBoneIndexMappingPerLOD[LODLevel].Add({ RigLogicJointIndex, PoseBoneIndex });
+					if (ReferencePose->IsBoneEnabled(PoseBoneIndex, LODLevel))
+					{
+						RigLogicToSkeletonBoneIndexMappingPerLOD[LODLevel].Add({ RigLogicJointIndex, PoseBoneIndex });
+					}
 				}
 				else
 				{
@@ -102,10 +104,10 @@ namespace UE::AnimNext
 		SparseDriverJointsToControlAttributesMapPerLOD.SetNum(NumLODs);
 		DenseDriverJointsToControlAttributesMapPerLOD.SetNum(NumLODs);
 
+		const TArrayView<const FBoneIndexType> MeshToPoseBoneIndexMap = ReferencePose->GetMeshBoneIndexToLODBoneIndexMap(); // mesh -> pose
+		
 		for (uint32 LODLevel = 0; LODLevel < NumLODs; ++LODLevel)
 		{
-			const TArrayView<const FBoneIndexType> MeshToPoseBoneIndexMap = ReferencePose->GetMeshBoneIndexToLODBoneIndexMap(LODLevel); // mesh -> pose
-
 			// Sparse mapping will likely remain empty so no reservation happens
 			for (const auto& Mapping : CachedDNAIndexMapping->DriverJointsToControlAttributesMap)
 			{
@@ -114,14 +116,16 @@ namespace UE::AnimNext
 				{
 					// Convert the mesh bone index to a pose bone index for the given LOD level.
 					const int32 PoseBoneIndex = MeshToPoseBoneIndexMap[MeshBoneIndex.GetInt()];
-
-					if ((Mapping.RotationX != INDEX_NONE) && (Mapping.RotationY != INDEX_NONE) && (Mapping.RotationZ != INDEX_NONE) && (Mapping.RotationW != INDEX_NONE))
+					if (ReferencePose->IsBoneEnabled(PoseBoneIndex, LODLevel))
 					{
-						DenseDriverJointsToControlAttributesMapPerLOD[LODLevel].Add({ PoseBoneIndex, Mapping.DNAJointIndex, Mapping.RotationX, Mapping.RotationY, Mapping.RotationZ, Mapping.RotationW });
-					}
-					else
-					{
-						SparseDriverJointsToControlAttributesMapPerLOD[LODLevel].Add({ PoseBoneIndex, Mapping.DNAJointIndex, Mapping.RotationX, Mapping.RotationY, Mapping.RotationZ, Mapping.RotationW });
+						if ((Mapping.RotationX != INDEX_NONE) && (Mapping.RotationY != INDEX_NONE) && (Mapping.RotationZ != INDEX_NONE) && (Mapping.RotationW != INDEX_NONE))
+						{
+							DenseDriverJointsToControlAttributesMapPerLOD[LODLevel].Add({ PoseBoneIndex, Mapping.DNAJointIndex, Mapping.RotationX, Mapping.RotationY, Mapping.RotationZ, Mapping.RotationW });
+						}
+						else
+						{
+							SparseDriverJointsToControlAttributesMapPerLOD[LODLevel].Add({ PoseBoneIndex, Mapping.DNAJointIndex, Mapping.RotationX, Mapping.RotationY, Mapping.RotationZ, Mapping.RotationW });
+						}
 					}
 				}
 			}

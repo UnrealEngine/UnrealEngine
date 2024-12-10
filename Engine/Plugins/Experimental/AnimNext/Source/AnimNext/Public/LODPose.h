@@ -141,9 +141,9 @@ struct FLODPose
 
 	const TArrayView<const FBoneIndexType> GetSkeletonBoneIndexToLODBoneIndexMap() const
 	{
-		if (LODLevel != INVALID_LOD_LEVEL && RefPose != nullptr)
+		if (RefPose != nullptr)
 		{
-			return RefPose->GetSkeletonBoneIndexToLODBoneIndexMap(LODLevel);
+			return RefPose->GetSkeletonBoneIndexToLODBoneIndexMap();
 		}
 		else
 		{

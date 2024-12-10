@@ -47,6 +47,7 @@ FRigUnit_AnimNextWriteSkeletalMeshComponentPose_Execute()
 
 	FMemMark MemMark(FMemStack::Get());
 
+	// TODO: The LOD level we got here is not guaranteed to be stable. We should find another way to get/bind the skeletal mesh component's LOD level.
 	const int32 SkeletalMeshComponentLODLevel = SkeletalMeshComponent->GetPredictedLODLevel();
 	const int32 PoseLODLevel = Pose.LODPose.LODLevel;
 

@@ -48,9 +48,10 @@ void FRemapPoseData::Reinit(const UE::AnimNext::FReferencePose& InSourceRefPose,
 	SourceToTargetBoneIndexMapPerLOD.Empty();
 	SourceToTargetBoneIndexMapPerLOD.AddDefaulted(TargetNumLODLevels);
 
+	const TArrayView<const FBoneIndexType> SourceSkeletonIndexToPoseIndex = InSourceRefPose.GetSkeletonBoneIndexToLODBoneIndexMap(); // skeleton -> pose
+
 	for (int32 LODLevel = 0; LODLevel < TargetNumLODLevels; ++LODLevel)
 	{
-		const TArrayView<const FBoneIndexType> SourceSkeletonIndexToPoseIndex = InSourceRefPose.GetSkeletonBoneIndexToLODBoneIndexMap(LODLevel); // skeleton -> pose
 		const TArrayView<const FBoneIndexType> TargetPoseToMeshBoneIndexMap = InTargetRefPose.GetLODBoneIndexToMeshBoneIndexMap(LODLevel); // pose -> mesh
 		const int32 SourceNumBonesInLOD = SourceRefPose->GetNumBonesForLOD(LODLevel);
 
