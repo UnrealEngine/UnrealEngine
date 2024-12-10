@@ -57,9 +57,9 @@ namespace UE::CADKernel
 	class FTechSoftLibrary
 	{
 	public:
-		static const TCHAR* GetVersion();
-		static bool Initialize();
-		static bool IsInitialized() { return bIsInitialized; }
+		static CADKERNELENGINE_API const TCHAR* GetVersion();
+		static bool CADKERNELENGINE_API Initialize();
+		static bool CADKERNELENGINE_API IsInitialized() { return bIsInitialized; }
 
 	private:
 		static bool bIsInitialized;

@@ -849,8 +849,6 @@ namespace UE::CADKernel::TechSoftUtilities
 		
 		Vertices.Reserve(VertexCount);
 
-		//const double ScaleFactor = BodyUnit * FImportParameters::GUnitScale;
-		const double ScaleFactor = 1.;
 		double* Coordinates = TessellationBaseData->m_pdCoords;
 
 		for (int32 Index = 0; Index < VertexCount; ++Index, Coordinates += 3)

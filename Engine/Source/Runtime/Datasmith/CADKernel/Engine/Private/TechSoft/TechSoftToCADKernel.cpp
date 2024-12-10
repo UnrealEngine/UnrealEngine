@@ -2,30 +2,45 @@
 
 #include "CADKernelEngine.h"
 
-#if PLATFORM_DESKTOP
 #ifdef WITH_HOOPS
 #include "TechSoftUniqueObjectImpl.h"
 
 namespace UE::CADKernel
 {
+	namespace TechSoftUtilities
+	{
+		using namespace UE::CADKernel;
 
-	TSharedPtr<UE::CADKernel::FModel> FTechSoftUtilities::TechSoftToCADKernel(A3DRiRepresentationItem* Representation)
+		class FRepresentationToModel
+		{
+		public:
+			FRepresentationToModel(A3DRiRepresentationItem* InRepresentation)
+				: Representation(InRepresentation)
+			{
+			}
+
+			void Execute()
+			{
+			}
+
+			TSharedPtr<FModel> Model;
+			A3DRiRepresentationItem* Representation;
+		};
+	}
+
+	TSharedPtr<FModel> FTechSoftUtilities::TechSoftToCADKernel(A3DRiRepresentationItem* Representation)
 	{
 		if (!FTechSoftLibrary::IsInitialized())
 		{
 			return {};
 		}
 
-		return {};
+		TechSoftUtilities::FRepresentationToModel Converter(Representation);
+
+		Converter.Execute();
+
+		return Converter.Model;
 	}
 }
 #else
-namespace UE::CADKernel
-{
-	TSharedPtr<UE::CADKernel::FModel> FTechSoftUtilities::TechSoftToCADKernel(A3DRiRepresentationItem* Representation)
-	{
-		return {};
-	}
-}
-#endif
 #endif
