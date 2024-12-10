@@ -21,7 +21,6 @@ public:
 
 	void AddViewStatistics(uint32 PixelRenderCount, uint32 PixelDisplayCount)
 	{
-		check(IsInRenderingThread());
 		CurrentPixelRenderCount += PixelRenderCount;
 		CurrentPixelDisplayCount += PixelDisplayCount;
 	}

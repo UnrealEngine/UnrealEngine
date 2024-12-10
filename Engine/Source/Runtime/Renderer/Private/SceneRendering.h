@@ -2175,7 +2175,7 @@ public:
 	virtual bool AllowSimpleLights() const;
 
 	/** Setups FViewInfo::ViewRect according to ViewFamilly's ScreenPercentageInterface. */
-	void PrepareViewRectsForRendering(FRHICommandListImmediate& RHICmdList);
+	void PrepareViewRectsForRendering();
 
 #if WITH_MGPU
 	/**

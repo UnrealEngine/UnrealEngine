@@ -576,7 +576,7 @@ void FDynamicResolutionHeuristicProxy::RefreshCurrentFrameResolutionFraction_Ren
 
 void FDynamicResolutionHeuristicProxy::SetTemporalUpscaler(const UE::Renderer::Private::ITemporalUpscaler* InTemporalUpscaler)
 {
-	check(IsInRenderingThread());
+	check(IsInParallelRenderingThread());
 
 	float NewMinResolutionFraction = InTemporalUpscaler ? InTemporalUpscaler->GetMinUpsampleResolutionFraction() : ISceneViewFamilyScreenPercentage::kMinResolutionFraction;
 	float NewMaxResolutionFraction = InTemporalUpscaler ? InTemporalUpscaler->GetMaxUpsampleResolutionFraction() : ISceneViewFamilyScreenPercentage::kMaxResolutionFraction;
@@ -626,7 +626,7 @@ void FDynamicResolutionHeuristicProxy::RefreshCurrentFrameResolutionFractionUppe
 void FDynamicResolutionHeuristicProxy::RefreshHeuristicStats_RenderThread()
 {
 #if STATS
-	check(IsInRenderingThread());
+	check(IsInParallelRenderingThread());
 	for (TLinkedList<DynamicRenderScaling::FBudget*>::TIterator BudgetIt(DynamicRenderScaling::FBudget::GetGlobalList()); BudgetIt; BudgetIt.Next())
 	{
 		const DynamicRenderScaling::FBudget& Budget = **BudgetIt;
@@ -655,7 +655,7 @@ void FDynamicResolutionHeuristicProxy::RefreshHeuristicStats_RenderThread()
 // static
 DynamicRenderScaling::TMap<float> FDynamicResolutionHeuristicProxy::GetResolutionFractionUpperBounds() const
 {
-	check(IsInGameThread() || IsInRenderingThread());
+	check(IsInGameThread() || IsInParallelRenderingThread());
 	return CurrentFrameMaxResolutionFractions;
 }
 

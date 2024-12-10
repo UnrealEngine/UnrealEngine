@@ -146,7 +146,7 @@ DynamicRenderScaling::TMap<float> FLegacyScreenPercentageDriver::GetResolutionFr
 
 DynamicRenderScaling::TMap<float> FLegacyScreenPercentageDriver::GetResolutionFractions_RenderThread() const
 {
-	check(IsInRenderingThread());
+	check(IsInParallelRenderingThread());
 
 	DynamicRenderScaling::TMap<float> ResolutionFractions;
 	ResolutionFractions.SetAll(1.0f);
