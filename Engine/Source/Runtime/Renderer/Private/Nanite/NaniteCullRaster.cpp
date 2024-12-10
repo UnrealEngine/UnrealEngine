@@ -2209,19 +2209,19 @@ struct FRasterizerPass
 
 	inline FRHIMeshShader* GetRasterMeshShaderRHI() const
 	{
-		return (RasterMeshShader->GetFrequency() == SF_Mesh) ? RasterMeshShader.GetMeshShader() : nullptr;
+		return (RasterMeshShader.IsValid() && (RasterMeshShader->GetFrequency() == SF_Mesh)) ? RasterMeshShader.GetMeshShader() : nullptr;
 	}
 	inline FRHIWorkGraphShader* GetRasterWorkGraphShaderRHI() const
 	{
-		return (RasterMeshShader->GetFrequency() == SF_WorkGraphComputeNode) ? RasterMeshShader.GetWorkGraphShader() : nullptr;
+		return (RasterMeshShader.IsValid() && (RasterMeshShader->GetFrequency() == SF_WorkGraphComputeNode)) ? RasterMeshShader.GetWorkGraphShader() : nullptr;
 	}
 	inline FRHIComputeShader* GetClusterComputeShaderRHI() const
 	{
-		return (ClusterComputeShader->GetFrequency() == SF_Compute) ? ClusterComputeShader.GetComputeShader() : nullptr;
+		return (ClusterComputeShader.IsValid() && (ClusterComputeShader->GetFrequency() == SF_Compute)) ? ClusterComputeShader.GetComputeShader() : nullptr;
 	}
 	inline FRHIWorkGraphShader* GetClusterWorkGraphShaderRHI() const
 	{
-		return (ClusterComputeShader->GetFrequency() == SF_WorkGraphComputeNode) ? ClusterComputeShader.GetWorkGraphShader() : nullptr;
+		return (ClusterComputeShader.IsValid() && (ClusterComputeShader->GetFrequency() == SF_WorkGraphComputeNode)) ? ClusterComputeShader.GetWorkGraphShader() : nullptr;
 	}
 
 	inline uint32 CalcSortKey() const
