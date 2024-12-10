@@ -145,6 +145,9 @@ public:
 		const FPoseSearchContinuingProperties& ContinuingProperties, FPoseSearchInteractionBlueprintResult& Result,
 		FName PoseHistoryName, const FAnimNode_PoseSearchHistoryCollector_Base* HistoryCollector, bool bValidateResultAgainstAvailabilities);
 
+	// returns and array containing all the other AnimContext(s) that the input AnimContext is currently interacting with
+	TArray<const UObject*> GetInteractingAnimContextsWith(const UObject* AnimContext) const;
+
 private:
 #if ENABLE_ANIM_DEBUG
 	friend struct UE::PoseSearch::FInteractionValidator;

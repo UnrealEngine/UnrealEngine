@@ -1046,6 +1046,32 @@ void UPoseSearchInteractionSubsystem::UpdateValidInteractionSearches()
 	ValidInteractionSearches = NewValidInteractionSearches;
 }
 
+// @todo: add a debug critical section to avoid overlapping of GetInteractingAnimContextsWith with UpdateValidInteractionSearches to avoid / detecting threading issues!
+TArray<const UObject*> UPoseSearchInteractionSubsystem::GetInteractingAnimContextsWith(const UObject* AnimContext) const
+{
+	using namespace UE::PoseSearch;
+
+	TArray<const UObject*> InteractingAnimContexts;
+	for (const FValidInteractionSearch& ValidInteractionSearch : ValidInteractionSearches)
+	{
+		const int32 AnimContextIndex = ValidInteractionSearch.SearchContext.AnimContexts.IndexOfByKey(AnimContext);
+		if (AnimContextIndex != INDEX_NONE)
+		{
+			for (int32 Index = 0; Index < ValidInteractionSearch.SearchContext.AnimContexts.Num(); ++Index)
+			{
+				if (Index != AnimContextIndex)
+				{
+					if (const UObject* InteractingAnimContext = ValidInteractionSearch.SearchContext.AnimContexts[Index].Get())
+					{
+						InteractingAnimContexts.Add(InteractingAnimContext);
+					}
+				}
+			}
+		}
+	}
+	return InteractingAnimContexts;
+}
+
 void UPoseSearchInteractionSubsystem::Tick(float DeltaSeconds)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_UPoseSearchInteractionSubsystem_Tick);
