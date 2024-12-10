@@ -35,7 +35,8 @@ bool FFileSystemBackend::Initialize(const FString& ConfigEntry)
 	}
 
 	FPaths::NormalizeDirectoryName(RootDirectory);
-
+	FPaths::RemoveDuplicateSlashes(RootDirectory);
+	
 	if (RootDirectory.IsEmpty())
 	{
 		UE_LOG(LogVirtualization, Error, TEXT("[%s] Config file entry 'Path=' was empty"), *GetDebugName());
