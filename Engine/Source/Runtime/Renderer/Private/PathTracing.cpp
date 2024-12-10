@@ -4389,6 +4389,11 @@ namespace PathTracing
 	{
 		return false;
 	}
+
+	bool NeedsTonemapping()
+	{
+		return false;
+	}
 }
 
 #endif
