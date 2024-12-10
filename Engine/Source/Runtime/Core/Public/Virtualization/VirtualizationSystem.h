@@ -698,13 +698,6 @@ public:
 		return PushData(MakeArrayView(&Request, 1), StorageType);
 	}
 
-	UE_DEPRECATED(5.1, "Use the overload of ::PushData(FIoHash, FCompressedBuffer, FString, EStorageType)")
-	bool PushData(const FIoHash& Id, const FCompressedBuffer& Payload, EStorageType StorageType, const FString& Context)
-	{
-		FPushRequest Request(Id, Payload, Context);
-		return PushData(MakeArrayView(&Request, 1), StorageType);
-	}
-
 	/**
 	 * Pull a number of payloads from the virtualization backends.
 	 *
@@ -758,23 +751,6 @@ public:
 	 * 			encountered in which case the contents of OutStatuses should be ignored.
 	 */
 	virtual EQueryResult QueryPayloadStatuses(TArrayView<const FIoHash> Ids, EStorageType StorageType, TArray<EPayloadStatus>& OutStatuses) = 0;
-
-	UE_DEPRECATED(5.1, "Call ::QueryPayloadStatuses instead")
-	bool DoPayloadsExist(TArrayView<const FIoHash> Ids, EStorageType StorageType, TArray<EPayloadStatus>& OutStatuses)
-	{
-		return QueryPayloadStatuses(Ids, StorageType, OutStatuses) != EQueryResult::Success;
-	}
-
-	UE_DEPRECATED(5.2, "Use The other overload that takes a EVirtualizationOptions parameter")
-	virtual EVirtualizationResult TryVirtualizePackages(TConstArrayView<FString> PackagePaths, TArray<FText>& OutDescriptionTags, TArray<FText>& OutErrors)
-	{
-		FVirtualizationResult Result = TryVirtualizePackages(PackagePaths, EVirtualizationOptions::None);
-
-		OutDescriptionTags = MoveTemp(Result.DescriptionTags);
-		OutErrors = MoveTemp(Result.Errors);
-
-		return Result.WasSuccessful() ? EVirtualizationResult::Success : EVirtualizationResult::Failed;
-	}
 	
 	/**
 	 * Runs the virtualization process on a set of packages. All of the packages will be parsed and any found to be containing locally stored

@@ -412,16 +412,6 @@ TArray<FString> SanitizeFilePaths(TConstArrayView<FString> FilePaths)
 	return SanitizedPaths;
 }
 
-/** 
- * Utility to make 'StorageType ==  EStorageType::Cache' checks easier while EStorageType::Local continues to exist.
- * When the deprecated value is removed this can also be removed and code calling it can just check for EStorageType::Cache */
-bool IsCacheType(EStorageType StorageType)
-{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	return StorageType == EStorageType::Local || StorageType ==  EStorageType::Cache;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-}
-
 /**
  * Profiling data allowing us to track how payloads are being push/pulled during the lifespan of the process. Note that as all backends are
  * created at the same time, we don't need to add locked when accessing the maps. In addition FCookStats is thread safe when adding hits/misses
@@ -618,9 +608,6 @@ bool FVirtualizationManager::IsPushingEnabled(EStorageType StorageType) const
 
 	switch (StorageType)
 	{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		case EStorageType::Local:
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		case EStorageType::Cache:
 			return !CacheStorageBackends.IsEmpty() && EnumHasAllFlags(CachingPolicy, ECachingPolicy::CacheOnPush);
 			break;
@@ -688,7 +675,7 @@ bool FVirtualizationManager::PushData(TArrayView<FPushRequest> Requests, EStorag
 		return false;
 	}
 
-	FBackendArray& Backends = IsCacheType(StorageType) ? CacheStorageBackends : PersistentStorageBackends;
+	FBackendArray& Backends = StorageType == EStorageType::Cache ? CacheStorageBackends : PersistentStorageBackends;
 
 	if (Backends.IsEmpty())
 	{
@@ -804,7 +791,7 @@ bool FVirtualizationManager::PushData(TArrayView<FPushRequest> Requests, EStorag
 
 	// For local storage we consider the push to have failed only if ALL backends gave an error, if at least one backend succeeded then the operation succeeded.
 	// For persistent storage we require that all backends succeeded, so any errors will fail the push operation.
-	return IsCacheType(StorageType) ? ErrorCount < Backends.Num() : ErrorCount == 0;
+	return StorageType == EStorageType::Cache ? ErrorCount < Backends.Num() : ErrorCount == 0;
 }
 
 bool FVirtualizationManager::PullData(TArrayView<FPullRequest> Requests)
@@ -873,7 +860,7 @@ EQueryResult FVirtualizationManager::QueryPayloadStatuses(TArrayView<const FIoHa
 		OutStatuses[Index] = Ids[Index].IsZero() ? EPayloadStatus::Invalid : EPayloadStatus::NotFound;
 	}
 
-	FBackendArray& Backends = IsCacheType(StorageType) ? CacheStorageBackends : PersistentStorageBackends;
+	FBackendArray& Backends = StorageType == EStorageType::Cache ? CacheStorageBackends : PersistentStorageBackends;
 
 	TArray<int8> HitCount;
 	TArray<bool> Results;

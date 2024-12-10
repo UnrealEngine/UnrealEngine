@@ -269,25 +269,6 @@ private:
 	virtual EConnectionStatus OnConnect() = 0;
 
 private:
-	// Deprecated methods, will cause compiler errors if anyone has actually overridden IVirtualizationBackend
-	// pre 5.3 but there is currently no good compiler support for invoking compiler warnings when overriding
-	// a deprecated base method.
-
-	UE_DEPRECATED(5.2, "Use the overload that also takes EPushFlags")
-	virtual bool PushData(TArrayView<FPushRequest> Requests) final
-	{
-		checkNoEntry();
-		return false;
-	}
-
-	UE_DEPRECATED(5.3, "Use the overload that also takes EPullFlags")
-	virtual bool PullData(TArrayView<FPullRequest> Requests) final
-	{
-		checkNoEntry();
-		return false;
-	}
-
-private:
 
 	/** The name assigned to the backend by the virtualization graph */
 	FString ConfigName;
