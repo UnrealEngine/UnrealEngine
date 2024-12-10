@@ -595,6 +595,9 @@ protected:
 	/** index of path point for starting deceleration */
 	int32 DecelerationSegmentIndex;
 
+	/** extract the navigation filter that should be used based on the provided MoveRequest and NavPath */
+	AIMODULE_API FSharedConstNavQueryFilter ExtractNavigationFilter(const FAIMoveRequest& RequestData, FNavPathSharedPtr InPath) const;
+
 	/** reset path following data */
 	AIMODULE_API virtual void Reset();
 

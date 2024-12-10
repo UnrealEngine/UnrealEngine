@@ -47,34 +47,6 @@ namespace UE::Navigation::Private
 			return GoalActor.GetActorLocation();
 		}
 	}
-
-	FSharedConstNavQueryFilter ExtractNavigationFilterForRequest(UObject* Owner, FNavPathSharedPtr Path, TObjectPtr<ANavigationData> MyNavData, const FAIMoveRequest& RequestData)
-	{
-		if (!Path->CastPath<FAbstractNavigationPath>() && Path->GetFilter() != nullptr)
-		{
-			return Path->GetFilter();
-		}
-
-		if (MyNavData)
-		{
-			if (RequestData.GetNavigationFilter() != nullptr)
-			{
-				return UNavigationQueryFilter::GetQueryFilter(*MyNavData, Owner, RequestData.GetNavigationFilter());
-			}
-
-			if (const AAIController* AIOwner = Cast<AAIController>(Owner))
-			{
-				if (AIOwner->GetDefaultNavigationFilterClass() != nullptr)
-				{
-					return UNavigationQueryFilter::GetQueryFilter(*MyNavData, AIOwner->GetDefaultNavigationFilterClass());
-				}
-			}
-
-			return MyNavData->GetDefaultQueryFilter();
-		}
-
-		return FSharedConstNavQueryFilter();
-	}
 }
 
 FPathFollowingResult::FPathFollowingResult(uint16 InFlags) : Flags(InFlags)
@@ -423,7 +395,7 @@ FAIRequestID UPathFollowingComponent::RequestMove(const FAIMoveRequest& RequestD
 			MetaNavPath->Initialize(CurrentLocation);
 		}
 
-		NavigationFilter = UE::Navigation::Private::ExtractNavigationFilterForRequest(GetOwner(), Path, MyNavData, RequestData);
+		NavigationFilter = ExtractNavigationFilter(RequestData, Path);
 
 		PathTimeWhenPaused = 0.;
 		OnPathUpdated();
@@ -769,6 +741,34 @@ FVector UPathFollowingComponent::GetMoveFocus(bool bAllowStrafe) const
 	}
 
 	return MoveFocus;
+}
+
+FSharedConstNavQueryFilter UPathFollowingComponent::ExtractNavigationFilter(const FAIMoveRequest& RequestData, FNavPathSharedPtr InPath) const
+{
+	if (InPath.IsValid() && !InPath->CastPath<FAbstractNavigationPath>() && InPath->GetFilter() != nullptr)
+	{
+		return InPath->GetFilter();
+	}
+
+	if (MyNavData)
+	{
+		if (RequestData.GetNavigationFilter() != nullptr)
+		{
+			return UNavigationQueryFilter::GetQueryFilter(*MyNavData, GetOwner(), RequestData.GetNavigationFilter());
+		}
+
+		if (const AAIController* AIOwner = Cast<AAIController>(GetOwner()))
+		{
+			if (AIOwner->GetDefaultNavigationFilterClass() != nullptr)
+			{
+				return UNavigationQueryFilter::GetQueryFilter(*MyNavData, AIOwner->GetDefaultNavigationFilterClass());
+			}
+		}
+
+		return MyNavData->GetDefaultQueryFilter();
+	}
+
+	return FSharedConstNavQueryFilter();
 }
 
 void UPathFollowingComponent::Reset()
