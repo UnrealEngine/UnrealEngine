@@ -1148,7 +1148,7 @@ namespace UnrealBuildTool
 
 			if (CompileEnvironment.CppCompileWarnings.SwitchUnhandledEnumeratorWarningLevel != WarningLevel.Off)
 			{
-				if (CompileEnvironment.CppCompileWarnings.UndefinedIdentifierWarningLevel == WarningLevel.Error)
+				if (CompileEnvironment.CppCompileWarnings.SwitchUnhandledEnumeratorWarningLevel == WarningLevel.Error)
 				{
 					Arguments.Add("/we4061");
 				}
