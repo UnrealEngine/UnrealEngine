@@ -792,6 +792,14 @@ namespace PathTracing
 	{
 		return GetPathTracingDebugVisualizationMode() >= 0;
 	}
+
+	bool NeedsTonemapping()
+	{
+		const int DebugMode = GetPathTracingDebugVisualizationMode();
+		return DebugMode < 0 ||
+			   DebugMode == PATH_TRACER_DEBUG_VIZ_RADIANCE ||
+			   DebugMode == PATH_TRACER_DEBUG_VIZ_PRIMARY_RAYS;
+	}
 }
 
 // This function prepares the portion of shader arguments that may involve invalidating the path traced state

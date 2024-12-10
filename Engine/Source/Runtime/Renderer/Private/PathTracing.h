@@ -39,4 +39,5 @@ namespace PathTracing
 	bool UsesReferenceAtmosphere(const FViewInfo& View);
 	bool UsesReferenceDOF(const FViewInfo& View);
 	bool NeedsAntiAliasing(const FViewInfo& View);
+	bool NeedsTonemapping();
 }

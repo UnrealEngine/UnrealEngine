@@ -3,7 +3,6 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Async/Mutex.h"
 
 class FRayTracingVisualizationData
 {
@@ -35,16 +34,7 @@ public:
 	typedef TMultiMap<FName, FModeRecord> TModeMap;
 
 public:
-	FRayTracingVisualizationData()
-		: bIsInitialized(false)
-	{
-	}
-
-	/** Initialize the system. */
-	void Initialize();
-
-	/** Check if system was initialized. */
-	inline bool IsInitialized() const { return bIsInitialized; }
+	FRayTracingVisualizationData();
 
 	/** Get the display name of a named mode from the available mode map. **/
 	ENGINE_API FText GetModeDisplayName(const FName& InModeName) const;
@@ -75,12 +65,6 @@ private:
 	
 	/** Storage for console variable documentation strings. **/
 	FString ConsoleDocumentationVisualizationMode;
-
-	/** Flag indicating if system is initialized. **/
-	std::atomic_bool bIsInitialized;
-
-	/** Mutex for initialization. */
-	UE::FMutex Mutex;
 };
 
 ENGINE_API FRayTracingVisualizationData& GetRayTracingVisualizationData();

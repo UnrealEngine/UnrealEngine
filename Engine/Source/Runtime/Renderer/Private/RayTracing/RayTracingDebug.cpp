@@ -1378,25 +1378,36 @@ static uint32 GetRaytracingDebugViewMode(const FSceneView& View)
 {
 	const FRayTracingVisualizationData& VisualizationData = GetRayTracingVisualizationData();
 
-	uint32 OutMode;
-
-	FString ConsoleViewMode = CVarRayTracingVisualize.GetValueOnAnyThread();
+	FString ConsoleViewMode = CVarRayTracingVisualize.GetValueOnRenderThread();
 	if (!ConsoleViewMode.IsEmpty())
 	{
-		OutMode = VisualizationData.GetModeID(FName(*ConsoleViewMode));
+		return  VisualizationData.GetModeID(FName(*ConsoleViewMode));
 	}
-	else if(View.CurrentRayTracingDebugVisualizationMode != NAME_None)
+	else if (View.CurrentRayTracingDebugVisualizationMode != NAME_None)
 	{
-		OutMode = VisualizationData.GetModeID(View.CurrentRayTracingDebugVisualizationMode);
+		return VisualizationData.GetModeID(View.CurrentRayTracingDebugVisualizationMode);
 	}
-	else
-	{
-		// Set useful default value
-		OutMode = RAY_TRACING_DEBUG_VIZ_BARYCENTRICS;
-	}
-
-	return OutMode;
+	// Set useful default value
+	return RAY_TRACING_DEBUG_VIZ_BARYCENTRICS;
 }
+
+bool RaytracingDebugViewModeNeedsTonemapping(const FSceneView& View)
+{
+	const FRayTracingVisualizationData& VisualizationData = GetRayTracingVisualizationData();
+
+	FString ConsoleViewMode = CVarRayTracingVisualize.GetValueOnRenderThread();
+	if (!ConsoleViewMode.IsEmpty())
+	{
+		return VisualizationData.GetModeTonemapped(FName(*ConsoleViewMode));
+	}
+	else if (View.CurrentRayTracingDebugVisualizationMode != NAME_None)
+	{
+		return VisualizationData.GetModeTonemapped(View.CurrentRayTracingDebugVisualizationMode);
+	}
+	// unknown mode, assume no tone-mapping is needed
+	return false;
+}
+
 
 bool HasRaytracingDebugViewModeRaytracedOverlay(const FSceneViewFamily& ViewFamily)
 {
