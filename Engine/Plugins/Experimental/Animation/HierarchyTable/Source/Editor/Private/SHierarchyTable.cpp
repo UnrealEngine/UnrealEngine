@@ -123,6 +123,9 @@ TSharedRef<ITableRow> SHierarchyTable::TreeView_GenerateItemRow(TSharedPtr<SHier
 	return SNew(SHierarchyTableRow, OwnerTable, SharedThis(this), Item)
 		.OnRenamed_Lambda([this, Item](const FName NewName)
 			{
+				const FScopedTransaction Transaction(LOCTEXT("RenameEntry_Transaction", "Rename Entry"));
+				HierarchyTable->Modify();
+
 				return TableHandler->RenameEntry(Item->Index, NewName);
 			});
 }
@@ -147,9 +150,6 @@ TSharedPtr<SWidget> SHierarchyTable::TreeView_HandleContextMenuOpening()
 			FUIAction(
 				FExecuteAction::CreateLambda([this, SelectedItems]()
 					{
-						const FScopedTransaction Transaction(LOCTEXT("RenameEntry_Transaction", "Rename Entry"));
-						HierarchyTable->Modify();
-
 						SelectedItems[0]->OnRenameRequested.ExecuteIfBound();
 					}
 				),
