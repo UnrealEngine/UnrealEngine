@@ -18,7 +18,7 @@ namespace Verse
 struct VCell;
 struct VRestValue;
 
-struct FAbstractVisitor
+struct COREUOBJECT_API FAbstractVisitor
 {
 	UE_NONCOPYABLE(FAbstractVisitor);
 

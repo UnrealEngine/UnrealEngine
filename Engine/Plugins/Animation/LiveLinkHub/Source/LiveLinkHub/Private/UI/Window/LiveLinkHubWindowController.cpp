@@ -11,7 +11,6 @@
 #include "LiveLinkHub.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "Misc/ConfigCacheIni.h"
-#include "StandaloneRenderer.h"
 #include "UI/Widgets/LiveLinkHubMainTabController.h"
 #include "UI/Window/ModalWindowManager.h"
 #include "Widgets/Docking/SDockTab.h"

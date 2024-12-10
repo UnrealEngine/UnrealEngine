@@ -66,8 +66,8 @@ struct VCell
 	//    concurrent by design. Like, maybe we'll want GC-time hash-consing.
 	// 2) In a parallel GC, we'll probably want to just reuse the fact that each context has a
 	//    MarkStack.
-	void VisitReferences(FMarkStackVisitor& Visitor);
-	void VisitReferences(FAbstractVisitor& Visitor);
+	COREUOBJECT_API void VisitReferences(FMarkStackVisitor& Visitor);
+	COREUOBJECT_API void VisitReferences(FAbstractVisitor& Visitor);
 	COREUOBJECT_API void ConductCensus();
 	COREUOBJECT_API void RunDestructor();
 
