@@ -61,6 +61,11 @@ class UBehaviorTreeManager : public UObject
 	static AIMODULE_API UBehaviorTreeManager* GetCurrent(UWorld* World);
 	static AIMODULE_API UBehaviorTreeManager* GetCurrent(UObject* WorldContextObject);
 
+	TConstArrayView<TObjectPtr<UBehaviorTreeComponent>> GetActiveComponents() const 
+	{ 
+	    return ActiveComponents;
+	}
+
 protected:
 
 	/** initialized tree templates */
