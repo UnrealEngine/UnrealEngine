@@ -824,8 +824,20 @@ namespace Jupiter.Controllers
 				}
 				await _blobStore.PutObjectAsync(ns, payload, metadataBlockId, bucketHint: bucket, cancellationToken: HttpContext.RequestAborted);
 
-				await _blockStore.PutBlockMetadataAsync(ns, id, metadataBlockId);
-				await _blobIndex.AddBlobReferencesAsync(ns, id, metadataBlockId);
+				BlobId[]? blobIds = await _referenceResolver.ResolveIdAsync(ns, id, HttpContext.RequestAborted);
+				if (blobIds == null)
+				{
+					return NotFound($"Unable to find block id {id}");
+				}
+
+				if (blobIds.Length > 1)
+				{
+					throw new NotSupportedException($"Block {id} has more than 1 part when resolved from a content id, this is not supported when used as metadata");
+				}
+
+				BlobId blockId = blobIds.First();
+				await _blockStore.PutBlockMetadataAsync(ns, blockId, metadataBlockId);
+				await _blobIndex.AddBlobReferencesAsync(ns, blockId, metadataBlockId);
 
 				return Ok();
 			}
@@ -841,13 +853,13 @@ namespace Jupiter.Controllers
 
 		private ActionResult? VerifyBlockMetadata(CbObject metadataObject)
 		{
-			if (metadataObject["offsets"].Equals(CbField.Empty))
+			if (metadataObject["chunkLengths"].Equals(CbField.Empty))
 			{
-				return BadRequest("Missing offsets field in metadata");
+				return BadRequest("Missing \'chunkLengths\' field in metadata");
 			}
-			if (metadataObject["lengths"].Equals(CbField.Empty))
+			if (metadataObject["rawHashes"].Equals(CbField.Empty))
 			{
-				return BadRequest("Missing lengths field in metadata");
+				return BadRequest("Missing \'rawHashes\' field in metadata");
 			}
 
 			return null;

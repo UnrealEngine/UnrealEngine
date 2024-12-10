@@ -91,6 +91,15 @@ namespace Jupiter.Implementation
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		/// <returns></returns>
 		IAsyncEnumerable<Attachment> GetAttachmentsAsync(NamespaceId ns, CbObject cb, CancellationToken cancellationToken);
+
+		/// <summary>
+		/// Resolve a blob id that might or might not be a content id into the blob it would reference
+		/// </summary>
+		/// <param name="ns">The namespace used</param>
+		/// <param name="blobId">The blob id</param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		/// <returns></returns>
+		Task<BlobId[]?> ResolveIdAsync(NamespaceId ns, BlobId  blobId, CancellationToken cancellationToken);
 	}
 
 	public class ReferenceResolver : IReferenceResolver
@@ -123,6 +132,20 @@ namespace Jupiter.Implementation
 				{
 					yield return attachment;
 				}
+			}
+		}
+
+		public async Task<BlobId[]?> ResolveIdAsync(NamespaceId ns, BlobId blobId, CancellationToken cancellationToken)
+		{
+			try
+			{
+				(ContentId _, BlobId[]? resolvedBlobs) = await ResolveContentIdAsync(ns, ContentId.FromBlobIdentifier(blobId), cancellationToken);
+				bool wasContentId = !(resolvedBlobs is { Length: 1 } && resolvedBlobs[0].Equals(blobId));
+				return wasContentId ? resolvedBlobs : new[] { blobId };
+			}
+			catch (BlobNotFoundException)
+			{
+				return null;
 			}
 		}
 

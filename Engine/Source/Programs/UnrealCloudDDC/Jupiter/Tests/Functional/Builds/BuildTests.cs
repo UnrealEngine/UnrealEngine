@@ -41,7 +41,7 @@ namespace Jupiter.FunctionalTests.Builds
 			int lengthParams = parameters.Sum(bytes => bytes.Length);
 			byte[] blockData = new byte[lengthParams];
 
-			indexWriter.BeginUniformArray("offsets", CbFieldType.IntegerPositive);
+			indexWriter.BeginUniformArray("chunkOffsets", CbFieldType.IntegerPositive);
 
 			int offset = 0;
 			foreach (byte[] parameter in parameters)
@@ -54,13 +54,13 @@ namespace Jupiter.FunctionalTests.Builds
 
 			indexWriter.EndUniformArray();
 
-			indexWriter.BeginUniformArray("lengths", CbFieldType.IntegerPositive);
+			indexWriter.BeginUniformArray("chunkLengths", CbFieldType.IntegerPositive);
 			foreach (byte[] parameter in parameters)
 			{
 				indexWriter.WriteIntegerValue(parameter.Length);
 			}
 			indexWriter.EndUniformArray();
-			indexWriter.BeginUniformArray("rawhashes", CbFieldType.Hash);
+			indexWriter.BeginUniformArray("rawHashes", CbFieldType.Hash);
 			foreach (byte[] parameter in parameters)
 			{
 				indexWriter.WriteHashValue(IoHash.Compute(parameter));
@@ -93,11 +93,16 @@ namespace Jupiter.FunctionalTests.Builds
 		private byte[] _looseFileContents = null!;
 		private byte[] _smallFile1Contents = null!;
 		private byte[] _smallFile2Contents = null!;
+		private byte[] _smallFile3Contents = null!;
 		private byte[] _largeFileContents = null!;
 		
 		private byte[] _block0Contents = null!;
 		private BlobId _block0Hash = null!;
 		private byte[] _block0Index = null!;
+
+		private byte[] _block1Contents = null!;
+		private BlobId _block1Hash = null!;
+		private byte[] _block1Index = null!;
 
 		private BlobId _looseFileHash = null!;
 		private BlobId _largeFileHash = null!;
@@ -153,6 +158,7 @@ namespace Jupiter.FunctionalTests.Builds
 			byte[] looseFileContents = await File.ReadAllBytesAsync("Builds/TestData/SampleBuild/loose-file.bin");
 			byte[] smallFile1Contents = await File.ReadAllBytesAsync("Builds/TestData/SampleBuild/small-file-1.bin");
 			byte[] smallFile2Contents = await File.ReadAllBytesAsync("Builds/TestData/SampleBuild/small-file-2.bin");
+			byte[] smallFile3Contents = await File.ReadAllBytesAsync("Builds/TestData/SampleBuild/small-file-3.bin");
 			byte[] largeFileContents = await File.ReadAllBytesAsync("Builds/TestData/SampleBuild/large-file.bin");
 
 			// calculate hash of the uncompressed content
@@ -180,12 +186,26 @@ namespace Jupiter.FunctionalTests.Builds
 
 			{
 				using MemoryStream ms = new MemoryStream();
+				compressedBufferUtils.CompressContent(ms, OoodleCompressorMethod.Kraken, OoodleCompressionLevel.Fast, smallFile3Contents);
+				_smallFile3Contents = ms.ToArray();
+			}
+
+			{
+				using MemoryStream ms = new MemoryStream();
 				compressedBufferUtils.CompressContent(ms, OoodleCompressorMethod.Kraken, OoodleCompressionLevel.Fast, largeFileContents);
 				_largeFileContents = ms.ToArray();
 			}
 
 			(_block0Contents, _block0Index) = CreateBlockContents(_smallFile1Contents, _smallFile2Contents);
 			_block0Hash = BlobId.FromBlob(_block0Contents);
+
+			(byte[] block1Contents, _block1Index) = CreateBlockContents(_smallFile1Contents, _smallFile2Contents, smallFile3Contents);
+			_block1Hash = BlobId.FromBlob(block1Contents);
+			{
+				using MemoryStream ms = new MemoryStream();
+				compressedBufferUtils.CompressContent(ms, OoodleCompressorMethod.Kraken, OoodleCompressionLevel.Fast, block1Contents);
+				_block1Contents = ms.ToArray();
+			}
 
 			byte[] file1Contents = await File.ReadAllBytesAsync("Builds/TestData/ExistingBlocks/file-1.bin");
 			byte[] file2Contents = await File.ReadAllBytesAsync("Builds/TestData/ExistingBlocks/file-2.bin");
@@ -198,10 +218,17 @@ namespace Jupiter.FunctionalTests.Builds
 			await blobService.PutObjectAsync(TestNamespace, _existingBlockContents, _existingBlockBlobId);
 			await blobService.PutObjectAsync(TestNamespace, _existingBlockIndex, blockMetadataId);
 
-			BlockContext blockContext = new BlockContext("test-project-blocks.branch-blocks.windows");
 			IBlockStore blockStore = services.GetService<IBlockStore>()!;
-			await blockStore.PutBlockMetadataAsync(TestNamespace, _existingBlockBlobId, blockMetadataId);
-			await blockStore.AddBlockToContextAsync(TestNamespace, blockContext, blockMetadataId);
+			{
+				BlockContext blockContext = new BlockContext("test-project-blocks.branch-blocks.windows");
+				await blockStore.PutBlockMetadataAsync(TestNamespace, _existingBlockBlobId, blockMetadataId);
+				await blockStore.AddBlockToContextAsync(TestNamespace, blockContext, blockMetadataId);
+			}
+
+			{
+				BlockContext blockContext = new BlockContext("test-project-blocks.branch-cb-blocks.windows");
+				await blockStore.AddBlockToContextAsync(TestNamespace, blockContext, blockMetadataId);
+			}
 
 			(CbObjectId, CbObject) GetSearchBuild0(DateTime baseline)
 			{
@@ -472,6 +499,155 @@ namespace Jupiter.FunctionalTests.Builds
 			}
 		}
 
+
+		/// <summary>
+		/// uploads and fetches a new build that does not exist
+		/// </summary>
+		/// <returns></returns>
+		[TestMethod]
+		public async Task GetPutDeleteBuildCompressedBufferAsync()
+		{
+			CbObject sampleBuild = GetSampleCompressedBufferBuildObject();
+			CbObject sampleBuildPartObject = GetSampleCompressedBufferBuildPartObject();
+
+			CbObjectId buildId =  CbObjectId.NewObjectId();
+			
+			// we hardcode the partId so that we always overwrite it, thus we do not need to cleanup the db between runs of the test
+			CbObjectId objectId = CbObjectId.Parse("e23ac1ba0000000150aca240");
+
+			// register the build
+			{
+				using HttpContent requestContent = new ByteArrayContent(sampleBuild.GetView().ToArray());
+				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
+
+				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}.json", UriKind.Relative), requestContent);
+				result.EnsureSuccessStatusCode();
+			}
+
+			// upload the first build part
+			{
+				using HttpContent requestContent = new ByteArrayContent(sampleBuildPartObject.GetView().ToArray());
+				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
+
+				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}.json", UriKind.Relative), requestContent);
+				result.EnsureSuccessStatusCode();
+				PutObjectResponse response = await result.Content.ReadAsAsync<PutObjectResponse>();
+
+				// all files should be missing
+				Assert.AreEqual(3, response.Needs.Length);
+			}
+
+			// upload each blob
+			{
+				using HttpContent requestContent = new ByteArrayContent(_looseFileContents);
+				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompressedBuffer);
+
+				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}/blobs/{_looseFileHash}", UriKind.Relative), requestContent);
+				result.EnsureSuccessStatusCode();
+			}
+
+			
+			// upload each blob
+			{
+				using HttpContent requestContent = new ByteArrayContent(_largeFileContents);
+				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompressedBuffer);
+
+				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}/blobs/{_largeFileHash}", UriKind.Relative), requestContent);
+				result.EnsureSuccessStatusCode();
+			}
+
+			// upload the block
+			{
+				using HttpContent requestContent = new ByteArrayContent(_block1Contents);
+				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompressedBuffer);
+
+				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}/blocks/{_block1Hash}", UriKind.Relative), requestContent);
+				result.EnsureSuccessStatusCode();
+			}
+
+			// upload the block metadata
+			{
+				using HttpContent requestContent = new ByteArrayContent(_block1Index);
+				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
+
+				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}/blocks/{_block1Hash}/metadata", UriKind.Relative), requestContent);
+				result.EnsureSuccessStatusCode();
+			}
+
+			// verify that all files in the part is uploaded
+			{
+				using HttpContent requestContent = new ByteArrayContent(sampleBuildPartObject.GetView().ToArray());
+				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
+
+				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}.json", UriKind.Relative), requestContent);
+				result.EnsureSuccessStatusCode();
+				PutObjectResponse response = await result.Content.ReadAsAsync<PutObjectResponse>();
+
+				// all parts are now present
+				Assert.AreEqual(0, response.Needs.Length);
+			}
+
+			// finish the build upload
+			{
+				using HttpResponseMessage result = await _httpClient!.PostAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/finalize", UriKind.Relative), null);
+				result.EnsureSuccessStatusCode();
+			}
+
+			// fetch the submitted build
+			{
+				using HttpResponseMessage result = await _httpClient!.GetAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}.uecb", UriKind.Relative));
+				result.EnsureSuccessStatusCode();
+
+				byte[] response = await result.Content.ReadAsByteArrayAsync();
+				CbObject o = new CbObject(response);
+
+				Assert.AreEqual("windows", o["platform"].AsString());
+				Assert.AreEqual("test-project", o["project"].AsString());
+				Assert.AreEqual("branch", o["branch"].AsString());
+
+				// verify that the parts of the build are listed
+				Assert.AreNotEqual(CbField.Empty, o.Find("parts"), "parts field missing");
+				CbObject parts = o["parts"].AsObject();
+				Assert.AreNotEqual(CbObject.Empty, parts);
+				Assert.AreEqual(1, parts.Count());
+				CbField part = parts.First();
+				Utf8String partName = part.Name;
+				CbObjectId partId = part.AsObjectId();
+
+				Assert.AreEqual("samplePartCbBuffer", partName.ToString());
+				Assert.AreEqual(objectId, partId);
+			}
+
+			// fetch the submitted build part
+			{
+				using HttpResponseMessage result = await _httpClient!.GetAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}", UriKind.Relative));
+				result.EnsureSuccessStatusCode();
+
+				byte[] response = await result.Content.ReadAsByteArrayAsync();
+				CbObject o = new CbObject(response);
+
+				CollectionAssert.AreEqual(o.ToList(), sampleBuildPartObject.ToList());
+			}
+
+			// delete the build
+			{
+				using HttpResponseMessage result = await _httpClient!.DeleteAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}", UriKind.Relative));
+				result.EnsureSuccessStatusCode();
+			}
+
+			// make sure the build and part can not be found
+			{
+				using HttpResponseMessage result = await _httpClient!.GetAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}", UriKind.Relative));
+				Assert.AreEqual(HttpStatusCode.NotFound, result.StatusCode);
+			}
+
+			// fetch the submitted build part
+			{
+				using HttpResponseMessage result = await _httpClient!.GetAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}", UriKind.Relative));
+				Assert.AreEqual(HttpStatusCode.NotFound, result.StatusCode);
+			}
+		}
+
 		/// <summary>
 		/// lists blocks to find a block to use and submits new blocks
 		/// </summary>
@@ -481,7 +657,7 @@ namespace Jupiter.FunctionalTests.Builds
 		{
 			// register a build so we can reason about its block context
 			// this build references an existing block as well as a new one
-			CbObject blockBuild = GetBlockBuildObject();
+			CbObject blockBuild = GetBlockBuildObject("block-build", "branch-blocks");
 			CbObjectId buildId = CbObjectId.Parse("d12c8f4100000002aea6602c");
 			
 			(byte[] newBlockContents, byte[] newBlockIndex) = CreateBlockContents(_smallFile2Contents);
@@ -521,6 +697,123 @@ namespace Jupiter.FunctionalTests.Builds
 			{
 				using HttpContent requestContent = new ByteArrayContent(newBlockContents);
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(MediaTypeNames.Application.Octet);
+
+				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}/blocks/{newBlockHash}", UriKind.Relative), requestContent);
+				result.EnsureSuccessStatusCode();
+			}
+
+			// upload the new block metadata
+			{
+				using HttpContent requestContent = new ByteArrayContent(newBlockIndex);
+				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
+
+				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}/blocks/{newBlockHash}/metadata", UriKind.Relative), requestContent);
+				result.EnsureSuccessStatusCode();
+			}
+
+			// verify that all files in the part is uploaded
+			{
+				using HttpContent requestContent = new ByteArrayContent(blockBuildPartObject.GetView().ToArray());
+				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
+
+				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}.json", UriKind.Relative), requestContent);
+				result.EnsureSuccessStatusCode();
+				PutObjectResponse response = await result.Content.ReadAsAsync<PutObjectResponse>();
+
+				// all parts are now present
+				Assert.AreEqual(0, response.Needs.Length);
+			}
+
+			// finish the build upload
+			{
+				using HttpResponseMessage result = await _httpClient!.PostAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/finalize", UriKind.Relative), null);
+				result.EnsureSuccessStatusCode();
+			}
+
+			// list blocks again, make sure that the new block is found
+			{
+				using HttpResponseMessage result = await _httpClient!.GetAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}/blocks/listBlocks", UriKind.Relative));
+				result.EnsureSuccessStatusCode();
+
+				byte[] listBlocksResponse = await result.Content.ReadAsByteArrayAsync();
+				CbObject o = new CbObject(listBlocksResponse);
+				Assert.AreNotEqual(CbField.Empty, o["blocks"]);
+				CbArray blocks = o["blocks"].AsArray();
+
+				Assert.AreEqual(2, blocks.Count);
+				List<CbField> arrayFields = blocks.ToList();
+				ReadOnlyMemory<byte> view0;
+				Assert.IsTrue(arrayFields[0].TryGetView(out view0));
+				byte[] bytes0 = view0.ToArray();
+
+				ReadOnlyMemory<byte> view1;
+				Assert.IsTrue(arrayFields[1].TryGetView(out view1));
+				byte[] bytes1 = view1.ToArray();
+
+				// the blocks were just updated in the finalize, thus the sorting is not strictly defined (as they are both used in the lastest build and thus their use time is now)
+				CollectionAssert.AreEqual(bytes0.Length == newBlockIndex.Length ? newBlockIndex : _existingBlockIndex, bytes0);
+				CollectionAssert.AreEqual(bytes1.Length == newBlockIndex.Length ? newBlockIndex : _existingBlockIndex, bytes1);
+			}
+		}
+
+		
+		/// <summary>
+		/// lists blocks to find a block to use and submits new blocks
+		/// </summary>
+		/// <returns></returns>
+		[TestMethod]
+		public async Task ListAndUseBlocksCompressedBufferAsync()
+		{
+			CompressedBufferUtils compressedBufferUtils = _server!.Services.GetService<CompressedBufferUtils>()!;
+
+			// register a build so we can reason about its block context
+			// this build references an existing block as well as a new one
+			CbObject blockBuild = GetBlockBuildObject("block-build-compressed-buffer", "branch-cb-blocks");
+			CbObjectId buildId = CbObjectId.Parse("d12c9e5100000002aea6602c");
+			
+			(byte[] newBlockContents, byte[] newBlockIndex) = CreateBlockContents(_smallFile3Contents);
+			BlobId newBlockHash = BlobId.FromBlob(newBlockContents);
+
+			{
+				using MemoryStream ms = new MemoryStream();
+				compressedBufferUtils.CompressContent(ms, OoodleCompressorMethod.Kraken, OoodleCompressionLevel.Fast, newBlockContents);
+				newBlockContents = ms.ToArray();
+			}
+
+			CbObject blockBuildPartObject = GetBlockBuildPartObject(newBlockHash);
+			CbObjectId objectId = CbObjectId.Parse("d12c8f4100000001aea6602c");
+
+			// register the build
+			{
+				using HttpContent requestContent = new ByteArrayContent(blockBuild.GetView().ToArray());
+				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
+
+				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}.json", UriKind.Relative), requestContent);
+				result.EnsureSuccessStatusCode();
+			}
+
+			// list blocks, one block should already exist
+			{
+				using HttpResponseMessage result = await _httpClient!.GetAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}/blocks/listBlocks", UriKind.Relative));
+				result.EnsureSuccessStatusCode();
+
+				byte[] listBlocksResponse = await result.Content.ReadAsByteArrayAsync();
+				CbObject o = new CbObject(listBlocksResponse);
+				Assert.AreNotEqual(CbField.Empty, o["blocks"]);
+				CbArray blocks = o["blocks"].AsArray();
+
+				Assert.AreEqual(1, blocks.Count);
+				// Check that the one block that did exist was the one we expected
+				foreach (CbField field in blocks)
+				{
+					CollectionAssert.AreEqual(_existingBlockIndex, field.AsObject().GetView().ToArray());	
+				}
+			}
+
+			// upload the new block
+			{
+				using HttpContent requestContent = new ByteArrayContent(newBlockContents);
+				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompressedBuffer);
 
 				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}/blocks/{newBlockHash}", UriKind.Relative), requestContent);
 				result.EnsureSuccessStatusCode();
@@ -1272,15 +1565,15 @@ namespace Jupiter.FunctionalTests.Builds
 			}
 		}
 
-		private static CbObject GetBlockBuildObject()
+		private static CbObject GetBlockBuildObject(string name, string branch)
 		{
 			CbWriter writer = new CbWriter();
 			writer.BeginObject();
 			writer.WriteString("project", "test-project-blocks");
-			writer.WriteString("branch", "branch-blocks");
+			writer.WriteString("branch", branch);
 			writer.WriteString("baselineBranch", "dev-main-blocks");
 			writer.WriteString("platform", "windows");
-			writer.WriteString("name", "block-build");
+			writer.WriteString("name", name);
 			writer.EndObject();
 
 			return writer.ToObject();
@@ -1319,6 +1612,33 @@ namespace Jupiter.FunctionalTests.Builds
 			writer.WriteString("name", "samplePart");
 			writer.WriteBinaryAttachment("looseFile", _looseFileHash.AsIoHash());
 			writer.WriteBinaryAttachment("block0", _block0Hash.AsIoHash());
+			writer.WriteBinaryAttachment("largeFile", _largeFileHash.AsIoHash());
+			writer.EndObject();
+
+			return writer.ToObject();
+		}
+
+		static CbObject GetSampleCompressedBufferBuildObject()
+		{
+			CbWriter writer = new CbWriter();
+			writer.BeginObject();
+			writer.WriteString("project", "test-project");
+			writer.WriteString("branch", "branch");
+			writer.WriteString("baselineBranch", "dev-main");
+			writer.WriteString("platform", "windows");
+			writer.WriteString("name", "sample-build-compressed-buffer");
+			writer.EndObject();
+
+			return writer.ToObject();
+		}
+
+		CbObject GetSampleCompressedBufferBuildPartObject()
+		{
+			CbWriter writer = new CbWriter();
+			writer.BeginObject();
+			writer.WriteString("name", "samplePartCbBuffer");
+			writer.WriteBinaryAttachment("looseFile", _looseFileHash.AsIoHash());
+			writer.WriteBinaryAttachment("block1", _block1Hash.AsIoHash());
 			writer.WriteBinaryAttachment("largeFile", _largeFileHash.AsIoHash());
 			writer.EndObject();
 
