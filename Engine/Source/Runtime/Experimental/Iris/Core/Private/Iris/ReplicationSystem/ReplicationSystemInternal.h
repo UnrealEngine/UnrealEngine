@@ -107,6 +107,26 @@ public:
 		return SendStats;
 	}
 
+	FReplicationStats& GetTickReplicationStats()
+	{
+		return TickReplicationStats;
+	}
+
+	const FReplicationStats& GetTickReplicationStats() const
+	{
+		return TickReplicationStats;
+	}
+
+	FReplicationStats& GetAccumulatedReplicationStats()
+	{
+		return AccumulatedReplicationStats;
+	}
+
+	const FReplicationStats& GetAccumulatedReplicationStats() const
+	{
+		return AccumulatedReplicationStats;
+	}
+
 	FForwardNetRPCCallMulticastDelegate& GetForwardNetRPCCallMulticastDelegate()
 	{
 		return ForwardNetRPCCallMulticastDelegate;
@@ -139,6 +159,8 @@ private:
 	FDeltaCompressionBaselineInvalidationTracker DeltaCompressionBaselineInvalidationTracker;
 	FNetSendStats SendStats;
 	FNetTypeStats TypeStats;
+	FReplicationStats TickReplicationStats = {};
+	FReplicationStats AccumulatedReplicationStats = {};
 	FForwardNetRPCCallMulticastDelegate ForwardNetRPCCallMulticastDelegate;
 	uint32 Id;
 
