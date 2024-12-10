@@ -188,19 +188,24 @@ namespace UnrealBuildTool
 				}
 				if (File != null)
 				{
-					DirectoryReference outputDirectory;
-					if (ProjectFile != null && File.IsUnderDirectory(ProjectFile.Directory))
-					{
-						outputDirectory = UEBuildTarget.GetOutputDirectoryForExecutable(ProjectFile.Directory, File);
-					}
-					else
-					{
-						outputDirectory = UEBuildTarget.GetOutputDirectoryForExecutable(Unreal.EngineDirectory, File);
-					}
-					FileReference outputTestFile = FileReference.Combine(outputDirectory, "Binaries", target.Platform.ToString(), ExeBinariesSubFolder, $"{outputName}.exe.is_unreal_test");
+					FileReference outputTestFile = FileReference.Combine(GetOutputDirectory(), "Binaries", target.Platform.ToString(), ExeBinariesSubFolder, $"{outputName}.exe.is_unreal_test");
 					PostBuildSteps.Add("echo > " + outputTestFile.FullName);
 				}
 			}
+		}
+
+		private DirectoryReference GetOutputDirectory()
+		{
+			DirectoryReference outputDirectory;
+			if (ProjectFile != null && File!.IsUnderDirectory(ProjectFile.Directory))
+			{
+				outputDirectory = UEBuildTarget.GetOutputDirectoryForExecutable(ProjectFile.Directory, File);
+			}
+			else
+			{
+				outputDirectory = UEBuildTarget.GetOutputDirectoryForExecutable(Unreal.EngineDirectory, File!);
+			}
+			return outputDirectory;
 		}
 
 		/// <summary>
@@ -342,7 +347,8 @@ namespace UnrealBuildTool
 
 				// Addresses linker errors when building LowLevelTests for Android
 				// TODO: This should be written to the intermediate directory, somewhere else not when TargetRules are being created
-				FileReference versionScriptFile = new FileReference(Path.GetTempPath() + $"LLTWorkaroundScrip-{Name}.ldscript");
+				string IntermediatePath = Path.Combine(Unreal.EngineDirectory.FullName, "Intermediate", "Android");
+				FileReference versionScriptFile = new FileReference(Path.Combine(IntermediatePath, $"LLTWorkaroundScript-{Name}.ldscript"));
 				string SymbolsLinkScriptContent = @"{
 					global: LowLevelTestsMain;
 					global: JNI_OnLoad;
@@ -352,8 +358,12 @@ namespace UnrealBuildTool
 					*Catch*;
 					local: *;
 				};";
+				if (!Directory.Exists(IntermediatePath))
+				{
+					Directory.CreateDirectory(IntermediatePath);
+				}
 				FileReference.WriteAllTextIfDifferent(versionScriptFile, SymbolsLinkScriptContent);
-				AdditionalLinkerArguments = " -Wl,--version-script=\"" + versionScriptFile.FullName + "\"";
+				AdditionalLinkerArguments = " -Wl,--version-script=\"" + versionScriptFile + "\"";
 			}
 			else if (target.Platform == UnrealTargetPlatform.IOS)
 			{
