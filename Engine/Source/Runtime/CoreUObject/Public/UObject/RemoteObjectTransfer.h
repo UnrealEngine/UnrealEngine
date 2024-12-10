@@ -16,7 +16,8 @@ namespace UE::RemoteObject::Transfer
 	* Execute the Work under an transaction that can catch remote object requests
 	* as well as negotiating remote object transfers, retrying the transaction until it succeeds.
 	*/
-	COREUOBJECT_API void ExecuteTransactional(const TFunction<void(void)>& Work);
+	COREUOBJECT_API void ExecuteTransactional(const TFunctionRef<void(void)>& Work);
+	COREUOBJECT_API void ExecuteTransactionalWithExplicitPriority(FRemoteServerId WorkPriority, const TFunctionRef<void(void)>& Work);
 
 	/**
 	* (Advanced API) Adds the remote object to the current transaction's requested object list, causing
@@ -53,6 +54,7 @@ namespace UE::RemoteObject::Transfer
 	* @param DestinationServerId Id of a remote server to receive the object
 	*/
 	COREUOBJECT_API void MigrateObjectToRemoteServer(uint32 RequestToken, UObject* Object, FRemoteServerId DestinationServerId);
+	COREUOBJECT_API void MigrateObjectToRemoteServerWithExplicitPriority(uint32 RequestToken, FRemoteServerId RequestPriority, UObject* Object, FRemoteServerId DestinationServerId);
 
 	/**
 	* Migrates an object to a remote server
@@ -60,6 +62,7 @@ namespace UE::RemoteObject::Transfer
 	* @param DestinationServerId Id of a remote server to receive the object
 	*/
 	COREUOBJECT_API void MigrateObjectToRemoteServer(uint32 RequestToken, FRemoteObjectId Id, FRemoteServerId DestinationServerId);
+	COREUOBJECT_API void MigrateObjectToRemoteServerWithExplicitPriority(uint32 RequestToken, FRemoteServerId RequestPriority, FRemoteObjectId Id, FRemoteServerId DestinationServerId);
 	
 	/**
 	* Migrates an object from a remote server (temp function)
@@ -110,10 +113,18 @@ namespace UE::RemoteObject::Transfer
 	extern COREUOBJECT_API TDelegate<void(uint32 /*RequestToken*/, FRemoteObjectId /*ObjectId*/, FRemoteServerId /*DestinationServerId*/)> RemoteObjectDeniedTransferDelegate;
 
 	/** Delegate that requests remote object data from CurrentOwnerServerId to be transferred to DestinationServerId */
-	extern COREUOBJECT_API TDelegate<void(uint32 /*RequestToken*/, FRemoteObjectId /*ObjectId*/, FRemoteServerId /*CurrentOwnerServerId*/, FRemoteServerId /*DestinationServerId*/)> RequestRemoteObjectDelegate;
+	extern COREUOBJECT_API TDelegate<void(uint32 /*RequestToken*/, FRemoteServerId /*RequestPriority*/, FRemoteObjectId /*ObjectId*/, FRemoteServerId /*CurrentOwnerServerId*/, FRemoteServerId /*DestinationServerId*/)> RequestRemoteObjectDelegate;
 
-	/** Delegate that flushes remote object requests */
-	extern COREUOBJECT_API TDelegate<void()> FlushRemoteObjectRequestsDelegate;
+	/** Delegate that pumps the network and executes RPC handlers */
+	extern COREUOBJECT_API TDelegate<void()> TickNetworkDelegate;
+	
+	/** Check to see if any higher or equal priority work is pending in the RPC queue **/
+	extern COREUOBJECT_API TDelegate<bool(FRemoteServerId)> AnyDeferredRPCQueuesExecutableDelegate;
+	
+	/** Execute higher or equal priority work in the RPC queue **/
+	extern COREUOBJECT_API TDelegate<void(FRemoteServerId)> ExecuteDeferredRPCQueuesDelegate;
+	extern COREUOBJECT_API TDelegate<void()> ExecuteAllDeferredRPCQueuesDelegate;
+	
 	/** Delegate that syncs all servers */
 	extern COREUOBJECT_API TDelegate<void()> WaitForServersToSyncDelegate;
 
@@ -140,13 +151,12 @@ namespace UE::RemoteObject::Transfer
 	extern COREUOBJECT_API TDelegate<void(uint32 /*RequestToken*/, FRemoteObjectId /*ObjectId*/, FRemoteServerId /*DatabaseId*/, FRemoteObjectData& /*ObjectData*/)> StoreRemoteObjectDataDelegate;
 
 	/** Delegate that restores object data from a database. */
-	extern COREUOBJECT_API TDelegate<void(uint32 /*RequestToken*/, FRemoteObjectId /*ObjectId*/, FRemoteServerId /*DatabaseId*/, FRemoteServerId /*DestinationServerId*/)> RestoreRemoteObjectDataDelegate;
+	extern COREUOBJECT_API TDelegate<void(uint32 /*RequestToken*/, FRemoteServerId /*RequestPriority*/, FRemoteObjectId /*ObjectId*/, FRemoteServerId /*DatabaseId*/, FRemoteServerId /*DestinationServerId*/)> RestoreRemoteObjectDataDelegate;
 
-	/** Delegate that flushes pending physics query requests. */
-	extern COREUOBJECT_API TDelegate<void()> FlushRemotePhysicsQueryDelegate;
-	
-	/** Delegate that marks the end of a successful transaction. Allows the physics query queue to be cleared. */
-	extern COREUOBJECT_API TDelegate<void()> ClearRemotePhysicsQueryQueueDelegate;
+	/** Physics query delegates **/
+	extern COREUOBJECT_API TDelegate<void()> PhysicsQueryBeginRequestDelegate;
+	extern COREUOBJECT_API TDelegate<bool()> PhysicsQueryTickDelegate;
+	extern COREUOBJECT_API TDelegate<void()> PhysicsQueryEndRequestDelegate;
 
 	/** Delegate executed when a ExecuteTransactional observes a completed AutoRTFM transaction */
 	extern COREUOBJECT_API TMulticastDelegate<void()> OnTransactionCompletedDelegate;
@@ -154,8 +164,9 @@ namespace UE::RemoteObject::Transfer
 	/** Delegate executed when a ExecuteTransactional observes an aborted AutoRTFM transaction */
 	extern COREUOBJECT_API TMulticastDelegate<void()> OnTransactionAbortedDelegate;
 
-} // namespace UE::RemoveObject::Transfer
+	extern COREUOBJECT_API void ExecuteTransactionalInternal(FRemoteServerId WorkPriority, const TFunctionRef<void(void)>& Work);
 
+} // namespace UE::RemoveObject::Transfer
 
 struct FRemoteObjectReference
 {

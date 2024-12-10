@@ -114,6 +114,14 @@ void InitRemoteObjects()
 	{
 		UE::RemoteObject::Transfer::RestoreRemoteObjectDataDelegate.BindStatic(&UE::RemoteObject::Serialization::Disk::LoadObjectFromDisk);
 	}
+	if (!UE::RemoteObject::Transfer::AnyDeferredRPCQueuesExecutableDelegate.IsBound())
+	{
+		UE::RemoteObject::Transfer::AnyDeferredRPCQueuesExecutableDelegate.BindStatic([](FRemoteServerId){ return false; });
+	}
+	if (!UE::RemoteObject::Transfer::PhysicsQueryTickDelegate.IsBound())
+	{
+		UE::RemoteObject::Transfer::PhysicsQueryTickDelegate.BindStatic([](){ return true; });
+	}
 
 	FCoreDelegates::OnEndFrame.AddStatic(&UE::RemoteObject::Transfer::WaitForServersToSync);
 }

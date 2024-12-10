@@ -40,6 +40,10 @@ struct FRemoteServerId
 	{
 		return Id < Other.Id;
 	}
+	bool operator <= (FRemoteServerId Other) const
+	{
+		return Id <= Other.Id;
+	}
 
 	friend COREUOBJECT_API FArchive& operator<<(FArchive& Ar, FRemoteServerId& Id);
 
