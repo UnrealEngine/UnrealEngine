@@ -311,8 +311,24 @@ void UNiagaraNodeSelect::Compile(FTranslator* Translator, TArray<int32>& Outputs
 	{
 		Translator->Warning(LOCTEXT("SelectNodePinSelectorTypeInvalid", "Select node selector pin should have a valid type."), this, nullptr);
 	}
-	
-	for(const FNiagaraVariable& Variable : OutputVars)
+
+	const int32 OutputVarCount = OutputVars.Num();
+	TArray<int32> ConnectedOutputVarIndices;
+	TArray<FNiagaraVariable> ConnectedOutputVars;
+	ConnectedOutputVarIndices.Reserve(OutputVarCount);
+	ConnectedOutputVars.Reserve(OutputVarCount);
+	for (int32 OutputVarIndex = 0; OutputVarIndex < OutputVarCount; ++OutputVarIndex)
+	{
+		const FNiagaraVariable& OutputVar = OutputVars[OutputVarIndex];
+		const UEdGraphPin* OutputPin = GetOutputPin(OutputVar);
+		if (OutputPin && !OutputPin->LinkedTo.IsEmpty())
+		{
+			ConnectedOutputVarIndices.Add(OutputVarIndex);
+			ConnectedOutputVars.Add(OutputVar);
+		}
+	}
+
+	for (const FNiagaraVariable& Variable : ConnectedOutputVars)
 	{
 		if(!Variable.GetType().IsValid())
 		{
@@ -341,27 +357,44 @@ void UNiagaraNodeSelect::Compile(FTranslator* Translator, TArray<int32>& Outputs
 		OptionValues.Add(SelectorValues[Index]);
 	}
 
-	for (int32 OutputIndex = 0; OutputIndex < OutputVars.Num(); OutputIndex++)
+	for (const FNiagaraVariable& OutputVar : ConnectedOutputVars)
 	{
-		if(OutputVars[OutputIndex].GetType() != UEdGraphSchema_Niagara::PinToTypeDefinition(GetOutputPin(OutputVars[OutputIndex])))
+		const UEdGraphPin* OutputPin = GetOutputPin(OutputVar);
+		const FNiagaraTypeDefinition OutputPinType = UEdGraphSchema_Niagara::PinToTypeDefinition(OutputPin);
+
+		if(OutputVar.GetType() != OutputPinType)
 		{
 			Translator->Error(FText::Format(LOCTEXT("PinTypeOutputVarTypeMismatch", "Internal output variable type {0} does not match pin type {1}. Please refresh node."),
-				FText::FromString(OutputVars[OutputIndex].GetType().GetName()), FText::FromString(UEdGraphSchema_Niagara::PinToTypeDefinition(GetOutputPin(OutputVars[OutputIndex])).GetName())),
-				this, GetOutputPin(OutputVars[OutputIndex]));
+				FText::FromString(OutputVar.GetType().GetName()), FText::FromString(OutputPinType.GetName())),
+				this, OutputPin);
+		}
+		else if (UEdGraphSchema_Niagara::IsPinWildcard(OutputPin))
+		{
+			Translator->Error(FText::Format(LOCTEXT("PinTypeOutputWildcard", "Wildcard types are intended to be placeholders and replaced by real types.  Please resolve type for {0}."),
+				FText::FromString(OutputVar.GetName().ToString())),
+				this, OutputPin);
 		}
 	}
 	
 	for (int32 SelectorValueIndex = 0; SelectorValueIndex < NumOptionsPerVariable; SelectorValueIndex++)
 	{
-		for (int32 OutputIndex = 0; OutputIndex < OutputVars.Num(); OutputIndex++)
+		for (int32 OutputVarIndex : ConnectedOutputVarIndices)
 		{
-			TArray<UEdGraphPin*> OptionPins = GetOptionPins(OutputIndex);
+			TArray<UEdGraphPin*> OptionPins = GetOptionPins(OutputVarIndex);
 			int32 CodeChunkIndex = Translator->CompileInputPin(OptionPins[SelectorValueIndex]);
 			OptionValues[SelectorValues[SelectorValueIndex]].Add(CodeChunkIndex);
 		}
 	}	
-	
-	Translator->Select(this, Selection, OutputVars, OptionValues, Outputs);
+
+	TArray<int32> SelectOutputs;
+	Translator->Select(this, Selection, ConnectedOutputVars, OptionValues, SelectOutputs);
+
+	// remap the compiled outputs based on list of connected outputs
+	Outputs.Init(INDEX_NONE, OutputVarCount);
+	for (int32 ConnectedVarIndex = 0; ConnectedVarIndex < ConnectedOutputVars.Num(); ++ConnectedVarIndex)
+	{
+		Outputs[ConnectedOutputVarIndices[ConnectedVarIndex]] = SelectOutputs[ConnectedVarIndex];
+	}
 }
 
 bool UNiagaraNodeSelect::AllowExternalPinTypeChanges(const UEdGraphPin* InGraphPin) const
@@ -695,6 +728,7 @@ TArray<int32> UNiagaraNodeSelect::GetOptionValues() const
 	else if(FNiagaraTypeDefinition::GetIntDef().IsSameBaseDefinition(SelectorPinType))
 	{
 		int32 NewOptionsCount = FMath::Max(2, NumOptionsPerVariable);
+		SelectorValues.Reserve(NewOptionsCount);
 		for(int32 Index = 0; Index < NewOptionsCount; Index++)
 		{
 			SelectorValues.Add(Index);
@@ -703,11 +737,12 @@ TArray<int32> UNiagaraNodeSelect::GetOptionValues() const
 	else if(SelectorPinType.IsEnum() && SelectorPinType.IsValid() && SelectorPinType.GetEnum())
 	{
 		UEnum* Enum = SelectorPinType.GetEnum();
-		const int32 EnumEntryCount = Enum->NumEnums();
-		if (EnumEntryCount > 0)
+		const int32 TotalEnumEntryCount = Enum->NumEnums() - 1;
+		if (TotalEnumEntryCount > 0)
 		{
+			SelectorValues.Reserve(TotalEnumEntryCount);
 			int32 ValidEnumEntryCount = 0;
-			for (int32 EnumIndex = 0; EnumIndex < Enum->NumEnums()-1; EnumIndex++)
+			for (int32 EnumIndex = 0; EnumIndex < TotalEnumEntryCount; EnumIndex++)
 			{
 				if(FNiagaraEditorUtilities::IsEnumIndexVisible(Enum, EnumIndex))
 				{

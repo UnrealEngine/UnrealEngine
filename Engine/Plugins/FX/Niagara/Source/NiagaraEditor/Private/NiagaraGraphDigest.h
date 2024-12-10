@@ -66,6 +66,8 @@ public:
 
 	UEdGraphPin* GetSourcePin() const;
 
+	bool IsWildcard() const;
+
 	FNiagaraVariable Variable;
 	int32 SourcePinIndex = INDEX_NONE;
 	FName PinName;
