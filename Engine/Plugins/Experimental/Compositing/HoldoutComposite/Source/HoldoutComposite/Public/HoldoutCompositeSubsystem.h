@@ -31,17 +31,17 @@ public:
 
 	/* Register a single primitive for compositing. */
 	UFUNCTION(BlueprintCallable, Category = "Holdout Composite")
-	virtual void RegisterPrimitive(UPrimitiveComponent* InPrimitiveComponent, bool bInHoldoutState=true);
+	virtual void RegisterPrimitive(UPrimitiveComponent* InPrimitiveComponent);
 
 	/* Register multiple primitives for compositing. */
-	virtual void RegisterPrimitives(const TArray<UPrimitiveComponent*>& InPrimitiveComponents, bool bInHoldoutState=true);
+	virtual void RegisterPrimitives(const TArray<UPrimitiveComponent*>& InPrimitiveComponents);
 
 	/* Unregister a single primitive from compositing. */
 	UFUNCTION(BlueprintCallable, Category = "Holdout Composite")
-	virtual void UnregisterPrimitive(UPrimitiveComponent* InPrimitiveComponent, bool bInHoldoutState=false);
+	virtual void UnregisterPrimitive(UPrimitiveComponent* InPrimitiveComponent);
 
 	/* Unregister multiple primitives from compositing. */
-	virtual void UnregisterPrimitives(const TArray<UPrimitiveComponent*>& InPrimitiveComponents, bool bInHoldoutState=false);
+	virtual void UnregisterPrimitives(const TArray<UPrimitiveComponent*>& InPrimitiveComponents);
 
 	/* Set additional post-process materials to be applied on the separate composited render. */
 	UFUNCTION(BlueprintCallable, Category = "Holdout Composite")
@@ -53,7 +53,7 @@ public:
 
 	/* Override project default composite settings for the active holdout composite passes. */
 	UFUNCTION(BlueprintCallable, Category = "Holdout Composite")
-	virtual void OverrideCompositeSettings(const FHoldoutCompositeSettings& InSettings);
+	virtual void OverrideCompositeSettings(const FHoldoutCompositeSettings& InSettings, int32 InPriority);
 
 	/* Revert composite settings back to project defaults. */
 	UFUNCTION(BlueprintCallable, Category = "Holdout Composite")

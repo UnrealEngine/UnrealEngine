@@ -9,6 +9,10 @@ SCREEN_PASS_TEXTURE_VIEWPORT(Input)
 SCREEN_PASS_TEXTURE_VIEWPORT(Composite)
 SCREEN_PASS_TEXTURE_VIEWPORT(Output)
 
+#define ESourceEncoding_None  0
+#define ESourceEncoding_Gamma 1
+#define ESourceEncoding_sRGB  2
+
 Texture2D InputTexture;
 SamplerState InputSampler;
 
@@ -59,22 +63,22 @@ void MainPS(
     float4 CompositeColor = Texture2DSample(CompositeTexture, CompositeSampler, CompositeUV);
 
     BRANCH
-    if(Encodings.x == 1)
+    if(Encodings.x == ESourceEncoding_Gamma)
     {
         SceneColor.rgb = pow(SceneColor.rgb, DisplayGamma.x);
     }
-    else if(Encodings.x == 2)
+    else if(Encodings.x == ESourceEncoding_sRGB)
     {
         SceneColor.rgb = sRGBToLinear(SceneColor.rgb);
     }
 
     // Optionally linearize composite color
 	BRANCH
-    if(Encodings.z == 1)
+    if(Encodings.z == ESourceEncoding_Gamma)
     {
         CompositeColor.rgb = pow(CompositeColor.rgb, DisplayGamma.z);
     }
-	else if(Encodings.z == 2)
+	else if(Encodings.z == ESourceEncoding_sRGB)
     {
         CompositeColor.rgb = sRGBToLinear(CompositeColor.rgb);
     }
@@ -100,11 +104,11 @@ void MainPS(
     OutColor.a = CompositeColor.a * SceneColor.a;
 
     BRANCH
-    if(Encodings.y == 1)
+    if(Encodings.y == ESourceEncoding_Gamma)
     {
         OutColor.rgb = pow(OutColor.rgb, DisplayGamma.y);
     }
-    else if(Encodings.y == 2)
+    else if(Encodings.y == ESourceEncoding_sRGB)
     {
         OutColor.rgb = LinearToSrgb(OutColor.rgb);
     }

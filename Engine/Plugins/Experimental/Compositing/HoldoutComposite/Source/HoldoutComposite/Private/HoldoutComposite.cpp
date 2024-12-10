@@ -147,7 +147,9 @@ void AHoldoutComposite::RegisterCompositeImpl()
 	{
 		if (bOverrideDefaultSettings)
 		{
-			Subsystem->OverrideCompositeSettings(SettingsOverride);
+			// We leave the default holdout composite priority at 0, since only be one actor per level is allowed.
+			constexpr int32 DefaultPriority = 0;
+			Subsystem->OverrideCompositeSettings(SettingsOverride, DefaultPriority);
 		}
 		Subsystem->RegisterPrimitives(GetPrimitives(CompositeMeshActors));
 		Subsystem->SetCompositeTextureOverride(bOverrideCompositeTexture ? CompositeTexture : nullptr);

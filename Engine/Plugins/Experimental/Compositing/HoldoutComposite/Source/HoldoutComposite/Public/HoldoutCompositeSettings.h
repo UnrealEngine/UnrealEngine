@@ -9,6 +9,10 @@
 
 #include "HoldoutCompositeSettings.generated.h"
 
+#if WITH_EDITOR
+DECLARE_MULTICAST_DELEGATE(FOnDefaultCompositeSettingsChanged);
+#endif
+
 class UPrimitiveComponent;
 
 /* Post-processing location of the main holdout composite pass. */
@@ -67,7 +71,7 @@ struct HOLDOUTCOMPOSITE_API FHoldoutCompositeSettings
 	int32 CompositeViewUserFlags;
 
 	/** If enabled, composite renders in linear colorspace. */
-	UPROPERTY(config, EditAnywhere, Category = HoldoutComposite, AdvancedDisplay)
+	UPROPERTY(config)
 	bool bLinearComposite;
 };
 
@@ -87,6 +91,7 @@ public:
 #if WITH_EDITOR
 	virtual FText GetSectionText() const override;
 	virtual FName GetSectionName() const override;
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 	//~ End UDeveloperSettings interface
 
@@ -102,6 +107,11 @@ public:
 	/** Default holdout composite settings.*/
 	UPROPERTY(config, EditAnywhere, Category = General, meta = (ShowOnlyInnerProperties))
 	FHoldoutCompositeSettings DefaultCompositeSettings;
+
+#if WITH_EDITOR
+	/** Delegate event that triggers when the default settings are changed.*/
+	FOnDefaultCompositeSettingsChanged OnDefaultCompositeSettingsChanged;
+#endif
 };
 
 

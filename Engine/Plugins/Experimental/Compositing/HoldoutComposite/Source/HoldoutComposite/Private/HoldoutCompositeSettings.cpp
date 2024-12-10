@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "HoldoutCompositeSettings.h"
+#include "HoldoutCompositeSubsystem.h"
 
 #include "Components/PrimitiveComponent.h"
 
@@ -21,7 +22,15 @@ FHoldoutCompositeSettings::FHoldoutCompositeSettings()
 { }
 
 UHoldoutCompositePluginSettings::UHoldoutCompositePluginSettings()
-	: DisabledPrimitiveClasses()
+	: DisabledPrimitiveClasses(
+		{
+			FSoftClassPath("/Script/Engine.CapsuleComponent"),
+			FSoftClassPath("/Script/Engine.BillboardComponent"),
+			FSoftClassPath("/Script/Engine.ArrowComponent"),
+			FSoftClassPath("/Script/Engine.DrawFrustumComponent"),
+			FSoftClassPath("/Script/Engine.LineBatchComponent")
+		}
+	)
 	, DefaultCompositeSettings()
 { }
 
@@ -39,6 +48,15 @@ FText UHoldoutCompositePluginSettings::GetSectionText() const
 FName UHoldoutCompositePluginSettings::GetSectionName() const
 {
 	return TEXT("Holdout Composite");
+}
+void UHoldoutCompositePluginSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+
+	if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(ThisClass, DefaultCompositeSettings))
+	{
+		OnDefaultCompositeSettingsChanged.Broadcast();
+	}
 }
 #endif
 

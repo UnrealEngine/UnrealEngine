@@ -24,13 +24,13 @@ public:
 	~FHoldoutCompositeSceneViewExtension();
 
 	/* Register primitives for compositing. */
-	void RegisterPrimitives_GameThread(const TArray<UPrimitiveComponent*>& InPrimitiveComponents, bool bInHoldoutState=true);
+	void RegisterPrimitives_GameThread(const TArray<UPrimitiveComponent*>& InPrimitiveComponents);
 
 	/* Unregister primitives for compositing. */
-	void UnregisterPrimitives_GameThread(const TArray<UPrimitiveComponent*>& InPrimitiveComponents, bool bInHoldoutState=false);
+	void UnregisterPrimitives_GameThread(const TArray<UPrimitiveComponent*>& InPrimitiveComponents);
 
 	/* Override the composite settings. */
-	void OverrideCompositeSettings_GameThread(const FHoldoutCompositeSettings& InSettings);
+	void OverrideCompositeSettings_GameThread(const FHoldoutCompositeSettings& InSettings, int32 InPriority);
 
 	/* Reset composite settings back to plugin settings default. */
 	void ResetCompositeSettings_GameThread();
@@ -66,7 +66,7 @@ protected:
 	//~ End ISceneViewExtension Interface
 
 	/* Update composite settings. */
-	void UpdateSettings_GameThread(const FHoldoutCompositeSettings& InSettings);
+	void UpdateSettings_GameThread(const FHoldoutCompositeSettings& InSettings, int32 InPriority);
 
 	/* Thread-safe getter for composite settings. */
 	const FHoldoutCompositeSettings& GetSettings() const;
@@ -92,6 +92,9 @@ private:
 	FHoldoutCompositeSettings CompositeSettings;
 	FHoldoutCompositeSettings CompositeSettings_RenderThread;
 
+	/* Composite settings priority */
+	int32 CurrentSettingsPriority = MIN_int32;
+
 	/* Composite texture override use directly instead of the separate composited render. */
 	TWeakObjectPtr<UTexture> CompositeTextureOverride;
 
@@ -100,5 +103,10 @@ private:
 
 	/** Critical section for composite post-process materials. */
 	FCriticalSection MaterialsCS;
+
+#if WITH_EDITOR
+	/** Delegate handle for default plugin settings change. */
+	FDelegateHandle DefautSettingsChangeHandle;
+#endif
 };
 

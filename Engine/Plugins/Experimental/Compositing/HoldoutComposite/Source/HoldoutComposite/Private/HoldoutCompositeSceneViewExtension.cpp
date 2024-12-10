@@ -32,7 +32,7 @@ DECLARE_GPU_STAT_NAMED(FHoldoutCompositeFinal, TEXT("HoldoutComposite.Final"));
 
 namespace HoldoutComposite
 {
-	enum class ESceneColorSourceEncoding : uint32
+	enum class ESourceEncoding : uint32
 	{
 		Linear = 0,
 		Gamma = 1,
@@ -231,7 +231,7 @@ public:
 
 	virtual void OnPostRender(FRDGBuilder& GraphBuilder) override
 	{
-		const FRDGTextureDesc TextureDesc = FRDGTextureDesc::Create2D(RenderTargetTexture->Desc.Extent, PF_FloatRGBA, FClearValueBinding::Black, TexCreate_UAV | TexCreate_ShaderResource);
+		const FRDGTextureDesc TextureDesc = FRDGTextureDesc::Create2D(RenderTargetTexture->Desc.Extent, PF_FloatRGBA, FClearValueBinding::Black, TexCreate_UAV | TexCreate_ShaderResource | TexCreate_RenderTargetable);
 		FRDGTextureRef Output = GraphBuilder.CreateTexture(TextureDesc, TEXT("HoldoutCompositeProcessedTexture"));
 
 		HoldoutComposite::AddDilatePass(GraphBuilder, RenderTargetTexture, Output, ViewFeatureLevel);
@@ -249,17 +249,30 @@ private:
 FHoldoutCompositeSceneViewExtension::FHoldoutCompositeSceneViewExtension(const FAutoRegister& AutoReg, UWorld* InWorld)
 	: FWorldSceneViewExtension(AutoReg, InWorld)
 {
-	const UHoldoutCompositePluginSettings* PluginSettings = GetDefault<UHoldoutCompositePluginSettings>();
+	UHoldoutCompositePluginSettings* PluginSettings = GetMutableDefault<UHoldoutCompositePluginSettings>();
 	check(PluginSettings);
+
+#if WITH_EDITOR
+	DefautSettingsChangeHandle = PluginSettings->OnDefaultCompositeSettingsChanged.AddLambda([this]
+		{
+			OverrideCompositeSettings_GameThread(GetDefault<UHoldoutCompositePluginSettings>()->DefaultCompositeSettings, MIN_int32);
+		});
+#endif
 
 	CompositeSettings = CompositeSettings_RenderThread = PluginSettings->DefaultCompositeSettings;
 }
 
 FHoldoutCompositeSceneViewExtension::~FHoldoutCompositeSceneViewExtension()
 {
+#if WITH_EDITOR
+	if (UHoldoutCompositePluginSettings* PluginSettings = GetMutableDefault<UHoldoutCompositePluginSettings>())
+	{
+		PluginSettings->OnDefaultCompositeSettingsChanged.Remove(DefautSettingsChangeHandle);
+	}
+#endif
 }
 
-void FHoldoutCompositeSceneViewExtension::RegisterPrimitives_GameThread(const TArray<UPrimitiveComponent*>& InPrimitiveComponents, bool bInHoldoutState)
+void FHoldoutCompositeSceneViewExtension::RegisterPrimitives_GameThread(const TArray<UPrimitiveComponent*>& InPrimitiveComponents)
 {
 	check(IsInGameThread());
 
@@ -276,11 +289,11 @@ void FHoldoutCompositeSceneViewExtension::RegisterPrimitives_GameThread(const TA
 		}
 
 		// The SetHoldout() function makes changes only if the HoldoutState value differs from the current value.
-		InPrimitiveComponent->SetHoldout(bInHoldoutState);
+		InPrimitiveComponent->SetHoldout(true);
 	}
 }
 
-void FHoldoutCompositeSceneViewExtension::UnregisterPrimitives_GameThread(const TArray<UPrimitiveComponent*>& InPrimitiveComponents, bool bInHoldoutState)
+void FHoldoutCompositeSceneViewExtension::UnregisterPrimitives_GameThread(const TArray<UPrimitiveComponent*>& InPrimitiveComponents)
 {
 	check(IsInGameThread());
 
@@ -297,15 +310,18 @@ void FHoldoutCompositeSceneViewExtension::UnregisterPrimitives_GameThread(const 
 		}
 
 		// The SetHoldout() function makes changes only if the HoldoutState value differs from the current value.
-		InPrimitiveComponent->SetHoldout(bInHoldoutState);
+		InPrimitiveComponent->SetHoldout(false);
 	}
 }
 
-void FHoldoutCompositeSceneViewExtension::OverrideCompositeSettings_GameThread(const FHoldoutCompositeSettings& InSettings)
+void FHoldoutCompositeSceneViewExtension::OverrideCompositeSettings_GameThread(const FHoldoutCompositeSettings& InSettings, int32 InPriority)
 {
 	check(IsInGameThread());
 
-	UpdateSettings_GameThread(InSettings);
+	if (InPriority >= CurrentSettingsPriority)
+	{
+		UpdateSettings_GameThread(InSettings, InPriority);
+	}
 }
 
 void FHoldoutCompositeSceneViewExtension::ResetCompositeSettings_GameThread()
@@ -315,7 +331,7 @@ void FHoldoutCompositeSceneViewExtension::ResetCompositeSettings_GameThread()
 	const UHoldoutCompositePluginSettings* PluginSettings = GetDefault<UHoldoutCompositePluginSettings>();
 	check(PluginSettings);
 
-	UpdateSettings_GameThread(PluginSettings->DefaultCompositeSettings);
+	UpdateSettings_GameThread(PluginSettings->DefaultCompositeSettings, MIN_int32);
 }
 
 void FHoldoutCompositeSceneViewExtension::SetCompositePostProcessMaterials_GameThread(const TArray<UMaterialInterface*>& InMaterials)
@@ -434,7 +450,7 @@ void FHoldoutCompositeSceneViewExtension::SetupView(FSceneViewFamily& InViewFami
 	PassInput.bOverridesPostVolumeUserFlags = GetSettings().bOverridesViewUserFlags;
 	PassInput.PostVolumeUserFlags = GetSettings().CompositeViewUserFlags;
 	// Note: Incoming view location is invalid for scene captures
-	PassInput.ViewLocation = InView.bIsSceneCapture ? InView.ViewMatrices.GetViewOrigin() : InView.ViewLocation;
+	PassInput.ViewLocation = InView.ViewMatrices.GetViewOrigin();
 	PassInput.ViewRotationMatrix = InView.ViewMatrices.GetViewMatrix().RemoveTranslation();
 	PassInput.ViewRotationMatrix.RemoveScaling();
 
@@ -472,8 +488,9 @@ void FHoldoutCompositeSceneViewExtension::SubscribeToPostProcessingPass(EPostPro
 	}
 }
 
-void FHoldoutCompositeSceneViewExtension::UpdateSettings_GameThread(const FHoldoutCompositeSettings& InSettings)
+void FHoldoutCompositeSceneViewExtension::UpdateSettings_GameThread(const FHoldoutCompositeSettings& InSettings, int32 InPriority)
 {
+	CurrentSettingsPriority = InPriority;
 	CompositeSettings = InSettings;
 	
 	ENQUEUE_RENDER_COMMAND(CopyHoldoutCompositeSettings)(
@@ -632,13 +649,13 @@ FScreenPassTexture FHoldoutCompositeSceneViewExtension::PostProcessCompositePass
 	FUint32Vector Encodings = FUint32Vector::ZeroValue; // ESceneColorSourceEncoding::Linear
 	if ((Family->EngineShowFlags.Tonemapper == 0) || (Family->EngineShowFlags.PostProcessing == 0))
 	{
-		Encodings.X = static_cast<uint32>(ESceneColorSourceEncoding::Gamma);
-		Encodings.Y = static_cast<uint32>(ESceneColorSourceEncoding::Gamma);
+		Encodings.X = static_cast<uint32>(ESourceEncoding::Gamma);
+		Encodings.Y = static_cast<uint32>(ESourceEncoding::Gamma);
 	}
 	else if (Family->SceneCaptureSource == SCS_FinalColorLDR)
 	{
-		Encodings.X = static_cast<uint32>(ESceneColorSourceEncoding::sRGB);
-		Encodings.Y = static_cast<uint32>(ESceneColorSourceEncoding::sRGB);
+		Encodings.X = static_cast<uint32>(ESourceEncoding::sRGB);
+		Encodings.Y = static_cast<uint32>(ESourceEncoding::sRGB);
 	}
 
 	// Encodings.Z controls the encoding of the composite texture
@@ -646,12 +663,12 @@ FScreenPassTexture FHoldoutCompositeSceneViewExtension::PostProcessCompositePass
 	if (!GetSettings().bLinearComposite)
 	{
 		// The composite texture is in the sRGB color space and must be encoded in the linear color space
-		Encodings.Z = static_cast<uint32>(ESceneColorSourceEncoding::sRGB);
+		Encodings.Z = static_cast<uint32>(ESourceEncoding::sRGB);
 	}
 	else if(GetSettings().bApplyFXAA)
 	{
 		// FXAA received gamma-encoded colors, so we must linearize before compositing.
-		Encodings.Z = static_cast<uint32>(ESceneColorSourceEncoding::Gamma);
+		Encodings.Z = static_cast<uint32>(ESourceEncoding::Gamma);
 	}
 
 
