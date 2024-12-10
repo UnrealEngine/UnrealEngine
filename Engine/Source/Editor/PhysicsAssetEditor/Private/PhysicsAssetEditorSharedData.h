@@ -10,6 +10,8 @@
 #include "PhysicsEngine/ShapeElem.h"
 #include "Preferences/PhysicsAssetEditorOptions.h"
 
+#include "PhysicsAssetEditorSharedData.generated.h"
+
 class UBodySetup;
 class UPhysicsAssetEditorSkeletalMeshComponent;
 class UPhysicsAsset;
@@ -28,6 +30,30 @@ struct FScopedBulkSelection
 	~FScopedBulkSelection();
 
 	TSharedPtr<FPhysicsAssetEditorSharedData> SharedData;
+};
+
+/** 
+ * class UPhysicsAssetCollisionPair
+ * 
+ * Used to simplify Copy + Paste of collision relationships between physics bodies.
+ */
+UCLASS(MinimalAPI)
+class UPhysicsAssetCollisionPair : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	void Set(const FName InBoneNameA, const FName InBoneNameB)
+	{
+		BoneNameA = InBoneNameA;
+		BoneNameB = InBoneNameB;
+	}
+
+	UPROPERTY()
+	FName BoneNameA;
+
+	UPROPERTY()
+	FName BoneNameB;
 };
 
 /*-----------------------------------------------------------------------------
@@ -201,9 +227,9 @@ public:
 	void MakeNewBody(const FPhysAssetCreateParams& NewBodyData, const int32 NewBoneIndex, const bool bAutoSelect = true);
 	void MakeNewConstraints(int32 ParentBodyIndex, const TArray<int32>& ChildBodyIndices);
 	void MakeNewConstraint(int32 ParentBodyIndex, int32 ChildBodyIndex);
-	void CopySelectedBodiesAndConstraintsToClipboard(int32& OutNumCopiedBodies, int32& OutNumCopiedConstraints);
+	void CopySelectedBodiesAndConstraintsToClipboard(int32& OutNumCopiedBodies, int32& OutNumCopiedConstraints, int32& OutNumCopiedDisabledCollisionPairs);
 	bool CanPasteBodiesAndConstraintsFromClipboard() const;
-	void PasteBodiesAndConstraintsFromClipboard(int32& OutNumPastedBodies, int32& OutNumPastedConstraints);
+	void PasteBodiesAndConstraintsFromClipboard(int32& OutNumPastedBodies, int32& OutNumPastedConstraints, int32& OutNumPastedDisabledCollisionPairs);
 	void CopySelectedShapesToClipboard(int32& OutNumCopiedShapes, int32& OutNumBodiesCopiedFrom);
 	bool CanPasteShapesFromClipboard() const;
 	void PasteShapesFromClipboard(int32& OutNumPastedShapes, int32& OutNumBodiesPastedInto);
