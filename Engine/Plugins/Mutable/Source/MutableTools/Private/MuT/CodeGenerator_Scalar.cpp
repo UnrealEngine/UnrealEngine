@@ -142,21 +142,21 @@ namespace mu
 		{
 			FParameterDesc param;
 			param.Name = node.Name;
-			const TCHAR* CStr = ToCStr(node.UID);
-			param.UID.ImportTextItem(CStr, 0, nullptr, nullptr);
+			bool bParseOk = FGuid::Parse(node.UID, param.UID);
+			check(bParseOk);
 			param.Type = EParameterType::Float;
 			param.DefaultValue.Set<FParamFloatType>(node.DefaultValue);
 
 			op = new ASTOpParameter();
-			op->type = EOpType::SC_PARAMETER;
-			op->parameter = param;
+			op->Type = EOpType::SC_PARAMETER;
+			op->Parameter = param;
 
 			// Generate the code for the ranges
 			for (int32 a = 0; a < node.Ranges.Num(); ++a)
 			{
 				FRangeGenerationResult rangeResult;
 				GenerateRange(rangeResult, Options, node.Ranges[a]);
-				op->ranges.Emplace(op.get(), rangeResult.sizeOp, rangeResult.rangeName, rangeResult.rangeUID);
+				op->Ranges.Emplace(op.get(), rangeResult.sizeOp, rangeResult.rangeName, rangeResult.rangeUID);
 			}
 
 			FirstPass.ParameterNodes.Add(node.m_pNode, op);
@@ -182,8 +182,8 @@ namespace mu
 		{
 			FParameterDesc param;
 			param.Name = node.Name;
-			const TCHAR* CStr = ToCStr(node.UID);
-			param.UID.ImportTextItem(CStr, 0, nullptr, nullptr);
+			bool bParseOk = FGuid::Parse(node.UID, param.UID);
+			check(bParseOk);
 			param.Type = EParameterType::Int;
 			param.DefaultValue.Set<FParamIntType>(node.DefaultValue);
 
@@ -195,15 +195,15 @@ namespace mu
 			}
 
 			op = new ASTOpParameter();
-			op->type = EOpType::NU_PARAMETER;
-			op->parameter = param;
+			op->Type = EOpType::NU_PARAMETER;
+			op->Parameter = param;
 
 			// Generate the code for the ranges
 			for (int32 a = 0; a < node.Ranges.Num(); ++a)
 			{
 				FRangeGenerationResult rangeResult;
 				GenerateRange(rangeResult, Options, node.Ranges[a]);
-				op->ranges.Emplace(op.get(), rangeResult.sizeOp, rangeResult.rangeName, rangeResult.rangeUID);
+				op->Ranges.Emplace(op.get(), rangeResult.sizeOp, rangeResult.rangeName, rangeResult.rangeUID);
 			}
 
 			FirstPass.ParameterNodes.Add(node.m_pNode, op);

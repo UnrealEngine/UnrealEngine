@@ -23,44 +23,50 @@ namespace mu
 
 	void ASTOpParameter::ForEachChild(const TFunctionRef<void(ASTChild&)> f)
 	{
-		for (auto& c : ranges)
+		for (FRangeData& c : Ranges)
 		{
 			f(c.rangeSize);
 		}
 	}
 
 
-	bool ASTOpParameter::IsEqual(const ASTOp& otherUntyped) const
+	bool ASTOpParameter::IsEqual(const ASTOp& OtherUntyped) const
 	{
-		if (otherUntyped.GetOpType() == GetOpType())
+		if (OtherUntyped.GetOpType() == GetOpType())
 		{
-			const ASTOpParameter* other = static_cast<const ASTOpParameter*>(&otherUntyped);
-			return type == other->type &&
-				parameter == other->parameter &&
-				ranges == other->ranges;
+			const ASTOpParameter* Other = static_cast<const ASTOpParameter*>(&OtherUntyped);
+			return Type == Other->Type &&
+				Parameter == Other->Parameter &&
+				Ranges == Other->Ranges;
 		}
 		return false;
 	}
 
 
-	mu::Ptr<ASTOp> ASTOpParameter::Clone(MapChildFuncRef mapChild) const
+	mu::Ptr<ASTOp> ASTOpParameter::Clone(MapChildFuncRef MapChild) const
 	{
 		Ptr<ASTOpParameter> n = new ASTOpParameter();
-		n->type = type;
-		n->parameter = parameter;
-		for (const auto& c : ranges)
+		n->Type = Type;
+		n->Parameter = Parameter;
+		for (const auto& c : Ranges)
 		{
-			n->ranges.Emplace(n.get(), mapChild(c.rangeSize.child()), c.rangeName, c.rangeUID);
+			n->Ranges.Emplace(n.get(), MapChild(c.rangeSize.child()), c.rangeName, c.rangeUID);
 		}
 		return n;
 	}
 
 
+	EOpType ASTOpParameter::GetOpType() const 
+	{ 
+		return Type; 
+	}
+
+
 	uint64 ASTOpParameter::Hash() const
 	{
-		uint64 res = std::hash<uint64>()(uint64(type));
-		hash_combine(res, parameter.Type);
-		hash_combine(res, parameter.Name.Len());
+		uint64 res = std::hash<uint64>()(uint64(Type));
+		hash_combine(res, Parameter.Type);
+		hash_combine(res, Parameter.Name.Len());
 		return res;
 	}
 
@@ -79,7 +85,7 @@ namespace mu
 			OP::ParameterArgs args;
 			FMemory::Memzero(&args, sizeof(args));
 
-			LinkedParameterIndex = Program.Parameters.Find(parameter);
+			LinkedParameterIndex = Program.Parameters.Find(Parameter);
 
 			// If this fails, it means an ASTOpParameter was created at code generation time, but not registered into the
 			// parameters map in the CodeGenerator_FirstPass.
@@ -87,7 +93,7 @@ namespace mu
 
 			args.variable = (OP::ADDRESS)LinkedParameterIndex;
 
-			for (const auto& d : ranges)
+			for (const auto& d : Ranges)
 			{
 				OP::ADDRESS sizeAt = 0;
 				uint16 rangeId = 0;
@@ -98,7 +104,7 @@ namespace mu
 			linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
 
 			Program.OpAddress.Add((uint32)Program.ByteCode.Num());
-			AppendCode(Program.ByteCode, type);
+			AppendCode(Program.ByteCode, Type);
 			AppendCode(Program.ByteCode, args);
 		}
 	}
@@ -132,18 +138,23 @@ namespace mu
 	}
 
 
-	ASTOp::FBoolEvalResult ASTOpParameter::EvaluateBool(ASTOpList& /*facts*/,
-		FEvaluateBoolCache*) const
+	ASTOp::FBoolEvalResult ASTOpParameter::EvaluateBool(ASTOpList& /*facts*/, FEvaluateBoolCache*) const
 	{
-		check(type == EOpType::BO_PARAMETER);
+		check(Type == EOpType::BO_PARAMETER);
 		return BET_UNKNOWN;
 	}
 
 
 	FImageDesc ASTOpParameter::GetImageDesc(bool, FGetImageDescContext*) const
 	{
-		check(type == EOpType::IM_PARAMETER);
+		check(Type == EOpType::IM_PARAMETER);
 		return FImageDesc();
+	}
+
+
+	bool ASTOpParameter::IsColourConstant(FVector4f&) const
+	{
+		return false;
 	}
 
 }

@@ -158,15 +158,15 @@ namespace mu
 			param.DefaultValue.Set<FParamColorType>(Value);
 			
 			op = new ASTOpParameter();
-			op->type = EOpType::CO_PARAMETER;
-			op->parameter = param;
+			op->Type = EOpType::CO_PARAMETER;
+			op->Parameter = param;
 
 			// Generate the code for the ranges
 			for (int32 a = 0; a < node.Ranges.Num(); ++a)
 			{
 				FRangeGenerationResult rangeResult;
 				GenerateRange(rangeResult, Options, node.Ranges[a]);
-				op->ranges.Emplace(op.get(), rangeResult.sizeOp, rangeResult.rangeName, rangeResult.rangeUID);
+				op->Ranges.Emplace(op.get(), rangeResult.sizeOp, rangeResult.rangeName, rangeResult.rangeUID);
 			}
 
 			FirstPass.ParameterNodes.Add(Typed, op);

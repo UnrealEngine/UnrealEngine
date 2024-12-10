@@ -869,14 +869,16 @@ bool ASTOp::IsImagePlainConstant(FVector4f&) const
 {
 	// Some image operations don't have this implemented and hit here.
 	// \TODO: Optimize for those cases.
-    //check(false);
+	//ensure(false);
     return false;
 }
 
 
 bool ASTOp::IsColourConstant(FVector4f&) const
 {
-    check(false);
+	// Some operations don't have this implemented and hit here.
+	// \TODO: It is an opportunity to implement it and help with CO optimization in some cases.
+    //ensure(false);
     return false;
 }
 

@@ -377,8 +377,8 @@ namespace mu
         }
 
 		Ptr<ASTOpParameter> op = new ASTOpParameter();
-		op->type = EOpType::NU_PARAMETER;
-		op->parameter = param;
+		op->Type = EOpType::NU_PARAMETER;
+		op->Parameter = param;
 
 		FirstPass.ParameterNodes.Add(InNode, op);
 

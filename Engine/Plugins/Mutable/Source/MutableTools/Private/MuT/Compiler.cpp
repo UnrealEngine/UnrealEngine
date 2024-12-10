@@ -328,7 +328,7 @@ namespace mu
 			int32 ParameterIndex = 0;
 			for ( const TPair<Ptr<const Node>, Ptr<ASTOpParameter>>& Entry : gen.FirstPass.ParameterNodes )
 			{
-				Parameters[ParameterIndex] = Entry.Value->parameter;
+				Parameters[ParameterIndex] = Entry.Value->Parameter;
 				++ParameterIndex;
 			}
 

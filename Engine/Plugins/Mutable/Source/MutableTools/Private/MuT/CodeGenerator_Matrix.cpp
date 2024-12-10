@@ -56,21 +56,21 @@ namespace mu
 		{
 			FParameterDesc param;
 			param.Name = Typed->Name;
-			const TCHAR* CStr = ToCStr(Typed->Uid);
-			param.UID.ImportTextItem(CStr, 0, nullptr, nullptr);
+			bool bParseOk = FGuid::Parse(Typed->Uid, param.UID);
+			check(bParseOk);
 			param.Type = EParameterType::Matrix;
 			param.DefaultValue.Set<FParamMatrixType>(Typed->DefaultValue);
 
 			op = new ASTOpParameter();
-			op->type = EOpType::MA_PARAMETER;
-			op->parameter = param;
+			op->Type = EOpType::MA_PARAMETER;
+			op->Parameter = param;
 
 			// Generate the code for the ranges
 			for (int32 a = 0; a < Typed->Ranges.Num(); ++a)
 			{
 				FRangeGenerationResult rangeResult;
 				GenerateRange(rangeResult, Options, Typed->Ranges[a]);
-				op->ranges.Emplace(op.get(), rangeResult.sizeOp, rangeResult.rangeName, rangeResult.rangeUID);
+				op->Ranges.Emplace(op.get(), rangeResult.sizeOp, rangeResult.rangeName, rangeResult.rangeUID);
 			}
 
 			FirstPass.ParameterNodes.Add(Typed.get(), op);

@@ -619,20 +619,20 @@ namespace mu
 			Private->Type==NodeObjectGroup::CS_ONE_OR_NONE )
         {
             Ptr<ASTOpParameter> op = new ASTOpParameter();
-            op->type = EOpType::NU_PARAMETER;
+            op->Type = EOpType::NU_PARAMETER;
 
-            op->parameter.Name = Private->Name;
+            op->Parameter.Name = Private->Name;
 			const TCHAR* CStr = ToCStr(Private->Uid);
-			op->parameter.UID.ImportTextItem(CStr, 0, nullptr, nullptr);
-            op->parameter.Type = EParameterType::Int;
-            op->parameter.DefaultValue.Set<FParamIntType>(Private->DefaultValue);
+			op->Parameter.UID.ImportTextItem(CStr, 0, nullptr, nullptr);
+            op->Parameter.Type = EParameterType::Int;
+            op->Parameter.DefaultValue.Set<FParamIntType>(Private->DefaultValue);
 
             if (Private->Type==NodeObjectGroup::CS_ONE_OR_NONE )
             {
                 FParameterDesc::FIntValueDesc nullValue;
                 nullValue.Value = -1;
                 nullValue.Name = "None";
-                op->parameter.PossibleValues.Add( nullValue );
+                op->Parameter.PossibleValues.Add( nullValue );
             }
 
 			ParameterNodes.Add(InNode, op);
@@ -644,7 +644,7 @@ namespace mu
         // Parse the child objects
 		for ( int32 t=0; t< Private->m_children.Num(); ++t )
         {
-            if ( mu::Ptr<const NodeObject> pChildNode = Private->m_children[t] )
+            if ( mu::Ptr<const NodeObject> ChildNode = Private->m_children[t] )
             {
                 // Overwrite the implicit condition
                 Ptr<ASTOp> paramOp = 0;
@@ -652,7 +652,7 @@ namespace mu
                 {
                     case NodeObjectGroup::CS_TOGGLE_EACH:
                     {           
-						if (pChildNode->GetType() == NodeObjectGroup::GetStaticType())
+						if (ChildNode->GetType() == NodeObjectGroup::GetStaticType())
 						{
 							FString Msg = FString::Printf(TEXT("The Group Node [%s] has type Toggle and its direct child is a Group node, which is not allowed. Change the type or add a Child Object node in between them."),
 								*Private->Name);
@@ -662,15 +662,15 @@ namespace mu
 						{
 							// Create a new boolean parameter
 							Ptr<ASTOpParameter> op = new ASTOpParameter();
-							op->type = EOpType::BO_PARAMETER;
+							op->Type = EOpType::BO_PARAMETER;
 
-							op->parameter.Name = pChildNode->GetName();
-							const TCHAR* CStr = ToCStr(pChildNode->GetUid());
-							op->parameter.UID.ImportTextItem(CStr, 0, nullptr, nullptr);
-							op->parameter.Type = EParameterType::Bool;
-							op->parameter.DefaultValue.Set<FParamBoolType>(false);
+							op->Parameter.Name = ChildNode->GetName();
+							bool bParseOk = FGuid::Parse(ChildNode->GetUid(), op->Parameter.UID);
+							check(bParseOk);
+							op->Parameter.Type = EParameterType::Bool;
+							op->Parameter.DefaultValue.Set<FParamBoolType>(false);
 
-							ParameterNodes.Add(pChildNode, op);
+							ParameterNodes.Add(ChildNode, op);
 
 							paramOp = op;
 						}
@@ -694,8 +694,8 @@ namespace mu
                         // Add the option to the enumeration parameter
                         FParameterDesc::FIntValueDesc value;
                         value.Value = (int16)t;
-                        value.Name = pChildNode->GetName();
-                        enumOp->parameter.PossibleValues.Add( value );
+                        value.Name = ChildNode->GetName();
+                        enumOp->Parameter.PossibleValues.Add( value );
 
                         check(enumOp);
 
@@ -727,7 +727,7 @@ namespace mu
                 data.ObjectCondition = paramOp;
                 CurrentCondition.Add( data );
 
-				Generate_Generic(pChildNode.get());
+				Generate_Generic(ChildNode.get());
 
                 CurrentCondition.Pop();
             }

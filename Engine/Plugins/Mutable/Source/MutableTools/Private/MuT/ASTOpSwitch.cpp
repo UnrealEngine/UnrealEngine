@@ -420,7 +420,7 @@ namespace mu
 		{
 			Ptr<ASTOp> Branch = def.child();
 
-			auto typedCondition = static_cast<const ASTOpFixed*>(variable.child().get());
+			const ASTOpFixed* typedCondition = static_cast<const ASTOpFixed*>(variable.child().get());
 			for (int32 o = 0; o < cases.Num(); ++o)
 			{
 				if (cases[o].branch &&
@@ -441,12 +441,12 @@ namespace mu
 			// If all the branches for the possible values are the same op remove the instruction
 			const ASTOpParameter* ParamOp = static_cast<const ASTOpParameter*>(variable.child().get());
 			check(ParamOp);
-			check(!ParamOp->parameter.PossibleValues.IsEmpty());
+			check(!ParamOp->Parameter.PossibleValues.IsEmpty());
 
 			bool bFirstValue = true;
 			bool bAllSame = true;
 			Ptr<ASTOp> SameBranch = nullptr;
-			for (const FParameterDesc::FIntValueDesc& Value : ParamOp->parameter.PossibleValues)
+			for (const FParameterDesc::FIntValueDesc& Value : ParamOp->Parameter.PossibleValues)
 			{
 				// Look for the switch branch it would take
 				Ptr<ASTOp> Branch = def.child();

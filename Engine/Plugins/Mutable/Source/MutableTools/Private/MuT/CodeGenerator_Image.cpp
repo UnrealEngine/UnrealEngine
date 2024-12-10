@@ -281,20 +281,20 @@ namespace mu
         if ( !it )
         {
             op = new ASTOpParameter();
-            op->type = EOpType::IM_PARAMETER;
+            op->Type = EOpType::IM_PARAMETER;
 
-			op->parameter.Name = node.Name;
-        	const TCHAR* CStr = ToCStr(node.UID);
-        	op->parameter.UID.ImportTextItem(CStr, 0, nullptr, nullptr);
-        	op->parameter.Type = EParameterType::Image;
-        	op->parameter.DefaultValue.Set<FParamImageType>(node.DefaultValue);
+			op->Parameter.Name = node.Name;
+			bool bParseOk = FGuid::Parse(node.UID, op->Parameter.UID);
+			check(bParseOk);
+			op->Parameter.Type = EParameterType::Image;
+        	op->Parameter.DefaultValue.Set<FParamImageType>(node.DefaultValue);
 
 			// Generate the code for the ranges
 			for (int32 a = 0; a < node.Ranges.Num(); ++a)
 			{
 				FRangeGenerationResult rangeResult;
 				GenerateRange(rangeResult, Options, node.Ranges[a]);
-				op->ranges.Emplace(op.get(), rangeResult.sizeOp, rangeResult.rangeName, rangeResult.rangeUID);
+				op->Ranges.Emplace(op.get(), rangeResult.sizeOp, rangeResult.rangeName, rangeResult.rangeUID);
 			}
 
 			FirstPass.ParameterNodes.Add(node.m_pNode, op);

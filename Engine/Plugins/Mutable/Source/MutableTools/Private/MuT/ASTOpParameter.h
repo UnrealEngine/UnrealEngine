@@ -15,21 +15,19 @@ namespace mu
 	struct FProgram;
 
 
-	//---------------------------------------------------------------------------------------------
-	//! Parameter operation.
-	//---------------------------------------------------------------------------------------------
+	/** Parameter operation. */
 	class ASTOpParameter final : public ASTOp
 	{
 	public:
 
 		//! Type of parameter
-		EOpType type;
+		EOpType Type = EOpType::NONE;
 
 		//!
-		FParameterDesc parameter;
+		FParameterDesc Parameter;
 
 		//** Ranges adding dimensions to this parameter. */
-		TArray<FRangeData> ranges;
+		TArray<FRangeData> Ranges;
 
 		/** Index of the parameter in the program parameter list. Generated ar link time. */
 		int32 LinkedParameterIndex = -1;
@@ -38,16 +36,17 @@ namespace mu
 
 		~ASTOpParameter() override;
 
-		EOpType GetOpType() const override { return type; }
-		uint64 Hash() const override;
-		void ForEachChild(const TFunctionRef<void(ASTChild&)>) override;
-		bool IsEqual(const ASTOp& otherUntyped) const override;
-		Ptr<ASTOp> Clone(MapChildFuncRef mapChild) const override;
-		void Assert() override;
-		void Link(FProgram& program, FLinkerOptions*) override;
-		int EvaluateInt(ASTOpList& facts, bool& unknown) const override;
-		FBoolEvalResult EvaluateBool(ASTOpList& /*facts*/, FEvaluateBoolCache* = nullptr) const override;
-		FImageDesc GetImageDesc(bool, FGetImageDescContext*) const override;
+		virtual EOpType GetOpType() const override;
+		virtual uint64 Hash() const override;
+		virtual void ForEachChild(const TFunctionRef<void(ASTChild&)>) override;
+		virtual bool IsEqual(const ASTOp&) const override;
+		virtual Ptr<ASTOp> Clone(MapChildFuncRef ) const override;
+		virtual void Assert() override;
+		virtual void Link(FProgram&, FLinkerOptions*) override;
+		virtual int EvaluateInt(ASTOpList& Facts, bool& bOutUnknown) const override;
+		virtual FBoolEvalResult EvaluateBool(ASTOpList& Facts, FEvaluateBoolCache* = nullptr) const override;
+		virtual FImageDesc GetImageDesc(bool, FGetImageDescContext*) const override;
+		virtual bool IsColourConstant(FVector4f& OutColour) const override;
 
 	};
 

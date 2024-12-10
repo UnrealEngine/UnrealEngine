@@ -98,15 +98,15 @@ namespace mu
 			param.DefaultValue.Set<FParamBoolType>(node.DefaultValue);
 
 			op = new ASTOpParameter();
-			op->type = EOpType::BO_PARAMETER;
-			op->parameter = param;
+			op->Type = EOpType::BO_PARAMETER;
+			op->Parameter = param;
 
 			// Generate the code for the ranges
 			for (int32 a = 0; a < node.Ranges.Num(); ++a)
 			{
 				FRangeGenerationResult rangeResult;
 				GenerateRange(rangeResult, Options, node.Ranges[a]);
-				op->ranges.Emplace(op.get(), rangeResult.sizeOp, rangeResult.rangeName, rangeResult.rangeUID);
+				op->Ranges.Emplace(op.get(), rangeResult.sizeOp, rangeResult.rangeName, rangeResult.rangeUID);
 			}
 
 			FirstPass.ParameterNodes.Add(node.m_pNode,op);

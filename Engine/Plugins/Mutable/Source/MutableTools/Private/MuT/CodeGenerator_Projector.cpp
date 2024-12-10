@@ -114,23 +114,23 @@ namespace mu
 		{
 			FParameterDesc param;
 			param.Name = node.Name;
-			const TCHAR* CStr = ToCStr(node.UID);
-			param.UID.ImportTextItem(CStr, 0, nullptr, nullptr);
+			bool bParseOk = FGuid::Parse(node.UID, param.UID);
+			check(bParseOk);
 			param.Type = EParameterType::Projector;
 
 			FProjector p = ProjectorFromNode(node);
 			param.DefaultValue.Set<FParamProjectorType>(p);
 
 			op = new ASTOpParameter();
-			op->type = EOpType::PR_PARAMETER;
-			op->parameter = param;
+			op->Type = EOpType::PR_PARAMETER;
+			op->Parameter = param;
 
 			// Generate the code for the ranges
 			for (int32 a = 0; a < node.Ranges.Num(); ++a)
 			{
 				FRangeGenerationResult rangeResult;
 				GenerateRange(rangeResult, Options, node.Ranges[a]);
-				op->ranges.Emplace(op.get(), rangeResult.sizeOp, rangeResult.rangeName, rangeResult.rangeUID);
+				op->Ranges.Emplace(op.get(), rangeResult.sizeOp, rangeResult.rangeName, rangeResult.rangeUID);
 			}
 
 			FirstPass.ParameterNodes.Add(node.m_pNode, op);
@@ -140,7 +140,7 @@ namespace mu
 			op = *it;
 		}
 
-		const FProjector& Projector = op->parameter.DefaultValue.Get<FParamProjectorType>();
+		const FProjector& Projector = op->Parameter.DefaultValue.Get<FParamProjectorType>();
 		result.type = Projector.type;
 		result.op = op;
 	}

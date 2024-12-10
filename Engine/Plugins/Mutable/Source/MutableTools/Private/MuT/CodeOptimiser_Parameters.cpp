@@ -155,7 +155,7 @@ namespace mu
                     {
 						const ASTOpParameter* typed = static_cast<const ASTOpParameter*>(At.get());
                         const TArray<FString>& params = State->nodeState.RuntimeParams;
-                        if ( params.Find( typed->parameter.Name)
+                        if ( params.Find( typed->Parameter.Name)
                              !=
                              INDEX_NONE )
                         {
@@ -1655,7 +1655,7 @@ namespace mu
                 case EOpType::IM_PARAMETER:
                 {
 					const ASTOpParameter* TypedOp = static_cast<const ASTOpParameter*>(At.get());
-                    Parameters.Add(TypedOp->parameter.Name);
+                    Parameters.Add(TypedOp->Parameter.Name);
 
                     // Not interested in the parameters from the parameters decorators.
                     return false;
