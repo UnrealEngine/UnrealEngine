@@ -12,13 +12,7 @@
 #include "StructUtils/SharedStruct.h"
 #include "MassEntityElementTypes.h"
 #include "MassEntityConcepts.h"
-#ifdef WITH_AITESTSUITE
-#include "TestableEnsures.h"
-#else
-#define testableEnsureMsgf ensureMsgf
-#define testableCheckf checkf
-#define testableCheckfReturn(InExpression, ReturnValue, InFormat, ... ) checkf(InExpression, InFormat, ##__VA_ARGS__)
-#endif 
+#include "MassTestableEnsures.h"
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "MassExternalSubsystemTraits.h"
 #include "MassEntityHandle.h"
