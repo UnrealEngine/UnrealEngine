@@ -1560,6 +1560,15 @@ public:
 	 */
 	ENGINE_API bool SetUVChannel(int32 LODIndex, int32 UVChannelIndex, const TMap<FVertexInstanceID, FVector2D>& TexCoords);
 
+	/**
+	 * Sets the texture coordinates at the specified UV channel index on the given LOD of a StaticMesh.
+	 * @param	LODIndex			Index of the StaticMesh LOD.
+	 * @param	UVChannelIndex		Index where to remove the UV channel.
+	 * @param	TexCoords			The texture coordinates to set on the UV channel.
+	 * @return true if the UV channel could be set.
+	 */
+	ENGINE_API bool SetUVChannel(int32 LODIndex, int32 UVChannelIndex, const TMap<FVertexInstanceID, FVector2f>& TexCoords);
+
 #endif
 
 	/** Create an empty StaticMeshDescription object, to describe a static mesh at runtime */

@@ -6383,6 +6383,42 @@ bool UStaticMesh::SetUVChannel(int32 LODIndex, int32 UVChannelIndex, const TMap<
 	return true;
 }
 
+bool UStaticMesh::SetUVChannel(int32 LODIndex, int32 UVChannelIndex, const TMap<FVertexInstanceID, FVector2f>& TexCoords)
+{
+	FMeshDescription* MeshDescription = GetMeshDescription(LODIndex);
+	if (!MeshDescription)
+	{
+		return false;
+	}
+
+	if (TexCoords.Num() < MeshDescription->VertexInstances().Num())
+	{
+		return false;
+	}
+
+	Modify();
+
+	FStaticMeshAttributes Attributes(*MeshDescription);
+
+	TMeshAttributesRef<FVertexInstanceID, FVector2f> UVs = Attributes.GetVertexInstanceUVs();
+	for (const FVertexInstanceID VertexInstanceID : MeshDescription->VertexInstances().GetElementIDs())
+	{
+		if (const FVector2f* UVCoord = TexCoords.Find(VertexInstanceID))
+		{
+			UVs.Set(VertexInstanceID, UVChannelIndex, *UVCoord);
+		}
+		else
+		{
+			ensureMsgf(false, TEXT("Tried to apply UV data that did not match the StaticMesh MeshDescription."));
+		}
+	}
+
+	CommitMeshDescription(LODIndex);
+	PostEditChange();
+
+	return true;
+}
+
 #endif
 
 int32 UStaticMesh::GetNumUVChannels(int32 LODIndex) const
