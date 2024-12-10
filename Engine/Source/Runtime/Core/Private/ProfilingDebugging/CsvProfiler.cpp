@@ -228,7 +228,7 @@ TAutoConsoleVariable<int32> CVarMaxPerThreadStatDataSlackKB(
 
 TAutoConsoleVariable<bool> CVarNumberedFNamesStatsAreFatal(
 	TEXT("csv.NumberedFNamesStatsAreFatal"),
-	true,
+	false,
 	TEXT("Fatal error if numbered fname stats are encountered (ignored in shipping)"),
 	ECVF_Default
 );
