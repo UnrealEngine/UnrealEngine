@@ -3435,8 +3435,8 @@ void FPhysicsAssetEditor::OnDeleteAllBodiesBelow()
 
 void FPhysicsAssetEditor::OnDeleteSelection()
 {
-	SharedData->DeleteCurrentPrim();
-	SharedData->DeleteCurrentConstraint();
+	SharedData->DeleteCurrentSelection();
+
 	RecreatePhysicsState();
 }
 
@@ -4338,21 +4338,21 @@ void FPhysicsAssetEditor::HandleSelectionChanged(const TArrayView<TSharedPtr<ISk
 			SharedData->ClearSelectedConstraints();
 
 			bool bBoneSelected = false;
-			TArray<FPhysicsAssetEditorSharedData::FSelection> SelectedBodies;
-			TArray<int32> SelectedBodiesAnyPrim;
+			TArray<FPhysicsAssetEditorSharedData::FSelection> SelectedPrimitives;
+			TArray<int32> SelectedBodies;
 			TArray<int32> SelectedConstraints;
 			for (const TSharedPtr<ISkeletonTreeItem>& Item : InSelectedItems)
 			{
 				if (Item->IsOfType<FSkeletonTreePhysicsBodyItem>())
 				{
 					TSharedPtr<FSkeletonTreePhysicsBodyItem> SkeletonTreePhysicsBodyItem = StaticCastSharedPtr<FSkeletonTreePhysicsBodyItem>(Item);
-					SelectedBodiesAnyPrim.Add(SkeletonTreePhysicsBodyItem->GetBodySetupIndex());
+					SelectedBodies.Add(SkeletonTreePhysicsBodyItem->GetBodySetupIndex());
 				}
 				else if (Item->IsOfType<FSkeletonTreePhysicsShapeItem>())
 				{
 					TSharedPtr<FSkeletonTreePhysicsShapeItem> SkeletonTreePhysicsShapeItem = StaticCastSharedPtr<FSkeletonTreePhysicsShapeItem>(Item);
 					FPhysicsAssetEditorSharedData::FSelection Selection(SkeletonTreePhysicsShapeItem->GetBodySetupIndex(), SkeletonTreePhysicsShapeItem->GetShapeType(), SkeletonTreePhysicsShapeItem->GetShapeIndex());
-					SelectedBodies.Add(Selection);
+					SelectedPrimitives.Add(Selection);
 
 				}
 				else if (Item->IsOfType<FSkeletonTreePhysicsConstraintItem>())
@@ -4366,8 +4366,8 @@ void FPhysicsAssetEditor::HandleSelectionChanged(const TArrayView<TSharedPtr<ISk
 				}
 			}
 
-			SharedData->SetSelectedBodies(SelectedBodies, true);
-			SharedData->SetSelectedBodiesAnyPrimitive(SelectedBodiesAnyPrim, true);
+			SharedData->SetSelectedBodies(SelectedPrimitives, true);
+			SharedData->SetSelectedBodiesFromDirectlInput(SelectedBodies, true);
 			SharedData->SetSelectedConstraints(SelectedConstraints, true);
 
 			if(!bBoneSelected)

@@ -57,6 +57,7 @@ public:
 		FTransform WidgetTM;
 		FTransform ManipulateTM;
 		FVector CoMPosition; 
+		bool bIsDirectBodySelection; // When true, this selection represents a body that has been directly selected, not just one of its primitives.
 
 		FSelection(int32 GivenBodyIndex, EAggCollisionShape::Type GivenPrimitiveType, int32 GivenPrimitiveIndex) 
 			: Index(GivenBodyIndex)
@@ -64,12 +65,13 @@ public:
 			, PrimitiveIndex(GivenPrimitiveIndex)
 			, WidgetTM(FTransform::Identity)
 			, ManipulateTM(FTransform::Identity)
+			, bIsDirectBodySelection(false)
 		{
 		}
 
 		bool operator==(const FSelection& rhs) const
 		{
-			return Index == rhs.Index && PrimitiveType == rhs.PrimitiveType && PrimitiveIndex == rhs.PrimitiveIndex;
+			return Index == rhs.Index && PrimitiveType == rhs.PrimitiveType && PrimitiveIndex == rhs.PrimitiveIndex && bIsDirectBodySelection == rhs.bIsDirectBodySelection;
 		}
 	};
 
@@ -128,9 +130,6 @@ public:
 	/** Snaps the specified constraint to it's bone */
 	void SnapConstraintToBone(FConstraintInstance& ConstraintInstance, const EConstraintTransformComponentFlags ComponentFlags = EConstraintTransformComponentFlags::All);
 
-	/** Deletes the currently selected constraints */
-	void DeleteCurrentConstraint();
-
 	/** Paste the currently-copied constraint properties onto the single selected constraint */
 	void PasteConstraintProperties();
 	
@@ -146,6 +145,21 @@ public:
 
 	/** Gets whether the active constraint is locked */
 	bool IsAngularConstraintLocked(EPhysicsAssetEditorConstraintType Constraint) const;
+
+	void DeleteBody(int32 DelBodyIndex, bool bRefreshComponent = true);
+
+	/** Deletes all currently selected objects */
+	void DeleteCurrentSelection();
+
+	/** Deletes the currently selected bodies and all their primitives */
+	void DeleteCurrentBody();
+
+	/** Deletes the currently selected primitives */
+	void DeleteCurrentPrim();
+
+	/** Deletes the currently selected constraints */
+	void DeleteCurrentConstraint();
+
 
 	/** Center of Mass editing */
 	void ClearSelectedCoMs();
@@ -179,10 +193,9 @@ public:
 	void SetSelectedBodyAnyPrimitive(int32 BodyIndex, bool bSelected);
 	void SetSelectedBodiesAnyPrimitive(const TArray<int32>& BodiesIndices, bool bSelected);
 	void SetSelectedBodiesAllPrimitive(const TArray<int32>& BodiesIndices, bool bSelected);
+	void SetSelectedBodiesFromDirectlInput(const TArray<int32>& BodiesIndices, const bool bSelected);
 	void SetSelectedBodiesPrimitivesWithCollisionType(const TArray<int32>& BodiesIndices, const ECollisionEnabled::Type CollisionType, bool bSelected);
 	void SetSelectedBodiesPrimitives(const TArray<int32>& BodiesIndices, bool bSelected, const TFunction<bool(const TArray<FSelection>&, const int32 BodyIndex, const FKShapeElem&)>& Predicate);
-	void DeleteCurrentPrim();
-	void DeleteBody(int32 DelBodyIndex, bool bRefreshComponent=true);
 	void RefreshPhysicsAssetChange(const UPhysicsAsset* InPhysAsset, bool bFullClothRefresh = true);
 	void MakeNewBody(int32 NewBoneIndex, bool bAutoSelect = true);
 	void MakeNewBody(const FPhysAssetCreateParams& NewBodyData, const int32 NewBoneIndex, const bool bAutoSelect = true);
