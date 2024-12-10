@@ -148,8 +148,6 @@ void UPCGEditorGraphNodeBase::Construct(UPCGNode* InPCGNode)
 	{
 		const ENodeEnabledState NewEnabledState = !PCGSettingsInterface->bEnabled ? ENodeEnabledState::Disabled : ENodeEnabledState::Enabled;
 		SetEnabledState(NewEnabledState);
-
-		bCanUserAddRemoveSourcePins = (InPCGNode->GetSettings() && InPCGNode->GetSettings()->IsA<UPCGSettingsWithDynamicInputs>());
 	}
 
 	// Update to current graph/inspection state.
@@ -197,7 +195,7 @@ void UPCGEditorGraphNodeBase::GetNodeContextMenuActions(UToolMenu* Menu, class U
 	// Local pin special actions should come first.
 	{
 		FToolMenuSection& Section = Menu->AddSection("EdGraphSchemaPinActions", LOCTEXT("PinActionsMenuHeader", "Pin Actions"));
-		if (Context->Pin && bCanUserAddRemoveSourcePins)
+		if (Context->Pin && CanUserAddRemoveDynamicInputPins())
 		{
 			Section.AddMenuEntry(FPCGEditorCommands::Get().AddSourcePin);
 			Section.AddMenuEntry("RemovePin",
@@ -250,7 +248,7 @@ void UPCGEditorGraphNodeBase::GetNodeContextMenuActions(UToolMenu* Menu, class U
 						const FText Tooltip = Conversion.Tooltip;
 						FUIAction Action(FExecuteAction::CreateLambda([this, Conversion = std::move(Conversion)] { const_cast<UPCGEditorGraphNodeBase*>(this)->OnConvertNode(Conversion); }));
 						// TODO: UX feedback (read-only or greyed out font, etc) if the conversion can't happen.
-						SubSection.AddMenuEntry(FName(Label.ToString()), Label, Tooltip, FSlateIcon(), std::move(Action));
+						SubSection.AddMenuEntry(FName(Label.ToString()), Label, std::move(Tooltip), FSlateIcon(), std::move(Action));
 					}
 				};
 
@@ -693,6 +691,12 @@ bool UPCGEditorGraphNodeBase::GetCompactNodeIcon(FName& OutCompactNodeIcon) cons
 {
 	UPCGSettings* Settings = PCGNode ? PCGNode->GetSettings() : nullptr;
 	return Settings && Settings->GetCompactNodeIcon(OutCompactNodeIcon);
+}
+
+bool UPCGEditorGraphNodeBase::CanUserAddRemoveDynamicInputPins() const
+{
+	const UPCGSettings* Settings = PCGNode ? PCGNode->GetSettings() : nullptr;
+	return Settings && Settings->IsA<UPCGSettingsWithDynamicInputs>();
 }
 
 bool UPCGEditorGraphNodeBase::HasFlippedTitleLines() const
@@ -1167,7 +1171,7 @@ void UPCGEditorGraphNodeBase::OnUserAddDynamicInputPin()
 	}
 }
 
-bool UPCGEditorGraphNodeBase::CanUserRemoveDynamicInputPin(UEdGraphPin* InPinToRemove)
+bool UPCGEditorGraphNodeBase::CanUserRemoveDynamicInputPin(UEdGraphPin* InPinToRemove) const
 {
 	check(PCGNode && InPinToRemove);
 

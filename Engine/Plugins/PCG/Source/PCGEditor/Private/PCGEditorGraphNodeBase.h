@@ -51,7 +51,7 @@ public:
 	// ~End UEdGraphNode interface
 
 	void OnUserAddDynamicInputPin();
-	bool CanUserRemoveDynamicInputPin(UEdGraphPin* InPinToRemove);
+	bool CanUserRemoveDynamicInputPin(UEdGraphPin* InPinToRemove) const;
 	void OnUserRemoveDynamicInputPin(UEdGraphPin* InRemovedPin);
 
 	void OnConvertNode(const FPCGPreconfiguredInfo& ConversionInfo);
@@ -86,7 +86,7 @@ public:
 	/** Returns custom compact node icon if available */
 	bool GetCompactNodeIcon(FName& OutCompactNodeIcon) const;
 
-	bool CanUserAddRemoveDynamicInputPins() const { return bCanUserAddRemoveSourcePins; }
+	bool CanUserAddRemoveDynamicInputPins() const;
 
 	/** Whether to flip the order of the title lines - display generated title first and authored second. */
 	bool HasFlippedTitleLines() const;
@@ -157,7 +157,6 @@ protected:
 	bool bDeferredReconstruct = false;
 	bool bDisableReconstructFromNode = false;
 	bool bIsInspected = false;
-	bool bCanUserAddRemoveSourcePins = false;
 
 	/** Whether this node was culled in the last execution. */
 	bool bIsCulledFromExecution = false;
