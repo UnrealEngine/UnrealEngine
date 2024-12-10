@@ -6,8 +6,6 @@ public class UnrealVirtualizationTool : ModuleRules
 {
 	public UnrealVirtualizationTool(ReadOnlyTargetRules Target) : base(Target)
 	{
-		PrivateIncludePaths.Add(System.IO.Path.Combine(GetModuleDirectory("Projects"), "Internal"));
-
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
