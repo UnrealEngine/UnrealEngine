@@ -2,12 +2,14 @@
 
 #include "PCGEditorGraphNode.h"
 
+#include "GraphEditorActions.h"
 #include "PCGNode.h"
 #include "PCGPin.h"
 #include "PCGSettings.h"
 #include "PCGSubsystem.h"
 
 #include "PCGEditorModule.h"
+#include "PCGEditorSettings.h"
 
 #include "ToolMenu.h"
 #include "ToolMenuSection.h"
@@ -45,13 +47,17 @@ void UPCGEditorGraphNode::GetNodeContextMenuActions(UToolMenu* Menu, class UGrap
 		return;
 	}
 
-	FToolMenuSection& Section = Menu->AddSection("EdGraphSchemaGeneral", LOCTEXT("GeneralHeader", "General"));
-	Section.AddMenuEntry(FGenericCommands::Get().Delete);
-	Section.AddMenuEntry(FGenericCommands::Get().Cut);
-	Section.AddMenuEntry(FGenericCommands::Get().Copy);
-	Section.AddMenuEntry(FGenericCommands::Get().Duplicate);
-
 	Super::GetNodeContextMenuActions(Menu, Context);
+
+	// General node actions
+	if (GetDefault<UPCGEditorSettings>()->bShowNodeGeneralActionsRightClickContextMenu)
+	{
+		FToolMenuSection& Section = Menu->AddSection("EdGraphSchemaGeneral", LOCTEXT("GeneralHeader", "General"));
+		Section.AddMenuEntry(FGenericCommands::Get().Delete);
+		Section.AddMenuEntry(FGenericCommands::Get().Cut);
+		Section.AddMenuEntry(FGenericCommands::Get().Copy);
+		Section.AddMenuEntry(FGenericCommands::Get().Duplicate);
+	}
 }
 
 void UPCGEditorGraphNode::AllocateDefaultPins()

@@ -238,4 +238,16 @@ public:
 	/** Controls whether the template picker dialog will be shown when creating a new PCG graph, both in the contextual menu and in the PCG graph pickers. */
 	UPROPERTY(EditAnywhere, config, Category = "Content Browser")
 	bool bShowTemplatePickerOnNewGraph = true;
+
+	/** Display node 'General' actions on the right click context menu. */
+	UPROPERTY(EditAnywhere, config, Category = "Graph UI")
+	bool bShowNodeGeneralActionsRightClickContextMenu = true;
+
+	/** Display node 'Organizational' actions on the right click context menu. */
+	UPROPERTY(EditAnywhere, config, Category = "Graph UI")
+	bool bShowNodeOrganizationalActionsRightClickContextMenu = true;
+
+	/** Display node 'Determinism' actions on the right click context menu. */
+	UPROPERTY(EditAnywhere, config, Category = "Graph UI")
+	bool bShowNodeDeterminismActionsRightClickContext = true;
 };
