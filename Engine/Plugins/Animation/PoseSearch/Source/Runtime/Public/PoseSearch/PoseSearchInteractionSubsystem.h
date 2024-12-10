@@ -32,7 +32,9 @@ private:
 	const FAnimNode_PoseSearchHistoryCollector_Base* HistoryCollector = nullptr;
 };
 
+// Experimental, this feature might be removed without warning, not for production use
 typedef TArray<FInteractionAvailability> FInteractionAvailabilities;
+// Experimental, this feature might be removed without warning, not for production use
 struct FAvailabilitiesMap : protected TMap<TWeakObjectPtr<const UObject>, FInteractionAvailabilities>
 {
 	using Super = TMap<TWeakObjectPtr<const UObject>, FInteractionAvailabilities>;
@@ -59,6 +61,16 @@ struct FAvailabilitiesMap : protected TMap<TWeakObjectPtr<const UObject>, FInter
 			//}
 		}
 	}
+};
+
+// Experimental, this feature might be removed without warning, not for production use
+typedef TArray<TPair<TWeakObjectPtr<AActor>, TWeakObjectPtr<AActor>>> FDisabledCollisions;
+
+// Experimental, this feature might be removed without warning, not for production use
+struct FValidInteractionSearch
+{
+	FInteractionSearchContextBase SearchContext;
+	FDisabledCollisions DisabledCollisions;
 };
 
 struct FAnimContextInfos;
@@ -163,12 +175,19 @@ private:
 	void GenerateAnimContextInfosAndTagToDatabases(UE::PoseSearch::FAnimContextInfos& AnimContextInfos, UE::PoseSearch::FTagToDatabases& TagToDatabases) const;
 	void GenerateSearchContexts(UE::PoseSearch::FInteractionSearchContexts& SearchContexts) const;
 
+	void UpdateValidInteractionSearches();
+	static void OnInteractionStart(UE::PoseSearch::FValidInteractionSearch& ValidInteractionSearch);
+	static void OnInteractionContinuing(UE::PoseSearch::FValidInteractionSearch& ValidInteractionSearch);
+	static void OnInteractionEnd(UE::PoseSearch::FValidInteractionSearch& ValidInteractionSearch);
+
 	// @todo: use a thread local storage data structure to make publishing availabilities lockless to avoid the need of AvailabilitiesMapMutex
 	UE::PoseSearch::FAvailabilitiesMap AvailabilitiesMap;
 	FCriticalSection AvailabilitiesMapMutex;
 
 	// array of groups of characters that needs to be anaylzed together for possible interactions
 	TArray<UE::PoseSearch::FInteractionIsland*> Islands;
+
+	TArray<UE::PoseSearch::FValidInteractionSearch> ValidInteractionSearches;
 
 #if UE_POSE_SEARCH_ENABLE_INTERACTION_SUBSYSTEM_CRITICAL_SECTION
 	// critical section to retrieve the subsystem in a thread safe manner

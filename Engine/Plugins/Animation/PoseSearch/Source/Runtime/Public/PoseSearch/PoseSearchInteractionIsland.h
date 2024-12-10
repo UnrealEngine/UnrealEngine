@@ -16,7 +16,12 @@ namespace UE::PoseSearch
 struct FInteractionIsland;
 
 // Experimental, this feature might be removed without warning, not for production use
-struct FInteractionSearchContext
+const FTransform& GetContextTransform(const UObject* AnimContext);
+// Experimental, this feature might be removed without warning, not for production use
+FVector GetContextLocation(const UObject* AnimContext);
+
+// Experimental, this feature might be removed without warning, not for production use
+struct FInteractionSearchContextBase
 {
 	// @todo: since AnimContexts, HistoryCollectors, Roles, and BroadPhaseRadiuses have the same cardinality,
 	// add an array of structs instead of many arrays
@@ -26,10 +31,14 @@ struct FInteractionSearchContext
 	TArray<UE::PoseSearch::FRole, TInlineAllocator<PreallocatedRolesNum>> Roles;
 
 	TWeakObjectPtr<const UPoseSearchDatabase> Database;
-	FPoseSearchContinuingProperties ContinuingProperties;
+	bool bDisableCollisions = false;
 
 	bool IsValid() const { return !AnimContexts.IsEmpty(); }
-	bool IsEquivalent(const FInteractionSearchContext& Other) const;
+	bool IsEquivalent(const FInteractionSearchContextBase& Other) const;
+
+#if ENABLE_VISUAL_LOG
+	void VLogContext(const FColor& Color) const;
+#endif // ENABLE_VISUAL_LOG
 
 #if DO_CHECK
 	// method that queries the HistoryCollectors. the PoseHistory will complain if accessed in a non thread safe manner!
@@ -37,6 +46,13 @@ struct FInteractionSearchContext
 	bool CheckForConsistency() const;
 #endif // DO_CHECK
 };
+
+// Experimental, this feature might be removed without warning, not for production use
+struct FInteractionSearchContext : FInteractionSearchContextBase
+{
+	FPoseSearchContinuingProperties ContinuingProperties;
+};
+// Experimental, this feature might be removed without warning, not for production use
 typedef TArray<FInteractionSearchContext, TInlineAllocator<PreallocatedSearchesNum, TMemStackAllocator<>>> FInteractionSearchContexts;
 
 // Experimental, this feature might be removed without warning, not for production use

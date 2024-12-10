@@ -14,12 +14,29 @@
 #include "PoseSearch/PoseSearchLibrary.h"
 #include "PoseSearch/PoseSearchDatabase.h"
 #include "PoseSearch/PoseSearchSchema.h"
+#include "VisualLogger/VisualLogger.h"
 
 namespace UE::PoseSearch
 {
 
 // Utils functions
 ///////////////////////////////////////////////////////////
+const FTransform& GetContextTransform(const UObject* AnimContext)
+{
+	if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(AnimContext))
+	{
+		return AnimInstance->GetSkelMeshComponent()->GetComponentTransform();
+	}
+
+	unimplemented();
+	return FTransform::Identity;
+}
+
+FVector GetContextLocation(const UObject* AnimContext)
+{
+	return GetContextTransform(AnimContext).GetLocation();
+}
+
 static FInteractionSearchResult InitSearchResult(const FSearchResult& SearchResult, const FInteractionSearchContext& SearchContext, int32 SearchIndex)
 {
 	FInteractionSearchResult InteractionSearchResult;
@@ -163,9 +180,9 @@ static void InitSearchResults(TArray<FInteractionSearchResult>& SearchResults, T
 	}
 }
 
-// FInteractionSearchContext
+// FInteractionSearchContextBase
 ///////////////////////////////////////////////////////////
-bool FInteractionSearchContext::IsEquivalent(const FInteractionSearchContext& Other) const
+bool FInteractionSearchContextBase::IsEquivalent(const FInteractionSearchContextBase& Other) const
 {
 	if (Database != Other.Database)
 	{
@@ -201,8 +218,45 @@ bool FInteractionSearchContext::IsEquivalent(const FInteractionSearchContext& Ot
 	return false;
 }
 
+#if ENABLE_VISUAL_LOG
+void FInteractionSearchContextBase::VLogContext(const FColor& Color) const
+{
+	using namespace UE::PoseSearch;
+
+	if (FVisualLogger::IsRecording())
+	{
+		static const TCHAR* LogName = TEXT("PoseSearchInteraction");
+
+		const int32 AnimContextsNum = AnimContexts.Num();
+		TArray<FVector, TInlineAllocator<PreallocatedRolesNum, TMemStackAllocator<>>> Locations;
+		Locations.SetNum(AnimContextsNum);
+		for (int32 Index = 0; Index < AnimContextsNum; ++Index)
+		{
+			if (const UObject* AnimContext = AnimContexts[Index].Get())
+			{
+				Locations[Index] = GetContextLocation(AnimContext);
+			}
+		}
+
+		for (int32 IndexA = 0; IndexA < AnimContextsNum; ++IndexA)
+		{
+			for (int32 IndexB = IndexA + 1; IndexB < AnimContextsNum; ++IndexB)
+			{
+				for (int32 IndexAll = 0; IndexAll < AnimContextsNum; ++IndexAll)
+				{
+					if (const UObject* AnimContext = AnimContexts[IndexAll].Get())
+					{
+						UE_VLOG_SEGMENT(AnimContext, LogName, Display, Locations[IndexA], Locations[IndexB], Color, TEXT(""));
+					}
+				}
+			}
+		}
+	}
+}
+#endif // ENABLE_VISUAL_LOG
+
 #if DO_CHECK
-bool FInteractionSearchContext::CheckForConsistency() const
+bool FInteractionSearchContextBase::CheckForConsistency() const
 {
 	if (Database == nullptr)
 	{
@@ -271,7 +325,7 @@ bool FInteractionSearchContext::CheckForConsistency() const
 	return true;
 }
 
-void FInteractionSearchContext::TestHistoryCollectorsThreadingAccess() const
+void FInteractionSearchContextBase::TestHistoryCollectorsThreadingAccess() const
 {
 	for (int32 Index = 0; Index < AnimContexts.Num(); ++Index)
 	{

@@ -39,6 +39,10 @@ struct POSESEARCH_API FPoseSearchInteractionAvailability
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Settings)
 	float BroadPhaseRadius = 500.f;
 
+	// if true, the system will disable collsions between interacting characters
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Settings)
+	bool bDisableCollisions = false;
+
 	bool IsTagValid() const { return !Tag.IsNone(); }
 };
 
