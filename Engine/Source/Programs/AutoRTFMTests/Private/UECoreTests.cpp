@@ -2085,6 +2085,252 @@ TEST_CASE("UECore.TransactionallySafeMutex")
 			Mutex.Unlock();
 		}
 	}
+
+	SECTION("In On-Commit")
+	{
+		UE::FTransactionallySafeMutex Mutex;
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			Mutex.Lock();
+
+			AutoRTFM::OnCommit([&]
+			{
+				REQUIRE(Mutex.IsLocked());
+				Mutex.Unlock();
+				REQUIRE(!Mutex.IsLocked());
+			});
+		});
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			AutoRTFM::OnCommit([&]
+			{
+				REQUIRE(Mutex.IsLocked());
+				Mutex.Unlock();
+				REQUIRE(!Mutex.IsLocked());
+			});
+			
+			Mutex.Lock();
+		});
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			REQUIRE(Mutex.TryLock());
+
+			AutoRTFM::OnCommit([&]
+			{
+				REQUIRE(Mutex.IsLocked());
+				Mutex.Unlock();
+				REQUIRE(!Mutex.IsLocked());
+			});
+		});
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			AutoRTFM::OnCommit([&]
+			{
+				REQUIRE(Mutex.IsLocked());
+				Mutex.Unlock();
+				REQUIRE(!Mutex.IsLocked());
+			});
+			
+			REQUIRE(Mutex.TryLock());
+		});
+
+		Mutex.Lock();
+		REQUIRE(Mutex.IsLocked());
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			AutoRTFM::OnCommit([&]
+			{
+				REQUIRE(!Mutex.IsLocked());
+				Mutex.Lock();
+				REQUIRE(Mutex.IsLocked());
+			});
+			
+			Mutex.Unlock();
+		});
+
+		REQUIRE(Mutex.IsLocked());
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			Mutex.Unlock();
+
+			AutoRTFM::OnCommit([&]
+			{
+				REQUIRE(!Mutex.IsLocked());
+				Mutex.Lock();
+				REQUIRE(Mutex.IsLocked());
+			});
+		});
+
+		REQUIRE(Mutex.IsLocked());
+		
+		AutoRTFM::Testing::Commit([&]
+		{
+			Mutex.Unlock();
+
+			AutoRTFM::OnCommit([&]
+			{
+				REQUIRE(Mutex.TryLock());
+			});
+		});
+
+		REQUIRE(Mutex.IsLocked());
+		
+		AutoRTFM::Testing::Commit([&]
+		{
+			AutoRTFM::OnCommit([&]
+			{
+				REQUIRE(Mutex.TryLock());
+			});
+
+			Mutex.Unlock();
+		});
+
+		REQUIRE(Mutex.IsLocked());
+	}
+
+	SECTION("In On-Abort")
+	{
+		UE::FTransactionallySafeMutex Mutex;
+
+		AutoRTFM::Testing::Abort([&]
+		{
+			Mutex.Lock();
+
+			AutoRTFM::OnAbort([&]
+			{
+				REQUIRE(Mutex.IsLocked());
+				Mutex.Unlock();
+				REQUIRE(!Mutex.IsLocked());
+			});
+
+			AutoRTFM::AbortTransaction();
+		});
+
+		AutoRTFM::Testing::Abort([&]
+		{
+			AutoRTFM::OnAbort([&]
+			{
+				REQUIRE(!Mutex.IsLocked());
+			});
+			
+			Mutex.Lock();
+
+			AutoRTFM::AbortTransaction();
+		});
+
+		AutoRTFM::Testing::Abort([&]
+		{
+			REQUIRE(Mutex.TryLock());
+
+			AutoRTFM::OnAbort([&]
+			{
+				REQUIRE(Mutex.IsLocked());
+				Mutex.Unlock();
+				REQUIRE(!Mutex.IsLocked());
+			});
+
+			AutoRTFM::AbortTransaction();
+		});
+
+		AutoRTFM::Testing::Abort([&]
+		{
+			AutoRTFM::OnAbort([&]
+			{
+				REQUIRE(!Mutex.IsLocked());
+			});
+			
+			REQUIRE(Mutex.TryLock());
+
+			AutoRTFM::AbortTransaction();
+		});
+
+		Mutex.Lock();
+		REQUIRE(Mutex.IsLocked());
+
+		AutoRTFM::Testing::Abort([&]
+		{
+			AutoRTFM::OnAbort([&]
+			{
+				REQUIRE(Mutex.IsLocked());
+			});
+			
+			Mutex.Unlock();
+
+			AutoRTFM::AbortTransaction();
+		});
+
+		REQUIRE(Mutex.IsLocked());
+
+		AutoRTFM::Testing::Abort([&]
+		{
+			Mutex.Unlock();
+
+			AutoRTFM::OnAbort([&]
+			{
+				REQUIRE(Mutex.IsLocked());
+			});
+
+			AutoRTFM::AbortTransaction();
+		});
+
+		REQUIRE(Mutex.IsLocked());
+		
+		AutoRTFM::Testing::Abort([&]
+		{
+			Mutex.Unlock();
+
+			AutoRTFM::OnAbort([&]
+			{
+				REQUIRE(!Mutex.TryLock());
+			});
+
+			AutoRTFM::AbortTransaction();
+		});
+
+		REQUIRE(Mutex.IsLocked());
+		
+		AutoRTFM::Testing::Abort([&]
+		{
+			AutoRTFM::OnAbort([&]
+			{
+				REQUIRE(!Mutex.TryLock());
+			});
+
+			Mutex.Unlock();
+
+			AutoRTFM::AbortTransaction();
+		});
+
+		REQUIRE(Mutex.IsLocked());
+	}
+
+	SECTION("Locked Mutex In Destructed Object")
+	{
+		struct MyStruct final
+		{
+			UE::FTransactionallySafeMutex Mutex;
+
+			~MyStruct()
+			{
+				memset(this, 0, sizeof(MyStruct));
+			}
+		};
+
+		std::unique_ptr<MyStruct> Mine(new MyStruct);
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			Mine->Mutex.Lock();
+			Mine.reset();
+			REQUIRE(!Mine);
+		});
+	}
 }
 
 TEST_CASE("UECore.FTextFormatPatternDefinition")

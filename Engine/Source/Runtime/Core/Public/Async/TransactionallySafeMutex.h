@@ -59,6 +59,10 @@ public:
 				return false;
 			});
 		}
+		else if (AutoRTFM::IsCommittingOrAborting() && DoesTransactionHoldLock())
+		{
+			return !IsTransactionallyUnlocked();
+		}
 		else
 		{
 			return FExternalMutex(State).IsLocked();
@@ -95,6 +99,11 @@ public:
 				return true;
 			});
 		}
+		else if (AutoRTFM::IsCommittingOrAborting() && DoesTransactionHoldLock())
+		{
+			SetTransactionalLockMode(ETransactionalLockMode::TransactionallyLocked);
+			return true;
+		}
 		else
 		{
 			const bool bResult = FExternalMutex(State).TryLock();
@@ -125,6 +134,10 @@ public:
 				RecordPreviousStateAndSetTransactionalLockMode(ETransactionalLockMode::TransactionallyLocked);
 			});
 		}
+		else if (AutoRTFM::IsCommittingOrAborting() && DoesTransactionHoldLock())
+		{
+			SetTransactionalLockMode(ETransactionalLockMode::TransactionallyLocked);
+		}
 		else
 		{
 			FExternalMutex(State).Lock();
@@ -150,6 +163,10 @@ public:
 
 				RecordPreviousStateAndSetTransactionalLockMode(ETransactionalLockMode::TransactionallyUnlocked);
 			});
+		}
+		else if (AutoRTFM::IsCommittingOrAborting() && DoesTransactionHoldLock())
+		{
+			SetTransactionalLockMode(ETransactionalLockMode::TransactionallyUnlocked);
 		}
 		else
 		{
@@ -207,12 +224,6 @@ private:
 
 		AutoRTFM::PushOnCommitHandler(this, [this]
 		{
-			// If we commit, we won't have undone any of our transactional writes to the
-			// lock. So just double check that we still hold the lock here (famous last
-			// words, but this is a temporary check just while we deploy the new mutex
-			// more widely. Once we've got a few runs around the block we can remove!).
-			ensure(DoesTransactionHoldLock());
-
 			const bool bIsTransactionallyUnlocked = IsTransactionallyUnlocked();
 
 			State.fetch_and(~(IsLockedWithinTransactionFlag | IsUnlockedWithinTransactionFlag), std::memory_order_release);
@@ -230,14 +241,8 @@ private:
 		TransactionallyUnlocked = true,
 	};
 
-	inline void RecordPreviousStateAndSetTransactionalLockMode(ETransactionalLockMode LockMode)
+	inline void SetTransactionalLockMode(ETransactionalLockMode LockMode)
 	{
-		// Record the state into the write log. If an abort happens we will non-atomically
-		// overwrite `State`, removing the transactional flags. This will be followed-up
-		// with an atomic write in the on-abort handler to actually do the unlock though,
-		// thus ensuring data integrity.
-		AutoRTFM::RecordOpenWriteNoMemoryValidation(&State);
-
 		if (LockMode == ETransactionalLockMode::TransactionallyLocked)
 		{
 			State |= IsLockedWithinTransactionFlag;
@@ -248,6 +253,17 @@ private:
 			State |= IsUnlockedWithinTransactionFlag;
 			State &= ~IsLockedWithinTransactionFlag;
 		}
+	}
+
+	inline void RecordPreviousStateAndSetTransactionalLockMode(ETransactionalLockMode LockMode)
+	{
+		// Record the state into the write log. If an abort happens we will non-atomically
+		// overwrite `State`, removing the transactional flags. This will be followed-up
+		// with an atomic write in the on-abort handler to actually do the unlock though,
+		// thus ensuring data integrity.
+		AutoRTFM::RecordOpenWriteNoMemoryValidation(&State);
+
+		SetTransactionalLockMode(LockMode);
 	}
 };
 
