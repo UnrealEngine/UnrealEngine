@@ -248,7 +248,7 @@ mu::Ptr<mu::NodeModifier> GenerateMutableSourceModifier(const UEdGraphPin * Pin,
 		SurfNode->RequiredTags = TypedNodeExt->RequiredTags;
 
 		// Is this enough? Should we try to narrow down with potential mesh sections modified by this?
-		int32 LODCount = GenerationContext.NumLODsInRoot;
+		int32 LODCount = GenerationContext.NumLODs[GenerationContext.CurrentMeshComponent];
 		SurfNode->LODs.SetNum(LODCount);
 
 		for (int32 LODIndex=0; LODIndex<LODCount; ++LODIndex)
@@ -326,7 +326,7 @@ mu::Ptr<mu::NodeModifier> GenerateMutableSourceModifier(const UEdGraphPin * Pin,
 
 					if (ProjectorInfo)
 					{
-						ensure(LOD > GenerationContext.FirstLODAvailable);
+						ensure(LOD > GenerationContext.FirstLODAvailable[GenerationContext.CurrentMeshComponent]);
 						check(ProjectorInfo->SurfNode->Images[ImageIndex].Image == ProjectorInfo->ImageNode);
 						ImageNode = ProjectorInfo->ImageNode;
 
@@ -400,7 +400,7 @@ mu::Ptr<mu::NodeModifier> GenerateMutableSourceModifier(const UEdGraphPin * Pin,
 		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*TypedNodeRem->RemoveMeshPin()))
 		{
 			// Is this enough? Should we try to narrow down with potential mesh sections modified by this?
-			int32 LODCount = GenerationContext.NumLODsInRoot;
+			int32 LODCount = GenerationContext.NumLODs[GenerationContext.CurrentMeshComponent];
 			SurfNode->LODs.SetNum(LODCount);
 
 			SurfNode->FaceCullStrategy = TypedNodeRem->FaceCullStrategy;
@@ -458,7 +458,7 @@ mu::Ptr<mu::NodeModifier> GenerateMutableSourceModifier(const UEdGraphPin * Pin,
 		SurfNode->RequiredTags = TypedNodeEdit->RequiredTags;
 
 		// Is this enough? Should we try to narrow down with potential mesh sections modified by this?
-		int32 LODCount = GenerationContext.NumLODsInRoot;
+		int32 LODCount = GenerationContext.NumLODs[GenerationContext.CurrentMeshComponent];
 		SurfNode->LODs.SetNum(LODCount);
 
 		for (int32 LODIndex = 0; LODIndex < LODCount; ++LODIndex)

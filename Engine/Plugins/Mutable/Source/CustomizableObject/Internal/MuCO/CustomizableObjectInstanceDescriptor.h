@@ -71,19 +71,10 @@ struct CUSTOMIZABLEOBJECT_API FCustomizableObjectInstanceDescriptor
 	
 	/** Update all parameters to be up to date with the Mutable Core parameters. */
 	void ReloadParameters();
-    
-	int32 GetMinLod() const;
+	
+	void SetRequestedLODLevels(const TMap<FName, uint8>& InRequestedLODLevels);
 
-	void SetMinLod(int32 InMinLOD);
-
-	int32 GetMaxLod() const { return MAX_int32; }; // DEPRECATED
-
-	void SetMaxLod(int32 InMaxLOD) {}; // DEPRECATED
-
-	void SetRequestedLODLevels(const TArray<uint16>& InRequestedLODLevels);
-
-	const TArray<uint16>& GetRequestedLODLevels() const;
-	uint16 GetRequestedLODs(FCustomizableObjectComponentIndex) const;
+	const TMap<FName, uint8>& GetRequestedLODLevels() const;
 
 	// ------------------------------------------------------------
 	// FParameters
@@ -339,10 +330,11 @@ struct CUSTOMIZABLEOBJECT_API FCustomizableObjectInstanceDescriptor
 	bool bBuildParameterRelevancy = false;
 
 	/** These are the LODs Mutable can generate, they MUST NOT be used in an update (Mutable thread). */
-	int32 MinLOD = 0;
+	TMap<FName, uint8> MinLOD;
 
-	/** Array of RequestedLODs per component to generate, they MUST NOT be used in an update (Mutable thread). */
-	TArray<uint16> RequestedLODLevels;
+	/** RequestedLODs per component to generate.
+	 * Key is the Component name. Value represents the first LOD to generate. Zero means all LODs. */
+	TMap<FName, uint8> RequestedLODLevels;
 	
 	// Friends
 	friend FDescriptorHash;

@@ -2291,8 +2291,8 @@ FReply FCustomizableInstanceDetails::OnPasteAllParameters()
 
 	UCustomizableObject* CustomizableObject = Descriptor.GetCustomizableObject();
 	
-	const int32 MinLOD = Descriptor.GetMinLod();
-	const TArray<uint16> RequestedLODLevels = Descriptor.GetRequestedLODLevels();
+	const TMap<FName, uint8> MinLOD = Descriptor.MinLOD;
+	const TMap<FName, uint8> RequestedLODLevels = Descriptor.GetRequestedLODLevels();
 	
 	FScopedTransaction LocalTransaction(LOCTEXT("OnPasteAllParameters", "Paste All Parameters"));
 	CustomInstance->Modify();
@@ -2302,7 +2302,7 @@ FReply FCustomizableInstanceDetails::OnPasteAllParameters()
 		Descriptor.SetCustomizableObject(CustomizableObject);
 		
 		// Keep current LOD
-		Descriptor.SetMinLod(MinLOD);
+		Descriptor.MinLOD = MinLOD;
 		Descriptor.SetRequestedLODLevels(RequestedLODLevels);
 		
 		UpdateInstance();

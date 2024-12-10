@@ -11,6 +11,7 @@
 #include "MuT/ASTOpMeshMorph.h"
 #include "MuT/ASTOpInstanceAdd.h"
 #include "MuT/ASTOpLayoutFromMesh.h"
+#include "MuT/ASTOpSwitch.h"
 #include "MuT/ASTOpParameter.h"
 #include "MuT/CodeOptimiser.h"
 #include "MuT/Compiler.h"
@@ -1975,9 +1976,47 @@ namespace mu
     //---------------------------------------------------------------------------------------------
     //---------------------------------------------------------------------------------------------
     //---------------------------------------------------------------------------------------------
-    LODCountReducerAST::LODCountReducerAST( Ptr<ASTOp>& root, int32 lodCount )
+
+	/** Recursively search for the first operation of the given type. */
+	class FFindMesh : public Visitor_TopDown_Unique_Const<uint8_t>
     {
-        m_lodCount = lodCount;
+    public:
+    	Ptr<ASTOpInstanceAdd> Result;
+    	
+    	FFindMesh(const ASTOpList& Roots)
+    	{
+    		Traverse(Roots, false);
+    	}
+
+    private:
+	    virtual bool Visit(const Ptr<ASTOp>& Node) override
+    	{
+	    	if (Result)
+	    	{
+	    		return false;
+	    	}
+
+		    const EOpType OpType = Node->GetOpType();
+
+	    	if (OpType == EOpType::IN_ADDMESH)
+	    	{
+	    		Result = static_cast<ASTOpInstanceAdd*>(Node.get());
+	    		return false;
+	    	}
+	    	
+	    	if (GetOpDataType(OpType) != DT_INSTANCE)
+	    	{
+	    		return false;
+	    	}
+	    	
+    		return true;
+    	}
+    };
+
+
+	LODCountReducerAST::LODCountReducerAST( Ptr<ASTOp>& root, uint8 NumExtraLODsToBuildAfterFirstLOD )
+    {
+        NumExtraLODs = NumExtraLODsToBuildAfterFirstLOD;
         Traverse( root );
     }
 
@@ -1990,10 +2029,23 @@ namespace mu
         {
 			ASTOpAddLOD* TypedOp = static_cast<ASTOpAddLOD*>(At.get());
 
-            if (TypedOp->lods.Num()>(size_t)m_lodCount)
+        	// Search for the first LOD that has a valid mesh.
+        	const int32 FirstLOD = TypedOp->lods.IndexOfByPredicate([](const ASTChild& Element)
+        	{
+        		TArray<mu::Ptr<ASTOp>> Roots;
+        		Roots.Add(Element.child());
+        		
+        		FFindMesh SearchMesh(Roots);
+        		
+       			return SearchMesh.Result.get() && SearchMesh.Result->value.child().get();
+        	});
+
+        	const int32 NumLODs = FirstLOD + NumExtraLODs + 1;
+        	
+            if (TypedOp->lods.Num() > NumLODs)
             {
                 Ptr<ASTOpAddLOD> newAt = mu::Clone<ASTOpAddLOD>(At);
-                while( newAt->lods.Num()>(size_t)m_lodCount )
+                while (newAt->lods.Num() > NumLODs)
                 {
                     newAt->lods.Pop();
                 }
@@ -2020,7 +2072,7 @@ namespace mu
 			FStateOptimizationOptions StateOptimization = States[s].nodeState.Optimisation;
 			if (StateOptimization.bOnlyFirstLOD)
 			{
-				LODCountReducerAST(States[s].root, StateOptimization.FirstLOD + 1 + StateOptimization.NumExtraLODsToBuildAfterFirstLOD);
+				LODCountReducerAST(States[s].root, StateOptimization.NumExtraLODsToBuildAfterFirstLOD);
 			}
 
 			// Apply texture compression strategy

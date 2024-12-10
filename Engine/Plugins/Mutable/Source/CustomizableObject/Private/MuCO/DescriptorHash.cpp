@@ -52,7 +52,7 @@ FDescriptorHash::FDescriptorHash(const FCustomizableObjectInstanceDescriptor& De
 	Hash = HashCombine(Hash, GetTypeHash(Descriptor.State));
 	Hash = HashCombine(Hash, GetTypeHash(Descriptor.GetBuildParameterRelevancy()));
 	
-	MinLOD = Descriptor.MinLOD;
+	MinLODs = Descriptor.MinLOD;
 
 	RequestedLODsPerComponent = Descriptor.RequestedLODLevels;
 }
@@ -61,7 +61,7 @@ FDescriptorHash::FDescriptorHash(const FCustomizableObjectInstanceDescriptor& De
 bool FDescriptorHash::operator==(const FDescriptorHash& Other) const
 {
 	return Hash == Other.Hash &&
-		MinLOD == Other.MinLOD &&
+		MinLODs == Other.MinLODs &&
 		RequestedLODsPerComponent == Other.RequestedLODsPerComponent;
 }
 
@@ -74,9 +74,23 @@ bool FDescriptorHash::operator!=(const FDescriptorHash& Other) const
 
 bool FDescriptorHash::IsSubset(const FDescriptorHash& Other) const
 {
-	if (Hash != Other.Hash || MinLOD < Other.MinLOD)
+	if (Hash != Other.Hash)
 	{
 		return false;
+	}
+
+	for (const TTuple<FName, uint8>& Pair : MinLODs)
+	{
+		const uint8* Result = Other.MinLODs.Find(Pair.Key);
+		if (!Result)
+		{
+			return false;
+		}
+
+		if (Pair.Value < *Result)
+		{
+			return false;
+		}
 	}
 
 	if (RequestedLODsPerComponent == Other.RequestedLODsPerComponent)
@@ -89,10 +103,15 @@ bool FDescriptorHash::IsSubset(const FDescriptorHash& Other) const
 		return false;
 	}
 	
-	for (int32 ComponentIndex = 0; ComponentIndex < RequestedLODsPerComponent.Num(); ++ComponentIndex)
+	for (const TTuple<FName, uint8>& Pair : RequestedLODsPerComponent)
 	{
-		// It is a subset if the Requested LOD is the same or greater.
-		if (RequestedLODsPerComponent[ComponentIndex] < Other.RequestedLODsPerComponent[ComponentIndex])
+		const uint8* PairOther = Other.RequestedLODsPerComponent.Find(Pair.Key);
+		if (!PairOther)
+		{
+			return false;
+		}
+
+		if (Pair.Value < *PairOther)
 		{
 			return false;
 		}
@@ -107,14 +126,19 @@ FString FDescriptorHash::ToString() const
 	TStringBuilder<150> Builder;
 
 	Builder.Appendf(TEXT("(Hash=%u,"), Hash);
-	Builder.Appendf(TEXT("MinLOD=%i,"), MinLOD);
-	Builder.Appendf(TEXT("RequestredLODLevels=["));
-
-	for (const uint16 RequestedLODs : RequestedLODsPerComponent)
-	{
-		Builder.Appendf(TEXT("%i,"), RequestedLODs);
-	}
 	
+	Builder.Appendf(TEXT("MinLODs=["));
+	for (const TTuple<FName, uint8>& MinLOD : MinLODs)
+	{
+		Builder.Appendf(TEXT("(%s, %i),"), *MinLOD.Key.ToString(), MinLOD.Value);
+	}
+	Builder.Appendf(TEXT("])"));
+
+	Builder.Appendf(TEXT("RequestedLODLevels=["));
+	for (const TTuple<FName, uint8>& RequestedLODs : RequestedLODsPerComponent)
+	{
+		Builder.Appendf(TEXT("(%s, %i),"), *RequestedLODs.Key.ToString(), RequestedLODs.Value);
+	}
 	Builder.Appendf(TEXT("])"));
 
 	return Builder.ToString();

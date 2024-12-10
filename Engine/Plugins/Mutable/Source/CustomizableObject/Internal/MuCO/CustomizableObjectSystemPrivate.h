@@ -88,17 +88,16 @@ public:
 	EQueuePriorityType Priority = EQueuePriorityType::Med;
 
 	// These are the LODs that would be applied if this candidate is chosen
-	int32 MinLOD = 0;
+	TMap<FName, uint8> MinLOD;
 
-	/** Array of RequestedLODs per component to generate if this candidate is chosen */
-	TArray<uint16> RequestedLODLevels;
+	TMap<FName, uint8> RequestedLODLevels;
 
 	FMutableUpdateCandidate(UCustomizableObjectInstance* InCustomizableObjectInstance);
-
-
-	FMutableUpdateCandidate(const UCustomizableObjectInstance* InCustomizableObjectInstance, const int32 InMinLOD,
-		const TArray<uint16>& InRequestedLODLevels) :
-		CustomizableObjectInstance(const_cast<UCustomizableObjectInstance*>(InCustomizableObjectInstance)), MinLOD(InMinLOD),
+	
+	FMutableUpdateCandidate(const UCustomizableObjectInstance* InCustomizableObjectInstance, const TMap<FName, uint8>& InMinLOD,
+		const TMap<FName, uint8>& InRequestedLODLevels) :
+		CustomizableObjectInstance(const_cast<UCustomizableObjectInstance*>(InCustomizableObjectInstance)),
+		MinLOD(InMinLOD),
 		RequestedLODLevels(InRequestedLODLevels) {}
 
 	bool HasBeenIssued() const;
@@ -521,15 +520,14 @@ public:
 	FUpdateContextPrivate(UCustomizableObjectInstance& InInstance);
 	~FUpdateContextPrivate();
 
-	int32 GetMinLOD() const;
+	const TMap<FName, uint8>& GetMinLOD() const;
 
-	void SetMinLOD(int32 MinLOD);
+	void SetMinLOD(const TMap<FName, uint8>& MinLOD);
 
 	/** Return an array of LODs per object component. */
-	const TArray<uint16>& GetRequestedLODs() const;
-	uint16 GetRequestedLODs(FCustomizableObjectComponentIndex) const;
-
-	void SetRequestedLODs(TArray<uint16>& RequestedLODs);
+	const TMap<FName, uint8>& GetRequestedLODs() const;
+	
+	void SetRequestedLODs(const TMap<FName, uint8>& RequestedLODs);
 
 	const FCustomizableObjectInstanceDescriptor& GetCapturedDescriptor() const;
 
@@ -545,6 +543,9 @@ public:
 	/** Weak reference to the instance we are operating on.
 	 *It is weak because we don't want to lock it in case it becomes irrelevant in the game while operations are pending and it needs to be destroyed. */
 	TWeakObjectPtr<UCustomizableObjectInstance> Instance;
+
+	/** Customizable Object we are operating on. It can be destroyed between Game Thread tasks. */
+	TWeakObjectPtr<UCustomizableObject> Object;
 
 	/** Return the object component index associated with a component in this instance. */
 	FCustomizableObjectComponentIndex GetObjectComponentIndex(FCustomizableObjectInstanceComponentIndex InstanceComponentIndex);
@@ -604,39 +605,14 @@ public:
 	// TODO: Redundant to store it here because it is implicit in the size of some arrays or in the MutableInstance while it is valid.
 	uint8 NumInstanceComponents = 0;
 
-private:
+	/** List of component names. Index is the ObjectComponentIndex. */
+	TArray<FName> ComponentNames;
+	
+	TMap<FName, uint8> NumLODsAvailable;
 
-	// Index with ObjectComponent index
-	// \TODO: Wasteful: it only needs to be as big as NumInstanceComponents
-	TArray<uint8> NumLODsAvailablePerComponent;
-
-public:
-
-	inline void InitNumLODsAvailablePerComponent(int32 Size)
-	{
-		NumLODsAvailablePerComponent.SetNumZeroed(Size);
-	}
-
-	inline uint8 GetLODsAvailable(FCustomizableObjectComponentIndex Index) const
-	{
-		if (NumLODsAvailablePerComponent.IsValidIndex(Index.GetValue()))
-		{
-			return NumLODsAvailablePerComponent[Index.GetValue()];
-		}
-		return 0;
-	}
-
-	inline void SetNumLODsAvailable(FCustomizableObjectComponentIndex Index, uint8 LODCount)
-	{
-		if (NumLODsAvailablePerComponent.IsValidIndex(Index.GetValue()))
-		{
-			NumLODsAvailablePerComponent[Index.GetValue()] = LODCount;
-		}
-	}
-
-
-	uint8 FirstLODAvailable = 0;
-	uint8 FirstResidentLOD = 0;
+	TMap<FName, uint8> FirstLODAvailable;
+	
+	TMap<FName, uint8> FirstResidentLOD;
 
 	TMap<mu::FResourceID, FTexturePlatformData*> ImageToPlatformDataMap;
 

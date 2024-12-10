@@ -1198,15 +1198,15 @@ struct FModelResources
 	
 	/** Max number of LODs in the compiled Model. */
 	UPROPERTY()
-	uint8 NumLODs = 0;
+	TMap<FName, uint8> NumLODs;
 
-	/** Max number of LODs to stream. Mutable will always generate at least on LOD. */
+	/** Max number of LODs to stream. Mutable will always generate at least one LOD. */
 	UPROPERTY()
-	uint8 NumLODsToStream = 0;
+	TMap<FName, uint8> NumLODsToStream;
 
 	/** First LOD available, some platforms may remove lower LODs when cooking, this MinLOD represents the first LOD we can generate */
 	UPROPERTY()
-	uint8 FirstLODAvailable = 0;
+	TMap<FName, uint8> FirstLODAvailable;
 
 	/** Name of all possible components. Index is the ObjectComponentIndex. */
 	UPROPERTY()
@@ -1454,8 +1454,8 @@ public:
 	void GetLowPriorityTextureNames(TArray<FString>& OutTextureNames);
 
 	/** Return the MinLOD index to generate based on the active LODSettings (PerPlatformMinLOD or PerQualityLevelMinLOD) */
-	int32 GetMinLODIndex() const;
-	
+	uint8 GetMinLODIndex(const FName& ComponentName) const;
+
 #if WITH_EDITOR
 	/** See ICustomizableObjectEditorModule::IsCompilationOutOfDate. */
 	bool IsCompilationOutOfDate(bool bSkipIndirectReferences, TArray<FName>& OutOfDatePackages, TArray<FName>& AddedPackages, TArray<FName>& RemovedPackages, bool& bReleaseVersionDiff) const;
@@ -1669,6 +1669,8 @@ public:
 		ModifiedRomCompiledDataSerialization,
 
 		ModelResourcesExtensionData,
+
+		LODsPerComponent,
 
 		// -----<new versions can be added above this line>--------
 		LastCustomizableObjectVersion

@@ -787,10 +787,11 @@ public:
 	/** If this is set, we are genreating materials for a "passthrough" component, with a fixed mesh. */
 	mu::Ptr<mu::NodeMesh> ComponentMeshOverride;
 
-	uint8 NumLODsInRoot = 0;
+	TMap<FName, uint8> NumLODs;
 
-	uint8 FirstLODAvailable = MAX_MESH_LOD_COUNT;
-	uint8 NumMaxLODsToStream = MAX_MESH_LOD_COUNT;
+	TMap<FName, uint8> FirstLODAvailable;
+	
+	TMap<FName, uint8> NumMaxLODsToStream;
 
 	bool bEnableLODStreaming = true;
 
@@ -978,7 +979,7 @@ uint32 ComputeLODBiasForTexture(const FMutableGraphGenerationContext& Generation
 int32 GetMaxTextureSize(const UTexture2D& ReferenceTexture, const UTextureLODSettings& LODSettings);
 
 // Max texture size of the texture with per platform MaxTextureSize and LODBias applied.
-int32 GetTextureSizeInGame(const UTexture2D& Texture, const UTextureLODSettings& LODSettings, uint8 SurfaceLODBias = 0);
+int32 GetTextureSizeInGame(const UTexture2D& Texture, const UTextureLODSettings& LODSettings);
 
 TSharedPtr<mu::FImage> GenerateImageConstant(UTexture*, FMutableGraphGenerationContext&, bool bIsReference);
 TSharedPtr<mu::FMesh> GenerateMeshConstant(USkeletalMesh*, FMutableGraphGenerationContext&, bool bIsReference);

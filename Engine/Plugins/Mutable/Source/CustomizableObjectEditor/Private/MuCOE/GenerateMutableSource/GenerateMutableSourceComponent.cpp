@@ -44,7 +44,7 @@ void GenerateMutableSourceComponentMesh(FMutableGraphGenerationContext& Generati
 {
 	int32 FirstLOD = -1;
 
-	const int32 NumLODsInRoot = GenerationContext.NumLODsInRoot;
+	const int32 NumLODsInRoot = GenerationContext.NumLODs[GenerationContext.CurrentMeshComponent];
 	for (int32 CurrentLOD = 0; CurrentLOD < NumLODsInRoot; ++CurrentLOD)
 	{
 		GenerationContext.CurrentLOD = CurrentLOD;
@@ -68,7 +68,7 @@ void GenerateMutableSourceComponentMesh(FMutableGraphGenerationContext& Generati
 			continue;
 		}
 
-		if (GenerationContext.CurrentLOD < GenerationContext.FirstLODAvailable)
+		if (GenerationContext.CurrentLOD < GenerationContext.FirstLODAvailable[GenerationContext.CurrentMeshComponent])
 		{
 			continue;
 		} 
@@ -241,14 +241,6 @@ mu::Ptr<mu::NodeComponent> GenerateMutableSourceComponent(const UEdGraphPin* Pin
 			GenerationContext.Log(FText::FromString(Msg), TypedComponentPassthroughMesh, EMessageSeverity::Warning);
 		}
 		ComponentNode->Id = GenerationContext.ComponentNames.Add(TypedComponentPassthroughMesh->ComponentName);
-
-		// While we don't handle the LODs per component, make sure we have some LODs for the passthrough mesh to appear.
-		if (GenerationContext.NumLODsInRoot == 0)
-		{
-			GenerationContext.NumLODsInRoot = SkeletalMesh->GetLODNum();
-			GenerationContext.NumMaxLODsToStream = FMath::Clamp(GenerationContext.NumMaxLODsToStream, 0, GenerationContext.NumLODsInRoot - 1);
-			GenerationContext.FirstLODAvailable = FMath::Clamp(GenerationContext.FirstLODAvailable, 0, GenerationContext.NumLODsInRoot - 1);
-		}
 
 		// Create a LOD for each pass-through mesh LOD.
 		const FSkeletalMeshModel* Model = SkeletalMesh->GetImportedModel();
@@ -461,78 +453,78 @@ void FirstPass(UCustomizableObjectNodeComponentMesh& Node, FMutableGraphGenerati
 	}
 
 	// Fill the basic LOD Settings
-	const int32 NumLODs = Node.LODPins.Num();
+	uint8 NumLODs = Node.LODPins.Num();
 
-	if (!GenerationContext.NumLODsInRoot)
+	// NumLODsInRoot
+	int32 MaxRefMeshLODs = Node.ReferenceSkeletalMesh->GetLODNum();
+	if (MaxRefMeshLODs < NumLODs)
 	{
-		// NumLODsInRoot
-		int32 MaxRefMeshLODs = Node.ReferenceSkeletalMesh->GetLODNum();
-		if (MaxRefMeshLODs < NumLODs)
-		{
-			FString Msg = FString::Printf(TEXT("The object has %d LODs but the reference mesh only %d. Resulting objects will have %d LODs."),
-				NumLODs, MaxRefMeshLODs, MaxRefMeshLODs);
-			GenerationContext.Log(FText::FromString(Msg), &Node, EMessageSeverity::Warning);
-			GenerationContext.NumLODsInRoot = MaxRefMeshLODs;
-		}
-		else
-		{
-			GenerationContext.NumLODsInRoot = FMath::Max(GenerationContext.NumLODsInRoot, static_cast<uint8>(NumLODs));
-		}
-	
-		const FMutableLODSettings& LODSettings = GenerationContext.Object->LODSettings;
-
-		// Find the MinLOD available for the target platform
-		if (RefSkeletalMesh->IsMinLodQualityLevelEnable())
-		{
-			FSupportedQualityLevelArray SupportedQualityLevels = LODSettings.MinQualityLevelLOD.GetSupportedQualityLevels(*GenerationContext.Options.TargetPlatform->GetPlatformInfo().IniPlatformName.ToString());
-			
-			int32 MinValue = GenerationContext.NumLODsInRoot - 1;
-			for (int32& QL : SupportedQualityLevels)
-			{
-				// check if have data for the supported quality level or set to default.
-				if (LODSettings.MinQualityLevelLOD.IsQualityLevelValid(QL))
-				{
-					MinValue = FMath::Min(LODSettings.MinQualityLevelLOD.GetValueForQualityLevel(QL), MinValue);
-				}
-				else 
-				{
-					MinValue = LODSettings.MinQualityLevelLOD.GetDefault();
-					break;
-				}
-			}
-
-			GenerationContext.FirstLODAvailable = FMath::Max(0, MinValue);
-		}
-		else
-		{
-			GenerationContext.FirstLODAvailable = LODSettings.MinLOD.GetValueForPlatform(*GenerationContext.Options.TargetPlatform->IniPlatformName());
-		}
-
-		GenerationContext.FirstLODAvailable = FMath::Clamp(GenerationContext.FirstLODAvailable, 0, GenerationContext.NumLODsInRoot - 1);
-
-		// Find the streaming settings for the target platform
-		if (LODSettings.bOverrideLODStreamingSettings)
-		{
-			GenerationContext.bEnableLODStreaming = LODSettings.bEnableLODStreaming.GetValueForPlatform(*GenerationContext.Options.TargetPlatform->IniPlatformName());
-			GenerationContext.NumMaxLODsToStream = LODSettings.NumMaxStreamedLODs.GetValueForPlatform(*GenerationContext.Options.TargetPlatform->IniPlatformName());
-		}
-		else
-		{
-			for (int32 MeshIndex = 0; MeshIndex < GenerationContext.ComponentInfos.Num(); ++MeshIndex)
-			{
-				RefSkeletalMesh = GenerationContext.ComponentInfos[MeshIndex].RefSkeletalMesh;
-				check(RefSkeletalMesh);
-
-				GenerationContext.bEnableLODStreaming = GenerationContext.bEnableLODStreaming &&
-					RefSkeletalMesh->GetEnableLODStreaming(GenerationContext.Options.TargetPlatform);
-
-				GenerationContext.NumMaxLODsToStream = FMath::Min(static_cast<int32>(GenerationContext.NumMaxLODsToStream),
-					RefSkeletalMesh->GetMaxNumStreamedLODs(GenerationContext.Options.TargetPlatform));
-			}
-		}
-
-		GenerationContext.NumMaxLODsToStream = FMath::Clamp(GenerationContext.NumMaxLODsToStream, 0, GenerationContext.NumLODsInRoot - 1);
+		FString Msg = FString::Printf(TEXT("The object has %d LODs but the reference mesh only %d. Resulting objects will have %d LODs."),
+			NumLODs, MaxRefMeshLODs, MaxRefMeshLODs);
+		GenerationContext.Log(FText::FromString(Msg), &Node, EMessageSeverity::Warning);
+		NumLODs = MaxRefMeshLODs;
 	}
+	
+	const FMutableLODSettings& LODSettings = GenerationContext.Object->LODSettings;
+
+	uint8 FirstLODAvailable = MAX_MESH_LOD_COUNT;
+	
+	// Find the MinLOD available for the target platform
+	if (RefSkeletalMesh->IsMinLodQualityLevelEnable()) // Engine global setting. Current implementation has nothing to do with the USkeletalMesh.
+	{
+		FSupportedQualityLevelArray SupportedQualityLevels = LODSettings.MinQualityLevelLOD.GetSupportedQualityLevels(*GenerationContext.Options.TargetPlatform->GetPlatformInfo().IniPlatformName.ToString());
+			
+		int32 MinValue = NumLODs - 1;
+		for (int32& QL : SupportedQualityLevels)
+		{
+			// check if have data for the supported quality level or set to default.
+			if (LODSettings.MinQualityLevelLOD.IsQualityLevelValid(QL))
+			{
+				MinValue = FMath::Min(LODSettings.MinQualityLevelLOD.GetValueForQualityLevel(QL), MinValue);
+			}
+			else 
+			{
+				MinValue = LODSettings.MinQualityLevelLOD.GetDefault();
+				break;
+			}
+		}
+
+		FirstLODAvailable = FMath::Max(0, MinValue);
+	}
+	else
+	{
+		FirstLODAvailable = LODSettings.MinLOD.GetValueForPlatform(*GenerationContext.Options.TargetPlatform->IniPlatformName());
+	}
+
+	FirstLODAvailable = FMath::Clamp(FirstLODAvailable, 0, NumLODs - 1);
+
+	uint8 NumMaxLODsToStream = MAX_MESH_LOD_COUNT;
+
+	// Find the streaming settings for the target platform
+	if (LODSettings.bOverrideLODStreamingSettings)
+	{
+		GenerationContext.bEnableLODStreaming = LODSettings.bEnableLODStreaming.GetValueForPlatform(*GenerationContext.Options.TargetPlatform->IniPlatformName());
+		NumMaxLODsToStream = LODSettings.NumMaxStreamedLODs.GetValueForPlatform(*GenerationContext.Options.TargetPlatform->IniPlatformName());
+	}
+	else
+	{
+		for (int32 MeshIndex = 0; MeshIndex < GenerationContext.ComponentInfos.Num(); ++MeshIndex)
+		{
+			RefSkeletalMesh = GenerationContext.ComponentInfos[MeshIndex].RefSkeletalMesh;
+			check(RefSkeletalMesh);
+
+			GenerationContext.bEnableLODStreaming = GenerationContext.bEnableLODStreaming &&
+				RefSkeletalMesh->GetEnableLODStreaming(GenerationContext.Options.TargetPlatform);
+
+			NumMaxLODsToStream = FMath::Min(NumMaxLODsToStream, static_cast<uint8>(RefSkeletalMesh->GetMaxNumStreamedLODs(GenerationContext.Options.TargetPlatform)));
+		}
+	}
+
+	NumMaxLODsToStream = FMath::Clamp(NumMaxLODsToStream, 0, NumLODs - 1);
+
+	GenerationContext.NumLODs.Add(Node.ComponentName, NumLODs);
+	GenerationContext.FirstLODAvailable.Add(Node.ComponentName, FirstLODAvailable);
+	GenerationContext.NumMaxLODsToStream.Add(Node.ComponentName, NumMaxLODsToStream);
 	
 	// Add a new entry to the list of Component Infos
 	FMutableComponentInfo ComponentInfo(Node.ComponentName, RefSkeletalMesh);

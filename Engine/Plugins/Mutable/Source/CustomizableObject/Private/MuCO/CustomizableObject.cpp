@@ -1463,16 +1463,6 @@ UCustomizableObjectInstance* UCustomizableObject::CreateInstance()
 }
 
 
-int32 UCustomizableObject::GetNumLODs() const
-{
-	if (IsCompiled())
-	{
-		return GetPrivate()->GetModelResources().NumLODs;
-	}
-
-	return 0;
-}
-
 int32 UCustomizableObject::GetComponentCount() const
 {
 	if (IsCompiled())
@@ -2106,9 +2096,9 @@ void UCustomizableObjectPrivate::GetLowPriorityTextureNames(TArray<FString>& Out
 }
 
 
-int32 UCustomizableObjectPrivate::GetMinLODIndex() const
+uint8 UCustomizableObjectPrivate::GetMinLODIndex(const FName& ComponentName) const
 {
-	int32 MinLODIdx = 0;
+	uint8 MinLODIdx = 0;
 
 	if (GEngine && GEngine->UseSkeletalMeshMinLODPerQualityLevels)
 	{
@@ -2122,7 +2112,13 @@ int32 UCustomizableObjectPrivate::GetMinLODIndex() const
 		MinLODIdx = GetPublic()->LODSettings.MinLOD.GetValue();
 	}
 
-	return FMath::Max(MinLODIdx, static_cast<int32>(GetModelResources().FirstLODAvailable));
+	uint8 FirstLODAvailable = 0;
+	if (const uint8* Result = GetModelResources().FirstLODAvailable.Find(ComponentName))
+	{
+		FirstLODAvailable = *Result;
+	}
+
+	return FMath::Max(MinLODIdx, FirstLODAvailable);
 }
 
 

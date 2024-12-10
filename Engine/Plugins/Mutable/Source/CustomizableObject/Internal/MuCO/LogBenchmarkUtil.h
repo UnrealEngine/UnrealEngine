@@ -127,7 +127,7 @@ public:
 	CUSTOMIZABLEOBJECT_API static bool IsBenchmarkingReportingEnabled();
 	
 	/** Get stats. */
-	void GetInstancesStats(int32& OutNumInstances, int32& OutNumBuiltInstances, int32& OutNumInstancesLOD0, int32& OutNumInstancesLOD1, int32& OutNumInstancesLOD2, int32& OutNumAllocatedSkeletalMeshes) const;
+	void GetInstancesStats(int32& OutNumInstances, int32& OutNumBuiltInstances, int32& OutNumAllocatedSkeletalMeshes) const;
 
 	/** Add Mutable created Texture to track. */
 	void AddTexture(UTexture2D& Texture);
@@ -146,9 +146,6 @@ public:
 	DECLARE_BENCHMARK_STAT(NumAllocatedSkeletalMeshes, int32);
 
 	DECLARE_BENCHMARK_STAT(NumInstances, int32);
-	DECLARE_BENCHMARK_STAT(NumInstancesLOD0, int32);
-	DECLARE_BENCHMARK_STAT(NumInstancesLOD1, int32);
-	DECLARE_BENCHMARK_STAT(NumInstancesLOD2, int32);
 
 	DECLARE_BENCHMARK_STAT(NumPendingInstanceUpdates, int32)
 	DECLARE_BENCHMARK_STAT(NumBuiltInstances, int32)

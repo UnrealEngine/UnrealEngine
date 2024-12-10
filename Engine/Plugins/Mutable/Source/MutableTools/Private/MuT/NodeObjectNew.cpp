@@ -98,7 +98,6 @@ namespace mu
     void NodeObjectNew::SetStateProperties( int32 StateIndex, 
 		ETextureCompressionStrategy TextureCompressionStrategy, 
 		bool bOnlyFirstLOD, 
-		uint8 FirstLOD, 
 		uint8 NumExtraLODsToBuildAfterFirstLOD )
     {
         check(StateIndex >=0 && StateIndex<GetStateCount() );
@@ -106,7 +105,6 @@ namespace mu
 		FStateOptimizationOptions& Data = States[StateIndex].Optimisation;
         Data.TextureCompressionStrategy = TextureCompressionStrategy;
 		Data.bOnlyFirstLOD = bOnlyFirstLOD;
-		Data.FirstLOD = FirstLOD;
 		Data.NumExtraLODsToBuildAfterFirstLOD = NumExtraLODsToBuildAfterFirstLOD;
     }
 

@@ -40,8 +40,7 @@ private:
 
 	static UCustomizableObjectSkeletalMesh* CreateSkeletalMesh(const UCustomizableObjectInstance& InInstance);
 
-	void InitMutableStreamingData(const TSharedRef<FUpdateContextPrivate>& InOperationData, UCustomizableObject& CustomizableObject,
-		const int32 FirstLOD, const int32 LODCount);
+	void InitMutableStreamingData(const TSharedRef<FUpdateContextPrivate>& InOperationData, const FName& ComponentName, const int32 FirstLOD, const int32 LODCount);
 
 	//~ Begin UStreamableRenderAsset Interface.
 	virtual bool StreamIn(int32 NewMipCount, bool bHighPrio) override;

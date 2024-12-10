@@ -168,18 +168,25 @@ static FAutoConsoleVariableSink CVarMutableSink(FConsoleCommandDelegate::CreateS
 FUpdateContextPrivate::FUpdateContextPrivate(UCustomizableObjectInstance& InInstance, const FCustomizableObjectInstanceDescriptor& Descriptor)
 {
 	check(IsInGameThread());
-	check(InInstance.GetCustomizableObject());
-
+	
 	Instance = &InInstance;
 
+	UCustomizableObject* LocalObject = InInstance.GetCustomizableObject();
+	check(LocalObject);
+
+	const FModelResources& ModelResources = LocalObject->GetPrivate()->GetModelResources();
+
+	Object = LocalObject;
+
 	CapturedDescriptor = Descriptor;
-	InInstance.GetCustomizableObject()->GetPrivate()->ApplyStateForcedValuesToParameters(CapturedDescriptor);
+	LocalObject->GetPrivate()->ApplyStateForcedValuesToParameters(CapturedDescriptor);
 
 	CapturedDescriptorHash = FDescriptorHash(Descriptor);
-	NumObjectComponents = InInstance.GetCustomizableObject()->GetComponentCount();
-	FirstLODAvailable = InInstance.GetCustomizableObject()->GetPrivate()->GetMinLODIndex();
-	FirstResidentLOD = InInstance.GetPrivate()->FirstResidentLOD;
-
+	NumObjectComponents = LocalObject->GetComponentCount();
+	FirstLODAvailable = ModelResources.FirstLODAvailable;
+	FirstResidentLOD = ModelResources.NumLODsToStream;
+	ComponentNames = ModelResources.ComponentNamesPerObjectComponent;
+	
 	MutableSystem = UCustomizableObjectSystem::GetInstance()->GetPrivate()->MutableSystem;	
 	check(MutableSystem);
 
@@ -206,32 +213,26 @@ FUpdateContextPrivate::~FUpdateContextPrivate()
 }
 
 
-int32 FUpdateContextPrivate::GetMinLOD() const
+const TMap<FName, uint8>& FUpdateContextPrivate::GetMinLOD() const
 {
-	return CapturedDescriptor.GetMinLod();
+	return CapturedDescriptor.MinLOD;
 }
 
 
-void FUpdateContextPrivate::SetMinLOD(int32 MinLOD)
+void FUpdateContextPrivate::SetMinLOD(const TMap<FName, uint8>& MinLOD)
 {
-	CapturedDescriptor.SetMinLod(MinLOD);
-	CapturedDescriptorHash.MinLOD = MinLOD;
+	CapturedDescriptor.MinLOD = MinLOD;
+	CapturedDescriptorHash.MinLODs = MinLOD;
 }
 
 
-const TArray<uint16>& FUpdateContextPrivate::GetRequestedLODs() const
+const TMap<FName, uint8>& FUpdateContextPrivate::GetRequestedLODs() const
 {
 	return CapturedDescriptor.GetRequestedLODLevels();
 }
 
 
-uint16 FUpdateContextPrivate::GetRequestedLODs(FCustomizableObjectComponentIndex Index) const
-{
-	return CapturedDescriptor.GetRequestedLODs(Index);
-}
-
-
-void FUpdateContextPrivate::SetRequestedLODs(TArray<uint16>& RequestedLODs)
+void FUpdateContextPrivate::SetRequestedLODs(const TMap<FName, uint8>& RequestedLODs)
 {
 	CapturedDescriptor.SetRequestedLODLevels(RequestedLODs);
 	CapturedDescriptorHash.RequestedLODsPerComponent = RequestedLODs;
@@ -1246,11 +1247,6 @@ void UCustomizableObjectSystemPrivate::EnqueueUpdateSkeletalMesh(const TSharedRe
 	}		
 	case EUpdateRequired::Update:
 	{
-		if (InstancePrivate->HasCOInstanceFlags(PendingLODsUpdate))
-		{
-			UE_LOG(LogMutable, Verbose, TEXT("Min LOD change: %d -> %d"), Instance->GetCurrentMinLOD(), Instance->GetMinLODToLoad());
-		}
-
 		if (const FMutablePendingInstanceUpdate* QueueElem = MutablePendingInstanceWork.GetUpdate(Instance))
 		{
 			if (Context->GetCapturedDescriptorHash().IsSubset(QueueElem->Context->GetCapturedDescriptorHash()))
@@ -1728,50 +1724,36 @@ namespace impl
 			return;
 		}
 
-		Operation->InitNumLODsAvailablePerComponent(Operation->NumObjectComponents);
-
-		int32 LODsInFirstValidComponent = -1;
+		TMap<FName, uint8> MinLODs = Operation->bStreamMeshLODs ? TMap<FName, uint8>() : Operation->GetMinLOD();
+		TMap<FName, uint8> RequestedLODs = Operation->GetRequestedLODs();
+		
 		for (int32 InstanceComponentIndex = 0; InstanceComponentIndex < Operation->NumInstanceComponents; ++InstanceComponentIndex)
 		{
-			int32 NumLODs = Operation->MutableInstance->GetLODCount(InstanceComponentIndex);
-			FCustomizableObjectComponentIndex Index(Operation->MutableInstance->GetComponentId(InstanceComponentIndex));
-			Operation->SetNumLODsAvailable(Index, NumLODs);
-			if (LODsInFirstValidComponent <= 0)
-			{
-				LODsInFirstValidComponent = NumLODs;
-			}
-		}
-		
-		int32 CurrentMinLOD = Operation->bStreamMeshLODs ? 0 : Operation->GetMinLOD();
-		CurrentMinLOD = FMath::Clamp(CurrentMinLOD, Operation->FirstLODAvailable, LODsInFirstValidComponent - 1);
-		Operation->SetMinLOD(CurrentMinLOD);
+			const int32 ObjectComponentIndex = Operation->MutableInstance->GetComponentId(InstanceComponentIndex);
+			const FName& ComponentName = Operation->ComponentNames[ObjectComponentIndex];
 
-		if (Operation->bStreamMeshLODs)
-		{
-			Operation->FirstResidentLOD = FMath::Clamp(Operation->FirstResidentLOD, Operation->FirstLODAvailable, LODsInFirstValidComponent - 1);
-		}
-		else 
-		{
-			Operation->FirstResidentLOD = Operation->FirstLODAvailable;
-		}
-		
-		// Initialize RequestedLODs to zero if not set
-		TArray<uint16> RequestedLODs = Operation->GetRequestedLODs();
-		RequestedLODs.SetNumZeroed(Operation->NumObjectComponents);
-
-		for (int32 ComponentIndex = 0; ComponentIndex < Operation->NumObjectComponents; ++ComponentIndex)
-		{
+			uint8& MinLOD = MinLODs.FindOrAdd(ComponentName, 0);
+			uint8& RequestedLOD = RequestedLODs.FindOrAdd(ComponentName, 0);
+			uint8& NumLODsAvailable = Operation->NumLODsAvailable.FindOrAdd(ComponentName, 0);
+			uint8& FirstResidentLOD = Operation->FirstResidentLOD.FindOrAdd(ComponentName, 0);
+			uint8& FirstLODAvailable = Operation->FirstLODAvailable.FindOrAdd(ComponentName, 0);
+			
+			NumLODsAvailable = Operation->MutableInstance->GetLODCount(InstanceComponentIndex);
+			MinLOD = FMath::Clamp(MinLOD, FirstLODAvailable, NumLODsAvailable - 1);
+			
 			if (Operation->bStreamMeshLODs)
 			{
-				RequestedLODs[ComponentIndex] = CurrentMinLOD;
+				FirstResidentLOD = FMath::Clamp(FirstResidentLOD, FirstLODAvailable, NumLODsAvailable - 1);
+				RequestedLOD = MinLOD;
 			}
 			else
 			{
-				// Clamp value to the valid LOD range.
-				RequestedLODs[ComponentIndex] = FMath::Min(RequestedLODs[ComponentIndex], (uint16)(LODsInFirstValidComponent - 1));
+				FirstResidentLOD = FirstLODAvailable;
+				RequestedLOD = FMath::Min(RequestedLOD, static_cast<uint8>(FirstLODAvailable - 1));
 			}
 		}
-
+		
+		Operation->SetMinLOD(MinLODs);
 		Operation->SetRequestedLODs(RequestedLODs);
 	}
 	
@@ -1927,7 +1909,9 @@ namespace impl
 			TArray<TArray<FMorphTargetLODModel>>& MorphsData = ComponentMorphTargetsData.RealTimeMorphsLODData;
 			const int32 NumMorphs = MorphTargetNames.Num();
 
-			const int32 NumLODsInThisComponent = OperationData->GetLODsAvailable(ComponentMorphTargetsData.ObjectComponentIndex);
+			const FName& ComponentName = OperationData->ComponentNames[ComponentMorphTargetsData.ObjectComponentIndex.GetValue()];
+
+			const int32 NumLODsInThisComponent = OperationData->NumLODsAvailable[ComponentName];
 
 			MorphsData.SetNum(MorphTargetNames.Num());
 			for (int32 MorphIndex = 0; MorphIndex < NumMorphs; ++MorphIndex)
@@ -1940,7 +1924,7 @@ namespace impl
 
 			int32 NumInvalidVertexMorphNamesFound = 0;
 			
-			const int32 FirstGeneratedLOD = FMath::Max((int32)OperationData->GetRequestedLODs(ComponentMorphTargetsData.ObjectComponentIndex), OperationData->GetMinLOD());
+			const int32 FirstGeneratedLOD = FMath::Max(OperationData->GetRequestedLODs()[ComponentName], OperationData->GetMinLOD()[ComponentName]);
 			for (int32 LODIndex = FirstGeneratedLOD; LODIndex < NumLODsInThisComponent; ++LODIndex)
 			{
 				const FInstanceUpdateData::FLOD& LOD = UpdateData.LODs[Component.FirstLOD+LODIndex];
@@ -2242,8 +2226,10 @@ namespace impl
 			FInstanceUpdateData::FComponent& Component = OperationData->InstanceUpdateData.Components[InstanceComponentIndex];
 			for (int32 MutableLODIndex = 0; MutableLODIndex < Component.LODCount; ++MutableLODIndex)
 			{
+				const FName& ComponentName = ModelResources.ComponentNamesPerObjectComponent[Component.Id.GetValue()];
+				
 				// Skip LODs outside the range we want to generate
-				if (MutableLODIndex < OperationData->GetMinLOD())
+				if (MutableLODIndex < OperationData->GetMinLOD()[ComponentName])
 				{
 					continue;
 				}
@@ -2542,8 +2528,9 @@ namespace impl
 				}
 
 				FCustomizableObjectComponentIndex ObjectComponentIndex = Component.Id;
+				const FName ComponentName = OperationData->ComponentNames[ObjectComponentIndex.GetValue()];
 
-				Component.LODCount = OperationData->GetLODsAvailable(ObjectComponentIndex);
+				Component.LODCount = OperationData->NumLODsAvailable[ComponentName];
 				if (!Component.LODCount)
 				{
 					// It happens in degenerated cases with empty components.
@@ -2556,14 +2543,14 @@ namespace impl
 					const int32 UpdateDataLODIndex = OperationData->InstanceUpdateData.LODs.AddDefaulted();
 
 					// Skip LODs outside the range we want to generate
-					if (MutableLODIndex < OperationData->GetMinLOD())
+					if (MutableLODIndex < OperationData->GetMinLOD()[ComponentName])
 					{
 						continue;
 					}
 
 					FInstanceUpdateData::FLOD& LOD = OperationData->InstanceUpdateData.LODs.Last();
 
-					const bool bGenerateLOD = OperationData->GetRequestedLODs(ObjectComponentIndex) <= MutableLODIndex;
+					const bool bGenerateLOD = OperationData->GetRequestedLODs()[ComponentName] <= MutableLODIndex;
 
 					// Mesh
 					{
@@ -3266,16 +3253,15 @@ namespace impl
 	void Task_Mutable_GetMeshID(const TSharedRef<FUpdateContextPrivate>& Operation)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(Task_Mutable_GetMeshID);
-
-
-		UCustomizableObjectSystem* System = UCustomizableObjectSystem::GetInstanceChecked(); // Save since UCustomizableObjectSystem::BeginDestroy always waits for all tasks to finish
-		UCustomizableObjectSystemPrivate* SystemPrivate = System->GetPrivate();
 		
 		CreateMutableInstance(Operation);
 		FixLODs(Operation);
 
 		Operation->InitMeshDescriptors(Operation->NumObjectComponents);
 
+		const TMap<FName, uint8>& MinLOD = Operation->GetMinLOD();
+		const TMap<FName, uint8>& NumLODsAvailable = Operation->NumLODsAvailable;
+		
 		for (int32 InstanceComponentIndex = 0; InstanceComponentIndex < Operation->NumInstanceComponents; ++InstanceComponentIndex)
 		{
 			FCustomizableObjectComponentIndex ObjectComponentIndex(Operation->MutableInstance->GetComponentId(InstanceComponentIndex));
@@ -3286,10 +3272,12 @@ namespace impl
 			}
 
 			MeshId->Init(MAX_uint64, MAX_MESH_LOD_COUNT);
+
+			const FName& ComponentName = Operation->ComponentNames[ObjectComponentIndex.GetValue()];
 			
-			for (int32 LODIndex = Operation->GetMinLOD(); LODIndex < Operation->GetLODsAvailable(ObjectComponentIndex); ++LODIndex)
+			for (int32 LODIndex = MinLOD[ComponentName]; LODIndex < NumLODsAvailable[ComponentName]; ++LODIndex)
 			{
-				const bool bGenerateLOD = Operation->GetRequestedLODs(ObjectComponentIndex) <= LODIndex;
+				const bool bGenerateLOD = Operation->GetRequestedLODs()[ComponentName] <= LODIndex;
 				if (bGenerateLOD)
 				{
 					(*MeshId)[LODIndex] = Operation->MutableInstance->GetMeshId(InstanceComponentIndex, LODIndex);
@@ -3540,8 +3528,11 @@ namespace impl
 
 		if (bRequestAllLODs)
 		{
-			TArray<uint16> RequestedLODs = Operation->GetRequestedLODs();
-			RequestedLODs.Init(0, Operation->NumObjectComponents);
+			TMap<FName, uint8> RequestedLODs = Operation->GetRequestedLODs();
+			for (const FName& ComponentName : Operation->Object->GetPrivate()->GetModelResources().ComponentNamesPerObjectComponent)
+			{
+				RequestedLODs.Add(ComponentName, 0);
+			}
 
 			Operation->SetRequestedLODs(RequestedLODs);
 		}
@@ -3836,7 +3827,7 @@ int32 UCustomizableObjectSystem::TickInternal(const bool bBlocking)
 						UCustomizableInstancePrivate* CustomizableInstancePrivate = LODUpdateCandidate.CustomizableObjectInstance->GetPrivate();
 
 						FDescriptorHash LODUpdateDescriptorHash = CustomizableInstancePrivate->CommittedDescriptorHash;
-						LODUpdateDescriptorHash.MinLOD = LODUpdateCandidate.MinLOD;
+						LODUpdateDescriptorHash.MinLODs = LODUpdateCandidate.MinLOD;
 						LODUpdateDescriptorHash.RequestedLODsPerComponent = LODUpdateCandidate.RequestedLODLevels;
 
 						if (CustomizableInstancePrivate->MinSquareDistFromComponentToPlayer < MaxSquareDistanceFound &&
@@ -4112,11 +4103,8 @@ int32 UCustomizableObjectSystem::GetNumInstances() const
 {
 	int32 NumInstances;
 	int32 NumBuiltInstances;
-	int32 NumInstancesLOD0;
-	int32 NumInstancesLOD1;
-	int32 NumInstancesLOD2;
 	int32 NumAllocatedSkeletalMeshes;
-	GetPrivate()->LogBenchmarkUtil.GetInstancesStats(NumInstances, NumBuiltInstances, NumInstancesLOD0, NumInstancesLOD1, NumInstancesLOD2, NumAllocatedSkeletalMeshes);
+	GetPrivate()->LogBenchmarkUtil.GetInstancesStats(NumInstances, NumBuiltInstances, NumAllocatedSkeletalMeshes);
 
 	return NumBuiltInstances;
 }

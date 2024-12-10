@@ -240,13 +240,7 @@ void UCustomizableInstancePrivate::InitCustomizableObjectData(const UCustomizabl
 	{
 		return;
 	}
-
-	// Init LOD Data
-	const FModelResources& ModelResources = InCustomizableObject->GetPrivate()->GetModelResources();
-	NumLODsAvailable = ModelResources.NumLODs;
-	FirstLODAvailable = ModelResources.FirstLODAvailable;
-	FirstResidentLOD = FMath::Clamp(ModelResources.NumLODsToStream, FirstLODAvailable, NumLODsAvailable);
-
+	
 	// Init Component Data
 	FCustomizableInstanceComponentData TemplateComponentData;
 	TemplateComponentData.LastMeshIdPerLOD.Init(MAX_uint64, MAX_MESH_LOD_COUNT);
@@ -1936,8 +1930,9 @@ bool UCustomizableInstancePrivate::DoComponentsNeedUpdate(UCustomizableObjectIns
 	for (int32 InstanceComponentIndex = 0; InstanceComponentIndex < NumInstanceComponents; ++InstanceComponentIndex)
 	{
 		const FInstanceUpdateData::FComponent& Component = OperationData->InstanceUpdateData.Components[InstanceComponentIndex];
-		
-		for (int32 LODIndex = OperationData->GetMinLOD(); LODIndex < Component.LODCount; ++LODIndex)
+		const FName ComponentName = OperationData->ComponentNames[Component.Id.GetValue()];
+
+		for (int32 LODIndex = OperationData->GetMinLOD()[ComponentName]; LODIndex < Component.LODCount; ++LODIndex)
 		{
 			const FInstanceUpdateData::FLOD& LOD = OperationData->InstanceUpdateData.LODs[Component.FirstLOD + LODIndex];
 
@@ -2009,11 +2004,11 @@ bool UCustomizableInstancePrivate::DoComponentsNeedUpdate(UCustomizableObjectIns
 		bool bIsReferenced = LOD.Mesh && LOD.Mesh->IsReference();
 		if (!bIsReferenced)
 		{
-			if (ComponentWithMesh[InstanceComponentIndex] && MeshIDs[InstanceComponentIndex * MAX_MESH_LOD_COUNT + OperationData->GetLODsAvailable(ObjectComponentIndex) - 1] == MAX_uint64)
+			if (ComponentWithMesh[InstanceComponentIndex] && MeshIDs[InstanceComponentIndex * MAX_MESH_LOD_COUNT + OperationData->NumLODsAvailable[ComponentName] - 1] == MAX_uint64)
 			{
 				UE_LOG(LogMutable, Error, TEXT("Failed to generate SkeletalMesh for CO Instance [%s]. CO [%s] is missing geometry for LOD [%d] Object Component [%d]."),
 					*Public->GetName(), *CustomizableObject->GetName(),
-					OperationData->GetLODsAvailable(ObjectComponentIndex) - 1, ObjectComponentIndex.GetValue());
+					OperationData->NumLODsAvailable[ComponentName] - 1, ObjectComponentIndex.GetValue());
 				bHasInvalidMesh = true;
 				continue;
 			}
@@ -2040,8 +2035,8 @@ bool UCustomizableInstancePrivate::DoComponentsNeedUpdate(UCustomizableObjectIns
 		// than the new FirstLODAvailable. This is an artifact of our LOD management system setting MinLOD.
 		if (!OperationData->MeshChangedPerInstanceComponent[InstanceComponentIndex] && bHadSkeletalMesh) 
 		{
-			int32 MinLOD = OperationData->GetMinLOD();
-			for (int32 LODIndex = OperationData->FirstLODAvailable; LODIndex < MinLOD; ++LODIndex)
+			int32 MinLOD = OperationData->GetMinLOD()[ComponentName];
+			for (int32 LODIndex = OperationData->FirstLODAvailable[ComponentName]; LODIndex < MinLOD; ++LODIndex)
 			{
 				TIndirectArray<FSkeletalMeshLODRenderData>& LODRenderData = (*SkeletalMeshPtr)->GetResourceForRendering()->LODRenderData;
 				if (LODRenderData[LODIndex].RenderSections.Num() != LODRenderData[MinLOD].RenderSections.Num())
@@ -2444,7 +2439,7 @@ bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomiz
 		TObjectPtr<USkeletalMesh>* OldSkeletalMeshPtr = OldSkeletalMeshes.Find(ComponentName);
 		USkeletalMesh* OldSkeletalMesh = OldSkeletalMeshPtr ? *OldSkeletalMeshPtr : nullptr;
 
-		BuildOrCopyElementData(OperationData, SkeletalMesh, Public, InstanceComponentIndex);
+		BuildOrCopyElementData(OperationData, SkeletalMesh, *CustomizableObject, InstanceComponentIndex);
 		bool const bCopyRenderDataSuccess = BuildOrCopyRenderData(OperationData, SkeletalMesh, OldSkeletalMesh, Public, InstanceComponentIndex);
 		if (!bCopyRenderDataSuccess)
 		{
@@ -2452,7 +2447,7 @@ bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomiz
 			return false;
 		}
 
-		BuildOrCopyMorphTargetsData(OperationData, SkeletalMesh, OldSkeletalMesh, Public, InstanceComponentIndex);
+		BuildOrCopyMorphTargetsData(OperationData, SkeletalMesh, OldSkeletalMesh, *CustomizableObject, InstanceComponentIndex);
 		BuildOrCopyClothingData(OperationData, SkeletalMesh, OldSkeletalMesh, Public, InstanceComponentIndex);
 
 		FSkeletalMeshRenderData* RenderData = SkeletalMesh->GetResourceForRendering();
@@ -2475,7 +2470,7 @@ bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomiz
 
 		if (UCustomizableObjectSkeletalMesh* StreamableMesh = Cast<UCustomizableObjectSkeletalMesh>(SkeletalMesh))
 		{
-			StreamableMesh->InitMutableStreamingData(OperationData, *CustomizableObject, Component->FirstLOD, Component->LODCount);
+			StreamableMesh->InitMutableStreamingData(OperationData, ComponentName, Component->FirstLOD, Component->LODCount);
 		}
 	}
 
@@ -3181,7 +3176,7 @@ UCustomizableInstancePrivate* UCustomizableObjectInstance::GetPrivate() const
 FMutableUpdateCandidate::FMutableUpdateCandidate(UCustomizableObjectInstance* InCustomizableObjectInstance): CustomizableObjectInstance(InCustomizableObjectInstance)
 {
 	const FCustomizableObjectInstanceDescriptor& Descriptor = InCustomizableObjectInstance->GetPrivate()->GetDescriptor();
-	MinLOD = Descriptor.GetMinLod();
+	MinLOD = Descriptor.MinLOD;
 	RequestedLODLevels = Descriptor.GetRequestedLODLevels();
 }
 
@@ -3575,6 +3570,8 @@ void UCustomizableInstancePrivate::InitSkeletalMeshData(const TSharedRef<FUpdate
 
 	check(SkeletalMesh);
 
+	const FName ComponentName = OperationData->ComponentNames[ObjectComponentIndex.GetValue()];
+
 	SkeletalMesh->NeverStream = !OperationData->bStreamMeshLODs;
 
 	SkeletalMesh->SetImportedBounds(RefSkeletalMeshData.Bounds);
@@ -3586,9 +3583,9 @@ void UCustomizableInstancePrivate::InitSkeletalMeshData(const TSharedRef<FUpdate
 	{
 		SkeletalMesh->SetSupportRayTracing(false);
 	}
-
+	
 	// Set Min LOD
-	SkeletalMesh->SetMinLod(FMath::Max(CustomizableObject.LODSettings.MinLOD.GetDefault(), (int32)FirstLODAvailable));
+	SkeletalMesh->SetMinLod(FMath::Max(CustomizableObject.LODSettings.MinLOD.GetDefault(), static_cast<int32>(OperationData->FirstLODAvailable[ComponentName])));
 	SkeletalMesh->SetQualityLevelMinLod(CustomizableObject.LODSettings.MinQualityLevelLOD);
 
 	SkeletalMesh->SetHasVertexColors(false);
@@ -3644,12 +3641,12 @@ void UCustomizableInstancePrivate::InitSkeletalMeshData(const TSharedRef<FUpdate
 	{
 		MUTABLE_CPUPROFILER_SCOPE(InitSkeletalMesh_AddLODData);
 		SkeletalMesh->AllocateResourceForRendering();
-
+		
 		FSkeletalMeshRenderData* RenderData = SkeletalMesh->GetResourceForRendering();
-		int32 NumLODsAvailablePerComponent = OperationData->GetLODsAvailable(ObjectComponentIndex);
-		RenderData->NumInlinedLODs = NumLODsAvailablePerComponent - OperationData->FirstResidentLOD;
-		RenderData->NumNonOptionalLODs = NumLODsAvailablePerComponent - OperationData->FirstLODAvailable;
-		RenderData->CurrentFirstLODIdx = OperationData->FirstResidentLOD;
+		int32 NumLODsAvailablePerComponent = OperationData->NumLODsAvailable[ComponentName];
+		RenderData->NumInlinedLODs = NumLODsAvailablePerComponent - OperationData->FirstResidentLOD[ComponentName];
+		RenderData->NumNonOptionalLODs = NumLODsAvailablePerComponent - OperationData->FirstLODAvailable[ComponentName];
+		RenderData->CurrentFirstLODIdx = OperationData->FirstResidentLOD[ComponentName];
 		RenderData->LODBiasModifier = 0;
 		
 		if (bEnableRayTracingFix)
@@ -3662,8 +3659,8 @@ void UCustomizableInstancePrivate::InitSkeletalMeshData(const TSharedRef<FUpdate
 			RenderData->LODRenderData.Add(new FSkeletalMeshLODRenderData());
 			
 			FSkeletalMeshLODRenderData& LODRenderData = RenderData->LODRenderData[LODIndex];
-			LODRenderData.bIsLODOptional = LODIndex < OperationData->FirstLODAvailable;
-			LODRenderData.bStreamedDataInlined = LODIndex >= OperationData->FirstResidentLOD;
+			LODRenderData.bIsLODOptional = LODIndex < OperationData->FirstLODAvailable[ComponentName];
+			LODRenderData.bStreamedDataInlined = LODIndex >= OperationData->FirstResidentLOD[ComponentName];
 
 			const FMutableRefLODData& LODData = RefSkeletalMeshData.LODData[LODIndex];
 			FSkeletalMeshLODInfo& LODInfo = SkeletalMesh->AddLODInfo();
@@ -3982,7 +3979,7 @@ void UCustomizableInstancePrivate::BuildMeshSockets(const TSharedRef<FUpdateCont
 }
 
 
-void UCustomizableInstancePrivate::BuildOrCopyElementData(const TSharedRef<FUpdateContextPrivate>& OperationData, USkeletalMesh* SkeletalMesh, UCustomizableObjectInstance* CustomizableObjectInstance, 
+void UCustomizableInstancePrivate::BuildOrCopyElementData(const TSharedRef<FUpdateContextPrivate>& OperationData, USkeletalMesh* SkeletalMesh, UCustomizableObject& CustomizableObject, 
 	FCustomizableObjectInstanceComponentIndex InstanceComponentIndex)
 {
 	MUTABLE_CPUPROFILER_SCOPE(UCustomizableInstancePrivate::BuildOrCopyElementData);
@@ -3993,7 +3990,9 @@ void UCustomizableInstancePrivate::BuildOrCopyElementData(const TSharedRef<FUpda
 		return;
 	}
 
-	for (int32 LODIndex = FirstLODAvailable; LODIndex < Component->LODCount; ++LODIndex)
+	const FName ComponentName = OperationData->ComponentNames[Component->Id.GetValue()];
+
+	for (int32 LODIndex = OperationData->FirstLODAvailable[ComponentName]; LODIndex < Component->LODCount; ++LODIndex)
 	{
 		const FInstanceUpdateData::FLOD& LOD = OperationData->InstanceUpdateData.LODs[Component->FirstLOD+LODIndex];
 
@@ -4014,7 +4013,7 @@ void UCustomizableInstancePrivate::BuildOrCopyElementData(const TSharedRef<FUpda
 	}
 }
 
-void UCustomizableInstancePrivate::BuildOrCopyMorphTargetsData(const TSharedRef<FUpdateContextPrivate>& OperationData, USkeletalMesh* SkeletalMesh, const USkeletalMesh* LastUpdateSkeletalMesh, UCustomizableObjectInstance* CustomizableObjectInstance, FCustomizableObjectInstanceComponentIndex InstanceComponentIndex)
+void UCustomizableInstancePrivate::BuildOrCopyMorphTargetsData(const TSharedRef<FUpdateContextPrivate>& OperationData, USkeletalMesh* SkeletalMesh, const USkeletalMesh* LastUpdateSkeletalMesh, UCustomizableObject& CustomizableObject, FCustomizableObjectInstanceComponentIndex InstanceComponentIndex)
 {
 	MUTABLE_CPUPROFILER_SCOPE(UCustomizableInstancePrivate::BuildOrCopyMorphTargetsData);
 
@@ -4030,6 +4029,8 @@ void UCustomizableInstancePrivate::BuildOrCopyMorphTargetsData(const TSharedRef<
 	}
 	
 	FCustomizableObjectComponentIndex ObjectComponentIndex = OperationData->GetObjectComponentIndex(InstanceComponentIndex);
+	const FName ComponentName = OperationData->ComponentNames[ObjectComponentIndex.GetValue()];
+
 	FInstanceUpdateData::FRealTimeMorphsComponentData* ComponentMorphTargets = OperationData->GetComponentMorphTargets(ObjectComponentIndex);
 	if (!ComponentMorphTargets)
 	{
@@ -4055,8 +4056,8 @@ void UCustomizableInstancePrivate::BuildOrCopyMorphTargetsData(const TSharedRef<
 	}
 
 	// Copy MorphTargets from the FirstGeneratedLOD to the LODs below
-	const int32 FirstGeneratedLOD = FMath::Max((int32)OperationData->GetRequestedLODs(ObjectComponentIndex), OperationData->GetMinLOD());
-	for (int32 LODIndex = OperationData->FirstLODAvailable; LODIndex < FirstGeneratedLOD; ++LODIndex)
+	const int32 FirstGeneratedLOD = FMath::Max(OperationData->GetRequestedLODs()[ComponentName], OperationData->GetMinLOD()[ComponentName]);
+	for (int32 LODIndex = OperationData->FirstLODAvailable[ComponentName]; LODIndex < FirstGeneratedLOD; ++LODIndex)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(CopyMorphTargetsData);
 
@@ -4133,10 +4134,12 @@ void UCustomizableInstancePrivate::BuildOrCopyClothingData(const TSharedRef<FUpd
 		return;
 	}
 
+	const FName ComponentName = OperationData->ComponentNames[Component->Id.GetValue()];
+
 	{
 		MUTABLE_CPUPROFILER_SCOPE(DiscoverSectionsWithCloth);
 
-		for (int32 LODIndex = OperationData->FirstLODAvailable; LODIndex < Component->LODCount; ++LODIndex)
+		for (int32 LODIndex = OperationData->FirstLODAvailable[ComponentName]; LODIndex < Component->LODCount; ++LODIndex)
 		{
 			const FInstanceUpdateData::FLOD& LOD = OperationData->InstanceUpdateData.LODs[Component->FirstLOD+LODIndex];
 
@@ -4273,7 +4276,7 @@ void UCustomizableInstancePrivate::BuildOrCopyClothingData(const TSharedRef<FUpd
 			// Only initilialize once, multiple sections with cloth could point to the same cloth asset.
 			if (!DstAssetData.LodMap.Num())
 			{
-				DstAssetData.LodMap.Init(INDEX_NONE, OperationData->GetLODsAvailable(Component->Id));
+				DstAssetData.LodMap.Init(INDEX_NONE, OperationData->NumLODsAvailable[ComponentName]);
 
 				DstAssetData.UsedBoneNames = SrcAssetData.UsedBoneNames;
 				DstAssetData.UsedBoneIndices = SrcAssetData.UsedBoneIndices;
@@ -4884,7 +4887,7 @@ void UCustomizableInstancePrivate::BuildOrCopyClothingData(const TSharedRef<FUpd
 	{
 		int32 NumSectionsWithClothProcessed = 0;
 
-		for (int32 LODIndex = OperationData->GetMinLOD(); LODIndex < Component->LODCount; ++LODIndex)
+		for (int32 LODIndex = OperationData->GetMinLOD()[ComponentName]; LODIndex < Component->LODCount; ++LODIndex)
 		{
 			const FInstanceUpdateData::FLOD& LOD = OperationData->InstanceUpdateData.LODs[Component->FirstLOD+LODIndex];
 
@@ -4933,7 +4936,7 @@ void UCustomizableInstancePrivate::BuildOrCopyClothingData(const TSharedRef<FUpd
 	{
 		MUTABLE_CPUPROFILER_SCOPE(InitClothRenderData)
 		// Based on FSkeletalMeshLODModel::GetClothMappingData().
-		for (int32 LODIndex = OperationData->GetMinLOD(); LODIndex < OperationData->GetLODsAvailable(Component->Id); ++LODIndex)
+		for (int32 LODIndex = OperationData->GetMinLOD()[ComponentName]; LODIndex < OperationData->NumLODsAvailable[ComponentName]; ++LODIndex)
 		{
 			FSkeletalMeshLODRenderData& LODModel = RenderResource->LODRenderData[LODIndex];
 	
@@ -5089,8 +5092,9 @@ bool UCustomizableInstancePrivate::BuildOrCopyRenderData(const TSharedRef<FUpdat
 	}
 
 	const FModelResources& ModelResources = CustomizableObject->GetPrivate()->GetModelResources();
+	const FName ComponentName = ModelResources.ComponentNamesPerObjectComponent[Component->Id.GetValue()];
 
-	const int32 FirstGeneratedLOD = FMath::Max((int32)OperationData->GetRequestedLODs(Component->Id), OperationData->GetMinLOD());
+	const int32 FirstGeneratedLOD = FMath::Max(OperationData->GetRequestedLODs()[ComponentName], OperationData->GetMinLOD()[ComponentName]);
 
 
 	for (int32 LODIndex = FirstGeneratedLOD; LODIndex < Component->LODCount; ++LODIndex)
@@ -5289,7 +5293,7 @@ bool UCustomizableInstancePrivate::BuildOrCopyRenderData(const TSharedRef<FUpdat
 	}
 
 	// Copy LODRenderData from the FirstGeneratedLOD to the LODs below
-	for (int32 LODIndex = OperationData->FirstLODAvailable; LODIndex < FirstGeneratedLOD; ++LODIndex)
+	for (int32 LODIndex = OperationData->FirstLODAvailable[ComponentName]; LODIndex < FirstGeneratedLOD; ++LODIndex)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("CopyRenderData: From LOD %d to LOD %d"), FirstGeneratedLOD, LODIndex));
 
@@ -5422,7 +5426,9 @@ UE::Tasks::FTask UCustomizableInstancePrivate::LoadAdditionalAssetsAndData(const
 		{
 			const FInstanceUpdateData::FComponent& Component = Components[InstanceComponentIndex];
 
-			for (int32 LODIndex = OperationData->FirstLODAvailable; LODIndex < Component.LODCount; ++LODIndex)
+			const FName ComponentName = OperationData->ComponentNames[Component.Id.GetValue()];
+
+			for (int32 LODIndex = OperationData->FirstLODAvailable[ComponentName]; LODIndex < Component.LODCount; ++LODIndex)
 			{
 				const FInstanceUpdateData::FLOD& LOD = OperationData->InstanceUpdateData.LODs[Component.FirstLOD + LODIndex];
 
@@ -6341,7 +6347,7 @@ void UCustomizableInstancePrivate::BuildMaterials(const TSharedRef<FUpdateContex
 
 		MUTABLE_CPUPROFILER_SCOPE(BuildMaterials_LODLoop);
 
-		const int32 FirstGeneratedLOD = FMath::Max((int32)OperationData->GetRequestedLODs(ObjectComponentIndex), OperationData->GetMinLOD());
+		const int32 FirstGeneratedLOD = FMath::Max(OperationData->GetRequestedLODs()[ComponentName], OperationData->GetMinLOD()[ComponentName]);
 
 		for (int32 LODIndex = FirstGeneratedLOD; LODIndex < Component.LODCount; LODIndex++)
 		{
@@ -6928,7 +6934,7 @@ void UCustomizableInstancePrivate::BuildMaterials(const TSharedRef<FUpdateContex
 		if(!bUseOverrideMaterialsOnly)
 		{
 			// Copy data from the FirstGeneratedLOD into the LODs below.
-			for (int32 LODIndex = OperationData->FirstLODAvailable; LODIndex < FirstGeneratedLOD; ++LODIndex)
+			for (int32 LODIndex = OperationData->FirstLODAvailable[ComponentName]; LODIndex < FirstGeneratedLOD; ++LODIndex)
 			{
 				SkeletalMesh->GetLODInfo(LODIndex)->LODMaterialMap = SkeletalMesh->GetLODInfo(FirstGeneratedLOD)->LODMaterialMap;
 
@@ -7122,29 +7128,7 @@ int32 UCustomizableObjectInstance::GetNumComponents() const
 }
 
 
-int32 UCustomizableObjectInstance::GetMinLODToLoad() const
-{
-	return Descriptor.MinLOD;	
-}
-
-
-int32 UCustomizableObjectInstance::GetCurrentMinLOD() const
-{
-	return GetPrivate()->CommittedDescriptor.GetMinLod();
-}
-
-
-#if !UE_BUILD_SHIPPING
-static bool bIgnoreMinLOD = false;
-FAutoConsoleVariableRef CVarMutableIgnoreMinMaxLOD(
-	TEXT("Mutable.IgnoreMinMaxLOD"),
-	bIgnoreMinLOD,
-	TEXT("The limits on the number of LODs to generate will be ignored."));
-#endif
-
-
-void UCustomizableObjectInstance::SetRequestedLODs(int32 InMinLOD, int32 , const TArray<uint16>& InRequestedLODsPerObjectComponent, 
-	                                               FMutableInstanceUpdateMap& InOutRequestedUpdates)
+void UCustomizableObjectInstance::SetRequestedLODs(const TMap<FName, uint8>& InMinLODs, const TMap<FName, uint8>& InRequestedLODs, FMutableInstanceUpdateMap& InOutRequestedUpdates)
 {
 	check(PrivateData);
 
@@ -7172,79 +7156,76 @@ void UCustomizableObjectInstance::SetRequestedLODs(int32 InMinLOD, int32 , const
 		return;
 	}
 	
-#if !UE_BUILD_SHIPPING
-	// Ignore Min LOD limits. Mainly used for debug
-	if (bIgnoreMinLOD)
-	{
-		InMinLOD = 0;
-	}
-#endif
-
 	FMutableUpdateCandidate MutableUpdateCandidate(this);
 
 	// Clamp Min LOD
-	const int32 MinLODIdx = CustomizableObject->GetPrivate()->GetMinLODIndex();
-	const int32 MaxLODIdx = PrivateData->NumLODsAvailable - 1;
-	InMinLOD = FMath::Clamp(InMinLOD, MinLODIdx, MaxLODIdx);
-
-	const bool bMinLODChanged = Descriptor.MinLOD != InMinLOD;
-
-	PrivateData->SetCOInstanceFlags(InMinLOD > GetCurrentMinLOD() ? PendingLODsDowngrade : ECONone);
-
+	const FModelResources& ModelResources = CustomizableObject->GetPrivate()->GetModelResources();
+	
+	bool bMinLODChanged = false;
+	
 	// Save the new LODs
-	MutableUpdateCandidate.MinLOD = InMinLOD;
+	MutableUpdateCandidate.MinLOD = InMinLODs;
 	MutableUpdateCandidate.RequestedLODLevels = Descriptor.GetRequestedLODLevels();
 
-	bool bUpdateRequestedLODs = false;
-	if (UCustomizableObjectSystem::GetInstance()->IsOnlyGenerateRequestedLODsEnabled())
+	const TMap<FName, uint8>& GeneratedLODsPerComponent = GetPrivate()->CommittedDescriptorHash.RequestedLODsPerComponent;
+	
+	for (const FName& ComponentName : CustomizableObject->GetPrivate()->GetModelResources().ComponentNamesPerObjectComponent)
 	{
-		const uint16 FirstNonStreamedLODIndex = FMath::Clamp(PrivateData->FirstResidentLOD, 0, MaxLODIdx);
-
-		const int32 ObjectComponentCount = CustomizableObject->GetComponentCount();
-		if (ObjectComponentCount != MutableUpdateCandidate.RequestedLODLevels.Num())
+		uint8 InMinLOD = 0;
+		if (const uint8* Result = InMinLODs.Find(ComponentName))
 		{
-			MutableUpdateCandidate.RequestedLODLevels.Init(FirstNonStreamedLODIndex, ObjectComponentCount);
+			InMinLOD = *Result;
 		}
 
-		const TArray<uint16>& GeneratedLODsPerComponent = GetPrivate()->CommittedDescriptorHash.RequestedLODsPerComponent;
+		const uint8 MinLODIdx = CustomizableObject->GetPrivate()->GetMinLODIndex(ComponentName);
+		const int32 MaxLODIdx = ModelResources.NumLODs[ComponentName] - 1;
+		InMinLOD = FMath::Clamp(InMinLOD, MinLODIdx, MaxLODIdx);
 
-		const bool bIgnoreGeneratedLODs = GeneratedLODsPerComponent.Num() != ObjectComponentCount;
-
-		if (bMinLODChanged || bIgnoreGeneratedLODs || Descriptor.GetRequestedLODLevels() != InRequestedLODsPerObjectComponent)
+		uint8 DescriptorMinLOD = 0;
+		if (const uint8* Result = Descriptor.MinLOD.Find(ComponentName))
 		{
-			check(InRequestedLODsPerObjectComponent.Num() == ObjectComponentCount);
-
-			bUpdateRequestedLODs = bIgnoreGeneratedLODs;
-			for (int32 ObjectComponentIndex = 0; ObjectComponentIndex < ObjectComponentCount; ++ObjectComponentIndex)
+			DescriptorMinLOD = *Result;
+		}
+		
+		bMinLODChanged |= DescriptorMinLOD != InMinLOD;
+		
+		if (UCustomizableObjectSystem::GetInstance()->IsOnlyGenerateRequestedLODsEnabled())
+		{
+			uint8 CurrentMinLOD = 0;
+			if (const uint8* Result = GetPrivate()->CommittedDescriptor.MinLOD.Find(ComponentName))
 			{
-				uint16 PredictedLOD = FMath::Min(InRequestedLODsPerObjectComponent[ObjectComponentIndex], FirstNonStreamedLODIndex);
-
-				if (!bIgnoreGeneratedLODs)
-				{
-					PredictedLOD = FMath::Min(PredictedLOD, GeneratedLODsPerComponent[ObjectComponentIndex]);
-				}
-
-				bUpdateRequestedLODs |= (PredictedLOD != MutableUpdateCandidate.RequestedLODLevels[ObjectComponentIndex]);
-
-				// Save new RequestedLODs
-				MutableUpdateCandidate.RequestedLODLevels[ObjectComponentIndex] = PredictedLOD;
+				CurrentMinLOD = *Result;
 			}
+			
+			PrivateData->SetCOInstanceFlags(InMinLOD > CurrentMinLOD ? PendingLODsDowngrade : ECONone);
+
+			const uint8 FirstNonStreamedLODIndex = FMath::Clamp(CustomizableObject->GetPrivate()->GetModelResources().NumLODsToStream[ComponentName], 0, MaxLODIdx);
+
+			MutableUpdateCandidate.RequestedLODLevels.Add(ComponentName, FirstNonStreamedLODIndex);
+
+			uint8 PredictedLOD = FirstNonStreamedLODIndex;
+			if (const uint8* Result = InRequestedLODs.Find(ComponentName))
+			{
+				PredictedLOD = FMath::Min(*Result, PredictedLOD);
+			}
+
+			if (const uint8* Result = GeneratedLODsPerComponent.Find(ComponentName))
+			{
+				PredictedLOD = FMath::Min(*Result, PredictedLOD);
+			}
+				
+			// Save new RequestedLODs
+			MutableUpdateCandidate.RequestedLODLevels[ComponentName] = PredictedLOD;
 		}
 	}
 
-	if (bMinLODChanged || bUpdateRequestedLODs)
+	if (bMinLODChanged || GeneratedLODsPerComponent != MutableUpdateCandidate.RequestedLODLevels)
 	{
 		// TODO: Remove this flag as it will become redundant with the new InOutRequestedUpdates system
 		PrivateData->SetCOInstanceFlags(PendingLODsUpdate);
 
 		InOutRequestedUpdates.Add(this, MutableUpdateCandidate);
 	}
-}
-
-
-const TArray<uint16>& UCustomizableObjectInstance::GetRequestedLODsPerComponent() const
-{
-	return Descriptor.RequestedLODLevels;
 }
 
 

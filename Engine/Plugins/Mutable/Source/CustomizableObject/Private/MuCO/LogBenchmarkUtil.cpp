@@ -77,13 +77,10 @@ FLogBenchmarkUtil::~FLogBenchmarkUtil()
 }
 
 
-void FLogBenchmarkUtil::GetInstancesStats(int32& OutNumInstances, int32& OutNumBuiltInstances, int32& OutNumInstancesLOD0, int32& OutNumInstancesLOD1, int32& OutNumInstancesLOD2, int32& OutNumAllocatedSkeletalMeshes) const
+void FLogBenchmarkUtil::GetInstancesStats(int32& OutNumInstances, int32& OutNumBuiltInstances, int32& OutNumAllocatedSkeletalMeshes) const
 {
 	OutNumInstances = 0;
 	OutNumBuiltInstances = 0;
-	OutNumInstancesLOD0 = 0;
-	OutNumInstancesLOD1 = 0;
-	OutNumInstancesLOD2 = 0;
 	OutNumAllocatedSkeletalMeshes = 0;
 	
 	for (TObjectIterator<UCustomizableObjectInstance> Instance; Instance; ++Instance)
@@ -95,11 +92,7 @@ void FLogBenchmarkUtil::GetInstancesStats(int32& OutNumInstances, int32& OutNumB
 		}
 		
 		++OutNumInstances;
-
-		OutNumInstancesLOD0 += Instance->GetCurrentMinLOD() == 0;
-		OutNumInstancesLOD1 += Instance->GetCurrentMinLOD() == 1;
-		OutNumInstancesLOD2 += Instance->GetCurrentMinLOD() >= 2;
-
+		
 		if (Instance->GetPrivate()->SkeletalMeshStatus == ESkeletalMeshStatus::Success)
 		{
 			++OutNumBuiltInstances;
@@ -148,18 +141,12 @@ void FLogBenchmarkUtil::UpdateStats()
 	// Instances and Skeletal Mesh
 	int32 LocalNumInstances = 0;
 	int32 LocalNumBuiltInstances = 0;
-	int32 LocalNumInstancesLOD0 = 0;
-	int32 LocalNumInstancesLOD1 = 0;
-	int32 LocalNumInstancesLOD2 = 0;
 	int32 LocalNumAllocatedSkeletalMeshes = 0;
 
-	GetInstancesStats(LocalNumInstances, LocalNumBuiltInstances, LocalNumInstancesLOD0, LocalNumInstancesLOD1, LocalNumInstancesLOD2, LocalNumAllocatedSkeletalMeshes);
+	GetInstancesStats(LocalNumInstances, LocalNumBuiltInstances, LocalNumAllocatedSkeletalMeshes);
 
 	NumInstances = LocalNumInstances;
 	NumBuiltInstances = LocalNumBuiltInstances;
-	NumInstancesLOD0 = LocalNumInstancesLOD0;
-	NumInstancesLOD1 = LocalNumInstancesLOD1;
-	NumInstancesLOD2 = LocalNumInstancesLOD2;
 	NumAllocatedSkeletalMeshes = LocalNumAllocatedSkeletalMeshes;
 
 	NumPendingInstanceUpdates = System->GetNumPendingInstances();

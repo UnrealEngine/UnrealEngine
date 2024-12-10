@@ -31,8 +31,10 @@ UCustomizableObjectSkeletalMesh* UCustomizableObjectSkeletalMesh::CreateSkeletal
 }
 
 
-void UCustomizableObjectSkeletalMesh::InitMutableStreamingData(const TSharedRef<FUpdateContextPrivate>& InOperationData, UCustomizableObject& CustomizableObject, const int32 FirstLOD, const int32 LODCount)
+void UCustomizableObjectSkeletalMesh::InitMutableStreamingData(const TSharedRef<FUpdateContextPrivate>& InOperationData, const FName& ComponentName, const int32 FirstLOD, const int32 LODCount)
 {
+	UCustomizableObject& CustomizableObject = *InOperationData->Object;
+
 	// Debug info
 	CustomizableObjectPathName = GetNameSafe(&CustomizableObject);
 
@@ -44,7 +46,7 @@ void UCustomizableObjectSkeletalMesh::InitMutableStreamingData(const TSharedRef<
 
 	MeshIDs.Init(MAX_uint64, MAX_MESH_LOD_COUNT);
 
-	for (int32 LODIndex = InOperationData->FirstLODAvailable; LODIndex < LODCount; ++LODIndex)
+	for (int32 LODIndex = InOperationData->FirstLODAvailable[ComponentName]; LODIndex < LODCount; ++LODIndex)
 	{
 		const FInstanceUpdateData::FLOD& LOD = InOperationData->InstanceUpdateData.LODs[FirstLOD + LODIndex];
 		MeshIDs[LODIndex] = LOD.MeshID;

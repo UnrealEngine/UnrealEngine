@@ -510,7 +510,6 @@ TOptional<FGroupProjectorTempData> GenerateMutableGroupProjector(UCustomizableOb
 		SwitchNode->SetParameter(EnumParameterNode);
 		SwitchNode->SetOptionCount(ArrayOptionTexture.Num());
 
-		const uint32 AdditionalLODBias = GenerationContext.Options.bUseLODAsBias ? GenerationContext.FirstLODAvailable : 0;
 		for (int32 SelectorIndex = 0; SelectorIndex < ArrayOptionTexture.Num(); ++SelectorIndex)
 		{
 			if (const TObjectPtr<UTexture2D>& Texture = ArrayOptionTexture[SelectorIndex].OptionTexture)
@@ -520,7 +519,7 @@ TOptional<FGroupProjectorTempData> GenerateMutableGroupProjector(UCustomizableOb
 				mu::Ptr<mu::NodeImageConstant> ImageNode = new mu::NodeImageConstant();
 				ImageNode->SetValue(ImageConstant);
 
-				const uint32 MipsToSkip = ComputeLODBiasForTexture(GenerationContext, *Texture, ProjParamNode->ReferenceTexture) + AdditionalLODBias;
+				const uint32 MipsToSkip = ComputeLODBiasForTexture(GenerationContext, *Texture, ProjParamNode->ReferenceTexture);
 				SwitchNode->SetOption(SelectorIndex, ResizeTextureByNumMips(ImageNode, MipsToSkip));
 
 				// Calculate the number of mips to tag as high res for this image.
@@ -549,9 +548,6 @@ TOptional<FGroupProjectorTempData> GenerateMutableGroupProjector(UCustomizableOb
 		{
 			TextureSize = FMath::RoundUpToPowerOfTwo(TextureSize);
 		}
-
-		// Apply additional LODBias if necessary
-		GroupProjectorTempData.TextureSize = FMath::Max(TextureSize >> AdditionalLODBias, 1);
 
 		GroupProjectorTempData.NodeImagePtr = SwitchNode;
 	}

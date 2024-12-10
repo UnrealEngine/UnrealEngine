@@ -32,8 +32,11 @@ bool CustomizableObjectBenchmarkingUtils::GenerateDeterministicSetOfInstances(TO
 		if (UCustomizableObjectInstance* GeneratedInstance = TargetCustomizableObject->CreateInstance())
 		{
 			// Force generation of all LODS
-			TArray<uint16> RequestedLodLevels{};
-			RequestedLodLevels.Init(0, TargetCustomizableObject->GetComponentCount());
+			TMap<FName, uint8> RequestedLodLevels;
+			for (const FName ComponentName : TargetCustomizableObject->GetPrivate()->GetModelResources().ComponentNamesPerObjectComponent)
+			{
+				RequestedLodLevels.Add(ComponentName, 0);
+			}
 			GeneratedInstance->GetPrivate()->GetDescriptor().SetRequestedLODLevels(RequestedLodLevels);
 				
 			// Randomize instance values

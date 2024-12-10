@@ -128,14 +128,12 @@ namespace mu
     //!
     struct FStateOptimizationOptions
     {
-		uint8 FirstLOD = 0;
 		uint8 NumExtraLODsToBuildAfterFirstLOD = 0;
 		bool bOnlyFirstLOD = false;
 		ETextureCompressionStrategy TextureCompressionStrategy = ETextureCompressionStrategy::None;
 
         void Serialise( FOutputArchive& arch ) const
         {
-			arch << FirstLOD;
 			arch << bOnlyFirstLOD;
             arch << TextureCompressionStrategy;
 			arch << NumExtraLODsToBuildAfterFirstLOD;
@@ -143,7 +141,6 @@ namespace mu
 
         void Unserialise( FInputArchive& arch )
         {
-			arch >> FirstLOD;
             arch >> bOnlyFirstLOD;
 			arch >> TextureCompressionStrategy;
 			arch >> NumExtraLODsToBuildAfterFirstLOD;

@@ -229,7 +229,8 @@ void UCustomizableInstanceLODManagement::UpdateInstanceDistsAndLODs(FMutableInst
 			SortedInstances[i]->SetIsPlayerOrNearIt(true);
 		}
 
-		TArray<uint16> RequestedLODs;
+		TMap<FName, uint8> MinLODs;
+		TMap<FName, uint8> RequestedLODs;
 		for (int32 i = NumGeneratedInstancesLimitLODs + NumGeneratedInstancesLimitLOD1 + NumGeneratedInstancesLimitLOD2; i < SortedInstances.Num(); ++i)
 		{
 			SortedInstances[i]->SetIsDiscardedBecauseOfTooManyInstances(true);
@@ -250,16 +251,26 @@ void UCustomizableInstanceLODManagement::UpdateInstanceDistsAndLODs(FMutableInst
 			for (int32 i = 0; i < NumGeneratedInstancesLimitLODs && i < SortedInstances.Num(); ++i)
 			{
 				const UCustomizableObject* CO = SortedInstances[i]->GetCustomizableObject();
-				const int32 NumObjectComponents = CO ? CO->GetComponentCount() : 0;
-				RequestedLODs.Init(0, NumObjectComponents);
-
+				
 				if (!bAlreadyReachedFixedLOD && SortedInstances[i]->GetMinSquareDistToPlayer() < DistanceForFixedLODSquared)
 				{
-					SortedInstances[i]->SetRequestedLODs(0, INDEX_NONE, RequestedLODs, InOutRequestedUpdates);
+					for (int32 ComponentIndex = 0; ComponentIndex < CO->GetComponentCount(); ++ComponentIndex)
+					{
+						MinLODs.Add(CO->GetComponentName(ComponentIndex), 0);
+						RequestedLODs.Add(CO->GetComponentName(ComponentIndex), 0);
+					}
+
+					SortedInstances[i]->SetRequestedLODs(MinLODs, RequestedLODs, InOutRequestedUpdates);
 				}
 				else
 				{
-					SortedInstances[i]->SetRequestedLODs(MAX_int32, INDEX_NONE, RequestedLODs, InOutRequestedUpdates);
+					for (int32 ComponentIndex = 0; ComponentIndex < CO->GetComponentCount(); ++ComponentIndex)
+					{
+						MinLODs.Add(CO->GetComponentName(ComponentIndex), UINT8_MAX);
+						RequestedLODs.Add(CO->GetComponentName(ComponentIndex), 0);
+					}
+
+					SortedInstances[i]->SetRequestedLODs(MinLODs, RequestedLODs, InOutRequestedUpdates);
 					bAlreadyReachedFixedLOD = true;
 				}
 			}
@@ -267,16 +278,26 @@ void UCustomizableInstanceLODManagement::UpdateInstanceDistsAndLODs(FMutableInst
 			for (int32 i = NumGeneratedInstancesLimitLODs; i < NumGeneratedInstancesLimitLODs + NumGeneratedInstancesLimitLOD1 && i < SortedInstances.Num(); ++i)
 			{
 				const UCustomizableObject* CO = SortedInstances[i]->GetCustomizableObject();
-				const int32 NumObjectComponents = CO ? CO->GetComponentCount() : 0;
-				RequestedLODs.Init(0, NumObjectComponents);
 
 				if (!bAlreadyReachedFixedLOD && SortedInstances[i]->GetMinSquareDistToPlayer() < DistanceForFixedLODSquared)
 				{
-					SortedInstances[i]->SetRequestedLODs(1, INDEX_NONE, RequestedLODs, InOutRequestedUpdates);
+					for (int32 ComponentIndex = 0; ComponentIndex < CO->GetComponentCount(); ++ComponentIndex)
+					{
+						MinLODs.Add(CO->GetComponentName(ComponentIndex), 1);
+						RequestedLODs.Add(CO->GetComponentName(ComponentIndex), 0);
+					}
+					
+					SortedInstances[i]->SetRequestedLODs(MinLODs, RequestedLODs, InOutRequestedUpdates);
 				}
 				else
 				{
-					SortedInstances[i]->SetRequestedLODs(MAX_int32, INDEX_NONE, RequestedLODs, InOutRequestedUpdates);
+					for (int32 ComponentIndex = 0; ComponentIndex < CO->GetComponentCount(); ++ComponentIndex)
+					{
+						MinLODs.Add(CO->GetComponentName(ComponentIndex), UINT8_MAX);
+						RequestedLODs.Add(CO->GetComponentName(ComponentIndex), 0);
+					}
+					
+					SortedInstances[i]->SetRequestedLODs(MinLODs, RequestedLODs, InOutRequestedUpdates);
 					bAlreadyReachedFixedLOD = true;
 				}
 			}
@@ -284,9 +305,13 @@ void UCustomizableInstanceLODManagement::UpdateInstanceDistsAndLODs(FMutableInst
 			for (int32 i = NumGeneratedInstancesLimitLODs + NumGeneratedInstancesLimitLOD1; i < NumGeneratedInstancesLimitLODs + NumGeneratedInstancesLimitLOD1 + NumGeneratedInstancesLimitLOD2 && i < SortedInstances.Num(); ++i)
 			{
 				const UCustomizableObject* CO = SortedInstances[i]->GetCustomizableObject();
-				const int32 NumObjectComponents = CO ? CO->GetComponentCount() : 0;
-				RequestedLODs.Init(0, NumObjectComponents);
-				SortedInstances[i]->SetRequestedLODs(2, INDEX_NONE, RequestedLODs, InOutRequestedUpdates);
+				for (int32 ComponentIndex = 0; ComponentIndex < CO->GetComponentCount(); ++ComponentIndex)
+				{
+					MinLODs.Add(CO->GetComponentName(ComponentIndex), 2);
+					RequestedLODs.Add(CO->GetComponentName(ComponentIndex), 0);
+				}
+
+				SortedInstances[i]->SetRequestedLODs(MinLODs, RequestedLODs, InOutRequestedUpdates);
 			}
 
 			for (int32 i = NumGeneratedInstancesLimitLODs + NumGeneratedInstancesLimitLOD1 + NumGeneratedInstancesLimitLOD2; i < SortedInstances.Num(); ++i)
@@ -300,9 +325,13 @@ void UCustomizableInstanceLODManagement::UpdateInstanceDistsAndLODs(FMutableInst
 			for (int32 i = 0; i < SortedInstances.Num(); ++i)
 			{
 				const UCustomizableObject* CO = SortedInstances[i]->GetCustomizableObject();
-				const int32 NumObjectComponents = CO ? CO->GetComponentCount() : 0;
-				RequestedLODs.Init(0, NumObjectComponents);
-				SortedInstances[i]->SetRequestedLODs(0, INDEX_NONE, RequestedLODs, InOutRequestedUpdates);
+				for (int32 ComponentIndex = 0; ComponentIndex < CO->GetComponentCount(); ++ComponentIndex)
+				{
+					MinLODs.Add(CO->GetComponentName(ComponentIndex), 2);
+					RequestedLODs.Add(CO->GetComponentName(ComponentIndex), 0);
+				}
+				
+				SortedInstances[i]->SetRequestedLODs(MinLODs, RequestedLODs, InOutRequestedUpdates);
 			}
 		}
 	}
@@ -310,10 +339,10 @@ void UCustomizableInstanceLODManagement::UpdateInstanceDistsAndLODs(FMutableInst
 	{
 		struct FLODTracker
 		{
-			int32 MinLOD = MAX_int32;
+			TMap<FName, uint8> MinLOD;
 
 			bool bInitialized = false;
-			TArray<uint16> RequestedLODPerComponent;
+			TMap<FName, uint8> RequestedLODPerComponent;
 		};
 
 		TMap<TObjectPtr<UCustomizableObjectInstance>, FLODTracker> InstancesMinLOD;
@@ -370,7 +399,13 @@ void UCustomizableInstanceLODManagement::UpdateInstanceDistsAndLODs(FMutableInst
 
 				if (!LODTracker.bInitialized)
 				{
-					LODTracker.RequestedLODPerComponent.Init(MAX_uint16, COI->GetCustomizableObject()->GetComponentCount());
+					const UCustomizableObject* CO = COI->GetCustomizableObject();
+
+					for (int32 ComponentIndex = 0; ComponentIndex < CO->GetComponentCount(); ++ComponentIndex)
+					{
+						LODTracker.RequestedLODPerComponent.Add(CO->GetComponentName(ComponentIndex), MAX_uint8);
+					}
+
 					LODTracker.bInitialized = true;
 				}
 
@@ -403,12 +438,13 @@ void UCustomizableInstanceLODManagement::UpdateInstanceDistsAndLODs(FMutableInst
 					}
 
 					// Use the component minLOD to set the minimum LOD to generate
-					LODTracker.MinLOD = FMath::Min(LODTracker.MinLOD, Parent->bOverrideMinLod ? Parent->MinLodModel : 0);
+					uint8& MinLOD = LODTracker.MinLOD.FindOrAdd(ComponentName, UINT8_MAX);
+					MinLOD = FMath::Min(MinLOD, static_cast<uint8>(Parent->bOverrideMinLod ? Parent->MinLodModel : 0));
 
 					// If the parent component have a SkeletalMesh use the RequestedLODLevel of the component as reference to know which LODs mutable should generate.
-					if (UE_MUTABLE_GETSKELETALMESHASSET(Parent) && LODTracker.RequestedLODPerComponent.IsValidIndex(ObjectComponentIndex))
+					if (UE_MUTABLE_GETSKELETALMESHASSET(Parent) && LODTracker.RequestedLODPerComponent.Contains(ComponentName))
 					{
-						uint16& RequestedLOD = LODTracker.RequestedLODPerComponent[ObjectComponentIndex];
+						uint8& RequestedLOD = LODTracker.RequestedLODPerComponent[ComponentName];
 						RequestedLOD = FMath::Min((int32)RequestedLOD, Parent->GetPredictedLODLevel());
 					}
 				}
@@ -430,10 +466,7 @@ void UCustomizableInstanceLODManagement::UpdateInstanceDistsAndLODs(FMutableInst
 					continue;
 				}
 
-				// Limit MinLOD
-				It.Value.MinLOD = FMath::Min(It.Value.MinLOD, CustomizableObject->GetNumLODs() - 1);
-
-				It.Key->SetRequestedLODs(It.Value.MinLOD, 0, It.Value.RequestedLODPerComponent, InOutRequestedUpdates);
+				It.Key->SetRequestedLODs(It.Value.MinLOD, It.Value.RequestedLODPerComponent, InOutRequestedUpdates);
 			}
 		}
 	}

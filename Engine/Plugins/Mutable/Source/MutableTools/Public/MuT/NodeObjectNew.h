@@ -87,7 +87,6 @@ namespace mu
 		void SetStateProperties(int32 StateIndex,
 			ETextureCompressionStrategy TextureCompressionStrategy,
 			bool bOnlyFirstLOD,
-			uint8 FirstLOD,
 			uint8 NumExtraLODsToBuildAfterFirstLOD);
 
 		//! Connect a node that produces ExtensionData to be added to the final Instance, and provide a name to associate with the data

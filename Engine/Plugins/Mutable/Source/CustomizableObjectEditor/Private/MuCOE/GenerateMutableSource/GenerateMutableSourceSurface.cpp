@@ -620,8 +620,7 @@ mu::Ptr<mu::NodeSurface> GenerateMutableSourceSurface(const UEdGraphPin * Pin, F
 						if (ReferenceTexture)
 						{
 							// Apply base LODBias. It will be propagated to most images.
-							const uint32 SurfaceLODBias = GenerationContext.Options.bUseLODAsBias ? GenerationContext.FirstLODAvailable : 0;
-							const uint32 BaseLODBias = ComputeLODBiasForTexture(GenerationContext, *ReferenceTexture) + SurfaceLODBias;
+							const uint32 BaseLODBias = ComputeLODBiasForTexture(GenerationContext, *ReferenceTexture);
 							mu::NodeImagePtr LastImage = ResizeTextureByNumMips(ImageNode, BaseLODBias);
 
 							if (ReferenceTexture->MipGenSettings != TextureMipGenSettings::TMGS_NoMipmaps)
@@ -837,7 +836,7 @@ mu::Ptr<mu::NodeSurface> GenerateMutableSourceSurface(const UEdGraphPin * Pin, F
 						if (bShareProjectionTexturesBetweenLODs && bIsGroupProjectorImage)
 						{
 							// Add to the GroupProjectorLODCache to potentially reuse this projection texture in higher LODs
-							ensure(LOD == GenerationContext.FirstLODAvailable);
+							ensure(LOD == GenerationContext.FirstLODAvailable[GenerationContext.CurrentMeshComponent]);
 							float* AlternateProjectionResFactor = TextureNameToProjectionResFactor.Find(ImageName);
 							GenerationContext.GroupProjectorLODCache.Add(MaterialImageId,
 								FGroupProjectorImageInfo(ImageNode, ImageName, ImageName, TypedNodeMat,
@@ -847,7 +846,7 @@ mu::Ptr<mu::NodeSurface> GenerateMutableSourceSurface(const UEdGraphPin * Pin, F
 				}
 				else
 				{
-					ensure(LOD > GenerationContext.FirstLODAvailable);
+					ensure(LOD > GenerationContext.FirstLODAvailable[GenerationContext.CurrentMeshComponent]);
 					check(ProjectorInfo->SurfNode->Images[ImageIndex].Image == ProjectorInfo->ImageNode);
 					SurfNode->Images[ImageIndex].Image = ProjectorInfo->ImageNode;
 					SurfNode->Images[ImageIndex].Name = ProjectorInfo->TextureName;
@@ -994,14 +993,14 @@ mu::Ptr<mu::NodeSurface> GenerateMutableSourceSurface(const UEdGraphPin * Pin, F
 
 						if (ProjectorInfo)
 						{
-							ensure(LOD == GenerationContext.FirstLODAvailable);
+							ensure(LOD == GenerationContext.FirstLODAvailable[GenerationContext.CurrentMeshComponent]);
 							ProjectorInfo->ImageResizeNode = NodeImageResize;
 							ProjectorInfo->bIsAlternateResolutionResized = true;
 						}
 					}
 					else
 					{
-						ensure(LOD > GenerationContext.FirstLODAvailable);
+						ensure(LOD > GenerationContext.FirstLODAvailable[GenerationContext.CurrentMeshComponent]);
 						check(ProjectorInfo->bIsAlternateResolutionResized);
 						SurfNode2->Images[ImageIndex].Image = ProjectorInfo->ImageResizeNode;
 					}

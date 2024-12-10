@@ -760,8 +760,8 @@ void FCustomizableObjectInstanceDescriptor::ReloadParameters()
 	}
 
 	SetState(FMath::Clamp(GetState(), 0, CustomizableObject->GetStateCount() - 1));
-	
-	RequestedLODLevels.Init(MAX_uint16, CustomizableObject->GetComponentCount());
+
+	RequestedLODLevels.Empty();
 
 	TArray<FCustomizableObjectBoolParameterValue> OldBoolParameters = BoolParameters;
 	TArray<FCustomizableObjectIntParameterValue> OldIntParameters = IntParameters;
@@ -1175,42 +1175,15 @@ void FCustomizableObjectInstanceDescriptor::ReloadParameters()
 }
 
 
-int32 FCustomizableObjectInstanceDescriptor::GetMinLod() const
-{
-	return MinLOD;
-}
-
-
-void FCustomizableObjectInstanceDescriptor::SetMinLod(int32 InMinLOD)
-{
-	MinLOD = InMinLOD;
-}
-
-
-void FCustomizableObjectInstanceDescriptor::SetRequestedLODLevels(const TArray<uint16>& InRequestedLODLevels)
+void FCustomizableObjectInstanceDescriptor::SetRequestedLODLevels(const TMap<FName, uint8>& InRequestedLODLevels)
 {
 	RequestedLODLevels = InRequestedLODLevels;
 }
 
 
-const TArray<uint16>& FCustomizableObjectInstanceDescriptor::GetRequestedLODLevels() const
+const TMap<FName, uint8>& FCustomizableObjectInstanceDescriptor::GetRequestedLODLevels() const
 {
 	return RequestedLODLevels;
-}
-
-
-uint16 FCustomizableObjectInstanceDescriptor::GetRequestedLODs(FCustomizableObjectComponentIndex Index) const
-{
-	uint16 Result = 0;
-	if (RequestedLODLevels.IsValidIndex(Index.GetValue()))
-	{
-		Result = RequestedLODLevels[Index.GetValue()];
-	}
-	else
-	{
-		ensure(false);
-	}
-	return Result;
 }
 
 

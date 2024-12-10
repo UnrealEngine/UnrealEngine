@@ -594,8 +594,6 @@ public:
 	UFUNCTION(BlueprintCallable, Category = CustomizableObject)
 	bool IsCompiled() const;
 
-	int32 GetNumLODs() const;
-
 	bool IsChildObject() const;
 
 private:

@@ -889,15 +889,12 @@ mu::Ptr<mu::NodeObject> GenerateMutableSource(const UEdGraphPin * Pin, FMutableG
 			const ITargetPlatform* TargetPlatform = GenerationContext.Options.TargetPlatform;
 
 			int32 NumExtraLODsToBuildAfterFirstLOD = 0;
-
-			const int32* AuxNumExtraLODs = State.NumExtraLODsToBuildPerPlatform.Find(TargetPlatform->PlatformName());
-
-			if (AuxNumExtraLODs)
+			if (const int32* AuxNumExtraLODs = State.NumExtraLODsToBuildPerPlatform.Find(TargetPlatform->PlatformName()))
 			{
 				NumExtraLODsToBuildAfterFirstLOD = *AuxNumExtraLODs;
 			}
 
-			ObjectNode->SetStateProperties(StateIndex, State.TextureCompressionStrategy, State.bBuildOnlyFirstLOD, GenerationContext.FirstLODAvailable, NumExtraLODsToBuildAfterFirstLOD);
+			ObjectNode->SetStateProperties(StateIndex, State.TextureCompressionStrategy, State.bBuildOnlyFirstLOD, NumExtraLODsToBuildAfterFirstLOD);
 
 			// UI Data
 			FMutableStateData StateUIData;
@@ -1301,13 +1298,15 @@ void PopulateReferenceSkeletalMeshesData(FMutableGraphGenerationContext& Generat
 {
 	const FString PlatformName = GenerationContext.Options.TargetPlatform->IniPlatformName();
 	
-	const uint32 LODCount = GenerationContext.NumLODsInRoot;
 	const uint32 ComponentCount = GenerationContext.ComponentInfos.Num();
 
 	GenerationContext.ReferenceSkeletalMeshesData.AddDefaulted(ComponentCount);
-	for(uint32 ComponentIndex = 0; ComponentIndex < ComponentCount; ++ComponentIndex)
+	for (uint32 ComponentIndex = 0; ComponentIndex < ComponentCount; ++ComponentIndex)
 	{
-		USkeletalMesh* RefSkeletalMesh = GenerationContext.ComponentInfos[ComponentIndex].RefSkeletalMesh;
+		const FMutableComponentInfo& ComponentInfo = GenerationContext.ComponentInfos[ComponentIndex];
+		const FName& ComponentName = ComponentInfo.ComponentName;
+		
+		USkeletalMesh* RefSkeletalMesh = ComponentInfo.RefSkeletalMesh;
 		check(RefSkeletalMesh);
 
 		FMutableRefSkeletalMeshData& Data = GenerationContext.ReferenceSkeletalMeshesData[ComponentIndex];
@@ -1320,11 +1319,12 @@ void PopulateReferenceSkeletalMeshesData(FMutableGraphGenerationContext& Generat
 		Data.SkeletalMeshLODSettings = RefSkeletalMesh->GetLODSettings();
 
 		// Gather LODData, this may include per LOD settings such as render data config or LODDataInfoArray
-		Data.LODData.AddDefaulted(GenerationContext.NumLODsInRoot);
+		Data.LODData.AddDefaulted(GenerationContext.NumLODs[ComponentName]);
 		
 		const uint32 RefSkeletalMeshLODCount = RefSkeletalMesh->GetLODNum();
 
-		for(uint32 LODIndex = 0; LODIndex < LODCount; ++LODIndex)
+		const uint32 LODCount = GenerationContext.NumLODs[ComponentName];
+		for (uint32 LODIndex = 0; LODIndex < LODCount; ++LODIndex)
 		{
 			FMutableRefLODData& LODData = Data.LODData[LODIndex];
 			if(LODIndex < RefSkeletalMeshLODCount)
@@ -1531,7 +1531,7 @@ int32 GetMaxTextureSize(const UTexture2D& ReferenceTexture, const UTextureLODSet
 }
 
 
-int32 GetTextureSizeInGame(const UTexture2D& Texture, const UTextureLODSettings& LODSettings, uint8 SurfaceLODBias)
+int32 GetTextureSizeInGame(const UTexture2D& Texture, const UTextureLODSettings& LODSettings)
 {
 	const int32 SourceSize = (uint32)FMath::Max3(Texture.Source.GetSizeX(), Texture.Source.GetSizeY(), (int64)1);
 	const int32 NumMipsSource = FMath::CeilLogTwo(SourceSize) + 1;
@@ -1548,7 +1548,7 @@ int32 GetTextureSizeInGame(const UTexture2D& Texture, const UTextureLODSettings&
 	// Calculate the LODBias specific for this texture 
 	const int32 TextureLODBias = LODSettings.CalculateLODBias(MaxTextureSizeAllowed, MaxTextureSizeAllowed, 0, Texture.LODGroup, Texture.LODBias, 0, Texture.MipGenSettings, Texture.IsCurrentlyVirtualTextured());
 
-	return MaxTextureSizeAllowed >> (TextureLODBias + SurfaceLODBias);
+	return MaxTextureSizeAllowed >> TextureLODBias;
 }
 
 

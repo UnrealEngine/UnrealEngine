@@ -27,8 +27,8 @@ private:
 	uint32 Hash = 0;
 
 public:
-	int32 MinLOD = 0;
+	TMap<FName, uint8> MinLODs;
 
 	// Array of bitmasks that indicate which LODs of each component have been requested
-	TArray<uint16> RequestedLODsPerComponent;
+	TMap<FName, uint8> RequestedLODsPerComponent;
 };

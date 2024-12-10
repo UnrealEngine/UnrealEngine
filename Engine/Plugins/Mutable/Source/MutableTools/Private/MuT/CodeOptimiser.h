@@ -139,13 +139,13 @@ namespace mu
     {
     public:
 
-        LODCountReducerAST( Ptr<ASTOp>& root, int lodCount );
+        LODCountReducerAST( Ptr<ASTOp>& root, uint8 NumExtraLODsToBuildAfterFirstLOD );
 
     protected:
 
         Ptr<ASTOp> Visit( Ptr<ASTOp> at, bool& processChildren ) override;
 
-        int m_lodCount;
+        uint8 NumExtraLODs = 0;
     };
 
 
