@@ -476,11 +476,11 @@ namespace Jupiter.Controllers
 			}
 		}
 
-		[HttpPut("{ns}/{bucket}/{buildId}/parts/{partId}.{format?}")]
+		[HttpPut("{ns}/{bucket}/{buildId}/parts/{partId}/{partName}.{format?}")]
 		[DisableRequestSizeLimit]
 		[RequiredContentType(CustomMediaTypeNames.UnrealCompactBinary, MediaTypeNames.Application.Json)]
 		[ProducesDefaultResponseType]
-		public async Task<IActionResult> PutBuildPartAsync(NamespaceId ns, BucketId bucket, CbObjectId buildId, CbObjectId partId)
+		public async Task<IActionResult> PutBuildPartAsync(NamespaceId ns, BucketId bucket, CbObjectId buildId, CbObjectId partId, string partName)
 		{
 			ActionResult? accessResult = await _requestHelper.HasAccessToScopeAsync(User, Request, new AccessScope(ns, bucket), new[] { JupiterAclAction.WriteObject });
 			if (accessResult != null)
@@ -536,13 +536,6 @@ namespace Jupiter.Controllers
 			{
 				return Problem(e.Message, null, (int)HttpStatusCode.RequestTimeout);
 			}
-
-			CbField partNameField = payloadObject["name"];
-			if (partNameField.Equals(CbField.Empty))
-			{
-				return BadRequest("required field \'name\' was missing from part object");
-			}
-			string partName = partNameField.AsString();
 
 			uint ttl = (uint)_namespacePolicyResolver.GetPoliciesForNs(ns).DefaultTTL.TotalSeconds;
 			await _buildStore.PutBuildPartAsync(ns, bucket, buildId, partId, partName, ttl);
@@ -836,6 +829,13 @@ namespace Jupiter.Controllers
 				}
 
 				BlobId blockId = blobIds.First();
+
+				bool blockExists = await _blobStore.ExistsAsync(ns, blockId);
+				if (!blockExists)
+				{
+					return NotFound($"Unable to find block with id {blockId} as it does not exist, unable to upload metadata for it");
+				}
+
 				await _blockStore.PutBlockMetadataAsync(ns, blockId, metadataBlockId);
 				await _blobIndex.AddBlobReferencesAsync(ns, blockId, metadataBlockId);
 

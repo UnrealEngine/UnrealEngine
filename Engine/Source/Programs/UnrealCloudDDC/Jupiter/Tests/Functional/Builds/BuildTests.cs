@@ -360,7 +360,7 @@ namespace Jupiter.FunctionalTests.Builds
 		{
 			CbObject sampleBuild = GetSampleBuildObject();
 			CbObject sampleBuildPartObject = GetSampleBuildPartObject();
-
+			string partName = "samplePart";
 			CbObjectId buildId =  CbObjectId.NewObjectId();
 			
 			// we hardcode the partId so that we always overwrite it, thus we do not need to cleanup the db between runs of the test
@@ -380,7 +380,7 @@ namespace Jupiter.FunctionalTests.Builds
 				using HttpContent requestContent = new ByteArrayContent(sampleBuildPartObject.GetView().ToArray());
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
 
-				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}.json", UriKind.Relative), requestContent);
+				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}/{partName}.json", UriKind.Relative), requestContent);
 				result.EnsureSuccessStatusCode();
 				PutObjectResponse response = await result.Content.ReadAsAsync<PutObjectResponse>();
 
@@ -430,7 +430,7 @@ namespace Jupiter.FunctionalTests.Builds
 				using HttpContent requestContent = new ByteArrayContent(sampleBuildPartObject.GetView().ToArray());
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
 
-				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}.json", UriKind.Relative), requestContent);
+				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}/{partName}.json", UriKind.Relative), requestContent);
 				result.EnsureSuccessStatusCode();
 				PutObjectResponse response = await result.Content.ReadAsAsync<PutObjectResponse>();
 
@@ -462,10 +462,10 @@ namespace Jupiter.FunctionalTests.Builds
 				Assert.AreNotEqual(CbObject.Empty, parts);
 				Assert.AreEqual(1, parts.Count());
 				CbField part = parts.First();
-				Utf8String partName = part.Name;
+				Utf8String foundPartName = part.Name;
 				CbObjectId partId = part.AsObjectId();
 
-				Assert.AreEqual("samplePart", partName.ToString());
+				Assert.AreEqual("samplePart", foundPartName.ToString());
 				Assert.AreEqual(objectId, partId);
 			}
 
@@ -509,7 +509,7 @@ namespace Jupiter.FunctionalTests.Builds
 		{
 			CbObject sampleBuild = GetSampleCompressedBufferBuildObject();
 			CbObject sampleBuildPartObject = GetSampleCompressedBufferBuildPartObject();
-
+			string partName = "samplePartCbBuffer";
 			CbObjectId buildId =  CbObjectId.NewObjectId();
 			
 			// we hardcode the partId so that we always overwrite it, thus we do not need to cleanup the db between runs of the test
@@ -529,7 +529,7 @@ namespace Jupiter.FunctionalTests.Builds
 				using HttpContent requestContent = new ByteArrayContent(sampleBuildPartObject.GetView().ToArray());
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
 
-				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}.json", UriKind.Relative), requestContent);
+				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}/{partName}.json", UriKind.Relative), requestContent);
 				result.EnsureSuccessStatusCode();
 				PutObjectResponse response = await result.Content.ReadAsAsync<PutObjectResponse>();
 
@@ -579,7 +579,7 @@ namespace Jupiter.FunctionalTests.Builds
 				using HttpContent requestContent = new ByteArrayContent(sampleBuildPartObject.GetView().ToArray());
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
 
-				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}.json", UriKind.Relative), requestContent);
+				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}/{partName}.json", UriKind.Relative), requestContent);
 				result.EnsureSuccessStatusCode();
 				PutObjectResponse response = await result.Content.ReadAsAsync<PutObjectResponse>();
 
@@ -611,10 +611,10 @@ namespace Jupiter.FunctionalTests.Builds
 				Assert.AreNotEqual(CbObject.Empty, parts);
 				Assert.AreEqual(1, parts.Count());
 				CbField part = parts.First();
-				Utf8String partName = part.Name;
+				Utf8String foundPartName = part.Name;
 				CbObjectId partId = part.AsObjectId();
 
-				Assert.AreEqual("samplePartCbBuffer", partName.ToString());
+				Assert.AreEqual("samplePartCbBuffer", foundPartName.ToString());
 				Assert.AreEqual(objectId, partId);
 			}
 
@@ -659,12 +659,12 @@ namespace Jupiter.FunctionalTests.Builds
 			// this build references an existing block as well as a new one
 			CbObject blockBuild = GetBlockBuildObject("block-build", "branch-blocks");
 			CbObjectId buildId = CbObjectId.Parse("d12c8f4100000002aea6602c");
-			
 			(byte[] newBlockContents, byte[] newBlockIndex) = CreateBlockContents(_smallFile2Contents);
 			BlobId newBlockHash = BlobId.FromBlob(newBlockContents);
 
 			CbObject blockBuildPartObject = GetBlockBuildPartObject(newBlockHash);
 			CbObjectId objectId = CbObjectId.Parse("d12c8f4100000001aea6602c");
+			string partName = "block-build";
 
 			// register the build
 			{
@@ -716,7 +716,7 @@ namespace Jupiter.FunctionalTests.Builds
 				using HttpContent requestContent = new ByteArrayContent(blockBuildPartObject.GetView().ToArray());
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
 
-				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}.json", UriKind.Relative), requestContent);
+				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}/{partName}.json", UriKind.Relative), requestContent);
 				result.EnsureSuccessStatusCode();
 				PutObjectResponse response = await result.Content.ReadAsAsync<PutObjectResponse>();
 
@@ -782,6 +782,7 @@ namespace Jupiter.FunctionalTests.Builds
 
 			CbObject blockBuildPartObject = GetBlockBuildPartObject(newBlockHash);
 			CbObjectId objectId = CbObjectId.Parse("d12c8f4100000001aea6602c");
+			string partName = "samplePart";
 
 			// register the build
 			{
@@ -833,7 +834,7 @@ namespace Jupiter.FunctionalTests.Builds
 				using HttpContent requestContent = new ByteArrayContent(blockBuildPartObject.GetView().ToArray());
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
 
-				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}.json", UriKind.Relative), requestContent);
+				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}/{partName}.json", UriKind.Relative), requestContent);
 				result.EnsureSuccessStatusCode();
 				PutObjectResponse response = await result.Content.ReadAsAsync<PutObjectResponse>();
 
@@ -1090,6 +1091,7 @@ namespace Jupiter.FunctionalTests.Builds
 			
 			// we hardcode the partId so that we always overwrite it, thus we do not need to cleanup the db between runs of the test
 			CbObjectId objectId = CbObjectId.Parse("d12ac1ba0000000150aca240");
+			string partName = "samplePart";
 
 			// register the build
 			{
@@ -1105,7 +1107,7 @@ namespace Jupiter.FunctionalTests.Builds
 				using HttpContent requestContent = new ByteArrayContent(sampleBuildPartObject.GetView().ToArray());
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
 
-				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}.json", UriKind.Relative), requestContent);
+				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}/{partName}.json", UriKind.Relative), requestContent);
 				result.EnsureSuccessStatusCode();
 				PutObjectResponse response = await result.Content.ReadAsAsync<PutObjectResponse>();
 
@@ -1155,7 +1157,7 @@ namespace Jupiter.FunctionalTests.Builds
 				using HttpContent requestContent = new ByteArrayContent(sampleBuildPartObject.GetView().ToArray());
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
 
-				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}.json", UriKind.Relative), requestContent);
+				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}/{partName}.json", UriKind.Relative), requestContent);
 				result.EnsureSuccessStatusCode();
 				PutObjectResponse response = await result.Content.ReadAsAsync<PutObjectResponse>();
 
@@ -1583,7 +1585,6 @@ namespace Jupiter.FunctionalTests.Builds
 		{
 			CbWriter writer = new CbWriter();
 			writer.BeginObject();
-			writer.WriteString("name", "samplePart");
 			writer.WriteBinaryAttachment("existingBlock", _existingBlockBlobId.AsIoHash());
 			writer.WriteBinaryAttachment("newBlock", newBlockHash.AsIoHash());
 			writer.EndObject();
@@ -1609,7 +1610,6 @@ namespace Jupiter.FunctionalTests.Builds
 		{
 			CbWriter writer = new CbWriter();
 			writer.BeginObject();
-			writer.WriteString("name", "samplePart");
 			writer.WriteBinaryAttachment("looseFile", _looseFileHash.AsIoHash());
 			writer.WriteBinaryAttachment("block0", _block0Hash.AsIoHash());
 			writer.WriteBinaryAttachment("largeFile", _largeFileHash.AsIoHash());
@@ -1636,7 +1636,6 @@ namespace Jupiter.FunctionalTests.Builds
 		{
 			CbWriter writer = new CbWriter();
 			writer.BeginObject();
-			writer.WriteString("name", "samplePartCbBuffer");
 			writer.WriteBinaryAttachment("looseFile", _looseFileHash.AsIoHash());
 			writer.WriteBinaryAttachment("block1", _block1Hash.AsIoHash());
 			writer.WriteBinaryAttachment("largeFile", _largeFileHash.AsIoHash());
