@@ -29,6 +29,7 @@ class ICookArtifactReader;
 class ITargetPlatform;
 struct FWeakObjectPtr;
 namespace UE::DerivedData { class FBuildDefinition; }
+namespace UE::Cook { enum class EReachability : uint8; }
 namespace UE::Cook { struct FBeginCookConfigSettings; }
 namespace UE::Cook { struct FCookByTheBookOptions; }
 namespace UE::Cook { struct FCookOnTheFlyOptions; }
@@ -301,6 +302,31 @@ namespace UE::Cook
 		BitCount = FPlatformMath::ConstExprCeilLogTwo(Count),
 	};
 	const TCHAR* LexToString(UE::Cook::EUrgency Urgency);
+
+	/**
+	 * Which phase the cook is in. CookPhases change the rules for how the Cooker follows dependencies and what steps
+	 * it takes to commit packages. CookPhase is different from CookMode: CookMode is constant for the entire process,
+	 * while CookPhase can change throughout a single CookSession.
+	 */
+	enum class ECookPhase : uint8
+	{
+		/**
+		 * Packages are Saved into the TargetPlatform, and the runtime and build dependencies they report are
+		 * transitively followed, respectively, to add other packages to the cook or to add CookDependencies to the
+		 * oplog. The Saved packages and their Cook Metadata is Committed into the Oplog. Only Cooked (aka
+		 * runtime-referenced) packages are committed during this phase.
+		 */
+		Cook,
+		/**
+		 * Packages are Loaded but not Saved. The build dependencies they report are transitively followed to add
+		 * CookDependencies to the oplog. The Cook Metadata of each package is Committed into the Oplog. Only
+		 * non-Cooked packages that are needed as transitive build dependencies of Cooked packages are Committed during
+		 * this phase.
+		 */
+		BuildDependencies,
+		Count,
+	};
+	const TCHAR* LexToString(UE::Cook::ECookPhase Phase);
 
 	/** Used as a helper to timeslice cooker functions. */
 	struct FCookerTimer
@@ -598,7 +624,7 @@ struct FDiscoveredPlatformSet
 	void OnRemoveSessionPlatform(const ITargetPlatform* Platform, int32 RemovedIndex);
 	void OnPlatformAddedToSession(const ITargetPlatform* Platform);
 	TConstArrayView<const ITargetPlatform*> GetPlatforms(UCookOnTheFlyServer& COTFS,
-		FInstigator* Instigator, TConstArrayView<const ITargetPlatform*> OrderedPlatforms,
+		FInstigator* Instigator, TConstArrayView<const ITargetPlatform*> OrderedPlatforms, EReachability Reachability,
 		TArray<const ITargetPlatform*, TInlineAllocator<ExpectedMaxNumPlatforms>>* OutBuffer);
 	/** If the current type is EmbeddedBitField, change it to EmbeddedList. */
 	void ConvertFromBitfield(TConstArrayView<const ITargetPlatform*> OrderedPlatforms);

@@ -86,6 +86,7 @@ public:
 	 * key for the package. False if the stucture is default, has been reset, or was marked invalid.
 	 */
 	bool IsValid() const;
+	bool HasSaveResults() const;
 	FName GetPackageName() const;
 	const FIoHash& GetStoredKey() const;
 	const FIoHash& GetCurrentKey() const;
@@ -129,6 +130,7 @@ private:
 	FName PackageName;
 	FIoHash StoredKey;
 	FIoHash CurrentKey;
+	bool bHasSaveResults = false;
 	bool bValid = false;
 
 	friend bool ::LoadFromCompactBinary(FCbObjectView ObjectView, FCookDependencies& CookAttachments);

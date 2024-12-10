@@ -141,6 +141,7 @@ void FPackageResultsMessage::Write(FCbWriter& Writer) const
 			for (const FPackageRemoteResult::FPlatformResult& PlatformResult : Result.Platforms)
 			{
 				Writer.BeginObject();
+				Writer << "C" << PlatformResult.WasCommitted();
 				Writer << "S" << (uint8) PlatformResult.GetCookResults();
 				WriteMessagesArray(Writer, PlatformResult.Messages);
 				Writer.EndObject();
@@ -200,6 +201,7 @@ bool FPackageResultsMessage::TryRead(FCbObjectView Object)
 			FPackageRemoteResult::FPlatformResult& PlatformResult = Result.Platforms.Emplace_GetRef();
 			FCbObjectView PlatformObject = PlatformField.AsObjectView();
 
+			PlatformResult.SetWasCommitted(PlatformObject["C"].AsBool());
 			uint8 CookResultsInt = PlatformObject["S"].AsUInt8();
 			if (CookResultsInt >= (uint8)ECookResult::Count)
 			{

@@ -20,6 +20,7 @@ class FSavePackageContext;
 class ITargetPlatform;
 class UCookOnTheFlyServer;
 class UWorld;
+namespace UE::Cook { enum class EReachability : uint8; }
 namespace UE::Cook { struct FCookSavePackageContext; }
 namespace UE::Cook { struct FPackageData; }
 namespace UE::Cook { struct FTickStackData; }
@@ -35,7 +36,8 @@ class FSaveCookedPackageContext
 private: // Used only by UCookOnTheFlyServer, which has private access
 
 	FSaveCookedPackageContext(UCookOnTheFlyServer& InCOTFS, UE::Cook::FPackageData& InPackageData,
-		TArrayView<const ITargetPlatform*> InPlatformsForPackage, UE::Cook::FTickStackData& StackData);
+		TArrayView<const ITargetPlatform*> InPlatformsForPackage, UE::Cook::FTickStackData& StackData,
+		EReachability InCommitType);
 
 	// Hooks used by friends
 	void SetupPackage();
@@ -50,6 +52,7 @@ private: // Used only by UCookOnTheFlyServer, which has private access
 	void CalculateCookDependencies(UE::TargetDomain::FGeneratedPackageResultStruct* GeneratedResult,
 		TArray<FAssetDependency>* OverrideDependencies);
 	void RecordPlatformBuildDependencies();
+	bool HasSavePackageResult() const;
 
 	TArray<IPackageWriter::FCommitAttachmentInfo> GetCommitAttachments();
 	IPackageWriter::EWriteOptions GetCommitWriteOptions() const;
@@ -93,6 +96,7 @@ private: // Used only by UCookOnTheFlyServer, which has private access
 	FString PlatFilename;
 	FSavePackageResultStruct SavePackageResult;
 	int32 PlatformIndex = -1;
+	EReachability CommitType = static_cast<EReachability>(0);
 	bool bPlatformSetupSuccessful = false;
 	bool bEndianSwap = false;
 

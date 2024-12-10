@@ -155,6 +155,18 @@ const TCHAR* LexToString(UE::Cook::EUrgency Urgency)
 	}
 }
 
+const TCHAR* LexToString(UE::Cook::ECookPhase Phase)
+{
+	static_assert(static_cast<int>(ECookPhase::Count) == 2);
+	switch (Phase)
+	{
+	case ECookPhase::Cook: return TEXT("Cook");
+	case ECookPhase::BuildDependencies: return TEXT("BuildDependencies");
+	default: return TEXT("Invalid");
+	}
+}
+
+
 EStateChangeReason ConvertToStateChangeReason(ESuppressCookReason Reason)
 {
 	switch (Reason)
@@ -564,7 +576,7 @@ void FDiscoveredPlatformSet::ConvertToBitfield(TConstArrayView<const ITargetPlat
 }
 
 TConstArrayView<const ITargetPlatform*> FDiscoveredPlatformSet::GetPlatforms(UCookOnTheFlyServer& COTFS,
-	FInstigator* Instigator, TConstArrayView<const ITargetPlatform*> OrderedPlatforms,
+	FInstigator* Instigator, TConstArrayView<const ITargetPlatform*> OrderedPlatforms, EReachability Reachability,
 	TArray<const ITargetPlatform*, TInlineAllocator<ExpectedMaxNumPlatforms>>* OutBuffer)
 {
 	switch (Source)
@@ -589,7 +601,7 @@ TConstArrayView<const ITargetPlatform*> FDiscoveredPlatformSet::GetPlatforms(UCo
 	case EDiscoveredPlatformSet::CopyFromInstigator:
 		Platforms.Reset();
 		check(Instigator);
-		FPackageData::GetReachablePlatformsForInstigator(COTFS, Instigator->Referencer, Platforms);
+		FPackageData::GetReachablePlatformsForInstigator(Reachability, COTFS, Instigator->Referencer, Platforms);
 		return Platforms;
 	default:
 		checkNoEntry();

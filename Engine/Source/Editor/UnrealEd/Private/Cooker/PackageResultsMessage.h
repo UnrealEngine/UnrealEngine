@@ -37,6 +37,9 @@ public:
 		TConstArrayView<UE::CompactBinaryTCP::FMarshalledMessage> GetMessages() const;
 		TArray<UE::CompactBinaryTCP::FMarshalledMessage> ReleaseMessages();
 
+		bool WasCommitted() const;
+		void SetWasCommitted(bool bValue);
+
 		ECookResult GetCookResults() const;
 		void SetCookResults(ECookResult Value);
 
@@ -44,6 +47,7 @@ public:
 		TArray<UE::CompactBinaryTCP::FMarshalledMessage> Messages;
 		const ITargetPlatform* Platform = nullptr;
 		ECookResult CookResults = ECookResult::NotAttempted;
+		bool bWasCommitted = false;
 
 		friend FPackageRemoteResult;
 		friend FPackageResultsMessage;
@@ -181,6 +185,16 @@ inline TConstArrayView<UE::CompactBinaryTCP::FMarshalledMessage>
 FPackageRemoteResult::FPlatformResult::GetMessages() const
 {
 	return Messages;
+}
+
+inline bool FPackageRemoteResult::FPlatformResult::WasCommitted() const
+{
+	return bWasCommitted;
+}
+
+inline void FPackageRemoteResult::FPlatformResult::SetWasCommitted(bool bValue)
+{
+	bWasCommitted = bValue;
 }
 
 inline ECookResult FPackageRemoteResult::FPlatformResult::GetCookResults() const

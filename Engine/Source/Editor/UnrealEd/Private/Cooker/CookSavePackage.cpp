@@ -73,7 +73,6 @@ void UCookOnTheFlyServer::SaveCookedPackage(UE::Cook::FSaveCookedPackageContext&
 
 	Context.SetupPackage();
 
-	ITargetPlatformManagerModule& TPM = GetTargetPlatformManagerRef();
 	TGuardValue<bool> ScopedOutputCookerWarnings(GOutputCookingWarnings, IsCookFlagSet(ECookInitializationFlags::OutputVerboseCookerWarnings));
 	// SavePackage can CollectGarbage, so we need to store the currently-unqueued PackageData in a separate variable that we register for garbage collection
 	TGuardValue<UE::Cook::FPackageData*> ScopedSavingPackageData(SavingPackageData, &Context.PackageData);
@@ -175,11 +174,30 @@ void UCookOnTheFlyServer::SaveCookedPackage(UE::Cook::FSaveCookedPackageContext&
 		*WriteToString<256>(Package->GetFName()), SaveDurationSeconds);
 }
 
+void UCookOnTheFlyServer::CommitUncookedPackage(UE::Cook::FSaveCookedPackageContext& Context)
+{
+	using namespace UE::Cook;
+
+	UPackage* Package = Context.Package;
+	Context.SetupPackage();
+
+	for (int32 PlatformIndex = 0; PlatformIndex < Context.PlatformsForPackage.Num(); ++PlatformIndex)
+	{
+		const ITargetPlatform* TargetPlatform = Context.PlatformsForPackage[PlatformIndex];
+		Context.SetupPlatform(TargetPlatform, PlatformIndex);
+		Context.SavePackageResult = ESavePackageResult::Canceled;
+		Context.FinishPlatform();
+	}
+
+	Context.FinishPackage();
+}
+
 namespace UE::Cook
 {
 
 FSaveCookedPackageContext::FSaveCookedPackageContext(UCookOnTheFlyServer& InCOTFS, UE::Cook::FPackageData& InPackageData,
-	TArrayView<const ITargetPlatform*> InPlatformsForPackage, UE::Cook::FTickStackData& InStackData)
+	TArrayView<const ITargetPlatform*> InPlatformsForPackage, UE::Cook::FTickStackData& InStackData,
+	EReachability InCommitType)
 	: COTFS(InCOTFS)
 	, PackageData(InPackageData)
 	, PlatformsForPackage(InPlatformsForPackage)
@@ -187,8 +205,10 @@ FSaveCookedPackageContext::FSaveCookedPackageContext(UCookOnTheFlyServer& InCOTF
 	, Package(PackageData.GetPackage())
 	, PackageName(Package ? Package->GetName() : FString())
 	, Filename(PackageData.GetFileName().ToString())
+	, CommitType(InCommitType)
 {
 	PlatformDependencies.SetNum(InPlatformsForPackage.Num());
+	check(CommitType == EReachability::Runtime || CommitType == EReachability::Build);
 }
 
 void FSaveCookedPackageContext::SetupPackage()
@@ -196,23 +216,26 @@ void FSaveCookedPackageContext::SetupPackage()
 	check(Package && Package->IsFullyLoaded()); // PackageData should not be in the save state if Package is not fully loaded
 	check(Package->GetPathName().Equals(PackageName)); // We should only be saving outermost packages, so the path name should be the same as the package name
 	check(!Filename.IsEmpty()); // PackageData guarantees FileName is non-empty; if not found it should never make it into save state
-	if (Package->HasAnyPackageFlags(PKG_ReloadingForCooker))
-	{
-		UE_LOG(LogCook, Warning, TEXT("Package %s marked as reloading for cook was requested to save"), *PackageName);
-		UE_LOG(LogCook, Fatal, TEXT("Package %s marked as reloading for cook was requested to save"), *PackageName);
-	}
-
-	SaveFlags = SAVE_KeepGUID | SAVE_Async
-		| (COTFS.IsCookFlagSet(ECookInitializationFlags::Unversioned) ? SAVE_Unversioned : 0);
-	SaveFlags |= COTFS.IsCookFlagSet(ECookInitializationFlags::CookEditorOptional) ? SAVE_Optional : SAVE_None;
-
-	if (COTFS.CookByTheBookOptions->bCookSoftPackageReferences)
-	{
-		SaveFlags |= SAVE_CookSoftPackageReferences;
-	}
-
 	// Use SandboxFile to do path conversion to properly handle sandbox paths (outside of standard paths in particular).
 	Filename = COTFS.ConvertToFullSandboxPath(*Filename, true);
+
+	if (CommitType == EReachability::Runtime)
+	{
+		if (Package->HasAnyPackageFlags(PKG_ReloadingForCooker))
+		{
+			UE_LOG(LogCook, Warning, TEXT("Package %s marked as reloading for cook was requested to save"), *PackageName);
+			UE_LOG(LogCook, Fatal, TEXT("Package %s marked as reloading for cook was requested to save"), *PackageName);
+		}
+
+		SaveFlags = SAVE_KeepGUID | SAVE_Async
+			| (COTFS.IsCookFlagSet(ECookInitializationFlags::Unversioned) ? SAVE_Unversioned : 0);
+		SaveFlags |= COTFS.IsCookFlagSet(ECookInitializationFlags::CookEditorOptional) ? SAVE_Optional : SAVE_None;
+
+		if (COTFS.CookByTheBookOptions->bCookSoftPackageReferences)
+		{
+			SaveFlags |= SAVE_CookSoftPackageReferences;
+		}
+	}
 }
 
 void FSaveCookedPackageContext::SetupPlatform(const ITargetPlatform* InTargetPlatform, int32 InPlatformIndex)
@@ -222,79 +245,103 @@ void FSaveCookedPackageContext::SetupPlatform(const ITargetPlatform* InTargetPla
 	PlatFilename = Filename.Replace(TEXT("[Platform]"), *TargetPlatform->PlatformName());
 	bPlatformSetupSuccessful = false;
 
-	ArchiveCookContext.Emplace(Package,
-		COTFS.IsDirectorCookByTheBook() ? UE::Cook::ECookType::ByTheBook : UE::Cook::ECookType::OnTheFly,
-		COTFS.IsCookingDLC() ? UE::Cook::ECookingDLC::Yes : UE::Cook::ECookingDLC::No,
-		TargetPlatform);
+	if (CommitType == EReachability::Runtime)
+	{
+		ArchiveCookContext.Emplace(Package,
+			COTFS.IsDirectorCookByTheBook() ? UE::Cook::ECookType::ByTheBook : UE::Cook::ECookType::OnTheFly,
+			COTFS.IsCookingDLC() ? UE::Cook::ECookingDLC::Yes : UE::Cook::ECookingDLC::No,
+			TargetPlatform);
 
-	// don't save Editor resources from the Engine if the target doesn't have editoronly data
-	if (COTFS.IsCookFlagSet(ECookInitializationFlags::SkipEditorContent) &&
-		(PackageName.StartsWith(TEXT("/Engine/Editor")) || PackageName.StartsWith(TEXT("/Engine/VREditor"))) &&
-		!TargetPlatform->HasEditorOnlyData())
-	{
-		SavePackageResult = ESavePackageResult::ContainsEditorOnlyData;
-		const TCHAR* RejectedReason = TEXT("EngineEditorContent");
-		if (GCookProgressDisplay & (int32)ECookProgressDisplayMode::Instigators)
+		// don't save Editor resources from the Engine if the target doesn't have editoronly data
+		if (COTFS.IsCookFlagSet(ECookInitializationFlags::SkipEditorContent) &&
+			(PackageName.StartsWith(TEXT("/Engine/Editor")) || PackageName.StartsWith(TEXT("/Engine/VREditor"))) &&
+			!TargetPlatform->HasEditorOnlyData())
 		{
-			UE_LOG(LogCook, Display, TEXT("Cooking %s, Instigator: { %s } -> Rejected %s"), *PackageName,
-				*(PackageData.GetInstigator().ToString()), RejectedReason);
-		}
-		else
-		{
-			UE_LOG(LogCook, Display, TEXT("Cooking %s -> Rejected %s"), *PackageName, RejectedReason);
-		}
-		return;
-	}
-	// Check whether or not game-specific behaviour should prevent this package from being cooked for the target platform
-	else if (!UAssetManager::Get().ShouldCookForPlatform(Package, TargetPlatform))
-	{
-		SavePackageResult = ESavePackageResult::ContainsEditorOnlyData;
-		const TCHAR* RejectedReason = TEXT("NotAssetManagerShouldCookForPlatform");
-		if (GCookProgressDisplay & (int32)ECookProgressDisplayMode::Instigators)
-		{
-			UE_LOG(LogCook, Display, TEXT("Cooking %s, Instigator: { %s } -> Rejected %s"), *PackageName,
-				*(PackageData.GetInstigator().ToString()), RejectedReason);
-		}
-		else
-		{
-			UE_LOG(LogCook, Display, TEXT("Cooking %s -> Rejected %s"), *PackageName, RejectedReason);
-		}
-		return;
-	}
-	// check if this package is unsupported for the target platform (typically plugin content)
-	else
-	{
-		if (TSet<FName>* NeverCookPackages = COTFS.PackageTracker->PlatformSpecificNeverCookPackages.Find(TargetPlatform))
-		{
-			FGenerationHelper* GenerationHelper =
-				PackageData.IsGenerated() ? PackageData.GetParentGenerationHelper() : nullptr;
-
-			if (NeverCookPackages->Find(Package->GetFName()) ||
-				(GenerationHelper && NeverCookPackages->Find(GenerationHelper->GetOwner().GetPackageName())))
+			SavePackageResult = ESavePackageResult::ContainsEditorOnlyData;
+			const TCHAR* RejectedReason = TEXT("EngineEditorContent");
+			if (GCookProgressDisplay & (int32)ECookProgressDisplayMode::Instigators)
 			{
-				SavePackageResult = ESavePackageResult::ContainsEditorOnlyData;
-				const TCHAR* RejectedReason = TEXT("PlatformSpecificNeverCook");
-				if (GCookProgressDisplay & (int32)ECookProgressDisplayMode::Instigators)
+				UE_LOG(LogCook, Display, TEXT("Cooking %s, Instigator: { %s } -> Rejected %s"), *PackageName,
+					*(PackageData.GetInstigator(EReachability::Runtime).ToString()), RejectedReason);
+			}
+			else
+			{
+				UE_LOG(LogCook, Display, TEXT("Cooking %s -> Rejected %s"), *PackageName, RejectedReason);
+			}
+			return;
+		}
+		// Check whether or not game-specific behaviour should prevent this package from being cooked for the target platform
+		else if (!UAssetManager::Get().ShouldCookForPlatform(Package, TargetPlatform))
+		{
+			SavePackageResult = ESavePackageResult::ContainsEditorOnlyData;
+			const TCHAR* RejectedReason = TEXT("NotAssetManagerShouldCookForPlatform");
+			if (GCookProgressDisplay & (int32)ECookProgressDisplayMode::Instigators)
+			{
+				UE_LOG(LogCook, Display, TEXT("Cooking %s, Instigator: { %s } -> Rejected %s"), *PackageName,
+					*(PackageData.GetInstigator(EReachability::Runtime).ToString()), RejectedReason);
+			}
+			else
+			{
+				UE_LOG(LogCook, Display, TEXT("Cooking %s -> Rejected %s"), *PackageName, RejectedReason);
+			}
+			return;
+		}
+		// check if this package is unsupported for the target platform (typically plugin content)
+		else
+		{
+			if (TSet<FName>* NeverCookPackages = COTFS.PackageTracker->PlatformSpecificNeverCookPackages.Find(TargetPlatform))
+			{
+				FGenerationHelper* GenerationHelper =
+					PackageData.IsGenerated() ? PackageData.GetParentGenerationHelper() : nullptr;
+
+				if (NeverCookPackages->Find(Package->GetFName()) ||
+					(GenerationHelper && NeverCookPackages->Find(GenerationHelper->GetOwner().GetPackageName())))
 				{
-					UE_LOG(LogCook, Display, TEXT("Cooking %s, Instigator: { %s } -> Rejected %s"), *PackageName,
-						*(PackageData.GetInstigator().ToString()), RejectedReason);
+					SavePackageResult = ESavePackageResult::ContainsEditorOnlyData;
+					const TCHAR* RejectedReason = TEXT("PlatformSpecificNeverCook");
+					if (GCookProgressDisplay & (int32)ECookProgressDisplayMode::Instigators)
+					{
+						UE_LOG(LogCook, Display, TEXT("Cooking %s, Instigator: { %s } -> Rejected %s"), *PackageName,
+							*(PackageData.GetInstigator(EReachability::Runtime).ToString()), RejectedReason);
+					}
+					else
+					{
+						UE_LOG(LogCook, Display, TEXT("Cooking %s -> Rejected %s"), *PackageName, RejectedReason);
+					}
+					return;
 				}
-				else
-				{
-					UE_LOG(LogCook, Display, TEXT("Cooking %s -> Rejected %s"), *PackageName, RejectedReason);
-				}
-				return;
 			}
 		}
-	}
 
-	const FString FullFilename = FPaths::ConvertRelativePathToFull(PlatFilename);
-	if (FullFilename.Len() >= FPlatformMisc::GetMaxPathLength())
-	{
-		LogCookerMessage(FString::Printf(TEXT("Couldn't save package, filename is too long (%d >= %d): %s"),
-			FullFilename.Len(), FPlatformMisc::GetMaxPathLength(), *FullFilename), EMessageSeverity::Error);
-		SavePackageResult = ESavePackageResult::Error;
-		return;
+		const FString FullFilename = FPaths::ConvertRelativePathToFull(PlatFilename);
+		if (FullFilename.Len() >= FPlatformMisc::GetMaxPathLength())
+		{
+			LogCookerMessage(FString::Printf(TEXT("Couldn't save package, filename is too long (%d >= %d): %s"),
+				FullFilename.Len(), FPlatformMisc::GetMaxPathLength(), *FullFilename), EMessageSeverity::Error);
+			SavePackageResult = ESavePackageResult::Error;
+			return;
+		}
+
+		bEndianSwap = (!TargetPlatform->IsLittleEndian()) ^ (!PLATFORM_LITTLE_ENDIAN);
+
+		if (!TargetPlatform->HasEditorOnlyData())
+		{
+			Package->SetPackageFlags(PKG_FilterEditorOnly);
+		}
+		else
+		{
+			Package->ClearPackageFlags(PKG_FilterEditorOnly);
+		}
+
+		// Set platform-specific save flags
+		FPackagePlatformData& PlatformData = PackageData.FindOrAddPlatformData(TargetPlatform);
+		uint32 PlatformSaveFlagsMask = SAVE_AllowTimeout;
+		SaveFlags = (SaveFlags & ~PlatformSaveFlagsMask);
+		if (!PlatformData.IsSaveTimedOut())
+		{
+			// If we timedout before, do not allow another timeout, otherwise do allow it
+			SaveFlags |= SAVE_AllowTimeout;
+		}
 	}
 
 	if (!bHasDelayLoaded)
@@ -309,21 +356,21 @@ void FSaveCookedPackageContext::SetupPlatform(const ITargetPlatform* InTargetPla
 		bHasDelayLoaded = true;
 	}
 
-	UE_CLOG((GCookProgressDisplay & (int32)ECookProgressDisplayMode::Instigators) && PlatformIndex == 0,
-		LogCook, Display, TEXT("Cooking %s, Instigator: { %s }"),
-		*PackageName, *(PackageData.GetInstigator().ToString()));
-	UE_CLOG(GCookProgressDisplay & (int32)ECookProgressDisplayMode::PackageNames, LogCook, Display,
-		TEXT("Cooking %s"), *PackageName);
-
-	bEndianSwap = (!TargetPlatform->IsLittleEndian()) ^ (!PLATFORM_LITTLE_ENDIAN);
-
-	if (!TargetPlatform->HasEditorOnlyData())
+	if (CommitType == EReachability::Runtime)
 	{
-		Package->SetPackageFlags(PKG_FilterEditorOnly);
+		UE_CLOG((GCookProgressDisplay & (int32)ECookProgressDisplayMode::Instigators) && PlatformIndex == 0,
+			LogCook, Display, TEXT("Cooking %s, Instigator: { %s }"),
+			*PackageName, *(PackageData.GetInstigator(EReachability::Runtime).ToString()));
+		UE_CLOG(GCookProgressDisplay & (int32)ECookProgressDisplayMode::PackageNames, LogCook, Display,
+			TEXT("Cooking %s"), *PackageName);
 	}
 	else
 	{
-		Package->ClearPackageFlags(PKG_FilterEditorOnly);
+		UE_CLOG((GCookProgressDisplay & (int32)ECookProgressDisplayMode::Instigators) && PlatformIndex == 0,
+			LogCook, Display, TEXT("Committing BuildDependencies for %s, Instigator: { %s }"),
+			*PackageName, *(PackageData.GetInstigator(EReachability::Build).ToString()));
+		UE_CLOG(GCookProgressDisplay & (int32)ECookProgressDisplayMode::PackageNames, LogCook, Display,
+			TEXT("Committing BuildDependencies for %s"), *PackageName);
 	}
 
 	CookContext = &COTFS.FindOrCreateSaveContext(TargetPlatform);
@@ -336,15 +383,6 @@ void FSaveCookedPackageContext::SetupPlatform(const ITargetPlatform* InTargetPla
 	if (CookContext->DeterminismManager)
 	{
 		CookContext->DeterminismManager->BeginPackage(Package, TargetPlatform, PackageWriter);
-	}
-	// Set platform-specific save flags
-	FPackagePlatformData& PlatformData = PackageData.FindOrAddPlatformData(TargetPlatform);
-	uint32 PlatformSaveFlagsMask = SAVE_AllowTimeout;
-	SaveFlags = (SaveFlags & ~PlatformSaveFlagsMask);
-	if (!PlatformData.IsSaveTimedOut())
-	{
-		// If we timedout before, do not allow another timeout, otherwise do allow it
-		SaveFlags |= SAVE_AllowTimeout;
 	}
 
 	// Indicate Setup was successful
@@ -362,8 +400,8 @@ void FSaveCookedPackageContext::FinishPlatform()
 	TRACE_CPUPROFILER_EVENT_SCOPE(FSaveCookedPackageContext::FinishPlatform);
 	check(PlatformIndex >= 0 && PlatformDependencies.IsValidIndex(PlatformIndex));
 
-	bool bSuccessful = SavePackageResult.IsSuccessful();
-	ECookResult CookResult = bSuccessful ? ECookResult::Succeeded : ECookResult::Failed;
+	bool bSuccessful = HasSavePackageResult() ? SavePackageResult.IsSuccessful() : false;
+	ECookResult CookResult;
 
 	// Calculate up-to-date assetregistry data for Generator and Generated packages
 	TOptional<TArray<FAssetDependency>> OverridePackageDependencies;
@@ -371,25 +409,34 @@ void FSaveCookedPackageContext::FinishPlatform()
 	TOptional<FAssetPackageData> AssetPackageDataBuffer;
 	TOptional<FAssetPackageData> OverrideAssetPackageData;
 	const FAssetPackageData* AssetPackageData = nullptr;
-	if (TRefCountPtr<FGenerationHelper> GenerationHelper = PackageData.GetGenerationHelper();
-		GenerationHelper)
+	if (CommitType == EReachability::Runtime)
 	{
-		OverridePackageDependencies.Emplace();
-		GenerationHelper->FinishGeneratorPlatformSave(PackageData, PlatformIndex == 0, *OverridePackageDependencies);
+		CookResult = bSuccessful ? ECookResult::Succeeded : ECookResult::Failed;
+
+		if (TRefCountPtr<FGenerationHelper> GenerationHelper = PackageData.GetGenerationHelper();
+			GenerationHelper)
+		{
+			OverridePackageDependencies.Emplace();
+			GenerationHelper->FinishGeneratorPlatformSave(PackageData, PlatformIndex == 0, *OverridePackageDependencies);
+		}
+		else if (TRefCountPtr<FGenerationHelper> ParentGenerationHelper = PackageData.GetParentGenerationHelper();
+			ParentGenerationHelper)
+		{
+			GeneratedResult.Emplace();
+			ParentGenerationHelper->FinishGeneratedPlatformSave(PackageData, *GeneratedResult);
+			OverridePackageDependencies.Emplace(GeneratedResult->PackageDependencies);
+			OverrideAssetPackageData.Emplace(GeneratedResult->AssetPackageData);
+			AssetPackageData = &GeneratedResult->AssetPackageData;
+		}
+		if (!AssetPackageData)
+		{
+			AssetPackageDataBuffer = COTFS.AssetRegistry->GetAssetPackageDataCopy(Package->GetFName());
+			AssetPackageData = AssetPackageDataBuffer.GetPtrOrNull();
+		}
 	}
-	else if (TRefCountPtr<FGenerationHelper> ParentGenerationHelper = PackageData.GetParentGenerationHelper();
-		ParentGenerationHelper)
+	else
 	{
-		GeneratedResult.Emplace();
-		ParentGenerationHelper->FinishGeneratedPlatformSave(PackageData, *GeneratedResult);
-		OverridePackageDependencies.Emplace(GeneratedResult->PackageDependencies);
-		OverrideAssetPackageData.Emplace(GeneratedResult->AssetPackageData);
-		AssetPackageData = &GeneratedResult->AssetPackageData;
-	}
-	if (!AssetPackageData)
-	{
-		AssetPackageDataBuffer = COTFS.AssetRegistry->GetAssetPackageDataCopy(Package->GetFName());
-		AssetPackageData = AssetPackageDataBuffer.GetPtrOrNull();
+		CookResult = ECookResult::NotAttempted;
 	}
 
 	// Commit the saved bytes and the iterative cook data to the PackageWriter
@@ -403,7 +450,8 @@ void FSaveCookedPackageContext::FinishPlatform()
 
 		ICookedPackageWriter::FCommitPackageInfo Info;
 		Info.Attachments = GetCommitAttachments();
-		Info.Status = PackageResultToCommitStatus(SavePackageResult.Result);
+		Info.Status = HasSavePackageResult() ? PackageResultToCommitStatus(SavePackageResult.Result)
+			: IPackageWriter::ECommitStatus::NothingToCook;
 		Info.PackageName = Package->GetFName();
 		Info.PackageHash = AssetPackageData ? AssetPackageData->GetPackageSavedHash() : FIoHash();
 		Info.WriteOptions = GetCommitWriteOptions();
@@ -429,54 +477,67 @@ void FSaveCookedPackageContext::FinishPlatform()
 			COTFS);
 	}
 
-	// If not retrying, mark the package as cooked, either successfully or with failure
-	bool bIsRetryErrorCode = IsRetryErrorCode(SavePackageResult.Result);
-	if (!bIsRetryErrorCode)
+	if (CommitType == EReachability::Runtime)
 	{
-		PackageData.SetPlatformCooked(TargetPlatform, CookResult);
-	}
-
-	// Update flags used to determine garbage collection.
-	if (bSuccessful)
-	{
-		if (bContainsMap)
+		// If not retrying, mark the package as cooked, either successfully or with failure
+		bool bIsRetryErrorCode = IsRetryErrorCode(SavePackageResult.Result);
+		if (!bIsRetryErrorCode)
 		{
-			StackData.ResultFlags |= UCookOnTheFlyServer::COSR_CookedMap;
+			PackageData.SetPlatformCooked(TargetPlatform, CookResult);
 		}
-		else
+
+		// Update flags used to determine garbage collection.
+		if (bSuccessful)
 		{
-			++COTFS.CookedPackageCountSinceLastGC;
-			StackData.ResultFlags |= UCookOnTheFlyServer::COSR_CookedPackage;
+			if (bContainsMap)
+			{
+				StackData.ResultFlags |= UCookOnTheFlyServer::COSR_CookedMap;
+			}
+			else
+			{
+				++COTFS.CookedPackageCountSinceLastGC;
+				StackData.ResultFlags |= UCookOnTheFlyServer::COSR_CookedPackage;
+			}
 		}
-	}
 
-	// Accumulate results for SaveCookedPackage_Finish
-	if (SavePackageResult.Result == ESavePackageResult::Timeout)
+		// Accumulate results for SaveCookedPackage_Finish
+		if (SavePackageResult.Result == ESavePackageResult::Timeout)
+		{
+			PackageData.FindOrAddPlatformData(TargetPlatform).SetSaveTimedOut(true);
+			bHasTimeOut = true;
+		}
+		bAnySaveSucceeded |= bSuccessful;
+
+		bHasRetryErrorCode |= bIsRetryErrorCode;
+
+		ArchiveCookContext.Reset();
+	}
+	else
 	{
-		PackageData.FindOrAddPlatformData(TargetPlatform).SetSaveTimedOut(true);
-		bHasTimeOut = true;
+		PackageData.SetPlatformCommitted(TargetPlatform);
 	}
-	bAnySaveSucceeded |= bSuccessful;
-
-	bHasRetryErrorCode |= bIsRetryErrorCode;
-
-	ArchiveCookContext.Reset();
 	PlatformIndex = -1;
 }
 
 void FSaveCookedPackageContext::FinishPackage()
 {
 	// If any save succeeded, add all dependencies from all platforms to the cook for the platform
-	if (bAnySaveSucceeded && !COTFS.CookByTheBookOptions->bSkipSoftReferences)
+	if (CommitType == EReachability::Build || bAnySaveSucceeded)
 	{
+		bool bAddSoftReferences = CommitType == EReachability::Runtime && bAnySaveSucceeded
+			&& !COTFS.CookByTheBookOptions->bSkipSoftReferences;
+
 		FName PackageFName = Package->GetFName();
 		if (PlatformsForPackage.Num() == 1)
 		{
 			TConstArrayView<const ITargetPlatform*> ReachablePlatforms(&TargetPlatform, 1);
-			for (const TPair<FPackageData*, EInstigator>& DependencyPair : PlatformDependencies[0].RuntimeDependencies)
+			if (bAddSoftReferences)
 			{
-				COTFS.QueueDiscoveredPackage(*DependencyPair.Key,
-					FInstigator(DependencyPair.Value, PackageFName), FDiscoveredPlatformSet(ReachablePlatforms));
+				for (const TPair<FPackageData*, EInstigator>& DependencyPair : PlatformDependencies[0].RuntimeDependencies)
+				{
+					COTFS.QueueDiscoveredPackage(*DependencyPair.Key,
+						FInstigator(DependencyPair.Value, PackageFName), FDiscoveredPlatformSet(ReachablePlatforms));
+				}
 			}
 			for (FPackageData* BuildDependency : PlatformDependencies[0].BuildDependencies)
 			{
@@ -492,14 +553,17 @@ void FSaveCookedPackageContext::FinishPackage()
 				const FPlatformDiscoveryData& DData = PlatformDependencies[LocalIndex];
 				const ITargetPlatform* CurrentPlatform = PlatformsForPackage[LocalIndex];
 
-				// Merge the runtime dependencies for each package into a single QueueDiscoveredPackage call, if possible
-				// It will not be possible if the different platforms have different instigators, so track a list of
-				// platforms for each package for each instigator type.
-				for (const TPair<FPackageData*, EInstigator>& PackagePlatformPair : DData.RuntimeDependencies)
+				if (bAddSoftReferences)
 				{
-					TMap<EInstigator, TArray<const ITargetPlatform*>>& TargetMap =
-						PackagePlatformsForInstigator.FindOrAdd(PackagePlatformPair.Key);
-					TargetMap.FindOrAdd(PackagePlatformPair.Value).Add(CurrentPlatform);
+					// Merge the runtime dependencies for each package into a single QueueDiscoveredPackage call, if possible
+					// It will not be possible if the different platforms have different instigators, so track a list of
+					// platforms for each package for each instigator type.
+					for (const TPair<FPackageData*, EInstigator>& PackagePlatformPair : DData.RuntimeDependencies)
+					{
+						TMap<EInstigator, TArray<const ITargetPlatform*>>& TargetMap =
+							PackagePlatformsForInstigator.FindOrAdd(PackagePlatformPair.Key);
+						TargetMap.FindOrAdd(PackagePlatformPair.Value).Add(CurrentPlatform);
+					}
 				}
 
 				// Merge the build dependencies for each package into a single QueueDiscoveredPackage call.
@@ -523,38 +587,41 @@ void FSaveCookedPackageContext::FinishPackage()
 		}
 	}
 
-	if (COTFS.IsDebugRecordUnsolicited())
+	if (CommitType == EReachability::Runtime)
 	{
-		COTFS.ProcessUnsolicitedPackages();
-		TMap<FPackageData*, EInstigator> AllPlatformDependenciesBuffer;
-		TMap<FPackageData*, EInstigator>* AllPlatformDependencies = &PlatformDependencies[0].RuntimeDependencies;
-		if (PlatformsForPackage.Num() > 1)
+		if (COTFS.IsDebugRecordUnsolicited())
 		{
-			AllPlatformDependencies = &AllPlatformDependenciesBuffer;
-			for (int32 LocalIndex = 0; LocalIndex < PlatformsForPackage.Num(); ++LocalIndex)
+			COTFS.ProcessUnsolicitedPackages();
+			TMap<FPackageData*, EInstigator> AllPlatformDependenciesBuffer;
+			TMap<FPackageData*, EInstigator>* AllPlatformDependencies = &PlatformDependencies[0].RuntimeDependencies;
+			if (PlatformsForPackage.Num() > 1)
 			{
-				AllPlatformDependenciesBuffer.Append(PlatformDependencies[LocalIndex].RuntimeDependencies);
+				AllPlatformDependencies = &AllPlatformDependenciesBuffer;
+				for (int32 LocalIndex = 0; LocalIndex < PlatformsForPackage.Num(); ++LocalIndex)
+				{
+					AllPlatformDependenciesBuffer.Append(PlatformDependencies[LocalIndex].RuntimeDependencies);
+				}
 			}
+
+			FDiagnostics::AnalyzeHiddenDependencies(COTFS, PackageData, PackageData.DetachUnsolicited(),
+				*AllPlatformDependencies, PlatformsForPackage, COTFS.bOnlyEditorOnlyDebug, COTFS.bHiddenDependenciesDebug);
 		}
 
-		FDiagnostics::AnalyzeHiddenDependencies(COTFS, PackageData, PackageData.DetachUnsolicited(),
-			*AllPlatformDependencies, PlatformsForPackage, COTFS.bOnlyEditorOnlyDebug, COTFS.bHiddenDependenciesDebug);
-	}
-
-	if (!bHasRetryErrorCode)
-	{
-		if (COTFS.IsCookOnTheFlyMode() && PackageData.GetUrgency() != EUrgency::Blocking &&
-			(!COTFS.CookOnTheFlyRequestManager || COTFS.CookOnTheFlyRequestManager->ShouldUseLegacyScheduling()))
+		if (!bHasRetryErrorCode)
 		{
-			// this is an unsolicited package
-			if (FPaths::FileExists(Filename))
+			if (COTFS.IsCookOnTheFlyMode() && PackageData.GetUrgency() != EUrgency::Blocking &&
+				(!COTFS.CookOnTheFlyRequestManager || COTFS.CookOnTheFlyRequestManager->ShouldUseLegacyScheduling()))
 			{
-				COTFS.PackageTracker->UnsolicitedCookedPackages.AddCookedPackage(
-					FFilePlatformRequest(PackageData.GetFileName(), EInstigator::Unspecified, PlatformsForPackage));
+				// this is an unsolicited package
+				if (FPaths::FileExists(Filename))
+				{
+					COTFS.PackageTracker->UnsolicitedCookedPackages.AddCookedPackage(
+						FFilePlatformRequest(PackageData.GetFileName(), EInstigator::Unspecified, PlatformsForPackage));
 
 #if DEBUG_COOKONTHEFLY
-				UE_LOG(LogCook, Display, TEXT("UnsolicitedCookedPackages: %s"), *Filename);
+					UE_LOG(LogCook, Display, TEXT("UnsolicitedCookedPackages: %s"), *Filename);
 #endif
+				}
 			}
 		}
 	}
@@ -629,9 +696,9 @@ void FSaveCookedPackageContext::CalculatePlatformRuntimeDependencies()
 	CurrentDependencies.Append(PlatformAgnosticDependencies);
 
 	// Add imports and softobjectpaths from the save to the SaveDependencies for the current Platform and for all Platforms
-	if (COTFS.bSkipOnlyEditorOnly)
+	FName PackageFName = Package->GetFName();
+	if (COTFS.bSkipOnlyEditorOnly && HasSavePackageResult())
 	{
-		FName PackageFName = Package->GetFName();
 		TConstArrayView<const ITargetPlatform*> ReachablePlatforms(&TargetPlatform, 1);
 		for (const TArray<FName>* DependencyNames : { &SavePackageResult.ImportPackages, &SavePackageResult.SoftPackageReferences })
 		{
@@ -675,7 +742,8 @@ void FSaveCookedPackageContext::CalculateCookDependencies(UE::TargetDomain::FGen
 			}
 		}
 		PlatformCookAttachments = UE::TargetDomain::FIncrementalCookAttachments::Collect(Package, TargetPlatform,
-			&SavePackageResult, GeneratedResult, MoveTemp(PlatformRuntimeDependencies));
+			HasSavePackageResult() ? &SavePackageResult : nullptr, GeneratedResult,
+			MoveTemp(PlatformRuntimeDependencies));
 	}
 }
 
@@ -739,6 +807,11 @@ void FSaveCookedPackageContext::AddDependency(TMap<FPackageData*, EInstigator>& 
 	{
 		Existing = EInstigator::SoftDependency;
 	}
+}
+
+bool FSaveCookedPackageContext::HasSavePackageResult() const
+{
+	return CommitType == EReachability::Runtime;
 }
 
 } // namespace UE::Cook

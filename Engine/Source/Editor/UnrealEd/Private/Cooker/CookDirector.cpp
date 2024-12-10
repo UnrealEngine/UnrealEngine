@@ -644,11 +644,16 @@ void FCookDirector::RemoveFromWorker(FPackageData& PackageData)
 	bForceNextHeartbeat = true;
 }
 
-void FCookDirector::BroadcastGeneratorMessage(FGeneratorEventMessage&& Message)
+void FCookDirector::BroadcastMessage(const IMPCollectorMessage& Message, ECookBroadcastTiming Timing)
+{
+	BroadcastMessage(MarshalToCompactBinaryTCP(Message), Timing);
+}
+
+void FCookDirector::BroadcastMessage(UE::CompactBinaryTCP::FMarshalledMessage&& Message, ECookBroadcastTiming Timing)
 {
 	if (bReceivingMessages)
 	{
-		QueuedGeneratorBroadcasts.Add(MoveTemp(Message));
+		QueuedBroadcasts.Emplace(MoveTemp(Message), Timing);
 		return;
 	}
 
@@ -659,7 +664,23 @@ void FCookDirector::BroadcastGeneratorMessage(FGeneratorEventMessage&& Message)
 	TArray<TRefCountPtr<FCookWorkerServer>> LocalRemoteWorkers = CopyRemoteWorkers();
 	for (TRefCountPtr<FCookWorkerServer>& RemoteWorker : LocalRemoteWorkers)
 	{
-		RemoteWorker->AppendMessage(Message, ECookDirectorThread::SchedulerThread);
+		UE::CompactBinaryTCP::FMarshalledMessage CopyMessage(Message);
+		switch (Timing)
+		{
+		case ECookBroadcastTiming::Immediate:
+		{
+			RemoteWorker->SendMessage(MoveTemp(CopyMessage), ECookDirectorThread::SchedulerThread);
+			break;
+		}
+		case ECookBroadcastTiming::AfterAssignPackages:
+		{
+			RemoteWorker->AppendMessage(MoveTemp(CopyMessage), ECookDirectorThread::SchedulerThread);
+			break;
+		}
+		default:
+			checkNoEntry();
+			break;
+		}
 	}
 }
 
@@ -755,11 +776,11 @@ void FCookDirector::TickFromSchedulerThread()
 		}
 		bReceivingMessages = false;
 	}
-	for (FGeneratorEventMessage& Message : QueuedGeneratorBroadcasts)
+	for (TPair<UE::CompactBinaryTCP::FMarshalledMessage, ECookBroadcastTiming>& Pair : QueuedBroadcasts)
 	{
-		BroadcastGeneratorMessage(MoveTemp(Message));
+		BroadcastMessage(MoveTemp(Pair.Key), Pair.Value);
 	}
-	QueuedGeneratorBroadcasts.Empty();
+	QueuedBroadcasts.Empty();
 
 	// Process any queued messages
 	WorkersWithMessage.Empty();
@@ -2274,5 +2295,27 @@ bool FRetractionResultsMessage::TryRead(FCbObjectView Object)
 }
 
 FGuid FRetractionResultsMessage::MessageType(TEXT("CBFB840A4FB94903A757C490514A4B86"));
+
+void FDirectorEventMessage::Write(FCbWriter& Writer) const
+{
+	static_assert(sizeof(EDirectorEvent) <= sizeof(uint8), "We are storing it in a uint8");
+	Writer << "T" << (uint8)Event;
+}
+bool FDirectorEventMessage::TryRead(FCbObjectView Object)
+{
+	bool bOk = true;
+	uint8 EventInt = Object["T"].AsUInt8(static_cast<uint8>(EDirectorEvent::Count));
+	if (EventInt < static_cast<uint8>(EDirectorEvent::Count))
+	{
+		Event = static_cast<EDirectorEvent>(EventInt);
+	}
+	else
+	{
+		bOk = false;
+	}
+	return bOk;
+}
+
+FGuid FDirectorEventMessage::MessageType(TEXT("58A03A38FEE045B08331BB8457AEBE35"));
 
 }

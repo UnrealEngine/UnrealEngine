@@ -208,7 +208,7 @@ void FGenerationHelper::ModifyNumSaved(int32 Delta)
 			{
 				FName PackageName = GetOwner().GetPackageName();
 				FGeneratorEventMessage Message(EGeneratorEvent::AllSavesCompleted, PackageName);
-				COTFS.CookDirector->BroadcastGeneratorMessage(MoveTemp(Message));
+				COTFS.CookDirector->BroadcastMessage(MoveTemp(Message), ECookBroadcastTiming::AfterAssignPackages);
 			}
 			OnAllSavesCompleted(COTFS);
 		}
@@ -771,9 +771,6 @@ bool FGenerationHelper::TryGenerateList()
 	}
 	PackagesToGenerate.Reserve(GeneratorDatas.Num());
 
-	TArray<const ITargetPlatform*, TInlineAllocator<1>> PlatformsToCook;
-	OwnerPackageData.GetPlatformsNeedingCooking(PlatformsToCook);
-
 	NumSaved = 0;
 	for (ICookPackageSplitter::FGeneratedPackage& SplitterData : GeneratorDatas)
 	{
@@ -1049,7 +1046,7 @@ void FGenerationHelper::StartQueueGeneratedPackages(UCookOnTheFlyServer& COTFS)
 
 		FPackageData& OwnerPackageData = GetOwner();
 		TArray<const ITargetPlatform*, TInlineAllocator<1>> PlatformsToCook;
-		OwnerPackageData.GetPlatformsNeedingCooking(PlatformsToCook);
+		OwnerPackageData.GetPlatformsNeedingCommit(PlatformsToCook, COTFS.GetCookPhase());
 
 		int32 NumIterativeUnmodified = 0;
 		int32 NumIterativeModified = 0;
@@ -1178,7 +1175,7 @@ void FGenerationHelper::OnRequestFencePassed(UCookOnTheFlyServer& COTFS)
 		{
 			FName PackageName = GetOwner().GetPackageName();
 			FGeneratorEventMessage Message(EGeneratorEvent::QueuedGeneratedPackagesFencePassed, PackageName);
-			COTFS.CookDirector->BroadcastGeneratorMessage(MoveTemp(Message));
+			COTFS.CookDirector->BroadcastMessage(MoveTemp(Message), ECookBroadcastTiming::AfterAssignPackages);
 		}
 		OnQueuedGeneratedPackagesFencePassed(COTFS);
 	}

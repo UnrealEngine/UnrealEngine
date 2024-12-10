@@ -194,8 +194,10 @@ namespace UE::Cook
 	class ICookOnTheFlyNetworkServer;
 	class IWorkerRequests;
 	enum class ECachedCookedPlatformDataEvent : uint8;
+	enum class ECookPhase : uint8;
 	enum class EPackageState : uint8;
 	enum class EPollStatus : uint8;
+	enum class EReachability : uint8;
 	enum class EStateChangeReason : uint8;
 	enum class ESuppressCookReason : uint8;
 	enum class ESendFlags : uint8;
@@ -499,6 +501,7 @@ private:
 		SaveLimited,	// Process the SaveQueue, stopping when savequeuelength reaches the desired population level
 		Poll,			// Execute pollables which have exceeded their period
 		PollIdle,		// Execute pollables which have exceeded their idle period
+		KickBuildDependencies, // Find all packages that are build dependencies and request them for cook
 		WaitForAsync,	// Sleep for a time slice while we wait for async tasks to complete
 		YieldTick,		// Progress is blocked by an async result. Temporarily exit TickMainCookLoop.
 	};
@@ -541,6 +544,11 @@ private:
 	 * Report the number of requests that were completed (either skipped or successfully saved or failed to save)
 	 */
 	void PumpSaves(UE::Cook::FTickStackData& StackData, uint32 DesiredQueueLength, int32& OutNumPushed, bool& bOutBusy);
+	void PumpRuntimeSaves(UE::Cook::FTickStackData& StackData, uint32 DesiredQueueLength, int32& OutNumPushed, bool& bOutBusy);
+	void PumpBuildDependencySaves(UE::Cook::FTickStackData& StackData, uint32 DesiredQueueLength, int32& OutNumPushed, bool& bOutBusy);
+
+	/** Find all packages that are build dependencies and request them for cook. */
+	void KickBuildDependencies(UE::Cook::FTickStackData& StackData);
 
 	/**
 	 * Inspect the given package and queue it for saving if necessary.
@@ -932,6 +940,7 @@ protected:
 
 private:
 
+	UE::Cook::FInstigator GetInstigator(FName PackageName, UE::Cook::EReachability Reachability);
 	bool PumpHasExceededMaxMemory(uint32& OutResultFlags);
 
 	/**
@@ -1356,6 +1365,7 @@ private:
 
 	/** Cook (save) a package and process the results */
 	void SaveCookedPackage(UE::Cook::FSaveCookedPackageContext& Context);
+	void CommitUncookedPackage(UE::Cook::FSaveCookedPackageContext& Context);
 	/** Helper for package saves using ExternalActors: record ExternalActors for iterative builds. */
 	void RecordExternalActorDependencies(TConstArrayView<FName> ExternalActorDependencies);
 
@@ -1469,6 +1479,9 @@ private:
 	void BroadcastCookStarted();
 	void BroadcastCookFinished();
 
+	/** Returns the current Phase of the cook; this is separate axis of behavior from CookMode. @see ECookPhase. */
+	UE::Cook::ECookPhase GetCookPhase() const;
+
 	static UCookOnTheFlyServer* ActiveCOTFS;
 	uint32		StatLoadedPackageCount = 0;
 	uint32		StatSavedPackageCount = 0;
@@ -1510,6 +1523,11 @@ private:
 	bool bSaveBusy = false;
 	/** We need to track whether the compiler has been inactive for a long time before issuing a warning about it. */
 	bool bShaderCompilerWasActiveeOnPreviousBusyReport = true;
+	/**
+	 * After cooking all requested packages in CookByTheBook we need to search for any build dependencies and request them
+	 * for commit as build dependencies. This bool records whether we have done that for the current session.
+	 */
+	bool bKickedBuildDependencies = false;
 	/**
 	 * If preloading is enabled, we call TryPreload until it returns true before sending the package to LoadReady,
 	 * otherwise we skip TryPreload and it goes immediately.

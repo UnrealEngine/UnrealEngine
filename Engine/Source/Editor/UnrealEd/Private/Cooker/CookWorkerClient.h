@@ -18,6 +18,7 @@ namespace UE::Cook { class IMPCollector; }
 namespace UE::Cook { struct FAbortPackagesMessage; }
 namespace UE::Cook { struct FAssignPackagesMessage; }
 namespace UE::Cook { struct FDirectorConnectionInfo; }
+namespace UE::Cook { struct FDirectorEventMessage; }
 namespace UE::Cook { struct FDiscoveredPackageReplication; }
 namespace UE::Cook { struct FHeartbeatMessage; }
 namespace UE::Cook { struct FInitialConfigMessage; }
@@ -134,6 +135,7 @@ private:
 		FRetractionRequestMessage&& Message);
 	void HandleHeartbeatMessage(FMPCollectorClientMessageContext& Context, bool bReadSuccessful,
 		FHeartbeatMessage&& Message);
+	void HandleDirectorMessage(FDirectorEventMessage&& GeneratorMessage);
 	void HandleGeneratorMessage(FGeneratorEventMessage&& GeneratorMessage);
 
 private:

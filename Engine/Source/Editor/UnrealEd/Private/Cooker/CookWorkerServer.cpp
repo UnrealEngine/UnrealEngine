@@ -697,9 +697,12 @@ void FCookWorkerServer::SendPendingPackages()
 
 	TArray<FAssignPackageData> AssignDatas;
 	AssignDatas.Reserve(PackagesToAssign.Num());
-	TBitArray<> SessionPlatformNeedsCook;
+	TBitArray<> SessionPlatformNeedsCommit;
 	TArray<FPackageDataExistenceInfo> ExistenceInfos;
 	ExistenceInfos.Reserve(PackagesToAssignInfoPackages.Num());
+
+	ECookPhase CookPhase = Director.COTFS.GetCookPhase();
+	EReachability Reachability = CookPhase == ECookPhase::Cook ? EReachability::Runtime : EReachability::Build;
 
 	for (FPackageData* PackageData : PackagesToAssign)
 	{
@@ -707,16 +710,26 @@ void FCookWorkerServer::SendPendingPackages()
 		AssignData.ConstructData = PackageData->CreateConstructData();
 		AssignData.ParentGenerator = PackageData->GetParentGenerator();
 		AssignData.DoesGeneratedRequireGenerator = PackageData->DoesGeneratedRequireGenerator();
-		AssignData.Instigator = PackageData->GetInstigator();
+		AssignData.Reachability = Reachability;
+		AssignData.Instigator = PackageData->GetInstigator(Reachability);
 		AssignData.Urgency = PackageData->GetUrgency();
-		SessionPlatformNeedsCook.Init(false, OrderedSessionPlatforms.Num());
+		SessionPlatformNeedsCommit.Init(false, OrderedSessionPlatforms.Num());
+
 		int32 PlatformIndex = 0;
+		int32 NumNeedCommitPlatforms = 0;
 		for (const ITargetPlatform* SessionPlatform : OrderedSessionPlatforms)
 		{
 			FPackagePlatformData* PlatformData = PackageData->FindPlatformData(SessionPlatform);
-			SessionPlatformNeedsCook[PlatformIndex++] = PlatformData && PlatformData->NeedsCooking(SessionPlatform);
+			if (PlatformData && PlatformData->NeedsCommit(SessionPlatform, CookPhase))
+			{
+				SessionPlatformNeedsCommit[PlatformIndex] = true;
+				++NumNeedCommitPlatforms;
+			}
+			++PlatformIndex;
 		}
-		AssignData.NeedCookPlatforms = FDiscoveredPlatformSet(SessionPlatformNeedsCook);
+		// It should not have been added to PackagesToAssign if there are no platforms to commit
+		check(NumNeedCommitPlatforms > 0);
+		AssignData.NeedCommitPlatforms = FDiscoveredPlatformSet(SessionPlatformNeedsCommit);
 		FAssignPackageExtraData* ExtraData = PackagesToAssignExtraDatas.Find(PackageData);
 		if (ExtraData)
 		{
@@ -897,26 +910,43 @@ void FCookWorkerServer::HandleReceivedPackagePlatformMessages(FPackageData& Pack
 
 void FCookWorkerServer::SendMessage(const IMPCollectorMessage& Message, ECookDirectorThread TickThread)
 {
+	SendMessage(MarshalToCompactBinaryTCP(Message), TickThread);
+}
+
+void FCookWorkerServer::SendMessage(UE::CompactBinaryTCP::FMarshalledMessage&& Message,
+	ECookDirectorThread TickThread)
+{
 	FCommunicationScopeLock ScopeLock(this, TickThread, ETickAction::Tick);
-	SendMessageInLock(Message);
+	SendMessageInLock(MoveTemp(Message));
 }
 
 void FCookWorkerServer::AppendMessage(const IMPCollectorMessage& Message, ECookDirectorThread TickThread)
 {
+	AppendMessage(MarshalToCompactBinaryTCP(Message), TickThread);
+}
+
+void FCookWorkerServer::AppendMessage(UE::CompactBinaryTCP::FMarshalledMessage&& Message,
+	ECookDirectorThread TickThread)
+{
 	FCommunicationScopeLock ScopeLock(this, TickThread, ETickAction::Queue);
-	QueuedMessagesToSendAfterPackagesToAssign.Add(MarshalToCompactBinaryTCP(Message));
+	QueuedMessagesToSendAfterPackagesToAssign.Add(MoveTemp(Message));
 }
 
 void FCookWorkerServer::SendMessageInLock(const IMPCollectorMessage& Message)
 {
+	SendMessageInLock(MarshalToCompactBinaryTCP(Message));
+}
+
+void FCookWorkerServer::SendMessageInLock(UE::CompactBinaryTCP::FMarshalledMessage&& Message)
+{
 	if (TickState.TickAction == ETickAction::Tick)
 	{
-		UE::CompactBinaryTCP::TryWritePacket(Socket, SendBuffer, MarshalToCompactBinaryTCP(Message));
+		UE::CompactBinaryTCP::TryWritePacket(Socket, SendBuffer, MoveTemp(Message));
 	}
 	else
 	{
 		check(TickState.TickAction == ETickAction::Queue);
-		UE::CompactBinaryTCP::QueueMessage(SendBuffer, MarshalToCompactBinaryTCP(Message));
+		UE::CompactBinaryTCP::QueueMessage(SendBuffer, MoveTemp(Message));
 	}
 }
 
@@ -932,7 +962,8 @@ FString WriteCookStatus(FPackageData& PackageData, TConstArrayView<const ITarget
 	{
 		FPackagePlatformData* PlatformData = PackageData.FindPlatformData(TargetPlatform);
 		Result.Appendf(TEXT("[ %s: { Reachable: %s, Cookable: %s, CookResult: %s }, "),
-			*TargetPlatform->PlatformName(), BoolToString(PlatformData && PlatformData->IsReachable()),
+			*TargetPlatform->PlatformName(),
+			BoolToString(PlatformData && PlatformData->IsReachable(EReachability::Runtime)),
 			BoolToString(PlatformData && PlatformData->IsCookable()),
 			(PlatformData ? ::LexToString(PlatformData->GetCookResults()) : TEXT("<NotCooked>")));
 	}
@@ -945,7 +976,7 @@ FString WriteCookStatus(FPackageData& PackageData, TConstArrayView<const ITarget
 	return Result;
 }
 
-TArray<const ITargetPlatform*> GetCookedPlatformListFromPlatformResults(
+TArray<const ITargetPlatform*> GetCommittedPlatformListFromPlatformResults(
 	TConstArrayView<const ITargetPlatform*> OrderedPlatforms,
 	TConstArrayView<FPackageRemoteResult::FPlatformResult> PlatformResults)
 {
@@ -958,7 +989,7 @@ TArray<const ITargetPlatform*> GetCookedPlatformListFromPlatformResults(
 	for (int32 PlatformIndex = 0; PlatformIndex < NumPlatforms; ++PlatformIndex)
 	{
 		const FPackageRemoteResult::FPlatformResult& PlatformResult = PlatformResults[PlatformIndex];
-		if (PlatformResult.GetCookResults() != ECookResult::Invalid)
+		if (PlatformResult.WasCommitted())
 		{
 			PlatformList.Add(OrderedPlatforms[PlatformIndex]);
 		}
@@ -1026,23 +1057,38 @@ void FCookWorkerServer::RecordResults(FPackageResultsMessage& Message)
 					ITargetPlatform* TargetPlatform = OrderedSessionPlatforms[PlatformIndex];
 					FPackageRemoteResult::FPlatformResult& PlatformResult = Result.GetPlatforms()[PlatformIndex];
 					FPackagePlatformData& ExistingData = PackageData->FindOrAddPlatformData(TargetPlatform);
-					if (!ExistingData.NeedsCooking(TargetPlatform))
+					if (ExistingData.IsCommitted())
 					{
-						if (PlatformResult.GetCookResults() != ECookResult::Invalid)
+						if (PlatformResult.WasCommitted())
 						{
 							UE_LOG(LogCook, Display,
-								TEXT("CookWorkerServer %d received FPackageResultsMessage for package %s, platform %s, but that platform has already been cooked. Ignoring the results for that platform."),
+								TEXT("CookWorkerServer %d received FPackageResultsMessage for package %s, platform %s, but that platform has already been committed. Ignoring the results for that platform."),
 								ProfileId, *Result.GetPackageName().ToString(), *TargetPlatform->PlatformName());
 						}
 					}
 					else
 					{
-						if (PlatformResult.GetCookResults() != ECookResult::Invalid)
+						bool bWasCooked = PlatformResult.GetCookResults() != ECookResult::Invalid
+							&& PlatformResult.GetCookResults() != ECookResult::NotAttempted;
+						if (!ExistingData.NeedsCooking(TargetPlatform) && bWasCooked)
 						{
-							PackageData->SetPlatformCooked(TargetPlatform, PlatformResult.GetCookResults());
+							UE_LOG(LogCook, Display,
+								TEXT("CookWorkerServer %d received FPackageResultsMessage for package %s, platform %s, but that platform has already been cooked. Ignoring the results for that platform."),
+								ProfileId, *Result.GetPackageName().ToString(), *TargetPlatform->PlatformName());
 						}
-						HandleReceivedPackagePlatformMessages(*PackageData, TargetPlatform,
-							PlatformResult.ReleaseMessages());
+						else
+						{
+							if (bWasCooked)
+							{
+								PackageData->SetPlatformCooked(TargetPlatform, PlatformResult.GetCookResults());
+							}
+							else if (PlatformResult.WasCommitted())
+							{
+								PackageData->SetPlatformCommitted(TargetPlatform);
+							}
+							HandleReceivedPackagePlatformMessages(*PackageData, TargetPlatform,
+								PlatformResult.ReleaseMessages());
+						}
 					}
 				}
 				COTFS.RecordExternalActorDependencies(Result.GetExternalActorDependencies());
@@ -1091,14 +1137,15 @@ void FCookWorkerServer::RecordResults(FPackageResultsMessage& Message)
 		PackageData->SetWorkerAssignment(FWorkerId::Invalid(), ESendFlags::QueueNone);
 		if (Result.GetSuppressCookReason() == ESuppressCookReason::NotSuppressed)
 		{
-			if (PackageData->GetPlatformsNeedingCookingNum() > 0)
+			ECookPhase CookPhase = COTFS.GetCookPhase();
+			if (PackageData->GetPlatformsNeedingCommitNum(CookPhase) > 0)
 			{
 				TArray<const ITargetPlatform*> Remaining;
-				PackageData->GetPlatformsNeedingCooking(Remaining);
-				UE_LOG(LogCook, Display, TEXT("Package %s was completed by CookWorker %d for platforms { %s }, but it still needs to cook platforms { %s }.")
+				PackageData->GetPlatformsNeedingCommit(Remaining, CookPhase);
+				UE_LOG(LogCook, Display, TEXT("Package %s was completed by CookWorker %d for platforms { %s }, but it still needs to commit platforms { %s }.")
 					TEXT(" Sending it back to the request state."),
 					*PackageData->GetPackageName().ToString(), ProfileId,
-					*PlatformListToString(GetCookedPlatformListFromPlatformResults(OrderedSessionPlatforms, Result.GetPlatforms())),
+					*PlatformListToString(GetCommittedPlatformListFromPlatformResults(OrderedSessionPlatforms, Result.GetPlatforms())),
 					*PlatformListToString(Remaining));
 				PackageData->SendToState(EPackageState::Request, ESendFlags::QueueAddAndRemove, EStateChangeReason::Discovered);
 			}
@@ -1152,6 +1199,8 @@ void FCookWorkerServer::QueueDiscoveredPackage(FDiscoveredPackageReplication&& D
 
 	TArray<const ITargetPlatform*, TInlineAllocator<ExpectedMaxNumPlatforms>> BufferPlatforms;
 	TConstArrayView<const ITargetPlatform*> DiscoveredPlatforms;
+	EReachability DiscoveredReachability =
+		Instigator.Category == EInstigator::BuildDependency ? EReachability::Build : EReachability::Runtime;
 	if (!COTFS.bSkipOnlyEditorOnly)
 	{
 		DiscoveredPlatforms = OrderedSessionAndSpecialPlatforms;
@@ -1159,37 +1208,26 @@ void FCookWorkerServer::QueueDiscoveredPackage(FDiscoveredPackageReplication&& D
 	else
 	{
 		DiscoveredPlatforms = Platforms.GetPlatforms(COTFS, &Instigator, OrderedSessionAndSpecialPlatforms,
-			&BufferPlatforms);
+			DiscoveredReachability, &BufferPlatforms);
 	}
 
-	if (Instigator.Category == EInstigator::BuildDependency)
+	if (Instigator.Category != EInstigator::ForceExplorableSaveTimeSoftDependency &&
+		PackageData.HasReachablePlatforms(DiscoveredReachability, DiscoveredPlatforms))
 	{
-		if (PackageData.IsBuildDependency(DiscoveredPlatforms))
-		{
-			// The CookWorker thought there were some new builddependency platforms, but the Director already knows
-			// about all of them; ignore the report
-			return;
-		}
-	}
-	else if (Instigator.Category != EInstigator::ForceExplorableSaveTimeSoftDependency)
-	{
-		if (PackageData.HasReachablePlatforms(DiscoveredPlatforms))
-		{
-			// The CookWorker thought there were some new reachable platforms, but the Director already knows about
-			// all of them; ignore the report
-			return;
-		}
+		// The CookWorker thought there were some new reachable platforms, but the Director already knows about
+		// all of them; ignore the report
+		return;
 	}
 
 	if (COTFS.bSkipOnlyEditorOnly &&
 		Instigator.Category == EInstigator::Unsolicited &&
 		Platforms.GetSource() == EDiscoveredPlatformSet::CopyFromInstigator &&
-		PackageData.FindOrAddPlatformData(CookerLoadingPlatformKey).IsReachable())
+		PackageData.FindOrAddPlatformData(CookerLoadingPlatformKey).IsReachable(EReachability::Runtime))
 	{
 		// The CookWorker thought this package was new (previously unreachable even by editoronly references),
 		// and it is not marked as a known used-in-game or editor-only issue, so it fell back to reporting it
 		// as used-in-game-because-its-not-a-known-issue (see UCookOnTheFlyServer::ProcessUnsolicitedPackages's
-		// use of PackageData->FindOrAddPlatformData(CookerLoadingPlatformKey).IsReachable()).
+		// use of PackageData->FindOrAddPlatformData(CookerLoadingPlatformKey).IsReachable(EReachability::Runtime)).
 		// But we only do that fall back for unexpected packages not found by the search of editor-only AssetRegistry
 		// dependencies. And this package was found by that search; the director has already marked it as reachable by
 		// editoronly references. Correct the heuristic: ignore the unmarked load because the load is expected as an
@@ -1355,7 +1393,9 @@ void FAssignPackageData::Write(FCbWriter& Writer,
 	Writer << Instigator;
 	Writer << static_cast<uint8>(Urgency);
 	static_assert(sizeof(EUrgency) <= sizeof(uint8), "We are storing it in a uint8");
-	WriteToCompactBinary(Writer, NeedCookPlatforms, OrderedSessionPlatforms);
+	Writer << static_cast<uint8>(Reachability);
+	static_assert(sizeof(EReachability) <= sizeof(uint8), "We are storing it in a uint8");
+	WriteToCompactBinary(Writer, NeedCommitPlatforms, OrderedSessionPlatforms);
 	{
 		Writer.BeginArray();
 		for (const TPair<FName, FAssetPackageData>& Pair : GeneratorPreviousGeneratedPackages)
@@ -1389,7 +1429,16 @@ bool FAssignPackageData::TryRead(FCbFieldView Field, TConstArrayView<const ITarg
 	{
 		bOk = false;
 	}
-	bOk = LoadFromCompactBinary(*It++, NeedCookPlatforms, OrderedSessionPlatforms) & bOk;
+	uint8 ReachabilityInt = It->AsUInt8();
+	if (!(It++)->HasError() && ReachabilityInt < (static_cast<uint8>(EReachability::MaxBit) << 1))
+	{
+		Reachability = static_cast<EReachability>(ReachabilityInt);
+	}
+	else
+	{
+		bOk = false;
+	}
+	bOk = LoadFromCompactBinary(*It++, NeedCommitPlatforms, OrderedSessionPlatforms) & bOk;
 	{
 		FCbFieldView ArrayFieldView = *It++;
 		bool bGeneratorPreviousGeneratedPackagesOk = false;

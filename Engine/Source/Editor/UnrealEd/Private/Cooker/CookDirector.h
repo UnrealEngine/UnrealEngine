@@ -2,11 +2,11 @@
 
 #pragma once
 
-#include "CompactBinaryTCP.h"
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "Containers/Map.h"
 #include "Containers/UnrealString.h"
+#include "Cooker/CompactBinaryTCP.h"
 #include "Cooker/CookSockets.h"
 #include "Cooker/CookTypes.h"
 #include "Cooker/MPCollector.h"
@@ -30,6 +30,7 @@ class UCookOnTheFlyServer;
 namespace UE::Cook { class FCookWorkerServer; }
 namespace UE::Cook { struct FAssignPackageExtraData; }
 namespace UE::Cook { struct FCookWorkerProfileData; }
+namespace UE::Cook { struct FDirectorEventMessage; }
 namespace UE::Cook { struct FGeneratorEventMessage; }
 namespace UE::Cook { struct FGenerationHelper; }
 namespace UE::Cook { struct FHeartbeatMessage; }
@@ -52,6 +53,16 @@ enum class ECookDirectorThread : uint8
 	SchedulerThread,
 	CommunicateThread,
 	Invalid,
+};
+
+/**
+ * Timings for messages sent to CookWorker or CookDirector through the public Broadcast functions.
+ * The timing indicates at which point in the network tick the message should be sent.
+ */
+enum class ECookBroadcastTiming : uint8
+{
+	Immediate,
+	AfterAssignPackages,
 };
 
 /**
@@ -78,10 +89,14 @@ public:
 	void RemoveFromWorker(FPackageData& PackageData);
 
 	/**
-	 * Report EGeneratorEvent::QueuedGeneratedPackagesFencePassed to all CookWorkers so any of them
-	 * waiting on the fence to be passed before clearing their data can clear their data.
+	 * Send a message to all CookWorkers to match a state change on the Director.
+	 * The message will be sent at the time indicated by the Timing argument; either Immediate, before any other messages
+	 * from the director that are triggered after the call, or at the specified later time.
 	 */
-	void BroadcastGeneratorMessage(FGeneratorEventMessage&& Message);
+	void BroadcastMessage(const IMPCollectorMessage& Message,
+		ECookBroadcastTiming Timing = ECookBroadcastTiming::Immediate);
+	void BroadcastMessage(UE::CompactBinaryTCP::FMarshalledMessage&& Message,
+		ECookBroadcastTiming Timing = ECookBroadcastTiming::Immediate);
 
 	/** Periodic tick function. Sends/Receives messages to CookWorkers. */
 	void TickFromSchedulerThread();
@@ -245,7 +260,7 @@ private:
 	TArray<FCookWorkerProfileData> RemoteWorkerProfileDatas;
 	TArray<FPendingConnection> PendingConnections;
 	TUniquePtr<FCookWorkerProfileData> LocalWorkerProfileData;
-	TArray<FGeneratorEventMessage> QueuedGeneratorBroadcasts;
+	TArray<TPair<UE::CompactBinaryTCP::FMarshalledMessage, ECookBroadcastTiming>> QueuedBroadcasts;
 	UCookOnTheFlyServer& COTFS;
 	double WorkersStalledStartTimeSeconds = 0.;
 	double WorkersStalledWarnTimeSeconds = 0.;
@@ -341,6 +356,36 @@ struct FRetractionResultsMessage : public IMPCollectorMessage
 
 public:
 	TArray<FName> ReturnedPackages;
+	static FGuid MessageType;
+};
+
+/** Director status Events that can be broadcast from CookDirector to CookWorkers. */
+enum class EDirectorEvent : uint8
+{
+	KickBuildDependencies,
+	Count,
+};
+/** Message sent from CookDirector to CookWorkers to notify them of an EDirectorEvent. */
+struct FDirectorEventMessage : public IMPCollectorMessage
+{
+	explicit FDirectorEventMessage(EDirectorEvent InEvent = EDirectorEvent::Count)
+		: Event(InEvent)
+	{
+	}
+
+	virtual void Write(FCbWriter& Writer) const override;
+	virtual bool TryRead(FCbObjectView Object) override;
+	virtual FGuid GetMessageType() const override
+	{
+		return MessageType;
+	}
+	virtual const TCHAR* GetDebugName() const override
+	{
+		return TEXT("DirectorEventMessage");
+	}
+
+public:
+	EDirectorEvent Event;
 	static FGuid MessageType;
 };
 

@@ -3,12 +3,12 @@
 #pragma once
 
 #include "AssetRegistry/AssetData.h"
-#include "CompactBinaryTCP.h"
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "Containers/Map.h"
 #include "Containers/RingBuffer.h"
 #include "Containers/Set.h"
+#include "Cooker/CompactBinaryTCP.h"
 #include "Cooker/CookPackageData.h"
 #include "Cooker/CookSockets.h"
 #include "Cooker/CookTypes.h"
@@ -88,11 +88,13 @@ public:
 
 	/** Send the message immediately to the Socket. If cannot complete immediately, it will be finished during Tick. */
 	void SendMessage(const IMPCollectorMessage& Message, ECookDirectorThread TickThread);
+	void SendMessage(UE::CompactBinaryTCP::FMarshalledMessage&& Message, ECookDirectorThread TickThread);
 	/**
 	 * Queue the given message for sending; it will be sent during tick. Only needed for messages that have to be sent
 	 * after queued package assignments or other appended messages.
 	 */
 	void AppendMessage(const IMPCollectorMessage& Message, ECookDirectorThread TickThread);
+	void AppendMessage(UE::CompactBinaryTCP::FMarshalledMessage&& Message, ECookDirectorThread TickThread);
 
 	/** Periodic Tick function to send and receive messages to the Client. */
 	void TickCommunication(ECookDirectorThread TickThread);
@@ -192,6 +194,7 @@ private:
 	void AbortAllAssignmentsInLock(TSet<FPackageData*>& OutPendingPackages, int32 CurrentHeartbeat);
 	/** Send the message immediately to the Socket. If cannot complete immediately, it will be finished during Tick. */
 	void SendMessageInLock(const IMPCollectorMessage& Message);
+	void SendMessageInLock(UE::CompactBinaryTCP::FMarshalledMessage&& Message);
 	/** Send this into the given state. Update any state-dependent variables. */
 	void SendToState(EConnectStatus TargetStatus);
 	/** Close the connection and connection resources to the remote process. Does not kill the process. */
@@ -257,7 +260,8 @@ struct FAssignPackageData
 	FName ParentGenerator;
 	FInstigator Instigator;
 	EUrgency Urgency;
-	FDiscoveredPlatformSet NeedCookPlatforms;
+	EReachability Reachability;
+	FDiscoveredPlatformSet NeedCommitPlatforms;
 	TMap<FName, FAssetPackageData> GeneratorPreviousGeneratedPackages;
 	TArray<UE::CompactBinaryTCP::FMarshalledMessage> PerPackageCollectorMessages;
 	ICookPackageSplitter::EGeneratedRequiresGenerator DoesGeneratedRequireGenerator
@@ -460,8 +464,11 @@ public:
 enum class EGeneratorEvent
 {
 	Invalid,
+	/** Sent from Worker to Director to let the Director know to start waiting for AllSavesCompleted. */
 	QueuedGeneratedPackages,
+	/** Broadcast to Workers so any waiting on the fence to pass before clearing their data can clear their data. */
 	QueuedGeneratedPackagesFencePassed,
+	/** Broadcast to Workers to unconditionally clear their data. */
 	AllSavesCompleted,
 	Num,
 };

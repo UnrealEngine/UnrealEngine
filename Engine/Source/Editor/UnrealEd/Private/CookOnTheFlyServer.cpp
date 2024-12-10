@@ -1237,6 +1237,12 @@ bool UCookOnTheFlyServer::IsCookWorkerMode() const
 	return ::IsCookWorkerMode(CurrentCookMode);
 }
 
+UE::Cook::ECookPhase UCookOnTheFlyServer::GetCookPhase() const
+{
+	using namespace UE::Cook;
+	return !bKickedBuildDependencies ? ECookPhase::Cook : ECookPhase::BuildDependencies;
+}
+
 bool UCookOnTheFlyServer::IsUsingLegacyCookOnTheFlyScheduling() const
 {
 	return CookOnTheFlyRequestManager && CookOnTheFlyRequestManager->ShouldUseLegacyScheduling();
@@ -1434,7 +1440,7 @@ void UCookOnTheFlyServer::RunCookList(ECookListOptions CookListOptions)
 		bool bIncludePackage;
 		if (EnumHasAnyFlags(CookListOptions, ECookListOptions::ShowRejected))
 		{
-			bIncludePackage = PackageData->HasInstigator();
+			bIncludePackage = PackageData->HasInstigator(EReachability::Runtime);
 			if (bIncludePackage)
 			{
 				// Skip printing out a message for external actors
@@ -1466,7 +1472,7 @@ void UCookOnTheFlyServer::RunCookList(ECookListOptions CookListOptions)
 			bRejected ? TEXT("Rejected: ") : TEXT(""),
 			*WriteToString<256>(PackageData->GetPackageName()),
 			bShowInstigators ? TEXT(", Instigator: ") : TEXT(""),
-			bShowInstigators ? *PackageData->GetInstigator().ToString() : TEXT(""));
+			bShowInstigators ? *PackageData->GetInstigator(EReachability::Runtime).ToString() : TEXT(""));
 	}
 }
 
@@ -1561,6 +1567,9 @@ void UCookOnTheFlyServer::TickMainCookLoop(UE::Cook::FTickStackData& StackData)
 			break;
 		case ECookAction::PollIdle:
 			PumpPollables(StackData, true /* bIsIdle */);
+			break;
+		case ECookAction::KickBuildDependencies:
+			KickBuildDependencies(StackData);
 			break;
 		case ECookAction::WaitForAsync:
 			WaitForAsync(StackData);
@@ -2473,6 +2482,11 @@ UCookOnTheFlyServer::ECookAction UCookOnTheFlyServer::DecideNextCookAction(UE::C
 		}
 	}
 
+	if (IsCookByTheBookMode() && GetCookPhase() != ECookPhase::BuildDependencies)
+	{
+		return ECookAction::KickBuildDependencies;
+	}
+
 	if (IsCookOnTheFlyMode() || IsCookWorkerMode())
 	{
 		// These modes are not done until a manual trigger, so continue polling idle
@@ -2586,7 +2600,9 @@ bool UCookOnTheFlyServer::TryCreateRequestCluster(UE::Cook::FPackageData& Packag
 {
 	check(PackageData.IsInProgress()); // This should only be called from Pump functions, and only on in-progress Packages
 	using namespace UE::Cook;
-	if (!PackageData.AreAllReachablePlatformsVisitedByCluster())
+	const EReachability DesiredReachability = GetCookPhase() == ECookPhase::Cook
+		? EReachability::Runtime : EReachability::Build;
+	if (!PackageData.AreAllReachablePlatformsVisitedByCluster(DesiredReachability))
 	{
 		PackageData.SendToState(EPackageState::Request, ESendFlags::QueueAdd, EStateChangeReason::Discovered);
 		return true;
@@ -2603,6 +2619,7 @@ void UCookOnTheFlyServer::PumpRequests(UE::Cook::FTickStackData& StackData, int3
 	FRequestQueue& RequestQueue = PackageDatas->GetRequestQueue();
 	FPackageDataSet& RestartedRequests = RequestQueue.GetRestartedRequests();
 	TRingBuffer<FDiscoveryQueueElement>& DiscoveryQueue = RequestQueue.GetDiscoveryQueue();
+	TRingBuffer<FPackageData*>& BuildDependencyDiscoveryQueue = RequestQueue.GetBuildDependencyDiscoveryQueue();
 	TRingBuffer<FRequestCluster>& RequestClusters = RequestQueue.GetRequestClusters();
 	const FCookerTimer& CookerTimer = StackData.Timer;
 
@@ -2629,7 +2646,7 @@ void UCookOnTheFlyServer::PumpRequests(UE::Cook::FTickStackData& StackData, int3
 				for (FPackageData*& PackageData : RequestsToLoad)
 				{
 					check(PackageData->GetState() == EPackageState::Request);
-					if (PackageData->GetPlatformsNeedingCookingNum() == 0)
+					if (PackageData->GetPlatformsNeedingCommitNum(GetCookPhase()) == 0)
 					{
 						ESuppressCookReason SuppressCookReason = PackageData->HasAnyCookedPlatform() ? ESuppressCookReason::AlreadyCooked :
 							ESuppressCookReason::OnlyEditorOnly;
@@ -2649,15 +2666,46 @@ void UCookOnTheFlyServer::PumpRequests(UE::Cook::FTickStackData& StackData, int3
 		}
 		else if (!RestartedRequests.IsEmpty())
 		{
-			RequestClusters.Add(FRequestCluster(*this, MoveTemp(RestartedRequests)));
+			EReachability ClusterReachability = GetCookPhase() == ECookPhase::Cook
+				? EReachability::Runtime
+				: EReachability::Build;
+			RequestClusters.Add(FRequestCluster(*this, MoveTemp(RestartedRequests), ClusterReachability));
 			RestartedRequests.Empty();
 		}
 		else if (!DiscoveryQueue.IsEmpty())
 		{
-			FRequestCluster Cluster(*this, DiscoveryQueue);
-			if (Cluster.NumPackageDatas() > 0)
+			if (GetCookPhase() == ECookPhase::Cook)
 			{
-				RequestClusters.Add(MoveTemp(Cluster));
+				FRequestCluster Cluster(*this, DiscoveryQueue);
+				if (Cluster.NumPackageDatas() > 0)
+				{
+					RequestClusters.Add(MoveTemp(Cluster));
+				}
+			}
+			else
+			{
+				UE_LOG(LogCook, Warning, TEXT("Packages were added to the runtime discovery queue after starting BuildDependencies phase. Ignoring them.")
+					TEXT(" The first added package: %s"),
+					*DiscoveryQueue.First().PackageData->GetPackageName().ToString());
+				DiscoveryQueue.Empty();
+			}
+		}
+		else if (!BuildDependencyDiscoveryQueue.IsEmpty())
+		{
+			if (GetCookPhase() == ECookPhase::Cook)
+			{
+				UE_LOG(LogCook, Error, TEXT("Packages were added to the build dependency discovery queue before starting BuildDependencies phase. Ignoring them.")
+					TEXT(" The first added package: %s"),
+					*BuildDependencyDiscoveryQueue.First()->GetPackageName().ToString());
+				BuildDependencyDiscoveryQueue.Empty();
+			}
+			else
+			{
+				FRequestCluster Cluster(*this, FRequestCluster::BuildDependencyQueue, BuildDependencyDiscoveryQueue);
+				if (Cluster.NumPackageDatas() > 0)
+				{
+					RequestClusters.Add(MoveTemp(Cluster));
+				}
 			}
 		}
 		else
@@ -2684,10 +2732,10 @@ void UCookOnTheFlyServer::PumpRequests(UE::Cook::FTickStackData& StackData, int3
 		{
 			continue;
 		}
-		if (PackageData->GetPlatformsNeedingCookingNum() == 0)
+		if (PackageData->GetPlatformsNeedingCommitNum(GetCookPhase()) == 0)
 		{
-			ESuppressCookReason SuppressCookReason = PackageData->HasAnyCookedPlatform() ? ESuppressCookReason::AlreadyCooked :
-				ESuppressCookReason::OnlyEditorOnly;
+			ESuppressCookReason SuppressCookReason = PackageData->HasAnyCommittedPlatforms()
+				? ESuppressCookReason::AlreadyCooked : ESuppressCookReason::OnlyEditorOnly;
 			DemoteToIdle(*PackageData, ESendFlags::QueueAdd, SuppressCookReason);
 			continue;
 		}
@@ -2803,13 +2851,13 @@ void UCookOnTheFlyServer::DemoteToIdle(UE::Cook::FPackageData& PackageData, UE::
 			}
 
 			// Reachability: Suppress the diagnostic that were found via cookload reference traversal but are not reachable on the target platforms
-			bPrintDiagnostic &= (PackageData.HasInstigator() || Reason != ESuppressCookReason::OnlyEditorOnly);
+			bPrintDiagnostic &= (PackageData.HasInstigator(EReachability::Runtime) || Reason != ESuppressCookReason::OnlyEditorOnly);
 
 			if (bPrintDiagnostic)
 			{
 				UE_CLOG((GCookProgressDisplay & (int32)ECookProgressDisplayMode::Instigators), LogCook, Display,
 					TEXT("Cooking %s, Instigator: { %s } -> Rejected %s"), *PackageNameStr,
-					*(PackageData.GetInstigator().ToString()), LexToString(Reason));
+					*(PackageData.GetInstigator(EReachability::Runtime).ToString()), LexToString(Reason));
 				UE_CLOG(GCookProgressDisplay & (int32)ECookProgressDisplayMode::PackageNames, LogCook, Display,
 					TEXT("Cooking %s -> Rejected %s"), *PackageNameStr, LexToString(Reason));
 			}
@@ -2983,7 +3031,9 @@ void UCookOnTheFlyServer::LoadPackageInQueue(UE::Cook::FPackageData& PackageData
 			FPackageData& OtherPackageData = PackageDatas->AddPackageDataByPackageNameChecked(LoadedPackage->GetFName());
 			UE_LOG(LogCook, Verbose, TEXT("Request for %s received going to save %s"), *PackageFileName.ToString(),
 				*OtherPackageData.GetFileName().ToString());
-			QueueDiscoveredPackage(OtherPackageData, FInstigator(PackageData.GetInstigator()), EDiscoveredPlatformSet::CopyFromInstigator);
+			QueueDiscoveredPackage(OtherPackageData,
+				FInstigator(EInstigator::ForceExplorableSaveTimeSoftDependency, PackageData.GetPackageName()),
+				EDiscoveredPlatformSet::CopyFromInstigator);
 
 			PackageData.SetPlatformsCooked(PlatformManager->GetSessionPlatforms(), ECookResult::Succeeded);
 			RejectPackageToLoad(PackageData, TEXT("is redirected to another filename"), ESuppressCookReason::Redirected);
@@ -3048,7 +3098,7 @@ void UCookOnTheFlyServer::LoadPackageInQueue(UE::Cook::FPackageData& PackageData
 		}
 	}
 
-	if (PackageData.GetPlatformsNeedingCookingNum() == 0)
+	if (PackageData.GetPlatformsNeedingCommitNum(GetCookPhase()) == 0)
 	{
 		// Already cooked. This can happen if we needed to load a package that was previously cooked and garbage collected because it is a loaddependency of a new request.
 		// Send the package back to idle, nothing further to do with it.
@@ -3081,7 +3131,7 @@ void UCookOnTheFlyServer::RejectPackageToLoad(UE::Cook::FPackageData& PackageDat
 	// make sure this package doesn't exist
 	for (const TPair<const ITargetPlatform*, UE::Cook::FPackagePlatformData>& Pair : PackageData.GetPlatformDatas())
 	{
-		if (Pair.Key == CookerLoadingPlatformKey || !Pair.Value.NeedsCooking(Pair.Key))
+		if (Pair.Key == CookerLoadingPlatformKey || !Pair.Value.NeedsCommit(Pair.Key, GetCookPhase()))
 		{
 			continue;
 		}
@@ -3282,6 +3332,8 @@ void UCookOnTheFlyServer::QueueDiscoveredPackage(UE::Cook::FPackageData& Package
 
 	TArray<const ITargetPlatform*, TInlineAllocator<ExpectedMaxNumPlatforms>> BufferPlatforms;
 	TConstArrayView<const ITargetPlatform*> DiscoveredPlatforms;
+	EReachability DiscoveredReachability =
+		Instigator.Category == EInstigator::BuildDependency ? EReachability::Build : EReachability::Runtime;
 	if (!bSkipOnlyEditorOnly)
 	{
 		BufferPlatforms = PlatformManager->GetSessionPlatforms();
@@ -3291,23 +3343,13 @@ void UCookOnTheFlyServer::QueueDiscoveredPackage(UE::Cook::FPackageData& Package
 	else
 	{
 		DiscoveredPlatforms = ReachablePlatforms.GetPlatforms(*this, &Instigator,
-			TConstArrayView<const ITargetPlatform*>(), &BufferPlatforms);
+			TConstArrayView<const ITargetPlatform*>(), DiscoveredReachability, &BufferPlatforms);
 	}
-	if (Instigator.Category == EInstigator::BuildDependency)
+	if (Instigator.Category != EInstigator::ForceExplorableSaveTimeSoftDependency &&
+		PackageData.HasReachablePlatforms(DiscoveredReachability, DiscoveredPlatforms))
 	{
-		if (PackageData.IsBuildDependency(DiscoveredPlatforms))
-		{
-			// Not a new discovery; ignore
-			return;
-		}
-	}
-	else if (Instigator.Category != EInstigator::ForceExplorableSaveTimeSoftDependency)
-	{
-		if (PackageData.HasReachablePlatforms(DiscoveredPlatforms))
-		{
-			// Not a new discovery; ignore
-			return;
-		}
+		// Not a new discovery; ignore
+		return;
 	}
 
 	if (bHiddenDependenciesDebug)
@@ -3339,17 +3381,7 @@ void UCookOnTheFlyServer::QueueDiscoveredPackageOnDirector(UE::Cook::FPackageDat
 	if (!CookByTheBookOptions->bSkipHardReferences ||
 		(Instigator.Category == EInstigator::GeneratedPackage))
 	{
-		if (Instigator.Category == EInstigator::BuildDependency)
-		{
-			TArray<const ITargetPlatform*, TInlineAllocator<ExpectedMaxNumPlatforms>> BufferPlatforms;
-			TConstArrayView<const ITargetPlatform*> DiscoveredPlatforms = ReachablePlatforms.GetPlatforms(
-				*this, &Instigator, TConstArrayView<const ITargetPlatform*>(), &BufferPlatforms);
-			PackageData.AddBuildDependencyPlatforms(DiscoveredPlatforms, MoveTemp(Instigator));
-		}
-		else
-		{
-			PackageData.QueueAsDiscovered(MoveTemp(Instigator), MoveTemp(ReachablePlatforms), Urgency);
-		}
+		PackageData.QueueAsDiscovered(MoveTemp(Instigator), MoveTemp(ReachablePlatforms), Urgency);
 	}
 }
 
@@ -3422,19 +3454,20 @@ UE::Cook::EPollStatus UCookOnTheFlyServer::QueueGeneratedPackages(UE::Cook::FGen
 	{
 		GenerationHelper.StartQueueGeneratedPackages(*this);
 		TArray<const ITargetPlatform*, TInlineAllocator<ExpectedMaxNumPlatforms>> ReachablePlatforms;
-		PackageData.GetReachablePlatforms(ReachablePlatforms);
+		PackageData.GetReachablePlatforms(EReachability::Runtime, ReachablePlatforms);
 		for (const FCookGenerationInfo& ChildInfo: GenerationHelper.GetPackagesToGenerate())
 		{
 			FPackageData* ChildPackageData = ChildInfo.PackageData;
 			// Set the Instigator now rather than delaying it until the discovery queue is processed.
-			ChildPackageData->SetInstigator(GenerationHelper, FInstigator(EInstigator::GeneratedPackage, OwnerName));
+			ChildPackageData->SetInstigator(GenerationHelper, EReachability::Runtime,
+				FInstigator(EInstigator::GeneratedPackage, OwnerName));
 			// The urgency of generated packages must be at least as high as the generator to satisfy the contract of 
 			// making the generator urgent. By default they are High urgency rather than Normal so that they are saved 
 			// quickly, so that we release the memory used by their generator for them.
 			EUrgency Urgency = PackageData.GetUrgency() > EUrgency::High ? PackageData.GetUrgency() : EUrgency::High;
 
 			// Queue the package for cooking
-			QueueDiscoveredPackage(*ChildPackageData, FInstigator(ChildPackageData->GetInstigator()),
+			QueueDiscoveredPackage(*ChildPackageData, FInstigator(ChildPackageData->GetInstigator(EReachability::Runtime)),
 				EDiscoveredPlatformSet::CopyFromInstigator, Urgency, &GenerationHelper);
 		}
 		GenerationHelper.EndQueueGeneratedPackages(*this);
@@ -4478,21 +4511,27 @@ void UCookOnTheFlyServer::DumpCrashContext(FCrashContextExtendedWriter& Writer)
 void UCookOnTheFlyServer::ProcessUnsolicitedPackages(TArray<FName>* OutDiscoveredPackageNames,
 	TMap<FName, UE::Cook::FInstigator>* OutInstigators)
 {
+	using namespace UE::Cook;
+
 	if (bRunningAsShaderServer)
 	{
 		return;
 	}
 
-	using namespace UE::Cook;
+	if (GetCookPhase() != ECookPhase::Cook)
+	{
+		// We no longer add unsolicited packages to the cook when we have started committing build dependencies
+		return;
+	}
 
-	TMap<FName, UE::Cook::FInstigator> NewPackages = PackageTracker->GetNewPackages();
+	TMap<FName, FInstigator> NewPackages = PackageTracker->GetNewPackages();
 
-	for (TPair<FName, UE::Cook::FInstigator>& PackageWithInstigator : NewPackages)
+	for (TPair<FName, FInstigator>& PackageWithInstigator : NewPackages)
 	{
 		FName PackageName = PackageWithInstigator.Key;
 		FInstigator& Instigator = PackageWithInstigator.Value;
 
-		UE::Cook::FPackageData* PackageData = PackageDatas->TryAddPackageDataByPackageName(PackageName);
+		FPackageData* PackageData = PackageDatas->TryAddPackageDataByPackageName(PackageName);
 		if (!PackageData)
 		{
 			continue; // Getting the PackageData will fail if e.g. it is a script package
@@ -4542,7 +4581,7 @@ void UCookOnTheFlyServer::ProcessUnsolicitedPackages(TArray<FName>* OutDiscovere
 			// Queue it for discovery and do not log a warning about it.
 			QueueDiscoveredPackage(*PackageData, FInstigator(Instigator), EDiscoveredPlatformSet::CopyFromInstigator);
 		}
-		else if (PackageData->FindOrAddPlatformData(CookerLoadingPlatformKey).IsReachable())
+		else if (PackageData->FindOrAddPlatformData(CookerLoadingPlatformKey).IsReachable(EReachability::Runtime))
 		{
 			// This load was expected so we do not need to add a hidden dependency for it.
 			// If we are using legacy WhatGetsCookedRules, queue the package for cooking because it was loaded.
@@ -4573,6 +4612,19 @@ void UCookOnTheFlyServer::ProcessUnsolicitedPackages(TArray<FName>* OutDiscovere
 
 void UCookOnTheFlyServer::PumpSaves(UE::Cook::FTickStackData& StackData, uint32 DesiredQueueLength, int32& OutNumPushed, bool& bOutBusy)
 {
+	if (GetCookPhase() == UE::Cook::ECookPhase::Cook)
+	{
+		PumpRuntimeSaves(StackData, DesiredQueueLength, OutNumPushed, bOutBusy);
+	}
+	else
+	{
+		// After we enter the build dependencies phase, we no longer save packages, we just commit them with dependencies but no cooked data.
+		PumpBuildDependencySaves(StackData, DesiredQueueLength, OutNumPushed, bOutBusy);
+	}
+}
+
+void UCookOnTheFlyServer::PumpRuntimeSaves(UE::Cook::FTickStackData& StackData, uint32 DesiredQueueLength, int32& OutNumPushed, bool& bOutBusy)
+{
 	using namespace UE::Cook;
 	OutNumPushed = 0;
 	bOutBusy = false;
@@ -4600,7 +4652,7 @@ void UCookOnTheFlyServer::PumpSaves(UE::Cook::FTickStackData& StackData, uint32 
 
 		FPoppedPackageDataScope PoppedScope(PackageData);
 		UPackage* Package = PackageData.GetPackage();
-		
+
 		check(Package != nullptr);
 		++HandledCount;
 
@@ -4608,16 +4660,8 @@ void UCookOnTheFlyServer::PumpSaves(UE::Cook::FTickStackData& StackData, uint32 
 		UE_LOG(LogCook, Display, TEXT("Processing save for package %s"), *Package->GetName());
 #endif
 
-		if (PackageTracker->NeverCookPackageList.Contains(Package->GetFName()))
-		{
-			// refuse to save this package, it's clearly one of the undesirables
-			DemoteToIdle(PackageData, ESendFlags::QueueAdd, ESuppressCookReason::NeverCook);
-			++OutNumPushed;
-			continue;
-		}
-
 		// Cook only the session platforms that have not yet been cooked for the given package
-		PackageData.GetPlatformsNeedingCooking(PlatformsForPackage);
+		PackageData.GetPlatformsNeedingCommit(PlatformsForPackage, GetCookPhase());
 		if (PlatformsForPackage.Num() == 0)
 		{
 			// We've already saved all possible platforms for this package; this should not be possible.
@@ -4774,7 +4818,7 @@ void UCookOnTheFlyServer::PumpSaves(UE::Cook::FTickStackData& StackData, uint32 
 			}
 		}
 
- 		FSaveCookedPackageContext Context(*this, PackageData, PlatformsForPackage, StackData);
+		FSaveCookedPackageContext Context(*this, PackageData, PlatformsForPackage, StackData, EReachability::Runtime);
 		SaveCookedPackage(Context);
 		if (Context.bHasTimeOut)
 		{
@@ -4805,6 +4849,126 @@ void UCookOnTheFlyServer::PumpSaves(UE::Cook::FTickStackData& StackData, uint32 
 #if ENABLE_LOW_LEVEL_MEM_TRACKER
 		FLowLevelMemTracker::Get().UpdateStatsPerFrame();
 #endif
+	}
+}
+
+void UCookOnTheFlyServer::PumpBuildDependencySaves(UE::Cook::FTickStackData& StackData, uint32 DesiredQueueLength, int32& OutNumPushed, bool& bOutBusy)
+{
+	using namespace UE::Cook;
+	OutNumPushed = 0;
+	bOutBusy = false;
+
+	UE_SCOPED_HIERARCHICAL_COOKTIMER(SavingPackages);
+	check(IsInGameThread());
+	ON_SCOPE_EXIT
+	{
+		PumpHasExceededMaxMemory(StackData.ResultFlags);
+	};
+
+	// Commit as many packages as we can during our time slice
+	FPackageDataQueue& SaveQueue = PackageDatas->GetSaveQueue();
+	TArray<const ITargetPlatform*, TInlineAllocator<ExpectedMaxNumPlatforms>> PlatformsForPackage;
+	COOK_STAT(DetailedCookStats::PeakSaveQueueSize = FMath::Max(DetailedCookStats::PeakSaveQueueSize, SaveQueue.Num()));
+	while (SaveQueue.Num() > static_cast<int32>(DesiredQueueLength))
+	{
+		FPackageData& PackageData(*SaveQueue.PopFrontValue());
+		if (TryCreateRequestCluster(PackageData))
+		{
+			continue;
+		}
+
+		FPoppedPackageDataScope PoppedScope(PackageData);
+		UPackage* Package = PackageData.GetPackage();
+
+		check(Package != nullptr);
+
+		// Commit only the session platforms that are requested and have not yet been committed
+		PackageData.GetPlatformsNeedingCommit(PlatformsForPackage, GetCookPhase());
+		if (PlatformsForPackage.Num() == 0)
+		{
+			// We've already committed all possible platforms for this package; this should not be possible.
+			// All places that add a package to the save queue check for existence of incomplete platforms before adding
+			UE_LOG(LogCook, Warning, TEXT("Package '%s' in SaveQueue has no more platforms left to commit; this should not be possible!"),
+				*PackageData.GetFileName().ToString());
+			DemoteToIdle(PackageData, ESendFlags::QueueAdd, ESuppressCookReason::AlreadyCooked);
+			++OutNumPushed;
+			continue;
+		}
+
+		if (StackData.Timer.IsActionTimeUp())
+		{
+			SaveQueue.AddFront(&PackageData);
+			return;
+		}
+
+		FSaveCookedPackageContext Context(*this, PackageData, PlatformsForPackage, StackData, EReachability::Build);
+		CommitUncookedPackage(Context);
+		if (Context.bHasTimeOut)
+		{
+			// Timeouts can occur because of new objects created during the save, so we need to update our object cache,
+			// so we call ReleaseCookedPlatformData and ClearObjectCache to clear it and recache on next attempt.
+			check(PackageData.GetState() == EPackageState::SaveActive);
+			SaveQueue.Add(&PackageData);
+			continue;
+		}
+
+		PromoteToSaveComplete(PackageData, ESendFlags::QueueAdd);
+		++OutNumPushed;
+#if ENABLE_LOW_LEVEL_MEM_TRACKER
+		FLowLevelMemTracker::Get().UpdateStatsPerFrame();
+#endif
+	}
+}
+
+void UCookOnTheFlyServer::KickBuildDependencies(UE::Cook::FTickStackData& StackData)
+{
+	using namespace UE::Cook;
+
+	check(!IsCookWorkerMode()); // KickBuildDependencies should only be called on the Director.
+	if (CookDirector)
+	{
+		CookDirector->BroadcastMessage(FDirectorEventMessage(EDirectorEvent::KickBuildDependencies));
+	}
+	bKickedBuildDependencies = true;
+
+	if (!bHybridIterativeEnabled)
+	{
+		// Uncooked BuildDependencies are not committed in legacy cooks that are not using IncrementalCook
+		return;
+	}
+
+	// Switch to turn off the commit of uncooked build dependencies, in case it causes a performance problem.
+	constexpr bool bCommitUncookedBuildDependenciesEnabled = true;
+	if (!bCommitUncookedBuildDependenciesEnabled)
+	{
+		return;
+	}
+
+	FRequestQueue& RequestQueue = PackageDatas->GetRequestQueue();
+	// KickBuildDependencies is only called when !RequestQueue.HasRequestsToExplore(). We rely on that and give a warning
+	// during BuildDependencies phase if it is ever non-empty.
+	check(RequestQueue.GetDiscoveryQueue().IsEmpty());
+
+	TArray<FPackageData*> BuildPackages;
+	PackageDatas->LockAndEnumeratePackageDatas([&BuildPackages](FPackageData* PackageData)
+		{
+			// KickBuildDependencies is only called when no packages are in progress.
+			check(!PackageData->IsInProgress());
+			for (const TPair<const ITargetPlatform*, FPackagePlatformData>& PlatformPair :
+				PackageData->GetPlatformDatas())
+			{
+				const FPackagePlatformData& PlatformData = PlatformPair.Value;
+				if (PlatformData.IsReachable(EReachability::Build) && !PlatformData.IsCommitted())
+				{
+					BuildPackages.Add(PackageData);
+					break;
+				}
+			}
+		});
+	if (!BuildPackages.IsEmpty())
+	{
+		UE_LOG(LogCook, Display, TEXT("UncookedBuildDependencies: Queueing %d packages for load-only commit."), BuildPackages.Num());
+		PackageDatas->GetRequestQueue().GetBuildDependencyDiscoveryQueue().MoveAppendRange(BuildPackages.GetData(), BuildPackages.Num());
 	}
 }
 
@@ -6011,6 +6175,7 @@ void UCookOnTheFlyServer::InitializeSession()
 
 	NumObjectsHistory.Initialize(GUObjectArray.GetObjectArrayNumMinusAvailable());
 	VirtualMemoryHistory.Initialize(FPlatformMemory::GetStats().UsedVirtual);
+	bKickedBuildDependencies = false;
 }
 
 bool UCookOnTheFlyServer::Exec_Editor(class UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar)
@@ -6097,6 +6262,11 @@ bool UCookOnTheFlyServer::Exec_Editor(class UWorld* InWorld, const TCHAR* Cmd, F
 
 UE::Cook::FInstigator UCookOnTheFlyServer::GetInstigator(FName PackageName)
 {
+	return GetInstigator(PackageName, UE::Cook::EReachability::All);
+}
+
+UE::Cook::FInstigator UCookOnTheFlyServer::GetInstigator(FName PackageName, UE::Cook::EReachability Reachability)
+{
 	using namespace UE::Cook;
 
 	FPackageData* PackageData = PackageDatas->FindPackageDataByPackageName(PackageName);
@@ -6104,7 +6274,7 @@ UE::Cook::FInstigator UCookOnTheFlyServer::GetInstigator(FName PackageName)
 	{
 		return FInstigator(EInstigator::NotYetRequested);
 	}
-	return PackageData->GetInstigator();
+	return PackageData->GetInstigator(Reachability);
 }
 
 TArray<UE::Cook::FInstigator> UCookOnTheFlyServer::GetInstigatorChain(FName PackageName)
@@ -6122,7 +6292,7 @@ TArray<UE::Cook::FInstigator> UCookOnTheFlyServer::GetInstigatorChain(FName Pack
 			Result.Add(FInstigator(EInstigator::NotYetRequested));
 			return Result;
 		}
-		const FInstigator& Last = Result.Add_GetRef(PackageData->GetInstigator());
+		const FInstigator& Last = Result.Add_GetRef(PackageData->GetInstigator(EReachability::All));
 		bool bGetNext = false;
 		switch (Last.Category)
 		{
@@ -9019,34 +9189,11 @@ void UCookOnTheFlyServer::CookByTheBookFinishedInternal()
 	check(IsInSession());
 	check(PackageDatas->GetRequestQueue().IsEmpty());
 	check(PackageDatas->GetRequestQueue().GetDiscoveryQueue().IsEmpty());
+	check(PackageDatas->GetRequestQueue().GetBuildDependencyDiscoveryQueue().IsEmpty());
 	check(PackageDatas->GetAssignedToWorkerSet().IsEmpty());
 	check(PackageDatas->GetLoadQueue().IsEmpty());
 	check(PackageDatas->GetSaveQueue().IsEmpty());
 	check(PackageDatas->GetSaveStalledSet().IsEmpty());
-
-	if (bHybridIterativeEnabled)
-	{
-		// Report the packages that are build dependencies and that were not saved
-		// TODO: cook these packages instead of just reporting them
-		TArray<FPackageData*> UncookedBuildDependencies;
-		PackageDatas->LockAndEnumeratePackageDatas([&UncookedBuildDependencies](FPackageData* PackageData)
-			{
-				for (const TPair<const ITargetPlatform*, FPackagePlatformData>& PlatformPair :
-					PackageData->GetPlatformDatas())
-				{
-					const FPackagePlatformData& Data = PlatformPair.Value;
-					if (Data.IsBuildDependency())
-					{
-						if (!Data.IsCookAttempted())
-						{
-							UncookedBuildDependencies.Add(PackageData);
-							break;
-						}
-					}
-				}
-			});
-		UE_LOG(LogCook, Display, TEXT("UncookedBuildDependencies: %d packages."), UncookedBuildDependencies.Num());
-	}
 
 	TArray<FPackageData*> DanglingGenerationHelpers;
 	PackageDatas->LockAndEnumeratePackageDatas([&DanglingGenerationHelpers](FPackageData* PackageData)
@@ -9172,7 +9319,7 @@ void UCookOnTheFlyServer::CookByTheBookFinishedInternal()
 		{
 			UE_SCOPED_HIERARCHICAL_COOKTIMER(CalculateReferencedSet);
 
-			PackageDatas->GetCookedPackagesForPlatform(TargetPlatform, CookedPackageDatas, IgnorePackageDatas);
+			PackageDatas->GetCommittedPackagesForPlatform(TargetPlatform, CookedPackageDatas, IgnorePackageDatas);
 
 			if (IsCookingDLC())
 			{
@@ -9485,7 +9632,8 @@ TMap<FName, TSet<FName>> UCookOnTheFlyServer::BuildMapDependencyGraph(const ITar
 	TMap<FName, TSet<FName>> MapDependencyGraph;
 
 	TArray<UE::Cook::FPackageData*> PlatformCookedPackages;
-	PackageDatas->GetCookedPackagesForPlatform(TargetPlatform, PlatformCookedPackages, PlatformCookedPackages);
+	TArray<UE::Cook::FPackageData*> FailedPackages;
+	PackageDatas->GetCommittedPackagesForPlatform(TargetPlatform, PlatformCookedPackages, FailedPackages);
 
 	// assign chunks for all the map packages
 	for (const UE::Cook::FPackageData* const CookedPackage : PlatformCookedPackages)
@@ -9560,7 +9708,7 @@ void UCookOnTheFlyServer::GenerateCachedEditorThumbnails()
 			TArray<UE::Cook::FPackageData*> CookedPackages;
 			{
 				TArray<UE::Cook::FPackageData*> FailedPackages;
-				PackageDatas->GetCookedPackagesForPlatform(Platform, CookedPackages, FailedPackages);
+				PackageDatas->GetCommittedPackagesForPlatform(Platform, CookedPackages, FailedPackages);
 			}
 
 			for (const UE::Cook::FPackageData* const CookedPackage : CookedPackages)
@@ -9699,6 +9847,7 @@ void UCookOnTheFlyServer::CancelAllQueues()
 		DemoteToIdle(*PackageData, ESendFlags::QueueAddAndRemove, ESuppressCookReason::CookCanceled);
 	}
 	RequestQueue.GetDiscoveryQueue().Empty();
+	RequestQueue.GetBuildDependencyDiscoveryQueue().Empty();
 	TRingBuffer<FRequestCluster>& RequestClusters = RequestQueue.GetRequestClusters();
 	for (FRequestCluster& RequestCluster : RequestClusters)
 	{
@@ -9749,7 +9898,7 @@ void UCookOnTheFlyServer::ResetCook(TConstArrayView<TPair<const ITargetPlatform*
 
 	PackageDatas->LockAndEnumeratePackageDatas([TargetPlatforms](UE::Cook::FPackageData* PackageData)
 	{
-		PackageData->FindOrAddPlatformData(CookerLoadingPlatformKey).ResetReachable();
+		PackageData->FindOrAddPlatformData(CookerLoadingPlatformKey).ResetReachable(EReachability::All);
 
 		for (const TPair<const ITargetPlatform*, bool>& Pair : TargetPlatforms)
 		{
@@ -9758,8 +9907,7 @@ void UCookOnTheFlyServer::ResetCook(TConstArrayView<TPair<const ITargetPlatform*
 			if (PlatformData)
 			{
 				bool bResetResults = Pair.Value;
-				PlatformData->ResetReachable();
-				PlatformData->SetIsBuildDependency(false);
+				PlatformData->ResetReachable(EReachability::All);
 				if (bResetResults)
 				{
 					PackageData->ClearCookResults(TargetPlatform);
@@ -10230,7 +10378,7 @@ UE::Cook::FCookSavePackageContext* UCookOnTheFlyServer::CreateSaveContext(const 
 					UClass* Class = Cast<UClass>(Object);
 					if (Class && Class->IsNative() && SuppressedNativeScriptPackages.Contains(Class->GetPackage()->GetFName()))
 					{
-						FInstigator Instigator = GetInstigator(ValidationContext.Package->GetFName());
+						FInstigator Instigator = GetInstigator(ValidationContext.Package->GetFName(), EReachability::Runtime);
 						bool bIsError = true;
 						if (Instigator.Category == EInstigator::StartupPackage)
 						{

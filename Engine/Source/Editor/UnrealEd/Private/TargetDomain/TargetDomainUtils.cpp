@@ -39,7 +39,7 @@ namespace UE::TargetDomain
 {
 
 // Change TargetDomainVersion to a new guid when all TargetDomain keys in an incremental cook need to be invalidated
-FGuid TargetDomainVersion(TEXT("C9B0281696234067A3A888CEEAAA50F9"));
+FGuid TargetDomainVersion(0xD5476CB0, 0xD7D4482F, 0x966DC671, 0xBBA1BC40);
 
 // Bump CookDependenciesVersion version when the serialization of CookDependencies has changed and we want to add
 // backwards compatibility rather than invalidating everything.
@@ -109,6 +109,11 @@ bool FCookDependencies::IsValid() const
 	return bValid;
 }
 
+bool FCookDependencies::HasSaveResults() const
+{
+	return bHasSaveResults;
+}
+
 bool FCookDependencies::HasKeyMatch(const FAssetPackageData* OverrideAssetPackageData)
 {
 	if (!bValid)
@@ -124,6 +129,7 @@ bool FCookDependencies::HasKeyMatch(const FAssetPackageData* OverrideAssetPackag
 		ECurrentKeyResult Result = TryCalculateCurrentKey(OverrideAssetPackageData);
 		if (Result != ECurrentKeyResult::Success)
 		{
+			CurrentKey.Reset();
 			return false;
 		}
 	}
@@ -365,6 +371,7 @@ FCookDependencies FCookDependencies::Collect(UPackage* Package, const ITargetPla
 
 	FCookDependencies Result;
 	Result.PackageName = Package->GetFName();
+	Result.bHasSaveResults = SaveResult != nullptr;
 	enum class EBuildDependency
 	{
 		PackageOnly,
@@ -736,6 +743,13 @@ bool LoadFromCompactBinary(FCbObjectView ObjectView, UE::TargetDomain::FCookDepe
 				return false;
 			}
 		}
+		if (FieldView.GetName().Equals(UTF8TEXTVIEW("HasSaveResults")))
+		{
+			if (!LoadFromCompactBinary(FieldView++, Dependencies.bHasSaveResults))
+			{
+				return false;
+			}
+		}
 		if (FieldView.GetName().Equals(UTF8TEXTVIEW("BuildPackageDependencies")))
 		{
 			if (!LoadFromCompactBinary(FieldView++, Dependencies.BuildPackageDependencies))
@@ -812,6 +826,7 @@ FCbWriter& operator<<(FCbWriter& Writer, const UE::TargetDomain::FCookDependenci
 	Writer.BeginObject();
 	Writer << "Version" << CookDependenciesVersion;
 	Writer << "StoredKey" << CookDependencies.StoredKey;
+	Writer << "HasSaveResults" << CookDependencies.bHasSaveResults;
 	if (!CookDependencies.BuildPackageDependencies.IsEmpty())
 	{
 		Writer << "BuildPackageDependencies" << CookDependencies.BuildPackageDependencies;

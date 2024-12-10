@@ -31,6 +31,7 @@ class ICookedPackageWriter;
 class ITargetPlatform;
 class UCookOnTheFlyServer;
 namespace UE::Cook { class FRequestQueue; }
+namespace UE::Cook { enum class EReachability : uint8; }
 namespace UE::Cook { struct FDiscoveryQueueElement; }
 namespace UE::Cook { struct FFilePlatformRequest; }
 namespace UE::Cook { struct FPackageData; }
@@ -49,9 +50,15 @@ class FRequestCluster
 {
 public:
 	FRequestCluster(UCookOnTheFlyServer& COTFS, TArray<FFilePlatformRequest>&& InRequests);
-	FRequestCluster(UCookOnTheFlyServer& COTFS, FPackageDataSet&& InRequests);
+	FRequestCluster(UCookOnTheFlyServer& COTFS, FPackageDataSet&& InRequests, EReachability InExploreReachability);
 	FRequestCluster(UCookOnTheFlyServer& COTFS, TRingBuffer<FDiscoveryQueueElement>& DiscoveryQueue);
 	FRequestCluster(FRequestCluster&&) = default;
+	enum EBuildDependencyQueueConstructorType
+	{
+		BuildDependencyQueue
+	};
+	FRequestCluster(UCookOnTheFlyServer& COTFS, EBuildDependencyQueueConstructorType,
+		TRingBuffer<FPackageData*>& BuildDependencyDiscoveryQueue);
 
 	/**
 	 * Calculate the information needed to create a PackageData, and transitive search dependencies for all requests.
@@ -204,16 +211,32 @@ private:
 	/** How much traversal the GraphSearch should do based on settings for the entire cook. */
 	enum class ETraversalTier
 	{
-		/** Do not fetch any edgedata. Used on CookWorkers; the director already did the fetch. */
-		None,
 		/**
-		 * Fetch the edgedata and use it for ancillary calculation like updating whether a package is iteratively
-		 * unmodified. Do not explore the discovered dependencies.
+		 * Do not fetch any edgedata, do not evaluate skippability. Mark each input vertex as should-be-cooked.
+		 * Used on CookWorkers when saving runtime packages.
 		 */
-		FetchEdgeData,
-		/** Fetch the edgedata, update ancillary calculations, and explore the discovered dependencies. */
-		FollowDependencies,
-		All=FollowDependencies,
+		MarkForRuntime,
+		/**
+		 * Do not fetch any edgedata, do not evaluate skippability. Mark each input vertex as should-be-committed.
+		 * Used on CookWorkers when committing build dependencies without saving them.
+		 */
+		MarkForBuildDependency,
+		/**
+		 * Mark vertices as skippable if they have uptodate dependencies, even without a saveresult. 
+		 * Explore dependencies necessary for evaluating modification status, otherwise do not explore dependencies.
+		 */
+		BuildDependencies,
+		/**
+		 * Mark vertices as skippable only if they have uptodate dependencies and a saveresult.
+		 * Explore dependencies necessary for evaluating modification status, otherwise do not explore dependencies.
+		 * Used when traversing runtime packages to save, with debug cooking flag such as -cooksinglepackagenorefs.
+		 */
+		RuntimeVisitVertices,
+		/**
+		 * Mark vertices as skippable only if they have uptodate dependencies and a saveresult. Explore runtime dependencies
+		 * and add them to the cluster. Used when traversing runtime packages to save on the cookdirector.
+		 */
+		RuntimeFollowDependencies,
 	};
 
 	/**
@@ -226,12 +249,12 @@ private:
 	struct FGraphSearch
 	{
 	public:
-		FGraphSearch(FRequestCluster& InCluster, ETraversalTier TraversalTier);
+		FGraphSearch(FRequestCluster& InCluster);
 		~FGraphSearch();
 
 		// All public functions are callable only from the process thread
 		/** Skip the entire GraphSearch and just visit the Cluster's current OwnedPackageDatas. */
-		void VisitWithoutDependencies();
+		void VisitWithoutFetching();
 		/** Start a search from the Cluster's current OwnedPackageDatas. */
 		void StartSearch();
 		void OnNewReachablePlatforms(FPackageData* PackageData);
@@ -254,8 +277,10 @@ private:
 		// Scratch data structures used to avoid dynamic allocations; lifetime of each use is only on the stack
 		struct FScratchPlatformDependencyBits
 		{
-			TBitArray<> HasPlatformByIndex;
-			EInstigator InstigatorType = EInstigator::SoftDependency;
+			TBitArray<> HasRuntimePlatformByIndex;
+			TBitArray<> HasBuildPlatformByIndex;
+			EInstigator InstigatorType = EInstigator::InvalidCategory;
+			EInstigator BuildInstigatorType = EInstigator::InvalidCategory;
 		};
 		struct FExploreEdgesContext
 		{
@@ -319,7 +344,8 @@ private:
 		void VisitVertex(FVertexData& VertexData);
 		/** Calculate and store the vertex's PackageData's cookability for the platform. */
 		void VisitVertexForPlatform(FVertexData& VertexData, const ITargetPlatform* Platform,
-			FPackagePlatformData& PlatformData, ESuppressCookReason& AccumulatedSuppressCookReason);
+			EReachability ClusterReachability, FPackagePlatformData& PlatformData,
+			ESuppressCookReason& AccumulatedSuppressCookReason);
 		void ResolveTransitiveBuildDependencyCycle();
 
 		/** Find or add a Vertex for PackageName. If PackageData is provided, use it, otherwise look it up. */
@@ -357,7 +383,6 @@ private:
 		// Variables that are read-only during multithreading
 		TArray<FFetchPlatformData> FetchPlatforms;
 		FRequestCluster& Cluster;
-		ETraversalTier TraversalTier = ETraversalTier::All;
 
 		// Variables that are accessible only from the Process thread
 		/** A set of stack and scratch variables used when calculating and exploring the edges of a vertex. */
@@ -390,23 +415,23 @@ private:
 		bool IsValid() const;
 		/** The package's SuppressCookReason, either NotSuppressed or a reason it was suppressed. */
 		ESuppressCookReason GetSuppressReason() const;
-		/** Whether the package was marked as cooked for any platform by this cluster. */
-		bool WasMarkedCooked() const;
+		/** Whether the package was marked as committed for any platform by this cluster. */
+		bool WasMarkedSkipped() const;
 		/** Whether the values indicate the package should be added to the cluster's PackagesToMarkNotInProgress. */
 		bool ShouldMarkNotInProgress() const;
 
 		void SetValid();
 		void SetSuppressReason(ESuppressCookReason Value);
-		void SetWasMarkedCooked(bool bValue);
+		void SetWasMarkedSkipped(bool bValue);
 
 	private:
 		ESuppressCookReason SuppressCookReason = ESuppressCookReason::NotSuppressed;
 		bool bValid = false;
-		bool bWasMarkedCooked = false;
+		bool bWasMarkedSkipped = false;
 	};
 
 private:
-	explicit FRequestCluster(UCookOnTheFlyServer& COTFS);
+	FRequestCluster(UCookOnTheFlyServer& COTFS, EReachability ExploreReachability);
 	void ReserveInitialRequests(int32 RequestNum);
 	void PullIntoCluster(FPackageData& PackageData);
 	void FetchPackageNames(const FCookerTimer& CookerTimer, bool& bOutComplete);
@@ -415,12 +440,26 @@ private:
 	bool IsIncrementalCook() const;
 	void SetPackageDataSuppressReason(FPackageData& PackageData, ESuppressCookReason Reason,
 		bool* bOutExisted = nullptr);
-	void SetPackageDataWasMarkedCooked(FPackageData& PackageData, bool bValue, bool* bOutExisted = nullptr);
+	void SetPackageDataWasMarkedSkipped(FPackageData& PackageData, bool bValue, bool* bOutExisted = nullptr);
 	void IsRequestCookable(const ITargetPlatform* TargetPlatform, FName PackageName, FPackageData& PackageData,
 		ESuppressCookReason& OutReason, bool& bOutCookable, bool& bOutExplorable);
 	static void IsRequestCookable(const ITargetPlatform* TargetPlatform, FName PackageName, FPackageData& PackageData,
 		UCookOnTheFlyServer& InCOTFS, FStringView InDLCPath, ESuppressCookReason& OutReason, bool& bOutCookable,
 		bool& bOutExplorable);
+	/**
+	 * TraversalTier property: runtime dependencies of visited vertices should be explored and their targets
+	 * added to the cluster.
+	 */
+	bool TraversalExploreRuntimeDependencies();
+	/**
+	 * TraversalTier property: True if we need to test packages for iteratively skippable, false if we don't.
+	 */
+	bool TraversalExploreIncremental();
+	/**
+	 * TraversalTier property: True if we are marking packages as should-be-saved for runtime, false if
+	 * we are committing packages just to record CookDependencies instead of saving them for runtime.
+	 */
+	bool TraversalMarkCookable();
 
 	TArray<FFilePlatformRequest> FilePlatformRequests;
 	/**
@@ -439,6 +478,7 @@ private:
 	FPackageTracker& PackageTracker;
 	FBuildDefinitions& BuildDefinitions;
 	int32 PackagesToMarkNotInProgressCount = 0;
+	ETraversalTier TraversalTier = ETraversalTier::RuntimeFollowDependencies;
 	bool bAllowHardDependencies = true;
 	bool bAllowSoftDependencies = true;
 	bool bErrorOnEngineContentUse = false;
@@ -469,15 +509,15 @@ inline ESuppressCookReason FRequestCluster::FProcessingFlags::GetSuppressReason(
 	return SuppressCookReason;
 }
 
-inline bool FRequestCluster::FProcessingFlags::WasMarkedCooked() const
+inline bool FRequestCluster::FProcessingFlags::WasMarkedSkipped() const
 {
-	return bWasMarkedCooked;
+	return bWasMarkedSkipped;
 }
 
 inline bool FRequestCluster::FProcessingFlags::ShouldMarkNotInProgress() const
 {
 	return bValid & 
-		((SuppressCookReason != ESuppressCookReason::NotSuppressed) | bWasMarkedCooked);
+		((SuppressCookReason != ESuppressCookReason::NotSuppressed) | bWasMarkedSkipped);
 }
 
 inline void FRequestCluster::FProcessingFlags::SetValid()
@@ -490,9 +530,9 @@ inline void FRequestCluster::FProcessingFlags::SetSuppressReason(ESuppressCookRe
 	SuppressCookReason = Value;
 }
 
-inline void FRequestCluster::FProcessingFlags::SetWasMarkedCooked(bool bValue)
+inline void FRequestCluster::FProcessingFlags::SetWasMarkedSkipped(bool bValue)
 {
-	bWasMarkedCooked = bValue;
+	bWasMarkedSkipped = bValue;
 }
 
 inline int32 FRequestCluster::FGraphSearch::NumFetchPlatforms() const

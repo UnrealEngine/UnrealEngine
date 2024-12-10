@@ -1221,6 +1221,7 @@ static UE::Cook::ECookResult DiskSizeToCookResult(int64 DiskSize)
 	switch (DiskSize)
 	{
 	case -2: return UE::Cook::ECookResult::NeverCookPlaceholder;
+	case -3: return UE::Cook::ECookResult::NotAttempted;
 	default: return UE::Cook::ECookResult::Failed;
 	}
 }
@@ -1231,6 +1232,7 @@ static int64 CookResultToDiskSize(UE::Cook::ECookResult CookResult)
 	{
 	case UE::Cook::ECookResult::Succeeded: return 0;
 	case UE::Cook::ECookResult::NeverCookPlaceholder: return -2;
+	case UE::Cook::ECookResult::NotAttempted: return -3;
 	default: return -1;
 	}
 }
