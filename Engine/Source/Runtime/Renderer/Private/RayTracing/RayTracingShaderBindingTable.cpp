@@ -507,6 +507,7 @@ void FRayTracingShaderBindingTable::FlushAllocationsToClear(FRHICommandList& RHI
 		for (uint32 RangeIndex = 0; RangeIndex < Allocation->NumRecords; ++RangeIndex)
 		{
 			FRayTracingLocalShaderBindings& RecordBindingToClear = LocalBindings[LocalBindingIndex++];
+			RecordBindingToClear = FRayTracingLocalShaderBindings();
 			RecordBindingToClear.RecordIndex = Allocation->BaseRecordIndex + RangeIndex;
 			RecordBindingToClear.BindingType = ERayTracingLocalShaderBindingType::Clear;
 		}

@@ -2335,16 +2335,24 @@ void FVulkanCommandListContext::RHISetBindingsOnShaderBindingTable(FRHIShaderBin
 		{
 			const FVulkanRayTracingGeometry* Geometry = ResourceCast(Binding.Geometry);
 
-			SetRayTracingHitGroup( 
-				ShaderTable, Binding.RecordIndex,
-				Pipeline, Binding.ShaderIndexInPipeline,
-				Geometry, Binding.SegmentIndex,
-				Binding.NumUniformBuffers,
-				Binding.UniformBuffers,
-				Binding.LooseParameterDataSize,
-				Binding.LooseParameterData,
-				Binding.UserData,
-				Context.WorkerIndex);
+			if (Binding.BindingType != ERayTracingLocalShaderBindingType::Clear)
+			{
+				SetRayTracingHitGroup(
+					ShaderTable, Binding.RecordIndex,
+					Pipeline, Binding.ShaderIndexInPipeline,
+					Geometry, Binding.SegmentIndex,
+					Binding.NumUniformBuffers,
+					Binding.UniformBuffers,
+					Binding.LooseParameterDataSize,
+					Binding.LooseParameterData,
+					Binding.UserData,
+					Context.WorkerIndex);
+			}
+			else
+			{
+				// Only transient SBT support for Vulkan right now (otherwise hit record data might need to be cleared)
+				check(ShaderTable->GetInitializer().Lifetime == ERayTracingShaderBindingTableLifetime::Transient);
+			}
 		}
 		else if (BindingType == ERayTracingBindingType::CallableShader)
 		{
