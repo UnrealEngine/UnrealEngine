@@ -20,6 +20,8 @@
 #include "MovieSceneSection.h"
 #include "EditorModeManager.h"
 #include "EditMode/ControlRigEditMode.h"
+#include "Math/KeyBlendingFunctions.h"
+#include "Math/CurveBlending.h"
 
 #define LOCTEXT_NAMESPACE "ControlRigTweenWidget"
 
@@ -28,7 +30,7 @@
 * FAnimSliderKeySelection
 *
 */
-
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 FAnimSliderKeySelection::FContiguousKeys::FContiguousKeys(const TArray<FKeyHandle>& AllKeyHandles, const TArray<FKeyPosition>& AllKeyPositions, const TArray<int32>& InContiguousKeyIndices)
 {
 	Indices.Reset();
@@ -103,6 +105,7 @@ bool FAnimSliderKeySelection::Setup(const TWeakPtr<ISequencer>& InSequencer)
 	}
 	return (KeyMap.Num() > 0);
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 bool FAnimSliderObjectSelection::Setup(TWeakPtr<ISequencer>& InSequencer, TWeakPtr<FControlRigEditMode>& InEditMode)
 {
@@ -111,6 +114,7 @@ bool FAnimSliderObjectSelection::Setup(TWeakPtr<ISequencer>& InSequencer, TWeakP
 	return Setup(ControlRigs, InSequencer);
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 void FAnimSliderKeySelection::GetMapOfContiguousKeys()
 {
 	TArray<FKeyHandle> AllKeyHandles;
@@ -177,6 +181,7 @@ void FAnimSliderKeySelection::GetMapOfContiguousKeys()
 		}
 	}
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 /**
 *
@@ -468,11 +473,30 @@ bool FAnimSliderObjectSelection::Setup(const TArray<UControlRig*>& SelectedContr
 * 
 */
 
+static TSharedPtr<FCurveEditor> GetCurveEditor(const TWeakPtr<ISequencer>& InSequencer)
+{
+	using namespace UE::Sequencer;
+	
+	if (const TSharedPtr<ISequencer> Sequencer = InSequencer.Pin())
+	{
+		const TSharedPtr<FSequencerEditorViewModel> SequencerViewModel = InSequencer.Pin()->GetViewModel();
+		const FCurveEditorExtension* CurveEditorExtension = SequencerViewModel->CastDynamic<FCurveEditorExtension>();
+		check(CurveEditorExtension);
+		return CurveEditorExtension->GetCurveEditor();
+	}
+	return nullptr;
+}
+
 bool FBaseAnimSlider::Setup(TWeakPtr<ISequencer>& InSequencer, TWeakPtr<FControlRigEditMode>& InEditMode)
 {
-	KeySelection.KeyMap.Reset();
+	using namespace UE::TweeningUtilsEditor;
+	
+	const TSharedPtr<FCurveEditor> CurveEditor = GetCurveEditor(InSequencer);
+	
+	ContiguousKeySelection = CurveEditor ? FContiguousKeyMapping(*CurveEditor) : FContiguousKeyMapping{};
 	ObjectSelection.ChannelsArray.Reset();
-	if (KeySelection.Setup(InSequencer) == false)
+	
+	if (ContiguousKeySelection.KeyMap.Num() == 0)
 	{
 		return ObjectSelection.Setup(InSequencer, InEditMode);
 	}
@@ -487,59 +511,24 @@ bool FBaseAnimSlider::Setup(TWeakPtr<ISequencer>& InSequencer, TWeakPtr<FControl
 
 bool FBasicBlendSlider::Blend(TWeakPtr<ISequencer>& InSequencer, const double BlendValue)
 {
-	if (InSequencer.IsValid() == false)
+	using namespace UE::CurveEditor;
+
+	if (!InSequencer.IsValid())
 	{
 		return false;
 	}
 	const ISequencer* Sequencer = InSequencer.Pin().Get();
-
-	bool bDidBlend = false;
-
-	if (KeySelection.KeyMap.Num() > 0)
+	const TSharedPtr<FCurveEditor> CurveEditor = GetCurveEditor(InSequencer);
+	
+	if (ContiguousKeySelection.KeyMap.Num() > 0 && ensure(CurveEditor))
 	{
-		TArray<FKeyHandle> KeyHandles;
-		TArray<FKeyPosition> KeyPositions;
-		for (TPair<FCurveModelID, FAnimSliderKeySelection::FContiguousKeysArray>& KeysArray : KeySelection.KeyMap)
+		return UE::TweeningUtilsEditor::BlendCurves(BlendValue, *CurveEditor, ContiguousKeySelection, [this](const UE::TweeningUtilsEditor::FKeyBlendInfo& InBlendInfo)
 		{
-			if (FCurveModel* Curve = KeySelection.CurveEditor->FindCurve(KeysArray.Key))
-			{
-				Curve->Modify();
-				for (FAnimSliderKeySelection::FContiguousKeys& Keys : KeysArray.Value.KeysArray)
-				{
-					const int32 PreviousIndex = Keys.PreviousIndex != INDEX_NONE ? Keys.PreviousIndex : Keys.Indices[0];
-					const double PreviousTime = KeysArray.Value.AllKeyPositions[PreviousIndex].InputValue;
-					const double PreviousValue = KeysArray.Value.AllKeyPositions[PreviousIndex].OutputValue;
-					const int32 NextIndex = Keys.NextIndex != INDEX_NONE ? Keys.NextIndex : Keys.Indices[Keys.Indices.Num() - 1];
-					const double NextTime = KeysArray.Value.AllKeyPositions[NextIndex].InputValue;
-					const double NextValue = KeysArray.Value.AllKeyPositions[NextIndex].OutputValue;
-
-					const int32 NumIndices = Keys.Indices.Num();
-					KeyHandles.SetNum(NumIndices);
-					KeyPositions.SetNum(NumIndices);
-					const double FirstValue = KeysArray.Value.AllKeyPositions[Keys.Indices[0]].OutputValue;
-					const double LastValue = KeysArray.Value.AllKeyPositions[Keys.Indices[Keys.Indices.Num() -1]].OutputValue;
-					FBlendStruct BlendStruct(KeysArray.Value.AllKeyPositions, Keys.Indices);
-					int32 CurrentIndex = 0;
-					for (int32 Index = 0; Index < NumIndices; ++Index)
-					{
-						const int32& KeyIndex = Keys.Indices[Index];
-						KeyHandles[Index] = KeysArray.Value.AllKeyHandles[KeyIndex];
-						const double CurrentValue = KeysArray.Value.AllKeyPositions[KeyIndex].OutputValue;
-						const double CurrentTime = KeysArray.Value.AllKeyPositions[KeyIndex].InputValue;
-						BlendStruct.SetValues(PreviousTime, PreviousValue, CurrentTime, CurrentValue,
-							NextTime, NextValue, BlendValue, FirstValue, LastValue, CurrentIndex);
-						++CurrentIndex;
-						double NewValue = DoBlend(BlendStruct);
-						KeyPositions[Index] = FKeyPosition(KeysArray.Value.AllKeyPositions[KeyIndex].InputValue, NewValue);
-					}
-					Curve->SetKeyPositions(KeyHandles, KeyPositions);
-					bDidBlend = true;
-				}
-			}
-		}
-		return bDidBlend;
+			return DoBlend(InBlendInfo);
+		});
 	}
 
+	bool bDidBlend = false;
 	const FFrameTime FrameTime = Sequencer->GetLocalTime().Time;
 	const FFrameRate TickResolution = Sequencer->GetFocusedTickResolution();
 
@@ -549,7 +538,7 @@ bool FBasicBlendSlider::Blend(TWeakPtr<ISequencer>& InSequencer, const double Bl
 		const TArray<FKeyPosition> AllKeyPositions;
 		const TArray <int32> Indices;
 		const int32 CurrentIndex = -1;
-		FBlendStruct BlendStruct(AllKeyPositions, Indices);
+		UE::TweeningUtilsEditor::FKeyBlendInfo BlendStruct(AllKeyPositions, Indices);
 
 		for (const FAnimSliderObjectSelection::FObjectChannels& ObjectChannels : ObjectSelection.ChannelsArray)
 		{
@@ -595,12 +584,9 @@ bool FBasicBlendSlider::Blend(TWeakPtr<ISequencer>& InSequencer, const double Bl
 *
 */
 
-double FControlsToTween::DoBlend(const FBlendStruct& BlendStruct)
+double FControlsToTween::DoBlend(const UE::TweeningUtilsEditor::FKeyBlendInfo& InBlendInfo)
 {
-	//clasic tween will move all to same location, not based on current time at all just blend and values
-	const double NormalizedBlendValue = (BlendStruct.BlendValue + 1.0f) * 0.5f;
-	const double Value = BlendStruct.PreviousValue + (BlendStruct.NextValue - BlendStruct.PreviousValue) * (NormalizedBlendValue);
-	return Value;
+	return Blend_ControlsToTween(InBlendInfo);
 }
 
 FText FControlsToTween::GetText() const
@@ -630,25 +616,9 @@ bool FControlsToTween::Setup(TWeakPtr<ISequencer>& InSequencer, TWeakPtr<FContro
 */
 
 
-double FPushPullSlider::DoBlend(const FBlendStruct& BlendStruct)
+double FPushPullSlider::DoBlend(const UE::TweeningUtilsEditor::FKeyBlendInfo& InBlendInfo)
 {
-	if (FMath::IsNearlyEqual(BlendStruct.NextTime, BlendStruct.PreviousTime))
-	{
-		return BlendStruct.CurrentValue;
-	}
-	const double T = (BlendStruct.CurrentTime - BlendStruct.PreviousTime) / (BlendStruct.NextTime - BlendStruct.PreviousTime);
-	const double ValueAtT = BlendStruct.PreviousValue + T * (BlendStruct.NextValue - BlendStruct.PreviousValue);
-	double NewValue;
-	if (BlendStruct.BlendValue < 0.0)
-	{
-		NewValue = BlendStruct.CurrentValue + (-1.0 * BlendStruct.BlendValue) * (ValueAtT - BlendStruct.CurrentValue);
-	}
-	else
-	{
-		const double AmplifyValueAtT = BlendStruct.CurrentValue + (BlendStruct.CurrentValue - ValueAtT);
-		NewValue = BlendStruct.CurrentValue + BlendStruct.BlendValue * (AmplifyValueAtT - BlendStruct.CurrentValue);
-	}
-	return NewValue;
+	return Blend_PushPull(InBlendInfo);
 }
 
 FText FPushPullSlider::GetText() const
@@ -668,18 +638,9 @@ FText FPushPullSlider::GetTooltipText() const
 *
 */
 
-double FBlendNeighborSlider::DoBlend(const FBlendStruct& BlendStruct)
+double FBlendNeighborSlider::DoBlend(const UE::TweeningUtilsEditor::FKeyBlendInfo& InBlendInfo)
 {
-	double NewValue = BlendStruct.CurrentValue;
-	if (BlendStruct.BlendValue < 0.0)
-	{
-		NewValue = BlendStruct.CurrentValue + (-1.0 * BlendStruct.BlendValue) * (BlendStruct.PreviousValue - BlendStruct.CurrentValue);
-	}
-	else
-	{
-		NewValue = BlendStruct.CurrentValue + BlendStruct.BlendValue * (BlendStruct.NextValue - BlendStruct.CurrentValue);
-	}
-	return NewValue;
+	return Blend_Neighbor(InBlendInfo);
 }
 
 FText FBlendNeighborSlider::GetText() const
@@ -698,18 +659,9 @@ FText FBlendNeighborSlider::GetTooltipText() const
 *
 */
 
-double FBlendRelativeSlider::DoBlend(const FBlendStruct& BlendStruct)
+double FBlendRelativeSlider::DoBlend(const UE::TweeningUtilsEditor::FKeyBlendInfo& InBlendInfo)
 {
-	double NewValue = BlendStruct.CurrentValue;
-	if (BlendStruct.BlendValue < 0.0)
-	{
-		NewValue = BlendStruct.CurrentValue + (-1.0 * BlendStruct.BlendValue) * (BlendStruct.PreviousValue - BlendStruct.FirstValue);
-	}
-	else
-	{
-		NewValue = BlendStruct.CurrentValue + BlendStruct.BlendValue * (BlendStruct.NextValue - BlendStruct.LastValue);
-	}
-	return NewValue;
+	return Blend_Relative(InBlendInfo);
 }
 
 FText FBlendRelativeSlider::GetText() const
@@ -722,67 +674,9 @@ FText FBlendRelativeSlider::GetTooltipText() const
 	return LOCTEXT("BlendRelativeSliderTooltip", "Blend relative to the next or previous value for selected keys or objects");
 }
 
-/*
-*
-*  Blend To Ease Slider
-*
-*/
-namespace BlendToEase
-{ 
-static float ExpIn(float InTime)
+double FBlendToEaseSlider::DoBlend(const UE::TweeningUtilsEditor::FKeyBlendInfo& InBlendInfo)
 {
-	return FMath::Pow(2, 10 * (InTime - 1.f));
-}
-static float ExpOut(float InTime)
-{
-	return 1.f - ExpIn(1.f - InTime);
-}
-
-static float SCurve(float X, float Slope, float Width, float Height, float XShift, float YShift)
-{
-	if (X > (XShift + Width))
-	{
-		return(Height + YShift);
-	}
-	else if (X < XShift)
-	{
-		return YShift;
-	}
-
-	float Val = Height * (FMath::Pow((X - XShift), Slope) / (FMath::Pow(X - XShift, Slope) + FMath::Pow((Width - (X - XShift)), Slope))) + YShift;
-	return Val;
-}
-}
-
-double FBlendToEaseSlider::DoBlend(const FBlendStruct& BlendStruct)
-{
-	if (FMath::IsNearlyEqual(BlendStruct.NextTime, BlendStruct.PreviousTime))
-	{
-		return BlendStruct.CurrentValue;
-	}
-	const double Source = BlendStruct.CurrentValue;
-	const double FullTimeDiff = BlendStruct.NextTime - BlendStruct.PreviousTime;
-	const double AbsValue = FMath::Abs(BlendStruct.BlendValue);
-	const double X = BlendStruct.CurrentTime - BlendStruct.PreviousTime;
-	const double Ratio = X / FullTimeDiff;
-	double Shift = 0.0, Delta = 0.0, Base = 0.0;
-	if (BlendStruct.BlendValue > 0)
-	{
-		Shift = -1.0;
-		Delta = BlendStruct.NextValue - Source;
-		Base = Source;
-	}
-	else
-	{
-		Shift = 0.0;
-		Delta = Source - BlendStruct.PreviousValue;
-		Base = BlendStruct.PreviousValue;
-	}
-	const double Slope = 5.0 * AbsValue;
-	const double EaseY = BlendToEase::SCurve(Ratio, Slope, 2.0, 2.0, Shift, Shift);
-	const double NewValue = Base + (Delta * EaseY);
-	
-	return NewValue;
+	return Blend_Ease(InBlendInfo);
 }
 
 FText FBlendToEaseSlider::GetText() const
@@ -801,21 +695,9 @@ FText FBlendToEaseSlider::GetTooltipText() const
 *
 */
 
-double FSmoothRoughSlider::DoBlend(const FBlendStruct& BlendStruct)
+double FSmoothRoughSlider::DoBlend(const UE::TweeningUtilsEditor::FKeyBlendInfo& InBlendInfo)
 {
-	double PrevVal = BlendStruct.CurrentIndex > 0 ? BlendStruct.AllKeyPositions[BlendStruct.Indices[BlendStruct.CurrentIndex - 1]].OutputValue : BlendStruct.PreviousValue;
-	double CurVal = BlendStruct.CurrentValue;
-	double NextVal = BlendStruct.CurrentIndex < BlendStruct.Indices.Num() - 1 ? BlendStruct.AllKeyPositions[BlendStruct.Indices[BlendStruct.CurrentIndex + 1]].OutputValue : BlendStruct.NextValue;
-	double NewValue = (PrevVal * 0.25 + CurVal * 0.5 + NextVal * 0.25);
-	if (BlendStruct.BlendValue < 0.0)
-	{
-		NewValue = BlendStruct.CurrentValue + (-1.0 * BlendStruct.BlendValue) * (NewValue - BlendStruct.CurrentValue);
-	}
-	else
-	{
-		NewValue = BlendStruct.CurrentValue + BlendStruct.BlendValue * (BlendStruct.CurrentValue - NewValue);
-	}
-	return NewValue;
+	return Blend_SmoothRough(InBlendInfo);
 }
 
 FText FSmoothRoughSlider::GetText() const

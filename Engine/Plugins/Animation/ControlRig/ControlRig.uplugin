@@ -37,6 +37,10 @@
 		{
 			"Name": "SequencerScripting",
 			"Enabled": true
+		},
+		{
+			"Name": "TweeningUtils",
+			"Enabled": true
 		}
 	],
 	"Modules" :

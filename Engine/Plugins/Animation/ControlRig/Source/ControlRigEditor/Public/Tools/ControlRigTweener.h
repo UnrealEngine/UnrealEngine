@@ -7,6 +7,7 @@
 #include "Curves/KeyHandle.h"
 #include "CurveDataAbstraction.h"
 #include "CurveModel.h"
+#include "Math/ContiguousKeyMapping.h"
 
 struct FMovieSceneFloatChannel;
 struct FMovieSceneDoubleChannel;
@@ -15,11 +16,12 @@ class ISequencer;
 struct FRigControl;
 class UMovieSceneSection;
 class FCurveEditor;
+namespace UE::TweeningUtilsEditor { struct FKeyBlendInfo; }
 
 /*
 * Contains the selection state for a set of keys to blend with the anim slider
 */
-struct FAnimSliderKeySelection
+struct UE_DEPRECATED(5.6, "Use FContiguousKeyMapping from CurveEditor instead.") FAnimSliderKeySelection
 {
 	//list of keys in a row
 	struct FContiguousKeys
@@ -103,8 +105,10 @@ private:
 */
 struct FBaseAnimSlider
 {
-	FBaseAnimSlider(){};
-	virtual ~FBaseAnimSlider() {};
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FBaseAnimSlider() = default;
+	virtual ~FBaseAnimSlider() = default;
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	/**
 	 Setup up what's needed for the slider to blend
 	* @param InSequencer Sequencer to get keys, controls, etc. from
@@ -131,7 +135,12 @@ struct FBaseAnimSlider
 
 protected:
 
+	UE_DEPRECATED(5.6, "Use ContigousKeySelection instead.")
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FAnimSliderKeySelection  KeySelection;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	UE::TweeningUtilsEditor::FContiguousKeyMapping ContiguousKeySelection;
 	FAnimSliderObjectSelection ObjectSelection;
 };
 
@@ -164,7 +173,7 @@ private:
 *  Struct containing data that is used by Blending
 *
 **/
-struct FBlendStruct
+struct UE_DEPRECATED(5.6, "Use FKeyPositionBlendInfo instead.") FBlendStruct
 {
 	//Previous and Next are the keys that are before/after the contiguous set of keys, 
 	//to get the Previous key for example you use AllKeyPostions[Indices[CurrentIndex -1]]
@@ -203,6 +212,7 @@ private:
 	FBlendStruct() = delete;
 	
 };
+
 /**
 *
 *  Slider that used the next and previous values to do the blend
@@ -210,7 +220,13 @@ private:
 **/
 struct FBasicBlendSlider : public FBaseAnimSlider
 {
-	virtual double DoBlend(const FBlendStruct& BlendStruct) = 0;
+	UE_DEPRECATED(5.6, "Use the version that uses FKeyBlendInfo instead.")
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	virtual double DoBlend(const FBlendStruct& BlendStruct) { return BlendStruct.CurrentValue; }
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	virtual double DoBlend(const UE::TweeningUtilsEditor::FKeyBlendInfo& InBlendInfo) = 0;
+	
 	//BaseAnimSlider overrides
 	virtual bool Blend(TWeakPtr<ISequencer>& InSequencer, const double BlendValue) override;
 };
@@ -228,7 +244,7 @@ struct FControlsToTween :public FBasicBlendSlider
 	virtual bool Setup(TWeakPtr<ISequencer>& InSequencer, TWeakPtr<FControlRigEditMode>& InEditMode) override;
 
 	//BasicBlendSlider overrides
-	virtual double DoBlend(const FBlendStruct& BlendStruct) override;
+	virtual double DoBlend(const UE::TweeningUtilsEditor::FKeyBlendInfo& InBlendInfo) override;
 
 	bool Setup(const TArray<UControlRig*>& SelectedControlRigs, TWeakPtr<ISequencer>& InSequencer);
 
@@ -246,7 +262,7 @@ struct FPushPullSlider :public FBasicBlendSlider
 	virtual FText GetTooltipText() const;
 
 	//BasicBlendSlider overrides
-	virtual double DoBlend(const FBlendStruct& BlendStruct) override;
+	virtual double DoBlend(const UE::TweeningUtilsEditor::FKeyBlendInfo& InBlendInfo) override;
 };
 
 /**
@@ -261,7 +277,7 @@ struct FBlendNeighborSlider : public FBasicBlendSlider
 	virtual FText GetTooltipText() const;
 
 	//BasicBlendSlider overrides
-	virtual double DoBlend(const FBlendStruct& BlendStruct) override;
+	virtual double DoBlend(const UE::TweeningUtilsEditor::FKeyBlendInfo& InBlendInfo) override;
 };
 
 
@@ -277,7 +293,7 @@ struct FBlendRelativeSlider: public FBasicBlendSlider
 	virtual FText GetTooltipText() const;
 
 	//BasicBlendSlider overrides
-	virtual double DoBlend(const FBlendStruct& BlendStruct) override;
+	virtual double DoBlend(const UE::TweeningUtilsEditor::FKeyBlendInfo& InBlendInfo) override;
 };
 
 
@@ -293,7 +309,7 @@ struct FBlendToEaseSlider : public FBasicBlendSlider
 	virtual FText GetTooltipText() const;
 
 	//BasicBlendSlider overrides
-	virtual double DoBlend(const FBlendStruct& BlendStruct) override;
+	virtual double DoBlend(const UE::TweeningUtilsEditor::FKeyBlendInfo& InBlendInfo) override;
 };
 
 
@@ -309,6 +325,6 @@ struct FSmoothRoughSlider : public FBasicBlendSlider
 	virtual FText GetTooltipText() const;
 
 	//BasicBlendSlider overrides
-	virtual double DoBlend(const FBlendStruct& BlendStruct) override;
+	virtual double DoBlend(const UE::TweeningUtilsEditor::FKeyBlendInfo& InBlendInfo) override;
 };
 

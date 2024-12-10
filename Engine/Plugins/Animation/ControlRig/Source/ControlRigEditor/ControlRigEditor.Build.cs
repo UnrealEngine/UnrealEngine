@@ -11,7 +11,8 @@ namespace UnrealBuildTool.Rules
 				{
 					"MainFrame",
 					"AppFramework",
-                    "RigVMEditor",
+                    "RigVMEditor", 
+					"CurveEditor",
 				}
 			);
 
@@ -21,7 +22,6 @@ namespace UnrealBuildTool.Rules
 					"AssetDefinition",
                     "Core",
                     "CoreUObject",
-					"CurveEditor",
 					"DetailCustomizations",
 					"Slate",
                     "SlateCore",
@@ -83,7 +83,8 @@ namespace UnrealBuildTool.Rules
                     "ActorPickerMode",
                     "Constraints",
                     "AnimationEditMode",
-					"SequencerWidgets"
+					"SequencerWidgets",
+					"TweeningUtilsEditor"
 				}
             );
 

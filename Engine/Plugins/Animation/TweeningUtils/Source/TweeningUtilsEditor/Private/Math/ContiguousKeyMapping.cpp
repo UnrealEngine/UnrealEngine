@@ -1,0 +1,151 @@
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Math/ContiguousKeyMapping.h"
+
+#include "Algo/BinarySearch.h"
+#include "CurveDataAbstraction.h"
+#include "CurveEditorTypes.h"
+#include "CurveEditor.h"
+#include "CurveEditorSelection.h"
+#include "CurveModel.h"
+#include "Math/NumericLimits.h"
+
+namespace UE::TweeningUtilsEditor
+{
+static int32 GetIndex(const TArray<FKeyPosition>& Keys, double Time)
+{
+	const int32 Index = Algo::LowerBoundBy(Keys, Time, [](const FKeyPosition& Value) { return Value.InputValue; });
+
+	// don't trust precision issues so will double check to make sure the index is correct
+	if (Index != INDEX_NONE)
+	{
+		if (FMath::IsNearlyEqual(Keys[Index].InputValue, Time))
+		{
+			return Index;
+		}
+		if (((Index - 1) >= 0) && FMath::IsNearlyEqual(Keys[Index - 1].InputValue, Time))
+		{
+			return Index - 1;
+		}
+		if (((Index + 1) < Keys.Num()) && FMath::IsNearlyEqual(Keys[Index + 1].InputValue, Time))
+		{
+			return Index + 1;
+		}
+	}
+	return Index;
+}
+
+static TMap<FCurveModelID, FContiguousKeyMapping::FContiguousKeysArray> ComputeKeyMap(const FCurveEditor& InCurveEditor)
+{
+	using FContiguousKeysArray = FContiguousKeyMapping::FContiguousKeysArray;
+	
+	TArray<FKeyHandle> AllKeyHandles;
+	TArray<FKeyPosition> AllKeyPositions;
+
+	TArray<FKeyHandle> SelectedKeyHandles;
+	TArray<FKeyPosition> SelectedKeyPositions;
+
+	const TMap<FCurveModelID, FKeyHandleSet>& SelectionKeyMap = InCurveEditor.Selection.GetAll();
+
+	TArray<int32> ContiguousKeyIndices;
+
+	TMap<FCurveModelID, FContiguousKeyMapping::FContiguousKeysArray> KeyMap;
+	for (const TPair<FCurveModelID, FKeyHandleSet>& Pair : SelectionKeyMap)
+	{
+		if (const FCurveModel* Curve = InCurveEditor.FindCurve(Pair.Key))
+		{
+			AllKeyHandles.Reset();
+			Curve->GetKeys(TNumericLimits<double>::Lowest(), TNumericLimits<double>::Max(), TNumericLimits<double>::Lowest(), TNumericLimits<double>::Max(), AllKeyHandles);
+			AllKeyPositions.SetNum(AllKeyHandles.Num());
+			Curve->GetKeyPositions(AllKeyHandles, AllKeyPositions);
+			SelectedKeyHandles.Reset(Pair.Value.Num());
+			SelectedKeyHandles.Append(Pair.Value.AsArray().GetData(), Pair.Value.Num());
+
+			// Get all the selected keys
+			SelectedKeyPositions.SetNum(SelectedKeyHandles.Num());
+			Curve->GetKeyPositions(SelectedKeyHandles, SelectedKeyPositions);
+
+			ContiguousKeyIndices.Reset();
+			FContiguousKeysArray& KeyArray = KeyMap.Add(Pair.Key, FContiguousKeysArray(AllKeyHandles, AllKeyPositions));
+
+			TArray<int32> SelectedIndices;
+			for (int32 Index = 0; Index < SelectedKeyPositions.Num(); ++Index)
+			{
+				int32 AllKeysIndex = GetIndex(AllKeyPositions, SelectedKeyPositions[Index].InputValue);
+				SelectedIndices.Add(AllKeysIndex);
+			}
+			SelectedIndices.Sort();
+			for(int32 AllKeysIndex: SelectedIndices)
+			{
+				if (ContiguousKeyIndices.Num() > 0) //see if this key is next to the previous one
+				{
+					if (ContiguousKeyIndices[ContiguousKeyIndices.Num() - 1] + 1 == AllKeysIndex)
+					{
+						ContiguousKeyIndices.Add(AllKeysIndex);
+					}
+					else //not contiguous, so need to add to the OutKeyMap
+					{
+						//now start new set with the new index
+						KeyArray.Add(ContiguousKeyIndices);
+						ContiguousKeyIndices.Reset();
+						ContiguousKeyIndices.Add(AllKeysIndex);
+					}
+				}
+				else//first key in this set so just add
+				{
+					ContiguousKeyIndices.Add(AllKeysIndex);
+				}
+			}
+			if (ContiguousKeyIndices.Num() > 0)
+			{
+				KeyArray.Add(ContiguousKeyIndices);
+				ContiguousKeyIndices.Reset();
+			}
+		}
+	}
+	
+	return KeyMap;
+}
+
+FContiguousKeyMapping::FContiguousKeys::FContiguousKeys(
+	const TArray<FKeyHandle>& AllKeyHandles, const TArray<FKeyPosition>& AllKeyPositions, const TArray<int32>& InContiguousKeyIndices
+	)
+{
+	Indices.Reset();
+	if (AllKeyHandles.Num() > 0 && AllKeyPositions.Num() == AllKeyHandles.Num() && InContiguousKeyIndices.Num() > 0)
+	{
+		Indices = InContiguousKeyIndices;
+		//Previous
+		PreviousIndex = Indices[0] - 1;
+		if (PreviousIndex < 0)
+		{
+			PreviousIndex = INDEX_NONE;
+		}		
+		//Next
+		NextIndex = Indices[Indices.Num() -1] + 1;
+		if (NextIndex >= AllKeyHandles.Num())
+		{
+			NextIndex = INDEX_NONE;
+		}
+	}
+}
+
+FContiguousKeyMapping::FContiguousKeysArray::FContiguousKeysArray(
+	const TArray<FKeyHandle>& InAllKeyHandles, const TArray<FKeyPosition>& InAllKeyPositions
+	)
+	: AllKeyHandles(InAllKeyHandles)
+	, AllKeyPositions(InAllKeyPositions)
+{}
+
+void FContiguousKeyMapping::FContiguousKeysArray::Add(const TArray<int32>& InContiguousKeyIndices)
+{
+	if (AllKeyHandles.Num() > 0 && AllKeyPositions.Num() == AllKeyHandles.Num() && InContiguousKeyIndices.Num() > 0)
+	{
+		KeysArray.Add(FContiguousKeys(AllKeyHandles, AllKeyPositions, InContiguousKeyIndices));
+	}
+}
+
+FContiguousKeyMapping::FContiguousKeyMapping(const FCurveEditor& InCurveEditor)
+	: KeyMap(ComputeKeyMap(InCurveEditor))
+{}
+}

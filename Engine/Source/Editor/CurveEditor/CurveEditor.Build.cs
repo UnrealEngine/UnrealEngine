@@ -25,6 +25,11 @@ public class CurveEditor : ModuleRules
 			}
 		);
 
-        PublicDependencyModuleNames.Add("SequencerWidgets");
+        PublicDependencyModuleNames.AddRange(
+	        new string[]
+	        {
+		        "SequencerWidgets"
+	        }
+	    );
 	}
 }
