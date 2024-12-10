@@ -2,6 +2,8 @@
 
 #include "Traits/IsImplicitlyConstructible.h"
 
+#if WITH_TESTS
+
 namespace
 {
 	struct FEmpty
@@ -149,3 +151,5 @@ namespace
 	static_assert(!TIsImplicitlyConstructible_V<FExplicitlyConvertible, FEmpty>);
 	static_assert(!TIsImplicitlyConstructible_V<FEmpty, FExplicitlyConvertible>);
 }
+
+#endif // WITH_TESTS
