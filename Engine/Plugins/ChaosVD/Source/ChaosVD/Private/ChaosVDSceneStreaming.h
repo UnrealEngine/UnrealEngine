@@ -3,9 +3,15 @@
 #pragma once
 #include "Chaos/AABBTree.h"
 #include "Chaos/ISpatialAcceleration.h"
+#include "Containers/ContainersFwd.h"
 #include "Containers/Queue.h"
+#include "Containers/Ticker.h"
+#include "Containers/Set.h"
+#include "HAL/CriticalSection.h"
 #include "Math/Box.h"
-#include "Settings/ChaosVDGeneralSettings.h"
+#include "Misc/Optional.h"
+#include "Templates/SharedPointer.h"
+#include "Tasks/Task.h"
 
 #include "ChaosVDSceneStreaming.generated.h"
 
