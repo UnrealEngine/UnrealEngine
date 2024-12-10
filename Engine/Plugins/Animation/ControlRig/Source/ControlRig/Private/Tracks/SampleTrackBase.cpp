@@ -422,6 +422,12 @@ void FSampleTrackBase::AddTimeIndex(bool bOnlyIncreaseUpperBound)
 	}
 }
 
+const TArray<int32>& FSampleTrackBase::GetChildTracks() const
+{
+	static const TArray<int32> EmptyIndices;
+	return EmptyIndices;
+}
+
 int32 FSampleTrackBase::RemoveObsoleteTimes(int32 InNumSamplesToRemove, const TArray<bool>& InRemoveIndexMap, const TArray<int32>& InNewIndexMap)
 {
 	if(!IsValid() || IsReferenced())

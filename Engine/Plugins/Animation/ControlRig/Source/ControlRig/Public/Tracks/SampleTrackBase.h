@@ -130,6 +130,12 @@ public:
 	// returns the index the track this track is referencing
 	int32 GetReferencedTrackIndex() const { return ReferencedTrackIndex; }
 
+	// returns true if this track is composed out of other tracks
+	virtual bool IsComposed() const { return false; }
+
+	// returns the required track types for the child tracks
+	virtual TArray<FSampleTrackBase::ETrackType> GetChildTrackTypes() const { return {}; }
+
 protected:
 
 	const FSampleTrackBase* GetReferencedTrack() const;
@@ -139,6 +145,9 @@ protected:
 	bool UsesAtlas(int32 InAtlasIndex = INDEX_NONE) const;
 	void AddTimeIndex(bool bOnlyIncreaseUpperBound);
 	virtual int32 AppendValuesFromTrack(const FSampleTrackBase* InOtherTrack) = 0;
+	virtual const TArray<int32>& GetChildTracks() const;
+	virtual void SetChildTracks(const TArray<int32>& InChildTrackIndices) {}
+	virtual void UpdateChildTracks() {}
 
 	/**
 	 * Removes samples from the track which don't present any value anywhere.

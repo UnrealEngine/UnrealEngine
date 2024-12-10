@@ -29,7 +29,7 @@ public:
 	}
 
 	// returns the value of this track at a given time index
-	const T& GetValueAtTimeIndex(int32 InTimeIndex, int32& InOutSampleIndex) const
+	virtual T GetValueAtTimeIndex(int32 InTimeIndex, int32& InOutSampleIndex) const
 	{
 		verify(GetSampleIndexForTimeIndex(InTimeIndex, InOutSampleIndex));
 		return GetValueAtSampleIndex(InOutSampleIndex);
@@ -80,7 +80,7 @@ public:
 	}
 
 	// returns the value of this track at a given sample index
-	const T& GetValueAtSampleIndex(int32 InSampleIndex) const
+	virtual const T& GetValueAtSampleIndex(int32 InSampleIndex) const
 	{
 		if(UsesAtlas(InSampleIndex))
 		{
@@ -134,7 +134,7 @@ public:
 	}
 
 	// adds a new sample to this track
-	void AddSample(const T& InValue, float InTolerance = KINDA_SMALL_NUMBER)
+	virtual void AddSample(const T& InValue, float InTolerance = KINDA_SMALL_NUMBER)
 	{
 		check(!IsReferenced());
 		

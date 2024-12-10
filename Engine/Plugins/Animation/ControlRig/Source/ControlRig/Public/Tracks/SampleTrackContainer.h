@@ -217,7 +217,7 @@ public:
 
 private:
 
-	void AddTrack(TSharedPtr<FSampleTrackBase> InTrack);
+	void AddTrack(TSharedPtr<FSampleTrackBase> InTrack, bool bCreateChildTracks = true);
 	static TSharedPtr<FSampleTrackBase> MakeTrack(FSampleTrackBase::ETrackType InTrackType);
 
 	// removes all tracks with no data in them or nullptr tracks
@@ -248,6 +248,11 @@ private:
 	 * After a track has been made editable - we can convert it back to sampled to save memory.
 	 */
 	void ConvertTracksToSampled(float InTolerance = KINDA_SMALL_NUMBER);
+
+	/**
+	 * Updates referenced and child track indices given a list providing the new index for each track
+	 */
+	void UpdateTrackIndices(const TArray<int32>& InNewTrackIndices);
 
 	// Updates the name lookup after larger changes within the container
 	void UpdateNameToIndexMap();
