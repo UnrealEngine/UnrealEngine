@@ -1206,8 +1206,10 @@ namespace PerfSummaries
 						return 3;
 					case SummaryTableElement.Type.ToolMetadata:
 						return 4;
-					default:
+					case SummaryTableElement.Type.ExternalMetadata:
 						return 5;
+					default:
+						return 6;
 				}
 			}
 
@@ -1452,6 +1454,8 @@ namespace PerfSummaries
 					return "[meta]";
 				case SummaryTableElement.Type.ToolMetadata:
 					return "[toolmeta]";
+				case SummaryTableElement.Type.ExternalMetadata:
+					return "[extmeta]";
 				default:
 					return "[invalid]";
 			}
@@ -1477,6 +1481,10 @@ namespace PerfSummaries
 				else if (fullNameWithQualifier.StartsWith("[toolmeta]"))
 				{
 					return SummaryTableElement.Type.ToolMetadata;
+				}
+				else if (fullNameWithQualifier.StartsWith("[extmeta]"))
+				{
+					return SummaryTableElement.Type.ExternalMetadata;
 				}
 			}
 			return SummaryTableElement.Type.COUNT;
@@ -1509,6 +1517,10 @@ namespace PerfSummaries
 				else if (fullNameWithQualifier.StartsWith("[toolmeta]"))
 				{
 					return SummaryTableElement.Type.ToolMetadata;
+				}
+				else if (fullNameWithQualifier.StartsWith("[extmeta]"))
+				{
+					return SummaryTableElement.Type.ExternalMetadata;
 				}
 			}
 			statNameOut = fullNameWithQualifier;

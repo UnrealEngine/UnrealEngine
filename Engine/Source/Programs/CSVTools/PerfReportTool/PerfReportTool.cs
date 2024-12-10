@@ -23,7 +23,7 @@ namespace PerfReportTool
     class Version
     {
 		// Format: Major.Minor.Bugfix
-        private static string VersionString = "4.242.0";
+        private static string VersionString = "4.243.0";
 
         public static string Get() { return VersionString; }
     };
@@ -175,6 +175,8 @@ namespace PerfReportTool
 			"  -summaryTableXmlRowSortAppend <list,of,stats> : append these stats to the summary table's row sort list\n" +
 			"  -transposeTable : write the summary tables transposed\n" +
 			"  -transposeCollatedTable : write the collated summary table transposed (disables min/max columns)\n" +
+			"  -externalMetadataSources <list of paths>: specify paths for external metadata key=value text files\n" +
+			"	   these resolve from existing metadata to form the final path. e.g D:\\ExtMeta\\{{platform}}\\{{buildversion}}.txt\n" +
 			"Diff rows\n" +
 			"  -addDiffRows : adds diff rows after the first two rows\n" +
 			"  -sortColumnsByDiff : sorts columns by the max of its diff scores (use with -addDiffRows).\n" +
@@ -586,6 +588,8 @@ namespace PerfReportTool
 				writeDetailedReports = false;
 			}
 
+			List<string> externalMetadataSources = GetListArg("externalMetadataSources");
+			ExternalMetadataCache externalMetadataCache = new ExternalMetadataCache(externalMetadataSources);
 
 			CsvFileCache csvFileCache = new CsvFileCache(
 				csvFilenames,
@@ -601,7 +605,8 @@ namespace PerfReportTool
 				bRemoveDuplicates,
 				bRequireMetadata,
 				summaryTableCacheForRead,
-				bListFilesMode);
+				bListFilesMode,
+				externalMetadataCache);
 
 			SummaryTable summaryTable = new SummaryTable();
 			bool bWriteToSummaryTableCache = summaryTableCacheDir != null && !bSummaryTableCacheReadonly;
@@ -673,13 +678,18 @@ namespace PerfReportTool
 
 								}
 
-								if (rowData != null && bWriteToSummaryTableCache)
+								if (rowData != null)
 								{
-									if (rowData.WriteToCache(summaryTableCacheDir, cachedCsvFile.summaryTableCacheId))
+									// Inject external metadata if we have it
+									externalMetadataCache.InjectExternalMetadata(rowData);
+									if (bWriteToSummaryTableCache)
 									{
-										Console.WriteLine("Cached summary rowData for CSV: " + cachedCsvFile.filename);
-										summaryTableCacheStats.WriteCount++;
-										perfLog.LogTiming("  WriteSummaryTableCache");
+										if (rowData.WriteToCache(summaryTableCacheDir, cachedCsvFile.summaryTableCacheId))
+										{
+											Console.WriteLine("Cached summary rowData for CSV: " + cachedCsvFile.filename);
+											summaryTableCacheStats.WriteCount++;
+											perfLog.LogTiming("  WriteSummaryTableCache");
+										}
 									}
 								}
 							}
@@ -1354,7 +1364,6 @@ namespace PerfReportTool
 						rowData.Add(SummaryTableElement.Type.CsvStatAverage, stat.Name, (double)stat.average);
 					}
 				}
-
 			}
 
 			if (htmlFilename != null && !string.IsNullOrEmpty(outputDir))

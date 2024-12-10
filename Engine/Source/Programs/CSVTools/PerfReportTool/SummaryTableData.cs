@@ -8,6 +8,7 @@ using PerfReportTool;
 using System.IO;
 using System.Text.Json;
 using System.Threading.Tasks;
+using CSVStats;
 
 namespace PerfSummaries
 {
@@ -106,6 +107,7 @@ namespace PerfSummaries
 			CsvMetadata,
 			SummaryTableMetric,
 			ToolMetadata,
+			ExternalMetadata,
 			COUNT,
 			ANY=COUNT				
 		};
@@ -350,6 +352,28 @@ namespace PerfSummaries
 			return TryReadFromCacheFile(filename);
 		}
 
+		public CsvMetadata ReadCsvMetadata()
+		{
+			CsvMetadata metadata = null;
+			foreach (KeyValuePair<string, SummaryTableElement> entry in dict)
+			{
+				if (entry.Value.type == SummaryTableElement.Type.CsvMetadata)
+				{
+					if (metadata == null)
+					{
+						metadata = new CsvMetadata();
+					}
+					metadata.Values.Add(entry.Key, entry.Value.value);
+				}
+				if (entry.Value.type == SummaryTableElement.Type.CsvStatAverage)
+				{
+					// Metadata values appear first so we can early out
+					break;
+				}
+			}
+			return metadata;
+		}
+
 		public static SummaryTableRowData TryReadFromCacheFile(string filename, bool bReadJustInitialMetadata = false)
 		{
 			SummaryTableRowData metaData = null;
@@ -403,6 +427,21 @@ namespace PerfSummaries
 			return metaData;
 		}
 
+
+		// Filter out external entries for caching purposes
+		List<KeyValuePair<string, SummaryTableElement>> GetCacheableEntries()
+		{
+			List<KeyValuePair<string, SummaryTableElement>> cacheableEntries = new List<KeyValuePair<string, SummaryTableElement>>();
+			foreach (KeyValuePair<string, SummaryTableElement> entry in dict)
+			{
+				if (entry.Value.type != SummaryTableElement.Type.ExternalMetadata)
+				{
+					cacheableEntries.Add(entry);
+				}
+			}
+			return cacheableEntries;
+		}
+
 		public bool WriteToCache(string summaryTableCacheDir, string csvId)
 		{
 			string filename = Path.Combine(summaryTableCacheDir, csvId + ".prc");
@@ -414,8 +453,10 @@ namespace PerfSummaries
 					writer.Write(CacheVersion);
 					writer.Write(SummaryTableElement.CacheVersion);
 
-					writer.Write(dict.Count);
-					foreach (KeyValuePair<string, SummaryTableElement> entry in dict)
+					// Only write non-external entries to the cache
+					List<KeyValuePair<string, SummaryTableElement>> cacheableEntries = GetCacheableEntries();
+					writer.Write(cacheableEntries.Count);
+					foreach (KeyValuePair<string, SummaryTableElement> entry in cacheableEntries)
 					{
 						writer.Write(entry.Key);
 						entry.Value.WriteToCache(writer);
@@ -551,7 +592,8 @@ namespace PerfSummaries
 				var DataTypes = Enum.GetValues(typeof(SummaryTableElement.Type));
 				foreach (SummaryTableElement.Type dataType in DataTypes)
 				{
-					if (dataType != SummaryTableElement.Type.COUNT)
+					// External metadata is never cached
+					if (dataType != SummaryTableElement.Type.COUNT && dataType != SummaryTableElement.Type.ExternalMetadata)
 					{
 						DictOut[dataType.ToString()] = new Dictionary<string, dynamic>();
 					}
@@ -562,6 +604,11 @@ namespace PerfSummaries
 			{
 				SummaryTableElement Element = dict[key];
 				if (bCsvMetadataOnly && Element.type != SummaryTableElement.Type.CsvMetadata)
+				{
+					continue;
+				}
+				// External metadata is never cached
+				if (Element.type == SummaryTableElement.Type.ExternalMetadata)
 				{
 					continue;
 				}
