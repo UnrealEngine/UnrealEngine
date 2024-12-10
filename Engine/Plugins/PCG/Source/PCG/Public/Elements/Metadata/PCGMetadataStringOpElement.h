@@ -10,7 +10,12 @@ UENUM()
 enum class EPCGMetadataStringOperation : uint16
 {
 	Append UMETA(DisplayName="Append String"),
-	Replace UMETA(DisplayName="Replace String")
+	Replace UMETA(DisplayName="Replace String"),
+	ToUpper UMETA(DisplayName="ToUpper (String)"),
+	ToLower UMETA(DisplayName="ToLower (String)"),
+	TrimStart UMETA(DisplayName="Trim Start (String)"),
+	TrimEnd UMETA(DisplayName="Trim End (String)"),
+	TrimStartAndEnd UMETA(DisplayName="Trim Start and End (String)")
 };
 
 UCLASS(MinimalAPI, BlueprintType, ClassGroup = (Procedural))
