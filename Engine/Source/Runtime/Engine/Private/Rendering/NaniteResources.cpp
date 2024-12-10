@@ -1655,15 +1655,13 @@ void FSceneProxy::SetEvaluateWorldPositionOffsetInRayTracing(FRHICommandListBase
 		return;
 	}
 
-	const bool bOldDynamicRayTracingGeometry = bDynamicRayTracingGeometry;
-
 	const int32 RayTracingClampedMinLOD = RenderData->RayTracingProxy->bUsingRenderingLODs ? ClampedMinLOD : 0;
 
 	bHasRayTracingRepresentation = RenderData->RayTracingProxy->LODs[RayTracingClampedMinLOD].VertexBuffers->StaticMeshVertexBuffer.GetNumVertices() > 0;
-	bDynamicRayTracingGeometry = false;
 
 	const bool bWantsRayTracingWPO = bEvaluate && CombinedMaterialRelevance.bUsesWorldPositionOffset;
 
+	bool bNewDynamicRayTracingGeometry = false;
 	if (bHasRayTracingRepresentation && bWantsRayTracingWPO && CVarRayTracingNaniteProxyMeshesWPO.GetValueOnAnyThread() != 0)
 	{
 		// Need to use these temporary variables since compiler doesn't accept 'bitfield bool' as bool&
@@ -1672,16 +1670,18 @@ void FSceneProxy::SetEvaluateWorldPositionOffsetInRayTracing(FRHICommandListBase
 		FStaticMeshSceneProxy::GetRayTracingWPOConfig(bHasRayTracingRepresentationTmp, bDynamicRayTracingGeometryTmp);
 
 		bHasRayTracingRepresentation = bHasRayTracingRepresentationTmp;
-		bDynamicRayTracingGeometry = bDynamicRayTracingGeometryTmp;
+		bNewDynamicRayTracingGeometry = bDynamicRayTracingGeometryTmp;
 	}
 
-	if (bDynamicRayTracingGeometry && !bOldDynamicRayTracingGeometry)
+	if (!bDynamicRayTracingGeometry && bNewDynamicRayTracingGeometry)
 	{
+		bDynamicRayTracingGeometry = bNewDynamicRayTracingGeometry;
 		CreateDynamicRayTracingGeometries(RHICmdList);
 	}
-	else if (!bDynamicRayTracingGeometry && bOldDynamicRayTracingGeometry)
+	else if (bDynamicRayTracingGeometry && !bNewDynamicRayTracingGeometry)
 	{
 		ReleaseDynamicRayTracingGeometries();
+		bDynamicRayTracingGeometry = bNewDynamicRayTracingGeometry;
 	}
 
 	if (GetPrimitiveSceneInfo())
@@ -1850,13 +1850,22 @@ void FSceneProxy::ReleaseDynamicRayTracingGeometries()
 void FSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceCollector& Collector)
 {
 #if DO_CHECK
-	if (!ensureMsgf(IsRayTracingRelevant() && bSupportRayTracing && bHasRayTracingRepresentation && bDynamicRayTracingGeometry,
+	// TODO: Once workaround below is removed we should check bDynamicRayTracingGeometry here 
+	if (!ensureMsgf(IsRayTracingRelevant() && bSupportRayTracing && bHasRayTracingRepresentation,
 		TEXT("Nanite::FSceneProxy::GetDynamicRayTracingInstances(...) should only be called for proxies using dynamic raytracing geometry. ")
 		TEXT("Ray tracing primitive gathering code may be wrong.")))
 	{
 		return;
 	}
 #endif
+
+	// Workaround: SetEvaluateWorldPositionOffsetInRayTracing(...) calls UpdateCachedRayTracingState(...)
+	// however the update only happens after gathering relevant ray tracing primitives
+	// so ERayTracingPrimitiveFlags::Dynamic is set for one frame after the WPO evaluation is disabled.
+	if (!bDynamicRayTracingGeometry)
+	{
+		return;
+	}
 
 	if (CVarRayTracingNaniteProxyMeshes.GetValueOnRenderThread() == 0)
 	{

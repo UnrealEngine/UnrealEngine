@@ -460,10 +460,9 @@ void FStaticMeshSceneProxy::SetEvaluateWorldPositionOffsetInRayTracing(FRHIComma
 		return;
 	}
 
-	const bool bOldDynamicRayTracingGeometry = bDynamicRayTracingGeometry;
-
 	const bool bWantsRayTracingWPO = bEvaluate && MaterialRelevance.bUsesWorldPositionOffset;
 
+	bool bNewDynamicRayTracingGeometry;
 	if (bWantsRayTracingWPO)
 	{
 		// Need to use these temporary variables since compiler doesn't accept 'bitfield bool' as bool&
@@ -472,21 +471,23 @@ void FStaticMeshSceneProxy::SetEvaluateWorldPositionOffsetInRayTracing(FRHIComma
 		GetRayTracingWPOConfig(bHasRayTracingRepresentationTmp, bDynamicRayTracingGeometryTmp);
 
 		bHasRayTracingRepresentation = bHasRayTracingRepresentationTmp;
-		bDynamicRayTracingGeometry = bDynamicRayTracingGeometryTmp;
+		bNewDynamicRayTracingGeometry = bDynamicRayTracingGeometryTmp;
 	}
 	else
 	{
 		bHasRayTracingRepresentation = true;
-		bDynamicRayTracingGeometry = false;
+		bNewDynamicRayTracingGeometry = false;
 	}
 
-	if (bDynamicRayTracingGeometry && !bOldDynamicRayTracingGeometry)
+	if (!bDynamicRayTracingGeometry && bNewDynamicRayTracingGeometry)
 	{
+		bDynamicRayTracingGeometry = bNewDynamicRayTracingGeometry;
 		CreateDynamicRayTracingGeometries(RHICmdList);
 	}
-	else if (!bDynamicRayTracingGeometry && bOldDynamicRayTracingGeometry)
+	else if (bDynamicRayTracingGeometry && !bNewDynamicRayTracingGeometry)
 	{
 		ReleaseDynamicRayTracingGeometries();
+		bDynamicRayTracingGeometry = bNewDynamicRayTracingGeometry;
 	}
 
 	if (GetPrimitiveSceneInfo())
@@ -1905,13 +1906,22 @@ RayTracing::FGeometryGroupHandle FStaticMeshSceneProxy::GetRayTracingGeometryGro
 void FStaticMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceCollector& Collector)
 {
 #if DO_CHECK
-	if (!ensureMsgf(IsRayTracingRelevant() && bSupportRayTracing && bHasRayTracingRepresentation && bDynamicRayTracingGeometry,
+	// TODO: Once workaround below is removed we should check bDynamicRayTracingGeometry here 
+	if (!ensureMsgf(IsRayTracingRelevant() && bSupportRayTracing && bHasRayTracingRepresentation,
 		TEXT("FStaticMeshSceneProxy::GetDynamicRayTracingInstances(...) should only be called for proxies using dynamic raytracing geometry. ")
 		TEXT("Ray tracing primitive gathering code may be wrong.")))
 	{
 		return;
 	}
 #endif
+
+	// Workaround: SetEvaluateWorldPositionOffsetInRayTracing(...) calls UpdateCachedRayTracingState(...)
+	// however the update only happens after gathering relevant ray tracing primitives
+	// so ERayTracingPrimitiveFlags::Dynamic is set for one frame after the WPO evaluation is disabled.
+	if (!bDynamicRayTracingGeometry)
+	{
+		return;
+	}
 
 	if (CVarRayTracingStaticMeshes.GetValueOnRenderThread() == 0)
 	{
