@@ -182,6 +182,8 @@ public:
 	bool bOverrideLightColorsWithFogInscatteringColors;
 	bool bHoldout;
 	bool bRenderInMainPass;
+	bool bVisibleInReflectionCaptures;
+	bool bVisibleInRealTimeSkyCaptures;
 	float VolumetricFogStartDistance;
 	float VolumetricFogNearFadeInDistance;
 

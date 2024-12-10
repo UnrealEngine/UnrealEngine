@@ -678,7 +678,8 @@ void FScene::AllocateAndCaptureFrameSkyEnvMap(
 						}
 
 						// Also render the height fog as part of the sky render pass when time slicing is enabled.
-						if (Scene && Scene->ExponentialFogs.Num() > 0)
+						
+						if (Scene && Scene->HasAnyExponentialHeightFog() && Scene->ExponentialFogs[0].bVisibleInRealTimeSkyCaptures)
 						{
 							FRenderRealTimeReflectionHeightFogVS::FPermutationDomain VsPermutationVector;
 							TShaderMapRef<FRenderRealTimeReflectionHeightFogVS> VertexShader(GetGlobalShaderMap(SkyRC.FeatureLevel), VsPermutationVector);

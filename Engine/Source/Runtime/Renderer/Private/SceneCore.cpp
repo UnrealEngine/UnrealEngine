@@ -429,6 +429,8 @@ FExponentialHeightFogSceneInfo::FExponentialHeightFogSceneInfo(uint64 InId, cons
 	bOverrideLightColorsWithFogInscatteringColors = State.bOverrideLightColorsWithFogInscatteringColors;
 	bHoldout = State.bHoldout;
 	bRenderInMainPass = State.bRenderInMainPass;
+	bVisibleInReflectionCaptures = State.bVisibleInReflectionCaptures;
+	bVisibleInRealTimeSkyCaptures = State.bVisibleInRealTimeSkyCaptures;
 
 	VolumetricFogStartDistance = State.VolumetricFogStartDistance;
 	VolumetricFogNearFadeInDistance = State.VolumetricFogNearFadeInDistance;

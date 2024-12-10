@@ -35,6 +35,8 @@ constexpr bool UseExponentialHeightFogStateStream = true;
 	UEXPONENTIALHEIGHTFOG_VARIABLE(bool, b, OverrideLightColorsWithFogInscatteringColors) \
 	UEXPONENTIALHEIGHTFOG_VARIABLE(bool, b, Holdout) \
 	UEXPONENTIALHEIGHTFOG_VARIABLE(bool, b, RenderInMainPass) \
+	UEXPONENTIALHEIGHTFOG_VARIABLE(bool, b, VisibleInReflectionCaptures) \
+	UEXPONENTIALHEIGHTFOG_VARIABLE(bool, b, VisibleInRealTimeSkyCaptures) \
 	UEXPONENTIALHEIGHTFOG_VARIABLES_WITH_SETFUNCTION
 
 #define UEXPONENTIALHEIGHTFOG_VARIABLES_WITH_SETFUNCTION \
@@ -90,6 +92,8 @@ UExponentialHeightFogComponent::UExponentialHeightFogComponent(const FObjectInit
 
 	bHoldout = false;
 	bRenderInMainPass = true;
+	bVisibleInReflectionCaptures = true;
+	bVisibleInRealTimeSkyCaptures = true;
 
 	VolumetricFogScatteringDistribution = .2f;
 	VolumetricFogAlbedo = FColor::White;

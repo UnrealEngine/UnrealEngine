@@ -90,7 +90,10 @@ struct FExponentialHeightFogDynamicState
 	uint8 bHoldout : 1;
 	UPROPERTY()
 	uint8 bRenderInMainPass : 1;
-
+	UPROPERTY()
+	uint8 bVisibleInReflectionCaptures : 1;
+	UPROPERTY()
+	uint8 bVisibleInRealTimeSkyCaptures : 1;
 	UPROPERTY()
 	float Height;
 };
