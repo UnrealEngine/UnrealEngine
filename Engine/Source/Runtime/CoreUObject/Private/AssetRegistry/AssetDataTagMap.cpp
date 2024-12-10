@@ -1081,7 +1081,7 @@ namespace FixedTagPrivate
 		template<> FNumberlessPair LoadItem<>()
 		{
 			// Note: Don't change to constructor - only braced initialization evaluation order is guaranteed until C++17
-			return { LoadItem<decltype(FNumberlessPair::Key)>(), LoadItem<decltype(FNumberlessPair::Value)>() };
+			return { LoadItem<FDisplayNameEntryId>(), LoadItem<FValueId>() };
 		}
 
 		void SaveItem(FNumberedPair Pair)
@@ -1093,7 +1093,7 @@ namespace FixedTagPrivate
 		template<> FNumberedPair LoadItem<>()
 		{
 			// Note: Don't change to constructor - only braced initialization evaluation order is defined until C++17
-			return { LoadItem<decltype(FNumberedPair::Key)>(), LoadItem<decltype(FNumberedPair::Value)>() };
+			return { LoadItem<FName>(), LoadItem<FValueId>() };
 		}
 		
 		void SaveItem(const FMarshalledText& Text)

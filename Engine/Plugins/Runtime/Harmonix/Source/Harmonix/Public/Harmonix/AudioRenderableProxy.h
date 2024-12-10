@@ -48,7 +48,7 @@ namespace Harmonix
 		TRefCountedAudioRenderableWithQueuedChanges(const TRefCountedAudioRenderableWithQueuedChanges<DATA_STRUCT>& Other)
 			: Data(Other.Data)
 			, RefCount(1)
-			, QueuedDataUpdate(Other.ExpUpdatedData)
+			, QueuedDataUpdate(Other.QueuedDataUpdate)
 		{}
 		// Copy Assign
 		TRefCountedAudioRenderableWithQueuedChanges<DATA_STRUCT>& operator=(const TRefCountedAudioRenderableWithQueuedChanges<DATA_STRUCT>& Other)
@@ -56,25 +56,25 @@ namespace Harmonix
 			if (this != &Other)
 			{
 				Data = Other.Data;
-				QueuedDataUpdate = Other.ExpUpdatedData;
+				QueuedDataUpdate = Other.QueuedDataUpdate;
 			}
 			return *this;
 		}
 		// Move Construct
 		TRefCountedAudioRenderableWithQueuedChanges(TRefCountedAudioRenderableWithQueuedChanges<DATA_STRUCT>&& Other) noexcept
 			: Data(MoveTemp(Other.Data))
-			, RefCount(MoveTemp(Other.RefCount))
-			, QueuedDataUpdate(MoveTemp(Other.ExpUpdatedData))
+			, QueuedDataUpdate(MoveTemp(Other.QueuedDataUpdate))
 		{
+			RefCount.store(Other.RefCount.load());
 			Other.RefCount = 0;
 		}
 		// Move Assign
 		TRefCountedAudioRenderableWithQueuedChanges<DATA_STRUCT>& operator=(TRefCountedAudioRenderableWithQueuedChanges<DATA_STRUCT>&& Other) noexcept
 		{
 			Data = MoveTemp(Other.Data);
-			RefCount = MoveTemp(Other.RefCount);
+			RefCount.store(Other.RefCount.load());
 			Other.RefCount = 0;
-			QueuedDataUpdate = MoveTemp(Other.ExpUpdatedData);
+			QueuedDataUpdate = MoveTemp(Other.QueuedDataUpdate);
 			return *this;
 		}
 		// Destruct
