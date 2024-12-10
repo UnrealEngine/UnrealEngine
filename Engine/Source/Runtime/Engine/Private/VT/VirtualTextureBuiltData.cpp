@@ -357,6 +357,8 @@ void FVirtualTextureBuiltData::Serialize(FArchive& Ar, UObject* Owner, int32 Fir
 
 	if (Ar.IsLoading())
 	{
+		Chunks.Reserve(NumChunksToSerialize);	// Allocates the exact memory we need as relying on SetNum would
+												// result in allocating additional slack.
 		Chunks.SetNum(NumChunksToSerialize);
 	}
 
