@@ -302,7 +302,7 @@ void CreateHairStrandsMacroGroups(
 
 	// Aggregate flags accross all instances/macrogroups
 	OutHairStrandsViewData.Flags = 0;
-	for (const FHairStrandsMacroGroupData& MacroGroupData : View.GetHairStrandsViewData().MacroGroupDatas)
+	for (const FHairStrandsMacroGroupData& MacroGroupData : View.HairStrandsViewData.MacroGroupDatas)
 	{			
 		OutHairStrandsViewData.Flags |= MacroGroupData.Flags;
 	}

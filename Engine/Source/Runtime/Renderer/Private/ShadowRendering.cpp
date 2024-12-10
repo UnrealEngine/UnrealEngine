@@ -1188,7 +1188,7 @@ void FProjectedShadowInfo::RenderProjection(
 		{
 			// Skip volume which does not intersect hair clusters
 			bool bIntersect = bValidPlanes;
-			for (const FHairStrandsMacroGroupData& Data : View->GetHairStrandsViewData().MacroGroupDatas)
+			for (const FHairStrandsMacroGroupData& Data : View->HairStrandsViewData.MacroGroupDatas)
 			{
 				const FSphere BoundSphere = Data.Bounds.GetSphere();
 				// Return the signed distance to the plane. The planes are pointing inward
@@ -1593,7 +1593,7 @@ void FProjectedShadowInfo::RenderOnePassPointLightProjection(
 			bool bIntersect = false;
 			if (CVarHairStrandsCullPerObjectShadowCaster.GetValueOnRenderThread() > 0)
 			{
-				for (const FHairStrandsMacroGroupData& Data : View.GetHairStrandsViewData().MacroGroupDatas)
+				for (const FHairStrandsMacroGroupData& Data : View.HairStrandsViewData.MacroGroupDatas)
 				{
 					const FSphere BoundSphere = Data.Bounds.GetSphere();
 					if (BoundSphere.Intersects(LightBounds))
@@ -2049,7 +2049,7 @@ void FSceneRenderer::RenderShadowProjections(
 		// Sanity check
 		if (bSubPixelShadow)
 		{
-			check(View.GetHairStrandsViewData().VisibilityData.HairOnlyDepthTexture);
+			check(View.HairStrandsViewData.VisibilityData.HairOnlyDepthTexture);
 		}
 
 		FShadowProjectionPassParameters CommonPassParameters;
@@ -2074,7 +2074,7 @@ void FSceneRenderer::RenderShadowProjections(
 		CommonPassParameters.RenderTargets[0] = FRenderTargetBinding(OutputTexture, ERenderTargetLoadAction::ELoad);
 		CommonPassParameters.RenderTargets.DepthStencil =
 			bSubPixelShadow ?
-			FDepthStencilBinding(View.GetHairStrandsViewData().VisibilityData.HairOnlyDepthTexture, ERenderTargetLoadAction::ELoad, ERenderTargetLoadAction::ELoad, ExclusiveDepthStencil) :
+			FDepthStencilBinding(View.HairStrandsViewData.VisibilityData.HairOnlyDepthTexture, ERenderTargetLoadAction::ELoad, ERenderTargetLoadAction::ELoad, ExclusiveDepthStencil) :
 			FDepthStencilBinding(DepthStencilTexture, ERenderTargetLoadAction::ELoad, ERenderTargetLoadAction::ELoad, ExclusiveDepthStencil);
 
 		RDG_GPU_MASK_SCOPE(GraphBuilder, View.GPUMask);

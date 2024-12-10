@@ -1007,8 +1007,6 @@ void FViewInfo::Init()
 
 	SubstrateViewData.Reset();
 
-	HairStrandsViewData = Allocator.Create<FHairStrandsViewData>();
-
 	LocalFogVolumeViewData = FLocalFogVolumeViewData();
 
 	GPUSceneViewId = INDEX_NONE;

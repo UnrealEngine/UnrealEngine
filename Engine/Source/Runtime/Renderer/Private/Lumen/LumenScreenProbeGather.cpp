@@ -1729,7 +1729,7 @@ static void HairStrandsMarkUsedProbes(
 	const LumenRadianceCache::FRadianceCacheMarkParameters& RadianceCacheMarkParameters,
 	ERDGPassFlags ComputePassFlags)
 {
-	check(View.GetHairStrandsViewData().VisibilityData.TileData.IsValid());
+	check(View.HairStrandsViewData.VisibilityData.TileData.IsValid());
 	const uint32 TileMip = 3u; // 8x8 tiles
 	const int32 TileSize = 1u<<TileMip;
 	const FIntPoint Resolution(View.ViewRect.Width(), View.ViewRect.Height());
@@ -1744,7 +1744,7 @@ static void HairStrandsMarkUsedProbes(
 	PassParameters->HairStrandsMip = TileMip;
 	PassParameters->HairStrands = HairStrands::BindHairStrandsViewUniformParameters(View);
 	PassParameters->RadianceCacheMarkParameters = RadianceCacheMarkParameters;
-	PassParameters->IndirectBufferArgs = View.GetHairStrandsViewData().VisibilityData.TileData.TilePerThreadIndirectDispatchBuffer;
+	PassParameters->IndirectBufferArgs = View.HairStrandsViewData.VisibilityData.TileData.TilePerThreadIndirectDispatchBuffer;
 
 	auto ComputeShader = View.ShaderMap->GetShader<FMarkRadianceProbesUsedByHairStrandsCS>();
 	FComputeShaderUtils::AddPass(
@@ -1753,7 +1753,7 @@ static void HairStrandsMarkUsedProbes(
 		ComputePassFlags,
 		ComputeShader,
 		PassParameters,
-		View.GetHairStrandsViewData().VisibilityData.TileData.TilePerThreadIndirectDispatchBuffer,
+		View.HairStrandsViewData.VisibilityData.TileData.TilePerThreadIndirectDispatchBuffer,
 		0);
 }
 

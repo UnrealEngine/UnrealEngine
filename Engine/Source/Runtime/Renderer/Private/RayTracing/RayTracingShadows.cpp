@@ -456,7 +456,7 @@ void FDeferredShadingSceneRenderer::RenderRayTracingShadows(
 		{
 			const bool bUseHairVoxel = CVarRayTracingShadowsEnableHairVoxel.GetValueOnRenderThread() > 0;
 			CommonPassParameters->bUseHairVoxel = !bUseHairDeepShadow && bUseHairVoxel ? 1 : 0;
-			CommonPassParameters->HairLightChannelMaskTexture = View.GetHairStrandsViewData().VisibilityData.LightChannelMaskTexture;
+			CommonPassParameters->HairLightChannelMaskTexture = View.HairStrandsViewData.VisibilityData.LightChannelMaskTexture;
 			CommonPassParameters->HairStrands = HairStrands::BindHairStrandsViewUniformParameters(View);
 			CommonPassParameters->VirtualVoxel = HairStrands::BindHairStrandsVoxelUniformParameters(View);
 

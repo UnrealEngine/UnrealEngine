@@ -250,7 +250,7 @@ static FRDGBufferRef AddHairStrandsVoxelTransmittanceMaskPass(
 
 	const uint32 MaxLightPerPass = 10u; // HAIR_TODO: Need to match the virtual shadow mask bits encoding
 	const uint32 AverageLightPerPixel = PassType == EHairTransmittancePassType::OnePass ? MaxLightPerPass : 1u;
-	FRDGBufferRef OutBuffer = CreateHairStrandsTransmittanceMaskBuffer(GraphBuilder, View.GetHairStrandsViewData().VisibilityData.MaxNodeCount * AverageLightPerPixel);
+	FRDGBufferRef OutBuffer = CreateHairStrandsTransmittanceMaskBuffer(GraphBuilder, View.HairStrandsViewData.VisibilityData.MaxNodeCount * AverageLightPerPixel);
 
 	FHairStrandsVoxelTransmittanceMaskCS::FParameters* Parameters = GraphBuilder.AllocParameters<FHairStrandsVoxelTransmittanceMaskCS::FParameters>();
 	Parameters->ViewUniformBuffer = View.ViewUniformBuffer;
@@ -386,7 +386,7 @@ static FRDGBufferRef AddHairStrandsDeepShadowTransmittanceMaskPass(
 	FRDGBufferRef IndirectArgsBuffer,
 	FRDGTextureRef ScreenShadowMaskSubPixelTexture)
 {
-	FRDGBufferRef OutBuffer = CreateHairStrandsTransmittanceMaskBuffer(GraphBuilder, View.GetHairStrandsViewData().VisibilityData.MaxNodeCount);
+	FRDGBufferRef OutBuffer = CreateHairStrandsTransmittanceMaskBuffer(GraphBuilder, View.HairStrandsViewData.VisibilityData.MaxNodeCount);
 
 	FHairStrandsDeepShadowTransmittanceMaskCS::FParameters* Parameters = GraphBuilder.AllocParameters<FHairStrandsDeepShadowTransmittanceMaskCS::FParameters>();
 	Parameters->ViewUniformBuffer = View.ViewUniformBuffer;
@@ -501,7 +501,7 @@ static void AddHairStrandsVoxelShadowMaskPass(
 		AddCopyTexturePass(GraphBuilder, OutShadowMask, RayMarchMask, CopyInfo);
 	}
 
-	const bool bOnePass = GHairStrandsShadow_ShadowMaskPassType > 0 && View.GetHairStrandsViewData().MacroGroupDatas.Num() > 1;
+	const bool bOnePass = GHairStrandsShadow_ShadowMaskPassType > 0 && View.HairStrandsViewData.MacroGroupDatas.Num() > 1;
 	const FIntPoint OutputResolution = SceneDepthTexture->Desc.Extent;
 	FHairStrandsVoxelShadowMaskPS::FPermutationDomain PermutationVector;
 	PermutationVector.Set<FHairStrandsVoxelShadowMaskPS::FOnePass>(bOnePass);
@@ -514,14 +514,14 @@ static void AddHairStrandsVoxelShadowMaskPass(
 	const FIntPoint Resolution = OutShadowMask->Desc.Extent;
 	
 	FBlueNoise BlueNoise = GetBlueNoiseGlobalParameters();
-	for (int32 GroupIt=0, GroupCount=View.GetHairStrandsViewData().MacroGroupDatas.Num(); GroupIt < GroupCount; ++GroupIt)
+	for (int32 GroupIt=0, GroupCount=View.HairStrandsViewData.MacroGroupDatas.Num(); GroupIt < GroupCount; ++GroupIt)
 	{
 		if (bOnePass && GroupIt > 0)
 		{
 			return;
 		}
 
-		const FHairStrandsMacroGroupData& MacroGroupData = View.GetHairStrandsViewData().MacroGroupDatas[GroupIt];
+		const FHairStrandsMacroGroupData& MacroGroupData = View.HairStrandsViewData.MacroGroupDatas[GroupIt];
 
 		FHairStrandsVoxelShadowMaskPS::FParameters* Parameters = GraphBuilder.AllocParameters<FHairStrandsVoxelShadowMaskPS::FParameters>();
 		Parameters->FadeAlpha = FadeAlpha;
@@ -860,7 +860,7 @@ FHairStrandsTransmittanceMaskData RenderHairStrandsOnePassTransmittanceMask(
 	FVirtualShadowMapArray& VirtualShadowMapArray)
 {
 	FHairStrandsTransmittanceMaskData Out;
-	if (HairStrands::HasViewHairStrandsData(View) && View.GetHairStrandsViewData().MacroGroupDatas.Num() > 0)
+	if (HairStrands::HasViewHairStrandsData(View) && View.HairStrandsViewData.MacroGroupDatas.Num() > 0)
 	{
 		DECLARE_GPU_STAT(HairStrandsOnePassTransmittanceMask);
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, HairStrandsOnePassTransmittanceMask, "HairStrands::TransmittanceMask(OnePass)");
@@ -878,8 +878,8 @@ FHairStrandsTransmittanceMaskData RenderHairStrandsOnePassTransmittanceMask(
 				View, ViewIndex,
 				EHairTransmittancePassType::OnePass,
 				DummyParams,
-				View.GetHairStrandsViewData().VisibilityData.NodeGroupSize,
-				View.GetHairStrandsViewData().VisibilityData.NodeIndirectArg,
+				View.HairStrandsViewData.VisibilityData.NodeGroupSize,
+				View.HairStrandsViewData.VisibilityData.NodeIndirectArg,
 				ShadowMaskBits,
 				&VirtualShadowMapArray);
 		}
@@ -901,10 +901,10 @@ FHairStrandsTransmittanceMaskData RenderHairStrandsTransmittanceMask(
 			GraphBuilder, 
 			View, ViewIndex,
 			LightSceneInfo, 
-			View.GetHairStrandsViewData().VisibilityData,
-			View.GetHairStrandsViewData().MacroGroupDatas,
-			View.GetHairStrandsViewData().DeepShadowResources,
-			View.GetHairStrandsViewData().VirtualVoxelResources,
+			View.HairStrandsViewData.VisibilityData,
+			View.HairStrandsViewData.MacroGroupDatas,
+			View.HairStrandsViewData.DeepShadowResources,
+			View.HairStrandsViewData.VirtualVoxelResources,
 			bProjectingForForwardShading,
 			ScreenShadowMaskSubPixelTexture);
 	}
@@ -1042,17 +1042,17 @@ void RenderHairStrandsShadowMask(
 	{
 		if (HairStrands::HasViewHairStrandsData(View))
 		{
-			check(View.GetHairStrandsViewData().VisibilityData.CoverageTexture);
+			check(View.HairStrandsViewData.VisibilityData.CoverageTexture);
 			InternalRenderHairStrandsShadowMask(
 				GraphBuilder,
 				View,
 				ViewIndex++,
 				LightSceneInfo,
 				VisibleLightInfos,
-				View.GetHairStrandsViewData().VisibilityData,
-				View.GetHairStrandsViewData().MacroGroupDatas,
-				View.GetHairStrandsViewData().DeepShadowResources,
-				View.GetHairStrandsViewData().VirtualVoxelResources,
+				View.HairStrandsViewData.VisibilityData,
+				View.HairStrandsViewData.MacroGroupDatas,
+				View.HairStrandsViewData.DeepShadowResources,
+				View.HairStrandsViewData.VirtualVoxelResources,
 				bProjectingForForwardShading,
 				OutShadowMask);
 		}
@@ -1082,17 +1082,17 @@ void RenderHairStrandsDeepShadowMask(
 	{
 		if (HairStrands::HasViewHairStrandsData(View))
 		{
-			check(View.GetHairStrandsViewData().VisibilityData.CoverageTexture);
+			check(View.HairStrandsViewData.VisibilityData.CoverageTexture);
 			InternalRenderHairStrandsShadowMask(
 				GraphBuilder, 
 				View, 
 				ViewIndex++,
 				LightSceneInfo, 
 				VisibleLightInfos,
-				View.GetHairStrandsViewData().VisibilityData,
-				View.GetHairStrandsViewData().MacroGroupDatas,
-				View.GetHairStrandsViewData().DeepShadowResources,
-				View.GetHairStrandsViewData().VirtualVoxelResources,
+				View.HairStrandsViewData.VisibilityData,
+				View.HairStrandsViewData.MacroGroupDatas,
+				View.HairStrandsViewData.DeepShadowResources,
+				View.HairStrandsViewData.VirtualVoxelResources,
 				false,
 				OutShadowMask);
 		}

@@ -1307,10 +1307,7 @@ public:
 
 	FLocalFogVolumeViewData& LocalFogVolumeViewData = *Allocator.Create<FLocalFogVolumeViewData>();
 
-	FHairStrandsViewData* HairStrandsViewData = nullptr;
-
-	const FHairStrandsViewData& GetHairStrandsViewData() const { check(HairStrandsViewData); return *HairStrandsViewData; }
-	      FHairStrandsViewData& GetHairStrandsViewData()       { check(HairStrandsViewData); return *HairStrandsViewData; }
+	FHairStrandsViewData& HairStrandsViewData = *Allocator.Create<FHairStrandsViewData>();
 
 	LightFunctionAtlas::FLightFunctionAtlasViewData LightFunctionAtlasViewData;
 

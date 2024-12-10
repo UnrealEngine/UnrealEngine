@@ -1715,34 +1715,34 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 #if RHI_RAYTRACING
 		// Prepare the scene for rendering this frame.
 		RayTracingScene.Reset(IsRayTracingInstanceDebugDataEnabled(ReferenceView)); // Resets the internal arrays, but does not release any resources.
-
-		if (ShouldPrepareRayTracingDecals(*Scene, ViewFamily))
-		{
-			// Calculate decal grid for ray tracing per view since decal fade is view dependent
-			// TODO: investigate reusing the same grid for all views (ie: different callable shader SBT entries for each view so fade alpha is still correct for each view)
-
-			for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
-			{
-				FViewInfo& View = Views[ViewIndex];
-				View.RayTracingDecalUniformBuffer = CreateRayTracingDecalData(GraphBuilder, *Scene, View, RayTracingScene.NumCallableShaderSlots);
-				View.bHasRayTracingDecals = true;
-				RayTracingScene.NumCallableShaderSlots += Scene->Decals.Num();
-			}
-		}
-		else
-		{
-			TRDGUniformBufferRef<FRayTracingDecals> NullRayTracingDecalUniformBuffer = CreateNullRayTracingDecalsUniformBuffer(GraphBuilder);
-
-			for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
-			{
-				FViewInfo& View = Views[ViewIndex];
-				View.RayTracingDecalUniformBuffer = NullRayTracingDecalUniformBuffer;
-				View.bHasRayTracingDecals = false;
-			}
-		}
-
+		
 		if (ViewFamily.EngineShowFlags.PathTracing)
 		{
+			if (ShouldPrepareRayTracingDecals(*Scene, ViewFamily))
+			{
+				// Calculate decal grid for ray tracing per view since decal fade is view dependent
+				// TODO: investigate reusing the same grid for all views (ie: different callable shader SBT entries for each view so fade alpha is still correct for each view)
+
+				for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
+				{
+					FViewInfo& View = Views[ViewIndex];
+					View.RayTracingDecalUniformBuffer = CreateRayTracingDecalData(GraphBuilder, *Scene, View, RayTracingScene.NumCallableShaderSlots);
+					View.bHasRayTracingDecals = true;
+					RayTracingScene.NumCallableShaderSlots += Scene->Decals.Num();
+				}
+			}
+			else
+			{
+				TRDGUniformBufferRef<FRayTracingDecals> NullRayTracingDecalUniformBuffer = CreateNullRayTracingDecalsUniformBuffer(GraphBuilder);
+
+				for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
+				{
+					FViewInfo& View = Views[ViewIndex];
+					View.RayTracingDecalUniformBuffer = NullRayTracingDecalUniformBuffer;
+					View.bHasRayTracingDecals = false;
+				}
+			}
+
 			// If we might be path tracing the clouds -- call the path tracer's method for cloud callable shader setup
 			// this will skip work if cloud rendering is not being used
 			PreparePathTracingCloudMaterial(Scene, Views);
@@ -1985,7 +1985,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 		{
 			for (FViewInfo& View : Views)
 			{
-				View.GetHairStrandsViewData().UniformBuffer = HairStrands::CreateDefaultHairStrandsViewUniformBuffer(GraphBuilder, View);
+				View.HairStrandsViewData.UniformBuffer = HairStrands::CreateDefaultHairStrandsViewUniformBuffer(GraphBuilder, View);
 			}
 		}
 	}
