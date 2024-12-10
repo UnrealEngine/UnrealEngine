@@ -89,27 +89,31 @@ void RenderLightMapDensities(
 	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
 	{
 		FViewInfo& View = const_cast<FViewInfo&>(Views[ViewIndex]);
-		RDG_GPU_MASK_SCOPE(GraphBuilder, View.GPUMask);
-		RDG_EVENT_SCOPE_CONDITIONAL(GraphBuilder, Views.Num() > 1, "View%d", ViewIndex);
-		View.BeginRenderView();
 
-		auto* PassParameters = GraphBuilder.AllocParameters<FLightMapDensitiesPassParameters>();
-		PassParameters->View = View.GetShaderParameters();
-		PassParameters->Pass = CreateLightmapDensityPassUniformBuffer(GraphBuilder, View.GetSceneTexturesChecked(), View.GetFeatureLevel());
-		PassParameters->RenderTargets = RenderTargets;
-		FScene* Scene = View.Family->Scene->GetRenderScene();
-		check(Scene != nullptr);
-		View.ParallelMeshDrawCommandPasses[EMeshPass::LightmapDensity].BuildRenderingCommands(GraphBuilder, Scene->GPUScene, PassParameters->InstanceCullingDrawParams);
-
-		GraphBuilder.AddPass(
-			{},
-			PassParameters,
-			ERDGPassFlags::Raster,
-			[&View, PassParameters](FRDGAsyncTask, FRHICommandList& RHICmdList)
+		if (auto* Pass = View.ParallelMeshDrawCommandPasses[EMeshPass::LightmapDensity])
 		{
-			RHICmdList.SetViewport(View.ViewRect.Min.X, View.ViewRect.Min.Y, 0, View.ViewRect.Max.X, View.ViewRect.Max.Y, 1);
-			View.ParallelMeshDrawCommandPasses[EMeshPass::LightmapDensity].Draw(RHICmdList, &PassParameters->InstanceCullingDrawParams);
-		});
+			RDG_GPU_MASK_SCOPE(GraphBuilder, View.GPUMask);
+			RDG_EVENT_SCOPE_CONDITIONAL(GraphBuilder, Views.Num() > 1, "View%d", ViewIndex);
+			View.BeginRenderView();
+
+			auto* PassParameters = GraphBuilder.AllocParameters<FLightMapDensitiesPassParameters>();
+			PassParameters->View = View.GetShaderParameters();
+			PassParameters->Pass = CreateLightmapDensityPassUniformBuffer(GraphBuilder, View.GetSceneTexturesChecked(), View.GetFeatureLevel());
+			PassParameters->RenderTargets = RenderTargets;
+			FScene* Scene = View.Family->Scene->GetRenderScene();
+			check(Scene != nullptr);
+			Pass->BuildRenderingCommands(GraphBuilder, Scene->GPUScene, PassParameters->InstanceCullingDrawParams);
+
+			GraphBuilder.AddPass(
+				{},
+				PassParameters,
+				ERDGPassFlags::Raster,
+				[&View, Pass, PassParameters](FRDGAsyncTask, FRHICommandList& RHICmdList)
+			{
+				RHICmdList.SetViewport(View.ViewRect.Min.X, View.ViewRect.Min.Y, 0, View.ViewRect.Max.X, View.ViewRect.Max.Y, 1);
+				Pass->Draw(RHICmdList, &PassParameters->InstanceCullingDrawParams);
+			});
+		}
 	}
 }
 

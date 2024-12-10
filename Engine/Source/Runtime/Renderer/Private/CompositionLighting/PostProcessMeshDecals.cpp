@@ -513,11 +513,11 @@ void DrawDecalMeshCommands(
 	GetDeferredDecalPassParameters(GraphBuilder, View, DecalPassTextures, DecalRenderStage, RenderTargetMode, *PassParameters);
 
 	EMeshPass::Type DecalMeshPassType = DecalRendering::GetMeshPassType(RenderTargetMode);
-	if (View.ParallelMeshDrawCommandPasses[DecalMeshPassType].HasAnyDraw())
+	if (auto* Pass = View.ParallelMeshDrawCommandPasses[DecalMeshPassType]; HasAnyDraw(Pass))
 	{
 		const bool bRenderInParallel = GRHICommandList.UseParallelAlgorithms() && CVarParallelMeshDecal.GetValueOnRenderThread() == 1;
 
-		View.ParallelMeshDrawCommandPasses[DecalMeshPassType].BuildRenderingCommands(GraphBuilder, Scene.GPUScene, PassParameters->InstanceCullingDrawParams);
+		Pass->BuildRenderingCommands(GraphBuilder, Scene.GPUScene, PassParameters->InstanceCullingDrawParams);
 
 		if (bRenderInParallel)
 		{
@@ -535,9 +535,9 @@ void DrawDecalMeshCommands(
 				RDG_EVENT_NAME("%s", GetMeshPassName(DecalMeshPassType)),
 				PassParameters,
 				ERDGPassFlags::Raster,
-				[&View, PassParameters, DecalMeshPassType](FRDGDispatchPassBuilder& DispatchPassBuilder)
+				[Pass, PassParameters, DecalMeshPassType](FRDGDispatchPassBuilder& DispatchPassBuilder)
 				{
-					View.ParallelMeshDrawCommandPasses[DecalMeshPassType].Dispatch(DispatchPassBuilder, &PassParameters->InstanceCullingDrawParams);
+					Pass->Dispatch(DispatchPassBuilder, &PassParameters->InstanceCullingDrawParams);
 				});
 		}
 		else
@@ -546,10 +546,10 @@ void DrawDecalMeshCommands(
 				RDG_EVENT_NAME("%s", GetMeshPassName(DecalMeshPassType)),
 				PassParameters,
 				ERDGPassFlags::Raster,
-				[&View, PassParameters, DecalMeshPassType](FRDGAsyncTask, FRHICommandList& RHICmdList)
+				[&View, Pass, PassParameters, DecalMeshPassType](FRDGAsyncTask, FRHICommandList& RHICmdList)
 				{
 					FSceneRenderer::SetStereoViewport(RHICmdList, View, 1.0f);
-					View.ParallelMeshDrawCommandPasses[DecalMeshPassType].Draw(RHICmdList, &PassParameters->InstanceCullingDrawParams);
+					Pass->Draw(RHICmdList, &PassParameters->InstanceCullingDrawParams);
 				});
 		}
 	}
@@ -562,26 +562,26 @@ bool HasAnyDrawCommandDecalCount(
 	switch (DecalRenderStage)
 	{
 	case EDecalRenderStage::BeforeBasePass:	
-		return View.ParallelMeshDrawCommandPasses[EMeshPass::MeshDecal_DBuffer].HasAnyDraw();
+		return HasAnyDraw(View.ParallelMeshDrawCommandPasses[EMeshPass::MeshDecal_DBuffer]);
 
 	case EDecalRenderStage::BeforeLighting:
-		return View.ParallelMeshDrawCommandPasses[EMeshPass::MeshDecal_SceneColorAndGBuffer].HasAnyDraw() || View.ParallelMeshDrawCommandPasses[EMeshPass::MeshDecal_SceneColorAndGBufferNoNormal].HasAnyDraw();
+		return HasAnyDraw(View.ParallelMeshDrawCommandPasses[EMeshPass::MeshDecal_SceneColorAndGBuffer]) || HasAnyDraw(View.ParallelMeshDrawCommandPasses[EMeshPass::MeshDecal_SceneColorAndGBufferNoNormal]);
 		break;
 
 	case EDecalRenderStage::Mobile:
-		return View.ParallelMeshDrawCommandPasses[EMeshPass::MeshDecal_SceneColor].HasAnyDraw();
+		return HasAnyDraw(View.ParallelMeshDrawCommandPasses[EMeshPass::MeshDecal_SceneColor]);
 		break;
 
 	case EDecalRenderStage::MobileBeforeLighting:
-		return View.ParallelMeshDrawCommandPasses[EMeshPass::MeshDecal_SceneColorAndGBuffer].HasAnyDraw();
+		return HasAnyDraw(View.ParallelMeshDrawCommandPasses[EMeshPass::MeshDecal_SceneColorAndGBuffer]);
 		break;
 
 	case EDecalRenderStage::Emissive:
-		return View.ParallelMeshDrawCommandPasses[EMeshPass::MeshDecal_SceneColor].HasAnyDraw();
+		return HasAnyDraw(View.ParallelMeshDrawCommandPasses[EMeshPass::MeshDecal_SceneColor]);
 		break;
 
 	case EDecalRenderStage::AmbientOcclusion:
-		return View.ParallelMeshDrawCommandPasses[EMeshPass::MeshDecal_AmbientOcclusion].HasAnyDraw();
+		return HasAnyDraw(View.ParallelMeshDrawCommandPasses[EMeshPass::MeshDecal_AmbientOcclusion]);
 		break;
 	}
 	return false;

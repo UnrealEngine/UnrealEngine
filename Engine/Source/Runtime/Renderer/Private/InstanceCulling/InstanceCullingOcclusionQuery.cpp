@@ -349,7 +349,12 @@ struct FInstanceCullingOcclusionQueryDeferredContext
 
 		bFunctionExecuted = true;
 
-		const FParallelMeshDrawCommandPass& MeshDrawCommandPass = View->ParallelMeshDrawCommandPasses[MeshPass];
+		if (!View->ParallelMeshDrawCommandPasses[MeshPass])
+		{
+			return;
+		}
+
+		const FParallelMeshDrawCommandPass& MeshDrawCommandPass = *View->ParallelMeshDrawCommandPasses[MeshPass];
 
 		// Execute() is expected to run late enough to not stall here.
 		// If it does happen, then we may have to move the render pass to later point in the frame.
@@ -574,12 +579,10 @@ uint32 FInstanceCullingOcclusionQueryRenderer::Render(
 	const int32 NumGPUSceneInstances = GPUScene.GetNumInstances();
 
 	FInstanceCullingContext* InstanceCullingContext = nullptr;
-	if (GInstanceCullingUseLoadBalancer > 0)
+	if (auto* Pass = View.ParallelMeshDrawCommandPasses[EMeshPass::BasePass]; Pass && GInstanceCullingUseLoadBalancer > 0)
 	{
-		FParallelMeshDrawCommandPass& MeshDrawCommandPass = View.ParallelMeshDrawCommandPasses[EMeshPass::BasePass];
-
 		// At this point in time, we don't have the guarantee that MeshDrawCommandPass is done. Only access stable members, not batches/items/mdcs
-		InstanceCullingContext = MeshDrawCommandPass.GetInstanceCullingContext();
+		InstanceCullingContext = Pass->GetInstanceCullingContext();
 	}
 
 	FInstanceCullingOcclusionQueryDeferredContext* DeferredContext = GraphBuilder.AllocObject<FInstanceCullingOcclusionQueryDeferredContext>(&View, NumGPUSceneInstances, 

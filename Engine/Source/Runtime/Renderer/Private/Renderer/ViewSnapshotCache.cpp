@@ -39,13 +39,7 @@ public:
 		FMemory::Memcpy(Result->CachedViewUniformShaderParameters, NullViewParameters); 
 
 		TArray<FPrimitiveUniformShaderParameters> NullDynamicPrimitiveShaderData;
-		TStaticArray<FParallelMeshDrawCommandPass, EMeshPass::Num> NullParallelMeshDrawCommandPasses;
-		FMemory::Memcpy(Result->ParallelMeshDrawCommandPasses, NullParallelMeshDrawCommandPasses);
-
-		for (int i = 0; i < EMeshPass::Num; i++)
-		{
-			Result->ParallelMeshDrawCommandPasses[i].InitCreateSnapshot();
-		}
+		FMemory::Memset(&Result->ParallelMeshDrawCommandPasses, 0, sizeof(Result->ParallelMeshDrawCommandPasses));
 
 		// Ensure the internal state is maintained, needed because we've just Memcpy'd the member data.
 		static_assert(std::is_trivially_destructible_v<FGPUScenePrimitiveCollector> != 0, "The destructor is not invoked properly because of FMemory::Memcpy(*Result, *this) above");
@@ -96,14 +90,12 @@ public:
 			Snapshot->InstancedViewUniformBuffer.SafeRelease();
 			Snapshot->CachedViewUniformShaderParameters.Reset();
 
-			for (auto& Pass : Snapshot->ParallelMeshDrawCommandPasses)
+			for (auto* Pass : Snapshot->ParallelMeshDrawCommandPasses)
 			{
-				Pass.WaitForTasksAndEmpty();
-			}
-
-			for (int32 MeshPassIndex = 0; MeshPassIndex < EMeshPass::Num; ++MeshPassIndex)
-			{
-				Snapshot->ParallelMeshDrawCommandPasses[MeshPassIndex].FreeCreateSnapshot();
+				if (Pass)
+				{
+					Pass->WaitForTasksAndEmpty();
+				}
 			}
 
 			Snapshot->SnapshotOriginView = nullptr;

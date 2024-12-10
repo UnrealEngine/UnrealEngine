@@ -1281,8 +1281,10 @@ public:
 	FSimpleElementCollector DebugSimpleElementCollector;
 #endif
 
-	TStaticArray<FParallelMeshDrawCommandPass, EMeshPass::Num> ParallelMeshDrawCommandPasses;
-	
+	FParallelMeshDrawCommandPass* CreateMeshPass(EMeshPass::Type MeshPass);
+
+	TStaticArray<FParallelMeshDrawCommandPass*, EMeshPass::Num> ParallelMeshDrawCommandPasses = TStaticArray<FParallelMeshDrawCommandPass*, EMeshPass::Num>(InPlace, nullptr);
+
 #if RHI_RAYTRACING 
 	FRayTracingShaderBindingDataOneFrameArray DirtyPersistentRayTracingShaderBindings;
 	FRayTracingShaderBindingDataOneFrameArray VisibleRayTracingShaderBindings;

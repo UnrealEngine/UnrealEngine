@@ -595,20 +595,23 @@ END_SHADER_PARAMETER_STRUCT()
 
 void FDeferredShadingSceneRenderer::RenderDitheredLODFadingOutMask(FRDGBuilder& GraphBuilder, const FViewInfo& View, FRDGTextureRef SceneDepthTexture)
 {
-	auto* PassParameters = GraphBuilder.AllocParameters<FDitheredLODFadingOutMaskParameters>();
-	PassParameters->View = View.ViewUniformBuffer;
-	PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(SceneDepthTexture, ERenderTargetLoadAction::ELoad, ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthWrite_StencilWrite);
-
-	const_cast<FViewInfo&>(View).ParallelMeshDrawCommandPasses[EMeshPass::DitheredLODFadingOutMaskPass].BuildRenderingCommands(GraphBuilder, Scene->GPUScene, PassParameters->InstanceCullingDrawParams);
-
-	GraphBuilder.AddPass(
-		RDG_EVENT_NAME("DitheredLODFadingOutMask"),
-		PassParameters,
-		ERDGPassFlags::Raster,
-		[&View, PassParameters](FRDGAsyncTask, FRHICommandList& RHICmdList)
+	if (auto* Pass = const_cast<FViewInfo&>(View).ParallelMeshDrawCommandPasses[EMeshPass::DitheredLODFadingOutMaskPass])
 	{
-		RHICmdList.SetScissorRect(false, 0, 0, 0, 0);
-		RHICmdList.SetViewport(View.ViewRect.Min.X, View.ViewRect.Min.Y, 0.0f, View.ViewRect.Max.X, View.ViewRect.Max.Y, 1.0f);
-		View.ParallelMeshDrawCommandPasses[EMeshPass::DitheredLODFadingOutMaskPass].Draw(RHICmdList, &PassParameters->InstanceCullingDrawParams);
-	});
+		auto* PassParameters = GraphBuilder.AllocParameters<FDitheredLODFadingOutMaskParameters>();
+		PassParameters->View = View.ViewUniformBuffer;
+		PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(SceneDepthTexture, ERenderTargetLoadAction::ELoad, ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthWrite_StencilWrite);
+
+		Pass->BuildRenderingCommands(GraphBuilder, Scene->GPUScene, PassParameters->InstanceCullingDrawParams);
+
+		GraphBuilder.AddPass(
+			RDG_EVENT_NAME("DitheredLODFadingOutMask"),
+			PassParameters,
+			ERDGPassFlags::Raster,
+			[&View, Pass, PassParameters](FRDGAsyncTask, FRHICommandList& RHICmdList)
+		{
+			RHICmdList.SetScissorRect(false, 0, 0, 0, 0);
+			RHICmdList.SetViewport(View.ViewRect.Min.X, View.ViewRect.Min.Y, 0.0f, View.ViewRect.Max.X, View.ViewRect.Max.Y, 1.0f);
+			Pass->Draw(RHICmdList, &PassParameters->InstanceCullingDrawParams);
+		});
+	}
 }

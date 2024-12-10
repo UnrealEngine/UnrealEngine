@@ -513,11 +513,15 @@ void FMobileSceneRenderer::RenderMobileBasePass(FRHICommandList& RHICmdList, con
 	SCOPED_GPU_STAT(RHICmdList, Basepass);
 
 	RHICmdList.SetViewport(View.ViewRect.Min.X, View.ViewRect.Min.Y, 0, View.ViewRect.Max.X, View.ViewRect.Max.Y, 1);
-	View.ParallelMeshDrawCommandPasses[EMeshPass::BasePass].Draw(RHICmdList, InstanceCullingDrawParams);
-		
-	if (View.Family->EngineShowFlags.Atmosphere)
+
+	if (auto* Pass = View.ParallelMeshDrawCommandPasses[EMeshPass::BasePass])
 	{
-		View.ParallelMeshDrawCommandPasses[EMeshPass::SkyPass].Draw(RHICmdList, SkyPassInstanceCullingDrawParams);
+		Pass->Draw(RHICmdList, InstanceCullingDrawParams);
+	}
+
+	if (auto* Pass = View.ParallelMeshDrawCommandPasses[EMeshPass::SkyPass]; Pass && View.Family->EngineShowFlags.Atmosphere)
+	{
+		Pass->Draw(RHICmdList, SkyPassInstanceCullingDrawParams);
 	}
 
 	// editor primitives

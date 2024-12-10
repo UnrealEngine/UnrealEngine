@@ -135,7 +135,7 @@ bool ShouldRenderSingleLayerWater(TArrayView<const FViewInfo> Views)
 	{
 		for (const FViewInfo& View : Views)
 		{
-			if (View.bHasSingleLayerWaterMaterial && View.ParallelMeshDrawCommandPasses[EMeshPass::SingleLayerWaterPass].HasAnyDraw())
+			if (View.bHasSingleLayerWaterMaterial && HasAnyDraw(View.ParallelMeshDrawCommandPasses[EMeshPass::SingleLayerWaterPass]))
 			{
 				return true;
 			}
@@ -638,7 +638,9 @@ FSingleLayerWaterPrePassResult* FDeferredShadingSceneRenderer::RenderSingleLayer
 	{
 		FViewInfo& View = InViews[ViewIndex];
 
-		if (!View.ShouldRenderView())
+		auto* Pass = View.ParallelMeshDrawCommandPasses[EMeshPass::SingleLayerWaterDepthPrepass];
+
+		if (!Pass || !View.ShouldRenderView())
 		{
 			continue;
 		}
@@ -649,7 +651,7 @@ FSingleLayerWaterPrePassResult* FDeferredShadingSceneRenderer::RenderSingleLayer
 
 		FSingleLayerWaterDepthPassParameters* PassParameters = GetSingleLayerWaterDepthPassParameters(GraphBuilder, View, OutDepthPrepassTexture.Target);
 
-		View.ParallelMeshDrawCommandPasses[EMeshPass::SingleLayerWaterDepthPrepass].BuildRenderingCommands(GraphBuilder, Scene->GPUScene, PassParameters->InstanceCullingDrawParams);
+		Pass->BuildRenderingCommands(GraphBuilder, Scene->GPUScene, PassParameters->InstanceCullingDrawParams);
 
 		if (bRenderInParallel)
 		{
@@ -657,10 +659,10 @@ FSingleLayerWaterPrePassResult* FDeferredShadingSceneRenderer::RenderSingleLayer
 				RDG_EVENT_NAME("SingleLayerWaterDepthPrepassParallel"),
 				PassParameters,
 				ERDGPassFlags::Raster,
-				[&View, PassParameters](FRDGDispatchPassBuilder& DispatchPassBuilder)
-				{
-					View.ParallelMeshDrawCommandPasses[EMeshPass::SingleLayerWaterDepthPrepass].Dispatch(DispatchPassBuilder, &PassParameters->InstanceCullingDrawParams);
-				});
+				[Pass, PassParameters](FRDGDispatchPassBuilder& DispatchPassBuilder)
+			{
+				Pass->Dispatch(DispatchPassBuilder, &PassParameters->InstanceCullingDrawParams);
+			});
 		}
 		else
 		{
@@ -668,11 +670,11 @@ FSingleLayerWaterPrePassResult* FDeferredShadingSceneRenderer::RenderSingleLayer
 				RDG_EVENT_NAME("SingleLayerWaterDepthPrepass"),
 				PassParameters,
 				ERDGPassFlags::Raster,
-				[this, &View, PassParameters](FRDGAsyncTask, FRHICommandList& RHICmdList)
-				{
-					SetStereoViewport(RHICmdList, View, 1.0f);
-					View.ParallelMeshDrawCommandPasses[EMeshPass::SingleLayerWaterDepthPrepass].Draw(RHICmdList, &PassParameters->InstanceCullingDrawParams);
-				});
+				[&View, Pass, PassParameters](FRDGAsyncTask, FRHICommandList& RHICmdList)
+			{
+				SetStereoViewport(RHICmdList, View, 1.0f);
+				Pass->Draw(RHICmdList, &PassParameters->InstanceCullingDrawParams);
+			});
 		}
 	}
 
@@ -1294,7 +1296,9 @@ void FDeferredShadingSceneRenderer::RenderSingleLayerWaterInner(
 	{
 		FViewInfo& View = InViews[ViewIndex];
 
-		if (!View.ShouldRenderView())
+		auto* Pass = View.ParallelMeshDrawCommandPasses[EMeshPass::SingleLayerWaterPass];
+
+		if (!Pass || !View.ShouldRenderView())
 		{
 			continue;
 		}
@@ -1345,7 +1349,7 @@ void FDeferredShadingSceneRenderer::RenderSingleLayerWaterInner(
 		PassParameters->RenderTargets = GetRenderTargetBindings(ERenderTargetLoadAction::ELoad, BasePassTexturesView);
 		PassParameters->RenderTargets.DepthStencil = DepthStencilBinding;
 
-		View.ParallelMeshDrawCommandPasses[EMeshPass::SingleLayerWaterPass].BuildRenderingCommands(GraphBuilder, Scene->GPUScene, PassParameters->InstanceCullingDrawParams);
+		Pass->BuildRenderingCommands(GraphBuilder, Scene->GPUScene, PassParameters->InstanceCullingDrawParams);
 
 		if (bRenderInParallel)
 		{
@@ -1353,9 +1357,9 @@ void FDeferredShadingSceneRenderer::RenderSingleLayerWaterInner(
 				RDG_EVENT_NAME("SingleLayerWaterParallel"),
 				PassParameters,
 				ERDGPassFlags::Raster,
-				[&View, PassParameters](FRDGDispatchPassBuilder& DispatchPassBuilder)
+				[Pass, PassParameters](FRDGDispatchPassBuilder& DispatchPassBuilder)
 			{
-				View.ParallelMeshDrawCommandPasses[EMeshPass::SingleLayerWaterPass].Dispatch(DispatchPassBuilder, &PassParameters->InstanceCullingDrawParams);
+				Pass->Dispatch(DispatchPassBuilder, &PassParameters->InstanceCullingDrawParams);
 			});
 		}
 		else
@@ -1364,10 +1368,10 @@ void FDeferredShadingSceneRenderer::RenderSingleLayerWaterInner(
 				RDG_EVENT_NAME("SingleLayerWater"),
 				PassParameters,
 				ERDGPassFlags::Raster,
-				[&View, PassParameters](FRDGAsyncTask, FRHICommandList& RHICmdList)
+				[&View, Pass, PassParameters](FRDGAsyncTask, FRHICommandList& RHICmdList)
 			{
 				SetStereoViewport(RHICmdList, View, 1.0f);
-				View.ParallelMeshDrawCommandPasses[EMeshPass::SingleLayerWaterPass].Draw(RHICmdList, &PassParameters->InstanceCullingDrawParams);
+				Pass->Draw(RHICmdList, &PassParameters->InstanceCullingDrawParams);
 			});
 		}
 	}

@@ -1344,38 +1344,42 @@ static void RenderTranslucencyViewInner(
 	PassParameters->RenderTargets.ResolveRect = FResolveRect(Viewport.Rect);
 
 	const EMeshPass::Type MeshPass = TranslucencyPassToMeshPass(TranslucencyPass);
-	View.ParallelMeshDrawCommandPasses[MeshPass].BuildRenderingCommands(GraphBuilder, SceneRenderer.Scene->GPUScene, PassParameters->InstanceCullingDrawParams);
 
-	if (!View.Family->UseDebugViewPS())
+	if (auto* Pass = View.ParallelMeshDrawCommandPasses[MeshPass])
 	{
-		if (bRenderInParallel)
+		Pass->BuildRenderingCommands(GraphBuilder, SceneRenderer.Scene->GPUScene, PassParameters->InstanceCullingDrawParams);
+
+		if (!View.Family->UseDebugViewPS())
 		{
-			GraphBuilder.AddDispatchPass(
-				RDG_EVENT_NAME("Translucency(%s Parallel) %dx%d",
-					TranslucencyPassToString(TranslucencyPass),
-					int32(View.ViewRect.Width() * ViewportScale),
-					int32(View.ViewRect.Height() * ViewportScale)),
-				PassParameters,
-				ERDGPassFlags::Raster,
-				[&View, PassParameters, MeshPass, ViewportScale](FRDGDispatchPassBuilder& DispatchPassBuilder)
+			if (bRenderInParallel)
 			{
-				View.ParallelMeshDrawCommandPasses[MeshPass].Dispatch(DispatchPassBuilder, &PassParameters->InstanceCullingDrawParams, ViewportScale);
-			});
-		}
-		else
-		{
-			GraphBuilder.AddPass(
-				RDG_EVENT_NAME("Translucency(%s) %dx%d",
-					TranslucencyPassToString(TranslucencyPass),
-					int32(View.ViewRect.Width() * ViewportScale),
-					int32(View.ViewRect.Height() * ViewportScale)),
-				PassParameters,
-				ERDGPassFlags::Raster,
-				[&View, PassParameters, ViewportScale, TranslucencyPass, MeshPass](FRDGAsyncTask, FRHICommandList& RHICmdList)
+				GraphBuilder.AddDispatchPass(
+					RDG_EVENT_NAME("Translucency(%s Parallel) %dx%d",
+						TranslucencyPassToString(TranslucencyPass),
+						int32(View.ViewRect.Width() * ViewportScale),
+						int32(View.ViewRect.Height() * ViewportScale)),
+					PassParameters,
+					ERDGPassFlags::Raster,
+					[Pass, PassParameters, ViewportScale](FRDGDispatchPassBuilder& DispatchPassBuilder)
+				{
+					Pass->Dispatch(DispatchPassBuilder, &PassParameters->InstanceCullingDrawParams, ViewportScale);
+				});
+			}
+			else
 			{
-				FSceneRenderer::SetStereoViewport(RHICmdList, View, ViewportScale);
-				View.ParallelMeshDrawCommandPasses[MeshPass].Draw(RHICmdList, &PassParameters->InstanceCullingDrawParams);
-			});
+				GraphBuilder.AddPass(
+					RDG_EVENT_NAME("Translucency(%s) %dx%d",
+						TranslucencyPassToString(TranslucencyPass),
+						int32(View.ViewRect.Width() * ViewportScale),
+						int32(View.ViewRect.Height() * ViewportScale)),
+					PassParameters,
+					ERDGPassFlags::Raster,
+					[&View, Pass, PassParameters, ViewportScale](FRDGAsyncTask, FRHICommandList& RHICmdList)
+				{
+					FSceneRenderer::SetStereoViewport(RHICmdList, View, ViewportScale);
+					Pass->Draw(RHICmdList, &PassParameters->InstanceCullingDrawParams);
+				});
+			}
 		}
 	}
 

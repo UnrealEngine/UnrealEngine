@@ -157,8 +157,6 @@ FScreenPassTexture AddSelectionOutlinePass(
 			{
 				auto* PassParameters = GraphBuilder.AllocParameters<FSelectionOutlinePassParameters>();
 
-				PassParameters->View = EditorView->GetShaderParameters();
-				PassParameters->SceneTextures = Inputs.SceneTextures;
 				PassParameters->RenderTargets[0] = FRenderTargetBinding(OverlayColorTexture.Target, OverlayColorTexture.Resolve, ERenderTargetLoadAction::EClear);
 				PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(
 					DepthStencilTexture,
@@ -168,13 +166,24 @@ FScreenPassTexture AddSelectionOutlinePass(
 
 				const float ViewportScale = (float)Inputs.SceneColor.ViewRect.Width() / (float)View.ViewRect.Width(); // Outline selection can be before or after the primary upscale
 
-				const_cast<FViewInfo&>(View).ParallelMeshDrawCommandPasses[EMeshPass::EditorSelection].BuildRenderingCommands(GraphBuilder, Scene->GPUScene, PassParameters->InstanceCullingDrawParams);
+				auto* Pass = const_cast<FViewInfo&>(View).ParallelMeshDrawCommandPasses[EMeshPass::EditorSelection];
 
+				if (Pass)
+				{
+					PassParameters->View = EditorView->GetShaderParameters();
+					PassParameters->SceneTextures = Inputs.SceneTextures;
+
+					Pass->BuildRenderingCommands(GraphBuilder, Scene->GPUScene, PassParameters->InstanceCullingDrawParams);
+				}
+
+				// Pass always added due to Clear load action.
 				GraphBuilder.AddPass(
 					RDG_EVENT_NAME("EditorSelectionDepth"),
 					PassParameters,
 					ERDGPassFlags::Raster,
-					[&View, DepthStencilViewport, PassParameters, ViewportScale](FRDGAsyncTask, FRHICommandList& RHICmdList)
+					[&View, Pass, DepthStencilViewport, PassParameters, ViewportScale](FRDGAsyncTask, FRHICommandList& RHICmdList)
+				{
+					if (Pass)
 					{
 						if (View.bIsInstancedStereoEnabled && View.StereoPass == EStereoscopicPass::eSSP_PRIMARY)
 						{
@@ -184,11 +193,11 @@ FScreenPassTexture AddSelectionOutlinePass(
 						{
 							RHICmdList.SetViewport(DepthStencilViewport.Rect.Min.X, DepthStencilViewport.Rect.Min.Y, 0.0f, DepthStencilViewport.Rect.Max.X, DepthStencilViewport.Rect.Max.Y, 1.0f);
 						}
-						
+
 						// Run selection pass on static elements
-						View.ParallelMeshDrawCommandPasses[EMeshPass::EditorSelection].Draw(RHICmdList, &PassParameters->InstanceCullingDrawParams);
+						Pass->Draw(RHICmdList, &PassParameters->InstanceCullingDrawParams);
 					}
-				);
+				});
 			}
 		}
 

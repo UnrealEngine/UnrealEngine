@@ -268,9 +268,7 @@ void FSceneRenderer::RenderVelocities(
 
 		if (View.ShouldRenderView())
 		{
-			FParallelMeshDrawCommandPass& ParallelMeshPass = View.ParallelMeshDrawCommandPasses[MeshPass];
-
-			const bool bHasAnyDraw = ParallelMeshPass.HasAnyDraw();
+			const bool bHasAnyDraw = HasAnyDraw(View.ParallelMeshDrawCommandPasses[MeshPass]);
 			if (!bHasAnyDraw && !bForceVelocity)
 			{
 				continue;
@@ -296,6 +294,8 @@ void FSceneRenderer::RenderVelocities(
 			}
 
 			View.BeginRenderView();
+
+			FParallelMeshDrawCommandPass& ParallelMeshPass = *View.ParallelMeshDrawCommandPasses[MeshPass];
 
 			FVelocityPassParameters* PassParameters = GraphBuilder.AllocParameters<FVelocityPassParameters>();
 			PassParameters->View = View.GetShaderParameters();
@@ -363,15 +363,18 @@ void FMobileSceneRenderer::RenderVelocityPass(FRHICommandList& RHICmdList, const
 {
 	checkSlow(RHICmdList.IsInsideRenderPass());
 
-	SCOPED_NAMED_EVENT(FMobileSceneRenderer_RenderVelocityPass, FColor::Emerald);
-	RHI_BREADCRUMB_EVENT_STAT(RHICmdList, RenderVelocities, "MobileRenderVelocityPass");
-	SCOPED_GPU_STAT(RHICmdList, RenderVelocities);
+	if (auto* Pass = View.ParallelMeshDrawCommandPasses[EMeshPass::Velocity])
+	{
+		SCOPED_NAMED_EVENT(FMobileSceneRenderer_RenderVelocityPass, FColor::Emerald);
+		RHI_BREADCRUMB_EVENT_STAT(RHICmdList, RenderVelocities, "MobileRenderVelocityPass");
+		SCOPED_GPU_STAT(RHICmdList, RenderVelocities);
 
-	SCOPE_CYCLE_COUNTER(STAT_RenderVelocities);
-	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(RenderVelocityPass);
+		SCOPE_CYCLE_COUNTER(STAT_RenderVelocities);
+		CSV_SCOPED_TIMING_STAT_EXCLUSIVE(RenderVelocityPass);
 
-	SetStereoViewport(RHICmdList, View);
-	View.ParallelMeshDrawCommandPasses[EMeshPass::Velocity].Draw(RHICmdList, InstanceCullingDrawParams);
+		SetStereoViewport(RHICmdList, View);
+		Pass->Draw(RHICmdList, InstanceCullingDrawParams);
+	}
 }
 
 EPixelFormat FVelocityRendering::GetFormat(EShaderPlatform ShaderPlatform)

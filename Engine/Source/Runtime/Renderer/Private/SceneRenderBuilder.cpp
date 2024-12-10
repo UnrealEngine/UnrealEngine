@@ -656,11 +656,11 @@ void FSceneRenderProcessor::Cleanup(FRHICommandListImmediate& RHICmdList, FScene
 
 		for (const FViewInfo& View : Renderer->Views)
 		{
-			for (const FParallelMeshDrawCommandPass& Pass : View.ParallelMeshDrawCommandPasses)
+			for (const FParallelMeshDrawCommandPass* Pass : View.ParallelMeshDrawCommandPasses)
 			{
-				if (Pass.GetTaskEvent())
+				if (Pass && Pass->GetTaskEvent())
 				{
-					Prereqs.Add(Pass.GetTaskEvent());
+					Prereqs.Add(Pass->GetTaskEvent());
 				}
 			}
 		}

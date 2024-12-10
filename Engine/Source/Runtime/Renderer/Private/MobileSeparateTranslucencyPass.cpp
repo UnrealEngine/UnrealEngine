@@ -31,7 +31,7 @@ bool IsMobileSeparateTranslucencyActive(const FViewInfo* Views, int32 NumViews)
 
 bool IsMobileSeparateTranslucencyActive(const FViewInfo& View)
 {
-	return View.ParallelMeshDrawCommandPasses[EMeshPass::TranslucencyAfterDOF].HasAnyDraw();
+	return HasAnyDraw(View.ParallelMeshDrawCommandPasses[EMeshPass::TranslucencyAfterDOF]);
 }
 
 void AddMobileSeparateTranslucencyPass(FRDGBuilder& GraphBuilder, FScene* Scene, const FViewInfo& View, const FMobileSeparateTranslucencyInputs& Inputs)
@@ -54,20 +54,30 @@ void AddMobileSeparateTranslucencyPass(FRDGBuilder& GraphBuilder, FScene* Scene,
 	EMobileSceneTextureSetupMode SetupMode = EMobileSceneTextureSetupMode::SceneDepth | EMobileSceneTextureSetupMode::SceneDepthAux | EMobileSceneTextureSetupMode::CustomDepth;
 	PassParameters->MobileBasePass = CreateMobileBasePassUniformBuffer(GraphBuilder, View, EMobileBasePass::Translucent, SetupMode);
 
-	const_cast<FViewInfo&>(View).ParallelMeshDrawCommandPasses[EMeshPass::TranslucencyAfterDOF].BuildRenderingCommands(GraphBuilder, Scene->GPUScene, PassParameters->InstanceCullingDrawParams);
+	auto* Pass = const_cast<FViewInfo&>(View).ParallelMeshDrawCommandPasses[EMeshPass::TranslucencyAfterDOF];
 
+	if (Pass)
+	{
+		Pass->BuildRenderingCommands(GraphBuilder, Scene->GPUScene, PassParameters->InstanceCullingDrawParams);
+	}
+
+	// Pass always added due to NextSubpass.
 	GraphBuilder.AddPass(
 		RDG_EVENT_NAME("SeparateTranslucency %dx%d", View.ViewRect.Width(), View.ViewRect.Height()),
 		PassParameters,
 		ERDGPassFlags::Raster,
-		[&View, PassParameters, bSinglePassRendering](FRHICommandList& RHICmdList)
+		[&View, Pass, PassParameters, bSinglePassRendering](FRHICommandList& RHICmdList)
 	{
 		if (bSinglePassRendering)
 		{
 			RHICmdList.NextSubpass();
 		}
-		// Set the view family's render target/viewport.
-		RHICmdList.SetViewport(View.ViewRect.Min.X, View.ViewRect.Min.Y, 0.0f, View.ViewRect.Max.X, View.ViewRect.Max.Y, 1.0f);
-		View.ParallelMeshDrawCommandPasses[EMeshPass::TranslucencyAfterDOF].Draw(RHICmdList, &PassParameters->InstanceCullingDrawParams);
+
+		if (Pass)
+		{
+			// Set the view family's render target/viewport.
+			RHICmdList.SetViewport(View.ViewRect.Min.X, View.ViewRect.Min.Y, 0.0f, View.ViewRect.Max.X, View.ViewRect.Max.Y, 1.0f);
+			Pass->Draw(RHICmdList, &PassParameters->InstanceCullingDrawParams);
+		}
 	});
 }

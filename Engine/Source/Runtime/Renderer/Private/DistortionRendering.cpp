@@ -270,7 +270,7 @@ bool FDeferredShadingSceneRenderer::ShouldRenderDistortion() const
 	{
 		const FViewInfo& View = Views[ViewIndex];
 
-		if (View.bHasDistortionPrimitives && View.ShouldRenderView() && View.ParallelMeshDrawCommandPasses[EMeshPass::Distortion].HasAnyDraw())
+		if (View.bHasDistortionPrimitives && View.ShouldRenderView() && HasAnyDraw(View.ParallelMeshDrawCommandPasses[EMeshPass::Distortion]))
 		{
 			return true;
 		}
@@ -762,35 +762,43 @@ void FDeferredShadingSceneRenderer::RenderDistortion(
 				continue;
 			}
 
-			RDG_GPU_MASK_SCOPE(GraphBuilder, View.GPUMask);
-			RDG_EVENT_SCOPE_CONDITIONAL(GraphBuilder, Views.Num() > 1, "View%d", ViewIndex);
-			View.BeginRenderView();
-
-			auto* PassParameters = GraphBuilder.AllocParameters<FDistortionPassParameters>();
-			PassParameters->View = View.GetShaderParameters();
-			PassParameters->Pass = CreateDistortionPassUniformBuffer(GraphBuilder, View);
-			PassParameters->RenderTargets[0] = FRenderTargetBinding(DistortionTexture, LoadAction);
-			if (bUseRoughRefraction)
+			if (auto* Pass = View.ParallelMeshDrawCommandPasses[EMeshPass::Distortion])
 			{
-				PassParameters->RenderTargets[1] = FRenderTargetBinding(RefractionVarianceCoverage, LoadAction);
-				PassParameters->RenderTargets[2] = FRenderTargetBinding(RefractionClosestDepthMeter, LoadAction);
+				RDG_GPU_MASK_SCOPE(GraphBuilder, View.GPUMask);
+				RDG_EVENT_SCOPE_CONDITIONAL(GraphBuilder, Views.Num() > 1, "View%d", ViewIndex);
+				View.BeginRenderView();
+
+				auto* PassParameters = GraphBuilder.AllocParameters<FDistortionPassParameters>();
+				PassParameters->View = View.GetShaderParameters();
+				PassParameters->Pass = CreateDistortionPassUniformBuffer(GraphBuilder, View);
+				PassParameters->RenderTargets[0] = FRenderTargetBinding(DistortionTexture, LoadAction);
+				if (bUseRoughRefraction)
+				{
+					PassParameters->RenderTargets[1] = FRenderTargetBinding(RefractionVarianceCoverage, LoadAction);
+					PassParameters->RenderTargets[2] = FRenderTargetBinding(RefractionClosestDepthMeter, LoadAction);
+				}
+				PassParameters->RenderTargets.DepthStencil = StencilWriteBinding;
+
+				Pass->BuildRenderingCommands(GraphBuilder, Scene->GPUScene, PassParameters->InstanceCullingDrawParams);
+
+				GraphBuilder.AddPass(
+					{},
+					PassParameters,
+					ERDGPassFlags::Raster,
+					[&View, Pass, PassParameters](FRDGAsyncTask, FRHICommandList& RHICmdList)
+				{
+					QUICK_SCOPE_CYCLE_COUNTER(STAT_FSceneRender_RenderDistortion_Accumulate_Meshes);
+					SetStereoViewport(RHICmdList, View);
+					Pass->Draw(RHICmdList, &PassParameters->InstanceCullingDrawParams);
+				});
+
+				LoadAction = ERenderTargetLoadAction::ELoad;
 			}
-			PassParameters->RenderTargets.DepthStencil = StencilWriteBinding;
+		}
 
-			View.ParallelMeshDrawCommandPasses[EMeshPass::Distortion].BuildRenderingCommands(GraphBuilder, Scene->GPUScene, PassParameters->InstanceCullingDrawParams);
-
-			GraphBuilder.AddPass(
-				{},
-				PassParameters,
-				ERDGPassFlags::Raster,
-				[&View, PassParameters](FRDGAsyncTask, FRHICommandList& RHICmdList)
-			{
-				QUICK_SCOPE_CYCLE_COUNTER(STAT_FSceneRender_RenderDistortion_Accumulate_Meshes);
-				SetStereoViewport(RHICmdList, View);
-				View.ParallelMeshDrawCommandPasses[EMeshPass::Distortion].Draw(RHICmdList, &PassParameters->InstanceCullingDrawParams);
-			});
-
-			LoadAction = ERenderTargetLoadAction::ELoad;
+		if (LoadAction == ERenderTargetLoadAction::EClear)
+		{
+			AddClearRenderTargetPass(GraphBuilder, DistortionTexture);
 		}
 	}
 

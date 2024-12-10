@@ -88,28 +88,37 @@ FScreenPassTexture AddVisualizeLevelInstancePass(
 		{
 			auto* PassParameters = GraphBuilder.AllocParameters<FVisualizeLevelInstancePassParameters>();
 
-			PassParameters->View = EditorView->GetShaderParameters();
-			PassParameters->SceneTextures = Inputs.SceneTextures;
 			PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(
 				DepthStencilTexture,
 				ERenderTargetLoadAction::EClear,
 				ERenderTargetLoadAction::EClear,
 				FExclusiveDepthStencil::DepthWrite_StencilWrite);
 
-			const_cast<FViewInfo&>(View).ParallelMeshDrawCommandPasses[EMeshPass::EditorLevelInstance].BuildRenderingCommands(GraphBuilder, Scene->GPUScene, PassParameters->InstanceCullingDrawParams);
+			auto* Pass = const_cast<FViewInfo&>(View).ParallelMeshDrawCommandPasses[EMeshPass::EditorLevelInstance];
 
+			if (Pass)
+			{
+				PassParameters->View = EditorView->GetShaderParameters();
+				PassParameters->SceneTextures = Inputs.SceneTextures;
+
+				Pass->BuildRenderingCommands(GraphBuilder, Scene->GPUScene, PassParameters->InstanceCullingDrawParams);
+			}
+
+			// Pass always added due to clear action.
 			GraphBuilder.AddPass(
 				RDG_EVENT_NAME("EditorLevelInstance"),
 				PassParameters,
 				ERDGPassFlags::Raster,
-				[&View, SceneColorViewport, DepthStencilTexture, NaniteRasterResults, PassParameters, bNaniteEnabled](FRDGAsyncTask, FRHICommandList& RHICmdList)
+				[Pass, SceneColorViewport, PassParameters](FRDGAsyncTask, FRHICommandList& RHICmdList)
+			{
+				if (Pass)
 				{
 					RHICmdList.SetViewport(SceneColorViewport.Rect.Min.X, SceneColorViewport.Rect.Min.Y, 0.0f, SceneColorViewport.Rect.Max.X, SceneColorViewport.Rect.Max.Y, 1.0f);
 
 					// Run LevelInstance pass on static elements
-					View.ParallelMeshDrawCommandPasses[EMeshPass::EditorLevelInstance].Draw(RHICmdList, &PassParameters->InstanceCullingDrawParams);
+					Pass->Draw(RHICmdList, &PassParameters->InstanceCullingDrawParams);
 				}
-			);
+			});
 		}
 
 		if (bNaniteEnabled)

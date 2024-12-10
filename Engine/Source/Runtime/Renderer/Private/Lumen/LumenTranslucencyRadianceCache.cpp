@@ -315,6 +315,13 @@ void LumenTranslucencyReflectionsMarkUsedProbes(
 	const float ViewportScale = 1.0f / GLumenTranslucencyReflectionsMarkDownsampleFactor;
 	FIntRect DownsampledViewRect = GetScaledRect(View.ViewRect, ViewportScale);
 
+	auto* Pass = View.ParallelMeshDrawCommandPasses[MeshPass];
+
+	if (!Pass)
+	{
+		return;
+	}
+
 	View.BeginRenderView();
 
 	FLumenTranslucencyRadianceCacheMarkParameters* PassParameters = GraphBuilder.AllocParameters<FLumenTranslucencyRadianceCacheMarkParameters>();
@@ -373,20 +380,20 @@ void LumenTranslucencyReflectionsMarkUsedProbes(
 		PassParameters->MarkPass = GraphBuilder.CreateUniformBuffer(&MarkPassParameters);
 	}
 
-	View.ParallelMeshDrawCommandPasses[MeshPass].BuildRenderingCommands(GraphBuilder, SceneRenderer.Scene->GPUScene, PassParameters->InstanceCullingDrawParams);
+	Pass->BuildRenderingCommands(GraphBuilder, SceneRenderer.Scene->GPUScene, PassParameters->InstanceCullingDrawParams);
 
 	GraphBuilder.AddPass(
 		RDG_EVENT_NAME("TranslucentSurfacesMarkPass"),
 		PassParameters,
 		ERDGPassFlags::Raster | ERDGPassFlags::SkipRenderPass,
-		[&View, &SceneRenderer, MeshPass, PassParameters, ViewportScale, DownsampledViewRect](FRDGAsyncTask, FRHICommandList& RHICmdList)
+		[&View, Pass, &SceneRenderer, MeshPass, PassParameters, ViewportScale, DownsampledViewRect](FRDGAsyncTask, FRHICommandList& RHICmdList)
 	{
 		FRHIRenderPassInfo RPInfo;
 		RPInfo.ResolveRect = FResolveRect(DownsampledViewRect);
 		RHICmdList.BeginRenderPass(RPInfo, TEXT("LumenTranslucencyRadianceCacheMark"));
 
 		FSceneRenderer::SetStereoViewport(RHICmdList, View, ViewportScale);
-		View.ParallelMeshDrawCommandPasses[MeshPass].Draw(RHICmdList, &PassParameters->InstanceCullingDrawParams);
+		Pass->Draw(RHICmdList, &PassParameters->InstanceCullingDrawParams);
 
 		RHICmdList.EndRenderPass();
 	});

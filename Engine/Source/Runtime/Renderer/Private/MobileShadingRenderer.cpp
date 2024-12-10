@@ -191,17 +191,20 @@ static void RenderOpaqueFX(
 
 static void BuildMeshRenderingCommands(FRDGBuilder& GraphBuilder, EMeshPass::Type MeshPass, FViewInfo& View, const FGPUScene& GPUScene, FInstanceCullingDrawParams& OutParams)
 {
-	View.ParallelMeshDrawCommandPasses[MeshPass].BuildRenderingCommands(GraphBuilder, GPUScene, OutParams);
-	
-	// When batching is disabled instead of a single UniformBuffer we get a separate buffers for each mesh pass
-	// Because mobile renderer manually merges several mesh passes into a single RDG pass we can't specify InstanceCullingDrawParams for each mesh pass through RDG pass parameters (only one)
-	// We do these dummy RDG passes to make sure InstanceCullingDrawParams are initialized for each mesh pass
-	if (!FInstanceCullingManager::AllowBatchedBuildRenderingCommands(GPUScene))
+	if (auto* Pass = View.ParallelMeshDrawCommandPasses[MeshPass])
 	{
-		GraphBuilder.AddPass(
-			RDG_EVENT_NAME("SetupInstanceCullingDrawParams"),
-			&OutParams,
-			ERDGPassFlags::Raster | ERDGPassFlags::SkipRenderPass | ERDGPassFlags::NeverCull, [](FRHICommandList&){});
+		Pass->BuildRenderingCommands(GraphBuilder, GPUScene, OutParams);
+
+		// When batching is disabled instead of a single UniformBuffer we get a separate buffers for each mesh pass
+		// Because mobile renderer manually merges several mesh passes into a single RDG pass we can't specify InstanceCullingDrawParams for each mesh pass through RDG pass parameters (only one)
+		// We do these dummy RDG passes to make sure InstanceCullingDrawParams are initialized for each mesh pass
+		if (!FInstanceCullingManager::AllowBatchedBuildRenderingCommands(GPUScene))
+		{
+			GraphBuilder.AddPass(
+				RDG_EVENT_NAME("SetupInstanceCullingDrawParams"),
+				&OutParams,
+				ERDGPassFlags::Raster | ERDGPassFlags::SkipRenderPass | ERDGPassFlags::NeverCull, [](FRHICommandList&){});
+		}
 	}
 }
 
@@ -399,7 +402,7 @@ void FMobileSceneRenderer::SetupMobileBasePassAfterShadowInit(FExclusiveDepthSte
 		}
 
 		// Run sorting on BasePass, as it's ignored inside FSceneRenderer::SetupMeshPass, so it can be done after shadow init on mobile.
-		FParallelMeshDrawCommandPass& Pass = View.ParallelMeshDrawCommandPasses[EMeshPass::BasePass];
+		FParallelMeshDrawCommandPass& Pass = *View.CreateMeshPass(EMeshPass::BasePass);
 		if (ShouldDumpMeshDrawCommandInstancingStats())
 		{
 			Pass.SetDumpInstancingStats(GetMeshPassName(EMeshPass::BasePass));
@@ -2361,7 +2364,11 @@ void FMobileSceneRenderer::RenderMobileDebugView(FRHICommandList& RHICmdList, co
 		DrawClearQuad(RHICmdList, FLinearColor::Black);
 
 		RHICmdList.SetViewport(View.ViewRect.Min.X, View.ViewRect.Min.Y, 0, View.ViewRect.Max.X, View.ViewRect.Max.Y, 1);
-		View.ParallelMeshDrawCommandPasses[EMeshPass::DebugViewMode].Draw(RHICmdList, DebugViewModeInstanceCullingDrawParams);
+
+		if (auto* Pass = View.ParallelMeshDrawCommandPasses[EMeshPass::DebugViewMode])
+		{
+			Pass->Draw(RHICmdList, DebugViewModeInstanceCullingDrawParams);
+		}
 	}
 #endif // WITH_DEBUG_VIEW_MODES
 }

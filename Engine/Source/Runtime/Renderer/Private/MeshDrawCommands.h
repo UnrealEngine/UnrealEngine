@@ -175,9 +175,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	void SetDumpInstancingStats(const FString& InPassName);
 	bool HasAnyDraw() const { return MaxNumDraws > 0; }
 
-	void InitCreateSnapshot();
-	void FreeCreateSnapshot();
-
 	static bool IsOnDemandShaderCreationEnabled();
 
 	FInstanceCullingContext* GetInstanceCullingContext() { return &TaskContext.InstanceCullingContext; }
@@ -204,6 +201,11 @@ private:
 	void DumpInstancingStats() const;
 	void WaitForMeshPassSetupTask() const;
 };
+
+inline bool HasAnyDraw(const FParallelMeshDrawCommandPass* Pass)
+{
+	return Pass && Pass->HasAnyDraw();
+}
 
 RENDERER_API extern void SortAndMergeDynamicPassMeshDrawCommands(
 	const FSceneView& SceneView,

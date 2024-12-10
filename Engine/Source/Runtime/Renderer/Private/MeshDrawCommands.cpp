@@ -1828,13 +1828,3 @@ void FParallelMeshDrawCommandPass::SetDumpInstancingStats(const FString& InPassN
 {
 	PassNameForStats = InPassNameForStats;
 }
-
-void FParallelMeshDrawCommandPass::InitCreateSnapshot()
-{
-	new (&TaskContext.MinimalPipelineStatePassSet) FGraphicsMinimalPipelineStateSet();
-}
-
-void FParallelMeshDrawCommandPass::FreeCreateSnapshot()
-{
-	TaskContext.MinimalPipelineStatePassSet.~FGraphicsMinimalPipelineStateSet();
-}

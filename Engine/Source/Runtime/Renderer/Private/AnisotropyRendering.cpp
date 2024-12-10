@@ -304,7 +304,7 @@ bool ShouldRenderAnisotropyPass(const FViewInfo& View)
 		return false;
 	}
 
-	if (View.ShouldRenderView() && View.ParallelMeshDrawCommandPasses[EMeshPass::AnisotropyPass].HasAnyDraw())
+	if (View.ShouldRenderView() && HasAnyDraw(View.ParallelMeshDrawCommandPasses[EMeshPass::AnisotropyPass]))
 	{
 		return true;
 	}
@@ -351,7 +351,12 @@ void FDeferredShadingSceneRenderer::RenderAnisotropyPass(
 
 		if (View.ShouldRenderView())
 		{
-			FParallelMeshDrawCommandPass& ParallelMeshPass = View.ParallelMeshDrawCommandPasses[EMeshPass::AnisotropyPass];
+			if (!View.ParallelMeshDrawCommandPasses[EMeshPass::AnisotropyPass])
+			{
+				continue;
+			}
+
+			FParallelMeshDrawCommandPass& ParallelMeshPass = *View.ParallelMeshDrawCommandPasses[EMeshPass::AnisotropyPass];
 
 			if (!ParallelMeshPass.HasAnyDraw())
 			{

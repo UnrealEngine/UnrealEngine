@@ -1016,11 +1016,20 @@ void FViewInfo::Init()
 	ViewLumenSceneData = nullptr;
 }
 
+FParallelMeshDrawCommandPass* FViewInfo::CreateMeshPass(EMeshPass::Type MeshPass)
+{
+	check(!ParallelMeshDrawCommandPasses[MeshPass]);
+	return ParallelMeshDrawCommandPasses[MeshPass] = Allocator.Create<FParallelMeshDrawCommandPass>();
+}
+
 void FViewInfo::WaitForTasks()
 {
 	for (int32 MeshDrawIndex = 0; MeshDrawIndex < EMeshPass::Num; MeshDrawIndex++)
 	{
-		ParallelMeshDrawCommandPasses[MeshDrawIndex].WaitForTasksAndEmpty();
+		if (auto* Pass = ParallelMeshDrawCommandPasses[MeshDrawIndex])
+		{
+			Pass->WaitForTasksAndEmpty();
+		}
 	}
 }
 
@@ -4519,10 +4528,9 @@ void FSceneRenderer::OnRenderFinish(FRDGBuilder& GraphBuilder, FRDGTextureRef Vi
 	});
 }
 
-
 void FSceneRenderer::SetupMeshPass(FViewInfo& View, FExclusiveDepthStencil::Type BasePassDepthStencilAccess, FViewCommands& ViewCommands, FInstanceCullingManager& InstanceCullingManager)
 {
-	SCOPE_CYCLE_COUNTER(STAT_SetupMeshPass);
+	TRACE_CPUPROFILER_EVENT_SCOPE(FSceneRenderer::SetupMeshPass);
 
 	const EShadingPath ShadingPath = GetFeatureLevelShadingPath(Scene->GetFeatureLevel());
 
@@ -4557,9 +4565,14 @@ void FSceneRenderer::SetupMeshPass(FViewInfo& View, FExclusiveDepthStencil::Type
 				}
 			}
 
+			if (ViewCommands.MeshCommands[PassIndex].IsEmpty() && View.NumVisibleDynamicMeshElements[PassType] == 0 && ViewCommands.NumDynamicMeshCommandBuildRequestElements[PassType] == 0)
+			{
+				continue;
+			}
+
 			FMeshPassProcessor* MeshPassProcessor = FPassProcessorManager::CreateMeshPassProcessor(ShadingPath, PassType, Scene->GetFeatureLevel(), Scene, &View, nullptr);
 
-			FParallelMeshDrawCommandPass& Pass = View.ParallelMeshDrawCommandPasses[PassIndex];
+			FParallelMeshDrawCommandPass& Pass = *View.CreateMeshPass(PassType);
 
 			if (ShouldDumpMeshDrawCommandInstancingStats())
 			{

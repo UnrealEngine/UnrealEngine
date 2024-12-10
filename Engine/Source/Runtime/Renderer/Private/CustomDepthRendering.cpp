@@ -259,7 +259,7 @@ bool FSceneRenderer::RenderCustomDepthPass(
 	{
 		FViewInfo& View = Views[ViewIndex];
 
-		if (View.ShouldRenderView() && View.bHasCustomDepthPrimitives)
+		if (auto* Pass = View.ParallelMeshDrawCommandPasses[EMeshPass::CustomDepth]; Pass && View.ShouldRenderView() && View.bHasCustomDepthPrimitives)
 		{
 			RDG_EVENT_SCOPE_CONDITIONAL(GraphBuilder, Views.Num() > 1, "View%d", ViewIndex);
 
@@ -278,16 +278,16 @@ bool FSceneRenderer::RenderCustomDepthPass(
 				StencilLoadAction,
 				FExclusiveDepthStencil::DepthWrite_StencilWrite);
 			PassParameters->RenderTargets.MultiViewCount = (View.bIsMobileMultiViewEnabled) ? 2 : (View.Aspects.IsMobileMultiViewEnabled() ? 1 : 0);
-			View.ParallelMeshDrawCommandPasses[EMeshPass::CustomDepth].BuildRenderingCommands(GraphBuilder, Scene->GPUScene, PassParameters->InstanceCullingDrawParams);
+			Pass->BuildRenderingCommands(GraphBuilder, Scene->GPUScene, PassParameters->InstanceCullingDrawParams);
 
 			GraphBuilder.AddPass(
 				RDG_EVENT_NAME("CustomDepth"),
 				PassParameters,
 				ERDGPassFlags::Raster,
-				[&View, PassParameters](FRDGAsyncTask, FRHICommandList& RHICmdList)
+				[&View, Pass, PassParameters](FRDGAsyncTask, FRHICommandList& RHICmdList)
 			{
 				SetStereoViewport(RHICmdList, View, 1.0f);
-				View.ParallelMeshDrawCommandPasses[EMeshPass::CustomDepth].Draw(RHICmdList, &PassParameters->InstanceCullingDrawParams);
+				Pass->Draw(RHICmdList, &PassParameters->InstanceCullingDrawParams);
 			});
 		}
 	}

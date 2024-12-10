@@ -18,6 +18,10 @@ void FMobileSceneRenderer::RenderTranslucency(FRHICommandList& RHICmdList, const
 		SCOPED_GPU_STAT(RHICmdList, Translucency);
 
 		RHICmdList.SetViewport(View.ViewRect.Min.X, View.ViewRect.Min.Y, 0.0f, View.ViewRect.Max.X, View.ViewRect.Max.Y, 1.0f);
-		View.ParallelMeshDrawCommandPasses[InStandardTranslucencyMeshPass].Draw(RHICmdList, InTranslucencyInstanceCullingDrawParams);
+
+		if (auto* Pass = View.ParallelMeshDrawCommandPasses[InStandardTranslucencyMeshPass])
+		{
+			Pass->Draw(RHICmdList, InTranslucencyInstanceCullingDrawParams);
+		}
 	}
 }

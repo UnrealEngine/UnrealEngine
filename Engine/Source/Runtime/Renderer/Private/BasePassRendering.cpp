@@ -1556,17 +1556,18 @@ void FDeferredShadingSceneRenderer::RenderBasePassInternal(
 				PassParameters->RenderTargets.ShadingRateTexture = GVRSImageManager.GetVariableRateShadingImage(GraphBuilder, View, FVariableRateShadingImageManager::EVRSPassType::BasePass);
 
 				const bool bShouldRenderView = View.ShouldRenderView();
-				if (bShouldRenderView)
+
+				if (auto* Pass = View.ParallelMeshDrawCommandPasses[EMeshPass::BasePass]; Pass && bShouldRenderView)
 				{
-					View.ParallelMeshDrawCommandPasses[EMeshPass::BasePass].BuildRenderingCommands(GraphBuilder, Scene->GPUScene, PassParameters->InstanceCullingDrawParams);
+					Pass->BuildRenderingCommands(GraphBuilder, Scene->GPUScene, PassParameters->InstanceCullingDrawParams);
 
 					GraphBuilder.AddDispatchPass(
 						RDG_EVENT_NAME("BasePassParallel"),
 						PassParameters,
 						ERDGPassFlags::Raster,
-						[&View, PassParameters](FRDGDispatchPassBuilder& DispatchPassBuilder)
+						[Pass, PassParameters](FRDGDispatchPassBuilder& DispatchPassBuilder)
 					{
-						View.ParallelMeshDrawCommandPasses[EMeshPass::BasePass].Dispatch(DispatchPassBuilder, &PassParameters->InstanceCullingDrawParams);
+						Pass->Dispatch(DispatchPassBuilder, &PassParameters->InstanceCullingDrawParams);
 					});
 				}
 
@@ -1583,7 +1584,7 @@ void FDeferredShadingSceneRenderer::RenderBasePassInternal(
 
 				RenderEditorPrimitives(GraphBuilder, PassParameters, View, DrawRenderState, InstanceCullingManager);
 
-				if (bShouldRenderView && View.Family->EngineShowFlags.Atmosphere)
+				if (auto* Pass = View.ParallelMeshDrawCommandPasses[EMeshPass::SkyPass]; Pass && bShouldRenderView && View.Family->EngineShowFlags.Atmosphere)
 				{
 					FOpaqueBasePassParameters* SkyPassPassParameters = GraphBuilder.AllocParameters<FOpaqueBasePassParameters>();
 					SkyPassPassParameters->BasePass = PassParameters->BasePass;
@@ -1597,15 +1598,15 @@ void FDeferredShadingSceneRenderer::RenderBasePassInternal(
 						SkyPassPassParameters->RenderTargets[i] = FRenderTargetBinding();
 					}
 
-					View.ParallelMeshDrawCommandPasses[EMeshPass::SkyPass].BuildRenderingCommands(GraphBuilder, Scene->GPUScene, SkyPassPassParameters->InstanceCullingDrawParams);
+					Pass->BuildRenderingCommands(GraphBuilder, Scene->GPUScene, SkyPassPassParameters->InstanceCullingDrawParams);
 
 					GraphBuilder.AddDispatchPass(
 						RDG_EVENT_NAME("SkyPassParallel"),
 						SkyPassPassParameters,
 						ERDGPassFlags::Raster,
-						[&View, SkyPassPassParameters](FRDGDispatchPassBuilder& DispatchPassBuilder)
+						[Pass, SkyPassPassParameters](FRDGDispatchPassBuilder& DispatchPassBuilder)
 					{
-						View.ParallelMeshDrawCommandPasses[EMeshPass::SkyPass].Dispatch(DispatchPassBuilder, &SkyPassPassParameters->InstanceCullingDrawParams);
+						Pass->Dispatch(DispatchPassBuilder, &SkyPassPassParameters->InstanceCullingDrawParams);
 					});
 				}
 			}
@@ -1632,20 +1633,20 @@ void FDeferredShadingSceneRenderer::RenderBasePassInternal(
 				PassParameters->RenderTargets.ShadingRateTexture = GVRSImageManager.GetVariableRateShadingImage(GraphBuilder, View, FVariableRateShadingImageManager::EVRSPassType::BasePass);
 
 				const bool bShouldRenderView = View.ShouldRenderView();
-				if (bShouldRenderView)
+
+				if (auto* Pass = View.ParallelMeshDrawCommandPasses[EMeshPass::BasePass]; Pass && bShouldRenderView)
 				{
-					View.ParallelMeshDrawCommandPasses[EMeshPass::BasePass].BuildRenderingCommands(GraphBuilder, Scene->GPUScene, PassParameters->InstanceCullingDrawParams);
+					Pass->BuildRenderingCommands(GraphBuilder, Scene->GPUScene, PassParameters->InstanceCullingDrawParams);
 
 					GraphBuilder.AddPass(
 						RDG_EVENT_NAME("BasePass"),
 						PassParameters,
 						ERDGPassFlags::Raster,
-						[&View, PassParameters](FRDGAsyncTask, FRHICommandList& RHICmdList)
-						{
-							SetStereoViewport(RHICmdList, View, 1.0f);
-							View.ParallelMeshDrawCommandPasses[EMeshPass::BasePass].Draw(RHICmdList, &PassParameters->InstanceCullingDrawParams);
-						}
-					);
+						[&View, Pass, PassParameters](FRDGAsyncTask, FRHICommandList& RHICmdList)
+					{
+						SetStereoViewport(RHICmdList, View, 1.0f);
+						Pass->Draw(RHICmdList, &PassParameters->InstanceCullingDrawParams);
+					});
 				}
 
 				const bool bShouldRenderViewForNanite = bNaniteEnabled && (!bDrawSceneViewsInOneNanitePass || ViewIndex == 0); // when bDrawSceneViewsInOneNanitePass, the first view should cover all the other atlased ones
@@ -1659,7 +1660,7 @@ void FDeferredShadingSceneRenderer::RenderBasePassInternal(
 
 				RenderEditorPrimitives(GraphBuilder, PassParameters, View, DrawRenderState, InstanceCullingManager);
 
-				if (bShouldRenderView && View.Family->EngineShowFlags.Atmosphere)
+				if (auto* Pass = View.ParallelMeshDrawCommandPasses[EMeshPass::SkyPass]; Pass && bShouldRenderView && View.Family->EngineShowFlags.Atmosphere)
 				{
 					FOpaqueBasePassParameters* SkyPassParameters = GraphBuilder.AllocParameters<FOpaqueBasePassParameters>();
 					SkyPassParameters->BasePass = PassParameters->BasePass;
@@ -1673,16 +1674,16 @@ void FDeferredShadingSceneRenderer::RenderBasePassInternal(
 						SkyPassParameters->RenderTargets[i] = FRenderTargetBinding();
 					}
 
-					View.ParallelMeshDrawCommandPasses[EMeshPass::SkyPass].BuildRenderingCommands(GraphBuilder, Scene->GPUScene, SkyPassParameters->InstanceCullingDrawParams);
+					Pass->BuildRenderingCommands(GraphBuilder, Scene->GPUScene, SkyPassParameters->InstanceCullingDrawParams);
 
 					GraphBuilder.AddPass(
 						RDG_EVENT_NAME("SkyPass"),
 						SkyPassParameters,
 						ERDGPassFlags::Raster,
-						[&View, SkyPassParameters](FRDGAsyncTask, FRHICommandList& RHICmdList)
+						[&View, Pass, SkyPassParameters](FRDGAsyncTask, FRHICommandList& RHICmdList)
 						{
 							SetStereoViewport(RHICmdList, View, 1.0f);
-							View.ParallelMeshDrawCommandPasses[EMeshPass::SkyPass].Draw(RHICmdList, &SkyPassParameters->InstanceCullingDrawParams);
+							Pass->Draw(RHICmdList, &SkyPassParameters->InstanceCullingDrawParams);
 						}
 					);
 				}

@@ -340,6 +340,12 @@ void RenderFrontLayerTranslucencyGBuffer(
 	const EMeshPass::Type MeshPass = EMeshPass::LumenFrontLayerTranslucencyGBuffer;
 	const float ViewportScale = 1.0f;
 	FIntRect GBufferViewRect = GetScaledRect(View.ViewRect, ViewportScale);
+	auto* Pass = View.ParallelMeshDrawCommandPasses[MeshPass];
+
+	if (!Pass)
+	{
+		return;
+	}
 
 	View.BeginRenderView();
 
@@ -394,16 +400,16 @@ void RenderFrontLayerTranslucencyGBuffer(
 		PassParameters->GBufferPass = GraphBuilder.CreateUniformBuffer(&GBufferPassParameters);
 	}
 
-	View.ParallelMeshDrawCommandPasses[MeshPass].BuildRenderingCommands(GraphBuilder, SceneRenderer.Scene->GPUScene, PassParameters->InstanceCullingDrawParams);
+	Pass->BuildRenderingCommands(GraphBuilder, SceneRenderer.Scene->GPUScene, PassParameters->InstanceCullingDrawParams);
 
 	GraphBuilder.AddPass(
 		RDG_EVENT_NAME("TranslucencyGBuffer"),
 		PassParameters,
 		ERDGPassFlags::Raster,
-		[&View, &SceneRenderer, MeshPass, PassParameters, ViewportScale, GBufferViewRect](FRDGAsyncTask, FRHICommandList& RHICmdList)
+		[&View, Pass, &SceneRenderer, MeshPass, PassParameters, ViewportScale, GBufferViewRect](FRDGAsyncTask, FRHICommandList& RHICmdList)
 	{
 		FSceneRenderer::SetStereoViewport(RHICmdList, View, ViewportScale);
-		View.ParallelMeshDrawCommandPasses[MeshPass].Draw(RHICmdList, &PassParameters->InstanceCullingDrawParams);
+		Pass->Draw(RHICmdList, &PassParameters->InstanceCullingDrawParams);
 	});
 
 	// Extract front layer depth depth (only needed when VSM high quality shadow on translucency is enabled)

@@ -87,6 +87,8 @@ public:
 	// bin 0 is reserved for UnCulled batches. Bins >= 1 are for the different HZBs.
 	int32 GetBinIndex(EBatchProcessingMode Mode, const TRefCountPtr<IPooledRenderTarget>& HZB);
 
+	void SetDummyCullingParams(FRDGBuilder& GraphBuilder, FInstanceCullingDrawParams& Parameters);
+
 private:
 	friend class FInstanceCullingContext;
 	

@@ -317,7 +317,7 @@ static void DoRenderHitProxies(
 
 	// HairStrands hit proxies
 	for (const FViewInfo& View : Views)
-	{		
+	{
 		if (View.HairStrandsMeshElements.Num() > 0)
 		{
 			HairStrands::DrawHitProxies(GraphBuilder, *SceneRenderer->Scene, View, InstanceCullingManager, HitProxyTexture, HitProxyDepthTexture);
@@ -336,11 +336,20 @@ static void DoRenderHitProxies(
 		// Adjust the visibility map for this view
 		if (View.bAllowTranslucentPrimitivesInHitProxy)
 		{
-			View.ParallelMeshDrawCommandPasses[EMeshPass::HitProxy].BuildRenderingCommands(GraphBuilder, LocalScene->GPUScene, PassParameters->InstanceCullingDrawParams);
+			if (auto* Pass = View.ParallelMeshDrawCommandPasses[EMeshPass::HitProxy])
+			{
+				Pass->BuildRenderingCommands(GraphBuilder, LocalScene->GPUScene, PassParameters->InstanceCullingDrawParams);
+			}
 		}
-		else
+		else if (auto* Pass = View.ParallelMeshDrawCommandPasses[EMeshPass::HitProxyOpaqueOnly])
 		{
-			View.ParallelMeshDrawCommandPasses[EMeshPass::HitProxyOpaqueOnly].BuildRenderingCommands(GraphBuilder, LocalScene->GPUScene, PassParameters->InstanceCullingDrawParams);
+			Pass->BuildRenderingCommands(GraphBuilder, LocalScene->GPUScene, PassParameters->InstanceCullingDrawParams);
+		}
+
+		// Need to setup dummy instance culling parameters if no hit proxy meshes are being rendered.
+		if (!PassParameters->InstanceCullingDrawParams.Scene)
+		{
+			InstanceCullingManager.SetDummyCullingParams(GraphBuilder, PassParameters->InstanceCullingDrawParams);
 		}
 
 		PassParameters->RenderTargets[0] = FRenderTargetBinding(HitProxyTexture, ERenderTargetLoadAction::ELoad);
@@ -367,11 +376,14 @@ static void DoRenderHitProxies(
 			// Adjust the visibility map for this view
 			if (View.bAllowTranslucentPrimitivesInHitProxy)
 			{
-				View.ParallelMeshDrawCommandPasses[EMeshPass::HitProxy].Draw(RHICmdList, &PassParameters->InstanceCullingDrawParams);
+				if (auto* Pass = View.ParallelMeshDrawCommandPasses[EMeshPass::HitProxy])
+				{
+					Pass->Draw(RHICmdList, &PassParameters->InstanceCullingDrawParams);
+				}
 			}
-			else
+			else if (auto* Pass = View.ParallelMeshDrawCommandPasses[EMeshPass::HitProxyOpaqueOnly])
 			{
-				View.ParallelMeshDrawCommandPasses[EMeshPass::HitProxyOpaqueOnly].Draw(RHICmdList, &PassParameters->InstanceCullingDrawParams);
+				Pass->Draw(RHICmdList, &PassParameters->InstanceCullingDrawParams);
 			}
 
 			DrawDynamicMeshPass(View, RHICmdList,

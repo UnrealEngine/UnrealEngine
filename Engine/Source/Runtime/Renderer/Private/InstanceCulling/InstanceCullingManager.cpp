@@ -79,6 +79,12 @@ int32 FInstanceCullingManager::GetBinIndex(EBatchProcessingMode Mode, const TRef
 	return BinIndex;
 }
 
+void FInstanceCullingManager::SetDummyCullingParams(FRDGBuilder& GraphBuilder, FInstanceCullingDrawParams& Parameters)
+{
+	Parameters.Scene = SceneUniforms.GetBuffer(GraphBuilder);
+	Parameters.InstanceCulling = GetDummyInstanceCullingUniformBuffer();
+}
+
 bool FInstanceCullingManager::AllowBatchedBuildRenderingCommands(const FGPUScene& GPUScene)
 {
 	return GPUScene.IsEnabled() && GAllowBatchedBuildRenderingCommands != 0 && !FRDGBuilder::IsImmediateMode();
