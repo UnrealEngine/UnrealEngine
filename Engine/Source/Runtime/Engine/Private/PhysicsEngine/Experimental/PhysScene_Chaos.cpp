@@ -2029,7 +2029,7 @@ void FPhysScene_Chaos::UpdateKinematicsOnDeferredSkelMeshes()
 					}
 
 					Chaos::FRigidBodyHandle_External& Body_External = ActorHandle->GetGameThreadAPI();
-					if (!BodyInst->IsInstanceSimulatingPhysics())
+					if (!BodyInst->IsInstanceSimulatingPhysics() || Info.TeleportType != ETeleportType::None)
 					{
 						const int32 BoneIndex = BodyInst->InstanceBoneIndex;
 						if (BoneIndex != INDEX_NONE)
