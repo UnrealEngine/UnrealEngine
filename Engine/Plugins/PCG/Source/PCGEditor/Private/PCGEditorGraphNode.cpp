@@ -2,7 +2,6 @@
 
 #include "PCGEditorGraphNode.h"
 
-#include "GraphEditorActions.h"
 #include "PCGNode.h"
 #include "PCGPin.h"
 #include "PCGSettings.h"
@@ -11,6 +10,7 @@
 #include "PCGEditorModule.h"
 #include "PCGEditorSettings.h"
 
+#include "GraphEditorActions.h"
 #include "ToolMenu.h"
 #include "ToolMenuSection.h"
 #include "Framework/Commands/GenericCommands.h"
