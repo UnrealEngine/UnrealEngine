@@ -6,6 +6,7 @@
 #include "../LightData.ush"
 #include "../VirtualShadowMaps/VirtualShadowMapProjectionCommon.ush"
 #include "../VirtualShadowMaps/VirtualShadowMapProjectionSpot.ush"
+#include "../VirtualShadowMaps/VirtualShadowMapProjectionDirectional.ush"
 #include "../VirtualShadowMaps/VirtualShadowMapScreenRayTrace.ush"
 #include "MegaLights.ush"
 #include "MegaLightsRayTracing.ush"
@@ -51,7 +52,12 @@ void VirtualShadowMapTraceLightSamplesCS(
 			float3 SceneWorldNormal = normalize(DecodeNormal(DownsampledSceneWorldNormal[DownsampledScreenCoord]));
 			float3 TranslatedWorldPosition = GetTranslatedWorldPositionFromScreenUV(ScreenUV, SceneDepth);
 
-			const float3 ToLightDirection = normalize(LightData.TranslatedWorldPosition - TranslatedWorldPosition);
+			bool bDirectionalLight = !LightData.bRadialLight;
+
+			const float3 ToLightDirection =
+				bDirectionalLight ?
+				LightData.Direction :
+				normalize(LightData.TranslatedWorldPosition - TranslatedWorldPosition);
 
 			// Currently using the embedded SMRT ray sampling; could change this to use this one easily if needed
 			//FLightSampleTrace LightSampleTrace = GetLightSampleTrace(TranslatedWorldPosition, LightSample.LocalLightIndex, SampleCoord);
@@ -95,21 +101,47 @@ void VirtualShadowMapTraceLightSamplesCS(
 #else
 			FLightShaderParameters LightParameters = ConvertFromForward(ForwardLightData);
 
-			FSMRTTraceSettings Settings = GetSMRTTraceSettingsLocal();
-			Settings.RayCount = 1;
-			Settings.AdaptiveRayCount = 0;
+			FVirtualShadowMapSampleResult Result;
 
-			FVirtualShadowMapSampleResult Result = TraceLocalLight(
-				VirtualShadowMapId,
-				LightParameters,
-				SampleCoord,
-				SceneDepth,
-				TranslatedWorldPosition,
-				RayStartOffset,
-				StepOffset,
-				SceneWorldNormal,
-				Settings
-			);
+			// TODO: Possibly worth a permutation for register pressure reasons
+			if (bDirectionalLight)
+			{
+				FSMRTTraceSettings Settings = GetSMRTTraceSettingsDirectional();
+				// Certain settings may be less desirable with the MegaLights path, but since there
+				// is typically only one directional light, it makes sense to respect the cvars
+				// which can be set up as desired for this path.
+				//Settings.RayCount = 1;
+				//Settings.AdaptiveRayCount = 0;
+
+				Result = TraceDirectional(
+					VirtualShadowMapId,
+					LightParameters,
+					SampleCoord,
+					SceneDepth,
+					TranslatedWorldPosition,
+					RayStartOffset,
+					StepOffset,
+					SceneWorldNormal,
+					Settings);
+			}
+			else
+			{
+				FSMRTTraceSettings Settings = GetSMRTTraceSettingsLocal();
+				Settings.RayCount = 1;
+				Settings.AdaptiveRayCount = 0;
+
+				Result = TraceLocalLight(
+					VirtualShadowMapId,
+					LightParameters,
+					SampleCoord,
+					SceneDepth,
+					TranslatedWorldPosition,
+					RayStartOffset,
+					StepOffset,
+					SceneWorldNormal,
+					Settings
+				);
+			}
 
 			if (!Result.bValid || Result.ShadowFactor < 0.5f)
 			{
