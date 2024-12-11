@@ -4,7 +4,7 @@
 
 #include "Online/CoreOnline.h"
 #include "OnlineSubsystemTypes.h"
-#include "Misc/ScopeRWLock.h"
+#include "Misc/TransactionallySafeRWLock.h"
 
 namespace UE::Online {
 
@@ -32,7 +32,7 @@ public:
 
 		// Take a read lock and check if we already have a handle
 		{
-			FReadScopeLock ReadLock(Lock);
+			UE::TReadScopeLock ReadLock(Lock);
 			if (const uint32* FoundHandle = IdValueToHandleMap.Find(IdValue))
 			{
 				OnlineId = TOnlineId<IdType>(OnlineServicesType, *FoundHandle);
@@ -42,7 +42,7 @@ public:
 		if (!OnlineId.IsValid())
 		{
 			// Take a write lock, check again if we already have a handle, or insert a new element.
-			FWriteScopeLock WriteLock(Lock);
+			UE::TWriteScopeLock WriteLock(Lock);
 			if (const uint32* FoundHandle = IdValueToHandleMap.Find(IdValue))
 			{
 				OnlineId = TOnlineId<IdType>(OnlineServicesType, *FoundHandle);
@@ -64,7 +64,7 @@ public:
 	{
 		if (OnlineId.GetOnlineServicesType() == OnlineServicesType && OnlineId.IsValid())
 		{
-			FReadScopeLock ReadLock(Lock);
+			UE::TReadScopeLock ReadLock(Lock);
 			if (IdValues.IsValidIndex(OnlineId.GetHandle() - 1))
 			{
 				return IdValues[OnlineId.GetHandle() - 1];
@@ -109,7 +109,7 @@ public:
 	// End IOnlineAccountIdRegistry
 
 private:
-	mutable FRWLock Lock;
+	mutable FTransactionallySafeRWLock Lock;
 
 	EOnlineServices OnlineServicesType;
 	TArray<FUniqueNetIdRef> IdValues;
