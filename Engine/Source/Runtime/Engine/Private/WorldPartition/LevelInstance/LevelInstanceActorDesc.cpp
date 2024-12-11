@@ -402,9 +402,11 @@ void FLevelInstanceActorDesc::Serialize(FArchive& Ar)
 			{
 				if (!IsChildContainerInstance())
 				{
-					FBox NewRuntimeBounds = RuntimeBounds;
-					ULevelInstanceSubsystem::GetLevelInstanceBoundsFromPackage(ActorTransform, GetChildContainerPackage(), NewRuntimeBounds);
-					SetRuntimeBounds(NewRuntimeBounds);
+					FBox NewRuntimeBounds;
+					if (ULevelInstanceSubsystem::GetLevelInstanceBoundsFromPackage(ActorTransform, GetChildContainerPackage(), NewRuntimeBounds))
+					{
+						SetRuntimeBounds(NewRuntimeBounds);
+					}
 				}
 			}
 		}
