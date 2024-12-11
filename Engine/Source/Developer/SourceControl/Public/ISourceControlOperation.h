@@ -75,6 +75,14 @@ public:
 		return true;
 	}
 
+	/**
+	 * Returns true when the operation is allowed to log info messages immediately when they are encountered.
+	 */
+	virtual bool ShouldLogInfos() const
+	{
+		return true;
+	}
+
 	/** Factory method for easier operation creation */
 	template<typename Type, typename... TArgs>
 	static TSharedRef<Type, ESPMode::ThreadSafe> Create(TArgs&&... Args)

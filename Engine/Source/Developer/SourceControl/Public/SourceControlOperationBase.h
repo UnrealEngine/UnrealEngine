@@ -12,8 +12,10 @@ public:
 	{
 		/* No specialization applied */
 		None = 0,
-		/* When set the operation should not log any error but should continue to store them in the ResultInfo member */
-		DisableErrorLogging = 1 << 0
+		/* When set the operation should not log any errors but should continue to store them in the ResultInfo member */
+		DisableErrorLogging = 1 << 0,
+		/* When set the operation should not log any info messages but should continue to store them in the ResultInfo member */
+		DisableInfoLogging = 1 << 1,
 	};
 	FRIEND_ENUM_CLASS_FLAGS(EFlags)
 
@@ -68,6 +70,23 @@ public:
 	virtual bool ShouldLogErrors() const override
 	{
 		return !EnumHasAllFlags(Flags, EFlags::DisableErrorLogging);
+	}
+
+	void SetEnableInfoLogging(bool bEnabled)
+	{
+		if (bEnabled)
+		{
+			EnumRemoveFlags(Flags, EFlags::DisableInfoLogging);
+		}
+		else
+		{
+			EnumAddFlags(Flags, EFlags::DisableInfoLogging);
+		}
+	}
+
+	virtual bool ShouldLogInfos() const override
+	{
+		return !EnumHasAllFlags(Flags, EFlags::DisableInfoLogging);
 	}
 
 	FSourceControlResultInfo ResultInfo;

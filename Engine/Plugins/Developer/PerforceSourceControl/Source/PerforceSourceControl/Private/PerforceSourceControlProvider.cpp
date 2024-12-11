@@ -660,9 +660,16 @@ void FPerforceSourceControlProvider::OutputCommandMessages(const FPerforceSource
 			}
 		}
 
-		for (int32 InfoIndex = 0; InfoIndex < InCommand.ResultInfo.InfoMessages.Num(); ++InfoIndex)
+		if (InCommand.Operation->ShouldLogInfos())
 		{
-			SourceControlLog.Info(FText::Format(LOCTEXT("OutputCommandMessagesFormatInfo", "CommandMessage Command: {0}, Info: {1}"), FText::FromName(InCommand.Operation->GetName()), InCommand.ResultInfo.InfoMessages[InfoIndex]));
+			for (int32 InfoIndex = 0; InfoIndex < InCommand.ResultInfo.InfoMessages.Num(); ++InfoIndex)
+			{
+				SourceControlLog.Info(FText::Format(
+					LOCTEXT("OutputCommandMessagesFormatInfo", "CommandMessage Command: {0}, Info: {1}"),
+					FText::FromName(InCommand.Operation->GetName()),
+					InCommand.ResultInfo.InfoMessages[InfoIndex]
+				));
+			}
 		}
 	}
 	else // On background threads we must log directly as FMessageLog internals cannot be assumed to be thread safe

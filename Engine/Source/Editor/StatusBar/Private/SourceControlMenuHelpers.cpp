@@ -227,9 +227,14 @@ void FSourceControlMenuHelpers::CheckSourceControlStatus()
 	ISourceControlModule& SourceControlModule = ISourceControlModule::Get();
 	if (SourceControlModule.IsEnabled())
 	{
-		SourceControlModule.GetProvider().Execute(ISourceControlOperation::Create<FConnect>(),
+		TSharedRef<FConnect> Operation = ISourceControlOperation::Create<FConnect>();
+		// Disable logging of info messages to prevent dumping 100+ rows of client info to the log every time an asset editor is opened.
+		Operation->SetEnableInfoLogging(false);
+		SourceControlModule.GetProvider().Execute(
+			Operation,
 			EConcurrency::Asynchronous,
-			FSourceControlOperationComplete::CreateStatic(&FSourceControlMenuHelpers::OnSourceControlOperationComplete));
+			FSourceControlOperationComplete::CreateStatic(&FSourceControlMenuHelpers::OnSourceControlOperationComplete)
+		);
 		QueryState = EQueryState::Querying;
 	}
 }
