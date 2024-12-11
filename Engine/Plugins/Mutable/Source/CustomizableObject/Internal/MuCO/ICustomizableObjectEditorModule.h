@@ -35,11 +35,18 @@ class CUSTOMIZABLEOBJECT_API ICustomizableObjectEditorModule : public IModuleInt
 public:
 	static ICustomizableObjectEditorModule* Get()
 	{
+		// Prevent access to this module if the game is being played (in Standalone mode for example)
+		if (IsRunningGame())
+		{
+			return nullptr;
+		}
+		
 		return FModuleManager::LoadModulePtr<ICustomizableObjectEditorModule>("CustomizableObjectEditor");
 	}
 	
 	static ICustomizableObjectEditorModule& GetChecked()
 	{
+		check(!IsRunningGame())		// This module is editor-only. DO NOT try to access it during gameplay
 		return FModuleManager::LoadModuleChecked<ICustomizableObjectEditorModule>("CustomizableObjectEditor");
 	}
 
