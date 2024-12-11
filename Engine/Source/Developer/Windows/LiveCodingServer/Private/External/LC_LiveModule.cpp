@@ -3182,8 +3182,9 @@ LiveModule::ErrorType::Enum LiveModule::Update(FileAttributeCache* fileCache, Di
 		{
 			linkerCommandLine += L" -vfs=\"" + entry.virtualPath + L";" + entry.localPath + L"\"";
 		}
-		linkerCommandLine += L" local ";
+		linkerCommandLine += L" local \"";
 		linkerCommandLine += linkerPath.c_str();
+		linkerCommandLine += '\"';
 		linkerPath = *FPaths::ConvertRelativePathToFull(FPaths::EngineDir() / L"Binaries/Win64/UnrealBuildAccelerator/x64/UbaCli.exe");
 		linkerWorkingDirectory = VfsToLocal(linkerWorkingDirectory);
 	}
