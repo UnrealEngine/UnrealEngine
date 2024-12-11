@@ -23,6 +23,7 @@
 #include "EngineUtils.h"
 #include "Kismet/GameplayStatics.h"
 #include "Engine/LevelStreaming.h"
+#include "UObject/RemoteObjectTransfer.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GameModeBase)
 
@@ -1034,7 +1035,7 @@ void AGameModeBase::PostLogin(APlayerController* NewPlayer)
 		GameSession->PostLogin(NewPlayer);
 	}
 
-	DispatchPostLogin(NewPlayer);
+	OnPostLogin(NewPlayer);
 
 	// Now that initialization is done, try to spawn the player's pawn and start match
 	HandleStartingNewPlayer(NewPlayer);
@@ -1042,13 +1043,15 @@ void AGameModeBase::PostLogin(APlayerController* NewPlayer)
 
 void AGameModeBase::DispatchPostLogin(AController* NewPlayer)
 {
+}
+
+void AGameModeBase::OnPostLogin(AController* NewPlayer)
+{
 	if (APlayerController* NewPC = Cast<APlayerController>(NewPlayer))
 	{
 		K2_PostLogin(NewPC);
 		FGameModeEvents::GameModePostLoginEvent.Broadcast(this, NewPC);
 	}
-
-	OnPostLogin(NewPlayer);
 }
 
 void AGameModeBase::Logout(AController* Exiting)
