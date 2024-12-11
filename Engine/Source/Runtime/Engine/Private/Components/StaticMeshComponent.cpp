@@ -808,13 +808,6 @@ void UStaticMeshComponent::PostEditImport()
 
 #endif // #if WITH_EDITOR
 
-void UStaticMeshComponent::OnPreRegister()
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(UStaticMeshComponent::OnPreRegister)
-	UpdateCollisionFromStaticMesh();
-	Super::OnPreRegister();
-}
-
 void UStaticMeshComponent::OnRegister()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UStaticMeshComponent::OnRegister)
@@ -825,7 +818,7 @@ void UStaticMeshComponent::OnRegister()
 
 	NotifyIfStaticMeshChanged();
 
-	// No need to call UpdateCollisionFromStaticMesh if pre-registered as it has already been called in UStaticMeshComponent::OnPreRegister
+	// No need to call UpdateCollisionFromStaticMesh if pre-registered as it has already been called
 	if (!IsPreRegistered())
 	{
 		UpdateCollisionFromStaticMesh();
@@ -2315,10 +2308,18 @@ bool UStaticMeshComponent::ShouldCreatePhysicsState() const
 	return Super::ShouldCreatePhysicsState() && GetStaticMesh() && !GetStaticMesh()->IsCompiling();
 }
 
+bool UStaticMeshComponent::ShouldIncrementalPreRegister(UWorld* WorldContext) const
+{
+	// Make sure BodyInstance CollisionEnabled is updated before calling Super::ShouldIncrementalPreRegister as it calls
+	// UPrimitiveComponent::ShouldCreatePhysicsState which calls BodyInstance.GetCollisionEnabled().
+	const_cast<UStaticMeshComponent*>(this)->UpdateCollisionFromStaticMesh();
+	return Super::ShouldIncrementalPreRegister(WorldContext);
+}
+
 bool UStaticMeshComponent::AllowsAsyncPhysicsStateCreation() const
 {
 	// Async physics state creation is supported for static collision or primitive component not using welding
-	return !BodyInstance.bAutoWeld || !GetAttachParent() || IsStaticPhysics();
+	return !BodyInstance.bAutoWeld || !Cast<UPrimitiveComponent>(GetAttachParent()) || IsStaticPhysics();
 }
 
 bool UStaticMeshComponent::AllowsAsyncPhysicsStateDestruction() const

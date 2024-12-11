@@ -31,6 +31,7 @@ class ULightComponent;
 class UStaticMesh;
 class UStaticMeshComponent;
 class UNavCollisionBase;
+class UWorld;
 struct FConvexVolume;
 struct FEngineShowFlags;
 struct FNavigableGeometryExport;
@@ -544,7 +545,6 @@ public:
 
 	//~ Begin UActorComponent Interface.
 protected: 
-	ENGINE_API virtual void OnPreRegister() override;
 	ENGINE_API virtual void OnRegister() override;
 	ENGINE_API virtual void OnUnregister() override;
 	ENGINE_API virtual void BeginPlay() override;
@@ -555,6 +555,7 @@ protected:
 	ENGINE_API virtual void OnAsyncDestroyPhysicsStateEnd_GameThread() override;
 	ENGINE_API virtual bool ShouldCreatePhysicsState() const override;
 	ENGINE_API virtual bool ShouldCreateRenderState() const override;
+	ENGINE_API virtual bool ShouldIncrementalPreRegister(UWorld* WorldContext) const override;
 	ENGINE_API virtual bool AllowsAsyncPhysicsStateCreation() const override;
 	ENGINE_API virtual bool AllowsAsyncPhysicsStateDestruction() const override;
 
