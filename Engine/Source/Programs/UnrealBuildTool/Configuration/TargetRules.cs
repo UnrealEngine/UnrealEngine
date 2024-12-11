@@ -3118,7 +3118,6 @@ namespace UnrealBuildTool
 			try
 			{
 				constructor.Invoke(rules, new object[] { targetInfo });
-				CppCompileWarnings.ApplyTargetDefaults(rules.CppCompileWarningSettings);
 			}
 			catch (Exception ex)
 			{
