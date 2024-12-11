@@ -220,6 +220,8 @@ private:
 	void AddTrack(TSharedPtr<FSampleTrackBase> InTrack, bool bCreateChildTracks = true);
 	static TSharedPtr<FSampleTrackBase> MakeTrack(FSampleTrackBase::ETrackType InTrackType);
 
+public:
+	
 	// removes all tracks with no data in them or nullptr tracks
 	void RemoveInvalidTracks(bool bUpdateNameToIndexMap = true);
 
@@ -227,7 +229,7 @@ private:
 	void RemoveObsoleteTimes();
 
 	// combines tracks that have the exact same data in them
-	void MergeDuplicateTracks(bool bUpdateNameToIndexMap = true, float InTolerance = KINDA_SMALL_NUMBER);
+	void RemoveRedundantTracks(bool bUpdateNameToIndexMap = true, float InTolerance = KINDA_SMALL_NUMBER);
 
 	// combines tracks of the same type into a single, longer track and
 	// spawns tracks referencing the larger one's sections
@@ -249,6 +251,8 @@ private:
 	 */
 	void ConvertTracksToSampled(float InTolerance = KINDA_SMALL_NUMBER);
 
+private:
+	
 	/**
 	 * Updates referenced and child track indices given a list providing the new index for each track
 	 */

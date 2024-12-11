@@ -109,7 +109,7 @@ void FSampleTrackContainer::Compact(float InTolerance)
 {
 	RemoveInvalidTracks(false);
 	RemoveObsoleteTimes();
-	MergeDuplicateTracks(false, InTolerance);
+	RemoveRedundantTracks(false, InTolerance);
 	MergeTypedTracks(false, InTolerance);
 	ConvertTracksToSampled();
 	ConvertTracksToComplete();
@@ -802,7 +802,7 @@ void FSampleTrackContainer::RemoveObsoleteTimes()
 	}
 }
 
-void FSampleTrackContainer::MergeDuplicateTracks(bool bUpdateNameToIndexMap, float InTolerance)
+void FSampleTrackContainer::RemoveRedundantTracks(bool bUpdateNameToIndexMap, float InTolerance)
 {
 	struct FTrackInfo
 	{
