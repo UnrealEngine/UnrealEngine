@@ -20,6 +20,8 @@ public class UbaCoordinatorHorde : ModuleRules
 			"HTTP",
 			"Json",
 			"Sockets",
+			"SSL",
+			"OpenSSL",
 		});
 
 		PrivateIncludePathModuleNames.AddRange(new string[] {

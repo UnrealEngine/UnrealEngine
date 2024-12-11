@@ -323,6 +323,23 @@ void FUbaJobProcessor::RunTaskWithUba(FTask* Task)
 
 FString GetUbaBinariesPath();
 
+static bool ParseHordeTransportEncryption(EHordeTransportEncryption& OutEncryption, const TCHAR* InName)
+{
+	if (FCString::Stricmp(InName, TEXT("NONE")) == 0)
+	{
+		OutEncryption = EHordeTransportEncryption::None;
+	}
+	else if (FCString::Stricmp(InName, TEXT("AES")) == 0)
+	{
+		OutEncryption = EHordeTransportEncryption::AES;
+	}
+	else
+	{
+		return false;
+	}
+	return true;
+}
+
 void FUbaJobProcessor::StartUba()
 {
 	checkf(UbaServer == nullptr, TEXT("FUbaJobProcessor::StartUba() was called twice before FUbaJobProcessor::ShutDownUba()"));
@@ -411,6 +428,21 @@ void FUbaJobProcessor::StartUba()
 		{
 			UE_LOG(LogUbaController, Log, TEXT("Found UBA controller MaxCores: \"%u\""), MaxCores);
 			HordeAgentManager->SetMaxCoreCount(MaxCores);
+		}
+
+		FString EncryptionName;
+		if (FParse::Value(*HordeConfig, TEXT("Encryption="), EncryptionName))
+		{
+			EHordeTransportEncryption Encryption = EHordeTransportEncryption::None;
+			if (ParseHordeTransportEncryption(Encryption, *EncryptionName))
+			{
+				HordeAgentManager->SetEncryption(Encryption);
+				UE_LOG(LogUbaController, Log, TEXT("Found UBA controller Encryption: \"%s\""), *EncryptionName);
+			}
+			else
+			{
+				UE_LOG(LogUbaController, Log, TEXT("Found UBA controller Encryption with unrecognized identifier: \"%s\""), *EncryptionName);
+			}
 		}
 	}
 

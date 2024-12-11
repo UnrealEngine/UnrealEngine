@@ -8,6 +8,7 @@
 #include "Compute/ComputeSocket.h"
 #include "Compute/ComputeTransport.h"
 #include "UbaHordeComputeTransport.h"
+#include "UbaHordeComputeTransportAES.h"
 
 DEFINE_LOG_CATEGORY(LogUbaHordeAgent);
 
@@ -17,13 +18,24 @@ FUbaHordeAgent::FUbaHordeAgent(const FHordeRemoteMachineInfo& InMachineInfo)
 	, MachineInfo(InMachineInfo)
 {
 	// Create the compute transport object and directly send over the nonce.
-	TUniquePtr<FUbaHordeComputeTransport> ComputeTransport = MakeUnique<FUbaHordeComputeTransport>(MachineInfo, bHasErrors);
+	TUniquePtr<FComputeTransport> ComputeTransport = MakeUnique<FUbaHordeComputeTransport>(MachineInfo, bHasErrors);
 	if (!ComputeTransport->IsValid())
 	{
 		return;
 	}
 
+	// Send initial nonce to establish connection
 	ComputeTransport->Send(MachineInfo.Nonce, sizeof(MachineInfo.Nonce));
+
+	// If encryption protocol is requested, wrap initial transport layer around an encryption layer *after* initial nonce was sent unencrypted
+	if (InMachineInfo.Encryption == EHordeTransportEncryption::AES)
+	{
+		ComputeTransport = MakeUnique<FUbaHordeComputeTransportAES>(MachineInfo, MoveTemp(ComputeTransport));
+		if (!ComputeTransport->IsValid())
+		{
+			return;
+		}
+	}
 
 	// Create the compute socket and initialize a compute channel with the recv/send buffers.
 	// This will allow us to create the agent channel object which will allow us to communicate

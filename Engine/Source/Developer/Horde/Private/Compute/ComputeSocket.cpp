@@ -259,8 +259,8 @@ public:
 
 	struct FFrameHeader
 	{
-		int Channel;
-		int Size;
+		int32 Channel;
+		int32 Size;
 	};
 
 	TUniquePtr<FComputeTransport> Transport;
@@ -298,8 +298,14 @@ public:
 		}
 
 		Transport->Close();
-		RecvThread.join();
-		PingThread.join();
+
+		// Only join receive and ping threads if they started execution yet
+		if (RecvThread.joinable())
+		{
+			check(PingThread.joinable());
+			RecvThread.join();
+			PingThread.join();
+		}
 	}
 
 	virtual void StartCommunication()

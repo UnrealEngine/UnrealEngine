@@ -10,16 +10,23 @@ class FEvent;
 class FUbaHordeMetaClient;
 namespace uba { class NetworkServer; }
 
+enum class EHordeTransportEncryption
+{
+	None,
+	AES,
+};
+
 class FUbaHordeAgentManager
 {
 public:
 	UBACOORDINATORHORDE_API FUbaHordeAgentManager(const FString& InWorkingDir, const FString& BinariesPath);
 	UBACOORDINATORHORDE_API ~FUbaHordeAgentManager();
 
-	inline void SetPool(const FString& InPool) { Pool = InPool; }
-	inline void SetMaxCoreCount(uint32 Count) { MaxCores = Count; }
-	inline void SetUbaHost(const FAnsiString& InHost) { UbaHost = InHost; }
-	inline void SetUbaPort(uint32 InPort) { UbaPort = InPort; }
+	void SetPool(const FString& InPool) { Pool = InPool; }
+	void SetMaxCoreCount(uint32 Count) { MaxCores = Count; }
+	void SetEncryption(EHordeTransportEncryption InEncryption) { Encryption = InEncryption; }
+	void SetUbaHost(const FAnsiString& InHost) { UbaHost = InHost; }
+	void SetUbaPort(uint32 InPort) { UbaPort = InPort; }
 
 	UBACOORDINATORHORDE_API void SetTargetCoreCount(uint32 Count);
 
@@ -49,6 +56,7 @@ private:
 	FAnsiString UbaHost;
 	uint32 UbaPort = 7001;
 	uint32 MaxCores = 500; // Assume 500 by default in case this configuration is missing but a UBA pool was found
+	EHordeTransportEncryption Encryption = EHordeTransportEncryption::None;
 
 	TUniquePtr<FUbaHordeMetaClient> HordeMetaClient;
 

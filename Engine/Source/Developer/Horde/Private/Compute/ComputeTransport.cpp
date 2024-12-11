@@ -49,6 +49,11 @@ FBufferTransport::FBufferTransport(FComputeBufferWriter InSendBufferWriter, FCom
 {
 }
 
+bool FBufferTransport::IsValid() const
+{
+	return SendBufferWriter.IsValid() && RecvBufferReader.IsValid();
+}
+
 size_t FBufferTransport::Send(const void* Data, size_t Size)
 {
 	unsigned char* Buffer = SendBufferWriter.WaitToWrite(1);

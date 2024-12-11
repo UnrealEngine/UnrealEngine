@@ -7,10 +7,12 @@
 #include "Interfaces/IHttpRequest.h"
 #include "Interfaces/IHttpResponse.h"
 #include "HordeHttpClient.h"
+#include "UbaHordeAgentManager.h"
 
 DECLARE_LOG_CATEGORY_EXTERN(LogUbaHorde, Log, Log);
 
 #define HORDE_NONCE_SIZE 64
+#define HORDE_KEY_SIZE 32
 
 // When asking the Horde server for a machine, this will be returned when the HTTP
 // reponse comes back (after a machine request). If the response didn't come through
@@ -21,10 +23,13 @@ DECLARE_LOG_CATEGORY_EXTERN(LogUbaHorde, Log, Log);
 struct FHordeRemoteMachineInfo
 {
 	FString Ip;
-	uint16 Port;
-	uint16 LogicalCores;
-	uint8 Nonce[HORDE_NONCE_SIZE];
-	bool bRunsWindowOS;
+	uint16 Port = 0;
+	uint16 LogicalCores = 0;
+	EHordeTransportEncryption Encryption = EHordeTransportEncryption::None;
+	uint8 Nonce[HORDE_NONCE_SIZE] = {};
+	uint8 Key[HORDE_KEY_SIZE] = {};
+	TArray<uint8> CertificateData; // X.509 certificate for SSL connections in Pkcs12 format.
+	bool bRunsWindowOS = false;
 };
 
 // This encapsulates the mechanism of talking to the Horde "meta server". The server which
@@ -47,7 +52,7 @@ public:
 	// ... // Can to asynchronous work
 	// auto Future.Wait(); // Wait for the response to arrive
 	// FHordeRemoteMachineInfo MachineInfo = Future.Get().Value;
-	TSharedPtr<HordeMachinePromise, ESPMode::ThreadSafe> RequestMachine(const FString& PoolId, const FString& Machine = "default");
+	TSharedPtr<HordeMachinePromise, ESPMode::ThreadSafe> RequestMachine(const FString& PoolId, const TCHAR* Machine = nullptr, EHordeTransportEncryption Encryption = EHordeTransportEncryption::None);
 
 private:
 	void ParseConfig(const FString& IniFilename, const FString& IniSection);

@@ -12,6 +12,9 @@ class FComputeTransport
 {
 public:
 	HORDE_API virtual ~FComputeTransport();
+
+	// Returns true if this compute transport channel has been successfully established.
+	virtual bool IsValid() const = 0;
 	
 	// Sends data to the remote
 	virtual size_t Send(const void* Data, size_t Size) = 0;
@@ -41,6 +44,7 @@ public:
 	HORDE_API FBufferTransport(FComputeBufferWriter InSendBufferWriter, FComputeBufferReader InRecvBufferReader);
 
 protected:
+	virtual bool IsValid() const override final;
 	virtual size_t Send(const void* Data, size_t Size) override final;
 	virtual size_t Recv(void* Data, size_t Size) override final;
 	virtual void MarkComplete() override final;

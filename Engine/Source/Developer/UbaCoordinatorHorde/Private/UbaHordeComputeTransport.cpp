@@ -83,7 +83,7 @@ void FUbaHordeComputeTransport::Close()
 	Socket->Shutdown(ESocketShutdownMode::ReadWrite);
 }
 
-bool FUbaHordeComputeTransport::IsValid()
+bool FUbaHordeComputeTransport::IsValid() const
 {
 	return Socket != nullptr && !bHasErrors && !bIsClosed;
 }
