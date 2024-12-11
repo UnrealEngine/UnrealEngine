@@ -1043,7 +1043,7 @@ public:
 
 	virtual DynamicRenderScaling::TMap<float> GetResolutionFractions_RenderThread() const override
 	{
-		check(IsInRenderingThread());
+		check(IsInParallelRenderingThread());
 
 		DynamicRenderScaling::TMap<float> ResolutionFractions = Proxy->Heuristic.QueryCurrentFrameResolutionFractions();
 		if (!ViewFamily.EngineShowFlags.ScreenPercentage)

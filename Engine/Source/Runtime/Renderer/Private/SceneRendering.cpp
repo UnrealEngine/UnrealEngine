@@ -644,7 +644,7 @@ public:
 
 	virtual DynamicRenderScaling::TMap<float> GetResolutionFractions_RenderThread() const override
 	{
-		check(IsInRenderingThread());
+		check(IsInParallelRenderingThread());
 
 		uint32 FrameId = 0;
 
