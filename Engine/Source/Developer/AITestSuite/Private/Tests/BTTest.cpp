@@ -3,10 +3,12 @@
 #include "AITestsCommon.h"
 #include "BTBuilder.h"
 #include "BehaviorTree/BTCompositeNode.h"
+#include "BehaviorTree/Decorators/BTDecorator_Cooldown.h"
 #include "BehaviorTree/Decorators/BTDecorator_ForceSuccess.h"
 #include "BehaviorTree/Decorators/BTDecorator_TimeLimit.h"
 #include "BehaviorTree/TestBTDecorator_CantExecute.h"
 #include "BehaviorTree/TestBTTask_TimerBasedLatent.h"
+#include "BehaviorTree/TestBTTask_RunBehavior.h"
 #include "Engine/World.h"
 #include "MockAI_BT.h"
 #include "TimerManager.h"
@@ -4442,6 +4444,59 @@ struct FAITest_BTTestTickAuxNodesDeactivateNodes : public FAITest_SimpleBT
 		ExpectedResult.Add(SecondaryTask);
 	}
 };
-IMPLEMENT_AI_LATENT_TEST(FAITest_BTTestTickAuxNodesDeactivateNodes, "System.AI.Behavior Trees.AITest_TickAuxNodesDeactivateNodes: Ticking Aux Nodes Deactivates Nodes")
+IMPLEMENT_AI_LATENT_TEST(FAITest_BTTestTickAuxNodesDeactivateNodes, "System.AI.Behavior Trees.Ticking aux nodes deactivates nodes")
+
+struct FAITest_BTTestAbortNestedSimpleParallel : public FAITest_SimpleBT
+{
+	FAITest_BTTestAbortNestedSimpleParallel()
+	{
+		enum
+		{
+			ChildFirstTaskExecute = 1,
+			ChildSecondTaskExecute,
+			ChildThirdTaskExecute
+		};
+
+		UBehaviorTree* ChildBTAsset = &FBTBuilder::CreateBehaviorTree();
+		AddAutoDestroyObject(*ChildBTAsset);
+
+		// Setup subtree
+		{
+			UBTCompositeNode& RootNode = FBTBuilder::AddSequence(*ChildBTAsset);
+			{
+				UBTCompositeNode& CompNode = FBTBuilder::AddParallel(RootNode, EBTParallelMode::AbortBackground);
+				{
+					FBTBuilder::AddTaskLogFinish(/*ParentNode*/ CompNode, /*LogIndex*/ ChildFirstTaskExecute, /*FinishIndex*/ INDEX_NONE, EBTNodeResult::Succeeded, /*ExecutionTick*/ 500);
+					FBTBuilder::WithDecorator<UBTDecorator_Cooldown>(CompNode);
+
+					UBTCompositeNode& CompNode2 = FBTBuilder::AddSequence(CompNode);
+					{
+						FBTBuilder::AddTaskLogFinish(/*ParentNode*/ CompNode2, /*LogIndex*/ ChildSecondTaskExecute, /*FinishIndex*/ INDEX_NONE, EBTNodeResult::Succeeded, /*ExecutionTick*/ 5);
+						FBTBuilder::WithDecorator<UBTDecorator_Cooldown>(CompNode2);
+
+						FBTBuilder::AddTaskLogFinish(/*ParentNode*/ CompNode2, /*LogIndex*/ ChildThirdTaskExecute, /*FinishIndex*/ INDEX_NONE, EBTNodeResult::Succeeded, /*ExecutionTick*/ 5);
+					}
+				}
+			}
+		}
+
+		// Setup main tree
+		{
+			UBTCompositeNode& RootNode = FBTBuilder::AddSequence(*BTAsset);
+			{
+				constexpr float NumTicks = 4.f;
+				UBTCompositeNode& CompNode = FBTBuilder::AddSelector(RootNode);
+				FBTBuilder::WithDecorator<UBTDecorator_TimeLimit>(RootNode).TimeLimit = NumTicks * FAITestHelpers::TickInterval;
+				{
+					FBTBuilder::AddTask<UTestBTTask_RunBehavior>(CompNode).SetSubtreeAsset(ChildBTAsset);
+				}
+			}
+		}
+
+		ExpectedResult.Add(ChildFirstTaskExecute);
+		ExpectedResult.Add(ChildSecondTaskExecute);
+	}
+};
+IMPLEMENT_AI_LATENT_TEST(FAITest_BTTestAbortNestedSimpleParallel, "System.AI.Behavior Trees.Abort: nested simple parallel")
 
 #undef LOCTEXT_NAMESPACE

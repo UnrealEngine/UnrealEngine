@@ -1470,6 +1470,10 @@ void UBehaviorTreeComponent::ApplySearchUpdatesImpl(const TArray<FBehaviorTreeSe
 			continue;
 		}
 
+		// Push the stored instance index as the active one so calls from the following processing 
+		// will get the right instance when calling GetActiveInstanceIdx();
+		TGuardValue GuardActiveInstanceIndex(ActiveInstanceIdx, UpdateInfo.InstanceIndex);
+
 		FBehaviorTreeInstance& UpdateInstance = InstanceStack[UpdateInfo.InstanceIndex];
 		int32 ParallelTaskIdx = INDEX_NONE;
 		bool bIsComponentActive = false;

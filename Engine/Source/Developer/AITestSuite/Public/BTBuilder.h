@@ -18,6 +18,7 @@
 #include "BehaviorTree/TestBTDecorator_Blackboard.h"
 #include "BehaviorTree/TestBTDecorator_DelayedAbort.h"
 #include "BehaviorTree/TestBTDecorator_Blueprint.h"
+#include "BehaviorTree/TestBTDecorator_NodeMemoryValidator.h"
 #include "BehaviorTree/TestBTService_Log.h"
 #include "BehaviorTree/TestBTService_BTStopAction.h"
 #include "BehaviorTree/TestBTTask_LatentWithFlags.h"
@@ -275,6 +276,9 @@ struct FBTBuilder
 	{
 		T* DecoratorOb = NewObject<T>(ParentNode.GetTreeAsset());
 		ParentNode.Children.Last().Decorators.Add(DecoratorOb);
+
+		// Push additional memory validation decorator for extra coverage
+		ParentNode.Children.Last().Decorators.Add(NewObject<UTestBTDecorator_NodeMemoryValidator>(ParentNode.GetTreeAsset()));
 
 		return *DecoratorOb;
 	}
