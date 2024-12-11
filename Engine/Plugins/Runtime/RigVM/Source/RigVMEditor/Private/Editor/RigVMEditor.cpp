@@ -2010,7 +2010,10 @@ void FRigVMEditor::HandleVMExecutionHalted(const int32 InstructionIndex, UObject
 				{
 					if(UEdGraphNode* EdNode = EdGraph->FindNodeForModelNodeName(InNode->GetFName()))
 					{
-						JumpToHyperlink(EdNode, false);
+						FFunctionGraphTask::CreateAndDispatchWhenReady([this, EdNode]()
+						{
+							JumpToHyperlink(EdNode, false);
+						}, TStatId(), nullptr, ENamedThreads::GameThread);
 					}
 				}
 			}

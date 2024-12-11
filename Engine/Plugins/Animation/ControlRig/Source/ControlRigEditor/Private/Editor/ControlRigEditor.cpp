@@ -3688,7 +3688,10 @@ void FControlRigEditor::RefreshDirectManipulationTextList()
 	(void)GetDirectManipulationTargetTextList();
 	if(DirectManipulationCombo.IsValid())
 	{
-		DirectManipulationCombo->RefreshOptions();
+		FFunctionGraphTask::CreateAndDispatchWhenReady([this]()
+		{
+			DirectManipulationCombo->RefreshOptions();
+		}, TStatId(), NULL, ENamedThreads::GameThread);
 	}
 }
 
