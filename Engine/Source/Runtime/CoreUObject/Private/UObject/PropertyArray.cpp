@@ -287,23 +287,6 @@ void FArrayProperty::SerializeItem(FStructuredArchive::FSlot Slot, void* Value, 
 								return i;
 							}
 						}
-
-						////////////////////////////////////////////////////////////////////////////
-						// HACK for CreateProjectFromTemplate, 
-						// Fallback to find object by name
-						FName ObjectNameToFind = Object->GetFName();
-						for (int i = 0; i < ArrayNum; ++i)
-						{
-							if (UObject* CurrentObject = InnerObjectProperty->GetObjectPropertyValue(ArrayHelper.GetElementPtr(i)))
-							{
-								if (CurrentObject->GetFName() == ObjectNameToFind)
-								{
-									return i;
-								}
-							}
-						}
-						// HACK for CreateProjectFromTemplate, fallback to find object by name
-						////////////////////////////////////////////////////////////////////////////
 					}
 					return INDEX_NONE;
 				};
@@ -484,26 +467,6 @@ void FArrayProperty::SerializeItem(FStructuredArchive::FSlot Slot, void* Value, 
 								}
 							}
 
-							////////////////////////////////////////////////////////////////////////////
-							// HACK for CreateProjectFromTemplate, 
-							// Fallback to find object by name
-							if (ObjectToFind.Object)
-							{
-								FName ObjectNameToFind = ObjectToFind.Object->GetFName();
-								for (int i = 0; i < ArrayNum; ++i)
-								{
-									if (UObject* CurrentObject = InnerObjectProperty->GetObjectPropertyValue(ArrayHelper.GetElementPtr(i)); CurrentObject && (!bFilterExternalObjects || !CurrentObject->IsPackageExternal()))
-									{
-										if (CurrentObject->GetFName() == ObjectNameToFind)
-										{
-											return i;
-										}
-									}
-								}
-							}
-							// HACK for CreateProjectFromTemplate, fallback to find object by name
-							////////////////////////////////////////////////////////////////////////////
-
 							return INDEX_NONE;
 						};
 
@@ -518,17 +481,18 @@ void FArrayProperty::SerializeItem(FStructuredArchive::FSlot Slot, void* Value, 
 								{
 								case EOverriddenPropertyOperation::Remove:
 									{
-										// We don't support removing external entities from overriden arrays yet
-										checkf(!Pair.Key.Object || !Pair.Key.Object->IsPackageExternal(), TEXT("Unsupported remove operation on item %s(0x%p)"), *GetNameSafe(Pair.Key.Object), Pair.Key.Object.Get());
-
 										const int32 DefaultIndex = FindObject(Pair.Key, DefaultsArrayHelper);
 										if (DefaultIndex != INDEX_NONE)
 										{
+											// We don't support removing external entities from overriden arrays yet
+											UObject* DefaultObject = InnerObjectProperty->GetObjectPropertyValue(DefaultsArrayHelper.GetElementPtr(DefaultIndex));
+											checkf(DefaultObject && !DefaultObject->IsPackageExternal(), TEXT("Unsupported remove operation on item %s(0x%p)"), *GetNameSafe(DefaultObject), DefaultObject);
+
 											RemovedIndices.Add(DefaultIndex);
 										}
 										else
 										{
-											UE_LOG(LogOverridableObject, VeryVerbose, TEXT("Unable to save deleted item %s(0x%p)"), *GetNameSafe(Pair.Key.Object), Pair.Key.Object.Get());
+											UE_LOG(LogOverridableObject, VeryVerbose, TEXT("Unable to save deleted item %s"), *Pair.Key.ToDebugString());
 										}
 										break;
 									}
@@ -537,14 +501,22 @@ void FArrayProperty::SerializeItem(FStructuredArchive::FSlot Slot, void* Value, 
 										const int32 Index = FindObject(Pair.Key, ArrayHelper);
 										if (Index != INDEX_NONE)
 										{
-											if (!bFilterExternalObjects || !Pair.Key.Object->IsPackageExternal())
+											if (!bFilterExternalObjects)
 											{
 												AddedIndices.Add(Index);
+											}
+											else
+											{
+												UObject* Object = InnerObjectProperty->GetObjectPropertyValue(ArrayHelper.GetElementPtr(Index));
+												if(Object && !Object->IsPackageExternal())
+												{
+													AddedIndices.Add(Index);
+												}
 											}
 										}
 										else
 										{
-											UE_LOG(LogOverridableObject, VeryVerbose, TEXT("Unable to save added item %s(0x%p)"), *GetNameSafe(Pair.Key.Object), Pair.Key.Object.Get());
+											UE_LOG(LogOverridableObject, VeryVerbose, TEXT("Unable to save added item %s"), *Pair.Key.ToDebugString());
 										}
 										break;
 									}

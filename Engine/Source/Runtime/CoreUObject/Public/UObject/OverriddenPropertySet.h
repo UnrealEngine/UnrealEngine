@@ -203,6 +203,7 @@ struct FOverriddenPropertyNodeID
 		const int32 ObjectIndex = GUObjectArray.ObjectToIndex(&InObject);
 		Path = *(FString::Printf(TEXT("%d%d"), ObjectIndex, GUObjectArray.AllocateSerialNumber(ObjectIndex)));
 	}
+	FOverriddenPropertyNodeID(const FOverriddenPropertyNodeID& ParentNodeID, const FOverriddenPropertyNodeID& SubNodeID);
 
 	static COREUOBJECT_API FOverriddenPropertyNodeID RootNodeId();
 
@@ -210,14 +211,16 @@ struct FOverriddenPropertyNodeID
 	static COREUOBJECT_API FOverriddenPropertyNodeID FromMapKey(const FProperty* KeyProperty, const void* KeyData);
 	COREUOBJECT_API int32 ToMapInternalIndex(FScriptMapHelper& MapHelper) const;
 
-	bool operator==(const FOverriddenPropertyNodeID& Other) const
-	{
-		return Path == Other.Path || (Object && Other.Object && Object == Other.Object);
-	}
+	COREUOBJECT_API bool operator==(const FOverriddenPropertyNodeID& Other) const;
 
 	FString ToString() const
 	{
 		return Path.ToString();
+	}
+
+	FString ToDebugString() const
+	{
+		return Path.ToString() + FString::Printf(TEXT("(0x%p)"), Object.Get());
 	}
 
 	bool IsValid() const
@@ -227,16 +230,23 @@ struct FOverriddenPropertyNodeID
 
 	void HandleObjectsReInstantiated(const TMap<UObject*, UObject*>& Map);
 
-	UPROPERTY()
-	FName Path;
-
-	UPROPERTY()
-	TObjectPtr<const UObject> Object;
-
 	friend uint32 GetTypeHash(const FOverriddenPropertyNodeID& NodeID)
 	{
 		return GetTypeHash(NodeID.Path);
 	}
+
+private:
+	UPROPERTY()
+	FName Path;
+
+	/* NOTE: Not always valid can point to a destroyed or can be a stale ptr. Use with cautiousness
+	 * This can happen during reinstantiation. It is only there for ptr comparison in the ==.
+	 * There is no unique id kept between old and new when an object is reinstantiated, so we are keeping the ptr here.
+	 * When it is a ptr of an archetype, there are some cases we do not patch it because we need it in the CPFUO.
+	 * Check FOverriddenPropertySet::HandleObjectsReInstantiated special exception
+	 */
+	UPROPERTY()
+	TObjectPtr<const UObject> Object;
 };
 
 /*
@@ -251,7 +261,7 @@ struct FOverriddenPropertyNode
 {
 	GENERATED_BODY()
 
-	FOverriddenPropertyNode(FOverriddenPropertyNodeID InNodeID = FOverriddenPropertyNodeID())
+	FOverriddenPropertyNode(const FOverriddenPropertyNodeID& InNodeID = FOverriddenPropertyNodeID())
 		: NodeID(InNodeID)
 	{}
 

@@ -241,6 +241,17 @@ FOverriddenPropertyNodeID::FOverriddenPropertyNodeID(const FProperty* Property)
 	}
 }
 
+FOverriddenPropertyNodeID::FOverriddenPropertyNodeID(const FOverriddenPropertyNodeID& ParentNodeID, const FOverriddenPropertyNodeID& NodeID)
+{
+	// Combine the 2 node ids
+	FStringBuilderBase SubPropertyKeyBuilder;
+	SubPropertyKeyBuilder = *ParentNodeID.ToString();
+	SubPropertyKeyBuilder.Append(TEXT("."));
+	SubPropertyKeyBuilder.Append(*NodeID.ToString());
+	Path = FName(SubPropertyKeyBuilder.ToString());
+	Object = NodeID.Object;
+}
+
 FOverriddenPropertyNodeID FOverriddenPropertyNodeID::RootNodeId()
 {
 	FOverriddenPropertyNodeID Result;
@@ -304,6 +315,24 @@ int32 FOverriddenPropertyNodeID::ToMapInternalIndex(FScriptMapHelper& MapHelper)
 	return INDEX_NONE;
 }
 
+bool FOverriddenPropertyNodeID::operator==(const FOverriddenPropertyNodeID& Other) const
+{
+	if (Path == Other.Path)
+	{
+		return true;
+	}
+
+	// After reinstanciation, we do not change the path we only patch the ptr.
+	// Unfortunately we do not have a stable id that is stable through reinstantiation,
+	// so are only way if to compare ptr.
+	if (Object && Other.Object && Object == Other.Object)
+	{
+		return true;
+	}
+
+	return false;
+}
+
 void FOverriddenPropertyNodeID::HandleObjectsReInstantiated(const TMap<UObject*, UObject*>& Map)
 {
 	if (!Object)
@@ -338,12 +367,7 @@ FOverriddenPropertyNode& FOverriddenPropertySet::FindOrAddNode(FOverriddenProper
 	}
 
 	// Not found add the node
-	FStringBuilderBase SubPropertyKeyBuilder;
-	SubPropertyKeyBuilder = *ParentNode.NodeID.ToString();
-	SubPropertyKeyBuilder.Append(TEXT("."));
-	SubPropertyKeyBuilder.Append(*NodeID.ToString());
-	SubNodeID.Path = FName(SubPropertyKeyBuilder.ToString());
-	SubNodeID.Object = NodeID.Object;
+	SubNodeID = FOverriddenPropertyNodeID(ParentNode.NodeID, NodeID);
 	const FSetElementId NewID = OverriddenPropertyNodes.Emplace(SubNodeID);
 	return OverriddenPropertyNodes.Get(NewID);
 }
@@ -1392,7 +1416,7 @@ void FOverriddenPropertySet::Reset()
 void FOverriddenPropertySet::HandleObjectsReInstantiated(const TMap<UObject*, UObject*>& Map)
 {
 #if WITH_EDITOR
-	// When their is a cached archetype, it is an indicator this object is about to be replaced
+	// When there is a cached archetype, it is an indicator this object is about to be replaced
 	// So no need to replace any ptr, otherwise we might not be able to reconstitute the right information
 	if (FEditorCacheArchetypeManager::Get().GetCachedArchetype(Owner))
 	{
