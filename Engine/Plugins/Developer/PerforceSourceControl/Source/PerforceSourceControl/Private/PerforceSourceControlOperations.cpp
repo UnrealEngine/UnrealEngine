@@ -11,6 +11,7 @@
 #include "ISourceControlModule.h"
 #include "Misc/EngineVersion.h"
 #include "Misc/Paths.h"
+#include "Misc/PathViews.h"
 #include "PerforceConnection.h"
 #include "PerforceMessageLog.h"
 #include "PerforceSourceControlChangeStatusOperation.h"
@@ -385,14 +386,14 @@ static bool CheckWorkspaceRecordSet(const FP4RecordSet& InRecords, TArray<FText>
 			Root += TEXT("/");
 		}
 
-		if (bIsNullClientRootPath || ApplicationPath.Contains(Root))
+		if (bIsNullClientRootPath || FPathViews::IsParentPathOf(Root, ApplicationPath))
 		{
 			return true;
 		}
 		else
 		{
 			const FString& Client = Record(TEXT("Client"));
-			OutNotificationText = FText::Format(LOCTEXT("WorkspaceError", "Workspace '{0}' does not map into this project's directory '{1}'"), FText::FromString(Client), FText::FromString(ApplicationPath));
+			OutNotificationText = FText::Format(LOCTEXT("WorkspaceError", "Workspace '{0}' with root '{1}' does not map into this project's directory '{2}'"), FText::FromString(Client), FText::FromString(Root), FText::FromString(ApplicationPath));
 			OutErrorMessages.Add(OutNotificationText);
 			OutErrorMessages.Add(LOCTEXT("WorkspaceHelp", "You should set your workspace up to map to a directory at or above the project's directory."));
 		}

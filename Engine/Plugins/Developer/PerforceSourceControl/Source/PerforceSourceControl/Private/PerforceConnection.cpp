@@ -10,6 +10,7 @@
 #include "Logging/MessageLog.h"
 #include "Memory/SharedBuffer.h"
 #include "Misc/Paths.h"
+#include "Misc/PathViews.h"
 #include "PerforceMessageLog.h"
 #include "PerforceSourceControlProvider.h"
 #include "PerforceSourceControlSettings.h"
@@ -1091,7 +1092,7 @@ bool FPerforceConnection::GetWorkspaceList(const FPerforceConnectionInfo& InConn
 					}
 
 					// Only allow paths that are ACTUALLY legit for this application
-					if (bIsNullClientRootPath || ApplicationPath.Contains(ClientRootPath) )
+					if (bIsNullClientRootPath || FPathViews::IsParentPathOf(ClientRootPath, ApplicationPath))
 					{
 						OutWorkspaceList.Add(ClientName);
 					}
