@@ -3,6 +3,7 @@
 #include "GameFeaturesSubsystem.h"
 #include "Algo/Accumulate.h"
 #include "Algo/TopologicalSort.h"
+#include "Algo/Unique.h"
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "BundlePrereqCombinedStatusHelper.h"
@@ -3454,6 +3455,8 @@ bool UGameFeaturesSubsystem::FindOrCreatePluginDependencyStateMachines(const FSt
 			OutDependencyMachines.Add(ResolvedDependency);
 		}
 
+		OutDependencyMachines.Sort();
+		OutDependencyMachines.SetNum(Algo::Unique(OutDependencyMachines));
 		return true;
 	}
 
@@ -3462,7 +3465,7 @@ bool UGameFeaturesSubsystem::FindOrCreatePluginDependencyStateMachines(const FSt
 
 bool UGameFeaturesSubsystem::FindPluginDependencyStateMachinesToActivate(const FString& PluginURL, const FString& PluginFilename, TArray<UGameFeaturePluginStateMachine*>& OutDependencyMachines) const
 {
-	return EnumeratePluginDependenciesWithShouldActivate(PluginURL, PluginFilename, [this, &OutDependencyMachines](const FString& DependencyName, const FString& DependencyURL) {
+	const bool bResult = EnumeratePluginDependenciesWithShouldActivate(PluginURL, PluginFilename, [this, &OutDependencyMachines](const FString& DependencyName, const FString& DependencyURL) {
 		UGameFeaturePluginStateMachine* Dependency = FindGameFeaturePluginStateMachine(DependencyURL);
 		if (Dependency)
 		{
@@ -3476,11 +3479,15 @@ bool UGameFeaturesSubsystem::FindPluginDependencyStateMachinesToActivate(const F
 			return false;
 		}
 	});
+	OutDependencyMachines.Sort();
+	OutDependencyMachines.SetNum(Algo::Unique(OutDependencyMachines));
+
+	return bResult;
 }
 
 bool UGameFeaturesSubsystem::FindPluginDependencyStateMachinesToDeactivate(const FString& PluginURL, const FString& PluginFilename, TArray<UGameFeaturePluginStateMachine*>& OutDependencyMachines) const
 {
-	return EnumeratePluginDependenciesWithShouldActivate(PluginURL, PluginFilename, [this, &OutDependencyMachines](const FString& DependencyName, const FString& DependencyURL) {
+	const bool bResult = EnumeratePluginDependenciesWithShouldActivate(PluginURL, PluginFilename, [this, &OutDependencyMachines](const FString& DependencyName, const FString& DependencyURL) {
 		UGameFeaturePluginStateMachine* Dependency = FindGameFeaturePluginStateMachine(DependencyURL);
 		if (Dependency)
 		{
@@ -3493,6 +3500,10 @@ bool UGameFeaturesSubsystem::FindPluginDependencyStateMachinesToDeactivate(const
 		}
 		return true;
 	});
+	OutDependencyMachines.Sort();
+	OutDependencyMachines.SetNum(Algo::Unique(OutDependencyMachines));
+
+	return bResult;
 }
 
 template <typename CallableT>

@@ -557,6 +557,12 @@ public:
 
 	const FGameFeaturePluginStateMachineProperties& GetProperties() const;
 
+	/** Returns true if the state machine is in an unrecoverable error state. */
+	bool IsErrorStateUnrecoverable() const;
+
+	/** Sets that the state machine is in an unrecoverable error. Used when the GFD is missing as that can't be recovered from. */
+	void SetUnrecoverableError();
+
 private:
 	/** Returns true if the specified state is not a transition state */
 	bool IsValidTransitionState(EGameFeaturePluginState InState) const;
@@ -585,4 +591,7 @@ private:
 
 	/** True when we are currently executing UpdateStateMachine, to avoid reentry */
 	bool bInUpdateStateMachine;
+
+	/** True when the state machine can not transition out of the current error state or if requested to would likely fail */
+	bool bIsInUnrecoverableError = false;
 };

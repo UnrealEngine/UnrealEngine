@@ -654,10 +654,9 @@ struct FTransitionDependenciesGameFeaturePluginState : public FGameFeaturePlugin
 		checkf(!StateProperties.PluginInstalledFilename.IsEmpty(), TEXT("PluginInstalledFilename must be set by the loading dependencies phase. PluginURL: %s"), *StateProperties.PluginIdentifier.GetFullPluginURL());
 		checkf(FPaths::GetExtension(StateProperties.PluginInstalledFilename) == TEXT("uplugin"), TEXT("PluginInstalledFilename must have a uplugin extension. PluginURL: %s"), *StateProperties.PluginIdentifier.GetFullPluginURL());
 
+		UGameFeaturesSubsystem& GameFeaturesSubsystem = UGameFeaturesSubsystem::Get();
 		if (!bRequestedDependencies)
 		{
-			UGameFeaturesSubsystem& GameFeaturesSubsystem = UGameFeaturesSubsystem::Get();
-
 			TArray<UGameFeaturePluginStateMachine*> Dependencies;
 			if (!TransitionPolicy::GetPluginDependencyStateMachines(StateProperties, Dependencies))
 			{
@@ -671,7 +670,6 @@ struct FTransitionDependenciesGameFeaturePluginState : public FGameFeaturePlugin
 			UE_CLOG(Dependencies.Num() > 0, LogGameFeatures, Verbose, TEXT("Found %i dependencies for %s"), Dependencies.Num(), *StateProperties.PluginName);
 
 			const bool bAllowAsyncLoading = AllowAsyncLoading();
-
 			RemainingDependencies.Reserve(Dependencies.Num());
 			for (UGameFeaturePluginStateMachine* Dependency : Dependencies)
 			{
@@ -679,8 +677,24 @@ struct FTransitionDependenciesGameFeaturePluginState : public FGameFeaturePlugin
 					TEXT("FGameFeaturePluginState::AllowAsyncLoading is false for %s but true for dependency being waited on %s"), 
 					*StateProperties.PluginName, *Dependency->GetPluginURL());
 
-				RemainingDependencies.Emplace(Dependency, MakeValue());
-				TransitionDependency(Dependency);
+				const EGameFeaturePluginState DependencyState = Dependency->GetCurrentState();
+				const bool bIsInErrorState = DependencyState == EGameFeaturePluginState::ErrorRegistering || DependencyState == EGameFeaturePluginState::ErrorWaitingForDependencies;
+				if (TransitionPolicy::ShouldWaitForDependencies() && bIsInErrorState && Dependency->IsErrorStateUnrecoverable())
+				{
+					UE_LOG(LogGameFeatures, Error, TEXT("Dependency %s failed and is in %s"), *Dependency->GetPluginURL(), *UE::GameFeatures::ToString(DependencyState));
+					StateStatus.SetTransitionError(TransitionPolicy::GetErrorState(), GetErrorResult(TEXT("Failed_Dependency_Transition")));
+					if (UGameFeaturePluginStateMachine* CurrentMachine = GameFeaturesSubsystem.FindGameFeaturePluginStateMachine(StateProperties.PluginIdentifier))
+					{
+						UE_LOG(LogGameFeatures, Error, TEXT("Setting %s to be in unrecoverable error as one of their dependencies is in unrecoverable error"), *StateProperties.PluginIdentifier.GetFullPluginURL());
+						CurrentMachine->SetUnrecoverableError();
+					}
+					return;
+				}
+				else
+				{
+					RemainingDependencies.Emplace(Dependency, MakeValue());
+					TransitionDependency(Dependency);
+				}
 			}
 		}
 
@@ -698,6 +712,14 @@ struct FTransitionDependenciesGameFeaturePluginState : public FGameFeaturePlugin
 			{
 				UE_LOG(LogGameFeatures, Error, TEXT("Dependency %s failed to transition with error %s"), *RemainingDependency->GetPluginURL(), *Pair.Value.GetError());
 				StateStatus.SetTransitionError(TransitionPolicy::GetErrorState(), GetErrorResult(TEXT("Failed_Dependency_Transition")));
+				if (RemainingDependency->IsErrorStateUnrecoverable())
+				{
+					if (UGameFeaturePluginStateMachine* CurrentMachine = GameFeaturesSubsystem.FindGameFeaturePluginStateMachine(StateProperties.PluginIdentifier))
+					{
+						UE_LOG(LogGameFeatures, Error, TEXT("Setting %s to be in unrecoverable error as one of their dependencies is in unrecoverable error"), *StateProperties.PluginIdentifier.GetFullPluginURL());
+						CurrentMachine->SetUnrecoverableError();
+					}
+				}
 				return;
 			}
 		}
@@ -3139,6 +3161,11 @@ struct FGameFeaturePluginState_Registering : public FGameFeaturePluginState
 
 			// The gamefeaturedata does not exist. The pak file may not be openable or this is a builtin plugin where the pak file does not exist.
 			StateStatus.SetTransitionError(EGameFeaturePluginState::ErrorRegistering, GetErrorResult(TEXT("Plugin_Missing_GameFeatureData")));
+			if (UGameFeaturePluginStateMachine* CurrentMachine = UGameFeaturesSubsystem::Get().FindGameFeaturePluginStateMachine(StateProperties.PluginIdentifier))
+			{
+				UE_LOG(LogGameFeatures, Error, TEXT("Setting %s to be in unrecoverable error as GameFeatureData is missing"), *StateProperties.PluginIdentifier.GetFullPluginURL());
+				CurrentMachine->SetUnrecoverableError();
+			}
 		}
 	}
 };
@@ -3959,6 +3986,16 @@ UGameFeatureData* UGameFeaturePluginStateMachine::GetGameFeatureDataForRegistere
 const FGameFeaturePluginStateMachineProperties& UGameFeaturePluginStateMachine::GetProperties() const
 {
 	return StateProperties;
+}
+
+bool UGameFeaturePluginStateMachine::IsErrorStateUnrecoverable() const
+{
+	return bIsInUnrecoverableError;
+}
+
+void UGameFeaturePluginStateMachine::SetUnrecoverableError()
+{
+	bIsInUnrecoverableError = true;
 }
 
 bool UGameFeaturePluginStateMachine::IsValidTransitionState(EGameFeaturePluginState InState) const
