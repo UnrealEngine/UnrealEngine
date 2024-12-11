@@ -184,33 +184,6 @@ struct FCompressedTrack
 
 };
 
-// Param structure for UAnimSequence::RequestAnimCompressionParams
-struct UE_DEPRECATED(5.2, "FRequestAnimCompressionParams has been deprecated") FRequestAnimCompressionParams;
-struct FRequestAnimCompressionParams
-{
-	// Is the compression to be performed Async
-	bool bAsyncCompression;
-
-	// Should we attempt to do framestripping (removing every other frame from raw animation tracks)
-	bool bPerformFrameStripping;
-
-	// If false we only perform frame stripping on even numbered frames (as a quality measure)
-	bool bPerformFrameStrippingOnOddNumberedFrames;
-
-	// Compression context
-	TSharedPtr<FAnimCompressContext> CompressContext;
-
-	// Constructors
-	FRequestAnimCompressionParams(bool bInAsyncCompression, bool bInAllowAlternateCompressor = false, bool bInOutput = false, const ITargetPlatform* = nullptr) {}
-	FRequestAnimCompressionParams(bool bInAsyncCompression, TSharedPtr<FAnimCompressContext> InCompressContext) {}
-
-	// Frame stripping initialization funcs (allow stripping per platform)
-	void InitFrameStrippingFromCVar() {}
-	void InitFrameStrippingFromPlatform() {}
-
-	const ITargetPlatform* TargetPlatform;
-};
-
 /** Enum used to decide whether we should strip animation data on dedicated server */
 UENUM()
 enum class EStripAnimDataOnDedicatedServerSettings : uint8
@@ -432,13 +405,7 @@ public:
 	ENGINE_API virtual int32 GetNumberOfSampledKeys() const override;
 	virtual FFrameRate GetSamplingFrameRate() const override { return PlatformTargetFrameRate.Default; }
 	ENGINE_API virtual void EvaluateCurveData(FBlendedCurve& OutCurve, const FAnimExtractContext& AnimExtractContext, bool bForceUseRawData = false) const override;
-
-	UE_DEPRECATED(5.3, "Please use EvaluateCurveData that takes an FName.")
-	virtual float EvaluateCurveData(SmartName::UID_Type CurveUID, float CurrentTime, bool bForceUseRawData = false) const override { return 0.0f; }
 	ENGINE_API virtual float EvaluateCurveData(FName CurveName, const FAnimExtractContext& AnimExtractContext, bool bForceUseRawData = false) const override;
-
-	UE_DEPRECATED(5.3, "Please use HasCurveData that takes an FName.")
-	virtual bool HasCurveData(SmartName::UID_Type CurveUID, bool bForceUseRawData) const override { return false; }
 	ENGINE_API virtual bool HasCurveData(FName CurveName, bool bForceUseRawData) const override;
 
 	//~ End UAnimSequenceBase Interface
@@ -459,17 +426,6 @@ public:
 
 	// Begin Transform related functions 
 	ENGINE_API virtual void GetAnimationPose(FAnimationPoseData& OutAnimationPoseData, const FAnimExtractContext& ExtractionContext) const override;
-
-	/**
-	* Get Bone Transform of the animation for the Time given, relative to Parent for all RequiredBones
-	*
-	* @param	OutPose				[out] Array of output bone transforms
-	* @param	OutCurve			[out] Curves to fill	
-	* @param	ExtractionContext	Extraction Context (position, looping, root motion, etc.)
-	* @param	bForceUseRawData	Override other settings and force raw data pose extraction
-	*/
-	UE_DEPRECATED(4.26, "Use other GetBonePose signature")
-	ENGINE_API void GetBonePose(FCompactPose& OutPose, FBlendedCurve& OutCurve, const FAnimExtractContext& ExtractionContext, bool bForceUseRawData=false) const;
 	
 	/**
 	* Get Bone Transform of the Time given, relative to Parent for all RequiredBones
@@ -481,18 +437,11 @@ public:
 	ENGINE_API void GetBonePose(struct FAnimationPoseData& OutAnimationPoseData, const FAnimExtractContext& ExtractionContext, bool bForceUseRawData = false) const;
 
 	const TArray<FTrackToSkeletonMap>& GetCompressedTrackToSkeletonMapTable() const { return CompressedData.CompressedTrackToSkeletonMapTable; }
-
-	UE_DEPRECATED(5.3, "Please use GetCompressedCurveIndexedNames")
-	ENGINE_API const TArray<struct FSmartName>& GetCompressedCurveNames() const;
-
 	const TArray<FAnimCompressedCurveIndexedName>& GetCompressedCurveIndexedNames() const { return CompressedData.IndexedCurveNames; }
 
 #if WITH_EDITORONLY_DATA
 protected:
 	ENGINE_API void UpdateCompressedCurveName(const FName& OldCurveName, const FName& NewCurveName);
-	
-	UE_DEPRECATED(5.3, "Please use UpdateCompressedCurveName that takes FNames.")
-	void UpdateCompressedCurveName(SmartName::UID_Type CurveUID, const struct FSmartName& NewCurveName) {}
 #endif
 
 public:
@@ -539,23 +488,17 @@ public:
 	/**
 	* Get Bone Transform of the additive animation for the Time given, relative to Parent for all RequiredBones
 	*
-	* @param	OutPose				[out] Output bone transforms
-	* @param	OutCurve			[out] Curves to fill	
-	* @param	ExtractionContext	Extraction Context (position, looping, root motion, etc.)
+	* @param	OutAnimationPoseData	[out] Output pose data
+	* @param	ExtractionContext		Extraction Context (position, looping, root motion, etc.)
 	*/
-	UE_DEPRECATED(4.26, "Use other GetBonePose_Additive signature")
-	ENGINE_API void GetBonePose_Additive(FCompactPose& OutPose, FBlendedCurve& OutCurve, const FAnimExtractContext& ExtractionContext) const;
 	ENGINE_API void GetBonePose_Additive(FAnimationPoseData& OutAnimationPoseData, const FAnimExtractContext& ExtractionContext) const;
 
 	/**
 	* Get Bone Transform of the base (reference) pose of the additive animation for the Time given, relative to Parent for all RequiredBones
 	*
-	* @param	OutPose				[out] Output bone transforms
-	* @param	OutCurve			[out] Curves to fill	
+	* @param	OutAnimationPoseData	[out] Output pose data
 	* @param	ExtractionContext	Extraction Context (position, looping, root motion, etc.)
 	*/
-	UE_DEPRECATED(4.26, "Use other GetAdditiveBasePose signature")
-	ENGINE_API void GetAdditiveBasePose(FCompactPose& OutPose, FBlendedCurve& OutCurve, const FAnimExtractContext& ExtractionContext) const;
 	ENGINE_API void GetAdditiveBasePose(FAnimationPoseData& OutAnimationPoseData, const FAnimExtractContext& ExtractionContext) const;
 
 	UE_DEPRECATED(5.6, "Please use GetBoneTransform with FAnimExtractContext")
@@ -570,9 +513,6 @@ public:
 	 * @param	bUseRawData		If true, use raw animation data instead of compressed data.
 	 */
 	ENGINE_API void GetBoneTransform(FTransform& OutAtom, FSkeletonPoseBoneIndex BoneIndex, const FAnimExtractContext& ExtractionContext, bool bUseRawData) const;
-
-	UE_DEPRECATED(5.1, "Use other GetBoneTransform signature using double and skeleton index")
-	void GetBoneTransform(FTransform& OutAtom, int32 TrackIndex, float Time, bool bUseRawData) const {}
 
 	/**
 	 * Get Bone Transform of the Time given, relative to Parent for the Track Given
@@ -620,28 +560,9 @@ public:
 
 	// Get compressed data for this UAnimSequence. May be built directly or pulled from DDC
 #if WITH_EDITOR
-	UE_DEPRECATED(5.2, "Public access to ShouldPerformStripping has been deprecated")
-	ENGINE_API bool ShouldPerformStripping(const bool bPerformFrameStripping, const bool bPerformStrippingOnOddFramedAnims) const;
-
-	UE_DEPRECATED(5.2, "GetDDCCacheKeySuffix has been deprecated use CreateDerivedDataKeyHash instead")
-	ENGINE_API FString GetDDCCacheKeySuffix(const bool bPerformStripping, const ITargetPlatform* TargetPlatform) const;
-
-	UE_DEPRECATED(5.2, "ApplyCompressedData has been deprecated")
-	void ApplyCompressedData(const FString& DataCacheKeySuffix, const bool bPerformFrameStripping, const TArray<uint8>& Data) {}
-
 	ENGINE_API void WaitOnExistingCompression(const bool bWantResults=true);
-	
-	UE_DEPRECATED(5.2, "RequestAnimCompression has been deprecated use BeginCacheDerivedData or CacheDerivedData instead")
-	void RequestAnimCompression(
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		FRequestAnimCompressionParams Params) {}
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-	UE_DEPRECATED(5.2, "RequestSyncAnimRecompression has been deprecated use CacheDerivedData instead")
-	ENGINE_API void RequestSyncAnimRecompression(bool bOutput = false);
-
-	UE_DEPRECATED(5.2, "RequestSyncAnimRecompression has been deprecated use BeginCacheDerivedData instead")
-	ENGINE_API void RequestAsyncAnimRecompression(bool bOutput = false);
+protected:
+	ENGINE_API bool ShouldPerformStripping(const bool bPerformFrameStripping, const bool bPerformStrippingOnOddFramedAnims) const;
 #endif
 
 protected:
@@ -656,27 +577,8 @@ public:
 	ENGINE_API bool IsCompressedDataValid() const;
 	ENGINE_API bool IsCurveCompressedDataValid() const;
 	// End Memory related functions
-
-	// Begin Utility functions
-
-	/**
-	* Get Skeleton Bone Index from Track Index for compressed data
-	*
-	* @param	TrackIndex		Track Index
-	*/
-	UE_DEPRECATED(5.2, "GetSkeletonIndexFromCompressedDataTrackIndex has been deprecated")
-	int32 GetSkeletonIndexFromCompressedDataTrackIndex(const int32 TrackIndex) const
-	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return GetCompressedTrackToSkeletonMapTable()[TrackIndex].BoneTreeIndex;
-    	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-	// End Utility functions
 	
 #if WITH_EDITOR
-	UE_DEPRECATED(5.2, "BakeTrackCurvesToRawAnimationTracks has been deprecated")
-	void BakeTrackCurvesToRawAnimationTracks(TArray<FRawAnimSequenceTrack>& NewRawTracks, TArray<FName>& NewTrackNames, TArray<FTrackToSkeletonMap>& NewTrackToSkeletonMapTable) {}
-
 	/**
 	 * Add Key to Transform Curves
 	 */
@@ -728,8 +630,6 @@ public:
 	ENGINE_API virtual void AdvanceMarkerPhaseAsFollower(const FMarkerTickContext& Context, float DeltaRemaining, bool bLooping, float& CurrentTime, FMarkerPair& PreviousMarker, FMarkerPair& NextMarker, const UMirrorDataTable* MirrorTable) const;
 	ENGINE_API virtual void GetMarkerIndicesForTime(float CurrentTime, bool bLooping, const TArray<FName>& ValidMarkerNames, FMarkerPair& OutPrevMarker, FMarkerPair& OutNextMarker) const;
 
-	UE_DEPRECATED(5.0, "Use other GetMarkerSyncPositionfromMarkerIndicies signature")
-	virtual FMarkerSyncAnimPosition GetMarkerSyncPositionfromMarkerIndicies(int32 PrevMarker, int32 NextMarker, float CurrentTime) const { return UAnimSequence::GetMarkerSyncPositionFromMarkerIndicies(PrevMarker, NextMarker, CurrentTime, nullptr); }
 	ENGINE_API virtual FMarkerSyncAnimPosition GetMarkerSyncPositionFromMarkerIndicies(int32 PrevMarker, int32 NextMarker, float CurrentTime, const UMirrorDataTable* MirrorTable) const;
 	ENGINE_API virtual void GetMarkerIndicesForPosition(const FMarkerSyncAnimPosition& SyncPosition, bool bLooping, FMarkerPair& OutPrevMarker, FMarkerPair& OutNextMarker, float& CurrentTime, const UMirrorDataTable* MirrorTable) const;
 	
@@ -755,18 +655,6 @@ public:
 	// Is this animation valid for baking into additive
 	ENGINE_API bool CanBakeAdditive() const;
 
-	// Bakes out track data for the skeletons virtual bones into the raw data
-	UE_DEPRECATED(5.2, "BakeOutVirtualBoneTracks has been deprecated")
-	void BakeOutVirtualBoneTracks(TArray<FRawAnimSequenceTrack>& NewRawTracks, TArray<FName>& NewAnimationTrackNames, TArray<FTrackToSkeletonMap>& NewTrackToSkeletonMapTable) {} 
-
-	// Performs multiple evaluations of the animation as a test of compressed data validatity
-	UE_DEPRECATED(5.2, "TestEvalauteAnimation has been deprecated")
-	void TestEvalauteAnimation() const {}
-
-	// Bakes out the additive version of this animation into the raw data.
-	UE_DEPRECATED(5.2, "BakeOutAdditiveIntoRawData has been deprecated, this behaviour has moved to FCompressibleAnimData")
-	void BakeOutAdditiveIntoRawData(TArray<FRawAnimSequenceTrack>& NewRawTracks, TArray<FName>& NewAnimationTrackNames, TArray<FTrackToSkeletonMap>& NewTrackToSkeletonMapTable, TArray<FFloatCurve>& NewCurveTracks, TArray<FRawAnimSequenceTrack>& AdditiveBaseAnimationData) const {}
-
 	// Test whether at any point we will scale a bone to 0 (needed for validating additive anims)
 	ENGINE_API bool DoesSequenceContainZeroScale() const;
 
@@ -775,35 +663,6 @@ public:
 
 	// Helper function to allow us to update streaming animations that depend on us with our data when we are updated
 	ENGINE_API void UpdateDependentStreamingAnimations() const;
-
-	// Generate a GUID from a hash of our own raw data
-	UE_DEPRECATED(5.1, "GenerateGuidFromRawData has been deprecated use IAnimationDataModel::GenerateGuid instead")
-	ENGINE_API FGuid GenerateGuidFromRawData() const;
-
-	// Should we be always using our raw data (i.e is our compressed data stale)
-	UE_DEPRECATED(5.2, "OnlyUseRawData has been deprecated")
-	bool OnlyUseRawData() const
-	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return bUseRawDataOnly;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-	UE_DEPRECATED(5.2, "SetUseRawDataOnly has been deprecated")
-	void SetUseRawDataOnly(bool bInUseRawDataOnly)
-	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		bUseRawDataOnly = bInUseRawDataOnly;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-
-	// Return this animations guid for the raw data
-	UE_DEPRECATED(5.1, "GetRawDataGuid has been deprecated use GenerateGuidFromModel instead")
-	FGuid GetRawDataGuid() const
-	{ 
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return RawDataGuid;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
 
 	/** Resets Bone Animation, Curve data and Notify tracks **/
 	ENGINE_API void ResetAnimation();
@@ -814,13 +673,9 @@ private:
 	* Get Bone Transform of the animation for the Time given, relative to Parent for all RequiredBones
 	* This return mesh rotation only additive pose
 	*
-	* @param	OutPose				[out] Output bone transforms
-	* @param	OutCurve			[out] Curves to fill	
-	* @param	ExtractionContext	Extraction Context (position, looping, root motion, etc.)
+	* @param	OutAnimationPoseData	[out] Output pose data
+	* @param	ExtractionContext		Extraction Context (position, looping, root motion, etc.)
 	*/
-	UE_DEPRECATED(4.26, "Use GetBonePose_AdditiveMeshRotationOnly with other signature")
-	ENGINE_API void GetBonePose_AdditiveMeshRotationOnly(FCompactPose& OutPose, FBlendedCurve& OutCurve, const FAnimExtractContext& ExtractionContext) const;
-
 	ENGINE_API void GetBonePose_AdditiveMeshRotationOnly(FAnimationPoseData& OutAnimationPoseData, const FAnimExtractContext& ExtractionContext) const;
 
 protected:
@@ -846,8 +701,8 @@ public:
 	ENGINE_API void ValidateCurrentPosition(const FMarkerSyncAnimPosition& Position, bool bPlayingForwards, bool bLooping, float&CurrentTime, FMarkerPair& PreviousMarker, FMarkerPair& NextMarker, const UMirrorDataTable* MirrorTable = nullptr) const;
 	ENGINE_API bool UseRawDataForPoseExtraction(const FBoneContainer& RequiredBones) const;
 
+protected:
 	// Should we be always using our raw data (i.e is our compressed data stale)
-	UE_DEPRECATED(5.2, "bUseRawDataOnly public access will be deprecated")
 	TAtomic<bool> bUseRawDataOnly;
 public:
 	/** Authored Sync markers */
@@ -858,32 +713,6 @@ public:
 	TArray<FName>				UniqueMarkerNames;
 
 public:
-#if WITH_EDITOR
-	UE_DEPRECATED(5.0, "AddBoneCustomAttribute has been deprecated see UAnimDataController::AddAttribute")
-	UFUNCTION(BlueprintCallable, Category=CustomAttributes, meta=(DeprecatedFunction, DeprecationMessage="AddBoneFloatCustomAttribute has been deprecated, use UAnimDataController::AddAttribute instead"))
-	ENGINE_API void AddBoneFloatCustomAttribute(const FName& BoneName, const FName& AttributeName, const TArray<float>& TimeKeys, const TArray<float>& ValueKeys);
-
-	UE_DEPRECATED(5.0, "AddBoneCustomAttribute has been deprecated see UAnimDataController::AddAttribute")
-	UFUNCTION(BlueprintCallable, Category = CustomAttributes, meta=(DeprecatedFunction, DeprecationMessage="AddBoneIntegerCustomAttribute has been deprecated, use UAnimDataController::AddAttribute instead"))
-	ENGINE_API void AddBoneIntegerCustomAttribute(const FName& BoneName, const FName& AttributeName, const TArray<float>& TimeKeys, const TArray<int32>& ValueKeys);
-
-	UE_DEPRECATED(5.0, "AddBoneStringCustomAttribute has been deprecated see UAnimDataController::AddAttribute")
-	UFUNCTION(BlueprintCallable, Category = CustomAttributes, meta=(DeprecatedFunction, DeprecationMessage="AddBoneStringCustomAttribute has been deprecated, use UAnimDataController::AddAttribute instead"))
-	ENGINE_API void AddBoneStringCustomAttribute(const FName& BoneName, const FName& AttributeName, const TArray<float>& TimeKeys, const TArray<FString>& ValueKeys);
-
-	UE_DEPRECATED(5.0, "RemoveCustomAttribute has been deprecated see UAnimDataController::RemoveAttribute")
-	UFUNCTION(BlueprintCallable, Category = CustomAttributes, meta=(DeprecatedFunction, DeprecationMessage="RemoveCustomAttribute has been deprecated, use UAnimDataController::RemoveAttribute instead"))
-	ENGINE_API void RemoveCustomAttribute(const FName& BoneName, const FName& AttributeName);
-
-	UE_DEPRECATED(5.0, "RemoveAllCustomAttributesForBone has been deprecated see UAnimDataController::RemoveAllAttributesForBone")
-	UFUNCTION(BlueprintCallable, Category = CustomAttributes, meta=(DeprecatedFunction, DeprecationMessage="RemoveAllCustomAttributesForBone has been deprecated, use UAnimDataController::RemoveAllAttributesForBone instead"))
-	ENGINE_API void RemoveAllCustomAttributesForBone(const FName& BoneName);
-
-	UE_DEPRECATED(5.0, "RemoveAllCustomAttributes has been deprecated see UAnimDataController::RemoveAllAttributes")
-	UFUNCTION(BlueprintCallable, Category = CustomAttributes, meta=(DeprecatedFunction, DeprecationMessage="RemoveAllCustomAttributes has been deprecated, use UAnimDataController::RemoveAllAttributes instead"))
-	ENGINE_API void RemoveAllCustomAttributes();
-#endif // WITH_EDITOR
-
 	ENGINE_API void EvaluateAttributes(FAnimationPoseData& OutAnimationPoseData, const FAnimExtractContext& ExtractionContext, bool bUseRawData) const;	
 protected:
 #if WITH_EDITOR
@@ -899,14 +728,7 @@ protected:
 	// End UAnimSequenceBase virtual overrides
 
 	ENGINE_API void EnsureValidRawDataGuid();
-	UE_DEPRECATED(5.2, "RecompressAnimationData has been deprecated")
-	ENGINE_API void RecompressAnimationData();
-	UE_DEPRECATED(5.2, "ResampleAnimationTrackData has been deprecated")
-	void ResampleAnimationTrackData() const {}
 	ENGINE_API void CalculateNumberOfSampledKeys();
-	UE_DEPRECATED(5.2, "ClearResampledAnimationTrackData has been deprecated")
-	void ClearResampledAnimationTrackData() {}
-
 	ENGINE_API void DeleteBoneAnimationData();
 	ENGINE_API void DeleteDeprecatedRawAnimationData();
 public:

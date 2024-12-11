@@ -33,12 +33,10 @@ void UEditorAnimSegment::InitAnimSegment(int32 AnimSlotIndexIn, int32 AnimSegmen
 
 void UEditorAnimSegment::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(FAnimSegment, AnimReference))
 	{
 		AnimSegment.UpdateCachedPlayLength();			
 	}
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 }

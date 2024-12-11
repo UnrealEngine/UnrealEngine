@@ -68,17 +68,10 @@ struct FAnimSegment
 {
 	GENERATED_USTRUCT_BODY()
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FAnimSegment(const FAnimSegment&) = default;
 	FAnimSegment(FAnimSegment&&) = default;
 	FAnimSegment& operator=(const FAnimSegment&) = default;
 	FAnimSegment& operator=(FAnimSegment&&) = default;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-	UE_DEPRECATED(5.1, "Public access to AnimReference has been deprecated, use Set/Get-AnimReference instead")
-	/** Anim Reference to play - only allow AnimSequence or AnimComposite **/
-	UPROPERTY(EditAnywhere, Category=AnimSegment, meta=(DisplayName = "Animation Reference"))
-	TObjectPtr<UAnimSequenceBase> AnimReference;
 
 #if WITH_EDITORONLY_DATA
 	UPROPERTY(EditAnywhere, Category=AnimSegment, meta=(DisplayName = "Cached Animation Asset length"))
@@ -90,14 +83,17 @@ struct FAnimSegment
 	friend class UEditorAnimCompositeSegment;
 	ENGINE_API void UpdateCachedPlayLength();
 #endif // WITH_EDITOR
+
+protected:
+	/** Anim Reference to play - only allow AnimSequence or AnimComposite **/
+	UPROPERTY(EditAnywhere, Category=AnimSegment, meta=(DisplayName = "Animation Reference"))
+	TObjectPtr<UAnimSequenceBase> AnimReference;
 public:
 
 	ENGINE_API void SetAnimReference(UAnimSequenceBase* InAnimReference, bool bInitialize = false);
 	const TObjectPtr<UAnimSequenceBase>& GetAnimReference() const 
 	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return AnimReference;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 #if WITH_EDITOR
@@ -124,9 +120,7 @@ public:
 	int32 LoopingCount;
 
 	FAnimSegment()
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		: AnimReference(nullptr)
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		, StartPos(0.f)
 		, AnimStartTime(0.f)
 		, AnimEndTime(0.f)
@@ -139,9 +133,7 @@ public:
 	/** Ensures PlayRate is non Zero */
 	float GetValidPlayRate() const
 	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		float SeqPlayRate = AnimReference ? AnimReference->RateScale : 1.0f;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		float FinalPlayRate = SeqPlayRate * AnimPlayRate;
 		return (FMath::IsNearlyZero(FinalPlayRate) ? 1.f : FinalPlayRate);
 	}
@@ -194,15 +186,6 @@ public:
 	/** Converts 'Track Position' to position on AnimSequence.
 	 * Note: doesn't check that position is in valid range, must do that before calling this function! */
 	ENGINE_API float ConvertTrackPosToAnimPos(const float& TrackPosition) const;
-
-	/** 
-	 * Retrieves AnimNotifies between two Track time positions. ]PreviousTrackPosition, CurrentTrackPosition]
-	 * Between PreviousTrackPosition (exclusive) and CurrentTrackPosition (inclusive).
-	 * Supports playing backwards (CurrentTrackPosition<PreviousTrackPosition).
-	 * Only supports contiguous range, does NOT support looping and wrapping over.
-	 */
-	UE_DEPRECATED(4.19, "Use the GetAnimNotifiesFromTrackPositions that takes FAnimNotifyContext instead")
-	void GetAnimNotifiesFromTrackPositions(const float& PreviousTrackPosition, const float& CurrentTrackPosition, TArray<const FAnimNotifyEvent *> & OutActiveNotifies) const;
 	
 	/**
 	* Retrieves AnimNotifies between two Track time positions. ]PreviousTrackPosition, CurrentTrackPosition]
@@ -210,9 +193,6 @@ public:
 	* Supports playing backwards (CurrentTrackPosition<PreviousTrackPosition).
 	* Only supports contiguous range, does NOT support looping and wrapping over.
 	*/
-	UE_DEPRECATED(5.0, "Use the GetAnimNotifiesFromTrackPositions that takes FAnimNotifyContext instead")
-	ENGINE_API void GetAnimNotifiesFromTrackPositions(const float& PreviousTrackPosition, const float& CurrentTrackPosition, TArray<FAnimNotifyEventReference> & OutActiveNotifies) const;
-
 	ENGINE_API void GetAnimNotifiesFromTrackPositions(const float& PreviousTrackPosition, const float& CurrentTrackPosition, FAnimNotifyContext& NotifyContext) const;
 
 	/** 
@@ -230,9 +210,7 @@ public:
 	/** 
 	 * return true if anim notify is available 
 	 */
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	bool IsNotifyAvailable() const { return IsValid() && AnimReference && AnimReference->IsNotifyAvailable(); }
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 private:
 
 	/**
@@ -285,10 +263,7 @@ struct FAnimTrack
 	ENGINE_API FAnimSegment* GetSegmentAtTime(float InTime);
 	ENGINE_API const FAnimSegment* GetSegmentAtTime(float InTime) const;
 
-	/** Get animation pose function */
-	UE_DEPRECATED(4.26, "Use other GetAnimationPose signature")
-	ENGINE_API void GetAnimationPose(/*out*/ FCompactPose& OutPose,/*out*/ FBlendedCurve& OutCurve, const FAnimExtractContext& ExtractionContext) const;
-	
+	/** Get animation pose function */	
 	ENGINE_API void GetAnimationPose(FAnimationPoseData& OutAnimationPoseData, const FAnimExtractContext& ExtractionContext) const;
 
 	/** Enable Root motion setting from montage */
@@ -318,24 +293,6 @@ struct FAnimTrack
 	// and clear the reference if recursive is found. 
 	// We're going to remove the top reference if found
 	bool ContainRecursive(const TArray<UAnimCompositeBase*>& CurrentAccumulatedList);
-
-	/**
-	* Retrieves AnimNotifies between two Track time positions. ]PreviousTrackPosition, CurrentTrackPosition]
-	* Between PreviousTrackPosition (exclusive) and CurrentTrackPosition (inclusive).
-	* Supports playing backwards (CurrentTrackPosition<PreviousTrackPosition).
-	* Only supports contiguous range, does NOT support looping and wrapping over.
-	*/
-	UE_DEPRECATED(4.19, "Use the GetAnimNotifiesFromTrackPositions that takes FAnimNotifyEventReferences instead")
-	void GetAnimNotifiesFromTrackPositions(const float& PreviousTrackPosition, const float& CurrentTrackPosition, TArray<const FAnimNotifyEvent *> & OutActiveNotifies) const;
-
-	/**
-	* Retrieves AnimNotifies between two Track time positions. ]PreviousTrackPosition, CurrentTrackPosition]
-	* Between PreviousTrackPosition (exclusive) and CurrentTrackPosition (inclusive).
-	* Supports playing backwards (CurrentTrackPosition<PreviousTrackPosition).
-	* Only supports contiguous range, does NOT support looping and wrapping over.
-	*/
-	UE_DEPRECATED(5.0, "Use the GetAnimNotifiesFromTrackPositions that takes FAnimNotifyContext instead")
-	ENGINE_API void GetAnimNotifiesFromTrackPositions(const float& PreviousTrackPosition, const float& CurrentTrackPosition, TArray<FAnimNotifyEventReference>& OutActiveNotifies) const;
 
 	/**
 	* Retrieves AnimNotifies between two Track time positions. ]PreviousTrackPosition, CurrentTrackPosition]

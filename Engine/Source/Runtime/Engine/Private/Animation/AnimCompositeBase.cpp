@@ -38,9 +38,7 @@ UAnimSequenceBase* FAnimSegment::GetAnimationData(float PositionInTrack, float& 
 {
 	if( bValid && IsInRange(PositionInTrack) )
 	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		if(AnimReference)
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		{
 			const float ValidPlayRate = GetValidPlayRate();
 
@@ -64,9 +62,7 @@ UAnimSequenceBase* FAnimSegment::GetAnimationData(float PositionInTrack, float& 
 				PositionInAnim = AnimEndTime + Delta * ValidPlayRate;
 			}
 
-			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			return AnimReference;
-			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 	}
 
@@ -91,31 +87,6 @@ float FAnimSegment::ConvertTrackPosToAnimPos(const float& TrackPosition) const
 	return AnimPosition;
 }
 
-void FAnimSegment::GetAnimNotifiesFromTrackPositions(const float& PreviousTrackPosition, const float& CurrentTrackPosition, TArray<const FAnimNotifyEvent *> & OutActiveNotifies) const
-{
-	FAnimTickRecord TickRecord;
-	FAnimNotifyContext NotifyContext(TickRecord);
-	GetAnimNotifiesFromTrackPositions(PreviousTrackPosition, CurrentTrackPosition, NotifyContext);
-
-	OutActiveNotifies.Reset(NotifyContext.ActiveNotifies.Num());
-	for (FAnimNotifyEventReference& NotifyRef : NotifyContext.ActiveNotifies)
-	{
-		if (const FAnimNotifyEvent* Notify = NotifyRef.GetNotify())
-		{
-			OutActiveNotifies.Add(Notify);
-		}
-	}
-}
-
-void FAnimSegment::GetAnimNotifiesFromTrackPositions(const float& PreviousTrackPosition, const float& CurrentTrackPosition, TArray<FAnimNotifyEventReference> & OutActiveNotifies) const
-{
-	FAnimTickRecord TickRecord;
-	FAnimNotifyContext NotifyContext(TickRecord);
-	GetAnimNotifiesFromTrackPositions(PreviousTrackPosition, CurrentTrackPosition, NotifyContext);
-	// Slow copy due assumption of calling code that OutActiveNotifies is only extended
-	OutActiveNotifies.Append(NotifyContext.ActiveNotifies);
-}
-
 void FAnimSegment::GetAnimNotifiesFromTrackPositions(const float& PreviousTrackPosition, const float& CurrentTrackPosition, FAnimNotifyContext& NotifyContext) const
 {
 	const bool bTrackPlayingBackwards = (PreviousTrackPosition > CurrentTrackPosition);
@@ -130,9 +101,7 @@ void FAnimSegment::GetAnimNotifiesFromTrackPositions(const float& PreviousTrackP
 		)
 	{
 		// Only allow AnimSequences for now. Other types will need additional support.
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		UAnimSequenceBase* AnimSequenceBase = AnimReference;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		if(AnimSequenceBase)
 		{
 			const float ValidPlayRate = GetValidPlayRate();
@@ -196,9 +165,7 @@ void FAnimSegment::GetRootMotionExtractionStepsForTrackRange(TArray<FRootMotionE
 		return;
 	}
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if (!bValid || !AnimReference)
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		return;
 	}
@@ -235,10 +202,8 @@ void FAnimSegment::GetRootMotionExtractionStepsForTrackRange(TArray<FRootMotionE
 		const float AnimEndPoint = bAnimPlayingBackwards ? AnimStartTime : AnimEndTime;
 
 		// Only allow AnimSequences for now. Other types will need additional support.
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		UAnimSequence* AnimSequence = Cast<UAnimSequence>(AnimReference);
 		UAnimComposite* AnimComposite = Cast<UAnimComposite>(AnimReference);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		if (AnimSequence || AnimComposite)
 		{
@@ -417,8 +382,7 @@ int32 FAnimTrack::GetTrackAdditiveType() const
 	if( AnimSegments.Num() > 0 )
 	{
 		const FAnimSegment& AnimSegment = AnimSegments[0];
-		const UAnimSequenceBase* AnimReference = AnimSegment.GetAnimReference();
-		if (AnimReference)
+		if (const UAnimSequenceBase* AnimReference = AnimSegment.GetAnimReference())
 		{
 			return AnimReference->GetAdditiveAnimType();
 		}
@@ -570,13 +534,6 @@ void FAnimTrack::SortAnimSegments()
 }
 #endif
 
-void FAnimTrack::GetAnimationPose(/*out*/ FCompactPose& OutPose, /*out*/ FBlendedCurve& OutCurve, const FAnimExtractContext& ExtractionContext) const
-{
-	UE::Anim::FStackAttributeContainer TempAttributes;
-	FAnimationPoseData OutAnimationPoseData(OutPose, OutCurve, TempAttributes);
-	GetAnimationPose(OutAnimationPoseData, ExtractionContext);
-}
-
 void FAnimTrack::GetAnimationPose(FAnimationPoseData& OutAnimationPoseData, const FAnimExtractContext& ExtractionContext) const
 {
 	bool bExtractedPose = false;
@@ -666,36 +623,6 @@ bool FAnimTrack::ContainRecursive(const TArray<UAnimCompositeBase*>& CurrentAccu
 	}
 
 	return false;
-}
-
-void FAnimTrack::GetAnimNotifiesFromTrackPositions(const float& PreviousTrackPosition, const float& CurrentTrackPosition, TArray<const FAnimNotifyEvent *> & OutActiveNotifies) const
-{
-	FAnimTickRecord TickRecord;
-	FAnimNotifyContext NotifyContext(TickRecord);
-	GetAnimNotifiesFromTrackPositions(PreviousTrackPosition, CurrentTrackPosition, NotifyContext);
-
-	OutActiveNotifies.Reset(NotifyContext.ActiveNotifies.Num());
-	for (FAnimNotifyEventReference& NotifyRef : NotifyContext.ActiveNotifies)
-	{
-		if (const FAnimNotifyEvent* Notify = NotifyRef.GetNotify())
-		{
-			OutActiveNotifies.Add(Notify);
-		}
-	}
-}
-
-void FAnimTrack::GetAnimNotifiesFromTrackPositions(const float& PreviousTrackPosition, const float& CurrentTrackPosition, TArray<FAnimNotifyEventReference> & OutActiveNotifies) const
-{
-	FAnimTickRecord TickRecord;
-	FAnimNotifyContext NotifyContext(TickRecord);
-	for (int32 SegmentIndex = 0; SegmentIndex<AnimSegments.Num(); ++SegmentIndex)
-	{
-		if (AnimSegments[SegmentIndex].IsValid())
-		{
-			AnimSegments[SegmentIndex].GetAnimNotifiesFromTrackPositions(PreviousTrackPosition, CurrentTrackPosition, NotifyContext);
-		}
-	}
-	Swap(OutActiveNotifies, NotifyContext.ActiveNotifies);
 }
 
 void FAnimTrack::GetAnimNotifiesFromTrackPositions(const float& PreviousTrackPosition, const float& CurrentTrackPosition, FAnimNotifyContext& NotifyContext) const
@@ -827,22 +754,16 @@ void UAnimCompositeBase::PostLoad()
 
 void FAnimSegment::SetAnimReference(UAnimSequenceBase* InAnimReference, bool bInitialize /*= false*/)
 {
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	AnimReference = InAnimReference;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #if WITH_EDITOR
 	UpdateCachedPlayLength();
 #endif // WITH_EDITOR
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if (AnimReference && bInitialize)
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{		
 		AnimStartTime = 0.f;
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		AnimEndTime = AnimReference->GetPlayLength();
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		AnimPlayRate = 1.f;
 		LoopingCount = 1;
 		StartPos = 0.f;
@@ -852,7 +773,6 @@ void FAnimSegment::SetAnimReference(UAnimSequenceBase* InAnimReference, bool bIn
 #if WITH_EDITOR
 bool FAnimSegment::IsPlayLengthOutOfDate() const
 {
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if (AnimReference && !FMath::IsNearlyZero(CachedPlayLength))
 	{
 		// When the segment length is equal to _cached_ playlength and the current model playlength is different flag as out-of-date
@@ -860,7 +780,6 @@ bool FAnimSegment::IsPlayLengthOutOfDate() const
 		const float PlayableLength = (AnimEndTime - AnimStartTime);
 		return FMath::IsNearlyEqual(PlayableLength, CachedPlayLength, UE_KINDA_SMALL_NUMBER) && !FMath::IsNearlyEqual(AnimReference->GetPlayLength(), CachedPlayLength, UE_KINDA_SMALL_NUMBER);
 	}
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	
 	return false;
 }
@@ -868,9 +787,7 @@ bool FAnimSegment::IsPlayLengthOutOfDate() const
 void FAnimSegment::UpdateCachedPlayLength()
 {
 	CachedPlayLength = 0.f;
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	const IAnimationDataModel* DataModel = AnimReference ? AnimReference->GetDataModel() : nullptr;	
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	if(DataModel)
 	{
 		CachedPlayLength = DataModel->GetPlayLength();

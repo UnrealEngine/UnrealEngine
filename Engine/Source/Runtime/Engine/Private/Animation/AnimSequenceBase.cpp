@@ -381,32 +381,6 @@ bool UAnimSequenceBase::IsNotifyAvailable() const
 	return (Notifies.Num() != 0) && (GetPlayLength() > 0.f);
 }
 
-void UAnimSequenceBase::GetAnimNotifies(const float& StartTime, const float& DeltaTime, const bool bAllowLooping, TArray<const FAnimNotifyEvent *> & OutActiveNotifies) const
-{
-	FAnimTickRecord TickRecord;
-	TickRecord.bLooping = bAllowLooping; 
-	FAnimNotifyContext NotifyContext(TickRecord);
-	GetAnimNotifies(StartTime, DeltaTime, NotifyContext);
-
-	OutActiveNotifies.Reset(NotifyContext.ActiveNotifies.Num());
-	for (FAnimNotifyEventReference NotifyRef : NotifyContext.ActiveNotifies)
-	{
-		if (const FAnimNotifyEvent* Notify = NotifyRef.GetNotify())
-		{
-			OutActiveNotifies.Add(Notify);
-		}
-	}
-}
-
-void UAnimSequenceBase::GetAnimNotifies(const float& StartTime, const float& DeltaTime, const bool bAllowLooping, TArray<FAnimNotifyEventReference>& OutActiveNotifies) const
-{
-	FAnimTickRecord TickRecord;
-	TickRecord.bLooping = bAllowLooping;
-	FAnimNotifyContext NotifyContext(TickRecord);
-	GetAnimNotifies(StartTime, DeltaTime, NotifyContext);
-	Swap(NotifyContext.ActiveNotifies, OutActiveNotifies);
-}
-
 void UAnimSequenceBase::GetAnimNotifies(const float& StartTime, const float& DeltaTime, FAnimNotifyContext& NotifyContext) const
 {
 	// Early out if we have no notifies
@@ -452,30 +426,6 @@ void UAnimSequenceBase::GetAnimNotifies(const float& StartTime, const float& Del
 			break;
 		}
 	}
-}
-
-void UAnimSequenceBase::GetAnimNotifiesFromDeltaPositions(const float& PreviousPosition, const float& CurrentPosition, TArray<const FAnimNotifyEvent *> & OutActiveNotifies) const
-{
-	FAnimTickRecord TickRecord;
-	FAnimNotifyContext NotifyContext(TickRecord);
-	GetAnimNotifiesFromDeltaPositions(PreviousPosition, CurrentPosition, NotifyContext);
-
-	OutActiveNotifies.Reset(NotifyContext.ActiveNotifies.Num());
-	for (FAnimNotifyEventReference NotifyRef : NotifyContext.ActiveNotifies)
-	{
-		if (const FAnimNotifyEvent* Notify = NotifyRef.GetNotify())
-		{
-			OutActiveNotifies.Add(Notify);
-		}
-	}
-}
-
-void UAnimSequenceBase::GetAnimNotifiesFromDeltaPositions(const float& PreviousPosition, const float & CurrentPosition, TArray<FAnimNotifyEventReference>& OutActiveNotifies) const
-{
-	FAnimTickRecord TickRecord;
-	FAnimNotifyContext NotifyContext(TickRecord);
-	GetAnimNotifiesFromDeltaPositions(PreviousPosition, CurrentPosition,NotifyContext);
-	Swap(NotifyContext.ActiveNotifies, OutActiveNotifies);
 }
 
 void UAnimSequenceBase::GetAnimNotifiesFromDeltaPositions(const float& PreviousPosition, const float& CurrentPosition,  FAnimNotifyContext& NotifyContext) const
@@ -809,11 +759,6 @@ void UAnimSequenceBase::RefreshCacheData()
 #endif //WITH_EDITOR
 }
 
-int32 UAnimSequenceBase::GetNumberOfFrames() const
-{
-	return GetNumberOfSampledKeys();
-}
-
 int32 UAnimSequenceBase::GetNumberOfSampledKeys() const
 {
 	return GetSamplingFrameRate().AsFrameTime(GetPlayLength()).RoundToFrame().Value;
@@ -1126,13 +1071,6 @@ void UAnimSequenceBase::Serialize(FArchive& Ar)
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	RawCurveData.PostSerializeFixup(Ar);
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-}
-
-void UAnimSequenceBase::GetAnimationPose(struct FCompactPose& OutPose, FBlendedCurve & OutCurve, const FAnimExtractContext& ExtractionContext) const
-{
-	UE::Anim::FStackAttributeContainer TempAttributes;
-	FAnimationPoseData OutAnimationPoseData(OutPose, OutCurve, TempAttributes);
-	GetAnimationPose(OutAnimationPoseData, ExtractionContext);
 }
 
 void UAnimSequenceBase::HandleAssetPlayerTickedInternal(FAnimAssetTickContext &Context, const float PreviousTime, const float MoveDelta, const FAnimTickRecord &Instance, struct FAnimNotifyQueue& NotifyQueue) const

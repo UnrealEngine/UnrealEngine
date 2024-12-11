@@ -487,9 +487,7 @@ void UAnimSequence::WillNeverCacheCookedPlatformDataAgain()
 {
 	if (GAllowClearingCompressedDataDuringCook)
 	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		bUseRawDataOnly = true;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		UE::Anim::FAnimSequenceCompilingManager::Get().FinishCompilation({this});
 		// Clear out current platform, and any target platform data
@@ -504,9 +502,7 @@ void UAnimSequence::ClearAllCachedCookedPlatformData()
 {
 	if (GAllowClearingCompressedDataDuringCook)
 	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		bUseRawDataOnly = true;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		
 		// Delete any cache tasks first because the destructor will cancel the cache and build tasks,
 		// and drop their pointers to the data.
@@ -745,7 +741,6 @@ void UAnimSequence::Serialize(FArchive& Ar)
 
 		if (bSerializeCompressedData)
 		{
-			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			SerializeCompressedData(Ar,false);
 			if (!bIsTransacting)
 			{
@@ -753,7 +748,6 @@ void UAnimSequence::Serialize(FArchive& Ar)
 				Ar << bTemp;
 				bUseRawDataOnly = bTemp;
 			}
-			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 	}
 
@@ -1270,11 +1264,7 @@ bool UAnimSequence::IsCachedCookedPlatformDataLoaded(const ITargetPlatform* Targ
 
 	if (KeyHash == DataKeyHash)
 	{
-		if (!CacheTasksByKeyHash.Contains(KeyHash) && CompressedData.IsValid(this) &&
-			PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			!bUseRawDataOnly
-			PRAGMA_ENABLE_DEPRECATION_WARNINGS
-			)
+		if (!CacheTasksByKeyHash.Contains(KeyHash) && CompressedData.IsValid(this) && !bUseRawDataOnly)
 		{
 			return true;
 		}
@@ -1429,11 +1419,7 @@ FTransform UAnimSequence::ExtractRootTrackTransform(const FAnimExtractContext& E
 	const bool bContainsRootBoneTrack = [this, RootBoneIndex]() 
 	{
 #if WITH_EDITOR
-		if (CanEvaluateRawAnimationData() &&
-			PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			bUseRawDataOnly
-			PRAGMA_ENABLE_DEPRECATION_WARNINGS
-			)
+		if (CanEvaluateRawAnimationData() && bUseRawDataOnly)
 		{
 			ValidateModel();
 
@@ -1461,10 +1447,7 @@ FTransform UAnimSequence::ExtractRootTrackTransform(const FAnimExtractContext& E
 	{
 		// if we do have root data, then return root data
 		FTransform RootTransform;
-		GetBoneTransform(RootTransform, FSkeletonPoseBoneIndex(RootBoneIndex), ExtractionContext, 
-			PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			bUseRawDataOnly
-			PRAGMA_ENABLE_DEPRECATION_WARNINGS);
+		GetBoneTransform(RootTransform, FSkeletonPoseBoneIndex(RootBoneIndex), ExtractionContext, bUseRawDataOnly);
 		return RootTransform;
 	}
 
@@ -1675,13 +1658,6 @@ void UAnimSequence::GetAnimationPose(FAnimationPoseData& OutAnimationPoseData, c
 #endif
 }
 
-void UAnimSequence::GetBonePose(FCompactPose& OutPose, FBlendedCurve& OutCurve, const FAnimExtractContext& ExtractionContext, bool bForceUseRawData) const
-{
-	UE::Anim::FStackAttributeContainer TempAttributes;
-	FAnimationPoseData OutAnimationPoseData(OutPose, OutCurve, TempAttributes);
-	GetBonePose(OutAnimationPoseData, ExtractionContext, bForceUseRawData);
-}
-
 void UAnimSequence::GetBonePose(FAnimationPoseData& OutAnimationPoseData, const FAnimExtractContext& ExtractionContext, bool bForceUseRawData /*= false*/) const
 {
 	SCOPE_CYCLE_COUNTER(STAT_AnimSeq_GetBonePose);
@@ -1805,20 +1781,6 @@ void UAnimSequence::GetBonePose(FAnimationPoseData& OutAnimationPoseData, const 
 	EvaluateAttributes(OutAnimationPoseData, ExtractionContext, false);
 }
 
-const TArray<FSmartName>& UAnimSequence::GetCompressedCurveNames() const
-{
-	static TArray<FSmartName> Dummy;
-	return Dummy;
-}
-
-void UAnimSequence::GetBonePose_Additive(FCompactPose& OutPose, FBlendedCurve& OutCurve, const FAnimExtractContext& ExtractionContext) const
-{
-	UE::Anim::FStackAttributeContainer TempAttributes;
-	FAnimationPoseData OutAnimationPoseData(OutPose, OutCurve, TempAttributes);
-
-	GetBonePose_Additive(OutAnimationPoseData, ExtractionContext);
-}
-
 void UAnimSequence::GetBonePose_Additive(FAnimationPoseData& OutAnimationPoseData, const FAnimExtractContext& ExtractionContext) const
 {
 	FCompactPose& OutPose = OutAnimationPoseData.GetPose();
@@ -1851,14 +1813,6 @@ void UAnimSequence::GetBonePose_Additive(FAnimationPoseData& OutAnimationPoseDat
 	OutCurve.ConvertToAdditive(BaseCurve);
 
 	UE::Anim::Attributes::ConvertToAdditive(BaseAttributes, OutAttributes);
-}
-
-void UAnimSequence::GetAdditiveBasePose(FCompactPose& OutPose, FBlendedCurve& OutCurve, const FAnimExtractContext& ExtractionContext) const
-{
-	UE::Anim::FStackAttributeContainer TempAttributes;
-	FAnimationPoseData OutAnimationPoseData(OutPose, OutCurve, TempAttributes);
-
-	GetAdditiveBasePose(OutAnimationPoseData, ExtractionContext);
 }
 
 static void GetSequencePose(FAnimationPoseData& OutAnimationPoseData, const FAnimExtractContext& ExtractionContext, const UAnimSequence &Seq, int32 FrameIndex, bool bForceUseRawData)
@@ -1906,14 +1860,6 @@ void UAnimSequence::GetAdditiveBasePose(FAnimationPoseData& OutAnimationPoseData
 			OutAnimationPoseData.GetPose().ResetToRefPose();
 			break;
 	}
-}
-
-void UAnimSequence::GetBonePose_AdditiveMeshRotationOnly(FCompactPose& OutPose, FBlendedCurve& OutCurve, const FAnimExtractContext& ExtractionContext) const
-{
-	UE::Anim::FStackAttributeContainer TempAttributes;
-	FAnimationPoseData OutAnimationPoseData(OutPose, OutCurve, TempAttributes);
-
-	GetBonePose_AdditiveMeshRotationOnly(OutAnimationPoseData, ExtractionContext);
 }
 
 void UAnimSequence::GetBonePose_AdditiveMeshRotationOnly(FAnimationPoseData& OutAnimationPoseData, const FAnimExtractContext& ExtractionContext) const
@@ -2082,13 +2028,6 @@ bool UAnimSequence::ShouldPerformStripping(const bool bPerformFrameStripping, co
 	return bStripCandidate && bShouldPerformFrameStripping;
 }
 
-FString UAnimSequence::GetDDCCacheKeySuffix(const bool bPerformStripping, const ITargetPlatform* TargetPlatform) const
-{
-	return GetAnimSequenceSpecificCacheKeySuffix(*this, bPerformStripping, CompressionErrorThresholdScale, TargetPlatform);
-}
-#endif
-
-#if WITH_EDITOR
 void UAnimSequence::WaitOnExistingCompression(const bool bWantResults)
 {
 	check(IsInGameThread());
@@ -2212,13 +2151,6 @@ bool UAnimSequence::DoesSequenceContainZeroScale() const
 	return false;
 }
 
-FGuid UAnimSequence::GenerateGuidFromRawData() const
-{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	return GenerateGuidFromRawAnimData(RawAnimationData, RawCurveData);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS	
-}
-
 void UAnimSequence::FlagDependentAnimationsAsRawDataOnly() const
 {
 	for (TObjectIterator<UAnimSequence> Iter; Iter; ++Iter)
@@ -2226,9 +2158,7 @@ void UAnimSequence::FlagDependentAnimationsAsRawDataOnly() const
 		UAnimSequence* Seq = *Iter;
 		if (Seq->RefPoseSeq == this)
 		{
-			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			Seq->bUseRawDataOnly = true;
-			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 	}
 }
@@ -2737,11 +2667,7 @@ uint8* UAnimSequence::FindSyncMarkerPropertyData(int32 SyncMarkerIndex, FArrayPr
 
 bool UAnimSequence::DoesNeedRecompress() const
 {
-	return GetSkeleton() && (
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		bUseRawDataOnly
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-		|| (GetSkeletonVirtualBoneGuid() != GetSkeleton()->GetVirtualBoneGuid()));
+	return GetSkeleton() && (bUseRawDataOnly || (GetSkeletonVirtualBoneGuid() != GetSkeleton()->GetVirtualBoneGuid()));
 }
 
 bool UAnimSequence::CreateAnimation(USkeletalMesh* Mesh)
@@ -2876,10 +2802,7 @@ void UAnimSequence::EvaluateCurveData(FBlendedCurve& OutCurve, const FAnimExtrac
 {
 	SCOPE_CYCLE_COUNTER(STAT_AnimSeq_EvalCurveData);
 	
-	const bool bEvaluateRawData =
-	    PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	    bUseRawDataOnly
-        PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	const bool bEvaluateRawData = bUseRawDataOnly
 	    || bForceUseRawData || !IsCurveCompressedDataValid();
 	check(!bForceUseRawData || CanEvaluateRawAnimationData());
 	if (CanEvaluateRawAnimationData() && bEvaluateRawData)
@@ -2901,10 +2824,7 @@ float UAnimSequence::EvaluateCurveData(FName CurveName, const FAnimExtractContex
 {
 	QUICK_SCOPE_CYCLE_COUNTER(EvaluateCurveDataByName);
 
-	const bool bEvaluateRawData =
-	 PRAGMA_DISABLE_DEPRECATION_WARNINGS
-     bUseRawDataOnly
-     PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	const bool bEvaluateRawData = bUseRawDataOnly
 	  || bForceUseRawData || !IsCurveCompressedDataValid();
 	check(!bForceUseRawData || CanEvaluateRawAnimationData());
 	if (CanEvaluateRawAnimationData() && bEvaluateRawData)
@@ -2921,10 +2841,7 @@ float UAnimSequence::EvaluateCurveData(FName CurveName, const FAnimExtractContex
 
 bool UAnimSequence::HasCurveData(FName CurveName, bool bForceUseRawData) const
 {
-	const bool bEvaluateRawData =
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		bUseRawDataOnly
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	const bool bEvaluateRawData = bUseRawDataOnly
 		|| bForceUseRawData || !IsCurveCompressedDataValid();
 	check(!bForceUseRawData || CanEvaluateRawAnimationData());
 	if (CanEvaluateRawAnimationData() && bEvaluateRawData)
@@ -3308,33 +3225,12 @@ void UAnimSequence::ValidateCurrentPosition(const FMarkerSyncAnimPosition& Posit
 
 bool UAnimSequence::UseRawDataForPoseExtraction(const FBoneContainer& RequiredBones) const
 {
-	return CanEvaluateRawAnimationData() && (
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	bUseRawDataOnly
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	|| (GetSkeletonVirtualBoneGuid() != GetSkeleton()->GetVirtualBoneGuid()) || RequiredBones.GetDisableRetargeting() || RequiredBones.ShouldUseRawData() ||
+	return CanEvaluateRawAnimationData() && (bUseRawDataOnly || (GetSkeletonVirtualBoneGuid() != GetSkeleton()->GetVirtualBoneGuid()) || RequiredBones.GetDisableRetargeting() || RequiredBones.ShouldUseRawData() ||
  #if WITH_EDITOR
   	GForceRawData == 1 ||
  #endif // WITH_EDITOR
 	RequiredBones.ShouldUseSourceData());
 }
-
-#if WITH_EDITOR
-void UAnimSequence::AddBoneFloatCustomAttribute(const FName& BoneName, const FName& AttributeName, const TArray<float>& TimeKeys, const TArray<float>& ValueKeys)
-{
-	UE::Anim::AddTypedCustomAttribute<FFloatAnimationAttribute, float>(AttributeName, BoneName, this, MakeArrayView(TimeKeys), MakeArrayView(ValueKeys));
-}
-
-void UAnimSequence::AddBoneIntegerCustomAttribute(const FName& BoneName, const FName& AttributeName, const TArray<float>& TimeKeys, const TArray<int32>& ValueKeys)
-{
-	UE::Anim::AddTypedCustomAttribute<FIntegerAnimationAttribute, int32>(AttributeName, BoneName, this, MakeArrayView(TimeKeys), MakeArrayView(ValueKeys));
-}
-
-void UAnimSequence::AddBoneStringCustomAttribute(const FName& BoneName, const FName& AttributeName, const TArray<float>& TimeKeys, const TArray<FString>& ValueKeys)
-{
-	UE::Anim::AddTypedCustomAttribute<FStringAnimationAttribute, FString>(AttributeName, BoneName, this, MakeArrayView(TimeKeys), MakeArrayView(ValueKeys));
-}
-#endif // WITH_EDITOR
 
 void UAnimSequence::EvaluateAttributes(FAnimationPoseData& OutAnimationPoseData, const FAnimExtractContext& ExtractionContext, bool bUseRawData) const
 {
@@ -3378,45 +3274,6 @@ void UAnimSequence::EvaluateAttributes(FAnimationPoseData& OutAnimationPoseData,
 void UAnimSequence::OnSetSkeleton(USkeleton* NewSkeleton)
 {
 	WaitOnExistingCompression(false);
-}
-
-void UAnimSequence::RemoveCustomAttribute(const FName& BoneName, const FName& AttributeName)
-{
-	ValidateModel();
-
-	TArray<FAnimationAttributeIdentifier> IdentifiersToRemove;
-
-	Algo::TransformIf(DataModelInterface->GetAttributes(), IdentifiersToRemove, 
-		[BoneName, AttributeName](const FAnimatedBoneAttribute& Attribute)
-		{
-			return Attribute.Identifier.GetBoneName() == BoneName && Attribute.Identifier.GetName() == AttributeName;
-		},
-		[] (const FAnimatedBoneAttribute& Attribute)
-		{
-			return Attribute.Identifier;
-		}
-	);
-
-	if (IdentifiersToRemove.Num())
-	{
-		IAnimationDataController::FScopedBracket Bracket(Controller, LOCTEXT("RemoveCustomAttributeDeprecated", "Removing Custom Attributes by Bone and Name"));
-		for (const FAnimationAttributeIdentifier& AttributeIdentifier : IdentifiersToRemove)
-		{
-			Controller->RemoveAttribute(AttributeIdentifier);
-		}
-	}
-}
-
-void UAnimSequence::RemoveAllCustomAttributesForBone(const FName& BoneName)
-{
-	ValidateModel();
-	Controller->RemoveAllAttributesForBone(BoneName);
-}
-
-void UAnimSequence::RemoveAllCustomAttributes()
-{
-	ValidateModel();
-	Controller->RemoveAllAttributes();
 }
 
 void UAnimSequence::SynchronousAnimatedBoneAttributesCompression()
@@ -4358,9 +4215,7 @@ void UAnimSequence::OnModelModified(const EAnimDataModelNotifyType& NotifyType, 
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		RawDataGuid = bForceNewRawDataGuid ? FGuid::NewGuid() : Model->GenerateGuid();
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
         bUseRawDataOnly = true;
-        PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		FlagDependentAnimationsAsRawDataOnly();
 		UpdateDependentStreamingAnimations();
@@ -4675,9 +4530,7 @@ FString UAnimSequence::CreateDerivedDataKeyString(const ITargetPlatform* TargetP
 			}
 		}
 
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		bPerformFrameStripping = ShouldPerformStripping(bPerformFrameStripping, bPerformFrameStrippingOnOddNumberedFrames);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	FArcToHexString ArcToHexString;
@@ -4788,9 +4641,7 @@ FIoHash UAnimSequence::BeginCacheDerivedData(const ITargetPlatform* TargetPlatfo
 	// Mark sequence to only sample raw animation data when recompressing for running platform (or equivalent hash)
 	if (KeyHash == DataKeyHash)
 	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		bUseRawDataOnly = true;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 	
 	check(TargetData);
@@ -4814,9 +4665,7 @@ FIoHash UAnimSequence::BeginCacheDerivedData(const ITargetPlatform* TargetPlatfo
 			}
 		}
 
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		bPerformFrameStripping = ShouldPerformStripping(bPerformFrameStripping, bPerformFrameStrippingOnOddNumberedFrames);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	// Always keep AnimatedBoneAttributes in lock-step when requesting compression
@@ -4980,10 +4829,8 @@ void UAnimSequence::FinishAsyncTasks()
 						FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
 						AssetRegistryModule.Get().AssetTagsFinalized(*this);
 					
-						PRAGMA_DISABLE_DEPRECATION_WARNINGS
 						check(bUseRawDataOnly);
 						bUseRawDataOnly = false;
-						PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					}
 				
 					check(TaskData->IsValid(this, true));
@@ -5006,28 +4853,6 @@ void UAnimSequence::Reschedule(FQueuedThreadPool* InThreadPool, EQueuedWorkPrior
 	for (auto& Pair : CacheTasksByKeyHash)
 	{
 		Pair.Value->Reschedule(InThreadPool, InPriority);
-	}
-}
-
-void UAnimSequence::RecompressAnimationData()
-{	
-	ClearAllCachedCookedPlatformData();
-	BeginCacheDerivedDataForCurrentPlatform();
-}
-
-void UAnimSequence::RequestAsyncAnimRecompression(bool bOutput)
-{ 
-	if (ITargetPlatform* RunningPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform())
-	{
-		BeginCacheDerivedData(RunningPlatform);
-	}
-}
-
-void UAnimSequence::RequestSyncAnimRecompression(bool bOutput)
-{
-	if (ITargetPlatform* RunningPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform())
-	{
-		CacheDerivedData(RunningPlatform);
 	}
 }
 #endif // WITH_EDITOR

@@ -59,13 +59,11 @@ static bool CanEvaluateRawAnimationData(const UAnimSequence* AnimSequence)
 #endif
 }
 
-static bool UseRawDataForPoseExtraction(const UAnimSequence* AnimSequence, const FLODPose& AnimationPoseData)
+bool FDecompressionTools::UseRawDataForPoseExtraction(const UAnimSequence* AnimSequence, const FLODPose& AnimationPoseData)
 {
 	return CanEvaluateRawAnimationData(AnimSequence) && (
 #if WITH_EDITOR
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		AnimSequence->OnlyUseRawData() ||
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		AnimSequence->bUseRawDataOnly ||
 #endif
 		(AnimSequence->GetSkeletonVirtualBoneGuid() != AnimSequence->GetSkeleton()->GetVirtualBoneGuid()) || AnimationPoseData.GetDisableRetargeting() || AnimationPoseData.ShouldUseRawData() ||
 #if WITH_EDITOR

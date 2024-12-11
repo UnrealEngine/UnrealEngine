@@ -76,6 +76,8 @@ public:
 		, const int32 LODBoneIndex
 		, const bool bIsBakedAdditive
 		, const bool bDisableRetargeting);
+
+	static bool UseRawDataForPoseExtraction(const UAnimSequence* AnimSequence, const FLODPose& AnimationPoseData);
 };
 
 } // end namespace UE::AnimNext
