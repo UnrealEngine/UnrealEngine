@@ -322,7 +322,12 @@ void LumenReflectionDenoiserTemporalCS(
 
 			float4 EncodedVelocity = VelocityTexture[Coord.SvPosition];
 			float ReflectionHitDistance = ResolvedReflectionsDepth[Coord.SvPositionFlatten].x;
+		#if RAY_TRACED_TRANSLUCENCY_LIGHTING
+			// Primary ray HitT is already included
+			float ReflectionHitDeviceZ = ConvertToDeviceZ(ReflectionHitDistance);
+		#else
 			float ReflectionHitDeviceZ = ConvertToDeviceZ(SceneDepth + ReflectionHitDistance);
+		#endif
 
 			float3 TranslatedWorldPosition = GetTranslatedWorldPositionFromScreenUV(ScreenUV, SceneDepth);
 			const float Noise = InterleavedGradientNoise(ReflectionScreenCoord.xy, ReflectionsStateFrameIndexMod8);
@@ -353,7 +358,11 @@ void LumenReflectionDenoiserTemporalCS(
 			// Select preferred history based on the GGX lobe dominant direction
 			float SpecularDominantDirFactor = GetSpecularDominantDirFactor(Material.TopLayerRoughness);
 
+			// Ray traced translucency currently always tries to reproject reflection hits. Material.TopLayerRoughness
+			// is from the opaque gbuffer. It seems wrong to drive reprojection for translucency using opaque roughness
+		#if !RAY_TRACED_TRANSLUCENCY_LIGHTING
 			if (SpecularDominantDirFactor >= 0.5f)
+		#endif
 			{
 				// Lighting history based on the reprojected ray hit
 				LightingHistory = GetLightingHistory(ScreenPosition, Coord.ClosureIndex, DeviceZ, ReflectionHitDeviceZ, EncodedVelocity, /*bFromReflectHit*/ true, TranslatedWorldPosition, Material.WorldNormal, Material.TopLayerRoughness, Noise, Debug);

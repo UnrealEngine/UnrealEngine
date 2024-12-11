@@ -168,10 +168,15 @@ FRayTracedLightingResult TraceRayLighting_Internal(
 	float3 PrimaryRayDirection = Ray.Direction;
 	float PrimaryRayTMax = Ray.TMax;
 
+	float MaxSecondaryPathLuminance = -1.0f;
+
 	for (int PrimaryPathIndex = 0; PrimaryPathIndex < MaxPrimaryHitEvents; ++PrimaryPathIndex)
 	{
 		float3 SecondaryPathThroughput = abs(PrimaryPathThroughput);
 		float ReflectionPathRoughness = 0.0f;
+
+		float SecondaryPathLuminance = 0.0f;
+		float CurrentPathT = length(PrimaryRayOrigin - View.TranslatedWorldCameraOrigin);
 
 		Ray.Origin = PrimaryRayOrigin;
 		Ray.Direction = PrimaryRayDirection;
@@ -209,13 +214,8 @@ FRayTracedLightingResult TraceRayLighting_Internal(
 
 			if (Payload.IsHit() && (Payload.IsFrontFace() || Payload.IsTwoSided()))
 			{
-				// Capture hit properties
-				if (IsPrimaryRay(SecondaryPathIndex))
-				{
-					Result.bIsHit = true;
-					Result.TraceHitDistance += Payload.HitT;
-					Result.GeometryWorldNormal = Payload.GetGeometryNormal();
-				}
+				Result.bIsHit = true;
+				CurrentPathT += Payload.HitT;
 
 				float3 RayHitTranslatedWorldPosition = Ray.Origin + Ray.Direction * Payload.HitT;
 				float NextReflectionRayAlpha = 0.0f;
@@ -233,8 +233,14 @@ FRayTracedLightingResult TraceRayLighting_Internal(
 
 				float3 Radiance = CalculateLightingAtHit(TLAS, Ray, Context, RandSequence, LumenMaterial, NextReflectionRayAlpha, Payload);
 				Radiance += Payload.GetRadiance(); // Emissive
+				Radiance = SurfaceCoverage * SecondaryPathThroughput * Radiance;
 
-				Result.Radiance += SurfaceCoverage * SecondaryPathThroughput * Radiance;
+				if (!IsPrimaryRay(SecondaryPathIndex))
+				{
+					SecondaryPathLuminance += Luminance(Radiance);
+				}
+
+				Result.Radiance += Radiance;
 
 				bool bHitTranslucent = Payload.GetBlendingMode() != RAY_TRACING_BLEND_MODE_OPAQUE;
 				float3 ReflectionPathThroughput = 0.0f;
@@ -262,7 +268,7 @@ FRayTracedLightingResult TraceRayLighting_Internal(
 				{
 					SecondaryPathThroughput = ReflectionPathThroughput;
 				}
-				
+
 				bool bSampleReflection = any(ReflectionPathThroughput > PathThroughputThreshold);
 				if (!bSampleReflection)
 				{
@@ -466,8 +472,6 @@ FRayTracedLightingResult TraceRayLighting_Internal(
 					if (IsPrimaryRay(SecondaryPathIndex))
 					{
 						Result.bIsHit = true;
-						Result.TraceHitDistance += Payload.HitT;
-						Result.GeometryWorldNormal = Payload.GetGeometryNormal();
 
 						UpdatePrimaryPathThroughput(0.0f, PrimaryPathThroughput);
 						PrimaryPathIndex = MaxPrimaryHitEvents - 1;
@@ -489,11 +493,25 @@ FRayTracedLightingResult TraceRayLighting_Internal(
 				}
 				else
 				{
-					Result.Radiance += SecondaryPathThroughput * EvaluateSkyRadiance(Ray.Direction);
+					float3 Radiance = SecondaryPathThroughput * EvaluateSkyRadiance(Ray.Direction);
+					SecondaryPathLuminance += Luminance(Radiance);
+					Result.Radiance += Radiance;
+					CurrentPathT = MaxHalfFloat;
 				}
 				break;
 			}
 		} // Secondary path
+
+		// Use the PathT corresponds to the brightest secondary path as HitT. This provides better temporal
+		// reprojection when there is a dominant reflection layer. This doesn't work for refraction but refracted
+		// background color should probably be stored and filtered separately from translucency and specular (TODO).
+		// This is also not what spatial reconstruction in LumenReflectionResolveCS expects. It expects the HitT
+		// of the first reflection ray hit not the length of the entire path but rough reflections seem to work fine
+		if (SecondaryPathLuminance > MaxSecondaryPathLuminance)
+		{
+			MaxSecondaryPathLuminance = SecondaryPathLuminance;
+			Result.TraceHitDistance = CurrentPathT;
+		}
 
 		if (all(abs(PrimaryPathThroughput) <= PathThroughputThreshold))
 		{

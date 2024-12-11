@@ -796,8 +796,9 @@ class FLumenReflectionDenoiserTemporalCS : public FGlobalShader
 	END_SHADER_PARAMETER_STRUCT()
 
 	class FValidHistory : SHADER_PERMUTATION_BOOL("PERMUTATION_VALID_HISTORY");
+	class FRayTracedTranslucencyLighting : SHADER_PERMUTATION_BOOL("RAY_TRACED_TRANSLUCENCY_LIGHTING");
 	class FDebug : SHADER_PERMUTATION_BOOL("PERMUTATION_DEBUG");
-	using FPermutationDomain = TShaderPermutationDomain<FValidHistory, FDebug>;
+	using FPermutationDomain = TShaderPermutationDomain<FValidHistory, FRayTracedTranslucencyLighting, FDebug>;
 
 	static int32 GetGroupSize()
 	{
@@ -1325,6 +1326,7 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 
 			FLumenReflectionDenoiserTemporalCS::FPermutationDomain PermutationVector;
 			PermutationVector.Set<FLumenReflectionDenoiserTemporalCS::FValidHistory>(SceneDepthHistory != nullptr && SpecularAndSecondMomentHistory != nullptr && bTemporal);
+			PermutationVector.Set<FLumenReflectionDenoiserTemporalCS::FRayTracedTranslucencyLighting>(false);
 			PermutationVector.Set<FLumenReflectionDenoiserTemporalCS::FDebug>(bDebug);
 			auto ComputeShader = View.ShaderMap->GetShader<FLumenReflectionDenoiserTemporalCS>(PermutationVector);
 
@@ -1762,6 +1764,7 @@ void FDeferredShadingSceneRenderer::RenderRayTracedTranslucencyView(
 
 			FLumenReflectionDenoiserTemporalCS::FPermutationDomain PermutationVector;
 			PermutationVector.Set<FLumenReflectionDenoiserTemporalCS::FValidHistory>(SceneDepthHistory != nullptr && SpecularAndSecondMomentHistory != nullptr && bTemporal);
+			PermutationVector.Set<FLumenReflectionDenoiserTemporalCS::FRayTracedTranslucencyLighting>(true);
 			PermutationVector.Set<FLumenReflectionDenoiserTemporalCS::FDebug>(bDebug);
 			auto ComputeShader = View.ShaderMap->GetShader<FLumenReflectionDenoiserTemporalCS>(PermutationVector);
 
