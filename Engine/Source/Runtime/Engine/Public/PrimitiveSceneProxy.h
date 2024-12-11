@@ -744,6 +744,7 @@ public:
 	inline bool ShouldRenderInDepthPass() const { return bRenderInMainPass || bRenderInDepthPass; }
 	inline bool SupportsParallelGDME() const { return bSupportsParallelGDME; }
 	inline bool SinglePassGDME() const { return bSinglePassGDME; }
+	inline bool SupportsParallelGDRTI() const { return bSupportsParallelGDRTI; }
 	inline bool IsCollisionEnabled() const { return bCollisionEnabled; }
 	inline bool IsHovered() const { return bHovered; }
 	inline bool IsOwnedBy(const FSceneViewOwner& Owner) const { return Owner.IsPartOf(Owners); }
@@ -1269,6 +1270,9 @@ protected:
 	 */
 	uint8 bSinglePassGDME : 1;
 
+	/** Whether the proxy supports asynchronously calling GetDynamicRayTracingInstances. If disabled, all calls for various proxies are serialized with respect to each other. */
+	uint8 bSupportsParallelGDRTI : 1;
+
 	/** Whether this component should be tracked by Lumen Scene. Turning this off will remove it from Lumen Scene and Lumen won't generate surface cache for it. */
 	uint8 bVisibleInLumenScene : 1;
 
@@ -1695,6 +1699,9 @@ ENGINE_API extern bool SupportsNaniteRendering(const class FVertexFactoryType* R
 
 // Whether scene proxies will have GetDynamicMeshElements called in parallel.
 ENGINE_API bool IsParallelGatherDynamicMeshElementsEnabled();
+
+// Whether scene proxies will have GetDynamicRayTracingInstances called in parallel.
+ENGINE_API bool IsParallelGatherDynamicRayTracingInstancesEnabled();
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "SceneView.h"

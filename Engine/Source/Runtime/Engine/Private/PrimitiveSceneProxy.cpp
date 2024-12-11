@@ -112,6 +112,21 @@ bool IsParallelGatherDynamicMeshElementsEnabled()
 		GSupportsParallelRenderingTasksWithSeparateRHIThread;
 }
 
+bool GParallelGatherDynamicRayTracingInstances = true;
+static FAutoConsoleVariableRef CVarParallelGatherDynamicRayTracingInstances(
+	TEXT("r.RayTracing.DynamicInstances.Parallel"),
+	GParallelGatherDynamicRayTracingInstances,
+	TEXT("Enables parallel processing of the gather dynamic ray tracing instances."),
+	ECVF_RenderThreadSafe
+);
+
+bool IsParallelGatherDynamicRayTracingInstancesEnabled()
+{
+	return GParallelGatherDynamicRayTracingInstances &&
+		// parallel GDRTI creates RHI resources on a task threads which is not supported by some RHIs (eg. OpenGL)
+		GSupportsParallelRenderingTasksWithSeparateRHIThread;
+}
+
 bool FPrimitiveSceneProxy::ShouldRenderCustomDepth() const
 {
 	return IsCustomDepthPassEnabled() && bRenderCustomDepth;
@@ -443,6 +458,7 @@ FPrimitiveSceneProxy::FPrimitiveSceneProxy(const FPrimitiveSceneProxyDesc& InPro
 ,	bTreatAsBackgroundForOcclusion(InProxyDesc.bTreatAsBackgroundForOcclusion)
 ,	bSupportsParallelGDME(true)
 ,	bSinglePassGDME(false)
+,	bSupportsParallelGDRTI(true)
 ,	bVisibleInLumenScene(false)
 ,	bOpaqueOrMasked(true)
 ,	bCanSkipRedundantTransformUpdates(true)

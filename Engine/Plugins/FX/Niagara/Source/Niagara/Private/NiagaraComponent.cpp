@@ -235,6 +235,11 @@ FNiagaraSceneProxy::FNiagaraSceneProxy(const FNiagaraSceneProxyDesc& Desc)
 	// Optionally enable GDME for Niagara, any caveats are covered below
 	bSupportsParallelGDME = GNiagaraParallelGDME;
 
+	// Both GDME and GDRTI call methods such as InitializeVertexBuffersResources(...)
+	// which means GDME and GDRTI can't be called in parallel.
+	// Disable bSupportsParallelGDRTI so that bSupportsParallelGDME can run in parallel
+	bSupportsParallelGDRTI = false;
+
 	FNiagaraSystemInstanceControllerConstPtr SystemInstanceController = Desc.SystemInstanceController;
 	UNiagaraSystem* NiagaraSystem = Desc.SystemAsset;
 	if (SystemInstanceController && NiagaraSystem)
