@@ -40,6 +40,7 @@ FDataflowEditorViewportClientBase::FDataflowEditorViewportClientBase(FEditorMode
 		OnViewportClicked(HitProxy);
 	};
 
+	BaseBehaviors.Add(ClickDragBehavior);
 	BehaviorSet->Add(ClickDragBehavior);
 
 	ModeTools->GetInteractiveToolsContext()->InputRouter->RegisterSource(this);
@@ -62,6 +63,7 @@ const UInputBehaviorSet* FDataflowEditorViewportClientBase::GetInputBehaviors() 
 void FDataflowEditorViewportClientBase::AddReferencedObjects(FReferenceCollector& Collector)
 {
 	Super::AddReferencedObjects(Collector);
+	Collector.AddReferencedObjects(BaseBehaviors);
 	Collector.AddReferencedObject(BehaviorSet);
 }
 

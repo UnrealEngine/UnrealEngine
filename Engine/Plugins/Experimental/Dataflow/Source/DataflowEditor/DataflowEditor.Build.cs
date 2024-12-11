@@ -31,6 +31,7 @@ namespace UnrealBuildTool.Rules
 					"DataflowEnginePlugin",
 					"DataflowNodes",
 					"DataflowSimulation",
+					"DeveloperSettings",
 					"DynamicMesh",
 					"Engine",
 					"EditorFramework",

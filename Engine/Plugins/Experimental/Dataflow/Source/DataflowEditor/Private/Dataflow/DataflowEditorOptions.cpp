@@ -15,3 +15,17 @@ UDataflowEditorOptions::UDataflowEditorOptions(class FObjectInitializer const& O
 
 	bSimulationViewFixedExposure = false;
 }
+
+FName UDataflowEditorOptions::GetCategoryName() const
+{
+	return TEXT("Plugins");
+}
+
+#if WITH_EDITOR
+
+FText UDataflowEditorOptions::GetSectionText() const
+{
+	return NSLOCTEXT("DataflowEditorPlugin", "DataflowEditorSettingsSection", "Dataflow Editor");
+}
+
+#endif

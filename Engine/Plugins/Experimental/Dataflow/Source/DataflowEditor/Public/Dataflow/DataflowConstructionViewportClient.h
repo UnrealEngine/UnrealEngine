@@ -19,6 +19,7 @@ class FDataflowPreviewSceneBase;
 class UInputBehaviorSet;
 class USelection;
 class FDataflowConstructionViewportClient;
+class IClickDragBehaviorTarget;
 namespace UE::Dataflow
 {
 	class IDataflowConstructionViewMode;
@@ -55,6 +56,11 @@ public:
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnSelectionChangedMulticast, const TArray<UPrimitiveComponent*>&)
 	FOnSelectionChangedMulticast OnSelectionChangedMulticast;
 
+protected:
+
+	// FGCObject
+	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+
 private:
 
 	// FDataflowEditorViewportClientBase
@@ -66,6 +72,9 @@ private:
 	virtual void ProcessClick(FSceneView& View, HHitProxy* HitProxy, FKey Key, EInputEvent Event, uint32 HitX, uint32 HitY) override;
 	virtual void Draw(const FSceneView* View, FPrimitiveDrawInterface* PDI) override;
 	virtual void DrawCanvas(FViewport& InViewport, FSceneView& View, FCanvas& Canvas) override;
+
+	TUniquePtr<IClickDragBehaviorTarget> OrthoScrollBehaviorTarget;
+	TArray<TObjectPtr<UInputBehavior>> BehaviorsFor2DMode;
 
 	/** Toolkit used to create the viewport client */
 	TWeakPtr<FDataflowEditorToolkit> DataflowEditorToolkitPtr = nullptr;

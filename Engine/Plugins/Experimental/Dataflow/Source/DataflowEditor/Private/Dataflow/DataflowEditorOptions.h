@@ -3,11 +3,26 @@
 #pragma once
 
 #include "UObject/Object.h"
+#include "Engine/DeveloperSettings.h"
 #include "DataflowEditorOptions.generated.h"
 
+UENUM(BlueprintType)
+enum class EDataflowConstructionViewportMousePanButton : uint8
+{
+	/** Right Mouse Button */
+	Right = 0,
+
+	/** Middle Mouse Button */
+	Middle = 1,
+
+	/** Either Right or Middle Mouse Button */
+	RightOrMiddle = 2,
+};
+
+
 /** A settings class used to store and retreive user settings related to the Dataflow Editor */
-UCLASS(hidecategories = Object, config = EditorPerProjectUserSettings, MinimalAPI)
-class UDataflowEditorOptions : public UObject
+UCLASS(HideCategories = Object, Config = EditorPerProjectUserSettings, Meta = (DisplayName = "Dataflow Editor"), MinimalAPI)
+class UDataflowEditorOptions : public UDeveloperSettings
 {
 	GENERATED_UCLASS_BODY()
 
@@ -26,5 +41,16 @@ class UDataflowEditorOptions : public UObject
 	/** Whether the Simulation viewport has Auto or Fixed exposure */
 	UPROPERTY(config)
 	bool bSimulationViewFixedExposure;
+
+	/** Which mouse button controls camera panning in the Construction Viewport in 2D view mode */
+	UPROPERTY(Config, EditAnywhere, Category = UI)
+	EDataflowConstructionViewportMousePanButton ConstructionViewportMousePanButton;
+
+	// UDeveloperSettings overrides
+	virtual FName GetCategoryName() const override;
+
+#if WITH_EDITOR
+	virtual FText GetSectionText() const override;
+#endif
 
 };

@@ -23,23 +23,26 @@ protected:
 
 	virtual void OnViewportClicked(HHitProxy* HitProxy) = 0;
 
+	// FGCObject
+	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+
 	/** Dataflow preview scene from the toolkit */
 	FDataflowPreviewSceneBase* DataflowPreviewScene = nullptr;
+
+	/** Behaviors defined by this base class */
+	TArray<TObjectPtr<UInputBehavior>> BaseBehaviors;
+
+	/** All behaviors available to the current viewport (subclasses can add to this set) */
+	TObjectPtr<UInputBehaviorSet> BehaviorSet;
 
 private:
 
 	// IInputBehaviorSource
 	virtual const UInputBehaviorSet* GetInputBehaviors() const override;
 
-	// FGCObject
-	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
-
 	/** Called from constructor/destructor to manage callbacks when settings change */
 	void RegisterDelegates();
 	void DeregisterDelegates();
-
-	/** Behaviors available to the current viewport */
-	TObjectPtr<UInputBehaviorSet> BehaviorSet;
 
 	/** Handle for callback when preview scene profile settings change */
 	FDelegateHandle OnAssetViewerSettingsChangedDelegateHandle;

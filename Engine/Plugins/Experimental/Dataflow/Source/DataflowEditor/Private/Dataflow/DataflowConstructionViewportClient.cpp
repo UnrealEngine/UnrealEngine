@@ -21,6 +21,7 @@
 #include "SGraphPanel.h"
 #include "SNodePanel.h"
 #include "BaseBehaviors/ClickDragBehavior.h"
+#include "Behaviors/2DViewportBehaviorTargets.h"
 
 #define LOCTEXT_NAMESPACE "DataflowConstructionViewportClient"
 
@@ -37,6 +38,44 @@ FDataflowConstructionViewportClient::FDataflowConstructionViewportClient(FEditor
 
 	PreviewScene = static_cast<FDataflowPreviewSceneBase*>(InPreviewScene);
 	bEnableSceneTicking = bCouldTickScene;
+
+	bool bUseRightMouseButton = true;
+	bool bUseMiddleMouseButton = true;
+	if (const UDataflowEditorOptions* const Options = GetDefault<UDataflowEditorOptions>())
+	{
+		bUseRightMouseButton = (Options->ConstructionViewportMousePanButton == EDataflowConstructionViewportMousePanButton::Right || Options->ConstructionViewportMousePanButton == EDataflowConstructionViewportMousePanButton::RightOrMiddle);
+		bUseMiddleMouseButton = (Options->ConstructionViewportMousePanButton == EDataflowConstructionViewportMousePanButton::Middle || Options->ConstructionViewportMousePanButton == EDataflowConstructionViewportMousePanButton::RightOrMiddle);
+	}
+
+	if (!bUseRightMouseButton)
+	{
+		// Intercept right mouse drag with a do-nothing ClickDragInputBehavior
+		const TObjectPtr<ULocalClickDragInputBehavior> RightMouseClickDragBehavior = NewObject<ULocalClickDragInputBehavior>();
+		RightMouseClickDragBehavior->Initialize();
+
+		// We'll have the priority of our viewport behaviors be lower (i.e. higher numerically) than both the gizmo default and the tool default
+		constexpr int ViewportBehaviorPriority = FMath::Max(FInputCapturePriority::DEFAULT_GIZMO_PRIORITY, FInputCapturePriority::DEFAULT_TOOL_PRIORITY) + 2;
+		RightMouseClickDragBehavior->SetDefaultPriority(ViewportBehaviorPriority);
+		RightMouseClickDragBehavior->SetUseRightMouseButton();
+		RightMouseClickDragBehavior->CanBeginClickDragFunc = [](const FInputDeviceRay& InputDeviceRay)
+		{
+			return FInputRayHit(TNumericLimits<float>::Max()); // bHit is true. Depth is max to lose the standard tiebreaker.
+		};
+		BehaviorsFor2DMode.Add(RightMouseClickDragBehavior);
+	}
+
+	if (bUseMiddleMouseButton)
+	{
+		OrthoScrollBehaviorTarget = MakeUnique<FEditor2DScrollBehaviorTarget>(this);
+		UClickDragInputBehavior* const MiddleMouseClickDragInputBehavior = NewObject<UClickDragInputBehavior>();
+		MiddleMouseClickDragInputBehavior->Initialize(OrthoScrollBehaviorTarget.Get());
+
+		// We'll have the priority of our viewport behaviors be lower (i.e. higher numerically) than both the gizmo default and the tool default
+		constexpr int ViewportBehaviorPriority = FMath::Max(FInputCapturePriority::DEFAULT_GIZMO_PRIORITY, FInputCapturePriority::DEFAULT_TOOL_PRIORITY) + 3;
+		MiddleMouseClickDragInputBehavior->SetDefaultPriority(ViewportBehaviorPriority);
+		MiddleMouseClickDragInputBehavior->SetUseMiddleMouseButton();
+		BehaviorsFor2DMode.Add(MiddleMouseClickDragInputBehavior);
+	}
 
 	if (const UDataflowEditorOptions* const Options = UDataflowEditorOptions::StaticClass()->GetDefaultObject<UDataflowEditorOptions>())
 	{
@@ -236,6 +275,29 @@ void FDataflowConstructionViewportClient::SetConstructionViewMode(const UE::Data
 
 	ConstructionViewMode = InViewMode;
 
+	//
+	// Update input behaviors
+	//
+
+	BehaviorSet->RemoveAll();
+
+	for (UInputBehavior* const Behavior : BaseBehaviors)
+	{
+		BehaviorSet->Add(Behavior);
+	}
+
+	if (!InViewMode->IsPerspective())
+	{
+		for (UInputBehavior* const Behavior : BehaviorsFor2DMode)
+		{
+			BehaviorSet->Add(Behavior);
+		}
+	}
+
+	ModeTools->GetInteractiveToolsContext()->InputRouter->DeregisterSource(this);
+	ModeTools->GetInteractiveToolsContext()->InputRouter->RegisterSource(this);
+
+
 	SetViewportType((ELevelViewportType)ConstructionViewMode->GetViewportType());
 
 	if (const FViewportCameraTransform* const FoundPreviousTransform = SavedInactiveViewTransforms.Find(InViewMode->GetName()))
@@ -279,6 +341,12 @@ void FDataflowConstructionViewportClient::DrawCanvas(FViewport& InViewport, FSce
 	{
 		Visualization.Value->DrawCanvas(static_cast<FDataflowConstructionScene*>(PreviewScene), &Canvas, &View);
 	}
+}
+
+void FDataflowConstructionViewportClient::AddReferencedObjects(FReferenceCollector& Collector)
+{
+	FDataflowEditorViewportClientBase::AddReferencedObjects(Collector);
+	Collector.AddReferencedObjects(BehaviorsFor2DMode);
 }
 
 #undef LOCTEXT_NAMESPACE 
