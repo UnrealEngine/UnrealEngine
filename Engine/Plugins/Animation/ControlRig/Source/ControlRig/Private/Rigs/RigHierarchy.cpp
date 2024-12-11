@@ -6774,8 +6774,9 @@ bool URigHierarchy::SortElementStorage()
 	}
 
 	FRigReusableElementStorage<FTransform> NewElementTransforms;
+	NewElementTransforms.Reserve(ElementTransforms.Num() - ElementTransforms.GetFreeList().Num());
+	
 	FRigReusableElementStorage<bool> NewElementDirtyStates;
-	NewElementDirtyStates.Reserve(ElementDirtyStates.Num() - ElementDirtyStates.GetFreeList().Num());
 	NewElementDirtyStates.Reserve(ElementDirtyStates.Num() - ElementDirtyStates.GetFreeList().Num());
 
 	bHasMatchingRanges = true;

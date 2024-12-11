@@ -140,7 +140,8 @@ public:
 		{
 			Storage.Reserve(Storage.Num() + NumToAllocate);
 		}
-	
+
+		Indices.Reserve(InCount);
 		for(int32 Index = 0; Index < InCount; Index++)
 		{
 			if(FreeList.IsEmpty())
