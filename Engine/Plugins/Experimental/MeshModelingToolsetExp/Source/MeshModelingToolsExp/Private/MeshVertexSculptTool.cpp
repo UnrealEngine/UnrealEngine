@@ -980,6 +980,11 @@ void UMeshVertexSculptTool::RealignBrush(FMeshSculptBrushOp::EStampAlignmentType
 	}
 }
 
+bool UMeshVertexSculptTool::CanUpdateBrushType() const
+{
+	return DefaultPrimaryBrushID == -1;
+}
+
 TFuture<void> UMeshVertexSculptTool::ApplyStamp()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(VtxSculptTool_ApplyStamp);

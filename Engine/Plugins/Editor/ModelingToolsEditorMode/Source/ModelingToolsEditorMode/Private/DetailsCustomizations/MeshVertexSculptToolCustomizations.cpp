@@ -160,8 +160,16 @@ void FVertexBrushSculptPropertiesDetails::CustomizeDetails(IDetailLayoutBuilder&
 		.FlyoutTileSize(FVector2D(FlyoutIconSize, FlyoutIconSize))
 		.FlyoutSize(FVector2D(FlyoutWidth, 1))
 		.ListItems(BrushTypeItems)
+		.IsEnabled_Lambda([this]()
+		{
+			if (const UMeshVertexSculptTool* Tool = TargetTool.Get())
+			{
+				return Tool->CanUpdateBrushType();
+			}
+			return false;
+		})
 		.OnSelectionChanged_Lambda([this](TSharedPtr<SComboPanel::FComboPanelItem> NewSelectedItem) {
-			if ( TargetTool.IsValid() )
+			if ( UMeshVertexSculptTool* Tool = TargetTool.Get() )
 			{
 				TargetTool.Get()->SetActiveBrushType(NewSelectedItem->Identifier);
 			}

@@ -260,6 +260,8 @@ public:
 
 	void SetDefaultPrimaryBrushID(int32 InPrimaryBrushID);
 
+	bool CanUpdateBrushType() const;
+
 	/**
 	* OnDetailsPanelRequestRebuild is broadcast by the tool when it detects it needs to have it's details panel rebuilt outside
 	* of normal rebuilding triggers, such as changing property set objects. This is useful in rare circumstances, such as when
