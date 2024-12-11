@@ -83,6 +83,18 @@ bool FDisplayClusterRenderFrameSettings::ShouldUseLinearGamma() const
 	return false;
 }
 
+bool FDisplayClusterRenderFrameSettings::IsEnabledOpenColorIO() const
+{
+	if (IsPreviewRendering() && !PreviewSettings.bPreviewEnableOCIO)
+	{
+		// Disable OCIO on preview
+		return false;
+	}
+
+	// OCIO is enabled by default
+	return true;
+}
+
 bool FDisplayClusterRenderFrameSettings::IsPostProcessDisabled() const
 {
 	if (IsPreviewRendering())

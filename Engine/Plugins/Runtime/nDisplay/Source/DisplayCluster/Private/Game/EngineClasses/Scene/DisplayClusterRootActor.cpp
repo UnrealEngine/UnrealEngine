@@ -1302,6 +1302,8 @@ FDisplayClusterViewport_PreviewSettings ADisplayClusterRootActor::GetPreviewSett
 
 	OutPreviewSettings.bEnablePreviewTechvis     = bEnablePreviewTechvis;
 	OutPreviewSettings.bPreviewEnablePostProcess = bPreviewEnablePostProcess;
+	OutPreviewSettings.bPreviewEnableOCIO        = bPreviewEnableOCIO;
+
 	OutPreviewSettings.bPreviewEnableOverlayMaterial = bPreviewEnableOverlayMaterial;
 
 	OutPreviewSettings.bPreviewICVFXFrustums           = bPreviewICVFXFrustums;
@@ -1593,6 +1595,7 @@ void ADisplayClusterRootActor::OverrideRootActorProperties(const FDisplayCluster
 	OVERRIDE_PROPERTY(bPreviewEnable);
 	OVERRIDE_PROPERTY(PreviewRenderTargetRatioMult);
 	OVERRIDE_PROPERTY(bPreviewEnablePostProcess);
+	OVERRIDE_PROPERTY(bPreviewEnableOCIO);
 	OVERRIDE_PROPERTY(bPreviewEnableOverlayMaterial);
 	OVERRIDE_PROPERTY(bEnablePreviewTechvis);
 	OVERRIDE_PROPERTY(bEnablePreviewMesh);

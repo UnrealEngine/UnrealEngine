@@ -88,6 +88,14 @@ bool FDisplayClusterViewportConfigurationHelpers_OpenColorIO::UpdateChromakeyVie
 
 void FDisplayClusterViewportConfigurationHelpers_OpenColorIO::ApplyOCIOConfiguration(FDisplayClusterViewport& DstViewport, const FOpenColorIOColorConversionSettings& InConversionSettings)
 {
+	if (!DstViewport.Configuration->GetRenderFrameSettings().IsEnabledOpenColorIO())
+	{
+		// OCIO is disabled for nDisplay.
+		DisableOCIOConfiguration(DstViewport);
+
+		return;
+	}
+
 	if (DstViewport.GetOpenColorIO().IsValid() && DstViewport.GetOpenColorIO()->IsConversionSettingsEqual(InConversionSettings))
 	{
 		// Already assigned

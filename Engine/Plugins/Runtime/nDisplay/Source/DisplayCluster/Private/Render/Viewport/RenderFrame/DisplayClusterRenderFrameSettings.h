@@ -107,6 +107,9 @@ public:
 	*/
 	const FIntPoint* GetPreviewMultiGPURendering() const;
 
+	/** True if OCIO is enabled for nDisplay. */
+	bool IsEnabledOpenColorIO() const;
+
 	/** PostProcess should be disabled for the current frame. */
 	bool IsPostProcessDisabled() const;
 

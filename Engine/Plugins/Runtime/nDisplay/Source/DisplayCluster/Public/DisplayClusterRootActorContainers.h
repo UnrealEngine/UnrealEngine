@@ -25,6 +25,9 @@ struct FDisplayClusterRootActorPropertyOverrides
 	/** Enable PostProcess for preview. */
 	TOptional<bool> bPreviewEnablePostProcess;
 
+	/** Enable OCIO on preview. */
+	TOptional<bool> bPreviewEnableOCIO;
+
 	/** Show overlay material on the preview mesh when preview rendering is enabled (UMeshComponent::OverlayMaterial). */
 	TOptional<bool> bPreviewEnableOverlayMaterial;
 

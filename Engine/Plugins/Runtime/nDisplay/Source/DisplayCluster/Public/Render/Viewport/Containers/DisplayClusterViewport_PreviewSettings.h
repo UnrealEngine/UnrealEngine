@@ -33,6 +33,9 @@ struct FDisplayClusterViewport_PreviewSettings
 	// But in it, PostProcess is also rendered with the flag turned off.
 	bool bPreviewEnablePostProcess = false;
 
+	// Enable OCIO on preview
+	bool bPreviewEnableOCIO = false;
+
 	// Show overlay material on the preview mesh when preview rendering is enabled (UMeshComponent::OverlayMaterial)
 	bool bPreviewEnableOverlayMaterial = true;
 
