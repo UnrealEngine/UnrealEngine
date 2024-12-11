@@ -145,30 +145,45 @@ struct FPhysicsReplicationLODSettings
 	UPROPERTY(config, EditDefaultsOnly, Category = "Replication")
 	bool bEnablePhysicsReplicationLOD;
 
-	/** Within this distance from Focal Points in LOD, physics replicated objects will use EPhysicsReplicationMode::Resimulation
-	* Resimulation is fully forward predicted physics replication, for a seamless LOD transition this should be equal to or lower than DistanceForFullPrediction, read that property for information. */
-	UPROPERTY(EditAnywhere, Category = "Replication")
-	float DistanceForResimulationMode;
+	/** Minimum distance in the physics replication LODs Base Distance. */
+	UPROPERTY(EditAnywhere, Category = "Replication", meta = (ClampMin = "0.0", UIMin = "0.0"))
+	float MinimumBaseDistance;
 
-	/** Within this distance from Focal Points in LOD, physics replicated objects will be in the clients forward predicted timeline
-	* The local player is typically forward predicted, while physics replicated objects are replicated without forward prediction.
+	/** Multiplier for adding focal particles bounding box radius to the physics replication LODs Base Distance. Value of 0.75 adds 75% of the radius on top of MinimumBaseDistance. */
+	UPROPERTY(EditAnywhere, Category = "Replication", meta = (ClampMin = "0.0", UIMin = "0.0"))
+	float BaseDistanceRadiusMultiplier;
+
+	/** 'BaseDistance' is a result of MinimumBaseDistance + (the focal particles radius * BaseDistanceRadiusMultiplier)
+	* Set how many BaseDistance's from the focal particle where within physics replicated objects will use EPhysicsReplicationMode::Resimulation.
+	* Resimulation is a fully forward predicted physics replication, for a seamless LOD transition this should be equal to or lower than BaseDistancesForFullPrediction, read that property for information.
+	* NOTE: The resulting distance will be added on top of the focal particles radius. */
+	UPROPERTY(EditAnywhere, Category = "Replication", meta = (ClampMin = "0.0", UIMin = "0.0"))
+	float BaseDistancesForResimulationMode;
+
+	/** 'BaseDistance' is a result of MinimumBaseDistance + (the focal particles radius * BaseDistanceRadiusMultiplier)
+	* Set how many BaseDistance's from the focal particle where within physics replicated objects will be in the clients forward predicted timeline.
 	* Physics replication LOD gradually forward predicts the physics replication when objects get closer to focal points in LOD.
-	* Read the TimeOverDistance property for details on how forward prediction is gradually applied up until the distance of DistanceForFullPrediction. */
-	UPROPERTY(EditAnywhere, Category = "Replication")
-	float DistanceForFullPrediction;
+	* Read the TimeOverDistance property for details on how forward prediction is gradually applied up until the distance of DistanceForFullPrediction. 
+	* NOTE: The local player is typically forward predicted (and should then be a focal particle in LOD), while other physics replicated objects are typically replicated without forward prediction.
+	* NOTE: The resulting distance will be added on top of the focal particles radius. */
+	UPROPERTY(EditAnywhere, Category = "Replication", meta = (ClampMin = "0.0", UIMin = "0.0"))
+	float BaseDistancesForFullPrediction;
+
 
 	/** Time/Distance alignment value, used as Distance * TimeOverDistance = Time
-	* Time is how far behind the current timeline replication should run
-	* Starts outside of DistanceForFullPrediction and gets clamped by the received states timeline
+	* Time is how far behind the current (forward predicted) timeline replication should run
+	* Starts outside of DistanceForFullPrediction (calculated from BaseDistancesForFullPrediction) and gets clamped by the received states timeline.
 	* Lower value = Slower timeline transition which produces a larger LOD radius.
-	* EXAMPLE: At 500cm away an object should be 37,5ms behind the clients timeline if DistanceFullPrediction is 250cm and TimeOverDistance is 0.15ms/cm. (500cm - 250cm) * 0.15ms/cm = 37,5ms */
-	UPROPERTY(EditAnywhere, Category = "Replication")
+	* EXAMPLE: At 500cm away an object should be 37,5ms behind the clients timeline if DistanceForFullPrediction is 250cm and TimeOverDistance is 0.15ms/cm. (500cm - 250cm) * 0.15ms/cm = 37,5ms */
+	UPROPERTY(EditAnywhere, Category = "Replication", meta = (ClampMin = "0.0", UIMin = "0.0"))
 	float TimeOverDistance;
 
 	FPhysicsReplicationLODSettings()
 		: bEnablePhysicsReplicationLOD(false)
-		, DistanceForResimulationMode(200.0f)
-		, DistanceForFullPrediction(250.0f)
+		, MinimumBaseDistance(200.0f)
+		, BaseDistanceRadiusMultiplier(0.75f)
+		, BaseDistancesForResimulationMode(0.25f)
+		, BaseDistancesForFullPrediction(0.8f)
 		, TimeOverDistance(0.15f)
 	{ }
 };

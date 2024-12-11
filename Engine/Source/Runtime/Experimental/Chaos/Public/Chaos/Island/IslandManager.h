@@ -503,7 +503,9 @@ namespace Chaos::Private
 		CHAOS_API int32 GetIslandIndex(const FPBDIsland* Island) const;
 		CHAOS_API int32 GetIslandArrayIndex(const FPBDIslandConstraint* Edge) const;
 		CHAOS_API TArray<const FPBDIsland*> FindParticleIslands(const FGeometryParticleHandle* Particle) const;
+		CHAOS_API void FindParticleIslands(const FGeometryParticleHandle* Particle, TArray<const FPBDIsland*>& OutParticleIslands) const;
 		CHAOS_API TArray<const FGeometryParticleHandle*> FindParticlesInIslands(const TArray<const FPBDIsland*> Islands) const;
+		CHAOS_API void FindParticlesInIslands(const TArray<const FPBDIsland*>& InIslands, TArray<const FGeometryParticleHandle*>& OutIslandParticles) const;
 		CHAOS_API TArray<const FConstraintHandle*> FindConstraintsInIslands(const TArray<const FPBDIsland*> Islands, int32 ContainerId) const;
 
 		// Debug draw

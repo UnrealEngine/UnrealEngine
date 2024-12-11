@@ -8,6 +8,7 @@
 #include "Physics/PhysicsInterfaceDeclares.h"
 #include "Physics/PhysicsInterfaceUtils.h"
 #include "PhysicsEngine/PhysicsSettings.h"
+#include "Chaos/Island/IslandManager.h"
 
 
 enum EPhysicsReplicationLODFlags : uint32
@@ -87,9 +88,14 @@ public:
 	: bEnabled(false)
 	, DefaultSettings()
 	, LodData()
+	, FocalParticles()
+	, ParticlesInFocalIslands()
+	, CachedIslandLodData()
+	, ParticleIslands()
+	, IslandParticles()
+	, IslandAABB()
+	, ParticleAABB()
 	{ 
-		FocalParticles.Reset(1);
-		ParticlesInFocalIslands.Reset(1);
 	}
 
 	virtual ~FPhysicsReplicationLODAsync() { }
@@ -124,7 +130,24 @@ private:
 private:
 	bool bEnabled;
 	FPhysicsReplicationLODSettings DefaultSettings;
-	TArray<Chaos::FConstPhysicsObjectHandle> FocalParticles;
-	TArray<int32> ParticlesInFocalIslands;
 	FPhysicsRepLodData LodData;
+	TArray<Chaos::FConstPhysicsObjectHandle> FocalParticles;
+	
+	// Particles in the same islands as focal particles
+	TArray<int32> ParticlesInFocalIslands;
+
+	// LOD Data cached per island, valid for one physics frame
+	TMap<int32, FPhysicsRepLodData> CachedIslandLodData;
+
+	// Transient array to hold islands affected by LOD
+	TArray<const Chaos::Private::FPBDIsland*> ParticleIslands;
+	
+	// Transient array to hold particles that are part of islands
+	TArray<const Chaos::FGeometryParticleHandle*> IslandParticles;
+	
+	// Transient BoundingBox for island
+	Chaos::FAABB3 IslandAABB;
+	
+	// Transient BoundingBox for particle, used to cache LocalBounds and apply offset from world location and then add to IslandAABB
+	Chaos::FAABB3 ParticleAABB;
 };

@@ -678,7 +678,12 @@ namespace Chaos::Private
 	TArray<const FPBDIsland*> FPBDIslandManager::FindParticleIslands(const FGeometryParticleHandle* Particle) const
 	{
 		TArray<const FPBDIsland*> ParticleIslands;
+		FindParticleIslands(Particle, ParticleIslands);
+		return ParticleIslands;
+	}
 
+	void FPBDIslandManager::FindParticleIslands(const FGeometryParticleHandle* Particle, TArray<const FPBDIsland*>& OutParticleIslands) const
+	{
 		if (const FPBDIslandParticle* Node = GetGraphNode(Particle))
 		{
 			if (Node->Flags.bIsDynamic)
@@ -686,7 +691,7 @@ namespace Chaos::Private
 				// Dynamic particles are in one island
 				if (Node->Island != nullptr)
 				{
-					ParticleIslands.Add(Node->Island);
+					OutParticleIslands.Add(Node->Island);
 				}
 			}
 			else
@@ -696,19 +701,22 @@ namespace Chaos::Private
 				{
 					if (Edge->Island != nullptr)
 					{
-						ParticleIslands.AddUnique(Edge->Island);
+						OutParticleIslands.AddUnique(Edge->Island);
 					}
 				}
 			}
 		}
-
-		return ParticleIslands;
 	}
 
 	TArray<const FGeometryParticleHandle*> FPBDIslandManager::FindParticlesInIslands(const TArray<const FPBDIsland*> InIslands) const
 	{
 		TArray<const FGeometryParticleHandle*> IslandParticles;
+		FindParticlesInIslands(InIslands, IslandParticles);
+		return IslandParticles;
+	}
 
+	void FPBDIslandManager::FindParticlesInIslands(const TArray<const FPBDIsland*>& InIslands, TArray<const FGeometryParticleHandle*>& OutIslandParticles) const
+	{
 		for (const FPBDIsland* Island : InIslands)
 		{
 			for (const TArray<FPBDIslandConstraint*>& ContainerEdges : Island->ContainerEdges)
@@ -717,17 +725,15 @@ namespace Chaos::Private
 				{
 					if (Edge->Nodes[0] != nullptr)
 					{
-						IslandParticles.AddUnique(Edge->Nodes[0]->GetParticle());
+						OutIslandParticles.AddUnique(Edge->Nodes[0]->GetParticle());
 					}
 					if (Edge->Nodes[1] != nullptr)
 					{
-						IslandParticles.AddUnique(Edge->Nodes[1]->GetParticle());
+						OutIslandParticles.AddUnique(Edge->Nodes[1]->GetParticle());
 					}
 				}
 			}
 		}
-
-		return IslandParticles;
 	}
 
 	TArray<const FConstraintHandle*> FPBDIslandManager::FindConstraintsInIslands(const TArray<const FPBDIsland*> InIslands, int32 ContainerId) const

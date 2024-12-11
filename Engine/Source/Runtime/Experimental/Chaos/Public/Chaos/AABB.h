@@ -476,7 +476,14 @@ namespace Chaos
 			return *this;
 		}
 
-		FORCEINLINE TVector<T, d> Center() const { return (MMax - MMin) / (T)2 + MMin; }
+		// Move the bounding box along a vector
+		FORCEINLINE void MoveByVector(TVector<T, d> InVector)
+		{
+			MMin += InVector;
+			MMax += InVector;
+		}
+
+		FORCEINLINE TVector<T, d> Center() const { return (MMax - MMin) * T(0.5) + MMin; }
 		FORCEINLINE TVector<T, d> GetCenter() const { return Center(); }
 		FORCEINLINE TVector<T, d> GetCenterOfMass() const { return GetCenter(); }
 		FORCEINLINE TVector<T, d> Extents() const { return MMax - MMin; }
@@ -673,6 +680,17 @@ namespace Chaos
 		FORCEINLINE bool IsEmpty() const
 		{
 			return (MMin.X == TNumericLimits<T>::Max());
+		}
+
+		// Shrink this AABB to being empty
+		FORCEINLINE void Clear()
+		{
+			MMin.X = TNumericLimits<T>::Max();
+			MMin.Y = TNumericLimits<T>::Max();
+			MMin.Z = TNumericLimits<T>::Max();
+			MMax.X = -TNumericLimits<T>::Max();
+			MMax.Y = -TNumericLimits<T>::Max();
+			MMax.Z = -TNumericLimits<T>::Max();
 		}
 
 		FORCEINLINE void Serialize(FChaosArchive& Ar)

@@ -14,14 +14,20 @@ namespace PhysicsReplicationLODCVars
 	bool bEnabled = false;
 	static FAutoConsoleVariableRef CVarEnabled(TEXT("p.ReplicationLOD.Enabled"), bEnabled, TEXT("Override a disabled PhysicsReplicationLOD to become enabled, can't disable an LOD that is set enabled via other means like project settings or API call."));
 
-	float DistanceForResimulationMode = -1.0f;
-	static FAutoConsoleVariableRef CVarDistanceForResimulationMode(TEXT("p.ReplicationLOD.DistanceForResimulationMode"), DistanceForResimulationMode, TEXT("Override distance where within resimulation will be recommended as the replication mode by LOD."));
+	float MinimumBaseDistance = -1.0f;
+	static FAutoConsoleVariableRef CVarMinimumBaseDistance(TEXT("p.ReplicationLOD.MinimumBaseDistance"), MinimumBaseDistance, TEXT("Override the minimum distance in the physics replication LODs Base Distance. Negative value disables the override and project settings will apply."));
 
-	float DistanceForFullPrediction = -1.0f;
-	static FAutoConsoleVariableRef CVarDistanceForFullPrediction(TEXT("p.ReplicationLOD.DistanceForFullPrediction"), DistanceForFullPrediction, TEXT("Override the distance where within full forward prediction to clients current timeline will be recommended."));
+	float BaseDistanceRadiusMultiplier = -1.0f;
+	static FAutoConsoleVariableRef CVarBaseDistanceRadiusMultiplier(TEXT("p.ReplicationLOD.BaseDistanceRadiusMultiplier"), BaseDistanceRadiusMultiplier, TEXT("Override the distance radius multiplier which adds focal particles bounding box radius to the physics replication LODs Base Distance. Value of 0.75f adds 75% of the radius on top of the LOD distances. Negative value disables the override and project settings will apply."));
+
+	float BaseDistancesForResimulationMode = -1.0f;
+	static FAutoConsoleVariableRef CVarBaseDistancesForResimulationMode(TEXT("p.ReplicationLOD.BaseDistancesForResimulationMode"), BaseDistancesForResimulationMode, TEXT("Override the amount of Base Distance to set the distance for where within resimulation will be recommended as the replication mode by LOD. Negative value disables the override and project settings will apply."));
+
+	float BaseDistancesForFullPrediction = -1.0f;
+	static FAutoConsoleVariableRef CVarBaseDistancesForFullPrediction(TEXT("p.ReplicationLOD.BaseDistancesForFullPrediction"), BaseDistancesForFullPrediction, TEXT("Override the amount of Base Distance to set the distance where within full forward prediction to clients current timeline will be recommended. Negative value disables the override and project settings will apply."));
 
 	float TimeOverDistance = -1.0f;
-	static FAutoConsoleVariableRef CVaTimeOverDistance(TEXT("p.ReplicationLOD.TimeOverDistance"), TimeOverDistance, TEXT("Time/Distance LOD alignment value in milliseconds/centimeter. Used as Distance * TimeOverDistance = Time, where Time is how far behind the current timeline replication should run. Start outside of DistanceFullPrediction and clamped by the received states timeline so we don't extrapolate backwards."));
+	static FAutoConsoleVariableRef CVaTimeOverDistance(TEXT("p.ReplicationLOD.TimeOverDistance"), TimeOverDistance, TEXT("Time/Distance LOD alignment value in milliseconds/centimeter. Used as Distance * TimeOverDistance = Time, where Time is how far behind the current timeline replication should run. Start outside of DistanceFullPrediction and clamped by the received states timeline so we don't extrapolate backwards. Negative value disables the override and project settings will apply."));
 
 	bool bDrawDebugEnabled = false;
 	static FAutoConsoleVariableRef CVarDrawDebug(TEXT("p.ReplicationLOD.DrawDebug.Enabled"), bDrawDebugEnabled, TEXT(""));
@@ -150,6 +156,9 @@ void FPhysicsReplicationLODAsync::ProcessInputs_Internal(int32 PhysicsStep)
 
 	// Called here instead of in OnPreSimulate_Internal for execution order, since Physics Replication might query the LOD system inside its OnPreSimulate_Internal 
 	CacheParticlesInFocalIslands();
+
+	// Clear the cached LOD data for interacting particles without reallocating
+	CachedIslandLodData.Reset();
 }
 
 void FPhysicsReplicationLODAsync::CacheParticlesInFocalIslands()
@@ -175,12 +184,16 @@ void FPhysicsReplicationLODAsync::CacheParticlesInFocalIslands()
 		}
 
 		// Get a list of particles from the same island as a focal particle is in, i.e. particles interacting with a resim particle
-		for (const Chaos::FGeometryParticleHandle* InteractParticle : IslandManager.FindParticlesInIslands(IslandManager.FindParticleIslands(FocalParticleHandle)))
+		ParticleIslands.Reset();
+		IslandParticles.Reset();
+		IslandManager.FindParticleIslands(FocalParticleHandle, OUT ParticleIslands);
+		IslandManager.FindParticlesInIslands(ParticleIslands, OUT IslandParticles);
+		for (const Chaos::FGeometryParticleHandle* IslandParticle : IslandParticles)
 		{
-			if (InteractParticle->GetParticleType() != Chaos::EParticleType::Static)
+			if (IslandParticle->GetParticleType() != Chaos::EParticleType::Static)
 			{
 				// Add all particles that are in the same island as a focal particle to an array
-				ParticlesInFocalIslands.Add(InteractParticle->GetHandleIdx());
+				ParticlesInFocalIslands.Add(IslandParticle->GetHandleIdx());
 			}
 		}
 	}
@@ -218,10 +231,22 @@ void FPhysicsReplicationLODAsync::OnPreSimulate_Internal()
 		{
 			if (Chaos::FGeometryParticleHandle* FocalParticleHandle = Interface.GetParticle(FocalParticle))
 			{
-				FColor DebugColor = IsEnabled() ? FLinearColor::MakeFromHSV8(0, 150, 255).ToFColor(false) : FColor::Black;
-				DebugColor.A = 255;
-				const float DistanceForFullPrediction = PhysicsReplicationLODCVars::DistanceForFullPrediction > 0.0f ? PhysicsReplicationLODCVars::DistanceForFullPrediction : DefaultSettings.DistanceForFullPrediction;
-				Chaos::FDebugDrawQueue::GetInstance().DrawDebugSphere(FocalParticleHandle->GetX(), DistanceForFullPrediction, 8, DebugColor, false, -1.0f, 0, 1.0f);
+				// LOD Settings
+				const float MinimumBaseDistance = PhysicsReplicationLODCVars::MinimumBaseDistance >= 0.0f ? PhysicsReplicationLODCVars::MinimumBaseDistance : DefaultSettings.MinimumBaseDistance;
+				const float BaseDistanceRadiusMultiplier = PhysicsReplicationLODCVars::BaseDistanceRadiusMultiplier >= 0.0f ? PhysicsReplicationLODCVars::BaseDistanceRadiusMultiplier : DefaultSettings.BaseDistanceRadiusMultiplier;
+				const float BaseDistancesForFullPrediction = PhysicsReplicationLODCVars::BaseDistancesForFullPrediction >= 0.0f ? PhysicsReplicationLODCVars::BaseDistancesForFullPrediction : DefaultSettings.BaseDistancesForFullPrediction;
+				const float BaseDistancesForResimulationMode = PhysicsReplicationLODCVars::BaseDistancesForResimulationMode >= 0.0f ? PhysicsReplicationLODCVars::BaseDistancesForResimulationMode : DefaultSettings.BaseDistancesForResimulationMode;
+
+				// Focal particle specific LOD settings
+				const float BaseDistance = MinimumBaseDistance + (FocalParticleHandle->LocalBounds().CenterRadius() * BaseDistanceRadiusMultiplier);
+				const float DistanceForFullPrediction = BaseDistance * BaseDistancesForFullPrediction;
+				const float DistanceForResimulationMode = BaseDistance * BaseDistancesForResimulationMode;
+
+				const FColor DebugColorFullPrediction = IsEnabled() ? FColor::Blue : FColor::Black;
+				const FColor DebugColorResim = IsEnabled() ? FColor::Red : FColor::Black;
+
+				Chaos::FDebugDrawQueue::GetInstance().DrawDebugSphere(FocalParticleHandle->WorldSpaceInflatedBounds().Center(), FocalParticleHandle->LocalBounds().CenterRadius() + DistanceForFullPrediction, 8, DebugColorFullPrediction, false, -1.0f, 0, 1.0f);
+				Chaos::FDebugDrawQueue::GetInstance().DrawDebugSphere(FocalParticleHandle->WorldSpaceInflatedBounds().Center(), FocalParticleHandle->LocalBounds().CenterRadius() + DistanceForResimulationMode, 8, DebugColorResim, false, -1.0f, 0, 1.0f);
 			}
 		}
 	}
@@ -263,8 +288,6 @@ void FPhysicsReplicationLODAsync::UnregisterFocalPoint_Internal(Chaos::FConstPhy
 
 FPhysicsRepLodData* FPhysicsReplicationLODAsync::GetLODData_Internal(Chaos::FConstPhysicsObjectHandle PhysicsObject, const uint32 LODFlags)
 {
-	LodData.Reset();
-
 	if (FocalParticles.Num() == 0)
 	{
 		return nullptr;
@@ -285,7 +308,9 @@ FPhysicsRepLodData* FPhysicsReplicationLODAsync::GetLODData_Internal(Chaos::FCon
 			return nullptr;
 		}
 	}
-	
+
+	LodData.Reset();
+
 	if (PerformIslandLOD(*ParticleHandle, LODFlags))
 	{
 		return &LodData;
@@ -327,10 +352,69 @@ bool FPhysicsReplicationLODAsync::PerformDistanceLOD(const Chaos::FGeometryParti
 	}
 
 	Chaos::FPBDRigidsSolver& RigidsSolver = GetSolver()->CastChecked();
+	Chaos::Private::FPBDIslandManager& IslandManager = RigidsSolver.GetEvolution()->GetIslandManager();
+
+	// Check if island already has cached LOD data, if so, early out and return that.
+	ParticleIslands.Reset();
+	IslandManager.FindParticleIslands(&ParticleHandle, OUT ParticleIslands);
+	for (const Chaos::Private::FPBDIsland* Island : ParticleIslands)
+	{
+		if (FPhysicsRepLodData* CachedLodData = CachedIslandLodData.Find(Island->GetArrayIndex()))
+		{
+			// Early Out
+			LodData = *CachedLodData;
+			return LodData.DataAssigned;
+		}
+	}
+
+	// Helper function to grow AABB for with all interacting particles
+	auto IslandAABBHelper = [this](const Chaos::FGeometryParticleHandle* Particle)
+		{
+			/* NOTE: Not using Particle->WorldSpaceInflatedBounds() due to it being inflated and also variable in size between physics frames (depending on velocity and rotation?) even for uniform shapes.
+			 * Non-stable or oscillating bounds runs the risk of making replication less smooth due to the inconsistencies in the resulting LOD data. */
+
+			ParticleAABB = Particle->LocalBounds();
+			ParticleAABB.MoveByVector(Particle->GetX()); // TODO: Might need to use Particle->WorldSpaceInflatedBounds().Center() since X might not be the center of the LocalBounds
+			IslandAABB.GrowToInclude(ParticleAABB);
+		};
+
+	// Populate a bounding box of interacting particles
+	IslandAABB.Clear();
+	IslandAABBHelper(&ParticleHandle); // We do this for the particle asking for LOD Data outside of the for-loop because there are scenarios where the particle is not part of the IslandParticles array (if it's kinematic and not interacting with anything)
+	IslandParticles.Reset();
+	IslandManager.FindParticlesInIslands(ParticleIslands, OUT IslandParticles);
+	for (const Chaos::FGeometryParticleHandle* IslandParticle : IslandParticles)
+	{
+		if (IslandParticle->GetParticleType() == Chaos::EParticleType::Static)
+		{
+			continue;
+		}
+
+		if (IslandParticle->GetHandleIdx() == ParticleHandle.GetHandleIdx())
+		{
+			continue;
+		}
+
+		if (IslandParticle->GetParticleType() == Chaos::EParticleType::Kinematic || IslandParticle->ObjectState() == Chaos::EObjectStateType::Kinematic)
+		{
+			// If there are movable kinematic particles in the calling particle's island(s), also cache other islands that the kinematic particle is part of so that LOD data gets cached for all relevant islands
+			IslandManager.FindParticleIslands(IslandParticle, OUT ParticleIslands);
+		}
+
+		IslandAABBHelper(IslandParticle);
+	}
+
+	// Get the islands sphere radius and center point
+	const float IslandRadius = IslandAABB.CenterRadius();
+	const Chaos::FVec3 IslandCenter = IslandAABB.Center();
+
 	Chaos::FReadPhysicsObjectInterface_Internal Interface = Chaos::FPhysicsObjectInternalInterface::GetRead();
 
-	const float DistanceForResimulationMode = PhysicsReplicationLODCVars::DistanceForResimulationMode > 0.0f ? PhysicsReplicationLODCVars::DistanceForResimulationMode : DefaultSettings.DistanceForResimulationMode;
-	const float DistanceForFullPrediction = PhysicsReplicationLODCVars::DistanceForFullPrediction > 0.0f ? PhysicsReplicationLODCVars::DistanceForFullPrediction : DefaultSettings.DistanceForFullPrediction;
+	// LOD Settings
+	const float MinimumBaseDistance = PhysicsReplicationLODCVars::MinimumBaseDistance >= 0.0f ? PhysicsReplicationLODCVars::MinimumBaseDistance : DefaultSettings.MinimumBaseDistance;
+	const float BaseDistanceRadiusMultiplier = PhysicsReplicationLODCVars::BaseDistanceRadiusMultiplier >= 0.0f ? PhysicsReplicationLODCVars::BaseDistanceRadiusMultiplier : DefaultSettings.BaseDistanceRadiusMultiplier;
+	const float BaseDistancesForFullPrediction = PhysicsReplicationLODCVars::BaseDistancesForFullPrediction >= 0.0f ? PhysicsReplicationLODCVars::BaseDistancesForFullPrediction : DefaultSettings.BaseDistancesForFullPrediction;
+	const float BaseDistancesForResimulationMode = PhysicsReplicationLODCVars::BaseDistancesForResimulationMode >= 0.0f ? PhysicsReplicationLODCVars::BaseDistancesForResimulationMode : DefaultSettings.BaseDistancesForResimulationMode;
 	const float TimeOverDistance = PhysicsReplicationLODCVars::TimeOverDistance > 0.0f ? PhysicsReplicationLODCVars::TimeOverDistance : DefaultSettings.TimeOverDistance;
 
 	for (Chaos::FConstPhysicsObjectHandle FocalParticle : FocalParticles)
@@ -341,13 +425,28 @@ bool FPhysicsReplicationLODAsync::PerformDistanceLOD(const Chaos::FGeometryParti
 			continue;
 		}
 
-		// Check distance towards focal particles
-		const Chaos::FVec3 PosOffset = FocalParticleHandle->GetX() - ParticleHandle.GetX();
-		const float Distance = PosOffset.Size();
+		const float FocalParticleRadius = FocalParticleHandle->LocalBounds().CenterRadius();
+		const Chaos::FVec3 FocalParticleCenter = FocalParticleHandle->WorldSpaceInflatedBounds().Center();
+
+		// Focal particle specific LOD settings
+		const float BaseDistance = MinimumBaseDistance + (FocalParticleRadius * BaseDistanceRadiusMultiplier);
+		const float DistanceForFullPrediction = BaseDistance * BaseDistancesForFullPrediction;
+		const float DistanceForResimulationMode = BaseDistance * BaseDistancesForResimulationMode;
+
+		// Check distance towards focal particles taking the radius of both AABBs into account
+		const Chaos::FVec3 PosOffset = FocalParticleCenter - IslandCenter;
+		const float Distance = FMath::Max(PosOffset.Size() - FocalParticleRadius - IslandRadius, 0.0f);
+
+		// Calculate recommended time and tick alignment from the current timeline
 		float TimeAlignment = FMath::Max((Distance - DistanceForFullPrediction), 0.0f) * TimeOverDistance;
 		TimeAlignment = (TimeAlignment * 0.001f); // Convert from ms to s
 		const float TickAlignment = TimeAlignment / RigidsSolver.GetAsyncDeltaTime();
 		const int32 TickAlignmentDiscrete = FMath::Floor(TickAlignment);
+
+		// Update LodData and keep the highest LOD data
+		LodData.AlignedTime = FMath::Max(LodData.AlignedTime, TimeAlignment);
+		LodData.AlignedFrame = FMath::Max(LodData.AlignedFrame, RigidsSolver.GetCurrentFrame() - TickAlignmentDiscrete);
+		LodData.DataAssigned = true;
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 		if (PhysicsReplicationLODCVars::bDrawDebugEnabled)
@@ -358,20 +457,22 @@ bool FPhysicsReplicationLODAsync::PerformDistanceLOD(const Chaos::FGeometryParti
 
 			FColor DebugColor = FLinearColor::MakeFromHSV8((uint8)FMath::CeilToInt32((255.0f * 0.8f) * LodAlpha), 150, 255).ToFColor(false);
 			DebugColor.A = 255;
-			Chaos::FDebugDrawQueue::GetInstance().DrawDebugDirectionalArrow(ParticleHandle.GetX(), ParticleHandle.GetX() + PosOffset, 1.0f, DebugColor, false, 5, 0, 1.0f);
+			Chaos::FDebugDrawQueue::GetInstance().DrawDebugDirectionalArrow(IslandCenter, FocalParticleCenter, 1.0f, DebugColor, false, -1.0f, 0, 1.0f);
+			Chaos::FDebugDrawQueue::GetInstance().DrawDebugSphere(IslandCenter, IslandRadius, 8, DebugColor, false, -1.0f, 0, 1.0f);
 		}
 #endif
-
-		// Update LodData and keep the highest LOD data
-		LodData.AlignedTime = FMath::Max(LodData.AlignedTime, TimeAlignment);
-		LodData.AlignedFrame = FMath::Max(LodData.AlignedFrame, RigidsSolver.GetCurrentFrame() - TickAlignmentDiscrete);
-		LodData.DataAssigned = true;
 
 		if (Distance <= DistanceForResimulationMode)
 		{
 			LodData.ReplicationMode = EPhysicsReplicationMode::Resimulation;
 			break; // Highest LOD reached, don't check further focal particles
 		}
+	}
+
+	// Cache the LOD data for each island that should use the same LOD
+	for (const Chaos::Private::FPBDIsland* Island : ParticleIslands)
+	{
+		CachedIslandLodData.Add(Island->GetArrayIndex(), LodData);
 	}
 
 	return LodData.DataAssigned;
