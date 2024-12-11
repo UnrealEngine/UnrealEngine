@@ -226,13 +226,10 @@ FString FConfigValue::ExpandValue(const FString& InCollapsedValue)
 	return OutExpandedValue;
 }
 
-void FConfigValue::ExpandValueInternal()
+bool FConfigValue::NeedsToExpandValue()
 {
 	const TCHAR* Dummy;
-	if (FindNextExpansion(*SavedValue, Dummy))
-	{
-		ExpandValue(SavedValue, /* out */ ExpandedValue);
-	}
+	return FindNextExpansion(*SavedValue, Dummy) != nullptr;
 }
 
 bool FConfigValue::CollapseValue(const FString& InExpandedValue, FString& OutCollapsedValue)
