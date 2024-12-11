@@ -588,16 +588,14 @@ void FSkeletalMeshObjectNanite::UpdateSkinWeightBuffer(const TArrayView<const FS
 			const FSkelMeshComponentLODInfo* UpdateLODInfo = InLODInfo.IsValidIndex(LODIndex) ? &InLODInfo[LODIndex] : nullptr;
 			LOD.UpdateSkinWeights(UpdateLODInfo);
 
+			ENQUEUE_RENDER_COMMAND(UpdateSkinCacheSkinWeightBuffer)(UE::RenderCommandPipe::SkeletalMesh,
+				[this](FRHICommandList& RHICmdList)
 			{
 				if (SkinCacheEntryForRayTracing)
 				{
-					ENQUEUE_RENDER_COMMAND(UpdateSkinCacheSkinWeightBuffer)(UE::RenderCommandPipe::SkeletalMesh,
-						[SkinCacheEntryForRayTracing = SkinCacheEntryForRayTracing](FRHICommandList& RHICmdList)
-						{
-							FGPUSkinCache::UpdateSkinWeightBuffer(SkinCacheEntryForRayTracing);
-						});
+					FGPUSkinCache::UpdateSkinWeightBuffer(SkinCacheEntryForRayTracing);
 				}
-			}
+			});
 		}
 	}
 }

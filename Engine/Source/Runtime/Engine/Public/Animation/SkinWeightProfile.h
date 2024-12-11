@@ -117,8 +117,10 @@ struct FRuntimeSkinWeightProfileData
 	friend FArchive& operator<<(FArchive& Ar, FRuntimeSkinWeightProfileData& OverrideData);
 };
 
-struct FSkinweightReadbackData
+struct FSkinWeightReadbackData
 {
+	mutable FCriticalSection Mutex;
+
 	TUniquePtr<FRHIGPUBufferReadback> BufferReadback;
 	TArray<uint8> ReadbackData;
 	uint32 ReadbackFinishedFrameIndex = std::numeric_limits<uint32>::max();
@@ -307,6 +309,6 @@ private:
 	bool bStaticOverridden = false;
 	FSkinWeightProfileStack DefaultProfileStack;
 
-	FSkinweightReadbackData ReadbackData;
+	FSkinWeightReadbackData ReadbackData;
 };
 

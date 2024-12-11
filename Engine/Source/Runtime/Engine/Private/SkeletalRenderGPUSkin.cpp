@@ -553,24 +553,19 @@ void FSkeletalMeshObjectGPUSkin::UpdateSkinWeightBuffer(const TArrayView<const F
 
 			SkelLOD.UpdateSkinWeights(CompLODInfo);
 
-			FGPUSkinCacheEntry* SkinCacheEntryToUpdate = SkinCacheEntry;
-			if (SkinCacheEntryToUpdate)
+			ENQUEUE_RENDER_COMMAND(UpdateSkinCacheSkinWeightBuffer)(UE::RenderCommandPipe::SkeletalMesh,
+				[this](FRHICommandList& RHICmdList)
 			{
-				ENQUEUE_RENDER_COMMAND(UpdateSkinCacheSkinWeightBuffer)(UE::RenderCommandPipe::SkeletalMesh,
-					[SkinCacheEntryToUpdate](FRHICommandList& RHICmdList)
+				if (SkinCacheEntry)
 				{
-					FGPUSkinCache::UpdateSkinWeightBuffer(SkinCacheEntryToUpdate);
-				});
-			}
+					FGPUSkinCache::UpdateSkinWeightBuffer(SkinCacheEntry);
+				}
 
-			if (SkinCacheEntryForRayTracing)
-			{
-				ENQUEUE_RENDER_COMMAND(UpdateSkinCacheSkinWeightBuffer)(UE::RenderCommandPipe::SkeletalMesh,
-					[SkinCacheEntryForRayTracing = SkinCacheEntryForRayTracing](FRHICommandList& RHICmdList)
+				if (SkinCacheEntryForRayTracing)
 				{
 					FGPUSkinCache::UpdateSkinWeightBuffer(SkinCacheEntryForRayTracing);
-				});
-			}
+				}
+			});
 		}
 	}
 
