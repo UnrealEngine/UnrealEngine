@@ -1382,6 +1382,10 @@ static void RenderTranslucencyViewInner(
 			}
 		}
 	}
+	else
+	{
+		InstanceCullingManager.SetDummyCullingParams(GraphBuilder, PassParameters->InstanceCullingDrawParams);
+	}
 
 	if (IsMainTranslucencyPass(TranslucencyPass) && (View.SimpleElementCollector.HasAnyPrimitives() || View.bHasTranslucentViewMeshElements))
 	{
