@@ -3190,7 +3190,7 @@ LiveModule::ErrorType::Enum LiveModule::Update(FileAttributeCache* fileCache, Di
 	}
 	else
 	{
-		linkerCommandLine += linkerPath.c_str();
+		linkerCommandLine = Filesystem::GetFilename(linkerPath.c_str()).GetString();
 	}
 
 	linkerCommandLine += L" @\"";
