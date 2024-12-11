@@ -133,6 +133,7 @@ struct FDataflowConnection
 
 protected:
 	FName Type;
+	FName OriginalType;
 	FName Name;
 	FDataflowNode* OwningNode = nullptr;
 	const FProperty* Property = nullptr;
@@ -172,9 +173,17 @@ protected:
 
 	/** 
 	* Set the concrete type of an anytype connection 
-	* @return true if the typewas effectivelly changed
+	* @return true if the type was effectivelly changed
 	*/
 	DATAFLOWCORE_API bool SetConcreteType(FName InType);
+
+	/**
+	* reset the output to its original type 
+	* no-op for non enytypes types
+	* Anytypes connection will fail if it is already connected or has connected type dependencies
+	* @return true if the change was made 
+	*/
+	DATAFLOWCORE_API bool ResetToOriginalType();
 
 public:
 	FDataflowConnection() {};
@@ -205,6 +214,7 @@ public:
 	}
 
 	FName GetType() const { return Type; }
+	FName GetOriginalType() const { return OriginalType; }
 
 	FGuid GetGuid() const { return Guid; }
 	void SetGuid(FGuid InGuid) { Guid = InGuid; }
@@ -214,6 +224,14 @@ public:
 
 	virtual void* RealAddress() const { ensure(OwningNode);  return (void*)((size_t)OwningNode + (size_t)GetOffset()); };
 	UE::Dataflow::FContextCacheKey CacheKey() const { return GetTypeHash(Guid); };
+
+	/* 
+	* check is this connection can chage type 
+	* case where it cannot are : 
+	*	it is already connected
+	*	it has copnnected type dependencies
+	*/
+	DATAFLOWCORE_API bool IsSafeToTryChangingType() const;
 
 	virtual bool IsConnected() const { return false; }
 	virtual bool AddConnection(FDataflowConnection* In) { return false; };
@@ -227,6 +245,8 @@ public:
 
 	DATAFLOWCORE_API FDataflowConnection& SetTypeDependencyGroup(FName DependencyGroupName);
 	DATAFLOWCORE_API FName GetTypeDependencyGroup() const { return TypeDependencyGroup;	}
+
+	DATAFLOWCORE_API bool IsAnytypeDependencyConnected() const;
 
 	template<class T>
 	bool IsA(const T* InVar) const

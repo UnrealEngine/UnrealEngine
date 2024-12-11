@@ -368,7 +368,7 @@ void UDataflowEdNode::PinConnectionListChanged(UEdGraphPin* Pin)
 					// Add any newly added connections
 					for (const UEdGraphPin* const LinkedCon : Pin->LinkedTo)
 					{
-						const UDataflowEdNode* const LinkedNode = Cast<UDataflowEdNode>(LinkedCon->GetOwningNode());
+						UDataflowEdNode* const LinkedNode = Cast<UDataflowEdNode>(LinkedCon->GetOwningNode());
 						if (ensure(LinkedNode && LinkedNode->IsBound()))
 						{
 							if (const TSharedPtr<FDataflowNode> LinkedDataflowNode = DataflowGraph->FindBaseNode(LinkedNode->GetDataflowNodeGuid()))
@@ -377,13 +377,9 @@ void UDataflowEdNode::PinConnectionListChanged(UEdGraphPin* Pin)
 								{
 									if (ConnectionInput->GetConnectedOutputs().Find(LinkedConOutput) == INDEX_NONE)
 									{
-										const bool bTypeChanged = DataflowNode->TrySetConnectionType(ConnectionInput, LinkedConOutput->GetType());
 										DataflowGraph->Connect(LinkedConOutput, ConnectionInput);
-
-										if (bTypeChanged)
-										{
-											UpdatePinsFromDataflowNode();
-										}
+										UpdatePinsFromDataflowNode();
+										LinkedNode->UpdatePinsFromDataflowNode();
 									}
 								}
 							}

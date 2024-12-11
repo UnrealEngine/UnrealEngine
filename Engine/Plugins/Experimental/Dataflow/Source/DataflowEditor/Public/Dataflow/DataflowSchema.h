@@ -40,6 +40,7 @@ public:
 
 private:
 	static bool CanPinBeConnectedToNode(const UEdGraphPin* Pin, const UE::Dataflow::FFactoryParameters& NodeParameters);
+	static bool CanConnectPins(const UEdGraphPin& OutputPin, const UEdGraphPin& InputPin);
 };
 
 class FDataflowConnectionDrawingPolicy : public FConnectionDrawingPolicy, public FGCObject

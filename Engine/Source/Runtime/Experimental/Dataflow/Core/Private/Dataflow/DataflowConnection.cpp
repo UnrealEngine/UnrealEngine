@@ -4,6 +4,7 @@
 
 #include "Dataflow/DataflowNodeParameters.h"
 #include "Dataflow/DataflowNode.h"
+#include "Dataflow/DataflowAnyTypeRegistry.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DataflowConnection)
 
@@ -12,6 +13,7 @@ const UE::Dataflow::FPin UE::Dataflow::FPin::InvalidPin = { UE::Dataflow::FPin::
 
 FDataflowConnection::FDataflowConnection(UE::Dataflow::FPin::EDirection InDirection, FName InType, FName InName, FDataflowNode* InOwningNode, const FProperty* InProperty, FGuid InGuid)
 	: Type(InType)
+	, OriginalType(InType)
 	, Name(InName)
 	, OwningNode(InOwningNode)
 	, Property(InProperty)
@@ -24,6 +26,7 @@ FDataflowConnection::FDataflowConnection(UE::Dataflow::FPin::EDirection InDirect
 
 FDataflowConnection::FDataflowConnection(UE::Dataflow::FPin::EDirection InDirection, const UE::Dataflow::FConnectionParameters& Params)
 	: Type(Params.Type)
+	, OriginalType(Params.Type)
 	, Name(Params.Name)
 	, OwningNode(Params.Owner)
 	, Property(Params.Property)
@@ -35,21 +38,23 @@ FDataflowConnection::FDataflowConnection(UE::Dataflow::FPin::EDirection InDirect
 }
 
 void FDataflowConnection::InitFromType()
-{
-	bIsAnyType = false;
-	bHasConcreteType = true;
+{	
+	bIsAnyType = FDataflowConnection::IsAnyType(Type);
+	bHasConcreteType = !bIsAnyType;
+#if WITH_EDITOR
 	if (Property && Property->GetClass()->IsChildOf(FStructProperty::StaticClass()))
 	{
 		if (const FStructProperty* StructProperty = CastField<FStructProperty>(Property))
 		{
-			if (StructProperty->Struct->IsChildOf<FDataflowAnyType>())
-			{
-				Type = FDataflowAnyType::TypeName;
-				bIsAnyType = true;
-				bHasConcreteType = false;
-			}
+			const bool bInheritsFromAnyType = StructProperty->Struct->IsChildOf<FDataflowAnyType>();
+			ensure(bIsAnyType == bInheritsFromAnyType);
 		}
 	}
+	else
+	{
+		ensure(bIsAnyType == false);
+	}
+#endif
 }
 
 bool FDataflowConnection::IsOwningNodeEnabled() const
@@ -74,7 +79,7 @@ uint32 FDataflowConnection::GetOwningNodeValueHash() const
 
 bool FDataflowConnection::IsAnyType(const FName& InType)
 {
-	return (InType == FDataflowAnyType::TypeName);
+	return UE::Dataflow::FAnyTypesRegistry::IsAnyTypeStatic(InType);
 }
 
 void FDataflowConnection::SetAsAnyType(bool bAnyType, const FName& ConcreteType)
@@ -89,12 +94,13 @@ void FDataflowConnection::SetAsAnyType(bool bAnyType, const FName& ConcreteType)
 
 bool FDataflowConnection::SupportsType(FName InType) const
 {
+	// Incoming anytypes are not supported ( they need to be concrete types )
 	if (IsAnyType(InType))
 	{
 		return false;
 	}
 	// resort to policy only if the concrete type is not defined ( case of anytype connection )
-	if (bIsAnyType && !bHasConcreteType)
+	if (bIsAnyType)
 	{
 		return TypePolicy ? TypePolicy->SupportsType(InType) : true;
 	}
@@ -116,15 +122,67 @@ bool FDataflowConnection::IsExtendedType(FName InType) const
 	return (InType.ToString().StartsWith(Type.ToString() + "<"));
 }
 
+bool FDataflowConnection::IsSafeToTryChangingType() const
+{
+	if (!IsAnyType())
+	{
+		return false;
+	}
+	if (IsConnected())
+	{
+		return false;
+	}
+	if (IsAnytypeDependencyConnected())
+	{
+		return false;
+	}
+	return true;
+}
+
+bool FDataflowConnection::ResetToOriginalType()
+{
+	if (!IsAnyType())
+	{
+		// non any type simply have Type == OriginalType
+		return true;
+	}
+
+	if (IsSafeToTryChangingType())
+	{
+		Type = OriginalType;
+		bHasConcreteType = false;
+		return true;
+	}
+
+	return false;
+}
+
+bool FDataflowConnection::IsAnytypeDependencyConnected() const
+{
+	if (OwningNode && !TypeDependencyGroup.IsNone())
+	{
+		return OwningNode->IsAnytypeDependencyConnected(TypeDependencyGroup);
+	}
+	return false;
+}
+
 bool FDataflowConnection::SetConcreteType(FName InType)
 {
 	// Can only change from AnyType to a concrete type
 	if (Type != InType)
 	{
+		// special case when fixing types from Array to Array<
 		const bool bExtendedType = IsExtendedType(InType);
-		if (ensure(!bHasConcreteType || bExtendedType))
+		if (bExtendedType)
 		{
-			if (ensure(bExtendedType || SupportsType(InType)))
+			Type = InType;
+			bHasConcreteType = true;
+			return true;
+		}
+		// standard case: make sure we are safe to change and that this type is supported
+		if (ensure(IsSafeToTryChangingType()))
+		{
+			if (ensure(SupportsType(InType)))
 			{
 				Type = InType;
 				bHasConcreteType = true;

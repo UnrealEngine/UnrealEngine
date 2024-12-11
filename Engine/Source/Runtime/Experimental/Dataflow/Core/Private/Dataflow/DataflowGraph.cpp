@@ -7,6 +7,7 @@
 #include "Dataflow/DataflowNodeFactory.h"
 #include "Logging/LogMacros.h"
 #include "Dataflow/DataflowArchive.h"
+#include "Dataflow/DataflowAnyTypeRegistry.h"
 #include "UObject/UE5MainStreamObjectVersion.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
 
@@ -111,40 +112,173 @@ namespace UE::Dataflow
 		}
 	}
 
+	namespace Private
+	{
+		FString GetConnectionFullName(const FDataflowConnection& Connection)
+		{
+			static const FName InvalidName("Invalid");
+
+			const FName NodeName = Connection.GetOwningNode()
+				? Connection.GetOwningNode()->GetName()
+				: InvalidName;
+			const FName ConnectionName = Connection.GetName();
+
+			return FString::Format(TEXT("{0}:{1}"), { NodeName.ToString(), ConnectionName.ToString() });
+		}
+
+		FLink MakeConnectionLink(FDataflowOutput& Output, FDataflowInput& Input)
+		{
+			return FLink(
+				Output.GetOwningNode()->GetGuid(),
+				Output.GetGuid(),
+				Input.GetOwningNode()->GetGuid(),
+				Input.GetGuid()
+			);
+		}
+	}
+
+	bool FGraph::CanConnect(const FDataflowOutput& Output, const FDataflowInput& Input) const
+	{
+		return (GetConnectType(Output, Input) != EConnectType::REJECTED);
+	}
+
+	FGraph::EConnectType FGraph::GetConnectType(const FDataflowOutput& Output, const FDataflowInput& Input) const
+	{
+		// Direct concrete type match 
+		const bool bAreStrictlyTheSameType = (Output.GetType() == Input.GetType());
+		const bool bBothHaveConcreteType = (Output.HasConcreteType() && Input.HasConcreteType());
+		if (bAreStrictlyTheSameType && bBothHaveConcreteType)
+		{
+			return EConnectType::DIRECT;
+		}
+
+		// both are unassigned anytypes 
+		const bool bIsInputUnassignedAnyType = Input.IsAnyType() && !Input.HasConcreteType();
+		const bool bIsOutputUnassignedAnyType = Output.IsAnyType() && !Output.HasConcreteType();
+		if (bIsInputUnassignedAnyType && bIsOutputUnassignedAnyType)
+		{
+			// todo(dataflow) currently unsupported by could be in the future by promoting both input and output 
+			//				  using their default values if available
+			return EConnectType::REJECTED;
+		}
+
+		// in case where both are anytypes but only one has concrete type 
+		// we want to favor the unassigned one to be promoted
+		const bool bFavorInputPromotion = 
+			(bIsInputUnassignedAnyType && Output.IsAnyType() && Output.HasConcreteType())
+			|| (Input.IsAnyType() && !Output.IsAnyType() && Output.HasConcreteType())
+			;
+
+		const bool bCanChangeInput = Input.IsAnyType() && Output.HasConcreteType();
+		if (bCanChangeInput)
+		{
+			// Already connected input or type dependencies must be rejected
+			// todo(dataflow) : the input being connected rule could be relaxed in the future 
+			//					because inputs are always connected to a single output
+			if (!Input.IsSafeToTryChangingType())
+			{
+				return EConnectType::REJECTED;
+			}
+
+			const bool bWouldBeCompatible = UE::Dataflow::FAnyTypesRegistry::AreTypesCompatibleStatic(Output.GetType(), Input.GetOriginalType());
+			if (bWouldBeCompatible)
+			{
+				return EConnectType::INPUT_PROMOTION;
+			}
+		}
+
+		const bool bCanChangeOutput = Output.IsAnyType() && Input.HasConcreteType();
+		if (Output.IsAnyType())
+		{
+			// Already connected output or type dependencies must be rejected
+			// because a output can be connected to multiple output 
+			if (!Output.IsSafeToTryChangingType())
+			{
+				return EConnectType::REJECTED;
+			}
+
+			const bool bWouldBeCompatible = UE::Dataflow::FAnyTypesRegistry::AreTypesCompatibleStatic(Input.GetType(), Output.GetOriginalType());
+			if (bWouldBeCompatible)
+			{
+				return EConnectType::OUTPUT_PROMOTION;
+			}
+		}
+
+		return EConnectType::REJECTED;
+
+	}
 
 	void FGraph::Connect(FDataflowOutput* OutputConnection, FDataflowInput* InputConnection)
 	{
 		if (ensure(OutputConnection && InputConnection))
 		{
-			FDataflowOutput* const OldOutputConnection = InputConnection->GetConnection();
-			if (OldOutputConnection != OutputConnection)
-			{
-				if (OldOutputConnection)
-				{
-					UE_LOG(LogChaosDataflow, Verbose, TEXT("FGraph::Connect(): Disconnecting output [%s:%s] from input [%s:%s]"),
-						OldOutputConnection && OldOutputConnection->GetOwningNode() ? *OldOutputConnection->GetOwningNode()->GetName().ToString() : TEXT("Invalid"),
-						OldOutputConnection ? *OldOutputConnection->GetName().ToString() : TEXT("Invalid"),
-						InputConnection->GetOwningNode() ? *InputConnection->GetOwningNode()->GetName().ToString() : TEXT("Invalid"),
-						*InputConnection->GetName().ToString());
-					// Note: Do not remove the expired connection from the input to avoid an unnecessary invalidation.
-					//       Simply clobber it with calling AddConnection() on the input instead.
-					OldOutputConnection->RemoveConnection(InputConnection);
-					Connections.RemoveSwap(FLink(
-						OldOutputConnection->GetOwningNode()->GetGuid(), OldOutputConnection->GetGuid(),
-						InputConnection->GetOwningNode()->GetGuid(), InputConnection->GetGuid()));
-				}
-				UE_LOG(LogChaosDataflow, Verbose, TEXT("FGraph::Connect(): Connecting output [%s:%s] to input [%s:%s]"),
-					OutputConnection->GetOwningNode() ? *OutputConnection->GetOwningNode()->GetName().ToString() : TEXT("Invalid"),
-					*OutputConnection->GetName().ToString(),
-					InputConnection->GetOwningNode() ? *InputConnection->GetOwningNode()->GetName().ToString() : TEXT("Invalid"),
-					*InputConnection->GetName().ToString());
-				OutputConnection->AddConnection(InputConnection);
-				InputConnection->AddConnection(OutputConnection);
-				Connections.Add(FLink(
-					OutputConnection->GetOwningNode()->GetGuid(), OutputConnection->GetGuid(),
-					InputConnection->GetOwningNode()->GetGuid(), InputConnection->GetGuid()));
-			}
+			Connect(*OutputConnection, *InputConnection);
 		}
+	}
+
+	bool FGraph::Connect(FDataflowOutput& Output, FDataflowInput& Input)
+	{
+		const EConnectType ConnectType = GetConnectType(Output, Input);
+		if (ConnectType == EConnectType::REJECTED)
+		{
+			UE_LOG(LogChaosDataflow, Error, TEXT("FGraph::Connect(): failed to connect output [%s] from input [%s] - incompatible types"),
+				*Private::GetConnectionFullName(Output),
+				*Private::GetConnectionFullName(Input)
+			);
+			return false;
+		}
+
+		if (ConnectType == EConnectType::INPUT_PROMOTION)
+		{
+			UE_LOG(LogChaosDataflow, Verbose, TEXT("FGraph::Connect(): updating input [%s] type to match output [%s] type (%s)"),
+				*Private::GetConnectionFullName(Output),
+				*Private::GetConnectionFullName(Input),
+				*Output.GetType().ToString()
+			);
+			Input.ResetToOriginalType();
+			//Input.OwningNode->NotifyConnectionTypeChanged(&Input);
+			Input.SetConcreteType(Output.GetType());
+			Input.OwningNode->NotifyConnectionTypeChanged(&Input);
+		}
+		else if (ConnectType == EConnectType::OUTPUT_PROMOTION)
+		{
+			UE_LOG(LogChaosDataflow, Verbose, TEXT("FGraph::Connect(): updating output [%s] type to match input [%s] type (%s)"),
+				*Private::GetConnectionFullName(Output),
+				*Private::GetConnectionFullName(Input),
+				*Input.GetType().ToString()
+			);
+			Output.ResetToOriginalType();
+			//Output.OwningNode->NotifyConnectionTypeChanged(&Output);
+			Output.SetConcreteType(Input.GetType());
+			Output.OwningNode->NotifyConnectionTypeChanged(&Output);
+		}
+
+		FDataflowOutput* const OldOutput = Input.GetConnection();
+		if (OldOutput != &Output)
+		{
+			if (OldOutput)
+			{
+				UE_LOG(LogChaosDataflow, Verbose, TEXT("FGraph::Connect(): Disconnecting output [%s] from input [%s]"), 
+					*Private::GetConnectionFullName(*OldOutput), 
+					*Private::GetConnectionFullName(Input)
+				);
+
+				// Note: Do not remove the expired connection from the input to avoid an unnecessary invalidation.
+				//       Simply clobber it with calling AddConnection() on the input instead.
+				OldOutput->RemoveConnection(&Input);
+				Connections.RemoveSwap(Private::MakeConnectionLink(*OldOutput, Input));
+			}
+
+			UE_LOG(LogChaosDataflow, Verbose, TEXT("FGraph::Connect(): Connecting output [%s] to input [%s]"),
+				*Private::GetConnectionFullName(Output),
+				*Private::GetConnectionFullName(Input)
+			);
+
+			Output.AddConnection(&Input);
+			Input.AddConnection(&Output);
+			Connections.Add(Private::MakeConnectionLink(Output, Input));
+		}
+		return true;
 	}
 
 	void FGraph::Disconnect(FDataflowOutput* OutputConnection, FDataflowInput* InputConnection)

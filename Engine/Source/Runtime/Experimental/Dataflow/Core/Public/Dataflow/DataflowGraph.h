@@ -172,6 +172,18 @@ namespace UE::Dataflow
 		DATAFLOWCORE_API void ClearConnections(FDataflowInput* Input);
 		DATAFLOWCORE_API void ClearConnections(FDataflowOutput* Output);
 
+		enum class EConnectType : uint8
+		{
+			REJECTED = 0,
+			DIRECT, // both are already compatible
+			INPUT_PROMOTION, // input can be changed to adapt the output type
+			OUTPUT_PROMOTION, // output can be changed to adapt the input type
+		};
+
+		DATAFLOWCORE_API bool CanConnect(const FDataflowOutput& Output, const FDataflowInput& Input) const;
+		DATAFLOWCORE_API EConnectType GetConnectType(const FDataflowOutput& Output, const FDataflowInput& Input) const;
+		DATAFLOWCORE_API bool Connect(FDataflowOutput& Output, FDataflowInput& Input);
+
 		DATAFLOWCORE_API void Connect(FDataflowOutput* OutputConnection, FDataflowInput* InputConnection);
 		DATAFLOWCORE_API void Disconnect(FDataflowOutput* OutputConnection, FDataflowInput* InputConnection);
 

@@ -101,11 +101,14 @@ bool UDataflowSchema::CanPinBeConnectedToNode(const UEdGraphPin* Pin, const UE::
 	{
 		// get the type from the dataflow input/output as the pin type may not be precise enough when using anytypes
 		TSharedPtr<const FDataflowNode> DataflowNode;
+		TSharedPtr<const UE::Dataflow::FGraph> DataflowGraph;
 		if (UDataflowEdNode* EdNode = Cast<UDataflowEdNode>(Pin->GetOwningNode()))
 		{
 			DataflowNode = EdNode->GetDataflowNode();
+			DataflowGraph = EdNode->GetDataflowGraph();
 		}
-		if (DataflowNode)
+
+		if (DataflowNode && DataflowGraph)
 		{
 			if (Pin->Direction == EEdGraphPinDirection::EGPD_Output)
 			{
@@ -114,10 +117,7 @@ bool UDataflowSchema::CanPinBeConnectedToNode(const UEdGraphPin* Pin, const UE::
 					const TArray<FDataflowInput*> Inputs = NodeParameters.DefaultNodeObject->GetInputs();
 					for (const FDataflowInput* Input : Inputs)
 					{
-						if (Input && (
-							Input->SupportsType(PinOutput->GetType()) || 
-							PinOutput->SupportsType(Input->GetType())
-							))
+						if (Input && DataflowGraph->CanConnect(*PinOutput, *Input))
 						{
 							return true;
 						}
@@ -131,10 +131,7 @@ bool UDataflowSchema::CanPinBeConnectedToNode(const UEdGraphPin* Pin, const UE::
 					const TArray<FDataflowOutput*> Outputs = NodeParameters.DefaultNodeObject->GetOutputs();
 					for (const FDataflowOutput* Output : Outputs)
 					{
-						if (Output && (
-							Output->SupportsType(PinInput->GetType()) ||
-							PinInput->SupportsType(Output->GetType())
-							))
+						if (Output && DataflowGraph->CanConnect(*Output, *PinInput))
 						{
 							return true;
 						}
@@ -216,6 +213,36 @@ bool HasLoopIfConnected(const UEdGraphNode* FromNode, const UEdGraphNode* ToNode
 	return false;
 }
 
+bool UDataflowSchema::CanConnectPins(const UEdGraphPin& OutputPin, const UEdGraphPin& InputPin)
+{
+	if (ensure(
+		OutputPin.Direction == EEdGraphPinDirection::EGPD_Output
+		&& InputPin.Direction == EEdGraphPinDirection::EGPD_Input
+		))
+	{
+		UDataflowEdNode* EdOutputNode = Cast<UDataflowEdNode>(OutputPin.GetOwningNode());
+		UDataflowEdNode* EdInputNode = Cast<UDataflowEdNode>(InputPin.GetOwningNode());
+		if (EdOutputNode && EdInputNode)
+		{
+			if (EdOutputNode->DataflowGraph && EdInputNode->DataflowGraph)
+			{
+				TSharedPtr<const FDataflowNode> OutputNode = EdOutputNode->GetDataflowNode();
+				TSharedPtr<const FDataflowNode> InputNode = EdInputNode->GetDataflowNode();
+				if (OutputNode && InputNode)
+				{
+					const FDataflowOutput* Output = OutputNode->FindOutput(OutputPin.PinName);
+					const FDataflowInput* Input = InputNode->FindInput(InputPin.PinName);
+					if (Output && Input)
+					{
+						return EdOutputNode->DataflowGraph->CanConnect(*Output, *Input);
+					}
+				}
+			}
+		}
+	}
+	return false;
+}
+
 const FPinConnectionResponse UDataflowSchema::CanCreateConnection(const UEdGraphPin* InPinA, const UEdGraphPin* InPinB) const
 {
 	bool bSwapped = false;
@@ -238,9 +265,7 @@ const FPinConnectionResponse UDataflowSchema::CanCreateConnection(const UEdGraph
 
 			if (EdNodeA && EdNodeB && (EdNodeA != EdNodeB))
 			{
-				const bool AIsCompatibleWithB = EdNodeA->PinIsCompatibleWithType(*PinA, PinB->PinType);
-				const bool BIsCompatibleWithA = EdNodeB->PinIsCompatibleWithType(*PinB, PinA->PinType);
-				if (AIsCompatibleWithB || BIsCompatibleWithA)
+				if (CanConnectPins(*PinA, *PinB))
 				{
 					// cycle checking on connect
 					if (!HasLoopIfConnected(EdNodeA, EdNodeB))
