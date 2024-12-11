@@ -34,6 +34,7 @@ public:
 	SLATE_BEGIN_ARGS(SBoneTreeMenu)
 		: _bShowVirtualBones(true)
 		, _bShowSocket(false)
+		, _bShowNone(false)
 		, _OnGetReferenceSkeleton()
 		, _OnBoneSelectionChanged()
 		, _OnGetSocketList()
@@ -42,6 +43,7 @@ public:
 		SLATE_ARGUMENT(FText, Title)
 		SLATE_ARGUMENT(bool, bShowVirtualBones)
 		SLATE_ARGUMENT(bool, bShowSocket)
+		SLATE_ARGUMENT(bool, bShowNone)
 		SLATE_ARGUMENT(FName, SelectedBone)
 		SLATE_EVENT(FGetReferenceSkeleton, OnGetReferenceSkeleton)
 		SLATE_EVENT(FOnBoneSelectionChanged, OnBoneSelectionChanged)
@@ -101,6 +103,7 @@ private:
 
 	bool bShowVirtualBones;
 	bool bShowSocket;
+	bool bShowNone;
 };
 
 class PERSONA_API SBoneSelectionWidget : public SCompoundWidget
@@ -110,6 +113,7 @@ public:
 	SLATE_BEGIN_ARGS( SBoneSelectionWidget )
 		: _bShowSocket(false)
 		, _bShowVirtualBones(true)
+		, _bShowNone(false)
 		, _OnBoneSelectionChanged()
 		, _OnGetSelectedBone()
 		, _OnGetReferenceSkeleton()
@@ -120,6 +124,9 @@ public:
 
 		/** Should show skeletons virtual bones in tree */
 		SLATE_ARGUMENT(bool, bShowVirtualBones)
+
+		/** Whether or not to show 'None' as a selectable bone name */
+		SLATE_ARGUMENT(bool, bShowNone)
 
 		/** set selected bone name */
 		SLATE_EVENT(FOnBoneSelectionChanged, OnBoneSelectionChanged);
@@ -164,6 +171,7 @@ private:
 	FGetSocketList			OnGetSocketList;
 	bool bShowSocket;
 	bool bShowVirtualBones;
+	bool bShowNone;
 
 	// Cache supplied tooltip
 	FText SuppliedToolTip;

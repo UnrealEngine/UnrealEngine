@@ -20,6 +20,7 @@ void SBoneTreeMenu::Construct(const FArguments& InArgs)
 	OnGetSocketListDelegate = InArgs._OnGetSocketList;
 	bShowVirtualBones = InArgs._bShowVirtualBones;
 	bShowSocket = InArgs._bShowSocket;
+	bShowNone = InArgs._bShowNone;
 
 	FText TitleToUse = !InArgs._Title.IsEmpty() ? InArgs._Title  : LOCTEXT("BonePickerTitle", "Select...");
 
@@ -138,6 +139,13 @@ void SBoneTreeMenu::RebuildBoneList(const FName& SelectedBone)
 	SkeletonTreeInfo.Empty();
 	SkeletonTreeInfoFlat.Empty();
 
+	if (bShowNone)
+	{
+		TSharedRef<FBoneNameInfo> NoneBoneInfo = MakeShared<FBoneNameInfo>(NAME_None);
+		SkeletonTreeInfo.Add(NoneBoneInfo);
+		SkeletonTreeInfoFlat.Add(NoneBoneInfo);
+	}
+
 	if (ensure(OnGetReferenceSkeletonDelegate.IsBound()))
 	{
 		const FReferenceSkeleton& RefSkeleton = OnGetReferenceSkeletonDelegate.Execute();
@@ -254,6 +262,7 @@ void SBoneSelectionWidget::Construct(const FArguments& InArgs)
 	OnGetSocketList = InArgs._OnGetSocketList;
 	bShowSocket = InArgs._bShowSocket;
 	bShowVirtualBones = InArgs._bShowVirtualBones;
+	bShowNone = InArgs._bShowNone;
 
 	SuppliedToolTip = InArgs._ToolTipText.Get();
 
@@ -286,6 +295,7 @@ TSharedRef<SWidget> SBoneSelectionWidget::CreateSkeletonWidgetMenu()
 		.OnGetReferenceSkeleton(OnGetReferenceSkeleton)
 		.OnGetSocketList(OnGetSocketList)
 		.bShowSocket(bShowSocket)
+		.bShowNone(bShowNone)
 		.SelectedBone(CurrentBoneName)
 		.bShowVirtualBones(bShowVirtualBones);
 

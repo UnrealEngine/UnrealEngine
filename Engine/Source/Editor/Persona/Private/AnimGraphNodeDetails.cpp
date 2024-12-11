@@ -530,6 +530,7 @@ void FBoneReferenceCustomization::CustomizeHeader( TSharedRef<IPropertyHandle> S
 		+ SWidgetSwitcher::Slot()
 		[
 			SNew(SBoneSelectionWidget)
+			.bShowNone(true)
 			.ToolTipText(StructPropertyHandle->GetToolTipText())
 			.OnBoneSelectionChanged(this, &FBoneReferenceCustomization::OnBoneSelectionChanged)
 			.OnGetSelectedBone(this, &FBoneReferenceCustomization::GetSelectedBone)
@@ -713,6 +714,7 @@ void FBoneSocketTargetCustomization::CustomizeHeader(TSharedRef<IPropertyHandle>
 			SNew(SBoneSelectionWidget)
 			.ToolTipText(StructPropertyHandle->GetToolTipText())
 			.bShowSocket(true)
+			.bShowNone(true)
 			.OnBoneSelectionChanged(this, &FBoneSocketTargetCustomization::OnBoneSelectionChanged)
 			.OnGetSelectedBone(this, &FBoneSocketTargetCustomization::GetSelectedBone)
 			.OnGetReferenceSkeleton(this, &FBoneReferenceCustomization::GetReferenceSkeleton)
