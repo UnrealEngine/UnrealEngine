@@ -29,11 +29,13 @@
 
 DECLARE_GPU_STAT(RayTracingDebug);
 
-static TAutoConsoleVariable<FString> CVarRayTracingVisualize(
+static FName GRayTracingVisualizeMode = NAME_None;
+static FAutoConsoleVariableRef CVarRayTracingVisualize(
 	TEXT("r.RayTracing.Visualize"),
-	TEXT(""),
-	TEXT("Sets the ray tracing debug visualization mode (default = None - Driven by viewport menu) .\n")
-	);
+	GRayTracingVisualizeMode,
+	TEXT("Sets the ray tracing debug visualization mode (default = None - Driven by viewport menu) .\n"),
+	ECVF_RenderThreadSafe
+);
 
 static FAutoConsoleVariableDeprecated CVarRayTracingDebugMode_Deprecated(TEXT("r.RayTracing.DebugVisualizationMode"), TEXT("r.RayTracing.Visualize"), TEXT("5.6"));
 
@@ -1376,16 +1378,11 @@ static void DrawInstanceOverlap(FRDGBuilder& GraphBuilder, const FScene* Scene, 
 
 static uint32 GetRaytracingDebugViewMode(const FSceneView& View)
 {
-	const FRayTracingVisualizationData& VisualizationData = GetRayTracingVisualizationData();
-
-	FString ConsoleViewMode = CVarRayTracingVisualize.GetValueOnAnyThread();
-	if (!ConsoleViewMode.IsEmpty())
+	check(IsInParallelRenderingThread());
+	FName CurrentMode = GRayTracingVisualizeMode != NAME_None ? GRayTracingVisualizeMode : View.CurrentRayTracingDebugVisualizationMode;
+	if (CurrentMode != NAME_None)
 	{
-		return  VisualizationData.GetModeID(FName(*ConsoleViewMode));
-	}
-	else if (View.CurrentRayTracingDebugVisualizationMode != NAME_None)
-	{
-		return VisualizationData.GetModeID(View.CurrentRayTracingDebugVisualizationMode);
+		return GetRayTracingVisualizationData().GetModeID(CurrentMode);
 	}
 	// Set useful default value
 	return RAY_TRACING_DEBUG_VIZ_BARYCENTRICS;
@@ -1393,16 +1390,11 @@ static uint32 GetRaytracingDebugViewMode(const FSceneView& View)
 
 bool RaytracingDebugViewModeNeedsTonemapping(const FSceneView& View)
 {
-	const FRayTracingVisualizationData& VisualizationData = GetRayTracingVisualizationData();
-
-	FString ConsoleViewMode = CVarRayTracingVisualize.GetValueOnRenderThread();
-	if (!ConsoleViewMode.IsEmpty())
+	check(IsInParallelRenderingThread());
+	FName CurrentMode = GRayTracingVisualizeMode != NAME_None ? GRayTracingVisualizeMode : View.CurrentRayTracingDebugVisualizationMode;
+	if (CurrentMode != NAME_None)
 	{
-		return VisualizationData.GetModeTonemapped(FName(*ConsoleViewMode));
-	}
-	else if (View.CurrentRayTracingDebugVisualizationMode != NAME_None)
-	{
-		return VisualizationData.GetModeTonemapped(View.CurrentRayTracingDebugVisualizationMode);
+		return GetRayTracingVisualizationData().GetModeTonemapped(CurrentMode);
 	}
 	// unknown mode, assume no tone-mapping is needed
 	return false;

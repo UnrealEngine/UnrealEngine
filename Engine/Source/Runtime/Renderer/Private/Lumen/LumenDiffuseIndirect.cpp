@@ -282,7 +282,8 @@ bool ShouldRenderLumenDiffuseGI(const FScene* Scene, const FSceneView& View, boo
 		&& CVarLumenGlobalIllumination.GetValueOnAnyThread()
 		&& View.Family->EngineShowFlags.GlobalIllumination 
 		&& View.Family->EngineShowFlags.LumenGlobalIllumination
-		&& !HasRayTracedOverlay(*View.Family)
+		&& !View.Family->EngineShowFlags.PathTracing
+		&& !View.Family->EngineShowFlags.RayTracingDebug
 		&& (bSkipTracingDataCheck || Lumen::UseHardwareRayTracedScreenProbeGather(*View.Family) || Lumen::IsSoftwareRayTracingSupported());
 }
 
