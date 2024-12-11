@@ -84,7 +84,7 @@ static TAutoConsoleVariable<int32> CVarMegaLightsTemporal(
 
 static TAutoConsoleVariable<int32> CVarMegaLightsTemporalMinFramesAccumulatedForHistoryMiss(
 	TEXT("r.MegaLights.Temporal.MinFramesAccumulatedForHistoryMiss"),
-	1,
+	4,
 	TEXT("Minimal amount of history length when reducing history length due to a history miss. Higher values than 1 soften and slowdown transitions."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
@@ -234,6 +234,13 @@ static TAutoConsoleVariable<int32> CVarMegaLightsIESProfiles(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<int32> CVarMegaLightsDirectionalLights(
+	TEXT("r.MegaLights.DirectionalLights"),
+	0,
+	TEXT("Whether to support directional lights."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
 static TAutoConsoleVariable<int32> CVarMegaLightsVolume(
 	TEXT("r.MegaLights.Volume"),
 	1,
@@ -290,13 +297,6 @@ static TAutoConsoleVariable<int32> CVarMegaLightsVolumeDebugSliceIndex(
 	16,
 	TEXT("Which volume slice to visualize."),
 	ECVF_RenderThreadSafe);
-
-static TAutoConsoleVariable<int32> CVarMegaLightsDirectionalLights(
-	TEXT("r.MegaLights.DirectionalLights"),
-	0,
-	TEXT("Whether to support directional lights."),
-	ECVF_Scalability | ECVF_RenderThreadSafe
-);
 
 // Rendering project setting
 int32 GMegaLightsDefaultShadowMethod = 0;
@@ -1667,7 +1667,7 @@ void FDeferredShadingSceneRenderer::RenderMegaLights(FRDGBuilder& GraphBuilder, 
 
 				FComputeShaderUtils::AddPass(
 					GraphBuilder,
-					RDG_EVENT_NAME("GenerateSamples SamplesPerPixel:%dx%d TileType:%s", NumSamplesPerPixel2d.X, NumSamplesPerPixel2d.Y, MegaLights::GetTileTypeString((MegaLights::ETileType)TileType)),
+					RDG_EVENT_NAME("GenerateSamples DownsampleFactor:%d SamplesPerPixel:%dx%d TileType:%s", DownsampleFactor, NumSamplesPerPixel2d.X, NumSamplesPerPixel2d.Y, MegaLights::GetTileTypeString((MegaLights::ETileType)TileType)),
 					ComputeShader,
 					PassParameters,
 					DownsampledTileIndirectArgs,
@@ -1700,7 +1700,7 @@ void FDeferredShadingSceneRenderer::RenderMegaLights(FRDGBuilder& GraphBuilder, 
 
 				FComputeShaderUtils::AddPass(
 					GraphBuilder,
-					RDG_EVENT_NAME("VolumeGenerateSamples"),
+					RDG_EVENT_NAME("VolumeGenerateSamples SamplesPerVoxel:%dx%dx%d", NumSamplesPerVoxel3d.X, NumSamplesPerVoxel3d.Y, NumSamplesPerVoxel3d.Z),
 					ComputeShader,
 					PassParameters,
 					GroupCount);
