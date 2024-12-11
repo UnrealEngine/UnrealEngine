@@ -23,6 +23,10 @@ FSessionInstanceInfo::FSessionInstanceInfo(const FGuid& InInstanceId, const TSha
 		.Handling<FSessionServiceLog>(this, &FSessionInstanceInfo::HandleSessionLogMessage);
 }
 
+FSessionInstanceInfo::~FSessionInstanceInfo()
+{
+	FMessageEndpoint::SafeRelease(MessageEndpoint);
+}
 
 /* FSessionInstanceInfo interface
  *****************************************************************************/

@@ -26,6 +26,9 @@ public:
 
 	/** Default constructor. */
 	FSessionInstanceInfo() { }
+	
+	/** Destructor. */
+	virtual ~FSessionInstanceInfo();
 
 	/**
 	 * Creates and initializes a new instance.
