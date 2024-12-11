@@ -11,7 +11,7 @@
 #include <stdint.h>
 
 // BEGIN EPIC MOD
-#define JPGD_NORETURN UE_NORETURN
+#define JPGD_NORETURN [[noreturn]]
 // END EPIC MOD
 
 #define JPGD_HUFF_TREE_MAX_LENGTH 512
