@@ -460,7 +460,7 @@ void MainThreadCall(dispatch_block_t Block, bool const bWait, NSString* WaitMode
 {
 	if ( [NSThread mainThread] != [NSThread currentThread] )
 	{
-		if (CVarMacCocoaThreadIgnoreWaitMode.GetValueOnAnyThread())
+		if (bWait && CVarMacCocoaThreadIgnoreWaitMode.GetValueOnAnyThread())
 		{
 			WaitMode = NSDefaultRunLoopMode;
 		}
