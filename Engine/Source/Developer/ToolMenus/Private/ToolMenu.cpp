@@ -266,7 +266,13 @@ FToolMenuSection& UToolMenu::AddSection(const FName SectionName, const TAttribut
 	return NewSection;
 }
 
-void UToolMenu::AddSectionScript(const FName SectionName, const FText& InLabel, const FName InsertName, const EToolMenuInsertType InsertType)
+void UToolMenu::AddSectionScript(
+	const FName SectionName,
+	const FText& InLabel,
+	const FName InsertName,
+	const EToolMenuInsertType InsertType,
+	EToolMenuSectionAlign Alignment
+)
 {
 	FToolMenuSection& Section = FindOrAddSection(SectionName);
 
@@ -279,6 +285,8 @@ void UToolMenu::AddSectionScript(const FName SectionName, const FText& InLabel, 
 	{
 		Section.InsertPosition = FToolMenuInsert(InsertName, InsertType);
 	}
+
+	Section.Alignment = Alignment;
 }
 
 void UToolMenu::AddDynamicSectionScript(const FName SectionName, UToolMenuSectionDynamic* InObject)

@@ -31,7 +31,13 @@ public:
 	void InitMenu(const FToolMenuOwner Owner, FName Name, FName Parent = NAME_None, EMultiBoxType Type = EMultiBoxType::Menu);
 
 	UFUNCTION(BlueprintCallable, Category = "Tool Menus", meta = ( ScriptName = "AddSection", DisplayName = "Add Section", AutoCreateRefTerm = "Label", AdvancedDisplay = "InsertName,InsertType" ))
-	void AddSectionScript(const FName SectionName, const FText& Label = FText(), const FName InsertName = NAME_None, const EToolMenuInsertType InsertType = EToolMenuInsertType::Default);
+	void AddSectionScript(
+		const FName SectionName,
+		const FText& Label = FText(),
+		const FName InsertName = NAME_None,
+		const EToolMenuInsertType InsertType = EToolMenuInsertType::Default,
+		const EToolMenuSectionAlign Alignment = EToolMenuSectionAlign::Default
+	);
 
 	UFUNCTION(BlueprintCallable, Category = "Tool Menus", meta = ( ScriptName = "AddDynamicSection", DisplayName = "Add Dynamic Section" ))
 	void AddDynamicSectionScript(const FName SectionName, UToolMenuSectionDynamic* Object);
