@@ -1406,7 +1406,7 @@ float FCustomizableObjectInstanceDescriptor::GetFloatParameterSelectedOption(con
 	const int32 ParameterIndexInObject = CustomizableObject->FindParameter(FloatParamName);
 	const int32 FloatParamIndex = FindTypedParameterIndex(FloatParamName, EMutableParameterType::Float);
 
-	if (ParameterIndexInObject >= 0 && FloatParamIndex >= 0)
+	if (ParameterIndexInObject >= 0 && FloatParameters.IsValidIndex(FloatParamIndex))
 	{
 		// Due to optimizations a parameter may lose its multidimensionality (if it becomes constant). 
 		// In that case it means there is only one possible option so it is ok to set it as if wasn't multidimensional.
