@@ -2798,7 +2798,7 @@ void CollectRasterPSOInitializersForPipeline(
 	const ERasterHardwarePath HardwarePath = GetRasterHardwarePath(ShaderPlatform, Pipeline);
 
 	const EOutputBufferMode RasterMode = Pipeline == EPipeline::Shadows ? EOutputBufferMode::DepthOnly : EOutputBufferMode::VisBuffer;
-	const bool bHasVirtualShadowMapArray = Pipeline == EPipeline::Shadows; // true during shadow pass
+	const bool bHasVirtualShadowMapArray = Pipeline == EPipeline::Shadows && UseVirtualShadowMaps(ShaderPlatform, SceneTexturesConfig.FeatureLevel); // true during shadow pass
 	const bool bVisualizeActive = false; // no precache for visualization modes
 
 	FHWRasterizeVS::FPermutationDomain PermutationVectorVS;
