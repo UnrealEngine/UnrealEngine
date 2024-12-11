@@ -80,7 +80,7 @@ EStateTreeRunStatus FMassZoneGraphFindEscapeTarget::EnterState(FStateTreeExecuti
 
 	if (EscapeSpan.ExitLaneIndex == INDEX_NONE)
 	{
-		MASSBEHAVIOR_LOG(Warning, TEXT("Invalid flee exit lane."));
+		MASSBEHAVIOR_LOG(Log, TEXT("Invalid flee exit lane."));
 		return EStateTreeRunStatus::Failed;
 	}
 	
