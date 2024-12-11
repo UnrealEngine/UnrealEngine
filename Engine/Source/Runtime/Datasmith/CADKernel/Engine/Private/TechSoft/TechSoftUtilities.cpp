@@ -444,7 +444,7 @@ namespace UE::CADKernel
 #else
 namespace UE::CADKernel
 {
-	bool FTechSoftUtilities::Save(TArray<A3DRiRepresentationItem*> Representations, const FString& FilePath)
+	bool FTechSoftUtilities::Save(const TArray<A3DRiRepresentationItem*>& Representations, const FString& FilePath, const FString& Attributes)
 	{
 		return false;
 	}
