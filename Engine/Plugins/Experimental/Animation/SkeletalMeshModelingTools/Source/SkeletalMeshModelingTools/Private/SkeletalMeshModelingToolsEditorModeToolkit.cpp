@@ -175,6 +175,7 @@ void FSkeletalMeshModelingToolsEditorModeToolkit::RegisterPalettes()
 		Commands.BeginSkinWeightsPaintTool,
 		Commands.BeginAttributeEditorTool,
 		Commands.BeginMeshAttributePaintTool,
+		Commands.BeginMeshVertexPaintTool,
 		Commands.BeginPolyGroupsTool,
 		Commands.BeginMeshGroupPaintTool
 	});

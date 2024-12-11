@@ -37,6 +37,7 @@
 #include "MeshAttributePaintTool.h"
 #include "MeshGroupPaintTool.h"
 #include "MeshSpaceDeformerTool.h"
+#include "MeshVertexPaintTool.h"
 #include "MeshVertexSculptTool.h"
 #include "ModelingToolsManagerActions.h"
 #include "OffsetMeshTool.h"
@@ -250,6 +251,7 @@ void USkeletalMeshModelingToolsEditorMode::Enter()
 
 	RegisterTool(ToolManagerCommands.BeginAttributeEditorTool, TEXT("BeginAttributeEditorTool"), NewObject<UAttributeEditorToolBuilder>());
 	RegisterTool(ToolManagerCommands.BeginMeshAttributePaintTool, TEXT("BeginMeshAttributePaintTool"), NewObject<UMeshAttributePaintToolBuilder>());
+	RegisterTool(ToolManagerCommands.BeginMeshVertexPaintTool, TEXT("BeginMeshVertexPaintTool"), NewObject<UMeshVertexPaintToolBuilder>());
 	RegisterTool(ToolManagerCommands.BeginSkinWeightsPaintTool, TEXT("BeginSkinWeightsPaintTool"), NewObject<USkinWeightsPaintToolBuilder>());
 	RegisterTool(ToolManagerCommands.BeginSkinWeightsBindingTool, TEXT("BeginSkinWeightsBindingTool"), NewObject<USkinWeightsBindingToolBuilder>());
 
