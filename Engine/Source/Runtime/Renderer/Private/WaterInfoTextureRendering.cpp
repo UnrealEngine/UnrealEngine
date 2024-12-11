@@ -835,9 +835,6 @@ void RenderWaterInfoTexture(
 				Initializer.ConstrainedViewRect = Viewport;
 				WaterView.ViewMatrices = FViewMatrices(Initializer);
 
-				TRefCountPtr<IPooledRenderTarget> NullRef;
-				FPlatformMemory::Memcpy(&WaterView.PrevViewInfo.HZB, &NullRef, sizeof(WaterView.PrevViewInfo.HZB));
-
 				WaterView.SetupCommonViewUniformBufferParameters(
 					*WaterView.CachedViewUniformShaderParameters, 
 					TextureSize, 

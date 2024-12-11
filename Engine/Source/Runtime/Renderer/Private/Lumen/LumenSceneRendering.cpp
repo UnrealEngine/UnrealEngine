@@ -2196,9 +2196,6 @@ void FDeferredShadingSceneRenderer::UpdateLumenScene(FRDGBuilder& GraphBuilder, 
 				// Don't do material texture mip biasing in proxy card rendering
 				SharedView->MaterialTextureMipBias = 0;
 
-				TRefCountPtr<IPooledRenderTarget> NullRef;
-				FPlatformMemory::Memcpy(&SharedView->PrevViewInfo.HZB, &NullRef, sizeof(SharedView->PrevViewInfo.HZB));
-
 				SharedView->CachedViewUniformShaderParameters = MakeUnique<FViewUniformShaderParameters>(); //TODO: remove?
 				// Overrides must be send to the view uniform buffer that is accessed by Substrate when BSDFs are sanitized for instance.
 				SharedView->CachedViewUniformShaderParameters->DiffuseOverrideParameter = Views[0].CachedViewUniformShaderParameters->DiffuseOverrideParameter;
