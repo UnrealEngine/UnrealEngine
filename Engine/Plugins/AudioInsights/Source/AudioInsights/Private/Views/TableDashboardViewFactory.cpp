@@ -99,7 +99,7 @@ namespace UE::Audio::Insights
 			[](const TPair<FName, FColumnData>& ColumnInfo) { return ColumnInfo.Value.bDefaultHidden; },
 			[](const TPair<FName, FColumnData>& ColumnInfo) { return ColumnInfo.Key; });
 
-		TSharedRef<SHeaderRow> HeaderRowWidget = SNew(SHeaderRow)
+		SAssignNew(HeaderRowWidget, SHeaderRow)
 		.CanSelectGeneratedColumn(true); // Allows for showing/hiding columns
 
 		// This only works if header row columns are added with slots and not programmatically
@@ -124,7 +124,7 @@ namespace UE::Audio::Insights
 			HeaderRowWidget->AddColumn(*NewColumn);
 		}
 
-		return HeaderRowWidget;
+		return HeaderRowWidget.ToSharedRef();
 	}
 
 	TSharedRef<SWidget> FTraceTableDashboardViewFactory::MakeWidget(TSharedRef<SDockTab> OwnerTab)

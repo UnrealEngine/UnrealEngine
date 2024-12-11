@@ -161,6 +161,7 @@ namespace UE::Audio::Insights
 		TMap<FName, uint64> UpdateIds;
 
 		TSharedPtr<SWidget> DashboardWidget;
+		TSharedPtr<SHeaderRow> HeaderRowWidget;
 		TSharedPtr<SListView<TSharedPtr<IDashboardDataViewEntry>>> FilteredEntriesListView;
 
 		FName SortByColumn;
