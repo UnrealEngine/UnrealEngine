@@ -3073,6 +3073,15 @@ MaterialFloat4 MobileSceneTextureLookup(inout FMaterialPixelParameters Parameter
 		#endif
 		return Input0;
 	}
+
+	#define RETURN_MOBILE_POST_PROCESS_INPUT_SAMPLE(Index) \
+		return Texture2DSample(PostProcessInput_##Index##_Texture, PostProcessInput_##Index##_SharedSampler, UV)
+
+	case PPI_PostProcessInput1:		RETURN_MOBILE_POST_PROCESS_INPUT_SAMPLE(1);
+	case PPI_PostProcessInput2:		RETURN_MOBILE_POST_PROCESS_INPUT_SAMPLE(2);
+	case PPI_PostProcessInput3:		RETURN_MOBILE_POST_PROCESS_INPUT_SAMPLE(3);
+	case PPI_PostProcessInput4:		RETURN_MOBILE_POST_PROCESS_INPUT_SAMPLE(4);
+
 #endif // POST_PROCESS_MATERIAL
 	case PPI_DecalMask:
 		return 0;  // material compiler will return an error
