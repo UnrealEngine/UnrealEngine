@@ -737,7 +737,7 @@ namespace DatasmithRuntime
 			}
 			else if (FCString::Stricmp(Expression, TEXT("Desaturation")) == 0)
 			{
-				OutValue.Numeric.Desaturate(1.0);
+				OutValue.Numeric = OutValue.Numeric.Desaturate(1.0);
 			}
 			else if (FCString::Stricmp(Expression, TEXT("Noise")) == 0)
 			{

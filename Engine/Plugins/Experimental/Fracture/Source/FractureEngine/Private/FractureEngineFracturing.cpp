@@ -1525,9 +1525,9 @@ void FFractureEngineFracturing::SetBoneColorByLevel(FManagedArrayCollection& InC
 			int32 ColorIndex = Bone + 1; // parent can be -1 for root, range [-1..n]
 			BoneColor = RandomColors[ColorIndex % RandomColors.Num()];
 
-			BoneColor.LinearRGBToHSV();
+			BoneColor = BoneColor.LinearRGBToHSV();
 			BoneColor.B *= .5;
-			BoneColor.HSVToLinearRGB();
+			BoneColor = BoneColor.HSVToLinearRGB();
 		}
 		else
 		{

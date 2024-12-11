@@ -67,7 +67,7 @@ namespace MDLImporterImpl
 		{
 			EmissionStrength = MdlMaterial.EmissionStrength.Value;
 
-			EmissionColor.Desaturate(1.f);
+			EmissionColor = EmissionColor.Desaturate(1.f);
 			return EmissionStrength > 0.1f && EmissionColor.R > 0.1f;
 		}
 

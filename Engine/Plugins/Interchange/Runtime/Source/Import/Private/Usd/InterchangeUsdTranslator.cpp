@@ -1092,7 +1092,7 @@ namespace UE::InterchangeUsdTranslator::Private
 		FLinearColor Color = UsdUtils::GetAttributeValue<FLinearColor>(Prim, ColorToken);
 
 		const bool bSRGB = true;
-		Color.ToFColor(bSRGB);
+		Color = Color.ToFColor(bSRGB);
 
 		static const FString TemperatureToken = UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsColorTemperature);
 		static const FString UseTemperatureToken = UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsEnableColorTemperature);
