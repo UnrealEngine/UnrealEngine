@@ -400,19 +400,17 @@ void FRigPhysicsSolver::InstantiatePhysicsBodies()
 				SourceKey = ComponentKey.ElementKey;
 			}
 
-			FTransform BodyRelComponentTM;
 			// What should we do if the key is not valid? 
 			if (SourceKey.IsValid())
 			{
-				BodyRelComponentTM = Hierarchy->GetGlobalTransform(SourceKey);
+				FTransform SourceComponentSpaceTM = Hierarchy->GetGlobalTransform(SourceKey);
+				const FTransform SourceSimulationSpaceTM =
+					ConvertComponentSpaceTransformToSimSpace(SourceComponentSpaceTM);
+				Record.ActorHandle = CreateBody(Collision, &Dynamics, SourceSimulationSpaceTM);
+
+				// Note that these data will be applied in the PrePhysics update
+				Record.BodyData = BodyData;
 			}
-
-			const FTransform BodyRelSimSpaceTM = ConvertComponentSpaceTransformToSimSpace(BodyRelComponentTM);
-
-			Record.ActorHandle = CreateBody(Collision, &Dynamics, BodyRelSimSpaceTM);
-
-			// Note that these data will be applied in the PrePhysics update
-			Record.BodyData = BodyData;
 		}
 	}
 }
@@ -595,6 +593,7 @@ void FRigPhysicsSolver::UpdatePrePhysics(FRigVMExecuteContext& ExecuteContext, c
 // otherwise default to the physics element parent.
 void FRigPhysicsSolver::UpdatePostPhysics()
 {
+	bool bGotInvalidSimulationData = false;
 	URigHierarchy* Hierarchy = OwningControlRig->GetHierarchy();
 	for (TPair<FRigComponentKey, FRigBodyRecord>& BodyRecordPair : BodyRecords)
 	{
@@ -617,8 +616,49 @@ void FRigPhysicsSolver::UpdatePostPhysics()
 				if (TargetElementKey.IsValid())
 				{
 					FTransform TargetSimSpaceTM = Record.ActorHandle->GetWorldTransform();
-					FTransform TargetComponentSpaceTM = ConvertSimSpaceTransformToComponentSpace(TargetSimSpaceTM);
-					Hierarchy->SetGlobalTransform(TargetElementKey, TargetComponentSpaceTM);
+					double DistSq = TargetSimSpaceTM.GetTranslation().SquaredLength();
+					if (!TargetSimSpaceTM.IsValid() || (SolverSettings.DistanceThresholdForReset > 0 &&
+						DistSq > FMath::Square(SolverSettings.DistanceThresholdForReset)))
+					{
+						bGotInvalidSimulationData = true;
+					}
+					else
+					{
+						FTransform TargetComponentSpaceTM = ConvertSimSpaceTransformToComponentSpace(TargetSimSpaceTM);
+						Hierarchy->SetGlobalTransform(TargetElementKey, TargetComponentSpaceTM);
+					}
+				}
+			}
+		}
+	}
+
+	if (bGotInvalidSimulationData)
+	{
+		for (TPair<FRigComponentKey, FRigBodyRecord>& BodyRecordPair : BodyRecords)
+		{
+			const FRigComponentKey& ComponentKey = BodyRecordPair.Key;
+			const FRigBodyRecord& Record = BodyRecordPair.Value;
+
+			if (const FRigPhysicsComponent* PhysicsComponent = Cast<FRigPhysicsComponent>(
+				Hierarchy->FindComponent(ComponentKey)))
+			{
+				if (Record.ActorHandle && !Record.ActorHandle->GetIsKinematic())
+				{
+					// Get the TM in component space, and then convert it into sim space.
+					FRigElementKey SourceKey = PhysicsComponent->BodySolverSettings.SourceBone;
+					if (!SourceKey.IsValid())
+					{
+						SourceKey = ComponentKey.ElementKey;
+					}
+					if (SourceKey.IsValid())
+					{
+						FTransform SourceComponentSpaceTM = Hierarchy->GetGlobalTransform(SourceKey);
+						const FTransform SourceSimulationSpaceTM =
+							ConvertComponentSpaceTransformToSimSpace(SourceComponentSpaceTM);
+						Record.ActorHandle->SetWorldTransform(SourceSimulationSpaceTM);
+						Record.ActorHandle->SetLinearVelocity(FVector::ZeroVector);
+						Record.ActorHandle->SetAngularVelocity(FVector::ZeroVector);
+					}
 				}
 			}
 		}
@@ -651,7 +691,7 @@ void FRigPhysicsSolver::StepSimulation(FRigVMExecuteContext& ExecuteContext, dou
 		SolverSettings.VelocityIterations,
 		SolverSettings.ProjectionIterations,
 		SolverSettings.bUseManifolds);
-	Simulation->SetMaxNumRollingAverageStepTimes(1);
+	Simulation->SetMaxNumRollingAverageStepTimes(SolverSettings.MaxNumRollingAverageStepTimes);
 
 	// Other settings - would normally be static (so Danny TODO move this)
 	ChaosJointSolverSettings.bSolvePositionLast = SolverSettings.bSolveJointPositionsLast;

@@ -212,31 +212,46 @@ FRigPhysicsSolver::FSimulationSpaceData FRigPhysicsSolver::UpdateSimulationSpace
 	SimulationSpaceData.LinearAcceleration.Z *= SimulationSpaceSettings.VelocityScaleZ;
 
 	// Clamped world-space motion of the simulation space
-	if (SimulationSpaceSettings.bClampLinearVelocity)
+	if (
+		(SimulationSpaceSettings.LinearAccelerationThresholdForTeleport > 0 &&
+			SimulationSpaceData.LinearAcceleration.SquaredLength() >
+			FMath::Square(SimulationSpaceSettings.LinearAccelerationThresholdForTeleport)) ||
+		(SimulationSpaceSettings.AngularAccelerationThresholdForTeleport > 0 &&
+			SimulationSpaceData.AngularAcceleration.SquaredLength() >
+			FMath::Square(SimulationSpaceSettings.AngularAccelerationThresholdForTeleport))
+		)
 	{
-		SimulationSpaceData.LinearVelocity = 
-			SimulationSpaceData.LinearVelocity.GetClampedToMaxSize(SimulationSpaceSettings.MaxLinearVelocity);
+		SimulationSpaceData.LinearVelocity = FVector::ZeroVector;
+		SimulationSpaceData.AngularVelocity = FVector::ZeroVector;
+		SimulationSpaceData.LinearAcceleration = FVector::ZeroVector;
+		SimulationSpaceData.AngularAcceleration = FVector::ZeroVector;
 	}
+	else
+	{
+		if (SimulationSpaceSettings.bClampLinearVelocity)
+		{
+			SimulationSpaceData.LinearVelocity =
+				SimulationSpaceData.LinearVelocity.GetClampedToMaxSize(SimulationSpaceSettings.MaxLinearVelocity);
+		}
+		if (SimulationSpaceSettings.bClampAngularVelocity)
+		{
+			SimulationSpaceData.AngularVelocity =
+				SimulationSpaceData.AngularVelocity.GetClampedToMaxSize(SimulationSpaceSettings.MaxAngularVelocity);
+		}
+		if (SimulationSpaceSettings.bClampLinearAcceleration)
+		{
+			SimulationSpaceData.LinearAcceleration =
+				SimulationSpaceData.LinearAcceleration.GetClampedToMaxSize(SimulationSpaceSettings.MaxLinearAcceleration);
+		}
+		if (SimulationSpaceSettings.bClampAngularAcceleration)
+		{
+			SimulationSpaceData.AngularAcceleration =
+				SimulationSpaceData.AngularAcceleration.GetClampedToMaxSize(SimulationSpaceSettings.MaxAngularAcceleration);
+		}
+	}
+
 	SimulationSpaceData.LinearVelocity += SimulationSpaceSettings.ExternalLinearVelocity;
-
-	if (SimulationSpaceSettings.bClampAngularVelocity)
-	{
-		SimulationSpaceData.AngularVelocity =
-		SimulationSpaceData.AngularVelocity.GetClampedToMaxSize(SimulationSpaceSettings.MaxAngularVelocity);
-	}
 	SimulationSpaceData.AngularVelocity += SimulationSpaceSettings.ExternalAngularVelocity;
-
-	if (SimulationSpaceSettings.bClampLinearAcceleration)
-	{
-		SimulationSpaceData.LinearAcceleration = 
-			SimulationSpaceData.LinearAcceleration.GetClampedToMaxSize(SimulationSpaceSettings.MaxLinearAcceleration);
-	}
-
-	if (SimulationSpaceSettings.bClampAngularAcceleration)
-	{
-		SimulationSpaceData.AngularAcceleration = 
-			SimulationSpaceData.AngularAcceleration.GetClampedToMaxSize(SimulationSpaceSettings.MaxAngularAcceleration);
-	}
 
 	// Transform world-space motion into simulation space Danny TODO note that this matches the code
 	// in RBAN, and is doing what the interface requires (i.e. movement of the space in the space of

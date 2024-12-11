@@ -15,6 +15,8 @@ struct FRigControlElement;
 class URigHierarchy;
 class FRigElementKeyRedirector;
 
+const float RigPhysicsDefaultShapeSize = 10.0f;
+
 /** 
  * Specifies what space a kinematic target is defined in 
  * Danny TODO this is much better than the similar mechanism in PCC and RBWC (which has a 
@@ -105,7 +107,7 @@ struct CONTROLRIGPHYSICS_API FRigPhysicsCollisionBox : public FRigPhysicsCollisi
 
 	// These are the full extents of the box in each axis
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Shapes)
-	FVector Extents;
+	FVector Extents = FVector::OneVector * RigPhysicsDefaultShapeSize;
 };
 
 /**
@@ -127,7 +129,7 @@ struct CONTROLRIGPHYSICS_API FRigPhysicsCollisionSphere : public FRigPhysicsColl
 	FTransform TM;
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Shapes)
-	float Radius;
+	float Radius = RigPhysicsDefaultShapeSize;
 };
 
 /**
@@ -150,11 +152,11 @@ struct CONTROLRIGPHYSICS_API FRigPhysicsCollisionCapsule : public FRigPhysicsCol
 	FTransform TM;
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Shapes)
-	float Radius;
+	float Radius = RigPhysicsDefaultShapeSize;
 
 	// This is the length of the core part of the capsule. The total length will be Length + 2 * Radius
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Shapes)
-	float Length;
+	float Length = RigPhysicsDefaultShapeSize;
 };
 
 /**
@@ -249,6 +251,20 @@ struct FRigPhysicsSimulationSpaceSettings
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings, meta = (ClampMin = "0.0", EditCondition = "bClampAngularAcceleration"))
 	float MaxAngularAcceleration = 10000;
 
+	// If the linear acceleration is above this threshold, the movement is treated as a teleport.
+	// The calculated accelerations and velocities will be set to zero, without resetting the
+	// simulation state.
+	// A value of zero will disable this detection
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings, meta = (ClampMin = "0.0"))
+	float LinearAccelerationThresholdForTeleport = 100000;
+
+	// If the angular acceleration (rand/s/s) is above this threshold, the movement is treated as a teleport.
+	// The calculated accelerations and velocities will be set to zero, without resetting the
+	// simulation state.
+	// A value of zero will disable this detection
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings, meta = (ClampMin = "0.0"))
+	float AngularAccelerationThresholdForTeleport = 100000;
+
 	// Additional linear drag applied to every body in addition to linear drag specified on them in
 	// the physics asset. When combined with ExternalLinearVelocity, this can be used to add a
 	// temporary wind-blown effect without having to tune linear drag on all the bodies in the
@@ -323,9 +339,14 @@ struct CONTROLRIGPHYSICS_API FRigPhysicsSolverSettings
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = SolverSettings, meta = (ClampMin = 0))
 	int32 ProjectionIterations = 1;
 
+	// This sets how or if the step size should be smoothed. A value of one will disable smoothing,
+	// so that the physics simulation will match the Control Rig delta time. 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = SolverSettings, meta = (ClampMin = 1))
+	int32 MaxNumRollingAverageStepTimes = 1;
+
 	/**
 	 * When bodies are penetrating, this is the maximum velocity delta that can be applied in one frame.
-	*/
+	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = SolverSettings, meta = (ClampMin = 0))
 	float MaxDepenetrationVelocity = 0.0f;
 
@@ -353,7 +374,7 @@ struct CONTROLRIGPHYSICS_API FRigPhysicsSolverSettings
 	 * the non-linear solver when you are running multiple iterations, but is more likely to suffer from jitter.
 	 * In general you should try to use the linear solver and increase the PositionIterations to improve stability if
 	 * possible, only using the non-linear solver as a last resort.
-	*/
+	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = SolverSettings)
 	bool bUseLinearJointSolver = true;
 
@@ -366,9 +387,15 @@ struct CONTROLRIGPHYSICS_API FRigPhysicsSolverSettings
 	/**
 	 * It enables the use of multi-point contact manifolds, which are created only once at the start of each tick.
 	 * When disabled, a single-point contact is generated in each solver iteration which is more expensive.
-	*/
+	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = CollisionSettings)
 	bool bUseManifolds = true;
+
+	// If any object in the simulation exceeds this distance from the simulation origin, we will
+	// reset the entire simulation. This is to detect problems/explosions.
+	// Disabled when the value is zero.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings, meta = (ClampMin = "0.0"))
+	float DistanceThresholdForReset = 0;
 };
 
 /**
@@ -398,7 +425,7 @@ struct CONTROLRIGPHYSICS_API FRigPhysicsDynamics
 	bool bOverrideCentreOfMass = false;
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Dynamics, meta = (EditCondition = "bOverrideCentreOfMass"))
-	FVector CentreOfMassOverride;
+	FVector CentreOfMassOverride = FVector::ZeroVector;
 
 	// Use this to specify the moments of inertia
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Dynamics)
