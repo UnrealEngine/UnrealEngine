@@ -2313,7 +2313,7 @@ public:
 
 	/**
 	 * Whether this is the "main" view family.  Should be set to true for the view family of the main editor or game viewport.  Affects
-	 * where rendering occurs for Scene Captures with the "bRenderWithMainViewFamily" flag set.
+	 * where rendering occurs for Scene Captures with the "bMainViewFamily" flag set.
 	 */
 	bool bIsMainViewFamily = false;
 

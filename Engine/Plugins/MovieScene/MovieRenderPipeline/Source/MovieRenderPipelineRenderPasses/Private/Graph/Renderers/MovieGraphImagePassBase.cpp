@@ -175,6 +175,9 @@ TSharedRef<FSceneViewFamilyContext> FMovieGraphImagePassBase::CreateSceneViewFam
 		ViewExt->SetupViewFamily(*OutViewFamily);
 	}
 
+	// Support scene captures with the "bMainViewFamily" flag set
+	OutViewFamily->bIsMainViewFamily = true;
+
 	return OutViewFamily;
 }
 

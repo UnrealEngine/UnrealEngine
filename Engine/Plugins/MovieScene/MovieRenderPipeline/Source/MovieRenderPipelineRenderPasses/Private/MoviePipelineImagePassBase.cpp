@@ -306,6 +306,9 @@ TSharedPtr<FSceneViewFamilyContext> UMoviePipelineImagePassBase::CalculateViewFa
 		OutViewFamily->ViewExtensions[ViewExt]->SetupView(*OutViewFamily.Get(), *View);
 	}
 
+	// Support scene captures with the "bMainViewFamily" flag set
+	OutViewFamily->bIsMainViewFamily = true;
+
 	// The requested configuration may not be supported, warn user and fall back. We can't call
 	// FSceneView::SetupAntiAliasingMethod because it reads the value from the cvar which would
 	// cause the value set by the MoviePipeline UI to be ignored.
