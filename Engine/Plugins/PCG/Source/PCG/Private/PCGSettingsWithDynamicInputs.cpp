@@ -58,6 +58,16 @@ int32 UPCGSettingsWithDynamicInputs::GetStaticInputPinNum() const
 	return StaticInputPinProperties().Num();
 }
 
+void UPCGSettingsWithDynamicInputs::AddDynamicInputPin(FPCGPinProperties&& CustomProperties)
+{
+	if (CustomPropertiesAreValid(CustomProperties))
+	{
+		DynamicInputPinProperties.Emplace(std::forward<FPCGPinProperties>(CustomProperties));
+		OnSettingsChangedDelegate.Broadcast(this, EPCGChangeType::Node | EPCGChangeType::Settings);
+	}
+}
+#endif // WITH_EDITOR
+
 TArray<FName> UPCGSettingsWithDynamicInputs::GetNodeDefinedPinLabels() const
 {
 	const TArray<FPCGPinProperties> PinProperties = InputPinProperties();
@@ -68,16 +78,6 @@ TArray<FName> UPCGSettingsWithDynamicInputs::GetNodeDefinedPinLabels() const
 
 	return Labels;
 }
-
-void UPCGSettingsWithDynamicInputs::AddDynamicInputPin(FPCGPinProperties&& CustomProperties)
-{
-	if (CustomPropertiesAreValid(CustomProperties))
-	{
-		DynamicInputPinProperties.Emplace(std::forward<FPCGPinProperties>(CustomProperties));
-		OnSettingsChangedDelegate.Broadcast(this, EPCGChangeType::Node | EPCGChangeType::Settings);
-	}
-}
-#endif // WITH_EDITOR
 
 TArray<FPCGPinProperties> UPCGSettingsWithDynamicInputs::StaticInputPinProperties() const
 {
