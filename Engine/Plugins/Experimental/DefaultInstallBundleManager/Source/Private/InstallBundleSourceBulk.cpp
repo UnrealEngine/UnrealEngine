@@ -6,6 +6,7 @@
 #include "DefaultInstallBundleManagerPrivate.h"
 #include "HAL/PlatformFileManager.h"
 #include "HAL/PlatformFile.h"
+#include "IO/IoStoreOnDemand.h"
 #include "IPlatformFilePak.h"
 #include "InstallBundleManagerUtil.h"
 #include "Misc/CommandLine.h"
@@ -443,6 +444,17 @@ void FInstallBundleSourceBulk::SerializeBulkBuildBundleMetadata(const TMap<FName
 	}
 }
 
+void FInstallBundleSourceBulk::GetOnDemandHostGroup(UE::IoStore::FOnDemandHostGroup& OutHostGroup)
+{
+	ensureAlwaysMsgf(false, TEXT("FInstallBundleSourceBulk::GetOnDemandHostGroup not implemented!"));
+}
+
+FString FInstallBundleSourceBulk::GetOnDemandTocRelativeURL()
+{
+	ensureAlwaysMsgf(false, TEXT("FInstallBundleSourceBulk::GetOnDemandTocRelativeURL not implemented!"));
+	return {};
+}
+
 EInstallBundleInstallState FInstallBundleSourceBulk::GetBundleInstallState(FName BundleName)
 {
 	return EInstallBundleInstallState::UpToDate;
@@ -564,6 +576,7 @@ void FInstallBundleSourceBulk::RequestUpdateContent(FRequestUpdateContentBundleC
 
 	TArray<FString> NonUFSShaderLibPathsExtensions;
 	GConfig->GetArray(TEXT("InstallBundleManager.Shaderlib"), TEXT("ExtensionList"), NonUFSShaderLibPathsExtensions, GInstallBundleIni);
+
 	for (const FString& Path : ResultInfo.ContentPaths)
 	{
 		for (const FString& Ext : NonUFSShaderLibPathsExtensions)
@@ -573,6 +586,18 @@ void FInstallBundleSourceBulk::RequestUpdateContent(FRequestUpdateContentBundleC
 				LOG_SOURCE_BULK_OVERRIDE(Context.LogVerbosityOverride, Display, TEXT("Found metallib %s for Bundle %s"), *Path, *Context.BundleName.ToString());
 				ResultInfo.NonUFSShaderLibPaths.Add(FPaths::GetPath(Path));
 			}
+		}
+
+		if (Path.EndsWith(TEXTVIEW(".uondemandtoc")))
+		{
+			TUniquePtr<UE::IoStore::FOnDemandMountArgs> MountArgs = MakeUnique<UE::IoStore::FOnDemandMountArgs>();
+			MountArgs->MountId = Context.BundleName.ToString();
+			GetOnDemandHostGroup(MountArgs->HostGroup);
+			MountArgs->TocRelativeUrl = GetOnDemandTocRelativeURL();
+			MountArgs->FilePath = Path;
+			MountArgs->Options = UE::IoStore::EOnDemandMountOptions::InstallOnDemand;
+
+			ResultInfo.OnDemandMountArgs.Add(MoveTemp(MountArgs));
 		}
 	}
 	

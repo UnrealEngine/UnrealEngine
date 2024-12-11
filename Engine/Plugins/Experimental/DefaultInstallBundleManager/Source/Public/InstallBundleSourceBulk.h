@@ -5,6 +5,8 @@
 #include "InstallBundleSourceInterface.h"
 #include "InstallBundleUtils.h"
 
+namespace UE::IoStore{ class FOnDemandHostGroup; }
+
 class DEFAULTINSTALLBUNDLEMANAGER_API FInstallBundleSourceBulk : public IInstallBundleSource
 {
 public:
@@ -57,6 +59,11 @@ public:
 
 	//Serialize out our BulkBundleBuild information to a BulkBundleBuild.ini file for future runs to not have to parse this information
 	static void SerializeBulkBuildBundleMetadata(const TMap<FName, TArray<FString>>& BulkBuildBundles);
+
+	// Support for on demand tocs, must be implemented by the game
+protected:
+	virtual void GetOnDemandHostGroup(UE::IoStore::FOnDemandHostGroup& OutHostGroup);
+	virtual FString GetOnDemandTocRelativeURL();
 
 protected:
 	FTSTicker::FDelegateHandle TickHandle;
