@@ -23,8 +23,8 @@ DEFINE_STAT(STAT_RigLogic_JointCount);
 DEFINE_STAT(STAT_RigLogic_JointDeltaValueCount);
 DEFINE_STAT(STAT_RigLogic_BlendShapeChannelCount);
 DEFINE_STAT(STAT_RigLogic_AnimatedMapCount);
-DEFINE_STAT(STAT_FRigLogic_MapGUIToRawControlsTime);
-DEFINE_STAT(STAT_FRigLogic_MapRawToGUIControlsTime);
+DEFINE_STAT(STAT_RigLogic_MapGUIToRawControlsTime);
+DEFINE_STAT(STAT_RigLogic_MapRawToGUIControlsTime);
 DEFINE_STAT(STAT_RigLogic_CalculateRBFControlsTime);
 DEFINE_STAT(STAT_RigLogic_CalculateMLControlsTime);
 DEFINE_STAT(STAT_RigLogic_CalculateControlsTime);
@@ -173,108 +173,155 @@ TArrayView<const uint16> FRigLogic::GetNeuralNetworkIndices(uint16 MeshIndex, ui
 
 void FRigLogic::MapGUIToRawControls(FRigInstance* Instance) const
 {
+#if STATS
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
-	SCOPE_CYCLE_COUNTER(STAT_FRigLogic_MapGUIToRawControlsTime);
+	SCOPE_CYCLE_COUNTER(STAT_RigLogic_MapGUIToRawControlsTime);
+#endif  // STATS
+#if CPUPROFILERTRACE_ENABLED
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR("FRigLogic::MapGUIToRawControls");
-
+#endif  // CPUPROFILERTRACE_ENABLED
 	RigLogic->mapGUIToRawControls(Instance->Unwrap());
 }
 
 void FRigLogic::MapRawToGUIControls(FRigInstance* Instance) const
 {
+#if STATS
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
-	SCOPE_CYCLE_COUNTER(STAT_FRigLogic_MapRawToGUIControlsTime);
+	SCOPE_CYCLE_COUNTER(STAT_RigLogic_MapRawToGUIControlsTime);
+#endif  // STATS
+#if CPUPROFILERTRACE_ENABLED
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR("FRigLogic::MapRawToGUIControls");
+#endif  // CPUPROFILERTRACE_ENABLED
 
 	RigLogic->mapRawToGUIControls(Instance->Unwrap());
 }
 
 void FRigLogic::CalculateControls(FRigInstance* Instance) const
 {
+#if STATS
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 	SCOPE_CYCLE_COUNTER(STAT_RigLogic_CalculateControlsTime);
+#endif  // STATS
+#if CPUPROFILERTRACE_ENABLED
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR("FRigLogic::CalculateControls");
+#endif  // CPUPROFILERTRACE_ENABLED
 
 	RigLogic->calculateControls(Instance->Unwrap());
 }
 
 void FRigLogic::CalculateMachineLearnedBehaviorControls(FRigInstance* Instance) const
 {
+#if STATS
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 	SCOPE_CYCLE_COUNTER(STAT_RigLogic_CalculateMLControlsTime);
+#endif  // STATS
+#if CPUPROFILERTRACE_ENABLED
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR("FRigLogic::CalculateMachineLearnedBehaviorControls");
+#endif  // CPUPROFILERTRACE_ENABLED
 
 	RigLogic->calculateMachineLearnedBehaviorControls(Instance->Unwrap());
 }
 
 void FRigLogic::CalculateMachineLearnedBehaviorControls(FRigInstance* Instance, uint16 NeuralNetIndex) const
 {
+#if STATS
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 	SCOPE_CYCLE_COUNTER(STAT_RigLogic_CalculateMLControlsTime);
+#endif  // STATS
+#if CPUPROFILERTRACE_ENABLED
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR("FRigLogic::CalculateMachineLearnedBehaviorControls");
+#endif  // CPUPROFILERTRACE_ENABLED
 
 	RigLogic->calculateMachineLearnedBehaviorControls(Instance->Unwrap(), NeuralNetIndex);
 }
 
 void FRigLogic::CalculateRBFControls(FRigInstance* Instance) const
 {
+#if STATS
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 	SCOPE_CYCLE_COUNTER(STAT_RigLogic_CalculateRBFControlsTime);
+#endif  // STATS
+#if CPUPROFILERTRACE_ENABLED
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR("FRigLogic::CalculateRBFControls");
+#endif  // CPUPROFILERTRACE_ENABLED
 
 	RigLogic->calculateRBFControls(Instance->Unwrap());
 }
 
 void FRigLogic::CalculateRBFControls(FRigInstance* Instance, uint16 SolverIndex) const
 {
+#if STATS
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 	SCOPE_CYCLE_COUNTER(STAT_RigLogic_CalculateRBFControlsTime);
+#endif  // STATS
+#if CPUPROFILERTRACE_ENABLED
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR("FRigLogic::CalculateRBFControls");
+#endif  // CPUPROFILERTRACE_ENABLED
 
 	RigLogic->calculateRBFControls(Instance->Unwrap(), SolverIndex);
 }
 
 void FRigLogic::CalculateJoints(FRigInstance* Instance) const
 {
+#if STATS
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 	SCOPE_CYCLE_COUNTER(STAT_RigLogic_CalculateJointsTime);
+#endif  // STATS
+#if CPUPROFILERTRACE_ENABLED
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR("FRigLogic::CalculateJoints");
+#endif  // CPUPROFILERTRACE_ENABLED
 
 	RigLogic->calculateJoints(Instance->Unwrap());
 }
 
 void FRigLogic::CalculateJoints(FRigInstance* Instance, uint16 JointGroupIndex) const
 {
+#if STATS
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 	SCOPE_CYCLE_COUNTER(STAT_RigLogic_CalculateJointsTime);
+#endif  // STATS
+#if CPUPROFILERTRACE_ENABLED
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR("FRigLogic::CalculateJoints");
+#endif  // CPUPROFILERTRACE_ENABLED
 
 	RigLogic->calculateJoints(Instance->Unwrap(), JointGroupIndex);
 }
 
 void FRigLogic::CalculateBlendShapes(FRigInstance* Instance) const
 {
+#if STATS
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 	SCOPE_CYCLE_COUNTER(STAT_RigLogic_CalculateBlendShapesTime);
+#endif  // STATS
+#if CPUPROFILERTRACE_ENABLED
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR("FRigLogic::CalculateBlendShapes");
+#endif  // CPUPROFILERTRACE_ENABLED
 
 	RigLogic->calculateBlendShapes(Instance->Unwrap());
 }
 
 void FRigLogic::CalculateAnimatedMaps(FRigInstance* Instance) const
 {
+#if STATS
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 	SCOPE_CYCLE_COUNTER(STAT_RigLogic_CalculateAnimatedMapsTime);
+#endif  // STATS
+#if CPUPROFILERTRACE_ENABLED
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR("FRigLogic::CalculateAnimatedMaps");
+#endif  // CPUPROFILERTRACE_ENABLED
 
 	RigLogic->calculateAnimatedMaps(Instance->Unwrap());
 }
 
 void FRigLogic::Calculate(FRigInstance* Instance) const
 {
+#if STATS
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
-	QUICK_SCOPE_CYCLE_COUNTER(STAT_FRigLogic_Calculate);
+	QUICK_SCOPE_CYCLE_COUNTER(STAT_RigLogic_Calculate);
+#endif  // STATS
+#if CPUPROFILERTRACE_ENABLED
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR("FRigLogic::Calculate");
+#endif  // CPUPROFILERTRACE_ENABLED
 
 	RigLogic->calculate(Instance->Unwrap());
 }
