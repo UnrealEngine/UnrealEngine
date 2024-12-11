@@ -36,6 +36,7 @@ class USkinnedAsset;
 struct FExternalMorphSet;
 struct FExternalMorphWeightData;
 struct FSkinWeightProfileStack;
+struct FMeshDescription;
 
 namespace Nanite
 {
@@ -345,6 +346,19 @@ public:
 	/** Max LOD at which to update or apply the MeshDeformer. */
 	ENGINE_API int32 GetMeshDeformerMaxLOD() const;
 
+#if WITH_EDITORONLY_DATA
+private:
+	TArray<TFunction<void(const FMeshDescription&)>> RenderGeometryReadbackCallbacks;
+public:
+	/**
+	 * Readback the render geometry async, a FMeshDescription will be generated on a background thread for additional operation
+	 * Note: currently it only supports mesh deformed by a MeshDeformer
+	 */
+	ENGINE_API bool RequestReadbackRenderGeometry(TFunction<void(const FMeshDescription&)> InOnReadbackCompleted_AnyThread);
+#endif // WITH_EDITORONLY_DATA
+	
+public:
+	
 	/** const getters for previous transform idea */
 	const TArray<uint8>& GetPreviousBoneVisibilityStates() const
 	{

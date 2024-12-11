@@ -49,22 +49,11 @@ void UOptimusDeformerDynamicInstanceManager::EnqueueWork(FEnqueueWorkDesc const&
 	
 	// Enqueue work
 
-	// Making sure instances in the queue are dispatched sequentially
-	uint8 NumComputeGraphsPossiblyEnqueued = 0;
-	// Used to inform later instances whether specific buffers have valid data in them
-	EMeshDeformerOutputBuffer OutputBuffers = EMeshDeformerOutputBuffer::None;
-	
-	auto EnqueueInstance = [&NumComputeGraphsPossiblyEnqueued, &InDesc, &OutputBuffers](UOptimusDeformerInstance* Instance)
-	{
-		Instance->OutputBuffersFromPreviousInstances = OutputBuffers;
-		OutputBuffers |= Instance->GetOutputBuffers();
-		
-		Instance->GraphSortPriorityOffset = NumComputeGraphsPossiblyEnqueued;
-		NumComputeGraphsPossiblyEnqueued += Instance->ComputeGraphExecInfos.Num();
-		
-		Instance->EnqueueWork(InDesc);
-	};
 
+
+	TArray<UOptimusDeformerInstance*> SortedInstances;
+	SortedInstances.Reserve(GuidToInstanceMap.Num());
+	
 	static const EOptimusDeformerExecutionPhase Phases[] = {
 		EOptimusDeformerExecutionPhase::BeforeDefaultDeformer,
 		EOptimusDeformerExecutionPhase::OverrideDefaultDeformer,
@@ -87,7 +76,7 @@ void UOptimusDeformerDynamicInstanceManager::EnqueueWork(FEnqueueWorkDesc const&
 
 				if (TObjectPtr<UOptimusDeformerInstance>* InstancePtr = GuidToInstanceMap.Find(LastOverrideInstanceGuid))
 				{
-					EnqueueInstance((*InstancePtr));
+					SortedInstances.Add((*InstancePtr));
 				}
 			}
 			else
@@ -98,7 +87,7 @@ void UOptimusDeformerDynamicInstanceManager::EnqueueWork(FEnqueueWorkDesc const&
 					{
 						if (TObjectPtr<UOptimusDeformerInstance>* InstancePtr = GuidToInstanceMap.Find(Guid))
 						{
-							EnqueueInstance((*InstancePtr));
+							SortedInstances.Add((*InstancePtr));
 						}
 					}
 				}
@@ -107,11 +96,44 @@ void UOptimusDeformerDynamicInstanceManager::EnqueueWork(FEnqueueWorkDesc const&
 		else if (Phase == EOptimusDeformerExecutionPhase::OverrideDefaultDeformer)
 		{
 			// Use the default instance if there is no override
-			EnqueueInstance(DefaultInstance);
+			SortedInstances.Add(DefaultInstance);
 		}
 	}
+	
+	// Making sure instances in the queue are dispatched sequentially
+	uint8 NumComputeGraphsPossiblyEnqueued = 0;
+	// Used to inform later instances whether specific buffers have valid data in them
+	EMeshDeformerOutputBuffer OutputBuffers = EMeshDeformerOutputBuffer::None;
+	
+	for (int32 Index = 0; Index < SortedInstances.Num(); Index++)
+	{
+		UOptimusDeformerInstance* Instance = SortedInstances[Index];
+		Instance->OutputBuffersFromPreviousInstances = OutputBuffers;
+		OutputBuffers |= Instance->GetOutputBuffers();
+		
+		Instance->GraphSortPriorityOffset = NumComputeGraphsPossiblyEnqueued;
+		NumComputeGraphsPossiblyEnqueued += Instance->ComputeGraphExecInfos.Num();
+
+#if WITH_EDITORONLY_DATA
+		// Readback the deformer geometry after the last deformer executes
+		if (Index == SortedInstances.Num() - 1)
+		{
+			for (const TFunction<void(const FMeshDescription&)>& Callback : OnGeometryReadbackCompletedCallbacks)
+			{
+				Instance->RequestReadbackDeformerGeometry(Callback);
+			}
+		}
+#endif // WITH_EDITORONLY_DATA
+		
+		Instance->EnqueueWork(InDesc);
+	}
+	
 
 	ExecutionQueueMap.Reset();
+#if WITH_EDITORONLY_DATA
+	// Avoid unbounded accumulation of readback requests
+	OnGeometryReadbackCompletedCallbacks.Reset();
+#endif // WITH_EDITORONLY_DATA
 }
 
 EMeshDeformerOutputBuffer UOptimusDeformerDynamicInstanceManager::GetOutputBuffers() const
@@ -121,6 +143,15 @@ EMeshDeformerOutputBuffer UOptimusDeformerDynamicInstanceManager::GetOutputBuffe
 	
 	return Result;
 }
+#if WITH_EDITORONLY_DATA
+bool UOptimusDeformerDynamicInstanceManager::RequestReadbackDeformerGeometry(TFunction<void(const FMeshDescription&)> InOnReadbackCompleted_AnyThread)
+{
+	// These requests are forwarded to the last deformer instance that runs, see EnqueueWork
+	OnGeometryReadbackCompletedCallbacks.Add(InOnReadbackCompleted_AnyThread);
+	
+	return true;
+}
+#endif // WITH_EDITORONLY_DATA
 
 UMeshDeformerInstance* UOptimusDeformerDynamicInstanceManager::GetInstanceForSourceDeformer()
 {

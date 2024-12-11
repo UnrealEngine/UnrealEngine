@@ -27,7 +27,9 @@ namespace UnrealBuildTool.Rules
 					"Renderer",
 					"RHI",
 					"RigVM",
-					"ControlRig"
+					"ControlRig",
+					"StaticMeshDescription",
+					"MeshDescription"
 				}
 			);
 

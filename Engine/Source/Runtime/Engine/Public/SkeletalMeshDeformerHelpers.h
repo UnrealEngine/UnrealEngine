@@ -13,7 +13,12 @@ class FSkeletalMeshObject;
 class FSkeletalMeshDeformerHelpers
 {
 public:
-
+	static constexpr uint32 PosBufferBytesPerElement = 4;
+	static constexpr uint32 PosBufferElementMultiplier= 3;
+	static constexpr uint32 TangentBufferBytesPerElement = 8;
+	static constexpr uint32 TangentBufferElementMultiplier= 2;
+	static constexpr uint32 ColorBufferBytesPerElement = 4;
+	
 #pragma region GetInternals
 
 	/** Get direct access to bone matrix buffer SRV. */
@@ -48,6 +53,15 @@ public:
 		uint32 InFrameNumber,
 		bool bInPreviousFrame);
 
+	/** Returns the allocated writable position buffer if one has been allocated */	
+	ENGINE_API static FRDGBuffer* GetAllocatedPositionBuffer(FRDGBuilder& GraphBuilder, FSkeletalMeshObject* InMeshObject, int32 InLodIndex);
+
+	/** Returns the allocated writable tangent buffer if one has been allocated */	
+	ENGINE_API static FRDGBuffer* GetAllocatedTangentBuffer(FRDGBuilder& GraphBuilder, FSkeletalMeshObject* InMeshObject, int32 InLodIndex);
+
+	/** Returns the allocated writable color buffer if one has been allocated */	
+	ENGINE_API static FRDGBuffer* GetAllocatedColorBuffer(FRDGBuilder& GraphBuilder, FSkeletalMeshObject* InMeshObject, int32 InLodIndex);
+	
 #pragma endregion GetInternals
 
 #pragma region SetInternals

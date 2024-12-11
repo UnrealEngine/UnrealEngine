@@ -310,6 +310,11 @@ public:
 	/** Used to see which buffers have valid data produced by dispatched instances and are safe to access for the current instance */	
 	EMeshDeformerOutputBuffer OutputBuffersFromPreviousInstances = EMeshDeformerOutputBuffer::None;
 	
+#if WITH_EDITORONLY_DATA
+	/** Readback requests for the current frame */
+	TArray<TFunction<void(const FMeshDescription&)>> OnGeometryReadbackCompletedCallbacks;
+#endif // WITH_EDITORONLY_DATA
+	
 protected:
 	friend class UOptimusDeformerDynamicInstanceManager;
 
@@ -317,6 +322,10 @@ protected:
 	void ReleaseResources() override;
 	void EnqueueWork(FEnqueueWorkDesc const& InDesc) override;
 	EMeshDeformerOutputBuffer GetOutputBuffers() const override;
+#if WITH_EDITORONLY_DATA
+	bool RequestReadbackDeformerGeometry(TFunction<void(const FMeshDescription&)> InOnReadbackCompleted_AnyThread) override;
+#endif // WITH_EDITORONLY_DATA
+	
 	UMeshDeformerInstance* GetInstanceForSourceDeformer() override {return this;};
 
 private:

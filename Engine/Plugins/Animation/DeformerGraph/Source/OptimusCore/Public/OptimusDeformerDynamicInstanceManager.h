@@ -39,6 +39,11 @@ public:
 	/** Return the buffers that this deformer can potentially write to */
 	EMeshDeformerOutputBuffer GetOutputBuffers() const override;
 
+#if WITH_EDITORONLY_DATA
+	/** Readback the deformed geometry as mesh description */
+	bool RequestReadbackDeformerGeometry(TFunction<void(const FMeshDescription&)> InOnReadbackCompleted_AnyThread) override;
+#endif // WITH_EDITORONLY_DATA
+	
 	/** InstanceManager is an intermediate instance, call this function to get the instance for the deformer that created this instance manager */
 	UMeshDeformerInstance* GetInstanceForSourceDeformer() override;
 
@@ -81,6 +86,11 @@ private:
 
 	/** Enqueue critical section to be thread safe */
 	FCriticalSection EnqueueCriticalSection;
+
+#if WITH_EDITORONLY_DATA
+	/** Readback requests for the current frame */
+	TArray<TFunction<void(const FMeshDescription&)>> OnGeometryReadbackCompletedCallbacks;
+#endif // WITH_EDITORONLY_DATA
 };
 
 

@@ -1284,6 +1284,13 @@ void USkinnedMeshComponent::SendRenderDynamicData_Concurrent()
 		UMeshDeformerInstance* DeformerInstanceForLOD = GetMeshDeformerInstanceForLOD(UseLOD);
 		if (DeformerInstanceForLOD)
 		{
+#if WITH_EDITORONLY_DATA
+			for (TFunction<void(const FMeshDescription&)> ReadbackCallback : RenderGeometryReadbackCallbacks)
+			{
+				DeformerInstanceForLOD->RequestReadbackDeformerGeometry(ReadbackCallback);
+			}
+#endif // WITH_EDITORONLY_DATA
+			
 			UMeshDeformerInstance::FEnqueueWorkDesc Desc;
 			Desc.Scene = GetScene();
 			Desc.OwnerName = GetSkinnedAsset() != nullptr ? GetSkinnedAsset()->GetFName() : GetFName();
@@ -1295,6 +1302,11 @@ void USkinnedMeshComponent::SendRenderDynamicData_Concurrent()
 	}
 
 	Super::SendRenderDynamicData_Concurrent();
+
+#if WITH_EDITORONLY_DATA
+	// Avoid unbound accumulation of readback requests, each readback request must be picked up by the deformer instance within the same frame or ignored otherwise
+	RenderGeometryReadbackCallbacks.Reset();
+#endif // WITH_EDITORONLY_DATA 
 }
 
 void USkinnedMeshComponent::ClearMotionVector()
@@ -2590,6 +2602,27 @@ int32 USkinnedMeshComponent::GetMeshDeformerMaxLOD() const
 	int32 MaxLod = CVarMeshDeformerMaxLod.GetValueOnGameThread();
 	return MaxLod >= 0 ? MaxLod : GetNumLODs() - 1;
 }
+
+#if WITH_EDITORONLY_DATA
+bool USkinnedMeshComponent::RequestReadbackRenderGeometry(TFunction<void(const FMeshDescription&)> InOnReadbackCompleted_AnyThread)
+{
+	if (!IsInGameThread())
+	{
+		return false;
+	}
+
+	// At the moment only support mesh deformed by mesh deformer
+	if (!HasMeshDeformer())
+	{
+		return false;
+	}
+	
+	// These readback requests will be picked up by the deformer instance during SendRenderDynamicData
+	RenderGeometryReadbackCallbacks.Add(InOnReadbackCompleted_AnyThread);
+	
+	return true;
+}
+#endif //WITH_EDITORONLY_DATA
 
 FSkeletalMeshRenderData* USkinnedMeshComponent::GetSkeletalMeshRenderData() const
 {

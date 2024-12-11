@@ -575,6 +575,10 @@ void UOptimusDeformerInstance::EnqueueWork(UMeshDeformerInstance::FEnqueueWorkDe
 		// If we succesfully enqueued to the Immediate group then flush all work on that group now.
 		ComputeFramework::FlushWork(InDesc.Scene, ExecutionGroupName);
 	}
+#if WITH_EDITORONLY_DATA
+	// Avoid unbounded accumulation of callbacks;
+	OnGeometryReadbackCompletedCallbacks.Reset();
+#endif // WITH_EDITORONLY_DATA
 }
 
 EMeshDeformerOutputBuffer UOptimusDeformerInstance::GetOutputBuffers() const
@@ -591,6 +595,17 @@ EMeshDeformerOutputBuffer UOptimusDeformerInstance::GetOutputBuffers() const
 
 	return Result;
 }
+
+#if WITH_EDITORONLY_DATA
+bool UOptimusDeformerInstance::RequestReadbackDeformerGeometry(TFunction<void(const FMeshDescription&)> InOnReadbackCompleted_AnyThread)
+{
+	// These requests will be picked up by UOptimusSkinnedMeshWriteDataProvider if there is one, ignored otherwise
+	// See UOptimusSkinnedMeshWriteDataProvider::SetupGeometryReadbackIfNeeded()
+	OnGeometryReadbackCompletedCallbacks.Add(InOnReadbackCompleted_AnyThread);
+
+	return true;
+}
+#endif // WITH_EDITORONLY_DATA
 
 namespace
 {
