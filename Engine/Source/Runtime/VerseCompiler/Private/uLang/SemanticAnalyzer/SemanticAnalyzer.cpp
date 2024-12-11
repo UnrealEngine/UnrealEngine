@@ -1065,7 +1065,7 @@ public:
                 CUTF8String(
                     Function.GetOverriddenDefinition()
                     ? "Function %s overrides a superclass function but has no <override> attribute"
-                    : "Function %s does not override a function but has an <override> attribute",
+                    : "Function %s has an <override> attribute, but could not find a parent function to override (perhaps the parent function's access specifiers are too restrictive?).",
                     GetQualifiedNameString(Function).AsCString()));
             return false;
         }
