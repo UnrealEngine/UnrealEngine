@@ -3,11 +3,8 @@
 #pragma once
 
 #include "Modules/ModuleInterface.h"
-#include "Templates/SharedPointer.h"
 
-class FAsyncMessageSystemBase;
-
-class FAsyncMessageSystemModule : public IModuleInterface
+class FAsyncMessageSystemModule final : public IModuleInterface
 {
 public:
 
