@@ -687,9 +687,11 @@ void USplineMeshComponent::CollectPSOPrecacheData(const FPSOPrecacheParams& Base
 	};
 
 	FPSOPrecacheParams SplineMeshPSOParams = BasePrecachePSOParams;
+	SplineMeshPSOParams.bSplineMesh = true;
 	SplineMeshPSOParams.bReverseCulling ^= (SplineParams.StartScale.X < 0) ^ (SplineParams.StartScale.Y < 0);
 
-	if (ShouldCreateNaniteProxy())
+	Nanite::FMaterialAudit NaniteMaterials{};
+	if (ShouldCreateNaniteProxy(&NaniteMaterials))
 	{
 		CollectPSOPrecacheDataImpl(&FNaniteVertexFactory::StaticType, SplineMeshPSOParams, SMC_GetElements, OutParams);
 	}
@@ -703,7 +705,7 @@ FPrimitiveSceneProxy* USplineMeshComponent::CreateStaticMeshSceneProxy(Nanite::F
 {
 	LLM_SCOPE(ELLMTag::StaticMesh);
 
-     if (CheckPSOPrecachingAndBoostPriority() && GetPSOPrecacheProxyCreationStrategy() == EPSOPrecacheProxyCreationStrategy::DelayUntilPSOPrecached)
+    if (CheckPSOPrecachingAndBoostPriority() && GetPSOPrecacheProxyCreationStrategy() == EPSOPrecacheProxyCreationStrategy::DelayUntilPSOPrecached)
 	{
 		return nullptr;
 	}

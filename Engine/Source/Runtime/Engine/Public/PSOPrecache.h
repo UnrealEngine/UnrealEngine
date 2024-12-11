@@ -33,6 +33,7 @@ struct FPSOPrecacheParams
 		PrimitiveType = (uint8)PT_TriangleList;
 		bDefaultMaterial = false;
 		bCanvasMaterial = false;
+		bSplineMesh = false;
 		bRenderInMainPass = true;
 		bRenderInDepthPass = true;
 		bStaticLighting = true;
@@ -108,6 +109,8 @@ struct FPSOPrecacheParams
 			
 			uint64 bDefaultMaterial : 1;
 			uint64 bCanvasMaterial : 1;
+
+			uint64 bSplineMesh : 1;
 			
 			uint64 bRenderInMainPass : 1;
 			uint64 bRenderInDepthPass : 1;
@@ -128,7 +131,7 @@ struct FPSOPrecacheParams
 
 			uint64 BasePassPixelFormat : 16;
 
-			uint64 Unused : 20;
+			uint64 Unused : 19;
 		};
 		uint64 Data;
 	};

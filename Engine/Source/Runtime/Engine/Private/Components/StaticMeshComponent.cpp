@@ -54,6 +54,7 @@
 #include "StaticMeshSceneProxyDesc.h"
 #include "VT/MeshPaintVirtualTexture.h"
 #include "WorldPartition/ActorInstanceGuids.h"
+#include "NaniteSceneProxy.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(StaticMeshComponent)
 
@@ -1774,7 +1775,8 @@ void UStaticMeshComponent::CollectPSOPrecacheData(const FPSOPrecacheParams& Base
 		FLocalVertexFactory::GetVertexElements(GMaxRHIFeatureLevel, EVertexInputStreamType::Default, bSupportsManualVertexFetch, Data, Elements);
 	};
 	
-	if (ShouldCreateNaniteProxy())
+	Nanite::FMaterialAudit NaniteMaterials{};
+	if (ShouldCreateNaniteProxy(&NaniteMaterials))
 	{
 		CollectPSOPrecacheDataImpl(&FNaniteVertexFactory::StaticType, BasePrecachePSOParams, SMC_GetElements, OutParams);
 	}

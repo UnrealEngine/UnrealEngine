@@ -4969,7 +4969,8 @@ void UInstancedStaticMeshComponent::CollectPSOPrecacheData(const FPSOPrecachePar
 		FInstancedStaticMeshVertexFactory::GetVertexElements(GMaxRHIFeatureLevel, EVertexInputStreamType::Default, bSupportsManualVertexFetch, Data, InstanceData, Elements);
 	};
 
-	if (ShouldCreateNaniteProxy())
+	Nanite::FMaterialAudit NaniteMaterials{};
+	if (ShouldCreateNaniteProxy(&NaniteMaterials))
 	{
 		CollectPSOPrecacheDataImpl(&FNaniteVertexFactory::StaticType, BasePrecachePSOParams, ISMC_GetElements, OutParams);
 	}

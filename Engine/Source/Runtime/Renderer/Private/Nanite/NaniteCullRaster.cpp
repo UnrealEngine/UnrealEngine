@@ -2834,8 +2834,15 @@ void CollectRasterPSOInitializersForPipeline(
 			RasterPipeline.bWPOEnabled = !bForceDisableWPOOrDisplacement;
 			RasterPipeline.bDisplacementEnabled = !bForceDisableWPOOrDisplacement;
 			RasterPipeline.bPerPixelEval = !bForceDisablePixelEval;
-			RasterPipeline.bSplineMesh = false; //bSplineMesh;
 			RasterPipeline.bSkinnedMesh = false; //bSkinnedMesh;
+			if (RasterPipeline.bSkinnedMesh)
+			{
+				RasterPipeline.bSplineMesh = false;
+			}
+			else
+			{
+				RasterPipeline.bSplineMesh = PreCacheParams.bSplineMesh;
+			}
 			RasterPipeline.bIsTwoSided = RasterMaterial.IsTwoSided();
 
 			const uint32 MaterialBitFlags = PackMaterialBitFlags_GameThread(RasterMaterial, RasterPipeline);

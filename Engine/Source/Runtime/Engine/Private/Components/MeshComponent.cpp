@@ -245,6 +245,9 @@ void UMeshComponent::EmptyOverrideMaterials()
 
 		OverrideMaterials.Reset();
 		MarkRenderStateDirty();
+
+		// Precache PSOs again
+		PrecachePSOs();
 	}
 }
 

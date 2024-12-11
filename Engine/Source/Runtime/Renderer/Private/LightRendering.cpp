@@ -60,13 +60,6 @@ IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FDeferredLightUniformStruct, "DeferredL
 
 DECLARE_DWORD_COUNTER_STAT(TEXT("VSM Light Projections (Local One Pass Fast)"), STAT_VSMLocalProjectionOnePassFast, STATGROUP_ShadowRendering);
 
-static int32 GDeferredLightGlobalPSOPrecache = 1;
-static FAutoConsoleVariableRef CVarGDeferredLightGlobalPSOPrecache(
-	TEXT("r.PSOPrecache.DeferredLight"), 
-	GDeferredLightGlobalPSOPrecache, 
-	TEXT("Precache all possible global deferred light PSOs."),
-	ECVF_ReadOnly);
-
 static const TCHAR* DeferredLightGlobalPSOCollectorName = TEXT("DeferredLightGlobalPSOCollector");
 
 extern int32 GUseTranslucentLightingVolumes;
@@ -3396,11 +3389,6 @@ FRDGTextureRef FDeferredShadingSceneRenderer::CopyStencilToLightingChannelTextur
 
 void DeferredLightGlobalPSOCollector(const FSceneTexturesConfig& SceneTexturesConfig, int32 GlobalPSOCollectorIndex, TArray<FPSOPrecacheData>& PSOInitializers)
 {
-	if (GDeferredLightGlobalPSOPrecache == 0)
-	{
-		return;
-	}
-
 	EShaderPlatform ShaderPlatform = SceneTexturesConfig.ShaderPlatform;
 	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(ShaderPlatform);
 
@@ -3483,8 +3471,7 @@ void DeferredLightGlobalPSOCollector(const FSceneTexturesConfig& SceneTexturesCo
 
 	EShaderPermutationFlags PermutationFlags = EShaderPermutationFlags::None;
 
-	// Is there a different way to get the global shader type from given name?
-	FShaderType* ShaderType = FShaderType::GetShaderTypeByName(TEXT("FDeferredLightPS"));
+	FShaderType* ShaderType = FShaderType::GetShaderTypeByName(FDeferredLightPS::GetStaticType().GetName());
 	FGlobalShaderType* GlobalShaderType = ShaderType->GetGlobalShaderType();
 	for (int32 PermutationId = 0; PermutationId < GlobalShaderType->GetPermutationCount(); PermutationId++)
 	{

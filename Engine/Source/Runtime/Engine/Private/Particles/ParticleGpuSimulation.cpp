@@ -45,6 +45,7 @@
 #include "Stats/StatsTrace.h"
 #include "ShaderParameterUtils.h"
 #include "RenderGraphUtils.h"
+#include "SceneTexturesConfig.h"
 
 DECLARE_CYCLE_STAT(TEXT("GPUSpriteEmitterInstance Init GT"), STAT_GPUSpriteEmitterInstance_Init, STATGROUP_Particles);
 DECLARE_GPU_STAT_NAMED(ParticleSimulation, TEXT("Particle Simulation"));
@@ -334,6 +335,16 @@ public:
 	int32 ParticleStateIndex = 0;
 	FIntPoint RenderTargetSize;
 
+	static EPixelFormat GetParticlePositionFormat()
+	{
+		return PF_A32B32G32R32F;
+	}
+	
+	static EPixelFormat GetParticleVelocityFormat()
+	{
+		return PF_FloatRGBA;
+	}
+
 	FTextureRHIRef CreateStateTextureRHI(const TCHAR* Name, EPixelFormat PixelFormat)
 	{
 		const FRHITextureCreateDesc Desc =
@@ -354,11 +365,11 @@ public:
 	{
 		// 32-bit per channel RGBA texture for position.
 		check( !IsValidRef( PositionTextureRHI ) );
-		PositionTextureRHI = CreateStateTextureRHI(PaticlePositonTextureName, PF_A32B32G32R32F);
+		PositionTextureRHI = CreateStateTextureRHI(PaticlePositonTextureName, GetParticlePositionFormat());
 
 		// 16-bit per channel RGBA texture for velocity.
 		check(!IsValidRef(VelocityTextureRHI));
-		VelocityTextureRHI = CreateStateTextureRHI(PaticleVelocityTextureName, PF_FloatRGBA);
+		VelocityTextureRHI = CreateStateTextureRHI(PaticleVelocityTextureName, GetParticleVelocityFormat());
 
 		// using FName's ability to append a number to a string (..._0) without an extra string allocation, except suffixing is done when number > 0 hence the +1 here : 
 		FName PositionTextureName(PaticlePositonTextureName, ParticleStateIndex + 1);
@@ -5417,3 +5428,73 @@ void BeginReleaseGPUSpriteResources( FGPUSpriteResources* Resources )
 		Resources->Release();
 	}
 }
+
+void ParticleGPUSimulationGlobalPSOCollector(const FSceneTexturesConfig& SceneTexturesConfig, int32 GlobalPSOCollectorIndex, TArray<FPSOPrecacheData>& PSOInitializers)
+{
+	EShaderPlatform ShaderPlatform = SceneTexturesConfig.ShaderPlatform;
+	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(ShaderPlatform);
+
+	auto AddPSOInitializer = [&](FRHIPixelShader* PixelShaderRHI)
+	{				
+		TShaderMapRef<FParticleTileVS> VertexShader(GlobalShaderMap);
+		
+		FGraphicsPipelineStateInitializer GraphicsPSOInit;
+		GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_Always>::GetRHI();
+		GraphicsPSOInit.RasterizerState = TStaticRasterizerState<FM_Solid, CM_None>::GetRHI();
+		GraphicsPSOInit.BlendState = TStaticBlendState<>::GetRHI();				
+		GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GetParticleTileVertexDeclaration(SceneTexturesConfig.FeatureLevel);
+		GraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
+		GraphicsPSOInit.BoundShaderState.PixelShaderRHI = PixelShaderRHI;
+		GraphicsPSOInit.PrimitiveType = PT_TriangleList;
+
+		FGraphicsPipelineRenderTargetsInfo RenderTargetsInfo;
+		RenderTargetsInfo.NumSamples = 1;
+		RenderTargetsInfo.RenderTargetFormats[0] = FParticleStateTextures::GetParticlePositionFormat();
+		RenderTargetsInfo.RenderTargetFlags[0] = ETextureCreateFlags::RenderTargetable | ETextureCreateFlags::ShaderResource;
+		RenderTargetsInfo.RenderTargetFormats[1] = FParticleStateTextures::GetParticleVelocityFormat();
+		RenderTargetsInfo.RenderTargetFlags[1] = ETextureCreateFlags::RenderTargetable | ETextureCreateFlags::ShaderResource;
+		RenderTargetsInfo.RenderTargetsEnabled = 2;
+		
+		GraphicsPSOInit.StatePrecachePSOHash = RHIComputeStatePrecachePSOHash(GraphicsPSOInit);
+
+		GraphicsPSOInit.RenderTargetsEnabled = RenderTargetsInfo.RenderTargetsEnabled;
+		GraphicsPSOInit.RenderTargetFormats = RenderTargetsInfo.RenderTargetFormats;
+		GraphicsPSOInit.RenderTargetFlags = RenderTargetsInfo.RenderTargetFlags;
+		GraphicsPSOInit.NumSamples = RenderTargetsInfo.NumSamples;
+
+		GraphicsPSOInit.DepthStencilTargetFormat = RenderTargetsInfo.DepthStencilTargetFormat;
+		GraphicsPSOInit.DepthStencilTargetFlag = RenderTargetsInfo.DepthStencilTargetFlag;
+
+		GraphicsPSOInit.DepthTargetLoadAction = RenderTargetsInfo.DepthTargetLoadAction;
+		GraphicsPSOInit.DepthTargetStoreAction = RenderTargetsInfo.DepthTargetStoreAction;
+		GraphicsPSOInit.StencilTargetLoadAction = RenderTargetsInfo.StencilTargetLoadAction;
+		GraphicsPSOInit.StencilTargetStoreAction = RenderTargetsInfo.StencilTargetStoreAction;
+		GraphicsPSOInit.DepthStencilAccess = RenderTargetsInfo.DepthStencilAccess;
+
+		GraphicsPSOInit.MultiViewCount = RenderTargetsInfo.MultiViewCount;
+		GraphicsPSOInit.bHasFragmentDensityAttachment = RenderTargetsInfo.bHasFragmentDensityAttachment;
+
+		FPSOPrecacheData PSOPrecacheData;
+		PSOPrecacheData.bRequired = true;
+		PSOPrecacheData.Type = FPSOPrecacheData::EType::Graphics;
+		PSOPrecacheData.GraphicsPSOInitializer = GraphicsPSOInit;
+		#if PSO_PRECACHING_VALIDATE
+		PSOPrecacheData.PSOCollectorIndex = GlobalPSOCollectorIndex;
+		PSOPrecacheData.VertexFactoryType = nullptr;
+		#endif // PSO_PRECACHING_VALIDATE
+
+		PSOInitializers.Add(MoveTemp(PSOPrecacheData));
+	};
+	   
+	TShaderMapRef<TParticleSimulationPS<PCM_None> > NoCollisionPixelShader(GlobalShaderMap);
+	AddPSOInitializer(NoCollisionPixelShader.GetPixelShader());
+
+	TShaderMapRef<TParticleSimulationPS<PCM_DepthBuffer> > DepthCollisionPixelShader(GlobalShaderMap);
+	AddPSOInitializer(DepthCollisionPixelShader.GetPixelShader());
+
+	TShaderMapRef<TParticleSimulationPS<PCM_DistanceField> > DistanceFieldCollisionPixelShader(GlobalShaderMap);
+	AddPSOInitializer(DistanceFieldCollisionPixelShader.GetPixelShader());
+}
+
+FRegisterGlobalPSOCollectorFunction RegisterParticleGPUSimulationGlobalPSOCollector(&ParticleGPUSimulationGlobalPSOCollector, TEXT("ParticleGPUSimulationGlobalPSOCollector"));
+

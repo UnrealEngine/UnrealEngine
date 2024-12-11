@@ -351,6 +351,14 @@ FStaticMeshSceneProxy::FStaticMeshSceneProxy(const FStaticMeshSceneProxyDesc& In
 		}
 	}
 
+	if (OverlayMaterial != nullptr)
+	{
+		if (bForceDefaultMaterial)
+		{
+			OverlayMaterial = UMaterial::GetDefaultMaterial(MD_Surface);
+		}
+	}
+
 #if RHI_RAYTRACING
 	bSupportRayTracing = IsRayTracingAllowed() && InProxyDesc.GetStaticMesh()->bSupportRayTracing;
 	bHasRayTracingRepresentation = false;

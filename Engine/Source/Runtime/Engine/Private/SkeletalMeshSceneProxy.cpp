@@ -222,6 +222,10 @@ FSkeletalMeshSceneProxy::FSkeletalMeshSceneProxy(const FSkinnedMeshSceneProxyDes
 			OverlayMaterial = UMaterial::GetDefaultMaterial(MD_Surface);
 			UE_LOG(LogSkeletalMesh, Warning, TEXT("Overlay material with missing usage flag was applied to skeletal mesh %s"),	*InMeshDesc.GetSkinnedAsset()->GetPathName());
 		}
+		else if (bForceDefaultMaterial)
+		{
+			OverlayMaterial = UMaterial::GetDefaultMaterial(MD_Surface);
+		}
 	}
 
 	bCastDynamicShadow = bCastDynamicShadow && bAnySectionCastsShadow;
