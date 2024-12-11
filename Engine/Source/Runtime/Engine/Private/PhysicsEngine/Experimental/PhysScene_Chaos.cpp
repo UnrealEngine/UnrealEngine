@@ -1943,7 +1943,7 @@ void FPhysScene_Chaos::UpdateKinematicsOnDeferredSkelMeshes()
 						continue;
 					}
 
-					if (!BodyInst->IsInstanceSimulatingPhysics())
+					if (!BodyInst->IsInstanceSimulatingPhysics() || Info.TeleportType != ETeleportType::None)
 					{
 						const int32 BoneIndex = BodyInst->InstanceBoneIndex;
 						if (BoneIndex != INDEX_NONE)
