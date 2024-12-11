@@ -55,11 +55,11 @@ class MESHMODELINGTOOLSEXP_API UExtrudeMeshSelectionToolProperties : public UInt
 
 public:
 	/** Control how the Extruded Area should be Transformed */
-	UPROPERTY(EditAnywhere, Category = "Extrude")
+	UPROPERTY(EditAnywhere, Category = "Extrude", meta = (ModelingQuickEdit))
 	EExtrudeMeshSelectionInteractionMode InputMode = EExtrudeMeshSelectionInteractionMode::Interactive;
 
 	/** The Extrusion Distance used in Fixed Input Mode*/
-	UPROPERTY(EditAnywhere, Category = "Extrude", meta = (DisplayName="Fixed Distance", UIMin = -250, UIMax = 250, EditCondition = "InputMode == EExtrudeMeshSelectionInteractionMode::Fixed"))
+	UPROPERTY(EditAnywhere, Category = "Extrude", meta = (DisplayName="Fixed Distance", UIMin = -250, UIMax = 250, EditCondition = "InputMode == EExtrudeMeshSelectionInteractionMode::Fixed", ModelingQuickEdit))
 	double ExtrudeDistance = 10.0;
 
 	/** Control how the Extruded Area should be deformed as part of the Extrusion */

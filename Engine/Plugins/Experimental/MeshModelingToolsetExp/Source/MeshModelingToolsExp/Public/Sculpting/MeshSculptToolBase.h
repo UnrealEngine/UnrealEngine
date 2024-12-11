@@ -100,7 +100,7 @@ class MESHMODELINGTOOLSEXP_API USculptBrushProperties : public UInteractiveToolP
 	GENERATED_BODY()
 public:
 
-	UPROPERTY(EditAnywhere, Category = Brush, meta = (DisplayPriority = 1))
+	UPROPERTY(EditAnywhere, Category = Brush, meta = (DisplayPriority = 1, ModelingQuickEdit))
 	FBrushToolRadius BrushSize;
 
 	/** Amount of falloff to apply (0.0 - 1.0) */

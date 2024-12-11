@@ -25,7 +25,7 @@ class MESHMODELINGTOOLSEXP_API UPlaneBrushOpProps : public UBasePlaneBrushOpProp
 	GENERATED_BODY()
 public:
 	/** Strength of the Brush */
-	UPROPERTY(EditAnywhere, Category = PlaneBrush, meta = (DisplayName = "Strength", UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0"))
+	UPROPERTY(EditAnywhere, Category = PlaneBrush, meta = (DisplayName = "Strength", UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0", ModelingQuickEdit))
 	float Strength = 0.5;
 
 	/** Amount of falloff to apply */
@@ -54,7 +54,7 @@ class MESHMODELINGTOOLSEXP_API UViewAlignedPlaneBrushOpProps : public UBasePlane
 	GENERATED_BODY()
 public:
 	/** Strength of the Brush */
-	UPROPERTY(EditAnywhere, Category = ViewPlaneBrush, meta = (DisplayName = "Strength", UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0"))
+	UPROPERTY(EditAnywhere, Category = ViewPlaneBrush, meta = (DisplayName = "Strength", UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0", ModelingQuickEdit))
 	float Strength = 0.5;
 
 	/** Amount of falloff to apply */
@@ -83,7 +83,7 @@ class MESHMODELINGTOOLSEXP_API UFixedPlaneBrushOpProps : public UBasePlaneBrushO
 	GENERATED_BODY()
 public:
 	/** Strength of the Brush */
-	UPROPERTY(EditAnywhere, Category = FixedPlaneBrush, meta = (DisplayName = "Strength", UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0"))
+	UPROPERTY(EditAnywhere, Category = FixedPlaneBrush, meta = (DisplayName = "Strength", UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0", ModelingQuickEdit))
 	float Strength = 0.5;
 
 	/** Amount of falloff to apply */

@@ -18,7 +18,7 @@ class MESHMODELINGTOOLSEXP_API UMoveBrushOpProps : public UMeshSculptBrushOpProp
 	GENERATED_BODY()
 public:
 	/** Strength of the Brush */
-	UPROPERTY(EditAnywhere, Category = MoveBrush, meta = (DisplayName = "Strength", UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0"))
+	UPROPERTY(EditAnywhere, Category = MoveBrush, meta = (DisplayName = "Strength", UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0", ModelingQuickEdit))
 	float Strength = 1.0;
 
 	/** Amount of falloff to apply */

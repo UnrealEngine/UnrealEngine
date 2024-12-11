@@ -25,7 +25,7 @@ class MESHMODELINGTOOLSEXP_API USmoothBrushOpProps : public UBaseSmoothBrushOpPr
 	GENERATED_BODY()
 public:
 	/** Strength of the Brush */
-	UPROPERTY(EditAnywhere, Category = SmoothBrush, meta = (DisplayName = "Strength", UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0"))
+	UPROPERTY(EditAnywhere, Category = SmoothBrush, meta = (DisplayName = "Strength", UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0", ModelingQuickEdit))
 	float Strength = 0.5;
 
 	/** Amount of falloff to apply (0.0 - 1.0) */
@@ -114,7 +114,7 @@ class MESHMODELINGTOOLSEXP_API USmoothFillBrushOpProps : public UBaseSmoothBrush
 	GENERATED_BODY()
 public:
 	/** Strength of the Brush */
-	UPROPERTY(EditAnywhere, Category = SmoothFillBrush, meta = (DisplayName = "Strength", UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0"))
+	UPROPERTY(EditAnywhere, Category = SmoothFillBrush, meta = (DisplayName = "Strength", UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0", ModelingQuickEdit))
 	float Strength = 0.5;
 
 	/** Amount of falloff to apply (0.0 - 1.0) */
@@ -187,7 +187,7 @@ class MESHMODELINGTOOLSEXP_API UFlattenBrushOpProps : public UMeshSculptBrushOpP
 	GENERATED_BODY()
 public:
 	/** Strength of the Brush */
-	UPROPERTY(EditAnywhere, Category = FlattenBrush, meta = (DisplayName = "Strength", UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0"))
+	UPROPERTY(EditAnywhere, Category = FlattenBrush, meta = (DisplayName = "Strength", UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0", ModelingQuickEdit))
 	float Strength = 0.5;
 
 	/** Amount of falloff to apply (0.0 - 1.0) */
@@ -267,7 +267,7 @@ class MESHMODELINGTOOLSEXP_API UEraseBrushOpProps : public UMeshSculptBrushOpPro
 	GENERATED_BODY()
 public:
 	/** Strength of the Brush */
-	UPROPERTY(EditAnywhere, Category = EraseBrush, meta = (DisplayName = "Strength", UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0"))
+	UPROPERTY(EditAnywhere, Category = EraseBrush, meta = (DisplayName = "Strength", UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0", ModelingQuickEdit))
 	float Strength = 0.5;
 
 	/** Amount of falloff to apply (0.0 - 1.0) */

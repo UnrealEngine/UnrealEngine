@@ -56,7 +56,7 @@ public:
 	//EOffsetMeshSelectionInteractionMode InputMode = EOffsetMeshSelectionInteractionMode::Interactive;
 
 	/** The Extrusion Distance used in Fixed Input Mode*/
-	UPROPERTY(EditAnywhere, Category = "Offset", meta = (DisplayName="Distance", UIMin = -250, UIMax = 250))
+	UPROPERTY(EditAnywhere, Category = "Offset", meta = (DisplayName="Distance", UIMin = -250, UIMax = 250, ModelingQuickEdit))
 	double OffsetDistance = 10.0;
 
 	/** Control how the Offset Area should be displaced */
