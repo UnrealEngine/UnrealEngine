@@ -584,6 +584,16 @@ struct FConsoleRenderThreadPropagation : public IConsoleThreadPropagation
 			});
 	}
 
+	virtual void OnCVarChange(FName& Dest, const FName& NewValue)
+	{
+		FName* DestPtr = &Dest;
+		ENQUEUE_RENDER_COMMAND(OnCVarChange3)(
+			[DestPtr, NewValue](FRHICommandListImmediate& RHICmdList)
+			{
+				*DestPtr = NewValue;
+			});
+	}
+
 	static FConsoleRenderThreadPropagation& GetSingleton()
 	{
 		static FConsoleRenderThreadPropagation This;

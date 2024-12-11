@@ -720,6 +720,7 @@ struct IConsoleThreadPropagation
 	virtual void OnCVarChange(float& Dest, float NewValue) = 0;
 	virtual void OnCVarChange(bool& Dest, bool NewValue) = 0;
 	virtual void OnCVarChange(FString& Dest, const FString& NewValue) = 0;
+	virtual void OnCVarChange(FName& Dest, const FName& NewValue) = 0;
 };
 
 /**
@@ -927,6 +928,13 @@ struct IConsoleManager
 	* @param Flags bitmask combined from EConsoleVariableFlags
 	*/
 	virtual IConsoleVariable* RegisterConsoleVariableRef(const TCHAR* Name, FString& RefValue, const TCHAR* Help, uint32 Flags = ECVF_Default) = 0;
+	/**
+	* Create a reference to a name console variable
+	* @param Name must not be 0
+	* @param Help must not be 0
+	* @param Flags bitmask combined from EConsoleVariableFlags
+	*/
+	virtual IConsoleVariable* RegisterConsoleVariableRef(const TCHAR* Name, FName& RefValue, const TCHAR* Help, uint32 Flags = ECVF_Default) = 0;
 	/**
 	 * Create a reference to a show flag variable
 	 * @param CVarName must not be 0, e.g. "Show.PostProcessing"
@@ -1497,6 +1505,17 @@ public:
 	 * @param Flags bitmask combined from EConsoleVariableFlags
 	 */
 	FAutoConsoleVariableRef(const TCHAR* Name, FString& RefValue, const TCHAR* Help, uint32 Flags = ECVF_Default)
+		: FAutoConsoleObject(IConsoleManager::Get().RegisterConsoleVariableRef(Name, RefValue, Help, Flags))
+	{
+	}
+
+	/**
+	 * Create a reference to a FName console variable
+	 * @param Name must not be 0
+	 * @param Help must not be 0
+	 * @param Flags bitmask combined from EConsoleVariableFlags
+	 */
+	FAutoConsoleVariableRef(const TCHAR* Name, FName& RefValue, const TCHAR* Help, uint32 Flags = ECVF_Default)
 		: FAutoConsoleObject(IConsoleManager::Get().RegisterConsoleVariableRef(Name, RefValue, Help, Flags))
 	{
 	}

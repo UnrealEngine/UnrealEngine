@@ -91,6 +91,7 @@ public:
 	virtual IConsoleVariable* RegisterConsoleVariableRef(const TCHAR* Name, int32& RefValue, const TCHAR* Help, uint32 Flags) override;
 	virtual IConsoleVariable* RegisterConsoleVariableRef(const TCHAR* Name, float& RefValue, const TCHAR* Help, uint32 Flags) override;
 	virtual IConsoleVariable* RegisterConsoleVariableRef(const TCHAR* Name, FString& RefValue, const TCHAR* Help, uint32 Flags) override;
+	virtual IConsoleVariable* RegisterConsoleVariableRef(const TCHAR* Name, FName& RefValue, const TCHAR* Help, uint32 Flags) override;
 	virtual IConsoleVariable* RegisterConsoleVariableBitRef(const TCHAR* CVarName, const TCHAR* FlagName, uint32 BitNumber, uint8* Force0MaskPtr, uint8* Force1MaskPtr, const TCHAR* Help, uint32 Flags) override;
 
 
@@ -1821,6 +1822,86 @@ private: // ----------------------------------------------------
 	}
 };
 
+// name version
+
+class FConsoleVariableNameRef : public FConsoleVariableExtendedData<FString>
+{
+public:
+	FConsoleVariableNameRef(FName& InRefValue, const TCHAR* Help, EConsoleVariableFlags Flags)
+	: FConsoleVariableExtendedData<FString>(FString(), Help, Flags)
+	, RefValue(InRefValue)
+	, MainValue(InRefValue)
+	{
+	}
+
+	// interface IConsoleVariable -----------------------------------
+
+	virtual void Release()
+	{
+		delete this;
+	}
+	virtual void Set(const TCHAR* InValue, EConsoleVariableFlags SetBy, FName Tag)
+	{
+		TrackHistory(InValue, SetBy, Tag);
+		
+		if (CanChange(SetBy))
+		{
+			MainValue = FName(InValue);
+			OnChanged(SetBy);
+		}
+	}
+	virtual bool GetBool() const
+	{
+		ensureMsgf(false, TEXT("Getting the bool value of a FName based CVar is not supported"));
+		return false;
+	}
+	virtual int32 GetInt() const
+	{
+		ensureMsgf(false, TEXT("Getting the integer value of a FName based CVar is not supported"));
+		return 0;
+	}
+	virtual float GetFloat() const
+	{
+		ensureMsgf(false, TEXT("Getting the float value of a FName based CVar is not supported"));
+		return 0.0f;
+	}
+	virtual FString GetString() const
+	{
+		return MainValue.ToString();
+	}
+	virtual bool IsVariableString() const override
+	{
+		return true;
+	}
+
+private: // ----------------------------------------------------
+
+	// reference the the value (should not be changed from outside), if ECVF_RenderThreadSafe this is the render thread version, otherwise same as MainValue
+	FName& RefValue;
+	// main thread version 
+	FName MainValue;
+
+	const FName& Value() const
+	{
+		uint32 Index = GetShadowIndex();
+		checkSlow(Index < 2);
+		return (Index == 0) ? MainValue : RefValue;
+	}
+
+	virtual void SetInternal(const FString& TypedValue, EConsoleVariableFlags SetBy) override
+	{
+		MainValue = FName(TypedValue);
+	}
+	
+	void OnChanged(EConsoleVariableFlags SetBy, bool bForce=false)
+	{
+		// propagate from main thread to render thread or to reference
+		OnCVarChange(RefValue, MainValue, Flags, SetBy);
+		FConsoleVariableBase::OnChanged(SetBy, bForce);
+	}
+};
+
+
 class FConsoleVariableBitRef : public FConsoleVariableExtendedData<int>
 {
 public:
@@ -2315,6 +2396,13 @@ IConsoleVariable* FConsoleManager::RegisterConsoleVariableRef(const TCHAR* Name,
 	LLM_SCOPE_BYNAME(TEXT("EngineMisc/ConsoleCommands"));
 	return AddConsoleObject(Name, new FConsoleVariableStringRef(RefValue, Help, (EConsoleVariableFlags)Flags))->AsVariable();
 }
+
+IConsoleVariable* FConsoleManager::RegisterConsoleVariableRef(const TCHAR* Name, FName& RefValue, const TCHAR* Help, uint32 Flags)
+{
+	LLM_SCOPE_BYNAME(TEXT("EngineMisc/ConsoleCommands"));
+	return AddConsoleObject(Name, new FConsoleVariableNameRef(RefValue, Help, (EConsoleVariableFlags)Flags))->AsVariable();
+}
+
 
 IConsoleCommand* FConsoleManager::RegisterConsoleCommand(const TCHAR* Name, const TCHAR* Help, const FConsoleCommandDelegate& Command, uint32 Flags)
 {
