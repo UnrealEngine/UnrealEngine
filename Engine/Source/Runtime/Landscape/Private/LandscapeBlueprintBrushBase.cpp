@@ -542,7 +542,7 @@ void ALandscapeBlueprintBrushBase::CheckForErrors()
 		if (OwningLandscape == nullptr)
 		{
 			FMessageLog("MapCheck").Error()
-				->AddToken(FUObjectToken::Create(this))
+				->AddToken(FUObjectToken::Create(this, FText::FromString(GetActorNameOrLabel())))
 				->AddToken(FTextToken::Create(LOCTEXT("MapCheck_Message_MissingLandscape", "This brush requires a Landscape. Add one to the map or remove the brush actor.")))
 				->AddToken(FMapErrorToken::Create(TEXT("LandscapeBrushMissingLandscape")));
 		}

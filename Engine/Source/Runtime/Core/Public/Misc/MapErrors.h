@@ -111,6 +111,9 @@ struct FMapErrors
 	/** {LandscapeComponent} : Fixed up deleted layer weightmap: */
     static CORE_API FLazyName FixedUpDeletedLayerWeightmap;
     
+	/** {LandscapeComponent} : Fixed up target layer info object not matching with the parent landscape's: */
+	static CORE_API FLazyName FixedUpNonMatchingTargetLayer;
+
 	/** {LandscapeComponent} : Fixed up incorrect layer weightmap texture index: */
     static CORE_API FLazyName FixedUpIncorrectLayerWeightmap;
     

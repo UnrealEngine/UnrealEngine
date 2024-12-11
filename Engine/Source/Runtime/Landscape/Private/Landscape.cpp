@@ -4382,19 +4382,16 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	if (bFixedUpInvalidMaterialInstances)
 	{
 		FFormatNamedArguments Arguments;
-		Arguments.Add(TEXT("LandscapeName"), FText::FromString(GetPathName()));
 		Arguments.Add(TEXT("ProxyPackage"), FText::FromString(GetOutermost()->GetName()));
 		FMessageLog("MapCheck").Info()
-			->AddToken(FTextToken::Create(FText::Format(LOCTEXT("MapCheck_Message_FixedUpInvalidLandscapeMaterialInstances", "{LandscapeName} : Fixed up invalid landscape material instances. Please re-save {ProxyPackage}."), Arguments)))
+			->AddToken(FUObjectToken::Create(this, FText::FromString(GetActorNameOrLabel())))
+			->AddToken(FTextToken::Create(FText::Format(LOCTEXT("MapCheck_Message_FixedUpInvalidLandscapeMaterialInstances", "Fixed up invalid landscape material instances. Please re-save {ProxyPackage}."), Arguments)))
 			->AddToken(FMapErrorToken::Create(FMapErrors::FixedUpInvalidLandscapeMaterialInstances));
 	}
 
 	// Display a MapCheck warning if the Nanite data is stale with the option to trigger a rebuild & Save
 	if (!IsNaniteMeshUpToDate() && !IsRunningCookCommandlet())
 	{
-		FFormatNamedArguments Arguments;
-		Arguments.Add(TEXT("LandscapeProxyName"), FText::FromString(GetActorNameOrLabel()));
-
 		auto CreateMapCheckMessage = [](FMessageLog& MessageLog)
 		{
 			if (CVarLandscapeSupressMapCheckWarnings_Nanite->GetBool())
@@ -4408,40 +4405,41 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		FMessageLog MessageLog("MapCheck");
 		CreateMapCheckMessage(MessageLog)
-			->AddToken(FTextToken::Create(FText::Format(LOCTEXT("MapCheck_Message_LandscapeRebuildNanite", "{LandscapeProxyName} : Landscape Nanite is enabled but the saved mesh data is out of date. "), Arguments)))
+			->AddToken(FUObjectToken::Create(this, FText::FromString(GetActorNameOrLabel())))
+			->AddToken(FTextToken::Create(LOCTEXT("MapCheck_Message_LandscapeRebuildNanite", "Landscape Nanite is enabled but the saved mesh data is out of date. ")))
 			->AddToken(FActionToken::Create(LOCTEXT("MapCheck_SaveFixedUpData", "Save Modified Landscapes"), LOCTEXT("MapCheck_SaveFixedUpData_Desc", "Saves the modified landscape proxy actors"),
 				FOnActionTokenExecuted::CreateLambda([WeakLandscapeProxy]()
-		{
-			if (!WeakLandscapeProxy.IsValid())
-			{
-				return;
-			}
-			ULandscapeInfo* Info = WeakLandscapeProxy->GetLandscapeInfo();
-			check(Info);
+					{
+						if (!WeakLandscapeProxy.IsValid())
+						{
+							return;
+						}
+						ULandscapeInfo* Info = WeakLandscapeProxy->GetLandscapeInfo();
+						check(Info);
 
-			TSet<UPackage*> DirtyNanitePackages;
-			Info->ForEachLandscapeProxy([&DirtyNanitePackages](const ALandscapeProxy* Proxy)
-			{
-				if (!Proxy->IsNaniteMeshUpToDate())
-				{
-					DirtyNanitePackages.Add(Proxy->GetOutermost());
-				}
-				return true;
-			});
+						TSet<UPackage*> DirtyNanitePackages;
+						Info->ForEachLandscapeProxy([&DirtyNanitePackages](const ALandscapeProxy* Proxy)
+							{
+								if (!Proxy->IsNaniteMeshUpToDate())
+								{
+									DirtyNanitePackages.Add(Proxy->GetOutermost());
+								}
+								return true;
+							});
 
-			Info->UpdateNanite(nullptr);
+						Info->UpdateNanite(nullptr);
 
-			constexpr bool bPromptUserToSave = true;
-			constexpr bool bSaveMapPackages = true;
-			constexpr bool bSaveContentPackages = true;
-			constexpr bool bFastSave = false;
-			constexpr bool bNotifyNoPackagesSaved = false;
-			constexpr bool bCanBeDeclined = true;
+						constexpr bool bPromptUserToSave = true;
+						constexpr bool bSaveMapPackages = true;
+						constexpr bool bSaveContentPackages = true;
+						constexpr bool bFastSave = false;
+						constexpr bool bNotifyNoPackagesSaved = false;
+						constexpr bool bCanBeDeclined = true;
 
-			FEditorFileUtils::SaveDirtyPackages(bPromptUserToSave, bSaveMapPackages, bSaveContentPackages, bFastSave, bNotifyNoPackagesSaved, bCanBeDeclined, nullptr,
-				[&DirtyNanitePackages](const UPackage* Package) { return !DirtyNanitePackages.Contains(Package); });
+						FEditorFileUtils::SaveDirtyPackages(bPromptUserToSave, bSaveMapPackages, bSaveContentPackages, bFastSave, bNotifyNoPackagesSaved, bCanBeDeclined, nullptr,
+							[&DirtyNanitePackages](const UPackage* Package) { return !DirtyNanitePackages.Contains(Package); });
 
-		}), FCanExecuteActionToken::CreateLambda([WeakLandscapeProxy]() { return WeakLandscapeProxy.IsValid() ? !WeakLandscapeProxy->IsNaniteMeshUpToDate() : false; }))
+					}), FCanExecuteActionToken::CreateLambda([WeakLandscapeProxy]() { return WeakLandscapeProxy.IsValid() ? !WeakLandscapeProxy->IsNaniteMeshUpToDate() : false; }))
 			);
 	}
 
@@ -6116,7 +6114,7 @@ void ULandscapeInfo::RegisterActorComponent(ULandscapeComponent* Component, bool
 			Arguments.Add(TEXT("XLocation"), Component->GetSectionBase().X);
 			Arguments.Add(TEXT("YLocation"), Component->GetSectionBase().Y);
 			FMessageLog("MapCheck").Warning()
-				->AddToken(FUObjectToken::Create(OurProxy))
+				->AddToken(FUObjectToken::Create(OurProxy, FText::FromString(OurProxy->GetActorNameOrLabel())))
 				->AddToken(FTextToken::Create(FText::Format(LOCTEXT("MapCheck_Message_LandscapeComponentPostLoad_Warning", "Landscape {ProxyName1} of {LevelName1} has overlapping render components with {ProxyName2} of {LevelName2} at location ({XLocation}, {YLocation})."), Arguments)))
 				->AddToken(FActionToken::Create(LOCTEXT("MapCheck_RemoveDuplicateLandscapeComponent", "Delete Duplicate"), LOCTEXT("MapCheck_RemoveDuplicateLandscapeComponentDesc", "Deletes the duplicate landscape component."), FOnActionTokenExecuted::CreateUObject(OurProxy, &ALandscapeProxy::RemoveOverlappingComponent, Component), true))
 				->AddToken(FMapErrorToken::Create(FMapErrors::LandscapeComponentPostLoad_Warning));

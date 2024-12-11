@@ -1159,11 +1159,9 @@ void ALandscapeProxy::RepairInvalidTextures()
 
 	if (!InvalidTextures.IsEmpty())
 	{
-		FFormatNamedArguments Arguments;
-		Arguments.Add(TEXT("LandscapeName"), FText::FromString(GetPathName()));
-		Arguments.Add(TEXT("ErrorMessage"), FText::Format(LOCTEXT("InvalidTexturesMessage", "Invalid data detected on {0} {0}|plural(one = texture, other = textures). The data has been cleared to avoid fatal error."), InvalidTextures.Num()));
 		FMessageLog("MapCheck").Error()
-			->AddToken(FTextToken::Create(FText::Format(LOCTEXT("MapCheck_Message_ClearedInvalidWeightmap", "{LandscapeName} : {ErrorMessage}"), Arguments)))
+			->AddToken(FUObjectToken::Create(this, FText::FromString(GetActorNameOrLabel())))
+			->AddToken(FTextToken::Create(FText::Format(LOCTEXT("InvalidTexturesMessage", "Invalid data detected on landscape {0} {0}|plural(one = texture, other = textures). The data has been cleared to avoid fatal error."), InvalidTextures.Num())))
 			->AddToken(FMapErrorToken::Create(FMapErrors::FixedUpDeletedLayerWeightmap));
 	}
 }
@@ -1228,8 +1226,11 @@ void ULandscapeComponent::FixupWeightmaps(const FGuid& InEditLayerGuid)
 			LocalWeightmapTextureUsages.Empty();
 			LocalWeightmapTextureUsages.AddDefaulted(LocalWeightmapTextures.Num());
 
+			// There might be target layers that are referenced in the landscape component that are not present anymore in the parent landscape: we will delete them (with a log, to let the user know):
 			TArray<ULandscapeLayerInfoObject*> LayersToDelete;
-			bool bFixedLayerDeletion = false;
+			// There might be target layers that are referenced in the landscape component but the parent landscape has another LayerInfo associated with that name... 
+			//  those, we can salvage too, we simply need to point the component's layer infos to the landscape's:
+			TMap<ULandscapeLayerInfoObject*, ULandscapeLayerInfoObject*> LayersToRemap; // key == old layer info, value == new layer info
 
 			// make sure the weightmap textures are fully loaded or deleting layers from them will crash! :)
 			for (UTexture* WeightmapTexture : LocalWeightmapTextures)
@@ -1237,30 +1238,68 @@ void ULandscapeComponent::FixupWeightmaps(const FGuid& InEditLayerGuid)
 				WeightmapTexture->ConditionalPostLoad();
 			}
 
-			// LayerInfo Validation check...
-			for (const auto& Allocation : LocalWeightmapLayerAllocations)
-			{
-				if (!Allocation.LayerInfo
-					|| (Allocation.LayerInfo != ALandscapeProxy::VisibilityLayer && Landscape && !Landscape->HasTargetLayer(Allocation.LayerInfo->LayerName)))
+			auto MarkProxyDirty = [this, Info, Landscape]()
 				{
-					if (!bFixedLayerDeletion)
+					// Force resave the proxy through the modified landscape system, so that the user can then use the Build > Save Modified Landscapes (or Build > Build Landscape) button and therefore manually trigger the re-save of all modified proxies.
+					if (Landscape != nullptr)
 					{
-						FFormatNamedArguments Arguments;
-						Arguments.Add(TEXT("LandscapeName"), FText::FromString(GetPathName()));
-						Arguments.Add(TEXT("TargetLayerName"), FText::FromName(Allocation.GetLayerName()));
-						Arguments.Add(TEXT("EditLayerName"), FText::FromString(InEditLayerGuid.IsValid() ? LayersData[InEditLayerGuid].DebugName.ToString() : FString(TEXT("<Runtime>"))));
-						FMessageLog("MapCheck").Info()
-							->AddToken(FTextToken::Create(FText::Format(LOCTEXT("MapCheck_Message_FixedUpDeletedLayerWeightmap", "{LandscapeName} : Removed unused layer weightmap Edit Layer: '{EditLayerName}' Target Layer: '{TargetLayerName}'"), Arguments)))
-							->AddToken(FMapErrorToken::Create(FMapErrors::FixedUpDeletedLayerWeightmap));
+						Info->MarkObjectDirty(/*InObject = */this, /*bInForceResave = */true, Landscape);
 					}
+				};
 
-					bFixedLayerDeletion = true;
+			// LayerInfo Validation check...
+			for (const FWeightmapLayerAllocationInfo& Allocation : LocalWeightmapLayerAllocations)
+			{
+				if (!Allocation.LayerInfo)
+				{
 					LayersToDelete.Add(Allocation.LayerInfo);
+				}
+				else if(Allocation.LayerInfo != ALandscapeProxy::VisibilityLayer && Landscape && !Landscape->HasTargetLayer(Allocation.LayerInfo))
+				{
+					if (Landscape->HasTargetLayer(Allocation.LayerInfo->LayerName))
+					{
+						if (ULandscapeLayerInfoObject* NewLayerInfo = Landscape->GetTargetLayers()[Allocation.LayerInfo->LayerName].LayerInfoObj)
+						{
+							// Point the old layer info to the new one : 
+							LayersToRemap.Add(Allocation.LayerInfo, NewLayerInfo);
+						}
+						else
+						{
+							// No way to retrieve a layer info by that name, consider it a deleted layer : 
+							LayersToDelete.Add(Allocation.LayerInfo);
+						}
+					}
+					else
+					{
+						// No way to retrieve a layer info by that name, consider it a deleted layer : 
+						LayersToDelete.Add(Allocation.LayerInfo);
+					}
 				}
 			}
 			
-			if (bFixedLayerDeletion)
+			auto GetLayersText = [](int32 NumLayers) { return FText::Format(LOCTEXT("Layers", "{0}|plural(one = layer, other = layers)"), NumLayers); };
+			auto GetForEditLayerText = [&InEditLayerGuid, this]() { return InEditLayerGuid.IsValid() ? FText::Format(LOCTEXT("ForEditLayer", " for edit layer {0}"), FText::FromName(LayersData[InEditLayerGuid].DebugName)) : FText::GetEmpty(); };
+
+			if (!LayersToDelete.IsEmpty())
 			{
+				TArray<FString> LayerStrings;
+				Algo::Transform(LayersToDelete, LayerStrings, [](ULandscapeLayerInfoObject* LayerInfo) { return LayerInfo ? LayerInfo->LayerName.ToString() : FString(TEXT("null")); });
+				FString LayersToDeleteString = *FString::Join(LayerStrings, TEXT(", "));
+
+				// Report the deletion info to MapCheck (no need for a warning as the fix is automatic and trivial) :
+				FFormatNamedArguments Arguments;
+				Arguments.Add(TEXT("Layers"), GetLayersText(LayersToDelete.Num()));
+				Arguments.Add(TEXT("TargetLayerNames"), FText::FromString(LayersToDeleteString));
+				Arguments.Add(TEXT("ForEditLayer"), GetForEditLayerText());
+				FMessageLog("MapCheck").Info()
+					->AddToken(FUObjectToken::Create(Proxy, FText::FromString(Proxy->GetActorNameOrLabel())))
+					->AddToken(FTextToken::Create(FText::Format(LOCTEXT("MapCheck_Message_FixedUpDeletedLayerWeightmap", "Removed unused layer weightmap{ForEditLayer} : "
+					"Target {Layers}: \"{TargetLayerNames}\""), Arguments)))
+					->AddToken(FMapErrorToken::Create(FMapErrors::FixedUpDeletedLayerWeightmap));
+
+				// Perform the fixup proper : 
+				MarkProxyDirty();
+
 				// Delete material layer in the base/render layer
 				{
 					FGuid BaseLayerGuid;
@@ -1283,6 +1322,40 @@ void ULandscapeComponent::FixupWeightmaps(const FGuid& InEditLayerGuid)
 								
 			}
 
+			if (!LayersToRemap.IsEmpty())
+			{
+				TArray<FString> LayerStrings;
+				Algo::Transform(LayersToRemap, LayerStrings, [](const TPair<ULandscapeLayerInfoObject*, ULandscapeLayerInfoObject*> &LayerToRemap)	
+					{ 
+						ULandscapeLayerInfoObject* OldLayerInfo = LayerToRemap.Key;
+						ULandscapeLayerInfoObject* NewLayerInfo = LayerToRemap.Value;
+						return FString::Format(TEXT("{0} ({1} -> {2})"), {OldLayerInfo->LayerName.ToString(), OldLayerInfo->GetFullName(), NewLayerInfo->GetFullName()});
+					});
+				FString LayersToRemapString = *FString::Join(LayerStrings, TEXT(", "));
+
+				// Report the remapping info to MapCheck (no need for a warning as the fix is automatic and trivial) :
+				FFormatNamedArguments Arguments;
+				Arguments.Add(TEXT("Layers"), GetLayersText(LayersToRemap.Num()));
+				Arguments.Add(TEXT("TargetLayerNames"), FText::FromString(LayersToRemapString));
+				Arguments.Add(TEXT("ForEditLayer"), GetForEditLayerText());
+				FMessageLog("MapCheck").Info()
+					->AddToken(FUObjectToken::Create(Proxy, FText::FromString(Proxy->GetActorNameOrLabel())))
+					->AddToken(FTextToken::Create(FText::Format(LOCTEXT("MapCheck_Message_FixedUpDeletedLayerWeightmap", "Fixed up layer info{ForEditLayer} : "
+						"Target {Layers}: \"{TargetLayerNames}\""), Arguments)))
+					->AddToken(FMapErrorToken::Create(FMapErrors::FixedUpNonMatchingTargetLayer));
+
+				// Perform the fixup proper : 
+				MarkProxyDirty();
+				for (FWeightmapLayerAllocationInfo& Allocation : LocalWeightmapLayerAllocations)
+				{
+					if (ULandscapeLayerInfoObject** NewLayerInfo = LayersToRemap.Find(Allocation.LayerInfo))
+					{
+						check(Allocation.GetLayerName() == (*NewLayerInfo)->LayerName);
+						Allocation.LayerInfo = *NewLayerInfo;
+					}
+				}
+			}
+
 			bool bFixedWeightmapTextureIndex = false;
 
 			// Store the weightmap allocations in WeightmapUsageMap
@@ -1291,6 +1364,7 @@ void ULandscapeComponent::FixupWeightmaps(const FGuid& InEditLayerGuid)
 				FWeightmapLayerAllocationInfo& Allocation = LocalWeightmapLayerAllocations[LayerIdx];
 				if (!Allocation.IsAllocated())
 				{
+					MarkProxyDirty();
 					LocalWeightmapLayerAllocations.RemoveAt(LayerIdx);
 					continue;
 				}
@@ -1298,13 +1372,13 @@ void ULandscapeComponent::FixupWeightmaps(const FGuid& InEditLayerGuid)
 				// Fix up any problems caused by the layer deletion bug.
 				if (Allocation.WeightmapTextureIndex >= LocalWeightmapTextures.Num())
 				{
+					MarkProxyDirty();
 					Allocation.WeightmapTextureIndex = static_cast<uint8>(LocalWeightmapTextures.Num() - 1);
 					if (!bFixedWeightmapTextureIndex)
 					{
-						FFormatNamedArguments Arguments;
-						Arguments.Add(TEXT("LandscapeName"), FText::FromString(GetName()));
 						FMessageLog("MapCheck").Warning()
-							->AddToken(FTextToken::Create(FText::Format(LOCTEXT("MapCheck_Message_FixedUpIncorrectLayerWeightmap", "{LandscapeName} : Fixed up incorrect layer weightmap texture index"), Arguments)))
+							->AddToken(FUObjectToken::Create(Proxy, FText::FromString(Proxy->GetActorNameOrLabel())))
+							->AddToken(FTextToken::Create(LOCTEXT("MapCheck_Message_FixedUpIncorrectLayerWeightmap", "Fixed up incorrect layer weightmap texture index")))
 							->AddToken(FMapErrorToken::Create(FMapErrors::FixedUpIncorrectLayerWeightmap));
 					}
 					bFixedWeightmapTextureIndex = true;
@@ -1331,10 +1405,10 @@ void ULandscapeComponent::FixupWeightmaps(const FGuid& InEditLayerGuid)
 				{
 					FFormatNamedArguments Arguments;
 					Arguments.Add(TEXT("LayerName"), FText::FromString(Allocation.GetLayerName().ToString()));
-					Arguments.Add(TEXT("LandscapeName"), FText::FromString(GetName()));
 					Arguments.Add(TEXT("ChannelName"), FText::FromString(Usage->ChannelUsage[Allocation.WeightmapTextureChannel]->GetName()));
 					FMessageLog("MapCheck").Warning()
-						->AddToken(FTextToken::Create(FText::Format(LOCTEXT("MapCheck_Message_FixedUpSharedLayerWeightmap", "Fixed up shared weightmap texture for layer {LayerName} in component '{LandscapeName}' (shares with '{ChannelName}')"), Arguments)))
+						->AddToken(FUObjectToken::Create(Proxy, FText::FromString(Proxy->GetActorNameOrLabel())))
+						->AddToken(FTextToken::Create(FText::Format(LOCTEXT("MapCheck_Message_FixedUpSharedLayerWeightmap", "Fixed up shared weightmap texture for layer {LayerName} in landscape component (shares with '{ChannelName}')"), Arguments)))
 						->AddToken(FMapErrorToken::Create(FMapErrors::FixedUpSharedLayerWeightmap));
 					LocalWeightmapLayerAllocations.RemoveAt(LayerIdx);
 					continue;
@@ -1355,7 +1429,7 @@ void ULandscapeComponent::UpdateLayerAllowListFromPaintedLayers()
 {
 	const TArray<FWeightmapLayerAllocationInfo>& ComponentWeightmapLayerAllocations = GetWeightmapLayerAllocations();
 
-	for (const auto& Allocation : ComponentWeightmapLayerAllocations)
+	for (const FWeightmapLayerAllocationInfo& Allocation : ComponentWeightmapLayerAllocations)
 	{
 		LayerAllowList.AddUnique(Allocation.LayerInfo);
 	}
@@ -6489,9 +6563,10 @@ void ALandscapeStreamingProxy::PostRegisterAllComponents()
 			Arguments.Add(TEXT("LevelName"), FText::FromString(GetLevel()->GetOutermost()->GetName()));
 			Arguments.Add(TEXT("ProxyName"), FText::FromString(GetName()));
 			FMessageLog("MapCheck").Error()
-				->AddToken(FUObjectToken::Create(this))
-				->AddToken(FTextToken::Create(FText::Format(LOCTEXT("MapCheck_Message_LandscapeLazyObjectPtrDeprecation_Warning", "Landscape proxy {ProxyName} of {LevelName} points to a LandscapeActor that is not currently loaded. This will lose the property upon save. \
-				Please make sure to load the level containing the parent landscape actor prior to {LevelName} so that data deprecation can be performed adequately. It is advised to reassign the \"Landscape Actor\" property of LandscapeStreamingProxies and resave these actors."), Arguments)))
+				->AddToken(FUObjectToken::Create(this, FText::FromString(GetActorNameOrLabel())))
+				->AddToken(FTextToken::Create(FText::Format(LOCTEXT("MapCheck_Message_LandscapeLazyObjectPtrDeprecation_Warning", "Landscape proxy {ProxyName} of {LevelName} points to a LandscapeActor that is not currently loaded. "
+				"This will lose the property upon save. Please make sure to load the level containing the parent landscape actor prior to {LevelName} so that data deprecation can be performed adequately. "
+				"It is advised to reassign the \"Landscape Actor\" property of LandscapeStreamingProxies and resave these actors."), Arguments)))
 				->AddToken(FMapErrorToken::Create(FMapErrors::LandscapeLazyObjectPtrDeprecation_Warning));
 
 			// Show MapCheck window
@@ -7953,7 +8028,7 @@ void ULandscapeComponent::GenerateMobilePlatformPixelData(bool bIsCooking, const
 		int32 CurrentChannel = 0;
 		int32 RemainingChannels = 0;
 		int32 index = 0;
-		for (auto& Allocation : MobileWeightmapLayerAllocations)
+		for (FWeightmapLayerAllocationInfo& Allocation : MobileWeightmapLayerAllocations)
 		{
 			if (!Allocation.LayerInfo)
 			{
@@ -8036,7 +8111,7 @@ void ULandscapeComponent::GenerateMobilePlatformPixelData(bool bIsCooking, const
 			UMaterialInstanceDynamic* NewMobileMaterialInstance = UMaterialInstanceDynamic::Create(MobileCombinationMaterialInstances[MaterialIndex], this);
 
 			// Set the layer mask
-			for (const auto& Allocation : MobileWeightmapLayerAllocations)
+			for (const FWeightmapLayerAllocationInfo& Allocation : MobileWeightmapLayerAllocations)
 			{
 				if (Allocation.LayerInfo)
 				{
@@ -8108,7 +8183,7 @@ void ULandscapeComponent::GenerateMobilePlatformPixelData(bool bIsCooking, const
 			NewMobileMaterialInstance->SetParentEditorOnly(MobileCombinationMaterialInstances[MaterialIndex]);
 
 			// Set the layer mask
-			for (const auto& Allocation : MobileWeightmapLayerAllocations)
+			for (const FWeightmapLayerAllocationInfo& Allocation : MobileWeightmapLayerAllocations)
 			{
 				if (Allocation.LayerInfo)
 				{
@@ -8323,7 +8398,7 @@ bool ALandscapeProxy::LandscapeImportHeightmapFromRenderTarget(UTextureRenderTar
 			RenderTargetResource->ReadLinearColorPixels(OutputRTHeightmap, FReadSurfaceDataFlags(RCM_MinMax, CubeFace_MAX), SampleRect);
 			HeightData.Reserve(OutputRTHeightmap.Num());
 
-			for (auto LinearColor : OutputRTHeightmap)
+			for (const FLinearColor& LinearColor : OutputRTHeightmap)
 			{
 				if (InImportHeightFromRGChannel)
 				{
