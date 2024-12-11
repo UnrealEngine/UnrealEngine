@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
-#include "PCGSettings.h"
+#include "PCGSettingsWithDynamicInputs.h"
 
 #include "PCGGather.generated.h"
 
@@ -9,7 +9,7 @@
  * Used to wrangle multiple input wires into one output wire for organizational purposes.
  */
 UCLASS(BlueprintType, ClassGroup = (Procedural))
-class UPCGGatherSettings : public UPCGSettings
+class UPCGGatherSettings : public UPCGSettingsWithDynamicInputs
 {
 	GENERATED_BODY()
 
@@ -26,10 +26,18 @@ public:
 	virtual bool HasDynamicPins() const override { return true; }
 
 protected:
-	virtual TArray<FPCGPinProperties> InputPinProperties() const override;
 	virtual TArray<FPCGPinProperties> OutputPinProperties() const override;
 	virtual FPCGElementPtr CreateElement() const override;
 	//~End UPCGSettings interface
+
+	//~Begin PCGSettingsWithDynamicInputs interface
+	FName GetDynamicInputPinsBaseLabel() const override;
+
+public:
+#if WITH_EDITOR
+	void AddDefaultDynamicInputPin() override;
+#endif // WITH_EDITOR
+	//~End PCGSettingsWithDynamicInputs interface
 };
 
 class FPCGGatherElement : public IPCGElement

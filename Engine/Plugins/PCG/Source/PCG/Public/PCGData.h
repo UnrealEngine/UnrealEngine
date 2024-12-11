@@ -216,6 +216,7 @@ struct PCG_API FPCGDataCollection
 
 	bool operator==(const FPCGDataCollection& Other) const;
 	bool operator!=(const FPCGDataCollection& Other) const;
+	FPCGDataCollection& operator+=(const FPCGDataCollection& Other);
 	void AddReferences(FReferenceCollector& Collector);
 
 	/** Computes CRCs for all data items. */

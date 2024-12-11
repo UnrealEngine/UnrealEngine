@@ -43,7 +43,10 @@ TArray<FPCGPinProperties> UPCGMergeSettings::StaticInputPinProperties() const
 #if WITH_EDITOR
 void UPCGMergeSettings::AddDefaultDynamicInputPin()
 {
-	FPCGPinProperties SecondaryPinProperties(FName(GetDynamicInputPinsBaseLabel().ToString() + FString::FromInt(DynamicInputPinProperties.Num() + 2)), EPCGDataType::Point);
+	FPCGPinProperties SecondaryPinProperties(
+		FName(GetDynamicInputPinsBaseLabel().ToString() + FString::FromInt(DynamicInputPinProperties.Num() + 2)),
+		EPCGDataType::Point,
+		/*bInAllowMultipleConnections=*/false);
 	AddDynamicInputPin(std::move(SecondaryPinProperties));
 }
 #endif // WITH_EDITOR
@@ -57,14 +60,9 @@ bool FPCGMergeElement::ExecuteInternal(FPCGContext* Context) const
 	const bool bMergeMetadata = !Settings || Settings->bMergeMetadata;
 
 	TArray<FPCGTaggedData> Sources;
-	for (const UPCGPin* InputPin : Context->Node->GetInputPins())
+	for (FName PinLabel : Settings->GetNodeDefinedPinLabels())
 	{
-		check(InputPin);
-
-		if (!InputPin->Properties.IsDatalessPin())
-		{
-			Sources.Append(Context->InputData.GetInputsByPin(InputPin->Properties.Label));
-		}
+		Sources.Append(Context->InputData.GetInputsByPin(PinLabel));
 	}
 
 	TArray<FPCGTaggedData>& Outputs = Context->OutputData.TaggedData;

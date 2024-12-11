@@ -403,6 +403,12 @@ bool FPCGDataCollection::operator!=(const FPCGDataCollection& Other) const
 	return !operator==(Other);
 }
 
+FPCGDataCollection& FPCGDataCollection::operator+=(const FPCGDataCollection& Other)
+{
+	AddData(Other.TaggedData, Other.DataCrcs);
+	return *this;
+}
+
 void FPCGDataCollection::AddReferences(FReferenceCollector& Collector)
 {
 	for (FPCGTaggedData& Data : TaggedData)

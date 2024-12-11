@@ -18,15 +18,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 #endif // WITH_EDITOR
 
-TArray<FPCGPinProperties> UPCGGatherSettings::InputPinProperties() const
-{
-	TArray<FPCGPinProperties> PinProperties;
-	FPCGPinProperties& InputPinProperty = PinProperties.Emplace_GetRef(PCGPinConstants::DefaultInputLabel, EPCGDataType::Any);
-	InputPinProperty.SetRequiredPin();
-
-	return PinProperties;
-}
-
 TArray<FPCGPinProperties> UPCGGatherSettings::OutputPinProperties() const
 {
 	TArray<FPCGPinProperties> PinProperties;
@@ -39,6 +30,22 @@ FPCGElementPtr UPCGGatherSettings::CreateElement() const
 {
 	return MakeShared<FPCGGatherElement>();
 }
+
+FName UPCGGatherSettings::GetDynamicInputPinsBaseLabel() const
+{
+	return PCGPinConstants::DefaultInputLabel;
+}
+
+#if WITH_EDITOR
+void UPCGGatherSettings::AddDefaultDynamicInputPin()
+{
+	FPCGPinProperties SecondaryPinProperties(
+		FName(GetDynamicInputPinsBaseLabel().ToString() + FString::FromInt(DynamicInputPinProperties.Num() + 2)),
+		EPCGDataType::Any,
+		/*bInAllowMultipleConnections=*/false);
+	AddDynamicInputPin(std::move(SecondaryPinProperties));
+}
+#endif // WITH_EDITOR
 
 namespace PCGGather
 {
@@ -61,7 +68,7 @@ namespace PCGGather
 			Output.TaggedData = MoveTemp(GatheredData);
 		}
 
-		for(FPCGTaggedData& TaggedData : Output.TaggedData)
+		for (FPCGTaggedData& TaggedData : Output.TaggedData)
 		{
 			TaggedData.Pin = OutputLabel;
 		}
@@ -74,7 +81,16 @@ bool FPCGGatherElement::ExecuteInternal(FPCGContext* Context) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGGatherElement::Execute);
 
-	Context->OutputData = PCGGather::GatherDataForPin(Context->InputData);
+	FPCGDataCollection GatheredData;
+	const UPCGGatherSettings* Settings = Context->GetInputSettings<UPCGGatherSettings>();
+	check(Settings);
+
+	for (FName PinLabel : Settings->GetNodeDefinedPinLabels())
+	{
+		GatheredData += PCGGather::GatherDataForPin(Context->InputData, PinLabel);
+	}
+
+	Context->OutputData = GatheredData;
 
 	return true;
 }

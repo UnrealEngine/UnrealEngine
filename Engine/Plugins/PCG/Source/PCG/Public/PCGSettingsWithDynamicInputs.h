@@ -10,7 +10,7 @@
 * UPCGSettings subclass with functionality to dynamically add/remove input pins
 */
 UCLASS(Abstract, BlueprintType, ClassGroup = (Procedural))
-class PCG_API UPCGSettingsWithDynamicInputs: public UPCGSettings
+class PCG_API UPCGSettingsWithDynamicInputs : public UPCGSettings
 {
 	GENERATED_BODY()
 
@@ -35,6 +35,9 @@ public:
 	/** Get the number of dynamic input pins. */
 	int32 GetDynamicInputPinNum() const { return DynamicInputPinProperties.Num(); }
 #endif // WITH_EDITOR
+
+	/** Get an array of pin labels to the pins defined by the settings. I.e. Not overrides, advanced pins, etc. */
+	TArray<FName> GetNodeDefinedPinLabels() const;
 
 protected:
 #if WITH_EDITOR
