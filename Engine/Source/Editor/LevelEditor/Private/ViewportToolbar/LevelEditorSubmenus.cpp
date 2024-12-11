@@ -1980,13 +1980,9 @@ FToolMenuEntry CreateSettingsSubmenu()
 					FToolMenuSection& SettingsSection =
 						Submenu->FindOrAddSection("Settings", LOCTEXT("SettingsSectionLabel", "Settings"));
 
-					// Volume
 					SettingsSection.AddEntry(FToolMenuEntry::InitWidget(
 						"Volume", BuildVolumeControlCustomWidget(), LOCTEXT("VolumeControlLabel", "Volume")
 					));
-
-					// HLODs
-					SettingsSection.AddEntry(CreateShowHLODsSubmenu());
 
 					SettingsSection.AddSeparator("AdvancedSeparator");
 
