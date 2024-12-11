@@ -78,11 +78,11 @@ protected:
 	//~ End UObject
 
 	//~ Begin UCEClonerLayoutBase
+	virtual void OnLayoutActive() override;
 	virtual void OnLayoutInactive() override;
 	virtual void OnLayoutParametersChanged(UCEClonerComponent* InComponent) override;
 	//~ End UCEClonerLayoutBase
 
-	void OnSampleSplineTransformed(USceneComponent* InComponent, EUpdateTransformFlags InFlags, ETeleportType InType);
 	void OnSampleSplineRenderStateUpdated(UActorComponent& InComponent);
 
 	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Layout")
@@ -95,9 +95,9 @@ protected:
     bool bOrientMesh = false;
 
 private:
-	UPROPERTY(Transient)
-	TWeakObjectPtr<USplineComponent> SplineComponentWeak;
-
+	UFUNCTION()
+	void OnSampleSplineDestroyed(AActor* InDestroyedActor);
+	
 #if WITH_EDITOR
 	/** Used for PECP */
 	static const TCEPropertyChangeDispatcher<UCEClonerSplineLayout> PropertyChangeDispatcher;

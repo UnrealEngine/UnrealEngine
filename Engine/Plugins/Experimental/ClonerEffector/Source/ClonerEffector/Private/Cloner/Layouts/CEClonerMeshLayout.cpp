@@ -87,17 +87,6 @@ void UCEClonerMeshLayout::PostEditChangeProperty(FPropertyChangedEvent& InProper
 }
 #endif
 
-void UCEClonerMeshLayout::OnLayoutInactive()
-{
-	Super::OnLayoutInactive();
-
-	// unbind
-	if (USceneComponent* SceneComponent = SceneComponentWeak.Get())
-	{
-		SceneComponent->TransformUpdated.RemoveAll(this);
-	}
-}
-
 void UCEClonerMeshLayout::OnLayoutParametersChanged(UCEClonerComponent* InComponent)
 {
 	Super::OnLayoutParametersChanged(InComponent);
@@ -116,10 +105,8 @@ void UCEClonerMeshLayout::OnLayoutParametersChanged(UCEClonerComponent* InCompon
 	UNiagaraDataInterfaceActorComponent* ActorMeshDI = Cast<UNiagaraDataInterfaceActorComponent>(ExposedParameters.GetDataInterface(SampleMeshActorVar));
 
 	// unbind
-	if (USceneComponent* SceneComponent = SceneComponentWeak.Get())
+	if (const USceneComponent* SceneComponent = SceneComponentWeak.Get())
 	{
-		SceneComponent->TransformUpdated.RemoveAll(this);
-
 		if (AActor* Actor = SceneComponent->GetOwner())
 		{
 			Actor->OnDestroyed.RemoveAll(this);
@@ -133,9 +120,7 @@ void UCEClonerMeshLayout::OnLayoutParametersChanged(UCEClonerComponent* InCompon
 	{
 		ActorMeshDI->SourceActor = SampleActor;
 		SampleActor->OnDestroyed.AddUniqueDynamic(this, &UCEClonerMeshLayout::OnSampleActorDestroyed);
-
 		SceneComponentWeak = SampleActor->GetRootComponent();
-		SceneComponentWeak->TransformUpdated.AddUObject(this, &UCEClonerMeshLayout::OnSampleMeshTransformed);
 	}
 	else
 	{
@@ -168,11 +153,6 @@ void UCEClonerMeshLayout::OnLayoutParametersChanged(UCEClonerComponent* InCompon
 	{
 		SkeletalMeshDI->SetSourceComponentFromBlueprints(nullptr);
 	}
-}
-
-void UCEClonerMeshLayout::OnSampleMeshTransformed(USceneComponent* InComponent, EUpdateTransformFlags InFlags, ETeleportType InType)
-{
-	MarkLayoutDirty();
 }
 
 void UCEClonerMeshLayout::OnSampleActorDestroyed(AActor* InDestroyedActor)

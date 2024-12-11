@@ -14,7 +14,6 @@ UCLASS(MinimalAPI, BlueprintType, Within=CEClonerComponent, meta=(Section="Emiss
 class UCEClonerEmitterSpawnExtension : public UCEClonerExtensionBase
 {
 	GENERATED_BODY()
-
 public:
 	UCEClonerEmitterSpawnExtension()
 		: UCEClonerExtensionBase(
@@ -68,6 +67,17 @@ public:
 		return SpawnRate;
 	}
 
+#if WITH_EDITOR
+	UFUNCTION(BlueprintCallable, Category="Cloner")
+	CLONEREFFECTOR_API void SetUseLocalSpace(bool bInLocalSpace);
+
+	UFUNCTION(BlueprintPure, Category="Cloner")
+	bool GetUseLocalSpace() const
+	{
+		return bUseLocalSpace;
+	}
+#endif
+
 protected:
 	//~ Begin UObject
 #if WITH_EDITOR
@@ -87,21 +97,27 @@ protected:
 	UPROPERTY(EditInstanceOnly, Setter, Getter, DisplayName="Emission Count", Category="Spawn", meta=(ClampMin="1", EditCondition="SpawnLoopMode == ECEClonerSpawnLoopMode::Multiple", EditConditionHides))
 	int32 SpawnLoopIterations = 1;
 
-	/** Interval/Duration of spawn for clones */
-	UPROPERTY(EditInstanceOnly, Setter, Getter, DisplayName="Emission Interval", Category="Spawn", meta=(ClampMin="0", EditCondition="SpawnLoopMode != ECEClonerSpawnLoopMode::Once", EditConditionHides))
-	float SpawnLoopInterval = 1.f;
-
 	/** How does spawn occurs */
 	UPROPERTY(EditInstanceOnly, Setter, Getter, DisplayName="Emission Style", Category="Spawn", meta=(EditCondition="SpawnLoopMode != ECEClonerSpawnLoopMode::Once", EditConditionHides))
 	ECEClonerSpawnBehaviorMode SpawnBehaviorMode = ECEClonerSpawnBehaviorMode::Instant;
 
+	/** Interval/Duration of spawn for clones */
+	UPROPERTY(EditInstanceOnly, Setter, Getter, DisplayName="Emission Interval", Category="Spawn", meta=(ClampMin="0", EditCondition="SpawnLoopMode != ECEClonerSpawnLoopMode::Once && SpawnBehaviorMode == ECEClonerSpawnBehaviorMode::Instant", EditConditionHides))
+	float SpawnLoopInterval = 1.f;
+	
 	/** How many clones to spawn each seconds */
 	UPROPERTY(EditInstanceOnly, Setter, Getter, DisplayName="Emission Rate", Category="Spawn", meta=(ClampMin="0", EditCondition="SpawnLoopMode != ECEClonerSpawnLoopMode::Once && SpawnBehaviorMode == ECEClonerSpawnBehaviorMode::Rate", EditConditionHides))
 	float SpawnRate = 1.f;
+
+	/** Simulation takes place in local space or world space */
+	UPROPERTY(EditInstanceOnly, Category="Spawn", meta=(EditCondition="SpawnLoopMode != ECEClonerSpawnLoopMode::Once", EditConditionHides))
+	bool bUseLocalSpace = true;
 
 private:
 #if WITH_EDITOR
 	/** Used for PECP */
 	static const TCEPropertyChangeDispatcher<UCEClonerEmitterSpawnExtension> PropertyChangeDispatcher;
+
+	void OnLocalSpaceChanged();
 #endif
 };

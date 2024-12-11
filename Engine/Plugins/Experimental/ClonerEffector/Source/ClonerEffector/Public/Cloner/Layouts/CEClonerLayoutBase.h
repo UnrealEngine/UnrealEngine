@@ -30,6 +30,8 @@ enum class ECEClonerLayoutAssetVersion : uint8
 	TextureConstraint,
 	/** circle ring added */
 	ConcentricCircle,
+	/** Local/world space switch added */
+	LocalWorldSpaceSwitch,
 	LatestVersionPlusOne,
 	LatestVersion = LatestVersionPlusOne - 1
 };

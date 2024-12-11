@@ -250,9 +250,9 @@ enum class ECEClonerSpawnLoopMode : uint8
 UENUM()
 enum class ECEClonerSpawnBehaviorMode : uint8
 {
-	/** Spawns instantly the number of clones needed for the layout */
+	/** Spawns instantly the number of clones needed for the layout at a specific interval */
 	Instant,
-	/** Spawns at a specific rate per second during the spawn loop duration */
+	/** Spawns clones at a specific rate per second and fills the layout */
 	Rate,
 };
 

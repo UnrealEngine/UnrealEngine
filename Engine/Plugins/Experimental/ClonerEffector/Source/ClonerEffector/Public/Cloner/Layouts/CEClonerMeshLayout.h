@@ -83,12 +83,9 @@ protected:
 	//~ End UObject
 
 	//~ Begin UCEClonerLayoutBase
-	virtual void OnLayoutInactive() override;
 	virtual void OnLayoutParametersChanged(UCEClonerComponent* InComponent) override;
 	//~ End UCEClonerLayoutBase
-
-	void OnSampleMeshTransformed(USceneComponent* InComponent, EUpdateTransformFlags InFlags, ETeleportType InType);
-
+	
 	UFUNCTION()
 	void OnSampleActorDestroyed(AActor* InDestroyedActor);
 

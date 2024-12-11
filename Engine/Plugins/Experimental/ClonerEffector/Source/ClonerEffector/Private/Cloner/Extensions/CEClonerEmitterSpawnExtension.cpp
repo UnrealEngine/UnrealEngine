@@ -2,6 +2,7 @@
 
 #include "Cloner/Extensions/CEClonerEmitterSpawnExtension.h"
 
+#include "NiagaraEmitter.h"
 #include "Cloner/CEClonerComponent.h"
 #include "NiagaraSystem.h"
 #include "NiagaraUserRedirectionParameterStore.h"
@@ -19,12 +20,8 @@ void UCEClonerEmitterSpawnExtension::SetSpawnLoopMode(ECEClonerSpawnLoopMode InM
 
 void UCEClonerEmitterSpawnExtension::SetSpawnLoopIterations(int32 InIterations)
 {
+	InIterations = FMath::Max(InIterations, 1);
 	if (SpawnLoopIterations == InIterations)
-	{
-		return;
-	}
-
-	if (InIterations < 1)
 	{
 		return;
 	}
@@ -35,12 +32,8 @@ void UCEClonerEmitterSpawnExtension::SetSpawnLoopIterations(int32 InIterations)
 
 void UCEClonerEmitterSpawnExtension::SetSpawnLoopInterval(float InInterval)
 {
+	InInterval = FMath::Max(InInterval, 0.f);
 	if (SpawnLoopInterval == InInterval)
-	{
-		return;
-	}
-
-	if (InInterval < 0.f)
 	{
 		return;
 	}
@@ -62,12 +55,8 @@ void UCEClonerEmitterSpawnExtension::SetSpawnBehaviorMode(ECEClonerSpawnBehavior
 
 void UCEClonerEmitterSpawnExtension::SetSpawnRate(float InRate)
 {
+	InRate = FMath::Max(InRate, 0.f);
 	if (SpawnRate == InRate)
-	{
-		return;
-	}
-
-	if (InRate < 0)
 	{
 		return;
 	}
@@ -85,18 +74,39 @@ void UCEClonerEmitterSpawnExtension::OnExtensionParametersChanged(UCEClonerCompo
 	const FNiagaraVariable SpawnLoopModeVar(FNiagaraTypeDefinition(StaticEnum<ECEClonerSpawnLoopMode>()), TEXT("SpawnLoopMode"));
 	ExposedParameters.SetParameterValue<int32>(static_cast<int32>(SpawnLoopMode), SpawnLoopModeVar);
 
+	InComponent->SetIntParameter(TEXT("SpawnLoopIterations"), SpawnLoopIterations);
+	
 	const ECEClonerSpawnBehaviorMode BehaviorMode = SpawnLoopMode == ECEClonerSpawnLoopMode::Once ? ECEClonerSpawnBehaviorMode::Instant : SpawnBehaviorMode;
 	const FNiagaraVariable SpawnBehaviorModeVar(FNiagaraTypeDefinition(StaticEnum<ECEClonerSpawnBehaviorMode>()), TEXT("SpawnBehaviorMode"));
 	ExposedParameters.SetParameterValue<int32>(static_cast<int32>(BehaviorMode), SpawnBehaviorModeVar);
-
-	InComponent->SetFloatParameter(TEXT("SpawnLoopInterval"), SpawnLoopInterval);
-
-	InComponent->SetIntParameter(TEXT("SpawnLoopIterations"), SpawnLoopIterations);
+	
+	InComponent->SetFloatParameter(TEXT("SpawnLoopInterval"), BehaviorMode == ECEClonerSpawnBehaviorMode::Instant ? SpawnLoopInterval : 1.f);
 
 	InComponent->SetFloatParameter(TEXT("SpawnRate"), SpawnRate);
+
+#if WITH_EDITOR
+	// Do not allow world space when spawning once
+	if (SpawnLoopMode == ECEClonerSpawnLoopMode::Once && !bUseLocalSpace)
+	{
+		bUseLocalSpace = true;
+	}
+	
+	OnLocalSpaceChanged();
+#endif
 }
 
 #if WITH_EDITOR
+void UCEClonerEmitterSpawnExtension::SetUseLocalSpace(bool bInLocalSpace)
+{
+	if (bUseLocalSpace == bInLocalSpace)
+	{
+		return;
+	}
+
+	bUseLocalSpace = bInLocalSpace;
+	MarkExtensionDirty();
+}
+
 const TCEPropertyChangeDispatcher<UCEClonerEmitterSpawnExtension> UCEClonerEmitterSpawnExtension::PropertyChangeDispatcher =
 {
 	/** Spawn */
@@ -105,6 +115,7 @@ const TCEPropertyChangeDispatcher<UCEClonerEmitterSpawnExtension> UCEClonerEmitt
 	{ GET_MEMBER_NAME_CHECKED(UCEClonerEmitterSpawnExtension, SpawnLoopIterations), &UCEClonerEmitterSpawnExtension::OnExtensionPropertyChanged },
 	{ GET_MEMBER_NAME_CHECKED(UCEClonerEmitterSpawnExtension, SpawnBehaviorMode), &UCEClonerEmitterSpawnExtension::OnExtensionPropertyChanged },
 	{ GET_MEMBER_NAME_CHECKED(UCEClonerEmitterSpawnExtension, SpawnRate), &UCEClonerEmitterSpawnExtension::OnExtensionPropertyChanged },
+	{ GET_MEMBER_NAME_CHECKED(UCEClonerEmitterSpawnExtension, bUseLocalSpace), &UCEClonerEmitterSpawnExtension::OnExtensionPropertyChanged },
 };
 
 void UCEClonerEmitterSpawnExtension::PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent)
@@ -112,5 +123,33 @@ void UCEClonerEmitterSpawnExtension::PostEditChangeProperty(FPropertyChangedEven
 	Super::PostEditChangeProperty(InPropertyChangedEvent);
 
 	PropertyChangeDispatcher.OnPropertyChanged(this, InPropertyChangedEvent);
+}
+
+void UCEClonerEmitterSpawnExtension::OnLocalSpaceChanged()
+{
+	UCEClonerComponent* ClonerComponent = GetClonerComponent();
+
+	if (!ClonerComponent)
+	{
+		return;
+	}
+
+	UNiagaraSystem* ClonerSystem = ClonerComponent->GetAsset();
+
+	if (!ClonerSystem || ClonerSystem->GetNumEmitters() == 0)
+	{
+		return;
+	}
+	
+	const FNiagaraEmitterHandle& EmitterHandle = ClonerSystem->GetEmitterHandle(0);
+
+	if (FVersionedNiagaraEmitterData* EmitterData = EmitterHandle.GetEmitterData())
+	{
+		if (EmitterData->bLocalSpace != bUseLocalSpace)
+		{
+			EmitterData->bLocalSpace = bUseLocalSpace;
+			ClonerSystem->RequestCompile(/** Force */false);
+		}
+	}
 }
 #endif

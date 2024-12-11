@@ -122,16 +122,18 @@ void UCEClonerSplineLayout::PostEditChangeProperty(FPropertyChangedEvent& InProp
 }
 #endif
 
+void UCEClonerSplineLayout::OnLayoutActive()
+{
+	Super::OnLayoutActive();
+
+	USceneComponent::MarkRenderStateDirtyEvent.AddUObject(this, &UCEClonerSplineLayout::OnSampleSplineRenderStateUpdated);
+}
+
 void UCEClonerSplineLayout::OnLayoutInactive()
 {
 	Super::OnLayoutInactive();
 
-	// unbind
-	if (USplineComponent* SplineComponent = SplineComponentWeak.Get())
-	{
-		SplineComponent->TransformUpdated.RemoveAll(this);
-		USceneComponent::MarkRenderStateDirtyEvent.RemoveAll(this);
-	}
+	USceneComponent::MarkRenderStateDirtyEvent.RemoveAll(this);
 }
 
 void UCEClonerSplineLayout::OnLayoutParametersChanged(UCEClonerComponent* InComponent)
@@ -147,16 +149,12 @@ void UCEClonerSplineLayout::OnLayoutParametersChanged(UCEClonerComponent* InComp
 	InComponent->SetBoolParameter(TEXT("MeshOrientAxisEnable"), bOrientMesh);
 
 	// unbind
+	if (AActor* PrevSplineActor = SplineDI->SoftSourceActor.Get())
+	{
+		PrevSplineActor->OnDestroyed.RemoveAll(this);
+	}
+	
 	SplineDI->SoftSourceActor = nullptr;
-
-	if (USplineComponent* SplineComponent = SplineComponentWeak.Get())
-    {
-		SplineComponent->TransformUpdated.RemoveAll(this);
-
-		SplineComponentWeak.Reset();
-    }
-
-	SplineComponentWeak = nullptr;
 
 	// bind
 	if (AActor* SplineActor = SplineActorWeak.Get())
@@ -164,25 +162,9 @@ void UCEClonerSplineLayout::OnLayoutParametersChanged(UCEClonerComponent* InComp
 		if (USplineComponent* SplineComponent = SplineActor->FindComponentByClass<USplineComponent>())
 		{
 			SplineDI->SoftSourceActor = SplineActor;
-			SplineComponentWeak = SplineComponent;
-
-			SplineComponent->TransformUpdated.RemoveAll(this);
-			SplineComponent->TransformUpdated.AddUObject(this, &UCEClonerSplineLayout::OnSampleSplineTransformed);
-
-			USceneComponent::MarkRenderStateDirtyEvent.RemoveAll(this);
-			USceneComponent::MarkRenderStateDirtyEvent.AddUObject(this, &UCEClonerSplineLayout::OnSampleSplineRenderStateUpdated);
-
-			if (AActor* ClonerActor = GetClonerActor())
-			{
-				ClonerActor->SetActorTransform(SplineActor->GetActorTransform());
-			}
+			SplineActor->OnDestroyed.AddUniqueDynamic(this, &UCEClonerSplineLayout::OnSampleSplineDestroyed);
 		}
 	}
-}
-
-void UCEClonerSplineLayout::OnSampleSplineTransformed(USceneComponent* InComponent, EUpdateTransformFlags InFlags, ETeleportType InType)
-{
-	MarkLayoutDirty();
 }
 
 void UCEClonerSplineLayout::OnSampleSplineRenderStateUpdated(UActorComponent& InComponent)
@@ -191,4 +173,9 @@ void UCEClonerSplineLayout::OnSampleSplineRenderStateUpdated(UActorComponent& In
 	{
 		MarkLayoutDirty();
 	}
+}
+
+void UCEClonerSplineLayout::OnSampleSplineDestroyed(AActor* InDestroyedActor)
+{
+	MarkLayoutDirty();
 }
