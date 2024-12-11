@@ -2,7 +2,7 @@
 
 #include "rltests/Defs.h"
 
-#include "riglogic/joints/cpu/bpcm/JointGroup.h"
+#include "riglogic/joints/cpu/utils/LODRegion.h"
 
 #include <cstdint>
 
@@ -23,19 +23,23 @@ class LODRegionTest : public ::testing::TestWithParam<LODTestSetup> {
 }  // namespace
 
 TEST(LODRegionTest, ConstructFromFixtures) {
-    rl4::bpcm::LODRegion lod{1, 2, 3};
+    rl4::LODRegion lod{{4, 5, 6}, {1, 2, 3}};
 
-    ASSERT_EQ(lod.size, 1u);
-    ASSERT_EQ(lod.sizePaddedToLastFullBlock, 2u);
-    ASSERT_EQ(lod.sizePaddedToSecondLastFullBlock, 3u);
+    ASSERT_EQ(lod.inputLODs.size, 4u);
+    ASSERT_EQ(lod.inputLODs.sizeAlignedTo4, 5u);
+    ASSERT_EQ(lod.inputLODs.sizeAlignedTo8, 6u);
+
+    ASSERT_EQ(lod.outputLODs.size, 1u);
+    ASSERT_EQ(lod.outputLODs.sizePaddedToLastFullBlock, 2u);
+    ASSERT_EQ(lod.outputLODs.sizePaddedToSecondLastFullBlock, 3u);
 }
 
 TEST_P(LODRegionTest, ConstructLODRegionFromVaryingParameters) {
     auto params = GetParam();
-    rl4::bpcm::LODRegion lod{params.lodEndRow, params.rowCount, params.blockHeight, params.padTo};
-    ASSERT_EQ(lod.size, params.lodEndRow);
-    ASSERT_EQ(lod.sizePaddedToLastFullBlock, params.lodEndRowPaddedToLastFullBlock);
-    ASSERT_EQ(lod.sizePaddedToSecondLastFullBlock, params.lodEndRowPaddedToSecondLastFullBlock);
+    rl4::LODRegion lod{{0, 0, 0}, {params.lodEndRow, params.rowCount, params.blockHeight, params.padTo}};
+    ASSERT_EQ(lod.outputLODs.size, params.lodEndRow);
+    ASSERT_EQ(lod.outputLODs.sizePaddedToLastFullBlock, params.lodEndRowPaddedToLastFullBlock);
+    ASSERT_EQ(lod.outputLODs.sizePaddedToSecondLastFullBlock, params.lodEndRowPaddedToSecondLastFullBlock);
 }
 
 INSTANTIATE_TEST_SUITE_P(

@@ -45,6 +45,35 @@ struct JointStorage {
 
 };
 
+template<typename TValue>
+struct JointGroupView {
+    TValue* values;
+    std::uint32_t colCount;
+    std::uint32_t rowCount;
+    std::uint16_t* inputIndices;
+    std::uint16_t* outputIndices;
+    std::uint16_t* outputRotationIndices;
+    std::uint16_t* outputRotationLODs;
+    LODRegion* lods;
+};
+
+template<typename TValue>
+Vector<JointGroupView<TValue> > takeStorageSnapshot(JointStorage<TValue>& storage, MemoryResource* memRes) {
+    Vector<JointGroupView<TValue> > snapshot{storage.jointGroups.size(), {}, memRes};
+    for (std::size_t i = 0ul; i < storage.jointGroups.size(); ++i) {
+        const auto& jointGroup = storage.jointGroups[i];
+        snapshot[i].values = storage.values.data() + jointGroup.valuesOffset;
+        snapshot[i].colCount = jointGroup.colCount;
+        snapshot[i].rowCount = jointGroup.rowCount;
+        snapshot[i].inputIndices = storage.inputIndices.data() + jointGroup.inputIndicesOffset;
+        snapshot[i].outputIndices = storage.outputIndices.data() + jointGroup.outputIndicesOffset;
+        snapshot[i].outputRotationIndices = storage.outputRotationIndices.data() + jointGroup.outputRotationIndicesOffset;
+        snapshot[i].outputRotationLODs = storage.outputRotationLODs.data() + jointGroup.outputRotationLODsOffset;
+        snapshot[i].lods = storage.lodRegions.data() + jointGroup.lodsOffset;
+    }
+    return snapshot;
+}
+
 }  // namespace bpcm
 
 }  // namespace rl4

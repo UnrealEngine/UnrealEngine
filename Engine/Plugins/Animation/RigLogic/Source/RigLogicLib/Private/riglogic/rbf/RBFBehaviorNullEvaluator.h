@@ -13,6 +13,7 @@ class ControlsInputInstance;
 class RBFBehaviorNullEvaluator : public RBFBehaviorEvaluator {
     public:
         RBFBehaviorOutputInstance::Pointer createInstance(MemoryResource* instanceMemRes) const override;
+        ConstArrayView<std::uint16_t> getSolverIndicesForLOD(std::uint16_t  /*unused*/) const override;
         void calculate(ControlsInputInstance*  /*unused*/, RBFBehaviorOutputInstance*  /*unused*/,
                        std::uint16_t  /*unused*/) const override;
         void calculate(ControlsInputInstance*  /*unused*/,

@@ -3,14 +3,13 @@
 #pragma once
 
 #include "riglogic/types/PaddedBlockView.h"
+#include "riglogic/joints/cpu/utils/LODRegion.h"
 
 #include <cstdint>
 
 namespace rl4 {
 
 namespace bpcm {
-
-using LODRegion = PaddedBlockView;
 
 struct JointGroup {
     // Start of non-zero values in storage
@@ -27,9 +26,8 @@ struct JointGroup {
     std::uint32_t outputRotationLODsOffset;
     // Sizes associated with start offsets
     std::uint32_t valuesSize;
-    std::uint32_t inputIndicesSize;
-    std::uint32_t inputIndicesSizeAlignedTo4;
-    std::uint32_t inputIndicesSizeAlignedTo8;
+    std::uint32_t colCount;
+    std::uint32_t rowCount;
 
     template<class Archive>
     void serialize(Archive& archive) {
@@ -40,9 +38,8 @@ struct JointGroup {
                 outputRotationIndicesOffset,
                 outputRotationLODsOffset,
                 valuesSize,
-                inputIndicesSize,
-                inputIndicesSizeAlignedTo4,
-                inputIndicesSizeAlignedTo8);
+                colCount,
+                rowCount);
     }
 
 };

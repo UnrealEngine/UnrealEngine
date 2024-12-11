@@ -116,6 +116,7 @@ struct FRigUnit_RigLogic_Data
 	void MapNeuralNetMaskCurveIndices(const URigHierarchy* InHierarchy);
 	/** Uses names to map joint indices from DNA file to the indices of bones in control rig hierarchy **/
 	void MapJoints(const URigHierarchy* Hierarchy);
+	void MapDriverJoints(const URigHierarchy* Hierarchy);
 	/** Uses names of blend shapes and meshes in DNA file, for all LODs, to map their indices to the indices of
 	  * morph target curves in the curve container; curve name format is <mesh>__<blendshape> **/
 	void MapMorphTargets(const URigHierarchy* InHierarchy);

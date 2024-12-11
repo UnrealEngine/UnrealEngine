@@ -20,6 +20,7 @@ class JointsEvaluator {
 
     public:
         virtual JointsOutputInstance::Pointer createInstance(MemoryResource* instanceMemRes) const = 0;
+        virtual std::uint32_t getJointDeltaValueCountForLOD(std::uint16_t lod) const = 0;
         virtual void calculate(const ControlsInputInstance* inputs, JointsOutputInstance* outputs, std::uint16_t lod) const = 0;
         virtual void calculate(const ControlsInputInstance* inputs,
                                JointsOutputInstance* outputs,

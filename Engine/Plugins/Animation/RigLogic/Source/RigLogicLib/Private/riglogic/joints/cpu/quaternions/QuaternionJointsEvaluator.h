@@ -29,6 +29,7 @@ class QuaternionJointsEvaluator : public JointsEvaluator {
                                   MemoryResource* memRes);
 
         JointsOutputInstance::Pointer createInstance(MemoryResource* instanceMemRes) const override;
+        std::uint32_t getJointDeltaValueCountForLOD(std::uint16_t lod) const override;
         void calculate(const ControlsInputInstance* inputs, JointsOutputInstance* outputs, std::uint16_t lod) const override;
         void calculate(const ControlsInputInstance* inputs,
                        JointsOutputInstance* outputs,
@@ -57,6 +58,16 @@ QuaternionJointsEvaluator<TValue>::QuaternionJointsEvaluator(CalculationStrategy
 template<typename TValue>
 JointsOutputInstance::Pointer QuaternionJointsEvaluator<TValue>::createInstance(MemoryResource* instanceMemRes) const {
     return instanceFactory(instanceMemRes);
+}
+
+template<typename TValue>
+std::uint32_t QuaternionJointsEvaluator<TValue>::getJointDeltaValueCountForLOD(std::uint16_t lod) const {
+    std::uint32_t deltaCount = {};
+    for (const auto& group : jointGroups) {
+        assert(lod < group.lods.size());
+        deltaCount += (group.lods[lod].inputLODs.size * group.lods[lod].outputLODs.size);
+    }
+    return deltaCount;
 }
 
 template<typename TValue>

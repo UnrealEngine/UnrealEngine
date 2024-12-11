@@ -3,35 +3,38 @@
 #pragma once
 
 #include "riglogic/TypeDefs.h"
-#include "riglogic/types/PaddedBlockView.h"
+#include "riglogic/joints/cpu/utils/LODRegion.h"
 
 #include <cstdint>
 
 namespace rl4 {
-
-using LODRegion = PaddedBlockView;
 
 template<typename TValue>
 struct JointGroup {
     // All non-zero values
     AlignedVector<TValue> values;
     // Sub-matrix col -> input vector
-    AlignedVector<std::uint16_t> inputIndices;
+    Vector<std::uint16_t> inputIndices;
     // Sub-matrix row -> output vector
-    AlignedVector<std::uint16_t> outputIndices;
+    Vector<std::uint16_t> outputIndices;
     // Output index boundaries for each LOD
     Vector<LODRegion> lods;
+    // Matrix size
+    std::uint32_t colCount;
+    std::uint32_t rowCount;
 
     explicit JointGroup(MemoryResource* memRes) :
         values{memRes},
         inputIndices{memRes},
         outputIndices{memRes},
-        lods{memRes} {
+        lods{memRes},
+        colCount{},
+        rowCount{} {
     }
 
     template<class Archive>
     void serialize(Archive& archive) {
-        archive(values, inputIndices, outputIndices, lods);
+        archive(values, inputIndices, outputIndices, lods, colCount, rowCount);
     }
 
 };

@@ -16,6 +16,7 @@ class ControlsInputInstance;
 class AnimatedMapsNull : public AnimatedMaps {
     public:
         AnimatedMapsOutputInstance::Pointer createInstance(MemoryResource* instanceMemRes) const override;
+        ConstArrayView<std::uint16_t> getAnimatedMapIndicesForLOD(std::uint16_t  /*unused*/) const override;
         void calculate(const ControlsInputInstance*  /*unused*/, AnimatedMapsOutputInstance*  /*unused*/,
                        std::uint16_t  /*unused*/) const override;
         void load(terse::BinaryInputArchive<BoundedIOStream>&  /*unused*/) override;

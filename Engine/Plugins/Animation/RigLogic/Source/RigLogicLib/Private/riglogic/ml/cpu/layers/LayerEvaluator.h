@@ -62,25 +62,6 @@ static FORCE_INLINE void processBlocks8x4(const float* inputVectorStart,
         const TF256 blk2 = TF256::fromAlignedSource(weights + TF256::size() * 1);
         const TF256 blk3 = TF256::fromAlignedSource(weights + TF256::size() * 2);
         const TF256 blk4 = TF256::fromAlignedSource(weights + TF256::size() * 3);
-        /*
-        #ifndef RL_NO_MANUAL_PREFETCH
-            #ifdef RL_USE_NON_TEMPORAL_PREFETCH
-                TF256::prefetchNTA(values + (lookAheadOffset * 6ul));
-                TF256::prefetchNTA(values + (lookAheadOffset * 7ul));
-                TF256::prefetchNTA(values + (lookAheadOffset * 8ul));
-                TF256::prefetchNTA(values + (lookAheadOffset * 9ul));
-                TF256::prefetchNTA(values + (lookAheadOffset * 10ul));
-                TF256::prefetchNTA(values + (lookAheadOffset * 11ul));
-            #else
-                TF256::prefetchT0(values + (lookAheadOffset * 6ul));
-                TF256::prefetchT0(values + (lookAheadOffset * 7ul));
-                TF256::prefetchT0(values + (lookAheadOffset * 8ul));
-                TF256::prefetchT0(values + (lookAheadOffset * 9ul));
-                TF256::prefetchT0(values + (lookAheadOffset * 10ul));
-                TF256::prefetchT0(values + (lookAheadOffset * 11ul));
-            #endif
-        #endif
-        */
         sum1 += (blk1 * input1);
         sum2 += (blk2 * input2);
         sum3 += (blk3 * input3);

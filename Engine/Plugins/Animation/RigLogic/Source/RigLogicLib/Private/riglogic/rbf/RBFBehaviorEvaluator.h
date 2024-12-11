@@ -18,6 +18,7 @@ class RBFBehaviorEvaluator {
 
     public:
         virtual RBFBehaviorOutputInstance::Pointer createInstance(MemoryResource* instanceMemRes) const = 0;
+        virtual ConstArrayView<std::uint16_t> getSolverIndicesForLOD(std::uint16_t lod) const = 0;
         virtual void calculate(ControlsInputInstance* inputs, RBFBehaviorOutputInstance* intermediateOutputs,
                                std::uint16_t lod) const = 0;
         virtual void calculate(ControlsInputInstance* inputs,

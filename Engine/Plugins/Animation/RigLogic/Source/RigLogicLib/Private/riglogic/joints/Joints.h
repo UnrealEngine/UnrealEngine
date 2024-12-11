@@ -22,9 +22,12 @@ class Joints {
         Joints(JointsEvaluator::Pointer evaluator_,
                Vector<float>&& neutralValues_,
                Matrix<std::uint16_t>&& variableAttributeIndices_,
+               Matrix<std::uint16_t>&& jointIndices_,
                std::uint16_t jointGroupCount_);
 
         JointsOutputInstance::Pointer createInstance(MemoryResource* instanceMemRes) const;
+        ConstArrayView<std::uint16_t> getJointIndicesForLOD(std::uint16_t lod) const;
+        std::uint32_t getJointDeltaValueCountForLOD(std::uint16_t lod) const;
         void calculate(const ControlsInputInstance* inputs, JointsOutputInstance* outputs, std::uint16_t lod) const;
         void calculate(const ControlsInputInstance* inputs,
                        JointsOutputInstance* outputs,
@@ -34,13 +37,13 @@ class Joints {
         template<class Archive>
         void load(Archive& archive) {
             evaluator->load(archive);
-            archive >> neutralValues >> variableAttributeIndices >> jointGroupCount;
+            archive >> neutralValues >> variableAttributeIndices >> jointIndices >> jointGroupCount;
         }
 
         template<class Archive>
         void save(Archive& archive) {
             evaluator->save(archive);
-            archive << neutralValues << variableAttributeIndices << jointGroupCount;
+            archive << neutralValues << variableAttributeIndices << jointIndices << jointGroupCount;
         }
 
         std::uint16_t getJointGroupCount() const;
@@ -51,6 +54,7 @@ class Joints {
         JointsEvaluator::Pointer evaluator;
         Vector<float> neutralValues;
         Matrix<std::uint16_t> variableAttributeIndices;
+        Matrix<std::uint16_t> jointIndices;
         std::uint16_t jointGroupCount;
 
 };

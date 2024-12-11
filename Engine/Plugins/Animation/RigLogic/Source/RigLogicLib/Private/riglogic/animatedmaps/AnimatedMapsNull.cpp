@@ -10,6 +10,10 @@ AnimatedMapsOutputInstance::Pointer AnimatedMapsNull::createInstance(MemoryResou
     return UniqueInstance<AnimatedMapsNullOutputInstance, AnimatedMapsOutputInstance>::with(instanceMemRes).create();
 }
 
+ConstArrayView<std::uint16_t> AnimatedMapsNull::getAnimatedMapIndicesForLOD(std::uint16_t  /*unused*/) const {
+    return {};
+}
+
 void AnimatedMapsNull::calculate(const ControlsInputInstance*  /*unused*/, AnimatedMapsOutputInstance*  /*unused*/,
                                  std::uint16_t  /*unused*/) const {
 }

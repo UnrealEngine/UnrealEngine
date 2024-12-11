@@ -12,6 +12,10 @@ const {
                           RBFBehaviorOutputInstance>::with(instanceMemRes).create();
 }
 
+ConstArrayView<std::uint16_t> RBFBehaviorNullEvaluator::getSolverIndicesForLOD(std::uint16_t  /*unused*/) const {
+    return {};
+}
+
 void RBFBehaviorNullEvaluator::calculate(ControlsInputInstance*  /*unused*/, RBFBehaviorOutputInstance*  /*unused*/,
                                          std::uint16_t  /*unused*/) const {
 }

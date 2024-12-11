@@ -54,7 +54,7 @@ extern const Vector<Vector<AlignedVector<std::uint16_t> > > outputIndices;
 extern const Vector<Vector<AlignedVector<std::uint16_t> > > outputRotationIndices;
 extern const Vector<Vector<AlignedVector<std::uint16_t> > > outputRotationLODs;
 extern const Vector<Vector<bpcm::JointGroup> > jointGroups;
-extern const Matrix<bpcm::LODRegion> lodRegions;
+extern const Matrix<LODRegion> lodRegions;
 
 }  // namespace optimized
 

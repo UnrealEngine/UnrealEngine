@@ -200,6 +200,7 @@ std::uint16_t RigInstanceImpl::getLOD() const {
 
 void RigInstanceImpl::setLOD(std::uint16_t level) {
     if (level != lodLevel) {
+        controlsInstance->resetInternalInputBuffer();
         jointsInstance->resetOutputBuffer();
         blendShapesInstance->resetOutputBuffer();
         animatedMapsInstance->resetOutputBuffer();

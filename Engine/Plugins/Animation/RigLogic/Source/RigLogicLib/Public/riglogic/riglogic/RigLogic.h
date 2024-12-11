@@ -4,6 +4,7 @@
 
 #include "riglogic/Defs.h"
 #include "riglogic/riglogic/Configuration.h"
+#include "riglogic/riglogic/Stats.h"
 #include "riglogic/types/Aliases.h"
 
 #include <cstdint>
@@ -76,11 +77,45 @@ class RLAPI RigLogic {
         */
         virtual void dump(BoundedIOStream* destination) const = 0;
         /**
+            @brief Retrieve the configuration that RigLogic was initialized with.
+        */
+        virtual const Configuration& getConfiguration() const = 0;
+        /**
             @brief Available levels of detail (e.g. 6 which means the following levels are available:
                 [0,1,2,3,4,5], where 0 is the LOD with the highest details, and 5 is the LOD with
                 lowest details).
         */
         virtual std::uint16_t getLODCount() const = 0;
+        /**
+            @brief List of RBF solver indices that need to be computed on the specified LOD.
+            @param lod
+                The LOD for which the indices are requested.
+        */
+        virtual ConstArrayView<std::uint16_t> getRBFSolverIndicesForLOD(std::uint16_t lod) const = 0;
+        /**
+            @brief List of neural network indices that need to be computed on the specified LOD.
+            @param lod
+                The LOD for which the indices are requested.
+        */
+        virtual ConstArrayView<std::uint32_t> getNeuralNetworkIndicesForLOD(std::uint16_t lod) const = 0;
+        /**
+            @brief List of blend shape channel indices that need to be computed on the specified LOD.
+            @param lod
+                The LOD for which the indices are requested.
+        */
+        virtual ConstArrayView<std::uint16_t> getBlendShapeChannelIndicesForLOD(std::uint16_t lod) const = 0;
+        /**
+            @brief List of animated map indices that need to be computed on the specified LOD.
+            @param lod
+                The LOD for which the indices are requested.
+        */
+        virtual ConstArrayView<std::uint16_t> getAnimatedMapIndicesForLOD(std::uint16_t lod) const = 0;
+        /**
+            @brief List of joint indices that need to be computed on the specified LOD.
+            @param lod
+                The LOD for which the indices are requested.
+        */
+        virtual ConstArrayView<std::uint16_t> getJointIndicesForLOD(std::uint16_t lod) const = 0;
         /**
             @brief Neutral values of joint transformations.
             @note
@@ -245,6 +280,14 @@ class RLAPI RigLogic {
                 The rig instance whose outputs are to be calculated.
         */
         virtual void calculate(RigInstance* instance) const = 0;
+        /**
+            @brief Collect stats that summarize the overall amount of data that participate in computation for the current LOD.
+            @param instance
+                The rig instance which provides the current LOD to compute the necessary stats.
+            @param stats
+                The object into which the collected data will be written.
+        */
+        virtual void collectCalculationStats(const RigInstance* instance, Stats* stats) const = 0;
 
 };
 

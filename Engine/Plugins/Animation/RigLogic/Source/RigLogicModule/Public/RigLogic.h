@@ -77,7 +77,10 @@ struct FRigLogicConfiguration
 		TranslationType(ERigLogicTranslationType::Vector),
 		RotationType(ERigLogicRotationType::Quaternions),
 		RotationOrder(ERigLogicRotationOrder::ZYX),
-		ScaleType(ERigLogicScaleType::Vector)
+		ScaleType(ERigLogicScaleType::Vector),
+		TranslationPruningThreshold(0.0f),
+		RotationPruningThreshold(0.0f),
+		ScalePruningThreshold(0.0f)
 	{
 	}
 
@@ -91,7 +94,10 @@ struct FRigLogicConfiguration
 							ERigLogicTranslationType TranslationType,
 							ERigLogicRotationType RotationType,
 							ERigLogicRotationOrder RotationOrder,
-							ERigLogicScaleType ScaleType) :
+							ERigLogicScaleType ScaleType,
+							float TranslationPruningThreshold,
+							float RotationPruningThreshold,
+							float ScalePruningThreshold) :
 		CalculationType(CalculationType),
 		LoadJoints(LoadJoints),
 		LoadBlendShapes(LoadBlendShapes),
@@ -102,30 +108,32 @@ struct FRigLogicConfiguration
 		TranslationType(TranslationType),
 		RotationType(RotationType),
 		RotationOrder(RotationOrder),
-		ScaleType(ScaleType
-	)
+		ScaleType(ScaleType),
+		TranslationPruningThreshold(TranslationPruningThreshold),
+		RotationPruningThreshold(RotationPruningThreshold),
+		ScalePruningThreshold(ScalePruningThreshold)
 	{
 	}
 
 	UPROPERTY(BlueprintReadOnly, Category = "RigLogic")
 	ERigLogicCalculationType CalculationType;
 
-	UPROPERTY(BlueprintReadOnly, Category = "RigLogic")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RigLogic")
 	bool LoadJoints;
 
-	UPROPERTY(BlueprintReadOnly, Category = "RigLogic")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RigLogic")
 	bool LoadBlendShapes;
 
-	UPROPERTY(BlueprintReadOnly, Category = "RigLogic")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RigLogic")
 	bool LoadAnimatedMaps;
 
-	UPROPERTY(BlueprintReadOnly, Category = "RigLogic")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RigLogic")
 	bool LoadMachineLearnedBehavior;
 	
-	UPROPERTY(BlueprintReadOnly, Category = "RigLogic")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RigLogic")
 	bool LoadRBFBehavior;
 	
-	UPROPERTY(BlueprintReadOnly, Category = "RigLogic")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RigLogic")
 	bool LoadTwistSwingBehavior;
 	
 	UPROPERTY(BlueprintReadOnly, Category = "RigLogic")
@@ -139,12 +147,39 @@ struct FRigLogicConfiguration
 
 	UPROPERTY(BlueprintReadOnly, Category = "RigLogic")
 	ERigLogicScaleType ScaleType;
+
+	/** The joint translation pruning threshold is used to eliminate joint translation deltas below
+	  * the specified threshold from the joint matrix when the RigLogic instance is initialized.
+	  * Use it with caution, as while it may reduce the amount of compute to be done, it may also erase
+	  * important deltas that could introduce artifacts into the rig.
+	  * A reasonably safe starting value to try translation pruning would be 0.0001f
+	 **/
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RigLogic")
+	float TranslationPruningThreshold;
+
+	/** The joint rotation pruning threshold is used to eliminate joint rotation deltas below
+	  * the specified threshold from the joint matrix when the RigLogic instance is initialized.
+	  * Use it with caution, as while it may reduce the amount of compute to be done, it may also erase
+	  * important deltas that could introduce artifacts into the rig.
+	  * A reasonably safe starting value to try rotation pruning would be 0.1f
+	 **/
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RigLogic")
+	float RotationPruningThreshold;
+
+	/** The joint scale pruning threshold is used to eliminate joint scale deltas below
+	  * the specified threshold from the joint matrix when the RigLogic instance is initialized.
+	  * Use it with caution, as while it may reduce the amount of compute to be done, it may also erase
+	  * important deltas that could introduce artifacts into the rig.
+	  * A reasonably safe starting value to try scale pruning would be 0.001f
+	 **/
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RigLogic")
+	float ScalePruningThreshold;
 };
 
 class RIGLOGICMODULE_API FRigLogic
 {
 public:
-	explicit FRigLogic(const IDNAReader* Reader, FRigLogicConfiguration Config = FRigLogicConfiguration());
+	explicit FRigLogic(const IDNAReader* Reader, const FRigLogicConfiguration& Config = FRigLogicConfiguration());
 	~FRigLogic();
 
 	FRigLogic(const FRigLogic&) = delete;
@@ -153,7 +188,13 @@ public:
 	FRigLogic(FRigLogic&&) = default;
 	FRigLogic& operator=(FRigLogic&&) = default;
 
+	const FRigLogicConfiguration& GetConfiguration() const;
 	uint16 GetLODCount() const;
+	TArrayView<const uint16> GetRBFSolverIndicesForLOD(uint16_t LOD) const;
+	TArrayView<const uint32> GetNeuralNetworkIndicesForLOD(uint16_t LOD) const;
+	TArrayView<const uint16> GetBlendShapeChannelIndicesForLOD(uint16_t LOD) const;
+	TArrayView<const uint16> GetAnimatedMapIndicesForLOD(uint16_t LOD) const;
+	TArrayView<const uint16> GetJointIndicesForLOD(uint16_t LOD) const;
 	TArrayView<const float> GetNeutralJointValues() const;
 	TArrayView<const uint16> GetJointVariableAttributeIndices(uint16 LOD) const;
 	uint16 GetJointGroupCount() const;
@@ -175,6 +216,7 @@ public:
 	void CalculateBlendShapes(FRigInstance* Instance) const;
 	void CalculateAnimatedMaps(FRigInstance* Instance) const;
 	void Calculate(FRigInstance* Instance) const;
+	void CollectCalculationStats(FRigInstance* Instance) const;
 
 private:
 	friend FRigInstance;
@@ -188,5 +230,6 @@ private:
 		void operator()(rl4::RigLogic* Pointer);
 	};
 	TUniquePtr<rl4::RigLogic, FRigLogicDeleter> RigLogic;
+	FRigLogicConfiguration Configuration;
 };
 

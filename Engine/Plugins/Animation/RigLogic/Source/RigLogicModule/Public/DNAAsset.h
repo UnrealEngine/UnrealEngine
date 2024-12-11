@@ -69,6 +69,13 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = RuntimeSettings)
 	TMap<FString, FString> MetaData;
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = RuntimeSettings)
+	FRigLogicConfiguration RigLogicConfiguration;
+
+#if WITH_EDITOR
+	void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+#endif
+
 	bool Init(const FString& Filename);
 	void Serialize(FArchive& Ar) override;
 

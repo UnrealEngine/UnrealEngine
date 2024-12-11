@@ -18,6 +18,12 @@ JointsOutputInstance::Pointer CPUJointsEvaluator::createInstance(MemoryResource*
     return instanceFactory(instanceMemRes);
 }
 
+std::uint32_t CPUJointsEvaluator::getJointDeltaValueCountForLOD(std::uint16_t lod) const {
+    const auto bpcmDeltaCount = bpcmEvaluator->getJointDeltaValueCountForLOD(lod);
+    const auto quaternionDeltaCount = quaternionEvaluator->getJointDeltaValueCountForLOD(lod);
+    return bpcmDeltaCount + quaternionDeltaCount;
+}
+
 void CPUJointsEvaluator::calculate(const ControlsInputInstance* inputs, JointsOutputInstance* outputs, std::uint16_t lod) const {
     bpcmEvaluator->calculate(inputs, outputs, lod);
     quaternionEvaluator->calculate(inputs, outputs, lod);

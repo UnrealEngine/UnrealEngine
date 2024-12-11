@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 
+// *INDENT-OFF*
 namespace rl4 {
 
 /*
@@ -252,7 +253,7 @@ static FORCE_INLINE void normalize(TFVec& qxACEG, TFVec& qyACEG, TFVec& qzACEG, 
  * G[3]*H[3] - G[0]*H[0] - G[1]*H[1] - G[2]*H[2]
  */
 template<typename TFVec, typename T>
-static FORCE_INLINE void blendQuaternions(const T*& quaternions,
+static FORCE_INLINE void blendQuaternions(const T* quaternions,
                                           ConstArrayView<std::uint16_t> inputIndices,
                                           ConstArrayView<float> inputs,
                                           float* outbuf) {
@@ -302,29 +303,30 @@ struct VectorizedJointGroupQuaternionCalculationStrategy : public JointGroupQuat
     void calculate(const JointGroup<T>& jointGroup, ConstArrayView<float> inputs, ArrayView<float> outputs,
                    std::uint16_t lod) override {
         const T* quaternions = jointGroup.values.data();
-        ConstArrayView<std::uint16_t> inputIndices{jointGroup.inputIndices};
-        const std::uint16_t* outputIndices = jointGroup.outputIndices.data();
         const LODRegion& lodRegion = jointGroup.lods[lod];
-        const std::uint16_t* const outputIndicesEnd = outputIndices + lodRegion.size;
-        const std::uint16_t* const outputIndicesEndPaddedToLastFullBlock = outputIndices + lodRegion.sizePaddedToLastFullBlock;
-        const std::uint16_t* const outputIndicesEndPaddedToSecondLastFullBlock = outputIndices +
-            lodRegion.sizePaddedToSecondLastFullBlock;
+        ConstArrayView<std::uint16_t> inputIndices{jointGroup.inputIndices.data(), lodRegion.inputLODs.size};
+        const std::uint16_t* outputIndices = jointGroup.outputIndices.data();
+        const std::uint16_t* const outputIndicesEnd = outputIndices + lodRegion.outputLODs.size;
+        const std::uint16_t* const outputIndicesEndPaddedToLastFullBlock = outputIndices + lodRegion.outputLODs.sizePaddedToLastFullBlock;
+        const std::uint16_t* const outputIndicesEndPaddedToSecondLastFullBlock = outputIndices + lodRegion.outputLODs.sizePaddedToSecondLastFullBlock;
+        const std::size_t fullBlockSize = (TFVec256::size() * 4) * jointGroup.colCount;
+        const std::size_t halfBlockSize = (TFVec128::size() * 4) * jointGroup.colCount;
 
-        for (; outputIndices < outputIndicesEndPaddedToSecondLastFullBlock; outputIndices += (TFVec256::size() * 4)) {
+        for (; outputIndices < outputIndicesEndPaddedToSecondLastFullBlock; outputIndices += (TFVec256::size() * 4), quaternions += fullBlockSize) {
             alignas(TFVec256::alignment()) float outbuf[TFVec256::size() * 4];
             blendQuaternions<TFVec256>(quaternions, inputIndices, inputs, static_cast<float*>(outbuf));
             TRotationAdapter::forward(outbuf, TFVec256::size(), TFVec256::size(), outputIndices, outputs);
         }
 
-        for (; outputIndices < outputIndicesEndPaddedToLastFullBlock; outputIndices += (TFVec256::size() * 4)) {
+        for (; outputIndices < outputIndicesEndPaddedToLastFullBlock; outputIndices += (TFVec256::size() * 4), quaternions += fullBlockSize) {
             alignas(TFVec256::alignment()) float outbuf[TFVec256::size() * 4];
             blendQuaternions<TFVec256>(quaternions, inputIndices, inputs, static_cast<float*>(outbuf));
             // Ignore results that came from rows after the last LOD row
-            const auto quaternionCount = (lodRegion.size % (TFVec256::size() * 4)) / 4;
+            const auto quaternionCount = (lodRegion.outputLODs.size % (TFVec256::size() * 4)) / 4;
             TRotationAdapter::forward(outbuf, quaternionCount, TFVec256::size(), outputIndices, outputs);
         }
 
-        for (; outputIndices < outputIndicesEnd; outputIndices += (TFVec128::size() * 4)) {
+        for (; outputIndices < outputIndicesEnd; outputIndices += (TFVec128::size() * 4), quaternions += halfBlockSize) {
             alignas(TFVec128::alignment()) float outbuf[TFVec128::size() * 4];
             blendQuaternions<TFVec128>(quaternions, inputIndices, inputs, static_cast<float*>(outbuf));
             // Ignore results that came from rows after the last LOD row
@@ -336,3 +338,4 @@ struct VectorizedJointGroupQuaternionCalculationStrategy : public JointGroupQuat
 };
 
 }  // namespace rl4
+// *INDENT-ON*

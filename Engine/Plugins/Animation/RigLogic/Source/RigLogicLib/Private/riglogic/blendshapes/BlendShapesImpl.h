@@ -18,8 +18,8 @@ class BlendShapesImpl : public BlendShapes {
                         Vector<std::uint16_t>&& inputIndices_,
                         Vector<std::uint16_t>&& outputIndices_,
                         BlendShapesOutputInstance::Factory instanceFactory_);
-
         BlendShapesOutputInstance::Pointer createInstance(MemoryResource* instanceMemRes) const override;
+        ConstArrayView<std::uint16_t> getBlendShapeChannelIndicesForLOD(std::uint16_t lod) const override;
         void calculate(const ControlsInputInstance* inputs, BlendShapesOutputInstance* outputs, std::uint16_t lod) const override;
         void load(terse::BinaryInputArchive<BoundedIOStream>& archive) override;
         void save(terse::BinaryOutputArchive<BoundedIOStream>& archive) override;

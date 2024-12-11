@@ -25,6 +25,11 @@ BlendShapesOutputInstance::Pointer BlendShapesImpl::createInstance(MemoryResourc
     return instanceFactory(instanceMemRes);
 }
 
+ConstArrayView<std::uint16_t> BlendShapesImpl::getBlendShapeChannelIndicesForLOD(std::uint16_t lod) const {
+    assert(lod < lods.size());
+    return {outputIndices.data(), lods[lod]};
+}
+
 void BlendShapesImpl::calculate(const ControlsInputInstance* inputs, BlendShapesOutputInstance* outputs,
                                 std::uint16_t lod) const {
     assert(lod < lods.size());

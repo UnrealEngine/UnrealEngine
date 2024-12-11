@@ -15,6 +15,7 @@ class ControlsInputInstance;
 class BlendShapesNull : public BlendShapes {
     public:
         BlendShapesOutputInstance::Pointer createInstance(MemoryResource* instanceMemRes) const override;
+        ConstArrayView<std::uint16_t> getBlendShapeChannelIndicesForLOD(std::uint16_t  /*unused*/) const override;
         void calculate(const ControlsInputInstance*  /*unused*/, BlendShapesOutputInstance*  /*unused*/,
                        std::uint16_t  /*unused*/) const override;
         void load(terse::BinaryInputArchive<BoundedIOStream>&  /*unused*/) override;

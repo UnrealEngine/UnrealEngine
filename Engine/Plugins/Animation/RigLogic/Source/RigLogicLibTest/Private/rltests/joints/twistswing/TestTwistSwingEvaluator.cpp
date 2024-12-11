@@ -143,7 +143,7 @@ TYPED_TEST(TwistSwingEvaluatorTest, EvaluatePerLOD) {
                                                                     0,
                                                                     0,
                                                                     0);
-    rl4::Vector<float> initialValues(rltests::twsw::input::values.size());
+    rl4::Vector<rl4::ControlInitializer> initialValues;
     auto inputInstance = inputInstanceFactory(initialValues, &this->memRes);
     auto inputBuffer = inputInstance->getInputBuffer();
     std::copy(rltests::twsw::input::values.begin(), rltests::twsw::input::values.end(), inputBuffer.begin());

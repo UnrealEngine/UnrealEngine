@@ -26,6 +26,10 @@ MachineLearnedBehaviorOutputInstance::Pointer MachineLearnedBehavior::createInst
     return evaluator->createInstance(instanceMemRes);
 }
 
+ConstArrayView<std::uint32_t> MachineLearnedBehavior::getNeuralNetworkIndicesForLOD(std::uint16_t lod) const {
+    return evaluator->getNeuralNetworkIndicesForLOD(lod);
+}
+
 void MachineLearnedBehavior::calculate(ControlsInputInstance* inputs,
                                        MachineLearnedBehaviorOutputInstance* intermediateOutputs,
                                        std::uint16_t lod) const {

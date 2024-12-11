@@ -18,8 +18,8 @@ class AnimatedMapsImpl : public AnimatedMaps {
         AnimatedMapsImpl(Vector<std::uint16_t>&& lods_,
                          ConditionalTable&& conditionals_,
                          AnimatedMapsOutputInstance::Factory instanceFactory_);
-
         AnimatedMapsOutputInstance::Pointer createInstance(MemoryResource* instanceMemRes) const override;
+        ConstArrayView<std::uint16_t> getAnimatedMapIndicesForLOD(std::uint16_t lod) const override;
         void calculate(const ControlsInputInstance* inputs, AnimatedMapsOutputInstance* outputs,
                        std::uint16_t lod) const override;
         void load(terse::BinaryInputArchive<BoundedIOStream>& archive) override;

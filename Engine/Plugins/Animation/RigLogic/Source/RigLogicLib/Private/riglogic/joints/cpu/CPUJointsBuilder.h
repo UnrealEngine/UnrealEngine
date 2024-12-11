@@ -21,6 +21,7 @@ class CPUJointsBuilder : public JointsBuilder {
         void computeStorageRequirements(const JointBehaviorFilter& source) override;
         void allocateStorage(const JointBehaviorFilter& source) override;
         void fillStorage(const JointBehaviorFilter& source) override;
+        void registerControls(Controls* controls) override;
         JointsEvaluator::Pointer build() override;
 
     private:

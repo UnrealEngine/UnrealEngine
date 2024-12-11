@@ -8,6 +8,7 @@
 #include "riglogic/animatedmaps/AnimatedMapsNull.h"
 #include "riglogic/animatedmaps/AnimatedMapsOutputInstance.h"
 #include "riglogic/conditionaltable/ConditionalTable.h"
+#include "riglogic/controls/Controls.h"
 #include "riglogic/riglogic/Configuration.h"
 #include "riglogic/riglogic/RigMetrics.h"
 #include "riglogic/utils/Extd.h"
@@ -38,6 +39,7 @@ AnimatedMaps::Pointer AnimatedMapsFactory::create(const Configuration& config, c
 
 AnimatedMaps::Pointer AnimatedMapsFactory::create(const Configuration& config,
                                                   const dna::BehaviorReader* reader,
+                                                  Controls* controls,
                                                   MemoryResource* memRes) {
     if (!config.loadAnimatedMaps || (reader->getAnimatedMapCount() == 0u)) {
         return UniqueInstance<AnimatedMapsNull, AnimatedMaps>::with(memRes).create();
@@ -65,6 +67,11 @@ AnimatedMaps::Pointer AnimatedMapsFactory::create(const Configuration& config,
         if (fromValues[i] > toValues[i]) {
             std::swap(fromValues[i], toValues[i]);
         }
+    }
+
+    for (std::uint16_t lod = {}; lod < static_cast<std::uint16_t>(lods.size()); ++lod) {
+        ConstArrayView<std::uint16_t> inputIndicesForLOD(inputIndices.data(), lods[lod]);
+        controls->registerControls(lod, inputIndicesForLOD);
     }
 
     const auto inputCount = static_cast<std::uint16_t>(reader->getRawControlCount() + reader->getPSDCount());

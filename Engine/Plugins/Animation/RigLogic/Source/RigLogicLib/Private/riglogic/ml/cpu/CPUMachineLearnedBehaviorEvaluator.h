@@ -41,6 +41,11 @@ class Evaluator : public MachineLearnedBehaviorEvaluator {
             return instanceFactory(ConstArrayView<std::uint32_t>{maxLayerOutputCounts}, instanceMemRes);
         }
 
+        ConstArrayView<std::uint32_t> getNeuralNetworkIndicesForLOD(std::uint16_t lod) const override {
+            assert(lod < lods.indicesPerLOD.size());
+            return lods.indicesPerLOD[lod];
+        }
+
         void calculate(ControlsInputInstance* inputs, MachineLearnedBehaviorOutputInstance* intermediateOutputs,
                        std::uint16_t lod) const override {
             assert(lod < lods.indicesPerLOD.size());

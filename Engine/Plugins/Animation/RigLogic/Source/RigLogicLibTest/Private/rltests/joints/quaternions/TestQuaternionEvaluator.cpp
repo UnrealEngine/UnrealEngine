@@ -48,6 +48,8 @@ class QuaternionEvaluatorTest : public ::testing::Test {
                 jointGroup.inputIndices = rltests::qs::optimized::inputIndices[jgi];
                 jointGroup.outputIndices = rltests::qs::optimized::outputIndices[rotationSelectorIndex][jgi];
                 jointGroup.lods = rltests::qs::optimized::lodRegions[jgi];
+                jointGroup.colCount = rltests::qs::optimized::subMatrices[jgi].cols;
+                jointGroup.rowCount = rltests::qs::optimized::subMatrices[jgi].rows;
             }
             auto factory = rl4::UniqueInstance<QJEvaluator, rl4::JointsEvaluator>::with(&memRes);
             auto strategy = rl4::UniqueInstance<CalculationStrategy, rl4::JointGroupQuaternionCalculationStrategy<T> >::with(
@@ -150,7 +152,7 @@ TYPED_TEST(QuaternionEvaluatorTest, EvaluatePerLOD) {
                                                                     0,
                                                                     0,
                                                                     0);
-    rl4::Vector<float> initialValues(rltests::qs::input::values.size());
+    rl4::Vector<rl4::ControlInitializer> initialValues;
     auto inputInstance = inputInstanceFactory(initialValues, &this->memRes);
     auto inputBuffer = inputInstance->getInputBuffer();
     std::copy(rltests::qs::input::values.begin(), rltests::qs::input::values.end(), inputBuffer.begin());

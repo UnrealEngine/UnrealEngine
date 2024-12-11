@@ -24,6 +24,12 @@ AnimatedMapsOutputInstance::Pointer AnimatedMapsImpl::createInstance(MemoryResou
     return instanceFactory(instanceMemRes);
 }
 
+ConstArrayView<std::uint16_t> AnimatedMapsImpl::getAnimatedMapIndicesForLOD(std::uint16_t lod) const {
+    assert(lod < lods.size());
+    const auto outputIndices = conditionals.getOutputIndices();
+    return outputIndices.subview(0ul, lods[lod]);
+}
+
 void AnimatedMapsImpl::calculate(const ControlsInputInstance* inputs, AnimatedMapsOutputInstance* outputs,
                                  std::uint16_t lod) const {
     assert(lod < lods.size());

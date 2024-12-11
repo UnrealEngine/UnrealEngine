@@ -96,8 +96,7 @@ TYPED_TEST(MLBInferenceTest, InferencePerLOD) {
                                                                     0,
                                                                     rltests::ml::block4::unoptimized::mlControlCount,
                                                                     0);
-    rl4::Vector<float> initialValues(static_cast<std::size_t>(rltests::ml::block4::unoptimized::rawControlCount) +
-                                     static_cast<std::size_t>(rltests::ml::block4::unoptimized::mlControlCount));
+    rl4::Vector<rl4::ControlInitializer> initialValues;
     auto inputInstance = inputInstanceFactory(initialValues, &this->memRes);
     auto inputBuffer = inputInstance->getInputBuffer();
     auto outputBuffer = inputBuffer.subview(rltests::ml::block4::unoptimized::rawControlCount,

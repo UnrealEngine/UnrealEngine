@@ -32,3 +32,22 @@ void FSharedRigRuntimeContext::CacheVariableJointIndices()
 		VariableJointIndicesPerLOD[LODIndex].Values = DistinctVariableJointIndices.Array();
 	}
 }
+
+void FSharedRigRuntimeContext::CacheInverseNeutralJointRotations()
+{
+	LLM_SCOPE_BYNAME(TEXT("Animation/RigLogic"));
+
+	static constexpr uint32 JointAttributeCount = 10;
+	TArrayView<const float> NeutralJointValues = RigLogic->GetNeutralJointValues();
+	ensure(NeutralJointValues.Num() % JointAttributeCount == 0);
+
+	const int32 JointCount = NeutralJointValues.Num() / JointAttributeCount;
+	InverseNeutralJointRotations.Reset(JointCount);
+	for (int32 JointIndex = 0; JointIndex < JointCount; ++JointIndex)
+	{
+		const int32 AttrIndex = JointIndex * JointAttributeCount;
+		const tdm::fquat NeutralRotation{NeutralJointValues[AttrIndex + 3], NeutralJointValues[AttrIndex + 4], NeutralJointValues[AttrIndex + 5], NeutralJointValues[AttrIndex + 6]};
+		const tdm::fquat InverseNeutralRotation = tdm::inverse(NeutralRotation);
+		InverseNeutralJointRotations.Add(FQuat(InverseNeutralRotation.x, InverseNeutralRotation.y, InverseNeutralRotation.z, InverseNeutralRotation.w));
+	}
+}

@@ -43,6 +43,7 @@ class TwistSwingJointsEvaluator : public JointsEvaluator {
                                            MemoryResource* memRes);
 
         JointsOutputInstance::Pointer createInstance(MemoryResource* instanceMemRes) const override;
+        std::uint32_t getJointDeltaValueCountForLOD(std::uint16_t lod) const override;
         void calculate(const ControlsInputInstance* inputs, JointsOutputInstance* outputs, std::uint16_t lod) const override;
         void calculate(const ControlsInputInstance* inputs,
                        JointsOutputInstance* outputs,
@@ -71,6 +72,12 @@ JointsOutputInstance::Pointer TwistSwingJointsEvaluator<TValue, TFVec256, TFVec1
     MemoryResource* instanceMemRes) const {
 
     return instanceFactory(instanceMemRes);
+}
+
+template<typename TValue, typename TFVec256, typename TFVec128, class TRotationAdapter>
+std::uint32_t TwistSwingJointsEvaluator<TValue, TFVec256, TFVec128, TRotationAdapter>::getJointDeltaValueCountForLOD(
+    std::uint16_t  /*unused*/) const {
+    return {};
 }
 
 template<typename TValue, typename TFVec256, typename TFVec128, class TRotationAdapter>

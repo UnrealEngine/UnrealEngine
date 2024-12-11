@@ -107,11 +107,31 @@ void FRigUnit_RigLogic_Data::InitializeRigLogic(const URigHierarchy* InHierarchy
 		RigInstance->SetLOD(CurrentLOD);
 		CurrentLOD = RigInstance->GetLOD();
 
-		MapJoints(InHierarchy);
+		const FRigLogicConfiguration& RigLogicConfig = LocalRigRuntimeContext->RigLogic->GetConfiguration();
+
+		if (RigLogicConfig.LoadJoints)
+		{
+			MapJoints(InHierarchy);
+		}
+		if (RigLogicConfig.LoadTwistSwingBehavior || RigLogicConfig.LoadRBFBehavior)
+		{
+			MapDriverJoints(InHierarchy);
+		}
+
 		MapInputCurveIndices(InHierarchy);
-		MapNeuralNetMaskCurveIndices(InHierarchy);
-		MapMorphTargets(InHierarchy);
-		MapMaskMultipliers(InHierarchy);
+
+		if (RigLogicConfig.LoadMachineLearnedBehavior)
+		{
+			MapNeuralNetMaskCurveIndices(InHierarchy);
+		}
+		if (RigLogicConfig.LoadBlendShapes)
+		{
+			MapMorphTargets(InHierarchy);
+		}
+		if (RigLogicConfig.LoadAnimatedMaps)
+		{
+			MapMaskMultipliers(InHierarchy);
+		}
 	}
 }
 
@@ -181,10 +201,19 @@ void FRigUnit_RigLogic_Data::MapJoints(const URigHierarchy* Hierarchy)
 		const int32 BoneIndex = Hierarchy->GetIndex(FRigElementKey(JointFName, ERigElementType::Bone));
 		HierarchyBoneIndices.Add(BoneIndex);
 	}
+}
+
+void FRigUnit_RigLogic_Data::MapDriverJoints(const URigHierarchy* Hierarchy)
+{
+	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
+	QUICK_SCOPE_CYCLE_COUNTER(STAT_RigUnit_RigLogic_MapDriverJoints);
+
+	const IDNAReader* DNABehavior = LocalRigRuntimeContext->BehaviorReader.Get();
 
 	auto FindJointIndex = [DNABehavior](const FString& JointName)
 		{
-			for (uint16 JointIndex = 0; JointIndex < DNABehavior->GetJointCount(); ++JointIndex)
+			const uint16 JointCount = DNABehavior->GetJointCount();
+			for (uint16 JointIndex = 0; JointIndex < JointCount; ++JointIndex)
 			{
 				const FString& RLJointName = DNABehavior->GetJointName(JointIndex);
 				if (RLJointName == JointName)
@@ -336,44 +365,51 @@ void FRigUnit_RigLogic_Data::CalculateRigLogic(const URigHierarchy* InHierarchy,
 		RigInstance->SetRawControl(ControlIndex, FMath::Clamp(Value, 0.0, 1.0));
 	}
 
-	for (int32 MappingIndex = 0; MappingIndex < DriverJointsToControlAttributesMap.Num(); ++MappingIndex)
+	const FRigLogicConfiguration& RigLogicConfig = LocalRigRuntimeContext->RigLogic->GetConfiguration();
+	if (RigLogicConfig.LoadRBFBehavior || RigLogicConfig.LoadTwistSwingBehavior)
 	{
-		const FBoneIndexControlAttributeMapping& Mapping = DriverJointsToControlAttributesMap[MappingIndex];
-		const FTransform& PoseTransform = InHierarchy->GetLocalTransform(Mapping.BoneIndex);
-		// Translation and Scale is currently not used here, so to avoid the overhead of checking them, they are simply ignored.
-		// Should the need arise to use them as well, this code will need adjustment.
-		const FQuat Rotation = PoseTransform.GetRotation();
-		const int32 AttrIndex = Mapping.DNAJointIndex * MAX_ATTRS_PER_JOINT;
-		const tdm::fquat NeutralRotation{NeutralJointValues[AttrIndex + 3], NeutralJointValues[AttrIndex + 4], NeutralJointValues[AttrIndex + 5], NeutralJointValues[AttrIndex + 6]};
-		const tdm::fquat AbsPoseRotation{static_cast<float>(Rotation.X), static_cast<float>(Rotation.Y), static_cast<float>(Rotation.Z), static_cast<float>(Rotation.W)};
-		const tdm::fquat DeltaPoseRotation = tdm::inverse(NeutralRotation) * AbsPoseRotation;
+		for (int32 MappingIndex = 0; MappingIndex < DriverJointsToControlAttributesMap.Num(); ++MappingIndex)
+		{
+			const FBoneIndexControlAttributeMapping& Mapping = DriverJointsToControlAttributesMap[MappingIndex];
+			const FTransform& PoseTransform = InHierarchy->GetLocalTransform(Mapping.BoneIndex);
+			// Translation and Scale is currently not used here, so to avoid the overhead of checking them, they are simply ignored.
+			// Should the need arise to use them as well, this code will need adjustment.
+			const FQuat Rotation = PoseTransform.GetRotation();
+			const int32 AttrIndex = Mapping.DNAJointIndex * MAX_ATTRS_PER_JOINT;
+			const tdm::fquat NeutralRotation{ NeutralJointValues[AttrIndex + 3], NeutralJointValues[AttrIndex + 4], NeutralJointValues[AttrIndex + 5], NeutralJointValues[AttrIndex + 6] };
+			const tdm::fquat AbsPoseRotation{ static_cast<float>(Rotation.X), static_cast<float>(Rotation.Y), static_cast<float>(Rotation.Z), static_cast<float>(Rotation.W) };
+			const tdm::fquat DeltaPoseRotation = tdm::inverse(NeutralRotation) * AbsPoseRotation;
 
-		if (Mapping.RotationX != INDEX_NONE)
-		{
-			RigInstance->SetRawControl(Mapping.RotationX, DeltaPoseRotation.x);
-		}
-		if (Mapping.RotationY != INDEX_NONE)
-		{
-			RigInstance->SetRawControl(Mapping.RotationY, DeltaPoseRotation.y);
-		}
-		if (Mapping.RotationZ != INDEX_NONE)
-		{
-			RigInstance->SetRawControl(Mapping.RotationZ, DeltaPoseRotation.z);
-		}
-		if (Mapping.RotationW != INDEX_NONE)
-		{
-			RigInstance->SetRawControl(Mapping.RotationW, DeltaPoseRotation.w);
+			if (Mapping.RotationX != INDEX_NONE)
+			{
+				RigInstance->SetRawControl(Mapping.RotationX, DeltaPoseRotation.x);
+			}
+			if (Mapping.RotationY != INDEX_NONE)
+			{
+				RigInstance->SetRawControl(Mapping.RotationY, DeltaPoseRotation.y);
+			}
+			if (Mapping.RotationZ != INDEX_NONE)
+			{
+				RigInstance->SetRawControl(Mapping.RotationZ, DeltaPoseRotation.z);
+			}
+			if (Mapping.RotationW != INDEX_NONE)
+			{
+				RigInstance->SetRawControl(Mapping.RotationW, DeltaPoseRotation.w);
+			}
 		}
 	}
 
-	const int32 NeuralNetworkCount = RigInstance->GetNeuralNetworkCount();
-	for (int32 NeuralNetworkIndex = 0; NeuralNetworkIndex < NeuralNetworkCount; ++NeuralNetworkIndex)
+	if (RigLogicConfig.LoadMachineLearnedBehavior)
 	{
-		const uint32 CurveIndex = NeuralNetMaskCurveIndices[NeuralNetworkIndex];
-		if (InHierarchy->IsCurveValueSetByIndex(CurveIndex))
+		const int32 NeuralNetworkCount = RigInstance->GetNeuralNetworkCount();
+		for (int32 NeuralNetworkIndex = 0; NeuralNetworkIndex < NeuralNetworkCount; ++NeuralNetworkIndex)
 		{
-			const float Value = InHierarchy->GetCurveValue(CurveIndex);
-			RigInstance->SetNeuralNetworkMask(NeuralNetworkIndex, Value);
+			const uint32 CurveIndex = NeuralNetMaskCurveIndices[NeuralNetworkIndex];
+			if (InHierarchy->IsCurveValueSetByIndex(CurveIndex))
+			{
+				const float Value = InHierarchy->GetCurveValue(CurveIndex);
+				RigInstance->SetNeuralNetworkMask(NeuralNetworkIndex, Value);
+			}
 		}
 	}
 
@@ -517,18 +553,29 @@ FRigUnit_RigLogic_Execute()
 		}
 		Data.CurrentLOD = Data.SkelMeshComponent->GetPredictedLODLevel();
 
+		const FRigLogicConfiguration& RigLogicConfig = Data.LocalRigRuntimeContext->RigLogic->GetConfiguration();
+
 		TArrayView<const float> NeutralJointValues = Data.LocalRigRuntimeContext->RigLogic->GetNeutralJointValues();
 		TArrayView<const float> DeltaJointValues = Data.RigInstance->GetJointOutputs();
 
 		Data.CalculateRigLogic(Hierarchy, NeutralJointValues);
 
-		Data.UpdateJoints(Hierarchy, NeutralJointValues, DeltaJointValues);
+		if (RigLogicConfig.LoadJoints)
+		{
+			Data.UpdateJoints(Hierarchy, NeutralJointValues, DeltaJointValues);
+		}
 
-		TArrayView<const float> BlendShapeValues = Data.RigInstance->GetBlendShapeOutputs();
-		Data.UpdateBlendShapeCurves(Hierarchy, BlendShapeValues);
+		if (RigLogicConfig.LoadBlendShapes)
+		{
+			TArrayView<const float> BlendShapeValues = Data.RigInstance->GetBlendShapeOutputs();
+			Data.UpdateBlendShapeCurves(Hierarchy, BlendShapeValues);
+		}
 
-		TArrayView<const float> AnimMapOutputs = Data.RigInstance->GetAnimatedMapOutputs();
-		Data.UpdateAnimMapCurves(Hierarchy, AnimMapOutputs);
+		if (RigLogicConfig.LoadAnimatedMaps)
+		{
+			TArrayView<const float> AnimMapOutputs = Data.RigInstance->GetAnimatedMapOutputs();
+			Data.UpdateAnimMapCurves(Hierarchy, AnimMapOutputs);
+		}
 
 		//const double delta = FPlatformTime::Seconds() - startTime;
 		//UE_LOG(LogRigLogicUnit, Warning, TEXT("RigLogic::Update execution time: %f"), delta);

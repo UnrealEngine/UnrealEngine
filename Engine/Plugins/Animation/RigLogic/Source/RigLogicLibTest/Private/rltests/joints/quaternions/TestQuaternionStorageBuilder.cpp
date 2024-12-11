@@ -36,9 +36,11 @@ struct QuaternionJointsEvaluator<T>::Accessor {
             for (std::size_t lod = {}; lod < lods[jgi].size(); ++lod) {
                 const auto& resultLOD = jointGroup.lods[lod];
                 const auto& expectedLOD = lods[jgi][lod];
-                ASSERT_EQ(resultLOD.size, expectedLOD.size);
-                ASSERT_EQ(resultLOD.sizePaddedToLastFullBlock, expectedLOD.sizePaddedToLastFullBlock);
-                ASSERT_EQ(resultLOD.sizePaddedToSecondLastFullBlock, expectedLOD.sizePaddedToSecondLastFullBlock);
+                ASSERT_EQ(resultLOD.inputLODs.size, expectedLOD.inputLODs.size);
+                ASSERT_EQ(resultLOD.outputLODs.size, expectedLOD.outputLODs.size);
+                ASSERT_EQ(resultLOD.outputLODs.sizePaddedToLastFullBlock, expectedLOD.outputLODs.sizePaddedToLastFullBlock);
+                ASSERT_EQ(resultLOD.outputLODs.sizePaddedToSecondLastFullBlock,
+                          expectedLOD.outputLODs.sizePaddedToSecondLastFullBlock);
             }
         }
     }

@@ -19,6 +19,10 @@ RBFBehaviorOutputInstance::Pointer RBFBehavior::createInstance(MemoryResource* i
     return evaluator->createInstance(instanceMemRes);
 }
 
+ConstArrayView<std::uint16_t> RBFBehavior::getSolverIndicesForLOD(std::uint16_t lod) const {
+    return evaluator->getSolverIndicesForLOD(lod);
+}
+
 void RBFBehavior::calculate(ControlsInputInstance* inputs, RBFBehaviorOutputInstance* intermediateOutputs,
                             std::uint16_t lod) const {
     evaluator->calculate(inputs, intermediateOutputs, lod);

@@ -12,6 +12,11 @@ const {
                           MachineLearnedBehaviorOutputInstance>::with(instanceMemRes).create();
 }
 
+ConstArrayView<std::uint32_t> MachineLearnedBehaviorNullEvaluator::getNeuralNetworkIndicesForLOD(std::uint16_t  /*unused*/) const
+{
+    return {};
+}
+
 void MachineLearnedBehaviorNullEvaluator::calculate(ControlsInputInstance*  /*unused*/,
                                                     MachineLearnedBehaviorOutputInstance*  /*unused*/,
                                                     std::uint16_t  /*unused*/) const {

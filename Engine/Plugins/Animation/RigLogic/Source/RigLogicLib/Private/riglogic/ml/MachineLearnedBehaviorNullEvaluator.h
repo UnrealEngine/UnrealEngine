@@ -13,6 +13,7 @@ class ControlsInputInstance;
 class MachineLearnedBehaviorNullEvaluator : public MachineLearnedBehaviorEvaluator {
     public:
         MachineLearnedBehaviorOutputInstance::Pointer createInstance(MemoryResource* instanceMemRes) const override;
+        ConstArrayView<std::uint32_t> getNeuralNetworkIndicesForLOD(std::uint16_t  /*unused*/) const override;
         void calculate(ControlsInputInstance*  /*unused*/, MachineLearnedBehaviorOutputInstance*  /*unused*/,
                        std::uint16_t  /*unused*/) const override;
         void calculate(ControlsInputInstance*  /*unused*/,

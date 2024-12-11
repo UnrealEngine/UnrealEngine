@@ -34,6 +34,7 @@ class TwistSwingJointsBuilder : public JointsBuilder {
         void computeStorageRequirements(const JointBehaviorFilter& source) override;
         void allocateStorage(const JointBehaviorFilter& source) override;
         void fillStorage(const JointBehaviorFilter& source) override;
+        void registerControls(Controls* controls) override;
         JointsEvaluator::Pointer build() override;
 
     private:
@@ -159,6 +160,10 @@ void TwistSwingJointsBuilder<TValue, TFVec256, TFVec128>::fillStorage(const Join
         }
     }
 
+}
+
+template<typename TValue, typename TFVec256, typename TFVec128>
+void TwistSwingJointsBuilder<TValue, TFVec256, TFVec128>::registerControls(Controls*  /*unused*/) {
 }
 
 template<typename TValue, typename TFVec256, typename TFVec128>

@@ -44,8 +44,9 @@ namespace optimized {
 
 extern const AlignedMatrix<float> floatValues;
 extern const AlignedMatrix<std::uint16_t> halfFloatValues;
-extern const AlignedMatrix<std::uint16_t> inputIndices;
-extern const Matrix<AlignedVector<std::uint16_t> > outputIndices;
+extern const Vector<Extent> subMatrices;
+extern const Matrix<std::uint16_t> inputIndices;
+extern const Matrix<Vector<std::uint16_t> > outputIndices;
 extern const Matrix<LODRegion> lodRegions;
 
 template<typename TValue>

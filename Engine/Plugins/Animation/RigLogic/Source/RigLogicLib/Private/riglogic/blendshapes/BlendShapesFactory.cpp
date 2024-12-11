@@ -8,6 +8,7 @@
 #include "riglogic/blendshapes/BlendShapesImplOutputInstance.h"
 #include "riglogic/blendshapes/BlendShapesNull.h"
 #include "riglogic/blendshapes/BlendShapesOutputInstance.h"
+#include "riglogic/controls/Controls.h"
 #include "riglogic/riglogic/Configuration.h"
 #include "riglogic/riglogic/RigMetrics.h"
 
@@ -46,6 +47,7 @@ BlendShapes::Pointer BlendShapesFactory::create(const Configuration& config, con
 
 BlendShapes::Pointer BlendShapesFactory::create(const Configuration& config,
                                                 const dna::BehaviorReader* reader,
+                                                Controls* controls,
                                                 MemoryResource* memRes) {
     if (!config.loadBlendShapes || (reader->getBlendShapeChannelCount() == 0u)) {
         return UniqueInstance<BlendShapesNull, BlendShapes>::with(memRes).create();
@@ -58,6 +60,11 @@ BlendShapes::Pointer BlendShapesFactory::create(const Configuration& config,
     extd::copy(reader->getBlendShapeChannelLODs(), lods);
     extd::copy(reader->getBlendShapeChannelInputIndices(), inputIndices);
     extd::copy(reader->getBlendShapeChannelOutputIndices(), outputIndices);
+
+    for (std::uint16_t lod = {}; lod < static_cast<std::uint16_t>(lods.size()); ++lod) {
+        ConstArrayView<std::uint16_t> inputIndicesForLOD(inputIndices.data(), lods[lod]);
+        controls->registerControls(lod, inputIndicesForLOD);
+    }
 
     auto instanceFactory = createBlendShapesOutputInstanceFactory(config, reader->getBlendShapeChannelCount());
     auto moduleFactory = UniqueInstance<BlendShapesImpl, BlendShapes>::with(memRes);

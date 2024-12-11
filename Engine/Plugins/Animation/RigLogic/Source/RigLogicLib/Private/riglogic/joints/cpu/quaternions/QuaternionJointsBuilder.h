@@ -3,10 +3,12 @@
 #pragma once
 
 #include "riglogic/TypeDefs.h"
+#include "riglogic/controls/Controls.h"
 #include "riglogic/joints/JointBehaviorFilter.h"
 #include "riglogic/joints/JointsBuilder.h"
 #include "riglogic/joints/cpu/quaternions/QuaternionJointsEvaluator.h"
 #include "riglogic/joints/cpu/quaternions/RotationAdapters.h"
+#include "riglogic/joints/cpu/utils/JointGroupOptimizer.h"
 #include "riglogic/riglogic/Configuration.h"
 #include "riglogic/types/bpcm/Optimizer.h"
 #include "riglogic/utils/Extd.h"
@@ -24,14 +26,18 @@ class QuaternionJointsBuilder : public JointsBuilder {
         void computeStorageRequirements(const JointBehaviorFilter& source) override;
         void allocateStorage(const JointBehaviorFilter& source) override;
         void fillStorage(const JointBehaviorFilter& source) override;
+        void registerControls(Controls* controls) override;
         JointsEvaluator::Pointer build() override;
 
     private:
-        void setInputIndices(const JointBehaviorFilter& source, std::uint16_t jointGroupIndex);
-        void setOutputIndices(const JointBehaviorFilter& source, std::uint16_t jointGroupIndex);
-        void setValues(const JointBehaviorFilter& source, std::uint16_t jointGroupIndex);
-        void setLODs(const JointBehaviorFilter& source, std::uint16_t jointGroupIndex);
-        void remapOutputIndices(std::uint16_t jointGroupIndex);
+        void setInputIndices(JointGroup<TValue>& group, ConstArrayView<std::uint16_t> inputIndices);
+        void setOutputIndices(JointGroup<TValue>& group, ConstArrayView<std::uint16_t> outputIndices);
+        void setValues(JointGroup<TValue>& group,
+                       ConstArrayView<float> eulers,
+                       ConstArrayView<std::uint16_t> inputIndices,
+                       ConstArrayView<std::uint16_t> outputIndices);
+        void setLODs(JointGroup<TValue>& group, ConstArrayView<std::uint16_t> outputIndices);
+        void remapOutputIndices(JointGroup<TValue>& group);
 
         static constexpr std::uint32_t BlockHeight() {
             return 32u;
@@ -78,18 +84,14 @@ void QuaternionJointsBuilder<TValue, TFVec256, TFVec128>::allocateStorage(const 
 }
 
 template<typename TValue, typename TFVec256, typename TFVec128>
-void QuaternionJointsBuilder<TValue, TFVec256, TFVec128>::setInputIndices(const JointBehaviorFilter& source,
-                                                                          std::uint16_t jointGroupIndex) {
-    JointGroup<TValue>& group = jointGroups[jointGroupIndex];
-    group.inputIndices.resize(source.getColumnCount(jointGroupIndex));
-    source.copyInputIndices(jointGroupIndex, group.inputIndices);
+void QuaternionJointsBuilder<TValue, TFVec256, TFVec128>::setInputIndices(JointGroup<TValue>& group,
+                                                                          ConstArrayView<std::uint16_t> inputIndices) {
+    group.inputIndices.assign(inputIndices.begin(), inputIndices.end());
 }
 
 template<typename TValue, typename TFVec256, typename TFVec128>
-void QuaternionJointsBuilder<TValue, TFVec256, TFVec128>::setOutputIndices(const JointBehaviorFilter& source,
-                                                                           std::uint16_t jointGroupIndex) {
-    Vector<std::uint16_t> outputIndices{source.getRowCount(jointGroupIndex), {}, memRes};
-    source.copyOutputIndices(jointGroupIndex, outputIndices);
+void QuaternionJointsBuilder<TValue, TFVec256, TFVec128>::setOutputIndices(JointGroup<TValue>& group,
+                                                                           ConstArrayView<std::uint16_t> outputIndices) {
     // Given any rotation indices (rx, ry, rz), return only rx indices for all joints in the group
     #if !defined(__clang__) && defined(__GNUC__)
         #pragma GCC diagnostic push
@@ -114,7 +116,6 @@ void QuaternionJointsBuilder<TValue, TFVec256, TFVec128>::setOutputIndices(const
         });
     deduplicate(outputRotationBaseIndices);
     // Expand output rotation base indices (qx) into (qx, qy, qz, qw) for all rotations
-    JointGroup<TValue>& group = jointGroups[jointGroupIndex];
     group.outputIndices.reserve(outputRotationBaseIndices.size() * static_cast<std::uint8_t>(RotationType::Quaternions));
     for (const auto baseIndex : outputRotationBaseIndices) {
         // Remap output indices from 9-attribute joints to 10-attribute joints rx -> qx
@@ -128,8 +129,10 @@ void QuaternionJointsBuilder<TValue, TFVec256, TFVec128>::setOutputIndices(const
 }
 
 template<typename TValue, typename TFVec256, typename TFVec128>
-void QuaternionJointsBuilder<TValue, TFVec256, TFVec128>::setValues(const JointBehaviorFilter& source,
-                                                                    std::uint16_t jointGroupIndex) {
+void QuaternionJointsBuilder<TValue, TFVec256, TFVec128>::setValues(JointGroup<TValue>& group,
+                                                                    ConstArrayView<float> eulers,
+                                                                    ConstArrayView<std::uint16_t> inputIndices,
+                                                                    ConstArrayView<std::uint16_t> outputIndices) {
     // Convert euler angles to quaternions
     std::function<tdm::frad(float)> angConv;
     if (rotationUnit == dna::RotationUnit::degrees) {
@@ -142,15 +145,9 @@ void QuaternionJointsBuilder<TValue, TFVec256, TFVec128>::setValues(const JointB
             };
     }
 
-    const auto rowCount = source.getRowCount(jointGroupIndex);
-    const auto colCount = source.getColumnCount(jointGroupIndex);
-    Vector<float> eulers(static_cast<std::size_t>(rowCount) * static_cast<std::size_t>(colCount), {}, memRes);
-    source.copyValues(jointGroupIndex, eulers);
+    const auto colCount = static_cast<std::uint16_t>(inputIndices.size());
+    const auto rowCount = static_cast<std::uint16_t>(outputIndices.size());
 
-    Vector<std::uint16_t> outputIndices{source.getRowCount(jointGroupIndex), {}, memRes};
-    source.copyOutputIndices(jointGroupIndex, outputIndices);
-
-    JointGroup<TValue>& group = jointGroups[jointGroupIndex];
     Vector<float> quaternions(static_cast<std::size_t>(group.outputIndices.size() * colCount), {}, memRes);
     for (std::size_t col = {}; col < colCount; ++col) {
         for (std::size_t row = {}, quatIndex = {}; row < rowCount; ++quatIndex) {
@@ -175,13 +172,15 @@ void QuaternionJointsBuilder<TValue, TFVec256, TFVec128>::setValues(const JointB
     const auto newRowCount = static_cast<std::uint32_t>(group.outputIndices.size());
     const auto paddedRowCount = extd::roundUp(newRowCount, PadTo());
     group.values.resize(paddedRowCount * colCount);
-    bpcm::Optimizer<TFVec256, BlockHeight(), PadTo(), Stride()>::optimize(group.values.data(),
-                                                                          quaternions.data(), {newRowCount, colCount});
+    group.colCount = colCount;
+    group.rowCount = paddedRowCount;
+    using BPCMOptimizer = bpcm::Optimizer<TFVec256, BlockHeight(), PadTo(), Stride()>;
+    BPCMOptimizer::optimize(group.values.data(), quaternions.data(), {newRowCount, colCount});
 }
 
 template<typename TValue, typename TFVec256, typename TFVec128>
-void QuaternionJointsBuilder<TValue, TFVec256, TFVec128>::setLODs(const JointBehaviorFilter& source,
-                                                                  std::uint16_t jointGroupIndex) {
+void QuaternionJointsBuilder<TValue, TFVec256, TFVec128>::setLODs(JointGroup<TValue>& group,
+                                                                  ConstArrayView<std::uint16_t> outputIndices) {
     const auto maxRemappedRotationIndex = [](std::uint16_t absRotAttrIndex) {
             const auto jointIndex = static_cast<std::uint16_t>(absRotAttrIndex / 9u);
             const auto newAttrBase = static_cast<std::uint16_t>(jointIndex * 10u);
@@ -190,29 +189,25 @@ void QuaternionJointsBuilder<TValue, TFVec256, TFVec128>::setLODs(const JointBeh
             return static_cast<std::uint16_t>(newAttrBase + 6);
         };
 
-    Vector<std::uint16_t> outputRotationIndices{source.getRowCount(jointGroupIndex), {}, memRes};
-    source.copyOutputIndices(jointGroupIndex, outputRotationIndices);
-
-    JointGroup<TValue>& group = jointGroups[jointGroupIndex];
     const auto newRowCount = static_cast<std::uint32_t>(group.outputIndices.size());
     const auto paddedRowCount = extd::roundUp(newRowCount, PadTo());
-    const auto lodCount = source.getLODCount();
+    const auto lodCount = static_cast<std::uint16_t>(group.lods.size());
     for (std::uint16_t lod = {}; lod < lodCount; ++lod) {
-        const std::uint32_t oldLODRowCount = source.getRowCountForLOD(jointGroupIndex, lod);
+        const std::uint32_t oldLODRowCount = group.lods[lod].outputLODs.size;
         std::uint32_t newLODRowCount = {};
         if (oldLODRowCount != 0) {
-            const auto qwRotationIndexAtOldLODRowCount = maxRemappedRotationIndex(outputRotationIndices[oldLODRowCount - 1ul]);
+            const auto qwRotationIndexAtOldLODRowCount = maxRemappedRotationIndex(outputIndices[oldLODRowCount - 1ul]);
             auto it = std::find(group.outputIndices.begin(), group.outputIndices.end(), qwRotationIndexAtOldLODRowCount);
             assert(it != group.outputIndices.end());
             newLODRowCount = static_cast<std::uint16_t>(std::distance(group.outputIndices.begin(), it) + 1);
         }
-        group.lods[lod] = LODRegion{newLODRowCount, paddedRowCount, BlockHeight(), PadTo()};
+        RowLOD outputLOD{newLODRowCount, paddedRowCount, BlockHeight(), PadTo()};
+        group.lods[lod].outputLODs = outputLOD;
     }
 }
 
 template<typename TValue, typename TFVec256, typename TFVec128>
-void QuaternionJointsBuilder<TValue, TFVec256, TFVec128>::remapOutputIndices(std::uint16_t jointGroupIndex) {
-    JointGroup<TValue>& group = jointGroups[jointGroupIndex];
+void QuaternionJointsBuilder<TValue, TFVec256, TFVec128>::remapOutputIndices(JointGroup<TValue>& group) {
     for (auto& outputIndex : group.outputIndices) {
         const auto jointIndex = static_cast<std::uint16_t>(outputIndex / 10u);
         const auto relAttrIndex = static_cast<std::uint16_t>(outputIndex % 10u);
@@ -228,20 +223,52 @@ void QuaternionJointsBuilder<TValue, TFVec256, TFVec128>::fillStorage(const Join
     rotationUnit = source.getRotationUnit();
 
     for (std::uint16_t jgi = {}; jgi < static_cast<std::uint16_t>(jointGroups.size()); ++jgi) {
-        const auto rowCount = source.getRowCount(jgi);
-        const auto colCount = source.getColumnCount(jgi);
+        auto rowCount = source.getRowCount(jgi);
+        auto colCount = source.getColumnCount(jgi);
         if ((rowCount == 0u) || (colCount == 0u)) {
             continue;
         }
 
-        setInputIndices(source, jgi);
-        setOutputIndices(source, jgi);
-        setValues(source, jgi);
-        setLODs(source, jgi);
+        JointGroup<TValue>& group = jointGroups[jgi];
+
+        Vector<float> eulers(static_cast<std::size_t>(rowCount) * static_cast<std::size_t>(colCount), {}, memRes);
+        source.copyValues(jgi, eulers);
+
+        Vector<std::uint16_t> inputIndices{colCount, {}, memRes};
+        source.copyInputIndices(jgi, inputIndices);
+
+        Vector<std::uint16_t> outputIndices{rowCount, {}, memRes};
+        source.copyOutputIndices(jgi, outputIndices);
+
+        JointGroupOptimizer::defragment(source,
+                                        jgi,
+                                        eulers,
+                                        inputIndices,
+                                        outputIndices,
+                                        group.lods,
+                                        config.translationPruningThreshold,
+                                        config.rotationPruningThreshold,
+                                        config.scalePruningThreshold);
+
+        setInputIndices(group, inputIndices);
+        setOutputIndices(group, outputIndices);
+        setValues(group, eulers, inputIndices, outputIndices);
+        setLODs(group, outputIndices);
+
         // If the selected RigLogic output is in quaternions, then the output indices are already setup as needed.
         // But if Euler angles were requested, the output indices need to be mapped back to 9-attribute joint output indices
         if (config.rotationType == RotationType::EulerAngles) {
-            remapOutputIndices(jgi);
+            remapOutputIndices(group);
+        }
+    }
+}
+
+template<typename TValue, typename TFVec256, typename TFVec128>
+void QuaternionJointsBuilder<TValue, TFVec256, TFVec128>::registerControls(Controls* controls) {
+    for (const auto& group : jointGroups) {
+        for (std::uint16_t lod = {}; lod < static_cast<std::uint16_t>(group.lods.size()); ++lod) {
+            ConstArrayView<std::uint16_t> inputIndicesForLOD(group.inputIndices.data(), group.lods[lod].inputLODs.size);
+            controls->registerControls(lod, inputIndicesForLOD);
         }
     }
 }
@@ -261,14 +288,12 @@ typename UniqueInstance<JointGroupQuaternionCalculationStrategy<T> >::PointerTyp
     #ifdef RL_BUILD_WITH_XYZ_ROTATION_ORDER
         if (rotationOrder == RotationOrder::XYZ) {
             if (rotationUnit == dna::RotationUnit::degrees) {
-                using CalculationStrategy = VectorizedJointGroupQuaternionCalculationStrategy<T, TFVec256, TFVec128,
-                                                                                              QuaternionsToEulerAngles<tdm::fdeg,
-                                                                                                                       tdm::rot_seq::xyz> >;
+                using Q2E = QuaternionsToEulerAngles<tdm::fdeg, tdm::rot_seq::xyz>;
+                using CalculationStrategy = VectorizedJointGroupQuaternionCalculationStrategy<T, TFVec256, TFVec128, Q2E>;
                 return UniqueInstance<CalculationStrategy, JointGroupQuaternionCalculationStrategy<T> >::with(memRes).create();
             } else {
-                using CalculationStrategy = VectorizedJointGroupQuaternionCalculationStrategy<T, TFVec256, TFVec128,
-                                                                                              QuaternionsToEulerAngles<tdm::frad,
-                                                                                                                       tdm::rot_seq::xyz> >;
+                using Q2E = QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::xyz>;
+                using CalculationStrategy = VectorizedJointGroupQuaternionCalculationStrategy<T, TFVec256, TFVec128, Q2E>;
                 return UniqueInstance<CalculationStrategy, JointGroupQuaternionCalculationStrategy<T> >::with(memRes).create();
             }
         }
@@ -277,14 +302,12 @@ typename UniqueInstance<JointGroupQuaternionCalculationStrategy<T> >::PointerTyp
     #ifdef RL_BUILD_WITH_XZY_ROTATION_ORDER
         if (rotationOrder == RotationOrder::XZY) {
             if (rotationUnit == dna::RotationUnit::degrees) {
-                using CalculationStrategy = VectorizedJointGroupQuaternionCalculationStrategy<T, TFVec256, TFVec128,
-                                                                                              QuaternionsToEulerAngles<tdm::fdeg,
-                                                                                                                       tdm::rot_seq::xzy> >;
+                using Q2E = QuaternionsToEulerAngles<tdm::fdeg, tdm::rot_seq::xzy>;
+                using CalculationStrategy = VectorizedJointGroupQuaternionCalculationStrategy<T, TFVec256, TFVec128, Q2E>;
                 return UniqueInstance<CalculationStrategy, JointGroupQuaternionCalculationStrategy<T> >::with(memRes).create();
             } else {
-                using CalculationStrategy = VectorizedJointGroupQuaternionCalculationStrategy<T, TFVec256, TFVec128,
-                                                                                              QuaternionsToEulerAngles<tdm::frad,
-                                                                                                                       tdm::rot_seq::xzy> >;
+                using Q2E = QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::xzy>;
+                using CalculationStrategy = VectorizedJointGroupQuaternionCalculationStrategy<T, TFVec256, TFVec128, Q2E>;
                 return UniqueInstance<CalculationStrategy, JointGroupQuaternionCalculationStrategy<T> >::with(memRes).create();
             }
         }
@@ -293,14 +316,12 @@ typename UniqueInstance<JointGroupQuaternionCalculationStrategy<T> >::PointerTyp
     #ifdef RL_BUILD_WITH_YXZ_ROTATION_ORDER
         if (rotationOrder == RotationOrder::YXZ) {
             if (rotationUnit == dna::RotationUnit::degrees) {
-                using CalculationStrategy = VectorizedJointGroupQuaternionCalculationStrategy<T, TFVec256, TFVec128,
-                                                                                              QuaternionsToEulerAngles<tdm::fdeg,
-                                                                                                                       tdm::rot_seq::yxz> >;
+                using Q2E = QuaternionsToEulerAngles<tdm::fdeg, tdm::rot_seq::yxz>;
+                using CalculationStrategy = VectorizedJointGroupQuaternionCalculationStrategy<T, TFVec256, TFVec128, Q2E>;
                 return UniqueInstance<CalculationStrategy, JointGroupQuaternionCalculationStrategy<T> >::with(memRes).create();
             } else {
-                using CalculationStrategy = VectorizedJointGroupQuaternionCalculationStrategy<T, TFVec256, TFVec128,
-                                                                                              QuaternionsToEulerAngles<tdm::frad,
-                                                                                                                       tdm::rot_seq::yxz> >;
+                using Q2E = QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::yxz>;
+                using CalculationStrategy = VectorizedJointGroupQuaternionCalculationStrategy<T, TFVec256, TFVec128, Q2E>;
                 return UniqueInstance<CalculationStrategy, JointGroupQuaternionCalculationStrategy<T> >::with(memRes).create();
             }
         }
@@ -309,14 +330,12 @@ typename UniqueInstance<JointGroupQuaternionCalculationStrategy<T> >::PointerTyp
     #ifdef RL_BUILD_WITH_YZX_ROTATION_ORDER
         if (rotationOrder == RotationOrder::YZX) {
             if (rotationUnit == dna::RotationUnit::degrees) {
-                using CalculationStrategy = VectorizedJointGroupQuaternionCalculationStrategy<T, TFVec256, TFVec128,
-                                                                                              QuaternionsToEulerAngles<tdm::fdeg,
-                                                                                                                       tdm::rot_seq::yzx> >;
+                using Q2E = QuaternionsToEulerAngles<tdm::fdeg, tdm::rot_seq::yzx>;
+                using CalculationStrategy = VectorizedJointGroupQuaternionCalculationStrategy<T, TFVec256, TFVec128, Q2E>;
                 return UniqueInstance<CalculationStrategy, JointGroupQuaternionCalculationStrategy<T> >::with(memRes).create();
             } else {
-                using CalculationStrategy = VectorizedJointGroupQuaternionCalculationStrategy<T, TFVec256, TFVec128,
-                                                                                              QuaternionsToEulerAngles<tdm::frad,
-                                                                                                                       tdm::rot_seq::yzx> >;
+                using Q2E = QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::yzx>;
+                using CalculationStrategy = VectorizedJointGroupQuaternionCalculationStrategy<T, TFVec256, TFVec128, Q2E>;
                 return UniqueInstance<CalculationStrategy, JointGroupQuaternionCalculationStrategy<T> >::with(memRes).create();
             }
         }
@@ -325,14 +344,12 @@ typename UniqueInstance<JointGroupQuaternionCalculationStrategy<T> >::PointerTyp
     #ifdef RL_BUILD_WITH_ZXY_ROTATION_ORDER
         if (rotationOrder == RotationOrder::ZXY) {
             if (rotationUnit == dna::RotationUnit::degrees) {
-                using CalculationStrategy = VectorizedJointGroupQuaternionCalculationStrategy<T, TFVec256, TFVec128,
-                                                                                              QuaternionsToEulerAngles<tdm::fdeg,
-                                                                                                                       tdm::rot_seq::zxy> >;
+                using Q2E = QuaternionsToEulerAngles<tdm::fdeg, tdm::rot_seq::zxy>;
+                using CalculationStrategy = VectorizedJointGroupQuaternionCalculationStrategy<T, TFVec256, TFVec128, Q2E>;
                 return UniqueInstance<CalculationStrategy, JointGroupQuaternionCalculationStrategy<T> >::with(memRes).create();
             } else {
-                using CalculationStrategy = VectorizedJointGroupQuaternionCalculationStrategy<T, TFVec256, TFVec128,
-                                                                                              QuaternionsToEulerAngles<tdm::frad,
-                                                                                                                       tdm::rot_seq::zxy> >;
+                using Q2E = QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::zxy>;
+                using CalculationStrategy = VectorizedJointGroupQuaternionCalculationStrategy<T, TFVec256, TFVec128, Q2E>;
                 return UniqueInstance<CalculationStrategy, JointGroupQuaternionCalculationStrategy<T> >::with(memRes).create();
             }
         }
@@ -341,14 +358,12 @@ typename UniqueInstance<JointGroupQuaternionCalculationStrategy<T> >::PointerTyp
     #ifdef RL_BUILD_WITH_ZYX_ROTATION_ORDER
         if (rotationOrder == RotationOrder::ZYX) {
             if (rotationUnit == dna::RotationUnit::degrees) {
-                using CalculationStrategy = VectorizedJointGroupQuaternionCalculationStrategy<T, TFVec256, TFVec128,
-                                                                                              QuaternionsToEulerAngles<tdm::fdeg,
-                                                                                                                       tdm::rot_seq::zyx> >;
+                using Q2E = QuaternionsToEulerAngles<tdm::fdeg, tdm::rot_seq::zyx>;
+                using CalculationStrategy = VectorizedJointGroupQuaternionCalculationStrategy<T, TFVec256, TFVec128, Q2E>;
                 return UniqueInstance<CalculationStrategy, JointGroupQuaternionCalculationStrategy<T> >::with(memRes).create();
             } else {
-                using CalculationStrategy = VectorizedJointGroupQuaternionCalculationStrategy<T, TFVec256, TFVec128,
-                                                                                              QuaternionsToEulerAngles<tdm::frad,
-                                                                                                                       tdm::rot_seq::zyx> >;
+                using Q2E = QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::zyx>;
+                using CalculationStrategy = VectorizedJointGroupQuaternionCalculationStrategy<T, TFVec256, TFVec128, Q2E>;
                 return UniqueInstance<CalculationStrategy, JointGroupQuaternionCalculationStrategy<T> >::with(memRes).create();
             }
         }

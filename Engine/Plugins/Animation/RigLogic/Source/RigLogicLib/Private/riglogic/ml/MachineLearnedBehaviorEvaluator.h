@@ -18,6 +18,7 @@ class MachineLearnedBehaviorEvaluator {
 
     public:
         virtual MachineLearnedBehaviorOutputInstance::Pointer createInstance(MemoryResource* instanceMemRes) const = 0;
+        virtual ConstArrayView<std::uint32_t> getNeuralNetworkIndicesForLOD(std::uint16_t lod) const = 0;
         virtual void calculate(ControlsInputInstance* inputs,
                                MachineLearnedBehaviorOutputInstance* intermediateOutputs,
                                std::uint16_t lod) const = 0;

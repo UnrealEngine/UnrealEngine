@@ -29,7 +29,7 @@ struct FDNAIndexMapping
 		int32 RotationW;
 	};
 
-	using FCachedIndexedCurve = TBaseBlendedCurve<FDefaultAllocator, UE::Anim::FCurveElementIndexed>; 
+	using FCachedIndexedCurve = TBaseBlendedCurve<FDefaultAllocator, UE::Anim::FCurveElementIndexed>;
 
 	FGuid SkeletonGuid;
 

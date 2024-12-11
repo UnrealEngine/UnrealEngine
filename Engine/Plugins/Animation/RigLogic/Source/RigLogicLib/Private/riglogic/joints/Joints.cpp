@@ -14,21 +14,33 @@ Joints::Joints(JointsEvaluator::Pointer evaluator_, MemoryResource* memRes) :
     evaluator{std::move(evaluator_)},
     neutralValues{memRes},
     variableAttributeIndices{memRes},
+    jointIndices{memRes},
     jointGroupCount{} {
 }
 
 Joints::Joints(JointsEvaluator::Pointer evaluator_,
                Vector<float>&& neutralValues_,
                Matrix<std::uint16_t>&& variableAttributeIndices_,
+               Matrix<std::uint16_t>&& jointIndices_,
                std::uint16_t jointGroupCount_) :
     evaluator{std::move(evaluator_)},
     neutralValues{std::move(neutralValues_)},
     variableAttributeIndices{std::move(variableAttributeIndices_)},
+    jointIndices{std::move(jointIndices_)},
     jointGroupCount{jointGroupCount_} {
 }
 
 JointsOutputInstance::Pointer Joints::createInstance(MemoryResource* instanceMemRes) const {
     return evaluator->createInstance(instanceMemRes);
+}
+
+ConstArrayView<std::uint16_t> Joints::getJointIndicesForLOD(std::uint16_t lod) const {
+    assert(lod < jointIndices.size());
+    return jointIndices[lod];
+}
+
+std::uint32_t Joints::getJointDeltaValueCountForLOD(std::uint16_t lod) const {
+    return evaluator->getJointDeltaValueCountForLOD(lod);
 }
 
 void Joints::calculate(const ControlsInputInstance* inputs, JointsOutputInstance* outputs, std::uint16_t lod) const {

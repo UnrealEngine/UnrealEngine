@@ -17,12 +17,14 @@
 #include "riglogic/riglogic/Configuration.h"
 #include "riglogic/riglogic/RigLogic.h"
 #include "riglogic/riglogic/RigMetrics.h"
+#include "riglogic/system/simd/Utils.h"
 
 namespace rl4 {
 
 class RigLogicImpl : public RigLogic {
     public:
         RigLogicImpl(const Configuration& config_,
+                     ActiveFeatures activeFeatures_,
                      RigMetrics::Pointer metrics_,
                      Controls::Pointer controls_,
                      MachineLearnedBehavior::Pointer machineLearnedBehavior_,
@@ -33,9 +35,14 @@ class RigLogicImpl : public RigLogic {
                      MemoryResource* memRes_);
 
         void dump(BoundedIOStream* destination) const override;
-        const Configuration& getConfiguration() const;
+        const Configuration& getConfiguration() const override;
         const RigMetrics& getRigMetrics() const;
         std::uint16_t getLODCount() const override;
+        ConstArrayView<std::uint16_t> getRBFSolverIndicesForLOD(std::uint16_t lod) const override;
+        ConstArrayView<std::uint32_t> getNeuralNetworkIndicesForLOD(std::uint16_t lod) const override;
+        ConstArrayView<std::uint16_t> getBlendShapeChannelIndicesForLOD(std::uint16_t lod) const override;
+        ConstArrayView<std::uint16_t> getAnimatedMapIndicesForLOD(std::uint16_t lod) const override;
+        ConstArrayView<std::uint16_t> getJointIndicesForLOD(std::uint16_t lod) const override;
         ConstArrayView<float> getNeutralJointValues() const override;
         ConstArrayView<std::uint16_t> getJointVariableAttributeIndices(std::uint16_t lod) const override;
         std::uint16_t getJointGroupCount() const override;
@@ -64,12 +71,14 @@ class RigLogicImpl : public RigLogic {
         void calculateBlendShapes(RigInstance* instance) const override;
         void calculateAnimatedMaps(RigInstance* instance) const override;
         void calculate(RigInstance* instance) const override;
+        void collectCalculationStats(const RigInstance* instance, Stats* stats) const override;
 
         MemoryResource* getMemoryResource();
 
     private:
         MemoryResource* memRes;
         Configuration config;
+        ActiveFeatures activeFeatures;
         RigMetrics::Pointer metrics;
         Controls::Pointer controls;
         MachineLearnedBehavior::Pointer machineLearnedBehavior;

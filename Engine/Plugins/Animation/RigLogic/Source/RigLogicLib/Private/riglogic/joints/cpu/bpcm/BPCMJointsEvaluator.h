@@ -8,7 +8,6 @@
 #include "riglogic/joints/JointsOutputInstance.h"
 #include "riglogic/joints/cpu/bpcm/CalculationStrategy.h"
 #include "riglogic/joints/cpu/bpcm/Storage.h"
-#include "riglogic/joints/cpu/bpcm/StorageView.h"
 #include "riglogic/riglogic/RigInstanceImpl.h"
 
 #include <cstdint>
@@ -39,6 +38,14 @@ class Evaluator : public JointsEvaluator {
 
         JointsOutputInstance::Pointer createInstance(MemoryResource* instanceMemRes) const override {
             return instanceFactory(instanceMemRes);
+        }
+
+        std::uint32_t getJointDeltaValueCountForLOD(std::uint16_t lod) const override {
+            std::uint32_t deltaCount = {};
+            for (const auto& group : jointGroups) {
+                deltaCount += (group.lods[lod].inputLODs.size * group.lods[lod].outputLODs.size);
+            }
+            return deltaCount;
         }
 
         void calculate(const ControlsInputInstance* inputs, JointsOutputInstance* outputs, std::uint16_t lod) const override {

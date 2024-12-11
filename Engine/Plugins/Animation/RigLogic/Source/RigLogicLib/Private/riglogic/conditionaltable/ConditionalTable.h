@@ -75,6 +75,8 @@ class ConditionalTable {
         std::uint16_t getRowCount() const;
         std::uint16_t getInputCount() const;
         std::uint16_t getOutputCount() const;
+        ConstArrayView<std::uint16_t> getInputIndices() const;
+        ConstArrayView<std::uint16_t> getOutputIndices() const;
         void calculateForward(const float* inputs, float* outputs) const;
         void calculateForward(const float* inputs, float* outputs, std::uint16_t rowCount) const;
         void calculateReverse(float* inputs, const float* outputs) const;

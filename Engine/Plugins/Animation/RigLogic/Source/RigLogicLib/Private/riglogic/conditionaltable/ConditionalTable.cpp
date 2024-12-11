@@ -116,6 +116,14 @@ std::uint16_t ConditionalTable::getOutputCount() const {
     return outputCount;
 }
 
+ConstArrayView<std::uint16_t> ConditionalTable::getInputIndices() const {
+    return inputIndices;
+}
+
+ConstArrayView<std::uint16_t> ConditionalTable::getOutputIndices() const {
+    return outputIndices;
+}
+
 void ConditionalTable::calculateForward(const float* inputs, float* outputs, std::uint16_t rowCount) const {
     std::fill_n(outputs, outputCount, 0.0f);
 

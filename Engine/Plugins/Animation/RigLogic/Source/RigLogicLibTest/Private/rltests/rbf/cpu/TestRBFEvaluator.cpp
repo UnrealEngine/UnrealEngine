@@ -94,8 +94,7 @@ TYPED_TEST(RBFBehaviorTest, SolverPerLOD) {
                                                                     0,
                                                                     0,
                                                                     rltests::rbf::unoptimized::poseControlCount);
-    rl4::Vector<float> initialValues(static_cast<std::size_t>(rltests::rbf::unoptimized::rawControlCount) +
-                                     static_cast<std::size_t>(rltests::rbf::unoptimized::poseControlCount));
+    rl4::Vector<rl4::ControlInitializer> initialValues;
     auto inputInstance = inputInstanceFactory(initialValues, &this->memRes);
     auto inputBuffer = inputInstance->getInputBuffer();
     auto outputBuffer =

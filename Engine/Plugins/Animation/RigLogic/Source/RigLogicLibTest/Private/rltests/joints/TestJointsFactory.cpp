@@ -5,6 +5,7 @@
 
 #include "riglogic/RigLogic.h"
 #include "riglogic/TypeDefs.h"
+#include "riglogic/controls/ControlsFactory.h"
 #include "riglogic/joints/JointsFactory.h"
 #include "riglogic/riglogic/Configuration.h"
 #include "riglogic/riglogic/RigMetrics.h"
@@ -14,7 +15,8 @@ TEST(ScalarJointsFactoryTest, NeutralJointsAreCopied) {
     block4::CanonicalReader reader;
     rl4::Configuration config{};
     config.calculationType = rl4::CalculationType::Scalar;
-    auto joints = rl4::JointsFactory::create(config, &reader, &memRes);
+    auto controls = rl4::ControlsFactory::create(config, &reader, &memRes);
+    auto joints = rl4::JointsFactory::create(config, &reader, controls.get(), &memRes);
     const float expected[] = {
         0.0f, 1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 1.0f, 1.0f, 1.0f,
         6.0f, 7.0f, 8.0f, 9.0f, 10.0f, 11.0f, 1.0f, 1.0f, 1.0f,

@@ -5,15 +5,41 @@
 #include "DNAReader.h"
 #include "FMemoryResource.h"
 #include "RigInstance.h"
+#include "RigLogicModule.h"
+#include "Stats/Stats.h"
+#include "Stats/StatsHierarchical.h"
 
 #include "riglogic/RigLogic.h"
+
+#if STATS
+
+DEFINE_STAT(STAT_RigLogic_CalculationType);
+DEFINE_STAT(STAT_RigLogic_FloatingPointType);
+DEFINE_STAT(STAT_RigLogic_LOD);
+DEFINE_STAT(STAT_RigLogic_RBFSolverCount);
+DEFINE_STAT(STAT_RigLogic_NeuralNetworkCount);
+DEFINE_STAT(STAT_RigLogic_PSDCount);
+DEFINE_STAT(STAT_RigLogic_JointCount);
+DEFINE_STAT(STAT_RigLogic_JointDeltaValueCount);
+DEFINE_STAT(STAT_RigLogic_BlendShapeChannelCount);
+DEFINE_STAT(STAT_RigLogic_AnimatedMapCount);
+DEFINE_STAT(STAT_FRigLogic_MapGUIToRawControlsTime);
+DEFINE_STAT(STAT_FRigLogic_MapRawToGUIControlsTime);
+DEFINE_STAT(STAT_RigLogic_CalculateRBFControlsTime);
+DEFINE_STAT(STAT_RigLogic_CalculateMLControlsTime);
+DEFINE_STAT(STAT_RigLogic_CalculateControlsTime);
+DEFINE_STAT(STAT_RigLogic_CalculateJointsTime);
+DEFINE_STAT(STAT_RigLogic_CalculateBlendShapesTime);
+DEFINE_STAT(STAT_RigLogic_CalculateAnimatedMapsTime);
+
+#endif  // STATS
 
 void FRigLogic::FRigLogicDeleter::operator()(rl4::RigLogic* Pointer)
 {
 	rl4::RigLogic::destroy(Pointer);
 }
 
-static rl4::Configuration AdaptRigLogicConfig(const FRigLogicConfiguration& Config)
+static rl4::Configuration AdaptToRigLogicConfig(const FRigLogicConfiguration& Config)
 {
 	rl4::Configuration Copy = {};
 	Copy.calculationType = static_cast<rl4::CalculationType>(Config.CalculationType);
@@ -27,20 +53,79 @@ static rl4::Configuration AdaptRigLogicConfig(const FRigLogicConfiguration& Conf
 	Copy.rotationType = static_cast<rl4::RotationType>(Config.RotationType);
 	Copy.rotationOrder = static_cast<rl4::RotationOrder>(Config.RotationOrder);
 	Copy.scaleType = static_cast<rl4::ScaleType>(Config.ScaleType);
+	Copy.translationPruningThreshold = Config.TranslationPruningThreshold;
+	Copy.rotationPruningThreshold = Config.RotationPruningThreshold;
+	Copy.scalePruningThreshold = Config.ScalePruningThreshold;
 	return Copy;
 }
 
-FRigLogic::FRigLogic(const IDNAReader* Reader, FRigLogicConfiguration Config) :
+static FRigLogicConfiguration AdaptFromRigLogicConfig(const rl4::Configuration& Config)
+{
+	FRigLogicConfiguration Copy = {};
+	Copy.CalculationType = static_cast<ERigLogicCalculationType>(Config.calculationType);
+	Copy.LoadJoints = Config.loadJoints;
+	Copy.LoadBlendShapes = Config.loadBlendShapes;
+	Copy.LoadAnimatedMaps = Config.loadAnimatedMaps;
+	Copy.LoadMachineLearnedBehavior = Config.loadMachineLearnedBehavior;
+	Copy.LoadRBFBehavior = Config.loadRBFBehavior;
+	Copy.LoadTwistSwingBehavior = Config.loadTwistSwingBehavior;
+	Copy.TranslationType = static_cast<ERigLogicTranslationType>(Config.translationType);
+	Copy.RotationType = static_cast<ERigLogicRotationType>(Config.rotationType);
+	Copy.RotationOrder = static_cast<ERigLogicRotationOrder>(Config.rotationOrder);
+	Copy.ScaleType = static_cast<ERigLogicScaleType>(Config.scaleType);
+	Copy.TranslationPruningThreshold = Config.translationPruningThreshold;
+	Copy.RotationPruningThreshold = Config.rotationPruningThreshold;
+	Copy.ScalePruningThreshold = Config.scalePruningThreshold;
+	return Copy;
+}
+
+FRigLogic::FRigLogic(const IDNAReader* Reader, const FRigLogicConfiguration& Config) :
 	MemoryResource{FMemoryResource::SharedInstance()},
-	RigLogic{rl4::RigLogic::create(Reader->Unwrap(), AdaptRigLogicConfig(Config), FMemoryResource::Instance())}
+	RigLogic{rl4::RigLogic::create(Reader->Unwrap(), AdaptToRigLogicConfig(Config), FMemoryResource::Instance())},
+	Configuration{AdaptFromRigLogicConfig(RigLogic->getConfiguration())}
 {
 }
 
 FRigLogic::~FRigLogic() = default;
 
+const FRigLogicConfiguration& FRigLogic::GetConfiguration() const
+{
+	return Configuration;
+}
+
 uint16 FRigLogic::GetLODCount() const
 {
 	return RigLogic->getLODCount();
+}
+
+TArrayView<const uint16> FRigLogic::GetRBFSolverIndicesForLOD(uint16_t LOD) const
+{
+	rl4::ConstArrayView<uint16> Indices = RigLogic->getRBFSolverIndicesForLOD(LOD);
+	return TArrayView<const uint16>{Indices.data(), static_cast<int32>(Indices.size())};
+}
+
+TArrayView<const uint32> FRigLogic::GetNeuralNetworkIndicesForLOD(uint16_t LOD) const
+{
+	rl4::ConstArrayView<uint32> Indices = RigLogic->getNeuralNetworkIndicesForLOD(LOD);
+	return TArrayView<const uint32>{Indices.data(), static_cast<int32>(Indices.size())};
+}
+
+TArrayView<const uint16> FRigLogic::GetBlendShapeChannelIndicesForLOD(uint16_t LOD) const
+{
+	rl4::ConstArrayView<uint16> Indices = RigLogic->getBlendShapeChannelIndicesForLOD(LOD);
+	return TArrayView<const uint16>{Indices.data(), static_cast<int32>(Indices.size())};
+}
+
+TArrayView<const uint16> FRigLogic::GetAnimatedMapIndicesForLOD(uint16_t LOD) const
+{
+	rl4::ConstArrayView<uint16> Indices = RigLogic->getAnimatedMapIndicesForLOD(LOD);
+	return TArrayView<const uint16>{Indices.data(), static_cast<int32>(Indices.size())};
+}
+
+TArrayView<const uint16> FRigLogic::GetJointIndicesForLOD(uint16_t LOD) const
+{
+	rl4::ConstArrayView<uint16> Indices = RigLogic->getJointIndicesForLOD(LOD);
+	return TArrayView<const uint16>{Indices.data(), static_cast<int32>(Indices.size())};
 }
 
 TArrayView<const float> FRigLogic::GetNeutralJointValues() const
@@ -88,62 +173,128 @@ TArrayView<const uint16> FRigLogic::GetNeuralNetworkIndices(uint16 MeshIndex, ui
 
 void FRigLogic::MapGUIToRawControls(FRigInstance* Instance) const
 {
+	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
+	SCOPE_CYCLE_COUNTER(STAT_FRigLogic_MapGUIToRawControlsTime);
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("FRigLogic::MapGUIToRawControls");
+
 	RigLogic->mapGUIToRawControls(Instance->Unwrap());
 }
 
 void FRigLogic::MapRawToGUIControls(FRigInstance* Instance) const
 {
+	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
+	SCOPE_CYCLE_COUNTER(STAT_FRigLogic_MapRawToGUIControlsTime);
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("FRigLogic::MapRawToGUIControls");
+
 	RigLogic->mapRawToGUIControls(Instance->Unwrap());
 }
 
 void FRigLogic::CalculateControls(FRigInstance* Instance) const
 {
+	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
+	SCOPE_CYCLE_COUNTER(STAT_RigLogic_CalculateControlsTime);
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("FRigLogic::CalculateControls");
+
 	RigLogic->calculateControls(Instance->Unwrap());
 }
 
 void FRigLogic::CalculateMachineLearnedBehaviorControls(FRigInstance* Instance) const
 {
+	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
+	SCOPE_CYCLE_COUNTER(STAT_RigLogic_CalculateMLControlsTime);
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("FRigLogic::CalculateMachineLearnedBehaviorControls");
+
 	RigLogic->calculateMachineLearnedBehaviorControls(Instance->Unwrap());
 }
 
 void FRigLogic::CalculateMachineLearnedBehaviorControls(FRigInstance* Instance, uint16 NeuralNetIndex) const
 {
+	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
+	SCOPE_CYCLE_COUNTER(STAT_RigLogic_CalculateMLControlsTime);
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("FRigLogic::CalculateMachineLearnedBehaviorControls");
+
 	RigLogic->calculateMachineLearnedBehaviorControls(Instance->Unwrap(), NeuralNetIndex);
 }
 
 void FRigLogic::CalculateRBFControls(FRigInstance* Instance) const
 {
+	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
+	SCOPE_CYCLE_COUNTER(STAT_RigLogic_CalculateRBFControlsTime);
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("FRigLogic::CalculateRBFControls");
+
 	RigLogic->calculateRBFControls(Instance->Unwrap());
 }
 
 void FRigLogic::CalculateRBFControls(FRigInstance* Instance, uint16 SolverIndex) const
 {
+	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
+	SCOPE_CYCLE_COUNTER(STAT_RigLogic_CalculateRBFControlsTime);
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("FRigLogic::CalculateRBFControls");
+
 	RigLogic->calculateRBFControls(Instance->Unwrap(), SolverIndex);
 }
 
 void FRigLogic::CalculateJoints(FRigInstance* Instance) const
 {
+	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
+	SCOPE_CYCLE_COUNTER(STAT_RigLogic_CalculateJointsTime);
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("FRigLogic::CalculateJoints");
+
 	RigLogic->calculateJoints(Instance->Unwrap());
 }
 
 void FRigLogic::CalculateJoints(FRigInstance* Instance, uint16 JointGroupIndex) const
 {
+	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
+	SCOPE_CYCLE_COUNTER(STAT_RigLogic_CalculateJointsTime);
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("FRigLogic::CalculateJoints");
+
 	RigLogic->calculateJoints(Instance->Unwrap(), JointGroupIndex);
 }
 
 void FRigLogic::CalculateBlendShapes(FRigInstance* Instance) const
 {
+	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
+	SCOPE_CYCLE_COUNTER(STAT_RigLogic_CalculateBlendShapesTime);
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("FRigLogic::CalculateBlendShapes");
+
 	RigLogic->calculateBlendShapes(Instance->Unwrap());
 }
 
 void FRigLogic::CalculateAnimatedMaps(FRigInstance* Instance) const
 {
+	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
+	SCOPE_CYCLE_COUNTER(STAT_RigLogic_CalculateAnimatedMapsTime);
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("FRigLogic::CalculateAnimatedMaps");
+
 	RigLogic->calculateAnimatedMaps(Instance->Unwrap());
 }
 
 void FRigLogic::Calculate(FRigInstance* Instance) const
 {
+	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
+	QUICK_SCOPE_CYCLE_COUNTER(STAT_FRigLogic_Calculate);
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("FRigLogic::Calculate");
+
 	RigLogic->calculate(Instance->Unwrap());
+}
+
+void FRigLogic::CollectCalculationStats(FRigInstance* Instance) const
+{
+#if STATS
+	rl4::Stats Stats = {};
+	RigLogic->collectCalculationStats(Instance->Unwrap(), &Stats);
+	SET_DWORD_STAT(STAT_RigLogic_CalculationType, Stats.calculationType);
+	SET_DWORD_STAT(STAT_RigLogic_FloatingPointType, Stats.floatingPointType);
+	SET_DWORD_STAT(STAT_RigLogic_LOD, Instance->GetLOD());
+	SET_DWORD_STAT(STAT_RigLogic_RBFSolverCount, Stats.rbfSolverCount);
+	SET_DWORD_STAT(STAT_RigLogic_NeuralNetworkCount, Stats.neuralNetworkCount);
+	SET_DWORD_STAT(STAT_RigLogic_PSDCount, Stats.psdCount);
+	SET_DWORD_STAT(STAT_RigLogic_JointCount, Stats.jointCount);
+	SET_DWORD_STAT(STAT_RigLogic_JointDeltaValueCount, Stats.jointDeltaValueCount);
+	SET_DWORD_STAT(STAT_RigLogic_BlendShapeChannelCount, Stats.blendShapeChannelCount);
+	SET_DWORD_STAT(STAT_RigLogic_AnimatedMapCount, Stats.animatedMapCount);
+#endif  // STATS
 }
 
 rl4::RigLogic* FRigLogic::Unwrap() const

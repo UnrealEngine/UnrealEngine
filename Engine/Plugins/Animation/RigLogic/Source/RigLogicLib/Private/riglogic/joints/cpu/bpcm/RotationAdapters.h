@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "riglogic/joints/cpu/bpcm/StorageView.h"
+#include "riglogic/joints/cpu/bpcm/Storage.h"
 #include "riglogic/system/simd/SIMD.h"
 #include "riglogic/types/Aliases.h"
 #include "riglogic/utils/Macros.h"

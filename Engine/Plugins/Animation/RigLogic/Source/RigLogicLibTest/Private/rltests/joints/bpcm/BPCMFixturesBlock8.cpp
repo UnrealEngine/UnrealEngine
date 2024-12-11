@@ -828,110 +828,110 @@ const Vector<Vector<AlignedVector<std::uint16_t> > > outputRotationLODs = {
 
 const Vector<Vector<bpcm::JointGroup> > jointGroups = {
     // {valueOffset, inputOffset, outputOffset, lodOffset, outputRotationIndicesOffset, outputRotationLODsOffset, valueSize,
-    // inputSize, inputSizeAligned4, inputSizeAligned8}
+    // colCount, rowCount}
     {  // Quaternion outputs
         {  // Joint group 0
-            0, 0, 0, 0, 0, 0, 104, 13, 12, 8
+            0, 0, 0, 0, 0, 0, 104, 13, 8
         },
         {  // Joint group 1
-            104, 13, 8, 4, 1, 4, 104, 13, 12, 8
+            104, 13, 8, 4, 1, 4, 104, 13, 8
         },
         {  // Joint group 2
-            208, 26, 16, 8, 2, 8, 208, 13, 12, 8
+            208, 26, 16, 8, 2, 8, 208, 13, 16
         },
         {  // Joint group 3
-            416, 39, 32, 12, 3, 12, 208, 13, 12, 8
+            416, 39, 32, 12, 3, 12, 208, 13, 16
         },
         {  // Joint group 4
-            624, 52, 48, 16, 5, 16, 312, 13, 12, 8
+            624, 52, 48, 16, 5, 16, 312, 13, 24
         },
         {  // Joint group 5
-            936, 65, 72, 20, 7, 20, 312, 13, 12, 8
+            936, 65, 72, 20, 7, 20, 312, 13, 24
         },
         {  // Joint group 6
-            1248, 78, 96, 24, 10, 24, 416, 13, 12, 8
+            1248, 78, 96, 24, 10, 24, 416, 13, 32
         },
         {  // Joint group 7
-            1664, 91, 128, 28, 13, 28, 416, 13, 12, 8
+            1664, 91, 128, 28, 13, 28, 416, 13, 32
         }
     },
     {  // Euler-angle outputs
         {  // Joint group 0
-            0, 0, 0, 0, 0, 0, 104, 13, 12, 8
+            0, 0, 0, 0, 0, 0, 104, 13, 8
         },
         {  // Joint group 1
-            104, 13, 8, 4, 0, 0, 104, 13, 12, 8
+            104, 13, 8, 4, 0, 0, 104, 13, 8
         },
         {  // Joint group 2
-            208, 26, 16, 8, 0, 0, 208, 13, 12, 8
+            208, 26, 16, 8, 0, 0, 208, 13, 16
         },
         {  // Joint group 3
-            416, 39, 32, 12, 0, 0, 208, 13, 12, 8
+            416, 39, 32, 12, 0, 0, 208, 13, 16
         },
         {  // Joint group 4
-            624, 52, 48, 16, 0, 0, 312, 13, 12, 8
+            624, 52, 48, 16, 0, 0, 312, 13, 24
         },
         {  // Joint group 5
-            936, 65, 72, 20, 0, 0, 312, 13, 12, 8
+            936, 65, 72, 20, 0, 0, 312, 13, 24
         },
         {  // Joint group 6
-            1248, 78, 96, 24, 0, 0, 416, 13, 12, 8
+            1248, 78, 96, 24, 0, 0, 416, 13, 32
         },
         {  // Joint group 7
-            1664, 91, 128, 28, 0, 0, 416, 13, 12, 8
+            1664, 91, 128, 28, 0, 0, 416, 13, 32
         }
     }
 };
 
-const Matrix<bpcm::LODRegion> lodRegions = {
+const Matrix<LODRegion> lodRegions = {
     // {size, sizeAlignedToLastFullBlock, sizeAlignedToSecondLastFullBlock}
     {  // Joint group 0
-        {5, 0, 0},  // LOD-0
-        {4, 0, 0},  // LOD-1
-        {2, 0, 0},  // LOD-2
-        {1, 0, 0},  // LOD-3
+        {{13, 12, 8}, {5, 0, 0}},  // LOD-0
+        {{13, 12, 8}, {4, 0, 0}},  // LOD-1
+        {{13, 12, 8}, {2, 0, 0}},  // LOD-2
+        {{13, 12, 8}, {1, 0, 0}},  // LOD-3
     },
     {  // Joint group 1
-        {8, 0, 0},  // LOD-0
-        {5, 0, 0},  // LOD-1
-        {3, 0, 0},  // LOD-2
-        {1, 0, 0},  // LOD-3
+        {{13, 12, 8}, {8, 0, 0}},  // LOD-0
+        {{13, 12, 8}, {5, 0, 0}},  // LOD-1
+        {{13, 12, 8}, {3, 0, 0}},  // LOD-2
+        {{13, 12, 8}, {1, 0, 0}},  // LOD-3
     },
     {  // Joint group 2
-        {9, 16, 0},  // LOD-0
-        {7, 16, 0},  // LOD-1
-        {4, 16, 0},  // LOD-2
-        {2, 16, 0},  // LOD-3
+        {{13, 12, 8}, {9, 16, 0}},  // LOD-0
+        {{13, 12, 8}, {7, 16, 0}},  // LOD-1
+        {{13, 12, 8}, {4, 16, 0}},  // LOD-2
+        {{13, 12, 8}, {2, 16, 0}},  // LOD-3
     },
     {  // Joint group 3
-        {16, 16, 16},  // LOD-0
-        {13, 16, 0},  // LOD-1
-        {8, 16, 0},  // LOD-2
-        {4, 16, 0},  // LOD-3
+        {{13, 12, 8}, {16, 16, 16}},  // LOD-0
+        {{13, 12, 8}, {13, 16, 0}},  // LOD-1
+        {{13, 12, 8}, {8, 16, 0}},  // LOD-2
+        {{13, 12, 8}, {4, 16, 0}},  // LOD-3
     },
     {  // Joint group 4
-        {17, 16, 16},  // LOD-0
-        {16, 16, 16},  // LOD-1
-        {15, 16, 0},  // LOD-2
-        {12, 16, 0},  // LOD-3
+        {{13, 12, 8}, {17, 16, 16}},  // LOD-0
+        {{13, 12, 8}, {16, 16, 16}},  // LOD-1
+        {{13, 12, 8}, {15, 16, 0}},  // LOD-2
+        {{13, 12, 8}, {12, 16, 0}},  // LOD-3
     },
     {  // Joint group 5
-        {24, 16, 16},  // LOD-0
-        {16, 16, 16},  // LOD-1
-        {15, 16, 0},  // LOD-2
-        {8, 16, 0},  // LOD-3
+        {{13, 12, 8}, {24, 16, 16}},  // LOD-0
+        {{13, 12, 8}, {16, 16, 16}},  // LOD-1
+        {{13, 12, 8}, {15, 16, 0}},  // LOD-2
+        {{13, 12, 8}, {8, 16, 0}},  // LOD-3
     },
     {  // Joint group 6
-        {25, 32, 16},  // LOD-0
-        {17, 32, 16},  // LOD-1
-        {12, 16, 0},  // LOD-2
-        {7, 16, 0},  // LOD-3
+        {{13, 12, 8}, {25, 32, 16}},  // LOD-0
+        {{13, 12, 8}, {17, 32, 16}},  // LOD-1
+        {{13, 12, 8}, {12, 16, 0}},  // LOD-2
+        {{13, 12, 8}, {7, 16, 0}},  // LOD-3
     },
     {  // Joint group 7
-        {32, 32, 32},  // LOD-0
-        {25, 32, 16},  // LOD-1
-        {17, 32, 16},  // LOD-2
-        {9, 16, 0},  // LOD-3
+        {{13, 12, 8}, {32, 32, 32}},  // LOD-0
+        {{13, 12, 8}, {25, 32, 16}},  // LOD-1
+        {{13, 12, 8}, {17, 32, 16}},  // LOD-2
+        {{13, 12, 8}, {9, 16, 0}},  // LOD-3
     }
 };
 
@@ -1234,9 +1234,8 @@ bpcm::Evaluator<TValue> OptimizedStorage<TValue>::create(StrategyPtr strategy,
             0u,  // outputRotationIndicesOffset
             0u,  // outputRotationLODsOffset
             static_cast<std::uint32_t>(storage.values.size()),
-            static_cast<std::uint32_t>(storage.inputIndices.size()),
-            static_cast<std::uint32_t>(storage.inputIndices.size() - (storage.inputIndices.size() % 4ul)),
-            static_cast<std::uint32_t>(storage.inputIndices.size() - (storage.inputIndices.size() % 8ul)),
+            optimized::jointGroups[rotationSelectorIndex][jointGroupIndex].colCount,
+            optimized::jointGroups[rotationSelectorIndex][jointGroupIndex].rowCount
         });
 
     const auto lastJointGroupIndex = optimized::outputIndices[rotationSelectorIndex].size() - 1ul;

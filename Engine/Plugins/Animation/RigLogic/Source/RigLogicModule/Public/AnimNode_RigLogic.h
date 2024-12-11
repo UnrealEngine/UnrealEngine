@@ -36,12 +36,33 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Links)
 	FPoseLink AnimSequence;
 
+	/*
+	 * Since the order of anim curves may change even on a frame by frame basis, it is not safe to cache and
+	 * rely on cached indices by default, but if the blueprints feeding anim curves into RigLogic are set up
+	 * in a controlled manner, such that no such runtime changes are expected to the order or number of anim
+	 * curves, caching may improve the performance of the node, especially in low-LOD evaluations.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = RigLogic)
+	bool CacheAnimCurveNames = false;
+
 private:
-	void UpdateControlCurves(const FPoseContext& OutputContext, const FDNAIndexMapping* DNAIndexMapping, TArrayView<const float> NeutralJointValues);
-	void CalculateRigLogic(FRigLogic* RigLogic);
-	void UpdateJoints(TArrayView<const float> NeutralJointValues, TArrayView<const float> DeltaJointValues, FPoseContext& OutputContext);
-	void UpdateBlendShapeCurves(const FDNAIndexMapping* DNAIndexMapping, TArrayView<const float> BlendShapeValues, FPoseContext& OutputContext);
-	void UpdateAnimMapCurves(const FDNAIndexMapping* DNAIndexMapping, TArrayView<const float> AnimMapOutputs, FPoseContext& OutputContext);
+	using FCachedIndexedCurve = TBaseBlendedCurve<FDefaultAllocator, UE::Anim::FCurveElementIndexed>;
+
+private:
+	void CacheVariableJointAttributes(const FBoneContainer& RequiredBones);
+	void CacheDriverJoints(const FBoneContainer& RequiredBones);
+	void CachePoseCurvesToRigLogicControlsMap(const FPoseContext& InputContext, const FCachedIndexedCurve& IndexedCurves, TArray<int32>& Indices);
+	void UpdateRawControls(const FPoseContext& InputContext);
+	void UpdateRawControlsCached(const FPoseContext& InputContext);
+	void UpdateSparseDriverJointDrivenControlCurves(const FPoseContext& InputContext);
+	void UpdateDenseDriverJointDrivenControlCurves(const FPoseContext& InputContext);
+	void UpdateNeuralNetworkMaskCurves(const FPoseContext& InputContext);
+	void UpdateNeuralNetworkMaskCurvesCached(const FPoseContext& InputContext);
+	void UpdateControlCurves(const FPoseContext& InputContext);
+	void CalculateRigLogic();
+	void UpdateJoints(FPoseContext& OutputContext);
+	void UpdateBlendShapeCurves(FPoseContext& OutputContext);
+	void UpdateAnimMapCurves(FPoseContext& OutputContext);
 
 private:
 	struct FJointCompactPoseBoneMapping
@@ -68,6 +89,12 @@ private:
 		int32 BoneCount = -1;
 	};
 
+	struct FCurveElementControlAttributeMapping
+	{
+		TArray<int32> RawControlIndices;
+		TArray<int32> NeuralNetworkMaskIndices;
+	};
+
 private:
 	/*
 	 * Max LOD level that post-process AnimBPs are evaluated.
@@ -82,4 +109,5 @@ private:
 	TSharedPtr<FDNAIndexMapping> LocalDNAIndexMapping;
 	FRigInstance* RigInstance;
 	TArray<FCachedJointMapping> LocalJointMappingsPerLOD;
+	TArray<FCurveElementControlAttributeMapping> PoseCurvesToRigLogicControlsMap;
 };

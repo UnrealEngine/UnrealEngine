@@ -56,6 +56,12 @@ void CPUJointsBuilder::fillStorage(const JointBehaviorFilter& source) {
     twistSwingBuilder->fillStorage(source);
 }
 
+void CPUJointsBuilder::registerControls(Controls* controls) {
+    bpcmBuilder->registerControls(controls);
+    quaternionBuilder->registerControls(controls);
+    twistSwingBuilder->registerControls(controls);
+}
+
 JointsEvaluator::Pointer CPUJointsBuilder::build() {
     const auto attrCount = jointAttributeCount;
     const auto translationType = config.translationType;

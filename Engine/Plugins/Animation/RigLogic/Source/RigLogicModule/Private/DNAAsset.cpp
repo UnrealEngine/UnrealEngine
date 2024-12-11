@@ -190,8 +190,13 @@ void UDNAAsset::InitializeRigRuntimeContext()
 		// Convert behavior data from DNA to UE space on the fly as RigLogic accesses it
 		RigLogicDNAReader BehaviorReaderInUESpace{BehaviorReader->Unwrap()};
 		FDNAReader<RigLogicDNAReader> BehaviorReaderInUESpaceWrapper{&BehaviorReaderInUESpace};
-		NewContext->RigLogic = MakeShared<FRigLogic>(&BehaviorReaderInUESpaceWrapper);
+		NewContext->RigLogic = MakeShared<FRigLogic>(&BehaviorReaderInUESpaceWrapper, RigLogicConfiguration);
 		NewContext->CacheVariableJointIndices();
+		if ((BehaviorReader->GetRBFSolverCount() != 0) || (BehaviorReader->GetSwingCount() != 0) || (BehaviorReader->GetTwistCount() != 0))
+		{
+			NewContext->CacheInverseNeutralJointRotations();
+		}
+
 		{
 			FWriteScopeLock ContextScopeLock{RigRuntimeContextUpdateLock};
 			RigRuntimeContext = NewContext;
@@ -380,3 +385,21 @@ void UDNAAsset::Serialize(FArchive& Ar)
 	}
 }
 
+#if WITH_EDITOR
+void UDNAAsset::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+
+	if (PropertyChangedEvent.MemberProperty == nullptr)
+	{
+		return;
+	}
+
+	const FName& MemberPropertyName = PropertyChangedEvent.MemberProperty->GetFName();
+	if (MemberPropertyName == GET_MEMBER_NAME_CHECKED(UDNAAsset, RigLogicConfiguration))
+	{
+		InvalidateRigRuntimeContext();
+		InitializeRigRuntimeContext();
+	}
+}
+#endif

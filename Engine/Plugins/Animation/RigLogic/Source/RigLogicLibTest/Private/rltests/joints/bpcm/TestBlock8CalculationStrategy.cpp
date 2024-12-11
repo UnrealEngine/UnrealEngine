@@ -55,7 +55,7 @@ class Block8JointCalculationStrategyTest : public ::testing::TestWithParam<Strat
 
             auto inputInstanceFactory =
                 ControlsFactory::getInstanceFactory(0, static_cast<std::uint16_t>(block8::input::values.size()), 0, 0, 0);
-            rl4::Vector<float> initialValues(block8::input::values.size());
+            rl4::Vector<rl4::ControlInitializer> initialValues;
             auto inputInstance = inputInstanceFactory(initialValues, &memRes);
             auto inputBuffer = inputInstance->getInputBuffer();
             std::copy(block8::input::values.begin(), block8::input::values.end(), inputBuffer.begin());

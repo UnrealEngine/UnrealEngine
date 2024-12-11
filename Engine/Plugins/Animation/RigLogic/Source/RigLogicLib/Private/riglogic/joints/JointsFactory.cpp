@@ -128,7 +128,21 @@ static Matrix<std::uint16_t> copyVariableAttributeIndices(const Configuration& c
     return variableAttributeIndices;
 }
 
-Joints::Pointer JointsFactory::create(const Configuration& config, const dna::Reader* reader, MemoryResource* memRes) {
+static Matrix<std::uint16_t> copyJointIndices(const Configuration&  /*unused*/, const dna::Reader* reader,
+                                              MemoryResource* memRes) {
+    Matrix<std::uint16_t> jointIndices{memRes};
+    jointIndices.resize(reader->getLODCount());
+    for (std::uint16_t lod = {}; lod < reader->getLODCount(); ++lod) {
+        const auto indicesForLOD = reader->getJointIndicesForLOD(lod);
+        jointIndices[lod].assign(indicesForLOD.begin(), indicesForLOD.end());
+    }
+    return jointIndices;
+}
+
+Joints::Pointer JointsFactory::create(const Configuration& config,
+                                      const dna::Reader* reader,
+                                      Controls* controls,
+                                      MemoryResource* memRes) {
     if (!config.loadJoints || (reader->getJointCount() == 0u)) {
         auto evaluator = UniqueInstance<JointsNullEvaluator, JointsEvaluator>::with(memRes).create();
         return UniqueInstance<Joints>::with(memRes).create(std::move(evaluator), memRes);
@@ -144,12 +158,15 @@ Joints::Pointer JointsFactory::create(const Configuration& config, const dna::Re
     builder->computeStorageRequirements(filter);
     builder->allocateStorage(filter);
     builder->fillStorage(filter);
+    builder->registerControls(controls);
     auto evaluator = builder->build();
     auto neutralValues = copyNeutralValues(config, reader, memRes);
     auto variableAttributeIndices = copyVariableAttributeIndices(config, reader, memRes);
+    auto jointIndices = copyJointIndices(config, reader, memRes);
     return UniqueInstance<Joints>::with(memRes).create(std::move(evaluator),
                                                        std::move(neutralValues),
                                                        std::move(variableAttributeIndices),
+                                                       std::move(jointIndices),
                                                        filter.getJointGroupCount());
 }
 

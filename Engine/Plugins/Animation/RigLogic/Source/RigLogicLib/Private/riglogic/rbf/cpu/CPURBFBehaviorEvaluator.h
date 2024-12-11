@@ -58,6 +58,11 @@ class Evaluator : public RBFBehaviorEvaluator {
             return instanceFactory(maximumInputCount, maxTargetCount, instanceMemRes);
         }
 
+        ConstArrayView<std::uint16_t> getSolverIndicesForLOD(std::uint16_t lod) const override {
+            assert(lod < lods.indicesPerLOD.size());
+            return lods.indicesPerLOD[lod];
+        }
+
         void calculate(std::uint16_t solverIndex,
                        ArrayView<float> rawControls,
                        ArrayView<float> inputBuffer,

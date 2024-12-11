@@ -1,9 +1,9 @@
 {
 	"FileVersion": 3,
-	"Version": 10.2,
+	"Version": 10.3,
 	"VersionName": "10.2.7",
-	"FriendlyName": "RigLogic Plugin v10.2.7",
-	"Description": "3Lateral RigLogic Plugin for Facial Animation v10.2.7",
+	"FriendlyName": "RigLogic Plugin v10.3.0",
+	"Description": "3Lateral RigLogic Plugin for Facial Animation v10.3.0",
 	"Category": "Animation",
 	"CreatedBy": "3Lateral",
 	"CreatedByURL": "https://www.3lateral.com/",

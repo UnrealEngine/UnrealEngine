@@ -20,6 +20,14 @@ enum class CalculationType : std::uint8_t {
 };
 
 /**
+    @brief Floating point type used in vectorized calculations.
+*/
+enum class FloatingPointType : std::uint8_t {
+    Float,
+    HalfFloat
+};
+
+/**
     @brief Translation type to be used by RigLogic.
 */
 enum class TranslationType : std::uint8_t {
@@ -65,6 +73,9 @@ struct Configuration {
     RotationType rotationType = RotationType::EulerAngles;
     RotationOrder rotationOrder = RotationOrder::XYZ;
     ScaleType scaleType = ScaleType::Vector;
+    float translationPruningThreshold = 0.0f;  // Reasonably safe to try 0.0001f;
+    float rotationPruningThreshold = 0.0f;  // Reasonably safe to try 0.1f
+    float scalePruningThreshold = 0.0f;  // Reasonably safe to try 0.001f;
 };
 
 }  // namespace rl4

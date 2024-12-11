@@ -24,6 +24,7 @@ class MachineLearnedBehavior {
                                Vector<Matrix<std::uint16_t> >&& neuralNetworkIndicesPerMeshRegion_);
 
         MachineLearnedBehaviorOutputInstance::Pointer createInstance(MemoryResource* instanceMemRes) const;
+        ConstArrayView<std::uint32_t> getNeuralNetworkIndicesForLOD(std::uint16_t lod) const;
         void calculate(ControlsInputInstance* inputs, MachineLearnedBehaviorOutputInstance* intermediateOutputs,
                        std::uint16_t lod) const;
         void calculate(ControlsInputInstance* inputs,

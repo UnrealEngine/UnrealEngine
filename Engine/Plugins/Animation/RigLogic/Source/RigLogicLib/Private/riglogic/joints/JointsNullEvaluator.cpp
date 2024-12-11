@@ -8,6 +8,10 @@ JointsOutputInstance::Pointer JointsNullEvaluator::createInstance(MemoryResource
     return UniqueInstance<JointsNullOutputInstance, JointsOutputInstance>::with(instanceMemRes).create();
 }
 
+std::uint32_t JointsNullEvaluator::getJointDeltaValueCountForLOD(std::uint16_t  /*unused*/) const {
+    return {};
+}
+
 void JointsNullEvaluator::calculate(const ControlsInputInstance*  /*unused*/, JointsOutputInstance*  /*unused*/,
                                     std::uint16_t  /*unused*/) const {
 }

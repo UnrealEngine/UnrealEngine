@@ -25,5 +25,9 @@ struct FSharedRigRuntimeContext
 	/** Cached joint indices that need to be updated for each LOD **/
 	TArray<TNestedArray<uint16>> VariableJointIndicesPerLOD;
 
+	TArray<FQuat> InverseNeutralJointRotations;
+
 	void CacheVariableJointIndices();
+	void CacheInverseNeutralJointRotations();
+
 };
