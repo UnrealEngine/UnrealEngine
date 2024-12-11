@@ -168,6 +168,58 @@ private:
 	EControlRigControlType Type;
 };
 
+/**
+ * Reflects a single value within a FControlRigParameterValues structure, allowing for type-safe casting and checking.
+ * A FControlRigValueView is only valid as long its owning header remains unmodified. Any insertion, removal or sorting
+ * will invalidate all views.
+ */
+struct FControlRigValueView
+{
+	FControlRigValueView()
+		: Value(nullptr)
+		, Type(EControlRigControlType::Num)
+	{}
+	FControlRigValueView(void* InValue, EControlRigControlType InType)
+		: Value(InValue)
+		, Type(InType)
+	{}
+
+	/**
+	 * Test to see if this value is valid
+	 */
+	explicit operator bool() const
+	{
+		return Value && Type != EControlRigControlType::Num;
+	}
+
+	/**
+	 * Cast this view to a specific value, returning nullptr if the cast is invalid.
+	 */
+	template<typename T>
+	T* Cast() const
+	{
+		if (Type == Private::ControlRigTypeFromNativeType<T>())
+		{
+			return static_cast<T*>(Value);
+		}
+		return nullptr;
+	}
+
+	/**
+	 * Get the type of this value. Must be checked for valididity first.
+	 */
+	EControlRigControlType GetType() const
+	{
+		check(*this);
+		return Type;
+	}
+
+private:
+
+	void* Value;
+	EControlRigControlType Type;
+};
+
 
 /**
  * Parameter buffer structure containing any number of control values arranged by type and name
@@ -217,6 +269,9 @@ struct CONTROLRIG_API FControlRigParameterValues
 		}
 		return false;
 	}
+
+	FControlRigValueView Find(FName Name) const;
+	FControlRigValueView FindParameter(FName Name) const;
 
 	~FControlRigParameterValues();
 

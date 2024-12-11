@@ -717,6 +717,34 @@ void FControlRigParameterValues::PopulateFrom(UControlRig* Rig)
 	}
 }
 
+FControlRigValueView FControlRigParameterValues::Find(FName Name) const
+{
+	for (const FControlRigParameterValueHeader& Header : Headers)
+	{
+		const int32 Index = Header.Find(Name);
+		if (Index != INDEX_NONE)
+		{
+			return FControlRigValueView(Header.GetParameter(Index), Header.GetType());
+		}
+	}
+	return FControlRigValueView();
+}
+
+FControlRigValueView FControlRigParameterValues::FindParameter(FName Name) const
+{
+	TArrayView<const FControlRigParameterValueHeader> ParameterHeaders(Headers);
+	ParameterHeaders.RightChopInline(1);
+
+	for (const FControlRigParameterValueHeader& Header : ParameterHeaders)
+	{
+		const int32 Index = Header.Find(Name);
+		if (Index != INDEX_NONE)
+		{
+			return FControlRigValueView(Header.GetParameter(Index), Header.GetType());
+		}
+	}
+	return FControlRigValueView();
+}
 
 FControlRigParameterBuffer::FControlRigParameterBuffer(UControlRig* InRig, EControlRigParameterBufferIndexStability IndexStability)
 	: WeakControlRig(InRig)

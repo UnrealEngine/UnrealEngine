@@ -22,6 +22,7 @@
 #include "Systems/MovieScenePiecewiseDoubleBlenderSystem.h"
 #include "Systems/MovieSceneInitialValueSystem.h"
 #include "Systems/WeightAndEasingEvaluatorSystem.h"
+#include "Systems/MovieSceneSkeletalAnimationSystem.h"
 #include "EntitySystem/MovieSceneEntityGroupingSystem.h"
 #include "ControlRig.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -1105,9 +1106,15 @@ struct FEvaluateBaseControlRigs
 		InOutBaseEvalData.bWasDoNotKey = InOutBaseEvalData.Section->GetDoNotKey();
 		InOutBaseEvalData.Section->SetDoNotKey(false);
 
+		UObject* BoundObject = ControlRig->GetObjectBinding()->GetBoundObject();
+		if (!BoundObject)
+		{
+			return;
+		}
+
 		if (InOutBaseEvalData.bIsActive)
 		{
-			if (USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(ControlRig->GetObjectBinding()->GetBoundObject()))
+			if (USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(BoundObject))
 			{
 				if (UControlRigLayerInstance* AnimInstance = Cast<UControlRigLayerInstance>(SkeletalMeshComponent->GetAnimInstance()))
 				{
@@ -1124,8 +1131,6 @@ struct FEvaluateBaseControlRigs
 			const bool bSetupUndo = false;
 			ControlRig->SetAbsoluteTime(EvalTimeSeconds);
 		}
-
-		UObject* BoundObject = ControlRig->GetObjectBinding()->GetBoundObject();
 
 		// when playing animation, instead of scrubbing/stepping thru frames, InTime might have a subframe of 0.999928
 		// leading to a decimal value of 24399.999928 (for example). This results in evaluating one frame less than expected
@@ -1480,6 +1485,8 @@ UMovieSceneControlRigParameterEvaluatorSystem::UMovieSceneControlRigParameterEva
 		DefineImplicitPrerequisite(UMovieSceneHierarchicalEasingInstantiatorSystem::StaticClass(), GetClass());
 		DefineImplicitPrerequisite(GetClass(), UMovieSceneInitialValueSystem::StaticClass());
 		DefineImplicitPrerequisite(GetClass(), UMovieSceneRestorePreAnimatedStateSystem::StaticClass());
+
+		DefineImplicitPrerequisite(UMovieSceneSkeletalAnimationSystem::StaticClass(), GetClass());
 	}
 }
 

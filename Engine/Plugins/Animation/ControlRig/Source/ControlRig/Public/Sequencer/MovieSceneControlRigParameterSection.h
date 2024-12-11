@@ -27,6 +27,48 @@ class UAnimSequence;
 class USkeletalMeshComponent;
 struct FKeyDataOptimizationParams;
 
+namespace UE::MovieScene
+{
+
+	enum class EControlRigControlType : uint8;
+
+	struct FControlRigChannelMetaData
+	{
+		CONTROLRIG_API FControlRigChannelMetaData();
+		CONTROLRIG_API FControlRigChannelMetaData(EControlRigControlType InType, FName InControlName, int32 InIndexWithinControl, uint32 InEntitySystemID);
+
+		CONTROLRIG_API explicit operator bool() const;
+
+		EControlRigControlType GetType() const
+		{
+			check((bool)*this);
+			return Type;
+		}
+
+		FName GetControlName() const
+		{
+			return ControlName;
+		}
+
+		int32 GetChannelIndex() const
+		{
+			return IndexWithinControl;
+		}
+
+		uint32 GetEntitySystemID() const
+		{
+			return EntitySystemID;
+		}
+
+	private:
+		EControlRigControlType Type;
+		FName ControlName;
+		int32 IndexWithinControl;
+		uint32 EntitySystemID;
+	};
+
+} // namespace UE::MovieScene
+
 struct CONTROLRIG_API FControlRigBindingHelper
 {
 	static void BindToSequencerInstance(UControlRig* ControlRig);
@@ -541,7 +583,16 @@ public:
 	 static FMovieSceneInterrogationKey GetVectorInterrogationKey();
 	 static FMovieSceneInterrogationKey GetTransformInterrogationKey();
 
+	/**
+	 * Retrieve meta-data pertaining to a given channel ptr including the control it animates and its index within the control.
+	 * 
+	 * @param Channel A pointer to a channel
+	 * @return The channel's meta-data. Must be checked for validity before use
+	 */
+	UE::MovieScene::FControlRigChannelMetaData GetChannelMetaData(const FMovieSceneChannel* Channel) const;
+
 	virtual void ReconstructChannelProxy() override;
+	virtual float GetTotalWeightValue(FFrameTime InTime) const override;
 
 protected:
 
@@ -551,7 +602,6 @@ protected:
 	virtual void Serialize(FArchive& Ar) override;
 	virtual void PostEditImport() override;
 	virtual void PostLoad() override;
-	virtual float GetTotalWeightValue(FFrameTime InTime) const override;
 	virtual void OnBindingIDsUpdated(const TMap<UE::MovieScene::FFixedObjectBindingID, UE::MovieScene::FFixedObjectBindingID>& OldFixedToNewFixedMap, FMovieSceneSequenceID LocalSequenceID, TSharedRef<UE::MovieScene::FSharedPlaybackState> SharedPlaybackState) override;
 	virtual void GetReferencedBindings(TArray<FGuid>& OutBindings) override;
 	virtual void PreSave(FObjectPreSaveContext SaveContext) override;

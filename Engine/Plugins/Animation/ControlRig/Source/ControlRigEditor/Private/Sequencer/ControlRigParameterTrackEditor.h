@@ -40,6 +40,11 @@ class ISequencer;
 class UMovieSceneTrack;
 class IStructureDetailsView;
 
+namespace UE::MovieScene
+{
+	struct FControlRigParameterValues;
+}
+
 //////////////////////////////////////////////////////////////
 /// SCollapseControlsWidget
 ///////////////////////////////////////////////////////////
@@ -119,6 +124,7 @@ public:
 	virtual void ObjectImplicitlyRemoved(UObject* InObject)  override;
 	virtual void BuildTrackContextMenu(FMenuBuilder& MenuBuilder, UMovieSceneTrack* InTrack) override;
 	virtual bool HandleAssetAdded(UObject* Asset, const FGuid& TargetObjectGuid) override;
+	virtual void ProcessKeyOperation(FFrameNumber InKeyTime, const UE::Sequencer::FKeyOperation& Operation, ISequencer& InSequencer, TArray<UE::Sequencer::FAddKeyResult>* OutResults) override;
 
 	//IMovieSceneToolsAnimationBakeHelper
 	virtual void PostEvaluation(UMovieScene* MovieScene, FFrameNumber Frame);
@@ -129,6 +135,9 @@ public:
 	virtual void PostRedo(bool bSuccess) override { PostUndo(bSuccess); }
 
 private:
+
+	void ProcessKeyOperation(UObject* ObjectToKey, UMovieSceneControlRigParameterTrack* Track, TArrayView<const UE::Sequencer::FKeySectionOperation> SectionsToKey, ISequencer& InSequencer, FFrameNumber KeyTime, TArray<UE::Sequencer::FAddKeyResult>* OutResults);
+	UE::MovieScene::FControlRigParameterValues GetRecomposedControlValues(UMovieSceneControlRigParameterTrack* Track, UMovieSceneControlRigParameterSection* Section, FFrameNumber KeyTime);
 
 	void HandleAddTrackSubMenu(FMenuBuilder& MenuBuilder, TArray<FGuid> ObjectBindings, UMovieSceneTrack* Track);
 

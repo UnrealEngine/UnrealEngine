@@ -104,6 +104,18 @@ public:
 		return NewStorage;
 	}
 
+	/**
+	 * Retrieve the initial value storage for a given property type, creating it if necessary
+	 *
+	 * @param PropertyComponents    The property component definitions for the storage including its traits
+	 * @return Property storage for the initial values or nullptr if none exists
+	 */
+	template<typename PropertyTraits>
+	TPropertyValueStorage<PropertyTraits>* GetStorage(const TPropertyComponents<PropertyTraits>& PropertyComponents)
+	{
+		return GetStorage<PropertyTraits>(PropertyComponents.InitialValueType);
+	}
+
 
 	/**
 	 * Retrieve the initial value storage for a given initial value type.
@@ -124,6 +136,19 @@ public:
 		}
 
 		return nullptr;
+	}
+
+
+	/**
+	 * Retrieve the initial value storage for a given property type.
+	 *
+	 * @param PropertyComponents    The property component definitions for the storage including its traits
+	 * @return Property storage for the initial values or nullptr if none exists
+	 */
+	template<typename PropertyTraits>
+	TPropertyValueStorage<PropertyTraits>* FindStorage(const TPropertyComponents<PropertyTraits>& PropertyComponents)
+	{
+		return FindStorage<PropertyTraits>(PropertyComponents.InitialValue);
 	}
 
 private:

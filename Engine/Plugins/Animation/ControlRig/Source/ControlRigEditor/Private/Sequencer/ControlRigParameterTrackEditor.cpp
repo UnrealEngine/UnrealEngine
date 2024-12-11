@@ -12,6 +12,8 @@
 #include "MVVM/ViewModels/OutlinerViewModel.h"
 #include "MVVM/Selection/Selection.h"
 #include "EntitySystem/Interrogation/MovieSceneInterrogationLinker.h"
+#include "EntitySystem/MovieSceneDecompositionQuery.h"
+#include "Systems/MovieScenePiecewiseDoubleBlenderSystem.h"
 #include "Animation/AnimMontage.h"
 #include "Sequencer/MovieSceneControlRigParameterTrack.h"
 #include "Sequencer/MovieSceneControlRigParameterSection.h"
@@ -4516,6 +4518,336 @@ bool FControlRigParameterTrackEditor::ModifyOurGeneratedKeysByCurrentAndWeight(U
 	}
 
 	return true;
+}
+
+void FControlRigParameterTrackEditor::ProcessKeyOperation(FFrameNumber InKeyTime, const UE::Sequencer::FKeyOperation& Operation, ISequencer& InSequencer, TArray<UE::Sequencer::FAddKeyResult>* OutResults)
+{
+	using namespace UE::Sequencer;
+
+	if (UMovieSceneControlRigParameterTrack::ShouldUseLegacyTemplate())
+	{
+		// Legacy behavior uses all the legacy mechanisms
+		return FKeyframeTrackEditor<UMovieSceneControlRigParameterTrack>::ProcessKeyOperation(InKeyTime, Operation, InSequencer, OutResults);
+	}
+
+	// ECS system performs a full recomposition on the ECS data
+	auto Iterator = [this, InKeyTime, &Operation, &InSequencer, OutResults](UMovieSceneTrack* Track, TArrayView<const UE::Sequencer::FKeySectionOperation> Operations)
+	{
+		UMovieSceneControlRigParameterTrack* ControlRigTrack = CastChecked<UMovieSceneControlRigParameterTrack>(Track);
+
+		FGuid ObjectBinding = Track->FindObjectBindingGuid();
+		if (ObjectBinding.IsValid())
+		{
+			for (TWeakObjectPtr<> WeakObject : InSequencer.FindBoundObjects(ObjectBinding, InSequencer.GetFocusedTemplateID()))
+			{
+				if (UObject* Object = WeakObject.Get())
+				{
+					this->ProcessKeyOperation(Object, ControlRigTrack, Operations, InSequencer, InKeyTime, OutResults);
+					return;
+				}
+			}
+		}
+
+		// Default behavior
+		FKeyOperation::ApplyOperations(InKeyTime, Operations, ObjectBinding, InSequencer, OutResults);
+	};
+
+	Operation.IterateOperations(Iterator);
+}
+
+void FControlRigParameterTrackEditor::ProcessKeyOperation(UObject* ObjectToKey, UMovieSceneControlRigParameterTrack* Track, TArrayView<const UE::Sequencer::FKeySectionOperation> SectionsToKey, ISequencer& InSequencer, FFrameNumber KeyTime, TArray<UE::Sequencer::FAddKeyResult>* OutResults)
+{
+	using namespace UE::MovieScene;
+	using namespace UE::Sequencer;
+
+	// ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+	// @todo: This should really be unified with AddControlKeys and ModifyOurGeneratedKeysByCurrentAndWeight
+	//        so that everything goes through the common FControlRigParameterValues container, but to do so 
+	//        we need to port some additional logic around constraint space and a few other pieces.
+	//
+	//        From there constructing an FGeneratedKeys structure should be routine, and should allow us
+	//        to remove FChannelMapInfo::GeneratedKeyIndex intogether
+	// ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+	if (!ensure(Track))
+	{
+		return;
+	}
+
+	const EMovieSceneKeyInterpolation InterpMode = InSequencer.GetSequencerSettings()->GetKeyInterpolation();
+
+	// Iterate each section and perform the key operation on recomposed values
+	for (const FKeySectionOperation& Operation : SectionsToKey)
+	{
+		UMovieSceneControlRigParameterSection* ControlRigSection = Cast<UMovieSceneControlRigParameterSection>(Operation.Section->GetSectionObject());
+		ControlRigSection->Modify();
+
+		FControlRigParameterValues RecomposedValues = GetRecomposedControlValues(Track, ControlRigSection, KeyTime);
+
+		for (TSharedPtr<IKeyArea> KeyArea : Operation.KeyAreas)
+		{
+			const FMovieSceneChannelHandle& ChannelHandle = KeyArea->GetChannel();
+			FMovieSceneChannel*             Channel       = KeyArea->ResolveChannel();
+
+			if (Channel == &ControlRigSection->Weight)
+			{
+				FKeyHandle KeyHandle = KeyArea->AddOrUpdateKey(KeyTime, FGuid(), InSequencer);
+				if (OutResults)
+				{
+					FAddKeyResult Result;
+					Result.KeyArea = KeyArea;
+					Result.KeyHandle = KeyHandle;
+					OutResults->Add(Result);
+				}
+				continue;
+			}
+
+			FControlRigChannelMetaData ChannelMetaData = ControlRigSection->GetChannelMetaData(Channel);
+			if (!ChannelMetaData || !ControlRigSection->GetControlNameMask(ChannelMetaData.GetControlName()))
+			{
+				continue;
+			}
+
+			FControlRigValueView DesiredValue = RecomposedValues.Find(ChannelMetaData.GetControlName());
+			if (DesiredValue.GetType() == EControlRigControlType::Space)
+			{
+
+			}
+			else if (DesiredValue.GetType() == EControlRigControlType::Parameter_Bool)
+			{
+				FMovieSceneBoolChannel* Bool = static_cast<FMovieSceneBoolChannel*>(Channel);
+				Bool->GetData().UpdateOrAddKey(KeyTime, *DesiredValue.Cast<bool>());
+			}
+			else if (DesiredValue.GetType() == EControlRigControlType::Parameter_Enum)
+			{
+				FMovieSceneByteChannel* Byte = static_cast<FMovieSceneByteChannel*>(Channel);
+				Byte->GetData().UpdateOrAddKey(KeyTime, *DesiredValue.Cast<uint8>());
+			}
+			else if (DesiredValue.GetType() == EControlRigControlType::Parameter_Integer)
+			{
+				FMovieSceneIntegerChannel* Int = static_cast<FMovieSceneIntegerChannel*>(Channel);
+				Int->GetData().UpdateOrAddKey(KeyTime, *DesiredValue.Cast<int32>());
+			}
+			else 
+			{
+				const int32 ControlChannelIndex = ChannelMetaData.GetChannelIndex();
+
+				float NewValue = 0.f;
+				if (DesiredValue.GetType() == EControlRigControlType::Parameter_Scalar)
+				{
+					NewValue = *DesiredValue.Cast<float>();
+				}
+				else if (DesiredValue.GetType() == EControlRigControlType::Parameter_Vector)
+				{
+					NewValue = (*DesiredValue.Cast<FVector3f>())[ControlChannelIndex];
+				}
+				else if (DesiredValue.GetType() == EControlRigControlType::Parameter_Transform)
+				{
+					FEulerTransform Transform = (*DesiredValue.Cast<FEulerTransform>());
+					if (ControlChannelIndex < 3)
+					{
+						NewValue = Transform.Location[ControlChannelIndex];
+					}
+					else if (ControlChannelIndex < 6)
+					{
+						NewValue = Transform.Rotation.Euler()[ControlChannelIndex - 3];
+					}
+					else
+					{
+						NewValue = Transform.Scale[ControlChannelIndex - 6];
+					}
+				}
+
+				FMovieSceneFloatChannel* FloatChannel = static_cast<FMovieSceneFloatChannel*>(Channel);
+
+				int32 KeyIndex = FloatChannel->GetData().FindKey(KeyTime);
+				if (KeyIndex == INDEX_NONE)
+				{
+					switch (InterpMode)
+					{
+					case EMovieSceneKeyInterpolation::Linear:
+						KeyIndex = FloatChannel->AddLinearKey(KeyTime, NewValue);
+						break;
+					case EMovieSceneKeyInterpolation::Constant:
+						KeyIndex = FloatChannel->AddConstantKey(KeyTime, NewValue);
+						break;
+					case EMovieSceneKeyInterpolation::Auto:
+						KeyIndex = FloatChannel->AddCubicKey(KeyTime, NewValue, ERichCurveTangentMode::RCTM_Auto);
+						break;
+					case EMovieSceneKeyInterpolation::SmartAuto:
+					default:
+						KeyIndex = FloatChannel->AddCubicKey(KeyTime, NewValue, ERichCurveTangentMode::RCTM_SmartAuto);
+						break;
+					}
+				}
+				else
+				{
+					FloatChannel->GetData().GetValues()[KeyIndex].Value = NewValue;
+				}
+
+				if (OutResults && KeyIndex != INDEX_NONE)
+				{
+					FAddKeyResult Result;
+					Result.KeyArea = KeyArea;
+					Result.KeyHandle = FloatChannel->GetData().GetHandle(KeyIndex);
+					OutResults->Add(Result);
+				}
+			}
+		}
+	}
+}
+
+UE::MovieScene::FControlRigParameterValues FControlRigParameterTrackEditor::GetRecomposedControlValues(UMovieSceneControlRigParameterTrack* Track, UMovieSceneControlRigParameterSection* Section, FFrameNumber KeyTime)
+{
+	using namespace UE::MovieScene;
+	using namespace UE::Sequencer;
+
+	check(Track && Section);
+
+	FControlRigParameterValues CurrentValues(EControlRigParameterBufferIndexStability::Unstable);
+	CurrentValues.PopulateFrom(Track->GetControlRig());
+
+	// Create the interrogator.
+	FSystemInterrogator Interrogator;
+	Interrogator.TrackImportedEntities(true);
+
+	TGuardValue<FEntityManager*> DebugVizGuard(GEntityManagerForDebuggingVisualizers, &Interrogator.GetLinker()->EntityManager);
+
+	// Run an interrogation on the track at the specified time.
+	FInterrogationKey InterrogationKey(FInterrogationKey::Default());
+	FInterrogationChannel InterrogationChannel = Interrogator.AllocateChannel(Track->GetControlRig(), FMovieScenePropertyBinding());
+	InterrogationKey.Channel = InterrogationChannel;
+	Interrogator.ImportTrack(Track, InterrogationChannel);
+
+	Interrogator.AddInterrogation(KeyTime);
+	Interrogator.Update();
+
+	UMovieScenePiecewiseDoubleBlenderSystem* BlenderSystem = Interrogator.GetLinker()->FindSystem<UMovieScenePiecewiseDoubleBlenderSystem>();
+	if (!BlenderSystem)
+	{
+		return CurrentValues;
+	}
+
+	Interrogator.GetLinker()->EntityManager.LockDown();
+	ON_SCOPE_EXIT
+	{
+		Interrogator.GetLinker()->EntityManager.ReleaseLockDown();
+	};
+
+	FBuiltInComponentTypes*          BuiltInComponents = FBuiltInComponentTypes::Get();
+	FMovieSceneTracksComponentTypes* TracksComponents  = FMovieSceneTracksComponentTypes::Get();
+
+	const float SectionWeight = Section->GetTotalWeightValue(KeyTime);
+
+	auto RecomposeValue = [&Interrogator, InterrogationKey, BlenderSystem, BuiltInComponents](FMovieSceneEntityID EntityID, double Value, const double* InitialValue, FComponentTypeID ParameterTag, TComponentTypeID<double> ResultComponent, const FControlRigChannelMetaData& ChannelMetaData)
+	{
+		check(BlenderSystem);
+		TOptionalComponentReader<FMovieSceneBlendChannelID> BlendChannelInput = Interrogator.GetLinker()->EntityManager.ReadComponent(EntityID, BuiltInComponents->BlendChannelInput);
+		if (BlendChannelInput)
+		{
+			FAlignedDecomposedValue AlignedOutput;
+
+			FValueDecompositionParams Params;
+			Params.Query.Entities = MakeArrayView(&EntityID, 1);
+			Params.Query.bConvertFromSourceEntityIDs = false;
+			Params.DecomposeBlendChannel = BlendChannelInput->ChannelID;
+			Params.ResultComponentType = ResultComponent;
+			Params.PropertyTag = ParameterTag;
+
+			FGraphEventRef Task = BlenderSystem->DispatchDecomposeTask(Params, &AlignedOutput);
+			if (Task)
+			{
+				FTaskGraphInterface::Get().WaitUntilTaskCompletes(Task, ENamedThreads::GameThread);
+			}
+
+			return AlignedOutput.Value.Recompose(EntityID, Value, InitialValue);
+		}
+		return Value;
+	};
+
+
+	TPropertyValueStorage<FFloatParameterTraits>*     InitialScalarStorage    = FInitialValueCache::GetGlobalInitialValues()->FindStorage(TracksComponents->Parameters.Scalar);
+	TPropertyValueStorage<FVector3ParameterTraits>*   InitialVectorStorage    = FInitialValueCache::GetGlobalInitialValues()->FindStorage(TracksComponents->Parameters.Vector3);
+	TPropertyValueStorage<FTransformParameterTraits>* InitialTransformStorage = FInitialValueCache::GetGlobalInitialValues()->FindStorage(TracksComponents->Parameters.Transform);
+
+	// ------------------------------------------------------------------------------------------------------
+	// Recompose Scalars
+	for (const FScalarParameterNameAndCurve& Scalar : Section->GetScalarParameterNamesAndCurves())
+	{
+		FControlRigValueView Value = CurrentValues.Find(Scalar.ParameterName);
+		if (Value && Value.GetType() == EControlRigControlType::Parameter_Scalar)
+		{
+			FControlRigChannelMetaData ChannelMetaData = Section->GetChannelMetaData(&Scalar.ParameterCurve);
+			check(ChannelMetaData);
+
+			FMovieSceneEntityID Entity = Interrogator.FindEntityFromOwner(InterrogationKey, Section, ChannelMetaData.GetEntitySystemID());
+			if (Entity)
+			{
+				const double* InitialValue = InitialScalarStorage ? InitialScalarStorage->FindCachedValue(Track->GetControlRig(), ChannelMetaData.GetControlName()) : nullptr;
+				*Value.Cast<float>() = (float)RecomposeValue(Entity, *Value.Cast<float>(), InitialValue, TracksComponents->Parameters.Scalar.PropertyTag, BuiltInComponents->DoubleResult[0], ChannelMetaData);
+			}
+		}
+	}
+
+	// ------------------------------------------------------------------------------------------------------
+	// Recompose Vectors
+	for (const FVectorParameterNameAndCurves& Vector : Section->GetVectorParameterNamesAndCurves())
+	{
+		FControlRigValueView Value = CurrentValues.Find(Vector.ParameterName);
+		if (Value && Value.GetType() == EControlRigControlType::Parameter_Vector)
+		{
+			FControlRigChannelMetaData ChannelMetaData = Section->GetChannelMetaData(&Vector.XCurve);
+			check(ChannelMetaData);
+
+			FMovieSceneEntityID Entity = Interrogator.FindEntityFromOwner(InterrogationKey, Section, ChannelMetaData.GetEntitySystemID());
+			if (Entity)
+			{
+				const FFloatIntermediateVector* InitialValue = InitialVectorStorage ? InitialVectorStorage->FindCachedValue(Track->GetControlRig(), ChannelMetaData.GetControlName()) : nullptr;
+				FVector3f* ValueAsVector = Value.Cast<FVector3f>();
+
+				FComponentTypeID PropertyTag = TracksComponents->Parameters.Vector3.PropertyTag;
+				ValueAsVector->X = (float)RecomposeValue(Entity, ValueAsVector->X, InitialValue ? &InitialValue->X : nullptr, PropertyTag, BuiltInComponents->DoubleResult[0], ChannelMetaData);
+				ValueAsVector->Y = (float)RecomposeValue(Entity, ValueAsVector->Y, InitialValue ? &InitialValue->Y : nullptr, PropertyTag, BuiltInComponents->DoubleResult[1], ChannelMetaData);
+				ValueAsVector->Z = (float)RecomposeValue(Entity, ValueAsVector->Z, InitialValue ? &InitialValue->Z : nullptr, PropertyTag, BuiltInComponents->DoubleResult[2], ChannelMetaData);
+			}
+		}
+	}
+
+	// ------------------------------------------------------------------------------------------------------
+	// Recompose Vectors
+	for (const FTransformParameterNameAndCurves& Transform : Section->GetTransformParameterNamesAndCurves())
+	{
+		FControlRigValueView Value = CurrentValues.Find(Transform.ParameterName);
+		if (Value && Value.GetType() == EControlRigControlType::Parameter_Transform)
+		{
+			FControlRigChannelMetaData ChannelMetaData = Section->GetChannelMetaData(&Transform.Translation[0]);
+			check(ChannelMetaData);
+
+			FMovieSceneEntityID Entity = Interrogator.FindEntityFromOwner(InterrogationKey, Section, ChannelMetaData.GetEntitySystemID());
+			if (Entity)
+			{
+				const FIntermediate3DTransform* InitialValue = InitialTransformStorage ? InitialTransformStorage->FindCachedValue(Track->GetControlRig(), ChannelMetaData.GetControlName()) : nullptr;
+
+				FEulerTransform* ValueAsTransform = Value.Cast<FEulerTransform>();
+
+				FComponentTypeID PropertyTag = TracksComponents->Parameters.Transform.PropertyTag;
+
+				ValueAsTransform->Location.X     = RecomposeValue(Entity, ValueAsTransform->Location.X,     InitialValue ? &InitialValue->T_X : nullptr, PropertyTag, BuiltInComponents->DoubleResult[0], ChannelMetaData);
+				ValueAsTransform->Location.Y     = RecomposeValue(Entity, ValueAsTransform->Location.Y,     InitialValue ? &InitialValue->T_Y : nullptr, PropertyTag, BuiltInComponents->DoubleResult[1], ChannelMetaData);
+				ValueAsTransform->Location.Z     = RecomposeValue(Entity, ValueAsTransform->Location.Z,     InitialValue ? &InitialValue->T_Z : nullptr, PropertyTag, BuiltInComponents->DoubleResult[2], ChannelMetaData);
+
+				ValueAsTransform->Rotation.Roll  = RecomposeValue(Entity, ValueAsTransform->Rotation.Roll,  InitialValue ? &InitialValue->R_X : nullptr, PropertyTag, BuiltInComponents->DoubleResult[3], ChannelMetaData);
+				ValueAsTransform->Rotation.Pitch = RecomposeValue(Entity, ValueAsTransform->Rotation.Pitch, InitialValue ? &InitialValue->R_Y : nullptr, PropertyTag, BuiltInComponents->DoubleResult[4], ChannelMetaData);
+				ValueAsTransform->Rotation.Yaw   = RecomposeValue(Entity, ValueAsTransform->Rotation.Yaw,   InitialValue ? &InitialValue->R_Z : nullptr, PropertyTag, BuiltInComponents->DoubleResult[5], ChannelMetaData);
+
+				ValueAsTransform->Scale.X        = RecomposeValue(Entity, ValueAsTransform->Scale.X,        InitialValue ? &InitialValue->S_X : nullptr, PropertyTag, BuiltInComponents->DoubleResult[6], ChannelMetaData);
+				ValueAsTransform->Scale.Y        = RecomposeValue(Entity, ValueAsTransform->Scale.Y,        InitialValue ? &InitialValue->S_Y : nullptr, PropertyTag, BuiltInComponents->DoubleResult[7], ChannelMetaData);
+				ValueAsTransform->Scale.Z        = RecomposeValue(Entity, ValueAsTransform->Scale.Z,        InitialValue ? &InitialValue->S_Z : nullptr, PropertyTag, BuiltInComponents->DoubleResult[8], ChannelMetaData);
+			}
+		}
+	}
+
+	return CurrentValues;
 }
 
 void FControlRigParameterTrackEditor::BuildTrackContextMenu(FMenuBuilder& MenuBuilder, UMovieSceneTrack* InTrack)
