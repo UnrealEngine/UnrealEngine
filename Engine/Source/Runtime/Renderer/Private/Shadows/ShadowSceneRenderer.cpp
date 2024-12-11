@@ -162,7 +162,7 @@ struct FHeapPair
 
 void FShadowSceneRenderer::BeginRender(FRDGBuilder& GraphBuilder)
 {
-	bNeedVSMOnePassProjection = false;
+	bNeedVSMProjection = false;
 	bNeedMegaLightsProjection = false;
 
 	ViewDatas.Reserve(SceneRenderer.Views.Num());
@@ -424,12 +424,11 @@ TSharedPtr<FVirtualShadowMapPerLightCacheEntry> FShadowSceneRenderer::AddLocalLi
 		}
 	}
 
-	// TODO: This is remarkably slow and shouldn't really need to be evaluated multiple times
 	FLightOcclusionType OcclusionType = GetLightOcclusionType(*LightSceneInfo->Proxy, SceneRenderer.ViewFamily);
 	// Depending on which type of projection we're going to use, mark that we need to associated path for later
 	if (OcclusionType == FLightOcclusionType::Shadowmap)
 	{
-		bNeedVSMOnePassProjection = true;
+		bNeedVSMProjection = true;
 	}
 	else if (OcclusionType == FLightOcclusionType::MegaLightsVSM)
 	{
@@ -449,11 +448,10 @@ void FShadowSceneRenderer::AddDirectionalLightShadow(FProjectedShadowInfo* Proje
 	FDirectionalLightShadowFrameSetup& DirectionalLightShadowFrameSetup = DirectionalLights.AddDefaulted_GetRef();
 	DirectionalLightShadowFrameSetup.ProjectedShadowInfo = ProjectedShadowInfo;
 
-	FLightSceneInfo& LightSceneInfo = ProjectedShadowInfo->GetLightSceneInfo();
-
 	if (!ShadowScene.FirstPersonWorldSpacePrimitives.IsEmpty())
 	{
 		FViewInfo& View = *ProjectedShadowInfo->DependentView;
+		FLightSceneInfo& LightSceneInfo = ProjectedShadowInfo->GetLightSceneInfo();
 		FVisibleLightInfo& VisibleLightInfo = SceneRenderer.VisibleLightInfos[LightSceneInfo.Id];
 
 		// Arbitrary type ID for first person shadow
@@ -495,15 +493,6 @@ void FShadowSceneRenderer::AddDirectionalLightShadow(FProjectedShadowInfo* Proje
 			// _invert_ the shadow relevance because we want to render the thing despite being owner no see, and NOT anyting that is the opposite (owned by other views).
 			FPProjectedShadowInfo->AddSubjectPrimitive(PrimitiveSceneInfo, SceneRenderer.Views, false, true);
 		}
-	}
-
-	FLightOcclusionType OcclusionType = GetLightOcclusionType(*LightSceneInfo.Proxy, SceneRenderer.ViewFamily);
-	// Mark that we need MegaLights projection pass if this light uses it
-	// We don't need to explicitly mark VSM projection here since directional lights don't go through one pass projection,
-	// and thus will naturally go down the path that will render into the screen shadow mask.
-	if (OcclusionType == FLightOcclusionType::MegaLightsVSM)
-	{
-		bNeedMegaLightsProjection = true;
 	}
 }
 
@@ -696,7 +685,7 @@ void FShadowSceneRenderer::RenderVirtualShadowMapProjectionMaskBits(
 	bShouldUseVirtualShadowMapOnePassProjection =
 		VirtualShadowMapArray.IsAllocated() &&
 		IsVSMOnePassProjectionEnabled(SceneRenderer.ViewFamily.EngineShowFlags) &&
-		bNeedVSMOnePassProjection;
+		bNeedVSMProjection;
 
 	if (bShouldUseVirtualShadowMapOnePassProjection)
 	{

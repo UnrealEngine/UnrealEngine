@@ -196,6 +196,6 @@ private:
 	int32 DistantLightMode = 0;
 
 	// Tracking for a given frame/render of which passes we need - clear in BeginRender
-	bool bNeedVSMOnePassProjection = false;
+	bool bNeedVSMProjection = false;
 	bool bNeedMegaLightsProjection = false;
 };
