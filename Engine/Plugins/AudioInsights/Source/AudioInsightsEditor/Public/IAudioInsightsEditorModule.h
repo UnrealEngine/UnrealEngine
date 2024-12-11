@@ -30,5 +30,7 @@ public:
 
 	AUDIOINSIGHTSEDITOR_API virtual TSharedRef<SDockTab> CreateDashboardTabWidget(const FSpawnTabArgs& Args) = 0;
 
+	AUDIOINSIGHTSEDITOR_API static bool IsModuleLoaded();
+
 	AUDIOINSIGHTSEDITOR_API static IAudioInsightsEditorModule& GetChecked();
 };

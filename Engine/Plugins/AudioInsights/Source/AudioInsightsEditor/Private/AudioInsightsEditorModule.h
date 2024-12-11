@@ -29,6 +29,7 @@ namespace UE::Audio::Insights
 		TSharedRef<FEditorDashboardFactory> GetDashboardFactory();
 		const TSharedRef<FEditorDashboardFactory> GetDashboardFactory() const;
 
+		static bool IsModuleLoaded();
 		static FAudioInsightsEditorModule& GetChecked();
 		virtual IAudioInsightsTraceModule& GetTraceModule() override;
 
@@ -36,6 +37,8 @@ namespace UE::Audio::Insights
 		void RegisterMenus();
 		TSharedRef<SDockTab> CreateDashboardTabWidget(const FSpawnTabArgs& Args);
 		
+		inline static const FName AudioInsightsEditorModuleName = "AudioInsightsEditor";
+
 		TSharedPtr<FEditorDashboardFactory> DashboardFactory;
 		
 		FVirtualLoopsDebugDraw VirtualLoopsDebugDraw;

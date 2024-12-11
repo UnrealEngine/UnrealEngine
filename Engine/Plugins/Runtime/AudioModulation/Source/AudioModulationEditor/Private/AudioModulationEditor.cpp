@@ -72,9 +72,13 @@ namespace
 	{
 		if (bIsModulationRegisteredInAudioInsights)
 		{
-			IAudioInsightsEditorModule& InsightsModule = IAudioInsightsEditorModule::GetChecked();
-			InsightsModule.UnregisterDashboardViewFactory("ControlBuses");
-			bIsModulationRegisteredInAudioInsights = false;
+			if (IAudioInsightsEditorModule::IsModuleLoaded())
+			{
+				IAudioInsightsEditorModule& InsightsEditorModule = IAudioInsightsEditorModule::GetChecked();
+				InsightsEditorModule.UnregisterDashboardViewFactory("ControlBuses");
+
+				bIsModulationRegisteredInAudioInsights = false;
+			}
 		}
 	}
 

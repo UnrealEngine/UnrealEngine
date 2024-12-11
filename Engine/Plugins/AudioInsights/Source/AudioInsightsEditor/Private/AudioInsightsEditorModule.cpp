@@ -68,16 +68,20 @@ namespace UE::Audio::Insights
 		return DashboardFactory->GetDeviceId();
 	}
 
+	bool FAudioInsightsEditorModule::IsModuleLoaded()
+	{
+		return FModuleManager::Get().IsModuleLoaded(AudioInsightsEditorModuleName);
+	}
+
 	FAudioInsightsEditorModule& FAudioInsightsEditorModule::GetChecked()
 	{
-		return static_cast<FAudioInsightsEditorModule&>(FModuleManager::GetModuleChecked<IAudioInsightsEditorModule>("AudioInsightsEditor"));
+		return static_cast<FAudioInsightsEditorModule&>(FModuleManager::GetModuleChecked<IAudioInsightsEditorModule>(AudioInsightsEditorModuleName));
 	}
 
 	IAudioInsightsTraceModule& FAudioInsightsEditorModule::GetTraceModule()
 	{
 		IAudioInsightsModule& InsightsModule = IAudioInsightsModule::GetChecked();
 		return InsightsModule.GetTraceModule();
-
 	}
 
 	TSharedRef<FEditorDashboardFactory> FAudioInsightsEditorModule::GetDashboardFactory()
