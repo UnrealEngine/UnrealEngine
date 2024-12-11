@@ -254,6 +254,9 @@ namespace RayTracing
 		// This task must complete before accessing StaticPrimitives/CachedStaticPrimitives.
 		UE::Tasks::FTask GatherRelevantStaticPrimitivesTask;
 
+		// This task must complete before PostRenderAllViewports().
+		UE::Tasks::FTask AddUsedStreamingHandlesTask;
+
 		// Array of primitives that should update their cached ray tracing instances via FPrimitiveSceneInfo::UpdateCachedRaytracingData()
 		TArray<FPrimitiveSceneInfo*> DirtyCachedRayTracingPrimitives; // TODO: remove this since it seems to be transient
 
@@ -1685,6 +1688,18 @@ namespace RayTracing
 				GatherRelevantStaticPrimitives(TaskData, LODScaleCVarValue, ForcedLODLevel, bUsingReferenceBasedResidency);
 			}, TaskData.GatherRelevantPrimitivesTask);
 
+		TaskData.AddUsedStreamingHandlesTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [&TaskData, LODScaleCVarValue, ForcedLODLevel, bUsingReferenceBasedResidency]
+			{
+				FTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
+
+				// Inform the coarse mesh streaming manager about all the used streamable render assets in the scene
+				Nanite::FCoarseMeshStreamingManager* CoarseMeshSM = IStreamingManager::Get().GetNaniteCoarseMeshStreamingManager();
+				if (CoarseMeshSM)
+				{
+					CoarseMeshSM->AddUsedStreamingHandles(TaskData.UsedCoarseMeshStreamingHandles);
+				}
+			}, TaskData.GatherRelevantPrimitivesTask);
+
 		TaskData.bValid = true;
 	}
 
@@ -1717,13 +1732,6 @@ namespace RayTracing
 		View.DynamicRayTracingMeshCommandStorage.Reserve(Scene.Primitives.Num());
 
 		RayTracingSBT.ResetDynamicAllocationData();
-
-		// Inform the coarse mesh streaming manager about all the used streamable render assets in the scene
-		Nanite::FCoarseMeshStreamingManager* CoarseMeshSM = IStreamingManager::Get().GetNaniteCoarseMeshStreamingManager();
-		if (CoarseMeshSM)
-		{
-			CoarseMeshSM->AddUsedStreamingHandles(TaskData.UsedCoarseMeshStreamingHandles);
-		}
 
 		INC_DWORD_STAT_BY(STAT_VisibleRayTracingPrimitives, TaskData.StaticPrimitives.Num() + TaskData.CachedStaticPrimitives.Num() + TaskData.DynamicPrimitivesIndices.Num());
 
@@ -1799,6 +1807,10 @@ namespace RayTracing
 				TRACE_CPUPROFILER_EVENT_SCOPE(RayTracingSceneInitTask);
 				RayTracingScene.BuildInitializationData();
 			}, AddStaticInstancesTask);
+
+		// wait for this task here, although it could be done later in the frame
+		// since it's only consumed by FCoarseMeshStreamingManager::UpdateResourceStates() during PostRenderAllViewports_RenderThread
+		TaskData.AddUsedStreamingHandlesTask.Wait();
 
 		return true;
 	}

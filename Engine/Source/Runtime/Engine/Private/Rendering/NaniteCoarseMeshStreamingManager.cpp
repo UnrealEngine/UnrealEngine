@@ -491,7 +491,7 @@ namespace Nanite
 
 	void FCoarseMeshStreamingManager::AddUsedStreamingHandles(TArray<CoarseMeshStreamingHandle>& UsedAssets)
 	{
-		check(IsInRenderingThread());
+		check(IsInParallelRenderingThread());
 		
 		TRACE_CPUPROFILER_EVENT_SCOPE(FCoarseMeshStreamingManager::AddUsedStreamingHandles);
 		UsedStreamableHandles.Append(UsedAssets);
