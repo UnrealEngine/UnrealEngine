@@ -113,9 +113,10 @@ FCompFreezeFrameController* ACompositingElement::GetFreezeFrameController()
 	return &FreezeFrameController;
 }
 
-void ACompositingElement::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+void ACompositingElement::PostEditChangeChainProperty(struct FPropertyChangedChainEvent& PropertyChangedChainEvent)
 {
-	const FName PropertyName = PropertyChangedEvent.GetPropertyName();
+	const FName PropertyName = PropertyChangedChainEvent.PropertyChain.GetActiveNode()->GetValue()->GetFName();
+	
 	if (PropertyName == TEXT("ActorLabel"))//GET_MEMBER_NAME_CHECKED(ACompositingElement, ActorLabel))
 	{
 		CompShotIdName = *GetActorLabel();
@@ -136,110 +137,107 @@ void ACompositingElement::PostEditChangeProperty(FPropertyChangedEvent& Property
 			OnDisabled();
 		}
 	}
-	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ACompositingElement, Inputs))
-	{
-		if (!HasAnyFlags(RF_ClassDefaultObject))
-		{
-			if (PropertyChangedEvent.ChangeType == EPropertyChangeType::ArrayAdd && DefaultInputType)
-			{
-				const int32 AddedIndex = PropertyChangedEvent.GetArrayIndex(PropertyChangedEvent.GetPropertyName().ToString());
-				if (Inputs.IsValidIndex(AddedIndex))
-				{
-					Inputs[AddedIndex] = FCompositingElementPassUtils::NewInstancedSubObj<UCompositingElementInput>(/*Outer =*/this, DefaultInputType);
-					Inputs[AddedIndex]->PassName = MakeUniqueObjectName(this, UCompositingElementInput::StaticClass(), TEXT("InputPass"));
-				}
-			}
-			else if (PropertyChangedEvent.ChangeType == EPropertyChangeType::ValueSet)
-			{
-				const int32 AlteredIndex = PropertyChangedEvent.GetArrayIndex(PropertyChangedEvent.GetPropertyName().ToString());
-				if (Inputs.IsValidIndex(AlteredIndex) && Inputs[AlteredIndex] && Inputs[AlteredIndex]->PassName.IsNone())
-				{
-					if (UCompositingElementInput* ReplacedInput = CompositingElementEditorSupport_Impl::FindReplacedPass(Inputs, GetInternalInputsList(), AlteredIndex))
-					{
-						Inputs[AlteredIndex]->PassName = ReplacedInput->PassName;
-					}
-					else if (!GetInternalInputsList().Contains(Inputs[AlteredIndex]))
-					{
-						Inputs[AlteredIndex]->PassName = MakeUniqueObjectName(this, UCompositingElementInput::StaticClass(), TEXT("InputPass"));
-					}
-				}			
-			}
-			RefreshInternalInputsList();
-		}
-	}
-	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ACompositingElement, TransformPasses))
-	{
-		if (!HasAnyFlags(RF_ClassDefaultObject))
-		{
-			if (PropertyChangedEvent.ChangeType == EPropertyChangeType::ArrayAdd && DefaultTransformType)
-			{
-				const int32 AddedIndex = PropertyChangedEvent.GetArrayIndex(PropertyChangedEvent.GetPropertyName().ToString());
-				if (TransformPasses.IsValidIndex(AddedIndex))
-				{
-					TransformPasses[AddedIndex] = FCompositingElementPassUtils::NewInstancedSubObj<UCompositingElementTransform>(/*Outer =*/this, DefaultTransformType);
-					TransformPasses[AddedIndex]->PassName = MakeUniqueObjectName(this, UCompositingElementTransform::StaticClass(), TEXT("TransformPass"));
-				}
-			}
-			else if (PropertyChangedEvent.ChangeType == EPropertyChangeType::ValueSet)
-			{
-				const int32 AlteredIndex = PropertyChangedEvent.GetArrayIndex(PropertyChangedEvent.GetPropertyName().ToString());
-				if (TransformPasses.IsValidIndex(AlteredIndex) && TransformPasses[AlteredIndex] && TransformPasses[AlteredIndex]->PassName.IsNone())
-				{
-					if (UCompositingElementTransform* ReplacedInput = CompositingElementEditorSupport_Impl::FindReplacedPass(TransformPasses, GetInternalTransformsList(), AlteredIndex))
-					{
-						TransformPasses[AlteredIndex]->PassName = ReplacedInput->PassName;
-					}
-					else if (!GetInternalTransformsList().Contains(TransformPasses[AlteredIndex]))
-					{
-						TransformPasses[AlteredIndex]->PassName = MakeUniqueObjectName(this, UCompositingElementTransform::StaticClass(), TEXT("TransformPass"));
-					}
-				}
-			}
-			RefreshInternalTransformsList();
-		}
-	}
-	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ACompositingElement, Outputs))
-	{
-		if (!HasAnyFlags(RF_ClassDefaultObject))
-		{
-			if (PropertyChangedEvent.ChangeType == EPropertyChangeType::ArrayAdd && DefaultOutputType)
-			{
-				const int32 AddedIndex = PropertyChangedEvent.GetArrayIndex(PropertyChangedEvent.GetPropertyName().ToString());
-				if (Outputs.IsValidIndex(AddedIndex))
-				{
-					Outputs[AddedIndex] = FCompositingElementPassUtils::NewInstancedSubObj<UCompositingElementOutput>(/*Outer =*/this, DefaultOutputType);
-					Outputs[AddedIndex]->PassName = MakeUniqueObjectName(this, UCompositingElementOutput::StaticClass(), TEXT("OutputPass"));
-				}
-			}
-			else if (PropertyChangedEvent.ChangeType == EPropertyChangeType::ValueSet)
-			{
-				const int32 AlteredIndex = PropertyChangedEvent.GetArrayIndex(PropertyChangedEvent.GetPropertyName().ToString());
-				if (Outputs.IsValidIndex(AlteredIndex) && Outputs[AlteredIndex] && Outputs[AlteredIndex]->PassName.IsNone())
-				{
-					if (UCompositingElementOutput* ReplacedInput = CompositingElementEditorSupport_Impl::FindReplacedPass(Outputs, GetInternalOutputsList(), AlteredIndex))
-					{
-						Outputs[AlteredIndex]->PassName = ReplacedInput->PassName;
-					}
-					else if (!GetInternalOutputsList().Contains(Outputs[AlteredIndex]))
-					{
-						Outputs[AlteredIndex]->PassName = MakeUniqueObjectName(this, UCompositingElementOutput::StaticClass(), TEXT("OutputPass"));
-					}
-				}
-			}
-			RefreshInternalOutputsList();
-		}
-	}
 	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ACompositingElement, bAutoRunChildElementsAndSelf))
 	{
 		SetAutoRunChildrenAndSelf(bAutoRunChildElementsAndSelf);
+	}
+	else if (!HasAnyFlags(RF_ClassDefaultObject))
+	{
+		const bool bEditedInputsArray = PropertyName == GET_MEMBER_NAME_CHECKED(ACompositingElement, Inputs);
+		const bool bEditedTransformPassesArray = PropertyName == GET_MEMBER_NAME_CHECKED(ACompositingElement, TransformPasses);
+		const bool bEditedOutputsArray = PropertyName == GET_MEMBER_NAME_CHECKED(ACompositingElement, Outputs);
+		if ((bEditedInputsArray || bEditedTransformPassesArray || bEditedOutputsArray))
+		{
+			if (PropertyChangedChainEvent.ChangeType == EPropertyChangeType::ValueSet ||
+				(PropertyChangedChainEvent.ChangeType == EPropertyChangeType::ArrayAdd &&
+				((bEditedInputsArray && DefaultInputType) || (bEditedTransformPassesArray && DefaultTransformType) || (bEditedOutputsArray && DefaultOutputType))))
+			{
+				// Verify that there isn't another container property node further down in the chain (so we don't respond to array change events from a different array!)
+				bool bWasNestedContainerChanged = false;
+				FEditPropertyChain::TDoubleLinkedListNode* Node = PropertyChangedChainEvent.PropertyChain.GetActiveNode()->GetNextNode();
+				while (!bWasNestedContainerChanged && Node && Node->GetValue())
+				{
+					bWasNestedContainerChanged = Node->GetValue()->IsA<FArrayProperty>() || Node->GetValue()->IsA<FSetProperty>() || Node->GetValue()->IsA<FMapProperty>();
+					Node = Node->GetNextNode();
+				}
+
+				if (!bWasNestedContainerChanged)
+				{
+					const int32 ArrayIndex = PropertyChangedChainEvent.GetArrayIndex(PropertyName.ToString());
+					if (bEditedInputsArray && Inputs.IsValidIndex(ArrayIndex))
+					{
+						if (PropertyChangedChainEvent.ChangeType == EPropertyChangeType::ArrayAdd)
+						{
+							Inputs[ArrayIndex] = FCompositingElementPassUtils::NewInstancedSubObj<UCompositingElementInput>(/*Outer =*/this, DefaultInputType);
+							Inputs[ArrayIndex]->PassName = MakeUniqueObjectName(this, UCompositingElementInput::StaticClass(), TEXT("InputPass"));
+						}
+						else if (Inputs[ArrayIndex] && Inputs[ArrayIndex]->PassName.IsNone())
+						{
+							if (UCompositingElementInput* ReplacedInput = CompositingElementEditorSupport_Impl::FindReplacedPass(Inputs, GetInternalInputsList(), ArrayIndex))
+							{
+								Inputs[ArrayIndex]->PassName = ReplacedInput->PassName;
+							}
+							else if (!GetInternalInputsList().Contains(Inputs[ArrayIndex]))
+							{
+								Inputs[ArrayIndex]->PassName = MakeUniqueObjectName(this, UCompositingElementInput::StaticClass(), TEXT("InputPass"));
+							}
+						}
+						
+						RefreshInternalInputsList();
+					}
+					else if (bEditedTransformPassesArray && TransformPasses.IsValidIndex(ArrayIndex))
+					{
+						if (PropertyChangedChainEvent.ChangeType == EPropertyChangeType::ArrayAdd)
+						{
+							TransformPasses[ArrayIndex] = FCompositingElementPassUtils::NewInstancedSubObj<UCompositingElementTransform>(/*Outer =*/this, DefaultTransformType);
+							TransformPasses[ArrayIndex]->PassName = MakeUniqueObjectName(this, UCompositingElementTransform::StaticClass(), TEXT("TransformPass"));
+						}
+						else if (TransformPasses[ArrayIndex] && TransformPasses[ArrayIndex]->PassName.IsNone())
+						{
+							if (UCompositingElementTransform* ReplacedInput = CompositingElementEditorSupport_Impl::FindReplacedPass(TransformPasses, GetInternalTransformsList(), ArrayIndex))
+							{
+								TransformPasses[ArrayIndex]->PassName = ReplacedInput->PassName;
+							}
+							else if (!GetInternalTransformsList().Contains(TransformPasses[ArrayIndex]))
+							{
+								TransformPasses[ArrayIndex]->PassName = MakeUniqueObjectName(this, UCompositingElementTransform::StaticClass(), TEXT("TransformPass"));
+							}
+						}
+						
+						RefreshInternalTransformsList();
+					}
+					else if (bEditedOutputsArray && Outputs.IsValidIndex(ArrayIndex))
+					{
+						if (PropertyChangedChainEvent.ChangeType == EPropertyChangeType::ArrayAdd)
+						{
+							Outputs[ArrayIndex] = FCompositingElementPassUtils::NewInstancedSubObj<UCompositingElementOutput>(/*Outer =*/this, DefaultOutputType);
+							Outputs[ArrayIndex]->PassName = MakeUniqueObjectName(this, UCompositingElementOutput::StaticClass(), TEXT("OutputPass"));
+						}
+						else if (Outputs[ArrayIndex] && Outputs[ArrayIndex]->PassName.IsNone())
+						{
+							if (UCompositingElementOutput* ReplacedInput = CompositingElementEditorSupport_Impl::FindReplacedPass(Outputs, GetInternalOutputsList(), ArrayIndex))
+							{
+								Outputs[ArrayIndex]->PassName = ReplacedInput->PassName;
+							}
+							else if (!GetInternalOutputsList().Contains(Outputs[ArrayIndex]))
+							{
+								Outputs[ArrayIndex]->PassName = MakeUniqueObjectName(this, UCompositingElementOutput::StaticClass(), TEXT("OutputPass"));
+							}
+						}
+						
+						RefreshInternalOutputsList();
+					}
+				}
+			}
+		}
 	}
 
 	if (ICompositingEditor* CompositingEditor = ICompositingEditor::Get())
 	{
 		CompositingEditor->RequestRedraw();
 	}
-
-	Super::PostEditChangeProperty(PropertyChangedEvent);
+	
+	Super::PostEditChangeChainProperty(PropertyChangedChainEvent);
 }
 
 void ACompositingElement::PostEditUndo()
