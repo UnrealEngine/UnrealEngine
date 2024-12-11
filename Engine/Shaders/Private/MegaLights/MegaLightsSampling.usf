@@ -78,18 +78,19 @@ FCandidateLightSample InitCandidateLightSample()
 
 uint PackCandidateLightSample(FCandidateLightSample LightSample)
 {
-	uint PackedSample = LightSample.LocalLightIndex & 0xFFF;
-	PackedSample |= LightSample.bLightWasVisible ? 0x8000 : 0;
-	PackedSample |= f32tof16(LightSample.Weight) << 16;
+	uint PackedSample = LightSample.LocalLightIndex & 0xFFFF;
+	// Weights are always positive, so reuse the sign bit
+	PackedSample |= (f32tof16(LightSample.Weight) & 0x7FFF) << 16;
+	PackedSample |= LightSample.bLightWasVisible ? (1U << 31) : 0U;
 	return PackedSample;
 }
 
 FCandidateLightSample UnpackCandidateLightSample(uint PackedSample)
 {
 	FCandidateLightSample LightSample;
-	LightSample.LocalLightIndex = PackedSample & 0xFFF;
-	LightSample.bLightWasVisible = PackedSample & 0x8000 ? true : false;
-	LightSample.Weight = f16tof32(PackedSample >> 16);
+	LightSample.LocalLightIndex = PackedSample & 0xFFFF;
+	LightSample.bLightWasVisible = (LightSample.bLightWasVisible & (1U << 31)) != 0;
+	LightSample.Weight = f16tof32((PackedSample >> 16) & 0x7FFF);
 	return LightSample;
 }
 

@@ -235,9 +235,6 @@ void ShadeLightSamplesCS(
 					InterpolationWeights.z = IsValidDownsampledCoord(DownsampledScreenCoord00.xy + uint2(0, 1)) ? InterpolationWeights.z : 0.0f;
 					InterpolationWeights.w = IsValidDownsampledCoord(DownsampledScreenCoord00.xy + uint2(1, 1)) ? InterpolationWeights.w : 0.0f;
 
-					// Renormalize. If we can't find a valid sample then we just grab an average, which seems to work better than ignoring this sample
-					float Epsilon = 0.001f;
-					InterpolationWeights /= max(dot(InterpolationWeights, 1), Epsilon);
 					DownsampledScreenWeights = InterpolationWeights;
 				}
 
@@ -245,15 +242,25 @@ void ShadeLightSamplesCS(
 				uint2 StochasticBilinearOffset = 0;
 				{
 					float RandomScalar = BlueNoiseScalar(ScreenCoord, MegaLightsStateFrameIndex);
-					if (RandomScalar < DownsampledScreenWeights.x)
+
+					// Renormalize while guaranteeing RandomScaler = 1 is handled
+					float4 PreSum;
+					PreSum.x = DownsampledScreenWeights.x;
+					PreSum.y = PreSum.x + DownsampledScreenWeights.y;
+					PreSum.z = PreSum.y + DownsampledScreenWeights.z;
+					PreSum.w = PreSum.z + DownsampledScreenWeights.w;
+					float Epsilon = 0.00001f;
+					PreSum /= max(PreSum.w, Epsilon);
+
+					if (RandomScalar <= PreSum.x)
 					{
 						StochasticBilinearOffset = uint2(0, 0);
 					}
-					else if (RandomScalar < DownsampledScreenWeights.x + DownsampledScreenWeights.y)
+					else if (RandomScalar <= PreSum.y)
 					{
 						StochasticBilinearOffset = uint2(1, 0);
 					}
-					else if (RandomScalar < DownsampledScreenWeights.x + DownsampledScreenWeights.y + DownsampledScreenWeights.z)
+					else if (RandomScalar <= PreSum.z)
 					{
 						StochasticBilinearOffset = uint2(0, 1);
 					}
