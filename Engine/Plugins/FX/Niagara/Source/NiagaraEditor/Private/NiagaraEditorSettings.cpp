@@ -789,6 +789,11 @@ bool UNiagaraEditorSettings::IsAllowedAssetObjectByClassUsageInternal(const UObj
 	return true;
 }
 
+EGraphZoomLimitHandling UNiagaraEditorSettings::GetScriptEditorZoomLimitHandling() const
+{
+	return ScriptGraphZoomLimitHandling;
+}
+
 bool UNiagaraEditorSettings::IsAllowedObjectByClassUsageInternal(const UObject& InObject, TSet<const UObject*>& CheckedObjects) const
 {
 	CheckedObjects.Add(&InObject);

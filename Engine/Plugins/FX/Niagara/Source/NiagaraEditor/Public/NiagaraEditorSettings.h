@@ -9,6 +9,7 @@
 #include "NiagaraValidationRuleSet.h"
 #include "Engine/DeveloperSettings.h"
 #include "NiagaraSpawnShortcut.h"
+#include "SNodePanel.h"
 #include "Editor/UnrealEdTypes.h"
 #include "Viewports.h"
 #include "NiagaraEditorSettings.generated.h"
@@ -378,6 +379,9 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = Niagara)
 	ENiagaraAddDefaultsTrackMode DefaultsSequencerSubtracks = ENiagaraAddDefaultsTrackMode::NoSubtracks;
 
+	UPROPERTY(config, EditAnywhere, Category = "Niagara Graph")
+	EGraphZoomLimitHandling ScriptGraphZoomLimitHandling = EGraphZoomLimitHandling::Default;
+
 	NIAGARAEDITOR_API TArray<float> GetPlaybackSpeeds() const;
 
 	/** Gets whether or not auto-compile is enabled in the editors. */
@@ -503,7 +507,8 @@ public:
 	NIAGARAEDITOR_API void SetAutoExposureValue(bool bInUseAutoExposure);
 
 	NIAGARAEDITOR_API bool GetForceSilentLoadingOfCachedAssets() const { return bForceSilentLoadingOfCachedAssets; }
-	
+
+	NIAGARAEDITOR_API EGraphZoomLimitHandling GetScriptEditorZoomLimitHandling() const;
 private:
 	NIAGARAEDITOR_API bool IsAllowedObjectByClassUsageInternal(const UObject& InObject, TSet<const UObject*>& CheckedObjects) const;
 	NIAGARAEDITOR_API bool IsAllowedAssetObjectByClassUsageInternal(const UObject& InAssetObject, TSet<const UObject*>& CheckedAssetObjects) const;
