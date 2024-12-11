@@ -2151,6 +2151,12 @@ void FElectraPlayer::HandlePlayerEventReceivedPlaylists()
 	Statistics.MediaTimelineAtStart = MediaTimeline;
 	Statistics.MediaTimelineAtEnd = MediaTimeline;
 	Statistics.MediaDuration = MediaDuration.IsInfinity() ? -1.0 : MediaDuration.GetAsSeconds();
+	Statistics.VideoQualityPercentages.Empty();
+	Statistics.AudioQualityPercentages.Empty();
+	Statistics.VideoSegmentBitratesStreamed.Empty();
+	Statistics.AudioSegmentBitratesStreamed.Empty();
+	Statistics.NumVideoSegmentsStreamed = 0;
+	Statistics.NumAudioSegmentsStreamed = 0;
 	StatisticsLock.Unlock();
 	// Get the video bitrates and populate our number of segments per bitrate map.
 	TArray<Electra::FTrackMetadata> VideoStreamMetaData;
@@ -2160,6 +2166,10 @@ void FElectraPlayer::HandlePlayerEventReceivedPlaylists()
 	{
 		for(int32 i=0; i<VideoStreamMetaData[0].StreamDetails.Num(); ++i)
 		{
+			StatisticsLock.Lock();
+			Statistics.VideoSegmentBitratesStreamed.Add(VideoStreamMetaData[0].StreamDetails[i].Bandwidth, 0);
+			Statistics.VideoQualityPercentages.Add(VideoStreamMetaData[0].StreamDetails[i].Bandwidth, 0);
+			StatisticsLock.Unlock();
 			UE_LOG(LogElectraPlayer, Verbose, TEXT("[%u] Found %d * %d video stream at bitrate %d"), InstanceID,
 												VideoStreamMetaData[0].StreamDetails[i].CodecInformation.GetResolution().Width,
 												VideoStreamMetaData[0].StreamDetails[i].CodecInformation.GetResolution().Height,
@@ -2176,6 +2186,10 @@ void FElectraPlayer::HandlePlayerEventReceivedPlaylists()
 	{
 		for(int32 i=0; i<AudioStreamMetaData[0].StreamDetails.Num(); ++i)
 		{
+			StatisticsLock.Lock();
+			Statistics.AudioSegmentBitratesStreamed.Add(AudioStreamMetaData[0].StreamDetails[i].Bandwidth, 0);
+			Statistics.AudioQualityPercentages.Add(AudioStreamMetaData[0].StreamDetails[i].Bandwidth, 0);
+			StatisticsLock.Unlock();
 			UE_LOG(LogElectraPlayer, Verbose, TEXT("[%u] Found audio stream at bitrate %d"), InstanceID,
 												AudioStreamMetaData[0].StreamDetails[i].Bandwidth);
 		}
@@ -2262,7 +2276,7 @@ void FElectraPlayer::HandlePlayerEventPlaylistDownload(const Electra::Metrics::F
 {
 	// To reduce the number of playlist events during a Live presentation we will only report the initial playlist load
 	// and later on only failed loads but not successful ones.
-	bool bReport =  PlaylistDownloadStats.LoadType == Electra::Playlist::ELoadType::Initial || !PlaylistDownloadStats.bWasSuccessful;
+	bool bReport = PlaylistDownloadStats.LoadType == Electra::Playlist::ELoadType::Initial || !PlaylistDownloadStats.bWasSuccessful;
 	if (bReport)
 	{
 		static const FString kEventNameElectraPlaylistDownload(TEXT("Electra.PlaylistDownload"));
@@ -2278,6 +2292,31 @@ void FElectraPlayer::HandlePlayerEventPlaylistDownload(const Electra::Metrics::F
 			AnalyticEvent->ParamArray.Add(FAnalyticsEventAttribute(TEXT("Retry"), PlaylistDownloadStats.RetryNumber));
 			AnalyticEvent->ParamArray.Add(FAnalyticsEventAttribute(TEXT("bSuccess"), PlaylistDownloadStats.bWasSuccessful));
 			EnqueueAnalyticsEvent(AnalyticEvent);
+		}
+	}
+	// If unsuccessful keep track of the type of error.
+	if (!PlaylistDownloadStats.bWasSuccessful && !PlaylistDownloadStats.bWasAborted)
+	{
+		FScopeLock Lock(&StatisticsLock);
+		if (PlaylistDownloadStats.HTTPStatusCode == 404)
+		{
+			++Statistics.NumErr404;
+		}
+		else if (PlaylistDownloadStats.HTTPStatusCode >= 400 && PlaylistDownloadStats.HTTPStatusCode < 500)
+		{
+			++Statistics.NumErr4xx;
+		}
+		else if (PlaylistDownloadStats.HTTPStatusCode >= 500 && PlaylistDownloadStats.HTTPStatusCode < 600)
+		{
+			++Statistics.NumErr5xx;
+		}
+		else if (PlaylistDownloadStats.bDidTimeout)
+		{
+			++Statistics.NumErrTimeouts;
+		}
+		else
+		{
+			++Statistics.NumErrConnDrops;
 		}
 	}
 }
@@ -2460,6 +2499,18 @@ void FElectraPlayer::HandlePlayerEventSegmentDownload(const Electra::Metrics::FS
 		}
 		++Statistics.VideoSegmentBitratesStreamed[SegmentDownloadStats.Bitrate];
 
+		++Statistics.NumVideoSegmentsStreamed;
+		if (!Statistics.VideoQualityPercentages.Contains(SegmentDownloadStats.Bitrate))
+		{
+			Statistics.VideoQualityPercentages.Add(SegmentDownloadStats.Bitrate, 0);
+		}
+		for(auto& It : Statistics.VideoQualityPercentages)
+		{
+			const uint32 NumAt = Statistics.VideoSegmentBitratesStreamed[It.Key];
+			const int32 AsPercentage = FMath::RoundToInt(100.0 * (double)NumAt / (double)Statistics.NumVideoSegmentsStreamed);
+			It.Value = AsPercentage;
+		}
+
 		if (Statistics.bIsInitiallyDownloading)
 		{
 			Statistics.InitialBufferingBandwidth.AddSample(8*SegmentDownloadStats.NumBytesDownloaded / (SegmentDownloadStats.TimeToDownload > 0.0 ? SegmentDownloadStats.TimeToDownload : 1.0), SegmentDownloadStats.TimeToFirstByte);
@@ -2477,6 +2528,18 @@ void FElectraPlayer::HandlePlayerEventSegmentDownload(const Electra::Metrics::FS
 			Statistics.AudioSegmentBitratesStreamed.Add(SegmentDownloadStats.Bitrate, 0);
 		}
 		++Statistics.AudioSegmentBitratesStreamed[SegmentDownloadStats.Bitrate];
+
+		++Statistics.NumAudioSegmentsStreamed;
+		if (!Statistics.AudioQualityPercentages.Contains(SegmentDownloadStats.Bitrate))
+		{
+			Statistics.AudioQualityPercentages.Add(SegmentDownloadStats.Bitrate, 0);
+		}
+		for(auto& It : Statistics.AudioQualityPercentages)
+		{
+			const uint32 NumAt = Statistics.AudioSegmentBitratesStreamed[It.Key];
+			const int32 AsPercentage = FMath::RoundToInt(100.0 * (double)NumAt / (double)Statistics.NumAudioSegmentsStreamed);
+			It.Value = AsPercentage;
+		}
 
 		if (Statistics.bIsInitiallyDownloading && NumTracksVideo == 0)	// Do this just for audio-only presentations.
 		{
@@ -2534,6 +2597,33 @@ void FElectraPlayer::HandlePlayerEventSegmentDownload(const Electra::Metrics::FS
 			AnalyticEvent->ParamArray.Add(FAnalyticsEventAttribute(TEXT("bParseFailure"), SegmentDownloadStats.bParseFailure));
 			AnalyticEvent->ParamArray.Add(FAnalyticsEventAttribute(TEXT("bInsertedFillerData"), SegmentDownloadStats.bInsertedFillerData));
 			EnqueueAnalyticsEvent(AnalyticEvent);
+		}
+	}
+	if (!SegmentDownloadStats.bWasSuccessful && !SegmentDownloadStats.bWasAborted)
+	{
+		if (SegmentDownloadStats.HTTPStatusCode == 404)
+		{
+			++Statistics.NumErr404;
+		}
+		else if (SegmentDownloadStats.HTTPStatusCode >= 400 && SegmentDownloadStats.HTTPStatusCode < 500)
+		{
+			++Statistics.NumErr4xx;
+		}
+		else if (SegmentDownloadStats.HTTPStatusCode >= 500 && SegmentDownloadStats.HTTPStatusCode < 600)
+		{
+			++Statistics.NumErr5xx;
+		}
+		else if (SegmentDownloadStats.bDidTimeout)
+		{
+			++Statistics.NumErrTimeouts;
+		}
+		else if (SegmentDownloadStats.bParseFailure)
+		{
+			++Statistics.NumErrOther;
+		}
+		else
+		{
+			++Statistics.NumErrConnDrops;
 		}
 	}
 }
@@ -3011,18 +3101,20 @@ void FElectraPlayer::UpdatePlayEndStatistics()
 
 void FElectraPlayer::LogStatistics()
 {
-	FString VideoSegsPerStream;
-	FString AudioSegsPerStream;
+	FString VideoSegsPercentage;
+	FString AudioSegsPercentage;
 
 	FScopeLock Lock(&StatisticsLock);
 
-	for(const TPair<int32, uint32>& pair : Statistics.VideoSegmentBitratesStreamed)
+	int32 Idx=0;
+	for(auto& It : Statistics.VideoQualityPercentages)
 	{
-		VideoSegsPerStream += FString::Printf(TEXT("%d : %u\n"), pair.Key, pair.Value);
+		VideoSegsPercentage += FString::Printf(TEXT("%d/%d: %d%%\n"), Idx++, It.Key, It.Value);
 	}
-	for(const TPair<int32, uint32>& pair : Statistics.AudioSegmentBitratesStreamed)
+	Idx=0;
+	for(auto& It : Statistics.AudioQualityPercentages)
 	{
-		AudioSegsPerStream += FString::Printf(TEXT("%d : %u\n"), pair.Key, pair.Value);
+		AudioSegsPercentage += FString::Printf(TEXT("%d/%d: %d%%\n"), Idx++, It.Key, It.Value);
 	}
 
 	TSharedPtr<IElectraPlayerAdapterDelegate, ESPMode::ThreadSafe> PinnedAdapterDelegate = AdapterDelegate.Pin();
@@ -3062,11 +3154,17 @@ void FElectraPlayer::LogStatistics()
 			"Number of audio drastic downswitches: %d\n"\
 			"Bytes of video data streamed: %lld\n"\
 			"Bytes of audio data streamed: %lld\n"\
-			"Number of video segments fetched across all quality levels:\n%s"\
-			"Number of audio segments fetched across all quality levels:\n%s"\
+			"Video quality percentage:\n%s"\
+			"Audio quality percentage:\n%s"\
 			"Currently active playlist URL: %s\n"\
 			"Currently active resolution: %d * %d\n" \
 			"Current state: %s\n" \
+			"404 errors: %u\n" \
+			"4xx errors: %u\n" \
+			"5xx errors: %u\n" \
+			"Timeouts: %u\n" \
+			"Connection failures: %u\n" \
+			"Other failures: %u\n" \
 			"Last issue: %s\n"
 		),
 			InstanceID,
@@ -3102,12 +3200,18 @@ void FElectraPlayer::LogStatistics()
 			Statistics.NumAudioQualityDrasticDownswitches,
 			(long long int)Statistics.NumVideoDatabytesStreamed,
 			(long long int)Statistics.NumAudioDatabytesStreamed,
-			*VideoSegsPerStream,
-			*AudioSegsPerStream,
+			*VideoSegsPercentage,
+			*AudioSegsPercentage,
 			*SanitizeMessage(Statistics.CurrentlyActivePlaylistURL),
 			Statistics.CurrentlyActiveResolutionWidth,
 			Statistics.CurrentlyActiveResolutionHeight,
 			*Statistics.LastState,
+			Statistics.NumErr404,
+			Statistics.NumErr4xx,
+			Statistics.NumErr5xx,
+			Statistics.NumErrTimeouts,
+			Statistics.NumErrConnDrops,
+			Statistics.NumErrOther,
 			*SanitizeMessage(Statistics.LastError)
 		);
 
@@ -3210,6 +3314,19 @@ void FElectraPlayer::SendAnalyticMetrics(const TSharedPtr<IAnalyticsProviderET>&
 		SegsPerStream += FString::Printf(TEXT("%d:%u;"), pair.Key, pair.Value);
 	}
 	ParamArray.Add(FAnalyticsEventAttribute(TEXT("AudioSegmentFetchStats"), *SegsPerStream));
+
+	// Quality buckets by percentage
+	int32 qbIdx = 0;
+	for(auto &qbIt : (Statistics.NumVideoSegmentsStreamed ? Statistics.VideoQualityPercentages : Statistics.AudioQualityPercentages))
+	{
+		ParamArray.Add(FAnalyticsEventAttribute(FString::Printf(TEXT("qp%d"), qbIdx++), (int32) qbIt.Value));
+	}
+	ParamArray.Add(FAnalyticsEventAttribute(TEXT("Num404"), (uint32) Statistics.NumErr404));
+	ParamArray.Add(FAnalyticsEventAttribute(TEXT("Num4xx"), (uint32) Statistics.NumErr4xx));
+	ParamArray.Add(FAnalyticsEventAttribute(TEXT("Num5xx"), (uint32) Statistics.NumErr5xx));
+	ParamArray.Add(FAnalyticsEventAttribute(TEXT("NumTimeouts"), (uint32) Statistics.NumErrTimeouts));
+	ParamArray.Add(FAnalyticsEventAttribute(TEXT("NumConnDrops"), (uint32) Statistics.NumErrConnDrops));
+	ParamArray.Add(FAnalyticsEventAttribute(TEXT("NumErrOther"), (uint32) Statistics.NumErrOther));
 
 	StatisticsLock.Unlock();
 

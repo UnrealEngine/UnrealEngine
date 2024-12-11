@@ -95,23 +95,16 @@ namespace Metrics
 
 	struct FPlaylistDownloadStats
 	{
-		FPlaylistDownloadStats()
-		{
-			ListType	   = Playlist::EListType::Main;
-			LoadType	   = Playlist::ELoadType::Initial;
-			HTTPStatusCode = 0;
-			RetryNumber    = 0;
-			bWasSuccessful = false;
-		}
-
 		FString					URL;
-		//FString				CDN;							// do not have this yet
-		FString					FailureReason;					//!< Human readable failure reason. Only for display purposes.
-		Playlist::EListType		ListType;
-		Playlist::ELoadType		LoadType;
-		int32					HTTPStatusCode;					//!< HTTP status code (0 if not connected to server yet)
-		int32					RetryNumber;
-		bool					bWasSuccessful;
+		//FString				CDN;
+		FString					FailureReason;						// Human readable failure reason. Only for display purposes.
+		Playlist::EListType		ListType = Playlist::EListType::Main;
+		Playlist::ELoadType		LoadType = Playlist::ELoadType::Initial;
+		int32					HTTPStatusCode = 0;					// HTTP status code (0 if not connected to server yet)
+		int32					RetryNumber = 0;
+		bool					bWasSuccessful = false;
+		bool					bDidTimeout = false;
+		bool					bWasAborted = false;
 	};
 
 	struct FSegmentDownloadStats

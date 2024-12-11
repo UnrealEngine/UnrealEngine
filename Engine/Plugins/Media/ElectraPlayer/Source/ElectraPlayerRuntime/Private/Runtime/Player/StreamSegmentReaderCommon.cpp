@@ -1441,6 +1441,7 @@ void FStreamSegmentReaderCommon::FStreamHandler::HandleCommonMediaEnd(EHandleRes
 	// Set up remaining download stat fields.
 	DownloadStats.bWasAborted = bAbortedByABR;
 	DownloadStats.bWasSuccessful = !bHasErrored && !bAbortedByABR;
+	DownloadStats.bDidTimeout = CurrentConnectionInfo.StatusInfo.ErrorCode == HTTP::EStatusErrorCode::ERRCODE_HTTP_CONNECTION_TIMEOUT;
 	DownloadStats.URL = CurrentConnectionInfo.EffectiveURL;
 	DownloadStats.HTTPStatusCode = CurrentConnectionInfo.StatusInfo.HTTPStatus;
 	DownloadStats.DurationDownloaded = DurationDownloaded.GetAsSeconds();
@@ -1506,12 +1507,6 @@ void FStreamSegmentReaderCommon::FStreamHandler::HandleCommonMediaEnd(EHandleRes
 			}
 		}
 	}
-
-	#if 0
-	// TBD: Set these stream reader outputs ?
-		bool bDidTimeout;
-		bool bParseFailure;
-	#endif
 
 	InRequest->ConnectionInfo = CurrentConnectionInfo;
 	InRequest->DownloadStats = DownloadStats;

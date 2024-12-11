@@ -2029,6 +2029,8 @@ void FAdaptiveStreamingPlayer::HandleSessionMessage(TSharedPtrTS<IPlayerMessage>
 		IPlaylistReader::PlaylistDownloadMessage* pMsg = static_cast<IPlaylistReader::PlaylistDownloadMessage *>(SessionMessage.Get());
 		Metrics::FPlaylistDownloadStats stats;
 		stats.bWasSuccessful = !pMsg->GetConnectionInfo().StatusInfo.ErrorDetail.IsSet();
+		stats.bWasAborted = pMsg->GetConnectionInfo().bWasAborted;
+		stats.bDidTimeout = pMsg->GetConnectionInfo().StatusInfo.ErrorCode == HTTP::EStatusErrorCode::ERRCODE_HTTP_CONNECTION_TIMEOUT;
 		stats.ListType = pMsg->GetListType();
 		stats.LoadType = pMsg->GetLoadType();
 		stats.URL = pMsg->GetConnectionInfo().EffectiveURL;

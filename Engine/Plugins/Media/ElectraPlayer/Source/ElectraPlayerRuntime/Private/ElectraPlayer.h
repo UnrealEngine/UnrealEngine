@@ -5,8 +5,10 @@
 
 #include "Containers/UnrealString.h"
 #include "Containers/Queue.h"
+#include "Containers/SortedMap.h"
 #include "Misc/Guid.h"
 #include "Templates/SharedPointer.h"
+#include "Templates/Greater.h"
 #include "IAnalyticsProviderET.h"
 
 #include "IElectraPlayerInterface.h"
@@ -679,6 +681,10 @@ private:
 			CurrentlyActiveResolutionHeight = 0;
 			VideoSegmentBitratesStreamed.Empty();
 			AudioSegmentBitratesStreamed.Empty();
+			VideoQualityPercentages.Empty();
+			AudioQualityPercentages.Empty();
+			NumVideoSegmentsStreamed = 0;
+			NumAudioSegmentsStreamed = 0;
 			InitialBufferingBandwidth.Reset();
 			bIsInitiallyDownloading = false;
 			bDidPlaybackEnd = false;
@@ -686,8 +692,17 @@ private:
 			MediaTimelineAtEnd.Reset();
 			MediaDuration = 0.0;
 			MessageHistoryBuffer.Empty();
+			NumErr404 = 0;
+			NumErr4xx = 0;
+			NumErr5xx = 0;
+			NumErrTimeouts = 0;
+			NumErrConnDrops = 0;
+			NumErrOther = 0;
 		}
 		void AddMessageToHistory(FString InMessage);
+
+		// n elements by descending bitrate holding a percentage of this bitrate being used
+		using FQualityPercentages = TSortedMap<int32, int32, FDefaultAllocator, TGreater<int32>>;
 
 		FString					InitialURL;
 		FString					CurrentlyActivePlaylistURL;
@@ -722,7 +737,11 @@ private:
 		int32					CurrentlyActiveResolutionWidth;
 		int32					CurrentlyActiveResolutionHeight;
 		TMap<int32, uint32>		VideoSegmentBitratesStreamed;		// key=video stream bitrate, value=number of segments loaded at this rate
-		TMap<int32, uint32>		AudioSegmentBitratesStreamed;		// key=audioo stream bitrate, value=number of segments loaded at this rate
+		TMap<int32, uint32>		AudioSegmentBitratesStreamed;		// key=audio stream bitrate, value=number of segments loaded at this rate
+		FQualityPercentages		VideoQualityPercentages;
+		FQualityPercentages		AudioQualityPercentages;
+		uint32					NumVideoSegmentsStreamed;
+		uint32					NumAudioSegmentsStreamed;
 		FBandwidth				InitialBufferingBandwidth;
 		bool					bIsInitiallyDownloading;
 		bool					bDidPlaybackEnd;
@@ -730,6 +749,12 @@ private:
 		FTimeRange				MediaTimelineAtEnd;
 		double					MediaDuration;
 		TArray<FHistoryEntry>	MessageHistoryBuffer;
+		uint32					NumErr404;
+		uint32					NumErr4xx;
+		uint32					NumErr5xx;
+		uint32					NumErrTimeouts;
+		uint32					NumErrConnDrops;
+		uint32					NumErrOther;
 	};
 
 	struct FAnalyticsEvent

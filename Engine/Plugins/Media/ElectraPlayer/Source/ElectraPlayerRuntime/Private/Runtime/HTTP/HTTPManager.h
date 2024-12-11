@@ -24,6 +24,16 @@ namespace Electra
 
 	namespace HTTP
 	{
+		enum EStatusErrorCode
+		{
+			ERRCODE_OK = 0,
+			ERRCODE_HTTP_CONNECTION_TIMEOUT = 1,
+			ERRCODE_HTTP_RETURNED_ERROR = 2,
+			ERRCODE_WRITE_ERROR = 3,
+			ERRCODE_HTTP_RANGE_ERROR = 4,
+			ERRCODE_HTTP_FILE_COULDNT_READ_FILE = 5,
+			ERRCODE_HTTPMODULE_FAILURE = 100
+		};
 
 		struct FStatusInfo
 		{
@@ -121,36 +131,36 @@ namespace Electra
 				return *this;
 			}
 
-			private:
-				FConnectionInfo& CopyFrom(const FConnectionInfo& rhs)
-				{
-					FScopeLock l1(&Lock);
-					FScopeLock l2(&rhs.Lock);
-					ResponseHeaders = rhs.ResponseHeaders;
-					EffectiveURL = rhs.EffectiveURL;
-					ContentType = rhs.ContentType;
-					ContentRangeHeader = rhs.ContentRangeHeader;
-					ContentLengthHeader = rhs.ContentLengthHeader;
-					RequestStartTime = rhs.RequestStartTime;
-					RequestEndTime = rhs.RequestEndTime;
-					TimeForDNSResolve = rhs.TimeForDNSResolve;
-					TimeUntilConnected = rhs.TimeUntilConnected;
-					TimeUntilFirstByte = rhs.TimeUntilFirstByte;
-					ContentLength = rhs.ContentLength;
-					BytesReadSoFar = rhs.BytesReadSoFar;
-					NumberOfRedirections = rhs.NumberOfRedirections;
-					HTTPVersionReceived = rhs.HTTPVersionReceived;
-					bIsConnected = rhs.bIsConnected;
-					bHaveResponseHeaders = rhs.bHaveResponseHeaders;
-					bIsChunked = rhs.bIsChunked;
-					bWasAborted = rhs.bWasAborted;
-					bHasFinished = rhs.bHasFinished;
-					bResponseNotRanged = rhs.bResponseNotRanged;
-					bIsCachedResponse = rhs.bIsCachedResponse;
-					StatusInfo = rhs.StatusInfo;
-					TimingTraces = rhs.TimingTraces;
-					return *this;
-				}
+		private:
+			FConnectionInfo& CopyFrom(const FConnectionInfo& rhs)
+			{
+				FScopeLock l1(&Lock);
+				FScopeLock l2(&rhs.Lock);
+				ResponseHeaders = rhs.ResponseHeaders;
+				EffectiveURL = rhs.EffectiveURL;
+				ContentType = rhs.ContentType;
+				ContentRangeHeader = rhs.ContentRangeHeader;
+				ContentLengthHeader = rhs.ContentLengthHeader;
+				RequestStartTime = rhs.RequestStartTime;
+				RequestEndTime = rhs.RequestEndTime;
+				TimeForDNSResolve = rhs.TimeForDNSResolve;
+				TimeUntilConnected = rhs.TimeUntilConnected;
+				TimeUntilFirstByte = rhs.TimeUntilFirstByte;
+				ContentLength = rhs.ContentLength;
+				BytesReadSoFar = rhs.BytesReadSoFar;
+				NumberOfRedirections = rhs.NumberOfRedirections;
+				HTTPVersionReceived = rhs.HTTPVersionReceived;
+				bIsConnected = rhs.bIsConnected;
+				bHaveResponseHeaders = rhs.bHaveResponseHeaders;
+				bIsChunked = rhs.bIsChunked;
+				bWasAborted = rhs.bWasAborted;
+				bHasFinished = rhs.bHasFinished;
+				bResponseNotRanged = rhs.bResponseNotRanged;
+				bIsCachedResponse = rhs.bIsCachedResponse;
+				StatusInfo = rhs.StatusInfo;
+				TimingTraces = rhs.TimingTraces;
+				return *this;
+			}
 		};
 
 	} // namespace HTTP
