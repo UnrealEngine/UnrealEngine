@@ -102,7 +102,7 @@ namespace EpicGames.Horde.Storage
 		public IBlobWriter CreateBlobWriter(string? basePath = null, BlobSerializerOptions? serializerOptions = null)
 			=> CreateBlobWriter(basePath, serializerOptions, _cancellationToken);
 
-		/// <inheritdoc cref="IStorageWriter.CreateBlobWriter(string?, BlobSerializerOptions?)"/>
+		/// <inheritdoc cref="IStorageWriter.CreateBlobWriter(String?, BlobSerializerOptions?)"/>
 		protected abstract IBlobWriter CreateBlobWriter(string? basePath = null, BlobSerializerOptions? serializerOptions = null, CancellationToken cancellationToken = default);
 
 		#region Aliases

@@ -133,6 +133,12 @@ namespace EpicGames.Core
 		}
 
 		/// <summary>
+		/// Returns the path of the current user's temporary folder
+		/// </summary>
+		/// <returns>The path to the temporary folder</returns>
+		public static DirectoryReference GetTempPath() => new DirectoryReference(Path.GetTempPath());
+
+		/// <summary>
 		/// Gets the path for a special folder
 		/// </summary>
 		/// <param name="folder">The folder to receive the path for</param>
