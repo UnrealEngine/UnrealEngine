@@ -214,7 +214,7 @@ void SConsoleInputBox::Construct(const FArguments& InArgs)
 			]
 
 			+SHorizontalBox::Slot()
-			.AutoWidth()
+			.FillWidth(1.0f)
 			[
 				SNew(SBox)
 				.MinDesiredWidth(300.f)
