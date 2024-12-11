@@ -6841,6 +6841,10 @@ void UCustomizableInstancePrivate::BuildMaterials(const TSharedRef<FUpdateContex
 					Material.MaterialIndex = Surface.MaterialIndex;
 					Material.MaterialInterface = MaterialInterface;
 
+#if WITH_EDITORONLY_DATA
+					Material.ComponentName = ComponentName;
+#endif
+
 					UMaterialInstanceDynamic* MaterialInstance = nullptr;
 					
 					if (const int32 OldMaterialIndex = OldGeneratedMaterials.Find(Material); bReuseMaterials && OldMaterialIndex != INDEX_NONE)

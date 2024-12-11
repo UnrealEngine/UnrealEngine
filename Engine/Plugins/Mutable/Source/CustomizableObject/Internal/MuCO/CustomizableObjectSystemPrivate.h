@@ -300,6 +300,12 @@ struct FGeneratedMaterial
 	// Index of the material to instantiate (UCustomizableObject::ReferencedMaterials)
 	uint32 MaterialIndex = 0;
 
+#if WITH_EDITORONLY_DATA
+	// Name of the component that contains this material
+	UPROPERTY(Category = NoCategory, VisibleAnywhere)
+	FName ComponentName;
+#endif
+
 	bool operator==(const FGeneratedMaterial& Other) const { return SurfaceId == Other.SurfaceId && MaterialIndex == Other.MaterialIndex; };
 };
 

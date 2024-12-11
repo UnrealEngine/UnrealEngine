@@ -4,13 +4,18 @@
 
 #include "Engine/SkeletalMesh.h"
 #include "Engine/SkinnedAssetCommon.h"
+#include "Engine/Texture.h"
+#include "Engine/TextureDefines.h"
 #include "Framework/Views/ITypedTableView.h"
 #include "IPropertyTable.h"
 #include "IPropertyTableCell.h"
 #include "IPropertyTableColumn.h"
 #include "Materials/MaterialInstance.h"
+#include "Materials/MaterialInterface.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Modules/ModuleManager.h"
 #include "MuCO/CustomizableObjectInstance.h"
+#include "MuCO/CustomizableObjectInstancePrivate.h"
 #include "MuCOE/CustomizableObjectEditor.h"
 #include "MuCOE/CustomizableObjectInstanceEditor.h"
 #include "PropertyEditorModule.h"
@@ -133,59 +138,48 @@ void SCustomizableObjecEditorTextureAnalyzer::FillTextureAnalyzerTable(UCustomiz
 		const UCustomizableObject* CustomizableObject = PreviewInstance->GetCustomizableObject();
 		check(CustomizableObject)
 
-		for (int32 ObjectComponentIndex = 0; ObjectComponentIndex < CustomizableObject->GetComponentCount(); ++ObjectComponentIndex)
+		for (const FGeneratedMaterial& GeneratedMaterial : PreviewInstance->GetPrivate()->GeneratedMaterials)
 		{
-			const FName ComponentName = CustomizableObject->GetPrivate()->GetComponentName(FCustomizableObjectComponentIndex(ObjectComponentIndex));
-			
-			if (const USkeletalMesh* SkeletalMesh = PreviewInstance->GetComponentMeshSkeletalMesh(ComponentName))
+			UMaterialInstanceDynamic* Material = Cast<UMaterialInstanceDynamic>(GeneratedMaterial.MaterialInterface);
+			if (!Material)
 			{
-				for (int MaterialIndex = 0; MaterialIndex < SkeletalMesh->GetMaterials().Num(); ++MaterialIndex)
+				continue;
+			}
+
+			for (const FGeneratedTexture& GeneratedTexture : GeneratedMaterial.Textures)
+			{
+				UTexture* Texture = GeneratedTexture.Texture;
+				if (!Texture)
 				{
-					UMaterialInstance* Material = Cast<UMaterialInstance>(SkeletalMesh->GetMaterials()[MaterialIndex].MaterialInterface);
-
-					// We just want the Transient materials
-					if (Material && Material->GetPathName().Contains("Transient"))
-					{
-						for (int32 TextureIndex = 0; TextureIndex < Material->TextureParameterValues.Num(); ++TextureIndex)
-						{
-							UTexture* Texture = Material->TextureParameterValues[TextureIndex].ParameterValue;
-							if (!Texture) continue;
-
-							FString TextPath = Texture->GetPathName();
-
-							// We just want the Transient textures
-							if (TextPath.Contains("Transient"))
-							{
-								//New Object for the table
-								UCustomizableObjectEditorTextureStats* Entry = NewObject<UCustomizableObjectEditorTextureStats>();
-								TabTextures.Add(Entry);
-
-								//Texture Info
-								Entry->Texture = Texture;
-								Entry->TextureName = Texture->GetName();
-								Entry->TextureParameterName = Material->TextureParameterValues[TextureIndex].ParameterInfo.Name.ToString();
-								Entry->ResolutionX = Cast<UTexture2D>(Texture)->GetSizeX();
-								Entry->ResolutionY = Cast<UTexture2D>(Texture)->GetSizeY();
-								Entry->LODBias = Texture->GetCachedLODBias();
-								uint32 textureSize = Texture->CalcTextureMemorySizeEnum(TMC_AllMips);
-								Entry->Size = FString::Printf(TEXT("%.2f"), textureSize / 1024.0);
-								Entry->Format = Cast<UTexture2D>(Texture)->GetPixelFormat();
-								Entry->IsStreamed = Texture->IsCurrentlyVirtualTextured() ? "Virtual Streamed" : (!Texture->IsStreamable() ? "Not Streamed" : "Streamed");
-								Entry->LODGroup = Texture->LODGroup;
-
-								//Material Info
-								Entry->Material = Material;
-								Entry->MaterialName = Material->GetName();
-								Entry->ParentMaterial = Material->Parent;
-								Entry->MaterialParameterName = Material->Parent ? Material->Parent->GetName() : FString();
-								Entry->ComponentName = ComponentName;
-
-								//Total size
-								TotalSize += textureSize;
-							}
-						}
-					}
+					continue;
 				}
+
+				//New Object for the table
+				UCustomizableObjectEditorTextureStats* Entry = NewObject<UCustomizableObjectEditorTextureStats>();
+				TabTextures.Add(Entry);
+
+				//Texture Info
+				Entry->Texture = Texture;
+				Entry->TextureName = Texture->GetName();
+				Entry->TextureParameterName = GeneratedTexture.Name;
+				Entry->ResolutionX = Cast<UTexture2D>(Texture)->GetSizeX();
+				Entry->ResolutionY = Cast<UTexture2D>(Texture)->GetSizeY();
+				Entry->LODBias = Texture->GetCachedLODBias();
+				uint32 TextureSize = Texture->CalcTextureMemorySizeEnum(TMC_AllMips);
+				Entry->Size = TextureSize / 1024.0f;
+				Entry->Format = Cast<UTexture2D>(Texture)->GetPixelFormat();
+				Entry->IsStreamed = Texture->IsCurrentlyVirtualTextured() ? "Virtual Streamed" : (!Texture->IsStreamable() ? "Not Streamed" : "Streamed");
+				Entry->LODGroup = Texture->LODGroup;
+
+				//Material Info
+				Entry->Material = Material;
+				Entry->MaterialName = Material->GetName();
+				Entry->ParentMaterial = Material->Parent;
+				Entry->MaterialParameterName = Material->Parent ? Material->Parent->GetName() : FString();
+				Entry->ComponentName = GeneratedMaterial.ComponentName;
+
+				//Total size
+				TotalSize += TextureSize;
 			}
 		}
 
@@ -207,7 +201,7 @@ void SCustomizableObjecEditorTextureAnalyzer::OnTextureTableSelectionChanged(TSh
 	if (UCustomizableObjectEditorTextureStats* Current = Cast<UCustomizableObjectEditorTextureStats>(Cell->GetObject().Get()))
 	{
 		//Open Texture Editor Tab
-		if ((SelectedColumn == "Texture" || SelectedColumn == "Name") && Current->Texture)
+		if ((SelectedColumn == "Texture" || SelectedColumn == "Parameter Name") && Current->Texture)
 		{
 			GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(Current->Texture);
 		}
