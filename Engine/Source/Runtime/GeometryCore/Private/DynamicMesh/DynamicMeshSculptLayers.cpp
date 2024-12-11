@@ -284,7 +284,7 @@ bool FDynamicMeshSculptLayers::ValidateActiveLayer()
 		ActiveLayer = INDEX_NONE;
 		return false;
 	}
-	ActiveLayer = FMath::Clamp(ActiveLayer, 0, LayerWeights.Num());
+	ActiveLayer = FMath::Clamp(ActiveLayer, 0, LayerWeights.Num() - 1);
 
 	// If active layer has zero weight, try to find an active layer with non-zero weight instead
 	if (LayerWeights[ActiveLayer] == 0)
