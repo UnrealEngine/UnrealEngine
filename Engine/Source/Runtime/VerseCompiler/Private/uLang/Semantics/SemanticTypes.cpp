@@ -4429,7 +4429,7 @@ const char* SemanticTypeUtils::IsEditableToCMessage(EIsEditable IsEditable)
     }
 }
 
-SemanticTypeUtils::EIsEditable SemanticTypeUtils::IsEditableType(const uLang::CTypeBase* Type)
+SemanticTypeUtils::EIsEditable SemanticTypeUtils::IsEditableType(const uLang::CTypeBase* Type, const CAstPackage* ContextPackage)
 {
     using namespace uLang;
 
@@ -4457,17 +4457,17 @@ SemanticTypeUtils::EIsEditable SemanticTypeUtils::IsEditableType(const uLang::CT
     }
     else if (const CArrayType* ArrayType = NormalType.AsNullable<CArrayType>())
     {
-        return IsEditableType(ArrayType->GetElementType());
+        return IsEditableType(ArrayType->GetElementType(), ContextPackage);
     }
     else if (const CMapType* MapType = NormalType.AsNullable<CMapType>())
     {
-        return Combine(IsEditableType(MapType->GetKeyType()),
-            IsEditableType(MapType->GetValueType()));
+        return Combine(IsEditableType(MapType->GetKeyType(), ContextPackage),
+            IsEditableType(MapType->GetValueType(), ContextPackage));
     }
     else if (const CPointerType* PointerType = NormalType.AsNullable<CPointerType>())
     {
-        return Combine(IsEditableType(PointerType->PositiveValueType()),
-            IsEditableType(PointerType->NegativeValueType()));
+        return Combine(IsEditableType(PointerType->PositiveValueType(), ContextPackage),
+            IsEditableType(PointerType->NegativeValueType(), ContextPackage));
     }
     else if (const CTypeType* TypeType = NormalType.AsNullable<CTypeType>())
     {
@@ -4482,21 +4482,30 @@ SemanticTypeUtils::EIsEditable SemanticTypeUtils::IsEditableType(const uLang::CT
         if (TypeType->NegativeType()->GetNormalType().IsA<CFalseType>()
             && !TypeType->PositiveType()->GetNormalType().IsA<CAnyType>())
         {
-            // We don't allow editable subtypes other than classes
-            return IsEditableClassType(TypeType->PositiveType());
+            if (VerseFN::UploadedAtFNVersion::DisallowNonClassEditableSubtypes(ContextPackage->_UploadedAtFNVersion))
+            {
+                // We don't allow editable subtypes other than classes
+                return IsEditableClassType(TypeType->PositiveType());
+            }
+            else
+            {
+                // COMPATIBILITY - kept around for compatibility with pre-3400 versions- see SOL-7508
+                // We don't allow the type of `any` as this doesn't have clear use cases as an @editable yet (ie: identifier:type is not @editable)
+                return TypeType->PositiveType()->GetNormalType().GetKind() != ETypeKind::Any ? EIsEditable::Yes : EIsEditable::NotEditableType;
+            }
         }
 
         return EIsEditable::Yes;
     }
     else if (const CTypeVariable* TypeVariable = NormalType.AsNullable<CTypeVariable>())
     {
-        return IsEditableType(TypeVariable->GetType()->GetNormalType().AsChecked<CTypeType>().PositiveType());
+        return IsEditableType(TypeVariable->GetType()->GetNormalType().AsChecked<CTypeType>().PositiveType(), ContextPackage);
     }
     else if (const CTupleType* Tuple = NormalType.AsNullable<CTupleType>())
     {
         for (const CTypeBase* ElementType : Tuple->GetElements())
         {
-            EIsEditable Result = IsEditableType(ElementType);
+            EIsEditable Result = IsEditableType(ElementType, ContextPackage);
             if (Result != EIsEditable::Yes)
             {
                 return Result;
@@ -4509,7 +4518,7 @@ SemanticTypeUtils::EIsEditable SemanticTypeUtils::IsEditableType(const uLang::CT
         // Optional types are allowed-editable if their internal value type is allowed.
         if (const uLang::CTypeBase* ValueType = OptionType->GetValueType())
         {
-            return IsEditableType(ValueType);
+            return IsEditableType(ValueType, ContextPackage);
         }
     }
 

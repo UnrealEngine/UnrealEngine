@@ -16296,7 +16296,7 @@ private:
                 {
                     EnqueueDeferredTask(Deferred_ValidateAttributes, [this, DataDefAst]()
                         {
-                            SemanticTypeUtils::EIsEditable IsEditable = SemanticTypeUtils::IsEditableType(DataDefAst->_DataMember->GetType());
+                            SemanticTypeUtils::EIsEditable IsEditable = SemanticTypeUtils::IsEditableType(DataDefAst->_DataMember->GetType(), _Context._Package);
                             if (IsEditable != SemanticTypeUtils::EIsEditable::Yes)
                             {
                                 AppendGlitch(*DataDefAst, EDiagnostic::ErrSemantic_AttributeNotAllowed, SemanticTypeUtils::IsEditableToCMessage(IsEditable));
