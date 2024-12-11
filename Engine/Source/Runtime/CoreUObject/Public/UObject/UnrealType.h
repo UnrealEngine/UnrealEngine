@@ -2658,9 +2658,10 @@ protected:
 	 * Constructs a new object if the existing one is missing or is not compatible with the property class
 	 * Used for making sure non-nullable properties have valid values.
 	 * @param ExistingValue Previous object value (can be null)
-	 * @return Non-null object that was assigned to this property value address
+	 * @param OutFailureReason An optional output string describing the reason why null was returned.
+	 * @return Pointer that should be assigned to the property value, or null if a default value could not be created.
 	 */
-	UObject* ConstructDefaultObjectValueIfNecessary(UObject* ExistingValue) const;
+	UObject* ConstructDefaultObjectValueIfNecessary(UObject* ExistingValue, FString* OutFailureReason = nullptr) const;
 
 	// Disable false positive buffer overrun warning during pgoprofile linking step
 	PRAGMA_DISABLE_BUFFER_OVERRUN_WARNING

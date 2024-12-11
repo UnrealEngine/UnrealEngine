@@ -258,9 +258,14 @@ void FObjectProperty::PostSerializeObjectItem(FArchive& SerializingArchive, void
 		using UE::CoreUObject::Private::GetNonNullableBehavior;
 
 		ENonNullableBehavior NonNullableBehavior = GetNonNullableBehavior();
+		FString DefaultValueFailureReason;
 		if (NonNullableBehavior == ENonNullableBehavior::CreateDefaultObjectIfPossible)
 		{
-			DefaultValue = ConstructDefaultObjectValueIfNecessary(CurrentValue);
+			DefaultValue = ConstructDefaultObjectValueIfNecessary(CurrentValue, &DefaultValueFailureReason);
+			if (!DefaultValueFailureReason.IsEmpty())
+			{
+				DefaultValueFailureReason.InsertAt(0, TEXT(" as "));
+			}
 		}
 
 		if (DefaultValue)
@@ -275,17 +280,19 @@ void FObjectProperty::PostSerializeObjectItem(FArchive& SerializingArchive, void
 		else if (NonNullableBehavior == ENonNullableBehavior::LogWarning)
 		{
 			UE_LOG(LogProperty, Warning,
-				TEXT("Failed to serialize value for non-nullable property %s (previously: %s). Reference will be nulled - will cause a runtime error if accessed."),
+				TEXT("Failed to serialize value for non-nullable property %s (previously: %s). Reference will be nulled%s - will cause a runtime error if accessed."),
 				*GetFullNameSafe(CurrentValue),
-				*GetFullName()
+				*GetFullName(),
+				*DefaultValueFailureReason
 			);
 		}
 		else
 		{
 			UE_LOG(LogProperty, Error,
-				TEXT("Failed to serialize value for non-nullable property %s (previously: %s). Reference will be nulled - will cause a runtime error if accessed."),
+				TEXT("Failed to serialize value for non-nullable property %s (previously: %s). Reference will be nulled%s - will cause a runtime error if accessed."),
 				*GetFullNameSafe(CurrentValue),
-				*GetFullName()
+				*GetFullName(),
+				*DefaultValueFailureReason
 			);
 		}
 
