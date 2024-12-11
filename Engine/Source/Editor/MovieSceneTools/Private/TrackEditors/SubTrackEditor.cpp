@@ -1202,7 +1202,8 @@ void FSubTrackEditor::UpdateOrigin(FVector InPosition, FRotator InRotation)
 		bool bShouldMarkDirty = true;
 		
 		FGeneratedTrackKeys GeneratedKeys;
-		GetOriginKeys(PreviousTransform.GetLocation() + InPosition, PreviousTransform.Rotator() + InRotation, SubSection, GeneratedKeys);
+		
+		GetOriginKeys(PreviousTransform.GetLocation() + InPosition, (PreviousTransform * FTransform(InRotation)).Rotator(), SubSection, GeneratedKeys);
 		
 		FKeyPropertyResult KeyResults = AddKeysToSection(SubSection, GetTimeForKey(), GeneratedKeys, ESequencerKeyMode::AutoKey);
 
@@ -1212,7 +1213,7 @@ void FSubTrackEditor::UpdateOrigin(FVector InPosition, FRotator InRotation)
 			// Preview key data is transient, and should not dirty the sequence.
 			bShouldMarkDirty = false;
 			SubSection->SetKeyPreviewPosition(PreviousTransform.GetLocation() + InPosition);
-			SubSection->SetKeyPreviewRotation(PreviousTransform.Rotator() + InRotation);
+			SubSection->SetKeyPreviewRotation((PreviousTransform * FTransform(InRotation)).Rotator());
 
 			// Preview data needs to be reverted when playing the sequence, scrubbing the sequence, or navigating to a different sequence
 			// This array keeps track of sections with preview data and reverts them in FSubTrackEditor::RevertSectionPreviews

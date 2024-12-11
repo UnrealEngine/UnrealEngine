@@ -18,6 +18,8 @@ public:
 	// FEdMode interface
 	virtual void Initialize() override;
 	virtual bool InputDelta(FEditorViewportClient* InViewportClient, FViewport* InViewport, FVector& InDrag, FRotator& InRot, FVector& InScale) override;
+	virtual bool StartTracking(FEditorViewportClient* InViewportClient, FViewport* InViewport) override;
+	virtual bool EndTracking(FEditorViewportClient* InViewportClient, FViewport* InViewport) override;
 	virtual bool UsesTransformWidget() const override;
 	virtual bool UsesTransformWidget(UE::Widget::EWidgetMode CheckMode) const override;
 	virtual FVector GetWidgetLocation() const override;
@@ -54,8 +56,12 @@ private:
 	/** Delegate called when the origin is modified from the editor gizmo */
 	FOnOriginValueChanged OnOriginValueChanged;
 
-	/** Used to tell if the gizmo as moved, and if the editor hit proxies need to be invalidated as a result */
+	/** Used to tell if the gizmo has moved, and if the editor hit proxies need to be invalidated as a result */
 	mutable TOptional<FVector> CachedLocation;
+
+	/** Caches the transform space to use for editing/input.
+	 *  Updates to the channel data aren't reflected in time for the UI, so keeping the preview space up-to-date prevents the gizmo from flickering. */
+	TOptional<FMatrix> PreviewCoordinateSpace;
 
 	const TArray<FName> IncompatibleEditorModes = TArray<FName>({ "EditMode.ControlRig", "EM_Landscape" });
 };
