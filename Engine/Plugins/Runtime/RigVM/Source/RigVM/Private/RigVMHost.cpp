@@ -1204,10 +1204,10 @@ TArray<const UObject*> URigVMHost::GetUserDefinedDependencies(const TArray<const
 		for (const TRigVMTypeIndex& TypeIndex : TypeIndices)
 		{
 			const FRigVMTemplateArgumentType& Type = Registry.GetType(TypeIndex);
-			if (Cast<UUserDefinedStruct>(Type.CPPTypeObject) ||
-				Cast<UUserDefinedEnum>(Type.CPPTypeObject))
+			if (Cast<UUserDefinedStruct>(Type.GetTypeObject()) ||
+				Cast<UUserDefinedEnum>(Type.GetTypeObject()))
 			{
-				Dependencies.AddUnique(Type.CPPTypeObject);
+				Dependencies.AddUnique(Type.GetTypeObject());
 			}
 		}
 	}

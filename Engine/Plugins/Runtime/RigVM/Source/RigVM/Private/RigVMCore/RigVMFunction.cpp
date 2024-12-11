@@ -153,7 +153,7 @@ const UScriptStruct* FRigVMFunction::GetExecuteContextStruct(bool bLockRegistry)
 		if(Struct->GetStringMetaDataHierarchical(FRigVMStruct::ExecuteContextName, &ExecuteContextName))
 		{
 			const FRigVMTemplateArgumentType& Type = FRigVMRegistry_RWLock::Get().FindTypeFromCPPType(ExecuteContextName, bLockRegistry);
-			if(const UScriptStruct* ExecuteContextStruct = Cast<UScriptStruct>(Type.CPPTypeObject))
+			if(const UScriptStruct* ExecuteContextStruct = Cast<UScriptStruct>(Type.GetTypeObject()))
 			{
 				return ExecuteContextStruct;
 			}

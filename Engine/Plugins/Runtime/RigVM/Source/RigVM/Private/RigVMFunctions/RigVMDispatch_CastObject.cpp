@@ -73,9 +73,9 @@ FString FRigVMDispatch_CastObject::GetNodeTitle(const FRigVMTemplateTypeMap& InT
 				const FRigVMTemplateArgumentType& ValueType = Registry.GetType(ValueTypeIndex);
 				const FRigVMTemplateArgumentType& ResultType = Registry.GetType(ResultTypeIndex);
 				static const FString Prefix = TEXT("Cast to ");
-				if(ValueType.CPPTypeObject && ResultType.CPPTypeObject)
+				if(ValueType.GetTypeObject() && ResultType.GetTypeObject())
 				{
-					return Prefix + ResultType.CPPTypeObject->GetName();
+					return Prefix + ResultType.GetTypeObject()->GetName();
 				}
 			}
 		}
@@ -92,9 +92,9 @@ FText FRigVMDispatch_CastObject::GetNodeTooltip(const FRigVMTemplateTypeMap& InT
 		const FRigVMRegistry& Registry = FRigVMRegistry::Get();
 		const FRigVMTemplateArgumentType& ValueType = Registry.GetType(*ValueTypeIndexPtr);
 		const FRigVMTemplateArgumentType& ResultType = Registry.GetType(*ResultTypeIndexPtr);
-		if(ValueType.CPPTypeObject && ValueType.CPPTypeObject->IsA<UClass>() && ResultType.CPPTypeObject && ResultType.CPPTypeObject->IsA<UClass>())
+		if(ValueType.GetTypeObject() && ValueType.GetTypeObject()->IsA<UClass>() && ResultType.GetTypeObject() && ResultType.GetTypeObject()->IsA<UClass>())
 		{
-			return FText::Format(LOCTEXT("CastToolTipFormat", "Cast from {0} to {1}"), CastChecked<UClass>(ValueType.CPPTypeObject)->GetDisplayNameText(), CastChecked<UClass>(ResultType.CPPTypeObject)->GetDisplayNameText());
+			return FText::Format(LOCTEXT("CastToolTipFormat", "Cast from {0} to {1}"), CastChecked<UClass>(ValueType.GetTypeObject())->GetDisplayNameText(), CastChecked<UClass>(ResultType.GetTypeObject())->GetDisplayNameText());
 		}
 	}
 

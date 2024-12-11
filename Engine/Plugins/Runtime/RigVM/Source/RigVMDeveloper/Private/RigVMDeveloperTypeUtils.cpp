@@ -47,9 +47,9 @@ FRigVMExternalVariable RigVMTypeUtils::ExternalVariableFromRigVMVariableDescript
 FEdGraphPinType RigVMTypeUtils::PinTypeFromTypeIndex(const TRigVMTypeIndex& InTypeIndex)
 {
 	const FRigVMTemplateArgumentType& Type = FRigVMRegistry::Get().GetType(InTypeIndex);
-	if(Type.CPPType.IsValid())
+	if(Type.GetType().IsValid())
 	{
-		return PinTypeFromCPPType(Type.CPPType, Type.CPPTypeObject);
+		return PinTypeFromCPPType(Type.GetTypeFName(), const_cast<UObject*>(Type.GetTypeObject()));
 	}
 	return FEdGraphPinType();
 }
@@ -68,31 +68,39 @@ FEdGraphPinType RigVMTypeUtils::PinTypeFromCPPType(const FName& InCPPType, UObje
 		PinType.ContainerType = EPinContainerType::Array;
 	}
 
-	if (BaseCPPType == BoolTypeName)
+	if (BaseCPPType == TypeName::Bool)
 	{
 		PinType.PinCategory = UEdGraphSchema_K2::PC_Boolean;
 	}
-	else if (BaseCPPType == Int32TypeName)
+	else if (BaseCPPType == TypeName::Int32)
 	{
 		PinType.PinCategory = UEdGraphSchema_K2::PC_Int;
 	}
-	else if (BaseCPPType == FloatTypeName)
+	else if (BaseCPPType == TypeName::Int64)
+	{
+		PinType.PinCategory = UEdGraphSchema_K2::PC_Int64;
+	}
+	else if (BaseCPPType == TypeName::Float)
 	{
 		PinType.PinCategory = UEdGraphSchema_K2::PC_Real;
 		PinType.PinSubCategory = UEdGraphSchema_K2::PC_Float;
 	}
-	else if (BaseCPPType == DoubleTypeName)
+	else if (BaseCPPType == TypeName::Double)
 	{
 		PinType.PinCategory = UEdGraphSchema_K2::PC_Real;
 		PinType.PinSubCategory = UEdGraphSchema_K2::PC_Double;
 	}
-	else if (BaseCPPType == FNameTypeName)
+	else if (BaseCPPType == TypeName::FName)
 	{
 		PinType.PinCategory = UEdGraphSchema_K2::PC_Name;
 	}
-	else if (BaseCPPType == FStringTypeName)
+	else if (BaseCPPType == TypeName::FString)
 	{
 		PinType.PinCategory = UEdGraphSchema_K2::PC_String;
+	}
+	else if (BaseCPPType == TypeName::FText)
+	{
+		PinType.PinCategory = UEdGraphSchema_K2::PC_Text;
 	}
 	else if (Cast<UScriptStruct>(InCPPTypeObject))
 	{
@@ -120,31 +128,39 @@ FEdGraphPinType RigVMTypeUtils::PinTypeFromExternalVariable(const FRigVMExternal
 	PinType.ResetToDefaults();
 	PinType.PinCategory = NAME_None;
 
-	if (InExternalVariable.TypeName == BoolTypeName)
+	if (InExternalVariable.TypeName == TypeName::Bool)
 	{
 		PinType.PinCategory = UEdGraphSchema_K2::PC_Boolean;
 	}
-	else if (InExternalVariable.TypeName == Int32TypeName)
+	else if (InExternalVariable.TypeName == TypeName::Int32)
 	{
 		PinType.PinCategory = UEdGraphSchema_K2::PC_Int;
 	}
-	else if (InExternalVariable.TypeName == FloatTypeName)
+	else if (InExternalVariable.TypeName == TypeName::Int64)
+	{
+		PinType.PinCategory = UEdGraphSchema_K2::PC_Int64;
+	}
+	else if (InExternalVariable.TypeName == TypeName::Float)
 	{
 		PinType.PinCategory = UEdGraphSchema_K2::PC_Real;
 		PinType.PinSubCategory = UEdGraphSchema_K2::PC_Float;
 	}
-	else if (InExternalVariable.TypeName == DoubleTypeName)
+	else if (InExternalVariable.TypeName == TypeName::Double)
 	{
 		PinType.PinCategory = UEdGraphSchema_K2::PC_Real;
 		PinType.PinSubCategory = UEdGraphSchema_K2::PC_Double;
 	}
-	else if (InExternalVariable.TypeName == FNameTypeName)
+	else if (InExternalVariable.TypeName == TypeName::FName)
 	{
 		PinType.PinCategory = UEdGraphSchema_K2::PC_Name;
 	}
-	else if (InExternalVariable.TypeName == FStringTypeName)
+	else if (InExternalVariable.TypeName == TypeName::FString)
 	{
 		PinType.PinCategory = UEdGraphSchema_K2::PC_String;
+	}
+	else if (InExternalVariable.TypeName == TypeName::FText)
+	{
+		PinType.PinCategory = UEdGraphSchema_K2::PC_Text;
 	}
 	else if (Cast<UScriptStruct>(InExternalVariable.TypeObject))
 	{
@@ -192,31 +208,39 @@ FEdGraphPinType RigVMTypeUtils::PinTypeFromRigVMVariableDescription(
 		PinType.ContainerType = EPinContainerType::None;
 	}
 
-	if (CurrentCPPType == BoolType)
+	if (CurrentCPPType == TypeString::Bool)
 	{
 		PinType.PinCategory = UEdGraphSchema_K2::PC_Boolean;
 	}
-	else if (CurrentCPPType == Int32Type)
+	else if (CurrentCPPType == TypeString::Int32)
 	{
 		PinType.PinCategory = UEdGraphSchema_K2::PC_Int;
 	}
-	else if (CurrentCPPType == FloatType)
+	else if (CurrentCPPType == TypeString::Int64)
+	{
+		PinType.PinCategory = UEdGraphSchema_K2::PC_Int64;
+	}
+	else if (CurrentCPPType == TypeString::Float)
 	{
 		PinType.PinCategory = UEdGraphSchema_K2::PC_Real;
 		PinType.PinSubCategory = UEdGraphSchema_K2::PC_Float;
 	}
-	else if (CurrentCPPType == DoubleType)
+	else if (CurrentCPPType == TypeString::Double)
 	{
 		PinType.PinCategory = UEdGraphSchema_K2::PC_Real;
 		PinType.PinSubCategory = UEdGraphSchema_K2::PC_Double;
 	}
-	else if (CurrentCPPType == FNameType)
+	else if (CurrentCPPType == TypeString::FName)
 	{
 		PinType.PinCategory = UEdGraphSchema_K2::PC_Name;
 	}
-	else if (CurrentCPPType == FStringType)
+	else if (CurrentCPPType == TypeString::FString)
 	{
 		PinType.PinCategory = UEdGraphSchema_K2::PC_String;
+	}
+	else if (CurrentCPPType == TypeString::FText)
+	{
+		PinType.PinCategory = UEdGraphSchema_K2::PC_Text;
 	}
 	else if (Cast<UScriptStruct>(InVariableDescription.CPPTypeObject))
 	{
@@ -347,21 +371,25 @@ bool RigVMTypeUtils::CPPTypeFromPinType(const FEdGraphPinType& InPinType, FStrin
 	*OutCPPTypeObject = nullptr;
 	if (InPinType.PinCategory == UEdGraphSchema_K2::PC_Boolean)
 	{
-		OutCPPType = Prefix + BoolType + Suffix;
+		OutCPPType = Prefix + TypeString::Bool + Suffix;
 	}
 	else if (InPinType.PinCategory == UEdGraphSchema_K2::PC_Int)
 	{
-		OutCPPType = Prefix + Int32Type + Suffix;
+		OutCPPType = Prefix + TypeString::Int32 + Suffix;
+	}
+	else if (InPinType.PinCategory == UEdGraphSchema_K2::PC_Int64)
+	{
+		OutCPPType = Prefix + TypeString::Int64 + Suffix;
 	}
 	else if (InPinType.PinCategory == UEdGraphSchema_K2::PC_Real)
 	{
 		if (InPinType.PinSubCategory == UEdGraphSchema_K2::PC_Float)
 		{
-			OutCPPType = Prefix + FloatType + Suffix;
+			OutCPPType = Prefix + TypeString::Float + Suffix;
 		}
 		else if (InPinType.PinSubCategory == UEdGraphSchema_K2::PC_Double)
 		{
-			OutCPPType = Prefix + DoubleType + Suffix;
+			OutCPPType = Prefix + TypeString::Double + Suffix;
 		}
 		else
 		{
@@ -370,19 +398,23 @@ bool RigVMTypeUtils::CPPTypeFromPinType(const FEdGraphPinType& InPinType, FStrin
 	}
 	else if (InPinType.PinCategory == UEdGraphSchema_K2::PC_Float)
 	{
-		OutCPPType = Prefix + FloatType + Suffix;
+		OutCPPType = Prefix + TypeString::Float + Suffix;
 	}
 	else if (InPinType.PinCategory == UEdGraphSchema_K2::PC_Double)
 	{
-		OutCPPType = Prefix + DoubleType + Suffix;
+		OutCPPType = Prefix + TypeString::Double + Suffix;
 	}
 	else if (InPinType.PinCategory == UEdGraphSchema_K2::PC_Name)
 	{
-		OutCPPType = Prefix + FNameType + Suffix;
+		OutCPPType = Prefix + TypeString::FName + Suffix;
 	}
 	else if (InPinType.PinCategory == UEdGraphSchema_K2::PC_String)
 	{
-		OutCPPType = Prefix + FStringType + Suffix;
+		OutCPPType = Prefix + TypeString::FString + Suffix;
+	}
+	else if (InPinType.PinCategory == UEdGraphSchema_K2::PC_Text)
+	{
+		OutCPPType = Prefix + TypeString::FText + Suffix;
 	}
 	else if (InPinType.PinCategory == UEdGraphSchema_K2::PC_Struct)
 	{
@@ -412,7 +444,7 @@ bool RigVMTypeUtils::CPPTypeFromPinType(const FEdGraphPinType& InPinType, FStrin
 		}
 		else
 		{
-			OutCPPType = Prefix + UInt8Type + Suffix;
+			OutCPPType = Prefix + TypeString::UInt8 + Suffix;
 		}
 	}
 	else
@@ -479,29 +511,49 @@ bool RigVMTypeUtils::CPPTypeFromExternalVariable(const FRigVMExternalVariable& I
 	}
 
 	*OutCPPTypeObject = nullptr;
-	if (InExternalVariable.TypeName == BoolTypeName)
+	if (InExternalVariable.TypeName == TypeName::Bool)
 	{
-		OutCPPType = Prefix + BoolType + Suffix;
+		OutCPPType = Prefix + TypeString::Bool + Suffix;
 	}
-	else if (InExternalVariable.TypeName == Int32TypeName)
+	else if (InExternalVariable.TypeName == TypeName::Int32)
 	{
-		OutCPPType = Prefix + Int32Type + Suffix;
+		OutCPPType = Prefix + TypeString::Int32 + Suffix;
 	}
-	else if (InExternalVariable.TypeName == FloatTypeName)
+	else if (InExternalVariable.TypeName == TypeName::Int64)
 	{
-		OutCPPType = Prefix + FloatType + Suffix;
+		OutCPPType = Prefix + TypeString::Int64 + Suffix;
 	}
-	else if (InExternalVariable.TypeName == DoubleTypeName)
+	else if (InExternalVariable.TypeName == TypeName::UInt8)
 	{
-		OutCPPType = Prefix + DoubleType + Suffix;
+		OutCPPType = Prefix + TypeString::UInt8 + Suffix;
 	}
-	else if (InExternalVariable.TypeName == FNameTypeName)
+	else if (InExternalVariable.TypeName == TypeName::UInt32)
 	{
-		OutCPPType = Prefix + FNameType + Suffix;
+		OutCPPType = Prefix + TypeString::UInt32 + Suffix;
 	}
-	else if (InExternalVariable.TypeName == FStringTypeName)
+	else if (InExternalVariable.TypeName == TypeName::UInt64)
 	{
-		OutCPPType = Prefix + FStringType + Suffix;
+		OutCPPType = Prefix + TypeString::UInt64 + Suffix;
+	}
+	else if (InExternalVariable.TypeName == TypeName::Float)
+	{
+		OutCPPType = Prefix + TypeString::Float + Suffix;
+	}
+	else if (InExternalVariable.TypeName == TypeName::Double)
+	{
+		OutCPPType = Prefix + TypeString::Double + Suffix;
+	}
+	else if (InExternalVariable.TypeName == TypeName::FName)
+	{
+		OutCPPType = Prefix + TypeString::FName + Suffix;
+	}
+	else if (InExternalVariable.TypeName == TypeName::FString)
+	{
+		OutCPPType = Prefix + TypeString::FString + Suffix;
+	}
+	else if (InExternalVariable.TypeName == TypeName::FText)
+	{
+		OutCPPType = Prefix + TypeString::FText + Suffix;
 	}
 	else if (UScriptStruct* Struct = Cast<UScriptStruct>(InExternalVariable.TypeObject))
 	{
@@ -559,8 +611,8 @@ bool RigVMTypeUtils::AreCompatible(const FEdGraphPinType& InTypeA, const FEdGrap
 	// Every other case is evaluated by UEdGraphSchema_K2::ArePinTypesCompatible
 	if (SubPinTypeA.ContainerType == SubPinTypeB.ContainerType)
 	{
-		if ((SubPinTypeA.PinCategory == FloatTypeName && SubPinTypeB.PinCategory == DoubleTypeName) ||
-			(SubPinTypeA.PinCategory == DoubleTypeName && SubPinTypeB.PinCategory == FloatTypeName))
+		if ((SubPinTypeA.PinCategory == TypeName::Float && SubPinTypeB.PinCategory == TypeName::Double) ||
+			(SubPinTypeA.PinCategory == TypeName::Double && SubPinTypeB.PinCategory == TypeName::Float))
 		{
 			return true;
 		}
@@ -685,7 +737,7 @@ const FLazyName& RigVMTypeUtils::GetCastTemplateNotation()
 
 FText RigVMTypeUtils::GetDisplayTextForArgumentType(const FRigVMTemplateArgumentType& InType)
 {
-	if(UObject* CPPTypeObject = InType.CPPTypeObject)
+	if(const UObject* CPPTypeObject = InType.GetTypeObject())
 	{
 		if (const UClass* Class = Cast<UClass>(CPPTypeObject))
 		{
@@ -702,7 +754,7 @@ FText RigVMTypeUtils::GetDisplayTextForArgumentType(const FRigVMTemplateArgument
 	}
 	else
 	{
-		FString CPPType = InType.CPPType.ToString();
+		FString CPPType = InType.GetTypeString();
 		if(IsArrayType(CPPType))
 		{
 			CPPType = BaseTypeFromArrayType(CPPType);
@@ -713,26 +765,31 @@ FText RigVMTypeUtils::GetDisplayTextForArgumentType(const FRigVMTemplateArgument
 		static const FText Int32Label = LOCTEXT("Int32Label", "Integer");
 		static const FText FNameLabel = LOCTEXT("FNameLabel", "Name");
 		static const FText FStringLabel = LOCTEXT("FStringLabel", "String");
+		static const FText FTextLabel = LOCTEXT("FTextLabel", "Text");
 
-		if(CPPType == BoolType)
+		if(CPPType == TypeString::Bool)
 		{
 			return BoolLabel;
 		}
-		if(CPPType == FloatType || CPPType == DoubleType)
+		if(CPPType == TypeString::Float || CPPType == TypeString::Double)
 		{
 			return FloatLabel;
 		}
-		if(CPPType == Int32Type)
+		if(CPPType == TypeString::Int32)
 		{
 			return Int32Label;
 		}
-		if(CPPType == FNameType)
+		if(CPPType == TypeString::FName)
 		{
 			return FNameLabel;
 		}
-		if(CPPType == FStringType)
+		if(CPPType == TypeString::FString)
 		{
 			return FStringLabel;
+		}
+		if(CPPType == TypeString::FText)
+		{
+			return FTextLabel;
 		}
 
 		return FText::FromString(CPPType);

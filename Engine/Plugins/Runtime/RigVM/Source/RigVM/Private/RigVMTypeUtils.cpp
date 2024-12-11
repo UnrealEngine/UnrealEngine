@@ -18,21 +18,52 @@ namespace RigVMTypeUtils
 	TRigVMTypeIndex TypeIndex::Bool = INDEX_NONE;	
 	TRigVMTypeIndex TypeIndex::Float = INDEX_NONE;	
 	TRigVMTypeIndex TypeIndex::Double = INDEX_NONE;	
-	TRigVMTypeIndex TypeIndex::Int32 = INDEX_NONE;	
+	TRigVMTypeIndex TypeIndex::Int32 = INDEX_NONE;
+	TRigVMTypeIndex TypeIndex::Int64 = INDEX_NONE;
 	TRigVMTypeIndex TypeIndex::UInt32 = INDEX_NONE;	
+	TRigVMTypeIndex TypeIndex::UInt64 = INDEX_NONE;	
 	TRigVMTypeIndex TypeIndex::UInt8 = INDEX_NONE;	
 	TRigVMTypeIndex TypeIndex::FName = INDEX_NONE;	
 	TRigVMTypeIndex TypeIndex::FString = INDEX_NONE;
+	TRigVMTypeIndex TypeIndex::FText = INDEX_NONE;
 	TRigVMTypeIndex TypeIndex::WildCard = INDEX_NONE;	
 	TRigVMTypeIndex TypeIndex::BoolArray = INDEX_NONE;	
 	TRigVMTypeIndex TypeIndex::FloatArray = INDEX_NONE;	
 	TRigVMTypeIndex TypeIndex::DoubleArray = INDEX_NONE;	
 	TRigVMTypeIndex TypeIndex::Int32Array = INDEX_NONE;	
-	TRigVMTypeIndex TypeIndex::UInt32Array = INDEX_NONE;	
+	TRigVMTypeIndex TypeIndex::Int64Array = INDEX_NONE;	
 	TRigVMTypeIndex TypeIndex::UInt8Array = INDEX_NONE;	
+	TRigVMTypeIndex TypeIndex::UInt32Array = INDEX_NONE;	
+	TRigVMTypeIndex TypeIndex::UInt64Array = INDEX_NONE;	
 	TRigVMTypeIndex TypeIndex::FNameArray = INDEX_NONE;	
-	TRigVMTypeIndex TypeIndex::FStringArray = INDEX_NONE;	
-	TRigVMTypeIndex TypeIndex::WildCardArray = INDEX_NONE;	
+	TRigVMTypeIndex TypeIndex::FStringArray = INDEX_NONE;
+	TRigVMTypeIndex TypeIndex::FTextArray = INDEX_NONE;
+	TRigVMTypeIndex TypeIndex::WildCardArray = INDEX_NONE;
+
+	FRigVMType Types::Bool;
+	FRigVMType Types::Float;
+	FRigVMType Types::Double;
+	FRigVMType Types::Int32;
+	FRigVMType Types::Int64;
+	FRigVMType Types::UInt8;
+	FRigVMType Types::UInt32;
+	FRigVMType Types::UInt64;
+	FRigVMType Types::FName;
+	FRigVMType Types::FString;
+	FRigVMType Types::FText;
+	FRigVMType Types::WildCard;
+	FRigVMType Types::BoolArray;
+	FRigVMType Types::FloatArray;
+	FRigVMType Types::DoubleArray;
+	FRigVMType Types::Int32Array;
+	FRigVMType Types::Int64Array;
+	FRigVMType Types::UInt8Array;
+	FRigVMType Types::UInt32Array;
+	FRigVMType Types::UInt64Array;
+	FRigVMType Types::FNameArray;
+	FRigVMType Types::FStringArray;
+	FRigVMType Types::FTextArray;
+	FRigVMType Types::WildCardArray;
 }
 
 UObject* RigVMTypeUtils::UserDefinedTypeFromCPPType(FString& InOutCPPType, const FRigVMUserDefinedTypeResolver* InTypeResolver)

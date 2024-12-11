@@ -95,7 +95,7 @@ FLinearColor SRigVMGraphChangePinType::GetBindingColor() const
 	if(Types.Num() > 0)
 	{
 		const FRigVMTemplateArgumentType Type = FRigVMRegistry::Get().GetType(Types[0]);
-		const FEdGraphPinType PinType = RigVMTypeUtils::PinTypeFromCPPType(Type.CPPType, Type.CPPTypeObject);
+		const FEdGraphPinType PinType = RigVMTypeUtils::PinTypeFromCPPType(Type.GetTypeFName(), Type.GetTypeObject());
 		const URigVMEdGraphSchema* Schema = GetDefault<URigVMEdGraphSchema>();
 		return Schema->GetPinTypeColor(PinType);
 	}
@@ -212,21 +212,21 @@ void SRigVMGraphChangePinType::FillPinTypeMenu(FMenuBuilder& MenuBuilder)
 		{
 			const TRigVMTypeIndex& TypeIndex = SortedTypes[SortedIndex].Key;
 			const FRigVMTemplateArgumentType Type = FRigVMRegistry::Get().GetType(TypeIndex);
-			if (Type.CPPTypeObject != nullptr && !IsValid(Type.CPPTypeObject))
+			if (Type.GetTypeObject() != nullptr && !IsValid(Type.GetTypeObject()))
 			{
 				continue;
 			}
 			
-			const FEdGraphPinType PinType = RigVMTypeUtils::PinTypeFromCPPType(Type.CPPType, Type.CPPTypeObject);
+			const FEdGraphPinType PinType = RigVMTypeUtils::PinTypeFromCPPType(Type.GetTypeFName(), Type.GetTypeObject());
 
-			if(bHasAllTypes && Type.CPPTypeObject)
+			if(bHasAllTypes && Type.GetTypeObject())
 			{
-				if(Type.CPPTypeObject->IsA<UEnum>())
+				if(Type.GetTypeObject()->IsA<UEnum>())
 				{
 					continue;
 				}
 
-				if(UScriptStruct* ScriptStruct = Cast<UScriptStruct>(Type.CPPTypeObject))
+				if(UScriptStruct* ScriptStruct = Cast<UScriptStruct>(Type.GetTypeObject()))
 				{
 					const FRigVMTemplateArgumentType MathType(*RigVMTypeUtils::GetUniqueStructTypeName(ScriptStruct), ScriptStruct);
 					const TRigVMTypeIndex MathTypeIndex = FRigVMRegistry::Get().GetTypeIndex(MathType);
@@ -238,7 +238,7 @@ void SRigVMGraphChangePinType::FillPinTypeMenu(FMenuBuilder& MenuBuilder)
 				}
 			}
 
-			if(UScriptStruct* ScriptStruct = Cast<UScriptStruct>(Type.CPPTypeObject))
+			if(UScriptStruct* ScriptStruct = Cast<UScriptStruct>(Type.GetTypeObject()))
 			{
 				if(ScriptStruct->IsChildOf(FRigVMExecuteContext::StaticStruct()))
 				{

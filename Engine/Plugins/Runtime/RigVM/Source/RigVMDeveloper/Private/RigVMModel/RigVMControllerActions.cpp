@@ -1395,7 +1395,7 @@ bool FRigVMSetPinDefaultValueAction::Undo()
 		// strings and wildcards allow to set an empty default
 		if(const URigVMPin* Pin = GetController()->GetGraph()->FindPin(PinPath))
 		{
-			if((Pin->GetCPPType() != RigVMTypeUtils::FStringType) &&
+			if((Pin->GetCPPType() != RigVMTypeUtils::TypeString::FString) &&
 				!Pin->IsWildCard())
 			{
 				return true;
@@ -1419,7 +1419,7 @@ bool FRigVMSetPinDefaultValueAction::Redo()
 		// strings and wildcards allow to set an empty default
 		if(const URigVMPin* Pin = GetController()->GetGraph()->FindPin(PinPath))
 		{
-			if(Pin->GetCPPType() == RigVMTypeUtils::FStringType)
+			if(Pin->GetCPPType() == RigVMTypeUtils::TypeString::FString)
 			{
 				bIsValidDefaultValue = true;
 			}

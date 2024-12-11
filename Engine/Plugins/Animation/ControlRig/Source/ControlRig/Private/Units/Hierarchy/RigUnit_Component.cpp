@@ -18,9 +18,9 @@ bool FRigDispatch_ComponentBase::IsTypeSupported(const TRigVMTypeIndex& InTypeIn
 	const FRigVMRegistry_NoLock& Registry = FRigVMRegistry_NoLock::GetForRead();
 	const FRigVMTemplateArgumentType& InType = Registry.GetType_NoLock(InTypeIndex);
 
-	if (IsValid(InType.CPPTypeObject))
+	if (IsValid(InType.GetTypeObject()))
 	{
-		if (const UScriptStruct* ScriptStruct = Cast<UScriptStruct>(InType.CPPTypeObject))
+		if (const UScriptStruct* ScriptStruct = Cast<UScriptStruct>(InType.GetTypeObject()))
 		{
 			return ScriptStruct != FRigBaseComponent::StaticStruct() &&
 				ScriptStruct->IsChildOf(FRigBaseComponent::StaticStruct());

@@ -93,7 +93,7 @@ void IRigVMExternalDependencyManager::CollectExternalDependencies(TArray<FRigVME
 				const FRigVMTemplateArgumentType& ArgumentType = Registry.FindTypeFromCPPType(Argument.Type);
 				if(ArgumentType.IsValid())
 				{
-					CollectExternalDependenciesForCPPTypeObject(OutDependencies, InCategory, ArgumentType.CPPTypeObject.Get());
+					CollectExternalDependenciesForCPPTypeObject(OutDependencies, InCategory, ArgumentType.GetTypeObject());
 				}
 			}
 		}

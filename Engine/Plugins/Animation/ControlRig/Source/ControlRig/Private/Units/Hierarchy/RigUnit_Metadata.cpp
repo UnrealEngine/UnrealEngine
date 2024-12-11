@@ -25,13 +25,13 @@ FString FRigDispatch_MetadataBase::GetNodeTitle(const FRigVMTemplateTypeMap& InT
 		{
 			const FRigVMTemplateArgumentType& ValueType = FRigVMRegistry::Get().GetType(ValueTypeIndex);
 			FString ValueName;
-			if(ValueType.CPPTypeObject == FRigElementKey::StaticStruct())
+			if(ValueType.GetTypeObject() == FRigElementKey::StaticStruct())
 			{
 				ValueName = ItemArgName.ToString();
 			}
-			else if(ValueType.CPPTypeObject)
+			else if(ValueType.GetTypeObject())
 			{
-				ValueName = ValueType.CPPTypeObject->GetName();
+				ValueName = ValueType.GetTypeObject()->GetName();
 			}
 			else if(ValueTypeIndex == RigVMTypeUtils::TypeIndex::FName)
 			{

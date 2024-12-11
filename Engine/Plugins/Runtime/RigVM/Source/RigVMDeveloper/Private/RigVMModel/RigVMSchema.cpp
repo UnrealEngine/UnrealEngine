@@ -27,7 +27,7 @@ bool URigVMSchema::SupportsType(URigVMController* InController, TRigVMTypeIndex 
 	// filter out incompatible execute types
 	if(Registry->IsExecuteType(InTypeIndex))
 	{
-		const UStruct* Struct = CastChecked<UStruct>(Registry->GetType(InTypeIndex).CPPTypeObject);
+		const UStruct* Struct = CastChecked<UStruct>(Registry->GetType(InTypeIndex).GetTypeObject());
 		if(!ValidExecuteContextStructs.Contains(Struct))
 		{
 			static constexpr TCHAR Format[] = TEXT("ExecuteContext struct '%s' is not supported.");
@@ -56,7 +56,7 @@ bool URigVMSchema::SupportsUnitFunction(URigVMController* InController, const FR
 		{
 			if(!SupportsType(InController, ArgumentType))
 			{
-				const FString CPPTypeString = Registry->GetType(ArgumentType).CPPType.ToString();
+				const FString CPPTypeString = Registry->GetType(ArgumentType).GetTypeString();
 				static constexpr TCHAR Format[] = TEXT("Unit function '%s' is not supported since type '%s' is not supported.");
 				InController->ReportErrorf(Format, *InUnitFunction->GetName(), *CPPTypeString);
 				return false;
@@ -108,7 +108,7 @@ bool URigVMSchema::SupportsTemplate(URigVMController* InController, const FRigVM
 			const TRigVMTypeIndex& TypeIndex = InTemplate->GetExecuteArgument(Index, DispatchContext)->TypeIndex;
 			if(!SupportsType(InController, TypeIndex))
 			{
-				const FString CPPTypeString = Registry->GetType(TypeIndex).CPPType.ToString();
+				const FString CPPTypeString = Registry->GetType(TypeIndex).GetTypeString();
 				static constexpr TCHAR Format[] = TEXT("Template '%s' is not supported since type '%s' is not supported.");
 				InController->ReportErrorf(Format, *InTemplate->GetNotation().ToString(), *CPPTypeString);
 				return false;
