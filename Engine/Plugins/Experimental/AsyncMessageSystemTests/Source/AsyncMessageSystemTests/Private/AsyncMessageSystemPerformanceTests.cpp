@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AsyncMessageSystemPerformanceTests.h"
-#include "AsyncMessageSystemTests.h"
 #include "AsyncMessageHandle.h"
 #include "AsyncMessageSystemBase.h"
 #include "Misc/AutomationTest.h"
