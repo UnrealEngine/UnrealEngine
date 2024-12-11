@@ -825,14 +825,96 @@ void UModelingToolsEditorMode::Enter()
 		RegisterSelectionMode(UGeometrySelectionManager::EMeshTopologyMode::Polygroup, UGeometrySelectionManager::EGeometryElementType::Edge, ToolManagerCommands.MeshSelectionModeAction_GroupEdges);
 	}
 
+	// Register Drag Modes
+	
+	auto MakeDragModeOptionAction = [this](EModelingSelectionInteraction_DragMode DragMode)
+	{
+		return FUIAction(
+			FExecuteAction::CreateLambda([this, DragMode]
+			{
+				SelectionInteraction->SetActiveDragMode(DragMode);
+				UModelingToolsModeCustomizationSettings* ModelingEditorSettings = GetMutableDefault<UModelingToolsModeCustomizationSettings>();
+				ModelingEditorSettings->LastMeshSelectionDragMode = static_cast<int>(DragMode);
+				ModelingEditorSettings->SaveConfig();
+			}),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateLambda([this, DragMode]()
+			{
+				return SelectionInteraction->GetActiveDragMode() == DragMode;
+			}));
+	};
+	
+	const TSharedRef<FUICommandList>& CommandList = Toolkit->GetToolkitCommands();
+
+	// map drag mode commands
+	CommandList->MapAction(ToolManagerCommands.SelectionDragMode_None,
+		MakeDragModeOptionAction(EModelingSelectionInteraction_DragMode::NoDragInteraction));
+	CommandList->MapAction(ToolManagerCommands.SelectionDragMode_Path,
+		MakeDragModeOptionAction(EModelingSelectionInteraction_DragMode::PathInteraction));
+
+	// Register Selection Mesh Types
+
+	FUIAction ToggleVolumesAction(
+		FExecuteAction::CreateLambda([this]
+		{
+			bEnableVolumeElementSelection = !bEnableVolumeElementSelection;
+
+			UModelingToolsModeCustomizationSettings* ModelingEditorSettings = GetMutableDefault<UModelingToolsModeCustomizationSettings>();
+			ModelingEditorSettings->bLastMeshSelectionVolumeToggle = bEnableVolumeElementSelection;
+		}),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateLambda([this]()
+		{
+			return bEnableVolumeElementSelection;
+		}));
+	FUIAction ToggleStaticMeshesAction(
+		FExecuteAction::CreateLambda([this]
+		{	bEnableStaticMeshElementSelection = !bEnableStaticMeshElementSelection;
+
+			UModelingToolsModeCustomizationSettings* ModelingEditorSettings = GetMutableDefault<UModelingToolsModeCustomizationSettings>();
+			ModelingEditorSettings->bLastMeshSelectionStaticMeshToggle = bEnableStaticMeshElementSelection;
+		}),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateLambda([this]()
+		{
+			return bEnableStaticMeshElementSelection;
+		}));
+	
+	// map selection mesh type commands
+	CommandList->MapAction(ToolManagerCommands.SelectionMeshTypes_Volumes, ToggleVolumesAction);
+	CommandList->MapAction(ToolManagerCommands.SelectionMeshTypes_StaticMeshes, ToggleStaticMeshesAction);
+
+	// Register Frame Modes
+
+	auto ToggleFromGeometryAction = [this](EModelingSelectionInteraction_LocalFrameMode LocalFrameMode)
+	{
+		return FUIAction(
+			FExecuteAction::CreateLambda([this, LocalFrameMode]
+			{
+				SelectionInteraction->SetLocalFrameMode(LocalFrameMode);
+				UModelingToolsModeCustomizationSettings* ModelingEditorSettings = GetMutableDefault<UModelingToolsModeCustomizationSettings>();
+				ModelingEditorSettings->LastMeshSelectionLocalFrameMode = static_cast<int>(LocalFrameMode);
+				ModelingEditorSettings->SaveConfig();
+			}),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateLambda([this, LocalFrameMode]()
+			{
+				return (SelectionInteraction->GetLocalFrameMode() == LocalFrameMode);
+			}));
+	};
+	
+	CommandList->MapAction(ToolManagerCommands.SelectionLocalFrameMode_Geometry,
+		ToggleFromGeometryAction(EModelingSelectionInteraction_LocalFrameMode::FromGeometry));
+	CommandList->MapAction(ToolManagerCommands.SelectionLocalFrameMode_Object,
+		ToggleFromGeometryAction( EModelingSelectionInteraction_LocalFrameMode::FromObject));
+
 	// Colors initialized here any time Modeling mode is entered
 	SelectionManager->SetSelectionColors(ModelingEditorSettings->UnselectedColor, ModelingEditorSettings->HoverOverSelectedColor, ModelingEditorSettings->HoverOverUnselectedColor, ModelingEditorSettings->GeometrySelectedColor);
 
 	// this function registers and tracks an active UGeometrySelectionEditCommand and it's associated UICommand
-	auto RegisterSelectionCommand = [&](UGeometrySelectionEditCommand* Command, TSharedPtr<FUICommandInfo> UICommand, bool bAlwaysVisible)
+	auto RegisterSelectionCommand = [this, &CommandList](UGeometrySelectionEditCommand* Command, TSharedPtr<FUICommandInfo> UICommand, bool bAlwaysVisible)
 	{
 		ModelingModeCommands.Add(Command);
-		const TSharedRef<FUICommandList>& CommandList = Toolkit->GetToolkitCommands();
 		CommandList->MapAction(UICommand,
 			FExecuteAction::CreateUObject(GetSelectionManager(), &UGeometrySelectionManager::ExecuteSelectionCommand, Command),
 			FCanExecuteAction::CreateUObject(GetSelectionManager(), &UGeometrySelectionManager::CanExecuteSelectionCommand, Command),
