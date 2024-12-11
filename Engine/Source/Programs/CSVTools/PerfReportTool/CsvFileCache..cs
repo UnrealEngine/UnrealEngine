@@ -286,7 +286,7 @@ namespace PerfReportTool
 					{
 						break;
 					}
-					string key = line[..idx].ToLowerInvariant();
+					string key = line[..idx];
 					string value = line[(idx + 1)..];
 					dict[key] = value;
 				}
