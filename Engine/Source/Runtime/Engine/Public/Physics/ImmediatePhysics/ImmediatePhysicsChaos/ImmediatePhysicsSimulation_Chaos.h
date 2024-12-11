@@ -119,7 +119,7 @@ namespace ImmediatePhysics_Chaos
 		ENGINE_API void SetSimulationSpaceSettings(
 			const Chaos::FSimulationSpaceSettings& SimulationSpaceSettings);
 
-		/** Set settings. Invalid (negative) values with leave that value unchanged from defaults */
+		/** Set settings. Invalid (negative) values will leave that value unchanged from defaults */
 		ENGINE_API void SetSolverSettings(
 			const FReal FixedDt,
 			const FReal CullDistance,
@@ -129,6 +129,11 @@ namespace ImmediatePhysics_Chaos
 			const int32 VelocityIts,
 			const int32 ProjectionIts,
 			const int32 bUseManifolds);
+
+		// Additional settings for less commonly adjusted parameters. As in SetSolverSettings,
+		// invalid (negative) values will leave that value unchanged from the default.
+		ENGINE_API void SetMaxNumRollingAverageStepTimes(
+			const int32 MaxNumRollingAverageStepTimes);
 
 		/** Explicit debug draw path if the use case needs it to happen at a point outside of the simulation **/
 		ENGINE_API void DebugDraw();

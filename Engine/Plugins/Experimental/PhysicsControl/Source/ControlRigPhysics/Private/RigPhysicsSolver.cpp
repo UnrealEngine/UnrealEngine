@@ -651,23 +651,17 @@ void FRigPhysicsSolver::StepSimulation(FRigVMExecuteContext& ExecuteContext, dou
 		SolverSettings.VelocityIterations,
 		SolverSettings.ProjectionIterations,
 		SolverSettings.bUseManifolds);
+	Simulation->SetMaxNumRollingAverageStepTimes(1);
 
 	// Other settings - would normally be static (so Danny TODO move this)
 	ChaosJointSolverSettings.bSolvePositionLast = SolverSettings.bSolveJointPositionsLast;
 	ChaosJointSolverSettings.bSortEnabled = true;
 
 	// Simulation space
-#if 0
-	// Danny TODO this requires a tweak to the API to allow the full settings to be passed in and
-	// controlled by us. That needs reviewing by physics.
 	Chaos::FSimulationSpaceSettings ChaosSimulationSpaceSettings;
 	ChaosSimulationSpaceSettings.Alpha = SimulationSpaceSettings.SpaceMovementAmount;
 	ChaosSimulationSpaceSettings.ExternalLinearEtherDrag = SimulationSpaceSettings.ExternalLinearDragV;
 	Simulation->SetSimulationSpaceSettings(ChaosSimulationSpaceSettings);
-#else
-	Simulation->SetSimulationSpaceSettings(
-		SimulationSpaceSettings.SpaceMovementAmount, SimulationSpaceSettings.ExternalLinearDragV);
-#endif
 	Simulation->UpdateSimulationSpace(
 		SimulationSpaceState.SimulationSpaceTM,
 		SimulationSpaceData.LinearVelocity,

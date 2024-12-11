@@ -354,7 +354,7 @@ namespace ImmediatePhysics_Chaos
 		Chaos::FReal FixedStepTime;
 		Chaos::FReal RollingAverageStepTime;
 		int32 NumRollingAverageStepTimes;
-		int32 MaxNumRollingAverageStepTimes;
+		int32 MaxNumRollingAverageStepTimes; // Set to 1 to disable smoothing
 
 		bool bActorsDirty;
 	};
@@ -879,6 +879,14 @@ namespace ImmediatePhysics_Chaos
 		}
 	}
 
+	void FSimulation::SetMaxNumRollingAverageStepTimes(const int32 MaxNumRollingAverageStepTimes)
+	{
+		if (MaxNumRollingAverageStepTimes >= 0)
+		{
+			Implementation->MaxNumRollingAverageStepTimes = MaxNumRollingAverageStepTimes;
+		}
+	}
+
 	void FSimulation::DebugDraw()
 	{
 #if CHAOS_DEBUG_DRAW
@@ -894,9 +902,18 @@ namespace ImmediatePhysics_Chaos
 
 	FReal FSimulation::UpdateStepTime(const FReal DeltaTime, const FReal MaxStepTime)
 	{
-		Implementation->RollingAverageStepTime = Implementation->RollingAverageStepTime + (DeltaTime - Implementation->RollingAverageStepTime) / Implementation->NumRollingAverageStepTimes;
-		Implementation->RollingAverageStepTime = FMath::Min(Implementation->RollingAverageStepTime, MaxStepTime);
-		Implementation->NumRollingAverageStepTimes = FMath::Min(Implementation->NumRollingAverageStepTimes + 1, Implementation->MaxNumRollingAverageStepTimes);
+		if (Implementation->NumRollingAverageStepTimes > 1)
+		{
+			Implementation->RollingAverageStepTime = Implementation->RollingAverageStepTime + (DeltaTime - Implementation->RollingAverageStepTime) / Implementation->NumRollingAverageStepTimes;
+			Implementation->RollingAverageStepTime = FMath::Min(Implementation->RollingAverageStepTime, MaxStepTime);
+			Implementation->NumRollingAverageStepTimes = FMath::Min(Implementation->NumRollingAverageStepTimes + 1, Implementation->MaxNumRollingAverageStepTimes);
+		}
+		else
+		{
+			// Adjust things so that if we go back to smoothing the step time, we do so gracefully
+			Implementation->NumRollingAverageStepTimes = Implementation->MaxNumRollingAverageStepTimes;
+			Implementation->RollingAverageStepTime = DeltaTime;
+		}
 		return Implementation->RollingAverageStepTime;
 	}
 
@@ -937,6 +954,7 @@ namespace ImmediatePhysics_Chaos
 			ChaosImmediate_Evolution_VelocityIterations,
 			ChaosImmediate_Evolution_ProjectionIterations,
 			ChaosImmediate_Collision_UseManifolds);
+		SetMaxNumRollingAverageStepTimes(ChaosImmediate_Evolution_DeltaTimeCount);
 
 		if (JointSolverSettings)
 		{
