@@ -123,6 +123,14 @@ bool FTransformDynamicCollection::HasChildren(int32 Index) const
 	return false;
 }
 
+bool FTransformDynamicCollection::IsCluster(int32 Index) const
+{
+	if (RestCollectionShared && RestCollectionShared->Children.IsValidIndex(Index))
+	{
+		return (RestCollectionShared->Children[Index].Num() > 0);
+	}
+	return false;
+}
 
 /*
 * FGeometryDynamicCollection (FTransformDynamicCollection)

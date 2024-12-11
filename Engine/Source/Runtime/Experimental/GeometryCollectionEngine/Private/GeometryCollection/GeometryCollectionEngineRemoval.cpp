@@ -78,7 +78,7 @@ void FGeometryCollectionRemoveOnBreakDynamicFacade::SetAttributeValues(const Geo
 			const FVector2f RemovalTimer = RemoveOnBreakData.GetRemovalTimer();
 			const float MinRemovalTime = FMath::Max(0.0f, RemovalTimer.X);
 			const float MaxRemovalTime = FMath::Max(MinRemovalTime, RemovalTimer.Y);
-			const bool bIsCluster = DynamicCollection.HasChildren(Idx);
+			const bool bIsCluster = DynamicCollection.IsCluster(Idx);
 			const bool bUseClusterCrumbling = (bIsCluster && RemoveOnBreakData.GetClusterCrumbling());
 			BreakRemovalDuration[Idx] = bUseClusterCrumbling ? CrumblingRemovalTimer : Random.FRandRange(MinRemovalTime, MaxRemovalTime);
 		}

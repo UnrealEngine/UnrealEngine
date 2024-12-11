@@ -42,6 +42,9 @@ public:
 
 	CHAOS_API bool HasChildren(int32 Index) const;
 
+	/** check if the transform is a cluster - ie has originally children as per rest collection */
+	CHAOS_API bool IsCluster(int32 Index) const;
+
 	template<typename Lambda>
 	void IterateThroughChildren(int32 Index, Lambda&& LambdaIt) const
 	{
