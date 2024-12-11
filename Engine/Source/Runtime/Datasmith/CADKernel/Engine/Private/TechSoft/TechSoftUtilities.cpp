@@ -18,21 +18,102 @@
 
 namespace UE::CADKernel
 {
-	bool FTechSoftUtilities::Save(A3DRiRepresentationItem* Representation, const FString& FilePath)
+	bool FTechSoftUtilities::Save(const TArray<A3DRiRepresentationItem*>& Representations, const FString& FilePath, const FString& AttributesStr)
 	{
-		if (!FTechSoftLibrary::IsInitialized())
+		if (!FTechSoftLibrary::Initialize())
 		{
 			return false;
 		}
 
-		return false;
+		// Create PartDefinition
+		TechSoft::TUniqueObject<A3DAsmPartDefinitionData> PartDefinitionData;
+		PartDefinitionData->m_uiRepItemsSize = Representations.Num();
+		PartDefinitionData->m_ppRepItems = (A3DRiRepresentationItem**)Representations.GetData();
+		A3DAsmPartDefinition* PartDefinition = nullptr;
+		if (A3DAsmPartDefinitionCreate(PartDefinitionData.GetPtr(), &PartDefinition) != A3DStatus::A3D_SUCCESS || PartDefinition == nullptr)
+		{
+			return false;
+		}
+
+		TechSoft::TUniqueObject<A3DAsmProductOccurrenceData> ProductOccurrenceData;
+		ProductOccurrenceData->m_pPart = PartDefinition;
+		A3DAsmProductOccurrence* ProductOccurrence = nullptr;
+		if (A3DAsmProductOccurrenceCreate(ProductOccurrenceData.GetPtr(), &ProductOccurrence) != A3DStatus::A3D_SUCCESS)
+		{
+			return false;
+		}
+
+		// Add MaterialTable as attribute to ProductOccurrence
+		std::string StringAnsi(TCHAR_TO_UTF8(*AttributesStr));
+
+		TechSoft::TUniqueObject<A3DMiscSingleAttributeData> SingleAttributeData;
+		SingleAttributeData->m_eType = kA3DModellerAttributeTypeString;
+		SingleAttributeData->m_pcTitle = (char*)"Attributes";
+		SingleAttributeData->m_pcData = (char*)StringAnsi.c_str();
+
+		TechSoft::TUniqueObject<A3DMiscAttributeData> AttributesData;
+		AttributesData->m_pcTitle = SingleAttributeData->m_pcTitle;
+		AttributesData->m_asSingleAttributesData = SingleAttributeData.GetPtr();
+		AttributesData->m_uiSize = 1;
+		A3DMiscAttribute* Attributes = nullptr;
+		if (A3DMiscAttributeCreate(AttributesData.GetPtr(), &Attributes) != A3DStatus::A3D_SUCCESS)
+		{
+			return false;
+		}
+
+		TechSoft::TUniqueObject<A3DRootBaseData> RootBaseData;
+		RootBaseData->m_pcName = SingleAttributeData->m_pcTitle;
+		RootBaseData->m_ppAttributes = &Attributes;
+		RootBaseData->m_uiSize = 1;
+		if (A3DRootBaseSet(ProductOccurrence, RootBaseData.GetPtr()) != A3DStatus::A3D_SUCCESS)
+		{
+			return false;
+		}
+
+		// Create ModelFile
+		TechSoft::TUniqueObject<A3DAsmModelFileData> ModelFileData;
+		ModelFileData->m_uiPOccurrencesSize = 1;
+		ModelFileData->m_dUnit = 1.0;
+		ModelFileData->m_ppPOccurrences = &ProductOccurrence;
+		A3DAsmModelFile* ModelFile = nullptr;
+		if (A3DAsmModelFileCreate(ModelFileData.GetPtr(), &ModelFile) != A3DStatus::A3D_SUCCESS)
+		{
+			return false;
+		}
+
+		// Save ModelFile to Pcr file
+		TechSoft::TUniqueObject<A3DRWParamsExportPrcData> ParamsExportData;
+		ParamsExportData->m_bCompressBrep = false;
+		ParamsExportData->m_bCompressTessellation = false;
+
+#if PLATFORM_WINDOWS
+		A3DUTF8Char HsfFileName[MAX_PATH];
+		FCStringAnsi::Strncpy(HsfFileName, TCHAR_TO_UTF8(*FilePath), MAX_PATH);
+#elif PLATFORM_LINUX
+		A3DUTF8Char HsfFileName[PATH_MAX];
+		FCStringAnsi::Strncpy(HsfFileName, TCHAR_TO_UTF8(*FilePath), PATH_MAX);
+#else
+#error Platform not supported
+#endif // PLATFORM_WINDOWS
+
+		if (A3DAsmModelFileExportToPrcFile(ModelFile, ParamsExportData.GetPtr(), HsfFileName, nullptr) != A3DStatus::A3D_SUCCESS)
+		{
+			return false;
+		}
+
+		A3DAsmModelFileUnloadParts(ModelFile, 1, &ProductOccurrence);
+
+		// #ueent_techsoft: Deleting the model seems to delete the entire content. To be double-checked
+		//A3DEntityDelete(Attributes);
+
+		return true;
 	}
 
 	bool FTechSoftUtilities::Tessellate(A3DRiRepresentationItem* Representation, const FTessellationContext& Context, FMeshDescription& Mesh, bool bEmptyMesh)
 	{
 		using namespace UE::CADKernel::MeshUtilities;
 
-		if (!FTechSoftLibrary::IsInitialized())
+		if (!FTechSoftLibrary::Initialize())
 		{
 			return false;
 		}
@@ -45,143 +126,13 @@ namespace UE::CADKernel
 	{
 		using namespace UE::CADKernel::MeshUtilities;
 
-		if (!FTechSoftLibrary::IsInitialized())
+		if (!FTechSoftLibrary::Initialize())
 		{
 			return false;
 		}
 
 		TSharedPtr<FMeshWrapperAbstract> MeshWrapper = FMeshWrapperAbstract::MakeWrapper(Context, Mesh);
 		return TechSoftUtilities::Tessellate(Representation, Context, *MeshWrapper, bEmptyMesh);
-	}
-
-	A3DRiRepresentationItem* FTechSoftUtilities::CreateRIBRep(A3DTopoShell* TopoShellPtr)
-	{
-		if (!FTechSoftLibrary::IsInitialized())
-		{
-			return nullptr;
-		}
-
-		return nullptr;
-	}
-
-	A3DTopoEdge* FTechSoftUtilities::CreateTopoEdge()
-	{
-		if (!FTechSoftLibrary::IsInitialized())
-		{
-			return nullptr;
-		}
-
-		return nullptr;
-	}
-
-	A3DTopoFace* FTechSoftUtilities::CreateTopoFaceWithNaturalLoop(A3DSurfBase* CarrierSurface)
-	{
-		if (!FTechSoftLibrary::IsInitialized())
-		{
-			return nullptr;
-		}
-
-		return nullptr;
-	}
-
-	A3DCrvNurbs* FTechSoftUtilities::CreateTrimNurbsCurve(A3DCrvNurbs* CurveNurbsPtr, double UMin, double UMax, bool bIs2D)
-	{
-		if (!FTechSoftLibrary::IsInitialized())
-		{
-			return nullptr;
-		}
-
-		return nullptr;
-	}
-
-	A3DTopoShell* FTechSoftUtilities::CreateTopoShell(const A3DTopoShellData& TopoShellData)
-	{
-		if (!FTechSoftLibrary::IsInitialized())
-		{
-			return nullptr;
-		}
-
-		return nullptr;
-	}
-
-	A3DSurfNurbs* FTechSoftUtilities::CreateSurfaceNurbs(const A3DSurfNurbsData& SurfaceNurbsData)
-	{
-		if (!FTechSoftLibrary::IsInitialized())
-		{
-			return nullptr;
-		}
-
-		return nullptr;
-	}
-
-	A3DStatus FTechSoftUtilities::SetEntityGraphicsColor(A3DEntity* InEntity, FColor Color)
-	{
-		if (!FTechSoftLibrary::IsInitialized())
-		{
-			return A3DStatus::A3D_NOT_AVAILABLE;
-		}
-
-		return A3DStatus::A3D_NOT_IMPLEMENTED;
-	}
-
-	A3DTopoFace* FTechSoftUtilities::CreateTopoFace(const A3DTopoFaceData& TopoFaceData)
-	{
-		if (!FTechSoftLibrary::IsInitialized())
-		{
-			return nullptr;
-		}
-
-		return nullptr;
-	}
-
-	A3DTopoLoop* FTechSoftUtilities::CreateTopoLoop(const A3DTopoLoopData& TopoLoopData)
-	{
-		if (!FTechSoftLibrary::IsInitialized())
-		{
-			return nullptr;
-		}
-
-		return nullptr;
-	}
-
-	A3DTopoEdge* FTechSoftUtilities::CreateTopoEdge(const A3DTopoEdgeData& TopoEdgeData)
-	{
-		if (!FTechSoftLibrary::IsInitialized())
-		{
-			return nullptr;
-		}
-
-		return nullptr;
-	}
-
-	A3DTopoCoEdge* FTechSoftUtilities::CreateTopoCoEdge(const A3DTopoCoEdgeData& TopoCoEdgeData)
-	{
-		if (!FTechSoftLibrary::IsInitialized())
-		{
-			return nullptr;
-		}
-
-		return nullptr;
-	}
-
-	A3DCrvNurbs* FTechSoftUtilities::CreateCurveNurbs(const A3DCrvNurbsData& CurveNurbsData)
-	{
-		if (!FTechSoftLibrary::IsInitialized())
-		{
-			return nullptr;
-		}
-
-		return nullptr;
-	}
-
-	A3DStatus FTechSoftUtilities::LinkCoEdges(A3DTopoCoEdge* CoEdgePtr, A3DTopoCoEdge* NeighbourCoEdgePtr)
-	{
-		if (!FTechSoftLibrary::IsInitialized())
-		{
-			return A3DStatus::A3D_NOT_AVAILABLE;
-		}
-
-		return A3DStatus::A3D_NOT_IMPLEMENTED;
 	}
 
 	A3DRiRepresentationItem* FTechSoftUtilities::GetRepresentation(const TArray<uint8>& TechSoftRawData)
@@ -225,7 +176,7 @@ namespace UE::CADKernel
 
 	bool TechSoftUtilities::Tessellate(A3DRiRepresentationItem* Representation, const FTessellationContext& Context, MeshUtilities::FMeshWrapperAbstract& MeshWrapper, bool bEmptyMesh)
 	{
-		if (!FTechSoftLibrary::IsInitialized())
+		if (!FTechSoftLibrary::Initialize())
 		{
 			return false;
 		}
@@ -293,7 +244,7 @@ namespace UE::CADKernel
 
 	bool TechSoftUtilities::TessellateRepresentation(A3DRiRepresentationItem* Representation, const FCADKernelTessellationSettings& Settings)
 	{
-		if (!FTechSoftLibrary::IsInitialized())
+		if (!FTechSoftLibrary::Initialize())
 		{
 			return false;
 		}
@@ -335,7 +286,7 @@ namespace UE::CADKernel
 
 	bool TechSoftUtilities::SewBReps(const TArray<A3DRiBrepModel*>& BRepsIn, double Tolerance, TArray<A3DRiBrepModel*>& BRepsOut)
 	{
-		if (!FTechSoftLibrary::IsInitialized())
+		if (!FTechSoftLibrary::Initialize())
 		{
 			return false;
 		}
@@ -493,7 +444,7 @@ namespace UE::CADKernel
 #else
 namespace UE::CADKernel
 {
-	bool FTechSoftUtilities::Save(A3DRiRepresentationItem* Representation, const FString& FilePath)
+	bool FTechSoftUtilities::Save(TArray<A3DRiRepresentationItem*> Representations, const FString& FilePath)
 	{
 		return false;
 	}

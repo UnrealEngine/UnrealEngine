@@ -56,8 +56,79 @@
 
 #define LOCTEXT_NAMESPACE "DatasmithInterchange"
 
+static TSet<FString> ExcludedFormats{
+	TEXT("catpart"),
+	TEXT("catproduct"),
+	TEXT("catshape"),
+	TEXT("cgr"),
+	TEXT("3dxml"),
+	TEXT("3drep"),
+	TEXT("model"),
+	TEXT("session"),
+	TEXT("exp"),
+	TEXT("dlv"),
+	TEXT("asm.*s"),
+	TEXT("creo.*"),
+	TEXT("creo"),
+	TEXT("neu.*"),
+	TEXT("neu"),
+	TEXT("prt.*"),
+	TEXT("xas"),
+	TEXT("xpr"),
+	TEXT("iam"),
+	TEXT("ipt"),
+	TEXT("iges"),
+	TEXT("igs"),
+	TEXT("jt"),
+	TEXT("sat"),
+	TEXT("sab"),
+	TEXT("sldasm"),
+	TEXT("sldprt"),
+	TEXT("step"),
+	TEXT("stp"),
+	TEXT("stpz"),
+	TEXT("stpx"),
+	TEXT("stpxz"),
+	TEXT("xml"),
+	TEXT("x_t"),
+	TEXT("x_b"),
+	TEXT("xmt"),
+	TEXT("xmt_txt"),
+	TEXT("asm"),
+	TEXT("prt"),
+	TEXT("par"),
+	TEXT("psm"),
+	TEXT("dwg"),
+	TEXT("dxf"),
+	TEXT("ifc"),
+	TEXT("ifczip"),
+	TEXT("hsf"),
+	TEXT("prc"),
+	TEXT("3mf"),
+	TEXT("3ds"),
+	TEXT("dae"),
+	TEXT("dwf"),
+	TEXT("dwfx"),
+	TEXT("nwd"),
+	TEXT("mf1"),
+	TEXT("arc"),
+	TEXT("unv"),
+	TEXT("pkg"),
+	TEXT("dgn"),  // available with Hoops Exchange 2023
+	TEXT("stl"),
+	TEXT("u3d"),
+	TEXT("vda"),
+	TEXT("vrml"),
+	TEXT("wrl"),
+	TEXT("wire"),
+	TEXT("3dm"),
+};
+
 TArray<FString> UInterchangeDatasmithTranslator::GetSupportedFormats() const
 {
+	IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("Interchange.FeatureFlags.Import.CAD"), false);
+	bool bInterchangeCADEnabled = CVar ? CVar->GetBool() : false;
+
 	const TArray<FString> DatasmithFormats = FDatasmithTranslatorManager::Get().GetSupportedFormats();
 	TArray<FString> Formats;
 	Formats.Reserve(DatasmithFormats.Num() - 1);
@@ -65,6 +136,11 @@ TArray<FString> UInterchangeDatasmithTranslator::GetSupportedFormats() const
 	for (const FString& Format : DatasmithFormats)
 	{
 		if (Format.Contains(TEXT("gltf")) || Format.Contains(TEXT("glb")) || Format.Contains(TEXT("fbx")))
+		{
+			continue;
+		}
+
+		if (bInterchangeCADEnabled && ExcludedFormats.Contains(Format.ToLower()))
 		{
 			continue;
 		}
@@ -79,11 +155,19 @@ bool UInterchangeDatasmithTranslator::CanImportSourceData(const UInterchangeSour
 {
 	using namespace UE::DatasmithImporter;
 
+	IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("Interchange.FeatureFlags.Import.CAD"), false);
+	bool bInterchangeCADEnabled = CVar ? CVar->GetBool() : false;
+
 	const FString FilePath = InSourceData->GetFilename();
 	const FString FileExtension = FPaths::GetExtension(FilePath);
 	if (FileExtension.Equals(TEXT("gltf"), ESearchCase::IgnoreCase) || FileExtension.Equals(TEXT("glb"), ESearchCase::IgnoreCase) || FileExtension.Equals(TEXT("fbx"), ESearchCase::IgnoreCase))
 	{
 		// Do not translate gltf since there is already a native gltf interchange translator. 
+		return false;
+	}
+
+	if (bInterchangeCADEnabled && ExcludedFormats.Contains(FileExtension.ToLower()))
+	{
 		return false;
 	}
 

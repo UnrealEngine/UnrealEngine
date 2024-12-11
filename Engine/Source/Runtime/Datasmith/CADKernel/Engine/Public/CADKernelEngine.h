@@ -61,6 +61,25 @@ namespace UE::CADKernel
 		static bool CADKERNELENGINE_API Initialize();
 		static bool CADKERNELENGINE_API IsInitialized() { return bIsInitialized; }
 
+#ifdef WITH_HOOPS
+		static CADKERNELENGINE_API A3DRiRepresentationItem* CreateRIBRep(const TArray<A3DTopoShell*>& TopoShells);
+
+		static CADKERNELENGINE_API A3DTopoEdge* CreateTopoEdge();
+		static CADKERNELENGINE_API A3DTopoEdge* CreateTopoEdge(A3DTopoEdgeData& TopoEdgeData);
+		static CADKERNELENGINE_API A3DTopoFace* CreateTopoFaceWithNaturalLoop(A3DSurfBase* CarrierSurface);
+		static CADKERNELENGINE_API A3DTopoShell* CreateTopoShell(A3DTopoShellData& TopoShellData);
+		static CADKERNELENGINE_API A3DTopoFace* CreateTopoFace(A3DTopoFaceData& TopoFaceData);
+		static CADKERNELENGINE_API A3DTopoLoop* CreateTopoLoop(A3DTopoLoopData& TopoLoopData);
+		static CADKERNELENGINE_API A3DTopoCoEdge* CreateTopoCoEdge(A3DTopoCoEdgeData& TopoCoEdgeData);
+		static CADKERNELENGINE_API A3DStatus LinkCoEdges(A3DTopoCoEdge* CoEdgePtr, A3DTopoCoEdge* NeighbourCoEdgePtr);
+
+		static CADKERNELENGINE_API A3DCrvNurbs* CreateTrimNurbsCurve(A3DCrvNurbs* CurveNurbsPtr, double UMin, double UMax, bool bIs2D);
+		static CADKERNELENGINE_API A3DSurfNurbs* CreateSurfaceNurbs(A3DSurfNurbsData& SurfaceNurbsData);
+		static CADKERNELENGINE_API A3DCrvNurbs* CreateCurveNurbs(A3DCrvNurbsData& CurveNurbsData);
+
+		static CADKERNELENGINE_API A3DStatus SetEntityGraphicsColor(A3DEntity* InEntity, FColor Color);
+#endif
+
 	private:
 		static bool bIsInitialized;
 	};
@@ -73,7 +92,11 @@ namespace UE::CADKernel
 		 ** @param bSewModel: Optional argument to force a stitching of the model
 		 ** @param StitchingTolerance: Optional stitching tolerance in mm
 		 */
-		static CADKERNELENGINE_API bool Save(A3DRiRepresentationItem* Representation, const FString& FilePath);
+		static CADKERNELENGINE_API bool Save(const TArray<A3DRiRepresentationItem*>& Representations, const FString& FilePath, const FString& Attributes = FString());
+		static CADKERNELENGINE_API bool Save(A3DRiRepresentationItem* Representation, const FString& FilePath, const FString& Attributes = FString())
+		{
+			return Save(TArray<A3DRiRepresentationItem*>( &Representation, 1 ), FilePath, Attributes);
+		}
 		static CADKERNELENGINE_API bool Tessellate(A3DRiRepresentationItem* Representation, const FTessellationContext& Context, FMeshDescription& MeshOut, bool bEmptyMesh = false);
 		static CADKERNELENGINE_API bool Tessellate(A3DRiRepresentationItem* Representation, const FTessellationContext& Context, UE::Geometry::FDynamicMesh3& MeshOut, bool bEmptyMesh = false);
 
@@ -81,25 +104,6 @@ namespace UE::CADKernel
 		/* Limitation: Non of the implicit geometry is supported */
 		static CADKERNELENGINE_API A3DRiRepresentationItem* CADKernelToTechSoft(TSharedPtr<UE::CADKernel::FModel>& Model);
 		static CADKERNELENGINE_API A3DRiRepresentationItem* GetRepresentation(const TArray<uint8>& TechSoftRawData);
-
-#ifdef WITH_HOOPS
-		static CADKERNELENGINE_API A3DRiRepresentationItem* CreateRIBRep(A3DTopoShell* TopoShellPtr);
-
-		static CADKERNELENGINE_API A3DTopoEdge* CreateTopoEdge();
-		static CADKERNELENGINE_API A3DTopoFace* CreateTopoFaceWithNaturalLoop(A3DSurfBase* CarrierSurface);
-		static CADKERNELENGINE_API A3DTopoShell* CreateTopoShell(const A3DTopoShellData& TopoShellData);
-		static CADKERNELENGINE_API A3DTopoFace* CreateTopoFace(const A3DTopoFaceData& TopoFaceData);
-		static CADKERNELENGINE_API A3DTopoLoop* CreateTopoLoop(const A3DTopoLoopData& TopoLoopData);
-		static CADKERNELENGINE_API A3DTopoEdge* CreateTopoEdge(const A3DTopoEdgeData& TopoEdgeData);
-		static CADKERNELENGINE_API A3DTopoCoEdge* CreateTopoCoEdge(const A3DTopoCoEdgeData& TopoCoEdgeData);
-		static CADKERNELENGINE_API A3DStatus LinkCoEdges(A3DTopoCoEdge* CoEdgePtr, A3DTopoCoEdge* NeighbourCoEdgePtr);
-
-		static CADKERNELENGINE_API A3DCrvNurbs* CreateTrimNurbsCurve(A3DCrvNurbs* CurveNurbsPtr, double UMin, double UMax, bool bIs2D);
-		static CADKERNELENGINE_API A3DSurfNurbs* CreateSurfaceNurbs(const A3DSurfNurbsData& SurfaceNurbsData);
-		static CADKERNELENGINE_API A3DCrvNurbs* CreateCurveNurbs(const A3DCrvNurbsData& CurveNurbsData);
-
-		static CADKERNELENGINE_API A3DStatus SetEntityGraphicsColor(A3DEntity* InEntity, FColor Color);
-#endif
 	};
 
 	namespace MathUtils
