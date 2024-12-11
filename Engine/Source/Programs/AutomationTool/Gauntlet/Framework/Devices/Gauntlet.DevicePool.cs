@@ -1110,7 +1110,7 @@ namespace Gauntlet
 
 				if (NewDevice == null)
 				{
-					Log.Info(KnownLogEvents.Gauntlet_DeviceEvent, "Failed to create device {Name}. Device could not be connected.", NewDevice);
+					Log.Info(KnownLogEvents.Gauntlet_DeviceEvent, "Failed to create device {Name}. Device could not be connected.", Def.ToString());
 					return null;
 				}
 
