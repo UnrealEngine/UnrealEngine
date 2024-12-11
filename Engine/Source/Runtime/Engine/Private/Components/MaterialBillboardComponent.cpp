@@ -331,6 +331,8 @@ void UMaterialBillboardComponent::AddElement(
 	Element->BaseSizeY = BaseSizeY;
 	Element->DistanceToSizeCurve = DistanceToSizeCurve;
 
+	PrecachePSOs();
+
 	MarkRenderStateDirty();
 }
 
@@ -338,6 +340,8 @@ void UMaterialBillboardComponent::SetElements(const TArray<FMaterialSpriteElemen
 {
 	// Replace existing array
 	Elements = NewElements;
+
+	PrecachePSOs();
 
 	// Indicate scene proxy needs to be updated
 	MarkRenderStateDirty();
@@ -358,27 +362,7 @@ void UMaterialBillboardComponent::PostLoad()
 {
 	Super::PostLoad();
 
-	if ((IsComponentPSOPrecachingEnabled() && RHISupportsManualVertexFetch(GMaxRHIShaderPlatform)))
-	{
-		FPSOPrecacheParams PrecachePSOParams;
-		SetupPrecachePSOParams(PrecachePSOParams);
-		PrecachePSOParams.PrimitiveType = PT_TriangleStrip;
-		PrecachePSOParams.bDisableBackFaceCulling = true;
-
-		const FVertexFactoryType* VFType = &FLocalVertexFactory::StaticType;
-		FPSOPrecacheVertexFactoryDataList VFDataList;
-		VFDataList.Add(FPSOPrecacheVertexFactoryData(VFType));
-
-		TArray<UMaterialInterface*> UsedMaterials;
-		GetUsedMaterials(UsedMaterials, false);
-		for (UMaterialInterface* MaterialInterface : UsedMaterials)
-		{
-			if (MaterialInterface)
-			{
-				MaterialInterface->PrecachePSOs(VFType, PrecachePSOParams);
-			}
-		}
-	}
+	PrecachePSOs();
 }
 
 void UMaterialBillboardComponent::SetMaterial(int32 ElementIndex, class UMaterialInterface* Material)
@@ -386,6 +370,8 @@ void UMaterialBillboardComponent::SetMaterial(int32 ElementIndex, class UMateria
 	if (Elements.IsValidIndex(ElementIndex))
 	{
 		Elements[ElementIndex].Material = Material;
+
+		PrecachePSOs();
 
 		MarkRenderStateDirty();
 	}
@@ -398,3 +384,26 @@ void UMaterialBillboardComponent::GetUsedMaterials(TArray<UMaterialInterface*>& 
 		OutMaterials.AddUnique(GetMaterial(ElementIndex));
 	}
 }
+
+void UMaterialBillboardComponent::CollectPSOPrecacheData(const FPSOPrecacheParams& BasePrecachePSOParams, FMaterialInterfacePSOPrecacheParamsList& OutParams)
+{
+	FPSOPrecacheParams PrecachePSOParams = BasePrecachePSOParams;
+	PrecachePSOParams.PrimitiveType = PT_TriangleStrip;
+	PrecachePSOParams.bDisableBackFaceCulling = true;
+ 
+	const FVertexFactoryType* VFType = &FLocalVertexFactory::StaticType;
+ 
+	TArray<UMaterialInterface*> UsedMaterials;
+	GetUsedMaterials(UsedMaterials, false);
+	for (UMaterialInterface* MaterialInterface : UsedMaterials)
+	{
+		if (MaterialInterface)
+		{
+			FMaterialInterfacePSOPrecacheParams& ComponentParams = OutParams[OutParams.AddDefaulted()];
+			ComponentParams.MaterialInterface = MaterialInterface;
+			ComponentParams.PSOPrecacheParams = PrecachePSOParams;
+			ComponentParams.VertexFactoryDataList.Add(FPSOPrecacheVertexFactoryData(VFType));
+		}
+	}
+}
+
