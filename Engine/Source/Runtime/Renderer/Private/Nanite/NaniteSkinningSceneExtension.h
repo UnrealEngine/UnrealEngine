@@ -61,7 +61,7 @@ public:
 		DECLARE_SCENE_EXTENSION_RENDERER(FRenderer, FSkinningSceneExtension);
 	
 	public:
-		FRenderer(FSkinningSceneExtension& InSceneData) : SceneData(&InSceneData) {}
+		FRenderer(FSceneRendererBase& InSceneRenderer, FSkinningSceneExtension& InSceneData) : ISceneExtensionRenderer(InSceneRenderer), SceneData(&InSceneData) {}
 
 		virtual void UpdateViewData(FRDGBuilder& GraphBuilder, const FRendererViewDataManager& ViewDataManager) override;
 
@@ -81,7 +81,7 @@ public:
 	virtual void InitExtension(FScene& InScene) override;
 
 	virtual ISceneExtensionUpdater* CreateUpdater() override;
-	virtual ISceneExtensionRenderer* CreateRenderer(const FEngineShowFlags& EngineShowFlags) override;
+	virtual ISceneExtensionRenderer* CreateRenderer(FSceneRendererBase& InSceneRenderer, const FEngineShowFlags& EngineShowFlags) override;
 
 	RENDERER_API void GetSkinnedPrimitives(TArray<FPrimitiveSceneInfo*>& OutPrimitives) const;
 

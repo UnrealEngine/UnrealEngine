@@ -1949,8 +1949,9 @@ class FVirtualShadowMapInvalidationSceneRenderer : public ISceneExtensionRendere
 {
 	DECLARE_SCENE_EXTENSION_RENDERER(FVirtualShadowMapInvalidationSceneRenderer, FVirtualShadowMapArrayCacheManager);
 public:
-	FVirtualShadowMapInvalidationSceneRenderer(FVirtualShadowMapArrayCacheManager& InCacheManager)
-		: CacheManager(InCacheManager)
+	FVirtualShadowMapInvalidationSceneRenderer(FSceneRendererBase& InSceneRenderer, FVirtualShadowMapArrayCacheManager& InCacheManager)
+		: ISceneExtensionRenderer(InSceneRenderer)
+		, CacheManager(InCacheManager)
 	{
 	}
 	virtual void UpdateSceneUniformBuffer(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniforms) override
@@ -2068,7 +2069,7 @@ private:
 	FVirtualShadowMapArrayCacheManager& CacheManager;
 };
 
-ISceneExtensionRenderer* FVirtualShadowMapArrayCacheManager::CreateRenderer(const FEngineShowFlags& EngineShowFlags)
+ISceneExtensionRenderer* FVirtualShadowMapArrayCacheManager::CreateRenderer(FSceneRendererBase& InSceneRenderer, const FEngineShowFlags& EngineShowFlags)
 {
 	// NOTE: We need this check because shader platform can change during scene destruction so we need to ensure we
 	// don't try and run shaders on a new platform that doesn't support VSMs...
@@ -2076,7 +2077,7 @@ ISceneExtensionRenderer* FVirtualShadowMapArrayCacheManager::CreateRenderer(cons
 		&& !EngineShowFlags.HitProxies
 		&& EngineShowFlags.VirtualShadowMapPersistentData)
 	{
-		return new FVirtualShadowMapInvalidationSceneRenderer(*this);
+		return new FVirtualShadowMapInvalidationSceneRenderer(InSceneRenderer, *this);
 	}
 
 	return nullptr;

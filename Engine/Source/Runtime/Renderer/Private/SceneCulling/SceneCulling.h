@@ -78,7 +78,7 @@ public:
 	// ISceneExtension API
 	static bool ShouldCreateExtension(FScene& Scene);
 	virtual ISceneExtensionUpdater* CreateUpdater();
-	virtual ISceneExtensionRenderer* CreateRenderer(const FEngineShowFlags& EngineShowFlags);
+	virtual ISceneExtensionRenderer* CreateRenderer(FSceneRendererBase& InSceneRenderer, const FEngineShowFlags& EngineShowFlags);
 
 	// end ISceneExtension
 

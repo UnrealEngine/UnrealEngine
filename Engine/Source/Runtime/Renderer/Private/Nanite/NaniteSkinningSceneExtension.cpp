@@ -200,7 +200,7 @@ ISceneExtensionUpdater* FSkinningSceneExtension::CreateUpdater()
 	return new FUpdater(*this);
 }
 
-ISceneExtensionRenderer* FSkinningSceneExtension::CreateRenderer(const FEngineShowFlags& EngineShowFlags)
+ISceneExtensionRenderer* FSkinningSceneExtension::CreateRenderer(FSceneRendererBase& InSceneRenderer, const FEngineShowFlags& EngineShowFlags)
 {
 	// We only need to create renderers when we're enabled
 	if (!IsEnabled())
@@ -208,7 +208,7 @@ ISceneExtensionRenderer* FSkinningSceneExtension::CreateRenderer(const FEngineSh
 		return nullptr;
 	}
 
-	return new FRenderer(*this);
+	return new FRenderer(InSceneRenderer, *this);
 }
 
 void FSkinningSceneExtension::SetEnabled(bool bEnabled)

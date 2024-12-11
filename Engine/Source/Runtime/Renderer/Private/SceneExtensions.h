@@ -17,6 +17,7 @@ class ISceneExtensionUpdater;
 class ISceneExtensionRenderer;
 struct FEngineShowFlags;
 class FRendererViewDataManager;
+struct FLightSceneChangeSet;
 
 /** Abstract interface for an extension to the persistent data of a scene */
 class ISceneExtension
@@ -33,7 +34,7 @@ public:
 	 */
 	virtual void InitExtension(FScene& InScene) { };
 	virtual ISceneExtensionUpdater* CreateUpdater() { return nullptr; }
-	virtual ISceneExtensionRenderer* CreateRenderer(const FEngineShowFlags& EngineShowFlags) { return nullptr; }
+	virtual ISceneExtensionRenderer* CreateRenderer(FSceneRendererBase& InSceneRenderer, const FEngineShowFlags& EngineShowFlags) { return nullptr; }
 
 protected:
 	FScene& Scene;
@@ -48,6 +49,12 @@ public:
 	virtual void Begin(FScene& InScene) {}
 	virtual void End() {}
 
+	/**
+	 * Callbacks that happen before & after lights are updated in the Scene
+	 */
+	virtual void PostLightsUpdate(FRDGBuilder& GraphBuilder, const FLightSceneChangeSet& LightSceneChangeSet) {};
+	virtual void PreLightsUpdate(FRDGBuilder& GraphBuilder, const FLightSceneChangeSet& LightSceneChangeSet) {};
+
 	// Some care and caution is needed when using the SceneUniforms passed in here.
 	// These passes run outside of the context of the renderer so certain changes may not persist.
 	// Additionally - particularly in the pre-scene update - only certain fields of the SceneUniforms will be populated (GPUScene notably).
@@ -61,10 +68,11 @@ public:
 class ISceneExtensionRenderer
 {
 public:
+	explicit ISceneExtensionRenderer(FSceneRendererBase& InSceneRenderer) : SceneRendererInternal(InSceneRenderer) { }
 	virtual ~ISceneExtensionRenderer() {}
 
-	virtual void Begin(FSceneRendererBase* InRenderer) { SceneRendererInternal = InRenderer; }
-	virtual void End() { SceneRendererInternal = nullptr; }
+	virtual void Begin(FSceneRendererBase* InRenderer) { }
+	virtual void End() {}
 
 	/**
 	 * Perform any view dependent LOD calculations or similar to e.g., update instance state. 
@@ -86,10 +94,10 @@ public:
 	virtual void PostRender(FRDGBuilder& GraphBuilder) {}
 
 protected:
-	FSceneRendererBase& GetSceneRenderer() { check(SceneRendererInternal != nullptr); return *SceneRendererInternal;}
+	FSceneRendererBase& GetSceneRenderer() { return SceneRendererInternal;}
 
 private:
-	FSceneRendererBase* SceneRendererInternal = nullptr;
+	FSceneRendererBase& SceneRendererInternal;
 };
 
 /** Abstract interface for creating an instance of a scene extension */
@@ -141,7 +149,7 @@ public:
 	void Init(FScene& Scene);
 	void Reset();
 	void CreateUpdaters(FUpdaterList& OutUpdaters);
-	void CreateRenderers(const FEngineShowFlags& EngineShowFlags, FRendererList& OutRenderers);
+	void CreateRenderers(FSceneRendererBase& InSceneRenderer, const FEngineShowFlags& EngineShowFlags, FRendererList& OutRenderers);
 
 	template<typename TDerivedExtension>
 	TDerivedExtension* GetExtensionPtr()
@@ -218,6 +226,17 @@ public:
 	}
 	template<typename TUpdater>
 	const TUpdater& GetUpdater() const { return const_cast<FSceneExtensionsUpdaters*>(this)->GetUpdater<TUpdater>(); }
+
+
+	void PreLightsUpdate(FRDGBuilder& GraphBuilder, const FLightSceneChangeSet& LightSceneChangeSet)
+	{
+		for (auto Updater : Updaters) { Updater->PreLightsUpdate(GraphBuilder, LightSceneChangeSet); }
+	}
+
+	void PostLightsUpdate(FRDGBuilder& GraphBuilder, const FLightSceneChangeSet& LightSceneChangeSet)
+	{
+		for (auto Updater : Updaters) { Updater->PostLightsUpdate(GraphBuilder, LightSceneChangeSet); }
+	}
 
 	void PreSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePreUpdateChangeSet& ChangeSet, FSceneUniformBuffer& SceneUniforms)
 	{

@@ -3997,7 +3997,7 @@ private:
 	/**
 	 * Process all scene updates for lights.
 	 */
-	void UpdateAllLightSceneInfos(FRDGBuilder& GraphBuilder);
+	void UpdateLights(FRDGBuilder& GraphBuilder, FSceneExtensionsUpdaters& SceneExtensionsUpdaters);
 
 private:
 	template <typename UpdatePayloadType>

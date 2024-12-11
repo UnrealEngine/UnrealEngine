@@ -98,7 +98,7 @@ ISceneExtensionUpdater* FMaterialsSceneExtension::CreateUpdater()
 	return new FUpdater(*this);
 }
 
-ISceneExtensionRenderer* FMaterialsSceneExtension::CreateRenderer(const FEngineShowFlags& EngineShowFlags)
+ISceneExtensionRenderer* FMaterialsSceneExtension::CreateRenderer(FSceneRendererBase& InSceneRenderer, const FEngineShowFlags& EngineShowFlags)
 {
 	// We only need to create renderers when we're enabled
 	if (!IsEnabled())
@@ -106,7 +106,7 @@ ISceneExtensionRenderer* FMaterialsSceneExtension::CreateRenderer(const FEngineS
 		return nullptr;
 	}
 
-	return new FRenderer(*this);
+	return new FRenderer(InSceneRenderer, *this);
 }
 
 #if WITH_EDITOR

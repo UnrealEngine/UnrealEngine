@@ -14,7 +14,7 @@ public:
 	static bool ShouldCreateExtension(FScene& Scene);
 
 	//~ Begin ISceneExtension Interface.
-	virtual ISceneExtensionRenderer* CreateRenderer(const FEngineShowFlags& EngineShowFlags) override;
+	virtual ISceneExtensionRenderer* CreateRenderer(FSceneRendererBase& InSceneRenderer, const FEngineShowFlags& EngineShowFlags) override;
 	//~ End ISceneExtension Interface.
 
 protected:
@@ -23,6 +23,7 @@ protected:
 		DECLARE_SCENE_EXTENSION_RENDERER(FRenderer, FMeshPaintVirtualTextureSceneExtension);
 
 	public:
+		using ISceneExtensionRenderer::ISceneExtensionRenderer;
 		//~ Begin ISceneExtensionRenderer Interface.
 		virtual void UpdateSceneUniformBuffer(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniformBuffer) override;
 		//~ End ISceneExtensionRenderer Interface.

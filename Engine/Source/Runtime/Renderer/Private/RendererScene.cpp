@@ -5153,7 +5153,7 @@ static inline bool IsPrimitiveRelevantToPathTracing(FPrimitiveSceneInfo* Primiti
 }
 
 
-void FScene::UpdateAllLightSceneInfos(FRDGBuilder& GraphBuilder)
+void FScene::UpdateLights(FRDGBuilder& GraphBuilder, FSceneExtensionsUpdaters& SceneExtensionsUpdaters)
 {
 	SCOPED_NAMED_EVENT(FScene_UpdateAllLightSceneInfos, FColor::Orange);
 	struct FFLightSceneChangeSetAllocation
@@ -5187,6 +5187,7 @@ void FScene::UpdateAllLightSceneInfos(FRDGBuilder& GraphBuilder)
 			}
 		}
 	});
+	SceneExtensionsUpdaters.PreLightsUpdate(GraphBuilder, FLightSceneChangeSet{ ChangeSet.RemovedLightIds, TConstArrayView<int32>(), &ChangeSet.SceneLightInfoUpdates });
 	// This can't access the scene light data if done async since it happens before the actual removals.
 	OnPreLightSceneInfoUpdate.Broadcast(GraphBuilder, FLightSceneChangeSet{ ChangeSet.RemovedLightIds, TConstArrayView<int32>(), &ChangeSet.SceneLightInfoUpdates });
 	// Batch process all light removes
@@ -5253,6 +5254,7 @@ void FScene::UpdateAllLightSceneInfos(FRDGBuilder& GraphBuilder)
 		}
 	});
 
+	SceneExtensionsUpdaters.PostLightsUpdate(GraphBuilder, FLightSceneChangeSet{ ChangeSet.RemovedLightIds, ChangeSet.AddedLightIds, &ChangeSet.SceneLightInfoUpdates });
 	OnPostLightSceneInfoUpdate.Broadcast(GraphBuilder, FLightSceneChangeSet{ ChangeSet.RemovedLightIds, ChangeSet.AddedLightIds, &ChangeSet.SceneLightInfoUpdates });
 	GPUScene.OnPostLightSceneInfoUpdate(GraphBuilder, FLightSceneChangeSet{ ChangeSet.RemovedLightIds, ChangeSet.AddedLightIds, &ChangeSet.SceneLightInfoUpdates });
 }
@@ -5660,7 +5662,17 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 		AddedLocalPrimitiveSceneInfos.Add(SceneInfo);
 	}
 
-	UpdateAllLightSceneInfos(GraphBuilder);
+	GPUScene.OnPreSceneUpdate(GraphBuilder, SceneUpdateChangeSetStorage.GetPreUpdateSet());
+
+	// Create a SceneUB that permits access to the scene for invalidation processing.
+	FSceneUniformBuffer SceneUB;
+	GPUScene.FillSceneUniformBuffer(GraphBuilder, SceneUB);
+
+	FSceneExtensionsUpdaters& SceneExtensionsUpdaters = *GraphBuilder.AllocObject<FSceneExtensionsUpdaters>(*this);
+
+	UpdateLights(GraphBuilder, SceneExtensionsUpdaters);
+
+	SceneExtensionsUpdaters.PreSceneUpdate(GraphBuilder, SceneUpdateChangeSetStorage.GetPreUpdateSet(), SceneUB);
 
 #if RHI_RAYTRACING
 	UpdateRayTracingGroupBounds_RemovePrimitives(RemovedPrimitiveSceneInfos);
@@ -5672,15 +5684,6 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 	auto UpdatedInstanceCullDistance =  SceneUpdateChangeSetStorage.PrimitiveUpdates.GetRangeView<FUpdateInstanceCullDistanceData>();
 	auto OverridenPreviousTransforms =  SceneUpdateChangeSetStorage.PrimitiveUpdates.GetRangeView<FUpdateOverridePreviousTransformData>();	
 	RemovedLocalPrimitiveSceneInfos.Sort(FPrimitiveArraySortKey());
-
-	GPUScene.OnPreSceneUpdate(GraphBuilder, SceneUpdateChangeSetStorage.GetPreUpdateSet());
-
-	// Create a SceneUB that permits access to the scene for invalidation processing.
-	FSceneUniformBuffer SceneUB;
-	GPUScene.FillSceneUniformBuffer(GraphBuilder, SceneUB);
-
-	FSceneExtensionsUpdaters& SceneExtensionsUpdaters = *GraphBuilder.AllocObject<FSceneExtensionsUpdaters>(*this);
-	SceneExtensionsUpdaters.PreSceneUpdate(GraphBuilder, SceneUpdateChangeSetStorage.GetPreUpdateSet(), SceneUB);
 	
 	AddedLocalPrimitiveSceneInfos.Sort(FPrimitiveArraySortKey());
 	TArray<int32> RemovedPrimitiveIndices;

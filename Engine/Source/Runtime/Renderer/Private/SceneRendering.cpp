@@ -3004,9 +3004,6 @@ FSceneRenderer::FSceneRenderer(const FSceneViewFamily* InViewFamily, FHitProxyCo
 
 	bDumpMeshDrawCommandInstancingStats = !!GDumpInstancingStats;
 	GDumpInstancingStats = 0;
-
-	// Initialize scene renderer extensions here, after the rest of the renderer has been initialized
-	InitSceneExtensionsRenderers(ViewFamily.EngineShowFlags);
 }
 
 // static

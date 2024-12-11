@@ -2006,6 +2006,8 @@ struct FSceneRenderUpdateInputs
 	TConstArrayView<FViewInfo*> Views;
 };
 
+class FDeferredShadingSceneRenderer;
+
 class FSceneRendererBase : public ISceneRenderer
 {
 public:
@@ -2033,6 +2035,20 @@ public:
 
 	/** The views being rendered. */
 	TArray<FViewInfo> Views;
+
+	/** 
+	 * The view family being rendered. This references the Views array, if it exsists. 
+	 * A view family is not always set up by all rendering paths, notably not the VT rendering path.
+	 */
+	virtual FViewFamilyInfo* GetViewFamily() { return nullptr; }
+
+	/**
+	 * This is a workaround to allow initialization of scene extension (renderers) that depend on data not yet migrated to other extensions.
+	 * Be very careful to not build in new dependencies on this unless 
+	 * 1. required to make something new better, 
+	 * 2. you intend to fix this later, pinky promise!
+	 */
+	virtual FDeferredShadingSceneRenderer* GetDeferredShadingSceneRenderer() { return nullptr; }
 
 private:
 	FSceneUniformBuffer SceneUniforms;
@@ -2162,6 +2178,9 @@ public:
 
 	// ISceneRenderer interface
 	virtual UE::Renderer::Private::IShadowInvalidatingInstances *GetShadowInvalidatingInstancesInterface(const FSceneView *SceneView) override;
+
+	// FSceneRendererBase interface
+	virtual FViewFamilyInfo* GetViewFamily() override { return &ViewFamily; }
 
 	// FSceneRenderer interface
 	virtual void Render(FRDGBuilder& GraphBuilder, const FSceneRenderUpdateInputs* SceneUpdateInputs) = 0;

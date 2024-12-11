@@ -2797,9 +2797,9 @@ ISceneExtensionUpdater* FSceneCulling::CreateUpdater()
 	return new FUpdater(*this); 
 }
 
-ISceneExtensionRenderer* FSceneCulling::CreateRenderer(const FEngineShowFlags& EngineShowFlags) 
+ISceneExtensionRenderer* FSceneCulling::CreateRenderer(FSceneRendererBase& InSceneRenderer, const FEngineShowFlags& EngineShowFlags) 
 { 
-	return new FSceneCullingRenderer(*this); 
+	return new FSceneCullingRenderer(InSceneRenderer, *this); 
 }
 
 FSceneCulling::FUpdater::~FUpdater()

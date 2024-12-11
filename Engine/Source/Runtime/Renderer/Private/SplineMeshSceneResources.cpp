@@ -142,9 +142,9 @@ ISceneExtensionUpdater* FSplineMeshSceneExtension::CreateUpdater()
 	return new FSplineMeshSceneUpdater(*this);
 }
 
-ISceneExtensionRenderer* FSplineMeshSceneExtension::CreateRenderer(const FEngineShowFlags& EngineShowFlags)
+ISceneExtensionRenderer* FSplineMeshSceneExtension::CreateRenderer(FSceneRendererBase& InSceneRenderer, const FEngineShowFlags& EngineShowFlags)
 {
-	return new FSplineMeshSceneRenderer(*this);	
+	return new FSplineMeshSceneRenderer(InSceneRenderer, *this);	
 }
 
 FSplineMeshSceneExtension::FPrimitiveSlot& FSplineMeshSceneExtension::Register(const FPrimitiveSceneInfo& PrimitiveSceneInfo)

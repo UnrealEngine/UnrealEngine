@@ -31,7 +31,7 @@ class FSceneCullingRenderer : public ISceneExtensionRenderer
 public:
 	friend class FSceneInstanceCullingQuery;
 
-	FSceneCullingRenderer(FSceneCulling& InSceneCulling) : SceneCulling(InSceneCulling) {}
+	FSceneCullingRenderer(FSceneRendererBase& InSceneRenderer, FSceneCulling& InSceneCulling) : ISceneExtensionRenderer(InSceneRenderer), SceneCulling(InSceneCulling) {}
 
 	inline bool IsEnabled() const { return SceneCulling.IsEnabled(); }
 

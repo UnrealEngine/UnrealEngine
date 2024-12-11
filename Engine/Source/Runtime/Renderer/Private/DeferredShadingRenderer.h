@@ -1201,6 +1201,9 @@ private:
 		TArray<Nanite::FRasterResults, TInlineAllocator<2>>& NaniteRasterResults,
 		TArray<Nanite::FPackedView, SceneRenderingAllocator>& PrimaryNaniteViews);
 
+	// FSceneRendererBase interface
+	virtual FDeferredShadingSceneRenderer* GetDeferredShadingSceneRenderer() override { return this; }
+
 	/** Set to true if lights were injected into the light grid (this controlled by somewhat complex logic, this flag is used to cross-check). */
 	bool bAreLightsInLightGrid;
 };

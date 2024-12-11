@@ -74,14 +74,14 @@ void FSceneExtensions::CreateUpdaters(FUpdaterList& OutUpdaters)
 	}
 }
 
-void FSceneExtensions::CreateRenderers(const FEngineShowFlags& EngineShowFlags, FRendererList& OutRenderers)
+void FSceneExtensions::CreateRenderers(FSceneRendererBase& InSceneRenderer, const FEngineShowFlags& EngineShowFlags, FRendererList& OutRenderers)
 {
 	OutRenderers.Empty(Extensions.Num());
 	for (auto It = Extensions.CreateIterator(); It; ++It)
 	{
 		const int32 Index = It.GetIndex();
 		check(Index <= FSceneExtensionRegistry::Get().GetMaxRegistrationID());
-		if (auto Renderer = Extensions[Index]->CreateRenderer(EngineShowFlags))
+		if (auto Renderer = Extensions[Index]->CreateRenderer(InSceneRenderer, EngineShowFlags))
 		{
 			OutRenderers.EmplaceAt(Index, Renderer);
 		}
@@ -120,7 +120,7 @@ void FSceneExtensionsRenderers::Begin(FSceneRendererBase& InSceneRenderer, const
 	SceneRenderer = &InSceneRenderer;
 	check(SceneRenderer->Scene != nullptr);
 
-	SceneRenderer->Scene->SceneExtensions.CreateRenderers(EngineShowFlags, Renderers);
+	SceneRenderer->Scene->SceneExtensions.CreateRenderers(InSceneRenderer, EngineShowFlags, Renderers);
 	for (auto Renderer : Renderers)
 	{
 		Renderer->Begin(&InSceneRenderer);

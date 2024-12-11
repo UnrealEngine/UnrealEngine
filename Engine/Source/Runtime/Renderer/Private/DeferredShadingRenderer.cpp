@@ -389,6 +389,8 @@ FDeferredShadingSceneRenderer::FDeferredShadingSceneRenderer(const FSceneViewFam
 	ViewPipelineStates.SetNum(AllViews.Num());
 
 	ShadowSceneRenderer = MakeUnique<FShadowSceneRenderer>(*this);
+	// Initialize scene renderer extensions here, after the rest of the renderer has been initialized
+	InitSceneExtensionsRenderers(ViewFamily.EngineShowFlags);
 }
 
 /** 
