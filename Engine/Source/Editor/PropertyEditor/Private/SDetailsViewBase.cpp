@@ -1670,7 +1670,7 @@ void SDetailsViewBase::MarkNodeAnimating(TSharedPtr<FPropertyNode> InNode, float
 		// Otherwise add it
 		if (AnimatingNode == nullptr)
 		{
-			AnimatingNode = &CurrentlyAnimatingNodeCollections.Add_GetRef({{NodePropertyPath}});
+			AnimatingNode = &CurrentlyAnimatingNodeCollections.Add_GetRef(FAnimatingNodeCollection({ NodePropertyPath }));
 			if (InAnimationBatchId.IsSet())
 			{
 				AnimatingNode->BatchId = InAnimationBatchId.GetValue();

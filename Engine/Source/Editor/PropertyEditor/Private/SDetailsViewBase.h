@@ -208,11 +208,23 @@ protected:
 	/** Contains one or more nodes being animated by a single timer. */
 	struct FAnimatingNodeCollection
 	{
-		TArray<TSharedPtr<FPropertyPath>> NodePaths;
-		FTimerHandle NodeTimer;
+		FAnimatingNodeCollection()
+			: BatchId(FGuid::NewGuid())
+		{
+		}
 
-		/** Optionally identify by an id, where multiple nodes can be part of the same animation. */
+		explicit FAnimatingNodeCollection(const TConstArrayView<TSharedPtr<FPropertyPath>>& InNodePaths, const FGuid& InBatchId = FGuid::NewGuid())
+			: NodePaths(InNodePaths)
+			, BatchId(InBatchId)
+		{
+		}
+
+		TArray<TSharedPtr<FPropertyPath>> NodePaths;
+
+		/** Required id for tracking and removal (Property Nodes aren't reliable), which also allow multiple nodes to be part of the same animation. */
 		FGuid BatchId;
+
+		FTimerHandle NodeTimer;
 
 		/** Get validity of this AnimatingNode, determined by it's node path. */
 		bool IsValid() const;
@@ -224,9 +236,9 @@ protected:
 				return false;
 			}
 
-			if (BatchId.IsValid() && BatchId == Other.BatchId)
+			if (BatchId.IsValid())
 			{
-				return true;
+				return BatchId == Other.BatchId;
 			}
 
 			for (int32 Idx = 0; Idx < NodePaths.Num(); ++Idx)
@@ -239,8 +251,8 @@ protected:
 
 				if (!FPropertyPath::AreEqual(NodePaths[Idx].ToSharedRef(), Other.NodePaths[Idx].ToSharedRef()))
 				{
-					return false;					
-				}				
+					return false;
+				}
 			}
 			
 			return true;
