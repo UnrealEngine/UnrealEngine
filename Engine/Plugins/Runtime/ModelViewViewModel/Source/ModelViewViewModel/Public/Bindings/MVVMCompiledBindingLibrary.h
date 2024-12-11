@@ -313,6 +313,7 @@ private:
 
 	TValueOrError<UE::MVVM::FMVVMFieldVariant, void> GetFinalFieldFromPathImpl(UE::MVVM::FObjectVariant CurrentContainer, const FMVVMVCompiledFieldPath& FieldPath) const;
 
+	bool CanAccessLoadedProperiesAtIndex(int16 index) const;
 private:
 	struct FLoadedFunction
 	{
