@@ -440,6 +440,13 @@ void SetupMobileDirectionalLightUniformParameters(
 			(DynamicShadowMapChannel == 2 ? 64 : 0) |
 			(DynamicShadowMapChannel == 3 ? 128 : 0);
 
+		// When dynamic shadow casting is disabled for the light we still need to set its 
+		// dynamic shadow map channel to 1 or the light's contribution will be zeroed out.
+		if (!Light->Proxy->CastsDynamicShadow())
+		{
+			Params.DirectionalLightShadowMapChannelMask |= (DynamicShadowMapChannel == -1 ? 16 : 0);
+		}
+
 		if (bDynamicShadows && VisibleLightInfos.IsValidIndex(Light->Id) && VisibleLightInfos[Light->Id].AllProjectedShadows.Num() > 0)
 		{
 			const TArray<FProjectedShadowInfo*, SceneRenderingAllocator>& DirectionalLightShadowInfos = VisibleLightInfos[Light->Id].AllProjectedShadows;
