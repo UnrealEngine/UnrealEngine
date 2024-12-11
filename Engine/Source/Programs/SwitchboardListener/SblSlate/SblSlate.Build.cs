@@ -9,6 +9,8 @@ public class SblSlate : ModuleRules
 	{
 		PublicDefinitions.Add("SBL_SLATE=1");
 
+		PublicIncludePaths.Add(System.IO.Path.Combine(GetModuleDirectory("SwitchboardCommon"), "Internal"));
+
 		PublicDependencyModuleNames.AddRange(
 			new string[]
 			{
