@@ -50,7 +50,7 @@ namespace UE::PixelStreaming2
 	void FRTCStatsCollector::Process(const EpicRtcConnectionStats& InStats)
 	{
 		FStats* PSStats = FStats::Get();
-		if (!bIsEnabled || !PSStats)
+		if (!bIsEnabled || !PSStats || IsEngineExitRequested())
 		{
 			return;
 		}
