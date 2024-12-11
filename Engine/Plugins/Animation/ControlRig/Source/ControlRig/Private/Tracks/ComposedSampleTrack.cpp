@@ -17,7 +17,7 @@ TArray<FSampleTrackBase::ETrackType> FComposedSampleTrack<FTransform3f>::GetChil
 }
 
 template<>
-FTransform3f FComposedSampleTrack<FTransform3f>::GetValueAtTimeIndex(int32 InTimeIndex, int32& InOutSampleIndex) const
+FTransform3f FComposedSampleTrack<FTransform3f>::GetValueAtTimeIndex(int32 InTimeIndex, FSampleTrackIndex& InOutIndex) const
 {
 	check(ChildTracks.Num() == 3);
 
@@ -27,11 +27,9 @@ FTransform3f FComposedSampleTrack<FTransform3f>::GetValueAtTimeIndex(int32 InTim
 
 	FTransform3f Result = FTransform3f::Identity;
 
-	// todo: we need to introduce a custom sample structure which allows to store sub sample indices... int32 isn't enough
-	// essentially the FSampleTrackIndex should just hold an array of sample indices - one for each track
-	Result.SetLocation(LocationTrack->GetValueAtTimeIndex(InTimeIndex, InOutSampleIndex));
-	Result.SetRotation(RotationTrack->GetValueAtTimeIndex(InTimeIndex, InOutSampleIndex));
-	Result.SetScale3D(ScaleTrack->GetValueAtTimeIndex(InTimeIndex, InOutSampleIndex));
+	Result.SetLocation(LocationTrack->GetValueAtTimeIndex(InTimeIndex, InOutIndex));
+	Result.SetRotation(RotationTrack->GetValueAtTimeIndex(InTimeIndex, InOutIndex));
+	Result.SetScale3D(ScaleTrack->GetValueAtTimeIndex(InTimeIndex, InOutIndex));
 	return Result;
 }
 	

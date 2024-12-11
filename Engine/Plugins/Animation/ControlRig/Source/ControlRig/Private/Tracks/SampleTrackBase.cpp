@@ -4,6 +4,51 @@
 #include "Tracks/SampleTrackContainer.h"
 
 //////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+/////// FSampleTrackIndex
+//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FSampleTrackIndex::FSampleTrackIndex(int32 NumTracks)
+	: bIsSingleton(false)
+{
+	Allocate(NumTracks);
+}
+
+FSampleTrackIndex::FSampleTrackIndex(const FSampleTrackContainer& InContainer)
+	: bIsSingleton(false)
+{
+	Allocate(InContainer.NumTracks());
+}
+
+int32& FSampleTrackIndex::GetSample(int32 InTrackIndex)
+{
+	if(bIsSingleton)
+	{
+		check(Samples.Num() == 1);
+		return Samples[0];
+	}
+	
+	InTrackIndex = FMath::Max(InTrackIndex, 0);
+	Allocate(InTrackIndex+1);
+	return Samples[InTrackIndex];
+}
+
+FSampleTrackIndex FSampleTrackIndex::MakeSingleton()
+{
+	FSampleTrackIndex Index(1);
+	Index.bIsSingleton = true;
+	return Index;
+}
+
+void FSampleTrackIndex::Allocate(int32 NumTracks)
+{
+	if(Samples.Num() >= NumTracks)
+	{
+		return;
+	}
+	Samples.AddZeroed(NumTracks - Samples.Num());
+}
+
+//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 /////// FSampleTrackBase
 //////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -66,40 +111,42 @@ int32 FSampleTrackBase::NumSamples() const
 	return 0;
 }
 
-bool FSampleTrackBase::GetSampleIndexForTimeIndex(int32 InTimeIndex, int32& InOutSampleIndex) const
+bool FSampleTrackBase::GetSampleIndexForTimeIndex(int32 InTimeIndex, FSampleTrackIndex& InOutIndex) const
 {
+	int32& SampleIndex = InOutIndex.GetSample(TrackIndex);
+	
 	switch(Mode)
 	{
 		case EMode_Singleton:
 		{
-			InOutSampleIndex = 0;
+			SampleIndex = 0;
 			return true;
 		}
 		case EMode_Sampled:
 		{
-			InOutSampleIndex = FMath::Clamp(InOutSampleIndex, 0, TimeIndices.Num()-1);
+			SampleIndex = FMath::Clamp(SampleIndex, 0, TimeIndices.Num()-1);
 
 			if(TimeIndices.IsEmpty())
 			{
 				break;
 			}
-			if(!TimeIndices.IsValidIndex(InOutSampleIndex))
+			if(!TimeIndices.IsValidIndex(SampleIndex))
 			{
-				InOutSampleIndex = 0;
+				SampleIndex = 0;
 			}
-			while(TimeIndices.IsValidIndex(InOutSampleIndex - 1) && TimeIndices[InOutSampleIndex] > InTimeIndex)
+			while(TimeIndices.IsValidIndex(SampleIndex - 1) && TimeIndices[SampleIndex] > InTimeIndex)
 			{
-				InOutSampleIndex--;
+				SampleIndex--;
 			}
-			while(TimeIndices.IsValidIndex(InOutSampleIndex + 1) && TimeIndices[InOutSampleIndex + 1] <= InTimeIndex)
+			while(TimeIndices.IsValidIndex(SampleIndex + 1) && TimeIndices[SampleIndex + 1] <= InTimeIndex)
 			{
-				InOutSampleIndex++;
+				SampleIndex++;
 			}
 			return true;
 		}
 		case EMode_Complete:
 		{
-			InOutSampleIndex = InTimeIndex;
+			SampleIndex = InTimeIndex;
 			return true;
 		}
 		case EMode_Invalid:

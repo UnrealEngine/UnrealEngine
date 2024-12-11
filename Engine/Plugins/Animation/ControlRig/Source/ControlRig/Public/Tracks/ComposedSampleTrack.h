@@ -35,10 +35,10 @@ public:
 	virtual ~FComposedSampleTrack() override {}
 
 	// returns the value of this track at a given time index
-	virtual T GetValueAtTimeIndex(int32 InTimeIndex, int32& InOutSampleIndex) const override
+	virtual T GetValueAtTimeIndex(int32 InTimeIndex, FSampleTrackIndex& InOutIndex) const override
 	{
 		// this needs to be implemented in template specializations
-		return FSampleTrack<T>::GetValueAtTimeIndex(InTimeIndex, InOutSampleIndex);
+		return FSampleTrack<T>::GetValueAtTimeIndex(InTimeIndex, InOutIndex);
 	}
 	
 	// adds a new sample to this track
@@ -198,7 +198,7 @@ template<>
 CONTROLRIG_API TArray<FSampleTrackBase::ETrackType> FComposedSampleTrack<FTransform3f>::GetChildTrackTypes() const;
 
 template<>
-CONTROLRIG_API FTransform3f FComposedSampleTrack<FTransform3f>::GetValueAtTimeIndex(int32 InTimeIndex, int32& InOutSampleIndex) const;
+CONTROLRIG_API FTransform3f FComposedSampleTrack<FTransform3f>::GetValueAtTimeIndex(int32 InTimeIndex, FSampleTrackIndex& InOutIndex) const;
 	
 template<>
 CONTROLRIG_API void FComposedSampleTrack<FTransform3f>::AddSample(const FTransform3f& InValue, float InTolerance);

@@ -29,10 +29,10 @@ public:
 	}
 
 	// returns the value of this track at a given time index
-	virtual T GetValueAtTimeIndex(int32 InTimeIndex, int32& InOutSampleIndex) const
+	virtual T GetValueAtTimeIndex(int32 InTimeIndex, FSampleTrackIndex& InOutIndex) const
 	{
-		verify(GetSampleIndexForTimeIndex(InTimeIndex, InOutSampleIndex));
-		return GetValueAtSampleIndex(InOutSampleIndex);
+		verify(GetSampleIndexForTimeIndex(InTimeIndex, InOutIndex));
+		return GetValueAtSampleIndex(InOutIndex.GetSample(TrackIndex));
 	}
 	
 	// returns the value of this track at a given time index (overload for instanced structs only)
@@ -40,10 +40,10 @@ public:
 		typename StructType,
 		typename TEnableIf<TIsInstancedStructCompliant<T, StructType>::Value, StructType>::Type* = nullptr
 	>
-	StructType GetValueAtTimeIndex(int32 InTimeIndex, int32& InOutSampleIndex) const
+	StructType GetValueAtTimeIndex(int32 InTimeIndex, FSampleTrackIndex& InOutIndex) const
 	{
 		check(StructType::StaticStruct() == ScriptStruct);
-		const FInstancedStruct& InstancedStruct = GetValueAtTimeIndex(InTimeIndex, InOutSampleIndex);
+		const FInstancedStruct& InstancedStruct = GetValueAtTimeIndex(InTimeIndex, InOutIndex);
 		StructType Result;
 		check(InstancedStruct.GetScriptStruct() == ScriptStruct);
 		ScriptStruct->CopyScriptStruct(&Result, InstancedStruct.GetMemory(), 1);
@@ -55,10 +55,10 @@ public:
 		typename StructArrayType,
 		typename TEnableIf<TIsInstancedStructArrayCompliant<T, StructArrayType>::Value, StructArrayType>::Type* = nullptr
 	>
-	StructArrayType GetValueAtTimeIndex(int32 InTimeIndex, int32& InOutSampleIndex) const
+	StructArrayType GetValueAtTimeIndex(int32 InTimeIndex, FSampleTrackIndex& InOutIndex) const
 	{
 		check(StructArrayType::ElementType::StaticStruct() == ScriptStruct);
-		const TArray<FInstancedStruct>& InstancedStructArray = GetValueAtTimeIndex(InTimeIndex, InOutSampleIndex);
+		const TArray<FInstancedStruct>& InstancedStructArray = GetValueAtTimeIndex(InTimeIndex, InOutIndex);
 		StructArrayType Result;
 		Result.SetNum(InstancedStructArray.Num());
 		for(int32 ElementIndex = 0; ElementIndex < InstancedStructArray.Num(); ElementIndex++)
@@ -74,9 +74,9 @@ public:
 		typename StructType,
 		typename TEnableIf<TIsInstancedStructArrayCompliant<T, TArray<StructType>>::Value, StructType>::Type* = nullptr
 	>
-	TArray<StructType> GetArrayValueAtTimeIndex(int32 InTimeIndex, int32& InOutSampleIndex) const
+	TArray<StructType> GetArrayValueAtTimeIndex(int32 InTimeIndex, FSampleTrackIndex& InOutIndex) const
 	{
-		return GetValueAtTimeIndex<TArray<StructType>>(InTimeIndex, InOutSampleIndex);
+		return GetValueAtTimeIndex<TArray<StructType>>(InTimeIndex, InOutIndex);
 	}
 
 	// returns the value of this track at a given sample index
@@ -478,10 +478,10 @@ public:
 		{
 			TArray<int32> NewAtlas;
 			NewAtlas.Reserve(NumTimesInContainer);
-			int32 SampleIndex = 0;
+			FSampleTrackIndex SampleTrackIndex = FSampleTrackIndex::MakeSingleton();
 			for(int32 TimeIndex = 0; TimeIndex < NumTimesInContainer; TimeIndex++)
 			{
-				NewAtlas.Add(Atlas[GetSampleIndexForTimeIndex(TimeIndex, SampleIndex)]);
+				NewAtlas.Add(Atlas[GetSampleIndexForTimeIndex(TimeIndex, SampleTrackIndex)]);
 			}
 			AtlasStorage = MoveTemp(NewAtlas);
 		}
@@ -489,7 +489,7 @@ public:
 		{
 			TArray<T> NewValues;
 			NewValues.Reserve(NumTimesInContainer);
-			int32 SampleIndex = 0;
+			FSampleTrackIndex SampleIndex = FSampleTrackIndex::MakeSingleton();
 			for(int32 TimeIndex = 0; TimeIndex < NumTimesInContainer; TimeIndex++)
 			{
 				NewValues.Add(GetValueAtTimeIndex(TimeIndex, SampleIndex));

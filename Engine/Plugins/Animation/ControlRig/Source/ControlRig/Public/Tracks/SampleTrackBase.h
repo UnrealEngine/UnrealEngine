@@ -9,6 +9,21 @@
 
 class FSampleTrackContainer;
 
+struct CONTROLRIG_API FSampleTrackIndex
+{
+public:
+	explicit FSampleTrackIndex(int32 NumTracks);
+	explicit FSampleTrackIndex(const FSampleTrackContainer& InContainer);
+	int32& GetSample(int32 InTrackIndex);
+	static FSampleTrackIndex MakeSingleton();
+
+private:
+	void Allocate(int32 NumTracks);
+
+	TArray<int32, TInlineAllocator<1>> Samples;
+	bool bIsSingleton;
+};
+
 class CONTROLRIG_API FSampleTrackBase : public TSharedFromThis<FSampleTrackBase>
 {
 public:
@@ -87,7 +102,7 @@ public:
 	virtual int32 NumStoredValues() const = 0;
 
 	// returns the sample index within the track given a time index
-	bool GetSampleIndexForTimeIndex(int32 InTimeIndex, int32& InOutSampleIndex) const;
+	bool GetSampleIndexForTimeIndex(int32 InTimeIndex, FSampleTrackIndex& InOutIndex) const;
 
 	// returns true if the track stores a value specifically at a given time index
 	bool StoresValueForTimeIndex(int32 InTimeIndex) const;
