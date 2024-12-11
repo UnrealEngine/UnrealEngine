@@ -1154,15 +1154,21 @@ private:
 	UMaterialInterface* Strands_DebugMaterial = nullptr;
 };
 
-FHairGroupInstance* GetHairGroupInstance(UGroomComponent* In, int32 InGroupIndex)
+// Return a ref counted hair group instance. Will be removed/modified when we will switch to use PrimitiveId instead of components
+TRefCountPtr<FHairGroupInstance> GetRefCountedHairGroupInstance(const UGroomComponent* GroomComponent, const int32 GroupIndex)
 {
-	check(In);
-	FHairStrandsSceneProxy* Proxy = (FHairStrandsSceneProxy*)In->GetSceneProxy();
-	if (Proxy && Proxy->HairGroupInstances.IsValidIndex(InGroupIndex))
+	const FHairStrandsSceneProxy* GroomProxy = GroomComponent ? static_cast<FHairStrandsSceneProxy*>(GroomComponent->GetSceneProxy()) : nullptr;
+	if (GroomProxy && GroomProxy->HairGroupInstances.IsValidIndex(GroupIndex))
 	{
-		return Proxy->HairGroupInstances[InGroupIndex];
+		return GroomProxy->HairGroupInstances[GroupIndex];
 	}
 	return nullptr;
+}
+
+// @todo: deprecate this function in 5.6 to use GetRefCountedHairGroupInstance
+FHairGroupInstance* GetHairGroupInstance(UGroomComponent* GroomComponent, int32 GroupIndex)
+{
+	return GetRefCountedHairGroupInstance(GroomComponent, GroupIndex).GetReference();
 }
 
 /** GroomCacheBuffers implementation that hold copies of the GroomCacheAnimationData needed for playback */
