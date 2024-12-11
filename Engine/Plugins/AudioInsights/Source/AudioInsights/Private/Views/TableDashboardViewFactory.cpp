@@ -6,6 +6,7 @@
 #include "Containers/Array.h"
 #include "Framework/Commands/UICommandList.h"
 #include "Templates/SharedPointer.h"
+#include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/SBoxPanel.h"
 
 #if WITH_EDITOR
@@ -169,7 +170,15 @@ namespace UE::Audio::Insights
 			.FillHeight(1.0f)
 			.Padding(0, 2)
 			[
-				FilteredEntriesListView->AsShared()
+				SNew(SScrollBox)
+				.Orientation(EOrientation::Orient_Horizontal)
+				+ SScrollBox::Slot()
+				.Padding(0)
+				.FillSize(1.0f)
+				.HAlign(HAlign_Fill)
+				[
+					FilteredEntriesListView->AsShared()
+				]
 			];
 		}
 
