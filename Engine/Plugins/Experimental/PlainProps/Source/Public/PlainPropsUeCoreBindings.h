@@ -268,36 +268,27 @@ struct TOptionalBinding : IItemRangeBinding
 	virtual void MakeItems(FLoadRangeContext& Ctx) const override
 	{
 		TOptional<T>& Opt = Ctx.Request.GetRange<TOptional<T>>();
-		
+		Opt.Reset();
+
 		if (Ctx.Request.NumTotal() == 0)
 		{
-			Opt.Reset();
+			return;
 		}
-		else if constexpr (std::is_default_constructible_v<T>)
+		
+		if constexpr (std::is_default_constructible_v<T>)
 		{
-			if (!Opt)
-			{
-				Opt.Emplace();
-			}
+			Opt.Emplace();
 			Ctx.Items.Set(reinterpret_cast<T*>(&Opt), 1);
 		}
-		else if (Opt)
+		else if (Ctx.Request.IsFirstCall())
 		{
-			Ctx.Items.Set(reinterpret_cast<T*>(&Opt), 1);
+			Ctx.Items.SetUnconstructed();
+			Ctx.Items.RequestFinalCall();
+			Ctx.Items.Set(reinterpret_cast<T*>(&Opt), 1);	
 		}
-		else
+		else // Move-construct from self reference
 		{
-			if (Ctx.Request.IsFirstCall())
-			{
-				Ctx.Items.SetUnconstructed();
-				Ctx.Items.RequestFinalCall();
-				Ctx.Items.Set(reinterpret_cast<T*>(&Opt), 1);	
-			}
-			else
-			{
-				// Move-construct from self reference
-				Opt.Emplace(reinterpret_cast<T&&>(Opt));
-			}
+			Opt.Emplace(reinterpret_cast<T&&>(Opt));
 		}
 	}
 
