@@ -39,7 +39,7 @@ public:
 	/** Returns the view fraction that should be used for current frame. */
 	FORCEINLINE DynamicRenderScaling::TMap<float> QueryCurrentFrameResolutionFractions() const
 	{
-		check(IsInRenderingThread());
+		check(IsInParallelRenderingThread());
 		return QueryCurrentFrameResolutionFractions_Internal();
 	}
 
