@@ -3,7 +3,7 @@
 #pragma once
 
 #include "Curves/RichCurve.h"
-#include "NiagaraStatelessCommon.h"
+#include "NiagaraStatelessRange.h"
 #include "NiagaraParameterBinding.h"
 
 #include "NiagaraStatelessDistribution.generated.h"

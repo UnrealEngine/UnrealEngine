@@ -3,10 +3,10 @@
 #pragma once
 
 #include "NiagaraMergeable.h"
-#include "NiagaraStatelessCommon.h"
-#include "NiagaraStatelessDistribution.h"
-#include "NiagaraStatelessSetShaderParameterContext.h"
-#include "NiagaraStatelessShaderParametersBuilder.h"
+#include "Stateless/NiagaraStatelessCommon.h"
+#include "Stateless/NiagaraStatelessDistribution.h"
+#include "Stateless/NiagaraStatelessSetShaderParameterContext.h"
+#include "Stateless/NiagaraStatelessShaderParametersBuilder.h"
 
 #include "NiagaraStatelessModule.generated.h"
 

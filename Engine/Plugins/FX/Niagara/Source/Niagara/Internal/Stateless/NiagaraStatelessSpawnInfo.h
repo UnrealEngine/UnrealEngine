@@ -2,8 +2,8 @@
 
 #pragma once
 
-#include "NiagaraStatelessCommon.h"
-#include "NiagaraStatelessDistribution.h"
+#include "Stateless/NiagaraStatelessCommon.h"
+#include "Stateless/NiagaraStatelessDistribution.h"
 
 #include "NiagaraStatelessSpawnInfo.generated.h"
 

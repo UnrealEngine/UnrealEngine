@@ -2,7 +2,8 @@
 
 #pragma once
 
-#include "NiagaraStatelessCommon.h"
+#include "Stateless/NiagaraStatelessCommon.h"
+#include "Stateless/NiagaraStatelessRange.h"
 #include "ShaderParameterStruct.h"
 
 class FNiagaraStatelessSetShaderParameterContext
