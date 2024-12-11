@@ -91,19 +91,15 @@ public:
 	FCustomizableObjectInstanceUsageUpdatedDelegate UpdatedDelegate;
 
 private:
-	// If this CustomizableSkeletalComponent is not null, it means this Usage was created by it, and all persistent properties should be obtained through it
-	UPROPERTY()
-	TObjectPtr<UCustomizableSkeletalComponent> CustomizableSkeletalComponent;
-
-	// If no CustomizableSkeletalComponent is associated, this SkeletalComponent will be used
+	// If the outer is no CustomizableSkeletalComponent, this SkeletalComponent will be used
 	UPROPERTY()
 	TWeakObjectPtr<USkeletalMeshComponent> UsedSkeletalMeshComponent;
 
-	// If no CustomizableSkeletalComponent is associated, this Instance will be used
+	// If the outer is no CustomizableSkeletalComponentd, this Instance will be used
 	UPROPERTY()
 	TObjectPtr<UCustomizableObjectInstance> UsedCustomizableObjectInstance;
 
-	// If no CustomizableSkeletalComponent is associated, this Index will be used
+	// If the outer is no CustomizableSkeletalComponentd, this Index will be used
 	// DEPRECATED
 	UPROPERTY()
 	int32 UsedComponentIndex;
@@ -111,9 +107,6 @@ private:
 	/** Only used if the UsedComponentIndex is INDEX_NONE. */
 	UPROPERTY()
 	FName UsedComponentName;
-	
-	// Used to replace the SkeletalMesh of the parent component by the ReferenceSkeletalMesh or the generated SkeletalMesh 
-	bool bUsedPendingSetSkeletalMesh = false;
 
 	// Used to avoid replacing the SkeletalMesh of the parent component by the ReferenceSkeletalMesh if bPendingSetSkeletalMesh is true
 	UPROPERTY()
@@ -122,7 +115,7 @@ private:
 	UPROPERTY()
 	bool bUsedSkipSetSkeletalMeshOnAttach = false;
 	
-	UPROPERTY()
+	UPROPERTY( VisibleAnywhere, Category=CO)
 	TObjectPtr<UCustomizableObjectInstanceUsagePrivate> Private;
 	
 	friend UCustomizableObjectInstanceUsagePrivate;

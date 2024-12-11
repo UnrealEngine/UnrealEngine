@@ -55,9 +55,8 @@ public:
 	
 	bool GetPendingSetSkeletalMesh() const;
 
-	UCustomizableSkeletalComponent* GetCustomizableSkeletalComponent();
-
-	void SetCustomizableSkeletalComponent(UCustomizableSkeletalComponent* Component);
+	/** Return a valid pointer if this Usage is being used inside a UCustomizableSkeletalComponent. Nullptr if it is being used in Standalone mode. */
+	UCustomizableSkeletalComponent* GetCustomizableSkeletalComponent() const;
 	
 	UCustomizableObjectInstanceUsage* GetPublic();
 
@@ -65,4 +64,7 @@ public:
 
 	// Returns true if the NetMode of the associated UCustomizableSkeletalComponent (or the associated SkeletalMeshComponent if the former does not exist) is equal to InNetMode
 	bool IsNetMode(ENetMode InNetMode) const;
+	
+	// Used to replace the SkeletalMesh of the parent component by the ReferenceSkeletalMesh or the generated SkeletalMesh 
+	bool bUsedPendingSetSkeletalMesh = false;
 };

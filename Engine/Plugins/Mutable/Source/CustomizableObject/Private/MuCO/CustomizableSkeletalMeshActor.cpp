@@ -1,65 +1,26 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MuCO/CustomizableSkeletalMeshActor.h"
+#include "MuCO/CustomizableSkeletalMeshActorPrivate.h"
 
 #include "Components/SkeletalMeshComponent.h"
 #include "MuCO/CustomizableSkeletalComponent.h"
 #include "MuCO/CustomizableObject.h"
 #include "MuCO/CustomizableObjectPrivate.h"
 #include "MuCO/CustomizableObjectSystem.h"
+#include "MuCO/CustomizableSkeletalComponentPrivate.h"
+#include "Engine/SkeletalMesh.h"
+#include "MuCO/CustomizableObjectCustomVersion.h"
+#include "MuCO/CustomizableObjectPrivate.h"
+#include "MuCO/UnrealPortabilityHelpers.h"
+
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableSkeletalMeshActor)
 
 #define LOCTEXT_NAMESPACE "CustomizableObject"
 
 
-ACustomizableSkeletalMeshActor::ACustomizableSkeletalMeshActor(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
-{
-	CustomizableSkeletalComponent = CreateDefaultSubobject<UCustomizableSkeletalComponent>(TEXT("CustomizableSkeletalComponent0"));
-	CustomizableSkeletalComponents.Add(CustomizableSkeletalComponent);
-	if (USkeletalMeshComponent* SkeletalMeshComp = GetSkeletalMeshComponent()) 
-	{
-		SkeletalMeshComponents.Add(SkeletalMeshComp);
-		bool Success = CustomizableSkeletalComponents[0]->AttachToComponent(SkeletalMeshComp, FAttachmentTransformRules::KeepRelativeTransform);
-	}
-}
-
-
-void ACustomizableSkeletalMeshActor::AttachNewComponent()
-{
-	int32 CurrentIndex = CustomizableSkeletalComponents.Num();
-	FString CustomizableComponentName = FString::Printf(TEXT("CustomizableSkeletalComponent%d"), CurrentIndex);
-	FString SkeletalMeshComponentName = FString::Printf(TEXT("SkeletalMeshComponent%d"), CurrentIndex);
-
-	//USkeletalMeshComponent* SkeletalMesh = CreateDefaultSubobject<USkeletalMeshComponent>(FName(*SkeletalMeshComponentName));
-	USkeletalMeshComponent* SkeletalMesh = NewObject<USkeletalMeshComponent>(this, USkeletalMeshComponent::StaticClass(), FName(*SkeletalMeshComponentName));
-	USkeletalMeshComponent* RootSkeletalMesh = GetSkeletalMeshComponent();
-	
-	if (SkeletalMesh && RootSkeletalMesh)
-	{		
-		bool Success = SkeletalMesh->AttachToComponent(RootSkeletalMesh, FAttachmentTransformRules::KeepRelativeTransform);
-		if (Success)
-		{
-			//UCustomizableSkeletalComponent* CustomizableSkeletalComponent = CreateDefaultSubobject<UCustomizableSkeletalComponent>(FName(*CustomizableComponentName));
-			UCustomizableSkeletalComponent* NewCustomizableSkeletalComponent = NewObject<UCustomizableSkeletalComponent>(this, UCustomizableSkeletalComponent::StaticClass(), FName(*CustomizableComponentName));
-
-			if (NewCustomizableSkeletalComponent)
-			{
-				Success = NewCustomizableSkeletalComponent->AttachToComponent(SkeletalMesh, FAttachmentTransformRules::KeepRelativeTransform);
-
-				if (Success)
-				{
-					SkeletalMeshComponents.Add(SkeletalMesh);
-					CustomizableSkeletalComponents.Add(NewCustomizableSkeletalComponent);
-				}
-			}
-		}
-	}
-}
-
-
-UCustomizableObjectInstance* ACustomizableSkeletalMeshActor::GetComponentsCommonInstance()
+UCustomizableObjectInstance* ACustomizableSkeletalMeshActor::GetInstance()
 {
 	for (const UCustomizableSkeletalComponent* Component : CustomizableSkeletalComponents)
 	{
@@ -70,6 +31,82 @@ UCustomizableObjectInstance* ACustomizableSkeletalMeshActor::GetComponentsCommon
 	}
 
 	return nullptr;
+}
+
+
+ACustomizableSkeletalMeshActor::ACustomizableSkeletalMeshActor(const FObjectInitializer& Initializer)
+{
+	Private = CreateDefaultSubobject<UCustomizableSkeletalMeshActorPrivate>(TEXT("Private"));
+
+	// Old assets used to create the first UCustomizableSkeletalComponent as a Subobject. To be able to deserialize them we need to create it.
+	// Creating instead an Object instead of a Suobject will not work. Only Component UCustomizableSkeletalComponent 0 is a Subobject.
+	{
+		UCustomizableSkeletalComponent* CustomizableSkeletalComponent = CreateDefaultSubobject<UCustomizableSkeletalComponent>(TEXT("CustomizableSkeletalComponent0"));
+		CustomizableSkeletalComponents.Add(CustomizableSkeletalComponent);
+		if (USkeletalMeshComponent* SkeletalMeshComp = GetSkeletalMeshComponent()) 
+		{
+			SkeletalMeshComponents.Add(SkeletalMeshComp);
+			CustomizableSkeletalComponents[0]->AttachToComponent(SkeletalMeshComp, FAttachmentTransformRules::KeepRelativeTransform);
+		}
+	}
+}
+
+
+void UCustomizableSkeletalMeshActorPrivate::Init(UCustomizableObjectInstance* Instance)
+{
+	UCustomizableObject* Object = Instance->GetCustomizableObject();
+	if (!Object)
+	{
+		return;
+	}
+	
+	for (int32 ObjectComponentIndex = 0; ObjectComponentIndex < Object->GetComponentCount(); ++ObjectComponentIndex)
+	{
+		const FName& ComponentName = Object->GetComponentName(ObjectComponentIndex);
+		const FString ComponentNameString = ComponentName.ToString();
+
+		USkeletalMeshComponent* Component;
+		if (ObjectComponentIndex == 0)
+		{
+			Component = GetPublic()->SkeletalMeshComponents[0];
+			// Renaming the component will make it disappear. Keep it as it is.
+		}
+		else
+		{
+			const FString SkeletalMeshComponentName = FString::Printf(TEXT("SkeletalMeshComponent %s"), *ComponentNameString);
+			Component = NewObject<USkeletalMeshComponent>(GetPublic(), USkeletalMeshComponent::StaticClass(), FName(*SkeletalMeshComponentName));
+			Component->CreationMethod = EComponentCreationMethod::Native;
+			Component->AttachToComponent(GetPublic()->GetRootComponent(), FAttachmentTransformRules::KeepRelativeTransform);
+			Component->RegisterComponent();
+		}
+					
+		if (!Component)
+		{
+			continue;
+		}
+
+		UCustomizableSkeletalComponent* CustomizableComponent;
+		if (ObjectComponentIndex == 0)
+		{
+			CustomizableComponent = GetPublic()->CustomizableSkeletalComponents[0];
+			// Renaming the component will make it disappear. Keep it as it is.
+		}
+		else
+		{
+			const FString CustomizableComponentName = FString::Printf(TEXT("CustomizableSkeletalComponent %s"), *ComponentNameString);
+			CustomizableComponent = NewObject<UCustomizableSkeletalComponent>(GetPublic(), UCustomizableSkeletalComponent::StaticClass(), FName(CustomizableComponentName));
+		}
+
+		CustomizableComponent->AttachToComponent(Component, FAttachmentTransformRules::KeepRelativeTransform);
+		CustomizableComponent->CustomizableObjectInstance = Instance;
+		CustomizableComponent->SetComponentName(ComponentName);
+		CustomizableComponent->RegisterComponent();
+		
+		GetPublic()->SkeletalMeshComponents.Add(Component);
+		GetPublic()->CustomizableSkeletalComponents.Add(CustomizableComponent);
+	}
+
+	Instance->UpdateSkeletalMeshAsync();
 }
 
 
@@ -89,12 +126,26 @@ void ACustomizableSkeletalMeshActor::EnableDebugMaterial(bool bEnableDebugMateri
 	bRemoveDebugMaterial = bDebugMaterialEnabled && !bEnableDebugMaterial;
 	bDebugMaterialEnabled = bEnableDebugMaterial;
 
-	if (UCustomizableObjectInstance* COInstance = GetComponentsCommonInstance())
+	if (UCustomizableObjectInstance* COInstance = GetInstance())
 	{
 		//Bind Instance Update delegate to Actor
 		COInstance->UpdatedDelegate.AddUniqueDynamic(this, &ACustomizableSkeletalMeshActor::SwitchComponentsMaterials);
 		SwitchComponentsMaterials(COInstance);
 	}
+}
+
+
+UCustomizableSkeletalMeshActorPrivate* ACustomizableSkeletalMeshActor::GetPrivate()
+{
+	check(Private);
+	return Private;
+}
+
+
+const UCustomizableSkeletalMeshActorPrivate* ACustomizableSkeletalMeshActor::GetPrivate() const
+{
+	check(Private);
+	return Private;
 }
 
 
@@ -107,7 +158,7 @@ void ACustomizableSkeletalMeshActor::SwitchComponentsMaterials(UCustomizableObje
 
 	if (bDebugMaterialEnabled || bRemoveDebugMaterial)
 	{
-		UCustomizableObjectInstance* COInstance = GetComponentsCommonInstance();
+		UCustomizableObjectInstance* COInstance = GetInstance();
 
 		if (!COInstance)
 		{
@@ -148,5 +199,17 @@ void ACustomizableSkeletalMeshActor::SwitchComponentsMaterials(UCustomizableObje
 		}
 	}
 }
+
+ACustomizableSkeletalMeshActor* UCustomizableSkeletalMeshActorPrivate::GetPublic()
+{
+	return CastChecked<ACustomizableSkeletalMeshActor>(GetOuter());
+}
+
+
+TArray<TObjectPtr<UCustomizableSkeletalComponent>>& UCustomizableSkeletalMeshActorPrivate::GetComponents()
+{
+	return GetPublic()->CustomizableSkeletalComponents;
+}
+
 
 #undef LOCTEXT_NAMESPACE

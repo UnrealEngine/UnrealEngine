@@ -37,11 +37,11 @@ void UCustomizableObjectInstanceUsagePrivate::Callbacks() const
 		Extension->OnCustomizableObjectInstanceUsageUpdated(GetPublic());
 	}
 	
-	if (GetPublic()->CustomizableSkeletalComponent)
+	if (UCustomizableSkeletalComponent* CustomizableSkeletalComponent = GetCustomizableSkeletalComponent())
 	{
-		GetPublic()->CustomizableSkeletalComponent->UpdatedDelegate.ExecuteIfBound();
+		CustomizableSkeletalComponent->UpdatedDelegate.ExecuteIfBound();
 
-		if (GetPublic()->UpdatedDelegate.IsBound() && GetPublic()->CustomizableSkeletalComponent->UpdatedDelegate.IsBound())
+		if (GetPublic()->UpdatedDelegate.IsBound() && CustomizableSkeletalComponent->UpdatedDelegate.IsBound())
 		{
 			UE_LOG(LogMutable, Error, TEXT("The UpdatedDelegate is bound both in the UCustomizableObjectInstanceUsage and in its parent CustomizableSkeletalComponent. Only one should be bound."));
 			ensure(false);
@@ -60,7 +60,7 @@ UCustomizableObjectInstanceUsage::UCustomizableObjectInstanceUsage()
 
 void UCustomizableObjectInstanceUsage::SetCustomizableObjectInstance(UCustomizableObjectInstance* CustomizableObjectInstance)
 {
-	if (CustomizableSkeletalComponent)
+	if (UCustomizableSkeletalComponent* CustomizableSkeletalComponent = GetPrivate()->GetCustomizableSkeletalComponent())
 	{
 		CustomizableSkeletalComponent->CustomizableObjectInstance = CustomizableObjectInstance;
 	}
@@ -73,7 +73,7 @@ void UCustomizableObjectInstanceUsage::SetCustomizableObjectInstance(UCustomizab
 
 UCustomizableObjectInstance* UCustomizableObjectInstanceUsage::GetCustomizableObjectInstance() const
 {
-	if (CustomizableSkeletalComponent)
+	if (UCustomizableSkeletalComponent* CustomizableSkeletalComponent = GetPrivate()->GetCustomizableSkeletalComponent())
 	{
 		return CustomizableSkeletalComponent->CustomizableObjectInstance;
 	}
@@ -86,7 +86,7 @@ UCustomizableObjectInstance* UCustomizableObjectInstanceUsage::GetCustomizableOb
 
 void UCustomizableObjectInstanceUsage::SetComponentIndex(int32 ComponentIndex)
 {
-	if (CustomizableSkeletalComponent)
+	if (UCustomizableSkeletalComponent* CustomizableSkeletalComponent = GetPrivate()->GetCustomizableSkeletalComponent())
 	{
 		CustomizableSkeletalComponent->ComponentIndex = ComponentIndex;
 	}
@@ -99,7 +99,7 @@ void UCustomizableObjectInstanceUsage::SetComponentIndex(int32 ComponentIndex)
 
 int32 UCustomizableObjectInstanceUsage::GetComponentIndex() const
 {
-	if (CustomizableSkeletalComponent)
+	if (UCustomizableSkeletalComponent* CustomizableSkeletalComponent = GetPrivate()->GetCustomizableSkeletalComponent())
 	{
 		return CustomizableSkeletalComponent->ComponentIndex;
 	}
@@ -112,7 +112,7 @@ int32 UCustomizableObjectInstanceUsage::GetComponentIndex() const
 
 void UCustomizableObjectInstanceUsage::SetComponentName(const FName& Name)
 {
-	if (CustomizableSkeletalComponent)
+	if (UCustomizableSkeletalComponent* CustomizableSkeletalComponent = GetPrivate()->GetCustomizableSkeletalComponent())
 	{
 		CustomizableSkeletalComponent->SetComponentName(Name);
 	}
@@ -126,7 +126,7 @@ void UCustomizableObjectInstanceUsage::SetComponentName(const FName& Name)
 
 FName UCustomizableObjectInstanceUsage::GetComponentName() const
 {
-	if (CustomizableSkeletalComponent)
+	if (UCustomizableSkeletalComponent* CustomizableSkeletalComponent = GetPrivate()->GetCustomizableSkeletalComponent())
 	{
 		return CustomizableSkeletalComponent->GetComponentName();
 	}
@@ -146,41 +146,34 @@ FName UCustomizableObjectInstanceUsage::GetComponentName() const
 
 void UCustomizableObjectInstanceUsagePrivate::SetPendingSetSkeletalMesh(bool bIsActive)
 {
-	if (GetPublic()->CustomizableSkeletalComponent)
+	if (UCustomizableSkeletalComponent* CustomizableSkeletalComponent = GetCustomizableSkeletalComponent())
 	{
-		GetPublic()->CustomizableSkeletalComponent->GetPrivate()->PendingSetSkeletalMesh() = bIsActive;
+		CustomizableSkeletalComponent->GetPrivate()->PendingSetSkeletalMesh() = bIsActive;
 	}
 	else
 	{
-		GetPublic()->bUsedPendingSetSkeletalMesh = bIsActive;
+		bUsedPendingSetSkeletalMesh = bIsActive;
 	}
 }
 
 
 bool UCustomizableObjectInstanceUsagePrivate::GetPendingSetSkeletalMesh() const
 {
-	if (GetPublic()->CustomizableSkeletalComponent)
+	if (UCustomizableSkeletalComponent* CustomizableSkeletalComponent = GetCustomizableSkeletalComponent())
 	{
-		return GetPublic()->CustomizableSkeletalComponent->GetPrivate()->PendingSetSkeletalMesh();
+		return CustomizableSkeletalComponent->GetPrivate()->PendingSetSkeletalMesh();
 	}
 	else
 	{
-		return GetPublic()->bUsedPendingSetSkeletalMesh;
+		return bUsedPendingSetSkeletalMesh;
 	}
 }
 
 
-UCustomizableSkeletalComponent* UCustomizableObjectInstanceUsagePrivate::GetCustomizableSkeletalComponent()
+UCustomizableSkeletalComponent* UCustomizableObjectInstanceUsagePrivate::GetCustomizableSkeletalComponent() const
 {
-	return GetPublic()->CustomizableSkeletalComponent;
+	return Cast<UCustomizableSkeletalComponent>(GetPublic()->GetOuter()->GetOuter());
 }
-
-
-void UCustomizableObjectInstanceUsagePrivate::SetCustomizableSkeletalComponent(UCustomizableSkeletalComponent* Component)
-{
-	GetPublic()->CustomizableSkeletalComponent = Component;
-}
-
 
 UCustomizableObjectInstanceUsage* UCustomizableObjectInstanceUsagePrivate::GetPublic()
 {
@@ -202,7 +195,7 @@ const UCustomizableObjectInstanceUsage* UCustomizableObjectInstanceUsagePrivate:
 
 void UCustomizableObjectInstanceUsage::SetSkipSetReferenceSkeletalMesh(bool bSkip)
 {
-	if (CustomizableSkeletalComponent)
+	if (UCustomizableSkeletalComponent* CustomizableSkeletalComponent = GetPrivate()->GetCustomizableSkeletalComponent())
 	{
 		CustomizableSkeletalComponent->SetSkipSetReferenceSkeletalMesh(bSkip);
 	}
@@ -215,7 +208,7 @@ void UCustomizableObjectInstanceUsage::SetSkipSetReferenceSkeletalMesh(bool bSki
 
 bool UCustomizableObjectInstanceUsage::GetSkipSetReferenceSkeletalMesh() const
 {
-	if (CustomizableSkeletalComponent)
+	if (UCustomizableSkeletalComponent* CustomizableSkeletalComponent = GetPrivate()->GetCustomizableSkeletalComponent())
 	{
 		return CustomizableSkeletalComponent->GetSkipSetReferenceSkeletalMesh();
 	}
@@ -228,7 +221,7 @@ bool UCustomizableObjectInstanceUsage::GetSkipSetReferenceSkeletalMesh() const
 
 void UCustomizableObjectInstanceUsage::SetSkipSetSkeletalMeshOnAttach(bool bSkip)
 {
-	if (CustomizableSkeletalComponent)
+	if (UCustomizableSkeletalComponent* CustomizableSkeletalComponent = GetPrivate()->GetCustomizableSkeletalComponent())
 	{
 		CustomizableSkeletalComponent->SetSkipSetSkeletalMeshOnAttach(bSkip);
 	}
@@ -241,7 +234,7 @@ void UCustomizableObjectInstanceUsage::SetSkipSetSkeletalMeshOnAttach(bool bSkip
 
 bool UCustomizableObjectInstanceUsage::GetSkipSetSkeletalMeshOnAttach() const
 {
-	if (CustomizableSkeletalComponent)
+	if (UCustomizableSkeletalComponent* CustomizableSkeletalComponent = GetPrivate()->GetCustomizableSkeletalComponent())
 	{
 		return CustomizableSkeletalComponent->GetSkipSetReferenceSkeletalMesh();
 	}
@@ -254,7 +247,7 @@ bool UCustomizableObjectInstanceUsage::GetSkipSetSkeletalMeshOnAttach() const
 
 void UCustomizableObjectInstanceUsage::AttachTo(USkeletalMeshComponent* SkeletalMeshComponent)
 {
-	if (CustomizableSkeletalComponent)
+	if (GetPrivate()->GetCustomizableSkeletalComponent())
 	{
 		UE_LOG(LogMutable, Error, TEXT("Cannot change the attachment of a UCustomizableObjectInstanceUsage that has been automatically created by a CustomizableSkeletalComponent. Reattach the CustomizableSkeletalComponent instead."));
 		ensure(false);
@@ -278,7 +271,7 @@ void UCustomizableObjectInstanceUsage::AttachTo(USkeletalMeshComponent* Skeletal
 
 USkeletalMeshComponent* UCustomizableObjectInstanceUsage::GetAttachParent() const
 {
-	if (CustomizableSkeletalComponent)
+	if (UCustomizableSkeletalComponent* CustomizableSkeletalComponent = GetPrivate()->GetCustomizableSkeletalComponent())
 	{
 		return Cast<USkeletalMeshComponent>(CustomizableSkeletalComponent->GetAttachParent());
 	}
@@ -692,9 +685,9 @@ bool UCustomizableObjectInstanceUsagePrivate::IsTickable() const
 
 bool UCustomizableObjectInstanceUsagePrivate::IsNetMode(ENetMode InNetMode) const
 {
-	if (GetPublic()->CustomizableSkeletalComponent)
+	if (UCustomizableSkeletalComponent* CustomizableSkeletalComponent = GetCustomizableSkeletalComponent())
 	{
-		return GetPublic()->CustomizableSkeletalComponent->IsNetMode(InNetMode);
+		return CustomizableSkeletalComponent->IsNetMode(InNetMode);
 	}
 	else if (GetPublic()->UsedSkeletalMeshComponent.IsValid())
 	{
