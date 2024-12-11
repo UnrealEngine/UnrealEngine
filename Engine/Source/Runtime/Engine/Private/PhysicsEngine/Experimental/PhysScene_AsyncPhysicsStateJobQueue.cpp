@@ -145,10 +145,30 @@ void FPhysScene_AsyncPhysicsStateJobQueue::Tick()
 		WaitForAsyncTasksExecution();
 	}
 
+	// Process completed tasks
+	check(PipeTasks.Num() == PipedJobs.Num());
+	for (int i = 0; i < PipeTasks.Num();)
+	{
+		if (PipeTasks[i].IsCompleted())
+		{
+			PipedJobs[i]->OnPostExecute_GameThread();
+			PipeTasks.RemoveAt(i, EAllowShrinking::No);
+			PipedJobs.RemoveAt(i, EAllowShrinking::No);
+		}
+		else
+		{
+			++i;
+		}
+	}
+
+#if DO_CHECK
 	if (AreAsyncTasksExecuted())
 	{
-		OnAsyncTasksExecuted();
+		check(PipeTasks.IsEmpty());
+		check(PipedJobs.IsEmpty());
+		check(!IsReadyToRunAsyncTasksEvent.IsSet());
 	}
+#endif
 }
 
 void FPhysScene_AsyncPhysicsStateJobQueue::FJobSet::Execute() const
