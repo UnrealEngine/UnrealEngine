@@ -12,6 +12,7 @@
 #include "ContentBrowserItem.h"
 #include "ContentBrowserItemData.h"
 #include "ContentBrowserMenuContexts.h"
+#include "ContentBrowserStyle.h"
 #include "ContentBrowserUtils.h"
 #include "Filters.h"
 #include "Filters/FilterBarConfig.h"
@@ -29,6 +30,7 @@
 #include "Logging/LogMacros.h"
 #include "Math/Vector2D.h"
 #include "Misc/AssertionMacros.h"
+#include "SContentBrowser.h"
 #include "SlateGlobals.h"
 #include "SlotBase.h"
 #include "Styling/SlateTypes.h"
@@ -194,7 +196,15 @@ FARFilter SFilterList::GetCombinedBackendFilter(TArray<TSharedRef<const FPathPer
 	{
 		OutPermissionLists.Add(OtherDevelopersFilter->GetPathPermissionList());
 	}
-	return Super::GetCombinedBackendFilter();
+
+	FARFilter CombinedFilter = Super::GetCombinedBackendFilter();
+
+	if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
+	{
+		CombinedFilter.bRecursivePaths = this->bFilterPathsRecursively;
+	}
+
+	return CombinedFilter;
 }
 
 void SFilterList::DisableFiltersThatHideItems(TArrayView<const FContentBrowserItem> ItemList)
@@ -373,12 +383,204 @@ UAssetFilterBarContext* SFilterList::CreateAssetFilterBarContext()
 {
 	UAssetFilterBarContext* AssetFilterBarContext = SAssetFilterBar<const FContentBrowserItem&>::CreateAssetFilterBarContext();
 
+	// Override PopulateFilterMenu - ContentBrowser has a different menu layout to SAssetFilterBar
+	AssetFilterBarContext->PopulateFilterMenu = FOnPopulateAddAssetFilterMenu::CreateSP(this, &SFilterList::PopulateAddFilterMenu);
+
 	AssetFilterBarContext->OnFilterAssetType = FOnFilterAssetType::CreateLambda([this](UClass *TestClass)
 	{
 		return !IsFilteredByPicker(this->InitialClassFilters, TestClass);
 	});
-	
+
 	return AssetFilterBarContext;
+}
+
+void SFilterList::PopulateAddFilterMenu(UToolMenu* Menu, TSharedPtr<FFilterCategory> MenuExpansion, FOnFilterAssetType OnFilterAssetType)
+{
+	if (!UE::Editor::ContentBrowser::IsNewStyleEnabled())
+	{
+		Super::PopulateAddFilterMenu(Menu, MenuExpansion, OnFilterAssetType);
+		return;
+	}
+
+	using namespace UE::Editor::Widgets;
+
+	TMap<TSharedPtr<FFilterCategory>, FFilterCategoryMenu> CategoryToMenuMap = BuildCategoryToMenuMap(AssetFilterCategories, CustomClassFilters, OnFilterAssetType);
+
+	// Populate the common filter sections (Reset Filters etc)
+	{
+		this->PopulateCommonFilterSections(Menu);
+
+		// Remove legacy section
+		Menu->RemoveSection("FilterBarTextFilters");
+
+		FToolMenuSection& AdvancedSection = Menu->FindOrAddSection(
+			"FilterBarAdvanced",
+			LOCTEXT("FilterBarAdvancedSection", "Advanced"),
+			FToolMenuInsert("BasicFilterBarFiltersMenu", EToolMenuInsertType::Last));
+
+		// Only add the custom text filter submenu if we have a valid CreateTextFilter delegate to use
+		if (this->CreateTextFilter.IsBound())
+		{
+			AdvancedSection.AddSubMenu(
+				"CustomFiltersSubMenu",
+				LOCTEXT("FilterBarTextFilters", "Custom Filters"),
+				LOCTEXT("FilterBarTextFiltersTooltip", "Custom Filters"),
+				FNewToolMenuDelegate::CreateSP(this, &SFilterList::CreateTextFiltersMenu),
+				false,
+				FSlateIcon(FAppStyle::Get().GetStyleSetName(), "Icons.Filter"));
+		}
+
+		if (FToolMenuSection* ManageSection = Menu->FindSection("FilterBarResetFilters"))
+		{
+			ManageSection->Label = LOCTEXT("FilterBarManageSection", "Manage");
+
+			ManageSection->AddMenuEntry(
+				"CopyFilters",
+				LOCTEXT("FilterListCopyFilters", "Copy Filters"),
+				LOCTEXT("FilterListCopyFiltersTooltip", "Copy the current filter selection"),
+				FSlateIcon(FAppStyle::Get().GetStyleSetName(), "GenericCommands.Copy"),
+				FUIAction(
+					FExecuteAction::CreateSP(this, &SFilterList::OnCopyFilters))
+			);
+
+			ManageSection->AddMenuEntry(
+				"PasteFilters",
+				LOCTEXT("FilterListPasteFilters", "Paste Filters"),
+				LOCTEXT("FilterListPasteFiltersTooltip", "Paste to the current filter selection"),
+				FSlateIcon(FAppStyle::Get().GetStyleSetName(), "GenericCommands.Paste"),
+				FUIAction(
+					FExecuteAction::CreateSP(this, &SFilterList::OnPasteFilters),
+					FCanExecuteAction::CreateSP(this, &SFilterList::CanPasteFilters))
+			);
+
+			ManageSection->AddMenuEntry(
+				"FilterRecursively",
+				LOCTEXT("FilterListFilterRecursively", "Filter Recursively"),
+				LOCTEXT("FilterListFilterRecursivelyTooltip", "Apply the current filter selection recursively, relevant to the current path"),
+				{ },
+				FUIAction(
+					FExecuteAction::CreateSP(this, &SFilterList::ToggleFilterPathsRecursively),
+					FCanExecuteAction(),
+					FIsActionChecked::CreateSP(this, &SFilterList::IsFilteringPathsRecursively)),
+				EUserInterfaceActionType::Check
+			);
+		}
+
+		FToolMenuSection& DisplaySection = Menu->AddSection(
+			"FilterBarDisplay",
+			LOCTEXT("FilterListDisplaySection", "Filter Display"));
+		{
+			DisplaySection.AddMenuEntry(
+				"HorizontalLayout",
+				LOCTEXT("FilterListHorizontalLayout", "Horizontal"),
+				LOCTEXT("FilterListHorizontalLayoutToolTip", "Swap to a Horizontal layout for the filter bar"),
+				FSlateIcon(),
+				FUIAction(
+					FExecuteAction::CreateSPLambda(
+					this, [this]
+					{
+						if (this->GetFilterLayout() != EFilterBarLayout::Horizontal)
+						{
+							this->SetFilterLayout(EFilterBarLayout::Horizontal);
+						}
+					}),
+					FCanExecuteAction(),
+					FIsActionChecked::CreateSPLambda(this, [this]
+					{
+						return this->GetFilterLayout() == EFilterBarLayout::Horizontal;
+					})),
+				EUserInterfaceActionType::RadioButton
+			);
+
+			DisplaySection.AddMenuEntry(
+				"VerticalLayout",
+				LOCTEXT("FilterListVerticalLayout", "Vertical"),
+				LOCTEXT("FilterListVerticalLayoutToolTip", "Swap to a vertical layout for the filter bar"),
+				FSlateIcon(),
+				FUIAction(
+					FExecuteAction::CreateSPLambda(this, [this]
+					{
+						if (this->GetFilterLayout() != EFilterBarLayout::Vertical)
+						{
+							this->SetFilterLayout(EFilterBarLayout::Vertical);
+						}
+					}),
+					FCanExecuteAction(),
+					FIsActionChecked::CreateSPLambda(this, [this]
+					{
+						return this->GetFilterLayout() == EFilterBarLayout::Vertical;
+					})),
+				EUserInterfaceActionType::RadioButton
+			);
+		}
+	}
+
+	// If we want to expand a category
+	if (MenuExpansion)
+	{
+		// First add the expanded category, this appears as standard entries in the list (Note: intentionally not using FindChecked here as removing it from the map later would cause the ref to be garbage)
+		if (FFilterCategoryMenu* ExpandedCategory = CategoryToMenuMap.Find( MenuExpansion ))
+		{
+			FToolMenuSection& Section = Menu->AddSection(ExpandedCategory->SectionExtensionHook, ExpandedCategory->SectionHeading);
+
+			// If we are doing a full menu (i.e expanding basic) we add a menu entry which toggles all other categories
+            Section.AddMenuEntry(
+                FName(FText::AsCultureInvariant(ExpandedCategory->SectionHeading).ToString()),
+                ExpandedCategory->SectionHeading,
+                MenuExpansion->Tooltip,
+                FSlateIcon(FAppStyle::Get().GetStyleSetName(), "PlacementBrowser.Icons.Basic"),
+                FUIAction(
+                FExecuteAction::CreateSP( this, &SFilterList::FilterByTypeCategoryClicked, MenuExpansion, ExpandedCategory->Classes ),
+                FCanExecuteAction(),
+                FGetActionCheckState::CreateSP(this, &SFilterList::IsTypeCategoryChecked, MenuExpansion, ExpandedCategory->Classes ) ),
+                EUserInterfaceActionType::ToggleButton
+                );
+
+			Section.AddSeparator("ExpandedCategorySeparator");
+
+			// Now populate with all the assets from the expanded category
+			SFilterList::CreateFiltersMenuCategory( Section, ExpandedCategory->Classes);
+
+			// Remove the Expanded from the map now, as this is treated differently and is no longer needed.
+			CategoryToMenuMap.Remove(MenuExpansion);
+		}
+	}
+
+	// Sort by category name so that we add the submenus in alphabetical order
+	CategoryToMenuMap.KeySort([](const TSharedPtr<FFilterCategory>& A, const TSharedPtr<FFilterCategory>& B) {
+		return A->Title.CompareTo(B->Title) < 0;
+	});
+
+	FToolMenuSection& AdvancedSection = Menu->FindOrAddSection("FilterBarAdvanced");
+
+	FToolMenuEntry& AllFiltersSubMenu = AdvancedSection.AddSubMenu(
+		"AllFilters",
+		LOCTEXT("AllAssetsMenuHeading", "All Filters"),
+		{ },
+		FNewToolMenuDelegate::CreateLambda([this, CategoryToMenuMap](UToolMenu* InMenu){
+			// Add all the other categories as submenus, un-labelled, acts only as a root for the submenus
+			FToolMenuSection& TypeFiltersSection = InMenu->AddSection("AssetFilterBarFilterAdvancedAsset", { });
+
+			for (const TPair<TSharedPtr<FFilterCategory>, FFilterCategoryMenu>& CategoryMenuPair : CategoryToMenuMap)
+			{
+				TypeFiltersSection.AddSubMenu(
+					FName(FText::AsCultureInvariant(CategoryMenuPair.Key->Title).ToString()),
+					CategoryMenuPair.Key->Title,
+					CategoryMenuPair.Key->Tooltip,
+					FNewToolMenuDelegate::CreateSP(this, &SFilterList::CreateFiltersMenuCategory, CategoryMenuPair.Value.Classes),
+					FUIAction(
+					FExecuteAction::CreateSP(this, &SFilterList::FilterByTypeCategoryClicked, CategoryMenuPair.Key, CategoryMenuPair.Value.Classes),
+					FCanExecuteAction(),
+					FGetActionCheckState::CreateSP(this, &SFilterList::IsTypeCategoryChecked, CategoryMenuPair.Key, CategoryMenuPair.Value.Classes)),
+					EUserInterfaceActionType::ToggleButton
+				);
+			}
+
+			// Now add all non-asset filters
+			this->PopulateCustomFilters(InMenu);
+		}));
+
+	AllFiltersSubMenu.InsertPosition = FToolMenuInsert("CustomFiltersSubMenu", EToolMenuInsertType::After);
 }
 
 void SFilterList::CreateCustomFilterDialog(const FText& InText)
@@ -425,6 +627,25 @@ void SFilterList::ModifyCustomTextFilterByLabel(const FCustomTextFilterData& New
 	{
 		OnModifyCustomTextFilter(NewFilterData, MatchingFilter->ToSharedPtr());
 	}
+}
+
+bool SFilterList::IsFilteringPathsRecursively() const
+{
+	return bFilterPathsRecursively;
+}
+
+void SFilterList::SetFilterPathsRecursively(const bool bInFilterRecursively)
+{
+	if (bFilterPathsRecursively != bInFilterRecursively)
+	{
+		bFilterPathsRecursively = bInFilterRecursively;
+		this->OnFilterChanged.ExecuteIfBound();
+	}
+}
+
+void SFilterList::ToggleFilterPathsRecursively()
+{
+	SetFilterPathsRecursively(!bFilterPathsRecursively);
 }
 
 void SFilterList::OnDeleteCustomTextFilter(const TSharedPtr<ICustomTextFilter<FAssetFilterType>> InFilter)
@@ -553,12 +774,26 @@ void SFilterList::UpdateCustomTextFilterIncludes(const bool InIncludeClassName, 
 	}
 }
 
-void SFilterList::SaveSettings()
+void SFilterList::SaveSettingsInternal(FFilterBarSettings* InSettingsToSave)
 {
+	check(InSettingsToSave);
+
 	// If this instance doesn't want to use the shared settings, save the settings normally
 	if(!bUseSharedSettings)
 	{
-		SAssetFilterBar<FAssetFilterType>::SaveSettings();
+		// Only save the orientation if we allow dynamic modification and saving
+		InSettingsToSave->bIsLayoutSaved = this->bCanChangeOrientation;
+		if (this->bCanChangeOrientation)
+		{
+			InSettingsToSave->FilterBarLayout = this->FilterBarLayout;
+
+			if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
+			{
+				InSettingsToSave->bFilterRecursively = this->bFilterPathsRecursively;
+			}
+		}
+
+		SAssetFilterBar<FAssetFilterType>::SaveSettingsInternal(InSettingsToSave);
 		return;
 	}
 
@@ -670,7 +905,26 @@ void SFilterList::LoadSettings(const FName& InInstanceName)
 	// If this instance doesn't want to use the shared settings, load the settings normally
 	if(!bUseSharedSettings)
 	{
+		const FFilterBarSettings* FilterBarConfig = GetConstConfig();
+
+		if(!FilterBarConfig)
+		{
+			UE_LOG(LogSlate, Error, TEXT("SFilterBar Requires that you specify a FilterBarIdentifier to load settings"));
+			return;
+		}
+
+		/* Only load the setting if we saved it, aka if SaveSettings() was ever called and bCanChangeOrientation is true */
+		if(FilterBarConfig->bIsLayoutSaved)
+		{
+			this->SetFilterLayout(FilterBarConfig->FilterBarLayout);
+			if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
+			{
+				this->SetFilterPathsRecursively(FilterBarConfig->bFilterRecursively);
+			}
+		}
+
 		SAssetFilterBar<FAssetFilterType>::LoadSettings();
+
 		return;
 	}
 
