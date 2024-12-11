@@ -35,7 +35,7 @@ private:
 
 	FPixelCaptureCapturerRHIToI420CPU(float InScale);
 
-#if 0
+#if 1
 	TSharedPtr<FRHIGPUTextureReadback> TextureReader;
 	void OnRHIStageComplete(IPixelCaptureOutputFrame* OutputBuffer);
 	void CheckComplete(IPixelCaptureOutputFrame* OutputBuffer);
