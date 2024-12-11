@@ -68,6 +68,7 @@
 #define PRAGMA_DISABLE_UNREACHABLE_CODE_WARNINGS
 #define PRAGMA_RESTORE_UNREACHABLE_CODE_WARNINGS
 #define LIKELY(EXPR) __builtin_expect(!!(EXPR), 1)
+#define PLATFORM_RETURN_ADDRESS() __builtin_return_address(0)
 #define UE_AUTORTFM_TCHAR char
 template <typename FuncType> class TFunction;  // Should be replaced with `std::function`
 #else
