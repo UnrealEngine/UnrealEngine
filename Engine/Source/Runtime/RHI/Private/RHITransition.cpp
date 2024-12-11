@@ -11,9 +11,19 @@ FRHIViewableResource* GetViewableResource(const FRHITransitionInfo& Info)
 	switch (Info.Type)
 	{
 	case FRHITransitionInfo::EType::Buffer:
-	case FRHITransitionInfo::EType::Texture:
-		return Info.ViewableResource;
+		return Info.Buffer;
 
+	case FRHITransitionInfo::EType::Texture:
+	{
+		FRHITextureReference* TextureReference = Info.Texture->GetTextureReference(); 
+
+		if (TextureReference)
+		{
+			return TextureReference->GetReferencedTexture();
+		}
+
+		return Info.Texture;
+	}
 	case FRHITransitionInfo::EType::UAV:
 		return Info.UAV ? Info.UAV->GetResource() : nullptr;
 	}
