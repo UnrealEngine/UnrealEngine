@@ -106,7 +106,7 @@ public:
 
 private:
 	TSharedRef<SDockTab> SpawnOutputLogTab(const FSpawnTabArgs& Args);
-	void OnOutputLogTabClosed(TSharedRef<SDockTab> Tab);
+	void SaveDockedTabSettings();
 
 	TSharedRef<SDockTab> SpawnDeviceOutputLogTab(const FSpawnTabArgs& Args);
 

@@ -112,30 +112,31 @@ private:
 TSharedRef<SDockTab> FOutputLogModule::SpawnOutputLogTab(const FSpawnTabArgs& Args)
 {
 	TSharedRef<SOutputLog> NewLog = SNew(SOutputLog, false).Messages(OutputLogHistory->GetMessages());
-	NewLog->UpdateOutputLogFilter(*OutputLogFilterCache);
+	NewLog->UpdateOutputLogFilter(GetDefault<UOutputLogSettings>()->OutputLogTabFilter);
 
 	OutputLog = NewLog;
 
 	TSharedRef<SDockTab> NewTab = SNew(SDockTab)
 		.TabRole(ETabRole::NomadTab)
 		.Label(NSLOCTEXT("OutputLog", "TabTitle", "Output Log"))
+		.OnPersistVisualState_Raw(this, &FOutputLogModule::SaveDockedTabSettings)
 		[
 			NewLog
 		];
-
-	NewTab->SetOnTabClosed(SDockTab::FOnTabClosedCallback::CreateRaw(this, &FOutputLogModule::OnOutputLogTabClosed));
 
 	OutputLogTab = NewTab;
 
 	return NewTab;
 }
 
-void FOutputLogModule::OnOutputLogTabClosed(TSharedRef<SDockTab> Tab)
+void FOutputLogModule::SaveDockedTabSettings()
 {
 	if (TSharedPtr<SOutputLog> SharedOutputLog = OutputLog.Pin())
 	{
 		// Cache the closing LogFilterTab so that we can restore the same filter when it's opened again
-		*OutputLogFilterCache = SharedOutputLog->GetOutputLogFilter();
+		UOutputLogSettings* Settings = GetMutableDefault<UOutputLogSettings>();
+		SharedOutputLog->GetOutputLogFilter().ExportSettings(Settings->OutputLogTabFilter);
+		Settings->SaveConfig();
 	}
 }
 
@@ -458,29 +459,55 @@ void FOutputLogModule::UpdateOutputLogFilter(const TArray<FName>& CategoriesToSh
 {
 	if (InParams.bShowErrors.IsSet())
 	{
-		OutputLogFilterCache->bShowErrors = InParams.bShowErrors.GetValue();
+		OutputLogFilterCache->ErrorsFilter = InParams.bShowErrors.GetValue() ? ELogLevelFilter::Enabled : ELogLevelFilter::None;
 	}
 	// Update the filter cache to these new settings
 	// This will be useful for the case where the OutputLog Drawer or Tab get created after this call
 	if (InParams.bShowWarnings.IsSet())
 	{
-		OutputLogFilterCache->bShowWarnings = InParams.bShowWarnings.GetValue();
+		OutputLogFilterCache->WarningsFilter = InParams.bShowWarnings.GetValue() ? ELogLevelFilter::Enabled : ELogLevelFilter::None;
 	}
 	if (InParams.bShowLogs.IsSet())
 	{
-		OutputLogFilterCache->bShowLogs = InParams.bShowLogs.GetValue();
+		OutputLogFilterCache->MessagesFilter = InParams.bShowLogs.GetValue() ? ELogLevelFilter::Enabled : ELogLevelFilter::None;
 	}
 	if (InParams.IgnoreFilterVerbosities.IsSet())
 	{
-		OutputLogFilterCache->IgnoreFilterVerbosities = InParams.IgnoreFilterVerbosities.GetValue();
+		// Redirect Log/Warning/Error versions to the enum variants.
+		// Only using the set for compatability
+		OutputLogFilterCache->IgnoreFilterVerbosities.Reset();
+		for (ELogVerbosity::Type Verbosity : InParams.IgnoreFilterVerbosities.GetValue())
+		{
+			switch (Verbosity)
+			{
+			case ELogVerbosity::Log:
+				OutputLogFilterCache->MessagesFilter = ELogLevelFilter::All;
+				break;
+			case ELogVerbosity::Warning:
+				OutputLogFilterCache->WarningsFilter = ELogLevelFilter::All;
+				break;
+			case ELogVerbosity::Error:
+				OutputLogFilterCache->ErrorsFilter = ELogLevelFilter::All;
+				break;
+			default:
+				OutputLogFilterCache->IgnoreFilterVerbosities.Add(Verbosity);
+			}
+		}
 	}
 
-	OutputLogFilterCache->ClearSelectedLogCategories();
-	for (const FName& CategoryToShow : CategoriesToShow)
+	if (CategoriesToShow.IsEmpty())
 	{
-		OutputLogFilterCache->ToggleLogCategory(CategoryToShow);
+		OutputLogFilterCache->SetAllCategoriesEnabled(true);
 	}
-
+	else
+	{
+		OutputLogFilterCache->SetAllCategoriesEnabled(false);
+		for (const FName& CategoryToShow : CategoriesToShow)
+		{
+			OutputLogFilterCache->SetLogCategoryEnabled(CategoryToShow, true);
+		}
+	}
+	
 	if (TSharedPtr<SOutputLog> SharedOutputLog = OutputLog.Pin())
 	{
 		SharedOutputLog->UpdateOutputLogFilter(*OutputLogFilterCache);

@@ -26,6 +26,58 @@ enum class ELogCategoryColorizationMode : uint8
 	ColorizeCategoryAsBadge
 };
 
+UENUM()
+enum class ELogLevelFilter : uint8
+{
+	/** Show none of the logs at this level. */
+	None,
+	/** Show only the enabled logs at this level. */
+	Enabled,
+	/** Show all logs at this level. */
+	All,
+};
+
+USTRUCT()
+struct FOutputLogCategorySettings
+{
+	GENERATED_BODY()
+	
+	UPROPERTY()
+	FName Name;
+
+	UPROPERTY()
+	bool bEnabled;
+};
+
+USTRUCT()
+struct FOutputLogFilterSettings
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	ELogLevelFilter MessagesFilter = ELogLevelFilter::Enabled;
+
+	UPROPERTY()
+	ELogLevelFilter WarningsFilter = ELogLevelFilter::Enabled;
+
+	UPROPERTY()
+	ELogLevelFilter ErrorsFilter = ELogLevelFilter::Enabled;
+
+	UPROPERTY()
+	FText FilterText;
+
+	/**
+	 * Note that an empty list in settings implicitly means "all" categories.
+	 * This will invert state if a user explicitly disables all categories,
+	 * but that is acceptable. An empty log simply looks broken.
+	 */
+	UPROPERTY()
+	TArray<FOutputLogCategorySettings> Categories;
+
+	UPROPERTY()
+	bool bSelectNewCategories = true;
+};
+
 /**
  * Implements the Editor style settings.
  */
@@ -68,6 +120,10 @@ public:
 	UPROPERTY(config)
 	bool bEnableOutputLogClearOnPIE;
 #endif
+
+	/** The most recently used filter settings. */
+	UPROPERTY(config)
+	FOutputLogFilterSettings OutputLogTabFilter;
 
 public:
 

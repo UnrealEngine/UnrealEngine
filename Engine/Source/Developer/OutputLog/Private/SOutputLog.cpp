@@ -39,6 +39,7 @@
 #include "OutputLogStyle.h"
 #include "OutputLogMenuContext.h"
 #include "ToolMenus.h"
+#include "Widgets/Input/SSegmentedControl.h"
 
 
 #define LOCTEXT_NAMESPACE "SOutputLog"
@@ -1090,12 +1091,6 @@ int32 FOutputLogTextLayoutMarshaller::GetNumMessages() const
 
 int32 FOutputLogTextLayoutMarshaller::GetNumFilteredMessages()
 {
-	// No need to filter the messages if the filter is not set
-	if (!Filter->IsFilterSet())
-	{
-		return GetNumMessages();
-	}
-
 	// Re-count messages if filter changed before we refresh
 	if (bNumMessagesCacheDirty)
 	{
@@ -1771,25 +1766,13 @@ void SOutputLog::BuildInitialLogCategoryFilter(const FArguments& InArgs)
 {
 	for (const auto& Message : InArgs._Messages)
 	{
-		Filter.AddAvailableLogCategory(Message->Category);
 		const bool bIsDeselectedByDefault = InArgs._AllowInitialLogCategory.IsBound() && !InArgs._AllowInitialLogCategory.Execute(Message->Category);
-		if (bIsDeselectedByDefault && Filter.IsLogCategoryEnabled(Message->Category))
-		{
-			Filter.bShowAllCategories = false;
-			Filter.ToggleLogCategory(Message->Category);
-		}
+		Filter.AddAvailableLogCategory(Message->Category, bIsDeselectedByDefault ? false : TOptional<bool>());
 	}
 
 	for (auto DefaultCategorySelectionIt = InArgs._DefaultCategorySelection.CreateConstIterator(); DefaultCategorySelectionIt; ++DefaultCategorySelectionIt)
 	{
-		const FName Category = DefaultCategorySelectionIt->Key;
-		Filter.AddAvailableLogCategory(Category);
-
-		Filter.bShowAllCategories &= DefaultCategorySelectionIt->Value;
-		if (Filter.IsLogCategoryEnabled(Category) != DefaultCategorySelectionIt->Value)
-		{
-			Filter.ToggleLogCategory(Category);
-		}
+		Filter.SetLogCategoryEnabled(DefaultCategorySelectionIt->Key, DefaultCategorySelectionIt->Value);
 	}
 }
 
@@ -1826,58 +1809,122 @@ TSharedRef<SWidget> SOutputLog::MakeAddFilterMenu()
 {
 	FMenuBuilder MenuBuilder(/*bInShouldCloseWindowAfterMenuSelection=*/true, nullptr);
 	
-	MenuBuilder.BeginSection("OutputLogMiscEntries", LOCTEXT("OutputLogFilters", "Filters"));
+	MenuBuilder.BeginSection("OutputLogVerbosityEntries", LOCTEXT("OutputLogVerbosityHeading", "Verbosity"));
 	{
-		MenuBuilder.AddMenuEntry(
-			LOCTEXT("ShowAllCategories", "Show All"),
-			LOCTEXT("ShowAllCategories_Tooltip", "Filter the Output Log to show all categories"),
-			FSlateIcon(),
-			FUIAction(FExecuteAction::CreateSP(this, &SOutputLog::CategoriesShowAll_Execute),
-				FCanExecuteAction::CreateLambda([] { return true; }),
-				FIsActionChecked::CreateSP(this, &SOutputLog::CategoriesShowAll_IsChecked)),
-			NAME_None,
-			EUserInterfaceActionType::ToggleButton
+		const FText AllLabel = LOCTEXT("AllLabel", "All");
+		const FText EnabledLabel = LOCTEXT("EnabledLabel", "Filtered");
+		const FText NoneLabel = LOCTEXT("NoneLabel", "None");
+		
+		MenuBuilder.AddWidget(
+			SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.FillWidth(1.0)
+				.VAlign(VAlign_Center)
+				.Padding(12, 0, 4, 0)
+				[
+					SNew(STextBlock)
+					.Text(LOCTEXT("Messages", "Messages"))
+					.TextStyle(FAppStyle::Get(), "Menu.Label")
+					.ColorAndOpacity(FLinearColor::White)
+				]
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.Padding(4, 0, 12, 2)
+				[
+					SNew(SSegmentedControl<ELogLevelFilter>)
+					.Value(this, &SOutputLog::GetMessagesFilter)
+					.OnValueChanged(this, &SOutputLog::OnMessagesFilterChanged)
+					+ SSegmentedControl<ELogLevelFilter>::Slot(ELogLevelFilter::None)
+					.Text(NoneLabel)
+					.ToolTip(LOCTEXT("NoMessagesTooltip", "No messages will be shown."))
+					+ SSegmentedControl<ELogLevelFilter>::Slot(ELogLevelFilter::Enabled)
+					.Text(EnabledLabel)
+					.ToolTip(LOCTEXT("EnabledMessagesTooltip", "Show messages from the enabled categories."))
+					+ SSegmentedControl<ELogLevelFilter>::Slot(ELogLevelFilter::All)
+					.Text(AllLabel)
+					.ToolTip(LOCTEXT("AllMessagesTooltip", "Show all messages, ignoring whether or not the category is enabled."))
+				],
+			FText::GetEmpty(),
+			true
 		);
 
-		MenuBuilder.AddSubMenu(
-			LOCTEXT("Filters", "Filters"),
-			LOCTEXT("SelectCategoriesToolTip", "Set filter settings such as visible categories"),
-			FNewMenuDelegate::CreateSP(this, &SOutputLog::MakeSelectCategoriesSubMenu)
+		MenuBuilder.AddWidget(
+			SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.FillWidth(1.0)
+				.VAlign(VAlign_Center)
+				.Padding(12, 0, 4, 0)
+				[
+					SNew(STextBlock)
+					.Text(LOCTEXT("Warnings", "Warnings"))
+					.TextStyle(FAppStyle::Get(), "Menu.Label")
+					.ColorAndOpacity(FLinearColor::White)
+				]
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.Padding(4, 0, 12, 2)
+				[
+					SNew(SSegmentedControl<ELogLevelFilter>)
+					.Value(this, &SOutputLog::GetWarningsFilter)
+					.OnValueChanged(this, &SOutputLog::OnWarningsFilterChanged)
+					+ SSegmentedControl<ELogLevelFilter>::Slot(ELogLevelFilter::None)
+					.Text(NoneLabel)
+					.ToolTip(LOCTEXT("NoWarningsTooltip", "No warnings will be shown."))
+					+ SSegmentedControl<ELogLevelFilter>::Slot(ELogLevelFilter::Enabled)
+					.Text(EnabledLabel)
+					.ToolTip(LOCTEXT("EnabledWarningsTooltip", "Show warnings from the enabled categories."))
+					+ SSegmentedControl<ELogLevelFilter>::Slot(ELogLevelFilter::All)
+					.Text(AllLabel)
+					.ToolTip(LOCTEXT("AllWarningsTooltip", "Show all warnings, ignoring whether or not the category is enabled."))
+				],
+			FText::GetEmpty(),
+			true
+		);
+
+		MenuBuilder.AddWidget(
+			SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.FillWidth(1.0)
+				.VAlign(VAlign_Center)
+				.Padding(12, 0, 4, 0)
+				[
+					SNew(STextBlock)
+					.Text(LOCTEXT("Errors", "Errors"))
+					.TextStyle(FAppStyle::Get(), "Menu.Label")
+					.ColorAndOpacity(FLinearColor::White)
+				]
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.Padding(4, 0, 12, 2)
+				[
+					SNew(SSegmentedControl<ELogLevelFilter>)
+					.Value(this, &SOutputLog::GetErrorsFilter)
+					.OnValueChanged(this, &SOutputLog::OnErrorsFilterChanged)
+					+ SSegmentedControl<ELogLevelFilter>::Slot(ELogLevelFilter::None)
+					.Text(NoneLabel)
+					.ToolTip(LOCTEXT("NoErrorsTooltip", "No errors will be shown."))
+					+ SSegmentedControl<ELogLevelFilter>::Slot(ELogLevelFilter::Enabled)
+					.Text(EnabledLabel)
+					.ToolTip(LOCTEXT("EnabledErrorsTooltip", "Show errors from the enabled categories."))
+					+ SSegmentedControl<ELogLevelFilter>::Slot(ELogLevelFilter::All)
+					.Text(AllLabel)
+					.ToolTip(LOCTEXT("AllErrorsTooltip", "Show all errors, ignoring whether or not the category is enabled."))
+				],
+			FText::GetEmpty(),
+			true
 		);
 	}
 	MenuBuilder.EndSection();
 
-	MenuBuilder.BeginSection("OutputLogVerbosityEntries", LOCTEXT("OutputLogVerbosityHeading", "Verbosity"));
+	MenuBuilder.BeginSection("OutputLogBetterFilter", LOCTEXT("OutputLogFilterCategories", "Categories"));
 	{
-		MenuBuilder.AddMenuEntry(
-			LOCTEXT("ShowMessages", "Messages"), 
-			LOCTEXT("ShowMessages_Tooltip", "[Checked] Filter Output Log to show messages within selected categories. [-] Filter Output Log to show all messages"), 
-			FSlateIcon(), 
-			FUIAction(FExecuteAction::CreateSP(this, &SOutputLog::VerbosityLogs_Execute), 
-				FCanExecuteAction::CreateLambda([] { return true; }), 
-				FGetActionCheckState::CreateSP(this, &SOutputLog::VerbosityLogs_IsChecked)),
-			NAME_None, 
-			EUserInterfaceActionType::ToggleButton
-		);
-
-		MenuBuilder.AddMenuEntry(
-			LOCTEXT("ShowWarnings", "Warnings"),
-			LOCTEXT("ShowWarnings_Tooltip", "[Checked] Filter Output Log to show warnings within selected categories. [-] Filter Output Log to show all warnings"),
-			FSlateIcon(),
-			FUIAction(FExecuteAction::CreateSP(this, &SOutputLog::VerbosityWarnings_Execute),
+		MenuBuilder.AddSubMenu(
+			LOCTEXT("AllFilterCategories", "Category Filters"),
+			LOCTEXT("AllFilterCategoriesTooltip", "Select the log categories that are displayed."),
+			FNewMenuDelegate::CreateSP(this, &SOutputLog::MakeSelectCategoriesSubMenu),
+			FUIAction(FExecuteAction::CreateSP(this, &SOutputLog::CategoriesShowAll_Execute),
 				FCanExecuteAction::CreateLambda([] { return true; }),
-				FGetActionCheckState::CreateSP(this, &SOutputLog::VerbosityWarnings_IsChecked)),
-			NAME_None,
-			EUserInterfaceActionType::ToggleButton
-		);
-
-		MenuBuilder.AddMenuEntry(
-			LOCTEXT("ShowErrors", "Errors"),
-			LOCTEXT("ShowErrors_Tooltip", "[Checked] Filter Output Log to show errors within selected categories. [-] Filter Output Log to show all errors"),
-			FSlateIcon(),
-			FUIAction(FExecuteAction::CreateSP(this, &SOutputLog::VerbosityErrors_Execute),
-				FCanExecuteAction::CreateLambda([] { return true; }),
-				FGetActionCheckState::CreateSP(this, &SOutputLog::VerbosityErrors_IsChecked)),
+				FGetActionCheckState::CreateSP(this, &SOutputLog::CategoriesShowAll_IsChecked)),
 			NAME_None,
 			EUserInterfaceActionType::ToggleButton
 		);
@@ -1891,15 +1938,17 @@ void SOutputLog::MakeSelectCategoriesSubMenu(FMenuBuilder& MenuBuilder)
 {
 	MenuBuilder.BeginSection("OutputLogCategoriesEntries");
 	{	
-		for (const FName& Category : Filter.GetAvailableLogCategories())
+		for (const FOutputLogCategorySettings& Category : Filter.GetCategoryFilters())
 		{
+			FString NameString = Category.Name.ToString();
+			
 			MenuBuilder.AddMenuEntry(
-				FText::AsCultureInvariant(Category.ToString()),
-				FText::Format(LOCTEXT("Category_Tooltip", "Filter the Output Log to show category: {0}"), FText::AsCultureInvariant(Category.ToString())),
+				FText::AsCultureInvariant(NameString),
+				FText::Format(LOCTEXT("Category_Tooltip", "Filter the Output Log to show category: {0}"), FText::AsCultureInvariant(NameString)),
 				FSlateIcon(),
-				FUIAction(FExecuteAction::CreateSP(this, &SOutputLog::CategoriesSingle_Execute, Category),
+				FUIAction(FExecuteAction::CreateSP(this, &SOutputLog::CategoriesSingle_Execute, Category.Name),
 				FCanExecuteAction::CreateLambda([] { return true; }),
-				FIsActionChecked::CreateSP(this, &SOutputLog::CategoriesSingle_IsChecked, Category)),
+				FIsActionChecked::CreateSP(this, &SOutputLog::CategoriesSingle_IsChecked, Category.Name)),
 				NAME_None,
 				EUserInterfaceActionType::ToggleButton
 			);
@@ -1908,112 +1957,45 @@ void SOutputLog::MakeSelectCategoriesSubMenu(FMenuBuilder& MenuBuilder)
 	MenuBuilder.EndSection();
 }
 
-ECheckBoxState SOutputLog::VerbosityLogs_IsChecked() const
+ELogLevelFilter SOutputLog::GetMessagesFilter() const
 {
-	if (Filter.bShowLogs && Filter.IgnoreFilterVerbosities.Contains(ELogVerbosity::Log))
-	{
-		return ECheckBoxState::Undetermined;
-	}
-
-	if (Filter.bShowLogs)
-	{
-		return ECheckBoxState::Checked;
-	}
-
-	return ECheckBoxState::Unchecked;
+	return Filter.MessagesFilter;
 }
 
-ECheckBoxState SOutputLog::VerbosityWarnings_IsChecked() const
+void SOutputLog::OnMessagesFilterChanged(ELogLevelFilter NewFilter)
 {
-	if (Filter.bShowWarnings && Filter.IgnoreFilterVerbosities.Contains(ELogVerbosity::Warning))
-	{
-		return ECheckBoxState::Undetermined;
-	}
-
-	if (Filter.bShowWarnings)
-	{
-		return ECheckBoxState::Checked;
-	}
-
-	return ECheckBoxState::Unchecked;
-}
-
-ECheckBoxState SOutputLog::VerbosityErrors_IsChecked() const
-{
-	if (Filter.bShowErrors && Filter.IgnoreFilterVerbosities.Contains(ELogVerbosity::Error))
-	{
-		return ECheckBoxState::Undetermined;
-	}
-
-	if (Filter.bShowErrors)
-	{
-		return ECheckBoxState::Checked;
-	}
-
-	return ECheckBoxState::Unchecked;
-}
-
-static void VerbosityGeneric_Execute(bool& Flag, TSet<ELogVerbosity::Type>& Filter, ELogVerbosity::Type Verbosity)
-{
-	if (FSlateApplication::Get().GetModifierKeys().IsShiftDown())
-	{
-		Flag = !Flag;
-	}
-	else
-	{
-		// Rotate through: showing the verbosity, showing the verbosity while ignoring filter categories, and hiding the verbosity
-		if (Flag)
-		{
-			if (Filter.Contains(Verbosity))
-			{
-				Flag = false;
-				Filter.Remove(Verbosity);
-			}
-			else
-			{
-				Filter.Emplace(Verbosity);
-			}
-		}
-		else
-		{
-			Flag = true;
-		}
-	}
-}
-
-void SOutputLog::VerbosityLogs_Execute()
-{ 
-	VerbosityGeneric_Execute(Filter.bShowLogs, Filter.IgnoreFilterVerbosities, ELogVerbosity::Log);
-
-	// Flag the messages count as dirty
+	Filter.MessagesFilter = NewFilter;
 	MessagesTextMarshaller->MarkMessagesCacheAsDirty();
-
 	Refresh();
 }
 
-void SOutputLog::VerbosityWarnings_Execute()
+ELogLevelFilter SOutputLog::GetWarningsFilter() const
 {
-	VerbosityGeneric_Execute(Filter.bShowWarnings, Filter.IgnoreFilterVerbosities, ELogVerbosity::Warning);
+	return Filter.WarningsFilter;
+}
 
-	// Flag the messages count as dirty
+void SOutputLog::OnWarningsFilterChanged(ELogLevelFilter NewFilter)
+{
+	Filter.WarningsFilter = NewFilter;
 	MessagesTextMarshaller->MarkMessagesCacheAsDirty();
-
 	Refresh();
 }
 
-void SOutputLog::VerbosityErrors_Execute()
+ELogLevelFilter SOutputLog::GetErrorsFilter() const
 {
-	VerbosityGeneric_Execute(Filter.bShowErrors, Filter.IgnoreFilterVerbosities, ELogVerbosity::Error);
+	return Filter.ErrorsFilter;
+}
 
-	// Flag the messages count as dirty
+void SOutputLog::OnErrorsFilterChanged(ELogLevelFilter NewFilter)
+{
+	Filter.ErrorsFilter = NewFilter;
 	MessagesTextMarshaller->MarkMessagesCacheAsDirty();
-
 	Refresh();
 }
 
-bool SOutputLog::CategoriesShowAll_IsChecked() const
+ECheckBoxState SOutputLog::CategoriesShowAll_IsChecked() const
 {
-	return Filter.bShowAllCategories;
+	return Filter.AreAllCategoriesSelected();
 }
 
 bool SOutputLog::CategoriesSingle_IsChecked(FName InName) const
@@ -2023,17 +2005,11 @@ bool SOutputLog::CategoriesSingle_IsChecked(FName InName) const
 
 void SOutputLog::CategoriesShowAll_Execute()
 {
-	Filter.bShowAllCategories = !Filter.bShowAllCategories;
+	const ECheckBoxState CurrentState = Filter.AreAllCategoriesSelected();
+	const bool NextState = CurrentState != ECheckBoxState::Checked;
 
-	Filter.ClearSelectedLogCategories();
-	if (Filter.bShowAllCategories)
-	{
-		for (const auto& AvailableCategory : Filter.GetAvailableLogCategories())
-		{
-			Filter.ToggleLogCategory(AvailableCategory);
-		}
-	}
-
+	Filter.SetAllCategoriesEnabled(NextState);
+	
 	// Flag the messages count as dirty
 	MessagesTextMarshaller->MarkMessagesCacheAsDirty();
 
@@ -2050,39 +2026,17 @@ void SOutputLog::CategoriesSingle_Execute(FName InName)
 	Refresh();
 }
 
-void SOutputLog::UpdateOutputLogFilter(const TArray<FName>& CategoriesToShow, TOptional<bool> bShowErrors, TOptional<bool> bShowWarnings, TOptional<bool> bShowLogs)
+void SOutputLog::UpdateOutputLogFilter(const FOutputLogFilter& InFilter)
 {
-	if (bShowErrors.IsSet())
-	{
-		Filter.bShowErrors = bShowErrors.GetValue();
-	}
-	if (bShowWarnings.IsSet())
-	{
-		Filter.bShowWarnings = bShowWarnings.GetValue();
-	}
-	if (bShowLogs.IsSet())
-	{
-		Filter.bShowLogs = bShowLogs.GetValue();
-	}
-
-	// Show all categories if empty list is passed in. This means there's no way to change the Show* bools
-	// and also leave the categories as-is, but that use case is probably minimal. It can be added if needed.
-	Filter.bShowAllCategories = CategoriesToShow.Num() == 0;
-	Filter.ClearSelectedLogCategories();
-	const TArray<FName> ActualCategoriesToShow = Filter.bShowAllCategories ? Filter.GetAvailableLogCategories() : CategoriesToShow;
-	for (const auto& AvailableCategory : ActualCategoriesToShow)
-	{
-		Filter.ToggleLogCategory(AvailableCategory);
-	}
-
+	Filter = InFilter;
 	MessagesTextMarshaller->MarkMessagesCacheAsDirty();
 	Refresh();
 }
 
-void SOutputLog::UpdateOutputLogFilter(const FOutputLogFilter& InFilter)
+void SOutputLog::UpdateOutputLogFilter(const FOutputLogFilterSettings& InSettings)
 {
-	Filter = InFilter;
-	Filter.bShowAllCategories = Filter.GetSelectedLogCategories().Num() == 0 ;
+	Filter.ApplySettings(InSettings);
+	
 	MessagesTextMarshaller->MarkMessagesCacheAsDirty();
 	Refresh();
 }
@@ -2403,6 +2357,11 @@ FReply SOutputLog::OnDockInLayoutClicked()
 {
 	TSharedPtr<SDockTab> DockedTab;
 
+	// Export our settings so that the docked tab starts from the current state.
+	UOutputLogSettings* Settings = GetMutableDefault<UOutputLogSettings>();
+	Filter.ExportSettings(Settings->OutputLogTabFilter);
+	Settings->SaveConfig();
+	
 	static const FName OutputLogTabName = FName("OutputLog");
 	if (TSharedPtr<SDockTab> ActiveTab = FGlobalTabmanager::Get()->GetActiveTab())
 	{
@@ -2420,95 +2379,205 @@ FReply SOutputLog::OnDockInLayoutClicked()
 	return FReply::Handled();
 }
 
+ECheckBoxState FOutputLogFilter::AreAllCategoriesSelected() const
+{
+	int32 Count = 0;
+	for (const FOutputLogCategorySettings& Item : Categories)
+	{
+		if (Item.bEnabled)
+		{
+			Count++; 
+		}
+	}
+	
+	if (Count == Categories.Num())
+	{
+		return ECheckBoxState::Checked;
+	}
+	if (Count == 0)
+	{
+		return ECheckBoxState::Unchecked;
+	}
+	return ECheckBoxState::Undetermined;
+}
 
-bool FOutputLogFilter::IsMessageAllowed(const TSharedPtr<FOutputLogMessage>& Message)
+void FOutputLogFilter::ApplySettings(const FOutputLogFilterSettings& InSettings)
+{
+	MessagesFilter = InSettings.MessagesFilter;
+	WarningsFilter = InSettings.WarningsFilter;
+	ErrorsFilter = InSettings.ErrorsFilter;
+
+	bSelectNewCategories = InSettings.bSelectNewCategories;
+	
+	SetFilterText(InSettings.FilterText);
+
+	if (InSettings.Categories.Num() == 0)
+	{
+		// This implies all _should_ be selected
+		SetAllCategoriesEnabled(true);
+	}
+	else
+	{
+		// Clear and apply piecemeal so that configured logs that 
+		// haven't been hit yet are still added.
+		SetAllCategoriesEnabled(false);
+		for (const FOutputLogCategorySettings& Category : InSettings.Categories)
+		{
+			SetLogCategoryEnabled(Category.Name, Category.bEnabled);
+		}
+	}
+}
+
+void FOutputLogFilter::ExportSettings(FOutputLogFilterSettings& OutSettings) const
+{
+	OutSettings.MessagesFilter = MessagesFilter;
+	OutSettings.WarningsFilter = WarningsFilter;
+	OutSettings.ErrorsFilter = ErrorsFilter;
+	
+	OutSettings.bSelectNewCategories = bSelectNewCategories;
+
+	if (AreAllCategoriesSelected() == ECheckBoxState::Checked)
+	{
+		OutSettings.Categories.Empty();
+	}
+	else
+	{
+		OutSettings.Categories = Categories;
+	}
+}
+
+bool FOutputLogFilter::IsMessageAllowed(const TSharedPtr<FOutputLogMessage>& Message) const
 {
 	// Filter Verbosity
+	const ELogLevelFilter LevelFilter = GetMessageLevelFilter(Message);
+	if (LevelFilter == ELogLevelFilter::None)
 	{
-		if (Message->Verbosity == ELogVerbosity::Error && !bShowErrors)
-		{
-			return false;
-		}
-		else if (Message->Verbosity == ELogVerbosity::Warning && !bShowWarnings)
-		{
-			return false;
-		}
-		else if (Message->Verbosity != ELogVerbosity::Error && Message->Verbosity != ELogVerbosity::Warning && !bShowLogs)
-		{
-			return false;
-		}
+		return false;
 	}
 
 	// Filter by Category
+	if (!IgnoreFilterVerbosities.Contains(Message->Verbosity) && LevelFilter == ELogLevelFilter::Enabled && !IsLogCategoryEnabled(Message->Category))
 	{
-		if (!IgnoreFilterVerbosities.Contains(Message->Verbosity) && !IsLogCategoryEnabled(Message->Category))
-		{
-			return false;
-		}
+		return false;
 	}
 
 	// Filter search phrase
+	if (!TextFilterExpressionEvaluator.TestTextFilter(FLogFilter_TextFilterExpressionContextOutputLog(*Message)))
 	{
-		if (!TextFilterExpressionEvaluator.TestTextFilter(FLogFilter_TextFilterExpressionContextOutputLog(*Message)))
-		{
-			return false;
-		}
+		return false;
 	}
 
 	return true;
 }
 
-void FOutputLogFilter::AddAvailableLogCategory(const FName& LogCategory)
+ELogLevelFilter FOutputLogFilter::GetMessageLevelFilter(const TSharedPtr<FOutputLogMessage>& Message) const
+{
+	switch (Message->Verbosity)
+	{
+	case ELogVerbosity::Error:
+		return ErrorsFilter;
+	case ELogVerbosity::Warning:
+		return WarningsFilter;
+	default:
+		return MessagesFilter;
+	}
+}
+
+void FOutputLogFilter::AddAvailableLogCategory(const FName& LogCategory, TOptional<bool> InitiallySelected)
 {
 	// Use an insert-sort to keep AvailableLogCategories alphabetically sorted
 	int32 InsertIndex = 0;
-	for (InsertIndex = AvailableLogCategories.Num()-1; InsertIndex >= 0; --InsertIndex)
+	for (InsertIndex = Categories.Num()-1; InsertIndex >= 0; --InsertIndex)
 	{
-		FName CheckCategory = AvailableLogCategories[InsertIndex];
+		FOutputLogCategorySettings& CheckCategory = Categories[InsertIndex];
 		// No duplicates
-		if (CheckCategory == LogCategory)
+		if (CheckCategory.Name == LogCategory)
 		{
 			return;
 		}
-		else if (CheckCategory.Compare(LogCategory) < 0)
+		else if (CheckCategory.Name.Compare(LogCategory) < 0)
 		{
 			break;
 		}
 	}
-	AvailableLogCategories.Insert(LogCategory, InsertIndex+1);
-	if (bShowAllCategories)
-	{
-		ToggleLogCategory(LogCategory);
-	}
+	Categories.Insert({ LogCategory, InitiallySelected.Get(bSelectNewCategories) }, InsertIndex+1);
 }
 
 bool FOutputLogFilter::IsLogCategoryAvailable(const FName& LogCategory) const
 {
-	return AvailableLogCategories.Contains(LogCategory);
+	return FindCategoryFilter(LogCategory) != nullptr;
+}
+
+FOutputLogCategorySettings* FOutputLogFilter::FindCategoryFilter(const FName& LogCategory)
+{
+	// TODO: Could in theory use a binary search as AddAvailableLogCategory() ensures `Categories` will be sorted.
+	for (FOutputLogCategorySettings& Item : Categories)
+	{
+		if (Item.Name == LogCategory)
+		{
+			return &Item;
+		}
+	}
+	return nullptr;
+}
+
+const FOutputLogCategorySettings* FOutputLogFilter::FindCategoryFilter(const FName& LogCategory) const
+{
+	// TODO: Could in theory use a binary search as AddAvailableLogCategory() ensures `Categories` will be sorted.
+	for (const FOutputLogCategorySettings& Item : Categories)
+	{
+		if (Item.Name == LogCategory)
+		{
+			return &Item;
+		}
+	}
+	return nullptr;
+}
+
+void FOutputLogFilter::SetLogCategoryEnabled(const FName& LogCategory, bool bEnabled)
+{
+	if (FOutputLogCategorySettings* CategoryFilter = FindCategoryFilter(LogCategory))
+	{
+		CategoryFilter->bEnabled = bEnabled;
+	}
+	else
+	{
+		AddAvailableLogCategory(LogCategory, bEnabled);
+	}
+}
+
+void FOutputLogFilter::SetAllCategoriesEnabled(bool bEnabled)
+{
+	for (FOutputLogCategorySettings& Item : Categories)
+	{
+		Item.bEnabled = bEnabled;
+	}
 }
 
 void FOutputLogFilter::ToggleLogCategory(const FName& LogCategory)
 {
-	int32 FoundIndex = SelectedLogCategories.Find(LogCategory);
-	if (FoundIndex == INDEX_NONE)
+	if (FOutputLogCategorySettings* CategoryFilter = FindCategoryFilter(LogCategory))
 	{
-		SelectedLogCategories.Add(LogCategory);
+		CategoryFilter->bEnabled = !CategoryFilter->bEnabled;
 	}
 	else
 	{
-		SelectedLogCategories.RemoveAt(FoundIndex, /*Count=*/1, EAllowShrinking::No);
+		AddAvailableLogCategory(LogCategory, true);
 	}
 }
 
 bool FOutputLogFilter::IsLogCategoryEnabled(const FName& LogCategory) const
 {
-	return SelectedLogCategories.Contains(LogCategory);
+	if (const FOutputLogCategorySettings* CategoryFilter = FindCategoryFilter(LogCategory))
+	{
+		return CategoryFilter->bEnabled;
+	}
+	return false;
 }
 
 void FOutputLogFilter::ClearSelectedLogCategories()
 {
-	// No need to churn memory each time the selected categories are cleared
-	SelectedLogCategories.Reset();
+	SetAllCategoriesEnabled(false);
 }
 #undef LOCTEXT_NAMESPACE
 

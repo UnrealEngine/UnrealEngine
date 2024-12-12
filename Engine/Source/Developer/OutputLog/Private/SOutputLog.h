@@ -7,6 +7,7 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Input/Reply.h"
 #include "OutputLogCreationParams.h"
+#include "OutputLogSettings.h"
 #include "Widgets/SWidget.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Input/SMultiLineEditableTextBox.h"
@@ -242,32 +243,28 @@ private:
 */
 struct FOutputLogFilter
 {
-	/** true to show Logs. */
-	bool bShowLogs;
-
-	/** true to show Warnings. */
-	bool bShowWarnings;
-
-	/** true to show Errors. */
-	bool bShowErrors;
-
-	/** true to allow all Log Categories */
-	bool bShowAllCategories;
+	ELogLevelFilter MessagesFilter = ELogLevelFilter::Enabled;
+	ELogLevelFilter WarningsFilter = ELogLevelFilter::Enabled;
+	ELogLevelFilter ErrorsFilter = ELogLevelFilter::Enabled;
 
 	/** Set of Verbosity levels that will show all regardless of category filter */
 	TSet<ELogVerbosity::Type> IgnoreFilterVerbosities;
 
+	/** Whether newly added categories should begin as selected. */
+	bool bSelectNewCategories = true;
+
 	/** Enable all filters by default */
 	FOutputLogFilter() : TextFilterExpressionEvaluator(ETextFilterExpressionEvaluatorMode::BasicString)
 	{
-		bShowErrors = bShowLogs = bShowWarnings = bShowAllCategories = true;
 	}
 
-	/** Returns true if any messages should be filtered out */
-	bool IsFilterSet() { return !bShowErrors || !bShowLogs || !bShowWarnings || TextFilterExpressionEvaluator.GetFilterType() != ETextFilterExpressionType::Empty || !TextFilterExpressionEvaluator.GetFilterText().IsEmpty(); }
+	ECheckBoxState AreAllCategoriesSelected() const;
 
+	void ApplySettings(const FOutputLogFilterSettings& InSettings);
+	void ExportSettings(FOutputLogFilterSettings& OutSettings) const;
+	
 	/** Checks the given message against set filters */
-	bool IsMessageAllowed(const TSharedPtr<FOutputLogMessage>& Message);
+	bool IsMessageAllowed(const TSharedPtr<FOutputLogMessage>& Message) const;
 
 	/** Set the Text to be used as the Filter's restrictions */
 	void SetFilterText(const FText& InFilterText) { TextFilterExpressionEvaluator.SetFilterText(InFilterText); }
@@ -278,34 +275,38 @@ struct FOutputLogFilter
 	/** Returns Evaluator syntax errors (if any) */
 	FText GetSyntaxErrors() { return TextFilterExpressionEvaluator.GetFilterErrorText(); }
 
-	const TArray<FName>& GetAvailableLogCategories() { return AvailableLogCategories; }
-
-	const TArray<FName>& GetSelectedLogCategories() { return SelectedLogCategories; }
-
+	const TArray<FOutputLogCategorySettings>& GetCategoryFilters() const { return Categories; }
+	
 	/** Adds a Log Category to the list of available categories, if it isn't already present */
-	void AddAvailableLogCategory(const FName& LogCategory);
+	void AddAvailableLogCategory(const FName& LogCategory, TOptional<bool> InitiallySelected = TOptional<bool>());
 
 	/** Returns true if the specified log category is in the list of available categories */
 	bool IsLogCategoryAvailable(const FName& LogCategory) const;
-
-	/** Enables or disables a Log Category in the filter */
-	void ToggleLogCategory(const FName& LogCategory);
-
+	
 	/** Returns true if the specified log category is enabled */
 	bool IsLogCategoryEnabled(const FName& LogCategory) const;
 
+	/** Enables or disables a log category if it is not already in that state. */
+	void SetLogCategoryEnabled(const FName& LogCategory, bool bEnabled);
+
+	void SetAllCategoriesEnabled(bool bEnabled);
+	
+	/** Enables or disables a Log Category in the filter */
+	void ToggleLogCategory(const FName& LogCategory);
+
 	/** Empties the list of selected log categories */
 	void ClearSelectedLogCategories();
-
+	
 private:
+	FOutputLogCategorySettings* FindCategoryFilter(const FName& LogCategory);
+	const FOutputLogCategorySettings* FindCategoryFilter(const FName& LogCategory) const;
+	ELogLevelFilter GetMessageLevelFilter(const TSharedPtr<FOutputLogMessage>& Message) const;
+	
 	/** Expression evaluator that can be used to perform complex text filter queries */
 	FTextFilterExpressionEvaluator TextFilterExpressionEvaluator;
 
-	/** Array of Log Categories which are available for filter -- i.e. have been used in a log this session */
-	TArray<FName> AvailableLogCategories;
-
-	/** Array of Log Categories which are being used in the filter */
-	TArray<FName> SelectedLogCategories;
+	/** All categories the filter is aware of */
+	TArray<FOutputLogCategorySettings> Categories;
 };
 
 /**
@@ -394,8 +395,8 @@ public:
 	void FocusConsoleCommandBox();
 
 	/** Change the output log's filter. If CategoriesToShow is empty, all categories will be shown. */
-	void UpdateOutputLogFilter(const TArray<FName>& CategoriesToShow, TOptional<bool> bShowErrors = TOptional<bool>(), TOptional<bool> bShowWarnings = TOptional<bool>(), TOptional<bool> bShowLogs = TOptional<bool>());
 	void UpdateOutputLogFilter(const FOutputLogFilter& InFilter);
+	void UpdateOutputLogFilter(const FOutputLogFilterSettings& InSettings);
 
 	const FOutputLogFilter& GetOutputLogFilter() { return Filter; }
 protected:
@@ -452,29 +453,20 @@ private:
 	/** Make the "Categories" sub-menu. */
 	void MakeSelectCategoriesSubMenu(FMenuBuilder& MenuBuilder);
 
-	/** Toggles Verbosity "Logs" true/false. */
-	void VerbosityLogs_Execute();
+	ELogLevelFilter GetMessagesFilter() const;
+	void OnMessagesFilterChanged(ELogLevelFilter NewFilter);
 
-	/** Returns the state of Verbosity "Logs". */
-	ECheckBoxState VerbosityLogs_IsChecked() const;
+	ELogLevelFilter GetWarningsFilter() const;
+	void OnWarningsFilterChanged(ELogLevelFilter NewFilter);
 
-	/** Toggles Verbosity "Warnings" true/false. */
-	void VerbosityWarnings_Execute();
-
-	/** Returns the state of Verbosity "Warnings". */
-	ECheckBoxState VerbosityWarnings_IsChecked() const;
-
-	/** Toggles Verbosity "Errors" true/false. */
-	void VerbosityErrors_Execute();
-
-	/** Returns the state of Verbosity "Errors". */
-	ECheckBoxState VerbosityErrors_IsChecked() const;
-
+	ELogLevelFilter GetErrorsFilter() const;
+	void OnErrorsFilterChanged(ELogLevelFilter NewFilter);
+	
 	/** Toggles All Categories true/false. */
 	void CategoriesShowAll_Execute();
 
 	/** Returns the state of "Show All" */
-	bool CategoriesShowAll_IsChecked() const;
+	ECheckBoxState CategoriesShowAll_IsChecked() const;
 
 	/** Toggles the given category true/false. */
 	void CategoriesSingle_Execute(FName InName);
