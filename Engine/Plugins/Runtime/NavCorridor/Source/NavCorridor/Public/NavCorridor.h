@@ -22,7 +22,10 @@ struct NAVCORRIDOR_API FNavCorridorParams
 		LargeSectorThreshold = Width;
 		SimplifyEdgeThreshold = Width * 0.1f;
 	}
-	
+
+	/** Points along the path which we want to visit instead of string pulling the location on the shortest path. */
+	TArray<int32, TInlineAllocator<8>> PinnedPointsIndices;
+
 	/** Width of the corridor to build */
 	UPROPERTY(EditAnywhere, Category = "Pathfinding", meta=(ClampMin="10.0"))
 	float Width = 200.0f;
@@ -75,10 +78,13 @@ struct NAVCORRIDOR_API FNavCorridorPortal
 	FVector Location = FVector::ZeroVector;
 	
 	/** Path point index of the original path */
-	int32 PathPointIndex = 0;
+	int16 PathPointIndex = 0;
 	
 	/** True if the portal is at original path point corner. */
-	bool bIsPathCorner = false;
+	bool bIsPathCorner : 1 = false;
+
+	/** When true, the string pulling will be forced to visit the original location at this portal, unless that location is outside the corridor (eg: too close to an obstacle). */
+	bool bIsPinnedLocation : 1 = false;
 };
 
 /**
