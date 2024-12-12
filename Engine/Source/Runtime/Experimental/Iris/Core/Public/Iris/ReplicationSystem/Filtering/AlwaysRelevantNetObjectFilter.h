@@ -6,7 +6,7 @@
 #include "AlwaysRelevantNetObjectFilter.generated.h"
 
 UCLASS(transient, MinimalAPI)
-class UAlwaysReleantNetObjectFilterConfig final : public UNetObjectFilterConfig
+class UAlwaysRelevantNetObjectFilterConfig final : public UNetObjectFilterConfig
 {
 	GENERATED_BODY()
 };
