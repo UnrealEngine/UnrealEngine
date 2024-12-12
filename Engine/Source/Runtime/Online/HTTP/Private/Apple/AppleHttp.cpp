@@ -859,11 +859,7 @@ void FAppleHttpRequest::FinishRequest()
 	TSharedPtr<FAppleHttpResponse> Response = StaticCastSharedPtr<FAppleHttpResponse>(ResponseCommon);
 	bool bSucceeded = (Response && Response->GetStatusFromDelegate() == EHttpRequestStatus::Succeeded);
 
-	if (bSucceeded)
-	{
-		HandleRequestSucceed(Response);
-	}
-	else
+	if (!bSucceeded)
 	{
 		if (FailureReason == EHttpFailureReason::None) // FailureReason could have been set by FHttpRequestCommon::WillTriggerMockFailure
 		{
@@ -894,9 +890,9 @@ void FAppleHttpRequest::FinishRequest()
 		{
 			ResponseCommon = nullptr;
 		}
-
-		HandleRequestFailed(ResponseCommon);
 	}
+
+	OnFinishRequest(bSucceeded);
 }
 
 void FAppleHttpRequest::CleanupRequest()

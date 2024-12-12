@@ -2575,6 +2575,48 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "OnBeforeFork can clear http req
 	HttpModule->GetHttpManager().OnAfterFork();
 }
 
+// TODO: find a way to catch expected error log instead
+//TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Will trigger check if flush during http complete delegate in game thread", HTTP_TAG)
+//{
+//	TSharedPtr<IHttpRequest> HttpRequest = CreateRequest();
+//	HttpRequest->SetURL(UrlToTestMethods());
+//	HttpRequest->OnProcessRequestComplete().BindLambda([this](FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded) {
+//		REQUIRE_CHECK_MSG("It's not supported to call Flush during http request complete delegate!", HttpModule->GetHttpManager().Flush(EHttpFlushReason::FullFlush));
+//	});
+//	HttpRequest->ProcessRequest();
+//}
+//
+//TEST_CASE_METHOD(FWaitThreadedHttpFixture, "Will trigger check if flush during http complete delegate in http thread", HTTP_TAG)
+//{
+//	ThreadedHttpRunnable.OnRunFromThread().BindLambda([this]() {
+//		TSharedPtr<IHttpRequest> HttpRequest = CreateRequest();
+//		HttpRequest->SetURL(UrlToTestMethods());
+//		HttpRequest->OnProcessRequestComplete().BindLambda([this](FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded) {
+//			REQUIRE_CHECK_MSG("It's not supported to call Flush during http request complete delegate!", HttpModule->GetHttpManager().Flush(EHttpFlushReason::FullFlush));
+//		});
+//		HttpRequest->ProcessRequest();
+//	});
+//
+//	ThreadedHttpRunnable.StartTestHttpThread(/*bBlockGameThread=*/false);
+//}
+//
+//TEST_CASE_METHOD(FWaitThreadedHttpFixture, "Will NOT trigger check if flush from another thread during http complete delegate", HTTP_TAG)
+//{
+//	TSharedRef<IHttpRequest> HttpRequest = CreateRequest();
+//	HttpRequest->SetURL(UrlToTestMethods());
+//	HttpRequest->OnProcessRequestComplete().BindLambda([this](FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded) {
+//		CHECK(bSucceeded);
+//		FPlatformProcess::Sleep(1.0);
+//	});
+//	HttpRequest->ProcessRequest();
+//
+//	ThreadedHttpRunnable.OnRunFromThread().BindLambda([this]() {
+//		FPlatformProcess::Sleep(0.5); // Make sure the request reached OnProcessRequestComplete
+//		HttpModule->GetHttpManager().Flush(EHttpFlushReason::FullFlush);
+//	});
+//	ThreadedHttpRunnable.StartTestHttpThread(/*bBlockGameThread=*/false);
+//}
+
 TEST_CASE_METHOD(FWaitUntilQuitFromTestFixture, "Can disable failed log through CVar", HTTP_TAG)
 {
 	// Only disable warning in this function scope for pre check warning log, but not disable warning when complete

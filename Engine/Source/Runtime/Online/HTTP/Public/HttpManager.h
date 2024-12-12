@@ -415,6 +415,11 @@ protected:
 	TMap<FString, int32> UrlPatternsToMockFailure;
 	mutable FCriticalSection UrlPatternsToMockFailureCriticalSection;
 
+#if !UE_BUILD_SHIPPING
+	mutable FCriticalSection ThreadsCompletingRequestCriticalSection;
+	TMap<uint32, bool> ThreadsCompletingRequest;
+#endif
+
 PACKAGE_SCOPE:
 
 	/** Used to lock access to add/remove/find requests */
@@ -454,4 +459,7 @@ PACKAGE_SCOPE:
 	HTTP_API bool ShouldDisableFailedLog(FStringView Url) const;
 
 	HTTP_API TOptional<int32> GetMockFailure(FStringView Url) const;
+
+	HTTP_API void MarkCurrentThreadCompletingRequest(bool bCompleting);
+	HTTP_API bool IsCurrentThreadCompletingRequest() const;
 };
