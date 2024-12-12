@@ -1058,7 +1058,7 @@ public:
 	 */
 	TRingBuffer<FDiscoveryQueueElement>& GetDiscoveryQueue();
 	TRingBuffer<FPackageData*>& GetBuildDependencyDiscoveryQueue();
-	TRingBuffer<FRequestCluster>& GetRequestClusters();
+	TRingBuffer<TUniquePtr<FRequestCluster>>& GetRequestClusters();
 	FPackageDataSet& GetReadyRequestsUrgent();
 	FPackageDataSet& GetReadyRequestsNormal();
 	/**
@@ -1073,7 +1073,7 @@ private:
 	FPackageDataSet RestartedRequests;
 	TRingBuffer<FDiscoveryQueueElement> DiscoveryQueue;
 	TRingBuffer<FPackageData*> BuildDependencyDiscoveryQueue;
-	TRingBuffer<FRequestCluster> RequestClusters;
+	TRingBuffer<TUniquePtr<FRequestCluster>> RequestClusters; // Not trivially relocatable, so must be TUniquePtr
 	TSet<FName> RequestFencePackageListeners;
 	FPackageDataSet UrgentRequests;
 	FPackageDataSet NormalRequests;
@@ -1890,7 +1890,7 @@ inline TRingBuffer<FPackageData*>& FRequestQueue::GetBuildDependencyDiscoveryQue
 	return BuildDependencyDiscoveryQueue;
 }
 
-inline TRingBuffer<FRequestCluster>& FRequestQueue::GetRequestClusters()
+inline TRingBuffer<TUniquePtr<FRequestCluster>>& FRequestQueue::GetRequestClusters()
 {
 	return RequestClusters;
 }

@@ -852,9 +852,9 @@ void UCookOnTheFlyServer::OnTargetPlatformsInvalidated()
 	PackageDatas->RemapTargetPlatforms(Remap);
 	PackageTracker->RemapTargetPlatforms(Remap);
 	WorkerRequests->RemapTargetPlatforms(Remap);
-	for (UE::Cook::FRequestCluster& Cluster : PackageDatas->GetRequestQueue().GetRequestClusters())
+	for (TUniquePtr<FRequestCluster>& Cluster : PackageDatas->GetRequestQueue().GetRequestClusters())
 	{
-		Cluster.RemapTargetPlatforms(Remap);
+		Cluster->RemapTargetPlatforms(Remap);
 	}
 	for (FDiscoveryQueueElement& Element : PackageDatas->GetRequestQueue().GetDiscoveryQueue())
 	{
@@ -1848,9 +1848,9 @@ void UCookOnTheFlyServer::UpdateDisplay(UE::Cook::FTickStackData& StackData, boo
 		// When a RequestCluster is doing a graph search, it marks uncookable packages as to-be-demoted, and
 		// iteratively skippable packages as cooked, but those packages remain in the request state until the cluster
 		// search is complete so we still count them as inprogress. Subtract them from the inprogress count.
-		for (const FRequestCluster& Cluster : PackageDatas->GetRequestQueue().GetRequestClusters())
+		for (const TUniquePtr<FRequestCluster>& Cluster : PackageDatas->GetRequestQueue().GetRequestClusters())
 		{
-			CookPendingCount -= Cluster.GetPackagesToMarkNotInProgress();
+			CookPendingCount -= Cluster->GetPackagesToMarkNotInProgress();
 		}
 		UE_CLOG(!(StackData.TickFlags & ECookTickFlags::HideProgressDisplay)
 			&& (GCookProgressDisplay & (int32)ECookProgressDisplayMode::RemainingPackages),
@@ -2544,45 +2544,47 @@ int32 UCookOnTheFlyServer::NumMultiprocessLocalWorkerAssignments() const
 		PackageDatas->GetRequestQueue().Num() +
 		PackageDatas->GetLoadQueue().Num() +
 		PackageDatas->GetSaveQueue().Num();
-	for (const FRequestCluster& Cluster : PackageDatas->GetRequestQueue().GetRequestClusters())
+	for (const TUniquePtr<FRequestCluster>& Cluster : PackageDatas->GetRequestQueue().GetRequestClusters())
 	{
-		Result -= Cluster.GetPackagesToMarkNotInProgress();
+		Result -= Cluster->GetPackagesToMarkNotInProgress();
 	}
 	return Result;
 }
 
 void UCookOnTheFlyServer::PumpExternalRequests(const UE::Cook::FCookerTimer& CookerTimer)
 {
+	using namespace UE::Cook;
+
 	if (!WorkerRequests->HasExternalRequests())
 	{
 		return;
 	}
 	UE_SCOPED_COOKTIMER(PumpExternalRequests);
 
-	TArray<UE::Cook::FFilePlatformRequest> BuildRequests;
-	TArray<UE::Cook::FSchedulerCallback> SchedulerCallbacks;
-	UE::Cook::EExternalRequestType RequestType;
+	TArray<FFilePlatformRequest> BuildRequests;
+	TArray<FSchedulerCallback> SchedulerCallbacks;
+	EExternalRequestType RequestType;
 	while (!CookerTimer.IsActionTimeUp())
 	{
 		BuildRequests.Reset();
 		SchedulerCallbacks.Reset();
 		RequestType = WorkerRequests->DequeueNextCluster(SchedulerCallbacks, BuildRequests);
-		if (RequestType == UE::Cook::EExternalRequestType::None)
+		if (RequestType == EExternalRequestType::None)
 		{
 			// No more requests to process
 			break;
 		}
-		else if (RequestType == UE::Cook::EExternalRequestType::Callback)
+		else if (RequestType == EExternalRequestType::Callback)
 		{
 			// An array of TickCommands to process; execute through them all
-			for (UE::Cook::FSchedulerCallback& SchedulerCallback : SchedulerCallbacks)
+			for (FSchedulerCallback& SchedulerCallback : SchedulerCallbacks)
 			{
 				SchedulerCallback();
 			}
 		}
 		else
 		{
-			check(RequestType == UE::Cook::EExternalRequestType::Cook && BuildRequests.Num() > 0);
+			check(RequestType == EExternalRequestType::Cook && BuildRequests.Num() > 0);
 #if PROFILE_NETWORK
 			if (NetworkRequestEvent)
 			{
@@ -2590,8 +2592,9 @@ void UCookOnTheFlyServer::PumpExternalRequests(const UE::Cook::FCookerTimer& Coo
 			}
 #endif
 			bool bRequestsAreUrgent = IsCookOnTheFlyMode() && IsUsingLegacyCookOnTheFlyScheduling();
-			TRingBuffer<UE::Cook::FRequestCluster>& RequestClusters = PackageDatas->GetRequestQueue().GetRequestClusters();
-			RequestClusters.Add(UE::Cook::FRequestCluster(*this, MoveTemp(BuildRequests)));
+			TRingBuffer<TUniquePtr<FRequestCluster>>& RequestClusters
+				= PackageDatas->GetRequestQueue().GetRequestClusters();
+			RequestClusters.Add(MakeUnique<FRequestCluster>(*this, MoveTemp(BuildRequests)));
 		}
 	}
 }
@@ -2620,7 +2623,7 @@ void UCookOnTheFlyServer::PumpRequests(UE::Cook::FTickStackData& StackData, int3
 	FPackageDataSet& RestartedRequests = RequestQueue.GetRestartedRequests();
 	TRingBuffer<FDiscoveryQueueElement>& DiscoveryQueue = RequestQueue.GetDiscoveryQueue();
 	TRingBuffer<FPackageData*>& BuildDependencyDiscoveryQueue = RequestQueue.GetBuildDependencyDiscoveryQueue();
-	TRingBuffer<FRequestCluster>& RequestClusters = RequestQueue.GetRequestClusters();
+	TRingBuffer<TUniquePtr<FRequestCluster>>& RequestClusters = RequestQueue.GetRequestClusters();
 	const FCookerTimer& CookerTimer = StackData.Timer;
 
 	// First pump all requestclusters and unclustered/discovered requests that need to create a requestcluster
@@ -2631,7 +2634,7 @@ void UCookOnTheFlyServer::PumpRequests(UE::Cook::FTickStackData& StackData, int3
 		// back and forth from each other.
 		if (!RequestClusters.IsEmpty())
 		{
-			FRequestCluster& RequestCluster = RequestClusters.First();
+			FRequestCluster& RequestCluster = *RequestClusters.First();
 			bool bComplete = false;
 			RequestCluster.Process(CookerTimer, bComplete);
 			if (bComplete)
@@ -2669,15 +2672,15 @@ void UCookOnTheFlyServer::PumpRequests(UE::Cook::FTickStackData& StackData, int3
 			EReachability ClusterReachability = GetCookPhase() == ECookPhase::Cook
 				? EReachability::Runtime
 				: EReachability::Build;
-			RequestClusters.Add(FRequestCluster(*this, MoveTemp(RestartedRequests), ClusterReachability));
+			RequestClusters.Add(MakeUnique<FRequestCluster>(*this, MoveTemp(RestartedRequests), ClusterReachability));
 			RestartedRequests.Empty();
 		}
 		else if (!DiscoveryQueue.IsEmpty())
 		{
 			if (GetCookPhase() == ECookPhase::Cook)
 			{
-				FRequestCluster Cluster(*this, DiscoveryQueue);
-				if (Cluster.NumPackageDatas() > 0)
+				TUniquePtr<FRequestCluster> Cluster = MakeUnique<FRequestCluster>(*this, DiscoveryQueue);
+				if (Cluster->NumPackageDatas() > 0)
 				{
 					RequestClusters.Add(MoveTemp(Cluster));
 				}
@@ -2701,8 +2704,9 @@ void UCookOnTheFlyServer::PumpRequests(UE::Cook::FTickStackData& StackData, int3
 			}
 			else
 			{
-				FRequestCluster Cluster(*this, FRequestCluster::BuildDependencyQueue, BuildDependencyDiscoveryQueue);
-				if (Cluster.NumPackageDatas() > 0)
+				TUniquePtr<FRequestCluster> Cluster = MakeUnique<FRequestCluster>(*this,
+					FRequestCluster::BuildDependencyQueue, BuildDependencyDiscoveryQueue);
+				if (Cluster->NumPackageDatas() > 0)
 				{
 					RequestClusters.Add(MoveTemp(Cluster));
 				}
@@ -3393,9 +3397,9 @@ void UCookOnTheFlyServer::OnRemoveSessionPlatform(const ITargetPlatform* TargetP
 	{
 		Element.ReachablePlatforms.OnRemoveSessionPlatform(TargetPlatform, RemovedIndex);
 	}
-	for (UE::Cook::FRequestCluster& Cluster : PackageDatas->GetRequestQueue().GetRequestClusters())
+	for (TUniquePtr<FRequestCluster>& Cluster : PackageDatas->GetRequestQueue().GetRequestClusters())
 	{
-		Cluster.OnRemoveSessionPlatform(TargetPlatform);
+		Cluster->OnRemoveSessionPlatform(TargetPlatform);
 	}
 	PackageDatas->OnRemoveSessionPlatform(TargetPlatform);
 	WorkerRequests->OnRemoveSessionPlatform(TargetPlatform);
@@ -3409,9 +3413,9 @@ void UCookOnTheFlyServer::OnPlatformAddedToSession(const ITargetPlatform* Target
 	{
 		Element.ReachablePlatforms.OnPlatformAddedToSession(TargetPlatform);
 	}
-	for (UE::Cook::FRequestCluster& Cluster : PackageDatas->GetRequestQueue().GetRequestClusters())
+	for (TUniquePtr<FRequestCluster>& Cluster : PackageDatas->GetRequestQueue().GetRequestClusters())
 	{
-		Cluster.OnPlatformAddedToSession(TargetPlatform);
+		Cluster->OnPlatformAddedToSession(TargetPlatform);
 	}
 }
 
@@ -9848,13 +9852,13 @@ void UCookOnTheFlyServer::CancelAllQueues()
 	}
 	RequestQueue.GetDiscoveryQueue().Empty();
 	RequestQueue.GetBuildDependencyDiscoveryQueue().Empty();
-	TRingBuffer<FRequestCluster>& RequestClusters = RequestQueue.GetRequestClusters();
-	for (FRequestCluster& RequestCluster : RequestClusters)
+	TRingBuffer<TUniquePtr<FRequestCluster>>& RequestClusters = RequestQueue.GetRequestClusters();
+	for (TUniquePtr<FRequestCluster>& RequestCluster : RequestClusters)
 	{
 		TArray<FPackageData*> RequestsToLoad;
 		TArray<TPair<FPackageData*, ESuppressCookReason>> RequestsToDemote;
 		TMap<FPackageData*, TArray<FPackageData*>> UnusedRequestGraph;
-		RequestCluster.ClearAndDetachOwnedPackageDatas(RequestsToLoad, RequestsToDemote, UnusedRequestGraph);
+		RequestCluster->ClearAndDetachOwnedPackageDatas(RequestsToLoad, RequestsToDemote, UnusedRequestGraph);
 		for (FPackageData* PackageData : RequestsToLoad)
 		{
 			DemoteToIdle(*PackageData, ESendFlags::QueueAdd, ESuppressCookReason::CookCanceled);

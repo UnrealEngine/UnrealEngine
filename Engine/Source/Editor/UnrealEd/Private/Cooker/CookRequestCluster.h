@@ -49,10 +49,12 @@ namespace UE::Cook
 class FRequestCluster
 {
 public:
+	~FRequestCluster();
 	FRequestCluster(UCookOnTheFlyServer& COTFS, TArray<FFilePlatformRequest>&& InRequests);
 	FRequestCluster(UCookOnTheFlyServer& COTFS, FPackageDataSet&& InRequests, EReachability InExploreReachability);
 	FRequestCluster(UCookOnTheFlyServer& COTFS, TRingBuffer<FDiscoveryQueueElement>& DiscoveryQueue);
-	FRequestCluster(FRequestCluster&&) = default;
+	FRequestCluster(FRequestCluster&&) = delete; // Has internal pointers, would have to write manually
+	FRequestCluster(const FRequestCluster&) = delete;
 	enum EBuildDependencyQueueConstructorType
 	{
 		BuildDependencyQueue
@@ -88,7 +90,8 @@ public:
 		TMap<FPackageData*, TArray<FPackageData*>>& OutRequestGraph);
 	/**
 	 * Report packages that are in request state and assigned to this Cluster, but that should not be counted as in
-	 * progress for progress displays because this cluster has marked them as already cooked or as to be demoted. */
+	 * progress for progress displays because this cluster has marked them as already cooked or as to be demoted.
+	 */
 	int32 GetPackagesToMarkNotInProgress() const;
 
 	static TConstArrayView<FName> GetLocalizationReferences(FName PackageName, UCookOnTheFlyServer& InCOTFS);
@@ -140,24 +143,100 @@ private:
 	};
 
 	/**
-	 * GraphSearch data for an package referenced by the cluster. VertexData is created when a package is discovered
-	 * from the dependencies of a referencer package. It remains allocated for the rest of the Cluster's lifetime.
+	 * Extra data about a package owned or referenced by the cluster that is needed for the lifetime of the cluster.
+	 * FVertexDatas are never deallocated while async operations are active, they can only be deallocated after all
+	 * async operations are complete, and all FVertexDatas are deallocated together.
 	 */
 	struct FVertexData
 	{
-		FVertexData(FName InPackageName, UE::Cook::FPackageData* InPackageData, FGraphSearch& GraphSearch);
+	public:
+		// Constructor and initialization that occurs before async work on the vertex is possible
+		FVertexData(FName InPackageName, UE::Cook::FPackageData* InPackageData, int32 NumFetchPlatforms);
+
+
+		// Interface that is readonly once async work on the vertex is possible and is therefore readable from any thread
+
+
+		FName GetPackageName() const;
+
+
+		// Interface that is callable only by the current owner thread, which switches from process thread to
+		// async thread during fetch
+
+
+		/** Settings and Results for each of the GraphSearch's FetchPlatforms. Element n corresponds to FetchPlatform n. */
+		TArrayView<FQueryPlatformData> GetPlatformData();
+
+
+		// Interface that is callable from the process thread only
+
+
+		FPackageData* GetPackageData() const;
+		TArray<FVertexData*>& GetIterativelyModifiedListeners();
+		TSet<FVertexData*> GetUnreadyDependencies();
 		const FAssetPackageData* GetGeneratedAssetPackageData();
 
-		/* Async thread is not allowed to access PackageData, so store its name.The name is immutable for vertex lifetime. */
+		/**
+		 * Whether the package is owned by this cluster and the cluster should decide its next state.
+		 * BuildDependency packages are the example where this is not true; they are tracked by the cluster to decide
+		 * skippability of other packages but are not in the cluster and might be idle or in another state.
+		 */
+		bool IsOwnedByCluster() const;
+		void SetOwnedByCluster(bool bOwned);
+		
+		/**
+		 * Whether the package has already been pulled into the cluster once. If there is access from multiple
+		 * clusters this can be true even if GetOwnedByCluster is false.
+		 */
+		bool HasBeenPulledIntoCluster() const;
+
+		/** The package's SuppressCookReason, either NotSuppressed or a reason it was suppressed. */
+		ESuppressCookReason GetSuppressReason() const;
+		void SetSuppressReason(ESuppressCookReason Value);
+
+		/** Whether the package has been marked cookable by any platform. */
+		bool IsAnyCookable() const;
+		void SetAnyCookable(bool bInCookable);
+
+		/**
+		 * Whether the vertex has already checked its dependencies once for skippability, but found some dependencies
+		 * that need to be evaluated before it can decide, and is now waiting for their evaluation to complete.
+		 */
+		bool IsWaitingOnUnreadyDependencies() const;
+		void SetWaitingOnUnreadyDependencies(bool bWaiting);
+
+		/** Whether the package was marked as committed for any platform by this cluster. */
+		bool WasMarkedSkipped() const;
+		void SetWasMarkedSkipped(bool bValue);
+
+		/**
+		 * Whether this package is owned by the cluster and therefore in progress, but should be subtracted from the
+		 * inprogress count because it will be removed from inprogress when the cluster completes.
+		 * Used by COTFS when displaying number of PackageDatas in each state.
+		 */
+		bool IsOwnedButNotInProgress() const;
+
+	private:
+		// Data that is readonly once async work on the vertex is possible and is therefore readable from any thread
+
 		FName PackageName;
+
+		// Data that is read/write only by the current owner thread, which switches from process thread to
+		// async thread during fetch
+
+		TArray<FQueryPlatformData> PlatformData;
+
+		// Data that is read/write from the process thread only
+
 		TArray<FVertexData*> IterativelyModifiedListeners;
 		TSet<FVertexData*> UnreadyDependencies;
 		UE::Cook::FPackageData* PackageData = nullptr;
+		ESuppressCookReason SuppressCookReason = ESuppressCookReason::NotSuppressed;
+		bool bOwnedByCluster = false;
+		bool bHasBeenPulledIntoCluster = false;
 		bool bAnyCookable = true;
-		bool bPulledIntoCluster = false;
 		bool bWaitingOnUnreadyDependencies = false;
-		/** Settings and Results for each of the GraphSearch's FetchPlatforms. Element n corresponds to FetchPlatform n. */
-		TUniquePtr<FQueryPlatformData[]> PlatformData;
+		bool bWasMarkedSkipped = false;
 	};
 
 	/**
@@ -250,13 +329,17 @@ private:
 	{
 	public:
 		FGraphSearch(FRequestCluster& InCluster);
+		void Initialize();
 		~FGraphSearch();
+		void Reset();
+		bool IsInitialized() const;
 
 		// All public functions are callable only from the process thread
-		/** Skip the entire GraphSearch and just visit the Cluster's current OwnedPackageDatas. */
+		/** Skip the entire GraphSearch and just visit the Cluster's current ClusterPackages. */
 		void VisitWithoutFetching();
-		/** Start a search from the Cluster's current OwnedPackageDatas. */
+		/** Start a search from the Cluster's current ClusterPackages. */
 		void StartSearch();
+		bool IsStarted() const;
 		void OnNewReachablePlatforms(FPackageData* PackageData);
 
 		/**
@@ -341,18 +424,13 @@ private:
 		/** Asynchronously fetch the dependencies and previous incremental results for a vertex */
 		void QueueEdgesFetch(FVertexData& Vertex, TConstArrayView<int32> PlatformIndexes);
 		/** Calculate and store the vertex's PackageData's cookability for each reachable platform. Kick off edges fetch. */
-		void VisitVertex(FVertexData& VertexData);
+		void VisitVertex(FVertexData& Vertex);
 		/** Calculate and store the vertex's PackageData's cookability for the platform. */
-		void VisitVertexForPlatform(FVertexData& VertexData, const ITargetPlatform* Platform,
+		void VisitVertexForPlatform(FVertexData& Vertex, const ITargetPlatform* Platform,
 			EReachability ClusterReachability, FPackagePlatformData& PlatformData,
 			ESuppressCookReason& AccumulatedSuppressCookReason);
 		void ResolveTransitiveBuildDependencyCycle();
 
-		/** Find or add a Vertex for PackageName. If PackageData is provided, use it, otherwise look it up. */
-		FVertexData& FindOrAddVertex(FName PackageName, FGenerationHelper* ParentGenerationHelper = nullptr);
-		FVertexData& FindOrAddVertex(FName PackageName, FPackageData& PackageData);
-		/** Batched allocation for vertices. */
-		FVertexData* AllocateVertex(FName PackageName, FPackageData* PackageData);
 		/** Queue a vertex for visiting and dependency traversal */
 		void AddToVisitVertexQueue(FVertexData& Vertex);
 
@@ -372,11 +450,6 @@ private:
 		/** Notify process thread of vertex completion. */
 		void KickVertex(FVertexData* Vertex);
 
-		/** Total number of platforms known to the cluster, including the special cases. */
-		int32 NumFetchPlatforms() const;
-		/** Total number of non-special-case platforms known to the cluster.Identical to COTFS's session platforms */
-		int32 NumSessionPlatforms() const;
-
 		TArrayView<FQueryPlatformData> GetPlatformDataArray(FVertexData& Vertex);
 
 	private:
@@ -388,15 +461,15 @@ private:
 		/** A set of stack and scratch variables used when calculating and exploring the edges of a vertex. */
 		FExploreEdgesContext ExploreEdgesContext;
 		TMap<FPackageData*, TArray<FPackageData*>> GraphEdges;
-		TMap<FName, FVertexData*> Vertices;
 		TSet<FVertexData*> VisitVertexQueue;
 		TSet<FVertexData*> PendingTransitiveBuildDependencyVertices;
-		TTypedBlockAllocatorFreeList<FVertexData> VertexAllocator;
 		/** Vertices queued for async processing that are not yet numerous enough to fill a batch. */
 		TRingBuffer<FVertexData*> PreAsyncQueue;
 		/** Time-tracker for timeout warnings in Poll */
 		double LastActivityTime = 0.;
 		int32 RunAwayTickLoopCount = 0;
+		bool bInitialized = false;
+		bool bStarted = false;
 
 		// Variables that are accessible from multiple threads, guarded by Lock
 		FCriticalSection Lock;
@@ -408,42 +481,25 @@ private:
 		FEventRef AsyncResultsReadyEvent;
 	};
 
-	/** Tracks flags about this cluster's processing state for its OwnedPackageDatas. */
-	struct FProcessingFlags
-	{
-		/** Whether this struct has been set valid, used to identify whether values exist in a TMap. */
-		bool IsValid() const;
-		/** The package's SuppressCookReason, either NotSuppressed or a reason it was suppressed. */
-		ESuppressCookReason GetSuppressReason() const;
-		/** Whether the package was marked as committed for any platform by this cluster. */
-		bool WasMarkedSkipped() const;
-		/** Whether the values indicate the package should be added to the cluster's PackagesToMarkNotInProgress. */
-		bool ShouldMarkNotInProgress() const;
-
-		void SetValid();
-		void SetSuppressReason(ESuppressCookReason Value);
-		void SetWasMarkedSkipped(bool bValue);
-
-	private:
-		ESuppressCookReason SuppressCookReason = ESuppressCookReason::NotSuppressed;
-		bool bValid = false;
-		bool bWasMarkedSkipped = false;
-	};
-
 private:
 	FRequestCluster(UCookOnTheFlyServer& COTFS, EReachability ExploreReachability);
+	void EmptyClusterPackages();
 	void ReserveInitialRequests(int32 RequestNum);
-	void PullIntoCluster(FPackageData& PackageData);
+	/**
+	 * Track the cluster's count of vertices that depend on the vertex's state. Delta indicates whether the
+	 * vertex is being added or removed from the counts.
+	 */
+	void AddVertexCounts(FVertexData& Vertex, int32 Delta);
+	void SetOwnedByCluster(FVertexData& Vertex, bool bOwnedByCluster, bool bNeedsStateChange = true);
+	void SetSuppressReason(FVertexData& Vertex, ESuppressCookReason Reason);
+	void SetWasMarkedSkipped(FVertexData& Vertex, bool bWasMarkedSkipped);
 	void FetchPackageNames(const FCookerTimer& CookerTimer, bool& bOutComplete);
 	void PumpExploration(const FCookerTimer& CookerTimer, bool& bOutComplete);
 	void StartAsync(const FCookerTimer& CookerTimer, bool& bOutComplete);
 	bool IsIncrementalCook() const;
-	void SetPackageDataSuppressReason(FPackageData& PackageData, ESuppressCookReason Reason,
-		bool* bOutExisted = nullptr);
-	void SetPackageDataWasMarkedSkipped(FPackageData& PackageData, bool bValue, bool* bOutExisted = nullptr);
-	void IsRequestCookable(const ITargetPlatform* TargetPlatform, FName PackageName, FPackageData& PackageData,
+	void IsRequestCookable(const ITargetPlatform* TargetPlatform, FPackageData& PackageData,
 		ESuppressCookReason& OutReason, bool& bOutCookable, bool& bOutExplorable);
-	static void IsRequestCookable(const ITargetPlatform* TargetPlatform, FName PackageName, FPackageData& PackageData,
+	static void IsRequestCookable(const ITargetPlatform* TargetPlatform, FPackageData& PackageData,
 		UCookOnTheFlyServer& InCOTFS, FStringView InDLCPath, ESuppressCookReason& OutReason, bool& bOutCookable,
 		bool& bOutExplorable);
 	/**
@@ -461,24 +517,33 @@ private:
 	 */
 	bool TraversalMarkCookable();
 
+	/** Total number of platforms known to the cluster, including the special cases. */
+	int32 GetNumFetchPlatforms() const;
+	/** Total number of non-special-case platforms known to the cluster.Identical to COTFS's session platforms */
+	int32 GetNumSessionPlatforms() const;
+
+	/** Find or add a Vertex for PackageName. If PackageData is provided, use it, otherwise look it up. */
+	FVertexData& FindOrAddVertex(FName PackageName, FGenerationHelper* ParentGenerationHelper = nullptr);
+	FVertexData& FindOrAddVertex(FPackageData& PackageData);
+	/** Batched allocation for vertices. */
+	FVertexData* AllocateVertex(FName PackageName, FPackageData* PackageData);
+
+
 	TArray<FFilePlatformRequest> FilePlatformRequests;
-	/**
-	 * Set of all packageDatas owned by this cluster (they are in the request state and this is the requeststate
-	 * container that records them). The count of PackageDatas matching certain properties is stored in
-	 * PackagesToMarkNotInProgress and must be updated whenever values change in OwnedPackageDatas. Call
-	 * SetPackageData... functions or RemovePackageData instead of modifying it directly.
-	 */
-	TFastPointerMap<FPackageData*, FProcessingFlags> OwnedPackageDatas;
+	TMap<FName, FVertexData*> ClusterPackages;
 	TMap<FPackageData*, TArray<FPackageData*>> RequestGraph;
+	TTypedBlockAllocatorFreeList<FVertexData> VertexAllocator;
 	FString DLCPath;
-	TUniquePtr<FGraphSearch> GraphSearch; // Needs to be dynamic-allocated because of large alignment
+	FGraphSearch GraphSearch;
 	UCookOnTheFlyServer& COTFS;
 	FPackageDatas& PackageDatas;
 	IAssetRegistry& AssetRegistry;
 	FPackageTracker& PackageTracker;
 	FBuildDefinitions& BuildDefinitions;
-	int32 PackagesToMarkNotInProgressCount = 0;
 	ETraversalTier TraversalTier = ETraversalTier::RuntimeFollowDependencies;
+	int32 NumOwned = 0;
+	int32 NumOwnedButNotInProgress = 0;
+	int32 NumFetchPlatforms = 0;
 	bool bAllowHardDependencies = true;
 	bool bAllowSoftDependencies = true;
 	bool bErrorOnEngineContentUse = false;
@@ -494,61 +559,107 @@ private:
 // Inline implementations
 ///////////////////////////////////////////////////////
 
-inline int32 FRequestCluster::GetPackagesToMarkNotInProgress() const
+inline FName FRequestCluster::FVertexData::GetPackageName() const
 {
-	return PackagesToMarkNotInProgressCount;
+	return PackageName;
 }
 
-inline bool FRequestCluster::FProcessingFlags::IsValid() const
+inline TArrayView<FRequestCluster::FQueryPlatformData> FRequestCluster::FVertexData::GetPlatformData()
 {
-	return bValid;
+	return PlatformData;
 }
 
-inline ESuppressCookReason FRequestCluster::FProcessingFlags::GetSuppressReason() const
+inline FPackageData* FRequestCluster::FVertexData::GetPackageData() const
+{
+	return PackageData;
+}
+
+inline TArray<FRequestCluster::FVertexData*>& FRequestCluster::FVertexData::GetIterativelyModifiedListeners()
+{
+	return IterativelyModifiedListeners;
+}
+
+inline TSet<FRequestCluster::FVertexData*> FRequestCluster::FVertexData::GetUnreadyDependencies()
+{
+	return UnreadyDependencies;
+}
+
+inline bool FRequestCluster::FVertexData::IsOwnedByCluster() const
+{
+	return bOwnedByCluster;
+}
+
+inline void FRequestCluster::FVertexData::SetOwnedByCluster(bool bOwned)
+{
+	bOwnedByCluster = bOwned;
+	bHasBeenPulledIntoCluster |= bOwned;
+}
+
+inline bool FRequestCluster::FVertexData::HasBeenPulledIntoCluster() const
+{
+	return bHasBeenPulledIntoCluster;
+}
+
+inline ESuppressCookReason FRequestCluster::FVertexData::GetSuppressReason() const
 {
 	return SuppressCookReason;
 }
 
-inline bool FRequestCluster::FProcessingFlags::WasMarkedSkipped() const
-{
-	return bWasMarkedSkipped;
-}
-
-inline bool FRequestCluster::FProcessingFlags::ShouldMarkNotInProgress() const
-{
-	return bValid & 
-		((SuppressCookReason != ESuppressCookReason::NotSuppressed) | bWasMarkedSkipped);
-}
-
-inline void FRequestCluster::FProcessingFlags::SetValid()
-{
-	bValid = true;
-}
-
-inline void FRequestCluster::FProcessingFlags::SetSuppressReason(ESuppressCookReason Value)
+inline void FRequestCluster::FVertexData::SetSuppressReason(ESuppressCookReason Value)
 {
 	SuppressCookReason = Value;
 }
 
-inline void FRequestCluster::FProcessingFlags::SetWasMarkedSkipped(bool bValue)
+inline bool FRequestCluster::FVertexData::IsAnyCookable() const
+{
+	return bAnyCookable;
+}
+
+inline void FRequestCluster::FVertexData::SetAnyCookable(bool bInCookable)
+{
+	bAnyCookable = bInCookable;
+}
+
+inline bool FRequestCluster::FVertexData::IsWaitingOnUnreadyDependencies() const
+{
+	return bWaitingOnUnreadyDependencies;
+}
+
+inline void FRequestCluster::FVertexData::SetWaitingOnUnreadyDependencies(bool bWaiting)
+{
+	bWaitingOnUnreadyDependencies = bWaiting;
+}
+
+inline bool FRequestCluster::FVertexData::WasMarkedSkipped() const
+{
+	return bWasMarkedSkipped;
+}
+
+inline void FRequestCluster::FVertexData::SetWasMarkedSkipped(bool bValue)
 {
 	bWasMarkedSkipped = bValue;
 }
 
-inline int32 FRequestCluster::FGraphSearch::NumFetchPlatforms() const
+inline bool FRequestCluster::FVertexData::IsOwnedButNotInProgress() const
 {
-	return FetchPlatforms.Num();
+	return bOwnedByCluster &
+		((SuppressCookReason != ESuppressCookReason::NotSuppressed) | bWasMarkedSkipped);
 }
 
-inline int32 FRequestCluster::FGraphSearch::NumSessionPlatforms() const
+inline bool FRequestCluster::FGraphSearch::IsInitialized() const
 {
-	return FetchPlatforms.Num() - 2;
+	return bInitialized;
+}
+
+inline bool FRequestCluster::FGraphSearch::IsStarted() const
+{
+	return bStarted;
 }
 
 inline TArrayView<FRequestCluster::FQueryPlatformData> FRequestCluster::FGraphSearch::GetPlatformDataArray(
 	FVertexData& Vertex)
 {
-	return TArrayView< FQueryPlatformData>(Vertex.PlatformData.Get(), NumFetchPlatforms());
+	return Vertex.GetPlatformData();
 }
 
 inline FRequestCluster::EAsyncQueryStatus FRequestCluster::FQueryPlatformData::GetAsyncQueryStatus()
@@ -568,6 +679,26 @@ inline bool FRequestCluster::FQueryPlatformData::CompareExchangeAsyncQueryStatus
 		std::memory_order_release /* success memory order */,
 		std::memory_order_relaxed /* failure memory order */
 	);
+}
+
+inline int32 FRequestCluster::NumPackageDatas() const
+{
+	return NumOwned;
+}
+
+inline int32 FRequestCluster::GetPackagesToMarkNotInProgress() const
+{
+	return NumOwnedButNotInProgress;
+}
+
+inline int32 FRequestCluster::GetNumFetchPlatforms() const
+{
+	return NumFetchPlatforms;
+}
+
+inline int32 FRequestCluster::GetNumSessionPlatforms() const
+{
+	return NumFetchPlatforms - 2;
 }
 
 }

@@ -2901,9 +2901,9 @@ bool FRequestQueue::IsEmpty() const
 uint32 FRequestQueue::Num() const
 {
 	uint32 Count = RestartedRequests.Num() + ReadyRequestsNum();
-	for (const FRequestCluster& RequestCluster : RequestClusters)
+	for (const TUniquePtr<FRequestCluster>& RequestCluster : RequestClusters)
 	{
-		Count += RequestCluster.NumPackageDatas();
+		Count += RequestCluster->NumPackageDatas();
 	}
 	return Count;
 }
@@ -2916,9 +2916,9 @@ bool FRequestQueue::Contains(const FPackageData* InPackageData) const
 	{
 		return true;
 	}
-	for (const FRequestCluster& RequestCluster : RequestClusters)
+	for (const TUniquePtr<FRequestCluster>& RequestCluster : RequestClusters)
 	{
-		if (RequestCluster.Contains(PackageData))
+		if (RequestCluster->Contains(PackageData))
 		{
 			return true;
 		}
@@ -2932,11 +2932,11 @@ uint32 FRequestQueue::RemoveRequestExceptFromCluster(FPackageData* PackageData, 
 	RestartedRequests.Remove(PackageData);
 	NormalRequests.Remove(PackageData);
 	UrgentRequests.Remove(PackageData);
-	for (FRequestCluster& RequestCluster : RequestClusters)
+	for (TUniquePtr<FRequestCluster>& RequestCluster : RequestClusters)
 	{
-		if (&RequestCluster != ExceptFromCluster)
+		if (RequestCluster.Get() != ExceptFromCluster)
 		{
-			RequestCluster.RemovePackageData(PackageData);
+			RequestCluster->RemovePackageData(PackageData);
 		}
 	}
 	uint32 Result = OriginalNum - Num();
