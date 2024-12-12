@@ -188,7 +188,7 @@ void AConcertClientDesktopPresenceActor::HideLaser()
 
 	if (LaserEndMovement.IsSet())
 	{
-		LaserEndMovement.IsSet();
+		LaserEndMovement.Reset();
 	}
 }
 

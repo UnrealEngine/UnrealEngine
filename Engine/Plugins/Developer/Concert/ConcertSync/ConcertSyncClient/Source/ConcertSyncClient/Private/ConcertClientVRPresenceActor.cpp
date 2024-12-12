@@ -401,7 +401,7 @@ void AConcertClientVRPresenceActor::HideLeftLaser()
 
 	if (LeftLaserEndMovement.IsSet())
 	{
-		LeftLaserEndMovement.IsSet();
+		LeftLaserEndMovement.Reset();
 	}
 }
 
@@ -429,7 +429,7 @@ void AConcertClientVRPresenceActor::HideRightLaser()
 
 	if (RightLaserEndMovement.IsSet())
 	{
-		RightLaserEndMovement.IsSet();
+		RightLaserEndMovement.Reset();
 	}
 }
 
