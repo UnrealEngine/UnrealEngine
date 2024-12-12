@@ -370,10 +370,15 @@ void FMainMenu::RegisterWindowMenu()
 
 		// Enable Fullscreen section
 #if !PLATFORM_MAC && !PLATFORM_LINUX // On Mac/Linux windowed fullscreen mode in the editor is currently unavailable
+
+		const FName FullscreenSeparatorName = "FullscreenSeparator";
 		// Separator
-		Section.AddSeparator("FullscreenSeparator");
+		Section.AddSeparator(FullscreenSeparatorName);
+
 		// Fullscreen
-		Section.AddMenuEntry(FMainFrameCommands::Get().ToggleFullscreen);
+		FToolMenuEntry& FullscreenEntry = Section.AddMenuEntry(FMainFrameCommands::Get().ToggleFullscreen);
+		FullscreenEntry.InsertPosition.Position = EToolMenuInsertType::After;
+		FullscreenEntry.InsertPosition.Name = FullscreenSeparatorName;
 #endif
 	}
 }

@@ -243,6 +243,25 @@ void FLevelEditorMenu::RegisterLevelEditorMenus()
 			}
 		}
 
+		static void ExtendWindowMenu()
+		{
+			if (UToolMenu* Menu = UToolMenus::Get()->ExtendMenu("MainFrame.MainMenu.Window"))
+			{
+				// This entry needs to be placed after the fullscreen separator in the Window menu.
+				const FName FullscreenSeparatorName = "FullscreenSeparator";
+
+				FToolMenuSection& LayoutSection = Menu->FindOrAddSection("WindowLayout");
+
+				// Making sure the separator exist - the one in Window menu might be missing if not on a Win build.
+				// See FMainMenu::RegisterWindowMenu().
+				LayoutSection.AddSeparator(FullscreenSeparatorName);
+
+				FToolMenuEntry& ToggleUIEntry = LayoutSection.AddMenuEntry(FLevelEditorCommands::Get().ToggleHideViewportUI);
+				ToggleUIEntry.InsertPosition.Position = EToolMenuInsertType::After;
+				ToggleUIEntry.InsertPosition.Name = FullscreenSeparatorName;
+			}
+		}
+
 		static void ExtendMenuBar()
 		{
 			UToolMenu* Menu = UToolMenus::Get()->ExtendMenu("LevelEditor.MainMenu");
@@ -323,6 +342,8 @@ void FLevelEditorMenu::RegisterLevelEditorMenus()
 
 	// Extend the Help menu
 	Local::ExtendHelpMenu();
+
+	Local::ExtendWindowMenu();
 
 	// Extend the Build menu
 	RegisterBuildMenu();
