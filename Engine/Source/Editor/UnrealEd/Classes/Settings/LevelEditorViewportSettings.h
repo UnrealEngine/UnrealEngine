@@ -515,6 +515,12 @@ public:
 	UPROPERTY(EditAnywhere, config, Category=LookAndFeel, meta=(DisplayName = "Link Orthographic Viewport Movement"))
 	uint32 bUseLinkedOrthographicViewports:1;
 
+	// bUseLODViewLocking is added to keep around a legacy command from FLevelEditorCommands, as we are removing the Level Editor Settings menu.
+	// LOD View Locking is possibly presenting some bugs.
+	/** If true, same type views will be camera tied, and ortho views will use perspective view for LOD parenting */
+	UPROPERTY(EditAnywhere, config, Category=LookAndFeel, meta=(DisplayName = "Enable LOD View Locking"))
+	uint32 bUseLODViewLocking:1;
+
 	/** True if viewport box selection requires objects to be fully encompassed by the selection box to be selected */
 	UPROPERTY(config)
 	uint32 bStrictBoxSelection:1;

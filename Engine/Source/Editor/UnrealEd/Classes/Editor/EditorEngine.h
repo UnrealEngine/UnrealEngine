@@ -428,7 +428,8 @@ public:
 	uint32 bEnableSocketSnapping:1;
 
 	/** If true, same type views will be camera tied, and ortho views will use perspective view for LOD parenting */
-	UPROPERTY()
+	UE_DEPRECATED(5.6, "bEnableLODLocking is now handled by ULevelEditorViewportSettings::bUseLODViewLocking. Setting can now be found under Editor Preferences->Level Editor->Viewport->Look And Feel")
+	UPROPERTY(config, meta=(DeprecatedProperty, DeprecationMessage = "bEnableLODLocking can now be found under Editor Preferences->Level Editor->Viewport->Look And Feel"))
 	uint32 bEnableLODLocking:1;
 
 	UPROPERTY(config)

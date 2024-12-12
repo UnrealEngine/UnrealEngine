@@ -2989,13 +2989,15 @@ bool FLevelEditorActionCallbacks::OnIsParticleSystemHelpersEnabled()
 
 void FLevelEditorActionCallbacks::OnToggleLODViewLocking()
 {
-	GEditor->bEnableLODLocking = !GEditor->bEnableLODLocking;
+	uint32 bUseLODViewLocking = !GetDefault<ULevelEditorViewportSettings>()->bUseLODViewLocking;
+	GetMutableDefault<ULevelEditorViewportSettings>()->bUseLODViewLocking = bUseLODViewLocking;
+
 	GEditor->RedrawLevelEditingViewports();
 }
 
 bool FLevelEditorActionCallbacks::OnIsLODViewLockingEnabled()
 {
-	return GEditor->bEnableLODLocking;
+	return GetDefault<ULevelEditorViewportSettings>()->bUseLODViewLocking;
 }
 
 void FLevelEditorActionCallbacks::OnToggleLevelStreamingVolumePrevis()

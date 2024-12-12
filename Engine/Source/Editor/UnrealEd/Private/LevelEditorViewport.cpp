@@ -2526,7 +2526,7 @@ FSceneView* FLevelEditorViewportClient::CalcSceneView(FSceneViewFamily* ViewFami
 
 	// set all other matching viewports to my location, if the LOD locking is enabled,
 	// unless another viewport already set me this frame (otherwise they fight)
-	if (GEditor->bEnableLODLocking)
+	if (GetDefault<ULevelEditorViewportSettings>()->bUseLODViewLocking)
 	{
 		for (FLevelEditorViewportClient* ViewportClient : GEditor->GetLevelViewportClients())
 		{

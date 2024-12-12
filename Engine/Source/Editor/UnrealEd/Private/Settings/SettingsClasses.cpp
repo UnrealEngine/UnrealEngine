@@ -40,6 +40,7 @@
 #include "DesktopPlatformModule.h"
 #include "InstalledPlatformInfo.h"
 #include "DrawDebugHelpers.h"
+#include "LevelEditorActions.h"
 #include "ToolMenus.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 
@@ -964,6 +965,7 @@ ULevelEditorViewportSettings::ULevelEditorViewportSettings( const FObjectInitial
 	PreviewMeshes.Add(FSoftObjectPath("/Engine/EditorMeshes/ColorCalibrator/SM_ColorCalibrator.SM_ColorCalibrator"));
 	LastInViewportMenuLocation = FVector2D(EForceInit::ForceInitToZero);
 	PreserveNonUniformScale = true;
+	bUseLODViewLocking = false;
 }
 
 void ULevelEditorViewportSettings::PostInitProperties()
@@ -1056,6 +1058,10 @@ void ULevelEditorViewportSettings::PostEditChangeProperty( struct FPropertyChang
 		{
 			Settings2D->bEnableSnapLayers = true;
 		}
+	}
+	else if (Name == GET_MEMBER_NAME_CHECKED(ULevelEditorViewportSettings, bUseLODViewLocking))
+	{
+		GEditor->RedrawLevelEditingViewports();
 	}
 
 	if (!FUnrealEdMisc::Get().IsDeletePreferences())
