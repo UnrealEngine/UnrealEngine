@@ -5,12 +5,14 @@
 
 #include "Engine/Blueprint.h"
 #include "Engine/StaticMesh.h"
+#include "Materials/MaterialInterface.h"
 #include "GeometryCollection/GeometryCollectionObject.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
 #include "GeometryCollection/GeometryCollection.h"
 #include "GeometryCollection/GeometryCollectionEngineUtility.h"
 #include "GeometryCollection/GeometryCollectionEngineConversion.h"
 #include "GeometryCollection/Facades/CollectionTransformSelectionFacade.h"
+#include "GeometryCollection/Facades/CollectionHierarchyFacade.h"
 #include "Logging/LogMacros.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/UnrealTypePrivate.h"
@@ -54,6 +56,8 @@ namespace UE::Dataflow
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FGetMeshDataDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FApplyMeshProcessorToMeshDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FApplyMeshProcessorToGeometryCollectionDataflowNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FCollectionSelectionToMeshesDataflowNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FAppendMeshesToCollectionDataflowNode);
 	}
 }
 
@@ -612,3 +616,192 @@ void FApplyMeshProcessorToGeometryCollectionDataflowNode::Evaluate(UE::Dataflow:
 	}
 }
 
+FAppendMeshesToCollectionDataflowNode::FAppendMeshesToCollectionDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&Collection);
+	RegisterInputConnection(&Meshes);
+	RegisterInputConnection(&ParentIndex);
+	RegisterOutputConnection(&Collection, &Collection);
+	RegisterOutputConnection(&AddedSelection);
+}
+
+void FAppendMeshesToCollectionDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	if (Out->IsA<FManagedArrayCollection>(&Collection) ||
+		Out->IsA<FDataflowTransformSelection>(&AddedSelection))
+	{
+		if (!IsConnected(&Collection))
+		{
+			SafeForwardInput(Context, &Collection, &Collection);
+			return;
+		}
+
+		int32 UseParentIndex = GetValue(Context, &ParentIndex);
+		const FManagedArrayCollection& InCollection = GetValue(Context, &Collection);
+		const TArray<TObjectPtr<UDynamicMesh>> InMeshes = GetValue(Context, &Meshes);
+
+		FDataflowTransformSelection NewSelection;
+
+		if (TUniquePtr<FGeometryCollection> GeomCollection = TUniquePtr<FGeometryCollection>(InCollection.NewCopy<FGeometryCollection>()))
+		{
+			bool bModifiedCollection = false;
+			int32 FirstNewTransformIndex = INDEX_NONE;
+			for (const TObjectPtr<UDynamicMesh>& MeshObject : InMeshes)
+			{
+				if (MeshObject)
+				{
+					MeshObject->ProcessMesh([&GeomCollection, &bModifiedCollection, UseParentIndex, &FirstNewTransformIndex](const FDynamicMesh3& Mesh)
+					{
+						UE::Geometry::FGeometryCollectionToDynamicMeshes::FToCollectionOptions Options;
+						Options.NewMeshParentIndex = UseParentIndex;
+						int32 AddedIdx = UE::Geometry::FGeometryCollectionToDynamicMeshes::AppendMeshToCollection(*GeomCollection, Mesh, FTransform::Identity, Options);
+						if (AddedIdx != INDEX_NONE)
+						{
+							if (!bModifiedCollection)
+							{
+								FirstNewTransformIndex = AddedIdx;
+							}
+							bModifiedCollection = true;
+						}
+					});
+				}
+			}
+			if (bModifiedCollection)
+			{
+				NewSelection.Initialize(GeomCollection->Transform.Num(), false);
+				for (int32 Idx = FirstNewTransformIndex; Idx < NewSelection.Num(); ++Idx)
+				{
+					NewSelection.SetSelected(Idx);
+				}
+				SetValue<const FManagedArrayCollection&>(Context, MoveTemp(*GeomCollection), &Collection);
+				SetValue(Context, NewSelection, &AddedSelection);
+				return;
+			}
+		}
+
+		SafeForwardInput(Context, &Collection, &Collection);
+		SetValue(Context, NewSelection, &AddedSelection);
+	}
+}
+
+FCollectionSelectionToMeshesDataflowNode::FCollectionSelectionToMeshesDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&Collection);
+	RegisterInputConnection(&TransformSelection);
+	RegisterOutputConnection(&Meshes);
+}
+
+void FCollectionSelectionToMeshesDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	if (Out->IsA(&Meshes))
+	{
+		TArray<TObjectPtr<UDynamicMesh>> NewMeshes;
+		FDataflowTransformSelection InTransformSelection = GetValue(Context, &TransformSelection);
+
+		//
+		// If not connected select everything by default
+		//
+		if (!IsConnected(&TransformSelection))
+		{
+			const FManagedArrayCollection& InCollection = GetValue(Context, &Collection);
+
+			InTransformSelection.Initialize(InCollection.NumElements(FGeometryCollection::TransformGroup), true);
+		}
+
+		if (InTransformSelection.AnySelected())
+		{
+			const FManagedArrayCollection& InCollection = GetValue(Context, &Collection);
+
+			TArray<int32> TransformSelectionArray = InTransformSelection.AsArray();
+
+			GeometryCollection::Facades::FCollectionTransformSelectionFacade SelectionFacade(InCollection);
+			Chaos::Facades::FCollectionHierarchyFacade HierarchyFacade(InCollection);
+			TArray<int32> LeafSelectionArray = TransformSelectionArray;
+			SelectionFacade.ConvertSelectionToRigidNodes(LeafSelectionArray);
+
+			UE::Geometry::FGeometryCollectionToDynamicMeshes CollectionToMeshes;
+			UE::Geometry::FGeometryCollectionToDynamicMeshes::FToMeshOptions ToMeshOptions;
+			ToMeshOptions.bWeldVertices = bWeldVertices;
+			ToMeshOptions.bSaveIsolatedVertices = bPreserveIsolatedVertices;
+			if (CollectionToMeshes.InitFromTransformSelection(InCollection, LeafSelectionArray, ToMeshOptions)
+				&& !CollectionToMeshes.Meshes.IsEmpty())
+			{
+				NewMeshes.Reserve(bConvertSelectionToLeaves ? CollectionToMeshes.Meshes.Num() : TransformSelectionArray.Num());
+				using FMeshInfo = UE::Geometry::FGeometryCollectionToDynamicMeshes::FMeshInfo;
+
+				if (bConvertSelectionToLeaves)
+				{
+					for (FMeshInfo& MeshInfo : CollectionToMeshes.Meshes)
+					{
+						TObjectPtr<UDynamicMesh>& NewMesh = NewMeshes.Add_GetRef(NewObject<UDynamicMesh>());
+						NewMesh->SetMesh(MoveTemp(*MeshInfo.Mesh));
+					}
+				}
+				else
+				{
+					TMap<int32, FMeshInfo*> BoneToMeshInfo;
+					TMap<int32, const FDynamicMesh3*> BoneToMesh;
+					for (FMeshInfo& MeshInfo : CollectionToMeshes.Meshes)
+					{
+						BoneToMeshInfo.Add(MeshInfo.TransformIndex, &MeshInfo);
+					}
+					for (int32 BoneIdx : TransformSelectionArray)
+					{
+						if (BoneToMeshInfo.Contains(BoneIdx))
+						{
+							TObjectPtr<UDynamicMesh>& NewMesh = NewMeshes.Add_GetRef(NewObject<UDynamicMesh>());
+							// move the mesh out of the collection and add the pointer to the BoneToMesh map instead
+							// (in case we also have to make a cluster node using the same mesh)
+							NewMesh->SetMesh(MoveTemp(*BoneToMeshInfo[BoneIdx]->Mesh));
+							BoneToMeshInfo.Remove(BoneIdx);
+							BoneToMesh.Add(BoneIdx, NewMesh->GetMeshPtr());
+						}
+						else
+						{
+							TObjectPtr<UDynamicMesh>& NewMesh = NewMeshes.Add_GetRef(NewObject<UDynamicMesh>());
+							FDynamicMesh3& Mesh = NewMesh->GetMeshRef();
+							UE::Geometry::FDynamicMeshEditor Editor(&Mesh);
+							TArray<int32> SearchBones;
+							SearchBones.Add(BoneIdx);
+							while (!SearchBones.IsEmpty())
+							{
+								int32 SearchBoneIdx = SearchBones.Pop(EAllowShrinking::No);
+								const FDynamicMesh3* FoundMesh = nullptr;
+								if (BoneToMeshInfo.Contains(SearchBoneIdx))
+								{
+									FoundMesh = BoneToMeshInfo[SearchBoneIdx]->Mesh.Get();
+								}
+								else if (BoneToMesh.Contains(SearchBoneIdx))
+								{
+									FoundMesh = BoneToMesh[SearchBoneIdx];
+								}
+
+								if (FoundMesh)
+								{
+									Mesh.EnableMatchingAttributes(*FoundMesh);
+									UE::Geometry::FMeshIndexMappings Unused;
+									Editor.AppendMesh(FoundMesh, Unused);
+								}
+								else
+								{
+									// No mesh for this bone; search the children for meshes
+									const TSet<int32>* Children = HierarchyFacade.FindChildren(SearchBoneIdx);
+									if (Children)
+									{
+										SearchBones.Append(Children->Array());
+									}
+								}
+							}
+							// add the built mesh to the map, in case we want to build a parent of it later
+							BoneToMesh.Add(BoneIdx, &Mesh);
+						}
+					}
+				}
+			}
+		}
+
+		SetValue(Context, NewMeshes, &Meshes);
+	}
+}

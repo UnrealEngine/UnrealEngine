@@ -16,6 +16,7 @@
 #include "GeometryCollection/Facades/CollectionMeshFacade.h"
 #include "GeometryCollection/Facades/CollectionTransformFacade.h"
 #include "GeometryCollection/Facades/CollectionUVFacade.h"
+#include "GeometryCollection/GeometryCollectionClusteringUtility.h"
 
 namespace UE::Geometry
 {
@@ -285,7 +286,7 @@ bool FGeometryCollectionToDynamicMeshes::Init(const FManagedArrayCollection& Col
 // Convert geometry at selected transform indices in the given Collection to dynamic meshes
 bool FGeometryCollectionToDynamicMeshes::InitFromTransformSelection(const FManagedArrayCollection& Collection, TConstArrayView<int32> TransformIndices, const FToMeshOptions& Options)
 {
-	return InitHelper(Collection, true, GetCollectionTransforms(Collection), true, TransformIndices, Options);
+	return InitHelper(Collection, true, GetCollectionTransforms(Collection), false, TransformIndices, Options);
 }
 
 namespace
@@ -397,19 +398,27 @@ bool FGeometryCollectionToDynamicMeshes::UpdateGeometryCollection(FGeometryColle
 		}
 		return Count;
 	};
+	int32 NeedsAppend = 0;
 	for (int MeshIdx = 0; MeshIdx < Meshes.Num(); MeshIdx++)
 	{
 		const FMeshInfo& MeshData = Meshes[MeshIdx];
-		if (MeshData.Mesh.IsValid() && Collection.TransformToGeometryIndex.IsValidIndex(MeshData.TransformIndex))
+		if (MeshData.Mesh.IsValid())
 		{
-			int32 GeomIdx = Collection.TransformToGeometryIndex[MeshData.TransformIndex];
-			int32 PrevTriCount = NewFaceCounts[GeomIdx];
-			NewFaceCounts[GeomIdx] = MeshData.Mesh->TriangleCount();
-			bNeedsResize = bNeedsResize || NewFaceCounts[GeomIdx] != PrevTriCount;
-			int32 PrevVertexCount = NewVertexCounts[GeomIdx];
-			NewVertexCounts[GeomIdx] = CountUniqueVerts(*MeshData.Mesh);
-			bNeedsSplits = bNeedsSplits || NewVertexCounts[GeomIdx] != MeshData.Mesh->VertexCount();
-			bNeedsResize = bNeedsResize || NewVertexCounts[GeomIdx] != PrevVertexCount;
+			if (Collection.TransformToGeometryIndex.IsValidIndex(MeshData.TransformIndex))
+			{
+				int32 GeomIdx = Collection.TransformToGeometryIndex[MeshData.TransformIndex];
+				int32 PrevTriCount = NewFaceCounts[GeomIdx];
+				NewFaceCounts[GeomIdx] = MeshData.Mesh->TriangleCount();
+				bNeedsResize = bNeedsResize || NewFaceCounts[GeomIdx] != PrevTriCount;
+				int32 PrevVertexCount = NewVertexCounts[GeomIdx];
+				NewVertexCounts[GeomIdx] = CountUniqueVerts(*MeshData.Mesh);
+				bNeedsSplits = bNeedsSplits || NewVertexCounts[GeomIdx] != MeshData.Mesh->VertexCount();
+				bNeedsResize = bNeedsResize || NewVertexCounts[GeomIdx] != PrevVertexCount;
+			}
+			else
+			{
+				++NeedsAppend;
+			}
 		}
 	}
 
@@ -425,13 +434,104 @@ bool FGeometryCollectionToDynamicMeshes::UpdateGeometryCollection(FGeometryColle
 	for (int MeshIdx = 0; MeshIdx < Meshes.Num(); MeshIdx++)
 	{
 		const FMeshInfo& MeshData = Meshes[MeshIdx];
+		if (!MeshData.Mesh.IsValid()
+			|| !Collection.TransformToGeometryIndex.IsValidIndex(MeshData.TransformIndex))
+		{
+			continue;
+		}
 		const FDynamicMesh3& Mesh = *MeshData.Mesh;
 		int32 GeometryIdx = Collection.TransformToGeometryIndex[MeshData.TransformIndex];
 		bool bSucceeded = UpdateCollection(MeshData.Transform, Mesh, GeometryIdx, Collection, Options);
 		bAllSucceeded &= bSucceeded;
 	}
+	if (NeedsAppend > 0)
+	{
+		for (int MeshIdx = 0; MeshIdx < Meshes.Num(); MeshIdx++)
+		{
+			const FMeshInfo& MeshData = Meshes[MeshIdx];
+			if (!MeshData.Mesh.IsValid()
+				|| Collection.TransformToGeometryIndex.IsValidIndex(MeshData.TransformIndex))
+			{
+				continue;
+			}
+			const FDynamicMesh3& Mesh = *MeshData.Mesh;
+			const int32 NewTransformIdx = AppendMeshToCollection(Collection, Mesh, MeshData.Transform, Options);
+
+			bool bSucceeded = NewTransformIdx != INDEX_NONE;
+			bAllSucceeded &= bSucceeded;
+		}
+	}
 
 	return bAllSucceeded;
+}
+
+int32 FGeometryCollectionToDynamicMeshes::AppendMeshToCollection(FGeometryCollection& Collection, const FDynamicMesh3& Mesh, const FTransform& MeshTransform, const FToCollectionOptions& Options)
+{
+	TArray<TUniqueMeshVertex<>> Uniques;
+	auto CountUniqueVerts = [&Uniques](const FDynamicMesh3& Mesh)
+	{
+		int32 Count = 0;
+		for (int32 VID : Mesh.VertexIndicesItr())
+		{
+			Uniques.Reset();
+			for (int32 TID : Mesh.VtxTrianglesItr(VID))
+			{
+				FIndex3i Tri = Mesh.GetTriangle(TID);
+				int32 SubIdx = Tri.IndexOf(VID);
+				Uniques.AddUnique(TUniqueMeshVertex<>(Mesh, TID, SubIdx));
+			}
+			Count += FMath::Max(1, Uniques.Num());
+		}
+		return Count;
+	};
+
+	const int32 GeometryIdx = Collection.AddElements(1, FGeometryCollection::GeometryGroup);
+	const int32 TransformIdx = Collection.AddElements(1, FGeometryCollection::TransformGroup);
+	const int32 NumTriangles = Mesh.TriangleCount();
+	const int32 NumVertices = CountUniqueVerts(Mesh);
+	const int32 FacesStart = Collection.AddElements(NumTriangles, FGeometryCollection::FacesGroup);
+	const int32 VerticesStart = Collection.AddElements(NumVertices, FGeometryCollection::VerticesGroup);
+
+	Collection.FaceCount[GeometryIdx] = NumTriangles;
+	Collection.FaceStart[GeometryIdx] = FacesStart;
+	Collection.VertexCount[GeometryIdx] = NumVertices;
+	Collection.VertexStart[GeometryIdx] = VerticesStart;
+	Collection.TransformIndex[GeometryIdx] = TransformIdx;
+	Collection.TransformToGeometryIndex[TransformIdx] = GeometryIdx;
+	int32 TransformParent = Options.NewMeshParentIndex;
+	// If parent is INDEX_NONE, search for a root to use as parent
+	if (TransformParent == INDEX_NONE)
+	{
+		for (int32 Idx = 0; Idx < Collection.Parent.Num(); ++Idx)
+		{
+			if (Collection.Parent[Idx] == -1)
+			{
+				TransformParent = Idx;
+			}
+		}
+	}
+	// If still haven't found a valid parent, add a new root as parent (can occur if collection was empty)
+	if (!Collection.Parent.IsValidIndex(TransformParent))
+	{
+		TransformParent = Collection.AddElements(1, FGeometryCollection::TransformGroup);
+		Collection.Parent[TransformParent] = INDEX_NONE;
+		Collection.BoneColor[TransformParent] = FLinearColor::White;
+	}
+	Collection.BoneName[TransformIdx] = Collection.BoneName[TransformParent] + "_" + FString::FromInt(Collection.Children[TransformParent].Num());
+	Collection.BoneColor[TransformIdx] = Collection.BoneColor[TransformParent];
+	Collection.Parent[TransformIdx] = TransformParent;
+	Collection.Children[TransformParent].Add(TransformIdx);
+	Collection.SimulationType[TransformParent] = FGeometryCollection::ESimulationTypes::FST_Clustered;
+
+	Collection.Transform[TransformIdx] = FTransform3f::Identity;
+	Collection.SimulationType[TransformIdx] = FGeometryCollection::ESimulationTypes::FST_Rigid;
+
+	bool bSuccess = UpdateCollection(MeshTransform, Mesh, GeometryIdx, Collection, Options);
+	if (!ensure(bSuccess)) // Note: we should have set up the geometry collection above such that UpdateCollection won't fail
+	{
+		return INDEX_NONE;
+	}
+	return TransformIdx;
 }
 
 

@@ -49,6 +49,9 @@ struct FGeometryCollectionToDynamicMeshes
 		bool bDefaultFaceVisible = true;
 		// Whether to set faces with no 'internal' tag as internal (if true) or external (if false)
 		bool bDefaultFaceInternal = false;
+
+		// Parent index to use if adding a new mesh (with no existing transform) -- if invalid, will add to root
+		int32 NewMeshParentIndex = -1;
 	};
 
 	// Convert all meshes in the given collection to dynamic meshes
@@ -60,6 +63,11 @@ struct FGeometryCollectionToDynamicMeshes
 	// Update a geometry collection with the current meshes array
 	// Note this updates a Geometry Collection rather than the more general FManagedArrayCollection because some of the updating code is specific to geometry collection
 	MESHCONVERSIONENGINETYPES_API bool UpdateGeometryCollection(FGeometryCollection& Collection, const FToCollectionOptions& Options) const;
+
+	// Add a new mesh to the geometry collection
+	// Note this updates a Geometry Collection rather than the more general FManagedArrayCollection because some of the updating code is specific to geometry collection
+	// @return Index of added transform
+	MESHCONVERSIONENGINETYPES_API static int32 AppendMeshToCollection(FGeometryCollection& Collection, const FDynamicMesh3& Mesh, const FTransform& MeshTransform, const FToCollectionOptions& Options);
 
 
 
