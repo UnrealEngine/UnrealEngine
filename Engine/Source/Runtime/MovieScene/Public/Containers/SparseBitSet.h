@@ -721,7 +721,7 @@ public:
 private:
 		FIterator() = default;
 
-		using BucketIterator = TFixedSparseBitSet<HashType, BucketStorage>::FIterator;
+		using BucketIterator = typename TFixedSparseBitSet<HashType, BucketStorage>::FIterator;
 
 		const typename TDynamicSparseBitSet<HashType, BucketStorage>::FEntry* Entries;
 		BucketIterator BucketIt;
