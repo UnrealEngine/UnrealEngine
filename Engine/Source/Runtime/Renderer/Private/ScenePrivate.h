@@ -98,8 +98,6 @@ struct FPathTracingState;
 class FSparseVolumeTextureViewerSceneProxy;
 class FExponentialHeightFogSceneInfo;
 class FStaticMeshBatch;
-class FShadowScene;
-class FSceneCulling;
 
 /** Holds information about a single primitive's occlusion. */
 class FPrimitiveOcclusionHistory
@@ -3215,11 +3213,6 @@ public:
 
 	/** Preshadows that are currently cached in the PreshadowCache render target. */
 	TArray<TRefCountPtr<FProjectedShadowInfo> > CachedPreshadows;
-
-	/**
-	 * Stores scene-aspects needed for shadow rendering.
-	 */
-	FShadowScene* ShadowScene;
 
 	/** Texture layout that tracks current allocations in the PreshadowCache render target. */
 	FTextureLayout PreshadowCacheLayout;

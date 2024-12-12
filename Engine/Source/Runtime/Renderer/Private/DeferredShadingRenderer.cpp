@@ -387,10 +387,8 @@ FDeferredShadingSceneRenderer::FDeferredShadingSceneRenderer(const FSceneViewFam
 	, bAreLightsInLightGrid(false)
 {
 	ViewPipelineStates.SetNum(AllViews.Num());
-
-	ShadowSceneRenderer = MakeUnique<FShadowSceneRenderer>(*this);
 	// Initialize scene renderer extensions here, after the rest of the renderer has been initialized
-	InitSceneExtensionsRenderers(ViewFamily.EngineShowFlags);
+	InitSceneExtensionsRenderers(ViewFamily.EngineShowFlags, true);
 }
 
 /** 
@@ -1482,6 +1480,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			}, UE::Tasks::FTask());
 	}
 
+	FShadowSceneRenderer& ShadowSceneRenderer = GetSceneExtensionsRenderers().GetRenderer<FShadowSceneRenderer>();
 	{
 		if (RendererOutput == ERendererOutput::FinalSceneColor)
 		{
@@ -1559,6 +1558,8 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 		ShaderPrint::EndViews(Views);
 	};
 
+	GetSceneExtensionsRenderers().PreInitViews(GraphBuilder);
+
 	if (RendererOutput == ERendererOutput::FinalSceneColor)
 	{
 		PrepareDistanceFieldScene(GraphBuilder, ExternalAccessQueue);
@@ -1572,9 +1573,6 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 
 			FGlintShadingLUTsStateData::Init(GraphBuilder, View);
 		}
-
-		// kick off dependent scene updates 
-		ShadowSceneRenderer->BeginRender(GraphBuilder);
 
 #if RHI_RAYTRACING
 		if (FamilyPipelineState[&FFamilyPipelineState::bRayTracing])
@@ -2731,7 +2729,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 						SingleLayerWaterPrePassResult,
 						FrontLayerTranslucencyData,
 						FroxelRenderer,
-						ShadowSceneRenderer->AreAnyLocalLightsPreset()
+						ShadowSceneRenderer.AreAnyLocalLightsPreset()
 					);
 				}
 
@@ -3531,8 +3529,9 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 		}
 
 		GEngine->GetPostRenderDelegateEx().Broadcast(GraphBuilder);
-		GetSceneExtensionsRenderers().PostRender(GraphBuilder);
 	}
+	
+	GetSceneExtensionsRenderers().PostRender(GraphBuilder);
 
 #if WITH_MGPU
 	if (ViewFamily.bMultiGPUForkAndJoin)

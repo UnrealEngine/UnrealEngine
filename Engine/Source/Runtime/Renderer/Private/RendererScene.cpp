@@ -1712,9 +1712,6 @@ FScene::FScene(UWorld* InWorld, bool bInRequiresHitProxies, bool bInIsEditorScen
 
 	SceneLightInfoUpdates = new FSceneLightInfoUpdates;
 
-	// Allocate the shadow scene, it is always present but we use a pointer such that it can be forward declared.
-	ShadowScene = new FShadowScene(*this);
-
 	// Make sure we initialize the SceneRenderExtensions last, when the rest of the scene is initialized
 	SceneExtensions.Init(*this);
 }
@@ -1744,12 +1741,6 @@ FScene::~FScene()
 		ViewState->Scene = nullptr;
 	}
 	ViewStates.Empty();
-
-	if (ShadowScene)
-	{
-		delete ShadowScene;
-		ShadowScene = nullptr;
-	}
 
 	if (DefaultLumenSceneData)
 	{
@@ -6517,7 +6508,6 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 #endif // RHI_RAYTRACING
 
 	UpdateCachedShadowState(SceneUpdateChangeSetStorage.GetPreUpdateSet(), SceneUpdateChangeSetStorage.GetPostUpdateSet());
-	ShadowScene->PostSceneUpdate(SceneUpdateChangeSetStorage.GetPreUpdateSet(), SceneUpdateChangeSetStorage.GetPostUpdateSet());
 
 	SceneExtensionsUpdaters.PostSceneUpdate(GraphBuilder, SceneUpdateChangeSetStorage.GetPostUpdateSet());
 
@@ -7287,7 +7277,11 @@ void FScene::IncrementFrameNumber()
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 void FScene::DebugRender(TArrayView<FViewInfo> Views)
 {
-	ShadowScene->DebugRender(Views);
+	// TODO: debug rendering should move to the renderer
+	if (FShadowScene* ShadowScene = GetExtensionPtr<FShadowScene>())
+	{
+		ShadowScene->DebugRender(Views);
+	}
 }
 #endif
 

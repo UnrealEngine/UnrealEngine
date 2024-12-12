@@ -326,7 +326,7 @@ FMobileSceneRenderer::FMobileSceneRenderer(const FSceneViewFamily* InViewFamily,
 	bRequiresSceneDepthAux = MobileRequiresSceneDepthAux(ShaderPlatform) && !bTonemapSubpass;
 
 	// Initialize scene renderer extensions here, after the rest of the renderer has been initialized
-	InitSceneExtensionsRenderers(ViewFamily.EngineShowFlags);
+	InitSceneExtensionsRenderers(ViewFamily.EngineShowFlags, true);
 }
 
 class FMobileDirLightShaderParamsRenderResource : public FRenderResource
@@ -1110,6 +1110,8 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 		VirtualShadowMapArray.Initialize(GraphBuilder, Scene->GetVirtualShadowMapCache(), UseVirtualShadowMaps(ShaderPlatform, FeatureLevel), ViewFamily.EngineShowFlags);
 	}
 
+	GetSceneExtensionsRenderers().PreInitViews(GraphBuilder);
+
 	FInitViewTaskDatas InitViewTaskDatas(VisibilityTaskData);
 
 	FRendererViewDataManager& ViewDataManager = *GraphBuilder.AllocObject<FRendererViewDataManager>(GraphBuilder, *Scene, GetSceneUniforms(), AllViews);
@@ -1123,6 +1125,8 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 		BeginOcclusionScope(GraphBuilder, Views);
 	}
 	
+	GetSceneExtensionsRenderers().UpdateViewData(GraphBuilder, ViewDataManager);
+
 	// Allow scene extensions to affect the scene uniform buffer
 	GetSceneExtensionsRenderers().UpdateSceneUniformBuffer(GraphBuilder, GetSceneUniforms());
 

@@ -1526,9 +1526,12 @@ void FDeferredShadingSceneRenderer::RenderLights(
 			}
 		}
 
+		// The shadow scene renderer is not optional in the deferred renderer
+		FShadowSceneRenderer& ShadowSceneRenderer = GetSceneExtensionsRenderers().GetRenderer<FShadowSceneRenderer>();
+
 		if(ViewFamily.EngineShowFlags.DirectLighting)
 		{
-			ShadowSceneRenderer->RenderVirtualShadowMapProjectionMaskBits(GraphBuilder, SceneTextures);
+			ShadowSceneRenderer.RenderVirtualShadowMapProjectionMaskBits(GraphBuilder, SceneTextures);
 
 			RDG_EVENT_SCOPE(GraphBuilder, "BatchedLights");
 			INC_DWORD_STAT_BY(STAT_NumBatchedLights, UnbatchedLightStart);
@@ -1550,7 +1553,7 @@ void FDeferredShadingSceneRenderer::RenderLights(
 				// Tell the trad. deferred that the simple lights are spoken for.
 				bRenderSimpleLightsStandardDeferred = false;
 
-				AddClusteredDeferredShadingPass(GraphBuilder, SceneTextures, SortedLightSet, ShadowSceneRenderer->VirtualShadowMapMaskBits, ShadowSceneRenderer->VirtualShadowMapMaskBitsHairStrands, LightingChannelsTexture);
+				AddClusteredDeferredShadingPass(GraphBuilder, SceneTextures, SortedLightSet, ShadowSceneRenderer.VirtualShadowMapMaskBits, ShadowSceneRenderer.VirtualShadowMapMaskBitsHairStrands, LightingChannelsTexture);
 			}
 
 			if (bRenderSimpleLightsStandardDeferred)
@@ -1691,7 +1694,7 @@ void FDeferredShadingSceneRenderer::RenderLights(
 					// with no light functions, as in that case we can directly sample the shadow mask bits in the lighting shader.
 					bElideScreenShadowMask = 
 						CVarOnePassProjectionSkipScreenShadowMask.GetValueOnRenderThread() != 0 &&
-						ShadowSceneRenderer->UsePackedShadowMaskBits() &&
+						ShadowSceneRenderer.UsePackedShadowMaskBits() &&
 						OcclusionType == FLightOcclusionType::Shadowmap &&
 						!(bDirectLighting && bDrawLightFunction) &&
 						!bDrawPreviewIndicator &&
@@ -2211,7 +2214,7 @@ void FDeferredShadingSceneRenderer::RenderLights(
 						RenderLight(
 							GraphBuilder, Scene, View, SceneTextures, &LightSceneInfo, 
 							VirtualShadowMapId != INDEX_NONE ? nullptr : ScreenShadowMaskTexture, LightingChannelsTexture, false /*bRenderOverlap*/, true /*bCloudShadow*/, SortedLightInfo.bIsCompatibleWithLightFunctionAtlas,
-							VirtualShadowMapArray.GetUniformBuffer(ViewIndex), ShadowSceneRenderer->VirtualShadowMapMaskBits, VirtualShadowMapId);
+							VirtualShadowMapArray.GetUniformBuffer(ViewIndex), ShadowSceneRenderer.VirtualShadowMapMaskBits, VirtualShadowMapId);
 					}
 				}
 
@@ -2238,7 +2241,7 @@ void FDeferredShadingSceneRenderer::RenderLights(
 							FRDGTextureRef HairShadowMask = nullptr;
 							if (bDrawHairShadow && VirtualShadowMapId != INDEX_NONE)
 							{
-								TransmittanceMaskData.TransmittanceMask = ShadowSceneRenderer->HairTransmittanceMaskBits;
+								TransmittanceMaskData.TransmittanceMask = ShadowSceneRenderer.HairTransmittanceMaskBits;
 								HairShadowMask = nullptr;
 								check(ScreenShadowMaskSubPixelTexture == nullptr);
 							}
@@ -2258,7 +2261,7 @@ void FDeferredShadingSceneRenderer::RenderLights(
 								GraphBuilder, View, SceneTextures, &LightSceneInfo,
 								VirtualShadowMapId != INDEX_NONE ? nullptr : HairShadowMask, LightingChannelsTexture, TransmittanceMaskData, 
 								false /*bForwardRendering*/, SortedLightInfo.bIsCompatibleWithLightFunctionAtlas,
-								VirtualShadowMapArray.GetUniformBuffer(ViewIndex), ShadowSceneRenderer->VirtualShadowMapMaskBitsHairStrands, VirtualShadowMapId);
+								VirtualShadowMapArray.GetUniformBuffer(ViewIndex), ShadowSceneRenderer.VirtualShadowMapMaskBitsHairStrands, VirtualShadowMapId);
 						}
 					}
 				}

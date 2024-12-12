@@ -4307,8 +4307,9 @@ void FSceneRenderer::CreateWholeSceneProjectedShadow(
 						VirtualSizeY,
 						0 // no border
 					);
+					FShadowSceneRenderer& ShadowSceneRenderer = GetSceneExtensionsRenderers().GetRenderer<FShadowSceneRenderer>();
 
-					TSharedPtr<FVirtualShadowMapPerLightCacheEntry> VirtualSmPerLightCacheEntry = ShadowSceneRenderer->AddLocalLightShadow(ProjectedShadowInitializer, ProjectedShadowInfo, LightSceneInfo, MaxScreenRadius);
+					TSharedPtr<FVirtualShadowMapPerLightCacheEntry> VirtualSmPerLightCacheEntry = ShadowSceneRenderer.AddLocalLightShadow(ProjectedShadowInitializer, ProjectedShadowInfo, LightSceneInfo, MaxScreenRadius);
 
 					ProjectedShadowInfo->bVSM = true;
 					ProjectedShadowInfo->MeshSelectionMask = EShadowMeshSelection::VSM;
@@ -5288,7 +5289,7 @@ void FSceneRenderer::BeginGatherShadowPrimitives(FDynamicShadowsTaskData* TaskDa
 		ShadowSetupPrerequisites.AddPrerequisites(VisibilityTaskData->GetLightVisibilityTask());
 	}
 
-	if (ShadowSceneRenderer)
+	if (FShadowSceneRenderer* ShadowSceneRenderer = GetSceneExtensionsRenderers().GetRendererPtr<FShadowSceneRenderer>())
 	{
 		ShadowSetupPrerequisites.AddPrerequisites(ShadowSceneRenderer->GetRendererSetupTask());
 	}
@@ -5669,7 +5670,7 @@ void FSceneRenderer::AddViewDependentWholeSceneShadowsForView(
 					View.ViewMatrices,
 					View.ViewRect.Size(),
 					&View,
-					Scene->ShadowScene->GetLightMobilityFactor(LightSceneInfo.Id)
+					Scene->GetExtension<FShadowScene>().GetLightMobilityFactor(LightSceneInfo.Id)
 				));
 
 				// TODO: Not clear we need both of these in this path, but keep it consistent for now
@@ -5678,6 +5679,8 @@ void FSceneRenderer::AddViewDependentWholeSceneShadowsForView(
 
 				if (GEnableNonNaniteVSM != 0)
 				{
+					FShadowSceneRenderer& ShadowSceneRenderer = GetSceneExtensionsRenderers().GetRenderer<FShadowSceneRenderer>();
+
 					// Create the projected shadow info to make sure that culling happens.
 					FProjectedShadowInfo* ProjectedShadowInfo = Allocator.Create<FProjectedShadowInfo>();
 					ProjectedShadowInfo->SetupClipmapProjection(&LightSceneInfo, &View, VirtualShadowMapClipmap, CVarVsmUseFarShadowRules.GetValueOnRenderThread() != 0 ? MaxNonFarCascadeDistance : -1.0f);
@@ -5688,7 +5691,7 @@ void FSceneRenderer::AddViewDependentWholeSceneShadowsForView(
 
 					// TODO: disentangle from legacy setup alltogether
 					// TODO2: This needs to not depend on the non-nanite shadows!
-					ShadowSceneRenderer->AddDirectionalLightShadow(ProjectedShadowInfo);
+					ShadowSceneRenderer.AddDirectionalLightShadow(ProjectedShadowInfo);
 				}
 
 				// NOTE: If there are multiple camera views this will simply be associated with "one of them"
@@ -6400,7 +6403,7 @@ void FSceneRenderer::CreateDynamicShadows(FDynamicShadowsTaskData& TaskData)
 	// Clear old preshadows and attempt to add new ones to the cache
 	UpdatePreshadowCache();
 
-	if (ShadowSceneRenderer)
+	if (FShadowSceneRenderer* ShadowSceneRenderer = GetSceneExtensionsRenderers().GetRendererPtr<FShadowSceneRenderer>())
 	{
 		ShadowSceneRenderer->PostInitDynamicShadowsSetup();
 	}
@@ -6688,7 +6691,7 @@ void FSceneRenderer::FinishInitDynamicShadows(FRDGBuilder& GraphBuilder, FDynami
 
 	FinishGatherShadowPrimitives(TaskData);
 
-	if (ShadowSceneRenderer)
+	if (FShadowSceneRenderer* ShadowSceneRenderer = GetSceneExtensionsRenderers().GetRendererPtr<FShadowSceneRenderer>())
 	{
 		ShadowSceneRenderer->DispatchVirtualShadowMapViewAndCullingSetup(GraphBuilder, SortedShadowsForShadowDepthPass.VirtualShadowMapShadows);
 		ShadowSceneRenderer->PostSetupDebugRender();

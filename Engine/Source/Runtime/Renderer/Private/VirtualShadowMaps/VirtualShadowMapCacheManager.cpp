@@ -1744,8 +1744,11 @@ void FVirtualShadowMapInvalidationSceneUpdater::PreSceneUpdate(FRDGBuilder& Grap
 		}
 	}
 
+
+	FShadowScene& ShadowScene = CacheManager.Scene.GetExtension<FShadowScene>();
+
 	// Note: waits for the light update task that the shadow scene uses because it calls ProcessRemovedLights from that thread.
-	CacheManager.Scene.ShadowScene->WaitForSceneLightsUpdateTask();
+	ShadowScene.WaitForSceneLightsUpdateTask();
 
 	// Needs to be called before the first time we start adding invalidations.
 	// There may be a way to avoid doing this both in pre and post, but it is pretty light if there is nothing to do anyways.
@@ -1756,7 +1759,7 @@ void FVirtualShadowMapInvalidationSceneUpdater::PreSceneUpdate(FRDGBuilder& Grap
 		FVirtualShadowMapArrayCacheManager::FInvalidatingPrimitiveCollector InvalidatingPrimitiveCollector(&CacheManager);
 
 		// Primitives that are tracked as always invalidating shadows, pipe through as transform updates
-		for (FPrimitiveSceneInfo* PrimitiveSceneInfo : CacheManager.Scene.ShadowScene->GetAlwaysInvalidatingPrimitives())
+		for (FPrimitiveSceneInfo* PrimitiveSceneInfo : ShadowScene.GetAlwaysInvalidatingPrimitives())
 		{
 			InvalidatingPrimitiveCollector.UpdatedTransform(PrimitiveSceneInfo);
 		}

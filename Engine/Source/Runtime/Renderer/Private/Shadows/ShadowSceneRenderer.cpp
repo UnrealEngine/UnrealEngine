@@ -131,10 +131,11 @@ DECLARE_DWORD_COUNTER_STAT(TEXT("VSM Light Projections (Directional)"), STAT_VSM
 DECLARE_DWORD_COUNTER_STAT(TEXT("VSM Light Projections (Local Full)"), STAT_VSMLocalProjectionFull, STATGROUP_ShadowRendering);
 DECLARE_DWORD_COUNTER_STAT(TEXT("VSM Light Projections (Local One Pass Copy)"), STAT_VSMLocalProjectionOnePassCopy, STATGROUP_ShadowRendering);
 
-FShadowSceneRenderer::FShadowSceneRenderer(FDeferredShadingSceneRenderer& InSceneRenderer)
-	: SceneRenderer(InSceneRenderer)
-	, Scene(*InSceneRenderer.Scene)
-	, ShadowScene(*Scene.ShadowScene)
+FShadowSceneRenderer::FShadowSceneRenderer(FDeferredShadingSceneRenderer& InSceneRenderer, FShadowScene& InShadowScene)
+	: ISceneExtensionRenderer(InSceneRenderer)
+	, SceneRenderer(InSceneRenderer)
+	, Scene(InShadowScene.Scene)
+	, ShadowScene(InShadowScene)
 	, VirtualShadowMapArray(InSceneRenderer.VirtualShadowMapArray)
 	, bUseConservativeDistantLightThreshold(CVarUseConservativeDistantLightThreshold.GetValueOnAnyThread())
 	, DistantLightMode(CVarDistantLightMode.GetValueOnAnyThread())
@@ -160,7 +161,7 @@ struct FHeapPair
 
 }
 
-void FShadowSceneRenderer::BeginRender(FRDGBuilder& GraphBuilder)
+void FShadowSceneRenderer::PreInitViews(FRDGBuilder& GraphBuilder)
 {
 	bNeedVSMOnePassProjection = false;
 	bNeedMegaLightsProjection = false;

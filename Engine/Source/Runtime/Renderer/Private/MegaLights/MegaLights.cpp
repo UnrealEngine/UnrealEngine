@@ -1707,10 +1707,11 @@ void FDeferredShadingSceneRenderer::RenderMegaLights(FRDGBuilder& GraphBuilder, 
 			}
 		}
 
+		FShadowSceneRenderer& ShadowSceneRenderer = GetSceneExtensionsRenderers().GetRenderer<FShadowSceneRenderer>();
 		// Enable support for VSMs if there are any relevant local lights and the feature is enabled
 		const bool bUseVSM =
 			VirtualShadowMapArray.IsAllocated() &&
-			ShadowSceneRenderer->AreAnyLightsUsingMegaLightsVSM();
+			ShadowSceneRenderer.AreAnyLightsUsingMegaLightsVSM();
 
 		MegaLights::RayTraceLightSamples(
 			ViewFamily,

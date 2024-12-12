@@ -2026,9 +2026,9 @@ public:
 		return GetSceneUniforms().GetBuffer(GraphBuilder);
 	}
 
-	void InitSceneExtensionsRenderers(const FEngineShowFlags& EngineShowFlags)
+	void InitSceneExtensionsRenderers(const FEngineShowFlags& EngineShowFlags, bool bValidateCallbacks = false)
 	{
-		SceneExtensionsRenderers.Begin(*this, EngineShowFlags);
+		SceneExtensionsRenderers.Begin(*this, EngineShowFlags, bValidateCallbacks);
 	}
 	FSceneExtensionsRenderers& GetSceneExtensionsRenderers() { return SceneExtensionsRenderers; }
 	const FSceneExtensionsRenderers& GetSceneExtensionsRenderers() const { return SceneExtensionsRenderers; }
@@ -2148,9 +2148,6 @@ public:
 	FSortedShadowMaps SortedShadowsForShadowDepthPass;
 
 	FVirtualShadowMapArray VirtualShadowMapArray;
-
-	// TODO: Move to deferred scene renderer
-	TUniquePtr<FShadowSceneRenderer> ShadowSceneRenderer;
 
 	LightFunctionAtlas::FLightFunctionAtlas LightFunctionAtlas;
 

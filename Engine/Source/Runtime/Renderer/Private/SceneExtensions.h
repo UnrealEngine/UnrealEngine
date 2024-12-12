@@ -75,6 +75,11 @@ public:
 	virtual void End() {}
 
 	/**
+	 * Called before BeginInitViews to allow creating tasks work that have dependencies in InitViews.
+	 */
+	virtual void PreInitViews(FRDGBuilder& GraphBuilder) {}
+
+	/**
 	 * Perform any view dependent LOD calculations or similar to e.g., update instance state. 
 	 * Called before UpdateSceneUniformBuffer.
 	 */
@@ -267,7 +272,7 @@ public:
 	FSceneExtensionsRenderers() {}
 	~FSceneExtensionsRenderers() { End(); }
 	
-	void Begin(FSceneRendererBase& InSceneRenderer, const FEngineShowFlags& EngineShowFlags);
+	void Begin(FSceneRendererBase& InSceneRenderer, const FEngineShowFlags& EngineShowFlags, bool bInValidateCallbacks);
 	void End();
 	bool IsRendering() const { return SceneRenderer != nullptr; }
 
@@ -288,9 +293,19 @@ public:
 	}
 	template<typename TRenderer>
 	const TRenderer& GetRenderer() const { return const_cast<FSceneExtensionsRenderers*>(this)->GetRenderer<TRenderer>(); }
+	
+	/**
+	 * Called before BeginInitViews to allow creating tasks work that have dependencies in InitViews.
+	 */
+	void PreInitViews(FRDGBuilder& GraphBuilder)
+	{
+		ValidateAdvanceCallbackStage(ECallbackStage::PreInitViews);
+		for (auto Renderer : Renderers) { Renderer->PreInitViews(GraphBuilder); }
+	}	
 
 	void UpdateViewData(FRDGBuilder& GraphBuilder, const FRendererViewDataManager& ViewDataManager)
 	{
+		ValidateAdvanceCallbackStage(ECallbackStage::UpdateViewData);
 		for (auto Renderer : Renderers) 
 		{ 
 			Renderer->UpdateViewData(GraphBuilder, ViewDataManager); 
@@ -299,20 +314,46 @@ public:
 
 	void UpdateSceneUniformBuffer(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniforms)
 	{
+		ValidateAdvanceCallbackStage(ECallbackStage::UpdateSceneUniformBuffer);
 		for (auto Renderer : Renderers) { Renderer->UpdateSceneUniformBuffer(GraphBuilder, SceneUniforms); }
 	}
 	
 	void PreRender(FRDGBuilder& GraphBuilder)
 	{
+		ValidateAdvanceCallbackStage(ECallbackStage::PreRender);
 		for (auto Renderer : Renderers) { Renderer->PreRender(GraphBuilder); }
 	}
 	
 	void PostRender(FRDGBuilder& GraphBuilder)
 	{
+		ValidateAdvanceCallbackStage(ECallbackStage::PostRender);
 		for (auto Renderer : Renderers) { Renderer->PostRender(GraphBuilder); }
 	}
 
 private:
+
+	// true if the callback order should be validated.
+	bool bValidateCallbacks = true;
+	// Just used to validate that the stages happen in the expected order and none are skipped.
+	enum class ECallbackStage : int32
+	{
+		Begin,
+		PreInitViews,
+		UpdateViewData,
+		UpdateSceneUniformBuffer,
+		PreRender,
+		PostRender,
+		End
+	};
+	ECallbackStage CurrentCallbackStage = ECallbackStage::Begin;
+
+	void ValidateAdvanceCallbackStage(ECallbackStage InCallbackStage)
+	{
+		check(!bValidateCallbacks || InCallbackStage == CurrentCallbackStage);
+		// Reset using the provided (called) stage as the subsequent stages might be ok.
+		CurrentCallbackStage = static_cast<ECallbackStage>(static_cast<int32>(InCallbackStage) + 1);
+	}
+
 	FSceneRendererBase* SceneRenderer = nullptr;
 	FSceneExtensions::FRendererList Renderers;
 };

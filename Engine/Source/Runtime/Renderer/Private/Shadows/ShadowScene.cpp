@@ -4,6 +4,7 @@
 #include "ScenePrivate.h"
 #include "Algo/ForEach.h"
 #include "VirtualShadowMaps/VirtualShadowMapCacheManager.h"
+#include "ShadowSceneRenderer.h"
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 #include "DynamicPrimitiveDrawing.h"
@@ -41,14 +42,9 @@ static bool IsFirstPersonVirtualShadowMapEnabled(EShaderPlatform ShaderPlatform)
 
 DECLARE_DWORD_COUNTER_STAT(TEXT("Active Light Count"), STAT_ActiveLightCount, STATGROUP_ShadowRendering);
 
+IMPLEMENT_SCENE_EXTENSION(FShadowScene);
 
-FShadowScene::FShadowScene(FScene & InScene)
-	: Scene(InScene)
-{
-	Scene.OnPostLightSceneInfoUpdate.AddLambda([this](FRDGBuilder& GraphBuilder, const FLightSceneChangeSet& LightSceneChangeSet) { PostLightsUpdate(GraphBuilder, LightSceneChangeSet); });
-}
-
-void FShadowScene::PostLightsUpdate(FRDGBuilder& GraphBuilder, const FLightSceneChangeSet& LightSceneChangeSet)
+void FShadowScene::FUpdater::PostLightsUpdate(FRDGBuilder& GraphBuilder, const FLightSceneChangeSet& LightSceneChangeSet)
 {
 	// don't spawn async work for no good reason.
 	constexpr int32 kMinWorkSizeForAsync = 64;
@@ -59,45 +55,44 @@ void FShadowScene::PostLightsUpdate(FRDGBuilder& GraphBuilder, const FLightScene
 	if (WorkSize > 0)
 	{
 		// Need to wait in case the update is performed several times in a row for some reason.
-		SceneChangeUpdateTask.Wait();
-		SceneChangeUpdateTask = GraphBuilder.AddSetupTask([this, LightSceneChangeSet]
+		ShadowScene.SceneChangeUpdateTask.Wait();
+		ShadowScene.SceneChangeUpdateTask = GraphBuilder.AddSetupTask([this, LightSceneChangeSet]
 		{
 			// Collect a bit mask of all removed lights so we can prune the cache entries in one sweep
 			TBitArray<> RemovedLightMask;
-			RemovedLightMask.SetNum(Lights.GetMaxIndex(), false);
+			RemovedLightMask.SetNum(ShadowScene.Lights.GetMaxIndex(), false);
 
 			// Oust all removed Ids.
 			for (int32 Id : LightSceneChangeSet.RemovedLightIds)
 			{
-				check(Lights.IsValidIndex(Id));
-				ActiveLights[Id] = false;
-				Lights.RemoveAt(Id);
+				check(ShadowScene.Lights.IsValidIndex(Id));
+				ShadowScene.ActiveLights[Id] = false;
+				ShadowScene.Lights.RemoveAt(Id);
 				RemovedLightMask[Id] = true;
 			}
 
-			// scan the 
-			if (auto CacheManager = Scene.GetVirtualShadowMapCache())
+			if (auto CacheManager = ShadowScene.Scene.GetVirtualShadowMapCache())
 			{
 				CacheManager->ProcessRemovedLights(RemovedLightMask);
 			}
 	
 			// Track active lights (those that are or were moving, and thus need updating)
-			ActiveLights.SetNum(FMath::Max(Lights.GetMaxIndex(), Lights.Num() + LightSceneChangeSet.AddedLightIds.Num()), false);
+			ShadowScene.ActiveLights.SetNum(FMath::Max(ShadowScene.Lights.GetMaxIndex(), ShadowScene.Lights.Num() + LightSceneChangeSet.AddedLightIds.Num()), false);
 
 			auto UpdateLight = [&](int32 Id)
 			{
-				FLightData& Light = GetOrAddLight(Id);
+				FLightData& Light = ShadowScene.GetOrAddLight(Id);
 				// Mark as not rendered
 				Light.FirstActiveFrameNumber = INDEX_NONE;
 				// Only movable lights can become "active" (i.e., having moved recently and thus needing active update)
-				if (Scene.Lights[Id].bIsMovable)
+				if (ShadowScene.Scene.Lights[Id].bIsMovable)
 				{
-					ActiveLights[Id] = true;
+					ShadowScene.ActiveLights[Id] = true;
 					Light.MobilityFactor = 1.0f;
 				}
 				else
 				{
-					ActiveLights[Id] = false;
+					ShadowScene.ActiveLights[Id] = false;
 					Light.MobilityFactor = 0.0f;
 					// Go straight to not active
 				}
@@ -113,49 +108,54 @@ void FShadowScene::PostLightsUpdate(FRDGBuilder& GraphBuilder, const FLightScene
 	}
 }
 
-void FShadowScene::PostSceneUpdate(const FScenePreUpdateChangeSet &ScenePreUpdateChangeSet, const FScenePostUpdateChangeSet &ScenePostUpdateChangeSet)
+void FShadowScene::FUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePreUpdateChangeSet& ChangeSet, FSceneUniformBuffer& SceneUniforms)
 {
 	// Note: if moving this to an async task, also make sure to properly sync/depend any use of `AlwaysInvalidatingPrimitives` (which is exposed in GetAlwaysInvalidatingPrimitives)
-	for (FPrimitiveSceneInfo* PrimitiveSceneInfo : ScenePreUpdateChangeSet.RemovedPrimitiveSceneInfos)
+	for (FPrimitiveSceneInfo* PrimitiveSceneInfo : ChangeSet.RemovedPrimitiveSceneInfos)
 	{
 		if (PrimitiveSceneInfo->Proxy->GetShadowCacheInvalidationBehavior() == EShadowCacheInvalidationBehavior::Always)
 		{
-			AlwaysInvalidatingPrimitives.RemoveSwap(PrimitiveSceneInfo);
+			ShadowScene.AlwaysInvalidatingPrimitives.RemoveSwap(PrimitiveSceneInfo);
 		}
-		if (bEnableVirtualShadowMapFirstPersonClipmap && PrimitiveSceneInfo->Proxy->IsFirstPersonWorldSpaceRepresentation())
+		if (ShadowScene.bEnableVirtualShadowMapFirstPersonClipmap && PrimitiveSceneInfo->Proxy->IsFirstPersonWorldSpaceRepresentation())
 		{
-			FirstPersonWorldSpacePrimitives.RemoveSwap(PrimitiveSceneInfo);
+			ShadowScene.FirstPersonWorldSpacePrimitives.RemoveSwap(PrimitiveSceneInfo);
 		}
 	}
-	for (FPrimitiveSceneInfo* PrimitiveSceneInfo : ScenePostUpdateChangeSet.AddedPrimitiveSceneInfos)
+}
+
+void FShadowScene::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePostUpdateChangeSet& ChangeSet)
+{
+
+	for (FPrimitiveSceneInfo* PrimitiveSceneInfo : ChangeSet.AddedPrimitiveSceneInfos)
 	{
 		if (PrimitiveSceneInfo->Proxy->GetShadowCacheInvalidationBehavior() == EShadowCacheInvalidationBehavior::Always)
 		{
-			AlwaysInvalidatingPrimitives.Add(PrimitiveSceneInfo);
+			ShadowScene.AlwaysInvalidatingPrimitives.Add(PrimitiveSceneInfo);
 		}
-		if (bEnableVirtualShadowMapFirstPersonClipmap && PrimitiveSceneInfo->Proxy->IsFirstPersonWorldSpaceRepresentation())
+		if (ShadowScene.bEnableVirtualShadowMapFirstPersonClipmap && PrimitiveSceneInfo->Proxy->IsFirstPersonWorldSpaceRepresentation())
 		{
-			FirstPersonWorldSpacePrimitives.Add(PrimitiveSceneInfo);
+			ShadowScene.FirstPersonWorldSpacePrimitives.Add(PrimitiveSceneInfo);
 		}
 	}
 
-	const bool bNewEnabled = IsFirstPersonVirtualShadowMapEnabled(Scene.GetShaderPlatform());
+	const bool bNewEnabled = IsFirstPersonVirtualShadowMapEnabled(ShadowScene.Scene.GetShaderPlatform());
 	// When toggled we must find all primitives marked for this path
-	if (bNewEnabled && !bEnableVirtualShadowMapFirstPersonClipmap)
+	if (bNewEnabled && !ShadowScene.bEnableVirtualShadowMapFirstPersonClipmap)
 	{
-		for (FPrimitiveSceneInfo* PrimitiveSceneInfo : Scene.Primitives)
+		for (FPrimitiveSceneInfo* PrimitiveSceneInfo : ShadowScene.Scene.Primitives)
 		{
 			if (PrimitiveSceneInfo->Proxy->IsFirstPersonWorldSpaceRepresentation())
 			{
-				FirstPersonWorldSpacePrimitives.Add(PrimitiveSceneInfo);
+				ShadowScene.FirstPersonWorldSpacePrimitives.Add(PrimitiveSceneInfo);
 			}
 		}
 	}
-	bEnableVirtualShadowMapFirstPersonClipmap = bNewEnabled;
+	ShadowScene.bEnableVirtualShadowMapFirstPersonClipmap = bNewEnabled;
 
-	if (!bEnableVirtualShadowMapFirstPersonClipmap)
+	if (!ShadowScene.bEnableVirtualShadowMapFirstPersonClipmap)
 	{
-		FirstPersonWorldSpacePrimitives.Empty();
+		ShadowScene.FirstPersonWorldSpacePrimitives.Empty();
 	}
 }
 
@@ -227,7 +227,7 @@ void FShadowScene::DebugRender(TArrayView<FViewInfo> Views)
 				int32 Id = BitIt.GetIndex();
 				FLightSceneInfoCompact& LightSceneInfoCompact = Scene.Lights[Id];
 				FLightSceneProxy* Proxy = LightSceneInfoCompact.LightSceneInfo->Proxy;
-				FLinearColor Color = FMath::Lerp(FLinearColor(FColor::Yellow), FLinearColor(FColor::Blue), Scene.ShadowScene->GetLightMobilityFactor(Id));
+				FLinearColor Color = FMath::Lerp(FLinearColor(FColor::Yellow), FLinearColor(FColor::Blue), GetLightMobilityFactor(Id));
 				switch (LightSceneInfoCompact.LightType)
 				{
 				case LightType_Directional:
@@ -258,4 +258,28 @@ void FShadowScene::DebugRender(TArrayView<FViewInfo> Views)
 void FShadowScene::WaitForSceneLightsUpdateTask()
 {
 	SceneChangeUpdateTask.Wait();
+}
+
+bool FShadowScene::ShouldCreateExtension(FScene& InScene)
+{
+	return true;
+}
+
+void FShadowScene::InitExtension(FScene& InScene)
+{
+}
+
+ISceneExtensionUpdater* FShadowScene::CreateUpdater()
+{
+	return new FUpdater(*this);
+}
+
+ISceneExtensionRenderer* FShadowScene::CreateRenderer(FSceneRendererBase& InSceneRenderer, const FEngineShowFlags& EngineShowFlags)
+{
+	if (FDeferredShadingSceneRenderer* DeferredShadingSceneRenderer = InSceneRenderer.GetDeferredShadingSceneRenderer())
+	{
+		return new FShadowSceneRenderer(*DeferredShadingSceneRenderer, *this);
+	}
+
+	return nullptr;
 }

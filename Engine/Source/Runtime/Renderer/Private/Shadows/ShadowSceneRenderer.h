@@ -7,6 +7,7 @@
 #include "Containers/Array.h"
 #include "Tasks/Task.h"
 
+#include "ShadowScene.h"
 #include "VirtualShadowMaps/VirtualShadowMapArray.h"
 
 class FProjectedShadowInfo;
@@ -15,7 +16,7 @@ class FWholeSceneProjectedShadowInitializer;
 class FRDGBuilder;
 class FVirtualShadowMapPerLightCacheEntry;
 struct FNaniteVisibilityQuery;
-class FShadowScene;
+
 namespace UE::Renderer::Private
 {
 	class IShadowInvalidatingInstances;
@@ -24,10 +25,12 @@ namespace UE::Renderer::Private
 /**
  * Transient scope for per-frame rendering resources for the shadow rendering.
  */
-class FShadowSceneRenderer
+class FShadowSceneRenderer : public ISceneExtensionRenderer
 {
 public:
-	FShadowSceneRenderer(FDeferredShadingSceneRenderer& InSceneRenderer);
+	DECLARE_SCENE_EXTENSION_RENDERER(FShadowSceneRenderer, FShadowScene);
+
+	FShadowSceneRenderer(FDeferredShadingSceneRenderer& InDeferredShadingSceneRenderer, FShadowScene& InShadowScene);
 
 	/**
 	 * Multiply PackedView.LODScale by return value when rendering Nanite shadows.
@@ -35,9 +38,8 @@ public:
 	static float ComputeNaniteShadowsLODScaleFactor();
 
 	/**
-	 * Call at the start of the frame to kick off work that can be done early.
 	 */
-	void BeginRender(FRDGBuilder& GraphBuilder);
+	virtual void PreInitViews(FRDGBuilder& GraphBuilder) override;
 
 	/**
 	 * Add a cube/spot light for processing this frame.
@@ -117,6 +119,9 @@ public:
 	}
 
 	UE::Renderer::Private::IShadowInvalidatingInstances *GetInvalidatingInstancesInterface(const FSceneView *SceneView);
+
+	FVirtualShadowMapArray& GetVirtualShadowMapArray() { return VirtualShadowMapArray; }
+	const FVirtualShadowMapArray& GetVirtualShadowMapArray() const { return VirtualShadowMapArray; }
 
 private:
 	struct FViewData
