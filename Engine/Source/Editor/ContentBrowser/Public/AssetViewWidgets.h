@@ -463,8 +463,8 @@ private:
 	/** Get the expected width of an extra state icon. */
 	float GetExtraStateIconWidth() const;
 
-	/** Returns the max width size to be used by extra state icons. */
-	FOptionalSize GetExtraStateIconMaxWidth() const;
+	/** Returns the max size to be used by extra state icons. */
+	FOptionalSize GetExtraStateIconMaxSize() const;
 
 	/** Returns the size of the state icon box widget (i.e dirty image, scc)*/
 	FOptionalSize GetStateIconImageSize() const;
@@ -715,8 +715,8 @@ protected:
 	/** Get the expected width of an extra state icon. */
 	float GetExtraStateIconWidth() const;
 
-	/** Returns the max width size to be used by extra state icons. */
-	FOptionalSize GetExtraStateIconMaxWidth() const;
+	/** Returns the max size to be used by extra state icons. */
+	FOptionalSize GetExtraStateIconMaxSize() const;
 
 	/** Returns the size of the state icon box widget (i.e dirty image, scc)*/
 	FOptionalSize GetStateIconImageSize() const;

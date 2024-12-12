@@ -240,8 +240,8 @@ TSharedRef<SWidget> FAssetViewItemHelper::CreateListTileItemContents(T* const In
 		.VAlign(VAlign_Top)
 		[
 			SNew(SBox)
-			.MaxDesiredWidth(InTileOrListItem, &T::GetExtraStateIconMaxWidth)
-			.MaxDesiredHeight(InTileOrListItem, &T::GetStateIconImageSize)
+			.MaxDesiredWidth(InTileOrListItem, &T::GetExtraStateIconMaxSize)
+			.MaxDesiredHeight(InTileOrListItem, &T::GetExtraStateIconMaxSize)
 			[
 				InTileOrListItem->GenerateExtraStateIconWidget(TAttribute<float>(InTileOrListItem, &T::GetExtraStateIconWidth))
 			]
@@ -726,6 +726,7 @@ TSharedRef<SWidget> SAssetViewItem::GenerateExtraStateIconWidget(TAttribute<floa
 				{
 					Content->AddSlot()
 						.HAlign(HAlign_Left)
+						.AutoWidth()
 						.MaxWidth(InMaxExtraStateIconWidth)
 						[
 							Generator.IconGenerator.Execute(ItemAssetData)
@@ -2026,10 +2027,11 @@ TSharedRef<SWidget> SAssetListItem::GenerateWidgetForColumn( const FName& Column
 
 float SAssetListItem::GetExtraStateIconWidth() const
 {
-	return GetStateIconImageSize().Get();
+	// Each individual extra state icon will also simply be limited to the max width so things like long text show up properly
+	return GetExtraStateIconMaxSize().Get();
 }
 
-FOptionalSize SAssetListItem::GetExtraStateIconMaxWidth() const
+FOptionalSize SAssetListItem::GetExtraStateIconMaxSize() const
 {
 	return GetThumbnailBoxSize().Get() * 0.7f;
 }
@@ -2465,12 +2467,13 @@ void SAssetTileItem::OnRequestingRename()
 
 float SAssetTileItem::GetExtraStateIconWidth() const
 {
-	return GetStateIconImageSize().Get();
+	// Each individual extra state icon will also simply be limited to the max width so things like long text show up properly
+	return GetExtraStateIconMaxSize().Get();
 }
 
-FOptionalSize SAssetTileItem::GetExtraStateIconMaxWidth() const
+FOptionalSize SAssetTileItem::GetExtraStateIconMaxSize() const
 {
-	return GetThumbnailBoxSize().Get() * 0.8f;
+	return GetThumbnailBoxSize().Get() * 0.7f;
 }
 
 FOptionalSize SAssetTileItem::GetStateIconImageSize() const
