@@ -4,7 +4,6 @@
 
 #include "Modules/ModuleInterface.h"
 #include "CoreMinimal.h"
-#include "Styling/SlateStyle.h"
 
 GEOREFERENCING_API DECLARE_LOG_CATEGORY_EXTERN(LogGeoReferencing, Log, All);
 
@@ -17,8 +16,4 @@ public:
 	FGeoReferencingModule() = default;
 
 	virtual void StartupModule() override;
-	virtual void ShutdownModule() override;
-
-private:
-	TUniquePtr<FSlateStyleSet> StyleSet;
 };

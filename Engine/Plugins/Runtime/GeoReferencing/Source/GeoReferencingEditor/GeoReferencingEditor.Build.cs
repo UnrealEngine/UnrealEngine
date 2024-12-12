@@ -12,15 +12,17 @@ public class GeoReferencingEditor : ModuleRules
 	{
 		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
 
-		PublicDependencyModuleNames.AddRange(
+		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
 				"Core",
 				"CoreUObject",
 				"Engine",
-				"InputCore",
 				"GeoReferencing",
+				"InputCore",
 				"Projects",
+				"Slate",
+				"SlateCore",
 				"UnrealEd"
 			}
 		);

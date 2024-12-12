@@ -28,12 +28,15 @@ public class GeoReferencing : ModuleRules
 				"Engine",
 				"PROJ",
 				"Projects",
-				"Slate",
-				"SlateCore",
 				"SQLiteCore", 
 				"RHI"
 			}
 		);
+
+		if (Target.bCompileAgainstEditor)
+		{
+			PrivateDependencyModuleNames.Add("Slate");
+		}
 
 		string ProjRedistFolder = Path.Combine(PluginDirectory, @"Resources/PROJ/*");
 		RuntimeDependencies.Add(ProjRedistFolder, StagedFileType.UFS);
