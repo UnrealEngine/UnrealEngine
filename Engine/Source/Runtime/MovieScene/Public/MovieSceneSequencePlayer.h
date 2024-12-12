@@ -601,6 +601,7 @@ protected:
 	virtual void OnStopped() {}
 	
 private:
+	MOVIESCENE_API void StartTimeControllerAndBroadcastPlayState();
 
 	MOVIESCENE_API void UpdateTimeCursorPosition_Internal(FFrameTime NewPosition, EUpdatePositionMethod Method, bool bHasJumpedOverride);
 
@@ -669,6 +670,9 @@ protected:
 
 	/** Set to true to invoke OnStartedPlaying on first update tick for started playing */
 	uint32 bPendingOnStartedPlaying : 1;
+
+	/** set to true when Time Controller has been told to PrepareToPlay but has not yet become IsReadyToPlay */
+	uint32 bIsTimeControllerReadyToPlay : 1;
 
 	/** Set to true when the player is currently in the main level update */
 	uint32 bIsAsyncUpdate : 1;

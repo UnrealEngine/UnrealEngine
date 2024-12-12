@@ -19,6 +19,16 @@ public:
 	/**
 	 * Called whenever a sequence starts or resumes playback from a non-playing state
 	 */
+	MOVIESCENE_API void PrepareToPlay(const FQualifiedFrameTime& InStartTime);
+
+	/**
+	 * Called whenever a sequence starts or resumes playback from a non-playing state
+	*/
+	MOVIESCENE_API bool IsReadyToPlay();
+
+	/**
+	 * Called whenever a sequence starts or resumes playback from a non-playing state
+	 */
 	MOVIESCENE_API void StartPlaying(const FQualifiedFrameTime& InStartTime);
 
 	/**
@@ -56,6 +66,8 @@ public:
 protected:
 
 	virtual void OnTick(float DeltaSeconds, float InPlayRate){}
+	virtual void OnPrepareToPlay(const FQualifiedFrameTime& InStartTime) {}
+	virtual bool OnIsReadyToPlay() { return true; }
 	virtual void OnStartPlaying(const FQualifiedFrameTime& InStartTime){}
 	virtual void OnStopPlaying(const FQualifiedFrameTime& InStopTime){}
 	virtual FFrameTime OnRequestCurrentTime(const FQualifiedFrameTime& InCurrentTime, float InPlayRate) = 0;

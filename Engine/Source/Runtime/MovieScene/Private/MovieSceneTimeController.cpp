@@ -46,6 +46,18 @@ void FMovieSceneTimeController::PlayerStatusChanged(EMovieScenePlayerStatus::Typ
 	}
 }
 
+void FMovieSceneTimeController::PrepareToPlay(const FQualifiedFrameTime& InStartTime)
+{
+	UE_LOG(LogMovieScene, VeryVerbose, TEXT("TimeController PrepareToPlay: Sequence started preparing: frame %d, subframe %f. Frame rate: %f fps."), InStartTime.Time.FrameNumber.Value, InStartTime.Time.GetSubFrame(), InStartTime.Rate.AsDecimal());
+
+	OnPrepareToPlay(InStartTime);
+}
+
+bool FMovieSceneTimeController::IsReadyToPlay()
+{
+	return OnIsReadyToPlay();
+}
+
 void FMovieSceneTimeController::StartPlaying(const FQualifiedFrameTime& InStartTime)
 {
 	UE_LOG(LogMovieScene, VeryVerbose, TEXT("TimeController Start: Sequence started: frame %d, subframe %f. Frame rate: %f fps."), InStartTime.Time.FrameNumber.Value, InStartTime.Time.GetSubFrame(), InStartTime.Rate.AsDecimal());
