@@ -164,9 +164,8 @@ void BuildHZB(
 	int32 MaxMipBatchSizeFirstPass = MaxMipBatchSize;
 
 	// Avoid overflowing MaxSimultaneousUAVs by reducing the number of levels in the first pass (the only one that writes both near/far textures at once)
-	if (bUseCompute && bReduceClosestDepth && OutFroxelViewData != nullptr && MaxSimultaneousUAVs < 10)
+	if (bUseCompute && bReduceClosestDepth && OutFroxelViewData != nullptr && GRHIGlobals.MaxSimultaneousUAVs < 10)
 	{
-		ensure(MaxSimultaneousUAVs >= 8);
 		// 6 UAVs for the ouput mip levels + 2 from the froxel builder
 		MaxMipBatchSizeFirstPass = 3;
 	}

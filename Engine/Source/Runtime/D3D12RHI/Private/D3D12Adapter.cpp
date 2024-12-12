@@ -942,6 +942,15 @@ void FD3D12Adapter::InitializeDevices()
 				MaxNonSamplerDescriptors = D3D12_MAX_SHADER_VISIBLE_DESCRIPTOR_HEAP_SIZE_TIER_2;
 				MaxSamplerDescriptors = D3D12_MAX_SHADER_VISIBLE_SAMPLER_HEAP_SIZE;
 			}
+			
+			if (GetResourceBindingTier() == D3D12_RESOURCE_BINDING_TIER_1)
+			{
+				GRHIGlobals.MaxSimultaneousUAVs = Desc.MaxSupportedFeatureLevel > D3D_FEATURE_LEVEL_11_0 ? MAX_UAVS : 8;
+			}
+			else
+			{
+				GRHIGlobals.MaxSimultaneousUAVs = MAX_UAVS;
+			}
 
 			const bool bRenderDocPresent = D3D12RHI_IsRenderDocPresent(RootDevice);
 

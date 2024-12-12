@@ -234,7 +234,10 @@ enum
 static_assert(MaxSimultaneousRenderTargets <= (1 << MaxSimultaneousRenderTargets_NumBits), "MaxSimultaneousRenderTargets will not fit on MaxSimultaneousRenderTargets_NumBits");
 
 /** The number of UAVs that may be simultaneously bound to a shader. */
-enum { MaxSimultaneousUAVs = 8 };
+enum
+{
+	MaxSimultaneousUAVs UE_DEPRECATED(5.6, "Do not use MaxSimultaneousUAVs, this is now device reported by GRHIGlobals.MaxSimultaneousUAVs") = 8
+};
 
 enum class ERHIZBuffer
 {

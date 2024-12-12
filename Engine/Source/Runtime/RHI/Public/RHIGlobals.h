@@ -340,6 +340,12 @@ struct FRHIGlobals
 
 	int32 MaxTextureSamplers = 16;
 
+	/** The guaranteed minimum number of simultaneously bound UAV's across all stages in a single pipeline */
+	static constexpr int32 MinGuaranteedSimultaneousUAVs = 8;
+
+	/** The maximum number of simultaneously bound UAV's across all stages in a single pipeline */
+	int32 MaxSimultaneousUAVs = MinGuaranteedSimultaneousUAVs;
+
 	/** The maximum work group invocations allowed for compute shader. */
 	TRHIGlobal<int32> MaxWorkGroupInvocations = 1024;
 

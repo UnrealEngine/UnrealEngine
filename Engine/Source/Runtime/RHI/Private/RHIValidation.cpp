@@ -304,8 +304,7 @@ namespace RHIValidation
 		// The barrier tracking expects us to call Assert() only once per unique resource.
 		// However, multiple UAVs may be bound, all referencing the same resource.
 		// Find the unique resources to ensure we only do the tracking once per resource.
-		uint32 NumUniqueIdentities = 0;
-		FResourceIdentity UniqueIdentities[MaxSimultaneousUAVs];
+		TArray<FResourceIdentity, TInlineAllocator<FRHIGlobals::MinGuaranteedSimultaneousUAVs>> UniqueIdentities;
 
 		for (int32 UAVIndex = 0; UAVIndex < UAVs.Num(); ++UAVIndex)
 		{
@@ -315,15 +314,15 @@ namespace RHIValidation
 
 				// Check if we've already seen this resource.
 				bool bFound = false;
-				for (uint32 Index = 0; !bFound && Index < NumUniqueIdentities; ++Index)
+				for (int32 Index = 0; !bFound && Index < UniqueIdentities.Num(); ++Index)
 				{
 					bFound = UniqueIdentities[Index] == Identity;
 				}
 
 				if (!bFound)
 				{
-					check(NumUniqueIdentities < UE_ARRAY_COUNT(UniqueIdentities));
-					UniqueIdentities[NumUniqueIdentities++] = Identity;
+					check(UniqueIdentities.Num() < GRHIGlobals.MaxSimultaneousUAVs);
+					UniqueIdentities.Add(Identity);
 
 					// Assert unique resources have the required state.
 					BarrierTracker->AddOp(FOperation::Assert(Identity, RequiredState));

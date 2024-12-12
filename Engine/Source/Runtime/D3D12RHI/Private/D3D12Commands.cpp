@@ -1435,8 +1435,6 @@ static D3D12_SHADING_RATE_COMBINER ConvertShadingRateCombiner(EVRSRateCombiner I
 
 void FD3D12CommandContext::SetRenderTargetsAndClear(const FRHISetRenderTargetsInfo& RenderTargetsInfo)
 {
-	FRHIUnorderedAccessView* UAVs[MaxSimultaneousUAVs] = {};
-
 	this->SetRenderTargets(RenderTargetsInfo.NumColorRenderTargets,
 		RenderTargetsInfo.ColorRenderTarget,
 		&RenderTargetsInfo.DepthStencilRenderTarget);

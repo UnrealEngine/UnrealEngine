@@ -3933,7 +3933,6 @@ public:
 			bool bClearStencil;
 			bool bClearColor;
 			bool bHasResolveAttachments;
-			FRHIUnorderedAccessView* UnorderedAccessView[MaxSimultaneousUAVs];
 			uint8 MultiViewCount;
 
 			void Set(const FRHISetRenderTargetsInfo& RTInfo)

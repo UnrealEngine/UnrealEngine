@@ -986,7 +986,7 @@ namespace RHIValidation
 		public:
 			FUAVTracker()
 			{
-				UAVs.Reserve(MaxSimultaneousUAVs);
+				UAVs.Reserve(GRHIGlobals.MinGuaranteedSimultaneousUAVs);
 			}
 
 			inline FRHIUnorderedAccessView*& operator[](int32 Slot)
