@@ -995,8 +995,17 @@ void FWorldPartitionActorDesc::UpdateActorToWorld()
 	FTransform ParentTransform = FTransform::Identity;
 	if (ParentActor.IsValid())
 	{
-		FWorldPartitionActorDesc& ParentActorDesc = Container->GetActorDescChecked(ParentActor);
-		ParentTransform = ParentActorDesc.GetActorTransform();
+		if (FWorldPartitionActorDesc* ParentActorDesc = Container->GetActorDesc(ParentActor))
+		{
+			ParentTransform = ParentActorDesc->GetActorTransform();
+		}
+		else
+		{
+			// This can happen if the parent actor is set, but its actor descriptor has not been registered yet.
+			// In that case we can skip this update, since we don't have the parent transform. This actor will be updated
+			// during PropagateActorToWorldUpdate, after the parent actor descriptor is registered.
+			return;
+		}
 	}
 
 	if (bHasValidRelativeBounds == false)
