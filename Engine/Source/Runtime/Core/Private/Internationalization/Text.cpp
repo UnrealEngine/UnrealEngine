@@ -1241,7 +1241,7 @@ bool FText::ShouldGatherForLocalization() const
 	return !((Flags & ETextFlag::CultureInvariant) || (Flags & ETextFlag::Transient)) && !IsFromStringTable() && !SourceString.IsEmpty() && !IsAllWhitespace(SourceString);
 }
 
-void FText::Preload( FName InTableId, const FTextKey& InKey )
+void FText::PreloadStringTable( FName InTableId, const FTextKey& InKey )
 {
 	FTextHistory_StringTableEntry(InTableId, InKey, EStringTableLoadingPolicy::FindOrLoad);
 }
