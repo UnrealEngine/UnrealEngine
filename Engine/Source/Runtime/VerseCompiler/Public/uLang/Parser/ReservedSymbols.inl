@@ -35,6 +35,7 @@
     DECLARE_RESERVED_SYMBOL(Covariant, u8"covariant", EIsReservedSymbolResult::Reserved, Verse::Version::Primordial, VerseFN::UploadedAtFNVersion::Primordial)            \
     DECLARE_RESERVED_SYMBOL(Decides, u8"decides", EIsReservedSymbolResult::Reserved, Verse::Version::Primordial, VerseFN::UploadedAtFNVersion::Primordial)                \
     DECLARE_RESERVED_SYMBOL(Defer, u8"defer", EIsReservedSymbolResult::Reserved, Verse::Version::Primordial, VerseFN::UploadedAtFNVersion::Primordial)                    \
+    DECLARE_RESERVED_SYMBOL(Dictate, u8"dictate", EIsReservedSymbolResult::Reserved, Verse::Version::Primordial, VerseFN::UploadedAtFNVersion::Latest + 1)                \
     DECLARE_RESERVED_SYMBOL(Element, u8"element", EIsReservedSymbolResult::Reserved, Verse::Version::Primordial, VerseFN::UploadedAtFNVersion::Primordial)                \
     DECLARE_RESERVED_SYMBOL(Embargo, u8"embargo", EIsReservedSymbolResult::Reserved, Verse::Version::Primordial, VerseFN::UploadedAtFNVersion::Primordial)                \
     DECLARE_RESERVED_SYMBOL(Ensure, u8"ensure", EIsReservedSymbolResult::Reserved, Verse::Version::Primordial, VerseFN::UploadedAtFNVersion::Primordial)                  \

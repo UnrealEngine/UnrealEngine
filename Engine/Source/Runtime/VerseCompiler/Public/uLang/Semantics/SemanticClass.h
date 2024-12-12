@@ -166,6 +166,7 @@ public:
     bool IsPersistable() const override;
     virtual void SetRevision(SemanticRevision Revision) override;
     virtual bool CanBeCustomAccessorDataType() const override { return true; }
+    virtual bool CanBePredictsVarDataType() const override { return !IsStruct() && !IsParametric(); }
 
     // CNominalType interface.
     virtual const CDefinition* Definition() const override;
@@ -227,6 +228,8 @@ public:
     virtual const CLogicalScope* DefinitionAsLogicalScopeNullable() const override { return this; }
 
     virtual bool IsPersistenceCompatConstraint() const override { return IsPersistable(); }
+
+    TArray<TSRef<CExpressionBase>> FindMembersWithPredictsAttribute() const;
 };
 
 class VERSECOMPILER_API CInstantiatedClass : public CInstantiatedType

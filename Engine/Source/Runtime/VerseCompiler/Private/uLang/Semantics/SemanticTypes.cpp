@@ -318,6 +318,16 @@ CUTF8String CFunctionType::AsCodeRecursive(ETypeSyntaxPrecedence OuterPrecedence
     return DestCode.MoveToString();
 }
 
+bool CFunctionType::CanBeCalledFromPredicts() const
+{
+    const SEffectSet Effects = GetEffects();
+    return Effects[EEffect::predicts]
+        || Effects == EffectSets::Computes
+        || Effects == EffectSets::Converges
+        || Effects == (EffectSets::Decides | EffectSets::Computes)
+        || Effects == (EffectSets::Decides | EffectSets::Converges);
+}
+
 //=======================================================================================
 // CIntType
 //=======================================================================================
@@ -4544,6 +4554,53 @@ SemanticTypeUtils::EIsEditable SemanticTypeUtils::IsEditableClassType(const uLan
     }
 
     return EIsEditable::NotEditableType;
+}
+
+const CTypeBase* SemanticTypeUtils::RemovePointer(const CTypeBase* Type, ETypePolarity Polarity)
+{
+    if (!Type)
+    {
+        return nullptr;
+    }
+
+    if (auto PointerType = Type->GetNormalType().AsNullable<CPointerType>())
+    {
+        Type = Polarity == ETypePolarity::Negative
+            ? PointerType->NegativeValueType() : PointerType->PositiveValueType();
+    }
+    return Type;
+}
+
+const CTypeBase* SemanticTypeUtils::RemoveReference(const CTypeBase* Type, ETypePolarity Polarity)
+{
+    if (!Type)
+    {
+        return nullptr;
+    }
+
+    if (auto RefType = Type->GetNormalType().AsNullable<CReferenceType>())
+    {
+        Type = Polarity == ETypePolarity::Negative
+            ? RefType->NegativeValueType() : RefType->PositiveValueType();
+    }
+    return Type;
+}
+
+CClassDefinition* SemanticTypeUtils::EnclosingClassOfDataDefinition(const CDataDefinition* Def)
+{
+    if (!Def)
+    {
+        return nullptr;
+    }
+    if (CDefinition* MaybeClass = const_cast<CDefinition*>(Def->_EnclosingScope.ScopeAsDefinition()))
+    {
+        if (auto* ClassDef = MaybeClass->AsNullable<CClassDefinition>();
+            ClassDef && ClassDef->_StructOrClass == EStructOrClass::Class)
+        {
+            return ClassDef;
+        }
+    }
+    return nullptr;
 }
 
 } // namespace uLang

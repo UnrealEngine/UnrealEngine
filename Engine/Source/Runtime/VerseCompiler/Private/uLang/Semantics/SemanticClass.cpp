@@ -11,6 +11,8 @@
 #include "uLang/Semantics/VisitStamp.h"
 #include "uLang/SourceProject/VerseVersion.h"
 
+#include "uLang/Semantics/Expression.h"
+
 namespace uLang
 {
 CClass::CClass(
@@ -361,6 +363,27 @@ void CClassDefinition::SetAstNode(CExprClassDefinition* AstNode)
 CExprClassDefinition* CClassDefinition::GetAstNode() const
 {
     return static_cast<CExprClassDefinition*>(CDefinition::GetAstNode());
+}
+
+TArray<TSRef<CExpressionBase>> CClassDefinition::FindMembersWithPredictsAttribute() const
+{
+    TArray<TSRef<CExpressionBase>> Result;
+
+    for (const TSRef<CExpressionBase>& Member : GetAstNode()->Members())
+    {
+        if (const auto& SourceFieldAst = uLang::AsNullable<CExprDataDefinition>(Member);
+            SourceFieldAst && SourceFieldAst->_DataMember->GetPrototypeDefinition()->HasPredictsAttribute())
+        {
+            Result.Add(Member);
+        }
+        else if (const auto& SourceFuncAst = uLang::AsNullable<CExprFunctionDefinition>(Member);
+                 SourceFuncAst && SourceFuncAst->_Function->_Signature.GetEffects()[EEffect::predicts])
+        {
+            Result.Add(Member);
+        }
+    }
+
+    return Result;
 }
 
 void CClassDefinition::SetIrNode(CExprClassDefinition* AstNode)

@@ -261,6 +261,7 @@ public:
     CChar32Type         _char32Type        {*this};
     CPathType           _pathType          {*this};
     CRangeType          _rangeType         {*this};
+    CTupleType _EmptyTupleType{ *this, {}, 0 };
 
     // Non-globalTypes that have an alias
     const CTypeType* _typeType{nullptr};
@@ -329,6 +330,7 @@ public:
     CClass* _rtfmAlwaysOpen{nullptr};    // @rtfm_always_open - this native function can always run in the open
     CClass* _getterClass{nullptr};
     CClass* _setterClass{nullptr};
+    CClass* _predictsClass{nullptr};     // <predicts> - data definition that should be accessible from <predicts> contexts
 
     CClass* _attributeScopeAttribute{ nullptr };    // @attribscope_attribute - attribute which can be used with prefix @attr syntax
     CClass* _attributeScopeSpecifier{ nullptr };    // @attribscope_specifier - attribute which can be used with suffix <spec> syntax
@@ -453,12 +455,17 @@ public:
     CFunction* _Setter{nullptr};
     CFunction* _UnsafeCast{nullptr};
 
+    CFunction* _PredictsGetDataValue{nullptr};
+    CFunction* _PredictsGetDataRef{nullptr};
+
     // Quick access names
     CIntrinsicSymbols _IntrinsicSymbols;
 
     TArray<CUTF8String> _EpicInternalModulePrefixes;
 
     TSPtr<CAstProject> _AstProject;
+
+    TSet<CClassDefinition*> _PredictsClasses;
 
 private:
     TSPtr<CAstProject> _IrProject;
@@ -613,9 +620,6 @@ private:
 
     // Type types
     TURefSet<CTypeType, CTypeType::Key> _TypeTypes;
-
-    // Tuple types
-    CTupleType _EmptyTupleType{ *this, {}, 0 };
 
     // Named argument types
     TURefSet<CNamedType, CNamedType::Key> _NamedTypes;

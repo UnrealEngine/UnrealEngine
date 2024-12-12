@@ -41,6 +41,8 @@ class CTypeVariable;
 class CTupleType;
 class CUnknownType;
 class CAliasType;
+class CClassDefinition;
+class CDataDefinition;
 
 // NOTE: (YiLiangSiew) Currently, Visual Verse relies on the numerical values of these enumerations. If you
 // change this, be sure to update `BaseVisualVerseSettings.ini` as well.
@@ -129,6 +131,8 @@ public:
     virtual const CAliasType* AsAliasType() const { return nullptr; }
 
     virtual bool CanBeCustomAccessorDataType() const = 0;
+
+    virtual bool CanBePredictsVarDataType() const { return false; }
 
     virtual bool RequiresCastable() const { return false; }
 
@@ -890,6 +894,8 @@ public:
     virtual CUTF8String AsCodeRecursive(ETypeSyntaxPrecedence OuterPrecedence, TArray<const CFlowType*>& VisitedFlowTypes, bool bLinkable) const override;
     virtual bool CanBeCustomAccessorDataType() const override { return false; }
 
+    bool CanBeCalledFromPredicts() const;
+
 private:
     const CTypeBase* _ParamsType;
     const CTypeBase& _ReturnType;
@@ -1143,6 +1149,7 @@ public:
     virtual bool IsPersistable() const override { return true; }
 
     virtual bool CanBeCustomAccessorDataType() const override { return true; }
+    virtual bool CanBePredictsVarDataType() const override { return true; }
 
 private:
     FIntOrNegativeInfinity _MinInclusive;
@@ -1180,6 +1187,7 @@ public:
     virtual bool IsPersistable() const override { return true; }
 
     virtual bool CanBeCustomAccessorDataType() const override { return true; }
+    virtual bool CanBePredictsVarDataType() const override { return true; }
 
 private:
     double _MinInclusive;
@@ -1277,6 +1285,10 @@ namespace SemanticTypeUtils
     VERSECOMPILER_API const char* IsEditableToCMessage(EIsEditable IsEditable);
     VERSECOMPILER_API EIsEditable IsEditableType(const uLang::CTypeBase* Type, const CAstPackage* ContextPackage);
     VERSECOMPILER_API EIsEditable IsEditableClassType(const uLang::CTypeBase* Type);
+
+    VERSECOMPILER_API const CTypeBase* RemovePointer(const CTypeBase* Type /* can be null */, ETypePolarity Polarity);
+    VERSECOMPILER_API const CTypeBase* RemoveReference(const CTypeBase* Type /* can be null */, ETypePolarity Polarity);
+    VERSECOMPILER_API CClassDefinition* EnclosingClassOfDataDefinition(const CDataDefinition* Def /* can be null */);
 }
 
 

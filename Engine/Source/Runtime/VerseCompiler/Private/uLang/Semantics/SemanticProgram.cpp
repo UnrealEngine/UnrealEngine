@@ -914,6 +914,7 @@ void CSemanticProgram::PopulateCoreAPI()
     _readsClass            = MakeEffectAttributeClass("reads");
     _writesClass           = MakeEffectAttributeClass("writes");
     _allocatesClass        = MakeEffectAttributeClass("allocates");
+    _predictsClass         = MakeEffectAttributeClass("predicts");
 
     _publicClass       = MakeAccessLevelAttributeClass("public");
     _privateClass      = MakeAccessLevelAttributeClass("private");
@@ -1031,6 +1032,13 @@ void CSemanticProgram::PopulateCoreAPI()
         _setterClass->_Definition->AddAttributeClass(_attributeScopeName);
         _setterClass->_Definition->AddAttributeClass(_attributeScopeSpecifier);
     }
+
+    {
+        _predictsClass->_Definition->AddAttributeClass(_attributeScopeData);
+        _predictsClass->_Definition->AddAttributeClass(_attributeScopeName);
+        _predictsClass->_Definition->AddAttributeClass(_attributeScopeSpecifier);
+    }
+
 
     // TODO-Verse: Likely future attributes:
     // - [deprecated] - gives warning when used
@@ -1576,6 +1584,59 @@ void CSemanticProgram::PopulateCoreAPI()
         _UnsafeCast->AddAttributeClass(_intrinsicClass);
     }
 
+
+    {
+        // PredictsGetDataValue(:any, :string):t = intrinsic{}
+        _PredictsGetDataValue = VerseModuleBuiltInPart.CreateFunction(_Symbols->AddChecked("PredictsGetDataValue"));
+
+        // nb: this function is implicitly specialized during semantic
+        // analysis (to obtain `t`)
+
+        const CFunctionType& FunctionType = GetOrCreateFunctionType(
+            GetOrCreateTupleType({&_anyType, _stringAlias->GetType()}),
+            _anyType,
+            ConvergesEffectSet,
+            {},
+            false
+        );
+
+        _PredictsGetDataValue->_NegativeType = &FunctionType;
+        _PredictsGetDataValue->_Signature = SSignature(
+            FunctionType,
+            {_PredictsGetDataValue->CreateDataDefinition(_Symbols->AddChecked("Object"), &_anyType),
+             _PredictsGetDataValue->CreateDataDefinition(_Symbols->AddChecked("FieldName"), _stringAlias->GetType())}
+        );
+
+        _PredictsGetDataValue->SetAccessLevel({SAccessLevel::EKind::EpicInternal});
+        _PredictsGetDataValue->AddAttributeClass(_intrinsicClass);
+    }
+
+    {
+        // PredictsGetDataRef(:any, :string):ref t = intrinsic{}
+
+        // nb: this function is implicitly specialized during semantic
+        // analysis (to obtain `t`)
+        _PredictsGetDataRef = VerseModuleBuiltInPart.CreateFunction(_Symbols->AddChecked("PredictsGetDataRef"));
+
+        const CFunctionType& FunctionType = GetOrCreateFunctionType(
+            GetOrCreateTupleType({&_anyType, _stringAlias->GetType()}),
+            _anyType,
+            ConvergesEffectSet,
+            {},
+            false
+        );
+
+        _PredictsGetDataRef->_NegativeType = &FunctionType;
+        _PredictsGetDataRef->_Signature = SSignature(
+            FunctionType,
+            {_PredictsGetDataRef->CreateDataDefinition(_Symbols->AddChecked("Object"), &_anyType),
+             _PredictsGetDataRef->CreateDataDefinition(_Symbols->AddChecked("FieldName"), _stringAlias->GetType())}
+        );
+
+        _PredictsGetDataRef->SetAccessLevel({SAccessLevel::EKind::EpicInternal});
+        _PredictsGetDataRef->AddAttributeClass(_intrinsicClass);
+    }
+
     //
     // Intrinsic data definitions
     // 
@@ -1614,6 +1675,7 @@ void CSemanticProgram::PopulateEffectDescriptorTable()
     _EffectDescriptorTable.Insert(_computesClass,         { EffectSets::Computes,         EEffect::diverges | EEffect::reads | EEffect::writes | EEffect::allocates | EEffect::no_rollback,       { _transactsClass, _variesClassDeprecated, _convergesClass } });
     _EffectDescriptorTable.Insert(_convergesClass,        { EffectSets::Converges,        EEffect::diverges | EEffect::reads | EEffect::writes | EEffect::allocates | EEffect::no_rollback,       { _transactsClass, _variesClassDeprecated, _computesClass  } });
     _EffectDescriptorTable.Insert(_suspendsClass,         { EffectSets::Suspends,         EEffect::suspends,                                                                                      {} });
+    _EffectDescriptorTable.Insert(_predictsClass,         { EffectSets::Predicts,         EEffect::predicts,                                                                                      {} });
     _EffectDescriptorTable.Insert(_decidesClass,          { EffectSets::Decides,          EEffect::decides,                                                                                       {} });
 
     _EffectDescriptorTable.Insert(_variesClassDeprecated, { EffectSets::VariesDeprecated, EEffect::reads | EEffect::writes | EEffect::allocates | EEffect::no_rollback,                           { _transactsClass, _allocatesClass, _computesClass, _convergesClass },                                         false });

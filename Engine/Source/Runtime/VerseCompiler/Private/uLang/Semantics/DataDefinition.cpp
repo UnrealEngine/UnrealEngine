@@ -80,4 +80,14 @@ bool CDataDefinition::CanHaveCustomAccessors() const
         && _EnclosingScope.GetLogicalScope().GetKind() == Cases<uLang::CScope::EKind::Class, uLang::CScope::EKind::Interface>
         && GetType()->GetNormalType().AsChecked<uLang::CPointerType>().NegativeValueType()->CanBeCustomAccessorDataType();
 }
+
+bool CDataDefinition::HasPredictsAttribute() const
+{
+    return HasAttributeClass(_EnclosingScope.GetProgram()._predictsClass, _EnclosingScope.GetProgram());
+}
+
+bool CDataDefinition::CanBeAccessedFromPredicts() const
+{
+    return HasPredictsAttribute();
+}
 }    // namespace uLang

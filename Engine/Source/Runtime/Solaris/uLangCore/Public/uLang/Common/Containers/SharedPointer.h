@@ -3,6 +3,7 @@
 #pragma once
 
 #include "uLang/Common/Common.h"
+#include "uLang/Common/Containers/Function.h"
 #include "uLang/Common/Memory/Allocator.h"
 #include "uLang/Common/Templates/Conditionals.h"
 #include "uLang/Common/Templates/References.h"
@@ -169,6 +170,15 @@ public:
     // uLang and UnrealTemplate.h versions of Swap
     ULANG_FORCEINLINE friend void Swap(TSPtrG& A, TSPtrG& B) { uLang::Swap(A, B); }
 
+    // Composability methods
+    template <typename FuncType, typename... ArgTypes>
+    ULANG_FORCEINLINE TSPtrG Map(FuncType&& Func, ArgTypes&&... Args) &&
+    {
+        TSPtrG Result{*this};
+        Invoke(uLang::ForwardArg<FuncType>(Func), Result, uLang::ForwardArg<ArgTypes>(Args)...);
+        return Result;
+    }
+ 
 protected:
 
     template<class OtherObjectType, bool OtherAllowNull, class OtherAllocatorType, typename... OtherAllocatorArgsType> friend class TSPtrG;

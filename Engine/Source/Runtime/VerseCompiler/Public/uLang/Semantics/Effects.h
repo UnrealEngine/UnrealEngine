@@ -17,6 +17,7 @@ namespace uLang
     v(reads)        \
     v(writes)       \
     v(allocates)    \
+    v(predicts)     \
     v(no_rollback)
 
 enum class EEffect
@@ -211,6 +212,7 @@ namespace EffectSets
     constexpr SEffectSet Writes             = EEffect::writes;
     constexpr SEffectSet Allocates          = EEffect::allocates;
     constexpr SEffectSet Decides            = EEffect::decides;
+    constexpr SEffectSet Predicts           = EEffect::predicts;
 
     // Aggregate effects
     constexpr SEffectSet Transacts          = EEffect::diverges | EEffect::reads | EEffect::writes | EEffect::allocates;

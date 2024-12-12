@@ -1054,6 +1054,7 @@ public:
     {
         const CSemanticProgram& Program = *_Program;
         bool bHasOverride = Function.HasAttributeClass(Program._overrideClass, Program);
+
         if (bHasOverride != static_cast<bool>(Function.GetOverriddenDefinition()))
         {
             // There are in fact three cases here, not only two. 
@@ -3256,9 +3257,9 @@ public:
                 CExprModuleDefinition& AstModule = static_cast<CExprModuleDefinition&>(*Member);
                 AnalyzeFileModule(AstModule, AstPackage, AstPackage._RootModule);
             }
-            else if (Member->GetNodeType() == EAstNodeType::Context_Snippet)
+            else if (auto Snippet = AsNullable<CExprSnippet>(Member))
             {
-                AnalyzeSnippet(static_cast<CExprSnippet&>(*Member), AstPackage, AstPackage._RootModule);
+                AnalyzeSnippet(*Snippet, AstPackage, AstPackage._RootModule);
             }
             else
             {
@@ -3353,9 +3354,9 @@ public:
             {
                 AnalyzeFileModule(static_cast<CExprModuleDefinition&>(*Member), AstPackage, AstModule._SemanticModule);
             }
-            else if (Member->GetNodeType() == EAstNodeType::Context_Snippet)
+            else if (auto Snippet = AsNullable<CExprSnippet>(Member))
             {
-                AnalyzeSnippet(static_cast<CExprSnippet&>(*Member), AstPackage, AstModule._SemanticModule);
+                AnalyzeSnippet(*Snippet, AstPackage, AstModule._SemanticModule);
             }
             else
             {
@@ -4169,6 +4170,12 @@ private:
         // Require that the class doesn't shadow any other definitions.
         RequireUnambiguousDefinition(*Class, "class");
 
+        EnqueueDeferredTask(Deferred_OpenFunctionBodyExpressions, [this, Class, DefinitionAst, ExprCtx]
+        {
+            SynthesizePredictsInitCode(Class, DefinitionAst, ExprCtx);
+        });
+
+
         return Move(DefinitionAst);
     }
 
@@ -4609,6 +4616,126 @@ private:
         }
     }
 
+    template <typename T>
+    T* FindDefinitionOrGlitch(CExpressionBase* GlitchAst, CUTF8StringView Path)
+    {
+        T* Def = _Program->FindDefinitionByVersePath<T>(Path);
+        if (!ULANG_ENSURE(Def))
+        {
+            AppendGlitch(*GlitchAst,
+                         EDiagnostic::ErrSemantic_Internal,
+                         CUTF8String("Unable to find Verse path: '%s'. "
+                                     "This can happen when the Verse standard library doesn't load properly. "
+                                     "Does your project have any stale temporary files?",
+                                     Path));
+        }
+        return Def;
+    }
+
+    // generate some <predicts> initialization code for the given class
+    void SynthesizePredictsInitCode(CClassDefinition* Class, CExprClassDefinition* ClassAst, const SExprCtx& ExprCtx)
+    {
+        if (_Program->_PredictsClasses.Contains(Class))
+        {
+            return;
+        }
+
+        TArray<TSRef<CExpressionBase>> PredictsFields{Class->FindMembersWithPredictsAttribute()};
+        if (PredictsFields.IsEmpty())
+        {
+            return;
+        }
+
+        // add a class-level `block` clause that does some <predicts> runtime initialization:
+        //
+        // my_class := class:
+        //   var X<predicts>:int = ...
+        //   Y<predicts>:float = ...
+        //   ...
+        //
+        //   # auto-generated:
+        //   block:
+        //     SelfID := PredictsServerRegisterObject(Self)
+        //     PredictsInitObjectField(SelfID, "X", Self.X)
+        //     PredictsInitObjectField(SelfID, "Y", Self.Y)
+        //     ...
+
+        // block:
+        TSPtr<CExprCodeBlock> ClassBlockClause = MakeCodeBlock();
+
+        CFunction* PredictsServerRegisterObjectFunc =
+            FindDefinitionOrGlitch<CFunction>(ClassAst, "/Verse.org/Predicts/PredictsServerRegisterObject");
+        if (!PredictsServerRegisterObjectFunc)
+        {
+            return;
+        }
+        const CFunctionType* PredictsServerRegisterObjectFuncType =
+            PredictsServerRegisterObjectFunc->_Signature.GetFunctionType();
+
+
+        //   SelfID := PredictsServerRegisterObject(Self)
+        TSRef<CExprIdentifierData> SelfID =
+            MakeFreshLocal(*ClassBlockClause,
+                           // := PredictsServerRegisterObject(Self)
+                           TSRef<CExprInvocation>::New(
+                               CExprInvocation::EBracketingStyle::Parentheses,
+                               TSRef<CExprIdentifierFunction>::New(*PredictsServerRegisterObjectFunc,
+                                                                   PredictsServerRegisterObjectFuncType),
+                               TSRef<CExprSelf>::New(Class)
+                           )
+                           .Map(&CExpressionBase::SetResultType, &_Program->_anyType)
+                           .Map(&CExprInvocation::SetResolvedCalleeType, PredictsServerRegisterObjectFuncType));
+
+        CFunction* PredictsInitObjectField =
+            FindDefinitionOrGlitch<CFunction>(ClassAst, "/Verse.org/Predicts/PredictsInitObjectField");
+        if (!PredictsInitObjectField)
+        {
+            return;
+        }
+        const CFunctionType* PredictsInitObjectFieldType = PredictsInitObjectField->_Signature.GetFunctionType();
+
+        // call PredictsInitObjectField on each field:
+        for (const CExpressionBase* FieldExpr : PredictsFields)
+        {
+            if (auto* DataField = AsNullable<CExprDataDefinition>(FieldExpr))
+            {
+                // PredictsInitObjectField(SelfID, "FieldName", Self.Field)
+                ClassBlockClause->AppendSubExpr(
+                    TSRef<CExprInvocation>::New(
+                        CExprInvocation::EBracketingStyle::Parentheses,
+                        // PredictsInitObjectField(
+                        TSRef<CExprIdentifierFunction>::New(*PredictsInitObjectField, PredictsInitObjectFieldType),
+
+                        TSRef<CExprMakeTuple>::New()
+                        //                         SelfID,
+                        .Map(&CExprMakeTuple::AppendSubExpr, SelfID)
+                        //                         "FieldName",
+                        .Map(&CExprMakeTuple::AppendSubExpr,
+                             TSRef<CExprString>::New(CUTF8String("%s", DataField->_DataMember->AsNameCString()))
+                             .Map(&CExpressionBase::SetResultType, _Program->_stringAlias->GetType()))
+                        //                         Self.Field
+                        .Map(&CExprMakeTuple::AppendSubExpr,
+                             TSRef<CExprReferenceToValue>::New(
+                                 TSRef<CExprPointerToReference>::New(
+                                     TSRef<CExprIdentifierData>::New(*_Program, *DataField->_DataMember, TSRef<CExprSelf>::New(Class))))
+                             .Map(&CExpressionBase::SetResultType,
+                                  SemanticTypeUtils::RemovePointer(DataField->_DataMember->GetType(), ETypePolarity::Positive)))
+
+                        .Map(&CExpressionBase::SetResultType,
+                             &_Program->GetOrCreateTupleType({
+                                     &_Program->_anyType,
+                                     _Program->_stringAlias->GetType(),
+                                     SemanticTypeUtils::RemovePointer(DataField->_DataMember->GetType(), ETypePolarity::Positive)})))
+                    .Map(&CExpressionBase::SetResultType, &_Program->_voidType)
+                    .Map(&CExprInvocation::SetResolvedCalleeType, PredictsInitObjectFieldType)
+                );
+            }
+        }
+
+        ClassAst->AppendMember(ClassBlockClause.AsRef());
+        _Program->_PredictsClasses.Insert(Class);
+    }
+
     //-------------------------------------------------------------------------------------------------
     // Process a class
     void AnalyzeClass(CClass* Class, const TSRef<CExprClassDefinition>& DefinitionAst, const SExprCtx& ExprCtx, EStructOrClass StructOrClass)
@@ -4943,6 +5070,7 @@ private:
                 }
 
 				ValidateClassUniqueAttribute(Class, DefinitionAst);
+
                 TrySynthesizePropertyChangedInterfaceVarOnChangeHooks(Class, DefinitionAst, ExprCtx, StructOrClass);
             });
         }
@@ -5793,6 +5921,93 @@ private:
         ProfileBlockAst->SetResultType(ProfileBlockAst->Expr()->GetResultType(*_Program));
 
         return Move(ProfileBlockAst);
+    }
+
+    TSRef<CExpressionBase> AnalyzeMacroCall_Dictate(CExprMacroCall& MacroCallAst, const SExprCtx& ExprCtx)
+    {
+        // we rewrite `dictate { BODY }` to:
+        //
+        // block:
+        //   (/Verse.org/Predicts:)Dictate()
+        //   BODY
+        //
+
+        if (!ValidateMacroForm<ESimpleMacroForm::m1>(MacroCallAst))
+        {
+            AppendGlitch(MacroCallAst,
+                         EDiagnostic::ErrSemantic_MalformedMacro,
+                         "Malformed `dictate` macro invocation. Expected: `dictate { Code ... }`.");
+            return ReplaceMapping(MacroCallAst, TSRef<CExprError>::New());
+        }
+
+        const Verse::Vst::Node* MacroVSTNode = MacroCallAst.GetMappedVstNode();
+        auto&& MapVSTNodeTo = [MacroVSTNode](TSPtr<CExpressionBase> Expr)
+        {
+            if (!MacroVSTNode)
+            {
+                return;
+            }
+            Expr->SetNonReciprocalMappedVstNode(MacroVSTNode);
+            MacroVSTNode->AddMapping(Expr);
+        };
+
+        TSPtr<CExprCodeBlock> Result = MakeCodeBlock();
+        TGuardValue<CScope*> ScopeGuard(_Context._Scope, Result->_AssociatedScope);
+        {
+            auto* DictateFunc = _Program->FindDefinitionByVersePath<CFunction>("/Verse.org/Predicts/Dictate");
+            if (!ULANG_ENSURE(DictateFunc))
+            {
+                AppendGlitch(MacroCallAst,
+                             EDiagnostic::ErrSemantic_Internal,
+                             "Unable to find /Verse.org/Predicts/Dictate."
+                             "This can happen when the Verse standard library doesn't load properly. "
+                             "Does your project have any stale temporary files?");
+                return ReplaceMapping(MacroCallAst, TSRef<CExprError>::New());
+            }
+
+            {
+                auto Callee = TSRef<CExprIdentifierFunction>::New(*DictateFunc, DictateFunc->_Signature.GetFunctionType());
+                TSRef<CExpressionBase> DictateCall = TSRef<CExprInvocation>::New(
+                  CExprInvocation::EBracketingStyle::Parentheses,
+                  Move(Callee),
+                  TSRef<CExprMakeTuple>::New()
+                );
+
+                MapVSTNodeTo(DictateCall);
+                DictateCall = AnalyzeInPlace(DictateCall,
+                                             &CSemanticAnalyzerImpl::AnalyzeExpressionAst,
+                                             ExprCtx,
+                                             SExprArgs{});
+                Result->AppendSubExpr(DictateCall);
+            }
+
+            {
+                // `dictate` removes <predicts>
+                SEffectSet AllowedEffects = ExprCtx.AllowedEffects & ~EffectSets::Predicts;
+                if (ExprCtx.ResultContext == ResultIsSpawned)
+                {
+                    AllowedEffects |= EEffect::suspends;
+                }
+                else if (!ExprCtx.AllowedEffects[EEffect::suspends])
+                {
+                    AppendGlitch(MacroCallAst,
+                                 EDiagnostic::ErrSemantic_EffectNotAllowed,
+                                 "The `dictate` macro can only be called from <suspends> code, or using `spawn { dictate { ... }; ... }`.");
+                    return ReplaceMapping(MacroCallAst, TSRef<CExprError>::New());
+                }
+
+                TSPtr<CExpressionBase> Body = AnalyzeMacroClauseAsCodeBlock(
+                    MacroCallAst.Clauses()[0],
+                    MacroCallAst.GetMappedVstNode(),
+                    ExprCtx.With(AllowedEffects)
+                );
+                MapVSTNodeTo(Body);
+
+                Result->AppendSubExpr(Body);
+            }
+        }
+
+        return Result.AsRef();
     }
 
     //-------------------------------------------------------------------------------------------------
@@ -10262,6 +10477,73 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
+    enum class EPredictsVarAccess { Read, Write };
+    TSRef<CExpressionBase> SynthesizePredictsVarAccess(EPredictsVarAccess AccessType,
+                                                       TSPtr<CExpressionBase> Context,
+                                                       const CDataDefinition* DataDefinition)
+    {
+        DataDefinition = DataDefinition->GetPrototypeDefinition();
+        ULANG_ASSERT(DataDefinition->CanBeAccessedFromPredicts());
+
+        {
+            CClassDefinition* EnclosingClass = SemanticTypeUtils::EnclosingClassOfDataDefinition(DataDefinition);
+            ULANG_ASSERT(EnclosingClass);
+            SynthesizePredictsInitCode(EnclosingClass, EnclosingClass->GetAstNode(), SExprCtx{});
+        }
+
+        ULANG_ASSERT(_Context._Scope);
+        CFunction* CurrentFunction = const_cast<CFunction*>(_Context._Function);
+        ULANG_ASSERT(CurrentFunction);
+
+        const CTypeBase* VarPosValueType = SemanticTypeUtils::RemovePointer(DataDefinition->GetType(), ETypePolarity::Positive);
+        const CTypeBase* VarNegValueType = SemanticTypeUtils::RemovePointer(DataDefinition->GetType(), ETypePolarity::Negative);
+        const CTypeBase* VarRefType = &_Program->GetOrCreateReferenceType(VarNegValueType, VarPosValueType);
+
+        const CTupleType& ArgsType =
+            _Program->GetOrCreateTupleType({&_Program->_anyType, _Program->_stringAlias->GetType()});
+
+        const bool bIsRead = AccessType == EPredictsVarAccess::Read;
+
+        const CTypeBase* VarAccessType = bIsRead ? VarPosValueType : VarRefType;
+        const CFunction* VarAccessFunc =
+            bIsRead ? _Program->_PredictsGetDataValue : _Program->_PredictsGetDataRef;
+        const CFunctionType& VarAccessFuncType = _Program->GetOrCreateFunctionType(
+            ArgsType,
+            *VarAccessType,
+            EffectSets::Converges,
+            {},
+            true // implicitly specialized
+        );
+
+        TSPtr<CExpressionBase> SelfID = Context;
+        if (!SelfID)
+        {
+            ULANG_ASSERT(_Context._Self);
+            SelfID = TSRef<CExprSelf>::New(_Context._Self);
+        }
+
+        return
+            // PredictsGetData[Value, Ref](SelfID, "FieldName")
+            TSRef<CExprInvocation>::New(
+                CExprInvocation::EBracketingStyle::Parentheses,
+
+                // callee: PredictsGetDataValue
+                TSRef<CExprIdentifierFunction>::New(*VarAccessFunc, &VarAccessFuncType),
+
+                TSRef<CExprMakeTuple>::New()
+                // arg 1: SelfID,
+                .Map(&CExprMakeTuple::AppendSubExpr, SelfID)
+                // arg 2: "FieldName"
+                .Map(&CExprMakeTuple::AppendSubExpr,
+                     TSRef<CExprString>::New(DataDefinition->AsNameStringView())
+                     .Map(&CExpressionBase::SetResultType, _Program->_stringAlias->GetType()))
+                .Map(&CExpressionBase::SetResultType, &ArgsType)
+            )
+            .Map(&CExpressionBase::SetResultType, VarAccessType)
+            .Map(&CExprInvocation::SetResolvedCalleeType, &VarAccessFuncType);
+    }
+
+    //-------------------------------------------------------------------------------------------------
     TSPtr<CExpressionBase> ResolveIdentifierToDefinition(
         CExprIdentifierUnresolved& Identifier,
         bool bIsExtensionField,
@@ -10508,6 +10790,21 @@ private:
                 Move(Context),
                 Move(Qualifier)));
 
+            bool bIsPredictsAccess =
+                _Context._Function
+                && DataDefinition->GetPrototypeDefinition()->CanBeAccessedFromPredicts()
+                && SemanticTypeUtils::EnclosingClassOfDataDefinition(DataDefinition->GetPrototypeDefinition());
+
+            if (!DataDefinition->GetPrototypeDefinition()->CanBeAccessedFromPredicts()
+                && ExprCtx.AllowedEffects[EEffect::predicts]
+                && SemanticTypeUtils::EnclosingClassOfDataDefinition(DataDefinition->GetPrototypeDefinition()))
+            {
+                AppendGlitch(*Result,
+                             EDiagnostic::ErrSemantic_Inaccessible,
+                             "Non-<predicts> class data members may only be accessed from this code using the `dictate` macro, "
+                             "e.g. dictate { DoStuff(SomeVar); ... }.");
+            }
+
             if (DataDefinition->IsVar())
             {
                 TSRef<CExpressionBase> IdentifierData = Result;
@@ -10515,11 +10812,21 @@ private:
                 if (ExprCtx.ReferenceableContext == NotInReferenceableContext
                     || !DataDefinition->IsVarWritableFrom(*_Context._Scope))
                 {
+                    if (bIsPredictsAccess)
+                    {
+                        Result = ReplaceMapping(*Result,
+                                                SynthesizePredictsVarAccess(EPredictsVarAccess::Read,
+                                                                            IdentifierContext,
+                                                                            DataDefinition));
+                    }
+                    else
+                    {
                     TSRef<CExpressionBase> PointerToReference = Result;
 
                     RequireEffects(*IdentifierData, EffectSets::Reads, ExprCtx.AllowedEffects, "mutable data read");
 
                     Result = ReplaceMapping(*PointerToReference, TSRef<CExprReferenceToValue>::New(Move(Result)));
+
                     EnqueueDeferredTask(Deferred_Type, [this, DataDefinition, Result, PointerToReference]
                     {
                         if (DataDefinition->GetType())
@@ -10530,11 +10837,22 @@ private:
                         }
                         else
                         {
-                            AppendGlitch(*PointerToReference, EDiagnostic::ErrSemantic_Unimplemented, "Can't access a data definition's value from a preceding expression.");
+                                AppendGlitch(*PointerToReference,
+                                             EDiagnostic::ErrSemantic_Unimplemented,
+                                             "Can't access a data definition's value from a preceding expression.");
                             Result->SetResultType(_Program->GetDefaultUnknownType());
                         }
                     });
                 }
+                }
+                else if (ExprCtx.ReferenceableContext == InReferenceableContext && bIsPredictsAccess)
+                {
+                    Result = ReplaceMapping(*Result,
+                                            SynthesizePredictsVarAccess(EPredictsVarAccess::Write,
+                                                                        IdentifierContext,
+                                                                        DataDefinition));
+                }
+
                 if (DataDefinition->_EnclosingScope.GetLogicalScope().GetKind() == CScope::EKind::Module
                     && ExprArgs.ReadWriteContext != EReadWriteContext::Partial)
                 {
@@ -10543,6 +10861,13 @@ private:
                         EDiagnostic::ErrSemantic_Unimplemented,
                         "Module-scoped `var` may only be partially read or written, e.g. `ModuleVar[Player]` or `set ModuleVar[Player] = ...`.");
                 }
+            }
+            else if (!DataDefinition->IsVar() && bIsPredictsAccess)
+            {
+                Result = ReplaceMapping(*Result,
+                                        SynthesizePredictsVarAccess(EPredictsVarAccess::Read,
+                                                                    IdentifierContext,
+                                                                    DataDefinition));
             }
             else
             {
@@ -11045,7 +11370,8 @@ private:
             || Identifier._Symbol == _InnateMacros._sync
             || Identifier._Symbol == _InnateMacros._struct
             || Identifier._Symbol == _InnateMacros._using
-            || (Identifier._Symbol == _InnateMacros._profile && VerseFN::UploadedAtFNVersion::EnableProfileMacro(_Context._Package->_UploadedAtFNVersion)))
+            || (Identifier._Symbol == _InnateMacros._profile && VerseFN::UploadedAtFNVersion::EnableProfileMacro(_Context._Package->_UploadedAtFNVersion))
+            || Identifier._Symbol == _InnateMacros._dictate)
         {
             if (ExprCtx.ResultContext != ResultIsCalledAsMacro)
             {
@@ -12722,6 +13048,26 @@ private:
         {
             AllowedEffects |= EEffect::suspends;
         }
+
+        if (FunctionType->GetEffects()[EEffect::predicts] && _Context._ClassBlockClause)
+        {
+            AppendGlitch(*Invocation,
+                         EDiagnostic::ErrSemantic_Unimplemented,
+                         "<predicts> functions cannot be called from class-scoped `block:` clauses yet.");
+        }
+        
+        if (ExprCtx.AllowedEffects[EEffect::predicts] && !FunctionType->CanBeCalledFromPredicts())
+        {
+            AppendGlitch(
+                *Invocation,
+                EDiagnostic::ErrSemantic_EffectNotAllowed,
+                "This code can only call non-<predicts> functions using the `dictate` macro, e.g. `dictate { MyFunc(); ... }`.");
+        }
+        else if (FunctionType->GetEffects()[EEffect::predicts])
+        {
+            AllowedEffects |= EEffect::predicts;
+        }
+
 
         RequireEffects(*Invocation, FunctionType->GetEffects(), AllowedEffects, "invocation calls a function that");
 
@@ -15143,6 +15489,7 @@ private:
                 else if (MacroName == _InnateMacros._type     ) { return AnalyzeMacroCall_Type(*MacroCallAst, ExprCtx); }
                 else if (MacroName == _InnateMacros._using    ) { return AnalyzeMacroCall_Using(*MacroCallAst, ExprCtx); }
                 else if (MacroName == _InnateMacros._profile  ) { return AnalyzeMacroCall_Profile(*MacroCallAst, ExprCtx); }
+                else if (MacroName == _InnateMacros._dictate  ) { return AnalyzeMacroCall_Dictate(*MacroCallAst, ExprCtx); }
                 else
                 {
                     ULANG_ERRORF("Unhandled built-in macro: %s", MacroName.AsCString());
@@ -16168,7 +16515,9 @@ private:
                         // e.g. x=5
                         //      msg="Hello, World"
                         CTypeBase const* RhsType = DataDefAst->Value()->GetResultType(*_Program);
+
                         DataDefAst->_DataMember->_NegativeType = &_Program->_anyType;
+
                         DataDefAst->_DataMember->SetType(RhsType);
                         DataDefAst->SetResultType(RhsType);
                         DataDefAst->Element()->SetResultType(RhsType);
@@ -16274,6 +16623,75 @@ private:
                 }
                 DataDefAst->_DataMember->_OptionalAccessors = Move(Accessors);
             }
+
+            if (DataDefAst->_DataMember->GetPrototypeDefinition()->HasPredictsAttribute())
+            {
+                if (DataDefAst->_DataMember->HasAttributeClass(_Program->_overrideClass, *_Program))
+                {
+                    AppendGlitch(*DataDefAst,
+                                 EDiagnostic::ErrSemantic_Unimplemented,
+                                 "<override> cannot be used with <predicts> yet.");
+                    return;
+                }
+
+                if (DataDefAst->_DataMember->IsNative())
+                {
+                    AppendGlitch(*DataDefAst,
+                                 EDiagnostic::ErrSemantic_Unimplemented,
+                                 "<native> cannot be used with <predicts> yet.");
+                    return;
+                }
+
+                {
+                    const CTypeBase* DataType =
+                        SemanticTypeUtils::RemovePointer(&DataDefAst->_DataMember->GetType()->GetNormalType(),
+                                                         ETypePolarity::Positive);
+                    if (!DataType->CanBePredictsVarDataType())
+                    {
+                        AppendGlitch(*DataDefAst,
+                                     EDiagnostic::ErrSemantic_Unimplemented,
+                                     CUTF8String("<predicts> data members of type `%s` are not supported yet.",
+                                                 DataType->AsCode().AsCString()));
+                        return;
+                    }
+                }
+
+                if (DataDefAst->_DataMember->_OptionalAccessors)
+                {
+                    AppendGlitch(*DataDefAst,
+                                 EDiagnostic::ErrSemantic_AttributeNotAllowed,
+                                 CUTF8String("<predicts> cannot be used with <getter(...)><setter(...)>."));
+                    return;
+                }
+
+                if (CScope::EKind::Class != DataDefAst->_DataMember->_EnclosingScope.GetKind())
+                {
+                    AppendGlitch(*DataDefAst,
+                                 EDiagnostic::ErrSemantic_AttributeNotAllowed,
+                                 CUTF8String("The <predicts> attribute cannot be used with this data field; it can only be used "
+                                             "with data fields that are class members."));
+                    return;
+                }
+                else
+                {
+                    auto* Class = &static_cast<const CClass&>(DataDefAst->_DataMember->_EnclosingScope);
+                    if (Class->IsParametric())
+                    {
+                        AppendGlitch(*DataDefAst,
+                                     EDiagnostic::ErrSemantic_AttributeNotAllowed,
+                                     CUTF8String("Parametric classes cannot have <predicts> data members."));
+                        return;
+                    }
+                    if (Class->IsStruct())
+                    {
+                        AppendGlitch(*DataDefAst,
+                                     EDiagnostic::ErrSemantic_AttributeNotAllowed,
+                                     CUTF8String("Structs cannot have <predicts> data members."));
+                        return;
+                    }
+                }
+            }
+
 
             // Fetch @editable class, if it's available
             const CClass* EditableAttrClass = _Program->_editable.Get();
@@ -17029,6 +17447,7 @@ private:
         const CTypeBase* DataType = Value->GetResultType(*_Program);
         Definition->_NegativeType = &_Program->_anyType;
         Definition->SetType(DataType);
+        Definition->SetHasInitializer();
         DefinitionAst->SetResultType(DataType);
         Element->SetResultType(DataType);
 
@@ -18512,6 +18931,7 @@ private:
         , _using(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Using)))
         , _scoped(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Scoped)))
         , _profile(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Profile)))
+        , _dictate(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Dictate)))
         {}
         
         CSymbol _array;
@@ -18539,6 +18959,7 @@ private:
         CSymbol _using;
         CSymbol _scoped;
         CSymbol _profile;
+        CSymbol _dictate;
     } _InnateMacros;
 
     TArray<CSymbol> _NamesReservedForFuture;

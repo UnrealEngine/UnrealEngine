@@ -143,6 +143,9 @@ public:
     SClassVarAccessorFunctions _OptionalAccessors;
     bool CanHaveCustomAccessors() const;
 
+    bool HasPredictsAttribute() const;
+    bool CanBeAccessedFromPredicts() const;
+
 private:
     TOptional<SAccessLevel> _VarAccessLevel;
     const CTypeBase* _Type{nullptr};

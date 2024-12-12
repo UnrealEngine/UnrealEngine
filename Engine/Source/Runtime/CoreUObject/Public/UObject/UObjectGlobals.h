@@ -1195,6 +1195,7 @@ enum class EObjectInitializerOptions
 	None							= 0,
 	CopyTransientsFromClassDefaults = 1 << 0, // copy transient from the class defaults instead of the pass in archetype ptr
 	InitializeProperties			= 1 << 1, // initialize property values with the archetype values
+	SkipPostConstructInit     = 1 << 2
 };
 ENUM_CLASS_FLAGS(EObjectInitializerOptions)
 
@@ -1623,6 +1624,7 @@ private:
 	bool bCopyTransientsFromClassDefaults;
 	/**  If true, initialize the properties **/
 	bool bShouldInitializePropsFromArchetype;
+	bool bShouldSkipPostConstructInit{false};
 	/**  Only true until ObjectInitializer has not reached the base UObject class */
 	bool bSubobjectClassInitializationAllowed = true;
 #if USE_CIRCULAR_DEPENDENCY_LOAD_DEFERRING

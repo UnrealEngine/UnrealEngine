@@ -30,6 +30,7 @@ using ::GetTypeHash;
 	v(Object)                            \
 	v(Function)                          \
 	v(Option)                            \
+	v(Reference)                         \
 	v(Array)                             \
 	v(Map)                               \
 	v(Tuple)                             \
