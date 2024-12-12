@@ -89,7 +89,7 @@ FCandidateLightSample UnpackCandidateLightSample(uint PackedSample)
 {
 	FCandidateLightSample LightSample;
 	LightSample.LocalLightIndex = PackedSample & 0xFFFF;
-	LightSample.bLightWasVisible = (LightSample.bLightWasVisible & (1U << 31)) != 0;
+	LightSample.bLightWasVisible = (PackedSample & (1U << 31)) != 0;
 	LightSample.Weight = f16tof32((PackedSample >> 16) & 0x7FFF);
 	return LightSample;
 }
