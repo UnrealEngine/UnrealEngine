@@ -53,12 +53,12 @@ FRigVMExternalVariable RigVMTypeUtils::ExternalVariableFromPinType(const FName& 
 
 	if (InPinType.PinCategory == UEdGraphSchema_K2::PC_Boolean)
 	{
-		ExternalVariable.TypeName = TypeName::Bool;
+		ExternalVariable.TypeName = BoolTypeName;
 		ExternalVariable.Size = sizeof(bool);
 	}
 	else if (InPinType.PinCategory == UEdGraphSchema_K2::PC_Int)
 	{
-		ExternalVariable.TypeName = TypeName::Int32;
+		ExternalVariable.TypeName = Int32TypeName;
 		ExternalVariable.Size = sizeof(int32);
 	}
 	else if (InPinType.PinCategory == UEdGraphSchema_K2::PC_Enum ||
@@ -71,7 +71,7 @@ FRigVMExternalVariable RigVMTypeUtils::ExternalVariableFromPinType(const FName& 
 		}
 		else
 		{
-			ExternalVariable.TypeName = TypeName::UInt8;
+			ExternalVariable.TypeName = UInt8TypeName;
 		}
 		ExternalVariable.Size = sizeof(uint8);
 	}
@@ -79,12 +79,12 @@ FRigVMExternalVariable RigVMTypeUtils::ExternalVariableFromPinType(const FName& 
 	{
 		if (InPinType.PinSubCategory == UEdGraphSchema_K2::PC_Float)
 		{
-			ExternalVariable.TypeName = TypeName::Float;
+			ExternalVariable.TypeName = FloatTypeName;
 			ExternalVariable.Size = sizeof(float);
 		}
 		else if (InPinType.PinSubCategory == UEdGraphSchema_K2::PC_Double)
 		{
-			ExternalVariable.TypeName = TypeName::Double;
+			ExternalVariable.TypeName = DoubleTypeName;
 			ExternalVariable.Size = sizeof(double);
 		}
 		else
@@ -94,17 +94,17 @@ FRigVMExternalVariable RigVMTypeUtils::ExternalVariableFromPinType(const FName& 
 	}
 	else if (InPinType.PinCategory == UEdGraphSchema_K2::PC_Name)
 	{
-		ExternalVariable.TypeName = TypeName::FName;
+		ExternalVariable.TypeName = FNameTypeName;
 		ExternalVariable.Size = sizeof(FName);
 	}
 	else if (InPinType.PinCategory == UEdGraphSchema_K2::PC_String)
 	{
-		ExternalVariable.TypeName = TypeName::FString;
+		ExternalVariable.TypeName = FStringTypeName;
 		ExternalVariable.Size = sizeof(FString);
 	}
 	else if (InPinType.PinCategory == UEdGraphSchema_K2::PC_Text)
 	{
-		ExternalVariable.TypeName = TypeName::FText;
+		ExternalVariable.TypeName = FTextTypeName;
 		ExternalVariable.Size = sizeof(FText);
 	}
 	else if (InPinType.PinCategory == UEdGraphSchema_K2::PC_Struct)
@@ -148,37 +148,37 @@ FRigVMExternalVariable RigVMTypeUtils::ExternalVariableFromCPPTypePath(const FNa
 		CPPTypePath = BaseTypeFromArrayType(CPPTypePath);
 	}
 
-	if (CPPTypePath == TypeString::Bool)
+	if (CPPTypePath == BoolType)
 	{
 		Variable.TypeName = *CPPTypePath;
 		Variable.Size = sizeof(bool);
 	}
-	else if (CPPTypePath == TypeString::Float)
+	else if (CPPTypePath == FloatType)
 	{
 		Variable.TypeName = *CPPTypePath;
 		Variable.Size = sizeof(float);
 	}
-	else if (CPPTypePath == TypeString::Double)
+	else if (CPPTypePath == DoubleType)
 	{
 		Variable.TypeName = *CPPTypePath;
 		Variable.Size = sizeof(double);
 	}
-	else if (CPPTypePath == TypeString::Int32)
+	else if (CPPTypePath == Int32Type)
 	{
 		Variable.TypeName = *CPPTypePath;
 		Variable.Size = sizeof(int32);
 	}
-	else if (CPPTypePath == TypeString::FString)
+	else if (CPPTypePath == FStringType)
 	{
 		Variable.TypeName = *CPPTypePath;
 		Variable.Size = sizeof(FString);
 	}
-	else if (CPPTypePath == TypeString::FName)
+	else if (CPPTypePath == FNameType)
 	{
 		Variable.TypeName = *CPPTypePath;
 		Variable.Size = sizeof(FName);
 	}
-	else if (CPPTypePath == TypeString::FText)
+	else if (CPPTypePath == FTextType)
 	{
 		Variable.TypeName = *CPPTypePath;
 		Variable.Size = sizeof(FText);
@@ -222,37 +222,37 @@ FRigVMExternalVariable RigVMTypeUtils::ExternalVariableFromCPPType(const FName& 
 		CPPType = BaseTypeFromArrayType(CPPType);
 	}
 
-	if (CPPType == TypeString::Bool)
+	if (CPPType == BoolType)
 	{
 		Variable.TypeName = *CPPType;
 		Variable.Size = sizeof(bool);
 	}
-	else if (CPPType == TypeString::Float)
+	else if (CPPType == FloatType)
 	{
 		Variable.TypeName = *CPPType;
 		Variable.Size = sizeof(float);
 	}
-	else if (CPPType == TypeString::Double)
+	else if (CPPType == DoubleType)
 	{
 		Variable.TypeName = *CPPType;
 		Variable.Size = sizeof(double);
 	}
-	else if (CPPType == TypeString::Int32)
+	else if (CPPType == Int32Type)
 	{
 		Variable.TypeName = *CPPType;
 		Variable.Size = sizeof(int32);
 	}
-	else if (CPPType == TypeString::FString)
+	else if (CPPType == FStringType)
 	{
 		Variable.TypeName = *CPPType;
 		Variable.Size = sizeof(FString);
 	}
-	else if (CPPType == TypeString::FName)
+	else if (CPPType == FNameType)
 	{
 		Variable.TypeName = *CPPType;
 		Variable.Size = sizeof(FName);
 	}
-	else if (CPPType == TypeString::FText)
+	else if (CPPType == FTextType)
 	{
 		Variable.TypeName = *CPPType;
 		Variable.Size = sizeof(FText);

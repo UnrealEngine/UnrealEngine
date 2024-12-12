@@ -144,20 +144,20 @@ FRigVMPropertyDescription::FRigVMPropertyDescription(const FProperty* InProperty
 		CPPType = Property->GetCPPType(&ExtendedType);
 		CPPType += ExtendedType;
 
-		if(CPPType == RigVMTypeUtils::TypeString::UInt8)
+		if(CPPType == RigVMTypeUtils::UInt8Type)
 		{
 			if(CastField<FBoolProperty>(Property))
 			{
-				CPPType = RigVMTypeUtils::TypeString::Bool;
+				CPPType = RigVMTypeUtils::BoolType;
 			}
 		}
-		else if(CPPType == RigVMTypeUtils::TypeString::UInt8Array)
+		else if(CPPType == RigVMTypeUtils::UInt8ArrayType)
 		{
 			if(const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property))
 			{
 				if(CastField<FBoolProperty>(ArrayProperty->Inner))
 				{
-					CPPType = RigVMTypeUtils::TypeString::BoolArray;
+					CPPType = RigVMTypeUtils::BoolArrayType;
 				}
 			}
 		}
@@ -781,40 +781,36 @@ FProperty* URigVMMemoryStorageGeneratorClass::AddProperty(URigVMMemoryStorageGen
 			static const FString IntString = TEXT("int");
 
 			const FString BaseCPPType = InProperty.GetTailCPPType();
-			if(BaseCPPType.Equals(RigVMTypeUtils::TypeString::Bool, ESearchCase::IgnoreCase))
+			if(BaseCPPType.Equals(RigVMTypeUtils::BoolType, ESearchCase::IgnoreCase))
 			{
 				FBoolProperty* BoolProperty = new FBoolProperty(PropertyOwner, InProperty.Name, RF_Public); 
 				BoolProperty->SetBoolSize(sizeof(bool), true);
 				(*ValuePropertyPtr) = BoolProperty;
 			}
-			else if(BaseCPPType.Equals(RigVMTypeUtils::TypeString::Int32, ESearchCase::IgnoreCase) ||
+			else if(BaseCPPType.Equals(RigVMTypeUtils::Int32Type, ESearchCase::IgnoreCase) ||
 				BaseCPPType.Equals(IntString, ESearchCase::IgnoreCase))
 			{
 				(*ValuePropertyPtr) = new FIntProperty(PropertyOwner, InProperty.Name, RF_Public);;
 			}
-			else if(BaseCPPType.Equals(RigVMTypeUtils::TypeString::UInt32, ESearchCase::IgnoreCase))
+			else if(BaseCPPType.Equals(RigVMTypeUtils::UInt32Type, ESearchCase::IgnoreCase))
 			{
 				(*ValuePropertyPtr) = new FUInt32Property(PropertyOwner, InProperty.Name, RF_Public);;
 			}
-			else if(BaseCPPType.Equals(RigVMTypeUtils::TypeString::Float, ESearchCase::IgnoreCase))
+			else if(BaseCPPType.Equals(RigVMTypeUtils::FloatType, ESearchCase::IgnoreCase))
 			{
 				(*ValuePropertyPtr) = new FFloatProperty(PropertyOwner, InProperty.Name, RF_Public);;
 			}
-			else if(BaseCPPType.Equals(RigVMTypeUtils::TypeString::Double, ESearchCase::IgnoreCase))
+			else if(BaseCPPType.Equals(RigVMTypeUtils::DoubleType, ESearchCase::IgnoreCase))
 			{
 				(*ValuePropertyPtr) = new FDoubleProperty(PropertyOwner, InProperty.Name, RF_Public);;
 			}
-			else if(BaseCPPType.Equals(RigVMTypeUtils::TypeString::FString, ESearchCase::IgnoreCase))
+			else if(BaseCPPType.Equals(RigVMTypeUtils::FStringType, ESearchCase::IgnoreCase))
 			{
 				(*ValuePropertyPtr) = new FStrProperty(PropertyOwner, InProperty.Name, RF_Public);;
 			}
-			else if(BaseCPPType.Equals(RigVMTypeUtils::TypeString::FName, ESearchCase::IgnoreCase))
+			else if(BaseCPPType.Equals(RigVMTypeUtils::FNameType, ESearchCase::IgnoreCase))
 			{
 				(*ValuePropertyPtr) = new FNameProperty(PropertyOwner, InProperty.Name, RF_Public);;
-			}
-			else if(BaseCPPType.Equals(RigVMTypeUtils::TypeString::FText, ESearchCase::IgnoreCase))
-			{
-				(*ValuePropertyPtr) = new FTextProperty(PropertyOwner, InProperty.Name, RF_Public);;
 			}
 			else
 			{

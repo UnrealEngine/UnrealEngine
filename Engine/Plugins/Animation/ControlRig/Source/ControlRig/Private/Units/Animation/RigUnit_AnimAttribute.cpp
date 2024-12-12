@@ -32,9 +32,9 @@ bool FRigDispatch_AnimAttributeBase::IsTypeSupported(const TRigVMTypeIndex& InTy
 
 	// cpp type object can become invalid because users can choose to delete
 	// user defined structs
-	if (IsValid(InType.GetTypeObject()))
+	if (IsValid(InType.CPPTypeObject))
 	{
-		if (UScriptStruct* ScriptStruct = Cast<UScriptStruct>(InType.GetTypeObject()))
+		if (UScriptStruct* ScriptStruct = Cast<UScriptStruct>(InType.CPPTypeObject))
 		{
 			if (ScriptStruct->IsA<UUserDefinedStruct>())
 			{
@@ -291,9 +291,9 @@ FString FRigDispatch_AnimAttributeBase::GetNodeTitle(const FRigVMTemplateTypeMap
 			const FRigVMTemplateArgumentType& ValueType = FRigVMRegistry::Get().GetType(ValueTypeIndex);
 			FString ValueName;
 
-			if(ValueType.GetTypeObject())
+			if(ValueType.CPPTypeObject)
 			{
-				ValueName = ValueType.GetTypeObject()->GetName();
+				ValueName = ValueType.CPPTypeObject->GetName();
 			}
 			else
 			{
@@ -437,7 +437,7 @@ FRigVMFunctionPtr FRigDispatch_GetAnimAttribute::GetDispatchFunctionImpl(const F
 	
 	const FRigVMTemplateArgumentType& ValueType = Registry.GetType_NoLock(ValueTypeIndex);
 	
-	if (UScriptStruct* ScriptStruct = Cast<UScriptStruct>(ValueType.GetTypeObject()))
+	if (UScriptStruct* ScriptStruct = Cast<UScriptStruct>(ValueType.CPPTypeObject))
 	{
 		return &FRigDispatch_GetAnimAttribute::GetAnimAttributeDispatch;
 	}
@@ -526,7 +526,7 @@ FRigVMFunctionPtr FRigDispatch_SetAnimAttribute::GetDispatchFunctionImpl(const F
 	
 	const FRigVMTemplateArgumentType& ValueType = Registry.GetType_NoLock(ValueTypeIndex);
 	
-	if (UScriptStruct* ScriptStruct = Cast<UScriptStruct>(ValueType.GetTypeObject()))
+	if (UScriptStruct* ScriptStruct = Cast<UScriptStruct>(ValueType.CPPTypeObject))
 	{
 		return &FRigDispatch_SetAnimAttribute::SetAnimAttributeDispatch;
 	}

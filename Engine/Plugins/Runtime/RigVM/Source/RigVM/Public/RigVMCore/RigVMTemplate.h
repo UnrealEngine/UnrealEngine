@@ -12,7 +12,7 @@
 #include "Math/Color.h"
 #include "Misc/AssertionMacros.h"
 #include "RigVMFunction.h"
-#include "RigVMType.h"
+#include "RigVMTypeIndex.h"
 #include "RigVMTypeUtils.h"
 #include "UObject/Class.h"
 #include "UObject/NameTypes.h"
@@ -48,13 +48,18 @@ struct RIGVM_API FRigVMTemplateArgumentType
 {
 	GENERATED_BODY()
 
+	UPROPERTY()
+	FName CPPType;
+	
+	UPROPERTY()
+	TObjectPtr<UObject> CPPTypeObject; 
+
 	FRigVMTemplateArgumentType()
 		: CPPType(NAME_None)
 		, CPPTypeObject(nullptr)
 	{
 		CPPType = RigVMTypeUtils::GetWildCardCPPTypeName();
 		CPPTypeObject = RigVMTypeUtils::GetWildCardCPPTypeObject();
-		Type = FRigVMType(CPPType.ToString());
 	}
 
 	FRigVMTemplateArgumentType(const FName& InCPPType, UObject* InCPPTypeObject = nullptr);
@@ -63,46 +68,23 @@ struct RIGVM_API FRigVMTemplateArgumentType
 	: CPPType(*RigVMTypeUtils::CPPTypeFromObject(InClass, InClassArgType))
 	, CPPTypeObject(InClass)
 	{
-		Type = FRigVMType(CPPType.ToString());
 	}
 
 	FRigVMTemplateArgumentType(UScriptStruct* InScriptStruct)
 	: CPPType(*RigVMTypeUtils::GetUniqueStructTypeName(InScriptStruct))
 	, CPPTypeObject(InScriptStruct)
 	{
-		Type = FRigVMType(CPPType.ToString());
 	}
 
 	FRigVMTemplateArgumentType(UEnum* InEnum)
 	: CPPType(*RigVMTypeUtils::CPPTypeFromEnum(InEnum))
 	, CPPTypeObject(InEnum)
 	{
-		Type = FRigVMType(CPPType.ToString());
 	}
 
 	bool IsValid() const
 	{
-		return Type.IsValid();
-	}
-
-	FRigVMType GetType() const
-	{
-		return Type;
-	}
-
-	FString GetTypeString() const
-	{
-		return Type.ToString();
-	}
-	
-	FName GetTypeFName() const
-	{
-		return CPPType;
-	}
-
-	UObject* GetTypeObject() const
-	{
-		return CPPTypeObject.Get();
+		return !CPPType.IsNone();
 	}
 
 	static FRigVMTemplateArgumentType Array()
@@ -112,17 +94,17 @@ struct RIGVM_API FRigVMTemplateArgumentType
 
 	bool operator == (const FRigVMTemplateArgumentType& InOther) const
 	{
-		return Type == InOther.Type;
+		return CPPType == InOther.CPPType;
 	}
 
 	bool operator != (const FRigVMTemplateArgumentType& InOther) const
 	{
-		return Type != InOther.Type;
+		return CPPType != InOther.CPPType;
 	}
 
 	RIGVM_API friend FORCEINLINE uint32 GetTypeHash(const FRigVMTemplateArgumentType& InType)
 	{
-		return GetTypeHash(InType.Type);
+		return GetTypeHash(InType.CPPType.ToString());
 	}
 
 	FName GetCPPTypeObjectPath() const
@@ -137,45 +119,35 @@ struct RIGVM_API FRigVMTemplateArgumentType
 	bool IsWildCard() const
 	{
 		return CPPTypeObject == RigVMTypeUtils::GetWildCardCPPTypeObject() ||
-			Type.GetBaseType() == RigVMTypeUtils::GetWildCardCPPTypeName();
+			CPPType == RigVMTypeUtils::GetWildCardCPPTypeName() ||
+			CPPType == RigVMTypeUtils::GetWildCardArrayCPPTypeName();
 	}
 
 	bool IsArray() const
 	{
-		return Type.IsArray();
+		return RigVMTypeUtils::IsArrayType(CPPType.ToString());
 	}
 
 	FString GetBaseCPPType() const
 	{
-		return Type.GetBaseType().ToString();
+		if(IsArray())
+		{
+			return RigVMTypeUtils::BaseTypeFromArrayType(CPPType.ToString());
+		}
+		return CPPType.ToString();
 	}
 
 	FRigVMTemplateArgumentType& ConvertToArray() 
 	{
-		Type.ConvertToArray();
-		CPPType = *Type.ToString();
+		CPPType = *RigVMTypeUtils::ArrayTypeFromBaseType(CPPType.ToString());
 		return *this;
 	}
 
 	FRigVMTemplateArgumentType& ConvertToBaseElement() 
 	{
-		Type.ConvertToArrayElement();
-		CPPType = *Type.ToString();
+		CPPType = *RigVMTypeUtils::BaseTypeFromArrayType(CPPType.ToString());
 		return *this;
 	}
-
-private:
-	
-	UPROPERTY()
-	FRigVMType Type;
-
-	UPROPERTY()
-	FName CPPType;
-
-	UPROPERTY()
-	TObjectPtr<UObject> CPPTypeObject; 
-
-	friend struct FRigVMRegistry_NoLock;
 };
 
 /**

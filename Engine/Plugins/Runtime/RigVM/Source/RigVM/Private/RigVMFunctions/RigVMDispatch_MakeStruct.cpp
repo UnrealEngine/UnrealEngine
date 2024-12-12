@@ -44,7 +44,7 @@ FString FRigVMDispatch_MakeStruct::GetNodeTitle(const FRigVMTemplateTypeMap& InT
 			const FRigVMRegistry& Registry = FRigVMRegistry::Get();
 			if(!Registry.IsWildCardType(StructType))
 			{
-				if(const UScriptStruct* Struct = Cast<UScriptStruct>(Registry.GetType(StructType).GetTypeObject()))
+				if(UScriptStruct* Struct = Cast<UScriptStruct>(Registry.GetType(StructType).CPPTypeObject))
 				{
 					static constexpr TCHAR Format[] = TEXT("%s %s");
 					return FString::Printf(Format, *SuperNodeTitle, *Struct->GetName());
@@ -81,7 +81,7 @@ FString FRigVMDispatch_MakeStruct::GetKeywords() const
 	for(const TRigVMTypeIndex& StructTypeIndex : StructTypeIndices)
 	{
 		const FRigVMTemplateArgumentType& Type = Registry.GetType(StructTypeIndex);
-		if(const UScriptStruct* ScriptStruct = Cast<UScriptStruct>(Type.GetTypeObject()))
+		if(const UScriptStruct* ScriptStruct = Cast<UScriptStruct>(Type.CPPTypeObject))
 		{
 			static constexpr TCHAR Format[] = TEXT(",Make%s");
 			Keywords += FString::Printf(Format, *ScriptStruct->GetName());
@@ -132,7 +132,7 @@ FString FRigVMDispatch_BreakStruct::GetKeywords() const
 	for(const TRigVMTypeIndex& StructTypeIndex : StructTypeIndices)
 	{
 		const FRigVMTemplateArgumentType& Type = Registry.GetType(StructTypeIndex);
-		if(const UScriptStruct* ScriptStruct = Cast<UScriptStruct>(Type.GetTypeObject()))
+		if(const UScriptStruct* ScriptStruct = Cast<UScriptStruct>(Type.CPPTypeObject))
 		{
 			static constexpr TCHAR Format[] = TEXT(",Break%s");
 			Keywords += FString::Printf(Format, *ScriptStruct->GetName());

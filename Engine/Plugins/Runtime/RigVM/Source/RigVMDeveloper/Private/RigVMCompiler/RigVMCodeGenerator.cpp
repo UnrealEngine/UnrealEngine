@@ -358,7 +358,7 @@ FString FRigVMCodeGenerator::DumpProperties(const FRigVMExtendedExecuteContext& 
 					bUseConstExpr = false;
 				}
 
-				if (CPPType == RigVMTypeUtils::TypeString::FName || CPPType == RigVMTypeUtils::TypeString::FString)
+				if (CPPType == RigVMTypeUtils::FNameType || CPPType == RigVMTypeUtils::FStringType)
 				{
 					bUseConstExpr = false;
 				}
@@ -1754,9 +1754,9 @@ FString FRigVMCodeGenerator::GetOperandName(const FRigVMExtendedExecuteContext& 
 				FString ExtendedType;
 				FString CPPType = CurrentProperty->GetCPPType(&ExtendedType);
 				CPPType += ExtendedType;
-				if(CPPType == RigVMTypeUtils::TypeString::UInt8 && CastField<FBoolProperty>(CurrentProperty))
+				if(CPPType == RigVMTypeUtils::UInt8Type && CastField<FBoolProperty>(CurrentProperty))
 				{
-					CPPType = RigVMTypeUtils::TypeString::Bool;
+					CPPType = RigVMTypeUtils::BoolType;
 				}
 
 				SegmentPath = Format(RigVM_GetArrayElementSafeFormat, *CPPType, *SegmentPath, *Left);
@@ -1823,7 +1823,7 @@ FString FRigVMCodeGenerator::SanitizeName(const FString& InName, const FString& 
 		Name.ReplaceInline(RigVM_DoubleUnderscoreFormat, RigVM_SingleUnderscoreFormat);
 	}
 
-	if(CPPType == RigVMTypeUtils::TypeString::Bool && !Name.StartsWith(RigVM_BoolPropertyPrefix, ESearchCase::CaseSensitive))
+	if(CPPType == RigVMTypeUtils::BoolType && !Name.StartsWith(RigVM_BoolPropertyPrefix, ESearchCase::CaseSensitive))
 	{
 		Name = RigVM_BoolPropertyPrefix + Name;
 	}
@@ -1958,16 +1958,16 @@ FString FRigVMCodeGenerator::SanitizeValue(const FString& InValue, const FString
 			}
 		}
 
-		if (BaseCPPType == RigVMTypeUtils::TypeString::Bool)
+		if (BaseCPPType == RigVMTypeUtils::BoolType)
 		{
 			DefaultValue.ToLowerInline();
 		}
 
-		if (CPPType == RigVMTypeUtils::TypeString::FName || CPPType == RigVMTypeUtils::TypeString::FString)
+		if (CPPType == RigVMTypeUtils::FNameType || CPPType == RigVMTypeUtils::FStringType)
 		{
 			if(DefaultValue.IsEmpty())
 			{
-				if(CPPType == RigVMTypeUtils::TypeString::FName)
+				if(CPPType == RigVMTypeUtils::FNameType)
 				{
 					DefaultValue = RigVM_NameNoneFormat;
 				}
