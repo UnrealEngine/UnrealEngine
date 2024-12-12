@@ -128,6 +128,10 @@ bool FDataflowConnection::IsSafeToTryChangingType() const
 	{
 		return false;
 	}
+	if (bLockType)
+	{
+		return false;
+	}
 	if (IsConnected())
 	{
 		return false;

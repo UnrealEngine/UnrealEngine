@@ -1,0 +1,755 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Dataflow/DataflowMembersWidget.h"
+
+#include "Dataflow/DataflowAssetEditUtils.h"
+#include "Dataflow/DataflowEditor.h"
+#include "Dataflow/DataflowGraphEditor.h"
+#include "Dataflow/DataflowGraphSchemaAction.h"
+#include "Dataflow/DataflowInstance.h"
+#include "Dataflow/DataflowInstanceDetails.h"
+#include "Dataflow/DataflowObject.h"
+#include "Dataflow/DataflowVariablePaletteItem.h"
+#include "Dataflow/DataflowVariableNodes.h"
+#include "Editor/PropertyEditor/Private/PropertyNode.h"
+#include "Framework/Commands/UICommandList.h"
+#include "GraphActionNode.h"
+#include "IDetailsView.h"
+#include "IStructureDetailsView.h"
+#include "DetailsViewArgs.h"
+#include "PropertyEditorModule.h"
+#include "SGraphActionMenu.h"
+#include "Widgets/Input/SComboButton.h"
+#include "Widgets/Input/SSearchBox.h"
+#include "Widgets/SBoxPanel.h"
+
+#define LOCTEXT_NAMESPACE "SDataflowMembersWidget"
+
+/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+namespace UE::Dataflow::Private
+{
+	template<typename TActionType>
+	TActionType* CastActionTo(FEdGraphSchemaAction& InAction)
+	{
+		TActionType* TypedAction = nullptr;
+		if (InAction.GetTypeId() == TActionType::StaticGetTypeId())
+		{
+			TypedAction = static_cast<TActionType*>(&InAction);
+		}
+		return TypedAction;
+	}
+
+	template<typename TAction>
+	struct FMemberSection: public SDataflowMembersWidget::ISection
+	{
+		virtual ~FMemberSection() {}
+
+		virtual const FText& GetTitle() const { return Title; }
+		virtual const SDataflowMembersWidget::FButton* GetAddButton() const { return &AddButton; }
+
+		virtual bool CanRequestRename() const override { return true; }
+
+		// todo : when needed we should forward the methods to an action
+		virtual bool CanCopy() const override { return true; }
+		virtual bool CanPaste() const override { return true; }
+		virtual bool CanDuplicate() const override { return true; }
+		virtual bool CanDelete() const override { return true; }
+
+		virtual void OnCopy(FEdGraphSchemaAction& InAction) const
+		{
+			if (TAction* VariableAction = AsTypedAction(InAction))
+			{
+				VariableAction->CopyVariableToClipboard();
+			}
+		}
+		virtual void OnPaste(FEdGraphSchemaAction& InAction) const override
+		{
+			if (TAction* VariableAction = AsTypedAction(InAction))
+			{
+				VariableAction->PasteVariableFromClipboard();
+			}
+		}
+
+		virtual void OnDuplicate(FEdGraphSchemaAction& InAction) const override
+		{
+			if (TAction* VariableAction = AsTypedAction(InAction))
+			{
+				VariableAction->DuplicateVariable();
+			}
+		}
+
+		virtual void OnDelete(FEdGraphSchemaAction& InAction) const override
+		{
+			if (TAction* VariableAction = AsTypedAction(InAction))
+			{
+				VariableAction->DeleteVariable();
+			}
+		}
+
+		static TAction* AsTypedAction(FEdGraphSchemaAction& InAction)
+		{
+			return CastActionTo<TAction>(InAction);
+		}
+
+		FText Title;
+		SDataflowMembersWidget::FButton AddButton;
+	};
+
+	TSharedPtr<SDataflowMembersWidget::ISection> MakeVariablesSection()
+	{
+		using FVariablesSection = FMemberSection<FEdGraphSchemaAction_DataflowVariable>;
+		
+		TSharedPtr<FVariablesSection> VariablesSection = MakeShared<FVariablesSection>();
+
+		VariablesSection->Title = LOCTEXT("Variables", "Variables");
+		VariablesSection->AddButton = 
+		{
+			.Tooltip = LOCTEXT("AddNewVariable", "Add New Variable"),
+			.MetadataTag = TEXT("AddNewVariable"),
+			.Command = FDataflowEditorCommands::Get().AddNewVariable,
+		};
+		return VariablesSection;
+	}
+}
+
+/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void SDataflowMembersWidget::Construct(const FArguments& InArgs, TSharedPtr<SDataflowGraphEditor> InGraphEditor)
+{
+	GraphEditor = InGraphEditor;
+	CacheEditedAsset();
+
+	InitializeCommands();
+	InitializeSections();
+
+	// search box that applies to the entire widget
+	SAssignNew(FilterBox, SSearchBox)
+		.OnTextChanged(this, &SDataflowMembersWidget::OnFilterTextChanged);
+
+	// create the main action list piece of this widget
+	SAssignNew(GraphActionMenu, SGraphActionMenu, false)
+		.OnGetFilterText(this, &SDataflowMembersWidget::GetFilterText)
+		.OnCreateWidgetForAction(this, &SDataflowMembersWidget::OnCreateWidgetForAction)
+		.OnCollectAllActions(this, &SDataflowMembersWidget::CollectAllActions)
+		.OnCollectStaticSections(this, &SDataflowMembersWidget::CollectStaticSections)
+		.OnActionDragged(this, &SDataflowMembersWidget::OnActionDragged)
+		.OnActionDoubleClicked(this, &SDataflowMembersWidget::OnActionDoubleClicked)
+		.OnContextMenuOpening(this, &SDataflowMembersWidget::OnContextMenuOpening)
+		.OnCanRenameSelectedAction(this, &SDataflowMembersWidget::CanRequestRenameOnActionNode)
+		.OnGetSectionTitle(this, &SDataflowMembersWidget::OnGetSectionTitle)
+		.OnGetSectionWidget(this, &SDataflowMembersWidget::OnGetSectionWidget)
+		.OnActionMatchesName(this, &SDataflowMembersWidget::HandleActionMatchesName)
+		.DefaultRowExpanderBaseIndentLevel(1)
+		.AlphaSortItems(false)
+		.UseSectionStyling(true);
+
+	CreateVariableOverrideDetailView();
+
+	FMenuBuilder ViewOptions(true, nullptr);
+
+	// now piece together all the content for this widget
+	ChildSlot
+	[
+		SNew(SVerticalBox)
+
+		// top part 
+		// ( seach bar ) + ( view option menu )
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		[
+			SNew(SBorder)
+			.Padding(4.0f)
+			.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
+			[
+				SNew(SVerticalBox)
+
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				[ 
+					SNew(SHorizontalBox)
+
+					// search bar 
+					+ SHorizontalBox::Slot()
+					.FillWidth(1.0f)
+					.VAlign(VAlign_Center)
+					[
+						FilterBox.ToSharedRef()
+					]
+
+					// view option menu 
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.Padding(2, 0, 0, 0)
+					[
+						SNew(SComboButton)
+						.ContentPadding(0.0f)
+						.ComboButtonStyle(&FAppStyle::Get().GetWidgetStyle<FComboButtonStyle>("SimpleComboButton"))
+						.HasDownArrow(false)
+						.AddMetaData<FTagMetaData>(FTagMetaData(TEXT("ViewOptions")))
+						.ButtonContent()
+						[
+							SNew(SImage)
+							.ColorAndOpacity(FSlateColor::UseForeground())
+							.Image(FAppStyle::Get().GetBrush("Icons.Settings"))
+						]
+						.MenuContent()
+						[
+							ViewOptions.MakeWidget()
+						]
+					]
+				]
+			]
+		]
+
+		// actions organized by section ( variables only for now )
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		[
+			GraphActionMenu.ToSharedRef()
+		]
+
+		+ SVerticalBox::Slot()
+		.FillHeight(1.0f)
+		[
+			OverridesDetailsView->GetWidget().ToSharedRef()
+		]
+	];
+
+	FCoreUObjectDelegates::OnObjectPropertyChanged.AddRaw(this, &SDataflowMembersWidget::OnObjectPropertyChanged);
+}
+
+void SDataflowMembersWidget::CreateVariableOverrideDetailView()
+{
+	FDetailsViewArgs DetailsViewArgs;
+	{
+		DetailsViewArgs.bAllowSearch = false;
+		DetailsViewArgs.NameAreaSettings = FDetailsViewArgs::HideNameArea;
+		DetailsViewArgs.bHideSelectionTip = true;
+		DetailsViewArgs.DefaultsOnlyVisibility = EEditDefaultsOnlyNodeVisibility::Automatic;
+		DetailsViewArgs.bShowOptions = false;
+		DetailsViewArgs.bAllowMultipleTopLevelObjects = true;
+		DetailsViewArgs.bShowKeyablePropertiesOption = false;
+		DetailsViewArgs.bShowModifiedPropertiesOption = false;
+		DetailsViewArgs.bAllowFavoriteSystem = false;
+		DetailsViewArgs.bShowAnimatedPropertiesOption = false;
+	}
+
+	FStructureDetailsViewArgs StructureViewArgs;
+	{
+		StructureViewArgs.bShowObjects = true;
+		StructureViewArgs.bShowAssets = true;
+		StructureViewArgs.bShowClasses = true;
+		StructureViewArgs.bShowInterfaces = true;
+	}
+
+	FPropertyEditorModule& PropertyEditorModule = FModuleManager::Get().GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
+	OverridesDetailsView = PropertyEditorModule.CreateStructureDetailView(DetailsViewArgs, StructureViewArgs, nullptr);
+
+	auto MakeDataflowInstanceDetailCustomizationLambda = []()
+		{
+			constexpr bool bOnlyShowVariableOverrides = true;
+			return MakeShared<FDataflowInstanceDetailCustomization>(bOnlyShowVariableOverrides);
+		};
+	FOnGetDetailCustomizationInstance DataflowInstanceDetailsCustomizationInstance = FOnGetDetailCustomizationInstance::CreateLambda(MakeDataflowInstanceDetailCustomizationLambda);
+	OverridesDetailsView->GetDetailsView()->RegisterInstancedCustomPropertyLayout(FDataflowInstance::StaticStruct(), DataflowInstanceDetailsCustomizationInstance);
+
+	OverridesDetailsView->GetOnFinishedChangingPropertiesDelegate().AddRaw(this, &SDataflowMembersWidget::OverridesDetailsViewFinishedChangingProperties);
+
+	RefreshVariableOverrideDetailView();
+}
+
+void SDataflowMembersWidget::RefreshVariableOverrideDetailView()
+{
+	// now assign the corresponding objects and structures
+	if (IDataflowInstanceInterface* Interface = GetDataflowInstanceInterface())
+	{
+		OverridesDetailsView->GetDetailsView()->SetObject(EditedAsset.Get());
+		TSharedPtr<FStructOnScope> StructOnScope = Interface->GetDataflowInstance().MakeStructOnScope();
+		OverridesDetailsView->SetStructureData(StructOnScope);
+	}
+}
+
+SDataflowMembersWidget::~SDataflowMembersWidget()
+{
+	FCoreUObjectDelegates::OnObjectPropertyChanged.RemoveAll(this);
+}
+
+void SDataflowMembersWidget::InitializeCommands()
+{
+	// initialize command list ( merge from Graph editor )
+	CommandList = MakeShareable(new FUICommandList);
+	if (GraphEditor)
+	{
+		CommandList->Append(GraphEditor->GetCommands().ToSharedRef());
+	}
+	CommandList->MapAction(FGenericCommands::Get().Rename,
+		FExecuteAction::CreateSP(this, &SDataflowMembersWidget::OnRequestRename),
+		FCanExecuteAction::CreateSP(this, &SDataflowMembersWidget::CanRequestRename));
+
+	CommandList->MapAction(FGenericCommands::Get().Copy,
+		FExecuteAction::CreateSP(this, &SDataflowMembersWidget::OnCopy),
+		FCanExecuteAction::CreateSP(this, &SDataflowMembersWidget::CanCopy));
+
+	CommandList->MapAction(FGenericCommands::Get().Cut,
+		FExecuteAction::CreateSP(this, &SDataflowMembersWidget::OnCut),
+		FCanExecuteAction::CreateSP(this, &SDataflowMembersWidget::CanCut));
+
+	CommandList->MapAction(FGenericCommands::Get().Paste,
+		FExecuteAction::CreateSP(this, &SDataflowMembersWidget::OnPaste),
+		FCanExecuteAction(), FIsActionChecked(),
+		FIsActionButtonVisible::CreateSP(this, &SDataflowMembersWidget::CanPaste));
+
+	CommandList->MapAction(FGenericCommands::Get().Duplicate,
+		FExecuteAction::CreateSP(this, &SDataflowMembersWidget::OnDuplicate),
+		FCanExecuteAction(), FIsActionChecked(),
+		FIsActionButtonVisible::CreateSP(this, &SDataflowMembersWidget::CanDuplicate));
+
+	CommandList->MapAction(FGenericCommands::Get().Delete,
+		FExecuteAction::CreateSP(this, &SDataflowMembersWidget::OnDelete),
+		FCanExecuteAction(), FIsActionChecked(),
+		FIsActionButtonVisible::CreateSP(this, &SDataflowMembersWidget::CanDelete));
+}
+
+void SDataflowMembersWidget::InitializeSections()
+{
+	using namespace UE::Dataflow;
+	SectionMap.Reset();
+
+	SectionMap.Emplace((int32)ESchemaActionSectionID::VARIABLES, Private::MakeVariablesSection());
+}
+
+const TSharedPtr<SDataflowMembersWidget::ISection> SDataflowMembersWidget::GetSectionById(int32 SectionId) const
+{
+	if (const TSharedPtr<ISection>* Section = SectionMap.Find(SectionId))
+	{
+		check(*Section); // should never be null - see InitializeSections()
+		return (*Section);
+	}
+	return nullptr;
+}
+
+FReply SDataflowMembersWidget::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
+{
+	if (CommandList.IsValid() && CommandList->ProcessCommandBindings(InKeyEvent))
+	{
+		return FReply::Handled();
+	}
+	return FReply::Unhandled();
+}
+
+void SDataflowMembersWidget::CacheEditedAsset()
+{
+	if (!GraphEditor)
+	{
+		return;
+	}
+
+	TSharedPtr<UE::Dataflow::FContext> Context = GraphEditor->GetDataflowContext();
+	if (!Context)
+	{
+		return;
+	}
+
+	const UE::Dataflow::FEngineContext* EngineContext = Context->AsType<UE::Dataflow::FEngineContext>();
+	if (!EngineContext)
+	{
+		return;
+	}
+
+	EditedAsset = EngineContext->Owner;
+}
+
+IDataflowInstanceInterface* SDataflowMembersWidget::GetDataflowInstanceInterface() const
+{
+	return Cast<IDataflowInstanceInterface>(EditedAsset);
+}
+
+UDataflow* SDataflowMembersWidget::GetDataflowAsset() const
+{
+	if (IDataflowInstanceInterface* DataflowInstanceInterface = GetDataflowInstanceInterface())
+	{
+		return DataflowInstanceInterface->GetDataflowInstance().GetDataflowAsset();
+	}
+	return nullptr;
+}
+
+void SDataflowMembersWidget::OverridesDetailsViewFinishedChangingProperties(const FPropertyChangedEvent& InPropertyChangedEvent)
+{
+	const FName VariableName = InPropertyChangedEvent.GetPropertyName();
+	if (UDataflow* DataflowAsset = GetDataflowAsset())
+	{
+		for (const TSharedPtr<FDataflowNode>& Node : DataflowAsset->Dataflow->GetNodes())
+		{
+			if (FGetDataflowVariableNode* VariableNode =  Node->AsType<FGetDataflowVariableNode>())
+			{
+				if (VariableNode->GetVariableName() == VariableName)
+				{
+					VariableNode->Invalidate();
+				}
+			}
+		}
+	}
+}
+
+void SDataflowMembersWidget::OnObjectPropertyChanged(UObject* InObject, FPropertyChangedEvent& InPropertyChangedEvent)
+{
+	static const FName DataflowVariablesPropertyName = GET_MEMBER_NAME_CHECKED(UDataflow, Variables);
+
+	if (InObject)
+	{
+		if (InObject == GetDataflowAsset())
+		{
+			if (InPropertyChangedEvent.GetMemberPropertyName() == DataflowVariablesPropertyName
+				|| InPropertyChangedEvent.GetPropertyName() == DataflowVariablesPropertyName)
+			{
+				Refresh();
+			}
+			RefreshVariableOverrideDetailView();
+		}
+		else if (InObject == EditedAsset)
+		{
+			RefreshVariableOverrideDetailView();
+		}
+	}
+}
+
+void SDataflowMembersWidget::Refresh()
+{
+	if (GraphActionMenu)
+	{
+		GraphActionMenu->RefreshAllActions(/*bPreserveExpansion=*/ true);
+	}
+}
+
+void SDataflowMembersWidget::OnFilterTextChanged(const FText& InFilterText)
+{
+	GraphActionMenu->GenerateFilteredItems(false);
+}
+
+FText SDataflowMembersWidget::GetFilterText() const
+{
+	return FilterBox->GetText();
+}
+
+TSharedRef<SWidget> SDataflowMembersWidget::OnCreateWidgetForAction(FCreateWidgetForActionData* const InCreateData)
+{
+	using namespace UE::Dataflow::Private;
+	return SNew(SDataflowVariablePaletteItem, InCreateData, GraphEditor);
+}
+
+void SDataflowMembersWidget::CollectAllActions(FGraphActionListBuilderBase& OutAllActions)
+{
+	// todo : this should be using the Section map and running a callback from each of the entry 
+	if (IDataflowInstanceInterface* DataflowInstanceInterface = GetDataflowInstanceInterface())
+	{
+		if (const UDataflow* DataflowAsset = DataflowInstanceInterface->GetDataflowInstance().GetDataflowAsset())
+		{
+			if (const UPropertyBag* PropertyBag = DataflowAsset->Variables.GetPropertyBagStruct())
+			{
+				for (const FPropertyBagPropertyDesc& ConfigDesc : PropertyBag->GetPropertyDescs())
+				{
+					TSharedPtr<FEdGraphSchemaAction_DataflowVariable> NewVarAction =
+						MakeShareable(new FEdGraphSchemaAction_DataflowVariable(DataflowInstanceInterface, ConfigDesc));
+					OutAllActions.AddAction(NewVarAction);
+				}
+			}
+		}
+	}
+}
+
+void SDataflowMembersWidget::CollectStaticSections(TArray<int32>& StaticSectionIDs)
+{
+	SectionMap.GetKeys(StaticSectionIDs);
+}
+
+FReply SDataflowMembersWidget::OnActionDragged(const TArray<TSharedPtr<FEdGraphSchemaAction>>& InActions, const FPointerEvent& MouseEvent)
+{
+	TSharedPtr<FEdGraphSchemaAction> InAction(InActions.Num() > 0 ? InActions[0] : nullptr);
+	if (!InAction.IsValid())
+	{
+		return FReply::Unhandled();
+	}
+
+	if (InAction->GetTypeId() == FEdGraphSchemaAction_DataflowVariable::StaticGetTypeId())
+	{
+		TSharedPtr<FEdGraphSchemaAction_DataflowVariable> VariableAction = StaticCastSharedPtr<FEdGraphSchemaAction_DataflowVariable>(InAction);
+		if (UDataflow* DataflowAsset = GetDataflowAsset())
+		{
+			TSharedRef<FGraphSchemaActionDragDropAction_DataflowVariable> DragOperation = FGraphSchemaActionDragDropAction_DataflowVariable::New(VariableAction);
+			return FReply::Handled().BeginDragDrop(DragOperation);
+		}
+	}
+	return FReply::Unhandled();
+}
+
+void SDataflowMembersWidget::OnActionDoubleClicked(const TArray< TSharedPtr<FEdGraphSchemaAction> >& InActions)
+{
+	// TODO : select the first variable node in the graph
+}
+
+TSharedPtr<SWidget> SDataflowMembersWidget::OnContextMenuOpening()
+{
+	const bool bShouldCloseWindowAfterMenuSelection = true;
+	FMenuBuilder MenuBuilder(bShouldCloseWindowAfterMenuSelection, CommandList);
+
+	if (IsAnyActionSelected())
+	{
+		MenuBuilder.AddMenuEntry(FGenericCommands::Get().Rename);
+		MenuBuilder.AddMenuSeparator();
+		MenuBuilder.AddMenuEntry(FGenericCommands::Get().Cut);
+		MenuBuilder.AddMenuEntry(FGenericCommands::Get().Copy);
+		MenuBuilder.AddMenuEntry(FGenericCommands::Get().Paste);
+		MenuBuilder.AddMenuEntry(FGenericCommands::Get().Duplicate);
+		MenuBuilder.AddMenuSeparator();
+		MenuBuilder.AddMenuEntry(FGenericCommands::Get().Delete);
+	}
+	else
+	{
+		MenuBuilder.AddMenuEntry(FGenericCommands::Get().Paste);
+	}
+
+	return MenuBuilder.MakeWidget();
+}
+
+FText SDataflowMembersWidget::OnGetSectionTitle(int32 InSectionID)
+{
+	if (const TSharedPtr<ISection> Section = GetSectionById(InSectionID))
+	{
+		return Section->GetTitle();
+	}
+	return {};
+}
+
+TSharedRef<SWidget> SDataflowMembersWidget::OnGetSectionWidget(TSharedRef<SWidget> RowWidget, int32 InSectionID)
+{
+	TWeakPtr<SWidget> WeakRowWidget = RowWidget;
+	return CreateAddToSectionButton(InSectionID, WeakRowWidget);
+}
+
+TSharedRef<SWidget> SDataflowMembersWidget::CreateAddToSectionButton(int32 InSectionID, TWeakPtr<SWidget> WeakRowWidget)
+{
+	if (const TSharedPtr<ISection> Section = GetSectionById(InSectionID))
+	{
+		if (const FButton* AddButton = Section->GetAddButton())
+		{
+			return
+				SNew(SButton)
+				.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+				.OnClicked(this, &SDataflowMembersWidget::OnAddButtonClickedOnSection, InSectionID)
+				.IsEnabled(this, &SDataflowMembersWidget::CanAddNewElementToSection, InSectionID)
+				.ContentPadding(FMargin(1, 0))
+				.AddMetaData<FTagMetaData>(FTagMetaData(AddButton->MetadataTag))
+				.ToolTipText(AddButton->Tooltip)
+				[
+					SNew(SImage)
+						.Image(FAppStyle::Get().GetBrush("Icons.PlusCircle"))
+						.ColorAndOpacity(FSlateColor::UseForeground())
+				];
+		}
+	}
+	return SNullWidget::NullWidget;
+}
+
+FReply SDataflowMembersWidget::OnAddButtonClickedOnSection(int32 InSectionID)
+{
+	if (const TSharedPtr<ISection> Section = GetSectionById(InSectionID))
+	{
+		if (const FButton* AddButton = Section->GetAddButton())
+		{
+			CommandList->ExecuteAction(AddButton->Command.ToSharedRef());
+		}
+	}
+	return FReply::Handled();
+}
+
+bool SDataflowMembersWidget::CanAddNewElementToSection(int32 InSectionID) const
+{
+	// for now always allowed
+	return true;
+}
+
+bool SDataflowMembersWidget::HandleActionMatchesName(FEdGraphSchemaAction* InAction, const FName& InName) const
+{
+	// todo
+	return false;
+}
+
+void SDataflowMembersWidget::SelectItemByName(const FName& ItemName, ESelectInfo::Type SelectInfo, int32 SectionId/* = INDEX_NONE*/, bool bIsCategory/* = false*/)
+{
+	// Check if the graph action menu is being told to clear
+	if (ItemName == NAME_None)
+	{
+		GraphActionMenu->SelectItemByName(NAME_None);
+	}
+	else
+	{
+		// Attempt to select the item in the main graph action menu
+		const bool bSucceededAtSelecting = GraphActionMenu->SelectItemByName(ItemName, SelectInfo, SectionId, bIsCategory);
+		if (!bSucceededAtSelecting)
+		{ 
+			// We failed to select the item, maybe because it was filtered out?
+			// Reset the item filter and try again (we don't do this first because someone went to the effort of typing
+			// a filter and probably wants to keep it unless it is getting in the way, as it just has)
+			FilterBox->SetText(FText::GetEmpty());
+			GraphActionMenu->SelectItemByName(ItemName, SelectInfo, SectionId, bIsCategory);
+		}
+	}
+}
+
+bool SDataflowMembersWidget::IsAnyActionSelected() const
+{
+	TArray<TSharedPtr<FEdGraphSchemaAction> > SelectedActions;
+	GraphActionMenu->GetSelectedActions(SelectedActions);
+	return (SelectedActions.Num() > 0);
+}
+
+TSharedPtr<FEdGraphSchemaAction> SDataflowMembersWidget::GetFirstSelectedAction() const
+{
+	TArray<TSharedPtr<FEdGraphSchemaAction>> SelectedActions;
+	GraphActionMenu->GetSelectedActions(SelectedActions);
+	return (SelectedActions.Num()) ? SelectedActions[0] : nullptr;
+}
+
+void SDataflowMembersWidget::OnRequestRename()
+{
+	// simple forward to rename request of the action menu
+	GraphActionMenu->OnRequestRenameOnActionNode();
+}
+
+bool SDataflowMembersWidget::CanRequestRename() const
+{
+	return IsAnyActionSelected() 
+		&& GraphActionMenu->CanRequestRenameOnActionNode();
+}
+
+bool SDataflowMembersWidget::CanRequestRenameOnActionNode(TWeakPtr<FGraphActionNode> InSelectedNode) const
+{
+	if (TSharedPtr<FEdGraphSchemaAction> Action = InSelectedNode.Pin()->Action)
+	{
+		if (const TSharedPtr<ISection> Section = GetSectionById(Action->GetSectionID()))
+		{
+			return Section->CanRequestRename();
+		}
+	}
+	return false;
+}
+
+void SDataflowMembersWidget::OnCopy()
+{
+	if (const TSharedPtr<FEdGraphSchemaAction> Action = GetFirstSelectedAction())
+	{
+		if (const TSharedPtr<ISection> Section = GetSectionById(Action->GetSectionID()))
+		{
+			Section->OnCopy(*Action);
+		}
+	}
+}
+
+bool SDataflowMembersWidget::CanCopy() const
+{
+	if (const TSharedPtr<FEdGraphSchemaAction> Action = GetFirstSelectedAction())
+	{
+		if (const TSharedPtr<ISection> Section = GetSectionById(Action->GetSectionID()))
+		{
+			return Section->CanCopy();
+		}
+	}
+	return false;
+}
+
+void SDataflowMembersWidget::OnCut()
+{
+	if (const TSharedPtr<FEdGraphSchemaAction> Action = GetFirstSelectedAction())
+	{
+		if (const TSharedPtr<ISection> Section = GetSectionById(Action->GetSectionID()))
+		{
+			Section->OnCopy(*Action);
+			Section->OnDelete(*Action);
+		}
+	}
+}
+
+bool SDataflowMembersWidget::CanCut() const
+{
+	if (const TSharedPtr<FEdGraphSchemaAction> Action = GetFirstSelectedAction())
+	{
+		if (const TSharedPtr<ISection> Section = GetSectionById(Action->GetSectionID()))
+		{
+			return Section->CanCopy() && Section->CanDelete();
+		}
+	}
+	return false;
+}
+
+void SDataflowMembersWidget::OnPaste()
+{
+	if (const TSharedPtr<FEdGraphSchemaAction> Action = GetFirstSelectedAction())
+	{
+		if (const TSharedPtr<ISection> Section = GetSectionById(Action->GetSectionID()))
+		{
+			Section->OnPaste(*Action);
+		}
+	}
+}
+
+bool SDataflowMembersWidget::CanPaste() const
+{
+	if (const TSharedPtr<FEdGraphSchemaAction> Action = GetFirstSelectedAction())
+	{
+		if (const TSharedPtr<ISection> Section = GetSectionById(Action->GetSectionID()))
+		{
+			return Section->CanPaste();
+		}
+	}
+	// paste is allowed anywhere on the empty space of the widget 
+	return true;
+}
+
+void SDataflowMembersWidget::OnDuplicate()
+{
+	if (const TSharedPtr<FEdGraphSchemaAction> Action = GetFirstSelectedAction())
+	{
+		if (const TSharedPtr<ISection> Section = GetSectionById(Action->GetSectionID()))
+		{
+			Section->OnDuplicate(*Action);
+		}
+	}
+}
+
+bool SDataflowMembersWidget::CanDuplicate() const
+{
+	if (const TSharedPtr<FEdGraphSchemaAction> Action = GetFirstSelectedAction())
+	{
+		if (const TSharedPtr<ISection> Section = GetSectionById(Action->GetSectionID()))
+		{
+			return Section->CanDuplicate();
+		}
+	}
+	return false;
+}
+
+void SDataflowMembersWidget::OnDelete()
+{
+	if (const TSharedPtr<FEdGraphSchemaAction> Action = GetFirstSelectedAction())
+	{
+		if (const TSharedPtr<ISection> Section = GetSectionById(Action->GetSectionID()))
+		{
+			Section->OnDelete(*Action);
+		}
+	}
+}
+
+bool SDataflowMembersWidget::CanDelete() const
+{
+	if (const TSharedPtr<FEdGraphSchemaAction> Action = GetFirstSelectedAction())
+	{
+		if (const TSharedPtr<ISection> Section = GetSectionById(Action->GetSectionID()))
+		{
+			return Section->CanDelete();
+		}
+	}
+	return false;
+}
+
+#undef LOCTEXT_NAMESPACE

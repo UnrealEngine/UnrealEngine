@@ -79,7 +79,7 @@ void FDataflowEditorModule::StartupModule()
 	{
 		PropertyModule->RegisterCustomPropertyTypeLayout(ScalarVertexPropertyGroupName, FOnGetPropertyTypeCustomizationInstance::CreateStatic(&UE::Dataflow::FScalarVertexPropertyGroupCustomization::MakeInstance));
 		PropertyModule->RegisterCustomPropertyTypeLayout(DataflowFunctionPropertyName, FOnGetPropertyTypeCustomizationInstance::CreateStatic(&UE::Dataflow::FFunctionPropertyCustomization::MakeInstance));
-		PropertyModule->RegisterCustomPropertyTypeLayout("DataflowInstance", FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FDataflowInstanceDetails::MakeInstance));
+		PropertyModule->RegisterCustomPropertyTypeLayout("DataflowVariableOverrides", FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FDataflowVariableOverridesDetails::MakeInstance));
 	}
 
 	UE::Dataflow::RenderingCallbacks();

@@ -11,40 +11,44 @@
 #include "PropertyCustomizationHelpers.h"
 #include "ScopedTransaction.h"
 
-#define LOCTEXT_NAMESPACE "DataflowEditor"
+#include "DetailLayoutBuilder.h"
+
+
+#define LOCTEXT_NAMESPACE "DataflowInstanceDetails"
+
 
 namespace UE::Dataflow::Private
 {
 	// variables details ( using FInstancedPropertyBag )
-	class FVariablesDetails : public FPropertyBagInstanceDataDetails
+	class FVariablesOverridesDetails : public FPropertyBagInstanceDataDetails
 	{
 	public:
-		FVariablesDetails(const TSharedPtr<IPropertyHandle> InDataflowInstanceStructProperty, const TSharedPtr<IPropertyHandle> InVariableStructProperty, const TSharedPtr<IPropertyUtilities>& InPropUtils)
+		FVariablesOverridesDetails(const TSharedPtr<IPropertyHandle> InDataflowInstanceStructProperty, const TSharedPtr<IPropertyHandle> InVariableStructProperty, const TSharedPtr<IPropertyUtilities>& InPropUtils)
 			: FPropertyBagInstanceDataDetails(InVariableStructProperty, InPropUtils, /*bInFixedLayout*/ true)
 			, DataflowInstanceStructProperty(InDataflowInstanceStructProperty)
 		{
 		}
 
 	protected:
-		struct FVariablesOverrideProvider : public IPropertyBagOverrideProvider
+		struct FVariablesOverridesProvider : public IPropertyBagOverrideProvider
 		{
-			FVariablesOverrideProvider(FDataflowInstance& InDataflowInstance)
-				: DataflowInstance(InDataflowInstance)
+			FVariablesOverridesProvider(FDataflowVariableOverrides& InDataflowVariableOverride)
+				: DataflowVariableOverride(InDataflowVariableOverride)
 			{
 			}
 
 			virtual bool IsPropertyOverridden(const FGuid PropertyID) const override
 			{
-				return DataflowInstance.IsVariableOverridden(PropertyID);
+				return DataflowVariableOverride.IsVariableOverridden(PropertyID);
 			}
 
 			virtual void SetPropertyOverride(const FGuid PropertyID, const bool bIsOverridden) const override
 			{
-				DataflowInstance.SetVariableOverridden(PropertyID, bIsOverridden);
+				DataflowVariableOverride.SetVariableOverridden(PropertyID, bIsOverridden);
 			}
 
 		private:
-			FDataflowInstance& DataflowInstance;
+			FDataflowVariableOverrides& DataflowVariableOverride;
 		};
 
 		virtual bool HasPropertyOverrides() const override
@@ -70,14 +74,14 @@ namespace UE::Dataflow::Private
 			check(DataflowInstanceStructProperty);
 			DataflowInstanceStructProperty->EnumerateRawData([Func](void* RawData, const int32 /*DataIndex*/, const int32 /*NumDatas*/)
 				{
-					if (FDataflowInstance* DataflowInstance = static_cast<FDataflowInstance*>(RawData))
+					if (FDataflowVariableOverrides* DataflowVariableOverrides = static_cast<FDataflowVariableOverrides*>(RawData))
 					{
-						if (const UDataflow* DataflowAsset = DataflowInstance->GetDataflowAsset())
+						
+						if (const FInstancedPropertyBag* DefaultVariables = DataflowVariableOverrides->GetDefaultVariablesFromAsset())
 						{
-							const FInstancedPropertyBag& DefaultParameters = DataflowAsset->Variables;
-							FInstancedPropertyBag& Parameters = DataflowInstance->GetMutableVariables();
-							FVariablesOverrideProvider OverrideProvider(*DataflowInstance);
-							if (!Func(DefaultParameters, Parameters, OverrideProvider))
+							FInstancedPropertyBag& OVerridenVariables = DataflowVariableOverrides->GetOverridenVariables();
+							FVariablesOverridesProvider OverridesProvider(*DataflowVariableOverrides);
+							if (!Func(*DefaultVariables, OVerridenVariables, OverridesProvider))
 							{
 								return false;
 							}
@@ -99,12 +103,12 @@ namespace UE::Dataflow::Private
 /// 
 ///=============================================================================================================
 /// 
-TSharedRef<IPropertyTypeCustomization> FDataflowInstanceDetails::MakeInstance()
+TSharedRef<IPropertyTypeCustomization> FDataflowVariableOverridesDetails::MakeInstance()
 {
-	return MakeShareable(new FDataflowInstanceDetails);
+	return MakeShareable(new FDataflowVariableOverridesDetails);
 }
 
-void FDataflowInstanceDetails::CustomizeHeader(TSharedRef<IPropertyHandle> InStructPropertyHandle, FDetailWidgetRow& InHeaderRow, IPropertyTypeCustomizationUtils& InStructCustomizationUtils)
+void FDataflowVariableOverridesDetails::CustomizeHeader(TSharedRef<IPropertyHandle> InStructPropertyHandle, FDetailWidgetRow& InHeaderRow, IPropertyTypeCustomizationUtils& InStructCustomizationUtils)
 {
 	// default header row
 	InHeaderRow
@@ -114,9 +118,9 @@ void FDataflowInstanceDetails::CustomizeHeader(TSharedRef<IPropertyHandle> InStr
 		];
 }
 
-void FDataflowInstanceDetails::CustomizeChildren(const TSharedRef<IPropertyHandle> InStructPropertyHandle, IDetailChildrenBuilder& InChildrenBuilder, IPropertyTypeCustomizationUtils& InCustomizationUtils)
+void FDataflowVariableOverridesDetails::CustomizeChildren(const TSharedRef<IPropertyHandle> InStructPropertyHandle, IDetailChildrenBuilder& InChildrenBuilder, IPropertyTypeCustomizationUtils& InCustomizationUtils)
 {
-	const TSharedPtr<IPropertyHandle> VariablesPropertyHandle = InStructPropertyHandle->GetChildHandle(FDataflowInstance::GetVariablePropertyName());
+	const TSharedPtr<IPropertyHandle> VariablesPropertyHandle = InStructPropertyHandle->GetChildHandle(FDataflowVariableOverrides::GetVariablePropertyName());
 	check(VariablesPropertyHandle);
 
 	uint32 NumChildren;
@@ -128,7 +132,7 @@ void FDataflowInstanceDetails::CustomizeChildren(const TSharedRef<IPropertyHandl
 			if (ChildProperty && ChildProperty->GetProperty() == VariablesPropertyHandle->GetProperty())
 			{
 				// customize the variables property
-				const TSharedRef<UE::Dataflow::Private::FVariablesDetails> VariablesDetails = MakeShareable(new  UE::Dataflow::Private::FVariablesDetails(InStructPropertyHandle, VariablesPropertyHandle, InCustomizationUtils.GetPropertyUtilities()));
+				const TSharedRef<UE::Dataflow::Private::FVariablesOverridesDetails> VariablesDetails = MakeShareable(new  UE::Dataflow::Private::FVariablesOverridesDetails(InStructPropertyHandle, VariablesPropertyHandle, InCustomizationUtils.GetPropertyUtilities()));
 				InChildrenBuilder.AddCustomBuilder(VariablesDetails);
 			}
 			else
@@ -140,5 +144,21 @@ void FDataflowInstanceDetails::CustomizeChildren(const TSharedRef<IPropertyHandl
 	}
 
 }
+
+////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FDataflowInstanceDetailCustomization::FDataflowInstanceDetailCustomization(bool bInOnlyShowVariableOverrides)
+	: bOnlyShowVariableOverrides(bInOnlyShowVariableOverrides)
+{}
+
+void FDataflowInstanceDetailCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
+{
+	if (bOnlyShowVariableOverrides)
+	{
+		DetailBuilder.HideProperty(FDataflowInstance::GetDataflowAssetPropertyName());
+		DetailBuilder.HideProperty(FDataflowInstance::GetDataflowTerminalPropertyName());
+	}
+}
+
 
 #undef LOCTEXT_NAMESPACE

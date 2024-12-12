@@ -146,6 +146,9 @@ protected:
 	bool bCanHidePin:1 = false;
 	bool bPinIsHidden:1 = false;
 
+	/** Lock the type from being changed */
+	bool bLockType:1 = false;
+
 	// Name of the group dependecy the connection is part of 
 	// This applies to anytype connections
 	// All other connection with the same group will inherit type from each other
@@ -212,6 +215,9 @@ public:
 	{		
 		return UE::Dataflow::FConnectionKey(GetOffset(), GetContainerIndex(), GetContainerElementOffset());
 	}
+
+	void LockType() { bLockType = true; }
+	void UnlockType() { bLockType = false; }
 
 	FName GetType() const { return Type; }
 	FName GetOriginalType() const { return OriginalType; }

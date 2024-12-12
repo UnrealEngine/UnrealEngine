@@ -35,6 +35,7 @@
 #include "Dataflow/DataflowSchema.h"
 #include "Dataflow/DataflowSkeletonView.h"
 #include "Dataflow/DataflowSimulationViewportClient.h"
+#include "Dataflow/DataflowMembersWidget.h"
 #include "DynamicMeshBuilder.h"
 #include "EditorModeManager.h"
 #include "EditorStyleSet.h"
@@ -81,6 +82,7 @@ const FName FDataflowEditorToolkit::CollectionSpreadSheetTabId_3(TEXT("DataflowE
 const FName FDataflowEditorToolkit::CollectionSpreadSheetTabId_4(TEXT("DataflowEditor_CollectionSpreadSheet_4"));
 const FName FDataflowEditorToolkit::SimulationViewportTabId(TEXT("DataflowEditor_SimulationViewport"));
 const FName FDataflowEditorToolkit::SimulationVisualizationTabId(TEXT("DataflowEditor_SimulationVisualizationTab"));
+const FName FDataflowEditorToolkit::MembersWidgetTabId(TEXT("DataflowEditor_MembersWidgetTab"));
 
 FDataflowEditorToolkit::FDataflowEditorToolkit(UAssetEditor* InOwningAssetEditor)
 	: FBaseCharacterFXEditorToolkit(InOwningAssetEditor, FName("DataflowEditor"))
@@ -135,10 +137,19 @@ FDataflowEditorToolkit::FDataflowEditorToolkit(UAssetEditor* InOwningAssetEditor
 					->Split
 					(
 						FTabManager::NewStack()
-						->SetSizeCoefficient(0.2f)
+						->SetSizeCoefficient(0.1f)
 						->AddTab(CollectionSpreadSheetTabId_1, ETabState::OpenedTab)
 						->SetExtensionId("CollectionSpreadSheetArea")
 						->SetHideTabWell(false)
+					)
+					->Split
+					(
+						FTabManager::NewStack()
+						->SetSizeCoefficient(0.1f)	// Relative height of (Dataflow Graph Editor, Outliner) vs (Tools Panel, Construction Viewport, Preview Viewport)
+						->AddTab(GraphCanvasTabId, ETabState::OpenedTab)
+						->SetExtensionId("MembersWidgetArea")
+						->SetHideTabWell(false)
+						->SetForegroundTab(MembersWidgetTabId)
 					)
 					->Split
 					(
@@ -1258,6 +1269,16 @@ TSharedPtr<IDetailsView> FDataflowEditorToolkit::CreateAssetDetailsEditorWidget(
 
 }
 
+TSharedPtr<SDataflowMembersWidget> FDataflowEditorToolkit::CreateDataflowMembersWidget()
+{
+	using namespace UE::Dataflow;
+
+	TSharedRef<SDataflowMembersWidget> NewMembersWidget = SNew(SDataflowMembersWidget, GraphEditor);
+
+	return NewMembersWidget;
+
+}
+
 TSharedRef<SDockTab> FDataflowEditorToolkit::SpawnTab_AssetDetails(const FSpawnTabArgs& Args)
 {
 	check(Args.GetTabId() == DetailsTabID);
@@ -1519,6 +1540,17 @@ TSharedRef<SDockTab> FDataflowEditorToolkit::SpawnTab_SimulationVisualization(co
 }
 
 
+TSharedRef<SDockTab> FDataflowEditorToolkit::SpawnTab_MembersWidget(const FSpawnTabArgs& Args)
+{
+	TSharedRef<SDockTab> DataflowMembersTab = SNew(SDockTab)
+		.Label(LOCTEXT("MembersWidgetTitle", "Dataflow Members"));
+
+	MembersWidget = CreateDataflowMembersWidget();
+	DataflowMembersTab->SetContent(MembersWidget.ToSharedRef());
+
+	return DataflowMembersTab;
+}
+
 void FDataflowEditorToolkit::RegisterTabSpawners(const TSharedRef<FTabManager>& InTabManager)
 {
 	FAssetEditorToolkit::RegisterTabSpawners(InTabManager);
@@ -1609,7 +1641,9 @@ void FDataflowEditorToolkit::RegisterTabSpawners(const TSharedRef<FTabManager>& 
 		.SetDisplayName(LOCTEXT("SimulationVisualizationTabDisplayName", "Simulation Visualization"))
 		.SetGroup(AssetEditorTabsCategory.ToSharedRef());
 
-	
+	InTabManager->RegisterTabSpawner(MembersWidgetTabId, FOnSpawnTab::CreateSP(this, &FDataflowEditorToolkit::SpawnTab_MembersWidget))
+		.SetDisplayName(LOCTEXT("MembersWidgetTabDisplayName", "Dataflow Members"))
+		.SetGroup(AssetEditorTabsCategory.ToSharedRef());
 }
 
 void FDataflowEditorToolkit::UnregisterTabSpawners(const TSharedRef<class FTabManager>& InTabManager)

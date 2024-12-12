@@ -108,64 +108,214 @@ namespace UE::Dataflow::InstanceUtils
 	}
 }
 
-//---------------------------------------------------------------------------
-// FDataflowInstance
-//---------------------------------------------------------------------------
 
-FDataflowInstance::FDataflowInstance(UObject* InOwner)
+//---------------------------------------------------------------------------
+// FDataflowVariableOverrides
+//---------------------------------------------------------------------------
+FDataflowVariableOverrides::FDataflowVariableOverrides(FDataflowInstance* InOwner)
 	: Owner(InOwner)
 {
-#if WITH_EDITOR
-	// let listen to property change on the owner so we can listen to our own changes ( because we are a struct )
+}
+
+const FInstancedPropertyBag* FDataflowVariableOverrides::GetDefaultVariablesFromAsset() const 
+{
 	if (Owner)
 	{
-		FCoreUObjectDelegates::OnObjectPropertyChanged.AddWeakLambda(Owner.Get(), [this](UObject* Obj, struct FPropertyChangedEvent& Event)
-			{
-				if (IDataflowInstanceInterface* Interface = Cast<IDataflowInstanceInterface>(Owner))
-				{
-					if (Obj == Interface->GetDataflowInstance().GetDataflowAsset())
-					{
-						OnOwnerPostEditChangeProperty(Event);
-					}
-				}
-			});
+		if (const UDataflow* DataflowAsset = Owner->GetDataflowAsset())
+		{
+			return &DataflowAsset->Variables;
+		}
 	}
-#endif
+	return nullptr;
+}
+
+FInstancedPropertyBag& FDataflowVariableOverrides::GetOverridenVariables()
+{
+	return Variables;
+}
+
+void FDataflowVariableOverrides::RemoveAllVariables()
+{
+	Variables.Reset();
+	OverriddenVariableGuids.Reset();
+}
+
+void FDataflowVariableOverrides::SyncVariables()
+{
+	if (const FInstancedPropertyBag* DefaultVariables = GetDefaultVariablesFromAsset())
+	{
+		// In editor builds, sync with overrides.
+		Variables.MigrateToNewBagInstanceWithOverrides(*DefaultVariables, OverriddenVariableGuids);
+
+		// clean up differences
+		RemoveOverridenVariablesNotInDataflowAsset();
+	}
+	else
+	{
+		RemoveAllVariables();
+	}
+}
+
+void FDataflowVariableOverrides::RemoveOverridenVariablesNotInDataflowAsset()
+{
+	// Remove overriden variables that do not exists in the dataflow asset
+	if (!OverriddenVariableGuids.IsEmpty())
+	{
+		if (const UPropertyBag* Bag = Variables.GetPropertyBagStruct())
+		{
+			for (TArray<FGuid>::TIterator It = OverriddenVariableGuids.CreateIterator(); It; ++It)
+			{
+				if (!Bag->FindPropertyDescByID(*It))
+				{
+					It.RemoveCurrentSwap();
+				}
+			}
+		}
+		else
+		{
+			OverriddenVariableGuids.Reset();
+		}
+	}
+}
+
+bool FDataflowVariableOverrides::HasVariable(FName VariableName) const
+{
+	return (Variables.FindPropertyDescByName(VariableName) != nullptr);
+}
+
+const FInstancedPropertyBag& FDataflowVariableOverrides::GetVariables() const
+{
+	return Variables;
+}
+
+const FInstancedPropertyBag& FDataflowVariableOverrides::GetVariables()
+{
+	return Variables;
+}
+
+bool FDataflowVariableOverrides::IsVariableOverridden(const FGuid PropertyID) const
+{
+	return OverriddenVariableGuids.Contains(PropertyID);
+}
+
+bool FDataflowVariableOverrides::IsVariableOverridden(FName VariableName) const
+{
+	if (const FPropertyBagPropertyDesc* Desc = Variables.FindPropertyDescByName(VariableName))
+	{
+		return IsVariableOverridden(Desc->ID);
+	}
+	return false;
+}
+
+void FDataflowVariableOverrides::SetVariableOverridden(const FGuid PropertyID, const bool bIsOverridden)
+{
+	if (bIsOverridden)
+	{
+		OverriddenVariableGuids.AddUnique(PropertyID);
+	}
+	else
+	{
+		OverriddenVariableGuids.Remove(PropertyID);
+	}
+	SyncVariables();
+}
+
+
+FName FDataflowVariableOverrides::GetVariablePropertyName()
+{
+	return GET_MEMBER_NAME_CHECKED(FDataflowVariableOverrides, Variables);
 }
 
 #if WITH_EDITOR
-void FDataflowInstance::OnOwnerPostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent)
+void FDataflowVariableOverrides::OnOwnerPostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent)
 {
 	const FName PropertyName = PropertyChangedEvent.GetPropertyName();
 	const FName MemberPropertyName = PropertyChangedEvent.GetMemberPropertyName();
-	
-	if (PropertyName == GET_MEMBER_NAME_STRING_CHECKED(UDataflow, Variables))
+
+	const FName VariablePropertyName = GetVariablePropertyName();
+
+	if (PropertyName == VariablePropertyName || MemberPropertyName == VariablePropertyName)
 	{
 		// Add / remove / move properties / change type
 		// resync variable from the dataflow asset
 		SyncVariables();
 	}
-	else if (Variables.FindPropertyDescByName(MemberPropertyName))
+	else if (HasVariable(MemberPropertyName))
 	{
 		// Specific variable change , nothing to sync 
 		// nothing to do now ( potential may need to re-evaluate the dataflow )
 		SyncVariables();
 	}
 }
+
+void FDataflowVariableOverrides::OnDataflowVariablesChanged(const UDataflow* DataflowAsset, FName VariableName)
+{
+	SyncVariables();
+}
 #endif
 
-FName FDataflowInstance::GetVariablePropertyName()
+//---------------------------------------------------------------------------
+// FDataflowInstance
+//---------------------------------------------------------------------------
+
+FDataflowInstance::FDataflowInstance(UObject* InOwner)
+	: VariableOverrides(this)
+	, Owner(InOwner)
 {
-	return GET_MEMBER_NAME_CHECKED(FDataflowInstance, Variables);
+#if WITH_EDITOR
+	// let listen to property change on the owner so we can listen to our own changes ( because we are a struct )
+	if (Owner)
+	{
+		FDataflowAssetDelegates::OnVariablesChanged.AddWeakLambda(Owner.Get(), 
+			[this](const UDataflow* InDataflowAsset, FName InVariableName)
+			{
+				if (InDataflowAsset == DataflowAsset)
+				{
+					VariableOverrides.OnDataflowVariablesChanged(InDataflowAsset, InVariableName);
+				}
+			});
+	}
+#endif
 }
 
+FDataflowInstance::~FDataflowInstance()
+{
+	if (Owner)
+	{
+		FDataflowAssetDelegates::OnVariablesChanged.RemoveAll(Owner.Get());
+	}
+}
+
+#if WITH_EDITOR
+void FDataflowInstance::OnOwnerPostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent)
+{
+	VariableOverrides.OnOwnerPostEditChangeProperty(PropertyChangedEvent);
+	// should check for terminal node / dataflow asset changes ?
+}
+
+TSharedPtr<FStructOnScope> FDataflowInstance::MakeStructOnScope() const
+{
+	return MakeShared<FStructOnScope>(FDataflowInstance::StaticStruct(), (uint8*)(this));
+}
+#endif
+
+FName FDataflowInstance::GetDataflowTerminalPropertyName()
+{
+	return GET_MEMBER_NAME_CHECKED(FDataflowInstance, DataflowTerminal);
+}
+
+/** Get the dataflow asset member property name */
+FName FDataflowInstance::GetDataflowAssetPropertyName()
+{
+	return GET_MEMBER_NAME_CHECKED(FDataflowInstance, DataflowAsset);
+}
 
 void FDataflowInstance::SetDataflowAsset(UDataflow* InDataflowAsset)
 {
 	if (DataflowAsset != InDataflowAsset)
 	{
 		DataflowAsset = InDataflowAsset;
-		SyncVariables();
+		VariableOverrides.SyncVariables();
 	}
 }
 
@@ -187,71 +337,25 @@ FName FDataflowInstance::GetDataflowTerminal() const
 
 const FInstancedPropertyBag& FDataflowInstance::GetVariables() const
 {
-	return Variables;
+	return VariableOverrides.GetVariables();
 }
 
 const FInstancedPropertyBag& FDataflowInstance::GetVariables()
 {
-	return Variables;
+	return VariableOverrides.GetVariables();
 }
 
-FInstancedPropertyBag& FDataflowInstance::GetMutableVariables()
+FDataflowVariableOverrides& FDataflowInstance::GetVariableOverrides()
 {
-	return Variables;
+	return VariableOverrides;
 }
 
-bool FDataflowInstance::IsVariableOverridden(const FGuid PropertyID) const
+const FDataflowVariableOverrides& FDataflowInstance::GetVariableOverrides() const
 {
-	return OverriddenVariables.Contains(PropertyID);
-}
-
-void FDataflowInstance::SetVariableOverridden(const FGuid PropertyID, const bool bIsOverridden)
-{
-	if (bIsOverridden)
-	{
-		OverriddenVariables.AddUnique(PropertyID);
-	}
-	else
-	{
-		OverriddenVariables.Remove(PropertyID);
-	}
-	SyncVariables();
+	return VariableOverrides;
 }
 
 void FDataflowInstance::SyncVariables()
 {
-	if (DataflowAsset == nullptr)
-	{
-		Variables.Reset();
-	}
-	else
-	{
-		// In editor builds, sync with overrides.
-		Variables.MigrateToNewBagInstanceWithOverrides(DataflowAsset->Variables, OverriddenVariables);
-
-		// clean up differences
-		RemoveOverridenVariablesNotInDataflowAsset();
-	}
-}
-
-void FDataflowInstance::RemoveOverridenVariablesNotInDataflowAsset()
-{
-	// Remove overriden variables that do not exists in the dataflow asset
-	if (!OverriddenVariables.IsEmpty())
-	{
-		if (const UPropertyBag* Bag = Variables.GetPropertyBagStruct())
-		{
-			for (TArray<FGuid>::TIterator It = OverriddenVariables.CreateIterator(); It; ++It)
-			{
-				if (!Bag->FindPropertyDescByID(*It))
-				{
-					It.RemoveCurrentSwap();
-				}
-			}
-		}
-		else
-		{
-			OverriddenVariables.Reset();
-		}
-	}
+	VariableOverrides.SyncVariables();
 }

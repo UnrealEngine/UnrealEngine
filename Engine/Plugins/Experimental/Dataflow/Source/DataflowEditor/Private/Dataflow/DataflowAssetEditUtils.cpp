@@ -221,7 +221,7 @@ namespace UE::Dataflow::EditAssetUtils
 	}
 
 	//////////////////////////////////////////////////////////////////////////////////////////////////////////
-	void SetVariableValue(UDataflow* DataflowAsset, FName VariableName, const FInstancedPropertyBag & SourceBag)
+	void SetVariableValue(UDataflow* DataflowAsset, FName VariableName, const FInstancedPropertyBag& SourceBag)
 	{
 		const FText TransactionName{ LOCTEXT("ChangeDataflowVariableValue", "Change Dataflow Variable Value") };
 
@@ -232,8 +232,7 @@ namespace UE::Dataflow::EditAssetUtils
 				{
 					if (SourceDesc->CachedProperty)
 					{
-						const void* SourcePropertyAddr = SourceDesc->CachedProperty->ContainerPtrToValuePtr<void>(SourceBag.GetValue().GetMemory());
-						EPropertyBagResult Result = DataflowAsset.Variables.SetValue(VariableName, SourceDesc->CachedProperty, SourcePropertyAddr);
+						EPropertyBagResult Result = DataflowAsset.Variables.SetValue(VariableName, SourceDesc->CachedProperty, SourceBag.GetValue().GetMemory());
 						if (Result == EPropertyBagResult::Success)
 						{
 							FDataflowAssetDelegates::OnVariablesChanged.Broadcast(&DataflowAsset, VariableName);

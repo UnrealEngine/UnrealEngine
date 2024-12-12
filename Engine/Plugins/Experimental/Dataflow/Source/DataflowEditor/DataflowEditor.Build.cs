@@ -22,6 +22,7 @@ namespace UnrealBuildTool.Rules
 					"AssetTools",
 					"AssetRegistry",
 					"BaseCharacterFXEditor",
+					"BlueprintGraph",
 					"Chaos",
 					"Core",
 					"CoreUObject",

@@ -29,6 +29,8 @@ class UDataflowBaseContent;
 class FDataflowSimulationScene;
 class FDataflowSkeletonView;
 class UDataflowEditor;
+class SDataflowMembersWidget;
+
 namespace UE::Dataflow
 {
 	class FDataflowNodeDetailExtensionHandler;
@@ -112,6 +114,7 @@ private:
 	TSharedRef<SDockTab> SpawnTab_SimulationViewport(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab> SpawnTab_PreviewScene(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab> SpawnTab_SimulationVisualization(const FSpawnTabArgs& Args);
+	TSharedRef<SDockTab> SpawnTab_MembersWidget(const FSpawnTabArgs& Args);
 	
 	// FTickableEditorObject interface
 	virtual void Tick(float DeltaTime) override;
@@ -152,12 +155,14 @@ private:
 	static const FName SimulationViewportTabId;
 	static const FName PreviewSceneTabId;
 	static const FName SimulationVisualizationTabId;
+	static const FName MembersWidgetTabId;
 
 	// List of all the widgets shared ptr that will be built in the editor
 	TSharedPtr<SDataflowConstructionViewport> DataflowConstructionViewport;
 	TSharedPtr<SDataflowSimulationViewport> DataflowSimulationViewport;
 	TSharedPtr<SDataflowGraphEditor> GraphEditor;
 	TSharedPtr<IStructureDetailsView> NodeDetailsEditor;
+	TSharedPtr<SDataflowMembersWidget> MembersWidget;
 	TSharedPtr<UE::Dataflow::FDataflowNodeDetailExtensionHandler> NodeDetailsExtensionHandler;
 	TSharedPtr<FDataflowSkeletonView> SkeletonEditorView;
 	TSharedPtr<IDetailsView> AssetDetailsEditor;
@@ -180,6 +185,7 @@ private:
     TSharedPtr<IDetailsView> CreateAssetDetailsEditorWidget(const TArray<UObject*>& ObjectsToEdit);
 	TSharedPtr<SWidget> CreateSimulationVisualizationWidget();
     TSharedPtr<IStructureDetailsView> CreateNodeDetailsEditorWidget(UObject* ObjectToEdit);
+	TSharedPtr<SDataflowMembersWidget> CreateDataflowMembersWidget();
 
 	/** Create the simulation viewport client */
 	void CreateSimulationViewportClient();

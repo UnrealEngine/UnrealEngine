@@ -10,10 +10,73 @@
 
 namespace UE::Dataflow::Private
 {
-	class FVariablesDetails;
+	class FVariablesOverridesDetails;
 }
 
 class UDataflow;
+struct FDataflowInstance;
+
+/**
+* This wraps the variable overrides
+* This is also separate from FDataflowInstance to allow for customization to display override checkboxes in front of each  variable property
+* ( see DataflowDetails.h )
+*/
+USTRUCT()
+struct FDataflowVariableOverrides
+{
+	GENERATED_USTRUCT_BODY();
+
+	DATAFLOWENGINE_API FDataflowVariableOverrides(FDataflowInstance* InOwner = nullptr);
+
+	/** Remove all variables */
+	DATAFLOWENGINE_API void RemoveAllVariables();
+
+	/** Sync variables with from the original dataflow asset */
+	DATAFLOWENGINE_API void SyncVariables();
+
+	/** check if a specific variable exists */
+	DATAFLOWENGINE_API bool HasVariable(FName VariableName) const;
+
+	DATAFLOWENGINE_API bool IsVariableOverridden(FName VariableName) const;
+
+	DATAFLOWENGINE_API const FInstancedPropertyBag& GetVariables() const;
+
+	DATAFLOWENGINE_API const FInstancedPropertyBag& GetVariables();
+
+	DATAFLOWENGINE_API static FName GetVariablePropertyName();
+
+#if WITH_EDITOR
+
+	void OnOwnerPostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent);
+	void OnDataflowVariablesChanged(const UDataflow* DataflowAsset, FName VariableName);
+#endif
+
+private:
+	friend class UE::Dataflow::Private::FVariablesOverridesDetails;
+
+	DATAFLOWENGINE_API const FInstancedPropertyBag* GetDefaultVariablesFromAsset() const;
+
+	DATAFLOWENGINE_API FInstancedPropertyBag& GetOverridenVariables();
+
+	/** @return true if the property of specified ID is overridden. */
+	DATAFLOWENGINE_API bool IsVariableOverridden(const FGuid PropertyID) const;
+
+	/** Sets the override status of specified property by ID. */
+	DATAFLOWENGINE_API void SetVariableOverridden(const FGuid PropertyID, const bool bIsOverridden);
+
+	void RemoveOverridenVariablesNotInDataflowAsset();
+
+private:
+	/** Variables to override */
+	UPROPERTY(EditAnywhere, Category = "Dataflow", meta = (FixedLayout, ShowOnlyInnerProperties))
+	FInstancedPropertyBag Variables;
+
+	/** Array of overridden variable GUIDs. Non-overridden properties will inherit the values from the DataflowAsset default parameters. */
+	UPROPERTY()
+	TArray<FGuid> OverriddenVariableGuids;
+
+	FDataflowInstance* Owner = nullptr;;
+};
 
 /**
 * This structure is to be embedded in any asset that need generation from a dataflow
@@ -24,6 +87,7 @@ struct FDataflowInstance
 	GENERATED_USTRUCT_BODY();
 
 	DATAFLOWENGINE_API FDataflowInstance(UObject* InOwner = nullptr);
+	DATAFLOWENGINE_API ~FDataflowInstance();
 
 public:
 	DATAFLOWENGINE_API void SetDataflowAsset(UDataflow* DataflowAsset);
@@ -38,17 +102,19 @@ public:
 
 	DATAFLOWENGINE_API const FInstancedPropertyBag& GetVariables();
 
-	/** @return true if the property of specified ID is overridden. */
-	DATAFLOWENGINE_API bool IsVariableOverridden(const FGuid PropertyID) const;
+	/** Get the dataflow terminal member property name */
+	DATAFLOWENGINE_API static FName GetDataflowTerminalPropertyName();
 
-	/** Sets the override status of specified property by ID. */
-	DATAFLOWENGINE_API void SetVariableOverridden(const FGuid PropertyID, const bool bIsOverridden);
+	/** Get the dataflow asset member property name */
+	DATAFLOWENGINE_API static FName GetDataflowAssetPropertyName();
 
-	/** Get the variable member property name */
-	DATAFLOWENGINE_API static FName GetVariablePropertyName();
+	DATAFLOWENGINE_API const FDataflowVariableOverrides& GetVariableOverrides() const;
 
-	/** sync variables overriden in the asset with the one in the dataflow asset */
 	DATAFLOWENGINE_API void SyncVariables();
+
+#if WITH_EDITOR
+	DATAFLOWENGINE_API TSharedPtr<FStructOnScope> MakeStructOnScope() const;
+#endif 
 
 private:
 	/** Dataflow asset to use */
@@ -60,19 +126,12 @@ private:
 	FName DataflowTerminal;
 
 	/** Variables to override */
-	UPROPERTY(EditAnywhere, Category = "Dataflow", meta=(FixedLayout))
-	FInstancedPropertyBag Variables;
-
-	/** Array of overridden variable GUIDs. Non-overridden properties will inherit the values from the DataflowAsset default parameters. */
-	UPROPERTY()
-	TArray<FGuid> OverriddenVariables;
+	UPROPERTY(EditAnywhere, Category = "Dataflow", meta=(ShowOnlyInnerProperties))
+	FDataflowVariableOverrides VariableOverrides;
 
 private:
-	friend class UE::Dataflow::Private::FVariablesDetails;
-	DATAFLOWENGINE_API FInstancedPropertyBag& GetMutableVariables();
-
-	/** remove overriden variables that do not exist in the dataflow asset variables */
-	void RemoveOverridenVariablesNotInDataflowAsset();
+	friend class UE::Dataflow::Private::FVariablesOverridesDetails;
+	DATAFLOWENGINE_API FDataflowVariableOverrides& GetVariableOverrides();
 
 #if WITH_EDITOR
 	void OnOwnerPostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent);
