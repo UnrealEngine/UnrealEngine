@@ -10,6 +10,7 @@
 #include "UObject/Class.h"
 #include "UObject/UnrealType.h"
 #include "UObject/PropertyPortFlags.h"
+#include "Misc/TransactionallySafeCriticalSection.h"
 #include "DataTableUtils.h"
 #include "DataTable.generated.h"
 
@@ -428,7 +429,7 @@ protected:
 		UDataTable* Table;
 
 		static TMap<UDataTable*, int32> ScopeCount;
-		static FCriticalSection CriticalSection;
+		static FTransactionallySafeCriticalSection CriticalSection;
 	};
 };
 

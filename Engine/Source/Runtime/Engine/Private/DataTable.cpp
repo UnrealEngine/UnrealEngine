@@ -48,14 +48,14 @@ namespace
 UDataTable::FScopedDataTableChange::FScopedDataTableChange(UDataTable* InTable)
 	: Table(InTable)
 {
-	FScopeLock Lock(&CriticalSection);
+	UE::TScopeLock Lock(CriticalSection);
 	int32& Count = ScopeCount.FindOrAdd(Table);
 	++Count;
 }
 
 UDataTable::FScopedDataTableChange::~FScopedDataTableChange()
 {
-	FScopeLock Lock(&CriticalSection);
+	UE::TScopeLock Lock(CriticalSection);
 	int32& Count = ScopeCount.FindChecked(Table);
 	--Count;
 	if (Count == 0)
@@ -66,7 +66,7 @@ UDataTable::FScopedDataTableChange::~FScopedDataTableChange()
 }
 
 TMap<UDataTable*, int32> UDataTable::FScopedDataTableChange::ScopeCount;
-FCriticalSection UDataTable::FScopedDataTableChange::CriticalSection;
+FTransactionallySafeCriticalSection UDataTable::FScopedDataTableChange::CriticalSection;
 
 #define DATATABLE_CHANGE_SCOPE()	UDataTable::FScopedDataTableChange ActiveScope(this);
 
