@@ -14,6 +14,7 @@
 
 class AActor;
 class FSceneViewStateInterface;
+class UMaterialParameterCollection;
 class UPrimitiveComponent;
 
 /** 
@@ -139,6 +140,18 @@ class USceneCaptureComponent : public USceneComponent
 	/** Whether to use ray tracing for this capture. Ray Tracing must be enabled in the project. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = SceneCapture)
 	bool bUseRayTracingIfEnabled;
+
+	/** Store WorldToLocal and/or Projection matrices (2D capture only) to a Material Parameter Collection on render. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=SceneCapture, AdvancedDisplay)
+	TObjectPtr<UMaterialParameterCollection> CollectionTransform;
+
+	/** Parameter name of the first element of the transform in the CollectionTransform Material Parameter Collection set above.  Requires space for 5 vectors (large world coordinate transform). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=SceneCapture, AdvancedDisplay)
+	FName CollectionTransformWorldToLocal;
+
+	/** Parameter name of the first element of the transform in the CollectionTransform Material Parameter Collection set above.  Requires space for 4 vectors. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=SceneCapture, AdvancedDisplay)
+	FName CollectionTransformProjection;
 
 	/** ShowFlags for the SceneCapture's ViewFamily, to control rendering settings for this view. Hidden but accessible through details customization */
 	UE_DEPRECATED_FORGAME(5.5, "Public access to this property is deprecated, and it will become private in a future release. Please use SetShowFlagSettings and GetShowFlagSettings instead.")

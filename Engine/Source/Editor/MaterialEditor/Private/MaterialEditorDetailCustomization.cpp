@@ -583,12 +583,13 @@ void FMaterialExpressionParameterDetails::OnSliderMinMaxEdited()
 	}
 }
 
-TSharedRef<IDetailCustomization> FMaterialExpressionCollectionParameterDetails::MakeInstance()
+TSharedRef<IDetailCustomization> FMaterialExpressionCollectionParameterDetails::MakeInstance(bool bInIncludeScalars)
 {
-	return MakeShareable( new FMaterialExpressionCollectionParameterDetails() );
+	return MakeShareable( new FMaterialExpressionCollectionParameterDetails(bInIncludeScalars) );
 }
 
-FMaterialExpressionCollectionParameterDetails::FMaterialExpressionCollectionParameterDetails()
+FMaterialExpressionCollectionParameterDetails::FMaterialExpressionCollectionParameterDetails(bool bInIncludeScalars)
+	: bIncludeScalars(bInIncludeScalars)
 {
 }
 
@@ -734,8 +735,11 @@ void FMaterialExpressionCollectionParameterDetails::PopulateParameters()
 	if (Collection)
 	{
 		TArray<FName> NameList;
-		Collection->GetParameterNames(NameList, false);
-		Collection->GetParameterNames(NameList, true);
+		if (bIncludeScalars)
+		{
+			Collection->GetParameterNames(NameList, /*bVectorParameters=*/ false);
+		}
+		Collection->GetParameterNames(NameList, /*bVectorParameters=*/ true);
 
 		NameList.Sort([](const FName& A, const FName& B) 
 		{

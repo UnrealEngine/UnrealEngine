@@ -57,6 +57,7 @@
 
 #include "Materials/MaterialExpressionBreakMaterialAttributes.h"
 #include "Materials/MaterialExpressionCollectionParameter.h"
+#include "Materials/MaterialExpressionCollectionTransform.h"
 #include "Materials/MaterialExpressionComment.h"
 #include "Materials/MaterialExpressionComposite.h"
 #include "Materials/MaterialExpressionComponentMask.h"
@@ -1754,11 +1755,18 @@ void FMaterialEditor::CreateInternalWidgets()
 		LayoutLayerExpressionParameterDetails
 		);
 
-	FOnGetDetailCustomizationInstance LayoutCollectionParameterDetails = FOnGetDetailCustomizationInstance::CreateStatic(&FMaterialExpressionCollectionParameterDetails::MakeInstance);
+	FOnGetDetailCustomizationInstance LayoutCollectionParameterDetails = FOnGetDetailCustomizationInstance::CreateStatic(&FMaterialExpressionCollectionParameterDetails::MakeInstance, true);
 
 	MaterialDetailsView->RegisterInstancedCustomPropertyLayout( 
 		UMaterialExpressionCollectionParameter::StaticClass(), 
 		LayoutCollectionParameterDetails
+		);
+
+	FOnGetDetailCustomizationInstance LayoutCollectionTransformDetails = FOnGetDetailCustomizationInstance::CreateStatic(&FMaterialExpressionCollectionParameterDetails::MakeInstance, false);
+
+	MaterialDetailsView->RegisterInstancedCustomPropertyLayout(
+		UMaterialExpressionCollectionTransform::StaticClass(),
+		LayoutCollectionTransformDetails
 		);
 
 	FOnGetDetailCustomizationInstance LayoutCompositeDetails = FOnGetDetailCustomizationInstance::CreateStatic(&FMaterialExpressionCompositeDetails::MakeInstance);
@@ -8265,6 +8273,7 @@ void FMaterialEditor::OnNodeDoubleClicked(class UEdGraphNode* Node)
 		UMaterialExpressionTextureSampleParameter* TextureParameterExpression = Cast<UMaterialExpressionTextureSampleParameter>(GraphNode->MaterialExpression);
 		UMaterialExpressionMaterialFunctionCall* FunctionExpression = Cast<UMaterialExpressionMaterialFunctionCall>(GraphNode->MaterialExpression);
 		UMaterialExpressionCollectionParameter* CollectionParameter = Cast<UMaterialExpressionCollectionParameter>(GraphNode->MaterialExpression);
+		UMaterialExpressionCollectionTransform* CollectionTransform = Cast<UMaterialExpressionCollectionTransform>(GraphNode->MaterialExpression);
 
 		TArray<UObject*> ObjectsToView;
 		UObject* ObjectToEdit = NULL;
@@ -8284,6 +8293,10 @@ void FMaterialEditor::OnNodeDoubleClicked(class UEdGraphNode* Node)
 		else if (CollectionParameter && CollectionParameter->Collection)
 		{
 			ObjectToEdit = CollectionParameter->Collection;
+		}
+		else if (CollectionTransform && CollectionTransform->Collection)
+		{
+			ObjectToEdit = CollectionTransform->Collection;
 		}
 
 		if (ObjectsToView.Num() > 0)

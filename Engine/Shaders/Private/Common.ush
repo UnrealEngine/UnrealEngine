@@ -428,6 +428,58 @@ MaterialFloat4 TextureExternalSampleLevel(TextureExternal Tex, SamplerState Samp
 {
 	return Tex.SampleLevel(Sampler, UV, Mip);
 }
+MaterialFloat4 Texture2DGatherRed(Texture2D Tex, SamplerState Sampler, float2 UV)
+{
+	return Tex.GatherRed(Sampler, UV);
+}
+MaterialFloat4 Texture2DGatherGreen(Texture2D Tex, SamplerState Sampler, float2 UV)
+{
+	return Tex.GatherGreen(Sampler, UV);
+}
+MaterialFloat4 Texture2DGatherBlue(Texture2D Tex, SamplerState Sampler, float2 UV)
+{
+	return Tex.GatherBlue(Sampler, UV);
+}
+MaterialFloat4 Texture2DGatherAlpha(Texture2D Tex, SamplerState Sampler, float2 UV)
+{
+	return Tex.GatherAlpha(Sampler, UV);
+}
+MaterialFloat4 TextureCubeGatherRed(TextureCube Tex, SamplerState Sampler, float3 UV)
+{
+	uint StatusIgnored;
+	return Tex.GatherRed(Sampler, UV, StatusIgnored);
+}
+MaterialFloat4 TextureCubeGatherGreen(TextureCube Tex, SamplerState Sampler, float3 UV)
+{
+	uint StatusIgnored;
+	return Tex.GatherGreen(Sampler, UV, StatusIgnored);
+}
+MaterialFloat4 TextureCubeGatherBlue(TextureCube Tex, SamplerState Sampler, float3 UV)
+{
+	uint StatusIgnored;
+	return Tex.GatherBlue(Sampler, UV, StatusIgnored);
+}
+MaterialFloat4 TextureCubeGatherAlpha(TextureCube Tex, SamplerState Sampler, float3 UV)
+{
+	uint StatusIgnored;
+	return Tex.GatherAlpha(Sampler, UV, StatusIgnored);
+}
+MaterialFloat4 Texture2DArrayGatherRed(Texture2DArray Tex, SamplerState Sampler, float3 UV)
+{
+	return Tex.GatherRed(Sampler, UV);
+}
+MaterialFloat4 Texture2DArrayGatherGreen(Texture2DArray Tex, SamplerState Sampler, float3 UV)
+{
+	return Tex.GatherGreen(Sampler, UV);
+}
+MaterialFloat4 Texture2DArrayGatherBlue(Texture2DArray Tex, SamplerState Sampler, float3 UV)
+{
+	return Tex.GatherBlue(Sampler, UV);
+}
+MaterialFloat4 Texture2DArrayGatherAlpha(Texture2DArray Tex, SamplerState Sampler, float3 UV)
+{
+	return Tex.GatherAlpha(Sampler, UV);
+}
 
 // Re-routed texture sampling for decals
 // On iOS and Android MALI devices decal UVs has issues with deriavatives on polygon edges resulting in 'wireframe' rendering artifacts (UE-50971)
@@ -624,6 +676,27 @@ MaterialFloat4 TextureCubeArraySampleGrad(TextureCubeArray Tex, SamplerState Sam
 MaterialFloat4 TextureCubeArraySampleLevel(TextureCubeArray Tex, SamplerState Sampler, float3 UV, float ArrayIndex, MaterialFloat Mip)
 {
 	return TextureCubeArraySampleLevel(Tex, Sampler, float4(UV, ArrayIndex), Mip);
+}
+
+MaterialFloat4 TextureCubeArrayGatherRed(TextureCubeArray Tex, SamplerState Sampler, float4 UV)
+{
+	uint StatusIgnored;
+	return Tex.GatherRed(Sampler, UV, StatusIgnored);
+}
+MaterialFloat4 TextureCubeArrayGatherGreen(TextureCubeArray Tex, SamplerState Sampler, float4 UV)
+{
+	uint StatusIgnored;
+	return Tex.GatherGreen(Sampler, UV, StatusIgnored);
+}
+MaterialFloat4 TextureCubeArrayGatherBlue(TextureCubeArray Tex, SamplerState Sampler, float4 UV)
+{
+	uint StatusIgnored;
+	return Tex.GatherBlue(Sampler, UV, StatusIgnored);
+}
+MaterialFloat4 TextureCubeArrayGatherAlpha(TextureCubeArray Tex, SamplerState Sampler, float4 UV)
+{
+	uint StatusIgnored;
+	return Tex.GatherAlpha(Sampler, UV, StatusIgnored);
 }
 #endif // FEATURE_LEVEL >= FEATURE_LEVEL_SM5
 

@@ -15,6 +15,7 @@
 #include "Materials/MaterialFunctionInstance.h"
 #include "Materials/MaterialExpressionTextureBase.h"
 #include "Materials/MaterialExpressionCollectionParameter.h"
+#include "Materials/MaterialExpressionCollectionTransform.h"
 #include "Materials/MaterialExpressionFunctionInput.h"
 #include "Materials/MaterialExpressionFunctionOutput.h"
 #include "Materials/MaterialExpressionComponentMask.h"
@@ -552,6 +553,12 @@ UMaterialExpression* UMaterialEditingLibrary::CreateMaterialExpressionEx(UMateri
 			if (MECollectionParameter)
 			{
 				MECollectionParameter->Collection = Cast<UMaterialParameterCollection>(SelectedAsset);
+			}
+
+			UMaterialExpressionCollectionTransform* MECollectionTransform = Cast<UMaterialExpressionCollectionTransform>(NewExpression);
+			if (MECollectionTransform)
+			{
+				MECollectionTransform->Collection = Cast<UMaterialParameterCollection>(SelectedAsset);
 			}
 		}
 

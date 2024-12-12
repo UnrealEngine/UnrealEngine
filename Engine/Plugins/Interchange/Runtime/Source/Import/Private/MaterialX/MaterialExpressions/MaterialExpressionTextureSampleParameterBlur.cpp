@@ -116,7 +116,8 @@ extern int32 CompileTextureSample(
 	const int32 MipValue1Index = INDEX_NONE,
 	const ETextureMipValueMode MipValueMode = TMVM_None,
 	const ESamplerSourceMode SamplerSource = SSM_FromTextureAsset,
-	const bool AutomaticViewMipBias = false
+	const bool AutomaticViewMipBias = false,
+	const ETextureGatherMode GatherMode = TGM_None
 );
 
 int32 UMaterialExpressionMaterialXTextureSampleParameterBlur::Compile(FMaterialCompiler* Compiler, int32 OutputIndex)

@@ -69,6 +69,7 @@
 #include "Materials/MaterialExpressionChannelMaskParameter.h"
 #include "Materials/MaterialExpressionClamp.h"
 #include "Materials/MaterialExpressionCollectionParameter.h"
+#include "Materials/MaterialExpressionCollectionTransform.h"
 #include "Materials/MaterialExpressionComment.h"
 #include "Materials/MaterialExpressionComposite.h"
 #include "Materials/MaterialExpressionComponentMask.h"
@@ -635,7 +636,8 @@ ENGINE_API int32 CompileTextureSample(
 	const int32 MipValue1Index=INDEX_NONE,
 	const ETextureMipValueMode MipValueMode=TMVM_None,
 	const ESamplerSourceMode SamplerSource=SSM_FromTextureAsset,
-	const bool AutomaticViewMipBias=false
+	const bool AutomaticViewMipBias=false,
+	const ETextureGatherMode GatherMode=TGM_None
 	)
 {
 	int32 TextureReferenceIndex = INDEX_NONE;
@@ -661,6 +663,7 @@ ENGINE_API int32 CompileTextureSample(
 					MipValue1Index,
 					MipValueMode,
 					SamplerSource,
+					GatherMode,
 					TextureReferenceIndex,
 					AutomaticViewMipBias);
 }
@@ -2877,6 +2880,7 @@ int32 UMaterialExpressionTextureSample::Compile(class FMaterialCompiler* Compile
 				CompileMipValue1(Compiler),
 				MipValueMode,
 				SamplerSource,
+				GatherMode,
 				TextureReferenceIndex,
 				bDoAutomaticViewMipBias);
 		}
@@ -2914,6 +2918,7 @@ int32 UMaterialExpressionTextureSample::Compile(class FMaterialCompiler* Compile
 				CompileMipValue1(Compiler),
 				MipValueMode,
 				SamplerSource,
+				GatherMode,
 				TextureReferenceIndex,
 				bDoAutomaticViewMipBias);
 		}
@@ -3684,7 +3689,7 @@ int32 UMaterialExpressionRuntimeVirtualTextureSample::Compile(class FMaterialCom
 			TextureCodeIndex[TexureLayerIndex],
 			CoordinateIndex, 
 			SAMPLERTYPE_VirtualMasks,
-			MipValue0Index, MipValue1Index, TextureMipLevelMode, SamplerSourceMode,
+			MipValue0Index, MipValue1Index, TextureMipLevelMode, SamplerSourceMode, TGM_None,
 			TextureReferenceIndex[TexureLayerIndex],
 			bAutomaticMipViewBias, bAdaptive, (bEnableFeedback || bForceEnableFeedback));
 	}
@@ -21424,6 +21429,243 @@ bool UMaterialExpressionCollectionParameter::MatchesSearchQuery(const TCHAR* Sea
 	return Super::MatchesSearchQuery(SearchQuery);
 }
 #endif // WITH_EDITOR
+
+
+//
+//	UMaterialExpressionCollectionTransform
+//
+UMaterialExpressionCollectionTransform::UMaterialExpressionCollectionTransform(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+#if WITH_EDITORONLY_DATA
+	// Structure to hold one-time initialization
+	struct FConstructorStatics
+	{
+		FText NAME_Parameters;
+		FConstructorStatics()
+			: NAME_Parameters(LOCTEXT("Parameters", "Parameters"))
+		{
+		}
+	};
+	static FConstructorStatics ConstructorStatics;
+
+	MenuCategories.Add(ConstructorStatics.NAME_Parameters);
+
+	bCollapsed = false;
+	bHidePreviewWindow = true;
+#endif
+}
+
+
+void UMaterialExpressionCollectionTransform::PostLoad()
+{
+	if (Collection)
+	{
+		Collection->ConditionalPostLoad();
+		ParameterName = Collection->GetParameterName(ParameterId);
+	}
+
+	Super::PostLoad();
+}
+
+#if WITH_EDITOR
+void UMaterialExpressionCollectionTransform::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	FProperty* PropertyThatChanged = PropertyChangedEvent.Property;
+
+	if (Collection)
+	{
+		ParameterId = Collection->GetParameterId(ParameterName);
+	}
+	else
+	{
+		ParameterId = FGuid();
+	}
+
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+}
+
+int32 UMaterialExpressionCollectionTransform::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
+{
+	if(!Input.GetTracedInput().Expression)
+	{
+		return Compiler->Errorf(TEXT("CollectionTransform missing input"));
+	}
+
+	int32 InputIndex = Input.Compile(Compiler);
+	EMaterialValueType InputType = Compiler->GetType(InputIndex);
+	if (InputType != MCT_Float3 && InputType != MCT_Float4 && InputType != MCT_LWCVector3 && InputType != MCT_LWCVector4)
+	{
+		return Compiler->Errorf(TEXT("CollectionTransform requires vector input"));
+	}
+
+	if (!Collection)
+	{
+		return Compiler->Errorf(TEXT("CollectionTransform has invalid Collection!"));
+	}
+
+	int32 ParameterIndex = -1;
+	int32 ComponentIndex = -1;
+	Collection->GetParameterIndex(ParameterId, ParameterIndex, ComponentIndex);
+
+	if (ParameterIndex == -1)
+	{
+		return Compiler->Errorf(TEXT("CollectionTransform has invalid parameter %s"), *ParameterName.ToString());
+	}
+
+	if (ComponentIndex != -1)
+	{
+		return Compiler->Errorf(TEXT("CollectionTransform parameter %s is scalar, vectors are required"), *ParameterName.ToString());
+	}
+
+	TStaticArray<int32, 5> CollectionParameters;
+
+	if (TransformType == EParameterCollectionTransformType::Position || TransformType == EParameterCollectionTransformType::Projection)
+	{
+		if (ParameterIndex + 4 > Collection->GetTotalVectorStorage())
+		{
+			return Compiler->Errorf(TEXT("CollectionTransform parameter %s requires 4 vectors for Position or Projection matrix"), *ParameterName.ToString());
+		}
+		else
+		{
+			for (int32 ParameterOffset = 0; ParameterOffset < 4; ParameterOffset++)
+			{
+				CollectionParameters[ParameterOffset] = Compiler->AccessCollectionParameter(Collection, ParameterIndex + ParameterOffset, -1);
+			}
+			CollectionParameters[4] = -1;
+		}
+	}
+	else if (TransformType == EParameterCollectionTransformType::Vector)
+	{
+		if (ParameterIndex + 3 > Collection->GetTotalVectorStorage())
+		{
+			return Compiler->Errorf(TEXT("CollectionTransform parameter %s requires 3 vectors for Vector matrix"), *ParameterName.ToString());
+		}
+		else
+		{
+			for (int32 ParameterOffset = 0; ParameterOffset < 3; ParameterOffset++)
+			{
+				CollectionParameters[ParameterOffset] = Compiler->AccessCollectionParameter(Collection, ParameterIndex + ParameterOffset, -1);
+			}
+			CollectionParameters[3] = -1;
+			CollectionParameters[4] = -1;
+		}
+	}
+	else
+	{
+		if (ParameterIndex + 5 > Collection->GetTotalVectorStorage())
+		{
+			return Compiler->Errorf(TEXT("CollectionTransform parameter %s requires 5 vectors for LWC Matrix"), *ParameterName.ToString());
+		}
+		else
+		{
+			for (int32 ParameterOffset = 0; ParameterOffset < 5; ParameterOffset++)
+			{
+				CollectionParameters[ParameterOffset] = Compiler->AccessCollectionParameter(Collection, ParameterIndex + ParameterOffset, -1);
+			}
+			check(TransformType == EParameterCollectionTransformType::LocalToWorld || TransformType == EParameterCollectionTransformType::WorldToLocal);
+		}
+	}
+
+	return Compiler->CollectionTransform(InputIndex, CollectionParameters, TransformType);
+}
+
+void UMaterialExpressionCollectionTransform::GetCaption(TArray<FString>& OutCaptions) const
+{
+	FString TypePrefix;
+
+	if (Collection)
+	{
+		int32 ParameterIndex = -1;
+		int32 ComponentIndex = -1;
+		Collection->GetParameterIndex(ParameterId, ParameterIndex, ComponentIndex);
+
+		if (ParameterIndex == -1)
+		{
+			TypePrefix = TEXT("(Needs name)");
+		}
+		else if (ComponentIndex != -1)
+		{
+			TypePrefix = TEXT("(Needs vector type)");
+		}
+		else if (TransformType == EParameterCollectionTransformType::Position || TransformType == EParameterCollectionTransformType::Projection)
+		{
+			if (ParameterIndex + 4 > Collection->GetTotalVectorStorage())
+			{
+				TypePrefix = TEXT("(Needs 4 vectors)");
+			}
+			else if (TransformType == EParameterCollectionTransformType::Position)
+			{
+				TypePrefix = TEXT("(Position)");
+			}
+			else
+			{
+				TypePrefix = TEXT("(Projection)");
+			}
+		}
+		else if (TransformType == EParameterCollectionTransformType::Vector)
+		{
+			if (ParameterIndex + 3 > Collection->GetTotalVectorStorage())
+			{
+				TypePrefix = TEXT("(Needs 3 vectors)");
+			}
+			else
+			{
+				TypePrefix = TEXT("(Vector)");
+			}
+		}
+		else
+		{
+			if (ParameterIndex + 5 > Collection->GetTotalVectorStorage())
+			{
+				TypePrefix = TEXT("(Needs 5 vectors)");
+			}
+			else if (TransformType == EParameterCollectionTransformType::LocalToWorld)
+			{
+				TypePrefix = TEXT("(Local to World)");
+			}
+			else
+			{
+				check(TransformType == EParameterCollectionTransformType::WorldToLocal);
+				TypePrefix = TEXT("(World to Local)");
+			}
+		}
+	}
+	else
+	{
+		TypePrefix = TEXT("(Needs collection)");
+	}
+
+	OutCaptions.Add(TypePrefix + TEXT(" Collection Transform"));
+
+	if (Collection)
+	{
+		OutCaptions.Add(Collection->GetName());
+		OutCaptions.Add(FString(TEXT("'")) + ParameterName.ToString() + TEXT("'"));
+	}
+	else
+	{
+		OutCaptions.Add(TEXT("Unspecified"));
+	}
+}
+
+
+bool UMaterialExpressionCollectionTransform::MatchesSearchQuery(const TCHAR* SearchQuery)
+{
+	if (ParameterName.ToString().Contains(SearchQuery))
+	{
+		return true;
+	}
+
+	if (Collection && Collection->GetName().Contains(SearchQuery))
+	{
+		return true;
+	}
+
+	return Super::MatchesSearchQuery(SearchQuery);
+}
+#endif // WITH_EDITOR
+
 //
 //	UMaterialExpressionLightmapUVs
 //
@@ -25796,7 +26038,7 @@ int32 UMaterialExpressionCurveAtlasRowParameter::Compile(class FMaterialCompiler
 		int32 UV = Compiler->AppendVector(Arg1, Arg2);
 
 		// Sample texture
-		return Compiler->TextureSample(AtlasCode, UV, SAMPLERTYPE_LinearColor, INDEX_NONE, INDEX_NONE, TMVM_None, SSM_Clamp_WorldGroupSettings, AtlasRef, false);
+		return Compiler->TextureSample(AtlasCode, UV, SAMPLERTYPE_LinearColor, INDEX_NONE, INDEX_NONE, TMVM_None, SSM_Clamp_WorldGroupSettings, TGM_None, AtlasRef, false);
 	}
 	else
 	{

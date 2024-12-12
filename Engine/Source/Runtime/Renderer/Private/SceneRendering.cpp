@@ -4995,13 +4995,19 @@ void FRendererModule::BeginRenderingViewFamilies(FCanvas* Canvas, TConstArrayVie
 
 		FSceneRenderBuilder SceneRenderBuilder(Scene);
 
-		TArray<FSceneRenderer*, FConcurrentLinearArrayAllocator> SceneRenderers = SceneRenderBuilder.CreateLinkedSceneRenderers(ViewFamilies, Canvas->GetHitProxyConsumer());
-		SetupDebugViewModes(SceneRenderers);
-
 		bool bShowHitProxies = (Canvas->GetHitProxyConsumer() != nullptr);
 		if (!bShowHitProxies)
 		{
-			SceneCaptureUpdateDeferredCapturesInternal(Scene, ViewFamilies, SceneRenderBuilder);
+			// Custom render passes need to be added before the main scene renderer is allocated, otherwise their update will be delayed by a frame
+			SceneCaptureUpdateDeferredCapturesInternal(Scene, ViewFamilies, SceneRenderBuilder, /*bCustomRenderPassOnly=*/ true);
+		}
+
+		TArray<FSceneRenderer*, FConcurrentLinearArrayAllocator> SceneRenderers = SceneRenderBuilder.CreateLinkedSceneRenderers(ViewFamilies, Canvas->GetHitProxyConsumer());
+		SetupDebugViewModes(SceneRenderers);
+
+		if (!bShowHitProxies)
+		{
+			SceneCaptureUpdateDeferredCapturesInternal(Scene, ViewFamilies, SceneRenderBuilder, /*bCustomRenderPassOnly=*/ false);
 		}
 
 		if (!bShowHitProxies)

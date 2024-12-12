@@ -5189,6 +5189,76 @@ int32 FHLSLMaterialTranslator::AccessCollectionParameter(UMaterialParameterColle
 		ComponentIndex == -1 ? true : ComponentIndex % 4 == 3);
 }
 
+int32 FHLSLMaterialTranslator::CollectionTransform(int32 InputIndex, const TStaticArray<int32, 5>& CollectionParameters, EParameterCollectionTransformType TransformType)
+{
+	FString InputCode = GetParameterCode(InputIndex);
+	EMaterialValueType InputType = GetParameterType(InputIndex);
+
+	switch (TransformType)
+	{
+	case EParameterCollectionTransformType::Position:
+	default:
+		if (InputType == MCT_Float3 || InputType == MCT_LWCVector3)
+		{
+			// Treat input as a translation vector (w = 1)
+			return AddCodeChunkZeroDeriv(MakeNonLWCType(InputType), TEXT("(mul(float4(WSDemote(%s), 1.0), float4x4(%s, %s, %s, %s))).xyz"),
+				*InputCode,
+				*GetParameterCode(CollectionParameters[0]),
+				*GetParameterCode(CollectionParameters[1]),
+				*GetParameterCode(CollectionParameters[2]),
+				*GetParameterCode(CollectionParameters[3]));
+		}
+		else
+		{
+			// Caller should only pass in 3 or 4 element vector inputs
+			check(InputType == MCT_Float4 || InputType == MCT_LWCVector4);
+
+			// Treat input as a homogenous vector (w = user specified)
+			return AddCodeChunkZeroDeriv(MCT_Float4, TEXT("(mul(WSDemote(%s), float4x4(%s, %s, %s, %s)))"),
+				*InputCode,
+				*GetParameterCode(CollectionParameters[0]),
+				*GetParameterCode(CollectionParameters[1]),
+				*GetParameterCode(CollectionParameters[2]),
+				*GetParameterCode(CollectionParameters[3]));
+		}
+		break;
+	case EParameterCollectionTransformType::Vector:
+		// Treat input as a direction vector (w = 0)
+		return AddCodeChunkZeroDeriv(MCT_Float3, TEXT("(mul(float4(WSDemote(%s).xyz, 0.0), float4x4(%s, %s, %s, float4(0.0, 0.0, 0.0, 0.0)))).xyz"),
+			*InputCode,
+			*GetParameterCode(CollectionParameters[0]),
+			*GetParameterCode(CollectionParameters[1]),
+			*GetParameterCode(CollectionParameters[2]));
+	case EParameterCollectionTransformType::Projection:
+		// Optimized to save many ALU for a standard perspective or orthographic projection matrix, where most of the elements of the matrix are zero.
+		return AddCodeChunkZeroDeriv(MCT_Float4, TEXT("(WSDemote(%s).xyzz*float4(%s.x, %s.y, %s.zw) + float4(0.0, 0.0, %s.zw))"),
+			*InputCode,
+			*GetParameterCode(CollectionParameters[0]),
+			*GetParameterCode(CollectionParameters[1]),
+			*GetParameterCode(CollectionParameters[2]),
+			*GetParameterCode(CollectionParameters[3]));
+	case EParameterCollectionTransformType::LocalToWorld:
+		AddLWCFuncUsage(ELWCFunctionKind::MultiplyVectorMatrix);
+		return AddCodeChunkZeroDeriv(MakeLWCType(InputType), TEXT("WSMultiply(WSDemote(%s), MakeWSMatrix(%s.xyz, float4x4(%s, %s, %s, %s)))"),
+			*InputCode,
+			*GetParameterCode(CollectionParameters[4]),		// Tile offset
+			*GetParameterCode(CollectionParameters[0]),
+			*GetParameterCode(CollectionParameters[1]),
+			*GetParameterCode(CollectionParameters[2]),
+			*GetParameterCode(CollectionParameters[3]));
+	case EParameterCollectionTransformType::WorldToLocal:
+		AddLWCFuncUsage(ELWCFunctionKind::MultiplyVectorMatrix);
+		return AddCodeChunkZeroDeriv(MakeNonLWCType(InputType), TEXT("WSMultiply(WSPromote(%s), MakeWSInverseMatrix(%s.xyz, float4x4(%s, %s, %s, %s)))"),
+			*InputCode,
+			*GetParameterCode(CollectionParameters[4]),		// Tile offset
+			*GetParameterCode(CollectionParameters[0]),
+			*GetParameterCode(CollectionParameters[1]),
+			*GetParameterCode(CollectionParameters[2]),
+			*GetParameterCode(CollectionParameters[3]));
+		break;
+	}
+}
+
 bool FHLSLMaterialTranslator::GetParameterOverrideValueForCurrentFunction(EMaterialParameterType ParameterType, FName ParameterName, FMaterialParameterMetadata& OutResult) const
 {
 	const TArray<FMaterialFunctionCompileState*>& FunctionStack = FunctionStacks[ShaderFrequency];
@@ -7169,6 +7239,7 @@ int32 FHLSLMaterialTranslator::TextureSample(
 	int32 MipValue1Index,
 	ETextureMipValueMode MipValueMode,
 	ESamplerSourceMode SamplerSource,
+	ETextureGatherMode GatherMode,
 	int32 TextureReferenceIndex,
 	bool AutomaticViewMipBias,
 	bool AdaptiveVirtualTexture,
@@ -7232,6 +7303,26 @@ int32 FHLSLMaterialTranslator::TextureSample(
 	else if (MipValueMode != TMVM_None && MipValue0Index != INDEX_NONE && !IsFloatNumericType(GetParameterType(MipValue0Index)))
 	{
 		return Errorf(TEXT("Invalid mip map parameter"));
+	}
+
+	if (GatherMode != TGM_None)
+	{
+		if (bVirtualTexture)
+		{
+			return Errorf(TEXT("Gather does not support virtual textures."));
+		}
+
+		if (MipValueMode != TMVM_None)
+		{
+			return Errorf(TEXT("Gather does not support mip map overrides (implicitly accesses a specific mip)."));
+		}
+
+		if (!(TextureType & (MCT_Texture2D | MCT_TextureCube | MCT_Texture2DArray | MCT_TextureCubeArray)))
+		{
+			return Errorf(TEXT("Gather only supports 2D and Cube texture formats."));
+		}
+
+		AutomaticViewMipBias = false;
 	}
 
 	// if we are not in the PS we need a mip level
@@ -7569,33 +7660,66 @@ int32 FHLSLMaterialTranslator::TextureSample(
 	}
 
 	FString TextureTypeName;
-	if (TextureType == MCT_TextureCube)
+	if (GatherMode != TGM_None)
 	{
-		TextureTypeName = TEXT("TextureCubeSample");
+		// Should have errored out above
+		check(TextureType& (MCT_Texture2D | MCT_TextureCube | MCT_Texture2DArray | MCT_TextureCubeArray));
+
+		if (TextureType == MCT_TextureCube)
+		{
+			TextureTypeName = TEXT("TextureCubeGather");
+		}
+		else if (TextureType == MCT_Texture2DArray)
+		{
+			TextureTypeName = TEXT("Texture2DArrayGather");
+		}
+		else if (TextureType == MCT_TextureCubeArray)
+		{
+			TextureTypeName = TEXT("TextureCubeArrayGather");
+		}
+		else // MCT_Texture2D
+		{
+			TextureTypeName = TEXT("Texture2DGather");
+		}
+
+		switch (GatherMode)
+		{
+		case TGM_Red:	TextureTypeName += TEXT("Red");  break;
+		case TGM_Green:	TextureTypeName += TEXT("Green");  break;
+		case TGM_Blue:	TextureTypeName += TEXT("Blue");  break;
+		case TGM_Alpha:	TextureTypeName += TEXT("Alpha");  break;
+		}
 	}
-	else if (TextureType == MCT_Texture2DArray)
+	else
 	{
-		TextureTypeName = TEXT("Texture2DArraySample");
-	}
-	else if (TextureType == MCT_TextureCubeArray)
-	{
-		TextureTypeName = TEXT("TextureCubeArraySample");
-	}
-	else if (TextureType == MCT_VolumeTexture)
-	{
-		TextureTypeName = TEXT("Texture3DSample");
-	}
-	else if (TextureType == MCT_TextureExternal)
-	{
-		TextureTypeName = TEXT("TextureExternalSample");
-	}
-	else if (bVirtualTexture)
-	{
-		TextureTypeName = TEXT("TextureVirtualSample");
-	}
-	else // MCT_Texture2D
-	{
-		TextureTypeName = TEXT("Texture2DSample");
+		if (TextureType == MCT_TextureCube)
+		{
+			TextureTypeName = TEXT("TextureCubeSample");
+		}
+		else if (TextureType == MCT_Texture2DArray)
+		{
+			TextureTypeName = TEXT("Texture2DArraySample");
+		}
+		else if (TextureType == MCT_TextureCubeArray)
+		{
+			TextureTypeName = TEXT("TextureCubeArraySample");
+		}
+		else if (TextureType == MCT_VolumeTexture)
+		{
+			TextureTypeName = TEXT("Texture3DSample");
+		}
+		else if (TextureType == MCT_TextureExternal)
+		{
+			TextureTypeName = TEXT("TextureExternalSample");
+		}
+		else if (bVirtualTexture)
+		{
+			TextureTypeName = TEXT("TextureVirtualSample");
+		}
+		else // MCT_Texture2D
+		{
+			TextureTypeName = TEXT("Texture2DSample");
+		}
 	}
 
 	const bool bStoreTexCoordScales = ShaderFrequency == SF_Pixel && TextureReferenceIndex != INDEX_NONE;
@@ -7732,14 +7856,15 @@ int32 FHLSLMaterialTranslator::TextureSample(
 	{
 		// Non-VT MipValueMode logic
 		// 
-		// Re-route decal texture sampling so platforms may add specific workarounds there
-		if (bDecal)
+		// Re-route decal texture sampling so platforms may add specific workarounds there (assume no workarounds for Gather)
+		if (bDecal && GatherMode == TGM_None)
 		{
 			TextureTypeName += TEXT("_Decal");
 		}
 
+		// Note that gather implicitly samples from the first mip, and doesn't support explicit mip levels or derivatives
 		FString SampleCodeFinite;
-		if (MipValueMode == TMVM_None)
+		if (MipValueMode == TMVM_None || GatherMode != TGM_None)
 		{
 			SampleCodeFinite = FString::Printf(TEXT("%s(%s,%s,%s)"), *TextureTypeName, *TextureName, *SamplerStateCode, *UV_Value);
 		}
@@ -7762,7 +7887,7 @@ int32 FHLSLMaterialTranslator::TextureSample(
 
 		SampleCodeFinite = ApplySamplerType(SampleCodeFinite, SamplerType);
 
-		if (IsAnalyticDerivEnabled() && IsDerivativeValid(UvDerivativeStatus) && !bDecal)
+		if (IsAnalyticDerivEnabled() && IsDerivativeValid(UvDerivativeStatus) && !bDecal && GatherMode == TGM_None)
 		{
 			FString SampleCodeAnalytic = SampleCodeFinite;
 			if (MipValueMode == TMVM_None || MipValueMode == TMVM_MipBias)

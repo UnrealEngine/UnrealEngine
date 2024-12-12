@@ -487,6 +487,11 @@ void UMaterialParameterCollection::GetParameterIndex(const FGuid& Id, int32& Out
 	}
 }
 
+int32 UMaterialParameterCollection::GetTotalVectorStorage() const
+{
+	return FMath::DivideAndRoundUp(ScalarParameters.Num(), 4) + VectorParameters.Num();
+}
+
 void UMaterialParameterCollection::GetParameterNames(TArray<FName>& OutParameterNames, bool bVectorParameters) const
 {
 	if (bVectorParameters)

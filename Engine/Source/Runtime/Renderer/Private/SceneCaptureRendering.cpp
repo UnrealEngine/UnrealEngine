@@ -48,6 +48,8 @@
 #include "RenderCaptureInterface.h"
 #include "CustomRenderPassSceneCapture.h"
 #include "SceneRenderBuilder.h"
+#include "Materials/MaterialParameterCollection.h"
+#include "Materials/MaterialParameterCollectionInstance.h"
 
 bool GSceneCaptureAllowRenderInMainRenderer = true;
 static FAutoConsoleVariableRef CVarSceneCaptureAllowRenderInMainRenderer(
@@ -1117,6 +1119,87 @@ void FScene::UpdateSceneCaptureContents(USceneCaptureComponent2D* CaptureCompone
 						BuildOrthoMatrix(CaptureSize, CaptureComponent->OrthoWidth, -1, 0, 0, ProjectionMatrix);
 					}
 				}
+			}
+		}
+
+		UMaterialParameterCollection* CollectionTransformTarget = CaptureComponent->CollectionTransform.Get();
+		if (CollectionTransformTarget)
+		{
+			UMaterialParameterCollectionInstance* MaterialParameterCollectionInstance = World->GetParameterCollectionInstance(CollectionTransformTarget);
+			bool bCollectionModified = false;
+
+			// Find the parameters in the vector array
+			int32 ParameterWorldToLocal = INDEX_NONE;
+			int32 ParameterProjection = INDEX_NONE;
+			for (int32 ParameterIndex = 0; ParameterIndex < CollectionTransformTarget->VectorParameters.Num(); ParameterIndex++)
+			{
+				FName ParameterName = CollectionTransformTarget->VectorParameters[ParameterIndex].ParameterName;
+				if (!ParameterName.IsNone())
+				{
+					if (ParameterName == CaptureComponent->CollectionTransformWorldToLocal)
+					{
+						ParameterWorldToLocal = ParameterIndex;
+					}
+					else if (ParameterName == CaptureComponent->CollectionTransformProjection)
+					{
+						ParameterProjection = ParameterIndex;
+					}
+				}
+			}
+
+			// Structure to hold a matrix, plus LWC tile offset.
+			struct FMatrixPlusTileOffset
+			{
+				FMatrix44f Matrix;
+				FVector3f TileOffset;
+				float Padding = 0.0f;
+			};
+
+			// Ensure there's space for 5 output vectors for the world to local matrix
+			if (ParameterWorldToLocal != INDEX_NONE && ParameterWorldToLocal + 5 <= CollectionTransformTarget->VectorParameters.Num())
+			{
+				// Generate a view matrix (world space to local space) in LWC format.  This involves generating a tile origin using math
+				// copied from FRelativeViewMatrices::Create, then subtracting that from the ViewLocation.  The tile offset gets subtracted
+				// from the world position in the shader, before applying the matrix.
+				const double TileSize = FLargeWorldRenderScalar::GetTileSize();
+				const FVector ViewOriginTile = FLargeWorldRenderScalar::MakeQuantizedTile(ViewLocation, 8.0);
+
+				FMatrix ViewMatrix = FTranslationMatrix(-(ViewLocation - ViewOriginTile * TileSize)) * ViewRotationMatrix;
+
+				FMatrixPlusTileOffset MatrixPlusTileOffset;
+				MatrixPlusTileOffset.Matrix = FMatrix44f(ViewMatrix);
+				MatrixPlusTileOffset.TileOffset = (FVector3f)(ViewOriginTile);
+
+				// Store the vectors to the collection instance
+				const FLinearColor* MatrixPlusTileOffsetVectors = (const FLinearColor*)&MatrixPlusTileOffset;
+				for (int32 ElementIndex = 0; ElementIndex < 5; ElementIndex++)
+				{
+					MaterialParameterCollectionInstance->SetVectorParameterValue(CollectionTransformTarget->VectorParameters[ParameterWorldToLocal + ElementIndex].ParameterName, MatrixPlusTileOffsetVectors[ElementIndex]);
+				}
+
+				bCollectionModified = true;
+			}
+
+			// Ensure there's space for 4 output vectors for the projection matrix
+			if (ParameterProjection != INDEX_NONE && ParameterProjection + 4 <= CollectionTransformTarget->VectorParameters.Num())
+			{
+				FMatrix44f ProjectionMatrixf = FMatrix44f(ProjectionMatrix);
+
+				// Store the vectors to the collection instance
+				const FLinearColor* MatrixVectors = (const FLinearColor*)&ProjectionMatrixf;
+				for (int32 ElementIndex = 0; ElementIndex < 4; ElementIndex++)
+				{
+					MaterialParameterCollectionInstance->SetVectorParameterValue(CollectionTransformTarget->VectorParameters[ParameterProjection + ElementIndex].ParameterName, MatrixVectors[ElementIndex]);
+				}
+
+				bCollectionModified = true;
+			}
+
+			if (bCollectionModified)
+			{
+				// Rendering runs after the world tick, where deferred material parameter collection updates normally occur,
+				// so we need to manually update here, or the update will be delayed by a frame.
+				MaterialParameterCollectionInstance->DeferredUpdateRenderState(false);
 			}
 		}
 

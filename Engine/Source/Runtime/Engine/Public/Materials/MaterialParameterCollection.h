@@ -154,6 +154,9 @@ class UMaterialParameterCollection : public UObject
 	/** Gets a vector and component index for the given parameter, used when compiling materials, to know where to access a certain parameter. */
 	ENGINE_API void GetParameterIndex(const FGuid& Id, int32& OutIndex, int32& OutComponentIndex) const;
 
+	/** Returns total vector storage of the parameter collection, used for math involving OutIndex returned by GetParameterIndex above, when compiling materials. */
+	ENGINE_API int32 GetTotalVectorStorage() const;
+
 	/** Populates an array with either scalar or vector parameter names. */
 	ENGINE_API void GetParameterNames(TArray<FName>& OutParameterNames, bool bVectorParameters) const;
 

@@ -86,10 +86,10 @@ class FMaterialExpressionCollectionParameterDetails : public IDetailCustomizatio
 public:
 
 	/** Makes a new instance of this detail layout class for a specific detail view requesting it */
-	static TSharedRef<class IDetailCustomization> MakeInstance();
+	static TSharedRef<class IDetailCustomization> MakeInstance(bool bInIncludeScalars);
 
 	/** Constructor requires a delegate to populate group names with */
-	FMaterialExpressionCollectionParameterDetails();
+	FMaterialExpressionCollectionParameterDetails(bool bInIncludeScalars);
 
 	/** IDetailCustomization interface */
 	virtual void CustomizeDetails( IDetailLayoutBuilder& DetailLayout ) override;
@@ -119,6 +119,9 @@ private:
 
 	/** A list of all parameter names to choose from */
 	TArray<TSharedPtr<FString>> ParametersSource;
+
+	/** Whether to include scalars in this detail customization */
+	bool bIncludeScalars;
 };
 
 

@@ -872,6 +872,36 @@ bool UMaterialExpressionCollectionParameter::GenerateHLSLExpression(FMaterialHLS
 	}
 }
 
+bool UMaterialExpressionCollectionTransform::GenerateHLSLExpression(FMaterialHLSLGenerator& Generator, UE::HLSLTree::FScope& Scope, int32 OutputIndex, UE::HLSLTree::FExpression const*& OutExpression) const
+{
+	int32 ParameterIndex = INDEX_NONE;
+	int32 ComponentIndex = INDEX_NONE;
+	if (Collection)
+	{
+		Collection->GetParameterIndex(ParameterId, ParameterIndex, ComponentIndex);
+	}
+	if (ParameterIndex != INDEX_NONE)
+	{
+		if (ComponentIndex != INDEX_NONE)
+		{
+			return Generator.Error(TEXT("CollectionTransform points to scalar, only vectors are supported!"));
+		}
+		// New translator is being deprecated in favor of even newer translator -- not going to bother implementing this for now.
+		return Generator.Error(TEXT("CollectionTransform unimplemented in new translator!"));
+	}
+	else
+	{
+		if (!Collection)
+		{
+			return Generator.Error(TEXT("CollectionTransform has invalid Collection!"));
+		}
+		else
+		{
+			return Generator.Errorf(TEXT("CollectionTransform has invalid parameter %s"), *ParameterName.ToString());
+		}
+	}
+}
+
 bool UMaterialExpressionDynamicParameter::GenerateHLSLExpression(FMaterialHLSLGenerator& Generator, UE::HLSLTree::FScope& Scope, int32 OutputIndex, UE::HLSLTree::FExpression const*& OutExpression) const
 {
 	using namespace UE::HLSLTree;

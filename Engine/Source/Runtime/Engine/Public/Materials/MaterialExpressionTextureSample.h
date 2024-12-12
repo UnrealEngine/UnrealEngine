@@ -13,6 +13,18 @@ struct FPropertyChangedEvent;
 enum ETextureMipValueMode : int;
 enum ESamplerSourceMode : int;
 
+UENUM()
+enum ETextureGatherMode : int
+{
+	TGM_None UMETA(DisplayName = "None"),
+	TGM_Red UMETA(DisplayName = "Red"),
+	TGM_Green UMETA(DisplayName = "Green"),
+	TGM_Blue UMETA(DisplayName = "Blue"),
+	TGM_Alpha UMETA(DisplayName = "Alpha"),
+
+	TGM_MAX,
+};
+
 UCLASS(collapsecategories, hidecategories=Object, MinimalAPI)
 class UMaterialExpressionTextureSample : public UMaterialExpressionTextureBase
 {
@@ -55,6 +67,13 @@ class UMaterialExpressionTextureSample : public UMaterialExpressionTextureBase
 	 */
 	UPROPERTY(EditAnywhere, Category=MaterialExpressionTextureSample, Meta = (ShowAsInputPin = "Advanced"))
 	TEnumAsByte<ESamplerSourceMode> SamplerSource;
+
+	/**
+	 * Whether to do a Gather of the given component from 4 neighboring texels (xyzw in counter clockwise order starting with the sample to the lower left).
+	 * Only works with Texture2D or TextureCube.  Doesn't work with virtual textures.
+	 */
+	UPROPERTY(EditAnywhere, Category = MaterialExpressionTextureSample)
+	TEnumAsByte<ETextureGatherMode> GatherMode;
 
 	/** Whether the texture should be sampled with per view mip biasing for sharper output with Temporal AA. */
 	UPROPERTY(EditAnywhere, Category = MaterialExpressionTextureSample)
