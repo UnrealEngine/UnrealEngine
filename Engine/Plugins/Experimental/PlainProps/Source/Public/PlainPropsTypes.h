@@ -331,6 +331,10 @@ concept Arithmetic = std::is_arithmetic_v<T>;
 template<class T>
 concept Enumeration = std::is_enum_v<T>;
 
+// std::unsigned_integral and other std concepts are not supported by all tool chains yet
+template<class T>
+concept UnsignedIntegral = std::is_integral_v<T> && !std::is_signed_v<T>;
+
 template<class T>
 concept LeafType = std::is_arithmetic_v<T> || std::is_enum_v<T>;
 

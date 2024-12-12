@@ -8,6 +8,7 @@
 #include "PlainPropsInternalFormat.h"
 #include "PlainPropsInternalPrint.h"
 #include "PlainPropsInternalRead.h"
+#include "PlainPropsInternalText.h"
 #include "Misc/StringBuilder.h"
 
 namespace PlainProps
@@ -17,25 +18,7 @@ static constexpr bool PrintWithComments = true;
 
 //////////////////////////////////////////////////////////////////////////
 
-struct FLiterals
-{
-	FAnsiStringView Super = "__super__";
-	FAnsiStringView Dynamic = "__dynamic__";
-	FAnsiStringView Ranges[9] = { 
-		("Uni"), ("i8"), ("u8"), ("i16"), ("u16"), ("i32"), ("u32"), ("i64"), ("u64") };
-	FAnsiStringView Leaves[8][4] = {
-		{("bool"),		("ERR_b16"),	("ERR_b32"),	("ERR_b64")},
-		{("i8"),		("i16"),		("i32"),		("i64")},
-		{("u8"),		("u16"),		("u32"),		("u64")},
-		{("ERR_fp8"),	("ERR_fp16"),	("float"),		("double")},
-		{("hex8"),		("hex16"),		("hex32"),		("hex64")},
-		{("enum8"),		("enum16"),		("enum32"),		("enum64")},
-		{("utf8"),		("utf16"),		("utf32"),		("ERR_utf64")},
-		{("ERR_oob"),	("ERR_oob"),	("ERR_oob"),	("ERR_oob")}};
-};
-static const FLiterals GLiterals;
-
-//////////////////////////////////////////////////////////////////////////
+const FLiterals GLiterals;
 
 FAnsiStringView ToString(ERangeSizeType Width)
 {
@@ -45,6 +28,11 @@ FAnsiStringView ToString(ERangeSizeType Width)
 FAnsiStringView ToString(FUnpackedLeafType Leaf)
 {
 	return GLiterals.Leaves[(uint8)Leaf.Type][(uint8)Leaf.Width];
+}
+
+FAnsiStringView ToString(ELeafWidth Width)
+{
+	return GLiterals.Widths[(uint8)Width];
 }
 
 //////////////////////////////////////////////////////////////////////////
@@ -67,19 +55,8 @@ void FIdIndexerBase::InitParameterNames()
 
 ///////////////////////////////////////////////////////////////////////////////
 
-template<typename IntType>
-static TConstArrayView<IntType> GetConstants(const FEnumSchema& Schema)
-{
-	check(Schema.Width == ReflectLeaf<IntType>.Width);
-	return MakeConstArrayView<IntType>(
-		reinterpret_cast<const IntType*>(Schema.Footer + Schema.Num),
-		Schema.ExplicitConstants ? Schema.Num : 0);
-}
-
-///////////////////////////////////////////////////////////////////////////////
-
 FUtf8StringView PrintMemberSchemaImpl(
-	FUtf8StringBuilderBase& Out,
+	FUtf8Builder& Out,
 	const FDebugIds& Names,
 	FMemberType Type,
 	FOptionalSchemaId InnerSchema = NoId,
@@ -114,21 +91,21 @@ FUtf8StringView PrintMemberSchemaImpl(
 
 	if (Type.IsRange())
 	{
-		Out.AppendChar('[');
+		Out.AppendChar('(');
 		Out.Append(ToString(Type.AsRange().MaxSize));
-		Out.AppendChar(']');
+		Out.AppendChar(')');
 		for (FMemberType MemberType : InnerRangeTypes.LeftChop(1))
 		{
-			Out.AppendChar('[');
+			Out.AppendChar('(');
 			Out.Append(ToString(MemberType.AsRange().MaxSize));
-			Out.AppendChar(']');
+			Out.AppendChar(')');
 		}
 	}
 	return Out.ToView();
 }
 
 void PrintMemberSchema(
-	FUtf8StringBuilderBase& Out,
+	FUtf8Builder& Out,
 	const FDebugIds& Names, 
 	FMemberType Type,
 	FOptionalSchemaId InnerSchema,
@@ -210,7 +187,7 @@ private:
 class FYamlBuilder
 {
 public:
-	FYamlBuilder(FUtf8StringBuilderBase& InStringBuilder);
+	FYamlBuilder(FUtf8Builder& InStringBuilder);
 	~FYamlBuilder();
 
 	void BeginDocument();
@@ -245,7 +222,7 @@ private:
 		bool IsInStruct = true;
 	};
 
-	FUtf8StringBuilderBase& Text;
+	FUtf8Builder& Text;
 	TArray<FStackInfo, TInlineAllocator<32>> Stack;
 	uint32 IndentLevel = 0;
 	bool IsNewLine = true;
@@ -277,7 +254,7 @@ private:
 
 	bool IsUnicodeString(const FRangeView& RangeView);
 	void PrintUnicodeLeafValue(const FLeafView& LeafView);
-	void PrintUnicodeRangeAsLeafValue(ERangeSizeType NumType, const FRangeView& RangeView);
+	void PrintUnicodeRangeAsLeaf(FOptionalMemberId Id, ERangeSizeType NumType, const FRangeView& RangeView);
 
 	FYamlBuilder& TextBuilder;
 	const FDebugIds& Names;
@@ -285,8 +262,8 @@ private:
 
 ///////////////////////////////////////////////////////////////////////////////
 
-void PrintBatchAsYamlDoc(
-	FUtf8StringBuilderBase& Out,
+void PrintYamlBatch(
+	FUtf8Builder& Out,
 	const FDebugIds& Names,
 	FReadBatchId Batch,
 	TConstArrayView<FStructView> Objects)
@@ -423,14 +400,14 @@ void FYamlBuilderDeleter::operator()(FYamlBuilder* YamlBuilder) const
 	delete YamlBuilder;
 }
 
-FYamlBuilderPtr MakeYamlBuilder(FUtf8StringBuilderBase& StringBuilder)
+FYamlBuilderPtr MakeYamlBuilder(FUtf8Builder& StringBuilder)
 {
 	return FYamlBuilderPtr(new FYamlBuilder(StringBuilder));
 }
 
 ///////////////////////////////////////////////////////////////////////////////
 
-FYamlBuilder::FYamlBuilder(FUtf8StringBuilderBase& InStringBuilder)
+FYamlBuilder::FYamlBuilder(FUtf8Builder& InStringBuilder)
 : Text(InStringBuilder)
 {
 	Stack.Emplace();
@@ -597,14 +574,14 @@ void FBatchPrinter::PrintSchemas(FReadBatchId Batch)
 
 void FBatchPrinter::PrintSchemas(const FSchemaBatch& Batch, FReadBatchId BatchId)
 {
-	TextBuilder.BeginRange("Structs");
+	TextBuilder.BeginRange(GLiterals.Structs);
 	for (const FStructSchema& Struct : GetStructSchemas(Batch))
 	{
 		PrintStructSchema(Struct, BatchId);
 	}
 	TextBuilder.EndRange();
 
-	TextBuilder.BeginRange("Enums");
+	TextBuilder.BeginRange(GLiterals.Enums);
 	for (const FEnumSchema& EnumSchema : GetEnumSchemas(Batch))
 	{
 		PrintEnumSchema(EnumSchema);
@@ -614,7 +591,7 @@ void FBatchPrinter::PrintSchemas(const FSchemaBatch& Batch, FReadBatchId BatchId
 
 void FBatchPrinter::PrintObjects(TConstArrayView<FStructView> Objects)
 {
-	TextBuilder.BeginRange("Objects");
+	TextBuilder.BeginRange(GLiterals.Objects);
 	for (FStructView Object : Objects)
 	{
 		FMemberPrinter(TextBuilder, Names).PrintMembers(Object);
@@ -623,7 +600,7 @@ void FBatchPrinter::PrintObjects(TConstArrayView<FStructView> Objects)
 }
 
 static FUtf8StringView PrintMemberSchema(
-	FUtf8StringBuilderBase& Out,
+	FUtf8Builder& Out,
 	const FDebugIds& Names,
 	const FMemberSchemaView& Schema)
 {
@@ -649,10 +626,10 @@ void FBatchPrinter::PrintStructSchema(const FStructSchema& Struct, FReadBatchId 
 	if (Reader.HasSuper())
 	{
 		const FStructSchema& SuperSchema = Reader.GetSuper().Resolve();
-		TextBuilder.AddLeaf("Super", *FPrintId<128>(Names, SuperSchema.Type));
+		TextBuilder.AddLeaf(GLiterals.DeclaredSuper, *FPrintId<128>(Names, SuperSchema.Type));
 	}
 
-	TextBuilder.BeginRange("Members");
+	TextBuilder.BeginRange(GLiterals.Members);
 	while (Reader.HasMore())
 	{
 		TUtf8StringBuilder<256> Buf;
@@ -667,9 +644,10 @@ void FBatchPrinter::PrintStructSchema(const FStructSchema& Struct, FReadBatchId 
 void FBatchPrinter::PrintEnumSchema(const FEnumSchema& Enum)
 {
 	TextBuilder.BeginStruct(*FPrintId<128>(Names, Enum.Type));
-	TextBuilder.AddLeaf("FlagMode", !!Enum.FlagMode);
+	TextBuilder.AddLeaf(GLiterals.FlagMode, !!Enum.FlagMode);
+	TextBuilder.AddLeaf(GLiterals.Width, ToString(Enum.Width));
 
-	TextBuilder.BeginRange("Constants");
+	TextBuilder.BeginRange(GLiterals.Constants);
 	TConstArrayView<FNameId> EnumNames = MakeConstArrayView(Enum.Footer, Enum.Num);
 	switch (Enum.Width)
 	{
@@ -806,8 +784,7 @@ void FMemberPrinter::PrintRange(FMemberId Id, ERangeSizeType NumType, const FRan
 {
 	if (IsUnicodeString(RangeView))
 	{
-		TextBuilder.AddLeafId(*FPrintId<128>(Names, Id));
-		PrintUnicodeRangeAsLeafValue(NumType, RangeView);
+		PrintUnicodeRangeAsLeaf(Id, NumType, RangeView);
 	}
 	else
 	{
@@ -852,7 +829,7 @@ void FMemberPrinter::PrintLeaves(FUnpackedLeafType Leaf, const FLeafRangeView& L
 		}
 		break;
 	case ELeafType::Hex:
-		// TODO: Implement AddLeaf(Hex)
+		// PP-TEXT: Implement AddLeaf(Hex)
 		check(Leaf.Type != ELeafType::Hex);
 		break;
 	case ELeafType::Enum:
@@ -865,7 +842,7 @@ void FMemberPrinter::PrintLeaves(FUnpackedLeafType Leaf, const FLeafRangeView& L
 		}
 		break;
 	case ELeafType::Unicode:
-		checkf(LeafRange.Num() == 0, TEXT("Should have been handled by PrintUnicodeRangeAsLeafValue"));
+		checkf(LeafRange.Num() == 0, TEXT("Should have been handled by PrintUnicodeRangeAsLeaf"));
 		break;
 	}
 }
@@ -885,8 +862,7 @@ void FMemberPrinter::PrintRanges(ERangeSizeType NumType, const FNestedRangeView&
 	{
 		if (IsUnicodeString(RangeView))
 		{
-			TextBuilder.AddLeafId({});
-			PrintUnicodeRangeAsLeafValue(NumType, RangeView);
+			PrintUnicodeRangeAsLeaf(NoId, NumType, RangeView);
 		}
 		else
 		{
@@ -1005,92 +981,71 @@ bool FMemberPrinter::IsUnicodeString(const FRangeView& RangeView)
 	return RangeView.Num() > 0 && Type.IsLeaf() && Type.AsLeaf().Type == ELeafType::Unicode;
 }
 
-void FMemberPrinter::PrintUnicodeLeafValue(const FLeafView& LeafView)
+template <typename CharType, typename LeafCharType>
+static void AddUnicodeLeaf(FYamlBuilder& TextBuilder, LeafCharType Char)
 {
-	if (LeafView.Leaf.Width == ELeafWidth::B8)
+	if (Char == 0)
 	{
-		UTF8CHAR Char8 = static_cast<UTF8CHAR>(LeafView.AsChar8());
-		check(Char8 <= 127);
-		if (Char8 == 0)
-		{
-			TextBuilder.AddLeafValue(FUtf8StringView{});
-		}
-		else
-		{
-			TextBuilder.AddLeafValue(Char8);
-		}
+		TextBuilder.AddLeafValue(FUtf8StringView{});
 	}
-	else if (LeafView.Leaf.Width == ELeafWidth::B16)
+	else if (Char <= 127)
 	{
-		UTF16CHAR Char16 = static_cast<UTF16CHAR>(LeafView.AsChar16());
-		if (Char16 == 0)
-		{
-			TextBuilder.AddLeafValue(FUtf8StringView{});
-		}
-		else if (Char16 <= 127)
-		{
-			TextBuilder.AddLeafValue(static_cast<UTF8CHAR>(Char16));
-		}
-		else
-		{
-			TextBuilder.AddLeafValue(FUtf8StringView(StringCast<UTF8CHAR>(&Char16, 1)));
-		}
+		TextBuilder.AddLeafValue(static_cast<UTF8CHAR>(Char));
 	}
-	else // ELeafWidth::B32
+	else
 	{
-		check(LeafView.Leaf.Width != ELeafWidth::B64);
-		UTF32CHAR Char32 = static_cast<UTF32CHAR>(LeafView.AsChar32());
-		if (Char32 == 0)
-		{
-			TextBuilder.AddLeafValue(FUtf8StringView{});
-		}
-		else if (Char32 <= 127)
-		{
-			TextBuilder.AddLeafValue(static_cast<UTF8CHAR>(Char32));
-		}
-		else
-		{
-			TextBuilder.AddLeafValue(FUtf8StringView(StringCast<UTF8CHAR>(&Char32, 1)));
-		}
+		CharType Temp = static_cast<CharType>(Char);
+		TextBuilder.AddLeafValue(FUtf8StringView(StringCast<UTF8CHAR>(&Temp, 1)));
 	}
 }
 
-void FMemberPrinter::PrintUnicodeRangeAsLeafValue(ERangeSizeType NumType, const FRangeView& RangeView)
+void FMemberPrinter::PrintUnicodeLeafValue(const FLeafView& LeafView)
+{
+	switch (LeafView.Leaf.Width)
+	{
+		case ELeafWidth::B8:	AddUnicodeLeaf<UTF8CHAR >(TextBuilder, LeafView.AsChar8());		break;
+		case ELeafWidth::B16:	AddUnicodeLeaf<UTF16CHAR>(TextBuilder, LeafView.AsChar16());	break;
+		case ELeafWidth::B32:	AddUnicodeLeaf<UTF32CHAR>(TextBuilder, LeafView.AsChar32());	break;
+		case ELeafWidth::B64:	check(false);													break;
+	};
+}
+
+template <typename CharType, typename RangeCharType>
+static void AddUnicodeRangeLeaf(FYamlBuilder& TextBuilder, FOptionalMemberId Id, TRangeView<RangeCharType> Utf)
+{
+	check(Utf.Num() > 0);
+	const CharType* Src = reinterpret_cast<const CharType*>(Utf.begin());
+	int32 Len = IntCastChecked<int32>(Utf.Num());
+	Len -= (Utf[Len-1] == CharType(0)); // strip null terminator (for utf8->utf8 where StringCast is pass through)
+	if (Id)
+	{
+		TextBuilder.AddLeafValue(FUtf8StringView(StringCast<UTF8CHAR>(Src, Len)));
+	}
+	else
+	{
+		TextBuilder.AddLeaf(FUtf8StringView(StringCast<UTF8CHAR>(Src, Len)));
+	}
+}
+
+void FMemberPrinter::PrintUnicodeRangeAsLeaf(FOptionalMemberId Id, ERangeSizeType NumType, const FRangeView& RangeView)
 {
 	check(IsUnicodeString(RangeView));
 
-	const FLeafRangeView LeafRange = RangeView.AsLeaves();
-	FUnpackedLeafType Leaf = RangeView.Schema.ItemType.AsLeaf();
+	if (Id)
+	{
+		TextBuilder.AddLeafId(*FPrintId<128>(Names, Id));
+	}
 
-	if (Leaf.Width == ELeafWidth::B8)
+	const FLeafRangeView LeafRange = RangeView.AsLeaves();
+	const FUnpackedLeafType Leaf = RangeView.Schema.ItemType.AsLeaf();
+
+	switch (Leaf.Width)
 	{
-		TRangeView<char8_t> Utf8 = LeafRange.AsUtf8();
-		check(Utf8.Num() > 0);
-		const UTF8CHAR* Src = reinterpret_cast<const UTF8CHAR*>(Utf8.begin());
-		int32 Len = IntCastChecked<int32>(Utf8.Num());
-		// explicitly strip null terminator, no StringCast required
-		Len -= (Utf8[Len-1] == UTF8CHAR(0));
-		TextBuilder.AddLeafValue(FUtf8StringView(Src, Len));
-	}
-	else if (Leaf.Width == ELeafWidth::B16)
-	{
-		TRangeView<char16_t> Utf16 = LeafRange.AsUtf16();
-		check(Utf16.Num() > 0);
-		const UTF16CHAR* Src = reinterpret_cast<const UTF16CHAR*>(Utf16.begin());
-		const int32 Len = IntCastChecked<int32>(Utf16.Num());
-		// null terminator is excluded by length of StringCast result
-		TextBuilder.AddLeafValue(FUtf8StringView(StringCast<UTF8CHAR>(Src, Len)));
-	}
-	else // ELeafWidth::B32
-	{
-		check(Leaf.Width != ELeafWidth::B64);
-		TRangeView<char32_t> Utf32 = LeafRange.AsUtf32();
-		check(Utf32.Num() > 0);
-		const UTF32CHAR* Src = reinterpret_cast<const UTF32CHAR*>(Utf32.begin());
-		const int32 Len = IntCastChecked<int32>(Utf32.Num());
-		// null terminator is excluded by length of StringCast result
-		TextBuilder.AddLeafValue(FUtf8StringView(StringCast<UTF8CHAR>(Src, Len)));
-	}
+		case ELeafWidth::B8:	AddUnicodeRangeLeaf<UTF8CHAR >(TextBuilder, Id, LeafRange.AsUtf8());	break;
+		case ELeafWidth::B16:	AddUnicodeRangeLeaf<UTF16CHAR>(TextBuilder, Id, LeafRange.AsUtf16());	break;
+		case ELeafWidth::B32:	AddUnicodeRangeLeaf<UTF32CHAR>(TextBuilder, Id, LeafRange.AsUtf32());	break;
+		case ELeafWidth::B64:	check(false);															break;
+	};
 
 	if constexpr(PrintWithComments)
 	{
@@ -1100,12 +1055,12 @@ void FMemberPrinter::PrintUnicodeRangeAsLeafValue(ERangeSizeType NumType, const 
 
 ///////////////////////////////////////////////////////////////////////////////
 
-void FDebugIds::AppendString(FUtf8StringBuilderBase& Out, FMemberId Name) const
+void FDebugIds::AppendString(FUtf8Builder& Out, FMemberId Name) const
 {
 	AppendString(Out, Name.Id);
 }
 
-void FDebugIds::AppendString(FUtf8StringBuilderBase& Out, FOptionalMemberId Name) const
+void FDebugIds::AppendString(FUtf8Builder& Out, FOptionalMemberId Name) const
 {
 	if (Name)
 	{
@@ -1117,7 +1072,7 @@ void FDebugIds::AppendString(FUtf8StringBuilderBase& Out, FOptionalMemberId Name
 	}
 }
 
-void FDebugIds::AppendString(FUtf8StringBuilderBase& Out, FScopeId Scope) const
+void FDebugIds::AppendString(FUtf8Builder& Out, FScopeId Scope) const
 {
 	if (Scope.IsFlat())
 	{
@@ -1132,7 +1087,7 @@ void FDebugIds::AppendString(FUtf8StringBuilderBase& Out, FScopeId Scope) const
 	}
 }
 
-void FDebugIds::AppendString(FUtf8StringBuilderBase& Out, FTypenameId Typename) const
+void FDebugIds::AppendString(FUtf8Builder& Out, FTypenameId Typename) const
 {
 	if (Typename.IsConcrete())
 	{
@@ -1162,7 +1117,7 @@ void FDebugIds::AppendString(FUtf8StringBuilderBase& Out, FTypenameId Typename) 
 	}
 }
 
-void FDebugIds::AppendString(FUtf8StringBuilderBase& Out, FTypeId Type) const
+void FDebugIds::AppendString(FUtf8Builder& Out, FTypeId Type) const
 {
 	if (Type.Scope)
 	{
@@ -1172,12 +1127,12 @@ void FDebugIds::AppendString(FUtf8StringBuilderBase& Out, FTypeId Type) const
 	AppendString(Out, Type.Name);
 }
 
-void FDebugIds::AppendString(FUtf8StringBuilderBase& Out, FEnumSchemaId Name) const
+void FDebugIds::AppendString(FUtf8Builder& Out, FEnumSchemaId Name) const
 {
 	AppendString(Out, Resolve(Name));
 }
 
-void FDebugIds::AppendString(FUtf8StringBuilderBase& Out, FStructSchemaId Name) const
+void FDebugIds::AppendString(FUtf8Builder& Out, FStructSchemaId Name) const
 {
 	AppendString(Out, Resolve(Name));
 }

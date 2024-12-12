@@ -135,6 +135,12 @@ inline uint32 CalculateSize(const FEnumSchema& In)
 	return Align(offsetof(FEnumSchema, Footer) + In.Num * sizeof(In.Footer[0]) + In.ExplicitConstants * In.Num * SizeOf(In.Width), alignof(FEnumSchema));
 }
 
+template<typename T>
+TConstArrayView<T> GetConstants(const FEnumSchema& In) requires (UnsignedIntegral<T> || Enumeration<T>)
+{
+	check(In.Width == ReflectLeaf<T>.Width);
+	return MakeConstArrayView<T>(reinterpret_cast<const T*>(In.Footer + In.Num), In.ExplicitConstants ? In.Num : 0);
+}
 //////////////////////////////////////////////////////////////////////////
 
 inline bool IsEnum(FMemberType Type)

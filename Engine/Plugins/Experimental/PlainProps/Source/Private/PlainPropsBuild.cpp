@@ -118,6 +118,14 @@ FBuiltRange* CloneLeaves(FScratchAllocator& Scratch, uint64 Num, const void* InD
 
 //////////////////////////////////////////////////////////////////////////
 
+void FMemberBuilder::AddSuperStruct(FStructSchemaId SuperSchema, FBuiltStruct* SuperStruct)
+{
+	check(SuperStruct);
+	check(Members.IsEmpty());
+	Members.Emplace(FBuiltMember::MakeSuper(SuperSchema, SuperStruct));
+	check(IsSuper(Members[0].Schema.Type));
+}
+
 void FMemberBuilder::BuildSuperStruct(FScratchAllocator& Scratch, const FStructDeclaration& Super, const FDebugIds& Debug)
 {
 	// If we need to support dense substructs, we need access to struct declaration here 

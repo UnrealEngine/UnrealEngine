@@ -15,8 +15,10 @@
 #include "PlainPropsIndex.h"
 #include "PlainPropsInternalBuild.h"
 #include "PlainPropsInternalFormat.h"
+#include "PlainPropsInternalParse.h"
 #include "PlainPropsInternalPrint.h"
 #include "PlainPropsInternalRead.h"
+#include "PlainPropsInternalTest.h"
 #include "Templates/UnrealTemplate.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogPlainPropsTests, Log, All);
@@ -31,12 +33,147 @@ static bool operator==(FParametricTypeView A, FParametricTypeView B)
 	return A.Name == B.Name && A.NumParameters == B.NumParameters && !FMemory::Memcmp(A.Parameters, B.Parameters, A.NumParameters * sizeof(FTypeId));
 }
 
-template<typename IntType>
-static TConstArrayView<IntType> GetEnumConstants(const FEnumSchema& Schema)
+static uint64 CalculateSize(const FSchemaBatch& In)
 {
-	CHECK(Schema.Width == ReflectLeaf<IntType>.Width);
-	return MakeConstArrayView<IntType>(reinterpret_cast<const IntType*>(Schema.Footer + Schema.Num), Schema.ExplicitConstants ? Schema.Num : 0);
+	uint32 NumParameters = 0;
+	for (FParametricType ParametricType : In.GetParametricTypes())
+	{
+		NumParameters += ParametricType.Parameters.NumParameters;
+	}
+	const uint8* End = reinterpret_cast<const uint8*>(In.GetFirstParameter() + NumParameters);
+	const uint64 Size = End - reinterpret_cast<const uint8*>(&In);
+	return Size;
 }
+
+static bool operator==(const FSchemaBatch& A, const FSchemaBatch& B)
+{
+	const uint64 SizeA = CalculateSize(A);
+	const uint64 SizeB = CalculateSize(B);
+	return SizeA == SizeB && FMemory::Memcmp(&A, &B, SizeA) == 0;
+}
+
+static bool operator==(const FStructSchema& A, const FStructSchema& B)
+{
+	const uint64 SizeA = CalculateSize(A);
+	const uint64 SizeB = CalculateSize(B);
+	return SizeA == SizeB && FMemory::Memcmp(&A, &B, SizeA) == 0;
+}
+
+static bool operator==(const FEnumSchema& A, const FEnumSchema& B)
+{
+	const uint64 SizeA = CalculateSize(A);
+	const uint64 SizeB = CalculateSize(B);
+	return SizeA == SizeB && FMemory::Memcmp(&A, &B, SizeA) == 0;
+}
+
+static bool operator!=(const FSchemaBatch& A, const FSchemaBatch& B)	{ return !(A == B); }
+static bool operator!=(const FStructSchema& A, const FStructSchema& B)	{ return !(A == B); }
+static bool operator!=(const FEnumSchema& A, const FEnumSchema& B)		{ return !(A == B); }
+
+////////////////////////////////////////////////////////////////////////////////
+
+static bool DiffStructSchema(const FStructSchema& A, const FStructSchema& B)
+{
+	const bool Diff = A != B;
+#if DO_CHECK
+	CHECK(A.Type == B.Type);
+	CHECK(A.NumMembers == B.NumMembers);
+	CHECK(A.NumRangeTypes == B.NumRangeTypes);
+	CHECK(A.NumInnerSchemas == B.NumInnerSchemas);
+	CHECK(A.Inheritance == B.Inheritance);
+	CHECK(A.IsDense == B.IsDense);
+	CHECK(EqualItems(A.GetMemberTypes(), B.GetMemberTypes()));
+	CHECK(EqualItems(A.GetRangeTypes(), B.GetRangeTypes()));
+	CHECK(EqualItems(A.GetMemberNames(), B.GetMemberNames()));
+	CHECK(EqualItems(
+		MakeArrayView(A.GetInnerSchemas(), A.NumInnerSchemas),
+		MakeArrayView(B.GetInnerSchemas(), B.NumInnerSchemas)));
+	CHECK(A.GetSuperSchema() == B.GetSuperSchema());
+	CHECK(A == B);
+#endif
+	return Diff;
+}
+
+static bool DiffEnumSchema(const FEnumSchema& A, const FEnumSchema& B)
+{
+	const bool Diff = A != B;
+#if DO_CHECK
+	CHECK(A.Type == B.Type);
+	CHECK(A.FlagMode == B.FlagMode);
+	CHECK(A.ExplicitConstants == B.ExplicitConstants);
+	CHECK(A.Width == B.Width);
+	CHECK(A.Num == B.Num);
+	CHECK(EqualItems(MakeArrayView(A.Footer, A.Num), MakeArrayView(B.Footer, B.Num)));
+	if (A.Width == B.Width)
+	{
+		switch (A.Width)
+		{
+		case ELeafWidth::B8:  CHECK(EqualItems(GetConstants<uint8 >(A), GetConstants<uint8 >(B))); break;
+		case ELeafWidth::B16: CHECK(EqualItems(GetConstants<uint16>(A), GetConstants<uint16>(B))); break;
+		case ELeafWidth::B32: CHECK(EqualItems(GetConstants<uint32>(A), GetConstants<uint32>(B))); break;
+		case ELeafWidth::B64: CHECK(EqualItems(GetConstants<uint64>(A), GetConstants<uint64>(B))); break;
+		}
+	}
+	CHECK(A == B);
+#endif
+	return Diff;
+}
+
+static bool DiffSchemas(const FSchemaBatch& A, const FSchemaBatch& B)
+{
+	const bool Diff = A != B;
+#if DO_CHECK
+	CHECK(A.NumNestedScopes == B.NumNestedScopes);
+	CHECK(A.NestedScopesOffset == B.NestedScopesOffset);
+	CHECK(A.NumParametricTypes == B.NumParametricTypes);
+	CHECK(A.NumSchemas == B.NumSchemas);
+	CHECK(A.NumStructSchemas == B.NumStructSchemas);
+	CHECK(EqualItems(A.GetSchemaOffsets(), B.GetSchemaOffsets()));
+	CHECK(EqualItems(A.GetNestedScopes(), B.GetNestedScopes()));
+	CHECK(EqualItems(A.GetParametricTypes(), B.GetParametricTypes()));
+
+	{
+		TSchemaRange<const FStructSchema> AA = GetStructSchemas(A);
+		TSchemaRange<const FStructSchema> BB = GetStructSchemas(B);
+		TSchemaIterator<const FStructSchema> ItA = AA.begin();
+		TSchemaIterator<const FStructSchema> ItB = BB.begin();
+		for (; ItA != AA.end() && ItB != BB.end(); ++ItA, ++ItB)
+		{
+			CHECK_FALSE(DiffStructSchema(*ItA, *ItB));
+		}
+	}
+
+	{
+		TSchemaRange<const FEnumSchema> AA = GetEnumSchemas(A);
+		TSchemaRange<const FEnumSchema> BB = GetEnumSchemas(B);
+		TSchemaIterator<const FEnumSchema> ItA = AA.begin();
+		TSchemaIterator<const FEnumSchema> ItB = BB.begin();
+		for (; ItA != AA.end() && ItB != BB.end(); ++ItA, ++ItB)
+		{
+			CHECK_FALSE(DiffEnumSchema(*ItA, *ItB));
+		}
+	}
+
+	CHECK(A == B);
+#endif
+	return Diff;
+}
+
+bool DiffSchemas(FMemoryView A, FMemoryView B)
+{
+	const bool BinaryDiff = A.GetSize() != B.GetSize() || FMemory::Memcmp(A.GetData(), B.GetData(), A.GetSize());
+#if DO_CHECK
+	const FSchemaBatch* SchemasA = reinterpret_cast<const FSchemaBatch*>(A.GetData());
+	const FSchemaBatch* SchemasB = reinterpret_cast<const FSchemaBatch*>(B.GetData());
+	SchemasA->ValidateBounds(A.GetSize());
+	SchemasB->ValidateBounds(B.GetSize());
+	const bool Diff = DiffSchemas(*SchemasA, *SchemasB);
+	checkf(Diff == BinaryDiff, TEXT("DiffSchemas() should produce the same result as a binary diff"));
+#endif
+	return BinaryDiff;
+}
+
+////////////////////////////////////////////////////////////////////////////////
 
 TEST_CASE_NAMED(FPlainPropsIndexTest, "System::Core::Serialization::PlainProps::Index", "[Core][PlainProps][SmokeFilter]")
 {
@@ -324,17 +461,25 @@ private:
 };
 
 static void PrintBatch(
+	FUtf8StringBuilderBase& Out,
 	const FTestNameReader& Names,
 	FReadBatchId Batch,
 	const FSchemaBatch& Schemas,
 	TConstArrayView<FStructView> Objects)
 {
 	FTestBatchNames BatchNames(Names, Schemas);
-	TUtf8StringBuilder<4096> YamlString;
-	PrintBatchAsYamlDoc(YamlString, BatchNames, Batch, Objects);
-	FUtf8StringView YamlView = YamlString.ToView();
+	PrintYamlBatch(Out, BatchNames, Batch, Objects);
+	FUtf8StringView YamlView = Out.ToView();
 	auto Wide = StringCast<TCHAR>(YamlView.GetData(), YamlView.Len());
 	UE_LOG(LogPlainPropsTests, Log, TEXT("\n%.*s\n"), Wide.Length(), Wide.Get());
+}
+
+static void ParseBatch(FUtf8StringView YamlView, FMemoryView BinaryView)
+{
+	TArray64<uint8> Data;
+	ParseYamlBatch(Data, YamlView);
+	FMemoryView ParsedBinaryView(Data.GetData(), Data.Num());
+	CHECK_FALSE(DiffSchemas(BinaryView, ParsedBinaryView));
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -353,7 +498,8 @@ public:
 		CHECK(It.Grab<uint32>() == TestMagics[1]);
 		It.SkipAlignmentPadding<uint32>();
 		uint32 SchemasSize = It.Grab<uint32>();
-		const FSchemaBatch* Schemas = ValidateSchemas(It.GrabSlice(SchemasSize));
+		FMemoryView SchemasView = It.GrabSlice(SchemasSize);
+		const FSchemaBatch* Schemas = ValidateSchemas(SchemasView);
 		FReadBatchId Batch = MountReadSchemas(Schemas);
 		CHECK(It.Grab<uint32>() == TestMagics[2]);
 		
@@ -369,8 +515,10 @@ public:
 		CHECK(It.Grab<uint32>() == TestMagics[4]);
 		CHECK(!Objects.IsEmpty());
 
-		// Print schemas and objects
-		PrintBatch(Names, Batch, *Schemas, Objects);
+		// Roundtrip schemas and objects to text
+		TUtf8StringBuilder<4096> YamlString;
+		PrintBatch(YamlString, Names, Batch, *Schemas, Objects);
+		ParseBatch(YamlString.ToView(), SchemasView);
 	}
 
 	~FTestBatchReader()
@@ -776,19 +924,19 @@ TEST_CASE_NAMED(FPlainPropsReadWriteTest, "System::Core::Serialization::PlainPro
 			FEnumSchemaId I	= Batch.DeclareEnum("Test", "FlagLimit64",	EEnumMode::Flag, ELeafWidth::B64,	{"One", "Max"}, {1, 0x8000000000000000});
 					
 			FMemberBuilder Members;
-			Members.AddEnum8(Batch.NameMember("A2"),		A, 2);
-			Members.AddEnum8(Batch.NameMember("A0"),		A, 0);
-			Members.AddEnum8(Batch.NameMember("B0"),		B, 0);
-			Members.AddEnum8(Batch.NameMember("B4"),		B, 4);
-			Members.AddEnum8(Batch.NameMember("B5"),		B, 5);
-			Members.AddEnum8(Batch.NameMember("B7"),		B, 7);
-			Members.AddEnum(Batch.NameMember("C3"),			C, EFlatSparse8::C);
-			Members.AddEnum8(Batch.NameMember("D34"),		D, 34);
-			Members.AddEnum8(Batch.NameMember("Max8"),		E, 0xFF);
-			Members.AddEnum16(Batch.NameMember("Max16"),	F, 0xFFFF);
-			Members.AddEnum32(Batch.NameMember("Max32"),	G, 0xFFFFFFFF);
-			Members.AddEnum64(Batch.NameMember("Max64"),	H, 0xFFFFFFFFFFFFFFFF);
-			Members.AddEnum64(Batch.NameMember("IF"),		I, 0x8000000000000001);
+			Members.AddEnum(Batch.NameMember("A2"),				A, (uint8)2);
+			Members.AddEnum(Batch.NameMember("A0"),				A, (uint8)0);
+			Members.AddEnum(Batch.NameMember("B0"),				B, (uint8)0);
+			Members.AddEnum(Batch.NameMember("B4"),				B, (uint8)4);
+			Members.AddEnum(Batch.NameMember("B5"),				B, (uint8)5);
+			Members.AddEnum(Batch.NameMember("B7"),				B, (uint8)7);
+			Members.AddEnum(Batch.NameMember("C3"),				C, EFlatSparse8::C);
+			Members.AddEnum(Batch.NameMember("D34"),			D, (uint8)34);
+			Members.AddEnum(Batch.NameMember("Max8"),			E, (uint8)0xFF);
+			Members.AddEnum(Batch.NameMember("Max16"),			F, (uint16)0xFFFF);
+			Members.AddEnum(Batch.NameMember("Max32"),			G, (uint32)0xFFFFFFFF);
+			Members.AddEnum(Batch.NameMember("Max64"),			H, (uint64)0xFFFFFFFFFFFFFFFF);
+			Members.AddEnum(Batch.NameMember("IF"),				I, (uint64)0x8000000000000001);
 
 			Batch.AddObject(ObjectId, MoveTemp(Members));
 		}, 
@@ -869,16 +1017,16 @@ TEST_CASE_NAMED(FPlainPropsReadWriteTest, "System::Core::Serialization::PlainPro
 			CHECK(Names[FlagLimit64.Footer[0]] == "One");
 			CHECK(Names[FlagLimit64.Footer[1]] == "Max");
 
-			CHECK(EqualItems(GetEnumConstants<uint8>(FlatDense8), MakeConstArrayView({0, 2})));
-			CHECK(EqualItems(GetEnumConstants<uint8>(FlagDense8), TConstArrayView<uint8>()));
-			CHECK(EqualItems(GetEnumConstants<EFlatSparse8>(FlatSparse8), MakeConstArrayView({EFlatSparse8::C})));
-			CHECK(EqualItems(GetEnumConstants<uint8>(FlagSparse8), MakeConstArrayView({2, 32})));
-			CHECK(GetEnumConstants<uint8>(FlatLimit8)[0] == 0xFF);
-			CHECK(GetEnumConstants<uint16>(FlatLimit16)[0] == 0xFFFF);
-			CHECK(GetEnumConstants<uint32>(FlatLimit32)[0] == 0xFFFFFFFF);
-			CHECK(GetEnumConstants<uint64>(FlatLimit64)[0] == 0xFFFFFFFFFFFFFFFF);
-			CHECK(GetEnumConstants<uint64>(FlagLimit64)[0] == 1);
-			CHECK(GetEnumConstants<uint64>(FlagLimit64)[1] == 0x8000000000000000);
+			CHECK(EqualItems(GetConstants<uint8>(FlatDense8), MakeConstArrayView({0, 2})));
+			CHECK(EqualItems(GetConstants<uint8>(FlagDense8), TConstArrayView<uint8>()));
+			CHECK(EqualItems(GetConstants<EFlatSparse8>(FlatSparse8), MakeConstArrayView({EFlatSparse8::C})));
+			CHECK(EqualItems(GetConstants<uint8>(FlagSparse8), MakeConstArrayView({2, 32})));
+			CHECK(GetConstants<uint8>(FlatLimit8)[0] == 0xFF);
+			CHECK(GetConstants<uint16>(FlatLimit16)[0] == 0xFFFF);
+			CHECK(GetConstants<uint32>(FlatLimit32)[0] == 0xFFFFFFFF);
+			CHECK(GetConstants<uint64>(FlatLimit64)[0] == 0xFFFFFFFFFFFFFFFF);
+			CHECK(GetConstants<uint64>(FlagLimit64)[0] == 1);
+			CHECK(GetConstants<uint64>(FlagLimit64)[1] == 0x8000000000000000);
 		});
 	}
 
@@ -977,7 +1125,7 @@ TEST_CASE_NAMED(FPlainPropsReadWriteTest, "System::Core::Serialization::PlainPro
 
 		TestSerialize([](FTestBatchBuilder& Batch, FScratchAllocator& Scratch)
 		{
-			FStructSchemaId Object = Batch.DeclareStruct("Test", "Object", {"IntRs", "EmptyRs", "FloatRs", "EnumRs", "UnusedEnumRs", "StructRs", "StructRRs"}, EMemberPresence::AllowSparse);
+			FStructSchemaId Object = Batch.DeclareStruct("Test", "Object", {"IntRs", "EmptyRs", "FloatRs", "EnumRs", "UnusedEnumRs", "UnicodeRs", "StructRs", "StructRRs"}, EMemberPresence::AllowSparse);
 			FStructSchemaId XY = Batch.DeclareStruct("Test", "XY", {"X", "Y"}, EMemberPresence::RequireAll);
 			FStructSchemaId ZW = Batch.DeclareStruct("Test", "ZW", {"Z", "W"}, EMemberPresence::AllowSparse);
 			FEnumSchemaId Enum = Batch.DeclareEnum("Test", "AB", EEnumMode::Flag, ELeafWidth::B8, {"A", "B"}, {1, 4});
@@ -1001,6 +1149,11 @@ TEST_CASE_NAMED(FPlainPropsReadWriteTest, "System::Core::Serialization::PlainPro
 			UnusedEnumRs.Add({});
 			UnusedEnumRs.Add(BuildEnumRange(Scratch, UnusedEnum, TConstArrayView<EUnused>()));
 
+			FNestedRangeBuilder UnicodeRs(MakeLeafRangeSchema<char8_t, int32>(), 3);
+			UnicodeRs.Add(BuildLeafRange(Scratch, MakeArrayView(u8"Hello")));
+			UnicodeRs.Add({});
+			UnicodeRs.Add(BuildLeafRange(Scratch, MakeArrayView(u8"World!")));
+
 			FStructRangeBuilder XYs(uint64(2));
 			XYs[0].Add(Batch.NameMember("X"), 1.f);
 			XYs[0].Add(Batch.NameMember("Y"), 2.f);
@@ -1019,13 +1172,13 @@ TEST_CASE_NAMED(FPlainPropsReadWriteTest, "System::Core::Serialization::PlainPro
 			FNestedRangeBuilder StructRRs(MakeNestedRangeSchema(Scratch, ERangeSizeType::U32, ZWRangeSchema), 1);
 			StructRRs.Add(ZWRs.BuildAndReset(Scratch, ERangeSizeType::U32));
 
-
 			FMemberBuilder Members;
 			Members.AddRange(Batch.NameMember("IntRs"), IntRs.BuildAndReset(Scratch, ERangeSizeType::S32));
 			Members.AddRange(Batch.NameMember("EmptyRs"), IntRs.BuildAndReset(Scratch, ERangeSizeType::S32));
 			Members.AddRange(Batch.NameMember("FloatRs"), FloatRs.BuildAndReset(Scratch, ERangeSizeType::S64));
 			Members.AddRange(Batch.NameMember("EnumRs"), EnumRs.BuildAndReset(Scratch, ERangeSizeType::U8));
 			Members.AddRange(Batch.NameMember("UnusedEnumRs"), UnusedEnumRs.BuildAndReset(Scratch, ERangeSizeType::U8));
+			Members.AddRange(Batch.NameMember("UnicodeRs"), UnicodeRs.BuildAndReset(Scratch, ERangeSizeType::S32));
 			Members.AddRange(Batch.NameMember("StructRs"), StructRs.BuildAndReset(Scratch, ERangeSizeType::U64));
 			Members.AddRange(Batch.NameMember("StructRRs"), StructRRs.BuildAndReset(Scratch, ERangeSizeType::U32));
 
@@ -1041,6 +1194,7 @@ TEST_CASE_NAMED(FPlainPropsReadWriteTest, "System::Core::Serialization::PlainPro
 			TArray<FRangeView> FloatRs = MakeArray<FRangeView>(It.GrabRange().AsRanges());
 			TArray<FRangeView> EnumRs = MakeArray<FRangeView>(It.GrabRange().AsRanges());
 			TArray<FRangeView> UnusedEnumRs = MakeArray<FRangeView>(It.GrabRange().AsRanges());
+			TArray<FRangeView> UnicodeRs = MakeArray<FRangeView>(It.GrabRange().AsRanges());
 			TArray<FRangeView> StructRs = MakeArray<FRangeView>(It.GrabRange().AsRanges());
 			TArray<FRangeView> StructRRs = MakeArray<FRangeView>(It.GrabRange().AsRanges());
 
@@ -1350,7 +1504,7 @@ TEST_CASE_NAMED(FPlainPropsReadWriteTest, "System::Core::Serialization::PlainPro
 			FStructSchemaId B3 = Batch.DeclareStruct("Test", "B3", {"3"}, EMemberPresence::AllowSparse, ToOptional(B2)); // - - 0
 			FStructSchemaId B4 = Batch.DeclareStruct("Test", "B4", {"4"}, EMemberPresence::AllowSparse, ToOptional(B3)); // 1 1 1
 			FStructSchemaId B5 = Batch.DeclareStruct("Test", "B5", {"5"}, EMemberPresence::AllowSparse, ToOptional(B4)); // 1 1 0
-			FStructSchemaId B6 = Batch.DeclareStruct("Test", "B6", {"6"}, EMemberPresence::AllowSparse, ToOptional(B5)); // 0 - 0
+			FStructSchemaId B6 = Batch.DeclareStruct("Test", "B6", {   }, EMemberPresence::AllowSparse, ToOptional(B5)); // 0 - 0
 			FStructSchemaId C5 = Batch.DeclareStruct("Test", "C5", {"5"}, EMemberPresence::AllowSparse, ToOptional(B4)); // - - -
 			
 			FMemberBuilder A;

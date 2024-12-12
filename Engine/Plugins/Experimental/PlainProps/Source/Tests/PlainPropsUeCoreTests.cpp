@@ -7,8 +7,10 @@
 #include "PlainPropsIndex.h"
 #include "PlainPropsInternalBuild.h"
 #include "PlainPropsInternalFormat.h"
+#include "PlainPropsInternalParse.h"
 #include "PlainPropsInternalPrint.h"
 #include "PlainPropsInternalRead.h"
+#include "PlainPropsInternalTest.h"
 #include "PlainPropsLoad.h"
 #include "PlainPropsRead.h"
 #include "PlainPropsSave.h"
@@ -319,37 +321,62 @@ private:
 	const FSchemaBatch& Schemas;
 };
 
-void PrintSavedSchemas(const FSchemaBatchIds& BatchIds, const FSchemaBatch& SavedSchemas)
+static void PrintBatch(
+	FUtf8StringBuilderBase& Out,
+	const FSchemaBatchIds& Ids,
+	const FSchemaBatch& Schemas,
+	TArray<FStructView>&& Objects)
 {
-	FReadBatchId Batch = MountReadSchemas(&SavedSchemas);
-	TUtf8StringBuilder<4096> YamlString;
+	FReadBatchId Batch = MountReadSchemas(&Schemas);
+	for (FStructView& Struct : Objects)
 	{
-		FYamlBuilderPtr YamlBuilder = MakeYamlBuilder(YamlString);
-		FBatchPrinter Printer(*YamlBuilder, BatchIds);
-		Printer.PrintSchemas(Batch);
+		Struct.Schema.Batch = Batch;
 	}
-	FUtf8StringView YamlView = YamlString.ToView();
-	auto Wide = StringCast<TCHAR>(YamlView.GetData(), YamlView.Len());
-	UE_LOG(LogPlainPropsUeCoreTests, Log, TEXT("Schemas:\n%.*s"), Wide.Length(), Wide.Get());
+	PrintYamlBatch(Out, Ids, Batch, Objects);
 	UnmountReadSchemas(Batch);
 }
 
-void PrintSavedSchemas(TConstArrayView<FName> SavedNames, const FSchemaBatch& SavedSchemas)
+static void PrintBatch(
+	FUtf8StringBuilderBase& Out,
+	TConstArrayView<FName> Names,
+	const FSchemaBatch& Schemas,
+	TConstArrayView<FStructView> Objects)
 {
-	if (SavedNames.IsEmpty())
+	if (Names.IsEmpty())
 	{
-		FMemoryBatchIds BatchIds(SavedSchemas);
-		PrintSavedSchemas(BatchIds, SavedSchemas);
+		FMemoryBatchIds Ids(Schemas);
+		PrintBatch(Out, Ids, Schemas, TArray<FStructView>(Objects));
 	}
 	else
 	{
-		FStableBatchIds BatchIds(SavedSchemas);
-		BatchIds.Names = SavedNames;
-		PrintSavedSchemas(BatchIds, SavedSchemas);
+		FStableBatchIds Ids(Schemas);
+		Ids.Names = Names;
+		PrintBatch(Out, Ids, Schemas, TArray<FStructView>(Objects));
+	}
+
+	FUtf8StringView YamlView = Out.ToView();
+	auto Wide = StringCast<TCHAR>(YamlView.GetData(), YamlView.Len());
+	UE_LOG(LogPlainPropsUeCoreTests, Log, TEXT("%s Schemas:\n%.*s"),
+		Names.IsEmpty() ? TEXT("InMemory") : TEXT("StableNames"),
+		Wide.Length(), Wide.Get());
+}
+
+static void ParseBatch(FUtf8StringView YamlView, FMemoryView BinaryView, ESchemaFormat Format)
+{
+	TArray64<uint8> Data;
+	if (Format == ESchemaFormat::StableNames)
+	{
+		ParseYamlBatch(Data, YamlView);
+		FMemoryView ParsedBinaryView(Data.GetData(), Data.Num());
+		CHECK_FALSE(DiffSchemas(BinaryView, ParsedBinaryView));
+	}
+	else
+	{
+		ParseYamlBatch(Data, YamlView);
 	}
 }
 
-void PrintLoadStruct(const FIdBinding& Binding, FStructView StructView, int32 LoadIdx)
+static void PrintLoadStruct(const FIdBinding& Binding, FStructView StructView, int32 LoadIdx)
 {
 	TUtf8StringBuilder<4096> YamlString;
 	{
@@ -383,11 +410,10 @@ public:
 		CHECK(It.Grab<uint32>() == Magics[1]);
 		It.SkipAlignmentPadding<uint32>();
 		uint32 SchemasSize = It.Grab<uint32>();
-		const FSchemaBatch* SavedSchemas = ValidateSchemas(It.GrabSlice(SchemasSize));
+		FMemoryView SavedSchemasView = It.GrabSlice(SchemasSize);
+		const FSchemaBatch* SavedSchemas = ValidateSchemas(SavedSchemasView);
 		CHECK(It.Grab<uint32>() == Magics[2]);
 
-		// Mount, print and unmount saved schemas
-		PrintSavedSchemas(Ids, *SavedSchemas);
 
 		FReadBatchId Batch;
 		TOptional<FIdTranslator> RuntimeIds;
@@ -430,6 +456,11 @@ public:
 		// Finally create load plans
 		TConstArrayView<FStructSchemaId> LoadStructIds = RuntimeIds ? RuntimeIds->Translation.GetStructIds(SavedSchemas->NumStructSchemas) : InRuntimeIds;
 		Plans = CreateLoadPlans(Batch, GTypes, Customs, GSchemas, LoadStructIds, Format);
+
+		// Mount, print, unmount, and then parse the saved batch
+		TUtf8StringBuilder<4096> YamlString;
+		PrintBatch(YamlString, Ids, *SavedSchemas, Objects);
+		ParseBatch(YamlString.ToView(), SavedSchemasView, Format);
 	}
 
 	~FBatchLoader()

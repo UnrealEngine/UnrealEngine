@@ -1,0 +1,162 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "PlainPropsParse.h"
+#include "PlainPropsDeclare.h"
+#include "PlainPropsIndex.h"
+#include "Containers/Array.h"
+#include "Containers/ArrayView.h"
+#include "Containers/StringView.h"
+#include "Misc/Optional.h"
+#include "Templates/Tuple.h"
+#include "Templates/UniquePtr.h"
+
+namespace PlainProps
+{
+
+class FScratchAllocator;
+class FYamlTokenizer;
+struct FBuiltStruct;
+struct FEnumerator;
+
+///////////////////////////////////////////////////////////////////////////////
+
+enum class EToken : uint8
+{
+	Invalid,
+	BeginDocument,
+	EndDocument,
+	BeginStruct,
+	EndStruct,
+	BeginRange,
+	EndRange,
+	LeafId,
+	LeafValue,
+	Leaf,
+};
+
+struct FToken
+{ 
+	FToken() = default;
+
+	FToken(EToken InToken, uint16 InDepth) : Token(InToken), Depth(InDepth) { }
+
+	FToken(EToken InToken, uint16 InDepth, FUtf8StringView InView)
+		: Str(InView.GetData()), Len(InView.Len()), Token(InToken), Depth(InDepth)
+	{ }
+
+	inline FUtf8StringView Value() const { return FUtf8StringView(Str, Len); }
+
+	inline bool operator==(FToken O) const
+	{
+		return Token == O.Token && Depth == O.Depth && Value() == O.Value();
+	}
+
+	const UTF8CHAR*					Str		= nullptr;
+	int32							Len		= 0;
+	EToken							Token	= EToken::Invalid;
+	uint16							Depth	= 0;
+};
+
+///////////////////////////////////////////////////////////////////////////////
+
+struct FParsedMemberSchema
+{
+	FMemberType						Type;
+	FOptionalSchemaId				InnerSchema;
+	TArray<FMemberType>				InnerRangeTypes;
+};
+
+struct FParsedStructSchema
+{
+	FStructSchemaId					Id;
+	FOptionalStructSchemaId			DeclaredSuper;
+	FOptionalStructSchemaId			UsedSuper;
+	TConstArrayView<FMemberId>		MemberNames;	// FStructDeclaration.MemberOrder
+	TArray<FParsedMemberSchema>		MemberSchemas;	// Same size as declared member names
+};
+
+struct FParsedEnumSchema
+{
+	FEnumSchemaId					Id;
+	ELeafWidth						Width;
+	TConstArrayView<FEnumerator>	Enumerators;	// FEnumDeclaration.Enumerators
+};
+
+///////////////////////////////////////////////////////////////////////////////
+
+struct FParsedSchemas
+{
+	TArray<FParsedStructSchema>		Structs;		// Same size as number of parsed and declared structs
+	TArray<FParsedEnumSchema>		Enums;			// Same size as number of parsed and declared enums
+};
+
+///////////////////////////////////////////////////////////////////////////////
+
+class FTextIndexer : public TIdIndexer<FUtf8StringView>
+{
+public:
+	FOptionalStructSchemaId GetStructId(FTypeId Type) const
+	{
+		FSetElementId Id = Structs.FindId(Type);
+		if (Id.IsValidId())
+		{
+			return FStructSchemaId{ IntCastChecked<uint32>(Id.AsInteger()) };
+		}
+		return NoId;
+	}
+
+	FOptionalEnumSchemaId GetEnumId(FTypeId Type) const
+	{
+		FSetElementId Id = Enums.FindId(Type);
+		if (Id.IsValidId())
+		{
+			return FEnumSchemaId{ IntCastChecked<uint32>(Id.AsInteger()) };
+		}
+		return NoId;
+	}
+};
+
+///////////////////////////////////////////////////////////////////////////////
+
+struct FTypeTokens
+{
+	FUtf8StringView					Typename;
+	TArray<FUtf8StringView>			Scopes;
+	TArray<FTypeTokens>				Parameters;
+};
+
+TOptional<FTypeTokens> TokenizeType(FUtf8StringView String);
+
+FTypeId MakeType(const FTypeTokens& TypeTokens, FTextIndexer& Names);
+
+///////////////////////////////////////////////////////////////////////////////
+
+class FBatchParser
+{
+public:
+	FBatchParser(FYamlTokenizer& InTokenizer, FScratchAllocator& InScratch)
+		: Tokenizer(InTokenizer), Scratch(InScratch), Types(Names)
+	{ }
+
+	~FBatchParser() {};
+
+	void Parse(TArray64<uint8>& Out);
+
+private:
+	void ParseAll();
+	void ParseStructSchemas(TConstArrayView64<FToken> TokensView);
+	void ParseEnumSchemas(TConstArrayView64<FToken> TokensView);
+	void ParseObjects(TConstArrayView64<FToken> TokensView);
+	void Write(TArray64<uint8>& Out);
+
+	FYamlTokenizer&									Tokenizer;
+	FScratchAllocator&								Scratch;
+	FTextIndexer									Names;
+	FDeclarations									Types;
+	TArray<TTuple<FStructSchemaId, FBuiltStruct*>>	Objects;
+	FParsedSchemas									Schemas;
+};
+
+} // namespace PlainProps

@@ -150,7 +150,7 @@ FMemberSchema MakeLeafRangeSchema()
 }
 
 template<Enumeration T>
-FMemberSchema MakeEnumRangeSchema(ERangeSizeType MaxSize, FEnumSchemaId Schema)
+FMemberSchema MakeEnumRangeSchema(FEnumSchemaId Schema, ERangeSizeType MaxSize)
 {
 	return { FMemberType(MaxSize), ReflectEnum<T>.Pack(), 1, Schema, nullptr };
 }
@@ -158,16 +158,28 @@ FMemberSchema MakeEnumRangeSchema(ERangeSizeType MaxSize, FEnumSchemaId Schema)
 template<Enumeration T, typename SizeType>
 FMemberSchema MakeEnumRangeSchema(FEnumSchemaId Schema)
 {
-	return MakeEnumRangeSchema<T>(RangeSizeOf(SizeType{}), Schema);
+	return MakeEnumRangeSchema<T>(Schema, RangeSizeOf(SizeType{}));
 }
 
-inline constexpr FMemberType DefaultStructType = FMemberType(FStructType{EMemberKind::Struct, /* IsDynamic */ 0, /* IsSuper */ 0});
-inline constexpr FMemberType SuperStructType =	 FMemberType(FStructType{EMemberKind::Struct, /* IsDynamic */ 0, /* IsSuper */ 1});
+template<UnsignedIntegral T>
+FMemberSchema MakeEnumRangeSchema(FEnumSchemaId Schema, ERangeSizeType MaxSize)
+{
+	return { FMemberType(MaxSize), FMemberType(ELeafType::Enum, ReflectArithmetic<T>.Width), 1, Schema, nullptr };
+}
+
+inline constexpr FMemberType DefaultStructType =	FMemberType(FStructType{EMemberKind::Struct, /* IsDynamic */ 0, /* IsSuper */ 0});
+inline constexpr FMemberType SuperStructType =		FMemberType(FStructType{EMemberKind::Struct, /* IsDynamic */ 0, /* IsSuper */ 1});
+inline constexpr FMemberType DynamicStructType =	FMemberType(FStructType{EMemberKind::Struct, /* IsDynamic */ 1, /* IsSuper */ 0});
 
 
 inline FMemberSchema MakeStructRangeSchema(ERangeSizeType SizeType, FStructSchemaId Schema)
 {
 	return { FMemberType(SizeType), DefaultStructType, 1, Schema, nullptr };
+}
+
+inline FMemberSchema MakeDynamicStructRangeSchema(ERangeSizeType SizeType)
+{
+	return { FMemberType(SizeType), DynamicStructType, 1, NoId, nullptr };
 }
 
 PLAINPROPS_API FMemberSchema MakeNestedRangeSchema(FScratchAllocator& Scratch, ERangeSizeType SizeType, FMemberSchema InnerRangeSchema);
@@ -176,24 +188,41 @@ PLAINPROPS_API FMemberSchema MakeNestedRangeSchema(FScratchAllocator& Scratch, E
 
 [[nodiscard]] PLAINPROPS_API FBuiltRange* CloneLeaves(FScratchAllocator& Scratch, uint64 Num, const void* Data, SIZE_T LeafSize);
 
-template<LeafType T, typename SizeType>
-[[nodiscard]] FTypedRange BuildLeafRange(FScratchAllocator& Scratch, const T* Values, SizeType Num)
+template<Arithmetic T>
+[[nodiscard]] FTypedRange BuildLeafRange(FScratchAllocator& Scratch, ERangeSizeType SizeType, const T* Values, uint64 Num)
 {
 	// todo: detect invalid floats
-	return { MakeLeafRangeSchema<T, SizeType>(), CloneLeaves(Scratch, Num, Values, sizeof(T)) };
+	return { MakeLeafRangeSchema<T>(SizeType), CloneLeaves(Scratch, Num, Values, sizeof(T)) };
 }
 
-template<LeafType T, typename SizeType>
+template<Arithmetic T, typename SizeType>
+[[nodiscard]] FTypedRange BuildLeafRange(FScratchAllocator& Scratch, const T* Values, SizeType Num)
+{
+	return BuildLeafRange(Scratch, RangeSizeOf(SizeType{}), Values, Num);
+}
+
+template<Arithmetic T>
+[[nodiscard]] FTypedRange BuildLeafRange(FScratchAllocator& Scratch, ERangeSizeType SizeType, TConstArrayView<T> Values)
+{
+	return BuildLeafRange(Scratch, SizeType, Values.GetData(), Values.Num());
+}
+
+template<Arithmetic T, typename SizeType>
 [[nodiscard]] FTypedRange BuildLeafRange(FScratchAllocator& Scratch, TConstArrayView<T, SizeType> Values)
 {
-	// todo: detect invalid floats
-	return { MakeLeafRangeSchema<T, SizeType>(), CloneLeaves(Scratch, Values.Num(), Values.GetData(), sizeof(T)) };
+	return BuildLeafRange(Scratch, RangeSizeOf(SizeType{}), Values.GetData(), Values.Num());
 }
 
 template<Enumeration T, typename SizeType>
 [[nodiscard]] FTypedRange BuildEnumRange(FScratchAllocator& Scratch, FEnumSchemaId Enum, TConstArrayView<T, SizeType> Values)
 {
 	return { MakeEnumRangeSchema<T, SizeType>(Enum), CloneLeaves(Scratch, Values.Num(), Values.GetData(), sizeof(T)) };
+}
+
+template<UnsignedIntegral T>
+[[nodiscard]] FTypedRange BuildEnumRange(FScratchAllocator& Scratch, FEnumSchemaId Enum, ERangeSizeType SizeType, TConstArrayView<T> Values)
+{
+	return { MakeEnumRangeSchema<T>(Enum, SizeType), CloneLeaves(Scratch, Values.Num(), Values.GetData(), sizeof(T)) };
 }
 
 [[nodiscard]] inline FTypedRange MakeStructRange(FStructSchemaId Schema, ERangeSizeType SizeType, FBuiltRange* Values )
@@ -248,20 +277,26 @@ public:
 		AddLeaf(Name, ReflectEnum<T>, ToOptional(Schema), ValueCast(static_cast<__underlying_type(T)>(Value)));
 	}
 	
-	void AddEnum8(FMemberId Name, FEnumSchemaId Schema, uint8 Value)	{ AddLeaf(Name, {ELeafType::Enum, ELeafWidth::B8},  ToOptional(Schema), Value); }
-	void AddEnum16(FMemberId Name, FEnumSchemaId Schema, uint16 Value)	{ AddLeaf(Name, {ELeafType::Enum, ELeafWidth::B16}, ToOptional(Schema), Value); }
-	void AddEnum32(FMemberId Name, FEnumSchemaId Schema, uint32 Value)	{ AddLeaf(Name, {ELeafType::Enum, ELeafWidth::B32}, ToOptional(Schema), Value); }
-	void AddEnum64(FMemberId Name, FEnumSchemaId Schema, uint64 Value)	{ AddLeaf(Name, {ELeafType::Enum, ELeafWidth::B64}, ToOptional(Schema), Value); }
+	template<UnsignedIntegral T>
+	void AddEnum(FMemberId Name, FEnumSchemaId Schema, T Value)
+	{
+		AddLeaf(Name, {ELeafType::Enum, ReflectArithmetic<T>.Width}, ToOptional(Schema), Value);
+	}
 	
-	void AddHex(FMemberId Name, uint8 Value)							{ AddLeaf(Name, {ELeafType::Hex, ELeafWidth::B8}, NoId, Value); }
-	void AddHex(FMemberId Name, uint16 Value)							{ AddLeaf(Name, {ELeafType::Hex, ELeafWidth::B16}, NoId, Value); }
-	void AddHex(FMemberId Name, uint32 Value)							{ AddLeaf(Name, {ELeafType::Hex, ELeafWidth::B32}, NoId, Value); }
-	void AddHex(FMemberId Name, uint64 Value)							{ AddLeaf(Name, {ELeafType::Hex, ELeafWidth::B64}, NoId, Value); }
+	template<UnsignedIntegral T>
+	void AddHex(FMemberId Name, T Value)
+	{
+		AddLeaf(Name, {ELeafType::Hex, ReflectArithmetic<T>.Width}, NoId, Value);
+	}
 
 	void AddLeaf(FMemberId Name, FUnpackedLeafType Leaf, FOptionalEnumSchemaId Enum, uint64 Value)	{ Members.Emplace(Name, Leaf, Enum, Value); }
 	void AddRange(FMemberId Name, FTypedRange Range)												{ Members.Emplace(Name, Range); }
-	void AddStruct(FMemberId Name, FStructSchemaId Schema, FBuiltStruct* Struct)					{ Members.Emplace(Name, Schema, Struct); }
+	// Add already built nested struct, must not be null
+	void AddStruct(FMemberId Name, FStructSchemaId Schema, FBuiltStruct* Struct)					{ check(Struct); Members.Emplace(Name, Schema, Struct); }
 	void Add(FMemberId Name, FTypedValue TypedValue)												{ Members.Emplace(Name, TypedValue); }
+
+	// Add already built super struct, must not be null and must be the first member added
+	PLAINPROPS_API void AddSuperStruct(FStructSchemaId SuperSchema, FBuiltStruct* SuperStruct);
 	
 	// Build members into a single nested super struct member, no-op if no non-super members has been added
 	PLAINPROPS_API void BuildSuperStruct(FScratchAllocator&	Scratch, const FStructDeclaration& Super, const FDebugIds& Debug);
