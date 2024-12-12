@@ -25,9 +25,6 @@ enum class EMassFragmentPresence : uint8;
 #endif // WITH_MASSENTITY_DEBUG
 #include "MassDebugger.generated.h"
 
-DECLARE_MULTICAST_DELEGATE_OneParam(FOnFragmentSelectionChanged, FName);
-DECLARE_MULTICAST_DELEGATE_OneParam(FOnProcessorSelectionChanged, const UMassProcessor*);
-
 namespace UE::Mass::Debug
 {
 	struct FArchetypeStats
@@ -142,20 +139,21 @@ struct MASSENTITY_API FMassDebugger
 		TWeakPtr<const FMassEntityManager> EntityManager;
 		TMap<FName, UE::Mass::Debug::FProcessorProviderFunction> ProcessorProviders;
 		FMassEntityHandle SelectedEntity;
+		// js@todo HighlightedEntity will be used to actually highlight the entity (arrow at transform, etc) in the near future
 		FMassEntityHandle HighlightedEntity;
-		TWeakObjectPtr<const UMassProcessor> SelectedProcessor;
-		FOnProcessorSelectionChanged OnProcessorSelectionChanged;
 
-		bool HasBreakPoint = false;
+		bool bHasBreakpoint = false;
 
-		TMultiMap<const UMassProcessor*, FMassEntityHandle> ProcessorBreakPoints;
-		TMultiMap<const UScriptStruct*, FMassEntityHandle> FragmentWriteBreakPoints;
+		TMultiMap<const UMassProcessor*, FMassEntityHandle> ProcessorBreakpoints;
+		TMultiMap<const UScriptStruct*, FMassEntityHandle> FragmentWriteBreakpoints;
 
 		explicit FEnvironment(const FMassEntityManager& InEntityManager)
 			: EntityManager(InEntityManager.AsWeak())
 		{}
 
 		bool IsValid() const { return EntityManager.IsValid(); }
+
+		void ClearBreakpoints();
 	};
 
 	DECLARE_TS_MULTICAST_DELEGATE_TwoParams(FOnEntitySelected, const FMassEntityManager&, const FMassEntityHandle);
@@ -239,88 +237,85 @@ struct MASSENTITY_API FMassDebugger
 	static bool DoesArchetypeMatchRequirements(const FMassArchetypeHandle& ArchetypeHandle, const FMassFragmentRequirements& Requirements, FOutputDevice& OutputDevice);
 
 	/**
-	* Checks if a processor should break on execute for a given entity.
-	*/
+	 * Checks if a processor should break on execute for a given entity.
+	 */
 	static bool ShouldProcessorBreak(const FMassEntityManager& EntityManager, const UMassProcessor* Processor, FMassEntityHandle Entity);
 
 	/**
-	* Checks if a processor has any breakpoints set for any entity.
-	*/
+	 * Checks if a processor has any breakpoints set for any entity.
+	 */
 	static bool HasAnyProcessorBreakpoints(const FMassEntityManager& EntityManager, const UMassProcessor* Processor);
 
 	/**
-	* Checks if a break shoud be triggered for a processor that's about to write a given fragment on an entity.
-	*/
-	static bool ShouldFragmentWriteBreak(const FMassEntityManager& EntityManager, const UScriptStruct* FragmentType, FMassEntityHandle Entity);
+	 * Checks if a break should be triggered for a processor that's about to write a given fragment on an entity.
+	 */
+	static bool ShouldBreakOnFragmentWrite(const FMassEntityManager& EntityManager, const UScriptStruct* FragmentType, FMassEntityHandle Entity);
 
 	/**
-	* Checks if there are any breakpoints set for writing a fragment for any entity
-	* Use FragmentType = nullptr (default) to check for ANY fragment breaks.
-	*/
+	 * Checks if there are any breakpoints set for writing a fragment for any entity
+	 * Use FragmentType = nullptr (default) to check for ANY fragment types.
+	 */
 	static bool HasAnyFragmentWriteBreakpoints(const FMassEntityManager& EntityManager, const UScriptStruct* FragmentType = nullptr);
 
 	/**
-	* Set a break to be triggered on processor execute for an entity.
-	*/
-	static void SetProcessorBreakPoint(const FMassEntityManager& EntityManager, const UMassProcessor* Processor, FMassEntityHandle Entity);
+	 * Sets a break to be triggered on processor execute for an entity.
+	 */
+	static void SetProcessorBreakpoint(const FMassEntityManager& EntityManager, TNotNull<const UMassProcessor*>, FMassEntityHandle Entity);
 
 	/**
-	* Set a break to be triggered for a processor that's about to write a given fragment on an entity.
-	*/
+	 * Sets a break to be triggered for a processor that's about to write a given fragment on an entity.
+	 */
 	static void SetFragmentWriteBreak(const FMassEntityManager& EntityManager, const UScriptStruct* FragmentType, FMassEntityHandle Entity);
 
 	/**
-	* Clear a break triggered on processor execute for an entity.
-	*/
-	static void ClearProcessorBreakPoint(const FMassEntityManager& EntityManager, const UMassProcessor* Processor, FMassEntityHandle Entity);
+	 * Clears a breakpoint triggered on processor execute for an entity.
+	 */
+	static void ClearProcessorBreakpoint(const FMassEntityManager& EntityManager, const UMassProcessor* Processor, FMassEntityHandle Entity);
 
 	/**
-	* Clear a break triggered for a processor that's about to write a given fragment on an entity.
-	*/
+	 * Clears all breakpoints set for a given processor.
+	 */
+	static void ClearAllProcessorBreakpoints(const FMassEntityManager& EntityManager, const UMassProcessor* Processor);
+
+	/**
+	 * Clears a fragment write breakpoint for a given fragment type and entity.
+	 */
 	static void ClearFragmentWriteBreak(const FMassEntityManager& EntityManager, const UScriptStruct* FragmentType, FMassEntityHandle Entity);
+	
+	/**
+	 * Clears all write breakpoints set for a given fragment type.
+	 */
+	static void ClearAllFragmentWriteBreak(const FMassEntityManager& EntityManager, const UScriptStruct* FragmentType);
 
 	/**
-	 * Clear all breakpoints set for the given processor
+	 * Clears all breakpoints set for a given entity.
 	 */
-	static void ClearProcessorBreakPoints(const FMassEntityManager& EntityManager, TNotNull<const UMassProcessor*> Processor);
+	static void ClearAllEntityBreakpoints(const FMassEntityManager& EntityManager, FMassEntityHandle Entity);
 
 	/**
-	 * Clear all write breakpoints for the given element type
+	 * Sets a write breakpoint for the specified fragment on the selcected entity
+	 * @see SelectEntity
 	 */
-	static void ClearAllFragmentWriteBreaks(const FMassEntityManager& EntityManager, TNotNull<const UScriptStruct*> FragmentType);
+	static void BreakOnFragmentWriteForSelectedEntity(FName FragmentName);
 
-	static void BreakOnSelectedFragmentWrite();
+	/**
+	 * Gets the UScriptStruct type for fragment of the specified name.
+	 */
 	static const UScriptStruct* GetFragmentTypeFromName(FName FragmentName);
-	static void ClearAllBreakpoints();
 
 	/**
-	* Select a fragment name for highlight
-	*/
-	static void SelectFragment(FName FragmentName)
-	{
-		if (SelectedFragment != FragmentName)
-		{
-			SelectedFragment = FragmentName;
-			OnFragmentSelectionChanged.Broadcast(FragmentName);  // Broadcast when the fragment changes
-		}
-	}
-	static FName GetSelectedFragment() { return SelectedFragment; }
-	// Delegate to notify when the selected fragment changes
-	static FOnFragmentSelectionChanged& OnSelectedFragmentChanged() { return OnFragmentSelectionChanged; }
-
-	// Delegate to notify when the selected processor for the environment changes
-	static FOnProcessorSelectionChanged OnProcessorSelectionChanged(const FMassEntityManager& EntityManager);
-
-	static void SelectProcessor(const FMassEntityManager& EntityManager, const UMassProcessor* SelectedProcessor);
+	 * Clears all breakpoints in all environments.
+	 */
+	static void ClearAllBreakpoints();
 	
 private:
 	static TArray<FEnvironment> ActiveEnvironments;
 	static UE::FSpinLock EntityManagerRegistrationLock;
-	static void UpdateHasBreakpoint();
-	static bool HasBreakPoint;
-	static FName SelectedFragment;
-	static FOnFragmentSelectionChanged OnFragmentSelectionChanged;
+	static bool bHasBreakpoint;
 	static TMap<FName, const UScriptStruct*> FragmentsByName;
+
+	static void UpdateHasBreakpoint();
+	static FEnvironment& GetActiveEnvironment(const FMassEntityManager& EntityManager);
 };
 
 #else

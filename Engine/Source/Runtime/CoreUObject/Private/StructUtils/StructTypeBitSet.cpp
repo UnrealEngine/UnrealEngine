@@ -293,11 +293,11 @@ void FStructTracker::Serialize(FArchive& Ar, FStructTypeBitSet::FBitSetContainer
 }
 
 #if WITH_STRUCTUTILS_DEBUG
-const UStruct* FStructTracker::DebugFindTypeByPartialName(const FString& PartialFragmentName) const
+const UStruct* FStructTracker::DebugFindTypeByPartialName(const FString& PartialName) const
 {
 	for (int32 TypeIndex = 0; TypeIndex < DebugStructTypeNamesList.Num(); ++TypeIndex)
 	{
-		if (DebugStructTypeNamesList[TypeIndex].ToString().Contains(PartialFragmentName))
+		if (DebugStructTypeNamesList[TypeIndex].ToString().Contains(PartialName))
 		{
 			return StructTypesList[TypeIndex].Get();
 		}

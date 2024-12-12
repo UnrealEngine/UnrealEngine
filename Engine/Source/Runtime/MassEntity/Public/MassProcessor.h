@@ -259,6 +259,10 @@ private:
 	 *  a member variable of a given processor */
 	TArray<FMassEntityQuery*> OwnedQueries;
 
+#if WITH_MASSENTITY_DEBUG
+	FString DebugDescription;
+#endif
+
 	//-----------------------------------------------------------------------------
 	// DEPRECATED
 	//-----------------------------------------------------------------------------

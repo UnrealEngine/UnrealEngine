@@ -450,13 +450,13 @@ namespace UE::Mass::Debug
 					{
 						bEntityValid
 							? FMassDebugger::ClearFragmentWriteBreak(EntityManager, FragmentType, SelectedEntity)
-							: FMassDebugger::ClearAllFragmentWriteBreaks(EntityManager, FragmentType);
+							: FMassDebugger::ClearFragmentWriteBreak(EntityManager, FragmentType, FMassEntityHandle());
 					}
 					else
 					{
 						UE_LOG(LogConsoleResponse, Display, TEXT("Warning: Unable to find element type %s"), *PartialFragmentName);
 					}
-				}				
+				}
 			}
 		}
 	));
@@ -474,9 +474,7 @@ FMassDebugger::FOnEnvironmentEvent FMassDebugger::OnProcessorProviderRegistered;
 FMassDebugger::FOnDebugEvent FMassDebugger::OnDebugEvent;
 TArray<FMassDebugger::FEnvironment> FMassDebugger::ActiveEnvironments;
 UE::FSpinLock FMassDebugger::EntityManagerRegistrationLock;
-bool FMassDebugger::HasBreakPoint = false;
-FName FMassDebugger::SelectedFragment;
-FOnFragmentSelectionChanged FMassDebugger::OnFragmentSelectionChanged;
+bool FMassDebugger::bHasBreakpoint = false;
 TMap<FName, const UScriptStruct*> FMassDebugger::FragmentsByName;
 
 TConstArrayView<FMassEntityQuery*> FMassDebugger::GetProcessorQueries(const UMassProcessor& Processor)
@@ -771,48 +769,24 @@ void FMassDebugger::SelectEntity(const FMassEntityManager& EntityManager, const 
 {
 	UE::Mass::Debug::SetDebugEntityRange(EntityHandle.Index, EntityHandle.Index);
 
-	const int32 Index = ActiveEnvironments.IndexOfByPredicate([WeakManager = EntityManager.AsWeak()](const FEnvironment& Element)
-	{
-		return Element.EntityManager == WeakManager;
-	});
-	if (ensure(Index != INDEX_NONE))
-	{
-		ActiveEnvironments[Index].SelectedEntity = EntityHandle;
-	}
+	GetActiveEnvironment(EntityManager).SelectedEntity = EntityHandle;
 
 	OnEntitySelectedDelegate.Broadcast(EntityManager, EntityHandle);
 }
 
 FMassEntityHandle FMassDebugger::GetSelectedEntity(const FMassEntityManager& EntityManager)
 {
-	const int32 Index = ActiveEnvironments.IndexOfByPredicate([WeakManager = EntityManager.AsWeak()](const FEnvironment& Element)
-	{
-		return Element.EntityManager == WeakManager;
-	});
-
-	return Index != INDEX_NONE ? ActiveEnvironments[Index].SelectedEntity : FMassEntityHandle();
+	return GetActiveEnvironment(EntityManager).SelectedEntity;
 }
 
 void FMassDebugger::HighlightEntity(const FMassEntityManager& EntityManager, const FMassEntityHandle EntityHandle)
 {
-	const int32 Index = ActiveEnvironments.IndexOfByPredicate([WeakManager = EntityManager.AsWeak()](const FEnvironment& Element)
-	{
-		return Element.EntityManager == WeakManager;
-	});
-	if (ensure(Index != INDEX_NONE))
-	{
-		ActiveEnvironments[Index].HighlightedEntity = EntityHandle;
-	}
+	GetActiveEnvironment(EntityManager).HighlightedEntity = EntityHandle;
 }
 
 FMassEntityHandle FMassDebugger::GetHighlightedEntity(const FMassEntityManager& EntityManager)
 {
-	const int32 Index = ActiveEnvironments.IndexOfByPredicate([WeakManager = EntityManager.AsWeak()](const FEnvironment& Element)
-	{
-		return Element.EntityManager == WeakManager;
-	});
-
-	return Index != INDEX_NONE ? ActiveEnvironments[Index].HighlightedEntity : FMassEntityHandle();
+	return GetActiveEnvironment(EntityManager).HighlightedEntity;
 }
 
 int32 FMassDebugger::RegisterEntityManager(FMassEntityManager& EntityManager)
@@ -880,173 +854,185 @@ bool FMassDebugger::DoesArchetypeMatchRequirements(const FMassArchetypeHandle& A
 
 bool FMassDebugger::ShouldProcessorBreak(const FMassEntityManager& EntityManager, const UMassProcessor* Processor, FMassEntityHandle Entity)
 {
-	if (LIKELY(!HasBreakPoint))
+	if (LIKELY(!bHasBreakpoint))
 	{
 		return false;
 	}
 
-	const int32 Index = ActiveEnvironments.IndexOfByPredicate([WeakManager = EntityManager.AsWeak()](const FEnvironment& Element)
-	{
-		return Element.EntityManager == WeakManager;
-	});
+	FEnvironment& ActiveEnvironment = GetActiveEnvironment(EntityManager);
 
-	if (LIKELY(!ActiveEnvironments[Index].HasBreakPoint))
+	if (LIKELY(!ActiveEnvironment.bHasBreakpoint))
 	{
 		return false;
 	}
 
-	const FMassEntityHandle* Found = ActiveEnvironments[Index].ProcessorBreakPoints.FindPair(Processor, Entity);
+	const FMassEntityHandle* Found = ActiveEnvironment.ProcessorBreakpoints.FindPair(Processor, Entity);
 	
 	return Found != nullptr;
 }
 
 bool FMassDebugger::HasAnyProcessorBreakpoints(const FMassEntityManager& EntityManager, const UMassProcessor* Processor)
 {
-	if (LIKELY(!HasBreakPoint))
+	if (LIKELY(!bHasBreakpoint))
 	{
 		return false;
 	}
 
-	const int32 Index = ActiveEnvironments.IndexOfByPredicate([WeakManager = EntityManager.AsWeak()](const FEnvironment& Element)
-	{
-		return Element.EntityManager == WeakManager;
-	});
+	FEnvironment& ActiveEnvironment = GetActiveEnvironment(EntityManager);
 
-	if (LIKELY(!ActiveEnvironments[Index].HasBreakPoint))
+	if (LIKELY(!ActiveEnvironment.bHasBreakpoint))
 	{
 		return false;
 	}
 
-	return ActiveEnvironments[Index].ProcessorBreakPoints.Contains(Processor);
+	return ActiveEnvironment.ProcessorBreakpoints.Contains(Processor);
 }
 
-bool FMassDebugger::ShouldFragmentWriteBreak(const FMassEntityManager& EntityManager, const UScriptStruct* FragmentType, FMassEntityHandle Entity)
+bool FMassDebugger::ShouldBreakOnFragmentWrite(const FMassEntityManager& EntityManager, const UScriptStruct* FragmentType, FMassEntityHandle Entity)
 {
-	if (LIKELY(!HasBreakPoint))
+	if (LIKELY(!bHasBreakpoint))
 	{
 		return false;
 	}
 
-	const int32 Index = ActiveEnvironments.IndexOfByPredicate([WeakManager = EntityManager.AsWeak()](const FEnvironment& Element)
-	{
-		return Element.EntityManager == WeakManager;
-	});
+	FEnvironment& ActiveEnvironment = GetActiveEnvironment(EntityManager);
 
-	if (LIKELY(!ActiveEnvironments[Index].HasBreakPoint))
+	if (LIKELY(!ActiveEnvironment.bHasBreakpoint))
 	{
 		return false;
 	}
 
-	const FMassEntityHandle* Found = ActiveEnvironments[Index].FragmentWriteBreakPoints.FindPair(FragmentType, Entity);
+	const FMassEntityHandle* Found = ActiveEnvironment.FragmentWriteBreakpoints.FindPair(FragmentType, Entity);
 
 	return Found != nullptr;
 }
 
 bool FMassDebugger::HasAnyFragmentWriteBreakpoints(const FMassEntityManager& EntityManager, const UScriptStruct* FragmentType)
 {
-	if (LIKELY(!HasBreakPoint))
+	if (LIKELY(!bHasBreakpoint))
 	{
 		return false;
 	}
 
-	const int32 Index = ActiveEnvironments.IndexOfByPredicate([WeakManager = EntityManager.AsWeak()](const FEnvironment& Element)
-	{
-		return Element.EntityManager == WeakManager;
-	});
+	FEnvironment& ActiveEnvironment = GetActiveEnvironment(EntityManager);
 
-	if (LIKELY(!ActiveEnvironments[Index].HasBreakPoint))
+	if (LIKELY(!ActiveEnvironment.bHasBreakpoint))
 	{
 		return false;
 	}
 
 	if (FragmentType == nullptr)
 	{
-		return ActiveEnvironments[Index].FragmentWriteBreakPoints.Num() > 0;
+		return ActiveEnvironment.FragmentWriteBreakpoints.Num() > 0;
 	}
 
-	return ActiveEnvironments[Index].FragmentWriteBreakPoints.Contains(FragmentType);
+	return ActiveEnvironment.FragmentWriteBreakpoints.Contains(FragmentType);
 }
 
-void FMassDebugger::SetProcessorBreakPoint(const FMassEntityManager& EntityManager, const UMassProcessor* Processor, FMassEntityHandle Entity)
+void FMassDebugger::SetProcessorBreakpoint(const FMassEntityManager& EntityManager, TNotNull<const UMassProcessor*> Processor, FMassEntityHandle Entity)
 {
-	const int32 Index = ActiveEnvironments.IndexOfByPredicate([WeakManager = EntityManager.AsWeak()](const FEnvironment& Element)
-	{
-		return Element.EntityManager == WeakManager;
-	});
+	FEnvironment& ActiveEnvironment = GetActiveEnvironment(EntityManager);
 
-	ActiveEnvironments[Index].HasBreakPoint = true;
-	HasBreakPoint = true;
+	ActiveEnvironment.bHasBreakpoint = true;
+	bHasBreakpoint = true;
 
-	ActiveEnvironments[Index].ProcessorBreakPoints.Add(Processor, Entity);
+	ActiveEnvironment.ProcessorBreakpoints.Add(Processor, Entity);
 }
 
 void FMassDebugger::SetFragmentWriteBreak(const FMassEntityManager& EntityManager, const UScriptStruct* FragmentType, FMassEntityHandle Entity)
 {
-	const int32 Index = ActiveEnvironments.IndexOfByPredicate([WeakManager = EntityManager.AsWeak()](const FEnvironment& Element)
-	{
-		return Element.EntityManager == WeakManager;
-	});
+	FEnvironment& ActiveEnvironment = GetActiveEnvironment(EntityManager);
 
-	ActiveEnvironments[Index].HasBreakPoint = true;
-	HasBreakPoint = true;
+	ActiveEnvironment.bHasBreakpoint = true;
+	bHasBreakpoint = true;
 
-	ActiveEnvironments[Index].FragmentWriteBreakPoints.Add(FragmentType, Entity);
+	ActiveEnvironment.FragmentWriteBreakpoints.Add(FragmentType, Entity);
 }
 
-void FMassDebugger::ClearProcessorBreakPoint(const FMassEntityManager& EntityManager, const UMassProcessor* Processor, FMassEntityHandle Entity)
+void FMassDebugger::ClearProcessorBreakpoint(const FMassEntityManager& EntityManager, const UMassProcessor* Processor, FMassEntityHandle Entity)
 {
-	const int32 Index = ActiveEnvironments.IndexOfByPredicate([WeakManager = EntityManager.AsWeak()](const FEnvironment& Element)
-	{
-		return Element.EntityManager == WeakManager;
-	});
+	FEnvironment& ActiveEnvironment = GetActiveEnvironment(EntityManager);
 
-	ActiveEnvironments[Index].ProcessorBreakPoints.Remove(Processor, Entity);
+	ActiveEnvironment.ProcessorBreakpoints.Remove(Processor, Entity);
+
 	UpdateHasBreakpoint();
+}
+
+void FMassDebugger::ClearAllProcessorBreakpoints(const FMassEntityManager& EntityManager, const UMassProcessor* Processor)
+{
+	FEnvironment& ActiveEnvironment = GetActiveEnvironment(EntityManager);
+	ActiveEnvironment.ProcessorBreakpoints.Remove(Processor);
 }
 
 void FMassDebugger::ClearFragmentWriteBreak(const FMassEntityManager& EntityManager, const UScriptStruct* FragmentType, FMassEntityHandle Entity)
 {
-	const int32 Index = ActiveEnvironments.IndexOfByPredicate([WeakManager = EntityManager.AsWeak()](const FEnvironment& Element)
+	FEnvironment& ActiveEnvironment = GetActiveEnvironment(EntityManager);
+
+	if (FragmentType)
 	{
-		return Element.EntityManager == WeakManager;
-	});
-
-	ActiveEnvironments[Index].FragmentWriteBreakPoints.Remove(FragmentType, Entity);
-	UpdateHasBreakpoint();
-}
-
-void FMassDebugger::ClearProcessorBreakPoints(const FMassEntityManager& EntityManager, TNotNull<const UMassProcessor*> Processor)
-{
-	const int32 Index = ActiveEnvironments.IndexOfByPredicate([WeakManager = EntityManager.AsWeak()](const FEnvironment& Element)
-	{
-		return Element.EntityManager == WeakManager;
-	});
-
-	ActiveEnvironments[Index].ProcessorBreakPoints.Remove(Processor);
-	UpdateHasBreakpoint();
-}
-
-void FMassDebugger::ClearAllFragmentWriteBreaks(const FMassEntityManager& EntityManager, TNotNull<const UScriptStruct*> FragmentType)
-{
-	const int32 Index = ActiveEnvironments.IndexOfByPredicate([WeakManager = EntityManager.AsWeak()](const FEnvironment& Element)
-	{
-		return Element.EntityManager == WeakManager;
-	});
-
-	ActiveEnvironments[Index].FragmentWriteBreakPoints.Remove(FragmentType);
-	UpdateHasBreakpoint();	
-} 
- 
-void FMassDebugger::BreakOnSelectedFragmentWrite()
-{
-	if (!SelectedFragment.IsNone())
-	{
-		for (FEnvironment& Environment : ActiveEnvironments)
+		if (Entity.IsSet())
 		{
-			if (Environment.EntityManager.Pin()->IsEntityValid(Environment.SelectedEntity))
+			ActiveEnvironment.FragmentWriteBreakpoints.Remove(FragmentType, Entity);
+		}
+		else
+		{
+			ActiveEnvironment.FragmentWriteBreakpoints.Remove(FragmentType);
+		}
+	}
+	else
+	{
+		if (Entity.IsSet())
+		{
+			for (TPair<const UScriptStruct*, FMassEntityHandle>& Pair : ActiveEnvironment.FragmentWriteBreakpoints)
 			{
-				SetFragmentWriteBreak(*Environment.EntityManager.Pin(), GetFragmentTypeFromName(SelectedFragment), Environment.SelectedEntity);
+				ActiveEnvironment.FragmentWriteBreakpoints.Remove(Pair.Key, Entity);
 			}
+		}
+		else
+		{
+			ActiveEnvironment.FragmentWriteBreakpoints.Reset();
+		}
+	}
+
+	UpdateHasBreakpoint();
+}
+
+void FMassDebugger::ClearAllFragmentWriteBreak(const FMassEntityManager& EntityManager, const UScriptStruct* FragmentType)
+{
+	FEnvironment& ActiveEnvironment = GetActiveEnvironment(EntityManager);
+	ActiveEnvironment.FragmentWriteBreakpoints.Remove(FragmentType);
+}
+
+void FMassDebugger::ClearAllEntityBreakpoints(const FMassEntityManager& EntityManager, FMassEntityHandle Entity)
+{
+	FEnvironment& ActiveEnvironment = GetActiveEnvironment(EntityManager);
+	TMultiMap<const UMassProcessor*, FMassEntityHandle>::TIterator ProccessorIterator = ActiveEnvironment.ProcessorBreakpoints.CreateIterator();
+
+	for (; ProccessorIterator; ++ProccessorIterator)
+	{
+		if (ProccessorIterator.Value() == Entity)
+		{
+			ProccessorIterator.RemoveCurrent();
+		}
+	}
+
+	TMultiMap<const UScriptStruct*, FMassEntityHandle>::TIterator FragmentIterator = ActiveEnvironment.FragmentWriteBreakpoints.CreateIterator();
+	for (; FragmentIterator; ++FragmentIterator)
+	{
+		if (FragmentIterator.Value() == Entity)
+		{
+			FragmentIterator.RemoveCurrent();
+		}
+	}
+}
+ 
+void FMassDebugger::BreakOnFragmentWriteForSelectedEntity(FName FragmentName)
+{
+	for (FEnvironment& Environment : ActiveEnvironments)
+	{
+		if (Environment.EntityManager.Pin()->IsEntityValid(Environment.SelectedEntity))
+		{
+			SetFragmentWriteBreak(*Environment.EntityManager.Pin(), GetFragmentTypeFromName(FragmentName), Environment.SelectedEntity);
 		}
 	}
 }
@@ -1055,11 +1041,9 @@ void FMassDebugger::ClearAllBreakpoints()
 {
 	for (FEnvironment& Environment : ActiveEnvironments)
 	{
-		Environment.ProcessorBreakPoints.Reset();
-		Environment.FragmentWriteBreakPoints.Reset();
-		Environment.HasBreakPoint = false;
+		Environment.ClearBreakpoints();
 	}
-	HasBreakPoint = false;
+	bHasBreakpoint = false;
 }
 
 const UScriptStruct* FMassDebugger::GetFragmentTypeFromName(FName FragmentName)
@@ -1130,46 +1114,33 @@ const UScriptStruct* FMassDebugger::GetFragmentTypeFromName(FName FragmentName)
 
 void FMassDebugger::UpdateHasBreakpoint()
 {
-	HasBreakPoint = false;
+	bHasBreakpoint = false;
 	for (FEnvironment& Environment : ActiveEnvironments)
 	{
-		Environment.HasBreakPoint = Environment.ProcessorBreakPoints.Num() != 0
-			|| Environment.FragmentWriteBreakPoints.Num() != 0;
-		HasBreakPoint |= Environment.HasBreakPoint;
+		Environment.bHasBreakpoint = Environment.ProcessorBreakpoints.Num() != 0
+			|| Environment.FragmentWriteBreakpoints.Num() != 0;
+		bHasBreakpoint |= Environment.bHasBreakpoint;
 	}
 }
 
-void FMassDebugger::SelectProcessor(const FMassEntityManager& EntityManager, const UMassProcessor* SelectedProcessor)
+FMassDebugger::FEnvironment& FMassDebugger::GetActiveEnvironment(const FMassEntityManager& EntityManager)
 {
 	const int32 Index = ActiveEnvironments.IndexOfByPredicate([WeakManager = EntityManager.AsWeak()](const FEnvironment& Element)
 	{
 		return Element.EntityManager == WeakManager;
 	});
 
-	if (Index >= 0)
-	{
-		if (ActiveEnvironments[Index].SelectedProcessor.Get() != SelectedProcessor)
-		{
-			ActiveEnvironments[Index].SelectedProcessor = SelectedProcessor;
-			ActiveEnvironments[Index].OnProcessorSelectionChanged.Broadcast(SelectedProcessor);
-		}
-	}
+	checkf(Index != INDEX_NONE, TEXT("Mass Debug Environment not found for specified EntitManager"));
+
+	return ActiveEnvironments[Index];
 }
 
-FOnProcessorSelectionChanged FMassDebugger::OnProcessorSelectionChanged(const FMassEntityManager& EntityManager)
+void FMassDebugger::FEnvironment::ClearBreakpoints()
 {
-	const int32 Index = ActiveEnvironments.IndexOfByPredicate([WeakManager = EntityManager.AsWeak()](const FEnvironment& Element)
-	{
-		return Element.EntityManager == WeakManager;
-	});
-
-	if (Index >= 0)
-	{
-		return ActiveEnvironments[Index].OnProcessorSelectionChanged;
-	}
-
-	static FOnProcessorSelectionChanged DefaultDelegate;
-	return DefaultDelegate;
+	ProcessorBreakpoints.Reset();
+	FragmentWriteBreakpoints.Reset();
+	bHasBreakpoint = false;
 }
+
 
 #endif // WITH_MASSENTITY_DEBUG

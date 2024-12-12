@@ -126,6 +126,24 @@ void UMassProcessor::CallInitialize(const TNotNull<UObject*> Owner, const TShare
 	if (ensure(HasAnyFlags(RF_ClassDefaultObject) == false 
 		&& GetClass()->HasAnyClassFlags(CLASS_Abstract) == false))
 	{
+
+#if WITH_MASSENTITY_DEBUG
+		if (EntityManager.Get().DebugHasAllDebugFeatures(FMassEntityManager::EDebugFeatures::TraceProcessors))
+		{
+			DebugDescription = *GetProcessorName();
+			FString NetMode = EntityManager.Get().GetWorld() ? ToString(EntityManager.Get().GetWorld()->GetNetMode()) : TEXT("None");
+			//                       DebugDescription       " ("  NetMode        ")"
+			DebugDescription.Reserve(DebugDescription.Len() + 2 + NetMode.Len() + 1);
+			DebugDescription.Append(TEXT(" ("));
+			DebugDescription.Append(*NetMode);
+			DebugDescription.Append(TEXT(")"));
+		}
+		else
+		{
+			DebugDescription = FString::Printf(TEXT("%s (%s)"), *GetProcessorName(), EntityManager.Get().GetWorld() ? *ToString(EntityManager.Get().GetWorld()->GetNetMode()) : TEXT("No World"));
+		}
+#endif
+
 		for (FMassEntityQuery* Query : OwnedQueries)
 		{
 			// we should never get nulls here since OwnedQueries is private and the only way to
@@ -235,18 +253,7 @@ void UMassProcessor::CallExecute(FMassEntityManager& EntityManager, FMassExecuti
 		// Not using a more specific scope by default (i.e. LLM_SCOPE_BYNAME(*StatId)) since LLM is more strict regarding the provided string (no spaces or '_')
 
 #if WITH_MASSENTITY_DEBUG
-		Context.DebugSetExecutionDesc(FString::Printf(TEXT("%s (%s)"), *GetProcessorName(), EntityManager.GetWorld() ? *ToString(EntityManager.GetWorld()->GetNetMode()) : TEXT("No World")));
-		if (EntityManager.DebugHasAllDebugFeatures(FMassEntityManager::EDebugFeatures::TraceProcessors))
-		{
-			FString DebugDescription = *GetProcessorName();
-			FString NetMode = EntityManager.GetWorld() ? ToString(EntityManager.GetWorld()->GetNetMode()) : TEXT("None");
-			//                       DebugDescription       " ("  NetMode        ")"
-			DebugDescription.Reserve(DebugDescription.Len() + 2 + NetMode.Len() + 1);
-			DebugDescription.Append(TEXT(" ("));
-			DebugDescription.Append(*NetMode);
-			DebugDescription.Append(TEXT(")"));
-			Context.DebugSetExecutionDesc(MoveTemp(DebugDescription));
-		}
+		Context.DebugSetExecutionDesc(DebugDescription);
 		Context.DebugSetProcessor(this);
 #endif
 		// CacheSubsystemRequirements will return true only if all requirements declared with ProcessorRequirements are met

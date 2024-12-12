@@ -32,7 +32,7 @@ FMassExecutionContext::FMassExecutionContext(const FMassExecutionContext& Other)
 FMassExecutionContext::FMassExecutionContext(const FMassExecutionContext& Other, FMassEntityQuery& Query, const TSharedPtr<FMassCommandBuffer>& InCommandBuffer)
 	: FMassExecutionContext(Other)
 {
-	ensure(Other.QueriesStack.Last().Query == &Query);
+	ensureMsgf(Other.QueriesStack.Last().Query == &Query, TEXT("Creating a single-query execution context but the Query doesn't match the source context."));
 	QueriesStack.Add(Other.QueriesStack.Last());
 	SetDeferredCommandBuffer(InCommandBuffer);
 }
@@ -130,6 +130,7 @@ void FMassExecutionContext::PushQuery(FMassEntityQuery& InQuery)
 #if WITH_MASSENTITY_DEBUG
 	// check if this could possibly trigger a break before iterating to avoid extraneous breakpoint checks
 	FMassEntityManager& EntityManagerRef = GetEntityManagerChecked();
+
 	RuntimeData.bCheckProcessorBreaks = FMassDebugger::HasAnyProcessorBreakpoints(EntityManagerRef, DebugGetProcessor());
 	
 	if (UNLIKELY(FMassDebugger::HasAnyFragmentWriteBreakpoints(EntityManagerRef)))
@@ -141,9 +142,10 @@ void FMassExecutionContext::PushQuery(FMassEntityQuery& InQuery)
 					if (Req.AccessMode == EMassFragmentAccess::ReadWrite &&
 						FMassDebugger::HasAnyFragmentWriteBreakpoints(EntityManagerRef, Req.StructType))
 					{
-						if (RuntimeData.BreakFragmentsCount < FQueryTransientRuntime::MaxBreakFragmentCount)
+						if (ensureMsgf(RuntimeData.BreakFragmentsCount < FQueryTransientRuntime::MaxFragmentBreakpointCount, 
+							TEXT("Fragment write breakpoint count limit exceeded for this query.")))
 						{
-							RuntimeData.BreakFragments[RuntimeData.BreakFragmentsCount++] = Req.StructType;
+							RuntimeData.FragmentTypesToBreakOn[RuntimeData.BreakFragmentsCount++] = Req.StructType;
 						}
 					}
 				}
@@ -171,7 +173,7 @@ void FMassExecutionContext::PopQuery(const FMassEntityQuery& InQuery)
 
 FMassExecutionContext::FEntityIterator FMassExecutionContext::CreateEntityIterator()
 {
-	if (!ensureMsgf(QueriesStack.Num(), TEXT("")))
+	if (!ensureMsgf(QueriesStack.Num(), TEXT("Attempting to create an Entity Iterator when no entity query is being executed.")))
 	{
 		return FEntityIterator(*this);
 	}
@@ -202,7 +204,7 @@ FMassExecutionContext::FEntityIterator::FEntityIterator(FMassExecutionContext& I
 FMassExecutionContext::FEntityIterator::FEntityIterator(FMassExecutionContext& InExecutionContext, FQueryTransientRuntime& InQueryRuntime)
 	: ExecutionContext(InExecutionContext)
 	, QueryRuntime(InQueryRuntime)
-	, EntitiesNum(InExecutionContext.GetNumEntities())
+	, NumEntities(InExecutionContext.GetNumEntities())
 	, SerialNumber(InQueryRuntime.IteratorSerialNumber)
 {
 	this->operator++();
@@ -211,7 +213,7 @@ FMassExecutionContext::FEntityIterator::FEntityIterator(FMassExecutionContext& I
 #if WITH_MASSENTITY_DEBUG
 
 UE_DISABLE_OPTIMIZATION_SHIP
-void FMassExecutionContext::FEntityIterator::TestBreakPoints()
+void FMassExecutionContext::FEntityIterator::TestBreakpoints()
 {
 	FMassEntityManager& EntityManagerRef = ExecutionContext.GetEntityManagerChecked();
 	FMassEntityHandle Entity = ExecutionContext.GetEntity(EntityIndex);
@@ -229,16 +231,16 @@ void FMassExecutionContext::FEntityIterator::TestBreakPoints()
 
 		if (bDisableThisBreakpoint)
 		{
-			FMassDebugger::ClearProcessorBreakPoint(EntityManagerRef, ExecutionContext.DebugGetProcessor(), Entity);
+			FMassDebugger::ClearProcessorBreakpoint(EntityManagerRef, ExecutionContext.DebugGetProcessor(), Entity);
 		}
 
 		// bailing out, no point to hit multiple breakpoints for the given entity/processor pair
 		return;
 	}
 
-	for (const UScriptStruct* Fragment : QueryRuntime.BreakFragments)
+	for (const UScriptStruct* Fragment : QueryRuntime.FragmentTypesToBreakOn)
 	{
-		if (FMassDebugger::ShouldFragmentWriteBreak(EntityManagerRef, Fragment, Entity))
+		if (FMassDebugger::ShouldBreakOnFragmentWrite(EntityManagerRef, Fragment, Entity))
 		{
 			bool bDisableThisBreakpoint = false;
 			//====================================================================
