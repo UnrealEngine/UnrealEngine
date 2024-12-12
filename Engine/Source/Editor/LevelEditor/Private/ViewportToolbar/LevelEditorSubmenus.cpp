@@ -2419,13 +2419,6 @@ void ExtendCameraSubmenu(FName InCameraOptionsSubmenuName)
 				ULevelViewportContext* LevelViewportContext = InDynamicMenu->FindContext<ULevelViewportContext>();
 				TWeakPtr<::SLevelViewport> LevelViewportWeak = LevelViewportContext->LevelViewport;
 
-				FToolMenuSection& SelectPilotedActorSection = InDynamicMenu->AddSection("SelectPilotedActor");
-
-				SelectPilotedActorSection.InsertPosition =
-					FToolMenuInsert("LevelViewportCameraType_Perspective", EToolMenuInsertType::Before);
-
-				SelectPilotedActorSection.AddMenuEntry(FLevelViewportCommands::Get().SelectPilotedActor);
-
 				// Camera Selection elements
 				{
 					AddCameraActorSelectSection(InDynamicMenu);
@@ -2438,6 +2431,8 @@ void ExtendCameraSubmenu(FName InCameraOptionsSubmenuName)
 					PilotSection.InsertPosition =
 						FToolMenuInsert("LevelViewportCameraType_Ortho", EToolMenuInsertType::After);
 					PilotSection.AddSeparator("PilotSectionSeparator");
+
+					PilotSection.AddMenuEntry(FLevelViewportCommands::Get().SelectPilotedActor);
 
 					bool bShowPilotSelectedActorEntry = false;
 
