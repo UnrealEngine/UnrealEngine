@@ -64,19 +64,7 @@ void CreateCameraSpeedMenu(UToolMenu* InMenu, TWeakPtr<FSCSEditorViewportClient>
 	FToolMenuSection& PositioningSection =
 		InMenu->FindOrAddSection("Positioning", LOCTEXT("PositioningLabel", "Positioning"));
 
-	PositioningSection.AddSubMenu(
-		"CameraSpeed",
-		LOCTEXT("CameraSpeedSubMenu", "Camera Speed"),
-		LOCTEXT("CameraSpeedSubMenu_ToolTip", "Camera Speed related actions"),
-		FNewToolMenuDelegate::CreateLambda(
-			[](UToolMenu* InMenu)
-			{
-				UE::UnrealEd::CreateCameraSpeedMenu(InMenu);
-			}
-		),
-		false,
-		FSlateIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelViewport.ToggleActorPilotCameraView"))
-	);
+	PositioningSection.AddEntry(UE::UnrealEd::CreateCameraSpeedMenu());
 }
 
 void ExtendCameraSubmenu(FName InCameraOptionsSubmenuName, TSharedPtr<FSCSEditorViewportClient> InViewportClient)

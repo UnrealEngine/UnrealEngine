@@ -1066,22 +1066,7 @@ void UE::AnimationEditor::ExtendCameraMenu(FName InCameraOptionsMenuName)
 				FToolMenuSection& PositioningSection =
 					InDynamicMenu->FindOrAddSection("Positioning", LOCTEXT("PositioningLabel", "Positioning"));
 
-				// Camera Speed Submenu
-				{
-					PositioningSection.AddSubMenu(
-						"CameraSpeed",
-						LOCTEXT("CameraSpeedSubMenu", "Camera Speed"),
-						LOCTEXT("CameraSpeedSubMenu_ToolTip", "Camera Speed related actions"),
-						FNewToolMenuDelegate::CreateLambda(
-							[](UToolMenu* InMenu)
-							{
-								UE::UnrealEd::CreateCameraSpeedMenu(InMenu);
-							}
-						),
-						false,
-						FSlateIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "EditorViewport.Speed"))
-					);
-				}
+				PositioningSection.AddEntry(UE::UnrealEd::CreateCameraSpeedMenu());
 
 				PositioningSection.AddSeparator("PositioningSeparator_1");
 

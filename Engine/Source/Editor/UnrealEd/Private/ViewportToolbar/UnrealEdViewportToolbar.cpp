@@ -3595,29 +3595,50 @@ FToolMenuEntry CreateCameraSpeedScalarSlider(TWeakPtr<::SEditorViewport> InEdito
 	);
 }
 
-void CreateCameraSpeedMenu(UToolMenu* InMenu)
+FToolMenuEntry CreateCameraSpeedMenu()
 {
-	if (!InMenu)
-	{
-		return;
-	}
+	return FToolMenuEntry::InitDynamicEntry(
+		"CameraSpeedMenuDynamicSection",
+		FNewToolMenuSectionDelegate::CreateLambda(
+			[](FToolMenuSection& InDynamicSection)
+			{
+				FToolMenuEntry& Entry = InDynamicSection.AddSubMenu(
+					"CameraSpeed",
+					LOCTEXT("CameraSpeedSubMenu", "Camera Speed"),
+					LOCTEXT("CameraSpeedSubMenu_ToolTip", "Camera Speed related actions"),
+					FNewToolMenuDelegate::CreateLambda(
+						[](UToolMenu* InMenu)
+						{
+							FToolMenuSection& CameraSpeedSection =
+								InMenu->AddSection("CameraSpeed", LOCTEXT("CameraSpeedLabel", "Camera Speed"));
 
-	FToolMenuSection& CameraSpeedSection = InMenu->AddSection("CameraSpeed", LOCTEXT("CameraSpeedLabel", "Camera Speed"));
+							if (UUnrealEdViewportToolbarContext* const Context =
+									InMenu->FindContext<UUnrealEdViewportToolbarContext>())
+							{
+								CameraSpeedSection.AddEntry(CreateCameraSpeedSlider(Context->Viewport));
+								CameraSpeedSection.AddEntry(CreateCameraSpeedScalarSlider(Context->Viewport));
+							}
+						}
+					),
+					false,
+					FSlateIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "ViewportToolbar.CameraSpeed"))
+				);
 
-	UUnrealEdViewportToolbarContext* const EditorViewportContext = InMenu->FindContext<UUnrealEdViewportToolbarContext>();
-	if (!EditorViewportContext)
-	{
-		return;
-	}
-
-	const TSharedPtr<SEditorViewport> EditorViewport = EditorViewportContext->Viewport.Pin();
-	if (!EditorViewport)
-	{
-		return;
-	}
-
-	CameraSpeedSection.AddEntry(CreateCameraSpeedSlider(EditorViewport));
-	CameraSpeedSection.AddEntry(CreateCameraSpeedScalarSlider(EditorViewport));
+				if (UUnrealEdViewportToolbarContext* Context =
+						InDynamicSection.FindContext<UUnrealEdViewportToolbarContext>())
+				{
+					Entry.ToolBarData.LabelOverride = TAttribute<FText>::CreateLambda(
+						[WeakViewport = Context->Viewport]()
+						{
+							return UE::UnrealEd::GetCameraSpeedLabel(WeakViewport);
+						}
+					);
+				}
+				Entry.SetShowInToolbarTopLevel(true);
+				Entry.ToolBarData.PlacementOverride = MenuPlacement_BelowRightAnchor;
+			}
+		)
+	);
 }
 
 } // namespace UE::UnrealEd

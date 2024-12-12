@@ -196,7 +196,7 @@ UNREALED_API FToolMenuEntry CreateRemoveRealtimeOverrideEntry(TWeakPtr<SEditorVi
 UNREALED_API FOnViewportClientCamSpeedChanged& OnViewportClientCamSpeedChanged();
 UNREALED_API FOnViewportClientCamSpeedScalarChanged& OnViewportClientCamSpeedScalarChanged();
 
-UNREALED_API void CreateCameraSpeedMenu(UToolMenu* InMenu);
+UNREALED_API FToolMenuEntry CreateCameraSpeedMenu();
 
 UNREALED_API void ConstructScreenPercentageMenu(UToolMenu* InMenu);
 UNREALED_API FToolMenuEntry CreateScreenPercentageSubmenu();

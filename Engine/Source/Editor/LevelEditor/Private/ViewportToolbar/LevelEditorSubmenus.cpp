@@ -2530,31 +2530,7 @@ void ExtendCameraSubmenu(FName InCameraOptionsSubmenuName)
 					FToolMenuSection& PositioningSection =
 						InDynamicMenu->FindOrAddSection("Positioning", LOCTEXT("PositioningLabel", "Positioning"));
 
-					// Camera Speed Submenu
-					{
-						FToolMenuEntry& Entry = PositioningSection.AddSubMenu(
-							"CameraSpeed",
-							LOCTEXT("CameraSpeedSubMenu", "Camera Speed"),
-							LOCTEXT("CameraSpeedSubMenu_ToolTip", "Camera Speed related actions"),
-							FNewToolMenuDelegate::CreateLambda(
-								[LevelViewportWeak](UToolMenu* InMenu)
-								{
-									UE::UnrealEd::CreateCameraSpeedMenu(InMenu);
-								}
-							),
-							false,
-							FSlateIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "ViewportToolbar.CameraSpeed"))
-						);
-
-						Entry.ToolBarData.LabelOverride = TAttribute<FText>::CreateLambda(
-							[LevelViewportWeak]()
-							{
-								return UE::UnrealEd::GetCameraSpeedLabel(LevelViewportWeak);
-							}
-						);
-						Entry.SetShowInToolbarTopLevel(true);
-						Entry.ToolBarData.PlacementOverride = MenuPlacement_BelowRightAnchor;
-					}
+					PositioningSection.AddEntry(UE::UnrealEd::CreateCameraSpeedMenu());
 
 					PositioningSection.AddSeparator("PositioningSeparator_1");
 
