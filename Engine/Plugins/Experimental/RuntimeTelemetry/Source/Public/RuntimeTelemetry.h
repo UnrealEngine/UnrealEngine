@@ -7,6 +7,8 @@
 #include "CoreMinimal.h"
 #include "Templates/SharedPointer.h"
 
+DECLARE_LOG_CATEGORY_EXTERN(LogRuntimeTelemetry, Log, All);
+
 /**
  * 
  */

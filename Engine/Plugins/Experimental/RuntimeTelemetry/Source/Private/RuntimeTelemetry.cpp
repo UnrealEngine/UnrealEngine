@@ -10,6 +10,7 @@
 #include "IO/IoStoreOnDemand.h"
 #endif
 
+DEFINE_LOG_CATEGORY(LogRuntimeTelemetry);
 
 FRuntimeTelemetry& FRuntimeTelemetry::Get()
 {
@@ -92,6 +93,8 @@ void FRuntimeTelemetry::StartSession()
 	// Register a call back to intercept the point where the game is shutting down
 	FCoreDelegates::OnEnginePreExit.AddLambda([this]()
 		{
+			UE_LOG(LogRuntimeTelemetry, Log, TEXT("Recording EnginePreExit events"));
+
 			RecordEvent_IoStoreOnDemand(TEXT("EnginePreExit"));
 			RecordEvent_MemoryLLM(TEXT("EnginePreExit"));
 		}
