@@ -46,7 +46,7 @@ struct FOutputLogCategorySettings
 	FName Name;
 
 	UPROPERTY()
-	bool bEnabled;
+	bool bEnabled = true;
 };
 
 USTRUCT()
