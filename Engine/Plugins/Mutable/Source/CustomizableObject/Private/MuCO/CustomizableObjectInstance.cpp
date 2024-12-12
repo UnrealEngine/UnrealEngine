@@ -53,6 +53,7 @@
 #include "PhysicsEngine/SkeletalBodySetup.h"
 #include "Hash/CityHash.h"
 #include "MuCO/CustomizableObjectCustomVersion.h"
+#include "MuCO/CustomizableObjectResourceDataTypes.h"
 #include "Serialization/BulkData.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectInstance)

@@ -19,6 +19,7 @@
 #include "MuCO/CustomizableObjectSystem.h"
 #include "MuCO/CustomizableObjectInstancePrivate.h"
 #include "MuCO/CustomizableObjectInstanceUsage.h"
+#include "MuCO/CustomizableObjectInstanceUsagePrivate.h"
 
 
 extern ENGINE_API UEngine* GEngine;

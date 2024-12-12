@@ -3,8 +3,6 @@
 #pragma once
 
 #include "MuCO/CustomizableObjectInstance.h"
-#include "MuCO/CustomizableObject.h"
-#include "MuCO/CustomizableObjectInstanceUsagePrivate.h"
 #include "Tickable.h"
 #include "Engine/EngineBaseTypes.h"
 
@@ -15,6 +13,7 @@ class FObjectPreSaveContext;
 class UObject;
 class USkeletalMesh;
 class UPhysicsAsset;
+class UCustomizableObjectInstanceUsagePrivate;
 struct FFrame;
 enum class EUpdateResult : uint8;
 

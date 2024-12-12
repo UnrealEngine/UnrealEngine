@@ -55,6 +55,7 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Math/NumericLimits.h"
 #include "Hash/CityHash.h"
+#include "MuCO/CustomizableObjectResourceDataTypes.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeCopyMaterial.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeGroupProjectorParameter.h"
 #include "UObject/ICookInfo.h"

@@ -13,9 +13,6 @@ public class CustomizableObject : ModuleRules
 		bAllowConfidentialPlatformDefines = true;
 		//bUseUnity = false;
 
-		// TODO: CustomizableObject/Public/MuCO/CustomizableObject.h is including CustomizableObject/Internal/MuCO/CustomizableObjectCompilerTypes.h
-		PublicIncludePaths.Add(System.IO.Path.Combine(ModuleDirectory, "Internal"));
-
 		PrivateDependencyModuleNames.AddRange(new string[] {
             "InputCore",
             "SlateCore",

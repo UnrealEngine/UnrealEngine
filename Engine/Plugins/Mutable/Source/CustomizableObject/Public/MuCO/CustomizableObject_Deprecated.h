@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "MuCO/CustomizableObjectCompilerTypes.h"
+#include "CustomizableObjectSystem.h"
 
 #include "CustomizableObject_Deprecated.generated.h"
 
@@ -16,7 +16,7 @@ struct FCompilationOptions_DEPRECATED
 	ECustomizableObjectTextureCompression TextureCompression = ECustomizableObjectTextureCompression::Fast;
 
 	UPROPERTY()
-	int32 OptimizationLevel = UE_MUTABLE_MAX_OPTIMIZATION;
+	int32 OptimizationLevel = 2; // UE_MUTABLE_MAX_OPTIMIZATION;
 
 	UPROPERTY()
 	bool bUseDiskCompilation = false;

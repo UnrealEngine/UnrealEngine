@@ -3,7 +3,6 @@
 #pragma once
 
 #include "MuCO/MultilayerProjector.h"
-#include "MuCO/CustomizableObject.h"
 #include "MuCO/CustomizableObjectParameterTypeDefinitions.h"
 #include "Math/RandomStream.h"
 
@@ -31,7 +30,9 @@ namespace mu
 }
 
 
-/** Set of parameters + state that defines a CustomizableObjectInstance.
+/** Internal use only! Currently in /Public due to UCustomizableObjectInstance::Descriptor.
+ *
+ * Set of parameters + state that defines a CustomizableObjectInstance.
  *
  * This object has the same parameters + state interface as UCustomizableObjectInstance.
  * UCustomizableObjectInstance must share the same interface. Any public methods added here should also end up in the Instance. */

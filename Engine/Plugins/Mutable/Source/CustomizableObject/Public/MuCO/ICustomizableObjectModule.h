@@ -24,6 +24,7 @@ struct FRegisteredObjectNodeInputPin
 	FObjectNodeInputPin InputPin;
 };
 
+
 /**
  * The public interface of the CustomizableObject module
  */

@@ -3,11 +3,7 @@
 #pragma once
 
 #include "RHIDefinitions.h"
-#include "MuCO/CustomizableObjectCompilerTypes.h"
-#include "MuCO/CustomizableObjectClothingTypes.h"
-#include "MuCO/CustomizableObjectResourceData.h"
-#include "MuCO/CustomizableObjectResourceDataTypes.h"
-#include "MuCO/CustomizableObjectStreamedResourceData.h"
+#include "SkeletalMeshTypes.h"
 #include "MuCO/CustomizableObjectParameterTypeDefinitions.h"
 #include "MuCO/CustomizableObjectUIData.h"
 #include "MuCO/CustomizableObject_Deprecated.h"
@@ -38,6 +34,9 @@ namespace mu
 
 
 CUSTOMIZABLEOBJECT_API DECLARE_LOG_CATEGORY_EXTERN(LogMutable, Log, All);
+
+
+DECLARE_MULTICAST_DELEGATE(FPostCompileDelegate)
 
 
 USTRUCT()

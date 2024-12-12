@@ -2,11 +2,12 @@
 
 #pragma once
 
+#define UE_MUTABLE_MAX_OPTIMIZATION			2
+
 #include "HAL/IConsoleManager.h"
 #include "Engine/StreamableManager.h"
 #include "AssetRegistry/AssetData.h"
 #include "MuCO/CustomizableObjectInstance.h"
-#include "MuCO/CustomizableObjectInstanceDescriptor.h"
 #include "MuR/Parameters.h"
 #include "MuR/Image.h"
 #include "MuR/Types.h"
@@ -44,6 +45,30 @@ extern TAutoConsoleVariable<bool> CVarRollbackFixModelDiskStreamerDataRace;
 extern TAutoConsoleVariable<bool> CVarEnableReleaseMeshResources;
 
 extern TAutoConsoleVariable<bool> CVarFixLowPriorityTasksOverlap;
+
+
+UENUM()
+enum class ECustomizableObjectTextureCompression : uint8
+{
+	// Don't use texture compression
+	None = 0,
+	// Use Mutable's fast low-quality compression
+	Fast,
+	// Use Unreal's highest quality compression (100x slower to compress)
+	HighQuality
+};
+
+
+UENUM()
+enum class ECustomizableObjectNumBoneInfluences : uint8
+{
+	// The enum values can be used as the real numeric value of number of bone influences
+	Four = 4,
+	// 
+	Eight = 8,
+	//
+	Twelve = 12 // This is essentially the same as "Unlimited", but UE ultimately limits to 12
+};
 
 
 #if WITH_EDITOR

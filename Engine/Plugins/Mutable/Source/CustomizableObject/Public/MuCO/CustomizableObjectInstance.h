@@ -3,9 +3,9 @@
 #pragma once
 
 #include "Async/TaskGraphFwd.h"
-#include "MuCO/CustomizableObjectInstanceDescriptor.h"
 #include "Templates/SubclassOf.h"
 #include "Math/RandomStream.h"
+#include "MuCO/CustomizableObjectInstanceDescriptor.h"
 
 #include "CustomizableObjectInstance.generated.h"
 
