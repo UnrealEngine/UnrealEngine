@@ -572,7 +572,7 @@ public:
 						I18N.SetCurrentCulture("fr-CA");
 
 						// Need the FText to be rebuilt in fr-CA.
-						FormattedTestLayer2.ToString();
+						(void)FormattedTestLayer2.ToString();
 
 
 						if (AsNumberTest1.CompareTo(FText::AsNumber(5.5421)) != 0)
@@ -653,7 +653,7 @@ public:
 					}
 
 					// Rebuild in LEET so that when we build the source string the DisplayString is still in LEET. 
-					FormattedTestLayer2.ToString();
+					(void)FormattedTestLayer2.ToString();
 
 					{
 						I18N.RestoreCultureState(OriginalCultureState);

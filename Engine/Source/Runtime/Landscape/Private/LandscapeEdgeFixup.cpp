@@ -60,9 +60,6 @@ namespace UE::Landscape
 
 	const FString& GetDirectionString(EDirectionIndex Index)
 	{
-		FName temp(TEXT("Hello"));
-		temp.ToString();
-
 		static const FString DirectionStrings[static_cast<int32>(EDirectionIndex::Count)] =
 		{
 			FString("B"),			// Bottom

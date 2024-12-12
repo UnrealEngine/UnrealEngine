@@ -401,30 +401,30 @@ public:
 	/**
 	 * Generate an FText that represents the passed number in the current culture
 	 */
-	static CORE_API FText AsNumber(float Val,	const FNumberFormattingOptions* const Options = NULL, const FCulturePtr& TargetCulture = NULL);
-	static CORE_API FText AsNumber(double Val,	const FNumberFormattingOptions* const Options = NULL, const FCulturePtr& TargetCulture = NULL);
-	static CORE_API FText AsNumber(int8 Val,		const FNumberFormattingOptions* const Options = NULL, const FCulturePtr& TargetCulture = NULL);
-	static CORE_API FText AsNumber(int16 Val,	const FNumberFormattingOptions* const Options = NULL, const FCulturePtr& TargetCulture = NULL);
-	static CORE_API FText AsNumber(int32 Val,	const FNumberFormattingOptions* const Options = NULL, const FCulturePtr& TargetCulture = NULL);
-	static CORE_API FText AsNumber(int64 Val,	const FNumberFormattingOptions* const Options = NULL, const FCulturePtr& TargetCulture = NULL);
-	static CORE_API FText AsNumber(uint8 Val,	const FNumberFormattingOptions* const Options = NULL, const FCulturePtr& TargetCulture = NULL);
-	static CORE_API FText AsNumber(uint16 Val,	const FNumberFormattingOptions* const Options = NULL, const FCulturePtr& TargetCulture = NULL);
-	static CORE_API FText AsNumber(uint32 Val,	const FNumberFormattingOptions* const Options = NULL, const FCulturePtr& TargetCulture = NULL);
-	static CORE_API FText AsNumber(uint64 Val,	const FNumberFormattingOptions* const Options = NULL, const FCulturePtr& TargetCulture = NULL);
-	static CORE_API FText AsNumber(long Val,		const FNumberFormattingOptions* const Options = NULL, const FCulturePtr& TargetCulture = NULL);
+	[[nodiscard]] static CORE_API FText AsNumber(float Val,	const FNumberFormattingOptions* const Options = NULL, const FCulturePtr& TargetCulture = NULL);
+	[[nodiscard]] static CORE_API FText AsNumber(double Val,	const FNumberFormattingOptions* const Options = NULL, const FCulturePtr& TargetCulture = NULL);
+	[[nodiscard]] static CORE_API FText AsNumber(int8 Val,		const FNumberFormattingOptions* const Options = NULL, const FCulturePtr& TargetCulture = NULL);
+	[[nodiscard]] static CORE_API FText AsNumber(int16 Val,	const FNumberFormattingOptions* const Options = NULL, const FCulturePtr& TargetCulture = NULL);
+	[[nodiscard]] static CORE_API FText AsNumber(int32 Val,	const FNumberFormattingOptions* const Options = NULL, const FCulturePtr& TargetCulture = NULL);
+	[[nodiscard]] static CORE_API FText AsNumber(int64 Val,	const FNumberFormattingOptions* const Options = NULL, const FCulturePtr& TargetCulture = NULL);
+	[[nodiscard]] static CORE_API FText AsNumber(uint8 Val,	const FNumberFormattingOptions* const Options = NULL, const FCulturePtr& TargetCulture = NULL);
+	[[nodiscard]] static CORE_API FText AsNumber(uint16 Val,	const FNumberFormattingOptions* const Options = NULL, const FCulturePtr& TargetCulture = NULL);
+	[[nodiscard]] static CORE_API FText AsNumber(uint32 Val,	const FNumberFormattingOptions* const Options = NULL, const FCulturePtr& TargetCulture = NULL);
+	[[nodiscard]] static CORE_API FText AsNumber(uint64 Val,	const FNumberFormattingOptions* const Options = NULL, const FCulturePtr& TargetCulture = NULL);
+	[[nodiscard]] static CORE_API FText AsNumber(long Val,		const FNumberFormattingOptions* const Options = NULL, const FCulturePtr& TargetCulture = NULL);
 
 
-	static CORE_API FText AsCurrency(float Val,  const FString& CurrencyCode = FString(), const FNumberFormattingOptions* const Options = NULL, const FCulturePtr& TargetCulture = NULL);
-	static CORE_API FText AsCurrency(double Val, const FString& CurrencyCode = FString(), const FNumberFormattingOptions* const Options = NULL, const FCulturePtr& TargetCulture = NULL);
-	static CORE_API FText AsCurrency(int8 Val,   const FString& CurrencyCode = FString(), const FNumberFormattingOptions* const Options = NULL, const FCulturePtr& TargetCulture = NULL);
-	static CORE_API FText AsCurrency(int16 Val,  const FString& CurrencyCode = FString(), const FNumberFormattingOptions* const Options = NULL, const FCulturePtr& TargetCulture = NULL);
-	static CORE_API FText AsCurrency(int32 Val,  const FString& CurrencyCode = FString(), const FNumberFormattingOptions* const Options = NULL, const FCulturePtr& TargetCulture = NULL);
-	static CORE_API FText AsCurrency(int64 Val,  const FString& CurrencyCode = FString(), const FNumberFormattingOptions* const Options = NULL, const FCulturePtr& TargetCulture = NULL);
-	static CORE_API FText AsCurrency(uint8 Val,  const FString& CurrencyCode = FString(), const FNumberFormattingOptions* const Options = NULL, const FCulturePtr& TargetCulture = NULL);
-	static CORE_API FText AsCurrency(uint16 Val, const FString& CurrencyCode = FString(), const FNumberFormattingOptions* const Options = NULL, const FCulturePtr& TargetCulture = NULL);
-	static CORE_API FText AsCurrency(uint32 Val, const FString& CurrencyCode = FString(), const FNumberFormattingOptions* const Options = NULL, const FCulturePtr& TargetCulture = NULL);
-	static CORE_API FText AsCurrency(uint64 Val, const FString& CurrencyCode = FString(), const FNumberFormattingOptions* const Options = NULL, const FCulturePtr& TargetCulture = NULL);
-	static CORE_API FText AsCurrency(long Val,   const FString& CurrencyCode = FString(), const FNumberFormattingOptions* const Options = NULL, const FCulturePtr& TargetCulture = NULL);
+	[[nodiscard]] static CORE_API FText AsCurrency(float Val,  const FString& CurrencyCode = FString(), const FNumberFormattingOptions* const Options = NULL, const FCulturePtr& TargetCulture = NULL);
+	[[nodiscard]] static CORE_API FText AsCurrency(double Val, const FString& CurrencyCode = FString(), const FNumberFormattingOptions* const Options = NULL, const FCulturePtr& TargetCulture = NULL);
+	[[nodiscard]] static CORE_API FText AsCurrency(int8 Val,   const FString& CurrencyCode = FString(), const FNumberFormattingOptions* const Options = NULL, const FCulturePtr& TargetCulture = NULL);
+	[[nodiscard]] static CORE_API FText AsCurrency(int16 Val,  const FString& CurrencyCode = FString(), const FNumberFormattingOptions* const Options = NULL, const FCulturePtr& TargetCulture = NULL);
+	[[nodiscard]] static CORE_API FText AsCurrency(int32 Val,  const FString& CurrencyCode = FString(), const FNumberFormattingOptions* const Options = NULL, const FCulturePtr& TargetCulture = NULL);
+	[[nodiscard]] static CORE_API FText AsCurrency(int64 Val,  const FString& CurrencyCode = FString(), const FNumberFormattingOptions* const Options = NULL, const FCulturePtr& TargetCulture = NULL);
+	[[nodiscard]] static CORE_API FText AsCurrency(uint8 Val,  const FString& CurrencyCode = FString(), const FNumberFormattingOptions* const Options = NULL, const FCulturePtr& TargetCulture = NULL);
+	[[nodiscard]] static CORE_API FText AsCurrency(uint16 Val, const FString& CurrencyCode = FString(), const FNumberFormattingOptions* const Options = NULL, const FCulturePtr& TargetCulture = NULL);
+	[[nodiscard]] static CORE_API FText AsCurrency(uint32 Val, const FString& CurrencyCode = FString(), const FNumberFormattingOptions* const Options = NULL, const FCulturePtr& TargetCulture = NULL);
+	[[nodiscard]] static CORE_API FText AsCurrency(uint64 Val, const FString& CurrencyCode = FString(), const FNumberFormattingOptions* const Options = NULL, const FCulturePtr& TargetCulture = NULL);
+	[[nodiscard]] static CORE_API FText AsCurrency(long Val,   const FString& CurrencyCode = FString(), const FNumberFormattingOptions* const Options = NULL, const FCulturePtr& TargetCulture = NULL);
 
 	/**
 	 * Generate an FText that represents the passed number as currency in the current culture.
@@ -432,72 +432,72 @@ public:
 	 * Keep in mind the CurrencyCode is completely independent of the culture it's displayed in (and they do not imply one another).
 	 * For example: FText::AsCurrencyBase(650, TEXT("EUR")); would return an FText of "<EUR>6.50" in most English cultures (en_US/en_UK) and "6,50<EUR>" in Spanish (es_ES) (where <EUR> is U+20AC)
 	 */
-	static CORE_API FText AsCurrencyBase(int64 BaseVal, const FString& CurrencyCode, const FCulturePtr& TargetCulture = NULL, int32 ForceDecimalPlaces = -1);
+	[[nodiscard]] static CORE_API FText AsCurrencyBase(int64 BaseVal, const FString& CurrencyCode, const FCulturePtr& TargetCulture = NULL, int32 ForceDecimalPlaces = -1);
 
 	/**
 	 * Generate an FText that represents the passed number as a percentage in the current culture
 	 */
-	static CORE_API FText AsPercent(float Val,	const FNumberFormattingOptions* const Options = NULL, const FCulturePtr& TargetCulture = NULL);
-	static CORE_API FText AsPercent(double Val,	const FNumberFormattingOptions* const Options = NULL, const FCulturePtr& TargetCulture = NULL);
+	[[nodiscard]] static CORE_API FText AsPercent(float Val,	const FNumberFormattingOptions* const Options = NULL, const FCulturePtr& TargetCulture = NULL);
+	[[nodiscard]] static CORE_API FText AsPercent(double Val,	const FNumberFormattingOptions* const Options = NULL, const FCulturePtr& TargetCulture = NULL);
 
 	/**
 	 * Generate an FText that represents the passed number as a date and/or time in the current culture
 	 * @note The overload using a custom pattern uses strftime-like syntax (see FDateTime::ToFormattedString)
 	 */
-	static CORE_API FText AsDate(const FDateTime& DateTime, const EDateTimeStyle::Type DateStyle = EDateTimeStyle::Default, const FString& TimeZone = FString(), const FCulturePtr& TargetCulture = NULL);
-	static CORE_API FText AsDateTime(const FDateTime& DateTime, const EDateTimeStyle::Type DateStyle = EDateTimeStyle::Default, const EDateTimeStyle::Type TimeStyle = EDateTimeStyle::Default, const FString& TimeZone = FString(), const FCulturePtr& TargetCulture = NULL);
-	static CORE_API FText AsDateTime(const FDateTime& DateTime, const FString& CustomPattern, const FString& TimeZone = FString(), const FCulturePtr& TargetCulture = NULL);
-	static CORE_API FText AsTime(const FDateTime& DateTime, const EDateTimeStyle::Type TimeStyle = EDateTimeStyle::Default, const FString& TimeZone = FString(), const FCulturePtr& TargetCulture = NULL);
-	static CORE_API FText AsTimespan(const FTimespan& Timespan, const FCulturePtr& TargetCulture = NULL);
-
+	[[nodiscard]] static CORE_API FText AsDate(const FDateTime& DateTime, const EDateTimeStyle::Type DateStyle = EDateTimeStyle::Default, const FString& TimeZone = FString(), const FCulturePtr& TargetCulture = NULL);
+	[[nodiscard]] static CORE_API FText AsDateTime(const FDateTime& DateTime, const EDateTimeStyle::Type DateStyle = EDateTimeStyle::Default, const EDateTimeStyle::Type TimeStyle = EDateTimeStyle::Default, const FString& TimeZone = FString(), const FCulturePtr& TargetCulture = NULL);
+	[[nodiscard]] static CORE_API FText AsDateTime(const FDateTime& DateTime, const FString& CustomPattern, const FString& TimeZone = FString(), const FCulturePtr& TargetCulture = NULL);
+	[[nodiscard]] static CORE_API FText AsTime(const FDateTime& DateTime, const EDateTimeStyle::Type TimeStyle = EDateTimeStyle::Default, const FString& TimeZone = FString(), const FCulturePtr& TargetCulture = NULL);
+	[[nodiscard]] static CORE_API FText AsTimespan(const FTimespan& Timespan, const FCulturePtr& TargetCulture = NULL);
+[[nodiscard]] 
 	/**
 	 * Gets the time zone string that represents a non-specific, zero offset, culture invariant time zone.
 	 */
-	static CORE_API FString GetInvariantTimeZone();
+	[[nodiscard]] static CORE_API FString GetInvariantTimeZone();
 
 	/**
 	 * Generate an FText that represents the passed number as a memory size in the current culture
 	 */
-	static CORE_API FText AsMemory(uint64 NumBytes, const FNumberFormattingOptions* const Options = NULL, const FCulturePtr& TargetCulture = NULL, EMemoryUnitStandard UnitStandard = EMemoryUnitStandard::IEC);
+	[[nodiscard]] static CORE_API FText AsMemory(uint64 NumBytes, const FNumberFormattingOptions* const Options = NULL, const FCulturePtr& TargetCulture = NULL, EMemoryUnitStandard UnitStandard = EMemoryUnitStandard::IEC);
 
 	/**
 	 * Generate an FText that represents the passed number as a memory size in the current culture
 	 */
-	static CORE_API FText AsMemory(uint64 NumBytes, EMemoryUnitStandard UnitStandard);
+	[[nodiscard]] static CORE_API FText AsMemory(uint64 NumBytes, EMemoryUnitStandard UnitStandard);
 
 	/**
 	 * Attempts to create an FText instance from a string table ID and key (this is the same as the LOCTABLE macro, except this can also work with non-literal string values).
 	 * @return The found text, or a dummy FText if not found.
 	 */
-	static CORE_API FText FromStringTable(const FName InTableId, const FTextKey& InKey, const EStringTableLoadingPolicy InLoadingPolicy = EStringTableLoadingPolicy::FindOrLoad);
+	[[nodiscard]] static CORE_API FText FromStringTable(const FName InTableId, const FTextKey& InKey, const EStringTableLoadingPolicy InLoadingPolicy = EStringTableLoadingPolicy::FindOrLoad);
 
 	/**
 	 * Generate an FText representing the pass name
 	 */
-	static CORE_API FText FromName( const FName& Val);
+	[[nodiscard]] static CORE_API FText FromName( const FName& Val);
 	
 	/**
 	 * Generate an FText representing the passed in string
 	 */
-	static CORE_API FText FromString( const FString& String );
-	static CORE_API FText FromString( FString&& String );
+	[[nodiscard]] static CORE_API FText FromString( const FString& String );
+	[[nodiscard]] static CORE_API FText FromString( FString&& String );
 
 	/**
 	 * Generate a FText representing the passed string view
 	 */
-	static CORE_API FText FromStringView(FStringView InString);
+	[[nodiscard]] static CORE_API FText FromStringView(FStringView InString);
 
 	/**
 	 * Generate a culture invariant FText representing the passed in string
 	 */
-	static CORE_API FText AsCultureInvariant( const TCHAR* String );
-	static CORE_API FText AsCultureInvariant( FStringView String );
-	static CORE_API FText AsCultureInvariant( FString&& String );
+	[[nodiscard]] static CORE_API FText AsCultureInvariant( const TCHAR* String );
+	[[nodiscard]] static CORE_API FText AsCultureInvariant( FStringView String );
+	[[nodiscard]] static CORE_API FText AsCultureInvariant( FString&& String );
 
 	/**
 	 * Generate a culture invariant FText representing the passed in FText
 	 */
-	static CORE_API FText AsCultureInvariant( FText Text );
+	[[nodiscard]] static CORE_API FText AsCultureInvariant( FText Text );
 
 	/**
 	 * === !! This is an ADVANCED function. USE WITH CAUTION !! ===
@@ -510,9 +510,9 @@ public:
 	 * When using it to dynamically reference an EXISTING FText (such as known LOCTEXT in code) it can be thought of as an alternative to FText::FindTextInLiveTable_Advanced that also handles untranslated text.
 	 * Note: Direct dynamic references to FText are EXTREMELY FRAGILE, and you may want to use a string table instead!
 	 */
-	static CORE_API FText AsLocalizable_Advanced(const FTextKey& Namespace, const FTextKey& Key, const TCHAR* String);
-	static CORE_API FText AsLocalizable_Advanced(const FTextKey& Namespace, const FTextKey& Key, FStringView String);
-	static CORE_API FText AsLocalizable_Advanced(const FTextKey& Namespace, const FTextKey& Key, FString&& String);
+	[[nodiscard]] static CORE_API FText AsLocalizable_Advanced(const FTextKey& Namespace, const FTextKey& Key, const TCHAR* String);
+	[[nodiscard]] static CORE_API FText AsLocalizable_Advanced(const FTextKey& Namespace, const FTextKey& Key, FStringView String);
+	[[nodiscard]] static CORE_API FText AsLocalizable_Advanced(const FTextKey& Namespace, const FTextKey& Key, FString&& String);
 
 	/**
 	 * === !! This is an ADVANCED function. USE WITH CAUTION !! ===
@@ -535,18 +535,18 @@ public:
 		return FText::FindTextInLiveTable_Advanced(Namespace, Key, OutText, SourceString);
 	}
 
-	CORE_API const FString& ToString() const;
+	[[nodiscard]] CORE_API const FString& ToString() const;
 
 	/** Deep build of the source string for this FText, climbing the history hierarchy */
-	CORE_API FString BuildSourceString() const;
+	[[nodiscard]] CORE_API FString BuildSourceString() const;
 
-	CORE_API bool IsNumeric() const;
+	[[nodiscard]] CORE_API bool IsNumeric() const;
 
-	CORE_API int32 CompareTo( const FText& Other, const ETextComparisonLevel::Type ComparisonLevel = ETextComparisonLevel::Default ) const;
-	CORE_API int32 CompareToCaseIgnored( const FText& Other ) const;
+	[[nodiscard]] CORE_API int32 CompareTo( const FText& Other, const ETextComparisonLevel::Type ComparisonLevel = ETextComparisonLevel::Default ) const;
+	[[nodiscard]] CORE_API int32 CompareToCaseIgnored( const FText& Other ) const;
 
-	CORE_API bool EqualTo( const FText& Other, const ETextComparisonLevel::Type ComparisonLevel = ETextComparisonLevel::Default ) const;
-	CORE_API bool EqualToCaseIgnored( const FText& Other ) const;
+	[[nodiscard]] CORE_API bool EqualTo( const FText& Other, const ETextComparisonLevel::Type ComparisonLevel = ETextComparisonLevel::Default ) const;
+	[[nodiscard]] CORE_API bool EqualToCaseIgnored( const FText& Other ) const;
 
 	/**
 	 * Check to see if this FText is identical to the other FText
@@ -556,7 +556,7 @@ public:
 	 *
 	 * @note If you actually want to perform a full lexical comparison, then you need to use EqualTo instead.
 	 */
-	CORE_API bool IdenticalTo( const FText& Other, const ETextIdenticalModeFlags CompareModeFlags = ETextIdenticalModeFlags::None ) const;
+	[[nodiscard]] CORE_API bool IdenticalTo( const FText& Other, const ETextIdenticalModeFlags CompareModeFlags = ETextIdenticalModeFlags::None ) const;
 
 	class FSortPredicate
 	{
@@ -572,41 +572,41 @@ public:
 #endif
 	};
 
-	CORE_API bool IsEmpty() const;
+	[[nodiscard]] CORE_API bool IsEmpty() const;
 
-	CORE_API bool IsEmptyOrWhitespace() const;
+	[[nodiscard]] CORE_API bool IsEmptyOrWhitespace() const;
 
 	/**
 	 * Transforms the text to lowercase in a culture correct way.
 	 * @note The returned instance is linked to the original and will be rebuilt if the active culture is changed.
 	 */
-	CORE_API FText ToLower() const;
+	[[nodiscard]] CORE_API FText ToLower() const;
 
 	/**
 	 * Transforms the text to uppercase in a culture correct way.
 	 * @note The returned instance is linked to the original and will be rebuilt if the active culture is changed.
 	 */
-	CORE_API FText ToUpper() const;
+	[[nodiscard]] CORE_API FText ToUpper() const;
 
 	/**
 	 * Removes any whitespace characters from the start of the text.
 	 */
-	static CORE_API FText TrimPreceding( const FText& );
+	[[nodiscard]] static CORE_API FText TrimPreceding( const FText& );
 
 	/**
 	 * Removes any whitespace characters from the end of the text.
 	 */
-	static CORE_API FText TrimTrailing( const FText& );
+	[[nodiscard]] static CORE_API FText TrimTrailing( const FText& );
 
 	/**
 	 * Removes any whitespace characters from the start and end of the text.
 	 */
-	static CORE_API FText TrimPrecedingAndTrailing( const FText& );
+	[[nodiscard]] static CORE_API FText TrimPrecedingAndTrailing( const FText& );
 
 	/**
 	 * Check to see if the given character is considered whitespace by the current culture
 	 */
-	static CORE_API bool IsWhitespace( const TCHAR Char );
+	[[nodiscard]] static CORE_API bool IsWhitespace( const TCHAR Char );
 
 	static CORE_API void GetFormatPatternParameters(const FTextFormat& Fmt, TArray<FString>& ParameterNames);
 
@@ -620,8 +620,8 @@ public:
 	 * @param InArguments The map of key->value pairs to inject into the format pattern
 	 * @return The formatted FText
 	 */
-	static CORE_API FText Format(FTextFormat Fmt, const FFormatNamedArguments& InArguments);
-	static CORE_API FText Format(FTextFormat Fmt, FFormatNamedArguments&& InArguments);
+	[[nodiscard]] static CORE_API FText Format(FTextFormat Fmt, const FFormatNamedArguments& InArguments);
+	[[nodiscard]] static CORE_API FText Format(FTextFormat Fmt, FFormatNamedArguments&& InArguments);
 
 	/**
 	 * Format the given list values as ordered arguments within the given format pattern
@@ -633,8 +633,8 @@ public:
 	 * @param InArguments The list of values to inject into the format pattern
 	 * @return The formatted FText
 	 */
-	static CORE_API FText Format(FTextFormat Fmt, const FFormatOrderedArguments& InArguments);
-	static CORE_API FText Format(FTextFormat Fmt, FFormatOrderedArguments&& InArguments);
+	[[nodiscard]] static CORE_API FText Format(FTextFormat Fmt, const FFormatOrderedArguments& InArguments);
+	[[nodiscard]] static CORE_API FText Format(FTextFormat Fmt, FFormatOrderedArguments&& InArguments);
 
 	/**
 	 * Format the given list of variadic values as ordered arguments within the given format pattern
@@ -649,7 +649,7 @@ public:
 	 * @return The formatted FText
 	 */
 	template <typename... ArgTypes>
-	static FORCEINLINE FText Format(FTextFormat Fmt, ArgTypes... Args)
+	[[nodiscard]] static FORCEINLINE FText Format(FTextFormat Fmt, ArgTypes... Args)
 	{
 		static_assert((TIsConstructible<FFormatArgumentValue, ArgTypes>::Value && ...), "Invalid argument type passed to FText::Format");
 		static_assert(sizeof...(Args) > 0, "FText::Format expects at least one non-format argument"); // we do this to ensure that people don't call Format for no good reason
@@ -674,7 +674,7 @@ public:
 	 * @return The formatted FText
 	 */
 	template < typename... TArguments >
-	static FText FormatNamed( FTextFormat Fmt, TArguments&&... Args );
+	[[nodiscard]] static FText FormatNamed( FTextFormat Fmt, TArguments&&... Args );
 
 	/**
 	 * Format the given list of variadic values as ordered arguments within the given format pattern
@@ -689,7 +689,7 @@ public:
 	 * @return The formatted FText
 	 */
 	template < typename... TArguments >
-	static FText FormatOrdered( FTextFormat Fmt, TArguments&&... Args );
+	[[nodiscard]] static FText FormatOrdered( FTextFormat Fmt, TArguments&&... Args );
 
 	/**
 	 * Join an arbitrary list of formattable values together, separated by the given delimiter
@@ -699,8 +699,8 @@ public:
 	 * @param Args An array of formattable values to join together
 	 * @return The joined FText
 	 */
-	static CORE_API FText Join(const FText& Delimiter, const FFormatOrderedArguments& Args);
-	static CORE_API FText Join(const FText& Delimiter, const TArray<FText>& Args);
+	[[nodiscard]] static CORE_API FText Join(const FText& Delimiter, const FFormatOrderedArguments& Args);
+	[[nodiscard]] static CORE_API FText Join(const FText& Delimiter, const TArray<FText>& Args);
 
 	/**
 	 * Join an arbitrary list of formattable items together, separated by the given delimiter
@@ -711,7 +711,7 @@ public:
 	 * @return The joined FText
 	 */
 	template <typename... ArgTypes>
-	static FORCEINLINE FText Join(const FText& Delimiter, ArgTypes... Args)
+	[[nodiscard]] static FORCEINLINE FText Join(const FText& Delimiter, ArgTypes... Args)
 	{
 		static_assert((TIsConstructible<FFormatArgumentValue, ArgTypes>::Value && ...), "Invalid argument type passed to FText::Join");
 		static_assert(sizeof...(Args) > 0, "FText::Join expects at least one non-format argument"); // we do this to ensure that people don't call Join for no good reason
@@ -725,7 +725,7 @@ public:
 	 *
 	 * @param TextGenerator the text generator object that will generate the text
 	 */
-	static CORE_API FText FromTextGenerator( const TSharedRef<ITextGenerator>& TextGenerator );
+	[[nodiscard]] static CORE_API FText FromTextGenerator( const TSharedRef<ITextGenerator>& TextGenerator );
 
 	DECLARE_DELEGATE_RetVal_OneParam( TSharedRef<ITextGenerator>, FCreateTextGeneratorDelegate, FStructuredArchive::FRecord );
 	/**
@@ -733,7 +733,7 @@ public:
 	 *
 	 * @param TypeID the name under which to look up the factory function
 	 */
-	static CORE_API FCreateTextGeneratorDelegate FindRegisteredTextGenerator( FName TypeID );
+	[[nodiscard]] static CORE_API FCreateTextGeneratorDelegate FindRegisteredTextGenerator( FName TypeID );
 
 	/**
 	 * Registers a factory function to be used with serialization of text generators within FText.
@@ -791,18 +791,20 @@ public:
 		UnregisterTextGenerator( T::TypeID );
 	}
 
-	CORE_API bool IsTransient() const;
-	CORE_API bool IsCultureInvariant() const;
-	CORE_API bool IsInitializedFromString() const;
-	CORE_API bool IsFromStringTable() const;
+	[[nodiscard]] CORE_API bool IsTransient() const;
+	[[nodiscard]] CORE_API bool IsCultureInvariant() const;
+	[[nodiscard]] CORE_API bool IsInitializedFromString() const;
+	[[nodiscard]] CORE_API bool IsFromStringTable() const;
 
-	CORE_API bool ShouldGatherForLocalization() const;
+	[[nodiscard]] CORE_API bool ShouldGatherForLocalization() const;
+	
+	static CORE_API void Preload( FName InTableId, const FTextKey& InKey );
 
 #if WITH_EDITORONLY_DATA
 	/**
 	 * Constructs a new FText with the SourceString of the specified text but with the specified namespace and key
 	 */
-	static CORE_API FText ChangeKey( const FTextKey& Namespace, const FTextKey& Key, const FText& Text );
+	[[nodiscard]] static CORE_API FText ChangeKey( const FTextKey& Namespace, const FTextKey& Key, const FText& Text );
 #endif
 
 	/////////////////////////////////////////////////////

@@ -235,7 +235,7 @@ FText FNiagaraStackCommandContext::GetCanRenameSelectedEntriesToolTip() const
 {
 	if (SelectedEntries.Num() > 1)
 	{
-		LOCTEXT("CantRenameMultipleToolTip", "Can't rename multiple items.");
+		return LOCTEXT("CantRenameMultipleToolTip", "Can't rename multiple items.");
 	}
 
 	if (!SelectedEntries[0]->SupportsRename())

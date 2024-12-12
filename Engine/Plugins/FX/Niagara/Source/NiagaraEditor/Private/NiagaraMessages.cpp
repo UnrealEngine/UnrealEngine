@@ -278,7 +278,7 @@ TSharedRef<const INiagaraMessage> FNiagaraMessageJobCompileEvent::GenerateNiagar
 	//The originating script weak ptr is no longer valid, send an error message asking for recompile.
 	FText MessageText = LOCTEXT("CompileEventMessageJobFail", "Cached info for compile event is out of date, recompile to get full info. Event: {0}");
 	//Add in the message of the compile event for visibility on which compile events do not have info.
-	FText::Format(MessageText, FText::FromString(CompileEvent.Message));
+	MessageText = FText::Format(MessageText, FText::FromString(CompileEvent.Message));
 	return MakeShared<FNiagaraMessageText>(MessageText, EMessageSeverity::Error, FNiagaraMessageTopics::CompilerTopicName);
 }
 

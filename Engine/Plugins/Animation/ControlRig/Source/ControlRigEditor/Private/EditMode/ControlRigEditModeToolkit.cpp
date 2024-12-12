@@ -92,7 +92,7 @@ FText FControlRigEditModeToolkit::GetToolPaletteDisplayName(FName PaletteName) c
 {
 	if (PaletteName == AnimationName)
 	{
-		FText::FromName(AnimationName);
+		return FText::FromName(AnimationName);
 	}
 	return FText();
 }

@@ -1241,6 +1241,11 @@ bool FText::ShouldGatherForLocalization() const
 	return !((Flags & ETextFlag::CultureInvariant) || (Flags & ETextFlag::Transient)) && !IsFromStringTable() && !SourceString.IsEmpty() && !IsAllWhitespace(SourceString);
 }
 
+void FText::Preload( FName InTableId, const FTextKey& InKey )
+{
+	FTextHistory_StringTableEntry(InTableId, InKey, EStringTableLoadingPolicy::FindOrLoad);
+}
+
 void FText::GetHistoricFormatData(TArray<FHistoricTextFormatData>& OutHistoricFormatData) const
 {
 	TextData->GetTextHistory().GetHistoricFormatData(*this, OutHistoricFormatData);

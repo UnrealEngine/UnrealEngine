@@ -1096,7 +1096,7 @@ FText SInsightsStatusBarWidget::GetRegionSwitchDescText() const
 {
 	if (!ToggleRegion_CanExecute())
 	{
-		LOCTEXT("TraceRegionDisabledDesc", "Regions can only be traced when the Region channel in enabled.");
+		return LOCTEXT("TraceRegionDisabledDesc", "Regions can only be traced when the Region channel in enabled.");
 	}
 
 	if(RegionIsActive())

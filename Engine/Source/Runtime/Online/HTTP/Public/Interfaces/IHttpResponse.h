@@ -157,7 +157,7 @@ namespace EHttpResponseCodes
 		case EHttpResponseCodes::BadGateway: return LOCTEXT("HttpResponseCode_502", "Bad Gateway");
 		case EHttpResponseCodes::ServiceUnavail: return LOCTEXT("HttpResponseCode_503", "Service Unavailable");
 		case EHttpResponseCodes::GatewayTimeout: return LOCTEXT("HttpResponseCode_504", "Gateway Timeout");
-		case EHttpResponseCodes::VersionNotSup: LOCTEXT("HttpResponseCode_505", "HTTP Version Not Supported");
+		case EHttpResponseCodes::VersionNotSup: return LOCTEXT("HttpResponseCode_505", "HTTP Version Not Supported");
 
 		case EHttpResponseCodes::Unknown:
 		default:
