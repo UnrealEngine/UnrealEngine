@@ -277,13 +277,11 @@ FDirectionalLightData GetDirectionalLightData(uint EyeIndex)
 FForwardLightData GetForwardLightData_Internal(
 	uint LightIndex,
 	uint ClusteredDeferredSupportedEndIndex,
-	uint SimpleLightsEndIndex,
 	float4 InData0, float4 InData1, float4 InData2, float4 InData3, float4 InData4, float4 InData5)
 {
 	FForwardLightData Out = (FForwardLightData)0;
 
 	Out.bClusteredDeferredSupported					= LightIndex < ClusteredDeferredSupportedEndIndex;
-	Out.bIsSimpleLight								= LightIndex < SimpleLightsEndIndex;
 	Out.LightPositionAndInvRadius					= InData0;
 	Out.LightColorAndIdAndFalloffExponent			= InData1;
 	Out.LightDirectionAndSceneInfoExtraDataPacked	= InData2;
@@ -305,7 +303,6 @@ FForwardLightData GetForwardLightDataNonStereo(uint LightIndex)
 	return GetForwardLightData_Internal(
 		LightIndex,
 		ForwardLightStruct.ClusteredDeferredSupportedEndIndex,
-		ForwardLightStruct.SimpleLightsEndIndex,
 		ForwardLightStruct.ForwardLightBuffer[LightBaseIndex + 0],
 		ForwardLightStruct.ForwardLightBuffer[LightBaseIndex + 1],
 		ForwardLightStruct.ForwardLightBuffer[LightBaseIndex + 2],
@@ -336,7 +333,6 @@ FLocalLightData GetLocalLightData(uint GridIndex, uint EyeIndex)
 		Out.Internal = GetForwardLightData_Internal(
 			LocalLightIndex, 
 			ForwardLightStruct.ClusteredDeferredSupportedEndIndex,
-			ForwardLightStruct.SimpleLightsEndIndex,
 			ForwardLightStruct.ForwardLightBuffer[LocalLightBaseIndex + 0],
 			ForwardLightStruct.ForwardLightBuffer[LocalLightBaseIndex + 1],
 			ForwardLightStruct.ForwardLightBuffer[LocalLightBaseIndex + 2],
@@ -353,7 +349,6 @@ FLocalLightData GetLocalLightData(uint GridIndex, uint EyeIndex)
 		Out.Internal = GetForwardLightData_Internal(
 			LocalLightIndex,
 			ForwardLightStructISR.ClusteredDeferredSupportedEndIndex,
-			ForwardLightStructISR.SimpleLightsEndIndex,
 			ForwardLightStructISR.ForwardLightBuffer[LocalLightBaseIndex + 0],
 			ForwardLightStructISR.ForwardLightBuffer[LocalLightBaseIndex + 1],
 			ForwardLightStructISR.ForwardLightBuffer[LocalLightBaseIndex + 2],

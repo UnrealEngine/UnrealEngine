@@ -83,8 +83,6 @@ struct FForwardLightData
 	// Derived terms after unpacking
 	/** Flag is true if clustered deferred is supported for this light. They are always first / together.*/
 	bool bClusteredDeferredSupported;
-	/** Flag is true if it is a simple light. They are always first / together.*/
-	bool bIsSimpleLight;
 	/** Virtual shadow map ID or INDEX_NONE if not present.*/
 	int  VirtualShadowMapId;
 	/** Previous frame LocalLightIndex or INDEX_NONE if not present.*/
