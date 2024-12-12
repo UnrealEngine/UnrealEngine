@@ -219,9 +219,9 @@ void FStaticMeshToMeshDataflowNode::Evaluate(UE::Dataflow::FContext& Context, co
 #if WITH_EDITORONLY_DATA
 	if (Out->IsA(&Mesh))
 	{
-		if (StaticMesh)
+		if (const UStaticMesh* const InStaticMesh = GetValue(Context, &StaticMesh))
 		{
-			if (FMeshDescription* MeshDescription = bUseHiRes ? StaticMesh->GetHiResMeshDescription() : StaticMesh->GetMeshDescription(LODLevel))
+			if (const FMeshDescription* const MeshDescription = bUseHiRes ? InStaticMesh->GetHiResMeshDescription() : InStaticMesh->GetMeshDescription(LODLevel))
 			{
 				TObjectPtr<UDynamicMesh> NewMesh = NewObject<UDynamicMesh>();
 				NewMesh->Reset();
@@ -237,6 +237,41 @@ void FStaticMeshToMeshDataflowNode::Evaluate(UE::Dataflow::FContext& Context, co
 			}
 		}
 		SetValue(Context, TObjectPtr<UDynamicMesh>(NewObject<UDynamicMesh>()), &Mesh);
+	}
+	else if (Out->IsA(&MaterialArray))
+	{
+		// The dynamic mesh converter will set the MaterialIDs = PolyGroupID by default.
+		// Output materials to match this.
+		TArray<TObjectPtr<UMaterialInterface>> OutMaterials;
+		if (const UStaticMesh* const InStaticMesh = GetValue(Context, &StaticMesh))
+		{
+			const TArray<FStaticMaterial>& StaticMaterials = InStaticMesh->GetStaticMaterials();
+			if (const FMeshDescription* const MeshDescription = bUseHiRes ? InStaticMesh->GetHiResMeshDescription() : InStaticMesh->GetMeshDescription(LODLevel))
+			{
+				if (bUseHiRes)
+				{
+					const FStaticMeshConstAttributes MeshDescriptionAttributes(*MeshDescription);
+					TPolygonGroupAttributesConstRef<FName> MaterialSlotNames = MeshDescriptionAttributes.GetPolygonGroupMaterialSlotNames();
+					OutMaterials.Reserve(MaterialSlotNames.GetNumElements());
+					for (int32 PolyGroupID = 0; PolyGroupID < MaterialSlotNames.GetNumElements(); ++PolyGroupID)
+					{
+						const int32 MaterialIndex = InStaticMesh->GetMaterialIndexFromImportedMaterialSlotName(MaterialSlotNames[PolyGroupID]);
+						OutMaterials.Emplace(StaticMaterials.IsValidIndex(MaterialIndex) ? StaticMaterials[MaterialIndex].MaterialInterface : nullptr);
+					}
+				}
+				else
+				{
+					const FMeshSectionInfoMap& SectionMap = InStaticMesh->GetSectionInfoMap();
+					const int32 LODSectionNum = SectionMap.GetSectionNumber(LODLevel);
+					for (int32 SectionIndex = 0; SectionIndex < LODSectionNum; ++SectionIndex)
+					{
+						const int32 MaterialIndex = SectionMap.IsValidSection(LODLevel, SectionIndex) ? SectionMap.Get(LODLevel, SectionIndex).MaterialIndex : INDEX_NONE;
+						OutMaterials.Emplace(StaticMaterials.IsValidIndex(MaterialIndex) ? StaticMaterials[MaterialIndex].MaterialInterface : nullptr);
+					}
+				}
+			}
+		}
+		SetValue(Context, OutMaterials, &MaterialArray);
 	}
 #endif
 }

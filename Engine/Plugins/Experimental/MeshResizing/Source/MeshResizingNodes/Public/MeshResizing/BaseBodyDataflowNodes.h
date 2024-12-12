@@ -10,6 +10,7 @@
 
 class USkeletalMesh;
 class UDynamicMesh;
+class UMaterialInterface;
 
 /**
  *
@@ -21,7 +22,7 @@ struct FSkeletalMeshToMeshDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
 	DATAFLOW_NODE_DEFINE_INTERNAL(FSkeletalMeshToMeshDataflowNode, "SkeletalMeshToMesh", "Mesh|Utilities", "")
-	DATAFLOW_NODE_RENDER_TYPE("SurfaceRender",FName("FDynamicMesh3"), "Mesh")
+	DATAFLOW_NODE_RENDER_TYPE("SurfaceRender",FName("FDynamicMesh3"), {"Mesh", "MaterialArray"})
 
 public:
 
@@ -33,11 +34,16 @@ public:
 	UPROPERTY(meta = (DataflowOutput))
 	TObjectPtr<UDynamicMesh> Mesh;
 
+	/** Output materials */
+	UPROPERTY(meta = (DataflowOutput))
+	TArray<TObjectPtr<UMaterialInterface>> MaterialArray;
+
 	FSkeletalMeshToMeshDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid())
 		: FDataflowNode(InParam, InGuid)
 	{
 		RegisterInputConnection(&SkeletalMesh);
 		RegisterOutputConnection(&Mesh);
+		RegisterOutputConnection(&MaterialArray);
 	}
 
 private:
@@ -48,7 +54,7 @@ private:
 	UPROPERTY(EditAnywhere, Category = "SkeletalMesh", meta = (DisplayName = "LOD Level"));
 	int32 LODLevel = 0;
 
-	/** Record ImportedVertices (if available) as NonManifold mapping data.*/
+	/** Record ImportedVertices (if available) as NonManifold mapping data. This requires Editor-Only data.*/
 	UPROPERTY(EditAnywhere, Category = "SkeletalMesh")
 	bool bRecordImportedVertices = true;
 };

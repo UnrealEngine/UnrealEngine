@@ -12,6 +12,7 @@
 #include "GeometryCollection/Facades/CollectionExplodedVectorFacade.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
 #include "GeometryCollection/GeometryCollectionAlgo.h"
+#include "Materials/MaterialInterface.h"
 #include "UDynamicMesh.h"
 
 namespace UE::Dataflow
@@ -428,11 +429,18 @@ namespace UE::Dataflow
 					{
 						// This will contain the valid triangles only
 						TArray<FIntVector> Tris; Tris.Reserve(DynamicMesh.TriangleCount());
+						TArray<int32> MaterialIDs; MaterialIDs.Reserve(DynamicMesh.TriangleCount());
+						const UE::Geometry::FDynamicMeshMaterialAttribute* const MaterialAttribute = DynamicMesh.Attributes()->GetMaterialID();
 
 						// DynamicMesh.TrianglesItr() returns the valid triangles only
-						for (UE::Geometry::FIndex3i Tri : DynamicMesh.TrianglesItr())
+						for (const int32 TriangleID : DynamicMesh.TriangleIndicesItr())
 						{
+							const UE::Geometry::FIndex3i Tri = DynamicMesh.GetTriangle(TriangleID);
 							Tris.Add(FIntVector(Tri.A, Tri.B, Tri.C));
+							if (MaterialAttribute)
+							{
+								MaterialIDs.Add(MaterialAttribute->GetValue(TriangleID));
+							}
 						}
 
 						// This will contain all the vertices (invalid ones too)
@@ -455,8 +463,70 @@ namespace UE::Dataflow
 							VertexColors[VertexIdx] = FLinearColor(FDataflowEditorModule::SurfaceColor);
 						}
 
-						int32 GeometryIndex = RenderCollection.StartGeometryGroup(State.GetGuid().ToString());
-						RenderCollection.AddSurface(MoveTemp(Vertices), MoveTemp(Tris), MoveTemp(VertexNormals), MoveTemp(VertexColors));
+						// See if we have materials to render.
+						TArray<TObjectPtr<UMaterialInterface>> Materials;
+						if (State.GetRenderOutputs().IsValidIndex(1))
+						{
+							TArray<TObjectPtr<UMaterialInterface>> MaterialsDefault;
+							Materials = State.GetValue<TArray<TObjectPtr<UMaterialInterface>>>(State.GetRenderOutputs()[1], MaterialsDefault);
+						}
+
+						const int32 NumUVLayers = DynamicMesh.Attributes()->NumUVLayers();
+
+						const int32 GeometryIndex = RenderCollection.StartGeometryGroup(State.GetGuid().ToString());
+
+						if (MaterialIDs.Num() != Tris.Num() || Materials.IsEmpty() || NumUVLayers == 0)
+						{
+							// No materials.
+							RenderCollection.AddSurface(MoveTemp(Vertices), MoveTemp(Tris), MoveTemp(VertexNormals), MoveTemp(VertexColors));
+						}
+						else
+						{
+							// GetUVs and materials.
+							// The render facade currently assumes there are no internal uv seams (i.e., each vertex has one UV, instead of wedges). 
+							// This will be the case for meshes that come from SKMs/SMs/Cloth
+							TArray<const UE::Geometry::FDynamicMeshUVOverlay*> UVLayers;
+							UVLayers.SetNumUninitialized(NumUVLayers);
+							for (int32 Layer = 0; Layer < NumUVLayers; ++Layer)
+							{
+								UVLayers[Layer] = DynamicMesh.Attributes()->GetUVLayer(Layer);
+							}
+
+							TArray<FVector2f> DefaultUVs;
+							DefaultUVs.SetNumZeroed(NumUVLayers);
+
+							TArray<TArray<FVector2f>> UVs;
+							UVs.Init(DefaultUVs, Vertices.Num()); // RenderFacade->DynamicMesh code expects all vertices to have full UV sets.
+
+							for (const int32 TriangleIndex : DynamicMesh.TriangleIndicesItr())
+							{
+								const UE::Geometry::FIndex3i Tri = DynamicMesh.GetTriangle(TriangleIndex);
+
+								for (int32 TriangleVertexIndex = 0; TriangleVertexIndex < 3; ++TriangleVertexIndex)
+								{
+									const int32 VertexIndex = Tri[TriangleVertexIndex];
+
+									for (int32 Layer = 0; Layer < NumUVLayers; ++Layer)
+									{
+										if (UVLayers[Layer])
+										{
+											UVs[VertexIndex][Layer] = UVLayers[Layer]->GetElementAtVertex(TriangleIndex, VertexIndex);
+										}
+									}
+								}
+							}
+
+							TArray<FString> MaterialPaths;
+							MaterialPaths.Reserve(Materials.Num());
+							for (const TObjectPtr<UMaterialInterface>& Material : Materials)
+							{
+								MaterialPaths.Add(Material ? Material->GetPathName() : "");
+							}
+
+							RenderCollection.AddSurface(MoveTemp(Vertices), MoveTemp(Tris), MoveTemp(VertexNormals), MoveTemp(VertexColors), MoveTemp(UVs), MoveTemp(MaterialIDs), MoveTemp(MaterialPaths));
+
+						}
+
 						RenderCollection.EndGeometryGroup(GeometryIndex);
 					}
 				}

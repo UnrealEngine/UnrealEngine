@@ -20,6 +20,7 @@ namespace UE_DEPRECATED(5.5, "Use UE::Dataflow instead.") Dataflow {}
 class FGeometryCollection;
 class UStaticMesh;
 class UDynamicMesh;
+class UMaterialInterface;
 
 /**
  *
@@ -323,11 +324,11 @@ struct FStaticMeshToMeshDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
 	DATAFLOW_NODE_DEFINE_INTERNAL(FStaticMeshToMeshDataflowNode, "StaticMeshToMesh", "Mesh|Utilities", "")
-	DATAFLOW_NODE_RENDER_TYPE("SurfaceRender",FName("FDynamicMesh3"), "Mesh")
+	DATAFLOW_NODE_RENDER_TYPE("SurfaceRender",FName("FDynamicMesh3"), {"Mesh", "MaterialArray"})
 
 public:
 	/** StaticMesh to convert */
-	UPROPERTY(EditAnywhere, Category = "StaticMesh");
+	UPROPERTY(EditAnywhere, Category = "StaticMesh", meta = (DataflowInput));
 	TObjectPtr<UStaticMesh> StaticMesh;
 
 	/** Output the HiRes representation, if set to true and HiRes doesn't exist it will output empty mesh */
@@ -342,10 +343,16 @@ public:
 	UPROPERTY(meta = (DataflowOutput))
 	TObjectPtr<UDynamicMesh> Mesh;
 
+	/** Output materials */
+	UPROPERTY(meta = (DataflowOutput))
+	TArray<TObjectPtr<UMaterialInterface>> MaterialArray;
+
 	FStaticMeshToMeshDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid())
 		: FDataflowNode(InParam, InGuid)
 	{
+		RegisterInputConnection(&StaticMesh);
 		RegisterOutputConnection(&Mesh);
+		RegisterOutputConnection(&MaterialArray);
 	}
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
