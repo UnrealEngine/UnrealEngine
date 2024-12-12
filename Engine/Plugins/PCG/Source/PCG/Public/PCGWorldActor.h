@@ -33,6 +33,9 @@ public:
 	virtual bool ShouldExport() override { return false; }
 	virtual bool ShouldImport(FStringView ActorPropString, bool IsMovingLevel) override { return false; }
 	virtual void BeginCacheForCookedPlatformData(const ITargetPlatform* TargetPlatform) override;
+	virtual bool IsEditorOnly() const override;
+	virtual bool CanEditChange(const FProperty* InProperty) const override;
+	virtual void PostLoad() override;
 	//~End AActor Interface
 #endif
 

@@ -51,6 +51,37 @@ APCGWorldActor::APCGWorldActor(const FObjectInitializer& ObjectInitializer)
 }
 
 #if WITH_EDITOR
+bool APCGWorldActor::IsEditorOnly() const
+{
+	// We still have runtime dependencies on this actor in PCGActorAndComponentMapping::RegisterPartitionActor
+	// @todo_pcg: eventually remove this dependency
+	return false;
+}
+
+void APCGWorldActor::PostLoad()
+{
+	Super::PostLoad();
+
+	// Even if value is not used by APCGWorldActor::IsEditorOnly, this value can show as read-only in the actor's details panel
+	// to avoid confusion we set it to false here.
+	bIsEditorOnlyActor = false;
+}
+
+bool APCGWorldActor::CanEditChange(const FProperty* InProperty) const
+{
+	if (!Super::CanEditChange(InProperty))
+	{
+		return false;
+	}
+
+	if (InProperty && InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(AActor, bIsEditorOnlyActor))
+	{
+		return false;
+	}
+
+	return true;
+}
+
 void APCGWorldActor::BeginCacheForCookedPlatformData(const ITargetPlatform* TargetPlatform)
 {
 	Super::BeginCacheForCookedPlatformData(TargetPlatform);
