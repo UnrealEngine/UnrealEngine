@@ -616,9 +616,9 @@ private:
 		if (TaskID)
 		{
 			FTaskID PreTask  = SchedulePreTask(InScheduler, TaskParams, SharedTask, (TaskImpl*)0);
-			FTaskID PostTask = SchedulePostTask(InScheduler, TaskParams, SharedTask, (TaskImpl*)0);
-
 			InScheduler->AddChildFront(TaskID, PreTask);
+
+			FTaskID PostTask = SchedulePostTask(InScheduler, TaskParams, SharedTask, (TaskImpl*)0);
 			InScheduler->AddChildBack(TaskID, PostTask);
 		}
 
@@ -1506,8 +1506,9 @@ private:
 		if (TaskID)
 		{
 			FTaskID PreTask  = SchedulePreTask(InScheduler, TaskParams, SharedTask, (TaskImpl*)0);
-			FTaskID PostTask = SchedulePostTask(InScheduler, TaskParams, SharedTask, (TaskImpl*)0);
 			InScheduler->AddChildFront(TaskID, PreTask);
+
+			FTaskID PostTask = SchedulePostTask(InScheduler, TaskParams, SharedTask, (TaskImpl*)0);
 			InScheduler->AddChildBack(TaskID, PostTask);
 		}
 

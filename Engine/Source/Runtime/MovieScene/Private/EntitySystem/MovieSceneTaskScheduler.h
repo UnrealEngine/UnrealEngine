@@ -20,7 +20,7 @@ namespace UE::MovieScene
 struct FTaskExecutionFlags;
 class FEntitySystemScheduler;
 
-using FTaskBitSet = TSparseBitSet<uint64, TDynamicSparseBitSetBucketStorage<uint16, 4>>;
+using FTaskBitSet = TDynamicSparseBitSet<uint32, TDynamicSparseBitSetBucketStorage<uint16, 0>>; // Buckets of 512 task bits
 
 /**
  * Structure used for tracking task dependencies that must be propagated from system to system
@@ -106,9 +106,7 @@ struct FScheduledTask
 	struct FLockedComponentData
 	{
 		/** Relative pointer to the start of our prelocked data inside FEntitySystemScheduler::PreLockedComponentData */
-		TRelativePtr<FPreLockedDataPtr> PreLockedDataStart;
-		/** Number of entries within our prelocked data */
-		uint16 PrelockedDataSize = 0;
+		TArray<FPreLockedDataPtr> PreLockedComponentData;
 		/** Allocation index within FEntityManager::EntityAllocations */
 		uint16 AllocationIndex = MAX_uint16;
 	};
@@ -156,6 +154,8 @@ struct FScheduledTask
 
 	/** 4 Bytes - This task's parent (or None() if it is not a child task) */
 	FTaskID Parent;
+
+	uint16 NumChildren = 0;
 
 	/** 1 Byte - The type of the TaskFunction function pointer */
 	FScheduledTaskFuncionPtr::EType TaskFunctionType;
@@ -287,11 +287,6 @@ public:
 		return EntityManager;
 	}
 
-	const FPreLockedDataPtr* GetPrelockedDataBuffer() const
-	{
-		return PreLockedComponentData.GetData();
-	}
-
 	FEntityAllocationWriteContext GetWriteContextOffset() const
 	{
 		return WriteContextBase;
@@ -315,6 +310,7 @@ public:
 	 * @param OptRunInlineIndex    (Optional) When non-null, can be assigned a new task to run inline after this function call to avoid scheduling overhead
 	 */
 	void PrerequisiteCompleted(FTaskID TaskID, int32* OptRunInlineIndex) const;
+	void PrerequisiteCompleted(const FScheduledTask* Task, int32* OptRunInlineIndex) const;
 
 	/**
 	 * Called when all tasks have been completed
@@ -330,9 +326,6 @@ public:
 private:
 	/** Array of task data. Constant once EndConstruction has been called */
 	TArray<FScheduledTask> Tasks;
-
-	/** Array of pre-locked component data for each individual task. FLockedComponentData::PreLockedDataStart defines the start ptr relative to GetData, and PrelockedDataSize denotes the size */
-	TArray<FPreLockedDataPtr> PreLockedComponentData;
 
 	/** Pointer to the current node's system prerequisites if any. Only valid during construction. */
 	FTaskPrerequisiteCache* CurrentPrerequisites = nullptr;

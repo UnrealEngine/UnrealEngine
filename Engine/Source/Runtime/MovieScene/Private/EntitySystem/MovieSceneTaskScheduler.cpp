@@ -46,7 +46,6 @@ FScheduledTask::FScheduledTask(FEntityAllocationWriteContext InWriteContextOffse
 
 FScheduledTask::FScheduledTask(FScheduledTask&& InTask)
 	: ComputedSubsequents(MoveTemp(InTask.ComputedSubsequents))
-	, ChildTasks(MoveTemp(InTask.ChildTasks))
 	, TaskFunction(InTask.TaskFunction)
 	, TaskContext(InTask.TaskContext)
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
@@ -54,11 +53,12 @@ FScheduledTask::FScheduledTask(FScheduledTask&& InTask)
 #endif
 	, StatId(InTask.StatId)
 	, WriteContextOffset(InTask.WriteContextOffset)
-	, LockedComponentData(InTask.LockedComponentData)
+	, LockedComponentData(MoveTemp(InTask.LockedComponentData))
 	, NumPrerequisites(InTask.NumPrerequisites)
 	, WaitCount(InTask.WaitCount.Load(EEntityThreadingModel::NoThreading))
 	, ChildCompleteCount(InTask.ChildCompleteCount.Load(EEntityThreadingModel::NoThreading))
 	, Parent(InTask.Parent)
+	, NumChildren(InTask.NumChildren)
 	, TaskFunctionType(InTask.TaskFunctionType)
 {
 	bForceGameThread = InTask.bForceGameThread;
@@ -120,7 +120,7 @@ void FScheduledTask::Run(const FEntitySystemScheduler* Scheduler, FTaskExecution
 				check(LockedComponentData.AllocationIndex != MAX_uint16);
 				FEntityAllocationProxy Allocation = FEntityAllocationProxy::MakeInstance(Scheduler->GetEntityManager(), LockedComponentData.AllocationIndex);
 
-				TArrayView<const FPreLockedDataPtr> PreLockedData(LockedComponentData.PreLockedDataStart.Resolve(Scheduler->GetPrelockedDataBuffer()), LockedComponentData.PrelockedDataSize);
+				TArrayView<const FPreLockedDataPtr> PreLockedData(LockedComponentData.PreLockedComponentData);
 				(TaskFunction.PreLockedAllocationItem)(Allocation, PreLockedData, TaskContext.Get(), ThisWriteContext);
 			}
 			break;
@@ -130,7 +130,7 @@ void FScheduledTask::Run(const FEntitySystemScheduler* Scheduler, FTaskExecution
 	// Now the task is finished, schedule any children to run, or any subsequents
 	// If we are a parent we do not call CompleteTask until _all_ our children have finished:
 	//     this happens in FEntitySystemScheduler::CompleteTask if Parent is valid
-	if (!ChildTasks.IsEmpty())
+	if (NumChildren > 0)
 	{
 		// Increment the child completion count to protect CompleteTask being called for _this_ parent task
 		// while the loop over ChildTasks is running. This prevents a race condition where the final child can end up being
@@ -140,9 +140,10 @@ void FScheduledTask::Run(const FEntitySystemScheduler* Scheduler, FTaskExecution
 		// Once our loop has finished we check the child complete count to see if this was the last one
 		ChildCompleteCount.Add(Scheduler->GetEntityManager()->GetThreadingModel(), 1);
 
-		for (int32 Index : ChildTasks)
+		const FScheduledTask* Children = this + 1;
+		for (uint16 ChildIndex = 0; ChildIndex < NumChildren; ++ChildIndex)
 		{
-			Scheduler->PrerequisiteCompleted(FTaskID(Index), nullptr);
+			Scheduler->PrerequisiteCompleted(&Children[ChildIndex], nullptr);
 		}
 
 		// Subtract our count added on ln 205. If this is the last count, complete this task (all children have completed)
@@ -186,7 +187,6 @@ FTaskID FEntitySystemScheduler::CreateForkedAllocationTask(const FTaskParams& In
 
 	FTaskID LastTaskID, ParentTaskID;
 
-	FTaskBitSet AllocationApplicability;
 	for (FEntityAllocationIteratorItem Allocation : EntityManager->Iterate(&Filter))
 	{
 		// If we haven't created a parent yet, create that now
@@ -245,16 +245,7 @@ FTaskID FEntitySystemScheduler::CreateForkedAllocationTask(const FTaskParams& In
 		FScheduledTask::FLockedComponentData LockedComponentData;
 		LockedComponentData.AllocationIndex = static_cast<uint16>(AllocationIndex);
 
-		int32 ComponentStart = PreLockedComponentData.Num();
-
-		InPreLockFunc(Allocation, PreLockedComponentData);
-
-		const int32 PrelockedDataSize = PreLockedComponentData.Num() - ComponentStart;
-		if (PrelockedDataSize > 0)
-		{
-			LockedComponentData.PreLockedDataStart.Reset(PreLockedComponentData.GetData(), &PreLockedComponentData[ComponentStart]);
-			LockedComponentData.PrelockedDataSize = static_cast<uint16>(PrelockedDataSize);
-		}
+		InPreLockFunc(Allocation, LockedComponentData.PreLockedComponentData);
 
 		// Create the task
 
@@ -266,7 +257,7 @@ FTaskID FEntitySystemScheduler::CreateForkedAllocationTask(const FTaskParams& In
 		NewTask.TaskContext = InTaskContext;
 		NewTask.bForceGameThread = InParams.bForceGameThread;
 		NewTask.NumPrerequisites = 1; // +1 Because the parent triggers us as well when it starts
-		NewTask.LockedComponentData = LockedComponentData;
+		NewTask.LockedComponentData = MoveTemp(LockedComponentData);
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 		if (InParams.DebugName)
 		{
@@ -280,7 +271,7 @@ FTaskID FEntitySystemScheduler::CreateForkedAllocationTask(const FTaskParams& In
 	#endif
 #endif
 
-		Tasks[ParentTaskID.Index].ChildTasks.SetBit(ChildTaskIndex);
+		++Tasks[ParentTaskID.Index].NumChildren;
 
 		// If we're forking these tasks, the parent schedules this allocation task as soon as possible
 		// In this case that means that anything that writes to the same components on the same allocation is finished
@@ -315,6 +306,8 @@ FTaskID FEntitySystemScheduler::CreateForkedAllocationTask(const FTaskParams& In
 		LastTaskID = ThisTask;
 	}
 
+	check(!ParentTaskID || ParentTaskID.Index + Tasks[ParentTaskID.Index].NumChildren == Tasks.Num()-1);
+
 	return ParentTaskID;
 }
 
@@ -332,18 +325,20 @@ void FEntitySystemScheduler::AddPrerequisite(FTaskID Prerequisite, FTaskID Subse
 
 void FEntitySystemScheduler::AddChildFront(FTaskID Parent, FTaskID Child)
 {
-	if (Parent && Child && !Tasks[Parent.Index].ChildTasks.IsBitSet(Child.Index))
+	if (Parent && Child && ensure(Child.Index > Parent.Index && Child.Index == Parent.Index + Tasks[Parent.Index].NumChildren + 1))
 	{
 		// Children can't be prerequisites of their parent or visa-versa
 		check(!Tasks[Parent.Index].ComputedSubsequents.IsBitSet(Child.Index) && !Tasks[Child.Index].ComputedSubsequents.IsBitSet(Parent.Index));
 
 		// All existing children must come after this
-		for (int32 Index : Tasks[Parent.Index].ChildTasks)
+		const int32 FirstChild = Parent.Index+1;
+		const int32 ChildrenEnd = FirstChild + Tasks[Parent.Index].NumChildren;
+		for (int32 ChildIndex = FirstChild; ChildIndex < ChildrenEnd; ++ChildIndex)
 		{
-			AddPrerequisite(Child, FTaskID(Index));
+			AddPrerequisite(Child, FTaskID(ChildIndex));
 		}
 
-		Tasks[Parent.Index].ChildTasks.SetBit(Child.Index);
+		++Tasks[Parent.Index].NumChildren;
 
 		// The parent will signal this task when it is run
 		Tasks[Child.Index].NumPrerequisites += 1;
@@ -353,18 +348,21 @@ void FEntitySystemScheduler::AddChildFront(FTaskID Parent, FTaskID Child)
 
 void FEntitySystemScheduler::AddChildBack(FTaskID Parent, FTaskID Child)
 {
-	if (Parent && Child && !Tasks[Parent.Index].ChildTasks.IsBitSet(Child.Index))
+	// Child tasks must be immediately reported
+	if (Parent && Child && ensure(Child.Index > Parent.Index && Child.Index == Parent.Index + Tasks[Parent.Index].NumChildren + 1))
 	{
 		// Children can't be prerequisites of their parent or visa-versa
 		check(!Tasks[Parent.Index].ComputedSubsequents.IsBitSet(Child.Index) && !Tasks[Child.Index].ComputedSubsequents.IsBitSet(Parent.Index));
 
 		// All existing children must come before this
-		for (int32 Index : Tasks[Parent.Index].ChildTasks)
+		const int32 FirstChild = Parent.Index+1;
+		const int32 ChildrenEnd = FirstChild + Tasks[Parent.Index].NumChildren;
+		for (int32 ChildIndex = FirstChild; ChildIndex < ChildrenEnd; ++ChildIndex)
 		{
-			AddPrerequisite(FTaskID(Index), Child);
+			AddPrerequisite(FTaskID(ChildIndex), Child);
 		}
 
-		Tasks[Parent.Index].ChildTasks.SetBit(Child.Index);
+		++Tasks[Parent.Index].NumChildren;
 
 		// The parent will signal this task when it is run
 		Tasks[Child.Index].NumPrerequisites += 1;
@@ -428,14 +426,44 @@ FTaskID FEntitySystemScheduler::AddNullTask()
 
 void FEntitySystemScheduler::ShuffleTasks()
 {
-	TArray<int32> ShuffledIndices;
-	ShuffledIndices.SetNum(Tasks.Num());
+	TArray<int32> RemainingIndices;
+
+	// We have to keep children contiguous in memory with their parents so only shuffle parents
 	for (int32 Index = 0; Index < Tasks.Num(); ++Index)
 	{
-		ShuffledIndices[Index] = Index;
+		RemainingIndices.Emplace(Index);
+		Index += Tasks[Index].NumChildren;
 	}
 
-	Algo::RandomShuffle(ShuffledIndices);
+	Algo::RandomShuffle(RemainingIndices);
+
+	TArray<int32> ReverseShuffledIndices;
+	ReverseShuffledIndices.SetNum(Tasks.Num());
+	for (int32 Index = 0, ShuffledIndex = 0; Index < RemainingIndices.Num(); ++Index)
+	{
+		int32 TaskIndex = RemainingIndices[Index];
+
+		ReverseShuffledIndices[ShuffledIndex] = TaskIndex;
+
+		const int32 ShuffeldChildStart   = ShuffledIndex + 1;
+		const int32 UnshuffeldChildStart = TaskIndex + 1;
+
+		const int32 NumChildren = Tasks[TaskIndex].NumChildren;
+
+		ShuffledIndex += 1 + NumChildren;
+		for (int32 ChildIndex = 0; ChildIndex < NumChildren; ++ChildIndex)
+		{
+			ReverseShuffledIndices[ShuffeldChildStart + ChildIndex] = UnshuffeldChildStart + ChildIndex;
+		}
+	}
+
+	TArray<int32> ShuffledIndices;
+	ShuffledIndices.SetNum(Tasks.Num());
+	for (int32 Index = 0; Index < ReverseShuffledIndices.Num(); ++Index)
+	{
+		const int32 OriginalTaskIndex = ReverseShuffledIndices[Index];
+		ShuffledIndices[OriginalTaskIndex] = Index;
+	}
 
 	auto RedirectMask = [&ShuffledIndices](FTaskBitSet& InOutBitSet)
 	{
@@ -455,8 +483,8 @@ void FEntitySystemScheduler::ShuffleTasks()
 		{
 			Task.Parent = FTaskID(ShuffledIndices[Task.Parent.Index]);
 		}
+
 		RedirectMask(Task.ComputedSubsequents);
-		RedirectMask(Task.ChildTasks);
 	}
 
 	RedirectMask(InitialTasks);
@@ -464,15 +492,9 @@ void FEntitySystemScheduler::ShuffleTasks()
 	TArray<FScheduledTask> OldTasks;
 	Swap(Tasks, OldTasks);
 
-	TArray<int32> SwapSourceIndices;
-	SwapSourceIndices.SetNum(ShuffledIndices.Num());
-	for (int32 Index = 0; Index < ShuffledIndices.Num(); ++Index)
+	for (int32 Index = 0; Index < OldTasks.Num(); ++Index)
 	{
-		SwapSourceIndices[ShuffledIndices[Index]] = Index;
-	}
-	for (int32 Index = 0; Index < ShuffledIndices.Num(); ++Index)
-	{
-		Tasks.Emplace(MoveTemp(OldTasks[SwapSourceIndices[Index]]));
+		Tasks.Emplace(MoveTemp(OldTasks[ReverseShuffledIndices[Index]]));
 	}
 }
 
@@ -501,7 +523,12 @@ void FEntitySystemScheduler::ExecuteTasks()
 		TRACE_CPUPROFILER_EVENT_SCOPE_STR("Run Scheduled Tasks");
 		for (int32 Index : InitialTasks)
 		{
-			Tasks[Index].Run(this, FTaskExecutionFlags());
+			GameThreadTaskList.Push(const_cast<FScheduledTask*>(&Tasks[Index]));
+		}
+
+		while (const FScheduledTask* Task = GameThreadTaskList.Pop())
+		{
+			Task->Run(this, FTaskExecutionFlags());
 		}
 
 		check(NumTasksRemaining.Load(ThreadingModel) == 0);
@@ -577,7 +604,7 @@ void FEntitySystemScheduler::CompleteTask(const FScheduledTask* Task, FTaskExecu
 {
 	// Reset the WaitCount ready for the next run
 	const int32 PreviousWaitCount = Task->WaitCount.Exchange(ThreadingModel, Task->NumPrerequisites);
-	const int32 PreviousChildCount = Task->ChildCompleteCount.Exchange(ThreadingModel, Task->ChildTasks.CountSetBits());
+	const int32 PreviousChildCount = Task->ChildCompleteCount.Exchange(ThreadingModel, Task->NumChildren);
 
 	checkSlow(PreviousWaitCount == 0 && PreviousChildCount == 0);
 
@@ -612,47 +639,63 @@ void FEntitySystemScheduler::CompleteTask(const FScheduledTask* Task, FTaskExecu
 
 void FEntitySystemScheduler::PrerequisiteCompleted(FTaskID TaskID, int32* OptRunInlineIndex) const
 {
+	PrerequisiteCompleted(&Tasks[TaskID.Index], OptRunInlineIndex);
+}
+
+void FEntitySystemScheduler::PrerequisiteCompleted(const FScheduledTask* Task, int32* OptRunInlineIndex) const
+{
 	// We either need to not be using threading, or have a valid game thread signal event!
 	check((ThreadingModel == EEntityThreadingModel::NoThreading) || (GameThreadSignal != nullptr));
 
-	int32 PreviousWaitCount = Tasks[TaskID.Index].WaitCount.Sub(ThreadingModel, 1);
+	int32 PreviousWaitCount = Task->WaitCount.Sub(ThreadingModel, 1);
 	checkSlow(PreviousWaitCount >= 1);
 	if (PreviousWaitCount <= 1)
 	{
-		if (ThreadingModel == EEntityThreadingModel::NoThreading)
+		if (PreviousWaitCount <= 0)
 		{
-			Tasks[TaskID.Index].Run(this, FTaskExecutionFlags());
+			// This is an error
+			ensureMsgf(false, TEXT("Sequencer Task Prerequisite Count underflow!"));
+			if (GameThreadSignal)
+			{
+				// Trigger the game thread to wake up if necessary
+				GameThreadSignal->Trigger();
+			}
 		}
-		else if (Tasks[TaskID.Index].bForceInline)
+		else if (ThreadingModel == EEntityThreadingModel::NoThreading)
+		{
+			GameThreadTaskList.Push(const_cast<FScheduledTask*>(Task));
+		}
+		else if (Task->bForceInline)
 		{
 			FTaskExecutionFlags Flags;
 			// Don't let the completion of this task inline any others
 			// to prevent cascades of inlined tasks suffocating the dispatch of others
 			Flags.bCanInlineSubsequents = false;
 
-			Tasks[TaskID.Index].Run(this, Flags);
+			Task->Run(this, Flags);
 		}
-		else if (Tasks[TaskID.Index].bForceGameThread)
+		else if (Task->bForceGameThread)
 		{
 			// Push this onto the GT list even if we are already on the game thread.
 			// This ensures other subsequent tasks being processed in the same loop
 			// have a chance to be scheduled before we do any potentially time-consuming task work.
-			GameThreadTaskList.Push(const_cast<FScheduledTask*>(&Tasks[TaskID.Index]));
+			GameThreadTaskList.Push(const_cast<FScheduledTask*>(Task));
 			GameThreadSignal->Trigger();
 		}
 		else if (OptRunInlineIndex && *OptRunInlineIndex == INDEX_NONE)
 		{
-			*OptRunInlineIndex = TaskID.Index;
+			const int32 TaskIndex = (Task - Tasks.GetData());
+			*OptRunInlineIndex = TaskIndex;
 		}
 		else if (GameThreadTaskList.IsEmpty())
 		{
-			GameThreadTaskList.Push(const_cast<FScheduledTask*>(&Tasks[TaskID.Index]));
+			GameThreadTaskList.Push(const_cast<FScheduledTask*>(Task));
 			GameThreadSignal->Trigger();
 		}
 		else
 		{
-			UE::Tasks::Launch(TEXT("MovieSceneTask"), [this, Index = TaskID.Index](){
-				this->Tasks[Index].Run(this, FTaskExecutionFlags());
+			UE::Tasks::Launch(TEXT("MovieSceneTask"), [this, Task](){
+				Task->Run(this, FTaskExecutionFlags());
 			}, UE::Tasks::ETaskPriority::High);
 		}
 	}
@@ -678,7 +721,6 @@ void FEntitySystemScheduler::BeginConstruction()
 	SystemSerialIncrement = EntityManager->GetSystemSerial();
 
 	Tasks.Reset();
-	PreLockedComponentData.Reset();
 	InitialTasks = FTaskBitSet();
 }
 
@@ -715,7 +757,6 @@ void FEntitySystemScheduler::EndConstruction()
 	}
 
 	Tasks.Shrink();
-	PreLockedComponentData.Shrink();
 
 	AllPrerequisites.Empty();
 	ComponentWriteDepedenciesByAllocation.Empty();
@@ -727,7 +768,7 @@ void FEntitySystemScheduler::EndConstruction()
 	{
 		FScheduledTask& Task = Tasks[Index];
 		Task.WaitCount.Exchange(ThreadingModel, Task.NumPrerequisites);
-		Task.ChildCompleteCount.Exchange(ThreadingModel, Task.ChildTasks.CountSetBits());
+		Task.ChildCompleteCount.Exchange(ThreadingModel, Task.NumChildren);
 
 		if (Task.NumPrerequisites == 0)
 		{
@@ -768,13 +809,14 @@ FString FEntitySystemScheduler::ToString() const
 		SanitizedName.ReplaceCharInline('<', ' ');
 		SanitizedName.ReplaceCharInline('>', ' ');
 
-		const int32 NumChildren = Task.ChildTasks.CountSetBits();
-		if (NumChildren != 0)
+		if (Task.NumChildren != 0)
 		{
 			ParentTasks[Index] = true;
 			GraphString.Appendf(TEXT("\tsubgraph cluster_%d{ \n\t label=\"Parent Task %d: %s\";\n"), Index, Index, *SanitizedName);
 			GraphString.Appendf(TEXT("\t\ttask_%d[label=\"[All Children]\" style=invis];\n"), Index);
-			for (int32 ChildIndex : Task.ChildTasks)
+
+			const int32 FirstChild = Index+1;
+			for (int32 ChildIndex = FirstChild; ChildIndex < FirstChild + Task.NumChildren; ++ChildIndex)
 			{
 				ChildTasks[ChildIndex] = true;
 				GraphString.Appendf(TEXT("\t\ttask_%d;\n"), ChildIndex);

@@ -229,7 +229,7 @@ private:
 	private:
 
 		/* Accumulator sparse bitset of types that are implemented on the type that Generate was called with */
-		MovieScene::TSparseBitSet<uint32> TypeMask;
+		MovieScene::TFixedSparseBitSet<uint32> TypeMask;
 		/* Typeoffsets from T to the ptr for each type within TypeMask */
 		TArray<int16> StaticTypeOffsets;
 	};
@@ -239,7 +239,7 @@ private:
 	/** Ptr to the static type offsets allocated at the end of this struct. Size = NumStaticTypes */
 	int16* StaticTypeOffsets;
 	/** Fixed sparse bitset of types that this table contains. Storage is allocated at the end of this struct. */
-	MovieScene::TSparseBitSet<uint32, MovieScene::TFixedSparseBitSetBucketStorage<uint8>> TypeMask;
+	MovieScene::TFixedSparseBitSet<uint32, MovieScene::TFixedSparseBitSetBucketStorage<uint8>> TypeMask;
 	/** The number of static types implemented within this type table. */
 	uint32 NumStaticTypes;
 	/** Unique static type ID for this type. */

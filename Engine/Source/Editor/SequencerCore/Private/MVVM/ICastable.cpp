@@ -58,7 +58,7 @@ FCastableTypeTable* FCastableTypeTable::FCastableTypeTableGenerator::Commit(uint
 	// There are 2 sets of data that live on the end of the struct: the sparse bitset buckets, and the type offsets.
 	// Its layout in memory looks like this:
 	//	|												sizeof(FCastableTypeTable)										|		sizeof(uint16)*NumStaticTypes		|		sizeof(uint16)*TypeMask.NumBuckets()	|
-	//	|		int16*			|		TSparseBitSet		|		uint32		|		uint32		|		FName		|			uint16[NumStaticTypes]			|		uint16[TypeMask.NumBuckets()]			|
+	//	|		int16*			|	  TFixedSparseBitSet	|		uint32		|		uint32		|		FName		|			uint16[NumStaticTypes]			|		uint16[TypeMask.NumBuckets()]			|
 	//	|	StaticTypeOffsets	|		  TypeMask			|	NumStaticTypes	|	ThisTypeID		|	ThisTypeName	|											|		 										|
 	//				\_________________________\________________________________________________________________________/										   /
 	//										   \______________________________________________TypeMask.Buckets.Storage____________________________________________/

@@ -16,8 +16,10 @@ template<typename T>
 struct TFixedSparseBitSetBucketStorage;
 
 template<typename HashType, typename BucketStorage = TDynamicSparseBitSetBucketStorage<uint8, 4>>
-struct TSparseBitSet;
+struct TFixedSparseBitSet;
 
+template<typename HashType, typename BucketStorage = TDynamicSparseBitSetBucketStorage<uint8, 4>>
+struct TDynamicSparseBitSet;
 
 enum class ESparseBitSetBitResult
 {
@@ -74,33 +76,33 @@ namespace Private
  * This container is specialized for relatively large bitfields that have small numbers of set bits (ie, needles in haystacks) as they will provide the best memory vs CPU tradeoffs.
  */
 template<typename HashType, typename BucketStorage>
-struct TSparseBitSet
+struct TFixedSparseBitSet
 {
 	using BucketType = typename BucketStorage::BucketType;
 	static constexpr uint32 HashSize    = sizeof(HashType)*8;
 	static constexpr uint32 BucketSize  = sizeof(typename BucketStorage::BucketType)*8;
 	static constexpr uint32 MaxNumBits  = HashSize * BucketSize;
 
-	explicit TSparseBitSet()
+	explicit TFixedSparseBitSet()
 		: BucketHash(0)
 	{}
 
 	template<typename ...StorageArgs>
-	explicit TSparseBitSet(StorageArgs&& ...Storage)
+	explicit TFixedSparseBitSet(StorageArgs&& ...Storage)
 		: Buckets(Forward<StorageArgs>(Storage)...)
 		, BucketHash(0)
 	{}
 
-	TSparseBitSet(const TSparseBitSet&) = default;
-	TSparseBitSet& operator=(const TSparseBitSet&) = default;
+	TFixedSparseBitSet(const TFixedSparseBitSet&) = default;
+	TFixedSparseBitSet& operator=(const TFixedSparseBitSet&) = default;
 
-	TSparseBitSet(TSparseBitSet&&) = default;
-	TSparseBitSet& operator=(TSparseBitSet&&) = default;
+	TFixedSparseBitSet(TFixedSparseBitSet&&) = default;
+	TFixedSparseBitSet& operator=(TFixedSparseBitSet&&) = default;
 
 	template<typename OtherHashType, typename OtherStorageType>
-	void CopyTo(TSparseBitSet<OtherHashType, OtherStorageType>& Other) const
+	void CopyTo(TFixedSparseBitSet<OtherHashType, OtherStorageType>& Other) const
 	{
-		static_assert(TSparseBitSet<OtherHashType, OtherStorageType>::BucketSize == BucketSize, "Cannot copy sparse bitsets of different bucket sizes");
+		static_assert(TFixedSparseBitSet<OtherHashType, OtherStorageType>::BucketSize == BucketSize, "Cannot copy sparse bitsets of different bucket sizes");
 
 		// Copy the buckets
 		const uint32 NumBuckets = FMath::CountBits(Other.BucketHash);
@@ -110,9 +112,9 @@ struct TSparseBitSet
 
 	/** Copy this bitset to another without resizing the destination's bucket storage. Bucket storage must be >= this size. */
 	template<typename OtherHashType, typename OtherStorageType>
-	void CopyToUnsafe(TSparseBitSet<OtherHashType, OtherStorageType>& Other, uint32 OtherBucketCapacity) const
+	void CopyToUnsafe(TFixedSparseBitSet<OtherHashType, OtherStorageType>& Other, uint32 OtherBucketCapacity) const
 	{
-		static_assert(TSparseBitSet<OtherHashType, OtherStorageType>::BucketSize == BucketSize, "Cannot copy sparse bitsets of different bucket sizes");
+		static_assert(TFixedSparseBitSet<OtherHashType, OtherStorageType>::BucketSize == BucketSize, "Cannot copy sparse bitsets of different bucket sizes");
 
 		const uint32 ThisNumBuckets = this->NumBuckets();
 		checkf(OtherBucketCapacity >= ThisNumBuckets, TEXT("Attempting to copy a sparse bitset without enough capacity in the destination (%d, required %d)"), OtherBucketCapacity, ThisNumBuckets);
@@ -124,7 +126,7 @@ struct TSparseBitSet
 		FMemory::Memcpy(Other.Buckets.GetData(), this->Buckets.Storage.GetData(), sizeof(typename BucketStorage::BucketType)*ThisNumBuckets);
 	}
 
-	TSparseBitSet& operator|=(const TSparseBitSet& Other)
+	TFixedSparseBitSet& operator|=(const TFixedSparseBitSet& Other)
 	{
 		using namespace Private;
 
@@ -274,7 +276,15 @@ struct TSparseBitSet
 
 	struct FIterator
 	{
-		static FIterator Begin(const TSparseBitSet<HashType, BucketStorage>* InBitSet)
+		FIterator()
+			: BitSet(nullptr)
+			, BucketBitIndex(0)
+			, IndexWithinBucket(0)
+			, CurrentBucket(0)
+		{
+		}
+
+		static FIterator Begin(const TFixedSparseBitSet<HashType, BucketStorage>* InBitSet)
 		{
 			FIterator It;
 			It.BitSet = InBitSet;
@@ -293,7 +303,7 @@ struct TSparseBitSet
 			}
 			return It;
 		}
-		static FIterator End(const TSparseBitSet<HashType, BucketStorage>* InBitSet)
+		static FIterator End(const TFixedSparseBitSet<HashType, BucketStorage>* InBitSet)
 		{
 			FIterator It;
 			It.BitSet = InBitSet;
@@ -307,10 +317,14 @@ struct TSparseBitSet
 		{
 			using namespace Private;
 
-			CurrentBucket &= ~(BucketType(1u)<<IndexWithinBucket);
-			IndexWithinBucket = CountTrailingZeros(CurrentBucket);
+			// Clear the lowest 1 bit
+			CurrentBucket = CurrentBucket & (CurrentBucket - 1);
 
-			if (IndexWithinBucket == BucketSize || CurrentBucket == 0)
+			if (CurrentBucket != 0)
+			{
+				IndexWithinBucket = CountTrailingZeros(CurrentBucket);
+			}
+			else
 			{
 				// If this was the last bit, reset the iterator to end()
 				if (BucketBitIndex == HashSize-1)
@@ -347,31 +361,30 @@ struct TSparseBitSet
 			return BucketBitIndex < HashSize;
 		}
 
-		friend bool operator==(FIterator A, FIterator B)
+		friend bool operator==(const FIterator& A, const FIterator& B)
 		{
 			return A.BitSet == B.BitSet && A.BucketBitIndex == B.BucketBitIndex && A.IndexWithinBucket == B.IndexWithinBucket;
 		}
-		friend bool operator!=(FIterator A, FIterator B)
+		friend bool operator!=(const FIterator& A, const FIterator& B)
 		{
 			return !(A == B);
 		}
 private:
-		FIterator() = default;
 
-		const TSparseBitSet<HashType, BucketStorage>* BitSet;
+		const TFixedSparseBitSet<HashType, BucketStorage>* BitSet;
 		uint8 BucketBitIndex;
 		uint8 IndexWithinBucket;
 
 		BucketType CurrentBucket;
 	};
 
-	friend FIterator begin(const TSparseBitSet<HashType, BucketStorage>& In) { return FIterator::Begin(&In); }
-	friend FIterator end(const TSparseBitSet<HashType, BucketStorage>& In)   { return FIterator::End(&In); }
+	friend FIterator begin(const TFixedSparseBitSet<HashType, BucketStorage>& In) { return FIterator::Begin(&In); }
+	friend FIterator end(const TFixedSparseBitSet<HashType, BucketStorage>& In)   { return FIterator::End(&In); }
 
 private:
 
 	template<typename, typename>
-	friend struct TSparseBitSet;
+	friend struct TFixedSparseBitSet;
 
 	FORCEINLINE void CheckIndex(uint32 BitIndex) const
 	{
@@ -462,6 +475,265 @@ struct TFixedSparseBitSetBucketStorage
 
 	BucketType& Get(int32 Index)       { return Storage[Index]; }
 	BucketType  Get(int32 Index) const { return Storage[Index]; }
+};
+
+/**
+ * NOTE: This class is currently considered internal only, and should only be used by engine code.
+ * A dynamically sized sparse bitset comprising multiple TFixedSparseBitSets.
+ * 
+ * In theory this class supports the full integer range, it is optimized for small numbers of set bits within a large range, ideally when they occupy the same adjacent space.
+ */
+template<typename HashType, typename BucketStorage>
+struct TDynamicSparseBitSet
+{
+	/**
+	 * Get the maximum number of bits that this bitset supports
+	 */
+	uint32 GetMaxNumBits() const
+	{
+		return MAX_uint32;
+	}
+
+
+	/**
+	 * Set the bit at the specified index.
+	 * Any bits between Num and BitIndex will be considered 0.
+	 *
+	 * @return true if the bit was previously considered 0 and is now set, false if it was already set.
+	 */
+	ESparseBitSetBitResult SetBit(uint32 Bit)
+	{
+		const uint32 Bucket = Bit / NumBitsInBucket;
+
+		Bit -= Bucket*NumBitsInBucket;
+
+		FEntry* EntrPtr = Entries.GetData();
+
+		const int32 Num = Entries.Num();
+		for (int32 EntryIndex = 0; EntryIndex < Num; ++EntryIndex)
+		{
+			if (EntrPtr[EntryIndex].Offset == Bucket)
+			{
+				return EntrPtr[EntryIndex].Bits.SetBit(Bit);
+			}
+			else if (EntrPtr[EntryIndex].Offset > Bucket)
+			{
+				Entries.InsertUninitialized(EntryIndex);
+				new(&Entries[EntryIndex]) FEntry(Bucket, Bit);
+				return ESparseBitSetBitResult::NewlySet;
+			}
+		}
+
+		Entries.Emplace(Bucket, Bit);
+		return ESparseBitSetBitResult::NewlySet;
+	}
+
+
+	/**
+	 * Check whether this container has any bits set
+	 */
+	bool IsEmpty() const
+	{
+		return Entries.Num() == 0;
+	}
+
+
+	/**
+	 * Check whether the specified bit index is set
+	 */
+	bool IsBitSet(uint32 Bit) const
+	{
+		const uint32 Bucket = Bit / NumBitsInBucket;
+
+		const FEntry* EntrPtr = Entries.GetData();
+
+		const int32 Num = Entries.Num();
+		for (int32 EntryIndex = 0; EntryIndex < Num; ++EntryIndex)
+		{
+			if (EntrPtr[EntryIndex].Offset == Bucket)
+			{
+				return EntrPtr[EntryIndex].Bits.IsBitSet(Bit);
+			}
+			if (EntrPtr[EntryIndex].Offset > Bucket)
+			{
+				return false;
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * Count the total number of set bits in this container
+	 */
+	uint32 CountSetBits() const
+	{
+		uint32 SetBits = 0;
+		for (const FEntry& Entry : Entries)
+		{
+			SetBits += Entry.Bits.CountSetBits();
+		}
+		return SetBits;
+	}
+
+
+	TDynamicSparseBitSet<HashType, BucketStorage>& operator|=(const TDynamicSparseBitSet<HashType, BucketStorage>& Other)
+	{
+		if (Other.Entries.Num() == 0)
+		{
+			return *this;
+		}
+
+		if (Entries.Num() == 0)
+		{
+			*this = Other;
+			return *this;
+		}
+
+
+		int32 ThisIndex = 0;
+		int32 OtherIndex = 0;
+
+		while (OtherIndex < Other.Entries.Num() && Other.Entries[OtherIndex].Offset < Entries[0].Offset)
+		{
+			++OtherIndex;
+		}
+
+		if (OtherIndex > 0)
+		{
+			Entries.Insert(Other.Entries.GetData(), OtherIndex, 0);
+		}
+
+		while (OtherIndex < Other.Entries.Num() && ThisIndex < Entries.Num())
+		{
+			if (Other.Entries[OtherIndex].Offset < Entries[ThisIndex].Offset)
+			{
+				Entries.Insert(Other.Entries[OtherIndex], ThisIndex);
+				++OtherIndex;
+			}
+			else if (Other.Entries[OtherIndex].Offset == Entries[ThisIndex].Offset)
+			{
+				Entries[ThisIndex].Bits |= Other.Entries[OtherIndex].Bits;
+				++OtherIndex;
+				++ThisIndex;
+			}
+			else
+			{
+				++ThisIndex;
+			}
+		}
+
+		return *this;
+	}
+
+
+private:
+
+	using FBucketBitSet = TFixedSparseBitSet<HashType, BucketStorage>;
+
+	static constexpr uint32 NumBitsInBucket = FBucketBitSet::MaxNumBits;
+
+	struct FEntry
+	{
+		FEntry(uint32 InOffset)
+			: Offset(InOffset)
+		{
+		}
+		FEntry(uint32 InOffset, uint32 InBit)
+			: Offset(InOffset)
+		{
+			checkSlow(InBit < FBucketBitSet::MaxNumBits);
+			Bits.SetBit(InBit);
+		}
+
+		FBucketBitSet Bits;
+		uint32 Offset;
+	};
+
+public:
+
+	struct FIterator
+	{
+		static FIterator Begin(const TDynamicSparseBitSet<HashType, BucketStorage>* InBitSet)
+		{
+			FIterator It;
+			It.Entries = InBitSet->Entries.GetData();
+			It.NumEntries = InBitSet->Entries.Num();
+			It.EntryIndex = 0;
+			It.CurrentOffsetInBits = 0;
+
+			if (It.NumEntries != 0)
+			{
+				It.CurrentOffsetInBits = It.Entries[0].Offset * NumBitsInBucket;
+				It.BucketIt = BucketIterator::Begin(&It.Entries[0].Bits);
+			}
+			return It;
+		}
+		static FIterator End(const TDynamicSparseBitSet<HashType, BucketStorage>* InBitSet)
+		{
+			FIterator It;
+			It.Entries = InBitSet->Entries.GetData();
+			It.NumEntries = InBitSet->Entries.Num();
+			It.EntryIndex = It.NumEntries;
+			It.CurrentOffsetInBits = 0;
+			return It;
+		}
+
+		void operator++()
+		{
+			using namespace Private;
+
+			++BucketIt;
+			if (!BucketIt)
+			{
+				++EntryIndex;
+				if (EntryIndex < NumEntries)
+				{
+					CurrentOffsetInBits = Entries[EntryIndex].Offset * NumBitsInBucket;
+					BucketIt = BucketIterator::Begin(&Entries[EntryIndex].Bits);
+				}
+				else
+				{
+					CurrentOffsetInBits = 0;
+					BucketIt = BucketIterator();
+				}
+			}
+		}
+
+		int32 operator*() const
+		{
+			return CurrentOffsetInBits + *BucketIt;
+		}
+
+		explicit operator bool() const
+		{
+			return EntryIndex < NumEntries;
+		}
+
+		friend bool operator==(const FIterator& A, const FIterator& B)
+		{
+			return A.Entries == B.Entries && A.EntryIndex == B.EntryIndex && A.BucketIt == B.BucketIt;
+		}
+		friend bool operator!=(const FIterator& A, const FIterator& B)
+		{
+			return !(A == B);
+		}
+private:
+		FIterator() = default;
+
+		using BucketIterator = TFixedSparseBitSet<HashType, BucketStorage>::FIterator;
+
+		const typename TDynamicSparseBitSet<HashType, BucketStorage>::FEntry* Entries;
+		BucketIterator BucketIt;
+		int32 NumEntries;
+		int32 EntryIndex;
+		int32 CurrentOffsetInBits;
+	};
+
+	friend FIterator begin(const TDynamicSparseBitSet<HashType, BucketStorage>& In) { return FIterator::Begin(&In); }
+	friend FIterator end(const TDynamicSparseBitSet<HashType, BucketStorage>& In)   { return FIterator::End(&In); }
+
+	TArray<FEntry> Entries;
 };
 
 } // namespace UE::MovieScene
