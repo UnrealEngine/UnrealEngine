@@ -802,6 +802,9 @@ static FTransform GetTransformForBoneRelativeToIndex(UAnimSequence* AnimSequence
 	UE::Anim::FStackAttributeContainer TempAttributes;
 	FAnimationPoseData AnimationPoseData(OutPose, OutCurve, TempAttributes);
 	FAnimExtractContext ExtractionContext(Seconds, false);
+#if WITH_EDITOR
+	ExtractionContext.bIgnoreRootLock = true;
+#endif
 	AnimSequence->GetAnimationPose(AnimationPoseData, ExtractionContext);
 	int32 MeshIndex = AnimationPoseData.GetPose().GetBoneContainer().GetPoseBoneIndexForBoneName(InBoneName);
 	if (MeshIndex != INDEX_NONE)
