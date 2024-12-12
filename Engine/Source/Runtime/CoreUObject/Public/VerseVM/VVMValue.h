@@ -167,7 +167,7 @@ struct VValue
 	template <typename ObjectType>
 	ObjectType* DynamicCast() const;
 
-	bool IsUObject() const { return (EncodedBits & NonCellTagMask) == UObjectTag; }
+	bool IsUObject() const { return (EncodedBits & UObjectTagMask) == UObjectTag; }
 	UObject* AsUObject() const
 	{
 		checkSlow(IsUObject());
@@ -301,12 +301,12 @@ public:
 	// 0b0000... Cell
 	// 0b0001... Placeholder
 	// 0b0010... Root
-	// 0b0011... UObject
+	// 0bX011... UObject
 	// 0b0100... char8
 	// 0b0101... char32
 	// 0b0110... unused
 	// 0b0111... unused
-	// 0b1XXX... unused
+	// 0b1XXX... unused (except for 0xb1011)
 
 	// VValue assumes a 48-bit address space for pointers.
 
@@ -322,7 +322,8 @@ public:
 
 	// Non-number related constants
 	static constexpr uint64 NumLowerEncodingBits = 4;
-	static constexpr uint64 NonCellTagMask = NumberTagMask | 0xfull; // Used for Placeholder, Root, UObject
+	static constexpr uint64 NonCellTagMask = NumberTagMask | 0xfull; // Used for Placeholder, Root
+	static constexpr uint64 UObjectTagMask = NumberTagMask | 0x7ull; // Used for UObject
 	static constexpr uint64 PlaceholderTag = 0x1ull;
 	static constexpr uint64 RootTag = 0x2ull;
 	static constexpr uint64 UObjectTag = 0x3ull;
