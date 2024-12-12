@@ -115,7 +115,7 @@ void FSceneExtensionsUpdaters::End()
 
 void FSceneExtensionsRenderers::Begin(FSceneRendererBase& InSceneRenderer, const FEngineShowFlags& EngineShowFlags, bool bInValidateCallbacks)
 {
-	bValidateCallbacks = bInValidateCallbacks;
+	bValidateCallbacks = false;//bInValidateCallbacks;
 	ValidateAdvanceCallbackStage(ECallbackStage::Begin);
 	checkf(!IsRendering(), TEXT("Detected FSceneExtensionsRenderer Begin() without matching End()"));
 

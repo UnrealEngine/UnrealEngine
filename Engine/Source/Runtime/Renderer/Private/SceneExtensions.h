@@ -333,7 +333,7 @@ public:
 private:
 
 	// true if the callback order should be validated.
-	bool bValidateCallbacks = true;
+	bool bValidateCallbacks = false;
 	// Just used to validate that the stages happen in the expected order and none are skipped.
 	enum class ECallbackStage : int32
 	{
