@@ -23,6 +23,7 @@
 #include "Misc/ScopeRWLock.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/CoreDelegates.h"
+#include "Misc/PackageName.h"
 #include "StructUtils/PropertyBag.h"
 #include "Utils.h"
 
@@ -3087,4 +3088,13 @@ TEST_CASE("UECore.CoreRedirects")
 			REQUIRE(FCoreRedirects::GetRedirectedName(ECoreRedirectFlags::Type_Package, From) == From);
 		}
 	}
+}
+
+TEST_CASE("UECore.PackageName")
+{
+	AutoRTFM::Testing::Commit([&]
+	{
+		FPackagePath Path = FPackagePath::FromLocalPath(FString("/Fake/Package/Path.lol"));
+		REQUIRE(FPackageName::EPackageLocationFilter::None == FPackageName::DoesPackageExistEx(Path, FPackageName::EPackageLocationFilter::IoDispatcher));
+	});
 }
