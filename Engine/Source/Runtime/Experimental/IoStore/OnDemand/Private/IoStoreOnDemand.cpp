@@ -529,7 +529,6 @@ void FIoStoreOnDemandModule::StartupModule()
 	if (FIoStatus Status = GOnDemandIoStore->Initialize(); !Status.IsOk())
 	{
 		UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to initialize I/O store on demand, reason '%s'"), *Status.ToString());
-		GOnDemandIoStore.Reset();
 		return;
 	}
 

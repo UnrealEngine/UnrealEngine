@@ -374,13 +374,13 @@ TIoStatusOr<FOnDemandInstallCacheConfig> TryParseInstallCacheConfig(const TCHAR*
 #endif
 	if (bUseInstallCache == false)
 	{
-		FIoStatus Status = FIoStatusBuilder(EIoErrorCode::InvalidParameter) << TEXT("Disabled");
+		FIoStatus Status = FIoStatusBuilder(EIoErrorCode::Disabled) << TEXT("Disabled");
 		return Status;
 	}
 
 	if (FPaths::HasProjectPersistentDownloadDir() == false)
 	{
-		FIoStatus Status = FIoStatusBuilder(EIoErrorCode::InvalidParameter) << TEXT("Persistent storage not configured");
+		FIoStatus Status = FIoStatusBuilder(EIoErrorCode::Disabled) << TEXT("Persistent storage not configured");
 		return Status;
 	}
 
