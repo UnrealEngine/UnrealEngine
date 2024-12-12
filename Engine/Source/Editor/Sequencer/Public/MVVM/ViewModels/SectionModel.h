@@ -20,6 +20,7 @@
 
 class ISequencerSection;
 class UMovieSceneSection;
+struct FMovieSceneChannelProxy;
 
 namespace UE
 {
@@ -90,6 +91,18 @@ public:
 	int32 GetPreRollFrames() const;
 	int32 GetPostRollFrames() const;
 
+	/** Returns whether this section model needs to be rebuilt, ie. the channel proxy is no longer valid */
+	bool NeedsLayout() const
+	{
+		return !PreviousLayoutChannelProxy.Pin().IsValid();
+	}
+
+	/** Set the channel proxy that was most recently used to layout this section model */
+	void SetLayoutChannelProxy(TWeakPtr<FMovieSceneChannelProxy> InPreviousLayoutChannelProxy)
+	{
+		PreviousLayoutChannelProxy = InPreviousLayoutChannelProxy;
+	}
+
 public:
 
 	/*~ ILayerBarExtension Interface */
@@ -139,6 +152,8 @@ private:
 	TWeakObjectPtr<UMovieSceneSection> WeakSection;
 	TRange<FFrameNumber> SectionRange;
 	TRange<FFrameNumber> LayerBarRange;
+
+	TWeakPtr<FMovieSceneChannelProxy> PreviousLayoutChannelProxy;
 };
 
 struct FOverlappingSections
