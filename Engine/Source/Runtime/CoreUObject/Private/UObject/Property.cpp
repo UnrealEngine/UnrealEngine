@@ -2247,6 +2247,54 @@ const TCHAR* FProperty::ImportSingleProperty( const TCHAR* Str, void* DestData, 
 						Str = Result;
 					}
 				}
+				else if (FEnumProperty* const EnumProperty = ExactCastField<FEnumProperty>(Property))
+				{
+					//We need to support the case where a bitmask enum is surrounded by Quotes. Non-struct properties
+					//remove quotes before passing to ImportText, so we do the same here by checking for a leading
+					//quote, and then consuming the closing quote after importing the enum property string
+
+					if (Index == INDEX_NONE)
+					{
+						Index = 0;
+					}
+
+					SkipWhitespace(Str);
+					
+					bool bQuoteToBeConsumed = false;
+					if (*Str == TCHAR('"'))
+					{
+						Str++;
+						bQuoteToBeConsumed = true;
+					}
+
+					const TCHAR* Result = ImportText(Str, Property, Property->ContainerPtrToValuePtr<void>(DestData, Index));
+
+#if WITH_EDITORONLY_DATA
+					UE::FInitializedPropertyValueState(ObjectStruct, DestData).Set(Property, Index);
+#endif
+
+					// in the failure case, don't return NULL so the caller can potentially skip less and get values further in the string
+					if (Result != nullptr)
+					{
+						if (bQuoteToBeConsumed)
+						{
+							SkipWhitespace(Result);
+							if (*Result == TCHAR('"'))
+							{
+								Str = Result + 1;
+							}
+							else
+							{
+								Warn->Logf(ELogVerbosity::Warning, TEXT("Property delineated by quotes is missing ending quote: %s"), Start);
+								Str = Result;
+							}
+						}
+						else
+						{
+							Str = Result;
+						}
+					}
+				}
 				else
 				{
 					if (Index == INDEX_NONE)
