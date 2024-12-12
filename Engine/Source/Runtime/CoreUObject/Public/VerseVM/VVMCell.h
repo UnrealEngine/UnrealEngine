@@ -75,10 +75,10 @@ struct VCell
 	COREUOBJECT_API VValue Melt(FAllocationContext Context);
 	COREUOBJECT_API VValue Freeze(FAllocationContext Context);
 	COREUOBJECT_API bool Subsumes(FAllocationContext Context, VValue);
-	void VisitMembers(FAllocationContext Context, FDebuggerVisitor& Visitor);
+	COREUOBJECT_API void VisitMembers(FAllocationContext Context, FDebuggerVisitor& Visitor);
 	COREUOBJECT_API void AppendToString(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth = 0);
 	COREUOBJECT_API FUtf8String ToString(FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth = 0);
-	void Serialize(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
+	COREUOBJECT_API void Serialize(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
 
 	bool IsDeeplyMutable() const { return Misc2 & DeeplyMutableTag; }
 	bool SetIsDeeplyMutable() { return Misc2 |= DeeplyMutableTag; }
@@ -142,10 +142,10 @@ protected:
 	COREUOBJECT_API bool SubsumesImpl(FAllocationContext, VValue);
 
 	// Override this if your cell has members that should be visible in the debugger.
-	void VisitMembersImpl(FAllocationContext, FDebuggerVisitor&);
+	COREUOBJECT_API void VisitMembersImpl(FAllocationContext, FDebuggerVisitor&);
 
 	// Override this to customize how your cell is displayed, in the debugger and elsewhere.
-	void AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth);
+	COREUOBJECT_API void AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth);
 
 	// Override these if your cell is serializable. SerializeLayout should serialize just enough to
 	// allocate a deserialized cell - for example, the length of a trailing array. SerializeImpl
@@ -157,7 +157,7 @@ protected:
 		V_DIE("VCell subtype without `SerializeLayout` override called!");
 	}
 
-	void SerializeImpl(FAllocationContext, FStructuredArchiveVisitor&);
+	COREUOBJECT_API void SerializeImpl(FAllocationContext, FStructuredArchiveVisitor&);
 
 	static constexpr bool SerializeCycles = true;
 
