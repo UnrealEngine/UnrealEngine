@@ -7,23 +7,23 @@
 #include "CoreTypes.h"
 #include "VVMValue.h"
 
-#define V_RETURN(Value)                   \
-	return                                \
-	{                                     \
-		::Verse::FOpResult::Return, Value \
+#define V_RETURN(...)                             \
+	return                                        \
+	{                                             \
+		::Verse::FOpResult::Return, (__VA_ARGS__) \
 	}
-#define V_REQUIRE_CONCRETE(Value)                  \
-	if ((Value).IsPlaceholder())                   \
-	{                                              \
-		return {::Verse::FOpResult::Block, Value}; \
+#define V_REQUIRE_CONCRETE(...)                                                          \
+	if (VValue MaybePlaceholderVal = (__VA_ARGS__); MaybePlaceholderVal.IsPlaceholder()) \
+	{                                                                                    \
+		return {::Verse::FOpResult::Block, MaybePlaceholderVal};                         \
 	}
-#define V_FAIL_IF(Condition)               \
-	if (Condition)                         \
+#define V_FAIL_IF(...)                     \
+	if (__VA_ARGS__)                       \
 	{                                      \
 		return {::Verse::FOpResult::Fail}; \
 	}
-#define V_FAIL_UNLESS(Condition)           \
-	if (!(Condition))                      \
+#define V_FAIL_UNLESS(...)                 \
+	if (!(__VA_ARGS__))                    \
 	{                                      \
 		return {::Verse::FOpResult::Fail}; \
 	}
