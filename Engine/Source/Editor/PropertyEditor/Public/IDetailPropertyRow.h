@@ -15,6 +15,14 @@ class IDetailDragDropHandler;
 DECLARE_DELEGATE_RetVal_OneParam(bool, FIsResetToDefaultVisible, TSharedPtr<IPropertyHandle> /* PropertyHandle */);
 DECLARE_DELEGATE_OneParam(FResetToDefaultHandler, TSharedPtr<IPropertyHandle> /* PropertyHandle*/);
 
+enum class ECustomEditConditionMode : uint8
+{
+	/** The custom edit condition overrides the edit condition set directly on the property (if any). Only the custom edit condition must evaluate to true for the property to be editable. */
+	Override,
+	/** The custom edit condition merges with the existing edit condition set directly on the property (if any). Both edit conditions must evaluate to true for the property to be editable. */
+	Merge,
+};
+
 /**
  * Structure describing the delegates needed to override the behavior of reset to default in detail properties
  */
@@ -204,8 +212,9 @@ public:
 	 *
 	 * @param EditConditionValue			Attribute for the value of the edit condition (true indicates that the edit condition passes)
 	 * @param OnEditConditionValueChanged	Delegate called when the edit condition value changes
+	 * @param EditConditionMode				Should this custom edit condition override or merge with the existing edit condition of the property (if any)?
 	 */
-	virtual IDetailPropertyRow& EditCondition( TAttribute<bool> EditConditionValue, FOnBooleanValueChanged OnEditConditionValueChanged ) = 0;
+	virtual IDetailPropertyRow& EditCondition( TAttribute<bool> EditConditionValue, FOnBooleanValueChanged OnEditConditionValueChanged, ECustomEditConditionMode EditConditionMode = ECustomEditConditionMode::Override ) = 0;
 
 	/**
 	 * Sets whether or not the edit condition for this property should affect its visibility.  If the edit condition fails, the property will be hidden outright.

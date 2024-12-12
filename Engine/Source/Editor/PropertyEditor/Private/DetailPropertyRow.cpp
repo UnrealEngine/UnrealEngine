@@ -154,10 +154,11 @@ IDetailPropertyRow& FDetailPropertyRow::ShowPropertyButtons( bool bInShowPropert
 	return *this;
 }
 
-IDetailPropertyRow& FDetailPropertyRow::EditCondition( TAttribute<bool> EditConditionValue, FOnBooleanValueChanged OnEditConditionValueChanged )
+IDetailPropertyRow& FDetailPropertyRow::EditCondition( TAttribute<bool> EditConditionValue, FOnBooleanValueChanged OnEditConditionValueChanged, ECustomEditConditionMode EditConditionMode )
 {
 	CustomEditConditionValue = EditConditionValue;
 	CustomEditConditionValueChanged = OnEditConditionValueChanged;
+	CustomEditConditionMode = EditConditionMode;
 	return *this;
 }
 
@@ -876,20 +877,28 @@ bool FDetailPropertyRow::GetEnabledState() const
 
 bool FDetailPropertyRow::IsEditConditionMet() const
 {
+	bool bIsEditConditionMet = true;
+
 	if (HasEditCondition())
 	{
 		if (CustomEditConditionValue.IsSet())
 		{
-			return CustomEditConditionValue.Get();
+			bIsEditConditionMet = bIsEditConditionMet && CustomEditConditionValue.Get();
+			
+			// In override mode, we ship checking the native property edit condition
+			if (CustomEditConditionMode == ECustomEditConditionMode::Override)
+			{
+				return bIsEditConditionMet;
+			}
 		}
-		else if (PropertyEditor.IsValid())
+
+		if (PropertyEditor.IsValid())
 		{
-			return PropertyEditor->IsEditConditionMet();
+			bIsEditConditionMet = bIsEditConditionMet && PropertyEditor->IsEditConditionMet();
 		}
 	}
 
-	// Default to True, matching the default output of FPropertyNode::IsEditConditionMet().
-	return true;
+	return bIsEditConditionMet;
 }
 
 bool FDetailPropertyRow::IsOnlyVisibleWhenEditConditionMet() const
@@ -939,10 +948,10 @@ static void ExecuteCustomEditConditionToggle(bool bValue, FOnBooleanValueChanged
 void FDetailPropertyRow::SetWidgetRowProperties(FDetailWidgetRow& Row) const
 {
 	// set edit condition handlers - use customized if provided
-	TAttribute<bool> EditConditionValue = CustomEditConditionValue;
-	if (!EditConditionValue.IsSet() && PropertyEditor.IsValid())
+	TAttribute<bool> EditConditionValue;
+	if (HasEditCondition())
 	{
-		EditConditionValue = TAttribute<bool>(PropertyEditor.ToSharedRef(), &FPropertyEditor::IsEditConditionMet);
+		EditConditionValue = TAttribute<bool>::CreateSP(this, &FDetailPropertyRow::IsEditConditionMet);
 	}
 
 	FOnBooleanValueChanged OnEditConditionValueChanged;

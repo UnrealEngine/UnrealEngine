@@ -30,7 +30,7 @@ public:
 	virtual IDetailPropertyRow& DisplayName( const FText& InDisplayName ) override;
 	virtual IDetailPropertyRow& ToolTip( const FText& InToolTip ) override;
 	virtual IDetailPropertyRow& ShowPropertyButtons( bool bInShowPropertyButtons ) override;
-	virtual IDetailPropertyRow& EditCondition( TAttribute<bool> EditConditionValue, FOnBooleanValueChanged OnEditConditionValueChanged ) override;
+	virtual IDetailPropertyRow& EditCondition( TAttribute<bool> EditConditionValue, FOnBooleanValueChanged OnEditConditionValueChanged, ECustomEditConditionMode EditConditionMode = ECustomEditConditionMode::Override ) override;
 	virtual IDetailPropertyRow& EditConditionHides(bool bEditConditionHideValue) override;
 	virtual IDetailPropertyRow& IsEnabled(TAttribute<bool> InIsEnabled) override;
 	virtual IDetailPropertyRow& ShouldAutoExpand(bool bForceExpansion) override;
@@ -234,6 +234,8 @@ private:
 	TAttribute<bool> CustomEditConditionValue;
 	/** User customized edit condition change handler. */
 	FOnBooleanValueChanged CustomEditConditionValueChanged;
+	/** Should this custom edit condition override or merge with the existing edit condition of the property (if any)? */
+	ECustomEditConditionMode CustomEditConditionMode = ECustomEditConditionMode::Override;
 	/** User customized edit condition hides specifier */
 	bool bCustomEditConditionHides = false;
 	/** User customized reset to default */
