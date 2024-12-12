@@ -442,7 +442,7 @@ void FRayTracingDynamicGeometryCollection::AddDynamicMeshBatchForGeometryUpdate(
 
 	if (Geometry.Initializer.TotalPrimitiveCount != UpdateParams.NumTriangles)
 	{
-		check(Geometry.Initializer.Segments.Num() <= 1);
+		checkf(Geometry.Initializer.Segments.Num() <= 1, TEXT("Dynamic ray tracing geometry '%s' has an unexpected number of segments."), *Geometry.Initializer.DebugName.ToString());
 		Geometry.Initializer.TotalPrimitiveCount = UpdateParams.NumTriangles;
 		Geometry.Initializer.Segments.Empty();
 		FRayTracingGeometrySegment Segment;
