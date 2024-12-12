@@ -71,6 +71,17 @@ void ScheduleGPUDebugCrash(FRDGBuilder& GraphBuilder)
 		EnumHasAnyFlags(GRHIGlobals.TriggerGPUCrash, ERequestedGPUCrash::Queue_Compute) ? TEXT("ComputeQueue") : TEXT("DirectQueue"),
 		*CrashTypeString);
 
+	if(EnumHasAnyFlags(GRHIGlobals.TriggerGPUCrash, ERequestedGPUCrash::Type_CmdListCorruption))
+	{ 
+		GraphBuilder.AddPass(
+			RDG_EVENT_NAME("GPUDebugCrashCmdCorruption"),
+			ERDGPassFlags::None,
+			[](FRDGAsyncTask, FRHICommandList& RHICmdList)
+			{
+				RHICmdList.GpuHangCommandListCorruption();
+			});
+	}
+
 	FComputeShaderUtils::AddPass(
 		GraphBuilder,
 		RDG_EVENT_NAME("GPUDebugCrash"),

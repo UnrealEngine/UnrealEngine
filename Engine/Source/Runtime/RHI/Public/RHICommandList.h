@@ -2188,6 +2188,12 @@ FRHICOMMAND_MACRO(FRHICommandSetDepthBounds)
 	RHI_EXECUTE_API void Execute(FRHICommandListBase& CmdList);
 };
 
+FRHICOMMAND_MACRO(FRHIGpuHangCommandListCorruption)
+{
+	FORCEINLINE_DEBUGGABLE FRHIGpuHangCommandListCorruption(){}
+	RHI_EXECUTE_API void Execute(FRHICommandListBase & CmdList);
+};
+
 FRHICOMMAND_MACRO(FRHICommandSetShadingRate)
 {
 	EVRSShadingRate   ShadingRate;
@@ -4163,6 +4169,16 @@ public:
 		ALLOC_COMMAND(FRHICommandSetDepthBounds)(MinDepth, MaxDepth);
 	}
 	
+	FORCEINLINE_DEBUGGABLE void GpuHangCommandListCorruption()
+	{
+		if (Bypass())
+		{
+			GetContext().RHIGpuHangCommandListCorruption();
+			return;
+		}
+		ALLOC_COMMAND(FRHIGpuHangCommandListCorruption)();
+	}
+
 	FORCEINLINE_DEBUGGABLE void SetShadingRate(EVRSShadingRate ShadingRate, EVRSRateCombiner Combiner)
 	{
 #if PLATFORM_SUPPORTS_VARIABLE_RATE_SHADING

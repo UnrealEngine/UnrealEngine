@@ -345,6 +345,12 @@ void FRHICommandSetDepthBounds::Execute(FRHICommandListBase& CmdList)
 	INTERNAL_DECORATOR(RHISetDepthBounds)(MinDepth, MaxDepth);
 }
 
+void FRHIGpuHangCommandListCorruption::Execute(FRHICommandListBase& CmdList)
+{
+	RHISTAT(GpuHangCommandListCorruption);
+	INTERNAL_DECORATOR(RHIGpuHangCommandListCorruption)();
+}
+
 void FRHICommandClearUAVFloat::Execute(FRHICommandListBase& CmdList)
 {
 	RHISTAT(ClearUAV);

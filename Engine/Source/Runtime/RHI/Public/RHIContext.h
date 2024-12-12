@@ -800,6 +800,11 @@ public:
 	*/
 	virtual void RHISetDepthBounds(float MinDepth, float MaxDepth) = 0;
 
+	virtual void RHIGpuHangCommandListCorruption()
+	{
+		/* empty default implementation */
+	}
+
 	virtual void RHISetShadingRate(EVRSShadingRate ShadingRate, EVRSRateCombiner Combiner)
 	{
 		/* empty default implementation */

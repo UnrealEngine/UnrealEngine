@@ -1376,9 +1376,10 @@ enum class ERequestedGPUCrash : uint8
 	Type_PageFault = 1 << 1,
 	Type_PlatformBreak = 1 << 2,
 	Type_Assert = 1 << 3,
+	Type_CmdListCorruption = 1 << 4,
 
-	Queue_Direct = 1 << 4,
-	Queue_Compute = 1 << 5,
+	Queue_Direct = 1 << 5,
+	Queue_Compute = 1 << 6,
 };
 ENUM_CLASS_FLAGS(ERequestedGPUCrash);
 

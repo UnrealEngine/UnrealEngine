@@ -6282,6 +6282,10 @@ bool UEngine::HandleGPUDebugCrashCommand(const TCHAR* Cmd, FOutputDevice& Ar)
 	{
 		GRHIGlobals.TriggerGPUCrash = ERequestedGPUCrash::Type_Assert;
 	}
+	if (FParse::Command(&Cmd, TEXT("cmdlistcorruption")))
+	{
+		GRHIGlobals.TriggerGPUCrash = ERequestedGPUCrash::Type_CmdListCorruption;
+	}
 	if (FParse::Command(&Cmd, TEXT("hang")) || !bSupportsPageFaultsAndPlatformBreak)
 	{
 		if (!bSupportsPageFaultsAndPlatformBreak)
