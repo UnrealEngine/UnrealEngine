@@ -91,6 +91,12 @@ public:
 	UPROPERTY(EditAnywhere, config, Category=Import)
 	bool bReplaceTransformTrack;
 
+	/** When enabled, the current transform origin of the focused sequence will be removed from any imported transforms.
+	 *  If the FBX was exported with a transform origin, this will prevent it from being applied twice.
+	 */
+	UPROPERTY(EditAnywhere, config, Category=Import)
+	bool bCorrectForTransformOrigin;
+	
 	/** Whether to remove keyframes within a tolerance from the imported tracks */
 	UPROPERTY(EditAnywhere, config, Category=Import)
 	bool bReduceKeys;

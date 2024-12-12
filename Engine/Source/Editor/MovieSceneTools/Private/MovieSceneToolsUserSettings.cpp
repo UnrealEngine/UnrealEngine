@@ -46,6 +46,7 @@ UMovieSceneUserImportFBXSettings::UMovieSceneUserImportFBXSettings(const FObject
 	bForceFrontXAxis = false;
 	bCreateCameras = true;
 	bReplaceTransformTrack = true;
+	bCorrectForTransformOrigin = false;
 	bReduceKeys = true;
 	ReduceKeysTolerance = 0.001f;
 	bConvertSceneUnit = true;
