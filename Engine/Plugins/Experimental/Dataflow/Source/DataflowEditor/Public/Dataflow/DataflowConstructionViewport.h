@@ -9,6 +9,7 @@ class ADataflowActor;
 class FAdvancedPreviewScene;
 class UDataflowEditorMode;
 class FDataflowConstructionViewportClient;
+class FDataflowConstructionScene;
 
 // ----------------------------------------------------------------------------------
 
@@ -22,6 +23,8 @@ public:
 	SDataflowConstructionViewport();
 
 	void Construct(const FArguments& InArgs, const FAssetEditorViewportConstructionArgs& InViewportConstructionArgs);
+
+	FDataflowConstructionScene* GetConstructionScene() const;
 
 	// SEditorViewport
 	virtual void BindCommands() override;

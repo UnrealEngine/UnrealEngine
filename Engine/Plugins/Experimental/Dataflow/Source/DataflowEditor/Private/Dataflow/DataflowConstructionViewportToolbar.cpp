@@ -7,7 +7,9 @@
 #include "Dataflow/DataflowConstructionVisualization.h"
 #include "Dataflow/DataflowEditorCommands.h"
 #include "Dataflow/DataflowEditorMode.h"
+#include "Dataflow/DataflowPreviewProfileController.h"
 #include "Dataflow/DataflowRenderingViewMode.h"
+#include "Dataflow/DataflowSceneProfileIndexStorage.h"
 #include "EditorModeManager.h"
 #include "SEditorViewportViewMenu.h"
 #include "ToolMenus.h"
@@ -103,6 +105,17 @@ void SDataflowConstructionViewportSelectionToolBar::Construct(const FArguments& 
 				.Cursor(EMouseCursor::Default)
 				.ParentToolBar(SharedThis(this))
 				.OnGetMenuContent(this, &SDataflowConstructionViewportSelectionToolBar::GenerateShowMenu)
+		];
+
+
+	MainBoxPtr->AddSlot()
+		.AutoWidth()
+		.Padding(ToolbarSlotPadding)
+		[
+			SNew(SPreviewSceneProfileSelector).PreviewProfileController(
+				MakeShared<FDataflowPreviewProfileController>(
+					MakeShared<FDataflowConstructionSceneProfileIndexStorage>(
+						InDataflowViewport->GetConstructionScene())))
 		];
 
 	// View mode (Sim2D/Sim3D/Render)

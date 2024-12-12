@@ -7,13 +7,11 @@
 #include "Dataflow/DataflowObjectInterface.h"
 #include "Misc/NotifyHook.h"
 #include "GraphEditor.h"
-#include "SAdvancedPreviewDetailsTab.h"
 #include "TickableEditorObject.h"
 #include "Dataflow/DataflowSelectionView.h"
 #include "Dataflow/DataflowCollectionSpreadSheet.h"
 #include "Dataflow/DataflowConstructionViewport.h"
 #include "Dataflow/DataflowSimulationViewport.h"
-//#include "UObject\GCObject.h"
 
 class FEditorViewportTabContent;
 class IDetailsView;
@@ -30,7 +28,7 @@ class FDataflowSimulationScene;
 class FDataflowSkeletonView;
 class UDataflowEditor;
 class SDataflowMembersWidget;
-
+class FDataflowSimulationSceneProfileIndexStorage;
 namespace UE::Dataflow
 {
 	class FDataflowNodeDetailExtensionHandler;
@@ -74,6 +72,8 @@ public:
 
 	/** Dataflow preview scenes accessor */
 	const TSharedPtr<FDataflowSimulationScene>& GetSimulationScene() const {return SimulationScene;}
+	FDataflowConstructionScene* GetConstructionScene() const;
+	const TSharedPtr<FDataflowSimulationSceneProfileIndexStorage>& GetSimulationSceneProfileIndexStorage() const { return SimulationSceneProfileIndexStorage; }
 
 	// FSerializableObject interface
 	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
@@ -180,6 +180,8 @@ private:
 	/** Customize preview scene with editor/terminal contents */
 	TSharedRef<class IDetailCustomization> CustomizePreviewSceneDescription() const;
 
+	TSharedRef<class IDetailCustomization> CustomizeAssetViewer() const;
+
 	// Utility factory functions to build the widgets
 	TSharedRef<SDataflowGraphEditor> CreateGraphEditorWidget(UDataflow* ObjectToEdit, TSharedPtr<IStructureDetailsView> PropertiesEditor);
     TSharedPtr<IDetailsView> CreateAssetDetailsEditorWidget(const TArray<UObject*>& ObjectsToEdit);
@@ -212,8 +214,13 @@ private:
 	UPROPERTY()
 	TObjectPtr<UDataflowEdNode> PrimarySelection;
 	
+	/** Pointer to the construction viewport scene. Note this is an alias of ObjectScene in FBaseCharacterFXEditorToolkit but with the specific type */
+	FDataflowConstructionScene* ConstructionScene;
+
 	/** PreviewScene showing the objects being simulated */
 	TSharedPtr<FDataflowSimulationScene> SimulationScene;
+
+	TSharedPtr<FDataflowSimulationSceneProfileIndexStorage> SimulationSceneProfileIndexStorage;
 
 	/** The editor mode manager used by the simulation preview scene */
 	TSharedPtr<FEditorModeTools> SimulationModeManager;

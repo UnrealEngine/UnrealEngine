@@ -42,6 +42,14 @@ class UDataflowEditorOptions : public UDeveloperSettings
 	UPROPERTY(config)
 	bool bSimulationViewFixedExposure;
 
+	/** Preview Scene Profile for the Construction viewport */
+	UPROPERTY(config)
+	FString ConstructionProfileName;
+
+	/** Preview Scene Profile for the Simulation viewport */
+	UPROPERTY(config)
+	FString SimulationProfileName;
+
 	/** Which mouse button controls camera panning in the Construction Viewport in 2D view mode */
 	UPROPERTY(Config, EditAnywhere, Category = UI)
 	EDataflowConstructionViewportMousePanButton ConstructionViewportMousePanButton;

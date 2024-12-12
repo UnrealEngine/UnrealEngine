@@ -50,9 +50,16 @@ public:
 
 	/** Check if the preview scene can run simulation */
 	virtual bool CanRunSimulation() const {return false;}
-	
+
+	/** Update the currently selected scene profile */
+	void SetCurrentProfileIndex(int32 NewProfileIndex);
+
+
 protected:
-	
+
+	/** Respond to changes in the scene profile settings */
+	void OnAssetViewerSettingsRefresh(const FName& InPropertyName);
+
 	/** Root scene actor */
 	TObjectPtr<AActor> RootSceneActor = nullptr; 
 

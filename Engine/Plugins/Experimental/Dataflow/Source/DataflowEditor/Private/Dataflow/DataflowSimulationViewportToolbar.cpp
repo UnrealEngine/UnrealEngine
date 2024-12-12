@@ -1,7 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "Dataflow/DataflowSimulationViewportToolbar.h"
+#include "Dataflow/DataflowEditorToolkit.h"
+#include "Dataflow/DataflowPreviewProfileController.h"
 #include "Dataflow/DataflowSimulationViewport.h"
+#include "Dataflow/DataflowSimulationViewportClient.h"
 #include "Dataflow/DataflowEditorCommands.h"
+#include "Dataflow/DataflowSceneProfileIndexStorage.h"
 #include "Dataflow/DataflowSimulationScene.h"
 #include "Styling/AppStyle.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
@@ -17,8 +21,32 @@ void SDataflowSimulationViewportToolBar::Construct(const FArguments& InArgs, TSh
 	EditorViewport = InDataflowViewport;
 	CommandList = InArgs._CommandList;
 	Extenders = InArgs._Extenders;
+
+	TSharedPtr<FDataflowSimulationSceneProfileIndexStorage> ProfileIndexStorage;
+
+	if (const TSharedPtr<SDataflowSimulationViewport> Viewport = EditorViewport.Pin())
+	{
+		if (const TSharedPtr<FDataflowSimulationViewportClient> ViewportClient = StaticCastSharedPtr<FDataflowSimulationViewportClient>(Viewport->GetViewportClient()))
+		{
+			if (ViewportClient->GetDataflowEditorToolkit().IsValid())
+			{
+				if (const TSharedPtr<FDataflowEditorToolkit> Toolkit = ViewportClient->GetDataflowEditorToolkit().Pin())
+				{
+					ProfileIndexStorage = Toolkit->GetSimulationSceneProfileIndexStorage();
+				}
+			}
+		}
+	}
 	
-	SCommonEditorViewportToolbarBase::Construct(SCommonEditorViewportToolbarBase::FArguments(), InDataflowViewport);
+	if (!ProfileIndexStorage)
+	{
+		ProfileIndexStorage = MakeShared<FDataflowSimulationSceneProfileIndexStorage>(InDataflowViewport->GetSimulationScene().Get());
+	}
+	
+	SCommonEditorViewportToolbarBase::FArguments Args = SCommonEditorViewportToolbarBase::FArguments().
+		PreviewProfileController(MakeShared<FDataflowPreviewProfileController>(ProfileIndexStorage));
+
+	SCommonEditorViewportToolbarBase::Construct(Args, InDataflowViewport);
 }
 
 void SDataflowSimulationViewportToolBar::ExtendLeftAlignedToolbarSlots(TSharedPtr<SHorizontalBox> MainBoxPtr, TSharedPtr<SViewportToolBar> ParentToolBarPtr) const

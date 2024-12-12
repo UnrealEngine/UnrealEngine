@@ -6,6 +6,7 @@
 #include "Components/PrimitiveComponent.h"
 #include "Elements/Framework/EngineElementsLibrary.h"
 #include "Selection.h"
+#include "AssetViewerSettings.h"
 
 #define LOCTEXT_NAMESPACE "FDataflowPreviewSceneBase"
 
@@ -20,6 +21,10 @@ FDataflowPreviewSceneBase::FDataflowPreviewSceneBase(FPreviewScene::Construction
 	: FAdvancedPreviewScene(ConstructionValues)
 	, DataflowEditor(InEditor)
 {
+	// Remove the base class's callback and add our own
+	DefaultSettings->OnAssetViewerSettingsChanged().Remove(RefreshDelegate);
+	RefreshDelegate = DefaultSettings->OnAssetViewerSettingsChanged().AddRaw(this, &FDataflowPreviewSceneBase::OnAssetViewerSettingsRefresh);
+
 	RootSceneActor = GetWorld()->SpawnActor<AActor>(AActor::StaticClass());
 	
 	check(DataflowEditor);
@@ -104,6 +109,38 @@ FBox FDataflowPreviewSceneBase::GetBoundingBox() const
 	return SceneBounds;
 }
 
+
+void FDataflowPreviewSceneBase::OnAssetViewerSettingsRefresh(const FName& InPropertyName)
+{
+	// If the profile was changed, update the current index and the scene.
+	if (InPropertyName == GET_MEMBER_NAME_CHECKED(FPreviewSceneProfile, ProfileName))
+	{
+		CurrentProfileIndex = DefaultSettings->Profiles.IsValidIndex(CurrentProfileIndex) ? CurrentProfileIndex : 0;
+		PreviousRotation = DefaultSettings->Profiles[CurrentProfileIndex].LightingRigRotation;
+		UILightingRigRotationDelta = 0.0f;
+
+		UpdateScene(DefaultSettings->Profiles[CurrentProfileIndex]);
+	}
+	else if (DefaultSettings->Profiles.IsValidIndex(CurrentProfileIndex))
+	{
+		const bool bNameNone = InPropertyName == NAME_None;
+
+		const bool bUpdateEnvironment = (InPropertyName == GET_MEMBER_NAME_CHECKED(FPreviewSceneProfile, EnvironmentCubeMap)) || (InPropertyName == GET_MEMBER_NAME_CHECKED(FPreviewSceneProfile, LightingRigRotation) || (InPropertyName == GET_MEMBER_NAME_CHECKED(UAssetViewerSettings, Profiles)));
+		const bool bUpdateSkyLight = bUpdateEnvironment || (InPropertyName == GET_MEMBER_NAME_CHECKED(FPreviewSceneProfile, SkyLightIntensity) || InPropertyName == GET_MEMBER_NAME_CHECKED(FPreviewSceneProfile, bUseSkyLighting) || (InPropertyName == GET_MEMBER_NAME_CHECKED(UAssetViewerSettings, Profiles)));
+		const bool bUpdateDirectionalLight = (InPropertyName == GET_MEMBER_NAME_CHECKED(FPreviewSceneProfile, DirectionalLightIntensity)) || (InPropertyName == GET_MEMBER_NAME_CHECKED(FPreviewSceneProfile, DirectionalLightColor));
+		const bool bUpdatePostProcessing = (InPropertyName == GET_MEMBER_NAME_CHECKED(FPreviewSceneProfile, PostProcessingSettings)) || (InPropertyName == GET_MEMBER_NAME_CHECKED(FPreviewSceneProfile, bPostProcessingEnabled));
+
+		UILightingRigRotationDelta += PreviousRotation - DefaultSettings->Profiles[CurrentProfileIndex].LightingRigRotation;
+		PreviousRotation = DefaultSettings->Profiles[CurrentProfileIndex].LightingRigRotation;
+
+		UpdateScene(DefaultSettings->Profiles[CurrentProfileIndex], bUpdateSkyLight || bNameNone, bUpdateEnvironment || bNameNone, bUpdatePostProcessing || bNameNone, bUpdateDirectionalLight || bNameNone);
+	}
+}
+
+void FDataflowPreviewSceneBase::SetCurrentProfileIndex(int32 NewProfileIndex)
+{
+	CurrentProfileIndex = NewProfileIndex;
+}
 
 #undef LOCTEXT_NAMESPACE
 

@@ -57,6 +57,7 @@ namespace UnrealBuildTool.Rules
 					"RenderCore",
 					"RHI",
 					"SceneOutliner",
+					"SharedSettingsWidgets",
 					"SkeletonEditor",
 					"Slate",
 					"SlateCore",

@@ -30,6 +30,19 @@ void SDataflowConstructionViewport::Construct(const FArguments& InArgs, const FA
 	Client->VisibilityDelegate.BindSP(this, &SDataflowConstructionViewport::IsVisible);
 }
 
+FDataflowConstructionScene* SDataflowConstructionViewport::GetConstructionScene() const
+{
+	const TSharedPtr<FDataflowConstructionViewportClient> DataflowClient = StaticCastSharedPtr<FDataflowConstructionViewportClient>(Client);
+	if (DataflowClient)
+	{
+		if (const TSharedPtr<FDataflowEditorToolkit> Toolkit = DataflowClient->GetDataflowEditorToolkit().Pin())
+		{
+			return Toolkit->GetConstructionScene();
+		}
+	}
+	return nullptr;
+}
+
 TSharedPtr<SWidget> SDataflowConstructionViewport::MakeViewportToolbar()
 {
 	return SNew(SDataflowConstructionViewportSelectionToolBar, SharedThis(this))

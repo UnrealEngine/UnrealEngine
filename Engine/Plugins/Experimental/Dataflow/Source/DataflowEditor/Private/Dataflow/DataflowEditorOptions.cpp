@@ -1,19 +1,22 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Dataflow/DataflowEditorOptions.h"
+#include "AssetViewerSettings.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DataflowEditorOptions)
 
 UDataflowEditorOptions::UDataflowEditorOptions(class FObjectInitializer const& ObjectInitializer)
 {
+	// Construction
 	ConstructionViewFOV = 75.0f;
-	SimulationViewFOV = 75.0f;
-	
-	// The construction viewport often becomes overexposed in 2D with auto exposure turned on, so we default to fixed.
-	// In the future we will add the ability to tweak the construction viewport profile and materials (UE-231612)
+	// The construction viewport often becomes overexposed in 2D with auto exposure turned on especially with the "Grey Wireframe" profile active, so we default to fixed
 	bConstructionViewFixedExposure = true;
+	ConstructionProfileName = UDefaultEditorProfiles::EditingProfileName.ToString();
 
+	// Simulation
+	SimulationViewFOV = 75.0f;
 	bSimulationViewFixedExposure = false;
+	SimulationProfileName = UDefaultEditorProfiles::GreyAmbientProfileName.ToString();
 }
 
 FName UDataflowEditorOptions::GetCategoryName() const
