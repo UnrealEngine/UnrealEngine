@@ -6,6 +6,7 @@
 #include "Animation/InputScaleBias.h"
 #include "AnimNode_ControlRigBase.h"
 #include "Animation/AnimBulkCurves.h"
+#include "Tools/ControlRigVariableMappings.h"
 #include "AnimNode_ControlRig.generated.h"
 
 class UNodeMappingContainer;
@@ -34,8 +35,9 @@ public:
 	virtual void CacheBones_AnyThread(const FAnimationCacheBonesContext& Context) override;
 	virtual void Evaluate_AnyThread(FPoseContext & Output) override;
 	virtual int32 GetLODThreshold() const override { return LODThreshold; }
-	void SetIOMapping(bool bInput, const FName& SourceProperty, const FName& TargetCurve);
-	FName GetIOMapping(bool bInput, const FName& SourceProperty) const;
+
+	//void SetIOMapping(bool bInput, const FName& SourceProperty, const FName& TargetCurve);
+	//FName GetIOMapping(bool bInput, const FName& SourceProperty) const;
 
 	virtual void InitializeProperties(const UObject* InSourceInstance, UClass* InTargetClass) override;
 	virtual void PropagateInputProperties(const UObject* InSourceInstance) override;
@@ -99,10 +101,6 @@ private:
 	UPROPERTY()
 	TMap<FName, FName> OutputMapping;
 
-	TMap<FName, FName> InputTypes;
-	TMap<FName, FName> OutputTypes;
-	TArray<uint8*> DestParameters;
-
 	/*
 	 * Max LOD that this node is allowed to run
 	 * For example if you have LODThreshold to be 2, it will run until LOD 2 (based on 0 index)
@@ -112,43 +110,6 @@ private:
 	UPROPERTY(EditAnywhere, Category = Performance, meta = (PinHiddenByDefault, DisplayName = "LOD Threshold"))
 	int32 LODThreshold;
 
-private:
-	struct FControlRigCurveMapping
-	{
-		FControlRigCurveMapping() = default;
-		
-		FControlRigCurveMapping(FName InSourceName, FName InTargetName)
-			: Name(InTargetName)
-			, SourceName(InSourceName)
-		{}
-
-		FName Name = NAME_None;
-		FName SourceName = NAME_None;
-	};
-
-	using FCurveMappings = UE::Anim::TNamedValueArray<FDefaultAllocator, FControlRigCurveMapping>;
-
-	// Bulk curves for I/O
-	FCurveMappings InputCurveMappings;
-	FCurveMappings OutputCurveMappings;
-
-	/* This function is used to copy the property values going thru the hierarchy without any caching mechanism. */
-	void PropagateInputPropertiesNoCache(const UObject* InSourceInstance, const UControlRig* InControlRig, URigHierarchy* InHierarchy);
-	
-	/*
-	 * Cached functions used to copy property values to avoid looking for them for every PropagateInputProperties calls.
-	 * They are stored in InitializeProperties and basically represent 'set value' functions on controls and variables.
-	 */
-	void AddControlFunction(FRigControlElement* InControlElement, FProperty* InSourceProperty, URigHierarchy* InTargetHierarchy);
-	void AddVariableFunction(const FRigVMExternalVariable& InVariable, FProperty* InSourceProperty);
-	
-	using PropertyUpdateFunction = TFunction<void(const UObject*)>;
-
-	void AddUpdateFunction(PropertyUpdateFunction&& InFunction);
-
-	TArray<PropertyUpdateFunction> UpdateFunctions;
-	TArray<FRigVMExternalVariable> Variables;
-
 protected:
 	virtual UClass* GetTargetClass() const override;
 	virtual void UpdateInput(UControlRig* InControlRig, FPoseContext& InOutput) override;
@@ -157,11 +118,7 @@ protected:
 	void SetControlRigClass(TSubclassOf<UControlRig> InControlRigClass);
 	bool UpdateControlRigIfNeeded(const UAnimInstance* InAnimInstance, const FBoneContainer& InRequiredBones);
 
-	// Helper function to update the initial ref pose within the Control Rig if needed
-	void UpdateControlRigRefPoseIfNeeded(const FAnimInstanceProxy* InProxy, bool bIncludePoseInHash = false);
-	
-	// A hash to encode the pointer to anim instance, an
-	TOptional<int32> RefPoseSetterHash;
+	FControlRigVariableMappings ControlRigVariableMappings;
 
 public:
 

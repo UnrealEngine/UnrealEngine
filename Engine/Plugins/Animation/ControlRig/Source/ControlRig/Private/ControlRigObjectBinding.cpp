@@ -69,6 +69,10 @@ UObject* FControlRigObjectBinding::GetBindableObject(UObject* InObject)
 	{
 		return Skeleton;
 	}
+	else if (UActorComponent* ActorComponent = Cast<UActorComponent>(InObject))
+	{
+		return GetBindableObject(ActorComponent->GetOuter());
+	}
 
 	return nullptr;
 }
