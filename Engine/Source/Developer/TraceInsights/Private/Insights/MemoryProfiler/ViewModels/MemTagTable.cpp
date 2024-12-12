@@ -96,7 +96,7 @@ void FMemTagTable::AddDefaultColumns()
 		AddHierarchyColumn(HierarchyColumnIndex, HierarchyColumnName);
 
 		FTableColumn& HierarchyColumn = *GetColumns()[0];
-		HierarchyColumn.SetInitialWidth(60.0f);
+		HierarchyColumn.SetInitialWidth(200.0f);
 		HierarchyColumn.SetShortName(LOCTEXT("HierarchyColumnName", "Hierarchy"));
 		HierarchyColumn.SetTitleName(LOCTEXT("HierarchyColumnTitle", "LLM Tag Hierarchy"));
 		HierarchyColumn.SetDescription(LOCTEXT("HierarchyColumnDesc", "Hierarchy of the LLM tag's tree"));
@@ -116,8 +116,7 @@ void FMemTagTable::AddDefaultColumns()
 		Column.SetTitleName(LOCTEXT("TagNameColumnTitle", "Tag Name"));
 		Column.SetDescription(LOCTEXT("TagNameColumnDesc", "The name of the LLM tag"));
 
-		Column.SetFlags(ETableColumnFlags::ShouldBeVisible |
-						ETableColumnFlags::CanBeHidden |
+		Column.SetFlags(ETableColumnFlags::CanBeHidden |
 						ETableColumnFlags::CanBeFiltered);
 
 		Column.SetHorizontalAlignment(HAlign_Left);

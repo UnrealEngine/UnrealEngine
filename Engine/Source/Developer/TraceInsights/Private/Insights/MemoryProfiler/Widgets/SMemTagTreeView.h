@@ -118,7 +118,11 @@ private:
 	TSharedRef<SWidget> ConstructTracksMiniToolbar();
 
 	void UpdateSelectionStatsText();
-	FText GetFooterCenterText() const;
+	FText GetNumSelectedTagsText() const { return NumSelectedTagsText; }
+	FText GetSelectedTagsText() const { return SelectedTagsText; }
+	FText GetSelectionSizeAText() const { return SelectionSizeAText; }
+	FText GetSelectionSizeBText() const { return SelectionSizeBText; }
+	FText GetSelectionDiffText() const { return SelectionDiffText; }
 
 	void InitAvailableViewPresets();
 
@@ -220,7 +224,11 @@ private:
 
 	//////////////////////////////////////////////////
 
-	FText SelectionStatsText;
+	FText NumSelectedTagsText;
+	FText SelectedTagsText;
+	FText SelectionSizeAText;
+	FText SelectionSizeBText;
+	FText SelectionDiffText;
 
 	FLinearColor EditableColorValue;
 

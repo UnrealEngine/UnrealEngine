@@ -115,7 +115,7 @@ const TCHAR* FMemTagNode::GetTagSetName() const
 
 const FText FMemTagNode::GetDisplayName() const
 {
-	return FText::FromString(TEXT("tag"));
+	return GetTagText();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

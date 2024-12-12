@@ -48,8 +48,7 @@ TSharedRef<ITableTreeViewPreset> FMemTagTableViewPresets::CreateDefaultViewPrese
 		}
 		virtual void GetColumnConfigSet(TArray<FTableColumnConfig>& InOutConfigSet) const override
 		{
-			InOutConfigSet.Add({ FTable::GetHierarchyColumnId(),          true, 120.0f });
-			InOutConfigSet.Add({ FMemTagTableColumns::TagNameColumnId,    true, 400.0f });
+			InOutConfigSet.Add({ FTable::GetHierarchyColumnId(),          true, 400.0f });
 			InOutConfigSet.Add({ FMemTagTableColumns::SizeAColumnId,      true, 100.0f });
 			InOutConfigSet.Add({ FMemTagTableColumns::SizeBudgetColumnId, true, 100.0f });
 		}
@@ -90,8 +89,7 @@ TSharedRef<ITableTreeViewPreset> FMemTagTableViewPresets::CreateDiffViewPreset(S
 		}
 		virtual void GetColumnConfigSet(TArray<FTableColumnConfig>& InOutConfigSet) const override
 		{
-			InOutConfigSet.Add({ FTable::GetHierarchyColumnId(),          true, 120.0f });
-			InOutConfigSet.Add({ FMemTagTableColumns::TagNameColumnId,    true, 400.0f });
+			InOutConfigSet.Add({ FTable::GetHierarchyColumnId(),          true, 400.0f });
 			InOutConfigSet.Add({ FMemTagTableColumns::SizeAColumnId,      true, 80.0f });
 			InOutConfigSet.Add({ FMemTagTableColumns::SizeBColumnId,      true, 80.0f });
 			InOutConfigSet.Add({ FMemTagTableColumns::SizeDiffColumnId,   true, 80.0f });
@@ -134,8 +132,7 @@ TSharedRef<ITableTreeViewPreset> FMemTagTableViewPresets::CreateMinMaxViewPreset
 		}
 		virtual void GetColumnConfigSet(TArray<FTableColumnConfig>& InOutConfigSet) const override
 		{
-			InOutConfigSet.Add({ FTable::GetHierarchyColumnId(),           true, 120.0f });
-			InOutConfigSet.Add({ FMemTagTableColumns::TagNameColumnId,     true, 400.0f });
+			InOutConfigSet.Add({ FTable::GetHierarchyColumnId(),           true, 400.0f });
 			InOutConfigSet.Add({ FMemTagTableColumns::SizeMinColumnId,     true, 80.0f });
 			InOutConfigSet.Add({ FMemTagTableColumns::SizeMaxColumnId,     true, 80.0f });
 			InOutConfigSet.Add({ FMemTagTableColumns::SizeAverageColumnId, true, 80.0f });

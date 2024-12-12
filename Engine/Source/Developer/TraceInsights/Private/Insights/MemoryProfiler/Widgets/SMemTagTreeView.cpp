@@ -5,22 +5,16 @@
 #include "DesktopPlatformModule.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "SlateOptMacros.h"
-#include "Templates/UniquePtr.h"
+#include "Styling/StyleColors.h"
 #include "Widgets/Colors/SColorPicker.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
-#include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SComboBox.h"
-#include "Widgets/Input/SSearchBox.h"
 #include "Widgets/Input/SSegmentedControl.h"
-#include "Widgets/Layout/SScrollBox.h"
-#include "Widgets/SToolTip.h"
-#include "Widgets/Views/STableViewBase.h"
 
 // TraceInsightsCore
 #include "InsightsCore/Common/Stopwatch.h"
 #include "InsightsCore/Table/ViewModels/Table.h"
-#include "InsightsCore/Table/ViewModels/TableColumn.h"
 
 // TraceInsights
 #include "Insights/InsightsStyle.h"
@@ -67,6 +61,8 @@ void SMemTagTreeView::Construct(const FArguments& InArgs, TSharedPtr<SMemoryProf
 
 	// Apply the default preset.
 	ApplyViewPreset(*(*GetAvailableViewPresets())[0]);
+
+	UpdateSelectionStatsText();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -366,12 +362,90 @@ TSharedPtr<SWidget> SMemTagTreeView::ConstructFooter()
 
 		+ SHorizontalBox::Slot()
 		.FillWidth(1.0f)
-		.HAlign(HAlign_Center)
-		.Padding(2.0f, 2.0f, 2.0f, 2.0f)
+
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.Padding(0.0f, 2.0f, 0.0f, 2.0f)
 		[
 			SNew(STextBlock)
-			.Text(this, &SMemTagTreeView::GetFooterCenterText)
-		];
+			.Text(this, &SMemTagTreeView::GetNumSelectedTagsText)
+		]
+
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.Padding(4.0f, 2.0f, 0.0f, 2.0f)
+		[
+			SNew(STextBlock)
+			.Text(this, &SMemTagTreeView::GetSelectedTagsText)
+			.ColorAndOpacity(FSlateColor(EStyleColor::White25))
+		]
+
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.Padding(0.0f, 2.0f, 0.0f, 2.0f)
+		[
+			SNew(STextBlock)
+			.Text(FText::FromString(TEXT(" (A: ")))
+			.ColorAndOpacity(FSlateColor(EStyleColor::White25))
+			.Visibility_Lambda([this]() { return !NumSelectedTagsText.IsEmpty() ? EVisibility::Visible : EVisibility::Collapsed; })
+		]
+
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.Padding(0.0f, 2.0f, 0.0f, 2.0f)
+		[
+			SNew(STextBlock)
+			.Text(this, &SMemTagTreeView::GetSelectionSizeAText)
+		]
+
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.Padding(0.0f, 2.0f, 0.0f, 2.0f)
+		[
+			SNew(STextBlock)
+			.Text(FText::FromString(TEXT(", B: ")))
+			.ColorAndOpacity(FSlateColor(EStyleColor::White25))
+			.Visibility_Lambda([this]() { return !NumSelectedTagsText.IsEmpty() ? EVisibility::Visible : EVisibility::Collapsed; })
+		]
+
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.Padding(0.0f, 2.0f, 0.0f, 2.0f)
+		[
+			SNew(STextBlock)
+			.Text(this, &SMemTagTreeView::GetSelectionSizeBText)
+		]
+
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.Padding(0.0f, 2.0f, 0.0f, 2.0f)
+		[
+			SNew(STextBlock)
+			.Text(FText::FromString(TEXT(", B-A: ")))
+			.ColorAndOpacity(FSlateColor(EStyleColor::White25))
+			.Visibility_Lambda([this]() { return !NumSelectedTagsText.IsEmpty() ? EVisibility::Visible : EVisibility::Collapsed; })
+		]
+
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.Padding(0.0f, 2.0f, 0.0f, 2.0f)
+		[
+			SNew(STextBlock)
+			.Text(this, &SMemTagTreeView::GetSelectionDiffText)
+		]
+
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.Padding(0.0f, 2.0f, 0.0f, 2.0f)
+		[
+			SNew(STextBlock)
+			.Text(FText::FromString(TEXT(")")))
+			.ColorAndOpacity(FSlateColor(EStyleColor::White25))
+			.Visibility_Lambda([this]() { return !NumSelectedTagsText.IsEmpty() ? EVisibility::Visible : EVisibility::Collapsed; })
+		]
+
+		+ SHorizontalBox::Slot()
+		.FillWidth(1.0f);
 }
 END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
@@ -401,23 +475,20 @@ void SMemTagTreeView::UpdateSelectionStatsText()
 		FNumberFormattingOptions FormattingOptionsMem;
 		FormattingOptionsMem.MaximumFractionalDigits = 2;
 
-		SelectionStatsText = FText::Format(LOCTEXT("SelectionStatsFmt", "{0} selected {0}|plural(one=tag,other=tags) (A: {1}, B: {2}, B-A: {3})"),
-			FText::AsNumber(TotalCount),
-			FText::AsMemory(TotalSizeA, &FormattingOptionsMem),
-			FText::AsMemory(TotalSizeB, &FormattingOptionsMem),
-			FText::AsMemory(TotalSizeB - TotalSizeA, &FormattingOptionsMem));
+		NumSelectedTagsText = FText::AsNumber(TotalCount);
+		SelectedTagsText = FText::Format(LOCTEXT("SelectionStatsFmt", "selected {0}|plural(one=tag,other=tags)"), FText::AsNumber(TotalCount));
+		SelectionSizeAText = TotalSizeA == 0 ? FText::FromString(TEXT("0")) : FText::AsMemory(TotalSizeA, &FormattingOptionsMem);
+		SelectionSizeBText = TotalSizeB == 0 ? FText::FromString(TEXT("0")) : FText::AsMemory(TotalSizeB, &FormattingOptionsMem);
+		SelectionDiffText = TotalSizeA == TotalSizeB ? FText::FromString(TEXT("0")) : FText::AsMemory(TotalSizeB - TotalSizeA, &FormattingOptionsMem);
 	}
 	else
 	{
-		SelectionStatsText = LOCTEXT("NoSelectionStats", "No LLM tag selected");
+		NumSelectedTagsText = FText::GetEmpty();
+		SelectedTagsText = LOCTEXT("NoSelectionStats", "No LLM tag selected");
+		SelectionSizeAText = FText::GetEmpty();
+		SelectionSizeBText = FText::GetEmpty();
+		SelectionDiffText = FText::GetEmpty();
 	}
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-FText SMemTagTreeView::GetFooterCenterText() const
-{
-	return SelectionStatsText;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
