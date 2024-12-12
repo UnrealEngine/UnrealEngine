@@ -132,6 +132,8 @@ struct FMassSubsystemRequirements
 	bool DoesRequireGameThreadExecution() const;
 	MASSENTITY_API void ExportRequirements(FMassExecutionRequirements& OutRequirements) const;
 
+	friend uint32 GetTypeHash(const FMassSubsystemRequirements& Instance);
+
 protected:
 	FMassExternalSubsystemBitSet RequiredConstSubsystems;
 	FMassExternalSubsystemBitSet RequiredMutableSubsystems;
@@ -473,6 +475,8 @@ public:
 	bool DoesRequireGameThreadExecution() const;
 	MASSENTITY_API void ExportRequirements(FMassExecutionRequirements& OutRequirements) const;
 
+	MASSENTITY_API friend uint32 GetTypeHash(const FMassFragmentRequirements& Instance);
+
 protected:
 	MASSENTITY_API void SortRequirements();
 
@@ -584,6 +588,11 @@ inline bool FMassSubsystemRequirements::IsEmpty() const
 inline bool FMassSubsystemRequirements::DoesRequireGameThreadExecution() const
 {
 	return bRequiresGameThreadExecution;
+}
+
+inline uint32 GetTypeHash(const FMassSubsystemRequirements& Instance)
+{
+	return HashCombine(GetTypeHash(Instance.RequiredConstSubsystems), GetTypeHash(Instance.RequiredMutableSubsystems));
 }
 
 template<>
