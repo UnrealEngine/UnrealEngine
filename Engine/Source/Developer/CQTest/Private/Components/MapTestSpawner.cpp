@@ -26,7 +26,11 @@ DEFINE_LOG_CATEGORY_STATIC(LogMapTest, Log, All);
 
 namespace {
 
-static const FString TempMapDirectory = FPaths::Combine(FPaths::ProjectContentDir(), TEXT("CQTestMapTemp"));
+const FString& GetTempMapDirectory()
+{
+	static const FString TempMapDirectory = FPaths::Combine(FPaths::ProjectContentDir(), TEXT("CQTestMapTemp"));
+	return TempMapDirectory;
+}
 
 /**
  * Generates a unique random 8 character map name.
@@ -46,7 +50,7 @@ void CleanupTempResources()
 {
 	const bool bDirectoryMustExist = true;
 	const bool bRemoveRecursively = true;
-	const bool bWasDeleted = IFileManager::Get().DeleteDirectory(*TempMapDirectory, bDirectoryMustExist, bRemoveRecursively);
+	const bool bWasDeleted = IFileManager::Get().DeleteDirectory(*GetTempMapDirectory(), bDirectoryMustExist, bRemoveRecursively);
 	check(bWasDeleted);
 }
 
@@ -74,14 +78,14 @@ TUniquePtr<FMapTestSpawner> FMapTestSpawner::CreateFromTempLevel(FTestCommandBui
 	}
 
 	FString MapName = GenerateUniqueMapName();
-	FString MapPath = FPaths::Combine(TempMapDirectory, MapName);
+	FString MapPath = FPaths::Combine(GetTempMapDirectory(), MapName);
 	FString NewLevelPackage = FPackageName::FilenameToLongPackageName(MapPath);
 
 	ULevelEditorSubsystem* LevelEditorSubsystem = GEditor->GetEditorSubsystem<ULevelEditorSubsystem>();
 	bool bWasTempLevelCreated = LevelEditorSubsystem->NewLevel(NewLevelPackage);
 	check(bWasTempLevelCreated);
 
-	TUniquePtr<FMapTestSpawner> Spawner = MakeUnique<FMapTestSpawner>(TempMapDirectory, MapName);
+	TUniquePtr<FMapTestSpawner> Spawner = MakeUnique<FMapTestSpawner>(GetTempMapDirectory(), MapName);
 	InCommandBuilder.OnTearDown([]() {
 		// Create a new map to free up the reference to the map used during testing before cleaning up all temporary resources
 		FAutomationEditorCommonUtils::CreateNewMap();
