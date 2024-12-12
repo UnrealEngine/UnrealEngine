@@ -1361,6 +1361,9 @@ FLandscapeComponentSceneProxy::FLandscapeComponentSceneProxy(ULandscapeComponent
 	// Enabled just so the GVarDumpLandscapeLODsCurrentFrame debug feature only runs once per render proxy in GetDynamicMeshElements
 	bSinglePassGDME = true;
 
+	// Disable GDRTI since GetDynamicRayTracingInstances(...) calls FRHICommandListImmediate::Get() (via FindOrCreateRayTracingState(...))
+	bSupportsParallelGDRTI = false;
+
 	VisibilityHelper.Init(InComponent, this);
 
 	if (!VisibilityHelper.ShouldBeVisible())

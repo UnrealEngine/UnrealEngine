@@ -112,7 +112,7 @@ bool IsParallelGatherDynamicMeshElementsEnabled()
 		GSupportsParallelRenderingTasksWithSeparateRHIThread;
 }
 
-bool GParallelGatherDynamicRayTracingInstances = false;
+bool GParallelGatherDynamicRayTracingInstances = true;
 static FAutoConsoleVariableRef CVarParallelGatherDynamicRayTracingInstances(
 	TEXT("r.RayTracing.DynamicInstances.Parallel"),
 	GParallelGatherDynamicRayTracingInstances,
