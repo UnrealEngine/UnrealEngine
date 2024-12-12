@@ -137,8 +137,7 @@ public:
 			// though we are deferring reference count changes until commit time.
 			// Be advised that GetRefCount() would reveal our trickery, since it
 			// always returns the true refcount.
-			// Memory validation disabled as this is hot code.
-			UE_AUTORTFM_OPEN_NO_VALIDATION
+			UE_AUTORTFM_OPEN
 			{
 				RefsToReturn = uint32(NumRefs.load(std::memory_order_relaxed)) - 1;
 			};
@@ -162,8 +161,7 @@ public:
 		// Inside of an AutoRTFM transaction, the returned refcount value may be higher than you'd
 		// expect, because all Release calls are deferred until the transaction commit time.
 		uint32 Refs;
-		// Memory validation disabled as this is hot code.
-		UE_AUTORTFM_OPEN_NO_VALIDATION
+		UE_AUTORTFM_OPEN
 		{
 			Refs = uint32(NumRefs.load(std::memory_order_relaxed));
 		};
@@ -313,8 +311,7 @@ public:
 
 		if constexpr (Mode == ERefCountingMode::ThreadSafe)
 		{
-			// Memory validation disabled as this is hot code.
-			UE_AUTORTFM_OPEN_NO_VALIDATION
+			UE_AUTORTFM_OPEN
 			{
 				Refs = RefCount++;
 			};
@@ -394,8 +391,7 @@ public:
 
 			uint32 Count = 0;
 
-			// Memory validation disabled as this is hot code.
-			UE_AUTORTFM_OPEN_NO_VALIDATION
+			UE_AUTORTFM_OPEN
 			{
 				// This reference count may be accessed by multiple threads
 				Count = RefCount.load(std::memory_order_relaxed);

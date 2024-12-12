@@ -403,8 +403,7 @@ void FObjectReplicator::InitRecentProperties(uint8* Source)
 	// In that case, we don't need to create any receiving state, as no one will be sending data to us.
 	ECreateRepStateFlags Flags = (Connection->IsInternalAck() && bIsServer) ? ECreateRepStateFlags::SkipCreateReceivingState : ECreateRepStateFlags::None;
 
-	// Memory validation disabled as this is hot code.
-	UE_AUTORTFM_OPEN_NO_VALIDATION
+	UE_AUTORTFM_OPEN
 	{
 		RepState = LocalRepLayout.CreateRepState(Source, RepChangedPropertyTracker, Flags);
 	};

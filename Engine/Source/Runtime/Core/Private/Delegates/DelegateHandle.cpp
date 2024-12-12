@@ -15,8 +15,7 @@ uint64 FDelegateHandle::GenerateNewID()
 	// Just increment a counter to generate an ID.
 	uint64 Result = 0; // Initialize just to silence static analysis.
 	
-	// Memory validation disabled as this is hot code.
-	UE_AUTORTFM_OPEN_NO_VALIDATION
+	UE_AUTORTFM_OPEN
 	{
 		Result = ++UE::Delegates::Private::GNextID;
 

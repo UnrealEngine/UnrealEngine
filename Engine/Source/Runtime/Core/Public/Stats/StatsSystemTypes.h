@@ -1626,8 +1626,7 @@ public:
 	 */
 	FORCEINLINE_STATS FScopeCycleCounter(TStatId StatId, EStatFlags StatFlags, bool bAlways = false, UE::FSourceLocation SourceLocation = UE::FSourceLocation::Current())
 	{
-		// Memory validation disabled as this is hot code.
-		UE_AUTORTFM_OPEN_NO_VALIDATION
+		UE_AUTORTFM_OPEN
 		{
 			Start(StatId, StatFlags, bAlways, SourceLocation);
 		};
@@ -1645,8 +1644,7 @@ public:
 	FORCEINLINE_STATS ~FScopeCycleCounter()
 	{
 		AutoRTFM::PopOnAbortHandler(this);
-		// Memory validation disabled as this is hot code.
-		UE_AUTORTFM_OPEN_NO_VALIDATION
+		UE_AUTORTFM_OPEN
 		{
 			Stop();
 		};

@@ -1047,8 +1047,7 @@ FORCEINLINE void EnsureIsInGameThreadContext()
 		{
 			if (AutoRTFM::IsTransactional() || AutoRTFM::IsCommittingOrAborting())
 			{
-				// Memory validation disabled as this is hot code.
-				UE_AUTORTFM_OPEN_NO_VALIDATION
+				UE_AUTORTFM_OPEN
 					{
 						// The transactional system which can increment TransactionalLockCount
 						// is always single-threaded, thus this is safe to check without atomicity.

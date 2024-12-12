@@ -193,8 +193,7 @@ FBlueprintContext* FBlueprintContextGetThreadSingletonImpl()
 FBlueprintContext* FBlueprintContext::GetThreadSingleton()
 {
 	FBlueprintContext* Result;
-	// Memory validation disabled as this is hot code.
-	UE_AUTORTFM_OPEN_NO_VALIDATION{ Result = FBlueprintContextGetThreadSingletonImpl(); };
+	UE_AUTORTFM_OPEN{ Result = FBlueprintContextGetThreadSingletonImpl(); };
 	return Result;
 }
 

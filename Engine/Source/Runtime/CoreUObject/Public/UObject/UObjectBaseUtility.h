@@ -776,8 +776,7 @@ public:
 	FORCEINLINE TStatId GetStatID(bool bForDeferredUse = false) const
 	{
 		TStatId Result{};
-		// Memory validation disabled as this is hot code.
-		UE_AUTORTFM_OPEN_NO_VALIDATION
+		UE_AUTORTFM_OPEN
 		{
 #if STATS
 			const TStatId& StatID = GUObjectArray.IndexToObject(InternalIndex)->StatID;
@@ -943,8 +942,7 @@ public:
 	 */
 	FORCEINLINE_STATS FScopeCycleCounterUObject(const UObjectBaseUtility *Object)
 	{
-		// Memory validation disabled as this is hot code.
-		UE_AUTORTFM_OPEN_NO_VALIDATION
+		UE_AUTORTFM_OPEN
 		{
 			if (Object)
 			{
@@ -972,8 +970,7 @@ public:
 	 */
 	FORCEINLINE_STATS FScopeCycleCounterUObject(const UObjectBaseUtility *Object, TStatId OtherStat)
 	{
-		// Memory validation disabled as this is hot code.
-		UE_AUTORTFM_OPEN_NO_VALIDATION
+		UE_AUTORTFM_OPEN
 		{
 			if (Object)
 			{
@@ -1010,8 +1007,7 @@ public:
 	FORCEINLINE_STATS ~FScopeCycleCounterUObject()
 	{
 		AutoRTFM::PopOnAbortHandler(this);
-		// Memory validation disabled as this is hot code.
-		UE_AUTORTFM_OPEN_NO_VALIDATION
+		UE_AUTORTFM_OPEN
 		{
 			Stop();
 		};
@@ -1039,8 +1035,7 @@ public:
 #endif
 	{
 #if ENABLE_STATNAMEDEVENTS_UOBJECT && CPUPROFILERTRACE_ENABLED
-		// Memory validation disabled as this is hot code.
-		UE_AUTORTFM_OPEN_NO_VALIDATION
+		UE_AUTORTFM_OPEN
 		{
 			if (GCycleStatsShouldEmitNamedEvents && UE_TRACE_CHANNELEXPR_IS_ENABLED(CpuChannel) && Object)
 			{
@@ -1070,8 +1065,7 @@ public:
 #if ENABLE_STATNAMEDEVENTS_UOBJECT && CPUPROFILERTRACE_ENABLED
 		AutoRTFM::PopOnAbortHandler(this);
 
-		// Memory validation disabled as this is hot code.
-		UE_AUTORTFM_OPEN_NO_VALIDATION
+		UE_AUTORTFM_OPEN
 		{
 			if (bPop)
 			{
@@ -1101,8 +1095,7 @@ public:
 	{
 		if (GHitchDetected &&  StatObject)
 		{
-			// Memory validation disabled as this is hot code.
-			UE_AUTORTFM_OPEN_NO_VALIDATION
+			UE_AUTORTFM_OPEN
 			{
 				ReportHitch();
 			};

@@ -85,8 +85,7 @@ private:
 	{
 		if (AutoRTFM::IsTransactional() || AutoRTFM::IsCommittingOrAborting())
 		{
-			// Memory validation disabled as this is hot code.
-			const bool bResult = AutoRTFM::Open<AutoRTFM::EMemoryValidationLevel::Disabled>([&]
+			const bool bResult = AutoRTFM::Open([&]
 				{
 					// The transactional system which can increment the lock counts
 					// is always single-threaded, thus this is safe to check without atomicity.
@@ -151,8 +150,7 @@ private:
 	{
 		if (AutoRTFM::IsTransactional() || AutoRTFM::IsCommittingOrAborting())
 		{
-			// Memory validation disabled as this is hot code.
-			const bool bResult = AutoRTFM::Open<AutoRTFM::EMemoryValidationLevel::Disabled>([&]
+			const bool bResult = AutoRTFM::Open([&]
 				{
 					if ((0 == State->ReadLockCount) && (0 == State->WriteLockCount))
 					{

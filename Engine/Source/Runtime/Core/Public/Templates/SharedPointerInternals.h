@@ -81,8 +81,7 @@ namespace SharedPointerInternals
 
 				int32 Count = 0;
 
-				// Memory validation disabled as this is hot code.
-				UE_AUTORTFM_OPEN_NO_VALIDATION
+				UE_AUTORTFM_OPEN
 					{
 						// This reference count may be accessed by multiple threads
 						Count = SharedReferenceCount.load(std::memory_order_relaxed);
@@ -112,16 +111,14 @@ namespace SharedPointerInternals
 				// in response to the increment, so there's nothing to order with.
 
 #if defined(_MSC_VER) && (defined(_M_X64) || defined(_M_IX86))
-				// Memory validation disabled as this is hot code.
-				UE_AUTORTFM_OPEN_NO_VALIDATION
+				UE_AUTORTFM_OPEN
 				{
 					// We do a regular SC increment here because it maps to an _InterlockedIncrement (lock inc).
 					// The codegen for a relaxed fetch_add is actually much worse under MSVC (lock xadd).
 					++SharedReferenceCount;
 				};
 #else
-				// Memory validation disabled as this is hot code.
-				UE_AUTORTFM_OPEN_NO_VALIDATION
+				UE_AUTORTFM_OPEN
 				{
 					SharedReferenceCount.fetch_add(1, std::memory_order_relaxed);
 				};
@@ -150,8 +147,7 @@ namespace SharedPointerInternals
 			{
 				bool bSucceeded = false;
 
-				// Memory validation disabled as this is hot code.
-				UE_AUTORTFM_OPEN_NO_VALIDATION
+				UE_AUTORTFM_OPEN
 				{
 					// See AddSharedReference for the same reasons that std::memory_order_relaxed is used in this function.
 
@@ -260,16 +256,14 @@ namespace SharedPointerInternals
 				// See AddSharedReference for the same reasons that std::memory_order_relaxed is used in this function.
 
 #if defined(_MSC_VER) && (defined(_M_X64) || defined(_M_IX86))
-				// Memory validation disabled as this is hot code.
-				UE_AUTORTFM_OPEN_NO_VALIDATION
+				UE_AUTORTFM_OPEN
 					{
 						// We do a regular SC increment here because it maps to an _InterlockedIncrement (lock inc).
 						// The codegen for a relaxed fetch_add is actually much worse under MSVC (lock xadd).
 						++WeakReferenceCount;
 					};
 #else
-				// Memory validation disabled as this is hot code.
-				UE_AUTORTFM_OPEN_NO_VALIDATION
+				UE_AUTORTFM_OPEN
 					{
 						WeakReferenceCount.fetch_add(1, std::memory_order_relaxed);
 					};

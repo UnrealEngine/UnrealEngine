@@ -69,7 +69,7 @@ namespace UE::Stats::Private
 		{
 			if (DerivedScopeCounterType::CanEmitStat(InStatId))
 			{
-				UE_AUTORTFM_OPEN_NO_VALIDATION
+				UE_AUTORTFM_OPEN
 				{
 					DerivedScopeCounterType::BeginNamedEvent(InStatId.GetName());
 					bPop = true;
@@ -82,8 +82,7 @@ namespace UE::Stats::Private
 		{
 			AutoRTFM::PopOnAbortHandler(this);
 
-			// Memory validation disabled as this is hot code.
-			UE_AUTORTFM_OPEN_NO_VALIDATION
+			UE_AUTORTFM_OPEN
 			{
 				if (bPop)
 				{

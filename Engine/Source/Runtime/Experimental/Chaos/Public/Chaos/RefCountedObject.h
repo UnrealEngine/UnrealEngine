@@ -37,8 +37,7 @@ public:
 	{
 		bool bIsFirstReference;
 
-		// Memory validation disabled as this is hot code.
-		UE_AUTORTFM_OPEN_NO_VALIDATION
+		UE_AUTORTFM_OPEN
 		{
 			bIsFirstReference = (++NumRefs == 1);
 		};
@@ -77,8 +76,7 @@ public:
 	uint32 GetRefCount() const
 	{
 		uint32 Ret;
-		// Memory validation disabled as this is hot code.
-		UE_AUTORTFM_OPEN_NO_VALIDATION
+		UE_AUTORTFM_OPEN
 		{
 			Ret = uint32(NumRefs.load());
 		};

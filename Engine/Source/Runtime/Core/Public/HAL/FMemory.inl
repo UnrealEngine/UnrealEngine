@@ -22,8 +22,7 @@ FMEMORY_INLINE_FUNCTION_DECORATOR void* FMemory::Malloc(SIZE_T Count, uint32 Ali
 	// we don't end up keeping track of the writes to the allocator's internal data structures.
 	// This is because allocators are already transactional - malloc can be rolled back by
 	// calling free.
-	// Memory validation disabled as this is hot code.
-	void* Ptr = AutoRTFM::Open<AutoRTFM::EMemoryValidationLevel::Disabled>([Count, Alignment]
+	void* Ptr = AutoRTFM::Open([Count, Alignment]
 	{
 		void* Alloc = nullptr;
 		if (!FMEMORY_INLINE_GMalloc)
@@ -169,8 +168,7 @@ FMEMORY_INLINE_FUNCTION_DECORATOR void FMemory::Free(void* Original)
 FMEMORY_INLINE_FUNCTION_DECORATOR SIZE_T FMemory::GetAllocSize(void* Original)
 {
 	SIZE_T Result;
-	// Memory validation disabled as this is hot code.
-	UE_AUTORTFM_OPEN_NO_VALIDATION
+	UE_AUTORTFM_OPEN
 	{
 		if (!FMEMORY_INLINE_GMalloc)
 		{
@@ -237,8 +235,7 @@ FMEMORY_INLINE_FUNCTION_DECORATOR void* FMemory::MallocZeroed(SIZE_T Count, uint
 FMEMORY_INLINE_FUNCTION_DECORATOR SIZE_T FMemory::QuantizeSize(SIZE_T Count, uint32 Alignment)
 {
 	SIZE_T Result;
-	// Memory validation disabled as this is hot code.
-	UE_AUTORTFM_OPEN_NO_VALIDATION
+	UE_AUTORTFM_OPEN
 	{
 		if (!FMEMORY_INLINE_GMalloc)
 		{

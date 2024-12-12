@@ -130,8 +130,7 @@ FScopeCoreRedirectsContext::~FScopeCoreRedirectsContext()
 uint32 FCoreRedirectsContext::FRWLockWithExclusiveRecursion::LoadWriteLockOwnerThreadIdRelaxed() const
 {
 	uint32 ThreadId;
-	// Memory validation is disabled, as this is a hot code path.
-	UE_AUTORTFM_OPEN_NO_VALIDATION
+	UE_AUTORTFM_OPEN
 	{
 		ThreadId = WriteLockOwnerThreadId.load(std::memory_order_relaxed);
 	};
@@ -142,11 +141,10 @@ void FCoreRedirectsContext::FRWLockWithExclusiveRecursion::StoreWriteLockOwnerTh
 {
 	if (AutoRTFM::IsClosed())
 	{
-		// Memory validation is disabled, as this is a hot code path.
 		// If an abort occurs, we want to restore the variable's previous value, so we use
 		// `RecordOpenWrite` here so that AutoRTFM can undo our work. (We aren't overly
 		// concerned with atomicity as all loads are done in `memory_order_relaxed`.)
-		UE_AUTORTFM_OPEN_NO_VALIDATION
+		UE_AUTORTFM_OPEN
 		{
 			AutoRTFM::RecordOpenWrite(&ThreadId);
 			WriteLockOwnerThreadId.store(ThreadId, Order);

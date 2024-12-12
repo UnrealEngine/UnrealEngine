@@ -1697,8 +1697,7 @@ void FUnixPlatformMisc::CreateGuid(FGuid& Result)
 {
 	if (AutoRTFM::IsTransactional())
 	{
-		// Memory validation disabled as this is hot code.
-		Result = AutoRTFM::Open<AutoRTFM::EMemoryValidationLevel::Disabled>([]
+		Result = AutoRTFM::Open([]
 		{
 			FGuid Guid;
 			CreateGuidImpl(Guid);
