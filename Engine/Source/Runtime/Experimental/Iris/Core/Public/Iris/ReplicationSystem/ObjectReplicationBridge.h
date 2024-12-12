@@ -221,7 +221,7 @@ public:
 public:
 
 	// Debug functions that are triggered via console commands declared in ObjectReplicationBridgeDebugging.cpp
-	void PrintDynamicFilterClassConfig() const;
+	void PrintDynamicFilterClassConfig(uint32 ArgTraits);
 	void PrintReplicatedObjects(uint32 ArgTraits) const;
 	void PrintAlwaysRelevantObjects(uint32 ArgTraits) const;
 	void PrintRelevantObjects(uint32 ArgTraits) const;
@@ -312,6 +312,9 @@ protected:
 
 	/** Returns true if the class is considered critical and we force a disconnection if a protocol mismatch prevents instances of this class from replicating. */
 	IRISCORE_API bool IsClassCritical(const UClass* Class);
+
+	/** Returns true if the class is replicated by default. This bridge will assume so. */
+	IRISCORE_API virtual bool IsClassReplicatedByDefault(const UClass* Class) const;
 
 	/** Returns the most relevant description of the client tied to this connection id. */
 	[[nodiscard]] IRISCORE_API virtual FString PrintConnectionInfo(uint32 ConnectionId) const;

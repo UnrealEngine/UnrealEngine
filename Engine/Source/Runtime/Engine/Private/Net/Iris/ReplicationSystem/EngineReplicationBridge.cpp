@@ -677,6 +677,17 @@ float UEngineReplicationBridge::GetPollFrequencyOfRootObject(const UObject* Repl
 	return PollFrequency;
 }
 
+bool UEngineReplicationBridge::IsClassReplicatedByDefault(const UClass* Class) const
+{
+	if (Class && Class->IsChildOf(AActor::StaticClass()))
+	{
+		const AActor* CDO = Cast<AActor>(Class->GetDefaultObject());
+		return CDO && CDO->GetIsReplicated();
+	}
+
+	return Super::IsClassReplicatedByDefault(Class);
+}
+
 void UEngineReplicationBridge::WakeUpObjectInstantiatedFromRemote(AActor* Actor) const
 {
 	// If the actor is already awake or can't be woken up then return immediately.

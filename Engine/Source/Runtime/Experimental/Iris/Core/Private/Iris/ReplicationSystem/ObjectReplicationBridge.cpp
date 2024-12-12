@@ -1823,6 +1823,11 @@ bool UObjectReplicationBridge::IsClassCritical(const UClass* Class)
 	return false;
 }
 
+bool UObjectReplicationBridge::IsClassReplicatedByDefault(const UClass* Class) const
+{
+	return Class != nullptr;
+}
+
 FString UObjectReplicationBridge::PrintConnectionInfo(uint32 ConnectionId) const
 {
 	return FString::Printf(TEXT("ConnectionId:%u"), ConnectionId);
