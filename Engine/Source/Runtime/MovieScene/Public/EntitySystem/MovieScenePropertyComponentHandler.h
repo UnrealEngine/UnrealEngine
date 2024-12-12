@@ -90,8 +90,8 @@ struct TInitialValueProcessorImpl<PropertyTraits, TPropertyMetaData<MetaDataType
 
 	virtual void PopulateFilter(FEntityComponentFilter& OutFilter) const override
 	{
-		// These initializers must have bound objects
-		OutFilter.All({ BuiltInComponents->BoundObject });
+		// These initializers must have bound objects or an interrogation key
+		OutFilter.Any({ BuiltInComponents->BoundObject, BuiltInComponents->Interrogation.OutputKey });
 	}
 
 	virtual void Process(const FEntityAllocation* Allocation, const FComponentMask& AllocationType) override
