@@ -341,6 +341,12 @@ TSharedPtr<SWidget> SAnimationEditorViewport::BuildViewportToolbar()
 
 			ViewportToolbarContext.AddObject(ContextObject);
 		}
+
+		// Give the asset editor a chance to extend the context.
+		if (TSharedPtr<SAnimationEditorViewportTabBody> Tab = TabBodyPtr.Pin())
+		{
+			Tab->GetAssetEditorToolkit()->InitToolMenuContext(ViewportToolbarContext);
+		}
 	}
 
 	return UToolMenus::Get()->GenerateWidget(ViewportToolbarName, ViewportToolbarContext);
