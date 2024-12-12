@@ -335,11 +335,39 @@ static bool IsCompatibleFormat(URuntimeVirtualTexture const& RuntimeVirtualTextu
 
 bool URuntimeVirtualTextureComponent::IsStreamingTextureInvalid(EShadingPath ShadingPath) const
 {
-	return 
-		VirtualTexture != nullptr && 
-		StreamingTexture != nullptr && 
-		StreamingTexture->GetVirtualTexture(ShadingPath) != nullptr && 
-		(StreamingTexture->BuildHash != CalculateStreamingTextureSettingsHash() || !IsCompatibleFormat(*VirtualTexture, *StreamingTexture->GetVirtualTexture(ShadingPath)));
+	EStreamingTextureStatusFlags Status = GetStreamingTextureStatus(ShadingPath);
+	return EnumHasAllFlags(Status, EStreamingTextureStatusFlags::HasVirtualTexture | EStreamingTextureStatusFlags::HasStreamingTexture)
+		&& EnumHasAnyFlags(Status, EStreamingTextureStatusFlags::InvalidStreamingTexture | EStreamingTextureStatusFlags::NonMatchingStreamingTextureSettings);
+}
+
+URuntimeVirtualTextureComponent::EStreamingTextureStatusFlags URuntimeVirtualTextureComponent::GetStreamingTextureStatus(EShadingPath ShadingPath) const
+{
+	EStreamingTextureStatusFlags Status = EStreamingTextureStatusFlags::None;
+	if (VirtualTexture != nullptr)
+	{
+		Status |= EStreamingTextureStatusFlags::HasVirtualTexture;
+	}
+	if (StreamingTexture != nullptr)
+	{
+		Status |= EStreamingTextureStatusFlags::HasStreamingTexture;
+	}
+
+	if (EnumHasAllFlags(Status, EStreamingTextureStatusFlags::HasVirtualTexture | EStreamingTextureStatusFlags::HasStreamingTexture))
+	{
+		UVirtualTexture2D* BuiltTexture = ((ShadingPath == EShadingPath::Mobile) && StreamingTexture->bSeparateTextureForMobile) ? StreamingTexture->TextureMobile : StreamingTexture->Texture;
+		if (BuiltTexture == nullptr)
+		{
+			Status |= EStreamingTextureStatusFlags::InvalidStreamingTexture;
+		}
+		else
+		{
+			if (StreamingTexture->BuildHash != CalculateStreamingTextureSettingsHash() || !IsCompatibleFormat(*VirtualTexture, *BuiltTexture))
+			{
+				Status |= EStreamingTextureStatusFlags::NonMatchingStreamingTextureSettings;
+			}
+		}
+	}
+	return Status;
 }
 
 #if WITH_EDITOR
@@ -347,6 +375,11 @@ bool URuntimeVirtualTextureComponent::IsStreamingTextureInvalid(EShadingPath Sha
 bool URuntimeVirtualTextureComponent::IsStreamingTextureInvalid() const
 {
 	return IsStreamingTextureInvalid(EShadingPath::Mobile) || IsStreamingTextureInvalid(EShadingPath::Deferred);
+}
+
+URuntimeVirtualTextureComponent::EStreamingTextureStatusFlags URuntimeVirtualTextureComponent::GetStreamingTextureStatus() const
+{
+	return GetStreamingTextureStatus(EShadingPath::Deferred) | GetStreamingTextureStatus(EShadingPath::Mobile);
 }
 
 FLinearColor URuntimeVirtualTextureComponent::GetStreamingMipsFixedColor() const 

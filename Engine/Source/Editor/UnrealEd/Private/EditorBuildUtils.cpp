@@ -1775,89 +1775,18 @@ bool FEditorBuildUtils::EditorBuildVirtualTexture(UWorld* InWorld)
 		UWorldPartitionRuntimeVirtualTextureBuilder::LoadRuntimeVirtualTextureActors(WorldPartition, ForEachActorWithLoadingResult);
 	}
 
-	// We will need to build VTs for both shading paths
-	const ERHIFeatureLevel::Type CurFeatureLevel = InWorld->GetFeatureLevel();
-	const ERHIFeatureLevel::Type AltFeatureLevel = (CurFeatureLevel == ERHIFeatureLevel::ES3_1 ? GMaxRHIFeatureLevel : ERHIFeatureLevel::ES3_1);
-	const EShadingPath CurShadingPath = FSceneInterface::GetShadingPath(CurFeatureLevel);
-	const EShadingPath AltShadingPath = FSceneInterface::GetShadingPath(AltFeatureLevel);
-
-	TArray<URuntimeVirtualTextureComponent*> Components[2];
-	for (TObjectIterator<URuntimeVirtualTextureComponent> It; It; ++It)
+	// Gather which component to build : 
+	TArray<URuntimeVirtualTextureComponent*> Components;
+	for (TObjectIterator<URuntimeVirtualTextureComponent> It(RF_ClassDefaultObject, false, EInternalObjectFlags::Garbage); It; ++It)
 	{
-		if (Module->HasStreamedMips(CurShadingPath, *It))
+		if (It->GetWorld() == InWorld)
 		{
-			Components[0].Add(*It);
-		}
-
-		if (Module->HasStreamedMips(AltShadingPath, *It))
-		{
-			Components[1].Add(*It);
+			Components.Add(*It);
 		}
 	}
 
-	// Build for a current feature level first
-	int32 NumFeatureLevelsToBuild = 0;
-	FScopedSlowTask BuildTask(static_cast<float>((Components[0].IsEmpty() ? 0 : 1) + (Components[1].IsEmpty() ? 0 : 1)));
-	BuildTask.MakeDialog(true);
-
-	auto EnterProgressForFeatureLevel = [&BuildTask](ERHIFeatureLevel::Type InFeatureLevel)
-	{
-		BuildTask.EnterProgressFrame(1.0f, FText::Format(LOCTEXT("VirtualTextureBuildFeatureLevel", "Building Virtual Textures for {0}"), FText::FromString(LexToString(InFeatureLevel))));
-	};
-
-	EnterProgressForFeatureLevel(CurFeatureLevel);
-	if (!BuildVirtualTextureComponents(Module, CurShadingPath, Components[0]))
-	{
-		return false;
-	}
-
-	// Build for the other feature level if any
-	bool bResult = true;
-	if (Components[1].Num() != 0)
-	{
-		EnterProgressForFeatureLevel(AltFeatureLevel);
-
-		FScopedSlowTask SubBuildTask(3.0f, BuildTask.GetCurrentMessage());
-		{
-			FText SwitchingFeatureLevelText = FText::Format(LOCTEXT("VirtualTextureSwitchToAltFeatureLevel", "Switching feature level to {0}"), FText::FromString(LexToString(AltFeatureLevel)));
-			SubBuildTask.EnterProgressFrame(1.0f, SwitchingFeatureLevelText);
-
-			UMaterialInterface::SetGlobalRequiredFeatureLevel(AltFeatureLevel, true);
-			UMaterial::AllMaterialsCacheResourceShadersForRendering(/*bUpdateProgressDialog = */true, /*bCacheAllRemainingShaders = */true);
-			UMaterialInstance::AllMaterialsCacheResourceShadersForRendering(/*bUpdateProgressDialog = */true, /*bCacheAllRemainingShaders = */true);
-			CompileGlobalShaderMap(AltFeatureLevel);
-
-			InWorld->ChangeFeatureLevel(AltFeatureLevel);
-
-			// Make sure all assets are finished compiling. Recreate render state after shader compilation complete
-			{
-				UMaterialInterface::SubmitRemainingJobsForWorld(InWorld);
-				FAssetCompilingManager::Get().FinishAllCompilation();
-				FAssetCompilingManager::Get().ProcessAsyncTasks();
-				FGlobalComponentRecreateRenderStateContext Context;
-			}
-
-			// Flush all rendering commands issued by UpdateAllPrimitiveSceneInfos inside the FGlobalComponentRecreateRenderStateContext. 
-			// Some rendering commands may trigger some shader compilations that we need to be issued and wait for completion before rendering the RVT.
-			FlushRenderingCommands();
-
-			// FGlobalComponentRecreateRenderStateContext can create new shaderJobs, make sure to wait on them.
-			FAssetCompilingManager::Get().FinishAllCompilation();
-			FAssetCompilingManager::Get().ProcessAsyncTasks();
-
-		}
-
-		SubBuildTask.EnterProgressFrame(1.0f);
-		bResult = BuildVirtualTextureComponents(Module, AltShadingPath, Components[1]);
-
-		// Restore world feature level
-		{
-			SubBuildTask.EnterProgressFrame(1.0f, FText::Format(LOCTEXT("VirtualTextureSwitchBackToFeatureLevel", "Switching back feature level to {0}"), FText::FromString(LexToString(CurFeatureLevel))));
-			UMaterialInterface::SetGlobalRequiredFeatureLevel(CurFeatureLevel, /*bShouldCompile = */ false);
-			InWorld->ChangeFeatureLevel(CurFeatureLevel);
-		}
-	}
-	return bResult;
+	FBuildAllStreamedMipsResult Result = Module->BuildAllStreamedMips({ .World = InWorld, .Components = Components, .bRestoreFeatureLevelAfterBuilding = true });
+	return Result.bSuccess;
 }
 
 void FEditorBuildUtils::EditorBuildAllLandscape(UWorld* InWorld)

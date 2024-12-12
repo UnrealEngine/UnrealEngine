@@ -2,18 +2,28 @@
 
 #include "RuntimeVirtualTextureBuildStreamingMips.h"
 
+#include "AssetCompilingManager.h"
 #include "Components/RuntimeVirtualTextureComponent.h"
+#include "ComponentRecreateRenderStateContext.h"
 #include "ContentStreaming.h"
 #include "Engine/TextureRenderTarget2D.h"
+#include "Engine/World.h"
+#include "Materials/Material.h"
+#include "Materials/MaterialInstance.h"
+#include "Materials/MaterialInterface.h"
 #include "Misc/ScopedSlowTask.h"
+#include "RenderGraphBuilder.h"
 #include "RendererInterface.h"
 #include "RenderTargetPool.h"
 #include "SceneInterface.h"
-#include "RenderGraphBuilder.h"
+#include "SceneUtils.h"
+#include "ShaderCompiler.h"
+#include "UObject/Package.h"
 #include "VT/RuntimeVirtualTexture.h"
 #include "VT/RuntimeVirtualTextureRender.h"
 #include "VT/VirtualTextureBuilder.h"
-#include "SceneUtils.h"
+
+#define LOCTEXT_NAMESPACE "VirtualTexturingEditorModule"
 
 namespace
 {
@@ -124,12 +134,6 @@ namespace
 
 namespace RuntimeVirtualTexture
 {
-	bool HasStreamedMips(URuntimeVirtualTextureComponent* InComponent)
-	{
-		EShadingPath ShadingPath = (InComponent && InComponent->GetScene()) ? InComponent->GetScene()->GetShadingPath() : EShadingPath::Deferred;
-		return HasStreamedMips(ShadingPath, InComponent);
-	}
-
 	bool HasStreamedMips(EShadingPath ShadingPath, URuntimeVirtualTextureComponent* InComponent)
 	{
 		if (InComponent == nullptr)
@@ -154,14 +158,8 @@ namespace RuntimeVirtualTexture
 
 		return true;
 	}
-	
-	bool BuildStreamedMips(URuntimeVirtualTextureComponent* InComponent, FLinearColor const& FixedColor)
-	{
-		EShadingPath ShadingPath = (InComponent && InComponent->GetScene()) ? InComponent->GetScene()->GetShadingPath() : EShadingPath::Deferred;
-		return BuildStreamedMips(ShadingPath, InComponent, FixedColor);
-	}
 
-	bool BuildStreamedMips(EShadingPath ShadingPath, URuntimeVirtualTextureComponent* InComponent, FLinearColor const& FixedColor)
+	bool BuildStreamedMips(EShadingPath ShadingPath, URuntimeVirtualTextureComponent* InComponent)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(BuildStreamedMips);
 
@@ -175,6 +173,7 @@ namespace RuntimeVirtualTexture
 		const uint32 VirtualTextureSceneIndex = RuntimeVirtualTexture::GetRuntimeVirtualTextureSceneIndex_GameThread(InComponent);
 		const FTransform Transform = InComponent->GetComponentTransform();
 		const FBox Bounds = InComponent->Bounds.GetBox();
+		const FLinearColor FixedColor = InComponent->GetStreamingMipsFixedColor();
 
 		FVTProducerDescription VTDesc;
 		RuntimeVirtualTexture->GetProducerDescription(VTDesc, URuntimeVirtualTexture::FInitSettings(), Transform);
@@ -329,4 +328,154 @@ namespace RuntimeVirtualTexture
 
 		return true;
 	}
+
+	FBuildAllStreamedMipsResult BuildAllStreamedMips(const FBuildAllStreamedMipsParams& InParams)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(BuildAllStreamedMips);
+
+		FBuildAllStreamedMipsResult Result;
+
+		// We will need to build VTs for both shading paths
+		const ERHIFeatureLevel::Type CurFeatureLevel = InParams.World->GetFeatureLevel();
+		const ERHIFeatureLevel::Type AltFeatureLevel = (CurFeatureLevel == ERHIFeatureLevel::ES3_1 ? GMaxRHIFeatureLevel : ERHIFeatureLevel::ES3_1);
+		const EShadingPath CurShadingPath = FSceneInterface::GetShadingPath(CurFeatureLevel);
+		const EShadingPath AltShadingPath = FSceneInterface::GetShadingPath(AltFeatureLevel);
+
+		TArray<URuntimeVirtualTextureComponent*> Components[2];
+		for (URuntimeVirtualTextureComponent* Component : InParams.Components)
+		{
+			if (Component->GetWorld() == InParams.World)
+			{
+				if (HasStreamedMips(CurShadingPath, Component))
+				{
+					Components[0].Add(Component);
+				}
+
+				if (HasStreamedMips(AltShadingPath, Component))
+				{
+					Components[1].Add(Component);
+				}
+			}
+		}
+
+		const int32 NumStreamedMips = Components[0].Num() + Components[1].Num();
+		const int32 NumSteps = 
+			/* Initial flush = */1 
+			+ NumStreamedMips 
+			/* Switch to alternate feature level and back = */ + (Components[1].IsEmpty() ? 0 : 2);
+
+		{
+			FScopedSlowTask Task(static_cast<float>(NumSteps), LOCTEXT("BuildingStreamingMips", "Building Streamed Mips"));
+			Task.MakeDialog(true);
+
+			{
+				// Initial flush : 
+				Task.EnterProgressFrame();
+
+				// Make sure the World is fully streamed in and ready to render at the current feature level :
+				InParams.World->FlushLevelStreaming();
+				FAssetCompilingManager::Get().FinishAllCompilation();
+
+				// Recreate render state after shader compilation complete
+				{
+					FGlobalComponentRecreateRenderStateContext Context;
+				}
+			}
+
+			// Build for a current feature level first
+			if (Components[0].Num() != 0)
+			{
+				for (URuntimeVirtualTextureComponent* Component : Components[0])
+				{
+					if (Task.ShouldCancel())
+					{
+						Result.bSuccess = false;
+						break;
+					}
+
+					Task.EnterProgressFrame();
+					bool bSuccess = BuildStreamedMips(CurShadingPath, Component);
+					if (bSuccess)
+					{
+						if (UVirtualTextureBuilder* VTBuilder = Component->GetStreamingTexture(); VTBuilder->GetPackage()->IsDirty())
+						{
+							Result.ModifiedPackages.Add(VTBuilder->GetPackage());
+						}
+					}
+
+					Result.bSuccess &= bSuccess;
+				}
+			}
+
+			// Build for others if any
+			if ((Components[1].Num() != 0) && !Task.ShouldCancel())
+			{
+				{
+					// Setup alternate feature level : 
+					Task.EnterProgressFrame();
+
+					// Commandlets do not initialize shader resources for alternate feature levels, do it now
+					{
+						bool bUpdateProgressDialog = false;
+						bool bCacheAllRemainingShaders = true;
+						UMaterialInterface::SetGlobalRequiredFeatureLevel(AltFeatureLevel, true);
+						UMaterial::AllMaterialsCacheResourceShadersForRendering(bUpdateProgressDialog, bCacheAllRemainingShaders);
+						UMaterialInstance::AllMaterialsCacheResourceShadersForRendering(bUpdateProgressDialog, bCacheAllRemainingShaders);
+						CompileGlobalShaderMap(AltFeatureLevel);
+					}
+
+					InParams.World->ChangeFeatureLevel(AltFeatureLevel);
+
+					// Make sure all assets are finished compiling. Recreate render state after shader compilation complete
+					{
+						UMaterialInterface::SubmitRemainingJobsForWorld(InParams.World);
+						FAssetCompilingManager::Get().FinishAllCompilation();
+						FAssetCompilingManager::Get().ProcessAsyncTasks();
+						FGlobalComponentRecreateRenderStateContext Context;
+					}
+
+					// Flush all rendering commands issued by UpdateAllPrimitiveSceneInfos inside the FGlobalComponentRecreateRenderStateContext. 
+					// Some rendering commands may trigger some shader compilations that we need to be issued and wait for completion before rendering the RVT.
+					FlushRenderingCommands();
+
+					// FGlobalComponentRecreateRenderStateContext can create new shaderJobs, make sure to wait on them.
+					FAssetCompilingManager::Get().FinishAllCompilation();
+					FAssetCompilingManager::Get().ProcessAsyncTasks();
+				}
+
+				for (URuntimeVirtualTextureComponent* Component : Components[1])
+				{
+					if (Task.ShouldCancel())
+					{
+						Result.bSuccess = false;
+						break;
+					}
+
+					Task.EnterProgressFrame();
+					bool bSuccess = BuildStreamedMips(AltShadingPath, Component);
+					if (bSuccess)
+					{
+						if (UVirtualTextureBuilder* VTBuilder = Component->GetStreamingTexture(); VTBuilder->GetPackage()->IsDirty())
+						{
+							Result.ModifiedPackages.Add(VTBuilder->GetPackage());
+						}
+					}
+
+					Result.bSuccess &= bSuccess;
+				}
+
+				// Restore world feature level
+				if (InParams.bRestoreFeatureLevelAfterBuilding)
+				{
+					Task.EnterProgressFrame();
+					UMaterialInterface::SetGlobalRequiredFeatureLevel(CurFeatureLevel, /*bShouldCompile = */ false);
+					InParams.World->ChangeFeatureLevel(CurFeatureLevel);
+				}
+			}
+		}
+
+		return MoveTemp(Result);
+	}
 }
+
+#undef LOCTEXT_NAMESPACE

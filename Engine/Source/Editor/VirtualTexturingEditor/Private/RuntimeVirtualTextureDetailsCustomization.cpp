@@ -13,6 +13,7 @@
 #include "RuntimeVirtualTextureBuildStreamingMips.h"
 #include "RuntimeVirtualTextureSetBounds.h"
 #include "ScopedTransaction.h"
+#include "SceneInterface.h"
 #include "SceneUtils.h"
 #include "SEnumCombo.h"
 #include "SResetToDefaultMenu.h"
@@ -298,10 +299,7 @@ void FRuntimeVirtualTextureComponentDetailsCustomization::CustomizeDetails(IDeta
 		.IsEnabled(this, &FRuntimeVirtualTextureComponentDetailsCustomization::IsSetBoundsEnabled)
 	];
 
-	FText BuildButtonText = LOCTEXT("Button_Build_Tooltip", "Build the low mips as streaming virtual texture data for the current shading path. \n"
-		"If \"Separate Texture For Mobile\" is enabled in the Streaming Texture, only the mobile version of the texture will be updated when hitting this button"
-		"while the mobile preview mode is active (and only the desktop version otherwise).\n"
-		"Use the Build / Build Streaming Virtual Textures button to build all versions (of all loaded Runtime Virtual Texture Volumes)");
+	static const FText BuildButtonSuffixText = LOCTEXT("Button_Build_Suffix_Tooltip", "Use the Build / Build Streaming Virtual Textures menu to build all versions of all Runtime Virtual Texture Volumes, after ensuring all actors rendering to RVT are loaded.");
 
 	// Apply custom widget for BuildStreamingMips.
 	TSharedRef<IPropertyHandle> BuildStreamingMipsPropertyHandle = DetailBuilder.GetProperty(TEXT("bBuildStreamingMipsButton"));
@@ -311,22 +309,40 @@ void FRuntimeVirtualTextureComponentDetailsCustomization::CustomizeDetails(IDeta
 		SNew(STextBlock)
 		.Font(IDetailLayoutBuilder::GetDetailFont())
 		.Text(LOCTEXT("Button_BuildStreamingTexture", "Build Streaming Texture"))
-		.ToolTipText(BuildButtonText)
+		.ToolTipText(FText::Format(LOCTEXT("Button_Build_Prefix_Tooltip", "Build the low mips as streaming virtual texture data.\n{0}"), BuildButtonSuffixText))
 	]
 	.ValueContent()
+	.MinDesiredWidth(150.f)
 	[
 		SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot()
 		.FillWidth(4.0f)
+		.MinWidth(100.0f)
 		[
 			SNew(SButton)
 			.HAlign(HAlign_Center)
 			.VAlign(VAlign_Center)
 			.ContentPadding(2.f)
 			.Text(LOCTEXT("Button_Build", "Build"))
-			.ToolTipText(BuildButtonText)
-			.OnClicked(this, &FRuntimeVirtualTextureComponentDetailsCustomization::BuildStreamedMips)
+			.ToolTipText(FText::Format(LOCTEXT("Button_Build_Tooltip", "Build the low mips as streaming virtual texture data for the current shading path, using the currently loaded actors. \n"
+				"If \"Separate Texture For Mobile\" is enabled in the Streaming Texture, only the mobile version of the texture will be updated when using this button "
+				"while the mobile preview mode is active (and only the desktop version otherwise).\n{0}"), BuildButtonSuffixText))
+			.OnClicked(this, &FRuntimeVirtualTextureComponentDetailsCustomization::BuildStreamedMips, /*bBuildAll = */false)
 			.IsEnabled(this, &FRuntimeVirtualTextureComponentDetailsCustomization::IsBuildStreamedMipsEnabled)
+		]
+		+ SHorizontalBox::Slot()
+		.FillWidth(4.0f)
+		.MinWidth(100.0f)
+		[
+			SNew(SButton)
+			.HAlign(HAlign_Center)
+			.VAlign(VAlign_Center)
+			.ContentPadding(2.f)
+			.Text(LOCTEXT("Button_BuildAll", "Build All"))
+			.ToolTipText(FText::Format(LOCTEXT("Button_BuildAll_Tooltip", "Build the low mips as streaming virtual texture data for all shading paths, if necessary, using the currently loaded actors. \n{0}"), BuildButtonSuffixText))
+			.OnClicked(this, &FRuntimeVirtualTextureComponentDetailsCustomization::BuildStreamedMips, /*bBuildAll = */true)
+			.IsEnabled(this, &FRuntimeVirtualTextureComponentDetailsCustomization::IsBuildStreamedMipsEnabled)
+			.Visibility(this, &FRuntimeVirtualTextureComponentDetailsCustomization::GetBuildAllStreamedMipsVisible)
 		]
 		+ SHorizontalBox::Slot()
 		.HAlign(HAlign_Center)
@@ -344,8 +360,12 @@ void FRuntimeVirtualTextureComponentDetailsCustomization::CustomizeDetails(IDeta
 				FText Reason;
 				if (!IsStreamingTextureValid(Reason))
 				{
-					return FText::Format(LOCTEXT("Warning_Build_Tooltip", "The settings have changed since the Streaming Texture was last rebuilt ({0}).\n"
-						"Streaming mips are disabled. Use the Build / Build Streaming Virtual Textures button to rebuild all versions."), Reason);
+					const FText BuildAllShadingPathsText = LOCTEXT("BuildAllShadingPaths", " or Build All to rebuild it for all shading paths");
+					return FText::Format(LOCTEXT("Warning_Build_Tooltip", "The settings have changed since the Streaming Texture was last rebuilt.\n{0}\n"
+						"Use the Build button to rebuild the streaming virtual texture for the current shading path{1}.\n"
+						"Build Streaming Virtual Textures in the Build menu can also be used to rebuild all loaded streaming virtual textures for all shading paths, after ensuring all actors rendering to RVT are loaded.\n"
+						"Meanwhile, streaming mips will be disabled."), 
+						Reason, (GetBuildAllStreamedMipsVisible() == EVisibility::Visible) ? BuildAllShadingPathsText : FText());
 				}
 				return FText();
 			})
@@ -387,29 +407,58 @@ bool FRuntimeVirtualTextureComponentDetailsCustomization::IsBuildStreamedMipsEna
 	return false;
 }
 
+EVisibility FRuntimeVirtualTextureComponentDetailsCustomization::GetBuildAllStreamedMipsVisible() const
+{
+	if (URuntimeVirtualTextureComponent* Component = RuntimeVirtualTextureComponent.Get())
+	{
+		UVirtualTextureBuilder* StreamedMipsTexture = Component->GetStreamingTexture();
+		// If there is a virtual texture to build for another shading path, then Build All makes sense
+		if (IsBuildStreamedMipsEnabled() && (StreamedMipsTexture != nullptr) && StreamedMipsTexture->bSeparateTextureForMobile)
+		{
+			return EVisibility::Visible;
+		}
+	}
+	return EVisibility::Collapsed;
+}
+
 bool FRuntimeVirtualTextureComponentDetailsCustomization::IsStreamingTextureValid(FText& OutReason) const
 {
+	using EStreamingTextureStatusFlags = URuntimeVirtualTextureComponent::EStreamingTextureStatusFlags;
+
 	if (URuntimeVirtualTextureComponent* Component = RuntimeVirtualTextureComponent.Get())
 	{
 		if (RuntimeVirtualTextureComponent->IsStreamingTextureInvalid())
 		{
-			const bool bStreamingTextureInvalid = RuntimeVirtualTextureComponent->IsStreamingTextureInvalid(EShadingPath::Deferred);
-			const bool bMobileStreamingTextureInvalid = RuntimeVirtualTextureComponent->IsStreamingTextureInvalid(EShadingPath::Mobile);
-			OutReason = (bStreamingTextureInvalid && bMobileStreamingTextureInvalid)
-				? LOCTEXT("InvalidBothStreamingTexture_Reason", "both Streaming Textures (Mobile and Non-Mobile) are not up to date")
-				: bStreamingTextureInvalid
-				? LOCTEXT("InvalidStreamingTexture_Reason", "the Streaming Texture is not up to date")
-				: LOCTEXT("InvalidMobileStreamingTexture_Reason", "the Mobile Streaming Texture is not up to date");
+			FTextBuilder TextBuilder;
+			auto AppendError = [&TextBuilder](EStreamingTextureStatusFlags InStatus, const FText& InStreamingTextureName)
+				{
+					if (EnumHasAllFlags(InStatus, EStreamingTextureStatusFlags::HasVirtualTexture | EStreamingTextureStatusFlags::HasStreamingTexture)
+						&& EnumHasAnyFlags(InStatus, EStreamingTextureStatusFlags::InvalidStreamingTexture))
+					{
+						TextBuilder.AppendLineFormat(LOCTEXT("UnbuiltStreamingTexture_Reason", "The {0} is setup but not built yet."), InStreamingTextureName);
+					}
+					if (EnumHasAllFlags(InStatus, EStreamingTextureStatusFlags::HasVirtualTexture | EStreamingTextureStatusFlags::HasStreamingTexture)
+						&& EnumHasAnyFlags(InStatus, EStreamingTextureStatusFlags::NonMatchingStreamingTextureSettings))
+					{
+						TextBuilder.AppendLineFormat(LOCTEXT("NotUpToDateStreamingTexture_Reason", "The {0} is not up to date."), InStreamingTextureName);
+					}
+				};
+			AppendError(RuntimeVirtualTextureComponent->GetStreamingTextureStatus(EShadingPath::Deferred), LOCTEXT("StreamingTexture", "streaming texture"));
+			AppendError(RuntimeVirtualTextureComponent->GetStreamingTextureStatus(EShadingPath::Mobile), LOCTEXT("MobileStreamingTexture", "mobile streaming texture"));
+			OutReason = TextBuilder.ToText();
 			return false;
 		}
 	}
 	return true;
 }
 
-FReply FRuntimeVirtualTextureComponentDetailsCustomization::BuildStreamedMips()
+FReply FRuntimeVirtualTextureComponentDetailsCustomization::BuildStreamedMips(bool bBuildAll)
 {
 	if (URuntimeVirtualTextureComponent* Component = RuntimeVirtualTextureComponent.Get())
 	{
+		UWorld* World = Component->GetWorld();
+		check(World != nullptr);
+
 		// Create a new asset if none is already bound
 		UVirtualTextureBuilder* CreatedTexture = nullptr;
 		if (Component->GetVirtualTexture() != nullptr && Component->GetStreamingTexture() == nullptr)
@@ -438,10 +487,16 @@ FReply FRuntimeVirtualTextureComponentDetailsCustomization::BuildStreamedMips()
 
 			Component->GetStreamingTexture()->Modify();
 
-			const FLinearColor FixedColor = Component->GetStreamingMipsFixedColor();
-			if (RuntimeVirtualTexture::BuildStreamedMips(Component, FixedColor))
+			if (bBuildAll)
 			{
-				bOK = true;
+				FBuildAllStreamedMipsResult Result = RuntimeVirtualTexture::BuildAllStreamedMips({ .World = World, .Components = { Component }, .bRestoreFeatureLevelAfterBuilding = true });
+				bOK = Result.bSuccess;
+			}
+			else
+			{
+				const ERHIFeatureLevel::Type CurFeatureLevel = World->GetFeatureLevel();
+				const EShadingPath CurShadingPath = FSceneInterface::GetShadingPath(CurFeatureLevel);
+				bOK = RuntimeVirtualTexture::BuildStreamedMips(CurShadingPath, Component);
 			}
 		}
 

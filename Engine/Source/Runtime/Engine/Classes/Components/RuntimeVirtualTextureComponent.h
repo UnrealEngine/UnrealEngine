@@ -175,12 +175,25 @@ public:
 	/** Public getter for lossy compression setting. */
 	TEnumAsByte<ETextureLossyCompressionAmount> GetLossyCompressionAmount() const { return LossyCompressionAmount; }
 
-	/** Returns true if there are StreamingTexure contents but they are not valid for use. */
+	/** Returns whether the StreamingTexure contents is valid for use for the specified shading path */
 	ENGINE_API bool IsStreamingTextureInvalid(EShadingPath ShadingPath) const;
 
+	enum class EStreamingTextureStatusFlags : uint8
+	{
+		None = 0,
+		HasVirtualTexture = (1 << 0),
+		HasStreamingTexture = (1 << 1),
+		InvalidStreamingTexture = (1 << 2),
+		NonMatchingStreamingTextureSettings = (1 << 3),
+	};
+	/** Returns the status of the StreamingTexure contents for the specified shading path */
+	ENGINE_API EStreamingTextureStatusFlags GetStreamingTextureStatus(EShadingPath ShadingPath) const;
+
 #if WITH_EDITOR
-	/** Returns true if there are StreamingTexure contents but they are not valid for use, taking into account all rendering modes */
+	/** Returns whether the StreamingTexure contents is valid for use, taking into account all rendering modes */
 	ENGINE_API bool IsStreamingTextureInvalid() const;
+	/**  Returns the status of the StreamingTexure contents, taking into account all rendering modes */
+	ENGINE_API EStreamingTextureStatusFlags GetStreamingTextureStatus() const;
 	/** Set a new asset to hold the low mip streaming texture. This should only be called directly before setting data to the new asset. */
 	void SetStreamingTexture(UVirtualTextureBuilder* InTexture) { StreamingTexture = InTexture; }
 	/** Initialize the low mip streaming texture with the passed in size and data. */
@@ -239,3 +252,5 @@ public:
 	/** Scene proxy object. Managed by the scene but stored here. */
 	class FRuntimeVirtualTextureSceneProxy* SceneProxy;
 };
+
+ENUM_CLASS_FLAGS(URuntimeVirtualTextureComponent::EStreamingTextureStatusFlags);

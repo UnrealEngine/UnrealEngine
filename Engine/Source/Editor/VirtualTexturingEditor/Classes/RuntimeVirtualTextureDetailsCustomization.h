@@ -65,10 +65,12 @@ protected:
 
 	/** Returns true if BuildStreamedMips button is enabled */
 	bool IsBuildStreamedMipsEnabled() const;
+	/** Returns the visibility of the BuildAllStreamedMips button */
+	EVisibility GetBuildAllStreamedMipsVisible() const;
 	/** Returns true if the streaming texture is up to date */
 	bool IsStreamingTextureValid(FText& OutReason) const;
 	/** Callback for Build button */
-	FReply BuildStreamedMips();
+	FReply BuildStreamedMips(bool bBuildAll);
 
 	//~ Begin IDetailCustomization Interface.
 	virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder) override;
