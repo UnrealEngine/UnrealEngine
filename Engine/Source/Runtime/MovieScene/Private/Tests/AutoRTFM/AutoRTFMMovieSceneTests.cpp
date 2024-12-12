@@ -54,7 +54,20 @@ bool FAutoRTFMMovieSceneTests::RunTest(const FString & Parameters)
 		TStatId StatId;
 
 		Scheduler.BeginConstruction();
-		Scheduler.AddTask<FMyTask>(FTaskParams(StatId));
+
+		// Create a chain of tasks that depend on each other (A -> B -> C ... etc) to ensures
+		// that we hit the codepath in FEntitySystemScheduler::PrerequisiteCompleted
+		FTaskID LastTask;
+		for (int32 TaskIndex = 0; TaskIndex < 10; ++TaskIndex)
+		{
+			FTaskID ThisTask = Scheduler.AddTask<FMyTask>(FTaskParams(StatId));
+			if (LastTask)
+			{
+				Scheduler.AddPrerequisite(LastTask, ThisTask);
+			}
+			LastTask = ThisTask;
+		}
+
 		Scheduler.EndConstruction();
 
 		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
@@ -72,7 +85,7 @@ bool FAutoRTFMMovieSceneTests::RunTest(const FString & Parameters)
 			});
 
 		TEST_CHECK_TRUE(AutoRTFM::ETransactionResult::Committed == Result);
-		TEST_CHECK_TRUE(1 == FMyTask::WasHit);//-V547
+		TEST_CHECK_TRUE(10 == FMyTask::WasHit);//-V547
 	}
 
 	{
