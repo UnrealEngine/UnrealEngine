@@ -22,6 +22,11 @@ DECLARE_MULTICAST_DELEGATE( FOnDeviceProfileManagerUpdated );
 // Delegate used to notify systems when the active device profile changes
 DECLARE_MULTICAST_DELEGATE( FOnActiveDeviceProfileChanged );
 
+// Delegate used to notify systems pre reapply device profiles
+DECLARE_MULTICAST_DELEGATE( FWillReapplyDeviceProfiles );
+// Delegate used to notify systems post reapplied device profiles
+DECLARE_MULTICAST_DELEGATE( FOnReapplyDeviceProfiles );
+
 struct FPushedCVarSetting
 {
 	FPushedCVarSetting() : SetBy(ECVF_Default)	{}
@@ -152,6 +157,20 @@ public:
 	 * @return The delegate.
 	 */
 	ENGINE_API FOnActiveDeviceProfileChanged& OnActiveDeviceProfileChanged();
+
+	/**
+	 * Returns a delegate that is invoked pre reapply device profiles
+	 *
+	 * @return The delegate.
+	 */
+	ENGINE_API FWillReapplyDeviceProfiles& WillReapplyDeviceProfiles();
+
+	/**
+	 * Returns a delegate that is invoked post reapply device profiles
+	 *
+	 * @return The delegate.
+	 */
+	ENGINE_API FOnReapplyDeviceProfiles& OnReapplyDeviceProfiles();
 
 	/**
 	 * Returns the config files for all loaded device profiles, this will include platform-specific ones 
@@ -332,6 +351,11 @@ private:
 
 	// Holds a delegate to be invoked when the active deviceprofile changes
 	FOnActiveDeviceProfileChanged ActiveDeviceProfileChangedDelegate;
+
+	// Holds a delegate to be invoked pre reapply device profiles
+	FWillReapplyDeviceProfiles PreReapplyDeviceProfilesDelegate;
+	// Holds a delegate to be invoked post reapply device profiles
+	FOnReapplyDeviceProfiles PostReapplyDeviceProfilesDelegate;
 
 	// Holds the selected device profile
 	UDeviceProfile* ActiveDeviceProfile;

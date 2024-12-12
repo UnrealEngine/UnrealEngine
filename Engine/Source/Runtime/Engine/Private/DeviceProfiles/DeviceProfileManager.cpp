@@ -889,6 +889,7 @@ void UDeviceProfileManager::ReapplyDeviceProfile(bool bForceReload, TSet<FString
 
 	UE_LOG(LogDeviceProfileManager, Log, TEXT("ReapplyDeviceProfile applying profile: [%s]"), *BaseProfile->GetName(), OverrideProfile ? *OverrideProfile->GetName() : TEXT("not set."));
 
+	PreReapplyDeviceProfilesDelegate.Broadcast();
 
 	if (ModifiedCVars != nullptr)
 	{
@@ -929,6 +930,8 @@ void UDeviceProfileManager::ReapplyDeviceProfile(bool bForceReload, TSet<FString
 		// broadcast cvar sinks now that we are done
 		IConsoleManager::Get().CallAllConsoleVariableSinks();
 	}
+
+	PostReapplyDeviceProfilesDelegate.Broadcast();
 }
 
 static void TestProfileForCircularReferences(const FString& ProfileName, const FString& ParentName, const FConfigFile &PlatformConfigFile)
@@ -1147,6 +1150,15 @@ FOnActiveDeviceProfileChanged& UDeviceProfileManager::OnActiveDeviceProfileChang
 	return ActiveDeviceProfileChangedDelegate;
 }
 
+FWillReapplyDeviceProfiles& UDeviceProfileManager::WillReapplyDeviceProfiles()
+{
+	return PreReapplyDeviceProfilesDelegate;
+}
+
+FOnReapplyDeviceProfiles& UDeviceProfileManager::OnReapplyDeviceProfiles()
+{
+	return PostReapplyDeviceProfilesDelegate;
+}
 
 void UDeviceProfileManager::GetProfileConfigFiles(OUT TArray<FString>& OutConfigFiles)
 {

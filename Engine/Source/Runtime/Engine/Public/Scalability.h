@@ -201,9 +201,21 @@ namespace Scalability
 
 	/** @param IniName e.g. GEditorPerProjectIni or GGameUserSettingsIni */
 	ENGINE_API void LoadState(const FString& IniName);
+
+	/**
+	 * @param IniName e.g. GEditorPerProjectIni or GGameUserSettingsIni
+	 * @param Section the section to load from
+	 */
+	ENGINE_API void LoadState(const FString& IniName, const TCHAR* Section);
 	
 	/** @param IniName e.g. GEditorPerProjectIni or GGameUserSettingsIni */
 	ENGINE_API void SaveState(const FString& IniName);
+	
+	/** 
+	 * @param IniName e.g. GEditorPerProjectIni or GGameUserSettingsIni 
+	 * @param Section the section to save into
+	 */
+	ENGINE_API void SaveState(const FString& IniName, const TCHAR* Section);
 
 	/**
 	 * Sends an analytic event with all quality level data

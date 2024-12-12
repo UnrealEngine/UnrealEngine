@@ -1155,8 +1155,13 @@ void FQualityLevels::SetLandscapeQuality(int32 Value)
 {
 	LandscapeQuality = FMath::Clamp(Value, 0, CVarLandscapeQuality_NumLevels->GetInt() - 1);
 }
-	
+
 void LoadState(const FString& IniName)
+{
+	LoadState(IniName, TEXT("ScalabilityGroups"));
+}
+	
+void LoadState(const FString& IniName, const TCHAR* Section)
 {
 	check(!IniName.IsEmpty());
 
@@ -1165,8 +1170,6 @@ void LoadState(const FString& IniName)
 
 	// Use existing quality levels - Defaults with device profile customization
 	FQualityLevels State = GetQualityLevels();
-
-	const TCHAR* Section = TEXT("ScalabilityGroups");
 
 	// looks like cvars but here we just use the name for the ini
 	GConfig->GetFloat(Section, TEXT("sg.ResolutionQuality"), State.ResolutionQuality, IniName);
@@ -1195,12 +1198,16 @@ void LoadState(const FString& IniName)
 
 void SaveState(const FString& IniName)
 {
+	// Saves to the previous default
+	SaveState(IniName, TEXT("ScalabilityGroups"));
+}
+
+void SaveState(const FString& IniName, const TCHAR* Section)
+{
 	check(!IniName.IsEmpty());
 
 	// Save the "real" settings if in a temporary state
 	FQualityLevels State = GScalabilityUsingTemporaryQualityLevels ? GScalabilityBackupQualityLevels : GetQualityLevels();
-
-	const TCHAR* Section = TEXT("ScalabilityGroups");
 
 	// looks like cvars but here we just use the name for the ini
 	GConfig->SetFloat(Section, TEXT("sg.ResolutionQuality"), State.ResolutionQuality, IniName);
