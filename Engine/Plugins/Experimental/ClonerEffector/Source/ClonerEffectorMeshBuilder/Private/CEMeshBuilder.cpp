@@ -28,6 +28,7 @@
 #include "ProceduralMeshComponent.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "StaticMeshDescription.h"
+#include "StaticMeshOperations.h"
 #include "UDynamicMesh.h"
 
 const FCEMeshBuilder::FCEMeshBuilderParams FCEMeshBuilder::DefaultBuildParams;
@@ -1095,6 +1096,9 @@ bool FCEMeshBuilder::DynamicMeshToStaticMesh(UDynamicMesh* InMesh, UStaticMesh* 
 	const TArray<const FMeshDescription*> MeshDescriptions {&MeshDescription};
 	bResult = OutMesh->BuildFromMeshDescriptions(MeshDescriptions, Params);
 
+	FStaticMeshOperations::ComputeTriangleTangentsAndNormals(MeshDescription);
+	FStaticMeshOperations::ComputeTangentsAndNormals(MeshDescription, EComputeNTBsFlags::Normals);
+	
 #if WITH_EDITOR
 	UStaticMesh::FBuildParameters BuildParameters;
 	BuildParameters.bInSilent = true;

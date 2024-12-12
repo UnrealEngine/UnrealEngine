@@ -63,6 +63,20 @@ bool UCEClonerLayoutBase::IsLayoutValid() const
 	{
 		UE_LOG(LogCEClonerLayoutBase, Warning, TEXT("Cloner layout %s : Template system (%s) is not based off base system (%s)"), *LayoutName.ToString(), *LayoutAssetPath, LayoutBaseAssetPath);
 	}
+#if WITH_EDITOR
+	else
+	{
+		const FString LayoutSystemHash = GetLayoutHash();
+
+		if (LayoutSystemHash.IsEmpty())
+		{
+			UE_LOG(LogCEClonerLayoutBase, Warning, TEXT("Cloner layout %s : Template system (%s) hash could not be calculated"), *LayoutName.ToString(), *LayoutAssetPath);
+			return false;
+		}
+
+		UE_LOG(LogCEClonerLayoutBase, Verbose, TEXT("Cloner layout %s : Template system (%s) hash is %s"), *LayoutName.ToString(), *LayoutAssetPath, *LayoutSystemHash);
+	}
+#endif
 
 	return bIsSystemBasedOnBaseAsset;
 }
@@ -88,16 +102,21 @@ void UCEClonerLayoutBase::LoadLayout()
 	// System already cached and available with matching version
 	if (NiagaraSystem)
 	{
-		if (CachedVersion == ECEClonerLayoutAssetVersion::LatestVersion)
+		if (IsSystemHashMatching())
 		{
-			UE_LOG(LogCEClonerLayoutBase, Verbose, TEXT("%s : Cloner layout %s using cached system V%i"), *GetClonerActor()->GetActorNameOrLabel(), *LayoutName.ToString(), CachedVersion)
+			UE_LOG(LogCEClonerLayoutBase, Verbose, TEXT("%s : Cloner layout %s using cached system %s"), *GetClonerActor()->GetActorNameOrLabel(), *LayoutName.ToString(), *CachedSystemHash)
 
 			CacheMeshRenderer();
 			OnSystemLoaded();
 			return;
 		}
+		
+		FString LayoutHash;
+#if WITH_EDITOR
+		LayoutHash = GetLayoutHash();
+#endif
 
-		UE_LOG(LogCEClonerLayoutBase, Warning, TEXT("%s : Cloner layout %s skipping cached system V%i due to version mismatch V%i"), *GetClonerActor()->GetActorNameOrLabel(), *LayoutName.ToString(), CachedVersion, ECEClonerLayoutAssetVersion::LatestVersion)
+		UE_LOG(LogCEClonerLayoutBase, Warning, TEXT("%s : Cloner layout %s skipping cached system %s due to hash mismatch %s"), *GetClonerActor()->GetActorNameOrLabel(), *LayoutName.ToString(), *CachedSystemHash, *LayoutHash)
 
 		NiagaraSystem->MarkAsGarbage();
 		NiagaraSystem = nullptr;
@@ -309,7 +328,7 @@ void UCEClonerLayoutBase::PostLoad()
 {
 	Super::PostLoad();
 
-	if (CachedVersion == ECEClonerLayoutAssetVersion::PreVersioning)
+	if (CachedSystemHash.IsEmpty())
 	{
 		// After cloner layout load, niagara system should not be loaded since property was transient pre versioning,
 		// so look for it in outer chain otherwise it will trigger a world GC leak when switching level
@@ -345,7 +364,9 @@ void UCEClonerLayoutBase::OnSystemPackageLoaded(const FName& InName, UPackage* I
 		constexpr ERenameFlags RenameFlags = REN_NonTransactional | REN_DontCreateRedirectors;
 		if (NiagaraSystem->Rename(nullptr, this, RenameFlags))
 		{
-			CachedVersion = ECEClonerLayoutAssetVersion::LatestVersion;
+#if WITH_EDITOR
+			CachedSystemHash = GetLayoutHash();
+#endif
 			CacheMeshRenderer();
 		}
 
@@ -467,6 +488,32 @@ void UCEClonerLayoutBase::CleanOwnedSystem() const
 			OwnedObject->MarkAsGarbage();
 		}
 	}
+}
+
+#if WITH_EDITOR
+FString UCEClonerLayoutBase::GetLayoutHash() const
+{
+	FString LayoutHash;
+	
+	if (const UNiagaraSystem* TemplateNiagaraSystem = LoadObject<UNiagaraSystem>(nullptr, *LayoutAssetPath))
+	{
+		if (UPackage* Package = TemplateNiagaraSystem->GetPackage())
+		{ 
+			BytesToHex(Package->GetSavedHash().GetBytes(), sizeof(FIoHash::ByteArray), LayoutHash);
+		}
+	}
+	
+	return LayoutHash;
+}
+#endif
+
+bool UCEClonerLayoutBase::IsSystemHashMatching() const
+{
+	return !CachedSystemHash.IsEmpty()
+#if WITH_EDITOR
+		&& GetLayoutHash().Equals(CachedSystemHash)
+#endif
+	;
 }
 
 UCEClonerComponent* UCEClonerLayoutBase::GetClonerComponent() const

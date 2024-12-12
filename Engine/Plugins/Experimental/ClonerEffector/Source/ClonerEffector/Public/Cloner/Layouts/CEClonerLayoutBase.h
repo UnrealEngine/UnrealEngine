@@ -12,30 +12,6 @@ class UCEClonerExtensionBase;
 class UNiagaraMeshRendererProperties;
 class UNiagaraSystem;
 
-UENUM()
-enum class ECEClonerLayoutAssetVersion : uint8
-{
-	PreVersioning = 0,
-	/** Niagara System is now cached to improve loading time */
-	CachedVersion,
-	/** Cull clones added */
-	CullEffector,
-	/** Delay clones added */
-	DelayEffector,
-	/** Cancel clones effect added */
-	CancelEffector,
-	/** Procedural pattern effect added */
-	ProceduralEffector,
-	/** Texture constraint improved */
-	TextureConstraint,
-	/** circle ring added */
-	ConcentricCircle,
-	/** Local/world space switch added */
-	LocalWorldSpaceSwitch,
-	LatestVersionPlusOne,
-	LatestVersion = LatestVersionPlusOne - 1
-};
-
 /**
  * Base class for layouts available in the cloner actor
  * Steps to add a new layout :
@@ -182,6 +158,14 @@ private:
 	/** Marks niagara system owned by this layout garbage to avoid GC leak */
 	void CleanOwnedSystem() const;
 
+#if WITH_EDITOR
+	/** Get the niagara system package hash */
+	FString GetLayoutHash() const;
+#endif
+
+	/** Checks if cached hash matches package hash */
+	bool IsSystemHashMatching() const;
+
 	/** Layout name to display in layout options */
 	UPROPERTY(Transient)
 	FName LayoutName;
@@ -198,9 +182,9 @@ private:
 	UPROPERTY(Transient, DuplicateTransient, TextExportTransient)
 	TObjectPtr<UNiagaraMeshRendererProperties> MeshRenderer;
 
-	/** Version of the cached system for diffs */
+	/** Hash of the cached system for diffs */
 	UPROPERTY(DuplicateTransient, TextExportTransient)
-	ECEClonerLayoutAssetVersion CachedVersion = ECEClonerLayoutAssetVersion::PreVersioning;
+	FString CachedSystemHash;
 
 	/** Id for the load request initiated */
 	int32 LoadRequestIdentifier = INDEX_NONE;
