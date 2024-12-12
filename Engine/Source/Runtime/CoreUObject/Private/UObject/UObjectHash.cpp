@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "UObject/UObjectHash.h"
+#include "Misc/TransactionallySafeCriticalSection.h"
 #include "UObject/Class.h"
 #include "UObject/GarbageCollectionGlobals.h"
 #include "UObject/Package.h"
@@ -379,7 +380,7 @@ struct TBucketMapLock
 class FUObjectHashTables
 {
 	/** Critical section that guards against concurrent adds from multiple threads */
-	FCriticalSection CriticalSection;
+	FTransactionallySafeCriticalSection CriticalSection;
 
 public:
 
