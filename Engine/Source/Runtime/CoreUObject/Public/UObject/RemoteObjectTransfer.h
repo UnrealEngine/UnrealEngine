@@ -20,6 +20,11 @@ namespace UE::RemoteObject::Transfer
 	COREUOBJECT_API void ExecuteTransactionalWithExplicitPriority(FRemoteServerId WorkPriority, const TFunctionRef<void(void)>& Work);
 
 	/**
+	* (Dev API) Sets a friendly string indicating why we are aborting the current transaction
+	*/
+	COREUOBJECT_API void SetAbortReason(FStringView Reason);
+
+	/**
 	* (Advanced API) Adds the remote object to the current transaction's requested object list, causing
 	* the object to be migrated to this server. Does not abort the transaction if the object isn't yet local
 	*/
@@ -118,13 +123,10 @@ namespace UE::RemoteObject::Transfer
 	/** Delegate that pumps the network and executes RPC handlers */
 	extern COREUOBJECT_API TDelegate<void()> TickNetworkDelegate;
 	
-	/** Check to see if any higher or equal priority work is pending in the RPC queue **/
-	extern COREUOBJECT_API TDelegate<bool(FRemoteServerId)> AnyDeferredRPCQueuesExecutableDelegate;
-	
-	/** Execute higher or equal priority work in the RPC queue **/
-	extern COREUOBJECT_API TDelegate<void(FRemoteServerId)> ExecuteDeferredRPCQueuesDelegate;
-	extern COREUOBJECT_API TDelegate<void()> ExecuteAllDeferredRPCQueuesDelegate;
-	
+	/** Fetch the next deferred RPC request **/
+	extern COREUOBJECT_API TDelegate<TTuple<FRemoteServerId, TFunction<void(void)>>(FRemoteServerId)> FetchDeferredRPCDelegate;
+	extern COREUOBJECT_API TDelegate<TTuple<FRemoteServerId, TFunction<void(void)>>(void)> FetchNextDeferredRPCDelegate;
+
 	/** Delegate that syncs all servers */
 	extern COREUOBJECT_API TDelegate<void()> WaitForServersToSyncDelegate;
 

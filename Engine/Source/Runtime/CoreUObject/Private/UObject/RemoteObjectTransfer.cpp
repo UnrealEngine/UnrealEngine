@@ -24,9 +24,8 @@ TDelegate<void(uint32 RequestToken, FRemoteServerId RequestPriority, FRemoteObje
 TDelegate<void(uint32 RequestToken, FRemoteObjectId ObjectId, FRemoteServerId DestinationServerId, FRemoteObjectData& ObjectData)> RemoteObjectTransferDelegate;
 TDelegate<void(uint32 RequestToken, FRemoteObjectId ObjectId, FRemoteServerId DestinationServerId)> RemoteObjectDeniedTransferDelegate;
 TDelegate<void()> TickNetworkDelegate;
-TDelegate<bool(FRemoteServerId)> AnyDeferredRPCQueuesExecutableDelegate;
-TDelegate<void(FRemoteServerId)> ExecuteDeferredRPCQueuesDelegate;
-TDelegate<void()> ExecuteAllDeferredRPCQueuesDelegate;
+TDelegate<TTuple<FRemoteServerId, TFunction<void(void)>>(FRemoteServerId)> FetchDeferredRPCDelegate;
+TDelegate<TTuple<FRemoteServerId, TFunction<void(void)>>(void)> FetchNextDeferredRPCDelegate;
 TDelegate<void()> WaitForServersToSyncDelegate;
 
 TMulticastDelegate<void(const FRemoteObjectData& ObjectData, FRemoteServerId RemoteServerId)> OnObjectDataSentDelegate;
@@ -44,7 +43,9 @@ TDelegate<void()> PhysicsQueryEndRequestDelegate;
 
 TMulticastDelegate<void()> OnTransactionCompletedDelegate;
 TMulticastDelegate<void()> OnTransactionAbortedDelegate;
-	
+
+FString DebugLastAbortReason;
+
 UObject* MigrateObjectFromObjectData(FRemoteObjectData& ObjectData, FRemoteServerId RemoteServerId);
 
 /**
@@ -95,8 +96,8 @@ public:
 		check(PendingRequests == 0);
 
 		// clear the object lists
-		LockedObjects.Empty();
-		RequestedObjects.Empty();
+		LockedObjects.Reset();
+		RequestedObjects.Reset();
 
 		// clear the priority
 		ActiveRequestPriority = FRemoteServerId();
@@ -267,6 +268,7 @@ void MigrateObjectFromRemoteServer(FRemoteObjectId ObjectId, FRemoteServerId Cur
 	if (AutoRTFM::IsClosed())
 	{
 		// if we are in a transaction, abort so the outer handler can renegotiate object transfers and retry
+		SetAbortReason(TEXT("object migration"));
 		AutoRTFM::AbortTransaction();
 	}
 	else
@@ -318,7 +320,7 @@ void MigrateObjectToRemoteServerWithExplicitPriority(uint32 RequestToken, FRemot
 				UE_LOG(LogRemoteObject, Verbose, TEXT("     : MigrateObjectToRemoteServer(%u) GIVING UP our locked %s"), RequestToken, *LockedObjectId.ToString());
 
 				// unlock the object from ourselves
-				GTransferQueue.LockedObjects.RemoveAt(LockedObjectIndex);
+				GTransferQueue.LockedObjects.RemoveAt(LockedObjectIndex, EAllowShrinking::No);
 			}
 
 			break;
@@ -472,24 +474,45 @@ void ExecuteTransactional(const TFunctionRef<void(void)>& Work)
 	ExecuteTransactionalWithExplicitPriority(GetGlobalServerId(), Work);
 }
 
-void ExecuteTransactionalInternal(FRemoteServerId WorkPriority, const TFunctionRef<void(void)>& Work)
+void ExecuteTransactionalInternal(FRemoteServerId InWorkPriority, const TFunctionRef<void(void)>& InWork)
 {
 	check(!AutoRTFM::IsClosed());
 
-	for (;;)
+	TArray<TTuple<FRemoteServerId, TFunction<void(void)>>> PendingWorks;
+	// it's not possible to construct a TFunction from a TFunctionRef, but it's 
+	// safe to do in this context so we just wrap the TFunctionRef in a lambda
+	PendingWorks.Add(TTuple<FRemoteServerId, TFunction<void(void)>>(InWorkPriority, [&InWork](){ InWork(); }));
+
+	uint32 LocalIterationNumber = 0;
+
+	while (PendingWorks.Num() > 0)
 	{
-		// first check to see if there's any higher priority requests we should be servicing
-		if (AnyDeferredRPCQueuesExecutableDelegate.Execute(WorkPriority))
+		LocalIterationNumber++;
+
+		// first check for higher priority work and insert it at the front
+		// this causes requests received later to be put at the start, because
+		// earlier requests could be dependent on later ones completing
+		for(;;)
 		{
-			// do those first...
-			ExecuteDeferredRPCQueuesDelegate.ExecuteIfBound(WorkPriority);
+			TTuple<FRemoteServerId, TFunction<void(void)>> NewWork = FetchDeferredRPCDelegate.Execute(PendingWorks[0].Get<0>());
+			if(NewWork.Get<0>().IsValid())
+			{
+				PendingWorks.Insert(NewWork, 0);
+			}
+			else
+			{
+				break;
+			}
 		}
 
-		GTransferQueue.BeginRequest(WorkPriority);
+		TTuple<FRemoteServerId, TFunction<void(void)>> ExecutingWork = PendingWorks[0];
+		FRemoteServerId ExecutingWorkPriority = ExecutingWork.Get<0>();
+
+		GTransferQueue.BeginRequest(ExecutingWorkPriority);
 
 		PhysicsQueryBeginRequestDelegate.ExecuteIfBound();
 
-		UE_LOG(LogRemoteObject, VeryVerbose, TEXT("-- ExecuteTransactional : request %u --"), GTransferQueue.ActiveRequestToken.Load());
+		UE_LOG(LogRemoteObject, VeryVerbose, TEXT("-- ExecuteTransactional : iteration %u request %u pri %s --"), LocalIterationNumber, GTransferQueue.ActiveRequestToken.Load(), *ExecutingWorkPriority.ToString());
 
 		// we might run through this loop after the work succeeds in the case
 		// that the work prefetches objects that it doesn't access
@@ -497,7 +520,24 @@ void ExecuteTransactionalInternal(FRemoteServerId WorkPriority, const TFunctionR
 
 		for (;;)
 		{
-			if (AnyDeferredRPCQueuesExecutableDelegate.Execute(WorkPriority))
+			// we need to check to see if there is any higher priority work
+			// that we need to context switch to
+			bool bRequiresContextSwitch = false;
+			for (;;)
+			{
+				TTuple<FRemoteServerId, TFunction<void(void)>> NewWork = FetchDeferredRPCDelegate.Execute(ExecutingWorkPriority);
+				if (NewWork.Get<0>().IsValid())
+				{
+					PendingWorks.Insert(NewWork, 0);
+					bRequiresContextSwitch = true;
+				}
+				else
+				{
+					break;
+				}
+			}
+
+			if (bRequiresContextSwitch)
 			{
 				break;
 			}
@@ -594,12 +634,14 @@ void ExecuteTransactionalInternal(FRemoteServerId WorkPriority, const TFunctionR
 			// all of the requested objects are locked, try to perform the work
 			if (!bWorkSucceeded)
 			{
-				AutoRTFM::ETransactionResult WorkTransactResult = AutoRTFM::Transact([&Work](){ Work(); });
+				DebugLastAbortReason = TEXT("");
+
+				AutoRTFM::ETransactionResult WorkTransactResult = AutoRTFM::Transact([&ExecutingWork](){ ExecutingWork.Get<1>()(); });
 
 				if (WorkTransactResult == AutoRTFM::ETransactionResult::AbortedByRequest)
 				{
-						// the work aborted, it should have inserted a new requested object, retry
-					UE_LOG(LogRemoteObject, VeryVerbose, TEXT("   : work ABORTED"));
+					// the work aborted, it should have inserted a new requested object, retry
+					UE_LOG(LogRemoteObject, VeryVerbose, TEXT("   : work ABORTED (%s)"), *DebugLastAbortReason);
 					OnTransactionAbortedDelegate.Broadcast();
 				}
 				else
@@ -634,7 +676,7 @@ void ExecuteTransactionalInternal(FRemoteServerId WorkPriority, const TFunctionR
 		}
 		else
 		{
-			UE_LOG(LogRemoteObject, VeryVerbose, TEXT("-- ExecuteTransactional %u DONE but execution failed, retrying to service RPC requests --"), GTransferQueue.ActiveRequestToken.Load());
+			UE_LOG(LogRemoteObject, VeryVerbose, TEXT("-- ExecuteTransactional %u ABANDONED, context switching to higher priority work --"), GTransferQueue.ActiveRequestToken.Load());
 		}
 
 		GTransferQueue.EndRequest();
@@ -643,7 +685,21 @@ void ExecuteTransactionalInternal(FRemoteServerId WorkPriority, const TFunctionR
 
 		if (bWorkSucceeded)
 		{
-			break;
+			// remove this work from the list
+			PendingWorks.RemoveAt(0, EAllowShrinking::No);
+		}
+
+		if (PendingWorks.Num() == 0)
+		{
+			// if we have no more pending work, then we are done executing what
+			// we came here to execute. but before we start going back to find more
+			// work for ourselves, try to process any pending RPCs by searching
+			// for any priority available to help unblock other servers
+			TTuple<FRemoteServerId, TFunction<void(void)>> NewWork = FetchDeferredRPCDelegate.Execute(FRemoteServerId());
+			if (NewWork.Get<0>().IsValid())
+			{
+				PendingWorks.Add(NewWork);
+			}
 		}
 	}
 }
@@ -652,6 +708,14 @@ void WaitForServersToSync()
 {
 	UE_LOG(LogRemoteObject, VeryVerbose, TEXT("-- WaitForServersToSync --"));
 	WaitForServersToSyncDelegate.ExecuteIfBound();
+}
+
+void SetAbortReason(FStringView Reason)
+{
+	UE_AUTORTFM_OPEN
+	{
+		DebugLastAbortReason = Reason;
+	};
 }
 
 } // namespace UE::RemoteObject::Transfer
