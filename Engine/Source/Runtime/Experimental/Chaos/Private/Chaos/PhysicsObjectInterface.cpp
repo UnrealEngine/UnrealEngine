@@ -1087,11 +1087,11 @@ namespace Chaos
 				{
 					if (bVelChange)
 					{
-						Rigid->SetLinearImpulseVelocity(Impulse * Rigid->M(), false);
+						Rigid->SetLinearImpulseVelocity(Impulse, false);
 					}
 					else
 					{
-						Rigid->SetLinearImpulseVelocity(Impulse, false);
+						Rigid->SetLinearImpulseVelocity(Impulse * Rigid->InvM(), false);
 					}
 				}
 			}
