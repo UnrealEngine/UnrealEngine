@@ -9,6 +9,7 @@ using System.Net.Http.Json;
 using System.Text;
 using System.Threading.Tasks;
 using EpicGames.Horde.Storage;
+using Jupiter.Controllers;
 using Jupiter.Implementation;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
@@ -109,7 +110,7 @@ namespace Jupiter.FunctionalTests.Storage
 				Assert.Fail("Non-success status code ({0}) with body: {1}", putResponse.StatusCode, await putResponse.Content.ReadAsStringAsync());
 			}
 			putResponse.EnsureSuccessStatusCode();
-			InsertResponse? response = await putResponse.Content.ReadFromJsonAsync<InsertResponse>();
+			BlobUploadResponse? response = await putResponse.Content.ReadFromJsonAsync<BlobUploadResponse>();
 			Assert.IsNotNull(response);
 			Assert.AreEqual(S3FileContentHash, response.Identifier);
 
@@ -130,7 +131,7 @@ namespace Jupiter.FunctionalTests.Storage
 			requestContent.Headers.ContentLength = S3FileContent.Length;
 			HttpResponseMessage putResponse = await _httpClient!.PutAsync(new Uri($"api/v1/s/{TestNamespaceName}/{S3FileContentHash}", UriKind.Relative), requestContent);
 			putResponse.EnsureSuccessStatusCode();
-			InsertResponse? response = await putResponse.Content.ReadFromJsonAsync<InsertResponse>();
+			BlobUploadResponse? response = await putResponse.Content.ReadFromJsonAsync<BlobUploadResponse>();
 			Assert.IsNotNull(response);
 			Assert.AreEqual(S3FileContentHash, response.Identifier);
 
@@ -147,7 +148,7 @@ namespace Jupiter.FunctionalTests.Storage
 			requestContent.Headers.ContentLength = payload.Length;
 			HttpResponseMessage putResponse = await _httpClient!.PutAsync(new Uri($"api/v1/s/{TestNamespaceName}/{OtherPeerContentHash}", UriKind.Relative), requestContent);
 			putResponse.EnsureSuccessStatusCode();
-			InsertResponse? response = await putResponse.Content.ReadFromJsonAsync<InsertResponse>();
+			BlobUploadResponse? response = await putResponse.Content.ReadFromJsonAsync<BlobUploadResponse>();
 			Assert.IsNotNull(response);
 			Assert.AreEqual(OtherPeerContentHash, response.Identifier);
 

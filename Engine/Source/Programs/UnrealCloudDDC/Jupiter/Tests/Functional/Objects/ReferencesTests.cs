@@ -18,7 +18,6 @@ using EpicGames.Core;
 using EpicGames.Horde.Storage;
 using EpicGames.Serialization;
 using Jupiter.Controllers;
-using Jupiter.FunctionalTests.Storage;
 using Jupiter.Implementation;
 using Jupiter.Implementation.Objects;
 using Jupiter.Implementation.Replication;
@@ -541,7 +540,7 @@ namespace Jupiter.FunctionalTests.References
 				HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v1/refs/{TestNamespace}/{testBucket}/{refName}/blobs/{uncompressedPayloadIdentifier}", UriKind.Relative), content);
 				result.EnsureSuccessStatusCode();
 
-				InsertResponse? response = await result.Content.ReadFromJsonAsync<InsertResponse>();
+				BlobUploadResponse? response = await result.Content.ReadFromJsonAsync<BlobUploadResponse>();
 				Assert.IsNotNull(response);
 				Assert.IsNotNull(response.Identifier);
 				Assert.AreNotEqual(compressedPayloadIdentifier, response.Identifier);

@@ -4,9 +4,8 @@ using System.IO;
 using System.Net.Http;
 using System.Threading.Tasks;
 using EpicGames.Core;
-using EpicGames.Serialization;
 
-namespace Jupiter.Common.Utils
+namespace EpicGames.Serialization
 {
 	public static class HttpExtensions
 	{

@@ -13,7 +13,6 @@ using EpicGames.AspNet;
 using EpicGames.Core;
 using EpicGames.Horde.Storage;
 using EpicGames.Serialization;
-using Jupiter.Common.Utils;
 using Jupiter.Controllers;
 using Jupiter.Implementation;
 using Microsoft.AspNetCore.Hosting;
@@ -498,7 +497,6 @@ namespace Jupiter.FunctionalTests.Builds
 				Assert.AreEqual(HttpStatusCode.NotFound, result.StatusCode);
 			}
 		}
-
 
 		/// <summary>
 		/// uploads and fetches a new build that does not exist

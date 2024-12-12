@@ -104,7 +104,7 @@ namespace Jupiter.FunctionalTests.Storage
 			BlobId contentHash = BlobId.FromBlob(payload);
 			HttpResponseMessage putResponse = await HttpClient!.PutAsync(new Uri($"api/v1/blobs/{TestBypassCacheNamespaceName}/{contentHash}", UriKind.Relative), requestContent);
 			putResponse.EnsureSuccessStatusCode();
-			InsertResponse? response = await putResponse.Content.ReadFromJsonAsync<InsertResponse>();
+			BlobUploadResponse? response = await putResponse.Content.ReadFromJsonAsync<BlobUploadResponse>();
 			Assert.IsNotNull(response);
 			Assert.AreEqual(contentHash, response.Identifier);
 
@@ -176,7 +176,7 @@ namespace Jupiter.FunctionalTests.Storage
 					HttpResponseMessage result = await HttpClient!.PutAsync(new Uri($"api/v1/blobs/{TestNamespaceName}/{blobIdentifier}", UriKind.Relative), content);
 					result.EnsureSuccessStatusCode();
 
-					InsertResponse? response = await result.Content.ReadFromJsonAsync<InsertResponse>();
+					BlobUploadResponse? response = await result.Content.ReadFromJsonAsync<BlobUploadResponse>();
 					Assert.IsNotNull(response);
 					Assert.AreEqual(blobIdentifier, response.Identifier);
 				}
@@ -675,7 +675,7 @@ namespace Jupiter.FunctionalTests.Storage
 			HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v1/s/{TestNamespaceName}/{contentHash}", UriKind.Relative), requestContent);
 
 			result.EnsureSuccessStatusCode();
-			InsertResponse? content = await result.Content.ReadFromJsonAsync<InsertResponse>();
+			BlobUploadResponse? content = await result.Content.ReadFromJsonAsync<BlobUploadResponse>();
 			Assert.IsNotNull(content);
 			Assert.AreEqual(contentHash, content.Identifier);
 		}
@@ -691,7 +691,47 @@ namespace Jupiter.FunctionalTests.Storage
 			HttpResponseMessage result = await _httpClient!.PostAsync(new Uri($"api/v1/s/{TestNamespaceName}", UriKind.Relative), requestContent);
 
 			result.EnsureSuccessStatusCode();
-			InsertResponse? content = await result.Content.ReadFromJsonAsync<InsertResponse>();
+			BlobUploadResponse? content = await result.Content.ReadFromJsonAsync<BlobUploadResponse>();
+			Assert.IsNotNull(content);
+			Assert.AreEqual(contentHash, content.Identifier);
+		}
+
+		
+		[TestMethod]
+		public async Task PostSmallBlobCompactBinaryResponseAsync()
+		{
+			byte[] payload = Encoding.ASCII.GetBytes("I am a small blob");
+			using ByteArrayContent requestContent = new ByteArrayContent(payload);
+			requestContent.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+			requestContent.Headers.ContentLength = payload.Length;
+			BlobId contentHash = BlobId.FromBlob(payload);
+			using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Post, new Uri($"api/v1/s/{TestNamespaceName}", UriKind.Relative));
+			request.Content = requestContent;
+			request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
+
+			HttpResponseMessage result = await _httpClient!.SendAsync(request);
+			result.EnsureSuccessStatusCode();
+			BlobUploadResponse? content = await result.Content.ReadAsCompactBinaryAsync<BlobUploadResponse>();
+			Assert.IsNotNull(content);
+			Assert.AreEqual(contentHash, content.Identifier);
+		}
+
+		[TestMethod]
+		public async Task PutSmallBlobCompactBinaryResponseAsync()
+		{
+			byte[] payload = Encoding.ASCII.GetBytes("I am a small blob");
+
+			using ByteArrayContent requestContent = new ByteArrayContent(payload);
+			requestContent.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+			requestContent.Headers.ContentLength = payload.Length;
+			BlobId contentHash = BlobId.FromBlob(payload);
+			using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Put, new Uri($"api/v1/s/{TestNamespaceName}/{contentHash}", UriKind.Relative));
+			request.Content = requestContent;
+			request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
+
+			HttpResponseMessage result = await _httpClient!.SendAsync(request);
+			result.EnsureSuccessStatusCode();
+			BlobUploadResponse? content = await result.Content.ReadAsCompactBinaryAsync<BlobUploadResponse>();
 			Assert.IsNotNull(content);
 			Assert.AreEqual(contentHash, content.Identifier);
 		}
@@ -957,7 +997,7 @@ namespace Jupiter.FunctionalTests.Storage
 			BlobId contentHash = BlobId.FromBlob(payload);
 			HttpResponseMessage putResponse = await _httpClient!.PutAsync(new Uri($"api/v1/s/{TestNamespaceName}/{contentHash}", UriKind.Relative), requestContent);
 			putResponse.EnsureSuccessStatusCode();
-			InsertResponse? response = await putResponse.Content.ReadFromJsonAsync<InsertResponse>();
+			BlobUploadResponse? response = await putResponse.Content.ReadFromJsonAsync<BlobUploadResponse>();
 			Assert.IsNotNull(response);
 			Assert.AreEqual(contentHash, response.Identifier);
 
@@ -1019,7 +1059,7 @@ namespace Jupiter.FunctionalTests.Storage
 					HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v1/blobs/{TestNamespaceName}/{blobIdentifier}", UriKind.Relative), content);
 					result.EnsureSuccessStatusCode();
 
-					InsertResponse? response = await result.Content.ReadFromJsonAsync<InsertResponse>();
+					BlobUploadResponse? response = await result.Content.ReadFromJsonAsync<BlobUploadResponse>();
 					Assert.IsNotNull(response);
 					Assert.AreEqual(blobIdentifier, response.Identifier);
 				}
@@ -1058,10 +1098,5 @@ namespace Jupiter.FunctionalTests.Storage
 				}
 			}
 		}
-	}
-
-	public class InsertResponse
-	{
-		public BlobId? Identifier { get; set; }
 	}
 }

@@ -11,6 +11,7 @@ using System.Net.Mime;
 using System.Text;
 using System.Threading.Tasks;
 using EpicGames.Horde.Storage;
+using Jupiter.Controllers;
 using Jupiter.Implementation;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
@@ -86,7 +87,7 @@ namespace Jupiter.FunctionalTests.Storage
 			requestContent.Headers.ContentLength = FileContents.Length;
 			HttpResponseMessage putResponse = await _httpClient!.PutAsync(new Uri($"api/v1/blobs/{TestNamespaceName}/{FileContentsHash}", UriKind.Relative), requestContent);
 			putResponse.EnsureSuccessStatusCode();
-			InsertResponse? response = await putResponse.Content.ReadFromJsonAsync<InsertResponse>();
+			BlobUploadResponse? response = await putResponse.Content.ReadFromJsonAsync<BlobUploadResponse>();
 			Assert.IsNotNull(response);
 			Assert.AreEqual(FileContentsHash, response.Identifier);
 

@@ -733,22 +733,19 @@ namespace Jupiter.Controllers
 
 					ContentId identifier = await _blobStore.PutCompressedObjectAsync(ns, payload, cid, HttpContext.RequestServices, bucketHint: bucket, bypassCache: bypassCache, cancellationToken: HttpContext.RequestAborted);
 
-					return Ok(new { Identifier = identifier.ToString() });
+					return Ok(new BlobUploadResponse(identifier.AsBlobIdentifier()));
 				}
 				else if (Request.ContentType == MediaTypeNames.Application.Octet)
 				{
 					Uri? uri = await _blobStore.MaybePutObjectWithRedirectAsync(ns, id, bucketHint: bucket, cancellationToken: HttpContext.RequestAborted);
 					if (uri != null)
 					{
-						return Ok(new BlobUploadResponse(id.ToString(), uri));
+						return Ok(new BlobUploadUriResponse(id, uri));
 					}
 					using IBufferedPayload payload = await _bufferedPayloadFactory.CreateFromRequestAsync(Request, HttpContext.RequestAborted);
 
 					BlobId identifier = await _blobStore.PutObjectAsync(ns, payload, id, bucketHint: bucket, bypassCache: bypassCache, cancellationToken: HttpContext.RequestAborted);
-					return Ok(new
-					{
-						Identifier = identifier.ToString()
-					});
+					return Ok(new BlobUploadResponse(identifier));
 				}
 				else
 				{

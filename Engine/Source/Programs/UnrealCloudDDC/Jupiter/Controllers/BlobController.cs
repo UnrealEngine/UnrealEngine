@@ -10,6 +10,7 @@ using System.Net;
 using System.Net.Mime;
 using System.Threading.Tasks;
 using EpicGames.AspNet;
+using EpicGames.Core;
 using EpicGames.Horde.Storage;
 using EpicGames.Serialization;
 using Jupiter.Common;
@@ -198,12 +199,12 @@ namespace Jupiter.Controllers
 				Uri? uri = await _storage.MaybePutObjectWithRedirectAsync(ns, id, bucketHint: null, cancellationToken: HttpContext.RequestAborted);
 				if (uri != null)
 				{
-					return Ok(new BlobUploadResponse(id.ToString(), uri));
+					return Ok(new BlobUploadUriResponse(id, uri));
 				}
 				using IBufferedPayload payload = await _bufferedPayloadFactory.CreateFromRequestAsync(Request, HttpContext.RequestAborted);
 
 				BlobId identifier = await _storage.PutObjectAsync(ns, payload, id, bucketHint: null, bypassCache: bypassCache, cancellationToken: HttpContext.RequestAborted);
-				return Ok(new BlobUploadResponse(identifier.ToString()));
+				return Ok(new BlobUploadResponse(identifier));
 			}
 			catch (ResourceHasToManyRequestsException)
 			{
@@ -238,10 +239,7 @@ namespace Jupiter.Controllers
 				BlobId id = await BlobId.FromStreamAsync(stream, HttpContext.RequestAborted);
 				await _storage.PutObjectKnownHashAsync(ns, payload, id, bucketHint: null, bypassCache: bypassCache, cancellationToken: HttpContext.RequestAborted);
 
-				return Ok(new
-				{
-					Identifier = id.ToString()
-				});
+				return Ok(new BlobUploadResponse(id));
 			}
 			catch (ClientSendSlowException e)
 			{
@@ -426,19 +424,38 @@ namespace Jupiter.Controllers
 
 	public class BlobUploadResponse
 	{
-		public BlobUploadResponse(string identifier)
+		public BlobUploadResponse()
+		{
+			Identifier = null!;
+		}
+
+		public BlobUploadResponse(BlobId identifier)
 		{
 			Identifier = identifier;
 		}
 
-		public BlobUploadResponse(string identifier, Uri redirectUri)
+		[CbField("identifier")]
+		public BlobId Identifier { get; set; }
+	}
+
+	public class BlobUploadUriResponse
+	{
+		public BlobUploadUriResponse()
+		{
+			Identifier = null!;
+		}
+
+		public BlobUploadUriResponse(BlobId identifier, Uri redirectUri)
 		{
 			Identifier = identifier;
 			RedirectUri = redirectUri;
 		}
 
-		public string Identifier { get; set; }
-		public Uri? RedirectUri { get; set; }
+		[CbField("identifier")]
+		public BlobId Identifier { get; set; }
+
+		[CbField("redirectUri")]
+		public Uri? RedirectUri { get; set; } = null;
 	}
 
 	public class HeadMultipleResponse

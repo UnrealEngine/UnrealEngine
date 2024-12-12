@@ -241,7 +241,7 @@ namespace Jupiter.Controllers
 
 				ContentId identifier = await _storage.PutCompressedObjectAsync(ns, payload, id, HttpContext.RequestServices, HttpContext.RequestAborted, bypassCache: bypassCache);
 
-				return Ok(new BlobUploadResponse(identifier.ToString()));
+				return Ok(new BlobUploadResponse(identifier.AsBlobIdentifier()));
 			}
 			catch (HashMismatchException e)
 			{
