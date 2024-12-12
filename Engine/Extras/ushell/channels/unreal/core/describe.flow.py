@@ -4,19 +4,19 @@ import flow.describe
 
 #-------------------------------------------------------------------------------
 fzf = flow.describe.Tool()
-fzf.version("0.54.3")
+fzf.version("0.56.3")
 if bundle := fzf.bundle(platform="linux"):
     bundle.payload("https://github.com/junegunn/fzf/releases/download/v$VERSION/fzf-$VERSION-linux_amd64.tar.gz")
     bundle.bin("fzf")
-    bundle.sha1("e46fcd29c453ee61be0d41ca22b7eefd944f91f6")
+    bundle.sha1("e8cc2ff14b0a39d1ba0c87e8f350557dcc56ac51")
 if bundle := fzf.bundle(platform="darwin-amd64"):
     bundle.payload("https://github.com/junegunn/fzf/releases/download/v$VERSION/fzf-$VERSION-darwin_amd64.tar.gz")
     bundle.bin("fzf")
-    bundle.sha1("3723b3445037bdaa302d1d365d4940beb4c283c8")
+    bundle.sha1("40a234fa002071aab34e24b86a43bf93cf99e067")
 if bundle := fzf.bundle(platform="darwin-arm64"):
     bundle.payload("https://github.com/junegunn/fzf/releases/download/v$VERSION/fzf-$VERSION-darwin_arm64.tar.gz")
     bundle.bin("fzf")
-    bundle.sha1("c52657e62c095909fb1ac69e6d714eac3a10dc4c")
+    bundle.sha1("59c4cb882cab45ee58586870a1a74022da43400c")
 
 
 

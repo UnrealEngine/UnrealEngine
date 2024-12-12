@@ -17,10 +17,8 @@ class Boot(flow.cmd.Cmd):
                 stdin=subprocess.DEVNULL
             )
             if proc.returncode:
-                self.print_error()
                 self.print_error("Set a shortcut's 'Start In' to a folder with a valid .uproject")
                 self.print_error("path or launch with the 'ushell --project=[uprojpath]' argument.")
-                self.print_error()
         except Exception as e:
             self.print_error(e)
         print()

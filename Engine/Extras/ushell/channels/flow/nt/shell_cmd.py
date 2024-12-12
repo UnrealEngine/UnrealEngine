@@ -111,7 +111,7 @@ class _Shell(object):
             print(rf'doskey dp.="{thefuzz_path}" pushdir .', file=out)
 
             print("clink_x64.exe inject", file=out)
-            print("$tip.exe", file=out)
+            print("$tip.exe --nocrlf", file=out)
 
             if user_script:
                 print(rf'call "{user_script}"', file=out)

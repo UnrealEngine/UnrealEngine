@@ -6,6 +6,7 @@ import flow.cmd
 #-------------------------------------------------------------------------------
 class Tips(flow.cmd.Cmd):
     """ Displays a useful tip """
+    nocrlf = flow.cmd.Opt(False, "Do not output CRLF after tip line")
 
     @classmethod
     def read_get_tip_methods(self):
@@ -21,8 +22,9 @@ class Tips(flow.cmd.Cmd):
         with flow.cmd.text.light_cyan:
             print("TIP!", end="")
 
+        end = "" if self.args.nocrlf else "\n"
         with flow.cmd.text.white:
-            print("", tips[random.randrange(len(tips))])
+            print("", tips[random.randrange(len(tips))], end=end)
 
     def get_tips(self):
         return (

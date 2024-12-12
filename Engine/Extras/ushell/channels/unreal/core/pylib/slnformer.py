@@ -75,6 +75,7 @@ class _Project(_Node):
         super().__init__(name, parent)
         self._props = []
         self._imports = { "pre" : [], "post" : [] }
+        self._configs = set()
 
     def set_build_action(self, cmd:str, *, cond:str="") -> None:
         return self.add_property("NMakeBuildCommandLine", cmd, cond=cond)
@@ -91,6 +92,9 @@ class _Project(_Node):
     def add_import(self, imp_path:Path, *, pre:bool=False) -> None:
         self._imports["pre" if pre else "post"].append(str(imp_path))
 
+    def add_config(self, name:str) -> None:
+        self._configs.add(name)
+
     def write(self, out:IO) -> None:
         cond_props = {}
         for k,v,c in self._props:
@@ -101,8 +105,8 @@ class _Project(_Node):
         with xmler.Project(DefaultTargets="Build", xmlns="http://schemas.microsoft.com/developer/msbuild/2003") as node:
             # TODO: formalise this!
             node._write( " <ItemGroup>")
-            node._write(r'  <ProjectConfiguration Include="Debug|x64"><Configuration>Debug</Configuration><Platform>x64</Platform></ProjectConfiguration>')
-            node._write(r'  <ProjectConfiguration Include="Development|x64"><Configuration>Development</Configuration><Platform>x64</Platform></ProjectConfiguration>')
+            for config in self._configs:
+                node._write(fr'  <ProjectConfiguration Include="{config}|x64"><Configuration>{config}</Configuration><Platform>x64</Platform></ProjectConfiguration>')
             node._write( " </ItemGroup>")
 
             for imp in self._imports["pre"]:

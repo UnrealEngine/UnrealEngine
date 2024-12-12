@@ -176,15 +176,15 @@ class Sha1s(_Channels):
                     print("%.02f%%" % ((recv_size * 100) / total_size), end="\r")
                 digest.update(data)
 
-            digest = hashlib.sha1()
             for bundle_name, bundle in tool._bundles.items():
+                digest = hashlib.sha1()
                 for url, file_type in bundle._payloads:
                     url = url.replace("$VERSION", tool._version)
                     try: _http_get(url, on_data)
                     except URLError: pass
-            sha1 = digest.hexdigest()
+                sha1 = digest.hexdigest()
 
-            print(rf'{tool_name}.sha1("{sha1}")')
+                print(rf'{tool_name}{bundle_name}.sha1("{sha1}")')
 
     def main(self):
         super().main()

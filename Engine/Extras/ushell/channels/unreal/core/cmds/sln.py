@@ -6,6 +6,32 @@ import unrealcmd
 from pathlib import Path
 
 #-------------------------------------------------------------------------------
+def _make_temp_vcxproj(ctx, path, name, target, ubt_args=""):
+    eng_dir = ctx.get_engine().get_dir()
+
+    import slnformer
+    p = slnformer._Project(name, None)
+    p.add_property("ConfigurationType", "Makefile")
+    p.add_property("ProjectGuid", p.get_guid())
+    p.add_config("Debug")
+    p.add_config("DebugGame")
+    p.add_config("Development")
+    p.add_config("Test")
+    p.add_config("Shipping")
+    p.add_property("bin_suffix", "-Win64-$(Configuration)", cond="$(Configuration) != 'Development'")
+    p.add_property("BuildDir", str(eng_dir / "Build\\BatchFiles"))
+    p.set_build_action(f"$(BuildDir)\\Build.bat {target} Win64 $(Configuration) {ubt_args}")
+    p.set_rebuild_action(f"$(BuildDir)\\Rebuild.bat {target} Win64 $(Configuration) {ubt_args}")
+    p.set_clean_action(f"$(BuildDir)\\Clean.bat {target} Win64 $(Configuration) {ubt_args}")
+    p.add_property("NMakeOutput", str(eng_dir / "Binaries\\Win64\\{target}$(bin_suffix).exe"))
+    p.add_import("$(VCTargetsPath)/Microsoft.Cpp.Default.props")
+    p.add_import("$(VCTargetsPath)/Microsoft.Cpp.props")
+    p.add_import("$(VCTargetsPath)/Microsoft.Cpp.targets")
+
+    with open(path, "wt") as out:
+        p.write(out)
+
+#-------------------------------------------------------------------------------
 class _Base(unrealcmd.MultiPlatformCmd):
     def _get_primary_name(self):
         if hasattr(self, "_primary_name"):
@@ -30,9 +56,18 @@ class _Base(unrealcmd.MultiPlatformCmd):
 
     def _get_sln_path(self):
         ue_context = self.get_unreal_context()
-        engine = ue_context.get_engine()
+
         primary_name = self._get_primary_name()
-        return engine.get_dir().parent / (primary_name + ".sln")
+        base_name = primary_name + ".sln"
+
+        sln_path = None
+        if project := ue_context.get_project():
+            sln_path = project.get_dir() / base_name
+        if sln_path is None or not sln_path.is_file():
+            engine = ue_context.get_engine()
+            sln_path = engine.get_dir().parent / base_name
+
+        return sln_path
 
     def _open_sln(self):
         if os.name != "nt":
@@ -105,6 +140,15 @@ class Generate(_Base):
             ret = cmd.run()
             if ret:
                 return ret
+
+        if not self.args.all:
+            if project := ue_context.get_project():
+                if not (project.get_dir() / "Source").is_dir():
+                    int_dir = project.get_dir() / "Intermediate/ProjectFiles"
+                    ubt_arg = f"-Project=\"{project.get_path()}\""
+                    for target in ("Game", "Client", "Server", "Editor"):
+                        vcxproj_path = int_dir / f"ushell_{project.get_name()}{target}.vcxproj"
+                        _make_temp_vcxproj(ue_context, vcxproj_path, project.get_name(), "Unreal" + target, ubt_arg)
 
         if self.args.open == "open":
             return self._open_sln()
@@ -213,6 +257,8 @@ class Tiny(_Base):
         former = slnformer.Sln(self._get_sln_path(), proj_dir)
 
         tiny_proj = former.add_project("_tiny", makefile=False)
+        tiny_proj.add_config("Debug")
+        tiny_proj.add_config("Development")
         tiny_proj.add_property("ushell_bin_suffix", "-Win64-$(Configuration)", cond="$(Configuration) != 'Development'")
         tiny_proj.add_property("ushell_bin_prefix", "../../../")
         tiny_proj.add_property("ushell_bin", "$(ushell_bin_prefix)Binaries/Win64/$(ushell_target)$(ushell_bin_suffix).exe")

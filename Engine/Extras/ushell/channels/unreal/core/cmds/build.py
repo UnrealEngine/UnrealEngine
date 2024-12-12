@@ -553,10 +553,14 @@ class _Runtime(_BuildCmd, unrealcmd.MultiPlatformCmd):
 
         platform = self.get_platform(platform).get_name()
 
+        ue_context = self.get_unreal_context()
+        has_project = ue_context.get_project() is not None
+
         builder = self.get_builder()
         builder.set_platform(platform)
         builder.set_targets(target)
         builder.set_variant(self.args.variant)
+        builder.set_projected(has_project)
 
         return self.run_build(builder)
 

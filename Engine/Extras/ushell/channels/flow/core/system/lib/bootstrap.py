@@ -100,14 +100,14 @@ def _http_get(url, dest_dir, progress_cb=None):
 def _extract_tar(payload, dest_dir):
     cmd = ("tar", "-x", "-C", dest_dir, "-f", payload)
     _, ext = os.path.splitext(payload)
-    if ext == '.zip' and os.name == 'posix':
-        # Tar on linux cannot open .zip files 
+    if ext == ".zip" and os.name == "posix":
+        # Tar on Linux cannot open .zip files
         cmd = ("unzip", payload, '-d', dest_dir)
     ret = sp.run(cmd, stdout=sp.DEVNULL)
     assert ret.returncode == 0, "Extract failed; " + " ".join(cmd)
 
 #-------------------------------------------------------------------------------
-def _tool_extract_method(self, src_path, dest_dir):
+def _tool_extract_method(src_path, dest_dir):
     extractors = {
         ".tar.gz"   : _extract_tar,
         ".tgz"      : _extract_tar,
@@ -131,14 +131,12 @@ def _tool_extract_method(self, src_path, dest_dir):
     for file_name in os.listdir(src_path):
         os.rename(src_path + file_name, dest_dir + file_name)
 
-flow.describe.Tool.extract = _tool_extract_method
-
 
 
 #-------------------------------------------------------------------------------
 def _validate_tool(name, tool):
     assert tool._version, f"No version set on tool '{name}'"
-    assert tool._bundles, f"No payload set on tool '{name}'"
+    assert tool._bundles, f"No payloads added for tool '{name}'"
 
 #-------------------------------------------------------------------------------
 def _acquire_tool(name, tool, manifest, target_dir, progress_cb):
@@ -191,12 +189,13 @@ def _acquire_tool(name, tool, manifest, target_dir, progress_cb):
 
     # Extract the payloads.
     progress_cb("uzip")
+    extract_func = getattr(tool, "extract", _tool_extract_method)
     extract_dir = temp_dir + "$extract/"
     os.mkdir(extract_dir)
     for bundle_name, bundle in bundles.items():
-        _log.write("Extract", bundle_name, "from", fetch_dir, "to", extract_dir, "with", tool.extract)
+        _log.write("Extract", bundle_name, "from", fetch_dir, "to", extract_dir, "with", extract_func)
         fetch_dir = temp_dir + bundle_name + "/"
-        tool.extract(fetch_dir, extract_dir)
+        extract_func(fetch_dir, extract_dir)
 
     # Collapse
     source_dir = str(extract_dir)
@@ -616,7 +615,7 @@ class _Sources(object):
 def _get_sources() -> _Sources:
     sources = _Sources()
 
-    def _add_source(sources:_Sources, source_dir:Path, group_name:str="") -> int:
+    def _add_source(source_dir:Path, group_name:str="") -> int:
         count = 0
         for item in source_dir.glob("*"):
             if not item.is_dir():
@@ -627,25 +626,25 @@ def _get_sources() -> _Sources:
                 sources.add_source(group_name + item.name, candidate)
                 count += 1
             elif not group_name:
-                count += _add_source(sources, item, item.name + ".")
+                count += _add_source(item, item.name + ".")
 
         return count
 
     for item in Path(__file__).parents:
         if item.name == "channels":
-            _add_source(sources, item)
+            _add_source(item)
             break
 
     from_home = Path.home() / ".ushell/channels"
     if from_home.is_dir():
-        _add_source(sources, from_home, "$home.")
+        _add_source(from_home, "$home.")
 
     if from_env := os.getenv("FLOW_CHANNELS_DIR"):
         import shlex
         for item in shlex.split(from_env):
             item = Path(item).resolve()
             if item.is_dir():
-                _add_source(sources, item, "$env.")
+                _add_source(item, "$env.")
 
     return sources
 

@@ -12,9 +12,22 @@ class Boot(flow.cmd.Cmd):
     cleanprompt = flow.cmd.Opt(False, "Do not modify the host shell's prompt")
     theme       = flow.cmd.Opt("", "Adds a spot of colour with '.ushell theme'")
 
+    def print_title(self):
+        lines = (
+            "         _       _ _ ",
+            " _ _ ___| |_ ___| | |",
+            "| | |_ -|   | -_| | |",
+            "|___|___|_|_|___|_|_|",
+        )
+        print("\x1b[93m", end="")
+        for i, line in enumerate(lines):
+            print("  ", line, sep="")
+        print("\n\x1b[0m", end="")
+
     def main(self):
         # Clear the screen
         sys.stdout.write("\x1b[2J\x1b[0;0H")
+        self.print_title()
 
         # Change to the start directory the user requested. Nice and early.
         if self.args.startdir:

@@ -23,6 +23,7 @@ if exist "%~f1\current\%_pymark%" 1>nul 2>nul (
 call:check_bin tar.exe _tar_path
 call:check_bin curl.exe _curl_path
 call:check_bin certutil.exe _certutil_path
+call:check_bin robocopy.exe _robocopy_path
 
 1>nul 2>nul (
     mkdir "%_tempdir%"
@@ -77,7 +78,7 @@ for /f "delims=, tokens=2" %%d in ('tasklist.exe /fo csv /fi "imagename eq cmd.e
     echo off
 )
 
-move "%_workdir%" "%~1" 1>nul 2>nul
+%_robocopy_path% "%_workdir%" "%~1" /MIR /MOVE 1>nul 2>nul
 if not exist "%~1" (
     call:on_error "Failed finalising Python provision"
 )

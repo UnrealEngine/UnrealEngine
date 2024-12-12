@@ -425,7 +425,10 @@ class _Project(_UfsNode):
             return
 
         if not (self.get_dir() / "Source").is_dir():
-            return self.get_parent_node().get_target_by_type(target_type)
+            ret = self.get_parent_node().get_target_by_type(target_type)
+            if ret:
+                ret._ufs_mount = self.get_root_mount()
+            return ret
 
         for target in self._read_targets("Source", ancestors=False, shallow=True):
             if target.get_type() == target_type:
