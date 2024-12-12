@@ -2373,7 +2373,7 @@ void AddCameraActorSelectSection(UToolMenu* InMenu)
 	constexpr uint32 MaxCamerasInTopLevelMenu = 10;
 	if (LookThroughActors.Num() > MaxCamerasInTopLevelMenu)
 	{
-		Section.AddSubMenu(
+		FToolMenuEntry& Entry = Section.AddSubMenu(
 			"CameraActors",
 			CameraActorsHeading,
 			LOCTEXT("LookThroughPlacedCameras_ToolTip", "Look through and pilot placed cameras"),
@@ -2388,6 +2388,7 @@ void AddCameraActorSelectSection(UToolMenu* InMenu)
 				}
 			)
 		);
+		Entry.Icon = FSlateIconFinder::FindIconForClass(ACameraActor::StaticClass());
 	}
 	else if (!LookThroughActors.IsEmpty())
 	{
