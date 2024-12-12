@@ -287,10 +287,12 @@ bool FPreprocessedGlyphGeometry::FGeometryFingerprint::OneWayMatch(const FGeomet
 		int32 MatchedBContourIndex = -1;
 		for (const TPair<int32, int32>& AVertex : AContour)
 		{
+			bool bVertexMatched = false;
 			for (int32 BContourIndex = 0; BContourIndex < B.Contours.Num(); ++BContourIndex)
 			{
 				if (B.Contours[BContourIndex].Contains(AVertex))
 				{
+					bVertexMatched = true;
 					if (BContourIndex != MatchedBContourIndex)
 					{
 						if (MatchedBContourIndex < 0)
@@ -308,6 +310,10 @@ bool FPreprocessedGlyphGeometry::FGeometryFingerprint::OneWayMatch(const FGeomet
 						}
 					}
 				}
+			}
+			if (!bVertexMatched)
+			{
+				return false;
 			}
 		}
 	}
@@ -449,6 +455,11 @@ FPreprocessedGlyphGeometryView FPreprocessedFontGeometry::ViewGlyph(const int32 
 SIZE_T FPreprocessedFontGeometry::GetAllocatedSize() const
 {
 	return Glyphs.GetAllocatedSize() + ContourData.GetAllocatedSize() + CoordinateData.GetAllocatedSize();
+}
+
+SIZE_T FPreprocessedFontGeometry::GetDataSize() const
+{
+	return sizeof(bool) + (sizeof(int32)+sizeof(FGlyphHeader)) * Glyphs.Num() + ContourData.NumBytes() + CoordinateData.NumBytes();
 }
 
 FArchive &operator<<(FArchive &Ar, FPreprocessedFontGeometry &FontGeometry)

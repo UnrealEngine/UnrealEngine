@@ -225,6 +225,9 @@ public:
 	/** Returns the object's total allocated size */
 	SIZE_T GetAllocatedSize() const;
 
+	/** Returns the object's actual data size */
+	SIZE_T GetDataSize() const;
+
 	/** Serializes the font geometry object to/from an archive */
 	friend FArchive& operator<<(FArchive& Ar, FPreprocessedFontGeometry& FontGeometry);
 
