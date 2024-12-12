@@ -36,6 +36,7 @@ bool FillTableColumn(const UCustomizableObjectNodeTable* TableNode, mu::Ptr<mu::
 {
 	int32 CurrentColumn;
 	UDataTable* DataTablePtr = GetDataTable(TableNode, GenerationContext);
+	FString ColumnPropertyName = ColumnProperty->GetAuthoredName();
 
 	// Getting property type
 	if (const FSoftObjectProperty* SoftObjectProperty = CastField<FSoftObjectProperty>(ColumnProperty))
@@ -70,9 +71,8 @@ bool FillTableColumn(const UCustomizableObjectNodeTable* TableNode, mu::Ptr<mu::
 			// Getting Animation Blueprint and Animation Slot
 			FString AnimBP, AnimSlot, GameplayTag, AnimBPAssetTag;
 			TArray<FGameplayTag> GameplayTags;
-			FGuid ColumnPropertyId = FStructureEditorUtils::GetGuidForProperty(ColumnProperty);
 
-			TableNode->GetAnimationColumns(ColumnPropertyId, AnimBP, AnimSlot, GameplayTag);
+			TableNode->GetAnimationColumns(ColumnName, AnimBP, AnimSlot, GameplayTag);
 
 			if (!AnimBP.IsEmpty())
 			{
@@ -87,7 +87,7 @@ bool FillTableColumn(const UCustomizableObjectNodeTable* TableNode, mu::Ptr<mu::
 							FName SlotIndex;
 
 							// Getting animation slot row value from data table
-							if (FProperty* AnimSlotProperty = DataTablePtr->FindTableProperty(FName(*AnimSlot)))
+							if (FProperty* AnimSlotProperty = TableNode->FindColumnProperty(FName(*AnimSlot)))
 							{
 								uint8* AnimSlotData = AnimSlotProperty->ContainerPtrToValuePtr<uint8>(AnimRowData, 0);
 
@@ -112,7 +112,7 @@ bool FillTableColumn(const UCustomizableObjectNodeTable* TableNode, mu::Ptr<mu::
 							if (SlotIndex.GetStringLength() != 0)
 							{
 								// Getting animation instance soft class from data table
-								if (FProperty* AnimBPProperty = DataTablePtr->FindTableProperty(FName(*AnimBP)))
+								if (FProperty* AnimBPProperty = TableNode->FindColumnProperty(FName(*AnimBP)))
 								{
 									uint8* AnimBPData = AnimBPProperty->ContainerPtrToValuePtr<uint8>(AnimRowData, 0);
 
@@ -159,7 +159,7 @@ bool FillTableColumn(const UCustomizableObjectNodeTable* TableNode, mu::Ptr<mu::
 					if (GameplayRowData)
 					{
 						// Getting animation tag row value from data table
-						if (FProperty* GameplayTagProperty = DataTablePtr->FindTableProperty(FName(*GameplayTag)))
+						if (FProperty* GameplayTagProperty = TableNode->FindColumnProperty(FName(*GameplayTag)))
 						{
 							uint8* GameplayTagData = GameplayTagProperty->ContainerPtrToValuePtr<uint8>(GameplayRowData, 0);
 
@@ -180,7 +180,7 @@ bool FillTableColumn(const UCustomizableObjectNodeTable* TableNode, mu::Ptr<mu::
 			}
 
 			// Getting reference Mesh
-			USkeletalMesh* ReferenceSkeletalMesh = TableNode->GetColumnDefaultAssetByType<USkeletalMesh>(ColumnName);
+			USkeletalMesh* ReferenceSkeletalMesh = TableNode->GetColumnDefaultAssetByType<USkeletalMesh>(ColumnPropertyName);
 
 			if (!ReferenceSkeletalMesh)
 			{
@@ -344,7 +344,7 @@ bool FillTableColumn(const UCustomizableObjectNodeTable* TableNode, mu::Ptr<mu::
 			}
 
 			// Getting reference Mesh
-			UStaticMesh* ReferenceStaticMesh = TableNode->GetColumnDefaultAssetByType<UStaticMesh>(ColumnName);
+			UStaticMesh* ReferenceStaticMesh = TableNode->GetColumnDefaultAssetByType<UStaticMesh>(ColumnPropertyName);
 
 			if (!ReferenceStaticMesh)
 			{
@@ -409,18 +409,15 @@ bool FillTableColumn(const UCustomizableObjectNodeTable* TableNode, mu::Ptr<mu::
 		{
 			GenerationContext.AddParticipatingObject(SoftObject);
 
-			// Removing encoding part
-			const FString PinName = ColumnName.Replace(TEXT("--PassThrough"), TEXT(""), ESearchCase::CaseSensitive);
-			
 			UObject* Object = GenerationContext.LoadObject(SoftObject);
-
 			UTexture* Texture = Cast<UTexture>(Object);
+
 			if (!Texture)
 			{
-				Texture = TableNode->GetColumnDefaultAssetByType<UTexture>(PinName);
+				Texture = TableNode->GetColumnDefaultAssetByType<UTexture>(ColumnPropertyName);
 
 				FString Message = Cast<UObject>(Object) ? "not a suported Texture" : "null";
-				FString WarningMessage = FString::Printf(TEXT("Texture from column [%s] row [%s] is %s. The default texture will be used instead."), *PinName, *RowName, *Message);
+				FString WarningMessage = FString::Printf(TEXT("Texture from column [%s] row [%s] is %s. The default texture will be used instead."), *ColumnName, *RowName, *Message);
 				LogRowGenerationMessage(TableNode, DataTablePtr, GenerationContext, WarningMessage, RowName);
 			}
 
@@ -435,7 +432,7 @@ bool FillTableColumn(const UCustomizableObjectNodeTable* TableNode, mu::Ptr<mu::
 				CurrentColumn = MutableTable->AddColumn(ColumnName, mu::ETableColumnType::Image);
 			}
 
-			const bool bIsPassthroughTexture = TableNode->GetColumnImageMode(PinName) == ETableTextureType::PASSTHROUGH_TEXTURE;
+			const bool bIsPassthroughTexture = TableNode->GetColumnImageMode(ColumnPropertyName) == ETableTextureType::PASSTHROUGH_TEXTURE;
 			mu::Ptr<mu::TResourceProxyMemory<mu::FImage>> Proxy = new mu::TResourceProxyMemory<mu::FImage>(GenerateImageConstant(Texture, GenerationContext, bIsPassthroughTexture));
 			MutableTable->SetCell(CurrentColumn, RowId, Proxy.get());
 		}
@@ -449,12 +446,9 @@ bool FillTableColumn(const UCustomizableObjectNodeTable* TableNode, mu::Ptr<mu::
 			// Get display name of the column of the data table (name showed in the table and struct editors)
 			// Will be used in the warnings to help to identify a column with errors.
 			FString MaterialColumnDisplayName = ColumnProperty->GetDisplayNameText().ToString();
-			
-			// Get the real name of the Property column
-			FString MaterialColumnName = ColumnProperty->GetName();
 
 			UMaterialInstance* MaterialInstance = Cast<UMaterialInstance>(Object);
-			UMaterialInstance* ReferenceMaterial = TableNode->GetColumnDefaultAssetByType<UMaterialInstance>(MaterialColumnName);
+			UMaterialInstance* ReferenceMaterial = TableNode->GetColumnDefaultAssetByType<UMaterialInstance>(ColumnPropertyName);
 
 			if (!ReferenceMaterial)
 			{
@@ -825,7 +819,7 @@ void RestrictRowNamesToSelectedOption(TArray<FName>& InOutRowNames, const UCusto
 
 void RestrictRowContentByVersion( TArray<FName>& InOutRowNames, const UDataTable& DataTable, const UCustomizableObjectNodeTable& TableNode, FMutableGraphGenerationContext& GenerationContext)
 {
-	FProperty* ColumnProperty = DataTable.FindTableProperty(TableNode.VersionColumn);
+	FProperty* ColumnProperty = TableNode.FindColumnProperty(TableNode.VersionColumn);
 
 	if (!ColumnProperty)
 	{
@@ -1002,13 +996,11 @@ void GenerateTableParameterUIData(const UDataTable* DataTable, const UCustomizab
 	// Generating Parameter UI MetaData if not exists
 	if (!GenerationContext.ParameterUIDataMap.Contains(TableNode->ParameterName))
 	{
-		// Getting Table and row names to access the information
-
 		FMutableParameterData ParameterUIData(TableNode->ParamUIMetadata, EMutableParameterType::Int);
 		ParameterUIData.IntegerParameterGroupType = TableNode->bAddNoneOption ? ECustomizableObjectGroupType::COGT_ONE_OR_NONE : ECustomizableObjectGroupType::COGT_ONE;
 		
 		FMutableParameterData& ParameterUIDataRef = GenerationContext.ParameterUIDataMap.Add(TableNode->ParameterName, ParameterUIData);
-		FProperty* MetadataColumnProperty = DataTable->FindTableProperty(TableNode->ParamUIMetadataColumn);
+		FProperty* MetadataColumnProperty = TableNode->FindColumnProperty(TableNode->ParamUIMetadataColumn);
 		bool bIsValidMetadataColumn = MetadataColumnProperty &&
 			CastField<FStructProperty>(MetadataColumnProperty) &&
 			CastField<FStructProperty>(MetadataColumnProperty)->Struct == FMutableParamUIMetadata::StaticStruct();
@@ -1021,7 +1013,7 @@ void GenerateTableParameterUIData(const UDataTable* DataTable, const UCustomizab
 			GenerationContext.Log(LogMessage, TableNode);
 		}
 
-		FProperty* ThumbnailColumnProperty = DataTable->FindTableProperty(TableNode->ThumbnailColumn);
+		FProperty* ThumbnailColumnProperty = TableNode->FindColumnProperty(TableNode->ThumbnailColumn);
 		bool bIsValidThumbnailColumn = ThumbnailColumnProperty && CastField<FSoftObjectProperty>(ThumbnailColumnProperty);
 
 		// Trigger warning only if the name is different than "None"
@@ -1057,7 +1049,7 @@ void GenerateTableParameterUIData(const UDataTable* DataTable, const UCustomizab
 					}
 				}
 
-				// Add tags
+				// Add Tags
 				if (TableNode->bGatherTags)
 				{
 					if (const UScriptStruct* Struct = DataTable->GetRowStruct())
@@ -1075,10 +1067,7 @@ void GenerateTableParameterUIData(const UDataTable* DataTable, const UCustomizab
 							{
 								if (StructProperty->Struct == TBaseStructure<FGameplayTagContainer>::Get())
 								{
-									FName ColumnName = FName(DataTableUtils::GetPropertyExportName(ColumnProperty));
-								
-									FProperty* TagColumnProperty = DataTable->FindTableProperty(ColumnName);
-									if (uint8* TagCellData = GetCellData(RowName, *DataTable, *TagColumnProperty))
+									if (uint8* TagCellData = GetCellData(RowName, *DataTable, *ColumnProperty))
 									{
 										FGameplayTagContainer* TagContainer = reinterpret_cast<FGameplayTagContainer*>(TagCellData);
 										IntegerMetadata.ParamUIMetadata.GameplayTags.AppendTags(*TagContainer);

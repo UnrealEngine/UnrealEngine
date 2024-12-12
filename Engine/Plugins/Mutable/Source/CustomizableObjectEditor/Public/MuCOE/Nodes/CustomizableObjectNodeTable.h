@@ -86,10 +86,17 @@ public:
 	UPROPERTY()
 	FGuid StructColumnId;
 
-	/** Name of the data table column related to the pin */
+	/** Name of the data table column property related to the pin */
 	UPROPERTY()
-	FString ColumnName = "";
+	FString ColumnName_DEPRECATED = "";
 
+	/** Unique Name of the struct property related to the pin. Used to data purposes: search struct porperty, set mutable column name... */
+	UPROPERTY()
+	FString ColumnPropertyName = "";
+
+	/** Name of the data table column related to the pin. Used for UI purposes.*/
+	UPROPERTY()
+	FString ColumnDisplayName = "";
 };
 
 
@@ -141,9 +148,6 @@ public:
 	/** Anim Tag Column name related to this Mesh pin */
 	UPROPERTY()
 	FString AnimTagColumnName_DEPRECATED = "";
-
-	UPROPERTY()
-	FString MutableColumnName = "";
 
 	/** LOD of the mesh related to this Mesh pin */
 	UPROPERTY()
@@ -231,7 +235,13 @@ public:
 
 	/** Map to relate a Structure Column with its Data */
 	UPROPERTY()
-	TMap<FGuid, FTableNodeColumnData> ColumnDataMap;
+	TMap<FGuid, FTableNodeColumnData> ColumnDataMap_DEPRECATED;
+
+	/** Map to relate a Structure Column with its Data 
+	* Key: ColumnPropertyName variable of the PinData	
+	*/
+	UPROPERTY()
+	TMap<FString, FTableNodeColumnData> PinColumnDataMap;
 
 public:
 
@@ -272,31 +282,19 @@ public:
 	TArray<UCustomizableObjectLayout*> GetLayouts(const UEdGraphPin* Pin) const;
 
 	// Returns the name of the table column related to a pin
-	FString GetColumnNameByPin(const UEdGraphPin* Pin) const;
+	FString GetPinColumnName(const UEdGraphPin* Pin) const;
 
 	// Returns the LOD of the mesh associated to the input pin
 	void GetPinLODAndSection(const UEdGraphPin* Pin, int32& LODIndex, int32& SectionIndex) const;
 
 	// Get the anim blueprint and anim slot columns related to a mesh
-	void GetAnimationColumns(const FGuid& ColumnId, FString& AnimBPColumnName, FString& AnimSlotColumnName, FString& AnimTagColumnName) const;
+	void GetAnimationColumns(const FString& ColumnPropertyName, FString& AnimBPColumnName, FString& AnimSlotColumnName, FString& AnimTagColumnName) const;
 
 	template<class T> 
-	T* GetColumnDefaultAssetByType(FString ColumnName) const
+	T* GetColumnDefaultAssetByType(FString ColumnPropertyName) const
 	{
 		T* ObjectToReturn = nullptr;
-		const UScriptStruct* TableStruct = nullptr;
-
-		if (TableDataGatheringMode == ETableDataGatheringSource::ETDGM_AssetRegistry)
-		{
-			TableStruct = Structure;
-		}
-		else
-		{
-			if (Table)
-			{
-				TableStruct = Table->GetRowStruct();
-			}
-		}
+		const UScriptStruct* TableStruct = GetTableNodeStruct();
 
 		if (TableStruct)
 		{
@@ -306,7 +304,7 @@ public:
 			DeafaultDataArray.SetNumZeroed(TableStruct->GetStructureSize());
 			TableStruct->InitializeStruct(DeafaultDataArray.GetData());
 
-			FProperty* Property = FindTableProperty(TableStruct, FName(*ColumnName));
+			FProperty* Property = FindTableProperty(FName(*ColumnPropertyName));
 
 			if (Property)
 			{
@@ -344,11 +342,9 @@ public:
 	{
 		if (Pin)
 		{
-			FString ColumnName = GetColumnNameByPin(Pin);
-
-			if (ColumnName != FString())
+			if (const UCustomizableObjectNodeTableObjectPinData* PinData = Cast<UCustomizableObjectNodeTableObjectPinData >(GetPinData(*Pin)))
 			{
-				return GetColumnDefaultAssetByType<T>(ColumnName);
+				return GetColumnDefaultAssetByType<T>(PinData->ColumnPropertyName);
 			}
 		}
 
@@ -361,7 +357,7 @@ public:
 	TSoftClassPtr<UAnimInstance> GetAnimInstanceAt(const UEdGraphPin* Pin, const UDataTable* DataTable, const FName& RowName) const;
 	
 	// Returns the image mode of the column
-	ETableTextureType GetColumnImageMode(const FString& ColumnName) const;
+	ETableTextureType GetColumnImageMode(const FString& ColumnPropertyName) const;
 
 	// Returns the mesh type of the Pin
 	ETableMeshPinType GetPinMeshType(const UEdGraphPin* Pin) const;
@@ -375,13 +371,16 @@ public:
 
 	// Methods from UDataTable but modified to support ScriptStructs
 	/** Get an array of all the column titles, using the friendly display name from the property */
-	TArray<FString> GetColumnTitles(const UScriptStruct* ScriptStruct) const;
+	TArray<FString> GetColumnTitles() const;
 	
-	/** Returns the column property where PropertyName matches the name of the column property. Returns nullptr if no match is found or the match is not a supported table property */
-	FProperty* FindTableProperty(const UScriptStruct* ScriptStruct, const FName& PropertyName) const;
+	/** Returns the property using its name. */
+	FProperty* FindTableProperty(const FName& PropertyName) const;
 
-	/** Returns the column id */
-	FGuid GetColumnIdByName(const FName& ColumnName) const;
+	/** Returns the property linked to a pin */
+	FProperty* FindPinProperty(const UEdGraphPin& Pin) const;
+
+	/** Returns the property linked to a column display name. Useful for properties that do not generate a pin. */
+	FProperty* FindColumnProperty(const FName& ColumnDisplayName) const;
 
 	/** Return the list of UDataTable that will be used to compose the final UDataTable. */
 	TArray<FAssetData> GetParentTables() const;
@@ -401,9 +400,6 @@ private:
 	int32 NumProperties;
 	
 	FDelegateHandle OnTableChangedDelegateHandle;
-	
-	// Generates a mesh pin for each LOD and Material Surface of the reference SkeletalMesh
-	void GenerateMeshPins(UObject* Mesh, const FString& ColumnName, const FGuid& ColumnId);
 
 	// Checks if a pin already exists and if it has the same type as before the node refresh
 	bool CheckPinUpdated(const FString& PinName, const FName& PinType) const;

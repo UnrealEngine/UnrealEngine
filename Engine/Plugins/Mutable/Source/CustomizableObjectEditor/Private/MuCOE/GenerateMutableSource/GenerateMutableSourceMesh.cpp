@@ -4160,12 +4160,12 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 			const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
 
 			// Getting the real name of the data table column
-			FString DataTableColumnName = TypedNodeTable->GetColumnNameByPin(Pin);
-			FProperty* Property = DataTable->FindTableProperty(FName(*DataTableColumnName));
+			FString ColumnName = TypedNodeTable->GetPinColumnName(Pin);
+			FProperty* Property = TypedNodeTable->FindPinProperty(*Pin);
 
 			if (!Property)
 			{
-				FString Msg = FString::Printf(TEXT("Couldn't find the column [%s] in the data table's struct."), *DataTableColumnName);
+				FString Msg = FString::Printf(TEXT("Couldn't find the column [%s] in the data table's struct."), *ColumnName);
 				GenerationContext.Log(FText::FromString(Msg), Node);
 
 				bSuccess = false;
@@ -4177,7 +4177,7 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 
 			if (bSuccess && !DefaultSkeletalMesh && !DefaultStaticMesh && !DefaultPoseAsset)
 			{
-				FString Msg = FString::Printf(TEXT("Couldn't find a default value in the data table's struct for the column [%s]."), *DataTableColumnName);
+				FString Msg = FString::Printf(TEXT("Couldn't find a default value in the data table's struct for the column [%s]."), *ColumnName);
 				GenerationContext.Log(FText::FromString(Msg), Node);
 
 				bSuccess = false;
@@ -4199,7 +4199,7 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 					int32 SectionIndex = 0;
 
 					// Getting the mutable table mesh column name
-					FString MutableColumnName = DataTableColumnName;
+					FString MutableColumnName = ColumnName;
 
 					if (Pin->PinType.PinCategory == Schema->PC_Mesh)
 					{
@@ -4209,18 +4209,18 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 						if (DefaultSkeletalMesh)
 						{
 							GetLODAndSectionForAutomaticLODs(GenerationContext, *Node, *DefaultSkeletalMesh, LODIndexConnected, SectionIndexConnected, LODIndex, SectionIndex, bOnlyConnectedLOD);
-							MutableColumnName = TypedNodeTable->GenerateSkeletalMeshMutableColumName(DataTableColumnName, LODIndex, SectionIndex);
+							MutableColumnName = TypedNodeTable->GenerateSkeletalMeshMutableColumName(ColumnName, LODIndex, SectionIndex);
 						}
 						else
 						{
-							MutableColumnName = TypedNodeTable->GenerateStaticMeshMutableColumName(DataTableColumnName, SectionIndexConnected);
+							MutableColumnName = TypedNodeTable->GenerateStaticMeshMutableColumName(ColumnName, SectionIndexConnected);
 						}
 					}
 					
 					// Generating a new FMesh column if not exists
 					if (Table->FindColumn(MutableColumnName) == INDEX_NONE)
 					{
-						bSuccess = GenerateTableColumn(TypedNodeTable, Pin, Table, DataTableColumnName, Property, LODIndexConnected, SectionIndexConnected, LODIndex, SectionIndex, SurfaceMetadataId, bOnlyConnectedLOD, GenerationContext);
+						bSuccess = GenerateTableColumn(TypedNodeTable, Pin, Table, ColumnName, Property, LODIndexConnected, SectionIndexConnected, LODIndex, SectionIndex, SurfaceMetadataId, bOnlyConnectedLOD, GenerationContext);
 
 						if (!bSuccess)
 						{

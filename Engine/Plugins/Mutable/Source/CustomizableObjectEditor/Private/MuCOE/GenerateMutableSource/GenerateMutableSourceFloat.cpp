@@ -318,8 +318,8 @@ mu::NodeScalarPtr GenerateMutableSourceFloat(const UEdGraphPin* Pin, FMutableGra
 
 		if (DataTable)
 		{
-			FString ColumnName = Pin->PinFriendlyName.ToString();
-			FProperty* Property = DataTable->FindTableProperty(FName(*ColumnName));
+			FString ColumnName = TypedNodeTable->GetPinColumnName(Pin);
+			FProperty* Property = TypedNodeTable->FindPinProperty(*Pin);
 
 			if (!Property)
 			{

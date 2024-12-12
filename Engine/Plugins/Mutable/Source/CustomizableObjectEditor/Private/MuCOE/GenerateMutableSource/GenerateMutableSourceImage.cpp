@@ -1018,8 +1018,8 @@ mu::NodeImagePtr GenerateMutableSourceImage(const UEdGraphPin* Pin, FMutableGrap
 
 			if (DataTable)
 			{
-				FString ColumnName = Pin->PinFriendlyName.ToString();
-				FProperty* Property = DataTable->FindTableProperty(FName(*ColumnName));
+				FString ColumnName = TypedNodeTable->GetPinColumnName(Pin);
+				FProperty* Property = TypedNodeTable->FindPinProperty(*Pin);
 
 				if (!Property)
 				{
@@ -1073,7 +1073,7 @@ mu::NodeImagePtr GenerateMutableSourceImage(const UEdGraphPin* Pin, FMutableGrap
 							}
 							else
 							{
-								GenerationContext.GeneratedTableImages.Add({ ColumnName, Pin->PinType.PinCategory, Table, TypedNodeTable });
+								GenerationContext.GeneratedTableImages.Add({ColumnName, Pin->PinType.PinCategory, Table, TypedNodeTable});
 							}
 
 							// Encoding the texture mode of the type to allow different texture modes from the same pin

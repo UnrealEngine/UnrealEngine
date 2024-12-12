@@ -367,37 +367,33 @@ mu::Ptr<mu::NodeSurface> GenerateMutableSourceSurface(const UEdGraphPin * Pin, F
 		FString AlternateResStateName;
 
 		bool bTableMaterialPinLinked = TypedNodeMat->GetMaterialAssetPin() && FollowInputPin(*TypedNodeMat->GetMaterialAssetPin()) != nullptr;
-		FString TableColumnName;
 
 		// Checking if we should not use the material of the table node even if it is linked to the material node
-		const UEdGraphPin* MaterialAssetConnectedPin = nullptr;
 		if (TypedNodeMat->GetMaterialAssetPin())
 		{
-			MaterialAssetConnectedPin = FollowInputPin(*TypedNodeMat->GetMaterialAssetPin());
-		}
-
-		if (MaterialAssetConnectedPin)
-		{
-			if (const UCustomizableObjectNodeTable* TypedNodeTable = Cast< UCustomizableObjectNodeTable >(MaterialAssetConnectedPin->GetOwningNode()))
+			if (const UEdGraphPin* MaterialAssetConnectedPin = FollowInputPin(*TypedNodeMat->GetMaterialAssetPin()))
 			{
-				TableColumnName = MaterialAssetConnectedPin->PinFriendlyName.ToString();
-
-				if (UMaterialInstance* TableMaterial = TypedNodeTable->GetColumnDefaultAssetByType<UMaterialInstance>(MaterialAssetConnectedPin))
+				if (const UCustomizableObjectNodeTable* TypedNodeTable = Cast< UCustomizableObjectNodeTable >(MaterialAssetConnectedPin->GetOwningNode()))
 				{
-					// Checking if the reference material of the Table Node has the same parent as the material of the Material Node 
-					if (!TypedNodeMat->GetMaterial() || TableMaterial->GetMaterial() != TypedNodeMat->GetMaterial()->GetMaterial())
+					if (UMaterialInstance* TableMaterial = TypedNodeTable->GetColumnDefaultAssetByType<UMaterialInstance>(MaterialAssetConnectedPin))
 					{
-						bTableMaterialPinLinked = false;
+						// Checking if the reference material of the Table Node has the same parent as the material of the Material Node 
+						if (!TypedNodeMat->GetMaterial() || TableMaterial->GetMaterial() != TypedNodeMat->GetMaterial()->GetMaterial())
+						{
+							bTableMaterialPinLinked = false;
 
-						GenerationContext.Log(LOCTEXT("DifferentParentMaterial", "The Default Material Instance of the Data Table must have the same Parent Material."), TypedNodeMat->GetMaterialNode());
+							GenerationContext.Log(LOCTEXT("DifferentParentMaterial", "The Default Material Instance of the Data Table must have the same Parent Material."), TypedNodeMat->GetMaterialNode());
+						}
 					}
-				}
-				else
-				{
-					FText Msg = FText::Format(LOCTEXT("DefaultValueNotFound", "Couldn't find a default value in the data table's struct for the column {0}. The default value is null or not a Material Instance."), FText::FromString(TableColumnName));
-					GenerationContext.Log(Msg, Node);
+					else
+					{
+						FString TableColumnName = TypedNodeTable->GetPinColumnName(MaterialAssetConnectedPin);
 
-					bTableMaterialPinLinked = false;
+						FText Msg = FText::Format(LOCTEXT("DefaultValueNotFound", "Couldn't find a default value in the data table's struct for the column {0}. The default value is null or not a Material Instance."), FText::FromString(TableColumnName));
+						GenerationContext.Log(Msg, Node);
+
+						bTableMaterialPinLinked = false;
+					}
 				}
 			}
 		}
