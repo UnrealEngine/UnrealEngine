@@ -95,7 +95,8 @@ public:
 	ENGINE_API void SetVisible(bool bIsVisible);
 	ENGINE_API void SetIsInitiallyVisible(bool bIsInitiallyVisible);
 	ENGINE_API void SetIsLoadedInEditor(bool bIsLoadedInEditor, bool bFromUserChange);
-	void SetIsLocked(bool bInIsLocked) { bIsLocked = bInIsLocked; }
+	ENGINE_API void SetIsLocked(bool bInIsLocked) { bIsLocked = bInIsLocked; }
+	ENGINE_API void SetInitialRuntimeState(EDataLayerRuntimeState InInitialRuntimeState);
 
 	ENGINE_API bool IsEffectiveLoadedInEditor() const;
 	ENGINE_API bool IsInitiallyLoadedInEditor() const { return bIsInitiallyLoadedInEditor; }

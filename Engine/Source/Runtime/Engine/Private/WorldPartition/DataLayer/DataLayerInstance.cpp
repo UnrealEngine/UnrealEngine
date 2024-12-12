@@ -494,6 +494,14 @@ bool UDataLayerInstance::IsParentDataLayerTypeCompatible(const UDataLayerInstanc
 	return true;
 }
 
+void UDataLayerInstance::SetInitialRuntimeState(EDataLayerRuntimeState InInitialRuntimeState)
+{
+	if (IsRuntime())
+	{
+		InitialRuntimeState = InInitialRuntimeState;
+	}
+}
+
 bool UDataLayerInstance::SetParent(UDataLayerInstance* InParent)
 {
 	if (!CanBeChildOf(InParent))

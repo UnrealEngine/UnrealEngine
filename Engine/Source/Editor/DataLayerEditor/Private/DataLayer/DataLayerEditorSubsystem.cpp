@@ -984,6 +984,22 @@ bool UDataLayerEditorSubsystem::SetParentDataLayer(UDataLayerInstance* DataLayer
 	return SetParentDataLayerForDataLayersInternal({ DataLayerInstance }, ParentDataLayer);
 }
 
+void UDataLayerEditorSubsystem::SetDataLayerInitialRuntimeState(UDataLayerInstance* DataLayerInstance, EDataLayerRuntimeState InitialRuntimeState)
+{
+	if (DataLayerInstance)
+	{
+		DataLayerInstance->SetInitialRuntimeState(InitialRuntimeState);
+	}
+}
+
+void UDataLayerEditorSubsystem::SetDataLayerIsInitiallyVisible(UDataLayerInstance* DataLayerInstance, bool bIsInitiallyVisible)
+{
+	if (DataLayerInstance)
+	{
+		DataLayerInstance->SetIsInitiallyVisible(bIsInitiallyVisible);
+	}
+}
+
 bool UDataLayerEditorSubsystem::AddActorToDataLayer(AActor* Actor, UDataLayerInstance* DataLayerInstance)
 {
 	TArray<AActor*> Actors;

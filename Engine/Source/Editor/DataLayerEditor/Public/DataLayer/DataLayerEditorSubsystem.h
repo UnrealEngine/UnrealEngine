@@ -637,6 +637,24 @@ public:
 	void SetParentDataLayerForDataLayers(const TArray<UDataLayerInstance*>& DataLayers, UDataLayerInstance* ParentDataLayer);
 
 	/**
+	 * Sets the initial runtime state of the DataLayers
+	 *
+	 * @param	DataLayer						The DataLayer to affect
+	 * @param	InitialRuntimeState				The initial runtime state.
+	 */
+	UFUNCTION(BlueprintCallable, Category = DataLayers)
+	void SetDataLayerInitialRuntimeState(UDataLayerInstance* DataLayer, EDataLayerRuntimeState InitialRuntimeState);
+
+	/**
+	 * Sets the initial editor visibility state of the DataLayers
+	 *
+	 * @param	DataLayer						The DataLayer to affect
+	 * @param	InitialRuntimeState				The initial editor visibility state.
+	 */
+	UFUNCTION(BlueprintCallable, Category = DataLayers)
+	void SetDataLayerIsInitiallyVisible(UDataLayerInstance* DataLayer, bool bIsInitiallyVisible);
+
+	/**
 	 * Deletes all of the provided DataLayers
 	 *
 	 * @param DataLayersToDelete	A valid list of DataLayer.
