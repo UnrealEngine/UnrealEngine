@@ -321,11 +321,6 @@ void UInstancedActorsData::CreateEntityTemplate(const AActor& ExemplarActor)
 	const FMassEntityTemplate& BaseEntityTemplate = EntityConfig.GetOrCreateEntityTemplate(*World);
 
 	FMassEntityTemplateData ModifiedTemplate(BaseEntityTemplate);
-	if (bCanHydrate)
-	{
-		ModifiedTemplate.AddTag<FInstancedActorsHydratableTag>();
-	}
-
 	ModifyEntityTemplate(ModifiedTemplate, ExemplarActor);
 	
 	// Allow UInstancedActorsComponent's to extend entity template
