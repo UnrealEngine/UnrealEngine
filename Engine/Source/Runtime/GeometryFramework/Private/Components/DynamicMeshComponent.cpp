@@ -290,7 +290,7 @@ void UDynamicMeshComponent::ApplyTransform(const FTransform3d& Transform, bool b
 			{
 				MeshTransforms::ApplyTransform(EditMesh, Transform, true);
 			}
-		}, EDynamicMeshChangeType::DeformationEdit);
+		}, EDynamicMeshChangeType::DeformationEdit, EDynamicMeshAttributeChangeFlags::VertexPositions | EDynamicMeshAttributeChangeFlags::NormalsTangents, /*bDeferChangeEvents*/ false);
 	}
 }
 
