@@ -726,11 +726,6 @@ void UClothEditorWeightMapPaintTool::Shutdown(EToolShutdownType ShutdownType)
 	MeshElementsDisplay->Disconnect();
 
 	FilterProperties->SaveProperties(this);
-	if (PreviewMeshActor != nullptr)
-	{
-		PreviewMeshActor->Destroy();
-		PreviewMeshActor = nullptr;
-	}
 
 	if (PolygonSelectionMechanic)
 	{
@@ -739,6 +734,12 @@ void UClothEditorWeightMapPaintTool::Shutdown(EToolShutdownType ShutdownType)
 	}
 
 	UMeshSculptToolBase::Shutdown(ShutdownType);
+
+	if (PreviewMeshActor != nullptr)
+	{
+		PreviewMeshActor->Destroy();
+		PreviewMeshActor = nullptr;
+	}
 }
 
 
