@@ -6,8 +6,7 @@
 
 void FDataflowSelection::Initialize(int32 NumBits, bool Value) 
 { 
-	SelectionArray.AddUninitialized(NumBits); 
-	SelectionArray.SetRange(0, NumBits, Value); 
+	SelectionArray.Init(Value, NumBits); 
 }
 
 void FDataflowSelection::Initialize(const FDataflowSelection& Other)
