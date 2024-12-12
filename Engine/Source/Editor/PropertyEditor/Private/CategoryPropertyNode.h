@@ -47,7 +47,6 @@ protected:
 	 */
 	virtual bool GetQualifiedName( FString& PathPlusIndex, const bool bWithArrayIndex, const FPropertyNode* StopParent = nullptr, bool bIgnoreCategories = false ) const override;
 
-	FString GetSubcategoryName() const;
 	/**
 	 * Stored category name for the window
 	 */
