@@ -93,7 +93,7 @@ struct FCollisionShape
 		Sphere.Radius = Radius;
 	}
 
-	/** Utility function to set Capsule with Radius and Half Height */
+	/** Utility function to set Capsule with Radius and Half Height. Note: This is the full half-height (needs to include the sphere radius) */
 	void SetCapsule(const float Radius, const float HalfHeight)
 	{
 		ShapeType = ECollisionShape::Capsule;
@@ -206,7 +206,7 @@ struct FCollisionShape
 		return Capsule.Radius;
 	}
 
-	/** Utility function to get Capsule Half Height */
+	/** Utility function to get Capsule Half Height. Note: This is the full half height which includes the sphere radius */
 	const float GetCapsuleHalfHeight() const
 	{
 		return Capsule.HalfHeight;
@@ -304,7 +304,7 @@ struct FCollisionShape
 		return SphereShape;
 	}
 
-	/** Static utility function to make a capsule */
+	/** Static utility function to make a capsule. Note: This is the full half-height (needs to include the sphere radius) */
 	static FCollisionShape MakeCapsule(const float CapsuleRadius, const float CapsuleHalfHeight)
 	{
 		FCollisionShape CapsuleShape;

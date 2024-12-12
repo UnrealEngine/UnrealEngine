@@ -197,7 +197,12 @@ bool BuildQueryShape(const FPhysicsGeometryCollection& GeometryCollection, Chaos
 		case ECollisionShapeType::Capsule:
 		{
 			const Chaos::FCapsule& Capsule = GeometryCollection.GetCapsuleGeometry();
-			OutQueryShape.CollisionShape = FCollisionShape::MakeCapsule(Capsule.GetRadiusf(), Capsule.GetHeightf() * 0.5f);
+			const float Radius = Capsule.GetRadiusf();
+			const float HalfHeight = Capsule.GetHeightf() * 0.5f;
+			// Note: FCollisionShape and FCapsule disagree on what the (half) height are. 
+			// FCapsule defines height as the distance between the sphere centers while FCollision defines it as the distance between the full top to bottom.
+			const float FullHalfHeight = HalfHeight + Radius;
+			OutQueryShape.CollisionShape = FCollisionShape::MakeCapsule(Radius, FullHalfHeight);
 			return true;
 		}
 		case ECollisionShapeType::Convex:
