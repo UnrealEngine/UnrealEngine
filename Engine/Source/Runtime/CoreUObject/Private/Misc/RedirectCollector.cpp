@@ -340,32 +340,11 @@ bool FRedirectCollector::TryRemoveObjectPathRedirectionInternal(const FSoftObjec
 	return bRemoved;
 }
 
-void FRedirectCollector::AddAssetPathRedirection(FName OriginalPath, FName RedirectedPath)
-{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	AddAssetPathRedirection(FSoftObjectPath(OriginalPath), FSoftObjectPath(RedirectedPath));
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-}
-
 void FRedirectCollector::RemoveAssetPathRedirection(const FSoftObjectPath& OriginalPath)
 {
 	FScopeLock ScopeLock(&CriticalSection);
 
 	TryRemoveObjectPathRedirectionInternal(OriginalPath);
-}
-
-void FRedirectCollector::RemoveAssetPathRedirection(FName OriginalPath)
-{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	RemoveAssetPathRedirection(FSoftObjectPath(OriginalPath));
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-}
-
-FName FRedirectCollector::GetAssetPathRedirection(FName OriginalPath)
-{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	return FName(*GetAssetPathRedirection(FSoftObjectPath(OriginalPath)).ToString());
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 FSoftObjectPath FRedirectCollector::GetAssetPathRedirection(const FSoftObjectPath& OriginalPath)

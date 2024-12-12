@@ -445,9 +445,6 @@ public:
 	 */
 	bool TryGetCollectionId(FSoftObjectPath& OutCollectionId) const;
 
-	UE_DEPRECATED(5.1, "FNames containing full object paths are deprecated. Use FSoftObjectPath instead.")
-	bool TryGetCollectionId(FName & OutCollectionId) const;
-
 	/**
 	 * Attempt to retrieve the package path associated with this item.
 	 * @note This exists to allow the Content Browser to interface with external callbacks that only operate on package paths and should ideally be avoided for new code.

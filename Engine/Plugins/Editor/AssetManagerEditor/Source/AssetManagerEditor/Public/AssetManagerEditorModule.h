@@ -236,14 +236,6 @@ public:
 		return false;
 	}
 
-	UE_DEPRECATED(5.1, "Asset path FNames have been deprecated, use FSoftObjectPath instead.")
-	FAssetData GetAssetByObjectPath(FName ObjectPath) const
-	{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return GetAssetByObjectPath(FSoftObjectPath(ObjectPath));
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-
 	bool GetDependencies(const FAssetIdentifier& AssetIdentifier, TArray<FAssetIdentifier>& OutDependencies,
 		UE::AssetRegistry::EDependencyCategory Category = UE::AssetRegistry::EDependencyCategory::All,
 		const UE::AssetRegistry::FDependencyQuery& Flags = UE::AssetRegistry::FDependencyQuery()) const

@@ -644,20 +644,6 @@ bool FContentHelper::QueryAssetsInCollection(FName InCollectionName, ECollection
 	return this->QuerySetContent<FCollectionPolicy>(InCollectionName, InType, OutAssetPaths);
 }
 
-bool FContentHelper::QueryAssetsInCollection(FName InCollectionName, ECollectionShareType::Type InType, TArray<FName>& OutAssetPathNames)
-{
-	TArray<FSoftObjectPath> AssetPaths;
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	if (this->QuerySetContent<FCollectionPolicy>(InCollectionName, InType, AssetPaths))
-	{
-		OutAssetPathNames.Append(UE::SoftObjectPath::Private::ConvertSoftObjectPaths(AssetPaths));
-		return true;
-	}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-	return false;
-}
-
 /*-----------------------------------------------------------------------------
 ULoadPackageCommandlet
 -----------------------------------------------------------------------------*/

@@ -750,20 +750,6 @@ public:
 	 */
 	virtual bool TryGetCollectionId(const FContentBrowserItemData& InItem, FSoftObjectPath& OutCollectionId);
 
-	UE_DEPRECATED(5.1, "FNames containing full object paths are deprecated. Use FSoftObjectPath instead.")
-	bool TryGetCollectionId(const FContentBrowserItemData& InItem, FName& OutCollectionId)
-	{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		FSoftObjectPath Temp;
-		if (TryGetCollectionId(InItem, Temp))
-		{
-			OutCollectionId = Temp.ToFName();
-			return true;
-		}
-		return false;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-
 	/**
 	 * Attempt to retrieve the package path associated with the given item.
 	 * @note This exists to allow the Content Browser to interface with external callbacks that only operate on package paths and should ideally be avoided for new code.
