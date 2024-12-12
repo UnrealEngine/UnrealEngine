@@ -653,6 +653,14 @@ TEST_CASE_NAMED(FPathViewsAncestorTest, "System::Core::Misc::PathViews::IterateA
 	RunAncestorTest(TEXTVIEW("\\\\ShareName/Path/Sub/File.txt"), TEXTVIEW("\\\\ShareName/Path/Sub/File.txt"), TEXTVIEW("\\\\ShareName/Path/Sub"), TEXTVIEW("\\\\ShareName/Path"), TEXTVIEW("\\\\ShareName"));
 	RunAncestorTest(TEXTVIEW("\\\\ShareName/Path/Sub/File.tar.gz"), TEXTVIEW("\\\\ShareName/Path/Sub/File.tar.gz"), TEXTVIEW("\\\\ShareName/Path/Sub"), TEXTVIEW("\\\\ShareName/Path"), TEXTVIEW("\\\\ShareName"));
 
+	// Non-ascii path characters
+	RunAncestorTest(TEXTVIEW("/MountPoint/Sub/\u30D5\u30A1\u30A4\u30EB"), TEXTVIEW("/MountPoint/Sub/\u30D5\u30A1\u30A4\u30EB"), TEXTVIEW("/MountPoint/Sub"), TEXTVIEW("/MountPoint"), TEXTVIEW("/"));
+	RunAncestorTest(TEXTVIEW("/MountPoint/Sub/\u30D5\u30A1\u30A4\u30EB.txt"), TEXTVIEW("/MountPoint/Sub/\u30D5\u30A1\u30A4\u30EB.txt"), TEXTVIEW("/MountPoint/Sub"), TEXTVIEW("/MountPoint"), TEXTVIEW("/"));
+	RunAncestorTest(TEXTVIEW("/MountPoint/Sub/\u30D5\u30A1\u30A4\u30EB.tar.gz"), TEXTVIEW("/MountPoint/Sub/\u30D5\u30A1\u30A4\u30EB.tar.gz"), TEXTVIEW("/MountPoint/Sub"), TEXTVIEW("/MountPoint"), TEXTVIEW("/"));
+	RunAncestorTest(TEXTVIEW("/MountPoint/\u30B5\u30D6/File"), TEXTVIEW("/MountPoint/\u30B5\u30D6/File"), TEXTVIEW("/MountPoint/\u30B5\u30D6"), TEXTVIEW("/MountPoint"), TEXTVIEW("/"));
+	RunAncestorTest(TEXTVIEW("/\u6839/Sub/File"), TEXTVIEW("/\u6839/Sub/File"), TEXTVIEW("/\u6839/Sub"), TEXTVIEW("/\u6839"), TEXTVIEW("/"));
+	RunAncestorTest(TEXTVIEW("/\u6839/\u30B5\u30D6/\u30D5\u30A1\u30A4\u30EB"), TEXTVIEW("/\u6839/\u30B5\u30D6/\u30D5\u30A1\u30A4\u30EB"), TEXTVIEW("/\u6839/\u30B5\u30D6"), TEXTVIEW("/\u6839"), TEXTVIEW("/"));
+
 	// Duplicated path separators
 	RunAncestorTest(TEXTVIEW("//MountPoint"), TEXTVIEW("//MountPoint"));     // Double leadings slashes treated like a windows share
 	RunAncestorTest(TEXTVIEW("//\\MountPoint"), TEXTVIEW("//\\MountPoint")); // SplitVolumeSpecifier treats this as a root

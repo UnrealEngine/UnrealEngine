@@ -250,7 +250,7 @@ void FPathViews::IterateAncestors(FStringView InPath, TFunctionRef<bool(FStringV
 	do
 	{
 		// Strip any trailing path separators
-		InPath = FAsciiSet::TrimSuffixWithout(InPath, NonSeparators);
+		InPath = FAsciiSet::TrimSuffixWith(InPath, Separators);
 
 		// If we've iterated into the root, yield that as the last element
 		// Need to use pointer checks rather than length here because we may have stripped extra separators from the root
