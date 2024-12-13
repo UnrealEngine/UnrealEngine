@@ -46,9 +46,6 @@
 #include "MaterialCachedData.h"
 #include "VT/RuntimeVirtualTexture.h"
 #if WITH_EDITOR
-#include "MaterialHLSLGenerator.h"
-#include "MaterialHLSLEmitter.h"
-#include "HLSLTree/HLSLTreeCommon.h"
 #include "Serialization/CompactBinary.h"
 #include "Serialization/CompactBinaryWriter.h"
 #include "Shader/PreshaderEvaluate.h"
@@ -370,98 +367,6 @@ int32 FExpressionInput::Compile(class FMaterialCompiler* Compiler)
 	return ExpressionResult;
 }
 
-const UE::HLSLTree::FExpression* FExpressionInput::TryAcquireHLSLExpression(FMaterialHLSLGenerator& Generator, UE::HLSLTree::FScope& Scope, int32 InputIndex) const
-{
-	using namespace UE::HLSLTree;
-	const FExpression* Result = nullptr;
-	if (Expression)
-	{
-		Expression->ValidateState();
-
-		// Use the most restrictive components mask between this input and connected output.
-		FConnectionMask CM = GetConnectionMask(this);
-		const FSwizzleParameters SwizzleParams = CM.Mask ? MakeSwizzleMask(CM.MaskR, CM.MaskG, CM.MaskB, CM.MaskA) : FSwizzleParameters();
-		
-		Result = Generator.AcquireExpression(Scope, InputIndex, Expression, OutputIndex, SwizzleParams);
-	}
-	return Result;
-}
-
-const UE::HLSLTree::FExpression* FExpressionInput::TryAcquireHLSLExpression(FMaterialHLSLGenerator& Generator, UE::HLSLTree::FScope& Scope) const
-{
-	return TryAcquireHLSLExpression(Generator, Scope, Generator.FindInputIndex(this));
-}
-
-const UE::HLSLTree::FExpression* FExpressionInput::AcquireHLSLExpression(FMaterialHLSLGenerator& Generator, UE::HLSLTree::FScope& Scope, int32 InputIndex) const
-{
-	const FExpressionInput TracedInput = GetTracedInput();
-	if (!TracedInput.Expression)
-	{
-		UMaterialExpression* OwnerExpression = Generator.GetCurrentExpression();
-		FName LocalInputName;
-		if (OwnerExpression && InputIndex != INDEX_NONE)
-		{
-			LocalInputName = OwnerExpression->GetInputName(InputIndex);
-		}
-		if (!LocalInputName.IsNone())
-		{
-			return Generator.NewErrorExpressionf(TEXT("Missing input '%s'"), *LocalInputName.ToString());
-		}
-		return Generator.NewErrorExpression(TEXT("Missing input"));
-	}
-	return TryAcquireHLSLExpression(Generator, Scope, InputIndex);
-}
-
-const UE::HLSLTree::FExpression* FExpressionInput::AcquireHLSLExpression(FMaterialHLSLGenerator& Generator, UE::HLSLTree::FScope& Scope) const
-{
-	return AcquireHLSLExpression(Generator, Scope, Generator.FindInputIndex(this));
-}
-
-const UE::HLSLTree::FExpression* FExpressionInput::AcquireHLSLExpressionOrConstant(FMaterialHLSLGenerator& Generator, UE::HLSLTree::FScope& Scope, const UE::Shader::FValue& ConstantValue, int32 InputIndex) const
-{
-	const FExpressionInput TracedInput = GetTracedInput();
-	if (!TracedInput.Expression)
-	{
-		return Generator.NewDefaultInputConstant(InputIndex, ConstantValue);
-	}
-	return TryAcquireHLSLExpression(Generator, Scope, InputIndex);
-}
-
-const UE::HLSLTree::FExpression* FExpressionInput::AcquireHLSLExpressionOrConstant(FMaterialHLSLGenerator& Generator, UE::HLSLTree::FScope& Scope, const UE::Shader::FValue& ConstantValue) const
-{
-	return AcquireHLSLExpressionOrConstant(Generator, Scope, ConstantValue, Generator.FindInputIndex(this));
-}
-
-const UE::HLSLTree::FExpression* FExpressionInput::AcquireHLSLExpressionOrExternalInput(FMaterialHLSLGenerator& Generator, UE::HLSLTree::FScope& Scope, UE::HLSLTree::Material::EExternalInput Input, int32 InputIndex) const
-{
-	const FExpressionInput TracedInput = GetTracedInput();
-	if (!TracedInput.Expression)
-	{
-		return Generator.NewDefaultInputExternal(InputIndex, Input);
-	}
-	return TryAcquireHLSLExpression(Generator, Scope, InputIndex);
-}
-
-const UE::HLSLTree::FExpression* FExpressionInput::AcquireHLSLExpressionOrExternalInput(FMaterialHLSLGenerator& Generator, UE::HLSLTree::FScope& Scope, UE::HLSLTree::Material::EExternalInput Input) const
-{
-	return AcquireHLSLExpressionOrExternalInput(Generator, Scope, Input, Generator.FindInputIndex(this));
-}
-
-const UE::HLSLTree::FExpression* FExpressionInput::AcquireHLSLExpressionOrDefaultExpression(FMaterialHLSLGenerator& Generator, UE::HLSLTree::FScope& Scope, const UE::HLSLTree::FExpression* DefaultExpression, int32 InputIndex) const
-{
-	const FExpressionInput TracedInput = GetTracedInput();
-	if (!TracedInput.Expression)
-	{
-		return Generator.NewDefaultInputExpression(InputIndex, DefaultExpression);
-	}
-	return TryAcquireHLSLExpression(Generator, Scope, InputIndex);
-}
-
-const UE::HLSLTree::FExpression* FExpressionInput::AcquireHLSLExpressionOrDefaultExpression(FMaterialHLSLGenerator& Generator, UE::HLSLTree::FScope& Scope, const UE::HLSLTree::FExpression* DefaultExpression) const
-{
-	return AcquireHLSLExpressionOrDefaultExpression(Generator, Scope, DefaultExpression, Generator.FindInputIndex(this));
-}
-
 void FExpressionInput::Connect( int32 InOutputIndex, class UMaterialExpression* InExpression )
 {
 	InExpression->ConnectExpression(this, InOutputIndex);
@@ -480,72 +385,6 @@ FExpressionInput FExpressionInput::GetTracedInput() const
 FExpressionOutput* FExpressionInput::GetConnectedOutput()
 {
 	return IsConnected() ? &Expression->GetOutputs()[OutputIndex] : nullptr;
-}
-
-int32 FExpressionExecOutput::Compile(class FMaterialCompiler* Compiler) const
-{
-	if (Expression)
-	{
-		return Compiler->CallExpressionExec(Expression);
-	}
-	return INDEX_NONE;
-}
-
-void FExpressionExecOutput::Connect(UMaterialExpression* InExpression)
-{
-	check(!InExpression || InExpression->HasExecInput());
-	if (InExpression != Expression)
-	{
-		if (Expression)
-		{
-			check(Expression->NumExecutionInputs > 0);
-			Expression->NumExecutionInputs--;
-		}
-
-		Expression = InExpression;
-		if (InExpression)
-		{
-			InExpression->NumExecutionInputs++;
-		}
-	}
-}
-
-bool FExpressionExecOutput::GenerateHLSLStatements(FMaterialHLSLGenerator& Generator, UE::HLSLTree::FScope& Scope) const
-{
-	bool bResult = false;
-	if (Expression)
-	{
-		Expression->ValidateState();
-		bResult = Generator.GenerateStatements(Scope, Expression);
-	}
-
-	return bResult;
-}
-
-UE::HLSLTree::FScope* FExpressionExecOutput::NewOwnedScopeWithStatements(FMaterialHLSLGenerator& Generator, UE::HLSLTree::FStatement& Owner) const
-{
-	UE::HLSLTree::FScope* Result = nullptr;
-	if (Expression)
-	{
-		Expression->ValidateState();
-		Result = Generator.NewOwnedScope(Owner); // Create a new scope for the statements
-		Generator.GenerateStatements(*Result, Expression);
-	}
-
-	return Result;
-}
-
-UE::HLSLTree::FScope* FExpressionExecOutput::NewScopeWithStatements(FMaterialHLSLGenerator& Generator, UE::HLSLTree::FScope& Scope, EMaterialNewScopeFlag Flags) const
-{
-	UE::HLSLTree::FScope* Result = nullptr;
-	if (Expression)
-	{
-		Expression->ValidateState();
-		Result = Generator.NewScope(Scope, Flags); // Create a new scope for the statements
-		Generator.GenerateStatements(*Result, Expression);
-	}
-
-	return Result;
 }
 
 #endif // WITH_EDITOR
@@ -1026,18 +865,6 @@ void FMaterial::FinishCompilation(const TCHAR* MaterialName, const TArray<FMater
 		// Block until the shader maps that we will save have finished being compiled
 		GShaderCompilingManager->FinishCompilation(MaterialName, ShaderMapIdsToFinish);
 	}
-}
-
-const FMaterialCachedHLSLTree* FMaterial::GetCachedHLSLTree() const
-{
-	const UMaterialInterface* MaterialInterface = GetMaterialInterface();
-	return MaterialInterface ? &MaterialInterface->GetCachedHLSLTree() : nullptr;
-}
-
-bool FMaterial::IsUsingControlFlow() const
-{
-	const UMaterialInterface* MaterialInterface = GetMaterialInterface();
-	return MaterialInterface ? MaterialInterface->IsUsingControlFlow() : false;
 }
 
 bool FMaterial::IsUsingNewHLSLGenerator() const
@@ -2405,15 +2232,6 @@ FName FMaterialResource::GetAssetPath() const
 	return OutermostName;
 }
 
-bool FMaterialResource::IsUsingControlFlow() const
-{
-	if (Material)
-	{
-		return Material->IsUsingControlFlow();
-	}
-	return false;
-}
-
 bool FMaterialResource::IsUsingNewHLSLGenerator() const
 {
 	if (Material)
@@ -3451,12 +3269,6 @@ bool FMaterial::Translate_New(const FMaterialShaderMapId& InShaderMapId,
 	FMaterialCompilationOutput& OutCompilationOutput,
 	TRefCountPtr<FSharedShaderCompilerEnvironment>& OutMaterialEnvironment)
 {
-	if (!IsUsingNewMaterialTranslatorPrototype())
-	{
-		const FMaterialCompileTargetParameters TargetParams(InShaderPlatform, InShaderMapId.FeatureLevel, InTargetPlatform);
-		return MaterialEmitHLSL(TargetParams, InStaticParameters, *this, OutCompilationOutput, OutMaterialEnvironment);
-	}
-
 	FMaterialIRModule Module;
 
 	GetMaterialInterface()->MaterialInsight.Reset(new FMaterialInsights);

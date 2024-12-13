@@ -21,7 +21,6 @@ class UMaterial;
 class UMaterialFunction;
 class UTexture;
 struct FPropertyChangedEvent;
-class FMaterialHLSLGenerator;
 class FMaterialUpdateContext;
 class UMaterialInterface;
 class UMaterialExpression;
@@ -345,7 +344,6 @@ public:
 	ENGINE_API bool OverrideNamedStaticSwitchParameter(const FHashedMaterialParameterInfo& ParameterInfo, bool& OutValue, FGuid& OutExpressionGuid);
 	ENGINE_API bool OverrideNamedStaticComponentMaskParameter(const FHashedMaterialParameterInfo& ParameterInfo, bool& OutR, bool& OutG, bool& OutB, bool& OutA, FGuid& OutExpressionGuid);
 
-	virtual bool IsUsingControlFlow() const { return false; }
 	virtual bool IsUsingNewHLSLGenerator() const { return false; }
 #endif // WITH_EDITOR
 };

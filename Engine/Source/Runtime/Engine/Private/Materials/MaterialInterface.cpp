@@ -49,7 +49,6 @@
 
 #if WITH_EDITOR
 #include "ObjectCacheEventSink.h"
-#include "MaterialCachedHLSLTree.h"
 #endif
 
 #define LOCTEXT_NAMESPACE "MaterialInterface"
@@ -287,27 +286,6 @@ const FMaterialCachedExpressionData& UMaterialInterface::GetCachedExpressionData
 {
 	const FMaterialCachedExpressionData* LocalData = CachedExpressionData.Get();
 	return LocalData ? *LocalData : FMaterialCachedExpressionData::EmptyData;
-}
-
-#if WITH_EDITOR
-const FMaterialCachedHLSLTree& UMaterialInterface::GetCachedHLSLTree(TMicRecursionGuard) const
-{
-	check(IsUsingNewHLSLGenerator());
-	const FMaterialCachedHLSLTree* LocalTree = CachedHLSLTree.Get();
-	return LocalTree ? *LocalTree : FMaterialCachedHLSLTree::EmptyTree;
-}
-#endif // WITH_EDITOR
-
-bool UMaterialInterface::IsUsingControlFlow() const
-{
-	const int CVarValue = CVarMaterialEnableNewHLSLGenerator.GetValueOnAnyThread();
-	if (CVarValue == 0)
-	{
-		return false;
-	}
-
-	const UMaterial* BaseMaterial = GetMaterial_Concurrent();
-	return BaseMaterial ? BaseMaterial->bEnableExecWire : false;
 }
 
 bool UMaterialInterface::IsUsingNewHLSLGenerator() const

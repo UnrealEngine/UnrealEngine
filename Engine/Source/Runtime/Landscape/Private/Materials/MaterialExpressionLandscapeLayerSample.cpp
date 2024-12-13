@@ -8,10 +8,6 @@
 #include "Materials/Material.h"
 #include "LandscapeUtilsPrivate.h"
 
-#if WITH_EDITOR
-#include "MaterialHLSLGenerator.h"
-#endif
-
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialExpressionLandscapeLayerSample)
 
 #define LOCTEXT_NAMESPACE "Landscape"
@@ -53,12 +49,6 @@ int32 UMaterialExpressionLandscapeLayerSample::Compile(class FMaterialCompiler* 
 	{
 		return WeightCode;
 	}
-}
-
-bool UMaterialExpressionLandscapeLayerSample::GenerateHLSLExpression(FMaterialHLSLGenerator& Generator, UE::HLSLTree::FScope& Scope, int32 OutputIndex, UE::HLSLTree::FExpression const*& OutExpression) const
-{
-	const bool bTextureArrayEnabled = UE::Landscape::Private::IsMobileWeightmapTextureArrayEnabled();
-	return GenerateStaticTerrainLayerWeightExpression(ParameterName, PreviewWeight, bTextureArrayEnabled, Generator, OutExpression);
 }
 
 #endif // WITH_EDITOR

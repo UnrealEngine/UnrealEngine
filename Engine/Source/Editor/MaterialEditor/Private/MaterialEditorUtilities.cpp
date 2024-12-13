@@ -29,8 +29,6 @@
 #include "Materials/MaterialExpressionCustomOutput.h"
 #include "Materials/MaterialExpressionMaterialAttributeLayers.h"
 #include "Materials/MaterialExpressionRerouteBase.h"
-#include "Materials/MaterialExpressionExecBegin.h"
-#include "Materials/MaterialExpressionExecEnd.h"
 #include "Materials/MaterialInstanceConstant.h"
 
 #include "DebugViewModeHelpers.h"
@@ -281,20 +279,13 @@ void FMaterialEditorUtilities::GetVisibleMaterialParameters(const UMaterial* Mat
 	TArray<FGetVisibleMaterialParametersFunctionState*> FunctionStack;
 	FunctionStack.Push(FunctionState.Get());
 
-	if (Material->IsUsingControlFlow())
+	for (uint32 i = 0; i < MP_MAX; ++i)
 	{
-		GetVisibleMaterialParametersFromExpression(FMaterialExpressionKey(Material->GetExpressionExecBegin(), INDEX_NONE), MaterialInstance, VisibleExpressions, FunctionStack);
-	}
-	else
-	{
-		for (uint32 i = 0; i < MP_MAX; ++i)
-		{
-			FExpressionInput* ExpressionInput = ((UMaterial*)Material)->GetExpressionInputForProperty((EMaterialProperty)i);
+		FExpressionInput* ExpressionInput = ((UMaterial*)Material)->GetExpressionInputForProperty((EMaterialProperty)i);
 
-			if (ExpressionInput)
-			{
-				GetVisibleMaterialParametersFromExpression(FMaterialExpressionKey(ExpressionInput->Expression, ExpressionInput->OutputIndex), MaterialInstance, VisibleExpressions, FunctionStack);
-			}
+		if (ExpressionInput)
+		{
+			GetVisibleMaterialParametersFromExpression(FMaterialExpressionKey(ExpressionInput->Expression, ExpressionInput->OutputIndex), MaterialInstance, VisibleExpressions, FunctionStack);
 		}
 	}
 
@@ -413,14 +404,6 @@ void FMaterialEditorUtilities::InitExpressions(UMaterial* Material)
 			else
 			{
 				Material->GetExpressionCollection().AddExpression( MaterialExpression );
-				if (MaterialExpression->IsA(UMaterialExpressionExecBegin::StaticClass()))
-				{
-					Material->GetExpressionCollection().ExpressionExecBegin = static_cast<UMaterialExpressionExecBegin*>(MaterialExpression);
-				}
-				else if (MaterialExpression->IsA(UMaterialExpressionExecEnd::StaticClass()))
-				{
-					Material->GetExpressionCollection().ExpressionExecEnd = static_cast<UMaterialExpressionExecEnd*>(MaterialExpression);
-				}
 			}
 		}
 	}
@@ -651,13 +634,6 @@ void FMaterialEditorUtilities::GetVisibleMaterialParametersFromExpression(
 			for (FExpressionInputIterator It{ MaterialExpressionKey.Expression }; It; ++It)
 			{
 				GetVisibleMaterialParametersFromExpression(FMaterialExpressionKey(It->Expression, It->OutputIndex), MaterialInstance, VisibleExpressions, FunctionStack);
-			}
-
-			TArray<FExpressionExecOutputEntry> ExpressionExecOutputs;
-			MaterialExpressionKey.Expression->GetExecOutputs(ExpressionExecOutputs);
-			for (const FExpressionExecOutputEntry& Entry : ExpressionExecOutputs)
-			{
-				GetVisibleMaterialParametersFromExpression(FMaterialExpressionKey(Entry.Output->GetExpression(), INDEX_NONE), MaterialInstance, VisibleExpressions, FunctionStack);
 			}
 		}
 	}

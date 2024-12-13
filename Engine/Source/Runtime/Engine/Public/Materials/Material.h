@@ -965,8 +965,8 @@ public:
 	UPROPERTY(EditAnywhere, Category=Material)
 	uint8 bUseMaterialAttributes : 1;
 
-	UPROPERTY(EditAnywhere, Category = Material)
-	uint8 bEnableExecWire : 1;
+	// UPROPERTY(EditAnywhere, Category = Material)
+	// uint8 bEnableExecWire : 1; // maxtodo
 
 	UPROPERTY(EditAnywhere, Category = Material)
 	uint8 bEnableNewHLSLGenerator : 1;
@@ -1368,8 +1368,6 @@ public:
 
 #if WITH_EDITOR
 	ENGINE_API TConstArrayView<TObjectPtr<UMaterialExpressionComment>> GetEditorComments() const;
-	ENGINE_API UMaterialExpressionExecBegin* GetExpressionExecBegin() const;
-	ENGINE_API UMaterialExpressionExecEnd* GetExpressionExecEnd() const;
 	ENGINE_API const FMaterialExpressionCollection& GetExpressionCollection() const;
 	ENGINE_API FMaterialExpressionCollection& GetExpressionCollection();
 	ENGINE_API void AssignExpressionCollection(const FMaterialExpressionCollection& InCollection);
@@ -1444,8 +1442,6 @@ private:
 	  * from the Map Check message log.
 	  */
 	void FixupMaterialUsageAfterLoad();
-
-	void CreateExecutionFlowExpressions();
 #endif
 
 public:
@@ -2033,11 +2029,11 @@ private:
 	UPROPERTY()
 	TArray<TObjectPtr<class UMaterialExpressionComment>> EditorComments_DEPRECATED;
 
-	UPROPERTY()
-	TObjectPtr<class UMaterialExpressionExecBegin> ExpressionExecBegin_DEPRECATED;
-
-	UPROPERTY()
-	TObjectPtr<class UMaterialExpressionExecEnd> ExpressionExecEnd_DEPRECATED;
+	// UPROPERTY()
+	// TObjectPtr<class UMaterialExpression> ExpressionExecBegin_DEPRECATED; // maxtodo
+	
+	// UPROPERTY()
+	// TObjectPtr<class UMaterialExpression> ExpressionExecEnd_DEPRECATED; // // maxtodo
 
 	UPROPERTY()
 	TArray<TObjectPtr<class UMaterialExpression>> Expressions_DEPRECATED;

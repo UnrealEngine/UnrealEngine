@@ -44,7 +44,6 @@
 #include "Materials/MaterialExpressionNamedReroute.h"
 #include "Materials/MaterialExpressionReroute.h"
 #include "Materials/MaterialExpressionCurveAtlasRowParameter.h"
-#include "Materials/MaterialExpressionExecBegin.h"
 #include "Materials/MaterialExpressionSubstrate.h"
 #include "Materials/MaterialFunction.h"
 #include "MaterialEditorUtilities.h"
@@ -283,10 +282,6 @@ FLinearColor UMaterialGraphNode::GetNodeTitleColor() const
 	{
 		// Previously FColor(255, 155, 0);
 		return Settings->ResultNodeTitleColor;
-	}
-	else if (MaterialExpression->HasExecInput())
-	{
-		return Settings->ExecutionPinTypeColor;
 	}
 	else if (const UMaterialExpressionNamedRerouteDeclaration* RerouteDeclaration = Cast<UMaterialExpressionNamedRerouteDeclaration>(MaterialExpression))
 	{
@@ -656,15 +651,6 @@ TSharedPtr<SGraphNode> UMaterialGraphNode::CreateVisualWidget()
 
 void UMaterialGraphNode::CreateInputPins()
 {
-	if (MaterialExpression->HasExecInput())
-	{
-		UEdGraphPin* NewPin = CreatePin(EGPD_Input, UMaterialGraphSchema::PC_Exec, NAME_None, NAME_None);
-		NewPin->SourceIndex = 0;
-		// Makes sure pin has a name for lookup purposes but user will never see it
-		NewPin->PinName = CreateUniquePinName(TEXT("Input"));
-		NewPin->PinFriendlyName = SpaceText;
-	}
-
 	int32 InputIndex = 0;
 	while (FExpressionInput* Input = MaterialExpression->GetInput(InputIndex))
 	{
@@ -783,28 +769,6 @@ void UMaterialGraphNode::CreateOutputPins()
 		}
 
 		UEdGraphPin* NewPin = CreatePin(EGPD_Output, PinCategory, PinSubCategory, OutputName);
-		NewPin->SourceIndex = Index;
-		if (NewPin->PinName.IsNone())
-		{
-			// Makes sure pin has a name for lookup purposes but user will never see it
-			NewPin->PinName = CreateUniquePinName(TEXT("Output"));
-			NewPin->PinFriendlyName = SpaceText;
-		}
-	}
-
-	TArray<FExpressionExecOutputEntry> ExecOutputs;
-	MaterialExpression->GetExecOutputs(ExecOutputs);
-	for (int32 Index = 0; Index < ExecOutputs.Num(); ++Index)
-	{
-		const FExpressionExecOutputEntry& Entry = ExecOutputs[Index];
-
-		FName OutputName;
-		if (MaterialExpression->bShowOutputNameOnPin)
-		{
-			OutputName = Entry.Name;
-		}
-
-		UEdGraphPin* NewPin = CreatePin(EGPD_Output, UMaterialGraphSchema::PC_Exec, NAME_None, OutputName);
 		NewPin->SourceIndex = Index;
 		if (NewPin->PinName.IsNone())
 		{

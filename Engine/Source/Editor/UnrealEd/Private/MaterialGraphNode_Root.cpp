@@ -188,16 +188,6 @@ void UMaterialGraphNode_Root::CreateInputPins()
 {
 	UMaterialGraph* MaterialGraph = CastChecked<UMaterialGraph>(GetGraph());
 
-	if (Material->IsUsingControlFlow())
-	{
-		// Create the execution pin
-		UEdGraphPin* NewPin = CreatePin(EGPD_Input, UMaterialGraphSchema::PC_Exec, NAME_None, NAME_None);
-		NewPin->SourceIndex = 0;
-		// Makes sure pin has a name for lookup purposes but user will never see it
-		NewPin->PinName = CreateUniquePinName(TEXT("Input"));
-		NewPin->PinFriendlyName = LOCTEXT("Space", " ");
-	}
-
 	UMaterialEditorOnlyData* EditorOnlyData = Material->GetEditorOnlyData();
 	for (int32 Index = 0; Index < MaterialGraph->MaterialInputs.Num(); ++Index)
 	{

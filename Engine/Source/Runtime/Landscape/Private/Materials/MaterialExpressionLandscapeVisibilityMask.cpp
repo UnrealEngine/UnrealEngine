@@ -8,10 +8,6 @@
 #include "Materials/Material.h"
 #include "LandscapeUtilsPrivate.h"
 
-#if WITH_EDITOR
-#include "MaterialHLSLGenerator.h"
-#endif
-
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialExpressionLandscapeVisibilityMask)
 
 #define LOCTEXT_NAMESPACE "Landscape"
@@ -50,19 +46,6 @@ int32 UMaterialExpressionLandscapeVisibilityMask::Compile(class FMaterialCompile
 	return MaskLayerCode == INDEX_NONE ? Compiler->Constant(1.f) : Compiler->Sub(Compiler->Constant(1.f), MaskLayerCode);
 }
 
-bool UMaterialExpressionLandscapeVisibilityMask::GenerateHLSLExpression(FMaterialHLSLGenerator& Generator, UE::HLSLTree::FScope& Scope, int32 OutputIndex, UE::HLSLTree::FExpression const*& OutExpression) const
-{
-	using namespace UE::HLSLTree;
-
-	const FExpression* MaskLayerExpression = nullptr;
-	const bool bTextureArrayEnabled = UE::Landscape::Private::IsMobileWeightmapTextureArrayEnabled();
-	verify(GenerateStaticTerrainLayerWeightExpression(ParameterName, 0.f, bTextureArrayEnabled, Generator, MaskLayerExpression));
-
-	FTree& Tree = Generator.GetTree();
-	const FExpression* ConstantOne = Tree.NewConstant(1.f);
-	OutExpression = MaskLayerExpression ? Tree.NewSub(ConstantOne, MaskLayerExpression) : ConstantOne;
-	return true;
-}
 #endif // WITH_EDITOR
 
 UObject* UMaterialExpressionLandscapeVisibilityMask::GetReferencedTexture() const

@@ -438,8 +438,6 @@ protected:
 	/** True if the opacity input is plugged in */
 	uint32 bOpacityPropertyIsUsed : 1;
 	
-	uint32 bEnableExecutionFlow : 1;
-
 	uint32 bUsesCurvature : 1;
 	/** true if PerInstanceFadeAmount expression is used */
 	uint32 bUsesPerInstanceFadeAmount : 1;

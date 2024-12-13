@@ -2,8 +2,6 @@
 
 #include "MaterialExpressionAppend3Vector.h"
 #include "MaterialCompiler.h"
-#include "MaterialHLSLGenerator.h"
-#include "HLSLTree/HLSLTreeCommon.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialExpressionAppend3Vector)
 
@@ -57,23 +55,6 @@ void UMaterialExpressionMaterialXAppend3Vector::GetCaption(TArray<FString>& OutC
 	OutCaptions.Add(TEXT("MaterialX Append3"));
 }
 
-bool UMaterialExpressionMaterialXAppend3Vector::GenerateHLSLExpression(FMaterialHLSLGenerator& Generator, UE::HLSLTree::FScope& Scope, int32 OutputIndex, UE::HLSLTree::FExpression const*& OutExpression) const
-{
-	using namespace UE::HLSLTree;
-
-	const FExpression* ExpressionA = A.AcquireHLSLExpression(Generator, Scope);
-	const FExpression* ExpressionB = B.AcquireHLSLExpression(Generator, Scope);
-	const FExpression* ExpressionC = C.AcquireHLSLExpression(Generator, Scope);
-	
-	if(!ExpressionA || !ExpressionB || !ExpressionC)
-	{
-		return false;
-	}
-	
-	OutExpression = Generator.GetTree().NewExpression<FExpressionAppend>(ExpressionA,
-					Generator.GetTree().NewExpression<FExpressionAppend>(ExpressionB, ExpressionC));
-	return true;
-}
 #endif
 
 #undef LOCTEXT_NAMESPACE 

@@ -34,7 +34,6 @@ public:
 	LANDSCAPE_API virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 	LANDSCAPE_API virtual bool MatchesSearchQuery(const TCHAR* SearchQuery) override;
 
-	virtual bool GenerateHLSLExpression(FMaterialHLSLGenerator& Generator, UE::HLSLTree::FScope& Scope, int32 OutputIndex, UE::HLSLTree::FExpression const*& OutExpression) const override;
 
 	/**
 	 * Gets the landscape layer names

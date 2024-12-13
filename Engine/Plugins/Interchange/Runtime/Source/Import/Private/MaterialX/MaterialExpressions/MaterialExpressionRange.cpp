@@ -2,7 +2,6 @@
 #include "MaterialExpressionRange.h"
 #include "MaterialExpressionRemap.h"
 #include "MaterialCompiler.h"
-#include "MaterialHLSLGenerator.h"
 #include "Materials/MaterialExpressionAbs.h"
 #include "Materials/MaterialExpressionClamp.h"
 #include "Materials/MaterialExpressionDivide.h"
@@ -126,32 +125,6 @@ int32 UMaterialExpressionMaterialXRange::Compile(FMaterialCompiler* Compiler, in
 			return Remap2->Compile(Compiler, OutputIndex);
 		}
 	}
-}
-
-bool UMaterialExpressionMaterialXRange::GenerateHLSLExpression(FMaterialHLSLGenerator& Generator, UE::HLSLTree::FScope& Scope, int32 OutputIndex, UE::HLSLTree::FExpression const*& OutExpression) const
-{
-	//using namespace UE::HLSLTree;
-
-	//if (!Input.GetTracedInput().Expression)
-	//{
-	//	return Generator.Errorf(TEXT("Missing remap input"));
-	//}
-
-	//// Min2 + (Input - Min1) x (Max2 - Min2) / (Max1 - Min1)
-	//const FExpression* InputLowExpression = InputLow.AcquireHLSLExpressionOrConstant(Generator, Scope, InputLowDefault);
-	//const FExpression* InputHighExpression = InputHigh.AcquireHLSLExpressionOrConstant(Generator, Scope, InputHighDefault);
-
-	//const FExpression* TargetLowExpression = TargetLow.AcquireHLSLExpressionOrConstant(Generator, Scope, TargetLowDefault);
-	//const FExpression* TargetHighExpression = TargetHigh.AcquireHLSLExpressionOrConstant(Generator, Scope, TargetHighDefault);
-
-	//const FExpression* InputDeltaExpression = Generator.GetTree().NewSub(InputHighExpression, InputLowExpression);
-	//const FExpression* TargetDeltaExpression = Generator.GetTree().NewSub(TargetHighExpression, TargetLowExpression);
-	//const FExpression* ScaleExpression = Generator.GetTree().NewDiv(TargetDeltaExpression, InputDeltaExpression);
-
-	//const FExpression* InputExpression = Input.AcquireHLSLExpression(Generator, Scope);
-
-	//OutExpression = Generator.GetTree().NewAdd(TargetLowExpression, Generator.GetTree().NewMul(Generator.GetTree().NewSub(InputExpression, InputLowExpression), ScaleExpression));
-	return true;
 }
 
 void UMaterialExpressionMaterialXRange::GetCaption(TArray<FString>& OutCaptions) const

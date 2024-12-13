@@ -56,7 +56,6 @@ class FMaterialCachedData;
 struct FMaterialCachedExpressionData;
 struct FMaterialCachedExpressionEditorOnlyData;
 #if WITH_EDITOR
-class FMaterialCachedHLSLTree;
 struct FMaterialResourceForCooking;
 #endif
 #if WITH_EDITORONLY_DATA
@@ -485,13 +484,8 @@ public:
 
 	ENGINE_API virtual const FMaterialCachedExpressionData& GetCachedExpressionData(TMicRecursionGuard RecursionGuard = TMicRecursionGuard()) const;
 
-#if WITH_EDITOR
-	ENGINE_API virtual const FMaterialCachedHLSLTree& GetCachedHLSLTree(TMicRecursionGuard RecursionGuard = TMicRecursionGuard()) const;
-#endif
-
 	ENGINE_API bool IsUsingNewHLSLGenerator() const;
 	ENGINE_API bool IsUsingNewTranslatorPrototype() const;
-	ENGINE_API bool IsUsingControlFlow() const;
 
 	ENGINE_API const FSubstrateCompilationConfig& GetSubstrateCompilationConfig() const;
 	ENGINE_API void SetSubstrateCompilationConfig(FSubstrateCompilationConfig& SubstrateCompilationConfig);
@@ -1272,10 +1266,6 @@ protected:
 	 * UMaterialInstances will have cached data if they have overriden material layers (possibly for other reasons in the future)
 	 */
 	TUniquePtr<FMaterialCachedExpressionData> CachedExpressionData;
-
-#if WITH_EDITOR
-	TUniquePtr<FMaterialCachedHLSLTree> CachedHLSLTree;
-#endif // WITH_EDITOR
 
 private:
 	/**

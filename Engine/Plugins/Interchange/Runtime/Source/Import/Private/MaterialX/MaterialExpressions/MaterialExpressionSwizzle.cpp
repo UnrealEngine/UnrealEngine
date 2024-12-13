@@ -2,8 +2,6 @@
 
 #include "MaterialX/MaterialExpressions/MaterialExpressionSwizzle.h"
 #include "MaterialCompiler.h"
-#include "MaterialHLSLGenerator.h"
-#include "HLSLTree/HLSLTree.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialExpressionSwizzle)
 
@@ -146,87 +144,6 @@ void UMaterialExpressionMaterialXSwizzle::GetExpressionToolTip(TArray<FString>& 
 								   "stream may have a different number of channels than the input."), 40, OutToolTip);
 }
 
-bool UMaterialExpressionMaterialXSwizzle::GenerateHLSLExpression(FMaterialHLSLGenerator& Generator, UE::HLSLTree::FScope& Scope, int32 OutputIndex, UE::HLSLTree::FExpression const*& OutExpression) const
-{
-	using namespace UE::HLSLTree;
-
-	const FExpression* ExpressionInput = Input.AcquireHLSLExpression(Generator, Scope);
-
-	if(!ExpressionInput)
-	{
-		return false;
-	}
-
-	if(Channels.IsEmpty())
-	{
-		OutExpression = ExpressionInput;
-		return true;
-	}
-
-	if(Channels.Len() > 4)
-	{
-		return Generator.Errorf(TEXT("Too many channels"));
-	}
-
-	//Don't allow mixing xyzw and rgba or invalid channels
-	bool bHasRGBA = false;
-	bool bHasXYZW = false;
-	FSwizzleParameters SwizzleParameters;
-	SwizzleParameters.NumComponents = Channels.Len();
-	SwizzleParameters.bHasSwizzle = true;
-	for(int32 i = 0; i < Channels.Len(); ++i)
-	{
-		bool bIsRGBAorXYZW = false;
-		const TCHAR Channel = Channels[i];
-		if(Channel == TEXT('r') || Channel == TEXT('g') || Channel == TEXT('b') || Channel == TEXT('a'))
-		{
-			bHasRGBA = true;
-			bIsRGBAorXYZW = true;
-		}
-		else if(Channel == TEXT('x') || Channel == TEXT('y') || Channel == TEXT('z') || Channel == TEXT('w'))
-		{
-			bHasXYZW = true;
-			bIsRGBAorXYZW = true;
-		}
-
-		if(bHasRGBA && bHasXYZW)
-		{
-			return Generator.Errorf(TEXT("Cannot mix rgba and xyzw channels"));
-		}
-
-		if(!bIsRGBAorXYZW)
-		{
-			return Generator.Errorf(TEXT("%c is not recognized as a valid channel"), Channel);
-		}
-
-		switch(Channel)
-		{
-		case TEXT('x'):
-		case TEXT('r'):
-			SwizzleParameters.SwizzleComponentIndex[i] = 0;
-			break;
-
-		case TEXT('y'):
-		case TEXT('g'):
-			SwizzleParameters.SwizzleComponentIndex[i] = 1;
-			break;
-
-		case TEXT('z'):
-		case TEXT('b'):
-			SwizzleParameters.SwizzleComponentIndex[i] = 2;
-			break;
-
-		case TEXT('w'):
-		case TEXT('a'):
-			SwizzleParameters.SwizzleComponentIndex[i] = 3;
-			break;
-		}
-	}
-
-	OutExpression = Generator.GetTree().NewSwizzle(SwizzleParameters, ExpressionInput);
-
-	return true;
-}
 #endif
 
 #undef LOCTEXT_NAMESPACE 

@@ -23,29 +23,13 @@ struct FSubstrateOperator;
 
 class UMaterialExpression;
 class UMaterialExpressionComment;
-class UMaterialExpressionExecBegin;
-class UMaterialExpressionExecEnd;
 class FMaterialExpressionKey;
 
-class FMaterialHLSLGenerator;
-enum class EMaterialNewScopeFlag : uint8;
 enum class EMaterialParameterType : uint8;
 
-namespace UE
-{
-
-namespace HLSLTree
-{
-class FScope;
-class FStatement;
-class FExpression;
-}
-
-namespace MIR
+namespace UE::MIR
 {
 	class FEmitter;
-}
-
 }
 
 //@warning: FExpressionInput is mirrored in MaterialShared.h and manually "subclassed" in Material.h (FMaterialInput)
@@ -119,36 +103,6 @@ struct FExpressionOutput
 };
 #endif
 
-USTRUCT()
-struct FExpressionExecOutput
-{
-	GENERATED_BODY()
-public:
-#if WITH_EDITOR
-	ENGINE_API int32 Compile(class FMaterialCompiler* Compiler) const;
-
-	ENGINE_API void Connect(class UMaterialExpression* InExpression);
-
-	inline class UMaterialExpression* GetExpression() const { return Expression; }
-
-	/** Returns the statement for the expression connected to this input */ 
-	ENGINE_API bool GenerateHLSLStatements(FMaterialHLSLGenerator& Generator, UE::HLSLTree::FScope& Scope) const;
-
-	/** Creates a new scope, and populates it with the expression connected to this input */
-	ENGINE_API UE::HLSLTree::FScope* NewOwnedScopeWithStatements(FMaterialHLSLGenerator& Generator, UE::HLSLTree::FStatement& Owner) const;
-	ENGINE_API UE::HLSLTree::FScope* NewScopeWithStatements(FMaterialHLSLGenerator& Generator, UE::HLSLTree::FScope& Scope, EMaterialNewScopeFlag Flags) const;
-#endif // WITH_EDITOR
-private:
-	UPROPERTY()
-	TObjectPtr<class UMaterialExpression> Expression = nullptr;
-};
-
-struct FExpressionExecOutputEntry
-{
-	FName Name;
-	FExpressionExecOutput* Output = nullptr;
-};
-
 enum class EMaterialExpressionSetParameterValueFlags : uint32
 {
 	None = 0u,
@@ -179,10 +133,10 @@ struct FMaterialExpressionCollection
 
 	/** The execution begin expression, if material is using an exec wire */
 	UPROPERTY()
-	TObjectPtr<UMaterialExpressionExecBegin> ExpressionExecBegin = nullptr;
+	TObjectPtr<UMaterialExpression> ExpressionExecBegin = nullptr;
 
 	UPROPERTY()
-	TObjectPtr<UMaterialExpressionExecEnd> ExpressionExecEnd = nullptr;
+	TObjectPtr<UMaterialExpression> ExpressionExecEnd = nullptr;
 };
 
 UCLASS(abstract, Optional, BlueprintType, hidecategories=Object, MinimalAPI)
@@ -191,10 +145,6 @@ class UMaterialExpression : public UObject
 	GENERATED_UCLASS_BODY()
 
 	static constexpr int32 CompileExecutionOutputIndex = -2;
-
-#if WITH_EDITOR
-	static ENGINE_API void InitializeNumExecutionInputs(TArrayView<UMaterialExpression*> Expressions);
-#endif
 
 	UPROPERTY(BlueprintReadWrite, Category = MaterialEditing)
 	int32 MaterialExpressionEditorX;
@@ -317,15 +267,6 @@ class UMaterialExpression : public UObject
 	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) { return INDEX_NONE; }
 	virtual int32 CompilePreview(class FMaterialCompiler* Compiler, int32 OutputIndex) { return Compile(Compiler, OutputIndex); }
 
-	/**
-	 * A given UMaterial implementation should implement at least one of these methods in order to generate HLSL code
-	 * It's valid to implement more than one, if the expression can be used in multiple ways.
-	 * For example, a for-loop expression might generate a statement for the execution input, but also generate an expression to access the loop index
-	 * These methods replace the Compile() method; once we switch over to the new system, Compile() will be removed
-	 */
-	ENGINE_API virtual bool GenerateHLSLStatements(FMaterialHLSLGenerator& Generator, UE::HLSLTree::FScope& Scope) const;
-	ENGINE_API virtual bool GenerateHLSLExpression(FMaterialHLSLGenerator& Generator, UE::HLSLTree::FScope& Scope, int32 OutputIndex, UE::HLSLTree::FExpression const*& OutExpression) const;
-
 	ENGINE_API bool IsUsingNewHLSLGenerator() const;
 
 	/**
@@ -403,10 +344,6 @@ class UMaterialExpression : public UObject
 	ENGINE_API virtual void RefreshNode(bool bUpdatePreview = true);
 	ENGINE_API virtual FString GetInputPinDefaultValue(int32 PinIndex);
 	ENGINE_API virtual TArray<FProperty*> GetPropertyInputs() const;
-
-	ENGINE_API virtual void GetExecOutputs(TArray<FExpressionExecOutputEntry>& Outputs);
-
-	ENGINE_API virtual bool HasExecInput();
 
 	ENGINE_API virtual FText GetCreationDescription() const;
 	ENGINE_API virtual FText GetCreationName() const;

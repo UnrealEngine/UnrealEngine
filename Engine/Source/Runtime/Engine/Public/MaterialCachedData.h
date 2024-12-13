@@ -23,7 +23,6 @@ class URuntimeVirtualTexture;
 class ULandscapeGrassType;
 class UMaterialFunctionInterface;
 class UMaterialInterface;
-class FMaterialCachedHLSLTree;
 struct FStaticParameterSet;
 
 /** Stores information about a function that this material references, used to know when the material needs to be recompiled. */
@@ -200,7 +199,6 @@ struct FMaterialCachedExpressionData
 	void UpdateForLayerFunctions(const FMaterialCachedExpressionContext& Context, const FMaterialLayersFunctions& LayerFunctions);
 	void AnalyzeMaterial(UMaterial& Material);
 
-	ENGINE_API void UpdateForCachedHLSLTree(const FMaterialCachedHLSLTree& CachedTree, const FStaticParameterSet* StaticParameters, const UMaterialInterface* TargetMaterial);
 	void Validate(const UMaterialInterface& Material);
 
 	/** Adds a parameter. If this returns false, a parameter with identical name has already been added but it was set to a different value. */

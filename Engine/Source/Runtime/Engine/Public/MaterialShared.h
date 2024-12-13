@@ -37,6 +37,7 @@
 #include "UObject/ObjectMacros.h"
 #include "Rendering/SubstrateMaterialShared.h"
 #include "Shader/Preshader.h"
+#include "Shader/ShaderTypes.h"
 
 #include <atomic>
 
@@ -78,29 +79,14 @@ class FMeshMaterialShaderMapLayout;
 struct FMaterialShaderTypes;
 struct FMaterialShaders;
 struct FMaterialCachedExpressionData;
-class FMaterialHLSLGenerator;
 class FShaderMapLayout;
 #if WITH_EDITOR
-class FMaterialCachedHLSLTree;
 class FMaterialKeyGeneratorContext;
 #endif
 
 enum EMaterialDomain : int;
 
 namespace UE
-{
-namespace HLSLTree
-{
-class FEmitContext;
-
-namespace Material
-{
-class FExpressionStaticTerrainLayerWeight;
-}
-}
-}
-
-namespace UE::MIR
 {
 	class FEmitter;
 }
@@ -735,8 +721,6 @@ protected:
 	friend class FMaterialRenderProxy;
 	friend class FMaterialVirtualTextureStack;
 	friend class FDebugUniformExpressionSet;
-	friend class UE::HLSLTree::FEmitContext;
-	friend class UE::HLSLTree::Material::FExpressionStaticTerrainLayerWeight;
 
 	LAYOUT_FIELD(TMemoryImageArray<FMaterialUniformParameterEvaluation>, UniformParameterEvaluations);
 	LAYOUT_FIELD(TMemoryImageArray<FMaterialUniformPreshaderHeader>, UniformPreshaders);
@@ -2335,11 +2319,6 @@ public:
 	 */
 	ENGINE_API bool IsCompilationFinished() const;
 
-	ENGINE_API virtual const FMaterialCachedHLSLTree* GetCachedHLSLTree() const;
-
-	/** Should the material be compiled using exec pin? */
-	ENGINE_API virtual bool IsUsingControlFlow() const;
-
 	/** Is the material using the new (WIP) HLSL generator? */
 	ENGINE_API virtual bool IsUsingNewHLSLGenerator() const;
 
@@ -3076,7 +3055,6 @@ public:
 	ENGINE_API virtual FName GetAssetPath() const override;
 	UE_DEPRECATED(5.5, "ShouldInlineShaderCode is no longer used when packaging shader maps. If you rely on this for some reason please reach out to the UE rendering team.")
 	ENGINE_API virtual bool ShouldInlineShaderCode() const override { return false; }
-	ENGINE_API virtual bool IsUsingControlFlow() const override;
 	ENGINE_API virtual bool IsUsingNewHLSLGenerator() const override;
 	ENGINE_API virtual bool CheckInValidStateForCompilation(FMaterialCompiler* Compiler) const override;
 #endif // WITH_EDITOR

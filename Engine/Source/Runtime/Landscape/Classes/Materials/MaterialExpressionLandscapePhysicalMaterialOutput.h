@@ -54,7 +54,6 @@ class UMaterialExpressionLandscapePhysicalMaterialOutput : public UMaterialExpre
 	virtual uint32 GetInputType(int32 InputIndex) override { return MCT_Float; }
 	LANDSCAPE_API virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
 
-	virtual bool GenerateHLSLExpression(FMaterialHLSLGenerator& Generator, UE::HLSLTree::FScope& Scope, int32 OutputIndex, UE::HLSLTree::FExpression const*& OutExpression) const override;
 	//~ End UMaterialExpression Interface
 #endif
 
@@ -62,9 +61,5 @@ class UMaterialExpressionLandscapePhysicalMaterialOutput : public UMaterialExpre
 	virtual int32 GetNumOutputs() const override { return Inputs.Num(); }
 	virtual int32 GetMaxOutputs() const { return MaxPhysicalMaterials; };
 	virtual FString GetFunctionName() const override { return TEXT("GetPhysicalMaterial"); }
-
-#if WITH_EDITOR
-	virtual UE::Shader::EValueType GetCustomOutputType(int32 OutputIndex) const override;
-#endif
 	//~ End UMaterialExpressionCustomOutput Interface
 };

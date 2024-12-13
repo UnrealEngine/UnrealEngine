@@ -30,7 +30,6 @@
 #include "ShaderSerialization.h"
 #include "UObject/UE5ReleaseStreamObjectVersion.h"
 #include "Materials/Material.h"
-#include "MaterialHLSLGenerator.h"
 #include "HLSLMaterialTranslator.h"
 #include "PSOPrecache.h"
 #include "PSOPrecacheMaterial.h"
@@ -1588,11 +1587,6 @@ void FMaterialShaderMapId::RecordAndEmit(FMaterialKeyGeneratorContext& Context)
 	}
 
 	Context.Record("bUsingNewHLSLGenerator", bUsingNewHLSLGenerator);
-	if (bUsingNewHLSLGenerator)
-	{
-		Context.EmitDebugText(TEXTVIEW("_NewHLSL"));
-		Context.Emit(FMaterialHLSLGenerator::Version);
-	}
 
 	// Recording of some fields necessary for IncludeUObjectData is not yet implemented; we only support emitting them
 	check(!Context.HasAllFlags(EMaterialKeyInclude::UObjectData) || !Context.IsRecording());

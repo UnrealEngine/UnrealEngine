@@ -101,9 +101,6 @@ public:
 	bool GetEvaluatePhaseOncePerSample() const;
 	uint32 GetMultiScatteringApproximationOctaveCount() const;
 
-	virtual bool GenerateHLSLExpression(FMaterialHLSLGenerator& Generator, UE::HLSLTree::FScope& Scope, int32 OutputIndex, UE::HLSLTree::FExpression const*& OutExpression) const override;
-	virtual UE::Shader::EValueType GetCustomOutputType(int32 OutputIndex) const override;
-
 #endif
 
 	//~ Begin UMaterialExpressionCustomOutput Interface
@@ -130,9 +127,6 @@ public:
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 	virtual uint32 GetOutputType(int32 OutputIndex) override;
 	//~ End UMaterialExpression Interface
-
-	virtual bool GenerateHLSLExpression(FMaterialHLSLGenerator& Generator, UE::HLSLTree::FScope& Scope, int32 OutputIndex, UE::HLSLTree::FExpression const*& OutExpression) const override;
-	virtual UE::Shader::EValueType GetCustomOutputType(int32 OutputIndex) const override;
 #endif
 
 	//~ Begin UMaterialExpressionCustomOutput Interface

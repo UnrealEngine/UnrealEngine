@@ -37,7 +37,6 @@ class UMaterialExpressionStep : public UMaterialExpression
 	virtual FText GetKeywords() const override { return FText::FromString(TEXT("Step")); }
 	virtual FText GetCreationName() const override { return FText::FromString(TEXT("Step")); }
 
-	virtual bool GenerateHLSLExpression(FMaterialHLSLGenerator& Generator, UE::HLSLTree::FScope& Scope, int32 OutputIndex, UE::HLSLTree::FExpression const*& OutExpression) const override;
 #endif // WITH_EDITOR
 	//~ End UMaterialExpression Interface
 };

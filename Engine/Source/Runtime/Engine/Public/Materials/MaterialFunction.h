@@ -69,7 +69,7 @@ class UMaterialFunction : public UMaterialFunctionInterface
 	uint8 bPrefixParameterNames:1;
 
 	UPROPERTY(EditAnywhere, Category = MaterialFunction)
-	uint8 bEnableExecWire : 1;
+	uint8 bEnableExecWire : 1; // maxtodo
 
 	UPROPERTY(EditAnywhere, Category = MaterialFunction)
 	uint8 bEnableNewHLSLGenerator : 1;
@@ -199,8 +199,6 @@ public:
 #if WITH_EDITORONLY_DATA
 	ENGINE_API TConstArrayView<TObjectPtr<UMaterialExpression>> GetExpressions() const;
 	ENGINE_API TConstArrayView<TObjectPtr<UMaterialExpressionComment>> GetEditorComments() const;
-	ENGINE_API UMaterialExpressionExecBegin* GetExpressionExecBegin() const;
-	ENGINE_API UMaterialExpressionExecEnd* GetExpressionExecEnd() const;
 
 	ENGINE_API const FMaterialExpressionCollection& GetExpressionCollection() const;
 	ENGINE_API FMaterialExpressionCollection& GetExpressionCollection();
@@ -223,10 +221,7 @@ public:
 	inline bool GetReentrantFlag() const { return bReentrantFlag; }
 	inline void SetReentrantFlag(bool bIsReentrant) { bReentrantFlag = bIsReentrant; }
 
-	virtual bool IsUsingControlFlow() const override;
 	virtual bool IsUsingNewHLSLGenerator() const override;
-
-	void CreateExecutionFlowExpressions();
 #endif // WITH_EDITOR
 
 private:
@@ -236,11 +231,5 @@ private:
 
 	UPROPERTY()
 	TArray<TObjectPtr<class UMaterialExpressionComment>> FunctionEditorComments_DEPRECATED;
-
-	UPROPERTY()
-	TObjectPtr<class UMaterialExpressionExecBegin> ExpressionExecBegin_DEPRECATED;
-
-	UPROPERTY()
-	TObjectPtr<class UMaterialExpressionExecEnd> ExpressionExecEnd_DEPRECATED;
 #endif // WITH_EDITORONLY_DATA
 };

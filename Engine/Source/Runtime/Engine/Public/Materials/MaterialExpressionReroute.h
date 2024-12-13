@@ -27,7 +27,6 @@ class UMaterialExpressionReroute : public UMaterialExpressionRerouteBase
 
 	ENGINE_API virtual FText GetCreationDescription() const override;
 	ENGINE_API virtual FText GetCreationName() const override;
-	ENGINE_API virtual bool GenerateHLSLExpression(FMaterialHLSLGenerator& Generator, UE::HLSLTree::FScope& Scope, int32 OutputIndex, UE::HLSLTree::FExpression const*& OutExpression) const override;
 #endif
 	//~ End UMaterialExpression Interface
 

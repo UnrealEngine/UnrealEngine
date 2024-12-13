@@ -40,8 +40,6 @@
 #include "Materials/MaterialExpressionVertexInterpolator.h"
 #include "Materials/MaterialExpressionShadingModel.h"
 #include "Materials/MaterialExpressionTransform.h"
-#include "Materials/MaterialExpressionExecBegin.h"
-#include "Materials/MaterialExpressionExecEnd.h"
 #include "Materials/MaterialExpressionNamedReroute.h"
 #include "Materials/MaterialFunction.h"
 #include "Materials/MaterialExpressionMaterialFunctionCall.h"
@@ -99,7 +97,6 @@
 
 #if WITH_EDITOR
 #include "Framework/Notifications/NotificationManager.h"
-#include "MaterialCachedHLSLTree.h"
 #include "Logging/MessageLog.h"
 #include "Misc/UObjectToken.h"
 #include "ObjectCacheEventSink.h"
@@ -1503,16 +1500,6 @@ TConstArrayView<TObjectPtr<UMaterialExpressionComment>> UMaterial::GetEditorComm
 	return GetEditorOnlyData()->ExpressionCollection.EditorComments;
 }
 
-UMaterialExpressionExecBegin* UMaterial::GetExpressionExecBegin() const
-{
-	return GetEditorOnlyData()->ExpressionCollection.ExpressionExecBegin;
-}
-
-UMaterialExpressionExecEnd* UMaterial::GetExpressionExecEnd() const
-{
-	return GetEditorOnlyData()->ExpressionCollection.ExpressionExecEnd;
-}
-
 const FMaterialExpressionCollection& UMaterial::GetExpressionCollection() const
 {
 	return GetEditorOnlyData()->ExpressionCollection;
@@ -2189,23 +2176,11 @@ void UMaterial::UpdateCachedExpressionData()
 	}
 
 	FMaterialCachedExpressionData* LocalCachedExpressionData = new FMaterialCachedExpressionData();
-	FMaterialCachedHLSLTree* LocalCachedTree = nullptr;
-	if (IsUsingNewHLSLGenerator() && !IsUsingNewMaterialTranslatorPrototype())
-	{
-		// Relinks function call inputs. Otherwise, we can get invalid inputs and they will cause errors when generating the syntax tree
-		UpdateTransientExpressionData();
 
-		LocalCachedTree = new FMaterialCachedHLSLTree();
-		LocalCachedTree->GenerateTree(this, nullptr, nullptr);
-		LocalCachedExpressionData->UpdateForCachedHLSLTree(*LocalCachedTree, nullptr, this);
-	}
-	else
-	{
-		// Run graph analysis to harvest material information used to select which shader permutations are needed to be generated (e.g. detect what material properties are written to
-		// taking under consideration the presence of static switches to select among two input subgraphs).
-		LocalCachedExpressionData->AnalyzeMaterial(*this);
-	}
-
+	// Run graph analysis to harvest material information used to select which shader permutations are needed to be generated (e.g. detect what material properties are written to
+	// taking under consideration the presence of static switches to select among two input subgraphs).
+	LocalCachedExpressionData->AnalyzeMaterial(*this);
+	
 	if (LocalCachedExpressionData->bHasMaterialLayers)
 	{
 		// Set all layers as linked to parent (there is no parent for base UMaterials)
@@ -2222,7 +2197,6 @@ void UMaterial::UpdateCachedExpressionData()
 	}
 
 	CachedExpressionData.Reset(LocalCachedExpressionData);
-	CachedHLSLTree.Reset(LocalCachedTree);
 	EditorOnlyData->CachedExpressionData = LocalCachedExpressionData->EditorOnlyData;
 
 	FObjectCacheEventSink::NotifyReferencedTextureChanged_Concurrent(this);
@@ -4325,18 +4299,6 @@ void UMaterial::PostLoad()
 		EditorOnly->ExpressionCollection.EditorComments = MoveTemp(EditorComments_DEPRECATED);
 	}
 
-	if (ExpressionExecBegin_DEPRECATED)
-	{
-		ensure(!EditorOnly->ExpressionCollection.ExpressionExecBegin);
-		EditorOnly->ExpressionCollection.ExpressionExecBegin = MoveTemp(ExpressionExecBegin_DEPRECATED);
-	}
-
-	if (ExpressionExecEnd_DEPRECATED)
-	{
-		ensure(!EditorOnly->ExpressionCollection.ExpressionExecEnd);
-		EditorOnly->ExpressionCollection.ExpressionExecEnd = MoveTemp(ExpressionExecEnd_DEPRECATED);
-	}
-
 	// Can't use new material compilation validations on existing materials.
 	bRelaxRuntimeVirtualTextureRestrictionsForOldContent = (UE5MainVer < FUE5MainStreamObjectVersion::RuntimeVirtualTextureMaterialValidation);
 
@@ -4419,9 +4381,6 @@ void UMaterial::PostLoad()
 #endif
 
 #if WITH_EDITOR
-	// Create exec flow expressions, if needed
-	CreateExecutionFlowExpressions();
-
 	// Clean up any removed material expression classes. If running in editor, also release resources and mutate DDC key.
 	if (EditorOnly->ExpressionCollection.Expressions.Remove(nullptr) != 0 && GIsEditor)
 	{
@@ -5107,27 +5066,6 @@ bool UMaterial::Modify(bool bAlwaysMarkDirty)
 	return Super::Modify(bAlwaysMarkDirty);
 }
 
-void UMaterial::CreateExecutionFlowExpressions()
-{
-	if (IsUsingControlFlow())
-	{
-		UMaterialEditorOnlyData* EditorOnly = GetEditorOnlyData();
-		if (!EditorOnly->ExpressionCollection.ExpressionExecBegin)
-		{
-			EditorOnly->ExpressionCollection.ExpressionExecBegin = NewObject<UMaterialExpressionExecBegin>(this);
-			EditorOnly->ExpressionCollection.ExpressionExecBegin->Material = this;
-			EditorOnly->ExpressionCollection.Expressions.Add(EditorOnly->ExpressionCollection.ExpressionExecBegin);
-		}
-
-		if (!EditorOnly->ExpressionCollection.ExpressionExecEnd)
-		{
-			EditorOnly->ExpressionCollection.ExpressionExecEnd = NewObject<UMaterialExpressionExecEnd>(this);
-			EditorOnly->ExpressionCollection.ExpressionExecEnd->Material = this;
-			EditorOnly->ExpressionCollection.Expressions.Add(EditorOnly->ExpressionCollection.ExpressionExecEnd);
-		}
-	}
-}
-
 void UMaterial::PreEditChange(FProperty* PropertyThatChanged)
 {
 	Super::PreEditChange(PropertyThatChanged);
@@ -5201,11 +5139,6 @@ void UMaterial::PostEditChangePropertyInternal(FPropertyChangedEvent& PropertyCh
 		{
 			bRequiresCompilation = false;
 		}
-	}
-
-	if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UMaterial, bEnableExecWire))
-	{
-		CreateExecutionFlowExpressions();
 	}
 
 	TranslucencyDirectionalLightingIntensity = FMath::Clamp(TranslucencyDirectionalLightingIntensity, .1f, 10.0f);
@@ -6968,12 +6901,6 @@ int32 UMaterial::CompilePropertyEx( FMaterialCompiler* Compiler, const FGuid& At
 {
 	const EMaterialProperty Property = FMaterialAttributeDefinitionMap::GetProperty(AttributeID);
 	UMaterialEditorOnlyData* EditorOnly = GetEditorOnlyData();
-
-	if (IsUsingControlFlow())
-	{
-		check(EditorOnly->ExpressionCollection.ExpressionExecBegin);
-		return EditorOnly->ExpressionCollection.ExpressionExecBegin->Compile(Compiler, UMaterialExpression::CompileExecutionOutputIndex);
-	}
 
 	if( bUseMaterialAttributes && MP_DiffuseColor != Property && MP_SpecularColor != Property && MP_FrontMaterial != Property)
 	{

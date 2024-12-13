@@ -44,7 +44,6 @@ class UMaterialInstance;
 class UMaterialGraphNode;
 struct FGraphAppearanceInfo;
 class UMaterialFunctionInstance;
-class FMaterialCachedHLSLTree;
 struct FMaterialCachedExpressionData;
 class SMaterialEditorSubstrateWidget;
 
@@ -156,9 +155,6 @@ public:
 	virtual UMaterialInterface* GetMaterialInterface() const override;
 
 	virtual void NotifyCompilationFinished() override;
-
-	virtual const FMaterialCachedHLSLTree* GetCachedHLSLTree() const override;
-	virtual bool IsUsingControlFlow() const override;
 	virtual bool IsUsingNewHLSLGenerator() const override;
 
 	friend FArchive& operator<< ( FArchive& Ar, FMatExpressionPreview& V )
@@ -184,7 +180,6 @@ public:
 
 private:
 	TUniquePtr<FMaterialCachedExpressionData> CachedExpressionData;
-	TUniquePtr<FMaterialCachedHLSLTree> CachedHLSLTree;
 	TWeakObjectPtr<UMaterialExpression> Expression;
 	TArray<TObjectPtr<UObject>> ReferencedTextures;
 	TArray<TObjectPtr<UTextureCollection>> ReferencedTextureCollections;

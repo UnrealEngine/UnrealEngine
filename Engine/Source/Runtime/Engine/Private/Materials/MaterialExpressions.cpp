@@ -6,7 +6,6 @@
 
 #include "Field/FieldSystemTypes.h"
 #include "Misc/MessageDialog.h"
-#include "HLSLTree/HLSLTreeTypes.h"
 #include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/UE5MainStreamObjectVersion.h"
 #include "Internationalization/LocKeyFuncs.h"
@@ -288,14 +287,7 @@
 #include "Materials/MaterialExpressionReflectionCapturePassSwitch.h"
 #include "Materials/MaterialExpressionSubstrate.h"
 #include "Materials/MaterialExpressionSamplePhysicsField.h"
-#include "Materials/MaterialExpressionExecBegin.h"
-#include "Materials/MaterialExpressionExecEnd.h"
 #include "Materials/MaterialExpressionIfThenElse.h"
-#include "Materials/MaterialExpressionForLoop.h"
-#include "Materials/MaterialExpressionWhileLoop.h"
-#include "Materials/MaterialExpressionSetLocal.h"
-#include "Materials/MaterialExpressionGetLocal.h"
-#include "Materials/MaterialExpressionBinaryOp.h"
 #include "Materials/MaterialExpressionGenericConstant.h"
 #include "Materials/MaterialExpressionSparseVolumeTextureBase.h"
 #include "Materials/MaterialExpressionSparseVolumeTextureObject.h"
@@ -741,35 +733,7 @@ void FMaterialExpressionCollection::Empty()
 {
 	Expressions.Empty();
 	EditorComments.Empty();
-	ExpressionExecBegin = nullptr;
-	ExpressionExecEnd = nullptr;
 }
-
-#if WITH_EDITOR
-void UMaterialExpression::InitializeNumExecutionInputs(TArrayView<UMaterialExpression*> Expressions)
-{
-	for (UMaterialExpression* Expression : Expressions)
-	{
-		Expression->NumExecutionInputs = 0;
-	}
-
-	TArray<FExpressionExecOutputEntry> ExecOutputs;
-	for (UMaterialExpression* Expression : Expressions)
-	{
-		ExecOutputs.Reset();
-		Expression->GetExecOutputs(ExecOutputs);
-		for (const FExpressionExecOutputEntry& Output : ExecOutputs)
-		{
-			UMaterialExpression* ConnectedExpression = Output.Output->GetExpression();
-			if (ConnectedExpression)
-			{
-				check(ConnectedExpression->HasExecInput());
-				ConnectedExpression->NumExecutionInputs++;
-			}
-		}
-	}
-}
-#endif // WITH_EDITOR
 
 UMaterialExpression::UMaterialExpression(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -984,20 +948,6 @@ void UMaterialExpression::PostLoad()
 	UpdateParameterGuid(false, false);
 	
 	UpdateMaterialExpressionGuid(false, false);
-
-#if WITH_EDITORONLY_DATA
-	TArray<FExpressionExecOutputEntry> ExecOutputs;
-	GetExecOutputs(ExecOutputs);
-	for (const FExpressionExecOutputEntry& Output : ExecOutputs)
-	{
-		UMaterialExpression* ConnectedExpression = Output.Output->GetExpression();
-		if (ConnectedExpression)
-		{
-			check(ConnectedExpression->HasExecInput());
-			ConnectedExpression->NumExecutionInputs++;
-		}
-	}
-#endif // WITH_EDITORONLY_DATA
 }
 
 void UMaterialExpression::PostDuplicate(bool bDuplicateForPIE)
@@ -1815,21 +1765,6 @@ FName UMaterialExpression::GetInputName(int32 InputIndex) const
 	return NAME_None;
 }
 
-void UMaterialExpression::GetExecOutputs(TArray<FExpressionExecOutputEntry>& OutExpressionOutpus)
-{
-	for (TFieldIterator<FStructProperty> It(GetClass(), EFieldIteratorFlags::IncludeSuper, EFieldIteratorFlags::ExcludeDeprecated); It; ++It)
-	{
-		const FStructProperty* StructProp = *It;
-		if (StructProp->Struct == FExpressionExecOutput::StaticStruct())
-		{
-			check(StructProp->ArrayDim == 1);
-			FExpressionExecOutputEntry& Entry = OutExpressionOutpus.AddDefaulted_GetRef();
-			Entry.Output = StructProp->ContainerPtrToValuePtr<FExpressionExecOutput>(this);
-			Entry.Name = StructProp->GetFName();
-		}
-	}
-}
-
 FText UMaterialExpression::GetCreationDescription() const
 {
 	return FText::GetEmpty();
@@ -1942,11 +1877,6 @@ uint32 UMaterialExpression::GetOutputType(int32 OutputIndex)
 			return MCT_Float;
 		}
 	}
-}
-
-bool UMaterialExpression::HasExecInput()
-{
-	return false;
 }
 
 int32 UMaterialExpression::GetWidth() const
@@ -15684,6 +15614,11 @@ bool UMaterialExpressionCustom::IsResultMaterialAttributes(int32 OutputIndex)
 {
 	return GetOutputType(OutputIndex) == MCT_MaterialAttributes;
 }
+
+void UMaterialExpressionCustom::GetIncludeFilePaths(TSet<FString>& OutIncludeFilePaths) const
+{
+	OutIncludeFilePaths.Append(IncludeFilePaths);
+}
 #endif // WITH_EDITOR
 
 void UMaterialExpressionCustom::Serialize(FStructuredArchive::FRecord Record)
@@ -16587,12 +16522,6 @@ void UMaterialFunction::PostEditChangeProperty(FPropertyChangedEvent& PropertyCh
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
-	FProperty* PropertyThatChanged = PropertyChangedEvent.Property;
-	if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UMaterialFunction, bEnableExecWire))
-	{
-		CreateExecutionFlowExpressions();
-	}
-
 	if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UMaterialFunction, bEnableNewHLSLGenerator))
 	{
 		if (EditorMaterial)
@@ -16603,7 +16532,7 @@ void UMaterialFunction::PostEditChangeProperty(FPropertyChangedEvent& PropertyCh
 
 	// many property changes can require rebuild of graph so always mark as changed
 	// not interested in PostEditChange calls though as the graph may have instigated it
-	if (PropertyThatChanged && MaterialGraph)
+	if (PropertyChangedEvent.Property && MaterialGraph)
 	{
 		MaterialGraph->NotifyGraphChanged();
 	}
@@ -17145,18 +17074,7 @@ void UMaterialFunction::PostLoad()
 		ensure(EditorOnly->ExpressionCollection.EditorComments.Num() == 0);
 		EditorOnly->ExpressionCollection.EditorComments = MoveTemp(FunctionEditorComments_DEPRECATED);
 	}
-
-	if (EditorOnly && ExpressionExecBegin_DEPRECATED)
-	{
-		ensure(!EditorOnly->ExpressionCollection.ExpressionExecBegin);
-		EditorOnly->ExpressionCollection.ExpressionExecBegin = MoveTemp(ExpressionExecBegin_DEPRECATED);
-	}
-
-	if (EditorOnly && ExpressionExecEnd_DEPRECATED)
-	{
-		ensure(!EditorOnly->ExpressionCollection.ExpressionExecEnd);
-		EditorOnly->ExpressionCollection.ExpressionExecEnd = MoveTemp(ExpressionExecEnd_DEPRECATED);
-	}
+	
 #if ENABLE_MATERIAL_LAYER_PROTOTYPE
 	ConvertExpressionsBetweenLegacyAndSubstrate();
 #endif //ENABLE_MATERIAL_LAYER_PROTOTYPE
@@ -17313,16 +17231,6 @@ TConstArrayView<TObjectPtr<UMaterialExpression>> UMaterialFunction::GetExpressio
 TConstArrayView<TObjectPtr<UMaterialExpressionComment>> UMaterialFunction::GetEditorComments() const
 {
 	return GetEditorOnlyData()->ExpressionCollection.EditorComments;
-}
-
-UMaterialExpressionExecBegin* UMaterialFunction::GetExpressionExecBegin() const
-{
-	return GetEditorOnlyData()->ExpressionCollection.ExpressionExecBegin;
-}
-
-UMaterialExpressionExecEnd* UMaterialFunction::GetExpressionExecEnd() const
-{
-	return GetEditorOnlyData()->ExpressionCollection.ExpressionExecEnd;
 }
 
 const FMaterialExpressionCollection& UMaterialFunction::GetExpressionCollection() const
@@ -17928,15 +17836,6 @@ bool UMaterialFunction::SetStaticComponentMaskParameterValueEditorOnly(FName Par
 	return SetParameterValueEditorOnly(ParameterName, Meta);
 };
 
-bool UMaterialFunction::IsUsingControlFlow() const
-{
-	if (bEnableExecWire)
-	{
-		return AllowMaterialControlFlow();
-	}
-	return false;
-}
-
 bool UMaterialFunction::IsUsingNewHLSLGenerator() const
 {
 	if (bEnableNewHLSLGenerator)
@@ -17947,47 +17846,6 @@ bool UMaterialFunction::IsUsingNewHLSLGenerator() const
 	return false;
 }
 
-void UMaterialFunction::CreateExecutionFlowExpressions()
-{
-	const bool bUsingControlFlow = IsUsingControlFlow();
-	UMaterialFunctionEditorOnlyData* EditorOnly = GetEditorOnlyData();
-	if (bUsingControlFlow)
-	{
-		if (!EditorOnly->ExpressionCollection.ExpressionExecBegin)
-		{
-			EditorOnly->ExpressionCollection.ExpressionExecBegin = NewObject<UMaterialExpressionExecBegin>(this);
-			EditorOnly->ExpressionCollection.ExpressionExecBegin->Function = this;
-			EditorOnly->ExpressionCollection.AddExpression(EditorOnly->ExpressionCollection.ExpressionExecBegin);
-		}
-
-		if (!EditorOnly->ExpressionCollection.ExpressionExecEnd)
-		{
-			EditorOnly->ExpressionCollection.ExpressionExecEnd = NewObject<UMaterialExpressionExecEnd>(this);
-			EditorOnly->ExpressionCollection.ExpressionExecEnd->Function = this;
-			EditorOnly->ExpressionCollection.AddExpression(EditorOnly->ExpressionCollection.ExpressionExecEnd);
-		}
-	}
-
-	if (EditorMaterial)
-	{
-		UMaterialEditorOnlyData* EditorMaterialEditorOnly = EditorMaterial->GetEditorOnlyData();
-		EditorMaterial->bEnableExecWire = bUsingControlFlow;
-		EditorMaterialEditorOnly->ExpressionCollection.ExpressionExecBegin = EditorOnly->ExpressionCollection.ExpressionExecBegin;
-		EditorMaterialEditorOnly->ExpressionCollection.ExpressionExecEnd = EditorOnly->ExpressionCollection.ExpressionExecEnd;
-		if (EditorOnly->ExpressionCollection.ExpressionExecBegin)
-		{
-			EditorMaterialEditorOnly->ExpressionCollection.AddExpression(EditorOnly->ExpressionCollection.ExpressionExecBegin);
-			EditorOnly->ExpressionCollection.ExpressionExecBegin->Function = nullptr;
-			EditorOnly->ExpressionCollection.ExpressionExecBegin->Material = EditorMaterial;
-		}
-		if (EditorOnly->ExpressionCollection.ExpressionExecEnd)
-		{
-			EditorMaterialEditorOnly->ExpressionCollection.AddExpression(EditorOnly->ExpressionCollection.ExpressionExecEnd);
-			EditorOnly->ExpressionCollection.ExpressionExecEnd->Function = nullptr;
-			EditorOnly->ExpressionCollection.ExpressionExecEnd->Material = EditorMaterial;
-		}
-	}
-}
 #endif // WITH_EDITOR
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -20079,11 +19937,6 @@ int32 UMaterialExpressionMaterialFunctionCall::Compile(class FMaterialCompiler* 
 	if (!MaterialFunction)
 	{
 		return Compiler->Errorf(TEXT("Missing Material Function"));
-	}
-
-	if (MaterialFunction->IsUsingControlFlow())
-	{
-		return Compiler->Errorf(TEXT("Material Functions with control flow are only supported with new HLSL translator"));
 	}
 
 	// Verify that all function inputs and outputs are in a valid state to be linked into this material for compiling
@@ -25312,6 +25165,7 @@ FExpressionInput* UMaterialExpressionBentNormalCustomOutput::GetInput(int32 Inpu
 {
 	return InputIndex == 0 ? &Input : nullptr;
 }
+
 #endif // WITH_EDITOR
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -27036,8 +26890,6 @@ FString UMaterialExpressionAbsorptionMediumMaterialOutput::GetDisplayName() cons
 	return TEXT("Absorption Medium");
 }
 
-
-
 ///////////////////////////////////////////////////////////////////////////////
 // UMaterialExpressionSceneDepthWithoutWater
 ///////////////////////////////////////////////////////////////////////////////
@@ -27134,360 +26986,6 @@ uint32 UMaterialExpressionIfThenElse::GetInputType(int32 InputIndex)
 		case 2: return MCT_Unknown;
 		default: checkNoEntry(); return 0u;
 	}
-}
-#endif
-
-
-UMaterialExpressionExecBegin::UMaterialExpressionExecBegin(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
-{
-#if WITH_EDITORONLY_DATA
-	Outputs.Reset();
-	bHidePreviewWindow = true;
-	NumExecutionInputs = 1; // ExecBegin has 1 implicit input (since it's the start of the graph)
-#endif
-}
-
-#if WITH_EDITOR
-void UMaterialExpressionExecBegin::GetCaption(TArray<FString>& OutCaptions) const
-{
-	OutCaptions.Add(TEXT("Material Execution Begin"));
-}
-
-int32 UMaterialExpressionExecBegin::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
-{
-	check(OutputIndex == CompileExecutionOutputIndex);
-	if (Exec.GetExpression())
-	{
-		const int32 RootScope = Compiler->BeginScope();
-		Exec.Compile(Compiler);
-		Compiler->EndScope();
-		return RootScope;
-	}
-	return Compiler->Error(TEXT("Exec pin must be connected"));
-}
-#endif
-
-UMaterialExpressionExecEnd::UMaterialExpressionExecEnd(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
-{
-#if WITH_EDITORONLY_DATA
-	Outputs.Reset();
-	bHidePreviewWindow = true;
-#endif
-}
-
-#if WITH_EDITOR
-int32 UMaterialExpressionExecEnd::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
-{
-	const int32 Attributes = Material->GetEditorOnlyData()->MaterialAttributes.Compile(Compiler);
-	return Compiler->ReturnMaterialAttributes(Attributes);
-}
-#endif
-
-UMaterialExpressionIfThenElseFlow::UMaterialExpressionIfThenElseFlow(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
-{
-	struct FConstructorStatics
-	{
-		FText NAME_Execution;
-		FConstructorStatics() : NAME_Execution(LOCTEXT("Execution", "Execution")) { }
-	};
-	static FConstructorStatics ConstructorStatics;
-#if WITH_EDITORONLY_DATA
-	MenuCategories.Add(ConstructorStatics.NAME_Execution);
-	Outputs.Reset();
-	bShowOutputNameOnPin = true;
-	bHidePreviewWindow = true;
-#endif
-}
-
-#if WITH_EDITOR
-int32 UMaterialExpressionIfThenElseFlow::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
-{
-	check(OutputIndex == CompileExecutionOutputIndex);
-	if (!Then.GetExpression())
-	{
-		return Compiler->Error(TEXT("Then pin must be connected"));
-	}
-
-	const int32 ConditionResult = Condition.GetTracedInput().Compile(Compiler);
-	if (ConditionResult == INDEX_NONE)
-	{
-		return Compiler->Error(TEXT("Condition pin must be connected"));
-	}
-
-	const int32 IfScopeIndex = Compiler->BeginScope_If(ConditionResult);
-	Then.Compile(Compiler);
-	Compiler->EndScope();
-
-	int32 ElseScope = INDEX_NONE;
-	if (Else.GetExpression())
-	{
-		ElseScope = Compiler->BeginScope_Else();
-		Else.Compile(Compiler);
-		Compiler->EndScope();
-	}
-
-	return INDEX_NONE;
-}
-
-void UMaterialExpressionIfThenElseFlow::GetCaption(TArray<FString>& OutCaptions) const
-{
-	OutCaptions.Add(TEXT("If"));
-}
-
-uint32 UMaterialExpressionIfThenElseFlow::GetInputType(int32 InputIndex)
-{
-	switch (InputIndex)
-	{
-	case 0: return MCT_Float1;
-	default: checkNoEntry(); return 0u;
-	}
-}
-#endif
-
-UMaterialExpressionForLoop::UMaterialExpressionForLoop(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
-{
-	struct FConstructorStatics
-	{
-		FText NAME_Execution;
-		FConstructorStatics() : NAME_Execution(LOCTEXT("Execution", "Execution")) { }
-	};
-	static FConstructorStatics ConstructorStatics;
-#if WITH_EDITORONLY_DATA
-	MenuCategories.Add(ConstructorStatics.NAME_Execution);
-	Outputs.Reset();
-	Outputs.Add(FExpressionOutput(TEXT("Index")));
-	bShowOutputNameOnPin = true;
-	bHidePreviewWindow = true;
-#endif
-}
-
-#if WITH_EDITOR
-int32 UMaterialExpressionForLoop::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
-{
-	if (OutputIndex == CompileExecutionOutputIndex)
-	{
-		if (!LoopBody.GetExpression())
-		{
-			return Compiler->Error(TEXT("Loop pin must be connected"));
-		}
-
-		const int32 StartResult = StartIndex.GetTracedInput().Compile(Compiler);
-		if (StartResult == INDEX_NONE)
-		{
-			return Compiler->Error(TEXT("Start index pin must be connected"));
-		}
-
-		const int32 EndResult = EndIndex.GetTracedInput().Compile(Compiler);
-		if (EndResult == INDEX_NONE)
-		{
-			return Compiler->Error(TEXT("End index pin must be connected"));
-		}
-
-		const int32 LoopScopeIndex = Compiler->BeginScope_For(this, StartResult, EndResult, Compiler->Constant(1.0f));
-		LoopBody.Compile(Compiler);
-		Compiler->EndScope();
-
-		Completed.Compile(Compiler);
-
-		return INDEX_NONE;
-	}
-
-	// Loop index output
-	check(OutputIndex == 0);
-	return Compiler->ForLoopIndex(this);
-}
-
-void UMaterialExpressionForLoop::GetCaption(TArray<FString>& OutCaptions) const
-{
-	OutCaptions.Add(TEXT("For"));
-}
-
-uint32 UMaterialExpressionForLoop::GetInputType(int32 InputIndex)
-{
-	switch (InputIndex)
-	{
-	case 0: return MCT_Float1;
-	case 1: return MCT_Float1;
-	case 2: return MCT_Float1;
-	default: checkNoEntry(); return 0u;
-	}
-}
-
-uint32 UMaterialExpressionForLoop::GetOutputType(int32 OutputIndex)
-{
-	switch (OutputIndex)
-	{
-	case 0: return MCT_Float1;
-	default: checkNoEntry(); return 0u;
-	}
-}
-#endif // WITH_EDITOR
-
-UMaterialExpressionWhileLoop::UMaterialExpressionWhileLoop(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
-{
-	struct FConstructorStatics
-	{
-		FText NAME_Execution;
-		FConstructorStatics() : NAME_Execution(LOCTEXT("Execution", "Execution")) { }
-	};
-	static FConstructorStatics ConstructorStatics;
-#if WITH_EDITORONLY_DATA
-	MenuCategories.Add(ConstructorStatics.NAME_Execution);
-	Outputs.Reset();
-	bShowOutputNameOnPin = true;
-	bHidePreviewWindow = true;
-#endif
-}
-
-#if WITH_EDITOR
-int32 UMaterialExpressionWhileLoop::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
-{
-	return Compiler->Error(TEXT("Not supported with legacy compiler"));
-}
-
-void UMaterialExpressionWhileLoop::GetCaption(TArray<FString>& OutCaptions) const
-{
-	OutCaptions.Add(TEXT("While"));
-}
-
-#endif // WITH_EDITOR
-
-UMaterialExpressionBinaryOp::UMaterialExpressionBinaryOp(const FObjectInitializer& ObjectInitializer)
-{
-	// Structure to hold one-time initialization
-	struct FConstructorStatics
-	{
-		FText NAME_Math;
-		FConstructorStatics() : NAME_Math(LOCTEXT("Math", "Math"))
-		{
-		}
-	};
-	static FConstructorStatics ConstructorStatics;
-
-	ConstA = 0.0f;
-	ConstB = 1.0f;
-
-#if WITH_EDITORONLY_DATA
-	MenuCategories.Add(ConstructorStatics.NAME_Math);
-#endif
-}
-
-UMaterialExpressionLess::UMaterialExpressionLess(const FObjectInitializer& ObjectInitializer) {}
-
-#if WITH_EDITOR
-FText UMaterialExpressionBinaryOp::GetKeywords() const
-{
-	const UE::HLSLTree::FOperationDescription Description = UE::HLSLTree::GetOperationDescription(GetBinaryOp());
-	return FText::FromString(Description.Operator);
-}
-
-void UMaterialExpressionBinaryOp::GetCaption(TArray<FString>& OutCaptions) const
-{
-	const UE::HLSLTree::FOperationDescription Description = UE::HLSLTree::GetOperationDescription(GetBinaryOp());
-	FString ret = Description.Name;
-	FExpressionInput ATraced = A.GetTracedInput();
-	FExpressionInput BTraced = B.GetTracedInput();
-	if (!ATraced.Expression || !BTraced.Expression)
-	{
-		ret += TEXT("(");
-		ret += ATraced.Expression ? TEXT(",") : FString::Printf(TEXT("%.4g,"), ConstA);
-		ret += BTraced.Expression ? TEXT(")") : FString::Printf(TEXT("%.4g)"), ConstB);
-	}
-
-	OutCaptions.Add(ret);
-}
-
-int32 UMaterialExpressionBinaryOp::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
-{
-	return Compiler->Error(TEXT("Not supported with legacy compiler"));
-}
-#endif // WITH_EDITOR
-
-UMaterialExpressionGetLocal::UMaterialExpressionGetLocal(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
-{
-	struct FConstructorStatics
-	{
-		FText NAME_Execution;
-		FConstructorStatics() : NAME_Execution(LOCTEXT("Execution", "Execution")) { }
-	};
-	static FConstructorStatics ConstructorStatics;
-#if WITH_EDITORONLY_DATA
-	MenuCategories.Add(ConstructorStatics.NAME_Execution);
-	Outputs.Reset();
-	Outputs.Add(FExpressionOutput(TEXT("Result")));
-#endif
-}
-
-#if WITH_EDITOR
-int32 UMaterialExpressionGetLocal::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
-{
-	return Compiler->GetLocal(LocalName);
-}
-
-void UMaterialExpressionGetLocal::GetCaption(TArray<FString>& OutCaptions) const
-{
-	OutCaptions.Add(FString::Printf(TEXT("Get %s"), *LocalName.ToString()));
-}
-
-uint32 UMaterialExpressionGetLocal::GetOutputType(int32 InputIndex)
-{
-	return MCT_Unknown;
-}
-
-bool UMaterialExpressionGetLocal::IsResultMaterialAttributes(int32 OutputIndex)
-{
-	return false;
-}
-#endif
-
-UMaterialExpressionSetLocal::UMaterialExpressionSetLocal(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
-{
-	struct FConstructorStatics
-	{
-		FText NAME_Execution;
-		FConstructorStatics() : NAME_Execution(LOCTEXT("Execution", "Execution")) { }
-	};
-	static FConstructorStatics ConstructorStatics;
-#if WITH_EDITORONLY_DATA
-	MenuCategories.Add(ConstructorStatics.NAME_Execution);
-	Outputs.Reset();
-	bHidePreviewWindow = true;
-#endif
-}
-
-#if WITH_EDITOR
-uint32 UMaterialExpressionSetLocal::GetInputType(int32 InputIndex)
-{
-	return MCT_Unknown;
-}
-
-int32 UMaterialExpressionSetLocal::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
-{
-	check(OutputIndex == CompileExecutionOutputIndex);
-	
-	const int32 ValueIndex = Value.GetTracedInput().Compile(Compiler);
-	if (ValueIndex == INDEX_NONE)
-	{
-		return Compiler->Error(TEXT("Value must be connected"));
-	}
-
-	Compiler->SetLocal(LocalName, ValueIndex);
-
-	Exec.Compile(Compiler);
-
-	return INDEX_NONE;
-}
-
-void UMaterialExpressionSetLocal::GetCaption(TArray<FString>& OutCaptions) const
-{
-	OutCaptions.Add(FString::Printf(TEXT("Set %s"), *LocalName.ToString()));
 }
 #endif
 

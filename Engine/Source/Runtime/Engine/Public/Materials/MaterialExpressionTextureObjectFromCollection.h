@@ -59,7 +59,6 @@ class UMaterialExpressionTextureObjectFromCollection : public UMaterialExpressio
 	virtual uint32 GetInputType(int32 InputIndex) override;
 	virtual uint32 GetOutputType(int32 OutputIndex) override;
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
-	virtual bool GenerateHLSLExpression(FMaterialHLSLGenerator& Generator, UE::HLSLTree::FScope& Scope, int32 OutputIndex, UE::HLSLTree::FExpression const*& OutExpression) const override;
 
 	virtual UTextureCollection* GetReferencedTextureCollection() const { return TextureCollectionObject; }
 #endif

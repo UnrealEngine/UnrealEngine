@@ -1436,7 +1436,6 @@ void FHLSLMaterialTranslator::TranslateMaterial()
 	// WARNING: No compile outputs should be stored on the UMaterial / FMaterial / FMaterialResource, unless they are transient editor-only data (like error expressions)
 	// Compile outputs that need to be saved must be stored in MaterialCompilationOutput, which will be saved to the DDC.
 
-	bEnableExecutionFlow = Material->IsUsingControlFlow();
 	bCompileForComputeShader = Material->IsLightFunction();
 
 	Material->CompileErrors.Empty();
@@ -1653,57 +1652,50 @@ void FHLSLMaterialTranslator::TranslateMaterial()
 		ValidateVtPropertyLimits();
 	}
 
-	if (bEnableExecutionFlow)
+
+	// Normal must always be compiled first; this will ensure its chunk calculations are the first to be added
 	{
-		PixelAttributesChunk = Material->CompilePropertyAndSetMaterialProperty(MP_MaterialAttributes, this, SF_Pixel);
-		VertexAttributesChunk = Material->CompilePropertyAndSetMaterialProperty(MP_MaterialAttributes, this, SF_Vertex);
+		// Verify that start chunk is 0
+		check(SharedPropertyCodeChunks[NormalShaderFrequency].Num() == 0);
+		Chunk[MP_Normal] = Material->CompilePropertyAndSetMaterialProperty(MP_Normal					,this);
+		NormalCodeChunkEnd = SharedPropertyCodeChunks[NormalShaderFrequency].Num();
 	}
-	else
-	{
-		// Normal must always be compiled first; this will ensure its chunk calculations are the first to be added
-		{
-			// Verify that start chunk is 0
-			check(SharedPropertyCodeChunks[NormalShaderFrequency].Num() == 0);
-			Chunk[MP_Normal] = Material->CompilePropertyAndSetMaterialProperty(MP_Normal					,this);
-			NormalCodeChunkEnd = SharedPropertyCodeChunks[NormalShaderFrequency].Num();
-		}
 
-		// Rest of properties
-		Chunk[MP_EmissiveColor] = Material->CompilePropertyAndSetMaterialProperty(MP_EmissiveColor			,this);
-		Chunk[MP_DiffuseColor] = Material->CompilePropertyAndSetMaterialProperty(MP_DiffuseColor			,this);
-		Chunk[MP_SpecularColor] = Material->CompilePropertyAndSetMaterialProperty(MP_SpecularColor			,this);
-		Chunk[MP_BaseColor] = Material->CompilePropertyAndSetMaterialProperty(MP_BaseColor				,this);
-		Chunk[MP_Metallic] = Material->CompilePropertyAndSetMaterialProperty(MP_Metallic				,this);
-		Chunk[MP_Specular] = Material->CompilePropertyAndSetMaterialProperty(MP_Specular				,this);
-		Chunk[MP_Roughness] = Material->CompilePropertyAndSetMaterialProperty(MP_Roughness				,this);
-		Chunk[MP_Anisotropy] = Material->CompilePropertyAndSetMaterialProperty(MP_Anisotropy				,this);
-		Chunk[MP_Opacity] = Material->CompilePropertyAndSetMaterialProperty(MP_Opacity				,this);
-		Chunk[MP_OpacityMask] = Material->CompilePropertyAndSetMaterialProperty(MP_OpacityMask			,this);
-		Chunk[MP_Tangent] = Material->CompilePropertyAndSetMaterialProperty(MP_Tangent				,this);
-		Chunk[MP_WorldPositionOffset] = Material->CompilePropertyAndSetMaterialProperty(MP_WorldPositionOffset	,this);
+	// Rest of properties
+	Chunk[MP_EmissiveColor] = Material->CompilePropertyAndSetMaterialProperty(MP_EmissiveColor			,this);
+	Chunk[MP_DiffuseColor] = Material->CompilePropertyAndSetMaterialProperty(MP_DiffuseColor			,this);
+	Chunk[MP_SpecularColor] = Material->CompilePropertyAndSetMaterialProperty(MP_SpecularColor			,this);
+	Chunk[MP_BaseColor] = Material->CompilePropertyAndSetMaterialProperty(MP_BaseColor				,this);
+	Chunk[MP_Metallic] = Material->CompilePropertyAndSetMaterialProperty(MP_Metallic				,this);
+	Chunk[MP_Specular] = Material->CompilePropertyAndSetMaterialProperty(MP_Specular				,this);
+	Chunk[MP_Roughness] = Material->CompilePropertyAndSetMaterialProperty(MP_Roughness				,this);
+	Chunk[MP_Anisotropy] = Material->CompilePropertyAndSetMaterialProperty(MP_Anisotropy				,this);
+	Chunk[MP_Opacity] = Material->CompilePropertyAndSetMaterialProperty(MP_Opacity				,this);
+	Chunk[MP_OpacityMask] = Material->CompilePropertyAndSetMaterialProperty(MP_OpacityMask			,this);
+	Chunk[MP_Tangent] = Material->CompilePropertyAndSetMaterialProperty(MP_Tangent				,this);
+	Chunk[MP_WorldPositionOffset] = Material->CompilePropertyAndSetMaterialProperty(MP_WorldPositionOffset	,this);
 
-		// Make sure to compile this property before using ShadingModelsFromCompilation
-		Chunk[MP_ShadingModel] = Material->CompilePropertyAndSetMaterialProperty(MP_ShadingModel			,this);
+	// Make sure to compile this property before using ShadingModelsFromCompilation
+	Chunk[MP_ShadingModel] = Material->CompilePropertyAndSetMaterialProperty(MP_ShadingModel			,this);
 
 
-	#if DEBUG_SUBSTRATE_TREE_STACK
-		UE_LOG(LogMaterial, Display, TEXT(" SubstrateTreeStack: Material->CompilePropertyAndSetMaterialProperty(MP_FrontMaterial)"));
-	#endif
-		Chunk[MP_SurfaceThickness] = Material->CompilePropertyAndSetMaterialProperty(MP_SurfaceThickness		,this);
-		Chunk[MP_FrontMaterial] = Material->CompilePropertyAndSetMaterialProperty(MP_FrontMaterial			,this);
+#if DEBUG_SUBSTRATE_TREE_STACK
+	UE_LOG(LogMaterial, Display, TEXT(" SubstrateTreeStack: Material->CompilePropertyAndSetMaterialProperty(MP_FrontMaterial)"));
+#endif
+	Chunk[MP_SurfaceThickness] = Material->CompilePropertyAndSetMaterialProperty(MP_SurfaceThickness		,this);
+	Chunk[MP_FrontMaterial] = Material->CompilePropertyAndSetMaterialProperty(MP_FrontMaterial			,this);
 
-		CHECK_DDC_QUERY_FINISHED_ELSE_RETURN();
+	CHECK_DDC_QUERY_FINISHED_ELSE_RETURN();
 
-		// Now generate the code for the fully simplified MP_FrontMaterial right after MP_FrontMaterial
-		FullySimplifiedSubstrateFrontMaterialCodeChunk = SubstrateCreateAndRegisterNullMaterial();
-		{																							// This causes issues, material look different
-			// Then generate the code
-			FullySimplifiedFrontMaterialCodeChunkStart = SharedPropertyCodeChunks[FrontMaterialShaderFrequency].Num();
-			CurrentSubstrateCompilationContext = ESubstrateCompilationContext::SCC_FullySimplified;
-			FullySimplifiedSubstrateFrontMaterialCodeChunk = Material->CompilePropertyAndSetMaterialProperty(MP_FrontMaterial, this);
-			CurrentSubstrateCompilationContext = ESubstrateCompilationContext::SCC_Default;
-			FullySimplifiedFrontMaterialCodeChunkEnd = SharedPropertyCodeChunks[FrontMaterialShaderFrequency].Num();
-		}
+	// Now generate the code for the fully simplified MP_FrontMaterial right after MP_FrontMaterial
+	FullySimplifiedSubstrateFrontMaterialCodeChunk = SubstrateCreateAndRegisterNullMaterial();
+	{																							// This causes issues, material look different
+		// Then generate the code
+		FullySimplifiedFrontMaterialCodeChunkStart = SharedPropertyCodeChunks[FrontMaterialShaderFrequency].Num();
+		CurrentSubstrateCompilationContext = ESubstrateCompilationContext::SCC_FullySimplified;
+		FullySimplifiedSubstrateFrontMaterialCodeChunk = Material->CompilePropertyAndSetMaterialProperty(MP_FrontMaterial, this);
+		CurrentSubstrateCompilationContext = ESubstrateCompilationContext::SCC_Default;
+		FullySimplifiedFrontMaterialCodeChunkEnd = SharedPropertyCodeChunks[FrontMaterialShaderFrequency].Num();
 	}
 
 	CHECK_DDC_QUERY_FINISHED_ELSE_RETURN();
@@ -1713,58 +1705,55 @@ void FHLSLMaterialTranslator::TranslateMaterial()
 
 	ValidateShadingModelsForFeatureLevel(MaterialShadingModels);
 
-	if (!bEnableExecutionFlow)
+	CHECK_DDC_QUERY_FINISHED_ELSE_RETURN();
+
+	if (Domain == MD_Volume || (Domain == MD_Surface && IsSubsurfaceShadingModel(MaterialShadingModels)))
 	{
+		// Note we don't test for the blend mode as you can have a translucent material using the subsurface shading model
+
+		// another ForceCast as CompilePropertyAndSetMaterialProperty() can return MCT_Float which we don't want here
+		int32 SubsurfaceColor = Material->CompilePropertyAndSetMaterialProperty(MP_SubsurfaceColor, this);
+		SubsurfaceColor = ForceCast(SubsurfaceColor, FMaterialAttributeDefinitionMap::GetValueType(MP_SubsurfaceColor), MFCF_ExactMatch | MFCF_ReplicateValue);
+
+		static FName NameSubsurfaceProfile = SubsurfaceProfile::GetSubsurfaceProfileParameterName();
+
+		// 1.0f is is a not used profile - later this gets replaced with the actual profile
+		int32 CodeSubsurfaceProfile = ForceCast(ScalarParameter(NameSubsurfaceProfile, 1.0f), MCT_Float1);
+
+		Chunk[MP_SubsurfaceColor] = AppendVector(SubsurfaceColor, CodeSubsurfaceProfile);
+			
 		CHECK_DDC_QUERY_FINISHED_ELSE_RETURN();
-
-		if (Domain == MD_Volume || (Domain == MD_Surface && IsSubsurfaceShadingModel(MaterialShadingModels)))
-		{
-			// Note we don't test for the blend mode as you can have a translucent material using the subsurface shading model
-
-			// another ForceCast as CompilePropertyAndSetMaterialProperty() can return MCT_Float which we don't want here
-			int32 SubsurfaceColor = Material->CompilePropertyAndSetMaterialProperty(MP_SubsurfaceColor, this);
-			SubsurfaceColor = ForceCast(SubsurfaceColor, FMaterialAttributeDefinitionMap::GetValueType(MP_SubsurfaceColor), MFCF_ExactMatch | MFCF_ReplicateValue);
-
-			static FName NameSubsurfaceProfile = SubsurfaceProfile::GetSubsurfaceProfileParameterName();
-
-			// 1.0f is is a not used profile - later this gets replaced with the actual profile
-			int32 CodeSubsurfaceProfile = ForceCast(ScalarParameter(NameSubsurfaceProfile, 1.0f), MCT_Float1);
-
-			Chunk[MP_SubsurfaceColor] = AppendVector(SubsurfaceColor, CodeSubsurfaceProfile);
-			
-			CHECK_DDC_QUERY_FINISHED_ELSE_RETURN();
-		}
-
-		Chunk[MP_CustomData0] = Material->CompilePropertyAndSetMaterialProperty(MP_CustomData0, this);
-		Chunk[MP_CustomData1] = Material->CompilePropertyAndSetMaterialProperty(MP_CustomData1, this);
-		Chunk[MP_AmbientOcclusion] = Material->CompilePropertyAndSetMaterialProperty(MP_AmbientOcclusion, this);
-
-		if (IsTranslucentBlendMode(BlendMode) || MaterialShadingModels.HasShadingModel(MSM_SingleLayerWater))
-		{
-			// Cast to exact match is needed for float parameter to be correctly cast to float2.
-			int32 UserRefraction = ForceCast(Material->CompilePropertyAndSetMaterialProperty(MP_Refraction, this), MCT_Float2, MFCF_ExactMatch);
-			
-			CHECK_DDC_QUERY_FINISHED_ELSE_RETURN();
-			int32 RefractionDepthBias = ForceCast(ScalarParameter(FName(TEXT("RefractionDepthBias")), Material->GetRefractionDepthBiasValue()), MCT_Float1);
-
-			Chunk[MP_Refraction] = AppendVector(UserRefraction, RefractionDepthBias);
-		}
-
-		if (bCompileForComputeShader)
-		{
-			Chunk[CompiledMP_EmissiveColorCS] = Material->CompilePropertyAndSetMaterialProperty(MP_EmissiveColor, this, SF_Compute);
-		}
-
-		if (Chunk[MP_WorldPositionOffset] != INDEX_NONE)
-		{
-			// Only calculate previous WPO if there is a current WPO
-			Chunk[CompiledMP_PrevWorldPositionOffset] = Material->CompilePropertyAndSetMaterialProperty(MP_WorldPositionOffset, this, SF_Vertex, true);
-		}
-
-		Chunk[MP_PixelDepthOffset] = Material->CompilePropertyAndSetMaterialProperty(MP_PixelDepthOffset, this);
-
-		Chunk[MP_Displacement] = Material->CompilePropertyAndSetMaterialProperty(MP_Displacement, this);
 	}
+
+	Chunk[MP_CustomData0] = Material->CompilePropertyAndSetMaterialProperty(MP_CustomData0, this);
+	Chunk[MP_CustomData1] = Material->CompilePropertyAndSetMaterialProperty(MP_CustomData1, this);
+	Chunk[MP_AmbientOcclusion] = Material->CompilePropertyAndSetMaterialProperty(MP_AmbientOcclusion, this);
+
+	if (IsTranslucentBlendMode(BlendMode) || MaterialShadingModels.HasShadingModel(MSM_SingleLayerWater))
+	{
+		// Cast to exact match is needed for float parameter to be correctly cast to float2.
+		int32 UserRefraction = ForceCast(Material->CompilePropertyAndSetMaterialProperty(MP_Refraction, this), MCT_Float2, MFCF_ExactMatch);
+			
+		CHECK_DDC_QUERY_FINISHED_ELSE_RETURN();
+		int32 RefractionDepthBias = ForceCast(ScalarParameter(FName(TEXT("RefractionDepthBias")), Material->GetRefractionDepthBiasValue()), MCT_Float1);
+
+		Chunk[MP_Refraction] = AppendVector(UserRefraction, RefractionDepthBias);
+	}
+
+	if (bCompileForComputeShader)
+	{
+		Chunk[CompiledMP_EmissiveColorCS] = Material->CompilePropertyAndSetMaterialProperty(MP_EmissiveColor, this, SF_Compute);
+	}
+
+	if (Chunk[MP_WorldPositionOffset] != INDEX_NONE)
+	{
+		// Only calculate previous WPO if there is a current WPO
+		Chunk[CompiledMP_PrevWorldPositionOffset] = Material->CompilePropertyAndSetMaterialProperty(MP_WorldPositionOffset, this, SF_Vertex, true);
+	}
+
+	Chunk[MP_PixelDepthOffset] = Material->CompilePropertyAndSetMaterialProperty(MP_PixelDepthOffset, this);
+
+	Chunk[MP_Displacement] = Material->CompilePropertyAndSetMaterialProperty(MP_Displacement, this);
 
 	CHECK_DDC_QUERY_FINISHED_ELSE_RETURN();
 	ResourcesString = TEXT("");
@@ -1780,18 +1769,15 @@ void FHLSLMaterialTranslator::TranslateMaterial()
 	// No more calls to non-vertex shader CompilePropertyAndSetMaterialProperty beyond this point
 	const uint32 SavedNumUserTexCoords = GetNumUserTexCoords();
 
-	if (!bEnableExecutionFlow)
+	for (uint32 CustomUVIndex = MP_CustomizedUVs0; CustomUVIndex <= MP_CustomizedUVs7; CustomUVIndex++)
 	{
-		for (uint32 CustomUVIndex = MP_CustomizedUVs0; CustomUVIndex <= MP_CustomizedUVs7; CustomUVIndex++)
+		CHECK_DDC_QUERY_FINISHED_ELSE_RETURN();
+		// Only compile custom UV inputs for UV channels requested by the pixel shader inputs
+		// Any unconnected inputs will have a texcoord generated for them in Material->CompileProperty, which will pass through the vertex (uncustomized) texture coordinates
+		// Note: this is using NumUserTexCoords, which is set by translating all the pixel properties above
+		if (CustomUVIndex - MP_CustomizedUVs0 < SavedNumUserTexCoords)
 		{
-			CHECK_DDC_QUERY_FINISHED_ELSE_RETURN();
-			// Only compile custom UV inputs for UV channels requested by the pixel shader inputs
-			// Any unconnected inputs will have a texcoord generated for them in Material->CompileProperty, which will pass through the vertex (uncustomized) texture coordinates
-			// Note: this is using NumUserTexCoords, which is set by translating all the pixel properties above
-			if (CustomUVIndex - MP_CustomizedUVs0 < SavedNumUserTexCoords)
-			{
-				Chunk[CustomUVIndex] = Material->CompilePropertyAndSetMaterialProperty((EMaterialProperty)CustomUVIndex, this);
-			}
+			Chunk[CustomUVIndex] = Material->CompilePropertyAndSetMaterialProperty((EMaterialProperty)CustomUVIndex, this);
 		}
 	}
 
@@ -2082,209 +2068,186 @@ void FHLSLMaterialTranslator::TranslateMaterial()
 	MaterialCompilationOutput.NumUsedUVScalars = GetNumUserTexCoords() * 2;
 	MaterialCompilationOutput.NumUsedCustomInterpolatorScalars = CurrentCustomVertexInterpolatorOffset;
 
-	if (bEnableExecutionFlow)
+	for (int32 VariationIter = 0; VariationIter < CompiledPDV_MAX; VariationIter++)
 	{
 		CHECK_DDC_QUERY_FINISHED_ELSE_RETURN();
-		if (VertexAttributesChunk != INDEX_NONE)
-		{
-			LinkParentScopes(SharedPropertyCodeChunks[SF_Vertex]);
+		ECompiledPartialDerivativeVariation Variation = (ECompiledPartialDerivativeVariation)VariationIter;
 
-			TSet<int32> EmittedChunks;
-			GetScopeCode(1, VertexAttributesChunk, SharedPropertyCodeChunks[SF_Vertex], EmittedChunks, TranslatedAttributesCodeChunks[SF_Vertex]);
+		// Do Normal Chunk first
+		{
+			GetFixedParameterCode(
+				0,
+				NormalCodeChunkEnd,
+				Chunk[MP_Normal],
+				SharedPropertyCodeChunks[NormalShaderFrequency],
+						DerivativeVariations[Variation].TranslatedCodeChunkDefinitions[MP_Normal],
+						DerivativeVariations[Variation].TranslatedCodeChunks[MP_Normal],
+						Variation);
+
+			// Always gather MP_Normal definitions as they can be shared by other properties
+			if (DerivativeVariations[Variation].TranslatedCodeChunkDefinitions[MP_Normal].IsEmpty())
+			{
+				DerivativeVariations[Variation].TranslatedCodeChunkDefinitions[MP_Normal] = GetDefinitions(SharedPropertyCodeChunks[NormalShaderFrequency], 0, NormalCodeChunkEnd, Variation);
+			}
 		}
 
-		CHECK_DDC_QUERY_FINISHED_ELSE_RETURN();
-		if (PixelAttributesChunk != INDEX_NONE)
-		{
-			LinkParentScopes(SharedPropertyCodeChunks[SF_Pixel]);
-
-			TSet<int32> EmittedChunks;
-			GetScopeCode(1, PixelAttributesChunk, SharedPropertyCodeChunks[SF_Pixel], EmittedChunks, TranslatedAttributesCodeChunks[SF_Pixel]);
-		}
-	}
-	else
-	{
-		for (int32 VariationIter = 0; VariationIter < CompiledPDV_MAX; VariationIter++)
+		// Now the rest, skipping Normal
+		for (uint32 PropertyId = 0; PropertyId < MP_MAX; ++PropertyId)
 		{
 			CHECK_DDC_QUERY_FINISHED_ELSE_RETURN();
-			ECompiledPartialDerivativeVariation Variation = (ECompiledPartialDerivativeVariation)VariationIter;
-
-			// Do Normal Chunk first
+			if (PropertyId == MP_MaterialAttributes || PropertyId == MP_Normal || PropertyId == MP_CustomOutput)
 			{
-				GetFixedParameterCode(
-					0,
-					NormalCodeChunkEnd,
-					Chunk[MP_Normal],
-					SharedPropertyCodeChunks[NormalShaderFrequency],
-							DerivativeVariations[Variation].TranslatedCodeChunkDefinitions[MP_Normal],
-							DerivativeVariations[Variation].TranslatedCodeChunks[MP_Normal],
-							Variation);
-
-				// Always gather MP_Normal definitions as they can be shared by other properties
-				if (DerivativeVariations[Variation].TranslatedCodeChunkDefinitions[MP_Normal].IsEmpty())
-				{
-					DerivativeVariations[Variation].TranslatedCodeChunkDefinitions[MP_Normal] = GetDefinitions(SharedPropertyCodeChunks[NormalShaderFrequency], 0, NormalCodeChunkEnd, Variation);
-				}
+				continue;
 			}
 
-			// Now the rest, skipping Normal
-			for (uint32 PropertyId = 0; PropertyId < MP_MAX; ++PropertyId)
+			const EShaderFrequency PropertyShaderFrequency = FMaterialAttributeDefinitionMap::GetShaderFrequency((EMaterialProperty)PropertyId);
+
+			int32 StartChunk = 0;
+			if (PropertyShaderFrequency == NormalShaderFrequency && SharedPixelProperties[PropertyId])
 			{
-				CHECK_DDC_QUERY_FINISHED_ELSE_RETURN();
-				if (PropertyId == MP_MaterialAttributes || PropertyId == MP_Normal || PropertyId == MP_CustomOutput)
+				// When processing shared properties, do not generate the code before the Normal was generated as those are already handled
+				StartChunk = NormalCodeChunkEnd;
+			}
+
+			// Reduce definition statements that don't contribute to the function's return value.
+			// @todo-lh: This should be expanded to a general reduction, but is currently only intended to fix an FXC internal compiler error reported in UE-117831
+			// When Substrate is enabled, we do not reduce MP_Displacement as it causes shader compilation error, due to FrontMaterial expression being removed, causing local variables to be removed while still used.
+			const bool bReduceAfterReturnValue = Substrate::IsSubstrateEnabled() ? 
+				(PropertyId == MP_WorldPositionOffset || PropertyId == CompiledMP_PrevWorldPositionOffset) : 
+				(PropertyId == MP_WorldPositionOffset || PropertyId == CompiledMP_PrevWorldPositionOffset || PropertyId == MP_Displacement);
+
+			if (bSubstrateEnabled && PropertyId >= MP_FrontMaterial && PropertyShaderFrequency == FrontMaterialShaderFrequency)
+			{
+				int32 PropertyIdCodeChunk = Chunk[PropertyId];
+				bool bPropertyIsConstant = false;
+				if (PropertyIdCodeChunk != INDEX_NONE)
 				{
-					continue;
+					TArray<FShaderCodeChunk>& CodeChunks = SharedPropertyCodeChunks[PropertyShaderFrequency];
+					bPropertyIsConstant = CodeChunks[PropertyIdCodeChunk].UniformExpression && CodeChunks[PropertyIdCodeChunk].UniformExpression->IsConstant();
 				}
 
-				const EShaderFrequency PropertyShaderFrequency = FMaterialAttributeDefinitionMap::GetShaderFrequency((EMaterialProperty)PropertyId);
+				// We must have all properties generated the same way since it is the last one that is used to append to MaterialTemplate.ush
+				FString Temp;
 
-				int32 StartChunk = 0;
-				if (PropertyShaderFrequency == NormalShaderFrequency && SharedPixelProperties[PropertyId])
+				// Initialise definitions to TranslatedCodeChunkDefinitions or constant value directly assigned to PixelMaterialInputs to TranslatedCodeChunks.
+				GetFixedParameterCode(
+					StartChunk,
+					FullySimplifiedFrontMaterialCodeChunkStart,
+					Chunk[PropertyId],
+					SharedPropertyCodeChunks[PropertyShaderFrequency],
+					DerivativeVariations[Variation].TranslatedCodeChunkDefinitions[PropertyId],
+					DerivativeVariations[Variation].TranslatedCodeChunks[PropertyId],
+					Variation,
+					bReduceAfterReturnValue);
+
+				// If bPropertyIsConstant, then this means that the property have not generated any code definition in TranslatedCodeChunkDefinitions 
+				// and instead will be assigned as a constant on PixelMaterialInputs using TranslatedCodeChunks.
+				// We need to not add any definitions such as SUBSTRATE_USE_FULLYSIMPLIFIED_MATERIAL to the TranslatedCodeChunkDefinitions string so we need to skip the remaining, now useless, operations.
+				// With that, TranslatedCodeChunkDefinitions[PropertyId] will be empty and this property will be skipped to not end up being the "LastProperty" representing the final code definition.
+				if (!bPropertyIsConstant)
 				{
-					// When processing shared properties, do not generate the code before the Normal was generated as those are already handled
-					StartChunk = NormalCodeChunkEnd;
-				}
+					DerivativeVariations[Variation].TranslatedCodeChunkDefinitions[PropertyId] += TEXT("\t#if SUBSTRATE_USE_FULLYSIMPLIFIED_MATERIAL == 1\n");
 
-				// Reduce definition statements that don't contribute to the function's return value.
-				// @todo-lh: This should be expanded to a general reduction, but is currently only intended to fix an FXC internal compiler error reported in UE-117831
-				// When Substrate is enabled, we do not reduce MP_Displacement as it causes shader compilation error, due to FrontMaterial expression being removed, causing local variables to be removed while still used.
-				const bool bReduceAfterReturnValue = Substrate::IsSubstrateEnabled() ? 
-					(PropertyId == MP_WorldPositionOffset || PropertyId == CompiledMP_PrevWorldPositionOffset) : 
-					(PropertyId == MP_WorldPositionOffset || PropertyId == CompiledMP_PrevWorldPositionOffset || PropertyId == MP_Displacement);
-
-				if (bSubstrateEnabled && PropertyId >= MP_FrontMaterial && PropertyShaderFrequency == FrontMaterialShaderFrequency)
-				{
-					int32 PropertyIdCodeChunk = Chunk[PropertyId];
-					bool bPropertyIsConstant = false;
-					if (PropertyIdCodeChunk != INDEX_NONE)
-					{
-						TArray<FShaderCodeChunk>& CodeChunks = SharedPropertyCodeChunks[PropertyShaderFrequency];
-						bPropertyIsConstant = CodeChunks[PropertyIdCodeChunk].UniformExpression && CodeChunks[PropertyIdCodeChunk].UniformExpression->IsConstant();
-					}
-
-					// We must have all properties generated the same way since it is the last one that is used to append to MaterialTemplate.ush
-					FString Temp;
-
-					// Initialise definitions to TranslatedCodeChunkDefinitions or constant value directly assigned to PixelMaterialInputs to TranslatedCodeChunks.
 					GetFixedParameterCode(
-						StartChunk,
 						FullySimplifiedFrontMaterialCodeChunkStart,
+						FullySimplifiedFrontMaterialCodeChunkEnd,
 						Chunk[PropertyId],
 						SharedPropertyCodeChunks[PropertyShaderFrequency],
-						DerivativeVariations[Variation].TranslatedCodeChunkDefinitions[PropertyId],
+						Temp,
 						DerivativeVariations[Variation].TranslatedCodeChunks[PropertyId],
 						Variation,
 						bReduceAfterReturnValue);
 
-					// If bPropertyIsConstant, then this means that the property have not generated any code definition in TranslatedCodeChunkDefinitions 
-					// and instead will be assigned as a constant on PixelMaterialInputs using TranslatedCodeChunks.
-					// We need to not add any definitions such as SUBSTRATE_USE_FULLYSIMPLIFIED_MATERIAL to the TranslatedCodeChunkDefinitions string so we need to skip the remaining, now useless, operations.
-					// With that, TranslatedCodeChunkDefinitions[PropertyId] will be empty and this property will be skipped to not end up being the "LastProperty" representing the final code definition.
-					if (!bPropertyIsConstant)
-					{
-						DerivativeVariations[Variation].TranslatedCodeChunkDefinitions[PropertyId] += TEXT("\t#if SUBSTRATE_USE_FULLYSIMPLIFIED_MATERIAL == 1\n");
+					DerivativeVariations[Variation].TranslatedCodeChunkDefinitions[PropertyId] += Temp + TEXT("\t#endif // SUBSTRATE_USE_FULLYSIMPLIFIED_MATERIAL\n");
 
-						GetFixedParameterCode(
-							FullySimplifiedFrontMaterialCodeChunkStart,
-							FullySimplifiedFrontMaterialCodeChunkEnd,
-							Chunk[PropertyId],
-							SharedPropertyCodeChunks[PropertyShaderFrequency],
-							Temp,
-							DerivativeVariations[Variation].TranslatedCodeChunks[PropertyId],
-							Variation,
-							bReduceAfterReturnValue);
-
-						DerivativeVariations[Variation].TranslatedCodeChunkDefinitions[PropertyId] += Temp + TEXT("\t#endif // SUBSTRATE_USE_FULLYSIMPLIFIED_MATERIAL\n");
-
-						GetFixedParameterCode(
-							FullySimplifiedFrontMaterialCodeChunkEnd,
-							SharedPropertyCodeChunks[PropertyShaderFrequency].Num(),
-							Chunk[PropertyId],
-							SharedPropertyCodeChunks[PropertyShaderFrequency],
-							Temp,
-							DerivativeVariations[Variation].TranslatedCodeChunks[PropertyId],
-							Variation,
-							bReduceAfterReturnValue);
-
-						DerivativeVariations[Variation].TranslatedCodeChunkDefinitions[PropertyId] += Temp;
-					}
-				}
-				else
-				{
 					GetFixedParameterCode(
-						StartChunk,
+						FullySimplifiedFrontMaterialCodeChunkEnd,
 						SharedPropertyCodeChunks[PropertyShaderFrequency].Num(),
 						Chunk[PropertyId],
 						SharedPropertyCodeChunks[PropertyShaderFrequency],
-						DerivativeVariations[Variation].TranslatedCodeChunkDefinitions[PropertyId],
+						Temp,
 						DerivativeVariations[Variation].TranslatedCodeChunks[PropertyId],
 						Variation,
 						bReduceAfterReturnValue);
+
+					DerivativeVariations[Variation].TranslatedCodeChunkDefinitions[PropertyId] += Temp;
 				}
 			}
-
-			// The code chunk corresponding to FullySimplifiedSubstrateFrontMaterialCodeChunk have already been written as part of MP_FrontMaterial.
-			// Here we get the FullySimplifiedSubstrateFrontMaterialTranslatedCodeChunks representing the variable storing the final fully simplified SubstrateData.
-			if (bSubstrateEnabled)
+			else
 			{
-				uint32 PropertyId = MP_FrontMaterial;
-
-				if (PropertyId == MP_MaterialAttributes || PropertyId == MP_Normal || PropertyId == MP_CustomOutput)
-				{
-					continue;
-				}
-
-				const EShaderFrequency PropertyShaderFrequency = FMaterialAttributeDefinitionMap::GetShaderFrequency((EMaterialProperty)PropertyId);
-
-				int32 StartChunk = 0;
-				if (PropertyShaderFrequency == NormalShaderFrequency && SharedPixelProperties[PropertyId])
-				{
-					// When processing shared properties, do not generate the code before the Normal was generated as those are already handled
-					StartChunk = NormalCodeChunkEnd;
-				}
-
-				// Reduce definition statements that don't contribute to the function's return value.
-				// @todo-lh: This should be expanded to a general reduction, but is currently only intended to fix an FXC internal compiler error reported in UE-117831
-				const bool bReduceAfterReturnValue = (PropertyId == MP_WorldPositionOffset || PropertyId == CompiledMP_PrevWorldPositionOffset || PropertyId == MP_Displacement);
-
 				GetFixedParameterCode(
 					StartChunk,
 					SharedPropertyCodeChunks[PropertyShaderFrequency].Num(),
-					FullySimplifiedSubstrateFrontMaterialCodeChunk,								//Chunk[PropertyId],
+					Chunk[PropertyId],
 					SharedPropertyCodeChunks[PropertyShaderFrequency],
-					FullySimplifiedSubstrateFrontMaterialTranslatedCodeChunkDefinitions,
-					FullySimplifiedSubstrateFrontMaterialTranslatedCodeChunks,
+					DerivativeVariations[Variation].TranslatedCodeChunkDefinitions[PropertyId],
+					DerivativeVariations[Variation].TranslatedCodeChunks[PropertyId],
 					Variation,
 					bReduceAfterReturnValue);
 			}
+		}
 
-			for (uint32 PropertyId = MP_MAX; PropertyId < CompiledMP_MAX; ++PropertyId)
+		// The code chunk corresponding to FullySimplifiedSubstrateFrontMaterialCodeChunk have already been written as part of MP_FrontMaterial.
+		// Here we get the FullySimplifiedSubstrateFrontMaterialTranslatedCodeChunks representing the variable storing the final fully simplified SubstrateData.
+		if (bSubstrateEnabled)
+		{
+			uint32 PropertyId = MP_FrontMaterial;
+
+			if (PropertyId == MP_MaterialAttributes || PropertyId == MP_Normal || PropertyId == MP_CustomOutput)
 			{
-				CHECK_DDC_QUERY_FINISHED_ELSE_RETURN();
-				switch (PropertyId)
+				continue;
+			}
+
+			const EShaderFrequency PropertyShaderFrequency = FMaterialAttributeDefinitionMap::GetShaderFrequency((EMaterialProperty)PropertyId);
+
+			int32 StartChunk = 0;
+			if (PropertyShaderFrequency == NormalShaderFrequency && SharedPixelProperties[PropertyId])
+			{
+				// When processing shared properties, do not generate the code before the Normal was generated as those are already handled
+				StartChunk = NormalCodeChunkEnd;
+			}
+
+			// Reduce definition statements that don't contribute to the function's return value.
+			// @todo-lh: This should be expanded to a general reduction, but is currently only intended to fix an FXC internal compiler error reported in UE-117831
+			const bool bReduceAfterReturnValue = (PropertyId == MP_WorldPositionOffset || PropertyId == CompiledMP_PrevWorldPositionOffset || PropertyId == MP_Displacement);
+
+			GetFixedParameterCode(
+				StartChunk,
+				SharedPropertyCodeChunks[PropertyShaderFrequency].Num(),
+				FullySimplifiedSubstrateFrontMaterialCodeChunk,								//Chunk[PropertyId],
+				SharedPropertyCodeChunks[PropertyShaderFrequency],
+				FullySimplifiedSubstrateFrontMaterialTranslatedCodeChunkDefinitions,
+				FullySimplifiedSubstrateFrontMaterialTranslatedCodeChunks,
+				Variation,
+				bReduceAfterReturnValue);
+		}
+
+		for (uint32 PropertyId = MP_MAX; PropertyId < CompiledMP_MAX; ++PropertyId)
+		{
+			CHECK_DDC_QUERY_FINISHED_ELSE_RETURN();
+			switch (PropertyId)
+			{
+			case CompiledMP_EmissiveColorCS:
+				if (bCompileForComputeShader)
 				{
-				case CompiledMP_EmissiveColorCS:
-					if (bCompileForComputeShader)
-					{
-								GetFixedParameterCode(Chunk[PropertyId], SharedPropertyCodeChunks[SF_Compute], DerivativeVariations[Variation].TranslatedCodeChunkDefinitions[PropertyId], DerivativeVariations[Variation].TranslatedCodeChunks[PropertyId], Variation);
-					}
-					break;
-				case CompiledMP_PrevWorldPositionOffset:
-					{
-							GetFixedParameterCode(Chunk[PropertyId], SharedPropertyCodeChunks[SF_Vertex], DerivativeVariations[Variation].TranslatedCodeChunkDefinitions[PropertyId], DerivativeVariations[Variation].TranslatedCodeChunks[PropertyId], Variation);
-					}
-					break;
-				default: check(0);
-					break;
+							GetFixedParameterCode(Chunk[PropertyId], SharedPropertyCodeChunks[SF_Compute], DerivativeVariations[Variation].TranslatedCodeChunkDefinitions[PropertyId], DerivativeVariations[Variation].TranslatedCodeChunks[PropertyId], Variation);
 				}
+				break;
+			case CompiledMP_PrevWorldPositionOffset:
+				{
+						GetFixedParameterCode(Chunk[PropertyId], SharedPropertyCodeChunks[SF_Vertex], DerivativeVariations[Variation].TranslatedCodeChunkDefinitions[PropertyId], DerivativeVariations[Variation].TranslatedCodeChunks[PropertyId], Variation);
+				}
+				break;
+			default: check(0);
+				break;
 			}
+		}
 
-			// Output the implementation for any custom output expressions
-			for (int32 ExpressionIndex = 0; ExpressionIndex < DerivativeVariations[Variation].CustomOutputImplementations.Num(); ExpressionIndex++)
-			{
-				CHECK_DDC_QUERY_FINISHED_ELSE_RETURN();
-				ResourcesString += DerivativeVariations[Variation].CustomOutputImplementations[ExpressionIndex] + "\n\n";
-			}
+		// Output the implementation for any custom output expressions
+		for (int32 ExpressionIndex = 0; ExpressionIndex < DerivativeVariations[Variation].CustomOutputImplementations.Num(); ExpressionIndex++)
+		{
+			CHECK_DDC_QUERY_FINISHED_ELSE_RETURN();
+			ResourcesString += DerivativeVariations[Variation].CustomOutputImplementations[ExpressionIndex] + "\n\n";
 		}
 	}
 
@@ -3045,25 +3008,22 @@ void FHLSLMaterialTranslator::GetSharedInputsMaterialCode(FString& PixelMembersD
 		check(PropertyName.Len() > 0);				
 		const EMaterialValueType Type = Property == MP_SubsurfaceColor ? MCT_Float4 : FMaterialAttributeDefinitionMap::GetValueType(Property);
 
-		if (!bEnableExecutionFlow)
+		// Normal requires its own separate initializer
+		if (Property == MP_Normal)
 		{
-			// Normal requires its own separate initializer
-			if (Property == MP_Normal)
-			{
-				NormalInitializerValue = FString::Printf(TEXT("\tPixelMaterialInputs.%s = %s;\n"), *PropertyName, *DerivativeVariations[DerivativeVariation].TranslatedCodeChunks[Property]);
-			}
-			else
-			{
-				const FString& TranslatedCodeChunkDefinitions = DerivativeVariations[DerivativeVariation].TranslatedCodeChunkDefinitions[Property];
-				if (TranslatedCodeChunkDefinitions.Len() >= TranslatedCodeChunkDefinitionsLargestSize)
-				{
-					TranslatedCodeChunkDefinitionsLargestSize = TranslatedCodeChunkDefinitions.Len();
-					LastProperty = Property;
-				}
-			}
-
-			PixelInputInitializerValues += FString::Printf(TEXT("\tPixelMaterialInputs.%s = %s;\n"), *PropertyName, *DerivativeVariations[DerivativeVariation].TranslatedCodeChunks[Property]);
+			NormalInitializerValue = FString::Printf(TEXT("\tPixelMaterialInputs.%s = %s;\n"), *PropertyName, *DerivativeVariations[DerivativeVariation].TranslatedCodeChunks[Property]);
 		}
+		else
+		{
+			const FString& TranslatedCodeChunkDefinitions = DerivativeVariations[DerivativeVariation].TranslatedCodeChunkDefinitions[Property];
+			if (TranslatedCodeChunkDefinitions.Len() >= TranslatedCodeChunkDefinitionsLargestSize)
+			{
+				TranslatedCodeChunkDefinitionsLargestSize = TranslatedCodeChunkDefinitions.Len();
+				LastProperty = Property;
+			}
+		}
+
+		PixelInputInitializerValues += FString::Printf(TEXT("\tPixelMaterialInputs.%s = %s;\n"), *PropertyName, *DerivativeVariations[DerivativeVariation].TranslatedCodeChunks[Property]);
 
 		PixelMembersDeclaration += FString::Printf(TEXT("\t%s %s;\n"), HLSLTypeString(Type), *PropertyName);
 	}
@@ -16559,10 +16519,10 @@ void FHLSLMaterialTranslator::PrepareMaterialSourceStringParameters()
 
 	MaterialSourceTemplateParams.Add({ TEXT("get_material_opacity_mask_clip_value"), FString::Printf(TEXT("return %.5f"), Material->GetOpacityMaskClipValue()) });
 
-	MaterialSourceTemplateParams.Add({ TEXT("get_material_world_position_offset_raw"), !bEnableExecutionFlow ? *GenerateFunctionCode(MP_WorldPositionOffset, BaseDerivativeVariation) : TEXT("return Parameters.MaterialAttributes.WorldPositionOffset") });
-	MaterialSourceTemplateParams.Add({ TEXT("get_material_previous_world_position_offset_raw"), !bEnableExecutionFlow ? *GenerateFunctionCode(CompiledMP_PrevWorldPositionOffset, BaseDerivativeVariation) : TEXT("return 0.0f") });
-	MaterialSourceTemplateParams.Add({ TEXT("get_material_custom_data0"), !bEnableExecutionFlow ? *GenerateFunctionCode(MP_CustomData0, BaseDerivativeVariation) : TEXT("return 0.0f") });
-	MaterialSourceTemplateParams.Add({ TEXT("get_material_custom_data1"), !bEnableExecutionFlow ? *GenerateFunctionCode(MP_CustomData1, BaseDerivativeVariation) : TEXT("return 0.0f") });
+	MaterialSourceTemplateParams.Add({ TEXT("get_material_world_position_offset_raw"), *GenerateFunctionCode(MP_WorldPositionOffset, BaseDerivativeVariation) });
+	MaterialSourceTemplateParams.Add({ TEXT("get_material_previous_world_position_offset_raw"), *GenerateFunctionCode(CompiledMP_PrevWorldPositionOffset, BaseDerivativeVariation) });
+	MaterialSourceTemplateParams.Add({ TEXT("get_material_custom_data0"), *GenerateFunctionCode(MP_CustomData0, BaseDerivativeVariation) });
+	MaterialSourceTemplateParams.Add({ TEXT("get_material_custom_data1"), *GenerateFunctionCode(MP_CustomData1, BaseDerivativeVariation) });
 
 	// Print custom texture coordinate assignments, should be fine with regular derivatives
 	FString CustomUVAssignments;
@@ -16570,24 +16530,16 @@ void FHLSLMaterialTranslator::PrepareMaterialSourceStringParameters()
 	int32 LastProperty = -1;
 	for (uint32 CustomUVIndex = 0; CustomUVIndex < NumUserTexCoords; CustomUVIndex++)
 	{
-		if (bEnableExecutionFlow)
+		if (CustomUVIndex == 0)
 		{
-			const FString AttributeName = FMaterialAttributeDefinitionMap::GetAttributeName((EMaterialProperty)(MP_CustomizedUVs0 + CustomUVIndex));
-			CustomUVAssignments.Appendf(TEXT("\tOutTexCoords[%u] = Parameters.MaterialAttributes.%s;") HLSL_LINE_TERMINATOR, CustomUVIndex, *AttributeName);
+			CustomUVAssignments.Append(DerivativeVariations[BaseDerivativeVariation].TranslatedCodeChunkDefinitions[MP_CustomizedUVs0 + CustomUVIndex]);
 		}
-		else
-		{
-			if (CustomUVIndex == 0)
-			{
-				CustomUVAssignments.Append(DerivativeVariations[BaseDerivativeVariation].TranslatedCodeChunkDefinitions[MP_CustomizedUVs0 + CustomUVIndex]);
-			}
 
-			if (DerivativeVariations[BaseDerivativeVariation].TranslatedCodeChunkDefinitions[MP_CustomizedUVs0 + CustomUVIndex].Len() > 0)
-			{
-				LastProperty = MP_CustomizedUVs0 + CustomUVIndex;
-			}
-			CustomUVAssignments.Appendf(TEXT("\tOutTexCoords[%u] = %s;") HLSL_LINE_TERMINATOR, CustomUVIndex, *DerivativeVariations[BaseDerivativeVariation].TranslatedCodeChunks[MP_CustomizedUVs0 + CustomUVIndex]);
+		if (DerivativeVariations[BaseDerivativeVariation].TranslatedCodeChunkDefinitions[MP_CustomizedUVs0 + CustomUVIndex].Len() > 0)
+		{
+			LastProperty = MP_CustomizedUVs0 + CustomUVIndex;
 		}
+		CustomUVAssignments.Appendf(TEXT("\tOutTexCoords[%u] = %s;") HLSL_LINE_TERMINATOR, CustomUVIndex, *DerivativeVariations[BaseDerivativeVariation].TranslatedCodeChunks[MP_CustomizedUVs0 + CustomUVIndex]);
 	}
 
 	MaterialSourceTemplateParams.Add({ TEXT("get_material_customized_u_vs"), CustomUVAssignments });
@@ -16629,75 +16581,22 @@ void FHLSLMaterialTranslator::PrepareMaterialSourceStringParameters()
 
 	MaterialSourceTemplateParams.Add({ TEXT("get_custom_interpolators"), CustomInterpolatorAssignments });
 
-	if (bEnableExecutionFlow)
+	// skip material attributes code
+	MaterialSourceTemplateParams.Add({ TEXT("evaluate_material_attributes"), TEXT("") });
+
 	{
-		FString EvaluateVertexCode;
-
-		// Set default texcoords in the VS
-		for (uint32 TexCoordIndex = 0; TexCoordIndex < NumUserVertexTexCoords; ++TexCoordIndex)
-		{
-			const FString AttributeName = FMaterialAttributeDefinitionMap::GetAttributeName((EMaterialProperty)(MP_CustomizedUVs0 + TexCoordIndex));
-
-			EvaluateVertexCode += FString::Printf(TEXT("\tDefaultMaterialAttributes.%s = Parameters.TexCoords[%d];") HLSL_LINE_TERMINATOR, *AttributeName, TexCoordIndex);
-		}
-
-		EvaluateVertexCode += TranslatedAttributesCodeChunks[SF_Vertex];
-
-		MaterialSourceTemplateParams.Add({ TEXT("evaluate_material_attributes"), TranslatedAttributesCodeChunks[SF_Pixel] });
-
-		FString EvaluateMaterialAttributesCode = TEXT("    FMaterialAttributes MaterialAttributes = EvaluatePixelMaterialAttributes(Parameters);" HLSL_LINE_TERMINATOR);
-
-		for (int32 PropertyIndex = 0; PropertyIndex < MP_MAX; ++PropertyIndex)
-		{
-			// Skip non-shared properties
-			if (!SharedPixelProperties[PropertyIndex])
-			{
-				continue;
-			}
-
-			const EMaterialProperty Property = (EMaterialProperty)PropertyIndex;
-			check(FMaterialAttributeDefinitionMap::GetShaderFrequency(Property) == SF_Pixel);
-			// Special case MP_SubsurfaceColor as the actual property is a combination of the color and the profile but we don't want to expose the profile
-			const FString PropertyName = FMaterialAttributeDefinitionMap::GetAttributeName(Property);
-
-			if (PropertyIndex == MP_SubsurfaceColor)
-			{
-				// TODO - properly handle subsurface profile
-				EvaluateMaterialAttributesCode += FString::Printf("    PixelMaterialInputs.Subsurface = float4(MaterialAttributes.%s, 0.0f);" HLSL_LINE_TERMINATOR, *PropertyName);
-			}
-			else
-			{
-				EvaluateMaterialAttributesCode += FString::Printf("    PixelMaterialInputs.%s = MaterialAttributes.%s;" HLSL_LINE_TERMINATOR, *PropertyName, *PropertyName);
-			}
-		}
-
-		MaterialSourceTemplateParams.Add({ TEXT("calc_pixel_material_inputs_initial_calculations"), EvaluateMaterialAttributesCode });
-		MaterialSourceTemplateParams.Add({ TEXT("calc_pixel_material_inputs_normal"), TEXT("") });
-		MaterialSourceTemplateParams.Add({ TEXT("calc_pixel_material_inputs_other_inputs"), TEXT("") });
-
-		MaterialSourceTemplateParams.Add({ TEXT("calc_pixel_material_inputs_analytic_derivatives_initial"), EvaluateMaterialAttributesCode });
-		MaterialSourceTemplateParams.Add({ TEXT("calc_pixel_material_inputs_analytic_derivatives_normal"), TEXT("") });
-		MaterialSourceTemplateParams.Add({ TEXT("calc_pixel_material_inputs_analytic_derivatives_other_inputs"), TEXT("") });
+		// Initializers required for Normal
+		MaterialSourceTemplateParams.Add({ TEXT("calc_pixel_material_inputs_initial_calculations"), DerivativeVariations[CompiledPDV_FiniteDifferences].TranslatedCodeChunkDefinitions[MP_Normal] });
+		MaterialSourceTemplateParams.Add({ TEXT("calc_pixel_material_inputs_normal"), NormalAssignment[CompiledPDV_FiniteDifferences] });
+		// Finally the rest of common code followed by assignment into each input
+		MaterialSourceTemplateParams.Add({ TEXT("calc_pixel_material_inputs_other_inputs"), PixelMembersSetupAndAssignments[CompiledPDV_FiniteDifferences] });
 	}
-	else
 	{
-		// skip material attributes code
-		MaterialSourceTemplateParams.Add({ TEXT("evaluate_material_attributes"), TEXT("") });
-
-		{
-			// Initializers required for Normal
-			MaterialSourceTemplateParams.Add({ TEXT("calc_pixel_material_inputs_initial_calculations"), DerivativeVariations[CompiledPDV_FiniteDifferences].TranslatedCodeChunkDefinitions[MP_Normal] });
-			MaterialSourceTemplateParams.Add({ TEXT("calc_pixel_material_inputs_normal"), NormalAssignment[CompiledPDV_FiniteDifferences] });
-			// Finally the rest of common code followed by assignment into each input
-			MaterialSourceTemplateParams.Add({ TEXT("calc_pixel_material_inputs_other_inputs"), PixelMembersSetupAndAssignments[CompiledPDV_FiniteDifferences] });
-		}
-		{
-			// Initializers required for Normal
-			MaterialSourceTemplateParams.Add({ TEXT("calc_pixel_material_inputs_analytic_derivatives_initial"), DerivativeVariations[CompiledPDV_Analytic].TranslatedCodeChunkDefinitions[MP_Normal] });
-			MaterialSourceTemplateParams.Add({ TEXT("calc_pixel_material_inputs_analytic_derivatives_normal"), NormalAssignment[CompiledPDV_Analytic] });
-			// Finally the rest of common code followed by assignment into each input
-			MaterialSourceTemplateParams.Add({ TEXT("calc_pixel_material_inputs_analytic_derivatives_other_inputs"), PixelMembersSetupAndAssignments[CompiledPDV_Analytic] });
-		}
+		// Initializers required for Normal
+		MaterialSourceTemplateParams.Add({ TEXT("calc_pixel_material_inputs_analytic_derivatives_initial"), DerivativeVariations[CompiledPDV_Analytic].TranslatedCodeChunkDefinitions[MP_Normal] });
+		MaterialSourceTemplateParams.Add({ TEXT("calc_pixel_material_inputs_analytic_derivatives_normal"), NormalAssignment[CompiledPDV_Analytic] });
+		// Finally the rest of common code followed by assignment into each input
+		MaterialSourceTemplateParams.Add({ TEXT("calc_pixel_material_inputs_analytic_derivatives_other_inputs"), PixelMembersSetupAndAssignments[CompiledPDV_Analytic] });
 	}
 
 	MaterialSourceTemplateParams.Add({ TEXT("user_scene_texture_remap"), GenerateUserSceneTextureRemapHLSLDefines(MaterialCompilationOutput) });

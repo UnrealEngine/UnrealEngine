@@ -22,14 +22,8 @@
 #include "Materials/MaterialExpressionReroute.h"
 #include "Materials/MaterialExpressionMaterialFunctionCall.h"
 #include "Materials/MaterialExpressionNamedReroute.h"
-#include "Materials/MaterialExpressionExecBegin.h"
-#include "Materials/MaterialExpressionExecEnd.h"
 #include "Materials/MaterialFunction.h"
 #include "Materials/MaterialInsights.h"
-
-#include "MaterialCachedHLSLTree.h"
-#include "HLSLTree/HLSLTreeEmit.h"
-#include "MaterialHLSLTree.h"
 
 #include "MaterialGraphNode_Knot.h"
 
@@ -101,34 +95,6 @@ static UMaterialGraphNode* InitExpressionNewNode(UMaterialGraph* Graph, UMateria
 
 namespace Private
 {
-class FOwnedNodeMaterial : public UE::HLSLTree::FOwnedNode
-{
-public:
-	FOwnedNodeMaterial(UObject* InMaterial) : Material(InMaterial) {}
-	virtual TConstArrayView<UObject*> GetOwners() const final { return MakeArrayView(&Material, 1); }
-	UObject* Material;
-};
-
-void PrepareHLSLTree(UE::HLSLTree::FEmitContext& EmitContext,
-	UMaterial* Material,
-	const FMaterialCachedHLSLTree& CachedTree,
-	EShaderFrequency ShaderFrequency)
-{
-	using namespace UE::HLSLTree;
-	using namespace UE::Shader;
-
-	EmitContext.ShaderFrequency = ShaderFrequency;
-	EmitContext.bUseAnalyticDerivatives = true; // We want to consider expressions used for analytic derivatives
-	EmitContext.bMarkLiveValues = false;
-	FEmitScope* EmitResultScope = EmitContext.PrepareScope(CachedTree.GetResultScope());
-
-	FRequestedType RequestedAttributesType(CachedTree.GetMaterialAttributesType(), false);
-	CachedTree.SetRequestedFields(EmitContext, RequestedAttributesType);
-
-	FOwnedNodeMaterial MaterialOwner(Material);
-	FEmitOwnerScope OwnerScope(EmitContext, &MaterialOwner);
-	const FPreparedType& ResultType = EmitContext.PrepareExpression(CachedTree.GetResultExpression(), *EmitResultScope, RequestedAttributesType);
-}
 
 UMaterialGraphNode_Base* FindGraphNodeForObject(const UObject* Object)
 {
@@ -150,79 +116,6 @@ UMaterialGraphNode_Base* FindGraphNodeForObject(const UObject* Object)
 	return nullptr;
 }
 } // namespace Private
-
-static void UpdatePinTypes_Old(UMaterialGraph* Graph, UMaterial* Material)
-{
-	using namespace UE::HLSLTree;
-
-	for (UEdGraphNode* Node :Graph->Nodes)
-	{
-		for (UEdGraphPin* Pin : Node->Pins)
-		{
-			if (Pin->PinType.PinCategory != UMaterialGraphSchema::PC_Exec)
-			{
-				Pin->PinType.PinCategory = UMaterialGraphSchema::PC_Void;
-			}
-		}
-	}
-
-	FNullErrorHandler NullErrorHandler;
-	FMemStackBase Allocator;
-	const FMaterialCachedHLSLTree& CachedTree = Material->GetCachedHLSLTree();
-	FEmitContext EmitContext(Allocator, FTargetParameters(), NullErrorHandler, CachedTree.GetTypeRegistry());
-	EmitContext.MaterialInterface = Material;
-
-	Material::FEmitData& EmitMaterialData = EmitContext.AcquireData<Material::FEmitData>();
-
-	::Private::PrepareHLSLTree(EmitContext, Material, CachedTree, SF_Pixel);
-	::Private::PrepareHLSLTree(EmitContext, Material, CachedTree, SF_Vertex);
-
-	for (const auto& It : CachedTree.GetConnections())
-	{
-		const FMaterialConnectionKey& Key = It.Key;
-		const FExpression* OutputExpression = It.Value;
-		const UE::Shader::FType OutputType = EmitContext.GetTypeForPinColoring(OutputExpression);
-		if (!OutputType.IsVoid())
-		{
-			const FConnectionKey InputKey(Key.InputObject, OutputExpression);
-			const UE::Shader::FType* InputType = EmitContext.ConnectionMap.Find(InputKey);
-			if (Cast<UMaterialExpressionMaterialFunctionCall>(Key.InputObject) || Cast<UMaterialExpressionMaterialFunctionCall>(Key.OutputObject))
-			{
-				int a = 0;
-			}
-
-			if (InputType)
-			{
-				UMaterialGraphNode_Base* InputNode = ::Private::FindGraphNodeForObject(Key.InputObject);
-				if (InputNode)
-				{
-					const int32 InputIndex = InputNode->GetSourceIndexForInputIndex(Key.InputIndex);
-					UEdGraphPin* InputPin = InputNode->GetInputPin(InputIndex);
-					if (InputPin)
-					{
-						const UE::Shader::FValueTypeDescription InputTypeDesc = UE::Shader::GetValueTypeDescription(*InputType);
-						ensure(InputPin->PinType.PinCategory == UMaterialGraphSchema::PC_Void);
-						InputPin->PinType.PinCategory = UMaterialGraphSchema::PC_ValueType;
-						InputPin->PinType.PinSubCategory = InputTypeDesc.Name;
-					}
-				}
-			}
-
-			UMaterialGraphNode_Base* OutputNode = ::Private::FindGraphNodeForObject(Key.OutputObject);
-			if (OutputNode)
-			{
-				UEdGraphPin* OutputPin = OutputNode->GetOutputPin(Key.OutputIndex);
-				if (OutputPin)
-				{
-					// A single output pin may connect to multiple inputs, so it's possible to set the same value multiple times here
-					const UE::Shader::FValueTypeDescription OutputTypeDesc = UE::Shader::GetValueTypeDescription(OutputType);
-					OutputPin->PinType.PinCategory = UMaterialGraphSchema::PC_ValueType;
-					OutputPin->PinType.PinSubCategory = OutputTypeDesc.Name;
-				}
-			}
-		}
-	}
-}
 
 void UMaterialGraph::UpdatePinTypes()
 {
@@ -269,10 +162,6 @@ void UMaterialGraph::UpdatePinTypes()
 				}
 			}
 		}
-	}
-	else if (Material->IsUsingNewHLSLGenerator())
-	{
-		UpdatePinTypes_Old(this, Material);
 	}
 }
 
@@ -331,24 +220,6 @@ void UMaterialGraph::RebuildGraphInternal(const TMap<UMaterialExpression*, TArra
 		}
 	}
 
-	if (Material->IsUsingControlFlow())
-	{
-		if (ensure(Material->GetExpressionExecBegin()))
-		{
-			InitExpressionNewNode<UMaterialGraphNode>(this, Material->GetExpressionExecBegin(), false);
-		}
-		
-		if (MaterialFunction)
-		{
-			check(MaterialFunction->GetExpressionExecBegin() == Material->GetExpressionExecBegin());
-			check(MaterialFunction->GetExpressionExecEnd() == Material->GetExpressionExecEnd());
-			if (ensure(Material->GetExpressionExecEnd()))
-			{
-				InitExpressionNewNode<UMaterialGraphNode>(this, Material->GetExpressionExecEnd(), false);
-			}
-		}
-	}
-
 	TArray<UMaterialExpression*> ChildSubGraphExpressions;
 
 	// Composite's use reroutes under the hood that we don't want to create nodes for, gather their expressions for checking
@@ -401,12 +272,8 @@ void UMaterialGraph::RebuildGraphInternal(const TMap<UMaterialExpression*, TArra
 
 UMaterialGraphNode* UMaterialGraph::AddExpression(UMaterialExpression* Expression, bool bUserInvoked)
 {
-	// Node for UMaterialExpressionExecBegin is explicitly placed if needed
-	// We don't created any node for UMaterialExpressionExecEnd, it's handled as part of the root node
 	UMaterialGraphNode* Node = nullptr;
-	if (Expression &&
-		!Expression->IsA(UMaterialExpressionExecBegin::StaticClass()) &&
-		!Expression->IsA(UMaterialExpressionExecEnd::StaticClass()))
+	if (Expression)
 	{
 		Modify();
 
@@ -565,9 +432,6 @@ void UMaterialGraph::LinkGraphNodesFromMaterial()
 			continue;
 		}
 
-		TArray<FExpressionExecOutputEntry> ExecOutputs;
-		Expression->GetExecOutputs(ExecOutputs);
-
 		for (UEdGraphPin* Pin : MaterialGraphNode->Pins)
 		{
 			if (Pin->Direction == EGPD_Input && Pin->PinType.PinCategory != UMaterialGraphSchema::PC_Exec)
@@ -609,25 +473,6 @@ void UMaterialGraph::LinkGraphNodesFromMaterial()
 							Pin->MakeLinkTo(OutputGraphNode->GetOutputPin(OutputPinIndex));
 						}
 					}
-				}
-			}
-			else if (Pin->Direction == EGPD_Output && Pin->PinType.PinCategory == UMaterialGraphSchema::PC_Exec)
-			{
-				FExpressionExecOutput* ExecOutput = ExecOutputs[Pin->SourceIndex].Output;
-				UMaterialExpression* ConnectedExpression = ExecOutput->GetExpression();
-				if (ConnectedExpression)
-				{
-					if (ConnectedExpression == Material->GetExpressionExecEnd() && RootNode)
-					{
-						// Exec end point is the root node (assuming there is a RootNode)
-						// MaterialFunctions currently do not have a RootNode, and instead have the ExecEnd node as a stand-alone
-						Pin->MakeLinkTo(RootNode->GetExecInputPin());
-					}
-					else if (UMaterialGraphNode* GraphNode = Cast<UMaterialGraphNode>(ConnectedExpression->GraphNode))
-					{
-						Pin->MakeLinkTo(GraphNode->GetExecInputPin());
-					}
-					// TODO - UMaterialExpressionReroute?
 				}
 			}
 		}
@@ -700,9 +545,6 @@ void UMaterialGraph::LinkMaterialExpressionsFromGraph()
 						Expression->Desc = GraphNode->NodeComment;
 					}
 
-					TArray<FExpressionExecOutputEntry> ExecOutputs;
-					Expression->GetExecOutputs(ExecOutputs);
-
 					for (UEdGraphPin* Pin : GraphNode->Pins)
 					{
 						if (Pin->Direction == EGPD_Input && Pin->PinType.PinCategory != UMaterialGraphSchema::PC_Exec)
@@ -737,50 +579,6 @@ void UMaterialGraph::LinkMaterialExpressionsFromGraph()
 									}
 									ExpressionInput->Expression = NULL;
 								}
-							}
-						}
-						else if (Pin->Direction == EGPD_Output && Pin->PinType.PinCategory == UMaterialGraphSchema::PC_Exec)
-						{
-							// Wire up execution output pins
-							FExpressionExecOutput* ExpressionOutput = ExecOutputs[Pin->SourceIndex].Output;
-
-							if (Pin->LinkedTo.Num() > 0)
-							{
-								if (Pin->LinkedTo[0]->GetOwningNode() == RootNode)
-								{
-									if (!bModifiedExpression)
-									{
-										bModifiedExpression = true;
-										Expression->Modify();
-									}
-									ExpressionOutput->Connect(Material->GetExpressionExecEnd());
-								}
-								else
-								{
-									UMaterialGraphNode* ConnectedNode = CastChecked<UMaterialGraphNode>(Pin->LinkedTo[0]->GetOwningNode());
-									if (ExpressionOutput &&
-										ExpressionOutput->GetExpression() != ConnectedNode->MaterialExpression &&
-										ConnectedNode->MaterialExpression->HasExecInput())
-									{
-										if (!bModifiedExpression)
-										{
-											bModifiedExpression = true;
-											Expression->Modify();
-										}
-
-										ConnectedNode->MaterialExpression->Modify();
-										ExpressionOutput->Connect(ConnectedNode->MaterialExpression);
-									}
-								}
-							}
-							else if (ExpressionOutput && ExpressionOutput->GetExpression())
-							{
-								if (!bModifiedExpression)
-								{
-									bModifiedExpression = true;
-									Expression->Modify();
-								}
-								ExpressionOutput->Connect(nullptr);
 							}
 						}
 					}

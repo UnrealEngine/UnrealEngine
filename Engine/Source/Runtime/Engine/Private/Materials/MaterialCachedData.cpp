@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MaterialCachedData.h"
-#include "MaterialCachedHLSLTree.h"
 #include "MaterialExpressionIO.h"
 #include "Materials/MaterialAttributeDefinitionMap.h"
 #include "Materials/Material.h"
@@ -33,8 +32,6 @@
 #include "Materials/MaterialExpressionMeshPaintTextureObject.h"
 #include "Materials/MaterialFunctionInterface.h"
 #include "Materials/MaterialParameterCollection.h"
-#include "MaterialHLSLTree.h"
-#include "HLSLTree/HLSLTreeEmit.h"
 #include "VT/RuntimeVirtualTexture.h"
 #include "SparseVolumeTexture/SparseVolumeTexture.h"
 #include "Engine/Font.h"
@@ -44,6 +41,8 @@
 #include "Curves/CurveLinearColorAtlas.h"
 #include "UObject/UE5MainStreamObjectVersion.h"
 #include "Engine/TextureCollection.h"
+#include "ShaderCompilerCore.h"
+#include "MaterialShared.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialCachedData)
 
@@ -698,78 +697,6 @@ void FMaterialCachedExpressionData::AnalyzeMaterial(UMaterial& Material)
 	UpdateForExpressions(Context, Material.GetExpressions(), EMaterialParameterAssociation::GlobalParameter, -1);
 }
 
-
-namespace Private
-{
-void PrepareHLSLTree(UE::HLSLTree::FEmitContext& EmitContext,
-	const FMaterialCachedHLSLTree& CachedTree,
-	FMaterialCachedExpressionData& CachedData,
-	EShaderFrequency ShaderFrequency)
-{
-	using namespace UE::HLSLTree;
-	using namespace UE::Shader;
-
-	EmitContext.ShaderFrequency = ShaderFrequency;
-	EmitContext.bUseAnalyticDerivatives = true; // We want to consider expressions used for analytic derivatives
-	EmitContext.bMarkLiveValues = false;
-	FEmitScope* EmitResultScope = EmitContext.PrepareScope(CachedTree.GetResultScope());
-
-	FRequestedType RequestedAttributesType(CachedTree.GetMaterialAttributesType(), false);
-	CachedTree.SetRequestedFields(EmitContext, RequestedAttributesType);
-
-	const FPreparedType& ResultType = EmitContext.PrepareExpression(CachedTree.GetResultExpression(), *EmitResultScope, RequestedAttributesType);
-	if (!ResultType.IsVoid())
-	{
-		EmitContext.bMarkLiveValues = true;
-		EmitContext.PrepareExpression(CachedTree.GetResultExpression(), *EmitResultScope, RequestedAttributesType);
-
-		const TArray<FGuid>& OrderedVisibleAttributes = FMaterialAttributeDefinitionMap::GetOrderedVisibleAttributeList();
-		for (const FGuid& AttributeID : OrderedVisibleAttributes)
-		{
-			if (FMaterialAttributeDefinitionMap::GetShaderFrequency(AttributeID) == ShaderFrequency)
-			{
-				const EMaterialProperty Property = FMaterialAttributeDefinitionMap::GetProperty(AttributeID);
-				if (Property != MP_CustomOutput && CachedTree.IsAttributeUsed(EmitContext, *EmitResultScope, ResultType, Property))
-				{
-					CachedData.SetPropertyConnected(Property);
-				}
-			}
-		}
-	}
-}
-
-}
-
-void FMaterialCachedExpressionData::UpdateForCachedHLSLTree(const FMaterialCachedHLSLTree& CachedTree, const FStaticParameterSet* StaticParameters, const UMaterialInterface* TargetMaterial)
-{
-	using namespace UE::HLSLTree;
-
-	// We ignore errors here, errors will be captured when we actually emit HLSL from the tree
-	FNullErrorHandler NullErrorHandler;
-
-	FMemStackBase Allocator;
-	FEmitContext EmitContext(Allocator, FTargetParameters(), NullErrorHandler, CachedTree.GetTypeRegistry());
-	EmitContext.MaterialInterface = TargetMaterial;
-
-	Material::FEmitData& EmitMaterialData = EmitContext.AcquireData<Material::FEmitData>();
-	EmitMaterialData.CachedExpressionData = this;
-	EmitMaterialData.StaticParameters = StaticParameters;
-
-	::Private::PrepareHLSLTree(EmitContext, CachedTree, *this, SF_Pixel);
-	::Private::PrepareHLSLTree(EmitContext, CachedTree, *this, SF_Vertex);
-
-	for (const UMaterialExpressionCustomOutput* CustomOutput : CachedTree.GetMaterialCustomOutputs())
-	{
-		if (const UMaterialExpressionLandscapeGrassOutput* ExpressionGrassOutput = Cast<UMaterialExpressionLandscapeGrassOutput>(CustomOutput))
-		{
-			for (const FGrassInput& GrassInput : ExpressionGrassOutput->GrassTypes)
-			{
-				GrassTypes.AddUnique(GrassInput.GrassType);
-			}
-		}
-	}
-}
-
 void FMaterialCachedExpressionData::Validate(const UMaterialInterface& Material)
 {
 	if (EditorOnlyData)
@@ -1057,6 +984,5 @@ void FMaterialCachedExpressionData::GetAllGlobalParameterInfoOfType(EMaterialPar
 		}
 	}
 }
-
 
 #undef LOCTEXT_NAMESPACE

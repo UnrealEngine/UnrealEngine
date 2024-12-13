@@ -16,11 +16,8 @@
 #include "Materials/MaterialExpressionComposite.h"
 #include "Materials/MaterialExpressionCustom.h"
 #include "Materials/MaterialExpressionCustomOutput.h"
-#include "Materials/MaterialExpressionExecBegin.h"
-#include "Materials/MaterialExpressionExecEnd.h"
 #include "Materials/MaterialExpressionFontSample.h"
 #include "Materials/MaterialExpressionGenericConstant.h"
-#include "Materials/MaterialExpressionGetLocal.h"
 #include "Materials/MaterialExpressionNamedReroute.h"
 #include "Materials/MaterialExpressionPinBase.h"
 #include "Materials/MaterialExpressionReroute.h"
@@ -35,10 +32,7 @@ TSet<FName> UDMMaterialStageExpression::BlockedMaterialExpressionClasses = {
 	UMaterialExpressionCustomOutput::StaticClass()->GetFName(),
 	UMaterialExpressionComposite::StaticClass()->GetFName(),
 	UMaterialExpressionGenericConstant::StaticClass()->GetFName(),
-	UMaterialExpressionExecBegin::StaticClass()->GetFName(),
-	UMaterialExpressionExecEnd::StaticClass()->GetFName(),
 	UMaterialExpressionFontSample::StaticClass()->GetFName(),
-	UMaterialExpressionGetLocal::StaticClass()->GetFName(),
 	UMaterialExpressionPinBase::StaticClass()->GetFName(),
 	UMaterialExpressionReroute::StaticClass()->GetFName(),
 	UMaterialExpressionRerouteBase::StaticClass()->GetFName(),

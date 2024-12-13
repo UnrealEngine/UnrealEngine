@@ -25,7 +25,6 @@ class UMaterialExpressionVertexInterpolator : public UMaterialExpressionCustomOu
 	virtual FExpressionInput* GetInput(int32 InputIndex) override;
 	virtual FName GetInputName(int32 InputIndex) const override { return TEXT("VS"); }
 
-	virtual bool GenerateHLSLExpression(FMaterialHLSLGenerator& Generator, UE::HLSLTree::FScope& Scope, int32 OutputIndex, UE::HLSLTree::FExpression const*& OutExpression) const override;
 #endif
 
 	virtual FString GetFunctionName() const override { return TEXT("VertexInterpolator"); }

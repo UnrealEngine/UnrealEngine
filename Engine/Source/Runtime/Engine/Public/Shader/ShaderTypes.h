@@ -262,7 +262,6 @@ struct FStructType
 	TArrayView<const FStructField> Fields;
 
 	/**
-	 * Most code working with HLSLTree views struct types as a flat list of components
 	 * Fields with basic types are represented directly. Fields with struct types are recursively flattened into this list
 	 */
 	TArrayView<const EValueComponentType> ComponentTypes;

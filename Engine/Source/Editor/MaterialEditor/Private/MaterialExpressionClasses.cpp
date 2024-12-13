@@ -18,13 +18,8 @@
 #include "Materials/MaterialExpressionParameter.h"
 #include "Materials/MaterialExpressionMaterialLayerOutput.h"
 #include "Materials/MaterialExpressionNamedReroute.h"
-#include "Materials/MaterialExpressionExecBegin.h"
-#include "Materials/MaterialExpressionExecEnd.h"
 
 #include "Materials/MaterialExpressionIfThenElse.h"
-#include "Materials/MaterialExpressionForLoop.h"
-#include "Materials/MaterialExpressionGetLocal.h"
-#include "Materials/MaterialExpressionSetLocal.h"
 #include "Materials/MaterialExpressionSubstrate.h"
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -132,9 +127,7 @@ void MaterialExpressionClasses::InitMaterialExpressionClasses()
 						// Exclude comments from the expression list, as well as the base parameter expression and local variable usage, as they should not be used directly
 						if ( Class != UMaterialExpressionComment::StaticClass() 
 							&& Class != UMaterialExpressionParameter::StaticClass()
-							&& Class != UMaterialExpressionNamedRerouteUsage::StaticClass()
-							&& Class != UMaterialExpressionExecBegin::StaticClass()
-							&& Class != UMaterialExpressionExecEnd::StaticClass() )
+							&& Class != UMaterialExpressionNamedRerouteUsage::StaticClass() )
 						{
 							FMaterialExpression MaterialExpression;
 							// Trim the material expression name and add it to the list used for filtering.

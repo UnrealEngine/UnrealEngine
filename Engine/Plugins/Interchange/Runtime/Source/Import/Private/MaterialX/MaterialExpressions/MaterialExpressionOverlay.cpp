@@ -1,8 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "MaterialExpressionOverlay.h"
 #include "MaterialCompiler.h"
-#include "MaterialHLSLGenerator.h"
-#include "HLSLTree/HLSLTree.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialExpressionOverlay)
 
@@ -67,37 +65,6 @@ void UMaterialExpressionMaterialXOverlay::GetCaption(TArray<FString>& OutCaption
 	OutCaptions.Add(TEXT("MaterialX Overlay"));
 }
 
-bool UMaterialExpressionMaterialXOverlay::GenerateHLSLExpression(FMaterialHLSLGenerator& Generator, UE::HLSLTree::FScope& Scope, int32 OutputIndex, UE::HLSLTree::FExpression const*& OutExpression) const
-{
-	using namespace UE::HLSLTree;
-
-	const FExpression* ExpressionA = A.AcquireHLSLExpression(Generator, Scope);
-	const FExpression* ExpressionB = B.AcquireHLSLExpression(Generator, Scope);
-	const FExpression* ExpressionAlpha = Alpha.AcquireHLSLExpressionOrConstant(Generator, Scope, ConstAlpha);
-
-	if(!ExpressionA || !ExpressionB || !ExpressionAlpha)
-	{
-		return false;
-	}
-
-	FTree& Tree = Generator.GetTree();
-	const FExpression* ExpressionOne = Tree.NewConstant(1.f);
-	const FExpression* ExpressionTwo = Tree.NewConstant(2.f);
-
-	auto NewOneMinus = [&](const FExpression* Input)
-	{
-		return Tree.NewSub(ExpressionOne, Input);
-	};
-
-	const FExpression* ExpressionOverlay = Generator.GenerateBranch(Scope,
-																	Tree.NewLess(ExpressionB, Tree.NewConstant(0.5f)),
-																	Tree.NewMul(Tree.NewMul(ExpressionTwo, ExpressionA), ExpressionB),
-																	NewOneMinus(Tree.NewMul(ExpressionTwo, Tree.NewMul(NewOneMinus(ExpressionA), NewOneMinus(ExpressionB)))));
-
-	OutExpression = Tree.NewLerp(ExpressionB, ExpressionOverlay, ExpressionAlpha);
-
-	return true;
-}
 #endif
 
 #undef LOCTEXT_NAMESPACE 

@@ -7,10 +7,7 @@
 #include "Materials/MaterialExpressionCustom.h"
 #include "Materials/MaterialExpressionMultiply.h"
 #include "Materials/MaterialExpressionTextureCoordinate.h"
-#include "MaterialHLSLGenerator.h"
-#include "MaterialHLSLTree.h"
-#include "HLSLTree/HLSLTree.h"
-#include "HLSLTree/HLSLTreeCommon.h"
+#include "MaterialCompiler.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialExpressionTextureSampleParameterBlur)
 
@@ -192,55 +189,6 @@ void UMaterialExpressionMaterialXTextureSampleParameterBlur::GetCaption(TArray<F
 	OutCaptions.Add(FString::Printf(TEXT("'%s'"), *ParameterName.ToString()));
 }
 
-bool UMaterialExpressionMaterialXTextureSampleParameterBlur::GenerateHLSLExpression(FMaterialHLSLGenerator& Generator, UE::HLSLTree::FScope& Scope, int32 OutputIndex, UE::HLSLTree::FExpression const*& OutExpression) const
-{
-	using namespace UE::HLSLTree;
-	using namespace UE::Shader;
-
-	if(KernelSize == EMAterialXTextureSampleBlurKernel::Kernel1)
-	{
-		return Super::GenerateHLSLExpression(Generator, Scope, OutputIndex, OutExpression);
-	}
-
-	FTree& Tree = Generator.GetTree();
-
-	const FExpression* ExpressionCoord = Coordinates.AcquireHLSLExpressionOrExternalInput(Generator, Scope, Material::MakeInputTexCoord(ConstCoordinate));
-
-	const FExpression* ExpressionDerivUVx = Tree.NewMul(Tree.NewExpression<FExpressionDerivative>(EDerivativeCoordinate::Ddx, ExpressionCoord), Tree.NewConstant(0.5f));
-	const FExpression* ExpressionDerivUVy = Tree.NewMul(Tree.NewExpression<FExpressionDerivative>(EDerivativeCoordinate::Ddy, ExpressionCoord), Tree.NewConstant(0.5f));
-
-	const FExpression* ExpressionDerivX = Tree.NewAdd(Tree.NewAbs(Tree.NewSwizzle(FSwizzleParameters{ 0 }, ExpressionDerivUVx)), Tree.NewAbs(Tree.NewSwizzle(FSwizzleParameters{ 0 }, ExpressionDerivUVy)));
-	const FExpression* ExpressionDerivY = Tree.NewAdd(Tree.NewAbs(Tree.NewSwizzle(FSwizzleParameters{ 1 }, ExpressionDerivUVx)), Tree.NewAbs(Tree.NewSwizzle(FSwizzleParameters{ 1 }, ExpressionDerivUVy)));
-
-	const FExpression* ExpressionSampleSizeU = Tree.NewAdd(Tree.NewMul(Tree.NewMul(Tree.NewConstant(2.f), Tree.NewConstant(FilterSize)), ExpressionDerivX), Tree.NewConstant(FilterOffset));
-	const FExpression* ExpressionSampleSizeV = Tree.NewAdd(Tree.NewMul(Tree.NewMul(Tree.NewConstant(2.f), Tree.NewConstant(FilterSize)), ExpressionDerivY), Tree.NewConstant(FilterOffset));
-
-	const FExpression* ExpressionSmallNumber = Tree.NewConstant(UE_SMALL_NUMBER);
-	const FExpression* ExpressionComputeSampleSizeUV = Tree.NewAppend(
-		Tree.NewMax(ExpressionSampleSizeU, ExpressionSmallNumber),
-		Tree.NewMax(ExpressionSampleSizeV, ExpressionSmallNumber));
-
-	int32 FilterWidth, Index = 0;
-	const float* Kernel = GetKernel(FilterWidth);
-
-	OutExpression = Tree.NewConstant({ 0.f, 0.f, 0.f, 0.f });
-	for(int32 Row = -FilterWidth; Row <= FilterWidth; ++Row)
-	{
-		for(int32 Col = -FilterWidth; Col <= FilterWidth; ++Col)
-		{
-			const FExpression* ExpressionConstantColRow = Tree.NewAppend(Tree.NewConstant(Col), Tree.NewConstant(Row));
-
-			const FExpression* ExpressionCoordinates = Tree.NewAdd(Tree.NewMul(ExpressionComputeSampleSizeUV, ExpressionConstantColRow), ExpressionCoord);
-
-			const FExpression* ExpressionTextureSample = GenerateHLSLExpressionBase(Generator, Scope, ExpressionCoordinates);
-
-			OutExpression = Tree.NewAdd(OutExpression, Tree.NewMul(ExpressionTextureSample, Tree.NewConstant(Kernel[Index++])));
-		}
-	}
-
-	return true;
-}
-
 const float* UMaterialExpressionMaterialXTextureSampleParameterBlur::GetKernel(int32& FilterWidth) const
 {
 	const float* Kernel;
@@ -266,66 +214,6 @@ const float* UMaterialExpressionMaterialXTextureSampleParameterBlur::GetKernel(i
 	return Kernel;
 }
 
-const UE::HLSLTree::FExpression* UMaterialExpressionMaterialXTextureSampleParameterBlur::GenerateHLSLExpressionBase(FMaterialHLSLGenerator& Generator, UE::HLSLTree::FScope& Scope, const UE::HLSLTree::FExpression* TexCoordExpression) const
-{
-	using namespace UE::HLSLTree;
-	using namespace UE::Shader;
-	const FExpression* TextureExpression = nullptr;
-	if(ParameterName.IsNone() && TextureObject.GetTracedInput().Expression)
-	{
-		TextureExpression = TextureObject.AcquireHLSLExpression(Generator, Scope);
-	}
-	else if(Texture)
-	{
-		FMaterialParameterMetadata ParameterMeta;
-		if(!GetParameterValue(ParameterMeta))
-		{
-			Generator.Error(TEXT("Failed to get parameter value"));
-			return nullptr;
-		}
-		TextureExpression = Generator.GenerateMaterialParameter(ParameterName, ParameterMeta, SamplerType);
-	}
-
-	if(!TextureExpression)
-	{
-		Generator.Error(TEXT("Missing input texture"));
-		return nullptr;
-	}
-
-	const FExpression* MipLevelExpression = nullptr;
-	FExpressionDerivatives TexCoordDerivatives;
-	switch(MipValueMode)
-	{
-	case TMVM_None:
-		TexCoordDerivatives = Generator.GetTree().GetAnalyticDerivatives(TexCoordExpression);
-		break;
-	case TMVM_MipBias:
-	{
-		MipLevelExpression = MipValue.AcquireHLSLExpressionOrConstant(Generator, Scope, ConstMipValue);
-		TexCoordDerivatives = Generator.GetTree().GetAnalyticDerivatives(TexCoordExpression);
-		if(TexCoordDerivatives.IsValid())
-		{
-			const FExpression* DerivativeScale = Generator.GetTree().NewExp2(MipLevelExpression);
-			TexCoordDerivatives.ExpressionDdx = Generator.GetTree().NewMul(TexCoordDerivatives.ExpressionDdx, DerivativeScale);
-			TexCoordDerivatives.ExpressionDdy = Generator.GetTree().NewMul(TexCoordDerivatives.ExpressionDdy, DerivativeScale);
-		}
-		break;
-	}
-	case TMVM_MipLevel:
-		MipLevelExpression = MipValue.AcquireHLSLExpressionOrConstant(Generator, Scope, ConstMipValue);
-		break;
-	case TMVM_Derivative:
-		TexCoordDerivatives.ExpressionDdx = CoordinatesDX.AcquireHLSLExpression(Generator, Scope);
-		TexCoordDerivatives.ExpressionDdy = CoordinatesDY.AcquireHLSLExpression(Generator, Scope);
-		break;
-	default:
-		checkNoEntry();
-		break;
-	}
-
-	const FExpression* AutomaticMipBiasExpression = AutomaticViewMipBiasValue.AcquireHLSLExpressionOrConstant(Generator, Scope, (bool)AutomaticViewMipBias);
-	return Generator.GetTree().NewExpression<Material::FExpressionTextureSample>(TextureExpression, TexCoordExpression, MipLevelExpression, AutomaticMipBiasExpression, TexCoordDerivatives, SamplerSource, MipValueMode);
-}
 #endif // WITH_EDITOR
 
 #undef LOCTEXT_NAMESPACE

@@ -17,8 +17,6 @@
 #include "Materials/MaterialExpression.h"
 #include "Materials/MaterialExpressionComment.h"
 #include "Materials/MaterialExpressionComposite.h"
-#include "Materials/MaterialExpressionExecBegin.h"
-#include "Materials/MaterialExpressionExecEnd.h"
 #include "Materials/MaterialExpressionFunctionInput.h"
 #include "Materials/MaterialExpressionFunctionOutput.h"
 #include "Materials/MaterialExpressionMaterialLayerOutput.h"
@@ -116,8 +114,6 @@ void WriteOutMaterialExpressions(FDiagnosticTableWriterCSV& CsvFile)
 					|| Class == UMaterialExpressionMaterialLayerOutput::StaticClass()
 					|| Class == UMaterialExpressionParameter::StaticClass()
 					|| Class == UMaterialExpressionNamedRerouteUsage::StaticClass()
-					|| Class == UMaterialExpressionExecBegin::StaticClass()
-					|| Class == UMaterialExpressionExecEnd::StaticClass()
 					|| Class == UMaterialExpressionPinBase::StaticClass()
 					|| Class == UMaterialExpressionFunctionInput::StaticClass()
 					|| Class == UMaterialExpressionFunctionOutput::StaticClass()

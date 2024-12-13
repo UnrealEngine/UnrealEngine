@@ -165,7 +165,6 @@
 #include "MaterialEditorTabs.h"
 #include "MaterialEditorModes.h"
 #include "Materials/MaterialExpression.h"
-#include "MaterialCachedHLSLTree.h"
 #include "SMaterialEditorSubstrateWidget.h"
 #include "SGraphSubstrateMaterial.h"
 
@@ -238,21 +237,8 @@ FMatExpressionPreview::FMatExpressionPreview(UMaterialExpression* InExpression)
 	SetQualityLevelProperties(GMaxRHIFeatureLevel);
 
 	UMaterial* BaseMaterial = InExpression->Material;
-	if (BaseMaterial->IsUsingNewHLSLGenerator() && !IsUsingNewMaterialTranslatorPrototype())
-	{
-		FMaterialCachedHLSLTree* LocalTree = new FMaterialCachedHLSLTree();
-		LocalTree->GenerateTree(BaseMaterial, nullptr, InExpression);
-		CachedHLSLTree.Reset(LocalTree);
-
-		FMaterialCachedExpressionData* LocalCachedData = new FMaterialCachedExpressionData();
-		LocalCachedData->UpdateForCachedHLSLTree(*LocalTree, nullptr, BaseMaterial);
-		CachedExpressionData.Reset(LocalCachedData);
-	}
-	else
-	{
-		ReferencedTextures = InExpression->Material->GetReferencedTextures();
-		ReferencedTextureCollections = InExpression->Material->GetReferencedTextureCollections();
-	}
+	ReferencedTextures = InExpression->Material->GetReferencedTextures();
+	ReferencedTextureCollections = InExpression->Material->GetReferencedTextureCollections();
 }
 
 FMatExpressionPreview::~FMatExpressionPreview()
@@ -393,6 +379,15 @@ void FMatExpressionPreview::NotifyCompilationFinished()
 	FMaterialRenderProxy::CacheUniformExpressions_GameThread(true);
 }
 
+bool FMatExpressionPreview::IsUsingNewHLSLGenerator() const
+{
+	if (Expression.IsValid() && Expression->Material)
+	{
+		return Expression->Material->IsUsingNewHLSLGenerator();
+	}
+	return false;
+}
+
 TArrayView<const TObjectPtr<UObject>> FMatExpressionPreview::GetReferencedTextures() const
 {
 	if (CachedExpressionData)
@@ -415,29 +410,6 @@ TConstArrayView<TObjectPtr<UTextureCollection>> FMatExpressionPreview::GetRefere
 
 	// Legacy path
 	return MakeArrayView(ReferencedTextureCollections);
-}
-
-const FMaterialCachedHLSLTree* FMatExpressionPreview::GetCachedHLSLTree() const
-{
-	return CachedHLSLTree.Get();
-}
-
-bool FMatExpressionPreview::IsUsingControlFlow() const
-{
-	if (Expression.IsValid() && Expression->Material)
-	{
-		return Expression->Material->IsUsingControlFlow();
-	}
-	return false;
-}
-
-bool FMatExpressionPreview::IsUsingNewHLSLGenerator() const
-{
-	if (Expression.IsValid() && Expression->Material)
-	{
-		return Expression->Material->IsUsingNewHLSLGenerator();
-	}
-	return false;
 }
 
 bool FMatExpressionPreview::CheckInValidStateForCompilation(FMaterialCompiler* Compiler) const
@@ -730,7 +702,6 @@ void FMaterialEditor::InitMaterialEditor( const EToolkitMode::Type Mode, const T
 		MaterialFunction->EditorMaterial = Material;
 
 		Material->AssignExpressionCollection(MaterialFunction->GetExpressionCollection());
-		Material->bEnableExecWire = MaterialFunction->IsUsingControlFlow();
 		Material->bEnableNewHLSLGenerator = MaterialFunction->IsUsingNewHLSLGenerator();
 
 		// Ensure there are no null entries
@@ -1005,8 +976,6 @@ void FMaterialEditor::InitMaterialEditor( const EToolkitMode::Type Mode, const T
 				SetPreviewExpression(FirstOutput);
 			}
 		}
-
-		//Material->CreateExecutionFlowExpressions();
 	}
 
 	// Store the name of this material (for the tutorial widget meta)
@@ -2802,7 +2771,6 @@ void FMaterialEditor::UpdatePreviewMaterial( bool bForce )
 		// The preview material's expressions array must stay up to date before recompiling 
 		// So that RebuildMaterialFunctionInfo will see all the nested material functions that may need to be updated
 		ExpressionPreviewMaterial->AssignExpressionCollection(Material->GetExpressionCollection());
-		ExpressionPreviewMaterial->bEnableExecWire = Material->IsUsingControlFlow();
 		ExpressionPreviewMaterial->bEnableNewHLSLGenerator = Material->IsUsingNewHLSLGenerator();
 
 		if (MaterialFunction)
@@ -5906,7 +5874,6 @@ void FMaterialEditor::SetPreviewExpression(UMaterialExpression* NewPreviewExpres
 			ExpressionPreviewMaterial = NewObject<UPreviewMaterial>(GetTransientPackage(), NAME_None, RF_Public);
 			ExpressionPreviewMaterial->bIsPreviewMaterial = true;
 			ExpressionPreviewMaterial->bEnableNewHLSLGenerator = Material->IsUsingNewHLSLGenerator();
-			ExpressionPreviewMaterial->bEnableExecWire = Material->IsUsingControlFlow();
 			if (Material->IsUIMaterial())
 			{
 				ExpressionPreviewMaterial->MaterialDomain = MD_UI;
@@ -7403,10 +7370,6 @@ void FMaterialEditor::NotifyPostChange( const FPropertyChangedEvent& PropertyCha
 			{
 				SetPreviewAsset(GUnrealEd->GetThumbnailManager()->EditorSphere);
 			}
-		}
-		else if (NameOfPropertyThatChanged == GET_MEMBER_NAME_CHECKED(UMaterial, bEnableExecWire))
-		{
-			Material->MaterialGraph->RebuildGraph();
 		}
 		else if( NameOfPropertyThatChanged == GET_MEMBER_NAME_CHECKED(UMaterial, MaterialDomain) ||
 				 NameOfPropertyThatChanged == GET_MEMBER_NAME_CHECKED(UMaterial, ShadingModel))
