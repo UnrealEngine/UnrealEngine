@@ -59,6 +59,9 @@ private:
 	/** Used to tell if the gizmo has moved, and if the editor hit proxies need to be invalidated as a result */
 	mutable TOptional<FVector> CachedLocation;
 
+	/** Used to ensure that we mirror the behavior in StartTracking if the selection were to change mid-drag. */
+	bool bIsTracking = false;
+
 	/** Caches the transform space to use for editing/input.
 	 *  Updates to the channel data aren't reflected in time for the UI, so keeping the preview space up-to-date prevents the gizmo from flickering. */
 	TOptional<FMatrix> PreviewCoordinateSpace;

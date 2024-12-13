@@ -75,17 +75,24 @@ bool FSubTrackEditorMode::StartTracking(FEditorViewportClient* InViewportClient,
 
 	if (!AreAnyActorsSelected() && SubSection && DoesSubSectionHaveTransformOverrides(*SubSection))
 	{
+		bIsTracking = true;
 		PreviewCoordinateSpace = GetFinalTransformOriginForSubSection(SubSection).ToMatrixNoScale().RemoveTranslation();
 		return true;
 	}
 	
-	return false;
+	return FEdMode::StartTracking(InViewportClient, InViewport);
 }
 
 bool FSubTrackEditorMode::EndTracking(FEditorViewportClient* InViewportClient, FViewport* InViewport)
 {
-	PreviewCoordinateSpace.Reset();
-	return true;
+	if(bIsTracking)
+	{
+		bIsTracking = false;
+		PreviewCoordinateSpace.Reset();
+		return true;
+	}
+	
+	return FEdMode::EndTracking(InViewportClient, InViewport);
 }
 
 bool FSubTrackEditorMode::UsesTransformWidget() const
