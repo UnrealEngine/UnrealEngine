@@ -2,6 +2,7 @@
 
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
+using EpicGames.Core;
 using EpicGames.Horde.Utilities;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -75,7 +76,7 @@ public static class OpenTelemetryHelper
 		{
 			activity.SetTag("service.name", settings.ServiceName + "-http-client");
 			activity.SetTag("operation.name", "http.request");
-			string url = $"{message.Method} {message.Headers.Host}{message.RequestUri?.LocalPath}";
+			string url = $"{message.Method} {message.Headers.Host}{message.RedactedRequestUri()?.LocalPath}";
 			activity.DisplayName = url;
 			activity.SetTag("resource.name", url);
 		}
