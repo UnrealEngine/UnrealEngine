@@ -9,6 +9,8 @@
 namespace Verse
 {
 
+struct FOpResult;
+
 struct FDebuggerVisitor
 {
 	UE_NONCOPYABLE(FDebuggerVisitor);
@@ -24,6 +26,8 @@ struct FDebuggerVisitor
 	virtual void VisitObject(TFunctionRef<void()> VisitFields) = 0;
 
 	virtual void Visit(VValue Value, FUtf8StringView ElementName) = 0;
+
+	virtual void Visit(const FOpResult& Value, FUtf8StringView ElementName) = 0;
 
 protected:
 	FDebuggerVisitor() = default;
