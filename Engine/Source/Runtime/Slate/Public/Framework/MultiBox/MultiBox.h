@@ -860,7 +860,7 @@ public:
 	SLATE_API double GetSummonedMenuTime() const;
 
 	UE_DEPRECATED_FORGAME(5.5, "This function will be made private in the future.")
-	bool ShouldShowMenuSearchField();
+	bool ShouldShowMenuSearchField() const;
 
 private:
 	/** Adds a block Widget to this widget */
@@ -873,6 +873,8 @@ private:
 
 	/** Creates the SearchTextWidget if the MultiBox has requested one */
 	SLATE_API void CreateSearchTextWidget();
+
+	SLATE_API EVisibility GetSearchBoxVisibility() const;
 
 	/** Called when the search field text is committed (such as pressing ESC). */
 	SLATE_API void OnFilterTextCommitted(const FText& InFilterText, ETextCommit::Type CommitType);

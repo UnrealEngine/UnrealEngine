@@ -22,6 +22,7 @@
 #include "Framework/MultiBox/SToolBarButtonBlock.h"
 #include "Framework/MultiBox/SMenuEntryBlock.h"
 #include "Framework/MultiBox/SMenuSeparatorBlock.h"
+#include "Framework/MultiBox/SMenuSpacerBlock.h"
 #include "Framework/MultiBox/MultiBoxCustomization.h"
 #include "Framework/MultiBox/SClippingHorizontalBox.h"
 #include "Framework/MultiBox/SWidgetBlock.h"
@@ -976,13 +977,7 @@ void SMultiBoxWidget::CreateSearchTextWidget()
 	TSharedRef<SBox> SearchBox =
 		SNew(SBox)
 			.Padding(FMargin(8, 0, 8, 0))
-			.Visibility_Lambda(
-				[this]() -> EVisibility
-				{
-					const bool bShow = !SearchText.IsEmpty() || ShouldShowMenuSearchField();
-					return bShow ? EVisibility::Visible : EVisibility::Collapsed;
-				}
-			)
+			.Visibility(this, &SMultiBoxWidget::GetSearchBoxVisibility)
 			[
 				SearchTextWidget.ToSharedRef()
 			];
@@ -994,6 +989,12 @@ void SMultiBoxWidget::CreateSearchTextWidget()
 	NewWidgetBlock->SetSearchable(false);
 
 	MultiBox->AddMultiBlockToFront(NewWidgetBlock);
+}
+
+EVisibility SMultiBoxWidget::GetSearchBoxVisibility() const
+{
+	const bool bShow = !SearchText.IsEmpty() || ShouldShowMenuSearchField();
+	return bShow ? EVisibility::Visible : EVisibility::Collapsed;
 }
 
 /** Called when the SearchText changes */
@@ -1339,6 +1340,24 @@ void SMultiBoxWidget::BuildMultiBoxWidget()
 		if( !IsBlockBeingDragged( Blocks[Index] ) )
 		{
 			AddBlockWidget(Block, HorizontalBox, VerticalBox, Location, bSectionContainsIcons, OptionsBlock);
+		}
+
+		const bool bIsSearchWidgetBlock = Index == 0 && MultiBox->bHasSearchWidget;
+		if (bIsSearchWidgetBlock && NextBlock.IsValid())
+		{
+			const bool bNextBlockIsSeparatorLike = NextBlock->IsSeparator() || NextBlock->IsGroupStartBlock() || NextBlock->IsPartOfHeading();
+
+			// If the search widget is the first block and the next block isn't a separator or a group/section start, we should add padding below the search block
+			if (!bNextBlockIsSeparatorLike)
+			{
+				constexpr bool bIsPartOfHeading = true;
+				TSharedPtr<FMenuSpacerBlock> SpacerBlock = MakeShared<FMenuSpacerBlock>(Block.GetExtensionHook(), bIsPartOfHeading);
+
+				// Note that the search widget might be collapsed, so the visibility of this spacer needs to be dynamic (like the search box itself)
+				SpacerBlock->SetVisibilityOverride(TAttribute<EVisibility>(this, &SMultiBoxWidget::GetSearchBoxVisibility));
+
+				AddBlockWidget(*SpacerBlock, HorizontalBox, VerticalBox, EMultiBlockLocation::None, bSectionContainsIcons, OptionsBlock);
+			}
 		}
 	}
 
@@ -1909,7 +1928,7 @@ void SMultiBoxWidget::FlattenSubMenusRecursive(uint32 MaxRecursionLevels)
 	}
 }
 
-bool SMultiBoxWidget::ShouldShowMenuSearchField()
+bool SMultiBoxWidget::ShouldShowMenuSearchField() const
 {
 	const int SearchFieldTreshold = FMultiBoxSettings::MenuSearchFieldVisibilityThreshold.Get();
 
