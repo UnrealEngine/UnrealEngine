@@ -81,19 +81,20 @@ enum class EEnterVMMode
 	NewTransaction // ensures a new transaction is made
 };
 
-// Context variables stashed in the context during native C++ code invocation from the VM
-struct FNativeContext
+// A frame which we execute C++ from in the VM
+struct FNativeFrame
 {
 	VFailureContext* FailureContext;
-	const FOp* PC;
-	VFrame* Frame;
 	VTask* Task;
-	FNativeContext* Tail;
 
-	COREUOBJECT_API ~FNativeContext();
+	const FOp* CallerPC;
+	VFrame* CallerFrame;
+	FNativeFrame* PreviousNativeFrame;
+
+	COREUOBJECT_API ~FNativeFrame();
 
 	COREUOBJECT_API void Start(FRunningContext Context) const;
-	COREUOBJECT_API void Commit(FRunningContext Context) const;
+	COREUOBJECT_API void CommitIfNoAbort(FRunningContext Context) const;
 
 	COREUOBJECT_API bool HasStarted() const;
 };
@@ -420,15 +421,15 @@ struct FContextImpl
 		_CurrentTransaction = Transaction;
 	}
 
-	const FNativeContext* NativeContext() const
+	const FNativeFrame* NativeFrame() const
 	{
-		return _NativeContext;
+		return _NativeFrame;
 	}
 
 	// Run the functor in the same transaction with the given native context stashed in this context
 	// TFunctor is ()->void
 	template <typename TFunctor>
-	void RunInNativeContext(VFailureContext*, const FOp*, VFrame*, VTask*, const TFunctor&);
+	void PushNativeFrame(VFailureContext*, const FOp*, VFrame*, VTask*, const TFunctor&);
 
 	COREUOBJECT_API void StartComputationWatchdog();
 	void PauseComputationWatchdog() { bVerseIsRunning.store(false, std::memory_order_seq_cst); }
@@ -519,7 +520,7 @@ private:
 
 	COREUOBJECT_API void ClearManualStackScanRequestWhileHoldingLock();
 
-	COREUOBJECT_API FNativeContext MakeNewNativeContext(EEnterVMMode Mode);
+	COREUOBJECT_API FNativeFrame MakeNewNativeFrame(EEnterVMMode Mode);
 
 	template <typename Function>
 	static void AttachedOrDetachedDebuggerOrProfilerImpl(Function F);
@@ -592,7 +593,7 @@ private:
 	FConservativeStackExitFrame* TopExitFrame = nullptr;
 
 	FTransaction* _CurrentTransaction = nullptr;
-	FNativeContext* _NativeContext = nullptr;
+	FNativeFrame* _NativeFrame = nullptr;
 
 	EContextHeapRole HeapRole;
 

@@ -1688,7 +1688,7 @@ class FInterpreter
 				[](uint32 NamedParam, VValue Value) -> VValue { VERSE_UNREACHABLE(); });
 
 			FNativeCallResult Result{FNativeCallResult::Error};
-			Context.RunInNativeContext(FailureContext(), State.PC, State.Frame, TaskContext, [&] {
+			Context.PushNativeFrame(FailureContext(), State.PC, State.Frame, TaskContext, [&] {
 				Result = (*NativeFunction->Thunk)(Context, Self, Args);
 			});
 			OP_RESULT_HELPER(Result);
@@ -3726,14 +3726,14 @@ public:
 			});
 
 		// Check if we're inside native C++ code that was invoked by Verse
-		const FNativeContext* NativeContext = Context.NativeContext();
-		V_DIE_UNLESS(NativeContext);
+		const FNativeFrame* NativeFrame = Context.NativeFrame();
+		V_DIE_UNLESS(NativeFrame);
 
 		FInterpreter Interpreter(
 			Context,
 			FExecutionState(Function.GetProcedure().GetOpsBegin(), &Frame),
-			NativeContext->FailureContext,
-			NativeContext->Task,
+			NativeFrame->FailureContext,
+			NativeFrame->Task,
 			VValue::EffectDoneMarker());
 
 		FOpResult::EKind Result = Interpreter.Execute();
@@ -3758,8 +3758,8 @@ public:
 		// This function expects to be run in the open
 		check(!AutoRTFM::IsClosed());
 
-		const FNativeContext* NativeContext = Context.NativeContext();
-		V_DIE_UNLESS(NativeContext);
+		const FNativeFrame* NativeFrame = Context.NativeFrame();
+		V_DIE_UNLESS(NativeFrame);
 
 		VTask* Task = &VTask::New(Context, &StopInterpreterSentry, VFrame::GlobalEmptyFrame.Get(), /*YieldTask*/ nullptr, /*Parent*/ nullptr);
 
@@ -3797,7 +3797,7 @@ public:
 			FInterpreter Interpreter(
 				Context,
 				FExecutionState(Callee->GetProcedure().GetOpsBegin(), &Frame),
-				NativeContext->FailureContext,
+				NativeFrame->FailureContext,
 				Task,
 				VValue::EffectDoneMarker());
 
@@ -3812,8 +3812,8 @@ public:
 			Task->ResumeFrame.Set(Context, CallerSpec.Frame);
 			Task->ResumeSlot.Set(Context, CallerSpec.ReturnSlot);
 
-			FAccessContext(Context).RunInNativeContext(
-				NativeContext->FailureContext,
+			FAccessContext(Context).PushNativeFrame(
+				NativeFrame->FailureContext,
 				CallerSpec.PC,
 				CallerSpec.Frame,
 				Task, [&] {
@@ -3838,7 +3838,7 @@ public:
 	static FOpResult::EKind Resume(FRunningContext Context, VValue ResumeArgument, VTask& Task)
 	{
 		// This function expects to be run in the open + inside native C++ code that was invoked by Verse
-		V_DIE_UNLESS(!AutoRTFM::IsClosed() && Context.NativeContext());
+		V_DIE_UNLESS(!AutoRTFM::IsClosed() && Context.NativeFrame());
 
 		if (Task.Phase != VTask::EPhase::Active)
 		{
@@ -3856,7 +3856,7 @@ public:
 		FInterpreter Interpreter(
 			Context,
 			FExecutionState(Task.ResumePC, Task.ResumeFrame.Get()),
-			Context.NativeContext()->FailureContext,
+			Context.NativeFrame()->FailureContext,
 			&Task,
 			VValue::EffectDoneMarker());
 
@@ -3882,7 +3882,7 @@ public:
 	static FOpResult::EKind Unwind(FRunningContext Context, VTask& Task)
 	{
 		// This function expects to be run in the open + inside native C++ code that was invoked by Verse
-		V_DIE_UNLESS(!AutoRTFM::IsClosed() && Context.NativeContext());
+		V_DIE_UNLESS(!AutoRTFM::IsClosed() && Context.NativeFrame());
 
 		V_DIE_UNLESS(Task.Phase == VTask::EPhase::CancelStarted && !Task.LastChild);
 
@@ -3897,7 +3897,7 @@ public:
 		FInterpreter Interpreter(
 			Context,
 			FExecutionState(Task.ResumePC, Task.ResumeFrame.Get()),
-			Context.NativeContext()->FailureContext,
+			Context.NativeFrame()->FailureContext,
 			&Task,
 			VValue::EffectDoneMarker());
 

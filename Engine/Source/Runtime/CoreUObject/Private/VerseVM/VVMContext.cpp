@@ -55,7 +55,7 @@ void FContext::RaiseVerseRuntimeError(const Verse::ERuntimeDiagnostic Diagnostic
 {
 	FRunningContext RunningContext(FRunningContextPromise{});
 	FVerseExceptionReporter::OnVerseRuntimeError.Broadcast(Diagnostic, ErrorMsg);
-	VFailureContext* Failure = RunningContext.GetImpl()->NativeContext()->FailureContext;
+	VFailureContext* Failure = RunningContext.GetImpl()->NativeFrame()->FailureContext;
 	while (Failure->Parent)
 	{
 		Failure = Failure->Parent.Get();

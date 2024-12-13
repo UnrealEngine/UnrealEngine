@@ -808,7 +808,7 @@ void FContextImpl::AttachedSamplingProfiler()
 	});
 }
 
-FNativeContext FContextImpl::MakeNewNativeContext(EEnterVMMode Mode)
+FNativeFrame FContextImpl::MakeNewNativeFrame(EEnterVMMode Mode)
 {
 	extern FOpErr StopInterpreterSentry;
 	FAllocationContext Context(this, EIsInHandshake::No);
@@ -816,10 +816,10 @@ FNativeContext FContextImpl::MakeNewNativeContext(EEnterVMMode Mode)
 	// This FailureContext doesn't care about `IncomingEffectToken` here, since we bail out if we fail.
 	VFailureContext* FailureContext;
 	VTask* Task;
-	if (_NativeContext)
+	if (_NativeFrame)
 	{
-		Task = _NativeContext->Task;
-		FailureContext = Mode == EEnterVMMode::NewTransaction ? &VFailureContext::New(Context, Task, _NativeContext->FailureContext, *VFrame::GlobalEmptyFrame.Get(), VValue(), &StopInterpreterSentry) : _NativeContext->FailureContext;
+		Task = _NativeFrame->Task;
+		FailureContext = Mode == EEnterVMMode::NewTransaction ? &VFailureContext::New(Context, Task, _NativeFrame->FailureContext, *VFrame::GlobalEmptyFrame.Get(), VValue(), &StopInterpreterSentry) : _NativeFrame->FailureContext;
 	}
 	else
 	{
@@ -830,18 +830,18 @@ FNativeContext FContextImpl::MakeNewNativeContext(EEnterVMMode Mode)
 
 	return {
 		.FailureContext = FailureContext,
-		.PC = nullptr,
-		.Frame = nullptr,
 		.Task = Task,
-		.Tail = nullptr};
+		.CallerPC = nullptr,
+		.CallerFrame = nullptr,
+		.PreviousNativeFrame = nullptr};
 }
 
-void FNativeContext::Start(FRunningContext Context) const
+void FNativeFrame::Start(FRunningContext Context) const
 {
 	FailureContext->Transaction.Start(Context);
 }
 
-void FNativeContext::Commit(FRunningContext Context) const
+void FNativeFrame::CommitIfNoAbort(FRunningContext Context) const
 {
 	if (!FailureContext->Transaction.bHasAborted)
 	{
@@ -849,7 +849,7 @@ void FNativeContext::Commit(FRunningContext Context) const
 	}
 }
 
-bool FNativeContext::HasStarted() const
+bool FNativeFrame::HasStarted() const
 {
 	return FailureContext->Transaction.bHasStarted;
 }
@@ -899,9 +899,9 @@ void FContextImpl::StopComputationWatchdog()
 	WaitForVerseCondition.NotifyAll();
 }
 
-FNativeContext::~FNativeContext()
+FNativeFrame::~FNativeFrame()
 {
-	if (!Tail)
+	if (!PreviousNativeFrame)
 	{
 		if (FSamplingProfiler* SamplingProfiler = GetSamplingProfiler())
 		{

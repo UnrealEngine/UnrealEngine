@@ -437,17 +437,17 @@ struct FAccessContext : FContext
 		GetImpl()->SetCurrentTransaction(Transaction);
 	}
 
-	const FNativeContext* NativeContext() const
+	const FNativeFrame* NativeFrame() const
 	{
-		return GetImpl()->NativeContext();
+		return GetImpl()->NativeFrame();
 	}
 
 	// Run the functor in the same transaction with the given native context stashed in this context
 	// TFunctor is ()->void
 	template <typename TFunctor>
-	void RunInNativeContext(VFailureContext* FailureContext, const FOp* PC, VFrame* Frame, VTask* Task, const TFunctor& F)
+	void PushNativeFrame(VFailureContext* FailureContext, const FOp* PC, VFrame* Frame, VTask* Task, const TFunctor& F)
 	{
-		GetImpl()->RunInNativeContext(FailureContext, PC, Frame, Task, F);
+		GetImpl()->PushNativeFrame(FailureContext, PC, Frame, Task, F);
 	}
 
 protected:
@@ -580,37 +580,37 @@ private:
 	{
 		V_DIE_UNLESS(!AutoRTFM::IsClosed());
 		FContextImpl* Impl = GetImpl();
-		const bool bTopLevel = Impl->_NativeContext == nullptr;
+		const bool bTopLevel = Impl->_NativeFrame == nullptr;
 
 		if (bTopLevel)
 		{
 			Impl->StartComputationWatchdog();
 		}
 
-		auto RunInNewNativeContext = [&]() {
-			FNativeContext NativeContext = Impl->MakeNewNativeContext(Mode);
-			TGuardValue<FNativeContext*> NativeContextGuard(Impl->_NativeContext, &NativeContext);
-			const bool bStart = !NativeContext.HasStarted();
+		auto RunInNewNativeFrame = [&]() {
+			FNativeFrame NativeFrame = Impl->MakeNewNativeFrame(Mode);
+			TGuardValue<FNativeFrame*> NativeFrameGuard(Impl->_NativeFrame, &NativeFrame);
+			const bool bStart = !NativeFrame.HasStarted();
 			if (bStart)
 			{
-				NativeContext.Start(*this);
+				NativeFrame.Start(*this);
 			}
 			F();
 			if (bStart)
 			{
-				NativeContext.Commit(*this);
+				NativeFrame.CommitIfNoAbort(*this);
 			}
 		};
 
 		if (AutoRTFM::IsTransactional())
 		{
-			RunInNewNativeContext();
+			RunInNewNativeFrame();
 		}
 		else
 		{
 			// `NativeContext.Start` calls `AutoRTFM::ForTheRuntime::StartTransaction()`
 			// which can't start a new transaction stack, so we need to make one first.
-			AutoRTFM::TransactThenOpen([&] { RunInNewNativeContext(); });
+			AutoRTFM::TransactThenOpen([&] { RunInNewNativeFrame(); });
 		}
 
 		if (bTopLevel)
@@ -820,16 +820,16 @@ inline FRunningContext FIOContext::AcquireAccessForManualStackScanning()
 }
 
 template <typename TFunctor>
-void FContextImpl::RunInNativeContext(VFailureContext* FailureContext, const FOp* PC, VFrame* Frame, VTask* Task, const TFunctor& F)
+void FContextImpl::PushNativeFrame(VFailureContext* FailureContext, const FOp* PC, VFrame* Frame, VTask* Task, const TFunctor& F)
 {
 	check(!AutoRTFM::IsClosed()); // This is meant to be run in the open
-	FNativeContext NativeContext{
+	FNativeFrame NativeContext{
 		.FailureContext = FailureContext,
-		.PC = PC,
-		.Frame = Frame,
 		.Task = Task,
-		.Tail = _NativeContext};
-	TGuardValue<FNativeContext*> NativeContextGuard(_NativeContext, &NativeContext);
+		.CallerPC = PC,
+		.CallerFrame = Frame,
+		.PreviousNativeFrame = _NativeFrame};
+	TGuardValue<FNativeFrame*> NativeFrameGuard(_NativeFrame, &NativeContext);
 	F();
 }
 
