@@ -9,6 +9,7 @@
 #include "RayTracingVisualizationData.h"
 #include "Styling/AppStyle.h"
 #include "EditorViewportClient.h"
+#include "ToolMenu.h"
 
 int32 GRayTracingVisualizeOther = 0;
 static FAutoConsoleVariableRef CVarRayTracingVisualizeOther(
@@ -82,6 +83,7 @@ void FRayTracingDebugVisualizationMenuCommands::BuildCommandMap()
 	}
 }
 
+// Deprecated. When removed, also remove AddCommandTypeToMenu(FMenuBuilder& Menu, const FVisualizationType Type)
 void FRayTracingDebugVisualizationMenuCommands::BuildVisualisationSubMenu(FMenuBuilder& Menu)
 {
 	const bool bShowOther = GRayTracingVisualizeOther != 0;
@@ -123,6 +125,42 @@ void FRayTracingDebugVisualizationMenuCommands::BuildVisualisationSubMenu(FMenuB
 	}
 }
 
+void FRayTracingDebugVisualizationMenuCommands::BuildVisualisationSubMenu(UToolMenu* InMenu)
+{
+	const FRayTracingDebugVisualizationMenuCommands& Commands = FRayTracingDebugVisualizationMenuCommands::Get();
+	if (!Commands.IsPopulated())
+	{
+		return;
+	}
+
+	{
+		FToolMenuSection& UnnamedSection = InMenu->AddSection(NAME_None);
+		Commands.AddCommandTypeToSection(UnnamedSection, FVisualizationType::Overview);
+	}
+
+	{
+		FToolMenuSection& GeneralSection = InMenu->AddSection(
+			"LevelViewportRayTracingVisualizationGeneral", LOCTEXT("RayTracingVisualizationGeneral", "General")
+		);
+		Commands.AddCommandTypeToSection(GeneralSection, FVisualizationType::Standard);
+	}
+
+	{
+		FToolMenuSection& PerformanceSection = InMenu->AddSection(
+			"LevelViewportRayTracingVisualizationPerformance",
+			LOCTEXT("RayTracingVisualizationPerformance", "Performance")
+		);
+		Commands.AddCommandTypeToSection(PerformanceSection, FVisualizationType::Performance);
+	}
+
+	const bool bShowOther = GRayTracingVisualizeOther != 0;
+	if (bShowOther)
+	{
+		FToolMenuSection& OtherSection = InMenu->AddSection("LevelViewportRayTracingVisualizationOther", LOCTEXT("RayTracingVisualizationOther", "Other"));
+		Commands.AddCommandTypeToSection(OtherSection, FVisualizationType::Other);
+	}
+}
+
 bool FRayTracingDebugVisualizationMenuCommands::AddCommandTypeToMenu(FMenuBuilder& Menu, const FVisualizationType Type) const
 {
 	bool bAddedCommands = false;
@@ -134,6 +172,23 @@ bool FRayTracingDebugVisualizationMenuCommands::AddCommandTypeToMenu(FMenuBuilde
 		if (Record.Type == Type)
 		{
 			Menu.AddMenuEntry(Record.Command, NAME_None, Record.Command->GetLabel());
+			bAddedCommands = true;
+		}
+	}
+
+	return bAddedCommands;
+}
+
+bool FRayTracingDebugVisualizationMenuCommands::AddCommandTypeToSection(FToolMenuSection& InSection, const FVisualizationType Type) const
+{
+	bool bAddedCommands = false;
+
+	for (TCommandConstIterator It = CreateCommandConstIterator(); It; ++It)
+	{
+		const FVisualizationRecord& Record = It.Value();
+		if (Record.Type == Type)
+		{
+			InSection.AddMenuEntry(Record.Command, Record.Command->GetLabel());
 			bAddedCommands = true;
 		}
 	}

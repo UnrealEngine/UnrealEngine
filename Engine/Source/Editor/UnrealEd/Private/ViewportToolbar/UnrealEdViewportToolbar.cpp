@@ -1593,11 +1593,11 @@ void PopulateViewModesMenu(UToolMenu* InMenu)
 		{
 			struct Local
 			{
-				static void BuildRayTracingDebugMenu(FMenuBuilder& Menu) //, TWeakPtr<SViewportToolBar> InParentToolBar)
+				static void BuildRayTracingDebugMenu(UToolMenu* InMenu)
 				{
 					const FRayTracingDebugVisualizationMenuCommands& RtDebugCommands =
 						FRayTracingDebugVisualizationMenuCommands::Get();
-					RtDebugCommands.BuildVisualisationSubMenu(Menu);
+					RtDebugCommands.BuildVisualisationSubMenu(InMenu);
 				}
 			};
 
@@ -1605,7 +1605,7 @@ void PopulateViewModesMenu(UToolMenu* InMenu)
 				"RayTracingDebugSubMenu",
 				LOCTEXT("RayTracingDebugSubMenu", "Ray Tracing Debug"),
 				LOCTEXT("RayTracing_ToolTip", "Select ray tracing buffer visualization view modes"),
-				FNewMenuDelegate::CreateStatic(&Local::BuildRayTracingDebugMenu), //, ParentToolBar)
+				FNewToolMenuDelegate::CreateStatic(&Local::BuildRayTracingDebugMenu),
 				false,
 				FSlateIcon(FAppStyle::GetAppStyleSetName(), "EditorViewport.RayTracingDebugMode")
 			);

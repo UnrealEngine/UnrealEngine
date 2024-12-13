@@ -10,6 +10,8 @@
 #include "Framework/Commands/Commands.h"
 
 class FEditorViewportClient;
+class UToolMenu;
+struct FToolMenuSection;
 
 class UNREALED_API FRayTracingDebugVisualizationMenuCommands : public TCommands<FRayTracingDebugVisualizationMenuCommands>
 {
@@ -44,7 +46,10 @@ public:
 
 	TCommandConstIterator CreateCommandConstIterator() const;
 
+	UE_DEPRECATED(5.6, "Please use the version taking UToolMenu* as argument")
 	static void BuildVisualisationSubMenu(FMenuBuilder& Menu);
+
+	static void BuildVisualisationSubMenu(UToolMenu* InMenu);
 
 	virtual void RegisterCommands() override;
 
@@ -57,7 +62,11 @@ public:
 
 private:
 	void BuildCommandMap();
+
+	/** Remove this function when removing deprecated BuildVisualisationSubMenu(FMenuBuilder& Menu) */
 	bool AddCommandTypeToMenu(FMenuBuilder& Menu, const FVisualizationType Type) const;
+
+	bool AddCommandTypeToSection(FToolMenuSection& InSection, const FVisualizationType Type) const;
 
 	static void ChangeRayTracingDebugVisualizationMode(TWeakPtr<FEditorViewportClient> WeakClient, FName InName);
 	static bool IsRayTracingDebugVisualizationModeSelected(TWeakPtr<FEditorViewportClient> WeakClient, FName InName);
