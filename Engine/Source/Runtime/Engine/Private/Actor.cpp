@@ -77,7 +77,6 @@
 #include "WorldPartition/DataLayer/DataLayerManager.h"
 #include "WorldPartition/ContentBundle/ContentBundlePaths.h"
 #include "WorldPartition/ActorInstanceGuids.h"
-#include "UObject/RemoteObjectTransfer.h"
 
 DEFINE_LOG_CATEGORY(LogActor);
 
@@ -179,6 +178,7 @@ void AActor::InitializeDefaults()
 	PrimaryActorTick.bCanEverTick = false;
 	PrimaryActorTick.bStartWithTickEnabled = true;
 	PrimaryActorTick.bAllowTickBatching = true;
+	PrimaryActorTick.bRunTransactionally = true;
 	PrimaryActorTick.SetTickFunctionEnable(false); 
 	bAsyncPhysicsTickEnabled = false;
 
@@ -268,20 +268,6 @@ void AActor::InitializeDefaults()
 }
 
 void FActorTickFunction::ExecuteTick(float DeltaTime, enum ELevelTick TickType, ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent)
-{
-#if UE_WITH_REMOTE_OBJECT_HANDLE
-	auto ExecuteTickWork = [this, DeltaTime, TickType, CurrentThread, &MyCompletionGraphEvent]()
-	{
-		ExecuteActorTickImpl(DeltaTime, TickType, CurrentThread, MyCompletionGraphEvent);
-	};
-
-	UE::RemoteObject::Transfer::ExecuteTransactional(ExecuteTickWork);
-#else
-	ExecuteActorTickImpl(DeltaTime, TickType, CurrentThread, MyCompletionGraphEvent);
-#endif
-}
-
-void FActorTickFunction::ExecuteActorTickImpl(float DeltaTime, enum ELevelTick TickType, ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent)
 {
 	if (IsValid(Target))
 	{

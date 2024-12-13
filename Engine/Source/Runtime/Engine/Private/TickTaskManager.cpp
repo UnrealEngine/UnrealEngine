@@ -12,6 +12,7 @@
 #include "Async/ParallelFor.h"
 #include "Misc/TimeGuard.h"
 #include "Templates/UniquePtr.h"
+#include "UObject/RemoteObjectTransfer.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogTick, Log, All);
 
@@ -303,7 +304,26 @@ public:
 			SCOPE_TIME_GUARD_DELEGATE_MS(NameFunction, 4);
 #endif
 			LIGHTWEIGHT_TIME_GUARD_BEGIN(FTickFunctionTask, GTimeguardThresholdMS);
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+			auto ExecuteTickWork = [this, CurrentThread, &MyCompletionGraphEvent]()
+			{
+#endif
 			Target->ExecuteTick(Target->CalculateDeltaTime(Context.DeltaSeconds, Context.World), Context.TickType, CurrentThread, MyCompletionGraphEvent);
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+			};
+
+			if (Target->bRunTransactionally)
+			{
+				UE::RemoteObject::Transfer::ExecuteTransactional(ExecuteTickWork);
+			}
+			else
+			{
+				ExecuteTickWork();
+			}
+#endif
+
 			LIGHTWEIGHT_TIME_GUARD_END(FTickFunctionTask, Target->DiagnosticMessage());
 		}
 		Target->ClearTaskInformation();  // This is stale and a good time to clear it for safety

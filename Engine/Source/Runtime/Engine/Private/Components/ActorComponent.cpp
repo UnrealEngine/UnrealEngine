@@ -42,7 +42,6 @@
 #include "Materials/MaterialInterface.h"
 #include "ObjectCacheContext.h"
 #include "AutoRTFM/AutoRTFM.h"
-#include "UObject/RemoteObjectTransfer.h"
 #include "Streaming/AsyncRegisterLevelContext.h"
 
 #if WITH_EDITOR
@@ -555,6 +554,7 @@ UActorComponent::UActorComponent(const FObjectInitializer& ObjectInitializer /*=
 	PrimaryComponentTick.bStartWithTickEnabled = true;
 	PrimaryComponentTick.bCanEverTick = false;
 	PrimaryComponentTick.bAllowTickBatching = true;
+	PrimaryComponentTick.bRunTransactionally = true;
 	PrimaryComponentTick.SetTickFunctionEnable(false);
 
 	MarkedForEndOfFrameUpdateArrayIndex = INDEX_NONE;
@@ -1416,22 +1416,10 @@ void FActorComponentTickFunction::ExecuteTick(float DeltaTime, enum ELevelTick T
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FActorComponentTickFunction::ExecuteTick);
 
-#if UE_WITH_REMOTE_OBJECT_HANDLE
-	auto ExecuteTickWork = [this, DeltaTime, TickType, CurrentThread, &MyCompletionGraphEvent]()
-		{
-			ExecuteTickHelper(Target, Target->bTickInEditor, DeltaTime, TickType, [this, TickType](float DilatedTime)
-			{
-				Target->TickComponent(DilatedTime, TickType, this);
-			});
-		};
-
-	UE::RemoteObject::Transfer::ExecuteTransactional(ExecuteTickWork);
-#else
 	ExecuteTickHelper(Target, Target->bTickInEditor, DeltaTime, TickType, [this, TickType](float DilatedTime)
 	{
 		Target->TickComponent(DilatedTime, TickType, this);
 	});
-#endif
 }
 
 FString FActorComponentTickFunction::DiagnosticMessage()
