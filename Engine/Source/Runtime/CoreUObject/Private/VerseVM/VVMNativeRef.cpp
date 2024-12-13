@@ -21,16 +21,16 @@ namespace Verse
 DEFINE_DERIVED_VCPPCLASSINFO(VNativeRef);
 TGlobalTrivialEmergentTypePtr<&VNativeRef::StaticCppClassInfo> VNativeRef::GlobalTrivialEmergentType;
 
-VValue VNativeRef::Get(FAllocationContext Context)
+FOpResult VNativeRef::Get(FAllocationContext Context)
 {
+	V_DIE_UNLESS(Type == EType::FProperty);
+
 	if (UObject* Object = Base.Get().ExtractUObject())
 	{
-		V_DIE_UNLESS(Type == EType::FProperty);
 		return Get(Context, Object, UProperty);
 	}
 	else if (VNativeStruct* Struct = Base.Get().DynamicCast<VNativeStruct>())
 	{
-		V_DIE_UNLESS(Type == EType::FProperty);
 		return Get(Context, Struct->GetStruct(), UProperty);
 	}
 	else
@@ -39,7 +39,7 @@ VValue VNativeRef::Get(FAllocationContext Context)
 	}
 }
 
-VValue VNativeRef::Get(FAllocationContext Context, void* Container, FProperty* Property)
+FOpResult VNativeRef::Get(FAllocationContext Context, void* Container, FProperty* Property)
 {
 	if (FEnumProperty* EnumProperty = CastField<FEnumProperty>(Property))
 	{
@@ -48,7 +48,7 @@ VValue VNativeRef::Get(FAllocationContext Context, void* Container, FProperty* P
 		{
 			// Get value of EVerseTrue even though technically not necessary as it's always zero
 			EVerseTrue* NativeValue = EnumProperty->ContainerPtrToValuePtr<EVerseTrue>(Container);
-			return FNativeConverter::ToVValue(Context, *NativeValue);
+			V_RETURN(FNativeConverter::ToVValue(Context, *NativeValue));
 		}
 
 		// Convert integer value to corresponding VEnumerator cell
@@ -56,42 +56,42 @@ VValue VNativeRef::Get(FAllocationContext Context, void* Container, FProperty* P
 		VEnumeration* Enumeration = VerseEnum->Enumeration.Get();
 		V_DIE_UNLESS(EnumProperty->GetUnderlyingProperty()->IsA<FByteProperty>());
 		uint8* NativeValue = EnumProperty->ContainerPtrToValuePtr<uint8>(Container);
-		return Enumeration->GetEnumeratorChecked(*NativeValue);
+		V_RETURN(Enumeration->GetEnumeratorChecked(*NativeValue));
 	}
 	else if (FBoolProperty* LogicProperty = CastField<FBoolProperty>(Property))
 	{
 		bool* NativeValue = LogicProperty->ContainerPtrToValuePtr<bool>(Container);
-		return FNativeConverter::ToVValue(Context, *NativeValue);
+		V_RETURN(FNativeConverter::ToVValue(Context, *NativeValue));
 	}
 	else if (FInt64Property* IntProperty = CastField<FInt64Property>(Property))
 	{
 		int64* NativeValue = IntProperty->ContainerPtrToValuePtr<int64>(Container);
-		return FNativeConverter::ToVValue(Context, *NativeValue);
+		V_RETURN(FNativeConverter::ToVValue(Context, *NativeValue));
 	}
 	else if (FDoubleProperty* FloatProperty = CastField<FDoubleProperty>(Property))
 	{
 		double* NativeValue = FloatProperty->ContainerPtrToValuePtr<double>(Container);
-		return FNativeConverter::ToVValue(Context, *NativeValue);
+		V_RETURN(FNativeConverter::ToVValue(Context, *NativeValue));
 	}
 	else if (FByteProperty* CharProperty = CastField<FByteProperty>(Property))
 	{
 		UTF8CHAR* NativeValue = CharProperty->ContainerPtrToValuePtr<UTF8CHAR>(Container);
-		return FNativeConverter::ToVValue(Context, *NativeValue);
+		V_RETURN(FNativeConverter::ToVValue(Context, *NativeValue));
 	}
 	else if (FIntProperty* Char32Property = CastField<FIntProperty>(Property))
 	{
 		UTF32CHAR* NativeValue = Char32Property->ContainerPtrToValuePtr<UTF32CHAR>(Container);
-		return FNativeConverter::ToVValue(Context, *NativeValue);
+		V_RETURN(FNativeConverter::ToVValue(Context, *NativeValue));
 	}
 	else if (FClassProperty* TypeProperty = CastField<FClassProperty>(Property))
 	{
 		TSubclassOf<UObject>* NativeValue = TypeProperty->ContainerPtrToValuePtr<TSubclassOf<UObject>>(Container);
-		return FNativeConverter::ToVValue(Context, *NativeValue);
+		V_RETURN(FNativeConverter::ToVValue(Context, *NativeValue));
 	}
 	else if (FObjectProperty* ClassProperty = CastField<FObjectProperty>(Property))
 	{
 		TNonNullPtr<UObject>* NativeValue = ClassProperty->ContainerPtrToValuePtr<TNonNullPtr<UObject>>(Container);
-		return FNativeConverter::ToVValue(Context, NativeValue->Get());
+		V_RETURN(FNativeConverter::ToVValue(Context, NativeValue->Get()));
 	}
 	else if (FStructProperty* StructProperty = CastField<FStructProperty>(Property))
 	{
@@ -101,7 +101,7 @@ VValue VNativeRef::Get(FAllocationContext Context, void* Container, FProperty* P
 		{ // It's a native struct
 			VNativeStruct& Struct = VNativeStruct::NewUninitialized(Context, *UeStruct->EmergentType);
 			StructProperty->CopyCompleteValue(Struct.GetStruct(), NativeValue);
-			return Struct;
+			V_RETURN(Struct);
 		}
 		else
 		{ // It's a tuple
@@ -112,24 +112,29 @@ VValue VNativeRef::Get(FAllocationContext Context, void* Container, FProperty* P
 			}
 			TFieldIterator<FProperty> Iterator(UeStruct);
 			// We assume here that the element initializer gets invoked in ascending index order
-			return VArray::New(Context, NumElements, [Context, NativeValue, &Iterator](uint32 Index) {
-				VValue ElementValue = VNativeRef::Get(Context, NativeValue, *Iterator);
+			VArray& Array = VArray::New(Context, NumElements, [Context, NativeValue, &Iterator](uint32 Index) {
+				FOpResult TupleElem = VNativeRef::Get(Context, NativeValue, *Iterator);
 				++Iterator;
-				return ElementValue;
+				V_DIE_UNLESS(TupleElem.Kind == FOpResult::Return); // TODO(johnstiles): propagate exceptions here  #jira SOL-6023
+				return TupleElem.Value;
 			});
+			V_RETURN(Array);
 		}
 	}
 	else if (FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property))
 	{
 		FScriptArrayHelper_InContainer NativeValue(ArrayProperty, Container);
-		return VArray::New(Context, NativeValue.Num(), [Context, ArrayProperty, &NativeValue](uint32 Index) {
-			return VNativeRef::Get(Context, NativeValue.GetElementPtr(Index), ArrayProperty->Inner);
+		VArray& Array = VArray::New(Context, NativeValue.Num(), [Context, ArrayProperty, &NativeValue](uint32 Index) {
+			FOpResult ArrayElem = VNativeRef::Get(Context, NativeValue.GetElementPtr(Index), ArrayProperty->Inner);
+			V_DIE_UNLESS(ArrayElem.Kind == FOpResult::Return); // TODO(johnstiles): propagate exceptions here  #jira SOL-6023
+			return ArrayElem.Value;
 		});
+		V_RETURN(Array);
 	}
 	else if (FVerseStringProperty* StringProperty = CastField<FVerseStringProperty>(Property))
 	{
 		FNativeString* NativeValue = StringProperty->ContainerPtrToValuePtr<FNativeString>(Container);
-		return FNativeConverter::ToVValue(Context, *NativeValue);
+		V_RETURN(FNativeConverter::ToVValue(Context, *NativeValue));
 	}
 	else if (FMapProperty* MapProperty = CastField<FMapProperty>(Property))
 	{
@@ -140,23 +145,27 @@ VValue VNativeRef::Get(FAllocationContext Context, void* Container, FProperty* P
 		for (auto Pair = NativeValue.CreateIterator(); Pair; ++Pair)
 		{
 			void* Data = NativeValue.GetPairPtr(Pair);
-			VValue Key = VNativeRef::Get(Context, Data, MapProperty->KeyProp);
-			VValue Value = VNativeRef::Get(Context, Data, MapProperty->ValueProp);
-			Pairs.Push({Key, Value});
+			FOpResult EntryKey = VNativeRef::Get(Context, Data, MapProperty->KeyProp);
+			V_DIE_UNLESS(EntryKey.Kind == FOpResult::Return); // TODO(johnstiles): propagate exceptions here  #jira SOL-6023
+			FOpResult EntryValue = VNativeRef::Get(Context, Data, MapProperty->ValueProp);
+			V_DIE_UNLESS(EntryValue.Kind == FOpResult::Return); // TODO(johnstiles): propagate exceptions here  #jira SOL-6023
+			Pairs.Push({EntryKey.Value, EntryValue.Value});
 		}
 
-		return VMapBase::New<VMap>(Context, Pairs.Num(), [&Pairs](uint32 I) { return Pairs[I]; });
+		V_RETURN(VMapBase::New<VMap>(Context, Pairs.Num(), [&Pairs](uint32 I) { return Pairs[I]; }));
 	}
 	else if (FOptionalProperty* OptionProperty = CastField<FOptionalProperty>(Property))
 	{
 		void* NativeValue = OptionProperty->ContainerPtrToValuePtr<void>(Container);
 		if (OptionProperty->IsSet(NativeValue))
 		{
-			return VOption::New(Context, VNativeRef::Get(Context, NativeValue, OptionProperty->GetValueProperty()));
+			FOpResult Inner = VNativeRef::Get(Context, NativeValue, OptionProperty->GetValueProperty());
+			V_DIE_UNLESS(Inner.Kind == FOpResult::Return); // TODO(johnstiles): propagate exceptions here  #jira SOL-6023
+			V_RETURN(VOption::New(Context, Inner.Value));
 		}
 		else
 		{
-			return GlobalFalse();
+			V_RETURN(GlobalFalse());
 		}
 	}
 	else
@@ -426,7 +435,9 @@ FOpResult VNativeRef::Set(FAllocationContext Context, BaseType Base, void* Conta
 
 VValue VNativeRef::FreezeImpl(FAllocationContext Context)
 {
-	return Get(Context);
+	FOpResult Result = Get(Context);
+	V_DIE_UNLESS(Result.Kind == FOpResult::Return); // TODO(johnstiles): what does it mean to freeze an exception?  #jira SOL-6023
+	return Result.Value;
 }
 
 template <typename TVisitor>

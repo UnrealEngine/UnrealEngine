@@ -38,7 +38,11 @@ inline VValue VObject::LoadField(FAllocationContext Context, VEmergentType& Emer
 			return Value->Get(Context);
 		}
 		case EFieldType::FProperty:
-			return VNativeRef::Get(Context, GetData(CppClassInfo), Field->UProperty);
+		{
+			FOpResult Ref = VNativeRef::Get(Context, GetData(CppClassInfo), Field->UProperty);
+			V_DIE_UNLESS(Ref.Kind == FOpResult::Return); // TODO(johnstiles): propagate exceptions here  #jira SOL-6023
+			return Ref.Value;
+		}
 		case EFieldType::FPropertyVar:
 			return VNativeRef::New(Context, this->DynamicCast<VNativeStruct>(), Field->UProperty);
 		case EFieldType::FVerseProperty:
@@ -58,7 +62,7 @@ inline VValue VObject::LoadField(FAllocationContext Context, VEmergentType& Emer
 				// are pointing to functions, we don't want to overwrite that `Self` which was already previously-bound.
 				return Function->Bind(Context, *this);
 			}
-			else if (VNativeFunction* NativeFunction = FieldValue.DynamicCast<VNativeFunction>(); NativeFunction && !NativeFunction->HasSelf())
+			if (VNativeFunction* NativeFunction = FieldValue.DynamicCast<VNativeFunction>(); NativeFunction && !NativeFunction->HasSelf())
 			{
 				if (OutCacheCase)
 				{
@@ -66,14 +70,11 @@ inline VValue VObject::LoadField(FAllocationContext Context, VEmergentType& Emer
 				}
 				return NativeFunction->Bind(Context, *this);
 			}
-			else
+			if (OutCacheCase)
 			{
-				if (OutCacheCase)
-				{
-					*OutCacheCase = FCacheCase::Constant(&EmergentType, FieldValue);
-				}
-				return FieldValue;
+				*OutCacheCase = FCacheCase::Constant(&EmergentType, FieldValue);
 			}
+			return FieldValue;
 		}
 		default:
 			VERSE_UNREACHABLE();
