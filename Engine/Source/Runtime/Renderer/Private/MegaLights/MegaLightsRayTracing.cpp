@@ -75,7 +75,8 @@ static TAutoConsoleVariable<int32> CVarMegaLightsHardwareRayTracingEvaluateMater
 	0,
 	TEXT("Which mode to use for material evaluation to support alpha masked materials.\n")
 	TEXT("0 - Don't evaluate materials (default)\n")
-	TEXT("1 - Retrace to evaluate materials"),
+	TEXT("1 - Evaluate materials\n")
+	TEXT("2 - Evaluate materials in a separate pass (may be faster on certain platforms without dedicated ray tracing hardware)"),
 	ECVF_RenderThreadSafe | ECVF_Scalability
 );
 
@@ -278,6 +279,20 @@ namespace MegaLights
 		const FIntVector VolumeSampleBufferSize,
 		FRDGTextureRef VolumeLightSamples,
 		const FMegaLightsParameters& MegaLightsParameters);
+
+	enum class EMaterialMode : uint8
+	{
+		Disabled,
+		AHS,
+		RetraceAHS,
+
+		MAX
+	};
+
+	EMaterialMode GetMaterialMode()
+	{
+		return (EMaterialMode)FMath::Clamp(CVarMegaLightsHardwareRayTracingEvaluateMaterialMode.GetValueOnRenderThread(), 0, 2);
+	}
 };
 
 class FCompactLightSampleTracesCS : public FGlobalShader
@@ -754,10 +769,10 @@ IMPLEMENT_GLOBAL_SHADER(FVirtualShadowMapTraceLightSamplesCS, "/Engine/Private/M
 #if RHI_RAYTRACING
 void FDeferredShadingSceneRenderer::PrepareMegaLightsHardwareRayTracing(const FViewInfo& View, TArray<FRHIRayTracingShader*>& OutRayGenShaders)
 {
-	const bool bEvaluateMaterials = CVarMegaLightsHardwareRayTracingEvaluateMaterialMode.GetValueOnRenderThread() > 0;
+	const MegaLights::EMaterialMode MaterialMode = MegaLights::GetMaterialMode();
 	const bool bUseFarField = MegaLights::UseFarField(*View.Family); // #ml_todo: check if far field has any instances
 
-	if (MegaLights::UseHardwareRayTracing(*View.Family) && bEvaluateMaterials)
+	if (MegaLights::UseHardwareRayTracing(*View.Family) && MaterialMode != MegaLights::EMaterialMode::Disabled)
 	{
 		for (int32 HairVoxelTraces = 0; HairVoxelTraces < 2; ++HairVoxelTraces)
 		{
@@ -779,7 +794,7 @@ void FDeferredShadingSceneRenderer::PrepareMegaLightsHardwareRayTracing(const FV
 
 void FDeferredShadingSceneRenderer::PrepareMegaLightsHardwareRayTracingLumenMaterial(const FViewInfo& View, TArray<FRHIRayTracingShader*>& OutRayGenShaders)
 {
-	const bool bEvaluateMaterials = CVarMegaLightsHardwareRayTracingEvaluateMaterialMode.GetValueOnRenderThread() > 0;
+	const MegaLights::EMaterialMode MaterialMode = MegaLights::GetMaterialMode();
 	const bool bUseFarField = MegaLights::UseFarField(*View.Family); // #ml_todo: check if far field has any instances
 
 	if (MegaLights::UseHardwareRayTracing(*View.Family) && !MegaLights::UseInlineHardwareRayTracing(*View.Family))
@@ -789,7 +804,7 @@ void FDeferredShadingSceneRenderer::PrepareMegaLightsHardwareRayTracingLumenMate
 		{
 			FHardwareRayTraceLightSamplesRGS::FPermutationDomain PermutationVector;
 			PermutationVector.Set<FHardwareRayTraceLightSamplesRGS::FEvaluateMaterials>(false);
-			PermutationVector.Set<FHardwareRayTraceLightSamplesRGS::FSupportContinuation>(bEvaluateMaterials);
+			PermutationVector.Set<FHardwareRayTraceLightSamplesRGS::FSupportContinuation>(MaterialMode == MegaLights::EMaterialMode::RetraceAHS);
 			PermutationVector.Set<FHardwareRayTraceLightSamplesRGS::FEnableFarFieldTracing>(bUseFarField);
 			PermutationVector.Set<FHardwareRayTraceLightSamplesRGS::FAvoidSelfIntersectionsMode>(MegaLights::GetAvoidSelfIntersectionsMode());
 			PermutationVector.Set<FHardwareRayTraceLightSamplesRGS::FHairVoxelTraces>(HairVoxelTraces != 0);
@@ -1158,12 +1173,10 @@ void MegaLights::RayTraceLightSamples(
 		if (MegaLights::UseHardwareRayTracing(ViewFamily))
 		{
 #if RHI_RAYTRACING
-			const bool bEvaluateMaterials = CVarMegaLightsHardwareRayTracingEvaluateMaterialMode.GetValueOnRenderThread() > 0;
+			const EMaterialMode MaterialMode = MegaLights::GetMaterialMode();
 			const bool bUseFarField = MegaLights::UseFarField(*View.Family); // #ml_todo: check if far field has any instances
 
 			{
-				const bool bSupportContinuation = bEvaluateMaterials;
-
 				FHardwareRayTraceLightSamples::FParameters* PassParameters = GraphBuilder.AllocParameters<FHardwareRayTraceLightSamples::FParameters>();
 				MegaLights::SetHardwareRayTracingPassParameters(
 					View,
@@ -1176,8 +1189,8 @@ void MegaLights::RayTraceLightSamples(
 					PassParameters);
 
 				FHardwareRayTraceLightSamples::FPermutationDomain PermutationVector;
-				PermutationVector.Set<FHardwareRayTraceLightSamples::FEvaluateMaterials>(false);
-				PermutationVector.Set<FHardwareRayTraceLightSamples::FSupportContinuation>(bSupportContinuation);
+				PermutationVector.Set<FHardwareRayTraceLightSamples::FEvaluateMaterials>(MaterialMode == EMaterialMode::AHS);
+				PermutationVector.Set<FHardwareRayTraceLightSamples::FSupportContinuation>(MaterialMode == EMaterialMode::RetraceAHS);
 				PermutationVector.Set<FHardwareRayTraceLightSamples::FEnableFarFieldTracing>(bUseFarField);
 				PermutationVector.Set<FHardwareRayTraceLightSamples::FAvoidSelfIntersectionsMode>(MegaLights::GetAvoidSelfIntersectionsMode());
 				PermutationVector.Set<FHardwareRayTraceLightSamples::FHairVoxelTraces>(bHairVoxelTraces);
@@ -1206,7 +1219,7 @@ void MegaLights::RayTraceLightSamples(
 						PassParameters,
 						PassParameters->CompactedTraceParameters.IndirectArgs,
 						(int32)MegaLights::ECompactedTraceIndirectArgs::NumTraces,
-						/*bUseMinimalPayload*/ true,
+						/*bUseMinimalPayload*/ MaterialMode != EMaterialMode::AHS,
 						ERDGPassFlags::Compute);
 				}
 			}
@@ -1255,7 +1268,7 @@ void MegaLights::RayTraceLightSamples(
 				}
 			}
 
-			if (bEvaluateMaterials)
+			if (MaterialMode == EMaterialMode::RetraceAHS)
 			{
 				FCompactedTraceParameters RetraceCompactedTraceParameters = MegaLights::CompactMegaLightsTraces(
 					View,
