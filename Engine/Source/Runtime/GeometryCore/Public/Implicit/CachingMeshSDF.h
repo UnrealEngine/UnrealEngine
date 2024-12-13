@@ -156,7 +156,7 @@ public:
 		int NJ = (int)((max.Y - GridOrigin.Y) / CellSize) + 1;
 		int NK = (int)((max.Z - GridOrigin.Z) / CellSize) + 1;
 
-		UpperBoundDistance = (float)((NI + NJ + NK) * CellSize);
+		UpperBoundDistance = ((float)(NI + NJ + NK) * CellSize);
 		Grid = FDenseGrid3f(NI, NJ, NK, UpperBoundDistance);
 
 		MaxDistQueryDist = MaxOffsetDistance + (2 * CellSize * FMathf::Sqrt2);

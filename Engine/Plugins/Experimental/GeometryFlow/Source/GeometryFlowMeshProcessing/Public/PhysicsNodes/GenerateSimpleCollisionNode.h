@@ -70,7 +70,7 @@ struct GEOMETRYFLOWMESHPROCESSING_API FGenerateSweptHullSettings
 	EGeometryFlow_ProjectedHullAxisMode SweepAxis = EGeometryFlow_ProjectedHullAxisMode::SmallestVolume;
 	
 	UPROPERTY(EditAnywhere, Category = "Geometry Flow")
-	float HullTolerance = 0.1;
+	float HullTolerance = 0.1f;
 };
 
 USTRUCT()

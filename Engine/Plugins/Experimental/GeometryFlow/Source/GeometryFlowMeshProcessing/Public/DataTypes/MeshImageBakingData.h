@@ -28,7 +28,7 @@ struct GEOMETRYFLOWMESHPROCESSING_API FMeshMakeBakingCacheSettings
 	int32 UVLayer = 0;
 
 	UPROPERTY(EditAnywhere, Category = "Geometry Flow")
-	float Thickness = 0.1;
+	float Thickness = 0.1f;
 
 };
 

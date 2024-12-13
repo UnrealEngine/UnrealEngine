@@ -87,7 +87,7 @@ public:
 			return;
 		}
 
-		float fBufferWidth = BufferCells * (float)CellSize;
+		float fBufferWidth = (float)BufferCells * (float)CellSize;
 		GridOrigin = (FVector3f)bounds.Min - fBufferWidth * FVector3f::One();
 		FVector3f max = (FVector3f)bounds.Max + fBufferWidth * FVector3f::One();
 		int ni = (int)((max.X - GridOrigin.X) / (float)CellSize) + 1;
