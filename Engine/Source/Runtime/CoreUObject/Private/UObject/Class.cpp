@@ -1595,7 +1595,7 @@ void UStruct::SerializeVersionedTaggedProperties(FStructuredArchive::FSlot Slot,
 					}
 					if (!ControlContext.OverriddenProperties)
 					{
-						ControlContext.OverriddenProperties = FOverridableManager::Get().SetOverriddenProperties(*(UObject*)Data, Operation, /*bNeedsSubobjectTemplateInstantiation*/true);
+						ControlContext.OverriddenProperties = FOverridableManager::Get().RestoreOverrideOperation((UObject*)Data, Operation, /*bNeedsSubobjectTemplateInstantiation*/true);
 					}
 					else
 					{
@@ -1807,15 +1807,7 @@ void UStruct::SerializeVersionedTaggedProperties(FStructuredArchive::FSlot Slot,
 						{
 							if (FOverriddenPropertySet* OverriddenProperties = FOverridableSerializationLogic::GetOverriddenProperties())
 							{
-								// No need to restore none operations
-								if (Tag.OverrideOperation != EOverriddenPropertyOperation::None)
-								{
-									// Prevent marking as replaced the properties that are always overridden
-									if (Tag.OverrideOperation != EOverriddenPropertyOperation::Replace || !Property->HasAnyPropertyFlags(CPF_ExperimentalAlwaysOverriden))
-									{
-										OverriddenProperties->SetOverriddenPropertyOperation(Tag.OverrideOperation, UnderlyingArchive.GetSerializedPropertyChain(), Property);
-									}
-								}
+								OverriddenProperties->RestoreOverriddenPropertyOperation(Tag.OverrideOperation, UnderlyingArchive.GetSerializedPropertyChain(), Property);
 							}
 						}
 

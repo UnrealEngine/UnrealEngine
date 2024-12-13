@@ -1742,7 +1742,7 @@ const TCHAR* FProperty::ImportSingleProperty( const TCHAR* Str, void* DestData, 
 			{
 				checkf(Path, TEXT("Expecting a path"));
 				FArchiveSerializedPropertyChain Chain = Path->ToSerializedPropertyChain();
-				OverriddenProperties->SetOverriddenPropertyOperation(Operation.GetValue(), &Chain, /*Property*/nullptr);
+				OverriddenProperties->RestoreOverriddenPropertyOperation(Operation.GetValue(), &Chain, /*Property*/nullptr);
 			}
 		}
 
@@ -2013,8 +2013,7 @@ const TCHAR* FProperty::ImportSingleProperty( const TCHAR* Str, void* DestData, 
 									if (FOverriddenPropertyNode* ArrayOverriddenPropertyNode = OverriddenProperties ? OverriddenProperties->SetOverriddenPropertyOperation(EOverriddenPropertyOperation::Modified, &Chain, /*Property*/nullptr) : nullptr)
 									{
 										// Rebuild the overridden info
-										const FOverriddenPropertyNodeID RemovedSubObjectID(*RemovedSubObject);
-										OverriddenProperties->SetSubPropertyOperation(EOverriddenPropertyOperation::Remove, *ArrayOverriddenPropertyNode, RemovedSubObjectID);
+										OverriddenProperties->SetSubObjectOperation(EOverriddenPropertyOperation::Remove, *ArrayOverriddenPropertyNode, RemovedSubObject);
 									}
 								}
 							}
@@ -2060,8 +2059,7 @@ const TCHAR* FProperty::ImportSingleProperty( const TCHAR* Str, void* DestData, 
 										if (FOverriddenPropertyNode* ArrayOverriddenPropertyNode = OverriddenProperties ? OverriddenProperties->SetOverriddenPropertyOperation(EOverriddenPropertyOperation::Modified, &Chain, /*Property*/nullptr) : nullptr)
 										{
 											// Rebuild the overridden info
-											const FOverriddenPropertyNodeID AddedSubObjectID(*AddedSubObject);
-											OverriddenProperties->SetSubPropertyOperation(EOverriddenPropertyOperation::Add, *ArrayOverriddenPropertyNode, AddedSubObjectID);
+											OverriddenProperties->SetSubObjectOperation(EOverriddenPropertyOperation::Add, *ArrayOverriddenPropertyNode, AddedSubObject);
 										}
 									}
 								}

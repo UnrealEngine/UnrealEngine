@@ -159,12 +159,13 @@ public:
 	COREUOBJECT_API const FOverriddenPropertySet* GetOverriddenProperties(const UObject& Object);
 
 	/**
-	 * Set the override operation on this object and it will enable it if it wasn't already enabled
+	 * Restore the override operation from a saved state on this object, and it will enable it if it wasn't already enabled
+	 * @note: It will not restore a Modified state has this will be done automatically when sub properties overrides are restored
 	 * @param Object to set the override operation on
 	 * @param Operation the override operation to set on the object
 	 * @param bNeedsSubobjectTemplateInstantiation set to true if it will need a sub object template instantiation during postload, false will not do it.
 	 * @return the overridden properties of the object */
-	COREUOBJECT_API FOverriddenPropertySet* SetOverriddenProperties(UObject& Object, EOverriddenPropertyOperation Operation, const bool bNeedsSubobjectTemplateInstantiation);
+	COREUOBJECT_API FOverriddenPropertySet* RestoreOverrideOperation(TNotNull<UObject*> Object, EOverriddenPropertyOperation Operation, const bool bNeedsSubobjectTemplateInstantiation);
 
 	/**
 	 * Retrieve the overridden state for the specified object

@@ -5387,7 +5387,7 @@ void FCustomizableTextObjectFactory::ProcessBuffer(UObject* InParent, EObjectFla
 				{
 					if (OverriddenOperation.IsSet())
 					{
-						FOverridableManager::Get().SetOverriddenProperties(*CreatedObject, OverriddenOperation.GetValue(), /*bNeedsSubObjectTemplateInstantiation*/true);
+						FOverridableManager::Get().RestoreOverrideOperation(CreatedObject, OverriddenOperation.GetValue(), /*bNeedsSubObjectTemplateInstantiation*/true);
 					}
 					else
 					{

@@ -725,7 +725,7 @@ static const TCHAR* ImportProperties(
 				{
 					if (OverriddenOperation.IsSet())
 					{
-						FOverridableManager::Get().SetOverriddenProperties(*ComponentTemplate, OverriddenOperation.GetValue(), /*bNeedsSubObjectTemplateInstantiation*/true);
+						FOverridableManager::Get().RestoreOverrideOperation(ComponentTemplate, OverriddenOperation.GetValue(), /*bNeedsSubObjectTemplateInstantiation*/true);
 					}
 					else
 					{
@@ -1342,7 +1342,7 @@ static const TCHAR* ImportCreateSubObjectsStep(
 				{
 					if (OverriddenOperation.IsSet())
 					{
-						FOverridableManager::Get().SetOverriddenProperties(*ComponentTemplate, OverriddenOperation.GetValue(), /*bNeedsSubObjectTemplateInstantiation*/true);
+						FOverridableManager::Get().RestoreOverrideOperation(ComponentTemplate, OverriddenOperation.GetValue(), /*bNeedsSubObjectTemplateInstantiation*/true);
 					}
 					else
 					{

@@ -357,6 +357,15 @@ public:
 	FOverriddenPropertyNode* SetOverriddenPropertyOperation(EOverriddenPropertyOperation Operation, const FArchiveSerializedPropertyChain* CurrentPropertyChain, FProperty* Property);
 
 	/**
+	 * Restore the overridable operation of the current property from the serialized property chain and the specified property
+	 * @note: This will not restore modified state, has restoring sub properties will do it anyway. 
+	 * @param Operation to set for this property
+	 * @param CurrentPropertyChain leading to the property being serialized if any, null or empty it will return the node of the object itself
+	 * @param Property being serialized if any, if null it will fallback on the last property of the chain
+	 * @return the node containing the information of the overridden property */
+	FOverriddenPropertyNode* RestoreOverriddenPropertyOperation(EOverriddenPropertyOperation Operation, const FArchiveSerializedPropertyChain* CurrentPropertyChain, FProperty* Property);
+
+	/**
 	 * Retrieve the overridden property node from the serialized property chain
 	 * @param CurrentPropertyChain leading to the property being serialized if any, null or empty it will return the node of the object itself
 	 * @return the node containing the information of the overridden property */
@@ -377,6 +386,13 @@ public:
 	FOverriddenPropertyNode* SetSubPropertyOperation(EOverriddenPropertyOperation Operation, FOverriddenPropertyNode& Node, FOverriddenPropertyNodeID NodeID);
 
 	/**
+	 * Set the overridable operation of a sub object of the specified node.
+	 * @param Operation to set for this property
+	 * @param Node from where the sub property is owned by
+	 * @param SubObject of the operation
+	 * @return the node to the sub property */
+	FOverriddenPropertyNode* SetSubObjectOperation(EOverriddenPropertyOperation Operation, FOverriddenPropertyNode& Node, TNotNull<UObject*> SubObject);
+	/**
 	 * Check if this is an overridden property set of a CDO and that this property is owned by the class of this CDO
 	 * NOTE: this is used to know if a property should be serialized to keep its default CDO value.
 	 * @param Property 
@@ -388,6 +404,12 @@ public:
 	 * Resets all overrides of the object */
 	void Reset();
 	void HandleObjectsReInstantiated(const TMap<UObject*, UObject*>& Map);
+
+	/* return whether this object is considered added or not */
+	bool WasAdded() const
+	{
+		return bWasAdded;
+	}
 
 protected:
 
@@ -403,10 +425,12 @@ protected:
 
 	void RemoveOverriddenSubProperties(FOverriddenPropertyNode& PropertyIterator);
 
-
 private:
 	UPROPERTY()
 	TObjectPtr<UObject> Owner = nullptr;
+
+	UPROPERTY()
+	bool bWasAdded = false;
 
 	UPROPERTY()
 	TSet<FOverriddenPropertyNode> OverriddenPropertyNodes;

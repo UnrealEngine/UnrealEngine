@@ -107,10 +107,18 @@ const FOverriddenPropertySet* FOverridableManager::GetOverriddenProperties(const
 #endif // WITH_EDITORONLY_DATA
 }
 
-FOverriddenPropertySet* FOverridableManager::SetOverriddenProperties(UObject& Object, EOverriddenPropertyOperation Operation, const bool bNeedsSubobjectTemplateInstantiation)
+
+FOverriddenPropertySet* FOverridableManager::RestoreOverrideOperation(TNotNull<UObject*> Object, EOverriddenPropertyOperation Operation, const bool bNeedsSubobjectTemplateInstantiation)
 {
+	// When sub property overrides are going to be restored, it will turn this object back to modified, so let's not restore that operation.
+	// This allows cleanup of the modified state if we endup not overriding any sub properties
+	if (Operation == EOverriddenPropertyOperation::Modified)
+	{
+		Operation = EOverriddenPropertyOperation::None;
+	}
+
 #if WITH_EDITORONLY_DATA
-	FOverriddenPropertySet& ObjectOverriddenProperties = OverriddenObjectAnnotations.FindOrAdd(Object);
+	FOverriddenPropertySet& ObjectOverriddenProperties = OverriddenObjectAnnotations.FindOrAdd(*Object);
 	ObjectOverriddenProperties.Reset();
 	ObjectOverriddenProperties.SetOverriddenPropertyOperation(Operation, /*CurrentPropertyChain*/nullptr, /*Property*/nullptr);
 	ObjectOverriddenProperties.bNeedsSubobjectTemplateInstantiation = bNeedsSubobjectTemplateInstantiation;
@@ -118,11 +126,11 @@ FOverriddenPropertySet* FOverridableManager::SetOverriddenProperties(UObject& Ob
 #else
 	if (bNeedsSubobjectTemplateInstantiation)
 	{
-		NeedsSubobjectTemplateInstantiation.Set(&Object);
+		NeedsSubobjectTemplateInstantiation.Set(Object);
 	}
 	else
 	{
-		NeedsSubobjectTemplateInstantiation.Clear(&Object);
+		NeedsSubobjectTemplateInstantiation.Clear(Object);
 	}
 	return nullptr;
 #endif // WITH_EDITORONLY_DATA
@@ -134,32 +142,65 @@ EOverriddenState FOverridableManager::GetOverriddenState(UObject& Object)
 #if WITH_EDITORONLY_DATA
 	if(const FOverriddenPropertySet* OverriddenProperties = GetOverriddenProperties(Object))
 	{
-		// Consider any object that its template is a CDO as added.
-		if (UObject* Archetype = Object.GetArchetype())
+		// Transient should not affect the overridden state
+		if (Object.HasAnyFlags(RF_Transient))
 		{
-			if (Archetype->HasAnyFlags(RF_ClassDefaultObject))
-			{
-				return EOverriddenState::Added;
-			}
+			return EOverriddenState::NoOverrides;
+		}
+
+		// Looking if the Archetype of the object was a CDO is not working in the case of a delete and readd.
+		// So now we explicitly use the bWasAdded to remember if an object was added.
+		if (OverriddenProperties->WasAdded())
+		{
+			return EOverriddenState::Added;
 		}
 
 		const EOverriddenPropertyOperation Operation = OverriddenProperties->GetOverriddenPropertyOperation((FArchiveSerializedPropertyChain*)nullptr, (FProperty*)nullptr);
-		if (Operation != EOverriddenPropertyOperation::None)
+		switch (Operation)
 		{
-			return Operation == EOverriddenPropertyOperation::Replace ? EOverriddenState::AllOverridden : EOverriddenState::HasOverrides;
+			case EOverriddenPropertyOperation::Replace:
+				return EOverriddenState::AllOverridden;
+			case EOverriddenPropertyOperation::Modified:
+				return EOverriddenState::HasOverrides;
+			case EOverriddenPropertyOperation::None:
+				break;
+			default:
+				checkf(false, TEXT("Unsupported operation(%s) on object(%p:%s)"), *GetOverriddenOperationString(Operation), &Object, *Object.GetName());
 		}
 
-		// Need to check subobjects to 
-		TArray<UObject*> InstancedSubObjects;
-		constexpr bool bIncludeNestedObjects = false;
-		GetObjectsWithOuter(&Object, InstancedSubObjects, bIncludeNestedObjects);
-		for (UObject* InstancedSubObject : InstancedSubObjects)
+		auto GetSubObjectState = [this](UObject& Object, auto& Recurse) -> EOverriddenState
 		{
-			checkf(InstancedSubObject, TEXT("Expecting non null SubObjects"));
-			if (GetOverriddenState(*InstancedSubObject) != EOverriddenState::NoOverrides)
+			// Need to check subobjects
+			for (TPropertyValueIterator<FObjectProperty> ObjPropIt(Object.GetClass(), &Object); ObjPropIt; ++ObjPropIt)
 			{
-				return EOverriddenState::HasOverrides;
+				if (UObject* InstancedSubObject = ObjPropIt.Key()->GetObjectPropertyValue(ObjPropIt.Value()))
+				{
+					if (InstancedSubObject->IsIn(&Object))
+					{
+						if (const FOverriddenPropertySet* OverriddenProperties = GetOverriddenProperties(*InstancedSubObject))
+						{
+							const EOverriddenPropertyOperation Operation = OverriddenProperties->GetOverriddenPropertyOperation((FArchiveSerializedPropertyChain*)nullptr, (FProperty*)nullptr);
+							if (Operation != EOverriddenPropertyOperation::None)
+							{
+								return EOverriddenState::HasOverrides;
+							}
+
+							if (Recurse(*InstancedSubObject, Recurse) != EOverriddenState::NoOverrides)
+							{
+								return EOverriddenState::HasOverrides;
+							}
+						}
+					}
+				}
 			}
+
+			return EOverriddenState::NoOverrides;
+		};
+
+		EOverriddenState SubObjectState = GetSubObjectState(Object, GetSubObjectState);
+		if (SubObjectState != EOverriddenState::NoOverrides)
+		{
+			return SubObjectState;
 		}
 	}
 #endif // WITH_EDITORONLY_DATA
@@ -190,6 +231,9 @@ void FOverridableManager::OverrideInstancedSubObject(const UObject& Object, UObj
 void FOverridableManager::PropagateOverrideToInstancedSubObjects(UObject& Object)
 {
 #if WITH_EDITORONLY_DATA
+	// Do not use TPropertyValueIterator<FObjectProperty> to be consistent with PropagateClearOverridesToInstancedSubObjects
+	// which cannot use TPropertyValueIterator<FObjectProperty> because the object might not have 
+	// the object class setup correctly when this is called from PostInit
 	TArray<UObject*> InstancedSubObjects;
 	constexpr bool bIncludeNestedObjects = false;
 	GetObjectsWithOuter(&Object, InstancedSubObjects, bIncludeNestedObjects);
@@ -286,6 +330,9 @@ void FOverridableManager::ClearInstancedSubObjectOverrides(const UObject& Object
 void FOverridableManager::PropagateClearOverridesToInstancedSubObjects(UObject& Object)
 {
 #if WITH_EDITORONLY_DATA
+	// Cannot use TPropertyValueIterator<FObjectProperty> here because the object might not have 
+	// the object class setup correctly when this is called from PostInit.
+	// @todo: need to figure out why this is a problem. Maybe we should not even this method during PostInit.
 	TArray<UObject*> InstancedSubObjects;
 	constexpr bool bIncludeNestedObjects = false;
 	GetObjectsWithOuter(&Object, InstancedSubObjects, bIncludeNestedObjects);
@@ -312,7 +359,7 @@ void FOverridableManager::SerializeOverriddenProperties(UObject& Object, FStruct
 
 		if (ArchiveState.IsLoading())
 		{
-			OverriddenProperties = SetOverriddenProperties(Object, Operation, /*bNeedsSubobjectTemplateInstantiation*/false);
+			OverriddenProperties = RestoreOverrideOperation(&Object, Operation, /*bNeedsSubobjectTemplateInstantiation*/false);
 			checkf(OverriddenProperties, TEXT("Expecting a overridden property set returned"));
 		}
 
