@@ -166,6 +166,9 @@ public:
     /** Returns a decorated name for this function that includes its signature, for use in overloading. */
     CUTF8String GetDecoratedName(uint16_t StrFlags = uint16_t(EFunctionStringFlag::Overload_)) const;
 
+    /* Returns the qualifier in canonical form */
+    CUTF8String GetQualifier() const;
+
     void MarkCoercion() { _bCoercion = true; }
 
     bool IsCoercion() const { return _bCoercion; }

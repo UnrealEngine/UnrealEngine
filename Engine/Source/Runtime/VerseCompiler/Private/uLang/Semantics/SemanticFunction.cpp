@@ -215,6 +215,11 @@ CUTF8String CFunction::GetDecoratedName(uint16_t StrFlags) const
     return Builder.MoveToString();
 }
 
+CUTF8String CFunction::GetQualifier() const
+{
+    return _EnclosingScope.GetScopePath('/', CScope::EPathMode::PrefixSeparator);
+}
+
 bool CFunction::HasImplementation() const
 {
     return GetBodyIr() || IsNative();
