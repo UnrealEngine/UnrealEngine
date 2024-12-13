@@ -12,16 +12,11 @@ public class TraceLog : ModuleRules
 
 		bRequiresImplementModule = false;
 
-		if (Target.bBuildEditor && Target.bUseAutoRTFMCompiler)
+		PublicIncludePathModuleNames.Add("Core");
+
+		if (Target.bBuildEditor)
 		{
-			// Surgical hack to temporarily allow Tracelog to build with AutoRTFM
-			// while the AutoRTFM team is working on a proper solution
-			PublicDependencyModuleNames.Add("Core");
-			CircularlyReferencedDependentModules.Add("Core");
-		}
-		else
-		{
-			PublicIncludePathModuleNames.Add("Core");
+			bDisableAutoRTFMInstrumentation = true;
 		}
 
 		PrivateDefinitions.Add("SUPPRESS_PER_MODULE_INLINE_FILE"); // This module does not use core's standard operator new/delete overloads
