@@ -492,6 +492,7 @@ TSharedRef<SWidget> UCommonRichTextBlock::RebuildWidget()
 	MyTextScroller =
 		SNew(STextScroller)
 		.ScrollOptions(TextScrollStyle->ToScrollOptions())
+		.ScrollOrientation(ScrollOrientation)
 		[
 			Super::RebuildWidget()
 		];

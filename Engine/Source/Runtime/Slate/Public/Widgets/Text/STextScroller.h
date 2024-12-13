@@ -30,11 +30,14 @@ class STextScroller : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(STextScroller)
+		: _ScrollOrientation(Orient_Horizontal)
 	{
 		_Clipping = EWidgetClipping::OnDemand;
 	}
 		/** Options to apply when scrolling the text */
 		SLATE_ARGUMENT(FTextScrollerOptions, ScrollOptions)
+		/** Orientation this text will scroll if needed */
+		SLATE_ARGUMENT(EOrientation, ScrollOrientation)
 		/** Slot for the text widget to be scrolled */
 		SLATE_DEFAULT_SLOT(FArguments, Content)
 	SLATE_END_ARGS()
@@ -84,4 +87,5 @@ private:
 	TSharedPtr<FActiveTimerHandle> ActiveTimerHandle;
 
 	FTextScrollerOptions ScrollOptions;
+	EOrientation ScrollOrientation = Orient_Horizontal;
 };
