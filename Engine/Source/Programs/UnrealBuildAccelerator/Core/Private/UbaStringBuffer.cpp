@@ -253,12 +253,12 @@ namespace uba
 		return *this;
 	}
 
-	StringBufferBase& StringBufferBase::Prepend(const StringView& view)
+	StringBufferBase& StringBufferBase::Prepend(const StringView& view, u32 overwriteCount)
 	{
-		UBA_ASSERT(count + view.count < capacity);
-		memmove(data+view.count, data, (count+1)*sizeof(tchar));
+		UBA_ASSERT(count + view.count - overwriteCount < capacity);
+		memmove(data+view.count - overwriteCount, data, (count+1)*sizeof(tchar));
 		memcpy(data, view.data, view.count*sizeof(tchar));
-		count += view.count;
+		count += view.count - overwriteCount;
 		return *this;
 	}
 

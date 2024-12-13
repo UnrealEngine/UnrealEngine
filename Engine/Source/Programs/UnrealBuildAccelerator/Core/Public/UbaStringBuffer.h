@@ -36,7 +36,7 @@ namespace uba
 		StringBufferBase& AppendHex(u64 v);
 		StringBufferBase& AppendValue(u64 v);
 		StringBufferBase& Append(const tchar* format, va_list& args);
-		StringBufferBase& Prepend(const StringView& view);
+		StringBufferBase& Prepend(const StringView& view, u32 overwriteCount = 0);
 		StringBufferBase& Resize(u64 newSize);
 		StringBufferBase& Clear();
 

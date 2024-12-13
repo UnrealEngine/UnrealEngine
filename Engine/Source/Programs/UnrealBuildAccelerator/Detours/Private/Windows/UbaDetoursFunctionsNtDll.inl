@@ -1497,13 +1497,70 @@ NTSTATUS Detoured_NtQueryObject(HANDLE Handle, OBJECT_INFORMATION_CLASS ObjectIn
 {
 	DETOURED_CALL(NtQueryObject);
 
+	HANDLE trueHandle = Handle;
+
 	// This can be other things than FILES.. Is used by GetHandleInformation
 	if (isDetouredHandle(Handle))
 	{
-		Handle = asDetouredHandle(Handle).trueHandle;
-		UBA_ASSERTF(Handle != INVALID_HANDLE_VALUE, L"NtQueryObject");
+		DetouredHandle& dh = asDetouredHandle(Handle);
+		trueHandle = dh.trueHandle;
+
+		if (trueHandle == INVALID_HANDLE_VALUE)
+		{
+			if (ObjectInformationClass == 1) // ObjectNameInformation
+			{
+				auto fo = dh.fileObject;
+				UBA_ASSERT(fo);
+				auto& fi = *fo->fileInfo;
+				UBA_ASSERT(fi.originalName);
+				const wchar_t* fileName = fi.originalName;
+
+				StringBuffer<> fixedPath;
+				FixPath(fileName, g_virtualWorkingDir.data, g_virtualWorkingDir.count, fixedPath);
+
+				StringBuffer<> buffer;
+
+				g_directoryTable.GetFinalPath(buffer, fixedPath.data);
+				VirtualizePath(buffer);
+
+				if (g_runningRemote || buffer[0] != fixedPath[0])
+				{
+					// It was remote or virtualized.. let's make up device drive.
+					// TODO: Maybe we need to replicate device drive names to remotes
+					buffer.Prepend(AsView(L"\\Device\\HarddiskVolume100"), 2);
+				}
+				else
+				{
+					wchar_t drive[3] = { buffer[0], ':', 0};
+					wchar_t device[256];
+					DWORD deviceLen = QueryDosDeviceW(drive, device, sizeof(device));
+					UBA_ASSERT(deviceLen);
+					buffer.Prepend(StringView(device, deviceLen), 2);
+				}
+
+				u64 bufferSize = (buffer.count+1)*sizeof(tchar);
+				u64 totalSize = sizeof(UNICODE_STRING) + bufferSize;
+
+				if (ObjectInformationLength < totalSize)
+				{
+					DEBUG_LOG_DETOURED(L"NtQueryObject", L"(ObjectNameInformation) %s -> STATUS_BUFFER_OVERFLOW", HandleToName(Handle));
+					return STATUS_BUFFER_OVERFLOW;
+				}
+				auto& ustr = *(PUNICODE_STRING)ObjectInformation;
+				ustr.Length = u16(bufferSize - sizeof(tchar));
+				ustr.MaximumLength = u16(bufferSize);
+				ustr.Buffer = (wchar_t*)((&ustr) + 1);
+				memcpy(ustr.Buffer, buffer.data, bufferSize);
+				*ReturnLength = (ULONG)totalSize;
+
+				DEBUG_LOG_DETOURED(L"NtQueryObject", L"(ObjectNameInformation) %llu -> Success (%s)", uintptr_t(Handle), buffer.data);
+				return STATUS_SUCCESS;
+			}
+
+			UBA_ASSERTF(false, L"NtQueryObject NOT_IMPLEMENTED (class %i) (%s)", ObjectInformationClass, HandleToName(Handle));
+		}
 	}
-	auto res = True_NtQueryObject(Handle, ObjectInformationClass, ObjectInformation, ObjectInformationLength, ReturnLength);
+	auto res = True_NtQueryObject(trueHandle, ObjectInformationClass, ObjectInformation, ObjectInformationLength, ReturnLength);
 	DEBUG_LOG_TRUE(L"NtQueryObject", L"(%i) %llu -> %ls", ObjectInformationClass, uintptr_t(Handle), ToString(res).data);
 	return res;
 }

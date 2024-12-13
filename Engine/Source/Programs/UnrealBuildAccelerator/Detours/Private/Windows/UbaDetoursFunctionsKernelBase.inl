@@ -791,7 +791,21 @@ DWORD Detoured_GetFileSizeEx(HANDLE hFile, PLARGE_INTEGER lpFileSize)
 		}
 
 		trueHandle = dh.trueHandle;
-		UBA_ASSERT(trueHandle != INVALID_HANDLE_VALUE);
+		
+		if (trueHandle == INVALID_HANDLE_VALUE)
+		{
+			u32 entryOffset = dh.dirTableOffset;
+			if (entryOffset != ~u32(0))
+			{
+				DirectoryTable::EntryInformation entryInfo;
+				g_directoryTable.GetEntryInformation(entryInfo, entryOffset);
+				*lpFileSize = ToLargeInteger(entryInfo.size);
+				SetLastError(ERROR_SUCCESS);
+				DEBUG_LOG_DETOURED(L"GetFileSizeEx", L"%llu (%ls) (Size:%llu) -> 1", uintptr_t(hFile), HandleToName(hFile), entryInfo.size);
+				return 1;
+			}
+			UBA_ASSERTF(false, L"GetFileSizeEx (%s)", HandleToName(hFile));
+		}
 	}
 	DEBUG_LOG_TRUE(L"GetFileSizeEx", L"%llu (%ls)", uintptr_t(hFile), HandleToName(hFile));
 	return True_GetFileSizeEx(trueHandle, lpFileSize); // This ends up in Detoured_NtQueryInformationFile
