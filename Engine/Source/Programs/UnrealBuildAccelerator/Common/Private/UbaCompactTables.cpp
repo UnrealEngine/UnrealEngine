@@ -5,8 +5,8 @@
 
 namespace uba
 {
-	static constexpr u32 PathTableMaxSize = 20*1024*1024; // Max size for string memory
-	static constexpr u32 CasKeyTableMaxSize = 64*1024*1024;
+	static constexpr u32 PathTableMaxSize = 128*1024*1024; // Max size for string memory
+	static constexpr u32 CasKeyTableMaxSize = 256*1024*1024;
 	static constexpr u32 CasKeyLookupInitialCount = 1024;
 	static constexpr u32 CasKeyArrayMaxSize = 16;
 
