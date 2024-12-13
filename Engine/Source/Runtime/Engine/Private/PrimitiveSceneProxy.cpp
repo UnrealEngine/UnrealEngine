@@ -1716,11 +1716,11 @@ bool FPrimitiveSceneProxy::IsShadowCast(const FSceneView* View) const
 		{
 			return false;
 		}
-	}
 
-	if (View->bIsSceneCapture && IsHiddenInSceneCapture())
-	{
-		return false;
+		if (View->bIsSceneCapture && IsHiddenInSceneCapture())
+		{
+			return false;
+		}
 	}
 
 	if (!View->bIsSceneCapture && IsVisibleInSceneCaptureOnly())
