@@ -3535,8 +3535,7 @@ const UPropertyBag* UPropertyBag::GetOrCreateFromDescs(const TConstArrayView<FPr
 				NewProperty->SetMetaData(*PropertyDescMetaData.Key.ToString(), *PropertyDescMetaData.Value);
 			}
 #endif
-			
-			NewProperty->SetPropertyFlags(CPF_Edit);
+			NewProperty->SetPropertyFlags((EPropertyFlags)Desc.PropertyFlags);
 			NewBag->AddCppProperty(NewProperty);
 			Desc.CachedProperty = NewProperty; 
 		}
