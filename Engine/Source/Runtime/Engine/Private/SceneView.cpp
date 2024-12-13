@@ -793,8 +793,9 @@ void FSceneView::SetupViewFrustum()
 		GetViewFrustumBounds(ViewFrustum, ViewMatrices.GetViewProjectionMatrix(), false);
 	}
 
-	// Use a unified frustum for culling an instanced stereo pass.
-	if (IStereoRendering::IsStereoEyeView(*this) && GEngine->StereoRenderingDevice.IsValid())
+	// Use a unified frustum for culling in single pass stereo (i.e. when we're drawing both eyes in one pass rather than
+	// rendering them separately as separate views).
+	if (bIsSinglePassStereo && IStereoRendering::IsStereoEyeView(*this) && GEngine->StereoRenderingDevice.IsValid())
 	{
 		StereoCullingFrustum = MakeShared<FConvexVolume>();
 
@@ -917,6 +918,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	, bIsMultiViewportEnabled(false)
 	, bIsMobileMultiViewEnabled(false)
 	, bShouldBindInstancedViewUB(false)
+	, bIsSinglePassStereo(false)
 	, bForceCameraVisibilityReset(false)
 	, bDisableDistanceBasedFadeTransitions(false)
 	, bForcePathTracerReset(false)
@@ -938,14 +940,40 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	ShadowFreezeCamera::Init(ViewMatrices);
 #endif // !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 
+	auto ShaderPlatform = GShaderPlatformForFeatureLevel[FeatureLevel];
+
+	// Query instanced stereo and multi-view state
+	{
+		// The shader variants that are compiled have ISR or MMV _enabled_ in the shader, even if the current ViewFamily doesn't
+		// require multiple views functionality.
+		Aspects = UE::StereoRenderUtils::FStereoShaderAspects(ShaderPlatform);
+		bShouldBindInstancedViewUB = Aspects.IsInstancedStereoEnabled() || Aspects.IsMobileMultiViewEnabled();
+
+		if (Family && Family->bRequireMultiView && !Aspects.IsMobileMultiViewEnabled())
+		{
+			UE_LOG(LogMultiView, Fatal, TEXT("Family requires Mobile Multi-View, but it is not supported by the RHI and no fallback is available."));
+		}
+
+		const bool bIsSingleViewCapture = (bIsSceneCapture || bIsReflectionCapture) && !bIsPlanarReflection; // Planar reflections have bIsSceneCapture == true, but can have instanced stereo views
+		bIsInstancedStereoEnabled = !bIsSingleViewCapture && Aspects.IsInstancedStereoEnabled();
+		bIsMultiViewportEnabled = !bIsSingleViewCapture && Aspects.IsInstancedMultiViewportEnabled();
+		bIsMobileMultiViewEnabled = !bIsSingleViewCapture && Family && Family->bRequireMultiView && Aspects.IsMobileMultiViewEnabled();
+		bIsSinglePassStereo = bIsInstancedStereoEnabled || bIsMobileMultiViewEnabled;
+
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		bIsMultiViewEnabled = bIsMultiViewportEnabled;	// temporary, as a graceful way to support plugins/licensee mods
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+		// If instanced stereo is enabled, we should also have either multiviewport enabled, or mmv fallback enabled.
+		// Assert this since a more graceful handling is done earlier (see PostInitRHI)
+		checkf(!bIsInstancedStereoEnabled || (bIsMultiViewportEnabled || Aspects.IsMobileMultiViewEnabled()),
+			TEXT("If instanced stereo is enabled, either multi-viewport or mobile multi-view needs to be enabled as well."));
+	}
+	// Stereo setup needs to be done before this as that influences how the culling frustrum is created.
 	SetupViewFrustum();
 
 	// Determine whether the view should reverse the cull mode due to a negative determinant.  Only do this for a valid scene
 	bReverseCulling = (Family && Family->Scene) ? ViewMatrices.GetViewMatrix().Determinant() < 0.0f : false;
-
-	// OpenGL Gamma space output in GLSL flips Y when rendering directly to the back buffer (so not needed on PC, as we never render directly into the back buffer)
-	auto ShaderPlatform = GShaderPlatformForFeatureLevel[FeatureLevel];
-	bool bUsingMobileRenderer = GetFeatureLevelShadingPath(FeatureLevel) == EShadingPath::Mobile;
 
 	// Setup transformation constants to be used by the graphics hardware to transform device normalized depth samples
 	// into world oriented z.
@@ -987,33 +1015,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	SelectionOutlineColor = GEngine->GetSelectionOutlineColor();
 	SubduedSelectionOutlineColor = GEngine->GetSubduedSelectionOutlineColor();
 #endif
-
-	// Query instanced stereo and multi-view state
-	{
-		// The shader variants that are compiled have ISR or MMV _enabled_ in the shader, even if the current ViewFamily doesn't
-		// require multiple views functionality.
-		Aspects = UE::StereoRenderUtils::FStereoShaderAspects(ShaderPlatform);
-		bShouldBindInstancedViewUB = Aspects.IsInstancedStereoEnabled() || Aspects.IsMobileMultiViewEnabled();
-
-		if (Family && Family->bRequireMultiView && !Aspects.IsMobileMultiViewEnabled())
-		{
-			UE_LOG(LogMultiView, Fatal, TEXT("Family requires Mobile Multi-View, but it is not supported by the RHI and no fallback is available."));
-		}
-
-		const bool bIsSingleViewCapture = (bIsSceneCapture || bIsReflectionCapture) && !bIsPlanarReflection; // Planar reflections have bIsSceneCapture == true, but can have instanced stereo views
-		bIsInstancedStereoEnabled = !bIsSingleViewCapture && Aspects.IsInstancedStereoEnabled();
-		bIsMultiViewportEnabled = !bIsSingleViewCapture && Aspects.IsInstancedMultiViewportEnabled();
-		bIsMobileMultiViewEnabled = !bIsSingleViewCapture && Family && Family->bRequireMultiView && Aspects.IsMobileMultiViewEnabled();
-
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		bIsMultiViewEnabled = bIsMultiViewportEnabled;	// temporary, as a graceful way to support plugins/licensee mods
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-		// If instanced stereo is enabled, we should also have either multiviewport enabled, or mmv fallback enabled.
-		// Assert this since a more graceful handling is done earlier (see PostInitRHI)
-		checkf(!bIsInstancedStereoEnabled || (bIsMultiViewportEnabled || Aspects.IsMobileMultiViewEnabled()),
-			TEXT("If instanced stereo is enabled, either multi-viewport or mobile multi-view needs to be enabled as well."));
-	}
 
 	SetupAntiAliasingMethod();
 
@@ -2893,7 +2894,7 @@ const FSceneView* FSceneView::GetPrimarySceneView() const
 const FSceneView* FSceneView::GetInstancedSceneView() const
 {
 	// if we don't have ISR or MMV enabled, or we're rendering a full pass, we don't have instanced views
-	if ((bIsMultiViewportEnabled || bIsMobileMultiViewEnabled) && StereoPass != EStereoscopicPass::eSSP_FULL)
+	if (bIsSinglePassStereo && StereoPass != EStereoscopicPass::eSSP_FULL)
 	{
 		// If called on the first secondary view it'll return itself.
 		if (Family && Family->Views.IsValidIndex(PrimaryViewIndex + 1))

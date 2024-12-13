@@ -111,6 +111,12 @@ static TAutoConsoleVariable<int32> CVarMobileXRMSAAMode(
 	TEXT(" 2 = Make the depth swap chain be MSAA and use it directly as scene depth"),
 	ECVF_ReadOnly | ECVF_RenderThreadSafe);
 
+TAutoConsoleVariable<int32> GAdrenoOcclusionUseFDM(
+	TEXT("r.AdrenoOcclusionUseFDM"),
+	0,
+	TEXT("Use FDM with adreno occlusion mode"),
+	ECVF_RenderThreadSafe);
+
 DECLARE_GPU_STAT_NAMED(MobileSceneRender, TEXT("Mobile Scene Render"));
 
 extern bool IsMobileEyeAdaptationEnabled(const FViewInfo& View);
@@ -573,6 +579,9 @@ void FMobileSceneRenderer::InitViews(
 
 	bShouldRenderHZB = ShouldRenderHZB(Views) && bRendererOutputFinalSceneColor;
 
+	bool bUsingOcclusionFeedback = Views[0].ViewState && Views[0].ViewState->OcclusionFeedback.IsInitialized();
+	bAdrenoOcclusionMode = (DoOcclusionQueries() && !bUsingOcclusionFeedback && !Views[0].bDisableQuerySubmissions && CVarMobileAdrenoOcclusionMode.GetValueOnAnyThread() != 0);
+
 	// Whether we need to store depth for post-processing
 	// On PowerVR we see flickering of shadows and depths not updating correctly if targets are discarded.
 	const bool bForceDepthResolve = (CVarMobileForceDepthResolve.GetValueOnRenderThread() == 1);
@@ -592,6 +601,7 @@ void FMobileSceneRenderer::InitViews(
 		bRequireSeparateViewPass ||
 		bIsFullDepthPrepassEnabled ||
 		bShouldRenderHZB ||
+		(bAdrenoOcclusionMode && IsVulkanPlatform(ShaderPlatform)) ||
 		GraphBuilder.IsDumpingFrame();
 	// never keep MSAA depth if SceneDepthAux is enabled
 	bKeepDepthContent = ((NumMSAASamples > 1) && bRequiresSceneDepthAux) ? false : bKeepDepthContent;
@@ -1699,14 +1709,17 @@ void FMobileSceneRenderer::RenderForwardSinglePass(FRDGBuilder& GraphBuilder, FM
 		
 	PassParameters->RenderTargets.SubpassHint = bTonemapSubpassInline ? ESubpassHint::CustomResolveSubpass : ESubpassHint::DepthReadSubpass;
 	const bool bDoOcclusionQueries = (!bIsFullDepthPrepassEnabled && ViewContext.bIsLastView && DoOcclusionQueries());
-	PassParameters->RenderTargets.NumOcclusionQueries = bDoOcclusionQueries ? ComputeNumOcclusionQueriesToBatch() : 0u;
+	const int32 NumOcclusionQueries = bDoOcclusionQueries ? ComputeNumOcclusionQueriesToBatch() : 0u;
+	const bool bVulkanAdrenoOcclusionMode = bAdrenoOcclusionMode && IsVulkanPlatform(ShaderPlatform);
+	const bool bDoOcclusionInMainPass = bDoOcclusionQueries && !bVulkanAdrenoOcclusionMode;
+	PassParameters->RenderTargets.NumOcclusionQueries = bVulkanAdrenoOcclusionMode ? 0u : NumOcclusionQueries;
 	
 	GraphBuilder.AddPass(
 		RDG_EVENT_NAME("SceneColorRendering"),
 		PassParameters,
 		// the second view pass should not be merged with the first view pass on mobile since the subpass would not work properly.
 		ERDGPassFlags::Raster | ERDGPassFlags::NeverMerge,
-		[this, PassParameters, ParameterCollection, ViewContext, bDoOcclusionQueries, &SceneTextures](FRHICommandList& RHICmdList)
+		[this, PassParameters, ParameterCollection, ViewContext, bDoOcclusionInMainPass, &SceneTextures](FRHICommandList& RHICmdList)
 	{
 		FViewInfo& View = *ViewContext.ViewInfo;
 			
@@ -1741,11 +1754,10 @@ void FMobileSceneRenderer::RenderForwardSinglePass(FRDGBuilder& GraphBuilder, FM
 		}
 #endif
 
-		if (bDoOcclusionQueries)
+		if (bDoOcclusionInMainPass)
 		{
 			// Issue occlusion queries
-			const bool bAdrenoOcclusionMode = (CVarMobileAdrenoOcclusionMode.GetValueOnRenderThread() != 0 && IsOpenGLPlatform(ShaderPlatform));
-			if (bAdrenoOcclusionMode)
+			if (bAdrenoOcclusionMode && IsOpenGLPlatform(ShaderPlatform))
 			{
 				// flush
 				RHICmdList.SubmitCommandsHint();
@@ -1766,6 +1778,30 @@ void FMobileSceneRenderer::RenderForwardSinglePass(FRDGBuilder& GraphBuilder, FM
 	if (!GRHISupportsDepthStencilResolve && !bIsFullDepthPrepassEnabled)
 	{
 		AddResolveSceneDepthPass(GraphBuilder, *ViewContext.ViewInfo, SceneTextures.Depth);
+	}
+
+	if (bDoOcclusionQueries && bVulkanAdrenoOcclusionMode)
+	{
+		FMobileRenderPassParameters* OcclusionPassParams = GraphBuilder.AllocParameters<FMobileRenderPassParameters>();
+		OcclusionPassParams->View = PassParameters->View;
+		OcclusionPassParams->RenderTargets.DepthStencil = FDepthStencilBinding(SceneTextures.Depth.Resolve, ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthRead_StencilNop);
+		OcclusionPassParams->RenderTargets.MultiViewCount = PassParameters->RenderTargets.MultiViewCount;
+		OcclusionPassParams->RenderTargets.NumOcclusionQueries = NumOcclusionQueries;
+		if (GAdrenoOcclusionUseFDM.GetValueOnRenderThread())
+		{
+			OcclusionPassParams->RenderTargets.ShadingRateTexture = PassParameters->RenderTargets.ShadingRateTexture;
+		}
+
+		GraphBuilder.AddPass(
+			RDG_EVENT_NAME("VulkanAdrenoOcclusion"),
+			OcclusionPassParams,
+			// The occlusion pass needs to be unique to be optimized properly by the driver, don't merge it.
+			// This pass has no observable outputs on the RenderGraph, so it needs to be marked as NeverCull.
+			ERDGPassFlags::Raster | ERDGPassFlags::NeverMerge | ERDGPassFlags::NeverCull,
+			[this](FRHICommandListImmediate& RHICmdList)
+		{
+			RenderOcclusion(RHICmdList);
+		});
 	}
 }
 

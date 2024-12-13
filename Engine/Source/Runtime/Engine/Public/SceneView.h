@@ -1609,6 +1609,10 @@ public:
 	/** True if we need to bind the instanced view uniform buffer parameters. */
 	bool bShouldBindInstancedViewUB;
 
+	/** True if any single-pass stereo mechanism is enabled (mobile multi view, instanced stereo multi-layer, or instanced stereo multi-viewport).
+	 * Not related to the deprecated NVidia feature known as Single-Pass Stereo. */
+	bool bIsSinglePassStereo;
+
 	/** True if we need to force the camera to discard previous frames occlusion. Necessary for overlapped tile rendering
 	 * where we discard previous frame occlusion because the projection matrix changes.
 	 */

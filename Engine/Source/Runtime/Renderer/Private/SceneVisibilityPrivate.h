@@ -451,7 +451,6 @@ private:
 	{
 		FComputeAndMarkRelevance* Context = nullptr;
 		TCommandPipe<FPrimitiveIndexList> CommandPipe{ TEXT("RelevancePipe") };
-		TCommandPipe<FPrimitiveIndexList>* PrimaryViewCommandPipe; // When using instanced stereo, secondary views will also send their commands to the primary view's command pipe to merge data
 
 	} Relevance;
 
@@ -556,8 +555,6 @@ public:
 	}
 
 private:
-	void MergeSecondaryViewVisibility();
-
 	void GatherDynamicMeshElements(FDynamicPrimitiveIndexList&& Primitives);
 	void GatherDynamicMeshElements(const FDynamicPrimitiveViewMasks& Primitives);
 
@@ -825,7 +822,6 @@ private:
 	FScene& Scene;
 	FViewInfo& View;
 	FViewCommands& ViewCommands;
-	FSceneBitArray InstancedPrimitiveAddedMap;
 	int32 ViewIndex;
 	const FFilterStaticMeshesForViewData ViewData;
 	const uint32 NumMeshes;

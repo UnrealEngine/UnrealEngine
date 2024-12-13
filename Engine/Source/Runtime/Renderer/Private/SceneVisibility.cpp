@@ -536,7 +536,7 @@ struct FFrustumCullingFlags
 };
 
 // Returns true if the frustum and bounds intersect
-inline bool IsPrimitiveVisible(FViewInfo& View, const FPlane* PermutedPlanePtr, const FPrimitiveBounds& Bounds, int32 VisibilityId, FFrustumCullingFlags Flags)
+inline bool IsPrimitiveVisible(FViewInfo& View, const FPlane* PermutedPlanePtr, const FConvexVolume& ViewCullingFrustum, const FPrimitiveBounds& Bounds, int32 VisibilityId, FFrustumCullingFlags Flags)
 {
 	// The custom culling and sphere culling are additional tests, meaning that if they pass, the
 	// remaining culling tests will still be performed.  If any of the tests fail, then the primitive
@@ -547,7 +547,7 @@ inline bool IsPrimitiveVisible(FViewInfo& View, const FPlane* PermutedPlanePtr, 
 		return false;
 	}
 
-	if (Flags.bUseSphereTestFirst && !View.ViewFrustum.IntersectSphere(Bounds.BoxSphereBounds.Origin, Bounds.BoxSphereBounds.SphereRadius))
+	if (Flags.bUseSphereTestFirst && !ViewCullingFrustum.IntersectSphere(Bounds.BoxSphereBounds.Origin, Bounds.BoxSphereBounds.SphereRadius))
 	{
 		return false;
 	}
@@ -558,7 +558,7 @@ inline bool IsPrimitiveVisible(FViewInfo& View, const FPlane* PermutedPlanePtr, 
 	}
 	else
 	{
-		return View.ViewFrustum.IntersectBox(Bounds.BoxSphereBounds.Origin, Bounds.BoxSphereBounds.BoxExtent);
+		return ViewCullingFrustum.IntersectBox(Bounds.BoxSphereBounds.Origin, Bounds.BoxSphereBounds.BoxExtent);
 	}
 }
 
@@ -617,7 +617,7 @@ inline void ComputeDistances(const FPrimitiveBounds& Bounds, const FVector& View
 	OutFurthestDistSq = FMath::Square(FurthestDist);
 }
 
-static void CullOctree(const FScene& Scene, FViewInfo& View, const FFrustumCullingFlags& Flags, FSceneBitArray& OutVisibleNodes)
+static void CullOctree(const FScene& Scene, FViewInfo& View, const FFrustumCullingFlags& Flags, FSceneBitArray& OutVisibleNodes, const FConvexVolume& ViewCullingFrustum)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(SceneVisibility_CullOctree);
 
@@ -625,7 +625,7 @@ static void CullOctree(const FScene& Scene, FViewInfo& View, const FFrustumCulli
 	OutVisibleNodes.Init(false, Scene.PrimitiveOctree.GetNumNodes() * 2);
 
 	Scene.PrimitiveOctree.FindNodesWithPredicate(
-		[&View, &OutVisibleNodes, &Flags](FScenePrimitiveOctree::FNodeIndex ParentNodeIndex, FScenePrimitiveOctree::FNodeIndex NodeIndex, const FBoxCenterAndExtent& NodeBounds)
+		[&View, &OutVisibleNodes, &Flags, &ViewCullingFrustum](FScenePrimitiveOctree::FNodeIndex ParentNodeIndex, FScenePrimitiveOctree::FNodeIndex NodeIndex, const FBoxCenterAndExtent& NodeBounds)
 		{
 			// If the parent node is completely contained there is no need to test containment
 			if (ParentNodeIndex != INDEX_NONE && !OutVisibleNodes[(ParentNodeIndex * 2) + 1])
@@ -635,7 +635,7 @@ static void CullOctree(const FScene& Scene, FViewInfo& View, const FFrustumCulli
 				return true;
 			}
 
-			const FPlane* PermutedPlanePtr = View.ViewFrustum.PermutedPlanes.GetData();
+			const FPlane* PermutedPlanePtr = ViewCullingFrustum.PermutedPlanes.GetData();
 			bool bIntersects = false;
 
 			if (Flags.bUseFastIntersect)
@@ -644,13 +644,13 @@ static void CullOctree(const FScene& Scene, FViewInfo& View, const FFrustumCulli
 			}
 			else
 			{
-				bIntersects = View.ViewFrustum.IntersectBox(NodeBounds.Center, NodeBounds.Extent);
+				bIntersects = ViewCullingFrustum.IntersectBox(NodeBounds.Center, NodeBounds.Extent);
 			}
 
 			if (bIntersects)
 			{
 				OutVisibleNodes[NodeIndex * 2] = true;
-				OutVisibleNodes[NodeIndex * 2 + 1] = View.ViewFrustum.GetBoxIntersectionOutcode(NodeBounds.Center, NodeBounds.Extent).GetOutside();
+				OutVisibleNodes[NodeIndex * 2 + 1] = ViewCullingFrustum.GetBoxIntersectionOutcode(NodeBounds.Center, NodeBounds.Extent).GetOutside();
 			}
 
 			return bIntersects;
@@ -715,8 +715,9 @@ static int32 FrustumCull(const FScene& Scene, FViewInfo& View, FFrustumCullingFl
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_FrustumCull_Loop);
 
 	bool bDisableLODFade = GDisableLODFade || View.bDisableDistanceBasedFadeTransitions;
-	const FPlane* PermutedPlanePtr = View.ViewFrustum.PermutedPlanes.GetData();
-	FVector ViewOriginForDistanceCulling = View.ViewMatrices.GetViewOrigin();
+	const FPlane* PermutedPlanePtr = View.GetCullingFrustum().PermutedPlanes.GetData();
+	const FConvexVolume& ViewCullingFrustum = View.GetCullingFrustum();
+	FVector ViewOriginForDistanceCulling = View.CullingOrigin;
 	float FadeRadius = bDisableLODFade ? 0.0f : GDistanceFadeMaxTravel;
 	uint8 CustomVisibilityFlags = EOcclusionFlags::CanBeOccluded | EOcclusionFlags::HasPrecomputedVisibility;
 
@@ -726,8 +727,6 @@ static int32 FrustumCull(const FScene& Scene, FViewInfo& View, FFrustumCullingFl
 
 	// Primitives may be explicitly removed from stereo views when using mono
 	const int32 TaskWordOffset = TaskIndex * TaskConfig.FrustumCull.NumWordsPerTask;
-
-	FVector ViewOrigin = View.ViewMatrices.GetViewOrigin();
 
 	uint32* RESTRICT VisWords = View.PrimitiveVisibilityMap.GetData();
 	uint32* RESTRICT FadeWords = View.PotentiallyFadingPrimitiveMap.GetData();
@@ -817,7 +816,7 @@ static int32 FrustumCull(const FScene& Scene, FViewInfo& View, FFrustumCullingFl
 							VisibilityId = Scene.PrimitiveSceneProxies[Index]->GetVisibilityId();
 						}
 
-						bIsVisible = !bPartiallyOutside || IsPrimitiveVisible(View, PermutedPlanePtr, Bounds, VisibilityId, Flags);
+						bIsVisible = !bPartiallyOutside || IsPrimitiveVisible(View, PermutedPlanePtr, ViewCullingFrustum, Bounds, VisibilityId, Flags);
 					}
 				}
 
@@ -2056,26 +2055,11 @@ FComputeAndMarkRelevance::FComputeAndMarkRelevance(FVisibilityTaskData& InTaskDa
 	FMemory::Memzero(MarkMasks, NumMeshes + 31);
 	Packets.Reserve(InTaskData.TaskConfig.Relevance.NumEstimatedPackets);
 	CreateRelevancePacket();
-	InstancedPrimitiveAddedMap.Init(false, InScene.Primitives.Num());
 }
 
 void FComputeAndMarkRelevance::AddPrimitives(FPrimitiveIndexList&& PrimitiveIndexList)
 {
-	// In ISR only, the primary view will also receive all primitives visible in secondary views, since all rendering is handled from the primary
-	if (View.bIsMultiViewportEnabled && View.StereoPass == EStereoscopicPass::eSSP_PRIMARY)
-	{
-		for (int32 Index : PrimitiveIndexList)
-		{
-			// Because we've queued primitives from both the primary and secondary views, we need to filter duplicates
-			if (!InstancedPrimitiveAddedMap[Index])
-			{
-				AddPrimitive(Index);
-				InstancedPrimitiveAddedMap[Index] = true;
-			}
-		}
-	}
-
-	else if (PrimitiveIndexList.Num() == NumPrimitivesPerPacket)
+	if (PrimitiveIndexList.Num() == NumPrimitivesPerPacket)
 	{
 		// Create a one-off packet that will take all the primitives.
 		FRelevancePacket* Packet = CreateRelevancePacket();
@@ -2261,6 +2245,40 @@ void FComputeAndMarkRelevance::Finalize()
 		StaticMeshVisibilityMap_Words++;
 		StaticMeshFadeOutDitheredLODMap_Words++;
 		StaticMeshFadeInDitheredLODMap_Words++;
+	}
+
+	if (View.bIsSinglePassStereo)
+	{
+		check(View.StereoPass != EStereoscopicPass::eSSP_SECONDARY); // Secondary views should not calculate relevance
+		if (const FViewInfo* SecondaryViewConst = View.GetInstancedView())
+		{
+			FViewInfo* SecondaryView = const_cast<FViewInfo*>(SecondaryViewConst);
+			SecondaryView->PrimitiveVisibilityMap = View.PrimitiveVisibilityMap;
+			SecondaryView->PrimitiveRayTracingVisibilityMap = View.PrimitiveRayTracingVisibilityMap;
+			SecondaryView->PrimitiveDefinitelyUnoccludedMap = View.PrimitiveDefinitelyUnoccludedMap;
+			SecondaryView->PrimitiveViewRelevanceMap = View.PrimitiveViewRelevanceMap;
+			SecondaryView->StaticMeshVisibilityMap = View.StaticMeshVisibilityMap;
+			SecondaryView->PrimitivesLODMask = View.PrimitivesLODMask;
+			SecondaryView->NumVisibleDynamicPrimitives = View.NumVisibleDynamicPrimitives;
+			SecondaryView->NumVisibleDynamicEditorPrimitives = View.NumVisibleDynamicEditorPrimitives;
+
+			SecondaryView->ShadingModelMaskInView = View.ShadingModelMaskInView;
+			SecondaryView->bUsesGlobalDistanceField = View.bUsesGlobalDistanceField;
+			SecondaryView->bUsesLightingChannels = View.bUsesLightingChannels;
+			SecondaryView->bTranslucentSurfaceLighting = View.bTranslucentSurfaceLighting;
+			SecondaryView->bSceneHasSkyMaterial = View.bSceneHasSkyMaterial;
+			SecondaryView->bHasSingleLayerWaterMaterial = View.bHasSingleLayerWaterMaterial;
+			SecondaryView->bUsesSecondStageDepthPass = View.bUsesSecondStageDepthPass;
+			SecondaryView->TranslucentPrimCount = View.TranslucentPrimCount;
+			SecondaryView->bHasDistortionPrimitives = View.bHasDistortionPrimitives;
+			SecondaryView->bHasCustomDepthPrimitives = View.bHasCustomDepthPrimitives;
+			SecondaryView->CustomDepthStencilValues = View.CustomDepthStencilValues;
+			SecondaryView->bUsesCustomDepth = View.bUsesCustomDepth;
+			SecondaryView->bUsesCustomStencil = View.bUsesCustomStencil;
+			SecondaryView->SubstrateViewData.MaxClosurePerPixel = View.SubstrateViewData.MaxClosurePerPixel;
+			SecondaryView->SubstrateViewData.MaxBytesPerPixel = View.SubstrateViewData.MaxClosurePerPixel;
+			SecondaryView->SubstrateViewData.bUsesComplexSpecialRenderPath = View.SubstrateViewData.bUsesComplexSpecialRenderPath;
+		}
 	}
 }
 
@@ -2973,17 +2991,19 @@ FGPUOcclusion::FGPUOcclusion(FVisibilityViewPacket& InViewPacket)
 	, View(ViewPacket.View)
 	, ViewState(*ViewPacket.ViewState)
 {
-	State.bSubmitQueries = !View.bDisableQuerySubmissions;
+	// In single pass stereo we only submit queries from the primary view.
+	State.bSubmitQueries = !View.bDisableQuerySubmissions && !(View.bIsSinglePassStereo && View.StereoPass == EStereoscopicPass::eSSP_SECONDARY);
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	State.bSubmitQueries &= !ViewState.bIsFrozen;
 #endif
 
 	// Perform round-robin occlusion queries
-	if (ViewState.IsRoundRobinEnabled() &&
+	const bool bUseRoundRobinOcclusion = ViewState.IsRoundRobinEnabled() &&
+		!View.bIsSinglePassStereo && // No round robin on single-pass stereo
 		!View.bIsSceneCapture && // We only round-robin on the main renderer (not scene captures)
-		!View.bIgnoreExistingQueries && // We do not alternate occlusion queries when we want to refresh the occlusion history
-		IStereoRendering::IsStereoEyeView(View)) // Only relevant to stereo views
+		IStereoRendering::IsStereoEyeView(View); // Only relevant to stereo views
+	if (bUseRoundRobinOcclusion && !View.bIgnoreExistingQueries) // We do not alternate occlusion queries when we want to refresh the occlusion history
 	{
 		// For even frames, prevent left eye from occlusion querying
 		// For odd frames, prevent right eye from occlusion querying
@@ -2998,7 +3018,7 @@ FGPUOcclusion::FGPUOcclusion(FVisibilityViewPacket& InViewPacket)
 	State.bHZBOcclusion &= GHZBOcclusion != 0;
 	State.bHZBOcclusion |= GHZBOcclusion == 2;
 
-	State.bUseRoundRobinOcclusion = IStereoRendering::IsStereoEyeView(View) && !View.bIsSceneCapture && ViewState.IsRoundRobinEnabled();
+	State.bUseRoundRobinOcclusion = bUseRoundRobinOcclusion;
 
 	State.NumBufferedFrames = FOcclusionQueryHelpers::GetNumBufferedFrames(Scene.GetFeatureLevel());
 	State.ReadBackLagTolerance = State.NumBufferedFrames;
@@ -3032,7 +3052,7 @@ void FGPUOcclusion::Map(FRHICommandListImmediate& RHICmdListImmediate)
 	ViewState.PrimitiveOcclusionQueryPool.AdvanceFrame(
 		ViewState.OcclusionFrameCounter,
 		FOcclusionQueryHelpers::GetNumBufferedFrames(Scene.GetFeatureLevel()),
-		ViewState.IsRoundRobinEnabled() && !View.bIsSceneCapture && IStereoRendering::IsStereoEyeView(View));
+		State.bUseRoundRobinOcclusion);
 
 	ViewState.Occlusion.NumRequestedQueries = 0;
 }
@@ -3497,23 +3517,6 @@ FVisibilityViewPacket::FVisibilityViewPacket(FVisibilityTaskData& InTaskData, FS
 			{
 				OcclusionCull.ContextIfParallel->AddPrimitives(PrimitiveRange);
 			}
-
-			else if (View.bIsMultiViewportEnabled)
-			{
-				// In ISR, we still need to use the relevance pipe even when occlusion is disabled to ensure all commands are forwarded to the primary view.
-				FPrimitiveIndexList PrimitiveIndexList;
-				for (FSceneSetBitIterator BitIt(View.PrimitiveVisibilityMap, PrimitiveRange.StartIndex); BitIt.GetIndex() < PrimitiveRange.EndIndex; ++BitIt)
-				{
-					PrimitiveIndexList.Emplace(BitIt.GetIndex());
-				}
-
-				if (!PrimitiveIndexList.IsEmpty())
-				{
-					Relevance.CommandPipe.AddNumCommands(1);
-					Relevance.CommandPipe.EnqueueCommand(PrimitiveIndexList);
-				}
-			}
-
 			else
 			{
 				// When occlusion is disabled primitives are queued directly to the relevance context rather than as a command on the relevance pipe.
@@ -3553,49 +3556,22 @@ FVisibilityViewPacket::FVisibilityViewPacket(FVisibilityTaskData& InTaskData, FS
 		OcclusionCull.CommandPipe.AddNumCommands(1);
 
 		// Callback for when a relevance command is queued from occlusion.
-		if (View.bIsMultiViewportEnabled && View.StereoPass == EStereoscopicPass::eSSP_SECONDARY)
+		Relevance.CommandPipe.SetCommandFunction([this](FPrimitiveIndexList&& PrimitiveIndexList)
 		{
-			Relevance.CommandPipe.SetCommandFunction([this](FPrimitiveIndexList&& PrimitiveIndexList)
-			{
-				// For instanced stereo secondary views, also send this command to the primary view
-				Relevance.PrimaryViewCommandPipe->AddNumCommands(1);
-				Relevance.PrimaryViewCommandPipe->EnqueueCommand(PrimitiveIndexList);
-
-				Relevance.Context->AddPrimitives(CopyTemp(PrimitiveIndexList));
-			});
-		}
-		else
-		{
-			Relevance.CommandPipe.SetCommandFunction([this](FPrimitiveIndexList&& PrimitiveIndexList)
-			{
-				Relevance.Context->AddPrimitives(MoveTemp(PrimitiveIndexList));
-			});
-		}
+			Relevance.Context->AddPrimitives(MoveTemp(PrimitiveIndexList));
+		});
 
 		// Callback for when the relevance pipe is done accepting commands.
-		if (View.bIsMultiViewportEnabled && View.StereoPass == EStereoscopicPass::eSSP_SECONDARY)
+		Relevance.CommandPipe.SetEmptyFunction([this]
 		{
-			Relevance.CommandPipe.SetEmptyFunction([this]
-			{
-				Relevance.Context->Finish(Tasks.ComputeRelevance);
+			Relevance.Context->Finish(Tasks.ComputeRelevance);
 
-				// Release reference on the instanced primary pipe
-				Relevance.PrimaryViewCommandPipe->ReleaseNumCommands(1);
-			});
-		}
-		else
-		{
-			Relevance.CommandPipe.SetEmptyFunction([this]
+			// Only used in the ViewPackets.Num() == 1 case
+			if (TaskData.DynamicMeshElements.CommandPipe)
 			{
-				Relevance.Context->Finish(Tasks.ComputeRelevance);
-
-				// Only used in the Views.Num() == 1 case
-				if (TaskData.DynamicMeshElements.CommandPipe)
-				{
-					TaskData.DynamicMeshElements.CommandPipe->ReleaseNumCommands(1);
-				}
-			});
-		}
+				TaskData.DynamicMeshElements.CommandPipe->ReleaseNumCommands(1);
+			}
+		});
 
 		// Take a reference on the relevance command pipe that is released by the occlusion pipe when all occlusion commands are complete.
 		Relevance.CommandPipe.AddNumCommands(1);
@@ -3696,7 +3672,7 @@ void FVisibilityViewPacket::BeginInitVisibility()
 	Flags.bShouldVisibilityCull  = bShouldVisibilityCull;
 	Flags.bUseCustomCulling      = View.CustomVisibilityQuery && View.CustomVisibilityQuery->Prepare();
 	Flags.bUseSphereTestFirst    = GFrustumCullUseSphereTestFirst;
-	Flags.bUseFastIntersect      = (View.ViewFrustum.PermutedPlanes.Num() == 8) && GFrustumCullUseFastIntersect;
+	Flags.bUseFastIntersect      = (View.GetCullingFrustum().PermutedPlanes.Num() == 8) && GFrustumCullUseFastIntersect;
 	Flags.bUseVisibilityOctree   = GFrustumCullUseOctree;
 	Flags.bHasHiddenPrimitives   = View.HiddenPrimitives.Num() > 0;
 	Flags.bHasShowOnlyPrimitives = View.ShowOnlyPrimitives.IsSet();
@@ -3715,7 +3691,8 @@ void FVisibilityViewPacket::BeginInitVisibility()
 	if (bShouldVisibilityCull && Flags.bUseVisibilityOctree)
 	{
 		VisibleNodes = TaskData.Allocator.Create<FSceneBitArray>();
-		CullOctree(Scene, View, Flags, *VisibleNodes);
+		const FConvexVolume& ViewCullingFrustum = View.GetCullingFrustum();
+		CullOctree(Scene, View, Flags, *VisibleNodes, ViewCullingFrustum);
 	}
 
 	const bool bCullingIsThreadsafe = (!Flags.bUseCustomCulling || View.CustomVisibilityQuery->IsThreadsafe());
@@ -3794,9 +3771,7 @@ void FVisibilityViewPacket::BeginInitVisibility()
 
 					const uint32 NumVisiblePrimitives = PrimitiveRange.EndIndex - PrimitiveRange.StartIndex - NumCulledPrimitives;
 
-					// Primary views can have additional visible primitives derived from secondary views. In that case forward
-					// the command down the pipe even though there weren't any visible primitives from frustum culling.
-					if (NumVisiblePrimitives == 0 && View.StereoPass != EStereoscopicPass::eSSP_PRIMARY)
+					if (NumVisiblePrimitives == 0)
 					{
 						OcclusionCull.CommandPipe.ReleaseNumCommands(1);
 					}
@@ -4257,7 +4232,12 @@ void FVisibilityTaskData::LaunchVisibilityTasks(const UE::Tasks::FTask& BeginIni
 
 	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
 	{
-		// Each view gets its own visibility task packet which contains all the state to manage the task graph for a view.
+		if (Views[ViewIndex]->bIsSinglePassStereo && Views[ViewIndex]->StereoPass == EStereoscopicPass::eSSP_SECONDARY)
+		{
+			continue;
+		}
+
+		// Each non-vestigial view gets its own visibility task packet which contains all the state to manage the task graph for a view.
 		FVisibilityViewPacket& ViewPacket = ViewPackets.Emplace_GetRef(*this, Scene, *Views[ViewIndex], ViewIndex);
 
 		// Each respective stage of visibility for each view is connected to its corresponding task event in order to track when all views complete each stage.
@@ -4288,39 +4268,7 @@ void FVisibilityTaskData::LaunchVisibilityTasks(const UE::Tasks::FTask& BeginIni
 
 	if (TaskConfig.Schedule == EVisibilityTaskSchedule::Parallel)
 	{
-		if (Views.Num() > 1 && Views[0]->bIsMultiViewportEnabled)
-		{
-			// Instanced multi-view scenarios have secondary views which feed visibility data into primary views. In this
-			// case we make all views finish culling first before launching a task that merges secondary visibility
-			// maps into the primary view, which then becomes a prerequisite task for processing relevance pipe commands.
-			// All views will share a single relevance pipe and therefore a single relevance context.
-
-			TArray<UE::Tasks::FTask, SceneRenderingAllocator> PreSyncCullingTasks;
-
-			for (FVisibilityViewPacket& ViewPacket : ViewPackets)
-			{
-				// Ensure we merge after all culling is complete.
-				PreSyncCullingTasks.Emplace(ViewPacket.Tasks.FrustumCull);
-				PreSyncCullingTasks.Emplace(ViewPacket.Tasks.OcclusionCull);
-			}
-
-			UE::Tasks::FTask MergeSecondaryViewsTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [this]
-			{
-				MergeSecondaryViewVisibility();
-
-			}, PreSyncCullingTasks, TaskConfig.OcclusionCull.TaskPriority);
-
-			for (FVisibilityViewPacket& ViewPacket : ViewPackets)
-			{
-				// Force the shared primary view relevance pipe to wait until the merge task completes.
-				if (ViewPacket.View.StereoPass == EStereoscopicPass::eSSP_PRIMARY)
-				{
-					ViewPacket.Relevance.CommandPipe.SetPrerequisiteTask(MergeSecondaryViewsTask);
-				}
-			}
-		}
-
-		else if (Views.Num() == 1)
+		if (ViewPackets.Num() == 1)
 		{
 			// When using a single view, dynamic mesh elements are pushed into a pipe that is executed on the render thread which allows for some overlap with compute relevance work.
 			DynamicMeshElements.CommandPipe = Allocator.Create<TCommandPipe<FDynamicPrimitiveIndexList>>(TEXT("GatherDynamicMeshElements"));
@@ -4379,20 +4327,6 @@ void FVisibilityTaskData::LaunchVisibilityTasks(const UE::Tasks::FTask& BeginIni
 		check(!Views.IsEmpty())
 		checkf(!Views[0]->bIsMobileMultiViewEnabled, TEXT("This culling path was not tested with MMV"));
 
-		// In instanced stereo, we'll also redirect all primitives to the primary view's relevance command pipe, so secondary viewports need a reference
-		if (Views[0]->bIsMultiViewportEnabled)
-		{
-			int32 PrimaryViewIndex = Views[0]->PrimaryViewIndex;
-			for (FVisibilityViewPacket& ViewPacket : ViewPackets)
-			{
-				if (ViewPacket.View.StereoPass == EStereoscopicPass::eSSP_SECONDARY)
-				{
-					ViewPacket.Relevance.PrimaryViewCommandPipe = &ViewPackets[PrimaryViewIndex].Relevance.CommandPipe;
-					ViewPacket.Relevance.PrimaryViewCommandPipe->AddNumCommands(1); // Ensure the primary pipe doesn't close until the secondary pipe has forwarded all commands
-				}
-			}
-		}
-
 		for (FVisibilityViewPacket& ViewPacket : ViewPackets)
 		{
 			if (ViewPacket.OcclusionCull.ContextIfParallel)
@@ -4427,31 +4361,6 @@ void FVisibilityTaskData::LaunchVisibilityTasks(const UE::Tasks::FTask& BeginIni
 	Tasks.FrustumCull.Trigger();
 	Tasks.OcclusionCull.Trigger();
 	Tasks.ComputeRelevance.Trigger();
-}
-
-void FVisibilityTaskData::MergeSecondaryViewVisibility()
-{
-	SCOPED_NAMED_EVENT(MergeSecondaryViewVisibility, FColor::Magenta);
-
-	// When using instanced multi-view, any primitive that is marked visible in ANY view must be marked visible in its primary view.
-	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
-	{
-		FViewInfo& View = *Views[ViewIndex];
-
-		if (View.StereoPass == EStereoscopicPass::eSSP_SECONDARY)
-		{
-			const FSceneBitArray& SecondaryVisibilityMap = View.PrimitiveVisibilityMap;
-			FSceneBitArray& PrimaryVisibilityMap = Views[View.PrimaryViewIndex]->PrimitiveVisibilityMap;
-			check(PrimaryVisibilityMap.Num() == SecondaryVisibilityMap.Num());
-
-			const uint32 NumWords = FMath::DivideAndRoundUp(PrimaryVisibilityMap.Num(), NumBitsPerDWORD);
-
-			for (uint32 Index = 0; Index < NumWords; ++Index)
-			{
-				PrimaryVisibilityMap.GetData()[Index] |= SecondaryVisibilityMap.GetData()[Index];
-			}
-		}
-	}
 }
 
 void FVisibilityTaskData::GatherDynamicMeshElements(FDynamicPrimitiveIndexList&& DynamicPrimitiveIndexList)
@@ -4692,8 +4601,6 @@ void FVisibilityTaskData::ProcessRenderThreadTasks()
 
 			ViewPacket.Tasks.OcclusionCull.Trigger();
 		}
-
-		MergeSecondaryViewVisibility();
 
 		// Relevance requires that cached mesh commands be available first.
 		Scene.WaitForCacheMeshDrawCommandsTask();
@@ -5478,11 +5385,11 @@ void FSceneRenderer::ComputeLightVisibility()
 				Proxy->GetLightType() == LightType_Rect )
 			{
 				const FSphere& BoundingSphere = Proxy->GetBoundingSphere();
-				const bool bInViewFrustum = View.ViewFrustum.IntersectSphere(BoundingSphere.Center, BoundingSphere.W);
+				const bool bInViewFrustum = View.GetCullingFrustum().IntersectSphere(BoundingSphere.Center, BoundingSphere.W);
 
 				if (View.IsPerspectiveProjection())
 				{
-					const float DistanceSquared = (BoundingSphere.Center - View.ViewMatrices.GetViewOrigin()).SizeSquared();
+					const float DistanceSquared = (BoundingSphere.Center - View.CullingOrigin).SizeSquared();
 					const float ProxyMaxDistance = Proxy->GetMaxDrawDistance();
 					const float ScaledMaxDistance = ProxyMaxDistance * GLightMaxDrawDistanceScale;
 					const bool bDrawLight = (FMath::Square(FMath::Min(0.0002f, GMinScreenRadiusForLights / BoundingSphere.W) * View.LODDistanceFactor) * DistanceSquared < 1.0f)

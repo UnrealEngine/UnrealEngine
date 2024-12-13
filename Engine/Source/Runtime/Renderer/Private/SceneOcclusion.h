@@ -59,41 +59,64 @@ public:
 	FOcclusionQueryVS(const ShaderMetaType::CompiledShaderInitializerType& Initializer):
 		FGlobalShader(Initializer)
 	{
-			StencilingGeometryParameters.Bind(Initializer.ParameterMap);
-			ViewId.Bind(Initializer.ParameterMap, TEXT("ViewId"));
+		StencilingGeometryParameters.Bind(Initializer.ParameterMap, TEXT("StencilingGeometryPosAndScale"));
 	}
 
 	FOcclusionQueryVS() {}
 
 	void SetParameters(FRHIBatchedShaderParameters& BatchedParameters, const FViewInfo& View, const FSphere& BoundingSphere)
 	{
-		FVector4f StencilingSpherePosAndScale;
-		StencilingGeometry::GStencilSphereVertexBuffer.CalcTransform(StencilingSpherePosAndScale, BoundingSphere, View.ViewMatrices.GetPreViewTranslation());
+		FVector4f StencilingSpherePosAndScale[2];
+		StencilingGeometry::GStencilSphereVertexBuffer.CalcTransform(StencilingSpherePosAndScale[0], BoundingSphere, View.ViewMatrices.GetPreViewTranslation());
+		if (View.bShouldBindInstancedViewUB)
+		{
+			if (const FViewInfo* InstancedView = View.GetInstancedView())
+			{
+				StencilingGeometry::GStencilSphereVertexBuffer.CalcTransform(StencilingSpherePosAndScale[1], BoundingSphere, InstancedView->ViewMatrices.GetPreViewTranslation());
+			}
+			else
+			{
+				StencilingSpherePosAndScale[1] = StencilingSpherePosAndScale[0];
+			}
+		}
+
 		SetParametersInternal(BatchedParameters, View, StencilingSpherePosAndScale);
 	}
 
 	void SetParameters(FRHIBatchedShaderParameters& BatchedParameters, const FViewInfo& View)
 	{
-		SetParametersInternal(BatchedParameters, View, FVector4f(0, 0, 0, 1));
+		// Don't transform if rendering frustum
+		FVector4f InstancedOffsetScale[2] = { FVector4f(0, 0, 0, 1), FVector4f(0, 0, 0, 1) };
+		if (View.bShouldBindInstancedViewUB)
+		{
+			// Occlusion queries are generated to be offset by the PreViewTranslation.
+			// However for multiview, we still need to apply that offset to the right eye.
+			// In that case we also need to undo the baked left eye translation.
+			if (const FViewInfo* InstancedView = View.GetInstancedView())
+			{
+				InstancedOffsetScale[1] = FVector4f(FVector3f(InstancedView->ViewMatrices.GetPreViewTranslation() - View.ViewMatrices.GetPreViewTranslation()), 1.0f);
+			}
+		}
+		SetParametersInternal(BatchedParameters, View, InstancedOffsetScale);
 	}
 
 private:
-	void SetParametersInternal(FRHIBatchedShaderParameters& BatchedParameters, const FViewInfo& View, const FVector4f& StencilingSpherePosAndScale)
+	void SetParametersInternal(FRHIBatchedShaderParameters& BatchedParameters, const FViewInfo& View, const FVector4f StencilingSpherePosAndScale[2])
 	{
 		FGlobalShader::SetParameters<FViewUniformShaderParameters>(BatchedParameters, View.ViewUniformBuffer);
-
-		// Don't transform if rendering frustum
-		StencilingGeometryParameters.Set(BatchedParameters, StencilingSpherePosAndScale);
-
-		if (ViewId.IsBound())
+		if (!View.bShouldBindInstancedViewUB)
 		{
-			SetShaderValue(BatchedParameters, ViewId, (View.StereoPass == EStereoscopicPass::eSSP_FULL) ? 0 : View.StereoViewIndex);
+			SetShaderValue(BatchedParameters, StencilingGeometryParameters, StencilingSpherePosAndScale[0]);
+		}
+		else
+		{
+			FGlobalShader::SetParameters<FInstancedViewUniformShaderParameters>(BatchedParameters, View.GetInstancedViewUniformBuffer());
+			SetShaderValueArray(BatchedParameters, StencilingGeometryParameters, StencilingSpherePosAndScale, 2);
 		}
 	}
 
 private:
-	LAYOUT_FIELD(FStencilingGeometryShaderParameters, StencilingGeometryParameters)
-	LAYOUT_FIELD(FShaderParameter, ViewId)
+	LAYOUT_FIELD(FShaderParameter, StencilingGeometryParameters)
 };
 
 /**

@@ -163,7 +163,7 @@ const uint8* FSceneViewState::ResolvePrecomputedVisibilityData(FViewInfo& View, 
 					const FPrecomputedVisibilityCell& CurrentCell = Handler.PrecomputedVisibilityCellBuckets[BucketIndex].Cells[CellIndex];
 					// Construct the cell's bounds
 					const FBox CellBounds(CurrentCell.Min, CurrentCell.Min + FVector(Handler.PrecomputedVisibilityCellSizeXY, Handler.PrecomputedVisibilityCellSizeXY, Handler.PrecomputedVisibilityCellSizeZ));
-					if (View.ViewFrustum.IntersectBox(CellBounds.GetCenter(), CellBounds.GetExtent()))
+					if (View.GetCullingFrustum().IntersectBox(CellBounds.GetCenter(), CellBounds.GetExtent()))
 					{
 						DrawWireBox(&VisibilityCellsPDI, CellBounds, FColor(50, 50, 255), SDPG_World);
 					}
@@ -172,7 +172,7 @@ const uint8* FSceneViewState::ResolvePrecomputedVisibilityData(FViewInfo& View, 
 		}
 
 		//Determine view origin
-		FVector ViewOrigin = View.ViewMatrices.GetViewOrigin();
+		FVector ViewOrigin = View.CullingOrigin;
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 		if (const FViewMatrices* FrozenViewMatrices = GetFrozenViewMatrices())
 		{
@@ -444,11 +444,12 @@ void FFrameBasedOcclusionQueryPool::AdvanceFrame(uint32 InOcclusionFrameCounter,
 	FrameQueries[CurrentFrameIndex].OcclusionFrameCounter = OcclusionFrameCounter;
 }
 
-FOcclusionQueryBatcher::FOcclusionQueryBatcher(class FSceneViewState* ViewState,uint32 InMaxBatchedPrimitives)
+FOcclusionQueryBatcher::FOcclusionQueryBatcher(class FSceneViewState* ViewState,uint32 InMaxBatchedPrimitives, uint32 InNumInstances)
 :	CurrentBatchOcclusionQuery(NULL)
 ,	MaxBatchedPrimitives(InMaxBatchedPrimitives)
 ,	NumBatchedPrimitives(0)
 ,	OcclusionQueryPool(ViewState ? &ViewState->PrimitiveOcclusionQueryPool : NULL)
+,	NumInstances(InNumInstances)
 {}
 
 FOcclusionQueryBatcher::~FOcclusionQueryBatcher()
@@ -481,7 +482,7 @@ void FOcclusionQueryBatcher::Flush(FRHICommandList& RHICmdList)
 				/*NumVertices=*/ 8 * NumPrimitivesThisBatch,
 				/*StartIndex=*/ 0,
 				/*NumPrimitives=*/ 12 * NumPrimitivesThisBatch,
-				/*NumInstances=*/ 1
+				/*NumInstances=*/ NumInstances
 				);
 			RHICmdList.EndRenderQuery(BatchOcclusionQuery);
 		}
@@ -703,7 +704,7 @@ static bool AllocatePlanarReflectionOcclusionQuery(const FViewInfo& View, const 
 	
 	bool bAllowBoundsTest = false;
 	
-	if (View.ViewFrustum.IntersectBox(SceneProxy->WorldBounds.GetCenter(), SceneProxy->WorldBounds.GetExtent()))
+	if (View.GetCullingFrustum().IntersectBox(SceneProxy->WorldBounds.GetCenter(), SceneProxy->WorldBounds.GetExtent()))
 	{
 		const FBoxSphereBounds OcclusionBounds(SceneProxy->WorldBounds);
 		
@@ -1086,7 +1087,13 @@ static void AllocateOcclusionTests(FViewOcclusionQueriesPerView& QueriesPerView,
 	// Perform occlusion queries for each view
 	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
 	{
+		// Don't draw occlusion queries for both eyes in multiview
 		FViewInfo& View = Views[ViewIndex];
+		if (View.bIsSinglePassStereo && IStereoRendering::IsASecondaryPass(View.StereoPass))
+		{
+			continue;
+		}
+
 		FViewOcclusionQueries& ViewQuery = QueriesPerView[ViewIndex];
 		FSceneViewState* ViewState = (FSceneViewState*)View.State;
 		const FSceneViewFamily& ViewFamily = *View.Family;
@@ -1244,9 +1251,15 @@ static void BeginOcclusionTests(
 
 	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
 	{
+		// Don't draw occlusion queries for both eyes in multiview
+		FViewInfo& View = Views[ViewIndex];
+		if (View.bIsSinglePassStereo && IStereoRendering::IsASecondaryPass(View.StereoPass))
+		{
+			continue;
+		}
+
 		SCOPED_DRAW_EVENTF(RHICmdList, ViewOcclusionTests, TEXT("ViewOcclusionTests %d"), ViewIndex);
 
-		FViewInfo& View = Views[ViewIndex];
 		const FViewOcclusionQueries& ViewQuery = QueriesPerView[ViewIndex];
 		FSceneViewState* ViewState = (FSceneViewState*)View.State;
 		SCOPED_GPU_MASK(RHICmdList, View.GPUMask);
@@ -1789,8 +1802,9 @@ public:
 	}
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FViewShaderParameters, View)
 		SHADER_PARAMETER(uint32, StartIndex)
+		SHADER_PARAMETER(uint32, InstancedViewIndex)
 	END_SHADER_PARAMETER_STRUCT()
 };
 
@@ -1884,23 +1898,31 @@ void FOcclusionFeedback::SubmitOcclusionDraws(FRHICommandList& RHICmdList, FView
 		FOcclusionBatch& Batch = BatchOcclusionQueries[BatchIndex];
 		
 		FOcclusionFeedbackVS::FParameters VSParams;
-		VSParams.View = View.ViewUniformBuffer;
+		VSParams.View = View.GetShaderParameters();
 		VSParams.StartIndex = PrimitiveStartIndex;
-		SetShaderParameters(RHICmdList, VertexShader, VertexShader.GetVertexShader(), VSParams);
 				
 		FRHIBuffer* PrimitiveBufferRHI = Batch.VertexAllocation.VertexBuffer->VertexBufferRHI;
 		uint32 VertexBufferOffset = Batch.VertexAllocation.VertexOffset;
 		RHICmdList.SetStreamSource(1, PrimitiveBufferRHI, VertexBufferOffset);
 
-		RHICmdList.DrawIndexedPrimitive(
-			CubeIndexBuffer,
-			/*BaseVertexIndex=*/ 0,
-			/*MinIndex=*/ 0,
-			/*NumVertices=*/ 8,
-			/*StartIndex=*/ 0,
-			/*NumPrimitives=*/ 12,
-			/*NumInstances=*/ Batch.NumBatchedPrimitives
-		);
+		// Because the RHI does not yet support instance divisors, Occlusion Feedback supports instanced stereo 
+		// by issuing a draw call for each eye. But both draw calls mark the same primitives, so it does not need to duplicate that state. 
+		const uint32 InstanceCount = View.bIsInstancedStereoEnabled ? 2 : 1;
+		for (uint32 InstancedViewIndex = 0; InstancedViewIndex < InstanceCount; ++InstancedViewIndex)
+		{
+			VSParams.InstancedViewIndex = InstancedViewIndex;
+			SetShaderParameters(RHICmdList, VertexShader, VertexShader.GetVertexShader(), VSParams);
+
+			RHICmdList.DrawIndexedPrimitive(
+				CubeIndexBuffer,
+				/*BaseVertexIndex=*/ 0,
+				/*MinIndex=*/ 0,
+				/*NumVertices=*/ 8,
+				/*StartIndex=*/ 0,
+				/*NumPrimitives=*/ 12,
+				/*NumInstances=*/ Batch.NumBatchedPrimitives
+			);
+		}
 
 		PrimitiveStartIndex += Batch.NumBatchedPrimitives;
 	}

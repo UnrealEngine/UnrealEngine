@@ -6,35 +6,43 @@
 
 #include "Common.ush"
 
+#if INSTANCED_STEREO || MOBILE_MULTI_VIEW
+float4 StencilingGeometryPosAndScale[2];
+#else
 float4 StencilingGeometryPosAndScale;
-
-#if MOBILE_MULTI_VIEW
-	uint ViewId;
 #endif
 
 void Main(
 	in float4 InPosition : ATTRIBUTE0,
 	out float4 OutPosition : SV_POSITION
-#if MOBILE_MULTI_VIEW && !INSTANCED_STEREO
+#if INSTANCED_STEREO
+	, uint InstanceId : SV_InstanceID
+#if MOBILE_MULTI_VIEW
+	, out nointerpolation uint LayerIndex : SV_RenderTargetArrayIndex
+#else
+	, out nointerpolation uint ViewportIndex : SV_ViewPortArrayIndex
+#endif // MOBILE_MULTI_VIEW
+#elif MOBILE_MULTI_VIEW
 	, in uint InViewId : SV_ViewID
-	, out uint OutViewId : VIEW_ID
-#endif
+#endif // INSTANCED_STEREO
 	)
 {
-#if MOBILE_MULTI_VIEW && !INSTANCED_STEREO
-	OutViewId = InViewId;
-
-	// Make the triangles degenerate if we're not targeting this view.
-	// We don't need to resolve the view info, since we already set the
-	// primary view with the data for the view we're interested in.
-	// TODO: Support targetting a single view properly.
-	if (InViewId != ViewId)
-	{
-		OutPosition = float4(0, 0, 0, 1);
-		return;
-	}
+#if INSTANCED_STEREO
+	uint InViewId = GetEyeIndex(InstanceId);
+#if MOBILE_MULTI_VIEW
+	LayerIndex = InViewId;
+#else
+	ViewportIndex = InViewId;
+#endif
+#endif
+#if INSTANCED_STEREO || MOBILE_MULTI_VIEW
+	ResolvedView = ResolveView(InViewId);
+	float4 PosAndScale = StencilingGeometryPosAndScale[InViewId];
+#else
+	ResolvedView = ResolveView();
+	float4 PosAndScale = StencilingGeometryPosAndScale;
 #endif
 
-	float3 TransformedPosition = InPosition.xyz * StencilingGeometryPosAndScale.w + StencilingGeometryPosAndScale.xyz;
-	OutPosition = mul(float4(TransformedPosition, 1), View.TranslatedWorldToClip);
+	float3 TransformedPosition = InPosition.xyz * PosAndScale.w + PosAndScale.xyz;
+	OutPosition = mul(float4(TransformedPosition, 1), ResolvedView.TranslatedWorldToClip);
 }

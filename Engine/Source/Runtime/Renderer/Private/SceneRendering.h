@@ -355,7 +355,7 @@ public:
 	enum { OccludedPrimitiveQueryBatchSize = 16 };
 
 	/** Initialization constructor. */
-	FOcclusionQueryBatcher(class FSceneViewState* ViewState, uint32 InMaxBatchedPrimitives);
+	FOcclusionQueryBatcher(class FSceneViewState* ViewState, uint32 InMaxBatchedPrimitives, uint32 InNumInstances);
 
 	/** Destructor. */
 	~FOcclusionQueryBatcher();
@@ -398,6 +398,9 @@ private:
 
 	/** The pool to allocate occlusion queries from. */
 	FFrameBasedOcclusionQueryPool* OcclusionQueryPool;
+
+	/** The number of instances for instanced stereo rendering */
+	uint32 NumInstances;
 };
 
 class FHZBOcclusionTester : public FRenderResource
@@ -1723,11 +1726,11 @@ public:
 		{
 			return false;
 		}
-		else if (!bIsInstancedStereoEnabled && !bIsMobileMultiViewEnabled)
+		else if (!bIsSinglePassStereo)
 		{
 			return true;
 		}
-		else if ((bIsInstancedStereoEnabled || bIsMobileMultiViewEnabled) && !IStereoRendering::IsASecondaryPass(StereoPass))
+		else if (bIsSinglePassStereo && !IStereoRendering::IsASecondaryPass(StereoPass))
 		{
 			return true;
 		}
@@ -2868,6 +2871,7 @@ private:
 	bool bEnableClusteredLocalLights;
 	bool bEnableClusteredReflections;
 	bool bRequiresShadowProjections;
+	bool bAdrenoOcclusionMode;
 
 	ETranslucencyPass::Type StandardTranslucencyPass;
 	EMeshPass::Type StandardTranslucencyMeshPass;
