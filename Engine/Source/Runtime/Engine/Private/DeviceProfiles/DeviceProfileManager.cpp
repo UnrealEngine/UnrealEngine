@@ -1329,6 +1329,8 @@ void UDeviceProfileManager::SetPreviewDeviceProfile(UDeviceProfile* DeviceProfil
 
 	// broadcast cvar sinks now that we are done
 	IConsoleManager::Get().CallAllConsoleVariableSinks();
+
+	PreviewDeviceProfileChangedDelegate.Broadcast();
 }
 
 
@@ -1344,6 +1346,8 @@ void UDeviceProfileManager::RestorePreviewDeviceProfile(FName PreviewModeTag)
 	ActiveDeviceProfile->SetPreviewTextureGroupRedirect(nullptr);
 
 	IConsoleManager::Get().UnsetAllConsoleVariablesWithTag(PreviewModeTag, ECVF_SetByPreview);
+
+	PreviewDeviceProfileChangedDelegate.Broadcast();
 }
 #endif
 

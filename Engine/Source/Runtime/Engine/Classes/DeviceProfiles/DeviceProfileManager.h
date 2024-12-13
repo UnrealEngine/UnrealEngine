@@ -22,6 +22,11 @@ DECLARE_MULTICAST_DELEGATE( FOnDeviceProfileManagerUpdated );
 // Delegate used to notify systems when the active device profile changes
 DECLARE_MULTICAST_DELEGATE( FOnActiveDeviceProfileChanged );
 
+#if ALLOW_OTHER_PLATFORM_CONFIG
+// Delegate used to notify systems when the preview device profile changes
+DECLARE_MULTICAST_DELEGATE( FOnPreviewDeviceProfileChanged );
+#endif
+
 // Delegate used to notify systems pre reapply device profiles
 DECLARE_MULTICAST_DELEGATE( FWillReapplyDeviceProfiles );
 // Delegate used to notify systems post reapplied device profiles
@@ -137,6 +142,11 @@ public:
 	* Revert the preview state.
 	*/
 	ENGINE_API void RestorePreviewDeviceProfile(FName PreviewModeTag=NAME_None);
+
+	/**
+	*	Invoked when the preview deviceprofile changes
+	*/
+	FOnPreviewDeviceProfileChanged& OnPreviewDeviceProfileChanged() { return PreviewDeviceProfileChangedDelegate; }
 #endif
 
 	/**
@@ -351,6 +361,11 @@ private:
 
 	// Holds a delegate to be invoked when the active deviceprofile changes
 	FOnActiveDeviceProfileChanged ActiveDeviceProfileChangedDelegate;
+
+#if ALLOW_OTHER_PLATFORM_CONFIG
+	// Holds a delegate to be invoked when the preview deviceprofile changes
+	FOnPreviewDeviceProfileChanged PreviewDeviceProfileChangedDelegate;
+#endif
 
 	// Holds a delegate to be invoked pre reapply device profiles
 	FWillReapplyDeviceProfiles PreReapplyDeviceProfilesDelegate;
