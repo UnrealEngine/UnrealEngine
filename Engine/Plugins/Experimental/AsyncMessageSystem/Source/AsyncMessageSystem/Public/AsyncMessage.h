@@ -90,6 +90,12 @@ public:
 		return PayloadCopy.GetPtr<TDataType>();
 	}
 
+	
+	FORCEINLINE void AddReferencedObjects(FReferenceCollector& Collector)
+	{
+		PayloadCopy.AddStructReferencedObjects(Collector);
+	}
+
 private:
 	
 	/**

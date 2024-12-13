@@ -22,7 +22,7 @@ uint32 FAsyncMessageStore::EnqueueMessage(FAsyncMessage&& MessageToQueue, OUT TA
 			// Only add this message to a queue if we know that it has a listener for this particular message.
 			if (Pair.Value.MessagesWithTheseBindings.Contains(CurrentMessageId) && !BindingTypesAddedTo.Contains(Pair.Key))
 			{
-				Pair.Value.MessageQueue->Enqueue(MessageToQueue);
+				Pair.Value.MessageQueue->Add(MessageToQueue);
 				++NumQueuesAddedTo;
 			
 				BindingTypesAddedTo.Emplace(Pair.Key);
@@ -40,10 +40,10 @@ TOptional<FAsyncMessage> FAsyncMessageStore::GetNextMessageForBindingOption(cons
 
 	if (FBindingOptionsMessageQueue* QueueContainer = MessageBindingQueues.Find(Binding))
 	{
-		FAsyncMessage OutMessage {};
-		if (QueueContainer->MessageQueue->Dequeue(OutMessage))
-		{			
-			return OutMessage;
+		// If we can, then pop an element off the message queue
+		if (!QueueContainer->MessageQueue->IsEmpty())
+		{
+			return QueueContainer->MessageQueue->Pop(EAllowShrinking::No);
 		}
 	}
 	
@@ -87,4 +87,20 @@ bool FAsyncMessageStore::RemoveMessageFromBinding(const FAsyncMessageId& Message
 
 	// Otherwise there are still other references to this message bound to this binding, so don't remove it
 	return false;
+}
+
+void FAsyncMessageStore::AddReferencedObjects(FReferenceCollector& Collector)
+{
+	FScopeLock QueueLock(&MessageQueueCriticalSection);
+
+	// For each message in the queue, add any GC refs that its payload may have.
+	for (TPair<FAsyncMessageBindingOptions, FBindingOptionsMessageQueue>& Pair : MessageBindingQueues)
+	{
+		FBindingOptionsMessageQueue& QueueData = Pair.Value;
+		
+		for (FAsyncMessage& Message : *(QueueData.MessageQueue.Get()))
+		{
+			Message.AddReferencedObjects(Collector);
+		}
+	}
 }

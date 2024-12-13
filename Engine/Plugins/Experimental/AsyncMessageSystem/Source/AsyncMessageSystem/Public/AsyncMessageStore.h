@@ -38,6 +38,13 @@ public:
 	 */
 	bool RemoveMessageFromBinding(const FAsyncMessageId& MessageId, const FAsyncMessageBindingOptions& Binding);
 
+	/**
+	 * Adds references to objects stored in the message queue to the GC collection
+	 * This will include the FInstancedStruct payload data on the message queue
+	 * to prevent objects from being destroyed if they are referenced in a message paylod.
+	 */
+	void AddReferencedObjects(FReferenceCollector& Collector);
+	
 protected:
 
 	/**
@@ -51,7 +58,7 @@ protected:
 	{
 		FBindingOptionsMessageQueue()
 		{
-			MessageQueue = MakeShared<TQueue<FAsyncMessage>>();
+			MessageQueue = MakeShared<TArray<FAsyncMessage>>();
 		}
 
 		~FBindingOptionsMessageQueue()
@@ -63,9 +70,9 @@ protected:
 		// find which queues require which messages.
 		// The value of this map is how many times it has been bound.
 		TMap<FAsyncMessageId, uint32> MessagesWithTheseBindings;
-
+		
 		// The queue of messages for this binding option		
-		TSharedPtr<TQueue<FAsyncMessage>> MessageQueue;
+		TSharedPtr<TArray<FAsyncMessage>> MessageQueue;
 	};
 
 	/**

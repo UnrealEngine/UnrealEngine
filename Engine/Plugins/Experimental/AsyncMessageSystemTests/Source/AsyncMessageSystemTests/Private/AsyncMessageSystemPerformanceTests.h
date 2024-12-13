@@ -5,6 +5,7 @@
 #include "AsyncMessageHandle.h"
 #include "EngineRuntimeTests.h"			// For AEngineTestTickActor
 #include "UObject/WeakObjectPtrTemplates.h"
+#include "UObject/Object.h"				// For UObject
 
 #include "AsyncMessageSystemPerformanceTests.generated.h"
 
@@ -49,4 +50,30 @@ public:
 	float MathLimit = 1.0f;
 
 	void DoSimpleTestWork();
+};
+
+
+USTRUCT(NotBlueprintType, meta=(Hidden))
+struct FTest_RefCollection_Payload
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TObjectPtr<UObject> ObjPoint = nullptr;
+	
+	UPROPERTY()
+	TWeakObjectPtr<UObject> WeakObjPointer = nullptr;
+};
+
+/**
+ * A test UObject type which we will use to test ref counting of payload data
+ */
+UCLASS(NotBlueprintable, NotBlueprintType)
+class UTestRefCollectionObject : public UObject
+{
+	GENERATED_BODY()
+public:
+
+	UPROPERTY()
+	int32 TestValue = 5;
 };

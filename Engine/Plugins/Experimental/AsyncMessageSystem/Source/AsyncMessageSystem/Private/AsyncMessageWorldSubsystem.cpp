@@ -17,6 +17,18 @@ FAutoConsoleVariableRef CVar_AsyncMessageEnableWorldSubsystemForEditor(
 	TEXT("When set to true, create an async message world subsystem for editor worlds as well as gameplay ones."),
 	ECVF_Default);
 
+void UAsyncMessageWorldSubsystem::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
+{
+	Super::AddReferencedObjects(InThis, Collector);
+
+	UAsyncMessageWorldSubsystem* ThisPtr = CastChecked<UAsyncMessageWorldSubsystem>(InThis);
+	
+	if (ThisPtr->MessageSystem.IsValid())
+	{
+		ThisPtr->MessageSystem->AddReferencedObjects(InThis, Collector);
+	}
+}
+
 bool UAsyncMessageWorldSubsystem::ShouldCreateSubsystem(UObject* Outer) const
 {
 	if (!bAsyncMessageEnableWorldSubsystem)

@@ -521,13 +521,104 @@ bool TMessageSystemPerformance_BroadcastSeveralMessagesMultithread::RunTest(cons
 		PendingTasks.Push(T);
 	};
 	
-	RunTestTicks(TEXT("AsyncMessage_BroadcastSeveralMessages"), TickLambda);
+	RunTestTicks(TEXT("AsyncMessage_BroadcastSeveralMessages_Multi"), TickLambda);
 
 	UE::Tasks::Wait(PendingTasks);
 
 	// Always reset test world
 	bSuccess &= DestroyTestWorld();
 	
+	return bSuccess && !ReportAnyErrors();
+}
+
+UE_DEFINE_GAMEPLAY_TAG_COMMENT(InternalTestTag_RefCollection, "AsyncMessages.Internal.test.ReferenceCollection", "A test gameplay tag utilized in the async message system unit tests to test reference collection")
+static const FAsyncMessageId MessageId_RefCollection = { InternalTestTag_RefCollection };
+
+// Test that the message system correctly keeps tracks of reference UPROPERTY's in it's payloads
+// so that they do not get garbage collected whilst still on the message queue
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(TMessageSystem_PayloadReferenceTest, UE::AsyncMessageSystem::FAsyncMessageSystemTestBase, "AsyncMessagePassing.ReferenceCollection", PerformanceTestFlags)
+bool TMessageSystem_PayloadReferenceTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::AsyncMessageSystem;
+
+	bool bSuccess = true;
+
+	bSuccess &= RunAsyncMessageTestSetup(EAsyncMessagePerfTestFlags::All, /*actor count override*/15);
+
+	// Bind a message to our event for populating a test actor on the game thread
+	ForEachTestActor([&](AASyncMessagePerfTest* TestActor)
+	{
+		if (TSharedPtr<FAsyncGameplayMessageSystem> Sys = UAsyncMessageWorldSubsystem::GetSharedMessageSystem<FAsyncGameplayMessageSystem>(TestActor->GetWorld()))
+		{
+			FAsyncMessageBindingOptions BindOptions = {};
+			
+			// Add a lamda function which will do some simple floating point test work in response to "DoSomeFakeWorkMessageId"
+			const FAsyncMessageHandle Handle = Sys->BindListener(MessageId_RefCollection, [&](const FAsyncMessage& Message)
+			{						
+				if (const FTest_RefCollection_Payload* Data = Message.GetPayloadData<const FTest_RefCollection_Payload>())
+				{
+					// Test to make sure that the payload object is valid and has not been GC'd
+					TestTrue(TEXT("Test data object is a valid pointer"), Data->ObjPoint != nullptr);
+					TestTrue(TEXT("Test data object is a Valid LowLevel"), Data->ObjPoint->IsValidLowLevel());
+					TestFalse(TEXT("Test data object is a reachable object!"), Data->ObjPoint->IsUnreachable());
+
+					if (Data->ObjPoint)
+					{
+						UE_LOG(LogTemp, Log, TEXT("Test actor is valid!"));
+
+						if (Data->ObjPoint->IsUnreachable())
+						{
+							UE_LOG(LogTemp, Error, TEXT("Test actor is unreachable! ruh roh"));
+						}
+						// We crash here prior to any work
+						else if (UTestRefCollectionObject* AsyncObj = Cast<UTestRefCollectionObject>(Data->ObjPoint))
+						{
+							UE_LOG(LogTemp, Log, TEXT("Even the type info is there!"));
+						}							
+					}
+					else
+					{
+						UE_LOG(LogTemp, Warning, TEXT("We have no test actor pointer"));
+					}
+				}
+			}, BindOptions);
+
+			TestActor->BoundHandles.Add(Handle);
+		}
+	});
+
+	// A simple tick which will queue one message for broadcasting each frame.
+	auto TickLambda = [](TSharedPtr<::FAsyncGameplayMessageSystem> MessageSys, float DeltaTime, int32 TickNum) -> void
+	{
+		// On tick 1, create a UObject which would only be referenced by the message we queue to the system 
+		if (TickNum == 1)
+		{
+			{
+				UTestRefCollectionObject* CreatedObject = NewObject<UTestRefCollectionObject>(GetTransientPackage(), TEXT("TestObject_0"));
+
+				FTest_RefCollection_Payload RefCollectionPayload {};
+				RefCollectionPayload.ObjPoint = CreatedObject;
+				FConstStructView PayloadView = FConstStructView::Make<FTest_RefCollection_Payload>(RefCollectionPayload);
+
+				MessageSys->QueueMessageForBroadcast(MessageId_RefCollection, PayloadView);	
+			}
+			
+			// And then immediately run GC. The Object will be collected because it won't be tracked anywhere
+			CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+
+			// The message system will then proceed to tick again, and we will see what happens in the lambda above. 
+			// What will happen by default here is that the payload data object will not be referenced by anything, so
+			// will be destroyed by GC. This isn't what we want. We want to keep track of that UPROPERTY TObjectPtr 
+			// property on the FInstancedStruct payload data, and while it is in the message system queue, keep the references
+			// so it doesn't get collected
+		}
+	};
+	
+	RunTestTicks(TEXT("AsyncMessage_ReferenceCollection"), TickLambda, /* only tick 10 times to make this go faster */ 10);
+
+	// Always reset test world
+	bSuccess &= DestroyTestWorld();
+
 	return bSuccess && !ReportAnyErrors();
 }
 

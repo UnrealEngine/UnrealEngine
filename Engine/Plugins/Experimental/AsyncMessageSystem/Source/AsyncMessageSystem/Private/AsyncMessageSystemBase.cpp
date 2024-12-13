@@ -72,6 +72,17 @@ void FAsyncMessageSystemBase::Shutdown()
 	Shutdown_Impl();
 }
 
+void FAsyncMessageSystemBase::AddReferencedObjects(UObject* InReferencer, FReferenceCollector& Collector)
+{
+	// Add references from the message store 
+	MessageStore.AddReferencedObjects(Collector);
+
+	// Note: We are explictly NOT adding references to the _listener_ objects in the BoundMessageListenerMap
+	// because the message system only allows you to bind to weak references. We do not want a message system
+	// to keep a refernce to a listener object alive in GC, and we handle their removal in the BindListener
+	// lambda functions already.
+}
+
 ///////////////////////////////////////////////////////////
 // Virtual Implementations
 

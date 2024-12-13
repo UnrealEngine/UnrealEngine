@@ -146,6 +146,8 @@ public:
 	 */
 	void Shutdown();
 
+	void AddReferencedObjects(class UObject* InReferencer, FReferenceCollector& Collector);
+
 protected:
 
 	/**

@@ -52,6 +52,8 @@ public:
 	 * to this subsystem's message system when the world goes out of scope
 	 */
 	TMulticastDelegate<void()> OnShutdownMessageSystem;
+
+	static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 	
 protected:
 
