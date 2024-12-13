@@ -27,7 +27,7 @@ public:
 
 	MASSSIMULATION_API FMassProcessingPhase::FOnPhaseEvent& GetOnProcessingPhaseStarted(const EMassProcessingPhase Phase);
 	MASSSIMULATION_API FMassProcessingPhase::FOnPhaseEvent& GetOnProcessingPhaseFinished(const EMassProcessingPhase Phase);
-	static FOnSimulationStarted& GetOnSimulationStarted() { return OnSimulationStarted; }
+	MASSSIMULATION_API static FOnSimulationStarted& GetOnSimulationStarted();
 
 	MASSSIMULATION_API void RegisterDynamicProcessor(UMassProcessor& Processor);
 	MASSSIMULATION_API void UnregisterDynamicProcessor(UMassProcessor& Processor);
@@ -68,7 +68,7 @@ protected:
 
 	TSharedRef<FMassProcessingPhaseManager> PhaseManager;
 
-	inline static FOnSimulationStarted OnSimulationStarted={};
+	static MASSSIMULATION_API FOnSimulationStarted OnSimulationStarted;
 
 	UPROPERTY()
 	FMassRuntimePipeline RuntimePipeline;

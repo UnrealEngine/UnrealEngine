@@ -14,6 +14,8 @@
 
 DEFINE_LOG_CATEGORY(LogMassSim);
 
+UMassSimulationSubsystem::FOnSimulationStarted UMassSimulationSubsystem::OnSimulationStarted;
+
 namespace UE::Mass::Simulation
 {
 	bool bDoEntityCompaction = true;
@@ -74,6 +76,11 @@ FMassProcessingPhase::FOnPhaseEvent& UMassSimulationSubsystem::GetOnProcessingPh
 FMassProcessingPhase::FOnPhaseEvent& UMassSimulationSubsystem::GetOnProcessingPhaseFinished(const EMassProcessingPhase Phase)
 {
 	return PhaseManager->GetOnPhaseEnd(Phase);
+}
+
+UMassSimulationSubsystem::FOnSimulationStarted& UMassSimulationSubsystem::GetOnSimulationStarted()
+{
+	return OnSimulationStarted;
 }
 
 bool UMassSimulationSubsystem::IsDuringMassProcessing() const 
