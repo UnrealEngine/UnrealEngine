@@ -15,7 +15,8 @@ namespace HordeAgent.Commands.Service
 		string? ServerProfile = null,
 		string? ConfigFiles = null,
 		string DotNetExecutable = "dotnet",
-		bool StartService = true
+		bool StartService = true,
+		bool AutoRestartService = true
 	);
 	
 	/// <summary>
@@ -53,6 +54,10 @@ namespace HordeAgent.Commands.Service
 		[Description("Paths to additional config JSON files to load, separated by colon (Linux/macOS) or semi-colon (Windows)")]
 		public string? ConfigFiles { get; set; } = null;
 
+		[CommandLine("-AutoRestartService=")]
+		[Description("Configures the Windows Service to autostart when HordeAgent crashes/exits abnormally. (true/false)")]
+		public string AutoRestartService { get; set; } = "true";
+
 		/// <summary>
 		/// Installs the service
 		/// </summary>
@@ -73,6 +78,7 @@ namespace HordeAgent.Commands.Service
 				ServerProfile = Server,
 				DotNetExecutable = DotNetExecutable,
 				StartService = Start != null && Start.Equals("true", StringComparison.OrdinalIgnoreCase),
+				AutoRestartService = AutoRestartService != null && AutoRestartService.Equals("true", StringComparison.OrdinalIgnoreCase)
 			};
 			return Task.FromResult(InstallService(options, logger));
 		}
@@ -140,6 +146,13 @@ namespace HordeAgent.Commands.Service
 			using (WindowsService service = serviceManager.Create(ServiceName, "Horde Agent", commandLine.ToString(), options.UserName, options.Password))
 			{
 				service.SetDescription("Allows this machine to participate in a Horde farm.");
+
+				// Set the service to auto restart if deemed to.
+				if (options.AutoRestartService)
+				{
+					service.ChangeServiceFailureActions([WindowsServiceRecoverAction.Restart, WindowsServiceRecoverAction.Restart, WindowsServiceRecoverAction.Restart]);
+				}
+
 				if (options.StartService)
 				{
 					logger.LogInformation("Starting...");
