@@ -8,7 +8,7 @@ class UGeometryCollectionISMPoolComponent;
 class UGeometryCollectionISMPoolDebugDrawComponent;
 
 UCLASS(ConversionRoot, ComponentWrapperClass, MinimalAPI)
-class AGeometryCollectionISMPoolActor : public AActor
+class UE_DEPRECATED(5.6, "AGeometryCollectionISMPoolActor is deprecated, please use AISMPoolActor instead.") AGeometryCollectionISMPoolActor : public AActor
 {
 	GENERATED_UCLASS_BODY()
 

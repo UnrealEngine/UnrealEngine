@@ -12,21 +12,22 @@ namespace UnrealBuildTool.Rules
 			PublicDependencyModuleNames.AddRange(
 				new string[]
 				{
+					"ChaosSolverEngine",
 					"Core",
 					"CoreUObject",
-                    "Engine",
-                    "RenderCore",
-                    "RHI",
-					"Renderer",
-                    "FieldSystemEngine",
-	                "ChaosSolverEngine",
-					"NetCore",
-					"IntelISPC",
 					"DataflowCore",
 					"DataflowEngine",
+					"Engine",
+					"FieldSystemEngine",
+					"IntelISPC",
+					"ISMPool",
 					"MeshDescription",
-					"StaticMeshDescription",
+					"NetCore",
+					"Renderer",
+					"RenderCore",
+					"RHI",
 					"SkeletalMeshDescription",
+					"StaticMeshDescription",
 				}
 				);
 			PrivateDependencyModuleNames.AddRange(

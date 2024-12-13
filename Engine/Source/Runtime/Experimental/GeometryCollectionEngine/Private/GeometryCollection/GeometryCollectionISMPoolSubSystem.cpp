@@ -14,7 +14,9 @@ UGeometryCollectionISMPoolSubSystem::UGeometryCollectionISMPoolSubSystem()
 void UGeometryCollectionISMPoolSubSystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	Collection.InitializeDependency<UGeometryCollectionISMPoolSubSystem>();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 void UGeometryCollectionISMPoolSubSystem::Deinitialize()
@@ -23,6 +25,7 @@ void UGeometryCollectionISMPoolSubSystem::Deinitialize()
 	Super::Deinitialize();
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 AGeometryCollectionISMPoolActor* UGeometryCollectionISMPoolSubSystem::FindISMPoolActor(ULevel* Level)
 {
 	AGeometryCollectionISMPoolActor* ISMPoolActor = nullptr;
@@ -50,16 +53,21 @@ AGeometryCollectionISMPoolActor* UGeometryCollectionISMPoolSubSystem::FindISMPoo
 	}
 	return ISMPoolActor;
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void UGeometryCollectionISMPoolSubSystem::OnActorEndPlay(AActor* InSource, EEndPlayReason::Type Reason)
 {
 	if (ULevel* ActorLevel = InSource->GetLevel())
 	{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		PerLevelISMPoolActors.Remove(ActorLevel);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 void UGeometryCollectionISMPoolSubSystem::GetISMPoolActors(TArray<AGeometryCollectionISMPoolActor*>& OutActors) const
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 {
 	for (const auto& MapEntry : PerLevelISMPoolActors)
 	{

@@ -7,10 +7,10 @@
 #include "GeometryCollection/Facades/CollectionInstancedMeshFacade.h"
 #include "GeometryCollection/GeometryCollection.h"
 #include "GeometryCollection/GeometryCollectionComponent.h"
-#include "GeometryCollection/GeometryCollectionISMPoolActor.h"
-#include "GeometryCollection/GeometryCollectionISMPoolComponent.h"
-#include "GeometryCollection/GeometryCollectionISMPoolSubSystem.h"
 #include "GeometryCollection/GeometryCollectionObject.h"
+#include "ISMPool/ISMPoolActor.h"
+#include "ISMPool/ISMPoolComponent.h"
+#include "ISMPool/ISMPoolSubSystem.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GeometryCollectionISMPoolRenderer)
 
@@ -29,7 +29,7 @@ void UGeometryCollectionISMPoolRenderer::OnRegisterGeometryCollection(UGeometryC
 				LocalISMPoolComponent->DestroyComponent();
 			}
 
-			LocalISMPoolComponent = NewObject<UGeometryCollectionISMPoolComponent>(this, NAME_None, RF_Transient | RF_DuplicateTransient);
+			LocalISMPoolComponent = NewObject<UISMPoolComponent>(this, NAME_None, RF_Transient | RF_DuplicateTransient);
 			LocalISMPoolComponent->SetTickablePoolManagement(false);
 			LocalISMPoolComponent->SetupAttachment(&InComponent);
 			LocalISMPoolComponent->RegisterComponent();
@@ -104,7 +104,7 @@ void UGeometryCollectionISMPoolRenderer::UpdateTransforms(UGeometryCollection co
 	UpdateInstanceTransforms(InGeometryCollection, ComponentTransform, InTransforms);
 }
 
-UGeometryCollectionISMPoolComponent* UGeometryCollectionISMPoolRenderer::GetISMPoolComponent() const
+UISMPoolComponent* UGeometryCollectionISMPoolRenderer::GetISMPoolComponent() const
 {
 	if (!bIsRegistered)
 	{
@@ -113,7 +113,7 @@ UGeometryCollectionISMPoolComponent* UGeometryCollectionISMPoolRenderer::GetISMP
 	return LocalISMPoolComponent ? LocalISMPoolComponent : CachedISMPoolComponent;
 }
 
-UGeometryCollectionISMPoolComponent* UGeometryCollectionISMPoolRenderer::GetOrCreateISMPoolComponent()
+UISMPoolComponent* UGeometryCollectionISMPoolRenderer::GetOrCreateISMPoolComponent()
 {
 	if (!bIsRegistered)
 	{
@@ -125,11 +125,11 @@ UGeometryCollectionISMPoolComponent* UGeometryCollectionISMPoolRenderer::GetOrCr
 	}
 	if (!CachedISMPoolComponent)
 	{
-		if (UGeometryCollectionISMPoolSubSystem* ISMPoolSubSystem = UWorld::GetSubsystem<UGeometryCollectionISMPoolSubSystem>(GetWorld()))
+		if (UISMPoolSubSystem* ISMPoolSubSystem = UWorld::GetSubsystem<UISMPoolSubSystem>(GetWorld()))
 		{
 			if (ULevel* Level = OwningLevel.Get())
 			{
-				if (AGeometryCollectionISMPoolActor* ISMPoolActor = ISMPoolSubSystem->FindISMPoolActor(Level))
+				if (AISMPoolActor* ISMPoolActor = ISMPoolSubSystem->FindISMPoolActor(Level))
 				{
 					CachedISMPoolComponent = ISMPoolActor->GetISMPoolComp();
 				}
@@ -147,7 +147,7 @@ void UGeometryCollectionISMPoolRenderer::InitMergedMeshFromGeometryCollection(UG
 		return;
 	}
 
-	UGeometryCollectionISMPoolComponent* ISMPoolComponent = GetOrCreateISMPoolComponent();
+	UISMPoolComponent* ISMPoolComponent = GetOrCreateISMPoolComponent();
 	MergedMeshGroup.GroupIndex = ISMPoolComponent != nullptr ? ISMPoolComponent->CreateMeshGroup() : INDEX_NONE;
 
 	if (MergedMeshGroup.GroupIndex == INDEX_NONE)
@@ -162,7 +162,7 @@ void UGeometryCollectionISMPoolRenderer::InitMergedMeshFromGeometryCollection(UG
 			continue;
 		}
 
-		FGeometryCollectionStaticMeshInstance StaticMeshInstance;
+		FISMPoolStaticMeshInstance StaticMeshInstance;
 		StaticMeshInstance.StaticMesh = StaticMesh;
 
 		TArray<float> DummyCustomData;
@@ -178,7 +178,7 @@ void UGeometryCollectionISMPoolRenderer::InitInstancesFromGeometryCollection(UGe
 		return;
 	}
 
-	UGeometryCollectionISMPoolComponent* ISMPoolComponent = GetOrCreateISMPoolComponent();
+	UISMPoolComponent* ISMPoolComponent = GetOrCreateISMPoolComponent();
 	InstancesGroup.GroupIndex = ISMPoolComponent != nullptr ? ISMPoolComponent->CreateMeshGroup() : INDEX_NONE;
 
 	if (InstancesGroup.GroupIndex == INDEX_NONE)
@@ -202,7 +202,7 @@ void UGeometryCollectionISMPoolRenderer::InitInstancesFromGeometryCollection(UGe
 					break;
 				}
 			}
-			FGeometryCollectionStaticMeshInstance StaticMeshInstance;
+			FISMPoolStaticMeshInstance StaticMeshInstance;
 			StaticMeshInstance.StaticMesh = const_cast<UStaticMesh*>(StaticMesh);
 			StaticMeshInstance.Desc.NumCustomDataFloats = AutoInstanceMesh.GetNumDataPerInstance();
 			if (bMaterialOverride)
@@ -223,7 +223,7 @@ void UGeometryCollectionISMPoolRenderer::UpdateMergedMeshTransforms(FTransform c
 		return;
 	}
 
-	UGeometryCollectionISMPoolComponent* ISMPoolComponent = GetOrCreateISMPoolComponent();
+	UISMPoolComponent* ISMPoolComponent = GetOrCreateISMPoolComponent();
 	if (ISMPoolComponent == nullptr)
 	{
 		return;
@@ -251,7 +251,7 @@ void UGeometryCollectionISMPoolRenderer::UpdateInstanceTransforms(UGeometryColle
 		return;
 	}
 
-	UGeometryCollectionISMPoolComponent* ISMPoolComponent = GetOrCreateISMPoolComponent();
+	UISMPoolComponent* ISMPoolComponent = GetOrCreateISMPoolComponent();
 	if (ISMPoolComponent == nullptr)
 	{
 		return;
@@ -292,7 +292,7 @@ void UGeometryCollectionISMPoolRenderer::ReleaseGroup(FISMPoolGroup& InOutGroup)
 
 	// Component and owning actor may already be released safely by a level unload.
 	// Don't want to create a new component here, so don't use GetOrCreateISMPoolComponent().
-	UGeometryCollectionISMPoolComponent* ISMPoolComponent = GetISMPoolComponent();
+	UISMPoolComponent* ISMPoolComponent = GetISMPoolComponent();
 	if (ISMPoolComponent != nullptr)
 	{
 		ISMPoolComponent->DestroyMeshGroup(InOutGroup.GroupIndex);

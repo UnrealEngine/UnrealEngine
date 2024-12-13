@@ -334,7 +334,7 @@ struct FGeometryCollectionISMPool
 * Component that manages a pool of ISM components in order to allow multiple client components that use the same meshes to the share ISMs.
 */
 UCLASS(meta = (BlueprintSpawnableComponent), MinimalAPI)
-class UGeometryCollectionISMPoolComponent: public USceneComponent
+class UE_DEPRECATED(5.6, "UGeometryCollectionISMPoolComponent is deprecated, please use UISMPoolComponent instead.") UGeometryCollectionISMPoolComponent: public USceneComponent
 {
 	GENERATED_UCLASS_BODY()
 

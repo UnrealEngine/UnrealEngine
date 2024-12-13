@@ -6,8 +6,8 @@
 
 #include "GeometryCollectionISMPoolRenderer.generated.h"
 
-class UGeometryCollectionISMPoolComponent;
 class UGeometryCollectionComponent;
+class UISMPoolComponent;
 class ULevel;
 
 /** Implementation of a geometry collection custom renderer that pushes AutoInstanceMeshes to an ISMPool. */
@@ -18,11 +18,11 @@ class UGeometryCollectionISMPoolRenderer : public UObject, public IGeometryColle
 
 	/** Instanced Static Mesh Pool component that is used to render our meshes. */
 	UPROPERTY(Transient)
-	TObjectPtr<UGeometryCollectionISMPoolComponent> CachedISMPoolComponent;
+	TObjectPtr<UISMPoolComponent> CachedISMPoolComponent;
 
 	/** Set if we have an Instanced Static Mesh Pool component owned by this renderer (ie when in Editor mode). Non-transient to behave correctly under actor duplication. */
 	UPROPERTY()
-	TObjectPtr<UGeometryCollectionISMPoolComponent> LocalISMPoolComponent;
+	TObjectPtr<UISMPoolComponent> LocalISMPoolComponent;
 
 public:
 	//~ Begin IGeometryCollectionExternalRenderInterface Interface.
@@ -56,8 +56,8 @@ protected:
 	bool bIsRegistered = false;
 
 private:
-	UGeometryCollectionISMPoolComponent* GetISMPoolComponent() const;
-	UGeometryCollectionISMPoolComponent* GetOrCreateISMPoolComponent();
+	UISMPoolComponent* GetISMPoolComponent() const;
+	UISMPoolComponent* GetOrCreateISMPoolComponent();
 	void InitMergedMeshFromGeometryCollection(UGeometryCollection const& InGeometryCollection);
 	void InitInstancesFromGeometryCollection(UGeometryCollection const& InGeometryCollection);
 	void UpdateMergedMeshTransforms(FTransform const& InBaseTransform, TArrayView<const FTransform3f> InLocalTransforms);

@@ -26,16 +26,19 @@ static TAutoConsoleVariable<int32> CVarISMPoolStats(
 	TEXT("p.Chaos.GC.ISMPoolDebugStats"),
 	0,
 	TEXT("Show stats for the ISM pools"),
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* InVariable) { UGeometryCollectionISMPoolDebugDrawComponent::UpdateAllTickEnabled(); }),
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	ECVF_Default);
 
 static TAutoConsoleVariable<int32> CVarISMPoolDebugDraw(
 	TEXT("p.Chaos.GC.ISMPoolDebugDraw"),
 	0,
 	TEXT("Show debug drawing for the ISM pools"),
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* InVariable) { UGeometryCollectionISMPoolDebugDrawComponent::UpdateAllTickEnabled(); FGlobalComponentRecreateRenderStateContext Context; }),
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	ECVF_Default);
-
 
 class FGeometryCollectionISMPoolDebugDrawSceneProxy final : public FDebugRenderSceneProxy
 {
@@ -46,11 +49,13 @@ public:
 		return reinterpret_cast<size_t>(&UniquePointer);
 	}
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FGeometryCollectionISMPoolDebugDrawSceneProxy(UGeometryCollectionISMPoolDebugDrawComponent const* InComponent)
 		: FDebugRenderSceneProxy(InComponent)
 	{
 		DrawType = FDebugRenderSceneProxy::SolidAndWireMeshes;
 	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	FPrimitiveViewRelevance GetViewRelevance(const FSceneView* View) const override
 	{
@@ -61,7 +66,6 @@ public:
 		return Result;
 	}
 };
-
 
 UGeometryCollectionISMPoolDebugDrawComponent::UGeometryCollectionISMPoolDebugDrawComponent(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -83,10 +87,12 @@ void UGeometryCollectionISMPoolDebugDrawComponent::UpdateTickEnabled()
 
 void UGeometryCollectionISMPoolDebugDrawComponent::UpdateAllTickEnabled()
 {
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	for (TObjectIterator<UGeometryCollectionISMPoolDebugDrawComponent> It; It; ++It)
 	{
 		It->UpdateTickEnabled();
 	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 void UGeometryCollectionISMPoolDebugDrawComponent::BeginPlay()
@@ -243,7 +249,9 @@ static void DrawBoxAndChildren(FDebugRenderSceneProxy* DebugProxy, FTransform co
 	}
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 FDebugRenderSceneProxy* UGeometryCollectionISMPoolDebugDrawComponent::CreateDebugSceneProxy()
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 {
 	const bool bForceShowBounds = CVarISMPoolDebugDraw.GetValueOnAnyThread() != 0;
 	if (!(SelectedComponent && (bShowBounds || bForceShowBounds)))
@@ -280,8 +288,10 @@ void UGeometryCollectionISMPoolDebugDrawComponent::GetOnScreenMessages(TMultiMap
 
 	if (bShowGlobalStats || bForceShowStats)
 	{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		AGeometryCollectionISMPoolActor const* ISMPoolActor = Cast<AGeometryCollectionISMPoolActor>(GetOuter());
 		UGeometryCollectionISMPoolComponent const* ISMPoolComponent = ISMPoolActor ? ISMPoolActor->GetISMPoolComp() : nullptr;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		if (ISMPoolComponent)
 		{
@@ -289,7 +299,9 @@ void UGeometryCollectionISMPoolDebugDrawComponent::GetOnScreenMessages(TMultiMap
 			int32 NumHISMs = 0;
 			int32 NumInstancesTotal = 0;
 			TArray<int32> NumInstancesPerISM;
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			NumInstancesPerISM.Reserve(ISMPoolComponent->Pool.ISMs.Num());
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 			for (FGeometryCollectionISM const& ISM : ISMPoolComponent->Pool.ISMs)
 			{

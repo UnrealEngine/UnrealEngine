@@ -10,7 +10,7 @@ class FGeometryCollectionISMPoolDebugDrawDelegateHelper;
 class UInstancedStaticMeshComponent;
 
 UCLASS(ClassGroup = Debug)
-class UGeometryCollectionISMPoolDebugDrawComponent : public UDebugDrawComponent
+class UE_DEPRECATED(5.6, "UGeometryCollectionISMPoolDebugDrawComponent is deprecated, please use UISMPoolDebugDrawComponent instead.") UGeometryCollectionISMPoolDebugDrawComponent : public UDebugDrawComponent
 {
 	GENERATED_UCLASS_BODY()
 

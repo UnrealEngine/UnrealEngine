@@ -12,7 +12,7 @@ class ULevel;
  * Used by geometry collection now but repurposed for more general use.
  */
 UCLASS(MinimalAPI)
-class UGeometryCollectionISMPoolSubSystem : public UWorldSubsystem
+class UE_DEPRECATED(5.6, "UGeometryCollectionISMPoolSubSystem is deprecated, please use UISMPoolSubSystem instead.") UGeometryCollectionISMPoolSubSystem : public UWorldSubsystem
 {
 	GENERATED_BODY()
 
@@ -25,15 +25,21 @@ public:
 	// USubsystem END
 
 	/** Finds or creates an actor. */
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	GEOMETRYCOLLECTIONENGINE_API AGeometryCollectionISMPoolActor* FindISMPoolActor(ULevel* Level);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	
 	/** Get all actors managed by the subsystem. */
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	GEOMETRYCOLLECTIONENGINE_API void GetISMPoolActors(TArray<AGeometryCollectionISMPoolActor*>& OutActors) const;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 protected:
 	UFUNCTION()
 	void OnActorEndPlay(AActor* InSource, EEndPlayReason::Type Reason);
 
 	/** ISMPool are per level **/
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	TMap<TObjectPtr<ULevel>, TObjectPtr<AGeometryCollectionISMPoolActor> > PerLevelISMPoolActors;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 };

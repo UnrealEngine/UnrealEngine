@@ -41,7 +41,7 @@ struct FGeometryCollectionDecayContext;
 struct FGeometryCollectionSection;
 struct FDamageCollector;
 class FPhysScene_Chaos;
-class AGeometryCollectionISMPoolActor;
+class AISMPoolActor;
 class IGeometryCollectionExternalRenderInterface;
 enum ESimulationInitializationState : uint8;
 enum class EClusterConnectionTypeEnum : uint8;
@@ -1497,7 +1497,7 @@ protected:
 
 	/** Deprecated for CustomRendererType. */
 	UPROPERTY()
-	TObjectPtr<AGeometryCollectionISMPoolActor> ISMPool_DEPRECATED;
+	TObjectPtr<AISMPoolActor> ISMPool_DEPRECATED;
 
 	/** Custom class type that will be used to render the geometry collection instead of using the native rendering. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ChaosPhysics|Rendering", meta = (editcondition = "bOverrideCustomRenderer", MustImplement = "/Script/GeometryCollectionEngine.GeometryCollectionExternalRenderInterface"))

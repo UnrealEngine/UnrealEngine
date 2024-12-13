@@ -269,7 +269,9 @@ FGeometryCollectionISMPool::FGeometryCollectionISMPool()
 {
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 FGeometryCollectionISMPool::FISMIndex FGeometryCollectionISMPool::GetOrAddISM(UGeometryCollectionISMPoolComponent* OwningComponent, const FGeometryCollectionStaticMeshInstance& MeshInstance, bool& bOutISMCreated)
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 {
 	FISMIndex* ISMIndexPtr = MeshToISMIndex.Find(MeshInstance);
 	if (ISMIndexPtr != nullptr)
@@ -304,7 +306,9 @@ FGeometryCollectionISMPool::FISMIndex FGeometryCollectionISMPool::GetOrAddISM(UG
 	return ISMIndex;
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 FGeometryCollectionMeshInfo FGeometryCollectionISMPool::AddInstancesToISM(UGeometryCollectionISMPoolComponent* OwningComponent, const FGeometryCollectionStaticMeshInstance& MeshInstance, int32 InstanceCount, TArrayView<const float> CustomDataFloats)
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 {
 	bool bISMCreated = false;
 	FGeometryCollectionMeshInfo Info;
@@ -517,7 +521,9 @@ static bool AreWeakPointersValid(FGeometryCollectionStaticMeshInstance& InMeshIn
 	return true;
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 void FGeometryCollectionISMPool::ProcessPreallocationRequests(UGeometryCollectionISMPoolComponent* OwningComponent, int32 MaxPreallocations)
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 {
 	int32 NumAdded = 0;
 	for (TSet<FGeometryCollectionStaticMeshInstance>::TIterator It(PrellocationQueue); It; ++It)
@@ -573,7 +579,9 @@ void FGeometryCollectionISMPool::UpdateAbsoluteTransforms(const FTransform& Base
 	}
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 void FGeometryCollectionISMPool::Tick(UGeometryCollectionISMPoolComponent* OwningComponent)
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 {
 	// Recache component lifecycle state from cvar.
 	const bool bRemovedKeepAlive = bCachedKeepAlive && !GComponentKeepAlive;
@@ -637,7 +645,9 @@ void UGeometryCollectionISMPoolComponent::TickComponent(float DeltaTime, enum EL
 	Pool.Tick(this);
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 UGeometryCollectionISMPoolComponent::FMeshGroupId  UGeometryCollectionISMPoolComponent::CreateMeshGroup(bool bAllowPerInstanceRemoval)
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 {
 	FGeometryCollectionMeshGroup Group;
 	Group.bAllowPerInstanceRemoval = bAllowPerInstanceRemoval;
@@ -645,7 +655,9 @@ UGeometryCollectionISMPoolComponent::FMeshGroupId  UGeometryCollectionISMPoolCom
 	return NextMeshGroupId++;
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 void UGeometryCollectionISMPoolComponent::DestroyMeshGroup(FMeshGroupId MeshGroupId)
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 {
 	if (FGeometryCollectionMeshGroup* MeshGroup = MeshGroups.Find(MeshGroupId))
 	{
@@ -654,7 +666,9 @@ void UGeometryCollectionISMPoolComponent::DestroyMeshGroup(FMeshGroupId MeshGrou
 	}
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 UGeometryCollectionISMPoolComponent::FMeshId UGeometryCollectionISMPoolComponent::AddMeshToGroup(FMeshGroupId MeshGroupId, const FGeometryCollectionStaticMeshInstance& MeshInstance, int32 InstanceCount, TArrayView<const float> CustomDataFloats)
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 {
 	if (FGeometryCollectionMeshGroup* MeshGroup = MeshGroups.Find(MeshGroupId))
 	{
@@ -665,12 +679,16 @@ UGeometryCollectionISMPoolComponent::FMeshId UGeometryCollectionISMPoolComponent
 	return INDEX_NONE;
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 bool UGeometryCollectionISMPoolComponent::BatchUpdateInstancesTransforms(FMeshGroupId MeshGroupId, FMeshId MeshId, int32 StartInstanceIndex, const TArray<FTransform>& NewInstancesTransforms, bool bWorldSpace, bool bMarkRenderStateDirty, bool bTeleport)
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 {
 	return BatchUpdateInstancesTransforms(MeshGroupId, MeshId, StartInstanceIndex, MakeArrayView(NewInstancesTransforms), bWorldSpace, bMarkRenderStateDirty, bTeleport);
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 bool UGeometryCollectionISMPoolComponent::BatchUpdateInstancesTransforms(FMeshGroupId MeshGroupId, FMeshId MeshId, int32 StartInstanceIndex, TArrayView<const FTransform> NewInstancesTransforms, bool bWorldSpace, bool bMarkRenderStateDirty, bool bTeleport)
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 {
 	if (FGeometryCollectionMeshGroup* MeshGroup = MeshGroups.Find(MeshGroupId))
 	{
@@ -680,7 +698,9 @@ bool UGeometryCollectionISMPoolComponent::BatchUpdateInstancesTransforms(FMeshGr
 	return false;
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 bool UGeometryCollectionISMPoolComponent::BatchUpdateInstanceCustomData(FMeshGroupId MeshGroupId, int32 CustomFloatIndex, float CustomFloatValue)
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 {
 	if (FGeometryCollectionMeshGroup* MeshGroup = MeshGroups.Find(MeshGroupId))
 	{
