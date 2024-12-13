@@ -36,7 +36,6 @@ VValue VNativeRef::Get(FAllocationContext Context)
 	else
 	{
 		VERSE_UNREACHABLE();
-		return VValue();
 	}
 }
 
@@ -163,7 +162,6 @@ VValue VNativeRef::Get(FAllocationContext Context, void* Container, FProperty* P
 	else
 	{
 		VERSE_UNREACHABLE();
-		return VValue();
 	}
 }
 
