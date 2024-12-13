@@ -683,7 +683,6 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT_WITH_CONSTRUCTOR(FForwardLightUniformParame
 	SHADER_PARAMETER(float, DirectionalLightDepthBias)
 	SHADER_PARAMETER(uint32, DirectionalLightUseStaticShadowing)
 	SHADER_PARAMETER(uint32, DirectionalLightHandledByMegaLights)
-	SHADER_PARAMETER(uint32, ClusteredDeferredSupportedEndIndex)
 	SHADER_PARAMETER(uint32, DirectionalMegaLightsSupportedStartIndex)
 	SHADER_PARAMETER(FVector4f, DirectionalLightStaticShadowBufferSize)
 	SHADER_PARAMETER(FMatrix44f, DirectionalLightTranslatedWorldToStaticShadow)

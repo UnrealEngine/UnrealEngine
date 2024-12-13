@@ -337,7 +337,7 @@ public:
 
 	// Extra data such as shadow channel masks, light type and flags packed into a uint32.
 	// Unpacked in shader using helper functions defined in LightData.ush
-	uint32 PackExtraData(bool bAllowStaticLighting, bool bLightFunction = false, bool bMegaLight = false) const;
+	uint32 PackExtraData(bool bAllowStaticLighting, bool bLightFunction, bool bMegaLight, bool bClusteredDeferredSupported) const;
 };
 
 /** Defines how the light is stored in the scene's light octree. */

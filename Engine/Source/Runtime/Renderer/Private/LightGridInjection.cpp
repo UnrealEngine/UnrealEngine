@@ -454,6 +454,7 @@ static void PackLightData(
 	// No shadowmap channels for simple lights
 	uint32 LightSceneInfoExtraDataPacked = 0;
 	LightSceneInfoExtraDataPacked |= SimpleLightLightingChannelMask << 8;
+	LightSceneInfoExtraDataPacked |= 1 << 30; // bClusteredDeferredSupported
 
 	// Pack both values into a single float to keep float4 alignment
 	const float SimpleLightSourceLength = 0;
@@ -790,7 +791,6 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 
 		// Track the end markers for different types
 		int32 SimpleLightsEnd = 0;
-		int32 ClusteredSupportedEnd = 0;
 		int32 MegaLightsSupportedStart = 0;
 		int32 DirectionalMegaLightsSupportedStart = 0;
 
@@ -851,7 +851,6 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 			float SelectedForwardDirectionalLightIntensitySq = 0.0f;
 			int32 SelectedForwardDirectionalLightPriority = -1;
 			const TArray<FSortedLightSceneInfo, SceneRenderingAllocator>& SortedLights = SortedLightSet.SortedLights;
-			ClusteredSupportedEnd = SimpleLightsEnd;
 			MegaLightsSupportedStart = MAX_int32;
 			DirectionalMegaLightsSupportedStart = MAX_int32;
 			// Next add all the other lights, track the end index for clustered supporting lights
@@ -877,7 +876,11 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 						LightParameters.Color *= LightProxy->GetIndirectLightingScale();
 					}
 
-					uint32 LightSceneInfoExtraDataPacked = LightSceneInfo->PackExtraData(bAllowStaticLighting, SortedLightInfo.SortKey.Fields.bLightFunction, SortedLightInfo.SortKey.Fields.bHandledByMegaLights);
+					uint32 LightSceneInfoExtraDataPacked = LightSceneInfo->PackExtraData(
+						bAllowStaticLighting,
+						SortedLightInfo.SortKey.Fields.bLightFunction,
+						SortedLightInfo.SortKey.Fields.bHandledByMegaLights,
+						!SortedLightInfo.SortKey.Fields.bClusteredDeferredNotSupported);
 
 					const bool bDynamicShadows = ViewFamily.EngineShowFlags.DynamicShadows && VisibleLightInfos.IsValidIndex(LightSceneInfo->Id);
 					const int32 VirtualShadowMapId = bDynamicShadows ? VisibleLightInfos[LightSceneInfo->Id].GetVirtualShadowMapId( &View ) : INDEX_NONE;
@@ -939,12 +942,6 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 						|| (SortedLightInfo.SortKey.Fields.LightType == LightType_Rect && ViewFamily.EngineShowFlags.RectLights))
 					{
 						const int32 LocalLightIndex = ViewSpacePosAndRadiusData.Num();
-
-						// Track the last one to support clustered deferred
-						if (!SortedLightInfo.SortKey.Fields.bClusteredDeferredNotSupported)
-						{
-							ClusteredSupportedEnd = FMath::Max(ClusteredSupportedEnd, LocalLightIndex + 1);
-						}
 
 						if (SortedLightInfo.SortKey.Fields.bHandledByMegaLights && MegaLightsSupportedStart == MAX_int32)
 						{
@@ -1143,7 +1140,6 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 		ForwardLightUniformParameters->CulledGridSize = FIntVector(LightGridSizeXY.X, LightGridSizeXY.Y, GLightGridSizeZ);
 		ForwardLightUniformParameters->MaxCulledLightsPerCell = GLightLinkedListCulling ? NumVisibleLocalLights : GMaxCulledLightsPerCell;
 		ForwardLightUniformParameters->LightGridPixelSizeShift = FMath::FloorLog2(GLightGridPixelSize);
-		ForwardLightUniformParameters->ClusteredDeferredSupportedEndIndex = ClusteredSupportedEnd;
 		ForwardLightUniformParameters->DirectionalMegaLightsSupportedStartIndex = DirectionalMegaLightsSupportedStart;
 		ForwardLightUniformParameters->DirectLightingShowFlag = ViewFamily.EngineShowFlags.DirectLighting ? 1 : 0;
 
@@ -1390,7 +1386,7 @@ FComputeLightGridOutput FSceneRenderer::PrepareForwardLightData(FRDGBuilder& Gra
 						CurrentLightViewData.Color = FVector3f(LightParameters.Color) * LightFade * LightParameters.GetLightExposureScale(Exposure);
 						CurrentLightViewData.VolumetricScatteringIntensity = VolumetricScatteringIntensity;
 						CurrentLightViewData.VirtualShadowMapId = VirtualShadowMapId;
-						CurrentLightViewData.LightSceneInfoExtraDataPacked = LightSceneInfo->PackExtraData(bAllowStaticLighting);
+						CurrentLightViewData.LightSceneInfoExtraDataPacked = LightSceneInfo->PackExtraData(bAllowStaticLighting, false, false, false); // TODO: bLightFunction, bMegaLight, bClusteredDeferredSupported
 						CurrentLightViewData.RectLightAtlasUVOffset = LightParameters.RectLightAtlasUVOffset;
 						CurrentLightViewData.RectLightAtlasUVScale = LightParameters.RectLightAtlasUVScale;
 						CurrentLightViewData.RectLightAtlasMaxLevel = LightParameters.RectLightAtlasMaxLevel;

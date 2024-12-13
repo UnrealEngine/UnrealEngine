@@ -81,8 +81,6 @@ struct FForwardLightData
 	float3 RectData;
 
 	// Derived terms after unpacking
-	/** Flag is true if clustered deferred is supported for this light. They are always first / together.*/
-	bool bClusteredDeferredSupported;
 	/** Virtual shadow map ID or INDEX_NONE if not present.*/
 	int  VirtualShadowMapId;
 	/** Previous frame LocalLightIndex or INDEX_NONE if not present.*/
@@ -375,6 +373,22 @@ uint UnpackIsHandledByMegaLights(FForwardLightData In)
 uint UnpackIsHandledByMegaLights(FLocalLightData In)
 {
 	return UnpackIsHandledByMegaLights(In.Internal);
+}
+
+uint UnpackIsClusteredDeferredSupported(uint InLightSceneInfoExtraDataPacked)
+{
+	return ((InLightSceneInfoExtraDataPacked >> 30) & 0x1);
+}
+
+uint UnpackIsClusteredDeferredSupported(FForwardLightData In)
+{
+	const uint LightSceneInfoExtraDataPacked = asuint(In.LightDirectionAndSceneInfoExtraDataPacked.w);
+	return UnpackIsClusteredDeferredSupported(LightSceneInfoExtraDataPacked);
+}
+
+uint UnpackIsClusteredDeferredSupported(FLocalLightData In)
+{
+	return UnpackIsClusteredDeferredSupported(In.Internal);
 }
 
 float UnpackVolumetricScatteringIntensity(FForwardLightData In)

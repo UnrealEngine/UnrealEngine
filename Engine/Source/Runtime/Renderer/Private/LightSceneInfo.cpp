@@ -380,7 +380,7 @@ bool FLightSceneInfo::ShouldRecordShadowSubjectsForMobile() const
 	return bShouldRecordShadowSubjectsForMobile;
 }
 
-uint32 FLightSceneInfo::PackExtraData(bool bAllowStaticLighting, bool bLightFunction, bool bMegaLight) const
+uint32 FLightSceneInfo::PackExtraData(bool bAllowStaticLighting, bool bLightFunction, bool bMegaLight, bool bClusteredDeferredSupported) const
 {
 	uint32 Result = 0;
 	uint32 BitOffset = 0;
@@ -427,7 +427,10 @@ uint32 FLightSceneInfo::PackExtraData(bool bAllowStaticLighting, bool bLightFunc
 	uint32 MegaLight = bMegaLight ? 1 : 0;
 	Result |= MegaLight << BitOffset;									BitOffset += 1;
 
-	// 30 bits used, 2 bits free
+	uint32 ClusteredDeferredSupported = bClusteredDeferredSupported ? 1 : 0;
+	Result |= ClusteredDeferredSupported << BitOffset;					BitOffset += 1;
+
+	// 31 bits used, 1 bit free
 
 	return Result;
 }
