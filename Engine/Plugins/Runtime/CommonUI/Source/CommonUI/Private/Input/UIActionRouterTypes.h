@@ -119,6 +119,12 @@ public:
 	TSharedPtr<SWidget> GetFocusFallbackTarget() const;
 
 	bool IsExclusiveParentOfWidget(const TSharedPtr<SWidget>& SlateWidget) const;
+	enum EIsParentSearchType
+	{
+		ExcludeSelf,
+		IncludeSelf
+	};
+	bool IsParentOfWidget(const TSharedPtr<SWidget>& SlateWidget, EIsParentSearchType ParentSearchType) const;
 
 	int32 GetLastPaintLayer() const;
 	TOptional<FUIInputConfig> FindDesiredInputConfig() const;
@@ -146,8 +152,6 @@ protected:
 
 	void AppendValidScrollRecipients(TArray<const UWidget*>& AllScrollRecipients) const;
 	void DebugDumpRecursive(FString& OutputStr, int32 Depth, bool bIncludeActions, bool bIncludeChildren, bool bIncludeInactive) const;
-	
-	bool IsParentOfWidget(const TSharedPtr<SWidget>& SlateWidget) const;
 	
 private:
 	void HandleWidgetActivated();

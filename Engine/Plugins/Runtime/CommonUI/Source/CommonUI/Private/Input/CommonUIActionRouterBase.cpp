@@ -134,6 +134,60 @@ public:
 // UCommonUIActionRouterBase
 //////////////////////////////////////////////////////////////////////////
 
+namespace UE::CommonUI::Private
+{
+	enum class ESearchType
+	{
+		IncludeSelf,
+		ExcludeSelf
+	};
+	template<ESearchType SearchType, typename TPredicate>
+	void ForEachParentWidget(TSharedRef<SWidget> Widget, TPredicate Predicate)
+	{
+		TSharedPtr<SWidget> TestWidget = Widget;
+		if constexpr (SearchType == ESearchType::ExcludeSelf)
+		{
+			TestWidget = Widget->GetParentWidget();
+		}
+		while (TestWidget)
+		{
+			const bool bContinueIterating = Predicate(TestWidget.ToSharedRef());
+			if (!bContinueIterating)
+			{
+				return;
+			}
+			
+			TestWidget = TestWidget->GetParentWidget();
+		}
+	}
+
+	
+	template<ESearchType SearchType>
+	UCommonActivatableWidget* FindActivatableFromSlate(TSharedPtr<SWidget> SlateWidget, ULocalPlayer* OwningLocalPlayer)
+	{
+		UCommonActivatableWidget* OwningActivatable = nullptr;
+		if (SlateWidget.IsValid())
+		{
+			ForEachParentWidget<SearchType>(SlateWidget.ToSharedRef(), [&OwningActivatable, OwningLocalPlayer](const TSharedRef<SWidget>& Widget)
+			{
+				if (Widget->GetMetaData<FCommonActivatableSlateMetaData>().IsValid())
+				{
+					if (UCommonActivatableWidget* CandidateActivatable = Cast<UCommonActivatableWidget>(StaticCastSharedRef<SObjectWidget>(Widget)->GetWidgetObject()))
+					{
+						if (OwningLocalPlayer == nullptr || CandidateActivatable->GetOwningLocalPlayer() == OwningLocalPlayer)
+						{
+							OwningActivatable = CandidateActivatable;
+						}
+						return false;
+					}
+				}
+				return true;
+			});
+		}
+		return OwningActivatable;
+	}
+}
+
 UCommonUIActionRouterBase* UCommonUIActionRouterBase::Get(const UWidget& ContextWidget)
 {
 	return ULocalPlayer::GetSubsystem<UCommonUIActionRouterBase>(ContextWidget.GetOwningLocalPlayer());
@@ -141,25 +195,12 @@ UCommonUIActionRouterBase* UCommonUIActionRouterBase::Get(const UWidget& Context
 
 UCommonActivatableWidget* UCommonUIActionRouterBase::FindOwningActivatable(TSharedPtr<SWidget> Widget, ULocalPlayer* OwningLocalPlayer)
 {
-	UCommonActivatableWidget* OwningActivatable = nullptr;
+	return UE::CommonUI::Private::FindActivatableFromSlate<UE::CommonUI::Private::ESearchType::ExcludeSelf>(Widget, OwningLocalPlayer);
+}
 
-	while (Widget && !OwningActivatable)
-	{
-		Widget = Widget->GetParentWidget();
-		if (Widget && Widget->GetType().IsEqual(TEXT("SObjectWidget")))
-		{
-			if (UCommonActivatableWidget* CandidateActivatable = Cast<UCommonActivatableWidget>(StaticCastSharedPtr<SObjectWidget>(Widget)->GetWidgetObject()))
-			{
-				if (CandidateActivatable->GetOwningLocalPlayer() != OwningLocalPlayer)
-				{
-					return nullptr;
-				}
-				OwningActivatable = CandidateActivatable;
-			}
-		}
-	}
-
-	return OwningActivatable;
+UCommonActivatableWidget* UCommonUIActionRouterBase::FindActivatable(TSharedPtr<SWidget> Widget, ULocalPlayer* OwningLocalPlayer)
+{
+	return UE::CommonUI::Private::FindActivatableFromSlate<UE::CommonUI::Private::ESearchType::IncludeSelf>(Widget, OwningLocalPlayer);
 }
 
 UCommonUIActionRouterBase::UCommonUIActionRouterBase()
@@ -649,7 +690,7 @@ bool UCommonUIActionRouterBase::IsWidgetInActiveRoot(const UCommonActivatableWid
 		TSharedPtr<SWidget> WidgetWalker = Widget->GetCachedWidget();
 		while (WidgetWalker)
 		{
-			if (WidgetWalker->GetType().IsEqual(TEXT("SObjectWidget")))
+			if (WidgetWalker->GetMetaData<FCommonActivatableSlateMetaData>().IsValid())
 			{
 				if (UCommonActivatableWidget* CandidateActivatable = Cast<UCommonActivatableWidget>(StaticCastSharedPtr<SObjectWidget>(WidgetWalker)->GetWidgetObject()))
 				{
@@ -903,9 +944,13 @@ void UCommonUIActionRouterBase::HandleLeafmostActiveNodeChanged()
 
 void UCommonUIActionRouterBase::HandleSlateFocusChanging(const FFocusEvent& FocusEvent, const FWeakWidgetPath& OldFocusedWidgetPath, const TSharedPtr<SWidget>& OldFocusedWidget, const FWidgetPath& NewFocusedWidgetPath, const TSharedPtr<SWidget>& NewFocusedWidget)
 {
-	if (FocusEvent.GetCause() == EFocusCause::SetDirectly && FocusEvent.GetUser() == GetLocalPlayerIndex() && ActiveRootNode && ActiveRootNode->IsExclusiveParentOfWidget(OldFocusedWidget))
+	if (FocusEvent.GetUser() == GetLocalPlayerIndex())
 	{
-		ActiveRootNode->RefreshCachedRestorationTarget();
+		FActivatableTreeRootPtr RootNode = ActiveRootNode ? ActiveRootNode : FindActiveActionDomainRootNode();
+		if (RootNode && RootNode->IsParentOfWidget(OldFocusedWidget, FActivatableTreeNode::IncludeSelf))
+		{
+			RootNode->RefreshCachedRestorationTarget();
+		}
 	}
 }
 

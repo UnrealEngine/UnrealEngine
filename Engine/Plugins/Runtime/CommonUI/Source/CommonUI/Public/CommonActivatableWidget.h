@@ -12,6 +12,15 @@ class UInputMappingContext;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnWidgetActivationChanged);
 
+/**
+ * Metadata set on UCommonActivatableWidget's underlying slate widget to allow Slate -> UMG lookup
+ */
+class FCommonActivatableSlateMetaData : public ISlateMetaData
+{
+public:
+	SLATE_METADATA_TYPE(FCommonActivatableSlateMetaData, ISlateMetaData);
+};
+
 /** 
  * The base for widgets that are capable of being "activated" and "deactivated" during their lifetime without being otherwise modified or destroyed. 
  *
@@ -111,6 +120,7 @@ public:
 
 protected:
 	virtual TSharedRef<SWidget> RebuildWidget() override;
+	virtual void OnWidgetRebuilt() override;
 	virtual void ReleaseSlateResources(bool bReleaseChildren) override;
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;

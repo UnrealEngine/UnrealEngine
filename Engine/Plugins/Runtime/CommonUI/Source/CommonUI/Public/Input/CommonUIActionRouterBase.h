@@ -68,8 +68,10 @@ class COMMONUI_API UCommonUIActionRouterBase : public ULocalPlayerSubsystem
 public:
 	static UCommonUIActionRouterBase* Get(const UWidget& ContextWidget);
 
-	/** searches up the SWidget tree until it finds the nearest UCommonActivatableWidget */
+	/** searches up the SWidget tree until it finds the nearest UCommonActivatableWidget (excluding checking Widget itself) */
 	static UCommonActivatableWidget* FindOwningActivatable(TSharedPtr<SWidget> Widget, ULocalPlayer* OwningLocalPlayer);
+	/** searches up the SWidget tree until it finds the nearest UCommonActivatableWidget (including checking Widget itself) */
+	static UCommonActivatableWidget* FindActivatable(TSharedPtr<SWidget> Widget, ULocalPlayer* OwningLocalPlayer);
 
 	UCommonUIActionRouterBase();
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;

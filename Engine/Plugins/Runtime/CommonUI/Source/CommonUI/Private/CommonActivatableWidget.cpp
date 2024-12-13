@@ -212,12 +212,11 @@ TObjectPtr<UCommonInputActionDomain> UCommonActivatableWidget::GetCalculatedActi
 		return CalculatedActionDomainCache.GetValue().Get();
 	}
 
-	const FName SObjectWidgetName = TEXT("SObjectWidget");
 	const ULocalPlayer* OwningLocalPlayer = GetOwningLocalPlayer();
 	TSharedPtr<SWidget> CurrentWidget = GetCachedWidget();
 	while (CurrentWidget)
 	{
-		if (CurrentWidget->GetType().IsEqual(SObjectWidgetName))
+		if (CurrentWidget->GetMetaData<FCommonActivatableSlateMetaData>().IsValid())
 		{
 			const TSharedPtr<ICommonInputActionDomainMetaData> Metadata = CurrentWidget->GetMetaData<ICommonInputActionDomainMetaData>();
 			if (Metadata.IsValid())
@@ -255,6 +254,17 @@ TSharedRef<SWidget> UCommonActivatableWidget::RebuildWidget()
 	}
 	
 	return Super::RebuildWidget();
+}
+
+void UCommonActivatableWidget::OnWidgetRebuilt()
+{
+	Super::OnWidgetRebuilt();
+
+	TSharedPtr<SObjectWidget> GCWidget = MyGCWidget.Pin();
+	if (GCWidget.IsValid() && !GCWidget->GetMetaData<FCommonActivatableSlateMetaData>().IsValid())
+	{
+		GCWidget->AddMetadata(MakeShared<FCommonActivatableSlateMetaData>());
+	}
 }
 
 void UCommonActivatableWidget::ReleaseSlateResources(bool bReleaseChildren)

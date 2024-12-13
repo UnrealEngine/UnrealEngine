@@ -1044,10 +1044,11 @@ FActivatableTreeNodeRef FActivatableTreeNode::AddChildNode(UCommonActivatableWid
 void FActivatableTreeNode::CacheFocusRestorationTarget()
 {
 	TSharedPtr<SWidget> FocusedWidget = FSlateApplication::Get().GetUserFocusedWidget(GetOwnerUserIndex());
-	UCommonActivatableWidget* FocusedActivatableWidget = FocusedWidget ? UCommonUIActionRouterBase::FindOwningActivatable(FocusedWidget, GetActionRouter().GetLocalPlayerChecked()) : nullptr;
+	UCommonActivatableWidget* FocusedActivatableWidget = FocusedWidget ? UCommonUIActionRouterBase::FindActivatable(FocusedWidget, GetActionRouter().GetLocalPlayerChecked()) : nullptr;
 
-	if (FocusedWidget != FocusRestorationTarget.Pin() &&  (!FocusedActivatableWidget || IsWidgetInNodeHierarchy(FocusedActivatableWidget, *this)))
+	if (FocusedWidget != FocusRestorationTarget.Pin() && (!FocusedWidget || (FocusedActivatableWidget && IsWidgetInNodeHierarchy(FocusedActivatableWidget, *this))))
 	{
+		UE_LOG(LogUIActionRouter, VeryVerbose, TEXT("FocusRestorationTarget for [%s] changed from [%s] to [%s]"), *GetNameSafe(GetWidget()), *FReflectionMetaData::GetWidgetDebugInfo(FocusRestorationTarget.Pin().Get()), *FReflectionMetaData::GetWidgetDebugInfo(FocusedWidget.Get()));
 		FocusRestorationTarget = FocusedWidget;
 	}
 }
@@ -1211,12 +1212,12 @@ void FActivatableTreeNode::DebugDumpRecursive(FString& OutputStr, int32 Depth, b
 	}
 }
 
-bool FActivatableTreeNode::IsParentOfWidget(const TSharedPtr<SWidget>& SlateWidget) const
+bool FActivatableTreeNode::IsParentOfWidget(const TSharedPtr<SWidget>& SlateWidget, EIsParentSearchType ParentSearchType) const
 {
 	if (SlateWidget && ensure(RepresentedWidget.IsValid()))
 	{
 		TSharedPtr<SWidget> CachedWidget = RepresentedWidget->GetCachedWidget();
-		TSharedPtr<SWidget> ParentWidget = SlateWidget->GetParentWidget();
+		TSharedPtr<SWidget> ParentWidget = (ParentSearchType == ExcludeSelf) ? SlateWidget->GetParentWidget() : SlateWidget;
 		while (ParentWidget && ParentWidget != CachedWidget)
 		{
 			ParentWidget = ParentWidget->GetParentWidget();
@@ -1228,11 +1229,11 @@ bool FActivatableTreeNode::IsParentOfWidget(const TSharedPtr<SWidget>& SlateWidg
 
 bool FActivatableTreeNode::IsExclusiveParentOfWidget(const TSharedPtr<SWidget>& SlateWidget) const
 {
-	if (IsParentOfWidget(SlateWidget))
+	if (IsParentOfWidget(SlateWidget, ExcludeSelf))
 	{
 		for (const FActivatableTreeNodeRef& ChildNode : GetChildren())
 		{
-			if (ChildNode->DoesWidgetSupportActivationFocus() && ChildNode->IsParentOfWidget(SlateWidget))
+			if (ChildNode->DoesWidgetSupportActivationFocus() && ChildNode->IsParentOfWidget(SlateWidget, ExcludeSelf))
 			{
 				return false;
 			}
@@ -1625,7 +1626,7 @@ void FActivatableTreeRoot::FocusLeafmostNode()
 
 	if (TSharedPtr<SWidget> AutoRestoreTarget = LeafWidget->AutoRestoresFocus() ? PinnedLeafmostNode->GetFocusFallbackTarget() : nullptr)
 	{
-		UE_LOG(LogUIActionRouter, Display, TEXT("[User %d] Set AutoRestoreTarget"), OwnerSlateId);
+		UE_LOG(LogUIActionRouter, Display, TEXT("[User %d] Focused AutoRestoreTarget %s"), OwnerSlateId, *FReflectionMetaData::GetWidgetDebugInfo(AutoRestoreTarget.Get()));
 		
 		bShouldCancelDelayedFocusOperation = FSlateApplication::Get().SetUserFocus(OwnerSlateId, AutoRestoreTarget);
 	}

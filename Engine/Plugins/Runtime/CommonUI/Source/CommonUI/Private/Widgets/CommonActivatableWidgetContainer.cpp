@@ -13,7 +13,7 @@
 
 UCommonActivatableWidget* ActivatableWidgetFromSlate(const TSharedPtr<SWidget>& SlateWidget)
 {
-	if (SlateWidget && SlateWidget != SNullWidget::NullWidget && ensure(SlateWidget->GetType().IsEqual(TEXT("SObjectWidget"))))
+	if (SlateWidget && SlateWidget != SNullWidget::NullWidget && ensure(SlateWidget->GetMetaData<FCommonActivatableSlateMetaData>().IsValid()))
 	{
 		UCommonActivatableWidget* ActivatableWidget = Cast<UCommonActivatableWidget>(StaticCastSharedPtr<SObjectWidget>(SlateWidget)->GetWidgetObject());
 		if (ensure(ActivatableWidget))
