@@ -1,11 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Collections.Generic;
+using System.Collections.Specialized;
+using System.Linq;
 using System.Net.Http;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Web;
 
 #pragma warning disable CA2234 // Pass system uri objects instead of strings
 #pragma warning disable CA1054 // URI-like parameters should not be strings
@@ -168,6 +172,40 @@ namespace EpicGames.Core
 		{
 			byte[] bytes = await message.Content.ReadAsByteArrayAsync(cancellationToken);
 			return JsonSerializer.Deserialize<T>(bytes, new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
+		}
+	}
+	
+	/// <summary>
+	/// Extension methods for HttpRequestMessage
+	/// </summary>
+	public static class HttpRequestMessageExtensions
+	{
+		private static readonly HashSet<string> s_sensitiveKeys = new(StringComparer.OrdinalIgnoreCase)
+		{
+			"x-amz-security-token",
+			"Signature",
+			"AWSAccessKeyId"
+		};
+		
+		/// <summary>
+		/// Returns a new URI with sensitive query parameters redacted from the request URI.
+		/// </summary>
+		public static Uri? RedactedRequestUri(this HttpRequestMessage request)
+		{
+			Uri? uri = request?.RequestUri;
+			if (uri?.Query is not { Length: > 0 })
+			{
+				return uri;
+			}
+			
+			NameValueCollection queryParams = HttpUtility.ParseQueryString(uri.Query);
+			foreach (string key in queryParams.AllKeys.OfType<string>())
+			{
+				string value = s_sensitiveKeys.Contains(key) ? "redacted" : queryParams[key] ?? String.Empty;
+				queryParams[key] = value;
+			}
+			
+			return new UriBuilder(uri) { Query = String.Join("&", queryParams) }.Uri;
 		}
 	}
 }
