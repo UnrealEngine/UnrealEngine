@@ -866,11 +866,10 @@ void BuildSurfelClusters(const FBox& MeshBounds, const FGenerateCardMeshContext&
 
 			FSurfelCluster TempCluster;
 			BuildCluster(/*NearPlane*/ 0, SurfelScenePerDirection, SurfelAssignedToAnyCluster, TempCluster);
-			bool bCanAddCluster = TempCluster.IsValid(ClusteringParams);
-			if (bCanAddCluster)
+
+			if (TempCluster.IsValid(ClusteringParams))
 			{
 				CommitCluster(Clusters, SurfelAssignedToAnyCluster, TempCluster);
-				bCanAddCluster = true;
 			}
 
 			// Assume that two sided is foliage and revert to a simpler box projection
@@ -878,6 +877,7 @@ void BuildSurfelClusters(const FBox& MeshBounds, const FGenerateCardMeshContext&
 			{
 				FSurfelCluster BestCluster;
 
+				bool bCanAddCluster = true;
 				while (bCanAddCluster)
 				{
 					BestCluster.Init(-1);
