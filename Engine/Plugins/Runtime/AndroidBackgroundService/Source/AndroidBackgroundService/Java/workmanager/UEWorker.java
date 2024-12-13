@@ -146,8 +146,8 @@ public class UEWorker extends Worker
 		{
 			return false;
 		}
-		
-		return (CachedResult == Result.success());
+
+		return Result.success().equals(CachedResult);
 	}
 	
 	public boolean DidWorkEndInFailure()
@@ -157,8 +157,8 @@ public class UEWorker extends Worker
 		{
 			return false;
 		}
-		
-		return (CachedResult == Result.failure());
+
+		return Result.failure().equals(CachedResult);
 	}
 	
 	public boolean DidWorkEndInRetry()
@@ -169,7 +169,7 @@ public class UEWorker extends Worker
 			return false;
 		}
 		
-		return (CachedResult == Result.retry());
+		return Result.retry().equals(CachedResult);
 	}
 	
 	//If our work will run again in a retry or not. This is different from !DidWorkEndInRetry as if we haven't received a result yet, the answer is false.
